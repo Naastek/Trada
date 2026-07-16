@@ -42,14 +42,13 @@ describe('Fapiao API client', () => {
     let uploadBody: FormData | undefined
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => { if (String(input).endsWith('/items')) uploadBody = init?.body as FormData; return new Response(JSON.stringify({ items: [] }), { status: 200 }) })
     vi.stubGlobal('fetch', fetchMock)
-    const { createBatch, deleteBatch, fetchBatch, reorderItems, resolveException, saveBatchPdfCorners, updateBatchItem, uploadBatchItems } = await import('./client')
+    const { createBatch, deleteBatch, fetchBatch, reorderItems, resolveException, updateBatchItem, uploadBatchItems } = await import('./client')
     const file = new File(['invoice'], 'invoice.pdf', { type: 'application/pdf' })
 
     await createBatch('七月报销')
     await uploadBatchItems('batch-1', [file])
     await fetchBatch('batch-1')
     await updateBatchItem('batch-1', 'item-1', { classification_category: '交通费', amount: 48, confirm_information: true })
-    await saveBatchPdfCorners('batch-1', { top_left: 'filename', top_right: 'reimbursement_person', bottom_left: 'category', bottom_right: 'amount' })
     await reorderItems('batch-1', ['item-1', 'item-2'])
     await resolveException('batch-1', 'exception-1', { category: '交通费', applyAsDefault: true, itemTypeKey: '交通服务' })
     await deleteBatch('batch-1')
@@ -61,10 +60,27 @@ describe('Fapiao API client', () => {
     expect(uploadBody?.getAll('files')).toEqual([file])
     expect(fetchMock).toHaveBeenNthCalledWith(3, '/trada/fapiao/api/batches/batch-1', expect.objectContaining({ credentials: 'include' }))
     expect(fetchMock).toHaveBeenNthCalledWith(4, '/trada/fapiao/api/batches/batch-1/items/item-1', expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ classification_category: '交通费', amount: 48, confirm_information: true }) }))
-    expect(fetchMock).toHaveBeenNthCalledWith(5, '/trada/fapiao/api/batches/batch-1/pdf-corners', expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ top_left: 'filename', top_right: 'reimbursement_person', bottom_left: 'category', bottom_right: 'amount' }) }))
-    expect(fetchMock).toHaveBeenNthCalledWith(6, '/trada/fapiao/api/batches/batch-1/items/reorder', expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ order: ['item-1', 'item-2'] }) }))
-    expect(fetchMock).toHaveBeenNthCalledWith(7, '/trada/fapiao/api/batches/batch-1/exceptions/exception-1/resolve', expect.objectContaining({ method: 'POST', body: JSON.stringify({ category: '交通费', applyAsDefault: true, itemTypeKey: '交通服务' }) }))
-    expect(fetchMock).toHaveBeenNthCalledWith(8, '/trada/fapiao/api/batches/batch-1', expect.objectContaining({ method: 'DELETE' }))
+    expect(fetchMock).toHaveBeenNthCalledWith(5, '/trada/fapiao/api/batches/batch-1/items/reorder', expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ order: ['item-1', 'item-2'] }) }))
+    expect(fetchMock).toHaveBeenNthCalledWith(6, '/trada/fapiao/api/batches/batch-1/exceptions/exception-1/resolve', expect.objectContaining({ method: 'POST', body: JSON.stringify({ category: '交通费', applyAsDefault: true, itemTypeKey: '交通服务' }) }))
+    expect(fetchMock).toHaveBeenNthCalledWith(7, '/trada/fapiao/api/batches/batch-1', expect.objectContaining({ method: 'DELETE' }))
+  })
+
+  it('loads and saves the system PDF export setting through its dedicated endpoint', async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ can_manage: true, config: {} }), { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const { fetchPdfExportSettings, savePdfExportSettings } = await import('./client')
+    const config = {
+      top_left: { fields: ['sequence', 'reimbursement_date'], separator: '/' },
+      top_right: { fields: ['filename'], separator: '/' },
+      bottom_left: { fields: [], separator: '/' },
+      bottom_right: { fields: ['amount'], separator: '-' },
+    } satisfies import('./client').PdfExportSettings
+
+    await fetchPdfExportSettings()
+    await savePdfExportSettings(config)
+
+    expect(fetchMock).toHaveBeenNthCalledWith(1, '/trada/fapiao/api/settings/pdf-export', expect.objectContaining({ credentials: 'include' }))
+    expect(fetchMock).toHaveBeenNthCalledWith(2, '/trada/fapiao/api/settings/pdf-export', expect.objectContaining({ method: 'PATCH', body: JSON.stringify(config) }))
   })
 
   it('lists persisted batches before reopening a batch detail', async () => {

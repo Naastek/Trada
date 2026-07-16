@@ -20,6 +20,6 @@
     {"key":"租赁物业","default_category":"其他","context_sensitive":false,"keywords":["房屋租赁","场地租赁","办公室租赁","租金","物业费","物业管理","水费","电费","燃气费","公用事业"],"note":""},
     {"key":"工资奖金","default_category":"其他","context_sensitive":false,"keywords":["工资","薪资","奖金","绩效奖金","年终奖"],"note":""},
     {"key":"社保公积金","default_category":"其他","context_sensitive":false,"keywords":["社会保险","社保","养老保险","医疗保险","失业保险","工伤保险","生育保险","住房公积金","公积金"],"note":""},
-    {"key":"税费","default_category":"其他","context_sensitive":false,"keywords":["税费支出","纳税","税款","增值税缴款","企业所得税","个人所得税","印花税","城建税","教育费附加"],"note":""}
+    {"key":"税费","default_category":"其他","context_sensitive":false,"keywords":["税费支出","税款","增值税缴款","企业所得税","个人所得税","印花税","城建税","教育费附加"],"note":"不使用“纳税”作为关键词，避免普通发票的“纳税人识别号”造成误分类"}
   ]
 }

@@ -17,7 +17,7 @@ describe('Fapiao API', () => {
   let directory = ''; let repository: Repository
   beforeEach(async () => { directory = await mkdtemp(join(tmpdir(), 'fapiaorule-')); repository = createRepository({ sqlitePath: join(directory, 'rules.sqlite') }) })
   afterEach(async () => { vi.restoreAllMocks(); vi.unstubAllGlobals(); repository.close(); await rm(directory, { force: true, recursive: true }) })
-  const app = (authUserId = 'a-1') => createApp(repository, { storageDir: join(directory, 'uploads'), authOverride: { authUserId, username: 'operator', displayName: 'Operator', isPlatformAdmin: false }, ocrPage: async () => '' })
+  const app = (authUserId = 'a-1') => createApp(repository, { storageDir: join(directory, 'uploads'), authOverride: { authUserId, username: 'operator', displayName: 'Operator', isPlatformAdmin: false }, ocrPage: async () => '', now: () => new Date('2026-07-16T16:30:00.000Z') })
   async function pdf(text = '', pages = 1) {
     const document = await PDFDocument.create()
     const font = text ? await document.embedFont(StandardFonts.Helvetica) : undefined
@@ -60,6 +60,7 @@ describe('Fapiao API', () => {
     expect(extractInvoiceAmountCents('价税合计（大写）壹佰零肆元整（小写）￥104.00')).toBe(10400)
     expect(extractInvoiceAmountCents('价税合计（大写）柒佰零贰元整 （小写）¥702.00 税额 ￥39.74')).toBe(70200)
     expect(extractInvoiceAmountCents('价税合计（大写）壹仟贰佰叁拾肆元伍角陆分（小写）￥1,234.56')).toBe(123456)
+    expect(extractInvoiceAmountCents('价 税 合 计（大 写）伍拾玖元壹角贰分（小 写）¥ 59.12')).toBe(5912)
     expect(extractInvoiceAmountCents('价税合计（大写）壹佰零伍元整（小写）￥104.00')).toBeNull()
     expect(extractInvoiceAmountCents('价税合计（小写）￥104.00 项目金额￥99.00 税额￥5.00')).toBeNull()
     expect(extractInvoiceAmountCents('金额 702.00 税额 ￥39.74')).toBeNull()
@@ -71,6 +72,58 @@ describe('Fapiao API', () => {
     expect(extractInvoiceIdentity('发票代码：131002261015\n发票号码：14922234')).toBe('131002261015:14922234')
     expect(extractInvoiceIdentity('发祭代矾 _“13100 2261015\n发票号码 : 1492 2 234')).toBe('131002261015:14922234')
     expect(extractInvoiceIdentity('只有发票号码：14922234')).toBeNull()
+  })
+
+  it('re-recognizes legacy electronic PDFs without overwriting a manually maintained amount', async () => {
+    const api = request(app())
+    const batchId = (await api.post('/api/batches').send({ title: '旧批次' }).expect(201)).body.batch.id as string
+    const uploaded = await api.post(`/api/batches/${batchId}/items`)
+      .attach('files', await chinesePdf('交通运输服务 价税合计（大写） 伍拾玖元壹角贰分 （小写）¥59.12'), '享道电子发票.pdf')
+      .expect(201)
+    const itemId = uploaded.body.items[0].id as string
+    const db = new DatabaseSync(join(directory, 'rules.sqlite'))
+    db.prepare("update fapiaorule_batch_items set recognition_method = 'none', amount_cents = 8888, amount_verification_status = 'manual', information_confirmed = 1 where id = ?").run(itemId)
+    db.close()
+
+    const refreshed = await api.post(`/api/batches/${batchId}/recognize-missing`).expect(200)
+    expect(refreshed.body.items[0]).toMatchObject({
+      recognition_method: 'pdf_text',
+      requires_manual_review: false,
+      information_confirmed: true,
+      amount_cents: 8888,
+      amount_verification_status: 'manual',
+    })
+  })
+
+  it('exposes one system PDF export setting and only lets platform administrators update it', async () => {
+    const normalApi = request(app())
+    const initial = await normalApi.get('/api/settings/pdf-export').expect(200)
+    expect(initial.body).toEqual({
+      can_manage: false,
+      config: {
+        top_left: { fields: ['sequence'], separator: '/' },
+        top_right: { fields: ['filename'], separator: '/' },
+        bottom_left: { fields: ['category'], separator: '/' },
+        bottom_right: { fields: ['amount'], separator: '/' },
+      },
+    })
+    await normalApi.patch('/api/settings/pdf-export').send(initial.body.config).expect(403, { message: '仅平台管理员可以修改 PDF 导出设置' })
+
+    const adminApi = request(createApp(repository, {
+      storageDir: join(directory, 'uploads'),
+      authOverride: { authUserId: 'admin-1', username: 'admin', displayName: 'Administrator', isPlatformAdmin: true },
+      ocrPage: async () => '',
+    }))
+    const config = {
+      top_left: { fields: ['sequence', 'reimbursement_date'], separator: '/' },
+      top_right: { fields: ['filename'], separator: '-' },
+      bottom_left: { fields: [], separator: '/' },
+      bottom_right: { fields: ['amount', 'category'], separator: '-' },
+    }
+    await adminApi.patch('/api/settings/pdf-export').send(config).expect(200, { can_manage: true, config })
+    await normalApi.get('/api/settings/pdf-export').expect(200, { can_manage: false, config })
+    await adminApi.patch('/api/settings/pdf-export').send({ ...config, top_left: { fields: ['sequence', 'sequence'], separator: '/' } }).expect(400, { message: '同一角落不能重复选择相同信息' })
+    await adminApi.patch('/api/settings/pdf-export').send({ ...config, top_left: { fields: ['sequence', 'reimbursement_date', 'filename', 'category'], separator: '/' } }).expect(400, { message: '单个角落最多选择 3 项信息' })
   })
 
   it('recognizes taxi receipt images, warns about same-batch duplicates, previews images, and merges them into PDF', async () => {
@@ -100,7 +153,7 @@ describe('Fapiao API', () => {
     expect(sameNumber.body.items[0].duplicate_warning).toEqual({ duplicate_of_item_id: firstItemId, reason: '发票代码和号码相同' })
 
     await api.get(`/api/batches/${batchId}/items/${firstItemId}/file`).expect('Content-Type', /image\/jpeg/).expect(200)
-    await api.get(`/api/batches/${batchId}/export.pdf`).expect(400, { message: '还有 3 张发票信息未确认，请逐张核对分类、金额、报销人和备注后再导出。' })
+    await api.get(`/api/batches/${batchId}/export.pdf`).expect(400, { message: '还有 3 张图片票据未人工确认，请核对分类和金额后再导出。' })
     for (const itemId of [firstItemId, duplicateItemId, sameNumber.body.items[0].id as string]) {
       await api.patch(`/api/batches/${batchId}/items/${itemId}`).send({ classification_category: '交通费', amount: 48, reimbursement_person: 'Operator', note: '', confirm_information: true }).expect(200)
     }
@@ -111,7 +164,7 @@ describe('Fapiao API', () => {
     expect(exportedPdf.getPage(0).getHeight()).toBeGreaterThan(841)
     const changedAfterConfirmation = await api.patch(`/api/batches/${batchId}/items/${firstItemId}`).send({ note: '补充说明' }).expect(200)
     expect(changedAfterConfirmation.body.item.information_confirmed).toBe(false)
-    await api.get(`/api/batches/${batchId}/export.pdf`).expect(400, { message: '还有 1 张发票信息未确认，请逐张核对分类、金额、报销人和备注后再导出。' })
+    await api.get(`/api/batches/${batchId}/export.pdf`).expect(400, { message: '还有 1 张图片票据未人工确认，请核对分类和金额后再导出。' })
 
     const hashOnlyApp = createApp(repository, {
       storageDir,
@@ -1034,10 +1087,16 @@ describe('Fapiao API', () => {
     const workbook = new ExcelJS.Workbook()
     await workbook.xlsx.load(xlsx.body)
     const sheet = workbook.getWorksheet('报销台账')!
-    expect(sheet.getRow(1).values).toEqual([undefined, '序号', '发票名称', '归属的报销类目', '金额', '备注', '报销人'])
-    expect(sheet.getRow(2).values).toEqual([undefined, 1, 'scan.pdf', '快递费', 321.45, '客户资料寄送', '王小明'])
+    expect(sheet.getRow(1).values).toEqual([undefined, '序号', '发票名称', '归属的报销类目', '金额', '备注'])
+    expect(sheet.getRow(2).values).toEqual([undefined, 1, 'scan.pdf', '快递费', 321.45, '客户资料寄送'])
     const rows = sheet.getColumn(2).values.slice(2)
     expect(rows).toEqual(['scan.pdf', 'taxi.pdf'])
+    repository.updatePdfExportSettings({
+      top_left: { fields: ['sequence', 'reimbursement_date'], separator: '/' },
+      top_right: { fields: ['filename', 'category'], separator: '-' },
+      bottom_left: { fields: [], separator: '/' },
+      bottom_right: { fields: ['amount'], separator: '/' },
+    }, { authUserId: 'admin-1', displayName: 'Administrator' })
     const exportedPdf = await api.get(`/api/batches/${batchId}/export.pdf`).buffer(true).parse((response, callback) => {
       const chunks: Buffer[] = []
       response.on('data', (chunk: Buffer) => chunks.push(chunk))
@@ -1047,9 +1106,9 @@ describe('Fapiao API', () => {
     const exportedParser = new PDFParse({ data: exportedPdf.body })
     const exportedText = (await exportedParser.getText()).text
     await exportedParser.destroy()
-    expect(exportedText).toMatch(/序号\s+1/u)
-    expect(exportedText).toContain('用户 王小明')
-    expect(exportedText).toContain('类目 快递费')
+    expect(exportedText).toMatch(/序号\s+1\s*\/\s*报销日期\s+2026-07-17/u)
+    expect(exportedText).not.toContain('报销人')
+    expect(exportedText).toMatch(/文件\s+scan\.pdf\s*-\s*类目\s+快递费/u)
     expect(exportedText).toContain('金额 ¥321.45')
 
     await api.put('/api/rules/item-types').send({ key: 'Defaultable test item', default_category: '快递费', keywords: ['TARGET'] }).expect(200)

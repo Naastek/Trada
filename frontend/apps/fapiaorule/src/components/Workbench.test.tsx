@@ -5,13 +5,13 @@ import { Workbench } from './Workbench'
 import { applyReclassificationResponse, persistBatchItemReclassification } from './workbenchMove'
 import type { Batch, BatchItem, Exception } from '../api/client'
 
-const api = vi.hoisted(() => ({ batchItemFileUrl: vi.fn(() => '/preview.pdf'), createBatch: vi.fn(), deleteBatch: vi.fn(), deleteBatchItem: vi.fn(), downloadBatchExport: vi.fn(), fetchBatch: vi.fn(), fetchBatches: vi.fn(), reclassifyItem: vi.fn(), reorderItems: vi.fn(), resolveException: vi.fn(), saveBatchPdfCorners: vi.fn(), updateBatchItem: vi.fn(), uploadBatchItems: vi.fn() }))
+const api = vi.hoisted(() => ({ batchItemFileUrl: vi.fn(() => '/preview.pdf'), createBatch: vi.fn(), deleteBatch: vi.fn(), deleteBatchItem: vi.fn(), downloadBatchExport: vi.fn(), fetchBatch: vi.fn(), fetchBatches: vi.fn(), fetchPdfExportSettings: vi.fn(), recognizeMissingBatchItems: vi.fn(), reclassifyItem: vi.fn(), reorderItems: vi.fn(), resolveException: vi.fn(), savePdfExportSettings: vi.fn(), updateBatchItem: vi.fn(), uploadBatchItems: vi.fn() }))
 vi.mock('../api/client', () => api)
 
 const batch: Batch = { id: 'batch-1', owner_auth_user_id: 'user-1', title: '', status: 'open', pdf_corner_config: { top_left: 'sequence', top_right: 'reimbursement_person', bottom_left: 'category', bottom_right: 'amount' }, created_at: '2026-07-13T00:00:00.000Z', updated_at: '2026-07-13T00:00:00.000Z' }
-const autoItem: BatchItem = { id: 'item-auto', batch_id: batch.id, kind: 'invoice', original_filename: '交通发票.pdf', extracted_text_excerpt: '出租车', classification_category: '交通费', classification_status: 'auto', amount_cents: 4800, amount_verification_status: 'verified', information_confirmed: true, reimbursement_person: 'Operator', note: '', paired_item_id: null, sort_order: 0, created_at: batch.created_at, updated_at: batch.updated_at }
-const exceptionItem: BatchItem = { id: 'item-exception', batch_id: batch.id, kind: 'invoice', original_filename: '未知发票.pdf', extracted_text_excerpt: '待确认', classification_category: '待人工确认', classification_status: 'exception', amount_cents: null, amount_verification_status: 'missing', information_confirmed: true, reimbursement_person: 'Operator', note: '', paired_item_id: null, sort_order: 1, created_at: batch.created_at, updated_at: batch.updated_at }
-const itinerary: BatchItem = { id: 'item-itinerary', batch_id: batch.id, kind: 'itinerary', original_filename: '行程单.pdf', extracted_text_excerpt: '', classification_category: '交通费', classification_status: 'confirmed', amount_cents: null, amount_verification_status: 'missing', information_confirmed: true, reimbursement_person: 'Operator', note: '', paired_item_id: autoItem.id, sort_order: 2, created_at: batch.created_at, updated_at: batch.updated_at }
+const autoItem: BatchItem = { id: 'item-auto', batch_id: batch.id, kind: 'invoice', original_filename: '交通发票.pdf', media_type: 'image/jpeg', recognition_method: 'ocr', requires_manual_review: true, extracted_text_excerpt: '出租车', classification_category: '交通费', classification_status: 'auto', amount_cents: 4800, amount_verification_status: 'verified', information_confirmed: true, reimbursement_person: 'Operator', note: '', paired_item_id: null, sort_order: 0, created_at: batch.created_at, updated_at: batch.updated_at }
+const exceptionItem: BatchItem = { id: 'item-exception', batch_id: batch.id, kind: 'invoice', original_filename: '未知发票.pdf', media_type: 'image/jpeg', recognition_method: 'ocr', requires_manual_review: true, extracted_text_excerpt: '待确认', classification_category: '待人工确认', classification_status: 'exception', amount_cents: null, amount_verification_status: 'missing', information_confirmed: true, reimbursement_person: 'Operator', note: '', paired_item_id: null, sort_order: 1, created_at: batch.created_at, updated_at: batch.updated_at }
+const itinerary: BatchItem = { id: 'item-itinerary', batch_id: batch.id, kind: 'itinerary', original_filename: '行程单.pdf', media_type: 'application/pdf', recognition_method: 'pdf_text', requires_manual_review: false, extracted_text_excerpt: '', classification_category: '交通费', classification_status: 'confirmed', amount_cents: null, amount_verification_status: 'missing', information_confirmed: true, reimbursement_person: 'Operator', note: '', paired_item_id: autoItem.id, sort_order: 2, created_at: batch.created_at, updated_at: batch.updated_at }
 const exception: Exception = { id: 'exception-1', batch_id: batch.id, batch_item_id: exceptionItem.id, reason: '无法确定分类', candidates: ['交通费'], matched_keywords: ['出租车'], item_type_candidates: [{ key: '交通服务', default_category: '交通费' }], status: 'open', resolved_category: null, resolved_by: null, resolved_at: null, created_at: batch.created_at }
 
 function renderLoaded(payload = { batch, items: [autoItem, exceptionItem, itinerary], exceptions: [exception] }, props: Partial<ComponentProps<typeof Workbench>> = {}) {
@@ -32,7 +32,13 @@ function openDetail(filename: string) {
 }
 
 describe('Workbench', () => {
-  beforeEach(() => { vi.clearAllMocks(); api.fetchBatches.mockResolvedValue({ batches: [] }); vi.stubGlobal('URL', { createObjectURL: vi.fn(() => 'blob:workbench'), revokeObjectURL: vi.fn() }); vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {}) })
+  beforeEach(() => {
+    vi.clearAllMocks()
+    api.fetchBatches.mockResolvedValue({ batches: [] })
+    api.fetchPdfExportSettings.mockResolvedValue({ can_manage: false, config: { top_left: { fields: ['sequence'], separator: '/' }, top_right: { fields: ['reimbursement_person'], separator: '/' }, bottom_left: { fields: ['category'], separator: '/' }, bottom_right: { fields: ['amount'], separator: '/' } } })
+    vi.stubGlobal('URL', { createObjectURL: vi.fn(() => 'blob:workbench'), revokeObjectURL: vi.fn() })
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+  })
   afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
   it('creates a batch then uploads all selected files', async () => {
@@ -49,8 +55,8 @@ describe('Workbench', () => {
     await uploadFile()
 
     expect(await screen.findByRole('complementary', { name: '发票详情' })).toHaveTextContent('交通发票.pdf')
-    expect(screen.getByRole('button', { name: '导出 Excel' })).toBeDisabled()
-    fireEvent.click(screen.getByRole('button', { name: '确认信息正确' }))
+    expect(screen.getByRole('button', { name: '同时导出 Excel 和 PDF' })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: '确认图片识别信息正确' }))
 
     await waitFor(() => expect(api.updateBatchItem).toHaveBeenCalledWith(batch.id, autoItem.id, expect.objectContaining({ amount: 48, confirm_information: true })))
     await waitFor(() => expect(screen.getByRole('complementary', { name: '发票详情' })).toHaveTextContent('第二张发票.pdf'))
@@ -60,19 +66,29 @@ describe('Workbench', () => {
     api.fetchBatch.mockResolvedValueOnce({ batch, items: [{ ...exceptionItem, classification_category: '交通费', classification_status: 'auto', information_confirmed: false }], exceptions: [] })
     render(<Workbench activeBatchId={batch.id} categories={['交通费']} />)
     expect(await screen.findByText('未识别到经大写金额核对的“价税合计（小写）”，请手动填写金额。')).toBeInTheDocument()
-    fireEvent.click(screen.getAllByRole('button', { name: '确认信息正确' }).at(-1)!)
+    fireEvent.click(screen.getAllByRole('button', { name: '确认图片识别信息正确' }).at(-1)!)
     expect(await screen.findByText('请填写发票金额。')).toBeInTheDocument()
   })
 
-  it('maintains the four PDF corner fields from the left sidebar', async () => {
+  it('shows system export settings in a dedicated left sidebar and lets admins combine fields', async () => {
     api.fetchBatches.mockResolvedValue({ batches: [{ ...batch, item_count: 1 }] })
     api.fetchBatch.mockResolvedValue({ batch, items: [autoItem], exceptions: [] })
-    api.saveBatchPdfCorners.mockResolvedValue({ batch: { ...batch, pdf_corner_config: { ...batch.pdf_corner_config, top_left: 'filename' } } })
+    api.fetchPdfExportSettings.mockResolvedValue({ can_manage: true, config: { top_left: { fields: ['sequence'], separator: '/' }, top_right: { fields: ['reimbursement_person'], separator: '/' }, bottom_left: { fields: ['category'], separator: '/' }, bottom_right: { fields: ['amount'], separator: '/' } } })
+    api.savePdfExportSettings.mockImplementation(async (config: unknown) => ({ can_manage: true, config }))
     render(<Workbench activeBatchId={batch.id} categories={['交通费']} />)
 
-    fireEvent.change(await screen.findByLabelText('左上角信息'), { target: { value: 'filename' } })
-    fireEvent.click(screen.getByRole('button', { name: '保存四角信息' }))
-    await waitFor(() => expect(api.saveBatchPdfCorners).toHaveBeenCalledWith(batch.id, expect.objectContaining({ top_left: 'filename' })))
+    const sidebar = await screen.findByRole('complementary', { name: '导出设置' })
+    fireEvent.click(within(sidebar).getByRole('checkbox', { name: '左上角 报销日期' }))
+    fireEvent.change(within(sidebar).getByLabelText('左上角分隔符'), { target: { value: '-' } })
+    fireEvent.click(within(sidebar).getByRole('button', { name: '保存导出设置' }))
+    await waitFor(() => expect(api.savePdfExportSettings).toHaveBeenCalledWith(expect.objectContaining({ top_left: { fields: ['sequence', 'reimbursement_date'], separator: '-' } })))
+  })
+
+  it('shows the effective system export setting read-only for normal users', async () => {
+    renderLoaded()
+    const sidebar = await screen.findByRole('complementary', { name: '导出设置' })
+    expect(within(sidebar).getByText('系统统一设置，仅平台管理员可修改。')).toBeInTheDocument()
+    expect(within(sidebar).queryByRole('button', { name: '保存导出设置' })).not.toBeInTheDocument()
   })
 
   it('reports itineraries that were automatically excluded from the queue', async () => {
@@ -287,7 +303,7 @@ describe('Workbench', () => {
     expect(screen.getByLabelText('选择报销文件')).toBeDisabled()
     expect(screen.getByRole('button', { name: '正在处理…' })).toBeDisabled()
     openDetail(exceptionItem.original_filename)
-    expect(screen.getByRole('button', { name: '确认信息正确' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '确认图片识别信息正确' })).toBeDisabled()
     fireEvent.click(screen.getByRole('button', { name: '追加并自动分类' }))
     expect(api.uploadBatchItems).not.toHaveBeenCalled()
   })
@@ -301,7 +317,7 @@ describe('Workbench', () => {
 
     expect((await screen.findAllByText('删除待重试')).length).toBeGreaterThan(0)
     openDetail(deletingItem.original_filename)
-    expect(screen.getByRole('button', { name: '确认信息正确' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '确认图片识别信息正确' })).toBeDisabled()
     expect(screen.getByLabelText('报销类目 *')).toBeDisabled()
     fireEvent.click(screen.getByRole('button', { name: `删除文件：${deletingItem.original_filename}` }))
     fireEvent.click(await screen.findByRole('button', { name: '删除发票' }))
@@ -498,11 +514,11 @@ describe('Workbench', () => {
     await screen.findByText(/刷新失败；当前批次操作保持禁用。/)
     expect(within(screen.getByRole('region', { name: '待处理 分类' })).getByText('未知发票.pdf')).toBeInTheDocument()
     expect(screen.queryByText('还有 1 项未处理')).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '导出 Excel' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '同时导出 Excel 和 PDF' })).toBeDisabled()
     expect(screen.getByRole('button', { name: '追加并自动分类' })).toBeDisabled()
     expect(screen.getByRole('button', { name: '正在处理…' })).toBeDisabled()
     openDetail(autoItem.original_filename)
-    expect(screen.getByRole('button', { name: '确认信息正确' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '确认图片识别信息正确' })).toBeDisabled()
   })
 
   it('resolves a single-candidate exception by sending its item type with the default setting', async () => {
@@ -510,14 +526,14 @@ describe('Workbench', () => {
     const onRefresh = vi.fn(async () => {})
     renderLoaded(undefined, { onRefresh })
     await uploadFile()
-    expect(screen.getByRole('button', { name: '导出 Excel' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '同时导出 Excel 和 PDF' })).toBeDisabled()
     expect(screen.getByRole('button', { name: '解决异常' })).toBeDisabled()
     fireEvent.change(screen.getByLabelText(`处理异常 ${exceptionItem.original_filename}`), { target: { value: '交通费' } })
     fireEvent.click(screen.getByLabelText('设为以后默认'))
     fireEvent.click(screen.getByRole('button', { name: '解决异常' }))
     await waitFor(() => expect(api.resolveException).toHaveBeenCalledWith(batch.id, exception.id, { category: '交通费', applyAsDefault: true, itemTypeKey: '交通服务' }))
     expect(onRefresh).toHaveBeenCalledTimes(1)
-    expect(screen.getByRole('button', { name: '导出 Excel' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: '同时导出 Excel 和 PDF' })).toBeDisabled()
   })
 
   it('lets the reviewer choose which item type receives a new default when several matched', async () => {
@@ -559,34 +575,33 @@ describe('Workbench', () => {
   })
 
   it('saves a changed export order and downloads both final files', async () => {
-    const payload: { batch: Batch; items: BatchItem[]; exceptions: Exception[] } = { batch, items: [autoItem, { ...exceptionItem, classification_category: '办公费', classification_status: 'confirmed' }], exceptions: [] }
-    api.reorderItems.mockResolvedValue({ items: [{ ...exceptionItem, classification_category: '办公费', classification_status: 'confirmed', sort_order: 0 }, { ...autoItem, sort_order: 1 }] })
+    const secondItem = { ...autoItem, id: exceptionItem.id, original_filename: exceptionItem.original_filename, classification_category: '办公费', sort_order: 1 }
+    const payload: { batch: Batch; items: BatchItem[]; exceptions: Exception[] } = { batch, items: [autoItem, secondItem], exceptions: [] }
+    api.reorderItems.mockResolvedValue({ items: [{ ...secondItem, sort_order: 0 }, { ...autoItem, sort_order: 1 }] })
     api.downloadBatchExport.mockResolvedValue(new Blob(['export']))
     renderLoaded(payload)
     await uploadFile()
     openDetail(autoItem.original_filename)
     fireEvent.click(screen.getAllByRole('button', { name: '下移' }).find((button) => !button.hasAttribute('disabled'))!)
     await waitFor(() => expect(api.reorderItems).toHaveBeenCalledWith(batch.id, ['item-exception', 'item-auto']))
-    fireEvent.click(screen.getByRole('button', { name: '导出 Excel' }))
+    fireEvent.click(screen.getByRole('button', { name: '同时导出 Excel 和 PDF' }))
     await waitFor(() => expect(api.downloadBatchExport).toHaveBeenCalledWith(batch.id, 'xlsx'))
-    await waitFor(() => expect(screen.getByRole('button', { name: '导出合并 PDF' })).toBeEnabled())
-    fireEvent.click(screen.getByRole('button', { name: '导出合并 PDF' }))
     await waitFor(() => expect(api.downloadBatchExport).toHaveBeenCalledWith(batch.id, 'pdf'))
-    expect(api.downloadBatchExport).toHaveBeenCalledWith(batch.id, 'pdf')
+    expect(api.downloadBatchExport).toHaveBeenCalledTimes(2)
   })
 
   it('disables other batch mutations while an export download is in progress', async () => {
     const payload: { batch: Batch; items: BatchItem[]; exceptions: Exception[] } = { batch, items: [autoItem], exceptions: [] }
     let finishDownload!: (value: Blob) => void
-    api.downloadBatchExport.mockImplementation(() => new Promise((resolve) => { finishDownload = resolve }))
+    api.downloadBatchExport.mockImplementationOnce(() => new Promise((resolve) => { finishDownload = resolve })).mockResolvedValueOnce(new Blob(['pdf']))
     renderLoaded(payload)
     await uploadFile()
 
     openDetail(autoItem.original_filename)
-    fireEvent.click(screen.getByRole('button', { name: '导出 Excel' }))
+    fireEvent.click(screen.getByRole('button', { name: '同时导出 Excel 和 PDF' }))
     await waitFor(() => expect(api.downloadBatchExport).toHaveBeenCalledWith(batch.id, 'xlsx'))
     expect(screen.getByRole('button', { name: '追加并自动分类' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: '确认信息正确' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '确认图片识别信息正确' })).toBeDisabled()
     expect(screen.getByRole('button', { name: `删除文件：${autoItem.original_filename}` })).toBeDisabled()
 
     finishDownload(new Blob(['export']))
@@ -594,7 +609,8 @@ describe('Workbench', () => {
   })
 
   it('keeps export disabled until a pending reorder is committed', async () => {
-    const payload: { batch: Batch; items: BatchItem[]; exceptions: Exception[] } = { batch, items: [autoItem, { ...exceptionItem, classification_category: '办公费', classification_status: 'confirmed' }], exceptions: [] }
+    const secondItem = { ...autoItem, id: exceptionItem.id, original_filename: exceptionItem.original_filename, classification_category: '办公费', sort_order: 1 }
+    const payload: { batch: Batch; items: BatchItem[]; exceptions: Exception[] } = { batch, items: [autoItem, secondItem], exceptions: [] }
     let resolveReorder: ((value: { items: BatchItem[] }) => void) | undefined
     api.reorderItems.mockImplementation(() => new Promise((resolve) => { resolveReorder = resolve }))
     renderLoaded(payload)
@@ -603,11 +619,10 @@ describe('Workbench', () => {
     openDetail(autoItem.original_filename)
     fireEvent.click(screen.getAllByRole('button', { name: '下移' }).find((button) => !button.hasAttribute('disabled'))!)
     await waitFor(() => expect(api.reorderItems).toHaveBeenCalledWith(batch.id, ['item-exception', 'item-auto']))
-    expect(screen.getByRole('button', { name: '导出 Excel' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: '导出合并 PDF' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '同时导出 Excel 和 PDF' })).toBeDisabled()
 
-    resolveReorder?.({ items: [{ ...exceptionItem, classification_category: '办公费', classification_status: 'confirmed', sort_order: 0 }, { ...autoItem, sort_order: 1 }] })
-    await waitFor(() => expect(screen.getByRole('button', { name: '导出 Excel' })).toBeEnabled())
+    resolveReorder?.({ items: [{ ...secondItem, sort_order: 0 }, { ...autoItem, sort_order: 1 }] })
+    await waitFor(() => expect(screen.getByRole('button', { name: '同时导出 Excel 和 PDF' })).toBeEnabled())
   })
 
   it('drops a reorder response when another batch has become active', async () => {

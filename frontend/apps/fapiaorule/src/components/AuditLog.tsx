@@ -13,6 +13,7 @@ const ACTION_LABELS: Record<string, string> = {
   item_type_override_reset: '恢复开票项目默认',
   custom_rules_imported: '导入自定义规则',
   pending_items_reclassified: '重新分类待处理项目',
+  pdf_export_settings_updated: '更新 PDF 导出设置',
 }
 const NAVIGABLE_CATEGORY_ACTIONS = new Set(['category_saved', 'category_override_reset'])
 

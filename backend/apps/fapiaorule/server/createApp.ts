@@ -16,9 +16,9 @@ import { attachActor, requireActor, type AuthOptions, type AuthenticatedRequest 
 import { HttpError } from './httpError.js'
 import { extractImageText, extractPdfText, InvalidPdfError, PdfOcrError, type OcrPage } from './pdfTextExtractor.js'
 import { builtInItemTypeSet, builtInRuleSet, classify, LEGACY_CATEGORY_MAP, MAX_CLASSIFICATION_TEXT_CHARS, REVIEW_DIR, UNREADABLE_DIR, type ClassificationResult } from './ruleEngine.js'
-import { DELETED_ITEM_TYPE_NOTE, type AmountVerificationStatus, type AuditActor, type BatchException, type BatchItem, type BatchItemForExport, type PdfCornerConfig, type PdfCornerField, type Repository, type UploadBatchItem } from './repository.js'
+import { DELETED_ITEM_TYPE_NOTE, type AmountVerificationStatus, type AuditActor, type BatchException, type BatchItem, type BatchItemForExport, type PdfExportField, type PdfExportSettings, type Repository, type UploadBatchItem } from './repository.js'
 
-export interface CreateAppOptions extends AuthOptions { internalPlatformToken?: string; storageDir?: string; pdfFontPath?: string; removeStoredBatchFiles?: (paths: string[], storageDir: string) => Promise<void>; readPdfFile?: (path: string) => Promise<Buffer>; ocrPage?: OcrPage }
+export interface CreateAppOptions extends AuthOptions { internalPlatformToken?: string; storageDir?: string; pdfFontPath?: string; removeStoredBatchFiles?: (paths: string[], storageDir: string) => Promise<void>; readPdfFile?: (path: string) => Promise<Buffer>; ocrPage?: OcrPage; now?: () => Date }
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 1024 * 1024 } })
 /** Keep below the deployed 50m proxy limit, including multipart framing. */
 export const MAX_REQUEST_UPLOAD_BYTES = 48 * 1024 * 1024
@@ -32,6 +32,7 @@ const sharedAuditActions = new Set([
   'item_type_override_reset',
   'custom_rules_imported',
   'pending_items_reclassified',
+  'pdf_export_settings_updated',
 ])
 
 function constantTimeEqual(left: string, right: string) { const a = Buffer.from(left); const b = Buffer.from(right); return a.length === b.length && timingSafeEqual(a, b) }
@@ -162,7 +163,7 @@ function parseFinancialAmountCents(text: string) {
   return integer * 100 + (jiao ? FINANCIAL_DIGITS[jiao[1]!]! * 10 : 0) + (fen ? FINANCIAL_DIGITS[fen[1]!]! : 0)
 }
 export function recognizeInvoiceAmount(text: string): InvoiceAmountRecognition {
-  const normalized = text.normalize('NFKC').replace(/[，,]/gu, '').replace(/\s+/gu, ' ')
+  const normalized = text.normalize('NFKC').replace(/[，,]/gu, '').replace(/\s+/gu, '')
   const totalIndex = normalized.indexOf('价税合计')
   if (totalIndex < 0) return { amountCents: null, status: 'missing' }
   const totalLine = normalized.slice(totalIndex, totalIndex + 220)
@@ -171,7 +172,7 @@ export function recognizeInvoiceAmount(text: string): InvoiceAmountRecognition {
   if (uppercaseLabel < 0 || lowercaseLabel < 0 || lowercaseLabel <= uppercaseLabel) return { amountCents: null, status: 'missing' }
   const uppercaseText = totalLine.slice(uppercaseLabel + 2, lowercaseLabel)
   const uppercaseCents = parseFinancialAmountCents(uppercaseText)
-  const lowercaseMatch = totalLine.slice(lowercaseLabel + 2).match(/[¥￥]?\s*(\d+(?:\.\d{1,2})?)/u)
+  const lowercaseMatch = totalLine.slice(lowercaseLabel + 2).match(/[¥￥]?(\d+(?:\.\d{1,2})?)/u)
   const lowercaseValue = lowercaseMatch ? Number(lowercaseMatch[1]) : Number.NaN
   if (uppercaseCents === null || !Number.isFinite(lowercaseValue) || lowercaseValue < 0 || lowercaseValue > 100_000_000) return { amountCents: null, status: 'missing' }
   const lowercaseCents = Math.round(lowercaseValue * 100)
@@ -211,8 +212,8 @@ function assertNoOpenBatchExceptions(exceptions: BatchException[]) {
   if (openExceptionCount) throw new HttpError(400, `还有 ${openExceptionCount} 项未处理，请先在分类审核中处理完所有异常再导出。`)
 }
 function assertBatchInformationConfirmed(items: BatchItem[]) {
-  const unconfirmed = exportRows(items).filter((item) => !item.information_confirmed)
-  if (unconfirmed.length) throw new HttpError(400, `还有 ${unconfirmed.length} 张发票信息未确认，请逐张核对分类、金额、报销人和备注后再导出。`)
+  const unconfirmed = exportRows(items).filter((item) => item.requires_manual_review && !item.information_confirmed)
+  if (unconfirmed.length) throw new HttpError(400, `还有 ${unconfirmed.length} 张图片票据未人工确认，请核对分类和金额后再导出。`)
   const missingAmounts = exportRows(items).filter((item) => item.amount_cents === null)
   if (missingAmounts.length) throw new HttpError(400, `还有 ${missingAmounts.length} 张发票未填写金额，请补充后再导出。`)
 }
@@ -220,28 +221,34 @@ function compactLabel(value: string, max = 28) { const clean = value.replace(/\s
 const PDF_ANNOTATION_BAND_HEIGHT = 28
 function drawCornerLabel(page: PDFPage, font: PDFFont, text: string, corner: 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right') {
   const margin = 12
-  const fontSize = 8
-  const clean = compactLabel(text, 42)
-  const width = Math.min(font.widthOfTextAtSize(clean, fontSize), page.getWidth() / 2 - margin * 2)
+  const maxWidth = page.getWidth() / 2 - margin * 2
+  let fontSize = 8
+  let clean = text.replace(/\s+/g, ' ').trim()
+  while (fontSize > 5 && font.widthOfTextAtSize(clean, fontSize) > maxWidth) fontSize -= 0.5
+  while (clean.length > 1 && font.widthOfTextAtSize(clean, fontSize) > maxWidth) clean = `${clean.slice(0, -2)}…`
+  const width = font.widthOfTextAtSize(clean, fontSize)
   const x = corner.endsWith('right') ? page.getWidth() - margin - width : margin
   const y = corner.startsWith('top') ? page.getHeight() - PDF_ANNOTATION_BAND_HEIGHT + 10 : 10
   page.drawText(clean, { x, y, size: fontSize, font, color: rgb(0.08, 0.16, 0.13) })
 }
-function cornerText(field: PdfCornerField, item: BatchItem, index: number) {
-  const values: Record<PdfCornerField, string> = {
+function reimbursementDate(now: Date) {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now)
+}
+function cornerText(field: PdfExportField, item: BatchItem, exportDate: string, index: number) {
+  const values: Record<PdfExportField, string> = {
     sequence: `序号 ${index + 1}`,
-    reimbursement_person: `用户 ${compactLabel(item.reimbursement_person)}`,
+    reimbursement_date: `报销日期 ${exportDate}`,
     category: `类目 ${compactLabel(item.classification_category ?? '待确认')}`,
     amount: item.amount_cents === null ? '金额 待补充' : `金额 ¥${(item.amount_cents / 100).toFixed(2)}`,
     filename: `文件 ${compactLabel(item.original_filename)}`,
     note: `备注 ${compactLabel(item.note || '无')}`,
-    none: '',
   }
   return values[field]
 }
-function drawConfiguredCorners(page: PDFPage, font: PDFFont, config: PdfCornerConfig, item: BatchItem, index: number) {
+function drawConfiguredCorners(page: PDFPage, font: PDFFont, config: PdfExportSettings, exportDate: string, item: BatchItem, index: number) {
   for (const [key, corner] of [['top_left', 'top-left'], ['top_right', 'top-right'], ['bottom_left', 'bottom-left'], ['bottom_right', 'bottom-right']] as const) {
-    const text = cornerText(config[key], item, index)
+    const selection = config[key]
+    const text = selection.fields.map((field) => cornerText(field, item, exportDate, index)).join(` ${selection.separator} `)
     if (text) drawCornerLabel(page, font, text, corner)
   }
 }
@@ -251,6 +258,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   const internalToken = options.internalPlatformToken ?? 'dev-internal-token'
   const storageDir = options.storageDir ?? resolve(process.cwd(), 'data/uploads')
   const pdfFontPath = options.pdfFontPath ?? resolve(process.cwd(), 'server/assets/NotoSansCJKsc-Regular.otf')
+  const now = options.now ?? (() => new Date())
   const batchUpload = createBatchUpload(storageDir)
   const ruleTestUpload = multer({ dest: join(storageDir, '.rule-tests'), limits: { fileSize: 15 * 1024 * 1024, files: 1 } })
   const deleteStoredBatchFiles = options.removeStoredBatchFiles ?? removeStoredBatchFiles
@@ -326,14 +334,23 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     requireActor(request as AuthenticatedRequest)
     response.json({ audit: repository.listAudit(sharedAuditActions).map((entry) => ({ ...entry, who: { authUserId: entry.actorAuthUserId, displayName: entry.actorDisplayName }, when: entry.createdAt })) })
   })
+  app.get('/api/settings/pdf-export', (request, response) => {
+    const actor = requireActor(request as AuthenticatedRequest)
+    response.json({ config: repository.getPdfExportSettings(), can_manage: actor.isPlatformAdmin })
+  })
+  app.patch('/api/settings/pdf-export', (request, response) => {
+    const actor = requireActor(request as AuthenticatedRequest)
+    if (!actor.isPlatformAdmin) throw new HttpError(403, '仅平台管理员可以修改 PDF 导出设置')
+    response.json({ config: repository.updatePdfExportSettings(request.body, actor), can_manage: true })
+  })
   app.post('/api/batches', (request, response) => {
     const actor = requireActor(request as AuthenticatedRequest)
     const payload = isPlainObject(request.body) ? request.body : {}
     response.status(201).json({ batch: repository.createBatch(payload.title, actor) })
   })
   app.patch('/api/batches/:id/pdf-corners', (request, response) => {
-    const actor = requireActor(request as AuthenticatedRequest)
-    response.json({ batch: repository.updateBatchPdfCorners(stringParam(request, 'id'), request.body, actor) })
+    requireActor(request as AuthenticatedRequest)
+    response.status(410).json({ message: 'PDF 四角信息已改为系统级导出设置' })
   })
   app.get('/api/batches', (request, response) => {
     const actor = requireActor(request as AuthenticatedRequest)
@@ -395,6 +412,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
           storedPath,
           storedSizeBytes: file.size,
           mediaType,
+          recognitionMethod: extraction.method,
           contentSha256: createHash('sha256').update(fileData).digest('hex'),
           invoiceIdentity: extractInvoiceIdentity(text),
           extractedText: text.slice(0, MAX_CLASSIFICATION_TEXT_CHARS),
@@ -420,6 +438,28 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     const detail = repository.getBatchDetail(stringParam(request, 'id'), actor.authUserId)
     if (!detail) throw new HttpError(404, '未找到该批次')
     response.json(detail)
+  })
+  app.post('/api/batches/:id/recognize-missing', async (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      const batchId = stringParam(request, 'id')
+      const detail = repository.getBatchExportDetail(batchId, actor.authUserId)
+      if (!detail) throw new HttpError(404, '未找到该批次')
+      for (const item of detail.items.filter((entry) => entry.media_type === 'application/pdf' && entry.recognition_method === 'none')) {
+        const data = await readPdfFile(item.stored_path)
+        const extraction = await extractPdfText(data, options.ocrPage, item.original_filename)
+        const amount = recognizeInvoiceAmount(extraction.text)
+        repository.refreshBatchItemRecognition(batchId, item.id, {
+          recognitionMethod: extraction.method,
+          extractedText: extraction.text.slice(0, MAX_CLASSIFICATION_TEXT_CHARS),
+          amountCents: amount.amountCents,
+          amountVerificationStatus: amount.status,
+        }, actor)
+      }
+      const refreshed = repository.getBatchDetail(batchId, actor.authUserId)
+      if (!refreshed) throw new HttpError(404, '未找到该批次')
+      response.json(refreshed)
+    } catch (error) { next(error) }
   })
   app.delete('/api/batches/:id/items/:itemId', async (request, response, next) => {
     try {
@@ -494,12 +534,11 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
         { header: '归属的报销类目', key: 'category', width: 24 },
         { header: '金额', key: 'amount', width: 16, style: { numFmt: '¥#,##0.00' } },
         { header: '备注', key: 'note', width: 42 },
-        { header: '报销人', key: 'person', width: 18 },
       ]
-      exportRows(detail.items).forEach((item, index) => sheet.addRow({ number: index + 1, filename: item.original_filename, category: item.classification_category ?? '', amount: item.amount_cents === null ? null : item.amount_cents / 100, note: item.note, person: item.reimbursement_person }))
+      exportRows(detail.items).forEach((item, index) => sheet.addRow({ number: index + 1, filename: item.original_filename, category: item.classification_category ?? '', amount: item.amount_cents === null ? null : item.amount_cents / 100, note: item.note }))
       sheet.getRow(1).font = { bold: true }
       sheet.views = [{ state: 'frozen', ySplit: 1 }]
-      sheet.autoFilter = { from: 'A1', to: 'F1' }
+      sheet.autoFilter = { from: 'A1', to: 'E1' }
       repository.recordBatchExport(batchId, actor.authUserId, 'xlsx', actor)
       response.type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
       response.attachment('报销台账.xlsx')
@@ -522,6 +561,8 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       assertBatchInformationConfirmed(detail.items)
       const output = await PDFDocument.create()
       output.registerFontkit(fontkit)
+      const pdfExportSettings = repository.getPdfExportSettings()
+      const exportDate = reimbursementDate(now())
       let annotationFont: PDFFont
       try { annotationFont = await output.embedFont(await readPdfFile(pdfFontPath), { subset: false }) }
       catch { throw new HttpError(503, 'PDF 中文标注字体不可用，请检查 Fapiao 字体资源。') }
@@ -562,7 +603,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
             pages = [page]
           }
           for (const page of pages) {
-            drawConfiguredCorners(page, annotationFont, detail.batch.pdf_corner_config, item, index)
+            drawConfiguredCorners(page, annotationFont, pdfExportSettings, exportDate, item, index)
           }
         }
       }

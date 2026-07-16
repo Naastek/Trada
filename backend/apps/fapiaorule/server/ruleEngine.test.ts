@@ -131,6 +131,14 @@ describe('invoice classification engine', () => {
     expect(classify('增值税电子普通发票', 'invoice.pdf', 'invoice.pdf', rules, ['税费'])).not.toMatchObject({ category: '税费', status: '已分类' })
   })
 
+  it('does not treat the standard taxpayer identity label as a tax-expense signal', () => {
+    expect(testClassify('购买方 统一社会信用代码/纳税人识别号 销售方 统一社会信用代码/纳税人识别号 *交通运输服务*客运服务费')).toMatchObject({
+      category: '交通费',
+      status: '已分类',
+      matched_keywords: ['客运服务费'],
+    })
+  })
+
   it('requires review when multiple user-created category folders match', () => {
     expect(classify('客户接待 住宿', 'invoice.pdf', 'invoice.pdf', rules, ['招待费', '客户招待费'])).toMatchObject({
       category: REVIEW_DIR,
