@@ -179,16 +179,18 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
 .workbench-duplicate-warnings p { margin: 0; font-size: 12px; line-height: 1.55; }
 .workbench-hint { margin: 0 0 12px; }
 .workbench-exceptions { display: grid; gap: 10px; margin: 0 0 14px; padding: 12px; border: 1px solid #c8963f; border-radius: 8px; background: #fbf3df; color: #654a17; }
-.workbench-exception { display: flex; align-items: end; justify-content: space-between; gap: 16px; padding: 10px; border: 1px solid rgba(101, 74, 23, .16); border-radius: 7px; background: rgba(255, 255, 255, .55); }
-.workbench-exception__target { min-width: 0; padding: 4px; border: 0; border-radius: 6px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.workbench-exception__target:hover:not(:disabled) { background: rgba(255, 255, 255, .72); color: #4f3811; }
+.workbench-exception { position: relative; display: flex; align-items: end; justify-content: space-between; gap: 16px; padding: 10px; border: 1px solid rgba(101, 74, 23, .16); border-radius: 7px; background: rgba(255, 255, 255, .55); transition: border-color .15s, background .15s; }
+.workbench-exception:hover { border-color: rgba(101, 74, 23, .34); background: rgba(255, 255, 255, .78); }
+.workbench-exception__target { position: absolute; z-index: 0; inset: 0; border: 0; border-radius: 7px; background: transparent; cursor: pointer; }
 .workbench-exception__target:focus-visible { outline: 2px solid #8c6727; outline-offset: 2px; }
 .workbench-exception__target:disabled { cursor: default; }
-.workbench-exception__target p { margin: 4px 0; font-size: 13px; }
-.workbench-exception__target small { color: #765a23; font-size: 12px; }
-.workbench-exception__actions { display: flex; align-items: end; flex-wrap: wrap; gap: 8px; }
+.workbench-exception__summary { position: relative; z-index: 1; min-width: 0; padding: 4px; pointer-events: none; }
+.workbench-exception__summary p { margin: 4px 0; font-size: 13px; }
+.workbench-exception__summary small { color: #765a23; font-size: 12px; }
+.workbench-exception__actions { position: relative; z-index: 1; display: flex; align-items: end; flex-wrap: wrap; gap: 8px; }
 .workbench-exception__actions > label:not(.workbench-checkbox) { display: grid; gap: 4px; color: var(--color-text-secondary); font-size: 12px; }
 .workbench-exception select { min-height: 32px; max-width: 220px; border: 1px solid var(--color-border-medium); border-radius: 6px; background: var(--color-surface); color: var(--color-text); }
+.workbench-exception__delete { width: 32px; height: 32px; color: var(--color-danger, #a23b32); }
 .workbench-checkbox { display: flex; align-items: center; gap: 5px; min-height: 32px; color: var(--color-text-secondary); font-size: 12px; white-space: nowrap; }
 .workbench-item-type-select { display: grid; gap: 4px; color: var(--color-text-secondary); font-size: 12px; }
 .workbench-item-type-select select { max-width: 190px; }
