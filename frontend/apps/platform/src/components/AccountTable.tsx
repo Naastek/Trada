@@ -3,6 +3,7 @@ import { Button } from '@trada/ui/controls'
 import { EmptyState } from '@trada/ui/states'
 
 import type { AccountWithGrants, TemporaryPasswordCredential } from '../api'
+import { FAPIAO_SHARED_TOOL, getFapiaoAccessState } from '../sharedToolAccess'
 
 export interface TemporaryPasswordRowState {
   credential: TemporaryPasswordCredential
@@ -58,6 +59,20 @@ function ModuleGrantCell({ account, moduleKey }: { account: AccountWithGrants; m
   )
 }
 
+function FapiaoAccessCell({ account }: { account: AccountWithGrants }) {
+  const access = getFapiaoAccessState(account)
+
+  return (
+    <span
+      aria-label={access.accessibleLabel}
+      className={`module-check ${access.available ? 'module-check-on' : 'module-check-off'}`}
+      title={FAPIAO_SHARED_TOOL.accessDescription}
+    >
+      {access.available ? '✓' : ''}
+    </span>
+  )
+}
+
 export function AccountTable({
   accounts,
   currentAccountId,
@@ -79,6 +94,7 @@ export function AccountTable({
             <th scope="col">FormDesk</th>
             <th scope="col">Stoka</th>
             <th scope="col">Seal</th>
+            <th scope="col">{FAPIAO_SHARED_TOOL.label}</th>
             <th scope="col">账户类型</th>
             <th scope="col">更新时间</th>
             <th scope="col">账号设置</th>
@@ -113,6 +129,9 @@ export function AccountTable({
                 </td>
                 <td>
                   <ModuleGrantCell account={account} moduleKey="seal" />
+                </td>
+                <td>
+                  <FapiaoAccessCell account={account} />
                 </td>
                 <td>{account.isPlatformAdmin ? '平台管理员' : '普通账号'}</td>
                 <td>{formatDate(account.updatedAt)}</td>

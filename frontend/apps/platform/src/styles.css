@@ -1600,7 +1600,8 @@ label {
   gap: 8px;
 }
 
-.grant-item--editable {
+.grant-item--editable,
+.grant-item--readonly {
   border: 1px solid rgba(28, 42, 37, 0.1);
   border-radius: 8px;
   background: #fbf9f4;

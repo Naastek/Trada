@@ -50,13 +50,14 @@ import {
 import { AccountTable } from '../components/AccountTable'
 import type { TemporaryPasswordRowState } from '../components/AccountTable'
 import { ToastMessage } from '../components/Toast'
+import { FAPIAO_SHARED_TOOL, getFapiaoAccessState } from '../sharedToolAccess'
 
 interface IdManagerProps {
   currentAccount: PublicAccount
   onCurrentAccountChange?: (account: AccountWithGrants) => void
 }
 
-type ModuleFilter = 'all' | ModuleKey
+type ModuleFilter = 'all' | ModuleKey | typeof FAPIAO_SHARED_TOOL.key
 type StatusFilter = 'all' | AccountStatus
 
 const STOKA_ROLE_OPTIONS: Array<{ value: StokaRole; label: string }> = [
@@ -168,6 +169,10 @@ function stokaRoleDescription(role: StokaRole | undefined) {
 function accountMatchesModule(account: AccountWithGrants, moduleFilter: ModuleFilter) {
   if (moduleFilter === 'all') {
     return true
+  }
+
+  if (moduleFilter === FAPIAO_SHARED_TOOL.key) {
+    return getFapiaoAccessState(account).available
   }
 
   return account.grants.some((grant) => grant.moduleKey === moduleFilter && grant.enabled)
@@ -897,6 +902,7 @@ export function IdManager({ currentAccount, onCurrentAccountChange }: IdManagerP
                 已开通 {module.label}
               </option>
             ))}
+            <option value={FAPIAO_SHARED_TOOL.key}>可使用 {FAPIAO_SHARED_TOOL.label}</option>
           </select>
         </label>
       </section>
@@ -1344,6 +1350,7 @@ function AccountDetailPanel({
   const onCloseRef = useRef(onClose)
   const accountDetailOpen = account !== null
   const activeAccountId = account?.id ?? null
+  const fapiaoAccess = account ? getFapiaoAccessState(account) : null
 
   useEffect(() => {
     onCloseRef.current = onClose
@@ -1726,6 +1733,19 @@ function AccountDetailPanel({
                   </label>
                 </div>
               ))}
+              <div className="grant-item grant-item--readonly">
+                <div className="grant-row">
+                  <span>
+                    {FAPIAO_SHARED_TOOL.label}
+                    <span>{FAPIAO_SHARED_TOOL.accessDescription}</span>
+                  </span>
+                  <span
+                    className={`status-pill ${fapiaoAccess?.available ? 'status-active' : 'status-disabled'}`}
+                  >
+                    {fapiaoAccess?.statusLabel}
+                  </span>
+                </div>
+              </div>
             </div>
 
             {requiresSharedConfirmation ? (

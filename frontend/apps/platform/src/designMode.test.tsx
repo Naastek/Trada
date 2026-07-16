@@ -41,10 +41,12 @@ describe('Platform Design Mode', () => {
     expect(screen.getByLabelText('FormDesk 已开通')).toBeInTheDocument()
     expect(screen.getByLabelText('Stoka 已开通')).toBeInTheDocument()
     expect(screen.getByLabelText('Seal 已开通')).toBeInTheDocument()
+    expect(screen.getByLabelText('Fapiao 可使用')).toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('button', { name: '管理所有账号' }))
 
     expect(await screen.findByRole('heading', { name: '权限管理' })).toBeInTheDocument()
     expect((await screen.findAllByText('运营设计账号')).length).toBeGreaterThan(0)
+    expect(screen.getByRole('columnheader', { name: 'Fapiao' })).toBeInTheDocument()
   })
 })

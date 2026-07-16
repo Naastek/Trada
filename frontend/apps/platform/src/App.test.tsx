@@ -934,6 +934,7 @@ describe('PassAuth UI', () => {
     expect(screen.getByRole('link', { name: /FormDesk 制单/i })).toHaveAttribute('href', '/trada/formdesk/')
     expect(screen.getByRole('link', { name: /Stoka 计划/i })).toHaveAttribute('href', '/trada/stoka/')
     expect(screen.getByRole('link', { name: /PassAuth 账号/i })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByLabelText('Fapiao 可使用')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /权限管理/i })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /权限调试/i })).toBeInTheDocument()
     expect(screen.queryByRole('table', { name: /^账号$/i })).not.toBeInTheDocument()
@@ -948,6 +949,7 @@ describe('PassAuth UI', () => {
     expect(within(table).getByRole('columnheader', { name: '账户类型' })).toBeInTheDocument()
     expect(within(table).getByRole('columnheader', { name: '显示名' })).toBeInTheDocument()
     expect(within(table).getByRole('columnheader', { name: '用户名' })).toBeInTheDocument()
+    expect(within(table).getByRole('columnheader', { name: 'Fapiao' })).toBeInTheDocument()
     expect(within(table).queryByRole('columnheader', { name: '平台管理员' })).not.toBeInTheDocument()
     expect(within(table).getByRole('columnheader', { name: '账号设置' })).toBeInTheDocument()
 
@@ -960,11 +962,18 @@ describe('PassAuth UI', () => {
     const operatorRow = getAccountRow('operator')
     const disabledRow = getAccountRow('disabled-user')
 
-    expect(within(operatorRow).getByText('✓')).toBeInTheDocument()
+    expect(within(operatorRow).getByLabelText('Fapiao 可使用')).toBeInTheDocument()
+    expect(within(disabledRow).getByLabelText('Fapiao 不可使用（账号已停用）')).toBeInTheDocument()
+    expect(within(operatorRow).getByLabelText('已开通')).toBeInTheDocument()
     expect(within(operatorRow).getAllByLabelText('未开通')).toHaveLength(2)
-    expect(within(disabledRow).getByText('✓')).toBeInTheDocument()
+    expect(within(disabledRow).getByLabelText('已开通')).toBeInTheDocument()
     expect(within(disabledRow).getAllByLabelText('未开通')).toHaveLength(2)
     expect(within(table).queryByText(/已开通|未开通/)).not.toBeInTheDocument()
+
+    await user.selectOptions(screen.getByLabelText('模块访问'), 'fapiaorule')
+    expect(getAccountRow('operator')).toBeInTheDocument()
+    expect(screen.queryByText('disabled-user')).not.toBeInTheDocument()
+    await user.selectOptions(screen.getByLabelText('模块访问'), 'all')
 
     expect(operatorRow).not.toHaveAttribute('tabindex')
     expect(operatorRow).not.toHaveAttribute('aria-selected')
@@ -1583,6 +1592,9 @@ describe('PassAuth UI', () => {
     expect(summaryRegion).toHaveTextContent('账号类型')
     expect(summaryRegion).toHaveTextContent('状态')
     expect(moduleAccessRegion).toHaveTextContent('FormDesk')
+    expect(moduleAccessRegion).toHaveTextContent('Fapiao')
+    expect(moduleAccessRegion).toHaveTextContent('符合 PassAuth 访问条件的账号自动可用')
+    expect(within(moduleAccessRegion).queryByRole('switch', { name: /Fapiao/i })).not.toBeInTheDocument()
     expect(moduleAccessRegion).toHaveTextContent('模块访问')
     expect(summaryRegion.compareDocumentPosition(moduleAccessRegion) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(moduleAccessRegion.compareDocumentPosition(businessRegion) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
@@ -1981,11 +1993,22 @@ describe('PassAuth UI', () => {
         text.includes('username: operator') && text.includes('password: TempPass-123456'),
       ),
     ).toBeInTheDocument()
+    expect(within(operatorRow).getByLabelText('Fapiao 不可使用（需先修改密码）')).toBeInTheDocument()
 
-    await user.click(within(operatorRow).getByRole('button', { name: /复制 operator 临时密码/i }))
+    await user.selectOptions(screen.getByLabelText('模块访问'), 'fapiaorule')
+    expect(screen.queryByText('operator')).not.toBeInTheDocument()
+    await user.selectOptions(screen.getByLabelText('模块访问'), 'all')
+
+    await user.click(getAccountSettingsButton('operator'))
+    const dialog = await screen.findByRole('dialog', { name: /账号设置.*operator/i })
+    const moduleAccessRegion = within(dialog).getByRole('region', { name: /^模块访问$/i })
+    expect(moduleAccessRegion).toHaveTextContent('需先修改密码')
+    await user.click(within(dialog).getByRole('button', { name: '关闭账号详情' }))
+
+    await user.click(within(getAccountRow('operator')).getByRole('button', { name: /复制 operator 临时密码/i }))
 
     expect(writeText).toHaveBeenCalledWith('username: operator\npassword: TempPass-123456')
-    expect(await within(operatorRow).findByText(/已复制/i)).toBeInTheDocument()
+    expect(await within(getAccountRow('operator')).findByText(/已复制/i)).toBeInTheDocument()
   })
 
   it('does not select an account row when Enter activates its nested password action', async () => {

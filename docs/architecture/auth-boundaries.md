@@ -89,7 +89,7 @@ Fapiao 不创建模块 profile 或业务角色；它自己的 SQLite 仅保存�
 
 ## 共享工具：仅会话访问
 
-Fapiao 属于共享工具而非模块授权应用：所有 `active` PassAuth 账号只要持有有效共享会话即可使用；它不读取或写入 `module_grants`，不需要本地 profile 或业务角色，账号中心也不显示管理入口。禁用账号、失效会话和 `mustChangePassword=true` 的会话仍必须被拒绝。
+Fapiao 属于共享工具而非模块授权应用：所有 `active` PassAuth 账号只要持有有效共享会话即可使用；它不读取或写入 `module_grants`，不需要本地 profile 或业务角色。账号中心展示 Fapiao 的访问状态，并明确说明它随共享账号状态自动生效，但不提供单独授权开关。禁用账号、失效会话和 `mustChangePassword=true` 的会话仍必须被拒绝。
 
 模块和共享工具都通过仅限受信内网调用的 PassAuth `/internal/passauth/session-identity` 校验会话身份。该端点返回最小身份（包括 `authUserId`、展示名和账号活动状态），不返回业务权限、模块 grant 或 session token；调用方必须独立执行自身的业务边界校验。Fapiao 只接受该端点确认的有效活动会话。
 
