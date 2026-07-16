@@ -411,3 +411,15 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
   .rule-workspace { grid-template-columns: 220px minmax(400px, 1fr); }
   .rule-inspector { grid-column: 1 / -1; border-top: 1px solid var(--color-divider); border-left: 0; }
 }
+
+@media (min-width: 1181px) {
+  .workbench-review { overflow: visible; }
+  .workbench-board { max-height: none; overflow-y: visible; }
+  .workbench-queue, .workbench-detail {
+    position: relative;
+    top: var(--workbench-side-offset, 0px);
+    align-self: start;
+    max-height: calc(100dvh - var(--page-padding-y) - var(--page-padding-y));
+    overflow-y: auto;
+  }
+}
