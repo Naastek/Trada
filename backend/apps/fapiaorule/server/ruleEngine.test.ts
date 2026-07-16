@@ -40,6 +40,10 @@ describe('invoice classification engine', () => {
   it('classifies meal allowance wording as travel expenses', () => {
     expect(testClassify('餐补')).toMatchObject({ category: '差旅费', status: '已分类', matched_keywords: ['餐补'] })
     expect(testClassify('餐补 餐饮服务')).toMatchObject({ category: '差旅费', status: '已分类' })
+    for (const conflictingText of ['餐补 团建', '餐补 产品测试', '餐补 快递服务', '餐补 招待', '餐补 行程单']) {
+      expect(testClassify(conflictingText)).toMatchObject({ category: '差旅费', status: '已分类', reason: '餐补字样优先确定分类：差旅费' })
+    }
+    expect(classify('餐补 产品测试', 'invoice.pdf', 'invoice.pdf', rules, ['产品测试'])).toMatchObject({ category: '差旅费', status: '已分类' })
   })
 
   it('sends a multi-match context override to review instead of falling back to the default category', () => {
