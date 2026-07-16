@@ -34,7 +34,7 @@ export function bindWorkbenchSidePanelScroll(flow: HTMLElement) {
       panelHeight: Math.max(queue.offsetHeight, detail.offsetHeight),
       stickyTop,
     })
-    flow.style.setProperty('--workbench-side-offset', `${Math.round(offset)}px`)
+    flow.style.setProperty('--workbench-side-offset', `${offset}px`)
   }
   const schedule = () => {
     if (frame) return

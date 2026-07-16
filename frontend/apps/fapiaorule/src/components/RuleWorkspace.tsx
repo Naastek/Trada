@@ -13,6 +13,7 @@ type Draft = {
   contextSensitive: boolean
   note: string
 }
+type PendingSelection = { key: string; category: string; sourceItems: ItemType[] }
 
 function draftFor(item: ItemType): Draft {
   return { originalKey: item.key, key: item.key, defaultCategory: item.default_category, keywords: item.keywords.join('\n'), contextSensitive: item.context_sensitive, note: item.note ?? '' }
@@ -41,16 +42,27 @@ export function RuleWorkspace({ categories, itemTypes, onRefresh, onCreateCatego
   const [draft, setDraft] = useState<Draft | null>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  const [pendingSelection, setPendingSelection] = useState<PendingSelection | null>(null)
   const { confirm, confirmDialog } = useConfirmDialog()
   const selectedCategory = categories.find((category) => category.name === selectedCategoryName) ?? categories[0] ?? null
   const filteredCategories = useMemo(() => categories.filter((category) => category.name.toLowerCase().includes(query.trim().toLowerCase())), [categories, query])
   const categoryItems = useMemo(() => itemTypes.filter((item) => item.default_category === selectedCategory?.name), [itemTypes, selectedCategory?.name])
-  const selectedItem = draft?.originalKey === null ? null : itemTypes.find((item) => item.key === selectedKey) ?? categoryItems[0] ?? null
+  const exactSelectedItem = itemTypes.find((item) => item.key === selectedKey) ?? null
+  const selectedItem = draft?.originalKey === null ? null : exactSelectedItem ?? (pendingSelection ? null : categoryItems[0] ?? null)
 
   useEffect(() => {
     if (!selectedCategory && categories[0]) setSelectedCategoryName(categories[0].name)
   }, [categories, selectedCategory])
   useEffect(() => {
+    if (pendingSelection) {
+      if (itemTypes === pendingSelection.sourceItems) return
+      const savedItem = itemTypes.find((item) => item.key === pendingSelection.key && item.default_category === pendingSelection.category)
+      if (!savedItem) return
+      setPendingSelection(null)
+      setSelectedKey(savedItem.key)
+      setDraft(draftFor(savedItem))
+      return
+    }
     if (!selectedItem) {
       if (selectedKey !== null) { setSelectedKey(null); setDraft(null) }
       return
@@ -58,9 +70,10 @@ export function RuleWorkspace({ categories, itemTypes, onRefresh, onCreateCatego
     if (draft?.originalKey === selectedItem.key) return
     setSelectedKey(selectedItem?.key ?? null)
     setDraft(selectedItem ? draftFor(selectedItem) : null)
-  }, [draft?.originalKey, selectedItem, selectedKey])
+  }, [draft?.originalKey, itemTypes, pendingSelection, selectedItem, selectedKey])
 
   function selectCategory(name: string) {
+    setPendingSelection(null)
     setSelectedCategoryName(name)
     setSelectedKey(null)
     setDraft(null)
@@ -68,6 +81,7 @@ export function RuleWorkspace({ categories, itemTypes, onRefresh, onCreateCatego
   }
 
   function selectItem(item: ItemType) {
+    setPendingSelection(null)
     setSelectedKey(item.key)
     setDraft(draftFor(item))
     setError('')
@@ -75,6 +89,7 @@ export function RuleWorkspace({ categories, itemTypes, onRefresh, onCreateCatego
 
   function createItem() {
     if (!selectedCategory) return
+    setPendingSelection(null)
     setSelectedKey(null)
     setDraft(emptyDraft(selectedCategory.name))
     setError('')
@@ -95,6 +110,7 @@ export function RuleWorkspace({ categories, itemTypes, onRefresh, onCreateCatego
         ...(draft.contextSensitive ? { context_categories: [draft.defaultCategory] } : {}),
         note: draft.note,
       })
+      setPendingSelection({ key: draft.key, category: draft.defaultCategory, sourceItems: itemTypes })
       setSelectedCategoryName(draft.defaultCategory)
       setSelectedKey(draft.key)
       await onRefresh()
@@ -109,7 +125,7 @@ export function RuleWorkspace({ categories, itemTypes, onRefresh, onCreateCatego
       confirmLabel: '删除',
     }))) return
     setError('')
-    try { await deleteItemType(item.key); setSelectedKey(null); setDraft(null); await onRefresh() }
+    try { await deleteItemType(item.key); setPendingSelection(null); setSelectedKey(null); setDraft(null); await onRefresh() }
     catch (cause) { setError(errorMessage(cause, '删除开票项目失败')) }
   }
 

@@ -12,9 +12,10 @@ describe('Fapiao workbench desktop layout', () => {
 
     expect(desktopLayout).toMatch(/\.workbench-board \{ max-height: none; overflow-y: visible; \}/)
     expect(desktopLayout).toMatch(/\.workbench-queue, \.workbench-detail \{[\s\S]*position: relative;/)
-    expect(desktopLayout).toMatch(/top: var\(--workbench-side-offset, 0px\);/)
     expect(desktopLayout).toMatch(/max-height: calc\(100dvh - var\(--page-padding-y\) - var\(--page-padding-y\)\);/)
     expect(desktopLayout).toMatch(/overflow-y: auto;/)
+    expect(desktopLayout).toMatch(/transform: translate3d\(0, var\(--workbench-side-offset, 0px\), 0\);/)
+    expect(desktopLayout).toMatch(/will-change: transform;/)
   })
 
   it('follows the main scroll without moving past the end of the review board', () => {
