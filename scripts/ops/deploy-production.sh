@@ -95,6 +95,33 @@ wait_for_public_status() {
   return 1
 }
 
+wait_for_public_redirect() {
+  local name="$1"
+  local url="$2"
+  local expected_location="$3"
+  local result=""
+  local curl_status=0
+
+  for ((attempt = 1; attempt <= health_attempts; attempt += 1)); do
+    if result="$(curl -sS -o /dev/null -w '%{http_code} %{redirect_url}' --max-redirs 0 --connect-timeout 2 --max-time 5 "$url")"; then
+      curl_status=0
+    else
+      curl_status=$?
+    fi
+
+    if [[ "$curl_status" == "0" && "$result" == "308 $expected_location" ]]; then
+      return 0
+    fi
+
+    if ((attempt < health_attempts)); then
+      sleep 1
+    fi
+  done
+
+  echo "Public redirect check failed for $name at $url; expected [308 $expected_location], got ${result:-request-error} (curl exit $curl_status)" >&2
+  return 1
+}
+
 require_value TRADA_DEPLOY_REMOTE "$remote"
 require_value TRADA_DEPLOY_REMOTE_ROOT "$remote_root"
 require_value TRADA_PASSAUTH_WEB_ROOT "$passauth_web_root"
@@ -323,4 +350,5 @@ wait_for_public_status public-passauth "$public_origin/trada/passauth/"
 wait_for_public_status public-formdesk "$public_origin/trada/formdesk/"
 wait_for_public_status public-stoka "$public_origin/trada/stoka/"
 wait_for_public_status public-seal "$public_origin/trada/seal/"
-wait_for_public_status public-fapiaorule "$public_origin/trada/fapiaorule/"
+wait_for_public_status public-fapiao "$public_origin/trada/fapiao/"
+wait_for_public_redirect public-fapiaorule-legacy-redirect "$public_origin/trada/fapiaorule/rules?view=legacy" "$public_origin/trada/fapiao/rules?view=legacy"

@@ -74,14 +74,14 @@ Fapiao 不创建模块 profile 或业务角色；它自己的 SQLite 仅保存�
 - `/trada/formdesk`：FormDesk 模块。
 - `/trada/stoka`：Stoka 模块。
 - `/trada/seal`：Seal 用印归档模块。
-- `/trada/fapiaorule`：Fapiao 发票共享工具。
+- `/trada/fapiao`：Fapiao 发票共享工具。
 - `/trada/account-center`：共享账号中心。
 - `/trada/passauth/api/auth/*`：共享登录、退出、当前账号、密码和账号状态 API。
 - `/trada/passauth/api/passauth/*`：PassAuth 账号中心和模块授权 API。
 - `/trada/formdesk/api/*`：FormDesk API。
 - `/trada/stoka/api/*`：Stoka API。
 - `/trada/seal/api/*`：Seal API。
-- `/trada/fapiaorule/api/*`：Fapiao API。
+- `/trada/fapiao/api/*`：Fapiao API。
 
 共享服务器上的非 Trada 项目、保留公网前缀、本机端口、部署目录和证书路径只记录在 `/Users/junyu/DevProjects/SC Server Info/tencent cloud 1/server-access.md` 及同目录相关文件中。Trada 的新模块、兼容路由、Nginx 模板整理和端口调整不能占用、删除或改写这些资源；如确需调整，必须先按共享服务器信息目录中的归属说明处理。
 

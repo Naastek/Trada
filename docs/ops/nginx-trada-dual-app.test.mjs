@@ -150,26 +150,34 @@ test('Seal hashed assets use immutable caching from /path/to/trada-web-roots', (
 })
 
 test('Fapiao routes proxy the API and serve the static SPA with scoped cookies', () => {
-  assert.match(locationBlock('/trada/fapiaorule'), /return\s+308\s+\/trada\/fapiaorule\/\$is_args\$args;/)
+  assert.match(locationBlock('/trada/fapiao'), /return\s+308\s+\/trada\/fapiao\/\$is_args\$args;/)
 
-  const api = locationBlock('/trada/fapiaorule/api/')
+  const api = locationBlock('/trada/fapiao/api/')
   assert.match(api, /client_max_body_size\s+82m;/)
   assert.match(api, /proxy_pass\s+http:\/\/127\.0\.0\.1:8793\/api\//)
-  const preservePrefixedPath = api.indexOf('proxy_cookie_path /fapiaorule /trada/fapiaorule;')
-  const rewriteRootPath = api.indexOf('proxy_cookie_path / /trada/fapiaorule;')
-  assert.ok(preservePrefixedPath >= 0, 'expected /fapiaorule cookies to be scoped to /trada/fapiaorule')
-  assert.ok(rewriteRootPath >= 0, 'expected backend root cookies to be scoped to /trada/fapiaorule')
+  const preservePrefixedPath = api.indexOf('proxy_cookie_path /fapiaorule /trada/fapiao;')
+  const rewriteRootPath = api.indexOf('proxy_cookie_path / /trada/fapiao;')
+  assert.ok(preservePrefixedPath >= 0, 'expected /fapiaorule cookies to be scoped to /trada/fapiao')
+  assert.ok(rewriteRootPath >= 0, 'expected backend root cookies to be scoped to /trada/fapiao')
   assert.ok(preservePrefixedPath < rewriteRootPath, 'expected prefixed cookie path rule before root rewrite')
 
-  const assets = locationBlock('/trada/fapiaorule/assets/')
+  const assets = locationBlock('/trada/fapiao/assets/')
   assert.match(assets, /root\s+\/path\/to\/trada-web-roots;/)
-  assert.match(assets, /rewrite\s+\^\/trada\/\(fapiaorule\/assets\/\.\*\)\$\s+\/\$1\s+break;/)
+  assert.match(assets, /rewrite\s+\^\/trada\/fapiao\/\(assets\/\.\*\)\$\s+\/fapiaorule\/\$1\s+break;/)
   assert.match(assets, /add_header\s+Cache-Control\s+"public, max-age=31536000, immutable";/)
   assert.match(assets, /try_files\s+\$uri\s+=404;/)
 
-  const shell = locationBlock('/trada/fapiaorule/')
+  const shell = locationBlock('/trada/fapiao/')
   assert.match(shell, /add_header\s+Cache-Control\s+"no-cache";/)
   assert.match(shell, /try_files\s+\/fapiaorule\/index\.html\s+=404;/)
+})
+
+test('legacy FapiaoRule public paths redirect to canonical Fapiao paths', () => {
+  assert.match(locationBlock('/trada/fapiaorule'), /return\s+308\s+\/trada\/fapiao\/\$is_args\$args;/)
+  assert.match(
+    config,
+    /location\s+~\s+\^\/trada\/fapiaorule\/\(\.\*\)\$\s+\{[\s\S]*return\s+308\s+\/trada\/fapiao\/\$1\$is_args\$args;/,
+  )
 })
 
 test('baseline security headers are present at server scope and on HTML shells', () => {
@@ -181,7 +189,7 @@ test('baseline security headers are present at server scope and on HTML shells',
 
   // Nginx does not merge add_header across levels, so HTML shells that set their
   // own Cache-Control header must also repeat the clickjacking/sniffing headers.
-  for (const shell of ['/trada/login', '/trada/formdesk/', '/trada/stoka/', '/trada/seal/', '/trada/fapiaorule/']) {
+  for (const shell of ['/trada/login', '/trada/formdesk/', '/trada/stoka/', '/trada/seal/', '/trada/fapiao/']) {
     const block = locationBlock(shell)
     assert.match(block, /add_header\s+X-Frame-Options\s+"SAMEORIGIN"\s+always;/, `expected X-Frame-Options in ${shell}`)
     assert.match(block, /add_header\s+X-Content-Type-Options\s+"nosniff"\s+always;/, `expected nosniff in ${shell}`)

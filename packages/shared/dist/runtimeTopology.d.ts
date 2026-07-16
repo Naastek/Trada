@@ -17,14 +17,14 @@ export declare const TRADA_DEPLOY_BASE_PATHS: {
     readonly formdesk: "/trada/formdesk/";
     readonly stoka: "/trada/stoka/";
     readonly seal: "/trada/seal/";
-    readonly fapiaorule: "/trada/fapiaorule/";
+    readonly fapiaorule: "/trada/fapiao/";
     readonly passauth: "/trada/passauth/";
 };
 export declare const TRADA_API_BASE_PATHS: {
     readonly formdesk: "/trada/formdesk/api";
     readonly stoka: "/trada/stoka/api";
     readonly seal: "/trada/seal/api";
-    readonly fapiaorule: "/trada/fapiaorule/api";
+    readonly fapiaorule: "/trada/fapiao/api";
     readonly passauth: "/trada/passauth/api";
 };
 export declare function withoutTrailingSlash(path: string): string;

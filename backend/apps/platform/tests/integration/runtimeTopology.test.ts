@@ -29,14 +29,14 @@ describe('runtime topology defaults', () => {
       formdesk: '/trada/formdesk/',
       stoka: '/trada/stoka/',
       seal: '/trada/seal/',
-      fapiaorule: '/trada/fapiaorule/',
+      fapiaorule: '/trada/fapiao/',
       passauth: '/trada/passauth/',
     })
     expect(TRADA_API_BASE_PATHS).toEqual({
       formdesk: '/trada/formdesk/api',
       stoka: '/trada/stoka/api',
       seal: '/trada/seal/api',
-      fapiaorule: '/trada/fapiaorule/api',
+      fapiaorule: '/trada/fapiao/api',
       passauth: '/trada/passauth/api',
     })
     expect(defaultViteApiProxyTarget('formdesk')).toBe('http://127.0.0.1:8791')

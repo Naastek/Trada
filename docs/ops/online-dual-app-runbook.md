@@ -27,17 +27,17 @@ Trada owns only the `/trada/` prefixed routes on the shared origin:
 /trada/formdesk/
 /trada/stoka/
 /trada/seal/
-/trada/fapiaorule/
+/trada/fapiao/
 /trada/passauth/api/*
 /trada/formdesk/api/*
 /trada/stoka/api/*
 /trada/seal/api/*
-/trada/fapiaorule/api/*
+/trada/fapiao/api/*
 ```
 
 Root `/api/*` is retired and must not be used as a compatibility entry point,
 new module entry point, or new platform API path. Legacy root-level Trada routes
-such as `/login`, `/formdesk/`, `/stoka/`, `/seal/`, `/fapiaorule/`, and `/passauth/api/*` are
+such as `/login`, `/formdesk/`, `/stoka/`, `/seal/`, `/fapiaorule/`, `/fapiao/`, and `/passauth/api/*` are
 not the current shared-server deployment contract.
 
 Non-Trada prefixes, loopback ports, service names, deploy roots, certificate
@@ -59,13 +59,13 @@ curl -sS -o /tmp/verify-account-center.html -w 'account_center:%{http_code}\n' "
 curl -sS -o /tmp/verify-formdesk.html -w 'formdesk:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/formdesk/"
 curl -sS -o /tmp/verify-stoka.html -w 'stoka:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/stoka/"
 curl -sS -o /tmp/verify-seal.html -w 'seal:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/seal/"
-curl -sS -o /tmp/verify-fapiaorule.html -w 'fapiaorule:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/fapiaorule/"
+curl -sS -o /tmp/verify-fapiao.html -w 'fapiao:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/fapiao/"
 curl -sS -o /tmp/verify-passauth-me.json -w 'passauth_me:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/passauth/api/auth/me"
 curl -sS -o /tmp/verify-formdesk-bootstrap.json -w 'formdesk_api:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/formdesk/api/bootstrap"
 curl -sS -o /tmp/verify-stoka-health.json -w 'stoka_health:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/stoka/api/health"
 curl -sS -o /tmp/verify-stoka-me.json -w 'stoka_me:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/stoka/api/me"
 curl -sS -o /tmp/verify-seal-bootstrap.json -w 'seal_api:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/seal/api/bootstrap"
-curl -sS -o /tmp/verify-fapiaorule-rules.json -w 'fapiaorule_api:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/fapiaorule/api/rules"
+curl -sS -o /tmp/verify-fapiao-rules.json -w 'fapiao_api:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/fapiao/api/rules"
 ```
 
 Expected status codes for Trada routes:
@@ -78,13 +78,13 @@ account_center:200
 formdesk:200
 stoka:200
 seal:200
-fapiaorule:200
+fapiao:200
 passauth_me:200
 formdesk_api:401
 stoka_health:200
 stoka_me:401
 seal_api:401
-fapiaorule_api:401
+fapiao_api:401
 ```
 
 ## Deployment Notes

@@ -1522,7 +1522,8 @@ exit 0
   await executable(path.join(bin, 'curl'), `#!/usr/bin/env bash
 url="\${!#}"
 case "$url" in
-  *\/trada\/fapiaorule) printf '%s' "\${TRADA_TEST_FAPIAO_GENERATION_STATUS:-308}" ;;
+  *\/trada\/fapiaorule\/rules?view=legacy) printf '308 %s' "\${url/fapiaorule/fapiao}" ;;
+  *\/trada\/fapiao) printf '%s' "\${TRADA_TEST_FAPIAO_GENERATION_STATUS:-308}" ;;
   *\/trada\/*) if [[ -e "$TRADA_TEST_STATE/maintenance-active" ]]; then printf 503; else printf 200; fi ;;
   *127.0.0.1:8791*|*127.0.0.1:8792*) printf 401 ;;
   *) printf 200 ;;
@@ -2261,15 +2262,20 @@ test('success commits the release only after internal, edge and normal-TLS check
   const remote = await readFile(remoteUrl, 'utf8')
   const internalHealth = remote.lastIndexOf('127.0.0.1:3000/api/health')
   const finalNginx = remote.lastIndexOf('run_with_stoka_lock_watchdog install_final_nginx')
-  const nginxGenerationHealth = remote.lastIndexOf('fapiaorule-route-generation')
-  const edgeHealth = remote.lastIndexOf('https://127.0.0.1/trada/fapiaorule/')
-  const publicHealth = remote.lastIndexOf('public-fapiaorule')
+  const nginxGenerationHealth = remote.lastIndexOf('fapiao-route-generation')
+  const legacyRedirectHealth = remote.indexOf('wait_for_http_redirect fapiaorule-legacy-redirect')
+  const edgeHealth = remote.lastIndexOf('https://127.0.0.1/trada/fapiao/')
+  const publicHealth = remote.lastIndexOf('public-fapiao')
+  const publicLegacyRedirectHealth = remote.lastIndexOf('public-fapiaorule-legacy-redirect')
   const commitRelease = remote.indexOf('commit_current_release')
 
   assert.ok(internalHealth >= 0 && internalHealth < commitRelease)
-  assert.ok(finalNginx >= 0 && finalNginx < nginxGenerationHealth && nginxGenerationHealth < edgeHealth)
+  assert.ok(finalNginx >= 0 && finalNginx < nginxGenerationHealth && nginxGenerationHealth < legacyRedirectHealth && legacyRedirectHealth < edgeHealth)
   assert.ok(edgeHealth >= 0 && edgeHealth < commitRelease)
   assert.ok(publicHealth >= 0 && publicHealth < commitRelease)
+  assert.ok(publicLegacyRedirectHealth >= 0 && publicLegacyRedirectHealth < commitRelease)
+  assert.match(remote, /wait_for_http_redirect\(\)/)
+  assert.match(remote, /trada\/fapiaorule\/rules\?view=legacy[\s\S]*trada\/fapiao\/rules\?view=legacy/)
   assert.match(remote, /STOKA_INITIAL_ADMIN_PASSWORD/)
   assert.match(remote, /remove_legacy_stoka_initial_admin_password/)
   assert.match(remote, /systemctl enable seal/)
@@ -2298,7 +2304,7 @@ test('Fapiao Nginx generation-gate failure rolls back and does not commit curren
     const currentBefore = await realpath(currentPath)
     const result = runRemote(fixture, '', { TRADA_TEST_FAPIAO_GENERATION_STATUS: '404' })
     assert.notEqual(result.status, 0)
-    assert.match(result.stderr, /fapiaorule-route-generation/)
+    assert.match(result.stderr, /fapiao-route-generation/)
     assert.deepEqual(await liveSnapshot(fixture), before)
     assert.equal(await realpath(currentPath), currentBefore)
   } finally {

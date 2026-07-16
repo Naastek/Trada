@@ -56,14 +56,14 @@ describe('Fapiao API', () => {
     return Buffer.from(await document.save())
   }
 
-  it('extracts the payable amount from common invoice text', () => {
-    expect(extractInvoiceAmountCents('金额 99.00 税额 5.00 价税合计（小写）￥104.00')).toBe(10400)
-    expect(extractInvoiceAmountCents('价税合计（小写）￥104.00 项目金额￥99.00 税额￥5.00')).toBe(10400)
-    expect(extractInvoiceAmountCents('价税合计 702.00 税额 ￥39.74')).toBe(70200)
-    expect(extractInvoiceAmountCents('总额 702.00 税额 ￥39.74')).toBe(70200)
-    expect(extractInvoiceAmountCents('金额 702.00 税额 ￥39.74')).toBe(70200)
-    expect(extractInvoiceAmountCents('金额 税率 发票号码 91310112\n¥662.26\n¥39.74\n¥ 702.00\n662.26\n39.74')).toBe(70200)
-    expect(extractInvoiceAmountCents('总额: 1,234.56')).toBe(123456)
+  it('only accepts the lowercase total when it matches the uppercase total on the 价税合计 line', () => {
+    expect(extractInvoiceAmountCents('价税合计（大写）壹佰零肆元整（小写）￥104.00')).toBe(10400)
+    expect(extractInvoiceAmountCents('价税合计（大写）柒佰零贰元整 （小写）¥702.00 税额 ￥39.74')).toBe(70200)
+    expect(extractInvoiceAmountCents('价税合计（大写）壹仟贰佰叁拾肆元伍角陆分（小写）￥1,234.56')).toBe(123456)
+    expect(extractInvoiceAmountCents('价税合计（大写）壹佰零伍元整（小写）￥104.00')).toBeNull()
+    expect(extractInvoiceAmountCents('价税合计（小写）￥104.00 项目金额￥99.00 税额￥5.00')).toBeNull()
+    expect(extractInvoiceAmountCents('金额 702.00 税额 ￥39.74')).toBeNull()
+    expect(extractInvoiceAmountCents('总额: 1,234.56')).toBeNull()
     expect(extractInvoiceAmountCents('没有金额字段')).toBeNull()
   })
 
@@ -87,7 +87,7 @@ describe('Fapiao API', () => {
     const secondImage = await sharp({ create: { width: 320, height: 640, channels: 3, background: '#eeeeee' } }).png().toBuffer()
 
     const first = await api.post(`/api/batches/${batchId}/items`).attach('files', firstImage, '出租车票.jpg').expect(201)
-    expect(first.body.items[0]).toMatchObject({ classification_category: '交通费', amount_cents: 4800, duplicate_warning: null })
+    expect(first.body.items[0]).toMatchObject({ classification_category: '交通费', amount_cents: null, information_confirmed: false, amount_verification_status: 'missing', duplicate_warning: null })
     const firstItemId = first.body.items[0].id as string
 
     const exactDuplicate = await api.post(`/api/batches/${batchId}/items`).attach('files', firstImage, '出租车票-重复照片.jpg').expect(201)
@@ -100,10 +100,18 @@ describe('Fapiao API', () => {
     expect(sameNumber.body.items[0].duplicate_warning).toEqual({ duplicate_of_item_id: firstItemId, reason: '发票代码和号码相同' })
 
     await api.get(`/api/batches/${batchId}/items/${firstItemId}/file`).expect('Content-Type', /image\/jpeg/).expect(200)
+    await api.get(`/api/batches/${batchId}/export.pdf`).expect(400, { message: '还有 3 张发票信息未确认，请逐张核对分类、金额、报销人和备注后再导出。' })
+    for (const itemId of [firstItemId, duplicateItemId, sameNumber.body.items[0].id as string]) {
+      await api.patch(`/api/batches/${batchId}/items/${itemId}`).send({ classification_category: '交通费', amount: 48, reimbursement_person: 'Operator', note: '', confirm_information: true }).expect(200)
+    }
     const exported = await api.get(`/api/batches/${batchId}/export.pdf`).expect('Content-Type', /application\/pdf/).expect(200)
     const exportedPdf = await PDFDocument.load(exported.body as Buffer)
     expect(exportedPdf.getPageCount()).toBe(3)
     expect(exportedPdf.getPage(0).getWidth()).toBeLessThan(exportedPdf.getPage(0).getHeight())
+    expect(exportedPdf.getPage(0).getHeight()).toBeGreaterThan(841)
+    const changedAfterConfirmation = await api.patch(`/api/batches/${batchId}/items/${firstItemId}`).send({ note: '补充说明' }).expect(200)
+    expect(changedAfterConfirmation.body.item.information_confirmed).toBe(false)
+    await api.get(`/api/batches/${batchId}/export.pdf`).expect(400, { message: '还有 1 张发票信息未确认，请逐张核对分类、金额、报销人和备注后再导出。' })
 
     const hashOnlyApp = createApp(repository, {
       storageDir,
@@ -156,7 +164,7 @@ describe('Fapiao API', () => {
   it('requires PassAuth and recovers browser navigation', async () => {
     await request(createApp(repository, { platformAuthMode: 'required' })).get('/api/rules/state').expect(401, { message: '请先登录 PassAuth' })
     const response = await request(createApp(repository, { platformAuthMode: 'required' })).get('/api/rules/state').set('Accept', 'text/html').expect(302)
-    expect(response.headers.location).toBe('/trada/login?next=%2Ftrada%2Ffapiaorule%2F')
+    expect(response.headers.location).toBe('/trada/login?next=%2Ftrada%2Ffapiao%2F')
   })
 
   it('returns the standard unauthenticated JSON for an invalid PassAuth session cookie', async () => {
@@ -848,6 +856,7 @@ describe('Fapiao API', () => {
     const uploaded = await api.post(`/api/batches/${batchId}/items`).attach('files', await pdf('courier'), filename).expect(201)
     const itemId = uploaded.body.items[0].id as string
     await api.patch(`/api/batches/${batchId}/items/${itemId}`).send({ classification_category: '快递费' }).expect(200)
+    await api.patch(`/api/batches/${batchId}/items/${itemId}`).send({ amount: 12.34, reimbursement_person: 'Operator', note: '', confirm_information: true }).expect(200)
     await api.get(`/api/batches/${batchId}/export.xlsx`).expect(200)
 
     const batchAudit = repository.listAudit().filter((entry) => entry.action.startsWith('batch_'))
@@ -867,6 +876,7 @@ describe('Fapiao API', () => {
     const uploaded = await api.post(`/api/batches/${batchId}/items`).attach('files', await pdf('courier'), 'export-race.pdf').expect(201)
     const itemId = uploaded.body.items[0].id as string
     await api.patch(`/api/batches/${batchId}/items/${itemId}`).send({ classification_category: '快递费' }).expect(200)
+    await api.patch(`/api/batches/${batchId}/items/${itemId}`).send({ amount: 12.34, reimbursement_person: 'Operator', note: '', confirm_information: true }).expect(200)
     let markSourceRead!: () => void
     let releaseSourceRead!: () => void
     const sourceRead = new Promise<void>((resolve) => { markSourceRead = resolve })
@@ -1009,7 +1019,8 @@ describe('Fapiao API', () => {
     await request(app('a-2')).patch(`/api/batches/${batchId}/items/reorder`).send({ order: detail.body.items.map((item: { id: string }) => item.id) }).expect(404, { message: '未找到该批次' })
 
     await api.patch(`/api/batches/${batchId}/items/${unreadable.id}`).send({ amount: 0.009 }).expect(400, { message: '金额最多只能保留两位小数' })
-    await api.patch(`/api/batches/${batchId}/items/${unreadable.id}`).send({ classification_category: '快递费', amount: 321.45, reimbursement_person: '王小明', note: '客户资料寄送' }).expect(200)
+    await api.patch(`/api/batches/${batchId}/items/${unreadable.id}`).send({ classification_category: '快递费', amount: 321.45, reimbursement_person: '王小明', note: '客户资料寄送', confirm_information: true }).expect(200)
+    await api.patch(`/api/batches/${batchId}/items/${invoice.id}`).send({ classification_category: '交通费', amount: 48, reimbursement_person: 'Operator', note: '', confirm_information: true }).expect(200)
     const reordered = [unreadable.id, invoice.id]
     await api.patch(`/api/batches/${batchId}/items/reorder`).send({ order: reordered }).expect(200)
     const afterReorder = await api.get(`/api/batches/${batchId}`).expect(200)

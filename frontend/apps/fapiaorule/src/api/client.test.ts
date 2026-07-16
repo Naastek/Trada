@@ -9,7 +9,7 @@ describe('Fapiao API client', () => {
     vi.stubGlobal('fetch', fetchMock)
     const { requestJson } = await import('./client')
     await expect(requestJson('/api/rules/state')).resolves.toEqual({ ok: true })
-    expect(fetchMock).toHaveBeenCalledWith('/trada/fapiaorule/api/rules/state', expect.objectContaining({ credentials: 'include' }))
+    expect(fetchMock).toHaveBeenCalledWith('/trada/fapiao/api/rules/state', expect.objectContaining({ credentials: 'include' }))
   })
 
   it('dispatches the session-expiry event for 401 API responses', async () => {
@@ -32,7 +32,7 @@ describe('Fapiao API client', () => {
     await deleteItemType('餐饮')
     await resetItemTypeOverride('餐饮')
 
-    expect(fetchMock).toHaveBeenNthCalledWith(1, '/trada/fapiaorule/api/rules/item-types', expect.objectContaining({ method: 'PUT', body: JSON.stringify({ key: '餐饮', default_category: '接待费', keywords: '餐饮', context_sensitive: true, context_categories: ['差旅费'], note: '测试' }) }))
+    expect(fetchMock).toHaveBeenNthCalledWith(1, '/trada/fapiao/api/rules/item-types', expect.objectContaining({ method: 'PUT', body: JSON.stringify({ key: '餐饮', default_category: '接待费', keywords: '餐饮', context_sensitive: true, context_categories: ['差旅费'], note: '测试' }) }))
     expect(fetchMock).toHaveBeenNthCalledWith(2, expect.stringContaining('/rules/item-types/%E9%A4%90%E9%A5%AE/category'), expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ default_category: '差旅费' }) }))
     expect(fetchMock).toHaveBeenNthCalledWith(3, expect.stringContaining('/rules/item-types/%E9%A4%90%E9%A5%AE'), expect.objectContaining({ method: 'DELETE' }))
     expect(fetchMock).toHaveBeenNthCalledWith(4, expect.stringContaining('/rules/item-types/%E9%A4%90%E9%A5%AE/reset'), expect.objectContaining({ method: 'POST' }))
@@ -42,27 +42,29 @@ describe('Fapiao API client', () => {
     let uploadBody: FormData | undefined
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => { if (String(input).endsWith('/items')) uploadBody = init?.body as FormData; return new Response(JSON.stringify({ items: [] }), { status: 200 }) })
     vi.stubGlobal('fetch', fetchMock)
-    const { createBatch, deleteBatch, fetchBatch, reclassifyItem, reorderItems, resolveException, uploadBatchItems } = await import('./client')
+    const { createBatch, deleteBatch, fetchBatch, reorderItems, resolveException, saveBatchPdfCorners, updateBatchItem, uploadBatchItems } = await import('./client')
     const file = new File(['invoice'], 'invoice.pdf', { type: 'application/pdf' })
 
     await createBatch('七月报销')
     await uploadBatchItems('batch-1', [file])
     await fetchBatch('batch-1')
-    await reclassifyItem('batch-1', 'item-1', '交通费')
+    await updateBatchItem('batch-1', 'item-1', { classification_category: '交通费', amount: 48, confirm_information: true })
+    await saveBatchPdfCorners('batch-1', { top_left: 'filename', top_right: 'reimbursement_person', bottom_left: 'category', bottom_right: 'amount' })
     await reorderItems('batch-1', ['item-1', 'item-2'])
     await resolveException('batch-1', 'exception-1', { category: '交通费', applyAsDefault: true, itemTypeKey: '交通服务' })
     await deleteBatch('batch-1')
 
-    expect(fetchMock).toHaveBeenNthCalledWith(1, '/trada/fapiaorule/api/batches', expect.objectContaining({ method: 'POST', body: JSON.stringify({ title: '七月报销' }) }))
-    expect(fetchMock.mock.calls[1][0]).toBe('/trada/fapiaorule/api/batches/batch-1/items')
+    expect(fetchMock).toHaveBeenNthCalledWith(1, '/trada/fapiao/api/batches', expect.objectContaining({ method: 'POST', body: JSON.stringify({ title: '七月报销' }) }))
+    expect(fetchMock.mock.calls[1][0]).toBe('/trada/fapiao/api/batches/batch-1/items')
     expect(fetchMock.mock.calls[1][1]?.method).toBe('POST')
     expect(uploadBody).toBeInstanceOf(FormData)
     expect(uploadBody?.getAll('files')).toEqual([file])
-    expect(fetchMock).toHaveBeenNthCalledWith(3, '/trada/fapiaorule/api/batches/batch-1', expect.objectContaining({ credentials: 'include' }))
-    expect(fetchMock).toHaveBeenNthCalledWith(4, '/trada/fapiaorule/api/batches/batch-1/items/item-1', expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ classification_category: '交通费' }) }))
-    expect(fetchMock).toHaveBeenNthCalledWith(5, '/trada/fapiaorule/api/batches/batch-1/items/reorder', expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ order: ['item-1', 'item-2'] }) }))
-    expect(fetchMock).toHaveBeenNthCalledWith(6, '/trada/fapiaorule/api/batches/batch-1/exceptions/exception-1/resolve', expect.objectContaining({ method: 'POST', body: JSON.stringify({ category: '交通费', applyAsDefault: true, itemTypeKey: '交通服务' }) }))
-    expect(fetchMock).toHaveBeenNthCalledWith(7, '/trada/fapiaorule/api/batches/batch-1', expect.objectContaining({ method: 'DELETE' }))
+    expect(fetchMock).toHaveBeenNthCalledWith(3, '/trada/fapiao/api/batches/batch-1', expect.objectContaining({ credentials: 'include' }))
+    expect(fetchMock).toHaveBeenNthCalledWith(4, '/trada/fapiao/api/batches/batch-1/items/item-1', expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ classification_category: '交通费', amount: 48, confirm_information: true }) }))
+    expect(fetchMock).toHaveBeenNthCalledWith(5, '/trada/fapiao/api/batches/batch-1/pdf-corners', expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ top_left: 'filename', top_right: 'reimbursement_person', bottom_left: 'category', bottom_right: 'amount' }) }))
+    expect(fetchMock).toHaveBeenNthCalledWith(6, '/trada/fapiao/api/batches/batch-1/items/reorder', expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ order: ['item-1', 'item-2'] }) }))
+    expect(fetchMock).toHaveBeenNthCalledWith(7, '/trada/fapiao/api/batches/batch-1/exceptions/exception-1/resolve', expect.objectContaining({ method: 'POST', body: JSON.stringify({ category: '交通费', applyAsDefault: true, itemTypeKey: '交通服务' }) }))
+    expect(fetchMock).toHaveBeenNthCalledWith(8, '/trada/fapiao/api/batches/batch-1', expect.objectContaining({ method: 'DELETE' }))
   })
 
   it('lists persisted batches before reopening a batch detail', async () => {
@@ -71,7 +73,7 @@ describe('Fapiao API client', () => {
     const { fetchBatches } = await import('./client')
 
     await expect(fetchBatches()).resolves.toEqual({ batches: [] })
-    expect(fetchMock).toHaveBeenCalledWith('/trada/fapiaorule/api/batches', expect.objectContaining({ credentials: 'include' }))
+    expect(fetchMock).toHaveBeenCalledWith('/trada/fapiao/api/batches', expect.objectContaining({ credentials: 'include' }))
   })
 
   it('preserves exceptions returned by upload and resolved exceptions returned by reclassification', async () => {
@@ -90,7 +92,7 @@ describe('Fapiao API client', () => {
     vi.stubGlobal('fetch', fetchMock)
     const { downloadBatchExport, SESSION_EXPIRED_EVENT } = await import('./client')
     await expect(downloadBatchExport('batch-1', 'xlsx')).resolves.toBeInstanceOf(Blob)
-    expect(fetchMock).toHaveBeenCalledWith('/trada/fapiaorule/api/batches/batch-1/export.xlsx', expect.objectContaining({ credentials: 'include' }))
+    expect(fetchMock).toHaveBeenCalledWith('/trada/fapiao/api/batches/batch-1/export.xlsx', expect.objectContaining({ credentials: 'include' }))
     const listener = vi.fn()
     window.addEventListener(SESSION_EXPIRED_EVENT, listener)
     try { fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ message: '请先登录 PassAuth' }), { status: 401 })); await expect(downloadBatchExport('batch-1', 'pdf')).rejects.toMatchObject({ status: 401 }) }

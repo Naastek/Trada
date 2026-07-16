@@ -14,7 +14,7 @@ export default defineConfig({
   server: {
     proxy: {
       '/trada/passauth/api': { target: passAuthApiProxyTarget, changeOrigin: true, rewrite: (path) => path.replace(/^\/trada\/passauth\/api/, '/api') },
-      '/trada/fapiaorule/api': { target: apiProxyTarget, changeOrigin: true, rewrite: (path) => path.replace(/^\/trada\/fapiaorule\/api/, '/api') },
+      '/trada/fapiao/api': { target: apiProxyTarget, changeOrigin: true, rewrite: (path) => path.replace(/^\/trada\/fapiao\/api/, '/api') },
       '/api': { target: apiProxyTarget, changeOrigin: true },
     },
   },

@@ -1570,9 +1570,10 @@ test('deploy waits for every backend and the HTTPS edge before reporting success
   assert.match(script, /https:\/\/127\.0\.0\.1\/trada\/formdesk\//)
   assert.match(script, /https:\/\/127\.0\.0\.1\/trada\/stoka\//)
   assert.match(script, /https:\/\/127\.0\.0\.1\/trada\/seal\//)
-  assert.match(script, /https:\/\/127\.0\.0\.1\/trada\/fapiaorule\//)
+  assert.match(script, /https:\/\/127\.0\.0\.1\/trada\/fapiao\//)
   assert.match(launcher, /require_value TRADA_PUBLIC_ORIGIN/)
   assert.match(launcher, /wait_for_public_status public-passauth/)
+  assert.match(launcher, /wait_for_public_redirect public-fapiaorule-legacy-redirect/)
   assert.doesNotMatch(launcher.match(/wait_for_public_status\(\)[\s\S]*?^\}/m)?.[0] ?? '', /-k/)
 })
 
@@ -2391,7 +2392,7 @@ test('deploy production executes the uploaded controller instead of an inline SS
     await writeFile(keyPath, 'test deploy key\n')
     await writeFile(nginxPath, 'server {}\n')
     await writeFile(path.join(binDir, 'rsync'), '#!/usr/bin/env bash\nexit 0\n')
-    await writeFile(path.join(binDir, 'curl'), '#!/usr/bin/env bash\nprintf "200"\n')
+    await writeFile(path.join(binDir, 'curl'), '#!/usr/bin/env bash\nfor arg in "$@"; do\n  if [[ "$arg" == *redirect_url* ]]; then\n    printf "308 https://public.example.invalid/trada/fapiao/rules?view=legacy"\n    exit 0\n  fi\ndone\nprintf "200"\n')
     await writeFile(
       path.join(binDir, 'ssh'),
       `#!/usr/bin/env bash\nfor arg in "$@"; do printf '%s\\0' "$arg"; done > ${shellSingleQuote(capturePath)}\n`,
@@ -2524,7 +2525,7 @@ printf '%s' "$remote_command" > ${shellSingleQuote(remoteRsyncCommandCapturePath
 exec ${shellSingleQuote(process.execPath)} ${shellSingleQuote(rsyncRelayPath)} ${shellSingleQuote(remoteRsyncProtocolCapturePath)} "$remote_command"
 `,
     )
-    await writeFile(path.join(binDir, 'curl'), '#!/usr/bin/env bash\nprintf "200"\n')
+    await writeFile(path.join(binDir, 'curl'), '#!/usr/bin/env bash\nfor arg in "$@"; do\n  if [[ "$arg" == *redirect_url* ]]; then\n    printf "308 https://public.example.invalid/trada/fapiao/rules?view=legacy"\n    exit 0\n  fi\ndone\nprintf "200"\n')
     await writeCommittedDeployGitFixture(binDir)
     await Promise.all(['ssh', 'curl'].map((name) => chmod(path.join(binDir, name), 0o755)))
 

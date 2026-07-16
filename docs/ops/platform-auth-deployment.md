@@ -37,15 +37,15 @@ The detailed production deployment note that used to live here has been moved to
 /trada/stoka/api/*
 /trada/seal/
 /trada/seal/api/*
-/trada/fapiaorule/
-/trada/fapiaorule/api/*
+/trada/fapiao/
+/trada/fapiao/api/*
 ```
 
 These module-prefixed API routes are the current Trada deployment contract. Root
 `/api/*` is retired and is not present in the Trada template; do not use it for
 PassAuth, FormDesk, Stoka, Seal, Fapiao, compatibility routing, or future module APIs.
 Legacy root-level Trada routes such as `/login`, `/formdesk/`, `/stoka/`,
-`/seal/`, `/fapiaorule/`, and `/passauth/api/*` are also not public Trada routes on the shared
+`/seal/`, `/fapiaorule/`, `/fapiao/`, and `/passauth/api/*` are also not public Trada routes on the shared
 server.
 
 Non-Trada prefixes, loopback ports, service names, deploy roots, certificate

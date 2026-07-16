@@ -65,7 +65,7 @@ describe('Fapiao app', () => {
     fireEvent.click(await screen.findByRole('button', { name: /打开：七月报销/ }))
     const queue = await screen.findByRole('complementary', { name: '上传队列' })
     fireEvent.click(within(queue).getByText('七月交通发票.pdf').closest('button')!)
-    fireEvent.change(screen.getByLabelText('金额（元）'), { target: { value: '123.00' } })
+    fireEvent.change(screen.getByLabelText('金额（元）*'), { target: { value: '123.00' } })
 
     const event = new Event('beforeunload', { cancelable: true })
     window.dispatchEvent(event)
@@ -73,7 +73,7 @@ describe('Fapiao app', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '规则测试' }))
     fireEvent.click(within(await screen.findByRole('dialog', { name: '放弃未保存的发票信息？' })).getByRole('button', { name: '取消' }))
-    expect(screen.getByLabelText('金额（元）')).toHaveValue('123.00')
+    expect(screen.getByLabelText('金额（元）*')).toHaveValue('123.00')
     expect(screen.getByRole('button', { name: '报销工作台' })).toHaveAttribute('aria-current', 'page')
   })
 

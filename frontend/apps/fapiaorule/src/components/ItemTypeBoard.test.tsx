@@ -69,7 +69,7 @@ describe('ItemTypeBoard', () => {
     fireEvent.change(screen.getByLabelText('备注'), { target: { value: '市内交通' } })
     fireEvent.click(screen.getByRole('button', { name: '保存开票项目' }))
 
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/trada/fapiaorule/api/rules/item-types', expect.objectContaining({ method: 'PUT', body: JSON.stringify({ key: '市内出行', default_category: '差旅费', keywords: '网约车\n出租车', context_sensitive: true, context_categories: ['差旅费'], note: '市内交通' }) })))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/trada/fapiao/api/rules/item-types', expect.objectContaining({ method: 'PUT', body: JSON.stringify({ key: '市内出行', default_category: '差旅费', keywords: '网约车\n出租车', context_sensitive: true, context_categories: ['差旅费'], note: '市内交通' }) })))
     expect(onRefresh).toHaveBeenCalledTimes(1)
   })
 
@@ -84,7 +84,7 @@ describe('ItemTypeBoard', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: '接待费' }))
     fireEvent.click(screen.getByRole('button', { name: '保存开票项目' }))
 
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/trada/fapiaorule/api/rules/item-types', expect.objectContaining({ method: 'PUT', body: JSON.stringify({ key: '餐饮', original_key: '餐饮', default_category: '接待费', keywords: '餐饮', context_sensitive: true, context_categories: ['差旅费', '接待费'], note: '' }) })))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/trada/fapiao/api/rules/item-types', expect.objectContaining({ method: 'PUT', body: JSON.stringify({ key: '餐饮', original_key: '餐饮', default_category: '接待费', keywords: '餐饮', context_sensitive: true, context_categories: ['差旅费', '接待费'], note: '' }) })))
   })
 
   it('requires selected context categories when enabling context matching for a built-in item type', async () => {
@@ -103,7 +103,7 @@ describe('ItemTypeBoard', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: '接待费' }))
     fireEvent.click(screen.getByRole('button', { name: '保存开票项目' }))
 
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/trada/fapiaorule/api/rules/item-types', expect.objectContaining({ method: 'PUT', body: JSON.stringify({ key: '住宿', original_key: '住宿', default_category: '差旅费', keywords: '酒店\n住宿\n房费', context_sensitive: true, context_categories: ['接待费'], note: '' }) })))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/trada/fapiao/api/rules/item-types', expect.objectContaining({ method: 'PUT', body: JSON.stringify({ key: '住宿', original_key: '住宿', default_category: '差旅费', keywords: '酒店\n住宿\n房费', context_sensitive: true, context_categories: ['接待费'], note: '' }) })))
   })
 
   it('uses empty context categories for a bundled type that omits them', () => {

@@ -162,7 +162,7 @@ npm run build
 
 不要把 SSH 密码、私钥、服务器地址细节、其他项目占用资源或生产凭据复制到 README、应用目录或提交记录里。需要部署、排查线上问题、调整 Nginx 或规划新模块前，先读取共享服务器信息目录。
 
-线上 Trada 公开入口统一位于 `/trada/` 下，例如 `/trada/login`、`/trada/formdesk/`、`/trada/stoka/`、`/trada/seal/`、`/trada/fapiaorule/` 和 `/trada/*/api/*`，避免和同服务器其它项目冲突。
+线上 Trada 公开入口统一位于 `/trada/` 下，例如 `/trada/login`、`/trada/formdesk/`、`/trada/stoka/`、`/trada/seal/`、`/trada/fapiao/` 和 `/trada/*/api/*`，避免和同服务器其它项目冲突。旧 `/trada/fapiaorule/*` 仅作为迁移兼容入口重定向到 `/trada/fapiao/*`。
 
 同一台服务器上的非 Trada 项目、保留公网前缀、本机端口、部署目录和证书路径以共享服务器信息目录为准。Trada 部署脚本和 Nginx 改动不得在未核对该目录的情况下复用或改写这些资源。
 

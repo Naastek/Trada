@@ -16,7 +16,7 @@ import { attachActor, requireActor, type AuthOptions, type AuthenticatedRequest 
 import { HttpError } from './httpError.js'
 import { extractImageText, extractPdfText, InvalidPdfError, PdfOcrError, type OcrPage } from './pdfTextExtractor.js'
 import { builtInItemTypeSet, builtInRuleSet, classify, LEGACY_CATEGORY_MAP, MAX_CLASSIFICATION_TEXT_CHARS, REVIEW_DIR, UNREADABLE_DIR, type ClassificationResult } from './ruleEngine.js'
-import { DELETED_ITEM_TYPE_NOTE, type AuditActor, type BatchException, type BatchItem, type BatchItemForExport, type Repository, type UploadBatchItem } from './repository.js'
+import { DELETED_ITEM_TYPE_NOTE, type AmountVerificationStatus, type AuditActor, type BatchException, type BatchItem, type BatchItemForExport, type PdfCornerConfig, type PdfCornerField, type Repository, type UploadBatchItem } from './repository.js'
 
 export interface CreateAppOptions extends AuthOptions { internalPlatformToken?: string; storageDir?: string; pdfFontPath?: string; removeStoredBatchFiles?: (paths: string[], storageDir: string) => Promise<void>; readPdfFile?: (path: string) => Promise<Buffer>; ocrPage?: OcrPage }
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 1024 * 1024 } })
@@ -137,23 +137,47 @@ export function createBatchUpload(storageDir: string, maxTotalBytes = MAX_REQUES
     limits: { fileSize: 15 * 1024 * 1024, files: 100 },
   })
 }
-export function extractInvoiceAmountCents(text: string): number | null {
-  const normalized = text.replace(/[,，]/g, '').replace(/\s+/g, ' ')
-  const patterns = [
-    /(?:价税合计|小写|合计金额|合\s*计|总额)[^\d¥￥]{0,24}[¥￥]\s*(\d+(?:\.\d{1,2})?)/giu,
-    /(?:价税合计|小写|合计金额|合\s*计|总额)[^\d]{0,24}(\d+\.\d{1,2})/giu,
-    /金额[^\d¥￥]{0,16}[¥￥]\s*(\d+(?:\.\d{1,2})?)/giu,
-    /金额[^\d]{0,16}(\d+\.\d{1,2})/giu,
-    /[¥￥]\s*(\d+(?:\.\d{1,2})?)/gu,
-  ]
-  for (const pattern of patterns) {
-    const matches = [...normalized.matchAll(pattern)]
-      .map((match) => Number(match[1]))
-      .filter((value) => Number.isFinite(value) && value >= 0 && value <= 100_000_000)
-    if (matches.length) return Math.round(matches.at(-1)! * 100)
+export interface InvoiceAmountRecognition { amountCents: number | null; status: Exclude<AmountVerificationStatus, 'manual'> }
+const FINANCIAL_DIGITS: Record<string, number> = { 零: 0, 〇: 0, 壹: 1, 一: 1, 贰: 2, 貳: 2, 二: 2, 叁: 3, 參: 3, 三: 3, 肆: 4, 四: 4, 伍: 5, 五: 5, 陆: 6, 陸: 6, 六: 6, 柒: 7, 七: 7, 捌: 8, 八: 8, 玖: 9, 九: 9 }
+const SMALL_FINANCIAL_UNITS: Record<string, number> = { 拾: 10, 十: 10, 佰: 100, 百: 100, 仟: 1000, 千: 1000 }
+const LARGE_FINANCIAL_UNITS: Record<string, number> = { 万: 10_000, 萬: 10_000, 亿: 100_000_000, 億: 100_000_000 }
+function parseFinancialInteger(text: string) {
+  let total = 0; let section = 0; let digit = 0; let found = false
+  for (const character of text) {
+    if (character in FINANCIAL_DIGITS) { digit = FINANCIAL_DIGITS[character]!; found = true; continue }
+    if (character in SMALL_FINANCIAL_UNITS) { section += (digit || 1) * SMALL_FINANCIAL_UNITS[character]!; digit = 0; found = true; continue }
+    if (character in LARGE_FINANCIAL_UNITS) { section += digit; total += section * LARGE_FINANCIAL_UNITS[character]!; section = 0; digit = 0; found = true }
   }
-  return null
+  return found ? total + section + digit : null
 }
+function parseFinancialAmountCents(text: string) {
+  const normalized = text.normalize('NFKC').replace(/\s+/gu, '')
+  const unitIndex = normalized.search(/[元圆圓]/u)
+  if (unitIndex < 0) return null
+  const integer = parseFinancialInteger(normalized.slice(0, unitIndex))
+  if (integer === null) return null
+  const remainder = normalized.slice(unitIndex + 1)
+  const jiao = remainder.match(/([零〇壹一贰貳二叁參三肆四伍五陆陸六柒七捌八玖九])角/u)
+  const fen = remainder.match(/([零〇壹一贰貳二叁參三肆四伍五陆陸六柒七捌八玖九])分/u)
+  return integer * 100 + (jiao ? FINANCIAL_DIGITS[jiao[1]!]! * 10 : 0) + (fen ? FINANCIAL_DIGITS[fen[1]!]! : 0)
+}
+export function recognizeInvoiceAmount(text: string): InvoiceAmountRecognition {
+  const normalized = text.normalize('NFKC').replace(/[，,]/gu, '').replace(/\s+/gu, ' ')
+  const totalIndex = normalized.indexOf('价税合计')
+  if (totalIndex < 0) return { amountCents: null, status: 'missing' }
+  const totalLine = normalized.slice(totalIndex, totalIndex + 220)
+  const uppercaseLabel = totalLine.indexOf('大写')
+  const lowercaseLabel = totalLine.indexOf('小写', Math.max(uppercaseLabel + 2, 0))
+  if (uppercaseLabel < 0 || lowercaseLabel < 0 || lowercaseLabel <= uppercaseLabel) return { amountCents: null, status: 'missing' }
+  const uppercaseText = totalLine.slice(uppercaseLabel + 2, lowercaseLabel)
+  const uppercaseCents = parseFinancialAmountCents(uppercaseText)
+  const lowercaseMatch = totalLine.slice(lowercaseLabel + 2).match(/[¥￥]?\s*(\d+(?:\.\d{1,2})?)/u)
+  const lowercaseValue = lowercaseMatch ? Number(lowercaseMatch[1]) : Number.NaN
+  if (uppercaseCents === null || !Number.isFinite(lowercaseValue) || lowercaseValue < 0 || lowercaseValue > 100_000_000) return { amountCents: null, status: 'missing' }
+  const lowercaseCents = Math.round(lowercaseValue * 100)
+  return uppercaseCents === lowercaseCents ? { amountCents: lowercaseCents, status: 'verified' } : { amountCents: null, status: 'mismatch' }
+}
+export function extractInvoiceAmountCents(text: string): number | null { return recognizeInvoiceAmount(text).amountCents }
 export function extractInvoiceIdentity(text: string): string | null {
   const lines = text.normalize('NFKC').split(/\r?\n/u).map((line) => line.replace(/[ \t]/gu, ''))
   const labeledDigits = (matchesLabel: (line: string) => boolean, allowedLengths: ReadonlySet<number>) => {
@@ -186,18 +210,40 @@ function assertNoOpenBatchExceptions(exceptions: BatchException[]) {
   const openExceptionCount = exceptions.filter((exception) => exception.status === 'open').length
   if (openExceptionCount) throw new HttpError(400, `还有 ${openExceptionCount} 项未处理，请先在分类审核中处理完所有异常再导出。`)
 }
+function assertBatchInformationConfirmed(items: BatchItem[]) {
+  const unconfirmed = exportRows(items).filter((item) => !item.information_confirmed)
+  if (unconfirmed.length) throw new HttpError(400, `还有 ${unconfirmed.length} 张发票信息未确认，请逐张核对分类、金额、报销人和备注后再导出。`)
+  const missingAmounts = exportRows(items).filter((item) => item.amount_cents === null)
+  if (missingAmounts.length) throw new HttpError(400, `还有 ${missingAmounts.length} 张发票未填写金额，请补充后再导出。`)
+}
 function compactLabel(value: string, max = 28) { const clean = value.replace(/\s+/g, ' ').trim(); return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean }
+const PDF_ANNOTATION_BAND_HEIGHT = 28
 function drawCornerLabel(page: PDFPage, font: PDFFont, text: string, corner: 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right') {
   const margin = 12
-  const paddingX = 5
-  const paddingY = 3
   const fontSize = 8
-  const width = Math.min(font.widthOfTextAtSize(text, fontSize), page.getWidth() - margin * 2) + paddingX * 2
-  const height = fontSize + paddingY * 2
+  const clean = compactLabel(text, 42)
+  const width = Math.min(font.widthOfTextAtSize(clean, fontSize), page.getWidth() / 2 - margin * 2)
   const x = corner.endsWith('right') ? page.getWidth() - margin - width : margin
-  const y = corner.startsWith('top') ? page.getHeight() - margin - height : margin
-  page.drawRectangle({ x, y, width, height, color: rgb(1, 1, 1), opacity: 0.9, borderColor: rgb(0.12, 0.28, 0.22), borderWidth: 0.5, borderOpacity: 0.45 })
-  page.drawText(text, { x: x + paddingX, y: y + paddingY + 0.5, size: fontSize, font, color: rgb(0.08, 0.16, 0.13) })
+  const y = corner.startsWith('top') ? page.getHeight() - PDF_ANNOTATION_BAND_HEIGHT + 10 : 10
+  page.drawText(clean, { x, y, size: fontSize, font, color: rgb(0.08, 0.16, 0.13) })
+}
+function cornerText(field: PdfCornerField, item: BatchItem, index: number) {
+  const values: Record<PdfCornerField, string> = {
+    sequence: `序号 ${index + 1}`,
+    reimbursement_person: `用户 ${compactLabel(item.reimbursement_person)}`,
+    category: `类目 ${compactLabel(item.classification_category ?? '待确认')}`,
+    amount: item.amount_cents === null ? '金额 待补充' : `金额 ¥${(item.amount_cents / 100).toFixed(2)}`,
+    filename: `文件 ${compactLabel(item.original_filename)}`,
+    note: `备注 ${compactLabel(item.note || '无')}`,
+    none: '',
+  }
+  return values[field]
+}
+function drawConfiguredCorners(page: PDFPage, font: PDFFont, config: PdfCornerConfig, item: BatchItem, index: number) {
+  for (const [key, corner] of [['top_left', 'top-left'], ['top_right', 'top-right'], ['bottom_left', 'bottom-left'], ['bottom_right', 'bottom-right']] as const) {
+    const text = cornerText(config[key], item, index)
+    if (text) drawCornerLabel(page, font, text, corner)
+  }
 }
 
 export function createApp(repository: Repository, options: CreateAppOptions = {}) {
@@ -285,6 +331,10 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     const payload = isPlainObject(request.body) ? request.body : {}
     response.status(201).json({ batch: repository.createBatch(payload.title, actor) })
   })
+  app.patch('/api/batches/:id/pdf-corners', (request, response) => {
+    const actor = requireActor(request as AuthenticatedRequest)
+    response.json({ batch: repository.updateBatchPdfCorners(stringParam(request, 'id'), request.body, actor) })
+  })
   app.get('/api/batches', (request, response) => {
     const actor = requireActor(request as AuthenticatedRequest)
     response.json({ batches: repository.listBatches(actor.authUserId) })
@@ -337,6 +387,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
         }
         const isException = result.category === REVIEW_DIR || result.category === UNREADABLE_DIR
         const matchedItemTypeKeys = repository.effectiveItemTypes().filter((itemType) => itemType.keywords.some((keyword) => result.matched_keywords.includes(keyword))).map((itemType) => itemType.key)
+        const amount = recognizeInvoiceAmount(text)
         prepared.push({
           id,
           kind: 'invoice',
@@ -351,7 +402,8 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
           matchedItemTypeKeys,
           classificationCategory: result.category,
           classificationStatus: isException ? 'exception' : 'auto',
-          amountCents: extractInvoiceAmountCents(text),
+          amountCents: amount.amountCents,
+          amountVerificationStatus: amount.status,
           reimbursementPerson: actor.displayName,
           ...(isException ? { exception: { reason: result.reason, candidates: result.candidates, matchedKeywords: result.matched_keywords } } : {}),
         })
@@ -433,6 +485,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       response.once('finish', releaseExport)
       response.once('close', releaseExport)
       assertNoOpenBatchExceptions(detail.exceptions)
+      assertBatchInformationConfirmed(detail.items)
       const workbook = new ExcelJS.Workbook()
       const sheet = workbook.addWorksheet('报销台账')
       sheet.columns = [
@@ -466,6 +519,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       response.once('finish', releaseExport)
       response.once('close', releaseExport)
       assertNoOpenBatchExceptions(detail.exceptions)
+      assertBatchInformationConfirmed(detail.items)
       const output = await PDFDocument.create()
       output.registerFontkit(fontkit)
       let annotationFont: PDFFont
@@ -483,9 +537,18 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
           const sourceData = await readPdfFile(source.stored_path)
           let pages: PDFPage[]
           if (source.media_type === 'application/pdf') {
-            let pdf: PDFDocument
-            try { pdf = await PDFDocument.load(sourceData) } catch { throw new HttpError(400, `文件不是有效 PDF：${source.original_filename}`) }
-            pages = await output.copyPages(pdf, pdf.getPageIndices())
+            let sourcePdf: PDFDocument
+            try { sourcePdf = await PDFDocument.load(sourceData) } catch { throw new HttpError(400, `文件不是有效 PDF：${source.original_filename}`) }
+            pages = []
+            for (const sourcePage of sourcePdf.getPages()) {
+              const { width, height } = sourcePage.getSize()
+              const page = output.addPage([width, height + PDF_ANNOTATION_BAND_HEIGHT * 2])
+              if (sourcePage.node.Contents()) {
+                const embeddedPage = await output.embedPage(sourcePage)
+                page.drawPage(embeddedPage, { x: 0, y: PDF_ANNOTATION_BAND_HEIGHT, width, height })
+              }
+              pages.push(page)
+            }
           } else {
             const normalizedImage = source.media_type === 'image/png'
               ? await sharp(sourceData, { limitInputPixels: 40_000_000 }).rotate().png().toBuffer()
@@ -493,16 +556,13 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
             const image = source.media_type === 'image/png' ? await output.embedPng(normalizedImage) : await output.embedJpg(normalizedImage)
             const maxWidth = 595.28; const maxHeight = 841.89
             const scale = Math.min(maxWidth / image.width, maxHeight / image.height)
-            const page = output.addPage([image.width * scale, image.height * scale])
-            page.drawImage(image, { x: 0, y: 0, width: page.getWidth(), height: page.getHeight() })
+            const contentWidth = image.width * scale; const contentHeight = image.height * scale
+            const page = output.addPage([contentWidth, contentHeight + PDF_ANNOTATION_BAND_HEIGHT * 2])
+            page.drawImage(image, { x: 0, y: PDF_ANNOTATION_BAND_HEIGHT, width: contentWidth, height: contentHeight })
             pages = [page]
           }
           for (const page of pages) {
-            drawCornerLabel(page, annotationFont, `序号 ${index + 1}`, 'top-left')
-            drawCornerLabel(page, annotationFont, `用户 ${compactLabel(item.reimbursement_person)}`, 'top-right')
-            drawCornerLabel(page, annotationFont, `类目 ${compactLabel(item.classification_category ?? '待确认')}`, 'bottom-left')
-            drawCornerLabel(page, annotationFont, item.amount_cents === null ? '金额 待补充' : `金额 ¥${(item.amount_cents / 100).toFixed(2)}`, 'bottom-right')
-            if (source.media_type === 'application/pdf') output.addPage(page)
+            drawConfiguredCorners(page, annotationFont, detail.batch.pdf_corner_config, item, index)
           }
         }
       }
@@ -520,6 +580,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     if (error instanceof InvalidPdfError) { response.status(400).json({ message: error.message }); return }
     if (error instanceof PdfOcrError) { response.status(503).json({ message: error.message }); return }
     if (error instanceof HttpError) { if (shouldRecover(request, error.status)) { response.redirect(tradaAuthRecoveryPath('fapiaorule', error.status)); return }; response.status(error.status).json({ message: error.message }); return }
+    console.error('fapiao.unhandled_error', error instanceof Error ? error.message : 'unknown error')
     response.status(500).json({ message: '服务器内部错误' })
   })
   return app

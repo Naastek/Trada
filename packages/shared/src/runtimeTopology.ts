@@ -22,7 +22,7 @@ export const TRADA_DEPLOY_BASE_PATHS = {
   formdesk: `${TRADA_PUBLIC_ROOT_PATH}/formdesk/`,
   stoka: `${TRADA_PUBLIC_ROOT_PATH}/stoka/`,
   seal: `${TRADA_PUBLIC_ROOT_PATH}/seal/`,
-  fapiaorule: `${TRADA_PUBLIC_ROOT_PATH}/fapiaorule/`,
+  fapiaorule: `${TRADA_PUBLIC_ROOT_PATH}/fapiao/`,
   passauth: `${TRADA_PUBLIC_ROOT_PATH}/passauth/`,
 } as const satisfies Record<RuntimeAppKey, string>
 
@@ -30,7 +30,7 @@ export const TRADA_API_BASE_PATHS = {
   formdesk: `${TRADA_PUBLIC_ROOT_PATH}/formdesk/api`,
   stoka: `${TRADA_PUBLIC_ROOT_PATH}/stoka/api`,
   seal: `${TRADA_PUBLIC_ROOT_PATH}/seal/api`,
-  fapiaorule: `${TRADA_PUBLIC_ROOT_PATH}/fapiaorule/api`,
+  fapiaorule: `${TRADA_PUBLIC_ROOT_PATH}/fapiao/api`,
   passauth: `${TRADA_PUBLIC_ROOT_PATH}/passauth/api`,
 } as const satisfies Record<RuntimeAppKey, string>
 

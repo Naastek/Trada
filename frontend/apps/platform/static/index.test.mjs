@@ -49,7 +49,7 @@ test('root page shows an authenticated app switcher and keeps the login fallback
   assert.match(html, /href="\/trada\/formdesk\/"[\s\S]*FormDesk[\s\S]*制单/)
   assert.match(html, /href="\/trada\/stoka\/"[\s\S]*Stoka[\s\S]*计划/)
   assert.match(html, /href="\/trada\/seal\/"[\s\S]*Seal[\s\S]*用印/)
-  assert.match(html, /href="\/trada\/fapiaorule\/"[\s\S]*<strong>Fapiao<\/strong>[\s\S]*<span>发票<\/span>/)
+  assert.match(html, /href="\/trada\/fapiao\/"[\s\S]*<strong>Fapiao<\/strong>[\s\S]*<span>发票<\/span>/)
   assert.match(html, /href="\/trada\/passauth\/"[\s\S]*PassAuth[\s\S]*账号/)
   assert.match(html, /href="\/trada\/login\?next=\/trada\/"/)
   assert.doesNotMatch(html, /window\.location\.replace\('\/trada\/login\?next=\/trada\/'\)/)

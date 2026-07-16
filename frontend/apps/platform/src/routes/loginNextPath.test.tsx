@@ -16,15 +16,15 @@ describe('login destination paths', () => {
       expect(safeNextPath(destination.path), destination.label).toBe(destination.path)
     }
 
-    expect(nextPathLabel('/trada/fapiaorule/')).toBe('Fapiao')
+    expect(nextPathLabel('/trada/fapiao/')).toBe('Fapiao')
   })
 
   it('launches a selected Fapiao destination through its configured dev origin', () => {
     vi.stubEnv('VITE_FAPIAORULE_WEB_ORIGIN', 'http://127.0.0.1:5178/')
 
-    const selectedDestination = safeNextPath('/trada/fapiaorule/?view=rules')
+    const selectedDestination = safeNextPath('/trada/fapiao/?view=rules')
 
-    expect(selectedDestination).toBe('/trada/fapiaorule/?view=rules')
+    expect(selectedDestination).toBe('/trada/fapiao/?view=rules')
     expect(loginDestinationLaunchUrl(selectedDestination!)).toBe('http://127.0.0.1:5178/?view=rules')
   })
 })

@@ -472,6 +472,24 @@ wait_for_http_status() {
   return 1
 }
 
+wait_for_http_redirect() {
+  local name="$1" url="$2" expected_location="$3" tls_mode="${4:-verify}"
+  local result="" curl_status=0
+  for ((attempt = 1; attempt <= health_attempts; attempt += 1)); do
+    if [[ "$tls_mode" == "insecure" ]]; then
+      result="$(curl -k -sS -o /dev/null -w '%{http_code} %{redirect_url}' --max-redirs 0 --connect-timeout 2 --max-time 5 "$url")" && curl_status=0 || curl_status=$?
+    elif result="$(curl -sS -o /dev/null -w '%{http_code} %{redirect_url}' --max-redirs 0 --connect-timeout 2 --max-time 5 "$url")"; then
+      curl_status=0
+    else
+      curl_status=$?
+    fi
+    if [[ "$curl_status" == 0 && "$result" == "308 $expected_location" ]]; then return 0; fi
+    if ((attempt < health_attempts)); then sleep 1; fi
+  done
+  echo "Redirect check failed for $name at $url; expected [308 $expected_location], got ${result:-request-error} (curl exit $curl_status)" >&2
+  return 1
+}
+
 wait_for_fapiaorule_health() {
   local name="$1" url="$2"
   local status="" curl_status=0
@@ -1262,19 +1280,21 @@ assert_stoka_deploy_locks_held
 maintenance_active=0
 run_with_stoka_lock_watchdog install_final_nginx
 checkpoint maintenance-released
-run_with_stoka_lock_watchdog wait_for_http_status fapiaorule-route-generation https://127.0.0.1/trada/fapiaorule '308' insecure
+run_with_stoka_lock_watchdog wait_for_http_status fapiao-route-generation https://127.0.0.1/trada/fapiao '308' insecure
+run_with_stoka_lock_watchdog wait_for_http_redirect fapiaorule-legacy-redirect 'https://127.0.0.1/trada/fapiaorule/rules?view=legacy' 'https://127.0.0.1/trada/fapiao/rules?view=legacy' insecure
 run_with_stoka_lock_watchdog wait_for_http_status trada-selector https://127.0.0.1/trada/ '200' insecure
 run_with_stoka_lock_watchdog wait_for_http_status passauth-edge https://127.0.0.1/trada/passauth/ '200' insecure
 run_with_stoka_lock_watchdog wait_for_http_status formdesk-edge https://127.0.0.1/trada/formdesk/ '200' insecure
 run_with_stoka_lock_watchdog wait_for_http_status stoka-edge https://127.0.0.1/trada/stoka/ '200' insecure
 run_with_stoka_lock_watchdog wait_for_http_status seal-edge https://127.0.0.1/trada/seal/ '200' insecure
-run_with_stoka_lock_watchdog wait_for_http_status fapiaorule-edge https://127.0.0.1/trada/fapiaorule/ '200' insecure
+run_with_stoka_lock_watchdog wait_for_http_status fapiao-edge https://127.0.0.1/trada/fapiao/ '200' insecure
 run_with_stoka_lock_watchdog wait_for_http_status public-trada-selector "$public_origin/trada/" '200'
 run_with_stoka_lock_watchdog wait_for_http_status public-passauth "$public_origin/trada/passauth/" '200'
 run_with_stoka_lock_watchdog wait_for_http_status public-formdesk "$public_origin/trada/formdesk/" '200'
 run_with_stoka_lock_watchdog wait_for_http_status public-stoka "$public_origin/trada/stoka/" '200'
 run_with_stoka_lock_watchdog wait_for_http_status public-seal "$public_origin/trada/seal/" '200'
-run_with_stoka_lock_watchdog wait_for_http_status public-fapiaorule "$public_origin/trada/fapiaorule/" '200'
+run_with_stoka_lock_watchdog wait_for_http_status public-fapiao "$public_origin/trada/fapiao/" '200'
+run_with_stoka_lock_watchdog wait_for_http_redirect public-fapiaorule-legacy-redirect "$public_origin/trada/fapiaorule/rules?view=legacy" "$public_origin/trada/fapiao/rules?view=legacy"
 assert_stoka_deploy_locks_held
 checkpoint late-health
 
