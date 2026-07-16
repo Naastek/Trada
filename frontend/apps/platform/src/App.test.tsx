@@ -394,7 +394,14 @@ function mockFetchForAdmin() {
     }
 
     if (url === '/api/passauth/accounts/auth-user-operator/password-reset' && method === 'POST') {
-      return jsonResponse({ ok: true })
+      const body = JSON.parse(String(init?.body))
+      return jsonResponse({
+        account: {
+          ...operatorAccount,
+          mustChangePassword: body.mustChangePassword ?? true,
+          updatedAt: '2026-05-04T00:00:00.000Z',
+        },
+      })
     }
 
     if (url === '/api/passauth/accounts/auth-user-operator/temporary-password' && method === 'POST') {
@@ -1949,7 +1956,7 @@ describe('PassAuth UI', () => {
     await openPermissionManagement(user)
     const dialog = await openAccountDetail(user, 'operator')
     await user.click(within(dialog).getByRole('button', { name: /重置密码/i }))
-    await user.type(within(dialog).getByLabelText(/临时密码/i), 'new-password')
+    await user.type(within(dialog).getByLabelText(/新密码/i), 'new-password')
 
     expect(within(dialog).getByRole('button', { name: /确认重置/i })).toBeDisabled()
     expect(fetchMock).not.toHaveBeenCalledWith(
@@ -1964,7 +1971,11 @@ describe('PassAuth UI', () => {
       '/api/passauth/accounts/auth-user-operator/password-reset',
       expect.objectContaining({
         method: 'POST',
-        body: JSON.stringify({ newPassword: 'new-password', confirmation: 'operator' }),
+        body: JSON.stringify({
+          newPassword: 'new-password',
+          confirmation: 'operator',
+          mustChangePassword: true,
+        }),
       }),
     )
   })
@@ -2009,6 +2020,53 @@ describe('PassAuth UI', () => {
 
     expect(writeText).toHaveBeenCalledWith('username: operator\npassword: TempPass-123456')
     expect(await within(getAccountRow('operator')).findByText(/已复制/i)).toBeInTheDocument()
+  })
+
+  it('admin can set a permanent reset password so a standard account can use Fapiao immediately', async () => {
+    const user = userEvent.setup()
+    const fetchMock = mockFetchForAdmin()
+    const baseImplementation = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input)
+      const method = init?.method ?? 'GET'
+      if (url === '/api/passauth/accounts' && method === 'GET') {
+        return jsonResponse({
+          accounts: [
+            { ...operatorAccount, mustChangePassword: true },
+            disabledAccount,
+            adminListAccount,
+          ],
+        })
+      }
+      return baseImplementation(input, init)
+    })
+
+    render(<App />)
+
+    await openPermissionManagement(user)
+    const dialog = await openAccountDetail(user, 'operator')
+    const moduleAccessRegion = within(dialog).getByRole('region', { name: /^模块访问$/i })
+    expect(within(moduleAccessRegion).getByText('需先修改密码')).toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: /重置密码/i }))
+    await user.type(within(dialog).getByLabelText(/新密码/i), 'new-permanent-password')
+    const requirePasswordChange = within(dialog).getByRole('checkbox', { name: /要求用户下次登录修改密码/i })
+    expect(requirePasswordChange).toBeChecked()
+    await user.click(requirePasswordChange)
+    await user.type(within(dialog).getByLabelText(/^输入 operator 确认$/i), 'operator')
+    await user.click(within(dialog).getByRole('button', { name: /确认重置/i }))
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/passauth/accounts/auth-user-operator/password-reset',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({
+          newPassword: 'new-permanent-password',
+          confirmation: 'operator',
+          mustChangePassword: false,
+        }),
+      }),
+    )
+    expect(await within(moduleAccessRegion).findByText('可使用')).toBeInTheDocument()
   })
 
   it('does not select an account row when Enter activates its nested password action', async () => {

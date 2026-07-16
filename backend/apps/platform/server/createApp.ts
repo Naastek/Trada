@@ -1869,19 +1869,25 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
     const requestActor = requirePlatformAdmin(request as AuthenticatedRequest)
     const payload = isPlainObject(request.body) ? request.body : {}
     const newPassword = stringField(payload, 'newPassword').trim()
+    if ('mustChangePassword' in payload && typeof payload.mustChangePassword !== 'boolean') {
+      throw new HttpError(400, '密码修改要求必须是布尔值')
+    }
+    const mustChangePassword = typeof payload.mustChangePassword === 'boolean'
+      ? payload.mustChangePassword
+      : true
 
     if (newPassword.length < 8) {
-      throw new HttpError(400, '临时密码至少需要 8 个字符')
+      throw new HttpError(400, '新密码至少需要 8 个字符')
     }
 
-    await serializeExistingAdminAccountMutation(requestActor.id, request.params.id, async (account, actor) => {
+    const updatedAccount = await serializeExistingAdminAccountMutation(requestActor.id, request.params.id, async (account, actor) => {
       if (account.id === actor.id) throw new HttpError(400, '当前管理员不能重置自己的共享密码')
       if (stringField(payload, 'confirmation') !== account.username) {
         throw new HttpError(400, '请确认目标账号用户名')
       }
 
-      await repository.setAccountPasswordWithAudit(account.id, newPassword, {
-        mustChangePassword: true,
+      return repository.setAccountPasswordWithAudit(account.id, newPassword, {
+        mustChangePassword,
         expectedPasswordHash: account.passwordHash,
         expectedStatus: account.status,
       }, {
@@ -1890,11 +1896,18 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
         action: 'reset_shared_account_password',
         detail: {
           username: account.username,
-          mustChangePassword: true,
+          mustChangePassword,
         },
       })
     })
-    response.json({ ok: true })
+    response.json({
+      ok: true,
+      account: {
+        ...toPublicAccount(updatedAccount),
+        displayName: await accountDisplayName(moduleAdminClient, updatedAccount),
+        grants: repository.listModuleGrants(updatedAccount.id),
+      },
+    })
   })
 
   app.post('/api/passauth/accounts/:id/temporary-password', async (request, response) => {

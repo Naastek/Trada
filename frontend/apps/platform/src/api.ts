@@ -326,10 +326,15 @@ export async function setAccountStatus(accountId: string, status: AccountStatus,
   })
 }
 
-export async function resetAccountPassword(accountId: string, newPassword: string, confirmation: string) {
-  return requestJson<{ ok: true }>(`/api/passauth/accounts/${accountId}/password-reset`, {
+export async function resetAccountPassword(
+  accountId: string,
+  newPassword: string,
+  confirmation: string,
+  mustChangePassword: boolean,
+) {
+  return requestJson<{ ok: true; account: AccountWithGrants }>(`/api/passauth/accounts/${accountId}/password-reset`, {
     method: 'POST',
-    body: JSON.stringify({ newPassword, confirmation }),
+    body: JSON.stringify({ newPassword, confirmation, mustChangePassword }),
   })
 }
 

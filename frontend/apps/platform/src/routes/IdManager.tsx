@@ -935,7 +935,15 @@ export function IdManager({ currentAccount, onCurrentAccountChange }: IdManagerP
           roleLabelSnapshot={selectedAccount ? roleLabelSnapshots[selectedAccount.id] : undefined}
           onClose={() => void closeAccountDetail()}
           onGrantChange={updateGrant}
-          onPasswordReset={resetAccountPassword}
+          onPasswordReset={async (accountId, newPassword, confirmation, mustChangePassword) => {
+            const response = await resetAccountPassword(
+              accountId,
+              newPassword,
+              confirmation,
+              mustChangePassword,
+            )
+            updateAccountStatusInState(response.account)
+          }}
           onDirtyChange={setHasUnsavedDetailChanges}
           onStokaRoleSnapshot={updateStokaRoleSnapshot}
           onProfileChange={async (account, displayName, accountType, confirmation) => {
@@ -1304,7 +1312,12 @@ interface AccountDetailPanelProps {
   onClose: () => void
   onGrantChange: (moduleKey: ModuleKey, enabled: boolean, confirmation?: string, roleLabel?: string) => Promise<ModuleGrant>
   onDirtyChange: (dirty: boolean) => void
-  onPasswordReset: (accountId: string, newPassword: string, confirmation: string) => Promise<{ ok: true }>
+  onPasswordReset: (
+    accountId: string,
+    newPassword: string,
+    confirmation: string,
+    mustChangePassword: boolean,
+  ) => Promise<void>
   onProfileChange: (
     account: AccountWithGrants,
     displayName: string,
@@ -1338,6 +1351,7 @@ function AccountDetailPanel({
   const [sharedMessage, setSharedMessage] = useState('')
   const [resetOpen, setResetOpen] = useState(false)
   const [temporaryPassword, setTemporaryPassword] = useState('')
+  const [requirePasswordChange, setRequirePasswordChange] = useState(true)
   const [resetConfirmation, setResetConfirmation] = useState('')
   const [resetMessage, setResetMessage] = useState('')
   const [isSavingShared, setIsSavingShared] = useState(false)
@@ -1418,6 +1432,7 @@ function AccountDetailPanel({
     if (isNewAccount) {
       setResetOpen(false)
       setTemporaryPassword('')
+      setRequirePasswordChange(true)
       setResetConfirmation('')
       setResetMessage('')
       setSharedConfirmation('')
@@ -1584,9 +1599,15 @@ function AccountDetailPanel({
     setResetMessage('')
 
     try {
-      await onPasswordReset(activeAccount.id, temporaryPassword.trim(), resetConfirmation)
+      await onPasswordReset(
+        activeAccount.id,
+        temporaryPassword.trim(),
+        resetConfirmation,
+        requirePasswordChange,
+      )
       setResetMessage('密码重置完成')
       setTemporaryPassword('')
+      setRequirePasswordChange(true)
       setResetConfirmation('')
     } catch (error) {
       setResetMessage(error instanceof Error ? error.message : '密码重置失败')
@@ -1794,12 +1815,20 @@ function AccountDetailPanel({
               ) : (
                 <div className="confirm-stack">
                   <label>
-                    临时密码
+                    新密码
                     <input
                       type="password"
                       value={temporaryPassword}
                       onChange={(event) => setTemporaryPassword(event.target.value)}
                     />
+                  </label>
+                  <label className="checkbox-row">
+                    <input
+                      checked={requirePasswordChange}
+                      type="checkbox"
+                      onChange={(event) => setRequirePasswordChange(event.currentTarget.checked)}
+                    />
+                    要求用户下次登录修改密码
                   </label>
                   <label>
                     输入 {activeAccount.username} 确认

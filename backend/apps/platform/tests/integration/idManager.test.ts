@@ -683,13 +683,21 @@ describe('PassAuth account administration API', () => {
       .post(`/api/passauth/accounts/${operator.id}/password-reset`)
       .send({ newPassword: 'new-password', confirmation: 'wrong-name' })
       .expect(400)
+    await admin
+      .post(`/api/passauth/accounts/${operator.id}/password-reset`)
+      .send({ newPassword: 'new-password', confirmation: 'operator', mustChangePassword: 'false' })
+      .expect(400, { message: '密码修改要求必须是布尔值' })
 
     await request(app).post('/api/auth/login').send({ username: 'operator', password: 'old-password' }).expect(200)
 
-    await admin
+    const resetResponse = await admin
       .post(`/api/passauth/accounts/${operator.id}/password-reset`)
       .send({ newPassword: 'new-password', confirmation: 'operator' })
       .expect(200)
+    expect(resetResponse.body).toEqual(expect.objectContaining({
+      ok: true,
+      account: expect.objectContaining({ id: operator.id, mustChangePassword: true }),
+    }))
 
     await request(app).post('/api/auth/login').send({ username: 'operator', password: 'old-password' }).expect(401)
     await request(app).post('/api/auth/login').send({ username: 'operator', password: 'new-password' }).expect(200)
@@ -751,6 +759,65 @@ describe('PassAuth account administration API', () => {
         }),
       }),
     )
+  })
+
+  it('lets a platform admin choose a permanent reset password for active and disabled target accounts', async () => {
+    const adminAccount = await createAccount('admin', { isPlatformAdmin: true })
+    const activeTarget = await repository.createAccount({
+      username: 'liangpan',
+      displayName: '梁潘',
+      passwordHash: hashPassword('current-password'),
+      status: 'active',
+      mustChangePassword: true,
+    })
+    const disabledTarget = await repository.createAccount({
+      username: 'disabled-operator',
+      passwordHash: hashPassword('current-password'),
+      status: 'disabled',
+      mustChangePassword: true,
+    })
+    const app = createApp(repository, { internalToken: 'shared-tool-test-token' })
+    const admin = request.agent(app)
+
+    await login(admin, 'admin')
+
+    const activeResponse = await admin
+      .post(`/api/passauth/accounts/${activeTarget.id}/password-reset`)
+      .send({ newPassword: 'new-permanent-password', mustChangePassword: false, confirmation: 'liangpan' })
+      .expect(200)
+    expect(activeResponse.body.account).toEqual(expect.objectContaining({
+      id: activeTarget.id,
+      mustChangePassword: false,
+    }))
+
+    const disabledResponse = await admin
+      .post(`/api/passauth/accounts/${disabledTarget.id}/password-reset`)
+      .send({ newPassword: 'new-permanent-password', mustChangePassword: false, confirmation: 'disabled-operator' })
+      .expect(200)
+    expect(disabledResponse.body.account).toEqual(expect.objectContaining({
+      id: disabledTarget.id,
+      status: 'disabled',
+      mustChangePassword: false,
+    }))
+
+    const target = request.agent(app)
+    await login(target, 'liangpan', 'new-permanent-password')
+    await target
+      .get('/internal/passauth/session-identity')
+      .set('x-trada-internal-token', 'shared-tool-test-token')
+      .expect(200)
+
+    expect(repository.listAuditLogs()).toContainEqual(expect.objectContaining({
+      actorAccountId: adminAccount.id,
+      targetAccountId: activeTarget.id,
+      action: 'reset_shared_account_password',
+      detail: expect.objectContaining({ username: 'liangpan', mustChangePassword: false }),
+    }))
+
+    await request(app)
+      .post('/api/auth/login')
+      .send({ username: 'disabled-operator', password: 'new-permanent-password' })
+      .expect(401)
   })
 
   it('generates a one-time temporary password for a target account', async () => {
