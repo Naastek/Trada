@@ -18,7 +18,7 @@ export interface BatchException { id: string; batch_id: string; batch_item_id: s
 export interface UploadBatchItem { id: string; kind: 'invoice' | 'itinerary'; originalFilename: string; storedPath: string; storedSizeBytes: number; mediaType: 'application/pdf' | 'image/jpeg' | 'image/png'; contentSha256: string; invoiceIdentity: string | null; extractedText?: string; extractedTextExcerpt: string; matchedItemTypeKeys?: string[]; classificationCategory: string; classificationStatus: 'auto' | 'exception'; amountCents?: number | null; reimbursementPerson: string; exception?: { reason: string; candidates: string[]; matchedKeywords: string[] } }
 export interface Repository {
   close(): void; checkHealth(): void; customCategories(): CustomCategory[]; itemTypes(): CustomItemType[]; effectiveRules(): RuleSet; effectiveItemTypes(): RuleSet['item_types']; saveCategory(input: unknown, actor: AuditActor): CustomCategory; deleteCategory(name: string, actor: AuditActor): void; resetBuiltInOverride(name: string, actor: AuditActor): void; replaceCustomRules(input: unknown, actor: AuditActor): { categories: CustomCategory[]; item_types: CustomItemType[] }; saveItemType(input: unknown, actor: AuditActor): CustomItemType; moveItemTypeCategory(key: string, defaultCategory: string, actor: AuditActor): CustomItemType; deleteItemType(key: string, actor: AuditActor): void; resetItemTypeOverride(key: string, actor: AuditActor): void; listAudit(actions?: ReadonlySet<string>): AuditEntry[]
-  reclassifyOpenInvoiceExceptions(actor: AuditActor): number
+  reclassifyOpenInvoiceExceptions(actor: AuditActor, trigger?: 'rule-change' | 'startup'): number
   createBatch(title: unknown, actor: AuditActor): Batch; listBatches(ownerAuthUserId: string): BatchSummary[]; getBatch(id: string, ownerAuthUserId: string): Batch | undefined; getBatchDetail(id: string, ownerAuthUserId: string): { batch: Batch; items: BatchItem[]; exceptions: BatchException[] } | undefined; getBatchExportDetail(id: string, ownerAuthUserId: string): { batch: Batch; items: BatchItemForExport[]; exceptions: BatchException[] } | undefined; beginBatchExport(batchId: string, ownerAuthUserId: string): { batch: Batch; items: BatchItemForExport[]; exceptions: BatchException[] }; releaseBatchExport(batchId: string, ownerAuthUserId: string): void; beginBatchDeletion(batchId: string, actor: AuditActor): BatchDeletion; deleteMarkedBatch(batchId: string, actor: AuditActor): void; deleteBatch(batchId: string, actor: AuditActor): { storedPaths: string[] }; beginBatchItemDeletion(batchId: string, itemId: string, actor: AuditActor): BatchItemDeletion; deleteMarkedBatchItem(batchId: string, itemId: string, actor: AuditActor): void; addBatchItems(batchId: string, ownerAuthUserId: string, items: UploadBatchItem[], actor: AuditActor): { items: BatchItem[]; exceptions: BatchException[] }; updateBatchItem(batchId: string, itemId: string, input: unknown, actor: AuditActor): { item: BatchItem; resolvedException: BatchException | null }; reorderBatchItems(batchId: string, order: unknown, actor: AuditActor): BatchItem[]; resolveBatchException(batchId: string, exceptionId: string, input: unknown, actor: AuditActor): { item: BatchItem; exception: BatchException }; recordBatchExport(batchId: string, ownerAuthUserId: string, type: 'xlsx' | 'pdf', actor: AuditActor): void
 }
 
@@ -827,7 +827,7 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
         db.exec('commit')
       } catch (error) { db.exec('rollback'); throw error }
     },
-    reclassifyOpenInvoiceExceptions(actor) {
+    reclassifyOpenInvoiceExceptions(actor, trigger = 'rule-change') {
       let reclassified = 0
       db.exec('begin immediate')
       try {
@@ -885,7 +885,7 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
           }
           db.prepare('update fapiaorule_batches set updated_at = ? where id = ?').run(now(), batchId)
         }
-        if (reclassified) writeAudit(actor, 'pending_items_reclassified', null, `规则变更后自动重新分类 ${reclassified} 个待确认项目`)
+        if (reclassified) writeAudit(actor, 'pending_items_reclassified', null, `${trigger === 'startup' ? '服务启动后' : '规则变更后'}自动重新分类 ${reclassified} 个待确认项目`)
         db.exec('commit')
       } catch (error) { db.exec('rollback'); throw error }
       return reclassified

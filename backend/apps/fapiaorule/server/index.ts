@@ -6,6 +6,7 @@ import { ensureRuntimeDirectories, loadRuntimeConfig } from './runtimeConfig.js'
 const config = loadRuntimeConfig()
 ensureRuntimeDirectories(config)
 const repository = createRepository({ sqlitePath: config.sqlitePath })
+repository.reclassifyOpenInvoiceExceptions({ authUserId: 'fapiaorule-system', displayName: 'Fapiao System' }, 'startup')
 const app = createApp(repository, { internalPlatformToken: config.internalPlatformToken, platformAuthMode: config.platformAuthMode, platformAuthVerifyUrl: config.platformAuthVerifyUrl, platformSessionCookieName: config.platformSessionCookieName, storageDir: config.storageDir })
 const server = app.listen(config.port, config.host, () => console.log(`Fapiao API listening on http://${config.host}:${config.port}`))
 let shuttingDown = false

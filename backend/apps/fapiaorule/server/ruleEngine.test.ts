@@ -47,6 +47,20 @@ describe('invoice classification engine', () => {
     expect(classify('餐补 产品测试', 'invoice.pdf', 'invoice.pdf', rules, ['产品测试'])).toMatchObject({ category: '差旅费', status: '已分类' })
   })
 
+  it('classifies a meal allowance filename as travel expenses even when invoice text is ambiguous', () => {
+    expect(classify('餐饮服务 物流辅助服务', '餐补2.pdf', '餐补2.pdf', rules)).toMatchObject({
+      category: '差旅费',
+      status: '已分类',
+      matched_keywords: ['餐补'],
+      reason: '文件名餐补字样已确定分类：差旅费',
+    })
+    const renamedRules = effectiveRules([{ original_name: '差旅费', name: '员工差旅', form: '费用报销', required_attachments: [] }])
+    expect(classify('餐饮服务 物流辅助服务', '餐补2.pdf', '餐补2.pdf', renamedRules)).toMatchObject({
+      category: '员工差旅',
+      reason: '文件名餐补字样已确定分类：员工差旅',
+    })
+  })
+
   it('sends a multi-match context override to review instead of falling back to the default category', () => {
     expect(testClassify('活动费 产品测试 员工活动')).toMatchObject({
       category: REVIEW_DIR,

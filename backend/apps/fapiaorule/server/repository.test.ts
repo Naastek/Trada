@@ -202,4 +202,36 @@ describe('Fapiao rule repository', () => {
     expect(repository.getBatch(fullBatches[0]!.id, actor.authUserId)).toBeUndefined()
     expect(() => repository!.addBatchItems(overflow.id, actor.authUserId, [makeItem('overflow', 1)], actor)).not.toThrow()
   })
+
+  it('reclassifies an existing ambiguous invoice when its filename contains meal allowance wording', async () => {
+    directory = await mkdtemp(join(tmpdir(), 'fapiaorule-repository-'))
+    repository = createRepository({ sqlitePath: join(directory, 'rules.sqlite') })
+    const actor = { authUserId: 'operator-1', displayName: 'Operator' }
+    const batch = repository.createBatch('餐补重算', actor)
+    repository.addBatchItems(batch.id, actor.authUserId, [{
+      id: 'meal-allowance-item',
+      kind: 'invoice',
+      originalFilename: '餐补2.pdf',
+      storedPath: '/tmp/meal-allowance.pdf',
+      storedSizeBytes: 1,
+      mediaType: 'application/pdf',
+      contentSha256: 'meal-allowance',
+      invoiceIdentity: null,
+      extractedTextExcerpt: '餐饮服务 物流辅助服务',
+      classificationCategory: '待人工确认',
+      classificationStatus: 'exception',
+      reimbursementPerson: actor.displayName,
+      exception: { reason: '多个费用类别得分相同，需要结合业务用途确认', candidates: ['快递费', '招待费'], matchedKeywords: ['物流', '餐饮服务'] },
+    }], actor)
+
+    expect(repository.reclassifyOpenInvoiceExceptions({ authUserId: 'fapiaorule-system', displayName: 'Fapiao System' }, 'startup')).toBe(1)
+    expect(repository.getBatchDetail(batch.id, actor.authUserId)).toMatchObject({
+      items: [expect.objectContaining({ id: 'meal-allowance-item', classification_category: '差旅费', classification_status: 'auto' })],
+      exceptions: [],
+    })
+    expect(repository.listAudit().find((entry) => entry.action === 'pending_items_reclassified')).toMatchObject({
+      actorAuthUserId: 'fapiaorule-system',
+      summary: '服务启动后自动重新分类 1 个待确认项目',
+    })
+  })
 })
