@@ -394,8 +394,24 @@ describe('Workbench', () => {
     await uploadFile()
 
     expect(screen.queryByLabelText('设为以后默认')).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '解决异常' }))
+    fireEvent.click(screen.getByRole('button', { name: '确认是同一笔' }))
     await waitFor(() => expect(api.resolveException).toHaveBeenCalledWith(batch.id, itineraryException.id, { pairWithItemId: autoItem.id }))
+  })
+
+  it('shows an automatically suggested itinerary pair as a separate confirmation', async () => {
+    const suggestedItinerary = { ...itinerary, classification_status: 'exception' as const }
+    const suggestedException: Exception = { ...exception, id: 'exception-itinerary-suggested', batch_item_id: suggestedItinerary.id, reason: '系统已按相同金额匹配到发票，请人工确认是否为同一笔行程' }
+    const payload = { batch, items: [autoItem, suggestedItinerary], exceptions: [suggestedException] }
+    api.resolveException.mockResolvedValue({ exception: { ...suggestedException, status: 'resolved' }, item: { ...suggestedItinerary, classification_status: 'confirmed' } })
+    renderLoaded(payload)
+    await uploadFile()
+
+    expect(await screen.findByText('待确认行程单：行程单.pdf')).toBeInTheDocument()
+    const select = screen.getByLabelText(`处理异常 ${suggestedItinerary.original_filename}`)
+    expect(select).toHaveValue(autoItem.id)
+    fireEvent.click(screen.getByRole('button', { name: '确认是同一笔' }))
+
+    await waitFor(() => expect(api.resolveException).toHaveBeenCalledWith(batch.id, suggestedException.id, { pairWithItemId: autoItem.id }))
   })
 
   it('saves a changed export order and downloads both final files', async () => {

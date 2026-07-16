@@ -43,11 +43,15 @@ describe('Fapiao rule repository', () => {
       create table fapiaorule_batch_items (id text primary key, batch_id text not null, kind text not null, original_filename text not null, stored_path text not null, extracted_text_excerpt text not null, classification_category text, classification_status text not null, paired_item_id text, sort_order integer not null, created_at text not null, updated_at text not null);
       insert into fapiaorule_batches values ('batch-1', 'user-1', '历史批次', 'draft', '2026-01-01', '2026-01-01');
       insert into fapiaorule_batch_items values ('item-1', 'batch-1', 'invoice', '历史发票.pdf', '/tmp/legacy.pdf', '', '办公费', 'confirmed', null, 0, '2026-01-01', '2026-01-01');
+      insert into fapiaorule_batch_items values ('item-2', 'batch-1', 'itinerary', '历史行程单.pdf', '/tmp/legacy-trip.pdf', '行程单', '交通费', 'confirmed', 'item-1', 1, '2026-01-01', '2026-01-01');
     `)
     db.close()
 
     repository = createRepository({ sqlitePath })
     expect(repository.getBatchDetail('batch-1', 'user-1')?.items[0]).toMatchObject({ id: 'item-1', amount_cents: null, reimbursement_person: '', note: '' })
+    expect(repository.getBatchDetail('batch-1', 'user-1')?.items[0]).not.toHaveProperty('extracted_text')
+    expect(repository.getBatchDetail('batch-1', 'user-1')?.items[1]).toMatchObject({ id: 'item-2', paired_item_id: 'item-1', classification_status: 'exception' })
+    expect(repository.getBatchDetail('batch-1', 'user-1')?.exceptions).toContainEqual(expect.objectContaining({ batch_item_id: 'item-2', reason: '系统已匹配到发票，请人工确认是否为同一笔行程', status: 'open' }))
   })
 
   it('migrates legacy category keywords once even when the resulting item type is renamed or deleted later', async () => {

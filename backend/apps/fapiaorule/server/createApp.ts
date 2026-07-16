@@ -15,8 +15,8 @@ import { TRADA_INTERNAL_PLATFORM_PATH, tradaAuthRecoveryPath } from '@trada/shar
 import { attachActor, requireActor, type AuthOptions, type AuthenticatedRequest } from './auth.js'
 import { HttpError } from './httpError.js'
 import { extractImageText, extractPdfText, InvalidPdfError, PdfOcrError, type OcrPage } from './pdfTextExtractor.js'
-import { builtInItemTypeSet, builtInRuleSet, classify, LEGACY_CATEGORY_MAP, REVIEW_DIR, UNREADABLE_DIR, type ClassificationResult } from './ruleEngine.js'
-import { DELETED_ITEM_TYPE_NOTE, type BatchException, type BatchItem, type BatchItemForExport, type Repository, type UploadBatchItem } from './repository.js'
+import { builtInItemTypeSet, builtInRuleSet, classify, LEGACY_CATEGORY_MAP, MAX_CLASSIFICATION_TEXT_CHARS, REVIEW_DIR, UNREADABLE_DIR, type ClassificationResult } from './ruleEngine.js'
+import { DELETED_ITEM_TYPE_NOTE, type AuditActor, type BatchException, type BatchItem, type BatchItemForExport, type Repository, type UploadBatchItem } from './repository.js'
 
 export interface CreateAppOptions extends AuthOptions { internalPlatformToken?: string; storageDir?: string; pdfFontPath?: string; removeStoredBatchFiles?: (paths: string[], storageDir: string) => Promise<void>; readPdfFile?: (path: string) => Promise<Buffer>; ocrPage?: OcrPage }
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 1024 * 1024 } })
@@ -31,6 +31,7 @@ const sharedAuditActions = new Set([
   'item_type_deleted',
   'item_type_override_reset',
   'custom_rules_imported',
+  'pending_items_reclassified',
 ])
 
 function constantTimeEqual(left: string, right: string) { const a = Buffer.from(left); const b = Buffer.from(right); return a.length === b.length && timingSafeEqual(a, b) }
@@ -224,34 +225,39 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     const baseNames = new Set(builtInRuleSet().categories.map((category) => category.name))
     return repository.customCategories().filter((category) => !baseNames.has(category.original_name ?? category.name) && !(category.original_name && LEGACY_CATEGORY_MAP.has(category.original_name))).map((category) => category.name)
   }
+  const reclassifyAfterRuleChange = (actor: AuditActor) => {
+    try { return repository.reclassifyOpenInvoiceExceptions(actor) }
+    catch { throw new HttpError(503, '规则已保存，但待确认项目自动重算失败；请稍后再次保存任一规则以重试。') }
+  }
 
   app.get('/api/rules/state', (request, response) => {
     requireActor(request as AuthenticatedRequest)
     response.json(ruleState())
   })
-  app.put('/api/rules/categories', (request, response) => { const actor = requireActor(request as AuthenticatedRequest); response.json({ category: repository.saveCategory(request.body, actor) }) })
-  app.delete('/api/rules/categories/:name', (request, response) => { const actor = requireActor(request as AuthenticatedRequest); const name = stringParam(request, 'name'); repository.deleteCategory(name, actor); response.json({ deleted: name }) })
+  app.put('/api/rules/categories', (request, response) => { const actor = requireActor(request as AuthenticatedRequest); const category = repository.saveCategory(request.body, actor); response.json({ category, reclassified_items: reclassifyAfterRuleChange(actor) }) })
+  app.delete('/api/rules/categories/:name', (request, response) => { const actor = requireActor(request as AuthenticatedRequest); const name = stringParam(request, 'name'); repository.deleteCategory(name, actor); reclassifyAfterRuleChange(actor); response.json({ deleted: name }) })
   app.post('/api/rules/categories/:name/reset', (request, response) => {
     const actor = requireActor(request as AuthenticatedRequest)
     repository.resetBuiltInOverride(stringParam(request, 'name'), actor)
-    response.json(ruleState())
+    response.json({ ...ruleState(), reclassified_items: reclassifyAfterRuleChange(actor) })
   })
-  app.put('/api/rules/item-types', (request, response) => { const actor = requireActor(request as AuthenticatedRequest); response.json({ item_type: repository.saveItemType(request.body, actor) }) })
+  app.put('/api/rules/item-types', (request, response) => { const actor = requireActor(request as AuthenticatedRequest); const itemType = repository.saveItemType(request.body, actor); response.json({ item_type: itemType, reclassified_items: reclassifyAfterRuleChange(actor) }) })
   app.patch('/api/rules/item-types/:key/category', (request, response) => {
     const actor = requireActor(request as AuthenticatedRequest)
     const payload = isPlainObject(request.body) ? request.body : {}
     if (typeof payload.default_category !== 'string') throw new HttpError(400, 'default_category 必须是文本')
-    response.json({ item_type: repository.moveItemTypeCategory(stringParam(request, 'key'), payload.default_category, actor) })
+    const itemType = repository.moveItemTypeCategory(stringParam(request, 'key'), payload.default_category, actor)
+    response.json({ item_type: itemType, reclassified_items: reclassifyAfterRuleChange(actor) })
   })
-  app.delete('/api/rules/item-types/:key', (request, response) => { const actor = requireActor(request as AuthenticatedRequest); const key = stringParam(request, 'key'); repository.deleteItemType(key, actor); response.json({ deleted: key }) })
-  app.post('/api/rules/item-types/:key/reset', (request, response) => { const actor = requireActor(request as AuthenticatedRequest); repository.resetItemTypeOverride(stringParam(request, 'key'), actor); response.json(ruleState()) })
+  app.delete('/api/rules/item-types/:key', (request, response) => { const actor = requireActor(request as AuthenticatedRequest); const key = stringParam(request, 'key'); repository.deleteItemType(key, actor); reclassifyAfterRuleChange(actor); response.json({ deleted: key }) })
+  app.post('/api/rules/item-types/:key/reset', (request, response) => { const actor = requireActor(request as AuthenticatedRequest); repository.resetItemTypeOverride(stringParam(request, 'key'), actor); response.json({ ...ruleState(), reclassified_items: reclassifyAfterRuleChange(actor) }) })
   app.get('/api/rules/export/custom', (request, response) => { requireActor(request as AuthenticatedRequest); download(response, '自定义规则.json', { categories: repository.customCategories(), item_types: repository.itemTypes() }) })
   app.get('/api/rules/export/effective', (request, response) => { requireActor(request as AuthenticatedRequest); download(response, '当前有效规则.json', repository.effectiveRules()) })
   app.post('/api/rules/import', upload.single('file'), (request, response) => {
     const actor = requireActor(request as AuthenticatedRequest)
     let payload: unknown = request.body
     if (request.file) { try { payload = JSON.parse(request.file.buffer.toString('utf8')) } catch { throw new HttpError(400, '自定义规则.json 不是有效 JSON') } }
-    response.json(repository.replaceCustomRules(payload, actor))
+    response.json({ ...repository.replaceCustomRules(payload, actor), reclassified_items: reclassifyAfterRuleChange(actor) })
   })
   app.post('/api/rules/test', ruleTestUpload.single('file'), async (request, response) => {
     requireActor(request as AuthenticatedRequest)
@@ -331,11 +337,12 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
           mediaType,
           contentSha256: createHash('sha256').update(fileData).digest('hex'),
           invoiceIdentity: extractInvoiceIdentity(text),
+          extractedText: text.slice(0, MAX_CLASSIFICATION_TEXT_CHARS),
           extractedTextExcerpt: text.trim().slice(0, 2_000),
           matchedItemTypeKeys,
           classificationCategory: result.category,
           classificationStatus: isException ? 'exception' : 'auto',
-          amountCents: isItineraryResult(result) ? null : extractInvoiceAmountCents(text),
+          amountCents: extractInvoiceAmountCents(text),
           reimbursementPerson: actor.displayName,
           ...(isException ? { exception: { reason: result.reason, candidates: result.candidates, matchedKeywords: result.matched_keywords } } : {}),
         })
@@ -401,7 +408,9 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   })
   app.post('/api/batches/:id/exceptions/:exceptionId/resolve', (request, response) => {
     const actor = requireActor(request as AuthenticatedRequest)
-    response.json(repository.resolveBatchException(stringParam(request, 'id'), stringParam(request, 'exceptionId'), request.body, actor))
+    const result = repository.resolveBatchException(stringParam(request, 'id'), stringParam(request, 'exceptionId'), request.body, actor)
+    if (isPlainObject(request.body) && request.body.applyAsDefault === true) reclassifyAfterRuleChange(actor)
+    response.json(result)
   })
   app.get('/api/batches/:id/export.xlsx', async (request, response, next) => {
     const actor = requireActor(request as AuthenticatedRequest)

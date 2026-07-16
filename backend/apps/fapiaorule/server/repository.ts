@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
 
 import { HttpError } from './httpError.js'
-import { builtInItemTypeSet, builtInRuleSet, canonicalCategoryName, effectiveItemTypes, effectiveRules, legacyCategoryAliases, RESERVED_CATEGORY_NAMES, REVIEW_DIR, type CustomCategory, type CustomItemType, type RuleSet } from './ruleEngine.js'
+import { builtInItemTypeSet, builtInRuleSet, canonicalCategoryName, classify, effectiveItemTypes, effectiveRules, legacyCategoryAliases, RESERVED_CATEGORY_NAMES, REVIEW_DIR, UNREADABLE_DIR, type CustomCategory, type CustomItemType, type RuleSet } from './ruleEngine.js'
 
 export interface AuditActor { authUserId: string; displayName: string }
 export interface AuditEntry { id: string; actorAuthUserId: string; actorDisplayName: string; action: string; categoryName: string | null; summary: string; createdAt: string }
@@ -15,9 +15,10 @@ export interface BatchItem { id: string; batch_id: string; kind: 'invoice' | 'it
 /** Internal-only item shape for reading stored PDFs during server-side export. */
 export interface BatchItemForExport extends BatchItem { stored_path: string; media_type: 'application/pdf' | 'image/jpeg' | 'image/png' }
 export interface BatchException { id: string; batch_id: string; batch_item_id: string; reason: string; candidates: string[]; matched_keywords: string[]; item_type_candidates: Array<{ key: string; default_category: string }>; status: 'open' | 'resolved' | 'dismissed'; resolved_category: string | null; apply_as_default: boolean | null; resolved_by: string | null; resolved_at: string | null; created_at: string }
-export interface UploadBatchItem { id: string; kind: 'invoice' | 'itinerary'; originalFilename: string; storedPath: string; storedSizeBytes: number; mediaType: 'application/pdf' | 'image/jpeg' | 'image/png'; contentSha256: string; invoiceIdentity: string | null; extractedTextExcerpt: string; matchedItemTypeKeys?: string[]; classificationCategory: string; classificationStatus: 'auto' | 'exception'; amountCents?: number | null; reimbursementPerson: string; exception?: { reason: string; candidates: string[]; matchedKeywords: string[] } }
+export interface UploadBatchItem { id: string; kind: 'invoice' | 'itinerary'; originalFilename: string; storedPath: string; storedSizeBytes: number; mediaType: 'application/pdf' | 'image/jpeg' | 'image/png'; contentSha256: string; invoiceIdentity: string | null; extractedText?: string; extractedTextExcerpt: string; matchedItemTypeKeys?: string[]; classificationCategory: string; classificationStatus: 'auto' | 'exception'; amountCents?: number | null; reimbursementPerson: string; exception?: { reason: string; candidates: string[]; matchedKeywords: string[] } }
 export interface Repository {
   close(): void; checkHealth(): void; customCategories(): CustomCategory[]; itemTypes(): CustomItemType[]; effectiveRules(): RuleSet; effectiveItemTypes(): RuleSet['item_types']; saveCategory(input: unknown, actor: AuditActor): CustomCategory; deleteCategory(name: string, actor: AuditActor): void; resetBuiltInOverride(name: string, actor: AuditActor): void; replaceCustomRules(input: unknown, actor: AuditActor): { categories: CustomCategory[]; item_types: CustomItemType[] }; saveItemType(input: unknown, actor: AuditActor): CustomItemType; moveItemTypeCategory(key: string, defaultCategory: string, actor: AuditActor): CustomItemType; deleteItemType(key: string, actor: AuditActor): void; resetItemTypeOverride(key: string, actor: AuditActor): void; listAudit(actions?: ReadonlySet<string>): AuditEntry[]
+  reclassifyOpenInvoiceExceptions(actor: AuditActor): number
   createBatch(title: unknown, actor: AuditActor): Batch; listBatches(ownerAuthUserId: string): BatchSummary[]; getBatch(id: string, ownerAuthUserId: string): Batch | undefined; getBatchDetail(id: string, ownerAuthUserId: string): { batch: Batch; items: BatchItem[]; exceptions: BatchException[] } | undefined; getBatchExportDetail(id: string, ownerAuthUserId: string): { batch: Batch; items: BatchItemForExport[]; exceptions: BatchException[] } | undefined; beginBatchExport(batchId: string, ownerAuthUserId: string): { batch: Batch; items: BatchItemForExport[]; exceptions: BatchException[] }; releaseBatchExport(batchId: string, ownerAuthUserId: string): void; beginBatchDeletion(batchId: string, actor: AuditActor): BatchDeletion; deleteMarkedBatch(batchId: string, actor: AuditActor): void; deleteBatch(batchId: string, actor: AuditActor): { storedPaths: string[] }; beginBatchItemDeletion(batchId: string, itemId: string, actor: AuditActor): BatchItemDeletion; deleteMarkedBatchItem(batchId: string, itemId: string, actor: AuditActor): void; addBatchItems(batchId: string, ownerAuthUserId: string, items: UploadBatchItem[], actor: AuditActor): { items: BatchItem[]; exceptions: BatchException[] }; updateBatchItem(batchId: string, itemId: string, input: unknown, actor: AuditActor): { item: BatchItem; resolvedException: BatchException | null }; reorderBatchItems(batchId: string, order: unknown, actor: AuditActor): BatchItem[]; resolveBatchException(batchId: string, exceptionId: string, input: unknown, actor: AuditActor): { item: BatchItem; exception: BatchException }; recordBatchExport(batchId: string, ownerAuthUserId: string, type: 'xlsx' | 'pdf', actor: AuditActor): void
 }
 
@@ -26,7 +27,7 @@ interface CustomItemTypeRow { key: string; original_key: string | null; default_
 interface AuditRow { id: string; actor_auth_user_id: string; actor_display_name: string; action: string; category_name: string | null; summary: string; created_at: string }
 interface BatchRow { id: string; owner_auth_user_id: string; title: string; status: string; created_at: string; updated_at: string }
 interface BatchSummaryRow extends BatchRow { item_count: number }
-interface BatchItemRow extends Omit<BatchItemForExport, 'duplicate_warning'> { matched_item_type_keys_json: string; content_sha256: string; invoice_identity: string | null }
+interface BatchItemRow extends Omit<BatchItemForExport, 'duplicate_warning'> { extracted_text: string; matched_item_type_keys_json: string; content_sha256: string; invoice_identity: string | null }
 interface BatchExceptionRow { id: string; batch_id: string; batch_item_id: string; reason: string; candidates_json: string; matched_keywords_json: string; status: 'open' | 'resolved' | 'dismissed'; resolved_category: string | null; apply_as_default: number | null; resolved_by: string | null; resolved_at: string | null; created_at: string }
 const forbiddenName = /[\\/:]/
 const baseRules = builtInRuleSet()
@@ -43,6 +44,17 @@ function now() { return new Date().toISOString() }
 function normalizeBatchFilename(filename: string): string {
   const stem = filename.replace(/\.[^.]+$/, '')
   return stem.replace(/(?:-?行程单|（行程单）|\(行程单\))$/, '').trim()
+}
+function supportsTaxiAmountPairing(itinerary: BatchItemRow) {
+  const evidence = `${itinerary.original_filename}\n${itinerary.extracted_text || itinerary.extracted_text_excerpt}`.replace(/\s+/gu, '')
+  return /出租车|网约车|网络预约出租汽车|打车|滴滴|曹操出行|T3出行|高德打车/iu.test(evidence)
+}
+function itineraryPairCandidates(items: BatchItemRow[], itinerary: BatchItemRow) {
+  const invoices = items.filter((entry) => entry.kind === 'invoice')
+  const filenameMatches = invoices.filter((entry) => normalizeBatchFilename(entry.original_filename) === normalizeBatchFilename(itinerary.original_filename))
+  if (filenameMatches.length) return { matches: filenameMatches, reason: '系统已匹配到发票，请人工确认是否为同一笔行程' }
+  const amountMatches = itinerary.amount_cents === null || !supportsTaxiAmountPairing(itinerary) ? [] : invoices.filter((entry) => entry.amount_cents === itinerary.amount_cents && entry.classification_category === '交通费')
+  return { matches: amountMatches, reason: '系统已按相同金额匹配到发票，请人工确认是否为同一笔行程' }
 }
 function plainObject(value: unknown): value is Record<string, unknown> { return Boolean(value) && typeof value === 'object' && !Array.isArray(value) }
 function stableKeywords(value: unknown): string[] {
@@ -74,13 +86,14 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
     create index if not exists idx_fapiaorule_audit_logs_created on fapiaorule_audit_logs(created_at desc, id desc);
     create table if not exists fapiaorule_batches (id text primary key, owner_auth_user_id text not null, title text not null, status text not null default 'draft', created_at text not null, updated_at text not null);
     create index if not exists idx_fapiaorule_batches_owner on fapiaorule_batches(owner_auth_user_id, created_at desc);
-    create table if not exists fapiaorule_batch_items (id text primary key, batch_id text not null references fapiaorule_batches(id), kind text not null, original_filename text not null, stored_path text not null, stored_size_bytes integer not null default 0, extracted_text_excerpt text not null, matched_item_type_keys_json text not null default '[]', classification_category text, classification_status text not null, paired_item_id text references fapiaorule_batch_items(id), sort_order integer not null, created_at text not null, updated_at text not null);
+    create table if not exists fapiaorule_batch_items (id text primary key, batch_id text not null references fapiaorule_batches(id), kind text not null, original_filename text not null, stored_path text not null, stored_size_bytes integer not null default 0, extracted_text text not null default '', extracted_text_excerpt text not null, matched_item_type_keys_json text not null default '[]', classification_category text, classification_status text not null, paired_item_id text references fapiaorule_batch_items(id), sort_order integer not null, created_at text not null, updated_at text not null);
     create index if not exists idx_fapiaorule_batch_items_batch on fapiaorule_batch_items(batch_id, sort_order);
     create table if not exists fapiaorule_exceptions (id text primary key, batch_id text not null references fapiaorule_batches(id), batch_item_id text not null references fapiaorule_batch_items(id), reason text not null, candidates_json text not null, matched_keywords_json text not null, status text not null default 'open', resolved_category text, apply_as_default integer, resolved_by text, resolved_at text, created_at text not null);
     create index if not exists idx_fapiaorule_exceptions_batch on fapiaorule_exceptions(batch_id, status);
   `)
   ensureColumn(db, 'custom_item_types', 'context_categories_json', "context_categories_json text not null default '[]'")
   ensureColumn(db, 'fapiaorule_batch_items', 'stored_size_bytes', 'stored_size_bytes integer not null default 0')
+  ensureColumn(db, 'fapiaorule_batch_items', 'extracted_text', "extracted_text text not null default ''")
   ensureColumn(db, 'fapiaorule_batch_items', 'matched_item_type_keys_json', "matched_item_type_keys_json text not null default '[]'")
   ensureColumn(db, 'fapiaorule_batch_items', 'amount_cents', 'amount_cents integer')
   ensureColumn(db, 'fapiaorule_batch_items', 'reimbursement_person', "reimbursement_person text not null default ''")
@@ -91,6 +104,28 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
   // An interrupted process cannot still be serving an export. Release any reservation
   // left by a crash before accepting new requests.
   db.prepare("update fapiaorule_batches set status = 'draft' where status = 'exporting'").run()
+  db.exec('begin immediate')
+  try {
+    const legacyPairs = db.prepare(`
+      select i.id, i.batch_id from fapiaorule_batch_items i
+      join fapiaorule_batches b on b.id = i.batch_id
+      where i.kind = 'itinerary' and i.paired_item_id is not null
+        and i.classification_status in ('auto', 'confirmed') and b.status = 'draft'
+        and not exists (
+          select 1 from fapiaorule_exceptions e
+          where e.batch_id = i.batch_id and e.batch_item_id = i.id and e.status = 'resolved'
+        )
+    `).all() as Array<{ id: string; batch_id: string }>
+    const markForConfirmation = db.prepare("update fapiaorule_batch_items set classification_status = 'exception', updated_at = ? where id = ?")
+    const hasOpenException = db.prepare("select id from fapiaorule_exceptions where batch_id = ? and batch_item_id = ? and status = 'open' limit 1")
+    const insertPairConfirmation = db.prepare('insert into fapiaorule_exceptions (id, batch_id, batch_item_id, reason, candidates_json, matched_keywords_json, status, created_at) values (?, ?, ?, ?, ?, ?, ?, ?)')
+    for (const pair of legacyPairs) {
+      const updatedAt = now()
+      markForConfirmation.run(updatedAt, pair.id)
+      if (!hasOpenException.get(pair.batch_id, pair.id)) insertPairConfirmation.run(randomUUID(), pair.batch_id, pair.id, '系统已匹配到发票，请人工确认是否为同一笔行程', '[]', '[]', 'open', updatedAt)
+    }
+    db.exec('commit')
+  } catch (error) { db.exec('rollback'); throw error }
   const readCustom = () => (db.prepare('select * from custom_rule_categories order by rowid').all() as unknown as CustomCategoryRow[]).map(rowToCustom)
   const readItemTypes = () => (db.prepare('select * from custom_item_types order by rowid').all() as unknown as CustomItemTypeRow[]).map(rowToCustomItemType)
   const readCategoryAliases = () => legacyCategoryAliases(readCustom())
@@ -100,6 +135,7 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
   const rowToBatchItem = (row: BatchItemRow): BatchItem => {
     const item = { ...row }
     Reflect.deleteProperty(item, 'stored_path')
+    Reflect.deleteProperty(item, 'extracted_text')
     Reflect.deleteProperty(item, 'matched_item_type_keys_json')
     Reflect.deleteProperty(item, 'media_type')
     Reflect.deleteProperty(item, 'content_sha256')
@@ -573,22 +609,26 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
         if (item.classification_status !== 'deleting') throw new HttpError(409, '该发票未处于删除状态。')
         const updatedAt = now()
         const affectedFilename = item.kind === 'invoice' ? normalizeBatchFilename(item.original_filename) : null
+        const affectedItineraryIds = item.kind === 'invoice'
+          ? new Set((db.prepare("select id from fapiaorule_batch_items where batch_id = ? and kind = 'itinerary' and paired_item_id = ?").all(batchId, itemId) as Array<{ id: string }>).map((entry) => entry.id))
+          : new Set<string>()
         db.prepare('delete from fapiaorule_exceptions where batch_id = ? and batch_item_id = ?').run(batchId, itemId)
         if (affectedFilename) db.prepare('update fapiaorule_batch_items set paired_item_id = null, updated_at = ? where batch_id = ? and paired_item_id = ?').run(updatedAt, batchId, itemId)
         db.prepare('delete from fapiaorule_batch_items where id = ? and batch_id = ?').run(itemId, batchId)
         if (affectedFilename) {
           const allItems = readBatchItems(batchId)
-          const matches = allItems.filter((entry) => entry.kind === 'invoice' && normalizeBatchFilename(entry.original_filename) === affectedFilename)
-          const itineraries = allItems.filter((entry) => entry.kind === 'itinerary' && normalizeBatchFilename(entry.original_filename) === affectedFilename)
+          const itineraries = allItems.filter((entry) => entry.kind === 'itinerary' && (affectedItineraryIds.has(entry.id) || normalizeBatchFilename(entry.original_filename) === affectedFilename))
           const insertException = db.prepare('insert into fapiaorule_exceptions (id, batch_id, batch_item_id, reason, candidates_json, matched_keywords_json, status, created_at) values (?, ?, ?, ?, ?, ?, ?, ?)')
           for (const itinerary of itineraries) {
+            const pairing = itineraryPairCandidates(allItems, itinerary)
             db.prepare("update fapiaorule_exceptions set status = 'dismissed' where batch_id = ? and batch_item_id = ? and status = 'open'").run(batchId, itinerary.id)
-            if (matches.length === 1) {
-              const invoice = matches[0]!
-              db.prepare('update fapiaorule_batch_items set paired_item_id = ?, classification_category = ?, classification_status = ?, updated_at = ? where id = ? and batch_id = ?').run(invoice.id, invoice.classification_category, invoice.classification_status, updatedAt, itinerary.id, batchId)
+            if (pairing.matches.length === 1) {
+              const invoice = pairing.matches[0]!
+              db.prepare("update fapiaorule_batch_items set paired_item_id = ?, classification_category = ?, classification_status = 'exception', updated_at = ? where id = ? and batch_id = ?").run(invoice.id, invoice.classification_category, updatedAt, itinerary.id, batchId)
+              insertException.run(randomUUID(), batchId, itinerary.id, pairing.reason, '[]', '[]', 'open', updatedAt)
             } else {
               db.prepare("update fapiaorule_batch_items set paired_item_id = null, classification_category = ?, classification_status = 'exception', updated_at = ? where id = ? and batch_id = ?").run(REVIEW_DIR, updatedAt, itinerary.id, batchId)
-              insertException.run(randomUUID(), batchId, itinerary.id, matches.length > 1 ? '找不到唯一匹配的发票，请手动关联' : '关联发票已删除，请重新关联', '[]', '[]', 'open', updatedAt)
+              insertException.run(randomUUID(), batchId, itinerary.id, pairing.matches.length > 1 ? '找不到唯一匹配的发票，请手动关联' : '关联发票已删除，请重新关联', '[]', '[]', 'open', updatedAt)
             }
           }
         }
@@ -613,45 +653,40 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
         if (totalStoredBytes > MAX_BATCH_STORED_BYTES) throw new HttpError(400, `该报销批次文件总大小不能超过 ${Math.floor(MAX_BATCH_STORED_BYTES / 1024 / 1024)} MiB，请新建批次或分拆报销材料。`)
         const userStoredBytes = (db.prepare('select coalesce(sum(i.stored_size_bytes), 0) as total_stored_bytes from fapiaorule_batch_items i join fapiaorule_batches b on b.id = i.batch_id where b.owner_auth_user_id = ?').get(ownerAuthUserId) as { total_stored_bytes: number }).total_stored_bytes
         if (userStoredBytes + uploadItems.reduce((total, item) => total + item.storedSizeBytes, 0) > MAX_USER_STORED_BYTES) throw new HttpError(400, `当前账号的报销文件总大小不能超过 ${Math.floor(MAX_USER_STORED_BYTES / 1024 / 1024)} MiB，请联系管理员清理历史批次后再上传。`)
-        const insertItem = db.prepare('insert into fapiaorule_batch_items (id, batch_id, kind, original_filename, stored_path, stored_size_bytes, media_type, content_sha256, invoice_identity, extracted_text_excerpt, matched_item_type_keys_json, classification_category, classification_status, amount_cents, reimbursement_person, note, paired_item_id, sort_order, created_at, updated_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        const insertItem = db.prepare('insert into fapiaorule_batch_items (id, batch_id, kind, original_filename, stored_path, stored_size_bytes, media_type, content_sha256, invoice_identity, extracted_text, extracted_text_excerpt, matched_item_type_keys_json, classification_category, classification_status, amount_cents, reimbursement_person, note, paired_item_id, sort_order, created_at, updated_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
         const createdAt = now()
         for (const [offset, item] of uploadItems.entries()) {
-          insertItem.run(item.id, batchId, item.kind, item.originalFilename, item.storedPath, item.storedSizeBytes, item.mediaType ?? 'application/pdf', item.contentSha256 ?? '', item.invoiceIdentity ?? null, item.extractedTextExcerpt, JSON.stringify(item.matchedItemTypeKeys ?? []), item.classificationCategory, item.classificationStatus, item.amountCents ?? null, item.reimbursementPerson?.trim() || actor.displayName, '', null, existing.length + offset, createdAt, createdAt)
+          insertItem.run(item.id, batchId, item.kind, item.originalFilename, item.storedPath, item.storedSizeBytes, item.mediaType ?? 'application/pdf', item.contentSha256 ?? '', item.invoiceIdentity ?? null, item.extractedText ?? item.extractedTextExcerpt, item.extractedTextExcerpt, JSON.stringify(item.matchedItemTypeKeys ?? []), item.classificationCategory, item.classificationStatus, item.amountCents ?? null, item.reimbursementPerson?.trim() || actor.displayName, '', null, existing.length + offset, createdAt, createdAt)
         }
         const allItems = readBatchItems(batchId)
-        const invoicesByName = new Map<string, BatchItemRow[]>()
-        for (const item of allItems) {
-          if (item.kind === 'invoice') {
-            const normalizedFilename = normalizeBatchFilename(item.original_filename)
-            const matches = invoicesByName.get(normalizedFilename) ?? []
-            matches.push(item)
-            invoicesByName.set(normalizedFilename, matches)
-          }
-        }
         const pairedIds = new Set<string>()
         const insertException = db.prepare('insert into fapiaorule_exceptions (id, batch_id, batch_item_id, reason, candidates_json, matched_keywords_json, status, created_at) values (?, ?, ?, ?, ?, ?, ?, ?)')
         for (const item of allItems.filter((entry) => entry.kind === 'itinerary')) {
-          const matches = invoicesByName.get(normalizeBatchFilename(item.original_filename)) ?? []
-          if (item.paired_item_id && matches.length !== 1) {
+          const pairing = itineraryPairCandidates(allItems, item)
+          if (item.paired_item_id && pairing.matches.length !== 1) {
             db.prepare("update fapiaorule_batch_items set paired_item_id = null, classification_category = ?, classification_status = 'exception', updated_at = ? where id = ?").run(REVIEW_DIR, now(), item.id)
             const openException = db.prepare("select id from fapiaorule_exceptions where batch_id = ? and batch_item_id = ? and status = 'open' limit 1").get(batchId, item.id) as { id: string } | undefined
-            if (!openException) insertException.run(randomUUID(), batchId, item.id, matches.length > 1 ? '找不到唯一匹配的发票，请手动关联' : '找不到同名发票，请手动关联', '[]', '[]', 'open', now())
+            const reason = pairing.matches.length > 1 ? '找不到唯一匹配的发票，请手动关联' : '找不到同名或同金额发票，请手动关联'
+            if (openException) db.prepare("update fapiaorule_exceptions set reason = ? where id = ? and status = 'open'").run(reason, openException.id)
+            else insertException.run(randomUUID(), batchId, item.id, reason, '[]', '[]', 'open', now())
             continue
           }
           if (item.paired_item_id) continue
-          if (matches.length !== 1) continue
-          const [invoice] = matches
+          if (pairing.matches.length !== 1) continue
+          const [invoice] = pairing.matches
           if (!invoice || invoice.id === item.id) continue
           const updatedAt = now()
-          db.prepare('update fapiaorule_batch_items set paired_item_id = ?, classification_category = ?, classification_status = ?, updated_at = ? where id = ?').run(invoice.id, invoice.classification_category, invoice.classification_status, updatedAt, item.id)
+          db.prepare("update fapiaorule_batch_items set paired_item_id = ?, classification_category = ?, classification_status = 'exception', updated_at = ? where id = ?").run(invoice.id, invoice.classification_category, updatedAt, item.id)
           db.prepare("update fapiaorule_exceptions set status = 'dismissed' where batch_id = ? and batch_item_id = ? and status = 'open'").run(batchId, item.id)
+          insertException.run(randomUUID(), batchId, item.id, pairing.reason, '[]', '[]', 'open', updatedAt)
           pairedIds.add(item.id)
         }
         for (const uploadItem of uploadItems) {
           if (uploadItem.kind === 'itinerary') {
             if (pairedIds.has(uploadItem.id)) continue
-            const invoiceMatches = invoicesByName.get(normalizeBatchFilename(uploadItem.originalFilename)) ?? []
-            const reason = invoiceMatches.length > 1 ? '找不到唯一匹配的发票，请手动关联' : '找不到同名发票，请手动关联'
+            const storedItem = allItems.find((entry) => entry.id === uploadItem.id)!
+            const invoiceMatches = itineraryPairCandidates(allItems, storedItem).matches
+            const reason = invoiceMatches.length > 1 ? '找不到唯一匹配的发票，请手动关联' : '找不到同名或同金额发票，请手动关联'
             insertException.run(randomUUID(), batchId, uploadItem.id, reason, '[]', JSON.stringify(uploadItem.exception?.matchedKeywords ?? []), 'open', now())
           } else if (uploadItem.exception) {
             insertException.run(randomUUID(), batchId, uploadItem.id, uploadItem.exception.reason, JSON.stringify(uploadItem.exception.candidates), JSON.stringify(uploadItem.exception.matchedKeywords), 'open', now())
@@ -772,7 +807,7 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
           const invoice = db.prepare("select * from fapiaorule_batch_items where id = ? and batch_id = ? and kind = 'invoice'").get(pairWithItemId, batchId) as unknown as BatchItemRow | undefined
           if (!invoice) throw new HttpError(400, '关联项目必须是同一批次中的发票')
           resolvedCategory = invoice.classification_category
-          db.prepare('update fapiaorule_batch_items set paired_item_id = ?, classification_category = ?, classification_status = ?, updated_at = ? where id = ?').run(invoice.id, invoice.classification_category, invoice.classification_status, now(), item.id)
+          db.prepare("update fapiaorule_batch_items set paired_item_id = ?, classification_category = ?, classification_status = 'confirmed', updated_at = ? where id = ?").run(invoice.id, invoice.classification_category, now(), item.id)
           exception = saveExceptionResolution(exception, resolvedCategory, false, actor)
         }
         touchBatch(batchId)
@@ -791,6 +826,69 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
         writeAudit(actor, `batch_exported_${type}`, null, `导出报销批次${type.toUpperCase()}：${batchId}`)
         db.exec('commit')
       } catch (error) { db.exec('rollback'); throw error }
+    },
+    reclassifyOpenInvoiceExceptions(actor) {
+      let reclassified = 0
+      db.exec('begin immediate')
+      try {
+        const rules = effectiveRules(readCustom())
+        rules.item_types = effectiveItemTypes(readItemTypes(), readCategoryAliases())
+        const baseNames = new Set(builtInRuleSet().categories.map((category) => category.name))
+        const folders = readCustom().filter((category) => !baseNames.has(category.original_name ?? category.name)).map((category) => category.name)
+        const items = db.prepare(`
+          select i.* from fapiaorule_batch_items i
+          join fapiaorule_batches b on b.id = i.batch_id
+          where i.kind = 'invoice' and i.classification_status = 'exception' and b.status = 'draft'
+            and exists (
+              select 1 from fapiaorule_exceptions e
+              where e.batch_id = i.batch_id and e.batch_item_id = i.id and e.status = 'open'
+                and e.reason not like '扫描 PDF 共%'
+            )
+        `).all() as unknown as BatchItemRow[]
+        const updateItem = db.prepare('update fapiaorule_batch_items set matched_item_type_keys_json = ?, classification_category = ?, classification_status = ?, updated_at = ? where id = ?')
+        const updateException = db.prepare("update fapiaorule_exceptions set reason = ?, candidates_json = ?, matched_keywords_json = ? where batch_id = ? and batch_item_id = ? and status = 'open'")
+        const dismissException = db.prepare("update fapiaorule_exceptions set status = 'dismissed', resolved_category = ?, resolved_by = ?, resolved_at = ? where batch_id = ? and batch_item_id = ? and status = 'open'")
+        const touchedBatches = new Set<string>()
+        for (const item of items) {
+          const result = classify(item.extracted_text || item.extracted_text_excerpt, item.original_filename, item.original_filename, rules, folders)
+          const isException = result.category === REVIEW_DIR || result.category === UNREADABLE_DIR
+          const matchedKeys = rules.item_types.filter((itemType) => itemType.keywords.some((keyword) => result.matched_keywords.includes(keyword))).map((itemType) => itemType.key)
+          const updatedAt = now()
+          updateItem.run(JSON.stringify(matchedKeys), result.category, isException ? 'exception' : 'auto', updatedAt, item.id)
+          if (isException) updateException.run(result.reason, JSON.stringify(result.candidates), JSON.stringify(result.matched_keywords), item.batch_id, item.id)
+          else {
+            dismissException.run(result.category, actor.authUserId, updatedAt, item.batch_id, item.id)
+            reclassified += 1
+          }
+          touchedBatches.add(item.batch_id)
+        }
+        const insertException = db.prepare('insert into fapiaorule_exceptions (id, batch_id, batch_item_id, reason, candidates_json, matched_keywords_json, status, created_at) values (?, ?, ?, ?, ?, ?, ?, ?)')
+        for (const batchId of touchedBatches) {
+          const allItems = readBatchItems(batchId)
+          for (const itinerary of allItems.filter((entry) => entry.kind === 'itinerary')) {
+            const pairing = itineraryPairCandidates(allItems, itinerary)
+            if (itinerary.paired_item_id) {
+              if (itinerary.classification_status === 'auto') {
+                const updatedAt = now()
+                db.prepare("update fapiaorule_batch_items set classification_status = 'exception', updated_at = ? where id = ?").run(updatedAt, itinerary.id)
+                const openException = db.prepare("select id from fapiaorule_exceptions where batch_id = ? and batch_item_id = ? and status = 'open' limit 1").get(batchId, itinerary.id)
+                if (!openException) insertException.run(randomUUID(), batchId, itinerary.id, pairing.reason, '[]', '[]', 'open', updatedAt)
+              }
+              continue
+            }
+            if (pairing.matches.length !== 1) continue
+            const invoice = pairing.matches[0]!
+            const updatedAt = now()
+            db.prepare("update fapiaorule_batch_items set paired_item_id = ?, classification_category = ?, classification_status = 'exception', updated_at = ? where id = ?").run(invoice.id, invoice.classification_category, updatedAt, itinerary.id)
+            db.prepare("update fapiaorule_exceptions set status = 'dismissed' where batch_id = ? and batch_item_id = ? and status = 'open'").run(batchId, itinerary.id)
+            insertException.run(randomUUID(), batchId, itinerary.id, pairing.reason, '[]', '[]', 'open', updatedAt)
+          }
+          db.prepare('update fapiaorule_batches set updated_at = ? where id = ?').run(now(), batchId)
+        }
+        if (reclassified) writeAudit(actor, 'pending_items_reclassified', null, `规则变更后自动重新分类 ${reclassified} 个待确认项目`)
+        db.exec('commit')
+      } catch (error) { db.exec('rollback'); throw error }
+      return reclassified
     },
     listAudit(actions) {
       const query = actions?.size
