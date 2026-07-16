@@ -265,63 +265,6 @@ function MyAccountDashboard({
   )
 }
 
-interface ForcedPasswordChangeGateProps {
-  account: CurrentAccount
-  logoutError: string
-  onLogout: () => void
-  onPasswordChanged: () => void
-  sessionExpired: boolean
-}
-
-function ForcedPasswordChangeGate({
-  account,
-  logoutError,
-  onLogout,
-  onPasswordChanged,
-  sessionExpired,
-}: ForcedPasswordChangeGateProps) {
-  return (
-    <>
-      <main className="admin-shell forced-password-shell">
-        <Page className="forced-password-page" title="请先修改临时密码" eyebrow="PassAuth" showTitle>
-          {logoutError && !sessionExpired ? (
-            <ErrorState
-              className="logout-error-banner"
-              message={logoutError}
-              action={<Button onClick={onLogout}>重试退出</Button>}
-            />
-          ) : null}
-          <Panel title="当前账号">
-            <dl className="field-list compact-field-list">
-              <div>
-                <dt>显示名</dt>
-                <dd>{accountDisplayName(account)}</dd>
-              </div>
-              <div>
-                <dt>用户名</dt>
-                <dd>{account.username}</dd>
-              </div>
-            </dl>
-            <Button icon={<LogOut aria-hidden="true" size={16} />} onClick={onLogout}>
-              <span>退出登录</span>
-            </Button>
-          </Panel>
-          <ChangeOwnPasswordPanel
-            title="修改临时密码"
-            description="当前密码请填写管理员提供的临时密码。修改成功后需要重新登录。"
-            username={account.username}
-            onPasswordChanged={onPasswordChanged}
-          />
-        </Page>
-      </main>
-      <SessionExpiredDialog
-        open={sessionExpired}
-        loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.passauth}`}
-      />
-    </>
-  )
-}
-
 interface PassAuthWorkspaceProps {
   account: CurrentAccount
   logoutError: string
@@ -522,7 +465,7 @@ export function App() {
       try {
         const response = await getCurrentAccount()
 
-        if (response.account && !response.account.mustChangePassword && nextPath && !isTradaRootNextPath(nextPath)) {
+        if (response.account && nextPath && !isTradaRootNextPath(nextPath)) {
           setIsRedirecting(true)
           window.location.assign(loginDestinationLaunchUrl(nextPath))
           return
@@ -578,18 +521,6 @@ export function App() {
 
   if (!account) {
     return <Login onAuthenticated={setAccount} />
-  }
-
-  if (account.mustChangePassword) {
-    return (
-      <ForcedPasswordChangeGate
-        account={account}
-        logoutError={logoutError}
-        onLogout={() => void handleLogout()}
-        onPasswordChanged={() => setAccount(null)}
-        sessionExpired={sessionExpired}
-      />
-    )
   }
 
   return (

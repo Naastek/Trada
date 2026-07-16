@@ -332,7 +332,7 @@ describe('PassAuth module grants', () => {
   it.each([
     ['standard account', false],
     ['platform admin', true],
-  ] as const)('forces a %s to change its temporary password before any module access', async (_label, isPlatformAdmin) => {
+  ] as const)('allows a %s with a password-change reminder to use granted modules', async (_label, isPlatformAdmin) => {
     const username = isPlatformAdmin ? 'temporary-admin' : 'temporary-operator'
     const account = await createAccount(username, {
       password: 'temporary-password',
@@ -367,38 +367,60 @@ describe('PassAuth module grants', () => {
     for (const moduleKey of ['formdesk', 'stoka', 'seal'] as const) {
       const response = await temporarySession
         .get(`/internal/passauth/module-access/${moduleKey}`)
-        .expect(403)
-      expect(response.body).toEqual({ message: '请先修改临时密码' })
-      expect(response.body.access).toBeUndefined()
+        .expect(200)
+      expect(response.body.access).toEqual(expect.objectContaining({
+        accountId: account.id,
+        moduleKey,
+      }))
     }
 
     const debugResponse = await temporarySession
       .get('/internal/passauth/module-access/stoka')
       .set('Cookie', `passauth_debug_stoka=${existingDebug.token}`)
-      .expect(403)
-    expect(debugResponse.body).toEqual({ message: '请先修改临时密码' })
-    expect(debugResponse.body.access).toBeUndefined()
-
-    await temporarySession.post('/api/auth/logout').send({}).expect(200, { ok: true })
-    await login(temporarySession, username, 'temporary-password')
-    await temporarySession
-      .post('/api/auth/password')
-      .send({ currentPassword: 'temporary-password', newPassword: 'permanent-password' })
-      .expect(200, { ok: true })
-
-    await request(app)
-      .post('/api/auth/login')
-      .send({ username, password: 'temporary-password' })
-      .expect(401)
-    const permanentSession = request.agent(app)
-    const permanentLogin = await permanentSession
-      .post('/api/auth/login')
-      .send({ username, password: 'permanent-password' })
-      .expect(200)
-    expect(permanentLogin.body.account).toEqual(expect.objectContaining({ mustChangePassword: false }))
-    for (const moduleKey of ['formdesk', 'stoka', 'seal'] as const) {
-      await permanentSession.get(`/internal/passauth/module-access/${moduleKey}`).expect(200)
+      .expect(isPlatformAdmin ? 200 : 403)
+    if (isPlatformAdmin) {
+      expect(debugResponse.body.access).toEqual(expect.objectContaining({
+        accountId: debugTarget.id,
+        moduleKey: 'stoka',
+      }))
+    } else {
+      expect(debugResponse.body.access).toBeUndefined()
     }
+  })
+
+  it('allows a standard account to enter an app immediately after an admin opens it', async () => {
+    await createAccount('admin', { isPlatformAdmin: true })
+    const liangpan = await createAccount('liangpan', {
+      password: 'current-password',
+      mustChangePassword: true,
+    })
+    const app = createTestApp()
+    const admin = request.agent(app)
+    const user = request.agent(app)
+
+    await login(admin, 'admin')
+    await admin
+      .put(`/api/passauth/accounts/${liangpan.id}/module-grants/formdesk`)
+      .send({ enabled: true })
+      .expect(200)
+
+    const loginResponse = await user
+      .post('/api/auth/login')
+      .send({ username: 'liangpan', password: 'current-password' })
+      .expect(200)
+    expect(loginResponse.body.account).toEqual(expect.objectContaining({
+      id: liangpan.id,
+      mustChangePassword: true,
+    }))
+
+    const accessResponse = await user
+      .get('/internal/passauth/module-access/formdesk')
+      .expect(200)
+    expect(accessResponse.body.access).toEqual(expect.objectContaining({
+      accountId: liangpan.id,
+      username: 'liangpan',
+      moduleKey: 'formdesk',
+    }))
   })
 
   it('allows a platform admin to open a module as a debuggable target account', async () => {
