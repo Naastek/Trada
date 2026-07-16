@@ -290,6 +290,10 @@ describe('Workbench', () => {
 
     expect(screen.getByTitle(`发票预览：${exceptionItem.original_filename}`)).toBeInTheDocument()
     expect(screen.getByLabelText('报销类目 *')).toHaveValue('')
+
+    fireEvent.click(within(screen.getByRole('complementary', { name: '上传队列' })).getByRole('button', { name: `1${autoItem.original_filename}待补充` }))
+    fireEvent.click(screen.getByRole('button', { name: `查看发票：${exceptionItem.original_filename}` }).closest('article')!.querySelector('.workbench-exception__actions')!)
+    expect(screen.getByTitle(`发票预览：${exceptionItem.original_filename}`)).toBeInTheDocument()
   })
 
   it('deletes an unresolved item from its exception row', async () => {
@@ -471,7 +475,7 @@ describe('Workbench', () => {
 
     expect(screen.queryByLabelText('设为以后默认')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '确认是同一笔' })).not.toBeInTheDocument()
-    expect(screen.getByText('行程单不再参与报销合并，请使用文件旁的删除按钮移出当前批次。')).toBeInTheDocument()
+    expect(screen.getByText('历史行程单，不参与报销合并')).toBeInTheDocument()
     expect(api.resolveException).not.toHaveBeenCalled()
   })
 
