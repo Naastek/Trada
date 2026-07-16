@@ -292,6 +292,23 @@ describe('Workbench', () => {
     expect(screen.getByLabelText('报销类目 *')).toHaveValue('')
   })
 
+  it('deletes an unresolved item from its exception row', async () => {
+    const afterDelete = { batch, items: [autoItem], exceptions: [] }
+    api.deleteBatchItem.mockResolvedValue({ deleted: exceptionItem.id })
+    renderLoaded()
+    api.fetchBatch.mockResolvedValueOnce({ batch, items: [autoItem, exceptionItem], exceptions: [exception] }).mockResolvedValueOnce(afterDelete)
+    await uploadFile()
+
+    fireEvent.click(screen.getByRole('button', { name: `删除未处理项：${exceptionItem.original_filename}` }))
+    expect(await screen.findByRole('heading', { name: '删除发票' })).toBeInTheDocument()
+    expect(screen.getByTitle(`发票预览：${autoItem.original_filename}`)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '删除发票' }))
+
+    await waitFor(() => expect(api.deleteBatchItem).toHaveBeenCalledWith(batch.id, exceptionItem.id))
+    expect(screen.queryByText('还有 1 项未处理')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: `删除未处理项：${exceptionItem.original_filename}` })).not.toBeInTheDocument()
+  })
+
   it('opens the selected invoice preview in a large modal', async () => {
     renderLoaded({ batch, items: [autoItem], exceptions: [] })
     await uploadFile()
