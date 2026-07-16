@@ -6,7 +6,6 @@ import { Button, TextAction } from '@trada/ui/controls'
 import { Modal, useConfirmDialog } from '@trada/ui/surfaces'
 import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
 import { batchItemFileUrl, createBatch, deleteBatch, deleteBatchItem, downloadBatchExport, fetchBatch, fetchBatches, reorderItems, resolveException, updateBatchItem, uploadBatchItems, type BatchItem, type BatchSummary, type Exception } from '../api/client'
-import { bindWorkbenchSidePanelScroll } from './workbenchScroll'
 import { applyReclassificationResponse, persistBatchItemReclassification, type WorkbenchBatchPayload } from './workbenchMove'
 
 type BatchPayload = WorkbenchBatchPayload
@@ -110,7 +109,6 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
   const [batchesError, setBatchesError] = useState('')
   const [batchesLoaded, setBatchesLoaded] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
-  const flowRef = useRef<HTMLDivElement>(null)
   const [files, setFiles] = useState<File[]>([])
   const [uploading, setUploading] = useState(false)
   const [loading, setLoading] = useState(false)
@@ -188,7 +186,6 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
     } finally { if (sequence === refreshSequence.current) setLoading(false) }
   }, [])
   useEffect(() => { activeBatchIdRef.current = activeBatchId }, [activeBatchId])
-  useEffect(() => flowRef.current ? bindWorkbenchSidePanelScroll(flowRef.current) : undefined, [])
   useEffect(() => { void loadBatches() }, [loadBatches])
   useEffect(() => {
     if (!batchesLoaded) return
@@ -392,7 +389,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
     {error ? <ErrorState message={error} action={authoritativeFetchFailed && data ? <Button onClick={() => void refreshBatch(data.batch.id)}>重试加载</Button> : <Button onClick={() => setError('')}>关闭</Button>} /> : null}
     {uploadResult ? <p className="workbench-success" role="status">{uploadResult}</p> : null}
     {loading ? <LoadingState message="正在加载批次分类结果..." /> : null}
-    <div className="workbench-flow" ref={flowRef}>
+    <div className="workbench-flow">
       <aside className="workbench-queue" aria-label="上传队列">
         <header><h3>本批次文件 <span>{exportItems.length}</span></h3>{data ? <Button icon={<FilePlus2 size={14} />} disabled={loading || uploading || batchMutationsBlocked} onClick={() => fileInputRef.current?.click()}>继续导入</Button> : null}</header>
         <p className="workbench-queue__status">{data ? '每次导入都会追加在这里，并自动进入右侧分类。' : '导入后，全部文件会集中显示在这里。'}</p>

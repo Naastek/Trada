@@ -413,14 +413,21 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
 }
 
 @media (min-width: 1181px) {
+  .workbench-flow {
+    height: min(650px, calc(100dvh - var(--page-padding-y) - var(--page-padding-y)));
+    min-height: 0;
+    align-items: start;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior-y: auto;
+  }
   .workbench-review { overflow: visible; }
   .workbench-board { max-height: none; overflow-y: visible; }
   .workbench-queue, .workbench-detail {
-    position: relative;
+    position: sticky;
+    top: 0;
     align-self: start;
-    max-height: calc(100dvh - var(--page-padding-y) - var(--page-padding-y));
+    max-height: 100%;
     overflow-y: auto;
-    transform: translate3d(0, var(--workbench-side-offset, 0px), 0);
-    will-change: transform;
   }
 }
