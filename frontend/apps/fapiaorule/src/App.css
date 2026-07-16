@@ -265,12 +265,14 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
 .workbench-queue__add small { color: var(--color-text-muted); font-size: 9px; line-height: 1.4; }
 .workbench-queue__add:disabled { opacity: .55; cursor: default; }
 .workbench-queue__list { display: grid; gap: 6px; max-height: 340px; margin-top: 10px; overflow-y: auto; }
-.workbench-queue__item { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; align-items: center; gap: 6px; width: 100%; padding: 9px 8px; border: 1px solid transparent; border-radius: 7px; background: transparent; color: var(--color-text-secondary); text-align: left; }
-.workbench-queue__item:hover, .workbench-queue__item--active { border-color: var(--color-border-medium); background: var(--color-surface); }
+.workbench-queue__row { display: grid; grid-template-columns: minmax(0, 1fr) 28px; align-items: center; border: 1px solid transparent; border-radius: 7px; }
+.workbench-queue__row:hover, .workbench-queue__row--active { border-color: var(--color-border-medium); background: var(--color-surface); }
+.workbench-queue__item { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; align-items: center; gap: 6px; width: 100%; min-width: 0; padding: 9px 4px 9px 8px; border: 0; background: transparent; color: var(--color-text-secondary); text-align: left; }
 .workbench-queue__item svg { color: #3d8b65; }
 .workbench-queue__item span { font-size: 10px; }
 .workbench-queue__item strong { overflow: hidden; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
 .workbench-queue__item b { color: var(--color-heading); font-size: 11px; white-space: nowrap; }
+.workbench-queue__delete { width: 24px; height: 24px; color: var(--color-danger, #a23b32); }
 .workbench-dropzone { position: relative; display: grid; min-height: 118px; margin-top: 12px; padding: 16px; place-items: center; border: 1px dashed #8aa99a; border-radius: 8px; background: #f4faf6; color: var(--color-brand); text-align: center; cursor: pointer; }
 .workbench-dropzone span { font-size: 12px; font-weight: 700; }
 .workbench-dropzone small { color: var(--color-text-muted); font-size: 10px; }
@@ -281,7 +283,7 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
 .workbench-category__items { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); min-height: 46px; padding: 7px; }
 .workbench-item { position: relative; overflow: hidden; }
 .workbench-item--selected { border-color: var(--color-brand); box-shadow: inset 3px 0 0 var(--color-brand); }
-.workbench-item__select { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px 8px; width: calc(100% - 28px); padding: 9px 4px 8px 9px; border: 0; background: transparent; color: inherit; text-align: left; }
+.workbench-item__select { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px 8px; width: calc(100% - 56px); padding: 9px 4px 8px 9px; border: 0; background: transparent; color: inherit; text-align: left; }
 .workbench-item__number { grid-row: 1 / 3; display: grid; width: 20px; height: 20px; place-items: center; border-radius: 5px; background: var(--color-surface-alt); color: var(--color-brand); font-size: 10px; font-weight: 750; }
 .workbench-item__name { display: grid; min-width: 0; }
 .workbench-item__name strong { overflow: hidden; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
@@ -289,7 +291,8 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
 .workbench-item__amount { font-size: 11px; white-space: nowrap; }
 .workbench-status { grid-column: 2 / -1; width: max-content; color: #2d7654; font-size: 9px; }
 .workbench-status--pending { color: #9b6417; }
-.workbench-item__handle { position: absolute; top: 7px; right: 4px; display: grid; width: 24px; height: 26px; padding: 0; place-items: center; border: 0; background: transparent; color: var(--color-text-muted); }
+.workbench-item__handle { position: absolute; top: 7px; right: 30px; display: grid; width: 24px; height: 26px; padding: 0; place-items: center; border: 0; background: transparent; color: var(--color-text-muted); }
+.workbench-item__delete { position: absolute; top: 8px; right: 4px; width: 24px; height: 24px; color: var(--color-danger, #a23b32); }
 .workbench-item__note { margin: 0; padding: 0 9px 7px 37px; color: var(--color-text-secondary); font-size: 10px; }
 .workbench-empty-categories { padding: 8px 10px 10px; border: 1px dashed var(--color-border-medium); border-radius: 7px; background: var(--color-surface-subtle); }
 .workbench-empty-categories > header { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 8px; color: var(--color-text-secondary); font-size: 11px; }

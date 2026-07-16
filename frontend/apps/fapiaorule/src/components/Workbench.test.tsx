@@ -174,6 +174,51 @@ describe('Workbench', () => {
     expect(screen.getByText(`已从当前批次删除“${autoItem.original_filename}”。`)).toBeInTheDocument()
   })
 
+  it('offers the same item deletion flow from the batch file list', async () => {
+    const afterDelete = { batch, items: [exceptionItem], exceptions: [exception] }
+    api.deleteBatchItem.mockResolvedValue({ deleted: autoItem.id })
+    renderLoaded()
+    api.fetchBatch.mockResolvedValueOnce({ batch, items: [autoItem, exceptionItem], exceptions: [exception] }).mockResolvedValueOnce(afterDelete)
+    await uploadFile()
+
+    fireEvent.click(screen.getByRole('button', { name: `从本批次导入文件删除：${autoItem.original_filename}` }))
+    fireEvent.click(await screen.findByRole('button', { name: '删除发票' }))
+
+    await waitFor(() => expect(api.deleteBatchItem).toHaveBeenCalledWith(batch.id, autoItem.id))
+    expect(screen.queryByRole('button', { name: `从本批次导入文件删除：${autoItem.original_filename}` })).not.toBeInTheDocument()
+  })
+
+  it('offers the same item deletion flow from each classification card', async () => {
+    const afterDelete = { batch, items: [exceptionItem], exceptions: [exception] }
+    api.deleteBatchItem.mockResolvedValue({ deleted: autoItem.id })
+    renderLoaded()
+    api.fetchBatch.mockResolvedValueOnce({ batch, items: [autoItem, exceptionItem], exceptions: [exception] }).mockResolvedValueOnce(afterDelete)
+    await uploadFile()
+
+    fireEvent.click(screen.getByRole('button', { name: `从分类审核删除：${autoItem.original_filename}` }))
+    fireEvent.click(await screen.findByRole('button', { name: '删除发票' }))
+
+    await waitFor(() => expect(api.deleteBatchItem).toHaveBeenCalledWith(batch.id, autoItem.id))
+    expect(screen.queryByRole('button', { name: `从分类审核删除：${autoItem.original_filename}` })).not.toBeInTheDocument()
+  })
+
+  it('disables every classification-card trash button while one deletion is in progress', async () => {
+    let finishDelete!: (value: { deleted: string }) => void
+    api.deleteBatchItem.mockImplementation(() => new Promise((resolve) => { finishDelete = resolve }))
+    renderLoaded({ batch, items: [autoItem, { ...exceptionItem, classification_category: '办公费', classification_status: 'confirmed' }], exceptions: [] })
+    await uploadFile()
+
+    fireEvent.click(screen.getByRole('button', { name: `从分类审核删除：${autoItem.original_filename}` }))
+    fireEvent.click(await screen.findByRole('button', { name: '删除发票' }))
+
+    await waitFor(() => expect(api.deleteBatchItem).toHaveBeenCalledWith(batch.id, autoItem.id))
+    expect(screen.getAllByRole('button', { name: `正在删除：${autoItem.original_filename}` }).every((button) => button.hasAttribute('disabled'))).toBe(true)
+    expect(screen.getByRole('button', { name: `从分类审核删除：${exceptionItem.original_filename}` })).toBeDisabled()
+
+    finishDelete({ deleted: autoItem.id })
+    await waitFor(() => expect(screen.queryByRole('button', { name: `正在删除：${autoItem.original_filename}` })).not.toBeInTheDocument())
+  })
+
   it('locks every batch mutation when the authoritative refresh after deletion fails', async () => {
     api.fetchBatches.mockResolvedValue({ batches: [{ ...batch, item_count: 2 }] })
     api.deleteBatchItem.mockResolvedValue({ deleted: autoItem.id })
