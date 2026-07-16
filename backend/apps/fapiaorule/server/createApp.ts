@@ -83,7 +83,10 @@ async function removeStoredBatchFiles(paths: string[], storageDir: string) {
   }))
   await Promise.all(files.flatMap((file) => file && (file.info.isFile() || file.info.isSymbolicLink()) ? [rm(file.target, { force: true })] : []))
 }
-function isItineraryResult(result: { matched_keywords: string[] }) { return result.matched_keywords.includes('行程单') }
+function isItineraryResult(result: { matched_keywords: string[] }, filename = '', text = '') {
+  const evidence = `${filename}\n${text}`.normalize('NFKC').replace(/\s+/gu, '')
+  return result.matched_keywords.includes('行程单') || evidence.includes('行程单')
+}
 export function assertBatchUploadTotalSize(files: ReadonlyArray<{ size: number }>) {
   if (files.reduce((total, file) => total + file.size, 0) > MAX_REQUEST_UPLOAD_BYTES) throw new HttpError(400, '本次上传总大小超过 48 MiB，请拆分为多次上传。')
 }
@@ -310,6 +313,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       const batchDir = join(storageDir, batchId)
       await mkdir(batchDir, { recursive: true })
       const prepared: UploadBatchItem[] = []
+      const excludedItineraries: string[] = []
       const effectiveRules = repository.effectiveRules()
       const categoryFolders = userCategoryFolders()
       for (const file of files) {
@@ -326,11 +330,16 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
         const text = extraction.text
         const classified = classify(text, originalFilename, originalFilename, effectiveRules, categoryFolders)
         const result = requireReviewForTruncatedScan(classified, extraction)
+        if (isItineraryResult(result, originalFilename, text)) {
+          await rm(storedPath, { force: true })
+          excludedItineraries.push(originalFilename)
+          continue
+        }
         const isException = result.category === REVIEW_DIR || result.category === UNREADABLE_DIR
         const matchedItemTypeKeys = repository.effectiveItemTypes().filter((itemType) => itemType.keywords.some((keyword) => result.matched_keywords.includes(keyword))).map((itemType) => itemType.key)
         prepared.push({
           id,
-          kind: isItineraryResult(result) ? 'itinerary' : 'invoice',
+          kind: 'invoice',
           originalFilename,
           storedPath,
           storedSizeBytes: file.size,
@@ -347,7 +356,8 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
           ...(isException ? { exception: { reason: result.reason, candidates: result.candidates, matchedKeywords: result.matched_keywords } } : {}),
         })
       }
-      response.status(201).json(repository.addBatchItems(batchId, actor.authUserId, prepared, actor))
+      const added = prepared.length ? repository.addBatchItems(batchId, actor.authUserId, prepared, actor) : (repository.checkMutableBatch(batchId, actor.authUserId), { items: [], exceptions: [] })
+      response.status(201).json({ ...added, excluded_itineraries: excludedItineraries })
     } catch (error) {
       await Promise.all([removeBatchUploadFiles(files), ...writtenPaths.map((path) => rm(path, { force: true }))])
       next(error)

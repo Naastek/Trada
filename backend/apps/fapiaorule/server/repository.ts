@@ -17,7 +17,7 @@ export interface BatchItemForExport extends BatchItem { stored_path: string; med
 export interface BatchException { id: string; batch_id: string; batch_item_id: string; reason: string; candidates: string[]; matched_keywords: string[]; item_type_candidates: Array<{ key: string; default_category: string }>; status: 'open' | 'resolved' | 'dismissed'; resolved_category: string | null; apply_as_default: boolean | null; resolved_by: string | null; resolved_at: string | null; created_at: string }
 export interface UploadBatchItem { id: string; kind: 'invoice' | 'itinerary'; originalFilename: string; storedPath: string; storedSizeBytes: number; mediaType: 'application/pdf' | 'image/jpeg' | 'image/png'; contentSha256: string; invoiceIdentity: string | null; extractedText?: string; extractedTextExcerpt: string; matchedItemTypeKeys?: string[]; classificationCategory: string; classificationStatus: 'auto' | 'exception'; amountCents?: number | null; reimbursementPerson: string; exception?: { reason: string; candidates: string[]; matchedKeywords: string[] } }
 export interface Repository {
-  close(): void; checkHealth(): void; customCategories(): CustomCategory[]; itemTypes(): CustomItemType[]; effectiveRules(): RuleSet; effectiveItemTypes(): RuleSet['item_types']; saveCategory(input: unknown, actor: AuditActor): CustomCategory; deleteCategory(name: string, actor: AuditActor): void; resetBuiltInOverride(name: string, actor: AuditActor): void; replaceCustomRules(input: unknown, actor: AuditActor): { categories: CustomCategory[]; item_types: CustomItemType[] }; saveItemType(input: unknown, actor: AuditActor): CustomItemType; moveItemTypeCategory(key: string, defaultCategory: string, actor: AuditActor): CustomItemType; deleteItemType(key: string, actor: AuditActor): void; resetItemTypeOverride(key: string, actor: AuditActor): void; listAudit(actions?: ReadonlySet<string>): AuditEntry[]
+  close(): void; checkHealth(): void; checkMutableBatch(batchId: string, ownerAuthUserId: string): void; customCategories(): CustomCategory[]; itemTypes(): CustomItemType[]; effectiveRules(): RuleSet; effectiveItemTypes(): RuleSet['item_types']; saveCategory(input: unknown, actor: AuditActor): CustomCategory; deleteCategory(name: string, actor: AuditActor): void; resetBuiltInOverride(name: string, actor: AuditActor): void; replaceCustomRules(input: unknown, actor: AuditActor): { categories: CustomCategory[]; item_types: CustomItemType[] }; saveItemType(input: unknown, actor: AuditActor): CustomItemType; moveItemTypeCategory(key: string, defaultCategory: string, actor: AuditActor): CustomItemType; deleteItemType(key: string, actor: AuditActor): void; resetItemTypeOverride(key: string, actor: AuditActor): void; listAudit(actions?: ReadonlySet<string>): AuditEntry[]
   reclassifyOpenInvoiceExceptions(actor: AuditActor, trigger?: 'rule-change' | 'startup'): number
   createBatch(title: unknown, actor: AuditActor): Batch; listBatches(ownerAuthUserId: string): BatchSummary[]; getBatch(id: string, ownerAuthUserId: string): Batch | undefined; getBatchDetail(id: string, ownerAuthUserId: string): { batch: Batch; items: BatchItem[]; exceptions: BatchException[] } | undefined; getBatchExportDetail(id: string, ownerAuthUserId: string): { batch: Batch; items: BatchItemForExport[]; exceptions: BatchException[] } | undefined; beginBatchExport(batchId: string, ownerAuthUserId: string): { batch: Batch; items: BatchItemForExport[]; exceptions: BatchException[] }; releaseBatchExport(batchId: string, ownerAuthUserId: string): void; beginBatchDeletion(batchId: string, actor: AuditActor): BatchDeletion; deleteMarkedBatch(batchId: string, actor: AuditActor): void; deleteBatch(batchId: string, actor: AuditActor): { storedPaths: string[] }; beginBatchItemDeletion(batchId: string, itemId: string, actor: AuditActor): BatchItemDeletion; deleteMarkedBatchItem(batchId: string, itemId: string, actor: AuditActor): void; addBatchItems(batchId: string, ownerAuthUserId: string, items: UploadBatchItem[], actor: AuditActor): { items: BatchItem[]; exceptions: BatchException[] }; updateBatchItem(batchId: string, itemId: string, input: unknown, actor: AuditActor): { item: BatchItem; resolvedException: BatchException | null }; reorderBatchItems(batchId: string, order: unknown, actor: AuditActor): BatchItem[]; resolveBatchException(batchId: string, exceptionId: string, input: unknown, actor: AuditActor): { item: BatchItem; exception: BatchException }; recordBatchExport(batchId: string, ownerAuthUserId: string, type: 'xlsx' | 'pdf', actor: AuditActor): void
 }
@@ -41,21 +41,6 @@ export const MAX_USER_STORED_BYTES = MAX_BATCH_STORED_BYTES * 5
 export const DELETED_ITEM_TYPE_NOTE = '用户删除：停用制度开票项目'
 
 function now() { return new Date().toISOString() }
-function normalizeBatchFilename(filename: string): string {
-  const stem = filename.replace(/\.[^.]+$/, '')
-  return stem.replace(/(?:-?行程单|（行程单）|\(行程单\))$/, '').trim()
-}
-function supportsTaxiAmountPairing(itinerary: BatchItemRow) {
-  const evidence = `${itinerary.original_filename}\n${itinerary.extracted_text || itinerary.extracted_text_excerpt}`.replace(/\s+/gu, '')
-  return /出租车|网约车|网络预约出租汽车|打车|滴滴|曹操出行|T3出行|高德打车/iu.test(evidence)
-}
-function itineraryPairCandidates(items: BatchItemRow[], itinerary: BatchItemRow) {
-  const invoices = items.filter((entry) => entry.kind === 'invoice')
-  const filenameMatches = invoices.filter((entry) => normalizeBatchFilename(entry.original_filename) === normalizeBatchFilename(itinerary.original_filename))
-  if (filenameMatches.length) return { matches: filenameMatches, reason: '系统已匹配到发票，请人工确认是否为同一笔行程' }
-  const amountMatches = itinerary.amount_cents === null || !supportsTaxiAmountPairing(itinerary) ? [] : invoices.filter((entry) => entry.amount_cents === itinerary.amount_cents && entry.classification_category === '交通费')
-  return { matches: amountMatches, reason: '系统已按相同金额匹配到发票，请人工确认是否为同一笔行程' }
-}
 function plainObject(value: unknown): value is Record<string, unknown> { return Boolean(value) && typeof value === 'object' && !Array.isArray(value) }
 function stableKeywords(value: unknown): string[] {
   const raw = typeof value === 'string' ? value.split(/[，,、\n]+/) : Array.isArray(value) ? value : []
@@ -106,23 +91,21 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
   db.prepare("update fapiaorule_batches set status = 'draft' where status = 'exporting'").run()
   db.exec('begin immediate')
   try {
-    const legacyPairs = db.prepare(`
-      select i.id, i.batch_id from fapiaorule_batch_items i
+    const historicalItineraries = db.prepare(`
+      select i.id, i.batch_id, i.paired_item_id, i.classification_status from fapiaorule_batch_items i
       join fapiaorule_batches b on b.id = i.batch_id
-      where i.kind = 'itinerary' and i.paired_item_id is not null
-        and i.classification_status in ('auto', 'confirmed') and b.status = 'draft'
-        and not exists (
-          select 1 from fapiaorule_exceptions e
-          where e.batch_id = i.batch_id and e.batch_item_id = i.id and e.status = 'resolved'
-        )
-    `).all() as Array<{ id: string; batch_id: string }>
-    const markForConfirmation = db.prepare("update fapiaorule_batch_items set classification_status = 'exception', updated_at = ? where id = ?")
+      where i.kind = 'itinerary' and i.classification_status <> 'deleting' and b.status = 'draft'
+    `).all() as Array<{ id: string; batch_id: string; paired_item_id: string | null; classification_status: BatchItem['classification_status'] }>
+    const updateItineraryStatus = db.prepare('update fapiaorule_batch_items set classification_status = ?, updated_at = ? where id = ?')
     const hasOpenException = db.prepare("select id from fapiaorule_exceptions where batch_id = ? and batch_item_id = ? and status = 'open' limit 1")
-    const insertPairConfirmation = db.prepare('insert into fapiaorule_exceptions (id, batch_id, batch_item_id, reason, candidates_json, matched_keywords_json, status, created_at) values (?, ?, ?, ?, ?, ?, ?, ?)')
-    for (const pair of legacyPairs) {
+    const retireLegacyUnpairedException = db.prepare("update fapiaorule_exceptions set reason = ?, candidates_json = '[]', matched_keywords_json = '[\"行程单\"]' where batch_id = ? and batch_item_id = ? and status = 'open' and reason in ('找不到唯一匹配的发票，请手动关联', '找不到同名或同金额发票，请手动关联', '关联发票已删除，请重新关联')")
+    const insertRetiredItinerary = db.prepare('insert into fapiaorule_exceptions (id, batch_id, batch_item_id, reason, candidates_json, matched_keywords_json, status, created_at) values (?, ?, ?, ?, ?, ?, ?, ?)')
+    for (const itinerary of historicalItineraries) {
+      if (itinerary.paired_item_id) continue
       const updatedAt = now()
-      markForConfirmation.run(updatedAt, pair.id)
-      if (!hasOpenException.get(pair.batch_id, pair.id)) insertPairConfirmation.run(randomUUID(), pair.batch_id, pair.id, '系统已匹配到发票，请人工确认是否为同一笔行程', '[]', '[]', 'open', updatedAt)
+      if (itinerary.classification_status !== 'exception') updateItineraryStatus.run('exception', updatedAt, itinerary.id)
+      retireLegacyUnpairedException.run('行程单合并功能已停用，请从当前批次删除该行程单', itinerary.batch_id, itinerary.id)
+      if (!hasOpenException.get(itinerary.batch_id, itinerary.id)) insertRetiredItinerary.run(randomUUID(), itinerary.batch_id, itinerary.id, '行程单合并功能已停用，请从当前批次删除该行程单', '[]', '["行程单"]', 'open', updatedAt)
     }
     db.exec('commit')
   } catch (error) { db.exec('rollback'); throw error }
@@ -318,6 +301,13 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
   return {
     close() { db.close() },
     checkHealth() { db.prepare('select 1').get() },
+    checkMutableBatch(batchId, ownerAuthUserId) {
+      db.exec('begin immediate')
+      try {
+        requireMutableBatch(batchId, ownerAuthUserId)
+        db.exec('commit')
+      } catch (error) { db.exec('rollback'); throw error }
+    },
     customCategories: readCustom,
     itemTypes: readItemTypes,
     effectiveRules() {
@@ -608,28 +598,17 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
         if (!item) throw new HttpError(404, '未找到该发票')
         if (item.classification_status !== 'deleting') throw new HttpError(409, '该发票未处于删除状态。')
         const updatedAt = now()
-        const affectedFilename = item.kind === 'invoice' ? normalizeBatchFilename(item.original_filename) : null
         const affectedItineraryIds = item.kind === 'invoice'
           ? new Set((db.prepare("select id from fapiaorule_batch_items where batch_id = ? and kind = 'itinerary' and paired_item_id = ?").all(batchId, itemId) as Array<{ id: string }>).map((entry) => entry.id))
           : new Set<string>()
         db.prepare('delete from fapiaorule_exceptions where batch_id = ? and batch_item_id = ?').run(batchId, itemId)
-        if (affectedFilename) db.prepare('update fapiaorule_batch_items set paired_item_id = null, updated_at = ? where batch_id = ? and paired_item_id = ?').run(updatedAt, batchId, itemId)
+        if (affectedItineraryIds.size) db.prepare('update fapiaorule_batch_items set paired_item_id = null, classification_category = ?, classification_status = ?, updated_at = ? where batch_id = ? and paired_item_id = ?').run(REVIEW_DIR, 'exception', updatedAt, batchId, itemId)
         db.prepare('delete from fapiaorule_batch_items where id = ? and batch_id = ?').run(itemId, batchId)
-        if (affectedFilename) {
-          const allItems = readBatchItems(batchId)
-          const itineraries = allItems.filter((entry) => entry.kind === 'itinerary' && (affectedItineraryIds.has(entry.id) || normalizeBatchFilename(entry.original_filename) === affectedFilename))
+        if (affectedItineraryIds.size) {
           const insertException = db.prepare('insert into fapiaorule_exceptions (id, batch_id, batch_item_id, reason, candidates_json, matched_keywords_json, status, created_at) values (?, ?, ?, ?, ?, ?, ?, ?)')
-          for (const itinerary of itineraries) {
-            const pairing = itineraryPairCandidates(allItems, itinerary)
-            db.prepare("update fapiaorule_exceptions set status = 'dismissed' where batch_id = ? and batch_item_id = ? and status = 'open'").run(batchId, itinerary.id)
-            if (pairing.matches.length === 1) {
-              const invoice = pairing.matches[0]!
-              db.prepare("update fapiaorule_batch_items set paired_item_id = ?, classification_category = ?, classification_status = 'exception', updated_at = ? where id = ? and batch_id = ?").run(invoice.id, invoice.classification_category, updatedAt, itinerary.id, batchId)
-              insertException.run(randomUUID(), batchId, itinerary.id, pairing.reason, '[]', '[]', 'open', updatedAt)
-            } else {
-              db.prepare("update fapiaorule_batch_items set paired_item_id = null, classification_category = ?, classification_status = 'exception', updated_at = ? where id = ? and batch_id = ?").run(REVIEW_DIR, updatedAt, itinerary.id, batchId)
-              insertException.run(randomUUID(), batchId, itinerary.id, pairing.matches.length > 1 ? '找不到唯一匹配的发票，请手动关联' : '关联发票已删除，请重新关联', '[]', '[]', 'open', updatedAt)
-            }
+          for (const itineraryId of affectedItineraryIds) {
+            db.prepare("update fapiaorule_exceptions set status = 'dismissed' where batch_id = ? and batch_item_id = ? and status = 'open'").run(batchId, itineraryId)
+            insertException.run(randomUUID(), batchId, itineraryId, '关联发票已删除；行程单合并功能已停用，请删除该行程单', '[]', '["行程单"]', 'open', updatedAt)
           }
         }
         const remaining = readBatchItems(batchId)
@@ -642,6 +621,7 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
     },
     addBatchItems(batchId, ownerAuthUserId, uploadItems, actor) {
       if (!uploadItems.length || uploadItems.length > MAX_BATCH_ITEM_COUNT) throw new HttpError(400, `请上传 1 到 ${MAX_BATCH_ITEM_COUNT} 个文件`)
+      if (uploadItems.some((item) => item.kind === 'itinerary')) throw new HttpError(400, '行程单不再进入报销队列，请仅上传发票文件')
       if (uploadItems.some((item) => !Number.isSafeInteger(item.storedSizeBytes) || item.storedSizeBytes < 0)) throw new HttpError(400, '上传文件大小无效')
       db.exec('begin immediate')
       try {
@@ -658,37 +638,9 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
         for (const [offset, item] of uploadItems.entries()) {
           insertItem.run(item.id, batchId, item.kind, item.originalFilename, item.storedPath, item.storedSizeBytes, item.mediaType ?? 'application/pdf', item.contentSha256 ?? '', item.invoiceIdentity ?? null, item.extractedText ?? item.extractedTextExcerpt, item.extractedTextExcerpt, JSON.stringify(item.matchedItemTypeKeys ?? []), item.classificationCategory, item.classificationStatus, item.amountCents ?? null, item.reimbursementPerson?.trim() || actor.displayName, '', null, existing.length + offset, createdAt, createdAt)
         }
-        const allItems = readBatchItems(batchId)
-        const pairedIds = new Set<string>()
         const insertException = db.prepare('insert into fapiaorule_exceptions (id, batch_id, batch_item_id, reason, candidates_json, matched_keywords_json, status, created_at) values (?, ?, ?, ?, ?, ?, ?, ?)')
-        for (const item of allItems.filter((entry) => entry.kind === 'itinerary')) {
-          const pairing = itineraryPairCandidates(allItems, item)
-          if (item.paired_item_id && pairing.matches.length !== 1) {
-            db.prepare("update fapiaorule_batch_items set paired_item_id = null, classification_category = ?, classification_status = 'exception', updated_at = ? where id = ?").run(REVIEW_DIR, now(), item.id)
-            const openException = db.prepare("select id from fapiaorule_exceptions where batch_id = ? and batch_item_id = ? and status = 'open' limit 1").get(batchId, item.id) as { id: string } | undefined
-            const reason = pairing.matches.length > 1 ? '找不到唯一匹配的发票，请手动关联' : '找不到同名或同金额发票，请手动关联'
-            if (openException) db.prepare("update fapiaorule_exceptions set reason = ? where id = ? and status = 'open'").run(reason, openException.id)
-            else insertException.run(randomUUID(), batchId, item.id, reason, '[]', '[]', 'open', now())
-            continue
-          }
-          if (item.paired_item_id) continue
-          if (pairing.matches.length !== 1) continue
-          const [invoice] = pairing.matches
-          if (!invoice || invoice.id === item.id) continue
-          const updatedAt = now()
-          db.prepare("update fapiaorule_batch_items set paired_item_id = ?, classification_category = ?, classification_status = 'exception', updated_at = ? where id = ?").run(invoice.id, invoice.classification_category, updatedAt, item.id)
-          db.prepare("update fapiaorule_exceptions set status = 'dismissed' where batch_id = ? and batch_item_id = ? and status = 'open'").run(batchId, item.id)
-          insertException.run(randomUUID(), batchId, item.id, pairing.reason, '[]', '[]', 'open', updatedAt)
-          pairedIds.add(item.id)
-        }
         for (const uploadItem of uploadItems) {
-          if (uploadItem.kind === 'itinerary') {
-            if (pairedIds.has(uploadItem.id)) continue
-            const storedItem = allItems.find((entry) => entry.id === uploadItem.id)!
-            const invoiceMatches = itineraryPairCandidates(allItems, storedItem).matches
-            const reason = invoiceMatches.length > 1 ? '找不到唯一匹配的发票，请手动关联' : '找不到同名或同金额发票，请手动关联'
-            insertException.run(randomUUID(), batchId, uploadItem.id, reason, '[]', JSON.stringify(uploadItem.exception?.matchedKeywords ?? []), 'open', now())
-          } else if (uploadItem.exception) {
+          if (uploadItem.exception) {
             insertException.run(randomUUID(), batchId, uploadItem.id, uploadItem.exception.reason, JSON.stringify(uploadItem.exception.candidates), JSON.stringify(uploadItem.exception.matchedKeywords), 'open', now())
           }
         }
@@ -780,6 +732,7 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
         if (!plainObject(input)) throw new HttpError(400, '处理结果无效')
         const hasCategory = typeof input.category === 'string' && input.category.trim().length > 0
         const hasPair = typeof input.pairWithItemId === 'string' && input.pairWithItemId.trim().length > 0
+        if (hasPair) throw new HttpError(400, '行程单合并功能已停用，请删除该行程单')
         if (hasCategory === hasPair) throw new HttpError(400, '必须且只能提供 category 或 pairWithItemId')
         if (input.applyAsDefault !== undefined && typeof input.applyAsDefault !== 'boolean') throw new HttpError(400, 'applyAsDefault 必须是布尔值')
         if (input.itemTypeKey !== undefined && (typeof input.itemTypeKey !== 'string' || !input.itemTypeKey.trim())) throw new HttpError(400, 'itemTypeKey 必须是非空文本')
@@ -801,15 +754,7 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
           }
           db.prepare("update fapiaorule_batch_items set classification_category = ?, classification_status = 'confirmed', updated_at = ? where id = ?").run(resolvedCategory, now(), item.id)
           exception = saveExceptionResolution(exception, resolvedCategory, applyAsDefault, actor)
-        } else {
-          if (item.kind !== 'itinerary') throw new HttpError(400, '只有行程单才能通过关联发票的方式处理，请为该发票选择正确的分类。')
-          const pairWithItemId = typeof input.pairWithItemId === 'string' ? input.pairWithItemId.trim() : ''
-          const invoice = db.prepare("select * from fapiaorule_batch_items where id = ? and batch_id = ? and kind = 'invoice'").get(pairWithItemId, batchId) as unknown as BatchItemRow | undefined
-          if (!invoice) throw new HttpError(400, '关联项目必须是同一批次中的发票')
-          resolvedCategory = invoice.classification_category
-          db.prepare("update fapiaorule_batch_items set paired_item_id = ?, classification_category = ?, classification_status = 'confirmed', updated_at = ? where id = ?").run(invoice.id, invoice.classification_category, now(), item.id)
-          exception = saveExceptionResolution(exception, resolvedCategory, false, actor)
-        }
+        } else throw new HttpError(400, '行程单合并功能已停用，请删除该行程单')
         touchBatch(batchId)
         writeAudit(actor, 'batch_exception_resolved', resolvedCategory, `处理报销异常：${item.id}`)
         db.exec('commit')
@@ -862,27 +807,7 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
           }
           touchedBatches.add(item.batch_id)
         }
-        const insertException = db.prepare('insert into fapiaorule_exceptions (id, batch_id, batch_item_id, reason, candidates_json, matched_keywords_json, status, created_at) values (?, ?, ?, ?, ?, ?, ?, ?)')
         for (const batchId of touchedBatches) {
-          const allItems = readBatchItems(batchId)
-          for (const itinerary of allItems.filter((entry) => entry.kind === 'itinerary')) {
-            const pairing = itineraryPairCandidates(allItems, itinerary)
-            if (itinerary.paired_item_id) {
-              if (itinerary.classification_status === 'auto') {
-                const updatedAt = now()
-                db.prepare("update fapiaorule_batch_items set classification_status = 'exception', updated_at = ? where id = ?").run(updatedAt, itinerary.id)
-                const openException = db.prepare("select id from fapiaorule_exceptions where batch_id = ? and batch_item_id = ? and status = 'open' limit 1").get(batchId, itinerary.id)
-                if (!openException) insertException.run(randomUUID(), batchId, itinerary.id, pairing.reason, '[]', '[]', 'open', updatedAt)
-              }
-              continue
-            }
-            if (pairing.matches.length !== 1) continue
-            const invoice = pairing.matches[0]!
-            const updatedAt = now()
-            db.prepare("update fapiaorule_batch_items set paired_item_id = ?, classification_category = ?, classification_status = 'exception', updated_at = ? where id = ?").run(invoice.id, invoice.classification_category, updatedAt, itinerary.id)
-            db.prepare("update fapiaorule_exceptions set status = 'dismissed' where batch_id = ? and batch_item_id = ? and status = 'open'").run(batchId, itinerary.id)
-            insertException.run(randomUUID(), batchId, itinerary.id, pairing.reason, '[]', '[]', 'open', updatedAt)
-          }
           db.prepare('update fapiaorule_batches set updated_at = ? where id = ?').run(now(), batchId)
         }
         if (reclassified) writeAudit(actor, 'pending_items_reclassified', null, `${trigger === 'startup' ? '服务启动后' : '规则变更后'}自动重新分类 ${reclassified} 个待确认项目`)

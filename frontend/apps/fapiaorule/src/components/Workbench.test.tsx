@@ -39,6 +39,21 @@ describe('Workbench', () => {
     expect(api.fetchBatch).toHaveBeenCalledWith('batch-1')
   })
 
+  it('reports itineraries that were automatically excluded from the queue', async () => {
+    renderLoaded()
+    api.uploadBatchItems.mockResolvedValueOnce({ items: [autoItem], exceptions: [], excluded_itineraries: ['出租车行程单.pdf'] })
+    api.fetchBatch.mockResolvedValueOnce({ batch, items: [autoItem], exceptions: [] })
+
+    const input = screen.getByLabelText('选择报销文件')
+    fireEvent.change(input, { target: { files: [
+      new File(['invoice'], '出租车发票.pdf', { type: 'application/pdf' }),
+      new File(['itinerary'], '出租车行程单.pdf', { type: 'application/pdf' }),
+    ] } })
+    fireEvent.click(screen.getByRole('button', { name: '创建批次并自动分类' }))
+
+    expect(await screen.findByText('已添加 1 个发票文件；已自动剔除 1 个行程单。')).toBeInTheDocument()
+  })
+
   it('accepts files dropped onto the upload zone', async () => {
     renderLoaded()
     const file = new File(['dropped invoice'], 'dropped.pdf', { type: 'application/pdf' })
@@ -430,33 +445,17 @@ describe('Workbench', () => {
     expect(screen.queryByLabelText('设为以后默认')).not.toBeInTheDocument()
   })
 
-  it('does not offer or submit a default setting while pairing an itinerary', async () => {
+  it('does not offer a merge action for a historical unpaired itinerary', async () => {
     const itineraryExceptionItem: BatchItem = { ...itinerary, paired_item_id: null, classification_status: 'exception', classification_category: '待人工确认' }
-    const itineraryException: Exception = { ...exception, id: 'exception-itinerary', batch_item_id: itineraryExceptionItem.id }
+    const itineraryException: Exception = { ...exception, id: 'exception-itinerary', batch_item_id: itineraryExceptionItem.id, reason: '行程单合并功能已停用，请从当前批次删除该行程单' }
     const payload = { batch, items: [autoItem, itineraryExceptionItem], exceptions: [itineraryException] }
-    api.resolveException.mockResolvedValue({ exception: { ...itineraryException, status: 'resolved' }, item: { ...itineraryExceptionItem, paired_item_id: autoItem.id, classification_status: 'confirmed', classification_category: autoItem.classification_category } })
     renderLoaded(payload)
     await uploadFile()
 
     expect(screen.queryByLabelText('设为以后默认')).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '确认是同一笔' }))
-    await waitFor(() => expect(api.resolveException).toHaveBeenCalledWith(batch.id, itineraryException.id, { pairWithItemId: autoItem.id }))
-  })
-
-  it('shows an automatically suggested itinerary pair as a separate confirmation', async () => {
-    const suggestedItinerary = { ...itinerary, classification_status: 'exception' as const }
-    const suggestedException: Exception = { ...exception, id: 'exception-itinerary-suggested', batch_item_id: suggestedItinerary.id, reason: '系统已按相同金额匹配到发票，请人工确认是否为同一笔行程' }
-    const payload = { batch, items: [autoItem, suggestedItinerary], exceptions: [suggestedException] }
-    api.resolveException.mockResolvedValue({ exception: { ...suggestedException, status: 'resolved' }, item: { ...suggestedItinerary, classification_status: 'confirmed' } })
-    renderLoaded(payload)
-    await uploadFile()
-
-    expect(await screen.findByText('待确认行程单：行程单.pdf')).toBeInTheDocument()
-    const select = screen.getByLabelText(`处理异常 ${suggestedItinerary.original_filename}`)
-    expect(select).toHaveValue(autoItem.id)
-    fireEvent.click(screen.getByRole('button', { name: '确认是同一笔' }))
-
-    await waitFor(() => expect(api.resolveException).toHaveBeenCalledWith(batch.id, suggestedException.id, { pairWithItemId: autoItem.id }))
+    expect(screen.queryByRole('button', { name: '确认是同一笔' })).not.toBeInTheDocument()
+    expect(screen.getByText('行程单不再参与报销合并，请使用文件旁的删除按钮移出当前批次。')).toBeInTheDocument()
+    expect(api.resolveException).not.toHaveBeenCalled()
   })
 
   it('saves a changed export order and downloads both final files', async () => {

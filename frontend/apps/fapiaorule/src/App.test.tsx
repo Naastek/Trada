@@ -35,7 +35,7 @@ describe('Fapiao app', () => {
 
   it('renders navigation and loads effective rules', async () => {
     render(<App />)
-    expect(await screen.findByRole('heading', { name: '1. 上传发票与行程单' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '1. 上传发票（行程单自动剔除）' })).toBeInTheDocument()
     expect(screen.getByText('王小明')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '报销工作台' })).toBeInTheDocument()
     expect(await screen.findByRole('button', { name: '规则维护' })).toBeInTheDocument()
@@ -109,7 +109,7 @@ describe('Fapiao app', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '1. 上传发票与行程单' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '1. 上传发票（行程单自动剔除）' })).toBeInTheDocument()
     expect(screen.queryByText(/未找到该批次/)).not.toBeInTheDocument()
     expect(vi.mocked(fetch).mock.calls.some(([input]) => String(input).endsWith(`/batches/${persistedBatch.id}`))).toBe(false)
     expect(storage.has('fapiaorule:active-batch-id')).toBe(false)

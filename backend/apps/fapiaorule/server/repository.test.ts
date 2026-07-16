@@ -41,17 +41,61 @@ describe('Fapiao rule repository', () => {
     db.exec(`
       create table fapiaorule_batches (id text primary key, owner_auth_user_id text not null, title text not null, status text not null, created_at text not null, updated_at text not null);
       create table fapiaorule_batch_items (id text primary key, batch_id text not null, kind text not null, original_filename text not null, stored_path text not null, extracted_text_excerpt text not null, classification_category text, classification_status text not null, paired_item_id text, sort_order integer not null, created_at text not null, updated_at text not null);
+      create table fapiaorule_exceptions (id text primary key, batch_id text not null, batch_item_id text not null, reason text not null, candidates_json text not null, matched_keywords_json text not null, status text not null default 'open', resolved_category text, apply_as_default integer, resolved_by text, resolved_at text, created_at text not null);
       insert into fapiaorule_batches values ('batch-1', 'user-1', '历史批次', 'draft', '2026-01-01', '2026-01-01');
+      insert into fapiaorule_batches values ('batch-2', 'user-1', '删除重试批次', 'draft', '2026-01-01', '2026-01-01');
       insert into fapiaorule_batch_items values ('item-1', 'batch-1', 'invoice', '历史发票.pdf', '/tmp/legacy.pdf', '', '办公费', 'confirmed', null, 0, '2026-01-01', '2026-01-01');
       insert into fapiaorule_batch_items values ('item-2', 'batch-1', 'itinerary', '历史行程单.pdf', '/tmp/legacy-trip.pdf', '行程单', '交通费', 'confirmed', 'item-1', 1, '2026-01-01', '2026-01-01');
+      insert into fapiaorule_batch_items values ('item-3', 'batch-1', 'itinerary', '待删除行程单.pdf', '/tmp/orphan-trip.pdf', '行程单', '待人工确认', 'exception', null, 2, '2026-01-01', '2026-01-01');
+      insert into fapiaorule_batch_items values ('item-4', 'batch-1', 'itinerary', '待确认历史关联.pdf', '/tmp/suggested-trip.pdf', '行程单', '交通费', 'exception', 'item-1', 3, '2026-01-01', '2026-01-01');
+      insert into fapiaorule_batch_items values ('item-5', 'batch-2', 'itinerary', '删除重试行程单.pdf', '/tmp/deleting-trip.pdf', '行程单', '待人工确认', 'deleting', null, 0, '2026-01-01', '2026-01-01');
+      insert into fapiaorule_exceptions values ('exception-1', 'batch-1', 'item-4', '系统已匹配到发票，请人工确认是否为同一笔行程', '[]', '[]', 'open', null, null, null, null, '2026-01-01');
     `)
     db.close()
 
     repository = createRepository({ sqlitePath })
     expect(repository.getBatchDetail('batch-1', 'user-1')?.items[0]).toMatchObject({ id: 'item-1', amount_cents: null, reimbursement_person: '', note: '' })
     expect(repository.getBatchDetail('batch-1', 'user-1')?.items[0]).not.toHaveProperty('extracted_text')
-    expect(repository.getBatchDetail('batch-1', 'user-1')?.items[1]).toMatchObject({ id: 'item-2', paired_item_id: 'item-1', classification_status: 'exception' })
-    expect(repository.getBatchDetail('batch-1', 'user-1')?.exceptions).toContainEqual(expect.objectContaining({ batch_item_id: 'item-2', reason: '系统已匹配到发票，请人工确认是否为同一笔行程', status: 'open' }))
+    expect(repository.getBatchDetail('batch-1', 'user-1')?.items[1]).toMatchObject({ id: 'item-2', paired_item_id: 'item-1', classification_status: 'confirmed' })
+    expect(repository.getBatchDetail('batch-1', 'user-1')?.items[2]).toMatchObject({ id: 'item-3', paired_item_id: null, classification_status: 'exception' })
+    expect(repository.getBatchDetail('batch-1', 'user-1')?.exceptions).toContainEqual(expect.objectContaining({ batch_item_id: 'item-3', reason: '行程单合并功能已停用，请从当前批次删除该行程单', status: 'open' }))
+    expect(repository.getBatchDetail('batch-1', 'user-1')?.items[3]).toMatchObject({ id: 'item-4', paired_item_id: 'item-1', classification_status: 'exception' })
+    expect(repository.getBatchDetail('batch-1', 'user-1')?.exceptions).toContainEqual(expect.objectContaining({ id: 'exception-1', batch_item_id: 'item-4', reason: '系统已匹配到发票，请人工确认是否为同一笔行程', status: 'open' }))
+    expect(repository.getBatchDetail('batch-2', 'user-1')?.items[0]).toMatchObject({ id: 'item-5', paired_item_id: null, classification_status: 'deleting' })
+    repository.addBatchItems('batch-1', 'user-1', [{
+      id: 'item-6',
+      kind: 'invoice',
+      originalFilename: '待删除.pdf',
+      storedPath: '/tmp/new-invoice.pdf',
+      storedSizeBytes: 1,
+      mediaType: 'application/pdf',
+      contentSha256: 'new-invoice',
+      invoiceIdentity: null,
+      extractedText: 'LEGACY_PAIR_RULE',
+      extractedTextExcerpt: 'LEGACY_PAIR_RULE',
+      classificationCategory: '待人工确认',
+      classificationStatus: 'exception',
+      reimbursementPerson: 'Operator',
+      exception: { reason: '未命中任何开票项目关键词', candidates: [], matchedKeywords: [] },
+    }], { authUserId: 'user-1', displayName: 'Operator' })
+    repository.saveItemType({ key: '历史配对保护', default_category: '交通费', keywords: ['LEGACY_PAIR_RULE'] }, { authUserId: 'user-1', displayName: 'Operator' })
+    expect(repository.reclassifyOpenInvoiceExceptions({ authUserId: 'user-1', displayName: 'Operator' })).toBe(1)
+    expect(repository.getBatchDetail('batch-1', 'user-1')?.items.find((item) => item.id === 'item-6')).toMatchObject({ classification_category: '交通费', classification_status: 'auto' })
+    expect(repository.getBatchDetail('batch-1', 'user-1')?.items.find((item) => item.id === 'item-3')).toMatchObject({ paired_item_id: null })
+    expect(() => repository!.addBatchItems('batch-1', 'user-1', [{
+      id: 'item-7',
+      kind: 'itinerary',
+      originalFilename: '新增行程单.pdf',
+      storedPath: '/tmp/new-trip.pdf',
+      storedSizeBytes: 1,
+      mediaType: 'application/pdf',
+      contentSha256: 'new-trip',
+      invoiceIdentity: null,
+      extractedTextExcerpt: '行程单',
+      classificationCategory: '待人工确认',
+      classificationStatus: 'exception',
+      reimbursementPerson: 'Operator',
+    }], { authUserId: 'user-1', displayName: 'Operator' })).toThrow('行程单不再进入报销队列，请仅上传发票文件')
   })
 
   it('migrates legacy category keywords once even when the resulting item type is renamed or deleted later', async () => {

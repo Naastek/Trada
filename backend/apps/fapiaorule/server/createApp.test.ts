@@ -117,6 +117,42 @@ describe('Fapiao API', () => {
     expect(hashDuplicate.body.items[0].duplicate_warning).toEqual({ duplicate_of_item_id: hashOriginal.body.items[0].id, reason: '文件内容完全相同' })
   })
 
+  it('automatically excludes itineraries from the reimbursement queue and stored batch files', async () => {
+    const storageDir = join(directory, 'uploads')
+    const api = request(createApp(repository, {
+      storageDir,
+      authOverride: { authUserId: 'a-1', username: 'operator', displayName: 'Operator', isPlatformAdmin: false },
+      ocrPage: async () => '',
+    }))
+    const batchId = (await api.post('/api/batches').send({ title: '自动剔除行程单' }).expect(201)).body.batch.id as string
+
+    const mixed = await api.post(`/api/batches/${batchId}/items`)
+      .attach('files', await chinesePdf('出租车发票 金额 ¥48.00'), '出租车发票.pdf')
+      .attach('files', await chinesePdf('航空运输电子客票行程单'), '航空行程单.pdf')
+      .expect(201)
+
+    expect(mixed.body.excluded_itineraries).toEqual(['航空行程单.pdf'])
+    expect(mixed.body.items).toHaveLength(1)
+    expect(mixed.body.items[0]).toMatchObject({ kind: 'invoice', original_filename: '出租车发票.pdf' })
+    expect(mixed.body.exceptions).toEqual([])
+    expect((await api.get(`/api/batches/${batchId}`).expect(200)).body.items).toHaveLength(1)
+    expect((await readdir(join(storageDir, batchId))).filter((name) => name !== '.incoming')).toHaveLength(1)
+
+    const itineraryOnly = await api.post(`/api/batches/${batchId}/items`)
+      .attach('files', await chinesePdf('出租车行程单'), '单独行程单.pdf')
+      .expect(201)
+
+    expect(itineraryOnly.body).toMatchObject({ items: [], exceptions: [], excluded_itineraries: ['单独行程单.pdf'] })
+
+    const unreadableItinerary = await api.post(`/api/batches/${batchId}/items`)
+      .attach('files', await pdf(), '扫描件-行 程 单.pdf')
+      .expect(201)
+
+    expect(unreadableItinerary.body).toMatchObject({ items: [], exceptions: [], excluded_itineraries: ['扫描件-行 程 单.pdf'] })
+    expect((await api.get(`/api/batches/${batchId}`).expect(200)).body.items).toHaveLength(1)
+    expect((await readdir(join(storageDir, batchId))).filter((name) => name !== '.incoming')).toHaveLength(1)
+  })
+
   it('requires PassAuth and recovers browser navigation', async () => {
     await request(createApp(repository, { platformAuthMode: 'required' })).get('/api/rules/state').expect(401, { message: '请先登录 PassAuth' })
     const response = await request(createApp(repository, { platformAuthMode: 'required' })).get('/api/rules/state').set('Accept', 'text/html').expect(302)
@@ -694,27 +730,24 @@ describe('Fapiao API', () => {
     expect(repository.listAudit().find((entry) => entry.action === 'batch_deleted')).toMatchObject({ actorAuthUserId: 'a-1', categoryName: null, summary: `删除报销批次：${batchId}` })
   })
 
-  it('deletes one owned invoice, removes its PDF, and reopens dependent itineraries for review', async () => {
+  it('lets only the owner delete one invoice and removes its stored PDF', async () => {
     const owner = request(app('a-1'))
     const other = request(app('a-2'))
     await owner.put('/api/rules/item-types').send({ key: 'Delete invoice taxi', default_category: '交通费', keywords: ['DELETE_TAXI'] }).expect(200)
     const batchId = (await owner.post('/api/batches').send({ title: '单票删除' }).expect(201)).body.batch.id as string
     const uploaded = await owner.post(`/api/batches/${batchId}/items`)
       .attach('files', await pdf('DELETE_TAXI'), 'same.pdf')
-      .attach('files', await chinesePdf('航空运输电子客票行程单'), 'same-行程单.pdf')
       .expect(201)
-    const invoice = uploaded.body.items.find((item: { kind: string }) => item.kind === 'invoice')
-    const itinerary = uploaded.body.items.find((item: { kind: string }) => item.kind === 'itinerary')
-    expect(itinerary).toMatchObject({ paired_item_id: invoice.id })
+    const invoice = uploaded.body.items[0]
 
     await other.delete(`/api/batches/${batchId}/items/${invoice.id}`).expect(404, { message: '未找到该批次' })
     await owner.delete(`/api/batches/${batchId}/items/${invoice.id}`).expect(200, { deleted: invoice.id })
     await owner.get(`/api/batches/${batchId}/items/${invoice.id}/file`).expect(404, { message: '未找到该发票文件' })
 
     const detail = await owner.get(`/api/batches/${batchId}`).expect(200)
-    expect(detail.body.items).toEqual([expect.objectContaining({ id: itinerary.id, paired_item_id: null, classification_category: '待人工确认', classification_status: 'exception', sort_order: 0 })])
-    expect(detail.body.exceptions).toContainEqual(expect.objectContaining({ batch_item_id: itinerary.id, reason: '关联发票已删除，请重新关联', status: 'open' }))
-    expect((await readdir(join(directory, 'uploads', batchId))).filter((name) => name.endsWith('.pdf'))).toHaveLength(1)
+    expect(detail.body.items).toEqual([])
+    expect(detail.body.exceptions).toEqual([])
+    expect((await readdir(join(directory, 'uploads', batchId))).filter((name) => name.endsWith('.pdf'))).toHaveLength(0)
     expect(repository.listAudit().find((entry) => entry.action === 'batch_item_deleted')).toMatchObject({ actorAuthUserId: 'a-1', categoryName: null, summary: `删除报销项目：${invoice.id}` })
   })
 
@@ -733,6 +766,7 @@ describe('Fapiao API', () => {
     expect((await api.get(`/api/batches/${batchId}`).expect(200)).body.items).toContainEqual(expect.objectContaining({ id: itemId, classification_status: 'deleting' }))
     await api.patch(`/api/batches/${batchId}/items/${itemId}`).send({ classification_category: '快递费' }).expect(409, { message: '该报销批次有发票正在删除，请稍后重试。' })
     await api.post(`/api/batches/${batchId}/items`).attach('files', await pdf('courier'), 'racing.pdf').expect(409, { message: '该报销批次有发票正在删除，请稍后重试。' })
+    await api.post(`/api/batches/${batchId}/items`).attach('files', await chinesePdf('航空运输电子客票行程单'), 'racing-行程单.pdf').expect(409, { message: '该报销批次有发票正在删除，请稍后重试。' })
     await api.get(`/api/batches/${batchId}/export.pdf`).expect(409, { message: '该报销批次有发票正在删除，请稍后重试。' })
     await api.delete(`/api/batches/${batchId}/items/${itemId}`).expect(200, { deleted: itemId })
     expect((await api.get(`/api/batches/${batchId}`).expect(200)).body.items).toEqual([])
@@ -866,78 +900,21 @@ describe('Fapiao API', () => {
     expect(storedName!.endsWith('.pdf')).toBe(true)
   })
 
-  it('does not auto-pair an itinerary when multiple invoices have the same normalized filename', async () => {
-    const api = request(app())
-    await api.put('/api/rules/item-types').send({ key: 'Taxi duplicate test', default_category: '交通费', keywords: ['TAXI'] }).expect(200)
-    const batchId = (await api.post('/api/batches').send({ title: '重名发票' }).expect(201)).body.batch.id as string
-    const uploaded = await api.post(`/api/batches/${batchId}/items`)
-      .attach('files', await pdf('TAXI'), 'same.pdf')
-      .attach('files', await pdf('TAXI'), 'same.pdf')
-      .attach('files', await chinesePdf('航空运输电子客票行程单'), 'same-行程单.pdf')
-      .expect(201)
-    const itinerary = uploaded.body.items.find((item: { kind: string }) => item.kind === 'itinerary')
-    expect(itinerary).toMatchObject({ paired_item_id: null })
-    expect(uploaded.body.exceptions).toContainEqual(expect.objectContaining({ batch_item_id: itinerary.id, reason: '找不到唯一匹配的发票，请手动关联', status: 'open' }))
-  })
-
-  it('reopens an existing itinerary pair when a later duplicate invoice makes its match ambiguous', async () => {
-    const api = request(app())
-    await api.put('/api/rules/item-types').send({ key: 'Taxi recheck test', default_category: '交通费', keywords: ['RECHECK_TAXI'] }).expect(200)
-    const batchId = (await api.post('/api/batches').send({ title: '补传重名发票' }).expect(201)).body.batch.id as string
-    const initial = await api.post(`/api/batches/${batchId}/items`)
-      .attach('files', await pdf('RECHECK_TAXI'), 'same.pdf')
-      .attach('files', await chinesePdf('航空运输电子客票行程单'), 'same-行程单.pdf')
-      .expect(201)
-    const itinerary = initial.body.items.find((item: { kind: string }) => item.kind === 'itinerary')
-    expect(itinerary).toMatchObject({ paired_item_id: expect.any(String), classification_status: 'exception' })
-
-    await api.post(`/api/batches/${batchId}/items`).attach('files', await pdf('RECHECK_TAXI'), 'same.pdf').expect(201)
-
-    const detail = await api.get(`/api/batches/${batchId}`).expect(200)
-    expect(detail.body.items).toContainEqual(expect.objectContaining({ id: itinerary.id, paired_item_id: null, classification_category: '待人工确认', classification_status: 'exception' }))
-    expect(detail.body.exceptions).toContainEqual(expect.objectContaining({ batch_item_id: itinerary.id, reason: '找不到唯一匹配的发票，请手动关联', status: 'open' }))
-  })
-
-  it('re-pairs an ambiguous itinerary when deleting a duplicate leaves one matching invoice', async () => {
-    const api = request(app())
-    await api.put('/api/rules/item-types').send({ key: 'Taxi delete duplicate test', default_category: '交通费', keywords: ['DELETE_DUPLICATE_TAXI'] }).expect(200)
-    const batchId = (await api.post('/api/batches').send({ title: '删除重名发票' }).expect(201)).body.batch.id as string
-    const uploaded = await api.post(`/api/batches/${batchId}/items`)
-      .attach('files', await pdf('DELETE_DUPLICATE_TAXI'), 'same.pdf')
-      .attach('files', await pdf('DELETE_DUPLICATE_TAXI'), 'same.pdf')
-      .attach('files', await chinesePdf('航空运输电子客票行程单'), 'same-行程单.pdf')
-      .expect(201)
-    const invoices = uploaded.body.items.filter((item: { kind: string }) => item.kind === 'invoice')
-    const itinerary = uploaded.body.items.find((item: { kind: string }) => item.kind === 'itinerary')
-    expect(itinerary).toMatchObject({ paired_item_id: null, classification_status: 'exception' })
-
-    await api.delete(`/api/batches/${batchId}/items/${invoices[1].id}`).expect(200)
-
-    const detail = await api.get(`/api/batches/${batchId}`).expect(200)
-    expect(detail.body.items).toContainEqual(expect.objectContaining({ id: itinerary.id, paired_item_id: invoices[0].id, classification_category: '交通费', classification_status: 'exception' }))
-    expect(detail.body.exceptions).toContainEqual(expect.objectContaining({ batch_item_id: itinerary.id, reason: '系统已匹配到发票，请人工确认是否为同一笔行程', status: 'open' }))
-  })
-
   it('reclassifies existing unclassified invoices immediately after a rule is added', async () => {
     const api = request(app())
     const batchId = (await api.post('/api/batches').send({ title: '规则实时更新' }).expect(201)).body.batch.id as string
     const uploaded = await api.post(`/api/batches/${batchId}/items`)
       .attach('files', await chinesePdf('ZZLIVEPAIR 价税合计 ¥48.00'), 'invoice.pdf')
-      .attach('files', await chinesePdf('出租车行程单 金额 ¥48.00'), 'trip.pdf')
       .expect(201)
-    const item = uploaded.body.items.find((entry: { kind: string }) => entry.kind === 'invoice')
-    const itinerary = uploaded.body.items.find((entry: { kind: string }) => entry.kind === 'itinerary')
+    const item = uploaded.body.items[0]
     expect(item).toMatchObject({ classification_category: '待人工确认', classification_status: 'exception' })
-    expect(itinerary).toMatchObject({ paired_item_id: null, classification_status: 'exception' })
 
     const saved = await api.put('/api/rules/item-types').send({ key: '实时出租车', default_category: '交通费', keywords: ['ZZLIVEPAIR'] }).expect(200)
     expect(saved.body.reclassified_items).toBe(1)
 
     const detail = await api.get(`/api/batches/${batchId}`).expect(200)
     expect(detail.body.items).toContainEqual(expect.objectContaining({ id: item.id, classification_category: '交通费', classification_status: 'auto' }))
-    expect(detail.body.items).toContainEqual(expect.objectContaining({ id: itinerary.id, paired_item_id: item.id, classification_category: '交通费', classification_status: 'exception' }))
     expect(detail.body.exceptions).not.toContainEqual(expect.objectContaining({ batch_item_id: item.id, status: 'open' }))
-    expect(detail.body.exceptions).toContainEqual(expect.objectContaining({ batch_item_id: itinerary.id, reason: '系统已按相同金额匹配到发票，请人工确认是否为同一笔行程', status: 'open' }))
   })
 
   it('reports an honest partial failure when a rule saves but pending-item reclassification fails', async () => {
@@ -948,47 +925,6 @@ describe('Fapiao API', () => {
       message: '规则已保存，但待确认项目自动重算失败；请稍后再次保存任一规则以重试。',
     })
     expect((await api.get('/api/rules/state').expect(200)).body.item_types).toContainEqual(expect.objectContaining({ key: '已保存规则', keywords: ['PERSISTED_RULE'] }))
-  })
-
-  it('suggests a same-amount traffic invoice pair but requires separate manual confirmation', async () => {
-    const api = request(app())
-    await api.put('/api/rules/item-types').send({ key: 'Taxi amount pairing', default_category: '交通费', keywords: ['AMOUNT_TAXI'] }).expect(200)
-    const batchId = (await api.post('/api/batches').send({ title: '同金额交通费' }).expect(201)).body.batch.id as string
-    const uploaded = await api.post(`/api/batches/${batchId}/items`)
-      .attach('files', await chinesePdf('AMOUNT_TAXI 价税合计 ¥48.00'), 'taxi-invoice.pdf')
-      .attach('files', await chinesePdf('出租车行程单 金额 ¥48.00'), 'trip.pdf')
-      .expect(201)
-    const invoice = uploaded.body.items.find((item: { kind: string }) => item.kind === 'invoice')
-    const itinerary = uploaded.body.items.find((item: { kind: string }) => item.kind === 'itinerary')
-    const pairException = uploaded.body.exceptions.find((entry: { batch_item_id: string }) => entry.batch_item_id === itinerary.id)
-
-    expect(invoice).toMatchObject({ classification_category: '交通费', amount_cents: 4800 })
-    expect(itinerary).toMatchObject({ amount_cents: 4800, paired_item_id: invoice.id, classification_category: '交通费', classification_status: 'exception' })
-    expect(pairException).toMatchObject({ reason: '系统已按相同金额匹配到发票，请人工确认是否为同一笔行程', status: 'open' })
-
-    const confirmed = await api.post(`/api/batches/${batchId}/exceptions/${pairException.id}/resolve`).send({ pairWithItemId: invoice.id }).expect(200)
-    expect(confirmed.body.item).toMatchObject({ paired_item_id: invoice.id, classification_category: '交通费', classification_status: 'confirmed' })
-
-    await api.delete(`/api/batches/${batchId}/items/${invoice.id}`).expect(200)
-    const afterDelete = await api.get(`/api/batches/${batchId}`).expect(200)
-    expect(afterDelete.body.items).toContainEqual(expect.objectContaining({ id: itinerary.id, paired_item_id: null, classification_category: '待人工确认', classification_status: 'exception' }))
-    expect(afterDelete.body.exceptions).toContainEqual(expect.objectContaining({ batch_item_id: itinerary.id, reason: '关联发票已删除，请重新关联', status: 'open' }))
-  })
-
-  it('does not pair an airline itinerary to a traffic invoice by amount alone', async () => {
-    const api = request(app())
-    await api.put('/api/rules/item-types').send({ key: 'Airline amount guard', default_category: '交通费', keywords: ['AIRLINE_AMOUNT_GUARD'] }).expect(200)
-    const batchId = (await api.post('/api/batches').send({ title: '航空行程单金额保护' }).expect(201)).body.batch.id as string
-    const uploaded = await api.post(`/api/batches/${batchId}/items`)
-      .attach('files', await chinesePdf('AIRLINE_AMOUNT_GUARD 价税合计 ¥48.00'), 'traffic-invoice.pdf')
-      .attach('files', await chinesePdf('航空运输电子客票行程单 金额 ¥48.00'), 'flight-itinerary.pdf')
-      .expect(201)
-    const invoice = uploaded.body.items.find((item: { kind: string }) => item.kind === 'invoice')
-    const itinerary = uploaded.body.items.find((item: { kind: string }) => item.kind === 'itinerary')
-
-    expect(invoice).toMatchObject({ classification_category: '交通费', amount_cents: 4800 })
-    expect(itinerary).toMatchObject({ amount_cents: 4800, paired_item_id: null, classification_category: '待人工确认', classification_status: 'exception' })
-    expect(uploaded.body.exceptions).toContainEqual(expect.objectContaining({ batch_item_id: itinerary.id, reason: '找不到同名或同金额发票，请手动关联', status: 'open' }))
   })
 
   it('retains full-text item-type evidence for exception defaults beyond the stored text excerpt', async () => {
@@ -1033,29 +969,25 @@ describe('Fapiao API', () => {
     const unreadable = uploaded.body.items.find((item: { original_filename: string }) => item.original_filename === 'unreadable.pdf')
     const invoice = uploaded.body.items.find((item: { original_filename: string }) => item.original_filename === 'taxi.pdf')
     const exception = uploaded.body.exceptions.find((entry: { batch_item_id: string }) => entry.batch_item_id === unreadable.id)
-    await api.post(`/api/batches/${batchId}/exceptions/${exception.id}/resolve`).send({ pairWithItemId: invoice.id }).expect(400, { message: '只有行程单才能通过关联发票的方式处理，请为该发票选择正确的分类。' })
+    await api.post(`/api/batches/${batchId}/exceptions/${exception.id}/resolve`).send({ pairWithItemId: invoice.id }).expect(400, { message: '行程单合并功能已停用，请删除该行程单' })
 
     const detail = await api.get(`/api/batches/${batchId}`).expect(200)
     expect(detail.body.items).toContainEqual(expect.objectContaining({ id: unreadable.id, kind: 'invoice', paired_item_id: null }))
     expect(detail.body.exceptions).toContainEqual(expect.objectContaining({ id: exception.id, status: 'open' }))
   })
 
-  it('runs the reimbursement workbench upload, exception, pairing, resolution, reorder, export, and ownership flows', async () => {
+  it('runs the reimbursement workbench upload, exclusion, exception, reorder, export, and ownership flows', async () => {
     const api = request(app())
     await api.put('/api/rules/item-types').send({ key: 'Taxi test item', default_category: '交通费', keywords: ['TAXI'] }).expect(200)
     const created = await api.post('/api/batches').send({ title: '七月报销' }).expect(201)
     const batchId = created.body.batch.id as string
-    const pairedUpload = await api.post(`/api/batches/${batchId}/items`)
+    const initialUpload = await api.post(`/api/batches/${batchId}/items`)
       .attach('files', await pdf('TAXI', 2), 'taxi.pdf')
       .attach('files', await chinesePdf('航空运输电子客票行程单'), 'taxi-行程单.pdf')
       .expect(201)
-    const invoice = pairedUpload.body.items.find((item: { kind: string }) => item.kind === 'invoice')
-    const itinerary = pairedUpload.body.items.find((item: { kind: string }) => item.kind === 'itinerary')
+    const invoice = initialUpload.body.items[0]
     expect(invoice).toMatchObject({ classification_category: '交通费', classification_status: 'auto' })
-    expect(itinerary).toMatchObject({ paired_item_id: invoice.id, classification_category: '交通费', classification_status: 'exception' })
-    expect(pairedUpload.body.exceptions).toContainEqual(expect.objectContaining({ batch_item_id: itinerary.id, reason: '系统已匹配到发票，请人工确认是否为同一笔行程', status: 'open' }))
-    const pairedException = pairedUpload.body.exceptions.find((entry: { batch_item_id: string }) => entry.batch_item_id === itinerary.id)
-    await api.post(`/api/batches/${batchId}/exceptions/${pairedException.id}/resolve`).send({ pairWithItemId: invoice.id }).expect(200)
+    expect(initialUpload.body).toMatchObject({ excluded_itineraries: ['taxi-行程单.pdf'], exceptions: [] })
 
     const unreadableUpload = await api.post(`/api/batches/${batchId}/items`).attach('files', await pdf(), 'scan.pdf').expect(201)
     const unreadable = unreadableUpload.body.items[0]
@@ -1064,13 +996,10 @@ describe('Fapiao API', () => {
     expect(unreadableException).toMatchObject({ batch_item_id: unreadable.id, status: 'open' })
 
     const orphanUpload = await api.post(`/api/batches/${batchId}/items`).attach('files', await chinesePdf('航空运输电子客票行程单'), 'orphan-行程单.pdf').expect(201)
-    const orphan = orphanUpload.body.items[0]
-    const orphanException = orphanUpload.body.exceptions[0]
-    expect(orphan).toMatchObject({ kind: 'itinerary', classification_status: 'exception', paired_item_id: null })
-    expect(orphanException).toMatchObject({ reason: '找不到同名或同金额发票，请手动关联', candidates: [], status: 'open' })
+    expect(orphanUpload.body).toMatchObject({ items: [], exceptions: [], excluded_itineraries: ['orphan-行程单.pdf'] })
 
     const detail = await api.get(`/api/batches/${batchId}`).expect(200)
-    expect(detail.body.items.filter((item: { paired_item_id: string | null }) => !item.paired_item_id)).toHaveLength(3)
+    expect(detail.body.items).toHaveLength(2)
     await request(app('a-2')).get(`/api/batches/${batchId}`).expect(404, { message: '未找到该批次' })
     await api.get(`/api/batches/${batchId}/items/${invoice.id}/file`).expect(200).expect('content-type', /application\/pdf/)
     await request(app('a-2')).get(`/api/batches/${batchId}/items/${invoice.id}/file`).expect(404, { message: '未找到该发票文件' })
@@ -1078,12 +1007,10 @@ describe('Fapiao API', () => {
     await request(app('a-2')).get(`/api/batches/${batchId}/export.pdf`).expect(404, { message: '未找到该批次' })
     await request(app('a-2')).patch(`/api/batches/${batchId}/items/${unreadable.id}`).send({ classification_category: '快递费' }).expect(404, { message: '未找到该批次' })
     await request(app('a-2')).patch(`/api/batches/${batchId}/items/reorder`).send({ order: detail.body.items.map((item: { id: string }) => item.id) }).expect(404, { message: '未找到该批次' })
-    await request(app('a-2')).post(`/api/batches/${batchId}/exceptions/${orphanException.id}/resolve`).send({ pairWithItemId: invoice.id }).expect(404, { message: '未找到该批次' })
 
-    await api.post(`/api/batches/${batchId}/exceptions/${orphanException.id}/resolve`).send({ pairWithItemId: invoice.id }).expect(200)
     await api.patch(`/api/batches/${batchId}/items/${unreadable.id}`).send({ amount: 0.009 }).expect(400, { message: '金额最多只能保留两位小数' })
     await api.patch(`/api/batches/${batchId}/items/${unreadable.id}`).send({ classification_category: '快递费', amount: 321.45, reimbursement_person: '王小明', note: '客户资料寄送' }).expect(200)
-    const reordered = [unreadable.id, invoice.id, itinerary.id, orphan.id]
+    const reordered = [unreadable.id, invoice.id]
     await api.patch(`/api/batches/${batchId}/items/reorder`).send({ order: reordered }).expect(200)
     const afterReorder = await api.get(`/api/batches/${batchId}`).expect(200)
     expect(afterReorder.body.items.map((item: { id: string }) => item.id)).toEqual(reordered)
@@ -1105,7 +1032,7 @@ describe('Fapiao API', () => {
       response.on('data', (chunk: Buffer) => chunks.push(chunk))
       response.on('end', () => callback(null, Buffer.concat(chunks)))
     }).expect(200)
-    expect((await PDFDocument.load(exportedPdf.body)).getPageCount()).toBe(5)
+    expect((await PDFDocument.load(exportedPdf.body)).getPageCount()).toBe(3)
     const exportedParser = new PDFParse({ data: exportedPdf.body })
     const exportedText = (await exportedParser.getText()).text
     await exportedParser.destroy()
