@@ -941,7 +941,7 @@ describe('PassAuth UI', () => {
     expect(screen.getByRole('link', { name: /FormDesk 制单/i })).toHaveAttribute('href', '/trada/formdesk/')
     expect(screen.getByRole('link', { name: /Stoka 计划/i })).toHaveAttribute('href', '/trada/stoka/')
     expect(screen.getByRole('link', { name: /PassAuth 账号/i })).toHaveAttribute('aria-current', 'page')
-    expect(screen.getByLabelText('Fapiao 可使用')).toBeInTheDocument()
+    expect(screen.getByLabelText('Fapiao 已开通')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /权限管理/i })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /权限调试/i })).toBeInTheDocument()
     expect(screen.queryByRole('table', { name: /^账号$/i })).not.toBeInTheDocument()
@@ -969,8 +969,8 @@ describe('PassAuth UI', () => {
     const operatorRow = getAccountRow('operator')
     const disabledRow = getAccountRow('disabled-user')
 
-    expect(within(operatorRow).getByLabelText('Fapiao 可使用')).toBeInTheDocument()
-    expect(within(disabledRow).getByLabelText('Fapiao 不可使用（账号已停用）')).toBeInTheDocument()
+    expect(within(operatorRow).getByLabelText('Fapiao 已开通')).toBeInTheDocument()
+    expect(within(disabledRow).getByLabelText('Fapiao 未开通（账号已停用）')).toBeInTheDocument()
     expect(within(operatorRow).getByLabelText('已开通')).toBeInTheDocument()
     expect(within(operatorRow).getAllByLabelText('未开通')).toHaveLength(2)
     expect(within(disabledRow).getByLabelText('已开通')).toBeInTheDocument()
@@ -1310,8 +1310,8 @@ describe('PassAuth UI', () => {
     expect(fetchMock).not.toHaveBeenCalledWith('/api/passauth/accounts', expect.anything())
   })
 
-  it('forces temporary-password users to change password before opening a next module', async () => {
-    window.history.replaceState(null, '', '/trada/login?next=/trada/stoka/')
+  it('allows temporary-password users to enter PassAuth without a forced password step', async () => {
+    window.history.replaceState(null, '', '/trada/login?next=/trada/passauth/')
     const temporaryAccount = {
       ...adminAccount,
       id: 'auth-user-operator',
@@ -1339,11 +1339,6 @@ describe('PassAuth UI', () => {
         return jsonResponse({ account: temporaryAccount })
       }
 
-      if (url === '/trada/passauth/api/auth/password' && method === 'POST') {
-        isAuthenticated = false
-        return jsonResponse({ ok: true })
-      }
-
       throw new Error(`Unexpected request: ${method} ${url}`)
     })
     vi.stubGlobal('fetch', fetchMock)
@@ -1356,22 +1351,10 @@ describe('PassAuth UI', () => {
     await user.type(screen.getByLabelText(/^密码$/i), 'temporary-password')
     await user.click(screen.getByRole('button', { name: /^登录$/i }))
 
-    expect(await screen.findByRole('heading', { name: /请先修改临时密码/i })).toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: /正在打开 Stoka/i })).not.toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: /Stoka 计划/i })).not.toBeInTheDocument()
-
-    await user.type(screen.getByLabelText(/当前密码/i), 'temporary-password')
-    await user.type(screen.getByLabelText(/^新密码$/i), 'permanent-password')
-    await user.click(screen.getByRole('button', { name: /修改密码/i }))
-
-    expect(fetchMock).toHaveBeenCalledWith(
-      '/trada/passauth/api/auth/password',
-      expect.objectContaining({
-        method: 'POST',
-        body: JSON.stringify({ currentPassword: 'temporary-password', newPassword: 'permanent-password' }),
-      }),
-    )
-    expect(await screen.findByRole('heading', { name: /^登录$/i })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: /我的账号/i })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /Stoka 计划/i })).toHaveAttribute('href', '/trada/stoka/')
+    expect(screen.getByRole('heading', { name: /修改密码/i })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: /请先修改临时密码/i })).not.toBeInTheDocument()
   })
 
   it('submits browser-autofilled login fields that did not trigger React change events', async () => {
@@ -1600,7 +1583,7 @@ describe('PassAuth UI', () => {
     expect(summaryRegion).toHaveTextContent('状态')
     expect(moduleAccessRegion).toHaveTextContent('FormDesk')
     expect(moduleAccessRegion).toHaveTextContent('Fapiao')
-    expect(moduleAccessRegion).toHaveTextContent('符合 PassAuth 访问条件的账号自动可用')
+    expect(moduleAccessRegion).toHaveTextContent('启用的 PassAuth 账号自动开通')
     expect(within(moduleAccessRegion).queryByRole('switch', { name: /Fapiao/i })).not.toBeInTheDocument()
     expect(moduleAccessRegion).toHaveTextContent('模块访问')
     expect(summaryRegion.compareDocumentPosition(moduleAccessRegion) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
@@ -2004,16 +1987,17 @@ describe('PassAuth UI', () => {
         text.includes('username: operator') && text.includes('password: TempPass-123456'),
       ),
     ).toBeInTheDocument()
-    expect(within(operatorRow).getByLabelText('Fapiao 不可使用（需先修改密码）')).toBeInTheDocument()
+    expect(within(operatorRow).getByLabelText('Fapiao 已开通')).toBeInTheDocument()
 
     await user.selectOptions(screen.getByLabelText('模块访问'), 'fapiaorule')
-    expect(screen.queryByText('operator')).not.toBeInTheDocument()
+    expect(getAccountRow('operator')).toBeInTheDocument()
     await user.selectOptions(screen.getByLabelText('模块访问'), 'all')
 
     await user.click(getAccountSettingsButton('operator'))
     const dialog = await screen.findByRole('dialog', { name: /账号设置.*operator/i })
     const moduleAccessRegion = within(dialog).getByRole('region', { name: /^模块访问$/i })
-    expect(moduleAccessRegion).toHaveTextContent('需先修改密码')
+    expect(moduleAccessRegion).toHaveTextContent('已开通')
+    expect(dialog).toHaveTextContent('需用户修改密码')
     await user.click(within(dialog).getByRole('button', { name: '关闭账号详情' }))
 
     await user.click(within(getAccountRow('operator')).getByRole('button', { name: /复制 operator 临时密码/i }))
@@ -2046,7 +2030,8 @@ describe('PassAuth UI', () => {
     await openPermissionManagement(user)
     const dialog = await openAccountDetail(user, 'operator')
     const moduleAccessRegion = within(dialog).getByRole('region', { name: /^模块访问$/i })
-    expect(within(moduleAccessRegion).getByText('需先修改密码')).toBeInTheDocument()
+    expect(within(moduleAccessRegion).getByText('已开通')).toBeInTheDocument()
+    expect(dialog).toHaveTextContent('需用户修改密码')
     await user.click(within(dialog).getByRole('button', { name: /重置密码/i }))
     await user.type(within(dialog).getByLabelText(/新密码/i), 'new-permanent-password')
     const requirePasswordChange = within(dialog).getByRole('checkbox', { name: /要求用户下次登录修改密码/i })
@@ -2066,7 +2051,8 @@ describe('PassAuth UI', () => {
         }),
       }),
     )
-    expect(await within(moduleAccessRegion).findByText('可使用')).toBeInTheDocument()
+    await waitFor(() => expect(dialog).toHaveTextContent('可直接登录'))
+    expect(within(moduleAccessRegion).getByText('已开通')).toBeInTheDocument()
   })
 
   it('does not select an account row when Enter activates its nested password action', async () => {
@@ -2234,7 +2220,7 @@ describe('PassAuth UI', () => {
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
   })
 
-  it('hard-gates the forced temporary-password branch when its session expires', async () => {
+  it('keeps a password-change reminder account in the normal workspace when its session expires', async () => {
     const fetchMock = mockFetchForAdmin()
     const baseImplementation = fetchMock.getMockImplementation()!
     const user = userEvent.setup()
@@ -2250,7 +2236,7 @@ describe('PassAuth UI', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: /请先修改临时密码/i })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: /我的账号/i })).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: /^退出登录$/i }))
     expect(await screen.findByRole('alert')).toHaveTextContent(/退出失败|请重试/)
 
@@ -2790,7 +2776,7 @@ describe('PassAuth UI', () => {
   })
 
   it('includes username context in PassAuth password-change forms for browser password managers', () => {
-    expect(appSource.match(/username=\{account\.username\}/g)).toHaveLength(2)
+    expect(appSource.match(/username=\{account\.username\}/g)).toHaveLength(1)
 
     const { container } = render(<ChangeOwnPasswordPanel username="juny" />)
     expect(container.querySelector('input[autocomplete="username"][name="username"][readonly]')).toHaveValue('juny')

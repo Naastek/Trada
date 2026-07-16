@@ -83,7 +83,7 @@ npm run dev:fapiaorule
 - 前端：按 Fapiao Vite 开发服务输出
 - 后端：http://127.0.0.1:8793
 
-`frontend/apps/platform/static/` 保留线上 `/trada/` 应用切换器；它会检查 PassAuth 会话，已登录时展示 FormDesk、Stoka、Seal、Fapiao 和 PassAuth 入口，未登录时进入统一登录页。Fapiao 是 session-only 共享工具，不进入 module grants；账号中心只展示其随 PassAuth 账号与会话条件生效的访问状态（账号需启用且已完成强制改密），不提供单独授权开关。PassAuth 登录、账号中心和模块授权管理分别位于 `frontend/apps/platform/src/` 与 `backend/apps/platform/server/`。
+`frontend/apps/platform/static/` 保留线上 `/trada/` 应用切换器；它会检查 PassAuth 会话，已登录时展示 FormDesk、Stoka、Seal、Fapiao 和 PassAuth 入口，未登录时进入统一登录页。Fapiao 是 session-only 共享工具，不进入 module grants；账号中心将所有启用的 PassAuth 账号显示为 Fapiao 已开通，并把密码修改要求作为独立账号状态展示。用户实际进入时仍需持有有效会话；密码修改要求只作提醒，不阻止登录、应用访问或管理员管理账号。PassAuth 登录、账号中心和模块授权管理分别位于 `frontend/apps/platform/src/` 与 `backend/apps/platform/server/`。
 
 ## 常用命令
 

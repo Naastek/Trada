@@ -50,11 +50,6 @@ export function Login({ onAuthenticated }: LoginProps) {
         throw new Error('登录会话未创建')
       }
 
-      if (response.account.mustChangePassword) {
-        onAuthenticated(response.account)
-        return
-      }
-
       const nextPath = safeNextPath(String(formData.get('destination') ?? '')) ?? DEFAULT_LOGIN_DESTINATION_PATH
 
       if (isPassAuthNextPath(nextPath)) {

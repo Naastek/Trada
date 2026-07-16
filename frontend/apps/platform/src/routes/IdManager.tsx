@@ -902,7 +902,7 @@ export function IdManager({ currentAccount, onCurrentAccountChange }: IdManagerP
                 已开通 {module.label}
               </option>
             ))}
-            <option value={FAPIAO_SHARED_TOOL.key}>可使用 {FAPIAO_SHARED_TOOL.label}</option>
+            <option value={FAPIAO_SHARED_TOOL.key}>已开通 {FAPIAO_SHARED_TOOL.label}</option>
           </select>
         </label>
       </section>
@@ -1666,6 +1666,10 @@ function AccountDetailPanel({
                     {accountStatusLabel(activeAccount.status)}
                   </span>
                 </dd>
+              </div>
+              <div>
+                <dt>密码状态</dt>
+                <dd>{activeAccount.mustChangePassword ? '需用户修改密码' : '可直接登录'}</dd>
               </div>
             </dl>
 

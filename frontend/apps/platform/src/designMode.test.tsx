@@ -41,7 +41,7 @@ describe('Platform Design Mode', () => {
     expect(screen.getByLabelText('FormDesk 已开通')).toBeInTheDocument()
     expect(screen.getByLabelText('Stoka 已开通')).toBeInTheDocument()
     expect(screen.getByLabelText('Seal 已开通')).toBeInTheDocument()
-    expect(screen.getByLabelText('Fapiao 可使用')).toBeInTheDocument()
+    expect(screen.getByLabelText('Fapiao 已开通')).toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('button', { name: '管理所有账号' }))
 

@@ -121,9 +121,9 @@ describe('PassAuth account administration API', () => {
     await operator.get('/api/passauth/accounts').expect(403)
   })
 
-  it('requires temporary-password platform admins to change password before account administration', async () => {
+  it('allows platform admins with a password-change reminder to manage all accounts', async () => {
     await createAccount('admin', { isPlatformAdmin: true })
-    const temporaryAdmin = await repository.createAccount({
+    await repository.createAccount({
       username: 'temporary-admin',
       displayName: '临时管理员',
       passwordHash: hashPassword('temporary-password'),
@@ -131,19 +131,17 @@ describe('PassAuth account administration API', () => {
       isPlatformAdmin: true,
       mustChangePassword: true,
     })
+    const disabledTarget = await createAccount('disabled-target', { status: 'disabled' })
     const app = createApp(repository)
     const admin = request.agent(app)
 
     await login(admin, 'temporary-admin', 'temporary-password')
 
-    await admin.get('/api/passauth/accounts').expect(403)
-    await admin
-      .post('/api/auth/password')
-      .send({ currentPassword: 'temporary-password', newPassword: 'permanent-password' })
-      .expect(200)
-
-    const changedAdmin = repository.getAccountById(temporaryAdmin.id)
-    expect(changedAdmin).toEqual(expect.objectContaining({ mustChangePassword: false }))
+    const response = await admin.get('/api/passauth/accounts').expect(200)
+    expect(response.body.accounts).toEqual(expect.arrayContaining([
+      expect.objectContaining({ username: 'temporary-admin', mustChangePassword: true }),
+      expect.objectContaining({ id: disabledTarget.id, username: 'disabled-target', status: 'disabled' }),
+    ]))
   })
 
   it('returns sanitized module connection diagnostics only to platform admins', async () => {
