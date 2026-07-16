@@ -10,12 +10,9 @@ const NEXT_PATH_BASE_URL = 'https://trada.local'
 const TRADA_PUBLIC_ROOT_WITH_SLASH = `${TRADA_PUBLIC_ROOT_PATH}/`
 const ALLOWED_NEXT_ROOT_PATHS = [TRADA_PUBLIC_ROOT_PATH, TRADA_PUBLIC_ROOT_WITH_SLASH] as const
 const ALLOWED_NEXT_PREFIXES = [
-  withoutTrailingSlash(TRADA_DEPLOY_BASE_PATHS.formdesk),
-  withoutTrailingSlash(TRADA_DEPLOY_BASE_PATHS.stoka),
-  withoutTrailingSlash(TRADA_DEPLOY_BASE_PATHS.seal),
-  withoutTrailingSlash(TRADA_DEPLOY_BASE_PATHS.passauth),
+  ...TRADA_APP_SWITCH_OPTIONS.map((option) => withoutTrailingSlash(option.href)),
   TRADA_ACCOUNT_CENTER_PATH,
-] as const
+]
 
 export type LoginDestinationOption = {
   description: string
@@ -110,9 +107,11 @@ export function safeNextPath(rawNextPath: string | null): string | null {
 
 export function nextPathLabel(nextPath: string): string {
   if (isTradaRootNextPath(nextPath)) return 'Trada 平台'
-  if (pathMatchesPrefix(nextPath, withoutTrailingSlash(TRADA_DEPLOY_BASE_PATHS.formdesk))) return 'FormDesk'
-  if (pathMatchesPrefix(nextPath, withoutTrailingSlash(TRADA_DEPLOY_BASE_PATHS.stoka))) return 'Stoka'
-  if (pathMatchesPrefix(nextPath, withoutTrailingSlash(TRADA_DEPLOY_BASE_PATHS.seal))) return 'Seal'
+  const appDestination = TRADA_APP_SWITCH_OPTIONS.find((option) => (
+    pathMatchesPrefix(nextPath, withoutTrailingSlash(option.href))
+  ))
+
+  if (appDestination) return appDestination.label
   if (isPassAuthNextPath(nextPath)) return 'PassAuth'
 
   return '登录前页面'
@@ -141,6 +140,12 @@ function devModuleOrigin(nextPath: string): string | null {
     return configuredOrigin || (window.location.port === '5173' ? 'http://127.0.0.1:5177' : null)
   }
 
+  if (pathMatchesPrefix(nextPath, withoutTrailingSlash(TRADA_DEPLOY_BASE_PATHS.fapiaorule))) {
+    const configuredOrigin = import.meta.env.VITE_FAPIAORULE_WEB_ORIGIN?.trim().replace(/\/$/, '')
+
+    return configuredOrigin || (window.location.port === '5173' ? 'http://127.0.0.1:5178' : null)
+  }
+
   return null
 }
 
@@ -156,6 +161,7 @@ export function loginDestinationLaunchUrl(nextPath: string): string {
     TRADA_DEPLOY_BASE_PATHS.formdesk,
     TRADA_DEPLOY_BASE_PATHS.stoka,
     TRADA_DEPLOY_BASE_PATHS.seal,
+    TRADA_DEPLOY_BASE_PATHS.fapiaorule,
   ].find((path) => pathMatchesPrefix(targetUrl.pathname, withoutTrailingSlash(path)))
   const normalizedModuleBasePath = withoutTrailingSlash(moduleBasePath ?? '')
   const modulePath = targetUrl.pathname === normalizedModuleBasePath
