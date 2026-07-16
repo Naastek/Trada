@@ -12,11 +12,34 @@ export interface ClassificationResult { source: string; filename: string; catego
 export const REVIEW_DIR = '待人工确认'
 export const UNREADABLE_DIR = '无法读取-待处理'
 export const RESERVED_CATEGORY_NAMES = new Set([REVIEW_DIR, '重复票据-不上传', UNREADABLE_DIR, '报销工作台'])
+export const LEGACY_CATEGORY_MAP = new Map<string, string>([
+  ['差旅费（境内）', '差旅费'],
+  ['接待费', '招待费'],
+  ['培训费', '其他'],
+  ['汽车费用', '车辆费'],
+  ['办公费', '其他'],
+  ['聘请中介机构费用', '其他'],
+  ['市场费用', '其他'],
+  ['团建费用', '团建费'],
+  ['租赁、物业管理及相关费用', '其他'],
+  ['固定资产购买', '固定资产'],
+  ['工资、奖金性支出', '其他'],
+  ['社保、公积金', '其他'],
+  ['税费支出', '其他'],
+])
 /** Keep request-time classification bounded without affecting persisted excerpts. */
 export const MAX_CLASSIFICATION_TEXT_CHARS = 64 * 1024
 const MAX_KEYWORD_OCCURRENCES = 64
 
 function clone<T>(value: T): T { return JSON.parse(JSON.stringify(value)) as T }
+export function legacyCategoryAliases(customCategories: CustomCategory[] = []) {
+  const aliases = new Map(LEGACY_CATEGORY_MAP)
+  for (const category of customCategories) {
+    if (category.original_name && LEGACY_CATEGORY_MAP.has(category.original_name)) aliases.set(category.name, LEGACY_CATEGORY_MAP.get(category.original_name)!)
+  }
+  return aliases
+}
+export function canonicalCategoryName(name: string, aliases: ReadonlyMap<string, string> = LEGACY_CATEGORY_MAP) { return aliases.get(name) ?? name }
 export function builtInItemTypeSet(): ItemType[] { return clone(builtInItemTypes.item_types) as ItemType[] }
 export function builtInRuleSet(): RuleSet { return { ...(clone(builtInRules) as Omit<RuleSet, 'item_types'>), item_types: builtInItemTypeSet() } }
 export function normalizeText(text: string): string { return text.replace(/\s+/g, ' ').trim() }
@@ -49,6 +72,10 @@ export function effectiveRules(customCategories: CustomCategory[]): RuleSet {
   const byName = new Map(rules.categories.map((item) => [item.name, item]))
   const renamedCategories = new Map<string, string>()
   for (const custom of customCategories) {
+    // Overrides of categories from the superseded policy must not reintroduce
+    // those categories after the bundled policy changes. Their item-type
+    // customizations are preserved separately and remapped below.
+    if (custom.original_name && LEGACY_CATEGORY_MAP.has(custom.original_name)) continue
     const original = custom.original_name || custom.name
     const target = byName.get(original)
     const clean: RuleCategory = { name: custom.name, form: custom.form || '费用报销', required_attachments: custom.required_attachments || [], note: custom.note || '' }
@@ -62,14 +89,14 @@ export function effectiveRules(customCategories: CustomCategory[]): RuleSet {
   return rules
 }
 
-export function effectiveItemTypes(customItemTypes: CustomItemType[]): ItemType[] {
+export function effectiveItemTypes(customItemTypes: CustomItemType[], categoryAliases: ReadonlyMap<string, string> = LEGACY_CATEGORY_MAP): ItemType[] {
   const itemTypes = builtInItemTypeSet()
   const byKey = new Map(itemTypes.map((item) => [item.key, item]))
   for (const custom of customItemTypes) {
     const original = custom.original_key || custom.key
     const target = byKey.get(original)
     const contextCategories = custom.context_categories ?? target?.context_categories
-    const clean: ItemType = { key: custom.key, default_category: custom.default_category, context_sensitive: custom.context_sensitive, ...(contextCategories ? { context_categories: contextCategories } : {}), keywords: custom.keywords || [], note: custom.note || '' }
+    const clean: ItemType = { key: custom.key, default_category: canonicalCategoryName(custom.default_category, categoryAliases), context_sensitive: custom.context_sensitive, ...(contextCategories ? { context_categories: contextCategories.map((category) => canonicalCategoryName(category, categoryAliases)) } : {}), keywords: custom.keywords || [], note: custom.note || '' }
     if (target) {
       Object.assign(target, clean)
       if (clean.key !== original) { byKey.delete(original); byKey.set(clean.key, target) }
@@ -134,7 +161,7 @@ export function classify(text: string, filename: string, source: string, rules: 
   const classificationText = text.slice(0, MAX_CLASSIFICATION_TEXT_CHARS)
   const joined = normalizeText(classificationText)
   const result = (category: string, status: string, confidence: string, matched_keywords: string[], candidates: string[], reason: string): ClassificationResult => ({ source, filename, category, status, confidence, matched_keywords, candidates, reason, text_chars: text.length })
-  if (joined.includes('行程单')) return result(REVIEW_DIR, '待确认', '低', ['行程单'], ['差旅费（境内）'], '新制度未规定行程单一律不上传；请确认它是有效航空运输凭证还是仅作佐证')
+  if (joined.includes('行程单')) return result(REVIEW_DIR, '待确认', '低', ['行程单'], ['差旅费'], '新制度未规定行程单一律不上传；请确认它是有效航空运输凭证还是仅作佐证')
   if (!text) return result(UNREADABLE_DIR, '待确认', '无', [], [], '未提取到票面文本（扫描件/OFD 需 OCR 或转换）；文件名线索不足以自动分类')
   const folderNames = sortedFolderNames(userCategoryFolders).filter((name) => !RESERVED_CATEGORY_NAMES.has(name))
   const normalizedJoined = normalizeFolderSignal(joined)

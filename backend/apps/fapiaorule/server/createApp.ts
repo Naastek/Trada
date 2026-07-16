@@ -14,7 +14,7 @@ import { TRADA_INTERNAL_PLATFORM_PATH, tradaAuthRecoveryPath } from '@trada/shar
 import { attachActor, requireActor, type AuthOptions, type AuthenticatedRequest } from './auth.js'
 import { HttpError } from './httpError.js'
 import { extractPdfText, InvalidPdfError, PdfOcrError, type OcrPage } from './pdfTextExtractor.js'
-import { builtInItemTypeSet, builtInRuleSet, classify, REVIEW_DIR, UNREADABLE_DIR, type ClassificationResult } from './ruleEngine.js'
+import { builtInItemTypeSet, builtInRuleSet, classify, LEGACY_CATEGORY_MAP, REVIEW_DIR, UNREADABLE_DIR, type ClassificationResult } from './ruleEngine.js'
 import type { BatchException, BatchItem, BatchItemForExport, Repository, UploadBatchItem } from './repository.js'
 
 export interface CreateAppOptions extends AuthOptions { internalPlatformToken?: string; storageDir?: string; pdfFontPath?: string; removeStoredBatchFiles?: (paths: string[], storageDir: string) => Promise<void>; readPdfFile?: (path: string) => Promise<Buffer>; ocrPage?: OcrPage }
@@ -192,7 +192,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   }
   const userCategoryFolders = () => {
     const baseNames = new Set(builtInRuleSet().categories.map((category) => category.name))
-    return repository.customCategories().filter((category) => !baseNames.has(category.original_name ?? category.name)).map((category) => category.name)
+    return repository.customCategories().filter((category) => !baseNames.has(category.original_name ?? category.name) && !(category.original_name && LEGACY_CATEGORY_MAP.has(category.original_name))).map((category) => category.name)
   }
 
   app.get('/api/rules/state', (request, response) => {

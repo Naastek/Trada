@@ -9,6 +9,31 @@ describe('Fapiao rule repository', () => {
   let directory = ''; let repository: Repository | undefined
   afterEach(async () => { repository?.close(); repository = undefined; if (directory) await rm(directory, { force: true, recursive: true }); directory = '' })
 
+  it('does not reintroduce superseded built-in categories from existing overrides', async () => {
+    directory = await mkdtemp(join(tmpdir(), 'fapiaorule-repository-'))
+    const sqlitePath = join(directory, 'rules.sqlite')
+    repository = createRepository({ sqlitePath })
+    repository.close(); repository = undefined
+
+    const db = new DatabaseSync(sqlitePath)
+    db.prepare('insert into custom_rule_categories (name, original_name, form, keywords_json, required_attachments_json, note, updated_at) values (?, ?, ?, ?, ?, ?, ?)').run('商务接待', '接待费', '费用报销', JSON.stringify(['旧接待关键词']), '[]', '旧制度覆盖', '2026-07-13T00:00:00.000Z')
+    db.prepare('insert into custom_item_types (key, original_key, default_category, keywords_json, context_sensitive, context_categories_json, note, updated_at) values (?, ?, ?, ?, ?, ?, ?, ?)').run('住宿', '住宿', '商务接待', JSON.stringify(['住宿专用关键词']), 1, JSON.stringify(['团建费用']), '用户维护的关键词', '2026-07-13T00:00:00.000Z')
+    db.close()
+
+    repository = createRepository({ sqlitePath })
+    const effective = repository.effectiveRules()
+    expect(effective.categories.map((category) => category.name)).not.toEqual(expect.arrayContaining(['商务接待', '接待费']))
+    expect(effective.item_types).toContainEqual(expect.objectContaining({ key: '住宿', default_category: '招待费', context_categories: ['团建费'], keywords: ['住宿专用关键词'] }))
+    expect(effective.item_types).toContainEqual(expect.objectContaining({ key: '商务接待', default_category: '招待费', keywords: ['旧接待关键词'] }))
+
+    const exported = { categories: repository.customCategories(), item_types: repository.itemTypes() }
+    expect(() => repository?.replaceCustomRules(exported, { authUserId: 'operator-1', displayName: 'Operator' })).not.toThrow()
+    expect(repository.itemTypes()).toEqual(expect.arrayContaining([
+      expect.objectContaining({ key: '住宿', default_category: '招待费', context_categories: ['团建费'] }),
+      expect.objectContaining({ key: '商务接待', default_category: '招待费' }),
+    ]))
+  })
+
   it('adds reimbursement metadata columns to an existing batch item table without losing rows', async () => {
     directory = await mkdtemp(join(tmpdir(), 'fapiaorule-repository-'))
     const sqlitePath = join(directory, 'rules.sqlite')
@@ -61,13 +86,13 @@ describe('Fapiao rule repository', () => {
     const sqlitePath = join(directory, 'rules.sqlite')
     const db = new DatabaseSync(sqlitePath)
     db.exec('create table custom_rule_categories (name text primary key, original_name text, form text not null, keywords_json text not null, required_attachments_json text not null, note text not null, updated_at text not null)')
-    db.prepare('insert into custom_rule_categories (name, original_name, form, keywords_json, required_attachments_json, note, updated_at) values (?, ?, ?, ?, ?, ?, ?)').run('培训费', '培训费', '费用报销', JSON.stringify(['内部培训专用']), '[]', '', '2026-07-13T00:00:00.000Z')
+    db.prepare('insert into custom_rule_categories (name, original_name, form, keywords_json, required_attachments_json, note, updated_at) values (?, ?, ?, ?, ?, ?, ?)').run('快递费', '快递费', '费用报销', JSON.stringify(['内部快递专用']), '[]', '', '2026-07-13T00:00:00.000Z')
     db.close()
 
     repository = createRepository({ sqlitePath })
     const effective = repository.effectiveRules()
-    expect(effective.item_types).toContainEqual(expect.objectContaining({ key: '培训服务', keywords: [] }))
-    expect(effective.item_types).toContainEqual(expect.objectContaining({ key: '培训费', default_category: '培训费', keywords: ['内部培训专用'] }))
+    expect(effective.item_types).toContainEqual(expect.objectContaining({ key: '快递费', keywords: [] }))
+    expect(effective.item_types).toContainEqual(expect.objectContaining({ key: '快递费-迁移关键词', default_category: '快递费', keywords: ['内部快递专用'] }))
   })
 
   it('does not recreate a legacy suppression after the user restores its bundled item type', async () => {
@@ -75,17 +100,17 @@ describe('Fapiao rule repository', () => {
     const sqlitePath = join(directory, 'rules.sqlite')
     const db = new DatabaseSync(sqlitePath)
     db.exec('create table custom_rule_categories (name text primary key, original_name text, form text not null, keywords_json text not null, required_attachments_json text not null, note text not null, updated_at text not null)')
-    db.prepare('insert into custom_rule_categories (name, original_name, form, keywords_json, required_attachments_json, note, updated_at) values (?, ?, ?, ?, ?, ?, ?)').run('培训费', '培训费', '费用报销', JSON.stringify(['内部培训专用']), '[]', '', '2026-07-13T00:00:00.000Z')
+    db.prepare('insert into custom_rule_categories (name, original_name, form, keywords_json, required_attachments_json, note, updated_at) values (?, ?, ?, ?, ?, ?, ?)').run('快递费', '快递费', '费用报销', JSON.stringify(['内部快递专用']), '[]', '', '2026-07-13T00:00:00.000Z')
     db.close()
 
     repository = createRepository({ sqlitePath })
-    repository.resetItemTypeOverride('培训服务', { authUserId: 'operator-1', displayName: 'Operator' })
+    repository.resetItemTypeOverride('快递费', { authUserId: 'operator-1', displayName: 'Operator' })
     repository.close(); repository = undefined
 
     repository = createRepository({ sqlitePath })
-    expect(repository.effectiveItemTypes()).toContainEqual(expect.objectContaining({ key: '培训服务', keywords: expect.arrayContaining(['培训服务']) }))
+    expect(repository.effectiveItemTypes()).toContainEqual(expect.objectContaining({ key: '快递费', keywords: expect.arrayContaining(['快递服务']) }))
     const ledger = new DatabaseSync(sqlitePath)
-    expect(ledger.prepare('select item_type_key from fapiaorule_item_type_suppression_backfills where item_type_key = ?').all('培训服务')).toEqual([{ item_type_key: '培训服务' }])
+    expect(ledger.prepare('select item_type_key from fapiaorule_item_type_suppression_backfills where item_type_key = ?').all('快递费')).toEqual([{ item_type_key: '快递费' }])
     ledger.close()
   })
 
@@ -93,12 +118,12 @@ describe('Fapiao rule repository', () => {
     directory = await mkdtemp(join(tmpdir(), 'fapiaorule-repository-'))
     repository = createRepository({ sqlitePath: join(directory, 'rules.sqlite') })
     repository.replaceCustomRules({
-      categories: [{ name: '培训费', original_name: '培训费', form: '费用报销', keywords: ['内部培训专用'], required_attachments: [] }],
+      categories: [{ name: '快递费', original_name: '快递费', form: '费用报销', keywords: ['内部快递专用'], required_attachments: [] }],
     }, { authUserId: 'operator-1', displayName: 'Operator' })
 
     const effective = repository.effectiveRules()
-    expect(effective.item_types).toContainEqual(expect.objectContaining({ key: '培训服务', keywords: [] }))
-    expect(effective.item_types).toContainEqual(expect.objectContaining({ key: '培训费', default_category: '培训费', keywords: ['内部培训专用'] }))
+    expect(effective.item_types).toContainEqual(expect.objectContaining({ key: '快递费', keywords: [] }))
+    expect(effective.item_types).toContainEqual(expect.objectContaining({ key: '快递费-迁移关键词', default_category: '快递费', keywords: ['内部快递专用'] }))
   })
 
   it('caps cumulative item count and stored bytes for each reimbursement batch', async () => {

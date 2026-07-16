@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
 
 import { HttpError } from './httpError.js'
-import { builtInItemTypeSet, builtInRuleSet, effectiveItemTypes, effectiveRules, RESERVED_CATEGORY_NAMES, REVIEW_DIR, type CustomCategory, type CustomItemType, type RuleSet } from './ruleEngine.js'
+import { builtInItemTypeSet, builtInRuleSet, canonicalCategoryName, effectiveItemTypes, effectiveRules, legacyCategoryAliases, RESERVED_CATEGORY_NAMES, REVIEW_DIR, type CustomCategory, type CustomItemType, type RuleSet } from './ruleEngine.js'
 
 export interface AuditActor { authUserId: string; displayName: string }
 export interface AuditEntry { id: string; actorAuthUserId: string; actorDisplayName: string; action: string; categoryName: string | null; summary: string; createdAt: string }
@@ -88,6 +88,7 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
   db.prepare("update fapiaorule_batches set status = 'draft' where status = 'exporting'").run()
   const readCustom = () => (db.prepare('select * from custom_rule_categories order by rowid').all() as unknown as CustomCategoryRow[]).map(rowToCustom)
   const readItemTypes = () => (db.prepare('select * from custom_item_types order by rowid').all() as unknown as CustomItemTypeRow[]).map(rowToCustomItemType)
+  const readCategoryAliases = () => legacyCategoryAliases(readCustom())
   const writeAudit = (actor: AuditActor, action: string, categoryName: string | null, summary: string) => db.prepare('insert into fapiaorule_audit_logs (id, actor_auth_user_id, actor_display_name, action, category_name, summary, created_at) values (?, ?, ?, ?, ?, ?, ?)').run(randomUUID(), actor.authUserId, actor.displayName, action, categoryName, summary, now())
   const rowToBatch = (row: BatchRow): Batch => ({ ...row })
   const rowToBatchSummary = (row: BatchSummaryRow): BatchSummary => ({ ...row })
@@ -99,7 +100,7 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
   }
   const matchedItemTypeCandidates = (item: BatchItemRow) => {
     const matchedKeys = new Set(stringList(JSON.parse(item.matched_item_type_keys_json)))
-    return effectiveItemTypes(readItemTypes()).filter((itemType) => matchedKeys.has(itemType.key)).map((itemType) => ({ key: itemType.key, default_category: itemType.default_category }))
+    return effectiveItemTypes(readItemTypes(), readCategoryAliases()).filter((itemType) => matchedKeys.has(itemType.key)).map((itemType) => ({ key: itemType.key, default_category: itemType.default_category }))
   }
   const rowToBatchException = (row: BatchExceptionRow, item?: BatchItemRow): BatchException => ({ id: row.id, batch_id: row.batch_id, batch_item_id: row.batch_item_id, reason: row.reason, candidates: stringList(JSON.parse(row.candidates_json)), matched_keywords: stringList(JSON.parse(row.matched_keywords_json)), item_type_candidates: item ? matchedItemTypeCandidates(item) : [], status: row.status, resolved_category: row.resolved_category, apply_as_default: row.apply_as_default === null ? null : Boolean(row.apply_as_default), resolved_by: row.resolved_by, resolved_at: row.resolved_at, created_at: row.created_at })
   const readBatch = (id: string, ownerAuthUserId: string) => db.prepare('select * from fapiaorule_batches where id = ? and owner_auth_user_id = ?').get(id, ownerAuthUserId) as unknown as BatchRow | undefined
@@ -152,6 +153,7 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
     const name = typeof input.name === 'string' ? input.name.trim() : ''
     if (!name || name.length > 60 || forbiddenName.test(name)) throw new HttpError(400, '分类名称不能为空、不能超过 60 字，也不能包含 / \\ :。')
     if (RESERVED_CATEGORY_NAMES.has(name)) throw new HttpError(400, '该名称是程序保留目录名，请使用其他分类名称。')
+    if (!originalInput && canonicalCategoryName(name) !== name) throw new HttpError(400, `“${name}”是已停用的旧制度分类，请使用“${canonicalCategoryName(name)}”。`)
     const original = originalInput || name
     const currentEffective = effectiveRules(existing).categories.map((category) => category.name)
     if (currentEffective.includes(name) && name !== original) throw new HttpError(400, '分类名称已存在。')
@@ -161,7 +163,7 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
     return { original_name: base || originalInput ? original : name, name, form, required_attachments: required, note: typeof input.note === 'string' ? input.note.trim() : '' }
   }
 
-  function validateItemType(input: unknown, existing: CustomItemType[], categoryNames = new Set(effectiveRules(readCustom()).categories.map((category) => category.name)), allowBundledSuppression = false): CustomItemType {
+  function validateItemType(input: unknown, existing: CustomItemType[], categoryNames = new Set(effectiveRules(readCustom()).categories.map((category) => category.name)), allowBundledSuppression = false, categoryAliases = readCategoryAliases()): CustomItemType {
     if (!plainObject(input)) throw new HttpError(400, '开票项目数据无效')
     const originalInput = typeof input.original_key === 'string' ? input.original_key.trim() : ''
     const key = typeof input.key === 'string' ? input.key.trim() : ''
@@ -169,19 +171,19 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
     if (!key || key.length > 60 || (forbiddenName.test(key) && !unchangedBundledKey)) throw new HttpError(400, '开票项目名称不能为空、不能超过 60 字，也不能包含 / \\ :。')
     if (originalInput && baseItemTypeByKey.has(originalInput) && key !== originalInput) throw new HttpError(400, '公司制度基础开票项目不能改名；可以修改关键词或新建自定义开票项目。')
     const original = originalInput || key
-    const currentEffective = effectiveItemTypes(existing).map((itemType) => itemType.key)
+    const currentEffective = effectiveItemTypes(existing, categoryAliases).map((itemType) => itemType.key)
     if (currentEffective.includes(key) && key !== original) throw new HttpError(400, '开票项目名称已存在。')
-    const defaultCategory = typeof input.default_category === 'string' ? input.default_category.trim() : ''
+    const defaultCategory = typeof input.default_category === 'string' ? canonicalCategoryName(input.default_category.trim(), categoryAliases) : ''
     if (!defaultCategory) throw new HttpError(400, '默认分类必须是当前有效费用类别。')
     const keywords = stableKeywords(input.keywords)
     if (!keywords.length && !(allowBundledSuppression && baseItemTypeByKey.has(original))) throw new HttpError(400, '请至少填写一个开票项目关键词。')
     if (input.context_sensitive !== undefined && typeof input.context_sensitive !== 'boolean') throw new HttpError(400, 'context_sensitive 必须是布尔值。')
     const existingEntry = existing.find((entry) => entry.key === original || (entry.original_key || entry.key) === original)
-    const fallbackContexts = baseItemTypeByKey.get(original)?.context_categories ?? existingEntry?.context_categories ?? []
+    const fallbackContexts = (baseItemTypeByKey.get(original)?.context_categories ?? existingEntry?.context_categories ?? []).map((category) => canonicalCategoryName(category, categoryAliases))
     if (input.context_categories !== undefined && (!Array.isArray(input.context_categories) || !input.context_categories.every((category) => typeof category === 'string'))) throw new HttpError(400, 'context_categories 必须是费用类别名称数组。')
     const contextCategories = input.context_categories === undefined
       ? fallbackContexts
-      : [...new Set((input.context_categories as string[]).map((category) => category.trim()).filter(Boolean))]
+      : [...new Set((input.context_categories as string[]).map((category) => canonicalCategoryName(category.trim(), categoryAliases)).filter(Boolean))]
     if (contextCategories.some((category) => !categoryNames.has(category))) throw new HttpError(400, 'context_categories 只能包含当前有效费用类别。')
     return { original_key: baseItemTypeByKey.has(original) || originalInput ? original : key, key, default_category: defaultCategory, keywords, context_sensitive: typeof input.context_sensitive === 'boolean' ? input.context_sensitive : false, context_categories: contextCategories, note: typeof input.note === 'string' ? input.note.trim() : '' }
   }
@@ -194,7 +196,7 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
     db.prepare('insert into custom_item_types (key, original_key, default_category, keywords_json, context_sensitive, context_categories_json, note, updated_at) values (?, ?, ?, ?, ?, ?, ?, ?)').run(entry.key, entry.original_key ?? null, entry.default_category, JSON.stringify(entry.keywords), Number(entry.context_sensitive), JSON.stringify(entry.context_categories ?? []), entry.note ?? '', now())
   }
   function itemTypeMoveEntry(key: string, defaultCategory: string, current = readItemTypes(), contextCategories?: string[]): CustomItemType {
-    const existing = effectiveItemTypes(current).find((itemType) => itemType.key === key)
+    const existing = effectiveItemTypes(current, readCategoryAliases()).find((itemType) => itemType.key === key)
     if (!existing) throw new HttpError(404, '未找到该开票项目。')
     const custom = current.find((itemType) => itemType.key === key || (itemType.original_key || itemType.key) === key)
     return { ...(custom?.original_key ? { original_key: custom.original_key } : baseItemTypeByKey.has(key) ? { original_key: key } : {}), key: existing.key, default_category: defaultCategory, keywords: existing.keywords, context_sensitive: existing.context_sensitive, context_categories: contextCategories ?? existing.context_categories ?? [], note: existing.note || '' }
@@ -261,12 +263,13 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
     itemTypes: readItemTypes,
     effectiveRules() {
       const customCategories = readCustom()
-      const renamedCategories = new Map(customCategories.filter((category) => Boolean(category.original_name)).map((category) => [category.original_name!, category.name]))
+      const categoryAliases = legacyCategoryAliases(customCategories)
+      const renamedCategories = new Map(customCategories.filter((category) => Boolean(category.original_name && baseByName.has(category.original_name))).map((category) => [category.original_name!, category.name]))
       const rules = effectiveRules(customCategories)
-      rules.item_types = effectiveItemTypes(readItemTypes()).map((itemType) => ({ ...itemType, default_category: renamedCategories.get(itemType.default_category) ?? itemType.default_category, ...(itemType.context_categories ? { context_categories: itemType.context_categories.map((category) => renamedCategories.get(category) ?? category) } : {}) }))
+      rules.item_types = effectiveItemTypes(readItemTypes(), categoryAliases).map((itemType) => ({ ...itemType, default_category: renamedCategories.get(itemType.default_category) ?? itemType.default_category, ...(itemType.context_categories ? { context_categories: itemType.context_categories.map((category) => renamedCategories.get(category) ?? category) } : {}) }))
       return rules
     },
-    effectiveItemTypes() { return effectiveItemTypes(readItemTypes()) },
+    effectiveItemTypes() { return effectiveItemTypes(readItemTypes(), readCategoryAliases()) },
     saveCategory(input, actor) {
       const current = readCustom()
       const entry = validateCategory(input, current)
@@ -281,7 +284,7 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
         else if (currentRow) delete savedEntry.original_name
         if (savedEntry.original_name && baseByName.has(savedEntry.original_name)) savedEntry.required_attachments = baseByName.get(savedEntry.original_name)?.required_attachments ?? savedEntry.required_attachments
         const currentItemTypes = readItemTypes()
-        const renamedItemTypes = oldName === entry.name ? [] : effectiveItemTypes(currentItemTypes).filter((itemType) => itemType.default_category === oldName || itemType.context_categories?.includes(oldName))
+        const renamedItemTypes = oldName === entry.name ? [] : effectiveItemTypes(currentItemTypes, readCategoryAliases()).filter((itemType) => itemType.default_category === oldName || itemType.context_categories?.includes(oldName))
         db.prepare('delete from custom_rule_categories where name = ? or original_name = ?').run(oldName, matchKey)
         db.prepare('insert into custom_rule_categories (name, original_name, form, keywords_json, required_attachments_json, note, updated_at) values (?, ?, ?, ?, ?, ?, ?)').run(savedEntry.name, savedEntry.original_name ?? null, savedEntry.form, '[]', JSON.stringify(savedEntry.required_attachments), savedEntry.note ?? '', now())
         for (const itemType of renamedItemTypes) insertItemType(itemTypeMoveEntry(itemType.key, itemType.default_category === oldName ? entry.name : itemType.default_category, currentItemTypes, itemType.context_categories?.map((category) => category === oldName ? entry.name : category)))
@@ -294,7 +297,7 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
       if (baseByName.has(name)) throw new HttpError(400, '公司制度基础分类不能删除。')
       db.exec('begin immediate')
       try {
-        const itemTypes = effectiveItemTypes(readItemTypes())
+        const itemTypes = effectiveItemTypes(readItemTypes(), readCategoryAliases())
         const defaultCount = itemTypes.filter((itemType) => itemType.default_category === name).length
         if (defaultCount) throw new HttpError(400, `该分类下还有 ${defaultCount} 个开票项目，请先将它们拖到其他分类后再删除。`)
         const contextCount = itemTypes.filter((itemType) => itemType.context_categories?.includes(name)).length
@@ -312,7 +315,7 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
         const originalName = baseByName.has(name) ? name : currentRow?.original_name
         if (!originalName || !baseByName.has(originalName)) throw new HttpError(400, '只能恢复公司制度基础分类。')
         const currentItemTypes = readItemTypes()
-        const renamedItemTypes = currentRow && currentRow.name !== originalName ? effectiveItemTypes(currentItemTypes).filter((itemType) => itemType.default_category === currentRow.name || itemType.context_categories?.includes(currentRow.name)) : []
+        const renamedItemTypes = currentRow && currentRow.name !== originalName ? effectiveItemTypes(currentItemTypes, readCategoryAliases()).filter((itemType) => itemType.default_category === currentRow.name || itemType.context_categories?.includes(currentRow.name)) : []
         const result = db.prepare('delete from custom_rule_categories where original_name = ?').run(originalName)
         if (!result.changes) throw new HttpError(400, '该制度基础分类没有可恢复的覆盖。')
         for (const itemType of renamedItemTypes) insertItemType(itemTypeMoveEntry(itemType.key, itemType.default_category === currentRow?.name ? originalName : itemType.default_category, currentItemTypes, itemType.context_categories?.map((category) => category === currentRow?.name ? originalName : category)))
@@ -331,8 +334,9 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
       const names = entries.map((entry) => entry.name)
       if (new Set(names).size !== names.length) throw new HttpError(400, '分类名称已存在。')
       const categoryNames = new Set(effectiveRules(entries).categories.map((category) => category.name))
+      const categoryAliases = legacyCategoryAliases(entries)
       const itemTypes: CustomItemType[] = []
-      for (const item of input.item_types ?? []) itemTypes.push(validateItemType(item, itemTypes, categoryNames, true))
+      for (const item of input.item_types ?? []) itemTypes.push(validateItemType(item, itemTypes, categoryNames, true, categoryAliases))
       const suppressionBackfills: Array<{ itemTypeKey: string; categoryName: string }> = []
       for (const [index, category] of entries.entries()) {
         const source = input.categories[index]
@@ -364,7 +368,7 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
       }
       const keys = itemTypes.map((entry) => entry.key)
       if (new Set(keys).size !== keys.length) throw new HttpError(400, '开票项目名称已存在。')
-      const orphaned = effectiveItemTypes(itemTypes).filter((itemType) => !categoryNames.has(itemType.default_category))
+      const orphaned = effectiveItemTypes(itemTypes, categoryAliases).filter((itemType) => !categoryNames.has(itemType.default_category))
       if (orphaned.length) throw new HttpError(400, `导入后以下开票项目没有有效默认分类：${orphaned.map((itemType) => `${itemType.key}（${itemType.default_category}）`).join('、')}`)
       db.exec('begin immediate')
       try {
