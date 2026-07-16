@@ -33,8 +33,31 @@ function meaningfulCharacterCount(text: string) {
   return (text.match(/[\p{Script=Han}\p{L}\p{N}]/gu) ?? []).length
 }
 
+function hasInvoiceItemDetail(text: string) {
+  if (/\*[^*\r\n]{2,}\*/u.test(text)) return true
+  const lines = text.split(/\r?\n/u)
+  const headerNoise = /(?:项目名称|规\s*格\s*型\s*号|单\s*位|数\s*量|单\s*价|金\s*额|税\s*率|征收率|税\s*额)/gu
+  const stop = /(?:发票号码|开票日期|购买方|销售方|统一社会信用代码|合\s*计|价税合计)/u
+  for (let index = 0; index < lines.length; index += 1) {
+    const headerAt = lines[index]!.indexOf('项目名称')
+    if (headerAt < 0) continue
+    for (let offset = 0; offset <= 3 && index + offset < lines.length; offset += 1) {
+      const line = offset === 0 ? lines[index]!.slice(headerAt) : lines[index + offset]!
+      if (offset > 0 && stop.test(line)) break
+      const detail = line.replace(headerNoise, '').replace(/[^\p{Script=Han}\p{L}\p{N}]+/gu, '')
+      if (detail.length >= 2) return true
+    }
+  }
+  return false
+}
+
 export function hasUsablePdfText(text: string) {
-  const signalCount = INVOICE_TEXT_SIGNALS.filter((signal) => text.includes(signal)).length
+  const normalized = text.normalize('NFKC')
+  const signalCount = INVOICE_TEXT_SIGNALS.filter((signal) => normalized.includes(signal)).length
+  // Some electronic invoices expose the table headers through their text layer
+  // while painting the actual item rows separately. Treat that header-only layer
+  // as incomplete so OCR can recover the visible service name and amount.
+  if (normalized.includes('项目名称') && !hasInvoiceItemDetail(normalized)) return false
   return meaningfulCharacterCount(text) >= 80 || (meaningfulCharacterCount(text) >= 12 && signalCount >= 2)
 }
 
@@ -65,8 +88,8 @@ const { parentPort, workerData } = require('node:worker_threads')
 ;(async () => {
   let parser
   try {
-    const { PDFParse } = await import('pdf-parse')
     const data = Buffer.from(workerData.data)
+    const { PDFParse } = await import('pdf-parse')
     if (workerData.action === 'text') {
       try {
         const { PDFDocument } = await import('pdf-lib')
@@ -92,9 +115,73 @@ const { parentPort, workerData } = require('node:worker_threads')
 })()
 `
 
-function runPdfWorker<T>(data: Buffer, workerData: Record<string, unknown>, timeoutMs: number): Promise<T> {
+const PDF_OVERLAY_WORKER_SOURCE = String.raw`
+const { parentPort, workerData } = require('node:worker_threads')
+const LIMITS = { pages: 20, streams: 200, decodedBytes: 8 * 1024 * 1024, textChars: 128 * 1024 }
+function literalBytes(value) {
+  const bytes = []
+  for (let index = 0; index < value.length; index += 1) {
+    const current = value.charCodeAt(index)
+    if (current !== 0x5c) { bytes.push(current & 0xff); continue }
+    const next = value[index + 1]
+    if (next === undefined) break
+    if (/[0-7]/u.test(next)) { const octal = value.slice(index + 1).match(/^[0-7]{1,3}/u)?.[0] ?? ''; bytes.push(Number.parseInt(octal, 8)); index += octal.length; continue }
+    const escaped = new Map([['n', 0x0a], ['r', 0x0d], ['t', 0x09], ['b', 0x08], ['f', 0x0c]])
+    if (next === '\r' || next === '\n') { if (next === '\r' && value[index + 2] === '\n') index += 1; index += 1; continue }
+    bytes.push(escaped.get(next) ?? next.charCodeAt(0)); index += 1
+  }
+  return Buffer.from(bytes)
+}
+function directUtf16Be(bytes) {
+  if (bytes.length < 2 || bytes.length % 2 !== 0) return ''
+  const codeUnits = []; let wideEvidence = 0
+  for (let index = 0; index < bytes.length; index += 2) { const high = bytes[index]; if (high === 0 || high >= 0x2e) wideEvidence += 1; codeUnits.push((high << 8) | bytes[index + 1]) }
+  if (wideEvidence < Math.ceil(codeUnits.length * 0.6)) return ''
+  let decoded = ''
+  for (let index = 0; index < codeUnits.length; index += 8_192) decoded += String.fromCharCode(...codeUnits.slice(index, index + 8_192))
+  decoded = decoded.replace(/^\uFEFF/u, '').trim()
+  const hasNullHighByte = codeUnits.some((_codeUnit, index) => bytes[index * 2] === 0)
+  const significant = decoded.match(/[\u3400-\u9fff\p{L}\p{N}]/gu)?.length ?? 0
+  const commonHan = decoded.match(/[\u4e00-\u9fff]/gu)?.length ?? 0
+  if (!hasNullHighByte && commonHan < Math.ceil(significant * 0.8)) return ''
+  const meaningful = decoded.match(/[\p{Script=Han}\p{L}\p{N}¥￥*]/gu)?.length ?? 0
+  return meaningful >= Math.max(1, Math.ceil(decoded.length * 0.5)) ? decoded : ''
+}
+;(async () => {
+  try {
+    const pdfLib = await import('pdf-lib')
+    const document = await pdfLib.PDFDocument.load(Buffer.from(workerData.data))
+    const recovered = []; let recoveredChars = 0; let decodedBytes = 0; let streamCount = 0
+    outer: for (const page of document.getPages().slice(0, LIMITS.pages)) {
+      const contents = page.node.Contents()
+      const entries = contents instanceof pdfLib.PDFArray ? Array.from({ length: contents.size() }, (_, index) => contents.get(index)) : contents ? [contents] : []
+      for (const entry of entries) {
+        if (streamCount >= LIMITS.streams) break outer
+        streamCount += 1
+        const stream = document.context.lookup(entry)
+        if (!(stream instanceof pdfLib.PDFRawStream)) continue
+        const remainingDecoded = LIMITS.decodedBytes - decodedBytes
+        if (remainingDecoded <= 0) break outer
+        const decodedStream = Buffer.from(pdfLib.decodePDFRawStream(stream).getBytes(remainingDecoded + 1))
+        if (decodedStream.length > remainingDecoded) break outer
+        decodedBytes += decodedStream.length
+        for (const match of decodedStream.toString('latin1').matchAll(/\(((?:\\[\s\S]|[^\\()])*)\)\s*Tj\b/gu)) {
+          const decoded = directUtf16Be(literalBytes(match[1] ?? '').subarray(0, Math.max(0, (LIMITS.textChars - recoveredChars) * 2)))
+          if (decoded) { recovered.push(decoded); recoveredChars += decoded.length }
+          if (recoveredChars >= LIMITS.textChars) break outer
+        }
+      }
+    }
+    parentPort.postMessage({ ok: true, result: { text: [...new Set(recovered)].join('\n').slice(0, LIMITS.textChars) } })
+  } catch (error) {
+    parentPort.postMessage({ ok: false, message: error instanceof Error ? error.message : 'PDF overlay processing failed' })
+  } finally { parentPort.close() }
+})()
+`
+
+function runPdfWorker<T>(data: Buffer, workerData: Record<string, unknown>, timeoutMs: number, source = PDF_WORKER_SOURCE): Promise<T> {
   return new Promise<T>((resolve, reject) => {
-    const worker = new NodeWorker(PDF_WORKER_SOURCE, { eval: true, workerData: { ...workerData, data } })
+    const worker = new NodeWorker(source, { eval: true, workerData: { ...workerData, data }, ...(source === PDF_OVERLAY_WORKER_SOURCE ? { resourceLimits: { maxOldGenerationSizeMb: 128, maxYoungGenerationSizeMb: 32 } } : {}) })
     let settled = false
     const finish = (error?: Error, result?: T) => {
       if (settled) return
@@ -117,6 +204,11 @@ function extractEmbeddedText(data: Buffer, filename: string) {
 async function renderPdfPage(data: Buffer, pageNumber: number) {
   const rendered = await runPdfWorker<{ image: Uint8Array }>(data, { action: 'render', pageNumber }, PDF_RENDER_TIMEOUT_MS)
   return Buffer.from(rendered.image)
+}
+
+/** Recover direct UTF-16BE text from overlay streams that PDF.js may skip. */
+export async function extractDirectUnicodeOverlayText(data: Buffer) {
+  return (await runPdfWorker<{ text: string }>(data, { action: 'overlay' }, PDF_TEXT_TIMEOUT_MS, PDF_OVERLAY_WORKER_SOURCE)).text
 }
 
 function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
@@ -182,12 +274,16 @@ export async function extractPdfText(input: Buffer | string, ocrPage: OcrPage = 
       const data = typeof input === 'string' ? await readFile(input) : input
       const { text: embedded, pagesTotal } = await extractEmbeddedText(data, filename)
       if (hasUsablePdfText(embedded)) return { text: embedded, method: 'pdf_text', pagesProcessed: pagesTotal, pagesTotal, truncated: false }
+      const embeddedSignalCount = INVOICE_TEXT_SIGNALS.filter((signal) => embedded.includes(signal)).length
+      const recoveredOverlay = embeddedSignalCount >= 2 ? await extractDirectUnicodeOverlayText(data) : ''
+      const embeddedWithOverlay = [embedded, recoveredOverlay].filter(Boolean).join('\n')
+      if (hasUsablePdfText(embeddedWithOverlay)) return { text: embeddedWithOverlay, method: 'pdf_text', pagesProcessed: pagesTotal, pagesTotal, truncated: false }
 
       const ocr = await extractWithOcr(data, pagesTotal, ocrPage)
-      const text = [embedded, ocr.text].filter(Boolean).join('\n')
+      const text = [embeddedWithOverlay, ocr.text].filter(Boolean).join('\n')
       return {
         text,
-        method: ocr.text ? 'ocr' : embedded ? 'pdf_text' : 'none',
+        method: ocr.text ? 'ocr' : embeddedWithOverlay ? 'pdf_text' : 'none',
         pagesProcessed: ocr.pagesProcessed,
         pagesTotal,
         truncated: pagesTotal > ocr.pagesProcessed,

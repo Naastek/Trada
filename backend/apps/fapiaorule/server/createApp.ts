@@ -136,8 +136,10 @@ export function createBatchUpload(storageDir: string, maxTotalBytes = MAX_REQUES
 export function extractInvoiceAmountCents(text: string): number | null {
   const normalized = text.replace(/[,，]/g, '').replace(/\s+/g, ' ')
   const patterns = [
-    /(?:价税合计|小写|合计金额|合\s*计)[^\d]{0,24}(?:[¥￥]\s*)?(\d+(?:\.\d{1,2})?)/giu,
-    /(?:金额|总额)[^\d]{0,16}(?:[¥￥]\s*)?(\d+(?:\.\d{1,2})?)/giu,
+    /(?:价税合计|小写|合计金额|合\s*计|总额)[^\d¥￥]{0,24}[¥￥]\s*(\d+(?:\.\d{1,2})?)/giu,
+    /(?:价税合计|小写|合计金额|合\s*计|总额)[^\d]{0,24}(\d+\.\d{1,2})/giu,
+    /金额[^\d¥￥]{0,16}[¥￥]\s*(\d+(?:\.\d{1,2})?)/giu,
+    /金额[^\d]{0,16}(\d+\.\d{1,2})/giu,
     /[¥￥]\s*(\d+(?:\.\d{1,2})?)/gu,
   ]
   for (const pattern of patterns) {

@@ -43,9 +43,26 @@ describe('Fapiao API', () => {
     document.addPage().drawText(text, { x: 30, y: 700, font })
     return Buffer.from(await document.save())
   }
+  async function directOverlayPdf(text: string) {
+    const document = await PDFDocument.create()
+    document.registerFontkit(fontkit)
+    const page = document.addPage()
+    const font = await document.embedFont(await readFile(join(import.meta.dirname, 'assets/NotoSansCJKsc-Regular.otf')), { subset: true })
+    page.drawText('电子发票 项目名称 规格型号 单位 数量 单价 金额 税率/征收率 税额', { x: 30, y: 700, font })
+    const utf16 = Buffer.alloc(text.length * 2)
+    Array.from(text).forEach((character, index) => utf16.writeUInt16BE(character.charCodeAt(0), index * 2))
+    const stream = document.context.flateStream(Buffer.concat([Buffer.from('BT ('), utf16, Buffer.from(') Tj ET')]))
+    page.node.addContentStream(document.context.register(stream))
+    return Buffer.from(await document.save())
+  }
 
   it('extracts the payable amount from common invoice text', () => {
     expect(extractInvoiceAmountCents('金额 99.00 税额 5.00 价税合计（小写）￥104.00')).toBe(10400)
+    expect(extractInvoiceAmountCents('价税合计（小写）￥104.00 项目金额￥99.00 税额￥5.00')).toBe(10400)
+    expect(extractInvoiceAmountCents('价税合计 702.00 税额 ￥39.74')).toBe(70200)
+    expect(extractInvoiceAmountCents('总额 702.00 税额 ￥39.74')).toBe(70200)
+    expect(extractInvoiceAmountCents('金额 702.00 税额 ￥39.74')).toBe(70200)
+    expect(extractInvoiceAmountCents('金额 税率 发票号码 91310112\n¥662.26\n¥39.74\n¥ 702.00\n662.26\n39.74')).toBe(70200)
     expect(extractInvoiceAmountCents('总额: 1,234.56')).toBe(123456)
     expect(extractInvoiceAmountCents('没有金额字段')).toBeNull()
   })
@@ -175,7 +192,12 @@ describe('Fapiao API', () => {
   })
 
   it('tests rules from PDF contents instead of trusting the uploaded filename', async () => {
-    const api = request(app())
+    const ocrPage = vi.fn(async () => 'OCR should not run')
+    const api = request(createApp(repository, {
+      storageDir: join(directory, 'uploads'),
+      authOverride: { authUserId: 'a-1', username: 'operator', displayName: 'Operator', isPlatformAdmin: false },
+      ocrPage,
+    }))
     const tested = await api.post('/api/rules/test')
       .attach('file', await chinesePdf('电子发票 项目名称 餐饮服务'), '乱码_9f0a7b.pdf')
       .expect(200)
@@ -184,7 +206,56 @@ describe('Fapiao API', () => {
       extraction: { method: 'pdf_text' },
       result: { category: '招待费', matched_keywords: ['餐饮服务'] },
     })
+    expect(ocrPage).not.toHaveBeenCalled()
     expect(tested.body.extracted_text_preview).toContain('餐饮服务')
+  })
+
+  it('classifies invoice item text recovered from a direct Unicode overlay', async () => {
+    const ocrPage = vi.fn(async () => 'OCR should not run')
+    const overlayApp = createApp(repository, {
+      storageDir: join(directory, 'uploads'),
+      authOverride: { authUserId: 'a-1', username: 'operator', displayName: 'Operator', isPlatformAdmin: false },
+      ocrPage,
+    })
+    const tested = await request(overlayApp).post('/api/rules/test')
+      .attach('file', await directOverlayPdf('电子发票 项目名称 *餐饮服务*餐费 662.26 价税合计 ￥702.00'), '覆盖流发票.pdf')
+      .expect(200)
+
+    expect(ocrPage).not.toHaveBeenCalled()
+    expect(tested.body).toMatchObject({
+      extraction: { method: 'pdf_text' },
+      result: { category: '招待费', matched_keywords: expect.arrayContaining(['餐饮服务']) },
+    })
+  })
+
+  it('falls back to OCR when embedded invoice text contains headers but loses the item row', async () => {
+    const ocrPage = vi.fn(async () => '项目名称 *餐饮服务*餐费 662.26 价税合计 ￥702.00')
+    const ocrApp = createApp(repository, {
+      storageDir: join(directory, 'uploads'),
+      authOverride: { authUserId: 'a-1', username: 'operator', displayName: 'Operator', isPlatformAdmin: false },
+      ocrPage,
+    })
+    const headerOnly = [
+      '电子发票（普通发票）',
+      '项目名称 规格型号 单位 数量 单价 金额 税率/征收率 税额',
+      '发票号码：',
+      '开票日期：',
+      '购买方 统一社会信用代码/纳税人识别号：',
+      '销售方 统一社会信用代码/纳税人识别号：',
+      '合计',
+      '价税合计（大写）（小写）',
+      '开票人：',
+    ].join('\n')
+
+    const tested = await request(ocrApp).post('/api/rules/test')
+      .attach('file', await chinesePdf(headerOnly), '明细文本丢失.pdf')
+      .expect(200)
+
+    expect(ocrPage).toHaveBeenCalledOnce()
+    expect(tested.body).toMatchObject({
+      extraction: { method: 'ocr' },
+      result: { category: '招待费', matched_keywords: expect.arrayContaining(['餐饮服务']) },
+    })
   })
 
   it('falls back to OCR for an image-only PDF in both rule testing and batch upload', async () => {
