@@ -89,7 +89,7 @@ Fapiao 不创建模块 profile 或业务角色；它自己的 SQLite 仅保存�
 
 ## 共享工具：仅会话访问
 
-Fapiao 属于共享工具而非模块授权应用：所有 `active` PassAuth 账号自动视为已开通；它不读取或写入 `module_grants`，不需要本地 profile 或业务角色。账号中心展示的 Fapiao 状态只表达 App 开通关系，不把密码策略混入开通状态，也不提供单独授权开关。用户实际进入 Fapiao 时仍需持有有效共享会话；禁用账号和失效会话必须被拒绝。`mustChangePassword=true` 只表示账号仍需更新密码，不阻止登录、模块访问、共享工具访问或平台管理员管理账号。账号中心应把“App 已开通”和“需用户修改密码”分开展示。
+Fapiao 属于共享工具而非模块授权应用：所有 `active` PassAuth 账号自动视为已开通；它不读取或写入 `module_grants`，不需要本地 profile 或业务角色。账号中心展示的 Fapiao 状态只表达 App 开通关系，不把密码策略混入开通状态，也不提供单独授权开关。用户实际进入 Fapiao 时仍需持有有效共享会话并完成强制改密；禁用账号、失效会话和 `mustChangePassword=true` 的会话必须被拒绝。账号中心应把“App 已开通”和“需用户修改密码”分开展示。
 
 模块和共享工具都通过仅限受信内网调用的 PassAuth `/internal/passauth/session-identity` 校验会话身份。该端点返回最小身份（包括 `authUserId`、展示名和账号活动状态），不返回业务权限、模块 grant 或 session token；调用方必须独立执行自身的业务边界校验。Fapiao 只接受该端点确认的有效活动会话。
 
@@ -98,7 +98,7 @@ Fapiao 属于共享工具而非模块授权应用：所有 `active` PassAuth 账
 模块访问授权只表示 PassAuth 共享开关已经打开，不等于用户一定能进入模块。模块能否进入必须同时满足：
 
 - 共享账号必须是 `active`。
-- `mustChangePassword=true` 只作为密码更新提醒，不改变共享会话、模块 grant 或管理员权限；账号可以先使用已开通 App，再自行更新密码。
+- 使用临时密码且 `mustChangePassword=true` 的共享账号必须先在 PassAuth 完成改密；内部模块授权接口在普通访问和权限调试两条分支都必须拒绝当前会话，不能只依赖前端强制改密页面。
 - PassAuth 对应模块 grant 必须 enabled。
 - 模块本地 profile 必须存在，并关联同一个 `auth_user_id`。
 - 模块本地 profile 必须满足本模块状态要求，例如 Stoka 本地账号必须是 `active`。

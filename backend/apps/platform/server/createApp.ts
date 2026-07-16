@@ -251,6 +251,10 @@ function requirePlatformAdmin(request: AuthenticatedRequest) {
     throw new HttpError(403, '仅 PassAuth 管理员可管理模块授权')
   }
 
+  if (account.mustChangePassword) {
+    throw new HttpError(403, '请先修改临时密码')
+  }
+
   return account
 }
 
@@ -1347,6 +1351,9 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
     if (!account.isPlatformAdmin) {
       throw new HttpError(403, '管理员权限已发生变化，请刷新后重试')
     }
+    if (account.mustChangePassword) {
+      throw new HttpError(403, '请先修改临时密码')
+    }
     return account
   }
 
@@ -2341,6 +2348,9 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
   app.get('/internal/passauth/module-access/:moduleKey', (request, response) => {
     const moduleKey = moduleKeyFromParam(request.params.moduleKey)
     const account = requireAccount(request as AuthenticatedRequest)
+    if (account.mustChangePassword) {
+      throw new HttpError(403, '请先修改临时密码')
+    }
     const debugToken = parseCookies(request.headers.cookie)[permissionDebugCookieName(moduleKey)] ?? ''
     const debugSession = repository.getPermissionDebugSessionByToken(debugToken, moduleKey)
 
@@ -2405,6 +2415,9 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
   app.get('/internal/passauth/session-identity', (request, response) => {
     requireInternalToken(request, internalToken)
     const account = requireAccount(request as AuthenticatedRequest)
+    if (account.mustChangePassword) {
+      throw new HttpError(403, '请先修改临时密码')
+    }
     response.json({
       identity: {
         authUserId: account.id,
