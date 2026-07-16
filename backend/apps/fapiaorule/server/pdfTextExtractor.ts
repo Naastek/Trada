@@ -1,10 +1,12 @@
 import { createRequire } from 'node:module'
 import { readFile } from 'node:fs/promises'
 import { Worker as NodeWorker } from 'node:worker_threads'
+import sharp from 'sharp'
 import { createWorker, type Worker as TesseractWorker } from 'tesseract.js'
 
 export type PdfTextMethod = 'pdf_text' | 'ocr' | 'none'
 export interface PdfTextExtraction { text: string; method: PdfTextMethod; pagesProcessed: number; pagesTotal: number; truncated: boolean }
+export interface ImageTextExtraction { text: string; method: 'ocr' | 'none'; pagesProcessed: number; pagesTotal: number; truncated: false }
 export type OcrPage = (image: Buffer) => Promise<string>
 
 export class PdfOcrError extends Error {
@@ -195,4 +197,48 @@ export async function extractPdfText(input: Buffer | string, ocrPage: OcrPage = 
       return { text: '', method: 'none', pagesProcessed: 0, pagesTotal: 0, truncated: false }
     }
   })
+}
+
+export async function extractImageText(input: Buffer | string, ocrPage: OcrPage = recognizeChineseInvoicePage): Promise<ImageTextExtraction> {
+  return queueExtractionJob(async () => {
+    const data = typeof input === 'string' ? await readFile(input) : input
+    try {
+      const variants = await preprocessInvoiceImage(data)
+      const pageTexts: string[] = []
+      // The shared Tesseract worker accepts one recognition request at a time.
+      for (const image of variants) pageTexts.push(await ocrPage(image))
+      const text = normalizeOcrText(pageTexts.join('\n'))
+      return { text, method: text ? 'ocr' : 'none', pagesProcessed: 1, pagesTotal: 1, truncated: false }
+    } catch (error) {
+      await resetWorker()
+      if (error instanceof PdfOcrError) throw error
+      throw new PdfOcrError('图片 OCR 服务暂时不可用，请稍后重试。')
+    }
+  })
+}
+
+async function preprocessInvoiceImage(data: Buffer): Promise<Buffer[]> {
+  const normalized = sharp(data, { limitInputPixels: 40_000_000 }).rotate().removeAlpha().resize({ width: 1600, height: 2200, fit: 'inside', withoutEnlargement: true })
+  const { data: pixels, info } = await normalized.clone().raw().toBuffer({ resolveWithObject: true })
+  const columns = Array<number>(info.width).fill(0)
+  const rows = Array<number>(info.height).fill(0)
+  for (let y = 0; y < info.height; y += 1) {
+    for (let x = 0; x < info.width; x += 1) {
+      const offset = (y * info.width + x) * info.channels
+      const red = pixels[offset] ?? 0; const green = pixels[offset + 1] ?? 0; const blue = pixels[offset + 2] ?? 0
+      const maximum = Math.max(red, green, blue); const minimum = Math.min(red, green, blue)
+      if (minimum > 135 && maximum - minimum < 55) { columns[x]! += 1; rows[y]! += 1 }
+    }
+  }
+  const paperColumns = columns.flatMap((count, index) => count > info.height * 0.25 ? [index] : [])
+  const paperRows = rows.flatMap((count, index) => count > info.width * 0.25 ? [index] : [])
+  let region = { left: 0, top: 0, width: info.width, height: info.height }
+  if (paperColumns.length && paperRows.length) {
+    const padding = Math.max(8, Math.round(Math.min(info.width, info.height) * 0.01))
+    const left = Math.max(0, paperColumns[0]! - padding); const right = Math.min(info.width - 1, paperColumns.at(-1)! + padding)
+    const top = Math.max(0, paperRows[0]! - padding); const bottom = Math.min(info.height - 1, paperRows.at(-1)! + padding)
+    if (right - left > info.width * 0.2 && bottom - top > info.height * 0.2) region = { left, top, width: right - left + 1, height: bottom - top + 1 }
+  }
+  const receipt = sharp(pixels, { raw: info }).extract(region).grayscale().normalize().sharpen().resize({ width: 1800, withoutEnlargement: false })
+  return Promise.all([165, 210].map((threshold) => receipt.clone().threshold(threshold).png().toBuffer()))
 }

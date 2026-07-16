@@ -221,6 +221,29 @@ describe('Workbench', () => {
     expect(screen.queryByRole('region', { name: '无法读取-待处理 分类' })).not.toBeInTheDocument()
   })
 
+  it('opens the matching invoice details directly from an exception entry', async () => {
+    renderLoaded()
+    await uploadFile()
+
+    expect(screen.getByTitle(`发票预览：${autoItem.original_filename}`)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: `查看发票：${exceptionItem.original_filename}` }))
+
+    expect(screen.getByTitle(`发票预览：${exceptionItem.original_filename}`)).toBeInTheDocument()
+    expect(screen.getByLabelText('报销类目 *')).toHaveValue('')
+  })
+
+  it('opens the selected invoice preview in a large modal', async () => {
+    renderLoaded({ batch, items: [autoItem], exceptions: [] })
+    await uploadFile()
+
+    fireEvent.click(screen.getByRole('button', { name: `放大查看：${autoItem.original_filename}` }))
+
+    expect(screen.getByRole('dialog', { name: `查看发票：${autoItem.original_filename}` })).toBeInTheDocument()
+    expect(screen.getByTitle(`放大发票预览：${autoItem.original_filename}`)).toHaveAttribute('src', '/preview.pdf')
+    fireEvent.click(screen.getByRole('button', { name: '关闭弹窗' }))
+    expect(screen.queryByRole('dialog', { name: `查看发票：${autoItem.original_filename}` })).not.toBeInTheDocument()
+  })
+
   it('keeps empty categories visible as immediate drop targets', async () => {
     renderLoaded({ batch, items: [autoItem], exceptions: [] })
     await uploadFile()
@@ -475,5 +498,21 @@ describe('Workbench', () => {
     expect(screen.getAllByText('八月交通发票.pdf').length).toBeGreaterThan(0)
     expect(screen.queryByText('stale-upload.pdf')).not.toBeInTheDocument()
     expect(api.fetchBatch).toHaveBeenCalledTimes(fetchBatchCallCount)
+  })
+})
+
+describe('Workbench duplicate warnings', () => {
+  beforeEach(() => { vi.clearAllMocks(); api.fetchBatches.mockResolvedValue({ batches: [] }) })
+
+  it('shows a same-batch duplicate warning and accepts paper receipt images', async () => {
+  const duplicate = { ...autoItem, id: 'item-duplicate', original_filename: '出租车票照片.jpg', duplicate_warning: { duplicate_of_item_id: autoItem.id, reason: '发票代码和号码相同' as const } }
+  const payload = { batch, items: [autoItem, duplicate], exceptions: [] }
+  api.fetchBatches.mockResolvedValue({ batches: [batch] })
+  api.fetchBatch.mockResolvedValue(payload)
+  render(<Workbench activeBatchId={batch.id} categories={['交通费']} />)
+
+  expect(await screen.findByText('本批次发现 1 张疑似重复票据')).toBeInTheDocument()
+  expect(screen.getByText(/出租车票照片.jpg.*发票代码和号码相同/)).toBeInTheDocument()
+  expect(screen.getByLabelText('选择报销文件')).toHaveAttribute('accept', expect.stringContaining('image/jpeg'))
   })
 })

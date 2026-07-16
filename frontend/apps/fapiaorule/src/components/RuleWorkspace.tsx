@@ -1,6 +1,7 @@
 import { ChevronRight, GripVertical, Pencil, Plus, RotateCcw, Save, Search, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { Button, TextAction } from '@trada/ui/controls'
+import { useConfirmDialog } from '@trada/ui/surfaces'
 import { EmptyState, ErrorState } from '@trada/ui/states'
 import { deleteItemType, resetItemTypeOverride, saveItemType, type ItemType, type RuleCategory } from '../api/client'
 
@@ -40,6 +41,7 @@ export function RuleWorkspace({ categories, itemTypes, onRefresh, onCreateCatego
   const [draft, setDraft] = useState<Draft | null>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  const { confirm, confirmDialog } = useConfirmDialog()
   const selectedCategory = categories.find((category) => category.name === selectedCategoryName) ?? categories[0] ?? null
   const filteredCategories = useMemo(() => categories.filter((category) => category.name.toLowerCase().includes(query.trim().toLowerCase())), [categories, query])
   const categoryItems = useMemo(() => itemTypes.filter((item) => item.default_category === selectedCategory?.name), [itemTypes, selectedCategory?.name])
@@ -101,6 +103,11 @@ export function RuleWorkspace({ categories, itemTypes, onRefresh, onCreateCatego
   }
 
   async function remove(item: ItemType) {
+    if (!(await confirm({
+      title: '删除开票项目',
+      message: item.is_custom ? `确定删除“${item.key}”吗？此操作不可恢复。` : `确定删除制度规则“${item.key}”吗？删除后它将不再参与自动分类。`,
+      confirmLabel: '删除',
+    }))) return
     setError('')
     try { await deleteItemType(item.key); setSelectedKey(null); setDraft(null); await onRefresh() }
     catch (cause) { setError(errorMessage(cause, '删除开票项目失败')) }
@@ -112,7 +119,7 @@ export function RuleWorkspace({ categories, itemTypes, onRefresh, onCreateCatego
     catch (cause) { setError(errorMessage(cause, '恢复开票项目失败')) }
   }
 
-  return <div className="rule-workspace">
+  return <><div className="rule-workspace">
     <aside className="rule-categories" aria-label="报销类目">
       <header><div><h2>分类文件夹</h2><span>{categories.length}</span></div><Button icon={<Plus size={14} />} onClick={onCreateCategory}>新建</Button></header>
       <label className="rule-search"><Search aria-hidden="true" size={15} /><input aria-label="搜索报销类目" placeholder="搜索类目" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
@@ -134,8 +141,8 @@ export function RuleWorkspace({ categories, itemTypes, onRefresh, onCreateCatego
         <label><span>识别关键词</span><textarea rows={8} placeholder="每行一个关键词" value={draft.keywords} onChange={(event) => setDraft({ ...draft, keywords: event.target.value })} /><small>支持换行、逗号或顿号分隔</small></label>
         <label className="rule-toggle"><input checked={draft.contextSensitive} type="checkbox" onChange={(event) => setDraft({ ...draft, contextSensitive: event.target.checked })} /><span><strong>根据业务用途调整分类</strong><small>例如同一张住宿发票，可根据“出差”或“客户接待”等用途调整归属</small></span></label>
         <label><span>备注</span><textarea rows={3} value={draft.note} onChange={(event) => setDraft({ ...draft, note: event.target.value })} /></label>
-        <div className="rule-inspector__actions"><Button disabled={saving} icon={<Save size={14} />} variant="primary" onClick={() => void save()}>{saving ? '正在保存…' : '保存开票项目'}</Button>{selectedItem?.is_custom && draft.originalKey ? <Button icon={<Trash2 size={14} />} onClick={() => void remove(selectedItem)}>删除</Button> : null}{selectedItem && !selectedItem.is_custom && selectedItem.overridden ? <Button icon={<RotateCcw size={14} />} onClick={() => void reset(selectedItem)}>恢复默认</Button> : null}</div>
+        <div className="rule-inspector__actions"><Button disabled={saving} icon={<Save size={14} />} variant="primary" onClick={() => void save()}>{saving ? '正在保存…' : '保存开票项目'}</Button>{selectedItem && draft.originalKey ? <Button aria-label="删除开票项目" icon={<Trash2 size={14} />} variant="danger" onClick={() => void remove(selectedItem)}>删除</Button> : null}{selectedItem && !selectedItem.is_custom && selectedItem.overridden ? <Button icon={<RotateCcw size={14} />} onClick={() => void reset(selectedItem)}>恢复默认</Button> : null}</div>
       </div>}
     </aside>
-  </div>
+  </div>{confirmDialog}</>
 }

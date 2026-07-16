@@ -19,7 +19,7 @@
     {"name":"其他","form":"费用报销","required_attachments":[]}
   ],
   "context_resolvers": [
-    {"keywords":["出差","差旅","出差申请"],"category":"差旅费"},
+    {"keywords":["餐补","出差","差旅","出差申请"],"category":"差旅费"},
     {"keywords":["外出单","市内交通","日常外出"],"category":"交通费"},
     {"keywords":["接待","招待","客户","宴请"],"category":"招待费"},
     {"keywords":["团建","团队建设","员工活动"],"category":"团建费"},

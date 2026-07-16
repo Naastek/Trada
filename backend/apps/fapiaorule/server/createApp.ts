@@ -1,4 +1,4 @@
-import { randomUUID, timingSafeEqual } from 'node:crypto'
+import { createHash, randomUUID, timingSafeEqual } from 'node:crypto'
 import { createWriteStream } from 'node:fs'
 import { lstat, mkdir, readFile, realpath, rename, rm } from 'node:fs/promises'
 import { basename, isAbsolute, join, relative, resolve } from 'node:path'
@@ -7,15 +7,16 @@ import ExcelJS from 'exceljs'
 import express from 'express'
 import multer from 'multer'
 import { PDFDocument, rgb, type PDFFont, type PDFPage } from 'pdf-lib'
+import sharp from 'sharp'
 
 import { isBrowserHtmlNavigationRequest } from '@trada/shared/httpNavigation'
 import { TRADA_INTERNAL_PLATFORM_PATH, tradaAuthRecoveryPath } from '@trada/shared/runtimeTopology'
 
 import { attachActor, requireActor, type AuthOptions, type AuthenticatedRequest } from './auth.js'
 import { HttpError } from './httpError.js'
-import { extractPdfText, InvalidPdfError, PdfOcrError, type OcrPage } from './pdfTextExtractor.js'
+import { extractImageText, extractPdfText, InvalidPdfError, PdfOcrError, type OcrPage } from './pdfTextExtractor.js'
 import { builtInItemTypeSet, builtInRuleSet, classify, LEGACY_CATEGORY_MAP, REVIEW_DIR, UNREADABLE_DIR, type ClassificationResult } from './ruleEngine.js'
-import type { BatchException, BatchItem, BatchItemForExport, Repository, UploadBatchItem } from './repository.js'
+import { DELETED_ITEM_TYPE_NOTE, type BatchException, type BatchItem, type BatchItemForExport, type Repository, type UploadBatchItem } from './repository.js'
 
 export interface CreateAppOptions extends AuthOptions { internalPlatformToken?: string; storageDir?: string; pdfFontPath?: string; removeStoredBatchFiles?: (paths: string[], storageDir: string) => Promise<void>; readPdfFile?: (path: string) => Promise<Buffer>; ocrPage?: OcrPage }
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 1024 * 1024 } })
@@ -147,6 +148,33 @@ export function extractInvoiceAmountCents(text: string): number | null {
   }
   return null
 }
+export function extractInvoiceIdentity(text: string): string | null {
+  const lines = text.normalize('NFKC').split(/\r?\n/u).map((line) => line.replace(/[ \t]/gu, ''))
+  const labeledDigits = (matchesLabel: (line: string) => boolean, allowedLengths: ReadonlySet<number>) => {
+    for (let index = 0; index < lines.length; index += 1) {
+      if (!matchesLabel(lines[index]!)) continue
+      const candidates = [lines[index]!, lines[index + 1] ?? '']
+      for (const candidate of candidates) {
+        const digits = candidate.match(/\d+/gu)?.join('') ?? ''
+        if (allowedLengths.has(digits.length)) return digits
+      }
+    }
+    return null
+  }
+  const code = labeledDigits((line) => line.includes('发票代码'), new Set([10, 12]))
+    ?? labeledDigits((line) => line.includes('发') && line.includes('代'), new Set([10, 12]))
+  const number = labeledDigits((line) => line.includes('发票号码'), new Set([8, 20]))
+    ?? labeledDigits((line) => line.includes('发') && line.includes('号'), new Set([8, 20]))
+  return code && number ? `${code}:${number}` : null
+}
+type StoredMediaType = 'application/pdf' | 'image/jpeg' | 'image/png'
+function storedMediaType(data: Buffer, filename: string): StoredMediaType {
+  if (data.subarray(0, 5).toString('ascii') === '%PDF-') return 'application/pdf'
+  if (data.length >= 3 && data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff) return 'image/jpeg'
+  if (data.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'image/png'
+  if (/\.pdf$/iu.test(filename)) throw new InvalidPdfError(filename)
+  throw new HttpError(400, `仅支持 PDF、JPG 或 PNG 文件：${filename}`)
+}
 function exportRows<T extends BatchItem>(items: T[]) { return items.filter((item) => !item.paired_item_id) }
 function assertNoOpenBatchExceptions(exceptions: BatchException[]) {
   const openExceptionCount = exceptions.filter((exception) => exception.status === 'open').length
@@ -183,7 +211,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     const customCategories = repository.customCategories()
     const categories = repository.effectiveRules()
     const customItemTypes = repository.itemTypes()
-    const itemTypes = categories.item_types
+    const itemTypes = categories.item_types.filter((itemType) => itemType.note !== DELETED_ITEM_TYPE_NOTE)
     const baseNames = new Set(builtInRuleSet().categories.map((category) => category.name))
     const baseKeys = new Set(builtInItemTypeSet().map((itemType) => itemType.key))
     const overriddenNames = new Set(customCategories.filter((entry) => Boolean(entry.original_name && baseNames.has(entry.original_name))).map((entry) => entry.name))
@@ -267,7 +295,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     const files = batchUploadFiles(request)
     const writtenPaths: string[] = []
     try {
-      if (!files.length) throw new HttpError(400, '请至少上传一个 PDF 文件')
+      if (!files.length) throw new HttpError(400, '请至少上传一个 PDF、JPG 或 PNG 文件')
       assertBatchUploadTotalSize(files)
       const batch = repository.getBatch(batchId, actor.authUserId)
       if (!batch) throw new HttpError(404, '未找到该批次')
@@ -282,7 +310,11 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
         const storedPath = join(batchDir, `${id}-${storedFilename(originalFilename)}`)
         await rename(file.path, storedPath)
         writtenPaths.push(storedPath)
-        const extraction = await extractPdfText(storedPath, options.ocrPage, originalFilename)
+        const fileData = await readFile(storedPath)
+        const mediaType = storedMediaType(fileData, originalFilename)
+        const extraction = mediaType === 'application/pdf'
+          ? await extractPdfText(fileData, options.ocrPage, originalFilename)
+          : await extractImageText(fileData, options.ocrPage)
         const text = extraction.text
         const classified = classify(text, originalFilename, originalFilename, effectiveRules, categoryFolders)
         const result = requireReviewForTruncatedScan(classified, extraction)
@@ -294,6 +326,9 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
           originalFilename,
           storedPath,
           storedSizeBytes: file.size,
+          mediaType,
+          contentSha256: createHash('sha256').update(fileData).digest('hex'),
+          invoiceIdentity: extractInvoiceIdentity(text),
           extractedTextExcerpt: text.trim().slice(0, 2_000),
           matchedItemTypeKeys,
           classificationCategory: result.category,
@@ -334,7 +369,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       const detail = repository.getBatchExportDetail(stringParam(request, 'id'), actor.authUserId)
       const item = detail?.items.find((entry) => entry.id === stringParam(request, 'itemId'))
       if (!item) throw new HttpError(404, '未找到该发票文件')
-      response.type('application/pdf')
+      response.type(item.media_type)
       response.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(item.original_filename)}`)
       response.sendFile(resolve(item.stored_path), (error) => { if (error) next(error) })
     } catch (error) { next(error) }
@@ -394,7 +429,9 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       repository.recordBatchExport(batchId, actor.authUserId, 'xlsx', actor)
       response.type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
       response.attachment('报销台账.xlsx')
-      response.send(Buffer.from(await workbook.xlsx.writeBuffer()))
+      const payload = Buffer.from(await workbook.xlsx.writeBuffer())
+      releaseExport()
+      response.send(payload)
     } catch (error) { releaseExport?.(); next(error) }
   })
   app.get('/api/batches/:id/export.pdf', async (request, response, next) => {
@@ -422,21 +459,38 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       for (const [index, item] of exportRows(detail.items).entries()) {
         const sourceItems = [item, ...(pairedItineraries.get(item.id) ?? [])]
         for (const source of sourceItems) {
-          let pdf: PDFDocument
-          try { pdf = await PDFDocument.load(await readPdfFile(source.stored_path)) } catch { throw new HttpError(400, `文件不是有效 PDF：${source.original_filename}`) }
-          for (const page of await output.copyPages(pdf, pdf.getPageIndices())) {
+          const sourceData = await readPdfFile(source.stored_path)
+          let pages: PDFPage[]
+          if (source.media_type === 'application/pdf') {
+            let pdf: PDFDocument
+            try { pdf = await PDFDocument.load(sourceData) } catch { throw new HttpError(400, `文件不是有效 PDF：${source.original_filename}`) }
+            pages = await output.copyPages(pdf, pdf.getPageIndices())
+          } else {
+            const normalizedImage = source.media_type === 'image/png'
+              ? await sharp(sourceData, { limitInputPixels: 40_000_000 }).rotate().png().toBuffer()
+              : await sharp(sourceData, { limitInputPixels: 40_000_000 }).rotate().jpeg({ quality: 92 }).toBuffer()
+            const image = source.media_type === 'image/png' ? await output.embedPng(normalizedImage) : await output.embedJpg(normalizedImage)
+            const maxWidth = 595.28; const maxHeight = 841.89
+            const scale = Math.min(maxWidth / image.width, maxHeight / image.height)
+            const page = output.addPage([image.width * scale, image.height * scale])
+            page.drawImage(image, { x: 0, y: 0, width: page.getWidth(), height: page.getHeight() })
+            pages = [page]
+          }
+          for (const page of pages) {
             drawCornerLabel(page, annotationFont, `序号 ${index + 1}`, 'top-left')
             drawCornerLabel(page, annotationFont, `用户 ${compactLabel(item.reimbursement_person)}`, 'top-right')
             drawCornerLabel(page, annotationFont, `类目 ${compactLabel(item.classification_category ?? '待确认')}`, 'bottom-left')
             drawCornerLabel(page, annotationFont, item.amount_cents === null ? '金额 待补充' : `金额 ¥${(item.amount_cents / 100).toFixed(2)}`, 'bottom-right')
-            output.addPage(page)
+            if (source.media_type === 'application/pdf') output.addPage(page)
           }
         }
       }
       repository.recordBatchExport(batchId, actor.authUserId, 'pdf', actor)
       response.type('application/pdf')
       response.attachment('报销材料合并.pdf')
-      response.send(Buffer.from(await output.save()))
+      const payload = Buffer.from(await output.save())
+      releaseExport()
+      response.send(payload)
     } catch (error) { releaseExport?.(); next(error) }
   })
   app.use((error: unknown, request: express.Request, response: express.Response, next: express.NextFunction) => {

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { RuleWorkspace } from './RuleWorkspace'
 
@@ -40,5 +40,17 @@ describe('RuleWorkspace', () => {
     render(<RuleWorkspace categories={categories} itemTypes={itemTypes} onCreateCategory={vi.fn()} onDeleteCategory={vi.fn()} onEditCategory={onEditCategory} onRefresh={vi.fn().mockResolvedValue(undefined)} onResetCategory={vi.fn()} />)
     fireEvent.click(screen.getByRole('button', { name: '编辑类目' }))
     expect(onEditCategory).toHaveBeenCalledWith(categories[0])
+  })
+
+  it('deletes a built-in rule after confirmation', async () => {
+    const onRefresh = vi.fn().mockResolvedValue(undefined)
+    render(<RuleWorkspace categories={categories} itemTypes={itemTypes} onCreateCategory={vi.fn()} onDeleteCategory={vi.fn()} onEditCategory={vi.fn()} onRefresh={onRefresh} onResetCategory={vi.fn()} />)
+
+    fireEvent.click(await screen.findByRole('button', { name: '删除开票项目' }))
+    const dialog = await screen.findByRole('dialog', { name: '删除开票项目' })
+    fireEvent.click(within(dialog).getByRole('button', { name: '删除' }))
+
+    await waitFor(() => expect(api.deleteItemType).toHaveBeenCalledWith('出租车'))
+    expect(onRefresh).toHaveBeenCalledTimes(1)
   })
 })

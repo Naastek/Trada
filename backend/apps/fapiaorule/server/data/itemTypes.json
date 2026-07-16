@@ -2,8 +2,8 @@
   "item_types": [
     {"key":"交通客票","default_category":"差旅费","context_sensitive":false,"keywords":["机票","航空运输","民航发展基金","火车票","高铁","动车","铁路电子客票","轮船票","出差","差旅"],"note":""},
     {"key":"住宿","default_category":"差旅费","context_sensitive":true,"context_categories":["招待费"],"keywords":["酒店","宾馆","住宿","客房","住宿费","住宿服务"],"note":"接待语境下归入招待费"},
-    {"key":"市内出行/网约车","default_category":"交通费","context_sensitive":true,"context_categories":["差旅费"],"keywords":["出租车","滴滴","网约车","公交","地铁","市内交通","客运服务费","用车服务","代驾"],"note":"出差语境下归入差旅费"},
-    {"key":"餐饮","default_category":"招待费","context_sensitive":true,"context_categories":["差旅费","团建费"],"keywords":["餐饮","餐费","餐饮服务","饭店","酒楼","餐厅","客户餐费","商务宴请"],"note":"出差或团建语境下覆盖"},
+    {"key":"市内出行/网约车","default_category":"交通费","context_sensitive":true,"context_categories":["差旅费"],"keywords":["出租车","车费发票","TAXI","滴滴","网约车","公交","地铁","市内交通","客运服务费","用车服务","代驾"],"note":"出差语境下归入差旅费"},
+    {"key":"餐饮","default_category":"招待费","context_sensitive":true,"context_categories":["差旅费","团建费"],"keywords":["餐补","餐饮","餐费","餐饮服务","饭店","酒楼","餐厅","客户餐费","商务宴请"],"note":"餐补、出差或团建语境下覆盖"},
     {"key":"礼品","default_category":"招待费","context_sensitive":false,"keywords":["礼品","礼盒","伴手礼"],"note":""},
     {"key":"接待/招待通用","default_category":"招待费","context_sensitive":false,"keywords":["接待","招待"],"note":""},
     {"key":"团建活动","default_category":"团建费","context_sensitive":false,"keywords":["团建","团队建设","拓展活动","团队活动","团体活动"],"note":""},

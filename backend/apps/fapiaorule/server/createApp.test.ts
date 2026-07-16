@@ -8,8 +8,9 @@ import express from 'express'
 import { PDFDocument, StandardFonts } from 'pdf-lib'
 import { PDFParse } from 'pdf-parse'
 import request from 'supertest'
+import sharp from 'sharp'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { assertBatchUploadTotalSize, createApp, createBatchUpload, extractInvoiceAmountCents, MAX_REQUEST_UPLOAD_BYTES } from './createApp.js'
+import { assertBatchUploadTotalSize, createApp, createBatchUpload, extractInvoiceAmountCents, extractInvoiceIdentity, MAX_REQUEST_UPLOAD_BYTES } from './createApp.js'
 import { createRepository, type Repository } from './repository.js'
 
 describe('Fapiao API', () => {
@@ -47,6 +48,56 @@ describe('Fapiao API', () => {
     expect(extractInvoiceAmountCents('金额 99.00 税额 5.00 价税合计（小写）￥104.00')).toBe(10400)
     expect(extractInvoiceAmountCents('总额: 1,234.56')).toBe(123456)
     expect(extractInvoiceAmountCents('没有金额字段')).toBeNull()
+  })
+
+  it('extracts a stable invoice identity from clean and spaced OCR text', () => {
+    expect(extractInvoiceIdentity('发票代码：131002261015\n发票号码：14922234')).toBe('131002261015:14922234')
+    expect(extractInvoiceIdentity('发祭代矾 _“13100 2261015\n发票号码 : 1492 2 234')).toBe('131002261015:14922234')
+    expect(extractInvoiceIdentity('只有发票号码：14922234')).toBeNull()
+  })
+
+  it('recognizes taxi receipt images, warns about same-batch duplicates, previews images, and merges them into PDF', async () => {
+    const storageDir = join(directory, 'uploads')
+    const ocrText = '车费发票\n发票代码：131002261015\n发票号码：14922234\n金额 48.00元'
+    const imageApp = createApp(repository, {
+      storageDir,
+      authOverride: { authUserId: 'a-1', username: 'operator', displayName: 'Operator', isPlatformAdmin: false },
+      ocrPage: async () => ocrText,
+    })
+    const api = request(imageApp)
+    const batchId = (await api.post('/api/batches').send({ title: '出租车票图片' }).expect(201)).body.batch.id as string
+    const firstImage = await sharp({ create: { width: 640, height: 320, channels: 3, background: '#ffffff' } }).withMetadata({ orientation: 6 }).jpeg().toBuffer()
+    const secondImage = await sharp({ create: { width: 320, height: 640, channels: 3, background: '#eeeeee' } }).png().toBuffer()
+
+    const first = await api.post(`/api/batches/${batchId}/items`).attach('files', firstImage, '出租车票.jpg').expect(201)
+    expect(first.body.items[0]).toMatchObject({ classification_category: '交通费', amount_cents: 4800, duplicate_warning: null })
+    const firstItemId = first.body.items[0].id as string
+
+    const exactDuplicate = await api.post(`/api/batches/${batchId}/items`).attach('files', firstImage, '出租车票-重复照片.jpg').expect(201)
+    expect(exactDuplicate.body.items[0].duplicate_warning).toEqual({ duplicate_of_item_id: firstItemId, reason: '发票代码和号码相同' })
+    const duplicateItemId = exactDuplicate.body.items[0].id as string
+    const updatedDuplicate = await api.patch(`/api/batches/${batchId}/items/${duplicateItemId}`).send({ amount: 48 }).expect(200)
+    expect(updatedDuplicate.body.item.duplicate_warning).toEqual({ duplicate_of_item_id: firstItemId, reason: '发票代码和号码相同' })
+
+    const sameNumber = await api.post(`/api/batches/${batchId}/items`).attach('files', secondImage, '出租车票-另一张照片.png').expect(201)
+    expect(sameNumber.body.items[0].duplicate_warning).toEqual({ duplicate_of_item_id: firstItemId, reason: '发票代码和号码相同' })
+
+    await api.get(`/api/batches/${batchId}/items/${firstItemId}/file`).expect('Content-Type', /image\/jpeg/).expect(200)
+    const exported = await api.get(`/api/batches/${batchId}/export.pdf`).expect('Content-Type', /application\/pdf/).expect(200)
+    const exportedPdf = await PDFDocument.load(exported.body as Buffer)
+    expect(exportedPdf.getPageCount()).toBe(3)
+    expect(exportedPdf.getPage(0).getWidth()).toBeLessThan(exportedPdf.getPage(0).getHeight())
+
+    const hashOnlyApp = createApp(repository, {
+      storageDir,
+      authOverride: { authUserId: 'a-1', username: 'operator', displayName: 'Operator', isPlatformAdmin: false },
+      ocrPage: async () => '车费发票',
+    })
+    const hashApi = request(hashOnlyApp)
+    const hashBatchId = (await hashApi.post('/api/batches').send({ title: '文件哈希查重' }).expect(201)).body.batch.id as string
+    const hashOriginal = await hashApi.post(`/api/batches/${hashBatchId}/items`).attach('files', firstImage, '纸票原件.jpg').expect(201)
+    const hashDuplicate = await hashApi.post(`/api/batches/${hashBatchId}/items`).attach('files', firstImage, '纸票副本.jpg').expect(201)
+    expect(hashDuplicate.body.items[0].duplicate_warning).toEqual({ duplicate_of_item_id: hashOriginal.body.items[0].id, reason: '文件内容完全相同' })
   })
 
   it('requires PassAuth and recovers browser navigation', async () => {
@@ -302,7 +353,9 @@ describe('Fapiao API', () => {
     expect((await api.get('/api/rules/state').expect(200)).body.item_types).toContainEqual(expect.objectContaining({ key: '快递费', default_category: '交通费', overridden: true }))
 
     await api.delete(`/api/rules/item-types/${encodeURIComponent('自定义开票项目')}`).expect(200, { deleted: '自定义开票项目' })
-    await api.delete(`/api/rules/item-types/${encodeURIComponent('快递费')}`).expect(400, { message: '公司制度基础开票项目不能删除。' })
+    await api.delete(`/api/rules/item-types/${encodeURIComponent('快递费')}`).expect(200, { deleted: '快递费' })
+    const afterBuiltInDelete = await api.get('/api/rules/state').expect(200)
+    expect(afterBuiltInDelete.body.item_types).not.toContainEqual(expect.objectContaining({ key: '快递费' }))
 
     const reset = await api.post(`/api/rules/item-types/${encodeURIComponent('快递费')}/reset`).expect(200)
     expect(reset.body.item_types).toContainEqual(expect.objectContaining({ key: '快递费', default_category: '快递费', overridden: false }))
