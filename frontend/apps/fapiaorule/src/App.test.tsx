@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
 
@@ -58,6 +58,74 @@ describe('Fapiao app', () => {
     first.unmount()
     render(<App />)
     expect(await screen.findByRole('button', { name: '拖动 七月交通发票.pdf 以调整分类' })).toBeInTheDocument()
+  })
+
+  it('protects unsaved invoice details during desktop navigation and page unload', async () => {
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: /打开：七月报销/ }))
+    const queue = await screen.findByRole('complementary', { name: '上传队列' })
+    fireEvent.click(within(queue).getByText('七月交通发票.pdf').closest('button')!)
+    fireEvent.change(screen.getByLabelText('金额（元）'), { target: { value: '123.00' } })
+
+    const event = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(true)
+
+    fireEvent.click(screen.getByRole('button', { name: '规则测试' }))
+    fireEvent.click(within(await screen.findByRole('dialog', { name: '放弃未保存的发票信息？' })).getByRole('button', { name: '取消' }))
+    expect(screen.getByLabelText('金额（元）')).toHaveValue('123.00')
+    expect(screen.getByRole('button', { name: '报销工作台' })).toHaveAttribute('aria-current', 'page')
+  })
+
+  it('asks before desktop navigation discards an edited rule', async () => {
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: '规则维护' }))
+    fireEvent.change(screen.getByLabelText(/识别关键词/), { target: { value: '出租车\n网约车\n客运' } })
+
+    fireEvent.click(screen.getByRole('button', { name: '规则测试' }))
+    fireEvent.click(within(await screen.findByRole('dialog', { name: '放弃未保存的规则修改？' })).getByRole('button', { name: '取消' }))
+    expect(screen.getByLabelText(/识别关键词/)).toHaveValue('出租车\n网约车\n客运')
+
+    fireEvent.click(screen.getByRole('button', { name: '规则测试' }))
+    fireEvent.click(within(await screen.findByRole('dialog', { name: '放弃未保存的规则修改？' })).getByRole('button', { name: '放弃并继续' }))
+    expect(await screen.findByRole('heading', { name: '用真实发票验证分类结果' })).toBeInTheDocument()
+  })
+
+  it('keeps the mobile menu and rule draft open when discarding is cancelled', async () => {
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: '规则维护' }))
+    fireEvent.change(screen.getByLabelText(/识别关键词/), { target: { value: '出租车\n网约车\n客运' } })
+    fireEvent.click(screen.getByRole('button', { name: '打开手机菜单' }))
+
+    const mobileNav = screen.getByRole('navigation', { name: '手机导航' })
+    fireEvent.click(within(mobileNav).getByRole('button', { name: '报销工作台' }))
+    fireEvent.click(within(await screen.findByRole('dialog', { name: '放弃未保存的规则修改？' })).getByRole('button', { name: '取消' }))
+
+    expect(screen.getByRole('navigation', { name: '手机导航' })).toBeInTheDocument()
+    expect(screen.getByLabelText(/识别关键词/)).toHaveValue('出租车\n网约车\n客运')
+  })
+
+  it('warns before a page unload can discard an edited rule', async () => {
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: '规则维护' }))
+    fireEvent.change(screen.getByLabelText(/识别关键词/), { target: { value: '出租车\n网约车\n客运' } })
+
+    const event = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(event)
+
+    expect(event.defaultPrevented).toBe(true)
+  })
+
+  it('keeps the session active when logout would discard an edited rule and is cancelled', async () => {
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: '规则维护' }))
+    fireEvent.change(screen.getByLabelText(/识别关键词/), { target: { value: '出租车\n网约车\n客运' } })
+
+    fireEvent.click(screen.getByRole('button', { name: '退出到登录页' }))
+    fireEvent.click(within(await screen.findByRole('dialog', { name: '放弃未保存的规则修改？' })).getByRole('button', { name: '取消' }))
+
+    expect(vi.mocked(fetch).mock.calls.some(([input]) => String(input).includes('/auth/logout'))).toBe(false)
+    expect(screen.getByLabelText(/识别关键词/)).toHaveValue('出租车\n网约车\n客运')
   })
 
   it('retries the full bootstrap to restore the account-specific active batch', async () => {
@@ -130,6 +198,12 @@ describe('Fapiao app', () => {
     fireEvent.click(await screen.findByRole('button', { name: '变更记录' }))
     await waitFor(() => expect(screen.getByText('保存规则分类：交通费')).toBeInTheDocument())
     expect(screen.getByText('操作员')).toBeInTheDocument()
+    expect(screen.getAllByText('保存分类')).toHaveLength(2)
+    fireEvent.change(screen.getByLabelText('搜索变更记录'), { target: { value: '不存在' } })
+    expect(screen.getByText('没有符合筛选条件的变更记录。')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '清除筛选' }))
+    fireEvent.click(screen.getByRole('button', { name: '交通费' }))
+    expect(screen.getByRole('button', { name: '交通费' })).toHaveClass('rule-category--active')
   })
 
   it('shows an honest audit error with retry instead of an empty result', async () => {
@@ -211,6 +285,36 @@ describe('Fapiao app', () => {
     expect(screen.getByText('项目名称 餐饮服务')).toBeInTheDocument()
     expect(screen.getByRole('status')).not.toHaveTextContent('项目名称 餐饮服务')
     expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/rules/test'), expect.objectContaining({ method: 'POST', body: expect.any(FormData) }))
+  })
+
+  it('keeps the tested file available for rerun and opens the matched category for editing', async () => {
+    const baseFetch = vi.mocked(fetch).getMockImplementation()!
+    vi.mocked(fetch).mockImplementation(async (input: string | URL | Request, init?: RequestInit) => {
+      if (String(input).includes('/rules/test') && init?.method === 'POST') return response({ result: { category: '办公费', status: '已分类', confidence: '高', matched_keywords: ['办公用品'], candidates: ['办公费'], reason: '命中开票项目默认规则' }, extraction: { method: 'pdf_text', text_chars: 12, pages_processed: 1, pages_total: 1, truncated: false }, extracted_text_preview: '办公用品' })
+      return baseFetch(input, init)
+    })
+
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: '规则测试' }))
+    fireEvent.change(screen.getByLabelText('PDF 发票'), { target: { files: [new File(['pdf'], '办公用品.pdf', { type: 'application/pdf' })] } })
+    fireEvent.click(screen.getByRole('button', { name: '识别并测试规则' }))
+
+    expect(await screen.findByRole('heading', { name: '办公费' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '使用当前文件重新测试' }))
+    await waitFor(() => expect(vi.mocked(fetch).mock.calls.filter(([input]) => String(input).includes('/rules/test'))).toHaveLength(2))
+    fireEvent.click(await screen.findByRole('button', { name: '调整此分类规则' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: '办公费' })).toHaveClass('rule-category--active'))
+    fireEvent.click(screen.getByRole('button', { name: '新建开票条目' }))
+    fireEvent.change(screen.getByLabelText('开票项目名称 *'), { target: { value: '办公用品' } })
+    fireEvent.change(screen.getByLabelText(/识别关键词/), { target: { value: '办公用品' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存开票项目' }))
+    await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([input, init]) => String(input).includes('/rules/item-types') && init?.method === 'PUT')).toBe(true))
+    fireEvent.click(screen.getByRole('button', { name: '返回规则测试' }))
+    const discardDialog = await screen.findByRole('dialog', { name: '放弃未保存的规则修改？' })
+    fireEvent.click(within(discardDialog).getByRole('button', { name: '放弃并继续' }))
+    const rerunButton = await screen.findByRole('button', { name: '使用当前文件重新测试' })
+    fireEvent.click(rerunButton)
+    await waitFor(() => expect(vi.mocked(fetch).mock.calls.filter(([input]) => String(input).includes('/rules/test'))).toHaveLength(3))
   })
 
   it('locks file selection while a rule test is in flight', async () => {

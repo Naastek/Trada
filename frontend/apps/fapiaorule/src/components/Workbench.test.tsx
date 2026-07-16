@@ -26,6 +26,10 @@ async function uploadFile() {
   fireEvent.click(screen.getByRole('button', { name: '创建批次并自动分类' }))
   await screen.findByText(/已添加 \d+ 个文件。/)
 }
+function openDetail(filename: string) {
+  const queue = screen.getByRole('complementary', { name: '上传队列' })
+  fireEvent.click(within(queue).getByText(filename).closest('button')!)
+}
 
 describe('Workbench', () => {
   beforeEach(() => { vi.clearAllMocks(); api.fetchBatches.mockResolvedValue({ batches: [] }); vi.stubGlobal('URL', { createObjectURL: vi.fn(() => 'blob:workbench'), revokeObjectURL: vi.fn() }); vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {}) })
@@ -180,6 +184,7 @@ describe('Workbench', () => {
     api.fetchBatch.mockResolvedValueOnce({ batch, items: [autoItem, exceptionItem], exceptions: [exception] }).mockResolvedValueOnce(afterDelete)
     await uploadFile()
 
+    openDetail(autoItem.original_filename)
     fireEvent.click(screen.getByRole('button', { name: `删除文件：${autoItem.original_filename}` }))
     expect(await screen.findByRole('heading', { name: '删除发票' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '删除发票' }))
@@ -239,8 +244,9 @@ describe('Workbench', () => {
     api.deleteBatchItem.mockResolvedValue({ deleted: autoItem.id })
     api.fetchBatch.mockResolvedValueOnce({ batch, items: [autoItem, exceptionItem], exceptions: [exception] }).mockRejectedValueOnce(new Error('删除后刷新失败'))
     render(<Workbench activeBatchId={batch.id} categories={['交通费', '办公费']} />)
-    await screen.findByRole('button', { name: `删除文件：${autoItem.original_filename}` })
+    await screen.findByRole('button', { name: `拖动 ${autoItem.original_filename} 以调整分类` })
 
+    openDetail(autoItem.original_filename)
     fireEvent.click(screen.getByRole('button', { name: `删除文件：${autoItem.original_filename}` }))
     fireEvent.click(await screen.findByRole('button', { name: '删除发票' }))
 
@@ -248,6 +254,7 @@ describe('Workbench', () => {
     expect(screen.getByRole('button', { name: '追加并自动分类' })).toBeDisabled()
     expect(screen.getByLabelText('选择报销文件')).toBeDisabled()
     expect(screen.getByRole('button', { name: '正在处理…' })).toBeDisabled()
+    openDetail(exceptionItem.original_filename)
     expect(screen.getByRole('button', { name: '保存发票信息' })).toBeDisabled()
     fireEvent.click(screen.getByRole('button', { name: '追加并自动分类' }))
     expect(api.uploadBatchItems).not.toHaveBeenCalled()
@@ -261,6 +268,7 @@ describe('Workbench', () => {
     render(<Workbench activeBatchId={batch.id} categories={['交通费']} />)
 
     expect((await screen.findAllByText('删除待重试')).length).toBeGreaterThan(0)
+    openDetail(deletingItem.original_filename)
     expect(screen.getByRole('button', { name: '保存发票信息' })).toBeDisabled()
     expect(screen.getByLabelText('报销类目 *')).toBeDisabled()
     fireEvent.click(screen.getByRole('button', { name: `删除文件：${deletingItem.original_filename}` }))
@@ -274,9 +282,12 @@ describe('Workbench', () => {
     const pending = screen.getByRole('region', { name: '待处理 分类' })
     const travel = screen.getByRole('region', { name: '交通费 分类' })
     expect(within(pending).getByText('未知发票.pdf')).toBeInTheDocument()
+    expect(within(pending).getByText('待处理')).toBeInTheDocument()
+    expect(within(pending).getByText('1 张 · ¥0.00')).toBeInTheDocument()
+    expect(within(pending).getByLabelText(`处理异常 ${exceptionItem.original_filename}`)).toBeInTheDocument()
     expect(within(travel).getByText('交通发票.pdf')).toBeInTheDocument()
     expect(within(travel).getByText(/已合并行程单：行程单.pdf/)).toBeInTheDocument()
-    expect(screen.getByText('还有 1 项未处理')).toBeInTheDocument()
+    expect(screen.queryByText('还有 1 项未处理')).not.toBeInTheDocument()
     expect(screen.queryByRole('region', { name: '待人工确认 分类' })).not.toBeInTheDocument()
     expect(screen.queryByRole('region', { name: '无法读取-待处理 分类' })).not.toBeInTheDocument()
   })
@@ -285,7 +296,7 @@ describe('Workbench', () => {
     renderLoaded()
     await uploadFile()
 
-    expect(screen.getByTitle(`发票预览：${autoItem.original_filename}`)).toBeInTheDocument()
+    expect(screen.queryByRole('complementary', { name: '发票详情' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: `查看发票：${exceptionItem.original_filename}` }))
 
     expect(screen.getByTitle(`发票预览：${exceptionItem.original_filename}`)).toBeInTheDocument()
@@ -294,6 +305,38 @@ describe('Workbench', () => {
     fireEvent.click(within(screen.getByRole('complementary', { name: '上传队列' })).getByRole('button', { name: `1${autoItem.original_filename}待补充` }))
     fireEvent.click(screen.getByRole('button', { name: `查看发票：${exceptionItem.original_filename}` }).closest('article')!.querySelector('.workbench-exception__actions')!)
     expect(screen.getByTitle(`发票预览：${exceptionItem.original_filename}`)).toBeInTheDocument()
+  })
+
+  it('asks before closing or switching away from unsaved invoice details', async () => {
+    renderLoaded()
+    await uploadFile()
+    openDetail(autoItem.original_filename)
+    fireEvent.change(screen.getByLabelText('金额（元）'), { target: { value: '88.00' } })
+
+    fireEvent.click(screen.getByRole('button', { name: '关闭发票详情' }))
+    const closeDialog = await screen.findByRole('dialog', { name: '放弃未保存的发票信息？' })
+    fireEvent.click(within(closeDialog).getByRole('button', { name: '取消' }))
+    expect(screen.getByLabelText('金额（元）')).toHaveValue('88.00')
+
+    fireEvent.click(within(screen.getByRole('complementary', { name: '上传队列' })).getByText(exceptionItem.original_filename).closest('button')!)
+    const switchDialog = await screen.findByRole('dialog', { name: '放弃未保存的发票信息？' })
+    fireEvent.click(within(switchDialog).getByRole('button', { name: '放弃并继续' }))
+    expect(await screen.findByTitle(`发票预览：${exceptionItem.original_filename}`)).toBeInTheDocument()
+  })
+
+  it('asks before starting a new batch with unsaved invoice details', async () => {
+    const onActiveBatchChange = vi.fn()
+    renderLoaded(undefined, { onActiveBatchChange })
+    await uploadFile()
+    openDetail(autoItem.original_filename)
+    fireEvent.change(await screen.findByLabelText(/^备注/), { target: { value: '尚未保存的用途说明' } })
+
+    fireEvent.click(screen.getByRole('button', { name: '新建批次' }))
+    const dialog = await screen.findByRole('dialog', { name: '放弃未保存的发票信息？' })
+    fireEvent.click(within(dialog).getByRole('button', { name: '取消' }))
+
+    expect(screen.getByLabelText(/^备注/)).toHaveValue('尚未保存的用途说明')
+    expect(onActiveBatchChange).not.toHaveBeenLastCalledWith(null)
   })
 
   it('deletes an unresolved item from its exception row', async () => {
@@ -305,11 +348,10 @@ describe('Workbench', () => {
 
     fireEvent.click(screen.getByRole('button', { name: `删除未处理项：${exceptionItem.original_filename}` }))
     expect(await screen.findByRole('heading', { name: '删除发票' })).toBeInTheDocument()
-    expect(screen.getByTitle(`发票预览：${autoItem.original_filename}`)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '删除发票' }))
 
     await waitFor(() => expect(api.deleteBatchItem).toHaveBeenCalledWith(batch.id, exceptionItem.id))
-    expect(screen.queryByText('还有 1 项未处理')).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: '待处理 分类' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: `删除未处理项：${exceptionItem.original_filename}` })).not.toBeInTheDocument()
   })
 
@@ -317,6 +359,7 @@ describe('Workbench', () => {
     renderLoaded({ batch, items: [autoItem], exceptions: [] })
     await uploadFile()
 
+    openDetail(autoItem.original_filename)
     fireEvent.click(screen.getByRole('button', { name: `放大查看：${autoItem.original_filename}` }))
 
     expect(screen.getByRole('dialog', { name: `查看发票：${autoItem.original_filename}` })).toBeInTheDocument()
@@ -422,10 +465,11 @@ describe('Workbench', () => {
     fireEvent.click(screen.getByRole('button', { name: '创建批次并自动分类' }))
     await screen.findByText(/刷新失败；当前批次操作保持禁用。/)
     expect(within(screen.getByRole('region', { name: '待处理 分类' })).getByText('未知发票.pdf')).toBeInTheDocument()
-    expect(screen.getByText('还有 1 项未处理')).toBeInTheDocument()
+    expect(screen.queryByText('还有 1 项未处理')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '导出 Excel' })).toBeDisabled()
     expect(screen.getByRole('button', { name: '追加并自动分类' })).toBeDisabled()
     expect(screen.getByRole('button', { name: '正在处理…' })).toBeDisabled()
+    openDetail(autoItem.original_filename)
     expect(screen.getByRole('button', { name: '保存发票信息' })).toBeDisabled()
   })
 
@@ -435,6 +479,8 @@ describe('Workbench', () => {
     renderLoaded(undefined, { onRefresh })
     await uploadFile()
     expect(screen.getByRole('button', { name: '导出 Excel' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '解决异常' })).toBeDisabled()
+    fireEvent.change(screen.getByLabelText(`处理异常 ${exceptionItem.original_filename}`), { target: { value: '交通费' } })
     fireEvent.click(screen.getByLabelText('设为以后默认'))
     fireEvent.click(screen.getByRole('button', { name: '解决异常' }))
     await waitFor(() => expect(api.resolveException).toHaveBeenCalledWith(batch.id, exception.id, { category: '交通费', applyAsDefault: true, itemTypeKey: '交通服务' }))
@@ -450,6 +496,7 @@ describe('Workbench', () => {
     await uploadFile()
 
     fireEvent.click(screen.getByLabelText('设为以后默认'))
+    fireEvent.change(screen.getByLabelText(`处理异常 ${exceptionItem.original_filename}`), { target: { value: '交通费' } })
     const itemTypeSelect = screen.getByLabelText('为以后默认选择开票项目')
     expect(itemTypeSelect).toHaveValue('餐饮服务')
     fireEvent.change(itemTypeSelect, { target: { value: '住宿服务' } })
@@ -485,6 +532,7 @@ describe('Workbench', () => {
     api.downloadBatchExport.mockResolvedValue(new Blob(['export']))
     renderLoaded(payload)
     await uploadFile()
+    openDetail(autoItem.original_filename)
     fireEvent.click(screen.getAllByRole('button', { name: '下移' }).find((button) => !button.hasAttribute('disabled'))!)
     await waitFor(() => expect(api.reorderItems).toHaveBeenCalledWith(batch.id, ['item-exception', 'item-auto']))
     fireEvent.click(screen.getByRole('button', { name: '导出 Excel' }))
@@ -502,6 +550,7 @@ describe('Workbench', () => {
     renderLoaded(payload)
     await uploadFile()
 
+    openDetail(autoItem.original_filename)
     fireEvent.click(screen.getByRole('button', { name: '导出 Excel' }))
     await waitFor(() => expect(api.downloadBatchExport).toHaveBeenCalledWith(batch.id, 'xlsx'))
     expect(screen.getByRole('button', { name: '追加并自动分类' })).toBeDisabled()
@@ -519,6 +568,7 @@ describe('Workbench', () => {
     renderLoaded(payload)
     await uploadFile()
 
+    openDetail(autoItem.original_filename)
     fireEvent.click(screen.getAllByRole('button', { name: '下移' }).find((button) => !button.hasAttribute('disabled'))!)
     await waitFor(() => expect(api.reorderItems).toHaveBeenCalledWith(batch.id, ['item-exception', 'item-auto']))
     expect(screen.getByRole('button', { name: '导出 Excel' })).toBeDisabled()
@@ -539,7 +589,8 @@ describe('Workbench', () => {
     api.reorderItems.mockImplementation(() => new Promise((resolve) => { resolveReorder = resolve }))
     const rendered = render(<Workbench activeBatchId={batch.id} categories={['交通费', '办公费']} onActiveBatchChange={onActiveBatchChange} />)
 
-    await screen.findAllByRole('button', { name: '下移' })
+    await screen.findByRole('button', { name: `拖动 ${autoItem.original_filename} 以调整分类` })
+    openDetail(autoItem.original_filename)
     fireEvent.click(screen.getAllByRole('button', { name: '下移' }).find((button) => !button.hasAttribute('disabled'))!)
     await waitFor(() => expect(api.reorderItems).toHaveBeenCalledWith(batch.id, ['item-exception', 'item-auto']))
     fireEvent.click(screen.getByRole('button', { name: /打开：八月报销/ }))

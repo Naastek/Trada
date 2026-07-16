@@ -8,9 +8,10 @@ import { Field, FileInput, FormGrid, NativeSelectField } from '@trada/ui/form'
 import { AppShell } from '@trada/ui/shell'
 import { useIdleSessionGuard } from '@trada/ui/sessionGuard'
 import { Modal, ModalActions, Page, Panel, useConfirmDialog } from '@trada/ui/surfaces'
-import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
+import { ErrorState, LoadingState } from '@trada/ui/states'
 import { deleteCategory, downloadRules, fetchAudit, fetchPassAuthAccount, fetchState, importRules, refreshPassAuthSession, resetBuiltInOverride, revokePassAuthSession, saveCategory, SESSION_EXPIRED_EVENT, testRules, type AuditEntry, type RuleCategory, type RuleTestResponse, type StatePayload } from './api/client'
-import { RuleWorkspace } from './components/RuleWorkspace'
+import { AuditLog } from './components/AuditLog'
+import { RuleWorkspace, type RuleFocusRequest } from './components/RuleWorkspace'
 import { Workbench } from './components/Workbench'
 
 type View = 'workbench' | 'rules' | 'test' | 'audit'
@@ -22,7 +23,6 @@ const ACTIVE_BATCH_STORAGE_KEY = 'fapiaorule:active-batch-id'
 const emptyEditor = (): Editor => ({ category: null, name: '', form: '费用报销', note: '' })
 function viewTitle(view: View) { return NAV.find((item) => item.view === view)?.label ?? '报销工作台' }
 function errorMessage(value: unknown, fallback: string) { return value instanceof Error ? value.message : fallback }
-function formatTime(value: string) { const date = new Date(value); return Number.isNaN(date.getTime()) ? value || '-' : new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'medium', hour12: false }).format(date) }
 function activeBatchStorageKey(authUserId: string) { return `${ACTIVE_BATCH_STORAGE_KEY}:${authUserId}` }
 function savedActiveBatchId(authUserId: string) { try { return window.localStorage.getItem(activeBatchStorageKey(authUserId)) } catch { return null } }
 
@@ -51,6 +51,10 @@ export default function App() {
   const [testResponse, setTestResponse] = useState<RuleTestResponse | null>(null)
   const [testingRules, setTestingRules] = useState(false)
   const [testError, setTestError] = useState('')
+  const [ruleFocus, setRuleFocus] = useState<RuleFocusRequest | null>(null)
+  const [ruleDraftDirty, setRuleDraftDirty] = useState(false)
+  const [workbenchDraftDirty, setWorkbenchDraftDirty] = useState(false)
+  const [ruleDiscardRequest, setRuleDiscardRequest] = useState(0)
   const { confirm, confirmDialog } = useConfirmDialog()
 
   const loadState = useCallback(async () => {
@@ -87,6 +91,16 @@ export default function App() {
   }, [])
   useEffect(() => { void loadBootstrap() }, [loadBootstrap])
   useEffect(() => { if (view === 'audit' && state) void loadAudit() }, [state, view, loadAudit])
+  const currentViewDirty = (view === 'rules' && ruleDraftDirty) || (view === 'workbench' && workbenchDraftDirty)
+  useEffect(() => {
+    if (!currentViewDirty) return
+    const preventDraftLoss = (event: BeforeUnloadEvent) => {
+      event.preventDefault()
+      event.returnValue = ''
+    }
+    window.addEventListener('beforeunload', preventDraftLoss)
+    return () => window.removeEventListener('beforeunload', preventDraftLoss)
+  }, [currentViewDirty])
   const sessionExpired = useIdleSessionGuard({ enabled: Boolean(state) && !needsLogin && !loggingOut, keepAlive: fetchState, passAuthKeepAlive: refreshPassAuthSession, sessionExpiredEventName: SESSION_EXPIRED_EVENT })
   const categories = useMemo(() => state?.categories ?? [], [state])
   const selectActiveBatch = useCallback((batchId: string | null) => {
@@ -128,16 +142,77 @@ export default function App() {
     setTestingRules(true); setTestError(''); setTestResponse(null)
     try { setTestResponse(await testRules(testFile)) } catch (cause) { setTestError(errorMessage(cause, '规则测试失败')) } finally { setTestingRules(false) }
   }
-  async function logout() { setLoggingOut(true); setLogoutError(''); try { await revokePassAuthSession(); window.location.assign(`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.fapiaorule}`) } catch (cause) { setLogoutError(`退出失败：${errorMessage(cause, '请重试。')}`) } finally { setLoggingOut(false) } }
+  function openRuleCategory(categoryName: string) {
+    setRuleFocus({ categoryName, nonce: Date.now() })
+    setView('rules')
+  }
+  const updateRuleDraftDirty = useCallback((dirty: boolean) => setRuleDraftDirty(dirty), [])
+  const updateWorkbenchDraftDirty = useCallback((dirty: boolean) => setWorkbenchDraftDirty(dirty), [])
+  function confirmCurrentDraftDiscard() {
+    return confirm({
+      title: view === 'workbench' ? '放弃未保存的发票信息？' : '放弃未保存的规则修改？',
+      message: view === 'workbench' ? '当前发票的报销类目、金额、报销人或备注还有未保存修改。' : '当前规则还有未保存的修改，继续后这些内容会丢失。',
+      confirmLabel: '放弃并继续',
+    })
+  }
+  function navigateTo(target: View, closeMobileMenu = false) {
+    if (target === view) {
+      if (closeMobileMenu) setMobileMenuOpen(false)
+      return
+    }
+    const completeNavigation = () => {
+      setRuleDraftDirty(false)
+      setWorkbenchDraftDirty(false)
+      setRuleDiscardRequest((value) => value + 1)
+      setView(target)
+      if (closeMobileMenu) setMobileMenuOpen(false)
+    }
+    if (!currentViewDirty) {
+      completeNavigation()
+      return
+    }
+    void confirmCurrentDraftDiscard().then((confirmed) => {
+      if (confirmed) completeNavigation()
+    })
+  }
+  function afterRuleDraftDiscard(action: () => void) {
+    const completeAction = () => {
+      setRuleDraftDirty(false)
+      setRuleDiscardRequest((value) => value + 1)
+      action()
+    }
+    if (view !== 'rules' || !ruleDraftDirty) {
+      completeAction()
+      return
+    }
+    void confirmCurrentDraftDiscard().then((confirmed) => {
+      if (confirmed) completeAction()
+    })
+  }
+  async function logout() {
+    if (currentViewDirty && !(await confirmCurrentDraftDiscard())) return
+    setRuleDraftDirty(false)
+    setWorkbenchDraftDirty(false)
+    setLoggingOut(true)
+    setLogoutError('')
+    try {
+      await revokePassAuthSession()
+      window.location.assign(`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.fapiaorule}`)
+    } catch (cause) {
+      setLogoutError(`退出失败：${errorMessage(cause, '请重试。')}`)
+    } finally {
+      setLoggingOut(false)
+    }
+  }
 
   if (needsLogin) return <PassAuthRedirectScreen eyebrow="发票" module="fapiaorule" />
   if (loading) return <main className="loading-screen"><LoadingState message="Fapiao 正在加载..." /></main>
   if (!state) return <main className="loading-screen"><ErrorState message={error || 'Fapiao 加载失败'} action={<Button onClick={() => void loadBootstrap()}>重试</Button>} /></main>
   return <AppShell
     collapsed={sidebarCollapsed} onToggleCollapsed={() => setSidebarCollapsed((value) => !value)} brand={{ title: 'Fapiao', subtitle: '发票' }} appSwitchOptions={APP_SWITCH_OPTIONS}
-    nav={<nav aria-label="Fapiao 主导航" className="nav-list">{NAV.map(({ view: target, label, icon: Icon }) => <button aria-current={view === target ? 'page' : undefined} className={view === target ? 'nav-item nav-item--active' : 'nav-item'} key={target} type="button" onClick={() => setView(target)}><Icon aria-hidden="true" size={16} /><span className="nav-item__label">{label}</span></button>)}</nav>}
+    nav={<nav aria-label="Fapiao 主导航" className="nav-list">{NAV.map(({ view: target, label, icon: Icon }) => <button aria-current={view === target ? 'page' : undefined} className={view === target ? 'nav-item nav-item--active' : 'nav-item'} key={target} type="button" onClick={() => void navigateTo(target)}><Icon aria-hidden="true" size={16} /><span className="nav-item__label">{label}</span></button>)}</nav>}
     footer={<><div><strong>{currentUserName}</strong><span>当前登录用户</span></div><IconButton disabled={loggingOut} icon={<LogOut size={15} />} label="退出到登录页" light={false} onClick={() => void logout()} /></>}
-    mobile={{ menuOpen: mobileMenuOpen, onToggleMenu: () => setMobileMenuOpen((value) => !value), subtitle: viewTitle(view), menu: <>{NAV.map(({ view: target, label, icon: Icon }) => <button aria-current={view === target ? 'page' : undefined} className={view === target ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'} key={target} type="button" onClick={() => { setView(target); setMobileMenuOpen(false) }}><Icon aria-hidden="true" size={16} /><span>{label}</span></button>)}{APP_SWITCH_OPTIONS.map((option) => <a aria-current={option.current ? 'page' : undefined} aria-label={`${option.label} ${option.description}`} className="mobile-menu__item" href={option.href} key={option.key} onClick={option.current ? (event) => event.preventDefault() : undefined}><span>{option.label}</span><strong>{option.description}</strong></a>)}</> }}
+    mobile={{ menuOpen: mobileMenuOpen, onToggleMenu: () => setMobileMenuOpen((value) => !value), subtitle: viewTitle(view), menu: <>{NAV.map(({ view: target, label, icon: Icon }) => <button aria-current={view === target ? 'page' : undefined} className={view === target ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'} key={target} type="button" onClick={() => void navigateTo(target, true)}><Icon aria-hidden="true" size={16} /><span>{label}</span></button>)}{APP_SWITCH_OPTIONS.map((option) => <a aria-current={option.current ? 'page' : undefined} aria-label={`${option.label} ${option.description}`} className="mobile-menu__item" href={option.href} key={option.key} onClick={option.current ? (event) => event.preventDefault() : undefined}><span>{option.label}</span><strong>{option.description}</strong></a>)}</> }}
     overlay={<>
       {logoutError && !sessionExpired ? (
         <ErrorState className="logout-error-banner" message={logoutError} action={<Button onClick={() => void logout()}>重试退出</Button>} />
@@ -146,12 +221,12 @@ export default function App() {
       <SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.fapiaorule}`} />
     </>}
   >
-    <Page title={viewTitle(view)} action={view === 'rules' ? <div className="rule-toolbar"><Button icon={<FileJson size={15} />} onClick={() => setRuleTransferOpen(true)}>导入/导出</Button><Button icon={<Plus size={15} />} variant="primary" onClick={() => openEditor()}>新建分类文件夹</Button></div> : undefined}>
+    <Page title={viewTitle(view)} action={view === 'rules' ? <div className="rule-toolbar">{testFile ? <Button icon={<FileSearch size={15} />} onClick={() => navigateTo('test')}>返回规则测试</Button> : null}<Button icon={<FileJson size={15} />} onClick={() => afterRuleDraftDiscard(() => setRuleTransferOpen(true))}>导入/导出</Button><Button icon={<Plus size={15} />} variant="primary" onClick={() => afterRuleDraftDiscard(() => openEditor())}>新建分类文件夹</Button></div> : undefined}>
       {error ? <ErrorState message={error} action={<Button onClick={() => setError('')}>关闭</Button>} /> : null}
-      {view === 'workbench' ? <Workbench activeBatchId={activeBatchId} categories={categories.map((category) => category.name)} currentUserName={currentUserName} onActiveBatchChange={selectActiveBatch} onRefresh={loadState} /> : null}
-      {view === 'rules' ? <RuleWorkspace categories={categories} itemTypes={state.item_types} onCreateCategory={() => openEditor()} onDeleteCategory={(category) => void removeCategory(category)} onEditCategory={openEditor} onRefresh={loadState} onResetCategory={(category) => void resetCategoryOverride(category)} /> : null}
-      {view === 'test' ? <RuleTestWorkspace error={testError} file={testFile} response={testResponse} state={state} testing={testingRules} onFileSelect={(file) => { setTestFile(file); setTestResponse(null); setTestError('') }} onRun={() => void runTest()} /> : null}
-      {view === 'audit' ? <Panel title="变更记录" hint="最多显示最近 200 条">{auditLoading ? <LoadingState message="变更记录正在加载..." /> : auditError ? <ErrorState message={auditError} action={<Button onClick={() => void loadAudit()}>重试</Button>} /> : <><div className="table-wrap"><table><thead><tr><th>时间</th><th>操作人</th><th>动作</th><th>分类</th><th>摘要</th></tr></thead><tbody>{audit.map((entry) => <tr key={entry.id}><td>{formatTime(entry.when)}</td><td>{entry.who.displayName || entry.who.authUserId}</td><td>{entry.action}</td><td>{entry.categoryName ?? '-'}</td><td>{entry.summary}</td></tr>)}</tbody></table></div>{audit.length === 0 ? <EmptyState message="暂无变更记录。" /> : null}</>}</Panel> : null}
+      {view === 'workbench' ? <Workbench activeBatchId={activeBatchId} categories={categories.map((category) => category.name)} currentUserName={currentUserName} onActiveBatchChange={selectActiveBatch} onDirtyChange={updateWorkbenchDraftDirty} onRefresh={loadState} /> : null}
+      {view === 'rules' ? <RuleWorkspace categories={categories} discardRequest={ruleDiscardRequest} focusRequest={ruleFocus} itemTypes={state.item_types} onDeleteCategory={(category) => void afterRuleDraftDiscard(() => void removeCategory(category))} onDirtyChange={updateRuleDraftDirty} onEditCategory={(category) => void afterRuleDraftDiscard(() => openEditor(category))} onRefresh={loadState} onResetCategory={(category) => void afterRuleDraftDiscard(() => void resetCategoryOverride(category))} /> : null}
+      {view === 'test' ? <RuleTestWorkspace error={testError} file={testFile} response={testResponse} state={state} testing={testingRules} onEditRule={openRuleCategory} onFileSelect={(file) => { setTestFile(file); setTestResponse(null); setTestError('') }} onRun={() => void runTest()} /> : null}
+      {view === 'audit' ? <Panel title="变更记录" hint="最多显示最近 200 条">{auditLoading ? <LoadingState message="变更记录正在加载..." /> : auditError ? <ErrorState message={auditError} action={<Button onClick={() => void loadAudit()}>重试</Button>} /> : <AuditLog entries={audit} onOpenCategory={openRuleCategory} />}</Panel> : null}
     </Page>
     <Modal className="rule-transfer-modal" open={ruleTransferOpen} title="导入/导出规则" onClose={() => { setRuleTransferOpen(false); setImportFile(null) }}>
       <div className="rule-transfer-sections">
@@ -174,9 +249,10 @@ export default function App() {
 
 function ReferenceTables({ state }: { state: StatePayload }) { return <details className="advanced-rule-details"><summary>查看系统识别规则</summary><div className="reference-tables"><table><caption>开票项目识别规则</caption><thead><tr><th>项目类型</th><th>默认分类</th><th>识别关键词</th><th>业务用途调整</th></tr></thead><tbody>{state.item_types.map((itemType) => <tr key={itemType.key}><td>{itemType.key}</td><td>{itemType.default_category}</td><td>{itemType.keywords.join('、') || '-'}</td><td>{itemType.context_sensitive ? '会根据出差、接待等用途调整' : '不调整'}</td></tr>)}</tbody></table><table><caption>业务用途关键词</caption><thead><tr><th>用途关键词</th><th>调整到分类</th></tr></thead><tbody>{state.context_resolvers.map((rule) => <tr key={rule.category}><td>{rule.keywords.join('、')}</td><td>{rule.category}</td></tr>)}</tbody></table></div></details> }
 
-function RuleTestWorkspace({ state, file, response, error, testing, onFileSelect, onRun }: { state: StatePayload; file: File | null; response: RuleTestResponse | null; error: string; testing: boolean; onFileSelect: (file: File | null) => void; onRun: () => void }) {
+function RuleTestWorkspace({ state, file, response, error, testing, onFileSelect, onRun, onEditRule }: { state: StatePayload; file: File | null; response: RuleTestResponse | null; error: string; testing: boolean; onFileSelect: (file: File | null) => void; onRun: () => void; onEditRule: (categoryName: string) => void }) {
   const method = response?.extraction.method === 'pdf_text' ? 'PDF 原文' : response?.extraction.method === 'ocr' ? 'OCR 识别' : '未识别到文字'
   const needsReview = Boolean(response && (response.extraction.truncated || response.result.category === '待人工确认' || response.result.category === '无法读取-待处理' || response.result.status.includes('待')))
+  const editableCategory = response ? state.categories.some((category) => category.name === response.result.category) : false
   return <div className="rule-test-workspace">
     <header className="rule-test-intro">
       <div><span className="rule-test-eyebrow">规则校验</span><h2>用真实发票验证分类结果</h2><p>上传一张 PDF，系统会读取票面内容，并按当前有效规则给出分类与判断依据。</p></div>
@@ -202,6 +278,7 @@ function RuleTestWorkspace({ state, file, response, error, testing, onFileSelect
         <section><h4>识别依据</h4><dl className="rule-test-facts"><div><dt>命中关键词</dt><dd>{response.result.matched_keywords.join('、') || '未命中'}</dd></div><div><dt>候选分类</dt><dd>{response.result.candidates.join('、') || '无'}</dd></div><div><dt>识别方式</dt><dd>{method}</dd></div><div><dt>识别范围</dt><dd>{response.extraction.pages_processed}/{response.extraction.pages_total} 页 · {response.extraction.text_chars} 字{response.extraction.truncated ? '（仅处理前 3 页）' : ''}</dd></div></dl></section>
         <section className="rule-test-source"><div><h4>票面文字预览</h4><span>{method}</span></div><pre>{response.extracted_text_preview || '未识别到票面文字'}</pre></section>
       </div>
+      <footer className="rule-test-result-actions"><Button disabled={testing} onClick={onRun}>{testing ? '正在重新测试…' : '使用当前文件重新测试'}</Button>{editableCategory ? <Button variant="primary" onClick={() => onEditRule(response.result.category)}>调整此分类规则</Button> : null}</footer>
     </article> : null}
 
     <section className="rule-test-reference"><div><h3>想确认具体规则？</h3><p>仅在需要排查关键词或用途调整时展开，不影响上方测试。</p></div><ReferenceTables state={state} /></section>
