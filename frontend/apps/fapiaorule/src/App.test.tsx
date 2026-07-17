@@ -56,6 +56,22 @@ describe('Fapiao app', () => {
     expect(within(screen.getByRole('navigation', { name: '手机导航' })).queryByRole('button', { name: '四角导出设置' })).not.toBeInTheDocument()
   })
 
+  it('opens the admin settings page and protects an unsaved system setting', async () => {
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: '四角导出设置' }))
+    const reimbursementDate = await screen.findByRole('checkbox', { name: '左上角 报销日期' })
+    fireEvent.click(reimbursementDate)
+
+    fireEvent.click(screen.getByRole('button', { name: '规则维护' }))
+    const dialog = await screen.findByRole('dialog', { name: '放弃未保存的导出设置？' })
+    fireEvent.click(within(dialog).getByRole('button', { name: '取消' }))
+    expect(screen.getByRole('checkbox', { name: '左上角 报销日期' })).toBeChecked()
+    expect(screen.getByRole('button', { name: '四角导出设置' })).toHaveAttribute('aria-current', 'page')
+
+    fireEvent.click(screen.getByRole('button', { name: '打开手机菜单' }))
+    expect(within(screen.getByRole('navigation', { name: '手机导航' })).getByRole('button', { name: '四角导出设置' })).toHaveAttribute('aria-current', 'page')
+  })
+
   it('keeps a reopened batch selected across view switches and reloads', async () => {
     const first = render(<App />)
     const reopen = await screen.findByRole('button', { name: /打开：七月报销/ })

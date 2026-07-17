@@ -54,7 +54,7 @@ export function PdfExportSettingsPage({ onDirtyChange }: { onDirtyChange?: (dirt
   return <div className="pdf-export-settings-page"><Panel title="四角导出设置" hint="系统统一设置，仅平台管理员可见；PDF 四角信息会写入票面外留白。">
     {loading ? <LoadingState message="正在加载导出设置..." /> : loadError ? <ErrorState message={loadError} action={<Button onClick={() => void load()}>重试</Button>} /> : <>
       <label className="workbench-export-settings__separator"><span>统一分隔符</span><select aria-label="统一分隔符" disabled={saving} value={draft.separator} onChange={(event) => { setSuccess(''); setSaveError(''); setDraft((current) => ({ ...current, separator: event.target.value as PdfCornerSeparator })) }}><option value="/">斜杠 /</option><option value="-">横杠 -</option></select></label>
-      <div className="workbench-export-settings workbench-export-settings__corners">
+      <div className="pdf-export-settings__corners">
         {CORNERS.map(([key, label]) => <fieldset key={key}><legend>{label}</legend><div className="workbench-export-settings__checks">{OPTIONS.map((option) => { const checked = draft[key].fields.includes(option.value); return <label key={option.value}><input aria-label={`${label} ${option.label}`} checked={checked} disabled={saving || (!checked && draft[key].fields.length >= 3)} type="checkbox" onChange={() => toggle(key, option.value)} /><span>{option.label}</span></label> })}</div></fieldset>)}
       </div>
       {saveError ? <p className="workbench-recognition-warning" role="alert">{saveError}</p> : null}
