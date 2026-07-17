@@ -262,6 +262,14 @@ describe('Workbench', () => {
     expect(await screen.findByText(/创建 .*，更新 /)).toBeInTheDocument()
   })
 
+  it('shows where to delete old batches before the account reaches its limit', async () => {
+    api.fetchBatches.mockResolvedValue({ batches: [{ ...batch, item_count: 1 }] })
+    render(<Workbench categories={['交通费']} />)
+
+    expect(await screen.findByText('每个账号最多保留 3 个批次；达到上限后，请在这里删除旧批次。')).toBeInTheDocument()
+    expect(screen.getByText('切换报销批次（1）')).toBeInTheDocument()
+  })
+
   it('deletes an active batch after confirmation and clears its selection', async () => {
     const onActiveBatchChange = vi.fn()
     api.fetchBatches.mockResolvedValue({ batches: [{ ...batch, item_count: 3 }] })

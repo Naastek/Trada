@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { createRepository, MAX_BATCH_ITEM_COUNT, MAX_BATCH_STORED_BYTES, MAX_USER_STORED_BYTES, type Repository, type UploadBatchItem } from './repository.js'
+import { createRepository, MAX_BATCH_ITEM_COUNT, MAX_BATCH_STORED_BYTES, MAX_USER_BATCH_COUNT, MAX_USER_STORED_BYTES, type Repository, type UploadBatchItem } from './repository.js'
 
 describe('Fapiao rule repository', () => {
   let directory = ''; let repository: Repository | undefined
@@ -202,7 +202,8 @@ describe('Fapiao rule repository', () => {
 
   it('caps total stored reimbursement files across all batches owned by one account', async () => {
     directory = await mkdtemp(join(tmpdir(), 'fapiaorule-repository-'))
-    repository = createRepository({ sqlitePath: join(directory, 'rules.sqlite') })
+    const sqlitePath = join(directory, 'rules.sqlite')
+    repository = createRepository({ sqlitePath })
     const actor = { authUserId: 'operator-1', displayName: 'Operator' }
     const makeItem = (id: string, storedSizeBytes: number): UploadBatchItem => ({
       id,
@@ -215,11 +216,17 @@ describe('Fapiao rule repository', () => {
       classificationStatus: 'auto',
     })
 
-    for (let index = 0; index < MAX_USER_STORED_BYTES / MAX_BATCH_STORED_BYTES; index += 1) {
+    const fullBatchCount = MAX_USER_STORED_BYTES / MAX_BATCH_STORED_BYTES
+    for (let index = 0; index < MAX_USER_BATCH_COUNT; index += 1) {
       const batch = repository.createBatch(`批次 ${index}`, actor)
       repository.addBatchItems(batch.id, actor.authUserId, [makeItem(`item-${index}`, MAX_BATCH_STORED_BYTES)], actor)
     }
-    const overflowBatch = repository.createBatch('超额批次', actor)
+    const legacy = new DatabaseSync(sqlitePath)
+    const insertLegacyBatch = legacy.prepare("insert into fapiaorule_batches (id, owner_auth_user_id, title, status, created_at, updated_at) values (?, ?, ?, 'draft', ?, ?)")
+    for (let index = MAX_USER_BATCH_COUNT; index <= fullBatchCount; index += 1) insertLegacyBatch.run(`legacy-${index}`, actor.authUserId, `历史批次 ${index}`, '2026-07-01T00:00:00.000Z', '2026-07-01T00:00:00.000Z')
+    legacy.close()
+    for (let index = MAX_USER_BATCH_COUNT; index < fullBatchCount; index += 1) repository.addBatchItems(`legacy-${index}`, actor.authUserId, [makeItem(`item-${index}`, MAX_BATCH_STORED_BYTES)], actor)
+    const overflowBatch = repository.getBatch(`legacy-${fullBatchCount}`, actor.authUserId)!
     expect(() => repository.addBatchItems(overflowBatch.id, actor.authUserId, [makeItem('overflow', 1)], actor)).toThrow(`当前账号的报销文件总大小不能超过 ${Math.floor(MAX_USER_STORED_BYTES / 1024 / 1024)} MiB`)
 
     const otherActor = { authUserId: 'operator-2', displayName: 'Other operator' }
@@ -227,24 +234,17 @@ describe('Fapiao rule repository', () => {
     expect(() => repository.addBatchItems(otherBatch.id, otherActor.authUserId, [makeItem('other-account', MAX_BATCH_STORED_BYTES)], otherActor)).not.toThrow()
   })
 
-  it('frees an account lifetime quota when its owner deletes a batch', async () => {
+  it('caps each account at three retained batches and frees a slot after deletion', async () => {
     directory = await mkdtemp(join(tmpdir(), 'fapiaorule-repository-'))
     repository = createRepository({ sqlitePath: join(directory, 'rules.sqlite') })
     const actor = { authUserId: 'operator-1', displayName: 'Operator' }
-    const makeItem = (id: string, storedSizeBytes: number): UploadBatchItem => ({
-      id, kind: 'invoice', originalFilename: `${id}.pdf`, storedPath: `/tmp/${id}.pdf`, storedSizeBytes, extractedTextExcerpt: '', classificationCategory: '快递费', classificationStatus: 'auto',
-    })
-    const fullBatches = Array.from({ length: MAX_USER_STORED_BYTES / MAX_BATCH_STORED_BYTES }, (_, index) => {
-      const batch = repository!.createBatch(`批次 ${index}`, actor)
-      repository!.addBatchItems(batch.id, actor.authUserId, [makeItem(`item-${index}`, MAX_BATCH_STORED_BYTES)], actor)
-      return batch
-    })
-    const overflow = repository.createBatch('超额批次', actor)
-    expect(() => repository!.addBatchItems(overflow.id, actor.authUserId, [makeItem('overflow', 1)], actor)).toThrow('当前账号的报销文件总大小不能超过 400 MiB')
+    const fullBatches = Array.from({ length: MAX_USER_BATCH_COUNT }, (_, index) => repository!.createBatch(`批次 ${index}`, actor))
+    expect(() => repository!.createBatch('超额批次', actor)).toThrow(`每个账号最多保留 ${MAX_USER_BATCH_COUNT} 个报销批次。请在报销工作台左侧的“切换报销批次”中删除旧批次后再试。`)
+    expect(() => repository!.createBatch('其他账号批次', { authUserId: 'operator-2', displayName: 'Other operator' })).not.toThrow()
 
-    expect(repository.deleteBatch(fullBatches[0]!.id, actor)).toEqual({ storedPaths: ['/tmp/item-0.pdf'] })
+    expect(repository.deleteBatch(fullBatches[0]!.id, actor)).toEqual({ storedPaths: [] })
     expect(repository.getBatch(fullBatches[0]!.id, actor.authUserId)).toBeUndefined()
-    expect(() => repository!.addBatchItems(overflow.id, actor.authUserId, [makeItem('overflow', 1)], actor)).not.toThrow()
+    expect(() => repository!.createBatch('释放后新批次', actor)).not.toThrow()
   })
 
   it('reclassifies an existing ambiguous invoice when its filename contains meal allowance wording', async () => {

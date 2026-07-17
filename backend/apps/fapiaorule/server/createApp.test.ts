@@ -755,10 +755,20 @@ describe('Fapiao API', () => {
     }
   })
 
+  it('returns actionable guidance when an account already retains three batches', async () => {
+    const api = request(app('limited-account'))
+    for (let index = 0; index < 3; index += 1) await api.post('/api/batches').send({ title: `批次 ${index + 1}` }).expect(201)
+
+    await api.post('/api/batches').send({ title: '第 4 个批次' }).expect(409, {
+      message: '每个账号最多保留 3 个报销批次。请在报销工作台左侧的“切换报销批次”中删除旧批次后再试。',
+    })
+    await request(app('another-account')).post('/api/batches').send({ title: '另一个账号的批次' }).expect(201)
+  })
+
   it('applies the shared audit action filter before its row limit', async () => {
     const api = request(app())
     await api.put('/api/rules/categories').send({ name: '不会被批次淹没的规则', form: '费用报销' }).expect(200)
-    for (let index = 0; index < 205; index += 1) repository.createBatch(`批次 ${index}`, { authUserId: 'a-1', displayName: 'Operator' })
+    for (let index = 0; index < 205; index += 1) repository.createBatch(`批次 ${index}`, { authUserId: `batch-audit-${index}`, displayName: 'Operator' })
     expect((await api.get('/api/audit').expect(200)).body.audit).toContainEqual(expect.objectContaining({ action: 'category_saved', categoryName: '不会被批次淹没的规则' }))
   })
 

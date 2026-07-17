@@ -54,6 +54,7 @@ const baseItemTypes = builtInItemTypeSet()
 const baseItemTypeByKey = new Map(baseItemTypes.map((itemType) => [itemType.key, itemType]))
 export const MAX_BATCH_ITEM_COUNT = 100
 export const MAX_BATCH_STORED_BYTES = 80 * 1024 * 1024
+export const MAX_USER_BATCH_COUNT = 3
 export const MAX_CUSTOM_CATEGORY_COUNT = 500
 export const MAX_USER_STORED_BYTES = MAX_BATCH_STORED_BYTES * 5
 export const DELETED_ITEM_TYPE_NOTE = '用户删除：停用制度开票项目'
@@ -569,6 +570,8 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
       const batch: Batch = { id: randomUUID(), owner_auth_user_id: actor.authUserId, title: cleanTitle, status: 'draft', pdf_corner_config: { ...DEFAULT_PDF_CORNER_CONFIG }, created_at: createdAt, updated_at: createdAt }
       db.exec('begin immediate')
       try {
+        const existingBatchCount = (db.prepare('select count(*) as count from fapiaorule_batches where owner_auth_user_id = ?').get(actor.authUserId) as { count: number }).count
+        if (existingBatchCount >= MAX_USER_BATCH_COUNT) throw new HttpError(409, `每个账号最多保留 ${MAX_USER_BATCH_COUNT} 个报销批次。请在报销工作台左侧的“切换报销批次”中删除旧批次后再试。`)
         db.prepare('insert into fapiaorule_batches (id, owner_auth_user_id, title, status, created_at, updated_at) values (?, ?, ?, ?, ?, ?)').run(batch.id, batch.owner_auth_user_id, batch.title, batch.status, batch.created_at, batch.updated_at)
         writeAudit(actor, 'batch_created', null, `创建报销批次：${batch.id}`)
         db.exec('commit')
