@@ -197,6 +197,49 @@ describe('invoice classification engine', () => {
       matched_keywords: ['通行费'],
       candidates: ['交通费'],
     })
+    expect(classify('增值税电子普通发票 车牌号 粤A12345 车辆类型 小型车 通行日期起 2026-07-01 通行日期止 2026-07-01', 'invoice.pdf', 'test', customRules)).toMatchObject({
+      category: '交通费',
+      status: '已分类',
+      matched_keywords: ['通行费'],
+      candidates: ['交通费'],
+    })
+    expect(classify('增值税电子普通发票 车牌号 粤A12345 车辆类型 小型车 通行日期起 2026-07-01', 'invoice.pdf', 'test', customRules)).toMatchObject({
+      category: REVIEW_DIR,
+      status: '待确认',
+      matched_keywords: [],
+    })
+  })
+
+  it('follows the active toll keyword owner when rules are deleted or reset', () => {
+    const tollStructure = '增值税电子普通发票 车牌号 粤A12345 车辆类型 小型车 通行日期起 2026-07-01 通行日期止 2026-07-01'
+    const deletedBuiltInRules = { ...rules, item_types: effectiveItemTypes([{
+      original_key: '车辆相关费用',
+      key: '车辆相关费用',
+      default_category: '车辆费',
+      context_sensitive: false,
+      context_categories: [],
+      keywords: [],
+      note: '已删除',
+    }]) }
+    expect(classify(tollStructure, 'invoice.pdf', 'test', deletedBuiltInRules)).toMatchObject({
+      category: REVIEW_DIR,
+      status: '待确认',
+      matched_keywords: [],
+    })
+
+    const customOwnerRules = { ...rules, item_types: effectiveItemTypes([{
+      original_key: '高速费',
+      key: '高速费',
+      default_category: '交通费',
+      context_sensitive: false,
+      context_categories: [],
+      keywords: ['通行费'],
+      note: '',
+    }]) }
+    expect(classify(tollStructure, 'invoice.pdf', 'test', customOwnerRules)).toMatchObject({ category: '交通费', status: '已分类' })
+
+    const resetOrCustomDeletedRules = { ...rules, item_types: effectiveItemTypes([]) }
+    expect(classify(tollStructure, 'invoice.pdf', 'test', resetOrCustomDeletedRules)).toMatchObject({ category: '车辆费', status: '已分类' })
   })
 
   it('keeps unrelated equal-score keywords in manual review regardless of keyword length', () => {

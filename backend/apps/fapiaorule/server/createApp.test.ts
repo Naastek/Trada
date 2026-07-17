@@ -1058,6 +1058,23 @@ describe('Fapiao API', () => {
     expect(detail.body.exceptions).not.toContainEqual(expect.objectContaining({ batch_item_id: item.id, status: 'open' }))
   })
 
+  it('reclassifies existing toll invoices from their PDF field structure after a custom rule is added', async () => {
+    const api = request(app())
+    const batchId = (await api.post('/api/batches').send({ title: '通行费结构重算' }).expect(201)).body.batch.id as string
+    const uploaded = await api.post(`/api/batches/${batchId}/items`)
+      .attach('files', await chinesePdf('车牌号\n车辆类型\n通行日期起\n通行日期止'), 'invoice.pdf')
+      .expect(201)
+    const item = uploaded.body.items[0]
+    expect(item).toMatchObject({ classification_category: '车辆费', classification_status: 'auto' })
+
+    const saved = await api.put('/api/rules/item-types').send({ key: '高速费', default_category: '交通费', keywords: ['通行费'] }).expect(200)
+    expect(saved.body.reclassified_items).toBe(1)
+
+    const detail = await api.get(`/api/batches/${batchId}`).expect(200)
+    expect(detail.body.items).toContainEqual(expect.objectContaining({ id: item.id, classification_category: '交通费', classification_status: 'auto' }))
+    expect(detail.body.exceptions).not.toContainEqual(expect.objectContaining({ batch_item_id: item.id, status: 'open' }))
+  })
+
   it('reports an honest partial failure when a rule saves but pending-item reclassification fails', async () => {
     const api = request(app())
     const batchId = (await api.post('/api/batches').send({ title: '待重算门禁' }).expect(201)).body.batch.id as string

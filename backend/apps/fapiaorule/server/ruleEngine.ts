@@ -165,8 +165,12 @@ function matchedKeywords(text: string, keywords: string[]) {
 
 export function classify(text: string, filename: string, source: string, rules: RuleSet, userCategoryFolders: string[] = []): ClassificationResult {
   const classificationText = text.slice(0, MAX_CLASSIFICATION_TEXT_CHARS)
-  const joined = normalizeText(classificationText)
-  const compactJoined = joined.replace(/\s+/gu, '')
+  const normalizedText = normalizeText(classificationText)
+  const compactJoined = normalizedText.replace(/\s+/gu, '')
+  const tollInvoiceStructure = ['车牌号', '车辆类型', '通行日期起', '通行日期止'].every((marker) => compactJoined.includes(marker))
+  const joined = tollInvoiceStructure && rules.item_types.some((itemType) => itemType.keywords.includes('通行费')) && !compactJoined.includes('通行费')
+    ? `${normalizedText} 通行费`
+    : normalizedText
   const compactFilename = filename.normalize('NFKC').replace(/\s+/gu, '')
   const result = (category: string, status: string, confidence: string, matched_keywords: string[], candidates: string[], reason: string): ClassificationResult => ({ source, filename, category, status, confidence, matched_keywords, candidates, reason, text_chars: text.length })
   const mealAllowanceResolver = rules.context_resolvers.find((resolver) => resolver.keywords.includes('餐补'))
