@@ -92,6 +92,10 @@ export function effectiveRules(customCategories: CustomCategory[]): RuleSet {
 export function effectiveItemTypes(customItemTypes: CustomItemType[], categoryAliases: ReadonlyMap<string, string> = LEGACY_CATEGORY_MAP): ItemType[] {
   const itemTypes = builtInItemTypeSet()
   const byKey = new Map(itemTypes.map((item) => [item.key, item]))
+  const bundledKeys = new Set(byKey.keys())
+  const customKeywords = new Set(customItemTypes
+    .filter((itemType) => !bundledKeys.has(itemType.original_key || itemType.key))
+    .flatMap((itemType) => itemType.keywords))
   for (const custom of customItemTypes) {
     const original = custom.original_key || custom.key
     const target = byKey.get(original)
@@ -102,7 +106,9 @@ export function effectiveItemTypes(customItemTypes: CustomItemType[], categoryAl
       if (clean.key !== original) { byKey.delete(original); byKey.set(clean.key, target) }
     } else { itemTypes.push(clean); byKey.set(clean.key, clean) }
   }
-  return itemTypes
+  return itemTypes.map((itemType) => bundledKeys.has(itemType.key)
+    ? { ...itemType, keywords: itemType.keywords.filter((keyword) => !customKeywords.has(keyword)) }
+    : itemType)
 }
 
 /**
@@ -164,10 +170,8 @@ export function classify(text: string, filename: string, source: string, rules: 
   const compactFilename = filename.normalize('NFKC').replace(/\s+/gu, '')
   const result = (category: string, status: string, confidence: string, matched_keywords: string[], candidates: string[], reason: string): ClassificationResult => ({ source, filename, category, status, confidence, matched_keywords, candidates, reason, text_chars: text.length })
   const mealAllowanceResolver = rules.context_resolvers.find((resolver) => resolver.keywords.includes('餐补'))
-  const mealAllowanceRuleEnabled = mealAllowanceResolver && rules.item_types.some((itemType) => itemType.keywords.includes('餐补'))
-  if (compactFilename.includes('餐补') && mealAllowanceRuleEnabled) return result(mealAllowanceResolver.category, '已分类', '高', ['餐补'], [mealAllowanceResolver.category], `文件名餐补字样已确定分类：${mealAllowanceResolver.category}`)
-  const textMealAllowanceRuleEnabled = mealAllowanceRuleEnabled && compactJoined.includes('餐补') && rules.item_types.some((itemType) => itemType.keywords.includes('餐补') && itemType.context_categories?.includes(mealAllowanceResolver.category))
-  if (mealAllowanceResolver && textMealAllowanceRuleEnabled) return result(mealAllowanceResolver.category, '已分类', '高', ['餐补'], [mealAllowanceResolver.category], `餐补字样优先确定分类：${mealAllowanceResolver.category}`)
+  if (mealAllowanceResolver && compactFilename.includes('餐补')) return result(mealAllowanceResolver.category, '已分类', '高', ['餐补'], [mealAllowanceResolver.category], `文件名餐补字样已确定分类：${mealAllowanceResolver.category}`)
+  if (mealAllowanceResolver && compactJoined.includes('餐补')) return result(mealAllowanceResolver.category, '已分类', '高', ['餐补'], [mealAllowanceResolver.category], `餐补字样优先确定分类：${mealAllowanceResolver.category}`)
   if (joined.includes('行程单')) return result(REVIEW_DIR, '待确认', '低', ['行程单'], ['差旅费'], '新制度未规定行程单一律不上传；请确认它是有效航空运输凭证还是仅作佐证')
   if (!text) return result(UNREADABLE_DIR, '待确认', '无', [], [], '未提取到票面文本（扫描件/OFD 需 OCR 或转换）；文件名线索不足以自动分类')
   const folderNames = sortedFolderNames(userCategoryFolders).filter((name) => !RESERVED_CATEGORY_NAMES.has(name))

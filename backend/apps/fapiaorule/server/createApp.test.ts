@@ -1060,12 +1060,14 @@ describe('Fapiao API', () => {
 
   it('reports an honest partial failure when a rule saves but pending-item reclassification fails', async () => {
     const api = request(app())
-    vi.spyOn(repository, 'reclassifyOpenInvoiceExceptions').mockImplementationOnce(() => { throw new Error('sqlite unavailable') })
+    const batchId = (await api.post('/api/batches').send({ title: '待重算门禁' }).expect(201)).body.batch.id as string
+    vi.spyOn(repository, 'reclassifyRuleAffectedInvoices').mockImplementationOnce(() => { throw new Error('sqlite unavailable') })
 
     await api.put('/api/rules/item-types').send({ key: '已保存规则', default_category: '其他', keywords: ['PERSISTED_RULE'] }).expect(503, {
       message: '规则已保存，但待确认项目自动重算失败；请稍后再次保存任一规则以重试。',
     })
     expect((await api.get('/api/rules/state').expect(200)).body.item_types).toContainEqual(expect.objectContaining({ key: '已保存规则', keywords: ['PERSISTED_RULE'] }))
+    await api.get(`/api/batches/${batchId}/export.xlsx`).expect(503, { message: '规则变更后的批次自动重算尚未完成，请稍后重试。' })
   })
 
   it('retains full-text item-type evidence for exception defaults beyond the stored text excerpt', async () => {

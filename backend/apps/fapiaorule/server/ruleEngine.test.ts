@@ -47,6 +47,21 @@ describe('invoice classification engine', () => {
     expect(classify('餐补 产品测试', 'invoice.pdf', 'invoice.pdf', rules, ['产品测试'])).toMatchObject({ category: '差旅费', status: '已分类' })
   })
 
+  it('keeps meal allowance as a financial-policy priority signal when a custom item claims the keyword', () => {
+    const customRules = builtInRuleSet()
+    customRules.item_types = effectiveItemTypes([{
+      original_key: '自定义餐补',
+      key: '自定义餐补',
+      default_category: '招待费',
+      context_sensitive: false,
+      context_categories: [],
+      keywords: ['餐补'],
+      note: '',
+    }])
+
+    expect(classify('餐补', 'invoice.pdf', 'test', customRules)).toMatchObject({ category: '差旅费', status: '已分类', reason: '餐补字样优先确定分类：差旅费' })
+  })
+
   it('classifies a meal allowance filename as travel expenses even when invoice text is ambiguous', () => {
     expect(classify('餐饮服务 物流辅助服务', '餐补2.pdf', '餐补2.pdf', rules)).toMatchObject({
       category: '差旅费',
@@ -152,6 +167,36 @@ describe('invoice classification engine', () => {
   it('requires review when item types tie across effective categories', () => {
     const result = testClassify('培训费 快递费')
     expect(result).toMatchObject({ category: REVIEW_DIR, status: '待确认', confidence: '低', matched_keywords: ['培训费', '快递费'], candidates: ['其他', '快递费'], reason: '多个费用类别得分相同，需要结合业务用途确认' })
+  })
+
+  it('lets a custom item type take ownership of a bundled keyword', () => {
+    const customRules = builtInRuleSet()
+    customRules.item_types = effectiveItemTypes([{
+      original_key: '车辆相关费用',
+      key: '车辆相关费用',
+      default_category: '车辆费',
+      context_sensitive: false,
+      context_categories: [],
+      keywords: ['通行费', '停车费'],
+      note: '用户调整过的制度项目',
+    }, {
+      original_key: '高速费',
+      key: '高速费',
+      default_category: '交通费',
+      context_sensitive: false,
+      context_categories: [],
+      keywords: ['通行费'],
+      note: '',
+    }])
+
+    expect(customRules.item_types.find((itemType) => itemType.key === '车辆相关费用')?.keywords).not.toContain('通行费')
+    expect(customRules.item_types.find((itemType) => itemType.key === '车辆相关费用')?.keywords).toContain('停车费')
+    expect(classify('收费公路通行费电子发票', '通行费.pdf', 'test', customRules)).toMatchObject({
+      category: '交通费',
+      status: '已分类',
+      matched_keywords: ['通行费'],
+      candidates: ['交通费'],
+    })
   })
 
   it('keeps unrelated equal-score keywords in manual review regardless of keyword length', () => {

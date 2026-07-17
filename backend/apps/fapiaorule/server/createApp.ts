@@ -323,7 +323,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     return repository.customCategories().filter((category) => !baseNames.has(category.original_name ?? category.name) && !(category.original_name && LEGACY_CATEGORY_MAP.has(category.original_name))).map((category) => category.name)
   }
   const reclassifyAfterRuleChange = (actor: AuditActor) => {
-    try { return repository.reclassifyOpenInvoiceExceptions(actor) }
+    try { return repository.reclassifyRuleAffectedInvoices(actor) }
     catch { throw new HttpError(503, '规则已保存，但待确认项目自动重算失败；请稍后再次保存任一规则以重试。') }
   }
 

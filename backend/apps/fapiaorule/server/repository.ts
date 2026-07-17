@@ -34,7 +34,7 @@ export interface BatchException { id: string; batch_id: string; batch_item_id: s
 export interface UploadBatchItem { id: string; kind: 'invoice' | 'itinerary'; originalFilename: string; storedPath: string; storedSizeBytes: number; mediaType: 'application/pdf' | 'image/jpeg' | 'image/png'; recognitionMethod?: RecognitionMethod; contentSha256: string; invoiceIdentity: string | null; extractedText?: string; extractedTextExcerpt: string; matchedItemTypeKeys?: string[]; classificationCategory: string; classificationStatus: 'auto' | 'exception'; amountCents?: number | null; amountVerificationStatus?: AmountVerificationStatus; reimbursementPerson: string; exception?: { reason: string; candidates: string[]; matchedKeywords: string[] } }
 export interface Repository {
   close(): void; checkHealth(): void; checkMutableBatch(batchId: string, ownerAuthUserId: string): void; customCategories(): CustomCategory[]; itemTypes(): CustomItemType[]; effectiveRules(): RuleSet; effectiveItemTypes(): RuleSet['item_types']; saveCategory(input: unknown, actor: AuditActor): CustomCategory; deleteCategory(name: string, actor: AuditActor): void; resetBuiltInOverride(name: string, actor: AuditActor): void; replaceCustomRules(input: unknown, actor: AuditActor): { categories: CustomCategory[]; item_types: CustomItemType[] }; saveItemType(input: unknown, actor: AuditActor): CustomItemType; moveItemTypeCategory(key: string, defaultCategory: string, actor: AuditActor): CustomItemType; deleteItemType(key: string, actor: AuditActor): void; resetItemTypeOverride(key: string, actor: AuditActor): void; listAudit(actions?: ReadonlySet<string>): AuditEntry[]
-  reclassifyOpenInvoiceExceptions(actor: AuditActor, trigger?: 'rule-change' | 'startup'): number
+  reclassifyRuleAffectedInvoices(actor: AuditActor, trigger?: 'rule-change' | 'startup'): number
   recalculateOpenBatchAmounts(recognize: (text: string) => { amountCents: number | null; status: Exclude<AmountVerificationStatus, 'manual'> }, actor: AuditActor): number
   getPdfExportSettings(): PdfExportSettings; updatePdfExportSettings(input: unknown, actor: AuditActor): PdfExportSettings
   refreshBatchItemRecognition(batchId: string, itemId: string, input: { recognitionMethod: RecognitionMethod; extractedText: string; amountCents: number | null; amountVerificationStatus: Exclude<AmountVerificationStatus, 'manual'> }, actor: AuditActor): void
@@ -59,6 +59,7 @@ export const MAX_USER_BATCH_COUNT = 3
 export const MAX_CUSTOM_CATEGORY_COUNT = 500
 export const MAX_USER_STORED_BYTES = MAX_BATCH_STORED_BYTES * 5
 export const DELETED_ITEM_TYPE_NOTE = '用户删除：停用制度开票项目'
+const RULE_RECLASSIFICATION_PENDING_KEY = 'rule_reclassification_pending'
 
 function now() { return new Date().toISOString() }
 function plainObject(value: unknown): value is Record<string, unknown> { return Boolean(value) && typeof value === 'object' && !Array.isArray(value) }
@@ -170,6 +171,12 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
   const readItemTypes = () => (db.prepare('select * from custom_item_types order by rowid').all() as unknown as CustomItemTypeRow[]).map(rowToCustomItemType)
   const readCategoryAliases = () => legacyCategoryAliases(readCustom())
   const writeAudit = (actor: AuditActor, action: string, categoryName: string | null, summary: string) => db.prepare('insert into fapiaorule_audit_logs (id, actor_auth_user_id, actor_display_name, action, category_name, summary, created_at) values (?, ?, ?, ?, ?, ?, ?)').run(randomUUID(), actor.authUserId, actor.displayName, action, categoryName, summary, now())
+  const markRuleReclassificationPending = (actor: AuditActor) => db.prepare(`
+    insert into fapiaorule_settings (key, value_json, updated_at, updated_by_auth_user_id)
+    values (?, 'true', ?, ?)
+    on conflict(key) do update set value_json = excluded.value_json, updated_at = excluded.updated_at, updated_by_auth_user_id = excluded.updated_by_auth_user_id
+  `).run(RULE_RECLASSIFICATION_PENDING_KEY, now(), actor.authUserId)
+  const ruleReclassificationPending = () => Boolean(db.prepare('select 1 from fapiaorule_settings where key = ? limit 1').get(RULE_RECLASSIFICATION_PENDING_KEY))
   const readPdfCornerConfig = (value: string): PdfCornerConfig => {
     try {
       const parsed = JSON.parse(value) as Partial<PdfCornerConfig>
@@ -432,6 +439,7 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
         db.prepare('delete from custom_rule_categories where name = ? or original_name = ?').run(oldName, matchKey)
         db.prepare('insert into custom_rule_categories (name, original_name, form, keywords_json, required_attachments_json, note, updated_at) values (?, ?, ?, ?, ?, ?, ?)').run(savedEntry.name, savedEntry.original_name ?? null, savedEntry.form, '[]', JSON.stringify(savedEntry.required_attachments), savedEntry.note ?? '', now())
         for (const itemType of renamedItemTypes) insertItemType(itemTypeMoveEntry(itemType.key, itemType.default_category === oldName ? entry.name : itemType.default_category, currentItemTypes, itemType.context_categories?.map((category) => category === oldName ? entry.name : category)))
+        markRuleReclassificationPending(actor)
         writeAudit(actor, 'category_saved', entry.name, `保存规则分类：${entry.name}`)
         db.exec('commit')
       } catch (error) { db.exec('rollback'); throw error }
@@ -448,6 +456,7 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
         if (contextCount) throw new HttpError(400, `该分类仍被 ${contextCount} 个开票项目作为业务用途分类，请先修改其用途分类后再删除。`)
         const result = db.prepare('delete from custom_rule_categories where name = ?').run(name)
         if (!result.changes) throw new HttpError(404, '未找到该自定义分类。')
+        markRuleReclassificationPending(actor)
         writeAudit(actor, 'category_deleted', name, `删除自定义规则分类：${name}`)
         db.exec('commit')
       } catch (error) { db.exec('rollback'); throw error }
@@ -466,6 +475,7 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
         for (const itemType of readItemTypes()) {
           if (matchesBundledItemType(itemType)) db.prepare('delete from custom_item_types where key = ?').run(itemType.key)
         }
+        markRuleReclassificationPending(actor)
         writeAudit(actor, 'category_override_reset', originalName, `恢复制度默认规则分类：${originalName}`)
         db.exec('commit')
       } catch (error) { db.exec('rollback'); throw error }
@@ -523,6 +533,7 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
         for (const itemType of itemTypes) insertItemType(itemType)
         const rememberSuppressionBackfill = db.prepare('insert or ignore into fapiaorule_item_type_suppression_backfills (item_type_key, category_name) values (?, ?)')
         for (const backfill of suppressionBackfills) rememberSuppressionBackfill.run(backfill.itemTypeKey, backfill.categoryName)
+        markRuleReclassificationPending(actor)
         writeAudit(actor, 'custom_rules_imported', null, `导入并替换 ${entries.length} 条自定义分类和 ${itemTypes.length} 条开票项目`)
         db.exec('commit')
       } catch (error) { db.exec('rollback'); throw error }
@@ -537,6 +548,7 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
         assertDefaultCategory(entry.default_category)
         db.prepare('delete from custom_item_types where key = ? or coalesce(original_key, key) = ?').run(matchKey, matchKey)
         db.prepare('insert into custom_item_types (key, original_key, default_category, keywords_json, context_sensitive, context_categories_json, note, updated_at) values (?, ?, ?, ?, ?, ?, ?, ?)').run(entry.key, entry.original_key ?? null, entry.default_category, JSON.stringify(entry.keywords), Number(entry.context_sensitive), JSON.stringify(entry.context_categories ?? []), entry.note ?? '', now())
+        markRuleReclassificationPending(actor)
         writeAudit(actor, 'item_type_saved', entry.key, `保存开票项目：${entry.key}`)
         db.exec('commit')
       } catch (error) { db.exec('rollback'); throw error }
@@ -549,6 +561,7 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
         assertDefaultCategory(defaultCategory)
         entry = itemTypeMoveEntry(key, defaultCategory)
         insertItemType(entry)
+        markRuleReclassificationPending(actor)
         writeAudit(actor, 'item_type_moved', entry.key, `拖拽调整默认类目：${entry.key} → ${defaultCategory}`)
         db.exec('commit')
       } catch (error) { db.exec('rollback'); throw error }
@@ -566,6 +579,7 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
           if (!result.changes) throw new HttpError(404, '未找到该自定义开票项目。')
           writeAudit(actor, 'item_type_deleted', key, `删除自定义开票项目：${key}`)
         }
+        markRuleReclassificationPending(actor)
         db.exec('commit')
       } catch (error) { db.exec('rollback'); throw error }
     },
@@ -575,6 +589,7 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
       try {
         const result = db.prepare('delete from custom_item_types where original_key = ?').run(key)
         if (!result.changes) throw new HttpError(400, '该制度基础开票项目没有可恢复的覆盖。')
+        markRuleReclassificationPending(actor)
         writeAudit(actor, 'item_type_override_reset', key, `恢复制度默认开票项目：${key}`)
         db.exec('commit')
       } catch (error) { db.exec('rollback'); throw error }
@@ -659,6 +674,7 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
       db.exec('begin immediate')
       try {
         const batch = requireMutableBatch(batchId, ownerAuthUserId)
+        if (ruleReclassificationPending()) throw new HttpError(503, '规则变更后的批次自动重算尚未完成，请稍后重试。')
         const items = readBatchItems(batchId)
         const byId = new Map(items.map((item) => [item.id, item]))
         db.prepare("update fapiaorule_batches set status = 'exporting' where id = ? and owner_auth_user_id = ?").run(batchId, ownerAuthUserId)
@@ -934,6 +950,7 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
             const itemTypeKey = findDefaultableItemType(item, typeof input.itemTypeKey === 'string' ? input.itemTypeKey.trim() : undefined)
             const itemType = itemTypeMoveEntry(itemTypeKey, resolvedCategory)
             insertItemType(itemType)
+            markRuleReclassificationPending(actor)
             writeAudit(actor, 'item_type_moved', itemType.key, `异常处理设为默认分类：${itemType.key} → ${resolvedCategory}`)
           }
           db.prepare("update fapiaorule_batch_items set classification_category = ?, classification_status = 'confirmed', updated_at = ? where id = ?").run(resolvedCategory, now(), item.id)
@@ -956,7 +973,7 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
         db.exec('commit')
       } catch (error) { db.exec('rollback'); throw error }
     },
-    reclassifyOpenInvoiceExceptions(actor, trigger = 'rule-change') {
+    reclassifyRuleAffectedInvoices(actor, trigger = 'rule-change') {
       let reclassified = 0
       db.exec('begin immediate')
       try {
@@ -967,34 +984,45 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
         const items = db.prepare(`
           select i.* from fapiaorule_batch_items i
           join fapiaorule_batches b on b.id = i.batch_id
-          where i.kind = 'invoice' and i.classification_status = 'exception' and b.status = 'draft'
-            and exists (
+          where i.kind = 'invoice' and b.status = 'draft' and (
+            i.classification_status = 'auto'
+            or (i.classification_status = 'exception' and exists (
               select 1 from fapiaorule_exceptions e
               where e.batch_id = i.batch_id and e.batch_item_id = i.id and e.status = 'open'
                 and e.reason not like '扫描 PDF 共%'
-            )
+            ))
+          )
         `).all() as unknown as BatchItemRow[]
         const updateItem = db.prepare('update fapiaorule_batch_items set matched_item_type_keys_json = ?, classification_category = ?, classification_status = ?, updated_at = ? where id = ?')
         const updateException = db.prepare("update fapiaorule_exceptions set reason = ?, candidates_json = ?, matched_keywords_json = ? where batch_id = ? and batch_item_id = ? and status = 'open'")
         const dismissException = db.prepare("update fapiaorule_exceptions set status = 'dismissed', resolved_category = ?, resolved_by = ?, resolved_at = ? where batch_id = ? and batch_item_id = ? and status = 'open'")
+        const findOpenException = db.prepare("select id from fapiaorule_exceptions where batch_id = ? and batch_item_id = ? and status = 'open' limit 1")
+        const insertException = db.prepare('insert into fapiaorule_exceptions (id, batch_id, batch_item_id, reason, candidates_json, matched_keywords_json, status, created_at) values (?, ?, ?, ?, ?, ?, ?, ?)')
         const touchedBatches = new Set<string>()
         for (const item of items) {
           const result = classify(item.extracted_text || item.extracted_text_excerpt, item.original_filename, item.original_filename, rules, folders)
           const isException = result.category === REVIEW_DIR || result.category === UNREADABLE_DIR
+          const nextStatus = isException ? 'exception' : 'auto'
           const matchedKeys = rules.item_types.filter((itemType) => itemType.keywords.some((keyword) => result.matched_keywords.includes(keyword))).map((itemType) => itemType.key)
           const updatedAt = now()
-          updateItem.run(JSON.stringify(matchedKeys), result.category, isException ? 'exception' : 'auto', updatedAt, item.id)
-          if (isException) updateException.run(result.reason, JSON.stringify(result.candidates), JSON.stringify(result.matched_keywords), item.batch_id, item.id)
+          updateItem.run(JSON.stringify(matchedKeys), result.category, nextStatus, updatedAt, item.id)
+          if (isException) {
+            if (findOpenException.get(item.batch_id, item.id)) updateException.run(result.reason, JSON.stringify(result.candidates), JSON.stringify(result.matched_keywords), item.batch_id, item.id)
+            else insertException.run(randomUUID(), item.batch_id, item.id, result.reason, JSON.stringify(result.candidates), JSON.stringify(result.matched_keywords), 'open', updatedAt)
+          }
           else {
             dismissException.run(result.category, actor.authUserId, updatedAt, item.batch_id, item.id)
-            reclassified += 1
           }
-          touchedBatches.add(item.batch_id)
+          if (item.classification_category !== result.category || item.classification_status !== nextStatus) {
+            reclassified += 1
+            touchedBatches.add(item.batch_id)
+          }
         }
         for (const batchId of touchedBatches) {
           db.prepare('update fapiaorule_batches set updated_at = ? where id = ?').run(now(), batchId)
         }
-        if (reclassified) writeAudit(actor, 'pending_items_reclassified', null, `${trigger === 'startup' ? '服务启动后' : '规则变更后'}自动重新分类 ${reclassified} 个待确认项目`)
+        if (reclassified) writeAudit(actor, 'pending_items_reclassified', null, `${trigger === 'startup' ? '服务启动后' : '规则变更后'}自动重新分类 ${reclassified} 个项目`)
+        db.prepare('delete from fapiaorule_settings where key = ?').run(RULE_RECLASSIFICATION_PENDING_KEY)
         db.exec('commit')
       } catch (error) { db.exec('rollback'); throw error }
       return reclassified

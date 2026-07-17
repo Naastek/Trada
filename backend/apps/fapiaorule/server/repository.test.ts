@@ -79,7 +79,7 @@ describe('Fapiao rule repository', () => {
       exception: { reason: '未命中任何开票项目关键词', candidates: [], matchedKeywords: [] },
     }], { authUserId: 'user-1', displayName: 'Operator' })
     repository.saveItemType({ key: '历史配对保护', default_category: '交通费', keywords: ['LEGACY_PAIR_RULE'] }, { authUserId: 'user-1', displayName: 'Operator' })
-    expect(repository.reclassifyOpenInvoiceExceptions({ authUserId: 'user-1', displayName: 'Operator' })).toBe(1)
+    expect(repository.reclassifyRuleAffectedInvoices({ authUserId: 'user-1', displayName: 'Operator' })).toBe(1)
     expect(repository.getBatchDetail('batch-1', 'user-1')?.items.find((item) => item.id === 'item-6')).toMatchObject({ classification_category: '交通费', classification_status: 'auto' })
     expect(repository.getBatchDetail('batch-1', 'user-1')?.items.find((item) => item.id === 'item-3')).toMatchObject({ paired_item_id: null })
     expect(() => repository!.addBatchItems('batch-1', 'user-1', [{
@@ -277,6 +277,66 @@ describe('Fapiao rule repository', () => {
     expect(() => repository!.createBatch('释放后新批次', actor)).not.toThrow()
   })
 
+  it('reclassifies automatic draft items after rule changes without overwriting confirmed items', async () => {
+    directory = await mkdtemp(join(tmpdir(), 'fapiaorule-repository-'))
+    repository = createRepository({ sqlitePath: join(directory, 'rules.sqlite') })
+    const actor = { authUserId: 'operator-1', displayName: 'Operator' }
+    const batch = repository.createBatch('现有批次', actor)
+    const item = (id: string, classificationStatus: 'auto' | 'confirmed') => ({
+      id,
+      kind: 'invoice' as const,
+      originalFilename: `${id}.pdf`,
+      storedPath: `/tmp/${id}.pdf`,
+      storedSizeBytes: 1,
+      mediaType: 'application/pdf' as const,
+      contentSha256: id,
+      invoiceIdentity: null,
+      extractedText: '驾享服务',
+      extractedTextExcerpt: '驾享服务',
+      classificationCategory: '交通费',
+      classificationStatus,
+      reimbursementPerson: actor.displayName,
+    })
+    repository.addBatchItems(batch.id, actor.authUserId, [item('automatic-item', 'auto'), item('confirmed-item', 'confirmed')], actor)
+
+    repository.saveItemType({ key: '代驾新规则', default_category: '车辆费', keywords: ['驾享服务'] }, actor)
+    expect(repository.reclassifyRuleAffectedInvoices(actor)).toBe(1)
+    expect(repository.getBatchDetail(batch.id, actor.authUserId)?.items).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: 'automatic-item', classification_category: '车辆费', classification_status: 'auto' }),
+      expect.objectContaining({ id: 'confirmed-item', classification_category: '交通费', classification_status: 'confirmed' }),
+    ]))
+  })
+
+  it('opens a review exception when a rule change makes an automatic draft item unclassifiable', async () => {
+    directory = await mkdtemp(join(tmpdir(), 'fapiaorule-repository-'))
+    repository = createRepository({ sqlitePath: join(directory, 'rules.sqlite') })
+    const actor = { authUserId: 'operator-1', displayName: 'Operator' }
+    repository.saveItemType({ key: '临时规则', default_category: '交通费', keywords: ['临时关键词'] }, actor)
+    const batch = repository.createBatch('规则删除批次', actor)
+    repository.addBatchItems(batch.id, actor.authUserId, [{
+      id: 'rule-removed-item',
+      kind: 'invoice',
+      originalFilename: '临时发票.pdf',
+      storedPath: '/tmp/rule-removed-item.pdf',
+      storedSizeBytes: 1,
+      mediaType: 'application/pdf',
+      contentSha256: 'rule-removed-item',
+      invoiceIdentity: null,
+      extractedText: '临时关键词',
+      extractedTextExcerpt: '临时关键词',
+      classificationCategory: '交通费',
+      classificationStatus: 'auto',
+      reimbursementPerson: actor.displayName,
+    }], actor)
+
+    repository.deleteItemType('临时规则', actor)
+    expect(repository.reclassifyRuleAffectedInvoices(actor)).toBe(1)
+    expect(repository.getBatchDetail(batch.id, actor.authUserId)).toMatchObject({
+      items: [expect.objectContaining({ id: 'rule-removed-item', classification_category: '待人工确认', classification_status: 'exception' })],
+      exceptions: [expect.objectContaining({ batch_item_id: 'rule-removed-item', status: 'open', reason: '未命中任何开票项目关键词' })],
+    })
+  })
+
   it('reclassifies an existing ambiguous invoice when its filename contains meal allowance wording', async () => {
     directory = await mkdtemp(join(tmpdir(), 'fapiaorule-repository-'))
     repository = createRepository({ sqlitePath: join(directory, 'rules.sqlite') })
@@ -298,14 +358,14 @@ describe('Fapiao rule repository', () => {
       exception: { reason: '多个费用类别得分相同，需要结合业务用途确认', candidates: ['快递费', '招待费'], matchedKeywords: ['物流', '餐饮服务'] },
     }], actor)
 
-    expect(repository.reclassifyOpenInvoiceExceptions({ authUserId: 'fapiaorule-system', displayName: 'Fapiao System' }, 'startup')).toBe(1)
+    expect(repository.reclassifyRuleAffectedInvoices({ authUserId: 'fapiaorule-system', displayName: 'Fapiao System' }, 'startup')).toBe(1)
     expect(repository.getBatchDetail(batch.id, actor.authUserId)).toMatchObject({
       items: [expect.objectContaining({ id: 'meal-allowance-item', classification_category: '差旅费', classification_status: 'auto' })],
       exceptions: [],
     })
     expect(repository.listAudit().find((entry) => entry.action === 'pending_items_reclassified')).toMatchObject({
       actorAuthUserId: 'fapiaorule-system',
-      summary: '服务启动后自动重新分类 1 个待确认项目',
+      summary: '服务启动后自动重新分类 1 个项目',
     })
   })
 
