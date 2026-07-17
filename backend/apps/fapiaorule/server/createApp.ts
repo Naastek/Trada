@@ -163,8 +163,14 @@ function parseFinancialAmountCents(text: string) {
   const fen = remainder.match(/([零〇壹一贰貳二叁參三肆四伍五陆陸六柒七捌八玖九])分/u)
   return integer * 100 + (jiao ? FINANCIAL_DIGITS[jiao[1]!]! * 10 : 0) + (fen ? FINANCIAL_DIGITS[fen[1]!]! : 0)
 }
+const MAX_INVOICE_AMOUNT_CENTS = 100_000_000 * 100
+const uppercaseAmountPattern = /([零〇壹一贰貳二叁參三肆四伍五陆陸六柒七捌八玖九拾十佰百仟千万萬亿億]+[元圆圓](?:[零〇壹一贰貳二叁參三肆四伍五陆陸六柒七捌八玖九]*(?:角|分)|整|正)*)/gu
+function uppercaseAmountCandidates(text: string) {
+  return [...text.matchAll(uppercaseAmountPattern)]
+    .map((match) => parseFinancialAmountCents(match[1]!))
+    .filter((value): value is number => value !== null && Number.isSafeInteger(value) && value >= 0 && value <= MAX_INVOICE_AMOUNT_CENTS)
+}
 function recognizeCrossCheckedCurrencyAmount(text: string): InvoiceAmountRecognition {
-  const uppercaseAmountPattern = /([零〇壹一贰貳二叁參三肆四伍五陆陸六柒七捌八玖九拾十佰百仟千万萬亿億]+[元圆圓](?:[零〇壹一贰貳二叁參三肆四伍五陆陸六柒七捌八玖九]*(?:角|分)|整|正)*)/gu
   const lowercaseCandidates = [
     ...text.matchAll(/[¥￥](\d+(?:\.\d{1,2})?)/gu),
     ...text.matchAll(/(\d+(?:\.\d{1,2})?)[¥￥]/gu),
@@ -172,9 +178,7 @@ function recognizeCrossCheckedCurrencyAmount(text: string): InvoiceAmountRecogni
     .map((candidate) => Number(candidate[1]))
     .filter((value) => Number.isFinite(value) && value >= 0 && value <= 100_000_000)
     .map((value) => Math.round(value * 100))
-  const uppercaseCandidates = [...text.matchAll(uppercaseAmountPattern)]
-    .map((match) => parseFinancialAmountCents(match[1]!))
-    .filter((value): value is number => value !== null)
+  const uppercaseCandidates = uppercaseAmountCandidates(text)
   const verifiedCandidates = [...new Set(uppercaseCandidates.filter((value) => lowercaseCandidates.includes(value)))]
   if (verifiedCandidates.length === 1) return { amountCents: verifiedCandidates[0]!, status: 'verified' }
   return { amountCents: null, status: uppercaseCandidates.length > 0 && lowercaseCandidates.length > 0 ? 'mismatch' : 'missing' }
@@ -201,7 +205,12 @@ export function recognizeInvoiceAmount(text: string): InvoiceAmountRecognition {
   // after its uppercase counterpart, so compare only currency-marked candidates
   // against complete financial-uppercase amounts from the same total region.
   const valuesAfterLabels = totalLine.slice(lowercaseLabel + 2)
-  return recognizeCrossCheckedCurrencyAmount(valuesAfterLabels)
+  const crossChecked = recognizeCrossCheckedCurrencyAmount(valuesAfterLabels)
+  if (crossChecked.amountCents !== null || crossChecked.status === 'mismatch') return crossChecked
+  const tollInvoiceStructure = ['车牌号', '车辆类型', '通行日期起', '通行日期止'].every((marker) => normalized.includes(marker))
+  const uppercaseCandidates = uppercaseAmountCandidates(valuesAfterLabels)
+  if (tollInvoiceStructure && uppercaseCandidates.length === 1) return { amountCents: uppercaseCandidates[0]!, status: 'uppercase_verified' }
+  return crossChecked
 }
 export function extractInvoiceAmountCents(text: string): number | null { return recognizeInvoiceAmount(text).amountCents }
 export function extractInvoiceIdentity(text: string): string | null {

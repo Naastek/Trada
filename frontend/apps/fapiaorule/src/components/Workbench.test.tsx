@@ -52,6 +52,15 @@ describe('Workbench', () => {
     expect(api.fetchBatch).toHaveBeenCalledWith('batch-1')
   })
 
+  it('shows the recognized invoice item name instead of a generic completion status', async () => {
+    const identifiedItem = { ...autoItem, matched_item_type_keys: ['出租车'] } as BatchItem & { matched_item_type_keys: string[] }
+    renderLoaded({ batch, items: [identifiedItem], exceptions: [] })
+    await uploadFile()
+
+    expect(await screen.findByText('出租车')).toBeInTheDocument()
+    expect(screen.queryByText('自动识别完成')).not.toBeInTheDocument()
+  })
+
   it('keeps drag-and-drop file selection in the left upload queue', () => {
     renderLoaded()
     const queue = screen.getByRole('complementary', { name: '上传队列' })

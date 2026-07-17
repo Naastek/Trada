@@ -386,10 +386,10 @@ describe('Fapiao rule repository', () => {
     db.close()
 
     const system = { authUserId: 'fapiaorule-system', displayName: 'Fapiao System' }
-    expect(repository.recalculateOpenBatchAmounts(() => ({ amountCents: 58183, status: 'verified' }), system)).toBe(1)
+    expect(repository.recalculateOpenBatchAmounts(() => ({ amountCents: 58183, status: 'uppercase_verified' }), system)).toBe(1)
     expect(repository.getBatchDetail(batch.id, actor.authUserId)?.items).toEqual(expect.arrayContaining([
       expect.objectContaining({ id: 'amount-backfill-item', amount_cents: 8888, amount_verification_status: 'manual' }),
-      expect.objectContaining({ id: 'second-item', amount_cents: 58183, amount_verification_status: 'verified' }),
+      expect.objectContaining({ id: 'second-item', amount_cents: 58183, amount_verification_status: 'uppercase_verified' }),
     ]))
     expect(repository.listAudit().find((entry) => entry.action === 'pending_amounts_recognized')).toMatchObject({ actorAuthUserId: 'fapiaorule-system', summary: '服务启动后自动补齐 1 张电子发票金额' })
   })

@@ -25,9 +25,9 @@ export interface BatchSummary extends Batch { item_count: number }
 export interface BatchDeletion { storedPaths: string[] }
 export interface BatchItemDeletion { storedPaths: string[] }
 export interface DuplicateWarning { duplicate_of_item_id: string; reason: '文件内容完全相同' | '发票代码和号码相同' }
-export type AmountVerificationStatus = 'verified' | 'missing' | 'mismatch' | 'manual'
+export type AmountVerificationStatus = 'verified' | 'uppercase_verified' | 'missing' | 'mismatch' | 'manual'
 export type RecognitionMethod = 'pdf_text' | 'ocr' | 'none'
-export interface BatchItem { id: string; batch_id: string; kind: 'invoice' | 'itinerary'; original_filename: string; stored_size_bytes: number; extracted_text_excerpt: string; classification_category: string | null; classification_status: 'auto' | 'confirmed' | 'exception' | 'deleting'; amount_cents: number | null; amount_verification_status: AmountVerificationStatus; information_confirmed: boolean; media_type: 'application/pdf' | 'image/jpeg' | 'image/png'; recognition_method: RecognitionMethod; requires_manual_review: boolean; reimbursement_person: string; note: string; paired_item_id: string | null; sort_order: number; upload_sequence: number; duplicate_warning: DuplicateWarning | null; created_at: string; updated_at: string }
+export interface BatchItem { id: string; batch_id: string; kind: 'invoice' | 'itinerary'; original_filename: string; stored_size_bytes: number; extracted_text_excerpt: string; matched_item_type_keys: string[]; classification_category: string | null; classification_status: 'auto' | 'confirmed' | 'exception' | 'deleting'; amount_cents: number | null; amount_verification_status: AmountVerificationStatus; information_confirmed: boolean; media_type: 'application/pdf' | 'image/jpeg' | 'image/png'; recognition_method: RecognitionMethod; requires_manual_review: boolean; reimbursement_person: string; note: string; paired_item_id: string | null; sort_order: number; upload_sequence: number; duplicate_warning: DuplicateWarning | null; created_at: string; updated_at: string }
 /** Internal-only item shape for reading stored PDFs during server-side export. */
 export interface BatchItemForExport extends BatchItem { stored_path: string; media_type: 'application/pdf' | 'image/jpeg' | 'image/png' }
 export interface BatchException { id: string; batch_id: string; batch_item_id: string; reason: string; candidates: string[]; matched_keywords: string[]; item_type_candidates: Array<{ key: string; default_category: string }>; status: 'open' | 'resolved' | 'dismissed'; resolved_category: string | null; apply_as_default: boolean | null; resolved_by: string | null; resolved_at: string | null; created_at: string }
@@ -46,7 +46,7 @@ interface CustomItemTypeRow { key: string; original_key: string | null; default_
 interface AuditRow { id: string; actor_auth_user_id: string; actor_display_name: string; action: string; category_name: string | null; summary: string; created_at: string }
 interface BatchRow { id: string; owner_auth_user_id: string; title: string; status: string; pdf_corner_config_json: string; last_upload_sequence: number; created_at: string; updated_at: string }
 interface BatchSummaryRow extends BatchRow { item_count: number }
-interface BatchItemRow extends Omit<BatchItemForExport, 'duplicate_warning'> { extracted_text: string; matched_item_type_keys_json: string; content_sha256: string; invoice_identity: string | null }
+interface BatchItemRow extends Omit<BatchItemForExport, 'duplicate_warning' | 'matched_item_type_keys'> { extracted_text: string; matched_item_type_keys_json: string; content_sha256: string; invoice_identity: string | null }
 interface BatchExceptionRow { id: string; batch_id: string; batch_item_id: string; reason: string; candidates_json: string; matched_keywords_json: string; status: 'open' | 'resolved' | 'dismissed'; resolved_category: string | null; apply_as_default: number | null; resolved_by: string | null; resolved_at: string | null; created_at: string }
 const forbiddenName = /[\\/:]/
 const baseRules = builtInRuleSet()
@@ -189,12 +189,13 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
   const rowToBatchSummary = (row: BatchSummaryRow): BatchSummary => ({ ...rowToBatch(row), item_count: row.item_count })
   const rowToBatchItem = (row: BatchItemRow): BatchItem => {
     const item = { ...row }
+    const matchedItemTypeKeys = stringList(JSON.parse(item.matched_item_type_keys_json))
     Reflect.deleteProperty(item, 'stored_path')
     Reflect.deleteProperty(item, 'extracted_text')
     Reflect.deleteProperty(item, 'matched_item_type_keys_json')
     Reflect.deleteProperty(item, 'content_sha256')
     Reflect.deleteProperty(item, 'invoice_identity')
-    return { ...item, information_confirmed: Boolean(item.information_confirmed), requires_manual_review: item.recognition_method !== 'pdf_text', duplicate_warning: null } as BatchItem
+    return { ...item, matched_item_type_keys: matchedItemTypeKeys, information_confirmed: Boolean(item.information_confirmed), requires_manual_review: item.recognition_method !== 'pdf_text', duplicate_warning: null } as BatchItem
   }
   const withDuplicateWarnings = (rows: BatchItemRow[]): BatchItem[] => {
     const hashes = new Map<string, string>(); const identities = new Map<string, string>()
@@ -209,7 +210,7 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
   }
   const withDuplicateWarningsForExport = (rows: BatchItemRow[]): BatchItemForExport[] => {
     const warningById = new Map(withDuplicateWarnings(rows).map((item) => [item.id, item.duplicate_warning]))
-    return rows.map((row) => ({ ...row, information_confirmed: Boolean(row.information_confirmed), requires_manual_review: row.recognition_method !== 'pdf_text', duplicate_warning: warningById.get(row.id) ?? null }))
+    return rows.map((row) => ({ ...row, matched_item_type_keys: stringList(JSON.parse(row.matched_item_type_keys_json)), information_confirmed: Boolean(row.information_confirmed), requires_manual_review: row.recognition_method !== 'pdf_text', duplicate_warning: warningById.get(row.id) ?? null }))
   }
   const matchedItemTypeCandidates = (item: BatchItemRow) => {
     const matchedKeys = new Set(stringList(JSON.parse(item.matched_item_type_keys_json)))
@@ -1037,12 +1038,12 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
           where i.kind = 'invoice' and i.recognition_method = 'pdf_text' and b.status = 'draft' and i.amount_cents is null
             and i.amount_verification_status in ('missing', 'mismatch') and length(i.extracted_text) > 0
         `).all() as Array<{ id: string; batch_id: string; extracted_text: string }>
-        const updateItem = db.prepare("update fapiaorule_batch_items set amount_cents = ?, amount_verification_status = 'verified', updated_at = ? where id = ? and amount_cents is null and amount_verification_status in ('missing', 'mismatch')")
+        const updateItem = db.prepare("update fapiaorule_batch_items set amount_cents = ?, amount_verification_status = ?, updated_at = ? where id = ? and amount_cents is null and amount_verification_status in ('missing', 'mismatch')")
         const touchedBatches = new Set<string>()
         for (const item of items) {
           const result = recognize(item.extracted_text)
-          if (result.status !== 'verified' || result.amountCents === null) continue
-          if (updateItem.run(result.amountCents, now(), item.id).changes) { recognized += 1; touchedBatches.add(item.batch_id) }
+          if (!['verified', 'uppercase_verified'].includes(result.status) || result.amountCents === null) continue
+          if (updateItem.run(result.amountCents, result.status, now(), item.id).changes) { recognized += 1; touchedBatches.add(item.batch_id) }
         }
         for (const batchId of touchedBatches) db.prepare('update fapiaorule_batches set updated_at = ? where id = ?').run(now(), batchId)
         if (recognized) writeAudit(actor, 'pending_amounts_recognized', null, `服务启动后自动补齐 ${recognized} 张电子发票金额`)

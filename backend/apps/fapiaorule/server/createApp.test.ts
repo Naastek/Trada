@@ -10,7 +10,7 @@ import { PDFParse } from 'pdf-parse'
 import request from 'supertest'
 import sharp from 'sharp'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { assertBatchUploadTotalSize, createApp, createBatchUpload, extractInvoiceAmountCents, extractInvoiceIdentity, MAX_REQUEST_UPLOAD_BYTES } from './createApp.js'
+import { assertBatchUploadTotalSize, createApp, createBatchUpload, extractInvoiceAmountCents, extractInvoiceIdentity, MAX_REQUEST_UPLOAD_BYTES, recognizeInvoiceAmount } from './createApp.js'
 import { createRepository, type Repository } from './repository.js'
 
 describe('Fapiao API', () => {
@@ -84,6 +84,23 @@ describe('Fapiao API', () => {
     expect(extractInvoiceAmountCents(extractedInPdfObjectOrder.replace('¥581.83', '¥581.84'))).toBeNull()
     expect(extractInvoiceAmountCents('价税合计（大写）（小写） 66.73¥513.27¥66.73¥580.00 伍佰捌拾圆整')).toBe(58000)
     expect(extractInvoiceAmountCents('价税合计（大写）（小写） 846.93¥ 捌佰肆拾陆圆玖角叁分 838.54¥')).toBe(84693)
+  })
+
+  it('uses the unique uppercase total when toll invoice PDFs omit the lowercase total', () => {
+    const tollPdfObjectOrder = [
+      '项目名称 车牌号 车辆类型 通行日期起 通行日期止 金额 税率/征收率 税额',
+      '合计',
+      '价税合计（大写）（小写）',
+      '备注 开票人：',
+      '20260701000123456789',
+      '叁圆捌角整',
+    ].join('\n')
+
+    expect(extractInvoiceAmountCents(tollPdfObjectOrder)).toBe(380)
+    expect(recognizeInvoiceAmount(tollPdfObjectOrder)).toEqual({ amountCents: 380, status: 'uppercase_verified' })
+    expect(extractInvoiceAmountCents(tollPdfObjectOrder.replace('叁圆捌角整', '叁圆捌角整 肆圆整'))).toBeNull()
+    expect(extractInvoiceAmountCents(tollPdfObjectOrder.replace('通行日期止', '开票日期'))).toBeNull()
+    expect(extractInvoiceAmountCents(tollPdfObjectOrder.replace('叁圆捌角整', '壹亿零壹元整'))).toBeNull()
   })
 
   it('cross-checks a legacy tax PDF whose text layer omits the total labels', () => {
@@ -1071,7 +1088,7 @@ describe('Fapiao API', () => {
     expect(saved.body.reclassified_items).toBe(1)
 
     const detail = await api.get(`/api/batches/${batchId}`).expect(200)
-    expect(detail.body.items).toContainEqual(expect.objectContaining({ id: item.id, classification_category: '交通费', classification_status: 'auto' }))
+    expect(detail.body.items).toContainEqual(expect.objectContaining({ id: item.id, matched_item_type_keys: ['高速费'], classification_category: '交通费', classification_status: 'auto' }))
     expect(detail.body.exceptions).not.toContainEqual(expect.objectContaining({ batch_item_id: item.id, status: 'open' }))
   })
 
