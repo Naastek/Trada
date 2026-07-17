@@ -390,8 +390,9 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
 .workbench-detail__form input, .workbench-detail__form select, .workbench-detail__form textarea, .rule-inspector input, .rule-inspector select, .rule-inspector textarea { width: 100%; min-height: 34px; padding: 7px 8px; border: 1px solid var(--color-border-medium); border-radius: 6px; background: var(--color-surface); color: var(--color-text); font-size: 12px; }
 .workbench-detail__form textarea, .rule-inspector textarea { resize: vertical; }
 .workbench-detail__form small, .rule-inspector__form small { color: var(--color-text-muted); font-size: 10px; }
-.workbench-detail__footer { display: flex; align-items: end; justify-content: space-between; gap: 10px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--color-divider); }
-.workbench-detail__footer p { color: var(--color-text-muted); font-size: 10px; }
+.workbench-detail__actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--color-divider); }
+.workbench-detail__actions p { color: var(--color-text-muted); font-size: 10px; }
+.workbench-detail__actions .button { flex: 0 0 auto; }
 
 .rule-workspace { display: grid; grid-template-columns: 240px minmax(440px, 1fr) 310px; min-height: 690px; overflow: hidden; border: 1px solid var(--color-border-panel); border-radius: 8px; background: var(--color-surface); box-shadow: var(--shadow-panel); }
 .rule-categories, .rule-canvas, .rule-inspector { min-width: 0; padding: 18px; }
@@ -501,21 +502,15 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
     height: auto;
     flex: 1 1 0;
     min-height: 0;
-    align-items: start;
-    overflow-x: hidden;
-    overflow-y: auto;
-    overscroll-behavior-y: auto;
+    align-items: stretch;
+    overflow: hidden;
   }
-  .workbench-review { overflow: visible; }
-  .workbench-board { max-height: none; overflow-y: visible; }
-  .workbench-export-settings, .workbench-queue, .workbench-detail {
-    position: sticky;
-    top: 0;
-    align-self: start;
+  .workbench-queue, .workbench-review, .workbench-detail {
     height: 100%;
     max-height: 100%;
     overflow-y: auto;
     overscroll-behavior: contain;
     scrollbar-gutter: stable;
   }
+  .workbench-board { max-height: none; overflow-y: visible; }
 }

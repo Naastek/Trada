@@ -74,6 +74,40 @@ describe('Workbench', () => {
     expect(screen.queryByRole('complementary', { name: '导出设置' })).not.toBeInTheDocument()
   })
 
+  it('places the invoice save action above the preview', async () => {
+    const pdfItem: BatchItem = { ...autoItem, media_type: 'application/pdf', recognition_method: 'pdf_text', requires_manual_review: false }
+    renderLoaded({ batch, items: [pdfItem], exceptions: [] })
+    await uploadFile()
+    openDetail(pdfItem.original_filename)
+
+    const saveButton = screen.getByRole('button', { name: '保存发票信息' })
+    const preview = screen.getByTitle(`发票预览：${pdfItem.original_filename}`)
+    expect(saveButton.compareDocumentPosition(preview) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('keeps side columns independently scrollable and follows middle-column scroll deltas', async () => {
+    renderLoaded()
+    await uploadFile()
+    openDetail(autoItem.original_filename)
+
+    const queue = screen.getByRole('complementary', { name: '上传队列' })
+    const review = screen.getByRole('heading', { name: '分类审核看板' }).closest<HTMLElement>('.workbench-review')!
+    const detail = screen.getByRole('complementary', { name: '发票详情' })
+    queue.scrollTop = 20
+    detail.scrollTop = 5
+    review.scrollTop = 40
+    fireEvent.scroll(review)
+    expect(queue.scrollTop).toBe(60)
+    expect(detail.scrollTop).toBe(45)
+
+    queue.scrollTop = 75
+    detail.scrollTop = 10
+    review.scrollTop = 55
+    fireEvent.scroll(review)
+    expect(queue.scrollTop).toBe(90)
+    expect(detail.scrollTop).toBe(25)
+  })
+
   it('reports itineraries that were automatically excluded from the queue', async () => {
     renderLoaded()
     api.uploadBatchItems.mockResolvedValueOnce({ items: [autoItem], exceptions: [], excluded_itineraries: ['出租车行程单.pdf'] })
