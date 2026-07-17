@@ -42,10 +42,26 @@ describe('Workbench', () => {
 
   it('creates a batch then uploads all selected files', async () => {
     renderLoaded()
+    const queue = screen.getByRole('complementary', { name: '上传队列' })
+    expect(within(queue).getByLabelText('选择报销文件')).toBeInTheDocument()
+    expect(screen.getAllByLabelText('选择报销文件')).toHaveLength(1)
+    expect(document.querySelector('.workbench-import-panel')).not.toBeInTheDocument()
     await uploadFile()
     expect(api.createBatch).toHaveBeenCalledWith(expect.stringMatching(/^报销批次 \d{4}-\d{2}-\d{2} \d{2}:\d{2}$/))
     expect(api.uploadBatchItems).toHaveBeenCalledWith('batch-1', [expect.objectContaining({ name: 'invoice.pdf' })])
     expect(api.fetchBatch).toHaveBeenCalledWith('batch-1')
+  })
+
+  it('keeps drag-and-drop file selection in the left upload queue', () => {
+    renderLoaded()
+    const queue = screen.getByRole('complementary', { name: '上传队列' })
+    const importRegion = within(queue).getByRole('region', { name: '导入第一批文件' })
+    const droppedFile = new File(['invoice'], '拖入发票.pdf', { type: 'application/pdf' })
+
+    fireEvent.drop(importRegion, { dataTransfer: { files: [droppedFile] } })
+
+    expect(within(queue).getByText('本次已选择 1 个文件')).toBeInTheDocument()
+    expect(within(queue).getByRole('button', { name: '创建批次并自动分类' })).toBeEnabled()
   })
 
   it('opens every recognized invoice for confirmation, requires a missing amount, and advances to the next invoice', async () => {
