@@ -52,6 +52,11 @@ export function Login({ onAuthenticated }: LoginProps) {
 
       const nextPath = safeNextPath(String(formData.get('destination') ?? '')) ?? DEFAULT_LOGIN_DESTINATION_PATH
 
+      if (response.account.mustChangePassword) {
+        onAuthenticated(response.account)
+        return
+      }
+
       if (isPassAuthNextPath(nextPath)) {
         onAuthenticated(response.account)
         return

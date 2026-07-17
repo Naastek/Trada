@@ -44,13 +44,32 @@ describe('Fapiao rule backups', () => {
     repository.replaceCustomRules({ categories: [], item_types: [] }, actor)
 
     expect(repository.listRuleBackups().map((backup) => backup.reason)).toEqual([
-      '导入规则备份',
+      '导入前自动备份',
       '删除分类：临时分类',
       '删除开票项目：临时项目',
       '移动开票项目：临时项目 → 交通费',
       '保存开票项目：临时项目',
       '保存分类：临时分类',
     ])
+  })
+
+  it('captures the previous rules before an import replaces them', async () => {
+    directory = await mkdtemp(join(tmpdir(), 'fapiaorule-backups-'))
+    repository = createRepository({ sqlitePath: join(directory, 'rules.sqlite') })
+    const actor = { authUserId: 'operator-1', displayName: 'Operator' }
+    repository.saveItemType({ key: '导入前项目', default_category: '交通费', keywords: ['旧规则'] }, actor)
+
+    repository.replaceCustomRules({
+      categories: [],
+      item_types: [{ key: '导入后项目', default_category: '交通费', keywords: ['新规则'] }],
+    }, actor)
+
+    const importBackup = repository.getRuleBackup(repository.listRuleBackups()[0]!.id)
+    expect(importBackup).toEqual(expect.objectContaining({ reason: '导入前自动备份' }))
+    expect(importBackup?.snapshot.item_types).toContainEqual(expect.objectContaining({ key: '导入前项目', keywords: ['旧规则'] }))
+    expect(importBackup?.snapshot.item_types).not.toContainEqual(expect.objectContaining({ key: '导入后项目' }))
+    expect(repository.itemTypes()).toContainEqual(expect.objectContaining({ key: '导入后项目', keywords: ['新规则'] }))
+    expect(repository.itemTypes()).not.toContainEqual(expect.objectContaining({ key: '导入前项目' }))
   })
 
   it('rolls back the rule write when its backup cannot be stored', async () => {

@@ -519,6 +519,7 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
       if (orphaned.length) throw new HttpError(400, `导入后以下开票项目没有有效默认分类：${orphaned.map((itemType) => `${itemType.key}（${itemType.default_category}）`).join('、')}`)
       db.exec('begin immediate')
       try {
+        writeRuleBackup(actor, '导入前自动备份')
         db.prepare('delete from custom_rule_categories').run()
         db.prepare('delete from custom_item_types').run()
         const insert = db.prepare('insert into custom_rule_categories (name, original_name, form, keywords_json, required_attachments_json, note, updated_at) values (?, ?, ?, ?, ?, ?, ?)')
@@ -528,7 +529,6 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
         for (const backfill of suppressionBackfills) rememberSuppressionBackfill.run(backfill.itemTypeKey, backfill.categoryName)
         markRuleReclassificationPending(actor)
         writeAudit(actor, 'rules_backup_imported', null, `导入规则备份：${entries.length} 条分类调整和 ${itemTypes.length} 条开票项目`)
-        writeRuleBackup(actor, '导入规则备份')
         db.exec('commit')
       } catch (error) { db.exec('rollback'); throw error }
       return { categories: entries, item_types: itemTypes }

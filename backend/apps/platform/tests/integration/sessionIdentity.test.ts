@@ -49,7 +49,7 @@ describe('PassAuth shared-tool session identity', () => {
     await freshAgent.get('/internal/passauth/session-identity').set('x-trada-internal-token', 'shared-tool-test-token').expect(401)
   })
 
-  it('returns identity when password change is only a reminder', async () => {
+  it('denies shared-tool identity until a temporary password is changed', async () => {
     await account()
     const agent = request.agent(app())
     await agent.post('/api/auth/login').send({ username: 'operator', password: 'correct-password' }).expect(200)
@@ -60,13 +60,7 @@ describe('PassAuth shared-tool session identity', () => {
     const response = await agent
       .get('/internal/passauth/session-identity')
       .set('x-trada-internal-token', 'shared-tool-test-token')
-      .expect(200)
-    expect(response.body.identity).toEqual({
-      authUserId: expect.any(String),
-      username: 'operator',
-      displayName: 'Operator',
-      isPlatformAdmin: false,
-      status: 'active',
-    })
+      .expect(401)
+    expect(response.body).toEqual({ message: '请先在 PassAuth 修改临时密码' })
   })
 })

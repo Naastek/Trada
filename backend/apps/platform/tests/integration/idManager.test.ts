@@ -121,7 +121,7 @@ describe('PassAuth account administration API', () => {
     await operator.get('/api/passauth/accounts').expect(403)
   })
 
-  it('allows platform admins with a password-change reminder to manage all accounts', async () => {
+  it('blocks platform admins from account management until their temporary password is changed', async () => {
     await createAccount('admin', { isPlatformAdmin: true })
     await repository.createAccount({
       username: 'temporary-admin',
@@ -131,17 +131,15 @@ describe('PassAuth account administration API', () => {
       isPlatformAdmin: true,
       mustChangePassword: true,
     })
-    const disabledTarget = await createAccount('disabled-target', { status: 'disabled' })
+    await createAccount('disabled-target', { status: 'disabled' })
     const app = createApp(repository)
     const admin = request.agent(app)
 
     await login(admin, 'temporary-admin', 'temporary-password')
 
-    const response = await admin.get('/api/passauth/accounts').expect(200)
-    expect(response.body.accounts).toEqual(expect.arrayContaining([
-      expect.objectContaining({ username: 'temporary-admin', mustChangePassword: true }),
-      expect.objectContaining({ id: disabledTarget.id, username: 'disabled-target', status: 'disabled' }),
-    ]))
+    await admin
+      .get('/api/passauth/accounts')
+      .expect(401, { message: '请先在 PassAuth 修改临时密码' })
   })
 
   it('returns sanitized module connection diagnostics only to platform admins', async () => {

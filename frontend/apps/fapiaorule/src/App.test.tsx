@@ -286,7 +286,7 @@ describe('Fapiao app', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '备份/导入' }))
     expect(await screen.findByText('保存开票项目：出租车')).toBeInTheDocument()
-    expect(screen.getByText(/每次规则保存、移动、删除或导入后/)).toBeInTheDocument()
+    expect(screen.getByText(/导入前会先备份当前规则/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '下载当前规则' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '下载' })).toBeInTheDocument()
   })

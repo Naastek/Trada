@@ -264,12 +264,12 @@ export default function App() {
     <Modal className="rule-transfer-modal" open={ruleTransferOpen} title="规则备份与导入" onClose={() => { setRuleTransferOpen(false); setImportFile(null) }}>
       <div className="rule-transfer-sections">
         <section>
-          <div><strong>自动备份</strong><span>每次规则保存、移动、删除或导入后都会生成一个服务器备份，可随时下载。</span></div>
+          <div><strong>自动备份</strong><span>每次规则保存、移动或删除后都会生成服务器备份；导入前会先备份当前规则，可随时下载恢复。</span></div>
           {ruleBackupsLoading ? <LoadingState message="自动备份正在加载..." /> : ruleBackupsError ? <ErrorState message={ruleBackupsError} action={<Button onClick={() => void openRuleTransfer()}>重试</Button>} /> : ruleBackups.length ? <div className="rule-backup-list">{ruleBackups.map((backup) => <div key={backup.id}><span><strong>{backup.reason}</strong><small>{new Date(backup.createdAt).toLocaleString('zh-CN')} · {backup.actorDisplayName}</small></span><Button icon={<Download size={14} />} onClick={() => void exportRuleBackup(backup)}>下载</Button></div>)}</div> : <EmptyState message="首次修改规则后会在这里生成自动备份。" />}
           <div className="rule-transfer-actions"><Button icon={<Download size={15} />} onClick={() => void exportCurrentRules()}>下载当前规则</Button></div>
         </section>
         <section>
-          <div><strong>从备份导入</strong><span>导入会替换当前保存的规则调整，并自动生成一份新的备份。</span></div>
+          <div><strong>从备份导入</strong><span>导入会替换当前保存的规则调整；替换前会自动备份当前规则。</span></div>
           <FileInput accept="application/json,.json" buttonLabel="选择 JSON 文件" file={importFile} label="规则文件" placeholder="尚未选择文件" onFileSelect={setImportFile} />
         </section>
       </div>

@@ -150,6 +150,12 @@ interface ModuleAccessStatus {
 }
 
 const SAFE_HTTP_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
+const PASSWORD_CHANGE_ALLOWED_PATHS = new Set([
+  '/api/auth/login',
+  '/api/auth/logout',
+  '/api/auth/me',
+  '/api/auth/password',
+])
 
 function normalizeOrigin(value: string): string | null {
   try {
@@ -1403,6 +1409,12 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
       repository.refreshSessionToken(token)
       setSessionCookie(response, token)
     }
+
+    if (currentAccount?.mustChangePassword && !PASSWORD_CHANGE_ALLOWED_PATHS.has(request.path)) {
+      next(new HttpError(401, '请先在 PassAuth 修改临时密码'))
+      return
+    }
+
     next()
   })
 

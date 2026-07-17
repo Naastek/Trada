@@ -1310,8 +1310,13 @@ describe('PassAuth UI', () => {
     expect(fetchMock).not.toHaveBeenCalledWith('/api/passauth/accounts', expect.anything())
   })
 
-  it('allows temporary-password users to enter PassAuth without a forced password step', async () => {
-    window.history.replaceState(null, '', '/trada/login?next=/trada/passauth/')
+  it.each([
+    ['/trada/formdesk/', 'FormDesk'],
+    ['/trada/stoka/', 'Stoka'],
+    ['/trada/seal/', 'Seal'],
+    ['/trada/fapiao/', 'Fapiao'],
+  ])('forces temporary-password users to change their password before opening %s', async (nextPath) => {
+    window.history.replaceState(null, '', `/trada/login?next=${nextPath}`)
     const temporaryAccount = {
       ...adminAccount,
       id: 'auth-user-operator',
@@ -1351,10 +1356,9 @@ describe('PassAuth UI', () => {
     await user.type(screen.getByLabelText(/^密码$/i), 'temporary-password')
     await user.click(screen.getByRole('button', { name: /^登录$/i }))
 
-    expect(await screen.findByRole('heading', { name: /我的账号/i })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /Stoka 计划/i })).toHaveAttribute('href', '/trada/stoka/')
-    expect(screen.getByRole('heading', { name: /修改密码/i })).toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: /请先修改临时密码/i })).not.toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: /请先修改临时密码/i })).toBeInTheDocument()
+    expect(screen.getByText(/修改完成并重新登录后，将继续打开所选软件/i)).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: /我的账号/i })).not.toBeInTheDocument()
   })
 
   it('submits browser-autofilled login fields that did not trigger React change events', async () => {
@@ -2220,32 +2224,21 @@ describe('PassAuth UI', () => {
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
   })
 
-  it('keeps a password-change reminder account in the normal workspace when its session expires', async () => {
+  it('forces an existing temporary-password session into password change before following next', async () => {
+    window.history.replaceState(null, '', '/trada/login?next=/trada/fapiao/')
     const fetchMock = mockFetchForAdmin()
     const baseImplementation = fetchMock.getMockImplementation()!
-    const user = userEvent.setup()
     fetchMock.mockImplementation(async (input, init) => {
       if (input === '/api/auth/me' && (!init?.method || init.method === 'GET')) {
         return jsonResponse({ account: { ...adminAccount, mustChangePassword: true } })
-      }
-      if (input === '/api/auth/logout' && init?.method === 'POST') {
-        return jsonResponse({ message: 'logout unavailable' }, { status: 503 })
       }
       return baseImplementation(input, init)
     })
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: /我的账号/i })).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: /^退出登录$/i }))
-    expect(await screen.findByRole('alert')).toHaveTextContent(/退出失败|请重试/)
-
-    act(() => window.dispatchEvent(new Event('passauth:session-expired')))
-
-    const dialog = await screen.findByRole('dialog', { name: '登录已过期' })
-    const reloginLink = within(dialog).getByRole('link', { name: '重新登录' })
-    await waitFor(() => expect(reloginLink).toHaveFocus())
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: /请先修改临时密码/i })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: /我的账号/i })).not.toBeInTheDocument()
   })
 
   it('users can change their own password in PassAuth', async () => {
@@ -2776,7 +2769,7 @@ describe('PassAuth UI', () => {
   })
 
   it('includes username context in PassAuth password-change forms for browser password managers', () => {
-    expect(appSource.match(/username=\{account\.username\}/g)).toHaveLength(1)
+    expect(appSource.match(/username=\{account\.username\}/g)).toHaveLength(2)
 
     const { container } = render(<ChangeOwnPasswordPanel username="juny" />)
     expect(container.querySelector('input[autocomplete="username"][name="username"][readonly]')).toHaveValue('juny')

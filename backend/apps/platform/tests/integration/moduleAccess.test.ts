@@ -332,7 +332,7 @@ describe('PassAuth module grants', () => {
   it.each([
     ['standard account', false],
     ['platform admin', true],
-  ] as const)('allows a %s with a password-change reminder to use granted modules', async (_label, isPlatformAdmin) => {
+  ] as const)('blocks a %s from every granted module until its temporary password is changed', async (_label, isPlatformAdmin) => {
     const username = isPlatformAdmin ? 'temporary-admin' : 'temporary-operator'
     const account = await createAccount(username, {
       password: 'temporary-password',
@@ -365,30 +365,18 @@ describe('PassAuth module grants', () => {
     }))
 
     for (const moduleKey of ['formdesk', 'stoka', 'seal'] as const) {
-      const response = await temporarySession
+      await temporarySession
         .get(`/internal/passauth/module-access/${moduleKey}`)
-        .expect(200)
-      expect(response.body.access).toEqual(expect.objectContaining({
-        accountId: account.id,
-        moduleKey,
-      }))
+        .expect(401, { message: '请先在 PassAuth 修改临时密码' })
     }
 
-    const debugResponse = await temporarySession
+    await temporarySession
       .get('/internal/passauth/module-access/stoka')
       .set('Cookie', `passauth_debug_stoka=${existingDebug.token}`)
-      .expect(isPlatformAdmin ? 200 : 403)
-    if (isPlatformAdmin) {
-      expect(debugResponse.body.access).toEqual(expect.objectContaining({
-        accountId: debugTarget.id,
-        moduleKey: 'stoka',
-      }))
-    } else {
-      expect(debugResponse.body.access).toBeUndefined()
-    }
+      .expect(401, { message: '请先在 PassAuth 修改临时密码' })
   })
 
-  it('allows a standard account to enter an app immediately after an admin opens it', async () => {
+  it('keeps a standard account out of an app until its temporary password is changed', async () => {
     await createAccount('admin', { isPlatformAdmin: true })
     const liangpan = await createAccount('liangpan', {
       password: 'current-password',
@@ -413,14 +401,9 @@ describe('PassAuth module grants', () => {
       mustChangePassword: true,
     }))
 
-    const accessResponse = await user
+    await user
       .get('/internal/passauth/module-access/formdesk')
-      .expect(200)
-    expect(accessResponse.body.access).toEqual(expect.objectContaining({
-      accountId: liangpan.id,
-      username: 'liangpan',
-      moduleKey: 'formdesk',
-    }))
+      .expect(401, { message: '请先在 PassAuth 修改临时密码' })
   })
 
   it('allows a platform admin to open a module as a debuggable target account', async () => {

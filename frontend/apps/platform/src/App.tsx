@@ -265,6 +265,30 @@ function MyAccountDashboard({
   )
 }
 
+function RequiredPasswordChange({
+  account,
+  onPasswordChanged,
+}: {
+  account: CurrentAccount
+  onPasswordChanged: () => void
+}) {
+  return (
+    <main className="login-shell">
+      <div className="login-panel">
+        <p className="eyebrow">PASSAUTH</p>
+        <h1>请先修改临时密码</h1>
+        <p className="summary-copy">修改完成并重新登录后，将继续打开所选软件。</p>
+        <ChangeOwnPasswordPanel
+          description="为保护账号安全，一次性重置密码不能用于访问任何 Trada 软件。"
+          title="修改密码"
+          username={account.username}
+          onPasswordChanged={onPasswordChanged}
+        />
+      </div>
+    </main>
+  )
+}
+
 interface PassAuthWorkspaceProps {
   account: CurrentAccount
   logoutError: string
@@ -465,7 +489,7 @@ export function App() {
       try {
         const response = await getCurrentAccount()
 
-        if (response.account && nextPath && !isTradaRootNextPath(nextPath)) {
+        if (response.account && !response.account.mustChangePassword && nextPath && !isTradaRootNextPath(nextPath)) {
           setIsRedirecting(true)
           window.location.assign(loginDestinationLaunchUrl(nextPath))
           return
@@ -521,6 +545,10 @@ export function App() {
 
   if (!account) {
     return <Login onAuthenticated={setAccount} />
+  }
+
+  if (account.mustChangePassword) {
+    return <RequiredPasswordChange account={account} onPasswordChanged={() => setAccount(null)} />
   }
 
   return (
