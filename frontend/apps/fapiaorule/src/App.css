@@ -208,6 +208,9 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
 .workbench-exception { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px 12px; min-height: 66px; padding: 10px 10px 10px 12px; border: 1px solid rgba(101, 74, 23, .16); border-radius: 7px; background: rgba(255, 255, 255, .62); transition: border-color .15s, background .15s, box-shadow .15s; }
 .workbench-exception:hover { border-color: rgba(101, 74, 23, .32); background: rgba(255, 255, 255, .86); box-shadow: 0 1px 2px rgba(101, 74, 23, .06); }
 .workbench-exception--checked { border-color: var(--color-brand); box-shadow: inset 3px 0 0 var(--color-brand); }
+.workbench-exception--unrecognized { border-color: #d45b52; background: #fff0ef; color: #7f231c; box-shadow: inset 3px 0 0 #c83f36; }
+.workbench-exception--unrecognized:hover { border-color: #b82f27; background: #ffe4e1; box-shadow: inset 3px 0 0 #b82f27, 0 1px 2px rgba(127, 35, 28, .1); }
+.workbench-exception--unrecognized.workbench-exception--checked { border-color: #b82f27; background: #ffe4e1; box-shadow: inset 4px 0 0 #b82f27, 0 0 0 1px rgba(184, 47, 39, .12); }
 .workbench-exception__check { position: relative; z-index: 2; grid-column: 1; grid-row: 1; width: 18px; align-self: start; }
 .workbench-exception__check input { width: 15px; height: 15px; margin: 1px 0 0; accent-color: var(--color-brand); }
 .workbench-exception__check + .workbench-exception__target + .workbench-exception__summary { padding-left: 24px; }
@@ -219,6 +222,10 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
 .workbench-exception__meta { display: flex; align-items: center; flex-wrap: wrap; gap: 3px 8px; margin-top: 4px; color: #765a23; font-size: 11px; line-height: 1.4; }
 .workbench-exception__meta > span { display: -webkit-box; overflow: hidden; min-width: 0; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .workbench-exception__meta small { padding: 1px 5px; border-radius: 999px; background: rgba(200, 150, 63, .13); color: #765a23; font-size: 10px; }
+.workbench-exception--unrecognized .workbench-exception__summary > strong { color: #7f231c; }
+.workbench-exception--unrecognized .workbench-exception__meta { color: #92352d; }
+.workbench-exception--unrecognized .workbench-exception__meta small { background: rgba(184, 47, 39, .1); color: #92352d; }
+.workbench-exception--unrecognized .workbench-exception__actions { border-top-color: rgba(184, 47, 39, .18); }
 .workbench-exception__actions { position: relative; z-index: 1; display: flex; grid-column: 1 / -1; align-items: end; flex-wrap: wrap; gap: 8px; padding-top: 8px; border-top: 1px solid rgba(101, 74, 23, .11); }
 .workbench-exception__actions > label:not(.workbench-checkbox) { display: grid; gap: 4px; color: var(--color-text-secondary); font-size: 12px; }
 .workbench-exception select { min-height: 32px; max-width: 220px; border: 1px solid var(--color-border-medium); border-radius: 6px; background: var(--color-surface); color: var(--color-text); }
@@ -316,6 +323,9 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
 .workbench-queue__row--checked { border-color: var(--color-brand); box-shadow: inset 3px 0 0 var(--color-brand); }
 .workbench-queue__row--review-required { border-color: #d89a36; background: #fff4dd; }
 .workbench-queue__row--review-required:hover, .workbench-queue__row--review-required.workbench-queue__row--active { border-color: #bd7417; background: #ffedc5; }
+.workbench-queue__row--unrecognized { border-color: #d45b52; background: #fff0ef; color: #7f231c; box-shadow: inset 3px 0 0 #c83f36; }
+.workbench-queue__row--unrecognized:hover, .workbench-queue__row--unrecognized.workbench-queue__row--active, .workbench-queue__row--unrecognized.workbench-queue__row--checked { border-color: #b82f27; background: #ffe4e1; box-shadow: inset 4px 0 0 #b82f27, 0 0 0 1px rgba(184, 47, 39, .12); }
+.workbench-queue__row--unrecognized .workbench-queue__item > svg { color: #b82f27; }
 .workbench-queue__item { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; align-items: center; gap: 6px; width: 100%; min-width: 0; padding: 9px 4px 9px 8px; border: 0; background: transparent; color: var(--color-text-secondary); text-align: left; }
 .workbench-queue__item svg { color: #3d8b65; }
 .workbench-queue__item span { font-size: 10px; }

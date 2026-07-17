@@ -461,6 +461,20 @@ describe('Workbench', () => {
     expect(screen.queryByRole('region', { name: '无法读取-待处理 分类' })).not.toBeInTheDocument()
   })
 
+  it('marks the entire unrecognized invoice entry red in the queue and pending list', async () => {
+    renderLoaded()
+    await uploadFile()
+
+    const queue = screen.getByRole('complementary', { name: '上传队列' })
+    const queueRow = within(queue).getByText(exceptionItem.original_filename).closest('.workbench-queue__row')
+    const recognizedQueueRow = within(queue).getByText(autoItem.original_filename).closest('.workbench-queue__row')
+    const pendingEntry = screen.getByRole('button', { name: `查看发票：${exceptionItem.original_filename}` }).closest('article')
+
+    expect(queueRow).toHaveClass('workbench-queue__row--unrecognized')
+    expect(recognizedQueueRow).not.toHaveClass('workbench-queue__row--unrecognized')
+    expect(pendingEntry).toHaveClass('workbench-exception--unrecognized')
+  })
+
   it('opens the matching invoice details directly from an exception entry', async () => {
     renderLoaded()
     await uploadFile()
