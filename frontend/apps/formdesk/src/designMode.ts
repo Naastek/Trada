@@ -129,10 +129,10 @@ function jsonResponse(body: unknown, status = 200) {
   })
 }
 
-function blobResponse(body: BlobPart, type: string) {
+function blobResponse(body: BlobPart, type: string, headers: Record<string, string> = {}) {
   return new Response(new Blob([body], { type }), {
     status: 200,
-    headers: { 'Content-Type': type },
+    headers: { 'Content-Type': type, ...headers },
   })
 }
 
@@ -222,6 +222,17 @@ export function createFormDeskDesignModeFetch(): typeof fetch {
 
     if (masterDataMatch && method === 'DELETE') {
       return jsonResponse({ ok: true })
+    }
+
+    if (pathname === '/api/document-export/pdf-bundle') {
+      const payload = JSON.parse(String(init?.body ?? '{}')) as { expectedDeliveryCount?: unknown }
+      const deliveryCount =
+        typeof payload.expectedDeliveryCount === 'number' ? payload.expectedDeliveryCount : 1
+
+      return blobResponse('Design Mode ZIP placeholder', 'application/zip', {
+        'Content-Disposition': "attachment; filename*=UTF-8''design-formdesk-documents.zip",
+        'X-Formdesk-Delivery-Count': String(deliveryCount),
+      })
     }
 
     if (pathname.startsWith('/api/document-export/pdf/')) {

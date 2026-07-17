@@ -73,6 +73,7 @@ import { optimizeSigningImageDataUrl, readOptimizedSigningImage } from './signin
 import {
   clearCachedBootstrap,
   clearLegacyBridgeBootstrapHandoff,
+  downloadDocumentBundle,
   downloadDocumentPdf,
   fetchBootstrapWithCache,
   requestErrorMessage,
@@ -1974,19 +1975,30 @@ function DraftWorkbench({
     }
 
     try {
-      await downloadPdf('pickup')
-      const deliveryCount =
-        recognitionMode === 'multi' ? Math.max(resolved.deliveryDocuments.length, 1) : 1
-
-      for (let index = 0; index < deliveryCount; index += 1) {
-        await downloadPdf('delivery', recognitionMode === 'multi' ? index : undefined)
+      if (recognitionMode === 'multi') {
+        const deliveryCount = Math.max(resolved.deliveryDocuments.length, 1)
+        await downloadDocumentBundle({
+          draft,
+          expectedDeliveryCount: deliveryCount,
+          signatureLayers,
+        })
+        setRawInput('')
+        setMultiRawInputs(createEmptyMultiRawInputs())
+        setUnrecognizedItems([])
+        onDraftReset()
+        onRawInputDirtyChange(false)
+        onToast(`压缩包已导出：1 份提货单 + ${deliveryCount} 份送货单，制单台已清空。`, 'success')
+        return
       }
+
+      await downloadPdf('pickup')
+      await downloadPdf('delivery')
       setRawInput('')
       setMultiRawInputs(createEmptyMultiRawInputs())
       setUnrecognizedItems([])
       onDraftReset()
       onRawInputDirtyChange(false)
-      onToast(`${deliveryCount + 1} 份 PDF 已导出，制单台已清空。`, 'success')
+      onToast('2 份 PDF 已导出，制单台已清空。', 'success')
     } catch (error) {
       onToast(error instanceof Error ? error.message : '导出失败', 'error')
     }

@@ -43,4 +43,17 @@ describe('FormDesk Design Mode', () => {
     expect(await screen.findByRole('heading', { name: '账号' })).toBeInTheDocument()
     expect(screen.getAllByText('设计模式制单员').length).toBeGreaterThan(0)
   })
+
+  it('provides a count-confirmed ZIP fixture for multi-vehicle export', async () => {
+    const designFetch = createFormDeskDesignModeFetch()
+    const response = await designFetch('/trada/formdesk/api/document-export/pdf-bundle', {
+      method: 'POST',
+      body: JSON.stringify({ expectedDeliveryCount: 3 }),
+    })
+
+    expect(response.status).toBe(200)
+    expect(response.headers.get('Content-Type')).toBe('application/zip')
+    expect(response.headers.get('X-Formdesk-Delivery-Count')).toBe('3')
+    expect(response.headers.get('Content-Disposition')).toContain('design-formdesk-documents.zip')
+  })
 })

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
+  downloadDocumentBundle,
   downloadDocumentPdf,
   refreshPassAuthSession,
   requestErrorStatus,
@@ -101,6 +102,50 @@ describe('FormDesk API client', () => {
 
     expect(anchorClick).toHaveBeenCalledTimes(1)
     expect(getDownloadAnchor()).toHaveProperty('download', '送货单-苏州-车2-沪A54321.pdf')
+  })
+
+  it('downloads a multi-vehicle bundle once when the server confirms every delivery PDF', async () => {
+    const { anchorClick, getDownloadAnchor } = mockPdfDownload()
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response('zip', {
+        status: 200,
+        headers: {
+          'Content-Disposition': "attachment; filename*=UTF-8''%E5%88%B6%E5%8D%95%E5%AF%BC%E5%87%BA-%E5%A4%A9%E6%B4%A5-2026-04-27.zip",
+          'X-Formdesk-Delivery-Count': '2',
+        },
+      }),
+    )
+
+    await expect(downloadDocumentBundle({
+      draft: documentPdfRequest.draft,
+      expectedDeliveryCount: 2,
+      signatureLayers: documentPdfRequest.signatureLayers,
+    })).resolves.toBeUndefined()
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/trada/formdesk/api/document-export/pdf-bundle',
+      expect.objectContaining({
+        body: expect.stringContaining('"expectedDeliveryCount":2'),
+        method: 'POST',
+      }),
+    )
+    expect(anchorClick).toHaveBeenCalledTimes(1)
+    expect(getDownloadAnchor()).toHaveProperty('download', '制单导出-天津-2026-04-27.zip')
+  })
+
+  it('does not download a bundle when the server delivery count differs', async () => {
+    const { anchorClick } = mockPdfDownload()
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response('zip', { status: 200, headers: { 'X-Formdesk-Delivery-Count': '1' } }),
+    )
+
+    await expect(downloadDocumentBundle({
+      draft: documentPdfRequest.draft,
+      expectedDeliveryCount: 2,
+      signatureLayers: documentPdfRequest.signatureLayers,
+    })).rejects.toThrow('服务端返回的送货单数量不正确')
+    expect(anchorClick).not.toHaveBeenCalled()
   })
 
   it('dispatches session expiration for non-logout 401 responses', async () => {

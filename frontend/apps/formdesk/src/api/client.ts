@@ -262,3 +262,45 @@ export async function downloadDocumentPdf({
   anchor.click()
   window.URL.revokeObjectURL(url)
 }
+
+export async function downloadDocumentBundle({
+  draft,
+  expectedDeliveryCount,
+  signatureLayers,
+}: {
+  draft: DraftFormValues
+  expectedDeliveryCount: number
+  signatureLayers: SignatureLayerState
+}) {
+  const endpoint = '/api/document-export/pdf-bundle'
+  const response = await fetch(apiUrl(endpoint), {
+    method: 'POST',
+    credentials: 'include',
+    headers: { Accept: 'application/zip, application/json', 'Content-Type': 'application/json' },
+    body: JSON.stringify({ draft, expectedDeliveryCount, signatureLayers }),
+  })
+
+  if (!response.ok) {
+    if (response.status === 401) {
+      notifySessionExpired(endpoint)
+    }
+    const body = (await response.json().catch(() => null)) as { message?: string } | null
+    throw new Error(body?.message ?? '多车单据导出失败')
+  }
+
+  if (response.headers.get('X-Formdesk-Delivery-Count') !== String(expectedDeliveryCount)) {
+    throw new Error('服务端返回的送货单数量不正确，已中止下载，请重试')
+  }
+
+  const blob = await response.blob()
+  const disposition = response.headers.get('Content-Disposition')
+  const matched = disposition?.match(/filename\*=UTF-8''([^;]+)/i)
+  const filename = matched ? decodeURIComponent(matched[1]) : '多车单据.zip'
+  const url = window.URL.createObjectURL(blob)
+  const anchor = document.createElement('a')
+
+  anchor.href = url
+  anchor.download = filename
+  anchor.click()
+  window.URL.revokeObjectURL(url)
+}
