@@ -62,6 +62,9 @@ function buildDuplicateGroups(items: BatchItem[]) {
   }
   return [...grouped.entries()].map(([id, group]) => ({ id, members: ordered([...group.members.values()]), reasons: [...group.reasons] }))
 }
+function automaticDuplicateKeeper(items: BatchItem[]) {
+  return [...items].sort((left, right) => left.sort_order - right.sort_order || left.created_at.localeCompare(right.created_at) || left.id.localeCompare(right.id))[0]!
+}
 const EMPTY_ITEMS: BatchItem[] = []
 const noop = () => {}
 const noRefresh = async () => {}
@@ -537,7 +540,12 @@ export function Workbench({ categories, activeBatchId = null, onActiveBatchChang
       catch { failedNames.push(discard.original_filename) }
     }
     setData((current) => current?.batch.id === batchId ? { ...current, items: current.items.filter((item) => !deletedIds.has(item.id)), exceptions: current.exceptions.filter((exception) => !deletedIds.has(exception.batch_item_id)) } : current)
-    if (selectedItemId && deletedIds.has(selectedItemId)) setSelectedItemId(keep.id)
+    if (selectedItemId && deletedIds.has(selectedItemId)) {
+      const nextDraft = detailDraftFor(keep)
+      setSelectedItemId(keep.id)
+      setDetailDraft(nextDraft)
+      setDetailBaseline(nextDraft)
+    }
     setSelectedItemIds((current) => new Set([...current].filter((id) => !deletedIds.has(id))))
     setBatchAuthoritative(false)
     const refreshed = await refreshBatch(batchId)
@@ -547,6 +555,44 @@ export function Workbench({ categories, activeBatchId = null, onActiveBatchChang
     }
     setDeletingItemId('')
     void loadBatches()
+  }
+  async function keepFirstFromAllDuplicateGroups() {
+    if (!data || deletingItemId || batchMutationsBlocked || duplicateGroups.length === 0) return
+    const plans = duplicateGroups.map((group) => { const keep = automaticDuplicateKeeper(group.members); return { keep, discards: group.members.filter((item) => item.id !== keep.id) } })
+    const discardCount = plans.reduce((total, plan) => total + plan.discards.length, 0)
+    if (!(await confirm({ title: '自动处理全部重复票据', message: `将处理 ${plans.length} 组重复票据：每组保留当前排序最前的一张（同序时保留最早上传的一张），共删除其余 ${discardCount} 张。`, impact: ['被判定为重复的其余文件及分类记录将被永久删除；如需自行选择保留项，请取消后逐组处理。'], confirmLabel: '自动保留并删除重复项' }))) return
+    const batchId = data.batch.id
+    const deletedIds = new Set<string>()
+    const failedNames: string[] = []
+    const keptItemByDiscardId = new Map(plans.flatMap(({ keep, discards }) => discards.map((discard) => [discard.id, keep] as const)))
+    setDeletingItemId('duplicates'); setError(''); setUploadResult('')
+    try {
+      for (const { discards } of plans) {
+        for (const discard of discards) {
+          try { await deleteBatchItem(batchId, discard.id); deletedIds.add(discard.id) }
+          catch { failedNames.push(discard.original_filename) }
+        }
+      }
+      setData((current) => current?.batch.id === batchId ? { ...current, items: current.items.filter((item) => !deletedIds.has(item.id)), exceptions: current.exceptions.filter((exception) => !deletedIds.has(exception.batch_item_id)) } : current)
+      if (selectedItemId && deletedIds.has(selectedItemId)) {
+        const replacement = keptItemByDiscardId.get(selectedItemId) ?? null
+        const nextDraft = replacement ? detailDraftFor(replacement) : EMPTY_DETAIL_DRAFT
+        setSelectedItemId(replacement?.id ?? null)
+        setDetailDraft(nextDraft)
+        setDetailBaseline(nextDraft)
+      }
+      setSelectedItemIds((current) => new Set([...current].filter((id) => !deletedIds.has(id))))
+      setBatchAuthoritative(false)
+      const refreshed = await refreshBatch(batchId)
+      if (refreshed) {
+        if (failedNames.length) setError(`已删除 ${deletedIds.size} 张重复票据；另有 ${failedNames.length} 张删除失败，请重试：${failedNames.join('、')}`)
+        else setUploadResult(`已自动处理 ${plans.length} 组重复票据：每组保留排序最前的一张，共删除 ${deletedIds.size} 张。`)
+      } else {
+        const deletionResult = failedNames.length ? `删除结果：已删除 ${deletedIds.size} 张，另有 ${failedNames.length} 张删除失败（${failedNames.join('、')}）。` : `删除结果：服务器已接受删除 ${deletedIds.size} 张；请重试加载以确认最新批次。`
+        setError((current) => `${current} ${deletionResult}`.trim())
+      }
+      void loadBatches()
+    } finally { setDeletingItemId('') }
   }
   async function removeSelectedItems(itemsToDelete: BatchItem[]) {
     if (!data || deletingItemId || batchMutationsBlocked || itemsToDelete.length === 0) return
@@ -664,7 +710,7 @@ export function Workbench({ categories, activeBatchId = null, onActiveBatchChang
       </aside>
       <section className="workbench-review" ref={reviewRef} tabIndex={-1} onScroll={syncSidePanelsWithReview}>
         <header><h3>分类审核看板</h3><div className="workbench-review__actions">{selectedItemIds.size ? <strong>{selectedItemIds.size} 张已选</strong> : null}<TextAction disabled={batchMutationsBlocked || reviewItems.length === 0} onClick={selectAllInvoices}>全选发票</TextAction><TextAction disabled={batchMutationsBlocked || selectedItemIds.size === 0} onClick={() => setSelectedItemIds(new Set())}>取消全选</TextAction><Button icon={<RotateCw size={14} />} disabled={!data || batchMutationsBlocked} onClick={() => data && void refreshBatch(data.batch.id)}>刷新</Button></div></header>
-        {hasPendingWork ? <section aria-label="待处理 分类" className="workbench-exceptions"><header><strong>待处理</strong><span>{pendingWorkSummary}</span></header><p>疑似重复票据先每组只保留一张；其余票据可单独确认分类，也可勾选后右键批量归类。</p>{duplicateGroups.length ? <div className="workbench-duplicate-warnings" role="alert"><header><strong><AlertTriangle aria-hidden="true" size={16} />疑似重复票据（{duplicateGroups.length} 组）</strong><p>点击每组要保留的票据；确认后将删除该组其余票据，只保留一张。</p></header><div className="workbench-duplicate-list">{duplicateGroups.map(({ id, members, reasons }) => <section aria-label={`重复票据只保留一张：${members.map((item) => item.original_filename).join(' 与 ')}`} className="workbench-duplicate-pair" key={id} role="group"><p>{reasons.join('；')} · {members.length === 2 ? '二选一' : `${members.length} 张中只保留一张`}</p><div>{members.map((item) => <DuplicateChoice disabled={batchMutationsBlocked || Boolean(deletingItemId)} item={item} key={item.id} onKeep={() => void keepOneDuplicate(item, members.filter((candidate) => candidate.id !== item.id))} />)}</div></section>)}</div></div> : null}{standaloneOpenExceptions.map((exception) => { const item = items.find((candidate) => candidate.id === exception.batch_item_id); return <ExceptionResolver categories={categoryNames} checked={Boolean(item && selectedItemIds.has(item.id))} deleting={deletingItemId === exception.batch_item_id} exception={exception} item={item} key={exception.id} onDelete={(target) => void removeItem(target)} onOpenCategoryMenu={openCategoryMenu} onResolve={onResolve} onSelectItem={(itemId) => requestDetailSelection(itemId)} onToggle={toggleBatchSelection} resolving={batchMutationsBlocked || Boolean(deletingItemId) || resolvingId === exception.id} /> })}</section> : data ? <p className="workbench-success">当前没有分类或重复票据待处理。</p> : null}
+        {hasPendingWork ? <section aria-label="待处理 分类" className="workbench-exceptions"><header><strong>待处理</strong><span>{pendingWorkSummary}</span></header><p>疑似重复票据先每组只保留一张；其余票据可单独确认分类，也可勾选后右键批量归类。</p>{duplicateGroups.length ? <div className="workbench-duplicate-warnings" role="alert"><header><div className="workbench-duplicate-warnings__heading"><strong><AlertTriangle aria-hidden="true" size={16} />疑似重复票据（{duplicateGroups.length} 组）</strong><Button disabled={batchMutationsBlocked || Boolean(deletingItemId)} icon={<Check aria-hidden="true" size={14} />} onClick={() => void keepFirstFromAllDuplicateGroups()}>全部重复项目自动保留其中一张</Button></div><p>自动处理会保留每组排序最前的一张（同序时保留最早上传的一张）；也可在下方逐组选择。</p></header><div className="workbench-duplicate-list">{duplicateGroups.map(({ id, members, reasons }) => <section aria-label={`重复票据只保留一张：${members.map((item) => item.original_filename).join(' 与 ')}`} className="workbench-duplicate-pair" key={id} role="group"><p>{reasons.join('；')} · {members.length === 2 ? '二选一' : `${members.length} 张中只保留一张`}</p><div>{members.map((item) => <DuplicateChoice disabled={batchMutationsBlocked || Boolean(deletingItemId)} item={item} key={item.id} onKeep={() => void keepOneDuplicate(item, members.filter((candidate) => candidate.id !== item.id))} />)}</div></section>)}</div></div> : null}{standaloneOpenExceptions.map((exception) => { const item = items.find((candidate) => candidate.id === exception.batch_item_id); return <ExceptionResolver categories={categoryNames} checked={Boolean(item && selectedItemIds.has(item.id))} deleting={deletingItemId === exception.batch_item_id} exception={exception} item={item} key={exception.id} onDelete={(target) => void removeItem(target)} onOpenCategoryMenu={openCategoryMenu} onResolve={onResolve} onSelectItem={(itemId) => requestDetailSelection(itemId)} onToggle={toggleBatchSelection} resolving={batchMutationsBlocked || Boolean(deletingItemId) || resolvingId === exception.id} /> })}</section> : data ? <p className="workbench-success">当前没有分类或重复票据待处理。</p> : null}
         {hasPendingWork && data ? <details className="workbench-classified-results"><summary>查看已分类结果（{reviewItems.length - pendingItems.length} 张）</summary>{classificationBoard}</details> : classificationBoard}
       </section>
       <aside className="workbench-detail" aria-label="发票详情" ref={detailRef}>

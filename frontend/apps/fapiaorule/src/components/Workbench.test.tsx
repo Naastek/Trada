@@ -955,6 +955,52 @@ describe('Workbench duplicate warnings', () => {
   expect(screen.getByRole('button', { name: '同时导出 Excel 和 PDF' })).toBeEnabled()
   })
 
+  it('automatically keeps the earliest uploaded invoice when duplicate sort orders match', async () => {
+  const laterOriginal = { ...autoItem, created_at: '2026-07-13T00:02:00.000Z' }
+  const firstDuplicate = { ...autoItem, id: 'item-first-duplicate', original_filename: '交通发票副本.pdf', sort_order: 0, created_at: '2026-07-13T00:01:00.000Z', classification_category: '办公费', amount_cents: 9900, note: '副本草稿', duplicate_warning: { duplicate_of_item_id: laterOriginal.id, reason: '发票代码和号码相同' as const } }
+  const secondOriginal = { ...autoItem, id: 'item-second-original', original_filename: '办公发票.pdf', classification_category: '办公费', sort_order: 2 }
+  const secondDuplicate = { ...secondOriginal, id: 'item-second-duplicate', original_filename: '办公发票副本.pdf', sort_order: 3, duplicate_warning: { duplicate_of_item_id: secondOriginal.id, reason: '文件内容完全相同' as const } }
+  api.fetchBatches.mockResolvedValue({ batches: [batch] })
+  api.fetchBatch.mockResolvedValueOnce({ batch, items: [laterOriginal, firstDuplicate, secondOriginal, secondDuplicate], exceptions: [] }).mockResolvedValueOnce({ batch, items: [{ ...firstDuplicate, duplicate_warning: null }, secondOriginal], exceptions: [] })
+  api.deleteBatchItem.mockResolvedValue({ deleted: 'item' })
+  render(<Workbench activeBatchId={batch.id} categories={['交通费', '办公费']} />)
+
+  expect(await screen.findByText('疑似重复票据（2 组）')).toBeInTheDocument()
+  openDetail(laterOriginal.original_filename)
+  expect(screen.getByLabelText('金额（元）*')).toHaveValue('48.00')
+  fireEvent.click(screen.getByRole('button', { name: '全部重复项目自动保留其中一张' }))
+  expect(await screen.findByRole('heading', { name: '自动处理全部重复票据' })).toBeInTheDocument()
+  expect(screen.getByText('将处理 2 组重复票据：每组保留当前排序最前的一张（同序时保留最早上传的一张），共删除其余 2 张。')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: '自动保留并删除重复项' }))
+
+  await waitFor(() => expect(api.deleteBatchItem).toHaveBeenCalledTimes(2))
+  expect(api.deleteBatchItem).toHaveBeenNthCalledWith(1, batch.id, laterOriginal.id)
+  expect(api.deleteBatchItem).toHaveBeenNthCalledWith(2, batch.id, secondDuplicate.id)
+  expect(api.fetchBatch).toHaveBeenCalledTimes(2)
+  expect(await screen.findByText('已自动处理 2 组重复票据：每组保留排序最前的一张，共删除 2 张。')).toBeInTheDocument()
+  expect(screen.queryByText('疑似重复票据（2 组）')).not.toBeInTheDocument()
+  expect(screen.getByLabelText('报销类目 *')).toHaveValue('办公费')
+  expect(screen.getByLabelText('金额（元）*')).toHaveValue('99.00')
+  expect(screen.getByLabelText(/^备注/)).toHaveValue('副本草稿')
+  expect(screen.getByRole('button', { name: '同时导出 Excel 和 PDF' })).toBeEnabled()
+  })
+
+  it('reports partial duplicate deletion results when the authoritative refresh fails', async () => {
+  const firstDuplicate = { ...autoItem, id: 'item-first-duplicate', original_filename: '第一张副本.pdf', sort_order: 1, duplicate_warning: { duplicate_of_item_id: autoItem.id, reason: '发票代码和号码相同' as const } }
+  const secondDuplicate = { ...autoItem, id: 'item-second-duplicate', original_filename: '第二张副本.pdf', sort_order: 2, duplicate_warning: { duplicate_of_item_id: autoItem.id, reason: '发票代码和号码相同' as const } }
+  api.fetchBatches.mockResolvedValue({ batches: [batch] })
+  api.fetchBatch.mockResolvedValueOnce({ batch, items: [autoItem, firstDuplicate, secondDuplicate], exceptions: [] }).mockRejectedValueOnce(new Error('删除后刷新失败'))
+  api.deleteBatchItem.mockResolvedValueOnce({ deleted: firstDuplicate.id }).mockRejectedValueOnce(new Error('删除失败'))
+  render(<Workbench activeBatchId={batch.id} categories={['交通费']} />)
+
+  expect(await screen.findByText('疑似重复票据（1 组）')).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: '全部重复项目自动保留其中一张' }))
+  fireEvent.click(await screen.findByRole('button', { name: '自动保留并删除重复项' }))
+
+  expect(await screen.findByText(/删除后刷新失败；当前批次操作保持禁用。 删除结果：已删除 1 张，另有 1 张删除失败（第二张副本.pdf）。/)).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '追加并自动分类' })).toBeDisabled()
+  })
+
   it('merges duplicate and classification tasks without rendering duplicate members twice', async () => {
   const duplicate = { ...exceptionItem, id: 'item-duplicate', original_filename: '未知发票副本.pdf', sort_order: 2, duplicate_warning: { duplicate_of_item_id: exceptionItem.id, reason: '文件内容完全相同' as const } }
   const duplicateException = { ...exception, id: 'exception-duplicate', batch_item_id: duplicate.id }
