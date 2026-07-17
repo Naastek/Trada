@@ -176,7 +176,7 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
 .workbench-file-input input { width: 100%; padding: 8px; border: 1px dashed var(--color-border-medium); border-radius: 7px; background: var(--color-surface-subtle); }
 .workbench-file-input small, .workbench-hint, .workbench-export-note { color: var(--color-text-secondary); font-size: 12px; line-height: 1.5; }
 .workbench-success { margin: 12px 0 0; color: var(--color-brand); font-size: 13px; font-weight: 650; }
-.workbench-duplicate-warnings { display: grid; gap: 10px; margin: 0 0 14px; padding: 12px; border: 1px solid #d58432; border-radius: 8px; background: #fff3df; color: #734713; }
+.workbench-duplicate-warnings { display: grid; gap: 10px; margin: 2px 0 0; padding: 10px; border: 1px solid rgba(154, 95, 20, .28); border-radius: 7px; background: rgba(255, 255, 255, .38); color: #734713; }
 .workbench-duplicate-warnings > header { display: grid; gap: 3px; }
 .workbench-duplicate-warnings > header strong { display: flex; align-items: center; gap: 7px; }
 .workbench-duplicate-warnings p { margin: 0; font-size: 11px; line-height: 1.5; }
