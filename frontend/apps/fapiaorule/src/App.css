@@ -252,7 +252,6 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
 .workbench-summary dt { color: var(--color-text-muted); font-size: 11px; }
 .workbench-summary dd { margin: 0; font-size: 15px; font-weight: 750; white-space: nowrap; }
 .workbench-overview .workbench-export-actions { display: grid; grid-template-columns: auto; gap: 6px; margin: 0; }
-.workbench-overview .workbench-export-actions small { grid-column: 1 / -1; color: var(--color-text-muted); font-size: 10px; text-align: right; }
 .workbench-export-blocker { grid-column: 1 / -1; display: inline-flex; align-items: center; justify-content: flex-end; gap: 5px; padding: 0; border: 0; background: transparent; color: #9b6417; font: inherit; font-size: 10px; cursor: pointer; }
 .workbench-export-blocker:hover { text-decoration: underline; }
 .workbench-import-panel { display: grid; grid-template-columns: minmax(320px, 1fr) auto minmax(170px, .35fr); align-items: center; gap: 12px 18px; padding: 14px 18px; border: 1px dashed color-mix(in srgb, var(--color-brand) 35%, var(--color-border-medium)); border-radius: 8px; background: color-mix(in srgb, var(--color-brand-soft) 52%, var(--color-surface)); }
@@ -317,7 +316,6 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
 .workbench-dropzone { position: relative; display: grid; min-height: 118px; margin-top: 12px; padding: 16px; place-items: center; border: 1px dashed #8aa99a; border-radius: 8px; background: #f4faf6; color: var(--color-brand); text-align: center; cursor: pointer; }
 .workbench-dropzone span { font-size: 12px; font-weight: 700; }
 .workbench-dropzone small { color: var(--color-text-muted); font-size: 10px; }
-.workbench-review > header p { margin-top: 3px; color: var(--color-text-muted); font-size: 11px; }
 .workbench-review__actions { display: flex; align-items: center; gap: 8px; }
 .workbench-review__actions > strong { color: var(--color-brand); font-size: 11px; white-space: nowrap; }
 .workbench-classified-results { margin-top: 10px; border-top: 1px solid var(--color-divider); }

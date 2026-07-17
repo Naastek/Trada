@@ -74,6 +74,25 @@ describe('Workbench', () => {
     expect(screen.queryByRole('complementary', { name: '导出设置' })).not.toBeInTheDocument()
   })
 
+  it('omits batch, export, queue, and review helper copy from the loaded workbench', async () => {
+    renderLoaded({ batch, items: [autoItem], exceptions: [] })
+    await uploadFile()
+
+    expect(screen.queryByText('当前报销批次')).not.toBeInTheDocument()
+    expect(screen.queryByText('后续每次导入都会追加到这个批次，不会覆盖已上传的发票。')).not.toBeInTheDocument()
+    expect(screen.queryByText('一次下载台账与附件 PDF')).not.toBeInTheDocument()
+    expect(screen.queryByText('每次导入都会追加在这里，并自动进入右侧分类。')).not.toBeInTheDocument()
+    expect(screen.queryByText('勾选多张后，右键任意已选发票批量归类；也可拖动单张调整。')).not.toBeInTheDocument()
+  })
+
+  it('keeps the new-batch guidance before the first import', () => {
+    renderLoaded()
+
+    expect(screen.getByText('新的报销批次')).toBeInTheDocument()
+    expect(screen.getByText('第一批可以混合导入；完成后仍可继续补充招待费、餐饮费等文件。')).toBeInTheDocument()
+    expect(screen.getByText('导入后，全部文件会集中显示在这里。')).toBeInTheDocument()
+  })
+
   it('keeps the invoice detail column mounted while its selection changes', async () => {
     renderLoaded()
     const detail = screen.getByRole('complementary', { name: '发票详情' })
