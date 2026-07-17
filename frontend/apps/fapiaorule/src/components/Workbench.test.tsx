@@ -109,6 +109,22 @@ describe('Workbench', () => {
     expect(screen.getByText('导入后，全部文件会集中显示在这里。')).toBeInTheDocument()
   })
 
+  it('does not flash new-batch guidance while restoring an existing batch', async () => {
+    api.fetchBatches.mockResolvedValue({ batches: [{ ...batch, item_count: 1 }] })
+    api.fetchBatch.mockReturnValue(new Promise(() => {}))
+
+    render(<Workbench activeBatchId={batch.id} categories={['交通费']} />)
+
+    expect(screen.getByText('正在恢复报销批次...')).toBeInTheDocument()
+    expect(screen.queryByText('新的报销批次')).not.toBeInTheDocument()
+    expect(screen.queryByText('分批导入，统一自动归类')).not.toBeInTheDocument()
+    expect(screen.queryByText('第一批可以混合导入；完成后仍可继续补充招待费、餐饮费等文件。')).not.toBeInTheDocument()
+    expect(screen.queryByText('导入第一批文件')).not.toBeInTheDocument()
+    expect(screen.queryByText('完成后可继续添加下一批')).not.toBeInTheDocument()
+    expect(screen.queryByText('导入后，全部文件会集中显示在这里。')).not.toBeInTheDocument()
+    expect(screen.queryByText('上传后，系统会按默认规则和用户创建的分类文件夹自动归类。')).not.toBeInTheDocument()
+    expect(screen.queryByText('上传发票后，从左侧队列或中间看板选择一张查看详情。')).not.toBeInTheDocument()
+  })
   it('keeps the invoice detail column mounted while its selection changes', async () => {
     renderLoaded()
     const detail = screen.getByRole('complementary', { name: '发票详情' })

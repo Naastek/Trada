@@ -154,6 +154,7 @@ export function Workbench({ categories, activeBatchId = null, onActiveBatchChang
   const [savingDetail, setSavingDetail] = useState(false)
   const refreshSequence = useRef(0)
   const activeBatchIdRef = useRef(activeBatchId)
+  const [hasPresentedWorkbench, setHasPresentedWorkbench] = useState(false)
   const { confirm, confirmDialog } = useConfirmDialog()
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }), useSensor(KeyboardSensor))
   const items = data ? data.items : EMPTY_ITEMS
@@ -273,6 +274,7 @@ export function Workbench({ categories, activeBatchId = null, onActiveBatchChang
     } finally { if (sequence === refreshSequence.current) setLoading(false) }
   }, [])
   useEffect(() => { activeBatchIdRef.current = activeBatchId }, [activeBatchId])
+  useEffect(() => { if (data) setHasPresentedWorkbench(true) }, [data])
   useEffect(() => { void loadBatches() }, [loadBatches])
   useEffect(() => {
     if (!batchesLoaded) return
@@ -529,6 +531,8 @@ export function Workbench({ categories, activeBatchId = null, onActiveBatchChang
     reviewRef.current?.focus({ preventScroll: true })
   }
   const classificationBoard = data ? <DndContext accessibility={{ screenReaderInstructions: { draggable: '按空格键拾取文件，再用方向键选择目标分类，按空格键放下。也可以聚焦卡片后按 Shift 加 F10 打开分类菜单。' } }} collisionDetection={closestCenter} sensors={sensors} onDragCancel={() => setActiveDragItemId(null)} onDragEnd={onReviewDragEnd} onDragStart={onReviewDragStart}><div className="workbench-board">{occupiedCategoryNames.map((category) => <CategoryGroup allItems={items} category={category} deletingItemId={deletingItemId} disabled={batchMutationsBlocked} items={reviewItems.filter((item) => item.classification_status !== 'exception' && item.classification_category === category)} key={category} movingIds={movingIds} onDelete={(item) => void removeItem(item)} onOpenCategoryMenu={openCategoryMenu} onSelect={(itemId) => requestDetailSelection(itemId)} onToggle={toggleBatchSelection} selectedItemId={selectedItem?.id ?? null} selectedItemIds={selectedItemIds} />)}{emptyCategoryNames.length ? <section aria-label={`可直接拖入的空类别（${emptyCategoryNames.length}）`} className="workbench-empty-categories"><header><strong>其他类别</strong><span>可直接拖入</span></header><div>{emptyCategoryNames.map((category) => <CategoryDropChip category={category} disabled={batchMutationsBlocked} key={category} />)}</div></section> : null}</div><DragOverlay adjustScale={false} dropAnimation={null}>{activeDragItem ? <article className="workbench-item workbench-item--overlay"><div className="workbench-item__select"><ReviewItemContent item={activeDragItem} order={visibleItems(items).findIndex((item) => item.id === activeDragItem.id) + 1} overlay /></div></article> : null}</DragOverlay></DndContext> : <EmptyState message="上传后，系统会按默认规则和用户创建的分类文件夹自动归类。" />
+
+  if (!hasPresentedWorkbench && activeBatchId && data?.batch.id !== activeBatchId) return <div className="workbench"><LoadingState message="正在恢复报销批次..." /></div>
 
   return <div className="workbench">
     <h2 className="sr-only">1. 上传发票（行程单自动剔除）</h2>
