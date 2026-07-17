@@ -27,7 +27,7 @@ export interface BatchItemDeletion { storedPaths: string[] }
 export interface DuplicateWarning { duplicate_of_item_id: string; reason: '文件内容完全相同' | '发票代码和号码相同' }
 export type AmountVerificationStatus = 'verified' | 'missing' | 'mismatch' | 'manual'
 export type RecognitionMethod = 'pdf_text' | 'ocr' | 'none'
-export interface BatchItem { id: string; batch_id: string; kind: 'invoice' | 'itinerary'; original_filename: string; stored_size_bytes: number; extracted_text_excerpt: string; classification_category: string | null; classification_status: 'auto' | 'confirmed' | 'exception' | 'deleting'; amount_cents: number | null; amount_verification_status: AmountVerificationStatus; information_confirmed: boolean; media_type: 'application/pdf' | 'image/jpeg' | 'image/png'; recognition_method: RecognitionMethod; requires_manual_review: boolean; reimbursement_person: string; note: string; paired_item_id: string | null; sort_order: number; duplicate_warning: DuplicateWarning | null; created_at: string; updated_at: string }
+export interface BatchItem { id: string; batch_id: string; kind: 'invoice' | 'itinerary'; original_filename: string; stored_size_bytes: number; extracted_text_excerpt: string; classification_category: string | null; classification_status: 'auto' | 'confirmed' | 'exception' | 'deleting'; amount_cents: number | null; amount_verification_status: AmountVerificationStatus; information_confirmed: boolean; media_type: 'application/pdf' | 'image/jpeg' | 'image/png'; recognition_method: RecognitionMethod; requires_manual_review: boolean; reimbursement_person: string; note: string; paired_item_id: string | null; sort_order: number; upload_sequence: number; duplicate_warning: DuplicateWarning | null; created_at: string; updated_at: string }
 /** Internal-only item shape for reading stored PDFs during server-side export. */
 export interface BatchItemForExport extends BatchItem { stored_path: string; media_type: 'application/pdf' | 'image/jpeg' | 'image/png' }
 export interface BatchException { id: string; batch_id: string; batch_item_id: string; reason: string; candidates: string[]; matched_keywords: string[]; item_type_candidates: Array<{ key: string; default_category: string }>; status: 'open' | 'resolved' | 'dismissed'; resolved_category: string | null; apply_as_default: boolean | null; resolved_by: string | null; resolved_at: string | null; created_at: string }
@@ -43,7 +43,7 @@ export interface Repository {
 interface CustomCategoryRow { name: string; original_name: string | null; form: string; keywords_json: string; required_attachments_json: string; note: string; updated_at: string }
 interface CustomItemTypeRow { key: string; original_key: string | null; default_category: string; keywords_json: string; context_sensitive: number; context_categories_json: string; note: string; updated_at: string }
 interface AuditRow { id: string; actor_auth_user_id: string; actor_display_name: string; action: string; category_name: string | null; summary: string; created_at: string }
-interface BatchRow { id: string; owner_auth_user_id: string; title: string; status: string; pdf_corner_config_json: string; created_at: string; updated_at: string }
+interface BatchRow { id: string; owner_auth_user_id: string; title: string; status: string; pdf_corner_config_json: string; last_upload_sequence: number; created_at: string; updated_at: string }
 interface BatchSummaryRow extends BatchRow { item_count: number }
 interface BatchItemRow extends Omit<BatchItemForExport, 'duplicate_warning'> { extracted_text: string; matched_item_type_keys_json: string; content_sha256: string; invoice_identity: string | null }
 interface BatchExceptionRow { id: string; batch_id: string; batch_item_id: string; reason: string; candidates_json: string; matched_keywords_json: string; status: 'open' | 'resolved' | 'dismissed'; resolved_category: string | null; apply_as_default: number | null; resolved_by: string | null; resolved_at: string | null; created_at: string }
@@ -73,7 +73,9 @@ function rowToCustom(row: CustomCategoryRow): CustomCategory { return { ...(row.
 function rowToCustomItemType(row: CustomItemTypeRow): CustomItemType { return { ...(row.original_key ? { original_key: row.original_key } : {}), key: row.key, default_category: row.default_category, keywords: JSON.parse(row.keywords_json) as string[], context_sensitive: Boolean(row.context_sensitive), context_categories: stringList(JSON.parse(row.context_categories_json)), note: row.note } }
 function ensureColumn(db: DatabaseSync, table: string, column: string, definition: string) {
   const columns = db.prepare(`pragma table_info(${table})`).all() as Array<{ name: string }>
-  if (!columns.some((entry) => entry.name === column)) db.exec(`alter table ${table} add column ${definition}`)
+  if (columns.some((entry) => entry.name === column)) return false
+  db.exec(`alter table ${table} add column ${definition}`)
+  return true
 }
 
 export function createRepository({ sqlitePath }: { sqlitePath: string }): Repository {
@@ -96,20 +98,49 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
     create table if not exists fapiaorule_exceptions (id text primary key, batch_id text not null references fapiaorule_batches(id), batch_item_id text not null references fapiaorule_batch_items(id), reason text not null, candidates_json text not null, matched_keywords_json text not null, status text not null default 'open', resolved_category text, apply_as_default integer, resolved_by text, resolved_at text, created_at text not null);
     create index if not exists idx_fapiaorule_exceptions_batch on fapiaorule_exceptions(batch_id, status);
   `)
-  ensureColumn(db, 'custom_item_types', 'context_categories_json', "context_categories_json text not null default '[]'")
-  ensureColumn(db, 'fapiaorule_batch_items', 'stored_size_bytes', 'stored_size_bytes integer not null default 0')
-  ensureColumn(db, 'fapiaorule_batch_items', 'extracted_text', "extracted_text text not null default ''")
-  ensureColumn(db, 'fapiaorule_batch_items', 'matched_item_type_keys_json', "matched_item_type_keys_json text not null default '[]'")
-  ensureColumn(db, 'fapiaorule_batch_items', 'amount_cents', 'amount_cents integer')
-  ensureColumn(db, 'fapiaorule_batch_items', 'reimbursement_person', "reimbursement_person text not null default ''")
-  ensureColumn(db, 'fapiaorule_batch_items', 'note', "note text not null default ''")
-  ensureColumn(db, 'fapiaorule_batch_items', 'media_type', "media_type text not null default 'application/pdf'")
-  ensureColumn(db, 'fapiaorule_batch_items', 'content_sha256', "content_sha256 text not null default ''")
-  ensureColumn(db, 'fapiaorule_batch_items', 'invoice_identity', 'invoice_identity text')
-  ensureColumn(db, 'fapiaorule_batch_items', 'amount_verification_status', "amount_verification_status text not null default 'missing'")
-  ensureColumn(db, 'fapiaorule_batch_items', 'information_confirmed', 'information_confirmed integer not null default 0')
-  ensureColumn(db, 'fapiaorule_batch_items', 'recognition_method', "recognition_method text not null default 'none'")
-  ensureColumn(db, 'fapiaorule_batches', 'pdf_corner_config_json', `pdf_corner_config_json text not null default '${JSON.stringify(DEFAULT_PDF_CORNER_CONFIG)}'`)
+  db.exec('begin immediate')
+  try {
+    ensureColumn(db, 'custom_item_types', 'context_categories_json', "context_categories_json text not null default '[]'")
+    ensureColumn(db, 'fapiaorule_batch_items', 'stored_size_bytes', 'stored_size_bytes integer not null default 0')
+    ensureColumn(db, 'fapiaorule_batch_items', 'extracted_text', "extracted_text text not null default ''")
+    ensureColumn(db, 'fapiaorule_batch_items', 'matched_item_type_keys_json', "matched_item_type_keys_json text not null default '[]'")
+    ensureColumn(db, 'fapiaorule_batch_items', 'amount_cents', 'amount_cents integer')
+    ensureColumn(db, 'fapiaorule_batch_items', 'reimbursement_person', "reimbursement_person text not null default ''")
+    ensureColumn(db, 'fapiaorule_batch_items', 'note', "note text not null default ''")
+    ensureColumn(db, 'fapiaorule_batch_items', 'media_type', "media_type text not null default 'application/pdf'")
+    ensureColumn(db, 'fapiaorule_batch_items', 'content_sha256', "content_sha256 text not null default ''")
+    ensureColumn(db, 'fapiaorule_batch_items', 'invoice_identity', 'invoice_identity text')
+    ensureColumn(db, 'fapiaorule_batch_items', 'amount_verification_status', "amount_verification_status text not null default 'missing'")
+    ensureColumn(db, 'fapiaorule_batch_items', 'information_confirmed', 'information_confirmed integer not null default 0')
+    ensureColumn(db, 'fapiaorule_batch_items', 'recognition_method', "recognition_method text not null default 'none'")
+    const uploadSequenceAdded = ensureColumn(db, 'fapiaorule_batch_items', 'upload_sequence', 'upload_sequence integer not null default 1')
+    ensureColumn(db, 'fapiaorule_batches', 'pdf_corner_config_json', `pdf_corner_config_json text not null default '${JSON.stringify(DEFAULT_PDF_CORNER_CONFIG)}'`)
+    ensureColumn(db, 'fapiaorule_batches', 'last_upload_sequence', 'last_upload_sequence integer not null default 0')
+    if (uploadSequenceAdded) {
+      db.exec(`
+        update fapiaorule_batch_items as item
+        set upload_sequence = (
+          select count(distinct earlier.created_at)
+          from fapiaorule_batch_items as earlier
+          where earlier.batch_id = item.batch_id and earlier.created_at <= item.created_at
+        )
+      `)
+    }
+    db.exec(`
+      update fapiaorule_batches
+      set last_upload_sequence = coalesce((
+        select max(item.upload_sequence)
+        from fapiaorule_batch_items as item
+        where item.batch_id = fapiaorule_batches.id
+      ), 0)
+      where last_upload_sequence < coalesce((
+        select max(item.upload_sequence)
+        from fapiaorule_batch_items as item
+        where item.batch_id = fapiaorule_batches.id
+      ), 0)
+    `)
+    db.exec('commit')
+  } catch (error) { db.exec('rollback'); throw error }
   db.prepare('insert or ignore into fapiaorule_settings (key, value_json, updated_at, updated_by_auth_user_id) values (?, ?, ?, ?)').run('pdf_export', JSON.stringify(DEFAULT_PDF_EXPORT_SETTINGS), now(), 'fapiaorule-system')
   // An interrupted process cannot still be serving an export. Release any reservation
   // left by a crash before accepting new requests.
@@ -145,8 +176,7 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
     } catch { return { ...DEFAULT_PDF_CORNER_CONFIG } }
   }
   const rowToBatch = (row: BatchRow): Batch => {
-    const { pdf_corner_config_json, ...batch } = row
-    return { ...batch, pdf_corner_config: readPdfCornerConfig(pdf_corner_config_json) }
+    return { id: row.id, owner_auth_user_id: row.owner_auth_user_id, title: row.title, status: row.status, created_at: row.created_at, updated_at: row.updated_at, pdf_corner_config: readPdfCornerConfig(row.pdf_corner_config_json) }
   }
   const rowToBatchSummary = (row: BatchSummaryRow): BatchSummary => ({ ...rowToBatch(row), item_count: row.item_count })
   const rowToBatchItem = (row: BatchItemRow): BatchItem => {
@@ -731,7 +761,7 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
       if (uploadItems.some((item) => !Number.isSafeInteger(item.storedSizeBytes) || item.storedSizeBytes < 0)) throw new HttpError(400, '上传文件大小无效')
       db.exec('begin immediate')
       try {
-        requireMutableBatch(batchId, ownerAuthUserId)
+        const batch = requireMutableBatch(batchId, ownerAuthUserId)
         const existing = readBatchItems(batchId)
         const totalItemCount = existing.length + uploadItems.length
         if (totalItemCount > MAX_BATCH_ITEM_COUNT) throw new HttpError(400, `该报销批次最多只能保存 ${MAX_BATCH_ITEM_COUNT} 个文件，请新建批次或先移除已有文件。`)
@@ -739,12 +769,14 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
         if (totalStoredBytes > MAX_BATCH_STORED_BYTES) throw new HttpError(400, `该报销批次文件总大小不能超过 ${Math.floor(MAX_BATCH_STORED_BYTES / 1024 / 1024)} MiB，请新建批次或分拆报销材料。`)
         const userStoredBytes = (db.prepare('select coalesce(sum(i.stored_size_bytes), 0) as total_stored_bytes from fapiaorule_batch_items i join fapiaorule_batches b on b.id = i.batch_id where b.owner_auth_user_id = ?').get(ownerAuthUserId) as { total_stored_bytes: number }).total_stored_bytes
         if (userStoredBytes + uploadItems.reduce((total, item) => total + item.storedSizeBytes, 0) > MAX_USER_STORED_BYTES) throw new HttpError(400, `当前账号的报销文件总大小不能超过 ${Math.floor(MAX_USER_STORED_BYTES / 1024 / 1024)} MiB，请联系管理员清理历史批次后再上传。`)
-        const insertItem = db.prepare('insert into fapiaorule_batch_items (id, batch_id, kind, original_filename, stored_path, stored_size_bytes, media_type, recognition_method, content_sha256, invoice_identity, extracted_text, extracted_text_excerpt, matched_item_type_keys_json, classification_category, classification_status, amount_cents, amount_verification_status, information_confirmed, reimbursement_person, note, paired_item_id, sort_order, created_at, updated_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        const uploadSequence = batch.last_upload_sequence + 1
+        const insertItem = db.prepare('insert into fapiaorule_batch_items (id, batch_id, kind, original_filename, stored_path, stored_size_bytes, media_type, recognition_method, content_sha256, invoice_identity, extracted_text, extracted_text_excerpt, matched_item_type_keys_json, classification_category, classification_status, amount_cents, amount_verification_status, information_confirmed, reimbursement_person, note, paired_item_id, sort_order, upload_sequence, created_at, updated_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
         const createdAt = now()
         for (const [offset, item] of uploadItems.entries()) {
           const recognitionMethod = item.recognitionMethod ?? (item.mediaType === 'application/pdf' ? 'pdf_text' : 'ocr')
-          insertItem.run(item.id, batchId, item.kind, item.originalFilename, item.storedPath, item.storedSizeBytes, item.mediaType ?? 'application/pdf', recognitionMethod, item.contentSha256 ?? '', item.invoiceIdentity ?? null, item.extractedText ?? item.extractedTextExcerpt, item.extractedTextExcerpt, JSON.stringify(item.matchedItemTypeKeys ?? []), item.classificationCategory, item.classificationStatus, item.amountCents ?? null, item.amountVerificationStatus ?? 'missing', recognitionMethod === 'pdf_text' ? 1 : 0, item.reimbursementPerson?.trim() || actor.displayName, '', null, existing.length + offset, createdAt, createdAt)
+          insertItem.run(item.id, batchId, item.kind, item.originalFilename, item.storedPath, item.storedSizeBytes, item.mediaType ?? 'application/pdf', recognitionMethod, item.contentSha256 ?? '', item.invoiceIdentity ?? null, item.extractedText ?? item.extractedTextExcerpt, item.extractedTextExcerpt, JSON.stringify(item.matchedItemTypeKeys ?? []), item.classificationCategory, item.classificationStatus, item.amountCents ?? null, item.amountVerificationStatus ?? 'missing', recognitionMethod === 'pdf_text' ? 1 : 0, item.reimbursementPerson?.trim() || actor.displayName, '', null, existing.length + offset, uploadSequence, createdAt, createdAt)
         }
+        db.prepare('update fapiaorule_batches set last_upload_sequence = ? where id = ? and owner_auth_user_id = ?').run(uploadSequence, batchId, ownerAuthUserId)
         const insertException = db.prepare('insert into fapiaorule_exceptions (id, batch_id, batch_item_id, reason, candidates_json, matched_keywords_json, status, created_at) values (?, ?, ?, ?, ?, ?, ?, ?)')
         for (const uploadItem of uploadItems) {
           if (uploadItem.exception) {

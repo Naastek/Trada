@@ -54,7 +54,7 @@ describe('Fapiao rule repository', () => {
     db.close()
 
     repository = createRepository({ sqlitePath })
-    expect(repository.getBatchDetail('batch-1', 'user-1')?.items[0]).toMatchObject({ id: 'item-1', amount_cents: null, reimbursement_person: '', note: '' })
+    expect(repository.getBatchDetail('batch-1', 'user-1')?.items[0]).toMatchObject({ id: 'item-1', amount_cents: null, reimbursement_person: '', note: '', upload_sequence: 1 })
     expect(repository.getBatchDetail('batch-1', 'user-1')?.items[0]).not.toHaveProperty('extracted_text')
     expect(repository.getBatchDetail('batch-1', 'user-1')?.items[1]).toMatchObject({ id: 'item-2', paired_item_id: 'item-1', classification_status: 'confirmed' })
     expect(repository.getBatchDetail('batch-1', 'user-1')?.items[2]).toMatchObject({ id: 'item-3', paired_item_id: null, classification_status: 'exception' })
@@ -198,6 +198,36 @@ describe('Fapiao rule repository', () => {
     expect(() => repository.addBatchItems(sizeBatch.id, actor.authUserId, [makeItem('size-overflow', 2)], actor)).toThrow('该报销批次文件总大小不能超过 80 MiB')
     expect(repository.getBatchDetail(sizeBatch.id, actor.authUserId)?.items).toHaveLength(1)
     expect(repository.getBatchDetail(sizeBatch.id, actor.authUserId)?.items[0]).not.toHaveProperty('stored_path')
+  })
+
+  it('assigns one stable sequence to each upload request without reusing deleted sequences', async () => {
+    directory = await mkdtemp(join(tmpdir(), 'fapiaorule-repository-'))
+    repository = createRepository({ sqlitePath: join(directory, 'rules.sqlite') })
+    const actor = { authUserId: 'operator-1', displayName: 'Operator' }
+    const batch = repository.createBatch('分次导入', actor)
+    const makeItem = (id: string): UploadBatchItem => ({
+      id,
+      kind: 'invoice',
+      originalFilename: `${id}.pdf`,
+      storedPath: `/tmp/${id}.pdf`,
+      storedSizeBytes: 1,
+      extractedTextExcerpt: '',
+      classificationCategory: '快递费',
+      classificationStatus: 'auto',
+    })
+
+    repository.addBatchItems(batch.id, actor.authUserId, [makeItem('first-a'), makeItem('first-b')], actor)
+    repository.addBatchItems(batch.id, actor.authUserId, [makeItem('second')], actor)
+    expect(repository.getBatchDetail(batch.id, actor.authUserId)?.items.map((item) => item.upload_sequence)).toEqual([1, 1, 2])
+
+    repository.beginBatchItemDeletion(batch.id, 'second', actor)
+    repository.deleteMarkedBatchItem(batch.id, 'second', actor)
+    repository.addBatchItems(batch.id, actor.authUserId, [makeItem('third')], actor)
+    expect(repository.getBatchDetail(batch.id, actor.authUserId)?.items.map((item) => [item.id, item.upload_sequence])).toEqual([
+      ['first-a', 1],
+      ['first-b', 1],
+      ['third', 3],
+    ])
   })
 
   it('caps total stored reimbursement files across all batches owned by one account', async () => {

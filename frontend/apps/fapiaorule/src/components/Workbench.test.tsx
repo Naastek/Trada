@@ -125,6 +125,22 @@ describe('Workbench', () => {
     expect(screen.queryByText('上传后，系统会按默认规则和用户创建的分类文件夹自动归类。')).not.toBeInTheDocument()
     expect(screen.queryByText('上传发票后，从左侧队列或中间看板选择一张查看详情。')).not.toBeInTheDocument()
   })
+
+  it('groups the left file list by upload sequence instead of filename order', async () => {
+    const firstUpload = { ...autoItem, id: 'item-z', original_filename: 'Z-第一批.pdf', upload_sequence: 1, created_at: '2026-07-17T02:10:00.000Z' }
+    const secondUpload = { ...autoItem, id: 'item-a', original_filename: 'A-第二批.pdf', sort_order: 1, upload_sequence: 2, created_at: '2026-07-17T02:15:00.000Z' }
+    renderLoaded({ batch, items: [firstUpload, secondUpload], exceptions: [] })
+    await uploadFile()
+
+    const firstGroup = screen.getByRole('region', { name: '第 1 批导入' })
+    const secondGroup = screen.getByRole('region', { name: '第 2 批导入' })
+    expect(firstGroup).toHaveTextContent('第 1 批')
+    expect(firstGroup).toHaveTextContent('Z-第一批.pdf')
+    expect(secondGroup).toHaveTextContent('第 2 批')
+    expect(secondGroup).toHaveTextContent('A-第二批.pdf')
+    expect(firstGroup.compareDocumentPosition(secondGroup) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
   it('keeps the invoice detail column mounted while its selection changes', async () => {
     renderLoaded()
     const detail = screen.getByRole('complementary', { name: '发票详情' })
@@ -264,6 +280,9 @@ describe('Workbench', () => {
     expect(screen.queryByRole('button', { name: '拖动 交通发票.pdf 以调整分类' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '创建批次并自动分类' })).toBeDisabled()
     expect(screen.queryByRole('button', { name: '上移' })).not.toBeInTheDocument()
+    expect(screen.queryByText('新的报销批次')).not.toBeInTheDocument()
+    expect(screen.queryByText('导入第一批文件')).not.toBeInTheDocument()
+    expect(screen.getByText('正在恢复已有批次')).toBeInTheDocument()
 
     rendered.rerender(<Workbench activeBatchId={nextBatch.id} categories={['交通费']} onActiveBatchChange={vi.fn()} />)
     await waitFor(() => expect(api.fetchBatch).toHaveBeenCalledWith(nextBatch.id))

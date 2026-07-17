@@ -287,6 +287,10 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
 .workbench-queue-import__actions .button, .workbench-queue-import .workbench-upload-button { justify-content: center; width: 100%; }
 .workbench-queue-import .workbench-upload-progress { min-width: 0; font-size: 9px; }
 .workbench-queue__list { display: grid; gap: 6px; margin-top: 10px; }
+.workbench-upload-group { display: grid; gap: 6px; }
+.workbench-upload-group__divider { display: flex; align-items: center; gap: 8px; margin-top: 4px; color: var(--color-text-secondary); font-size: 11px; line-height: 1; white-space: nowrap; }
+.workbench-upload-group__divider::after { content: ''; width: 100%; border-top: 1px solid var(--color-border-subtle); }
+.workbench-upload-group:first-child .workbench-upload-group__divider { margin-top: 0; }
 .workbench-queue__row { display: grid; grid-template-columns: 26px minmax(0, 1fr) 28px; align-items: center; border: 1px solid transparent; border-radius: 7px; }
 .workbench-queue__row:hover, .workbench-queue__row--active { border-color: var(--color-border-medium); background: var(--color-surface); }
 .workbench-queue__row--checked { border-color: var(--color-brand); box-shadow: inset 3px 0 0 var(--color-brand); }
