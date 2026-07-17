@@ -85,7 +85,7 @@ function CategoryDropChip({ category, disabled }: { category: string; disabled: 
   return <span ref={setNodeRef} className={isOver ? 'workbench-category-chip workbench-category-chip--over' : 'workbench-category-chip'}>{category}</span>
 }
 
-function CategoryContextMenu({ items, categories, point, moving, onSelect, onClose }: { items: BatchItem[]; categories: string[]; point: { x: number; y: number }; moving: boolean; onSelect: (category: string) => void; onClose: (restoreFocus?: boolean) => void }) {
+function CategoryContextMenu({ items, categories, point, moving, deleting, onSelect, onDelete, onClose }: { items: BatchItem[]; categories: string[]; point: { x: number; y: number }; moving: boolean; deleting: boolean; onSelect: (category: string) => void; onDelete: () => void; onClose: (restoreFocus?: boolean) => void }) {
   const menuRef = useRef<HTMLDivElement>(null)
   const [position, setPosition] = useState({ left: point.x, top: point.y })
   useLayoutEffect(() => {
@@ -94,7 +94,7 @@ function CategoryContextMenu({ items, categories, point, moving, onSelect, onClo
     setPosition({ left: Math.max(8, Math.min(point.x, window.innerWidth - bounds.width - 8)), top: Math.max(8, Math.min(point.y, window.innerHeight - bounds.height - 8)) })
   }, [point])
   useEffect(() => {
-    menuRef.current?.querySelector<HTMLButtonElement>('[role="menuitemradio"]:not(:disabled)')?.focus()
+    menuRef.current?.querySelector<HTMLButtonElement>('[role="menuitemradio"]:not(:disabled), [role="menuitem"]:not(:disabled)')?.focus()
     function closeOnPointer(event: PointerEvent) { if (!menuRef.current?.contains(event.target as Node)) onClose() }
     function closeWithoutFocus() { onClose() }
     window.addEventListener('pointerdown', closeOnPointer)
@@ -105,15 +105,15 @@ function CategoryContextMenu({ items, categories, point, moving, onSelect, onClo
   function onMenuKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
     if (event.key === 'Escape') { event.preventDefault(); onClose(true); return }
     if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
-    const options = [...(menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]:not(:disabled)') ?? [])]
+    const options = [...(menuRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]:not(:disabled), [role="menuitem"]:not(:disabled)') ?? [])]
     if (!options.length) return
     event.preventDefault()
     const currentIndex = options.indexOf(document.activeElement as HTMLButtonElement)
     const nextIndex = event.key === 'Home' ? 0 : event.key === 'End' ? options.length - 1 : event.key === 'ArrowDown' ? (currentIndex + 1 + options.length) % options.length : (currentIndex - 1 + options.length) % options.length
     options[nextIndex]?.focus()
   }
-  const label = items.length === 1 ? `将“${items[0]!.original_filename}”归入分类` : `将已选 ${items.length} 张发票归入分类`
-  return createPortal(<div aria-label={label} className="workbench-context-menu" onKeyDown={onMenuKeyDown} ref={menuRef} role="menu" style={position}><header><FolderInput aria-hidden="true" size={15} /><span><strong>{items.length === 1 ? '归入分类' : `批量归类（${items.length} 张）`}</strong><small>{items.length === 1 ? items[0]!.original_filename : '对待处理、自动分类和已分类发票同时生效'}</small></span></header><div>{categories.map((category) => { const current = items.every((item) => category === item.classification_category); return <button aria-checked={current} disabled={moving || current} key={category} role="menuitemradio" type="button" onClick={() => onSelect(category)}><span>{category}</span>{current ? <><Check aria-hidden="true" size={14} /><small>当前</small></> : null}</button> })}</div><footer>右键已选中的任意发票，可对整组选中项批量归类</footer></div>, document.body)
+  const label = items.length === 1 ? `操作发票“${items[0]!.original_filename}”` : `操作已选 ${items.length} 张发票`
+  return createPortal(<div aria-label={label} className="workbench-context-menu" onKeyDown={onMenuKeyDown} ref={menuRef} role="menu" style={position}><header><FolderInput aria-hidden="true" size={15} /><span><strong>{items.length === 1 ? '发票操作' : `批量操作（${items.length} 张）`}</strong><small>{items.length === 1 ? items[0]!.original_filename : '对待处理、自动分类和已分类发票同时生效'}</small></span></header><div>{categories.map((category) => { const current = items.every((item) => category === item.classification_category); return <button aria-checked={current} disabled={moving || deleting || current} key={category} role="menuitemradio" type="button" onClick={() => onSelect(category)}><span>{category}</span>{current ? <><Check aria-hidden="true" size={14} /><small>当前</small></> : null}</button> })}<button className="workbench-context-menu__delete" disabled={moving || deleting} role="menuitem" type="button" onClick={onDelete}><span>删除所选项目</span><Trash2 aria-hidden="true" size={14} /></button></div><footer>右键已选中的任意发票，可批量归类或删除整组选中项</footer></div>, document.body)
 }
 
 function ExceptionResolver({ exception, item, categories, checked, onDelete, onResolve, onSelectItem, onToggle, onOpenCategoryMenu, deleting, resolving }: { exception: Exception; item: BatchItem | undefined; categories: string[]; checked: boolean; onDelete: (item: BatchItem) => void; onResolve: (exception: Exception, input: { category?: string; pairWithItemId?: string; applyAsDefault?: boolean; itemTypeKey?: string }) => void; onSelectItem: (itemId: string) => void; onToggle: (itemId: string) => void; onOpenCategoryMenu: (item: BatchItem, point: { x: number; y: number }, trigger: HTMLInputElement) => void; deleting: boolean; resolving: boolean }) {
@@ -188,7 +188,7 @@ export function Workbench({ categories, activeBatchId = null, onActiveBatchChang
   const categoryMenuItems = categoryMenuItem ? reviewItems.filter((item) => item.kind === 'invoice' && (selectedItemIds.has(categoryMenuItem.id) ? selectedItemIds.has(item.id) : item.id === categoryMenuItem.id)) : []
   const hasPersistedDeletion = items.some((item) => item.classification_status === 'deleting')
   const movingCurrentBatch = items.some((item) => movingIds.has(item.id))
-  const batchMutationsBlocked = Boolean(data) && (!batchAuthoritative || loading || hasPersistedDeletion || downloading !== null || movingCurrentBatch)
+  const batchMutationsBlocked = Boolean(data) && (!batchAuthoritative || loading || hasPersistedDeletion || downloading !== null || movingCurrentBatch || Boolean(deletingItemId))
   const selectedItemDeleting = selectedItem?.classification_status === 'deleting'
   const detailDirty = Boolean(selectedItem && !sameDetailDraft(detailDraft, detailBaseline))
   const exportBlocked = batchMutationsBlocked || uploading || reordering || Boolean(resolvingId) || Boolean(deletingItemId) || pendingItems.length > 0 || openExceptions.length > 0 || unconfirmedItems.length > 0 || missingAmountItems.length > 0 || downloading !== null || exportItems.length === 0
@@ -298,7 +298,7 @@ export function Workbench({ categories, activeBatchId = null, onActiveBatchChang
     if (data?.batch.id !== activeBatchId) void refreshBatch(activeBatchId)
   }, [activeBatchId, batches, batchesError, batchesLoaded, data?.batch.id, onActiveBatchChange, refreshBatch])
   function openBatch(batchId: string) {
-    if (movingCurrentBatch) return
+    if (movingCurrentBatch || deletingItemId) return
     discardDirtyDetailBefore(() => {
       setError(''); setUploadResult('')
       if (batchId === activeBatchId && data?.batch.id === batchId) { void refreshBatch(batchId); return }
@@ -317,7 +317,7 @@ export function Workbench({ categories, activeBatchId = null, onActiveBatchChang
     })
   }
   function startNewBatch() {
-    if (movingCurrentBatch) return
+    if (movingCurrentBatch || deletingItemId) return
     discardDirtyDetailBefore(() => {
       activeBatchIdRef.current = null
       setTargetBatchId(null)
@@ -495,6 +495,32 @@ export function Workbench({ categories, activeBatchId = null, onActiveBatchChang
     } catch (cause) { setError(errorMessage(cause, `删除${typeLabel}失败`)) }
     finally { setDeletingItemId('') }
   }
+  async function removeSelectedItems(itemsToDelete: BatchItem[]) {
+    if (!data || deletingItemId || batchMutationsBlocked || itemsToDelete.length === 0) return
+    closeCategoryMenu()
+    if (!(await confirm({ title: '删除所选发票', message: `确定从当前批次删除所选的 ${itemsToDelete.length} 张发票吗？`, impact: ['将永久删除这些文件及其分类记录；如有已关联行程单，会转为待重新关联。'], confirmLabel: '删除所选项目' }))) return
+    const batchId = data.batch.id
+    const deletedIds = new Set<string>()
+    const failedNames: string[] = []
+    setDeletingItemId('selection'); setError(''); setUploadResult('')
+    for (const item of itemsToDelete) {
+      try { await deleteBatchItem(batchId, item.id); deletedIds.add(item.id) }
+      catch { failedNames.push(item.original_filename) }
+    }
+    void loadBatches()
+    if (activeBatchIdRef.current === batchId) {
+      setData((current) => current?.batch.id === batchId ? { ...current, items: current.items.filter((item) => !deletedIds.has(item.id)), exceptions: current.exceptions.filter((exception) => !deletedIds.has(exception.batch_item_id)) } : current)
+      setSelectedItemIds(new Set(itemsToDelete.filter((item) => !deletedIds.has(item.id)).map((item) => item.id)))
+      if (selectedItemId && deletedIds.has(selectedItemId)) setSelectedItemId(null)
+      setBatchAuthoritative(false)
+      const refreshed = await refreshBatch(batchId)
+      if (refreshed) {
+        if (failedNames.length) setError(`已删除 ${deletedIds.size} 张发票；另有 ${failedNames.length} 张删除失败，请重试：${failedNames.join('、')}`)
+        else setUploadResult(`已从当前批次删除 ${deletedIds.size} 张所选发票。`)
+      }
+    }
+    setDeletingItemId('')
+  }
   async function moveExportItem(itemId: string, direction: -1 | 1) {
     if (batchMutationsBlocked || !data || reordering) return
     const batchId = data.batch.id
@@ -572,11 +598,11 @@ export function Workbench({ categories, activeBatchId = null, onActiveBatchChang
         </section>
         {data || restoringBatch ? null : <p className="workbench-queue__status">导入后，全部文件会集中显示在这里。</p>}
         <div className="workbench-queue__list">{uploadGroups.map((group) => <section className="workbench-upload-group" aria-label={`第 ${group.sequence} 批导入`} key={group.sequence}><div className="workbench-upload-group__divider"><span>第 {group.sequence} 批 · {uploadTime(group.items[0]!.created_at)}</span></div>{group.items.map((item) => { const index = exportItems.findIndex((entry) => entry.id === item.id); const needsReview = item.requires_manual_review && !item.information_confirmed; return <div className={['workbench-queue__row', selectedItem?.id === item.id ? 'workbench-queue__row--active' : '', selectedItemIds.has(item.id) ? 'workbench-queue__row--checked' : '', needsReview ? 'workbench-queue__row--review-required' : ''].filter(Boolean).join(' ')} key={item.id} onContextMenu={(event) => { const trigger = event.currentTarget.querySelector<HTMLInputElement>('.workbench-queue__check input'); if (!trigger || item.kind !== 'invoice' || batchMutationsBlocked) return; event.preventDefault(); openCategoryMenu(item, { x: event.clientX, y: event.clientY }, trigger) }}><label className="workbench-queue__check"><input aria-label={`选择发票：${item.original_filename}`} checked={selectedItemIds.has(item.id)} disabled={batchMutationsBlocked || item.kind !== 'invoice'} type="checkbox" onChange={() => toggleBatchSelection(item.id)} /></label><button className="workbench-queue__item" type="button" onClick={() => requestDetailSelection(item.id)}>{needsReview ? <AlertTriangle aria-hidden="true" size={14} /> : <CheckCircle2 aria-hidden="true" size={14} />}<span>{index + 1}</span><strong title={item.original_filename}>{item.original_filename}</strong><b>{formatAmount(item.amount_cents)}</b></button><IconButton className="workbench-queue__delete" disabled={Boolean(deletingItemId) || (batchMutationsBlocked && item.classification_status !== 'deleting')} icon={<Trash2 aria-hidden="true" size={14} />} label={deletingItemId === item.id ? `正在删除：${item.original_filename}` : `从本批次导入文件删除：${item.original_filename}`} onClick={() => void removeItem(item)} /></div> })}</section>)}{!data && !restoringBatch ? <EmptyState message="请先上传发票文件；行程单会自动剔除。" /> : null}</div>
-        {batchesLoading ? <LoadingState message="正在加载已有批次..." /> : batchesError ? <ErrorState message={batchesError} action={<Button onClick={() => void loadBatches()}>重试</Button>} /> : batches.length ? <details className="workbench-batches"><summary>切换报销批次（{batches.length}）</summary><p>每个账号最多保留 3 个批次；达到上限后，请在这里删除旧批次。</p><div>{batches.map((batch) => <span className="workbench-batch" key={batch.id}><TextAction disabled={loading || movingCurrentBatch || Boolean(deletingBatchId)} onClick={() => openBatch(batch.id)}>{batch.id === activeBatchId ? `当前：${batchLabel(batch)}` : `打开：${batchLabel(batch)}`}（{batch.item_count} 个文件；{batchTimes(batch)}）</TextAction><TextAction aria-label={`删除批次：${batchLabel(batch)}`} danger disabled={loading || Boolean(deletingBatchId) || (batch.id === data?.batch.id && batchMutationsBlocked)} onClick={() => void removeBatch(batch)}>{deletingBatchId === batch.id ? '正在删除…' : '删除'}</TextAction></span>)}</div></details> : null}
-        {data ? <TextAction aria-label="新建批次" disabled={loading || uploading || movingCurrentBatch} onClick={startNewBatch}>结束当前操作，开始新批次</TextAction> : null}
+        {batchesLoading ? <LoadingState message="正在加载已有批次..." /> : batchesError ? <ErrorState message={batchesError} action={<Button onClick={() => void loadBatches()}>重试</Button>} /> : batches.length ? <details className="workbench-batches"><summary>切换报销批次（{batches.length}）</summary><p>每个账号最多保留 3 个批次；达到上限后，请在这里删除旧批次。</p><div>{batches.map((batch) => <span className="workbench-batch" key={batch.id}><TextAction disabled={loading || movingCurrentBatch || Boolean(deletingBatchId) || Boolean(deletingItemId)} onClick={() => openBatch(batch.id)}>{batch.id === activeBatchId ? `当前：${batchLabel(batch)}` : `打开：${batchLabel(batch)}`}（{batch.item_count} 个文件；{batchTimes(batch)}）</TextAction><TextAction aria-label={`删除批次：${batchLabel(batch)}`} danger disabled={loading || Boolean(deletingBatchId) || Boolean(deletingItemId) || (batch.id === data?.batch.id && batchMutationsBlocked)} onClick={() => void removeBatch(batch)}>{deletingBatchId === batch.id ? '正在删除…' : '删除'}</TextAction></span>)}</div></details> : null}
+        {data ? <TextAction aria-label="新建批次" disabled={loading || uploading || movingCurrentBatch || Boolean(deletingItemId)} onClick={startNewBatch}>结束当前操作，开始新批次</TextAction> : null}
       </aside>
       <section className="workbench-review" ref={reviewRef} tabIndex={-1} onScroll={syncSidePanelsWithReview}>
-        <header><h3>分类审核看板</h3><div className="workbench-review__actions">{selectedItemIds.size ? <strong>{selectedItemIds.size} 张已选</strong> : null}<TextAction disabled={batchMutationsBlocked || reviewItems.length === 0} onClick={selectAllInvoices}>全选发票</TextAction><TextAction disabled={batchMutationsBlocked || selectedItemIds.size === 0} onClick={() => setSelectedItemIds(new Set())}>取消全选</TextAction><Button icon={<RotateCw size={14} />} disabled={!data || loading} onClick={() => data && void refreshBatch(data.batch.id)}>刷新</Button></div></header>
+        <header><h3>分类审核看板</h3><div className="workbench-review__actions">{selectedItemIds.size ? <strong>{selectedItemIds.size} 张已选</strong> : null}<TextAction disabled={batchMutationsBlocked || reviewItems.length === 0} onClick={selectAllInvoices}>全选发票</TextAction><TextAction disabled={batchMutationsBlocked || selectedItemIds.size === 0} onClick={() => setSelectedItemIds(new Set())}>取消全选</TextAction><Button icon={<RotateCw size={14} />} disabled={!data || batchMutationsBlocked} onClick={() => data && void refreshBatch(data.batch.id)}>刷新</Button></div></header>
         {duplicateItems.length ? <div className="workbench-duplicate-warnings" role="alert"><strong><AlertTriangle aria-hidden="true" size={16} />本批次发现 {duplicateItems.length} 张疑似重复票据</strong>{duplicateItems.map((item) => { const original = items.find((candidate) => candidate.id === item.duplicate_warning?.duplicate_of_item_id); return <p key={item.id}>“{item.original_filename}”与“{original?.original_filename ?? '本批次较早上传的票据'}”{item.duplicate_warning?.reason}，请核对后删除不应报销的重复项。</p> })}</div> : null}
         {openExceptions.length ? <section aria-label="待处理 分类" className="workbench-exceptions"><header><strong>待处理</strong><span>{openExceptions.length} 张 · {formatAmount(totalAmount(openExceptions.flatMap((exception) => items.find((item) => item.id === exception.batch_item_id) ?? [])))}</span></header><p>可单独确认分类，也可与自动分类、已分类发票一起勾选后右键批量归类。</p>{openExceptions.map((exception) => { const item = items.find((candidate) => candidate.id === exception.batch_item_id); return <ExceptionResolver categories={categoryNames} checked={Boolean(item && selectedItemIds.has(item.id))} deleting={deletingItemId === exception.batch_item_id} exception={exception} item={item} key={exception.id} onDelete={(target) => void removeItem(target)} onOpenCategoryMenu={openCategoryMenu} onResolve={onResolve} onSelectItem={(itemId) => requestDetailSelection(itemId)} onToggle={toggleBatchSelection} resolving={batchMutationsBlocked || Boolean(deletingItemId) || resolvingId === exception.id} /> })}</section> : data ? <p className="workbench-success">所有分类异常已处理，可以导出；如有查重预警，请先人工核对。</p> : null}
         {openExceptions.length && data ? <details className="workbench-classified-results"><summary>查看已分类结果（{reviewItems.length - pendingItems.length} 张）</summary>{classificationBoard}</details> : classificationBoard}
@@ -592,7 +618,7 @@ export function Workbench({ categories, activeBatchId = null, onActiveBatchChang
         </>}
       </aside>
     </div>
-    {categoryMenu && categoryMenuItems.length ? <CategoryContextMenu categories={categoryNames} items={categoryMenuItems} moving={categoryMenuItems.some((item) => movingIds.has(item.id))} point={categoryMenu.point} onClose={closeCategoryMenu} onSelect={reclassifySelection} /> : null}
+    {categoryMenu && categoryMenuItems.length ? <CategoryContextMenu categories={categoryNames} deleting={Boolean(deletingItemId)} items={categoryMenuItems} moving={categoryMenuItems.some((item) => movingIds.has(item.id))} point={categoryMenu.point} onClose={closeCategoryMenu} onDelete={() => void removeSelectedItems(categoryMenuItems)} onSelect={reclassifySelection} /> : null}
     <Modal className="workbench-preview-modal" open={previewOpen && Boolean(selectedItem && data)} title={selectedItem ? `查看发票：${selectedItem.original_filename}` : '查看发票'} onClose={() => setPreviewOpen(false)}>{selectedItem && data ? <iframe className="workbench-preview-modal__frame" title={`放大发票预览：${selectedItem.original_filename}`} src={batchItemFileUrl(data.batch.id, selectedItem.id)} /> : null}</Modal>
     {confirmDialog}
   </div>

@@ -557,12 +557,12 @@ describe('Workbench', () => {
 
     const card = within(screen.getByRole('region', { name: '交通费 分类' })).getByText(autoItem.original_filename).closest('article')!
     fireEvent.contextMenu(card, { clientX: 180, clientY: 220 })
-    const menu = screen.getByRole('menu', { name: `将“${autoItem.original_filename}”归入分类` })
+    const menu = screen.getByRole('menu', { name: `操作发票“${autoItem.original_filename}”` })
     expect(within(menu).getByRole('menuitemradio', { name: /交通费.*当前/ })).toBeDisabled()
     fireEvent.click(within(menu).getByRole('menuitemradio', { name: '办公费' }))
 
     await waitFor(() => expect(api.reclassifyItems).toHaveBeenCalledWith(batch.id, [autoItem.id], '办公费'))
-    expect(screen.queryByRole('menu', { name: `将“${autoItem.original_filename}”归入分类` })).not.toBeInTheDocument()
+    expect(screen.queryByRole('menu', { name: `操作发票“${autoItem.original_filename}”` })).not.toBeInTheDocument()
     await waitFor(() => expect(within(screen.getByRole('region', { name: '办公费 分类' })).getByText(autoItem.original_filename).closest('button')).toHaveFocus())
   })
 
@@ -573,7 +573,7 @@ describe('Workbench', () => {
     const cardButton = within(screen.getByRole('region', { name: '交通费 分类' })).getByText(autoItem.original_filename).closest('button')!
     cardButton.focus()
     fireEvent.keyDown(cardButton, { key: 'F10', shiftKey: true })
-    const menu = screen.getByRole('menu', { name: `将“${autoItem.original_filename}”归入分类` })
+    const menu = screen.getByRole('menu', { name: `操作发票“${autoItem.original_filename}”` })
     const office = within(menu).getByRole('menuitemradio', { name: '办公费' })
     const delivery = within(menu).getByRole('menuitemradio', { name: '快递费' })
     expect(office).toHaveFocus()
@@ -583,8 +583,20 @@ describe('Workbench', () => {
     expect(office).toHaveFocus()
 
     fireEvent.keyDown(office, { key: 'Escape' })
-    expect(screen.queryByRole('menu', { name: `将“${autoItem.original_filename}”归入分类` })).not.toBeInTheDocument()
+    expect(screen.queryByRole('menu', { name: `操作发票“${autoItem.original_filename}”` })).not.toBeInTheDocument()
     await waitFor(() => expect(cardButton).toHaveFocus())
+  })
+
+  it('focuses the delete action when every category option is already selected', async () => {
+    renderLoaded({ batch, items: [autoItem], exceptions: [] }, { categories: ['交通费'] })
+    await uploadFile()
+
+    const cardButton = within(screen.getByRole('region', { name: '交通费 分类' })).getByText(autoItem.original_filename).closest('button')!
+    cardButton.focus()
+    fireEvent.keyDown(cardButton, { key: 'F10', shiftKey: true })
+
+    const menu = screen.getByRole('menu', { name: `操作发票“${autoItem.original_filename}”` })
+    expect(within(menu).getByRole('menuitem', { name: '删除所选项目' })).toHaveFocus()
   })
 
   it('cancels all selected invoices across pending and classified sections', async () => {
@@ -622,12 +634,57 @@ describe('Workbench', () => {
     expect(screen.getByText('4 张已选')).toBeInTheDocument()
     const queue = screen.getByRole('complementary', { name: '上传队列' })
     fireEvent.contextMenu(within(queue).getByText(autoItem.original_filename).closest('.workbench-queue__row')!, { clientX: 240, clientY: 180 })
-    const menu = screen.getByRole('menu', { name: '将已选 4 张发票归入分类' })
+    const menu = screen.getByRole('menu', { name: '操作已选 4 张发票' })
     fireEvent.click(within(menu).getByRole('menuitemradio', { name: '快递费' }))
 
     await waitFor(() => expect(api.reclassifyItems).toHaveBeenCalledWith(batch.id, [autoItem.id, exceptionItem.id, confirmedItem.id], '快递费'))
     expect(await screen.findByText('已将 3 张发票归入“快递费”。')).toBeInTheDocument()
     expect(screen.queryByRole('region', { name: '待处理 分类' })).not.toBeInTheDocument()
+  })
+
+  it('deletes all selected invoices from the right-click menu after confirmation', async () => {
+    const selectedItems = [autoItem, exceptionItem]
+    api.deleteBatchItem.mockResolvedValue({ deleted: 'item' })
+    renderLoaded({ batch, items: selectedItems, exceptions: [exception] })
+    api.fetchBatch.mockResolvedValueOnce({ batch, items: selectedItems, exceptions: [exception] }).mockResolvedValueOnce({ batch, items: [], exceptions: [] })
+    await uploadFile()
+
+    fireEvent.click(screen.getByRole('button', { name: '全选发票' }))
+    const queue = screen.getByRole('complementary', { name: '上传队列' })
+    fireEvent.contextMenu(within(queue).getByText(autoItem.original_filename).closest('.workbench-queue__row')!, { clientX: 240, clientY: 180 })
+    const menu = screen.getByRole('menu', { name: '操作已选 2 张发票' })
+    fireEvent.click(within(menu).getByRole('menuitem', { name: '删除所选项目' }))
+
+    expect(await screen.findByRole('heading', { name: '删除所选发票' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '删除所选项目' }))
+
+    await waitFor(() => expect(api.deleteBatchItem).toHaveBeenNthCalledWith(1, batch.id, autoItem.id))
+    expect(api.deleteBatchItem).toHaveBeenNthCalledWith(2, batch.id, exceptionItem.id)
+    expect(await screen.findByText('已从当前批次删除 2 张所选发票。')).toBeInTheDocument()
+    expect(screen.queryByText('2 张已选')).not.toBeInTheDocument()
+  })
+
+  it('blocks batch switching and refresh while selected invoices are being deleted', async () => {
+    let finishDelete!: (value: { deleted: string }) => void
+    api.fetchBatches.mockResolvedValue({ batches: [{ ...batch, item_count: 1 }] })
+    api.deleteBatchItem.mockImplementation(() => new Promise((resolve) => { finishDelete = resolve }))
+    renderLoaded({ batch, items: [autoItem], exceptions: [] })
+    api.fetchBatch.mockResolvedValueOnce({ batch, items: [autoItem], exceptions: [] }).mockResolvedValueOnce({ batch, items: [], exceptions: [] })
+    await uploadFile()
+    fireEvent.click(screen.getByText('切换报销批次（1）'))
+    fireEvent.click(screen.getByRole('button', { name: '全选发票' }))
+    const queue = screen.getByRole('complementary', { name: '上传队列' })
+    fireEvent.contextMenu(within(queue).getByText(autoItem.original_filename).closest('.workbench-queue__row')!)
+    fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: '删除所选项目' }))
+    fireEvent.click(await screen.findByRole('button', { name: '删除所选项目' }))
+
+    await waitFor(() => expect(api.deleteBatchItem).toHaveBeenCalledWith(batch.id, autoItem.id))
+    expect(screen.getByRole('button', { name: '新建批次' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: /打开：未命名批次/ })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '刷新' })).toBeDisabled()
+
+    finishDelete({ deleted: autoItem.id })
+    expect(await screen.findByText('已从当前批次删除 1 张所选发票。')).toBeInTheDocument()
   })
 
   it('renders a pointer-following overlay while a keyboard drag is active', async () => {
