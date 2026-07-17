@@ -17,4 +17,9 @@ describe('Fapiao workbench desktop layout', () => {
     expect(desktopLayout).toMatch(/\.workbench-board \{ max-height: none; overflow-y: visible; \}/)
     expect(desktopLayout).not.toMatch(/position: sticky|translate3d|will-change/)
   })
+
+  it('keeps the desktop detail column in the base workbench grid', () => {
+    expect(css).toMatch(/\.workbench-flow \{[^}]*grid-template-columns: 280px minmax\(400px, 1fr\) 380px;/)
+    expect(css).not.toContain('workbench-flow--detail-open')
+  })
 })

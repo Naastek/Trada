@@ -74,6 +74,23 @@ describe('Workbench', () => {
     expect(screen.queryByRole('complementary', { name: '导出设置' })).not.toBeInTheDocument()
   })
 
+  it('keeps the invoice detail column mounted while its selection changes', async () => {
+    renderLoaded()
+    const detail = screen.getByRole('complementary', { name: '发票详情' })
+    expect(detail).toHaveTextContent('上传发票后，从左侧队列或中间看板选择一张查看详情。')
+
+    await uploadFile()
+    expect(screen.getByRole('complementary', { name: '发票详情' })).toBe(detail)
+    expect(detail).toHaveTextContent('从左侧队列或中间看板选择一张发票，详情会固定显示在这里。')
+    openDetail(autoItem.original_filename)
+    expect(screen.getByRole('complementary', { name: '发票详情' })).toBe(detail)
+    expect(detail).toHaveTextContent(autoItem.original_filename)
+
+    fireEvent.click(screen.getByRole('button', { name: '取消选择当前发票' }))
+    expect(screen.getByRole('complementary', { name: '发票详情' })).toBe(detail)
+    expect(detail).toHaveTextContent('从左侧队列或中间看板选择一张发票，详情会固定显示在这里。')
+  })
+
   it('places the invoice save action above the preview', async () => {
     const pdfItem: BatchItem = { ...autoItem, media_type: 'application/pdf', recognition_method: 'pdf_text', requires_manual_review: false }
     renderLoaded({ batch, items: [pdfItem], exceptions: [] })
@@ -361,7 +378,7 @@ describe('Workbench', () => {
     renderLoaded()
     await uploadFile()
 
-    expect(screen.queryByRole('complementary', { name: '发票详情' })).not.toBeInTheDocument()
+    expect(screen.getByRole('complementary', { name: '发票详情' })).toHaveTextContent('从左侧队列或中间看板选择一张发票，详情会固定显示在这里。')
     fireEvent.click(screen.getByRole('button', { name: `查看发票：${exceptionItem.original_filename}` }))
 
     expect(screen.getByAltText(`发票预览：${exceptionItem.original_filename}`)).toBeInTheDocument()
@@ -378,7 +395,7 @@ describe('Workbench', () => {
     openDetail(autoItem.original_filename)
     fireEvent.change(screen.getByLabelText('金额（元）*'), { target: { value: '88.00' } })
 
-    fireEvent.click(screen.getByRole('button', { name: '关闭发票详情' }))
+    fireEvent.click(screen.getByRole('button', { name: '取消选择当前发票' }))
     const closeDialog = await screen.findByRole('dialog', { name: '放弃未保存的发票信息？' })
     fireEvent.click(within(closeDialog).getByRole('button', { name: '取消' }))
     expect(screen.getByLabelText('金额（元）*')).toHaveValue('88.00')

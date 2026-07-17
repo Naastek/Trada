@@ -265,8 +265,7 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
 .workbench-import-panel__actions { display: flex; align-items: center; gap: 8px; }
 .workbench-import-files { grid-column: 1 / -1; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; padding-top: 10px; border-top: 1px solid color-mix(in srgb, var(--color-brand) 16%, var(--color-divider)); font-size: 11px; }
 .workbench-import-files > span { overflow: hidden; color: var(--color-text-secondary); text-overflow: ellipsis; white-space: nowrap; }
-.workbench-flow { display: grid; grid-template-columns: 280px minmax(400px, 1fr); min-height: 650px; overflow: hidden; border: 1px solid var(--color-border-panel); border-radius: 8px; background: var(--color-surface); box-shadow: var(--shadow-panel); }
-.workbench-flow--detail-open { grid-template-columns: 280px minmax(400px, 1fr) 380px; }
+.workbench-flow { display: grid; grid-template-columns: 280px minmax(400px, 1fr) 380px; min-height: 650px; overflow: hidden; border: 1px solid var(--color-border-panel); border-radius: 8px; background: var(--color-surface); box-shadow: var(--shadow-panel); }
 .pdf-export-settings-page { max-width: 920px; }
 .pdf-export-settings-page .workbench-export-settings__separator { max-width: 280px; margin: 0 0 16px; grid-template-columns: 88px minmax(0, 1fr); font-size: 12px; }
 .pdf-export-settings__corners { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 0 0 16px; }
