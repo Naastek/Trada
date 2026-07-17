@@ -25,6 +25,7 @@ describe('Fapiao app', () => {
     if (url.endsWith('/batches')) return response({ batches: [persistedBatch] })
     if (url.endsWith(`/batches/${persistedBatch.id}`)) return response(persistedBatchDetail)
     if (url.includes('/rules/state')) return response(state)
+    if (url.endsWith('/rules/backups')) return response({ backups: [{ id: 'backup-1', reason: '保存开票项目：出租车', actorAuthUserId: 'u-1', actorDisplayName: '王小明', createdAt: '2026-07-17T03:00:00.000Z' }] })
     if (url.includes('/audit')) return response(audit)
     if (url.includes('/settings/pdf-export')) return response({ can_manage: true, config: { separator: '/', top_left: { fields: ['sequence'] }, top_right: { fields: ['filename'] }, bottom_left: { fields: ['category'] }, bottom_right: { fields: ['amount'] } } })
     if (url.includes('/rules/test') && init?.method === 'POST') return response({ result: { category: '接待费', status: '已分类', confidence: '中', matched_keywords: ['餐饮服务'], candidates: ['接待费'], reason: '命中开票项目默认规则' }, extraction: { method: 'pdf_text', text_chars: 24, pages_processed: 1, pages_total: 1, truncated: false }, extracted_text_preview: '项目名称 餐饮服务' })
@@ -254,20 +255,20 @@ describe('Fapiao app', () => {
     render(<App />)
     fireEvent.click(await screen.findByRole('button', { name: '规则维护' }))
     await screen.findByRole('button', { name: '交通费' })
-    expect(screen.queryByText('导入自定义规则')).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '导入/导出' }))
+    expect(screen.queryByText('导入规则备份')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '备份/导入' }))
     const input = screen.getByLabelText('规则文件') as HTMLInputElement
     const file = new File(['{"categories":[]}'], 'rules.json', { type: 'application/json' })
 
     fireEvent.change(input, { target: { files: [file] } })
     expect(screen.getByText('rules.json')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '确认导入' }))
-    await screen.findByRole('heading', { name: '导入自定义规则' })
+    await screen.findByRole('heading', { name: '导入规则备份' })
     fireEvent.click(screen.getAllByRole('button', { name: '确认导入' }).at(-1)!)
 
-    await waitFor(() => expect(screen.queryByRole('heading', { name: '导入/导出规则' })).not.toBeInTheDocument())
+    await waitFor(() => expect(screen.queryByRole('heading', { name: '规则备份与导入' })).not.toBeInTheDocument())
 
-    fireEvent.click(screen.getByRole('button', { name: '导入/导出' }))
+    fireEvent.click(screen.getByRole('button', { name: '备份/导入' }))
     const nextInput = screen.getByLabelText('规则文件') as HTMLInputElement
     expect(screen.getByText('尚未选择文件')).toBeInTheDocument()
     expect(nextInput.value).toBe('')
@@ -276,21 +277,18 @@ describe('Fapiao app', () => {
     expect(screen.getByRole('button', { name: '确认导入' })).toBeEnabled()
   })
 
-  it('offers reset only for overridden built-ins and calls the reset API after confirmation', async () => {
+  it('shows automatic downloadable backups without rule sources or restore actions', async () => {
     render(<App />)
     fireEvent.click(await screen.findByRole('button', { name: '规则维护' }))
     await screen.findByRole('button', { name: '交通费' })
-    expect(screen.getByRole('button', { name: '恢复制度默认' })).toBeInTheDocument()
-    expect(screen.queryAllByRole('button', { name: '恢复制度默认' })).toHaveLength(1)
+    expect(screen.queryByText(/制度规则|自定义规则/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /恢复/ })).not.toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: '恢复制度默认' }))
-    expect(await screen.findByRole('heading', { name: '恢复制度默认' })).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '恢复默认' }))
-
-    await waitFor(() => expect(fetch).toHaveBeenCalledWith(
-      expect.stringContaining('/rules/categories/%E4%BA%A4%E9%80%9A%E8%B4%B9/reset'),
-      expect.objectContaining({ method: 'POST' }),
-    ))
+    fireEvent.click(screen.getByRole('button', { name: '备份/导入' }))
+    expect(await screen.findByText('保存开票项目：出租车')).toBeInTheDocument()
+    expect(screen.getByText(/每次规则保存、移动、删除或导入后/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '下载当前规则' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '下载' })).toBeInTheDocument()
   })
 
   it('tests rules by uploading the actual PDF instead of asking for filename or pasted text', async () => {

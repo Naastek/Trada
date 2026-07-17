@@ -6,6 +6,8 @@ import { builtInItemTypeSet, builtInRuleSet, canonicalCategoryName, classify, ef
 
 export interface AuditActor { authUserId: string; displayName: string }
 export interface AuditEntry { id: string; actorAuthUserId: string; actorDisplayName: string; action: string; categoryName: string | null; summary: string; createdAt: string }
+export interface RuleBackupSummary { id: string; reason: string; actorAuthUserId: string; actorDisplayName: string; createdAt: string }
+export interface RuleBackup extends RuleBackupSummary { snapshot: { categories: CustomCategory[]; item_types: CustomItemType[]; effective_rules: RuleSet } }
 export type PdfCornerField = 'sequence' | 'reimbursement_person' | 'category' | 'amount' | 'filename' | 'note' | 'none'
 export interface PdfCornerConfig { top_left: PdfCornerField; top_right: PdfCornerField; bottom_left: PdfCornerField; bottom_right: PdfCornerField }
 export const DEFAULT_PDF_CORNER_CONFIG: PdfCornerConfig = { top_left: 'sequence', top_right: 'reimbursement_person', bottom_left: 'category', bottom_right: 'amount' }
@@ -33,7 +35,7 @@ export interface BatchItemForExport extends BatchItem { stored_path: string; med
 export interface BatchException { id: string; batch_id: string; batch_item_id: string; reason: string; candidates: string[]; matched_keywords: string[]; item_type_candidates: Array<{ key: string; default_category: string }>; status: 'open' | 'resolved' | 'dismissed'; resolved_category: string | null; apply_as_default: boolean | null; resolved_by: string | null; resolved_at: string | null; created_at: string }
 export interface UploadBatchItem { id: string; kind: 'invoice' | 'itinerary'; originalFilename: string; storedPath: string; storedSizeBytes: number; mediaType: 'application/pdf' | 'image/jpeg' | 'image/png'; recognitionMethod?: RecognitionMethod; contentSha256: string; invoiceIdentity: string | null; extractedText?: string; extractedTextExcerpt: string; matchedItemTypeKeys?: string[]; classificationCategory: string; classificationStatus: 'auto' | 'exception'; amountCents?: number | null; amountVerificationStatus?: AmountVerificationStatus; reimbursementPerson: string; exception?: { reason: string; candidates: string[]; matchedKeywords: string[] } }
 export interface Repository {
-  close(): void; checkHealth(): void; checkMutableBatch(batchId: string, ownerAuthUserId: string): void; customCategories(): CustomCategory[]; itemTypes(): CustomItemType[]; effectiveRules(): RuleSet; effectiveItemTypes(): RuleSet['item_types']; saveCategory(input: unknown, actor: AuditActor): CustomCategory; deleteCategory(name: string, actor: AuditActor): void; resetBuiltInOverride(name: string, actor: AuditActor): void; replaceCustomRules(input: unknown, actor: AuditActor): { categories: CustomCategory[]; item_types: CustomItemType[] }; saveItemType(input: unknown, actor: AuditActor): CustomItemType; moveItemTypeCategory(key: string, defaultCategory: string, actor: AuditActor): CustomItemType; deleteItemType(key: string, actor: AuditActor): void; resetItemTypeOverride(key: string, actor: AuditActor): void; listAudit(actions?: ReadonlySet<string>): AuditEntry[]
+  close(): void; checkHealth(): void; checkMutableBatch(batchId: string, ownerAuthUserId: string): void; customCategories(): CustomCategory[]; itemTypes(): CustomItemType[]; effectiveRules(): RuleSet; effectiveItemTypes(): RuleSet['item_types']; saveCategory(input: unknown, actor: AuditActor): CustomCategory; deleteCategory(name: string, actor: AuditActor): void; replaceCustomRules(input: unknown, actor: AuditActor): { categories: CustomCategory[]; item_types: CustomItemType[] }; saveItemType(input: unknown, actor: AuditActor): CustomItemType; moveItemTypeCategory(key: string, defaultCategory: string, actor: AuditActor): CustomItemType; deleteItemType(key: string, actor: AuditActor): void; listRuleBackups(): RuleBackupSummary[]; getRuleBackup(id: string): RuleBackup | undefined; listAudit(actions?: ReadonlySet<string>): AuditEntry[]
   reclassifyRuleAffectedInvoices(actor: AuditActor, trigger?: 'rule-change' | 'startup'): number
   recalculateOpenBatchAmounts(recognize: (text: string) => { amountCents: number | null; status: Exclude<AmountVerificationStatus, 'manual'> }, actor: AuditActor): number
   getPdfExportSettings(): PdfExportSettings; updatePdfExportSettings(input: unknown, actor: AuditActor): PdfExportSettings
@@ -70,7 +72,6 @@ function stableKeywords(value: unknown): string[] {
   return result
 }
 function stringList(value: unknown): string[] { return Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string').map((item) => item.trim()).filter(Boolean) : [] }
-function sameStrings(left: string[] | undefined, right: string[] | undefined) { return (left ?? []).length === (right ?? []).length && (left ?? []).every((entry, index) => entry === (right ?? [])[index]) }
 function rowToCustom(row: CustomCategoryRow): CustomCategory { return { ...(row.original_name ? { original_name: row.original_name } : {}), name: row.name, form: row.form, required_attachments: JSON.parse(row.required_attachments_json) as string[], note: row.note } }
 function rowToCustomItemType(row: CustomItemTypeRow): CustomItemType { return { ...(row.original_key ? { original_key: row.original_key } : {}), key: row.key, default_category: row.default_category, keywords: JSON.parse(row.keywords_json) as string[], context_sensitive: Boolean(row.context_sensitive), context_categories: stringList(JSON.parse(row.context_categories_json)), note: row.note } }
 function ensureColumn(db: DatabaseSync, table: string, column: string, definition: string) {
@@ -92,6 +93,8 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
     create table if not exists fapiaorule_item_type_suppression_backfills (item_type_key text primary key, category_name text not null);
     create table if not exists fapiaorule_audit_logs (id text primary key, actor_auth_user_id text not null, actor_display_name text not null, action text not null, category_name text, summary text not null, created_at text not null);
     create index if not exists idx_fapiaorule_audit_logs_created on fapiaorule_audit_logs(created_at desc, id desc);
+    create table if not exists fapiaorule_rule_backups (id text primary key, reason text not null, actor_auth_user_id text not null, actor_display_name text not null, snapshot_json text not null, created_at text not null);
+    create index if not exists idx_fapiaorule_rule_backups_created on fapiaorule_rule_backups(created_at desc, id desc);
     create table if not exists fapiaorule_settings (key text primary key, value_json text not null, updated_at text not null, updated_by_auth_user_id text not null);
     create table if not exists fapiaorule_batches (id text primary key, owner_auth_user_id text not null, title text not null, status text not null default 'draft', created_at text not null, updated_at text not null);
     create index if not exists idx_fapiaorule_batches_owner on fapiaorule_batches(owner_auth_user_id, created_at desc);
@@ -169,8 +172,24 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
   } catch (error) { db.exec('rollback'); throw error }
   const readCustom = () => (db.prepare('select * from custom_rule_categories order by rowid').all() as unknown as CustomCategoryRow[]).map(rowToCustom)
   const readItemTypes = () => (db.prepare('select * from custom_item_types order by rowid').all() as unknown as CustomItemTypeRow[]).map(rowToCustomItemType)
+  const rowToRuleBackupSummary = (row: { id: string; reason: string; actor_auth_user_id: string; actor_display_name: string; created_at: string }): RuleBackupSummary => ({ id: row.id, reason: row.reason, actorAuthUserId: row.actor_auth_user_id, actorDisplayName: row.actor_display_name, createdAt: row.created_at })
   const readCategoryAliases = () => legacyCategoryAliases(readCustom())
+  const readEffectiveRules = () => {
+    const customCategories = readCustom()
+    const categoryAliases = legacyCategoryAliases(customCategories)
+    const renamedCategories = new Map(customCategories.filter((category) => Boolean(category.original_name && baseByName.has(category.original_name))).map((category) => [category.original_name!, category.name]))
+    const rules = effectiveRules(customCategories)
+    rules.item_types = effectiveItemTypes(readItemTypes(), categoryAliases).map((itemType) => ({ ...itemType, default_category: renamedCategories.get(itemType.default_category) ?? itemType.default_category, ...(itemType.context_categories ? { context_categories: itemType.context_categories.map((category) => renamedCategories.get(category) ?? category) } : {}) }))
+    return rules
+  }
   const writeAudit = (actor: AuditActor, action: string, categoryName: string | null, summary: string) => db.prepare('insert into fapiaorule_audit_logs (id, actor_auth_user_id, actor_display_name, action, category_name, summary, created_at) values (?, ?, ?, ?, ?, ?, ?)').run(randomUUID(), actor.authUserId, actor.displayName, action, categoryName, summary, now())
+  const writeRuleBackup = (actor: AuditActor, reason: string): RuleBackupSummary => {
+    const id = randomUUID()
+    const createdAt = now()
+    const snapshot = { categories: readCustom(), item_types: readItemTypes(), effective_rules: readEffectiveRules() }
+    db.prepare('insert into fapiaorule_rule_backups (id, reason, actor_auth_user_id, actor_display_name, snapshot_json, created_at) values (?, ?, ?, ?, ?, ?)').run(id, reason, actor.authUserId, actor.displayName, JSON.stringify(snapshot), createdAt)
+    return { id, reason, actorAuthUserId: actor.authUserId, actorDisplayName: actor.displayName, createdAt }
+  }
   const markRuleReclassificationPending = (actor: AuditActor) => db.prepare(`
     insert into fapiaorule_settings (key, value_json, updated_at, updated_by_auth_user_id)
     values (?, 'true', ?, ?)
@@ -238,10 +257,10 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
         for (const itemType of baseItemTypes.filter((entry) => entry.default_category === overriddenBuiltInCategory)) {
           // Legacy category keywords replaced the bundled category rule. Empty keyword overrides
           // deliberately suppress those bundled item types while the migrated entry below owns
-          // the legacy keywords. Record completion even when an existing user override wins, so
-          // a later "恢复默认" is never silently undone on the next startup.
+          // the legacy keywords. Record completion even when an existing user adjustment wins,
+          // so the one-time migration is never silently repeated on the next startup.
           if (!suppressionBackfillKey.get(itemType.key)) {
-            insert.run(itemType.key, itemType.key, row.name, '[]', Number(itemType.context_sensitive), JSON.stringify(itemType.context_categories ?? []), '从旧版分类关键词迁移：替代内置关键词', now())
+            insert.run(itemType.key, itemType.key, row.name, '[]', Number(itemType.context_sensitive), JSON.stringify(itemType.context_categories ?? []), '从旧版分类关键词迁移：替代原有关键词', now())
             rememberSuppressionBackfill.run(itemType.key, row.name)
           }
         }
@@ -267,7 +286,7 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
     const name = typeof input.name === 'string' ? input.name.trim() : ''
     if (!name || name.length > 60 || forbiddenName.test(name)) throw new HttpError(400, '分类名称不能为空、不能超过 60 字，也不能包含 / \\ :。')
     if (RESERVED_CATEGORY_NAMES.has(name)) throw new HttpError(400, '该名称是程序保留目录名，请使用其他分类名称。')
-    if (!originalInput && canonicalCategoryName(name) !== name) throw new HttpError(400, `“${name}”是已停用的旧制度分类，请使用“${canonicalCategoryName(name)}”。`)
+    if (!originalInput && canonicalCategoryName(name) !== name) throw new HttpError(400, `“${name}”是已停用的旧分类，请使用“${canonicalCategoryName(name)}”。`)
     const original = originalInput || name
     const currentEffective = effectiveRules(existing).categories.map((category) => category.name)
     if (currentEffective.includes(name) && name !== original) throw new HttpError(400, '分类名称已存在。')
@@ -283,7 +302,7 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
     const key = typeof input.key === 'string' ? input.key.trim() : ''
     const unchangedBundledKey = baseItemTypeByKey.has(originalInput || key) && key === (originalInput || key)
     if (!key || key.length > 60 || (forbiddenName.test(key) && !unchangedBundledKey)) throw new HttpError(400, '开票项目名称不能为空、不能超过 60 字，也不能包含 / \\ :。')
-    if (originalInput && baseItemTypeByKey.has(originalInput) && key !== originalInput) throw new HttpError(400, '公司制度基础开票项目不能改名；可以修改关键词或新建自定义开票项目。')
+    if (originalInput && baseItemTypeByKey.has(originalInput) && key !== originalInput) throw new HttpError(400, '该开票项目名称不能修改；可以修改关键词或新建开票项目。')
     const original = originalInput || key
     const currentEffective = effectiveItemTypes(existing, categoryAliases).map((itemType) => itemType.key)
     if (currentEffective.includes(key) && key !== original) throw new HttpError(400, '开票项目名称已存在。')
@@ -315,17 +334,6 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
     const custom = current.find((itemType) => itemType.key === key || (itemType.original_key || itemType.key) === key)
     return { ...(custom?.original_key ? { original_key: custom.original_key } : baseItemTypeByKey.has(key) ? { original_key: key } : {}), key: existing.key, default_category: defaultCategory, keywords: existing.keywords, context_sensitive: existing.context_sensitive, context_categories: contextCategories ?? existing.context_categories ?? [], note: existing.note || '' }
   }
-  function matchesBundledItemType(entry: CustomItemType) {
-    const bundled = baseItemTypeByKey.get(entry.original_key ?? entry.key)
-    return Boolean(bundled
-      && entry.key === bundled.key
-      && entry.default_category === bundled.default_category
-      && entry.context_sensitive === bundled.context_sensitive
-      && sameStrings(entry.keywords, bundled.keywords)
-      && sameStrings(entry.context_categories, bundled.context_categories)
-      && (entry.note ?? '') === (bundled.note ?? ''))
-  }
-
   function validateBatchTitle(input: unknown): string {
     if (input === undefined) return '未命名报销批次'
     if (typeof input !== 'string') throw new HttpError(400, 'title 必须是文本')
@@ -413,15 +421,16 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
     },
     customCategories: readCustom,
     itemTypes: readItemTypes,
-    effectiveRules() {
-      const customCategories = readCustom()
-      const categoryAliases = legacyCategoryAliases(customCategories)
-      const renamedCategories = new Map(customCategories.filter((category) => Boolean(category.original_name && baseByName.has(category.original_name))).map((category) => [category.original_name!, category.name]))
-      const rules = effectiveRules(customCategories)
-      rules.item_types = effectiveItemTypes(readItemTypes(), categoryAliases).map((itemType) => ({ ...itemType, default_category: renamedCategories.get(itemType.default_category) ?? itemType.default_category, ...(itemType.context_categories ? { context_categories: itemType.context_categories.map((category) => renamedCategories.get(category) ?? category) } : {}) }))
-      return rules
-    },
+    effectiveRules: readEffectiveRules,
     effectiveItemTypes() { return effectiveItemTypes(readItemTypes(), readCategoryAliases()) },
+    listRuleBackups() {
+      return (db.prepare('select id, reason, actor_auth_user_id, actor_display_name, created_at from fapiaorule_rule_backups order by created_at desc, rowid desc limit 200').all() as Array<{ id: string; reason: string; actor_auth_user_id: string; actor_display_name: string; created_at: string }>).map(rowToRuleBackupSummary)
+    },
+    getRuleBackup(id) {
+      const row = db.prepare('select * from fapiaorule_rule_backups where id = ?').get(id) as { id: string; reason: string; actor_auth_user_id: string; actor_display_name: string; snapshot_json: string; created_at: string } | undefined
+      if (!row) return undefined
+      return { ...rowToRuleBackupSummary(row), snapshot: JSON.parse(row.snapshot_json) as RuleBackup['snapshot'] }
+    },
     saveCategory(input, actor) {
       const current = readCustom()
       const entry = validateCategory(input, current)
@@ -429,7 +438,7 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
       db.exec('begin immediate')
       try {
         const currentRow = db.prepare('select * from custom_rule_categories where name = ? or original_name = ? order by case when name = ? then 0 else 1 end limit 1').get(matchKey, matchKey, matchKey) as unknown as CustomCategoryRow | undefined
-        if (!currentRow && current.length >= MAX_CUSTOM_CATEGORY_COUNT) throw new HttpError(400, `自定义分类最多 ${MAX_CUSTOM_CATEGORY_COUNT} 个。`)
+        if (!currentRow && current.length >= MAX_CUSTOM_CATEGORY_COUNT) throw new HttpError(400, `规则分类最多 ${MAX_CUSTOM_CATEGORY_COUNT} 个。`)
         const oldName = currentRow?.name ?? matchKey
         const savedEntry = { ...entry }
         if (currentRow?.original_name) savedEntry.original_name = currentRow.original_name
@@ -442,12 +451,13 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
         for (const itemType of renamedItemTypes) insertItemType(itemTypeMoveEntry(itemType.key, itemType.default_category === oldName ? entry.name : itemType.default_category, currentItemTypes, itemType.context_categories?.map((category) => category === oldName ? entry.name : category)))
         markRuleReclassificationPending(actor)
         writeAudit(actor, 'category_saved', entry.name, `保存规则分类：${entry.name}`)
+        writeRuleBackup(actor, `保存分类：${entry.name}`)
         db.exec('commit')
       } catch (error) { db.exec('rollback'); throw error }
       return entry
     },
     deleteCategory(name, actor) {
-      if (baseByName.has(name)) throw new HttpError(400, '公司制度基础分类不能删除。')
+      if (baseByName.has(name)) throw new HttpError(400, '该分类不能删除；如需调整请直接编辑其规则。')
       db.exec('begin immediate')
       try {
         const itemTypes = effectiveItemTypes(readItemTypes(), readCategoryAliases())
@@ -456,34 +466,16 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
         const contextCount = itemTypes.filter((itemType) => itemType.context_categories?.includes(name)).length
         if (contextCount) throw new HttpError(400, `该分类仍被 ${contextCount} 个开票项目作为业务用途分类，请先修改其用途分类后再删除。`)
         const result = db.prepare('delete from custom_rule_categories where name = ?').run(name)
-        if (!result.changes) throw new HttpError(404, '未找到该自定义分类。')
+        if (!result.changes) throw new HttpError(404, '未找到可删除的分类。')
         markRuleReclassificationPending(actor)
-        writeAudit(actor, 'category_deleted', name, `删除自定义规则分类：${name}`)
-        db.exec('commit')
-      } catch (error) { db.exec('rollback'); throw error }
-    },
-    resetBuiltInOverride(name, actor) {
-      db.exec('begin immediate')
-      try {
-        const currentRow = db.prepare('select * from custom_rule_categories where name = ?').get(name) as unknown as CustomCategoryRow | undefined
-        const originalName = baseByName.has(name) ? name : currentRow?.original_name
-        if (!originalName || !baseByName.has(originalName)) throw new HttpError(400, '只能恢复公司制度基础分类。')
-        const currentItemTypes = readItemTypes()
-        const renamedItemTypes = currentRow && currentRow.name !== originalName ? effectiveItemTypes(currentItemTypes, readCategoryAliases()).filter((itemType) => itemType.default_category === currentRow.name || itemType.context_categories?.includes(currentRow.name)) : []
-        const result = db.prepare('delete from custom_rule_categories where original_name = ?').run(originalName)
-        if (!result.changes) throw new HttpError(400, '该制度基础分类没有可恢复的覆盖。')
-        for (const itemType of renamedItemTypes) insertItemType(itemTypeMoveEntry(itemType.key, itemType.default_category === currentRow?.name ? originalName : itemType.default_category, currentItemTypes, itemType.context_categories?.map((category) => category === currentRow?.name ? originalName : category)))
-        for (const itemType of readItemTypes()) {
-          if (matchesBundledItemType(itemType)) db.prepare('delete from custom_item_types where key = ?').run(itemType.key)
-        }
-        markRuleReclassificationPending(actor)
-        writeAudit(actor, 'category_override_reset', originalName, `恢复制度默认规则分类：${originalName}`)
+        writeAudit(actor, 'category_deleted', name, `删除规则分类：${name}`)
+        writeRuleBackup(actor, `删除分类：${name}`)
         db.exec('commit')
       } catch (error) { db.exec('rollback'); throw error }
     },
     replaceCustomRules(input, actor) {
-      if (!plainObject(input) || !Array.isArray(input.categories) || (input.item_types !== undefined && !Array.isArray(input.item_types))) throw new HttpError(400, '自定义规则.json 必须包含 categories 数组，item_types 必须是数组')
-      if (input.categories.length > MAX_CUSTOM_CATEGORY_COUNT) throw new HttpError(400, `自定义分类最多 ${MAX_CUSTOM_CATEGORY_COUNT} 个。`)
+      if (!plainObject(input) || !Array.isArray(input.categories) || (input.item_types !== undefined && !Array.isArray(input.item_types))) throw new HttpError(400, '规则备份必须包含 categories 数组，item_types 必须是数组')
+      if (input.categories.length > MAX_CUSTOM_CATEGORY_COUNT) throw new HttpError(400, `规则分类最多 ${MAX_CUSTOM_CATEGORY_COUNT} 个。`)
       const entries: CustomCategory[] = []
       for (const item of input.categories) entries.push(validateCategory(item, entries, true))
       const names = entries.map((entry) => entry.name)
@@ -515,7 +507,7 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
               keywords: [],
               context_sensitive: builtInItemType.context_sensitive,
               context_categories: builtInItemType.context_categories ?? [],
-              note: '从旧版分类关键词导入：替代内置关键词',
+              note: '从旧版分类关键词导入：替代原有关键词',
             })
           }
           suppressionBackfills.push({ itemTypeKey: builtInItemType.key, categoryName: category.name })
@@ -535,7 +527,8 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
         const rememberSuppressionBackfill = db.prepare('insert or ignore into fapiaorule_item_type_suppression_backfills (item_type_key, category_name) values (?, ?)')
         for (const backfill of suppressionBackfills) rememberSuppressionBackfill.run(backfill.itemTypeKey, backfill.categoryName)
         markRuleReclassificationPending(actor)
-        writeAudit(actor, 'custom_rules_imported', null, `导入并替换 ${entries.length} 条自定义分类和 ${itemTypes.length} 条开票项目`)
+        writeAudit(actor, 'rules_backup_imported', null, `导入规则备份：${entries.length} 条分类调整和 ${itemTypes.length} 条开票项目`)
+        writeRuleBackup(actor, '导入规则备份')
         db.exec('commit')
       } catch (error) { db.exec('rollback'); throw error }
       return { categories: entries, item_types: itemTypes }
@@ -551,6 +544,7 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
         db.prepare('insert into custom_item_types (key, original_key, default_category, keywords_json, context_sensitive, context_categories_json, note, updated_at) values (?, ?, ?, ?, ?, ?, ?, ?)').run(entry.key, entry.original_key ?? null, entry.default_category, JSON.stringify(entry.keywords), Number(entry.context_sensitive), JSON.stringify(entry.context_categories ?? []), entry.note ?? '', now())
         markRuleReclassificationPending(actor)
         writeAudit(actor, 'item_type_saved', entry.key, `保存开票项目：${entry.key}`)
+        writeRuleBackup(actor, `保存开票项目：${entry.key}`)
         db.exec('commit')
       } catch (error) { db.exec('rollback'); throw error }
       return entry
@@ -564,6 +558,7 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
         insertItemType(entry)
         markRuleReclassificationPending(actor)
         writeAudit(actor, 'item_type_moved', entry.key, `拖拽调整默认类目：${entry.key} → ${defaultCategory}`)
+        writeRuleBackup(actor, `移动开票项目：${entry.key} → ${defaultCategory}`)
         db.exec('commit')
       } catch (error) { db.exec('rollback'); throw error }
       return entry
@@ -574,24 +569,14 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
         const bundled = baseItemTypeByKey.get(key)
         if (bundled) {
           insertItemType({ ...bundled, original_key: key, keywords: [], note: DELETED_ITEM_TYPE_NOTE })
-          writeAudit(actor, 'item_type_deleted', key, `停用制度开票项目：${key}`)
+          writeAudit(actor, 'item_type_deleted', key, `停用开票项目：${key}`)
         } else {
           const result = db.prepare('delete from custom_item_types where key = ?').run(key)
-          if (!result.changes) throw new HttpError(404, '未找到该自定义开票项目。')
-          writeAudit(actor, 'item_type_deleted', key, `删除自定义开票项目：${key}`)
+          if (!result.changes) throw new HttpError(404, '未找到该开票项目。')
+          writeAudit(actor, 'item_type_deleted', key, `删除开票项目：${key}`)
         }
         markRuleReclassificationPending(actor)
-        db.exec('commit')
-      } catch (error) { db.exec('rollback'); throw error }
-    },
-    resetItemTypeOverride(key, actor) {
-      if (!baseItemTypeByKey.has(key)) throw new HttpError(400, '只能恢复公司制度基础开票项目。')
-      db.exec('begin immediate')
-      try {
-        const result = db.prepare('delete from custom_item_types where original_key = ?').run(key)
-        if (!result.changes) throw new HttpError(400, '该制度基础开票项目没有可恢复的覆盖。')
-        markRuleReclassificationPending(actor)
-        writeAudit(actor, 'item_type_override_reset', key, `恢复制度默认开票项目：${key}`)
+        writeRuleBackup(actor, `删除开票项目：${key}`)
         db.exec('commit')
       } catch (error) { db.exec('rollback'); throw error }
     },
@@ -953,6 +938,7 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
             insertItemType(itemType)
             markRuleReclassificationPending(actor)
             writeAudit(actor, 'item_type_moved', itemType.key, `异常处理设为默认分类：${itemType.key} → ${resolvedCategory}`)
+            writeRuleBackup(actor, `从报销批次调整规则：${itemType.key} → ${resolvedCategory}`)
           }
           db.prepare("update fapiaorule_batch_items set classification_category = ?, classification_status = 'confirmed', updated_at = ? where id = ?").run(resolvedCategory, now(), item.id)
           exception = saveExceptionResolution(exception, resolvedCategory, applyAsDefault, actor)

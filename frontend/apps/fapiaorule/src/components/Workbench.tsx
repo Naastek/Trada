@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom'
 import { Button, IconButton, TextAction } from '@trada/ui/controls'
 import { Modal, useConfirmDialog } from '@trada/ui/surfaces'
 import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
-import { batchItemFileUrl, createBatch, deleteBatch, deleteBatchItem, downloadBatchExport, fetchBatch, fetchBatches, recognizeMissingBatchItems, reclassifyItems, reorderItems, resolveException, updateBatchItem, uploadBatchItems, type BatchItem, type BatchSummary, type Exception } from '../api/client'
+import { batchItemFileUrl, createBatch, deleteBatch, deleteBatchItem, downloadBatchExport, fetchBatch, fetchBatches, isRuleWritePartialFailure, recognizeMissingBatchItems, reclassifyItems, reorderItems, resolveException, updateBatchItem, uploadBatchItems, type BatchItem, type BatchSummary, type Exception } from '../api/client'
 import { applyReclassificationResponse, persistBatchItemReclassification, type WorkbenchBatchPayload } from './workbenchMove'
 
 type BatchPayload = WorkbenchBatchPayload
@@ -491,7 +491,12 @@ export function Workbench({ categories, activeBatchId = null, onActiveBatchChang
         try { await onRefresh() }
         catch { setError('默认规则已更新，但规则看板刷新失败，请稍后重试。') }
       }
-    } catch (cause) { setError(errorMessage(cause, '处理异常失败')) }
+    } catch (cause) {
+      if (input.applyAsDefault && isRuleWritePartialFailure(cause)) {
+        await Promise.allSettled([onRefresh(), refreshBatch(data.batch.id)])
+        setUploadResult('异常处理和规则调整已保存并自动备份；待处理项目自动重算尚未完成，请稍后重试。')
+      } else setError(errorMessage(cause, '处理异常失败'))
+    }
     finally { setResolvingId('') }
   }
   async function removeBatch(batch: BatchSummary) {

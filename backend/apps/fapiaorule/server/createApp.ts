@@ -31,6 +31,7 @@ const sharedAuditActions = new Set([
   'item_type_deleted',
   'item_type_override_reset',
   'custom_rules_imported',
+  'rules_backup_imported',
   'pending_items_reclassified',
   'pending_amounts_recognized',
   'pdf_export_settings_updated',
@@ -335,35 +336,40 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     try { return repository.reclassifyRuleAffectedInvoices(actor) }
     catch { throw new HttpError(503, '规则已保存，但待确认项目自动重算失败；请稍后再次保存任一规则以重试。') }
   }
+  const finalizeRuleChange = (actor: AuditActor) => ({ reclassified_items: reclassifyAfterRuleChange(actor) })
 
   app.get('/api/rules/state', (request, response) => {
     requireActor(request as AuthenticatedRequest)
     response.json(ruleState())
   })
-  app.put('/api/rules/categories', (request, response) => { const actor = requireActor(request as AuthenticatedRequest); const category = repository.saveCategory(request.body, actor); response.json({ category, reclassified_items: reclassifyAfterRuleChange(actor) }) })
-  app.delete('/api/rules/categories/:name', (request, response) => { const actor = requireActor(request as AuthenticatedRequest); const name = stringParam(request, 'name'); repository.deleteCategory(name, actor); reclassifyAfterRuleChange(actor); response.json({ deleted: name }) })
-  app.post('/api/rules/categories/:name/reset', (request, response) => {
-    const actor = requireActor(request as AuthenticatedRequest)
-    repository.resetBuiltInOverride(stringParam(request, 'name'), actor)
-    response.json({ ...ruleState(), reclassified_items: reclassifyAfterRuleChange(actor) })
-  })
-  app.put('/api/rules/item-types', (request, response) => { const actor = requireActor(request as AuthenticatedRequest); const itemType = repository.saveItemType(request.body, actor); response.json({ item_type: itemType, reclassified_items: reclassifyAfterRuleChange(actor) }) })
+  app.put('/api/rules/categories', (request, response) => { const actor = requireActor(request as AuthenticatedRequest); const category = repository.saveCategory(request.body, actor); response.json({ category, ...finalizeRuleChange(actor) }) })
+  app.delete('/api/rules/categories/:name', (request, response) => { const actor = requireActor(request as AuthenticatedRequest); const name = stringParam(request, 'name'); repository.deleteCategory(name, actor); finalizeRuleChange(actor); response.json({ deleted: name }) })
+  app.put('/api/rules/item-types', (request, response) => { const actor = requireActor(request as AuthenticatedRequest); const itemType = repository.saveItemType(request.body, actor); response.json({ item_type: itemType, ...finalizeRuleChange(actor) }) })
   app.patch('/api/rules/item-types/:key/category', (request, response) => {
     const actor = requireActor(request as AuthenticatedRequest)
     const payload = isPlainObject(request.body) ? request.body : {}
     if (typeof payload.default_category !== 'string') throw new HttpError(400, 'default_category 必须是文本')
-    const itemType = repository.moveItemTypeCategory(stringParam(request, 'key'), payload.default_category, actor)
-    response.json({ item_type: itemType, reclassified_items: reclassifyAfterRuleChange(actor) })
+    const key = stringParam(request, 'key')
+    const itemType = repository.moveItemTypeCategory(key, payload.default_category, actor)
+    response.json({ item_type: itemType, ...finalizeRuleChange(actor) })
   })
-  app.delete('/api/rules/item-types/:key', (request, response) => { const actor = requireActor(request as AuthenticatedRequest); const key = stringParam(request, 'key'); repository.deleteItemType(key, actor); reclassifyAfterRuleChange(actor); response.json({ deleted: key }) })
-  app.post('/api/rules/item-types/:key/reset', (request, response) => { const actor = requireActor(request as AuthenticatedRequest); repository.resetItemTypeOverride(stringParam(request, 'key'), actor); response.json({ ...ruleState(), reclassified_items: reclassifyAfterRuleChange(actor) }) })
-  app.get('/api/rules/export/custom', (request, response) => { requireActor(request as AuthenticatedRequest); download(response, '自定义规则.json', { categories: repository.customCategories(), item_types: repository.itemTypes() }) })
+  app.delete('/api/rules/item-types/:key', (request, response) => { const actor = requireActor(request as AuthenticatedRequest); const key = stringParam(request, 'key'); repository.deleteItemType(key, actor); finalizeRuleChange(actor); response.json({ deleted: key }) })
+  app.get('/api/rules/backups', (request, response) => { requireActor(request as AuthenticatedRequest); response.json({ backups: repository.listRuleBackups() }) })
+  app.get('/api/rules/backups/:id/download', (request, response) => {
+    requireActor(request as AuthenticatedRequest)
+    const backup = repository.getRuleBackup(stringParam(request, 'id'))
+    if (!backup) throw new HttpError(404, '未找到该规则备份')
+    const timestamp = backup.createdAt.replace(/[:.]/gu, '-')
+    download(response, `规则备份-${timestamp}.json`, { version: 1, created_at: backup.createdAt, reason: backup.reason, ...backup.snapshot })
+  })
+  app.get('/api/rules/export/current', (request, response) => { requireActor(request as AuthenticatedRequest); download(response, '当前规则备份.json', { categories: repository.customCategories(), item_types: repository.itemTypes() }) })
   app.get('/api/rules/export/effective', (request, response) => { requireActor(request as AuthenticatedRequest); download(response, '当前有效规则.json', repository.effectiveRules()) })
   app.post('/api/rules/import', upload.single('file'), (request, response) => {
     const actor = requireActor(request as AuthenticatedRequest)
     let payload: unknown = request.body
-    if (request.file) { try { payload = JSON.parse(request.file.buffer.toString('utf8')) } catch { throw new HttpError(400, '自定义规则.json 不是有效 JSON') } }
-    response.json({ ...repository.replaceCustomRules(payload, actor), reclassified_items: reclassifyAfterRuleChange(actor) })
+    if (request.file) { try { payload = JSON.parse(request.file.buffer.toString('utf8')) } catch { throw new HttpError(400, '规则备份文件不是有效 JSON') } }
+    const imported = repository.replaceCustomRules(payload, actor)
+    response.json({ ...imported, ...finalizeRuleChange(actor) })
   })
   app.post('/api/rules/test', ruleTestUpload.single('file'), async (request, response) => {
     requireActor(request as AuthenticatedRequest)
@@ -565,7 +571,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   app.post('/api/batches/:id/exceptions/:exceptionId/resolve', (request, response) => {
     const actor = requireActor(request as AuthenticatedRequest)
     const result = repository.resolveBatchException(stringParam(request, 'id'), stringParam(request, 'exceptionId'), request.body, actor)
-    if (isPlainObject(request.body) && request.body.applyAsDefault === true) reclassifyAfterRuleChange(actor)
+    if (isPlainObject(request.body) && request.body.applyAsDefault === true) finalizeRuleChange(actor)
     response.json(result)
   })
   app.get('/api/batches/:id/export.xlsx', async (request, response, next) => {

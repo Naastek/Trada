@@ -332,14 +332,14 @@ describe('Fapiao API', () => {
     await api.put('/api/rules/categories').send({ name: 'bad/name' }).expect(400)
     await api.put('/api/rules/categories').send({ name: '通讯费', original_name: '通讯费', form: '付款申请' }).expect(200)
     await api.delete(`/api/rules/categories/${encodeURIComponent('通讯费')}`).expect(400)
-    const custom = await api.get('/api/rules/export/custom').expect(200)
+    const custom = await api.get('/api/rules/export/current').expect(200)
     expect(custom.headers['content-disposition']).toContain('attachment')
     expect(JSON.parse(custom.text)).toMatchObject({ categories: expect.arrayContaining([expect.objectContaining({ name: '自定义费用' })]), item_types: [] })
     await api.post('/api/rules/import').send(JSON.parse(custom.text)).expect(200)
     const result = await api.post('/api/rules/test').attach('file', await chinesePdf('快递服务'), 'x.pdf').expect(200)
     expect(result.body.result.category).toBe('快递费')
     const audit = await api.get('/api/audit').expect(200)
-    expect(audit.body.audit).toEqual(expect.arrayContaining([expect.objectContaining({ action: 'category_saved', actorAuthUserId: 'a-1' }), expect.objectContaining({ action: 'custom_rules_imported' })]))
+    expect(audit.body.audit).toEqual(expect.arrayContaining([expect.objectContaining({ action: 'category_saved', actorAuthUserId: 'a-1' }), expect.objectContaining({ action: 'rules_backup_imported' })]))
     await api.delete('/api/rules/categories/自定义费用').expect(200)
   })
 
@@ -465,7 +465,7 @@ describe('Fapiao API', () => {
     const tested = await api.post('/api/rules/test').attach('file', await chinesePdf('客户活动'), 'activity.pdf').expect(200)
     expect(tested.body.result).toMatchObject({ category: '客户活动', reason: '匹配用户创建的分类文件夹：客户活动' })
 
-    await api.put('/api/rules/categories').send({ name: '接待费', form: '费用报销' }).expect(400, { message: '“接待费”是已停用的旧制度分类，请使用“招待费”。' })
+    await api.put('/api/rules/categories').send({ name: '接待费', form: '费用报销' }).expect(400, { message: '“接待费”是已停用的旧分类，请使用“招待费”。' })
 
     await api.put('/api/rules/categories').send({ name: 'hospitality', form: '费用报销' }).expect(200)
     const batchId = (await api.post('/api/batches').send({ title: '自动文件夹分类' }).expect(201)).body.batch.id as string
@@ -505,7 +505,7 @@ describe('Fapiao API', () => {
 
   it('rejects imports with an excessive number of custom category folders', async () => {
     const categories = Array.from({ length: 501 }, (_, index) => ({ name: `自定义分类-${index}`, form: '费用报销' }))
-    await request(app()).post('/api/rules/import').send({ categories }).expect(400, { message: '自定义分类最多 500 个。' })
+    await request(app()).post('/api/rules/import').send({ categories }).expect(400, { message: '规则分类最多 500 个。' })
   })
 
   it('round-trips exported bundled keyword-suppression overrides', async () => {
@@ -513,7 +513,7 @@ describe('Fapiao API', () => {
     await api.post('/api/rules/import').send({
       categories: [{ name: '快递费', original_name: '快递费', form: '费用报销', keywords: ['内部快递专用'], required_attachments: [] }],
     }).expect(200)
-    const exported = JSON.parse((await api.get('/api/rules/export/custom').expect(200)).text)
+    const exported = JSON.parse((await api.get('/api/rules/export/current').expect(200)).text)
     expect(exported.item_types).toContainEqual(expect.objectContaining({ key: '快递费', original_key: '快递费', keywords: [] }))
 
     await api.post('/api/rules/import').send(exported).expect(200)
@@ -567,11 +567,8 @@ describe('Fapiao API', () => {
     expect(unchanged.body.items).toEqual(expect.arrayContaining(itemIds.map((id: string) => expect.objectContaining({ id, classification_category: '快递费' }))))
   })
 
-  it('resets a built-in override to its bundled rule and audits the reset', async () => {
+  it('does not expose restore-default rule endpoints', async () => {
     const api = request(app())
-    const bundled = (await api.get('/api/rules/state').expect(200)).body.categories.find(
-      (category: { name: string }) => category.name === '通讯费',
-    )
     await api.put('/api/rules/categories').send({
       name: '通讯费',
       original_name: '通讯费',
@@ -581,25 +578,11 @@ describe('Fapiao API', () => {
     expect((await api.get('/api/rules/state').expect(200)).body.categories).toContainEqual(
       expect.objectContaining({ name: '通讯费', overridden: true }),
     )
-
-    const reset = await api.post('/api/rules/categories/通讯费/reset').expect(200)
-    expect(reset.body.categories).toContainEqual(expect.objectContaining({
-      name: '通讯费',
-      form: bundled.form,
-      required_attachments: bundled.required_attachments,
-      overridden: false,
-    }))
-    expect((await api.get('/api/audit').expect(200)).body.audit).toEqual(expect.arrayContaining([
-      expect.objectContaining({
-        action: 'category_override_reset',
-        categoryName: '通讯费',
-        actorAuthUserId: 'a-1',
-      }),
-    ]))
-    await api.post('/api/rules/categories/通讯费/reset').expect(400, { message: '该制度基础分类没有可恢复的覆盖。' })
+    await api.post('/api/rules/categories/通讯费/reset').expect(404)
+    await api.post(`/api/rules/item-types/${encodeURIComponent('快递费')}/reset`).expect(404)
   })
 
-  it('creates, moves, deletes, protects, and resets item types', async () => {
+  it('creates, moves, deletes, and protects item types', async () => {
     const api = request(app())
     const created = await api.put('/api/rules/item-types').send({ key: '自定义开票项目', default_category: '其他', keywords: '甲，乙、甲\n 丙', context_sensitive: true, note: 'note' }).expect(200)
     expect(created.body.item_type).toMatchObject({ key: '自定义开票项目', default_category: '其他', keywords: ['甲', '乙', '丙'], context_sensitive: true })
@@ -614,13 +597,10 @@ describe('Fapiao API', () => {
     const afterBuiltInDelete = await api.get('/api/rules/state').expect(200)
     expect(afterBuiltInDelete.body.item_types).not.toContainEqual(expect.objectContaining({ key: '快递费' }))
 
-    const reset = await api.post(`/api/rules/item-types/${encodeURIComponent('快递费')}/reset`).expect(200)
-    expect(reset.body.item_types).toContainEqual(expect.objectContaining({ key: '快递费', default_category: '快递费', overridden: false }))
     expect((await api.get('/api/audit').expect(200)).body.audit).toEqual(expect.arrayContaining([
       expect.objectContaining({ action: 'item_type_saved', categoryName: '自定义开票项目' }),
       expect.objectContaining({ action: 'item_type_moved', categoryName: '快递费' }),
       expect.objectContaining({ action: 'item_type_deleted', categoryName: '自定义开票项目' }),
-      expect.objectContaining({ action: 'item_type_override_reset', categoryName: '快递费' }),
     ]))
   })
 
@@ -640,7 +620,7 @@ describe('Fapiao API', () => {
       note: '用户覆盖',
     }).expect(200)
 
-    const exported = JSON.parse((await api.get('/api/rules/export/custom').expect(200)).text)
+    const exported = JSON.parse((await api.get('/api/rules/export/current').expect(200)).text)
     expect(exported.item_types).toContainEqual(expect.objectContaining({ original_key: key, key, keywords: ['用户网约车关键词'] }))
     await api.post('/api/rules/import').send(exported).expect(200)
     expect((await api.get('/api/rules/state').expect(200)).body.item_types).toContainEqual(expect.objectContaining({ key, keywords: ['用户网约车关键词'], overridden: true }))
@@ -675,41 +655,12 @@ describe('Fapiao API', () => {
     ]))
   })
 
-  it('creates a built-in item type override when directly renaming its built-in category', async () => {
+  it('creates an item type override when directly renaming an existing category', async () => {
     const api = request(app())
     await api.put('/api/rules/categories').send({ original_name: '快递费', name: '物流费', form: '费用报销' }).expect(200)
     const state = await api.get('/api/rules/state').expect(200)
     expect(state.body.categories).toContainEqual(expect.objectContaining({ name: '物流费', is_custom: false, overridden: true }))
     expect(state.body.item_types).toContainEqual(expect.objectContaining({ key: '快递费', default_category: '物流费', overridden: true }))
-    const itemTypeReset = await api.post(`/api/rules/item-types/${encodeURIComponent('快递费')}/reset`).expect(200)
-    expect(itemTypeReset.body.item_types).toContainEqual(expect.objectContaining({ key: '快递费', default_category: '物流费', overridden: false }))
-    const reset = await api.post(`/api/rules/categories/${encodeURIComponent('物流费')}/reset`).expect(200)
-    expect(reset.body.categories).toContainEqual(expect.objectContaining({ name: '快递费', overridden: false }))
-    expect(reset.body.item_types).toContainEqual(expect.objectContaining({ key: '快递费', default_category: '快递费', overridden: false }))
-    expect(JSON.parse((await api.get('/api/rules/export/custom').expect(200)).text).item_types).not.toContainEqual(expect.objectContaining({ key: '快递费' }))
-  })
-
-  it('removes rename-only item type overrides when restoring a category but keeps edited item types', async () => {
-    const api = request(app())
-    await api.put('/api/rules/categories').send({ original_name: '招待费', name: '业务接待', form: '费用报销' }).expect(200)
-    await api.put('/api/rules/item-types').send({
-      original_key: '餐饮',
-      key: '餐饮',
-      default_category: '业务接待',
-      keywords: ['用户餐饮关键词'],
-      context_sensitive: true,
-      context_categories: ['差旅费', '团建费'],
-    }).expect(200)
-
-    const reset = await api.post(`/api/rules/categories/${encodeURIComponent('业务接待')}/reset`).expect(200)
-    expect(reset.body.item_types).toEqual(expect.arrayContaining([
-      expect.objectContaining({ key: '餐饮', default_category: '招待费', keywords: ['用户餐饮关键词'], overridden: true }),
-      expect.objectContaining({ key: '礼品', default_category: '招待费', overridden: false }),
-      expect.objectContaining({ key: '接待/招待通用', default_category: '招待费', overridden: false }),
-      expect.objectContaining({ key: '活动/娱乐服务', default_category: '招待费', overridden: false }),
-    ]))
-    const custom = JSON.parse((await api.get('/api/rules/export/custom').expect(200)).text)
-    expect(custom.item_types).toEqual([expect.objectContaining({ key: '餐饮', default_category: '招待费', keywords: ['用户餐饮关键词'] })])
   })
 
   it('exports one legacy-migrated item type after two renames and repository restarts', async () => {
@@ -729,7 +680,7 @@ describe('Fapiao API', () => {
     repository.close(); repository = createRepository({ sqlitePath })
 
     api = request(app())
-    const custom = JSON.parse((await api.get('/api/rules/export/custom').expect(200)).text)
+    const custom = JSON.parse((await api.get('/api/rules/export/current').expect(200)).text)
     const effective = JSON.parse((await api.get('/api/rules/export/effective').expect(200)).text)
     expect(custom.item_types).toEqual([expect.objectContaining({ key: '第二次改名', default_category: '历史分类' })])
     expect(effective.item_types.filter((itemType: { key: string }) => itemType.key === '第二次改名')).toHaveLength(1)
@@ -741,7 +692,7 @@ describe('Fapiao API', () => {
     await api.put('/api/rules/item-types').send({ key: '导入项目', default_category: '导入分类', keywords: ['导入关键词'], note: '备份' }).expect(200)
     await api.post('/api/rules/import').send({ categories: [], item_types: [{ key: '导入项目', default_category: '导入分类', keywords: ['导入关键词'], context_sensitive: false, note: '备份' }] }).expect(400, { message: '导入后以下开票项目没有有效默认分类：导入项目（导入分类）' })
 
-    const custom = JSON.parse((await api.get('/api/rules/export/custom').expect(200)).text)
+    const custom = JSON.parse((await api.get('/api/rules/export/current').expect(200)).text)
     expect(custom.item_types).toEqual([expect.objectContaining({ key: '导入项目', default_category: '导入分类' })])
     const effective = JSON.parse((await api.get('/api/rules/export/effective').expect(200)).text)
     expect(effective.item_types).toEqual(expect.arrayContaining([expect.objectContaining({ key: '导入项目', default_category: '导入分类' })]))
@@ -1071,7 +1022,7 @@ describe('Fapiao API', () => {
     expect(saved.body.reclassified_items).toBe(1)
 
     const detail = await api.get(`/api/batches/${batchId}`).expect(200)
-    expect(detail.body.items).toContainEqual(expect.objectContaining({ id: item.id, classification_category: '交通费', classification_status: 'auto' }))
+    expect(detail.body.items).toContainEqual(expect.objectContaining({ id: item.id, matched_item_type_keys: ['实时出租车'], classification_category: '交通费', classification_status: 'auto' }))
     expect(detail.body.exceptions).not.toContainEqual(expect.objectContaining({ batch_item_id: item.id, status: 'open' }))
   })
 
@@ -1118,6 +1069,7 @@ describe('Fapiao API', () => {
 
     await api.post(`/api/batches/${batchId}/exceptions/${exception.id}/resolve`).send({ category: '交通费', applyAsDefault: true, itemTypeKey: 'Late evidence A' }).expect(200)
     expect((await api.get('/api/rules/state').expect(200)).body.item_types).toContainEqual(expect.objectContaining({ key: 'Late evidence A', default_category: '交通费' }))
+    expect(repository.listRuleBackups()[0]).toEqual(expect.objectContaining({ reason: '从报销批次调整规则：Late evidence A → 交通费' }))
   })
 
   it('blocks exports with open exceptions and returns the exception resolved by manual reclassification', async () => {

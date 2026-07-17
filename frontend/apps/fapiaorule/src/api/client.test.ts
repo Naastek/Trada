@@ -25,17 +25,15 @@ describe('Fapiao API client', () => {
   it('sends item-type writes to their dedicated endpoints', async () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({ item_type: { key: '餐饮', default_category: '接待费', keywords: ['餐饮'], context_sensitive: false } }), { status: 200 }))
     vi.stubGlobal('fetch', fetchMock)
-    const { deleteItemType, moveItemType, resetItemTypeOverride, saveItemType } = await import('./client')
+    const { deleteItemType, moveItemType, saveItemType } = await import('./client')
 
     await saveItemType({ key: '餐饮', default_category: '接待费', keywords: '餐饮', context_sensitive: true, context_categories: ['差旅费'], note: '测试' })
     await moveItemType('餐饮', '差旅费')
     await deleteItemType('餐饮')
-    await resetItemTypeOverride('餐饮')
 
     expect(fetchMock).toHaveBeenNthCalledWith(1, '/trada/fapiao/api/rules/item-types', expect.objectContaining({ method: 'PUT', body: JSON.stringify({ key: '餐饮', default_category: '接待费', keywords: '餐饮', context_sensitive: true, context_categories: ['差旅费'], note: '测试' }) }))
     expect(fetchMock).toHaveBeenNthCalledWith(2, expect.stringContaining('/rules/item-types/%E9%A4%90%E9%A5%AE/category'), expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ default_category: '差旅费' }) }))
     expect(fetchMock).toHaveBeenNthCalledWith(3, expect.stringContaining('/rules/item-types/%E9%A4%90%E9%A5%AE'), expect.objectContaining({ method: 'DELETE' }))
-    expect(fetchMock).toHaveBeenNthCalledWith(4, expect.stringContaining('/rules/item-types/%E9%A4%90%E9%A5%AE/reset'), expect.objectContaining({ method: 'POST' }))
   })
 
   it('uses the batch API contract for upload, review, changes, and exception resolution', async () => {

@@ -8,8 +8,8 @@ import { Field, FileInput, FormGrid, NativeSelectField } from '@trada/ui/form'
 import { AppShell } from '@trada/ui/shell'
 import { useIdleSessionGuard } from '@trada/ui/sessionGuard'
 import { Modal, ModalActions, Page, Panel, useConfirmDialog } from '@trada/ui/surfaces'
-import { ErrorState, LoadingState } from '@trada/ui/states'
-import { deleteCategory, downloadRules, fetchAudit, fetchPassAuthAccount, fetchState, importRules, refreshPassAuthSession, resetBuiltInOverride, revokePassAuthSession, saveCategory, SESSION_EXPIRED_EVENT, testRules, type AuditEntry, type RuleCategory, type RuleTestResponse, type StatePayload } from './api/client'
+import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
+import { deleteCategory, downloadCurrentRules, downloadRuleBackup, fetchAudit, fetchPassAuthAccount, fetchRuleBackups, fetchState, importRules, isRuleWritePartialFailure, refreshPassAuthSession, revokePassAuthSession, saveCategory, SESSION_EXPIRED_EVENT, testRules, type AuditEntry, type RuleBackupSummary, type RuleCategory, type RuleTestResponse, type StatePayload } from './api/client'
 import { AuditLog } from './components/AuditLog'
 import { PdfExportSettingsPage } from './components/PdfExportSettingsPage'
 import { RuleWorkspace, type RuleFocusRequest } from './components/RuleWorkspace'
@@ -48,6 +48,9 @@ export default function App() {
   const [logoutError, setLogoutError] = useState('')
   const [loggingOut, setLoggingOut] = useState(false)
   const [ruleTransferOpen, setRuleTransferOpen] = useState(false)
+  const [ruleBackups, setRuleBackups] = useState<RuleBackupSummary[]>([])
+  const [ruleBackupsLoading, setRuleBackupsLoading] = useState(false)
+  const [ruleBackupsError, setRuleBackupsError] = useState('')
   const [importFile, setImportFile] = useState<File | null>(null)
   const [testFile, setTestFile] = useState<File | null>(null)
   const [testResponse, setTestResponse] = useState<RuleTestResponse | null>(null)
@@ -123,24 +126,45 @@ export default function App() {
     if (!editor) return
     setSaving(true); setEditorError('')
     try { await saveCategory({ name: editor.name, ...(editor.category ? { original_name: editor.category.name } : {}), form: editor.form, note: editor.note }); setEditor(null); await loadState() }
-    catch (cause) { setEditorError(errorMessage(cause, '保存规则失败')) }
+    catch (cause) {
+      if (isRuleWritePartialFailure(cause)) { setEditor(null); await loadState(); setError(errorMessage(cause, '规则已保存，但自动重算尚未完成')) }
+      else setEditorError(errorMessage(cause, '保存规则失败'))
+    }
     finally { setSaving(false) }
   }
   async function removeCategory(category: RuleCategory) {
     if (!(await confirm({ title: '删除分类文件夹', message: `确定删除“${category.name}”吗？此操作不可恢复。`, confirmLabel: '删除' }))) return
-    try { await deleteCategory(category.name); await loadState() } catch (cause) { setError(errorMessage(cause, '删除规则失败')) }
+    try { await deleteCategory(category.name); await loadState() }
+    catch (cause) {
+      if (isRuleWritePartialFailure(cause)) { await loadState(); setError('规则已删除并自动备份；待处理项目自动重算尚未完成，请稍后重试。') }
+      else setError(errorMessage(cause, '删除规则失败'))
+    }
   }
-  async function resetCategoryOverride(category: RuleCategory) {
-    if (!(await confirm({ title: '恢复制度默认', message: `确定恢复“${category.name}”的制度默认规则吗？当前覆盖内容将被清除。`, confirmLabel: '恢复默认', confirmVariant: 'primary' }))) return
-    try { await resetBuiltInOverride(category.name); await loadState() } catch (cause) { setError(errorMessage(cause, '恢复制度默认失败')) }
+  async function openRuleTransfer() {
+    setRuleTransferOpen(true)
+    setRuleBackupsLoading(true)
+    setRuleBackupsError('')
+    try { setRuleBackups((await fetchRuleBackups()).backups) }
+    catch (cause) { setRuleBackups([]); setRuleBackupsError(errorMessage(cause, '自动备份加载失败')) }
+    finally { setRuleBackupsLoading(false) }
   }
   async function startImport() {
-    if (!importFile || !(await confirm({ title: '导入自定义规则', message: '导入将替换当前全部自定义规则；制度基础规则不会被修改。', impact: ['请确认文件来源和内容无误。'], confirmLabel: '确认导入' }))) return
+    if (!importFile || !(await confirm({ title: '导入规则备份', message: '导入将替换当前保存的规则调整。', impact: ['请确认备份文件内容无误。'], confirmLabel: '确认导入' }))) return
     setSaving(true); setError('')
-    try { await importRules(importFile); setImportFile(null); setRuleTransferOpen(false); await loadState() } catch (cause) { setError(errorMessage(cause, '导入规则失败')) } finally { setSaving(false) }
+    try { await importRules(importFile); setImportFile(null); setRuleTransferOpen(false); await loadState() }
+    catch (cause) {
+      if (isRuleWritePartialFailure(cause)) { setImportFile(null); setRuleTransferOpen(false); await loadState() }
+      setError(errorMessage(cause, '导入规则失败'))
+    } finally { setSaving(false) }
   }
-  async function exportRules(kind: 'custom' | 'effective') {
-    try { const blob = await downloadRules(kind); const url = URL.createObjectURL(blob); const link = document.createElement('a'); link.href = url; link.download = kind === 'custom' ? '自定义规则.json' : '当前有效规则.json'; link.click(); URL.revokeObjectURL(url) } catch (cause) { setError(errorMessage(cause, '导出规则失败')) }
+  function saveBlob(blob: Blob, filename: string) {
+    const url = URL.createObjectURL(blob); const link = document.createElement('a'); link.href = url; link.download = filename; link.click(); URL.revokeObjectURL(url)
+  }
+  async function exportCurrentRules() {
+    try { saveBlob(await downloadCurrentRules(), '当前规则备份.json') } catch (cause) { setError(errorMessage(cause, '下载当前规则失败')) }
+  }
+  async function exportRuleBackup(backup: RuleBackupSummary) {
+    try { saveBlob(await downloadRuleBackup(backup.id), `规则备份-${backup.createdAt.replace(/[:.]/gu, '-')}.json`) } catch (cause) { setError(errorMessage(cause, '下载规则备份失败')) }
   }
   async function runTest() {
     if (!testFile) return
@@ -229,22 +253,23 @@ export default function App() {
       <SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.fapiaorule}`} />
     </>}
   >
-    <Page title={viewTitle(view)} action={view === 'rules' ? <div className="rule-toolbar">{testFile ? <Button icon={<FileSearch size={15} />} onClick={() => navigateTo('test')}>返回规则测试</Button> : null}<Button icon={<FileJson size={15} />} onClick={() => afterRuleDraftDiscard(() => setRuleTransferOpen(true))}>导入/导出</Button><Button icon={<Plus size={15} />} variant="primary" onClick={() => afterRuleDraftDiscard(() => openEditor())}>新建分类文件夹</Button></div> : undefined}>
+    <Page title={viewTitle(view)} action={view === 'rules' ? <div className="rule-toolbar">{testFile ? <Button icon={<FileSearch size={15} />} onClick={() => navigateTo('test')}>返回规则测试</Button> : null}<Button icon={<FileJson size={15} />} onClick={() => afterRuleDraftDiscard(() => void openRuleTransfer())}>备份/导入</Button><Button icon={<Plus size={15} />} variant="primary" onClick={() => afterRuleDraftDiscard(() => openEditor())}>新建分类文件夹</Button></div> : undefined}>
       {error ? <ErrorState message={error} action={<Button onClick={() => setError('')}>关闭</Button>} /> : null}
       {view === 'workbench' ? <Workbench activeBatchId={activeBatchId} categories={categories.map((category) => category.name)} currentUserName={currentUserName} onActiveBatchChange={selectActiveBatch} onDirtyChange={updateWorkbenchDraftDirty} onRefresh={loadState} /> : null}
-      {view === 'rules' ? <RuleWorkspace categories={categories} discardRequest={ruleDiscardRequest} focusRequest={ruleFocus} itemTypes={state.item_types} onDeleteCategory={(category) => void afterRuleDraftDiscard(() => void removeCategory(category))} onDirtyChange={updateRuleDraftDirty} onEditCategory={(category) => void afterRuleDraftDiscard(() => openEditor(category))} onRefresh={loadState} onResetCategory={(category) => void afterRuleDraftDiscard(() => void resetCategoryOverride(category))} /> : null}
+      {view === 'rules' ? <RuleWorkspace categories={categories} discardRequest={ruleDiscardRequest} focusRequest={ruleFocus} itemTypes={state.item_types} onDeleteCategory={(category) => void afterRuleDraftDiscard(() => void removeCategory(category))} onDirtyChange={updateRuleDraftDirty} onEditCategory={(category) => void afterRuleDraftDiscard(() => openEditor(category))} onRefresh={loadState} /> : null}
       {view === 'test' ? <RuleTestWorkspace error={testError} file={testFile} response={testResponse} state={state} testing={testingRules} onEditRule={openRuleCategory} onFileSelect={(file) => { setTestFile(file); setTestResponse(null); setTestError('') }} onRun={() => void runTest()} /> : null}
       {view === 'audit' ? <Panel title="变更记录" hint="最多显示最近 200 条">{auditLoading ? <LoadingState message="变更记录正在加载..." /> : auditError ? <ErrorState message={auditError} action={<Button onClick={() => void loadAudit()}>重试</Button>} /> : <AuditLog entries={audit} onOpenCategory={openRuleCategory} />}</Panel> : null}
       {view === 'pdf-export-settings' && isPlatformAdmin ? <PdfExportSettingsPage onDirtyChange={updatePdfSettingsDraftDirty} /> : null}
     </Page>
-    <Modal className="rule-transfer-modal" open={ruleTransferOpen} title="导入/导出规则" onClose={() => { setRuleTransferOpen(false); setImportFile(null) }}>
+    <Modal className="rule-transfer-modal" open={ruleTransferOpen} title="规则备份与导入" onClose={() => { setRuleTransferOpen(false); setImportFile(null) }}>
       <div className="rule-transfer-sections">
         <section>
-          <div><strong>导出规则</strong><span>下载 JSON 文件，用于备份或迁移规则。</span></div>
-          <div className="rule-transfer-actions"><Button icon={<Download size={15} />} onClick={() => void exportRules('custom')}>仅导出自定义规则</Button><Button icon={<Download size={15} />} onClick={() => void exportRules('effective')}>导出全部有效规则</Button></div>
+          <div><strong>自动备份</strong><span>每次规则保存、移动、删除或导入后都会生成一个服务器备份，可随时下载。</span></div>
+          {ruleBackupsLoading ? <LoadingState message="自动备份正在加载..." /> : ruleBackupsError ? <ErrorState message={ruleBackupsError} action={<Button onClick={() => void openRuleTransfer()}>重试</Button>} /> : ruleBackups.length ? <div className="rule-backup-list">{ruleBackups.map((backup) => <div key={backup.id}><span><strong>{backup.reason}</strong><small>{new Date(backup.createdAt).toLocaleString('zh-CN')} · {backup.actorDisplayName}</small></span><Button icon={<Download size={14} />} onClick={() => void exportRuleBackup(backup)}>下载</Button></div>)}</div> : <EmptyState message="首次修改规则后会在这里生成自动备份。" />}
+          <div className="rule-transfer-actions"><Button icon={<Download size={15} />} onClick={() => void exportCurrentRules()}>下载当前规则</Button></div>
         </section>
         <section>
-          <div><strong>从文件导入</strong><span>导入会替换现有自定义规则，不会修改制度基础规则。</span></div>
+          <div><strong>从备份导入</strong><span>导入会替换当前保存的规则调整，并自动生成一份新的备份。</span></div>
           <FileInput accept="application/json,.json" buttonLabel="选择 JSON 文件" file={importFile} label="规则文件" placeholder="尚未选择文件" onFileSelect={setImportFile} />
         </section>
       </div>
@@ -275,7 +300,7 @@ function RuleTestWorkspace({ state, file, response, error, testing, onFileSelect
         <div className="rule-test-upload-footer"><span>{file ? <>已选择 <strong>{file.name}</strong></> : '选择文件后即可开始测试'}</span><Button disabled={!file || testing} icon={<FileSearch size={15} />} variant="primary" onClick={onRun}>{testing ? '正在识别票面…' : '识别并测试规则'}</Button></div>
       </section>
 
-      <aside className="rule-test-guidance" aria-label="测试说明"><h3>本次测试会检查</h3><ul><li><ScanText aria-hidden="true" size={16} /><span><strong>票面文字</strong><small>优先读取 PDF 原文，无有效文字时自动 OCR</small></span></li><li><FolderCheck aria-hidden="true" size={16} /><span><strong>当前分类规则</strong><small>包含制度规则和用户创建的分类文件夹</small></span></li><li><FileCheck2 aria-hidden="true" size={16} /><span><strong>分类依据</strong><small>展示命中关键词、置信度和候选分类</small></span></li></ul><p>文件名仅用于展示，不参与分类判断。</p></aside>
+      <aside className="rule-test-guidance" aria-label="测试说明"><h3>本次测试会检查</h3><ul><li><ScanText aria-hidden="true" size={16} /><span><strong>票面文字</strong><small>优先读取 PDF 原文，无有效文字时自动 OCR</small></span></li><li><FolderCheck aria-hidden="true" size={16} /><span><strong>当前分类规则</strong><small>按当前保存的分类文件夹和开票条目匹配</small></span></li><li><FileCheck2 aria-hidden="true" size={16} /><span><strong>分类依据</strong><small>展示命中关键词、置信度和候选分类</small></span></li></ul><p>文件名仅用于展示，不参与分类判断。</p></aside>
     </div>
 
     {error ? <ErrorState message={error} /> : null}

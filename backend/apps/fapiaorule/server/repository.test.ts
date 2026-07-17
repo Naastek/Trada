@@ -143,25 +143,6 @@ describe('Fapiao rule repository', () => {
     expect(effective.item_types).toContainEqual(expect.objectContaining({ key: '快递费-迁移关键词', default_category: '快递费', keywords: ['内部快递专用'] }))
   })
 
-  it('does not recreate a legacy suppression after the user restores its bundled item type', async () => {
-    directory = await mkdtemp(join(tmpdir(), 'fapiaorule-repository-'))
-    const sqlitePath = join(directory, 'rules.sqlite')
-    const db = new DatabaseSync(sqlitePath)
-    db.exec('create table custom_rule_categories (name text primary key, original_name text, form text not null, keywords_json text not null, required_attachments_json text not null, note text not null, updated_at text not null)')
-    db.prepare('insert into custom_rule_categories (name, original_name, form, keywords_json, required_attachments_json, note, updated_at) values (?, ?, ?, ?, ?, ?, ?)').run('快递费', '快递费', '费用报销', JSON.stringify(['内部快递专用']), '[]', '', '2026-07-13T00:00:00.000Z')
-    db.close()
-
-    repository = createRepository({ sqlitePath })
-    repository.resetItemTypeOverride('快递费', { authUserId: 'operator-1', displayName: 'Operator' })
-    repository.close(); repository = undefined
-
-    repository = createRepository({ sqlitePath })
-    expect(repository.effectiveItemTypes()).toContainEqual(expect.objectContaining({ key: '快递费', keywords: expect.arrayContaining(['快递服务']) }))
-    const ledger = new DatabaseSync(sqlitePath)
-    expect(ledger.prepare('select item_type_key from fapiaorule_item_type_suppression_backfills where item_type_key = ?').all('快递费')).toEqual([{ item_type_key: '快递费' }])
-    ledger.close()
-  })
-
   it('suppresses bundled item types during legacy imports before the next restart', async () => {
     directory = await mkdtemp(join(tmpdir(), 'fapiaorule-repository-'))
     repository = createRepository({ sqlitePath: join(directory, 'rules.sqlite') })

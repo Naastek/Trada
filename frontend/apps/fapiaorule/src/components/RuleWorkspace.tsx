@@ -1,9 +1,9 @@
-import { ChevronRight, GripVertical, Pencil, Plus, RotateCcw, Save, Search, Trash2 } from 'lucide-react'
+import { ChevronRight, GripVertical, Pencil, Plus, Save, Search, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { Button, TextAction } from '@trada/ui/controls'
 import { useConfirmDialog } from '@trada/ui/surfaces'
 import { EmptyState, ErrorState } from '@trada/ui/states'
-import { deleteItemType, resetItemTypeOverride, saveItemType, type ItemType, type RuleCategory } from '../api/client'
+import { deleteItemType, isRuleWritePartialFailure, saveItemType, type ItemType, type RuleCategory } from '../api/client'
 
 type Draft = {
   originalKey: string | null
@@ -38,13 +38,12 @@ function sameDraft(left: Draft | null, right: Draft | null) {
     && left?.note === right?.note
 }
 
-export function RuleWorkspace({ categories, itemTypes, onRefresh, onEditCategory, onDeleteCategory, onResetCategory, onDirtyChange, discardRequest = 0, focusRequest = null }: {
+export function RuleWorkspace({ categories, itemTypes, onRefresh, onEditCategory, onDeleteCategory, onDirtyChange, discardRequest = 0, focusRequest = null }: {
   categories: RuleCategory[]
   itemTypes: ItemType[]
   onRefresh: () => Promise<void>
   onEditCategory: (category: RuleCategory) => void
   onDeleteCategory: (category: RuleCategory) => void
-  onResetCategory: (category: RuleCategory) => void
   onDirtyChange?: (dirty: boolean) => void
   discardRequest?: number
   focusRequest?: RuleFocusRequest | null
@@ -191,7 +190,16 @@ export function RuleWorkspace({ categories, itemTypes, onRefresh, onEditCategory
       setSelectedCategoryName(draft.defaultCategory)
       setSelectedKey(draft.key)
       await onRefresh()
-    } catch (cause) { setError(errorMessage(cause, '保存开票项目失败')) }
+    } catch (cause) {
+      if (isRuleWritePartialFailure(cause)) {
+        setBaselineDraft(draft)
+        setPendingSelection({ key: draft.key, category: draft.defaultCategory, sourceItems: itemTypes })
+        setSelectedCategoryName(draft.defaultCategory)
+        setSelectedKey(draft.key)
+        await onRefresh()
+      }
+      setError(errorMessage(cause, '保存开票项目失败'))
+    }
     finally { setSaving(false) }
   }
 
@@ -199,36 +207,31 @@ export function RuleWorkspace({ categories, itemTypes, onRefresh, onEditCategory
     if (dirty && !(await confirmDiscardChanges())) return
     if (!(await confirm({
       title: '删除开票项目',
-      message: item.is_custom ? `确定删除“${item.key}”吗？此操作不可恢复。` : `确定删除制度规则“${item.key}”吗？删除后它将不再参与自动分类。`,
+      message: `确定删除“${item.key}”吗？删除后它将不再参与自动分类。`,
       confirmLabel: '删除',
     }))) return
     setError('')
     try { await deleteItemType(item.key); setPendingSelection(null); setSelectedKey(null); openDraft(null); await onRefresh() }
-    catch (cause) { setError(errorMessage(cause, '删除开票项目失败')) }
-  }
-
-  async function reset(item: ItemType) {
-    if (dirty && !(await confirmDiscardChanges())) return
-    setError('')
-    setPendingSelection({ key: item.key, category: item.default_category, sourceItems: itemTypes })
-    setSelectedKey(item.key)
-    openDraft(null)
-    try { await resetItemTypeOverride(item.key); await onRefresh() }
-    catch (cause) { setError(errorMessage(cause, '恢复开票项目失败')) }
+    catch (cause) {
+      if (isRuleWritePartialFailure(cause)) {
+        setPendingSelection(null); setSelectedKey(null); openDraft(null); await onRefresh()
+        setError('开票项目已删除并自动备份；待处理项目自动重算尚未完成，请稍后重试。')
+      } else setError(errorMessage(cause, '删除开票项目失败'))
+    }
   }
 
   return <><div className="rule-workspace">
     <aside className="rule-categories" aria-label="报销类目">
       <header><div><h2>分类文件夹</h2><span>{categories.length}</span></div></header>
       <label className="rule-search"><Search aria-hidden="true" size={15} /><input aria-label="搜索报销类目" placeholder="搜索类目" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
-      <div className="rule-category-list">{filteredCategories.map((category) => <button aria-label={category.name} className={category.name === selectedCategory?.name ? 'rule-category rule-category--active' : 'rule-category'} key={category.name} type="button" onClick={() => void selectCategory(category.name)}><span><strong title={category.name}>{category.name}</strong><small>{category.is_custom ? '自定义规则' : category.overridden ? '制度规则 · 已调整' : '制度规则'}</small></span><b>{itemTypes.filter((item) => item.default_category === category.name).length}</b><ChevronRight aria-hidden="true" size={15} /></button>)}</div>
+      <div className="rule-category-list">{filteredCategories.map((category) => <button aria-label={category.name} className={category.name === selectedCategory?.name ? 'rule-category rule-category--active' : 'rule-category'} key={category.name} type="button" onClick={() => void selectCategory(category.name)}><span><strong title={category.name}>{category.name}</strong></span><b>{itemTypes.filter((item) => item.default_category === category.name).length}</b><ChevronRight aria-hidden="true" size={15} /></button>)}</div>
     </aside>
 
     <section className="rule-canvas">
-      <header><div><p>默认归类规则</p><h2 title={selectedCategory?.name}>{selectedCategory?.name ?? '请选择类目'}</h2><span>{selectedCategory?.is_custom ? '文件夹名称会参与自动匹配，也可继续添加开票条目和关键词。' : '系统会把命中关键词的发票自动归入本类目。'}</span></div><div className="row-actions">{selectedCategory ? <TextAction icon={<Pencil size={14} />} onClick={() => onEditCategory(selectedCategory)}>编辑类目</TextAction> : null}{selectedCategory && !selectedCategory.is_custom && selectedCategory.overridden ? <TextAction aria-label="恢复制度默认" icon={<RotateCcw size={14} />} onClick={() => onResetCategory(selectedCategory)}>恢复制度默认</TextAction> : null}{selectedCategory?.is_custom ? <TextAction danger icon={<Trash2 size={14} />} onClick={() => onDeleteCategory(selectedCategory)}>删除类目</TextAction> : null}</div></header>
+      <header><div><p>默认归类规则</p><h2 title={selectedCategory?.name}>{selectedCategory?.name ?? '请选择类目'}</h2><span>系统会按当前保存的开票条目和关键词实时归类。</span></div><div className="row-actions">{selectedCategory ? <TextAction icon={<Pencil size={14} />} onClick={() => onEditCategory(selectedCategory)}>编辑类目</TextAction> : null}{selectedCategory?.is_custom ? <TextAction danger icon={<Trash2 size={14} />} onClick={() => onDeleteCategory(selectedCategory)}>删除类目</TextAction> : null}</div></header>
       <div className="rule-flow-label"><span>当发票包含以下开票条目或关键词</span><ChevronRight aria-hidden="true" size={15} /><strong>自动归入「{selectedCategory?.name ?? '-'}」</strong></div>
       {error ? <ErrorState message={error} action={<Button onClick={() => setError('')}>关闭</Button>} /> : null}
-      <div className="rule-item-grid">{categoryItems.map((item) => <article className={item.key === selectedItem?.key && draft?.originalKey ? 'rule-item-card rule-item-card--active' : 'rule-item-card'} key={item.key}><button aria-label={`查看开票条目 ${item.key}`} type="button" onClick={() => void selectItem(item)}><GripVertical aria-hidden="true" size={15} /><span><strong title={item.key}>{item.key}</strong><small title={item.keywords.join('、')}>{item.keywords.slice(0, 4).join('、') || '尚未配置关键词'}</small></span><em>{item.is_custom ? '自定义' : item.overridden ? '已调整' : '制度'}</em></button></article>)}{categoryItems.length === 0 ? <EmptyState message="本类目还没有开票条目，可直接新建。" /> : null}<button aria-label="新建开票条目" className="rule-item-create" type="button" onClick={() => void createItem()}><Plus aria-hidden="true" size={18} /><span>新建开票条目</span><small>补充项目名称和识别关键词</small></button></div>
+      <div className="rule-item-grid">{categoryItems.map((item) => <article className={item.key === selectedItem?.key && draft?.originalKey ? 'rule-item-card rule-item-card--active' : 'rule-item-card'} key={item.key}><button aria-label={`查看开票条目 ${item.key}`} type="button" onClick={() => void selectItem(item)}><GripVertical aria-hidden="true" size={15} /><span><strong title={item.key}>{item.key}</strong><small title={item.keywords.join('、')}>{item.keywords.slice(0, 4).join('、') || '尚未配置关键词'}</small></span></button></article>)}{categoryItems.length === 0 ? <EmptyState message="本类目还没有开票条目，可直接新建。" /> : null}<button aria-label="新建开票条目" className="rule-item-create" type="button" onClick={() => void createItem()}><Plus aria-hidden="true" size={18} /><span>新建开票条目</span><small>补充项目名称和识别关键词</small></button></div>
     </section>
 
     <aside className="rule-inspector" aria-label="规则详情">
@@ -239,7 +242,7 @@ export function RuleWorkspace({ categories, itemTypes, onRefresh, onEditCategory
         <label><span>识别关键词</span><textarea rows={8} placeholder="每行一个关键词" value={draft.keywords} onChange={(event) => { setDraft({ ...draft, keywords: event.target.value }); setSaveMessage('') }} /><small>支持换行、逗号或顿号分隔</small></label>
         <label className="rule-toggle"><input checked={draft.contextSensitive} type="checkbox" onChange={(event) => { setDraft({ ...draft, contextSensitive: event.target.checked }); setSaveMessage('') }} /><span><strong>根据业务用途调整分类</strong><small>例如同一张住宿发票，可根据“出差”或“客户接待”等用途调整归属</small></span></label>
         <label><span>备注</span><textarea rows={3} value={draft.note} onChange={(event) => { setDraft({ ...draft, note: event.target.value }); setSaveMessage('') }} /></label>
-        <div className="rule-inspector__actions"><Button disabled={saving || !dirty} icon={<Save size={14} />} variant="primary" onClick={() => void save()}>{saving ? '正在保存…' : '保存开票项目'}</Button>{selectedItem && draft.originalKey ? <Button aria-label="删除开票项目" icon={<Trash2 size={14} />} variant="danger" onClick={() => void remove(selectedItem)}>删除</Button> : null}{selectedItem && !selectedItem.is_custom && selectedItem.overridden ? <Button icon={<RotateCcw size={14} />} onClick={() => void reset(selectedItem)}>恢复默认</Button> : null}<span className={dirty ? 'rule-save-state rule-save-state--dirty' : 'rule-save-state'} role="status">{dirty ? '有未保存修改' : saveMessage || '没有待保存修改'}</span></div>
+        <div className="rule-inspector__actions"><Button disabled={saving || !dirty} icon={<Save size={14} />} variant="primary" onClick={() => void save()}>{saving ? '正在保存…' : '保存开票项目'}</Button>{selectedItem && draft.originalKey ? <Button aria-label="删除开票项目" icon={<Trash2 size={14} />} variant="danger" onClick={() => void remove(selectedItem)}>删除</Button> : null}<span className={dirty ? 'rule-save-state rule-save-state--dirty' : 'rule-save-state'} role="status">{dirty ? '有未保存修改' : saveMessage || '没有待保存修改'}</span></div>
       </div>}
     </aside>
   </div>{confirmDialog}</>

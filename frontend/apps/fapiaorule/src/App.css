@@ -62,6 +62,12 @@ tbody tr:hover { background: var(--color-surface-subtle); }
 .rule-transfer-sections strong { font-size: 13px; }
 .rule-transfer-sections span { color: var(--color-text-secondary); font-size: 12px; line-height: 1.5; }
 .rule-transfer-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.rule-backup-list { display: grid; max-height: 280px; overflow: auto; border: 1px solid var(--color-divider); border-radius: 8px; background: var(--color-surface); }
+.rule-backup-list > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border-bottom: 1px solid var(--color-divider); }
+.rule-backup-list > div:last-child { border-bottom: 0; }
+.rule-backup-list span { display: grid; min-width: 0; gap: 2px; }
+.rule-backup-list strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rule-backup-list small { color: var(--color-text-muted); font-size: 11px; }
 .result-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0; }
 .result-grid div { padding: 10px; border-right: 1px solid var(--color-divider); border-bottom: 1px solid var(--color-divider); }
 .result-grid div:nth-child(3n) { border-right: 0; }

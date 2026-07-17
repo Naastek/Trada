@@ -17,10 +17,10 @@ describe('AuditLog', () => {
     render(<AuditLog entries={entries} onOpenCategory={onOpenCategory} />)
     const table = within(screen.getByRole('table'))
 
-    expect(table.getByText('恢复分类默认')).toBeInTheDocument()
+    expect(table.getByText('更新规则分类')).toBeInTheDocument()
     expect(table.getByText('调整开票项目分类')).toBeInTheDocument()
-    expect(table.getByText('恢复开票项目默认')).toBeInTheDocument()
-    expect(table.getByText('导入自定义规则')).toBeInTheDocument()
+    expect(table.getByText('更新开票项目')).toBeInTheDocument()
+    expect(table.getAllByText('导入规则备份')).toHaveLength(2)
     expect(table.getByText('重新分类待处理项目')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '交通费' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '出租车' })).not.toBeInTheDocument()
@@ -40,6 +40,6 @@ describe('AuditLog', () => {
     fireEvent.change(screen.getByLabelText('筛选开始日期'), { target: { value: date } })
     fireEvent.change(screen.getByLabelText('筛选结束日期'), { target: { value: date } })
 
-    expect(within(screen.getByRole('table')).getByText('恢复制度默认规则分类：交通费')).toBeInTheDocument()
+    expect(within(screen.getByRole('table')).getByText('更新规则分类：交通费')).toBeInTheDocument()
   })
 })

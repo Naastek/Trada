@@ -5,7 +5,7 @@ import { Workbench } from './Workbench'
 import { applyReclassificationResponse, persistBatchItemReclassification } from './workbenchMove'
 import type { Batch, BatchItem, Exception } from '../api/client'
 
-const api = vi.hoisted(() => ({ batchItemFileUrl: vi.fn(() => '/preview.pdf'), createBatch: vi.fn(), deleteBatch: vi.fn(), deleteBatchItem: vi.fn(), downloadBatchExport: vi.fn(), fetchBatch: vi.fn(), fetchBatches: vi.fn(), recognizeMissingBatchItems: vi.fn(), reclassifyItem: vi.fn(), reclassifyItems: vi.fn(), reorderItems: vi.fn(), resolveException: vi.fn(), updateBatchItem: vi.fn(), uploadBatchItems: vi.fn() }))
+const api = vi.hoisted(() => ({ batchItemFileUrl: vi.fn(() => '/preview.pdf'), createBatch: vi.fn(), deleteBatch: vi.fn(), deleteBatchItem: vi.fn(), downloadBatchExport: vi.fn(), fetchBatch: vi.fn(), fetchBatches: vi.fn(), isRuleWritePartialFailure: vi.fn((value: unknown) => typeof value === 'object' && value !== null && 'status' in value && value.status === 503), recognizeMissingBatchItems: vi.fn(), reclassifyItem: vi.fn(), reclassifyItems: vi.fn(), reorderItems: vi.fn(), resolveException: vi.fn(), updateBatchItem: vi.fn(), uploadBatchItems: vi.fn() }))
 vi.mock('../api/client', () => api)
 
 const batch: Batch = { id: 'batch-1', owner_auth_user_id: 'user-1', title: '', status: 'open', pdf_corner_config: { top_left: 'sequence', top_right: 'reimbursement_person', bottom_left: 'category', bottom_right: 'amount' }, created_at: '2026-07-13T00:00:00.000Z', updated_at: '2026-07-13T00:00:00.000Z' }
@@ -767,6 +767,21 @@ describe('Workbench', () => {
     await waitFor(() => expect(api.resolveException).toHaveBeenCalledWith(batch.id, exception.id, { category: '交通费', applyAsDefault: true, itemTypeKey: '交通服务' }))
     expect(onRefresh).toHaveBeenCalledTimes(1)
     expect(screen.getByRole('button', { name: '同时导出 Excel 和 PDF' })).toBeDisabled()
+  })
+
+  it('refreshes the rule state and batch when a default rule is saved before reclassification fails', async () => {
+    api.resolveException.mockRejectedValue(Object.assign(new Error('规则已保存，但待确认项目自动重算失败；请稍后重试。'), { status: 503 }))
+    const onRefresh = vi.fn(async () => {})
+    renderLoaded(undefined, { onRefresh })
+    await uploadFile()
+    fireEvent.change(screen.getByLabelText(`处理异常 ${exceptionItem.original_filename}`), { target: { value: '交通费' } })
+    fireEvent.click(screen.getByLabelText('设为以后默认'))
+    fireEvent.click(screen.getByRole('button', { name: '解决异常' }))
+
+    await waitFor(() => expect(onRefresh).toHaveBeenCalledTimes(1))
+    expect(api.fetchBatch).toHaveBeenCalledWith(batch.id)
+    expect(await screen.findByText(/异常处理和规则调整已保存并自动备份/)).toBeInTheDocument()
+    expect(screen.queryByText('处理异常失败')).not.toBeInTheDocument()
   })
 
   it('lets the reviewer choose which item type receives a new default when several matched', async () => {

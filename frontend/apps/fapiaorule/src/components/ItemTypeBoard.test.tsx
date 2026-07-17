@@ -55,6 +55,20 @@ describe('ItemTypeBoard', () => {
     expect(itemTypeState.find((itemType) => itemType.key === '住宿')?.default_category).toBe('培训费')
   })
 
+  it('keeps a persisted move and refreshes when only automatic reclassification fails', async () => {
+    let itemTypeState = itemTypes
+    const onChange = (update: (current: ItemType[]) => ItemType[]) => { itemTypeState = update(itemTypeState) }
+    const onError = vi.fn()
+    const onRefresh = vi.fn().mockResolvedValue(undefined)
+    const partialFailure = Object.assign(new Error('规则已保存，但待确认项目自动重算失败；请稍后重试。'), { status: 503 })
+
+    await expect(persistItemTypeMove({ key: '住宿', previousDefaultCategory: '差旅费', defaultCategory: '接待费', onChange, onError, onSuccess: onRefresh, request: vi.fn().mockRejectedValue(partialFailure) })).resolves.toBe(true)
+
+    expect(itemTypeState.find((itemType) => itemType.key === '住宿')?.default_category).toBe('接待费')
+    expect(onRefresh).toHaveBeenCalledTimes(1)
+    expect(onError).toHaveBeenCalledWith(partialFailure.message)
+  })
+
   it('creates a new item type from a category column', async () => {
     const fetchMock = vi.fn(async () => response({ item_type: { key: '市内出行', default_category: '差旅费', keywords: ['网约车'], context_sensitive: false, note: '' } }))
     vi.stubGlobal('fetch', fetchMock)
@@ -145,8 +159,8 @@ describe('ItemTypeBoard', () => {
     render(<ItemTypeBoard categories={categories} itemTypes={itemTypes} onItemTypesChange={vi.fn()} onRefresh={onRefresh} />)
 
     fireEvent.click(within(screen.getByRole('region', { name: '接待费 默认分类' })).getByRole('button', { name: '删除' }))
-    expect(await screen.findByRole('heading', { name: '删除自定义开票项目' })).toBeInTheDocument()
-    fireEvent.click(within(screen.getByRole('dialog', { name: '删除自定义开票项目' })).getByRole('button', { name: '删除' }))
+    expect(await screen.findByRole('heading', { name: '删除开票项目' })).toBeInTheDocument()
+    fireEvent.click(within(screen.getByRole('dialog', { name: '删除开票项目' })).getByRole('button', { name: '删除' }))
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/rules/item-types/%E9%A4%90%E9%A5%AE'), expect.objectContaining({ method: 'DELETE' })))
     expect(onRefresh).toHaveBeenCalledTimes(1)

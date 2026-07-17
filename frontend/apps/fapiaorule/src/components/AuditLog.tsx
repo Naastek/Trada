@@ -6,12 +6,13 @@ import type { AuditEntry } from '../api/client'
 const ACTION_LABELS: Record<string, string> = {
   category_saved: '保存分类',
   category_deleted: '删除分类',
-  category_override_reset: '恢复分类默认',
+  category_override_reset: '更新规则分类',
   item_type_saved: '保存开票项目',
   item_type_moved: '调整开票项目分类',
   item_type_deleted: '删除开票项目',
-  item_type_override_reset: '恢复开票项目默认',
-  custom_rules_imported: '导入自定义规则',
+  item_type_override_reset: '更新开票项目',
+  custom_rules_imported: '导入规则备份',
+  rules_backup_imported: '导入规则备份',
   pending_items_reclassified: '重新分类待处理项目',
   pdf_export_settings_updated: '更新 PDF 导出设置',
 }
@@ -24,6 +25,13 @@ function formatTime(value: string) {
 
 function actionLabel(action: string) {
   return ACTION_LABELS[action] ?? action.replaceAll('_', ' ')
+}
+
+function displaySummary(entry: AuditEntry) {
+  if (entry.action === 'category_override_reset') return `更新规则分类：${entry.categoryName ?? '-'}`
+  if (entry.action === 'item_type_override_reset') return `更新开票项目：${entry.categoryName ?? '-'}`
+  if (entry.action === 'custom_rules_imported') return '导入规则备份'
+  return entry.summary
 }
 
 function localDateKey(value: string) {
@@ -50,7 +58,7 @@ export function AuditLog({ entries, onOpenCategory }: { entries: AuditEntry[]; o
       if (startDate && entryDate < startDate) return false
       if (endDate && entryDate > endDate) return false
       if (!normalizedQuery) return true
-      return [entry.summary, entry.categoryName ?? '', entry.who.displayName, entry.who.authUserId, actionLabel(entry.action)].some((value) => value.toLowerCase().includes(normalizedQuery))
+      return [displaySummary(entry), entry.categoryName ?? '', entry.who.displayName, entry.who.authUserId, actionLabel(entry.action)].some((value) => value.toLowerCase().includes(normalizedQuery))
     })
   }, [action, category, endDate, entries, query, startDate])
 
@@ -63,6 +71,6 @@ export function AuditLog({ entries, onOpenCategory }: { entries: AuditEntry[]; o
       <label><span>结束日期</span><input aria-label="筛选结束日期" type="date" value={endDate} onChange={(event) => setEndDate(event.target.value)} /></label>
       {(query || action || category || startDate || endDate) ? <Button onClick={() => { setQuery(''); setAction(''); setCategory(''); setStartDate(''); setEndDate('') }}>清除筛选</Button> : null}
     </div>
-    {filtered.length ? <div className="table-wrap"><table><thead><tr><th>时间</th><th>操作人</th><th>动作</th><th>分类或项目</th><th>摘要</th></tr></thead><tbody>{filtered.map((entry) => <tr key={entry.id}><td>{formatTime(entry.when)}</td><td>{entry.who.displayName || entry.who.authUserId}</td><td>{actionLabel(entry.action)}</td><td>{entry.categoryName && NAVIGABLE_CATEGORY_ACTIONS.has(entry.action) ? <button className="audit-category-link" type="button" onClick={() => onOpenCategory(entry.categoryName!)}>{entry.categoryName}</button> : entry.categoryName ?? '-'}</td><td title={entry.summary}>{entry.summary}</td></tr>)}</tbody></table></div> : <EmptyState message={entries.length ? '没有符合筛选条件的变更记录。' : '暂无变更记录。'} />}
+    {filtered.length ? <div className="table-wrap"><table><thead><tr><th>时间</th><th>操作人</th><th>动作</th><th>分类或项目</th><th>摘要</th></tr></thead><tbody>{filtered.map((entry) => <tr key={entry.id}><td>{formatTime(entry.when)}</td><td>{entry.who.displayName || entry.who.authUserId}</td><td>{actionLabel(entry.action)}</td><td>{entry.categoryName && NAVIGABLE_CATEGORY_ACTIONS.has(entry.action) ? <button className="audit-category-link" type="button" onClick={() => onOpenCategory(entry.categoryName!)}>{entry.categoryName}</button> : entry.categoryName ?? '-'}</td><td title={displaySummary(entry)}>{displaySummary(entry)}</td></tr>)}</tbody></table></div> : <EmptyState message={entries.length ? '没有符合筛选条件的变更记录。' : '暂无变更记录。'} />}
   </div>
 }

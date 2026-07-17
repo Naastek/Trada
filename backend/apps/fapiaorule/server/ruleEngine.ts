@@ -189,7 +189,7 @@ export function classify(text: string, filename: string, source: string, rules: 
     const folder = folderCandidates[0]!
     if (base.status === '已分类' && equivalentFolders.includes(folder)) return result(folder, '已分类', base.confidence, base.matched_keywords, [folder], `匹配用户创建的分类文件夹：${folder}`)
     if (base.status !== '已分类' && base.candidates.length === 0) return result(folder, '已分类', '中', [folder], [folder], `匹配用户创建的分类文件夹：${folder}`)
-    return result(REVIEW_DIR, '待确认', '低', sortedFolderNames([...base.matched_keywords, folder]), sortedFolderNames([...base.candidates, base.category, folder].filter((name) => !RESERVED_CATEGORY_NAMES.has(name))), '用户分类文件夹与制度规则结果不一致，需要人工确认')
+    return result(REVIEW_DIR, '待确认', '低', sortedFolderNames([...base.matched_keywords, folder]), sortedFolderNames([...base.candidates, base.category, folder].filter((name) => !RESERVED_CATEGORY_NAMES.has(name))), '分类文件夹与当前规则结果不一致，需要人工确认')
   }
   const resolverHits = rules.context_resolvers.map((resolver) => ({ category: resolver.category, keywords: resolver.keywords.filter((word) => classificationText.includes(word)) })).filter((resolver) => resolver.keywords.length)
   const keywordMatches = matchedKeywords(joined, rules.item_types.flatMap((itemType) => itemType.keywords))
