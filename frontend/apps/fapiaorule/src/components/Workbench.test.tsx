@@ -5,7 +5,7 @@ import { Workbench } from './Workbench'
 import { applyReclassificationResponse, persistBatchItemReclassification } from './workbenchMove'
 import type { Batch, BatchItem, Exception } from '../api/client'
 
-const api = vi.hoisted(() => ({ batchItemFileUrl: vi.fn(() => '/preview.pdf'), createBatch: vi.fn(), deleteBatch: vi.fn(), deleteBatchItem: vi.fn(), downloadBatchExport: vi.fn(), fetchBatch: vi.fn(), fetchBatches: vi.fn(), recognizeMissingBatchItems: vi.fn(), reclassifyItem: vi.fn(), reorderItems: vi.fn(), resolveException: vi.fn(), updateBatchItem: vi.fn(), uploadBatchItems: vi.fn() }))
+const api = vi.hoisted(() => ({ batchItemFileUrl: vi.fn(() => '/preview.pdf'), createBatch: vi.fn(), deleteBatch: vi.fn(), deleteBatchItem: vi.fn(), downloadBatchExport: vi.fn(), fetchBatch: vi.fn(), fetchBatches: vi.fn(), recognizeMissingBatchItems: vi.fn(), reclassifyItem: vi.fn(), reclassifyItems: vi.fn(), reorderItems: vi.fn(), resolveException: vi.fn(), updateBatchItem: vi.fn(), uploadBatchItems: vi.fn() }))
 vi.mock('../api/client', () => api)
 
 const batch: Batch = { id: 'batch-1', owner_auth_user_id: 'user-1', title: '', status: 'open', pdf_corner_config: { top_left: 'sequence', top_right: 'reimbursement_person', bottom_left: 'category', bottom_right: 'amount' }, created_at: '2026-07-13T00:00:00.000Z', updated_at: '2026-07-13T00:00:00.000Z' }
@@ -422,18 +422,18 @@ describe('Workbench', () => {
   })
 
   it('moves an invoice from the application context menu', async () => {
-    api.reclassifyItem.mockResolvedValue({ item: { ...autoItem, classification_category: '办公费', classification_status: 'confirmed' }, resolvedException: null })
+    api.reclassifyItems.mockResolvedValue({ batch, items: [{ ...autoItem, classification_category: '办公费', classification_status: 'confirmed' }], exceptions: [] })
     renderLoaded({ batch, items: [autoItem], exceptions: [] })
     await uploadFile()
 
     const card = within(screen.getByRole('region', { name: '交通费 分类' })).getByText(autoItem.original_filename).closest('article')!
     fireEvent.contextMenu(card, { clientX: 180, clientY: 220 })
-    const menu = screen.getByRole('menu', { name: `移动“${autoItem.original_filename}”到分类` })
+    const menu = screen.getByRole('menu', { name: `将“${autoItem.original_filename}”归入分类` })
     expect(within(menu).getByRole('menuitemradio', { name: /交通费.*当前/ })).toBeDisabled()
     fireEvent.click(within(menu).getByRole('menuitemradio', { name: '办公费' }))
 
-    await waitFor(() => expect(api.reclassifyItem).toHaveBeenCalledWith(batch.id, autoItem.id, '办公费'))
-    expect(screen.queryByRole('menu', { name: `移动“${autoItem.original_filename}”到分类` })).not.toBeInTheDocument()
+    await waitFor(() => expect(api.reclassifyItems).toHaveBeenCalledWith(batch.id, [autoItem.id], '办公费'))
+    expect(screen.queryByRole('menu', { name: `将“${autoItem.original_filename}”归入分类` })).not.toBeInTheDocument()
     await waitFor(() => expect(within(screen.getByRole('region', { name: '办公费 分类' })).getByText(autoItem.original_filename).closest('button')).toHaveFocus())
   })
 
@@ -444,7 +444,7 @@ describe('Workbench', () => {
     const cardButton = within(screen.getByRole('region', { name: '交通费 分类' })).getByText(autoItem.original_filename).closest('button')!
     cardButton.focus()
     fireEvent.keyDown(cardButton, { key: 'F10', shiftKey: true })
-    const menu = screen.getByRole('menu', { name: `移动“${autoItem.original_filename}”到分类` })
+    const menu = screen.getByRole('menu', { name: `将“${autoItem.original_filename}”归入分类` })
     const office = within(menu).getByRole('menuitemradio', { name: '办公费' })
     const delivery = within(menu).getByRole('menuitemradio', { name: '快递费' })
     expect(office).toHaveFocus()
@@ -454,8 +454,28 @@ describe('Workbench', () => {
     expect(office).toHaveFocus()
 
     fireEvent.keyDown(office, { key: 'Escape' })
-    expect(screen.queryByRole('menu', { name: `移动“${autoItem.original_filename}”到分类` })).not.toBeInTheDocument()
+    expect(screen.queryByRole('menu', { name: `将“${autoItem.original_filename}”归入分类` })).not.toBeInTheDocument()
     await waitFor(() => expect(cardButton).toHaveFocus())
+  })
+
+  it('bulk reclassifies pending, automatic, and already classified invoices from a right click', async () => {
+    const confirmedItem = { ...autoItem, id: 'item-confirmed', original_filename: '已分类发票.pdf', classification_category: '办公费', classification_status: 'confirmed' as const, sort_order: 2 }
+    const alreadyTargetedItem = { ...autoItem, id: 'item-targeted', original_filename: '已在快递费.pdf', classification_category: '快递费', classification_status: 'confirmed' as const, sort_order: 3 }
+    const nextItems = [autoItem, exceptionItem, confirmedItem].map((item) => ({ ...item, classification_category: '快递费', classification_status: 'confirmed' as const })).concat(alreadyTargetedItem)
+    api.reclassifyItems.mockResolvedValue({ batch, items: nextItems, exceptions: [{ ...exception, status: 'resolved', resolved_category: '快递费' }] })
+    renderLoaded({ batch, items: [autoItem, exceptionItem, confirmedItem, alreadyTargetedItem], exceptions: [exception] }, { categories: ['交通费', '办公费', '快递费'] })
+    await uploadFile()
+
+    for (const item of [autoItem, exceptionItem, confirmedItem, alreadyTargetedItem]) fireEvent.click(screen.getAllByRole('checkbox', { name: `选择发票：${item.original_filename}` })[0]!)
+    expect(screen.getByText('4 张已选')).toBeInTheDocument()
+    const queue = screen.getByRole('complementary', { name: '上传队列' })
+    fireEvent.contextMenu(within(queue).getByText(autoItem.original_filename).closest('.workbench-queue__row')!, { clientX: 240, clientY: 180 })
+    const menu = screen.getByRole('menu', { name: '将已选 4 张发票归入分类' })
+    fireEvent.click(within(menu).getByRole('menuitemradio', { name: '快递费' }))
+
+    await waitFor(() => expect(api.reclassifyItems).toHaveBeenCalledWith(batch.id, [autoItem.id, exceptionItem.id, confirmedItem.id], '快递费'))
+    expect(await screen.findByText('已将 3 张发票归入“快递费”。')).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: '待处理 分类' })).not.toBeInTheDocument()
   })
 
   it('renders a pointer-following overlay while a keyboard drag is active', async () => {

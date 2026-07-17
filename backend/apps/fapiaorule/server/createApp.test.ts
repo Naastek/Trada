@@ -491,6 +491,36 @@ describe('Fapiao API', () => {
     expect(reordered.body.items[0]).not.toHaveProperty('stored_path')
   })
 
+  it('bulk reclassifies automatic and pending invoices in one owned-batch transaction', async () => {
+    const api = request(app())
+    await api.put('/api/rules/item-types').send({ key: 'Bulk taxi item', default_category: '交通费', keywords: ['BULKTAXI'] }).expect(200)
+    const batchId = (await api.post('/api/batches').send({ title: '批量归类' }).expect(201)).body.batch.id as string
+    const uploaded = await api.post(`/api/batches/${batchId}/items`)
+      .attach('files', await pdf('BULKTAXI'), '交通发票.pdf')
+      .attach('files', await pdf(), '待确认发票.pdf')
+      .expect(201)
+    const itemIds = uploaded.body.items.map((item: { id: string }) => item.id)
+    expect(uploaded.body.items.map((item: { classification_status: string }) => item.classification_status).sort()).toEqual(['auto', 'exception'])
+
+    const response = await api.patch(`/api/batches/${batchId}/items/category`).send({ item_ids: itemIds, category: '快递费' }).expect(200)
+    expect(response.body.items).toEqual(expect.arrayContaining(itemIds.map((id: string) => expect.objectContaining({ id, classification_category: '快递费', classification_status: 'confirmed' }))))
+    expect(response.body.exceptions).toContainEqual(expect.objectContaining({ batch_item_id: expect.any(String), status: 'resolved', resolved_category: '快递费' }))
+    expect(response.body.items.every((item: Record<string, unknown>) => !('stored_path' in item))).toBe(true)
+    expect(repository.listAudit()).toContainEqual(expect.objectContaining({ action: 'batch_items_reclassified', categoryName: '快递费', summary: expect.stringContaining(`报销批次 ${batchId}`) }))
+    expect(repository.listAudit()).toContainEqual(expect.objectContaining({ summary: expect.stringContaining(itemIds[0]) }))
+
+    const alreadyConfirmedId = itemIds[0] as string
+    const db = new DatabaseSync(join(directory, 'rules.sqlite'))
+    db.prepare('update fapiaorule_batch_items set information_confirmed = 1 where id = ?').run(alreadyConfirmedId)
+    db.close()
+    const noOp = await api.patch(`/api/batches/${batchId}/items/category`).send({ item_ids: [alreadyConfirmedId], category: '快递费' }).expect(200)
+    expect(noOp.body.items).toContainEqual(expect.objectContaining({ id: alreadyConfirmedId, classification_category: '快递费', information_confirmed: true }))
+
+    await api.patch(`/api/batches/${batchId}/items/category`).send({ item_ids: [itemIds[0], 'not-in-this-batch'], category: '交通费' }).expect(404)
+    const unchanged = await api.get(`/api/batches/${batchId}`).expect(200)
+    expect(unchanged.body.items).toEqual(expect.arrayContaining(itemIds.map((id: string) => expect.objectContaining({ id, classification_category: '快递费' }))))
+  })
+
   it('resets a built-in override to its bundled rule and audits the reset', async () => {
     const api = request(app())
     const bundled = (await api.get('/api/rules/state').expect(200)).body.categories.find(

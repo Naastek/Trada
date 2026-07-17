@@ -505,6 +505,10 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     const payload = isPlainObject(request.body) ? request.body : {}
     response.json({ items: repository.reorderBatchItems(stringParam(request, 'id'), payload.order, actor) })
   })
+  app.patch('/api/batches/:id/items/category', (request, response) => {
+    const actor = requireActor(request as AuthenticatedRequest)
+    response.json(repository.reclassifyBatchItems(stringParam(request, 'id'), request.body, actor))
+  })
   app.patch('/api/batches/:id/items/:itemId', (request, response) => {
     const actor = requireActor(request as AuthenticatedRequest)
     response.json(repository.updateBatchItem(stringParam(request, 'id'), stringParam(request, 'itemId'), request.body, actor))
