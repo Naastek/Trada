@@ -458,6 +458,29 @@ describe('Workbench', () => {
     await waitFor(() => expect(cardButton).toHaveFocus())
   })
 
+  it('cancels all selected invoices across pending and classified sections', async () => {
+    const confirmedItem = { ...autoItem, id: 'item-confirmed', original_filename: '已分类发票.pdf', classification_category: '办公费', classification_status: 'confirmed' as const, sort_order: 2 }
+    renderLoaded({ batch, items: [autoItem, exceptionItem, confirmedItem], exceptions: [exception] })
+    await uploadFile()
+
+    const cancelAll = screen.getByRole('button', { name: '取消全选' })
+    expect(cancelAll).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: '全选发票' }))
+
+    expect(screen.getByText('3 张已选')).toBeInTheDocument()
+    for (const item of [autoItem, exceptionItem, confirmedItem]) {
+      expect(screen.getAllByRole('checkbox', { name: `选择发票：${item.original_filename}` })[0]).toBeChecked()
+    }
+
+    fireEvent.click(cancelAll)
+
+    expect(screen.queryByText('3 张已选')).not.toBeInTheDocument()
+    for (const item of [autoItem, exceptionItem, confirmedItem]) {
+      expect(screen.getAllByRole('checkbox', { name: `选择发票：${item.original_filename}` })[0]).not.toBeChecked()
+    }
+    expect(cancelAll).toBeDisabled()
+  })
+
   it('bulk reclassifies pending, automatic, and already classified invoices from a right click', async () => {
     const confirmedItem = { ...autoItem, id: 'item-confirmed', original_filename: '已分类发票.pdf', classification_category: '办公费', classification_status: 'confirmed' as const, sort_order: 2 }
     const alreadyTargetedItem = { ...autoItem, id: 'item-targeted', original_filename: '已在快递费.pdf', classification_category: '快递费', classification_status: 'confirmed' as const, sort_order: 3 }
