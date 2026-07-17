@@ -68,6 +68,30 @@ describe('Fapiao API', () => {
     expect(extractInvoiceAmountCents('没有金额字段')).toBeNull()
   })
 
+  it('recognizes totals when electronic invoice PDFs emit both labels before their values', () => {
+    const extractedInPdfObjectOrder = [
+      '价税合计（大写）',
+      '（小写）',
+      '备注 开票人：',
+      '26442000006351521206',
+      '¥548.90 ¥32.93',
+      '伍佰捌拾壹圆捌角叁分',
+      '¥581.83',
+      '丁宁',
+    ].join('\n')
+
+    expect(extractInvoiceAmountCents(extractedInPdfObjectOrder)).toBe(58183)
+    expect(extractInvoiceAmountCents(extractedInPdfObjectOrder.replace('¥581.83', '¥581.84'))).toBeNull()
+    expect(extractInvoiceAmountCents('价税合计（大写）（小写） 66.73¥513.27¥66.73¥580.00 伍佰捌拾圆整')).toBe(58000)
+    expect(extractInvoiceAmountCents('价税合计（大写）（小写） 846.93¥ 捌佰肆拾陆圆玖角叁分 838.54¥')).toBe(84693)
+  })
+
+  it('cross-checks a legacy tax PDF whose text layer omits the total labels', () => {
+    const legacyTaxPdfText = 'https://shenzhen.chinatax.gov.cn/ 144032609110 12781947 *生产生活服务*餐费 ¥417.92 ¥25.08 ¥443.00 肆佰肆拾叁圆整'
+    expect(extractInvoiceAmountCents(legacyTaxPdfText)).toBe(44300)
+    expect(extractInvoiceAmountCents(legacyTaxPdfText.replace('chinatax.gov.cn', 'example.com'))).toBeNull()
+  })
+
   it('extracts a stable invoice identity from clean and spaced OCR text', () => {
     expect(extractInvoiceIdentity('发票代码：131002261015\n发票号码：14922234')).toBe('131002261015:14922234')
     expect(extractInvoiceIdentity('发祭代矾 _“13100 2261015\n发票号码 : 1492 2 234')).toBe('131002261015:14922234')

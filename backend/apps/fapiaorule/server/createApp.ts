@@ -32,6 +32,7 @@ const sharedAuditActions = new Set([
   'item_type_override_reset',
   'custom_rules_imported',
   'pending_items_reclassified',
+  'pending_amounts_recognized',
   'pdf_export_settings_updated',
 ])
 
@@ -162,11 +163,27 @@ function parseFinancialAmountCents(text: string) {
   const fen = remainder.match(/([零〇壹一贰貳二叁參三肆四伍五陆陸六柒七捌八玖九])分/u)
   return integer * 100 + (jiao ? FINANCIAL_DIGITS[jiao[1]!]! * 10 : 0) + (fen ? FINANCIAL_DIGITS[fen[1]!]! : 0)
 }
+function recognizeCrossCheckedCurrencyAmount(text: string): InvoiceAmountRecognition {
+  const uppercaseAmountPattern = /([零〇壹一贰貳二叁參三肆四伍五陆陸六柒七捌八玖九拾十佰百仟千万萬亿億]+[元圆圓](?:[零〇壹一贰貳二叁參三肆四伍五陆陸六柒七捌八玖九]*(?:角|分)|整|正)*)/gu
+  const lowercaseCandidates = [
+    ...text.matchAll(/[¥￥](\d+(?:\.\d{1,2})?)/gu),
+    ...text.matchAll(/(\d+(?:\.\d{1,2})?)[¥￥]/gu),
+  ]
+    .map((candidate) => Number(candidate[1]))
+    .filter((value) => Number.isFinite(value) && value >= 0 && value <= 100_000_000)
+    .map((value) => Math.round(value * 100))
+  const uppercaseCandidates = [...text.matchAll(uppercaseAmountPattern)]
+    .map((match) => parseFinancialAmountCents(match[1]!))
+    .filter((value): value is number => value !== null)
+  const verifiedCandidates = [...new Set(uppercaseCandidates.filter((value) => lowercaseCandidates.includes(value)))]
+  if (verifiedCandidates.length === 1) return { amountCents: verifiedCandidates[0]!, status: 'verified' }
+  return { amountCents: null, status: uppercaseCandidates.length > 0 && lowercaseCandidates.length > 0 ? 'mismatch' : 'missing' }
+}
 export function recognizeInvoiceAmount(text: string): InvoiceAmountRecognition {
   const normalized = text.normalize('NFKC').replace(/[，,]/gu, '').replace(/\s+/gu, '')
   const totalIndex = normalized.indexOf('价税合计')
-  if (totalIndex < 0) return { amountCents: null, status: 'missing' }
-  const totalLine = normalized.slice(totalIndex, totalIndex + 220)
+  if (totalIndex < 0) return normalized.includes('chinatax.gov.cn/') ? recognizeCrossCheckedCurrencyAmount(normalized) : { amountCents: null, status: 'missing' }
+  const totalLine = normalized.slice(totalIndex, totalIndex + 600)
   const uppercaseLabel = totalLine.indexOf('大写')
   const lowercaseLabel = totalLine.indexOf('小写', Math.max(uppercaseLabel + 2, 0))
   if (uppercaseLabel < 0 || lowercaseLabel < 0 || lowercaseLabel <= uppercaseLabel) return { amountCents: null, status: 'missing' }
@@ -174,9 +191,17 @@ export function recognizeInvoiceAmount(text: string): InvoiceAmountRecognition {
   const uppercaseCents = parseFinancialAmountCents(uppercaseText)
   const lowercaseMatch = totalLine.slice(lowercaseLabel + 2).match(/[¥￥]?(\d+(?:\.\d{1,2})?)/u)
   const lowercaseValue = lowercaseMatch ? Number(lowercaseMatch[1]) : Number.NaN
-  if (uppercaseCents === null || !Number.isFinite(lowercaseValue) || lowercaseValue < 0 || lowercaseValue > 100_000_000) return { amountCents: null, status: 'missing' }
-  const lowercaseCents = Math.round(lowercaseValue * 100)
-  return uppercaseCents === lowercaseCents ? { amountCents: lowercaseCents, status: 'verified' } : { amountCents: null, status: 'mismatch' }
+  if (uppercaseCents !== null && Number.isFinite(lowercaseValue) && lowercaseValue >= 0 && lowercaseValue <= 100_000_000) {
+    const lowercaseCents = Math.round(lowercaseValue * 100)
+    return uppercaseCents === lowercaseCents ? { amountCents: lowercaseCents, status: 'verified' } : { amountCents: null, status: 'mismatch' }
+  }
+
+  // Some electronic invoices expose both labels first, then emit the visible
+  // values later in PDF object order. The currency value can appear before or
+  // after its uppercase counterpart, so compare only currency-marked candidates
+  // against complete financial-uppercase amounts from the same total region.
+  const valuesAfterLabels = totalLine.slice(lowercaseLabel + 2)
+  return recognizeCrossCheckedCurrencyAmount(valuesAfterLabels)
 }
 export function extractInvoiceAmountCents(text: string): number | null { return recognizeInvoiceAmount(text).amountCents }
 export function extractInvoiceIdentity(text: string): string | null {

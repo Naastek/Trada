@@ -308,4 +308,29 @@ describe('Fapiao rule repository', () => {
       summary: '服务启动后自动重新分类 1 个待确认项目',
     })
   })
+
+  it('backfills newly recognizable amounts in draft batches without overwriting manual amounts', async () => {
+    directory = await mkdtemp(join(tmpdir(), 'fapiaorule-repository-'))
+    repository = createRepository({ sqlitePath: join(directory, 'rules.sqlite') })
+    const actor = { authUserId: 'operator-1', displayName: 'Operator' }
+    const batch = repository.createBatch('金额重算', actor)
+    const item = (id: string) => ({
+      id, kind: 'invoice' as const, originalFilename: '数电票.pdf', storedPath: `/tmp/${id}.pdf`, storedSizeBytes: 1,
+      mediaType: 'application/pdf' as const, recognitionMethod: 'pdf_text' as const, contentSha256: id, invoiceIdentity: null,
+      extractedText: '价税合计（大写）（小写） 伍佰捌拾壹圆捌角叁分 ¥581.83', extractedTextExcerpt: '价税合计',
+      classificationCategory: '差旅费', classificationStatus: 'auto' as const, reimbursementPerson: actor.displayName,
+    })
+    repository.addBatchItems(batch.id, actor.authUserId, [item('amount-backfill-item'), item('second-item')], actor)
+    const db = new DatabaseSync(join(directory, 'rules.sqlite'))
+    db.prepare("update fapiaorule_batch_items set amount_cents = 8888, amount_verification_status = 'manual' where id = ?").run('amount-backfill-item')
+    db.close()
+
+    const system = { authUserId: 'fapiaorule-system', displayName: 'Fapiao System' }
+    expect(repository.recalculateOpenBatchAmounts(() => ({ amountCents: 58183, status: 'verified' }), system)).toBe(1)
+    expect(repository.getBatchDetail(batch.id, actor.authUserId)?.items).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: 'amount-backfill-item', amount_cents: 8888, amount_verification_status: 'manual' }),
+      expect.objectContaining({ id: 'second-item', amount_cents: 58183, amount_verification_status: 'verified' }),
+    ]))
+    expect(repository.listAudit().find((entry) => entry.action === 'pending_amounts_recognized')).toMatchObject({ actorAuthUserId: 'fapiaorule-system', summary: '服务启动后自动补齐 1 张电子发票金额' })
+  })
 })

@@ -35,6 +35,7 @@ export interface UploadBatchItem { id: string; kind: 'invoice' | 'itinerary'; or
 export interface Repository {
   close(): void; checkHealth(): void; checkMutableBatch(batchId: string, ownerAuthUserId: string): void; customCategories(): CustomCategory[]; itemTypes(): CustomItemType[]; effectiveRules(): RuleSet; effectiveItemTypes(): RuleSet['item_types']; saveCategory(input: unknown, actor: AuditActor): CustomCategory; deleteCategory(name: string, actor: AuditActor): void; resetBuiltInOverride(name: string, actor: AuditActor): void; replaceCustomRules(input: unknown, actor: AuditActor): { categories: CustomCategory[]; item_types: CustomItemType[] }; saveItemType(input: unknown, actor: AuditActor): CustomItemType; moveItemTypeCategory(key: string, defaultCategory: string, actor: AuditActor): CustomItemType; deleteItemType(key: string, actor: AuditActor): void; resetItemTypeOverride(key: string, actor: AuditActor): void; listAudit(actions?: ReadonlySet<string>): AuditEntry[]
   reclassifyOpenInvoiceExceptions(actor: AuditActor, trigger?: 'rule-change' | 'startup'): number
+  recalculateOpenBatchAmounts(recognize: (text: string) => { amountCents: number | null; status: Exclude<AmountVerificationStatus, 'manual'> }, actor: AuditActor): number
   getPdfExportSettings(): PdfExportSettings; updatePdfExportSettings(input: unknown, actor: AuditActor): PdfExportSettings
   refreshBatchItemRecognition(batchId: string, itemId: string, input: { recognitionMethod: RecognitionMethod; extractedText: string; amountCents: number | null; amountVerificationStatus: Exclude<AmountVerificationStatus, 'manual'> }, actor: AuditActor): void
   createBatch(title: unknown, actor: AuditActor): Batch; updateBatchPdfCorners(batchId: string, input: unknown, actor: AuditActor): Batch; listBatches(ownerAuthUserId: string): BatchSummary[]; getBatch(id: string, ownerAuthUserId: string): Batch | undefined; getBatchDetail(id: string, ownerAuthUserId: string): { batch: Batch; items: BatchItem[]; exceptions: BatchException[] } | undefined; getBatchExportDetail(id: string, ownerAuthUserId: string): { batch: Batch; items: BatchItemForExport[]; exceptions: BatchException[] } | undefined; beginBatchExport(batchId: string, ownerAuthUserId: string): { batch: Batch; items: BatchItemForExport[]; exceptions: BatchException[] }; releaseBatchExport(batchId: string, ownerAuthUserId: string): void; beginBatchDeletion(batchId: string, actor: AuditActor): BatchDeletion; deleteMarkedBatch(batchId: string, actor: AuditActor): void; deleteBatch(batchId: string, actor: AuditActor): { storedPaths: string[] }; beginBatchItemDeletion(batchId: string, itemId: string, actor: AuditActor): BatchItemDeletion; deleteMarkedBatchItem(batchId: string, itemId: string, actor: AuditActor): void; addBatchItems(batchId: string, ownerAuthUserId: string, items: UploadBatchItem[], actor: AuditActor): { items: BatchItem[]; exceptions: BatchException[] }; updateBatchItem(batchId: string, itemId: string, input: unknown, actor: AuditActor): { item: BatchItem; resolvedException: BatchException | null }; reclassifyBatchItems(batchId: string, input: unknown, actor: AuditActor): { batch: Batch; items: BatchItem[]; exceptions: BatchException[] }; reorderBatchItems(batchId: string, order: unknown, actor: AuditActor): BatchItem[]; resolveBatchException(batchId: string, exceptionId: string, input: unknown, actor: AuditActor): { item: BatchItem; exception: BatchException }; recordBatchExport(batchId: string, ownerAuthUserId: string, type: 'xlsx' | 'pdf', actor: AuditActor): void
@@ -997,6 +998,29 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
         db.exec('commit')
       } catch (error) { db.exec('rollback'); throw error }
       return reclassified
+    },
+    recalculateOpenBatchAmounts(recognize, actor) {
+      let recognized = 0
+      db.exec('begin immediate')
+      try {
+        const items = db.prepare(`
+          select i.id, i.batch_id, i.extracted_text from fapiaorule_batch_items i
+          join fapiaorule_batches b on b.id = i.batch_id
+          where i.kind = 'invoice' and i.recognition_method = 'pdf_text' and b.status = 'draft' and i.amount_cents is null
+            and i.amount_verification_status in ('missing', 'mismatch') and length(i.extracted_text) > 0
+        `).all() as Array<{ id: string; batch_id: string; extracted_text: string }>
+        const updateItem = db.prepare("update fapiaorule_batch_items set amount_cents = ?, amount_verification_status = 'verified', updated_at = ? where id = ? and amount_cents is null and amount_verification_status in ('missing', 'mismatch')")
+        const touchedBatches = new Set<string>()
+        for (const item of items) {
+          const result = recognize(item.extracted_text)
+          if (result.status !== 'verified' || result.amountCents === null) continue
+          if (updateItem.run(result.amountCents, now(), item.id).changes) { recognized += 1; touchedBatches.add(item.batch_id) }
+        }
+        for (const batchId of touchedBatches) db.prepare('update fapiaorule_batches set updated_at = ? where id = ?').run(now(), batchId)
+        if (recognized) writeAudit(actor, 'pending_amounts_recognized', null, `服务启动后自动补齐 ${recognized} 张电子发票金额`)
+        db.exec('commit')
+      } catch (error) { db.exec('rollback'); throw error }
+      return recognized
     },
     listAudit(actions) {
       const query = actions?.size

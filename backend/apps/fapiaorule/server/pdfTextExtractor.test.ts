@@ -54,6 +54,22 @@ describe('PDF text extraction', () => {
     expect(hasUsablePdfText(`${headerOnly}\n*餐饮服务*餐费 662.26 ￥702.00`)).toBe(true)
   })
 
+  it('rejects toll-invoice headers when only buyer and seller identifiers were extracted', () => {
+    const headerOnly = [
+      '电子发票（普通发票） 发票号码：',
+      '开票日期：',
+      '购买方 统一社会信用代码/纳税人识别号：',
+      '销售方 统一社会信用代码/纳税人识别号：',
+      '项目名称 车牌号 车辆类型 通行日期起 通行日期止 金额 税率/征收率 税额',
+      '合计',
+      '价税合计（大写）（小写）',
+      '91310112MACXFTQ993 91150104328966618J',
+      '伍拾陆圆整',
+    ].join('\n')
+
+    expect(hasUsablePdfText(headerOnly)).toBe(false)
+  })
+
   it('recovers direct UTF-16BE item text from a PDF overlay stream', async () => {
     const overlayText = '*餐饮服务*餐费 662.26 ￥702.00'
     await expect(extractDirectUnicodeOverlayText(await directOverlayPdf(overlayText)))

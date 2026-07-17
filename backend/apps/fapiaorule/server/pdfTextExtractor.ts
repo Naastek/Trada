@@ -36,7 +36,7 @@ function meaningfulCharacterCount(text: string) {
 function hasInvoiceItemDetail(text: string) {
   if (/\*[^*\r\n]{2,}\*/u.test(text)) return true
   const lines = text.split(/\r?\n/u)
-  const headerNoise = /(?:项目名称|规\s*格\s*型\s*号|单\s*位|数\s*量|单\s*价|金\s*额|税\s*率|征收率|税\s*额)/gu
+  const headerNoise = /(?:项目名称|规\s*格\s*型\s*号|车\s*牌\s*号|车\s*辆\s*类\s*型|通\s*行\s*日\s*期\s*[起止]|单\s*位|数\s*量|单\s*价|金\s*额|税\s*率|征收率|税\s*额)/gu
   const stop = /(?:发票号码|开票日期|购买方|销售方|统一社会信用代码|合\s*计|价税合计)/u
   for (let index = 0; index < lines.length; index += 1) {
     const headerAt = lines[index]!.indexOf('项目名称')
