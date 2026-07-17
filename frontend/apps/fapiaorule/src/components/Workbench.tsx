@@ -1,11 +1,11 @@
 import { DndContext, DragOverlay, KeyboardSensor, PointerSensor, closestCenter, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from '@dnd-kit/core'
-import { AlertTriangle, ArrowDown, ArrowUp, Check, CheckCircle2, Download, FilePlus2, FolderInput, GripVertical, Link, RotateCw, Settings2, Trash2, Upload, X, ZoomIn } from 'lucide-react'
+import { AlertTriangle, ArrowDown, ArrowUp, Check, CheckCircle2, Download, FilePlus2, FolderInput, GripVertical, Link, RotateCw, Trash2, Upload, X, ZoomIn } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type SetStateAction } from 'react'
 import { createPortal } from 'react-dom'
 import { Button, IconButton, TextAction } from '@trada/ui/controls'
 import { Modal, useConfirmDialog } from '@trada/ui/surfaces'
 import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
-import { batchItemFileUrl, createBatch, deleteBatch, deleteBatchItem, downloadBatchExport, fetchBatch, fetchBatches, fetchPdfExportSettings, recognizeMissingBatchItems, reorderItems, resolveException, savePdfExportSettings, updateBatchItem, uploadBatchItems, type BatchItem, type BatchSummary, type Exception, type PdfCornerSeparator, type PdfExportField, type PdfExportSettings } from '../api/client'
+import { batchItemFileUrl, createBatch, deleteBatch, deleteBatchItem, downloadBatchExport, fetchBatch, fetchBatches, recognizeMissingBatchItems, reorderItems, resolveException, updateBatchItem, uploadBatchItems, type BatchItem, type BatchSummary, type Exception } from '../api/client'
 import { applyReclassificationResponse, persistBatchItemReclassification, type WorkbenchBatchPayload } from './workbenchMove'
 
 type BatchPayload = WorkbenchBatchPayload
@@ -28,6 +28,7 @@ function uploadResultMessage(added: number, excluded: number) {
 function withSortOrder(items: BatchItem[], order: string[]) { const rank = new Map(order.map((id, index) => [id, index])); return items.map((item) => rank.has(item.id) ? { ...item, sort_order: rank.get(item.id)! } : item) }
 function mergeById<T extends { id: string }>(current: T[], additions: T[]) { const added = new Map(additions.map((entry) => [entry.id, entry])); return [...current.map((entry) => added.get(entry.id) ?? entry), ...additions.filter((entry) => !current.some((currentEntry) => currentEntry.id === entry.id))] }
 function isSelectableCategory(category: string) { return !RESERVED_WORKBENCH_CATEGORY_NAMES.has(category) }
+function isImageItem(item: BatchItem) { return item.media_type?.startsWith('image/') === true }
 const EMPTY_ITEMS: BatchItem[] = []
 const noop = () => {}
 const noRefresh = async () => {}
@@ -39,23 +40,6 @@ function formatAmount(cents?: number | null) { return cents == null ? '待补充
 function totalAmount(items: BatchItem[]) { return visibleItems(items).reduce((total, item) => total + (item.amount_cents ?? 0), 0) }
 type DetailDraft = { category: string; amount: string; note: string }
 const EMPTY_DETAIL_DRAFT: DetailDraft = { category: '', amount: '', note: '' }
-const DEFAULT_PDF_SETTINGS: PdfExportSettings = {
-  top_left: { fields: ['sequence'], separator: '/' },
-  top_right: { fields: ['filename'], separator: '/' },
-  bottom_left: { fields: ['category'], separator: '/' },
-  bottom_right: { fields: ['amount'], separator: '/' },
-}
-const PDF_CORNERS = [['top_left', '左上角'], ['top_right', '右上角'], ['bottom_left', '左下角'], ['bottom_right', '右下角']] as const
-const PDF_CORNER_OPTIONS: Array<{ value: PdfExportField; label: string }> = [
-  { value: 'sequence', label: '序号' },
-  { value: 'reimbursement_date', label: '报销日期' },
-  { value: 'category', label: '报销类目' },
-  { value: 'amount', label: '金额' },
-  { value: 'filename', label: '文件名' },
-  { value: 'note', label: '备注' },
-]
-function fieldLabel(field: PdfExportField) { return PDF_CORNER_OPTIONS.find((option) => option.value === field)?.label ?? field }
-function samePdfSettings(left: PdfExportSettings, right: PdfExportSettings) { return JSON.stringify(left) === JSON.stringify(right) }
 function detailDraftFor(item: BatchItem): DetailDraft {
   return { category: item.classification_status === 'exception' ? '' : item.classification_category ?? '', amount: item.amount_cents == null ? '' : (item.amount_cents / 100).toFixed(2), note: item.note || '' }
 }
@@ -163,12 +147,6 @@ export function Workbench({ categories, activeBatchId = null, onActiveBatchChang
   const [detailDraft, setDetailDraft] = useState<DetailDraft>(EMPTY_DETAIL_DRAFT)
   const [detailBaseline, setDetailBaseline] = useState<DetailDraft>(EMPTY_DETAIL_DRAFT)
   const [savingDetail, setSavingDetail] = useState(false)
-  const [cornerDraft, setCornerDraft] = useState<PdfExportSettings>(DEFAULT_PDF_SETTINGS)
-  const [cornerBaseline, setCornerBaseline] = useState<PdfExportSettings>(DEFAULT_PDF_SETTINGS)
-  const [canManagePdfExport, setCanManagePdfExport] = useState(false)
-  const [pdfSettingsLoading, setPdfSettingsLoading] = useState(true)
-  const [pdfSettingsError, setPdfSettingsError] = useState('')
-  const [savingCorners, setSavingCorners] = useState(false)
   const refreshSequence = useRef(0)
   const activeBatchIdRef = useRef(activeBatchId)
   const { confirm, confirmDialog } = useConfirmDialog()
@@ -195,7 +173,6 @@ export function Workbench({ categories, activeBatchId = null, onActiveBatchChang
   const batchMutationsBlocked = Boolean(data) && (!batchAuthoritative || loading || hasPersistedDeletion || downloading !== null || movingCurrentBatch)
   const selectedItemDeleting = selectedItem?.classification_status === 'deleting'
   const detailDirty = Boolean(selectedItem && !sameDetailDraft(detailDraft, detailBaseline))
-  const pdfSettingsDirty = canManagePdfExport && !samePdfSettings(cornerDraft, cornerBaseline)
   const exportBlocked = batchMutationsBlocked || uploading || reordering || Boolean(resolvingId) || Boolean(deletingItemId) || pendingItems.length > 0 || openExceptions.length > 0 || unconfirmedItems.length > 0 || missingAmountItems.length > 0 || downloading !== null || exportItems.length === 0
 
   function setItems(update: SetStateAction<BatchItem[]>) { setData((current) => current ? { ...current, items: typeof update === 'function' ? update(current.items) : update } : current) }
@@ -221,8 +198,8 @@ export function Workbench({ categories, activeBatchId = null, onActiveBatchChang
     setDetailBaseline(draft)
   }, [batchAuthoritative, detailDirty, exportItems, selectedItemId])
   useEffect(() => {
-    onDirtyChange?.(detailDirty || pdfSettingsDirty)
-  }, [detailDirty, onDirtyChange, pdfSettingsDirty])
+    onDirtyChange?.(detailDirty)
+  }, [detailDirty, onDirtyChange])
   function discardDirtyDetailBefore(action: () => void) {
     if (!detailDirty) {
       action()
@@ -258,17 +235,6 @@ export function Workbench({ categories, activeBatchId = null, onActiveBatchChang
     catch (cause) { setBatches([]); setBatchesError(errorMessage(cause, '已有批次加载失败')) }
     finally { setBatchesLoading(false); setBatchesLoaded(true) }
   }, [])
-  const loadPdfSettings = useCallback(async () => {
-    setPdfSettingsLoading(true); setPdfSettingsError('')
-    try {
-      const response = await fetchPdfExportSettings()
-      const config = response?.config?.top_left ? response.config : DEFAULT_PDF_SETTINGS
-      setCornerDraft(config)
-      setCornerBaseline(config)
-      setCanManagePdfExport(response?.can_manage === true)
-    } catch (cause) { setPdfSettingsError(errorMessage(cause, '导出设置加载失败')) }
-    finally { setPdfSettingsLoading(false) }
-  }, [])
   const refreshBatch = useCallback(async (batchId: string) => {
     const sequence = ++refreshSequence.current
     setLoading(true); setAuthoritativeFetchFailed(false); setError('')
@@ -289,7 +255,6 @@ export function Workbench({ categories, activeBatchId = null, onActiveBatchChang
   }, [])
   useEffect(() => { activeBatchIdRef.current = activeBatchId }, [activeBatchId])
   useEffect(() => { void loadBatches() }, [loadBatches])
-  useEffect(() => { void loadPdfSettings() }, [loadPdfSettings])
   useEffect(() => {
     if (!batchesLoaded) return
     if (!activeBatchId) return
@@ -354,24 +319,6 @@ export function Workbench({ categories, activeBatchId = null, onActiveBatchChang
       }
     } catch (cause) { setError(errorMessage(cause, '保存发票信息失败')) }
     finally { setSavingDetail(false) }
-  }
-  async function saveCorners() {
-    if (!canManagePdfExport || savingCorners || !pdfSettingsDirty) return
-    setSavingCorners(true); setError('')
-    try {
-      const response = await savePdfExportSettings(cornerDraft)
-      setCornerDraft(response.config)
-      setCornerBaseline(response.config)
-      setUploadResult('系统导出设置已保存，所有用户后续导出都会使用该配置。')
-    } catch (cause) { setError(errorMessage(cause, '保存 PDF 四角信息失败')) }
-    finally { setSavingCorners(false) }
-  }
-  function toggleCornerField(key: keyof PdfExportSettings, field: PdfExportField) {
-    setCornerDraft((current) => {
-      const selected = current[key].fields
-      const fields = selected.includes(field) ? selected.filter((entry) => entry !== field) : selected.length >= 3 ? selected : PDF_CORNER_OPTIONS.map((option) => option.value).filter((entry) => entry === field || selected.includes(entry))
-      return { ...current, [key]: { ...current[key], fields } }
-    })
   }
   async function upload() {
     if (files.length === 0 || loading || (data && batchMutationsBlocked)) return
@@ -547,22 +494,6 @@ export function Workbench({ categories, activeBatchId = null, onActiveBatchChang
     {uploadResult ? <p className="workbench-success" role="status">{uploadResult}</p> : null}
     {loading ? <LoadingState message="正在加载批次分类结果..." /> : null}
     <div className={selectedItem ? 'workbench-flow workbench-flow--detail-open' : 'workbench-flow'}>
-      <aside className="workbench-export-settings" aria-label="导出设置">
-        <header><span><Settings2 aria-hidden="true" size={16} /></span><div><h3>导出设置</h3><p>PDF 四角信息写入票面外留白；不重复写报销人</p></div></header>
-        {pdfSettingsLoading ? <LoadingState message="正在加载导出设置..." /> : pdfSettingsError ? <ErrorState message={pdfSettingsError} action={<Button onClick={() => void loadPdfSettings()}>重试</Button>} /> : <>
-          {!canManagePdfExport ? <p className="workbench-export-settings__notice">系统统一设置，仅平台管理员可修改。</p> : <p className="workbench-export-settings__notice workbench-export-settings__notice--admin">管理员设置会应用于所有用户。</p>}
-          <div className="workbench-export-settings__corners">
-            {PDF_CORNERS.map(([key, label]) => <fieldset key={key}>
-              <legend>{label}</legend>
-              {canManagePdfExport ? <>
-                <div className="workbench-export-settings__checks">{PDF_CORNER_OPTIONS.map((option) => { const checked = cornerDraft[key].fields.includes(option.value); return <label key={option.value}><input aria-label={`${label} ${option.label}`} checked={checked} disabled={savingCorners || (!checked && cornerDraft[key].fields.length >= 3)} type="checkbox" onChange={() => toggleCornerField(key, option.value)} /><span>{option.label}</span></label> })}</div>
-                <label className="workbench-export-settings__separator"><span>分隔符</span><select aria-label={`${label}分隔符`} disabled={savingCorners || cornerDraft[key].fields.length < 2} value={cornerDraft[key].separator} onChange={(event) => setCornerDraft((current) => ({ ...current, [key]: { ...current[key], separator: event.target.value as PdfCornerSeparator } }))}><option value="/">斜杠 /</option><option value="-">横杠 -</option></select></label>
-              </> : <p>{cornerDraft[key].fields.length ? cornerDraft[key].fields.map(fieldLabel).join(` ${cornerDraft[key].separator} `) : '不显示'}</p>}
-            </fieldset>)}
-          </div>
-          {canManagePdfExport ? <Button disabled={savingCorners || !pdfSettingsDirty} variant="primary" onClick={() => void saveCorners()}>{savingCorners ? '正在保存…' : '保存导出设置'}</Button> : null}
-        </>}
-      </aside>
       <aside className="workbench-queue" aria-label="上传队列">
         <header><h3>本批次导入文件 <span>{exportItems.length}</span></h3>{data ? <Button icon={<FilePlus2 size={14} />} disabled={loading || uploading || batchMutationsBlocked} onClick={() => fileInputRef.current?.click()}>继续导入</Button> : null}</header>
         <p className="workbench-queue__status">{data ? '每次导入都会追加在这里，并自动进入右侧分类。' : '导入后，全部文件会集中显示在这里。'}</p>
@@ -580,7 +511,7 @@ export function Workbench({ categories, activeBatchId = null, onActiveBatchChang
       {selectedItem ? <aside className="workbench-detail" aria-label="发票详情">
         <header><div><h3>发票详情</h3><span>{exportItems.findIndex((item) => item.id === selectedItem.id) + 1} / {exportItems.length}</span></div><div className="row-actions"><IconButton disabled={batchMutationsBlocked || reordering || Boolean(deletingItemId) || exportItems[0]?.id === selectedItem.id} icon={<ArrowUp aria-hidden="true" size={14} />} label="上移" onClick={() => void moveExportItem(selectedItem.id, -1)} /><IconButton disabled={batchMutationsBlocked || reordering || Boolean(deletingItemId) || exportItems.at(-1)?.id === selectedItem.id} icon={<ArrowDown aria-hidden="true" size={14} />} label="下移" onClick={() => void moveExportItem(selectedItem.id, 1)} /><IconButton className="workbench-detail__delete" disabled={Boolean(deletingItemId) || (batchMutationsBlocked && !selectedItemDeleting)} icon={<Trash2 aria-hidden="true" size={14} />} label={`删除文件：${selectedItem.original_filename}`} onClick={() => void removeItem(selectedItem)} /><IconButton icon={<X aria-hidden="true" size={15} />} label="关闭发票详情" onClick={() => requestDetailSelection(null)} /></div></header>
         {!data ? <EmptyState message="选择一张发票后编辑详细信息。" /> : <>
-          <div className="workbench-preview-shell"><iframe className="workbench-preview" title={`发票预览：${selectedItem.original_filename}`} src={batchItemFileUrl(data.batch.id, selectedItem.id)} /><button aria-label={`放大查看：${selectedItem.original_filename}`} type="button" onClick={() => setPreviewOpen(true)}><span><ZoomIn aria-hidden="true" size={14} />点击放大</span></button></div>
+          <div className="workbench-preview-shell">{isImageItem(selectedItem) ? <img alt={`发票预览：${selectedItem.original_filename}`} className="workbench-preview workbench-preview--image" src={batchItemFileUrl(data.batch.id, selectedItem.id)} /> : <iframe className="workbench-preview" title={`发票预览：${selectedItem.original_filename}`} src={batchItemFileUrl(data.batch.id, selectedItem.id)} />}<button aria-label={`放大查看：${selectedItem.original_filename}`} type="button" onClick={() => setPreviewOpen(true)}><span><ZoomIn aria-hidden="true" size={14} />点击放大</span></button></div>
           <div className="workbench-detail__filename"><strong title={selectedItem.original_filename}>{selectedItem.original_filename}</strong><span>{selectedItemDeleting ? '删除待重试' : selectedItem.requires_manual_review ? selectedItem.information_confirmed ? '图片已确认' : '待人工确认' : '电子 PDF 自动识别'}</span></div>
           {selectedItem.amount_verification_status === 'missing' ? <p className="workbench-recognition-warning">未识别到经大写金额核对的“价税合计（小写）”，请手动填写金额。</p> : selectedItem.amount_verification_status === 'mismatch' ? <p className="workbench-recognition-warning">“价税合计”大写与小写金额不一致，请查看原票并手动填写正确金额。</p> : selectedItem.amount_verification_status === 'verified' ? <p className="workbench-recognition-ok">金额已由“价税合计（小写）”识别，并与左侧大写金额核对一致。</p> : null}
           <div className="workbench-detail__form"><label><span>报销类目 *</span><select disabled={batchMutationsBlocked || selectedItemDeleting} value={detailDraft.category} onChange={(event) => setDetailDraft((current) => ({ ...current, category: event.target.value }))}><option value="">请选择</option>{categoryNames.map((category) => <option key={category} value={category}>{category}</option>)}</select></label><label><span>金额（元）*</span><input aria-label="金额（元）*" disabled={batchMutationsBlocked || selectedItemDeleting} inputMode="decimal" placeholder="0.00" value={detailDraft.amount} onChange={(event) => setDetailDraft((current) => ({ ...current, amount: event.target.value }))} /></label><label><span>备注</span><textarea disabled={batchMutationsBlocked || selectedItemDeleting} maxLength={500} placeholder="填写报销用途或补充说明" rows={4} value={detailDraft.note} onChange={(event) => setDetailDraft((current) => ({ ...current, note: event.target.value }))} /><small>{detailDraft.note.length} / 500</small></label></div>

@@ -14,13 +14,13 @@ export interface StatePayload {
 export interface AuditEntry { id: string; action: string; categoryName: string | null; summary: string; when: string; who: { authUserId: string; displayName: string } }
 export interface TestResult { category: string; status: string; confidence: string; matched_keywords: string[]; candidates: string[]; reason: string }
 export interface RuleTestResponse { result: TestResult; extraction: { method: 'pdf_text' | 'ocr' | 'none'; text_chars: number; pages_processed: number; pages_total: number; truncated: boolean }; extracted_text_preview: string }
-export interface PassAuthAccount { id: string; username?: string; displayName?: string }
+export interface PassAuthAccount { id: string; username?: string; displayName?: string; isPlatformAdmin: boolean }
 export type PdfCornerField = 'sequence' | 'reimbursement_person' | 'category' | 'amount' | 'filename' | 'note' | 'none'
 export interface PdfCornerConfig { top_left: PdfCornerField; top_right: PdfCornerField; bottom_left: PdfCornerField; bottom_right: PdfCornerField }
 export type PdfExportField = Exclude<PdfCornerField, 'none' | 'reimbursement_person'> | 'reimbursement_date'
 export type PdfCornerSeparator = '/' | '-'
-export interface PdfCornerSelection { fields: PdfExportField[]; separator: PdfCornerSeparator }
-export interface PdfExportSettings { top_left: PdfCornerSelection; top_right: PdfCornerSelection; bottom_left: PdfCornerSelection; bottom_right: PdfCornerSelection }
+export interface PdfCornerSelection { fields: PdfExportField[] }
+export interface PdfExportSettings { separator: PdfCornerSeparator; top_left: PdfCornerSelection; top_right: PdfCornerSelection; bottom_left: PdfCornerSelection; bottom_right: PdfCornerSelection }
 export interface PdfExportSettingsResponse { config: PdfExportSettings; can_manage: boolean }
 export interface Batch { id: string; owner_auth_user_id: string; title: string; status: string; pdf_corner_config: PdfCornerConfig; created_at: string; updated_at: string }
 export interface BatchSummary extends Batch { item_count: number }

@@ -248,7 +248,7 @@ function cornerText(field: PdfExportField, item: BatchItem, exportDate: string, 
 function drawConfiguredCorners(page: PDFPage, font: PDFFont, config: PdfExportSettings, exportDate: string, item: BatchItem, index: number) {
   for (const [key, corner] of [['top_left', 'top-left'], ['top_right', 'top-right'], ['bottom_left', 'bottom-left'], ['bottom_right', 'bottom-right']] as const) {
     const selection = config[key]
-    const text = selection.fields.map((field) => cornerText(field, item, exportDate, index)).join(` ${selection.separator} `)
+    const text = selection.fields.map((field) => cornerText(field, item, exportDate, index)).join(` ${config.separator} `)
     if (text) drawCornerLabel(page, font, text, corner)
   }
 }
@@ -336,7 +336,8 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   })
   app.get('/api/settings/pdf-export', (request, response) => {
     const actor = requireActor(request as AuthenticatedRequest)
-    response.json({ config: repository.getPdfExportSettings(), can_manage: actor.isPlatformAdmin })
+    if (!actor.isPlatformAdmin) throw new HttpError(403, '仅平台管理员可以查看 PDF 导出设置')
+    response.json({ config: repository.getPdfExportSettings(), can_manage: true })
   })
   app.patch('/api/settings/pdf-export', (request, response) => {
     const actor = requireActor(request as AuthenticatedRequest)

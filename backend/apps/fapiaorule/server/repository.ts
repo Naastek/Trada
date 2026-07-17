@@ -11,13 +11,14 @@ export interface PdfCornerConfig { top_left: PdfCornerField; top_right: PdfCorne
 export const DEFAULT_PDF_CORNER_CONFIG: PdfCornerConfig = { top_left: 'sequence', top_right: 'reimbursement_person', bottom_left: 'category', bottom_right: 'amount' }
 export type PdfExportField = Exclude<PdfCornerField, 'none' | 'reimbursement_person'> | 'reimbursement_date'
 export type PdfCornerSeparator = '/' | '-'
-export interface PdfCornerSelection { fields: PdfExportField[]; separator: PdfCornerSeparator }
-export interface PdfExportSettings { top_left: PdfCornerSelection; top_right: PdfCornerSelection; bottom_left: PdfCornerSelection; bottom_right: PdfCornerSelection }
+export interface PdfCornerSelection { fields: PdfExportField[] }
+export interface PdfExportSettings { separator: PdfCornerSeparator; top_left: PdfCornerSelection; top_right: PdfCornerSelection; bottom_left: PdfCornerSelection; bottom_right: PdfCornerSelection }
 export const DEFAULT_PDF_EXPORT_SETTINGS: PdfExportSettings = {
-  top_left: { fields: ['sequence'], separator: '/' },
-  top_right: { fields: ['filename'], separator: '/' },
-  bottom_left: { fields: ['category'], separator: '/' },
-  bottom_right: { fields: ['amount'], separator: '/' },
+  separator: '/',
+  top_left: { fields: ['sequence'] },
+  top_right: { fields: ['filename'] },
+  bottom_left: { fields: ['category'] },
+  bottom_right: { fields: ['amount'] },
 }
 export interface Batch { id: string; owner_auth_user_id: string; title: string; status: string; pdf_corner_config: PdfCornerConfig; created_at: string; updated_at: string }
 export interface BatchSummary extends Batch { item_count: number }
@@ -313,17 +314,20 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
   function validatePdfExportSettings(input: unknown): PdfExportSettings {
     if (!plainObject(input)) throw new HttpError(400, 'PDF 导出设置无效')
     const allowed = new Set<PdfExportField>(['sequence', 'reimbursement_date', 'category', 'amount', 'filename', 'note'])
-    const result = {} as PdfExportSettings
+    const legacySeparator = plainObject(input.top_left) ? input.top_left.separator : undefined
+    const separator = input.separator ?? legacySeparator
+    if (separator !== '/' && separator !== '-') throw new HttpError(400, 'PDF 导出设置必须提供统一分隔符')
+    const result = { separator } as PdfExportSettings
     for (const key of ['top_left', 'top_right', 'bottom_left', 'bottom_right'] as const) {
       const selection = input[key]
-      if (!plainObject(selection) || !Array.isArray(selection.fields) || (selection.separator !== '/' && selection.separator !== '-')) throw new HttpError(400, '每个角落必须提供信息项和分隔符')
+      if (!plainObject(selection) || !Array.isArray(selection.fields)) throw new HttpError(400, '每个角落必须提供信息项')
       if (selection.fields.length > 3) throw new HttpError(400, '单个角落最多选择 3 项信息')
       const fields = selection.fields.map((field) => {
         if (typeof field !== 'string' || !allowed.has(field as PdfExportField)) throw new HttpError(400, 'PDF 四角信息只能选择序号、报销日期、类目、金额、文件名或备注')
         return field as PdfExportField
       })
       if (new Set(fields).size !== fields.length) throw new HttpError(400, '同一角落不能重复选择相同信息')
-      result[key] = { fields, separator: selection.separator }
+      result[key] = { fields }
     }
     return result
   }

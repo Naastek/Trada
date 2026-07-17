@@ -95,35 +95,44 @@ describe('Fapiao API', () => {
     })
   })
 
-  it('exposes one system PDF export setting and only lets platform administrators update it', async () => {
+  it('exposes the system PDF export setting only to platform administrators', async () => {
     const normalApi = request(app())
-    const initial = await normalApi.get('/api/settings/pdf-export').expect(200)
-    expect(initial.body).toEqual({
-      can_manage: false,
-      config: {
-        top_left: { fields: ['sequence'], separator: '/' },
-        top_right: { fields: ['filename'], separator: '/' },
-        bottom_left: { fields: ['category'], separator: '/' },
-        bottom_right: { fields: ['amount'], separator: '/' },
-      },
-    })
-    await normalApi.patch('/api/settings/pdf-export').send(initial.body.config).expect(403, { message: '仅平台管理员可以修改 PDF 导出设置' })
+    await normalApi.get('/api/settings/pdf-export').expect(403, { message: '仅平台管理员可以查看 PDF 导出设置' })
+    await normalApi.patch('/api/settings/pdf-export').send({}).expect(403, { message: '仅平台管理员可以修改 PDF 导出设置' })
 
     const adminApi = request(createApp(repository, {
       storageDir: join(directory, 'uploads'),
       authOverride: { authUserId: 'admin-1', username: 'admin', displayName: 'Administrator', isPlatformAdmin: true },
       ocrPage: async () => '',
     }))
+    await adminApi.get('/api/settings/pdf-export').expect(200, {
+      can_manage: true,
+      config: { separator: '/', top_left: { fields: ['sequence'] }, top_right: { fields: ['filename'] }, bottom_left: { fields: ['category'] }, bottom_right: { fields: ['amount'] } },
+    })
+
+    const legacyDb = new DatabaseSync(join(directory, 'rules.sqlite'))
+    legacyDb.prepare('update fapiaorule_settings set value_json = ? where key = ?').run(JSON.stringify({
+      top_left: { fields: ['sequence', 'reimbursement_date'], separator: '-' },
+      top_right: { fields: ['filename'], separator: '/' },
+      bottom_left: { fields: ['category'], separator: '/' },
+      bottom_right: { fields: ['amount'], separator: '/' },
+    }), 'pdf_export')
+    legacyDb.close()
+    await adminApi.get('/api/settings/pdf-export').expect(200, {
+      can_manage: true,
+      config: { separator: '-', top_left: { fields: ['sequence', 'reimbursement_date'] }, top_right: { fields: ['filename'] }, bottom_left: { fields: ['category'] }, bottom_right: { fields: ['amount'] } },
+    })
     const config = {
-      top_left: { fields: ['sequence', 'reimbursement_date'], separator: '/' },
-      top_right: { fields: ['filename'], separator: '-' },
-      bottom_left: { fields: [], separator: '/' },
-      bottom_right: { fields: ['amount', 'category'], separator: '-' },
+      separator: '-' as const,
+      top_left: { fields: ['sequence', 'reimbursement_date'] },
+      top_right: { fields: ['filename'] },
+      bottom_left: { fields: [] },
+      bottom_right: { fields: ['amount', 'category'] },
     }
     await adminApi.patch('/api/settings/pdf-export').send(config).expect(200, { can_manage: true, config })
-    await normalApi.get('/api/settings/pdf-export').expect(200, { can_manage: false, config })
-    await adminApi.patch('/api/settings/pdf-export').send({ ...config, top_left: { fields: ['sequence', 'sequence'], separator: '/' } }).expect(400, { message: '同一角落不能重复选择相同信息' })
-    await adminApi.patch('/api/settings/pdf-export').send({ ...config, top_left: { fields: ['sequence', 'reimbursement_date', 'filename', 'category'], separator: '/' } }).expect(400, { message: '单个角落最多选择 3 项信息' })
+    await normalApi.get('/api/settings/pdf-export').expect(403, { message: '仅平台管理员可以查看 PDF 导出设置' })
+    await adminApi.patch('/api/settings/pdf-export').send({ ...config, top_left: { fields: ['sequence', 'sequence'] } }).expect(400, { message: '同一角落不能重复选择相同信息' })
+    await adminApi.patch('/api/settings/pdf-export').send({ ...config, top_left: { fields: ['sequence', 'reimbursement_date', 'filename', 'category'] } }).expect(400, { message: '单个角落最多选择 3 项信息' })
   })
 
   it('recognizes taxi receipt images, warns about same-batch duplicates, previews images, and merges them into PDF', async () => {
@@ -1092,10 +1101,11 @@ describe('Fapiao API', () => {
     const rows = sheet.getColumn(2).values.slice(2)
     expect(rows).toEqual(['scan.pdf', 'taxi.pdf'])
     repository.updatePdfExportSettings({
-      top_left: { fields: ['sequence', 'reimbursement_date'], separator: '/' },
-      top_right: { fields: ['filename', 'category'], separator: '-' },
-      bottom_left: { fields: [], separator: '/' },
-      bottom_right: { fields: ['amount'], separator: '/' },
+      separator: '-',
+      top_left: { fields: ['sequence', 'reimbursement_date'] },
+      top_right: { fields: ['filename', 'category'] },
+      bottom_left: { fields: [] },
+      bottom_right: { fields: ['amount'] },
     }, { authUserId: 'admin-1', displayName: 'Administrator' })
     const exportedPdf = await api.get(`/api/batches/${batchId}/export.pdf`).buffer(true).parse((response, callback) => {
       const chunks: Buffer[] = []
@@ -1106,7 +1116,7 @@ describe('Fapiao API', () => {
     const exportedParser = new PDFParse({ data: exportedPdf.body })
     const exportedText = (await exportedParser.getText()).text
     await exportedParser.destroy()
-    expect(exportedText).toMatch(/序号\s+1\s*\/\s*报销日期\s+2026-07-17/u)
+    expect(exportedText).toMatch(/序号\s+1\s*-\s*报销日期\s+2026-07-17/u)
     expect(exportedText).not.toContain('报销人')
     expect(exportedText).toMatch(/文件\s+scan\.pdf\s*-\s*类目\s+快递费/u)
     expect(exportedText).toContain('金额 ¥321.45')

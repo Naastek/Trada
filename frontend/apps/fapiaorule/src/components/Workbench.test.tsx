@@ -5,7 +5,7 @@ import { Workbench } from './Workbench'
 import { applyReclassificationResponse, persistBatchItemReclassification } from './workbenchMove'
 import type { Batch, BatchItem, Exception } from '../api/client'
 
-const api = vi.hoisted(() => ({ batchItemFileUrl: vi.fn(() => '/preview.pdf'), createBatch: vi.fn(), deleteBatch: vi.fn(), deleteBatchItem: vi.fn(), downloadBatchExport: vi.fn(), fetchBatch: vi.fn(), fetchBatches: vi.fn(), fetchPdfExportSettings: vi.fn(), recognizeMissingBatchItems: vi.fn(), reclassifyItem: vi.fn(), reorderItems: vi.fn(), resolveException: vi.fn(), savePdfExportSettings: vi.fn(), updateBatchItem: vi.fn(), uploadBatchItems: vi.fn() }))
+const api = vi.hoisted(() => ({ batchItemFileUrl: vi.fn(() => '/preview.pdf'), createBatch: vi.fn(), deleteBatch: vi.fn(), deleteBatchItem: vi.fn(), downloadBatchExport: vi.fn(), fetchBatch: vi.fn(), fetchBatches: vi.fn(), recognizeMissingBatchItems: vi.fn(), reclassifyItem: vi.fn(), reorderItems: vi.fn(), resolveException: vi.fn(), updateBatchItem: vi.fn(), uploadBatchItems: vi.fn() }))
 vi.mock('../api/client', () => api)
 
 const batch: Batch = { id: 'batch-1', owner_auth_user_id: 'user-1', title: '', status: 'open', pdf_corner_config: { top_left: 'sequence', top_right: 'reimbursement_person', bottom_left: 'category', bottom_right: 'amount' }, created_at: '2026-07-13T00:00:00.000Z', updated_at: '2026-07-13T00:00:00.000Z' }
@@ -35,7 +35,6 @@ describe('Workbench', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     api.fetchBatches.mockResolvedValue({ batches: [] })
-    api.fetchPdfExportSettings.mockResolvedValue({ can_manage: false, config: { top_left: { fields: ['sequence'], separator: '/' }, top_right: { fields: ['reimbursement_person'], separator: '/' }, bottom_left: { fields: ['category'], separator: '/' }, bottom_right: { fields: ['amount'], separator: '/' } } })
     vi.stubGlobal('URL', { createObjectURL: vi.fn(() => 'blob:workbench'), revokeObjectURL: vi.fn() })
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
   })
@@ -70,25 +69,9 @@ describe('Workbench', () => {
     expect(await screen.findByText('请填写发票金额。')).toBeInTheDocument()
   })
 
-  it('shows system export settings in a dedicated left sidebar and lets admins combine fields', async () => {
-    api.fetchBatches.mockResolvedValue({ batches: [{ ...batch, item_count: 1 }] })
-    api.fetchBatch.mockResolvedValue({ batch, items: [autoItem], exceptions: [] })
-    api.fetchPdfExportSettings.mockResolvedValue({ can_manage: true, config: { top_left: { fields: ['sequence'], separator: '/' }, top_right: { fields: ['reimbursement_person'], separator: '/' }, bottom_left: { fields: ['category'], separator: '/' }, bottom_right: { fields: ['amount'], separator: '/' } } })
-    api.savePdfExportSettings.mockImplementation(async (config: unknown) => ({ can_manage: true, config }))
-    render(<Workbench activeBatchId={batch.id} categories={['交通费']} />)
-
-    const sidebar = await screen.findByRole('complementary', { name: '导出设置' })
-    fireEvent.click(within(sidebar).getByRole('checkbox', { name: '左上角 报销日期' }))
-    fireEvent.change(within(sidebar).getByLabelText('左上角分隔符'), { target: { value: '-' } })
-    fireEvent.click(within(sidebar).getByRole('button', { name: '保存导出设置' }))
-    await waitFor(() => expect(api.savePdfExportSettings).toHaveBeenCalledWith(expect.objectContaining({ top_left: { fields: ['sequence', 'reimbursement_date'], separator: '-' } })))
-  })
-
-  it('shows the effective system export setting read-only for normal users', async () => {
+  it('does not show PDF export settings inside the reimbursement workbench', async () => {
     renderLoaded()
-    const sidebar = await screen.findByRole('complementary', { name: '导出设置' })
-    expect(within(sidebar).getByText('系统统一设置，仅平台管理员可修改。')).toBeInTheDocument()
-    expect(within(sidebar).queryByRole('button', { name: '保存导出设置' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('complementary', { name: '导出设置' })).not.toBeInTheDocument()
   })
 
   it('reports itineraries that were automatically excluded from the queue', async () => {
@@ -347,12 +330,12 @@ describe('Workbench', () => {
     expect(screen.queryByRole('complementary', { name: '发票详情' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: `查看发票：${exceptionItem.original_filename}` }))
 
-    expect(screen.getByTitle(`发票预览：${exceptionItem.original_filename}`)).toBeInTheDocument()
+    expect(screen.getByAltText(`发票预览：${exceptionItem.original_filename}`)).toBeInTheDocument()
     expect(screen.getByLabelText('报销类目 *')).toHaveValue('')
 
     fireEvent.click(within(screen.getByRole('complementary', { name: '上传队列' })).getByRole('button', { name: `1${autoItem.original_filename}¥48.00` }))
     fireEvent.click(screen.getByRole('button', { name: `查看发票：${exceptionItem.original_filename}` }).closest('article')!.querySelector('.workbench-exception__actions')!)
-    expect(screen.getByTitle(`发票预览：${exceptionItem.original_filename}`)).toBeInTheDocument()
+    expect(screen.getByAltText(`发票预览：${exceptionItem.original_filename}`)).toBeInTheDocument()
   })
 
   it('asks before closing or switching away from unsaved invoice details', async () => {
@@ -369,7 +352,7 @@ describe('Workbench', () => {
     fireEvent.click(within(screen.getByRole('complementary', { name: '上传队列' })).getByText(exceptionItem.original_filename).closest('button')!)
     const switchDialog = await screen.findByRole('dialog', { name: '放弃未保存的发票信息？' })
     fireEvent.click(within(switchDialog).getByRole('button', { name: '放弃并继续' }))
-    expect(await screen.findByTitle(`发票预览：${exceptionItem.original_filename}`)).toBeInTheDocument()
+    expect(await screen.findByAltText(`发票预览：${exceptionItem.original_filename}`)).toBeInTheDocument()
   })
 
   it('asks before starting a new batch with unsaved invoice details', async () => {
@@ -414,6 +397,18 @@ describe('Workbench', () => {
     expect(screen.getByTitle(`放大发票预览：${autoItem.original_filename}`)).toHaveAttribute('src', '/preview.pdf')
     fireEvent.click(screen.getByRole('button', { name: '关闭弹窗' }))
     expect(screen.queryByRole('dialog', { name: `查看发票：${autoItem.original_filename}` })).not.toBeInTheDocument()
+  })
+
+  it('fits image invoices inside the centered detail preview before opening the large view', async () => {
+    renderLoaded({ batch, items: [autoItem], exceptions: [] })
+    await uploadFile()
+
+    openDetail(autoItem.original_filename)
+
+    const preview = screen.getByRole('img', { name: `发票预览：${autoItem.original_filename}` })
+    expect(preview).toHaveClass('workbench-preview--image')
+    expect(preview).toHaveAttribute('src', '/preview.pdf')
+    expect(preview.tagName).toBe('IMG')
   })
 
   it('keeps empty categories visible as immediate drop targets', async () => {

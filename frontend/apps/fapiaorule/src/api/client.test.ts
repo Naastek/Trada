@@ -70,10 +70,11 @@ describe('Fapiao API client', () => {
     vi.stubGlobal('fetch', fetchMock)
     const { fetchPdfExportSettings, savePdfExportSettings } = await import('./client')
     const config = {
-      top_left: { fields: ['sequence', 'reimbursement_date'], separator: '/' },
-      top_right: { fields: ['filename'], separator: '/' },
-      bottom_left: { fields: [], separator: '/' },
-      bottom_right: { fields: ['amount'], separator: '-' },
+      separator: '-',
+      top_left: { fields: ['sequence', 'reimbursement_date'] },
+      top_right: { fields: ['filename'] },
+      bottom_left: { fields: [] },
+      bottom_right: { fields: ['amount'] },
     } satisfies import('./client').PdfExportSettings
 
     await fetchPdfExportSettings()

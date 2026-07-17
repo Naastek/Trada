@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { CheckCircle2, Download, FileCheck2, FileJson, FileSearch, FileUp, FolderCheck, History, Inbox, LogOut, Plus, ScanText, Save, TriangleAlert } from 'lucide-react'
+import { CheckCircle2, Download, FileCheck2, FileJson, FileSearch, FileUp, FolderCheck, History, Inbox, LogOut, Plus, ScanText, Save, Settings2, TriangleAlert } from 'lucide-react'
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
 import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
 import { PassAuthRedirectScreen, SessionExpiredDialog } from '@trada/ui/authScreens'
@@ -11,13 +11,14 @@ import { Modal, ModalActions, Page, Panel, useConfirmDialog } from '@trada/ui/su
 import { ErrorState, LoadingState } from '@trada/ui/states'
 import { deleteCategory, downloadRules, fetchAudit, fetchPassAuthAccount, fetchState, importRules, refreshPassAuthSession, resetBuiltInOverride, revokePassAuthSession, saveCategory, SESSION_EXPIRED_EVENT, testRules, type AuditEntry, type RuleCategory, type RuleTestResponse, type StatePayload } from './api/client'
 import { AuditLog } from './components/AuditLog'
+import { PdfExportSettingsPage } from './components/PdfExportSettingsPage'
 import { RuleWorkspace, type RuleFocusRequest } from './components/RuleWorkspace'
 import { Workbench } from './components/Workbench'
 
-type View = 'workbench' | 'rules' | 'test' | 'audit'
+type View = 'workbench' | 'rules' | 'test' | 'audit' | 'pdf-export-settings'
 type Editor = { category: RuleCategory | null; name: string; form: string; note: string }
 const APP_SWITCH_OPTIONS = appSwitchOptionsFor('fapiaorule')
-const NAV = [{ view: 'workbench' as const, label: '报销工作台', icon: Inbox }, { view: 'rules' as const, label: '规则维护', icon: FileJson }, { view: 'test' as const, label: '规则测试', icon: FileSearch }, { view: 'audit' as const, label: '变更记录', icon: History }]
+const NAV = [{ view: 'workbench' as const, label: '报销工作台', icon: Inbox }, { view: 'rules' as const, label: '规则维护', icon: FileJson }, { view: 'test' as const, label: '规则测试', icon: FileSearch }, { view: 'audit' as const, label: '变更记录', icon: History }, { view: 'pdf-export-settings' as const, label: '四角导出设置', icon: Settings2, adminOnly: true }]
 const FORM_OPTIONS = ['费用报销', '费用报销单', '付款申请', '自定义'].map((value) => ({ value, label: value }))
 const ACTIVE_BATCH_STORAGE_KEY = 'fapiaorule:active-batch-id'
 const emptyEditor = (): Editor => ({ category: null, name: '', form: '费用报销', note: '' })
@@ -31,6 +32,7 @@ export default function App() {
   const [activeBatchId, setActiveBatchId] = useState<string | null>(null)
   const [authUserId, setAuthUserId] = useState<string | null>(null)
   const [currentUserName, setCurrentUserName] = useState('')
+  const [isPlatformAdmin, setIsPlatformAdmin] = useState(false)
   const [state, setState] = useState<StatePayload | null>(null)
   const [audit, setAudit] = useState<AuditEntry[]>([])
   const [auditLoading, setAuditLoading] = useState(false)
@@ -54,6 +56,7 @@ export default function App() {
   const [ruleFocus, setRuleFocus] = useState<RuleFocusRequest | null>(null)
   const [ruleDraftDirty, setRuleDraftDirty] = useState(false)
   const [workbenchDraftDirty, setWorkbenchDraftDirty] = useState(false)
+  const [pdfSettingsDraftDirty, setPdfSettingsDraftDirty] = useState(false)
   const [ruleDiscardRequest, setRuleDiscardRequest] = useState(0)
   const { confirm, confirmDialog } = useConfirmDialog()
 
@@ -68,13 +71,14 @@ export default function App() {
     try {
       const [nextState, session] = await Promise.all([fetchState(), fetchPassAuthAccount()])
       if (!session.account) {
-        setState(null); setAuthUserId(null); setCurrentUserName(''); setActiveBatchId(null); setNeedsLogin(true)
+        setState(null); setAuthUserId(null); setCurrentUserName(''); setIsPlatformAdmin(false); setActiveBatchId(null); setNeedsLogin(true)
         return
       }
       setState(nextState)
       setNeedsLogin(false)
       setAuthUserId(session.account.id)
       setCurrentUserName(session.account.displayName?.trim() || session.account.username?.trim() || session.account.id)
+      setIsPlatformAdmin(session.account.isPlatformAdmin === true)
       setActiveBatchId(savedActiveBatchId(session.account.id))
       try { window.localStorage.removeItem(ACTIVE_BATCH_STORAGE_KEY) } catch { /* Legacy shared batch selections are intentionally ignored. */ }
     } catch (cause) {
@@ -91,7 +95,7 @@ export default function App() {
   }, [])
   useEffect(() => { void loadBootstrap() }, [loadBootstrap])
   useEffect(() => { if (view === 'audit' && state) void loadAudit() }, [state, view, loadAudit])
-  const currentViewDirty = (view === 'rules' && ruleDraftDirty) || (view === 'workbench' && workbenchDraftDirty)
+  const currentViewDirty = (view === 'rules' && ruleDraftDirty) || (view === 'workbench' && workbenchDraftDirty) || (view === 'pdf-export-settings' && pdfSettingsDraftDirty)
   useEffect(() => {
     if (!currentViewDirty) return
     const preventDraftLoss = (event: BeforeUnloadEvent) => {
@@ -103,6 +107,7 @@ export default function App() {
   }, [currentViewDirty])
   const sessionExpired = useIdleSessionGuard({ enabled: Boolean(state) && !needsLogin && !loggingOut, keepAlive: fetchState, passAuthKeepAlive: refreshPassAuthSession, sessionExpiredEventName: SESSION_EXPIRED_EVENT })
   const categories = useMemo(() => state?.categories ?? [], [state])
+  const visibleNav = useMemo(() => NAV.filter((item) => !('adminOnly' in item) || !item.adminOnly || isPlatformAdmin), [isPlatformAdmin])
   const selectActiveBatch = useCallback((batchId: string | null) => {
     setActiveBatchId(batchId)
     if (!authUserId) return
@@ -148,10 +153,11 @@ export default function App() {
   }
   const updateRuleDraftDirty = useCallback((dirty: boolean) => setRuleDraftDirty(dirty), [])
   const updateWorkbenchDraftDirty = useCallback((dirty: boolean) => setWorkbenchDraftDirty(dirty), [])
+  const updatePdfSettingsDraftDirty = useCallback((dirty: boolean) => setPdfSettingsDraftDirty(dirty), [])
   function confirmCurrentDraftDiscard() {
     return confirm({
-      title: view === 'workbench' ? '放弃未保存的发票信息？' : '放弃未保存的规则修改？',
-      message: view === 'workbench' ? '当前发票的报销类目、金额、报销人或备注还有未保存修改。' : '当前规则还有未保存的修改，继续后这些内容会丢失。',
+      title: view === 'workbench' ? '放弃未保存的发票信息？' : view === 'pdf-export-settings' ? '放弃未保存的导出设置？' : '放弃未保存的规则修改？',
+      message: view === 'workbench' ? '当前发票的报销类目、金额、报销人或备注还有未保存修改。' : view === 'pdf-export-settings' ? '当前四角信息或统一分隔符还有未保存修改。' : '当前规则还有未保存的修改，继续后这些内容会丢失。',
       confirmLabel: '放弃并继续',
     })
   }
@@ -163,6 +169,7 @@ export default function App() {
     const completeNavigation = () => {
       setRuleDraftDirty(false)
       setWorkbenchDraftDirty(false)
+      setPdfSettingsDraftDirty(false)
       setRuleDiscardRequest((value) => value + 1)
       setView(target)
       if (closeMobileMenu) setMobileMenuOpen(false)
@@ -193,6 +200,7 @@ export default function App() {
     if (currentViewDirty && !(await confirmCurrentDraftDiscard())) return
     setRuleDraftDirty(false)
     setWorkbenchDraftDirty(false)
+    setPdfSettingsDraftDirty(false)
     setLoggingOut(true)
     setLogoutError('')
     try {
@@ -210,9 +218,9 @@ export default function App() {
   if (!state) return <main className="loading-screen"><ErrorState message={error || 'Fapiao 加载失败'} action={<Button onClick={() => void loadBootstrap()}>重试</Button>} /></main>
   return <AppShell
     collapsed={sidebarCollapsed} onToggleCollapsed={() => setSidebarCollapsed((value) => !value)} brand={{ title: 'Fapiao', subtitle: '发票' }} appSwitchOptions={APP_SWITCH_OPTIONS}
-    nav={<nav aria-label="Fapiao 主导航" className="nav-list">{NAV.map(({ view: target, label, icon: Icon }) => <button aria-current={view === target ? 'page' : undefined} className={view === target ? 'nav-item nav-item--active' : 'nav-item'} key={target} type="button" onClick={() => void navigateTo(target)}><Icon aria-hidden="true" size={16} /><span className="nav-item__label">{label}</span></button>)}</nav>}
+    nav={<nav aria-label="Fapiao 主导航" className="nav-list">{visibleNav.map(({ view: target, label, icon: Icon }) => <button aria-current={view === target ? 'page' : undefined} className={view === target ? 'nav-item nav-item--active' : 'nav-item'} key={target} type="button" onClick={() => void navigateTo(target)}><Icon aria-hidden="true" size={16} /><span className="nav-item__label">{label}</span></button>)}</nav>}
     footer={<><div><strong>{currentUserName}</strong><span>当前登录用户</span></div><IconButton disabled={loggingOut} icon={<LogOut size={15} />} label="退出到登录页" light={false} onClick={() => void logout()} /></>}
-    mobile={{ menuOpen: mobileMenuOpen, onToggleMenu: () => setMobileMenuOpen((value) => !value), subtitle: viewTitle(view), menu: <>{NAV.map(({ view: target, label, icon: Icon }) => <button aria-current={view === target ? 'page' : undefined} className={view === target ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'} key={target} type="button" onClick={() => void navigateTo(target, true)}><Icon aria-hidden="true" size={16} /><span>{label}</span></button>)}{APP_SWITCH_OPTIONS.map((option) => <a aria-current={option.current ? 'page' : undefined} aria-label={`${option.label} ${option.description}`} className="mobile-menu__item" href={option.href} key={option.key} onClick={option.current ? (event) => event.preventDefault() : undefined}><span>{option.label}</span><strong>{option.description}</strong></a>)}</> }}
+    mobile={{ menuOpen: mobileMenuOpen, onToggleMenu: () => setMobileMenuOpen((value) => !value), subtitle: viewTitle(view), menu: <>{visibleNav.map(({ view: target, label, icon: Icon }) => <button aria-current={view === target ? 'page' : undefined} className={view === target ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'} key={target} type="button" onClick={() => void navigateTo(target, true)}><Icon aria-hidden="true" size={16} /><span>{label}</span></button>)}{APP_SWITCH_OPTIONS.map((option) => <a aria-current={option.current ? 'page' : undefined} aria-label={`${option.label} ${option.description}`} className="mobile-menu__item" href={option.href} key={option.key} onClick={option.current ? (event) => event.preventDefault() : undefined}><span>{option.label}</span><strong>{option.description}</strong></a>)}</> }}
     overlay={<>
       {logoutError && !sessionExpired ? (
         <ErrorState className="logout-error-banner" message={logoutError} action={<Button onClick={() => void logout()}>重试退出</Button>} />
@@ -227,6 +235,7 @@ export default function App() {
       {view === 'rules' ? <RuleWorkspace categories={categories} discardRequest={ruleDiscardRequest} focusRequest={ruleFocus} itemTypes={state.item_types} onDeleteCategory={(category) => void afterRuleDraftDiscard(() => void removeCategory(category))} onDirtyChange={updateRuleDraftDirty} onEditCategory={(category) => void afterRuleDraftDiscard(() => openEditor(category))} onRefresh={loadState} onResetCategory={(category) => void afterRuleDraftDiscard(() => void resetCategoryOverride(category))} /> : null}
       {view === 'test' ? <RuleTestWorkspace error={testError} file={testFile} response={testResponse} state={state} testing={testingRules} onEditRule={openRuleCategory} onFileSelect={(file) => { setTestFile(file); setTestResponse(null); setTestError('') }} onRun={() => void runTest()} /> : null}
       {view === 'audit' ? <Panel title="变更记录" hint="最多显示最近 200 条">{auditLoading ? <LoadingState message="变更记录正在加载..." /> : auditError ? <ErrorState message={auditError} action={<Button onClick={() => void loadAudit()}>重试</Button>} /> : <AuditLog entries={audit} onOpenCategory={openRuleCategory} />}</Panel> : null}
+      {view === 'pdf-export-settings' && isPlatformAdmin ? <PdfExportSettingsPage onDirtyChange={updatePdfSettingsDraftDirty} /> : null}
     </Page>
     <Modal className="rule-transfer-modal" open={ruleTransferOpen} title="导入/导出规则" onClose={() => { setRuleTransferOpen(false); setImportFile(null) }}>
       <div className="rule-transfer-sections">

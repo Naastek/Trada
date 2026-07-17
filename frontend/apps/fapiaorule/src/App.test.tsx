@@ -18,14 +18,15 @@ function response(body: unknown, status = 200) { return new Response(JSON.string
 
 describe('Fapiao app', () => {
   const storage = new Map<string, string>()
-  let currentAccount: { id: string; displayName?: string } | null
-  beforeEach(() => { storage.clear(); currentAccount = { id: 'u-1', displayName: '王小明' }; Object.defineProperty(window, 'localStorage', { configurable: true, value: { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value), removeItem: (key: string) => storage.delete(key) } }); vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+  let currentAccount: { id: string; displayName?: string; isPlatformAdmin: boolean } | null
+  beforeEach(() => { storage.clear(); currentAccount = { id: 'u-1', displayName: '王小明', isPlatformAdmin: true }; Object.defineProperty(window, 'localStorage', { configurable: true, value: { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value), removeItem: (key: string) => storage.delete(key) } }); vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input)
     if (url.endsWith('/auth/me')) return response({ account: currentAccount })
     if (url.endsWith('/batches')) return response({ batches: [persistedBatch] })
     if (url.endsWith(`/batches/${persistedBatch.id}`)) return response(persistedBatchDetail)
     if (url.includes('/rules/state')) return response(state)
     if (url.includes('/audit')) return response(audit)
+    if (url.includes('/settings/pdf-export')) return response({ can_manage: true, config: { separator: '/', top_left: { fields: ['sequence'] }, top_right: { fields: ['filename'] }, bottom_left: { fields: ['category'] }, bottom_right: { fields: ['amount'] } } })
     if (url.includes('/rules/test') && init?.method === 'POST') return response({ result: { category: '接待费', status: '已分类', confidence: '中', matched_keywords: ['餐饮服务'], candidates: ['接待费'], reason: '命中开票项目默认规则' }, extraction: { method: 'pdf_text', text_chars: 24, pages_processed: 1, pages_total: 1, truncated: false }, extracted_text_preview: '项目名称 餐饮服务' })
     if (url.includes('/rules/categories') && init?.method === 'PUT') return response({ message: '请填写分类名称。' }, 400)
     if (url.includes('/auth/logout')) return response({})
@@ -43,6 +44,16 @@ describe('Fapiao app', () => {
     expect(screen.getByRole('button', { name: '交通费' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '规则测试' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '变更记录' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '四角导出设置' })).toBeInTheDocument()
+  })
+
+  it('hides the PDF export settings navigation from ordinary users', async () => {
+    currentAccount = { id: 'u-2', displayName: '普通用户', isPlatformAdmin: false }
+    render(<App />)
+    expect(await screen.findByRole('heading', { name: '1. 上传发票（行程单自动剔除）' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '四角导出设置' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '打开手机菜单' }))
+    expect(within(screen.getByRole('navigation', { name: '手机导航' })).queryByRole('button', { name: '四角导出设置' })).not.toBeInTheDocument()
   })
 
   it('keeps a reopened batch selected across view switches and reloads', async () => {
@@ -171,7 +182,7 @@ describe('Fapiao app', () => {
   })
 
   it('ignores a batch selection saved by a different account', async () => {
-    currentAccount = { id: 'u-2' }
+    currentAccount = { id: 'u-2', isPlatformAdmin: false }
     storage.set('fapiaorule:active-batch-id:u-1', persistedBatch.id)
     storage.set('fapiaorule:active-batch-id', persistedBatch.id)
 
