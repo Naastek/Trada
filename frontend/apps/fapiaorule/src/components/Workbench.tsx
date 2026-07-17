@@ -38,6 +38,30 @@ function withSortOrder(items: BatchItem[], order: string[]) { const rank = new M
 function mergeById<T extends { id: string }>(current: T[], additions: T[]) { const added = new Map(additions.map((entry) => [entry.id, entry])); return [...current.map((entry) => added.get(entry.id) ?? entry), ...additions.filter((entry) => !current.some((currentEntry) => currentEntry.id === entry.id))] }
 function isSelectableCategory(category: string) { return !RESERVED_WORKBENCH_CATEGORY_NAMES.has(category) }
 function isImageItem(item: BatchItem) { return item.media_type?.startsWith('image/') === true }
+function buildDuplicateGroups(items: BatchItem[]) {
+  const byId = new Map(items.map((item) => [item.id, item]))
+  const parent = new Map<string, string>()
+  const find = (id: string): string => { const next = parent.get(id) ?? id; if (next === id) return id; const root = find(next); parent.set(id, root); return root }
+  const union = (left: string, right: string) => { const leftRoot = find(left); const rightRoot = find(right); if (leftRoot !== rightRoot) parent.set(rightRoot, leftRoot) }
+  for (const item of items) {
+    const originalId = item.duplicate_warning?.duplicate_of_item_id
+    if (!originalId || !byId.has(originalId)) continue
+    parent.set(item.id, parent.get(item.id) ?? item.id)
+    parent.set(originalId, parent.get(originalId) ?? originalId)
+    union(originalId, item.id)
+  }
+  const grouped = new Map<string, { members: Map<string, BatchItem>; reasons: Set<string> }>()
+  for (const item of items) {
+    const originalId = item.duplicate_warning?.duplicate_of_item_id
+    const original = originalId ? byId.get(originalId) : undefined
+    if (!original) continue
+    const root = find(item.id)
+    const group = grouped.get(root) ?? { members: new Map<string, BatchItem>(), reasons: new Set<string>() }
+    group.members.set(original.id, original); group.members.set(item.id, item); group.reasons.add(item.duplicate_warning!.reason)
+    grouped.set(root, group)
+  }
+  return [...grouped.entries()].map(([id, group]) => ({ id, members: ordered([...group.members.values()]), reasons: [...group.reasons] }))
+}
 const EMPTY_ITEMS: BatchItem[] = []
 const noop = () => {}
 const noRefresh = async () => {}
@@ -73,6 +97,10 @@ function ReviewItemCard({ item, items, moving, disabled, deleting, order, select
     onOpenCategoryMenu(item, { x: bounds.left + 20, y: bounds.top + 28 }, event.currentTarget)
   }
   return <article ref={setNodeRef} aria-busy={moving || deleting || item.classification_status === 'deleting' || undefined} className={className} onContextMenu={(event) => { const trigger = event.currentTarget.querySelector<HTMLButtonElement>('.workbench-item__select'); if (disabled || item.classification_status === 'deleting' || !trigger) return; event.preventDefault(); onOpenCategoryMenu(item, { x: event.clientX, y: event.clientY }, trigger) }}><label className="workbench-item__check"><input aria-label={`选择发票：${item.original_filename}`} checked={checked} disabled={disabled || item.classification_status === 'deleting'} type="checkbox" onChange={() => onToggle(item.id)} /></label><button aria-haspopup="menu" className="workbench-item__select" data-workbench-item-id={item.id} type="button" onClick={() => onSelect(item.id)} onKeyDown={openFromKeyboard}><ReviewItemContent item={item} order={order} /></button><button className="workbench-item__handle" {...attributes} {...listeners} disabled={disabled || item.classification_status === 'deleting'} type="button" aria-label={moving ? `${item.original_filename} 正在保存分类` : `拖动 ${item.original_filename} 以调整分类`}><GripVertical aria-hidden="true" size={15} /></button><IconButton className="workbench-item__delete" disabled={deleting || (disabled && item.classification_status !== 'deleting')} icon={<Trash2 aria-hidden="true" size={14} />} label={deleting ? `正在删除：${item.original_filename}` : `从分类审核删除：${item.original_filename}`} onClick={() => onDelete(item)} />{item.note ? <p className="workbench-item__note">{item.note}</p> : null}{itineraries.length > 0 ? <div className="workbench-item__paired"><Link aria-hidden="true" size={13} />{itineraries.some((itinerary) => itinerary.classification_status === 'exception') ? '待确认行程单' : '已合并行程单'}：{itineraries.map((itinerary) => itinerary.original_filename).join('、')}</div> : null}</article>
+}
+
+function DuplicateChoice({ item, disabled, onKeep }: { item: BatchItem; disabled: boolean; onKeep: () => void }) {
+  return <button aria-label={`保留${item.original_filename}`} className="workbench-duplicate-choice" disabled={disabled} type="button" onClick={onKeep}><span><strong title={item.original_filename}>{item.original_filename}</strong><small>{item.classification_category ?? '待确认分类'} · {formatAmount(item.amount_cents)}</small></span><b><Check aria-hidden="true" size={14} />保留此张</b></button>
 }
 
 function CategoryGroup({ category, items, allItems, movingIds, deletingItemId, selectedItemId, selectedItemIds, onDelete, onSelect, onToggle, onOpenCategoryMenu, disabled }: { category: string; items: BatchItem[]; allItems: BatchItem[]; movingIds: Set<string>; deletingItemId: string; selectedItemId: string | null; selectedItemIds: Set<string>; onDelete: (item: BatchItem) => void; onSelect: (itemId: string) => void; onToggle: (itemId: string) => void; onOpenCategoryMenu: (item: BatchItem, point: { x: number; y: number }, trigger: HTMLButtonElement) => void; disabled: boolean }) {
@@ -169,7 +197,7 @@ export function Workbench({ categories, activeBatchId = null, onActiveBatchChang
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }), useSensor(KeyboardSensor))
   const items = data ? data.items : EMPTY_ITEMS
   const openExceptions = useMemo(() => data?.exceptions.filter((exception) => exception.status === 'open') ?? [], [data])
-  const duplicateItems = useMemo(() => data?.items.filter((item) => item.duplicate_warning) ?? [], [data])
+  const duplicateGroups = useMemo(() => buildDuplicateGroups(items), [items])
   const reviewItems = useMemo(() => visibleItems(items), [items])
   const pendingItems = reviewItems.filter((item) => item.classification_status === 'exception')
   const categoryNames = useMemo(() => {
@@ -191,7 +219,7 @@ export function Workbench({ categories, activeBatchId = null, onActiveBatchChang
   const batchMutationsBlocked = Boolean(data) && (!batchAuthoritative || loading || hasPersistedDeletion || downloading !== null || movingCurrentBatch || Boolean(deletingItemId))
   const selectedItemDeleting = selectedItem?.classification_status === 'deleting'
   const detailDirty = Boolean(selectedItem && !sameDetailDraft(detailDraft, detailBaseline))
-  const exportBlocked = batchMutationsBlocked || uploading || reordering || Boolean(resolvingId) || Boolean(deletingItemId) || pendingItems.length > 0 || openExceptions.length > 0 || unconfirmedItems.length > 0 || missingAmountItems.length > 0 || downloading !== null || exportItems.length === 0
+  const exportBlocked = batchMutationsBlocked || uploading || reordering || Boolean(resolvingId) || Boolean(deletingItemId) || pendingItems.length > 0 || openExceptions.length > 0 || duplicateGroups.length > 0 || unconfirmedItems.length > 0 || missingAmountItems.length > 0 || downloading !== null || exportItems.length === 0
 
   function setItems(update: SetStateAction<BatchItem[]>) { setData((current) => current ? { ...current, items: typeof update === 'function' ? update(current.items) : update } : current) }
   function clearFiles() { setFiles([]); if (fileInputRef.current) fileInputRef.current.value = '' }
@@ -495,6 +523,29 @@ export function Workbench({ categories, activeBatchId = null, onActiveBatchChang
     } catch (cause) { setError(errorMessage(cause, `删除${typeLabel}失败`)) }
     finally { setDeletingItemId('') }
   }
+  async function keepOneDuplicate(keep: BatchItem, discards: BatchItem[]) {
+    if (!data || deletingItemId || batchMutationsBlocked) return
+    if (!(await confirm({ title: `只保留${keep.original_filename}`, message: discards.length === 1 ? `确定保留“${keep.original_filename}”，并从当前批次删除“${discards[0]!.original_filename}”吗？` : `确定保留“${keep.original_filename}”，并从当前批次删除本组其余 ${discards.length} 张票据吗？`, impact: [discards.length === 1 ? '另一张票据的文件及分类记录将被永久删除，本组最终只保留一张。' : `其余 ${discards.length} 张票据的文件及分类记录将被永久删除，本组最终只保留一张。`], confirmLabel: discards.length === 1 ? '保留此张并删除另一张' : '保留此张并删除其余票据' }))) return
+    const batchId = data.batch.id
+    const deletedIds = new Set<string>()
+    const failedNames: string[] = []
+    setDeletingItemId('duplicates'); setError(''); setUploadResult('')
+    for (const discard of discards) {
+      try { await deleteBatchItem(batchId, discard.id); deletedIds.add(discard.id) }
+      catch { failedNames.push(discard.original_filename) }
+    }
+    setData((current) => current?.batch.id === batchId ? { ...current, items: current.items.filter((item) => !deletedIds.has(item.id)), exceptions: current.exceptions.filter((exception) => !deletedIds.has(exception.batch_item_id)) } : current)
+    if (selectedItemId && deletedIds.has(selectedItemId)) setSelectedItemId(keep.id)
+    setSelectedItemIds((current) => new Set([...current].filter((id) => !deletedIds.has(id))))
+    setBatchAuthoritative(false)
+    const refreshed = await refreshBatch(batchId)
+    if (refreshed) {
+      if (failedNames.length) setError(`已保留“${keep.original_filename}”，但另有 ${failedNames.length} 张删除失败，请重试：${failedNames.join('、')}`)
+      else setUploadResult(`已只保留“${keep.original_filename}”，本组其余票据已删除。`)
+    }
+    setDeletingItemId('')
+    void loadBatches()
+  }
   async function removeSelectedItems(itemsToDelete: BatchItem[]) {
     if (!data || deletingItemId || batchMutationsBlocked || itemsToDelete.length === 0) return
     closeCategoryMenu()
@@ -564,7 +615,7 @@ export function Workbench({ categories, activeBatchId = null, onActiveBatchChang
 
   const unresolvedCount = Math.max(openExceptions.length, pendingItems.length)
   const reviewRequiredCount = new Set([...pendingItems.map((item) => item.id), ...unconfirmedItems.map((item) => item.id)]).size
-  const exportHint = !batchAuthoritative ? '正在校验完整批次；校验完成前不能导出' : unresolvedCount ? `还有 ${unresolvedCount} 项分类异常未处理，暂不能导出` : unconfirmedItems.length ? `还有 ${unconfirmedItems.length} 张图片票据待人工确认` : missingAmountItems.length ? `还有 ${missingAmountItems.length} 张发票未识别到金额` : '电子 PDF 已自动核对；图片票据已确认，可以导出'
+  const exportHint = !batchAuthoritative ? '正在校验完整批次；校验完成前不能导出' : unresolvedCount ? `还有 ${unresolvedCount} 项分类异常未处理，暂不能导出` : duplicateGroups.length ? `还有 ${duplicateGroups.length} 组疑似重复票据，请先每组只保留一张` : unconfirmedItems.length ? `还有 ${unconfirmedItems.length} 张图片票据待人工确认` : missingAmountItems.length ? `还有 ${missingAmountItems.length} 张发票未识别到金额` : '电子 PDF 已自动核对；图片票据已确认，可以导出'
   function focusReview() {
     const first = exportItems.find((item) => item.requires_manual_review && !item.information_confirmed) ?? pendingItems[0]
     if (first) { requestDetailSelection(first.id); return }
@@ -603,8 +654,8 @@ export function Workbench({ categories, activeBatchId = null, onActiveBatchChang
       </aside>
       <section className="workbench-review" ref={reviewRef} tabIndex={-1} onScroll={syncSidePanelsWithReview}>
         <header><h3>分类审核看板</h3><div className="workbench-review__actions">{selectedItemIds.size ? <strong>{selectedItemIds.size} 张已选</strong> : null}<TextAction disabled={batchMutationsBlocked || reviewItems.length === 0} onClick={selectAllInvoices}>全选发票</TextAction><TextAction disabled={batchMutationsBlocked || selectedItemIds.size === 0} onClick={() => setSelectedItemIds(new Set())}>取消全选</TextAction><Button icon={<RotateCw size={14} />} disabled={!data || batchMutationsBlocked} onClick={() => data && void refreshBatch(data.batch.id)}>刷新</Button></div></header>
-        {duplicateItems.length ? <div className="workbench-duplicate-warnings" role="alert"><strong><AlertTriangle aria-hidden="true" size={16} />本批次发现 {duplicateItems.length} 张疑似重复票据</strong>{duplicateItems.map((item) => { const original = items.find((candidate) => candidate.id === item.duplicate_warning?.duplicate_of_item_id); return <p key={item.id}>“{item.original_filename}”与“{original?.original_filename ?? '本批次较早上传的票据'}”{item.duplicate_warning?.reason}，请核对后删除不应报销的重复项。</p> })}</div> : null}
-        {openExceptions.length ? <section aria-label="待处理 分类" className="workbench-exceptions"><header><strong>待处理</strong><span>{openExceptions.length} 张 · {formatAmount(totalAmount(openExceptions.flatMap((exception) => items.find((item) => item.id === exception.batch_item_id) ?? [])))}</span></header><p>可单独确认分类，也可与自动分类、已分类发票一起勾选后右键批量归类。</p>{openExceptions.map((exception) => { const item = items.find((candidate) => candidate.id === exception.batch_item_id); return <ExceptionResolver categories={categoryNames} checked={Boolean(item && selectedItemIds.has(item.id))} deleting={deletingItemId === exception.batch_item_id} exception={exception} item={item} key={exception.id} onDelete={(target) => void removeItem(target)} onOpenCategoryMenu={openCategoryMenu} onResolve={onResolve} onSelectItem={(itemId) => requestDetailSelection(itemId)} onToggle={toggleBatchSelection} resolving={batchMutationsBlocked || Boolean(deletingItemId) || resolvingId === exception.id} /> })}</section> : data ? <p className="workbench-success">所有分类异常已处理，可以导出；如有查重预警，请先人工核对。</p> : null}
+        {duplicateGroups.length ? <div className="workbench-duplicate-warnings" role="alert"><header><strong><AlertTriangle aria-hidden="true" size={16} />本批次发现 {duplicateGroups.length} 组疑似重复票据</strong><p>点击每组要保留的票据；确认后将删除该组其余票据，只保留一张。</p></header><div className="workbench-duplicate-list">{duplicateGroups.map(({ id, members, reasons }) => <section aria-label={`重复票据只保留一张：${members.map((item) => item.original_filename).join(' 与 ')}`} className="workbench-duplicate-pair" key={id} role="group"><p>{reasons.join('；')} · {members.length === 2 ? '二选一' : `${members.length} 张中只保留一张`}</p><div>{members.map((item) => <DuplicateChoice disabled={batchMutationsBlocked || Boolean(deletingItemId)} item={item} key={item.id} onKeep={() => void keepOneDuplicate(item, members.filter((candidate) => candidate.id !== item.id))} />)}</div></section>)}</div></div> : null}
+        {openExceptions.length ? <section aria-label="待处理 分类" className="workbench-exceptions"><header><strong>待处理</strong><span>{openExceptions.length} 张 · {formatAmount(totalAmount(openExceptions.flatMap((exception) => items.find((item) => item.id === exception.batch_item_id) ?? [])))}</span></header><p>可单独确认分类，也可与自动分类、已分类发票一起勾选后右键批量归类。</p>{openExceptions.map((exception) => { const item = items.find((candidate) => candidate.id === exception.batch_item_id); return <ExceptionResolver categories={categoryNames} checked={Boolean(item && selectedItemIds.has(item.id))} deleting={deletingItemId === exception.batch_item_id} exception={exception} item={item} key={exception.id} onDelete={(target) => void removeItem(target)} onOpenCategoryMenu={openCategoryMenu} onResolve={onResolve} onSelectItem={(itemId) => requestDetailSelection(itemId)} onToggle={toggleBatchSelection} resolving={batchMutationsBlocked || Boolean(deletingItemId) || resolvingId === exception.id} /> })}</section> : data ? <p className="workbench-success">所有分类异常已处理；如有查重预警，请先每组只保留一张。</p> : null}
         {openExceptions.length && data ? <details className="workbench-classified-results"><summary>查看已分类结果（{reviewItems.length - pendingItems.length} 张）</summary>{classificationBoard}</details> : classificationBoard}
       </section>
       <aside className="workbench-detail" aria-label="发票详情" ref={detailRef}>

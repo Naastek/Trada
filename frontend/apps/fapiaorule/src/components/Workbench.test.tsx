@@ -907,15 +907,50 @@ describe('Workbench', () => {
 describe('Workbench duplicate warnings', () => {
   beforeEach(() => { vi.clearAllMocks(); api.fetchBatches.mockResolvedValue({ batches: [] }) })
 
-  it('shows a same-batch duplicate warning and accepts paper receipt images', async () => {
+  it('offers a keep-one choice for a same-batch duplicate pair and deletes the rejected invoice', async () => {
   const duplicate = { ...autoItem, id: 'item-duplicate', original_filename: '出租车票照片.jpg', duplicate_warning: { duplicate_of_item_id: autoItem.id, reason: '发票代码和号码相同' as const } }
   const payload = { batch, items: [autoItem, duplicate], exceptions: [] }
   api.fetchBatches.mockResolvedValue({ batches: [batch] })
-  api.fetchBatch.mockResolvedValue(payload)
+  api.fetchBatch.mockResolvedValueOnce(payload).mockResolvedValueOnce({ batch, items: [autoItem], exceptions: [] })
+  api.deleteBatchItem.mockResolvedValue({ deleted: duplicate.id })
   render(<Workbench activeBatchId={batch.id} categories={['交通费']} />)
 
-  expect(await screen.findByText('本批次发现 1 张疑似重复票据')).toBeInTheDocument()
-  expect(screen.getByText(/出租车票照片.jpg.*发票代码和号码相同/)).toBeInTheDocument()
+  expect(await screen.findByText('本批次发现 1 组疑似重复票据')).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '同时导出 Excel 和 PDF' })).toBeDisabled()
+  const duplicateReview = screen.getByRole('group', { name: '重复票据只保留一张：交通发票.pdf 与 出租车票照片.jpg' })
+  expect(within(duplicateReview).getByText('交通发票.pdf')).toBeInTheDocument()
+  expect(within(duplicateReview).getByText('出租车票照片.jpg')).toBeInTheDocument()
+  fireEvent.click(within(duplicateReview).getByRole('button', { name: '保留交通发票.pdf' }))
+  expect(await screen.findByRole('heading', { name: '只保留交通发票.pdf' })).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: '保留此张并删除另一张' }))
+
+  await waitFor(() => expect(api.deleteBatchItem).toHaveBeenCalledWith(batch.id, duplicate.id))
+  expect(await screen.findByText('已只保留“交通发票.pdf”，本组其余票据已删除。')).toBeInTheDocument()
+  expect(screen.queryByText('本批次发现 1 组疑似重复票据')).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '同时导出 Excel 和 PDF' })).toBeEnabled()
   expect(screen.getByLabelText('选择报销文件')).toHaveAttribute('accept', expect.stringContaining('image/jpeg'))
+  })
+
+  it('groups three copies together and can keep a later invoice while deleting the other two', async () => {
+  const later = { ...autoItem, id: 'item-later', original_filename: '后上传发票.pdf', sort_order: 1, duplicate_warning: { duplicate_of_item_id: autoItem.id, reason: '发票代码和号码相同' as const } }
+  const third = { ...autoItem, id: 'item-third', original_filename: '第三张发票.pdf', sort_order: 2, duplicate_warning: { duplicate_of_item_id: autoItem.id, reason: '发票代码和号码相同' as const } }
+  api.fetchBatches.mockResolvedValue({ batches: [batch] })
+  api.fetchBatch.mockResolvedValueOnce({ batch, items: [autoItem, later, third], exceptions: [] }).mockResolvedValueOnce({ batch, items: [{ ...later, duplicate_warning: null }], exceptions: [] })
+  api.deleteBatchItem.mockResolvedValue({ deleted: 'item' })
+  render(<Workbench activeBatchId={batch.id} categories={['交通费']} />)
+
+  expect(await screen.findByText('本批次发现 1 组疑似重复票据')).toBeInTheDocument()
+  const duplicateReview = screen.getByRole('group', { name: '重复票据只保留一张：交通发票.pdf 与 后上传发票.pdf 与 第三张发票.pdf' })
+  expect(within(duplicateReview).getAllByRole('button')).toHaveLength(3)
+  fireEvent.click(within(duplicateReview).getByRole('button', { name: '保留后上传发票.pdf' }))
+  expect(await screen.findByRole('heading', { name: '只保留后上传发票.pdf' })).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: '保留此张并删除其余票据' }))
+
+  await waitFor(() => expect(api.deleteBatchItem).toHaveBeenCalledTimes(2))
+  expect(api.deleteBatchItem).toHaveBeenNthCalledWith(1, batch.id, autoItem.id)
+  expect(api.deleteBatchItem).toHaveBeenNthCalledWith(2, batch.id, third.id)
+  expect(await screen.findByText('已只保留“后上传发票.pdf”，本组其余票据已删除。')).toBeInTheDocument()
+  expect(screen.queryByText('本批次发现 1 组疑似重复票据')).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '同时导出 Excel 和 PDF' })).toBeEnabled()
   })
 })

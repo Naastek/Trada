@@ -211,6 +211,21 @@ function assertNoOpenBatchExceptions(exceptions: BatchException[]) {
   const openExceptionCount = exceptions.filter((exception) => exception.status === 'open').length
   if (openExceptionCount) throw new HttpError(400, `还有 ${openExceptionCount} 项未处理，请先在分类审核中处理完所有异常再导出。`)
 }
+function assertNoDuplicateInvoices(items: BatchItem[]) {
+  const duplicateItems = exportRows(items).filter((item) => item.duplicate_warning)
+  const parent = new Map<string, string>()
+  const find = (id: string): string => { const next = parent.get(id) ?? id; if (next === id) return id; const root = find(next); parent.set(id, root); return root }
+  const involved = new Set<string>()
+  for (const item of duplicateItems) {
+    const originalId = item.duplicate_warning!.duplicate_of_item_id
+    const itemRoot = find(item.id); const originalRoot = find(originalId)
+    parent.set(item.id, itemRoot); parent.set(originalId, originalRoot)
+    if (itemRoot !== originalRoot) parent.set(itemRoot, originalRoot)
+    involved.add(item.id); involved.add(originalId)
+  }
+  const duplicateGroupCount = new Set([...involved].map(find)).size
+  if (duplicateGroupCount) throw new HttpError(400, `还有 ${duplicateGroupCount} 组疑似重复票据，请在分类审核中每组只保留一张后再导出。`)
+}
 function assertBatchInformationConfirmed(items: BatchItem[]) {
   const unconfirmed = exportRows(items).filter((item) => item.requires_manual_review && !item.information_confirmed)
   if (unconfirmed.length) throw new HttpError(400, `还有 ${unconfirmed.length} 张图片票据未人工确认，请核对分类和金额后再导出。`)
@@ -530,6 +545,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       response.once('finish', releaseExport)
       response.once('close', releaseExport)
       assertNoOpenBatchExceptions(detail.exceptions)
+      assertNoDuplicateInvoices(detail.items)
       assertBatchInformationConfirmed(detail.items)
       const workbook = new ExcelJS.Workbook()
       const sheet = workbook.addWorksheet('报销台账')
@@ -563,6 +579,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       response.once('finish', releaseExport)
       response.once('close', releaseExport)
       assertNoOpenBatchExceptions(detail.exceptions)
+      assertNoDuplicateInvoices(detail.items)
       assertBatchInformationConfirmed(detail.items)
       const output = await PDFDocument.create()
       output.registerFontkit(fontkit)

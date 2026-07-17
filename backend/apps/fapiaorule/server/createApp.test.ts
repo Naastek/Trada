@@ -162,13 +162,18 @@ describe('Fapiao API', () => {
     expect(sameNumber.body.items[0].duplicate_warning).toEqual({ duplicate_of_item_id: firstItemId, reason: '发票代码和号码相同' })
 
     await api.get(`/api/batches/${batchId}/items/${firstItemId}/file`).expect('Content-Type', /image\/jpeg/).expect(200)
-    await api.get(`/api/batches/${batchId}/export.pdf`).expect(400, { message: '还有 3 张图片票据未人工确认，请核对分类和金额后再导出。' })
+    const duplicateExportError = { message: '还有 1 组疑似重复票据，请在分类审核中每组只保留一张后再导出。' }
+    await api.get(`/api/batches/${batchId}/export.pdf`).expect(400, duplicateExportError)
     for (const itemId of [firstItemId, duplicateItemId, sameNumber.body.items[0].id as string]) {
       await api.patch(`/api/batches/${batchId}/items/${itemId}`).send({ classification_category: '交通费', amount: 48, reimbursement_person: 'Operator', note: '', confirm_information: true }).expect(200)
     }
+    await api.get(`/api/batches/${batchId}/export.xlsx`).expect(400, duplicateExportError)
+    await api.get(`/api/batches/${batchId}/export.pdf`).expect(400, duplicateExportError)
+    await api.delete(`/api/batches/${batchId}/items/${duplicateItemId}`).expect(200)
+    await api.delete(`/api/batches/${batchId}/items/${sameNumber.body.items[0].id as string}`).expect(200)
     const exported = await api.get(`/api/batches/${batchId}/export.pdf`).expect('Content-Type', /application\/pdf/).expect(200)
     const exportedPdf = await PDFDocument.load(exported.body as Buffer)
-    expect(exportedPdf.getPageCount()).toBe(3)
+    expect(exportedPdf.getPageCount()).toBe(1)
     expect(exportedPdf.getPage(0).getWidth()).toBeLessThan(exportedPdf.getPage(0).getHeight())
     expect(exportedPdf.getPage(0).getHeight()).toBeGreaterThan(841)
     const changedAfterConfirmation = await api.patch(`/api/batches/${batchId}/items/${firstItemId}`).send({ note: '补充说明' }).expect(200)
