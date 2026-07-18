@@ -157,7 +157,7 @@ export function createFeishuApiClient(fetchImpl: typeof fetch = fetch): FeishuAp
   return {
     async subscribeApproval(connection) {
       const token = await tenantToken(connection)
-      const response = await fetchImpl(`https://open.feishu.cn/open-apis/approval/v4/${encodeURIComponent(connection.approvalCode)}/subscribe`, {
+      const response = await fetchImpl(`https://open.feishu.cn/open-apis/approval/v4/approvals/${encodeURIComponent(connection.approvalCode)}/subscribe`, {
         method: 'POST',
         headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json; charset=utf-8' },
         body: '{}',

@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { PDFDocument } from 'pdf-lib'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { FeishuApprovalImporter, type FeishuApiClient, type FeishuConnectionConfig } from './feishuIntegration.js'
+import { createFeishuApiClient, FeishuApprovalImporter, type FeishuApiClient, type FeishuConnectionConfig } from './feishuIntegration.js'
 import { createRepository, type Repository, type SealActor } from './repository.js'
 import { createFeishuStore, type FeishuStore } from './feishuStore.js'
 
@@ -14,6 +14,35 @@ const pngBytes = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAHUlEQVQ4jWM4IiLynxLMMGrA/9EwEBkNA5FhEQYAPfvrEFFuGbUAAAAASUVORK5CYII=',
   'base64',
 )
+
+it('subscribes to the Feishu approval definition endpoint', async () => {
+  const fetchMock = vi.fn(async (input: string | URL | Request) => {
+    const url = String(input)
+    if (url.endsWith('/auth/v3/tenant_access_token/internal')) {
+      return new Response(JSON.stringify({ code: 0, tenant_access_token: 'tenant-token', expire: 3600 }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })
+    }
+    return new Response(JSON.stringify({ code: 0, msg: 'success', data: {} }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    })
+  })
+  const connection = {
+    id: 'tenant-a', name: '租户 A', appId: 'cli-test', appSecret: 'secret', verificationToken: 'token',
+    approvalCode: 'approval/code', oauthRedirectUrl: 'https://seal.test/callback',
+    fields: { company: 'company', stampTypes: 'stamps', reason: 'reason', attachments: 'files' },
+    companyOptions: {}, stampOptions: {},
+  } satisfies FeishuConnectionConfig
+
+  await createFeishuApiClient(fetchMock as typeof fetch).subscribeApproval(connection)
+
+  expect(fetchMock).toHaveBeenLastCalledWith(
+    'https://open.feishu.cn/open-apis/approval/v4/approvals/approval%2Fcode/subscribe',
+    expect.objectContaining({ method: 'POST' }),
+  )
+})
 
 describe('Feishu approval importer', () => {
   let runtimeDir = ''
