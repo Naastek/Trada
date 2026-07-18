@@ -203,7 +203,12 @@ describe('Feishu approval importer', () => {
           { id: 'stamps', value: ['合同专用章'] },
           { id: 'reason', value: '合同测试' },
           { id: 'title', value: '测试合同' },
-          { id: 'files', type: 'attachmentV2', ext: "'原始合同.pdf'", value: ['https://open.feishu.cn/file'] },
+          {
+            id: 'files',
+            type: 'attachmentV2',
+            ext: 'Python、VSCode安装指引（Win10, Win11）- v1.1.pdf',
+            value: ['https://open.feishu.cn/file'],
+          },
         ]),
       })),
       downloadAttachment: vi.fn(async (_connection, value) => {
@@ -221,7 +226,7 @@ describe('Feishu approval importer', () => {
       companyName: '广荟（广州）食品有限公司',
       companyFolderId: folder.id,
       allowedStampAssetIds: [stamp.assetId],
-      sourceFileName: '原始合同.pdf',
+      sourceFileName: 'Python、VSCode安装指引（Win10, Win11）- v1.1.pdf',
     }))
   })
 

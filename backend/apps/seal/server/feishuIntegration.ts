@@ -247,11 +247,15 @@ function widgetValue(widgets: FeishuFormWidget[], id: string): unknown {
   return widgets.find((widget) => widget.id === id)?.value
 }
 
-function attachmentNames(value: unknown): string[] {
+function attachmentNames(value: unknown, attachmentCount: number): string[] {
   if (Array.isArray(value)) return value.map(textValue).filter(Boolean)
   if (typeof value !== 'string') return []
   const trimmed = value.trim()
   const quote = trimmed[0]
+  if (attachmentCount <= 1) {
+    const name = (quote === "'" || quote === '"') && trimmed.endsWith(quote) ? trimmed.slice(1, -1).trim() : trimmed
+    return name ? [name] : []
+  }
   if ((quote === "'" || quote === '"') && trimmed.endsWith(quote)) {
     return trimmed.slice(1, -1).split(new RegExp(`${quote}\\s*,\\s*${quote}`)).map((name) => name.trim()).filter(Boolean)
   }
@@ -260,7 +264,7 @@ function attachmentNames(value: unknown): string[] {
 
 function namedAttachmentValues(widget: FeishuFormWidget | undefined): unknown[] {
   const values = attachmentValues(widget?.value)
-  const names = attachmentNames(widget?.ext)
+  const names = attachmentNames(widget?.ext, values.length)
   return values.map((value, index) => {
     const name = names[index]
     if (!name) return value
