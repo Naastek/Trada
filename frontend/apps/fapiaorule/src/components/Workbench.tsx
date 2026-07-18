@@ -82,7 +82,7 @@ function reimbursementCopyText(userName: string, items: BatchItem[], categoryOrd
     const categoryItems = invoices.filter((item) => item.classification_category === category)
     return categoryItems.length ? [`${category}：${formatAmount(totalAmount(categoryItems))}，共 ${categoryItems.length} 张发票`] : []
   })
-  return [`报销人：${userName.trim() || '当前用户'}`, `报销总金额：${formatAmount(totalAmount(invoices))}`, '', '分类明细：', ...categoryLines].join('\n')
+  return [`报销人：${userName.trim() || '当前用户'}`, `报销总金额：${formatAmount(totalAmount(invoices))}`, `发票总数：共 ${invoices.length} 张发票`, '', '分类明细：', ...categoryLines].join('\n')
 }
 type DetailDraft = { category: string; amount: string; note: string }
 const EMPTY_DETAIL_DRAFT: DetailDraft = { category: '', amount: '', note: '' }

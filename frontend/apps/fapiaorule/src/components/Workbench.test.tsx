@@ -867,6 +867,7 @@ describe('Workbench', () => {
     await waitFor(() => expect(writeText).toHaveBeenCalledWith([
       '报销人：张三',
       '报销总金额：¥168.50',
+      '发票总数：共 3 张发票',
       '',
       '分类明细：',
       '交通费：¥48.00，共 1 张发票',
