@@ -19,6 +19,19 @@ describe('loadRuntimeConfig', () => {
     expect(loadRuntimeConfig({}, '/tmp/seal').seedDemoAssets).toBe(false)
   })
 
+  it('parses multiple Feishu tenant connections and rejects incomplete mappings', () => {
+    const connection = {
+      id: 'tenant-a', name: '租户 A', appId: 'cli-test', appSecret: 'test-app-secret',
+      verificationToken: 'test-verification-token', approvalCode: 'approval-1',
+      oauthRedirectUrl: 'http://127.0.0.1:8792/api/integrations/feishu/tenant-a/oauth/callback',
+      fields: { company: 'company', stampTypes: 'stamps', reason: 'reason', attachments: 'files' },
+      companyOptions: { company_a: { companyName: '甲公司', folderId: 'folder-a' } },
+      stampOptions: { contract: { assetId: 'asset-a' } },
+    }
+    expect(loadRuntimeConfig({ SEAL_FEISHU_CONNECTIONS_JSON: JSON.stringify([connection, { ...connection, id: 'tenant-b', name: '租户 B' }]) }, '/tmp/seal').feishuConnections).toHaveLength(2)
+    expect(() => loadRuntimeConfig({ SEAL_FEISHU_CONNECTIONS_JSON: JSON.stringify([{ ...connection, fields: {} }]) }, '/tmp/seal')).toThrow(/审批控件 ID/)
+  })
+
   it('refuses to create a new empty SQLite database in production-like environments', () => {
     const runtimeDir = mkdtempSync(join(os.tmpdir(), 'seal-runtime-guard-'))
     const sqlitePath = join(runtimeDir, 'data', 'seal.sqlite')

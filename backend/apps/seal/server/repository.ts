@@ -36,6 +36,7 @@ export interface Repository {
   checkHealth(): void
   provisionPlatformUserProfile(authUserId: string, input: ProvisionPlatformUserProfileInput): SealProfile
   getProfileByAuthUserId(authUserId: string): SealProfile | null
+  listProfiles(): SealProfile[]
   getPermissionState(authUserId: string, input?: GetPermissionStateInput): SealPermissionState
   setSealRole(authUserId: string, input: SetSealRoleInput): SealPermissionState
   setPermissionOverrides(authUserId: string, input: SetPermissionOverridesInput): SealPermissionState
@@ -65,7 +66,7 @@ export interface Repository {
   deleteAsset(id: string, actor: SealActor): DeleteAssetResult
   listAssetVersions(ids: string[]): SealAssetVersion[]
   getAssetImageForActor(id: string, actor: SealActor): SealAssetVersion
-  requireLayerAssetsForActor(layers: SealLayer[], actor: SealActor): LayerAssetValidationResult
+  requireLayerAssetsForActor(layers: SealLayer[], actor: SealActor, caseId?: string): LayerAssetValidationResult
   listAuditLogs(): SealAuditLog[]
   casePdfBytes(caseId: string, actor: SealActor): Promise<Buffer>
   storagePath(...parts: string[]): string
@@ -172,6 +173,7 @@ interface CaseRow {
   source_file_path: string
   source_file_name: string
   normalized_pdf_path: string
+  preview_pdf_path: string
   archived_pdf_path: string
   page_count: number
   layers_json: string
@@ -181,7 +183,15 @@ interface CaseRow {
   created_at: string
   updated_at: string
   archived_at: string
+  source: string
+  company_name: string
+  company_folder_id: string
+  feishu_connection_id: string
+  feishu_instance_code: string
+  feishu_batch_id: string
+  allowed_stamp_asset_ids_json: string
 }
+
 
 interface AssetRow {
   id: string
@@ -339,11 +349,76 @@ function ensureSchema(db: DatabaseSync) {
       detail_json text not null default '{}',
       created_at text not null
     );
+
+    create table if not exists seal_feishu_identity_links (
+      id text primary key,
+      connection_id text not null,
+      feishu_user_id text not null,
+      feishu_user_name text not null default '',
+      auth_user_id text not null,
+      created_at text not null,
+      updated_at text not null,
+      unique(connection_id, feishu_user_id),
+      unique(connection_id, auth_user_id)
+    );
+
+    create index if not exists seal_feishu_identity_links_auth_user_idx
+      on seal_feishu_identity_links(auth_user_id, connection_id);
+
+    create table if not exists seal_feishu_connection_mappings (
+      connection_id text primary key,
+      fields_json text not null,
+      company_options_json text not null,
+      stamp_mappings_json text not null,
+      updated_by_auth_user_id text not null,
+      updated_at text not null
+    );
+
+    create table if not exists seal_feishu_approval_batches (
+      id text primary key,
+      connection_id text not null,
+      approval_code text not null,
+      instance_code text not null,
+      applicant_feishu_user_id text not null,
+      operator_auth_user_id text not null,
+      company_name text not null,
+      seal_reason text not null,
+      status text not null,
+      error_message text not null default '',
+      created_at text not null,
+      updated_at text not null,
+      unique(connection_id, instance_code)
+    );
+
+    create table if not exists seal_feishu_events (
+      id text primary key,
+      connection_id text not null,
+      approval_code text not null,
+      instance_code text not null,
+      applicant_feishu_user_id text not null default '',
+      status text not null,
+      attempts integer not null default 0,
+      error_message text not null default '',
+      created_at text not null,
+      updated_at text not null,
+      unique(connection_id, instance_code)
+    );
+
+    create index if not exists seal_feishu_events_retry_idx
+      on seal_feishu_events(status, updated_at);
   `)
 
   ensureColumn(db, 'seal_profiles', 'role', `alter table seal_profiles add column role text not null default 'operator'`)
   ensureColumn(db, 'seal_asset_versions', 'folder_id', `alter table seal_asset_versions add column folder_id text not null default ''`)
   ensureColumn(db, 'seal_asset_versions', 'image_size_bytes', `alter table seal_asset_versions add column image_size_bytes integer not null default 0`)
+  ensureColumn(db, 'seal_cases', 'source', `alter table seal_cases add column source text not null default 'manual'`)
+  ensureColumn(db, 'seal_cases', 'company_name', `alter table seal_cases add column company_name text not null default ''`)
+  ensureColumn(db, 'seal_cases', 'company_folder_id', `alter table seal_cases add column company_folder_id text not null default ''`)
+  ensureColumn(db, 'seal_cases', 'feishu_connection_id', `alter table seal_cases add column feishu_connection_id text not null default ''`)
+  ensureColumn(db, 'seal_cases', 'feishu_instance_code', `alter table seal_cases add column feishu_instance_code text not null default ''`)
+  ensureColumn(db, 'seal_cases', 'feishu_batch_id', `alter table seal_cases add column feishu_batch_id text not null default ''`)
+  ensureColumn(db, 'seal_cases', 'allowed_stamp_asset_ids_json', `alter table seal_cases add column allowed_stamp_asset_ids_json text not null default '[]'`)
+  ensureColumn(db, 'seal_cases', 'preview_pdf_path', `alter table seal_cases add column preview_pdf_path text not null default ''`)
 }
 
 function ensureColumn(db: DatabaseSync, table: string, column: string, statement: string) {
@@ -379,6 +454,15 @@ function jsonObject(value: string): Record<string, unknown> {
   }
 }
 
+function stringArray(value: string): string[] {
+  try {
+    const parsed = JSON.parse(value) as unknown
+    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : []
+  } catch {
+    return []
+  }
+}
+
 function mapCase(row: CaseRow): SealCaseRecord {
   return {
     id: row.id,
@@ -393,6 +477,7 @@ function mapCase(row: CaseRow): SealCaseRecord {
     sourceFilePath: row.source_file_path,
     sourceFileName: row.source_file_name,
     normalizedPdfPath: row.normalized_pdf_path,
+    previewPdfPath: row.preview_pdf_path,
     archivedPdfPath: row.archived_pdf_path,
     pageCount: row.page_count,
     layers: jsonArray(row.layers_json),
@@ -402,6 +487,13 @@ function mapCase(row: CaseRow): SealCaseRecord {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     archivedAt: row.archived_at,
+    source: row.source === 'feishu' ? 'feishu' : 'manual',
+    companyName: row.company_name,
+    companyFolderId: row.company_folder_id,
+    feishuConnectionId: row.feishu_connection_id,
+    feishuInstanceCode: row.feishu_instance_code,
+    feishuBatchId: row.feishu_batch_id,
+    allowedStampAssetIds: stringArray(row.allowed_stamp_asset_ids_json),
   }
 }
 
@@ -463,6 +555,12 @@ function mapProfile(row: Omit<SealProfile, 'role' | 'status'> & { role: string; 
 function assertDraft(record: SealCaseRecord) {
   if (record.status === 'archived') {
     throw new HttpError(409, '正式归档后不能修改')
+  }
+}
+
+function assertManualCase(record: SealCaseRecord) {
+  if (record.source === 'feishu') {
+    throw new HttpError(409, '飞书审批导入的用印任务不能修改申请信息或附件')
   }
 }
 
@@ -820,7 +918,7 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
   }
 
   function canAccessCase(record: SealCaseRecord, actor: SealActor, action: SealCaseAction) {
-    return ((hasGlobalCaseReadAccess(actor) || record.status === 'archived') && (action === 'read' || action === 'download')) ||
+    return ((hasGlobalCaseReadAccess(actor) || (record.status === 'archived' && record.source === 'manual')) && (action === 'read' || action === 'download')) ||
       record.operatorAuthUserId === actor.authUserId ||
       hasExplicitCaseGrant(record.id, actor, action)
   }
@@ -859,7 +957,9 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
   }
 
   function updateCaseStatus(record: SealCaseRecord) {
-    const nextStatus = record.sourceFilePath && record.approvalProofPath ? 'ready' : 'draft'
+    const nextStatus = record.source === 'feishu'
+      ? record.sourceFilePath ? 'ready' : 'draft'
+      : record.sourceFilePath && record.approvalProofPath ? 'ready' : 'draft'
     db.prepare('update seal_cases set status = ?, updated_at = ? where id = ?').run(nextStatus, nowIso(), record.id)
 
     return requireCase(record.id)
@@ -917,11 +1017,16 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
     }
   }
 
-  function requireLayerAssetsForActor(layers: SealLayer[], actor: SealActor): LayerAssetValidationResult {
+  function requireLayerAssetsForActor(layers: SealLayer[], actor: SealActor, caseId?: string): LayerAssetValidationResult {
+    const record = caseId ? requireCaseForActor(caseId, actor, 'edit') : null
+    const allowedAssetIds = new Set(record?.allowedStampAssetIds ?? [])
     const assetsById = new Map<string, SealAssetVersion>()
     const assetVersions: SealAssetVersion[] = []
     const normalizedLayers: SealLayer[] = layers.map((layer): SealLayer => {
       if (layer.type === 'date') {
+        if (record?.source === 'feishu') {
+          throw new HttpError(400, '飞书审批任务只能使用流程指定的印章')
+        }
         return {
           id: layer.id,
           type: layer.type,
@@ -969,6 +1074,12 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
       if (asset.kind === 'signature' && asset.ownerAuthUserId !== actor.authUserId) {
         throw new HttpError(403, '无权使用其他用户的签名')
       }
+      if (record?.source === 'feishu' && (asset.kind !== 'stamp' || !allowedAssetIds.has(asset.assetId))) {
+        throw new HttpError(403, '只能使用飞书审批流程指定的印章')
+      }
+      if (record?.source === 'feishu' && asset.folderId !== record.companyFolderId) {
+        throw new HttpError(409, '流程指定的印章已不在对应公司文件夹，请联系管理员检查映射')
+      }
 
       return {
         ...layer,
@@ -981,7 +1092,7 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
     return { assetVersions, layers: normalizedLayers }
   }
 
-  return {
+  const repositoryApi: Repository = {
     close() {
       db.close()
     },
@@ -1015,6 +1126,22 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
       return profile
     },
     getProfileByAuthUserId,
+    listProfiles() {
+      const rows = db.prepare(
+        `select auth_user_id as authUserId,
+                username,
+                display_name as displayName,
+                role,
+                status,
+                created_at as createdAt,
+                updated_at as updatedAt
+           from seal_profiles
+           order by status asc, display_name asc, username asc`,
+      ).all() as unknown as Array<Omit<SealProfile, 'role' | 'status'> & { role: string; status: string }>
+      const profiles: SealProfile[] = []
+      for (const row of rows) profiles.push(mapProfile(row))
+      return profiles
+    },
     getPermissionState: permissionState,
     setSealRole(authUserId, input) {
       const profile = findProfileByAuthUserId(authUserId)
@@ -1097,6 +1224,7 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
     updateCaseInfo(caseId, input, actor) {
       const record = requireCaseForActor(caseId, actor, 'edit')
       assertDraft(record)
+      assertManualCase(record)
       const normalized = normalizeCaseInput(input)
       db.prepare(
         `update seal_cases
@@ -1115,6 +1243,7 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
     },
     deleteCase(caseId, actor) {
       const record = requireCaseForActor(caseId, actor, 'delete')
+      assertManualCase(record)
       if (record.status === 'archived') {
         throw new HttpError(409, '正式归档记录不能删除')
       }
@@ -1162,7 +1291,7 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
              where seal_cases_fts match ?
                and (? = '' or seal_cases.status = ?)
                and (
-                 seal_cases.status = 'archived'
+                 (seal_cases.status = 'archived' and seal_cases.source = 'manual')
                  or seal_cases.operator_auth_user_id = ?
                  or exists (
                    select 1
@@ -1198,7 +1327,7 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
            from seal_cases
            where (? = '' or status = ?)
              and (
-               status = 'archived'
+               (status = 'archived' and source = 'manual')
                or operator_auth_user_id = ?
                or exists (
                  select 1
@@ -1229,6 +1358,7 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
     setApprovalProof(caseId, file, actor) {
       const record = requireCaseForActor(caseId, actor, 'edit')
       assertDraft(record)
+      assertManualCase(record)
       if (!file.mimeType.startsWith('image/')) {
         throw new HttpError(400, 'OA 审批截图必须是图片')
       }
@@ -1254,6 +1384,7 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
     clearApprovalProof(caseId, actor) {
       const record = requireCaseForActor(caseId, actor, 'edit')
       assertDraft(record)
+      assertManualCase(record)
       removeStoredPath(record.approvalProofPath)
       db.prepare(
         `update seal_cases
@@ -1272,6 +1403,7 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
     setSourceFile(caseId, file, normalizedPdfPath, pageCount, actor) {
       const record = requireCaseForActor(caseId, actor, 'edit')
       assertDraft(record)
+      assertManualCase(record)
       const sourcePath = storagePath('source', `${record.id}-${safeFileName(file.originalName)}`)
       const sourceTempPath = storagePath('source', `.pending-${record.id}-${randomUUID()}${extname(file.originalName) || ''}`)
       const normalizedTargetPath = storagePath('normalized', `${record.id}.pdf`)
@@ -1324,6 +1456,7 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
     clearSourceFile(caseId, actor) {
       const record = requireCaseForActor(caseId, actor, 'edit')
       assertDraft(record)
+      assertManualCase(record)
       removeStoredPath(record.sourceFilePath)
       removeStoredPath(record.normalizedPdfPath)
       db.prepare(
@@ -1346,7 +1479,7 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
     setLayers(caseId, layers, actor) {
       const record = requireCaseForActor(caseId, actor, 'edit')
       assertDraft(record)
-      const validated = requireLayerAssetsForActor(layers, actor)
+      const validated = requireLayerAssetsForActor(layers, actor, record.id)
       db.prepare('update seal_cases set layers_json = ?, updated_at = ? where id = ?').run(
         JSON.stringify(validated.layers),
         nowIso(),
@@ -1362,7 +1495,7 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
       const record = requireCaseForActor(caseId, actor, 'finalize')
       assertDraft(record)
 
-      if (!record.approvalProofPath) {
+      if (record.source === 'manual' && !record.approvalProofPath) {
         throw new HttpError(400, '请先上传 OA 审批截图')
       }
       if (!record.normalizedPdfPath) {
@@ -1371,7 +1504,7 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
       if (record.layers.length === 0) {
         throw new HttpError(400, '请先放置至少一个印章、签名或日期')
       }
-      const validated = requireLayerAssetsForActor(record.layers, actor)
+      const validated = requireLayerAssetsForActor(record.layers, actor, record.id)
 
       const timestamp = nowIso()
       db.prepare(
@@ -1634,14 +1767,17 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
     },
     async casePdfBytes(caseId, actor) {
       const record = requireCaseForActor(caseId, actor, 'download')
-      if (!record.normalizedPdfPath) {
+      const pdfPath = record.source === 'feishu' ? record.previewPdfPath : record.normalizedPdfPath
+      if (!pdfPath) {
         throw new HttpError(404, '合同 PDF 不存在')
       }
 
-      return readFile(record.normalizedPdfPath)
+      return readFile(pdfPath)
     },
     storagePath,
   }
+
+  return repositoryApi
 }
 
 export async function saveNormalizedPdf({

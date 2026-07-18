@@ -1,0 +1,614 @@
+import { randomUUID } from 'node:crypto'
+import { mkdir, rm, writeFile } from 'node:fs/promises'
+import { dirname } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+
+import type {
+  FeishuApprovalBatch,
+  FeishuApprovalFieldMapping,
+  FeishuCompanyOptionMapping,
+  FeishuConnectionMapping,
+  FeishuIdentityLink,
+  FeishuStampOptionMapping,
+  SealCaseRecord,
+} from '../shared/types.js'
+import { HttpError } from './httpError.js'
+import { saveNormalizedPdf, type Repository, type SealActor, type StoredFileInput } from './repository.js'
+
+export interface UpsertFeishuIdentityLinkInput {
+  connectionId: string
+  feishuUserId: string
+  feishuUserName?: string
+  authUserId: string
+}
+
+export interface ImportFeishuApprovalInput {
+  connectionId: string
+  approvalCode: string
+  instanceCode: string
+  applicantFeishuUserId: string
+  companyName: string
+  companyFolderId: string
+  title: string
+  sealReason: string
+  allowedStampAssetIds: string[]
+  attachments: StoredFileInput[]
+  pdfConverter: (buffer: Buffer, fileName: string) => Promise<Buffer>
+  previewPdfRenderer: (pdfBytes: Buffer) => Promise<Buffer>
+}
+
+export interface FeishuStore {
+  close(): void
+  upsertIdentityLink(input: UpsertFeishuIdentityLinkInput, actor: SealActor): FeishuIdentityLink
+  listIdentityLinks(actor: SealActor): FeishuIdentityLink[]
+  deleteIdentityLink(id: string, actor: SealActor): { deletedLinkId: string }
+  getConnectionMapping(connectionId: string): FeishuConnectionMapping | null
+  saveConnectionMapping(input: {
+    connectionId: string
+    expectedUpdatedAt: string
+    fields: FeishuApprovalFieldMapping
+    companyOptions: Record<string, FeishuCompanyOptionMapping>
+    stampMappings: Record<string, Record<string, FeishuStampOptionMapping>>
+  }, actor: SealActor): FeishuConnectionMapping
+  importApproval(input: ImportFeishuApprovalInput): Promise<{ batch: FeishuApprovalBatch; cases: SealCaseRecord[] }>
+  queueEvent(input: QueueFeishuEventInput): QueuedFeishuEvent
+  listRetryableEvents(): QueuedFeishuEvent[]
+  claimEvent(id: string): boolean
+  markEventResult(id: string, error?: unknown): void
+}
+
+export interface QueueFeishuEventInput {
+  connectionId: string
+  approvalCode: string
+  instanceCode: string
+  applicantFeishuUserId: string
+}
+
+export interface QueuedFeishuEvent extends QueueFeishuEventInput {
+  id: string
+  attempts: number
+  status: 'pending' | 'processing' | 'complete' | 'failed'
+  errorMessage: string
+  createdAt: string
+  updatedAt: string
+}
+
+interface LinkRow {
+  id: string
+  connection_id: string
+  feishu_user_id: string
+  feishu_user_name: string
+  auth_user_id: string
+  created_at: string
+  updated_at: string
+}
+
+interface BatchRow {
+  id: string
+  connection_id: string
+  approval_code: string
+  instance_code: string
+  applicant_feishu_user_id: string
+  operator_auth_user_id: string
+  company_name: string
+  seal_reason: string
+  status: string
+  error_message: string
+  created_at: string
+  updated_at: string
+}
+
+interface EventRow {
+  id: string
+  connection_id: string
+  approval_code: string
+  instance_code: string
+  applicant_feishu_user_id: string
+  status: string
+  attempts: number
+  error_message: string
+  created_at: string
+  updated_at: string
+}
+
+interface ConnectionMappingRow {
+  connection_id: string
+  fields_json: string
+  company_options_json: string
+  stamp_mappings_json: string
+  updated_by_auth_user_id: string
+  updated_at: string
+}
+
+function nowIso() {
+  return new Date().toISOString()
+}
+
+function createId(prefix: string) {
+  return `${prefix}-${randomUUID()}`
+}
+
+function safeFileName(value: string) {
+  return value.trim().replace(/[\\/:*?"<>|]+/g, '_') || 'file'
+}
+
+function mapLink(row: LinkRow): FeishuIdentityLink {
+  return {
+    id: row.id,
+    connectionId: row.connection_id,
+    feishuUserId: row.feishu_user_id,
+    feishuUserName: row.feishu_user_name,
+    authUserId: row.auth_user_id,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  }
+}
+
+function mapConnectionMapping(row: ConnectionMappingRow): FeishuConnectionMapping {
+  return {
+    connectionId: row.connection_id,
+    fields: JSON.parse(row.fields_json) as FeishuApprovalFieldMapping,
+    companyOptions: JSON.parse(row.company_options_json) as Record<string, FeishuCompanyOptionMapping>,
+    stampMappings: JSON.parse(row.stamp_mappings_json) as Record<string, Record<string, FeishuStampOptionMapping>>,
+    updatedByAuthUserId: row.updated_by_auth_user_id,
+    updatedAt: row.updated_at,
+  }
+}
+
+function mapBatch(row: BatchRow): FeishuApprovalBatch {
+  return {
+    id: row.id,
+    connectionId: row.connection_id,
+    approvalCode: row.approval_code,
+    instanceCode: row.instance_code,
+    applicantFeishuUserId: row.applicant_feishu_user_id,
+    operatorAuthUserId: row.operator_auth_user_id,
+    companyName: row.company_name,
+    sealReason: row.seal_reason,
+    status: row.status === 'failed' ? 'failed' : row.status === 'processing' ? 'processing' : 'imported',
+    errorMessage: row.error_message,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  }
+}
+
+function mapEvent(row: EventRow): QueuedFeishuEvent {
+  const status = row.status === 'complete' ? 'complete' : row.status === 'processing' ? 'processing' : row.status === 'failed' ? 'failed' : 'pending'
+  return {
+    id: row.id,
+    connectionId: row.connection_id,
+    approvalCode: row.approval_code,
+    instanceCode: row.instance_code,
+    applicantFeishuUserId: row.applicant_feishu_user_id,
+    attempts: row.attempts,
+    status,
+    errorMessage: row.error_message,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  }
+}
+
+export function createFeishuStore(sqlitePath: string, repository: Repository): FeishuStore {
+  const db = new DatabaseSync(sqlitePath)
+  const recoveryTimestamp = nowIso()
+  db.exec('begin immediate')
+  try {
+    db.prepare(
+      `update seal_feishu_events
+       set status = 'failed', error_message = '上次处理被进程中断，等待重试', updated_at = ?
+       where status = 'processing'`,
+    ).run(recoveryTimestamp)
+    db.prepare(
+      `update seal_feishu_approval_batches
+       set status = 'failed', error_message = '上次导入被进程中断，等待重试', updated_at = ?
+       where status = 'processing'`,
+    ).run(recoveryTimestamp)
+    db.exec('commit')
+  } catch (error) {
+    db.exec('rollback')
+    throw error
+  }
+
+  function isAdmin(actor: SealActor) {
+    return repository.getProfileByAuthUserId(actor.authUserId)?.role === 'admin'
+  }
+
+  function canManageFeishu(actor: SealActor) {
+    return isAdmin(actor) || repository.hasPermission(actor, 'page.feishu.manage')
+  }
+
+  function canReceiveFeishuCases(authUserId: string) {
+    const required = [
+      'page.workbench', 'page.drafts', 'case.read', 'case.layers.manage', 'case.finalize',
+      'case.download_pdf', 'asset.read', 'asset.stamp.use',
+    ] as const
+    const effective = new Set(repository.getPermissionState(authUserId).effectivePermissions)
+    return required.every((permission) => effective.has(permission))
+  }
+
+  function findLink(connectionId: string, feishuUserId: string) {
+    const row = db.prepare(
+      `select * from seal_feishu_identity_links
+       where connection_id = ? and feishu_user_id = ?`,
+    ).get(connectionId.trim(), feishuUserId.trim()) as LinkRow | undefined
+    return row ? mapLink(row) : null
+  }
+
+  function findLinkByAuthUser(connectionId: string, authUserId: string) {
+    const row = db.prepare(
+      `select * from seal_feishu_identity_links
+       where connection_id = ? and auth_user_id = ?`,
+    ).get(connectionId.trim(), authUserId.trim()) as LinkRow | undefined
+    return row ? mapLink(row) : null
+  }
+
+  function findBatch(connectionId: string, instanceCode: string) {
+    const row = db.prepare(
+      `select * from seal_feishu_approval_batches
+       where connection_id = ? and instance_code = ?`,
+    ).get(connectionId.trim(), instanceCode.trim()) as BatchRow | undefined
+    return row ? mapBatch(row) : null
+  }
+
+  function recordAudit(caseId: string, actor: SealActor, action: string, detail: Record<string, unknown>) {
+    db.prepare(
+      `insert into seal_audit_logs(
+         id, case_id, actor_auth_user_id, actor_username, actor_display_name, action, detail_json, created_at
+       ) values(?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(createId('audit'), caseId, actor.authUserId, actor.username, actor.displayName, action, JSON.stringify(detail), nowIso())
+  }
+
+  function findEvent(connectionId: string, instanceCode: string) {
+    const row = db.prepare(
+      `select * from seal_feishu_events
+       where connection_id = ? and instance_code = ?`,
+    ).get(connectionId, instanceCode) as EventRow | undefined
+    return row ? mapEvent(row) : null
+  }
+
+  return {
+    close() {
+      db.close()
+    },
+    upsertIdentityLink(input, actor) {
+      const connectionId = input.connectionId.trim()
+      const feishuUserId = input.feishuUserId.trim()
+      const authUserId = input.authUserId.trim()
+      if (!connectionId || !feishuUserId || !authUserId) throw new HttpError(400, '飞书连接、飞书用户和 Seal 用户不能为空')
+      if (!isAdmin(actor) && actor.authUserId !== authUserId) throw new HttpError(403, '只能绑定自己的飞书身份')
+      const profile = repository.getProfileByAuthUserId(authUserId)
+      if (!profile) throw new HttpError(404, 'Seal profile 不存在')
+      if (profile.status !== 'active') throw new HttpError(409, '不能绑定已停用的 Seal 用户')
+      if (!canReceiveFeishuCases(authUserId)) throw new HttpError(409, '该 Seal 用户缺少接收和执行飞书用印任务所需的权限')
+      const timestamp = nowIso()
+      const existing = findLink(connectionId, feishuUserId)
+      const existingForAuthUser = findLinkByAuthUser(connectionId, authUserId)
+      if (existing && existing.authUserId !== authUserId && !canManageFeishu(actor)) {
+        throw new HttpError(409, '该飞书用户已经绑定其他 Seal 用户，请联系管理员处理')
+      }
+      try {
+        db.exec('begin immediate')
+        if (existingForAuthUser && existingForAuthUser.id !== existing?.id) {
+          db.prepare('delete from seal_feishu_identity_links where id = ?').run(existingForAuthUser.id)
+        }
+        db.prepare(
+          `insert into seal_feishu_identity_links(
+             id, connection_id, feishu_user_id, feishu_user_name, auth_user_id, created_at, updated_at
+           ) values(?, ?, ?, ?, ?, ?, ?)
+           on conflict(connection_id, feishu_user_id) do update set
+             feishu_user_name = excluded.feishu_user_name,
+             auth_user_id = excluded.auth_user_id,
+             updated_at = excluded.updated_at`,
+        ).run(
+          existing?.id ?? createId('feishu-link'), connectionId, feishuUserId,
+          input.feishuUserName?.trim() ?? '', authUserId, existing?.createdAt ?? timestamp, timestamp,
+        )
+        recordAudit('', actor, 'feishu_identity_link_updated', { connectionId, feishuUserId, authUserId })
+        db.exec('commit')
+      } catch {
+        try { db.exec('rollback') } catch { /* Transaction may not have started. */ }
+        throw new HttpError(409, '该飞书租户下的 Seal 用户或飞书用户已绑定')
+      }
+      return findLink(connectionId, feishuUserId)!
+    },
+    listIdentityLinks(actor) {
+      const rows = canManageFeishu(actor)
+        ? db.prepare('select * from seal_feishu_identity_links order by connection_id, updated_at desc').all()
+        : db.prepare('select * from seal_feishu_identity_links where auth_user_id = ? order by connection_id').all(actor.authUserId)
+      const result: FeishuIdentityLink[] = []
+      for (const row of rows as unknown as LinkRow[]) result.push(mapLink(row))
+      return result
+    },
+    deleteIdentityLink(id, actor) {
+      if (!canManageFeishu(actor)) throw new HttpError(403, '无权删除飞书用户绑定')
+      const normalizedId = id.trim()
+      const row = db.prepare('select * from seal_feishu_identity_links where id = ?').get(normalizedId) as LinkRow | undefined
+      if (!row) throw new HttpError(404, '飞书用户绑定不存在')
+      db.exec('begin immediate')
+      try {
+        db.prepare('delete from seal_feishu_identity_links where id = ?').run(normalizedId)
+        recordAudit('', actor, 'feishu_identity_link_deleted', {
+          connectionId: row.connection_id,
+          feishuUserId: row.feishu_user_id,
+          authUserId: row.auth_user_id,
+        })
+        db.exec('commit')
+      } catch (error) {
+        db.exec('rollback')
+        throw error
+      }
+      return { deletedLinkId: normalizedId }
+    },
+    getConnectionMapping(connectionId) {
+      const row = db.prepare(
+        'select * from seal_feishu_connection_mappings where connection_id = ?',
+      ).get(connectionId.trim()) as ConnectionMappingRow | undefined
+      return row ? mapConnectionMapping(row) : null
+    },
+    saveConnectionMapping(input, actor) {
+      if (!canManageFeishu(actor)) throw new HttpError(403, '无权维护飞书流程映射')
+      const timestamp = nowIso()
+      db.exec('begin immediate')
+      try {
+        const current = this.getConnectionMapping(input.connectionId)
+        if ((current?.updatedAt ?? '') !== input.expectedUpdatedAt.trim()) {
+          throw new HttpError(409, '飞书流程映射已被其他管理员更新，请刷新后重新编辑')
+        }
+        db.prepare(
+          `insert into seal_feishu_connection_mappings(
+             connection_id, fields_json, company_options_json, stamp_mappings_json,
+             updated_by_auth_user_id, updated_at
+           ) values(?, ?, ?, ?, ?, ?)
+           on conflict(connection_id) do update set
+             fields_json = excluded.fields_json,
+             company_options_json = excluded.company_options_json,
+             stamp_mappings_json = excluded.stamp_mappings_json,
+             updated_by_auth_user_id = excluded.updated_by_auth_user_id,
+             updated_at = excluded.updated_at`,
+        ).run(
+          input.connectionId,
+          JSON.stringify(input.fields),
+          JSON.stringify(input.companyOptions),
+          JSON.stringify(input.stampMappings),
+          actor.authUserId,
+          timestamp,
+        )
+        recordAudit('', actor, 'feishu_connection_mapping_updated', {
+          connectionId: input.connectionId,
+          companyOptionCount: Object.keys(input.companyOptions).length,
+          stampMappingCount: Object.values(input.stampMappings).reduce((count, mappings) => count + Object.keys(mappings).length, 0),
+        })
+        db.exec('commit')
+      } catch (error) {
+        db.exec('rollback')
+        throw error
+      }
+      return this.getConnectionMapping(input.connectionId)!
+    },
+    queueEvent(input) {
+      const timestamp = nowIso()
+      db.prepare(
+        `insert into seal_feishu_events(
+           id, connection_id, approval_code, instance_code, applicant_feishu_user_id,
+           status, attempts, error_message, created_at, updated_at
+         ) values(?, ?, ?, ?, ?, 'pending', 0, '', ?, ?)
+         on conflict(connection_id, instance_code) do update set
+           approval_code = excluded.approval_code,
+           applicant_feishu_user_id = excluded.applicant_feishu_user_id,
+           status = case
+             when seal_feishu_events.status in ('processing', 'complete') then seal_feishu_events.status
+             else 'pending'
+           end,
+           error_message = case
+             when seal_feishu_events.status in ('processing', 'complete') then seal_feishu_events.error_message
+             else ''
+           end,
+           updated_at = case
+             when seal_feishu_events.status in ('processing', 'complete') then seal_feishu_events.updated_at
+             else excluded.updated_at
+           end`,
+      ).run(
+        createId('feishu-event'), input.connectionId, input.approvalCode, input.instanceCode,
+        input.applicantFeishuUserId, timestamp, timestamp,
+      )
+      return findEvent(input.connectionId, input.instanceCode)!
+    },
+    listRetryableEvents() {
+      const rows = db.prepare(
+        `select * from seal_feishu_events
+         where status in ('pending', 'failed')
+         order by updated_at asc`,
+      ).all() as unknown as EventRow[]
+      const events: QueuedFeishuEvent[] = []
+      for (const row of rows) events.push(mapEvent(row))
+      return events
+    },
+    claimEvent(id) {
+      const result = db.prepare(
+        `update seal_feishu_events
+         set status = 'processing', attempts = attempts + 1, updated_at = ?
+         where id = ? and status in ('pending', 'failed')`,
+      ).run(nowIso(), id)
+      return result.changes === 1
+    },
+    markEventResult(id, error) {
+      if (error === undefined) {
+        db.prepare(
+          `update seal_feishu_events
+           set status = 'complete', error_message = '', updated_at = ?
+           where id = ?`,
+        ).run(nowIso(), id)
+        return
+      }
+      db.prepare(
+        `update seal_feishu_events
+         set status = 'failed', error_message = ?, updated_at = ?
+         where id = ?`,
+      ).run(error instanceof Error ? error.message.slice(0, 500) : '未知导入错误', nowIso(), id)
+    },
+    async importApproval(input) {
+      const existingBatch = findBatch(input.connectionId, input.instanceCode)
+      if (existingBatch?.status === 'imported') {
+        const rows = db.prepare('select id from seal_cases where feishu_batch_id = ? order by created_at').all(existingBatch.id) as Array<{ id: string }>
+        const cases: SealCaseRecord[] = []
+        for (const row of rows) {
+          const record = repository.getCase(row.id)
+          if (record) cases.push(record)
+        }
+        return { batch: existingBatch, cases }
+      }
+      const link = findLink(input.connectionId, input.applicantFeishuUserId)
+      if (!link) throw new HttpError(409, '飞书申请人尚未绑定 Seal 用户')
+      const profile = repository.getProfileByAuthUserId(link.authUserId)
+      if (!profile || profile.status !== 'active') throw new HttpError(409, '飞书申请人对应的 Seal 用户已停用')
+      if (!canReceiveFeishuCases(link.authUserId)) {
+        throw new HttpError(409, '飞书申请人对应的 Seal 用户已缺少接收或执行用印任务所需的权限')
+      }
+      if (input.attachments.length === 0) throw new HttpError(400, '飞书审批没有可导入的附件')
+      const allowedAssetIds = Array.from(new Set(input.allowedStampAssetIds.map((id) => id.trim()).filter(Boolean)))
+      if (allowedAssetIds.length === 0) throw new HttpError(400, '飞书审批没有映射到可用印章')
+      const companyFolderId = input.companyFolderId.trim()
+      if (!companyFolderId) throw new HttpError(400, '飞书审批公司主体尚未映射到 Seal 印章文件夹')
+      for (const assetId of allowedAssetIds) {
+        const row = db.prepare(
+          `select 1 from seal_asset_versions
+           where asset_id = ? and kind = 'stamp' and enabled = 1 and folder_id = ? limit 1`,
+        ).get(assetId, companyFolderId)
+        if (!row) throw new HttpError(409, `流程指定的印章不属于对应公司文件夹、已停用或不存在: ${assetId}`)
+      }
+
+      let batchId = existingBatch?.id ?? createId('feishu-batch')
+      db.exec('begin immediate')
+      try {
+        const current = findBatch(input.connectionId, input.instanceCode)
+        if (current?.status === 'imported') {
+          db.exec('commit')
+          const rows = db.prepare('select id from seal_cases where feishu_batch_id = ? order by created_at').all(current.id) as Array<{ id: string }>
+          const cases: SealCaseRecord[] = []
+          for (const row of rows) {
+            const record = repository.getCase(row.id)
+            if (record) cases.push(record)
+          }
+          return { batch: current, cases }
+        }
+        const processingIsFresh = current?.status === 'processing' && Date.now() - new Date(current.updatedAt).getTime() < 5 * 60_000
+        if (processingIsFresh) {
+          db.exec('commit')
+          return { batch: current, cases: [] }
+        }
+        const timestamp = nowIso()
+        if (current) {
+          batchId = current.id
+          db.prepare(
+            `update seal_feishu_approval_batches
+             set status = 'processing', error_message = '', updated_at = ?
+             where id = ?`,
+          ).run(timestamp, current.id)
+        } else {
+          db.prepare(
+            `insert into seal_feishu_approval_batches(
+               id, connection_id, approval_code, instance_code, applicant_feishu_user_id,
+               operator_auth_user_id, company_name, seal_reason, status, error_message, created_at, updated_at
+             ) values(?, ?, ?, ?, ?, ?, ?, ?, 'processing', '', ?, ?)`,
+          ).run(
+            batchId, input.connectionId, input.approvalCode, input.instanceCode, input.applicantFeishuUserId,
+            profile.authUserId, input.companyName.trim(), input.sealReason.trim(), timestamp, timestamp,
+          )
+        }
+        db.exec('commit')
+      } catch (error) {
+        db.exec('rollback')
+        throw error
+      }
+
+      const prepared: Array<{ caseId: string; file: StoredFileInput; originalPath: string; normalizedPath: string; previewPath: string; pageCount: number }> = []
+      let databaseCommitted = false
+      try {
+        for (const file of input.attachments) {
+          if (!file.originalName.trim()) throw new HttpError(400, '飞书附件名称不能为空')
+          const caseId = createId('seal-case')
+          const originalPath = repository.storagePath('source', `${caseId}-${safeFileName(file.originalName)}`)
+          await mkdir(dirname(originalPath), { recursive: true })
+          await writeFile(originalPath, file.buffer)
+          const pending = { caseId, file, originalPath, normalizedPath: '', previewPath: '', pageCount: 0 }
+          prepared.push(pending)
+          const pdfBytes = await input.pdfConverter(file.buffer, file.originalName)
+          const normalized = await saveNormalizedPdf({
+            repository,
+            caseId,
+            pdfBytes,
+          })
+          pending.normalizedPath = normalized.path
+          pending.pageCount = normalized.pageCount
+          pending.previewPath = repository.storagePath('preview', `${caseId}.pdf`)
+          await mkdir(dirname(pending.previewPath), { recursive: true })
+          await writeFile(pending.previewPath, await input.previewPdfRenderer(pdfBytes))
+        }
+        const timestamp = nowIso()
+        db.exec('begin')
+        try {
+          const insert = db.prepare(
+            `insert into seal_cases(
+               id, title, seal_reason, status, operator_auth_user_id, operator_username, operator_display_name,
+               source_file_path, source_file_name, normalized_pdf_path, preview_pdf_path, page_count, oa_external_ref,
+               source, company_name, company_folder_id, feishu_connection_id, feishu_instance_code, feishu_batch_id,
+               allowed_stamp_asset_ids_json, created_at, updated_at
+             ) values(?, ?, ?, 'ready', ?, ?, ?, ?, ?, ?, ?, ?, ?, 'feishu', ?, ?, ?, ?, ?, ?, ?, ?)`,
+          )
+          for (const item of prepared) {
+            insert.run(
+              item.caseId, input.title.trim() || item.file.originalName, input.sealReason.trim(),
+              profile.authUserId, profile.username, profile.displayName, item.originalPath, safeFileName(item.file.originalName),
+              item.normalizedPath, item.previewPath, item.pageCount, input.instanceCode, input.companyName.trim(), companyFolderId,
+              input.connectionId, input.instanceCode, batchId, JSON.stringify(allowedAssetIds), timestamp, timestamp,
+            )
+            db.prepare(
+              `insert into seal_cases_fts(case_id, title, seal_reason, operator, source_file_name, asset_names, content)
+               values(?, ?, ?, ?, ?, '', '')`,
+            ).run(
+              item.caseId,
+              input.title.trim() || item.file.originalName,
+              input.sealReason.trim(),
+              `${profile.username} ${profile.displayName}`,
+              safeFileName(item.file.originalName),
+            )
+            recordAudit(item.caseId, profile, 'feishu_case_imported', {
+              connectionId: input.connectionId, instanceCode: input.instanceCode,
+              companyName: input.companyName, allowedStampAssetIds: allowedAssetIds,
+            })
+          }
+          db.prepare(
+            `update seal_feishu_approval_batches
+             set status = 'imported', error_message = '', updated_at = ?
+             where id = ?`,
+          ).run(timestamp, batchId)
+          db.exec('commit')
+          databaseCommitted = true
+        } catch (error) {
+          db.exec('rollback')
+          throw error
+        }
+        const cases: SealCaseRecord[] = []
+        for (const item of prepared) {
+          const record = repository.getCase(item.caseId)
+          if (!record) throw new Error('飞书用印任务写入后无法读取')
+          cases.push(record)
+        }
+        return { batch: findBatch(input.connectionId, input.instanceCode)!, cases }
+      } catch (error) {
+        if (databaseCommitted) throw error
+        for (const item of prepared) {
+          await rm(item.originalPath, { force: true })
+          if (item.normalizedPath) await rm(item.normalizedPath, { force: true })
+          if (item.previewPath) await rm(item.previewPath, { force: true })
+        }
+        db.prepare(
+          `update seal_feishu_approval_batches
+           set status = 'failed', error_message = ?, updated_at = ?
+           where id = ?`,
+        ).run(error instanceof Error ? error.message.slice(0, 500) : '未知导入错误', nowIso(), batchId)
+        throw error
+      }
+    },
+  }
+}

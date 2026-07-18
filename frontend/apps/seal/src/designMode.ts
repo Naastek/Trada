@@ -179,6 +179,7 @@ const designBootstrap: BootstrapPayload = {
       'page.drafts',
       'page.archive',
       'page.assets',
+      'page.feishu.manage',
       'case.create',
       'case.finalize',
       'asset.read',
@@ -188,6 +189,25 @@ const designBootstrap: BootstrapPayload = {
     ],
     roleLabel: 'Seal 设计管理员',
   },
+  feishuConnections: [{ id: 'DESIGN-FEISHU-A', name: '设计租户 A' }, { id: 'DESIGN-FEISHU-B', name: '设计租户 B' }],
+  feishuIdentityLinks: [],
+}
+
+const designFeishuConnection = {
+  id: 'DESIGN-FEISHU-A',
+  name: '设计租户 A',
+  approvalCode: 'DESIGN-APPROVAL-CODE',
+  fields: {
+    company: 'widget-company', stampTypes: 'widget-stamps', reason: 'widget-reason',
+    attachments: 'widget-files', title: 'widget-title',
+  },
+  companyOptions: {
+    company_design: { companyName: '设计模式公司', folderId: designAssetFolder.id },
+  },
+  stampMappings: {
+    company_design: { contract: { assetId: designStamp.assetId, stampName: designStamp.name } },
+  },
+  updatedAt: now,
 }
 
 function dataUrl(svg: string) {
@@ -288,6 +308,30 @@ export function createSealDesignModeFetch(): typeof fetch {
 
     if (pathname === '/api/bootstrap') {
       return jsonResponse(designBootstrap)
+    }
+
+    if (pathname === '/api/feishu/admin/configuration') {
+      return jsonResponse({
+        connections: [designFeishuConnection, { ...designFeishuConnection, id: 'DESIGN-FEISHU-B', name: '设计租户 B' }],
+        identityLinks: [{
+          id: 'DESIGN-FEISHU-LINK', connectionId: 'DESIGN-FEISHU-A', feishuUserId: 'ou_design_user',
+          feishuUserName: '飞书设计用户', authUserId: 'DESIGN-SEAL-USER', createdAt: now, updatedAt: now,
+        }],
+        profiles: [{
+          authUserId: 'DESIGN-SEAL-USER', username: 'design.seal', displayName: '设计模式用印员', role: 'admin', status: 'active', feishuCaseEligible: true,
+        }],
+      })
+    }
+
+    if (pathname.includes('/api/feishu/admin/connections/') && pathname.endsWith('/mapping') && method === 'PUT') {
+      return jsonResponse({ connection: designFeishuConnection })
+    }
+
+    if (pathname === '/api/feishu/identity-links' && method === 'PUT') {
+      return jsonResponse({ link: {
+        id: 'DESIGN-FEISHU-LINK', connectionId: 'DESIGN-FEISHU-A', feishuUserId: 'ou_design_user',
+        feishuUserName: '飞书设计用户', authUserId: 'DESIGN-SEAL-USER', createdAt: now, updatedAt: now,
+      } })
     }
 
     if (pathname.endsWith('/image')) {

@@ -20,12 +20,55 @@ Use `.env.example` as a placeholder-only template:
 - `SEAL_STORAGE_DIR`: local file archive directory
 - `SEAL_SEED_DEMO_ASSETS`: defaults to `false` and accepts only the exact tokens `true` or `false`. Enabling it requires an explicit `NODE_ENV=development` or `NODE_ENV=test`; production, staging, missing environments, whitespace, and malformed values fail closed. Disabled startup never recreates a deliberately emptied stamp library.
 - `LIBREOFFICE_BIN`: optional `soffice` path for Word-to-PDF conversion
+- `PDFTOPPM_BIN`: optional `pdftoppm` path used to rasterize pre-seal previews.
+  Imported original PDFs are never returned by the preview endpoint; only the
+  rasterized preview PDF is sent to the browser.
 - `PLATFORM_AUTH_MODE`: Seal has no local-login fallback and supports only
   `required`.
 - `PLATFORM_AUTH_VERIFY_URL`: required whenever auth mode is set explicitly;
   local development with both auth variables omitted defaults to the local
   PassAuth API at `http://127.0.0.1:5176`. Production must set both variables
   explicitly.
+- `SEAL_FEISHU_CONNECTIONS_JSON`: optional JSON array with one enterprise
+  self-built app per Feishu tenant. Each item defines the approval code,
+  OAuth callback, structured widget IDs, company-option to Seal-folder
+  mappings, and company-by-stamp-option to logical Seal-asset mappings. App secrets and
+  verification tokens stay in the server environment only. Production
+  requires strong values and HTTPS OAuth callbacks.
+
+Seal administrators maintain widget IDs, company folders, the per-company
+stamp matrix, and Feishu-to-Trada user links from the left-side `飞书集成`
+page. These mappings remain in Seal SQLite and are never copied into
+PassAuth. App secrets and Verification Tokens remain environment-only;
+`approvalCode` is displayed as read-only connection information.
+
+## Feishu approval flow
+
+1. Configure one connection for each Feishu tenant. The same Seal backend can
+   receive all tenant callbacks at
+   `/api/integrations/feishu/:connectionId/events`.
+2. Do not configure an event encryption key for this HTTP callback. Seal
+   validates the Feishu Verification Token. The backend subscribes to each
+   configured approval definition during startup.
+3. Add the exact OAuth callback URL from the connection to the Feishu app's
+   security settings. A Seal user opens the stamp library and binds each
+   tenant separately.
+4. The approval form must contain structured controls for one company subject,
+   one or more stamp types, the reason, and attachments. Use stable widget IDs
+   and option IDs rather than display text.
+   Use `stampMappings` for the company × stamp matrix so the same Feishu stamp
+   option can resolve to different physical Seal assets for different companies.
+5. When an `APPROVED` event arrives, Seal fetches the instance and attachments,
+   maps the applicant through the tenant-specific identity link, and creates
+   one idempotent batch with one case per attachment.
+6. Imported cases cannot replace attachments or change application data. The
+   server accepts only stamp assets allowed by the flow and belonging to the
+   mapped company folder. Normal repeated stamps and consecutive stamp groups
+   are supported. The final PDF endpoint is available only after archive.
+
+The production entry point disables manual case creation. Existing legacy
+manual drafts and archived records remain compatible and are not migrated or
+deleted.
 
 Do not commit production env values, uploaded contracts, approval screenshots, archive PDFs, or local SQLite data.
 

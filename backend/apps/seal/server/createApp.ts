@@ -14,12 +14,22 @@ import { HttpError } from './httpError.js'
 import { roleFromPayload, normalizePermissionOverrides, type SealPermissionKey } from './permissions.js'
 import { saveNormalizedPdf, type PermissionAuditActor, type Repository } from './repository.js'
 import { renderSealedPdf } from './sealPdf.js'
-import type { SealAssetVersion, SealCaseRecord, SealLayer } from '../shared/types.js'
+import type {
+  FeishuApprovalFieldMapping,
+  FeishuCompanyOptionMapping,
+  FeishuStampOptionMapping,
+  SealAssetVersion,
+  SealCaseRecord,
+  SealLayer,
+} from '../shared/types.js'
+import { FeishuApprovalImporter } from './feishuIntegration.js'
 
 export interface CreateAppOptions extends AuthOptions {
   internalPlatformToken?: string
   pdfConverter?: PdfConverter
   pdfRenderer?: typeof renderSealedPdf
+  feishuImporter?: FeishuApprovalImporter
+  allowManualCases?: boolean
 }
 
 const upload = multer({
@@ -65,6 +75,11 @@ function imageContentType(fileName: string) {
   if (extension === '.gif') return 'image/gif'
 
   return 'image/png'
+}
+
+function archivedPdfFileName(record: SealCaseRecord) {
+  const baseName = record.sourceFileName.replace(/\.[^.]+$/, '').trim() || record.title.trim() || record.id
+  return `${baseName}-已盖章.pdf`
 }
 
 function layersFromPayload(payload: unknown): SealLayer[] {
@@ -212,8 +227,50 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   const pdfConverter = options.pdfConverter ?? createPdfConverter()
   const pdfRenderer = options.pdfRenderer ?? renderSealedPdf
   const internalToken = options.internalPlatformToken ?? 'dev-internal-token'
+  const requireManualUploads: express.RequestHandler = (_request, _response, next) => {
+    if (options.allowManualCases === false) {
+      next(new HttpError(403, 'Seal 已停用自定义上传'))
+      return
+    }
+    next()
+  }
 
   app.use(express.json({ limit: '4mb' }))
+
+  app.post('/api/integrations/feishu/:connectionId/events', (request, response) => {
+    if (!options.feishuImporter) throw new HttpError(404, '飞书集成未配置')
+    const connection = options.feishuImporter.connection(stringParam(request, 'connectionId'))
+    const payload = options.feishuImporter.verifyEvent(connection, request.body)
+    const challenge = trimmedString(payload.challenge)
+    if (challenge) {
+      response.json({ challenge })
+      return
+    }
+    const queued = options.feishuImporter.queueEvent(connection.id, request.body)
+    response.json({ code: 0 })
+    if (!queued) return
+    void options.feishuImporter.processQueuedEvent(queued).catch((error: unknown) => {
+      console.error('Seal 飞书审批导入失败', {
+        connectionId: connection.id,
+        message: error instanceof Error ? error.message : '未知错误',
+      })
+    })
+  })
+
+  app.get('/api/integrations/feishu/:connectionId/oauth/callback', async (request, response, next) => {
+    try {
+      if (!options.feishuImporter) throw new HttpError(404, '飞书集成未配置')
+      const code = typeof request.query.code === 'string' ? request.query.code : ''
+      const state = typeof request.query.state === 'string' ? request.query.state : ''
+      if (!code || !state) throw new HttpError(400, '飞书授权回调缺少 code 或 state')
+      await attachActor(request as AuthenticatedRequest, repository, options)
+      const actor = requireActor(request as AuthenticatedRequest)
+      await options.feishuImporter.completeBinding(stringParam(request, 'connectionId'), code, state, actor)
+      response.redirect('/trada/seal/?feishuBound=1')
+    } catch (error) {
+      next(error)
+    }
+  })
 
   app.get(`${TRADA_INTERNAL_PLATFORM_PATH}/health`, (request, response) => {
     requireInternalToken(request, internalToken)
@@ -278,12 +335,68 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   })
 
   app.get('/api/bootstrap', (request, response) => {
-    const actor = actorWithAnyPermission(request, repository, ['page.workbench', 'page.drafts', 'page.archive', 'page.assets'])
+    const actor = actorWithAnyPermission(request, repository, ['page.workbench', 'page.drafts', 'page.archive', 'page.assets', 'page.feishu.manage'])
     response.json({
       currentUser: actor,
       assetFolders: repository.hasPermission(actor, 'asset.read') ? repository.listAssetFolders(actor) : [],
       assets: repository.hasPermission(actor, 'asset.read') ? repository.listAssets(actor).map(publicAsset) : [],
       cases: repository.hasPermission(actor, 'case.read') ? repository.listCases({}, actor) : [],
+      feishuConnections: options.feishuImporter?.publicConnections() ?? [],
+      feishuIdentityLinks: options.feishuImporter ? options.feishuImporter.listIdentityLinks(actor) : [],
+      manualCaseCreationEnabled: options.allowManualCases !== false,
+    })
+  })
+
+  app.get('/api/feishu/connections/:connectionId/bind', (request, response) => {
+    const actor = requireActor(request as AuthenticatedRequest)
+    if (!options.feishuImporter) throw new HttpError(404, '飞书集成未配置')
+    response.json({ authorizeUrl: options.feishuImporter.authorizeUrl(stringParam(request, 'connectionId'), actor) })
+  })
+
+  app.put('/api/feishu/identity-links', (request, response) => {
+    const actor = actorWithPermission(request, repository, 'page.feishu.manage')
+    if (!options.feishuImporter) throw new HttpError(404, '飞书集成未配置')
+    const body = isPlainObject(request.body) ? request.body : {}
+    response.json({
+      link: options.feishuImporter.upsertIdentityLink({
+        connectionId: trimmedString(body.connectionId),
+        feishuUserId: trimmedString(body.feishuUserId),
+        feishuUserName: trimmedString(body.feishuUserName),
+        authUserId: trimmedString(body.authUserId),
+      }, actor),
+    })
+  })
+
+  app.delete('/api/feishu/identity-links/:id', (request, response) => {
+    const actor = actorWithPermission(request, repository, 'page.feishu.manage')
+    if (!options.feishuImporter) throw new HttpError(404, '飞书集成未配置')
+    response.json(options.feishuImporter.deleteIdentityLink(stringParam(request, 'id'), actor))
+  })
+
+  app.get('/api/feishu/admin/configuration', (request, response) => {
+    const actor = actorWithPermission(request, repository, 'page.feishu.manage')
+    if (!options.feishuImporter) throw new HttpError(404, '飞书集成未配置')
+    response.json({
+      connections: options.feishuImporter.adminConnections(),
+      identityLinks: options.feishuImporter.listIdentityLinks(actor),
+      profiles: repository.listProfiles().map((profile) => ({
+        ...profile,
+        feishuCaseEligible: options.feishuImporter!.canReceiveApproval(profile.authUserId),
+      })),
+    })
+  })
+
+  app.put('/api/feishu/admin/connections/:connectionId/mapping', (request, response) => {
+    const actor = actorWithPermission(request, repository, 'page.feishu.manage')
+    if (!options.feishuImporter) throw new HttpError(404, '飞书集成未配置')
+    const body = isPlainObject(request.body) ? request.body : {}
+    response.json({
+      connection: options.feishuImporter.updateConnectionMapping(stringParam(request, 'connectionId'), {
+        expectedUpdatedAt: trimmedString(body.expectedUpdatedAt),
+        fields: (isPlainObject(body.fields) ? body.fields : {}) as unknown as FeishuApprovalFieldMapping,
+        companyOptions: (isPlainObject(body.companyOptions) ? body.companyOptions : {}) as Record<string, FeishuCompanyOptionMapping>,
+        stampMappings: (isPlainObject(body.stampMappings) ? body.stampMappings : {}) as Record<string, Record<string, FeishuStampOptionMapping>>,
+      }, actor),
     })
   })
 
@@ -306,6 +419,9 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
 
   app.post('/api/cases', (request, response) => {
     const actor = actorWithPermission(request, repository, 'case.create')
+    if (options.allowManualCases === false) {
+      throw new HttpError(403, 'Seal 只接受飞书审批通过后自动推送的用印任务')
+    }
     response.status(201).json({ case: repository.createCase(request.body, actor) })
   })
 
@@ -319,7 +435,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     response.json(repository.deleteCase(stringParam(request, 'id'), actor))
   })
 
-  app.post('/api/cases/:id/approval-proof', upload.single('file'), (request, response) => {
+  app.post('/api/cases/:id/approval-proof', requireManualUploads, upload.single('file'), (request, response) => {
     const actor = actorWithPermission(request, repository, 'case.approval_proof.manage')
     response.json({ case: repository.setApprovalProof(stringParam(request, 'id'), fileFromRequest(request), actor) })
   })
@@ -339,11 +455,12 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   })
 
   app.delete('/api/cases/:id/approval-proof', (request, response) => {
+    if (options.allowManualCases === false) throw new HttpError(403, 'Seal 已停用自定义上传')
     const actor = actorWithPermission(request, repository, 'case.approval_proof.manage')
     response.json({ case: repository.clearApprovalProof(stringParam(request, 'id'), actor) })
   })
 
-  app.post('/api/pdf-preview', upload.single('file'), async (request, response, next) => {
+  app.post('/api/pdf-preview', requireManualUploads, upload.single('file'), async (request, response, next) => {
     try {
       actorWithPermission(request, repository, 'case.source_file.manage')
       const file = fileFromRequest(request)
@@ -360,7 +477,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     }
   })
 
-  app.post('/api/cases/:id/source-file', upload.single('file'), async (request, response, next) => {
+  app.post('/api/cases/:id/source-file', requireManualUploads, upload.single('file'), async (request, response, next) => {
     let pendingNormalizedPath = ''
     try {
       const actor = actorWithPermission(request, repository, 'case.source_file.manage')
@@ -394,6 +511,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   })
 
   app.delete('/api/cases/:id/source-file', (request, response) => {
+    if (options.allowManualCases === false) throw new HttpError(403, 'Seal 已停用自定义上传')
     const actor = actorWithPermission(request, repository, 'case.source_file.manage')
     response.json({ case: repository.clearSourceFile(stringParam(request, 'id'), actor) })
   })
@@ -403,6 +521,8 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       const actor = actorWithPermission(request, repository, 'case.read')
       const pdfBytes = await repository.casePdfBytes(stringParam(request, 'id'), actor)
       response.setHeader('content-type', 'application/pdf')
+      response.setHeader('content-disposition', 'inline')
+      response.setHeader('cache-control', 'private, no-store')
       response.send(pdfBytes)
     } catch (error) {
       next(error)
@@ -424,7 +544,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       if (hasPendingCaseInfo(record)) {
         throw new HttpError(400, '请先填写用印标题与事由')
       }
-      if (!record.approvalProofPath) {
+      if (record.source === 'manual' && !record.approvalProofPath) {
         throw new HttpError(400, '请先上传 OA 审批截图')
       }
       if (!record.normalizedPdfPath) {
@@ -435,7 +555,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       }
 
       const pdfBytes = await readFile(record.normalizedPdfPath)
-      const validatedLayers = repository.requireLayerAssetsForActor(record.layers, actor)
+      const validatedLayers = repository.requireLayerAssetsForActor(record.layers, actor, record.id)
       const sealed = await pdfRenderer({
         pdfBytes,
         layers: validatedLayers.layers,
@@ -459,6 +579,8 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
         throw new HttpError(404, '归档 PDF 不存在')
       }
       response.setHeader('content-type', 'application/pdf')
+      response.setHeader('content-disposition', `attachment; filename*=UTF-8''${encodeURIComponent(archivedPdfFileName(record))}`)
+      response.setHeader('cache-control', 'private, no-store')
       response.send(await readFile(record.archivedPdfPath))
     } catch (error) {
       next(error)

@@ -1,0 +1,315 @@
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+
+import { PDFDocument } from 'pdf-lib'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { FeishuApprovalImporter, type FeishuApiClient, type FeishuConnectionConfig } from './feishuIntegration.js'
+import { createRepository, type Repository, type SealActor } from './repository.js'
+import { createFeishuStore, type FeishuStore } from './feishuStore.js'
+
+const pngBytes = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAHUlEQVQ4jWM4IiLynxLMMGrA/9EwEBkNA5FhEQYAPfvrEFFuGbUAAAAASUVORK5CYII=',
+  'base64',
+)
+
+describe('Feishu approval importer', () => {
+  let runtimeDir = ''
+  let repository: Repository
+  let admin: SealActor
+  let store: FeishuStore
+
+  beforeEach(async () => {
+    runtimeDir = await mkdtemp(join(tmpdir(), 'seal-feishu-integration-'))
+    repository = createRepository({ sqlitePath: join(runtimeDir, 'seal.sqlite'), storageDir: join(runtimeDir, 'files') })
+    store = createFeishuStore(join(runtimeDir, 'seal.sqlite'), repository)
+    repository.provisionPlatformUserProfile('admin-1', { username: 'admin', displayName: '管理员' })
+    repository.provisionPlatformUserProfile('operator-1', { username: 'operator', displayName: '经办人' })
+    admin = { authUserId: 'admin-1', username: 'admin', displayName: '管理员' }
+    repository.setSealRole('admin-1', { actor: admin, role: 'admin' })
+  })
+
+  afterEach(async () => {
+    store.close()
+    repository.close()
+    await rm(runtimeDir, { force: true, recursive: true })
+  })
+
+  it('parses configured widget ids and maps one approved flow to multiple cases', async () => {
+    const folder = repository.createAssetFolder({ name: '甲公司' }, admin)
+    const stamp = await repository.createAsset({
+      buffer: pngBytes,
+      originalName: 'stamp.png',
+      mimeType: 'image/png',
+      kind: 'stamp',
+      name: '合同专用章',
+      folderId: folder.id,
+    }, admin)
+    store.upsertIdentityLink({ connectionId: 'tenant-a', feishuUserId: 'u-1', authUserId: 'operator-1' }, admin)
+    const pdf = await PDFDocument.create()
+    pdf.addPage([595, 842])
+    const pdfBytes = Buffer.from(await pdf.save())
+    const connection: FeishuConnectionConfig = {
+      id: 'tenant-a',
+      name: '租户 A',
+      appId: 'cli-test',
+      appSecret: 'a-strong-test-app-secret-value',
+      verificationToken: 'a-strong-test-verification-token',
+      approvalCode: 'approval-1',
+      oauthRedirectUrl: 'https://seal.test/callback',
+      fields: { company: 'company', stampTypes: 'stamps', reason: 'reason', attachments: 'files', title: 'title' },
+      companyOptions: { company_a: { companyName: '甲公司', folderId: folder.id } },
+      stampOptions: { contract: { assetId: stamp.assetId } },
+    }
+    const api: FeishuApiClient = {
+      subscribeApproval: vi.fn(),
+      getApprovalInstance: vi.fn(async () => ({
+        approval_code: 'approval-1',
+        instance_code: 'instance-1',
+        user_id: 'u-1',
+        status: 'APPROVED',
+        form: JSON.stringify([
+          { id: 'company', value: 'company_a' },
+          { id: 'stamps', value: ['contract'] },
+          { id: 'reason', value: '年度采购合同' },
+          { id: 'title', value: '采购合同用印' },
+          { id: 'files', value: [{ name: '一.pdf', url: 'https://open.feishu.cn/one' }, { name: '二.pdf', url: 'https://open.feishu.cn/two' }] },
+        ]),
+      })),
+      downloadAttachment: vi.fn(async (_connection, value) => ({
+        buffer: pdfBytes,
+        originalName: (value as { name: string }).name,
+        mimeType: 'application/pdf',
+      })),
+      exchangeOauthCode: vi.fn(),
+      getUserInfo: vi.fn(),
+    }
+    const importer = new FeishuApprovalImporter(repository, store, [connection], api, async (buffer) => buffer, async (buffer) => buffer)
+
+    const imported = await importer.importEvent('tenant-a', {
+      header: { token: connection.verificationToken },
+      event: { status: 'APPROVED', approval_code: 'approval-1', instance_code: 'instance-1', user_id: 'u-1' },
+    })
+
+    expect(imported?.cases).toHaveLength(2)
+    expect(imported?.cases[0]).toEqual(expect.objectContaining({
+      companyName: '甲公司',
+      companyFolderId: folder.id,
+      allowedStampAssetIds: [stamp.assetId],
+      source: 'feishu',
+    }))
+  })
+
+  it('rejects event callbacks with the wrong verification token', () => {
+    const connection = {
+      id: 'tenant-a', name: '租户 A', appId: 'cli-test', appSecret: 'secret', verificationToken: 'correct-token',
+      approvalCode: 'approval-1', oauthRedirectUrl: 'https://seal.test/callback',
+      fields: { company: 'company', stampTypes: 'stamps', reason: 'reason', attachments: 'files' },
+      companyOptions: {}, stampOptions: {},
+    } satisfies FeishuConnectionConfig
+    const importer = new FeishuApprovalImporter(repository, store, [connection], {} as FeishuApiClient, async (buffer) => buffer, async (buffer) => buffer)
+    expect(() => importer.verifyEvent(connection, { header: { token: 'wrong-token' } })).toThrow('飞书事件校验失败')
+  })
+
+  it('binds OAuth state to the current PassAuth user', async () => {
+    const connection = {
+      id: 'tenant-a', name: '租户 A', appId: 'cli-test', appSecret: 'secret', verificationToken: 'correct-token',
+      approvalCode: 'approval-1', oauthRedirectUrl: 'https://seal.test/callback',
+      fields: { company: 'company', stampTypes: 'stamps', reason: 'reason', attachments: 'files' },
+      companyOptions: {}, stampOptions: {},
+    } satisfies FeishuConnectionConfig
+    const importer = new FeishuApprovalImporter(repository, store, [connection], {} as FeishuApiClient, async (buffer) => buffer, async (buffer) => buffer)
+    const authorizeUrl = new URL(importer.authorizeUrl('tenant-a', {
+      authUserId: 'operator-1', username: 'operator', displayName: '经办人',
+    }))
+
+    await expect(importer.completeBinding(
+      'tenant-a',
+      'oauth-code',
+      authorizeUrl.searchParams.get('state') ?? '',
+      admin,
+    )).rejects.toThrow('与当前 Seal 登录用户不匹配')
+  })
+
+  it('keeps an acknowledged approval event retryable when Feishu fetching fails', async () => {
+    const connection = {
+      id: 'tenant-a', name: '租户 A', appId: 'cli-test', appSecret: 'secret', verificationToken: 'correct-token',
+      approvalCode: 'approval-1', oauthRedirectUrl: 'https://seal.test/callback',
+      fields: { company: 'company', stampTypes: 'stamps', reason: 'reason', attachments: 'files' },
+      companyOptions: {}, stampOptions: {},
+    } satisfies FeishuConnectionConfig
+    const api = {
+      subscribeApproval: vi.fn(),
+      getApprovalInstance: vi.fn(async () => { throw new Error('temporary Feishu failure') }),
+    } as unknown as FeishuApiClient
+    const importer = new FeishuApprovalImporter(repository, store, [connection], api, async (buffer) => buffer, async (buffer) => buffer)
+
+    await expect(importer.importEvent('tenant-a', {
+      header: { token: 'correct-token' },
+      event: { status: 'APPROVED', approval_code: 'approval-1', instance_code: 'instance-retry' },
+    })).rejects.toThrow('temporary Feishu failure')
+
+    expect(store.listRetryableEvents()).toEqual([
+      expect.objectContaining({ instanceCode: 'instance-retry', status: 'failed', attempts: 1 }),
+    ])
+  })
+
+  it('does not reopen an event that is already processing when Feishu repeats the callback', () => {
+    const input = {
+      connectionId: 'tenant-a', approvalCode: 'approval-1', instanceCode: 'instance-processing',
+      applicantFeishuUserId: 'u-1',
+    }
+    const queued = store.queueEvent(input)
+    expect(store.claimEvent(queued.id)).toBe(true)
+
+    const duplicate = store.queueEvent(input)
+    expect(duplicate.status).toBe('processing')
+    expect(store.claimEvent(duplicate.id)).toBe(false)
+  })
+
+  it('recovers interrupted events and batches together after a process restart', () => {
+    const sqlitePath = join(runtimeDir, 'seal.sqlite')
+    const queued = store.queueEvent({
+      connectionId: 'tenant-a', approvalCode: 'approval-1', instanceCode: 'instance-crash',
+      applicantFeishuUserId: 'u-1',
+    })
+    expect(store.claimEvent(queued.id)).toBe(true)
+    store.close()
+
+    const db = new DatabaseSync(sqlitePath)
+    db.prepare(
+      `insert into seal_feishu_approval_batches(
+         id, connection_id, approval_code, instance_code, applicant_feishu_user_id,
+         operator_auth_user_id, company_name, seal_reason, status, error_message, created_at, updated_at
+       ) values('batch-crash', 'tenant-a', 'approval-1', 'instance-crash', 'u-1',
+         'operator-1', '甲公司', '崩溃恢复', 'processing', '', ?, ?)`,
+    ).run(new Date().toISOString(), new Date().toISOString())
+    db.close()
+
+    store = createFeishuStore(sqlitePath, repository)
+    expect(store.listRetryableEvents()).toEqual([
+      expect.objectContaining({ instanceCode: 'instance-crash', status: 'failed' }),
+    ])
+    const verification = new DatabaseSync(sqlitePath)
+    const batch = verification.prepare(
+      `select status, error_message from seal_feishu_approval_batches where id = 'batch-crash'`,
+    ).get() as { status: string; error_message: string }
+    verification.close()
+    expect(batch.status).toBe('failed')
+    expect(batch.error_message).toContain('进程中断')
+  })
+
+  it('persists admin mappings and resolves the same stamp option by company', async () => {
+    const folderA = repository.createAssetFolder({ name: '甲公司' }, admin)
+    const folderB = repository.createAssetFolder({ name: '乙公司' }, admin)
+    const stampA = await repository.createAsset({
+      buffer: pngBytes, originalName: 'a.png', mimeType: 'image/png', kind: 'stamp', name: '甲公司合同章', folderId: folderA.id,
+    }, admin)
+    const stampB = await repository.createAsset({
+      buffer: pngBytes, originalName: 'b.png', mimeType: 'image/png', kind: 'stamp', name: '乙公司合同章', folderId: folderB.id,
+    }, admin)
+    store.upsertIdentityLink({ connectionId: 'tenant-a', feishuUserId: 'u-company-b', authUserId: 'operator-1' }, admin)
+    const pdf = await PDFDocument.create()
+    pdf.addPage([595, 842])
+    const pdfBytes = Buffer.from(await pdf.save())
+    const connection: FeishuConnectionConfig = {
+      id: 'tenant-a', name: '租户 A', appId: 'cli-test', appSecret: 'secret', verificationToken: 'token',
+      approvalCode: 'approval-1', oauthRedirectUrl: 'https://seal.test/callback',
+      fields: { company: 'old-company', stampTypes: 'old-stamp', reason: 'old-reason', attachments: 'old-files' },
+      companyOptions: { company_a: { companyName: '甲公司', folderId: folderA.id } },
+      stampOptions: { contract: { assetId: stampA.assetId } },
+    }
+    const api = {
+      subscribeApproval: vi.fn(),
+      getApprovalInstance: vi.fn(async () => ({
+        approval_code: 'approval-1', instance_code: 'instance-company-b', user_id: 'u-company-b', status: 'APPROVED',
+        form: JSON.stringify([
+          { id: 'company-widget', value: 'company_b' },
+          { id: 'stamp-widget', value: ['contract'] },
+          { id: 'reason-widget', value: '乙公司合同' },
+          { id: 'files-widget', value: [{ name: '合同.pdf', url: 'https://open.feishu.cn/file' }] },
+        ]),
+      })),
+      downloadAttachment: vi.fn(async () => ({ buffer: pdfBytes, originalName: '合同.pdf', mimeType: 'application/pdf' })),
+    } as unknown as FeishuApiClient
+    const importer = new FeishuApprovalImporter(repository, store, [connection], api, async (buffer) => buffer, async (buffer) => buffer)
+
+    importer.updateConnectionMapping('tenant-a', {
+      expectedUpdatedAt: '',
+      fields: { company: 'company-widget', stampTypes: 'stamp-widget', reason: 'reason-widget', attachments: 'files-widget' },
+      companyOptions: {
+        company_a: { companyName: '甲公司', folderId: folderA.id },
+        company_b: { companyName: '乙公司', folderId: folderB.id },
+      },
+      stampMappings: {
+        company_a: { contract: { assetId: stampA.assetId } },
+        company_b: { contract: { assetId: stampB.assetId } },
+      },
+    }, admin)
+    const savedMapping = importer.adminConnections()[0]
+    expect(() => importer.updateConnectionMapping('tenant-a', {
+      expectedUpdatedAt: '',
+      fields: savedMapping.fields,
+      companyOptions: savedMapping.companyOptions as Record<string, { companyName: string; folderId: string }>,
+      stampMappings: savedMapping.stampMappings,
+    }, admin)).toThrow('已被其他管理员更新')
+
+    const restored = new FeishuApprovalImporter(repository, store, [connection], api, async (buffer) => buffer, async (buffer) => buffer)
+    expect(restored.adminConnections()[0]).toEqual(expect.objectContaining({
+      fields: expect.objectContaining({ company: 'company-widget' }),
+      stampMappings: expect.objectContaining({ company_b: { contract: expect.objectContaining({ assetId: stampB.assetId }) } }),
+    }))
+    const result = await restored.importInstance(restored.connection('tenant-a'), 'instance-company-b')
+    expect(result.cases[0]).toEqual(expect.objectContaining({
+      companyName: '乙公司', companyFolderId: folderB.id, allowedStampAssetIds: [stampB.assetId],
+    }))
+  })
+
+  it('rejects Feishu links to inactive users or users without sealing permissions', () => {
+    repository.setSealRole('operator-1', { role: 'viewer', actor: admin })
+    expect(() => store.upsertIdentityLink({
+      connectionId: 'tenant-a', feishuUserId: 'viewer-user', authUserId: 'operator-1',
+    }, admin)).toThrow('缺少接收和执行飞书用印任务所需的权限')
+
+    repository.provisionPlatformUserProfile('inactive-1', { username: 'inactive', displayName: '停用用户' })
+    const db = new DatabaseSync(join(runtimeDir, 'seal.sqlite'))
+    db.prepare("update seal_profiles set status = 'inactive' where auth_user_id = 'inactive-1'").run()
+    db.close()
+    expect(() => store.upsertIdentityLink({
+      connectionId: 'tenant-a', feishuUserId: 'inactive-user', authUserId: 'inactive-1',
+    }, admin)).toThrow('不能绑定已停用的 Seal 用户')
+  })
+
+  it('rechecks the linked user permissions before importing a later approval', async () => {
+    const folder = repository.createAssetFolder({ name: '甲公司' }, admin)
+    const stamp = await repository.createAsset({
+      buffer: pngBytes,
+      originalName: 'stamp.png',
+      mimeType: 'image/png',
+      kind: 'stamp',
+      name: '合同专用章',
+      folderId: folder.id,
+    }, admin)
+    store.upsertIdentityLink({
+      connectionId: 'tenant-a', feishuUserId: 'u-1', authUserId: 'operator-1',
+    }, admin)
+    repository.setSealRole('operator-1', { role: 'viewer', actor: admin })
+
+    await expect(store.importApproval({
+      connectionId: 'tenant-a',
+      approvalCode: 'approval-1',
+      instanceCode: 'instance-after-role-change',
+      applicantFeishuUserId: 'u-1',
+      companyName: '甲公司',
+      companyFolderId: folder.id,
+      title: '采购合同用印',
+      sealReason: '年度采购合同',
+      allowedStampAssetIds: [stamp.assetId],
+      attachments: [{ buffer: Buffer.from('not-used'), originalName: 'one.pdf', mimeType: 'application/pdf' }],
+      pdfConverter: async (buffer) => buffer,
+      previewPdfRenderer: async (buffer) => buffer,
+    })).rejects.toThrow('已缺少接收或执行用印任务所需的权限')
+  })
+})

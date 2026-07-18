@@ -7,6 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PDFDocument } from 'pdf-lib'
 
 import { createApp } from './createApp.js'
+import { FeishuApprovalImporter, type FeishuApiClient, type FeishuConnectionConfig } from './feishuIntegration.js'
+import { createFeishuStore } from './feishuStore.js'
 import { createRepository, type Repository } from './repository.js'
 
 const pngBytes = Buffer.from(
@@ -156,6 +158,68 @@ describe('Seal API', () => {
       .get('/api/bootstrap')
       .set('Accept', 'application/json')
       .expect(401, { message: '请先登录 PassAuth' })
+  })
+
+  it('disables user-created cases when Seal runs in Feishu-only mode', async () => {
+    const app = createApp(repository, {
+      allowManualCases: false,
+      authOverride: { authUserId: 'auth-user-1', username: 'operator', displayName: 'Operator' },
+    })
+
+    await request(app)
+      .post('/api/cases')
+      .send({ title: '手工上传', sealReason: '不应允许' })
+      .expect(403, { message: 'Seal 只接受飞书审批通过后自动推送的用印任务' })
+
+    await request(app)
+      .post('/api/pdf-preview')
+      .expect(403, { message: 'Seal 已停用自定义上传' })
+
+    await request(app)
+      .post('/api/cases/arbitrary-case/source-file')
+      .expect(403, { message: 'Seal 已停用自定义上传' })
+
+    await request(app)
+      .post('/api/cases/arbitrary-case/approval-proof')
+      .expect(403, { message: 'Seal 已停用自定义上传' })
+
+    const bootstrap = await request(app).get('/api/bootstrap').expect(200)
+    expect(bootstrap.body.manualCaseCreationEnabled).toBe(false)
+  })
+
+  it('exposes Feishu mapping administration only through the Seal integration permission', async () => {
+    repository.setSealRole('auth-user-1', {
+      role: 'admin', actor: { authUserId: 'auth-user-1', username: 'operator', displayName: 'Operator' },
+    })
+    const store = createFeishuStore(join(runtimeDir, 'seal.sqlite'), repository)
+    const connection = {
+      id: 'tenant-a', name: '租户 A', appId: 'cli-test', appSecret: 'secret', verificationToken: 'token',
+      approvalCode: 'approval-1', oauthRedirectUrl: 'https://seal.test/callback',
+      fields: { company: 'company', stampTypes: 'stamps', reason: 'reason', attachments: 'files' },
+      companyOptions: {}, stampOptions: {},
+    } satisfies FeishuConnectionConfig
+    const importer = new FeishuApprovalImporter(
+      repository, store, [connection], { subscribeApproval: vi.fn() } as unknown as FeishuApiClient,
+      async (buffer) => buffer, async (buffer) => buffer,
+    )
+    try {
+      const adminApp = createApp(repository, {
+        authOverride: { authUserId: 'auth-user-1', username: 'operator', displayName: 'Operator' },
+        feishuImporter: importer,
+      })
+      const configuration = await request(adminApp).get('/api/feishu/admin/configuration').expect(200)
+      expect(configuration.body.connections).toEqual([expect.objectContaining({ id: 'tenant-a', approvalCode: 'approval-1' })])
+      expect(configuration.body.profiles).toEqual([expect.objectContaining({ authUserId: 'auth-user-1' })])
+
+      repository.provisionPlatformUserProfile('auth-user-2', { username: 'other', displayName: 'Other' })
+      const operatorApp = createApp(repository, {
+        authOverride: { authUserId: 'auth-user-2', username: 'other', displayName: 'Other' },
+        feishuImporter: importer,
+      })
+      await request(operatorApp).get('/api/feishu/admin/configuration').expect(403)
+    } finally {
+      store.close()
+    }
   })
 
   it.each(['bridge', 'off'] as const)(

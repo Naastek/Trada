@@ -5,6 +5,7 @@ export const SEAL_PERMISSION_CATALOG = [
   { key: 'page.drafts', label: '草稿箱', group: '页面' },
   { key: 'page.archive', label: '用印记录', group: '页面' },
   { key: 'page.assets', label: '印章库', group: '页面' },
+  { key: 'page.feishu.manage', label: '飞书集成配置', group: '页面' },
   { key: 'case.read', label: '查看用印记录', group: '用印流程' },
   { key: 'case.search', label: '搜索用印记录', group: '用印记录' },
   { key: 'case.create', label: '新建用印', group: '用印流程' },

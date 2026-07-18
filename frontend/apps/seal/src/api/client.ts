@@ -1,5 +1,16 @@
 import { TRADA_API_BASE_PATHS } from '@trada/shared/runtimeTopology'
-import type { SealAssetFolder, SealAssetVersion, SealCaseRecord, SealLayer } from '../../shared/types'
+import type {
+  FeishuAdminConnection,
+  FeishuApprovalFieldMapping,
+  FeishuCompanyOptionMapping,
+  FeishuIdentityLink,
+  FeishuStampOptionMapping,
+  SealAssetFolder,
+  SealAssetVersion,
+  SealCaseRecord,
+  SealLayer,
+  SealProfileSummary,
+} from '../../shared/types'
 import { sealDesignApprovalProofUrl, sealDesignAssetImageUrl, sealDesignPdfUrl } from '../designMode'
 
 const apiBasePath = (import.meta.env.VITE_API_BASE_PATH?.replace(/\/$/, '') || TRADA_API_BASE_PATHS.seal)
@@ -94,6 +105,51 @@ export interface BootstrapPayload {
     isPlatformAdmin?: boolean
     roleLabel?: string
   }
+  feishuConnections?: Array<{ id: string; name: string }>
+  feishuIdentityLinks?: FeishuIdentityLink[]
+  manualCaseCreationEnabled?: boolean
+}
+
+export function fetchFeishuBindUrl(connectionId: string) {
+  return requestJson<{ authorizeUrl: string }>(`/api/feishu/connections/${encodeURIComponent(connectionId)}/bind`)
+}
+
+export interface FeishuAdminConfiguration {
+  connections: FeishuAdminConnection[]
+  identityLinks: FeishuIdentityLink[]
+  profiles: SealProfileSummary[]
+}
+
+export function fetchFeishuAdminConfiguration() {
+  return requestJson<FeishuAdminConfiguration>('/api/feishu/admin/configuration')
+}
+
+export function saveFeishuConnectionMapping(connectionId: string, input: {
+  expectedUpdatedAt: string
+  fields: FeishuApprovalFieldMapping
+  companyOptions: Record<string, FeishuCompanyOptionMapping>
+  stampMappings: Record<string, Record<string, FeishuStampOptionMapping>>
+}) {
+  return requestJson<{ connection: FeishuAdminConnection }>(`/api/feishu/admin/connections/${encodeURIComponent(connectionId)}/mapping`, {
+    method: 'PUT',
+    body: JSON.stringify(input),
+  })
+}
+
+export function saveFeishuIdentityLink(input: {
+  connectionId: string
+  feishuUserId: string
+  feishuUserName: string
+  authUserId: string
+}) {
+  return requestJson<{ link: FeishuIdentityLink }>('/api/feishu/identity-links', {
+    method: 'PUT',
+    body: JSON.stringify(input),
+  })
+}
+
+export function deleteFeishuIdentityLink(id: string) {
+  return requestJson<{ deletedLinkId: string }>(`/api/feishu/identity-links/${encodeURIComponent(id)}`, { method: 'DELETE' })
 }
 
 export function fetchBootstrap(signal?: AbortSignal) {

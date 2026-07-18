@@ -1192,6 +1192,61 @@ textarea {
   font-size: 12px;
 }
 
+.feishu-admin-view {
+  display: grid;
+  gap: 14px;
+  align-items: start;
+}
+
+.feishu-connection-bar,
+.feishu-field-grid,
+.feishu-identity-form {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+}
+
+.feishu-connection-bar {
+  grid-template-columns: minmax(220px, 1.2fr) minmax(180px, 1fr) minmax(180px, 1fr);
+  align-items: end;
+}
+
+.feishu-field-grid {
+  grid-template-columns: repeat(3, minmax(180px, 1fr));
+}
+
+.feishu-identity-form {
+  grid-template-columns: repeat(4, minmax(160px, 1fr)) auto;
+  align-items: end;
+  border-top: 1px solid var(--color-divider);
+}
+
+.feishu-connection-bar label,
+.feishu-field-grid label,
+.feishu-identity-form label {
+  display: grid;
+  gap: 6px;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.feishu-connection-bar > div {
+  display: grid;
+  gap: 5px;
+  min-height: 34px;
+  align-content: center;
+}
+
+.feishu-mapping-table input,
+.feishu-mapping-table select {
+  min-width: 150px;
+}
+
+.feishu-mapping-table td:last-child {
+  white-space: nowrap;
+}
+
 .archive-proof-link {
   display: flex;
   align-items: center;
@@ -1638,7 +1693,10 @@ textarea {
 
 @media (max-width: 1023px) {
   .seal-workbench,
-  .assets-view {
+  .assets-view,
+  .feishu-connection-bar,
+  .feishu-field-grid,
+  .feishu-identity-form {
     grid-template-columns: 1fr;
   }
 

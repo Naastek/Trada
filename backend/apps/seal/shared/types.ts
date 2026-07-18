@@ -2,6 +2,7 @@ export type SealCaseStatus = 'draft' | 'ready' | 'archived'
 export type SealAssetKind = 'stamp' | 'signature'
 export type SealLayerType = 'stamp' | 'signature' | 'date'
 export type SealLayerPlacement = 'normal' | 'consecutive' | 'final-page'
+export type SealCaseSource = 'manual' | 'feishu'
 
 export interface SealProfile {
   authUserId: string
@@ -81,6 +82,7 @@ export interface SealCaseRecord {
   sourceFilePath: string
   sourceFileName: string
   normalizedPdfPath: string
+  previewPdfPath: string
   archivedPdfPath: string
   pageCount: number
   layers: SealLayer[]
@@ -90,6 +92,65 @@ export interface SealCaseRecord {
   createdAt: string
   updatedAt: string
   archivedAt: string
+  source: SealCaseSource
+  companyName: string
+  companyFolderId: string
+  feishuConnectionId: string
+  feishuInstanceCode: string
+  feishuBatchId: string
+  allowedStampAssetIds: string[]
+}
+
+export interface FeishuIdentityLink {
+  id: string
+  connectionId: string
+  feishuUserId: string
+  feishuUserName: string
+  authUserId: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface FeishuApprovalFieldMapping {
+  company: string
+  stampTypes: string
+  reason: string
+  attachments: string
+  title?: string
+}
+
+export interface FeishuCompanyOptionMapping {
+  companyName: string
+  folderId: string
+}
+
+export interface FeishuStampOptionMapping {
+  assetId: string
+  stampName?: string
+}
+
+export interface FeishuConnectionMapping {
+  connectionId: string
+  fields: FeishuApprovalFieldMapping
+  companyOptions: Record<string, FeishuCompanyOptionMapping>
+  stampMappings: Record<string, Record<string, FeishuStampOptionMapping>>
+  updatedByAuthUserId: string
+  updatedAt: string
+}
+
+export interface FeishuApprovalBatch {
+  id: string
+  connectionId: string
+  approvalCode: string
+  instanceCode: string
+  applicantFeishuUserId: string
+  operatorAuthUserId: string
+  companyName: string
+  sealReason: string
+  status: 'processing' | 'imported' | 'failed'
+  errorMessage: string
+  createdAt: string
+  updatedAt: string
 }
 
 export interface SealAuditLog {

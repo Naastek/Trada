@@ -10,11 +10,13 @@ import {
   type PlatformAuthMode,
 } from '@trada/shared/moduleAccess'
 import { localHttpOrigin, TRADA_LOCAL_PORTS } from '@trada/shared/runtimeTopology'
+import type { FeishuConnectionConfig } from './feishuIntegration.js'
 
 export interface RuntimeConfig {
   host: string
   internalPlatformToken: string
   libreOfficeBin: string
+  pdftoppmBin: string
   platformAuthMode: PlatformAuthMode
   platformAuthVerifyUrl?: string
   platformSessionCookieName: string
@@ -23,6 +25,48 @@ export interface RuntimeConfig {
   seedDemoAssets: boolean
   sqlitePath: string
   storageDir: string
+  feishuConnections: FeishuConnectionConfig[]
+}
+
+function parseFeishuConnections(value: string | undefined): FeishuConnectionConfig[] {
+  if (!value?.trim()) return []
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(value)
+  } catch {
+    throw new Error('SEAL_FEISHU_CONNECTIONS_JSON 不是有效 JSON')
+  }
+  if (!Array.isArray(parsed)) throw new Error('SEAL_FEISHU_CONNECTIONS_JSON 必须是数组')
+  const ids = new Set<string>()
+  return parsed.map((item, index) => {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) throw new Error(`飞书连接 ${index + 1} 格式无效`)
+    const connection = item as Partial<FeishuConnectionConfig>
+    const required = [connection.id, connection.name, connection.appId, connection.appSecret, connection.verificationToken, connection.approvalCode, connection.oauthRedirectUrl]
+    if (required.some((field) => typeof field !== 'string' || !field.trim())) throw new Error(`飞书连接 ${index + 1} 缺少必填配置`)
+    if (ids.has(connection.id!)) throw new Error(`飞书连接 ID 重复: ${connection.id}`)
+    ids.add(connection.id!)
+    if (!connection.fields?.company || !connection.fields.stampTypes || !connection.fields.reason || !connection.fields.attachments) {
+      throw new Error(`飞书连接 ${connection.id} 缺少审批控件 ID`)
+    }
+    if (!connection.companyOptions || (!connection.stampOptions && !connection.stampMappings)) throw new Error(`飞书连接 ${connection.id} 缺少公司或印章映射`)
+    for (const [optionId, mapping] of Object.entries(connection.companyOptions)) {
+      if (!optionId.trim() || !mapping.companyName?.trim() || !mapping.folderId?.trim()) {
+        throw new Error(`飞书连接 ${connection.id} 的公司选项映射不完整`)
+      }
+    }
+    for (const [optionId, mapping] of Object.entries(connection.stampOptions ?? {})) {
+      if (!optionId.trim() || !mapping.assetId?.trim()) {
+        throw new Error(`飞书连接 ${connection.id} 的印章选项映射不完整`)
+      }
+    }
+    for (const [companyOptionId, mappings] of Object.entries(connection.stampMappings ?? {})) {
+      if (!connection.companyOptions[companyOptionId]) throw new Error(`飞书连接 ${connection.id} 的印章矩阵引用了未知公司选项`)
+      for (const [optionId, mapping] of Object.entries(mappings)) {
+        if (!optionId.trim() || !mapping.assetId?.trim()) throw new Error(`飞书连接 ${connection.id} 的公司印章映射不完整`)
+      }
+    }
+    return connection as FeishuConnectionConfig
+  })
 }
 
 function resolveRuntimePath(cwd: string, value: string): string {
@@ -53,6 +97,7 @@ export function loadRuntimeConfig(env: NodeJS.ProcessEnv = process.env, cwd = pr
   const isProductionLike = isProductionLikeEnvironment(runtimeEnvironment)
   const platformAuthModeValue = env.PLATFORM_AUTH_MODE?.trim()
   const seedDemoAssets = parseDemoAssetSeedFlag(env.SEAL_SEED_DEMO_ASSETS)
+  const feishuConnections = parseFeishuConnections(env.SEAL_FEISHU_CONNECTIONS_JSON)
 
   if (!Number.isInteger(port) || port <= 0 || port > 65_535) {
     throw new Error(`无效端口: ${env.PORT ?? ''}`)
@@ -71,6 +116,14 @@ export function loadRuntimeConfig(env: NodeJS.ProcessEnv = process.env, cwd = pr
 
     if (!platformAuthModeValue) {
       throw new Error('生产类环境（含 staging/qa）必须显式设置 PLATFORM_AUTH_MODE')
+    }
+
+    for (const connection of feishuConnections) {
+      assertStrongProductionSecret(`SEAL_FEISHU_CONNECTIONS_JSON.${connection.id}.appSecret`, connection.appSecret)
+      assertStrongProductionSecret(`SEAL_FEISHU_CONNECTIONS_JSON.${connection.id}.verificationToken`, connection.verificationToken)
+      if (!connection.oauthRedirectUrl.startsWith('https://')) {
+        throw new Error(`飞书连接 ${connection.id} 的 oauthRedirectUrl 在生产环境必须使用 HTTPS`)
+      }
     }
 
   }
@@ -92,6 +145,7 @@ export function loadRuntimeConfig(env: NodeJS.ProcessEnv = process.env, cwd = pr
     host: env.HOST?.trim() || '127.0.0.1',
     internalPlatformToken: internalPlatformToken || 'dev-internal-token',
     libreOfficeBin: env.LIBREOFFICE_BIN?.trim() || 'soffice',
+    pdftoppmBin: env.PDFTOPPM_BIN?.trim() || 'pdftoppm',
     platformAuthMode,
     platformAuthVerifyUrl,
     platformSessionCookieName: env.PLATFORM_SESSION_COOKIE_NAME?.trim() || 'passauth_session',
@@ -100,6 +154,7 @@ export function loadRuntimeConfig(env: NodeJS.ProcessEnv = process.env, cwd = pr
     seedDemoAssets,
     sqlitePath: resolveRuntimePath(cwd, env.SQLITE_PATH?.trim() || 'data/seal.sqlite'),
     storageDir: resolveRuntimePath(cwd, env.SEAL_STORAGE_DIR?.trim() || 'data/files'),
+    feishuConnections,
   }
 }
 

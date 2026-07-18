@@ -1,0 +1,538 @@
+import { createHmac, timingSafeEqual } from 'node:crypto'
+
+import type { PdfConverter } from './documentConverter.js'
+import { HttpError } from './httpError.js'
+import type { Repository, SealActor, StoredFileInput } from './repository.js'
+import type { FeishuStore, QueuedFeishuEvent } from './feishuStore.js'
+import type { PreviewPdfRenderer } from './previewPdf.js'
+import type {
+  FeishuApprovalFieldMapping,
+  FeishuCompanyOptionMapping,
+  FeishuStampOptionMapping,
+} from '../shared/types.js'
+
+export interface FeishuConnectionConfig {
+  id: string
+  name: string
+  appId: string
+  appSecret: string
+  verificationToken: string
+  tenantKey?: string
+  approvalCode: string
+  oauthRedirectUrl: string
+  fields: {
+    company: string
+    stampTypes: string
+    reason: string
+    attachments: string
+    title?: string
+  }
+  companyOptions: Record<string, { companyName: string; folderId?: string }>
+  stampOptions?: Record<string, { assetId: string; stampName?: string }>
+  stampMappings?: Record<string, Record<string, { assetId: string; stampName?: string }>>
+}
+
+interface FeishuFormWidget {
+  id?: string
+  name?: string
+  type?: string
+  value?: unknown
+}
+
+interface FeishuApprovalInstance {
+  approval_code?: string
+  instance_code?: string
+  user_id?: string
+  open_id?: string
+  status?: string
+  form?: string | FeishuFormWidget[]
+}
+
+interface FeishuUserInfo {
+  user_id?: string
+  open_id?: string
+  name?: string
+  tenant_key?: string
+}
+
+export interface FeishuApiClient {
+  subscribeApproval(connection: FeishuConnectionConfig): Promise<void>
+  getApprovalInstance(connection: FeishuConnectionConfig, instanceCode: string): Promise<FeishuApprovalInstance>
+  exchangeOauthCode(connection: FeishuConnectionConfig, code: string): Promise<string>
+  getUserInfo(userAccessToken: string): Promise<FeishuUserInfo>
+  downloadAttachment(connection: FeishuConnectionConfig, value: unknown): Promise<StoredFileInput>
+}
+
+function requireSuccessfulResponse(payload: unknown, fallbackMessage: string): Record<string, unknown> {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    throw new Error(fallbackMessage)
+  }
+  const body = payload as Record<string, unknown>
+  if (typeof body.code === 'number' && body.code !== 0) {
+    throw new Error(typeof body.msg === 'string' ? body.msg : fallbackMessage)
+  }
+  return body
+}
+
+async function responseJson(response: Response, fallbackMessage: string) {
+  if (!response.ok) {
+    throw new Error(`${fallbackMessage}（HTTP ${response.status}）`)
+  }
+  return requireSuccessfulResponse(await response.json(), fallbackMessage)
+}
+
+function attachmentDescriptor(value: unknown): { name: string; token: string; url: string } {
+  if (typeof value === 'string') {
+    return value.startsWith('https://')
+      ? { name: '飞书审批附件.pdf', token: '', url: value }
+      : { name: '飞书审批附件.pdf', token: value, url: '' }
+  }
+  if (value && typeof value === 'object' && !Array.isArray(value)) {
+    const item = value as Record<string, unknown>
+    const url = typeof item.url === 'string' ? item.url : typeof item.file_url === 'string' ? item.file_url : ''
+    const token = typeof item.file_token === 'string' ? item.file_token : typeof item.token === 'string' ? item.token : ''
+    const name = typeof item.name === 'string' ? item.name : typeof item.file_name === 'string' ? item.file_name : '飞书审批附件.pdf'
+    if (url || token) return { name, token, url }
+  }
+  throw new HttpError(400, '飞书审批附件格式无法识别')
+}
+
+function assertFeishuAttachmentUrl(value: string) {
+  const url = new URL(value)
+  const allowed = url.protocol === 'https:' && (
+    url.hostname === 'feishu.cn' || url.hostname.endsWith('.feishu.cn') ||
+    url.hostname === 'larksuite.com' || url.hostname.endsWith('.larksuite.com') ||
+    url.hostname === 'feishucdn.com' || url.hostname.endsWith('.feishucdn.com') ||
+    url.hostname === 'larksuitecdn.com' || url.hostname.endsWith('.larksuitecdn.com')
+  )
+  if (!allowed) {
+    throw new HttpError(400, '飞书审批附件地址不受信任')
+  }
+  return url
+}
+
+const MAX_FEISHU_ATTACHMENT_BYTES = 50 * 1024 * 1024
+
+async function boundedResponseBuffer(response: Response) {
+  const declaredLength = Number(response.headers.get('content-length') ?? 0)
+  if (declaredLength > MAX_FEISHU_ATTACHMENT_BYTES) throw new HttpError(413, '飞书审批附件不能超过 50MB')
+  if (!response.body) return Buffer.from(await response.arrayBuffer())
+  const reader = response.body.getReader()
+  const chunks: Uint8Array[] = []
+  let total = 0
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) break
+    total += value.byteLength
+    if (total > MAX_FEISHU_ATTACHMENT_BYTES) {
+      await reader.cancel()
+      throw new HttpError(413, '飞书审批附件不能超过 50MB')
+    }
+    chunks.push(value)
+  }
+  return Buffer.concat(chunks.map((chunk) => Buffer.from(chunk)), total)
+}
+
+export function createFeishuApiClient(fetchImpl: typeof fetch = fetch): FeishuApiClient {
+  const tenantTokens = new Map<string, { token: string; expiresAt: number }>()
+
+  async function tenantToken(connection: FeishuConnectionConfig) {
+    const cached = tenantTokens.get(connection.id)
+    if (cached && cached.expiresAt > Date.now() + 60_000) return cached.token
+    const response = await fetchImpl('https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ app_id: connection.appId, app_secret: connection.appSecret }),
+    })
+    const body = await responseJson(response, '获取飞书 tenant_access_token 失败')
+    const token = typeof body.tenant_access_token === 'string' ? body.tenant_access_token : ''
+    if (!token) throw new Error('飞书未返回 tenant_access_token')
+    const expireSeconds = typeof body.expire === 'number' ? body.expire : 3600
+    tenantTokens.set(connection.id, { token, expiresAt: Date.now() + expireSeconds * 1000 })
+    return token
+  }
+
+  return {
+    async subscribeApproval(connection) {
+      const token = await tenantToken(connection)
+      const response = await fetchImpl(`https://open.feishu.cn/open-apis/approval/v4/${encodeURIComponent(connection.approvalCode)}/subscribe`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json; charset=utf-8' },
+        body: '{}',
+      })
+      await responseJson(response, '订阅飞书审批事件失败')
+    },
+    async getApprovalInstance(connection, instanceCode) {
+      const token = await tenantToken(connection)
+      const response = await fetchImpl(`https://open.feishu.cn/open-apis/approval/v4/instances/${encodeURIComponent(instanceCode)}?user_id_type=user_id`, {
+        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json; charset=utf-8' },
+      })
+      const body = await responseJson(response, '获取飞书审批实例失败')
+      const data = body.data
+      if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('飞书审批实例响应缺少 data')
+      return data as FeishuApprovalInstance
+    },
+    async exchangeOauthCode(connection, code) {
+      const response = await fetchImpl('https://open.feishu.cn/open-apis/authen/v2/oauth/token', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          grant_type: 'authorization_code',
+          client_id: connection.appId,
+          client_secret: connection.appSecret,
+          code,
+          redirect_uri: connection.oauthRedirectUrl,
+        }),
+      })
+      const body = await responseJson(response, '飞书用户授权失败')
+      const token = typeof body.access_token === 'string' ? body.access_token : ''
+      if (!token) throw new Error('飞书未返回 user_access_token')
+      return token
+    },
+    async getUserInfo(userAccessToken) {
+      const response = await fetchImpl('https://open.feishu.cn/open-apis/authen/v1/user_info', {
+        headers: { authorization: `Bearer ${userAccessToken}`, 'content-type': 'application/json; charset=utf-8' },
+      })
+      const body = await responseJson(response, '获取飞书用户信息失败')
+      const data = body.data
+      if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('飞书用户信息响应缺少 data')
+      return data as FeishuUserInfo
+    },
+    async downloadAttachment(connection, value) {
+      const descriptor = attachmentDescriptor(value)
+      const accessToken = descriptor.token ? await tenantToken(connection) : ''
+      let url = descriptor.token
+        ? new URL(`https://open.feishu.cn/open-apis/drive/v1/files/${encodeURIComponent(descriptor.token)}/download`)
+        : assertFeishuAttachmentUrl(descriptor.url)
+      let response: Response | null = null
+      for (let redirectCount = 0; redirectCount < 4; redirectCount += 1) {
+        response = await fetchImpl(url, {
+          redirect: 'manual',
+          signal: AbortSignal.timeout(30_000),
+          headers: accessToken && url.hostname === 'open.feishu.cn' ? { authorization: `Bearer ${accessToken}` } : undefined,
+        })
+        if (response.status < 300 || response.status >= 400) break
+        const location = response.headers.get('location')
+        if (!location) throw new Error('飞书审批附件重定向缺少地址')
+        url = assertFeishuAttachmentUrl(new URL(location, url).toString())
+      }
+      if (!response) throw new Error('下载飞书审批附件失败')
+      if (!response.ok) throw new Error(`下载飞书审批附件失败（HTTP ${response.status}）`)
+      return {
+        buffer: await boundedResponseBuffer(response),
+        originalName: descriptor.name,
+        mimeType: response.headers.get('content-type') ?? 'application/octet-stream',
+      }
+    },
+  }
+}
+
+function widgetValue(widgets: FeishuFormWidget[], id: string): unknown {
+  return widgets.find((widget) => widget.id === id)?.value
+}
+
+function optionIds(value: unknown): string[] {
+  if (typeof value === 'string') return [value]
+  if (Array.isArray(value)) return value.flatMap(optionIds)
+  if (value && typeof value === 'object') {
+    const item = value as Record<string, unknown>
+    return optionIds(item.id ?? item.value ?? item.option_id)
+  }
+  return []
+}
+
+function textValue(value: unknown): string {
+  if (typeof value === 'string') return value.trim()
+  if (Array.isArray(value)) return value.map(textValue).filter(Boolean).join('、')
+  if (value && typeof value === 'object') {
+    const item = value as Record<string, unknown>
+    return textValue(item.text ?? item.value ?? item.name)
+  }
+  return ''
+}
+
+function formWidgets(instance: FeishuApprovalInstance): FeishuFormWidget[] {
+  if (Array.isArray(instance.form)) return instance.form
+  if (typeof instance.form !== 'string') return []
+  try {
+    const parsed = JSON.parse(instance.form) as unknown
+    return Array.isArray(parsed) ? parsed as FeishuFormWidget[] : []
+  } catch {
+    throw new HttpError(400, '飞书审批表单 JSON 无法解析')
+  }
+}
+
+function attachmentValues(value: unknown): unknown[] {
+  return Array.isArray(value) ? value : value ? [value] : []
+}
+
+export class FeishuApprovalImporter {
+  private readonly connections: FeishuConnectionConfig[]
+
+  constructor(
+    private readonly repository: Repository,
+    private readonly store: FeishuStore,
+    configuredConnections: FeishuConnectionConfig[],
+    private readonly api: FeishuApiClient,
+    private readonly pdfConverter: PdfConverter,
+    private readonly previewPdfRenderer: PreviewPdfRenderer,
+  ) {
+    this.connections = configuredConnections.map((connection) => {
+      const saved = store.getConnectionMapping(connection.id)
+      return saved ? {
+        ...connection,
+        fields: saved.fields,
+        companyOptions: saved.companyOptions,
+        stampMappings: saved.stampMappings,
+      } : connection
+    })
+  }
+
+  publicConnections() {
+    return this.connections.map(({ id, name }) => ({ id, name }))
+  }
+
+  async subscribeAll() {
+    for (const connection of this.connections) {
+      await this.api.subscribeApproval(connection)
+    }
+  }
+
+  async resumeQueuedEvents() {
+    for (const event of this.store.listRetryableEvents()) {
+      try {
+        await this.processQueuedEvent(event)
+      } catch (error) {
+        console.error('Seal 飞书事件重试失败', {
+          connectionId: event.connectionId,
+          instanceCode: event.instanceCode,
+          message: error instanceof Error ? error.message : '未知错误',
+        })
+      }
+    }
+  }
+
+  listIdentityLinks(actor: SealActor) {
+    return this.store.listIdentityLinks(actor)
+  }
+
+  upsertIdentityLink(input: Parameters<FeishuStore['upsertIdentityLink']>[0], actor: SealActor) {
+    return this.store.upsertIdentityLink(input, actor)
+  }
+
+  deleteIdentityLink(id: string, actor: SealActor) {
+    return this.store.deleteIdentityLink(id, actor)
+  }
+
+  adminConnections() {
+    return this.connections.map((connection) => ({
+      id: connection.id,
+      name: connection.name,
+      approvalCode: connection.approvalCode,
+      fields: connection.fields,
+      companyOptions: connection.companyOptions,
+      stampMappings: connection.stampMappings ?? Object.fromEntries(
+        Object.keys(connection.companyOptions).map((companyOptionId) => [companyOptionId, connection.stampOptions ?? {}]),
+      ),
+      updatedAt: this.store.getConnectionMapping(connection.id)?.updatedAt ?? '',
+    }))
+  }
+
+  updateConnectionMapping(connectionId: string, input: {
+    expectedUpdatedAt: string
+    fields: FeishuApprovalFieldMapping
+    companyOptions: Record<string, FeishuCompanyOptionMapping>
+    stampMappings: Record<string, Record<string, FeishuStampOptionMapping>>
+  }, actor: SealActor) {
+    const connection = this.connection(connectionId)
+    const fields = {
+      company: textValue(input.fields?.company),
+      stampTypes: textValue(input.fields?.stampTypes),
+      reason: textValue(input.fields?.reason),
+      attachments: textValue(input.fields?.attachments),
+      title: textValue(input.fields?.title) || undefined,
+    }
+    if (!fields.company || !fields.stampTypes || !fields.reason || !fields.attachments) {
+      throw new HttpError(400, '公司、印章类型、用印事由和附件控件 ID 不能为空')
+    }
+    const folders = new Map(this.repository.listAssetFolders(actor).map((folder) => [folder.id, folder]))
+    const assets = this.repository.listAssets(actor)
+    const companyOptions: Record<string, FeishuCompanyOptionMapping> = {}
+    for (const [rawOptionId, rawMapping] of Object.entries(input.companyOptions ?? {})) {
+      const optionId = rawOptionId.trim()
+      const companyName = textValue(rawMapping?.companyName)
+      const folderId = textValue(rawMapping?.folderId)
+      if (!optionId || !companyName || !folders.has(folderId)) throw new HttpError(400, '公司选项必须填写飞书选项 ID、公司名称并选择有效的 Seal 文件夹')
+      companyOptions[optionId] = { companyName, folderId }
+    }
+    if (Object.keys(companyOptions).length === 0) throw new HttpError(400, '至少配置一个公司主体映射')
+
+    const stampMappings: Record<string, Record<string, FeishuStampOptionMapping>> = {}
+    for (const [companyOptionId, company] of Object.entries(companyOptions)) {
+      const mappings = input.stampMappings?.[companyOptionId] ?? {}
+      const normalized: Record<string, FeishuStampOptionMapping> = {}
+      for (const [rawStampOptionId, rawMapping] of Object.entries(mappings)) {
+        const stampOptionId = rawStampOptionId.trim()
+        const assetId = textValue(rawMapping?.assetId)
+        const matchingAsset = assets.find((asset) =>
+          asset.kind === 'stamp' && asset.enabled && asset.assetId === assetId && asset.folderId === company.folderId,
+        )
+        if (!stampOptionId || !matchingAsset) {
+          throw new HttpError(400, `公司 ${company.companyName} 的印章映射必须选择该公司文件夹内启用的印章`)
+        }
+        normalized[stampOptionId] = { assetId, stampName: textValue(rawMapping?.stampName) || matchingAsset.name }
+      }
+      if (Object.keys(normalized).length === 0) throw new HttpError(400, `公司 ${company.companyName} 至少配置一个印章映射`)
+      stampMappings[companyOptionId] = normalized
+    }
+
+    const saved = this.store.saveConnectionMapping({
+      connectionId, expectedUpdatedAt: textValue(input.expectedUpdatedAt), fields, companyOptions, stampMappings,
+    }, actor)
+    Object.assign(connection, { fields: saved.fields, companyOptions: saved.companyOptions, stampMappings: saved.stampMappings })
+    return this.adminConnections().find((item) => item.id === connectionId)!
+  }
+
+  canReceiveApproval(authUserId: string) {
+    const profile = this.repository.getProfileByAuthUserId(authUserId)
+    if (!profile || profile.status !== 'active') return false
+    const effective = new Set(this.repository.getPermissionState(authUserId).effectivePermissions as string[])
+    return [
+      'page.workbench', 'page.drafts', 'case.read', 'case.layers.manage', 'case.finalize',
+      'case.download_pdf', 'asset.read', 'asset.stamp.use',
+    ].every((permission) => effective.has(permission))
+  }
+
+  connection(id: string) {
+    const connection = this.connections.find((item) => item.id === id)
+    if (!connection) throw new HttpError(404, '飞书连接不存在')
+    return connection
+  }
+
+  verifyEvent(connection: FeishuConnectionConfig, body: unknown) {
+    if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, '飞书事件格式无效')
+    const payload = body as Record<string, unknown>
+    const header = payload.header && typeof payload.header === 'object' && !Array.isArray(payload.header)
+      ? payload.header as Record<string, unknown>
+      : {}
+    const token = typeof header.token === 'string' ? header.token : typeof payload.token === 'string' ? payload.token : ''
+    if (!safeEqual(token, connection.verificationToken)) throw new HttpError(401, '飞书事件校验失败')
+    return payload
+  }
+
+  async importEvent(connectionId: string, body: unknown) {
+    const queued = this.queueEvent(connectionId, body)
+    return queued ? this.processQueuedEvent(queued) : null
+  }
+
+  queueEvent(connectionId: string, body: unknown) {
+    const connection = this.connection(connectionId)
+    const payload = this.verifyEvent(connection, body)
+    const event = payload.event && typeof payload.event === 'object' && !Array.isArray(payload.event)
+      ? payload.event as Record<string, unknown>
+      : payload
+    const status = textValue(event.status).toUpperCase()
+    const approvalCode = textValue(event.approval_code)
+    const instanceCode = textValue(event.instance_code)
+    if (status !== 'APPROVED' || approvalCode !== connection.approvalCode || !instanceCode) return null
+    return this.store.queueEvent({
+      connectionId,
+      approvalCode,
+      instanceCode,
+      applicantFeishuUserId: textValue(event.user_id || event.open_id),
+    })
+  }
+
+  async processQueuedEvent(event: QueuedFeishuEvent) {
+    if (!this.store.claimEvent(event.id)) return null
+    try {
+      const result = await this.importInstance(this.connection(event.connectionId), event.instanceCode, event.applicantFeishuUserId)
+      if (result.batch.status !== 'imported') {
+        throw new HttpError(409, '飞书审批任务正在由其他请求导入，稍后重试')
+      }
+      this.store.markEventResult(event.id)
+      return result
+    } catch (error) {
+      this.store.markEventResult(event.id, error)
+      throw error
+    }
+  }
+
+  async importInstance(connection: FeishuConnectionConfig, instanceCode: string, fallbackApplicant = '') {
+    const instance = await this.api.getApprovalInstance(connection, instanceCode)
+    if (textValue(instance.status).toUpperCase() !== 'APPROVED') throw new HttpError(409, '飞书审批尚未通过')
+    if (instance.approval_code && instance.approval_code !== connection.approvalCode) throw new HttpError(409, '飞书审批定义不匹配')
+    const widgets = formWidgets(instance)
+    const companyOptionIds = optionIds(widgetValue(widgets, connection.fields.company))
+    if (companyOptionIds.length !== 1) throw new HttpError(409, '每个飞书用印审批必须且只能选择一个公司主体')
+    const companyOption = companyOptionIds[0]
+    const company = connection.companyOptions[companyOption]
+    if (!company) throw new HttpError(409, '飞书审批中的公司主体尚未配置映射')
+    const stampOptionIds = optionIds(widgetValue(widgets, connection.fields.stampTypes))
+    const companyStampMappings = connection.stampMappings?.[companyOption]
+    const allowedStampAssetIds = stampOptionIds
+      .map((id) => connection.stampMappings ? companyStampMappings?.[id]?.assetId : connection.stampOptions?.[id]?.assetId)
+      .filter((id): id is string => Boolean(id))
+    if (allowedStampAssetIds.length !== stampOptionIds.length || allowedStampAssetIds.length === 0) {
+      throw new HttpError(409, '飞书审批中的印章类型尚未完整配置映射')
+    }
+    const attachmentInputs = await Promise.all(
+      attachmentValues(widgetValue(widgets, connection.fields.attachments)).map((value) => this.api.downloadAttachment(connection, value)),
+    )
+    return this.store.importApproval({
+      connectionId: connection.id,
+      approvalCode: connection.approvalCode,
+      instanceCode,
+      applicantFeishuUserId: textValue(instance.user_id || instance.open_id) || fallbackApplicant,
+      companyName: company.companyName,
+      companyFolderId: company.folderId ?? '',
+      title: connection.fields.title ? textValue(widgetValue(widgets, connection.fields.title)) : `飞书用印审批 ${instanceCode}`,
+      sealReason: textValue(widgetValue(widgets, connection.fields.reason)) || '飞书用印审批已通过',
+      allowedStampAssetIds,
+      attachments: attachmentInputs,
+      pdfConverter: this.pdfConverter,
+      previewPdfRenderer: this.previewPdfRenderer,
+    })
+  }
+
+  authorizeUrl(connectionId: string, actor: SealActor) {
+    const connection = this.connection(connectionId)
+    const statePayload = Buffer.from(JSON.stringify({ authUserId: actor.authUserId, exp: Date.now() + 10 * 60_000 })).toString('base64url')
+    const signature = createHmac('sha256', connection.appSecret).update(statePayload).digest('base64url')
+    const url = new URL('https://accounts.feishu.cn/open-apis/authen/v1/authorize')
+    url.searchParams.set('client_id', connection.appId)
+    url.searchParams.set('redirect_uri', connection.oauthRedirectUrl)
+    url.searchParams.set('state', `${statePayload}.${signature}`)
+    return url.toString()
+  }
+
+  async completeBinding(connectionId: string, code: string, state: string, currentActor: SealActor) {
+    const connection = this.connection(connectionId)
+    const [payload, signature] = state.split('.')
+    const expected = createHmac('sha256', connection.appSecret).update(payload ?? '').digest('base64url')
+    if (!payload || !signature || !safeEqual(signature, expected)) throw new HttpError(401, '飞书绑定状态校验失败')
+    const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as { authUserId?: unknown; exp?: unknown }
+    const authUserId = textValue(parsed.authUserId)
+    if (!authUserId || typeof parsed.exp !== 'number' || parsed.exp < Date.now()) throw new HttpError(401, '飞书绑定已过期')
+    if (authUserId !== currentActor.authUserId) throw new HttpError(403, '飞书绑定状态与当前 Seal 登录用户不匹配')
+    const profile = this.repository.getProfileByAuthUserId(authUserId)
+    if (!profile || profile.status !== 'active') throw new HttpError(403, 'Seal 用户不存在或已停用')
+    const accessToken = await this.api.exchangeOauthCode(connection, code)
+    const user = await this.api.getUserInfo(accessToken)
+    if (connection.tenantKey && user.tenant_key !== connection.tenantKey) throw new HttpError(409, '飞书用户不属于当前连接的租户')
+    const feishuUserId = textValue(user.user_id || user.open_id)
+    if (!feishuUserId) throw new HttpError(409, '飞书未返回可绑定的用户 ID')
+    return this.store.upsertIdentityLink({
+      connectionId: connection.id,
+      feishuUserId,
+      feishuUserName: textValue(user.name),
+      authUserId,
+    }, { authUserId, username: profile.username, displayName: profile.displayName })
+  }
+}
+
+function safeEqual(left: string, right: string) {
+  const leftBuffer = Buffer.from(left)
+  const rightBuffer = Buffer.from(right)
+  return leftBuffer.length === rightBuffer.length && timingSafeEqual(leftBuffer, rightBuffer)
+}

@@ -2,6 +2,7 @@ export type SealCaseStatus = 'draft' | 'ready' | 'archived'
 export type SealAssetKind = 'stamp' | 'signature'
 export type SealLayerType = 'stamp' | 'signature' | 'date'
 export type SealLayerPlacement = 'normal' | 'consecutive' | 'final-page'
+export type SealCaseSource = 'manual' | 'feishu'
 
 export interface SealActor {
   authUserId: string
@@ -71,4 +72,58 @@ export interface SealCaseRecord {
   createdAt: string
   updatedAt: string
   archivedAt: string
+  source?: SealCaseSource
+  companyName?: string
+  companyFolderId?: string
+  feishuConnectionId?: string
+  feishuInstanceCode?: string
+  feishuBatchId?: string
+  allowedStampAssetIds?: string[]
+}
+
+export interface FeishuIdentityLink {
+  id: string
+  connectionId: string
+  feishuUserId: string
+  feishuUserName: string
+  authUserId: string
+  createdAt: string
+  updatedAt: string
+}
+
+export interface FeishuApprovalFieldMapping {
+  company: string
+  stampTypes: string
+  reason: string
+  attachments: string
+  title?: string
+}
+
+export interface FeishuCompanyOptionMapping {
+  companyName: string
+  folderId: string
+}
+
+export interface FeishuStampOptionMapping {
+  assetId: string
+  stampName?: string
+}
+
+export interface FeishuAdminConnection {
+  id: string
+  name: string
+  approvalCode: string
+  fields: FeishuApprovalFieldMapping
+  companyOptions: Record<string, FeishuCompanyOptionMapping>
+  stampMappings: Record<string, Record<string, FeishuStampOptionMapping>>
+  updatedAt: string
+}
+
+export interface SealProfileSummary {
+  authUserId: string
+  username: string
+  displayName: string
+  role: 'admin' | 'operator' | 'viewer'
+  status: 'active' | 'inactive'
+  feishuCaseEligible: boolean
 }
