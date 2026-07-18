@@ -10,7 +10,7 @@ export const SEAL_PERMISSION_CATALOG = [
   { key: 'case.search', label: '搜索用印记录', group: '用印记录' },
   { key: 'case.create', label: '新建用印', group: '用印流程' },
   { key: 'case.update', label: '编辑用印信息', group: '用印流程' },
-  { key: 'case.delete_draft', label: '删除草稿', group: '用印流程' },
+  { key: 'case.delete_draft', label: '删除待办/草稿', group: '用印流程' },
   { key: 'case.approval_proof.manage', label: 'OA 审批截图维护', group: '用印流程' },
   { key: 'case.source_file.manage', label: '合同文件维护', group: '用印流程' },
   { key: 'case.layers.manage', label: '用印图层编辑', group: '用印工具' },

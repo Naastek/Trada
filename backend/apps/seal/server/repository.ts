@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { copyFile, mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname, extname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -347,6 +347,12 @@ function ensureSchema(db: DatabaseSync) {
       actor_display_name text not null,
       action text not null,
       detail_json text not null default '{}',
+      created_at text not null
+    );
+
+    create table if not exists seal_file_cleanup_queue (
+      path text primary key,
+      case_id text not null,
       created_at text not null
     );
 
@@ -992,6 +998,46 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
     rmSync(path, { force: true })
   }
 
+  function quarantineStoredPaths(paths: string[], caseId: string) {
+    const quarantineDir = join(storageDir, '.deletion-quarantine')
+    const moved: Array<{ source: string; target: string }> = []
+    mkdirSync(quarantineDir, { recursive: true })
+
+    try {
+      for (const [index, source] of Array.from(new Set(paths)).entries()) {
+        if (!source || !source.startsWith(storageDir) || !existsSync(source)) continue
+        const target = join(quarantineDir, `${caseId}-${randomUUID()}-${index}`)
+        renameSync(source, target)
+        moved.push({ source, target })
+      }
+    } catch (error) {
+      for (const item of moved.reverse()) {
+        renameSync(item.target, item.source)
+      }
+      throw error
+    }
+
+    return {
+      targets: moved.map((item) => item.target),
+      restore() {
+        for (const item of [...moved].reverse()) renameSync(item.target, item.source)
+      },
+    }
+  }
+
+  function processPendingFileCleanup() {
+    const rows = db.prepare('select path from seal_file_cleanup_queue order by created_at asc').all() as Array<{ path: string }>
+    const removeQueueEntry = db.prepare('delete from seal_file_cleanup_queue where path = ?')
+    for (const row of rows) {
+      try {
+        removeStoredPath(row.path)
+        removeQueueEntry.run(row.path)
+      } catch {
+        // Keep the queue entry so the next repository startup can retry cleanup.
+      }
+    }
+  }
+
   function getAssetFolder(folderId: string): SealAssetFolder | null {
     const id = folderId.trim()
     if (!id) return null
@@ -1110,6 +1156,8 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
 
     return { assetVersions, layers: normalizedLayers }
   }
+
+  processPendingFileCleanup()
 
   const repositoryApi: Repository = {
     close() {
@@ -1262,22 +1310,42 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
     },
     deleteCase(caseId, actor) {
       const record = requireCaseForActor(caseId, actor, 'delete')
-      assertManualCase(record)
+      if (record.source === 'feishu' && record.operatorAuthUserId !== actor.authUserId) {
+        throw new HttpError(403, '只有待办指派人可以删除该用印任务')
+      }
       if (record.status === 'archived') {
         throw new HttpError(409, '正式归档记录不能删除')
       }
 
-      removeStoredPath(record.approvalProofPath)
-      removeStoredPath(record.sourceFilePath)
-      removeStoredPath(record.normalizedPdfPath)
-      removeStoredPath(record.archivedPdfPath)
-      db.prepare('delete from seal_cases_fts where case_id = ?').run(record.id)
-      db.prepare('delete from seal_cases where id = ?').run(record.id)
-      recordAuditLog(record.id, actor, 'case_deleted', {
-        sourceFileName: record.sourceFileName,
-        status: record.status,
-        title: record.title,
-      })
+      const quarantined = quarantineStoredPaths([
+        record.approvalProofPath,
+        record.sourceFilePath,
+        record.normalizedPdfPath,
+        record.previewPdfPath,
+        record.archivedPdfPath,
+      ], record.id)
+      let transactionStarted = false
+      try {
+        db.exec('begin immediate')
+        transactionStarted = true
+        db.prepare('delete from seal_cases_fts where case_id = ?').run(record.id)
+        db.prepare('delete from seal_cases where id = ?').run(record.id)
+        recordAuditLog(record.id, actor, 'case_deleted', {
+          sourceFileName: record.sourceFileName,
+          status: record.status,
+          title: record.title,
+        })
+        const queueCleanup = db.prepare(
+          'insert or ignore into seal_file_cleanup_queue(path, case_id, created_at) values(?, ?, ?)',
+        )
+        for (const path of quarantined.targets) queueCleanup.run(path, record.id, nowIso())
+        db.exec('commit')
+      } catch (error) {
+        if (transactionStarted) db.exec('rollback')
+        quarantined.restore()
+        throw error
+      }
+      processPendingFileCleanup()
 
       return { deletedCaseId: record.id }
     },

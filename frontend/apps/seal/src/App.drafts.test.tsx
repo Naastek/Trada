@@ -40,6 +40,7 @@ const bootstrap: BootstrapPayload = {
       'page.archive',
       'page.assets',
       'case.create',
+      'case.delete_draft',
       'case.finalize',
       'asset.read',
       'asset.stamp.manage',
@@ -110,5 +111,41 @@ describe('Seal draft workflow', () => {
       ),
     )
     expect(await within(draftBox).findByText('暂无草稿')).toBeInTheDocument()
+  })
+
+  it('allows deleting an imported Feishu task from the inbox', async () => {
+    const feishuTask = {
+      ...draftCase,
+      status: 'ready' as const,
+      source: 'feishu' as const,
+      sourceFileName: '采购合同.pdf',
+    }
+    const feishuBootstrap: BootstrapPayload = {
+      ...bootstrap,
+      manualCaseCreationEnabled: false,
+      cases: [feishuTask],
+    }
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input)
+      if (path.endsWith('/api/bootstrap')) return jsonResponse(feishuBootstrap)
+      if (path.endsWith('/api/cases/case-1') && init?.method === 'DELETE') {
+        return jsonResponse({ deletedCaseId: 'case-1' })
+      }
+      return jsonResponse({ message: 'unexpected request' }, 500)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    render(<App />)
+
+    const inbox = await screen.findByRole('region', { name: '收件箱' })
+    fireEvent.click(within(inbox).getByRole('button', { name: '删除待办 6.8批次，鹰嘴豆奶(1)' }))
+    const deleteDialog = await screen.findByRole('dialog', { name: '彻底删除待办' })
+    expect(within(deleteDialog).getByText(/飞书待办记录、合同文件和已放置的用印图层都会被清除/)).toBeInTheDocument()
+    fireEvent.click(within(deleteDialog).getByRole('button', { name: '删除待办' }))
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      '/trada/seal/api/cases/case-1',
+      expect.objectContaining({ method: 'DELETE' }),
+    ))
+    expect(await within(inbox).findByText('暂无待办用印任务')).toBeInTheDocument()
   })
 })

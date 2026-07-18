@@ -1,10 +1,12 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { access, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { PDFDocument } from 'pdf-lib'
+import request from 'supertest'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
+import { createApp } from './createApp.js'
 import { createRepository, type Repository, type SealActor } from './repository.js'
 import { createFeishuStore, type FeishuStore } from './feishuStore.js'
 
@@ -144,6 +146,72 @@ describe('Feishu approval imports', () => {
     }
     await Promise.all([store.importApproval(concurrentInput), store.importApproval(concurrentInput)])
     expect(repository.listCases({}, operator).filter((item) => item.feishuInstanceCode === 'instance-002')).toHaveLength(2)
+  })
+
+  it('allows only the assigned operator to delete an unfinished imported task through the API', async () => {
+    const companyFolder = repository.createAssetFolder({ name: '甲公司' }, admin)
+    const requestedStamp = await repository.createAsset({
+      buffer: pngBytes,
+      originalName: 'contract-stamp.png',
+      mimeType: 'image/png',
+      kind: 'stamp',
+      name: '合同专用章',
+      folderId: companyFolder.id,
+    }, admin)
+    store.upsertIdentityLink({
+      connectionId: 'tenant-a',
+      feishuUserId: 'user-a',
+      feishuUserName: '飞书经办人',
+      authUserId: 'operator-1',
+    }, admin)
+    repository.provisionPlatformUserProfile('operator-2', { username: 'other', displayName: '其他人' })
+    const other: SealActor = { authUserId: 'operator-2', username: 'other', displayName: '其他人' }
+    const pdf = await PDFDocument.create()
+    pdf.addPage([595, 842])
+    const imported = await store.importApproval({
+      connectionId: 'tenant-a',
+      approvalCode: 'approval-seal',
+      instanceCode: 'instance-delete',
+      applicantFeishuUserId: 'user-a',
+      companyName: '甲公司',
+      companyFolderId: companyFolder.id,
+      title: '待删除飞书任务',
+      sealReason: '审批后不再需要用印',
+      allowedStampAssetIds: [requestedStamp.assetId],
+      attachments: [
+        { buffer: Buffer.from(await pdf.save()), originalName: '待删除合同.pdf', mimeType: 'application/pdf' },
+        { buffer: Buffer.from(await pdf.save()), originalName: '待归档合同.pdf', mimeType: 'application/pdf' },
+      ],
+      pdfConverter: async (buffer) => buffer,
+      previewPdfRenderer: async () => Buffer.from('%PDF-1.4 raster-preview'),
+    })
+    const caseId = imported.cases[0].id
+    const importedRecord = repository.getCase(caseId)
+    expect(importedRecord).not.toBeNull()
+    await expect(access(importedRecord!.sourceFilePath)).resolves.toBeUndefined()
+    await expect(access(importedRecord!.normalizedPdfPath)).resolves.toBeUndefined()
+    await expect(access(importedRecord!.previewPdfPath)).resolves.toBeUndefined()
+
+    const otherApp = createApp(repository, { allowManualCases: false, authOverride: other })
+    await request(otherApp).delete(`/api/cases/${caseId}`).expect(403, { message: '无权访问该用印记录' })
+    const ownerApp = createApp(repository, { allowManualCases: false, authOverride: operator })
+    await request(ownerApp).delete(`/api/cases/${caseId}`).expect(200, { deletedCaseId: caseId })
+    expect(repository.getCase(caseId)).toBeNull()
+    await expect(access(importedRecord!.sourceFilePath)).rejects.toMatchObject({ code: 'ENOENT' })
+    await expect(access(importedRecord!.normalizedPdfPath)).rejects.toMatchObject({ code: 'ENOENT' })
+    await expect(access(importedRecord!.previewPdfPath)).rejects.toMatchObject({ code: 'ENOENT' })
+    expect(repository.listAuditLogs()).toEqual(expect.arrayContaining([
+      expect.objectContaining({ caseId, action: 'case_deleted', actorAuthUserId: 'operator-1' }),
+    ]))
+
+    const archivedId = imported.cases[1].id
+    repository.setLayers(archivedId, [{
+      id: 'stamp-layer', type: 'stamp', pageIndex: 0, assetVersionId: requestedStamp.id,
+      xRatio: 0.5, yRatio: 0.5, widthRatio: 0.2, heightRatio: 0.2, rotation: 0,
+    }], operator)
+    repository.finalizeCase(archivedId, repository.storagePath('archive', `${archivedId}.pdf`), operator)
+    await request(ownerApp).delete(`/api/cases/${archivedId}`).expect(403, { message: '无权访问该用印记录' })
+    expect(repository.getCase(archivedId)?.status).toBe('archived')
   })
 
   it('does not expose imported archived cases to unrelated operators', async () => {

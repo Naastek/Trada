@@ -91,6 +91,7 @@ type SealPermissionKey =
   | 'page.assets'
   | 'page.feishu.manage'
   | 'case.create'
+  | 'case.delete_draft'
   | 'case.finalize'
   | 'asset.read'
   | 'asset.stamp.manage'
@@ -623,6 +624,9 @@ export default function App() {
   const canFinalizeCases = bootstrap
     ? hasSealPermission(bootstrap.currentUser, 'page.workbench') && hasSealPermission(bootstrap.currentUser, 'case.finalize')
     : false
+  const canDeleteCases = bootstrap
+    ? hasSealPermission(bootstrap.currentUser, 'case.delete_draft')
+    : false
 
   const loadBootstrap = useCallback(async () => {
     setIsLoading(true)
@@ -1119,11 +1123,15 @@ export default function App() {
   }
 
   async function deleteDraftCase(record: SealCaseRecord) {
+    const isFeishuTask = record.source === 'feishu'
+    const itemLabel = isFeishuTask ? '待办' : '草稿'
     const confirmed = await confirm({
-      title: '彻底删除草稿',
-      message: `确认彻底删除草稿「${caseDisplayTitle(record)}」？`,
-      impact: ['该草稿记录、上传文件和图层都会被清除，且不能恢复。'],
-      confirmLabel: '删除草稿',
+      title: `彻底删除${itemLabel}`,
+      message: `确认彻底删除${itemLabel}「${caseDisplayTitle(record)}」？`,
+      impact: [isFeishuTask
+        ? '该飞书待办记录、合同文件和已放置的用印图层都会被清除，且不能恢复。'
+        : '该草稿记录、上传文件和图层都会被清除，且不能恢复。'],
+      confirmLabel: `删除${itemLabel}`,
     })
     if (!confirmed) return
     setIsSaving(true)
@@ -1132,7 +1140,7 @@ export default function App() {
       const response = await deleteCase(record.id)
       removeCase(response.deletedCaseId)
     } catch (deleteError) {
-      setError(deleteError instanceof Error ? deleteError.message : '草稿删除失败')
+      setError(deleteError instanceof Error ? deleteError.message : `${itemLabel}删除失败`)
     } finally {
       setIsSaving(false)
     }
@@ -2105,7 +2113,7 @@ export default function App() {
                   <Search size={15} />
                   <input placeholder={feishuOnly ? '搜索待办标题、事由、操作人、文件名' : '搜索草稿标题、事由、操作人、文件名'} value={query} onChange={(event) => setQuery(event.target.value)} />
                 </label>
-                <span className="muted">{feishuOnly ? '只显示飞书审批通过后推送给当前用户的待办任务；工作台必须从此处开始。' : '只有点击保存并离开的用印单会保留在草稿箱；删除草稿会彻底删除记录和文件。'}</span>
+                <span className="muted">{feishuOnly ? '只显示飞书审批通过后推送给当前用户的待办任务；可开始用印或彻底删除不再需要的待办。' : '只有点击保存并离开的用印单会保留在草稿箱；删除草稿会彻底删除记录和文件。'}</span>
               </div>
               <div className="archive-table-wrap">
                 <table className="archive-table">
@@ -2135,7 +2143,7 @@ export default function App() {
                               <TextAction aria-label={`${feishuOnly || record.source === 'feishu' ? '开始用印' : '继续编辑'} ${caseDisplayTitle(record)}`} disabled={isSaving} onClick={() => openCaseInWorkbench(record)}>
                                 {feishuOnly || record.source === 'feishu' ? '开始用印' : '继续编辑'}
                               </TextAction>
-                              {!feishuOnly && record.source !== 'feishu' ? <TextAction aria-label={`删除草稿 ${caseDisplayTitle(record)}`} danger disabled={isSaving} icon={<Trash2 size={12} />} onClick={() => void deleteDraftCase(record)}>删除</TextAction> : null}
+                              {canDeleteCases ? <TextAction aria-label={`删除${record.source === 'feishu' ? '待办' : '草稿'} ${caseDisplayTitle(record)}`} danger disabled={isSaving} icon={<Trash2 size={12} />} onClick={() => void deleteDraftCase(record)}>删除</TextAction> : null}
                             </span>
                           </td>
                         </tr>

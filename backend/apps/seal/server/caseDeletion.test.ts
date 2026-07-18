@@ -1,6 +1,7 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { access, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 
 import { PDFDocument } from 'pdf-lib'
 import request from 'supertest'
@@ -117,5 +118,56 @@ describe('Seal case deletion', () => {
 
     await agent.delete(`/api/cases/${archivedId}`).expect(403, { message: '无权访问该用印记录' })
     expect(repository.getCase(archivedId)?.status).toBe('archived')
+  })
+
+  it('retries persisted deletion-quarantine cleanup when the repository restarts', async () => {
+    const sqlitePath = join(runtimeDir, 'seal.sqlite')
+    const queuedPath = repository.storagePath('.deletion-quarantine', 'retry-target')
+    await mkdir(queuedPath, { recursive: true })
+    const queueDb = new DatabaseSync(sqlitePath)
+    queueDb.prepare(
+      'insert into seal_file_cleanup_queue(path, case_id, created_at) values(?, ?, ?)',
+    ).run(queuedPath, 'deleted-case', '2026-07-18T00:00:00.000Z')
+    queueDb.close()
+
+    repository.close()
+    repository = createRepository({ sqlitePath, storageDir: join(runtimeDir, 'files') })
+    await expect(access(queuedPath)).resolves.toBeUndefined()
+
+    repository.close()
+    await rm(queuedPath, { recursive: true })
+    await writeFile(queuedPath, 'pending cleanup')
+    repository = createRepository({ sqlitePath, storageDir: join(runtimeDir, 'files') })
+    await expect(access(queuedPath)).rejects.toMatchObject({ code: 'ENOENT' })
+
+    const verifyDb = new DatabaseSync(sqlitePath)
+    expect(verifyDb.prepare('select count(*) as count from seal_file_cleanup_queue').get()).toEqual({ count: 0 })
+    verifyDb.close()
+  })
+
+  it('restores quarantined files when the deletion transaction cannot start', async () => {
+    const actor = { authUserId: 'auth-user-1', username: 'operator', displayName: 'Operator' }
+    const draft = repository.createCase({ title: '事务失败草稿', sealReason: '验证删除失败恢复' }, actor)
+    const pendingNormalizedPath = repository.storagePath('normalized', '.pending-lock-test.pdf')
+    await mkdir(join(runtimeDir, 'files', 'normalized'), { recursive: true })
+    await writeFile(pendingNormalizedPath, '%PDF-1.4 normalized')
+    const record = repository.setSourceFile(draft.id, {
+      buffer: Buffer.from('%PDF-1.4 source'),
+      mimeType: 'application/pdf',
+      originalName: 'locked-contract.pdf',
+    }, pendingNormalizedPath, 1, actor)
+
+    const lockDb = new DatabaseSync(join(runtimeDir, 'seal.sqlite'))
+    lockDb.exec('begin exclusive')
+    expect(() => repository.deleteCase(record.id, actor)).toThrow()
+    lockDb.exec('rollback')
+    lockDb.close()
+
+    expect(repository.getCase(record.id)).not.toBeNull()
+    await expect(access(record.sourceFilePath)).resolves.toBeUndefined()
+    await expect(access(record.normalizedPdfPath)).resolves.toBeUndefined()
+    expect(repository.listAuditLogs()).not.toEqual(expect.arrayContaining([
+      expect.objectContaining({ caseId: record.id, action: 'case_deleted' }),
+    ]))
   })
 })

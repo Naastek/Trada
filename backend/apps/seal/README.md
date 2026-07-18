@@ -72,6 +72,9 @@ secret input blank preserves its current value.
 
 The production entry point disables manual case creation. Only the current
 user's non-archived Feishu tasks appear in 收件箱 and may enter the workbench.
+The assigned user may permanently delete an unfinished inbox task after explicit
+confirmation; Seal removes its stored contract and preview files and records a
+`case_deleted` audit entry. Archived cases and other users' tasks remain protected.
 Existing manual records and completed records remain read-only in 归档;
 they are not migrated or deleted. 归档, public stamp-library maintenance,
 and Feishu administration are restricted to the Seal-local `admin` role; granting
