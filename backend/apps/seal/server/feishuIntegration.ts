@@ -37,6 +37,7 @@ interface FeishuFormWidget {
   id?: string
   name?: string
   type?: string
+  ext?: unknown
   value?: unknown
 }
 
@@ -85,17 +86,30 @@ async function responseJson(response: Response, fallbackMessage: string) {
 function attachmentDescriptor(value: unknown): { name: string; token: string; url: string } {
   if (typeof value === 'string') {
     return value.startsWith('https://')
-      ? { name: '飞书审批附件.pdf', token: '', url: value }
-      : { name: '飞书审批附件.pdf', token: value, url: '' }
+      ? { name: '', token: '', url: value }
+      : { name: '', token: value, url: '' }
   }
   if (value && typeof value === 'object' && !Array.isArray(value)) {
     const item = value as Record<string, unknown>
     const url = typeof item.url === 'string' ? item.url : typeof item.file_url === 'string' ? item.file_url : ''
     const token = typeof item.file_token === 'string' ? item.file_token : typeof item.token === 'string' ? item.token : ''
-    const name = typeof item.name === 'string' ? item.name : typeof item.file_name === 'string' ? item.file_name : '飞书审批附件.pdf'
+    const name = typeof item.name === 'string' ? item.name : typeof item.file_name === 'string' ? item.file_name : ''
     if (url || token) return { name, token, url }
   }
   throw new HttpError(400, '飞书审批附件格式无法识别')
+}
+
+function contentDispositionFileName(value: string | null) {
+  if (!value) return ''
+  const encoded = value.match(/filename\*\s*=\s*(?:UTF-8'')?([^;]+)/i)?.[1]?.trim().replace(/^"|"$/g, '')
+  if (encoded) {
+    try {
+      return decodeURIComponent(encoded)
+    } catch {
+      // Fall through to the plain filename form.
+    }
+  }
+  return value.match(/filename\s*=\s*(?:"([^"]+)"|([^;]+))/i)?.slice(1).find(Boolean)?.trim() ?? ''
 }
 
 function assertFeishuAttachmentUrl(value: string) {
@@ -222,7 +236,7 @@ export function createFeishuApiClient(fetchImpl: typeof fetch = fetch): FeishuAp
       if (!response.ok) throw new Error(`下载飞书审批附件失败（HTTP ${response.status}）`)
       return {
         buffer: await boundedResponseBuffer(response),
-        originalName: descriptor.name,
+        originalName: descriptor.name || contentDispositionFileName(response.headers.get('content-disposition')) || '飞书审批附件.pdf',
         mimeType: response.headers.get('content-type') ?? 'application/octet-stream',
       }
     },
@@ -231,6 +245,34 @@ export function createFeishuApiClient(fetchImpl: typeof fetch = fetch): FeishuAp
 
 function widgetValue(widgets: FeishuFormWidget[], id: string): unknown {
   return widgets.find((widget) => widget.id === id)?.value
+}
+
+function attachmentNames(value: unknown): string[] {
+  if (Array.isArray(value)) return value.map(textValue).filter(Boolean)
+  if (typeof value !== 'string') return []
+  const trimmed = value.trim()
+  const quote = trimmed[0]
+  if ((quote === "'" || quote === '"') && trimmed.endsWith(quote)) {
+    return trimmed.slice(1, -1).split(new RegExp(`${quote}\\s*,\\s*${quote}`)).map((name) => name.trim()).filter(Boolean)
+  }
+  return trimmed.split(',').map((name) => name.trim()).filter(Boolean)
+}
+
+function namedAttachmentValues(widget: FeishuFormWidget | undefined): unknown[] {
+  const values = attachmentValues(widget?.value)
+  const names = attachmentNames(widget?.ext)
+  return values.map((value, index) => {
+    const name = names[index]
+    if (!name) return value
+    if (typeof value === 'string') {
+      return value.startsWith('https://') ? { name, url: value } : { name, file_token: value }
+    }
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      const item = value as Record<string, unknown>
+      return item.name || item.file_name ? value : { ...item, name }
+    }
+    return value
+  })
 }
 
 function optionIds(value: unknown): string[] {
@@ -582,7 +624,8 @@ export class FeishuApprovalImporter {
       throw new HttpError(409, '飞书审批中的印章类型尚未完整配置映射')
     }
     const attachmentInputs = await Promise.all(
-      attachmentValues(widgetValue(widgets, connection.fields.attachments)).map((value) => this.api.downloadAttachment(connection, value)),
+      namedAttachmentValues(widgets.find((widget) => widget.id === connection.fields.attachments))
+        .map((value) => this.api.downloadAttachment(connection, value)),
     )
     return this.store.importApproval({
       connectionId: connection.id,

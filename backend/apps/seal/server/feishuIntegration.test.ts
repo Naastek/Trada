@@ -44,6 +44,34 @@ it('subscribes to the Feishu approval definition endpoint', async () => {
   )
 })
 
+it('uses the Feishu download response filename when attachment metadata omits it', async () => {
+  const fetchMock = vi.fn(async (input: string | URL | Request) => {
+    if (String(input).endsWith('/auth/v3/tenant_access_token/internal')) {
+      return new Response(JSON.stringify({ code: 0, tenant_access_token: 'tenant-token', expire: 3600 }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })
+    }
+    return new Response('pdf-bytes', {
+      status: 200,
+      headers: {
+        'content-type': 'application/pdf',
+        'content-disposition': "attachment; filename*=UTF-8''%E5%8E%9F%E5%A7%8B%E5%90%88%E5%90%8C.pdf",
+      },
+    })
+  })
+  const connection = {
+    id: 'tenant-a', name: '租户 A', appId: 'cli-test', appSecret: 'secret', verificationToken: 'token',
+    approvalCode: 'approval-1', oauthRedirectUrl: 'https://seal.test/callback',
+    fields: { company: 'company', stampTypes: 'stamps', reason: 'reason', attachments: 'files' },
+    companyOptions: {}, stampOptions: {},
+  } satisfies FeishuConnectionConfig
+
+  const file = await createFeishuApiClient(fetchMock as typeof fetch).downloadAttachment(connection, 'file-token')
+
+  expect(file.originalName).toBe('原始合同.pdf')
+})
+
 describe('Feishu approval importer', () => {
   let runtimeDir = ''
   let repository: Repository
@@ -175,10 +203,13 @@ describe('Feishu approval importer', () => {
           { id: 'stamps', value: ['合同专用章'] },
           { id: 'reason', value: '合同测试' },
           { id: 'title', value: '测试合同' },
-          { id: 'files', value: [{ name: '合同.pdf', url: 'https://open.feishu.cn/file' }] },
+          { id: 'files', type: 'attachmentV2', ext: "'原始合同.pdf'", value: ['https://open.feishu.cn/file'] },
         ]),
       })),
-      downloadAttachment: vi.fn(async () => ({ buffer: pdfBytes, originalName: '合同.pdf', mimeType: 'application/pdf' })),
+      downloadAttachment: vi.fn(async (_connection, value) => {
+        const attachment = value as { name?: string }
+        return { buffer: pdfBytes, originalName: attachment.name ?? '飞书审批附件.pdf', mimeType: 'application/pdf' }
+      }),
       exchangeOauthCode: vi.fn(),
       getUserInfo: vi.fn(),
     }
@@ -190,6 +221,7 @@ describe('Feishu approval importer', () => {
       companyName: '广荟（广州）食品有限公司',
       companyFolderId: folder.id,
       allowedStampAssetIds: [stamp.assetId],
+      sourceFileName: '原始合同.pdf',
     }))
   })
 
