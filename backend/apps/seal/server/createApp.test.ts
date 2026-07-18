@@ -232,7 +232,23 @@ describe('Seal API', () => {
       })
       const configuration = await request(adminApp).get('/api/feishu/admin/configuration').expect(200)
       expect(configuration.body.connections).toEqual([expect.objectContaining({ id: 'tenant-a', approvalCode: 'approval-1' })])
+      expect(configuration.body.connectionDraft).toBeNull()
       expect(configuration.body.profiles).toEqual([expect.objectContaining({ authUserId: 'auth-user-1' })])
+
+      const savedDraft = await request(adminApp)
+        .put('/api/feishu/admin/connection-draft')
+        .send({
+          id: 'tenant-draft', name: '未完成租户', appId: 'cli-draft', appSecret: 'draft-secret',
+          verificationToken: 'draft-token', tenantKey: '', approvalCode: '', oauthRedirectUrl: '', enabled: true,
+        })
+        .expect(200)
+      expect(savedDraft.body.draft).toEqual(expect.objectContaining({
+        id: 'tenant-draft', appSecretConfigured: true, verificationTokenConfigured: true,
+      }))
+      expect(savedDraft.body.draft).not.toHaveProperty('appSecret')
+      expect(savedDraft.body.draft).not.toHaveProperty('verificationToken')
+      const configurationWithDraft = await request(adminApp).get('/api/feishu/admin/configuration').expect(200)
+      expect(configurationWithDraft.body.connectionDraft).toEqual(expect.objectContaining({ id: 'tenant-draft' }))
 
       const createdConnection = await request(adminApp)
         .put('/api/feishu/admin/connections/tenant-b')
@@ -257,6 +273,7 @@ describe('Seal API', () => {
         feishuImporter: importer,
       })
       await request(operatorApp).get('/api/feishu/admin/configuration').expect(403)
+      await request(operatorApp).put('/api/feishu/admin/connection-draft').send({ id: 'forbidden' }).expect(403)
     } finally {
       store.close()
     }

@@ -1592,4 +1592,139 @@ describe('Seal workspace', () => {
     expect(screen.getByRole('heading', { name: '5. 飞书用户 ID × Trada 用户' })).toBeInTheDocument()
     expect(screen.getByText(/飞书事件回调地址：.*tenant-b\/events/)).toBeInTheDocument()
   })
+
+  it('auto-saves a new Feishu connection draft every 10 seconds and restores it without exposing secrets', async () => {
+    const restoredDraft = {
+      id: 'tenant-draft', name: '草稿租户', appId: 'cli-draft', appSecretConfigured: true,
+      verificationTokenConfigured: true, tenantKey: '', approvalCode: '', oauthRedirectUrl: '', enabled: true,
+      updatedAt: '2026-07-18T06:00:00.000Z',
+    }
+    let connectionDraft: typeof restoredDraft | null = null
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input)
+      if (path.includes('/api/feishu/admin/configuration')) {
+        return jsonResponse({ connections: [], connectionDraft, identityLinks: [], profiles: [] })
+      }
+      if (path.includes('/api/feishu/admin/connection-draft') && init?.method === 'PUT') {
+        connectionDraft = restoredDraft
+        return jsonResponse({ draft: restoredDraft })
+      }
+      return jsonResponse({
+        ...bootstrap,
+        currentUser: {
+          ...bootstrap.currentUser,
+          effectivePermissionKeys: [...(bootstrap.currentUser.effectivePermissionKeys ?? []), 'page.feishu.manage'],
+        },
+      })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const firstRender = render(<App />)
+
+    fireEvent.click(await screen.findByRole('button', { name: '飞书集成' }))
+    await screen.findByRole('heading', { name: '飞书集成' })
+    vi.useFakeTimers()
+    fireEvent.click(screen.getByRole('button', { name: '新建连接' }))
+    fireEvent.change(screen.getByLabelText('连接 ID'), { target: { value: 'tenant-draft' } })
+    fireEvent.change(screen.getByLabelText('连接名称'), { target: { value: '草稿租户' } })
+    fireEvent.change(screen.getByLabelText('App ID'), { target: { value: 'cli-draft' } })
+    fireEvent.change(screen.getByLabelText('App Secret'), { target: { value: 'draft-app-secret' } })
+    fireEvent.change(screen.getByLabelText('Verification Token'), { target: { value: 'draft-verification-token' } })
+    expect(screen.getByText('已修改，将在 10 秒内自动保存草稿。')).toBeInTheDocument()
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000)
+    })
+    vi.useRealTimers()
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      '/trada/seal/api/feishu/admin/connection-draft',
+      expect.objectContaining({ method: 'PUT', body: expect.stringContaining('draft-app-secret') }),
+    ))
+    expect(await screen.findByText(/草稿已自动保存/)).toBeInTheDocument()
+
+    firstRender.unmount()
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: '飞书集成' }))
+    await screen.findByRole('heading', { name: '飞书集成' })
+    fireEvent.click(screen.getByRole('button', { name: '新建连接' }))
+    expect(await screen.findByText(/已恢复上次草稿/)).toBeInTheDocument()
+    expect(screen.getByLabelText('连接 ID')).toHaveValue('tenant-draft')
+    expect(screen.getByLabelText('App Secret')).toHaveValue('')
+    expect(screen.getByLabelText('App Secret')).toHaveAttribute('placeholder', '已安全保存；留空保持不变')
+  })
+
+  it('saves edits made during an in-flight Feishu draft save before logging out', async () => {
+    const firstDraft = {
+      id: 'tenant-first-save', name: '', appId: '', appSecretConfigured: false,
+      verificationTokenConfigured: false, tenantKey: '', approvalCode: '', oauthRedirectUrl: '', enabled: true,
+      updatedAt: '2026-07-18T05:59:50.000Z',
+    }
+    const savedDraft = {
+      id: 'tenant-before-logout', name: '', appId: '', appSecretConfigured: false,
+      verificationTokenConfigured: false, tenantKey: '', approvalCode: '', oauthRedirectUrl: '', enabled: true,
+      updatedAt: '2026-07-18T06:00:00.000Z',
+    }
+    let draftSaveCount = 0
+    let resolveFirstDraft!: (response: Response) => void
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input)
+      if (path.includes('/api/feishu/admin/configuration')) {
+        return jsonResponse({ connections: [], connectionDraft: null, identityLinks: [], profiles: [] })
+      }
+      if (path.includes('/api/feishu/admin/connection-draft') && init?.method === 'PUT') {
+        draftSaveCount += 1
+        if (draftSaveCount === 1) {
+          return new Promise<Response>((resolve) => {
+            resolveFirstDraft = resolve
+          })
+        }
+        return jsonResponse({ draft: savedDraft })
+      }
+      if (path === '/trada/passauth/api/auth/logout') {
+        return new Promise<Response>(() => undefined)
+      }
+      return jsonResponse({
+        ...bootstrap,
+        currentUser: {
+          ...bootstrap.currentUser,
+          effectivePermissionKeys: [...(bootstrap.currentUser.effectivePermissionKeys ?? []), 'page.feishu.manage'],
+        },
+      })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    render(<App />)
+
+    fireEvent.click(await screen.findByRole('button', { name: '飞书集成' }))
+    await screen.findByRole('heading', { name: '飞书集成' })
+    vi.useFakeTimers()
+    fireEvent.click(screen.getByRole('button', { name: '新建连接' }))
+    fireEvent.change(screen.getByLabelText('连接 ID'), { target: { value: 'tenant-first-save' } })
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000)
+    })
+    vi.useRealTimers()
+    expect(draftSaveCount).toBe(1)
+    fireEvent.change(screen.getByLabelText('连接 ID'), { target: { value: 'tenant-before-logout' } })
+    fireEvent.click(screen.getByRole('button', { name: '退出到登录页' }))
+    expect(fetchMock).not.toHaveBeenCalledWith(
+      '/trada/passauth/api/auth/logout',
+      expect.anything(),
+    )
+
+    await act(async () => {
+      resolveFirstDraft(jsonResponse({ draft: firstDraft }))
+    })
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      '/trada/seal/api/feishu/admin/connection-draft',
+      expect.objectContaining({ method: 'PUT', body: expect.stringContaining('tenant-before-logout') }),
+    ))
+    expect(draftSaveCount).toBe(2)
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      '/trada/passauth/api/auth/logout',
+      expect.objectContaining({ method: 'POST' }),
+    ))
+    const paths = fetchMock.mock.calls.map(([input]) => String(input))
+    expect(paths.indexOf('/trada/seal/api/feishu/admin/connection-draft'))
+      .toBeLessThan(paths.indexOf('/trada/passauth/api/auth/logout'))
+  })
 })

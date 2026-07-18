@@ -62,6 +62,7 @@ import {
   saveLayers,
   saveFeishuConnectionMapping,
   saveFeishuConnection,
+  saveFeishuConnectionDraft,
   saveFeishuIdentityLink,
   deleteFeishuIdentityLink,
   SESSION_EXPIRED_EVENT,
@@ -176,6 +177,26 @@ const EMPTY_FEISHU_CONNECTION_FORM: FeishuConnectionForm = {
   approvalCode: '', oauthRedirectUrl: '', enabled: true,
 }
 
+type FeishuDraftSaveStatus = 'idle' | 'pending' | 'saving' | 'saved' | 'restored' | 'error'
+
+function feishuConnectionDraftSignature(form: FeishuConnectionForm) {
+  return JSON.stringify({
+    id: form.id.trim(),
+    name: form.name.trim(),
+    appId: form.appId.trim(),
+    appSecret: form.appSecret,
+    verificationToken: form.verificationToken,
+    tenantKey: form.tenantKey.trim(),
+    approvalCode: form.approvalCode.trim(),
+    oauthRedirectUrl: form.oauthRedirectUrl.trim(),
+    enabled: form.enabled,
+  })
+}
+
+function hasFeishuConnectionDraftContent(form: FeishuConnectionForm) {
+  return Object.entries(form).some(([key, value]) => key !== 'enabled' && key !== 'expectedUpdatedAt' && String(value).trim())
+}
+
 function mappingRowId() {
   return `mapping-${Date.now()}-${Math.random().toString(16).slice(2)}`
 }
@@ -207,6 +228,12 @@ function formatSealDateTime(value: string | null | undefined) {
   if (!value) return '-'
   const date = new Date(value)
   return Number.isNaN(date.getTime()) ? '-' : SEAL_DATE_TIME_FORMATTER.format(date)
+}
+
+function formatDraftSavedTime(value: string) {
+  if (!value) return ''
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? '' : date.toLocaleTimeString('zh-CN', { hour12: false })
 }
 
 function canCreateObjectUrl() {
@@ -453,6 +480,9 @@ export default function App() {
   const [creatingFeishuConnection, setCreatingFeishuConnection] = useState(false)
   const [feishuConfigModalOpen, setFeishuConfigModalOpen] = useState(false)
   const [feishuSaveSuccess, setFeishuSaveSuccess] = useState('')
+  const [feishuDraftSaveStatus, setFeishuDraftSaveStatus] = useState<FeishuDraftSaveStatus>('idle')
+  const [feishuDraftSavedAt, setFeishuDraftSavedAt] = useState('')
+  const [feishuDraftSecrets, setFeishuDraftSecrets] = useState({ appSecretConfigured: false, verificationTokenConfigured: false })
   const [activeView, setActiveView] = useState<ViewKey>('workbench')
   const [activeCaseId, setActiveCaseId] = useState('')
   const [assetDialog, setAssetDialog] = useState<'folder' | 'stamp' | ''>('')
@@ -485,6 +515,10 @@ export default function App() {
   const [loggingOut, setLoggingOut] = useState(false)
   const [logoutError, setLogoutError] = useState('')
   const localDraftFilesRef = useRef(localDraftFiles)
+  const feishuConnectionFormRef = useRef(feishuConnectionForm)
+  const lastSavedFeishuDraftSignatureRef = useRef('')
+  const feishuDraftSaveInFlightRef = useRef<Promise<boolean> | null>(null)
+  const feishuConnectionValidationInFlightRef = useRef(false)
   const pendingCreatedCaseRef = useRef<SealCaseRecord | null>(null)
   const { confirm, confirmDialog } = useConfirmDialog()
   const sessionExpired = useIdleSessionGuard({
@@ -533,7 +567,7 @@ export default function App() {
   const selectedFeishuConnection = feishuAdmin?.connections.find((item) => item.id === selectedFeishuConnectionId)
   const feishuConnectionDirty = useMemo(() => {
     if (creatingFeishuConnection) {
-      return Object.entries(feishuConnectionForm).some(([key, value]) => key !== 'enabled' && key !== 'expectedUpdatedAt' && String(value).trim())
+      return hasFeishuConnectionDraftContent(feishuConnectionForm)
     }
     if (!selectedFeishuConnection) return false
     return Boolean(
@@ -705,6 +739,38 @@ export default function App() {
     ))
   }, [])
 
+  const persistFeishuConnectionDraft = useCallback(async (form: FeishuConnectionForm) => {
+    if (!hasFeishuConnectionDraftContent(form)) return true
+    const signature = feishuConnectionDraftSignature(form)
+    if (signature === lastSavedFeishuDraftSignatureRef.current) return true
+    if (feishuDraftSaveInFlightRef.current) {
+      const saved = await feishuDraftSaveInFlightRef.current
+      if (!saved) return false
+      if (signature === lastSavedFeishuDraftSignatureRef.current) return true
+    }
+    setFeishuDraftSaveStatus('saving')
+    setError('')
+    const request = saveFeishuConnectionDraft(form).then(({ draft }) => {
+      lastSavedFeishuDraftSignatureRef.current = signature
+      setFeishuDraftSavedAt(draft.updatedAt)
+      setFeishuDraftSecrets({
+        appSecretConfigured: draft.appSecretConfigured,
+        verificationTokenConfigured: draft.verificationTokenConfigured,
+      })
+      setFeishuAdmin((current) => current ? { ...current, connectionDraft: draft } : current)
+      setFeishuDraftSaveStatus('saved')
+      return true
+    }).catch((saveError) => {
+      setFeishuDraftSaveStatus('error')
+      setError(saveError instanceof Error ? saveError.message : '飞书连接草稿保存失败')
+      return false
+    }).finally(() => {
+      feishuDraftSaveInFlightRef.current = null
+    })
+    feishuDraftSaveInFlightRef.current = request
+    return request
+  }, [])
+
   useEffect(() => {
     const connection = feishuAdmin?.connections.find((item) => item.id === selectedFeishuConnectionId)
     if (!connection) return
@@ -722,6 +788,25 @@ export default function App() {
   useEffect(() => {
     localDraftFilesRef.current = localDraftFiles
   }, [localDraftFiles])
+
+  useEffect(() => {
+    feishuConnectionFormRef.current = feishuConnectionForm
+    if (!creatingFeishuConnection || !hasFeishuConnectionDraftContent(feishuConnectionForm)) return
+    if (feishuConnectionDraftSignature(feishuConnectionForm) !== lastSavedFeishuDraftSignatureRef.current) {
+      setFeishuDraftSaveStatus('pending')
+    }
+  }, [creatingFeishuConnection, feishuConnectionForm])
+
+  useEffect(() => {
+    if (!creatingFeishuConnection || !feishuConfigModalOpen) return
+    const intervalId = window.setInterval(() => {
+      const form = feishuConnectionFormRef.current
+      const signature = feishuConnectionDraftSignature(form)
+      if (feishuConnectionValidationInFlightRef.current || !hasFeishuConnectionDraftContent(form) || signature === lastSavedFeishuDraftSignatureRef.current) return
+      void persistFeishuConnectionDraft(form)
+    }, 10_000)
+    return () => window.clearInterval(intervalId)
+  }, [creatingFeishuConnection, feishuConfigModalOpen, persistFeishuConnectionDraft])
 
   useEffect(() => () => revokeLocalDraftFileUrls(localDraftFilesRef.current), [])
 
@@ -898,6 +983,12 @@ export default function App() {
   function requestLeave(intent: LeaveIntent) {
     if (intent.type === 'view' && intent.view === activeView) return
     if (intent.type === 'view' && !canOpenView(intent.view)) return
+    if (activeView === 'feishu' && creatingFeishuConnection) {
+      void saveCurrentFeishuConnectionDraftIfNeeded().then((saved) => {
+        if (saved) applyLeaveIntent(intent)
+      })
+      return
+    }
     if (activeView === 'feishu' && (feishuConnectionDirty || feishuMappingDirty)) {
       void confirm({
         title: '放弃未保存的飞书配置',
@@ -1237,9 +1328,30 @@ export default function App() {
       if (!confirmed) return
     }
     setError('')
+    const draft = feishuAdmin?.connectionDraft
+    const draftForm: FeishuConnectionForm = draft ? {
+      id: draft.id,
+      expectedUpdatedAt: '',
+      name: draft.name,
+      appId: draft.appId,
+      appSecret: '',
+      verificationToken: '',
+      tenantKey: draft.tenantKey,
+      approvalCode: draft.approvalCode,
+      oauthRedirectUrl: draft.oauthRedirectUrl,
+      enabled: draft.enabled,
+    } : { ...EMPTY_FEISHU_CONNECTION_FORM }
     setCreatingFeishuConnection(true)
     setSelectedFeishuConnectionId('')
-    setFeishuConnectionForm({ ...EMPTY_FEISHU_CONNECTION_FORM })
+    setFeishuConnectionForm(draftForm)
+    feishuConnectionFormRef.current = draftForm
+    lastSavedFeishuDraftSignatureRef.current = draft ? feishuConnectionDraftSignature(draftForm) : ''
+    setFeishuDraftSecrets({
+      appSecretConfigured: draft?.appSecretConfigured ?? false,
+      verificationTokenConfigured: draft?.verificationTokenConfigured ?? false,
+    })
+    setFeishuDraftSavedAt(draft?.updatedAt ?? '')
+    setFeishuDraftSaveStatus(draft ? 'restored' : 'idle')
     setFeishuFields({ ...EMPTY_FEISHU_FIELDS })
     setFeishuCompanyRows([])
     setFeishuStampRows([])
@@ -1253,17 +1365,22 @@ export default function App() {
       setError('请先填写连接 ID')
       return
     }
+    if (feishuDraftSaveInFlightRef.current && !await feishuDraftSaveInFlightRef.current) return
+    feishuConnectionValidationInFlightRef.current = true
     setIsSaving(true)
     setError('')
     try {
       const response = await saveFeishuConnection(connectionId, feishuConnectionForm)
       setFeishuAdmin((current) => current ? {
         ...current,
+        connectionDraft: null,
         connections: [...current.connections.filter((connection) => connection.id !== response.connection.id), response.connection]
           .sort((left, right) => left.name.localeCompare(right.name, 'zh-Hans-CN')),
       } : current)
       setSelectedFeishuConnectionId(response.connection.id)
       setCreatingFeishuConnection(false)
+      lastSavedFeishuDraftSignatureRef.current = ''
+      setFeishuDraftSaveStatus('idle')
       setFeishuConnectionForm((current) => ({
         ...current,
         expectedUpdatedAt: response.connection.connectionUpdatedAt,
@@ -1275,6 +1392,7 @@ export default function App() {
     } catch (saveError) {
       setError(saveError instanceof Error ? saveError.message : '飞书连接验证或保存失败')
     } finally {
+      feishuConnectionValidationInFlightRef.current = false
       setIsSaving(false)
     }
   }
@@ -1302,6 +1420,11 @@ export default function App() {
   }
 
   async function closeFeishuConnectionConfig() {
+    if (creatingFeishuConnection) {
+      if (!await saveCurrentFeishuConnectionDraftIfNeeded()) return
+      setFeishuConfigModalOpen(false)
+      return
+    }
     if (feishuConnectionDirty || feishuMappingDirty) {
       const confirmed = await confirm({
         title: '关闭飞书配置',
@@ -1312,6 +1435,10 @@ export default function App() {
       resetFeishuEditor(selectedFeishuConnection)
     }
     setFeishuConfigModalOpen(false)
+  }
+
+  async function saveCurrentFeishuConnectionDraftIfNeeded() {
+    return persistFeishuConnectionDraft(feishuConnectionFormRef.current)
   }
 
   async function saveCurrentFeishuIdentity() {
@@ -2294,8 +2421,8 @@ export default function App() {
                     <label>连接 ID<input disabled={!creatingFeishuConnection && Boolean(selectedFeishuConnectionId)} placeholder="tenant-a" value={feishuConnectionForm.id} onChange={(event) => setFeishuConnectionForm((current) => ({ ...current, id: event.target.value }))} /></label>
                     <label>连接名称<input placeholder="主体 A 飞书" value={feishuConnectionForm.name} onChange={(event) => setFeishuConnectionForm((current) => ({ ...current, name: event.target.value }))} /></label>
                     <label>App ID<input placeholder="cli_xxx" value={feishuConnectionForm.appId} onChange={(event) => setFeishuConnectionForm((current) => ({ ...current, appId: event.target.value }))} /></label>
-                    <label>App Secret<input autoComplete="new-password" placeholder={selectedFeishuConnection?.appSecretConfigured ? '已配置；留空保持不变' : '必填'} type="password" value={feishuConnectionForm.appSecret} onChange={(event) => setFeishuConnectionForm((current) => ({ ...current, appSecret: event.target.value }))} /></label>
-                    <label>Verification Token<input autoComplete="new-password" placeholder={selectedFeishuConnection?.verificationTokenConfigured ? '已配置；留空保持不变' : '必填'} type="password" value={feishuConnectionForm.verificationToken} onChange={(event) => setFeishuConnectionForm((current) => ({ ...current, verificationToken: event.target.value }))} /></label>
+                    <label>App Secret<input autoComplete="new-password" placeholder={selectedFeishuConnection?.appSecretConfigured || feishuDraftSecrets.appSecretConfigured ? '已安全保存；留空保持不变' : '必填'} type="password" value={feishuConnectionForm.appSecret} onChange={(event) => setFeishuConnectionForm((current) => ({ ...current, appSecret: event.target.value }))} /></label>
+                    <label>Verification Token<input autoComplete="new-password" placeholder={selectedFeishuConnection?.verificationTokenConfigured || feishuDraftSecrets.verificationTokenConfigured ? '已安全保存；留空保持不变' : '必填'} type="password" value={feishuConnectionForm.verificationToken} onChange={(event) => setFeishuConnectionForm((current) => ({ ...current, verificationToken: event.target.value }))} /></label>
                     <label>Tenant Key（可选）<input value={feishuConnectionForm.tenantKey} onChange={(event) => setFeishuConnectionForm((current) => ({ ...current, tenantKey: event.target.value }))} /></label>
                     <label>审批定义 Code<input value={feishuConnectionForm.approvalCode} onChange={(event) => setFeishuConnectionForm((current) => ({ ...current, approvalCode: event.target.value }))} /></label>
                     <label>OAuth 回调地址<input placeholder="https://.../oauth/callback" value={feishuConnectionForm.oauthRedirectUrl} onChange={(event) => setFeishuConnectionForm((current) => ({ ...current, oauthRedirectUrl: event.target.value }))} /></label>
@@ -2303,6 +2430,16 @@ export default function App() {
                   </div>
                   {feishuConnectionForm.id.trim() ? (
                     <p className="muted">飞书事件回调地址：{window.location.origin}/trada/seal/api/integrations/feishu/{encodeURIComponent(feishuConnectionForm.id.trim())}/events</p>
+                  ) : null}
+                  {creatingFeishuConnection ? (
+                    <p aria-live="polite" className={`feishu-draft-status feishu-draft-status--${feishuDraftSaveStatus}`}>
+                      {feishuDraftSaveStatus === 'saving' ? '正在自动保存草稿…' : null}
+                      {feishuDraftSaveStatus === 'pending' ? '已修改，将在 10 秒内自动保存草稿。' : null}
+                      {feishuDraftSaveStatus === 'saved' ? `草稿已自动保存${formatDraftSavedTime(feishuDraftSavedAt) ? ` · ${formatDraftSavedTime(feishuDraftSavedAt)}` : ''}` : null}
+                      {feishuDraftSaveStatus === 'restored' ? `已恢复上次草稿${formatDraftSavedTime(feishuDraftSavedAt) ? ` · 保存于 ${formatDraftSavedTime(feishuDraftSavedAt)}` : ''}` : null}
+                      {feishuDraftSaveStatus === 'error' ? '草稿保存失败，请检查提示后重试。' : null}
+                      {feishuDraftSaveStatus === 'idle' ? '开始填写后，系统每 10 秒自动保存草稿。' : null}
+                    </p>
                   ) : null}
                   <div className="feishu-connection-actions">
                     <Button disabled={isSaving} icon={<Save size={14} />} type="submit" variant="primary">

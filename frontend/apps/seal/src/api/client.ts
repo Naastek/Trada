@@ -116,8 +116,22 @@ export function fetchFeishuBindUrl(connectionId: string) {
 
 export interface FeishuAdminConfiguration {
   connections: FeishuAdminConnection[]
+  connectionDraft: FeishuConnectionDraft | null
   identityLinks: FeishuIdentityLink[]
   profiles: SealProfileSummary[]
+}
+
+export interface FeishuConnectionDraft {
+  id: string
+  name: string
+  appId: string
+  appSecretConfigured: boolean
+  verificationTokenConfigured: boolean
+  tenantKey: string
+  approvalCode: string
+  oauthRedirectUrl: string
+  enabled: boolean
+  updatedAt: string
 }
 
 export function fetchFeishuAdminConfiguration() {
@@ -136,6 +150,23 @@ export function saveFeishuConnection(connectionId: string, input: {
   enabled: boolean
 }) {
   return requestJson<{ connection: FeishuAdminConnection }>(`/api/feishu/admin/connections/${encodeURIComponent(connectionId)}`, {
+    method: 'PUT',
+    body: JSON.stringify(input),
+  })
+}
+
+export function saveFeishuConnectionDraft(input: {
+  id: string
+  name: string
+  appId: string
+  appSecret: string
+  verificationToken: string
+  tenantKey: string
+  approvalCode: string
+  oauthRedirectUrl: string
+  enabled: boolean
+}) {
+  return requestJson<{ draft: FeishuConnectionDraft }>('/api/feishu/admin/connection-draft', {
     method: 'PUT',
     body: JSON.stringify(input),
   })

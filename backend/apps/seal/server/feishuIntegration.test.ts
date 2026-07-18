@@ -497,4 +497,78 @@ describe('Feishu approval importer', () => {
       stampMappings: bootstrappedConnection.stampMappings,
     }))
   })
+
+  it('keeps an incomplete per-admin connection draft encrypted and consumes it after validation', async () => {
+    const api = { subscribeApproval: vi.fn(async () => undefined) } as unknown as FeishuApiClient
+    const importer = new FeishuApprovalImporter(
+      repository, store, [], api, async (buffer) => buffer, async (buffer) => buffer,
+    )
+
+    const draft = importer.saveConnectionDraft({
+      id: 'tenant-draft',
+      name: '草稿租户',
+      appId: 'cli-draft',
+      appSecret: 'draft-app-secret',
+      verificationToken: 'draft-verification-token',
+      tenantKey: '',
+      approvalCode: '',
+      oauthRedirectUrl: '',
+      enabled: true,
+    }, admin)
+
+    expect(draft).toEqual(expect.objectContaining({
+      id: 'tenant-draft',
+      appSecretConfigured: true,
+      verificationTokenConfigured: true,
+    }))
+    expect(draft).not.toHaveProperty('appSecret')
+    expect(draft).not.toHaveProperty('verificationToken')
+    expect(importer.adminConnections()).toHaveLength(0)
+    repository.provisionPlatformUserProfile('admin-2', { username: 'admin2', displayName: '另一位管理员' })
+    const otherAdmin = { authUserId: 'admin-2', username: 'admin2', displayName: '另一位管理员' }
+    repository.setSealRole('admin-2', { actor: admin, role: 'admin' })
+    expect(importer.adminConnectionDraft(otherAdmin)).toBeNull()
+
+    const db = new DatabaseSync(join(runtimeDir, 'seal.sqlite'))
+    const storedDraft = db.prepare(
+      'select app_secret_ciphertext, verification_token_ciphertext from seal_feishu_connection_drafts where auth_user_id = ?',
+    ).get(admin.authUserId) as { app_secret_ciphertext: string; verification_token_ciphertext: string }
+    db.close()
+    expect(storedDraft.app_secret_ciphertext).not.toContain('draft-app-secret')
+    expect(storedDraft.verification_token_ciphertext).not.toContain('draft-verification-token')
+
+    const finalInput = {
+      id: 'tenant-draft',
+      expectedUpdatedAt: '',
+      name: '草稿租户',
+      appId: 'cli-draft',
+      appSecret: '',
+      verificationToken: '',
+      tenantKey: '',
+      approvalCode: 'approval-draft',
+      oauthRedirectUrl: 'https://seal.test/trada/seal/api/integrations/feishu/tenant-draft/oauth/callback',
+      enabled: true,
+    }
+    const failureDb = new DatabaseSync(join(runtimeDir, 'seal.sqlite'))
+    failureDb.exec(`
+      create trigger reject_draft_consumption
+      before delete on seal_feishu_connection_drafts
+      begin
+        select raise(abort, 'draft delete failed');
+      end;
+    `)
+    failureDb.close()
+
+    await expect(importer.updateConnection(finalInput, admin)).rejects.toThrow('draft delete failed')
+    expect(store.getConnectionConfig('tenant-draft')).toBeNull()
+    expect(importer.adminConnectionDraft(admin)).toEqual(expect.objectContaining({ id: 'tenant-draft' }))
+
+    const recoveryDb = new DatabaseSync(join(runtimeDir, 'seal.sqlite'))
+    recoveryDb.exec('drop trigger reject_draft_consumption')
+    recoveryDb.close()
+    const saved = await importer.updateConnection(finalInput, admin)
+
+    expect(saved).toEqual(expect.objectContaining({ id: 'tenant-draft', appSecretConfigured: true }))
+    expect(importer.adminConnectionDraft(admin)).toBeNull()
+  })
 })

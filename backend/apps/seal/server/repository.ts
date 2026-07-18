@@ -386,6 +386,20 @@ function ensureSchema(db: DatabaseSync) {
       updated_at text not null
     );
 
+    create table if not exists seal_feishu_connection_drafts (
+      auth_user_id text primary key,
+      connection_id text not null default '',
+      name text not null default '',
+      app_id text not null default '',
+      app_secret_ciphertext text not null default '',
+      verification_token_ciphertext text not null default '',
+      tenant_key text not null default '',
+      approval_code text not null default '',
+      oauth_redirect_url text not null default '',
+      enabled integer not null default 1,
+      updated_at text not null
+    );
+
     create table if not exists seal_feishu_connection_mappings (
       connection_id text primary key,
       fields_json text not null,

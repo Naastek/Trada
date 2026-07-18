@@ -45,6 +45,10 @@ validate the Feishu app credentials, and maintain the approval code, callback,
 field mapping and user mapping. App Secrets and Verification Tokens are
 encrypted at rest and are never returned by the API; leaving an existing
 secret input blank preserves its current value.
+Incomplete new-connection forms are auto-saved as per-admin server drafts every
+10 seconds. Draft secrets use the same encrypted-at-rest treatment and are only
+returned as configured flags; validating the matching connection consumes the
+saved draft.
 
 ## Feishu approval flow
 

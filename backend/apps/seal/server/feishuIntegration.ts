@@ -425,6 +425,38 @@ export class FeishuApprovalImporter {
     }))
   }
 
+  adminConnectionDraft(actor: SealActor) {
+    const draft = this.store.getConnectionDraft(actor)
+    if (!draft) return null
+    return {
+      id: draft.id,
+      name: draft.name,
+      appId: draft.appId,
+      appSecretConfigured: Boolean(draft.appSecret),
+      verificationTokenConfigured: Boolean(draft.verificationToken),
+      tenantKey: draft.tenantKey,
+      approvalCode: draft.approvalCode,
+      oauthRedirectUrl: draft.oauthRedirectUrl,
+      enabled: draft.enabled,
+      updatedAt: draft.updatedAt,
+    }
+  }
+
+  saveConnectionDraft(input: {
+    id: string
+    name: string
+    appId: string
+    appSecret?: string
+    verificationToken?: string
+    tenantKey: string
+    approvalCode: string
+    oauthRedirectUrl: string
+    enabled: boolean
+  }, actor: SealActor) {
+    this.store.saveConnectionDraft(input, actor)
+    return this.adminConnectionDraft(actor)!
+  }
+
   async updateConnection(input: {
     id: string
     expectedUpdatedAt: string
@@ -440,12 +472,14 @@ export class FeishuApprovalImporter {
     const id = textValue(input.id)
     if (!/^[a-z0-9][a-z0-9_-]{1,63}$/i.test(id)) throw new HttpError(400, '连接 ID 只能包含字母、数字、下划线和连字符')
     const existing = this.connections.find((connection) => connection.id === id)
+    const draft = this.store.getConnectionDraft(actor)
+    const matchingDraft = draft?.id === id ? draft : null
     const candidate: FeishuConnectionConfig = {
       id,
       name: textValue(input.name),
       appId: textValue(input.appId),
-      appSecret: textValue(input.appSecret) || existing?.appSecret || '',
-      verificationToken: textValue(input.verificationToken) || existing?.verificationToken || '',
+      appSecret: textValue(input.appSecret) || existing?.appSecret || matchingDraft?.appSecret || '',
+      verificationToken: textValue(input.verificationToken) || existing?.verificationToken || matchingDraft?.verificationToken || '',
       tenantKey: textValue(input.tenantKey),
       approvalCode: textValue(input.approvalCode),
       oauthRedirectUrl: textValue(input.oauthRedirectUrl),
@@ -472,12 +506,13 @@ export class FeishuApprovalImporter {
       expectedUpdatedAt: textValue(input.expectedUpdatedAt),
       name: candidate.name,
       appId: candidate.appId,
-      appSecret: textValue(input.appSecret) || undefined,
-      verificationToken: textValue(input.verificationToken) || undefined,
+      appSecret: candidate.appSecret,
+      verificationToken: candidate.verificationToken,
       tenantKey: candidate.tenantKey,
       approvalCode: candidate.approvalCode,
       oauthRedirectUrl: candidate.oauthRedirectUrl,
       enabled: candidate.enabled !== false,
+      consumeDraft: Boolean(matchingDraft),
     }, actor)
     const next = { ...candidate, ...stored }
     const index = this.connections.findIndex((connection) => connection.id === id)

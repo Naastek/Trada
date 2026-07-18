@@ -139,6 +139,28 @@ button {
   width: min(360px, calc(100vw - 32px));
 }
 
+.feishu-draft-status {
+  align-items: center;
+  background: var(--color-surface-subtle);
+  border: 1px solid var(--color-border-panel);
+  border-radius: 6px;
+  color: var(--color-text-secondary);
+  display: flex;
+  min-height: 34px;
+  padding: 7px 10px;
+}
+
+.feishu-draft-status--saved,
+.feishu-draft-status--restored {
+  background: color-mix(in srgb, var(--color-success, #2f7d4a) 8%, var(--color-surface));
+  border-color: color-mix(in srgb, var(--color-success, #2f7d4a) 28%, var(--color-border-panel));
+  color: var(--color-success, #2f7d4a);
+}
+
+.feishu-draft-status--error {
+  color: var(--color-danger, #a63d40);
+}
+
 .feishu-save-success-modal > p {
   margin: 0;
   color: var(--color-text-secondary);

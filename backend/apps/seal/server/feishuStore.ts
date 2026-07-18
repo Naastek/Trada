@@ -47,6 +47,25 @@ export interface SaveFeishuConnectionInput {
   approvalCode: string
   oauthRedirectUrl: string
   enabled: boolean
+  consumeDraft?: boolean
+}
+
+export interface FeishuConnectionDraftInput {
+  id: string
+  name: string
+  appId: string
+  appSecret?: string
+  verificationToken?: string
+  tenantKey: string
+  approvalCode: string
+  oauthRedirectUrl: string
+  enabled: boolean
+}
+
+export interface StoredFeishuConnectionDraft extends FeishuConnectionDraftInput {
+  appSecret: string
+  verificationToken: string
+  updatedAt: string
 }
 
 export interface ImportFeishuApprovalInput {
@@ -69,6 +88,9 @@ export interface FeishuStore {
   listConnectionConfigs(): StoredFeishuConnection[]
   getConnectionConfig(id: string): StoredFeishuConnection | null
   saveConnectionConfig(input: SaveFeishuConnectionInput, actor: SealActor): StoredFeishuConnection
+  getConnectionDraft(actor: SealActor): StoredFeishuConnectionDraft | null
+  saveConnectionDraft(input: FeishuConnectionDraftInput, actor: SealActor): StoredFeishuConnectionDraft
+  deleteConnectionDraft(actor: SealActor): void
   upsertIdentityLink(input: UpsertFeishuIdentityLinkInput, actor: SealActor): FeishuIdentityLink
   listIdentityLinks(actor: SealActor): FeishuIdentityLink[]
   deleteIdentityLink(id: string, actor: SealActor): { deletedLinkId: string }
@@ -161,6 +183,20 @@ interface ConnectionConfigRow {
   oauth_redirect_url: string
   enabled: number
   created_at: string
+  updated_at: string
+}
+
+interface ConnectionDraftRow {
+  auth_user_id: string
+  connection_id: string
+  name: string
+  app_id: string
+  app_secret_ciphertext: string
+  verification_token_ciphertext: string
+  tenant_key: string
+  approval_code: string
+  oauth_redirect_url: string
+  enabled: number
   updated_at: string
 }
 
@@ -315,6 +351,26 @@ export function createFeishuStore(sqlitePath: string, repository: Repository, en
     return row ? mapConnectionConfig(row) : null
   }
 
+  function getConnectionDraft(actor: SealActor) {
+    if (!canManageFeishu(actor)) throw new HttpError(403, '无权维护飞书连接草稿')
+    const row = db.prepare(
+      'select * from seal_feishu_connection_drafts where auth_user_id = ?',
+    ).get(actor.authUserId) as ConnectionDraftRow | undefined
+    if (!row) return null
+    return {
+      id: row.connection_id,
+      name: row.name,
+      appId: row.app_id,
+      appSecret: row.app_secret_ciphertext ? decryptSecret(row.app_secret_ciphertext) : '',
+      verificationToken: row.verification_token_ciphertext ? decryptSecret(row.verification_token_ciphertext) : '',
+      tenantKey: row.tenant_key,
+      approvalCode: row.approval_code,
+      oauthRedirectUrl: row.oauth_redirect_url,
+      enabled: row.enabled === 1,
+      updatedAt: row.updated_at,
+    }
+  }
+
   function findLinkByAuthUser(connectionId: string, authUserId: string) {
     const row = db.prepare(
       `select * from seal_feishu_identity_links
@@ -358,6 +414,40 @@ export function createFeishuStore(sqlitePath: string, repository: Repository, en
       return connections
     },
     getConnectionConfig,
+    getConnectionDraft,
+    saveConnectionDraft(input, actor) {
+      if (!canManageFeishu(actor)) throw new HttpError(403, '无权维护飞书连接草稿')
+      const current = getConnectionDraft(actor)
+      const appSecret = input.appSecret?.trim() || current?.appSecret || ''
+      const verificationToken = input.verificationToken?.trim() || current?.verificationToken || ''
+      const timestamp = nowIso()
+      db.prepare(
+        `insert into seal_feishu_connection_drafts(
+           auth_user_id, connection_id, name, app_id, app_secret_ciphertext,
+           verification_token_ciphertext, tenant_key, approval_code, oauth_redirect_url, enabled, updated_at
+         ) values(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         on conflict(auth_user_id) do update set
+           connection_id = excluded.connection_id,
+           name = excluded.name,
+           app_id = excluded.app_id,
+           app_secret_ciphertext = excluded.app_secret_ciphertext,
+           verification_token_ciphertext = excluded.verification_token_ciphertext,
+           tenant_key = excluded.tenant_key,
+           approval_code = excluded.approval_code,
+           oauth_redirect_url = excluded.oauth_redirect_url,
+           enabled = excluded.enabled,
+           updated_at = excluded.updated_at`,
+      ).run(
+        actor.authUserId, input.id.trim(), input.name.trim(), input.appId.trim(),
+        appSecret ? encryptSecret(appSecret) : '', verificationToken ? encryptSecret(verificationToken) : '',
+        input.tenantKey.trim(), input.approvalCode.trim(), input.oauthRedirectUrl.trim(), input.enabled ? 1 : 0, timestamp,
+      )
+      return getConnectionDraft(actor)!
+    },
+    deleteConnectionDraft(actor) {
+      if (!canManageFeishu(actor)) throw new HttpError(403, '无权维护飞书连接草稿')
+      db.prepare('delete from seal_feishu_connection_drafts where auth_user_id = ?').run(actor.authUserId)
+    },
     saveConnectionConfig(input, actor) {
       if (!canManageFeishu(actor)) throw new HttpError(403, '无权维护飞书连接')
       const id = input.id.trim()
@@ -399,6 +489,9 @@ export function createFeishuStore(sqlitePath: string, repository: Repository, en
           enabled: input.enabled,
           created: !current,
         })
+        if (input.consumeDraft) {
+          db.prepare('delete from seal_feishu_connection_drafts where auth_user_id = ?').run(actor.authUserId)
+        }
         db.exec('commit')
       } catch (error) {
         db.exec('rollback')

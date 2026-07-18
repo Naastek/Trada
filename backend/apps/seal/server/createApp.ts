@@ -393,11 +393,32 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     if (!options.feishuImporter) throw new HttpError(404, '飞书集成未配置')
     response.json({
       connections: options.feishuImporter.adminConnections(),
+      connectionDraft: options.feishuImporter.adminConnectionDraft(actor),
       identityLinks: options.feishuImporter.listIdentityLinks(actor),
       profiles: repository.listProfiles().map((profile) => ({
         ...profile,
         feishuCaseEligible: options.feishuImporter!.canReceiveApproval(profile.authUserId),
       })),
+    })
+  })
+
+  app.put('/api/feishu/admin/connection-draft', (request, response) => {
+    const actor = actorWithAdminRole(request, repository)
+    repository.requirePermission(actor, 'page.feishu.manage')
+    if (!options.feishuImporter) throw new HttpError(503, '飞书集成服务未启用')
+    const body = isPlainObject(request.body) ? request.body : {}
+    response.json({
+      draft: options.feishuImporter.saveConnectionDraft({
+        id: trimmedString(body.id),
+        name: trimmedString(body.name),
+        appId: trimmedString(body.appId),
+        appSecret: trimmedString(body.appSecret),
+        verificationToken: trimmedString(body.verificationToken),
+        tenantKey: trimmedString(body.tenantKey),
+        approvalCode: trimmedString(body.approvalCode),
+        oauthRedirectUrl: trimmedString(body.oauthRedirectUrl),
+        enabled: body.enabled !== false,
+      }, actor),
     })
   })
 
