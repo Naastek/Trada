@@ -1,5 +1,5 @@
 import { DndContext, DragOverlay, KeyboardSensor, PointerSensor, closestCenter, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from '@dnd-kit/core'
-import { AlertTriangle, ArrowDown, ArrowUp, Check, CheckCircle2, Download, FolderInput, GripVertical, Link, RotateCw, Trash2, Upload, X, ZoomIn } from 'lucide-react'
+import { AlertTriangle, ArrowDown, ArrowUp, Check, CheckCircle2, Copy, Download, FolderInput, GripVertical, Link, RotateCw, Trash2, Upload, X, ZoomIn } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type SetStateAction, type UIEvent as ReactUIEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { Button, IconButton, TextAction } from '@trada/ui/controls'
@@ -75,6 +75,15 @@ function formatBatchTime(value: string) { const date = new Date(value); return N
 function defaultBatchTitle(date = new Date()) { const pad = (value: number) => String(value).padStart(2, '0'); return `报销批次 ${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}` }
 function formatAmount(cents?: number | null) { return cents == null ? '待补充' : new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'CNY' }).format(cents / 100) }
 function totalAmount(items: BatchItem[]) { return visibleItems(items).reduce((total, item) => total + (item.amount_cents ?? 0), 0) }
+function reimbursementCopyText(userName: string, items: BatchItem[], categoryOrder: string[]) {
+  const invoices = visibleItems(items)
+  const categoryNames = [...new Set([...categoryOrder, ...invoices.map((item) => item.classification_category).filter((value): value is string => Boolean(value))])]
+  const categoryLines = categoryNames.flatMap((category) => {
+    const categoryItems = invoices.filter((item) => item.classification_category === category)
+    return categoryItems.length ? [`${category}：${formatAmount(totalAmount(categoryItems))}，共 ${categoryItems.length} 张发票`] : []
+  })
+  return [`报销人：${userName.trim() || '当前用户'}`, `报销总金额：${formatAmount(totalAmount(invoices))}`, '', '分类明细：', ...categoryLines].join('\n')
+}
 type DetailDraft = { category: string; amount: string; note: string }
 const EMPTY_DETAIL_DRAFT: DetailDraft = { category: '', amount: '', note: '' }
 function detailDraftFor(item: BatchItem): DetailDraft {
@@ -161,7 +170,7 @@ function ExceptionResolver({ exception, item, categories, checked, onDelete, onR
   return <article className={className} onContextMenu={(event) => { const trigger = event.currentTarget.querySelector<HTMLInputElement>('.workbench-exception__check input'); if (!item || isItinerary || resolving || !trigger) return; event.preventDefault(); onOpenCategoryMenu(item, { x: event.clientX, y: event.clientY }, trigger) }}>{!isItinerary && item ? <label className="workbench-exception__check"><input aria-label={`选择发票：${item.original_filename}`} checked={checked} disabled={resolving} type="checkbox" onChange={() => onToggle(item.id)} /></label> : null}<button aria-label={`查看发票：${item?.original_filename ?? '已删除项目'}`} className="workbench-exception__target" disabled={!item} type="button" onClick={() => item && onSelectItem(item.id)} /><div className="workbench-exception__summary"><strong>{item?.original_filename ?? '已删除项目'}</strong><div className="workbench-exception__meta"><span title={isItinerary ? undefined : exception.reason}>{isItinerary ? '历史行程单，不参与报销合并' : exception.reason}</span>{exception.matched_keywords.length ? <small>命中：{exception.matched_keywords.join('、')}</small> : null}</div></div>{!isItinerary ? <div className="workbench-exception__actions" onClick={(event) => { if (event.target === event.currentTarget && item) onSelectItem(item.id) }}><label><span>确认分类</span><select aria-label={`处理异常 ${item?.original_filename ?? exception.id}`} disabled={resolving || options.length === 0} value={value} onChange={(event) => setValue(event.target.value)}><option value="">请选择</option>{options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>{itemTypeCandidates.length > 0 ? <label className="workbench-checkbox"><input checked={applyAsDefault} disabled={resolving} type="checkbox" onChange={(event) => setApplyAsDefault(event.target.checked)} />设为以后默认</label> : null}{applyAsDefault && itemTypeCandidates.length > 1 ? <label className="workbench-item-type-select"><span>开票项目</span><select aria-label="为以后默认选择开票项目" disabled={resolving} value={itemTypeKey} onChange={(event) => setItemTypeKey(event.target.value)}>{itemTypeCandidates.map((candidate) => <option key={candidate.key} value={candidate.key}>{candidate.key}（当前默认：{candidate.default_category}）</option>)}</select></label> : null}<Button disabled={resolving || !value || (applyAsDefault && !itemTypeKey)} onClick={() => onResolve(exception, { category: value, ...defaultInput })}>{resolving ? '正在处理…' : '解决异常'}</Button></div> : null}<IconButton className="workbench-exception__delete" disabled={!item || resolving || deleting} icon={<Trash2 aria-hidden="true" size={14} />} label={deleting ? `正在删除未处理项：${item?.original_filename ?? '已删除项目'}` : `删除未处理项：${item?.original_filename ?? '已删除项目'}`} onClick={() => item && onDelete(item)} /></article>
 }
 
-export function Workbench({ categories, activeBatchId = null, onActiveBatchChange = noop, onDirtyChange, onRefresh = noRefresh }: { categories: string[]; currentUserName?: string; activeBatchId?: string | null; onActiveBatchChange?: (batchId: string | null) => void; onDirtyChange?: (dirty: boolean) => void; onRefresh?: () => Promise<void> }) {
+export function Workbench({ categories, currentUserName = '', activeBatchId = null, onActiveBatchChange = noop, onDirtyChange, onRefresh = noRefresh }: { categories: string[]; currentUserName?: string; activeBatchId?: string | null; onActiveBatchChange?: (batchId: string | null) => void; onDirtyChange?: (dirty: boolean) => void; onRefresh?: () => Promise<void> }) {
   const [data, setData] = useState<BatchPayload | null>(null)
   const [batches, setBatches] = useState<BatchSummary[]>([])
   const [batchesLoading, setBatchesLoading] = useState(true)
@@ -185,6 +194,7 @@ export function Workbench({ categories, activeBatchId = null, onActiveBatchChang
   const [resolvingId, setResolvingId] = useState('')
   const [reordering, setReordering] = useState(false)
   const [downloading, setDownloading] = useState<'both' | null>(null)
+  const [copying, setCopying] = useState(false)
   const [batchAuthoritative, setBatchAuthoritative] = useState(false)
   const [authoritativeFetchFailed, setAuthoritativeFetchFailed] = useState(false)
   const [deletingBatchId, setDeletingBatchId] = useState('')
@@ -668,6 +678,16 @@ export function Workbench({ categories, activeBatchId = null, onActiveBatchChang
     catch (cause) { setError(errorMessage(cause, '导出文件失败')) }
     finally { setDownloading(null) }
   }
+  async function copyReimbursementInfo() {
+    if (!data || exportBlocked || copying) return
+    setCopying(true); setError('')
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error('当前浏览器不支持复制到剪贴板')
+      await navigator.clipboard.writeText(reimbursementCopyText(currentUserName, exportItems, categoryNames))
+      setUploadResult('已复制报销信息。')
+    } catch (cause) { setError(errorMessage(cause, '复制报销信息失败')) }
+    finally { setCopying(false) }
+  }
 
   const hasPendingWork = duplicateGroups.length > 0 || standaloneOpenExceptions.length > 0
   const pendingWorkCount = duplicateGroups.length + standaloneOpenExceptions.length
@@ -697,7 +717,7 @@ export function Workbench({ categories, activeBatchId = null, onActiveBatchChang
       <div className="workbench-overview__identity">{data || restoringBatch ? null : <span>新的报销批次</span>}<h2 id="workbench-title">{data ? batchLabel(data.batch) : restoringBatch ? '正在恢复报销批次' : '分批导入，统一自动归类'}</h2>{data || restoringBatch ? null : <p>第一批可以混合导入；完成后仍可继续补充招待费、餐饮费等文件。</p>}</div>
       <ol className="workbench-steps" aria-label="报销处理流程"><li><span>1</span><strong>添加一批文件</strong></li><li><span>2</span><strong>自动分类</strong></li><li><span>3</span><strong>核对并导出</strong></li></ol>
       <dl className="workbench-summary"><div><dt>发票总数</dt><dd>{exportItems.length} 张</dd></div><div><dt>金额合计</dt><dd>{formatAmount(totalAmount(exportItems))}</dd></div></dl>
-      <div className="workbench-export-actions"><Button aria-label="同时导出 Excel 和 PDF" disabled={exportBlocked} icon={<Download size={15} />} onClick={() => void downloadBoth()}>{downloading === 'both' ? '正在导出两个文件…' : '导出 Excel + PDF'}</Button>{reviewRequiredCount ? <button className="workbench-export-blocker" type="button" onClick={focusReview}><AlertTriangle aria-hidden="true" size={14} />{reviewRequiredCount} 项待处理，点击定位</button> : null}</div>
+      <div className="workbench-export-actions"><Button aria-label="同时导出 Excel 和 PDF" disabled={exportBlocked} icon={<Download size={15} />} onClick={() => void downloadBoth()}>{downloading === 'both' ? '正在导出两个文件…' : '导出 Excel + PDF'}</Button><Button aria-label="一键复制信息" disabled={exportBlocked || copying} icon={<Copy size={15} />} onClick={() => void copyReimbursementInfo()}>{copying ? '正在复制…' : '一键复制信息'}</Button>{reviewRequiredCount ? <button className="workbench-export-blocker" type="button" onClick={focusReview}><AlertTriangle aria-hidden="true" size={14} />{reviewRequiredCount} 项待处理，点击定位</button> : null}</div>
     </section>
     {error ? <ErrorState message={error} action={authoritativeFetchFailed && data ? <Button onClick={() => void refreshBatch(data.batch.id)}>重试加载</Button> : <Button onClick={() => setError('')}>关闭</Button>} /> : null}
     {uploadResult ? <p className="workbench-success" role="status">{uploadResult}</p> : null}

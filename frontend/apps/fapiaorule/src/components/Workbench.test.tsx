@@ -852,6 +852,29 @@ describe('Workbench', () => {
     expect(api.downloadBatchExport).toHaveBeenCalledTimes(2)
   })
 
+  it('copies the reimbursement user, total, and per-category details with readable line breaks', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal('navigator', { clipboard: { writeText } })
+    const travelItems: BatchItem[] = [
+      { ...autoItem, id: 'travel-1', classification_category: '差旅费', amount_cents: 7000, sort_order: 1 },
+      { ...autoItem, id: 'travel-2', classification_category: '差旅费', amount_cents: 5050, sort_order: 2 },
+    ]
+    renderLoaded({ batch, items: [autoItem, ...travelItems], exceptions: [] }, { categories: ['交通费', '差旅费', '招待费'], currentUserName: '张三' })
+    await uploadFile()
+
+    fireEvent.click(screen.getByRole('button', { name: '一键复制信息' }))
+
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith([
+      '报销人：张三',
+      '报销总金额：¥168.50',
+      '',
+      '分类明细：',
+      '交通费：¥48.00，共 1 张发票',
+      '差旅费：¥120.50，共 2 张发票',
+    ].join('\n')))
+    expect(screen.getByText('已复制报销信息。')).toBeInTheDocument()
+  })
+
   it('disables other batch mutations while an export download is in progress', async () => {
     const payload: { batch: Batch; items: BatchItem[]; exceptions: Exception[] } = { batch, items: [autoItem], exceptions: [] }
     let finishDownload!: (value: Blob) => void
