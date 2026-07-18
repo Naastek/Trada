@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { copyFile, mkdir, readFile, rename, writeFile } from 'node:fs/promises'
 import { dirname, extname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -347,12 +347,6 @@ function ensureSchema(db: DatabaseSync) {
       actor_display_name text not null,
       action text not null,
       detail_json text not null default '{}',
-      created_at text not null
-    );
-
-    create table if not exists seal_file_cleanup_queue (
-      path text primary key,
-      case_id text not null,
       created_at text not null
     );
 
@@ -1013,41 +1007,59 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
   }
 
   function quarantineStoredPaths(paths: string[], caseId: string) {
-    const quarantineDir = join(storageDir, '.deletion-quarantine')
-    const moved: Array<{ source: string; target: string }> = []
+    const quarantineRoot = join(storageDir, '.deletion-quarantine')
+    const quarantineDir = join(quarantineRoot, `${caseId}-${randomUUID()}`)
+    const moved = Array.from(new Set(paths))
+      .filter((source) => source && source.startsWith(storageDir) && existsSync(source))
+      .map((source, index) => ({ source, target: join(quarantineDir, String(index)) }))
+    if (moved.length === 0) {
+      return { purge() {}, restore() {} }
+    }
     mkdirSync(quarantineDir, { recursive: true })
+    writeFileSync(join(quarantineDir, 'manifest.json'), JSON.stringify({ caseId, moved }))
 
     try {
-      for (const [index, source] of Array.from(new Set(paths)).entries()) {
-        if (!source || !source.startsWith(storageDir) || !existsSync(source)) continue
-        const target = join(quarantineDir, `${caseId}-${randomUUID()}-${index}`)
-        renameSync(source, target)
-        moved.push({ source, target })
-      }
+      for (const item of moved) renameSync(item.source, item.target)
     } catch (error) {
-      for (const item of moved.reverse()) {
-        renameSync(item.target, item.source)
-      }
+      for (const item of [...moved].reverse()) if (existsSync(item.target)) renameSync(item.target, item.source)
+      rmSync(quarantineDir, { recursive: true, force: true })
       throw error
     }
 
     return {
-      targets: moved.map((item) => item.target),
+      purge() {
+        rmSync(quarantineDir, { recursive: true, force: true })
+      },
       restore() {
-        for (const item of [...moved].reverse()) renameSync(item.target, item.source)
+        for (const item of [...moved].reverse()) if (existsSync(item.target)) renameSync(item.target, item.source)
+        rmSync(quarantineDir, { recursive: true, force: true })
       },
     }
   }
 
-  function processPendingFileCleanup() {
-    const rows = db.prepare('select path from seal_file_cleanup_queue order by created_at asc').all() as Array<{ path: string }>
-    const removeQueueEntry = db.prepare('delete from seal_file_cleanup_queue where path = ?')
-    for (const row of rows) {
+  function processDeletionQuarantine() {
+    const quarantineRoot = join(storageDir, '.deletion-quarantine')
+    if (!existsSync(quarantineRoot)) return
+    for (const entry of readdirSync(quarantineRoot, { withFileTypes: true })) {
+      if (!entry.isDirectory()) continue
+      const quarantineDir = join(quarantineRoot, entry.name)
       try {
-        removeStoredPath(row.path)
-        removeQueueEntry.run(row.path)
+        const manifest = JSON.parse(readFileSync(join(quarantineDir, 'manifest.json'), 'utf8')) as {
+          caseId?: string
+          moved?: Array<{ source?: string; target?: string }>
+        }
+        const moved = Array.isArray(manifest.moved) ? manifest.moved : []
+        if (!manifest.caseId || moved.length === 0) continue
+        if (getCase(manifest.caseId)) {
+          for (const item of [...moved].reverse()) {
+            if (!item.source?.startsWith(storageDir) || !item.target?.startsWith(quarantineDir) || !existsSync(item.target)) continue
+            mkdirSync(dirname(item.source), { recursive: true })
+            renameSync(item.target, item.source)
+          }
+        }
+        rmSync(quarantineDir, { recursive: true, force: true })
       } catch {
-        // Keep the queue entry so the next repository startup can retry cleanup.
+        // Keep the manifest directory so the next repository startup can retry.
       }
     }
   }
@@ -1171,7 +1183,7 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
     return { assetVersions, layers: normalizedLayers }
   }
 
-  processPendingFileCleanup()
+  processDeletionQuarantine()
 
   const repositoryApi: Repository = {
     close() {
@@ -1349,17 +1361,17 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
           status: record.status,
           title: record.title,
         })
-        const queueCleanup = db.prepare(
-          'insert or ignore into seal_file_cleanup_queue(path, case_id, created_at) values(?, ?, ?)',
-        )
-        for (const path of quarantined.targets) queueCleanup.run(path, record.id, nowIso())
         db.exec('commit')
       } catch (error) {
         if (transactionStarted) db.exec('rollback')
         quarantined.restore()
         throw error
       }
-      processPendingFileCleanup()
+      try {
+        quarantined.purge()
+      } catch {
+        // The manifest remains on disk and startup cleanup will retry.
+      }
 
       return { deletedCaseId: record.id }
     },

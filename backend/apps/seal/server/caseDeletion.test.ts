@@ -120,29 +120,21 @@ describe('Seal case deletion', () => {
     expect(repository.getCase(archivedId)?.status).toBe('archived')
   })
 
-  it('retries persisted deletion-quarantine cleanup when the repository restarts', async () => {
+  it('cleans a persisted deletion quarantine when the repository restarts', async () => {
     const sqlitePath = join(runtimeDir, 'seal.sqlite')
-    const queuedPath = repository.storagePath('.deletion-quarantine', 'retry-target')
-    await mkdir(queuedPath, { recursive: true })
-    const queueDb = new DatabaseSync(sqlitePath)
-    queueDb.prepare(
-      'insert into seal_file_cleanup_queue(path, case_id, created_at) values(?, ?, ?)',
-    ).run(queuedPath, 'deleted-case', '2026-07-18T00:00:00.000Z')
-    queueDb.close()
+    const quarantineDir = repository.storagePath('.deletion-quarantine', 'deleted-case-retry')
+    const quarantinedFile = join(quarantineDir, '0')
+    const originalPath = repository.storagePath('source', 'deleted-case.pdf')
+    await mkdir(quarantineDir, { recursive: true })
+    await writeFile(quarantinedFile, 'pending cleanup')
+    await writeFile(join(quarantineDir, 'manifest.json'), JSON.stringify({
+      caseId: 'deleted-case',
+      moved: [{ source: originalPath, target: quarantinedFile }],
+    }))
 
     repository.close()
     repository = createRepository({ sqlitePath, storageDir: join(runtimeDir, 'files') })
-    await expect(access(queuedPath)).resolves.toBeUndefined()
-
-    repository.close()
-    await rm(queuedPath, { recursive: true })
-    await writeFile(queuedPath, 'pending cleanup')
-    repository = createRepository({ sqlitePath, storageDir: join(runtimeDir, 'files') })
-    await expect(access(queuedPath)).rejects.toMatchObject({ code: 'ENOENT' })
-
-    const verifyDb = new DatabaseSync(sqlitePath)
-    expect(verifyDb.prepare('select count(*) as count from seal_file_cleanup_queue').get()).toEqual({ count: 0 })
-    verifyDb.close()
+    await expect(access(quarantineDir)).rejects.toMatchObject({ code: 'ENOENT' })
   })
 
   it('restores quarantined files when the deletion transaction cannot start', async () => {
