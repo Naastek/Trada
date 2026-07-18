@@ -131,6 +131,68 @@ describe('Feishu approval importer', () => {
     }))
   })
 
+  it('matches Feishu display text when mappings use approval option ids', async () => {
+    const folder = repository.createAssetFolder({ name: '广荟（广州）食品有限公司' }, admin)
+    const stamp = await repository.createAsset({
+      buffer: pngBytes,
+      originalName: 'contract-stamp.png',
+      mimeType: 'image/png',
+      kind: 'stamp',
+      name: '合同专用章',
+      folderId: folder.id,
+    }, admin)
+    store.upsertIdentityLink({ connectionId: 'tenant-a', feishuUserId: 'u-1', authUserId: 'operator-1' }, admin)
+    const pdf = await PDFDocument.create()
+    pdf.addPage([595, 842])
+    const pdfBytes = Buffer.from(await pdf.save())
+    const connection: FeishuConnectionConfig = {
+      id: 'tenant-a',
+      name: '租户 A',
+      appId: 'cli-test',
+      appSecret: 'a-strong-test-app-secret-value',
+      verificationToken: 'a-strong-test-verification-token',
+      approvalCode: 'approval-1',
+      oauthRedirectUrl: 'https://seal.test/callback',
+      fields: { company: 'company', stampTypes: 'stamps', reason: 'reason', attachments: 'files', title: 'title' },
+      companyOptions: {
+        'company-option-id': { companyName: '广荟（广州）食品有限公司', folderId: folder.id },
+      },
+      stampMappings: {
+        'company-option-id': {
+          'stamp-option-id': { assetId: stamp.assetId, stampName: '合同专用章' },
+        },
+      },
+    }
+    const api: FeishuApiClient = {
+      subscribeApproval: vi.fn(),
+      getApprovalInstance: vi.fn(async () => ({
+        approval_code: 'approval-1',
+        instance_code: 'instance-display-text',
+        user_id: 'u-1',
+        status: 'APPROVED',
+        form: JSON.stringify([
+          { id: 'company', value: '广荟（广州）食品有限公司' },
+          { id: 'stamps', value: ['合同专用章'] },
+          { id: 'reason', value: '合同测试' },
+          { id: 'title', value: '测试合同' },
+          { id: 'files', value: [{ name: '合同.pdf', url: 'https://open.feishu.cn/file' }] },
+        ]),
+      })),
+      downloadAttachment: vi.fn(async () => ({ buffer: pdfBytes, originalName: '合同.pdf', mimeType: 'application/pdf' })),
+      exchangeOauthCode: vi.fn(),
+      getUserInfo: vi.fn(),
+    }
+    const importer = new FeishuApprovalImporter(repository, store, [connection], api, async (buffer) => buffer, async (buffer) => buffer)
+
+    const result = await importer.importInstance(connection, 'instance-display-text')
+
+    expect(result.cases[0]).toEqual(expect.objectContaining({
+      companyName: '广荟（广州）食品有限公司',
+      companyFolderId: folder.id,
+      allowedStampAssetIds: [stamp.assetId],
+    }))
+  })
+
   it('rejects event callbacks with the wrong verification token', () => {
     const connection = {
       id: 'tenant-a', name: '租户 A', appId: 'cli-test', appSecret: 'secret', verificationToken: 'correct-token',

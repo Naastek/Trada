@@ -243,6 +243,19 @@ function optionIds(value: unknown): string[] {
   return []
 }
 
+function namedMapping<T>(
+  mappings: Record<string, T>,
+  option: string,
+  displayName: (mapping: T) => unknown,
+): { optionId: string; mapping: T } | undefined {
+  const direct = mappings[option]
+  if (direct) return { optionId: option, mapping: direct }
+  const matches = Object.entries(mappings).filter(([, mapping]) => textValue(displayName(mapping)) === option)
+  if (matches.length !== 1) return undefined
+  const [optionId, mapping] = matches[0]
+  return { optionId, mapping }
+}
+
 function textValue(value: unknown): string {
   if (typeof value === 'string') return value.trim()
   if (Array.isArray(value)) return value.map(textValue).filter(Boolean).join('、')
@@ -555,13 +568,15 @@ export class FeishuApprovalImporter {
     const widgets = formWidgets(instance)
     const companyOptionIds = optionIds(widgetValue(widgets, connection.fields.company))
     if (companyOptionIds.length !== 1) throw new HttpError(409, '每个飞书用印审批必须且只能选择一个公司主体')
-    const companyOption = companyOptionIds[0]
-    const company = connection.companyOptions[companyOption]
-    if (!company) throw new HttpError(409, '飞书审批中的公司主体尚未配置映射')
+    const resolvedCompany = namedMapping(connection.companyOptions, companyOptionIds[0], (mapping) => mapping.companyName)
+    if (!resolvedCompany) throw new HttpError(409, '飞书审批中的公司主体尚未配置映射')
+    const { optionId: companyOption, mapping: company } = resolvedCompany
     const stampOptionIds = optionIds(widgetValue(widgets, connection.fields.stampTypes))
     const companyStampMappings = connection.stampMappings?.[companyOption]
     const allowedStampAssetIds = stampOptionIds
-      .map((id) => connection.stampMappings ? companyStampMappings?.[id]?.assetId : connection.stampOptions?.[id]?.assetId)
+      .map((id) => connection.stampMappings
+        ? namedMapping(companyStampMappings ?? {}, id, (mapping) => mapping.stampName)?.mapping.assetId
+        : namedMapping(connection.stampOptions ?? {}, id, (mapping) => mapping.stampName)?.mapping.assetId)
       .filter((id): id is string => Boolean(id))
     if (allowedStampAssetIds.length !== stampOptionIds.length || allowedStampAssetIds.length === 0) {
       throw new HttpError(409, '飞书审批中的印章类型尚未完整配置映射')
