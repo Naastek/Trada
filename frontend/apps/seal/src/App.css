@@ -116,6 +116,28 @@ button {
   text-align: left;
 }
 
+.nav-item:disabled,
+.mobile-menu__item:disabled {
+  cursor: not-allowed;
+  opacity: 0.48;
+}
+
+.nav-item:disabled:hover,
+.nav-item:disabled:focus-visible {
+  background: transparent;
+  color: color-mix(in srgb, var(--color-sidebar-text) 78%, transparent);
+}
+
+.feishu-save-success-modal {
+  width: min(360px, calc(100vw - 32px));
+}
+
+.feishu-save-success-modal > p {
+  margin: 0;
+  color: var(--color-text-secondary);
+  line-height: 1.6;
+}
+
 .app-shell--sidebar-collapsed .brand-block,
 .app-shell--sidebar-collapsed .nav-item__label,
 .app-shell--sidebar-collapsed .sidebar-footer div {

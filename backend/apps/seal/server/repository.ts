@@ -933,7 +933,11 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
   }
 
   function canAccessCase(record: SealCaseRecord, actor: SealActor, action: SealCaseAction) {
-    return ((hasGlobalCaseReadAccess(actor) || (record.status === 'archived' && record.source === 'manual')) && (action === 'read' || action === 'download')) ||
+    if (record.status === 'archived') {
+      return hasGlobalCaseReadAccess(actor) && (action === 'read' || action === 'download')
+    }
+
+    return (hasGlobalCaseReadAccess(actor) && (action === 'read' || action === 'download')) ||
       record.operatorAuthUserId === actor.authUserId ||
       hasExplicitCaseGrant(record.id, actor, action)
   }

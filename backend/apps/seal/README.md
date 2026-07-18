@@ -73,7 +73,9 @@ secret input blank preserves its current value.
 The production entry point disables manual case creation. Only the current
 user's non-archived Feishu tasks appear in 收件箱 and may enter the workbench.
 Existing manual records and completed records remain read-only in Archive 归档;
-they are not migrated or deleted.
+they are not migrated or deleted. Archive 归档, public stamp-library maintenance,
+and Feishu administration are restricted to the Seal-local `admin` role; granting
+an individual page or management permission does not bypass that role boundary.
 
 Do not commit production env values, uploaded contracts, approval screenshots, archive PDFs, or local SQLite data.
 

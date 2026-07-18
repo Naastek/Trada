@@ -121,6 +121,7 @@ const SEAL_NAV_ITEMS: Array<{ view: ViewKey; label: string; icon: typeof FileSig
   { view: 'assets', label: '印章库', icon: Stamp, permissionKey: 'page.assets' },
   { view: 'feishu', label: '飞书集成', icon: Link2, permissionKey: 'page.feishu.manage' },
 ]
+const ADMIN_ONLY_VIEWS = new Set<ViewKey>(['archive', 'assets', 'feishu'])
 const DEFAULT_PAGE_SIZE: PageSizeMillimeters = { widthMm: 210, heightMm: 297 }
 const ALL_STAMP_FOLDER_ID = 'all-stamps'
 const UNFILED_STAMP_FOLDER_ID = 'unfiled-stamps'
@@ -450,6 +451,7 @@ export default function App() {
   const [feishuConnectionForm, setFeishuConnectionForm] = useState<FeishuConnectionForm>(EMPTY_FEISHU_CONNECTION_FORM)
   const [creatingFeishuConnection, setCreatingFeishuConnection] = useState(false)
   const [feishuConfigModalOpen, setFeishuConfigModalOpen] = useState(false)
+  const [feishuSaveSuccess, setFeishuSaveSuccess] = useState('')
   const [activeView, setActiveView] = useState<ViewKey>('workbench')
   const [activeCaseId, setActiveCaseId] = useState('')
   const [assetDialog, setAssetDialog] = useState<'folder' | 'stamp' | ''>('')
@@ -602,13 +604,19 @@ export default function App() {
   const filteredDraftCases = inboxCases.filter(recordMatchesQuery)
   const filteredArchivedCases = archivedCases.filter(recordMatchesQuery)
   const visibleNavItems = useMemo(() => {
-    const permitted = bootstrap
-      ? SEAL_NAV_ITEMS.filter((item) => hasSealPermission(bootstrap.currentUser, item.permissionKey))
+    const visible = bootstrap
+      ? SEAL_NAV_ITEMS.filter((item) => ADMIN_ONLY_VIEWS.has(item.view) || hasSealPermission(bootstrap.currentUser, item.permissionKey))
       : SEAL_NAV_ITEMS
-    if (manualCaseCreationEnabled) return permitted
+    if (manualCaseCreationEnabled) return visible
     const inboxWorkflowOrder: ViewKey[] = ['drafts', 'assets', 'feishu', 'archive']
-    return inboxWorkflowOrder.flatMap((view) => permitted.filter((item) => item.view === view))
+    return inboxWorkflowOrder.flatMap((view) => visible.filter((item) => item.view === view))
   }, [bootstrap, manualCaseCreationEnabled])
+  const canOpenView = useCallback((view: ViewKey) => {
+    if (!bootstrap) return false
+    if (ADMIN_ONLY_VIEWS.has(view) && bootstrap.currentUser.role !== 'admin') return false
+    const permissionKey = SEAL_NAV_ITEMS.find((item) => item.view === view)?.permissionKey
+    return permissionKey ? hasSealPermission(bootstrap.currentUser, permissionKey) : false
+  }, [bootstrap])
   const canCreateCases = bootstrap
     ? bootstrap.manualCaseCreationEnabled !== false && hasSealPermission(bootstrap.currentUser, 'page.workbench') && hasSealPermission(bootstrap.currentUser, 'case.create')
     : false
@@ -702,10 +710,10 @@ export default function App() {
   useEffect(() => {
     if (!bootstrap) return
     if (!manualCaseCreationEnabled && activeView === 'workbench' && activeCase) return
-    if (visibleNavItems.some((item) => item.view === activeView)) return
+    if (visibleNavItems.some((item) => item.view === activeView && canOpenView(item.view))) return
 
-    setActiveView(visibleNavItems[0]?.view ?? 'archive')
-  }, [activeCase, activeView, bootstrap, manualCaseCreationEnabled, visibleNavItems])
+    setActiveView(visibleNavItems.find((item) => canOpenView(item.view))?.view ?? 'drafts')
+  }, [activeCase, activeView, bootstrap, canOpenView, manualCaseCreationEnabled, visibleNavItems])
 
   useEffect(() => {
     localDraftFilesRef.current = localDraftFiles
@@ -885,6 +893,7 @@ export default function App() {
 
   function requestLeave(intent: LeaveIntent) {
     if (intent.type === 'view' && intent.view === activeView) return
+    if (intent.type === 'view' && !canOpenView(intent.view)) return
     if (activeView === 'feishu' && (feishuConnectionDirty || feishuMappingDirty)) {
       void confirm({
         title: '放弃未保存的飞书配置',
@@ -1202,6 +1211,7 @@ export default function App() {
         ...current,
         connections: current.connections.map((connection) => connection.id === response.connection.id ? response.connection : connection),
       } : current)
+      setFeishuSaveSuccess('飞书审批字段及印章映射已保存。')
     } catch (saveError) {
       setError(saveError instanceof Error ? saveError.message : '飞书流程映射保存失败')
     } finally {
@@ -1253,6 +1263,7 @@ export default function App() {
         verificationToken: '',
       }))
       await loadBootstrap()
+      setFeishuSaveSuccess('飞书连接已验证并保存。')
     } catch (saveError) {
       setError(saveError instanceof Error ? saveError.message : '飞书连接验证或保存失败')
     } finally {
@@ -1307,6 +1318,7 @@ export default function App() {
         )), response.link],
       } : current)
       setFeishuIdentityForm((current) => ({ ...current, feishuUserId: '', feishuUserName: '' }))
+      setFeishuSaveSuccess('飞书用户匹配已保存。')
     } catch (saveError) {
       setError(saveError instanceof Error ? saveError.message : '飞书用户匹配保存失败')
     } finally {
@@ -1722,11 +1734,14 @@ export default function App() {
   const canManageAssetFolders = hasSealPermission(bootstrap.currentUser, 'asset.folder.manage')
   const canMaintainStampLibrary = canManageStampAssets || canManageAssetFolders
   const feishuOnly = bootstrap.manualCaseCreationEnabled === false
+  const activeViewAccessible = canOpenView(activeView)
   const navigationLabel = (view: ViewKey, label: string) => feishuOnly
     ? view === 'drafts' ? '收件箱' : view === 'archive' ? 'Archive 归档' : label
     : label
   const activeViewTitle =
-    activeView === 'workbench'
+    !activeViewAccessible
+      ? '权限受限'
+      : activeView === 'workbench'
       ? '工作台'
       : activeView === 'drafts'
         ? feishuOnly ? '收件箱' : '草稿箱'
@@ -1744,17 +1759,22 @@ export default function App() {
       appSwitchOptions={APP_SWITCH_OPTIONS}
       nav={
         <nav className="nav-list sidebar-main-nav" aria-label="Seal 导航">
-          {visibleNavItems.map(({ view, label, icon: Icon }) => (
+          {visibleNavItems.map(({ view, label, icon: Icon }) => {
+            const allowed = canOpenView(view)
+            return (
             <button
               className={activeView === view ? 'nav-item active' : 'nav-item'}
+              disabled={!allowed}
               key={view}
+              title={allowed ? undefined : ADMIN_ONLY_VIEWS.has(view) ? '仅 Seal 管理员可进入' : '当前账号无进入权限'}
               type="button"
               onClick={() => requestLeave({ type: 'view', view })}
             >
               <Icon size={16} />
               <span className="nav-item__label">{navigationLabel(view, label)}</span>
             </button>
-          ))}
+            )
+          })}
         </nav>
       }
       footer={
@@ -1769,22 +1789,27 @@ export default function App() {
       mobile={{
         menuOpen: mobileMenuOpen,
         onToggleMenu: () => setMobileMenuOpen((value) => !value),
-        subtitle: navigationLabel(activeView, viewLabel(activeView)),
+        subtitle: activeViewAccessible ? navigationLabel(activeView, viewLabel(activeView)) : '权限受限',
         navLabel: '手机导航',
         menu: (
           <>
-            {visibleNavItems.map(({ view, label, icon: Icon }) => (
+            {visibleNavItems.map(({ view, label, icon: Icon }) => {
+              const allowed = canOpenView(view)
+              return (
               <button
                 aria-current={activeView === view ? 'page' : undefined}
                 className={activeView === view ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'}
+                disabled={!allowed}
                 key={view}
                 onClick={() => handleMobileNavigate(view)}
+                title={allowed ? undefined : ADMIN_ONLY_VIEWS.has(view) ? '仅 Seal 管理员可进入' : '当前账号无进入权限'}
                 type="button"
               >
                 <Icon aria-hidden="true" size={16} />
                 <span>{navigationLabel(view, label)}</span>
               </button>
-            ))}
+              )
+            })}
             {APP_SWITCH_OPTIONS.map((option) => (
               <a
                 aria-current={option.current ? 'page' : undefined}
@@ -1832,7 +1857,7 @@ export default function App() {
     >
         <Page
           title={activeViewTitle}
-          action={activeView === 'feishu' ? (
+          action={!activeViewAccessible ? null : activeView === 'feishu' ? (
             <Button disabled={isSaving} icon={<Plus size={15} />} variant="primary" onClick={() => void startNewFeishuConnection()}>新建连接</Button>
           ) : activeView === 'assets' ? (
             <>
@@ -1862,7 +1887,11 @@ export default function App() {
           ) : undefined}
         >
           {error ? <p className="error-banner">{error}</p> : null}
-          {activeView === 'workbench' ? (
+          {!activeViewAccessible ? (
+            <EmptyState title="暂无可进入的页面" message="飞书集成、印章库和 Archive 归档仅 Seal 管理员可以进入。" />
+          ) : null}
+
+          {activeView === 'workbench' && activeViewAccessible ? (
           <section aria-label="Seal 工作台" className="seal-workbench">
             <section className="pdf-panel panel" aria-label="PDF 预览用印">
               <div className="panel-heading">
@@ -2068,7 +2097,7 @@ export default function App() {
           </section>
         ) : null}
 
-        {activeView === 'drafts' ? (
+        {activeView === 'drafts' && activeViewAccessible ? (
           <section className="archive-view" aria-label={feishuOnly ? '收件箱' : '草稿箱'}>
             <Panel title={feishuOnly ? '待办用印任务' : '草稿列表'}>
               <div className="archive-toolbar archive-toolbar--split">
@@ -2123,7 +2152,7 @@ export default function App() {
           </section>
         ) : null}
 
-        {activeView === 'archive' ? (
+        {activeView === 'archive' && activeViewAccessible ? (
           <section className="archive-view" aria-label={feishuOnly ? 'Archive 归档' : '用印记录'}>
             <Panel title={feishuOnly ? 'Archive 归档列表' : '归档列表'}>
               <div className="archive-toolbar">
@@ -2199,7 +2228,7 @@ export default function App() {
           </section>
         ) : null}
 
-        {activeView === 'feishu' ? (
+        {activeView === 'feishu' && activeViewAccessible ? (
           <section className="feishu-admin-view" aria-label="飞书集成配置">
             {!feishuAdmin ? (
               <LoadingState message="正在加载飞书集成配置..." />
@@ -2395,7 +2424,7 @@ export default function App() {
           </section>
         ) : null}
 
-        {activeView === 'assets' ? (
+        {activeView === 'assets' && activeViewAccessible ? (
           <section className="assets-view">
             {(bootstrap.feishuConnections?.length ?? 0) > 0 ? (
               <section className="asset-list-panel" aria-label="飞书账号绑定">
@@ -2701,6 +2730,18 @@ export default function App() {
             </Modal>
           </section>
         ) : null}
+        <Modal
+          className="feishu-save-success-modal"
+          open={Boolean(feishuSaveSuccess)}
+          title="保存成功"
+          titleIcon={<CheckCircle2 aria-hidden="true" size={18} />}
+          onClose={() => setFeishuSaveSuccess('')}
+        >
+          <p>{feishuSaveSuccess}</p>
+          <ModalActions align="end">
+            <Button variant="primary" onClick={() => setFeishuSaveSuccess('')}>知道了</Button>
+          </ModalActions>
+        </Modal>
         <Modal
           className="draft-leave-dialog"
           hideCloseButton

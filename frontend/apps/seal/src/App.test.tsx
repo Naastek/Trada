@@ -1364,7 +1364,7 @@ describe('Seal workspace', () => {
     expect(within(screen.getByLabelText('合同章 A 素材卡片')).getByText(/启用/)).toBeInTheDocument()
   })
 
-  it('blocks public stamp upload controls for non-admin users', async () => {
+  it('shows admin-only pages to non-admin users but prevents entering them', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async () =>
@@ -1382,13 +1382,12 @@ describe('Seal workspace', () => {
     render(<App />)
 
     await screen.findByRole('heading', { name: '工作台' })
-    fireEvent.click(screen.getByRole('button', { name: '印章库' }))
-
-    expect(await screen.findByText('公共印章和印章文件夹只能由管理员添加、编辑和删除。')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '新增印章' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: '新增文件夹' })).toBeDisabled()
-    expect(screen.queryByRole('button', { name: '编辑 合同专用章' })).not.toBeInTheDocument()
-    expect(screen.getByText('仅管理员可管理')).toBeInTheDocument()
+    const navigation = screen.getByRole('navigation', { name: 'Seal 导航' })
+    expect(within(navigation).getByRole('button', { name: '用印记录' })).toBeDisabled()
+    expect(within(navigation).getByRole('button', { name: '印章库' })).toBeDisabled()
+    expect(within(navigation).getByRole('button', { name: '飞书集成' })).toBeDisabled()
+    fireEvent.click(within(navigation).getByRole('button', { name: '印章库' }))
+    expect(screen.getByRole('heading', { name: '工作台' })).toBeInTheDocument()
   })
 
   it('lets Seal admins manage public stamps without requiring platform admin status', async () => {
@@ -1416,7 +1415,7 @@ describe('Seal workspace', () => {
     expect(await screen.findByRole('button', { name: '编辑 合同专用章' })).toBeInTheDocument()
   })
 
-  it('only shows Seal pages granted by effective page permissions', async () => {
+  it('keeps admin-only pages visible but disabled when a viewer lacks access', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async () =>
@@ -1433,10 +1432,13 @@ describe('Seal workspace', () => {
     )
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '正式用印归档' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '用印记录' })).toBeInTheDocument()
+    await screen.findByRole('navigation', { name: 'Seal 导航' })
+    expect(screen.getByRole('heading', { name: '权限受限' })).toBeInTheDocument()
+    expect(screen.getByText('暂无可进入的页面')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '用印记录' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '印章库' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '飞书集成' })).toBeDisabled()
     expect(screen.queryByRole('button', { name: '工作台' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '印章库' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '新建用印' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /正式提交并归档/ })).not.toBeInTheDocument()
   })
@@ -1511,6 +1513,8 @@ describe('Seal workspace', () => {
     fireEvent.change(screen.getByLabelText('飞书用户名称'), { target: { value: '新飞书用户' } })
     fireEvent.click(screen.getByRole('button', { name: '保存用户匹配' }))
     expect(await screen.findByText('新飞书用户')).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: '保存成功' })).toHaveTextContent('飞书用户匹配已保存。')
+    fireEvent.click(screen.getByRole('button', { name: '知道了' }))
 
     fireEvent.change(screen.getByLabelText('附件控件 ID'), { target: { value: 'new-files-widget' } })
     const saveMappingButton = screen.getByRole('button', { name: '保存字段及印章映射' })
@@ -1519,6 +1523,8 @@ describe('Seal workspace', () => {
       '/trada/seal/api/feishu/admin/connections/tenant-a/mapping',
       expect.objectContaining({ method: 'PUT', body: expect.stringContaining('new-files-widget') }),
     ))
+    expect(await screen.findByRole('dialog', { name: '保存成功' })).toHaveTextContent('飞书审批字段及印章映射已保存。')
+    fireEvent.click(screen.getByRole('button', { name: '知道了' }))
     await waitFor(() => expect(saveMappingButton).toBeEnabled())
 
     fireEvent.change(screen.getByLabelText('App ID'), { target: { value: 'cli-unsaved' } })
@@ -1578,6 +1584,7 @@ describe('Seal workspace', () => {
         body: expect.stringContaining('app-secret-b'),
       }),
     ))
+    expect(await screen.findByRole('dialog', { name: '保存成功' })).toHaveTextContent('飞书连接已验证并保存。')
     expect(await screen.findByLabelText('公司主体控件 ID')).toBeInTheDocument()
     expect(screen.getByLabelText('附件控件 ID')).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '5. 飞书用户 ID × Trada 用户' })).toBeInTheDocument()

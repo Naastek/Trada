@@ -248,6 +248,10 @@ describe('Seal API', () => {
       expect(createdConnection.body.connection).not.toHaveProperty('appSecret')
 
       repository.provisionPlatformUserProfile('auth-user-2', { username: 'other', displayName: 'Other' })
+      repository.setPermissionOverrides('auth-user-2', {
+        actor: { authUserId: 'auth-user-1', username: 'operator', displayName: 'Operator' },
+        overrides: [{ key: 'page.feishu.manage', effect: 'allow' }],
+      })
       const operatorApp = createApp(repository, {
         authOverride: { authUserId: 'auth-user-2', username: 'other', displayName: 'Other' },
         feishuImporter: importer,
@@ -672,7 +676,7 @@ describe('Seal API', () => {
       })
       .expect(200)
     await owner.post(`/api/cases/${caseId}/finalize`).send().expect(200)
-    await other.get(`/api/cases/${caseId}/sealed-pdf`).expect(200)
+    await other.get(`/api/cases/${caseId}/sealed-pdf`).expect(403, { message: '仅 Seal 管理员可操作此功能' })
   })
 
   it('allows a Seal-local admin to see cases owned by another user', async () => {
@@ -716,7 +720,7 @@ describe('Seal API', () => {
       .expect(403, { message: '无权访问该用印记录' })
   })
 
-  it('shows archived records to other Seal readers without exposing drafts or cross-user writes', async () => {
+  it('keeps archived records and downloads restricted to Seal admins', async () => {
     repository.provisionPlatformUserProfile('auth-user-2', {
       username: 'reader',
       displayName: 'Reader',
@@ -769,9 +773,10 @@ describe('Seal API', () => {
     await owner.post(`/api/cases/${archived.body.case.id}/finalize`).send().expect(200)
 
     const listed = await reader.get('/api/cases').expect(200)
-    expect(listed.body.cases.map((record: { id: string }) => record.id)).toEqual([archived.body.case.id])
+    expect(listed.body.cases).toEqual([])
     const bootstrap = await reader.get('/api/bootstrap').expect(200)
-    expect(bootstrap.body.cases.map((record: { id: string }) => record.id)).toEqual([archived.body.case.id])
+    expect(bootstrap.body.cases).toEqual([])
+    await reader.get(`/api/cases/${archived.body.case.id}/sealed-pdf`).expect(403, { message: '仅 Seal 管理员可操作此功能' })
 
     await reader
       .patch(`/api/cases/${draft.body.case.id}`)
@@ -929,17 +934,24 @@ describe('Seal API', () => {
   })
 
   it('lets admins organize public stamps into folders and permanently delete a stamp', async () => {
+    repository.setPermissionOverrides('auth-user-1', {
+      actor: { authUserId: 'auth-admin' },
+      overrides: [
+        { key: 'asset.folder.manage', effect: 'allow' },
+        { key: 'asset.stamp.manage', effect: 'allow' },
+      ],
+    })
     const nonAdminApp = createApp(repository, {
       authOverride: { authUserId: 'auth-user-1', username: 'operator', displayName: 'Operator' },
     })
     await request(nonAdminApp)
       .post('/api/asset-folders')
       .send({ name: '普通用户公司' })
-      .expect(403, { message: '仅管理员可维护印章文件夹' })
+      .expect(403, { message: '仅 Seal 管理员可操作此功能' })
     await request(nonAdminApp)
       .patch('/api/asset-folders/folder-any')
       .send({ name: '普通用户改名' })
-      .expect(403, { message: '仅管理员可维护印章文件夹' })
+      .expect(403, { message: '仅 Seal 管理员可操作此功能' })
     await request(nonAdminApp)
       .post('/api/assets')
       .field('kind', 'stamp')
@@ -948,7 +960,7 @@ describe('Seal API', () => {
         contentType: 'image/png',
         filename: 'stamp.png',
       })
-      .expect(403, { message: '仅管理员可维护公共印章' })
+      .expect(403, { message: '仅 Seal 管理员可操作此功能' })
 
     repository.provisionPlatformUserProfile('auth-admin', {
       username: 'admin',

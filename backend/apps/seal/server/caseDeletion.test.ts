@@ -115,7 +115,7 @@ describe('Seal case deletion', () => {
       .expect(200)
     await agent.post(`/api/cases/${archivedId}/finalize`).send().expect(200)
 
-    await agent.delete(`/api/cases/${archivedId}`).expect(409, { message: '正式归档记录不能删除' })
+    await agent.delete(`/api/cases/${archivedId}`).expect(403, { message: '无权访问该用印记录' })
     expect(repository.getCase(archivedId)?.status).toBe('archived')
   })
 })

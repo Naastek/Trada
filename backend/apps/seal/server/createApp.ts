@@ -181,6 +181,15 @@ function actorWithAnyPermission(request: express.Request, repository: Repository
   return actor
 }
 
+function actorWithAdminRole(request: express.Request, repository: Repository) {
+  const actor = requireActor(request as AuthenticatedRequest)
+  if (repository.getProfileByAuthUserId(actor.authUserId)?.role !== 'admin') {
+    throw new HttpError(403, '仅 Seal 管理员可操作此功能')
+  }
+
+  return actor
+}
+
 function assetImageEtag(asset: SealAssetVersion) {
   return `"seal-asset-${asset.id}-${asset.imageHash}"`
 }
@@ -336,11 +345,14 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
 
   app.get('/api/bootstrap', (request, response) => {
     const actor = actorWithAnyPermission(request, repository, ['page.workbench', 'page.drafts', 'page.archive', 'page.assets', 'page.feishu.manage'])
+    const actorIsAdmin = repository.getProfileByAuthUserId(actor.authUserId)?.role === 'admin'
     response.json({
       currentUser: actor,
       assetFolders: repository.hasPermission(actor, 'asset.read') ? repository.listAssetFolders(actor) : [],
       assets: repository.hasPermission(actor, 'asset.read') ? repository.listAssets(actor).map(publicAsset) : [],
-      cases: repository.hasPermission(actor, 'case.read') ? repository.listCases({}, actor) : [],
+      cases: repository.hasPermission(actor, 'case.read')
+        ? repository.listCases({}, actor).filter((record) => actorIsAdmin || record.status !== 'archived')
+        : [],
       feishuConnections: options.feishuImporter?.publicConnections() ?? [],
       feishuIdentityLinks: options.feishuImporter ? options.feishuImporter.listIdentityLinks(actor) : [],
       manualCaseCreationEnabled: options.allowManualCases !== false,
@@ -354,7 +366,8 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   })
 
   app.put('/api/feishu/identity-links', (request, response) => {
-    const actor = actorWithPermission(request, repository, 'page.feishu.manage')
+    const actor = actorWithAdminRole(request, repository)
+    repository.requirePermission(actor, 'page.feishu.manage')
     if (!options.feishuImporter) throw new HttpError(404, '飞书集成未配置')
     const body = isPlainObject(request.body) ? request.body : {}
     response.json({
@@ -368,13 +381,15 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   })
 
   app.delete('/api/feishu/identity-links/:id', (request, response) => {
-    const actor = actorWithPermission(request, repository, 'page.feishu.manage')
+    const actor = actorWithAdminRole(request, repository)
+    repository.requirePermission(actor, 'page.feishu.manage')
     if (!options.feishuImporter) throw new HttpError(404, '飞书集成未配置')
     response.json(options.feishuImporter.deleteIdentityLink(stringParam(request, 'id'), actor))
   })
 
   app.get('/api/feishu/admin/configuration', (request, response) => {
-    const actor = actorWithPermission(request, repository, 'page.feishu.manage')
+    const actor = actorWithAdminRole(request, repository)
+    repository.requirePermission(actor, 'page.feishu.manage')
     if (!options.feishuImporter) throw new HttpError(404, '飞书集成未配置')
     response.json({
       connections: options.feishuImporter.adminConnections(),
@@ -388,7 +403,8 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
 
   app.put('/api/feishu/admin/connections/:connectionId', async (request, response, next) => {
     try {
-      const actor = actorWithPermission(request, repository, 'page.feishu.manage')
+      const actor = actorWithAdminRole(request, repository)
+      repository.requirePermission(actor, 'page.feishu.manage')
       if (!options.feishuImporter) throw new HttpError(503, '飞书集成服务未启用')
       const body = isPlainObject(request.body) ? request.body : {}
       response.json({
@@ -411,7 +427,8 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   })
 
   app.put('/api/feishu/admin/connections/:connectionId/mapping', (request, response) => {
-    const actor = actorWithPermission(request, repository, 'page.feishu.manage')
+    const actor = actorWithAdminRole(request, repository)
+    repository.requirePermission(actor, 'page.feishu.manage')
     if (!options.feishuImporter) throw new HttpError(404, '飞书集成未配置')
     const body = isPlainObject(request.body) ? request.body : {}
     response.json({
@@ -430,6 +447,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     if (query.trim()) {
       repository.requirePermission(actor, 'case.search')
     }
+    const actorIsAdmin = repository.getProfileByAuthUserId(actor.authUserId)?.role === 'admin'
     response.json({
       cases: repository.listCases(
         {
@@ -437,7 +455,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
           status: typeof request.query.status === 'string' ? request.query.status : '',
         },
         actor,
-      ),
+      ).filter((record) => actorIsAdmin || record.status !== 'archived'),
     })
   })
 
@@ -612,7 +630,8 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
 
   app.get('/api/cases/:id/sealed-pdf', async (request, response, next) => {
     try {
-      const actor = actorWithPermission(request, repository, 'case.download_pdf')
+      const actor = actorWithAdminRole(request, repository)
+      repository.requirePermission(actor, 'case.download_pdf')
       const record = repository.requireCaseForActor(stringParam(request, 'id'), actor, 'download')
       if (!record?.archivedPdfPath) {
         throw new HttpError(404, '归档 PDF 不存在')
@@ -637,13 +656,13 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   })
 
   app.post('/api/asset-folders', (request, response) => {
-    const actor = requireActor(request as AuthenticatedRequest)
+    const actor = actorWithAdminRole(request, repository)
     const body = request.body as { name?: unknown }
     response.status(201).json({ folder: repository.createAssetFolder({ name: typeof body.name === 'string' ? body.name : '' }, actor) })
   })
 
   app.patch('/api/asset-folders/:id', (request, response) => {
-    const actor = requireActor(request as AuthenticatedRequest)
+    const actor = actorWithAdminRole(request, repository)
     const body = request.body as { name?: unknown }
     response.json({
       folder: repository.updateAssetFolder(stringParam(request, 'id'), { name: typeof body.name === 'string' ? body.name : '' }, actor),
@@ -653,7 +672,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   app.post('/api/assets', upload.single('file'), async (request, response, next) => {
     try {
       const kind = request.body.kind === 'signature' ? 'signature' : 'stamp'
-      const actor = requireActor(request as AuthenticatedRequest)
+      const actor = kind === 'stamp' ? actorWithAdminRole(request, repository) : requireActor(request as AuthenticatedRequest)
       const name = typeof request.body.name === 'string' ? request.body.name : ''
       const folderId = typeof request.body.folderId === 'string' ? request.body.folderId : ''
       const asset = await repository.createAsset({ ...fileFromRequest(request), folderId, kind, name }, actor)
@@ -665,7 +684,8 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
 
   app.post('/api/assets/:id/replacement', upload.single('file'), async (request, response, next) => {
     try {
-      const actor = requireActor(request as AuthenticatedRequest)
+      const existing = repository.listAssetVersions([stringParam(request, 'id')])[0]
+      const actor = existing?.kind === 'stamp' ? actorWithAdminRole(request, repository) : requireActor(request as AuthenticatedRequest)
       const asset = await repository.replaceAssetImage(stringParam(request, 'id'), fileFromRequest(request), actor)
       response.json({ asset: publicAsset(asset) })
     } catch (error) {
@@ -697,7 +717,8 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   })
 
   app.patch('/api/assets/:id', (request, response) => {
-    const actor = requireActor(request as AuthenticatedRequest)
+    const existing = repository.listAssetVersions([stringParam(request, 'id')])[0]
+    const actor = existing?.kind === 'stamp' ? actorWithAdminRole(request, repository) : requireActor(request as AuthenticatedRequest)
     const body = request.body as { enabled?: unknown; folderId?: unknown; name?: unknown }
     response.json({
       asset: publicAsset(
@@ -715,7 +736,8 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   })
 
   app.delete('/api/assets/:id', (request, response) => {
-    const actor = requireActor(request as AuthenticatedRequest)
+    const existing = repository.listAssetVersions([stringParam(request, 'id')])[0]
+    const actor = existing?.kind === 'stamp' ? actorWithAdminRole(request, repository) : requireActor(request as AuthenticatedRequest)
     response.json(repository.deleteAsset(stringParam(request, 'id'), actor))
   })
 
