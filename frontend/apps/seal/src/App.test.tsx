@@ -221,7 +221,7 @@ describe('Seal workspace', () => {
     expect(await screen.findByRole('heading', { name: '收件箱' })).toBeInTheDocument()
     const navigation = screen.getByRole('navigation', { name: 'Seal 导航' })
     expect(within(navigation).getAllByRole('button').map((button) => button.textContent)).toEqual([
-      '收件箱', '印章库', '飞书集成', 'Archive 归档',
+      '收件箱', '印章库', '飞书集成', '归档',
     ])
     expect(within(navigation).queryByRole('button', { name: '工作台' })).not.toBeInTheDocument()
     expect(screen.getAllByText('收件箱').length).toBeGreaterThan(2)

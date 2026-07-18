@@ -1736,7 +1736,7 @@ export default function App() {
   const feishuOnly = bootstrap.manualCaseCreationEnabled === false
   const activeViewAccessible = canOpenView(activeView)
   const navigationLabel = (view: ViewKey, label: string) => feishuOnly
-    ? view === 'drafts' ? '收件箱' : view === 'archive' ? 'Archive 归档' : label
+    ? view === 'drafts' ? '收件箱' : view === 'archive' ? '归档' : label
     : label
   const activeViewTitle =
     !activeViewAccessible
@@ -1746,7 +1746,7 @@ export default function App() {
       : activeView === 'drafts'
         ? feishuOnly ? '收件箱' : '草稿箱'
         : activeView === 'archive'
-          ? feishuOnly ? 'Archive 归档' : '正式用印归档'
+          ? feishuOnly ? '归档' : '正式用印归档'
           : activeView === 'assets'
             ? '印章库'
             : '飞书集成'
@@ -1888,7 +1888,7 @@ export default function App() {
         >
           {error ? <p className="error-banner">{error}</p> : null}
           {!activeViewAccessible ? (
-            <EmptyState title="暂无可进入的页面" message="飞书集成、印章库和 Archive 归档仅 Seal 管理员可以进入。" />
+            <EmptyState title="暂无可进入的页面" message="飞书集成、印章库和归档仅 Seal 管理员可以进入。" />
           ) : null}
 
           {activeView === 'workbench' && activeViewAccessible ? (
@@ -2153,8 +2153,8 @@ export default function App() {
         ) : null}
 
         {activeView === 'archive' && activeViewAccessible ? (
-          <section className="archive-view" aria-label={feishuOnly ? 'Archive 归档' : '用印记录'}>
-            <Panel title={feishuOnly ? 'Archive 归档列表' : '归档列表'}>
+          <section className="archive-view" aria-label={feishuOnly ? '归档' : '用印记录'}>
+            <Panel title="归档列表">
               <div className="archive-toolbar">
                 <label className="search-box">
                   <Search size={15} />

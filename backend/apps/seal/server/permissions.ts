@@ -3,7 +3,7 @@ import { HttpError } from './httpError.js'
 export const SEAL_PERMISSION_CATALOG = [
   { key: 'page.workbench', label: '工作台', group: '页面' },
   { key: 'page.drafts', label: '收件箱', group: '页面' },
-  { key: 'page.archive', label: 'Archive 归档', group: '页面' },
+  { key: 'page.archive', label: '归档', group: '页面' },
   { key: 'page.assets', label: '印章库', group: '页面' },
   { key: 'page.feishu.manage', label: '飞书集成配置', group: '页面' },
   { key: 'case.read', label: '查看用印记录', group: '用印流程' },
