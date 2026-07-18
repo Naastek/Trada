@@ -1198,7 +1198,6 @@ textarea {
   align-items: start;
 }
 
-.feishu-connection-bar,
 .feishu-field-grid,
 .feishu-identity-form {
   display: grid;
@@ -1206,9 +1205,125 @@ textarea {
   padding: 14px;
 }
 
-.feishu-connection-bar {
-  grid-template-columns: minmax(220px, 1.2fr) minmax(180px, 1fr) minmax(180px, 1fr);
-  align-items: end;
+.feishu-connection-summary {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 16px;
+}
+
+.feishu-connection-count {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  min-width: 92px;
+}
+
+.feishu-connection-count strong {
+  color: var(--color-heading);
+  font-size: 30px;
+  line-height: 1;
+}
+
+.feishu-connection-count span {
+  color: var(--color-text-secondary);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.feishu-empty-state {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: 10px 16px 22px;
+}
+
+.feishu-connection-list {
+  display: grid;
+  gap: 10px;
+  padding: 0 16px 16px;
+}
+
+.feishu-connection-card {
+  display: grid;
+  grid-template-columns: minmax(180px, 1.2fr) minmax(280px, 2fr) auto;
+  align-items: center;
+  gap: 16px;
+  padding: 13px 14px;
+  border: 1px solid var(--color-divider);
+  border-radius: 8px;
+  background: var(--color-surface-subtle);
+}
+
+.feishu-connection-card > div {
+  display: grid;
+  gap: 3px;
+}
+
+.feishu-connection-card > div span,
+.feishu-connection-card dt {
+  color: var(--color-text-secondary);
+  font-size: 11px;
+}
+
+.feishu-connection-card dl {
+  display: flex;
+  gap: 24px;
+  margin: 0;
+}
+
+.feishu-connection-card dl div {
+  display: grid;
+  gap: 2px;
+}
+
+.feishu-connection-card dd {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.feishu-config-modal {
+  width: min(1280px, 100%);
+  padding: 0;
+}
+
+.feishu-config-modal .modal-heading {
+  position: sticky;
+  top: 0;
+  padding: 16px;
+  border-bottom: 1px solid var(--color-divider);
+  background: var(--color-surface);
+}
+
+.feishu-config-modal__body {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+}
+
+.feishu-config-modal__actions {
+  position: sticky;
+  bottom: 0;
+  padding: 12px 14px;
+  border-top: 1px solid var(--color-divider);
+  background: var(--color-surface);
+}
+
+.feishu-connection-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding: 0 14px 14px;
+}
+
+.feishu-connection-form {
+  display: grid;
+}
+
+.feishu-connection-form > .muted {
+  margin: 0;
+  padding: 0 14px 12px;
+  overflow-wrap: anywhere;
 }
 
 .feishu-field-grid {
@@ -1239,7 +1354,6 @@ textarea {
   border-top: 1px solid var(--color-divider);
 }
 
-.feishu-connection-bar label,
 .feishu-field-grid label,
 .feishu-identity-form label {
   display: grid;
@@ -1247,13 +1361,6 @@ textarea {
   color: var(--color-text-secondary);
   font-size: 12px;
   font-weight: 650;
-}
-
-.feishu-connection-bar > div {
-  display: grid;
-  gap: 5px;
-  min-height: 34px;
-  align-content: center;
 }
 
 .feishu-mapping-table input,
@@ -1712,10 +1819,17 @@ textarea {
 @media (max-width: 1023px) {
   .seal-workbench,
   .assets-view,
-  .feishu-connection-bar,
   .feishu-field-grid,
   .feishu-identity-form {
     grid-template-columns: 1fr;
+  }
+
+  .feishu-connection-card {
+    grid-template-columns: 1fr;
+  }
+
+  .feishu-connection-card dl {
+    flex-wrap: wrap;
   }
 
   .asset-edit-form {

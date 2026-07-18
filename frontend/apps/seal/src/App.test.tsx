@@ -196,6 +196,10 @@ describe('Seal workspace', () => {
     const feishuBootstrap: BootstrapPayload = {
       ...bootstrap,
       manualCaseCreationEnabled: false,
+      currentUser: {
+        ...bootstrap.currentUser,
+        effectivePermissionKeys: [...(bootstrap.currentUser.effectivePermissionKeys ?? []), 'page.feishu.manage'],
+      },
       assets: bootstrap.assets.map((asset) => asset.kind === 'stamp' ? { ...asset, folderId: 'folder-other-company' } : asset),
       cases: bootstrap.cases.map((record) => ({
         ...record,
@@ -214,7 +218,12 @@ describe('Seal workspace', () => {
 
     render(<App />)
 
-    fireEvent.click(await screen.findByRole('button', { name: '收件箱' }))
+    expect(await screen.findByRole('heading', { name: '收件箱' })).toBeInTheDocument()
+    const navigation = screen.getByRole('navigation', { name: 'Seal 导航' })
+    expect(within(navigation).getAllByRole('button').map((button) => button.textContent)).toEqual([
+      '收件箱', '印章库', '飞书集成', 'Archive 归档',
+    ])
+    expect(within(navigation).queryByRole('button', { name: '工作台' })).not.toBeInTheDocument()
     expect(screen.getAllByText('收件箱').length).toBeGreaterThan(2)
     fireEvent.click(await screen.findByRole('button', { name: '开始用印 客户年度采购协议' }))
     await screen.findByText('只能使用本流程指定的印章，可重复放置并添加骑缝章。')
@@ -1442,21 +1451,38 @@ describe('Seal workspace', () => {
       companyOptions: { company_a: { companyName: '万汇公司', folderId: 'folder-wanhui' } },
       stampMappings: { company_a: { contract: { assetId: 'asset-stamp', stampName: '合同专用章' } } },
     }
+    const secondConnection = {
+      ...connection,
+      id: 'tenant-b', name: '主体 B 飞书', appId: 'cli-b', tenantKey: 'tenant-b', approvalCode: 'approval-2',
+      oauthRedirectUrl: 'https://example.com/trada/seal/api/integrations/feishu/tenant-b/oauth/callback',
+    }
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const path = String(input)
       if (path.includes('/api/feishu/admin/configuration')) {
         return jsonResponse({
-          connections: [connection],
+          connections: [connection, secondConnection],
           identityLinks: [{
             id: 'link-1', connectionId: 'tenant-a', feishuUserId: 'u-1', feishuUserName: '飞书经办人',
             authUserId: 'auth-user-1', createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+          }, {
+            id: 'link-2', connectionId: 'tenant-b', feishuUserId: 'u-2', feishuUserName: '第二租户用户',
+            authUserId: 'auth-user-2', createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
           }],
-          profiles: [{ authUserId: 'auth-user-1', username: 'junyu', displayName: 'Junyu', role: 'admin', status: 'active', feishuCaseEligible: true }],
+          profiles: [
+            { authUserId: 'auth-user-1', username: 'junyu', displayName: 'Junyu', role: 'admin', status: 'active', feishuCaseEligible: true },
+            { authUserId: 'auth-user-2', username: 'second', displayName: 'Second', role: 'operator', status: 'active', feishuCaseEligible: true },
+          ],
         })
       }
       if (path.includes('/api/feishu/admin/connections/tenant-a/mapping') && init?.method === 'PUT') {
         const body = JSON.parse(String(init.body)) as { fields: typeof connection.fields }
         return jsonResponse({ connection: { ...connection, fields: body.fields, updatedAt: '2026-07-18T00:00:00.000Z' } })
+      }
+      if (path.includes('/api/feishu/identity-links') && init?.method === 'PUT') {
+        return jsonResponse({ link: {
+          id: 'link-new', connectionId: 'tenant-a', feishuUserId: 'u-new', feishuUserName: '新飞书用户',
+          authUserId: 'auth-user-1', createdAt: '2026-07-18T00:00:00.000Z', updatedAt: '2026-07-18T00:00:00.000Z',
+        } })
       }
       return jsonResponse({
         ...bootstrap,
@@ -1471,18 +1497,36 @@ describe('Seal workspace', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: '飞书集成' }))
     expect(await screen.findByRole('heading', { name: '飞书集成' })).toBeInTheDocument()
+    expect(await screen.findByLabelText('已配置 2 个飞书连接')).toBeInTheDocument()
+    fireEvent.click(screen.getAllByRole('button', { name: '配置' })[0])
+    expect(await screen.findByRole('dialog', { name: '配置飞书连接 · 主体 A 飞书' })).toBeInTheDocument()
     await waitFor(() => expect(screen.getByLabelText('公司主体控件 ID')).toHaveValue('company-widget'))
     expect(screen.getByLabelText('飞书公司选项 ID')).toHaveValue('company_a')
     expect(screen.getByLabelText('Seal 印章')).toHaveValue('asset-stamp')
     expect(screen.getByText('飞书经办人')).toBeInTheDocument()
+    expect(screen.queryByText('第二租户用户')).not.toBeInTheDocument()
     expect(screen.getAllByText('Junyu（junyu）').length).toBeGreaterThan(0)
 
+    fireEvent.change(screen.getByLabelText('飞书用户 ID'), { target: { value: 'u-new' } })
+    fireEvent.change(screen.getByLabelText('飞书用户名称'), { target: { value: '新飞书用户' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存用户匹配' }))
+    expect(await screen.findByText('新飞书用户')).toBeInTheDocument()
+
     fireEvent.change(screen.getByLabelText('附件控件 ID'), { target: { value: 'new-files-widget' } })
-    fireEvent.click(screen.getByRole('button', { name: '保存流程映射' }))
+    const saveMappingButton = screen.getByRole('button', { name: '保存字段及印章映射' })
+    fireEvent.click(saveMappingButton)
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
       '/trada/seal/api/feishu/admin/connections/tenant-a/mapping',
       expect.objectContaining({ method: 'PUT', body: expect.stringContaining('new-files-widget') }),
     ))
+    await waitFor(() => expect(saveMappingButton).toBeEnabled())
+
+    fireEvent.change(screen.getByLabelText('App ID'), { target: { value: 'cli-unsaved' } })
+    expect(screen.getByLabelText('App ID')).toHaveValue('cli-unsaved')
+    fireEvent.click(screen.getByRole('button', { name: '印章库' }))
+    const discardDialog = await screen.findByRole('dialog', { name: '放弃未保存的飞书配置' })
+    fireEvent.click(within(discardDialog).getByRole('button', { name: '放弃修改并离开' }))
+    expect(await screen.findByRole('heading', { name: '印章库' })).toBeInTheDocument()
   })
 
   it('lets Seal admins explicitly add and validate a Feishu connection', async () => {
@@ -1514,6 +1558,10 @@ describe('Seal workspace', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: '飞书集成' }))
     await screen.findByRole('heading', { name: '飞书集成' })
+    expect(await screen.findByLabelText('已配置 0 个飞书连接')).toBeInTheDocument()
+    expect(screen.getByText('尚未配置飞书连接')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '新建连接' }))
+    expect(await screen.findByRole('dialog', { name: '新建飞书连接' })).toBeInTheDocument()
     fireEvent.change(await screen.findByLabelText('连接 ID'), { target: { value: 'tenant-b' } })
     fireEvent.change(screen.getByLabelText('连接名称'), { target: { value: '主体 B 飞书' } })
     fireEvent.change(screen.getByLabelText('App ID'), { target: { value: 'cli-b' } })
@@ -1521,7 +1569,7 @@ describe('Seal workspace', () => {
     fireEvent.change(screen.getByLabelText('Verification Token'), { target: { value: 'verify-token-b' } })
     fireEvent.change(screen.getByLabelText('审批定义 Code'), { target: { value: 'approval-b' } })
     fireEvent.change(screen.getByLabelText('OAuth 回调地址'), { target: { value: configuredConnection.oauthRedirectUrl } })
-    fireEvent.click(screen.getByRole('button', { name: '验证并保存连接' }))
+    fireEvent.click(screen.getByRole('button', { name: '验证并继续配置' }))
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
       '/trada/seal/api/feishu/admin/connections/tenant-b',
@@ -1531,6 +1579,8 @@ describe('Seal workspace', () => {
       }),
     ))
     expect(await screen.findByLabelText('公司主体控件 ID')).toBeInTheDocument()
+    expect(screen.getByLabelText('附件控件 ID')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '5. 飞书用户 ID × Trada 用户' })).toBeInTheDocument()
     expect(screen.getByText(/飞书事件回调地址：.*tenant-b\/events/)).toBeInTheDocument()
   })
 })
