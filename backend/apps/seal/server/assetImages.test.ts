@@ -174,6 +174,126 @@ describe('Seal asset image handling', () => {
     expect(Buffer.from(second.body).length).toBe(0)
   })
 
+  it('crops a public stamp into a new version and persists its default rotation', async () => {
+    repository.setSealRole('auth-user-1', {
+      role: 'admin',
+      actor: { authUserId: 'test-admin', displayName: 'Test Admin', username: 'test-admin' },
+    })
+    const app = createApp(repository, {
+      authOverride: { authUserId: 'auth-user-1', displayName: 'Operator', username: 'operator' },
+    })
+    const agent = request.agent(app)
+    const image = await sharp(stampSvg(400, 200)).png().toBuffer()
+    await agent
+      .post('/api/assets')
+      .field('kind', 'stamp')
+      .field('name', '无效角度印章')
+      .field('defaultRotation', '181')
+      .attach('file', image, { contentType: 'image/png', filename: 'invalid-stamp.png' })
+      .expect(400, { message: '默认旋转角度必须在 -180 到 180 度之间' })
+    expect(repository.listAssets({ authUserId: 'auth-user-1', displayName: 'Operator', username: 'operator' })).toEqual([])
+
+    const created = await agent
+      .post('/api/assets')
+      .field('kind', 'stamp')
+      .field('name', '合同专用章')
+      .field('defaultRotation', '15')
+      .attach('file', image, { contentType: 'image/png', filename: 'stamp.png' })
+      .expect(201)
+
+    expect(created.body.asset).toEqual(expect.objectContaining({ defaultRotation: 15, heightPx: 200, widthPx: 400 }))
+    const cropped = await agent
+      .post(`/api/assets/${created.body.asset.id}/image-settings`)
+      .send({
+        crop: { xRatio: 0.25, yRatio: 0, widthRatio: 0.5, heightRatio: 1 },
+        defaultRotation: -30,
+      })
+      .expect(200)
+
+    expect(cropped.body.asset.id).not.toBe(created.body.asset.id)
+    expect(cropped.body.asset).toEqual(expect.objectContaining({
+      assetId: created.body.asset.assetId,
+      defaultRotation: -30,
+      enabled: true,
+      heightPx: 200,
+      widthPx: 200,
+    }))
+    expect(repository.listAssetVersions([created.body.asset.id])[0]).toEqual(expect.objectContaining({
+      defaultRotation: 15,
+      enabled: false,
+    }))
+    expect(repository.listAuditLogs()).toEqual(expect.arrayContaining([
+      expect.objectContaining({ action: 'asset_image_cropped' }),
+    ]))
+    await agent
+      .post(`/api/assets/${created.body.asset.id}/image-settings`)
+      .send({ defaultRotation: 10 })
+      .expect(409, { message: '该印章图片版本已不是当前版本，请刷新后重试' })
+
+    const rotated = await agent
+      .post(`/api/assets/${cropped.body.asset.id}/image-settings`)
+      .send({ defaultRotation: 45 })
+      .expect(200)
+    expect(rotated.body.asset).toEqual(expect.objectContaining({
+      defaultRotation: 45,
+      heightPx: 200,
+      widthPx: 200,
+    }))
+    expect(rotated.body.asset.id).not.toBe(cropped.body.asset.id)
+    expect(repository.listAuditLogs()).toEqual(expect.arrayContaining([
+      expect.objectContaining({ action: 'asset_default_rotation_updated' }),
+    ]))
+
+    await agent
+      .post(`/api/assets/${rotated.body.asset.id}/image-settings`)
+      .send({})
+      .expect(400, { message: '请提供裁剪范围或默认旋转角度' })
+
+    await agent
+      .post(`/api/assets/${rotated.body.asset.id}/image-settings`)
+      .send({ crop: { xRatio: 0.8, yRatio: 0, widthRatio: 0.4, heightRatio: 1 }, defaultRotation: 0 })
+      .expect(400, { message: '裁剪范围超出图片边界' })
+
+    const concurrent = await Promise.all([
+      agent.post(`/api/assets/${rotated.body.asset.id}/image-settings`).send({ defaultRotation: 10 }),
+      agent.post(`/api/assets/${rotated.body.asset.id}/image-settings`).send({ defaultRotation: 20 }),
+    ])
+    expect(concurrent.map((response) => response.status).sort()).toEqual([200, 409])
+    const versions = repository.listAssets({ authUserId: 'auth-user-1', displayName: 'Operator', username: 'operator' })
+      .filter((asset) => asset.assetId === created.body.asset.assetId)
+    expect(versions.filter((asset) => asset.enabled)).toHaveLength(1)
+  })
+
+  it('rejects an image update that races with stamp metadata changes', async () => {
+    repository.setSealRole('auth-user-1', {
+      role: 'admin',
+      actor: { authUserId: 'test-admin', displayName: 'Test Admin', username: 'test-admin' },
+    })
+    const actor = { authUserId: 'auth-user-1', displayName: 'Operator', username: 'operator' }
+    const image = await sharp(stampSvg(800, 400)).png().toBuffer()
+    const created = await repository.createAsset({
+      buffer: image,
+      kind: 'stamp',
+      mimeType: 'image/png',
+      name: '修改前名称',
+      originalName: 'stamp.png',
+    }, actor)
+
+    const pendingCrop = repository.updateAssetImageSettings(created.id, {
+      crop: { xRatio: 0.1, yRatio: 0.1, widthRatio: 0.8, heightRatio: 0.8 },
+      defaultRotation: 30,
+    }, actor)
+    repository.updateAsset(created.id, { name: '修改后名称' }, actor)
+
+    await expect(pendingCrop).rejects.toMatchObject({
+      message: '该印章图片版本已不是当前版本，请刷新后重试',
+      status: 409,
+    })
+    const versions = repository.listAssets(actor).filter((asset) => asset.assetId === created.assetId)
+    expect(versions).toHaveLength(1)
+    expect(versions[0]).toEqual(expect.objectContaining({ enabled: true, name: '修改后名称' }))
+  })
+
   it('backfills only smaller asset files, is idempotent, and keeps dry-run read-only', async () => {
     const oversized = await sharp(stampSvg(1800, 350)).png({ compressionLevel: 0 }).toBuffer()
     const created = await repository.createAsset({

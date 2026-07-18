@@ -1212,6 +1212,58 @@ test('forward-only schema gate allows only the exact FormDesk default-admin role
   }
 })
 
+test('forward-only schema gate allows only the exact immutable Seal asset-version insert', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'trada-forward-schema-seal-asset-allowlist-'))
+  const previous = path.join(root, 'previous')
+  const release = path.join(root, 'release')
+  const statement = `insert into seal_asset_versions(
+    id, asset_id, kind, name, folder_id, owner_auth_user_id, image_path, image_hash, image_size_bytes, width_px, height_px, default_rotation, enabled, created_at
+  ) values(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`
+  const source = (functionName = 'insertAssetVersion', finalArgument = 'input.createdAt') => [
+    'db.exec(`create table if not exists seal_cases (id text primary key);`)',
+    `function ${functionName}(input) {`,
+    `  db.prepare(${JSON.stringify(statement)}).run(`,
+    '    input.id, input.assetId, input.kind, input.name, input.folderId,',
+    '    input.ownerAuthUserId, input.imagePath, input.image.imageHash, input.image.imageSizeBytes,',
+    '    input.image.widthPx, input.image.heightPx, input.defaultRotation,',
+    `    ${finalArgument},`,
+    '  )',
+    '}',
+    `export function createRepository() { ${functionName}({}) }`,
+    '',
+  ].join('\n')
+  try {
+    await writeSchemaFixture(previous)
+    await writeSchemaFixture(release)
+    const sealSource = path.join(release, 'backend/apps/seal/server/repository.ts')
+    await writeFile(sealSource, source())
+
+    const accepted = spawnSync(process.execPath, [forwardSchemaScript, previous, release], {
+      cwd: process.cwd(),
+      encoding: 'utf8',
+    })
+    assert.equal(accepted.status, 0, accepted.stderr)
+
+    await writeFile(sealSource, source('writeAssetVersion'))
+    const renamed = spawnSync(process.execPath, [forwardSchemaScript, previous, release], {
+      cwd: process.cwd(),
+      encoding: 'utf8',
+    })
+    assert.notEqual(renamed.status, 0)
+    assert.match(renamed.stderr, /context|mutation|unsafe|forward/i)
+
+    await writeFile(sealSource, source('insertAssetVersion', 'nowIso()'))
+    const changedArguments = spawnSync(process.execPath, [forwardSchemaScript, previous, release], {
+      cwd: process.cwd(),
+      encoding: 'utf8',
+    })
+    assert.notEqual(changedArguments.status, 0)
+    assert.match(changedArguments.stderr, /context|mutation|unsafe|forward/i)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
 test('forward-only schema gate rejects a comment-forged allowlist guard around an unguarded backfill', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'trada-forward-schema-sqlite-allowlist-comment-'))
   const previous = path.join(root, 'previous')

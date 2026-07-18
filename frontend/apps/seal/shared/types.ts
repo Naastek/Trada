@@ -44,6 +44,7 @@ export interface SealAssetVersion {
   imageHash: string
   widthPx: number
   heightPx: number
+  defaultRotation: number
   enabled: boolean
   createdAt: string
 }

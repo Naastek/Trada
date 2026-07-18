@@ -41,6 +41,7 @@ const assets: SealAssetVersion[] = [
     imageHash: 'hash',
     widthPx: 240,
     heightPx: 240,
+    defaultRotation: 0,
     enabled: true,
     createdAt: '2026-06-18T00:00:00.000Z',
   },

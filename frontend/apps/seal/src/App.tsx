@@ -11,6 +11,7 @@ import {
 import {
   Archive,
   CheckCircle2,
+  Crop,
   FileSignature,
   FileText,
   FolderPlus,
@@ -21,6 +22,7 @@ import {
   Pencil,
   PenLine,
   Plus,
+  RotateCw,
   Save,
   Search,
   Stamp,
@@ -69,6 +71,7 @@ import {
   updateCaseInfo,
   updateAssetFolder,
   updateAsset,
+  updateAssetImageSettings,
   uploadAsset,
   uploadCaseFile,
   type BootstrapPayload,
@@ -485,12 +488,15 @@ export default function App() {
   const [feishuDraftSecrets, setFeishuDraftSecrets] = useState({ appSecretConfigured: false, verificationTokenConfigured: false })
   const [activeView, setActiveView] = useState<ViewKey>('workbench')
   const [activeCaseId, setActiveCaseId] = useState('')
-  const [assetDialog, setAssetDialog] = useState<'folder' | 'stamp' | ''>('')
+  const [assetDialog, setAssetDialog] = useState<'folder' | 'image' | 'stamp' | ''>('')
   const [assetKind, setAssetKind] = useState<SealAssetVersion['kind']>('stamp')
   const [caseForm, setCaseForm] = useState({ sealReason: '' })
   const [editingAssetFolderId, setEditingAssetFolderId] = useState('')
   const [editingAssetId, setEditingAssetId] = useState('')
   const [editingAssetName, setEditingAssetName] = useState('')
+  const [editingImageAssetId, setEditingImageAssetId] = useState('')
+  const [editingImageCrop, setEditingImageCrop] = useState({ bottom: 0, left: 0, right: 0, top: 0 })
+  const [editingImageDefaultRotation, setEditingImageDefaultRotation] = useState(0)
   const [editingFolderId, setEditingFolderId] = useState('')
   const [error, setError] = useState('')
   const [isLoading, setIsLoading] = useState(true)
@@ -502,6 +508,7 @@ export default function App() {
   const [newStampFile, setNewStampFile] = useState<File | null>(null)
   const [newStampFolderId, setNewStampFolderId] = useState('')
   const [newStampName, setNewStampName] = useState('')
+  const [newStampDefaultRotation, setNewStampDefaultRotation] = useState(0)
   const [pageSizes, setPageSizes] = useState<PageSizeMillimeters[]>([])
   const [hasPendingCreatedCase, setHasPendingCreatedCase] = useState(false)
   const [pendingLeaveIntent, setPendingLeaveIntent] = useState<LeaveIntent | null>(null)
@@ -626,6 +633,7 @@ export default function App() {
   const selectedLayer = layers.find((layer) => layer.id === selectedLayerId) ?? null
   const selectedAsset = enabledAssets.find((asset) => asset.id === selectedAssetId && asset.kind === assetKind) ?? selectPreferredAsset(enabledAssets, assetKind)
   const selectedLibraryAsset = libraryAssets.find((asset) => asset.id === selectedLibraryAssetId) ?? null
+  const editingImageAsset = libraryAssets.find((asset) => asset.id === editingImageAssetId) ?? null
   const pdfUrl = localDraftFiles.sourcePreviewUrl || (activeCase?.sourceFileName && !localDraftFiles.sourceRemoved ? casePdfUrl(activeCase.id, activeCase.updatedAt) : '')
   const documentPageCount = Math.max(1, pageSizes.length || (localDraftFiles.sourcePreviewUrl ? 1 : activeCase?.pageCount) || 1)
   const approvalProofUrl =
@@ -1487,6 +1495,10 @@ export default function App() {
     setNewStampFile(null)
     setNewStampFolderId('')
     setNewStampName('')
+    setNewStampDefaultRotation(0)
+    setEditingImageAssetId('')
+    setEditingImageCrop({ bottom: 0, left: 0, right: 0, top: 0 })
+    setEditingImageDefaultRotation(0)
   }
 
   function openNewFolderDialog() {
@@ -1507,6 +1519,7 @@ export default function App() {
     setError('')
     setNewStampName('')
     setNewStampFile(null)
+    setNewStampDefaultRotation(0)
     setNewStampFolderId(
       selectedStampFolderId !== ALL_STAMP_FOLDER_ID && selectedStampFolderId !== UNFILED_STAMP_FOLDER_ID
         ? selectedStampFolderId
@@ -1570,7 +1583,7 @@ export default function App() {
     setIsSaving(true)
     setError('')
     try {
-      const response = await uploadAsset({ file: newStampFile, folderId: newStampFolderId, kind: 'stamp', name })
+      const response = await uploadAsset({ defaultRotation: newStampDefaultRotation, file: newStampFile, folderId: newStampFolderId, kind: 'stamp', name })
       setBootstrap((current) =>
         current
           ? {
@@ -1616,6 +1629,55 @@ export default function App() {
       setEditingAssetName('')
     } catch (assetError) {
       setError(assetError instanceof Error ? assetError.message : '素材编辑失败')
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  function openAssetImageSettings(asset: SealAssetVersion) {
+    setError('')
+    setEditingImageAssetId(asset.id)
+    setEditingImageCrop({ bottom: 0, left: 0, right: 0, top: 0 })
+    setEditingImageDefaultRotation(asset.defaultRotation)
+    setAssetDialog('image')
+  }
+
+  function updateImageCropEdge(edge: keyof typeof editingImageCrop, rawValue: number) {
+    const value = Number.isFinite(rawValue) ? Math.max(0, Math.min(90, rawValue)) : 0
+    setEditingImageCrop((current) => {
+      const opposite = edge === 'left' ? 'right' : edge === 'right' ? 'left' : edge === 'top' ? 'bottom' : 'top'
+      return { ...current, [edge]: Math.min(value, 95 - current[opposite]) }
+    })
+  }
+
+  async function saveAssetImageSettings() {
+    if (!editingImageAsset) return
+    setIsSaving(true)
+    setError('')
+    try {
+      const { bottom, left, right, top } = editingImageCrop
+      const hasCrop = left > 0 || right > 0 || top > 0 || bottom > 0
+      const response = await updateAssetImageSettings(editingImageAsset.id, {
+        crop: hasCrop
+          ? {
+              xRatio: left / 100,
+              yRatio: top / 100,
+              widthRatio: (100 - left - right) / 100,
+              heightRatio: (100 - top - bottom) / 100,
+            }
+          : undefined,
+        defaultRotation: editingImageDefaultRotation,
+      })
+      if (response.asset.id === editingImageAsset.id) {
+        replaceAsset(response.asset)
+      } else {
+        replaceAssetVersion(editingImageAsset.id, response.asset)
+        if (selectedAssetId === editingImageAsset.id) setSelectedAssetId(response.asset.id)
+      }
+      setSelectedLibraryAssetId(response.asset.id)
+      closeAssetDialog()
+    } catch (assetError) {
+      setError(assetError instanceof Error ? assetError.message : '印章图片设置保存失败')
     } finally {
       setIsSaving(false)
     }
@@ -1712,6 +1774,7 @@ export default function App() {
       assetVersionId: asset.id,
       assetName: asset.name,
       kind: asset.kind,
+      defaultRotation: asset.defaultRotation,
       pageIndex,
       pageSize,
       placement,
@@ -1744,6 +1807,7 @@ export default function App() {
       assetId: stampAsset.assetId,
       assetVersionId: stampAsset.id,
       assetName: stampAsset.name,
+      defaultRotation: stampAsset.defaultRotation,
       pageCount: documentPageCount,
       pageSize: pageSizes[0] ?? DEFAULT_PAGE_SIZE,
       yRatio: 0.38,
@@ -2724,6 +2788,7 @@ export default function App() {
                           <strong>{asset.name}</strong>
                           <div className="asset-card__meta">
                             <span className="asset-card__folder">文件夹：{assetFolderLabel(asset, assetFolders)}</span>
+                            <span>默认角度 {asset.defaultRotation}°</span>
                             <span>{asset.enabled ? '启用' : '图片已删除'}</span>
                             <span>版本 {asset.id.slice(-6)}</span>
                           </div>
@@ -2745,6 +2810,16 @@ export default function App() {
                           >
                             <Pencil size={13} />
                             <span>编辑</span>
+                          </button>
+                          <button
+                            aria-label={`裁剪并设置 ${asset.name} 默认角度`}
+                            className="asset-action-button"
+                            disabled={isSaving || !asset.enabled}
+                            type="button"
+                            onClick={() => openAssetImageSettings(asset)}
+                          >
+                            <Crop size={13} />
+                            <span>裁剪与角度</span>
                           </button>
                           <label
                             aria-label={`替换 ${asset.name} 图片`}
@@ -2867,11 +2942,108 @@ export default function App() {
                     />
                   </span>
                 </label>
+                <label>
+                  默认旋转角度（度）
+                  <input
+                    aria-label="新增印章默认旋转角度"
+                    max="180"
+                    min="-180"
+                    step="1"
+                    type="number"
+                    value={newStampDefaultRotation}
+                    onChange={(event) => setNewStampDefaultRotation(Number(event.target.value))}
+                  />
+                </label>
                 <div className="asset-dialog-actions">
                   <Button disabled={isSaving} onClick={closeAssetDialog}>取消</Button>
                   <Button disabled={isSaving} icon={<Stamp size={14} />} type="submit" variant="primary">保存印章</Button>
                 </div>
               </form>
+            </Modal>
+            <Modal
+              className="asset-image-settings-modal"
+              closeOnEscape={!isSaving}
+              hideCloseButton={isSaving}
+              open={assetDialog === 'image' && Boolean(editingImageAsset)}
+              title={editingImageAsset ? `管理图片 · ${editingImageAsset.name}` : '管理印章图片'}
+              onClose={isSaving ? () => undefined : closeAssetDialog}
+            >
+              {editingImageAsset ? (
+                <form
+                  className="asset-image-settings"
+                  onSubmit={(event) => {
+                    event.preventDefault()
+                    void saveAssetImageSettings()
+                  }}
+                >
+                  <p className="muted">拖动四个裁剪滑块，深色区域会被移除。裁剪会生成新版本，历史归档不受影响。</p>
+                  <div className="asset-crop-preview" style={{ aspectRatio: `${editingImageAsset.widthPx} / ${editingImageAsset.heightPx}` }}>
+                    <img alt={`${editingImageAsset.name} 裁剪预览`} src={assetImageUrl(editingImageAsset.id)} />
+                    <span
+                      aria-label="裁剪保留区域"
+                      className="asset-crop-preview__selection"
+                      style={{
+                        bottom: `${editingImageCrop.bottom}%`,
+                        left: `${editingImageCrop.left}%`,
+                        right: `${editingImageCrop.right}%`,
+                        top: `${editingImageCrop.top}%`,
+                      }}
+                    />
+                  </div>
+                  <div className="asset-crop-controls">
+                    {(['left', 'right', 'top', 'bottom'] as const).map((edge) => {
+                      const label = edge === 'left' ? '左侧' : edge === 'right' ? '右侧' : edge === 'top' ? '顶部' : '底部'
+                      return (
+                        <label key={edge}>
+                          <span>{label}裁剪 <strong>{editingImageCrop[edge]}%</strong></span>
+                          <input
+                            aria-label={`${label}裁剪百分比`}
+                            max="90"
+                            min="0"
+                            step="1"
+                            type="range"
+                            value={editingImageCrop[edge]}
+                            onChange={(event) => updateImageCropEdge(edge, Number(event.target.value))}
+                          />
+                        </label>
+                      )
+                    })}
+                  </div>
+                  <Button
+                    disabled={isSaving}
+                    onClick={() => setEditingImageCrop({ bottom: 0, left: 0, right: 0, top: 0 })}
+                  >
+                    重置裁剪
+                  </Button>
+                  <label className="asset-rotation-field">
+                    <span>用印时默认旋转角度</span>
+                    <span className="asset-rotation-field__control">
+                      <RotateCw size={14} />
+                      <input
+                        aria-label="用印时默认旋转角度"
+                        max="180"
+                        min="-180"
+                        step="1"
+                        type="number"
+                        value={editingImageDefaultRotation}
+                        onChange={(event) => setEditingImageDefaultRotation(Number(event.target.value))}
+                      />
+                      <span>度</span>
+                    </span>
+                  </label>
+                  <div className="asset-rotation-presets" aria-label="常用旋转角度">
+                    {[-90, 0, 90, 180].map((angle) => (
+                      <Button disabled={isSaving} key={angle} onClick={() => setEditingImageDefaultRotation(angle)}>
+                        {angle}°
+                      </Button>
+                    ))}
+                  </div>
+                  <ModalActions align="end">
+                    <Button disabled={isSaving} onClick={closeAssetDialog}>取消</Button>
+                    <Button disabled={isSaving} icon={<Save size={14} />} type="submit" variant="primary">保存图片设置</Button>
+                  </ModalActions>
+                </form>
+              ) : null}
             </Modal>
           </section>
         ) : null}

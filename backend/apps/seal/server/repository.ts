@@ -60,6 +60,7 @@ export interface Repository {
   updateAssetFolder(id: string, input: UpdateAssetFolderInput, actor: SealActor): SealAssetFolder
   createAsset(input: CreateAssetInput, actor: SealActor): Promise<SealAssetVersion>
   replaceAssetImage(id: string, input: StoredFileInput, actor: SealActor): Promise<SealAssetVersion>
+  updateAssetImageSettings(id: string, input: UpdateAssetImageSettingsInput, actor: SealActor): Promise<SealAssetVersion>
   listAssets(actor: SealActor): SealAssetVersion[]
   setAssetEnabled(id: string, enabled: boolean, actor: SealActor): SealAssetVersion
   updateAsset(id: string, input: UpdateAssetInput, actor: SealActor): SealAssetVersion
@@ -136,6 +137,7 @@ export interface StoredFileInput {
 }
 
 export interface CreateAssetInput extends StoredFileInput {
+  defaultRotation?: number
   kind: SealAssetKind
   name: string
   folderId?: string
@@ -153,6 +155,18 @@ export interface UpdateAssetInput {
   enabled?: boolean
   folderId?: string
   name?: string
+}
+
+export interface AssetImageCropInput {
+  xRatio: number
+  yRatio: number
+  widthRatio: number
+  heightRatio: number
+}
+
+export interface UpdateAssetImageSettingsInput {
+  crop?: AssetImageCropInput
+  defaultRotation?: number
 }
 
 export interface DeleteAssetResult {
@@ -205,6 +219,7 @@ interface AssetRow {
   image_size_bytes: number
   width_px: number
   height_px: number
+  default_rotation: number
   enabled: number
   created_at: string
 }
@@ -440,6 +455,7 @@ function ensureSchema(db: DatabaseSync) {
   ensureColumn(db, 'seal_profiles', 'role', `alter table seal_profiles add column role text not null default 'operator'`)
   ensureColumn(db, 'seal_asset_versions', 'folder_id', `alter table seal_asset_versions add column folder_id text not null default ''`)
   ensureColumn(db, 'seal_asset_versions', 'image_size_bytes', `alter table seal_asset_versions add column image_size_bytes integer not null default 0`)
+  ensureColumn(db, 'seal_asset_versions', 'default_rotation', `alter table seal_asset_versions add column default_rotation real not null default 0`)
   ensureColumn(db, 'seal_cases', 'source', `alter table seal_cases add column source text not null default 'manual'`)
   ensureColumn(db, 'seal_cases', 'company_name', `alter table seal_cases add column company_name text not null default ''`)
   ensureColumn(db, 'seal_cases', 'company_folder_id', `alter table seal_cases add column company_folder_id text not null default ''`)
@@ -546,9 +562,34 @@ function mapAsset(row: AssetRow): SealAssetVersion {
     imageHash: row.image_hash,
     widthPx: row.width_px,
     heightPx: row.height_px,
+    defaultRotation: row.default_rotation,
     enabled: row.enabled === 1,
     createdAt: row.created_at,
   }
+}
+
+function normalizeAssetDefaultRotation(value: unknown, fallback = 0) {
+  if (value === undefined) return fallback
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < -180 || value > 180) {
+    throw new HttpError(400, '默认旋转角度必须在 -180 到 180 度之间')
+  }
+
+  return Math.round(value * 10) / 10
+}
+
+function normalizeAssetImageCrop(value: AssetImageCropInput) {
+  const entries = [value.xRatio, value.yRatio, value.widthRatio, value.heightRatio]
+  if (entries.some((entry) => typeof entry !== 'number' || !Number.isFinite(entry))) {
+    throw new HttpError(400, '裁剪范围无效')
+  }
+  if (value.xRatio < 0 || value.yRatio < 0 || value.widthRatio <= 0 || value.heightRatio <= 0) {
+    throw new HttpError(400, '裁剪范围无效')
+  }
+  if (value.xRatio + value.widthRatio > 1.000001 || value.yRatio + value.heightRatio > 1.000001) {
+    throw new HttpError(400, '裁剪范围超出图片边界')
+  }
+
+  return value
 }
 
 function mapAssetFolder(row: AssetFolderRow): SealAssetFolder {
@@ -987,6 +1028,43 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
       JSON.stringify(detail),
       nowIso(),
     )
+  }
+
+  function insertAssetVersion(input: {
+    assetId: string
+    createdAt: string
+    defaultRotation: number
+    folderId: string
+    id: string
+    image: Awaited<ReturnType<typeof normalizeAssetImage>>
+    imagePath: string
+    kind: SealAssetKind
+    name: string
+    ownerAuthUserId: string
+  }) {
+    db.prepare(
+      `insert into seal_asset_versions(
+         id, asset_id, kind, name, folder_id, owner_auth_user_id, image_path, image_hash, image_size_bytes, width_px, height_px, default_rotation, enabled, created_at
+       ) values(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
+    ).run(
+      input.id,
+      input.assetId,
+      input.kind,
+      input.name,
+      input.folderId,
+      input.ownerAuthUserId,
+      input.imagePath,
+      input.image.imageHash,
+      input.image.imageSizeBytes,
+      input.image.widthPx,
+      input.image.heightPx,
+      input.defaultRotation,
+      input.createdAt,
+    )
+  }
+
+  function disableAssetVersion(id: string) {
+    db.prepare('update seal_asset_versions set enabled = 0 where id = ?').run(id)
   }
 
   function updateCaseStatus(record: SealCaseRecord) {
@@ -1699,6 +1777,7 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
       }
 
       const folderId = normalizedAssetFolderId(input.kind, input.folderId)
+      const defaultRotation = normalizeAssetDefaultRotation(input.defaultRotation)
       const image = await normalizeAssetImage(input)
       const id = createId('asset-version')
       const assetId = createId('asset')
@@ -1707,24 +1786,18 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
 
       await mkdir(dirname(path), { recursive: true })
       await writeFile(path, image.png)
-      db.prepare(
-        `insert into seal_asset_versions(
-           id, asset_id, kind, name, folder_id, owner_auth_user_id, image_path, image_hash, image_size_bytes, width_px, height_px, enabled, created_at
-         ) values(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
-      ).run(
-        id,
+      insertAssetVersion({
         assetId,
-        input.kind,
-        input.name.trim(),
+        createdAt: timestamp,
+        defaultRotation,
         folderId,
-        input.kind === 'signature' ? actor.authUserId : '',
-        path,
-        image.imageHash,
-        image.imageSizeBytes,
-        image.widthPx,
-        image.heightPx,
-        timestamp,
-      )
+        id,
+        image,
+        imagePath: path,
+        kind: input.kind,
+        name: input.name.trim(),
+        ownerAuthUserId: input.kind === 'signature' ? actor.authUserId : '',
+      })
 
       const asset = this.listAssetVersions([id])[0]
       recordAuditLog('', actor, 'asset_created', { folderId: asset.folderId, kind: asset.kind, name: asset.name })
@@ -1737,6 +1810,9 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
         throw new HttpError(404, '印章或签名不存在')
       }
       assertCanMaintainAsset(existing, actor, (key) => hasPermission(actor, key))
+      if (!existing.enabled) {
+        throw new HttpError(409, '该印章图片版本已不是当前版本，请刷新后重试')
+      }
 
       const image = await normalizeAssetImage(input)
       const nextId = createId('asset-version')
@@ -1745,25 +1821,43 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
 
       await mkdir(dirname(path), { recursive: true })
       await writeFile(path, image.png)
-      db.prepare('update seal_asset_versions set enabled = 0 where id = ?').run(id)
-      db.prepare(
-        `insert into seal_asset_versions(
-           id, asset_id, kind, name, folder_id, owner_auth_user_id, image_path, image_hash, image_size_bytes, width_px, height_px, enabled, created_at
-         ) values(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
-      ).run(
-        nextId,
-        existing.assetId,
-        existing.kind,
-        existing.name,
-        existing.folderId,
-        existing.ownerAuthUserId,
-        path,
-        image.imageHash,
-        image.imageSizeBytes,
-        image.widthPx,
-        image.heightPx,
-        timestamp,
-      )
+      try {
+        db.exec('begin immediate')
+        const currentRow = db.prepare('select enabled, folder_id, name from seal_asset_versions where id = ?').get(id) as {
+          enabled: number
+          folder_id: string
+          name: string
+        } | undefined
+        if (
+          currentRow?.enabled !== 1 ||
+          currentRow.folder_id !== existing.folderId ||
+          currentRow.name !== existing.name
+        ) {
+          throw new HttpError(409, '该印章图片版本已不是当前版本，请刷新后重试')
+        }
+        disableAssetVersion(id)
+        insertAssetVersion({
+          assetId: existing.assetId,
+          createdAt: timestamp,
+          defaultRotation: existing.defaultRotation,
+          folderId: existing.folderId,
+          id: nextId,
+          image,
+          imagePath: path,
+          kind: existing.kind,
+          name: existing.name,
+          ownerAuthUserId: existing.ownerAuthUserId,
+        })
+        db.exec('commit')
+      } catch (error) {
+        try {
+          db.exec('rollback')
+        } catch {
+          // Preserve the original database error.
+        }
+        rmSync(path, { force: true })
+        throw error
+      }
 
       const asset = this.listAssetVersions([nextId])[0]
       recordAuditLog('', actor, 'asset_image_replaced', {
@@ -1771,6 +1865,104 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
         folderId: existing.folderId,
         kind: existing.kind,
         name: existing.name,
+        nextVersionId: asset.id,
+        previousVersionId: existing.id,
+      })
+
+      return asset
+    },
+    async updateAssetImageSettings(id, input, actor) {
+      const existing = this.listAssetVersions([id])[0]
+      if (!existing) {
+        throw new HttpError(404, '印章或签名不存在')
+      }
+      assertCanMaintainAsset(existing, actor, (key) => hasPermission(actor, key))
+      if (!existing.enabled) {
+        throw new HttpError(409, '该印章图片版本已不是当前版本，请刷新后重试')
+      }
+
+      if (!input.crop && input.defaultRotation === undefined) {
+        throw new HttpError(400, '请提供裁剪范围或默认旋转角度')
+      }
+
+      const defaultRotation = normalizeAssetDefaultRotation(input.defaultRotation, existing.defaultRotation)
+      const source = await readFile(existing.imagePath)
+      const crop = input.crop ? normalizeAssetImageCrop(input.crop) : null
+      let image: Awaited<ReturnType<typeof normalizeAssetImage>>
+      if (crop) {
+        const metadata = await sharp(source).metadata()
+        const sourceWidth = metadata.width ?? existing.widthPx
+        const sourceHeight = metadata.height ?? existing.heightPx
+        if (sourceWidth < 1 || sourceHeight < 1) {
+          throw new HttpError(400, '印章图片尺寸无效')
+        }
+        const left = Math.min(sourceWidth - 1, Math.max(0, Math.floor(crop.xRatio * sourceWidth)))
+        const top = Math.min(sourceHeight - 1, Math.max(0, Math.floor(crop.yRatio * sourceHeight)))
+        const right = Math.min(sourceWidth, Math.max(left + 1, Math.ceil((crop.xRatio + crop.widthRatio) * sourceWidth)))
+        const bottom = Math.min(sourceHeight, Math.max(top + 1, Math.ceil((crop.yRatio + crop.heightRatio) * sourceHeight)))
+        const cropped = await sharp(source)
+          .extract({ left, top, width: right - left, height: bottom - top })
+          .png()
+          .toBuffer()
+        image = await normalizeAssetImage({ buffer: cropped, mimeType: 'image/png', originalName: `${existing.name}.png` })
+      } else {
+        image = {
+          imageHash: existing.imageHash,
+          imageSizeBytes: source.length,
+          png: source,
+          widthPx: existing.widthPx,
+          heightPx: existing.heightPx,
+        }
+      }
+      const nextId = createId('asset-version')
+      const path = storagePath('assets', `${nextId}.png`)
+      const timestamp = nowIso()
+
+      await mkdir(dirname(path), { recursive: true })
+      await writeFile(path, image.png)
+      try {
+        db.exec('begin immediate')
+        const currentRow = db.prepare('select enabled, folder_id, name from seal_asset_versions where id = ?').get(id) as {
+          enabled: number
+          folder_id: string
+          name: string
+        } | undefined
+        if (
+          currentRow?.enabled !== 1 ||
+          currentRow.folder_id !== existing.folderId ||
+          currentRow.name !== existing.name
+        ) {
+          throw new HttpError(409, '该印章图片版本已不是当前版本，请刷新后重试')
+        }
+        disableAssetVersion(id)
+        insertAssetVersion({
+          assetId: existing.assetId,
+          createdAt: timestamp,
+          defaultRotation,
+          folderId: existing.folderId,
+          id: nextId,
+          image,
+          imagePath: path,
+          kind: existing.kind,
+          name: existing.name,
+          ownerAuthUserId: existing.ownerAuthUserId,
+        })
+        db.exec('commit')
+      } catch (error) {
+        try {
+          db.exec('rollback')
+        } catch {
+          // Preserve the original database error.
+        }
+        rmSync(path, { force: true })
+        throw error
+      }
+
+      const asset = this.listAssetVersions([nextId])[0]
+      recordAuditLog('', actor, crop ? 'asset_image_cropped' : 'asset_default_rotation_updated', {
+        assetId: existing.assetId,
+        ...(crop ? { crop } : {}),
+        defaultRotation,
         nextVersionId: asset.id,
         previousVersionId: existing.id,
       })

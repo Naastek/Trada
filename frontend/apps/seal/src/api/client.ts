@@ -332,12 +332,13 @@ export function finalizeCase(caseId: string) {
   })
 }
 
-export function uploadAsset(input: { file: File; folderId?: string; kind: 'stamp' | 'signature'; name: string }) {
+export function uploadAsset(input: { defaultRotation?: number; file: File; folderId?: string; kind: 'stamp' | 'signature'; name: string }) {
   const formData = new FormData()
   formData.append('file', input.file)
   formData.append('kind', input.kind)
   formData.append('name', input.name)
   formData.append('folderId', input.folderId ?? '')
+  if (input.defaultRotation !== undefined) formData.append('defaultRotation', String(input.defaultRotation))
 
   return requestJson<{ asset: SealAssetVersion }>('/api/assets', {
     method: 'POST',
@@ -358,6 +359,20 @@ export function replaceAssetImage(assetId: string, file: File) {
 export function updateAsset(assetId: string, input: { enabled?: boolean; folderId?: string; name?: string }) {
   return requestJson<{ asset: SealAssetVersion }>(`/api/assets/${encodeURIComponent(assetId)}`, {
     method: 'PATCH',
+    body: JSON.stringify(input),
+  })
+}
+
+export interface AssetImageCropInput {
+  xRatio: number
+  yRatio: number
+  widthRatio: number
+  heightRatio: number
+}
+
+export function updateAssetImageSettings(assetId: string, input: { crop?: AssetImageCropInput; defaultRotation: number }) {
+  return requestJson<{ asset: SealAssetVersion }>(`/api/assets/${encodeURIComponent(assetId)}/image-settings`, {
+    method: 'POST',
     body: JSON.stringify(input),
   })
 }

@@ -1014,6 +1014,10 @@ describe('Seal API', () => {
       .expect(201)
     const assetId = created.body.asset.id
     expect(created.body.asset.folderId).toBe(folder.body.folder.id)
+    await request(nonAdminApp)
+      .post(`/api/assets/${assetId}/image-settings`)
+      .send({ defaultRotation: 15 })
+      .expect(403, { message: '仅 Seal 管理员可操作此功能' })
 
     const renamed = await agent
       .patch(`/api/assets/${assetId}`)
@@ -1043,6 +1047,7 @@ describe('Seal API', () => {
     expect(replacement.body.asset.enabled).toBe(true)
     expect(replacement.body.asset.name).toBe('合同专用章 A')
     expect(replacement.body.asset.folderId).toBe(targetFolder.body.folder.id)
+    expect(replacement.body.asset.defaultRotation).toBe(0)
     expect(repository.listAssetVersions([assetId])[0]).toEqual(expect.objectContaining({ enabled: false, name: '合同专用章 A' }))
 
     const deleted = await agent.delete(`/api/assets/${replacement.body.asset.id}`).expect(200)

@@ -50,6 +50,11 @@ Incomplete new-connection forms are auto-saved as per-admin server drafts every
 returned as configured flags; validating the matching connection consumes the
 saved draft.
 
+Public stamp image settings are also Seal-local. Cropping creates a new
+immutable asset version, while `defaultRotation` is applied only when a new
+stamp layer is placed. Existing case layers and archived PDFs keep their
+previous explicit rotation and image version.
+
 ## Feishu approval flow
 
 1. Configure one connection for each Feishu tenant. The same Seal backend can

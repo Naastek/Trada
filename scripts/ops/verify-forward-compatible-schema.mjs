@@ -40,6 +40,31 @@ const SQLITE_DATA_MUTATION_ALLOWLIST = Object.freeze([
       runArguments: Object.freeze(['DEFAULT_ADMIN_USER_ID', 'DEFAULT_ADMIN_USERNAME']),
     }),
   }),
+  Object.freeze({
+    database: 'seal',
+    relativePath: 'backend/apps/seal/server/repository.ts',
+    statement: 'insert into seal_asset_versions( id, asset_id, kind, name, folder_id, owner_auth_user_id, image_path, image_hash, image_size_bytes, width_px, height_px, default_rotation, enabled, created_at ) values(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)',
+    reason: 'Create immutable Seal asset versions with additive default rotation metadata',
+    maxReleaseOccurrences: 1,
+    requiredContext: Object.freeze({
+      functionName: 'insertAssetVersion',
+      runArguments: Object.freeze([
+        'input.id',
+        'input.assetId',
+        'input.kind',
+        'input.name',
+        'input.folderId',
+        'input.ownerAuthUserId',
+        'input.imagePath',
+        'input.image.imageHash',
+        'input.image.imageSizeBytes',
+        'input.image.widthPx',
+        'input.image.heightPx',
+        'input.defaultRotation',
+        'input.createdAt',
+      ]),
+    }),
+  }),
 ])
 
 function normalizeSql(statement) {
@@ -1088,6 +1113,16 @@ function allowlistedMutationCalls(analysis, statement, entry) {
       runArguments.some((argument, index) => argument !== entry.requiredContext.runArguments[index])
     ) {
       return false
+    }
+
+    if (entry.requiredContext.functionName) {
+      let ancestor = runCall.parent
+      while (ancestor && !ts.isFunctionDeclaration(ancestor)) ancestor = ancestor.parent
+      return Boolean(
+        ancestor &&
+        ts.isFunctionDeclaration(ancestor) &&
+        ancestor.name?.text === entry.requiredContext.functionName,
+      )
     }
 
     const expressionStatement = runCall.parent

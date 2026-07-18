@@ -32,6 +32,7 @@ export function createNormalStampLayer({
   pageSize,
   kind = 'stamp',
   placement = 'normal',
+  defaultRotation = 0,
 }: {
   assetId: string
   assetVersionId: string
@@ -40,6 +41,7 @@ export function createNormalStampLayer({
   pageSize: PageSizeMillimeters
   kind?: SealAssetVersion['kind']
   placement?: SealLayer['placement']
+  defaultRotation?: number
 }): SealLayer {
   const widthRatio = widthRatioForMillimeters(40, pageSize)
 
@@ -55,7 +57,7 @@ export function createNormalStampLayer({
     yRatio: placement === 'final-page' ? 0.72 : 0.58,
     widthRatio,
     heightRatio: widthRatio * (pageSize.widthMm / pageSize.heightMm),
-    rotation: 0,
+    rotation: defaultRotation,
   }
 }
 
@@ -87,6 +89,7 @@ export function createConsecutiveSealLayers({
   pageCount,
   pageSize = { widthMm: 210, heightMm: 297 },
   yRatio,
+  defaultRotation = 0,
 }: {
   assetId: string
   assetVersionId: string
@@ -94,6 +97,7 @@ export function createConsecutiveSealLayers({
   pageCount: number
   pageSize?: PageSizeMillimeters
   yRatio: number
+  defaultRotation?: number
 }): SealLayer[] {
   const normalizedPageCount = Math.max(1, Math.floor(pageCount))
   const groupId = createLayerId('consecutive')
@@ -115,7 +119,7 @@ export function createConsecutiveSealLayers({
     yRatio,
     widthRatio: segmentWidthRatio,
     heightRatio,
-    rotation: 0,
+    rotation: defaultRotation,
     clip: {
       xRatio: Number((pageIndex / normalizedPageCount).toFixed(6)),
       widthRatio: clipWidthRatio,

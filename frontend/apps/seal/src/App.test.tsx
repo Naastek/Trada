@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('./components/PdfWorkspace', () => ({
   PdfWorkspace: (props: {
-    layers: Array<{ id: string }>
+    layers: Array<{ id: string; rotation: number }>
     onPageSizesChange: (pageSizes: Array<{ widthMm: number; heightMm: number }>) => void
     onSelectLayer: (id: string) => void
     pdfUrl: string
@@ -15,6 +15,7 @@ vi.mock('./components/PdfWorkspace', () => ({
   }) => props.pdfUrl || props.layers.length > 0 ? (
     <div aria-label="PDF 用印预览">
       <span aria-label="图层数量">{props.layers.length}</span>
+      <span aria-label="图层旋转角度">{props.layers.map((layer) => layer.rotation).join(',')}</span>
       {props.pdfUrl ? (
         <button
           type="button"
@@ -109,6 +110,7 @@ const bootstrap: BootstrapPayload = {
       imageHash: 'hash-stamp',
       widthPx: 240,
       heightPx: 240,
+      defaultRotation: 0,
       enabled: true,
       createdAt: '2026-06-18T00:00:00.000Z',
     },
@@ -122,6 +124,7 @@ const bootstrap: BootstrapPayload = {
       imageHash: 'hash-signature',
       widthPx: 260,
       heightPx: 120,
+      defaultRotation: 0,
       enabled: true,
       createdAt: '2026-06-18T00:00:00.000Z',
     },
@@ -1362,6 +1365,54 @@ describe('Seal workspace', () => {
       ),
     )
     expect(within(screen.getByLabelText('合同章 A 素材卡片')).getByText(/启用/)).toBeInTheDocument()
+  })
+
+  it('lets admins crop a stamp image and set its default rotation', async () => {
+    const croppedAsset = {
+      ...bootstrap.assets[0],
+      id: 'asset-version-stamp-cropped',
+      defaultRotation: 90,
+      imageHash: 'hash-stamp-cropped',
+      widthPx: 180,
+    }
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input)
+      if (path.endsWith('/api/bootstrap')) return jsonResponse(bootstrap)
+      if (path.endsWith('/api/assets/asset-version-stamp/image-settings') && init?.method === 'POST') {
+        return jsonResponse({ asset: croppedAsset })
+      }
+      return jsonResponse({ message: 'unexpected request' }, 500)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    render(<App />)
+
+    await screen.findByRole('heading', { name: '工作台' })
+    fireEvent.click(screen.getByRole('button', { name: '印章库' }))
+    fireEvent.click(await screen.findByRole('button', { name: '裁剪并设置 合同专用章 默认角度' }))
+
+    const dialog = await screen.findByRole('dialog', { name: '管理图片 · 合同专用章' })
+    fireEvent.change(within(dialog).getByLabelText('左侧裁剪百分比'), { target: { value: '25' } })
+    fireEvent.change(within(dialog).getByLabelText('右侧裁剪百分比'), { target: { value: '5' } })
+    fireEvent.change(within(dialog).getByLabelText('用印时默认旋转角度'), { target: { value: '90' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: '保存图片设置' }))
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      '/trada/seal/api/assets/asset-version-stamp/image-settings',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({
+          crop: { xRatio: 0.25, yRatio: 0, widthRatio: 0.7, heightRatio: 1 },
+          defaultRotation: 90,
+        }),
+      }),
+    ))
+    expect(await screen.findByText('默认角度 90°')).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: '管理图片 · 合同专用章' })).not.toBeInTheDocument()
+
+    await openDraft()
+    expect(await screen.findByLabelText('图层旋转角度')).toHaveTextContent('0')
+    fireEvent.click(screen.getByRole('button', { name: '普通盖章' }))
+    expect(screen.getByLabelText('图层旋转角度')).toHaveTextContent('0,90')
   })
 
   it('shows admin-only pages to non-admin users but prevents entering them', async () => {

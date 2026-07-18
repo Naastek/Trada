@@ -67,6 +67,7 @@ const designStamp: SealAssetVersion = {
   imageHash: 'design-seal-stamp',
   widthPx: 320,
   heightPx: 320,
+  defaultRotation: 0,
   enabled: true,
   createdAt: now,
 }
@@ -81,6 +82,7 @@ const designSignature: SealAssetVersion = {
   imageHash: 'design-seal-signature',
   widthPx: 320,
   heightPx: 120,
+  defaultRotation: 0,
   enabled: true,
   createdAt: now,
 }

@@ -1810,6 +1810,104 @@ textarea {
   box-shadow: 0 22px 70px rgba(21, 36, 31, 0.18);
 }
 
+.asset-image-settings-modal {
+  width: min(620px, 100%);
+  overflow: hidden;
+}
+
+.asset-image-settings {
+  display: grid;
+  gap: 14px;
+  padding: 14px;
+}
+
+.asset-image-settings > .muted {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.asset-crop-preview {
+  position: relative;
+  width: min(100%, 420px);
+  max-height: 300px;
+  margin: 0 auto;
+  overflow: hidden;
+  border: 1px solid var(--color-border-medium);
+  border-radius: 8px;
+  background-color: #fffefa;
+  background-image:
+    linear-gradient(45deg, var(--color-surface-subtle) 25%, transparent 25%),
+    linear-gradient(-45deg, var(--color-surface-subtle) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, var(--color-surface-subtle) 75%),
+    linear-gradient(-45deg, transparent 75%, var(--color-surface-subtle) 75%);
+  background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+  background-size: 16px 16px;
+}
+
+.asset-crop-preview img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.asset-crop-preview__selection {
+  position: absolute;
+  border: 2px solid var(--color-brand);
+  box-shadow: 0 0 0 999px rgba(18, 28, 25, 0.55);
+  pointer-events: none;
+}
+
+.asset-crop-controls {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 16px;
+}
+
+.asset-crop-controls label,
+.asset-rotation-field {
+  display: grid;
+  gap: 6px;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.asset-crop-controls label > span {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.asset-crop-controls input {
+  width: 100%;
+  accent-color: var(--color-brand);
+}
+
+.asset-rotation-field__control {
+  display: grid;
+  grid-template-columns: auto minmax(0, 120px) auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.asset-rotation-field__control input {
+  min-height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--color-border-medium);
+  border-radius: 6px;
+  background: #fffefa;
+  color: var(--color-text);
+  font: inherit;
+}
+
+.asset-rotation-presets {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
 .asset-dialog-form {
   display: grid;
   gap: 12px;
@@ -1908,6 +2006,10 @@ textarea {
 }
 
 @media (max-width: 640px) {
+  .asset-crop-controls {
+    grid-template-columns: 1fr;
+  }
+
   .pdf-panel {
     height: clamp(500px, calc(100dvh - 108px), 760px);
   }

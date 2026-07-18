@@ -20,6 +20,7 @@ describe('Seal layer geometry', () => {
       assetId: 'asset-stamp',
       assetVersionId: 'asset-version-stamp',
       assetName: '合同专用章',
+      defaultRotation: 23,
       pageIndex: 1,
       pageSize: { widthMm: 210, heightMm: 297 },
     })
@@ -27,7 +28,7 @@ describe('Seal layer geometry', () => {
     expect(layer.type).toBe('stamp')
     expect(layer.placement).toBe('normal')
     expect(layerWidthMillimeters(layer, { widthMm: 210, heightMm: 297 })).toBeCloseTo(40, 1)
-    expect(layer.rotation).toBe(0)
+    expect(layer.rotation).toBe(23)
   })
 
   it('creates right-edge consecutive seal segments using the same y position', () => {
@@ -35,6 +36,7 @@ describe('Seal layer geometry', () => {
       assetId: 'asset-stamp',
       assetVersionId: 'asset-version-stamp',
       assetName: '合同专用章',
+      defaultRotation: -12,
       pageCount: 3,
       pageSize: { widthMm: 210, heightMm: 297 },
       yRatio: 0.36,
@@ -44,6 +46,7 @@ describe('Seal layer geometry', () => {
     expect(layers.map((layer) => layer.pageIndex)).toEqual([0, 1, 2])
     expect(layers.every((layer) => layer.xRatio > 0.93)).toBe(true)
     expect(layers.every((layer) => layer.yRatio === 0.36)).toBe(true)
+    expect(layers.every((layer) => layer.rotation === -12)).toBe(true)
     expect(layers[0].widthRatio * 3 * 210).toBeCloseTo(40, 1)
     expect(layers[0].heightRatio * 297).toBeCloseTo(40, 1)
     expect(layers.map((layer) => layer.clip)).toEqual([

@@ -226,6 +226,7 @@ function publicAsset(asset: SealAssetVersion) {
     imageHash: asset.imageHash,
     widthPx: asset.widthPx,
     heightPx: asset.heightPx,
+    defaultRotation: asset.defaultRotation,
     enabled: asset.enabled,
     createdAt: asset.createdAt,
   }
@@ -696,7 +697,10 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       const actor = kind === 'stamp' ? actorWithAdminRole(request, repository) : requireActor(request as AuthenticatedRequest)
       const name = typeof request.body.name === 'string' ? request.body.name : ''
       const folderId = typeof request.body.folderId === 'string' ? request.body.folderId : ''
-      const asset = await repository.createAsset({ ...fileFromRequest(request), folderId, kind, name }, actor)
+      const defaultRotation = request.body.defaultRotation === undefined || request.body.defaultRotation === ''
+        ? undefined
+        : Number(request.body.defaultRotation)
+      const asset = await repository.createAsset({ ...fileFromRequest(request), defaultRotation, folderId, kind, name }, actor)
       response.status(201).json({ asset: publicAsset(asset) })
     } catch (error) {
       next(error)
@@ -727,6 +731,33 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
         return
       }
       response.send(await readFile(asset.imagePath))
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.post('/api/assets/:id/image-settings', async (request, response, next) => {
+    try {
+      const existing = repository.listAssetVersions([stringParam(request, 'id')])[0]
+      const actor = existing?.kind === 'stamp' ? actorWithAdminRole(request, repository) : requireActor(request as AuthenticatedRequest)
+      const body = isPlainObject(request.body) ? request.body : {}
+      if (body.crop !== undefined && !isPlainObject(body.crop)) {
+        throw new HttpError(400, '裁剪范围无效')
+      }
+      const crop = isPlainObject(body.crop)
+        ? {
+            heightRatio: body.crop.heightRatio as number,
+            widthRatio: body.crop.widthRatio as number,
+            xRatio: body.crop.xRatio as number,
+            yRatio: body.crop.yRatio as number,
+          }
+        : undefined
+      const asset = await repository.updateAssetImageSettings(
+        stringParam(request, 'id'),
+        { crop, defaultRotation: body.defaultRotation as number | undefined },
+        actor,
+      )
+      response.json({ asset: publicAsset(asset) })
     } catch (error) {
       next(error)
     }
