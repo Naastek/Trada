@@ -116,16 +116,23 @@ button {
   text-align: left;
 }
 
-.nav-item:disabled,
-.mobile-menu__item:disabled {
+.nav-item:disabled {
   cursor: not-allowed;
-  opacity: 0.48;
+  background: color-mix(in srgb, var(--color-sidebar-text) 3%, transparent);
+  color: color-mix(in srgb, var(--color-sidebar-text) 28%, transparent);
+  opacity: 1;
 }
 
 .nav-item:disabled:hover,
 .nav-item:disabled:focus-visible {
-  background: transparent;
-  color: color-mix(in srgb, var(--color-sidebar-text) 78%, transparent);
+  background: color-mix(in srgb, var(--color-sidebar-text) 3%, transparent);
+  color: color-mix(in srgb, var(--color-sidebar-text) 28%, transparent);
+}
+
+.mobile-menu__item:disabled {
+  cursor: not-allowed;
+  filter: grayscale(1);
+  opacity: 0.4;
 }
 
 .feishu-save-success-modal {
