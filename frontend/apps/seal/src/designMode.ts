@@ -196,7 +196,13 @@ const designBootstrap: BootstrapPayload = {
 const designFeishuConnection = {
   id: 'DESIGN-FEISHU-A',
   name: '设计租户 A',
+  appId: 'cli_design',
+  appSecretConfigured: true,
+  verificationTokenConfigured: true,
+  tenantKey: 'tenant-design',
   approvalCode: 'DESIGN-APPROVAL-CODE',
+  oauthRedirectUrl: 'https://example.com/trada/seal/api/integrations/feishu/DESIGN-FEISHU-A/oauth/callback',
+  enabled: true,
   fields: {
     company: 'widget-company', stampTypes: 'widget-stamps', reason: 'widget-reason',
     attachments: 'widget-files', title: 'widget-title',
@@ -208,6 +214,7 @@ const designFeishuConnection = {
     company_design: { contract: { assetId: designStamp.assetId, stampName: designStamp.name } },
   },
   updatedAt: now,
+  connectionUpdatedAt: now,
 }
 
 function dataUrl(svg: string) {
@@ -324,6 +331,10 @@ export function createSealDesignModeFetch(): typeof fetch {
     }
 
     if (pathname.includes('/api/feishu/admin/connections/') && pathname.endsWith('/mapping') && method === 'PUT') {
+      return jsonResponse({ connection: designFeishuConnection })
+    }
+
+    if (pathname.includes('/api/feishu/admin/connections/') && method === 'PUT') {
       return jsonResponse({ connection: designFeishuConnection })
     }
 

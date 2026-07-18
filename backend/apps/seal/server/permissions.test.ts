@@ -52,8 +52,8 @@ describe('Seal PassAuth business permissions', () => {
     expect(initial.body.permissionCatalog).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ key: 'page.workbench', label: '工作台', group: '页面' }),
-        expect.objectContaining({ key: 'page.drafts', label: '草稿箱', group: '页面' }),
-        expect.objectContaining({ key: 'page.archive', label: '用印记录', group: '页面' }),
+        expect.objectContaining({ key: 'page.drafts', label: '收件箱', group: '页面' }),
+        expect.objectContaining({ key: 'page.archive', label: 'Archive 归档', group: '页面' }),
         expect.objectContaining({ key: 'page.assets', label: '印章库', group: '页面' }),
         expect.objectContaining({ key: 'case.search', label: '搜索用印记录', group: '用印记录' }),
         expect.objectContaining({ key: 'asset.signature.manage', label: '个人签名维护', group: '签名库' }),

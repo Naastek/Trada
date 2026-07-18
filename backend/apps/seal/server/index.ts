@@ -11,29 +11,25 @@ const config = loadRuntimeConfig()
 ensureRuntimeDirectories(config)
 
 const repository = createRepository({ sqlitePath: config.sqlitePath, storageDir: config.storageDir })
-const feishuStore = createFeishuStore(config.sqlitePath, repository)
+const feishuStore = createFeishuStore(config.sqlitePath, repository, config.feishuConfigEncryptionKey)
 await ensureDefaultSealAssets(repository, config.seedDemoAssets)
 const pdfConverter = createPdfConverter(config.libreOfficeBin)
-const feishuImporter = config.feishuConnections.length > 0
-  ? new FeishuApprovalImporter(
-      repository,
-      feishuStore,
-      config.feishuConnections,
-      createFeishuApiClient(),
-      pdfConverter,
-      createRasterPreviewPdfRenderer(config.pdftoppmBin),
-    )
-  : undefined
-await feishuImporter?.subscribeAll()
+const feishuImporter = new FeishuApprovalImporter(
+  repository,
+  feishuStore,
+  config.feishuConnections,
+  createFeishuApiClient(),
+  pdfConverter,
+  createRasterPreviewPdfRenderer(config.pdftoppmBin),
+)
+await feishuImporter.subscribeAll()
 setImmediate(() => {
-  void feishuImporter?.resumeQueuedEvents().catch((error: unknown) => {
+  void feishuImporter.resumeQueuedEvents().catch((error: unknown) => {
     console.error('Seal 飞书待处理事件恢复失败', { message: error instanceof Error ? error.message : '未知错误' })
   })
 })
-const feishuRetryTimer = feishuImporter
-  ? setInterval(() => { void feishuImporter.resumeQueuedEvents() }, 60_000)
-  : undefined
-feishuRetryTimer?.unref()
+const feishuRetryTimer = setInterval(() => { void feishuImporter.resumeQueuedEvents() }, 60_000)
+feishuRetryTimer.unref()
 const app = createApp(repository, {
   internalPlatformToken: config.internalPlatformToken,
   pdfConverter,
@@ -56,7 +52,7 @@ function shutdown() {
   }
 
   isShuttingDown = true
-  if (feishuRetryTimer) clearInterval(feishuRetryTimer)
+  clearInterval(feishuRetryTimer)
   server.close(() => {
     feishuStore.close()
     repository.close()

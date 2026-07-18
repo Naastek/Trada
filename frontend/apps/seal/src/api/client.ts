@@ -124,6 +124,23 @@ export function fetchFeishuAdminConfiguration() {
   return requestJson<FeishuAdminConfiguration>('/api/feishu/admin/configuration')
 }
 
+export function saveFeishuConnection(connectionId: string, input: {
+  expectedUpdatedAt: string
+  name: string
+  appId: string
+  appSecret: string
+  verificationToken: string
+  tenantKey: string
+  approvalCode: string
+  oauthRedirectUrl: string
+  enabled: boolean
+}) {
+  return requestJson<{ connection: FeishuAdminConnection }>(`/api/feishu/admin/connections/${encodeURIComponent(connectionId)}`, {
+    method: 'PUT',
+    body: JSON.stringify(input),
+  })
+}
+
 export function saveFeishuConnectionMapping(connectionId: string, input: {
   expectedUpdatedAt: string
   fields: FeishuApprovalFieldMapping

@@ -365,6 +365,21 @@ function ensureSchema(db: DatabaseSync) {
     create index if not exists seal_feishu_identity_links_auth_user_idx
       on seal_feishu_identity_links(auth_user_id, connection_id);
 
+    create table if not exists seal_feishu_connections (
+      id text primary key,
+      name text not null,
+      app_id text not null,
+      app_secret_ciphertext text not null,
+      verification_token_ciphertext text not null,
+      tenant_key text not null default '',
+      approval_code text not null,
+      oauth_redirect_url text not null,
+      enabled integer not null default 1,
+      updated_by_auth_user_id text not null,
+      created_at text not null,
+      updated_at text not null
+    );
+
     create table if not exists seal_feishu_connection_mappings (
       connection_id text primary key,
       fields_json text not null,

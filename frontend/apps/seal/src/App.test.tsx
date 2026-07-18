@@ -214,7 +214,8 @@ describe('Seal workspace', () => {
 
     render(<App />)
 
-    fireEvent.click(await screen.findByRole('button', { name: '飞书收件箱' }))
+    fireEvent.click(await screen.findByRole('button', { name: '收件箱' }))
+    expect(screen.getAllByText('收件箱').length).toBeGreaterThan(2)
     fireEvent.click(await screen.findByRole('button', { name: '开始用印 客户年度采购协议' }))
     await screen.findByText('只能使用本流程指定的印章，可重复放置并添加骑缝章。')
     expect(screen.queryByRole('option', { name: '合同专用章' })).not.toBeInTheDocument()
@@ -1433,7 +1434,10 @@ describe('Seal workspace', () => {
 
   it('lets Seal admins configure Feishu fields, company stamp matrices, and Trada user links', async () => {
     const connection = {
-      id: 'tenant-a', name: '主体 A 飞书', approvalCode: 'approval-1', updatedAt: '',
+      id: 'tenant-a', name: '主体 A 飞书', appId: 'cli-a', appSecretConfigured: true,
+      verificationTokenConfigured: true, tenantKey: 'tenant-a', approvalCode: 'approval-1',
+      oauthRedirectUrl: 'https://example.com/trada/seal/api/integrations/feishu/tenant-a/oauth/callback',
+      enabled: true, updatedAt: '', connectionUpdatedAt: '2026-01-01T00:00:00.000Z',
       fields: { company: 'company-widget', stampTypes: 'stamp-widget', reason: 'reason-widget', attachments: 'files-widget', title: 'title-widget' },
       companyOptions: { company_a: { companyName: '万汇公司', folderId: 'folder-wanhui' } },
       stampMappings: { company_a: { contract: { assetId: 'asset-stamp', stampName: '合同专用章' } } },
@@ -1479,5 +1483,54 @@ describe('Seal workspace', () => {
       '/trada/seal/api/feishu/admin/connections/tenant-a/mapping',
       expect.objectContaining({ method: 'PUT', body: expect.stringContaining('new-files-widget') }),
     ))
+  })
+
+  it('lets Seal admins explicitly add and validate a Feishu connection', async () => {
+    const configuredConnection = {
+      id: 'tenant-b', name: '主体 B 飞书', appId: 'cli-b', appSecretConfigured: true,
+      verificationTokenConfigured: true, tenantKey: 'tenant-b', approvalCode: 'approval-b',
+      oauthRedirectUrl: 'https://example.com/trada/seal/api/integrations/feishu/tenant-b/oauth/callback',
+      enabled: true, fields: {}, companyOptions: {}, stampMappings: {}, updatedAt: '',
+      connectionUpdatedAt: '2026-07-18T00:00:00.000Z',
+    }
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input)
+      if (path.includes('/api/feishu/admin/configuration')) {
+        return jsonResponse({ connections: [], identityLinks: [], profiles: [] })
+      }
+      if (path.includes('/api/feishu/admin/connections/tenant-b') && init?.method === 'PUT') {
+        return jsonResponse({ connection: configuredConnection })
+      }
+      return jsonResponse({
+        ...bootstrap,
+        currentUser: {
+          ...bootstrap.currentUser,
+          effectivePermissionKeys: [...(bootstrap.currentUser.effectivePermissionKeys ?? []), 'page.feishu.manage'],
+        },
+      })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    render(<App />)
+
+    fireEvent.click(await screen.findByRole('button', { name: '飞书集成' }))
+    await screen.findByRole('heading', { name: '飞书集成' })
+    fireEvent.change(await screen.findByLabelText('连接 ID'), { target: { value: 'tenant-b' } })
+    fireEvent.change(screen.getByLabelText('连接名称'), { target: { value: '主体 B 飞书' } })
+    fireEvent.change(screen.getByLabelText('App ID'), { target: { value: 'cli-b' } })
+    fireEvent.change(screen.getByLabelText('App Secret'), { target: { value: 'app-secret-b' } })
+    fireEvent.change(screen.getByLabelText('Verification Token'), { target: { value: 'verify-token-b' } })
+    fireEvent.change(screen.getByLabelText('审批定义 Code'), { target: { value: 'approval-b' } })
+    fireEvent.change(screen.getByLabelText('OAuth 回调地址'), { target: { value: configuredConnection.oauthRedirectUrl } })
+    fireEvent.click(screen.getByRole('button', { name: '验证并保存连接' }))
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      '/trada/seal/api/feishu/admin/connections/tenant-b',
+      expect.objectContaining({
+        method: 'PUT',
+        body: expect.stringContaining('app-secret-b'),
+      }),
+    ))
+    expect(await screen.findByLabelText('公司主体控件 ID')).toBeInTheDocument()
+    expect(screen.getByText(/飞书事件回调地址：.*tenant-b\/events/)).toBeInTheDocument()
   })
 })

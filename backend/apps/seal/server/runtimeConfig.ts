@@ -26,6 +26,7 @@ export interface RuntimeConfig {
   sqlitePath: string
   storageDir: string
   feishuConnections: FeishuConnectionConfig[]
+  feishuConfigEncryptionKey: string
 }
 
 function parseFeishuConnections(value: string | undefined): FeishuConnectionConfig[] {
@@ -98,6 +99,7 @@ export function loadRuntimeConfig(env: NodeJS.ProcessEnv = process.env, cwd = pr
   const platformAuthModeValue = env.PLATFORM_AUTH_MODE?.trim()
   const seedDemoAssets = parseDemoAssetSeedFlag(env.SEAL_SEED_DEMO_ASSETS)
   const feishuConnections = parseFeishuConnections(env.SEAL_FEISHU_CONNECTIONS_JSON)
+  const feishuConfigEncryptionKey = env.SEAL_FEISHU_CONFIG_ENCRYPTION_KEY?.trim() || internalPlatformToken || 'seal-feishu-local-development-key'
 
   if (!Number.isInteger(port) || port <= 0 || port > 65_535) {
     throw new Error(`无效端口: ${env.PORT ?? ''}`)
@@ -113,6 +115,7 @@ export function loadRuntimeConfig(env: NodeJS.ProcessEnv = process.env, cwd = pr
 
   if (isProductionLike) {
     assertStrongProductionSecret('TRADA_INTERNAL_TOKEN', internalPlatformToken)
+    assertStrongProductionSecret('SEAL_FEISHU_CONFIG_ENCRYPTION_KEY', feishuConfigEncryptionKey)
 
     if (!platformAuthModeValue) {
       throw new Error('生产类环境（含 staging/qa）必须显式设置 PLATFORM_AUTH_MODE')
@@ -155,6 +158,7 @@ export function loadRuntimeConfig(env: NodeJS.ProcessEnv = process.env, cwd = pr
     sqlitePath: resolveRuntimePath(cwd, env.SQLITE_PATH?.trim() || 'data/seal.sqlite'),
     storageDir: resolveRuntimePath(cwd, env.SEAL_STORAGE_DIR?.trim() || 'data/files'),
     feishuConnections,
+    feishuConfigEncryptionKey,
   }
 }
 

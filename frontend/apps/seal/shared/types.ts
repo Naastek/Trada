@@ -112,11 +112,18 @@ export interface FeishuStampOptionMapping {
 export interface FeishuAdminConnection {
   id: string
   name: string
+  appId: string
+  appSecretConfigured: boolean
+  verificationTokenConfigured: boolean
+  tenantKey: string
   approvalCode: string
+  oauthRedirectUrl: string
+  enabled: boolean
   fields: FeishuApprovalFieldMapping
   companyOptions: Record<string, FeishuCompanyOptionMapping>
   stampMappings: Record<string, Record<string, FeishuStampOptionMapping>>
   updatedAt: string
+  connectionUpdatedAt: string
 }
 
 export interface SealProfileSummary {

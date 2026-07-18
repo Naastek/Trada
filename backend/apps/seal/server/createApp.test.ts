@@ -187,6 +187,29 @@ describe('Seal API', () => {
     expect(bootstrap.body.manualCaseCreationEnabled).toBe(false)
   })
 
+  it('keeps legacy manual drafts read-only after the inbox-only workflow is enabled', async () => {
+    const actor = { authUserId: 'auth-user-1', username: 'operator', displayName: 'Operator' }
+    const legacy = repository.createCase({ title: '历史草稿', sealReason: '过往用印记录' }, actor)
+    const app = createApp(repository, { allowManualCases: false, authOverride: actor })
+
+    await request(app)
+      .patch(`/api/cases/${legacy.id}`)
+      .send({ title: '不应修改' })
+      .expect(409, { message: '只能从收件箱开始待办用印任务' })
+    await request(app)
+      .put(`/api/cases/${legacy.id}/layers`)
+      .send({ layers: [] })
+      .expect(409, { message: '只能从收件箱开始待办用印任务' })
+    await request(app)
+      .post(`/api/cases/${legacy.id}/finalize`)
+      .send()
+      .expect(409, { message: '只能从收件箱开始待办用印任务' })
+    await request(app)
+      .delete(`/api/cases/${legacy.id}`)
+      .expect(409, { message: '历史用印记录已转入归档，不能再从工作台修改或删除' })
+    expect(repository.getCase(legacy.id)).not.toBeNull()
+  })
+
   it('exposes Feishu mapping administration only through the Seal integration permission', async () => {
     repository.setSealRole('auth-user-1', {
       role: 'admin', actor: { authUserId: 'auth-user-1', username: 'operator', displayName: 'Operator' },
@@ -210,6 +233,19 @@ describe('Seal API', () => {
       const configuration = await request(adminApp).get('/api/feishu/admin/configuration').expect(200)
       expect(configuration.body.connections).toEqual([expect.objectContaining({ id: 'tenant-a', approvalCode: 'approval-1' })])
       expect(configuration.body.profiles).toEqual([expect.objectContaining({ authUserId: 'auth-user-1' })])
+
+      const createdConnection = await request(adminApp)
+        .put('/api/feishu/admin/connections/tenant-b')
+        .send({
+          expectedUpdatedAt: '', name: '主体 B 飞书', appId: 'cli-b', appSecret: 'strong-secret-b',
+          verificationToken: 'strong-token-b', tenantKey: 'tenant-b', approvalCode: 'approval-b',
+          oauthRedirectUrl: 'https://seal.test/trada/seal/api/integrations/feishu/tenant-b/oauth/callback', enabled: true,
+        })
+        .expect(200)
+      expect(createdConnection.body.connection).toEqual(expect.objectContaining({
+        id: 'tenant-b', appSecretConfigured: true, verificationTokenConfigured: true,
+      }))
+      expect(createdConnection.body.connection).not.toHaveProperty('appSecret')
 
       repository.provisionPlatformUserProfile('auth-user-2', { username: 'other', displayName: 'Other' })
       const operatorApp = createApp(repository, {

@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from 'node:crypto'
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -22,6 +22,33 @@ export interface UpsertFeishuIdentityLinkInput {
   authUserId: string
 }
 
+export interface StoredFeishuConnection {
+  id: string
+  name: string
+  appId: string
+  appSecret: string
+  verificationToken: string
+  tenantKey: string
+  approvalCode: string
+  oauthRedirectUrl: string
+  enabled: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+export interface SaveFeishuConnectionInput {
+  id: string
+  expectedUpdatedAt: string
+  name: string
+  appId: string
+  appSecret?: string
+  verificationToken?: string
+  tenantKey?: string
+  approvalCode: string
+  oauthRedirectUrl: string
+  enabled: boolean
+}
+
 export interface ImportFeishuApprovalInput {
   connectionId: string
   approvalCode: string
@@ -39,6 +66,9 @@ export interface ImportFeishuApprovalInput {
 
 export interface FeishuStore {
   close(): void
+  listConnectionConfigs(): StoredFeishuConnection[]
+  getConnectionConfig(id: string): StoredFeishuConnection | null
+  saveConnectionConfig(input: SaveFeishuConnectionInput, actor: SealActor): StoredFeishuConnection
   upsertIdentityLink(input: UpsertFeishuIdentityLinkInput, actor: SealActor): FeishuIdentityLink
   listIdentityLinks(actor: SealActor): FeishuIdentityLink[]
   deleteIdentityLink(id: string, actor: SealActor): { deletedLinkId: string }
@@ -120,6 +150,20 @@ interface ConnectionMappingRow {
   updated_at: string
 }
 
+interface ConnectionConfigRow {
+  id: string
+  name: string
+  app_id: string
+  app_secret_ciphertext: string
+  verification_token_ciphertext: string
+  tenant_key: string
+  approval_code: string
+  oauth_redirect_url: string
+  enabled: number
+  created_at: string
+  updated_at: string
+}
+
 function nowIso() {
   return new Date().toISOString()
 }
@@ -188,8 +232,9 @@ function mapEvent(row: EventRow): QueuedFeishuEvent {
   }
 }
 
-export function createFeishuStore(sqlitePath: string, repository: Repository): FeishuStore {
+export function createFeishuStore(sqlitePath: string, repository: Repository, encryptionSecret = 'seal-feishu-local-development-key'): FeishuStore {
   const db = new DatabaseSync(sqlitePath)
+  const encryptionKey = createHash('sha256').update(encryptionSecret).digest()
   const recoveryTimestamp = nowIso()
   db.exec('begin immediate')
   try {
@@ -234,6 +279,42 @@ export function createFeishuStore(sqlitePath: string, repository: Repository): F
     return row ? mapLink(row) : null
   }
 
+  function encryptSecret(value: string) {
+    const iv = randomBytes(12)
+    const cipher = createCipheriv('aes-256-gcm', encryptionKey, iv)
+    const ciphertext = Buffer.concat([cipher.update(value, 'utf8'), cipher.final()])
+    return ['v1', iv.toString('base64url'), cipher.getAuthTag().toString('base64url'), ciphertext.toString('base64url')].join('.')
+  }
+
+  function decryptSecret(value: string) {
+    const [version, iv, tag, ciphertext] = value.split('.')
+    if (version !== 'v1' || !iv || !tag || !ciphertext) throw new Error('飞书连接密钥密文格式无效')
+    const decipher = createDecipheriv('aes-256-gcm', encryptionKey, Buffer.from(iv, 'base64url'))
+    decipher.setAuthTag(Buffer.from(tag, 'base64url'))
+    return Buffer.concat([decipher.update(Buffer.from(ciphertext, 'base64url')), decipher.final()]).toString('utf8')
+  }
+
+  function mapConnectionConfig(row: ConnectionConfigRow): StoredFeishuConnection {
+    return {
+      id: row.id,
+      name: row.name,
+      appId: row.app_id,
+      appSecret: decryptSecret(row.app_secret_ciphertext),
+      verificationToken: decryptSecret(row.verification_token_ciphertext),
+      tenantKey: row.tenant_key,
+      approvalCode: row.approval_code,
+      oauthRedirectUrl: row.oauth_redirect_url,
+      enabled: row.enabled === 1,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    }
+  }
+
+  function getConnectionConfig(id: string) {
+    const row = db.prepare('select * from seal_feishu_connections where id = ?').get(id.trim()) as ConnectionConfigRow | undefined
+    return row ? mapConnectionConfig(row) : null
+  }
+
   function findLinkByAuthUser(connectionId: string, authUserId: string) {
     const row = db.prepare(
       `select * from seal_feishu_identity_links
@@ -269,6 +350,61 @@ export function createFeishuStore(sqlitePath: string, repository: Repository): F
   return {
     close() {
       db.close()
+    },
+    listConnectionConfigs() {
+      const rows = db.prepare('select * from seal_feishu_connections order by name, id').all() as unknown as ConnectionConfigRow[]
+      const connections: StoredFeishuConnection[] = []
+      for (const row of rows) connections.push(mapConnectionConfig(row))
+      return connections
+    },
+    getConnectionConfig,
+    saveConnectionConfig(input, actor) {
+      if (!canManageFeishu(actor)) throw new HttpError(403, '无权维护飞书连接')
+      const id = input.id.trim()
+      const current = getConnectionConfig(id)
+      if ((current?.updatedAt ?? '') !== input.expectedUpdatedAt.trim()) {
+        throw new HttpError(409, '飞书连接已被其他管理员更新，请刷新后重新编辑')
+      }
+      const appSecret = input.appSecret?.trim() || current?.appSecret || ''
+      const verificationToken = input.verificationToken?.trim() || current?.verificationToken || ''
+      if (!id || !input.name.trim() || !input.appId.trim() || !appSecret || !verificationToken || !input.approvalCode.trim() || !input.oauthRedirectUrl.trim()) {
+        throw new HttpError(400, '连接 ID、名称、App ID、App Secret、Verification Token、审批 Code 和 OAuth 回调地址不能为空')
+      }
+      const timestamp = nowIso()
+      db.exec('begin immediate')
+      try {
+        db.prepare(
+          `insert into seal_feishu_connections(
+             id, name, app_id, app_secret_ciphertext, verification_token_ciphertext, tenant_key,
+             approval_code, oauth_redirect_url, enabled, updated_by_auth_user_id, created_at, updated_at
+           ) values(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           on conflict(id) do update set
+             name = excluded.name,
+             app_id = excluded.app_id,
+             app_secret_ciphertext = excluded.app_secret_ciphertext,
+             verification_token_ciphertext = excluded.verification_token_ciphertext,
+             tenant_key = excluded.tenant_key,
+             approval_code = excluded.approval_code,
+             oauth_redirect_url = excluded.oauth_redirect_url,
+             enabled = excluded.enabled,
+             updated_by_auth_user_id = excluded.updated_by_auth_user_id,
+             updated_at = excluded.updated_at`,
+        ).run(
+          id, input.name.trim(), input.appId.trim(), encryptSecret(appSecret), encryptSecret(verificationToken),
+          input.tenantKey?.trim() ?? '', input.approvalCode.trim(), input.oauthRedirectUrl.trim(), input.enabled ? 1 : 0,
+          actor.authUserId, current?.createdAt ?? timestamp, timestamp,
+        )
+        recordAudit('', actor, 'feishu_connection_updated', {
+          connectionId: id,
+          enabled: input.enabled,
+          created: !current,
+        })
+        db.exec('commit')
+      } catch (error) {
+        db.exec('rollback')
+        throw error
+      }
+      return getConnectionConfig(id)!
     },
     upsertIdentityLink(input, actor) {
       const connectionId = input.connectionId.trim()

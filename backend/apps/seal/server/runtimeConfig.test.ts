@@ -142,6 +142,27 @@ describe('loadRuntimeConfig', () => {
     }, '/tmp/seal').internalPlatformToken).toBe('密'.repeat(11))
   })
 
+  it.each(['production', 'staging', 'qa'])(
+    'requires a strong Feishu configuration encryption key in %s when explicitly configured',
+    (nodeEnv) => {
+      expect(() => loadRuntimeConfig({
+        NODE_ENV: nodeEnv,
+        PLATFORM_AUTH_MODE: 'required',
+        PLATFORM_AUTH_VERIFY_URL: platformAuthVerifyUrl,
+        TRADA_INTERNAL_TOKEN: strongInternalToken,
+        SEAL_FEISHU_CONFIG_ENCRYPTION_KEY: 'weak',
+      }, '/tmp/seal')).toThrow(/SEAL_FEISHU_CONFIG_ENCRYPTION_KEY/)
+
+      expect(loadRuntimeConfig({
+        NODE_ENV: nodeEnv,
+        PLATFORM_AUTH_MODE: 'required',
+        PLATFORM_AUTH_VERIFY_URL: platformAuthVerifyUrl,
+        TRADA_INTERNAL_TOKEN: strongInternalToken,
+        SEAL_FEISHU_CONFIG_ENCRYPTION_KEY: 'seal-feishu-encryption-key-32-bytes',
+      }, '/tmp/seal').feishuConfigEncryptionKey).toBe('seal-feishu-encryption-key-32-bytes')
+    },
+  )
+
   it('requires explicit required auth in production and rejects unsupported bridge/off modes', () => {
     expect(() => loadRuntimeConfig({
       NODE_ENV: 'production',

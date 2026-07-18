@@ -312,4 +312,61 @@ describe('Feishu approval importer', () => {
       previewPdfRenderer: async (buffer) => buffer,
     })).rejects.toThrow('已缺少接收或执行用印任务所需的权限')
   })
+
+  it('validates and encrypts an explicitly configured Feishu connection without returning secrets', async () => {
+    const api = { subscribeApproval: vi.fn(async () => undefined) } as unknown as FeishuApiClient
+    const importer = new FeishuApprovalImporter(
+      repository, store, [], api, async (buffer) => buffer, async (buffer) => buffer,
+    )
+    const saved = await importer.updateConnection({
+      id: 'tenant-a',
+      expectedUpdatedAt: '',
+      name: '主体 A 飞书',
+      appId: 'cli-test-a',
+      appSecret: 'app-secret-that-must-stay-private',
+      verificationToken: 'verification-token-that-must-stay-private',
+      tenantKey: 'tenant-key-a',
+      approvalCode: 'approval-1',
+      oauthRedirectUrl: 'https://seal.test/trada/seal/api/integrations/feishu/tenant-a/oauth/callback',
+      enabled: true,
+    }, admin)
+
+    expect(api.subscribeApproval).toHaveBeenCalledOnce()
+    expect(saved).toEqual(expect.objectContaining({
+      id: 'tenant-a', appId: 'cli-test-a', appSecretConfigured: true, verificationTokenConfigured: true,
+    }))
+    expect(saved).not.toHaveProperty('appSecret')
+    expect(saved).not.toHaveProperty('verificationToken')
+
+    const db = new DatabaseSync(join(runtimeDir, 'seal.sqlite'))
+    const row = db.prepare(
+      'select app_secret_ciphertext, verification_token_ciphertext from seal_feishu_connections where id = ?',
+    ).get('tenant-a') as { app_secret_ciphertext: string; verification_token_ciphertext: string }
+    db.close()
+    expect(row.app_secret_ciphertext).not.toContain('app-secret-that-must-stay-private')
+    expect(row.verification_token_ciphertext).not.toContain('verification-token-that-must-stay-private')
+
+    const restored = new FeishuApprovalImporter(
+      repository, store, [], api, async (buffer) => buffer, async (buffer) => buffer,
+    )
+    expect(restored.connection('tenant-a')).toEqual(expect.objectContaining({
+      appSecret: 'app-secret-that-must-stay-private',
+      verificationToken: 'verification-token-that-must-stay-private',
+    }))
+
+    const bootstrappedConnection: FeishuConnectionConfig = {
+      ...restored.connection('tenant-a'),
+      fields: { company: 'company-widget', stampTypes: 'stamp-widget', reason: 'reason-widget', attachments: 'files-widget' },
+      companyOptions: { company_a: { companyName: '甲公司', folderId: 'folder-a' } },
+      stampMappings: { company_a: { contract: { assetId: 'stamp-a' } } },
+    }
+    const restoredWithBootstrapMapping = new FeishuApprovalImporter(
+      repository, store, [bootstrappedConnection], api, async (buffer) => buffer, async (buffer) => buffer,
+    )
+    expect(restoredWithBootstrapMapping.adminConnections()[0]).toEqual(expect.objectContaining({
+      fields: bootstrappedConnection.fields,
+      companyOptions: bootstrappedConnection.companyOptions,
+      stampMappings: bootstrappedConnection.stampMappings,
+    }))
+  })
 })

@@ -386,6 +386,30 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     })
   })
 
+  app.put('/api/feishu/admin/connections/:connectionId', async (request, response, next) => {
+    try {
+      const actor = actorWithPermission(request, repository, 'page.feishu.manage')
+      if (!options.feishuImporter) throw new HttpError(503, '飞书集成服务未启用')
+      const body = isPlainObject(request.body) ? request.body : {}
+      response.json({
+        connection: await options.feishuImporter.updateConnection({
+          id: stringParam(request, 'connectionId'),
+          expectedUpdatedAt: trimmedString(body.expectedUpdatedAt),
+          name: trimmedString(body.name),
+          appId: trimmedString(body.appId),
+          appSecret: trimmedString(body.appSecret),
+          verificationToken: trimmedString(body.verificationToken),
+          tenantKey: trimmedString(body.tenantKey),
+          approvalCode: trimmedString(body.approvalCode),
+          oauthRedirectUrl: trimmedString(body.oauthRedirectUrl),
+          enabled: body.enabled !== false,
+        }, actor),
+      })
+    } catch (error) {
+      next(error)
+    }
+  })
+
   app.put('/api/feishu/admin/connections/:connectionId/mapping', (request, response) => {
     const actor = actorWithPermission(request, repository, 'page.feishu.manage')
     if (!options.feishuImporter) throw new HttpError(404, '飞书集成未配置')
@@ -427,11 +451,19 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
 
   app.patch('/api/cases/:id', (request, response) => {
     const actor = actorWithPermission(request, repository, 'case.update')
+    const record = repository.requireCaseForActor(stringParam(request, 'id'), actor, 'edit')
+    if (options.allowManualCases === false && (record.source !== 'feishu' || record.status === 'archived')) {
+      throw new HttpError(409, '只能从收件箱开始待办用印任务')
+    }
     response.json({ case: repository.updateCaseInfo(stringParam(request, 'id'), request.body, actor) })
   })
 
   app.delete('/api/cases/:id', (request, response) => {
     const actor = actorWithPermission(request, repository, 'case.delete_draft')
+    const record = repository.requireCaseForActor(stringParam(request, 'id'), actor, 'delete')
+    if (options.allowManualCases === false && record.source !== 'feishu') {
+      throw new HttpError(409, '历史用印记录已转入归档，不能再从工作台修改或删除')
+    }
     response.json(repository.deleteCase(stringParam(request, 'id'), actor))
   })
 
@@ -531,6 +563,10 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
 
   app.put('/api/cases/:id/layers', (request, response) => {
     const actor = actorWithPermission(request, repository, 'case.layers.manage')
+    const record = repository.requireCaseForActor(stringParam(request, 'id'), actor, 'edit')
+    if (options.allowManualCases === false && (record.source !== 'feishu' || record.status === 'archived')) {
+      throw new HttpError(409, '只能从收件箱开始待办用印任务')
+    }
     response.json({ case: repository.setLayers(stringParam(request, 'id'), layersFromPayload(request.body), actor) })
   })
 
@@ -538,6 +574,9 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     try {
       const actor = actorWithPermission(request, repository, 'case.finalize')
       const record = repository.requireCaseForActor(stringParam(request, 'id'), actor, 'finalize')
+      if (options.allowManualCases === false && (record.source !== 'feishu' || record.status === 'archived')) {
+        throw new HttpError(409, '只能从收件箱开始待办用印任务')
+      }
       if (record.status === 'archived') {
         throw new HttpError(409, '正式归档后不能修改')
       }

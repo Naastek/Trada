@@ -47,8 +47,8 @@ import {
   casePdfUrl,
   createCase,
   createAssetFolder,
-  deleteAsset,
   deleteCase,
+  deleteAsset,
   deleteCaseFile,
   fetchBootstrap,
   fetchFeishuBindUrl,
@@ -61,6 +61,7 @@ import {
   sealedPdfUrl,
   saveLayers,
   saveFeishuConnectionMapping,
+  saveFeishuConnection,
   saveFeishuIdentityLink,
   deleteFeishuIdentityLink,
   SESSION_EXPIRED_EVENT,
@@ -155,6 +156,24 @@ interface FeishuStampRow {
   assetId: string
 }
 
+interface FeishuConnectionForm {
+  id: string
+  expectedUpdatedAt: string
+  name: string
+  appId: string
+  appSecret: string
+  verificationToken: string
+  tenantKey: string
+  approvalCode: string
+  oauthRedirectUrl: string
+  enabled: boolean
+}
+
+const EMPTY_FEISHU_CONNECTION_FORM: FeishuConnectionForm = {
+  id: '', expectedUpdatedAt: '', name: '', appId: '', appSecret: '', verificationToken: '', tenantKey: '',
+  approvalCode: '', oauthRedirectUrl: '', enabled: true,
+}
+
 function mappingRowId() {
   return `mapping-${Date.now()}-${Math.random().toString(16).slice(2)}`
 }
@@ -162,8 +181,8 @@ function mappingRowId() {
 function feishuMappingSignature(fields: FeishuApprovalFieldMapping, companies: FeishuCompanyRow[], stamps: FeishuStampRow[]) {
   return JSON.stringify({
     fields: {
-      company: fields.company.trim(), stampTypes: fields.stampTypes.trim(), reason: fields.reason.trim(),
-      attachments: fields.attachments.trim(), title: fields.title?.trim() ?? '',
+      company: fields.company?.trim() ?? '', stampTypes: fields.stampTypes?.trim() ?? '', reason: fields.reason?.trim() ?? '',
+      attachments: fields.attachments?.trim() ?? '', title: fields.title?.trim() ?? '',
     },
     companies: companies.map(({ optionId, companyName, folderId }) => ({
       optionId: optionId.trim(), companyName: companyName.trim(), folderId,
@@ -428,6 +447,8 @@ export default function App() {
   const [feishuStampRows, setFeishuStampRows] = useState<FeishuStampRow[]>([])
   const [selectedFeishuConnectionId, setSelectedFeishuConnectionId] = useState('')
   const [feishuIdentityForm, setFeishuIdentityForm] = useState({ connectionId: '', feishuUserId: '', feishuUserName: '', authUserId: '' })
+  const [feishuConnectionForm, setFeishuConnectionForm] = useState<FeishuConnectionForm>(EMPTY_FEISHU_CONNECTION_FORM)
+  const [creatingFeishuConnection, setCreatingFeishuConnection] = useState(false)
   const [activeView, setActiveView] = useState<ViewKey>('workbench')
   const [activeCaseId, setActiveCaseId] = useState('')
   const [assetDialog, setAssetDialog] = useState<'folder' | 'stamp' | ''>('')
@@ -470,8 +491,16 @@ export default function App() {
   })
 
   const cases = useMemo(() => bootstrap?.cases ?? [], [bootstrap?.cases])
-  const draftCases = useMemo(() => cases.filter((record) => record.status !== 'archived'), [cases])
-  const archivedCases = useMemo(() => cases.filter((record) => record.status === 'archived'), [cases])
+  const manualCaseCreationEnabled = bootstrap?.manualCaseCreationEnabled !== false
+  const currentAuthUserId = bootstrap?.currentUser.authUserId ?? ''
+  const inboxCases = useMemo(() => cases.filter((record) => manualCaseCreationEnabled
+    ? record.status !== 'archived'
+    : record.source === 'feishu' && record.status !== 'archived' && record.operatorAuthUserId === currentAuthUserId,
+  ), [cases, currentAuthUserId, manualCaseCreationEnabled])
+  const archivedCases = useMemo(() => cases.filter((record) => manualCaseCreationEnabled
+    ? record.status === 'archived'
+    : record.status === 'archived' || record.source !== 'feishu',
+  ), [cases, manualCaseCreationEnabled])
   const assets = useMemo(() => bootstrap?.assets ?? [], [bootstrap?.assets])
   const assetFolders = useMemo(
     () => [...(bootstrap?.assetFolders ?? [])].sort((left, right) => left.name.localeCompare(right.name, 'zh-Hans-CN')),
@@ -553,7 +582,7 @@ export default function App() {
     const value = `${caseDisplayTitle(record)} ${caseDisplayReason(record)} ${record.operatorDisplayName} ${record.sourceFileName} ${usedAssets}`.toLowerCase()
     return value.includes(query.trim().toLowerCase())
   }, [query])
-  const filteredDraftCases = draftCases.filter(recordMatchesQuery)
+  const filteredDraftCases = inboxCases.filter(recordMatchesQuery)
   const filteredArchivedCases = archivedCases.filter(recordMatchesQuery)
   const visibleNavItems = useMemo(
     () => (bootstrap ? SEAL_NAV_ITEMS.filter((item) => hasSealPermission(bootstrap.currentUser, item.permissionKey)) : SEAL_NAV_ITEMS),
@@ -614,6 +643,19 @@ export default function App() {
   useEffect(() => {
     const connection = feishuAdmin?.connections.find((item) => item.id === selectedFeishuConnectionId)
     if (!connection) return
+    setCreatingFeishuConnection(false)
+    setFeishuConnectionForm({
+      id: connection.id,
+      expectedUpdatedAt: connection.connectionUpdatedAt,
+      name: connection.name,
+      appId: connection.appId,
+      appSecret: '',
+      verificationToken: '',
+      tenantKey: connection.tenantKey,
+      approvalCode: connection.approvalCode,
+      oauthRedirectUrl: connection.oauthRedirectUrl,
+      enabled: connection.enabled,
+    })
     setFeishuFields({ ...EMPTY_FEISHU_FIELDS, ...connection.fields })
     setFeishuCompanyRows(Object.entries(connection.companyOptions).map(([optionId, mapping]) => ({
       rowId: mappingRowId(), optionId, companyName: mapping.companyName, folderId: mapping.folderId,
@@ -701,14 +743,10 @@ export default function App() {
   }
 
   function removeCase(deletedCaseId: string) {
-    setBootstrap((current) =>
-      current
-        ? {
-            ...current,
-            cases: current.cases.filter((record) => record.id !== deletedCaseId),
-          }
-        : current,
-    )
+    setBootstrap((current) => current ? {
+      ...current,
+      cases: current.cases.filter((record) => record.id !== deletedCaseId),
+    } : current)
     if (activeCaseId === deletedCaseId) {
       setActiveCaseId('')
       setLayers([])
@@ -759,6 +797,10 @@ export default function App() {
   }
 
   function openCaseInWorkbench(record: SealCaseRecord) {
+    if (!manualCaseCreationEnabled && (record.source !== 'feishu' || record.status === 'archived')) {
+      setError('只能从收件箱开始待办用印任务')
+      return
+    }
     clearLocalDraftFiles()
     pendingCreatedCaseRef.current = null
     setHasPendingCreatedCase(false)
@@ -1030,15 +1072,13 @@ export default function App() {
   }
 
   async function deleteDraftCase(record: SealCaseRecord) {
-    const displayTitle = caseDisplayTitle(record)
     const confirmed = await confirm({
       title: '彻底删除草稿',
-      message: `确认彻底删除草稿「${displayTitle}」？`,
+      message: `确认彻底删除草稿「${caseDisplayTitle(record)}」？`,
       impact: ['该草稿记录、上传文件和图层都会被清除，且不能恢复。'],
       confirmLabel: '删除草稿',
     })
     if (!confirmed) return
-
     setIsSaving(true)
     setError('')
     try {
@@ -1126,6 +1166,54 @@ export default function App() {
       } : current)
     } catch (saveError) {
       setError(saveError instanceof Error ? saveError.message : '飞书流程映射保存失败')
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  async function startNewFeishuConnection() {
+    if (feishuMappingDirty) {
+      const confirmed = await confirm({
+        title: '新增飞书连接',
+        message: '当前流程映射尚未保存。继续后，这些修改不会保留。',
+        confirmLabel: '放弃修改并新增',
+      })
+      if (!confirmed) return
+    }
+    setCreatingFeishuConnection(true)
+    setSelectedFeishuConnectionId('')
+    setFeishuConnectionForm({ ...EMPTY_FEISHU_CONNECTION_FORM })
+    setFeishuFields({ ...EMPTY_FEISHU_FIELDS })
+    setFeishuCompanyRows([])
+    setFeishuStampRows([])
+  }
+
+  async function saveCurrentFeishuConnection() {
+    const connectionId = feishuConnectionForm.id.trim()
+    if (!connectionId) {
+      setError('请先填写连接 ID')
+      return
+    }
+    setIsSaving(true)
+    setError('')
+    try {
+      const response = await saveFeishuConnection(connectionId, feishuConnectionForm)
+      setFeishuAdmin((current) => current ? {
+        ...current,
+        connections: [...current.connections.filter((connection) => connection.id !== response.connection.id), response.connection]
+          .sort((left, right) => left.name.localeCompare(right.name, 'zh-Hans-CN')),
+      } : current)
+      setSelectedFeishuConnectionId(response.connection.id)
+      setCreatingFeishuConnection(false)
+      setFeishuConnectionForm((current) => ({
+        ...current,
+        expectedUpdatedAt: response.connection.connectionUpdatedAt,
+        appSecret: '',
+        verificationToken: '',
+      }))
+      await loadBootstrap()
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : '飞书连接验证或保存失败')
     } finally {
       setIsSaving(false)
     }
@@ -1571,14 +1659,16 @@ export default function App() {
   const canManageAssetFolders = hasSealPermission(bootstrap.currentUser, 'asset.folder.manage')
   const canMaintainStampLibrary = canManageStampAssets || canManageAssetFolders
   const feishuOnly = bootstrap.manualCaseCreationEnabled === false
-  const navigationLabel = (view: ViewKey, label: string) => feishuOnly && view === 'drafts' ? '飞书收件箱' : label
+  const navigationLabel = (view: ViewKey, label: string) => feishuOnly
+    ? view === 'drafts' ? '收件箱' : view === 'archive' ? 'Archive 归档' : label
+    : label
   const activeViewTitle =
     activeView === 'workbench'
       ? '工作台'
       : activeView === 'drafts'
-        ? feishuOnly ? '飞书收件箱' : '草稿箱'
+        ? feishuOnly ? '收件箱' : '草稿箱'
         : activeView === 'archive'
-          ? '正式用印归档'
+          ? feishuOnly ? 'Archive 归档' : '正式用印归档'
           : activeView === 'assets'
             ? '印章库'
             : '飞书集成'
@@ -1616,7 +1706,7 @@ export default function App() {
       mobile={{
         menuOpen: mobileMenuOpen,
         onToggleMenu: () => setMobileMenuOpen((value) => !value),
-        subtitle: feishuOnly && activeView === 'drafts' ? '飞书收件箱' : viewLabel(activeView),
+        subtitle: navigationLabel(activeView, viewLabel(activeView)),
         navLabel: '手机导航',
         menu: (
           <>
@@ -1680,9 +1770,12 @@ export default function App() {
         <Page
           title={activeViewTitle}
           action={activeView === 'feishu' ? (
-            <Button disabled={isSaving || !selectedFeishuConnectionId} icon={<Save size={15} />} variant="primary" onClick={() => void saveCurrentFeishuMapping()}>
-              保存流程映射
-            </Button>
+            <>
+              <Button disabled={isSaving} icon={<Plus size={15} />} onClick={() => void startNewFeishuConnection()}>新增飞书连接</Button>
+              <Button disabled={isSaving || !selectedFeishuConnectionId} icon={<Save size={15} />} variant="primary" onClick={() => void saveCurrentFeishuMapping()}>
+                保存流程映射
+              </Button>
+            </>
           ) : activeView === 'assets' ? (
             <>
               <Button disabled={!canManageStampAssets || isSaving} icon={<Stamp size={15} />} onClick={openNewStampDialog}>
@@ -1918,14 +2011,14 @@ export default function App() {
         ) : null}
 
         {activeView === 'drafts' ? (
-          <section className="archive-view" aria-label="草稿箱">
-            <Panel title="草稿列表">
+          <section className="archive-view" aria-label={feishuOnly ? '收件箱' : '草稿箱'}>
+            <Panel title={feishuOnly ? '待办用印任务' : '草稿列表'}>
               <div className="archive-toolbar archive-toolbar--split">
                 <label className="search-box">
                   <Search size={15} />
-                  <input placeholder="搜索草稿标题、事由、操作人、文件名" value={query} onChange={(event) => setQuery(event.target.value)} />
+                  <input placeholder={feishuOnly ? '搜索待办标题、事由、操作人、文件名' : '搜索草稿标题、事由、操作人、文件名'} value={query} onChange={(event) => setQuery(event.target.value)} />
                 </label>
-                <span className="muted">只有点击保存并离开的用印单会保留在草稿箱；删除草稿会彻底删除记录和文件。</span>
+                <span className="muted">{feishuOnly ? '只显示飞书审批通过后推送给当前用户的待办任务；工作台必须从此处开始。' : '只有点击保存并离开的用印单会保留在草稿箱；删除草稿会彻底删除记录和文件。'}</span>
               </div>
               <div className="archive-table-wrap">
                 <table className="archive-table">
@@ -1952,25 +2045,17 @@ export default function App() {
                           <td>{formatSealDateTime(record.updatedAt)}</td>
                           <td>
                             <span className="table-actions">
-                              <TextAction aria-label={`${record.source === 'feishu' ? '开始用印' : '继续编辑'} ${caseDisplayTitle(record)}`} disabled={isSaving} onClick={() => openCaseInWorkbench(record)}>
-                                {record.source === 'feishu' ? '开始用印' : '继续编辑'}
+                              <TextAction aria-label={`${feishuOnly || record.source === 'feishu' ? '开始用印' : '继续编辑'} ${caseDisplayTitle(record)}`} disabled={isSaving} onClick={() => openCaseInWorkbench(record)}>
+                                {feishuOnly || record.source === 'feishu' ? '开始用印' : '继续编辑'}
                               </TextAction>
-                              {record.source !== 'feishu' ? <TextAction
-                                aria-label={`删除草稿 ${caseDisplayTitle(record)}`}
-                                danger
-                                disabled={isSaving}
-                                icon={<Trash2 size={12} />}
-                                onClick={() => void deleteDraftCase(record)}
-                              >
-                                删除
-                              </TextAction> : null}
+                              {!feishuOnly && record.source !== 'feishu' ? <TextAction aria-label={`删除草稿 ${caseDisplayTitle(record)}`} danger disabled={isSaving} icon={<Trash2 size={12} />} onClick={() => void deleteDraftCase(record)}>删除</TextAction> : null}
                             </span>
                           </td>
                         </tr>
                       ))
                     ) : (
                       <tr>
-                        <td colSpan={7}>暂无草稿</td>
+                        <td colSpan={7}>{feishuOnly ? '暂无待办用印任务' : '暂无草稿'}</td>
                       </tr>
                     )}
                   </tbody>
@@ -1981,8 +2066,8 @@ export default function App() {
         ) : null}
 
         {activeView === 'archive' ? (
-          <section className="archive-view" aria-label="用印记录">
-            <Panel title="归档列表">
+          <section className="archive-view" aria-label={feishuOnly ? 'Archive 归档' : '用印记录'}>
+            <Panel title={feishuOnly ? 'Archive 归档列表' : '归档列表'}>
               <div className="archive-toolbar">
                 <label className="search-box">
                   <Search size={15} />
@@ -1994,6 +2079,7 @@ export default function App() {
                   <thead>
                     <tr>
                       <th>用印事由</th>
+                      {feishuOnly ? <th>状态</th> : null}
                       <th>操作人</th>
                       <th>调用资产</th>
                       <th>文件</th>
@@ -2007,6 +2093,7 @@ export default function App() {
                       filteredArchivedCases.map((record) => (
                         <tr key={record.id}>
                           <td>{caseDisplayReason(record)}</td>
+                          {feishuOnly ? <td>{record.status === 'archived' ? '已归档' : '历史记录（只读）'}</td> : null}
                           <td>{record.operatorDisplayName}</td>
                           <td>
                             {caseAssetUsage(record).length > 0 ? (
@@ -2036,15 +2123,15 @@ export default function App() {
                               '-'
                             )}
                           </td>
-                          <td>{formatSealDateTime(record.archivedAt)}</td>
+                          <td>{formatSealDateTime(record.archivedAt || record.updatedAt)}</td>
                           <td>
-                            <TextActionLink href={sealedPdfUrl(record.id)}>下载 PDF</TextActionLink>
+                            {record.status === 'archived' ? <TextActionLink href={sealedPdfUrl(record.id)}>下载 PDF</TextActionLink> : <span className="muted">仅供查阅</span>}
                           </td>
                         </tr>
                       ))
                     ) : (
                       <tr>
-                        <td colSpan={7}>暂无正式用印记录</td>
+                        <td colSpan={feishuOnly ? 8 : 7}>{feishuOnly ? '暂无归档记录' : '暂无正式用印记录'}</td>
                       </tr>
                     )}
                   </tbody>
@@ -2058,29 +2145,38 @@ export default function App() {
           <section className="feishu-admin-view" aria-label="飞书集成配置">
             {!feishuAdmin ? (
               <LoadingState message="正在加载飞书集成配置..." />
-            ) : feishuAdmin.connections.length === 0 ? (
-              <EmptyState title="尚未配置飞书连接" message="请先在服务器环境中配置各飞书租户的企业自建应用凭据。" />
             ) : (
               <>
-                <Panel title="连接与审批流程" hint="每个飞书租户使用独立企业自建应用；公司主体仍由审批表单字段决定。">
+                <Panel title="飞书连接配置" hint="在此显式新增或编辑各飞书租户的企业自建应用。密钥仅加密保存在 Seal，不会回显。">
                   <div className="feishu-connection-bar">
                     <label>
                       飞书连接
                       <select value={selectedFeishuConnectionId} onChange={(event) => void selectFeishuConnection(event.target.value)}>
+                        <option value="">{creatingFeishuConnection ? '新增连接' : '请选择'}</option>
                         {feishuAdmin.connections.map((connection) => <option key={connection.id} value={connection.id}>{connection.name}</option>)}
                       </select>
                     </label>
-                    <div>
-                      <span className="field-hint">审批定义 Code</span>
-                      <strong>{feishuAdmin.connections.find((item) => item.id === selectedFeishuConnectionId)?.approvalCode}</strong>
-                    </div>
-                    <div>
-                      <span className="field-hint">配置状态</span>
-                      <strong>{feishuAdmin.connections.find((item) => item.id === selectedFeishuConnectionId)?.updatedAt ? '页面配置已保存' : '使用服务器初始映射'}</strong>
-                    </div>
+                    <Button disabled={isSaving} icon={<Save size={14} />} variant="primary" onClick={() => void saveCurrentFeishuConnection()}>
+                      验证并保存连接
+                    </Button>
                   </div>
+                  <div className="feishu-field-grid feishu-connection-fields">
+                    <label>连接 ID<input disabled={!creatingFeishuConnection && Boolean(selectedFeishuConnectionId)} placeholder="tenant-a" value={feishuConnectionForm.id} onChange={(event) => setFeishuConnectionForm((current) => ({ ...current, id: event.target.value }))} /></label>
+                    <label>连接名称<input placeholder="主体 A 飞书" value={feishuConnectionForm.name} onChange={(event) => setFeishuConnectionForm((current) => ({ ...current, name: event.target.value }))} /></label>
+                    <label>App ID<input placeholder="cli_xxx" value={feishuConnectionForm.appId} onChange={(event) => setFeishuConnectionForm((current) => ({ ...current, appId: event.target.value }))} /></label>
+                    <label>App Secret<input autoComplete="new-password" placeholder={selectedFeishuConnection?.appSecretConfigured ? '已配置；留空保持不变' : '必填'} type="password" value={feishuConnectionForm.appSecret} onChange={(event) => setFeishuConnectionForm((current) => ({ ...current, appSecret: event.target.value }))} /></label>
+                    <label>Verification Token<input autoComplete="new-password" placeholder={selectedFeishuConnection?.verificationTokenConfigured ? '已配置；留空保持不变' : '必填'} type="password" value={feishuConnectionForm.verificationToken} onChange={(event) => setFeishuConnectionForm((current) => ({ ...current, verificationToken: event.target.value }))} /></label>
+                    <label>Tenant Key（可选）<input value={feishuConnectionForm.tenantKey} onChange={(event) => setFeishuConnectionForm((current) => ({ ...current, tenantKey: event.target.value }))} /></label>
+                    <label>审批定义 Code<input value={feishuConnectionForm.approvalCode} onChange={(event) => setFeishuConnectionForm((current) => ({ ...current, approvalCode: event.target.value }))} /></label>
+                    <label>OAuth 回调地址<input placeholder="https://.../oauth/callback" value={feishuConnectionForm.oauthRedirectUrl} onChange={(event) => setFeishuConnectionForm((current) => ({ ...current, oauthRedirectUrl: event.target.value }))} /></label>
+                    <label className="feishu-enabled-field"><input checked={feishuConnectionForm.enabled} type="checkbox" onChange={(event) => setFeishuConnectionForm((current) => ({ ...current, enabled: event.target.checked }))} />启用该连接</label>
+                  </div>
+                  {feishuConnectionForm.id.trim() ? (
+                    <p className="muted">飞书事件回调地址：{window.location.origin}/trada/seal/api/integrations/feishu/{encodeURIComponent(feishuConnectionForm.id.trim())}/events</p>
+                  ) : null}
                 </Panel>
 
+                {selectedFeishuConnection ? <>
                 <Panel title="审批字段匹配" hint="填写飞书审批定义中各控件的 widget ID，不使用显示名称匹配。">
                   <div className="feishu-field-grid">
                     {([
@@ -2184,6 +2280,7 @@ export default function App() {
                     <Button disabled={isSaving || !feishuIdentityForm.connectionId || !feishuIdentityForm.feishuUserId || !feishuAdmin.profiles.some((profile) => profile.authUserId === feishuIdentityForm.authUserId && profile.feishuCaseEligible)} icon={<Link2 size={14} />} variant="primary" onClick={() => void saveCurrentFeishuIdentity()}>保存用户匹配</Button>
                   </div>
                 </Panel>
+                </> : <EmptyState title="请先配置飞书连接" message="保存连接并通过飞书凭据验证后，即可继续配置审批字段、用户、公司和印章映射。" />}
               </>
             )}
           </section>

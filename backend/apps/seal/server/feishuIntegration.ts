@@ -20,6 +20,7 @@ export interface FeishuConnectionConfig {
   tenantKey?: string
   approvalCode: string
   oauthRedirectUrl: string
+  enabled?: boolean
   fields: {
     company: string
     stampTypes: string
@@ -134,11 +135,12 @@ async function boundedResponseBuffer(response: Response) {
 }
 
 export function createFeishuApiClient(fetchImpl: typeof fetch = fetch): FeishuApiClient {
-  const tenantTokens = new Map<string, { token: string; expiresAt: number }>()
+  const tenantTokens = new Map<string, { token: string; expiresAt: number; credentialHash: string }>()
 
   async function tenantToken(connection: FeishuConnectionConfig) {
+    const credentialHash = createHmac('sha256', connection.appSecret).update(connection.appId).digest('base64url')
     const cached = tenantTokens.get(connection.id)
-    if (cached && cached.expiresAt > Date.now() + 60_000) return cached.token
+    if (cached && cached.credentialHash === credentialHash && cached.expiresAt > Date.now() + 60_000) return cached.token
     const response = await fetchImpl('https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -148,7 +150,7 @@ export function createFeishuApiClient(fetchImpl: typeof fetch = fetch): FeishuAp
     const token = typeof body.tenant_access_token === 'string' ? body.tenant_access_token : ''
     if (!token) throw new Error('飞书未返回 tenant_access_token')
     const expireSeconds = typeof body.expire === 'number' ? body.expire : 3600
-    tenantTokens.set(connection.id, { token, expiresAt: Date.now() + expireSeconds * 1000 })
+    tenantTokens.set(connection.id, { token, expiresAt: Date.now() + expireSeconds * 1000, credentialHash })
     return token
   }
 
@@ -277,7 +279,19 @@ export class FeishuApprovalImporter {
     private readonly pdfConverter: PdfConverter,
     private readonly previewPdfRenderer: PreviewPdfRenderer,
   ) {
-    this.connections = configuredConnections.map((connection) => {
+    const configuredById = new Map(configuredConnections.map((connection) => [connection.id, connection]))
+    for (const stored of store.listConnectionConfigs()) {
+      const bootstrapped = configuredById.get(stored.id)
+      configuredById.set(stored.id, {
+        ...bootstrapped,
+        ...stored,
+        fields: bootstrapped?.fields ?? { company: '', stampTypes: '', reason: '', attachments: '' },
+        companyOptions: bootstrapped?.companyOptions ?? {},
+        stampMappings: bootstrapped?.stampMappings,
+        stampOptions: bootstrapped?.stampOptions,
+      })
+    }
+    this.connections = Array.from(configuredById.values()).map((connection) => {
       const saved = store.getConnectionMapping(connection.id)
       return saved ? {
         ...connection,
@@ -289,12 +303,19 @@ export class FeishuApprovalImporter {
   }
 
   publicConnections() {
-    return this.connections.map(({ id, name }) => ({ id, name }))
+    return this.connections.filter((connection) => connection.enabled !== false).map(({ id, name }) => ({ id, name }))
   }
 
   async subscribeAll() {
-    for (const connection of this.connections) {
-      await this.api.subscribeApproval(connection)
+    for (const connection of this.connections.filter((item) => item.enabled !== false)) {
+      try {
+        await this.api.subscribeApproval(connection)
+      } catch (error) {
+        console.error('Seal 飞书审批订阅失败', {
+          connectionId: connection.id,
+          message: error instanceof Error ? error.message : '未知错误',
+        })
+      }
     }
   }
 
@@ -328,14 +349,82 @@ export class FeishuApprovalImporter {
     return this.connections.map((connection) => ({
       id: connection.id,
       name: connection.name,
+      appId: connection.appId,
+      appSecretConfigured: Boolean(connection.appSecret),
+      verificationTokenConfigured: Boolean(connection.verificationToken),
+      tenantKey: connection.tenantKey ?? '',
       approvalCode: connection.approvalCode,
+      oauthRedirectUrl: connection.oauthRedirectUrl,
+      enabled: connection.enabled !== false,
       fields: connection.fields,
       companyOptions: connection.companyOptions,
       stampMappings: connection.stampMappings ?? Object.fromEntries(
         Object.keys(connection.companyOptions).map((companyOptionId) => [companyOptionId, connection.stampOptions ?? {}]),
       ),
       updatedAt: this.store.getConnectionMapping(connection.id)?.updatedAt ?? '',
+      connectionUpdatedAt: this.store.getConnectionConfig(connection.id)?.updatedAt ?? '',
     }))
+  }
+
+  async updateConnection(input: {
+    id: string
+    expectedUpdatedAt: string
+    name: string
+    appId: string
+    appSecret?: string
+    verificationToken?: string
+    tenantKey?: string
+    approvalCode: string
+    oauthRedirectUrl: string
+    enabled: boolean
+  }, actor: SealActor) {
+    const id = textValue(input.id)
+    if (!/^[a-z0-9][a-z0-9_-]{1,63}$/i.test(id)) throw new HttpError(400, '连接 ID 只能包含字母、数字、下划线和连字符')
+    const existing = this.connections.find((connection) => connection.id === id)
+    const candidate: FeishuConnectionConfig = {
+      id,
+      name: textValue(input.name),
+      appId: textValue(input.appId),
+      appSecret: textValue(input.appSecret) || existing?.appSecret || '',
+      verificationToken: textValue(input.verificationToken) || existing?.verificationToken || '',
+      tenantKey: textValue(input.tenantKey),
+      approvalCode: textValue(input.approvalCode),
+      oauthRedirectUrl: textValue(input.oauthRedirectUrl),
+      enabled: input.enabled,
+      fields: existing?.fields ?? { company: '', stampTypes: '', reason: '', attachments: '' },
+      companyOptions: existing?.companyOptions ?? {},
+      stampMappings: existing?.stampMappings ?? {},
+    }
+    if (!candidate.name || !candidate.appId || !candidate.appSecret || !candidate.verificationToken || !candidate.approvalCode || !candidate.oauthRedirectUrl) {
+      throw new HttpError(400, '请完整填写飞书连接信息')
+    }
+    let redirectUrl: URL
+    try {
+      redirectUrl = new URL(candidate.oauthRedirectUrl)
+    } catch {
+      throw new HttpError(400, 'OAuth 回调地址无效')
+    }
+    if (redirectUrl.protocol !== 'https:' && !['127.0.0.1', 'localhost'].includes(redirectUrl.hostname)) {
+      throw new HttpError(400, 'OAuth 回调地址必须使用 HTTPS')
+    }
+    await this.api.subscribeApproval(candidate)
+    const stored = this.store.saveConnectionConfig({
+      id,
+      expectedUpdatedAt: textValue(input.expectedUpdatedAt),
+      name: candidate.name,
+      appId: candidate.appId,
+      appSecret: textValue(input.appSecret) || undefined,
+      verificationToken: textValue(input.verificationToken) || undefined,
+      tenantKey: candidate.tenantKey,
+      approvalCode: candidate.approvalCode,
+      oauthRedirectUrl: candidate.oauthRedirectUrl,
+      enabled: candidate.enabled !== false,
+    }, actor)
+    const next = { ...candidate, ...stored }
+    const index = this.connections.findIndex((connection) => connection.id === id)
+    if (index === -1) this.connections.push(next)
+    else this.connections[index] = next
+    return this.adminConnections().find((connection) => connection.id === id)!
   }
 
   updateConnectionMapping(connectionId: string, input: {
@@ -406,6 +495,7 @@ export class FeishuApprovalImporter {
   connection(id: string) {
     const connection = this.connections.find((item) => item.id === id)
     if (!connection) throw new HttpError(404, '飞书连接不存在')
+    if (connection.enabled === false) throw new HttpError(409, '飞书连接已停用')
     return connection
   }
 

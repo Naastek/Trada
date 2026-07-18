@@ -30,17 +30,21 @@ Use `.env.example` as a placeholder-only template:
   PassAuth API at `http://127.0.0.1:5176`. Production must set both variables
   explicitly.
 - `SEAL_FEISHU_CONNECTIONS_JSON`: optional JSON array with one enterprise
-  self-built app per Feishu tenant. Each item defines the approval code,
+  self-built app per Feishu tenant for environment-based bootstrapping. Each item defines the approval code,
   OAuth callback, structured widget IDs, company-option to Seal-folder
-  mappings, and company-by-stamp-option to logical Seal-asset mappings. App secrets and
-  verification tokens stay in the server environment only. Production
+  mappings, and company-by-stamp-option to logical Seal-asset mappings. Production
   requires strong values and HTTPS OAuth callbacks.
+- `SEAL_FEISHU_CONFIG_ENCRYPTION_KEY`: strong server-only key used to encrypt
+  App Secrets and Verification Tokens saved from the Seal administration UI.
 
 Seal administrators maintain widget IDs, company folders, the per-company
 stamp matrix, and Feishu-to-Trada user links from the left-side `飞书集成`
 page. These mappings remain in Seal SQLite and are never copied into
-PassAuth. App secrets and Verification Tokens remain environment-only;
-`approvalCode` is displayed as read-only connection information.
+PassAuth. Administrators explicitly create each tenant connection there,
+validate the Feishu app credentials, and maintain the approval code, callback,
+field mapping and user mapping. App Secrets and Verification Tokens are
+encrypted at rest and are never returned by the API; leaving an existing
+secret input blank preserves its current value.
 
 ## Feishu approval flow
 
@@ -66,9 +70,10 @@ PassAuth. App secrets and Verification Tokens remain environment-only;
    mapped company folder. Normal repeated stamps and consecutive stamp groups
    are supported. The final PDF endpoint is available only after archive.
 
-The production entry point disables manual case creation. Existing legacy
-manual drafts and archived records remain compatible and are not migrated or
-deleted.
+The production entry point disables manual case creation. Only the current
+user's non-archived Feishu tasks appear in 收件箱 and may enter the workbench.
+Existing manual records and completed records remain read-only in Archive 归档;
+they are not migrated or deleted.
 
 Do not commit production env values, uploaded contracts, approval screenshots, archive PDFs, or local SQLite data.
 
