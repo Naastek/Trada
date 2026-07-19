@@ -1,5 +1,5 @@
-import { timingSafeEqual } from 'node:crypto'
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { randomUUID, timingSafeEqual } from 'node:crypto'
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, extname } from 'node:path'
 
 import express from 'express'
@@ -12,6 +12,7 @@ import { attachActor, requireActor, type AuthOptions, type AuthenticatedRequest 
 import { createPdfConverter, isPdfFile, isWordFile, type PdfConverter } from './documentConverter.js'
 import { HttpError } from './httpError.js'
 import { roleFromPayload, normalizePermissionOverrides, type SealPermissionKey } from './permissions.js'
+import { isCurrentRasterPreview, type PreviewPdfRenderer } from './previewPdf.js'
 import { saveNormalizedPdf, type PermissionAuditActor, type Repository } from './repository.js'
 import { renderSealedPdf } from './sealPdf.js'
 import type {
@@ -28,6 +29,7 @@ export interface CreateAppOptions extends AuthOptions {
   internalPlatformToken?: string
   pdfConverter?: PdfConverter
   pdfRenderer?: typeof renderSealedPdf
+  previewPdfRenderer?: PreviewPdfRenderer
   feishuImporter?: FeishuApprovalImporter
   allowManualCases?: boolean
 }
@@ -238,6 +240,40 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   const pdfConverter = options.pdfConverter ?? createPdfConverter()
   const pdfRenderer = options.pdfRenderer ?? renderSealedPdf
   const internalToken = options.internalPlatformToken ?? 'dev-internal-token'
+  const previewRefreshes = new Map<string, Promise<Buffer>>()
+
+  async function refreshFeishuPreview(record: SealCaseRecord) {
+    if (!options.previewPdfRenderer || record.source !== 'feishu' || !record.normalizedPdfPath || !record.previewPdfPath) return null
+    const inFlight = previewRefreshes.get(record.id)
+    if (inFlight) return inFlight
+
+    const refresh = (async () => {
+      const currentPreview = await readFile(record.previewPdfPath).catch(() => null)
+      if (currentPreview && await isCurrentRasterPreview(currentPreview)) return currentPreview
+
+      const pendingPath = `${record.previewPdfPath}.pending-${randomUUID()}`
+      try {
+        const sourcePdf = await readFile(record.normalizedPdfPath)
+        const upgradedPreview = await options.previewPdfRenderer!(sourcePdf)
+        await writeFile(pendingPath, upgradedPreview)
+        await rename(pendingPath, record.previewPdfPath)
+        return upgradedPreview
+      } catch (error) {
+        await rm(pendingPath, { force: true }).catch(() => undefined)
+        if (!currentPreview) throw error
+        console.warn('Seal 飞书预览升级失败，暂时返回现有预览', {
+          caseId: record.id,
+          message: error instanceof Error ? error.message : '未知错误',
+        })
+        return currentPreview
+      }
+    })().finally(() => {
+      previewRefreshes.delete(record.id)
+    })
+    previewRefreshes.set(record.id, refresh)
+    return refresh
+  }
+
   const requireManualUploads: express.RequestHandler = (_request, _response, next) => {
     if (options.allowManualCases === false) {
       next(new HttpError(403, 'Seal 已停用自定义上传'))
@@ -592,7 +628,10 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   app.get('/api/cases/:id/pdf', async (request, response, next) => {
     try {
       const actor = actorWithPermission(request, repository, 'case.read')
-      const pdfBytes = await repository.casePdfBytes(stringParam(request, 'id'), actor)
+      const caseId = stringParam(request, 'id')
+      const record = repository.requireCaseForActor(caseId, actor, 'download')
+      const refreshedPreview = await refreshFeishuPreview(record)
+      const pdfBytes = refreshedPreview ?? await repository.casePdfBytes(caseId, actor)
       response.setHeader('content-type', 'application/pdf')
       response.setHeader('content-disposition', 'inline')
       response.setHeader('cache-control', 'private, no-store')

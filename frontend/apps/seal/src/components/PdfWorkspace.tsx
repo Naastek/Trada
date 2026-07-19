@@ -51,6 +51,7 @@ interface PdfPageLike {
   render: (input: {
     canvas: HTMLCanvasElement
     canvasContext: CanvasRenderingContext2D
+    transform?: [number, number, number, number, number, number]
     viewport: PdfViewportLike
   }) => { promise: Promise<unknown> }
 }
@@ -91,6 +92,8 @@ interface PdfWorkspaceProps {
 }
 
 const DROP_TOOLS = new Set<PdfWorkspaceDropTool>(['normal-stamp', 'signature', 'date'])
+const MAX_PDF_CANVAS_PIXELS = 4_000_000
+const MAX_THUMBNAIL_WIDTH_PX = 240
 
 function clampRatio(value: number, min = 0, max = 0.98) {
   return Math.max(min, Math.min(max, value))
@@ -116,6 +119,23 @@ function previewScaleForZoom(zoomPercent: number, basePageWidth = 0, availableWi
   const fittedScale = maxPageWidth / basePageWidth
   const baselineScale = Math.min(PDF_CSS_PIXEL_SCALE, fittedScale)
   return baselineScale * zoomRatio
+}
+
+function canvasOutputScale(viewport: PdfViewportLike) {
+  const screenScale = Math.min(2, Math.max(1, window.devicePixelRatio || 1))
+  const pixelLimitedScale = Math.sqrt(MAX_PDF_CANVAS_PIXELS / Math.max(1, viewport.width * viewport.height))
+  return Math.min(screenScale, pixelLimitedScale)
+}
+
+function thumbnailDataUrl(source: HTMLCanvasElement) {
+  const scale = Math.min(1, MAX_THUMBNAIL_WIDTH_PX / Math.max(1, source.width))
+  const thumbnail = document.createElement('canvas')
+  thumbnail.width = Math.max(1, Math.floor(source.width * scale))
+  thumbnail.height = Math.max(1, Math.floor(source.height * scale))
+  const context = thumbnail.getContext('2d')
+  if (!context) return ''
+  context.drawImage(source, 0, 0, thumbnail.width, thumbnail.height)
+  return thumbnail.toDataURL('image/png')
 }
 
 function layerLabel(layer: SealLayer) {
@@ -534,32 +554,38 @@ export function PdfWorkspace({
           const baseViewport = page.getViewport({ scale: 1 })
           const scale = previewScaleForZoom(previewZoomPercent, baseViewport.width, renderAvailableWidth)
           const viewport = page.getViewport({ scale })
+          const outputScale = canvasOutputScale(viewport)
           const canvas = document.createElement('canvas')
           const context = canvas.getContext('2d')
           if (!context) continue
 
-          canvas.width = Math.floor(viewport.width)
-          canvas.height = Math.floor(viewport.height)
+          canvas.width = Math.max(1, Math.floor(viewport.width * outputScale))
+          canvas.height = Math.max(1, Math.floor(viewport.height * outputScale))
           canvas.style.width = `${Math.floor(viewport.width)}px`
           canvas.style.height = `${Math.floor(viewport.height)}px`
           canvas.dataset.pageIndex = String(index - 1)
           canvases.push(canvas)
           fragment.appendChild(canvas)
-          await page.render({ canvas, canvasContext: context, viewport }).promise
+          await page.render({
+            canvas,
+            canvasContext: context,
+            transform: outputScale > 1 ? [outputScale, 0, 0, outputScale, 0, 0] : undefined,
+            viewport,
+          }).promise
           let thumbnailUrl = thumbnailUrlsRef.current[index - 1] ?? ''
           if (!thumbnailUrl) {
             try {
-              thumbnailUrl = canvas.toDataURL('image/png')
+              thumbnailUrl = thumbnailDataUrl(canvas)
               thumbnailUrlsRef.current[index - 1] = thumbnailUrl
             } catch {
               thumbnailUrl = ''
             }
           }
           nextPages.push({
-            height: canvas.height,
+            height: Math.floor(viewport.height),
             pageIndex: index - 1,
             thumbnailUrl,
-            width: canvas.width,
+            width: Math.floor(viewport.width),
             sizeMm: {
               widthMm: (baseViewport.width / 72) * 25.4,
               heightMm: (baseViewport.height / 72) * 25.4,

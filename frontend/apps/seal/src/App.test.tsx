@@ -229,9 +229,142 @@ describe('Seal workspace', () => {
     expect(within(navigation).queryByRole('button', { name: '工作台' })).not.toBeInTheDocument()
     expect(screen.getAllByText('收件箱').length).toBeGreaterThan(2)
     fireEvent.click(await screen.findByRole('button', { name: '开始用印 客户年度采购协议' }))
-    await screen.findByText('只能使用本流程指定的印章，可重复放置并添加骑缝章。')
+    await screen.findByText('审批指定印章只能用于本任务。选择普通章或骑缝章后，在文件中移动并调整大小、角度。')
     expect(screen.queryByRole('option', { name: '合同专用章' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '普通盖章' })).toBeDisabled()
+    expect(screen.getByText('审批指定的印章当前不可用，请联系管理员检查印章映射。')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /添加普通章/ })).not.toBeInTheDocument()
+  })
+
+  it('presents Feishu approval details as read-only context with fixed approved-stamp actions', async () => {
+    const feishuCase = {
+      ...bootstrap.cases[0],
+      title: '采购合同用印',
+      sealReason: '年度采购合同已经审批通过',
+      status: 'ready' as const,
+      source: 'feishu' as const,
+      companyName: '万汇公司',
+      companyFolderId: 'folder-wanhui',
+      feishuConnectionId: 'tenant-a',
+      feishuInstanceCode: 'instance-1',
+      feishuBatchId: 'batch-1',
+      allowedStampAssetIds: ['asset-stamp'],
+      sourceFileName: '采购合同.pdf',
+      oaExternalRef: 'instance-1',
+    }
+    vi.mocked(fetch).mockResolvedValue(jsonResponse({
+      ...bootstrap,
+      manualCaseCreationEnabled: false,
+      cases: [feishuCase],
+    }))
+
+    render(<App />)
+
+    fireEvent.click(await screen.findByRole('button', { name: '开始用印 采购合同用印' }))
+    const sidePanel = await screen.findByRole('complementary', { name: '操作细节' })
+
+    expect(within(sidePanel).queryByRole('textbox', { name: '用印标题与事由' })).not.toBeInTheDocument()
+    expect(within(sidePanel).getByText('采购合同用印')).toBeInTheDocument()
+    expect(within(sidePanel).getByText('年度采购合同已经审批通过')).toBeInTheDocument()
+    expect(within(sidePanel).getByText('万汇公司')).toBeInTheDocument()
+    expect(within(sidePanel).getByText('采购合同.pdf')).toBeInTheDocument()
+    expect(within(sidePanel).queryByLabelText('素材类型')).not.toBeInTheDocument()
+    expect(within(sidePanel).queryByLabelText('选择素材')).not.toBeInTheDocument()
+    expect(within(sidePanel).getByRole('button', { name: '添加普通章 合同专用章' })).toBeInTheDocument()
+    expect(within(sidePanel).getByRole('button', { name: '添加骑缝章 合同专用章' })).toBeInTheDocument()
+  })
+
+  it('archives a Feishu task by saving only approved stamp layers without rewriting approval data', async () => {
+    const feishuCase = {
+      ...bootstrap.cases[0],
+      title: '采购合同用印',
+      sealReason: '年度采购合同已经审批通过',
+      status: 'ready' as const,
+      source: 'feishu' as const,
+      companyName: '万汇公司',
+      companyFolderId: 'folder-wanhui',
+      feishuConnectionId: 'tenant-a',
+      feishuInstanceCode: 'instance-1',
+      feishuBatchId: 'batch-1',
+      allowedStampAssetIds: ['asset-stamp'],
+      sourceFileName: '采购合同.pdf',
+      pageCount: 1,
+      layers: [],
+      oaExternalRef: 'instance-1',
+    }
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input)
+      if (path.endsWith('/api/bootstrap')) {
+        return jsonResponse({ ...bootstrap, manualCaseCreationEnabled: false, cases: [feishuCase] })
+      }
+      if (path.endsWith('/api/cases/case-1/layers') && init?.method === 'PUT') {
+        const body = JSON.parse(String(init.body)) as { layers: typeof bootstrap.cases[0]['layers'] }
+        return jsonResponse({ case: { ...feishuCase, layers: body.layers } })
+      }
+      if (path.endsWith('/api/cases/case-1/finalize') && init?.method === 'POST') {
+        return jsonResponse({ case: { ...feishuCase, status: 'archived', archivedAt: '2026-06-18T03:00:00.000Z' } })
+      }
+      return jsonResponse({ message: '飞书审批导入的用印任务不能修改申请信息或附件' }, 409)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    render(<App />)
+
+    fireEvent.click(await screen.findByRole('button', { name: '开始用印 采购合同用印' }))
+    fireEvent.click(await screen.findByRole('button', { name: '添加普通章 合同专用章' }))
+    fireEvent.click(screen.getByRole('button', { name: /正式提交并归档/ }))
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      '/trada/seal/api/cases/case-1/finalize',
+      expect.objectContaining({ method: 'POST' }),
+    ))
+    expect(fetchMock.mock.calls.some(([input, init]) =>
+      String(input).endsWith('/api/cases/case-1') && init?.method === 'PATCH',
+    )).toBe(false)
+    expect(fetchMock.mock.calls.some(([input]) =>
+      String(input).endsWith('/source-file') || String(input).endsWith('/approval-proof'),
+    )).toBe(false)
+  })
+
+  it('keeps separate consecutive groups when a Feishu approval specifies multiple stamps', async () => {
+    const alternateStamp = {
+      ...bootstrap.assets[0],
+      id: 'asset-version-finance-stamp',
+      assetId: 'asset-finance-stamp',
+      name: '财务专用章',
+      imageHash: 'hash-finance-stamp',
+    }
+    const feishuCase = {
+      ...bootstrap.cases[0],
+      title: '双章采购合同',
+      sealReason: '审批指定合同章和财务章',
+      status: 'ready' as const,
+      source: 'feishu' as const,
+      companyName: '万汇公司',
+      companyFolderId: 'folder-wanhui',
+      feishuConnectionId: 'tenant-a',
+      feishuInstanceCode: 'instance-2',
+      feishuBatchId: 'batch-2',
+      allowedStampAssetIds: ['asset-stamp', 'asset-finance-stamp'],
+      sourceFileName: '双章合同.pdf',
+      pageCount: 2,
+      layers: [],
+      oaExternalRef: 'instance-2',
+    }
+    vi.mocked(fetch).mockResolvedValue(jsonResponse({
+      ...bootstrap,
+      assets: [...bootstrap.assets, alternateStamp],
+      manualCaseCreationEnabled: false,
+      cases: [feishuCase],
+    }))
+
+    render(<App />)
+
+    fireEvent.click(await screen.findByRole('button', { name: '开始用印 双章采购合同' }))
+    fireEvent.click(await screen.findByRole('button', { name: '报告两页预览' }))
+    fireEvent.click(screen.getByRole('button', { name: '添加骑缝章 合同专用章' }))
+    fireEvent.click(screen.getByRole('button', { name: '添加骑缝章 财务专用章' }))
+
+    expect(await screen.findByLabelText('图层数量')).toHaveTextContent('4')
   })
 
   it('uses shared state components for compact Seal loading and empty displays', () => {

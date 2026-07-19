@@ -13,9 +13,12 @@ const pdfMocks = vi.hoisted(() => ({
       numPages: 2,
       getPage: async (pageNumber: number) => ({
         getViewport: pdfMocks.getViewport,
-        render: () => ({
+        render: (input: unknown) => {
+          pdfMocks.render(input)
+          return {
           promise: Promise.resolve(pageNumber),
-        }),
+          }
+        },
       }),
     }),
   })),
@@ -23,6 +26,7 @@ const pdfMocks = vi.hoisted(() => ({
     height: 841.89 * scale,
     width: 595.28 * scale,
   })),
+  render: vi.fn(),
 }))
 
 vi.mock('pdfjs-dist', () => ({
@@ -109,7 +113,7 @@ function renderWorkspace(
   const onPageSizesChange = vi.fn()
   const onSelectLayer = vi.fn()
 
-  render(
+  const view = render(
     <PdfWorkspace
       assets={assets}
       layers={[stampLayer]}
@@ -125,16 +129,25 @@ function renderWorkspace(
     />,
   )
 
-  return { onChangeLayer, onDropTool, onPageSizesChange, onSelectLayer }
+  return { container: view.container, onChangeLayer, onDropTool, onPageSizesChange, onSelectLayer }
 }
 
 describe('PdfWorkspace editor interactions', () => {
   beforeEach(() => {
     pdfMocks.getDocument.mockClear()
     pdfMocks.getViewport.mockClear()
+    pdfMocks.getViewport.mockImplementation(({ scale }: { scale: number }) => ({
+      height: 841.89 * scale,
+      width: 595.28 * scale,
+    }))
+    pdfMocks.render.mockClear()
+    Object.defineProperty(window, 'devicePixelRatio', {
+      configurable: true,
+      value: 1,
+    })
     Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
       configurable: true,
-      value: vi.fn(() => ({})),
+      value: vi.fn(() => ({ drawImage: vi.fn() })),
     })
     Object.defineProperty(HTMLCanvasElement.prototype, 'toDataURL', {
       configurable: true,
@@ -185,6 +198,40 @@ describe('PdfWorkspace editor interactions', () => {
     )
     expect(pdfMocks.getDocument).not.toHaveBeenCalled()
     expect(onPageSizesChange).not.toHaveBeenCalled()
+  })
+
+  it('renders the PDF canvas at the screen pixel density while keeping its fitted CSS size', async () => {
+    Object.defineProperty(window, 'devicePixelRatio', {
+      configurable: true,
+      value: 2,
+    })
+
+    const { container } = renderWorkspace()
+
+    await waitFor(() => expect(pdfMocks.render).toHaveBeenCalled())
+    const canvas = container.querySelector('.pdf-render-stack canvas') as HTMLCanvasElement
+    const cssWidth = Number.parseFloat(canvas.style.width)
+    const cssHeight = Number.parseFloat(canvas.style.height)
+    expect(canvas.width).toBeGreaterThanOrEqual(Math.floor(cssWidth * 2))
+    expect(canvas.width).toBeLessThanOrEqual(Math.floor(cssWidth * 2) + 1)
+    expect(canvas.height).toBeGreaterThanOrEqual(Math.floor(cssHeight * 2))
+    expect(canvas.height).toBeLessThanOrEqual(Math.floor(cssHeight * 2) + 1)
+    expect(pdfMocks.render).toHaveBeenCalledWith(expect.objectContaining({
+      transform: [2, 0, 0, 2, 0, 0],
+    }))
+  })
+
+  it('caps backing-canvas pixels for unusually tall PDF pages', async () => {
+    pdfMocks.getViewport.mockImplementation(({ scale }: { scale: number }) => ({
+      height: 100_000 * scale,
+      width: 100 * scale,
+    }))
+
+    const { container } = renderWorkspace()
+
+    await waitFor(() => expect(pdfMocks.render).toHaveBeenCalled())
+    const canvas = container.querySelector('.pdf-render-stack canvas') as HTMLCanvasElement
+    expect(canvas.width * canvas.height).toBeLessThanOrEqual(4_000_000)
   })
 
   it('moves selected-layer scale and rotate controls into the floating toolbar', async () => {

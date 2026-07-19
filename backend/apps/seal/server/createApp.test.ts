@@ -4,11 +4,12 @@ import { join } from 'node:path'
 
 import request from 'supertest'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { PDFDocument } from 'pdf-lib'
+import { PDFDocument, PDFName, PDFRawStream } from 'pdf-lib'
 
 import { createApp } from './createApp.js'
 import { FeishuApprovalImporter, type FeishuApiClient, type FeishuConnectionConfig } from './feishuIntegration.js'
 import { createFeishuStore } from './feishuStore.js'
+import { createRasterPreviewPdfRenderer } from './previewPdf.js'
 import { createRepository, type Repository } from './repository.js'
 
 const pngBytes = Buffer.from(
@@ -185,6 +186,67 @@ describe('Seal API', () => {
 
     const bootstrap = await request(app).get('/api/bootstrap').expect(200)
     expect(bootstrap.body.manualCaseCreationEnabled).toBe(false)
+  })
+
+  it('upgrades an existing low-resolution Feishu preview before returning it', async () => {
+    const actor = { authUserId: 'auth-user-1', username: 'operator', displayName: 'Operator' }
+    repository.setSealRole(actor.authUserId, { actor, role: 'admin' })
+    const store = createFeishuStore(join(runtimeDir, 'seal.sqlite'), repository)
+    try {
+      const folder = repository.createAssetFolder({ name: '万汇公司' }, actor)
+      const stamp = await repository.createAsset({
+        buffer: pngBytes,
+        originalName: 'contract-stamp.png',
+        mimeType: 'image/png',
+        kind: 'stamp',
+        name: '合同专用章',
+        folderId: folder.id,
+      }, actor)
+      store.upsertIdentityLink({
+        connectionId: 'tenant-a',
+        feishuUserId: 'user-a',
+        feishuUserName: '飞书经办人',
+        authUserId: actor.authUserId,
+      }, actor)
+      const source = await PDFDocument.create()
+      source.addPage([72, 72])
+      const sourceBytes = Buffer.from(await source.save())
+      const imported = await store.importApproval({
+        connectionId: 'tenant-a',
+        approvalCode: 'approval-seal',
+        instanceCode: 'instance-existing-preview',
+        applicantFeishuUserId: 'user-a',
+        companyName: '万汇公司',
+        companyFolderId: folder.id,
+        title: '已有飞书待办',
+        sealReason: '验证旧预览自动升级',
+        allowedStampAssetIds: [stamp.assetId],
+        attachments: [{ buffer: sourceBytes, originalName: '合同.pdf', mimeType: 'application/pdf' }],
+        pdfConverter: async (buffer) => buffer,
+        previewPdfRenderer: async (buffer) => buffer,
+      })
+      const previewPdfRenderer = vi.fn(createRasterPreviewPdfRenderer())
+      const app = createApp(repository, {
+        allowManualCases: false,
+        authOverride: actor,
+        previewPdfRenderer,
+      })
+      const caseId = imported.cases[0].id
+
+      const firstResponse = await request(app).get(`/api/cases/${caseId}/pdf`).expect(200)
+      const upgradedPreview = await PDFDocument.load(Buffer.from(firstResponse.body))
+      const imageWidths = upgradedPreview.context.enumerateIndirectObjects().flatMap(([, object]) => {
+        if (!(object instanceof PDFRawStream)) return []
+        if (object.dict.get(PDFName.of('Subtype'))?.toString() !== '/Image') return []
+        return [Number(object.dict.get(PDFName.of('Width'))?.toString())]
+      })
+      expect(imageWidths).toContain(200)
+
+      await request(app).get(`/api/cases/${caseId}/pdf`).expect(200)
+      expect(previewPdfRenderer).toHaveBeenCalledTimes(1)
+    } finally {
+      store.close()
+    }
   })
 
   it('keeps legacy manual drafts read-only after the inbox-only workflow is enabled', async () => {

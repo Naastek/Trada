@@ -1080,7 +1080,7 @@ export default function App() {
 
     let targetCase = activeCase ?? pendingCreatedCaseRef.current
     if (targetCase) {
-      if (input && !caseInfoMatchesRecord(targetCase, input)) {
+      if (targetCase.source !== 'feishu' && input && !caseInfoMatchesRecord(targetCase, input)) {
         const response = await updateCaseInfo(targetCase.id, input)
         targetCase = response.case
         checkpointCreatedCase(targetCase)
@@ -1096,25 +1096,27 @@ export default function App() {
       replaceCase(targetCase)
     }
 
-    if (localDraftFiles.sourceRemoved && targetCase.sourceFileName) {
-      const response = await deleteCaseFile(targetCase.id, 'source-file')
-      targetCase = response.case
-      checkpointCreatedCase(targetCase)
-    }
-    if (localDraftFiles.sourceFile) {
-      const response = await uploadCaseFile(targetCase.id, 'source-file', localDraftFiles.sourceFile)
-      targetCase = response.case
-      checkpointCreatedCase(targetCase)
-    }
-    if (localDraftFiles.approvalProofRemoved && targetCase.approvalProofFileName) {
-      const response = await deleteCaseFile(targetCase.id, 'approval-proof')
-      targetCase = response.case
-      checkpointCreatedCase(targetCase)
-    }
-    if (localDraftFiles.approvalProofFile) {
-      const response = await uploadCaseFile(targetCase.id, 'approval-proof', localDraftFiles.approvalProofFile)
-      targetCase = response.case
-      checkpointCreatedCase(targetCase)
+    if (targetCase.source !== 'feishu') {
+      if (localDraftFiles.sourceRemoved && targetCase.sourceFileName) {
+        const response = await deleteCaseFile(targetCase.id, 'source-file')
+        targetCase = response.case
+        checkpointCreatedCase(targetCase)
+      }
+      if (localDraftFiles.sourceFile) {
+        const response = await uploadCaseFile(targetCase.id, 'source-file', localDraftFiles.sourceFile)
+        targetCase = response.case
+        checkpointCreatedCase(targetCase)
+      }
+      if (localDraftFiles.approvalProofRemoved && targetCase.approvalProofFileName) {
+        const response = await deleteCaseFile(targetCase.id, 'approval-proof')
+        targetCase = response.case
+        checkpointCreatedCase(targetCase)
+      }
+      if (localDraftFiles.approvalProofFile) {
+        const response = await uploadCaseFile(targetCase.id, 'approval-proof', localDraftFiles.approvalProofFile)
+        targetCase = response.case
+        checkpointCreatedCase(targetCase)
+      }
     }
 
     const response = await saveLayers(targetCase.id, layers)
@@ -1287,7 +1289,7 @@ export default function App() {
     setIsSaving(true)
     setError('')
     try {
-      if (!caseInfoInputFromReason(caseForm.sealReason)) {
+      if (activeCase?.source !== 'feishu' && !caseInfoInputFromReason(caseForm.sealReason)) {
         throw new Error('请先填写用印标题与事由')
       }
       if (activeCase?.source !== 'feishu' && !hasEffectiveApprovalProof) {
@@ -1874,8 +1876,8 @@ export default function App() {
     setSelectedLayerId(nextLayer.id)
   }
 
-  function addNormalLayer() {
-    const stampAsset = selectedAsset?.kind === 'stamp' ? selectedAsset : selectPreferredAsset(enabledAssets, 'stamp')
+  function addNormalLayer(approvedAsset?: SealAssetVersion) {
+    const stampAsset = approvedAsset ?? (selectedAsset?.kind === 'stamp' ? selectedAsset : selectPreferredAsset(enabledAssets, 'stamp'))
     addAssetLayer(stampAsset, 'normal')
   }
 
@@ -1884,8 +1886,8 @@ export default function App() {
     addAssetLayer(signatureAsset, 'final-page')
   }
 
-  function addConsecutiveLayerGroup() {
-    const stampAsset = selectedAsset?.kind === 'stamp' ? selectedAsset : selectPreferredAsset(enabledAssets, 'stamp')
+  function addConsecutiveLayerGroup(approvedAsset?: SealAssetVersion) {
+    const stampAsset = approvedAsset ?? (selectedAsset?.kind === 'stamp' ? selectedAsset : selectPreferredAsset(enabledAssets, 'stamp'))
     if (!stampAsset || !pdfUrl) return
     const next = createConsecutiveSealLayers({
       assetId: stampAsset.assetId,
@@ -1896,7 +1898,11 @@ export default function App() {
       pageSize: pageSizes[0] ?? DEFAULT_PAGE_SIZE,
       yRatio: 0.38,
     })
-    setLayers((current) => [...current.filter((layer) => layer.placement !== 'consecutive'), ...next])
+    const nextGroupId = next[0]?.groupId
+    setLayers((current) => [
+      ...current.filter((layer) => layer.placement !== 'consecutive' || layer.groupId !== nextGroupId),
+      ...next,
+    ])
     setSelectedLayerId(next[0]?.id ?? null)
   }
 
@@ -2235,35 +2241,41 @@ export default function App() {
             </section>
 
             <aside aria-label="操作细节" className="workspace-side-panel panel">
-              <section className="side-panel-section">
-                <div className="panel-heading">
-                  <h2>用印信息</h2>
-                </div>
-                <div className="case-create-form">
-                  <label>
-                    用印标题与事由
-                    <textarea
-                      aria-label="用印标题与事由"
-                      placeholder="例如：客户年度采购协议，审批完成后需加盖合同章"
-                      required
-                      readOnly={activeCase?.source === 'feishu'}
-                      rows={3}
-                      value={caseForm.sealReason}
-                      onChange={(event) => setCaseForm({ sealReason: event.target.value })}
-                    />
-                  </label>
-                  <span className="field-hint">第一行会作为草稿箱和归档记录标题。</span>
-                </div>
-              </section>
-
               {activeCase?.source === 'feishu' ? (
                 <section className="side-panel-section">
-                  <div className="panel-heading"><h2>飞书审批</h2></div>
-                  <p className="muted">审批已通过 · {activeCase.feishuInstanceCode}</p>
-                  <p className="muted">公司主体：{activeCase.companyName || '-'}</p>
-                  <p className="muted">只能使用本流程指定的印章，可重复放置并添加骑缝章。</p>
+                  <div className="panel-heading"><h2>飞书审批信息</h2></div>
+                  <dl className="feishu-approval-summary">
+                    <div><dt>用印标题</dt><dd>{activeCase.title || '-'}</dd></div>
+                    <div><dt>用印事由</dt><dd>{activeCase.sealReason || '-'}</dd></div>
+                    <div><dt>公司主体</dt><dd>{activeCase.companyName || '-'}</dd></div>
+                    <div><dt>审批附件</dt><dd>{activeCase.sourceFileName || '-'}</dd></div>
+                    <div><dt>审批编号</dt><dd>{activeCase.feishuInstanceCode || '-'}</dd></div>
+                  </dl>
+                  <p className="field-hint feishu-approval-hint">申请信息和附件来自已通过的飞书审批，仅用于核对。</p>
                 </section>
-              ) : canCreateCases ? (
+              ) : (
+                <section className="side-panel-section">
+                  <div className="panel-heading">
+                    <h2>用印信息</h2>
+                  </div>
+                  <div className="case-create-form">
+                    <label>
+                      用印标题与事由
+                      <textarea
+                        aria-label="用印标题与事由"
+                        placeholder="例如：客户年度采购协议，审批完成后需加盖合同章"
+                        required
+                        rows={3}
+                        value={caseForm.sealReason}
+                        onChange={(event) => setCaseForm({ sealReason: event.target.value })}
+                      />
+                    </label>
+                    <span className="field-hint">第一行会作为草稿箱和归档记录标题。</span>
+                  </div>
+                </section>
+              )}
+
+              {activeCase?.source !== 'feishu' && canCreateCases ? (
               <section className="side-panel-section">
                 <div className="panel-heading">
                   <h2>OA 审批截图</h2>
@@ -2330,12 +2342,40 @@ export default function App() {
                 <div className="panel-heading">
                   <h2>用印工具</h2>
                 </div>
+                {activeCase?.source === 'feishu' ? (
+                  <div className="tool-section approved-stamp-tools">
+                    <p className="field-hint">审批指定印章只能用于本任务。选择普通章或骑缝章后，在文件中移动并调整大小、角度。</p>
+                    {enabledAssets.length > 0 ? enabledAssets.map((asset) => (
+                      <div className="approved-stamp-tool" key={asset.id}>
+                        <strong>{asset.name}</strong>
+                        <div className="button-grid">
+                          <Button
+                            aria-label={`添加普通章 ${asset.name}`}
+                            disabled={!pdfUrl}
+                            icon={<Stamp size={14} />}
+                            onClick={() => addNormalLayer(asset)}
+                          >
+                            普通盖章
+                          </Button>
+                          <Button
+                            aria-label={`添加骑缝章 ${asset.name}`}
+                            disabled={!pdfUrl}
+                            icon={<PanelLeft size={14} />}
+                            onClick={() => addConsecutiveLayerGroup(asset)}
+                          >
+                            骑缝章
+                          </Button>
+                        </div>
+                      </div>
+                    )) : <p className="muted">审批指定的印章当前不可用，请联系管理员检查印章映射。</p>}
+                  </div>
+                ) : (
                 <div className="tool-section">
                   <label>
                     素材类型
-                    <select disabled={activeCase?.source === 'feishu'} value={activeCase?.source === 'feishu' ? 'stamp' : assetKind} onChange={(event) => setAssetKind(event.target.value as SealAssetVersion['kind'])}>
+                    <select value={assetKind} onChange={(event) => setAssetKind(event.target.value as SealAssetVersion['kind'])}>
                       <option value="stamp">印章</option>
-                      {activeCase?.source !== 'feishu' ? <option value="signature">签名</option> : null}
+                      <option value="signature">签名</option>
                     </select>
                   </label>
                   <label>
@@ -2352,15 +2392,15 @@ export default function App() {
                       disabled={!selectPreferredAsset(enabledAssets, 'stamp')}
                       icon={<Stamp size={14} />}
                       title="拖到 PDF 或点击放置"
-                      onClick={addNormalLayer}
+                      onClick={() => addNormalLayer()}
                       onDragStart={(event) => dragTool('normal-stamp', event)}
                     >
                       普通盖章
                     </Button>
-                    <Button disabled={!selectPreferredAsset(enabledAssets, 'stamp')} icon={<PanelLeft size={14} />} onClick={addConsecutiveLayerGroup}>
+                    <Button disabled={!selectPreferredAsset(enabledAssets, 'stamp')} icon={<PanelLeft size={14} />} onClick={() => addConsecutiveLayerGroup()}>
                       骑缝章
                     </Button>
-                    {activeCase?.source !== 'feishu' ? <Button
+                    <Button
                       draggable
                       disabled={!selectPreferredAsset(enabledAssets, 'signature')}
                       icon={<PenLine size={14} />}
@@ -2369,12 +2409,13 @@ export default function App() {
                       onDragStart={(event) => dragTool('signature', event)}
                     >
                       放置签名
-                    </Button> : null}
-                    {activeCase?.source !== 'feishu' ? <Button draggable icon={<FileText size={14} />} title="拖到 PDF 或点击放置" onClick={addDate} onDragStart={(event) => dragTool('date', event)}>
+                    </Button>
+                    <Button draggable icon={<FileText size={14} />} title="拖到 PDF 或点击放置" onClick={addDate} onDragStart={(event) => dragTool('date', event)}>
                       日期
-                    </Button> : null}
+                    </Button>
                   </div>
                 </div>
+                )}
               </section>
             </aside>
           </section>

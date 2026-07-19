@@ -22,7 +22,10 @@ Use `.env.example` as a placeholder-only template:
 - `LIBREOFFICE_BIN`: optional `soffice` path for Word-to-PDF conversion
 - `PDFTOPPM_BIN`: optional `pdftoppm` path used to rasterize pre-seal previews.
   Imported original PDFs are never returned by the preview endpoint; only the
-  rasterized preview PDF is sent to the browser.
+  200 DPI rasterized preview PDF is sent to the browser. Final archive rendering
+  still uses the normalized source PDF rather than this preview copy. Existing
+  lower-resolution previews are rebuilt atomically on first access; unusually
+  large pages are downsampled to keep the longest raster edge within 4096 pixels.
 - `PLATFORM_AUTH_MODE`: Seal has no local-login fallback and supports only
   `required`.
 - `PLATFORM_AUTH_VERIFY_URL`: required whenever auth mode is set explicitly;
