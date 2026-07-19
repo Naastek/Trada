@@ -188,12 +188,14 @@ function roleLabelForRole(role: Role): string {
   return rolePermissions.find((permissionSet) => permissionSet.role === role)?.label ?? role
 }
 
-function targetIsPlatformAdminFromQuery() {
-  return false
+function targetIsPlatformAdminFromQuery(value: unknown) {
+  return value === 'true'
 }
 
-function assertTargetUnlocked(_targetIsPlatformAdmin: boolean) {
-  void _targetIsPlatformAdmin
+function assertTargetUnlocked(targetIsPlatformAdmin: boolean) {
+  if (targetIsPlatformAdmin) {
+    throw new HttpError(409, '平台管理员在 Stoka 中始终是管理员')
+  }
 }
 
 function normalizePermissionKeys(value: string[], fieldName: string): PermissionKey[] {
@@ -353,16 +355,19 @@ async function customerScopeForUser(
 async function modulePermissionsForUser(
   pool: Queryable,
   user: StokaUserProfile,
+  options: { targetIsPlatformAdmin?: boolean } = {},
 ) {
   const overrides = await getUserPermissionOverrides(pool, user.id)
+  const locked = options.targetIsPlatformAdmin === true
+  const effectiveRole: Role = locked ? 'admin' : user.role
   return {
     mode: 'role-overrides',
-    role: user.role,
-    locked: false,
-    permissions: permissionsForRole(user.role),
-    defaultPermissionKeys: defaultPermissionKeysForRole(user.role),
+    role: effectiveRole,
+    locked,
+    permissions: permissionsForRole(effectiveRole),
+    defaultPermissionKeys: defaultPermissionKeysForRole(effectiveRole),
     overrides,
-    effectivePermissionKeys: resolveEffectivePermissionKeys(user.role, overrides),
+    effectivePermissionKeys: resolveEffectivePermissionKeys(effectiveRole, overrides, { locked }),
   }
 }
 
@@ -371,12 +376,13 @@ async function toProfile(
   user: StokaUserProfile,
   options: { targetIsPlatformAdmin?: boolean } = {},
 ) {
-  void options
+  const locked = options.targetIsPlatformAdmin === true
   return {
     ...baseProfile(user),
+    ...(locked ? { role: 'admin' as const } : {}),
     defaultManagedCustomerIds: await defaultManagedCustomerIdsForUser(pool, user.id),
-    customerScope: await customerScopeForUser(pool, user),
-    modulePermissions: await modulePermissionsForUser(pool, user),
+    customerScope: locked ? { restricted: false, customerIds: [] } : await customerScopeForUser(pool, user),
+    modulePermissions: await modulePermissionsForUser(pool, user, options),
   }
 }
 
@@ -840,7 +846,7 @@ export function createPlatformAdminRoutes(internalPlatformToken: string) {
       response.json(await platformProfileResponse(
         request.pool,
         await findUserByAuthUserId(request.pool, request.params.authUserId),
-        { targetIsPlatformAdmin: targetIsPlatformAdminFromQuery() },
+        { targetIsPlatformAdmin: targetIsPlatformAdminFromQuery(request.query.targetIsPlatformAdmin) },
       ))
     } catch (error) {
       next(error)
@@ -852,7 +858,7 @@ export function createPlatformAdminRoutes(internalPlatformToken: string) {
       response.json(await permissionsResponse(
         request.pool,
         await findUserByAuthUserId(request.pool, request.params.authUserId),
-        { targetIsPlatformAdmin: targetIsPlatformAdminFromQuery() },
+        { targetIsPlatformAdmin: targetIsPlatformAdminFromQuery(request.query.targetIsPlatformAdmin) },
       ))
     } catch (error) {
       next(error)
@@ -864,7 +870,7 @@ export function createPlatformAdminRoutes(internalPlatformToken: string) {
       response.json(await businessPermissionsResponse(
         request.pool,
         await findUserByAuthUserId(request.pool, request.params.authUserId),
-        { targetIsPlatformAdmin: targetIsPlatformAdminFromQuery() },
+        { targetIsPlatformAdmin: targetIsPlatformAdminFromQuery(request.query.targetIsPlatformAdmin) },
       ))
     } catch (error) {
       next(error)

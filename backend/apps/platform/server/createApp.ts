@@ -608,6 +608,15 @@ function moduleMutationActorInput(
   }
 }
 
+function assertModulePermissionsEditable(
+  account: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
+  moduleLabel: string,
+) {
+  if (account.isPlatformAdmin) {
+    throw new HttpError(409, `平台管理员在 ${moduleLabel} 中始终是管理员`)
+  }
+}
+
 async function ensureFormDeskProfile(
   moduleAdminClient: ModuleAdminClient,
   account: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
@@ -1990,7 +1999,10 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
         moduleAdminClient
           ? modulePermissionResult(async () => {
               let currentAccount = account
-              if (repository.getModuleGrant(account.id, 'formdesk').enabled && moduleAdminClient.provisionFormDeskProfile) {
+              if (
+                (account.isPlatformAdmin || repository.getModuleGrant(account.id, 'formdesk').enabled) &&
+                moduleAdminClient.provisionFormDeskProfile
+              ) {
                 currentAccount = await provisionModuleProfileForRead(
                   repository,
                   moduleAdminClient,
@@ -2008,7 +2020,10 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
         moduleAdminClient
           ? modulePermissionResult(async () => {
               let currentAccount = account
-              if (repository.getModuleGrant(account.id, 'stoka').enabled && moduleAdminClient.provisionStokaProfile) {
+              if (
+                (account.isPlatformAdmin || repository.getModuleGrant(account.id, 'stoka').enabled) &&
+                moduleAdminClient.provisionStokaProfile
+              ) {
                 currentAccount = await provisionModuleProfileForRead(
                   repository,
                   moduleAdminClient,
@@ -2026,7 +2041,10 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
         moduleAdminClient?.getSealPermissions
           ? modulePermissionResult(async () => {
               let currentAccount = account
-              if (repository.getModuleGrant(account.id, 'seal').enabled && moduleAdminClient.provisionSealProfile) {
+              if (
+                (account.isPlatformAdmin || repository.getModuleGrant(account.id, 'seal').enabled) &&
+                moduleAdminClient.provisionSealProfile
+              ) {
                 currentAccount = await provisionModuleProfileForRead(
                   repository,
                   moduleAdminClient,
@@ -2065,6 +2083,7 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
     const payload = isPlainObject(request.body) ? request.body : {}
     const profile = await serializeExistingAdminAccountMutation(requestActor.id, request.params.id, async (account, actor) => {
       if (!moduleAdminClient) throw new HttpError(503, '模块权限管理未配置')
+      assertModulePermissionsEditable(account, 'FormDesk')
       if (stringField(payload, 'confirmation') !== account.username) {
         throw new HttpError(400, '请确认目标账号用户名')
       }
@@ -2082,6 +2101,7 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
     const payload = isPlainObject(request.body) ? request.body : {}
     response.json(await serializeExistingAdminAccountMutation(requestActor.id, request.params.id, async (account, actor) => {
       if (!moduleAdminClient?.setFormDeskRole) throw new HttpError(503, 'FormDesk 角色权限接口未配置')
+      assertModulePermissionsEditable(account, 'FormDesk')
       if (stringField(payload, 'confirmation') !== account.username) {
         throw new HttpError(400, '请确认目标账号用户名')
       }
@@ -2099,6 +2119,7 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
       if (!moduleAdminClient?.setFormDeskPagePermissions) {
         throw new HttpError(503, 'FormDesk 页面权限接口未配置')
       }
+      assertModulePermissionsEditable(account, 'FormDesk')
       if (stringField(payload, 'confirmation') !== account.username) {
         throw new HttpError(400, '请确认目标账号用户名')
       }
@@ -2115,6 +2136,7 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
     const payload = isPlainObject(request.body) ? request.body : {}
     const stoka = await serializeExistingAdminAccountMutation(requestActor.id, request.params.id, async (account, actor) => {
       if (!moduleAdminClient) throw new HttpError(503, '模块权限管理未配置')
+      assertModulePermissionsEditable(account, 'Stoka')
       if (stringField(payload, 'confirmation') !== account.username) {
         throw new HttpError(400, '请确认目标账号用户名')
       }
@@ -2133,6 +2155,7 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
     const payload = isPlainObject(request.body) ? request.body : {}
     response.json(await serializeExistingAdminAccountMutation(requestActor.id, request.params.id, async (account, actor) => {
       if (!moduleAdminClient?.setStokaCustomerScope) throw new HttpError(503, 'Stoka 客户范围接口未配置')
+      assertModulePermissionsEditable(account, 'Stoka')
       if (stringField(payload, 'confirmation') !== account.username) {
         throw new HttpError(400, '请确认目标账号用户名')
       }
@@ -2148,6 +2171,7 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
     const payload = isPlainObject(request.body) ? request.body : {}
     response.json(await serializeExistingAdminAccountMutation(requestActor.id, request.params.id, async (account, actor) => {
       if (!moduleAdminClient?.setStokaPagePermissions) throw new HttpError(503, 'Stoka 页面权限接口未配置')
+      assertModulePermissionsEditable(account, 'Stoka')
       if (stringField(payload, 'confirmation') !== account.username) {
         throw new HttpError(400, '请确认目标账号用户名')
       }
@@ -2166,6 +2190,7 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
       if (!moduleAdminClient?.setStokaDefaultManagedCustomers) {
         throw new HttpError(503, 'Stoka 默认管理客户接口未配置')
       }
+      assertModulePermissionsEditable(account, 'Stoka')
       if (stringField(payload, 'confirmation') !== account.username) {
         throw new HttpError(400, '请确认目标账号用户名')
       }
@@ -2183,6 +2208,7 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
     const payload = isPlainObject(request.body) ? request.body : {}
     response.json(await serializeExistingAdminAccountMutation(requestActor.id, request.params.id, async (account, actor) => {
       if (!moduleAdminClient?.setSealRole) throw new HttpError(503, 'Seal 角色权限接口未配置')
+      assertModulePermissionsEditable(account, 'Seal')
       if (stringField(payload, 'confirmation') !== account.username) {
         throw new HttpError(400, '请确认目标账号用户名')
       }
@@ -2198,6 +2224,7 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
     const payload = isPlainObject(request.body) ? request.body : {}
     response.json(await serializeExistingAdminAccountMutation(requestActor.id, request.params.id, async (account, actor) => {
       if (!moduleAdminClient?.setSealPagePermissions) throw new HttpError(503, 'Seal 页面权限接口未配置')
+      assertModulePermissionsEditable(account, 'Seal')
       if (stringField(payload, 'confirmation') !== account.username) {
         throw new HttpError(400, '请确认目标账号用户名')
       }

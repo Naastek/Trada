@@ -27,14 +27,15 @@ async function modulePermissionsForCurrentUser(
 ) {
   const user = request.currentUser
   const overrides = await getUserPermissionOverrides(request.pool, user.id)
+  const locked = user.isPlatformAdmin === true
 
   return {
     mode: 'role-overrides',
     role: user.role,
-    locked: false,
+    locked,
     defaultPermissionKeys: defaultPermissionKeysForRole(user.role),
     overrides,
-    effectivePermissionKeys: resolveEffectivePermissionKeys(user.role, overrides),
+    effectivePermissionKeys: resolveEffectivePermissionKeys(user.role, overrides, { locked }),
   }
 }
 

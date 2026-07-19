@@ -558,6 +558,30 @@ describe('App account management', () => {
     expect(within(footer as HTMLElement).queryByText('总览看板')).not.toBeInTheDocument()
   })
 
+  it('shows the canonical administrator label for a PassAuth platform administrator', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      if (String(input) === '/api/me') {
+        return jsonResponse({
+          user: {
+            ...dashboardViewerUser,
+            isPlatformAdmin: true,
+            roleLabel: '供应链协调',
+          },
+        })
+      }
+
+      return rowsResponse()
+    })
+
+    const { container } = render(<App />)
+
+    expect(await screen.findByRole('heading', { name: '全盘透视' })).toBeInTheDocument()
+    const footer = container.querySelector('.sidebar-footer')
+    expect(footer).not.toBeNull()
+    expect(within(footer as HTMLElement).getByText('管理员')).toBeInTheDocument()
+    expect(within(footer as HTMLElement).queryByText('供应链协调')).not.toBeInTheDocument()
+  })
+
   it('uses theme surface tokens for the desktop software switch menu', async () => {
     expect(appStyles).toContain('.sidebar-app-switch__menu')
     expect(appStyles).toContain('background: var(--color-surface);')

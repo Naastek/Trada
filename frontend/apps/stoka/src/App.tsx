@@ -696,7 +696,7 @@ function StokaWorkspace({
         <>
           <div>
             <strong>{user.displayName}</strong>
-            <span>{user.roleLabel?.trim() || stokaRoleLabel(user.role)}</span>
+            <span>{user.isPlatformAdmin ? '管理员' : user.roleLabel?.trim() || stokaRoleLabel(user.role)}</span>
           </div>
           <IconButton disabled={loggingOut} icon={<LogOut size={16} />} label="退出" light={false} onClick={() => void logout()} />
         </>

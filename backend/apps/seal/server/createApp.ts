@@ -185,11 +185,15 @@ function actorWithAnyPermission(request: express.Request, repository: Repository
 
 function actorWithAdminRole(request: express.Request, repository: Repository) {
   const actor = requireActor(request as AuthenticatedRequest)
-  if (repository.getProfileByAuthUserId(actor.authUserId)?.role !== 'admin') {
+  if (actor.isPlatformAdmin !== true && repository.getProfileByAuthUserId(actor.authUserId)?.role !== 'admin') {
     throw new HttpError(403, '仅 Seal 管理员可操作此功能')
   }
 
   return actor
+}
+
+function targetIsPlatformAdmin(request: express.Request) {
+  return request.query.targetIsPlatformAdmin === 'true'
 }
 
 function assetImageEtag(asset: SealAssetVersion) {
@@ -343,13 +347,17 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
 
   app.get(`${TRADA_INTERNAL_PLATFORM_PATH}/users/:authUserId/permissions`, (request, response) => {
     requireInternalToken(request, internalToken)
-    response.json(repository.getPermissionState(stringParam(request, 'authUserId')))
+    response.json(repository.getPermissionState(stringParam(request, 'authUserId'), {
+      isPlatformAdmin: targetIsPlatformAdmin(request),
+    }))
   })
 
   app.get(`${TRADA_INTERNAL_PLATFORM_PATH}/users/:authUserId/business-permissions`, (request, response) => {
     requireInternalToken(request, internalToken)
     response.json({
-      ...repository.getPermissionState(stringParam(request, 'authUserId')),
+      ...repository.getPermissionState(stringParam(request, 'authUserId'), {
+        isPlatformAdmin: targetIsPlatformAdmin(request),
+      }),
       note: SEAL_BUSINESS_PERMISSIONS_NOTE,
     })
   })
@@ -360,6 +368,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     response.json(repository.setSealRole(stringParam(request, 'authUserId'), {
       actor: permissionAuditActor(payload),
       role: roleFromPayload(payload.role),
+      isPlatformAdmin: payload.targetIsPlatformAdmin === true,
     }))
   })
 
@@ -369,6 +378,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     response.json(repository.setPermissionOverrides(stringParam(request, 'authUserId'), {
       actor: permissionAuditActor(payload),
       overrides: normalizePermissionOverrides(payload.overrides),
+      isPlatformAdmin: payload.targetIsPlatformAdmin === true,
     }))
   })
 
@@ -383,7 +393,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
 
   app.get('/api/bootstrap', (request, response) => {
     const actor = actorWithAnyPermission(request, repository, ['page.workbench', 'page.drafts', 'page.archive', 'page.assets', 'page.feishu.manage'])
-    const actorIsAdmin = repository.getProfileByAuthUserId(actor.authUserId)?.role === 'admin'
+    const actorIsAdmin = actor.isPlatformAdmin === true || actor.role === 'admin'
     response.json({
       currentUser: actor,
       assetFolders: repository.hasPermission(actor, 'asset.read') ? repository.listAssetFolders(actor) : [],
@@ -506,7 +516,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     if (query.trim()) {
       repository.requirePermission(actor, 'case.search')
     }
-    const actorIsAdmin = repository.getProfileByAuthUserId(actor.authUserId)?.role === 'admin'
+    const actorIsAdmin = actor.isPlatformAdmin === true || actor.role === 'admin'
     response.json({
       cases: repository.listCases(
         {

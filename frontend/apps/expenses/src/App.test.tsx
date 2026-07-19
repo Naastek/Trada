@@ -39,6 +39,7 @@ describe('Expenses app', () => {
     render(<App />)
     expect(await screen.findByRole('heading', { name: '1. 上传发票（行程单自动剔除）' })).toBeInTheDocument()
     expect(screen.getByText('王小明')).toBeInTheDocument()
+    expect(screen.getByText('管理员')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '报销工作台' })).toBeInTheDocument()
     expect(await screen.findByRole('button', { name: '规则维护' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '规则维护' }))
@@ -53,6 +54,7 @@ describe('Expenses app', () => {
     currentAccount = { id: 'u-2', displayName: '普通用户', isPlatformAdmin: false }
     render(<App />)
     expect(await screen.findByRole('heading', { name: '1. 上传发票（行程单自动剔除）' })).toBeInTheDocument()
+    expect(screen.getAllByText('普通用户').length).toBeGreaterThan(0)
     expect(screen.queryByRole('button', { name: '四角导出设置' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '飞书用户匹配' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '打开手机菜单' }))

@@ -27,7 +27,7 @@ export const SEAL_PERMISSION_CATALOG = [
 
 export type SealPermissionKey = (typeof SEAL_PERMISSION_CATALOG)[number]['key']
 export type SealPermissionEffect = 'allow' | 'deny'
-export type SealRole = 'admin' | 'operator' | 'viewer'
+export type SealRole = 'admin' | 'operator'
 
 export interface SealPermissionOverride {
   key: SealPermissionKey
@@ -74,16 +74,6 @@ export const SEAL_ROLE_CATALOG: SealRoleDefinition[] = [
       'asset.signature.manage',
     ],
   },
-  {
-    role: 'viewer',
-    label: '查阅员',
-    defaultPermissions: [
-      'page.archive',
-      'case.read',
-      'case.search',
-      'case.download_pdf',
-    ],
-  },
 ]
 
 const roleSet = new Set<string>(SEAL_ROLE_CATALOG.map((role) => role.role))
@@ -93,7 +83,10 @@ export function isSealRole(value: string): value is SealRole {
 }
 
 export function roleFromDatabase(value: string): SealRole {
-  return isSealRole(value) ? value : 'operator'
+  // Historical viewer profiles become operators without rewriting production data.
+  if (value === 'viewer') return 'operator'
+  if (isSealRole(value)) return value
+  throw new Error(`Unsupported persisted Seal role: ${value}`)
 }
 
 export function roleFromPayload(value: unknown): SealRole {

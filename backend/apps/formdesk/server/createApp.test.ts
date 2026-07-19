@@ -482,7 +482,7 @@ describe('createApp', () => {
     ])
   })
 
-  it('keeps PassAuth platform administrators on module-local FormDesk permissions for API access', async () => {
+  it('gives PassAuth platform administrators locked FormDesk administrator access', async () => {
     setFormDeskAuthUserId('jessie', 'auth-user-jessie')
     const app = createApp(repository, {
       platformAuthMode: 'required',
@@ -508,10 +508,11 @@ describe('createApp', () => {
     const bootstrap = await request(app).get('/api/bootstrap').set('Cookie', 'passauth_test=allowed-session').expect(200)
 
     expect(bootstrap.body.currentUser.modulePermissions).toMatchObject({
-      locked: false,
-      role: 'user',
+      locked: true,
+      role: 'admin',
     })
-    expect(bootstrap.body.currentUser.modulePermissions.effectivePermissionKeys).not.toContain(
+    expect(bootstrap.body.currentUser.role).toBe('admin')
+    expect(bootstrap.body.currentUser.modulePermissions.effectivePermissionKeys).toContain(
       'formdesk.masterData.products.write',
     )
 
@@ -530,7 +531,7 @@ describe('createApp', () => {
         specification: '1kg/箱',
         unit: '箱',
       })
-      .expect(403)
+      .expect(201)
 
     await request(app)
       .post('/api/signing-presets')
@@ -541,7 +542,7 @@ describe('createApp', () => {
         imageData: 'data:image/png;base64,c3RhbXA=',
         serviceCompanyId: '',
       })
-      .expect(403)
+      .expect(201)
   })
 
   it('forwards the module-scoped PassAuth permission debug token during platform verification', async () => {
@@ -650,6 +651,32 @@ describe('createApp', () => {
     expect(updated.body.currentUser).toEqual(
       expect.objectContaining({ username: adminUsername, signatureImage: 'data:image/png;base64,new-signature' }),
     )
+  })
+
+  it('does not persist a platform administrator effective role while updating their signature', async () => {
+    setFormDeskAuthUserId('jessie', 'auth-user-jessie')
+    const app = createApp(repository, {
+      platformAuthMode: 'required',
+      platformSessionCookieName: 'passauth_test',
+      verifyPlatformAccess: async () => ({
+        accountId: 'auth-user-jessie',
+        moduleKey: 'formdesk',
+        username: 'jessie',
+        isPlatformAdmin: true,
+      }),
+    })
+
+    const response = await request(app)
+      .put('/api/account/signature')
+      .set('Cookie', 'passauth_test=allowed-session')
+      .send({ signatureImage: 'data:image/png;base64,platform-admin-signature' })
+      .expect(200)
+
+    expect(response.body.currentUser).toEqual(expect.objectContaining({ role: 'admin' }))
+    expect(repository.getUserByAuthUserId('auth-user-jessie')).toEqual(expect.objectContaining({
+      role: 'user',
+      signatureImage: 'data:image/png;base64,platform-admin-signature',
+    }))
   })
 
   it('required platform auth mode denies username-only local FormDesk profile matches', async () => {

@@ -89,8 +89,10 @@ confirmation; Seal removes its stored contract and preview files and records a
 `case_deleted` audit entry. Archived cases and other users' tasks remain protected.
 Existing manual records and completed records remain read-only in 归档;
 they are not migrated or deleted. 归档, public stamp-library maintenance,
-and Feishu administration are restricted to the Seal-local `admin` role; granting
-an individual page or management permission does not bypass that role boundary.
+and Feishu administration are restricted to the effective Seal `admin` role; PassAuth
+platform administrators always receive that role. All other users use `operator`;
+historical `viewer` values are read as `operator` without rewriting stored data.
+Granting an individual page or management permission does not bypass the role boundary.
 
 Do not commit production env values, uploaded contracts, approval screenshots, archive PDFs, or local SQLite data.
 

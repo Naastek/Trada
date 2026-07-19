@@ -879,7 +879,7 @@ function mockFetchForAdmin() {
         pagePermissions: {
           ...sealPagePermissions,
           role: body.role,
-          roleLabel: body.role === 'viewer' ? '查阅员' : body.role === 'admin' ? '管理员' : '用印员',
+          roleLabel: body.role === 'admin' ? '管理员' : '用印员',
         },
       })
     }
@@ -2819,6 +2819,8 @@ describe('PassAuth UI', () => {
   it('does not offer unsupported Seal roles in account business permissions', () => {
     expect(idManagerSource).not.toContain("value: 'archivist'")
     expect(idManagerSource).not.toContain('归档员')
+    expect(idManagerSource).not.toContain("value: 'viewer'")
+    expect(idManagerSource).not.toContain('查阅员')
   })
 
   it('renders PassAuth top-level action controls through shared control components', () => {

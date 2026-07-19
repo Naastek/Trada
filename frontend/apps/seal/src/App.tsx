@@ -454,7 +454,6 @@ function caseAssetUsage(record: SealCaseRecord) {
 const SEAL_ROLE_PERMISSION_FALLBACKS: Record<NonNullable<BootstrapPayload['currentUser']['role']>, SealPermissionKey[]> = {
   admin: ['page.workbench', 'page.drafts', 'page.archive', 'page.assets', 'page.feishu.manage', 'case.create', 'case.finalize', 'asset.read', 'asset.stamp.manage', 'asset.folder.manage', 'asset.signature.manage'],
   operator: ['page.workbench', 'page.drafts', 'page.archive', 'page.assets', 'case.create', 'case.finalize', 'asset.read', 'asset.signature.manage'],
-  viewer: ['page.archive'],
 }
 
 function hasSealPermission(currentUser: BootstrapPayload['currentUser'], permissionKey: SealPermissionKey) {
@@ -473,6 +472,8 @@ function canManageAsset(asset: SealAssetVersion, currentUser: BootstrapPayload['
 }
 
 function permissionSummary(currentUser: BootstrapPayload['currentUser']) {
+  if (currentUser.isPlatformAdmin) return '管理员'
+
   const roleLabel = currentUser.roleLabel?.trim()
   if (roleLabel) return roleLabel
 

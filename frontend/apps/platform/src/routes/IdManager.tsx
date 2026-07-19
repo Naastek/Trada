@@ -77,7 +77,6 @@ const FORMDESK_ROLE_OPTIONS: Array<{ value: FormDeskRole; label: string; descrip
 const SEAL_ROLE_OPTIONS: Array<{ value: string; label: string; description: string }> = [
   { value: 'admin', label: '管理员', description: '可维护用印资料和公共资产' },
   { value: 'operator', label: '用印员', description: '可处理日常用印和归档流程' },
-  { value: 'viewer', label: '查阅员', description: '只保留用印记录查阅能力' },
 ]
 
 const MODULE_LABELS: Record<ModuleKey, string> = {
@@ -195,6 +194,10 @@ function platformDefaultRoleLabel(account: PublicAccount) {
 }
 
 function moduleDefaultRoleLabel(account: PublicAccount, moduleKey: ModuleKey, snapshot?: RoleLabelSnapshot) {
+  if (account.isPlatformAdmin) {
+    return '管理员'
+  }
+
   if (moduleKey === 'formdesk') {
     return account.username
   }
@@ -208,10 +211,10 @@ function moduleDefaultRoleLabel(account: PublicAccount, moduleKey: ModuleKey, sn
   }
 
   if (moduleKey === 'seal') {
-    return account.isPlatformAdmin ? '平台管理员 · 公共印章维护' : 'Seal 用户 · 签名维护'
+    return '用印员'
   }
 
-  return moduleKey === 'fapiaorule' ? 'Fapiao 用户' : 'Expenses 用户'
+  return '普通用户'
 }
 
 function projectDefaultRoleLabel(account: PublicAccount, project: RoleLabelProject, snapshots: RoleLabelSnapshots) {

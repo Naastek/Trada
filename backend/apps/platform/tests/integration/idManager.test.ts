@@ -1068,10 +1068,11 @@ describe('PassAuth account administration API', () => {
     })
   })
 
-  it('passes target platform-admin context without platform-side business-permission locking', async () => {
+  it('passes target platform-admin context and exposes locked module administrator permissions', async () => {
     await createAccount('root', { isPlatformAdmin: true })
     const targetAdmin = await createAccount('admin-target', { isPlatformAdmin: true })
     const contexts: unknown[] = []
+    const provisionedModules: string[] = []
     const permissionState = () => ({
       catalog: [{ key: 'documents.read', label: '查看单据', group: '单据' }],
       role: 'admin',
@@ -1079,10 +1080,14 @@ describe('PassAuth account administration API', () => {
       roleDefaultPermissionKeys: ['documents.read'],
       overrides: { allow: [], deny: [] },
       effectivePermissionKeys: ['documents.read'],
-      locked: false,
+      locked: true,
     })
     const app = createApp(repository, {
       moduleAdminClient: {
+        provisionFormDeskProfile: async () => {
+          provisionedModules.push('formdesk')
+          return {} as never
+        },
         getFormDeskPermissions: async (authUserId: string, context?: { targetIsPlatformAdmin?: boolean }) => {
           contexts.push({ moduleKey: 'formdesk', authUserId, context })
           return {
@@ -1094,18 +1099,26 @@ describe('PassAuth account administration API', () => {
         setFormDeskCustomerPermissions: async () => {
           throw new Error('unexpected formdesk update')
         },
+        provisionStokaProfile: async () => {
+          provisionedModules.push('stoka')
+          return {} as never
+        },
         getStokaPermissions: async (authUserId: string, context?: { targetIsPlatformAdmin?: boolean }) => {
           contexts.push({ moduleKey: 'stoka', authUserId, context })
           return {
             profile: null,
             rolePermissions: [],
             customers: [],
-            customerScope: { customerIds: [], locked: false },
+            customerScope: { customerIds: [], locked: true },
             pagePermissions: permissionState(),
           }
         },
         setStokaRole: async () => {
           throw new Error('unexpected stoka update')
+        },
+        provisionSealProfile: async () => {
+          provisionedModules.push('seal')
+          return {} as never
         },
         getSealPermissions: async (authUserId: string, context?: { targetIsPlatformAdmin?: boolean }) => {
           contexts.push({ moduleKey: 'seal', authUserId, context })
@@ -1126,13 +1139,14 @@ describe('PassAuth account administration API', () => {
       { moduleKey: 'stoka', authUserId: targetAdmin.id, context: { targetIsPlatformAdmin: true } },
       { moduleKey: 'seal', authUserId: targetAdmin.id, context: { targetIsPlatformAdmin: true } },
     ])
-    expect(response.body.formdesk.data.pagePermissions.locked).toBe(false)
-    expect(response.body.stoka.data.pagePermissions.locked).toBe(false)
-    expect(response.body.stoka.data.customerScope.locked).toBe(false)
-    expect(response.body.seal.data.pagePermissions.locked).toBe(false)
+    expect(provisionedModules).toEqual(['formdesk', 'stoka', 'seal'])
+    expect(response.body.formdesk.data.pagePermissions.locked).toBe(true)
+    expect(response.body.stoka.data.pagePermissions.locked).toBe(true)
+    expect(response.body.stoka.data.customerScope.locked).toBe(true)
+    expect(response.body.seal.data.pagePermissions.locked).toBe(true)
   })
 
-  it('forwards business-permission mutations for platform-admin targets to module-local stores', async () => {
+  it('rejects module business-permission mutations for platform-admin targets', async () => {
     await createAccount('root', { isPlatformAdmin: true })
     const targetAdmin = await createAccount('admin-target', { isPlatformAdmin: true })
     const calls: unknown[] = []
@@ -1186,7 +1200,7 @@ describe('PassAuth account administration API', () => {
         getSealPermissions: async () => ({ profile: null, pagePermissions }),
         setSealRole: async (authUserId: string, input: unknown) => {
           calls.push({ authUserId, input, operation: 'seal.role' })
-          return { profile: { authUserId, role: 'viewer' }, pagePermissions }
+          return { profile: { authUserId, role: 'operator' }, pagePermissions }
         },
         setSealPagePermissions: async (authUserId: string, input: unknown) => {
           calls.push({ authUserId, input, operation: 'seal.page-permissions' })
@@ -1229,7 +1243,7 @@ describe('PassAuth account administration API', () => {
       },
       {
         path: `/api/passauth/accounts/${targetAdmin.id}/business-permissions/seal/role`,
-        body: { role: 'viewer', confirmation: 'admin-target' },
+        body: { role: 'operator', confirmation: 'admin-target' },
       },
       {
         path: `/api/passauth/accounts/${targetAdmin.id}/business-permissions/seal/page-permissions`,
@@ -1238,27 +1252,9 @@ describe('PassAuth account administration API', () => {
     ]
 
     for (const { path, body } of requests) {
-      await admin.put(path).send(body).expect(200)
+      await admin.put(path).send(body).expect(409)
     }
-    expect(calls.map((call) => (call as { operation: string }).operation)).toEqual([
-      'formdesk.customer-permissions',
-      'formdesk.role',
-      'formdesk.page-permissions',
-      'stoka.role',
-      'stoka.default-managed-customers',
-      'stoka.customer-scope',
-      'stoka.page-permissions',
-      'seal.role',
-      'seal.page-permissions',
-    ])
-    expect(calls).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          authUserId: targetAdmin.id,
-          input: expect.objectContaining({ targetIsPlatformAdmin: true }),
-        }),
-      ]),
-    )
+    expect(calls).toEqual([])
   })
 
   it('returns module-level business permission errors without hiding the healthy module', async () => {
@@ -2006,17 +2002,17 @@ describe('PassAuth account administration API', () => {
               authUserId,
               username: 'operator',
               displayName: 'Operator',
-              role: 'viewer',
+              role: 'operator',
               status: 'active',
               createdAt: '2026-05-01T00:00:00.000Z',
               updatedAt: '2026-05-01T00:00:00.000Z',
             },
-            pagePermissions: { ...pagePermissions, role: 'viewer', roleLabel: '查阅员' },
+            pagePermissions: { ...pagePermissions, role: 'operator', roleLabel: '用印员' },
           }
         },
         setSealPagePermissions: async (authUserId: string, input: unknown) => {
           calls.push({ moduleKey: 'seal', operation: 'page-permissions', authUserId, input })
-          return { pagePermissions: { ...pagePermissions, role: 'viewer', roleLabel: '查阅员' } }
+          return { pagePermissions: { ...pagePermissions, role: 'operator', roleLabel: '用印员' } }
         },
       } as never,
     })
@@ -2050,7 +2046,7 @@ describe('PassAuth account administration API', () => {
       .expect(200)
     await admin
       .put(`/api/passauth/accounts/${operator.id}/business-permissions/seal/role`)
-      .send({ role: 'viewer', confirmation: 'operator' })
+      .send({ role: 'operator', confirmation: 'operator' })
       .expect(200)
     await admin
       .put(`/api/passauth/accounts/${operator.id}/business-permissions/seal/page-permissions`)
@@ -2091,7 +2087,7 @@ describe('PassAuth account administration API', () => {
         moduleKey: 'seal',
         operation: 'role',
         authUserId: operator.id,
-        input: { ...actor, role: 'viewer', targetIsPlatformAdmin: false },
+        input: { ...actor, role: 'operator', targetIsPlatformAdmin: false },
       },
       {
         moduleKey: 'seal',

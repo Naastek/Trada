@@ -497,7 +497,7 @@ describe('Seal workspace', () => {
     expect(screen.queryByLabelText('OA 流程号')).not.toBeInTheDocument()
   })
 
-  it('uses the PassAuth module role label in the sidebar footer when present', async () => {
+  it('shows the canonical administrator label for a PassAuth platform administrator', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({
       ...bootstrap,
       currentUser: {
@@ -512,7 +512,8 @@ describe('Seal workspace', () => {
 
     const footer = container.querySelector('.sidebar-footer')
     expect(footer).not.toBeNull()
-    expect(within(footer as HTMLElement).getByText('用印管理员')).toBeInTheDocument()
+    expect(within(footer as HTMLElement).getByText('管理员')).toBeInTheDocument()
+    expect(within(footer as HTMLElement).queryByText('用印管理员')).not.toBeInTheDocument()
     expect(within(footer as HTMLElement).queryByText('平台管理员 · 公共印章维护')).not.toBeInTheDocument()
   })
 
@@ -1682,7 +1683,7 @@ describe('Seal workspace', () => {
     expect(await screen.findByRole('button', { name: '编辑 合同专用章' })).toBeInTheDocument()
   })
 
-  it('keeps admin-only pages visible but disabled when a viewer lacks access', async () => {
+  it('keeps admin-only pages visible but disabled when an operator has restricted overrides', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async () =>
@@ -1691,7 +1692,7 @@ describe('Seal workspace', () => {
           currentUser: {
             ...bootstrap.currentUser,
             isPlatformAdmin: false,
-            role: 'viewer',
+            role: 'operator',
             effectivePermissionKeys: ['page.archive', 'case.read', 'case.search', 'case.download_pdf'],
           } as BootstrapPayload['currentUser'] & { role: string; effectivePermissionKeys: string[] },
         }),

@@ -9,6 +9,7 @@ export type User = {
   username: string
   displayName: string
   role: string
+  isPlatformAdmin?: boolean
   roleLabel?: string
   customerScope?: {
     restricted: boolean

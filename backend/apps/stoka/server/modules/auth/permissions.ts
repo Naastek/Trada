@@ -196,7 +196,11 @@ export async function getUserPermissionOverrides(pool: Queryable, userId: string
 }
 
 export async function getEffectivePermissionKeys(pool: Queryable, user: CurrentUser): Promise<PermissionKey[]> {
-  return resolveEffectivePermissionKeys(user.role, await getUserPermissionOverrides(pool, user.id))
+  return resolveEffectivePermissionKeys(
+    user.role,
+    await getUserPermissionOverrides(pool, user.id),
+    { locked: user.isPlatformAdmin === true },
+  )
 }
 
 declare module 'express-session' {

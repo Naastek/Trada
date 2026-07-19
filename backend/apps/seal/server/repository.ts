@@ -906,23 +906,24 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
       .filter((item): item is SealPermissionOverride => item !== null)
   }
 
-  function permissionState(authUserId: string, _input: GetPermissionStateInput = {}): SealPermissionState {
-    void _input
+  function permissionState(authUserId: string, input: GetPermissionStateInput = {}): SealPermissionState {
     const profile = findProfileByAuthUserId(authUserId)
     const overrides = listPermissionOverrides(profile.authUserId)
+    const locked = input.isPlatformAdmin === true
+    const effectiveRole: SealRole = locked ? 'admin' : profile.role
 
     return {
-      profile,
+      profile: locked ? { ...profile, role: 'admin' } : profile,
       permissionCatalog: SEAL_PERMISSION_CATALOG,
       roles: SEAL_ROLE_CATALOG.map((role) => ({
         role: role.role,
         label: role.label,
         defaultPermissions: [...role.defaultPermissions],
       })),
-      role: profile.role,
+      role: effectiveRole,
       overrides,
-      effectivePermissions: effectivePermissionsForRole(profile.role, overrides),
-      locked: false,
+      effectivePermissions: effectivePermissionsForRole(effectiveRole, overrides, locked),
+      locked,
     }
   }
 
@@ -931,6 +932,9 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
     if (profile) {
       if (profile.status !== 'active') {
         return false
+      }
+      if (actor.isPlatformAdmin) {
+        return true
       }
       return effectivePermissionsForRole(profile.role, listPermissionOverrides(profile.authUserId)).includes(key)
     }
@@ -1000,7 +1004,7 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
   }
 
   function hasGlobalCaseReadAccess(actor: SealActor) {
-    return getProfileByAuthUserId(actor.authUserId)?.role === 'admin'
+    return actor.isPlatformAdmin === true || getProfileByAuthUserId(actor.authUserId)?.role === 'admin'
   }
 
   function requireCaseForActor(caseId: string, actor: SealActor, action: SealCaseAction) {
@@ -1355,6 +1359,9 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
     },
     getPermissionState: permissionState,
     setSealRole(authUserId, input) {
+      if (input.isPlatformAdmin) {
+        throw new HttpError(409, '平台管理员在 Seal 中始终是管理员')
+      }
       const profile = findProfileByAuthUserId(authUserId)
       const timestamp = nowIso()
       db.prepare('update seal_profiles set role = ?, updated_at = ? where auth_user_id = ?').run(
@@ -1371,6 +1378,9 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
       return permissionState(profile.authUserId)
     },
     setPermissionOverrides(authUserId, input) {
+      if (input.isPlatformAdmin) {
+        throw new HttpError(409, '平台管理员始终拥有 Seal 全部权限')
+      }
       const profile = findProfileByAuthUserId(authUserId)
       const nextOverrides = normalizePermissionOverrides(input.overrides)
       const previousOverrides = listPermissionOverrides(profile.authUserId)

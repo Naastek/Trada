@@ -215,6 +215,35 @@ describe('auth', () => {
     await request(app).get('/api/me').set('Cookie', 'passauth_test=denied-session').expect(403)
   })
 
+  it('treats a PassAuth platform administrator as a locked Stoka administrator', async () => {
+    const pool = await createTestPool(true)
+    await pool.query("update users set auth_user_id = 'auth-user-junyu', role = 'dashboard_viewer' where username = 'junyu'")
+    const app = createApp({
+      pool,
+      useMemorySession: true,
+      platformAuthMode: 'required',
+      platformSessionCookieName: 'passauth_test',
+      verifyPlatformAccess: async () => ({
+        accountId: 'auth-user-junyu',
+        moduleKey: 'stoka',
+        username: 'junyu',
+        isPlatformAdmin: true,
+      }),
+    })
+
+    const response = await request(app)
+      .get('/api/me')
+      .set('Cookie', 'passauth_test=admin-session')
+      .expect(200)
+
+    expect(response.body.user).toMatchObject({
+      role: 'admin',
+      isPlatformAdmin: true,
+      modulePermissions: { role: 'admin', locked: true },
+    })
+    expect(response.body.user.modulePermissions.effectivePermissionKeys).toContain('system.backups.manage')
+  })
+
   it('required platform auth mode allows idempotent local logout after the PassAuth cookie is gone', async () => {
     const pool = await createTestPool(true)
     const app = createApp({

@@ -7,6 +7,7 @@ import request from 'supertest'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import { createApp } from './createApp.js'
+import { roleFromDatabase } from './permissions.js'
 import { createRepository, type Repository } from './repository.js'
 
 const INTERNAL_TOKEN = 'internal-secret'
@@ -126,32 +127,56 @@ describe('Seal PassAuth business permissions', () => {
     expect(response.body.note).toBe('Seal 的用印权限、印章库、签名库和审计记录由 Seal 模块独立管理。')
   })
 
-  it('ignores platform administrator markers when resolving Seal-local permissions', async () => {
+  it('maps historical viewer profiles to the operator role without rewriting the database', async () => {
+    const db = new DatabaseSync(sqlitePath)
+    db.prepare("update seal_profiles set role = 'viewer' where auth_user_id = 'auth-user-1'").run()
+    db.close()
+
+    const app = appWithOperator()
+    const response = await request(app)
+      .get('/internal/platform/users/auth-user-1/permissions')
+      .set('X-Trada-Internal-Token', INTERNAL_TOKEN)
+      .expect(200)
+
+    expect(response.body.profile.role).toBe('operator')
+    expect(response.body.role).toBe('operator')
+    expect(response.body.effectivePermissions).toContain('case.create')
+
+    const verificationDb = new DatabaseSync(sqlitePath, { readOnly: true })
+    const persisted = verificationDb.prepare("select role from seal_profiles where auth_user_id = 'auth-user-1'").get() as { role: string }
+    verificationDb.close()
+    expect(persisted.role).toBe('viewer')
+  })
+
+  it('fails closed for unknown persisted roles', () => {
+    expect(() => roleFromDatabase('unexpected-role')).toThrow('Unsupported persisted Seal role')
+  })
+
+  it('locks platform administrators to the effective Seal administrator role', async () => {
     const app = appWithOperator()
 
     const response = await request(app)
       .get('/internal/platform/users/auth-user-1/permissions')
-      .query({ isPlatformAdmin: 'true' })
+      .query({ targetIsPlatformAdmin: 'true' })
       .set('X-Trada-Internal-Token', INTERNAL_TOKEN)
       .expect(200)
 
-    expect(response.body.locked).toBe(false)
-    expect(response.body.role).toBe('operator')
-    expect(response.body.effectivePermissions).toContain('case.create')
-    expect(response.body.effectivePermissions).not.toContain('asset.stamp.manage')
+    expect(response.body.locked).toBe(true)
+    expect(response.body.role).toBe('admin')
+    expect(response.body.profile.role).toBe('admin')
+    expect(response.body.effectivePermissions).toContain('asset.stamp.manage')
 
-    const roleResponse = await request(app)
+    await request(app)
       .put('/internal/platform/users/auth-user-1/role')
       .set('X-Trada-Internal-Token', INTERNAL_TOKEN)
       .send({
-        role: 'viewer',
+        role: 'operator',
         targetIsPlatformAdmin: true,
         actorAuthUserId: 'auth-admin',
       })
-      .expect(200)
-    expect(roleResponse.body.role).toBe('viewer')
+      .expect(409, { message: '平台管理员在 Seal 中始终是管理员' })
 
-    const overrideResponse = await request(app)
+    await request(app)
       .put('/internal/platform/users/auth-user-1/permission-overrides')
       .set('X-Trada-Internal-Token', INTERNAL_TOKEN)
       .send({
@@ -159,16 +184,15 @@ describe('Seal PassAuth business permissions', () => {
         targetIsPlatformAdmin: true,
         actorAuthUserId: 'auth-admin',
       })
-      .expect(200)
-    expect(overrideResponse.body.overrides).toEqual([{ key: 'case.finalize', effect: 'deny' }])
+      .expect(409, { message: '平台管理员始终拥有 Seal 全部权限' })
 
     const unlocked = await request(app)
       .get('/internal/platform/users/auth-user-1/permissions')
       .set('X-Trada-Internal-Token', INTERNAL_TOKEN)
       .expect(200)
-    expect(unlocked.body.role).toBe('viewer')
+    expect(unlocked.body.role).toBe('operator')
     expect(unlocked.body.locked).toBe(false)
-    expect(unlocked.body.overrides).toEqual([{ key: 'case.finalize', effect: 'deny' }])
+    expect(unlocked.body.overrides).toEqual([])
   })
 
   it('updates the local Seal role through the PassAuth-facing setter and audits the change', async () => {
@@ -178,7 +202,7 @@ describe('Seal PassAuth business permissions', () => {
       .put('/internal/platform/users/auth-user-1/role')
       .set('X-Trada-Internal-Token', INTERNAL_TOKEN)
       .send({
-        role: 'viewer',
+        role: 'admin',
         password: 'do-not-log',
         actorAuthUserId: 'auth-admin',
         actorUsername: 'admin',
@@ -186,16 +210,15 @@ describe('Seal PassAuth business permissions', () => {
       })
       .expect(200)
 
-    expect(response.body.role).toBe('viewer')
-    expect(response.body.effectivePermissions).toEqual(expect.arrayContaining(['page.archive', 'case.download_pdf']))
-    expect(response.body.effectivePermissions).not.toContain('case.create')
+    expect(response.body.role).toBe('admin')
+    expect(response.body.effectivePermissions).toEqual(expect.arrayContaining(['page.archive', 'case.download_pdf', 'case.create']))
     const roleAudit = repository.listAuditLogs().find((log) => log.action === 'platform_role_updated')
     expect(roleAudit).toEqual(
       expect.objectContaining({
         actorAuthUserId: 'auth-admin',
         detail: expect.objectContaining({
           previousRole: 'operator',
-          nextRole: 'viewer',
+          nextRole: 'admin',
           targetAuthUserId: 'auth-user-1',
         }),
       }),
@@ -207,10 +230,10 @@ describe('Seal PassAuth business permissions', () => {
     const app = appWithOperator()
 
     await request(app)
-      .put('/internal/platform/users/auth-user-1/role')
+      .put('/internal/platform/users/auth-user-1/permission-overrides')
       .set('X-Trada-Internal-Token', INTERNAL_TOKEN)
       .send({
-        role: 'viewer',
+        overrides: [{ key: 'case.create', effect: 'deny' }],
         actorAuthUserId: 'auth-admin',
       })
       .expect(200)
@@ -311,7 +334,7 @@ describe('Seal PassAuth business permissions', () => {
       .put('/internal/platform/users/auth-user-1/role')
       .set('X-Trada-Internal-Token', INTERNAL_TOKEN)
       .send({
-        role: 'viewer',
+        role: 'admin',
         actorAuthUserId: 'auth-admin',
       })
       .expect(200)
@@ -347,7 +370,7 @@ describe('Seal PassAuth business permissions', () => {
       authUserId: 'auth-user-1',
       username: 'operator-renamed',
       displayName: 'Operator Renamed',
-      role: 'viewer',
+      role: 'admin',
     }))
     expect(response.body.overrides).toEqual([
       { key: 'case.create', effect: 'allow' },

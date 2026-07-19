@@ -278,7 +278,8 @@ export function createApp(options: CreateAppOptions = {}) {
         id: user.id,
         username: user.username,
         displayName: user.displayName,
-        role: user.role,
+        role: access.isPlatformAdmin === true ? 'admin' : user.role,
+        isPlatformAdmin: access.isPlatformAdmin === true,
         ...(access.roleLabel ? { roleLabel: access.roleLabel } : {}),
         ...(access.permissionDebug ? { permissionDebug: access.permissionDebug } : {}),
       }

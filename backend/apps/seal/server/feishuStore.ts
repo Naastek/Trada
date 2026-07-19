@@ -291,7 +291,7 @@ export function createFeishuStore(sqlitePath: string, repository: Repository, en
   }
 
   function isAdmin(actor: SealActor) {
-    return repository.getProfileByAuthUserId(actor.authUserId)?.role === 'admin'
+    return actor.isPlatformAdmin === true || actor.role === 'admin' || repository.getProfileByAuthUserId(actor.authUserId)?.role === 'admin'
   }
 
   function canManageFeishu(actor: SealActor) {

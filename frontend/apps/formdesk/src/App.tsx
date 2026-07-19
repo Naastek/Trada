@@ -4140,8 +4140,10 @@ export default function App() {
           <div>
             <strong>{(bootstrap.authenticatedUser ?? bootstrap.currentUser).name}</strong>
             <span>
-              {(bootstrap.authenticatedUser ?? bootstrap.currentUser).roleLabel?.trim() ||
-                (bootstrap.authenticatedUser ?? bootstrap.currentUser).username}
+              {(bootstrap.authenticatedUser ?? bootstrap.currentUser).modulePermissions?.locked
+                ? '管理员'
+                : (bootstrap.authenticatedUser ?? bootstrap.currentUser).roleLabel?.trim() ||
+                  (bootstrap.authenticatedUser ?? bootstrap.currentUser).username}
             </span>
           </div>
           <IconButton

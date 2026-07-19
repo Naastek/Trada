@@ -6,7 +6,7 @@
 
 FormDesk、Stoka、Seal、Fapiao、Expenses 和 platform host 共用一套登录入口，同时保持业务数据、业务权限、操作日志、备份和模块配置隔离。
 
-共享认证只解决“这个人是谁、账号是否可用、是否已经登录”。业务模块自己决定“这个人在本模块能做什么”。PassAuth 可以作为管理员统一入口，通过模块内部管理 API 查询和设置模块业务权限，但权限数据、校验和操作日志仍归模块自己。
+共享认证解决“这个人是谁、账号是否可用、是否已经登录”，并以平台管理员标记声明跨 App 的全局管理员身份。各业务模块仍决定普通用户在本模块能做什么，并在自己的边界内保存、校验和审计业务权限；平台管理员进入任一 App 时必须按该 App 管理员生效，不能被模块本地普通角色或权限覆盖降级。PassAuth 可以作为管理员统一入口，通过模块内部管理 API 查询和设置普通用户的模块业务权限。
 
 ## 共享 Auth 可拥有的数据
 
@@ -65,7 +65,7 @@ Seal 本地 profile 可以保存：
 - 印章库、签名库和用印权限归属
 - 审计日志归属
 
-Fapiao 和 Expenses 不创建模块 profile 或业务角色；它们分别使用独立 SQLite 保存规则覆盖、报销批次和审计记录，并将业务归属关联到已验证的 `authUserId`，不得互读数据库或上传目录。
+Fapiao 和 Expenses 不创建模块本地 profile 或角色表；它们的有效角色直接由 PassAuth 派生为“管理员”或“普通用户”，其中平台管理员兼任管理员。两者分别使用独立 SQLite 保存规则覆盖、报销批次和审计记录，并将业务归属关联到已验证的 `authUserId`，不得互读数据库或上传目录。
 
 ## 当前部署路由
 
@@ -93,9 +93,9 @@ Fapiao 和 Expenses 不创建模块 profile 或业务角色；它们分别使用
 
 ## App 开通授权
 
-普通账号的所有 App 都必须在 PassAuth `module_grants` 中逐账号显式开通。新普通账号的全部 App grant 默认关闭；新 App 加入授权键集合后，既有普通账号因不存在 enabled grant 也默认未开通，不能按账号 active 状态自动放行。平台管理员始终具有全部当前及未来 App 的共享入口访问权，不受单个 App grant 开关影响；账号停用、会话失效和临时密码强制修改门禁仍然生效。平台管理员可在账号中心为普通账号勾选开通或收回访问权限。
+普通账号的所有 App 都必须在 PassAuth `module_grants` 中逐账号显式开通。新普通账号的全部 App grant 默认关闭；新 App 加入授权键集合后，既有普通账号因不存在 enabled grant 也默认未开通，不能按账号 active 状态自动放行。平台管理员始终具有全部当前及未来 App 的共享入口访问权，并在每个 App 内按管理员生效，不受单个 App grant、模块本地普通角色或权限覆盖影响；账号停用、会话失效和临时密码强制修改门禁仍然生效。平台管理员可在账号中心为普通账号勾选开通或收回访问权限。
 
-Fapiao 仍属于不需要模块本地 profile 或业务角色的共享工具，必须通过 PassAuth `/internal/passauth/module-access/fapiaorule` 校验有效会话；普通账号还必须具有 enabled grant，平台管理员免 App grant。禁用账号、失效会话和临时密码会话始终必须被拒绝；普通账号未开通 grant 也必须被拒绝。账号中心应把“App 开通”和“需用户修改密码”分开展示。
+Fapiao 和 Expenses 均不需要模块本地 profile 或角色表，必须通过 PassAuth 对应的 module-access 接口校验有效会话；普通账号还必须具有 enabled grant，平台管理员免 App grant。两者只展示由 PassAuth 派生的“管理员/普通用户”角色。禁用账号、失效会话和临时密码会话始终必须被拒绝；普通账号未开通 grant 也必须被拒绝。账号中心应把“App 开通”和“需用户修改密码”分开展示。
 
 ## 模块进入条件
 
@@ -103,11 +103,11 @@ Fapiao 仍属于不需要模块本地 profile 或业务角色的共享工具，�
 
 - 共享账号必须是 `active`。
 - `mustChangePassword` 必须为 `false`；临时密码会话只能查询当前会话、修改本人密码或退出，不能进入任何 App。
-- 普通账号的 PassAuth 对应模块 grant 必须 enabled；平台管理员免 App grant，但仍需满足账号、会话、密码门禁和模块本地 profile 条件。
-- 对需要本地 profile 的模块，profile 必须存在并关联同一个 `auth_user_id`；Fapiao 无本地 profile，豁免此项。
+- 普通账号的 PassAuth 对应模块 grant 必须 enabled；平台管理员免 App grant，但仍需满足账号、会话和密码门禁。需要本地 profile 的模块会为平台管理员初始化身份映射，但该 profile 不能降低其管理员权限。
+- 对需要本地 profile 的普通账号，profile 必须存在并关联同一个 `auth_user_id`；Fapiao 和 Expenses 无本地 profile，豁免此项。
 - 对需要本地 profile 的模块，profile 必须满足本模块状态要求，例如 Stoka 本地账号必须是 `active`。
-- 进入模块后的业务能力仍由模块本地权限决定，例如 FormDesk 客户权限和 Stoka 角色权限。
-- Seal 进入后的用印能力、公共印章维护、个人签名、归档和搜索权限仍由 Seal 本地规则决定。
+- 普通账号进入模块后的业务能力仍由模块本地权限决定，例如 FormDesk 客户权限和 Stoka 角色权限；平台管理员始终拥有模块管理员的有效权限。
+- Seal 只保留 `admin`（管理员）和 `operator`（用印员）两种有效角色；平台管理员按 `admin` 生效，其余账号默认按 `operator` 生效。历史 `viewer` 数据只在读取时兼容映射为 `operator`，不执行破坏性数据重写。
 
 PassAuth 打开模块 grant 时必须通过模块内部管理 API 幂等初始化对应模块的最小 profile；已经打开 grant 但缺 profile 的历史账号，PassAuth 在读取模块进入状态或业务权限前也应自动补齐。PassAuth UI 和 API 应把这些条件表达为“共享访问开关 + 模块资料状态 + 可进入状态”，避免把 module grant 保存成功误读为完整授权完成。
 
@@ -138,7 +138,7 @@ PassAuth 管理员操作还必须跨进程全局线性化。所有进入 `serial
 - Stoka 角色和当前角色模型下的权限明细。
 - Stoka 本地 profile 启用状态。
 - Stoka 默认管理客户，用作模块页面默认筛选，不作为客户范围限制；用户可在 Stoka 系统设置自助维护，PassAuth 可作为管理员代管入口配置。
-- Seal 角色和页面权限；PassAuth 只转发到 Seal 内部 API，由 Seal 本地持久化、校验和审计。
+- Seal 普通账号的管理员/用印员角色和页面权限；PassAuth 只转发到 Seal 内部 API，由 Seal 本地持久化、校验和审计。平台管理员角色固定为管理员，不允许在模块权限面板中降级或添加覆盖。
 - FormDesk/Stoka/Seal 模块 profile 初始化和显示名同步。
 
 这些数据必须继续由各自模块持久化、校验和审计。Platform 只做请求鉴权、确认门槛和转发，不在共享 auth 表中保存业务权限。
@@ -155,7 +155,7 @@ PassAuth 管理员操作还必须跨进程全局线性化。所有进入 `serial
 
 - FormDesk 显示当前账号的 FormDesk 本地 profile：角色、客户权限和签名。签名可以由本人修改；客户资料新增属于 FormDesk 本地业务，普通用户新增的客户默认只授权创建人且管理员可见，管理员可在 FormDesk 客户页调配负责用户；同名客户不重复创建，用户应找管理员开通权限。账号创建、密码和共享账号字段在 PassAuth 完成；PassAuth 通过 FormDesk 内部接口读取和调整同一份客户权限，不在 platform/auth 中保存客户归属。
 - Stoka 不显示本地账号管理页面。Stoka 本地 profile 只保留 `auth_user_id` 绑定、显示名、角色、状态和操作日志归属；profile 初始化、显示名同步、角色和状态由 PassAuth 通过 Stoka 内部管理 API 调整。
-- Seal 不通过 PassAuth 管理印章库、签名库、用印记录或归档。PassAuth 可以通过 Seal 内部 API 初始化/查询 Seal profile、入口状态、角色和页面权限，并转发角色/页面权限变更；Seal 应用内自行保存、校验并审计用印权限、资产版本、搜索索引和归档记录。
+- Seal 不通过 PassAuth 管理印章库、签名库、用印记录或归档。PassAuth 可以通过 Seal 内部 API 初始化/查询普通账号的 Seal profile、入口状态、管理员/用印员角色和页面权限，并转发角色/页面权限变更；Seal 应用内自行保存、校验并审计用印权限、资产版本、搜索索引和归档记录。平台管理员始终按 Seal 管理员生效。
 - 在 `PLATFORM_AUTH_MODE=required` 下，FormDesk/Stoka 的本地账号生命周期 API 必须拒绝创建账号、修改密码、重置密码、删除账号、模拟账号或直接改角色。
 
 Stoka 当前权限模型是 `role + business permission overrides + customer scope`：PassAuth 展示“角色权限明细”，通过 Stoka 内部接口设置角色、状态、业务权限 override 和客户范围；这些数据仍只由 Stoka 本地 profile 持久化、校验和审计。备份、恢复与系统参数等敏感系统权限不可通过用户 override 下放，并由 Stoka 路由再次执行管理员门禁。默认管理客户由 Stoka 的 `/api/user-preferences/default-managed-customers` 提供用户自助设置，并由 `/internal/platform/users/:authUserId/default-managed-customers` 提供 PassAuth 管理员代管设置，只影响默认筛选，不写入 platform/auth。旧 `/internal/platform/users/:authUserId/module-permissions` 兼容接口已退役，不能重新描述成另一套独立权限存储。

@@ -2,6 +2,8 @@
 
 Stoka API owns Stoka's PostgreSQL data, role permissions, operation logs, backups, customer/product/warehouse master data, plans, orders, inventory, shipments, calculation results, and import/export flows.
 
+PassAuth platform administrators always receive the effective Stoka `admin` role, all Stoka permissions, and unrestricted customer scope. Stoka-local roles, overrides, and scopes remain authoritative for ordinary accounts.
+
 These business records must not move into FormDesk, Platform/PassAuth, `packages/shared`, or `packages/contracts`.
 
 ## Local Run

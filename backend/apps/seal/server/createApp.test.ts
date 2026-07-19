@@ -363,6 +363,28 @@ describe('Seal API', () => {
     },
   )
 
+  it('treats a PassAuth platform administrator as a Seal administrator', async () => {
+    const app = createApp(repository, {
+      platformAuthMode: 'required',
+      platformSessionCookieName: 'passauth_test',
+      verifyPlatformAccess: async () => ({
+        accountId: 'auth-user-1',
+        username: 'operator',
+        displayName: 'Operator',
+        moduleKey: 'seal',
+        isPlatformAdmin: true,
+      }),
+    })
+
+    const response = await request(app)
+      .get('/api/bootstrap')
+      .set('Cookie', 'passauth_test=admin-session')
+      .expect(200)
+
+    expect(response.body.currentUser).toMatchObject({ role: 'admin', isPlatformAdmin: true })
+    expect(response.body.currentUser.effectivePermissionKeys).toContain('asset.stamp.manage')
+  })
+
   it('preserves PassAuth denials and maps verifier network and timeout failures to gateway statuses', async () => {
     const deniedApp = createApp(repository, {
       platformAuthMode: 'required',

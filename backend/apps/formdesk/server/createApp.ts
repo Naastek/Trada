@@ -110,8 +110,8 @@ function requireUser(request: AuthenticatedRequest): UserRecord {
   return request.currentUser
 }
 
-function permissionOptions(): { locked?: boolean } {
-  return {}
+function permissionOptions(request: AuthenticatedRequest): { locked?: boolean } {
+  return { locked: request.platformAccess?.isPlatformAdmin === true }
 }
 
 function effectiveUser(request: AuthenticatedRequest): UserRecord {
@@ -127,9 +127,13 @@ function withModulePermissions(
   user: UserRecord,
   options: { locked?: boolean } = {},
 ): UserRecord {
+  const modulePermissions = repository.getUserModulePermissions(user.id, options)
   return {
     ...user,
-    modulePermissions: repository.getUserModulePermissions(user.id, options),
+    ...(options.locked ? { role: 'admin' as const } : {}),
+    modulePermissions: options.locked
+      ? { ...modulePermissions, role: 'admin' as const }
+      : modulePermissions,
   }
 }
 
@@ -145,7 +149,7 @@ function requirePermissions(
 ): UserRecord {
   const user = options.mutable ? requireMutableEffectiveUser(request) : effectiveUser(request)
 
-  if (keys.some((key) => !repository.hasUserPermission(user.id, key, permissionOptions()))) {
+  if (keys.some((key) => !repository.hasUserPermission(user.id, key, permissionOptions(request)))) {
     throw new HttpError(403, '无权访问该 FormDesk 功能')
   }
 
@@ -234,7 +238,7 @@ function buildBootstrap(repository: Repository, request: AuthenticatedRequest) {
     authenticatedUser,
     currentUser,
     request.permissionDebug,
-    permissionOptions(),
+    permissionOptions(request),
   )
 }
 
@@ -448,6 +452,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       const authRequest = request as AuthenticatedRequest
       authRequest.currentUser = {
         ...user,
+        ...(access.isPlatformAdmin === true ? { role: 'admin' as const } : {}),
         ...(access.roleLabel ? { roleLabel: access.roleLabel } : {}),
       }
       authRequest.platformAccess = { isPlatformAdmin: access.isPlatformAdmin === true }
@@ -580,7 +585,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     const etag = createBootstrapEtag({
       userId: authenticatedUser.id,
       roleLabel: authRequest.currentUser?.roleLabel ?? '',
-      lockedPermissions: false,
+      lockedPermissions: authRequest.platformAccess?.isPlatformAdmin === true,
       dataVersion: repository.getDataVersion(),
     })
 
@@ -607,13 +612,18 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       throw new HttpError(400, '签名图片无效')
     }
 
-    const updatedUser = repository.updateUser(user.id, {
-      username: user.username,
-      role: user.role,
-      name: user.name,
-      phone: user.phone,
+    const localUser = repository.getUserByUsername(user.username)
+    if (!localUser) {
+      throw new HttpError(404, 'FormDesk 本地账号不存在')
+    }
+
+    const updatedUser = repository.updateUser(localUser.id, {
+      username: localUser.username,
+      role: localUser.role,
+      name: localUser.name,
+      phone: localUser.phone,
       signatureImage: signatureImage.trim(),
-      customerIds: user.customerIds ?? [],
+      customerIds: localUser.customerIds ?? [],
     })
 
     authRequest.currentUser = updatedUser

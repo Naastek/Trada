@@ -99,7 +99,8 @@ export async function attachActor(
     throw new HttpError(403, 'Seal 本地账号不存在或已停用')
   }
 
-  const permissionState = repository.getPermissionState(profile.authUserId)
+  const isPlatformAdmin = access.isPlatformAdmin === true
+  const permissionState = repository.getPermissionState(profile.authUserId, { isPlatformAdmin })
 
   request.actor = {
     authUserId: profile.authUserId,
@@ -107,6 +108,7 @@ export async function attachActor(
     displayName: access.displayName?.trim() || profile.displayName,
     role: permissionState.role,
     effectivePermissionKeys: permissionState.effectivePermissions,
+    isPlatformAdmin,
     roleLabel: access.roleLabel,
   }
   request.permissionDebug = access.permissionDebug ?? null
