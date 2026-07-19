@@ -377,6 +377,12 @@ export function updateAssetImageSettings(assetId: string, input: { crop?: AssetI
   })
 }
 
+export function restoreAssetImageCrop(assetId: string) {
+  return requestJson<{ asset: SealAssetVersion }>(`/api/assets/${encodeURIComponent(assetId)}/image-settings/restore-crop`, {
+    method: 'POST',
+  })
+}
+
 export function deleteAsset(assetId: string) {
   return requestJson<{ deletedAssetId: string; deletedVersionIds: string[] }>(`/api/assets/${encodeURIComponent(assetId)}`, {
     method: 'DELETE',

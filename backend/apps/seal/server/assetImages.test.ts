@@ -202,6 +202,9 @@ describe('Seal asset image handling', () => {
       .expect(201)
 
     expect(created.body.asset).toEqual(expect.objectContaining({ defaultRotation: 15, heightPx: 200, widthPx: 400 }))
+    await agent
+      .post(`/api/assets/${created.body.asset.id}/image-settings/restore-crop`)
+      .expect(409, { message: '当前图片没有可恢复的裁切版本' })
     const cropped = await agent
       .post(`/api/assets/${created.body.asset.id}/image-settings`)
       .send({
@@ -213,6 +216,7 @@ describe('Seal asset image handling', () => {
     expect(cropped.body.asset.id).not.toBe(created.body.asset.id)
     expect(cropped.body.asset).toEqual(expect.objectContaining({
       assetId: created.body.asset.assetId,
+      canRestoreCrop: true,
       defaultRotation: -30,
       enabled: true,
       heightPx: 200,
@@ -254,9 +258,22 @@ describe('Seal asset image handling', () => {
       .send({ crop: { xRatio: 0.8, yRatio: 0, widthRatio: 0.4, heightRatio: 1 }, defaultRotation: 0 })
       .expect(400, { message: '裁剪范围超出图片边界' })
 
+    const restored = await agent
+      .post(`/api/assets/${rotated.body.asset.id}/image-settings/restore-crop`)
+      .expect(200)
+    expect(restored.body.asset).toEqual(expect.objectContaining({
+      canRestoreCrop: false,
+      defaultRotation: 45,
+      heightPx: 200,
+      widthPx: 400,
+    }))
+    expect(repository.listAuditLogs()).toEqual(expect.arrayContaining([
+      expect.objectContaining({ action: 'asset_crop_restored' }),
+    ]))
+
     const concurrent = await Promise.all([
-      agent.post(`/api/assets/${rotated.body.asset.id}/image-settings`).send({ defaultRotation: 10 }),
-      agent.post(`/api/assets/${rotated.body.asset.id}/image-settings`).send({ defaultRotation: 20 }),
+      agent.post(`/api/assets/${restored.body.asset.id}/image-settings`).send({ defaultRotation: 10 }),
+      agent.post(`/api/assets/${restored.body.asset.id}/image-settings`).send({ defaultRotation: 20 }),
     ])
     expect(concurrent.map((response) => response.status).sort()).toEqual([200, 409])
     const versions = repository.listAssets({ authUserId: 'auth-user-1', displayName: 'Operator', username: 'operator' })

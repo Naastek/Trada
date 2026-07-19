@@ -60,6 +60,7 @@ export interface Repository {
   updateAssetFolder(id: string, input: UpdateAssetFolderInput, actor: SealActor): SealAssetFolder
   createAsset(input: CreateAssetInput, actor: SealActor): Promise<SealAssetVersion>
   replaceAssetImage(id: string, input: StoredFileInput, actor: SealActor): Promise<SealAssetVersion>
+  restoreAssetCrop(id: string, actor: SealActor): Promise<SealAssetVersion>
   updateAssetImageSettings(id: string, input: UpdateAssetImageSettingsInput, actor: SealActor): Promise<SealAssetVersion>
   listAssets(actor: SealActor): SealAssetVersion[]
   setAssetEnabled(id: string, enabled: boolean, actor: SealActor): SealAssetVersion
@@ -563,6 +564,7 @@ function mapAsset(row: AssetRow): SealAssetVersion {
     widthPx: row.width_px,
     heightPx: row.height_px,
     defaultRotation: row.default_rotation,
+    canRestoreCrop: false,
     enabled: row.enabled === 1,
     createdAt: row.created_at,
   }
@@ -1065,6 +1067,44 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
 
   function disableAssetVersion(id: string) {
     db.prepare('update seal_asset_versions set enabled = 0 where id = ?').run(id)
+  }
+
+  function findCropRestoreSource(existing: SealAssetVersion) {
+    const rows = db.prepare(
+      `select action, detail_json
+       from seal_audit_logs
+       where action in ('asset_image_cropped', 'asset_default_rotation_updated', 'asset_image_replaced', 'asset_crop_restored')
+       order by created_at desc, id desc`,
+    ).all() as Array<{ action: string; detail_json: string }>
+    const transitions = new Map<string, { action: string; previousVersionId: string }>()
+
+    for (const row of rows) {
+      const detail = jsonObject(row.detail_json)
+      const assetId = typeof detail.assetId === 'string' ? detail.assetId : ''
+      const nextVersionId = typeof detail.nextVersionId === 'string' ? detail.nextVersionId : ''
+      const previousVersionId = typeof detail.previousVersionId === 'string' ? detail.previousVersionId : ''
+      if (assetId === existing.assetId && nextVersionId && previousVersionId) {
+        transitions.set(nextVersionId, { action: row.action, previousVersionId })
+      }
+    }
+
+    let cursor = existing.id
+    for (let step = 0; step < transitions.size; step += 1) {
+      const transition = transitions.get(cursor)
+      if (!transition) return null
+      if (transition.action === 'asset_image_cropped') {
+        const source = getAssetVersion(transition.previousVersionId)
+        return source?.assetId === existing.assetId ? source : null
+      }
+      if (transition.action !== 'asset_default_rotation_updated') return null
+      cursor = transition.previousVersionId
+    }
+
+    return null
+  }
+
+  function withCropRestoreStatus(asset: SealAssetVersion) {
+    return { ...asset, canRestoreCrop: Boolean(findCropRestoreSource(asset)) }
   }
 
   function updateCaseStatus(record: SealCaseRecord) {
@@ -1869,7 +1909,7 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
         previousVersionId: existing.id,
       })
 
-      return asset
+      return { ...asset, canRestoreCrop: false }
     },
     async updateAssetImageSettings(id, input, actor) {
       const existing = this.listAssetVersions([id])[0]
@@ -1967,7 +2007,83 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
         previousVersionId: existing.id,
       })
 
-      return asset
+      return { ...asset, canRestoreCrop: crop ? true : existing.canRestoreCrop }
+    },
+    async restoreAssetCrop(id, actor) {
+      const existing = this.listAssetVersions([id])[0]
+      if (!existing) {
+        throw new HttpError(404, '印章或签名不存在')
+      }
+      assertCanMaintainAsset(existing, actor, (key) => hasPermission(actor, key))
+      if (!existing.enabled) {
+        throw new HttpError(409, '该印章图片版本已不是当前版本，请刷新后重试')
+      }
+
+      const sourceVersion = findCropRestoreSource(existing)
+      if (!sourceVersion) {
+        throw new HttpError(409, '当前图片没有可恢复的裁切版本')
+      }
+      const source = await readFile(sourceVersion.imagePath)
+      const image = {
+        imageHash: sourceVersion.imageHash,
+        imageSizeBytes: source.length,
+        png: source,
+        widthPx: sourceVersion.widthPx,
+        heightPx: sourceVersion.heightPx,
+      }
+      const nextId = createId('asset-version')
+      const path = storagePath('assets', `${nextId}.png`)
+      const timestamp = nowIso()
+
+      await mkdir(dirname(path), { recursive: true })
+      await writeFile(path, image.png)
+      try {
+        db.exec('begin immediate')
+        const currentRow = db.prepare('select enabled, folder_id, name from seal_asset_versions where id = ?').get(id) as {
+          enabled: number
+          folder_id: string
+          name: string
+        } | undefined
+        if (
+          currentRow?.enabled !== 1 ||
+          currentRow.folder_id !== existing.folderId ||
+          currentRow.name !== existing.name
+        ) {
+          throw new HttpError(409, '该印章图片版本已不是当前版本，请刷新后重试')
+        }
+        disableAssetVersion(id)
+        insertAssetVersion({
+          assetId: existing.assetId,
+          createdAt: timestamp,
+          defaultRotation: existing.defaultRotation,
+          folderId: existing.folderId,
+          id: nextId,
+          image,
+          imagePath: path,
+          kind: existing.kind,
+          name: existing.name,
+          ownerAuthUserId: existing.ownerAuthUserId,
+        })
+        db.exec('commit')
+      } catch (error) {
+        try {
+          db.exec('rollback')
+        } catch {
+          // Preserve the original database error.
+        }
+        rmSync(path, { force: true })
+        throw error
+      }
+
+      const asset = this.listAssetVersions([nextId])[0]
+      recordAuditLog('', actor, 'asset_crop_restored', {
+        assetId: existing.assetId,
+        nextVersionId: asset.id,
+        previousVersionId: existing.id,
+        restoredVersionId: sourceVersion.id,
+      })
+
+      return { ...asset, canRestoreCrop: false }
     },
     listAssets(actor) {
       const rows = db
@@ -1980,7 +2096,9 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
         )
         .all(actor.authUserId) as unknown as AssetRow[]
 
-      return rows.map(mapAsset)
+      const assets: SealAssetVersion[] = []
+      for (const row of rows) assets.push(withCropRestoreStatus(mapAsset(row)))
+      return assets
     },
     setAssetEnabled(id, enabled, actor) {
       return this.updateAsset(id, { enabled }, actor)
@@ -2055,7 +2173,9 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
       const placeholders = normalized.map(() => '?').join(', ')
       const rows = db.prepare(`select * from seal_asset_versions where id in (${placeholders})`).all(...normalized) as unknown as AssetRow[]
 
-      return rows.map(mapAsset)
+      const assets: SealAssetVersion[] = []
+      for (const row of rows) assets.push(withCropRestoreStatus(mapAsset(row)))
+      return assets
     },
     getAssetImageForActor(id, actor) {
       const asset = getAssetVersion(id)

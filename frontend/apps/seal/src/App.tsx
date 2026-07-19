@@ -7,6 +7,8 @@ import {
   type ChangeEvent,
   type ClipboardEvent as ReactClipboardEvent,
   type DragEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
 } from 'react'
 import {
   Archive,
@@ -59,6 +61,7 @@ import {
   previewContractPdf,
   refreshPassAuthSession,
   replaceAssetImage,
+  restoreAssetImageCrop,
   revokePassAuthSession,
   sealedPdfUrl,
   saveLayers,
@@ -118,6 +121,15 @@ interface LocalDraftFiles {
   sourceRemoved: boolean
 }
 
+type CropCorner = 'bottom-left' | 'bottom-right' | 'top-left' | 'top-right'
+
+interface CropSelection {
+  bottom: number
+  left: number
+  right: number
+  top: number
+}
+
 const APP_SWITCH_OPTIONS = appSwitchOptionsFor('seal')
 const SEAL_NAV_ITEMS: Array<{ view: ViewKey; label: string; icon: typeof FileSignature; permissionKey: SealPermissionKey }> = [
   { view: 'workbench', label: '工作台', icon: FileSignature, permissionKey: 'page.workbench' },
@@ -143,8 +155,27 @@ const EMPTY_LOCAL_DRAFT_FILES: LocalDraftFiles = {
   sourcePreviewUrl: '',
   sourceRemoved: false,
 }
+const FULL_IMAGE_CROP: CropSelection = { bottom: 100, left: 0, right: 100, top: 0 }
+const MIN_CROP_SIZE_PERCENT = 5
 const EMPTY_FEISHU_FIELDS: FeishuApprovalFieldMapping = {
   company: '', stampTypes: '', reason: '', attachments: '', title: '',
+}
+
+function clampCropCoordinate(value: number) {
+  return Math.max(0, Math.min(100, Math.round(value * 100) / 100))
+}
+
+function resizeCropSelection(current: CropSelection, corner: CropCorner, x: number, y: number): CropSelection {
+  const next = { ...current }
+  const horizontal = clampCropCoordinate(x)
+  const vertical = clampCropCoordinate(y)
+
+  if (corner.endsWith('left')) next.left = Math.min(horizontal, current.right - MIN_CROP_SIZE_PERCENT)
+  if (corner.endsWith('right')) next.right = Math.max(horizontal, current.left + MIN_CROP_SIZE_PERCENT)
+  if (corner.startsWith('top')) next.top = Math.min(vertical, current.bottom - MIN_CROP_SIZE_PERCENT)
+  if (corner.startsWith('bottom')) next.bottom = Math.max(vertical, current.top + MIN_CROP_SIZE_PERCENT)
+
+  return next
 }
 
 interface FeishuCompanyRow {
@@ -472,6 +503,8 @@ function viewLabel(view: ViewKey) {
 
 export default function App() {
   const approvalProofInputRef = useRef<HTMLInputElement>(null)
+  const cropPreviewRef = useRef<HTMLDivElement>(null)
+  const activeCropDragRef = useRef<{ corner: CropCorner; pointerId: number } | null>(null)
   const [bootstrap, setBootstrap] = useState<BootstrapPayload | null>(null)
   const [feishuAdmin, setFeishuAdmin] = useState<FeishuAdminConfiguration | null>(null)
   const [feishuFields, setFeishuFields] = useState<FeishuApprovalFieldMapping>(EMPTY_FEISHU_FIELDS)
@@ -495,7 +528,7 @@ export default function App() {
   const [editingAssetId, setEditingAssetId] = useState('')
   const [editingAssetName, setEditingAssetName] = useState('')
   const [editingImageAssetId, setEditingImageAssetId] = useState('')
-  const [editingImageCrop, setEditingImageCrop] = useState({ bottom: 0, left: 0, right: 0, top: 0 })
+  const [editingImageCrop, setEditingImageCrop] = useState<CropSelection>(FULL_IMAGE_CROP)
   const [editingImageDefaultRotation, setEditingImageDefaultRotation] = useState(0)
   const [editingFolderId, setEditingFolderId] = useState('')
   const [error, setError] = useState('')
@@ -1497,7 +1530,8 @@ export default function App() {
     setNewStampName('')
     setNewStampDefaultRotation(0)
     setEditingImageAssetId('')
-    setEditingImageCrop({ bottom: 0, left: 0, right: 0, top: 0 })
+    activeCropDragRef.current = null
+    setEditingImageCrop(FULL_IMAGE_CROP)
     setEditingImageDefaultRotation(0)
   }
 
@@ -1637,17 +1671,50 @@ export default function App() {
   function openAssetImageSettings(asset: SealAssetVersion) {
     setError('')
     setEditingImageAssetId(asset.id)
-    setEditingImageCrop({ bottom: 0, left: 0, right: 0, top: 0 })
+    activeCropDragRef.current = null
+    setEditingImageCrop(FULL_IMAGE_CROP)
     setEditingImageDefaultRotation(asset.defaultRotation)
     setAssetDialog('image')
   }
 
-  function updateImageCropEdge(edge: keyof typeof editingImageCrop, rawValue: number) {
-    const value = Number.isFinite(rawValue) ? Math.max(0, Math.min(90, rawValue)) : 0
-    setEditingImageCrop((current) => {
-      const opposite = edge === 'left' ? 'right' : edge === 'right' ? 'left' : edge === 'top' ? 'bottom' : 'top'
-      return { ...current, [edge]: Math.min(value, 95 - current[opposite]) }
-    })
+  function updateCropFromPointer(event: ReactPointerEvent<HTMLDivElement>) {
+    const activeDrag = activeCropDragRef.current
+    const preview = cropPreviewRef.current
+    if (!activeDrag || activeDrag.pointerId !== event.pointerId || !preview) return
+    const bounds = preview.getBoundingClientRect()
+    if (bounds.width <= 0 || bounds.height <= 0) return
+    const x = ((event.clientX - bounds.left) / bounds.width) * 100
+    const y = ((event.clientY - bounds.top) / bounds.height) * 100
+    setEditingImageCrop((current) => resizeCropSelection(current, activeDrag.corner, x, y))
+  }
+
+  function startCropCornerDrag(event: ReactPointerEvent<HTMLButtonElement>, corner: CropCorner) {
+    event.preventDefault()
+    activeCropDragRef.current = { corner, pointerId: event.pointerId }
+    event.currentTarget.setPointerCapture?.(event.pointerId)
+  }
+
+  function stopCropCornerDrag(event: ReactPointerEvent<HTMLElement>) {
+    if (activeCropDragRef.current?.pointerId !== event.pointerId) return
+    activeCropDragRef.current = null
+    const target = event.target
+    if (target instanceof Element && 'releasePointerCapture' in target) {
+      const pointerTarget = target as Element & { hasPointerCapture?: (pointerId: number) => boolean; releasePointerCapture: (pointerId: number) => void }
+      if (pointerTarget.hasPointerCapture?.(event.pointerId)) pointerTarget.releasePointerCapture(event.pointerId)
+    }
+  }
+
+  function nudgeCropCorner(event: ReactKeyboardEvent<HTMLButtonElement>, corner: CropCorner) {
+    const delta = event.shiftKey ? 5 : 1
+    const isArrow = ['ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowUp'].includes(event.key)
+    if (!isArrow) return
+    event.preventDefault()
+    setEditingImageCrop((current) => resizeCropSelection(
+      current,
+      corner,
+      (corner.endsWith('left') ? current.left : current.right) + (event.key === 'ArrowLeft' ? -delta : event.key === 'ArrowRight' ? delta : 0),
+      (corner.startsWith('top') ? current.top : current.bottom) + (event.key === 'ArrowUp' ? -delta : event.key === 'ArrowDown' ? delta : 0),
+    ))
   }
 
   async function saveAssetImageSettings() {
@@ -1656,14 +1723,14 @@ export default function App() {
     setError('')
     try {
       const { bottom, left, right, top } = editingImageCrop
-      const hasCrop = left > 0 || right > 0 || top > 0 || bottom > 0
+      const hasCrop = left > 0 || right < 100 || top > 0 || bottom < 100
       const response = await updateAssetImageSettings(editingImageAsset.id, {
         crop: hasCrop
           ? {
               xRatio: left / 100,
               yRatio: top / 100,
-              widthRatio: (100 - left - right) / 100,
-              heightRatio: (100 - top - bottom) / 100,
+              widthRatio: (right - left) / 100,
+              heightRatio: (bottom - top) / 100,
             }
           : undefined,
         defaultRotation: editingImageDefaultRotation,
@@ -1678,6 +1745,23 @@ export default function App() {
       closeAssetDialog()
     } catch (assetError) {
       setError(assetError instanceof Error ? assetError.message : '印章图片设置保存失败')
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  async function restoreAssetCrop() {
+    if (!editingImageAsset) return
+    setIsSaving(true)
+    setError('')
+    try {
+      const response = await restoreAssetImageCrop(editingImageAsset.id)
+      replaceAssetVersion(editingImageAsset.id, response.asset)
+      if (selectedAssetId === editingImageAsset.id) setSelectedAssetId(response.asset.id)
+      setSelectedLibraryAssetId(response.asset.id)
+      closeAssetDialog()
+    } catch (assetError) {
+      setError(assetError instanceof Error ? assetError.message : '裁切前图片恢复失败')
     } finally {
       setIsSaving(false)
     }
@@ -2976,45 +3060,84 @@ export default function App() {
                     void saveAssetImageSettings()
                   }}
                 >
-                  <p className="muted">拖动四个裁剪滑块，深色区域会被移除。裁剪会生成新版本，历史归档不受影响。</p>
-                  <div className="asset-crop-preview" style={{ aspectRatio: `${editingImageAsset.widthPx} / ${editingImageAsset.heightPx}` }}>
-                    <img alt={`${editingImageAsset.name} 裁剪预览`} src={assetImageUrl(editingImageAsset.id)} />
-                    <span
-                      aria-label="裁剪保留区域"
-                      className="asset-crop-preview__selection"
+                  {error ? <p className="error-banner">{error}</p> : null}
+                  <p className="muted">在图片上拖动裁剪框的四个角，明亮区域会被保留。裁剪会生成新版本，历史归档不受影响。</p>
+                  <div className="asset-crop-preview-frame">
+                    <div
+                      aria-label="裁剪图片区域"
+                      className="asset-crop-preview"
+                      ref={cropPreviewRef}
                       style={{
-                        bottom: `${editingImageCrop.bottom}%`,
-                        left: `${editingImageCrop.left}%`,
-                        right: `${editingImageCrop.right}%`,
-                        top: `${editingImageCrop.top}%`,
+                        aspectRatio: `${editingImageAsset.widthPx} / ${editingImageAsset.heightPx}`,
+                        width: `min(100%, ${Math.min(420, 300 * editingImageAsset.widthPx / editingImageAsset.heightPx)}px)`,
                       }}
-                    />
-                  </div>
-                  <div className="asset-crop-controls">
-                    {(['left', 'right', 'top', 'bottom'] as const).map((edge) => {
-                      const label = edge === 'left' ? '左侧' : edge === 'right' ? '右侧' : edge === 'top' ? '顶部' : '底部'
-                      return (
-                        <label key={edge}>
-                          <span>{label}裁剪 <strong>{editingImageCrop[edge]}%</strong></span>
-                          <input
-                            aria-label={`${label}裁剪百分比`}
-                            max="90"
-                            min="0"
-                            step="1"
-                            type="range"
-                            value={editingImageCrop[edge]}
-                            onChange={(event) => updateImageCropEdge(edge, Number(event.target.value))}
+                      onPointerCancel={stopCropCornerDrag}
+                      onPointerMove={updateCropFromPointer}
+                      onPointerUp={stopCropCornerDrag}
+                    >
+                      <img alt={`${editingImageAsset.name} 裁剪预览`} src={assetImageUrl(editingImageAsset.id)} />
+                      <span className="asset-crop-mask asset-crop-mask--top" style={{ height: `${editingImageCrop.top}%` }} />
+                      <span className="asset-crop-mask asset-crop-mask--bottom" style={{ height: `${100 - editingImageCrop.bottom}%` }} />
+                      <span
+                        className="asset-crop-mask asset-crop-mask--left"
+                        style={{
+                          height: `${editingImageCrop.bottom - editingImageCrop.top}%`,
+                          top: `${editingImageCrop.top}%`,
+                          width: `${editingImageCrop.left}%`,
+                        }}
+                      />
+                      <span
+                        className="asset-crop-mask asset-crop-mask--right"
+                        style={{
+                          height: `${editingImageCrop.bottom - editingImageCrop.top}%`,
+                          top: `${editingImageCrop.top}%`,
+                          width: `${100 - editingImageCrop.right}%`,
+                        }}
+                      />
+                      <div
+                        aria-label="裁剪保留区域"
+                        className="asset-crop-preview__selection"
+                        style={{
+                          height: `${editingImageCrop.bottom - editingImageCrop.top}%`,
+                          left: `${editingImageCrop.left}%`,
+                          top: `${editingImageCrop.top}%`,
+                          width: `${editingImageCrop.right - editingImageCrop.left}%`,
+                        }}
+                      >
+                        {([
+                          ['top-left', '左上'],
+                          ['top-right', '右上'],
+                          ['bottom-left', '左下'],
+                          ['bottom-right', '右下'],
+                        ] as const).map(([corner, label]) => (
+                          <button
+                            aria-label={`${label}裁剪手柄`}
+                            className={`asset-crop-handle asset-crop-handle--${corner}`}
+                            key={corner}
+                            type="button"
+                            onKeyDown={(event) => nudgeCropCorner(event, corner)}
+                            onLostPointerCapture={stopCropCornerDrag}
+                            onPointerDown={(event) => startCropCornerDrag(event, corner)}
                           />
-                        </label>
-                      )
-                    })}
+                        ))}
+                      </div>
+                    </div>
                   </div>
-                  <Button
-                    disabled={isSaving}
-                    onClick={() => setEditingImageCrop({ bottom: 0, left: 0, right: 0, top: 0 })}
-                  >
-                    重置裁剪
-                  </Button>
+                  <div aria-live="polite" className="asset-crop-summary">
+                    保留区域 {Math.round(editingImageCrop.right - editingImageCrop.left)}% × {Math.round(editingImageCrop.bottom - editingImageCrop.top)}%
+                  </div>
+                  <div className="asset-crop-actions">
+                    <Button
+                      disabled={isSaving}
+                      onClick={() => setEditingImageCrop(FULL_IMAGE_CROP)}
+                    >
+                      重置选框
+                    </Button>
+                    <Button disabled={isSaving || !editingImageAsset.canRestoreCrop} onClick={() => void restoreAssetCrop()}>
+                      恢复上次裁切
+                    </Button>
+                  </div>
+                  {!editingImageAsset.canRestoreCrop ? <p className="muted asset-crop-restore-hint">尚无已保存的裁切可恢复</p> : null}
                   <label className="asset-rotation-field">
                     <span>用印时默认旋转角度</span>
                     <span className="asset-rotation-field__control">

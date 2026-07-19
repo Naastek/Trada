@@ -26,6 +26,7 @@ export interface SealAssetVersion {
   widthPx: number
   heightPx: number
   defaultRotation: number
+  canRestoreCrop: boolean
   enabled: boolean
   createdAt: string
 }

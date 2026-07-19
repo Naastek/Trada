@@ -227,6 +227,7 @@ function publicAsset(asset: SealAssetVersion) {
     widthPx: asset.widthPx,
     heightPx: asset.heightPx,
     defaultRotation: asset.defaultRotation,
+    canRestoreCrop: asset.canRestoreCrop,
     enabled: asset.enabled,
     createdAt: asset.createdAt,
   }
@@ -757,6 +758,17 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
         { crop, defaultRotation: body.defaultRotation as number | undefined },
         actor,
       )
+      response.json({ asset: publicAsset(asset) })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.post('/api/assets/:id/image-settings/restore-crop', async (request, response, next) => {
+    try {
+      const existing = repository.listAssetVersions([stringParam(request, 'id')])[0]
+      const actor = existing?.kind === 'stamp' ? actorWithAdminRole(request, repository) : requireActor(request as AuthenticatedRequest)
+      const asset = await repository.restoreAssetCrop(stringParam(request, 'id'), actor)
       response.json({ asset: publicAsset(asset) })
     } catch (error) {
       next(error)

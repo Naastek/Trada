@@ -1371,6 +1371,7 @@ describe('Seal workspace', () => {
     const croppedAsset = {
       ...bootstrap.assets[0],
       id: 'asset-version-stamp-cropped',
+      canRestoreCrop: true,
       defaultRotation: 90,
       imageHash: 'hash-stamp-cropped',
       widthPx: 180,
@@ -1391,8 +1392,47 @@ describe('Seal workspace', () => {
     fireEvent.click(await screen.findByRole('button', { name: '裁剪并设置 合同专用章 默认角度' }))
 
     const dialog = await screen.findByRole('dialog', { name: '管理图片 · 合同专用章' })
-    fireEvent.change(within(dialog).getByLabelText('左侧裁剪百分比'), { target: { value: '25' } })
-    fireEvent.change(within(dialog).getByLabelText('右侧裁剪百分比'), { target: { value: '5' } })
+    expect(within(dialog).queryAllByRole('slider')).toHaveLength(0)
+    expect(within(dialog).getByRole('button', { name: '恢复上次裁切' })).toBeDisabled()
+    expect(within(dialog).getByText('尚无已保存的裁切可恢复')).toBeInTheDocument()
+    const preview = within(dialog).getByLabelText('裁剪图片区域')
+    vi.spyOn(preview, 'getBoundingClientRect').mockReturnValue({
+      bottom: 200,
+      height: 200,
+      left: 0,
+      right: 400,
+      toJSON: () => ({}),
+      top: 0,
+      width: 400,
+      x: 0,
+      y: 0,
+    })
+    const topLeftHandle = within(dialog).getByLabelText('左上裁剪手柄')
+    const bottomRightHandle = within(dialog).getByLabelText('右下裁剪手柄')
+    const selection = within(dialog).getByLabelText('裁剪保留区域')
+
+    fireEvent.pointerDown(topLeftHandle, { pointerId: 1 })
+    fireEvent.pointerMove(preview, { clientX: 300, clientY: 100, pointerId: 99 })
+    fireEvent.pointerUp(preview, { pointerId: 99 })
+    expect(selection).toHaveStyle({ height: '100%', left: '0%', top: '0%', width: '100%' })
+    fireEvent.pointerMove(preview, { clientX: 100, clientY: 0, pointerId: 1 })
+    fireEvent.pointerUp(preview, { pointerId: 1 })
+    fireEvent.pointerDown(bottomRightHandle, { pointerId: 2 })
+    fireEvent.pointerMove(preview, { clientX: 380, clientY: 200, pointerId: 2 })
+    fireEvent.pointerUp(preview, { pointerId: 2 })
+    expect(selection).toHaveStyle({ height: '100%', left: '25%', top: '0%', width: '70%' })
+    expect(within(dialog).getByText('保留区域 70% × 100%')).toBeInTheDocument()
+
+    fireEvent.click(within(dialog).getByRole('button', { name: '重置选框' }))
+    expect(selection).toHaveStyle({ height: '100%', left: '0%', top: '0%', width: '100%' })
+    expect(within(dialog).getByText('保留区域 100% × 100%')).toBeInTheDocument()
+
+    fireEvent.pointerDown(topLeftHandle, { pointerId: 3 })
+    fireEvent.pointerMove(preview, { clientX: 100, clientY: 0, pointerId: 3 })
+    fireEvent.pointerUp(preview, { pointerId: 3 })
+    fireEvent.pointerDown(bottomRightHandle, { pointerId: 4 })
+    fireEvent.pointerMove(preview, { clientX: 380, clientY: 200, pointerId: 4 })
+    fireEvent.pointerUp(preview, { pointerId: 4 })
     fireEvent.change(within(dialog).getByLabelText('用印时默认旋转角度'), { target: { value: '90' } })
     fireEvent.click(within(dialog).getByRole('button', { name: '保存图片设置' }))
 
@@ -1413,6 +1453,47 @@ describe('Seal workspace', () => {
     expect(await screen.findByLabelText('图层旋转角度')).toHaveTextContent('0')
     fireEvent.click(screen.getByRole('button', { name: '普通盖章' }))
     expect(screen.getByLabelText('图层旋转角度')).toHaveTextContent('0,90')
+  })
+
+  it('restores the image version from before the most recent saved crop', async () => {
+    const croppedAsset = {
+      ...bootstrap.assets[0],
+      id: 'asset-version-stamp-cropped',
+      canRestoreCrop: true,
+      imageHash: 'hash-stamp-cropped',
+      widthPx: 160,
+    }
+    const restoredAsset = {
+      ...croppedAsset,
+      id: 'asset-version-stamp-restored',
+      canRestoreCrop: false,
+      imageHash: 'hash-stamp-restored',
+      widthPx: 240,
+    }
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input)
+      if (path.endsWith('/api/bootstrap')) {
+        return jsonResponse({ ...bootstrap, assets: [croppedAsset, ...bootstrap.assets.slice(1)] })
+      }
+      if (path.endsWith('/api/assets/asset-version-stamp-cropped/image-settings/restore-crop') && init?.method === 'POST') {
+        return jsonResponse({ asset: restoredAsset })
+      }
+      return jsonResponse({ message: 'unexpected request' }, 500)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    render(<App />)
+
+    await screen.findByRole('heading', { name: '工作台' })
+    fireEvent.click(screen.getByRole('button', { name: '印章库' }))
+    fireEvent.click(await screen.findByRole('button', { name: '裁剪并设置 合同专用章 默认角度' }))
+    const dialog = await screen.findByRole('dialog', { name: '管理图片 · 合同专用章' })
+    fireEvent.click(within(dialog).getByRole('button', { name: '恢复上次裁切' }))
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      '/trada/seal/api/assets/asset-version-stamp-cropped/image-settings/restore-crop',
+      expect.objectContaining({ method: 'POST' }),
+    ))
+    expect(screen.queryByRole('dialog', { name: '管理图片 · 合同专用章' })).not.toBeInTheDocument()
   })
 
   it('shows admin-only pages to non-admin users but prevents entering them', async () => {

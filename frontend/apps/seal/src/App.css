@@ -1818,6 +1818,8 @@ textarea {
 .asset-image-settings {
   display: grid;
   gap: 14px;
+  max-height: calc(100dvh - 92px);
+  overflow-y: auto;
   padding: 14px;
 }
 
@@ -1827,12 +1829,14 @@ textarea {
   line-height: 1.55;
 }
 
+.asset-crop-preview-frame {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+}
+
 .asset-crop-preview {
   position: relative;
-  width: min(100%, 420px);
-  max-height: 300px;
-  margin: 0 auto;
-  overflow: hidden;
   border: 1px solid var(--color-border-medium);
   border-radius: 8px;
   background-color: #fffefa;
@@ -1843,46 +1847,124 @@ textarea {
     linear-gradient(-45deg, transparent 75%, var(--color-surface-subtle) 75%);
   background-position: 0 0, 0 8px, 8px -8px, -8px 0;
   background-size: 16px 16px;
+  touch-action: none;
+  user-select: none;
 }
 
 .asset-crop-preview img {
   display: block;
   width: 100%;
   height: 100%;
+  border-radius: 7px;
   object-fit: contain;
+}
+
+.asset-crop-mask {
+  position: absolute;
+  z-index: 1;
+  display: block;
+  background: rgba(18, 28, 25, 0.55);
+  pointer-events: none;
+}
+
+.asset-crop-mask--top {
+  top: 0;
+  right: 0;
+  left: 0;
+}
+
+.asset-crop-mask--bottom {
+  right: 0;
+  bottom: 0;
+  left: 0;
+}
+
+.asset-crop-mask--left {
+  left: 0;
+}
+
+.asset-crop-mask--right {
+  right: 0;
 }
 
 .asset-crop-preview__selection {
   position: absolute;
+  z-index: 2;
   border: 2px solid var(--color-brand);
-  box-shadow: 0 0 0 999px rgba(18, 28, 25, 0.55);
   pointer-events: none;
 }
 
-.asset-crop-controls {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px 16px;
+.asset-crop-handle {
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  background: var(--color-brand);
+  box-shadow: 0 1px 5px rgba(18, 28, 25, 0.35);
+  pointer-events: auto;
+  touch-action: none;
 }
 
-.asset-crop-controls label,
+.asset-crop-handle:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--color-brand) 35%, transparent);
+  outline-offset: 2px;
+}
+
+.asset-crop-handle--top-left {
+  top: 0;
+  left: 0;
+  cursor: nwse-resize;
+  transform: translate(-50%, -50%);
+}
+
+.asset-crop-handle--top-right {
+  top: 0;
+  right: 0;
+  cursor: nesw-resize;
+  transform: translate(50%, -50%);
+}
+
+.asset-crop-handle--bottom-left {
+  bottom: 0;
+  left: 0;
+  cursor: nesw-resize;
+  transform: translate(-50%, 50%);
+}
+
+.asset-crop-handle--bottom-right {
+  right: 0;
+  bottom: 0;
+  cursor: nwse-resize;
+  transform: translate(50%, 50%);
+}
+
+.asset-crop-summary {
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  font-weight: 650;
+  text-align: center;
+}
+
+.asset-crop-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.asset-crop-restore-hint {
+  margin: -6px 0 0;
+  font-size: 12px;
+  text-align: center;
+}
+
 .asset-rotation-field {
   display: grid;
   gap: 6px;
   color: var(--color-text-secondary);
   font-size: 12px;
   font-weight: 650;
-}
-
-.asset-crop-controls label > span {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.asset-crop-controls input {
-  width: 100%;
-  accent-color: var(--color-brand);
 }
 
 .asset-rotation-field__control {
@@ -2006,10 +2088,6 @@ textarea {
 }
 
 @media (max-width: 640px) {
-  .asset-crop-controls {
-    grid-template-columns: 1fr;
-  }
-
   .pdf-panel {
     height: clamp(500px, calc(100dvh - 108px), 760px);
   }
