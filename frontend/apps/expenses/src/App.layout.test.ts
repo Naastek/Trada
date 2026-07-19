@@ -4,8 +4,14 @@ import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 const css = readFileSync(resolve(process.cwd(), 'src/App.css'), 'utf8')
+const html = readFileSync(resolve(process.cwd(), 'index.html'), 'utf8')
 
 describe('Expenses workbench desktop layout', () => {
+  it('uses Expenses reimbursement branding in the browser title', () => {
+    expect(html).toContain('<title>Expenses 费用报销</title>')
+    expect(html).not.toContain('Expenses 发票')
+  })
+
   it('gives every invoice column an independent desktop scroll container', () => {
     const desktopLayout = css.match(/@media \(min-width: 1181px\) \{([\s\S]*?)\n\}/)?.[1] ?? ''
 
