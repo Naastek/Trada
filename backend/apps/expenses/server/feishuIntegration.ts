@@ -84,6 +84,10 @@ function assertOneToOneCategoryOptions(categoryOptions: Record<string, string>) 
     throw new HttpError(400, `Expenses 分类必须与飞书报销类型一一对应，以下分类不能共用同一个选项：${categories.join('、')}`)
   }
 }
+function assertCompleteCategoryOptions(categoryOptions: Record<string, string>, categories: string[]) {
+  const missing = categories.filter((category) => !categoryOptions[category])
+  if (missing.length) throw new HttpError(400, `请为以下 Expenses 分类配置飞书报销类型：${missing.join('、')}`)
+}
 function widgetOptionChoices(widget: Record<string, unknown> | undefined) {
   if (!widget) return []
   const choices = new Map<string, string>()
@@ -257,7 +261,10 @@ export class ExpensesFeishuIntegration {
   private connection(required = true): FeishuConnection | null {
     const row = this.connectionRow()
     if (!row) { if (required) throw new HttpError(409, '尚未配置飞书集成'); return null }
-    return { id: CONNECTION_ID, name: row.name, appId: row.app_id, appSecret: this.decrypt(row.encrypted_app_secret), hasAppSecret: true, tenantKey: row.tenant_key, approvalCode: row.approval_code, oauthRedirectUrl: row.oauth_redirect_url, enabled: Boolean(row.enabled), submitMode: row.submit_mode, fields: JSON.parse(row.fields_json) as FeishuFieldMapping, categoryOptions: JSON.parse(row.category_options_json) as Record<string, string>, revision: row.revision, updatedAt: row.updated_at }
+    const storedCategoryOptions = JSON.parse(row.category_options_json) as Record<string, string>
+    const currentCategories = new Set(this.repository.effectiveRules().categories.map((category) => category.name))
+    const categoryOptions = Object.fromEntries(Object.entries(storedCategoryOptions).filter(([category]) => currentCategories.has(category)))
+    return { id: CONNECTION_ID, name: row.name, appId: row.app_id, appSecret: this.decrypt(row.encrypted_app_secret), hasAppSecret: true, tenantKey: row.tenant_key, approvalCode: row.approval_code, oauthRedirectUrl: row.oauth_redirect_url, enabled: Boolean(row.enabled), submitMode: row.submit_mode, fields: JSON.parse(row.fields_json) as FeishuFieldMapping, categoryOptions, revision: row.revision, updatedAt: row.updated_at }
   }
   private publicConnection(connection: FeishuConnection | null) { if (!connection) return null; return { id: connection.id, name: connection.name, appId: connection.appId, hasAppSecret: connection.hasAppSecret, tenantKey: connection.tenantKey, approvalCode: connection.approvalCode, oauthRedirectUrl: connection.oauthRedirectUrl, enabled: connection.enabled, submitMode: connection.submitMode, fields: connection.fields, categoryOptions: connection.categoryOptions, revision: connection.revision, updatedAt: connection.updatedAt } }
   getStatus(actor: ExpensesActor) {
@@ -275,13 +282,15 @@ export class ExpensesFeishuIntegration {
     let redirect: URL
     try { redirect = new URL(input.oauthRedirectUrl) } catch { throw new HttpError(400, 'OAuth 回调地址无效') }
     if (redirect.protocol !== 'https:' && !['127.0.0.1', 'localhost'].includes(redirect.hostname)) throw new HttpError(400, 'OAuth 回调地址必须使用 HTTPS')
+    const currentCategories = new Set(this.repository.effectiveRules().categories.map((category) => category.name))
     const categoryOptions: Record<string, string> = {}
     for (const [rawCategory, rawOptionId] of Object.entries(input.categoryOptions ?? {})) {
       const category = rawCategory.trim()
       const optionId = text(rawOptionId)
-      if (category && optionId) categoryOptions[category] = optionId
+      if (currentCategories.has(category) && optionId) categoryOptions[category] = optionId
     }
     assertOneToOneCategoryOptions(categoryOptions)
+    assertCompleteCategoryOptions(categoryOptions, [...currentCategories])
     const timestamp = this.timestamp()
     this.db.prepare(`insert into expenses_feishu_connections(id,name,app_id,encrypted_app_secret,tenant_key,approval_code,oauth_redirect_url,enabled,submit_mode,fields_json,category_options_json,revision,updated_at)
       values(?,?,?,?,?,?,?,?,?,?,?,?,?) on conflict(id) do update set name=excluded.name,app_id=excluded.app_id,encrypted_app_secret=excluded.encrypted_app_secret,tenant_key=excluded.tenant_key,approval_code=excluded.approval_code,oauth_redirect_url=excluded.oauth_redirect_url,enabled=excluded.enabled,submit_mode=excluded.submit_mode,fields_json=excluded.fields_json,category_options_json=excluded.category_options_json,revision=expenses_feishu_connections.revision+1,updated_at=excluded.updated_at`
@@ -290,6 +299,7 @@ export class ExpensesFeishuIntegration {
   }
   private validateDefinition(connection: FeishuConnection, definition: Record<string, unknown>, accountOptionId = '') {
     assertOneToOneCategoryOptions(connection.categoryOptions)
+    assertCompleteCategoryOptions(connection.categoryOptions, this.repository.effectiveRules().categories.map((category) => category.name))
     const widgets = definitionObjects(definition)
     const byId = new Map<string, Record<string, unknown>>()
     for (const widget of widgets) { const id = text(widget.id); if (id) byId.set(id, widget) }
@@ -307,11 +317,12 @@ export class ExpensesFeishuIntegration {
     const detailSerialized = JSON.stringify(detailWidget)
     const misplacedDetails = (['detailType', 'detailContent', 'detailDate', 'detailAmount'] as const).filter((key) => !detailSerialized.includes(connection.fields[key]))
     if (misplacedDetails.length) throw new HttpError(409, `以下控件不属于已配置的费用明细：${misplacedDetails.join('、')}`)
-    const detailTypeSerialized = JSON.stringify(byId.get(connection.fields.detailType))
-    const missingCategoryOptions = Object.entries(connection.categoryOptions).filter(([, optionId]) => !detailTypeSerialized.includes(optionId)).map(([category]) => category)
+    const detailTypeOptions = new Map(widgetOptionChoices(byId.get(connection.fields.detailType)).map((option) => [option.value, option.label]))
+    const missingCategoryOptions = Object.entries(connection.categoryOptions).filter(([, optionId]) => !detailTypeOptions.has(optionId)).map(([category]) => category)
     if (missingCategoryOptions.length) throw new HttpError(409, `审批定义中找不到以下报销类型选项：${missingCategoryOptions.join('、')}`)
-    if (accountOptionId && !JSON.stringify(byId.get(connection.fields.account)).includes(accountOptionId)) throw new HttpError(409, '审批定义中找不到当前用户配置的收款账户选项')
-    return widgetTypes
+    if (accountOptionId && !widgetOptionChoices(byId.get(connection.fields.account)).some((option) => option.value === accountOptionId)) throw new HttpError(409, '审批定义中找不到当前用户配置的收款账户选项')
+    const categoryOptionLabels = Object.fromEntries(Object.entries(connection.categoryOptions).map(([category, optionId]) => [category, detailTypeOptions.get(optionId)!]))
+    return { widgetTypes, categoryOptionLabels }
   }
   async verifyConnection(actor: ExpensesActor) { this.requireAdmin(actor); const connection = this.connection()!; const definition = await this.api.getApprovalDefinition(connection); this.validateDefinition(connection, definition); return { ok: true, approvalCode: connection.approvalCode, definitionName: text(definition.name), checkedFields: Object.keys(connection.fields).length, checkedCategoryOptions: Object.keys(connection.categoryOptions).length } }
   async availableOptions(actor: ExpensesActor) { const connection = this.connection()!; if (!connection.enabled) throw new HttpError(409, '飞书集成已停用'); const definition = await this.api.getApprovalDefinition(connection); return { accountOptions: widgetOptionChoices(widgetById(definition, connection.fields.account)), categoryOptions: widgetOptionChoices(widgetById(definition, connection.fields.detailType)), actorAuthUserId: actor.authUserId } }
@@ -338,7 +349,7 @@ export class ExpensesFeishuIntegration {
     const summary = [`报销人：${actor.displayName}`, `报销总金额：¥${(totalAmountCents / 100).toFixed(2)}`, '', '分类明细：', ...details.map((row) => `${row.category}：¥${(row.amountCents / 100).toFixed(2)}，共 ${row.invoiceCount} 张发票`)].join('\n')
     return { reimbursementPerson: actor.displayName, totalAmountCents, invoiceCount: invoices.length, summary, details }
   }
-  async preview(batchId: string, actor: ExpensesActor) { const connection = this.connection()!; if (!connection.enabled) throw new HttpError(409, '飞书集成已停用'); const identity = this.identity(actor.authUserId); if (!identity) throw new HttpError(409, '请先绑定飞书账号'); if (!identity.accountOptionId) throw new HttpError(409, '请先配置飞书收款账户选项'); const detail = this.repository.getBatchExportDetail(batchId, actor.authUserId); if (!detail) throw new HttpError(404, '未找到该报销批次'); assertNoOpenBatchExceptions(detail.exceptions); assertNoDuplicateInvoices(detail.items); assertBatchInformationConfirmed(detail.items); const preview = this.previewFromItems(detail.items, actor); const unmapped = preview.details.filter((row) => !connection.categoryOptions[row.category]).map((row) => row.category); if (unmapped.length) throw new HttpError(409, `以下报销类型尚未映射到飞书选项：${unmapped.join('、')}`); const widgetTypes = this.validateDefinition(connection, await this.api.getApprovalDefinition(connection), identity.accountOptionId); return { ...preview, batchId, batchUpdatedAt: detail.batch.updated_at, connectionRevision: connection.revision, submitMode: connection.submitMode, accountOptionId: identity.accountOptionId, attachments: ['报销明细.xlsx', '报销附件.pdf'], widgetTypes } }
+  async preview(batchId: string, actor: ExpensesActor) { const connection = this.connection()!; if (!connection.enabled) throw new HttpError(409, '飞书集成已停用'); const identity = this.identity(actor.authUserId); if (!identity) throw new HttpError(409, '请先绑定飞书账号'); if (!identity.accountOptionId) throw new HttpError(409, '请先配置飞书收款账户选项'); const detail = this.repository.getBatchExportDetail(batchId, actor.authUserId); if (!detail) throw new HttpError(404, '未找到该报销批次'); assertNoOpenBatchExceptions(detail.exceptions); assertNoDuplicateInvoices(detail.items); assertBatchInformationConfirmed(detail.items); const preview = this.previewFromItems(detail.items, actor); const unmapped = preview.details.filter((row) => !connection.categoryOptions[row.category]).map((row) => row.category); if (unmapped.length) throw new HttpError(409, `以下报销类型尚未映射到飞书选项：${unmapped.join('、')}`); const definition = this.validateDefinition(connection, await this.api.getApprovalDefinition(connection), identity.accountOptionId); return { ...preview, details: preview.details.map((row) => ({ ...row, reimbursementType: definition.categoryOptionLabels[row.category] })), batchId, batchUpdatedAt: detail.batch.updated_at, connectionRevision: connection.revision, submitMode: connection.submitMode, accountOptionId: identity.accountOptionId, attachments: ['报销明细.xlsx', '报销附件.pdf'], widgetTypes: definition.widgetTypes } }
   async submit(batchId: string, actor: ExpensesActor, expected: { batchUpdatedAt: string; connectionRevision: number }) {
     const preview = await this.preview(batchId, actor); const connection = this.connection()!; const identity = this.identity(actor.authUserId)!
     if (!expected.batchUpdatedAt || !Number.isInteger(expected.connectionRevision)) throw new HttpError(400, '缺少飞书审批预览版本，请重新预览后提交')
@@ -363,7 +374,7 @@ export class ExpensesFeishuIntegration {
         { id: f.reason, type: preview.widgetTypes.reason, value: preview.summary },
         { id: f.details, type: 'fieldList', value: preview.details.map((row) => [
           { id: f.detailType, type: preview.widgetTypes.detailType, value: connection.categoryOptions[row.category] },
-          { id: f.detailContent, type: preview.widgetTypes.detailContent, value: row.category },
+          { id: f.detailContent, type: preview.widgetTypes.detailContent, value: row.reimbursementType },
           { id: f.detailDate, type: 'date', value: `${exportDate}T00:00:00+08:00` },
           { id: f.detailAmount, type: preview.widgetTypes.detailAmount, value: row.amountCents / 100 },
         ]) },

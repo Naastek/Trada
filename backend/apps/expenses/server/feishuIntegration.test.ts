@@ -37,6 +37,7 @@ async function fixture() {
   const detail = { batch, items, exceptions: [] }
   const repository = {
     getBatchExportDetail: vi.fn(() => detail), beginBatchExport: vi.fn(() => detail), releaseBatchExport: vi.fn(),
+    effectiveRules: vi.fn(() => ({ categories: [{ name: '差旅费' }, { name: '交通费' }] })),
     getPdfExportSettings: vi.fn(() => ({ separator: '/', top_left: { fields: ['sequence'] }, top_right: { fields: ['filename'] }, bottom_left: { fields: ['category'] }, bottom_right: { fields: ['amount'] } })),
     recordBatchExport: vi.fn(), recordBatchFeishuSubmission: vi.fn(),
   } as unknown as Repository
@@ -44,7 +45,7 @@ async function fixture() {
   const api = { getApprovalDefinition: vi.fn(async () => ({ name: '费用报销', form: [
     { id: f.reason, type: 'textarea' },
     { id: f.details, type: 'fieldList', children: [
-      { id: f.detailType, type: 'radioV2', options: [{ id: 'travel-option', name: '差旅费' }, { id: 'transport-option', name: '交通费' }] },
+      { id: f.detailType, type: 'radioV2', options: [{ id: 'travel-option', name: '出差费用' }, { id: 'transport-option', name: '市内交通' }] },
       { id: f.detailContent, type: 'input' }, { id: f.detailDate, type: 'date' }, { id: f.detailAmount, type: 'amount' },
     ] },
     { id: f.account, type: 'radioV2', options: [{ id: 'bank-option-1', name: '工资卡' }] },
@@ -77,6 +78,16 @@ describe('Expenses Feishu integration', () => {
     integration.close()
   })
 
+  it('requires every current Expenses category to have a Feishu reimbursement type', async () => {
+    const { integration } = await fixture()
+    expect(() => integration.saveConnection({
+      ...config(),
+      categoryOptions: { 差旅费: 'travel-option' },
+    }, admin)).toThrow('交通费')
+    expect(integration.getStatus(admin).connection).toBeNull()
+    integration.close()
+  })
+
   it('rejects a legacy stored connection whose category mapping is not one-to-one', async () => {
     const { integration } = await fixture()
     integration.saveConnection(config(), admin)
@@ -85,6 +96,20 @@ describe('Expenses Feishu integration', () => {
       .run(JSON.stringify({ 差旅费: 'travel-option', 交通费: 'travel-option' }), 'primary')
 
     await expect(integration.verifyConnection(admin)).rejects.toThrow('一一对应')
+    integration.close()
+  })
+
+  it('drops obsolete category mappings so a renamed category can reuse the Feishu option', async () => {
+    const { integration, repository } = await fixture()
+    integration.saveConnection(config(), admin)
+    vi.mocked(repository.effectiveRules).mockReturnValue({ categories: [{ name: '差旅费' }, { name: '市内交通' }] } as never)
+
+    expect(integration.getStatus(admin).connection?.categoryOptions).toEqual({ 差旅费: 'travel-option' })
+    expect(() => integration.saveConnection({
+      ...config(),
+      categoryOptions: { 差旅费: 'travel-option', 交通费: 'transport-option', 市内交通: 'transport-option' },
+    }, admin)).not.toThrow()
+    expect(integration.getStatus(admin).connection?.categoryOptions).toEqual({ 差旅费: 'travel-option', 市内交通: 'transport-option' })
     integration.close()
   })
 
@@ -103,6 +128,12 @@ describe('Expenses Feishu integration', () => {
       expect.objectContaining({ id: 'reason', type: 'textarea', value: preview.summary }),
       expect.objectContaining({ id: 'account', value: 'bank-option-1' }),
       expect.objectContaining({ id: 'attachments', value: ['报销明细.xlsx-code', '报销附件.pdf-code'] }),
+    ]))
+    expect(api.createInstance.mock.calls[0]?.[1].form).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: 'details', value: expect.arrayContaining([
+        expect.arrayContaining([expect.objectContaining({ id: 'content', value: '出差费用' })]),
+        expect.arrayContaining([expect.objectContaining({ id: 'content', value: '市内交通' })]),
+      ]) }),
     ]))
     integration.close()
   })

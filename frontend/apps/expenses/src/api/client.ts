@@ -33,7 +33,7 @@ export interface FeishuFieldMapping { reason: string; details: string; detailTyp
 export interface FeishuConnection { id: string; name: string; appId?: string; hasAppSecret?: boolean; tenantKey?: string; approvalCode?: string; oauthRedirectUrl?: string; enabled: boolean; submitMode: 'review' | 'automatic'; fields?: FeishuFieldMapping; categoryOptions?: Record<string, string>; revision?: number; updatedAt?: string }
 export interface FeishuIdentity { connectionId: string; authUserId: string; feishuUserId: string; feishuUserName: string; accountOptionId: string; updatedAt: string }
 export interface FeishuStatus { connection: FeishuConnection | null; identity: FeishuIdentity | null }
-export interface FeishuPreview { batchId: string; batchUpdatedAt: string; connectionRevision: number; reimbursementPerson: string; totalAmountCents: number; invoiceCount: number; summary: string; details: Array<{ category: string; amountCents: number; invoiceCount: number }>; submitMode: 'review' | 'automatic'; accountOptionId: string; attachments: string[] }
+export interface FeishuPreview { batchId: string; batchUpdatedAt: string; connectionRevision: number; reimbursementPerson: string; totalAmountCents: number; invoiceCount: number; summary: string; details: Array<{ category: string; reimbursementType: string; amountCents: number; invoiceCount: number }>; submitMode: 'review' | 'automatic'; accountOptionId: string; attachments: string[] }
 
 interface RequestError extends Error { status?: number }
 function error(message: string, status: number): RequestError { return Object.assign(new Error(message), { status }) }
