@@ -1161,6 +1161,18 @@ label {
   color: #8a2c22;
 }
 
+.module-grant-checkbox {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.module-grant-checkbox:disabled {
+  cursor: not-allowed;
+}
+
 .module-check {
   display: inline-grid;
   width: 24px;
@@ -1576,7 +1588,6 @@ label {
   font-size: 12px;
 }
 
-.grant-list,
 .confirm-stack {
   display: grid;
   gap: 12px;
@@ -1593,64 +1604,6 @@ label {
 .status-edit-field,
 .shared-confirm-field {
   margin-top: 0;
-}
-
-.grant-item {
-  display: grid;
-  gap: 8px;
-}
-
-.grant-item--editable,
-.grant-item--readonly {
-  border: 1px solid rgba(28, 42, 37, 0.1);
-  border-radius: 8px;
-  background: #fbf9f4;
-  padding: 10px;
-}
-
-.grant-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  color: #17201c;
-}
-
-.grant-row span span {
-  display: block;
-  margin-top: 2px;
-  color: #64706a;
-  font-size: 12px;
-  font-weight: 500;
-}
-
-.grant-row input {
-  width: 42px;
-  height: 22px;
-  min-height: 22px;
-  accent-color: #1f5b3d;
-}
-
-.grant-role-label-field {
-  color: #5b665f;
-}
-
-.grant-role-label-current {
-  display: block;
-  margin: 3px 0 6px;
-  color: #24312b;
-  font-size: 12px;
-  font-weight: 750;
-  line-height: 1.35;
-}
-
-.grant-confirm {
-  display: grid;
-  gap: 8px;
-  border: 1px solid #eed0cb;
-  border-radius: 6px;
-  background: #fff8f6;
-  padding: 9px;
 }
 
 .confirm-actions {

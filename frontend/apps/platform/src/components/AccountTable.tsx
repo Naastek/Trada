@@ -14,7 +14,9 @@ interface AccountTableProps {
   currentAccountId: string
   resettingAccountId: string | null
   selectedAccountId: string | null
+  updatingGrantKeys: ReadonlySet<string>
   onSelect: (account: AccountWithGrants) => void
+  onModuleGrantChange: (account: AccountWithGrants, moduleKey: ModuleKey, enabled: boolean) => void
   onGenerateTemporaryPassword: (account: AccountWithGrants) => void
   onCopyTemporaryPassword: (account: AccountWithGrants) => void
   temporaryPasswords: Record<string, TemporaryPasswordRowState>
@@ -54,17 +56,39 @@ const MODULE_LABELS: Record<ModuleKey, string> = {
   expenses: 'Expenses',
 }
 
-function ModuleGrantCell({ account, moduleKey }: { account: AccountWithGrants; moduleKey: ModuleKey }) {
+function ModuleGrantCell({
+  account,
+  disabled,
+  moduleKey,
+  onChange,
+}: {
+  account: AccountWithGrants
+  disabled: boolean
+  moduleKey: ModuleKey
+  onChange: (enabled: boolean) => void
+}) {
   const enabled = isGranted(account, moduleKey)
   const label = MODULE_LABELS[moduleKey]
+  const adminExplanationId = `${account.id}-${moduleKey}-grant-explanation`
 
   return (
-    <span
-      aria-label={`${label} ${enabled ? '已开通' : '未开通'}`}
-      className={`module-check ${enabled ? 'module-check-on' : 'module-check-off'}`}
-    >
-      {enabled ? '✓' : ''}
-    </span>
+    <>
+      <input
+        aria-describedby={account.isPlatformAdmin ? adminExplanationId : undefined}
+        aria-label={account.isPlatformAdmin
+          ? `${account.username} 的 ${label} 平台权限`
+          : `为 ${account.username} ${enabled ? '收回' : '开通'} ${label}`}
+        checked={enabled}
+        className="module-grant-checkbox"
+        disabled={disabled || account.isPlatformAdmin}
+        title={account.isPlatformAdmin ? '平台管理员始终开通全部 App' : `${enabled ? '收回' : '开通'} ${label}`}
+        type="checkbox"
+        onChange={(event) => onChange(event.currentTarget.checked)}
+      />
+      {account.isPlatformAdmin ? (
+        <span className="sr-only" id={adminExplanationId}>平台管理员始终开通全部 App</span>
+      ) : null}
+    </>
   )
 }
 
@@ -73,9 +97,11 @@ export function AccountTable({
   currentAccountId,
   resettingAccountId,
   selectedAccountId,
+  updatingGrantKeys,
   temporaryPasswords,
   onCopyTemporaryPassword,
   onGenerateTemporaryPassword,
+  onModuleGrantChange,
   onSelect,
 }: AccountTableProps) {
   return (
@@ -102,6 +128,14 @@ export function AccountTable({
             const temporaryPassword = temporaryPasswords[account.id]
             const isCurrentAccount = account.id === currentAccountId
             const isResetting = resettingAccountId === account.id
+            const grantCell = (moduleKey: ModuleKey) => (
+              <ModuleGrantCell
+                account={account}
+                disabled={updatingGrantKeys.has(`${account.id}:${moduleKey}`)}
+                moduleKey={moduleKey}
+                onChange={(enabled) => onModuleGrantChange(account, moduleKey, enabled)}
+              />
+            )
 
             return (
               <tr
@@ -118,19 +152,19 @@ export function AccountTable({
                   <span className={`status-pill status-${account.status}`}>{statusLabel(account.status)}</span>
                 </td>
                 <td>
-                  <ModuleGrantCell account={account} moduleKey="formdesk" />
+                  {grantCell('formdesk')}
                 </td>
                 <td>
-                  <ModuleGrantCell account={account} moduleKey="stoka" />
+                  {grantCell('stoka')}
                 </td>
                 <td>
-                  <ModuleGrantCell account={account} moduleKey="seal" />
+                  {grantCell('seal')}
                 </td>
                 <td>
-                  <ModuleGrantCell account={account} moduleKey="fapiaorule" />
+                  {grantCell('fapiaorule')}
                 </td>
                 <td>
-                  <ModuleGrantCell account={account} moduleKey="expenses" />
+                  {grantCell('expenses')}
                 </td>
                 <td>{account.isPlatformAdmin ? '平台管理员' : '普通账号'}</td>
                 <td>{formatDate(account.updatedAt)}</td>

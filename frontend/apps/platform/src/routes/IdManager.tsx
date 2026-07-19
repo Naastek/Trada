@@ -117,14 +117,6 @@ const ROLE_LABEL_PROJECTS: RoleLabelProject[] = [
   })),
 ]
 
-function emptyGrantDraft(): Record<ModuleKey, boolean> {
-  return Object.fromEntries(MODULE_KEYS.map((key) => [key, false])) as Record<ModuleKey, boolean>
-}
-
-function emptyGrantRoleLabelDraft(): Record<ModuleKey, string> {
-  return Object.fromEntries(MODULE_KEYS.map((key) => [key, ''])) as Record<ModuleKey, string>
-}
-
 function accountStatusLabel(status: AccountStatus) {
   return status === 'active' ? '启用' : '停用'
 }
@@ -242,10 +234,6 @@ function roleLabelDraftKey(accountId: string, projectKey: RoleLabelProjectKey) {
 
 function currentProjectRoleLabelText(account: AccountWithGrants, project: RoleLabelProject, snapshots: RoleLabelSnapshots) {
   return `当前显示：${resolvedProjectRoleLabel(account, project, snapshots)}`
-}
-
-function currentModuleRoleLabelText(account: AccountWithGrants, moduleKey: ModuleKey, snapshots: RoleLabelSnapshots) {
-  return currentProjectRoleLabelText(account, ROLE_LABEL_PROJECTS.find((project) => project.key === moduleKey)!, snapshots)
 }
 
 function sameStringSet(left: string[], right: string[]) {
@@ -449,6 +437,8 @@ export function IdManager({ currentAccount, onCurrentAccountChange }: IdManagerP
   const [selectedAccountId, setSelectedAccountId] = useState<string | null>(null)
   const [temporaryPasswords, setTemporaryPasswords] = useState<Record<string, TemporaryPasswordRowState>>({})
   const [resettingAccountId, setResettingAccountId] = useState<string | null>(null)
+  const [updatingGrantKeys, setUpdatingGrantKeys] = useState<Set<string>>(() => new Set())
+  const [grantMessage, setGrantMessage] = useState('')
   const [hasUnsavedDetailChanges, setHasUnsavedDetailChanges] = useState(false)
   const [usernameFilter, setUsernameFilter] = useState('')
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
@@ -621,17 +611,46 @@ export function IdManager({ currentAccount, onCurrentAccountChange }: IdManagerP
     return changeCount
   }, [bulkRoleLabelAccounts, bulkRoleLabelDrafts])
 
-  async function updateGrant(moduleKey: ModuleKey, enabled: boolean, confirmation?: string, roleLabel?: string) {
-    if (!selectedAccount) {
-      throw new Error('请先选择账号')
+  async function updateGrantFromTable(account: AccountWithGrants, moduleKey: ModuleKey, enabled: boolean) {
+    const moduleLabel = MODULE_OPTIONS.find((module) => module.key === moduleKey)?.label ?? moduleKey
+    let confirmation: string | undefined
+
+    if (!enabled) {
+      const confirmed = await confirm({
+        title: `收回 ${moduleLabel} 平台权限`,
+        message: `收回后，${accountDisplayName(account)}将不能再进入 ${moduleLabel}。`,
+        requiredText: account.username,
+        confirmLabel: '确认收回',
+        confirmVariant: 'danger',
+      })
+
+      if (!confirmed) {
+        return
+      }
+      confirmation = account.username
     }
 
-    const response = await setModuleGrant(selectedAccount.id, moduleKey, enabled, confirmation, roleLabel)
-    setAccounts((currentAccounts) =>
-      currentAccounts.map((account) => (account.id === selectedAccount.id ? mergeGrant(account, response.grant) : account)),
-    )
+    const pendingKey = `${account.id}:${moduleKey}`
+    setUpdatingGrantKeys((currentKeys) => new Set(currentKeys).add(pendingKey))
+    setGrantMessage('')
 
-    return response.grant
+    try {
+      const response = await setModuleGrant(account.id, moduleKey, enabled, confirmation)
+      setAccounts((currentAccounts) =>
+        currentAccounts.map((currentAccount) =>
+          currentAccount.id === account.id ? mergeGrant(currentAccount, response.grant) : currentAccount,
+        ),
+      )
+      setGrantMessage(`${accountDisplayName(account)}的 ${moduleLabel} 平台权限已${enabled ? '开通' : '收回'}`)
+    } catch (requestError) {
+      setGrantMessage(requestError instanceof Error ? requestError.message : '平台权限更新失败')
+    } finally {
+      setUpdatingGrantKeys((currentKeys) => {
+        const nextKeys = new Set(currentKeys)
+        nextKeys.delete(pendingKey)
+        return nextKeys
+      })
+    }
   }
 
   function updateBulkRoleLabel(account: AccountWithGrants, project: RoleLabelProject, value: string) {
@@ -782,7 +801,7 @@ export function IdManager({ currentAccount, onCurrentAccountChange }: IdManagerP
       setNewPassword('')
       setNewAccountType('standard')
       setHasUnsavedDetailChanges(false)
-      setCreateMessage('账号已创建。请在详情中开通模块访问和业务权限。')
+      setCreateMessage('账号已创建。请在账号列表开通平台权限，并在详情中设置业务权限。')
       setCreateAccountOpen(false)
     } catch (requestError) {
       setCreateMessage(requestError instanceof Error ? requestError.message : '账号创建失败')
@@ -922,19 +941,20 @@ export function IdManager({ currentAccount, onCurrentAccountChange }: IdManagerP
             currentAccountId={currentAccount.id}
             resettingAccountId={resettingAccountId}
             selectedAccountId={selectedAccountId}
+            updatingGrantKeys={updatingGrantKeys}
             temporaryPasswords={temporaryPasswords}
             onCopyTemporaryPassword={(account) => void copyTemporaryPassword(account)}
             onGenerateTemporaryPassword={(account) => void resetTemporaryPassword(account)}
+            onModuleGrantChange={(account, moduleKey, enabled) => void updateGrantFromTable(account, moduleKey, enabled)}
             onSelect={(account) => void selectAccount(account)}
           />
+          <ToastMessage value={grantMessage} />
         </section>
 
         <AccountDetailPanel
           account={selectedAccount}
           isCurrentAccount={selectedAccount?.id === currentAccount.id}
-          roleLabelSnapshot={selectedAccount ? roleLabelSnapshots[selectedAccount.id] : undefined}
           onClose={() => void closeAccountDetail()}
-          onGrantChange={updateGrant}
           onPasswordReset={async (accountId, newPassword, confirmation, mustChangePassword) => {
             const response = await resetAccountPassword(
               accountId,
@@ -1308,9 +1328,7 @@ function ModuleRoleLabelMatrix({
 interface AccountDetailPanelProps {
   account: AccountWithGrants | null
   isCurrentAccount: boolean
-  roleLabelSnapshot?: RoleLabelSnapshot
   onClose: () => void
-  onGrantChange: (moduleKey: ModuleKey, enabled: boolean, confirmation?: string, roleLabel?: string) => Promise<ModuleGrant>
   onDirtyChange: (dirty: boolean) => void
   onPasswordReset: (
     accountId: string,
@@ -1332,10 +1350,8 @@ interface AccountDetailPanelProps {
 function AccountDetailPanel({
   account,
   isCurrentAccount,
-  roleLabelSnapshot,
   onClose,
   onDirtyChange,
-  onGrantChange,
   onPasswordReset,
   onProfileChange,
   onRegisterSaveHandler,
@@ -1344,8 +1360,6 @@ function AccountDetailPanel({
 }: AccountDetailPanelProps) {
   const [draftDisplayName, setDraftDisplayName] = useState('')
   const [draftAccountType, setDraftAccountType] = useState<AccountType>('standard')
-  const [draftGrantValues, setDraftGrantValues] = useState<Record<ModuleKey, boolean>>(() => emptyGrantDraft())
-  const [draftGrantRoleLabels, setDraftGrantRoleLabels] = useState<Record<ModuleKey, string>>(() => emptyGrantRoleLabelDraft())
   const [draftStatus, setDraftStatus] = useState<AccountStatus>('active')
   const [sharedConfirmation, setSharedConfirmation] = useState('')
   const [sharedMessage, setSharedMessage] = useState('')
@@ -1403,8 +1417,6 @@ function AccountDetailPanel({
       previousAccountIdRef.current = null
       setDraftDisplayName('')
       setDraftAccountType('standard')
-      setDraftGrantValues(emptyGrantDraft())
-      setDraftGrantRoleLabels(emptyGrantRoleLabelDraft())
       setDraftStatus('active')
       setSharedConfirmation('')
       setSharedMessage('')
@@ -1416,20 +1428,6 @@ function AccountDetailPanel({
 
     setDraftDisplayName(accountDisplayName(account))
     setDraftAccountType(accountTypeFromAccount(account))
-    setDraftGrantValues({
-      formdesk: accountGrantEnabled(account, 'formdesk'),
-      stoka: accountGrantEnabled(account, 'stoka'),
-      seal: accountGrantEnabled(account, 'seal'),
-      fapiaorule: accountGrantEnabled(account, 'fapiaorule'),
-      expenses: accountGrantEnabled(account, 'expenses'),
-    })
-    setDraftGrantRoleLabels({
-      formdesk: accountGrantRoleLabel(account, 'formdesk'),
-      stoka: accountGrantRoleLabel(account, 'stoka'),
-      seal: accountGrantRoleLabel(account, 'seal'),
-      fapiaorule: accountGrantRoleLabel(account, 'fapiaorule'),
-      expenses: accountGrantRoleLabel(account, 'expenses'),
-    })
     setDraftStatus(account.status)
 
     if (isNewAccount) {
@@ -1443,35 +1441,11 @@ function AccountDetailPanel({
     }
   }, [account])
 
-  const changedGrantKeys = useMemo(() => {
-    if (!account) return []
-
-    return MODULE_OPTIONS.filter(({ key }) => draftGrantValues[key] !== accountGrantEnabled(account, key)).map(
-      ({ key }) => key,
-    )
-  }, [account, draftGrantValues])
-
-  const changedGrantRoleLabelKeys = useMemo(() => {
-    if (!account) return []
-
-    return MODULE_OPTIONS.filter(({ key }) => draftGrantRoleLabels[key].trim() !== accountGrantRoleLabel(account, key)).map(
-      ({ key }) => key,
-    )
-  }, [account, draftGrantRoleLabels])
-
   const hasDisplayNameChange = Boolean(account && draftDisplayName.trim() !== accountDisplayName(account))
   const hasAccountTypeChange = Boolean(account && draftAccountType !== accountTypeFromAccount(account))
   const hasStatusChange = Boolean(account && !isCurrentAccount && draftStatus !== account.status)
-  const hasSharedChanges =
-    changedGrantKeys.length > 0 ||
-    changedGrantRoleLabelKeys.length > 0 ||
-    hasStatusChange ||
-    hasDisplayNameChange ||
-    hasAccountTypeChange
-  const requiresSharedConfirmation = Boolean(
-    account &&
-      (hasStatusChange || hasAccountTypeChange || changedGrantKeys.some((moduleKey) => !draftGrantValues[moduleKey])),
-  )
+  const hasSharedChanges = hasStatusChange || hasDisplayNameChange || hasAccountTypeChange
+  const requiresSharedConfirmation = Boolean(account && (hasStatusChange || hasAccountTypeChange))
 
   useEffect(() => {
     onDirtyChange(hasSharedChanges || businessPermissionDirty)
@@ -1480,19 +1454,13 @@ function AccountDetailPanel({
   const submitSharedChanges = useCallback(async () => {
     if (!account) return false
 
-    const changedModules = MODULE_OPTIONS.filter(
-      ({ key }) =>
-        draftGrantValues[key] !== accountGrantEnabled(account, key) ||
-        draftGrantRoleLabels[key].trim() !== accountGrantRoleLabel(account, key),
-    ).map(({ key }) => key)
     const statusChanged = !isCurrentAccount && draftStatus !== account.status
     const displayNameChanged = draftDisplayName.trim() !== accountDisplayName(account)
     const accountTypeChanged = draftAccountType !== accountTypeFromAccount(account)
     const profileChanged = displayNameChanged || accountTypeChanged
-    const needsConfirmation =
-      statusChanged || accountTypeChanged || changedGrantKeys.some((moduleKey) => !draftGrantValues[moduleKey])
+    const needsConfirmation = statusChanged || accountTypeChanged
 
-    if (changedModules.length === 0 && !statusChanged && !profileChanged) {
+    if (!statusChanged && !profileChanged) {
       setSharedMessage('没有未保存的账号设置')
       return true
     }
@@ -1515,24 +1483,12 @@ function AccountDetailPanel({
         )
       }
 
-      for (const moduleKey of changedModules) {
-        const enabled = draftGrantValues[moduleKey]
-        const roleLabel = draftGrantRoleLabels[moduleKey].trim()
-        const roleLabelChanged = roleLabel !== accountGrantRoleLabel(account, moduleKey)
-        await onGrantChange(
-          moduleKey,
-          enabled,
-          enabled ? undefined : sharedConfirmation,
-          roleLabelChanged ? roleLabel : undefined,
-        )
-      }
-
       if (statusChanged) {
         await onStatusChange(account, draftStatus, sharedConfirmation)
       }
 
       setSharedConfirmation('')
-      setSharedMessage(changedModules.length > 0 && !statusChanged && !profileChanged ? '模块访问开关已保存' : '账号设置已保存')
+      setSharedMessage('账号设置已保存')
       return true
     } catch (error) {
       setSharedMessage(error instanceof Error ? error.message : '账号设置保存失败')
@@ -1542,14 +1498,10 @@ function AccountDetailPanel({
     }
   }, [
     account,
-    changedGrantKeys,
     draftAccountType,
     draftDisplayName,
-    draftGrantRoleLabels,
-    draftGrantValues,
     draftStatus,
     isCurrentAccount,
-    onGrantChange,
     onProfileChange,
     onStatusChange,
     sharedConfirmation,
@@ -1709,77 +1661,17 @@ function AccountDetailPanel({
             )}
           </section>
 
-          <section className="detail-section" aria-labelledby="module-access-settings-title">
-            <div className="panel-heading">
-              <div className="panel-title-row">
-                <h3 id="module-access-settings-title">模块访问</h3>
-              </div>
-            </div>
-            <div className="grant-list">
-              {MODULE_OPTIONS.map((module) => (
-                <div className="grant-item grant-item--editable" key={module.key}>
-                  <label className="grant-row">
-                    <span>
-                      {module.label}
-                      <span>{activeAccount.isPlatformAdmin
-                        ? activeAccount.status === 'active'
-                          ? '平台管理员免 App grant'
-                          : '账号已停用；启用后免 App grant'
-                        : '模块访问'}</span>
-                    </span>
-                    <input
-                      aria-label={`${module.label} 模块访问`}
-                      checked={(activeAccount.status === 'active' && activeAccount.isPlatformAdmin) || draftGrantValues[module.key]}
-                      disabled={activeAccount.isPlatformAdmin}
-                      role="switch"
-                      type="checkbox"
-                      onChange={(event) =>
-                        setDraftGrantValues((currentValues) => ({
-                          ...currentValues,
-                          [module.key]: event.currentTarget.checked,
-                        }))
-                      }
-                    />
-                  </label>
-                  <label className="grant-role-label-field">
-                    {module.label} 左下角角色文字
-                    <span className="grant-role-label-current">
-                      {currentModuleRoleLabelText(activeAccount, module.key, {
-                        [activeAccount.id]: roleLabelSnapshot ?? {},
-                      })}
-                      {draftGrantRoleLabels[module.key].trim() !== accountGrantRoleLabel(activeAccount, module.key)
-                        ? ' · 已编辑，保存后生效'
-                        : ''}
-                    </span>
-                    <input
-                      aria-label={`${module.label} 左下角角色文字`}
-                      maxLength={40}
-                      placeholder={`留空使用：${moduleDefaultRoleLabel(activeAccount, module.key, roleLabelSnapshot)}`}
-                      value={draftGrantRoleLabels[module.key]}
-                      onChange={(event) =>
-                        setDraftGrantRoleLabels((currentValues) => ({
-                          ...currentValues,
-                          [module.key]: event.target.value,
-                        }))
-                      }
-                    />
-                  </label>
-                </div>
-              ))}
-            </div>
+          {requiresSharedConfirmation ? (
+            <label className="shared-confirm-field">
+              输入 {activeAccount.username} 确认账号设置变更
+              <input
+                value={sharedConfirmation}
+                onChange={(event) => setSharedConfirmation(event.target.value)}
+              />
+            </label>
+          ) : null}
 
-            {requiresSharedConfirmation ? (
-              <label className="shared-confirm-field">
-                输入 {activeAccount.username} 确认账号设置变更
-                <input
-                  value={sharedConfirmation}
-                  onChange={(event) => setSharedConfirmation(event.target.value)}
-                />
-              </label>
-            ) : null}
-
-            <ToastMessage value={sharedMessage} />
-          </section>
+          <ToastMessage value={sharedMessage} />
 
           <BusinessPermissionPanel
             account={activeAccount}

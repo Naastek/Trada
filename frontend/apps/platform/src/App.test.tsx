@@ -23,7 +23,6 @@ const loginSource = readFileSync(resolve(__dirname, 'routes/Login.tsx'), 'utf8')
 const changeOwnPasswordPanelSource = readFileSync(resolve(__dirname, 'components/ChangeOwnPasswordPanel.tsx'), 'utf8')
 const idManagerSource = readFileSync(resolve(__dirname, 'routes/IdManager.tsx'), 'utf8')
 const accountTableSource = readFileSync(resolve(__dirname, 'components/AccountTable.tsx'), 'utf8')
-const moduleGrantPanelSource = readFileSync(resolve(__dirname, 'components/ModuleGrantPanel.tsx'), 'utf8')
 const permissionDebugSource = readFileSync(resolve(__dirname, 'routes/PermissionDebug.tsx'), 'utf8')
 
 function cssBlock(source: string, selector: string) {
@@ -998,12 +997,12 @@ describe('PassAuth UI', () => {
     const operatorRow = getAccountRow('operator')
     const disabledRow = getAccountRow('disabled-user')
 
-    expect(within(operatorRow).getByLabelText('Fapiao 已开通')).toBeInTheDocument()
-    expect(within(disabledRow).getByLabelText('Fapiao 未开通')).toBeInTheDocument()
-    expect(within(operatorRow).getByLabelText('FormDesk 已开通')).toBeInTheDocument()
-    expect(within(operatorRow).getByLabelText('Stoka 未开通')).toBeInTheDocument()
-    expect(within(operatorRow).getByLabelText('Seal 未开通')).toBeInTheDocument()
-    expect(within(disabledRow).getByLabelText('Stoka 已开通')).toBeInTheDocument()
+    expect(within(operatorRow).getByRole('checkbox', { name: /为 operator 收回 Fapiao/i })).toBeChecked()
+    expect(within(disabledRow).getByRole('checkbox', { name: /为 disabled-user 开通 Fapiao/i })).not.toBeChecked()
+    expect(within(operatorRow).getByRole('checkbox', { name: /为 operator 收回 FormDesk/i })).toBeChecked()
+    expect(within(operatorRow).getByRole('checkbox', { name: /为 operator 开通 Stoka/i })).not.toBeChecked()
+    expect(within(operatorRow).getByRole('checkbox', { name: /为 operator 开通 Seal/i })).not.toBeChecked()
+    expect(within(disabledRow).getByRole('checkbox', { name: /为 disabled-user 收回 Stoka/i })).toBeChecked()
     expect(within(table).queryByText(/已开通|未开通/)).not.toBeInTheDocument()
 
     await user.selectOptions(screen.getByLabelText('模块访问'), 'fapiaorule')
@@ -1530,121 +1529,142 @@ describe('PassAuth UI', () => {
     expect(screen.queryByRole('link', { name: /打开 Trada/i })).not.toBeInTheDocument()
   })
 
-  it('admin can enable module access', async () => {
+  it('admin can enable App access directly from the account list', async () => {
     const fetchMock = mockFetchForAdmin()
     const user = userEvent.setup()
 
     render(<App />)
 
     await openPermissionManagement(user)
-    const dialog = await openAccountDetail(user, 'operator')
-    await user.click(within(dialog).getByRole('switch', { name: /stoka 模块访问/i }))
+    const operatorRow = screen.getByRole('row', { name: /运营账号.*operator/i })
+    const stokaCheckbox = within(operatorRow).getByRole('checkbox', { name: /为 operator 开通 Stoka/i })
 
-    expect(fetchMock).not.toHaveBeenCalledWith(
-      '/api/passauth/accounts/auth-user-operator/module-grants/stoka',
-      expect.anything(),
-    )
+    expect(stokaCheckbox).not.toBeChecked()
+    await user.click(stokaCheckbox)
 
-    await user.click(within(dialog).getByRole('button', { name: /^确认保存$/i }))
-
-    expect(fetchMock).toHaveBeenCalledWith(
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
       '/api/passauth/accounts/auth-user-operator/module-grants/stoka',
       expect.objectContaining({
         method: 'PUT',
         body: JSON.stringify({ enabled: true }),
       }),
-    )
-    expect(await screen.findByText(/模块访问开关已保存/i)).toBeInTheDocument()
+    ))
+    expect(stokaCheckbox).toBeChecked()
   })
 
-  it('shows every App as permanently enabled for a platform admin', async () => {
-    mockFetchForAdmin()
+  it('restores the account-list checkbox and reports the error when App access cannot be saved', async () => {
+    const fetchMock = mockFetchForAdmin()
+    const baseImplementation = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation(async (input, init) => {
+      if (String(input) === '/api/passauth/accounts/auth-user-operator/module-grants/stoka') {
+        return jsonResponse({ message: 'Stoka 平台权限保存失败' }, { status: 500 })
+      }
+      return baseImplementation(input, init)
+    })
     const user = userEvent.setup()
 
     render(<App />)
 
     await openPermissionManagement(user)
-    const dialog = await openAccountDetail(user, 'admin')
+    const operatorRow = getAccountRow('operator')
+    const stokaCheckbox = within(operatorRow).getByRole('checkbox', { name: /为 operator 开通 Stoka/i })
+    await user.click(stokaCheckbox)
 
-    for (const label of ['FormDesk', 'Stoka', 'Seal', 'Fapiao', 'Expenses']) {
-      const moduleSwitch = within(dialog).getByRole('switch', { name: `${label} 模块访问` })
-      expect(moduleSwitch).toBeChecked()
-      expect(moduleSwitch).toBeDisabled()
-    }
-    expect(within(dialog).getAllByText('平台管理员免 App grant')).toHaveLength(5)
+    expect(await screen.findByText('Stoka 平台权限保存失败')).toBeInTheDocument()
+    expect(stokaCheckbox).not.toBeChecked()
   })
 
-  it('admin can revoke Fapiao access with the same App checkbox flow', async () => {
+  it('tracks concurrent account-list App updates independently', async () => {
+    const fetchMock = mockFetchForAdmin()
+    const baseImplementation = fetchMock.getMockImplementation()!
+    let resolveStoka!: (response: Response) => void
+    let resolveSeal!: (response: Response) => void
+    const stokaResponse = new Promise<Response>((resolve) => { resolveStoka = resolve })
+    const sealResponse = new Promise<Response>((resolve) => { resolveSeal = resolve })
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input)
+      if (url === '/api/passauth/accounts/auth-user-operator/module-grants/stoka') return stokaResponse
+      if (url === '/api/passauth/accounts/auth-user-operator/module-grants/seal') return sealResponse
+      return baseImplementation(input, init)
+    })
+    const user = userEvent.setup()
+
+    render(<App />)
+
+    await openPermissionManagement(user)
+    const operatorRow = getAccountRow('operator')
+    const stokaCheckbox = within(operatorRow).getByRole('checkbox', { name: /为 operator 开通 Stoka/i })
+    const sealCheckbox = within(operatorRow).getByRole('checkbox', { name: /为 operator 开通 Seal/i })
+    await user.click(stokaCheckbox)
+    await user.click(sealCheckbox)
+
+    await waitFor(() => {
+      expect(stokaCheckbox).toBeDisabled()
+      expect(sealCheckbox).toBeDisabled()
+    })
+    resolveStoka(jsonResponse({ grant: { accountId: 'auth-user-operator', moduleKey: 'stoka', enabled: true } }))
+    await waitFor(() => expect(stokaCheckbox).not.toBeDisabled())
+    expect(sealCheckbox).toBeDisabled()
+
+    resolveSeal(jsonResponse({ grant: { accountId: 'auth-user-operator', moduleKey: 'seal', enabled: true } }))
+    await waitFor(() => expect(sealCheckbox).not.toBeDisabled())
+  })
+
+  it('admin can revoke App access from the account list with username confirmation', async () => {
     const fetchMock = mockFetchForAdmin()
     const user = userEvent.setup()
 
     render(<App />)
 
     await openPermissionManagement(user)
-    const dialog = await openAccountDetail(user, 'operator')
-    const fapiaoSwitch = within(dialog).getByRole('switch', { name: /fapiao 模块访问/i })
-    expect(fapiaoSwitch).toBeChecked()
+    const operatorRow = screen.getByRole('row', { name: /运营账号.*operator/i })
+    await user.click(within(operatorRow).getByRole('checkbox', { name: /为 operator 收回 Fapiao/i }))
 
-    await user.click(fapiaoSwitch)
-    await user.type(within(dialog).getByLabelText(/输入 operator 确认账号设置变更/i), 'operator')
-    await user.click(within(dialog).getByRole('button', { name: /^确认保存$/i }))
+    const confirmDialog = await screen.findByRole('dialog', { name: /收回 Fapiao 平台权限/i })
+    expect(screen.queryByRole('dialog', { name: /账号设置.*operator/i })).not.toBeInTheDocument()
+    await user.type(within(confirmDialog).getByRole('textbox'), 'operator')
+    await user.click(within(confirmDialog).getByRole('button', { name: /确认收回/i }))
 
-    expect(fetchMock).toHaveBeenCalledWith(
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
       '/api/passauth/accounts/auth-user-operator/module-grants/fapiaorule',
       expect.objectContaining({
         method: 'PUT',
         body: JSON.stringify({ enabled: false, confirmation: 'operator' }),
       }),
-    )
-    expect(await screen.findByText(/模块访问开关已保存/i)).toBeInTheDocument()
+    ))
   })
 
-  it('admin can edit per-module sidebar role labels', async () => {
-    const fetchMock = mockFetchForAdmin()
-    const user = userEvent.setup()
-
-    render(<App />)
-
-    await openPermissionManagement(user)
-    const dialog = await openAccountDetail(user, 'operator')
-    const formDeskRoleLabel = within(dialog).getByLabelText(/FormDesk 左下角角色文字/i)
-
-    expect(formDeskRoleLabel).toHaveValue('制单员')
-
-    await user.clear(formDeskRoleLabel)
-    await user.type(formDeskRoleLabel, '制单主管')
-    await user.click(within(dialog).getByRole('button', { name: /^确认保存$/i }))
-
-    expect(fetchMock).toHaveBeenCalledWith(
-      '/api/passauth/accounts/auth-user-operator/module-grants/formdesk',
-      expect.objectContaining({
-        method: 'PUT',
-        body: JSON.stringify({ enabled: true, roleLabel: '制单主管' }),
-      }),
-    )
-    expect(await screen.findByText(/账号设置已保存|模块访问开关已保存/i)).toBeInTheDocument()
-  })
-
-  it('shows saved sidebar role label state inside the account drawer', async () => {
-    const user = userEvent.setup()
+  it('does not show App access controls inside account details', async () => {
     mockFetchForAdmin()
+    const user = userEvent.setup()
 
     render(<App />)
 
     await openPermissionManagement(user)
     const dialog = await openAccountDetail(user, 'operator')
-    const overviewRegion = within(dialog).getByRole('region', { name: /^账号摘要$/i })
-    const sharedRegion = within(dialog).getByRole('region', { name: /^模块访问$/i })
 
-    expect(within(overviewRegion).getByText('运营账号')).toBeInTheDocument()
-    expect(within(sharedRegion).getByText('当前显示：制单员')).toBeInTheDocument()
-    expect(await within(sharedRegion).findByText('当前显示：计划员')).toBeInTheDocument()
-    expect(within(sharedRegion).getByText('当前显示：Seal 用户 · 签名维护')).toBeInTheDocument()
-    expect(within(sharedRegion).queryByText(/模块默认文字/i)).not.toBeInTheDocument()
-    expect(within(sharedRegion).queryByText(/按 Stoka 角色显示/i)).not.toBeInTheDocument()
+    expect(within(dialog).queryByRole('region', { name: /^模块访问$/i })).not.toBeInTheDocument()
+    expect(within(dialog).queryByRole('switch', { name: /模块访问/i })).not.toBeInTheDocument()
   })
 
-  it('orders account drawer sections from summary to module access, business permissions, danger, and sticky save', async () => {
+  it('shows every App as permanently enabled for a platform admin in the account list', async () => {
+    mockFetchForAdmin()
+    const user = userEvent.setup()
+
+    render(<App />)
+
+    await openPermissionManagement(user)
+    const adminRow = getAccountRow('admin')
+
+    for (const label of ['FormDesk', 'Stoka', 'Seal', 'Fapiao', 'Expenses']) {
+      const moduleCheckbox = within(adminRow).getByRole('checkbox', { name: new RegExp(`admin 的 ${label} 平台权限`, 'i') })
+      expect(moduleCheckbox).toBeChecked()
+      expect(moduleCheckbox).toBeDisabled()
+      expect(moduleCheckbox).toHaveAccessibleDescription('平台管理员始终开通全部 App')
+    }
+  })
+
+  it('orders account drawer sections from summary to business permissions, danger, and sticky save', async () => {
     const user = userEvent.setup()
     mockFetchForAdmin()
 
@@ -1653,19 +1673,13 @@ describe('PassAuth UI', () => {
     await openPermissionManagement(user)
     const dialog = await openAccountDetail(user, 'operator')
     const summaryRegion = within(dialog).getByRole('region', { name: /^账号摘要$/i })
-    const moduleAccessRegion = within(dialog).getByRole('region', { name: /^模块访问$/i })
     const businessRegion = await within(dialog).findByRole('region', { name: /^业务权限$/i })
     const dangerRegion = within(dialog).getByRole('region', { name: /^危险操作$/i })
     const saveFooter = dialog.querySelector('.account-dialog-footer')
 
     expect(summaryRegion).toHaveTextContent('账号类型')
     expect(summaryRegion).toHaveTextContent('状态')
-    expect(moduleAccessRegion).toHaveTextContent('FormDesk')
-    expect(moduleAccessRegion).toHaveTextContent('Fapiao')
-    expect(within(moduleAccessRegion).getByRole('switch', { name: /Fapiao/i })).toBeChecked()
-    expect(moduleAccessRegion).toHaveTextContent('模块访问')
-    expect(summaryRegion.compareDocumentPosition(moduleAccessRegion) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(moduleAccessRegion.compareDocumentPosition(businessRegion) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(summaryRegion.compareDocumentPosition(businessRegion) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(businessRegion.compareDocumentPosition(dangerRegion) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(saveFooter).toHaveClass('account-dialog-footer--sticky')
     expect(saveFooter).toHaveTextContent('确认保存')
@@ -1763,9 +1777,7 @@ describe('PassAuth UI', () => {
     expect(await within(roleLabelRegion).findByText('已保存 3 项角色文字')).toBeInTheDocument()
     expect(within(screen.getByRole('complementary', { name: /^PassAuth 侧边栏$/i })).getByText('admin · PassAuth 管理员')).toBeInTheDocument()
 
-    const dialog = await openAccountDetail(user, 'operator')
-    expect(within(dialog).getByLabelText('FormDesk 左下角角色文字')).toHaveValue('制单主管')
-    expect(within(dialog).getByText('当前显示：制单主管')).toBeInTheDocument()
+    expect(operatorFormDeskInput).toHaveValue('制单主管')
   })
 
   it('shows sanitized system connection diagnostics to platform admins', async () => {
@@ -1919,35 +1931,6 @@ describe('PassAuth UI', () => {
     expect(screen.queryByText(/账号设置已保存|模块访问开关已保存/i)).not.toBeInTheDocument()
   })
 
-  it('module access revocation requires exact username confirmation', async () => {
-    const fetchMock = mockFetchForAdmin()
-    const user = userEvent.setup()
-
-    render(<App />)
-
-    await openPermissionManagement(user)
-    const dialog = await openAccountDetail(user, 'operator')
-    await user.click(within(dialog).getByRole('switch', { name: /formdesk 模块访问/i }))
-
-    expect(fetchMock).not.toHaveBeenCalledWith(
-      '/api/passauth/accounts/auth-user-operator/module-grants/formdesk',
-      expect.anything(),
-    )
-    expect(within(dialog).getByRole('button', { name: /^确认保存$/i })).toBeDisabled()
-
-    await user.type(within(dialog).getByLabelText(/输入 operator 确认账号设置变更/i), 'operator')
-    await user.click(within(dialog).getByRole('button', { name: /^确认保存$/i }))
-
-    expect(fetchMock).toHaveBeenCalledWith(
-      '/api/passauth/accounts/auth-user-operator/module-grants/formdesk',
-      expect.objectContaining({
-        method: 'PUT',
-        body: JSON.stringify({ enabled: false, confirmation: 'operator' }),
-      }),
-    )
-    expect(await screen.findByText(/模块访问开关已保存/i)).toBeInTheDocument()
-  })
-
   it('prompts before switching accounts with unsaved shared changes', async () => {
     mockFetchForAdmin()
     const user = userEvent.setup()
@@ -1957,7 +1940,8 @@ describe('PassAuth UI', () => {
 
     await openPermissionManagement(user)
     const dialog = await openAccountDetail(user, 'operator')
-    await user.click(within(dialog).getByRole('switch', { name: /stoka 模块访问/i }))
+    await user.clear(within(dialog).getByLabelText(/^显示名$/i))
+    await user.type(within(dialog).getByLabelText(/^显示名$/i), '新的运营账号')
     await user.click(getAccountSettingsButton('disabled-user'))
 
     const confirmDialog = await screen.findByRole('dialog', { name: '保存未保存的修改？' })
@@ -2065,7 +2049,7 @@ describe('PassAuth UI', () => {
         text.includes('username: operator') && text.includes('password: TempPass-123456'),
       ),
     ).toBeInTheDocument()
-    expect(within(operatorRow).getByLabelText('Fapiao 已开通')).toBeInTheDocument()
+    expect(within(operatorRow).getByRole('checkbox', { name: /为 operator 收回 Fapiao/i })).toBeChecked()
 
     await user.selectOptions(screen.getByLabelText('模块访问'), 'fapiaorule')
     expect(getAccountRow('operator')).toBeInTheDocument()
@@ -2073,8 +2057,7 @@ describe('PassAuth UI', () => {
 
     await user.click(getAccountSettingsButton('operator'))
     const dialog = await screen.findByRole('dialog', { name: /账号设置.*operator/i })
-    const moduleAccessRegion = within(dialog).getByRole('region', { name: /^模块访问$/i })
-    expect(within(moduleAccessRegion).getByRole('switch', { name: /Fapiao/i })).toBeChecked()
+    expect(within(dialog).queryByRole('region', { name: /^模块访问$/i })).not.toBeInTheDocument()
     expect(dialog).toHaveTextContent('需用户修改密码')
     await user.click(within(dialog).getByRole('button', { name: '关闭账号详情' }))
 
@@ -2107,8 +2090,7 @@ describe('PassAuth UI', () => {
 
     await openPermissionManagement(user)
     const dialog = await openAccountDetail(user, 'operator')
-    const moduleAccessRegion = within(dialog).getByRole('region', { name: /^模块访问$/i })
-    expect(within(moduleAccessRegion).getByRole('switch', { name: /Fapiao/i })).toBeChecked()
+    expect(within(getAccountRow('operator')).getByRole('checkbox', { name: /为 operator 收回 Fapiao/i })).toBeChecked()
     expect(dialog).toHaveTextContent('需用户修改密码')
     await user.click(within(dialog).getByRole('button', { name: /重置密码/i }))
     await user.type(within(dialog).getByLabelText(/新密码/i), 'new-permanent-password')
@@ -2130,7 +2112,7 @@ describe('PassAuth UI', () => {
       }),
     )
     await waitFor(() => expect(dialog).toHaveTextContent('可直接登录'))
-    expect(within(moduleAccessRegion).getByRole('switch', { name: /Fapiao/i })).toBeChecked()
+    expect(within(getAccountRow('operator')).getByRole('checkbox', { name: /为 operator 收回 Fapiao/i })).toBeChecked()
   })
 
   it('does not select an account row when Enter activates its nested password action', async () => {
@@ -2870,7 +2852,6 @@ describe('PassAuth UI', () => {
       ['components/ChangeOwnPasswordPanel.tsx', changeOwnPasswordPanelSource],
       ['routes/IdManager.tsx', idManagerSource],
       ['components/AccountTable.tsx', accountTableSource],
-      ['components/ModuleGrantPanel.tsx', moduleGrantPanelSource],
       ['routes/PermissionDebug.tsx', permissionDebugSource],
     ]
     const violations = platformControlSources.flatMap(([file, source]) =>
