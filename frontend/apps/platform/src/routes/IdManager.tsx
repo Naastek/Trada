@@ -171,6 +171,7 @@ function accountMatchesModule(account: AccountWithGrants, moduleFilter: ModuleFi
     return true
   }
 
+  if (account.isPlatformAdmin) return account.status === 'active'
   return account.grants.some((grant) => grant.moduleKey === moduleFilter && grant.enabled)
 }
 
@@ -1720,11 +1721,16 @@ function AccountDetailPanel({
                   <label className="grant-row">
                     <span>
                       {module.label}
-                      <span>模块访问</span>
+                      <span>{activeAccount.isPlatformAdmin
+                        ? activeAccount.status === 'active'
+                          ? '平台管理员免 App grant'
+                          : '账号已停用；启用后免 App grant'
+                        : '模块访问'}</span>
                     </span>
                     <input
                       aria-label={`${module.label} 模块访问`}
-                      checked={draftGrantValues[module.key]}
+                      checked={(activeAccount.status === 'active' && activeAccount.isPlatformAdmin) || draftGrantValues[module.key]}
+                      disabled={activeAccount.isPlatformAdmin}
                       role="switch"
                       type="checkbox"
                       onChange={(event) =>

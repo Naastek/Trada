@@ -25,6 +25,7 @@ function statusLabel(status: AccountWithGrants['status']) {
 }
 
 function isGranted(account: AccountWithGrants, moduleKey: ModuleKey) {
+  if (account.isPlatformAdmin) return account.status === 'active'
   return account.grants.find((grant) => grant.moduleKey === moduleKey)?.enabled ?? false
 }
 

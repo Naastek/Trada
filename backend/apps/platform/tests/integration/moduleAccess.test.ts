@@ -6,6 +6,8 @@ import { join } from 'node:path'
 import request from 'supertest'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
+import { MODULE_KEYS, type ModuleKey } from '@trada/shared/moduleAccess'
+
 import { hashPassword } from '../../server/auth/password'
 import { createApp, type CreateAppOptions } from '../../server/createApp'
 import { createRepository, type PlatformRepository } from '../../server/db/repository'
@@ -49,9 +51,10 @@ function disableAccount(accountId: string) {
   db.close()
 }
 
-function createProvisioningModuleAdminClient(): ModuleAdminClient {
+function createProvisioningModuleAdminClient(provisionedModules: ModuleKey[] = []): ModuleAdminClient {
   return {
     async provisionFormDeskProfile(authUserId, input) {
+      provisionedModules.push('formdesk')
       return {
         authUserId,
         id: `fd-${authUserId}`,
@@ -78,6 +81,7 @@ function createProvisioningModuleAdminClient(): ModuleAdminClient {
       throw new Error('unexpected formdesk customer permission update')
     },
     async provisionStokaProfile(authUserId, input) {
+      provisionedModules.push('stoka')
       return {
         profile: {
           authUserId,
@@ -110,6 +114,17 @@ function createProvisioningModuleAdminClient(): ModuleAdminClient {
     async setStokaRole() {
       throw new Error('unexpected stoka role update')
     },
+    async provisionSealProfile(authUserId, input) {
+      provisionedModules.push('seal')
+      return {
+        authUserId,
+        username: input.username,
+        displayName: input.displayName,
+        status: 'active',
+        createdAt: '2026-05-01T00:00:00.000Z',
+        updatedAt: '2026-05-01T00:00:00.000Z',
+      }
+    },
   }
 }
 
@@ -130,6 +145,32 @@ afterEach(async () => {
 })
 
 describe('PassAuth module grants', () => {
+  it('allows a platform admin to open every module without explicit grants', async () => {
+    const adminAccount = await createAccount('admin', { isPlatformAdmin: true })
+    const provisionedModules: ModuleKey[] = []
+    const admin = request.agent(createApp(repository, {
+      moduleAdminClient: createProvisioningModuleAdminClient(provisionedModules),
+    }))
+
+    await login(admin, 'admin')
+
+    expect(repository.listModuleGrants(adminAccount.id).every((grant) => !grant.enabled)).toBe(true)
+
+    for (const moduleKey of MODULE_KEYS) {
+      await admin.get(`/internal/passauth/module-access/${moduleKey}`).expect(200, {
+        access: {
+          accountId: adminAccount.id,
+          username: 'admin',
+          displayName: 'admin',
+          isPlatformAdmin: true,
+          moduleKey,
+        },
+      })
+    }
+
+    expect(provisionedModules).toEqual(['formdesk', 'stoka', 'seal'])
+  })
+
   it('allows a platform admin to grant FormDesk access', async () => {
     const adminAccount = await createAccount('admin', { isPlatformAdmin: true })
     const target = await createAccount('operator')
@@ -396,6 +437,40 @@ describe('PassAuth module grants', () => {
     await operator.get('/internal/passauth/module-access/formdesk').expect(401)
   })
 
+  it('does not let a disabled platform admin use the App grant bypass', async () => {
+    const account = await createAccount('admin', { isPlatformAdmin: true })
+    const app = createTestApp({ sessionCookieName: 'passauth_test' })
+    const admin = request.agent(app)
+
+    await login(admin, 'admin')
+    disableAccount(account.id)
+
+    await admin.get('/internal/passauth/module-access/expenses').expect(401, {
+      message: '请先登录 PassAuth',
+    })
+  })
+
+  it('does not provision module profiles while reading a disabled platform admin access status', async () => {
+    await createAccount('actor', { isPlatformAdmin: true })
+    const target = await createAccount('disabled-admin', {
+      isPlatformAdmin: true,
+      status: 'disabled',
+    })
+    for (const moduleKey of ['formdesk', 'stoka', 'seal'] as const) {
+      repository.setModuleGrant(target.id, moduleKey, true)
+    }
+    const provisionedModules: ModuleKey[] = []
+    const app = createApp(repository, {
+      moduleAdminClient: createProvisioningModuleAdminClient(provisionedModules),
+    })
+    const actor = request.agent(app)
+
+    await login(actor, 'actor')
+    await actor.get(`/api/passauth/accounts/${target.id}/module-access-status`).expect(200)
+
+    expect(provisionedModules).toEqual([])
+  })
+
   it.each([
     ['standard account', false],
     ['platform admin', true],
@@ -431,7 +506,7 @@ describe('PassAuth module grants', () => {
       mustChangePassword: true,
     }))
 
-    for (const moduleKey of ['formdesk', 'stoka', 'seal'] as const) {
+    for (const moduleKey of MODULE_KEYS) {
       await temporarySession
         .get(`/internal/passauth/module-access/${moduleKey}`)
         .expect(401, { message: '请先在 PassAuth 修改临时密码' })
@@ -538,7 +613,7 @@ describe('PassAuth module grants', () => {
   })
 
   it('does not apply a permission debug token across modules', async () => {
-    await createAccount('admin', { isPlatformAdmin: true })
+    const actor = await createAccount('admin', { isPlatformAdmin: true })
     const target = await createAccount('operator')
     const app = createTestApp({ sessionCookieName: 'passauth_test' })
     const admin = request.agent(app)
@@ -555,7 +630,15 @@ describe('PassAuth module grants', () => {
     await admin
       .get('/internal/passauth/module-access/formdesk')
       .set('Cookie', `passauth_debug_stoka=${debugCookie}`)
-      .expect(403)
+      .expect(200, {
+        access: {
+          accountId: actor.id,
+          username: actor.username,
+          displayName: actor.username,
+          isPlatformAdmin: true,
+          moduleKey: 'formdesk',
+        },
+      })
   })
 
   it('rejects non-admin permission debug launches', async () => {

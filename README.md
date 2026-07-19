@@ -93,7 +93,7 @@ npm run dev:expenses
 - 前端：http://127.0.0.1:5179
 - 后端：http://127.0.0.1:8794
 
-`frontend/apps/platform/static/` 保留线上 `/trada/` 应用切换器；它会检查 PassAuth 会话，已登录时展示 FormDesk、Stoka、Seal、Fapiao 和 PassAuth 入口，未登录时进入统一登录页。所有 App（包括 Fapiao）都通过 PassAuth `module_grants` 显式开通；新账号和新接入 App 默认不开通，由平台管理员逐账号勾选。Fapiao 不创建模块本地 profile 或业务角色。用户实际进入时仍需持有有效会话和对应 App grant；使用一次性重置密码登录时，PassAuth 必须先显示强制修改密码页面，并在修改完成、重新登录前阻止访问全部现有和未来 Trada 软件。PassAuth 登录、账号中心和模块授权管理分别位于 `frontend/apps/platform/src/` 与 `backend/apps/platform/server/`。
+`frontend/apps/platform/static/` 保留线上 `/trada/` 应用切换器；它会检查 PassAuth 会话，已登录时展示 FormDesk、Stoka、Seal、Fapiao 和 PassAuth 入口，未登录时进入统一登录页。普通账号的所有 App（包括 Fapiao）都通过 PassAuth `module_grants` 显式开通；新普通账号和新接入 App 默认不开通，由平台管理员逐账号勾选。平台管理员始终可访问全部 App，不受单个 App grant 开关影响。Fapiao 不创建模块本地 profile 或业务角色。普通用户实际进入时仍需持有有效会话和对应 App grant；使用一次性重置密码登录时，PassAuth 必须先显示强制修改密码页面，并在修改完成、重新登录前阻止访问全部现有和未来 Trada 软件。PassAuth 登录、账号中心和模块授权管理分别位于 `frontend/apps/platform/src/` 与 `backend/apps/platform/server/`。
 
 ## 常用命令
 

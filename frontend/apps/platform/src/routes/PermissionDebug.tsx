@@ -47,6 +47,7 @@ function accountTypeLabel(account: AccountWithGrants | CurrentAccount) {
 }
 
 function accountGrantEnabled(account: AccountWithGrants, moduleKey: ModuleKey) {
+  if (account.isPlatformAdmin) return account.status === 'active'
   return account.grants.some((grant) => grant.moduleKey === moduleKey && grant.enabled)
 }
 

@@ -60,6 +60,7 @@ function accountDisplayName(account: CurrentAccount) {
 }
 
 function moduleGrantEnabled(account: CurrentAccount, moduleKey: ModuleKey) {
+  if (account.isPlatformAdmin) return account.status === 'active'
   return account.grants.some((grant) => grant.moduleKey === moduleKey && grant.enabled)
 }
 

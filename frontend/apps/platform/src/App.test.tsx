@@ -970,6 +970,7 @@ describe('PassAuth UI', () => {
     expect(screen.getByRole('link', { name: /Stoka 计划/i })).toHaveAttribute('href', '/trada/stoka/')
     expect(screen.getByRole('link', { name: /PassAuth 账号/i })).toHaveAttribute('aria-current', 'page')
     expect(screen.getByLabelText('Fapiao 已开通')).toBeInTheDocument()
+    expect(screen.getByLabelText('Expenses 已开通')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /权限管理/i })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /权限调试/i })).toBeInTheDocument()
     expect(screen.queryByRole('table', { name: /^账号$/i })).not.toBeInTheDocument()
@@ -1554,6 +1555,23 @@ describe('PassAuth UI', () => {
       }),
     )
     expect(await screen.findByText(/模块访问开关已保存/i)).toBeInTheDocument()
+  })
+
+  it('shows every App as permanently enabled for a platform admin', async () => {
+    mockFetchForAdmin()
+    const user = userEvent.setup()
+
+    render(<App />)
+
+    await openPermissionManagement(user)
+    const dialog = await openAccountDetail(user, 'admin')
+
+    for (const label of ['FormDesk', 'Stoka', 'Seal', 'Fapiao', 'Expenses']) {
+      const moduleSwitch = within(dialog).getByRole('switch', { name: `${label} 模块访问` })
+      expect(moduleSwitch).toBeChecked()
+      expect(moduleSwitch).toBeDisabled()
+    }
+    expect(within(dialog).getAllByText('平台管理员免 App grant')).toHaveLength(5)
   })
 
   it('admin can revoke Fapiao access with the same App checkbox flow', async () => {

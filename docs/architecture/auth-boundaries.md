@@ -93,9 +93,9 @@ Fapiao 和 Expenses 不创建模块 profile 或业务角色；它们分别使用
 
 ## App 开通授权
 
-所有 App 都必须在 PassAuth `module_grants` 中逐账号显式开通。新账号的全部 App grant 默认关闭；新 App 加入授权键集合后，既有账号因不存在 enabled grant 也默认未开通，不能按账号 active 状态自动放行。平台管理员可在账号中心通过勾选开通或收回访问权限。
+普通账号的所有 App 都必须在 PassAuth `module_grants` 中逐账号显式开通。新普通账号的全部 App grant 默认关闭；新 App 加入授权键集合后，既有普通账号因不存在 enabled grant 也默认未开通，不能按账号 active 状态自动放行。平台管理员始终具有全部当前及未来 App 的共享入口访问权，不受单个 App grant 开关影响；账号停用、会话失效和临时密码强制修改门禁仍然生效。平台管理员可在账号中心为普通账号勾选开通或收回访问权限。
 
-Fapiao 仍属于不需要模块本地 profile 或业务角色的共享工具，但必须通过 PassAuth `/internal/passauth/module-access/fapiaorule` 同时校验有效会话和 enabled grant。禁用账号、失效会话、临时密码会话和未开通 grant 都必须被拒绝。账号中心应把“App 开通”和“需用户修改密码”分开展示。
+Fapiao 仍属于不需要模块本地 profile 或业务角色的共享工具，必须通过 PassAuth `/internal/passauth/module-access/fapiaorule` 校验有效会话；普通账号还必须具有 enabled grant，平台管理员免 App grant。禁用账号、失效会话和临时密码会话始终必须被拒绝；普通账号未开通 grant 也必须被拒绝。账号中心应把“App 开通”和“需用户修改密码”分开展示。
 
 ## 模块进入条件
 
@@ -103,7 +103,7 @@ Fapiao 仍属于不需要模块本地 profile 或业务角色的共享工具，�
 
 - 共享账号必须是 `active`。
 - `mustChangePassword` 必须为 `false`；临时密码会话只能查询当前会话、修改本人密码或退出，不能进入任何 App。
-- PassAuth 对应模块 grant 必须 enabled。
+- 普通账号的 PassAuth 对应模块 grant 必须 enabled；平台管理员免 App grant，但仍需满足账号、会话、密码门禁和模块本地 profile 条件。
 - 对需要本地 profile 的模块，profile 必须存在并关联同一个 `auth_user_id`；Fapiao 无本地 profile，豁免此项。
 - 对需要本地 profile 的模块，profile 必须满足本模块状态要求，例如 Stoka 本地账号必须是 `active`。
 - 进入模块后的业务能力仍由模块本地权限决定，例如 FormDesk 客户权限和 Stoka 角色权限。

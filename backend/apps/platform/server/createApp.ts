@@ -1024,7 +1024,7 @@ async function formDeskAccessStatus(
   actor: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
 ) {
   let currentAccount = account
-  let grantEnabled = repository.getModuleGrant(account.id, 'formdesk').enabled
+  let grantEnabled = (account.status === 'active' && account.isPlatformAdmin) || repository.getModuleGrant(account.id, 'formdesk').enabled
 
   if (!moduleAdminClient) {
     return moduleAccessStatus({
@@ -1037,7 +1037,7 @@ async function formDeskAccessStatus(
     })
   }
 
-  if (grantEnabled && moduleAdminClient.provisionFormDeskProfile) {
+  if (account.status === 'active' && grantEnabled && moduleAdminClient.provisionFormDeskProfile) {
     const provisionResult = await modulePermissionResult(() =>
       provisionModuleProfileForRead(repository, moduleAdminClient, 'formdesk', account.id, actor),
     )
@@ -1053,7 +1053,7 @@ async function formDeskAccessStatus(
       })
     }
     currentAccount = provisionResult.data
-    grantEnabled = repository.getModuleGrant(currentAccount.id, 'formdesk').enabled
+    grantEnabled = (currentAccount.status === 'active' && currentAccount.isPlatformAdmin) || repository.getModuleGrant(currentAccount.id, 'formdesk').enabled
   }
 
   const result = await modulePermissionResult(() =>
@@ -1091,7 +1091,7 @@ async function stokaAccessStatus(
   actor: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
 ) {
   let currentAccount = account
-  let grantEnabled = repository.getModuleGrant(account.id, 'stoka').enabled
+  let grantEnabled = (account.status === 'active' && account.isPlatformAdmin) || repository.getModuleGrant(account.id, 'stoka').enabled
 
   if (!moduleAdminClient) {
     return moduleAccessStatus({
@@ -1104,7 +1104,7 @@ async function stokaAccessStatus(
     })
   }
 
-  if (grantEnabled && moduleAdminClient.provisionStokaProfile) {
+  if (account.status === 'active' && grantEnabled && moduleAdminClient.provisionStokaProfile) {
     const provisionResult = await modulePermissionResult(() =>
       provisionModuleProfileForRead(repository, moduleAdminClient, 'stoka', account.id, actor),
     )
@@ -1120,7 +1120,7 @@ async function stokaAccessStatus(
       })
     }
     currentAccount = provisionResult.data
-    grantEnabled = repository.getModuleGrant(currentAccount.id, 'stoka').enabled
+    grantEnabled = (currentAccount.status === 'active' && currentAccount.isPlatformAdmin) || repository.getModuleGrant(currentAccount.id, 'stoka').enabled
   }
 
   const result = await modulePermissionResult(() =>
@@ -1158,7 +1158,7 @@ async function sealAccessStatus(
   actor: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
 ) {
   let currentAccount = account
-  let grantEnabled = repository.getModuleGrant(account.id, 'seal').enabled
+  let grantEnabled = (account.status === 'active' && account.isPlatformAdmin) || repository.getModuleGrant(account.id, 'seal').enabled
 
   if (!moduleAdminClient) {
     return moduleAccessStatus({
@@ -1171,7 +1171,7 @@ async function sealAccessStatus(
     })
   }
 
-  if (grantEnabled && moduleAdminClient.provisionSealProfile) {
+  if (account.status === 'active' && grantEnabled && moduleAdminClient.provisionSealProfile) {
     const provisionResult = await modulePermissionResult(() =>
       provisionModuleProfileForRead(repository, moduleAdminClient, 'seal', account.id, actor),
     )
@@ -1187,7 +1187,7 @@ async function sealAccessStatus(
       })
     }
     currentAccount = provisionResult.data
-    grantEnabled = repository.getModuleGrant(currentAccount.id, 'seal').enabled
+    grantEnabled = (currentAccount.status === 'active' && currentAccount.isPlatformAdmin) || repository.getModuleGrant(currentAccount.id, 'seal').enabled
   }
 
   const result = await modulePermissionResult(() =>
@@ -1228,7 +1228,7 @@ function moduleAccessStatusForModule(
   actor: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
 ) {
   if (moduleKey === 'fapiaorule' || moduleKey === 'expenses') {
-    const grantEnabled = repository.getModuleGrant(account.id, moduleKey).enabled
+    const grantEnabled = (account.status === 'active' && account.isPlatformAdmin) || repository.getModuleGrant(account.id, moduleKey).enabled
     return moduleAccessStatus({
       accountStatus: account.status,
       moduleKey,
@@ -2369,7 +2369,7 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
     response.json({ grant })
   })
 
-  app.get('/internal/passauth/module-access/:moduleKey', (request, response) => {
+  app.get('/internal/passauth/module-access/:moduleKey', async (request, response) => {
     const moduleKey = moduleKeyFromParam(request.params.moduleKey)
     const account = requireAccount(request as AuthenticatedRequest)
     const debugToken = parseCookies(request.headers.cookie)[permissionDebugCookieName(moduleKey)] ?? ''
@@ -2392,8 +2392,12 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
 
       const targetGrant = repository.getModuleGrant(targetAccount.id, moduleKey)
 
-      if (!targetGrant.enabled) {
+      if (!targetAccount.isPlatformAdmin && !targetGrant.enabled) {
         throw new HttpError(403, '目标账号模块访问未启用')
+      }
+
+      if (targetAccount.isPlatformAdmin && !targetGrant.enabled) {
+        await ensureModuleProfile(moduleKey, moduleAdminClient, targetAccount, account)
       }
 
       response.json({
@@ -2417,8 +2421,12 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
 
     const grant = repository.getModuleGrant(account.id, moduleKey)
 
-    if (!grant.enabled) {
+    if (!account.isPlatformAdmin && !grant.enabled) {
       throw new HttpError(403, '模块访问未启用')
+    }
+
+    if (account.isPlatformAdmin && !grant.enabled) {
+      await ensureModuleProfile(moduleKey, moduleAdminClient, account, account)
     }
 
     response.json({
