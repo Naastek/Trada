@@ -120,7 +120,7 @@ describe('FormDesk internal platform admin routes', () => {
         username: 'johnson',
         password: 'bad-password',
         status: 'disabled',
-        role: 'guest',
+        role: 'admin',
         name: '不应写入姓名',
         displayName: 'Johnson',
         phone: '13900000001',
@@ -388,7 +388,7 @@ describe('FormDesk internal platform admin routes', () => {
 
   it('treats platform administrator markers as account-center metadata, not locked FormDesk permissions', async () => {
     linkAuthUser('jessie', 'auth-user-jessie')
-    setLocalRole('jessie', 'guest')
+    setLocalRole('jessie', 'user')
     const customerIds = repository.listRecords('customers').map((customer) => customer.id)
     const initialCustomerIds = customerIds.slice(-1)
     const attemptedCustomerIds = customerIds.filter((customerId) => !initialCustomerIds.includes(customerId)).slice(0, 1)
@@ -402,11 +402,11 @@ describe('FormDesk internal platform admin routes', () => {
       .expect(200)
 
     expect(response.body.profile.modulePermissions).toMatchObject({
-      role: 'guest',
+      role: 'user',
       locked: false,
       overrides: { allow: [], deny: [] },
     })
-    expect(response.body.profile.modulePermissions.effectivePermissionKeys).not.toContain(
+    expect(response.body.profile.modulePermissions.effectivePermissionKeys).toContain(
       'formdesk.masterData.products.write',
     )
 
@@ -453,11 +453,11 @@ describe('FormDesk internal platform admin routes', () => {
     expect(unlocked.body.profile.modulePermissions.overrides).toEqual({ allow: [], deny: ['formdesk.page.draft'] })
   })
 
-  it('allows PassAuth to update a FormDesk role and writes a permission audit log', async () => {
+  it('rejects the retired guest role without changing the FormDesk profile', async () => {
     linkAuthUser('jessie', 'auth-user-jessie')
     const app = createApp(repository, { internalPlatformToken: 'internal-secret' })
 
-    const response = await request(app)
+    await request(app)
       .put('/internal/platform/users/auth-user-jessie/role')
       .set('X-Trada-Internal-Token', 'internal-secret')
       .send({
@@ -466,27 +466,10 @@ describe('FormDesk internal platform admin routes', () => {
         actorUsername: 'admin',
         actorDisplayName: '平台管理员',
       })
-      .expect(200)
+      .expect(400)
 
-    expect(response.body.profile).toMatchObject({
-      authUserId: 'auth-user-jessie',
-      role: 'guest',
-    })
-    expect(response.body.profile.modulePermissions).toMatchObject({
-      role: 'guest',
-      locked: false,
-    })
-    expect(response.body.profile.modulePermissions.effectivePermissionKeys).not.toContain('formdesk.document.exportPdf')
-    expect(repository.getUserByAuthUserId('auth-user-jessie')?.role).toBe('guest')
-    expect(permissionAuditLogs()).toEqual([
-      expect.objectContaining({
-        actionType: 'platform_role_update',
-        actorAuthUserId: 'auth-user-admin',
-        targetAuthUserId: 'auth-user-jessie',
-        oldValue: { role: 'user' },
-        newValue: { role: 'guest' },
-      }),
-    ])
+    expect(repository.getUserByAuthUserId('auth-user-jessie')?.role).toBe('user')
+    expect(permissionAuditLogs()).toEqual([])
   })
 
   it('keeps permission overrides intact across idempotent schema initialization', async () => {

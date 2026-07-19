@@ -15,8 +15,6 @@ import type { DraftFormValues } from '../shared/types'
 let tempDir = ''
 let repository: Repository
 const adminUsername = 'junyu'
-const guestUsername = 'guest'
-const guestPassword = initialPasswordFor(guestUsername)
 
 function initialPasswordFor(username: string): string {
   return `TestOnly-${username}-InitialPassword!`
@@ -1763,13 +1761,11 @@ describe('createApp', () => {
     )
   })
 
-  it('keeps different users logged in, limits normal accounts to one session, and lets guest share sessions', async () => {
+  it('keeps different users logged in while limiting each account to one session', async () => {
     const app = createApp(repository, { sessionCookieName: 'test_session' })
     const firstAdminDevice = request.agent(app)
     const secondAdminDevice = request.agent(app)
     const jessieDevice = request.agent(app)
-    const firstGuestDevice = request.agent(app)
-    const secondGuestDevice = request.agent(app)
 
     await firstAdminDevice
       .post('/api/auth/login')
@@ -1792,17 +1788,6 @@ describe('createApp', () => {
     await secondAdminDevice.get('/api/bootstrap').expect(200)
     await jessieDevice.get('/api/bootstrap').expect(200)
 
-    await firstGuestDevice
-      .post('/api/auth/login')
-      .send({ username: guestUsername, password: guestPassword })
-      .expect(200)
-    await secondGuestDevice
-      .post('/api/auth/login')
-      .send({ username: guestUsername, password: guestPassword })
-      .expect(200)
-
-    await firstGuestDevice.get('/api/bootstrap').expect(200)
-    await secondGuestDevice.get('/api/bootstrap').expect(200)
   })
 
   it('uses explicit local roles without exposing account simulation', async () => {
@@ -1846,59 +1831,6 @@ describe('createApp', () => {
     expect(restoredBootstrap.body.simulatedUser).toBeUndefined()
   })
 
-  it('serves guest-only demo data and blocks guest mutations and exports', async () => {
-    const app = createApp(repository, { sessionCookieName: 'test_session' })
-    const guest = request.agent(app)
-
-    await request(app).post('/api/auth/login').send({
-      username: 'admin',
-      password: initialPasswordFor('admin'),
-    }).expect(401)
-    await guest.post('/api/auth/login').send({ username: guestUsername, password: guestPassword }).expect(200)
-
-    const bootstrap = await guest.get('/api/bootstrap').expect(200)
-
-    expect(bootstrap.body.currentUser).toEqual(
-      expect.objectContaining({ username: guestUsername, role: 'guest', name: '游客' }),
-    )
-    expect(bootstrap.body.masterData.customers).toEqual([
-      expect.objectContaining({ id: 'guest-customer-demo', name: '示例客户有限公司' }),
-    ])
-    expect(bootstrap.body.masterData.customers).not.toContainEqual(
-      expect.objectContaining({ id: 'customer-tastient' }),
-    )
-    expect(bootstrap.body.masterData.contracts).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ id: 'guest-contract-upstream-demo', contractNumber: 'DEMO-UP-2026-001' }),
-        expect.objectContaining({ id: 'guest-contract-downstream-demo', contractNumber: 'DEMO-DOWN-2026-001' }),
-      ]),
-    )
-    expect(bootstrap.body.masterData.contracts).not.toContainEqual(
-      expect.objectContaining({ contractNumber: 'TST-2026-001' }),
-    )
-    expect(bootstrap.body.masterData.warehouses).toEqual([
-      expect.objectContaining({ id: 'guest-warehouse-demo', destinationName: '示例城市' }),
-    ])
-    expect(bootstrap.body.signingPresets).toEqual([
-      expect.objectContaining({ id: 'guest-signing-stamp-demo', kind: 'stamp', name: '示例业务章' }),
-    ])
-
-    await guest.post('/api/master-data/customers').send({ name: '游客新增客户', shortName: '游客' }).expect(403)
-    await guest.put('/api/master-data/customers/guest-customer-demo').send({
-      name: '游客修改客户',
-      shortName: '游客',
-    }).expect(403)
-    await guest.delete('/api/master-data/customers/guest-customer-demo').expect(403)
-    await guest.post('/api/signing-presets').send({
-      kind: 'stamp',
-      name: '游客图章',
-      imageData: 'data:image/svg+xml,%3Csvg%3E%3C/svg%3E',
-    }).expect(403)
-    await guest.post('/api/document-export/pdf/pickup').send({
-      draft: buildExportDraft(),
-      signatureLayers: { pickup: [], delivery: [] },
-    }).expect(403)
-  })
 
   it('stores shared signing presets for stamps', async () => {
     const app = createApp(repository, { sessionCookieName: 'test_session' })

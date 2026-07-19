@@ -13,7 +13,7 @@ const designBootstrap: BootstrapPayload = {
   currentUser: {
     id: 'DESIGN-FORMDESK-USER',
     username: 'design.formdesk',
-    role: 'guest',
+    role: 'user',
     roleLabel: 'Design Mode',
     name: '设计模式制单员',
     phone: '13800000000',

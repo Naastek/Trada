@@ -80,7 +80,7 @@ function profileProvisionValue(payload: Record<string, unknown>) {
 }
 
 function roleValue(value: unknown): UserRole {
-  if (value === 'admin' || value === 'user' || value === 'guest') {
+  if (value === 'admin' || value === 'user') {
     return value
   }
 
@@ -90,10 +90,6 @@ function roleValue(value: unknown): UserRole {
 function roleLabel(role: UserRole): string {
   if (role === 'admin') {
     return '管理员'
-  }
-
-  if (role === 'guest') {
-    return '访客'
   }
 
   return '普通用户'

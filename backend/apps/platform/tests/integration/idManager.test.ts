@@ -1154,7 +1154,7 @@ describe('PassAuth account administration API', () => {
         },
         setFormDeskRole: async (authUserId: string, input: unknown) => {
           calls.push({ authUserId, input, operation: 'formdesk.role' })
-          return { profile: { authUserId, role: 'guest' }, pagePermissions }
+          return { profile: { authUserId, role: 'admin' }, pagePermissions }
         },
         setFormDeskPagePermissions: async (authUserId: string, input: unknown) => {
           calls.push({ authUserId, input, operation: 'formdesk.page-permissions' })
@@ -1205,7 +1205,7 @@ describe('PassAuth account administration API', () => {
       },
       {
         path: `/api/passauth/accounts/${targetAdmin.id}/business-permissions/formdesk/role`,
-        body: { role: 'guest', confirmation: 'admin-target' },
+        body: { role: 'admin', confirmation: 'admin-target' },
       },
       {
         path: `/api/passauth/accounts/${targetAdmin.id}/business-permissions/formdesk/page-permissions`,
@@ -1975,11 +1975,11 @@ describe('PassAuth account administration API', () => {
               id: 'fd-operator',
               username: 'operator',
               displayName: 'Operator',
-              role: 'guest',
+              role: 'admin',
               customerIds: [],
               updatedAt: '2026-05-01T00:00:00.000Z',
             },
-            pagePermissions: { ...pagePermissions, role: 'guest', roleLabel: '访客' },
+            pagePermissions: { ...pagePermissions, role: 'admin', roleLabel: '管理员' },
           }
         },
         setFormDeskPagePermissions: async (authUserId: string, input: unknown) => {
@@ -2031,6 +2031,10 @@ describe('PassAuth account administration API', () => {
     await admin
       .put(`/api/passauth/accounts/${operator.id}/business-permissions/formdesk/role`)
       .send({ role: 'guest', confirmation: 'operator' })
+      .expect(400)
+    await admin
+      .put(`/api/passauth/accounts/${operator.id}/business-permissions/formdesk/role`)
+      .send({ role: 'admin', confirmation: 'operator' })
       .expect(200)
     await admin
       .put(`/api/passauth/accounts/${operator.id}/business-permissions/formdesk/page-permissions`)
@@ -2063,7 +2067,7 @@ describe('PassAuth account administration API', () => {
         moduleKey: 'formdesk',
         operation: 'role',
         authUserId: operator.id,
-        input: { ...actor, role: 'guest', targetIsPlatformAdmin: false },
+        input: { ...actor, role: 'admin', targetIsPlatformAdmin: false },
       },
       {
         moduleKey: 'formdesk',

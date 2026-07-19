@@ -72,7 +72,6 @@ const STOKA_ROLE_OPTIONS: Array<{ value: StokaRole; label: string }> = [
 const FORMDESK_ROLE_OPTIONS: Array<{ value: FormDeskRole; label: string; description: string }> = [
   { value: 'admin', label: '管理员', description: '可管理制单台资料、客户权限和单据流程' },
   { value: 'user', label: '制单员', description: '按客户权限处理制单、资料和导出' },
-  { value: 'guest', label: '访客', description: '只保留受限查看能力' },
 ]
 
 const SEAL_ROLE_OPTIONS: Array<{ value: string; label: string; description: string }> = [

@@ -181,14 +181,10 @@ function hashPassword(password: string): string {
 
 const DEFAULT_ADMIN_USER_ID = 'user-admin'
 const DEFAULT_ADMIN_USERNAME = 'junyu'
-const DEFAULT_GUEST_USER_ID = 'user-guest'
-const DEFAULT_GUEST_USERNAME = 'guest'
 // Migration-only values: never use these predictable passwords for new accounts or resets.
 const LEGACY_SHARED_INITIAL_PASSWORDS = ['admin123'] as const
-const LEGACY_GUEST_INITIAL_PASSWORD = 'hwscguest111'
 const LEGACY_SEED_USERNAME_BY_USER_ID = new Map([
   [DEFAULT_ADMIN_USER_ID, DEFAULT_ADMIN_USERNAME],
-  [DEFAULT_GUEST_USER_ID, DEFAULT_GUEST_USERNAME],
   ['user-jessie', 'jessie'],
   ['user-lizizhao', 'lizizhao'],
 ])
@@ -199,7 +195,6 @@ const CONTRACTS_MISSING_CUSTOMER_ID_METADATA_KEY = 'contracts_missing_customer_i
 function legacyInitialPasswordsForUsername(username: string): string[] {
   return [
     `hwsc${username}123321@#`,
-    ...(username === DEFAULT_GUEST_USERNAME ? [LEGACY_GUEST_INITIAL_PASSWORD] : []),
     ...LEGACY_SHARED_INITIAL_PASSWORDS,
   ]
 }
@@ -261,88 +256,6 @@ function createDefaultSigningImage(kind: SigningPresetKind): string {
       <text x="110" y="138" text-anchor="middle" fill="#c03232" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="18">FORMDESK</text>
     </svg>
   `)
-}
-
-function cloneGuestDemoMasterData(): MasterDataSet {
-  return {
-    customers: [
-      {
-        id: 'guest-customer-demo',
-        name: '示例客户有限公司',
-        shortName: '示例客户',
-        pickupServiceCompanyId: 'guest-service-demo',
-        deliveryServiceCompanyId: 'guest-service-demo',
-      },
-    ],
-    upstreamCompanies: [
-      { id: 'guest-upstream-demo', name: '示例上游食品有限公司', shortName: '示例上游' },
-    ],
-    serviceCompanies: [
-      { id: 'guest-service-demo', name: '示例供应链服务有限公司', shortName: '示例服务' },
-    ],
-    products: [
-      {
-        id: 'guest-product-demo',
-        officialName: '示例冷冻牛肉粒',
-        aliasName: '示例牛肉粒',
-        specification: '10kg/箱',
-        unit: '箱',
-      },
-    ],
-    contracts: [
-      {
-        id: 'guest-contract-upstream-demo',
-        customerId: 'guest-customer-demo',
-        contractNumber: 'DEMO-UP-2026-001',
-        contractType: 'upstream',
-        addedDate: '2026-04-29',
-        description: '示例采购合同',
-      },
-      {
-        id: 'guest-contract-downstream-demo',
-        customerId: 'guest-customer-demo',
-        contractNumber: 'DEMO-DOWN-2026-001',
-        contractType: 'downstream',
-        addedDate: '2026-04-29',
-        description: '示例销售合同',
-      },
-    ],
-    warehouses: [
-      {
-        id: 'guest-warehouse-demo',
-        customerId: 'guest-customer-demo',
-        destinationName: '示例城市',
-        warehouseName: '示例冷链仓',
-        receiverName: '示例收货人',
-        receiverPhone: '13800000000',
-        receiverAddress: '示例省示例市示例区演示路 1 号',
-      },
-    ],
-  }
-}
-
-function createGuestDemoSigningPresets(): SigningPresetRecord[] {
-  return [
-    {
-      id: 'guest-signing-stamp-demo',
-      kind: 'stamp',
-      name: '示例业务章',
-      imageData: svgDataUrl(`
-        <svg xmlns="http://www.w3.org/2000/svg" width="220" height="220" viewBox="0 0 220 220">
-          <circle cx="110" cy="110" r="96" fill="none" stroke="#c03232" stroke-width="9"/>
-          <circle cx="110" cy="110" r="54" fill="none" stroke="#c03232" stroke-width="4"/>
-          <text x="110" y="104" text-anchor="middle" fill="#c03232" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="28" font-weight="700">示例业务章</text>
-          <text x="110" y="138" text-anchor="middle" fill="#c03232" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="18">DEMO</text>
-        </svg>
-      `),
-      serviceCompanyId: 'guest-service-demo',
-      isDefault: true,
-      defaultLayers: {
-        pickup: { x: 742, y: 10, width: 132, height: 132, rotation: -6 },
-        delivery: { x: 742, y: 618, width: 132, height: 132, rotation: -6 },
-      },
-    },
-  ]
 }
 
 function imageAssetDataUrl(
@@ -893,7 +806,6 @@ function seedDefaults(db: DatabaseSync, initialPasswordForUsername: InitialPassw
   }
 
   const defaultAdmin = ensureUser(DEFAULT_ADMIN_USER_ID, DEFAULT_ADMIN_USERNAME, 'admin', '管理员', '')
-  ensureUser(DEFAULT_GUEST_USER_ID, DEFAULT_GUEST_USERNAME, 'guest', '游客', '')
   const tastientCustomer = ensureCustomer(
     'customer-tastient',
     '塔斯汀餐饮管理有限公司',
@@ -1122,7 +1034,7 @@ function mapUser(row: {
   return {
     id: row.id,
     username: row.username,
-    role: row.role === 'admin' || row.role === 'guest' ? row.role : 'user',
+    role: row.role === 'admin' ? 'admin' : 'user',
     name: row.name,
     phone: row.phone,
     signatureImage: row.signatureImage ?? '',
@@ -1221,10 +1133,6 @@ function validateUserRole(value: string | undefined): UserRole {
 
   if (value === 'admin') {
     return 'admin'
-  }
-
-  if (value === 'guest') {
-    return 'guest'
   }
 
   throw new HttpError(400, '账号角色不支持')
@@ -1469,16 +1377,6 @@ export function createRepository({
     return new Set(user.customerIds ?? [])
   }
 
-  function isGuestUserRecord(user?: UserRecord): boolean {
-    return user?.role === 'guest'
-  }
-
-  function assertMutableUser(user?: UserRecord) {
-    if (isGuestUserRecord(user)) {
-      throw new HttpError(403, '游客账号仅可浏览演示数据')
-    }
-  }
-
   function assertCustomerAccess(user: UserRecord | undefined, customerId: string) {
     const allowedCustomerIds = customerFilterForUser(user)
 
@@ -1527,10 +1425,6 @@ export function createRepository({
   }
 
   function filterMasterDataForUser(masterData: MasterDataSet, user?: UserRecord): MasterDataSet {
-    if (isGuestUserRecord(user)) {
-      return cloneGuestDemoMasterData()
-    }
-
     const allowedCustomerIds = customerFilterForUser(user)
 
     if (!allowedCustomerIds) {
@@ -1569,7 +1463,8 @@ export function createRepository({
            signature_image as signatureImage,
            created_at as createdAt,
            updated_at as updatedAt
-         from users where id = ?`,
+         from users
+         where id = ? and role in ('admin', 'user')`,
       )
       .get(id) as
       | {
@@ -1600,7 +1495,8 @@ export function createRepository({
            signature_image as signatureImage,
            created_at as createdAt,
            updated_at as updatedAt
-         from users where username = ?`,
+         from users
+         where username = ? and role in ('admin', 'user')`,
       )
       .get(normalizedUsername) as
       | {
@@ -1636,7 +1532,8 @@ export function createRepository({
            signature_image as signatureImage,
            created_at as createdAt,
            updated_at as updatedAt
-         from users where auth_user_id = ?`,
+         from users
+         where auth_user_id = ? and role in ('admin', 'user')`,
       )
       .get(normalizedAuthUserId) as
       | {
@@ -1907,6 +1804,20 @@ export function createRepository({
 
     if (!normalizedAuthUserId) {
       throw new HttpError(400, 'authUserId 必须是非空字符串')
+    }
+
+    const retiredProfile = db
+      .prepare(
+        `select id
+         from users
+         where (auth_user_id = ? or username = ?)
+           and role not in ('admin', 'user')
+         limit 1`,
+      )
+      .get(normalizedAuthUserId, username)
+
+    if (retiredProfile) {
+      throw new HttpError(409, 'FormDesk 游客角色已停用，请先删除旧 profile')
     }
 
     const existingByAuthUserId = getUserByAuthUserId(normalizedAuthUserId)
@@ -2243,10 +2154,6 @@ export function createRepository({
   }
 
   function listSigningPresets(user?: UserRecord): SigningPresetRecord[] {
-    if (isGuestUserRecord(user)) {
-      return createGuestDemoSigningPresets()
-    }
-
     const isScopedUser = Boolean(user)
     const serviceCompanyAccess = serviceCompanyAccessForUser(user)
     const query = `select
@@ -2528,7 +2435,7 @@ export function createRepository({
              created_at as createdAt,
              updated_at as updatedAt
            from users
-           where username = ?`,
+           where username = ? and role in ('admin', 'user')`,
         )
         .get(normalizedUsername) as
         | {
@@ -2565,15 +2472,13 @@ export function createRepository({
       const createdAt = nowIso()
       const expiresAt = new Date(Date.now() + 1000 * 60 * 60 * 24 * 30).toISOString()
 
-      if (user.role !== 'guest') {
-        db.prepare(
-          `update user_sessions
-           set revoked_at = ?
-           where user_id = ?
-             and revoked_at is null
-             and expires_at > ?`,
-        ).run(createdAt, userId, createdAt)
-      }
+      db.prepare(
+        `update user_sessions
+         set revoked_at = ?
+         where user_id = ?
+           and revoked_at is null
+           and expires_at > ?`,
+      ).run(createdAt, userId, createdAt)
 
       db.prepare(
         `insert into user_sessions(id, user_id, session_token_hash, created_at, expires_at)
@@ -2608,7 +2513,8 @@ export function createRepository({
            join users on users.id = user_sessions.user_id
            where user_sessions.session_token_hash = ?
              and user_sessions.revoked_at is null
-             and user_sessions.expires_at > ?`,
+             and user_sessions.expires_at > ?
+             and users.role in ('admin', 'user')`,
         )
         .get(hashToken(token), nowIso()) as
         | {
@@ -2638,7 +2544,9 @@ export function createRepository({
                signature_image as signatureImage,
                created_at as createdAt,
                updated_at as updatedAt
-             from users order by username asc`,
+             from users
+             where role in ('admin', 'user')
+             order by username asc`,
           )
           .all() as Array<{
           id: string
@@ -2886,7 +2794,6 @@ export function createRepository({
     setCustomerAssignedUsers,
     createRecord(resource, payload, user) {
       assertResource(resource)
-      assertMutableUser(user)
       const id = createId(tableForResource(resource).replace('_', '-'))
 
       if (resource === 'customers') {
@@ -3005,7 +2912,6 @@ export function createRepository({
     },
     updateRecord(resource, id, payload, user) {
       assertResource(resource)
-      assertMutableUser(user)
       assertExistingRecordAccess(resource, id, user)
 
       if (resource === 'customers') {
@@ -3115,7 +3021,6 @@ export function createRepository({
     },
     deleteRecord(resource, id, user) {
       assertResource(resource)
-      assertMutableUser(user)
       assertExistingRecordAccess(resource, id, user)
       const deleted = db.prepare(`delete from ${tableForResource(resource)} where id = ?`).run(id)
 
@@ -3125,7 +3030,6 @@ export function createRepository({
     },
     listSigningPresets,
     createSigningPreset(input, user) {
-      assertMutableUser(user)
       const kind = validateSigningPresetKind(input.kind)
       assertSigningPresetMutationAccess(null, kind, user)
       const name = validateName(input.name, '签章素材名称不能为空')
@@ -3167,7 +3071,6 @@ export function createRepository({
       return created
     },
     updateSigningPreset(id, input, user) {
-      assertMutableUser(user)
       const existing = getSigningPreset(id)
 
       if (!existing) {
@@ -3212,7 +3115,6 @@ export function createRepository({
       return updated
     },
     deleteSigningPreset(id, user) {
-      assertMutableUser(user)
       const existing = getSigningPreset(id)
 
       if (!existing) {

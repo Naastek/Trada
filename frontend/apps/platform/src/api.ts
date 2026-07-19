@@ -39,7 +39,7 @@ export interface FormDeskPermissionProfile {
   updatedAt: string
 }
 
-export type FormDeskRole = 'admin' | 'user' | 'guest'
+export type FormDeskRole = 'admin' | 'user'
 export type StokaRole = 'admin' | 'planner' | 'sales_assistant' | 'key_account' | 'upstream_china' | 'upstream_singapore' | 'dashboard_viewer'
 export type StokaLocalStatus = 'active' | 'inactive'
 

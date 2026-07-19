@@ -42,7 +42,7 @@ export type AppCustomerScopeStateDto = {
   locked: boolean
 }
 
-export type FormDeskRoleDto = 'admin' | 'user' | 'guest'
+export type FormDeskRoleDto = 'admin' | 'user'
 
 export type StokaRoleDto =
   | 'admin'

@@ -423,7 +423,7 @@ function stokaStatusField(payload: Record<string, unknown>, key: string): StokaL
 function formDeskRoleField(payload: Record<string, unknown>, key: string): FormDeskRole {
   const value = payload[key]
 
-  if (value === 'admin' || value === 'user' || value === 'guest') {
+  if (value === 'admin' || value === 'user') {
     return value
   }
 

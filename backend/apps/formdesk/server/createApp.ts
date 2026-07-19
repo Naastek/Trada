@@ -119,13 +119,7 @@ function effectiveUser(request: AuthenticatedRequest): UserRecord {
 }
 
 function requireMutableEffectiveUser(request: AuthenticatedRequest): UserRecord {
-  const user = effectiveUser(request)
-
-  if (user.role === 'guest') {
-    throw new HttpError(403, '游客账号仅可浏览演示数据')
-  }
-
-  return user
+  return effectiveUser(request)
 }
 
 function withModulePermissions(

@@ -556,6 +556,7 @@ test('purges FormDesk local profile records while preserving business customers 
       assert.equal(scalar(db, "select count(*) as value from customers where id = 'customer-1' and created_by_user_id = ''"), 1)
       assert.equal(scalar(db, "select count(*) as value from users where id = 'form-user-keep'"), 1)
       assert.equal(scalar(db, "select count(*) as value from users where id like 'deleted-user-%'"), 1)
+      assert.equal(scalar(db, "select count(*) as value from users where id like 'deleted-user-%' and role = 'deleted'"), 1)
     } finally {
       db.close()
     }

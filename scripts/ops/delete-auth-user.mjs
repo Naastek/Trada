@@ -232,7 +232,7 @@ export function purgeFormdeskSqlite({ sqlitePath, authUserId, apply = false }) {
         db.prepare(
           `insert into users (
             id, username, role, name, auth_user_id, password_hash, created_at, updated_at
-          ) values (?, ?, 'guest', '已删除账号', null, '', datetime('now'), datetime('now'))
+          ) values (?, ?, 'deleted', '已删除账号', null, '', datetime('now'), datetime('now'))
           on conflict(id) do nothing`,
         ).run(deletedUserId, deletedUserId)
       }

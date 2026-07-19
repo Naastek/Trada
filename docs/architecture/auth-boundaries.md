@@ -42,6 +42,7 @@ FormDesk、Stoka 和 Seal 都可以在本地业务库中保存 `auth_user_id` �
 FormDesk 本地 profile 可以保存：
 
 - 姓名或展示名
+- FormDesk 本地角色，仅允许 `admin` 或 `user`；不提供游客/guest 角色
 - 电话
 - 签章图片
 - FormDesk 客户权限

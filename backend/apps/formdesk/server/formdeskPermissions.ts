@@ -48,33 +48,9 @@ const userPermissionKeys = allPermissionKeys.filter(
   (key) => key !== 'formdesk.customerAssignments.manage',
 )
 
-const guestPermissionKeys: FormDeskPermissionKey[] = [
-  'formdesk.page.draft',
-  'formdesk.page.customers',
-  'formdesk.page.serviceCompanies',
-  'formdesk.page.upstreamCompanies',
-  'formdesk.page.products',
-  'formdesk.page.contracts',
-  'formdesk.page.warehouses',
-  'formdesk.page.signingPresets',
-  'formdesk.page.settings',
-  'formdesk.page.accounts',
-  'formdesk.document.resolve',
-  'formdesk.masterData.customers.read',
-  'formdesk.masterData.serviceCompanies.read',
-  'formdesk.masterData.upstreamCompanies.read',
-  'formdesk.masterData.products.read',
-  'formdesk.masterData.contracts.read',
-  'formdesk.masterData.warehouses.read',
-  'formdesk.signingPresets.read',
-  'formdesk.settings.view',
-  'formdesk.account.view',
-]
-
 export const FORMDESK_ROLE_DEFAULT_PERMISSION_KEYS: Record<UserRole, readonly FormDeskPermissionKey[]> = {
   admin: allPermissionKeys,
   user: userPermissionKeys,
-  guest: guestPermissionKeys,
 }
 
 export function isFormDeskPermissionKey(value: string): value is FormDeskPermissionKey {

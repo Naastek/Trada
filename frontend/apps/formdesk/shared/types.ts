@@ -1,6 +1,6 @@
 import type { PermissionDebugContext } from '@trada/shared/moduleAccess'
 
-export type UserRole = 'admin' | 'user' | 'guest'
+export type UserRole = 'admin' | 'user'
 
 export interface FormDeskPermissionOverrides {
   allow: string[]

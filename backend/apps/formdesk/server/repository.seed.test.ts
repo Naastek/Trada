@@ -82,37 +82,40 @@ describe('FormDesk repository seed password safety', () => {
     }
   })
 
-  it('preserves customized guest fields and password across repeated restarts', () => {
-    const sqlitePath = join(tempDir, 'guest.sqlite')
-    const customPassword = 'Custom-Guest-Password!'
-    openRepository(sqlitePath).setUserPassword('user-guest', customPassword)
+  it('does not seed a guest profile', () => {
+    const sqlitePath = join(tempDir, 'without-guest.sqlite')
+
+    const seeded = openRepository(sqlitePath)
+
+    expect(seeded.getUserByUsername('guest')).toBeNull()
+    expect(seeded.listUsers()).not.toContainEqual(expect.objectContaining({ role: 'guest' }))
+  })
+
+  it('keeps a legacy guest profile inaccessible instead of upgrading it to a writable user', () => {
+    const sqlitePath = join(tempDir, 'legacy-guest.sqlite')
+    openRepository(sqlitePath)
     closeRepository()
 
     const db = new DatabaseSync(sqlitePath)
-    db.prepare(
-      `update users
-       set username = 'custom-guest',
-           role = 'user',
-           name = 'Custom Guest',
-           phone = '13900000002',
-           signature_image = 'data:image/png;base64,custom-guest-signature',
-           initial_password_hash = null
-       where id = 'user-guest'`,
-    ).run()
+    db.prepare("update users set role = 'guest' where username = 'jessie'").run()
     db.close()
 
-    for (let restart = 0; restart < 2; restart += 1) {
-      const restarted = openRepository(sqlitePath)
-      expect(restarted.authenticateUser('custom-guest', customPassword)).toMatchObject({
-        id: 'user-guest',
-        username: 'custom-guest',
-        role: 'user',
-        name: 'Custom Guest',
-        phone: '13900000002',
-        signatureImage: 'data:image/png;base64,custom-guest-signature',
-      })
-      closeRepository()
-    }
+    const restarted = openRepository(sqlitePath)
+    expect(restarted.getUserByUsername('jessie')).toBeNull()
+    expect(restarted.authenticateUser('jessie', testInitialPasswordFor('jessie'))).toBeNull()
+    expect(restarted.listUsers()).not.toContainEqual(expect.objectContaining({ username: 'jessie' }))
+    expect(() => restarted.provisionPlatformUserProfile('auth-user-new', {
+      username: 'jessie',
+      displayName: 'Jessie',
+    })).toThrowError('FormDesk 游客角色已停用，请先删除旧 profile')
+    closeRepository()
+
+    const inspected = new DatabaseSync(sqlitePath, { readOnly: true })
+    expect(inspected.prepare("select role, auth_user_id as authUserId from users where username = 'jessie'").get()).toEqual({
+      role: 'guest',
+      authUserId: null,
+    })
+    inspected.close()
   })
 
   it('does not restore a seeded account signature that a user cleared', () => {
@@ -281,11 +284,6 @@ describe('FormDesk repository seed password safety', () => {
         role: 'admin',
         customerIds: ['customer-tastient', 'customer-zhengxin'],
       },
-      'user-guest': {
-        username: 'guest',
-        role: 'guest',
-        customerIds: [],
-      },
       'user-jessie': {
         username: 'jessie',
         role: 'user',
@@ -359,29 +357,6 @@ describe('FormDesk repository seed password safety', () => {
     })
   })
 
-  it('rotates a fixed seed account legacy password without restoring its old username', () => {
-    const sqlitePath = join(tempDir, 'renamed-legacy-guest.sqlite')
-    openRepository(sqlitePath)
-    closeRepository()
-
-    const db = new DatabaseSync(sqlitePath)
-    db.prepare(
-      `update users
-       set username = 'custom-guest',
-           password_hash = ?,
-           initial_password_hash = null
-       where id = 'user-guest'`,
-    ).run(passwordHash('hwscguest111'))
-    db.close()
-
-    const restarted = openRepository(sqlitePath)
-    expect(restarted.getUserByUsername('guest')).toBeNull()
-    expect(restarted.authenticateUser('custom-guest', 'hwscguest111')).toBeNull()
-    expect(restarted.authenticateUser('custom-guest', testInitialPasswordFor('custom-guest'))).toMatchObject({
-      id: 'user-guest',
-      username: 'custom-guest',
-    })
-  })
 
   it('rotates a password that still equals its stored initial hash', () => {
     const sqlitePath = join(tempDir, 'stored-initial.sqlite')
@@ -450,7 +425,7 @@ describe('FormDesk repository seed password safety', () => {
     expect(repository.authenticateUser('guest', 'hwscguest111')).toBeNull()
   })
 
-  it('allows local guest and admin login only through an explicit test provider', async () => {
+  it('allows local admin login through an explicit test provider without creating guest access', async () => {
     const sqlitePath = join(tempDir, 'local-login.sqlite')
     const app = createApp(openRepository(sqlitePath), { sessionCookieName: 'test_session' })
 
@@ -461,6 +436,6 @@ describe('FormDesk repository seed password safety', () => {
     await request(app)
       .post('/api/auth/login')
       .send({ username: 'guest', password: testInitialPasswordFor('guest') })
-      .expect(200)
+      .expect(401)
   })
 })

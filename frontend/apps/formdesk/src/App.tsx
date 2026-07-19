@@ -415,13 +415,8 @@ function isAdminUser(user: UserRecord): boolean {
   return user.role === 'admin'
 }
 
-function isGuestUser(user: UserRecord): boolean {
-  return user.role === 'guest'
-}
-
 function userRoleLabel(user: UserRecord): string {
   if (user.role === 'admin') return '管理员'
-  if (user.role === 'guest') return '游客'
   return '普通用户'
 }
 
@@ -668,73 +663,7 @@ function createBlankSigningPreviewDraft(signatureLayers: SignatureLayerState): R
 }
 
 function createDraftWithBootstrap(bootstrap: BootstrapPayload): DraftFormValues {
-  if (isGuestUser(bootstrap.currentUser)) {
-    return createGuestDemoDraft(bootstrap)
-  }
-
   return createBlankDraftValues(bootstrap)
-}
-
-function createGuestDemoDraft(bootstrap: BootstrapPayload): DraftFormValues {
-  const values = createBlankDraftValues(bootstrap)
-  const product = bootstrap.masterData.products[0]
-  const warehouse = bootstrap.masterData.warehouses[0]
-  const customer = bootstrap.masterData.customers[0]
-  const serviceCompany = bootstrap.masterData.serviceCompanies[0]
-  const upstreamContract = filterContracts(bootstrap.masterData.contracts, 'upstream')[0]
-  const downstreamContract = filterContracts(bootstrap.masterData.contracts, 'downstream')[0]
-  const pickupWarehouseName = '示例发货仓'
-  const productId = product?.id ?? ''
-  const lineItem: DraftLineItem = {
-    ...createEmptyLineItem(),
-    productId,
-    vehicleNumber: '沪A12345',
-    vehicleType: '冷藏车',
-    driverName: '示例司机',
-    driverPhone: '13800000001',
-    driverIdCard: '310101199001011234',
-    pickupTonnage: '30吨',
-    deliveryTonnage: '30吨',
-    pickupQuantity: '1875',
-    deliveryQuantity: '1875',
-    shipmentQuantity: '1875',
-    sealNumber: '1个',
-  }
-
-  return syncDraftFromLineItems(
-    {
-      ...values,
-      serviceCompanyId: serviceCompany?.id ?? values.serviceCompanyId,
-      pickupServiceCompanyId: serviceCompany?.id ?? values.pickupServiceCompanyId,
-      deliveryServiceCompanyId: serviceCompany?.id ?? values.deliveryServiceCompanyId,
-      customerId: customer?.id ?? values.customerId,
-      productId,
-      upstreamCompanyName: bootstrap.masterData.upstreamCompanies[0]?.name ?? '',
-      pickupWarehouseName,
-      originName: pickupWarehouseName,
-      destinationName: warehouse?.destinationName ?? '',
-      receiverWarehouseName: warehouse?.warehouseName ?? warehouse?.destinationName ?? '',
-      receiverName: warehouse?.receiverName ?? '',
-      receiverPhone: warehouse?.receiverPhone ?? '',
-      receiverAddress: warehouse?.receiverAddress ?? '',
-      vehicleNumber: lineItem.vehicleNumber,
-      vehicleType: lineItem.vehicleType,
-      driverName: lineItem.driverName,
-      driverPhone: lineItem.driverPhone,
-      driverIdCard: lineItem.driverIdCard,
-      pickupTonnage: lineItem.pickupTonnage,
-      deliveryTonnage: lineItem.deliveryTonnage,
-      pickupQuantity: lineItem.pickupQuantity,
-      deliveryQuantity: lineItem.deliveryQuantity,
-      shipmentQuantity: lineItem.shipmentQuantity,
-      sealNumber: '1个',
-      upstreamContractNumber: upstreamContract?.contractNumber ?? '',
-      downstreamContractNumber: downstreamContract?.contractNumber ?? '',
-      customerReceivingTime: '示例时段',
-      lineItems: [lineItem],
-    },
-    bootstrap,
-  )
 }
 
 function serializeDraftState(draft: DraftFormValues | null): string {
@@ -939,7 +868,7 @@ function canAccessFormDeskView(user: UserRecord, view: ViewKey): boolean {
 
 function canWriteMasterDataPanel(user: UserRecord, resource: MasterDataSettingsPanel): boolean {
   if (!formDeskEffectivePermissionKeys(user)) {
-    return !isGuestUser(user)
+    return true
   }
 
   return canAccessFormDeskView(user, resource) &&
@@ -957,7 +886,7 @@ function canManageCustomerAssignmentsForUser(user: UserRecord): boolean {
 
 function canWriteSigningPresetsForUser(user: UserRecord): boolean {
   if (!formDeskEffectivePermissionKeys(user)) {
-    return !isGuestUser(user)
+    return true
   }
 
   return canAccessFormDeskView(user, 'signingPresets') &&
@@ -966,7 +895,7 @@ function canWriteSigningPresetsForUser(user: UserRecord): boolean {
 
 function canExportSavedDataForUser(user: UserRecord): boolean {
   if (!formDeskEffectivePermissionKeys(user)) {
-    return !isGuestUser(user)
+    return true
   }
 
   return canAccessFormDeskView(user, 'settings') &&
@@ -1214,7 +1143,7 @@ function DraftWorkbench({
   const [selectedStampPresetId, setSelectedStampPresetId] = useState('')
   const [selectedSignatureLayer, setSelectedSignatureLayer] = useState<{ side: DocumentSide; id: string } | null>(null)
   const [arrivalOffsetInput, setArrivalOffsetInput] = useState(String(DEFAULT_ARRIVAL_OFFSET_DAYS))
-  const isReadOnly = isGuestUser(bootstrap.currentUser)
+  const isReadOnly = false
   const arrivalOffsetDays = readArrivalOffsetDays(draft.pickupDate, draft.arrivalDate)
   const missingFields = getDraftExportMissingFields(draft)
   const attentionMissingFields = getDraftAttentionMissingFields(draft)

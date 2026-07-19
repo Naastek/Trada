@@ -12,12 +12,12 @@ export interface FormDeskPermissionProfile {
   id: string
   username: string
   displayName: string
-  role?: 'admin' | 'user' | 'guest'
+  role?: 'admin' | 'user'
   customerIds: string[]
   updatedAt: unknown
 }
 
-export type FormDeskRole = 'admin' | 'user' | 'guest'
+export type FormDeskRole = 'admin' | 'user'
 export type StokaRole = 'admin' | 'planner' | 'sales_assistant' | 'key_account' | 'upstream_china' | 'upstream_singapore' | 'dashboard_viewer'
 export type StokaLocalStatus = 'active' | 'inactive'
 
@@ -429,7 +429,6 @@ function roleLabel(moduleKey: ModuleKey, role: string, payload: Record<string, u
   if (moduleKey === 'formdesk') {
     if (role === 'admin') return '管理员'
     if (role === 'user') return '普通用户'
-    if (role === 'guest') return '访客'
   }
 
   if (moduleKey === 'stoka') {
