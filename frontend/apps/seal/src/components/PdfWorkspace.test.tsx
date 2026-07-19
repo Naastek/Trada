@@ -14,9 +14,8 @@ const pdfMocks = vi.hoisted(() => ({
       getPage: async (pageNumber: number) => ({
         getViewport: pdfMocks.getViewport,
         render: (input: unknown) => {
-          pdfMocks.render(input)
           return {
-          promise: Promise.resolve(pageNumber),
+            promise: pdfMocks.render(input).then(() => pageNumber),
           }
         },
       }),
@@ -160,6 +159,7 @@ describe('PdfWorkspace editor interactions', () => {
       width: 595.28 * scale,
     }))
     pdfMocks.render.mockClear()
+    pdfMocks.render.mockResolvedValue(undefined)
     Object.defineProperty(window, 'devicePixelRatio', {
       configurable: true,
       value: 1,
@@ -348,6 +348,62 @@ describe('PdfWorkspace editor interactions', () => {
     await waitFor(() => expect(scrollArea.scrollLeft).toBeCloseTo(148, 0))
     expect(scrollArea.scrollTop).toBeCloseTo(118.4, 0)
     expect(pdfMocks.render).toHaveBeenCalledTimes(2)
+  })
+
+  it('coalesces visual pinch updates into one animation frame while the high-resolution redraw is deferred', async () => {
+    const { container } = renderWorkspace()
+
+    expect(await screen.findByText('100%')).toBeInTheDocument()
+    const scrollArea = container.querySelector('.pdf-page-scroll') as HTMLElement
+    const pageContent = container.querySelector('.pdf-page-stage__content') as HTMLElement
+    const requestFrameSpy = vi.spyOn(window, 'requestAnimationFrame')
+    const previousFrameCount = requestFrameSpy.mock.calls.length
+
+    for (let index = 0; index < 6; index += 1) {
+      scrollArea.dispatchEvent(new WheelEvent('wheel', {
+        bubbles: true,
+        cancelable: true,
+        clientX: 240,
+        clientY: 180,
+        ctrlKey: true,
+        deltaY: -5,
+      }))
+    }
+
+    expect(requestFrameSpy.mock.calls.length - previousFrameCount).toBe(1)
+    expect(pageContent.style.transform).toBe('')
+    expect(screen.getByText('100%')).toBeInTheDocument()
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+    expect(pageContent.style.transform).toBe('scale(1.06)')
+    expect(await screen.findByText('106%')).toBeInTheDocument()
+    await waitFor(() => expect(pageContent.style.transform).toBe(''))
+    requestFrameSpy.mockRestore()
+  })
+
+  it('keeps live pinch scale monotonic when the previous high-resolution redraw is still running', async () => {
+    const { container } = renderWorkspace()
+
+    expect(await screen.findByText('100%')).toBeInTheDocument()
+    const scrollArea = container.querySelector('.pdf-page-scroll') as HTMLElement
+    const pageContent = container.querySelector('.pdf-page-stage__content') as HTMLElement
+    await waitFor(() => expect(pdfMocks.render).toHaveBeenCalledTimes(2))
+    pdfMocks.render.mockClear()
+    let finishRedraw: (() => void) | undefined
+    pdfMocks.render.mockImplementationOnce(() => new Promise<void>((resolve) => {
+      finishRedraw = resolve
+    }))
+
+    scrollArea.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, clientX: 240, clientY: 180, ctrlKey: true, deltaY: -40 }))
+    expect(await screen.findByText('108%')).toBeInTheDocument()
+    await waitFor(() => expect(finishRedraw).toBeTypeOf('function'))
+
+    scrollArea.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, clientX: 240, clientY: 180, ctrlKey: true, deltaY: -40 }))
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+
+    expect(pageContent.style.transform).toBe('scale(1.16)')
+    finishRedraw?.()
+    expect(await screen.findByText('116%')).toBeInTheDocument()
+    await waitFor(() => expect(pageContent.style.transform).toBe(''))
   })
 
   it('clears a cancelled pinch focal point before the next gesture begins elsewhere', async () => {
