@@ -946,10 +946,7 @@ export SQLITE_PATH="$sqlite_path" EXPENSES_STORAGE_DIR="$storage_dir"
 export PLATFORM_AUTH_MODE=required PLATFORM_AUTH_VERIFY_URL=http://127.0.0.1:5176
 export PLATFORM_SESSION_COOKIE_NAME=passauth_session
 cd "$release_root"
-node --input-type=module - <<'NODE'
-import { loadRuntimeConfig } from './backend/apps/expenses/dist-server/server/runtimeConfig.js'
-loadRuntimeConfig(process.env, process.cwd())
-NODE
+node scripts/ops/expenses-production-preflight.mjs
 ' bash "$expenses_env_file" "$release_root" "$expenses_sqlite_path" "$expenses_storage_dir"
 }
 

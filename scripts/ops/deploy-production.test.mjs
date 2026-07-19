@@ -1831,6 +1831,7 @@ test('deployment uploads into an isolated incoming tree and validates the full r
   const allBuilds = remote.indexOf('npm run build\n')
   const sealGate = remote.indexOf('npm run verify:seal-production-layout')
   const passauthPreflight = remote.indexOf('preflight_passauth_production_env')
+  const expensesPreflight = remote.indexOf('preflight_expenses_production_env')
   const composeConfig = remote.indexOf('config --quiet')
   const candidateBuild = remote.indexOf('sudo docker build')
   const schemaGate = remote.indexOf('verify-forward-compatible-schema.mjs')
@@ -1838,10 +1839,11 @@ test('deployment uploads into an isolated incoming tree and validates the full r
   const createDatabaseBackups = remote.lastIndexOf('create_deployment_backups')
   const mutation = remote.indexOf('mutation_started=1')
 
-  for (const position of [install, sharedBuild, allBuilds, sealGate, passauthPreflight, composeConfig, candidateBuild, schemaGate]) {
+  for (const position of [install, sharedBuild, allBuilds, sealGate, passauthPreflight, expensesPreflight, composeConfig, candidateBuild, schemaGate]) {
     assert.ok(position >= 0 && position < mutation, 'every build and preflight must finish before mutation')
   }
   assert.ok(sharedBuild < allBuilds, 'shared packages must build before application builds')
+  assert.match(remote, /node scripts\/ops\/expenses-production-preflight\.mjs/)
   assert.ok(candidateBuild < acquireDatabaseLocks, 'database locks must start only after release-scoped candidate build')
   assert.doesNotMatch(remote, /docker compose[^\n]*build app/)
   assert.ok(acquireDatabaseLocks < createDatabaseBackups, 'database locks must cover every deployment backup')
