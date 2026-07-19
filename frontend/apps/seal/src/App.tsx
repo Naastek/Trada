@@ -2432,7 +2432,7 @@ export default function App() {
                 </label>
                 <span className="muted">{feishuOnly ? '只显示飞书审批通过后推送给当前用户的待办任务；可开始用印或彻底删除不再需要的待办。' : '只有点击保存并离开的用印单会保留在草稿箱；删除草稿会彻底删除记录和文件。'}</span>
               </div>
-              <div className="archive-table-wrap">
+              <div className="archive-table-wrap table-viewport">
                 <table className="archive-table">
                   <thead>
                     <tr>
@@ -2486,7 +2486,7 @@ export default function App() {
                   <input placeholder="搜索用印事由、操作人、文件名" value={query} onChange={(event) => setQuery(event.target.value)} />
                 </label>
               </div>
-              <div className="archive-table-wrap">
+              <div className="archive-table-wrap table-viewport">
                 <table className="archive-table">
                   <thead>
                     <tr>
@@ -2658,7 +2658,7 @@ export default function App() {
                 </Panel>
 
                 <Panel title="3. 公司主体匹配" hint="飞书公司选项 ID → 公司名称 → Seal 印章文件夹。一个审批只能选择一个公司主体。">
-                  <div className="archive-table-wrap">
+                  <div className="archive-table-wrap table-viewport">
                     <table className="archive-table feishu-mapping-table">
                       <thead><tr><th>飞书公司选项 ID</th><th>公司名称</th><th>Seal 公司文件夹</th><th>操作</th></tr></thead>
                       <tbody>
@@ -2688,7 +2688,7 @@ export default function App() {
                 </Panel>
 
                 <Panel title="4. 公司 × 印章匹配" hint="同一个飞书印章选项可以按公司映射到不同的 Seal 印章。">
-                  <div className="archive-table-wrap">
+                  <div className="archive-table-wrap table-viewport">
                     <table className="archive-table feishu-mapping-table">
                       <thead><tr><th>公司主体</th><th>飞书印章选项 ID</th><th>印章名称</th><th>Seal 印章</th><th>操作</th></tr></thead>
                       <tbody>
@@ -2718,7 +2718,7 @@ export default function App() {
                 </Panel>
 
                 <Panel title="5. 飞书用户 ID × Trada 用户" hint="当前飞书租户分别匹配；同一个 Trada 用户可以在多个飞书租户各绑定一次。">
-                  <div className="archive-table-wrap">
+                  <div className="archive-table-wrap table-viewport">
                     <table className="archive-table feishu-mapping-table">
                       <thead><tr><th>飞书连接</th><th>飞书用户</th><th>飞书用户 ID</th><th>Trada 用户</th><th>操作</th></tr></thead>
                       <tbody>

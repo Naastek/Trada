@@ -1361,11 +1361,12 @@ describe('App', () => {
     expect(appStyles).toContain('grid-template-rows: minmax(34px, auto);')
   })
 
-  it('keeps nested work areas as sections or rows instead of cards', () => {
+  it('keeps nested work areas and narrow-screen tables in their original row structure', () => {
     expect(appStyles).not.toContain('signing-preset-card')
     expect(appStyles).toContain('.signing-preset-item')
     expect(appStyles).toContain('border-bottom: 1px solid var(--color-border-subtle);')
-    expect(appStyles).toContain('.data-table tbody tr:first-child')
+    expect(appStyles).not.toMatch(/\.data-table,\s*\.data-table thead,\s*\.data-table tbody,[\s\S]*?display:\s*block/)
+    expect(appSource).toContain('className="table-viewport settings-table-viewport"')
     expect(appStyles).toContain('background: transparent;')
   })
 
@@ -1924,8 +1925,11 @@ describe('App', () => {
       'data-table__cell--nowrap',
     )
 
-    expect(appStyles).toContain('.settings-table-panel')
-    expect(appStyles).toContain('overflow-x: auto')
+    expect(warehouseTable?.parentElement).toHaveClass('table-viewport', 'settings-table-viewport')
+    expect(sharedComponentStyles).toMatch(/\.table-viewport\s*\{[^}]*overflow:\s*auto/s)
+    expect(sharedComponentStyles).toMatch(/\.table-viewport\s*>\s*table\s*\{[^}]*width:\s*max-content/s)
+    expect(appStyles).toMatch(/\.data-table th,\s*\.data-table td\s*\{[^}]*word-break:\s*normal/s)
+    expect(appStyles).not.toMatch(/\.data-table th,\s*\.data-table td\s*\{[^}]*word-break:\s*(?:break-all|break-word)/s)
     expect(appStyles).toContain('.data-table__cell--nowrap')
     expect(appStyles).toContain('word-break: keep-all')
     expect(appStyles).toContain('.settings-data-table--warehouses')

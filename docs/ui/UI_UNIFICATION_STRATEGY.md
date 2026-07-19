@@ -25,7 +25,7 @@
 | 权限表达（显隐/禁用/说明） | 新增共享 `PermissionGate` + 统一「无权限说明」 | 是 | 具体角色判断逻辑按应用 |
 | 表单基元 | `@trada/ui/form` + `@trada/ui/controls` | 是 | 业务字段组件（ArrivalDateField 等）按应用，但底层用共享基元 |
 | 按钮/IconButton | `@trada/ui/controls` | 是（已达成） | — |
-| 表格 | 见 §4（待定标准） | 部分 | Stoka `TableSystem`/覆盖率组件保留 |
+| 表格 | `@trada/ui` `.table-viewport` + 各应用业务表格实现 | 双向溢出与窄屏几何统一 | Stoka `TableSystem`/覆盖率组件保留；文档预览表格除外 |
 
 ## 3. 页头、spacing 与分组显示规则（直接回应 Goal B）
 
@@ -49,8 +49,10 @@
 
 - 现状：Stoka 有成熟的 `TableSystem`/`DataTable`（业务专用，富筛选/排序/状态色）；Platform 用裸 `<table>`；FormDesk 手写 `data-table`。
 - 策略：**不强行把 Stoka `TableSystem` 上移**（业务耦合高，风险大）。改为：
+  - 所有交互数据表格统一消费共享 `.table-viewport`：页面缩窄或可用高度下降时，先保持列宽与行结构，再让内容进入横向/纵向滚动；不允许优先挤压列宽或在窄屏改造成卡片。
   - 简单只读表（Platform 账号表、FormDesk 资料表）统一一套共享 `.data-table` 基础样式（上移到 `@trada/ui/styles`），消除各自重复 CSS。
   - 复杂业务表保留各应用实现，但禁止页面层手写筛选浮层/批量条（沿用设计系统 doc:187-191 已有约定）。
+  - FormDesk 纸张/PDF 预览表格是固定文档版式，不消费 `.table-viewport`；滚动与缩放由文档预览画布负责。
   - 是否上移 `TableSystem` 列为后续评估项，不在本轮强制。
 
 ## 5. 必须统一 / 允许业务例外（清单）

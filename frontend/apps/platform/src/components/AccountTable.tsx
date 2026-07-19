@@ -79,7 +79,7 @@ export function AccountTable({
   onSelect,
 }: AccountTableProps) {
   return (
-    <div className="table-wrap">
+    <div className="table-wrap table-viewport">
       <table className="account-table" aria-label="账号">
         <thead>
           <tr>

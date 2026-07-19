@@ -46,7 +46,7 @@ describe('DataTable column controls', () => {
       </MatrixTable>,
     )
 
-    expect(container.querySelector('.coverage-table-wrap')).toBeInTheDocument()
+    expect(container.querySelector('.coverage-table-wrap')).toHaveClass('table-viewport')
     expect(screen.getByRole('table', { name: '供货矩阵' })).toHaveClass('coverage-overview-table')
   })
 

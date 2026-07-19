@@ -3389,21 +3389,23 @@ function SettingsWorkspace({
           {activePanel === 'signingPresets' ? (
             renderSigningPresetCards()
           ) : (
-            <table className={`data-table settings-data-table settings-data-table--${activePanel}`}>
-              <colgroup>
-                {settingsTableColumns[activePanel].map((column) => (
-                  <col className={tableColumnClassName('settings-data-table', column)} key={column.label} />
-                ))}
-              </colgroup>
-              <thead>
-                <tr>
+            <div className="table-viewport settings-table-viewport">
+              <table className={`data-table settings-data-table settings-data-table--${activePanel}`}>
+                <colgroup>
                   {settingsTableColumns[activePanel].map((column) => (
-                    <th key={column.label}>{column.label}</th>
+                    <col className={tableColumnClassName('settings-data-table', column)} key={column.label} />
                   ))}
-                </tr>
-              </thead>
-              <tbody>{renderRecords()}</tbody>
-            </table>
+                </colgroup>
+                <thead>
+                  <tr>
+                    {settingsTableColumns[activePanel].map((column) => (
+                      <th key={column.label}>{column.label}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>{renderRecords()}</tbody>
+              </table>
+            </div>
           )}
         </section>
         {activePanel === 'signingPresets' && canWriteSigningPresets ? (

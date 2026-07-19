@@ -58,6 +58,22 @@
   padding-top: 6px;
 }
 
+/* Interactive tables preserve readable column geometry as space contracts. */
+.table-viewport {
+  width: 100%;
+  max-width: 100%;
+  max-height: var(--trada-table-viewport-max-height, min(70vh, 720px));
+  overflow: auto;
+  overscroll-behavior: auto;
+  scrollbar-gutter: stable;
+}
+
+.table-viewport > table {
+  width: max-content;
+  min-width: 100%;
+  table-layout: auto;
+}
+
 .panel {
   min-width: 0;
   padding: var(--panel-padding);

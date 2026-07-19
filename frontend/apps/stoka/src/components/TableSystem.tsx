@@ -315,7 +315,7 @@ export function DataTable({
           {bulkSelection ? <TableBulkSelectionControl bulkSelection={bulkSelection} /> : null}
         </div>
       ) : null}
-      <div className="table-wrap">
+      <div className="table-wrap table-viewport">
         <table aria-label={ariaLabel} className={compact ? 'data-table data-table--compact' : 'data-table'}>
           <thead>
             <tr>
@@ -660,7 +660,7 @@ export function MatrixTable({
   wrapClassName,
 }: MatrixTableProps) {
   return (
-    <div className={wrapClassName}>
+    <div className={`${wrapClassName} table-viewport`}>
       <table aria-label={ariaLabel} className={tableClassName}>
         {children}
       </table>

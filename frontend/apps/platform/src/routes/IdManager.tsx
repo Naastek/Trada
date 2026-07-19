@@ -1089,7 +1089,7 @@ function LoginRecordsPanel() {
         <EmptyState title={null} message="暂无登录记录。" />
       ) : null}
       {records.length > 0 ? (
-        <div className="table-wrap">
+        <div className="table-wrap table-viewport">
           <table className="account-table login-records-table" aria-label="登录记录">
             <thead>
               <tr>
@@ -1253,7 +1253,7 @@ function ModuleRoleLabelMatrix({
 }: ModuleRoleLabelMatrixProps) {
   return (
     <section className="module-role-label-panel" aria-label="左下角角色文字">
-      <div className="table-wrap">
+      <div className="table-wrap table-viewport">
         <table className="account-table module-role-label-table" aria-label="所有用户左下角角色文字">
           <thead>
             <tr>
