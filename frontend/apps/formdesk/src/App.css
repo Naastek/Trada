@@ -2861,7 +2861,8 @@ button {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   gap: 0;
-  width: min(92vw, 1440px);
+  width: fit-content;
+  max-width: calc(100vw - 4rem);
   max-height: calc(100vh - 4rem);
   overflow: hidden;
   padding: 0;
