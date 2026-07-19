@@ -2140,8 +2140,8 @@ describe('createApp', () => {
           } as DraftFormValues['lineItems'][number],
           {
             productId: 'product-sample',
-            vehicleNumber: '沪A12345',
-            vehicleType: '冷藏车',
+            vehicleNumber: '苏B54321',
+            vehicleType: '厢式车',
             driverName: '王强',
             driverPhone: '13700000001',
             driverIdCard: '310101199001011235',
@@ -2170,11 +2170,29 @@ describe('createApp', () => {
     expect(firstResponse.headers['x-formdesk-delivery-index']).toBe('0')
     expect(secondResponse.headers['x-formdesk-delivery-index']).toBe('1')
     expect(attachmentFilename(firstResponse)).toBe('送货单-恒伟实创-苏州-车1-沪A12345-2026-04-28.pdf')
-    expect(attachmentFilename(secondResponse)).toBe('送货单-恒伟实创-苏州-车2-沪A12345-2026-04-28.pdf')
+    expect(attachmentFilename(secondResponse)).toBe('送货单-恒伟实创-苏州-车2-苏B54321-2026-04-28.pdf')
     expect(attachmentFilename(firstResponse)).not.toBe(attachmentFilename(secondResponse))
-    expect(renderPdf).toHaveBeenCalledWith(
+    expect(renderPdf).toHaveBeenNthCalledWith(
+      1,
       expect.objectContaining({
         deliveryDocument: expect.objectContaining({
+          vehicleNumber: '沪A12345',
+          vehicleType: '冷藏车',
+          driverName: '李强',
+          deliveryQuantity: '1000',
+          totalShipmentQuantity: '1000',
+        }),
+      }),
+      'delivery',
+    )
+    expect(renderPdf).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        deliveryDocument: expect.objectContaining({
+          vehicleNumber: '苏B54321',
+          vehicleType: '厢式车',
+          driverName: '王强',
+          deliveryQuantity: '875',
           destinationName: '苏州',
           receiverWarehouseName: '苏州冷链仓',
           totalShipmentQuantity: '875',

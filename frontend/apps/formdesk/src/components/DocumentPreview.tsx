@@ -175,7 +175,7 @@ function EditablePreviewValue({
           autoFocus
           className="paper-field-input"
           type="text"
-          value={resolvedEditorValue}
+          defaultValue={resolvedEditorValue}
           onBlur={(event) => {
             void onChangeField(field, event.currentTarget.value, slot, 'commit')
             onActivateField(null)
@@ -933,6 +933,7 @@ function DeliverySheet({
   onSelectSignatureLayer,
   selectedSignatureLayer,
   expandContext,
+  sourceLineIndex,
 }: {
   draft: ResolvedDocumentDraft['deliveryDocument']
   editableField: string | null
@@ -953,6 +954,7 @@ function DeliverySheet({
   onSelectSignatureLayer?: (selection: SignatureLayerSelection) => void
   selectedSignatureLayer?: SignatureLayerSelection | null
   expandContext?: string
+  sourceLineIndex?: number
 }) {
   const deliveryRows = Array.from(
     { length: DOCUMENT_DETAIL_LINE_COUNT },
@@ -960,6 +962,8 @@ function DeliverySheet({
   )
   const missingFor = (field: PreviewEditableField, displayValue: string) =>
     isPreviewMissing(field, displayValue, highlightMissing, missingFields, requiredMissingFields)
+  const deliverySlot = (suffix: string, fallback: string) =>
+    sourceLineIndex === undefined ? fallback : `delivery-row-${sourceLineIndex + 1}-${suffix}`
 
   return (
     <article
@@ -1077,7 +1081,7 @@ function DeliverySheet({
                   fieldValues={fieldValues}
                   label="接收人"
                   missing={missingFor('receiverName', draft.receiverName)}
-                  slot="delivery-receiver-name"
+                  slot={deliverySlot('receiver-name', 'delivery-receiver-name')}
                   onActivateField={onActivateField}
                   onChangeField={onChangeField}
                 />
@@ -1093,7 +1097,7 @@ function DeliverySheet({
                   fieldValues={fieldValues}
                   label="收货电话"
                   missing={missingFor('receiverPhone', draft.receiverPhone)}
-                  slot="delivery-receiver-phone"
+                  slot={deliverySlot('receiver-phone', 'delivery-receiver-phone')}
                   onActivateField={onActivateField}
                   onChangeField={onChangeField}
                 />
@@ -1101,7 +1105,7 @@ function DeliverySheet({
             </tr>
             <tr>
               <th>客户收货时间</th>
-              <td colSpan={5}>
+              <td>
                 <EditablePreviewValue
                   displayValue={slash(draft.customerReceivingTime)}
                   editableField={editableField}
@@ -1111,7 +1115,73 @@ function DeliverySheet({
                   fieldValues={fieldValues}
                   label="客户收货时间"
                   missing={missingFor('customerReceivingTime', draft.customerReceivingTime)}
-                  slot="delivery-customer-receiving-time"
+                  slot={deliverySlot('customer-receiving-time', 'delivery-customer-receiving-time')}
+                  onActivateField={onActivateField}
+                  onChangeField={onChangeField}
+                />
+              </td>
+              <th>车号</th>
+              <td>
+                <EditablePreviewValue
+                  displayValue={slash(draft.vehicleNumber)}
+                  editableField={editableField}
+                  editor="text"
+                  field="vehicleNumber"
+                  fieldOptions={fieldOptions}
+                  fieldValues={fieldValues}
+                  label="车号"
+                  missing={missingFor('vehicleNumber', draft.vehicleNumber)}
+                  slot={deliverySlot('vehicle-number', 'delivery-vehicle-number')}
+                  onActivateField={onActivateField}
+                  onChangeField={onChangeField}
+                />
+              </td>
+              <th>车型</th>
+              <td>
+                <EditablePreviewValue
+                  displayValue={slash(draft.vehicleType)}
+                  editableField={editableField}
+                  editor="text"
+                  field="vehicleType"
+                  fieldOptions={fieldOptions}
+                  fieldValues={fieldValues}
+                  label="车型"
+                  missing={missingFor('vehicleType', draft.vehicleType)}
+                  slot={deliverySlot('vehicle-type', 'delivery-vehicle-type')}
+                  onActivateField={onActivateField}
+                  onChangeField={onChangeField}
+                />
+              </td>
+            </tr>
+            <tr>
+              <th>司机</th>
+              <td colSpan={2}>
+                <EditablePreviewValue
+                  displayValue={slash(draft.driverName)}
+                  editableField={editableField}
+                  editor="text"
+                  field="driverName"
+                  fieldOptions={fieldOptions}
+                  fieldValues={fieldValues}
+                  label="司机"
+                  missing={missingFor('driverName', draft.driverName)}
+                  slot={deliverySlot('driver', 'delivery-driver')}
+                  onActivateField={onActivateField}
+                  onChangeField={onChangeField}
+                />
+              </td>
+              <th>司机电话</th>
+              <td colSpan={2}>
+                <EditablePreviewValue
+                  displayValue={slash(draft.driverPhone)}
+                  editableField={editableField}
+                  editor="text"
+                  field="driverPhone"
+                  fieldOptions={fieldOptions}
+                  fieldValues={fieldValues}
+                  label="司机电话"
+                  missing={missingFor('driverPhone', draft.driverPhone)}
+                  slot={deliverySlot('driver-phone', 'delivery-driver-phone')}
                   onActivateField={onActivateField}
                   onChangeField={onChangeField}
                 />
@@ -1160,7 +1230,7 @@ function DeliverySheet({
                   fieldValues={fieldValues}
                   label="送达仓"
                   missing={missingFor('receiverWarehouseName', draft.receiverWarehouseName)}
-                  slot="delivery-receiver-warehouse"
+                  slot={deliverySlot('receiver-warehouse', 'delivery-receiver-warehouse')}
                   onActivateField={onActivateField}
                   onChangeField={onChangeField}
                 />
@@ -1178,7 +1248,7 @@ function DeliverySheet({
                   fieldValues={fieldValues}
                   label="目的地城市"
                   missing={missingFor('destinationName', draft.destinationName)}
-                  slot="delivery-destination"
+                  slot={deliverySlot('destination', 'delivery-destination')}
                   onActivateField={onActivateField}
                   onChangeField={onChangeField}
                 />
@@ -1196,7 +1266,7 @@ function DeliverySheet({
                   fieldValues={fieldValues}
                   label="收货地址"
                   missing={missingFor('receiverAddress', draft.receiverAddress)}
-                  slot="delivery-receiver-address"
+                  slot={deliverySlot('receiver-address', 'delivery-receiver-address')}
                   onActivateField={onActivateField}
                   onChangeField={onChangeField}
                 />
@@ -1443,6 +1513,11 @@ function ExpandedSheetDialog({
                 missingFields={missingFields}
                 requiredMissingFields={requiredMissingFields}
                 selectedSignatureLayer={selectedSignatureLayer}
+                sourceLineIndex={
+                  draft.deliveryDocuments.length > 1
+                    ? (deliveryDocument ?? draft.deliveryDocument).lineItems[0]?.sourceLineIndex
+                    : undefined
+                }
                 onActivateField={setLocalEditableField}
                 onChangeField={onChangeField}
                 onChangeSignatureLayer={onChangeSignatureLayer}
@@ -1571,7 +1646,7 @@ export const DocumentPreview = forwardRef<HTMLDivElement, DocumentPreviewProps>(
                   />
                   {deliveryDocuments.map((deliveryDocument, index) => (
                     <DeliverySheet
-                      key={`${deliveryDocument.destinationName}-${deliveryDocument.receiverWarehouseName}-${index}`}
+                      key={`delivery-${deliveryDocument.lineItems[0]?.sourceLineIndex ?? index}`}
                       draft={deliveryDocument}
                       expandContext={deliveryPreviewContext(deliveryDocument, index, deliveryDocuments.length)}
                       editableField={editableField}
@@ -1589,6 +1664,11 @@ export const DocumentPreview = forwardRef<HTMLDivElement, DocumentPreviewProps>(
                       }}
                       onSelectSignatureLayer={onSelectSignatureLayer}
                       selectedSignatureLayer={selectedSignatureLayer}
+                      sourceLineIndex={
+                        deliveryDocuments.length > 1
+                          ? deliveryDocument.lineItems[0]?.sourceLineIndex
+                          : undefined
+                      }
                     />
                   ))}
                 </div>

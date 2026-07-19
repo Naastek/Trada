@@ -1604,6 +1604,44 @@ describe('App', () => {
     expect(container.querySelector('.delivery-sheet')).not.toHaveTextContent('司机身份证')
   })
 
+  it('edits a recognized delivery quantity directly inside the document preview', async () => {
+    const { container } = render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+
+    await userEvent.type(screen.getByLabelText('原文识别'), '装运数量：1875件')
+    await userEvent.click(screen.getByRole('button', { name: '识别填入' }))
+
+    const preview = within(screen.getByRole('region', { name: '单据预览' }))
+    await userEvent.click(preview.getByRole('button', { name: '送货单第1行送货件数：1875' }))
+
+    const previewQuantity = preview.getByRole('textbox', { name: '快速填写-送货单第1行送货件数' })
+    await userEvent.clear(previewQuantity)
+    await userEvent.type(previewQuantity, '1666')
+    await userEvent.tab()
+
+    expect(within(container.querySelector('.draft-lines-panel') as HTMLElement).getByPlaceholderText('送货件数')).toHaveValue('1666')
+    expect(preview.getByRole('button', { name: '送货单第1行送货件数：1666' })).toBeInTheDocument()
+  })
+
+  it('edits a recognized delivery quantity inside the enlarged document preview', async () => {
+    const { container } = render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+
+    const lineEditor = within(container.querySelector('.draft-lines-panel') as HTMLElement)
+    await userEvent.type(lineEditor.getByPlaceholderText('送货件数'), '1875')
+    await userEvent.click(screen.getByRole('button', { name: '放大送货单预览' }))
+
+    const dialog = within(screen.getByRole('dialog', { name: '送货单放大审阅' }))
+    await userEvent.click(dialog.getByRole('button', { name: '送货单第1行送货件数：1875' }))
+    const previewQuantity = dialog.getByRole('textbox', { name: '快速填写-送货单第1行送货件数' })
+    await userEvent.clear(previewQuantity)
+    await userEvent.type(previewQuantity, '1666')
+    await userEvent.tab()
+
+    expect(lineEditor.getByPlaceholderText('送货件数')).toHaveValue('1666')
+    expect(dialog.getByRole('button', { name: '送货单第1行送货件数：1666' })).toBeInTheDocument()
+  })
+
   it('lets manual delivery detail quantities diverge from pickup detail quantities', async () => {
     const { container } = render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
@@ -2960,12 +2998,35 @@ describe('App', () => {
     expect(deliverySheets[0]).toHaveTextContent('铅封号')
     expect(deliverySheets[0]).toHaveTextContent('一个')
     expect(deliverySheets[0]).not.toHaveTextContent('两个')
-    expect(deliverySheets[0]).not.toHaveTextContent(/陕B3217挂|13米高栏|温永杰|13514729809|随货coa/)
+    expect(deliverySheets[0]).toHaveTextContent(/陕B3217挂|13米高栏|温永杰|13514729809/)
+    expect(deliverySheets[0]).not.toHaveTextContent(/豫K02272|6.8米高栏|崔斯睿|15503919013|随货coa/)
     expect(deliverySheets[1]).toHaveTextContent('700')
     expect(deliverySheets[1]).toHaveTextContent('铅封号')
     expect(deliverySheets[1]).toHaveTextContent('两个')
     expect(deliverySheets[1]).not.toHaveTextContent('一个')
-    expect(deliverySheets[1]).not.toHaveTextContent(/豫K02272|6.8米高栏|崔斯睿|15503919013|随货coa/)
+    expect(deliverySheets[1]).toHaveTextContent(/豫K02272|6.8米高栏|崔斯睿|15503919013/)
+    expect(deliverySheets[1]).not.toHaveTextContent(/陕B3217挂|13米高栏|温永杰|13514729809|随货coa/)
+
+    const secondDelivery = within(deliverySheets[1] as HTMLElement)
+    await userEvent.click(secondDelivery.getByRole('button', { name: '接收人：刘亚彬' }))
+    const secondReceiver = secondDelivery.getByRole('textbox', { name: '快速填写-接收人' })
+    await userEvent.clear(secondReceiver)
+    await userEvent.type(secondReceiver, '第二车收货人')
+    await userEvent.tab()
+
+    expect(deliverySheets[0]).toHaveTextContent('刘亚彬')
+    expect(deliverySheets[0]).not.toHaveTextContent('第二车收货人')
+    expect(deliverySheets[1]).toHaveTextContent('第二车收货人')
+
+    await userEvent.click(secondDelivery.getByRole('button', { name: '目的地城市：西安' }))
+    const secondDestination = secondDelivery.getByRole('textbox', { name: '快速填写-目的地城市' })
+    await userEvent.clear(secondDestination)
+    await userEvent.type(secondDestination, '咸阳')
+    await userEvent.tab()
+
+    expect(deliverySheets[0]).toHaveTextContent('目的地城市西安')
+    expect(deliverySheets[0]).not.toHaveTextContent('目的地城市咸阳')
+    expect(deliverySheets[1]).toHaveTextContent('目的地城市咸阳')
   })
 
   it('adjusts arrival date from the pickup date offset controls and reverse-syncs manual edits', async () => {

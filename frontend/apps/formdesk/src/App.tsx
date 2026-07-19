@@ -73,6 +73,7 @@ import { optimizeSigningImageDataUrl, readOptimizedSigningImage } from './signin
 import {
   clearCachedBootstrap,
   clearLegacyBridgeBootstrapHandoff,
+  downloadDocumentPdf,
   downloadDocumentPdfs,
   fetchBootstrapWithCache,
   requestErrorMessage,
@@ -1693,6 +1694,12 @@ function DraftWorkbench({
         shipmentQuantity: 'shipmentQuantity',
         sealNumber: 'sealNumber',
         pickupNotes: 'pickupNotes',
+        destinationName: 'destinationName',
+        receiverWarehouseName: 'receiverWarehouseName',
+        receiverName: 'receiverName',
+        receiverPhone: 'receiverPhone',
+        receiverAddress: 'receiverAddress',
+        customerReceivingTime: 'customerReceivingTime',
       }
       const lineField = lineFields[field]
 
@@ -1973,15 +1980,20 @@ function DraftWorkbench({
       const deliveryCount = recognitionMode === 'multi'
         ? Math.max(resolved.deliveryDocuments.length, 1)
         : 1
-      await downloadDocumentPdfs([
-        { draft, side: 'pickup', signatureLayers },
-        ...Array.from({ length: deliveryCount }, (_, deliveryIndex) => ({
-          deliveryIndex: recognitionMode === 'multi' ? deliveryIndex : undefined,
-          draft,
-          side: 'delivery' as const,
-          signatureLayers,
-        })),
-      ])
+      if (recognitionMode === 'multi') {
+        await downloadDocumentPdfs([
+          { draft, side: 'pickup', signatureLayers },
+          ...Array.from({ length: deliveryCount }, (_, deliveryIndex) => ({
+            deliveryIndex,
+            draft,
+            side: 'delivery' as const,
+            signatureLayers,
+          })),
+        ])
+      } else {
+        await downloadDocumentPdf({ draft, side: 'pickup', signatureLayers })
+        await downloadDocumentPdf({ draft, side: 'delivery', signatureLayers })
+      }
       setRawInput('')
       setMultiRawInputs(createEmptyMultiRawInputs())
       setUnrecognizedItems([])

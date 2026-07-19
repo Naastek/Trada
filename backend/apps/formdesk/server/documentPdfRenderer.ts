@@ -333,7 +333,17 @@ function buildDeliveryHtml(resolved: ResolvedDocumentDraft): string {
             </tr>
             <tr>
               <th>客户收货时间</th>
-              <td colspan="5">${renderValue(slash(draft.customerReceivingTime))}</td>
+              <td>${renderValue(slash(draft.customerReceivingTime))}</td>
+              <th>车号</th>
+              <td>${renderValue(slash(draft.vehicleNumber))}</td>
+              <th>车型</th>
+              <td>${renderValue(slash(draft.vehicleType))}</td>
+            </tr>
+            <tr>
+              <th>司机</th>
+              <td colspan="2">${renderValue(slash(draft.driverName))}</td>
+              <th>司机电话</th>
+              <td colspan="2">${renderValue(slash(draft.driverPhone))}</td>
             </tr>
           </tbody>
         </table>
