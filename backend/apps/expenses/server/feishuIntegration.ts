@@ -71,6 +71,19 @@ function definitionObjects(value: unknown): Record<string, unknown>[] {
   return [value, ...Object.values(value).flatMap(definitionObjects)]
 }
 function widgetById(value: unknown, id: string) { return definitionObjects(value).find((entry) => text(entry.id) === id) }
+function assertOneToOneCategoryOptions(categoryOptions: Record<string, string>) {
+  const categoriesByOption = new Map<string, string[]>()
+  for (const [category, optionId] of Object.entries(categoryOptions)) {
+    const categories = categoriesByOption.get(optionId) ?? []
+    categories.push(category)
+    categoriesByOption.set(optionId, categories)
+  }
+  const duplicateMappings = [...categoriesByOption.entries()].filter(([, categories]) => categories.length > 1)
+  if (duplicateMappings.length) {
+    const categories = duplicateMappings.flatMap(([, mappedCategories]) => mappedCategories)
+    throw new HttpError(400, `Expenses 分类必须与飞书报销类型一一对应，以下分类不能共用同一个选项：${categories.join('、')}`)
+  }
+}
 function widgetOptionChoices(widget: Record<string, unknown> | undefined) {
   if (!widget) return []
   const choices = new Map<string, string>()
@@ -262,7 +275,13 @@ export class ExpensesFeishuIntegration {
     let redirect: URL
     try { redirect = new URL(input.oauthRedirectUrl) } catch { throw new HttpError(400, 'OAuth 回调地址无效') }
     if (redirect.protocol !== 'https:' && !['127.0.0.1', 'localhost'].includes(redirect.hostname)) throw new HttpError(400, 'OAuth 回调地址必须使用 HTTPS')
-    const categoryOptions = Object.fromEntries(Object.entries(input.categoryOptions ?? {}).map(([key, value]) => [key.trim(), text(value)]).filter(([key, value]) => key && value))
+    const categoryOptions: Record<string, string> = {}
+    for (const [rawCategory, rawOptionId] of Object.entries(input.categoryOptions ?? {})) {
+      const category = rawCategory.trim()
+      const optionId = text(rawOptionId)
+      if (category && optionId) categoryOptions[category] = optionId
+    }
+    assertOneToOneCategoryOptions(categoryOptions)
     const timestamp = this.timestamp()
     this.db.prepare(`insert into expenses_feishu_connections(id,name,app_id,encrypted_app_secret,tenant_key,approval_code,oauth_redirect_url,enabled,submit_mode,fields_json,category_options_json,revision,updated_at)
       values(?,?,?,?,?,?,?,?,?,?,?,?,?) on conflict(id) do update set name=excluded.name,app_id=excluded.app_id,encrypted_app_secret=excluded.encrypted_app_secret,tenant_key=excluded.tenant_key,approval_code=excluded.approval_code,oauth_redirect_url=excluded.oauth_redirect_url,enabled=excluded.enabled,submit_mode=excluded.submit_mode,fields_json=excluded.fields_json,category_options_json=excluded.category_options_json,revision=expenses_feishu_connections.revision+1,updated_at=excluded.updated_at`
@@ -270,6 +289,7 @@ export class ExpensesFeishuIntegration {
     return this.publicConnection(this.connection())
   }
   private validateDefinition(connection: FeishuConnection, definition: Record<string, unknown>, accountOptionId = '') {
+    assertOneToOneCategoryOptions(connection.categoryOptions)
     const widgets = definitionObjects(definition)
     const byId = new Map<string, Record<string, unknown>>()
     for (const widget of widgets) { const id = text(widget.id); if (id) byId.set(id, widget) }

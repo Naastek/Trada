@@ -25,10 +25,10 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin }: { categor
     setLoading(true); setError('')
     try {
       const next = await fetchFeishuStatus(); setStatus(next); setAccountOptionId(next.identity?.accountOptionId ?? '')
-      const options = next.connection ? await fetchFeishuOptions() : { accountOptions: [], categoryOptions: [] }
-      setAccountOptions(options.accountOptions); setReimbursementTypeOptions(options.categoryOptions)
       const connection = next.connection
       if (isPlatformAdmin && connection?.fields) setDraft({ name: connection.name, appId: connection.appId ?? '', appSecret: '', tenantKey: connection.tenantKey ?? '', approvalCode: connection.approvalCode ?? '', oauthRedirectUrl: connection.oauthRedirectUrl ?? '', enabled: connection.enabled, submitMode: connection.submitMode, fields: connection.fields, categoryOptions: connection.categoryOptions ?? {} })
+      const options = connection?.enabled ? await fetchFeishuOptions() : { accountOptions: [], categoryOptions: [] }
+      setAccountOptions(options.accountOptions); setReimbursementTypeOptions(options.categoryOptions)
     } catch (cause) { setError(message(cause)) } finally { setLoading(false) }
   }, [isPlatformAdmin])
   useEffect(() => { void load() }, [load])
@@ -45,7 +45,7 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin }: { categor
     {error ? <ErrorState message={error} action={<Button onClick={() => setError('')}>关闭</Button>} /> : null}
     {notice ? <SuccessState message={notice} /> : null}
     <Panel title="我的飞书报销身份" hint="审批发起人和收款账户均按当前 PassAuth 账号隔离。">
-      {!status?.connection ? <EmptyState message="管理员尚未启用飞书费用报销连接。" /> : <div className="feishu-identity">
+      {!status?.connection ? <EmptyState message="管理员尚未配置飞书费用报销连接。" /> : !status.connection.enabled ? <EmptyState message="飞书费用报销连接已停用，请先由管理员重新启用。" /> : <div className="feishu-identity">
         <div><strong>{status.identity ? `已绑定：${status.identity.feishuUserName || status.identity.feishuUserId}` : '尚未绑定飞书账号'}</strong><span>绑定后，Expenses 才能以你的身份发起费用报销。</span></div>
         <Button icon={<Link2 size={15} />} onClick={() => window.location.assign(feishuAuthorizeUrl())}>{status.identity ? '重新绑定飞书' : '绑定飞书账号'}</Button>
         {status.identity ? <><NativeSelectField id="feishu-account-option" label="收款账户" options={[{ value: '', label: '请选择飞书收款账户' }, ...accountOptions]} value={accountOptionId} onChange={setAccountOptionId} /><Button disabled={!accountOptionId.trim() || saving} icon={<Save size={15} />} onClick={() => void saveAccount()}>保存收款账户</Button></> : null}
@@ -59,6 +59,7 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin }: { categor
         <Field id="feishu-tenant" label="Tenant Key（可选，用于绑定租户校验）" value={draft.tenantKey} onChange={(value) => setDraft((current) => ({ ...current, tenantKey: value }))} />
         <Field id="feishu-approval" label="Approval Code" value={draft.approvalCode} onChange={(value) => setDraft((current) => ({ ...current, approvalCode: value }))} />
         <Field id="feishu-callback" label="OAuth 回调地址" value={draft.oauthRedirectUrl} onChange={(value) => setDraft((current) => ({ ...current, oauthRedirectUrl: value }))} />
+        <NativeSelectField id="feishu-enabled" label="连接状态" options={[{ value: 'enabled', label: '启用' }, { value: 'disabled', label: '停用' }]} value={draft.enabled ? 'enabled' : 'disabled'} onChange={(value) => setDraft((current) => ({ ...current, enabled: value === 'enabled' }))} />
         <NativeSelectField id="feishu-submit-mode" label="提交模式" options={[{ value: 'review', label: '先预览，再人工确认提交' }, { value: 'automatic', label: '工作台一键直接提交' }]} value={draft.submitMode} onChange={(value) => setDraft((current) => ({ ...current, submitMode: value as 'review' | 'automatic' }))} />
       </FormGrid>
       <h3>审批控件 ID</h3>

@@ -67,6 +67,27 @@ describe('Expenses Feishu integration', () => {
     integration.close()
   })
 
+  it('requires a one-to-one mapping between Expenses categories and Feishu reimbursement types', async () => {
+    const { integration } = await fixture()
+    expect(() => integration.saveConnection({
+      ...config(),
+      categoryOptions: { 差旅费: 'shared-option', 交通费: 'shared-option' },
+    }, admin)).toThrow('一一对应')
+    expect(integration.getStatus(admin).connection).toBeNull()
+    integration.close()
+  })
+
+  it('rejects a legacy stored connection whose category mapping is not one-to-one', async () => {
+    const { integration } = await fixture()
+    integration.saveConnection(config(), admin)
+    ;(integration as unknown as { db: { prepare(sql: string): { run(...args: unknown[]): void } } }).db
+      .prepare('update expenses_feishu_connections set category_options_json = ? where id = ?')
+      .run(JSON.stringify({ 差旅费: 'travel-option', 交通费: 'travel-option' }), 'primary')
+
+    await expect(integration.verifyConnection(admin)).rejects.toThrow('一一对应')
+    integration.close()
+  })
+
   it('builds the exact reimbursement summary and submits one idempotent approval instance', async () => {
     const { api, integration } = await fixture()
     integration.saveConnection(config(), admin)

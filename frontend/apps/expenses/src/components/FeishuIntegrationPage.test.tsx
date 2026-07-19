@@ -35,4 +35,22 @@ describe('FeishuIntegrationPage', () => {
     expect(screen.queryByLabelText(/App Secret/)).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '保存加密配置' })).not.toBeInTheDocument()
   })
+
+  it('loads a disabled connection so an administrator can enable it again', async () => {
+    api.fetchFeishuStatus.mockResolvedValueOnce({
+      connection: { id: 'primary', name: '费用报销', appId: 'cli_test', hasAppSecret: true, approvalCode: 'approval-code', oauthRedirectUrl: 'https://example.com/callback', enabled: false, submitMode: 'review', fields, categoryOptions: { 差旅费: 'travel-option' } },
+      identity: null,
+    })
+    render(<FeishuIntegrationPage categories={['差旅费']} isPlatformAdmin />)
+
+    expect(await screen.findByLabelText('连接状态')).toHaveValue('disabled')
+    expect(screen.getByLabelText('App ID')).toHaveValue('cli_test')
+    expect(screen.getByText('飞书费用报销连接已停用，请先由管理员重新启用。')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /绑定飞书/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '保存收款账户' })).not.toBeInTheDocument()
+    expect(api.fetchFeishuOptions).not.toHaveBeenCalled()
+    fireEvent.change(screen.getByLabelText('连接状态'), { target: { value: 'enabled' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存加密配置' }))
+    await waitFor(() => expect(api.saveFeishuConnection).toHaveBeenCalledWith(expect.objectContaining({ enabled: true, appId: 'cli_test' })))
+  })
 })
