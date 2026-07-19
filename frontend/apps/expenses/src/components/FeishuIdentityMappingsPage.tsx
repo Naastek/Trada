@@ -23,12 +23,13 @@ export function FeishuIdentityMappingsPage() {
 
   const load = useCallback(async () => {
     setLoading(true); setError('')
-    try {
-      const [accountResult, linkResult, optionResult] = await Promise.all([fetchFeishuMappingAccounts(), fetchFeishuIdentityLinks(), fetchFeishuOptions()])
-      setAccounts(accountResult.accounts)
-      setLinks(linkResult.identityLinks)
-      setAccountOptions(optionResult.accountOptions)
-    } catch (cause) { setError(message(cause)) } finally { setLoading(false) }
+    const [accountResult, linkResult, optionResult] = await Promise.allSettled([fetchFeishuMappingAccounts(), fetchFeishuIdentityLinks(), fetchFeishuOptions()])
+    if (accountResult.status === 'fulfilled') setAccounts(accountResult.value.accounts)
+    if (linkResult.status === 'fulfilled') setLinks(linkResult.value.identityLinks)
+    if (optionResult.status === 'fulfilled') setAccountOptions(optionResult.value.accountOptions)
+    const errors = [accountResult, linkResult, optionResult].filter((result) => result.status === 'rejected').map((result) => message(result.reason))
+    if (errors.length) setError([...new Set(errors)].join('；'))
+    setLoading(false)
   }, [])
   useEffect(() => { void load() }, [load])
 

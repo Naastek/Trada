@@ -30,4 +30,13 @@ describe('FeishuIdentityMappingsPage', () => {
     expect(api.saveFeishuIdentityLink).toHaveBeenCalledWith({ authUserId: 'trada-1', feishuUserId: 'feishu-2', feishuUserName: '飞书张三', accountOptionId: 'bank-1' })
     expect(await screen.findByText(/后续将以所选飞书用户发起审批/)).toBeInTheDocument()
   })
+
+  it('keeps PassAuth users selectable when Feishu options are unavailable', async () => {
+    vi.mocked(api.fetchFeishuOptions).mockRejectedValue(new Error('尚未配置飞书集成'))
+
+    render(<FeishuIdentityMappingsPage />)
+
+    expect(await screen.findByRole('option', { name: '张三（zhangsan）' })).toBeInTheDocument()
+    expect(screen.getByText('尚未配置飞书集成')).toBeInTheDocument()
+  })
 })
