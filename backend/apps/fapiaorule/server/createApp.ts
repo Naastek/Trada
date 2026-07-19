@@ -39,6 +39,11 @@ const sharedAuditActions = new Set([
 
 function constantTimeEqual(left: string, right: string) { const a = Buffer.from(left); const b = Buffer.from(right); return a.length === b.length && timingSafeEqual(a, b) }
 function requireInternalToken(request: express.Request, token: string) { if (!token || !constantTimeEqual(request.get('x-trada-internal-token') ?? '', token)) throw new HttpError(401, '内部接口认证失败') }
+function requireRuleAdministrator(request: AuthenticatedRequest) {
+  const actor = requireActor(request)
+  if (!actor.isPlatformAdmin) throw new HttpError(403, '仅平台管理员可以管理共享规则')
+  return actor
+}
 function stringParam(request: express.Request, key: string) { const value = request.params[key]; return Array.isArray(value) ? value[0] ?? '' : value ?? '' }
 function isPlainObject(value: unknown): value is Record<string, unknown> { return Boolean(value) && typeof value === 'object' && !Array.isArray(value) }
 function shouldRecover(request: express.Request, status: number) { return (status === 401 || status === 403) && isBrowserHtmlNavigationRequest({ method: request.method, accept: request.get('accept'), secFetchDest: request.get('sec-fetch-dest'), requestedWith: request.get('x-requested-with') }) }
@@ -342,37 +347,41 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     requireActor(request as AuthenticatedRequest)
     response.json(ruleState())
   })
-  app.put('/api/rules/categories', (request, response) => { const actor = requireActor(request as AuthenticatedRequest); const category = repository.saveCategory(request.body, actor); response.json({ category, ...finalizeRuleChange(actor) }) })
-  app.delete('/api/rules/categories/:name', (request, response) => { const actor = requireActor(request as AuthenticatedRequest); const name = stringParam(request, 'name'); repository.deleteCategory(name, actor); finalizeRuleChange(actor); response.json({ deleted: name }) })
-  app.put('/api/rules/item-types', (request, response) => { const actor = requireActor(request as AuthenticatedRequest); const itemType = repository.saveItemType(request.body, actor); response.json({ item_type: itemType, ...finalizeRuleChange(actor) }) })
+  app.put('/api/rules/categories', (request, response) => { const actor = requireRuleAdministrator(request as AuthenticatedRequest); const category = repository.saveCategory(request.body, actor); response.json({ category, ...finalizeRuleChange(actor) }) })
+  app.delete('/api/rules/categories/:name', (request, response) => { const actor = requireRuleAdministrator(request as AuthenticatedRequest); const name = stringParam(request, 'name'); repository.deleteCategory(name, actor); finalizeRuleChange(actor); response.json({ deleted: name }) })
+  app.put('/api/rules/item-types', (request, response) => { const actor = requireRuleAdministrator(request as AuthenticatedRequest); const itemType = repository.saveItemType(request.body, actor); response.json({ item_type: itemType, ...finalizeRuleChange(actor) }) })
   app.patch('/api/rules/item-types/:key/category', (request, response) => {
-    const actor = requireActor(request as AuthenticatedRequest)
+    const actor = requireRuleAdministrator(request as AuthenticatedRequest)
     const payload = isPlainObject(request.body) ? request.body : {}
     if (typeof payload.default_category !== 'string') throw new HttpError(400, 'default_category 必须是文本')
     const key = stringParam(request, 'key')
     const itemType = repository.moveItemTypeCategory(key, payload.default_category, actor)
     response.json({ item_type: itemType, ...finalizeRuleChange(actor) })
   })
-  app.delete('/api/rules/item-types/:key', (request, response) => { const actor = requireActor(request as AuthenticatedRequest); const key = stringParam(request, 'key'); repository.deleteItemType(key, actor); finalizeRuleChange(actor); response.json({ deleted: key }) })
-  app.get('/api/rules/backups', (request, response) => { requireActor(request as AuthenticatedRequest); response.json({ backups: repository.listRuleBackups() }) })
+  app.delete('/api/rules/item-types/:key', (request, response) => { const actor = requireRuleAdministrator(request as AuthenticatedRequest); const key = stringParam(request, 'key'); repository.deleteItemType(key, actor); finalizeRuleChange(actor); response.json({ deleted: key }) })
+  app.get('/api/rules/backups', (request, response) => { requireRuleAdministrator(request as AuthenticatedRequest); response.json({ backups: repository.listRuleBackups() }) })
   app.get('/api/rules/backups/:id/download', (request, response) => {
-    requireActor(request as AuthenticatedRequest)
+    requireRuleAdministrator(request as AuthenticatedRequest)
     const backup = repository.getRuleBackup(stringParam(request, 'id'))
     if (!backup) throw new HttpError(404, '未找到该规则备份')
     const timestamp = backup.createdAt.replace(/[:.]/gu, '-')
     download(response, `规则备份-${timestamp}.json`, { version: 1, created_at: backup.createdAt, reason: backup.reason, ...backup.snapshot })
   })
-  app.get('/api/rules/export/current', (request, response) => { requireActor(request as AuthenticatedRequest); download(response, '当前规则备份.json', { categories: repository.customCategories(), item_types: repository.itemTypes() }) })
-  app.get('/api/rules/export/effective', (request, response) => { requireActor(request as AuthenticatedRequest); download(response, '当前有效规则.json', repository.effectiveRules()) })
-  app.post('/api/rules/import', upload.single('file'), (request, response) => {
-    const actor = requireActor(request as AuthenticatedRequest)
+  app.get('/api/rules/export/current', (request, response) => { requireRuleAdministrator(request as AuthenticatedRequest); download(response, '当前规则备份.json', { categories: repository.customCategories(), item_types: repository.itemTypes() }) })
+  app.get('/api/rules/export/effective', (request, response) => { requireRuleAdministrator(request as AuthenticatedRequest); download(response, '当前有效规则.json', repository.effectiveRules()) })
+  const ruleAdminOnly: express.RequestHandler = (request, _response, next) => {
+    try { requireRuleAdministrator(request as AuthenticatedRequest); next() }
+    catch (error) { next(error) }
+  }
+  app.post('/api/rules/import', ruleAdminOnly, upload.single('file'), (request, response) => {
+    const actor = requireRuleAdministrator(request as AuthenticatedRequest)
     let payload: unknown = request.body
     if (request.file) { try { payload = JSON.parse(request.file.buffer.toString('utf8')) } catch { throw new HttpError(400, '规则备份文件不是有效 JSON') } }
     const imported = repository.replaceCustomRules(payload, actor)
     response.json({ ...imported, ...finalizeRuleChange(actor) })
   })
-  app.post('/api/rules/test', ruleTestUpload.single('file'), async (request, response) => {
-    requireActor(request as AuthenticatedRequest)
+  app.post('/api/rules/test', ruleAdminOnly, ruleTestUpload.single('file'), async (request, response) => {
+    requireRuleAdministrator(request as AuthenticatedRequest)
     if (!request.file) throw new HttpError(400, '请选择一个 PDF 文件')
     const filename = sanitizeFilename(request.file.originalname)
     try {
@@ -386,7 +395,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     } finally { await rm(request.file.path, { force: true }) }
   })
   app.get('/api/audit', (request, response) => {
-    requireActor(request as AuthenticatedRequest)
+    requireRuleAdministrator(request as AuthenticatedRequest)
     response.json({ audit: repository.listAudit(sharedAuditActions).map((entry) => ({ ...entry, who: { authUserId: entry.actorAuthUserId, displayName: entry.actorDisplayName }, when: entry.createdAt })) })
   })
   app.get('/api/settings/pdf-export', (request, response) => {

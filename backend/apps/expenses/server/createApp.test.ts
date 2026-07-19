@@ -17,7 +17,7 @@ describe('Expenses API', () => {
   let directory = ''; let repository: Repository
   beforeEach(async () => { directory = await mkdtemp(join(tmpdir(), 'expenses-')); repository = createRepository({ sqlitePath: join(directory, 'rules.sqlite') }) })
   afterEach(async () => { vi.restoreAllMocks(); vi.unstubAllGlobals(); repository.close(); await rm(directory, { force: true, recursive: true }) })
-  const app = (authUserId = 'a-1') => createApp(repository, { storageDir: join(directory, 'uploads'), authOverride: { authUserId, username: 'operator', displayName: 'Operator', isPlatformAdmin: false }, ocrPage: async () => '', now: () => new Date('2026-07-16T16:30:00.000Z') })
+  const app = (authUserId = 'a-1', isPlatformAdmin = true) => createApp(repository, { storageDir: join(directory, 'uploads'), authOverride: { authUserId, username: 'operator', displayName: 'Operator', isPlatformAdmin }, ocrPage: async () => '', now: () => new Date('2026-07-16T16:30:00.000Z') })
   async function pdf(text = '', pages = 1) {
     const document = await PDFDocument.create()
     const font = text ? await document.embedFont(StandardFonts.Helvetica) : undefined
@@ -152,7 +152,7 @@ describe('Expenses API', () => {
   })
 
   it('exposes the system PDF export setting only to platform administrators', async () => {
-    const normalApi = request(app())
+    const normalApi = request(app('a-1', false))
     await normalApi.get('/api/settings/pdf-export').expect(403, { message: '仅平台管理员可以查看 PDF 导出设置' })
     await normalApi.patch('/api/settings/pdf-export').send({}).expect(403, { message: '仅平台管理员可以修改 PDF 导出设置' })
 
@@ -189,6 +189,26 @@ describe('Expenses API', () => {
     await normalApi.get('/api/settings/pdf-export').expect(403, { message: '仅平台管理员可以查看 PDF 导出设置' })
     await adminApi.patch('/api/settings/pdf-export').send({ ...config, top_left: { fields: ['sequence', 'sequence'] } }).expect(400, { message: '同一角落不能重复选择相同信息' })
     await adminApi.patch('/api/settings/pdf-export').send({ ...config, top_left: { fields: ['sequence', 'reimbursement_date', 'filename', 'category'] } }).expect(400, { message: '单个角落最多选择 3 项信息' })
+  })
+
+  it('allows ordinary users to use their own workbench but denies shared rule administration', async () => {
+    const ordinaryApi = request(app('ordinary-1', false))
+
+    await ordinaryApi.post('/api/batches').send({ title: '本人报销' }).expect(201)
+    await ordinaryApi.get('/api/rules/state').expect(200)
+    await ordinaryApi.put('/api/rules/categories').send({ name: '越权分类', form: '费用报销' }).expect(403)
+    await ordinaryApi.delete('/api/rules/categories/交通费').expect(403)
+    await ordinaryApi.put('/api/rules/item-types').send({ key: '越权项目', default_category: '交通费' }).expect(403)
+    await ordinaryApi.patch('/api/rules/item-types/出租车/category').send({ default_category: '办公费' }).expect(403)
+    await ordinaryApi.delete('/api/rules/item-types/出租车').expect(403)
+    await ordinaryApi.post('/api/rules/import').attach('file', Buffer.from('{"categories":[],"item_types":[]}'), 'rules.json').expect(403)
+    await ordinaryApi.post('/api/rules/test').attach('file', await pdf('invoice text'), 'invoice.pdf').expect(403)
+    expect(await readdir(join(directory, 'uploads', '.rule-tests')).catch(() => [])).toEqual([])
+    await ordinaryApi.get('/api/rules/backups').expect(403)
+    await ordinaryApi.get('/api/rules/backups/missing/download').expect(403)
+    await ordinaryApi.get('/api/rules/export/current').expect(403)
+    await ordinaryApi.get('/api/rules/export/effective').expect(403)
+    await ordinaryApi.get('/api/audit').expect(403)
   })
 
   it('recognizes taxi receipt images, warns about same-batch duplicates, previews images, and merges them into PDF', async () => {
@@ -390,7 +410,7 @@ describe('Expenses API', () => {
     const ocrPage = vi.fn(async () => 'OCR should not run')
     const api = request(createApp(repository, {
       storageDir: join(directory, 'uploads'),
-      authOverride: { authUserId: 'a-1', username: 'operator', displayName: 'Operator', isPlatformAdmin: false },
+      authOverride: { authUserId: 'a-1', username: 'operator', displayName: 'Operator', isPlatformAdmin: true },
       ocrPage,
     }))
     const tested = await api.post('/api/rules/test')
@@ -409,7 +429,7 @@ describe('Expenses API', () => {
     const ocrPage = vi.fn(async () => 'OCR should not run')
     const overlayApp = createApp(repository, {
       storageDir: join(directory, 'uploads'),
-      authOverride: { authUserId: 'a-1', username: 'operator', displayName: 'Operator', isPlatformAdmin: false },
+      authOverride: { authUserId: 'a-1', username: 'operator', displayName: 'Operator', isPlatformAdmin: true },
       ocrPage,
     })
     const tested = await request(overlayApp).post('/api/rules/test')
@@ -427,7 +447,7 @@ describe('Expenses API', () => {
     const ocrPage = vi.fn(async () => '项目名称 *餐饮服务*餐费 662.26 价税合计 ￥702.00')
     const ocrApp = createApp(repository, {
       storageDir: join(directory, 'uploads'),
-      authOverride: { authUserId: 'a-1', username: 'operator', displayName: 'Operator', isPlatformAdmin: false },
+      authOverride: { authUserId: 'a-1', username: 'operator', displayName: 'Operator', isPlatformAdmin: true },
       ocrPage,
     })
     const headerOnly = [
@@ -457,7 +477,7 @@ describe('Expenses API', () => {
     const ocrPage = vi.fn(async () => '电子发票 项目名称 餐饮服务')
     const ocrApp = createApp(repository, {
       storageDir: join(directory, 'uploads'),
-      authOverride: { authUserId: 'a-1', username: 'operator', displayName: 'Operator', isPlatformAdmin: false },
+      authOverride: { authUserId: 'a-1', username: 'operator', displayName: 'Operator', isPlatformAdmin: true },
       ocrPage,
     })
     const api = request(ocrApp)
@@ -495,7 +515,7 @@ describe('Expenses API', () => {
 
     const failingApi = request(createApp(repository, {
       storageDir: join(directory, 'uploads'),
-      authOverride: { authUserId: 'a-1', username: 'operator', displayName: 'Operator', isPlatformAdmin: false },
+      authOverride: { authUserId: 'a-1', username: 'operator', displayName: 'Operator', isPlatformAdmin: true },
       ocrPage: async () => { throw new Error('worker failed') },
     }))
     await failingApi.post('/api/rules/test').attach('file', await pdf(), 'scan.pdf').expect(503, { message: 'OCR 服务暂时不可用，请稍后重试。' })

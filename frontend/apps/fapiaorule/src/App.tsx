@@ -18,7 +18,7 @@ import { Workbench } from './components/Workbench'
 type View = 'workbench' | 'rules' | 'test' | 'audit' | 'pdf-export-settings'
 type Editor = { category: RuleCategory | null; name: string; form: string; note: string }
 const APP_SWITCH_OPTIONS = appSwitchOptionsFor('fapiaorule')
-const NAV = [{ view: 'workbench' as const, label: '报销工作台', icon: Inbox }, { view: 'rules' as const, label: '规则维护', icon: FileJson }, { view: 'test' as const, label: '规则测试', icon: FileSearch }, { view: 'audit' as const, label: '变更记录', icon: History }, { view: 'pdf-export-settings' as const, label: '四角导出设置', icon: Settings2, adminOnly: true }]
+const NAV = [{ view: 'workbench' as const, label: '报销工作台', icon: Inbox }, { view: 'rules' as const, label: '规则维护', icon: FileJson, adminOnly: true }, { view: 'test' as const, label: '规则测试', icon: FileSearch, adminOnly: true }, { view: 'audit' as const, label: '变更记录', icon: History, adminOnly: true }, { view: 'pdf-export-settings' as const, label: '四角导出设置', icon: Settings2, adminOnly: true }]
 const FORM_OPTIONS = ['费用报销', '费用报销单', '付款申请', '自定义'].map((value) => ({ value, label: value }))
 const ACTIVE_BATCH_STORAGE_KEY = 'fapiaorule:active-batch-id'
 const emptyEditor = (): Editor => ({ category: null, name: '', form: '费用报销', note: '' })
@@ -97,7 +97,7 @@ export default function App() {
     finally { setAuditLoading(false) }
   }, [])
   useEffect(() => { void loadBootstrap() }, [loadBootstrap])
-  useEffect(() => { if (view === 'audit' && state) void loadAudit() }, [state, view, loadAudit])
+  useEffect(() => { if (view === 'audit' && state && isPlatformAdmin) void loadAudit() }, [state, view, isPlatformAdmin, loadAudit])
   const currentViewDirty = (view === 'rules' && ruleDraftDirty) || (view === 'workbench' && workbenchDraftDirty) || (view === 'pdf-export-settings' && pdfSettingsDraftDirty)
   useEffect(() => {
     if (!currentViewDirty) return
@@ -253,12 +253,12 @@ export default function App() {
       <SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.fapiaorule}`} />
     </>}
   >
-    <Page title={viewTitle(view)} action={view === 'rules' ? <div className="rule-toolbar">{testFile ? <Button icon={<FileSearch size={15} />} onClick={() => navigateTo('test')}>返回规则测试</Button> : null}<Button icon={<FileJson size={15} />} onClick={() => afterRuleDraftDiscard(() => void openRuleTransfer())}>备份/导入</Button><Button icon={<Plus size={15} />} variant="primary" onClick={() => afterRuleDraftDiscard(() => openEditor())}>新建分类文件夹</Button></div> : undefined}>
+    <Page title={viewTitle(view)} action={view === 'rules' && isPlatformAdmin ? <div className="rule-toolbar">{testFile ? <Button icon={<FileSearch size={15} />} onClick={() => navigateTo('test')}>返回规则测试</Button> : null}<Button icon={<FileJson size={15} />} onClick={() => afterRuleDraftDiscard(() => void openRuleTransfer())}>备份/导入</Button><Button icon={<Plus size={15} />} variant="primary" onClick={() => afterRuleDraftDiscard(() => openEditor())}>新建分类文件夹</Button></div> : undefined}>
       {error ? <ErrorState message={error} action={<Button onClick={() => setError('')}>关闭</Button>} /> : null}
       {view === 'workbench' ? <Workbench activeBatchId={activeBatchId} categories={categories.map((category) => category.name)} currentUserName={currentUserName} onActiveBatchChange={selectActiveBatch} onDirtyChange={updateWorkbenchDraftDirty} onRefresh={loadState} /> : null}
-      {view === 'rules' ? <RuleWorkspace categories={categories} discardRequest={ruleDiscardRequest} focusRequest={ruleFocus} itemTypes={state.item_types} onDeleteCategory={(category) => void afterRuleDraftDiscard(() => void removeCategory(category))} onDirtyChange={updateRuleDraftDirty} onEditCategory={(category) => void afterRuleDraftDiscard(() => openEditor(category))} onRefresh={loadState} /> : null}
-      {view === 'test' ? <RuleTestWorkspace error={testError} file={testFile} response={testResponse} state={state} testing={testingRules} onEditRule={openRuleCategory} onFileSelect={(file) => { setTestFile(file); setTestResponse(null); setTestError('') }} onRun={() => void runTest()} /> : null}
-      {view === 'audit' ? <Panel title="变更记录" hint="最多显示最近 200 条">{auditLoading ? <LoadingState message="变更记录正在加载..." /> : auditError ? <ErrorState message={auditError} action={<Button onClick={() => void loadAudit()}>重试</Button>} /> : <AuditLog entries={audit} onOpenCategory={openRuleCategory} />}</Panel> : null}
+      {view === 'rules' && isPlatformAdmin ? <RuleWorkspace categories={categories} discardRequest={ruleDiscardRequest} focusRequest={ruleFocus} itemTypes={state.item_types} onDeleteCategory={(category) => void afterRuleDraftDiscard(() => void removeCategory(category))} onDirtyChange={updateRuleDraftDirty} onEditCategory={(category) => void afterRuleDraftDiscard(() => openEditor(category))} onRefresh={loadState} /> : null}
+      {view === 'test' && isPlatformAdmin ? <RuleTestWorkspace error={testError} file={testFile} response={testResponse} state={state} testing={testingRules} onEditRule={openRuleCategory} onFileSelect={(file) => { setTestFile(file); setTestResponse(null); setTestError('') }} onRun={() => void runTest()} /> : null}
+      {view === 'audit' && isPlatformAdmin ? <Panel title="变更记录" hint="最多显示最近 200 条">{auditLoading ? <LoadingState message="变更记录正在加载..." /> : auditError ? <ErrorState message={auditError} action={<Button onClick={() => void loadAudit()}>重试</Button>} /> : <AuditLog entries={audit} onOpenCategory={openRuleCategory} />}</Panel> : null}
       {view === 'pdf-export-settings' && isPlatformAdmin ? <PdfExportSettingsPage onDirtyChange={updatePdfSettingsDraftDirty} /> : null}
     </Page>
     <Modal className="rule-transfer-modal" open={ruleTransferOpen} title="规则备份与导入" onClose={() => { setRuleTransferOpen(false); setImportFile(null) }}>

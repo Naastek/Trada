@@ -49,14 +49,18 @@ describe('Fapiao app', () => {
     expect(screen.getByRole('button', { name: '四角导出设置' })).toBeInTheDocument()
   })
 
-  it('hides the PDF export settings navigation from ordinary users', async () => {
+  it('limits ordinary users to the reimbursement workbench', async () => {
     currentAccount = { id: 'u-2', displayName: '普通用户', isPlatformAdmin: false }
     render(<App />)
     expect(await screen.findByRole('heading', { name: '1. 上传发票（行程单自动剔除）' })).toBeInTheDocument()
     expect(screen.getAllByText('普通用户').length).toBeGreaterThan(0)
     expect(screen.queryByRole('button', { name: '四角导出设置' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '规则维护' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '规则测试' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '变更记录' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '打开手机菜单' }))
     expect(within(screen.getByRole('navigation', { name: '手机导航' })).queryByRole('button', { name: '四角导出设置' })).not.toBeInTheDocument()
+    expect(within(screen.getByRole('navigation', { name: '手机导航' })).queryByRole('button', { name: '规则维护' })).not.toBeInTheDocument()
   })
 
   it('opens the admin settings page and protects an unsaved system setting', async () => {

@@ -23,7 +23,7 @@ describe('Expenses rule backup API', () => {
   it('creates and downloads a backup after a successful rule write', async () => {
     const api = request(createApp(repository, {
       storageDir: join(directory, 'uploads'),
-      authOverride: { authUserId: 'operator-1', username: 'operator', displayName: 'Operator', isPlatformAdmin: false },
+      authOverride: { authUserId: 'operator-1', username: 'operator', displayName: 'Operator', isPlatformAdmin: true },
       ocrPage: async () => '',
     }))
 
