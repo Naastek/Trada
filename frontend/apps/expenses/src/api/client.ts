@@ -1,4 +1,5 @@
 import { TRADA_API_BASE_PATHS } from '@trada/shared/runtimeTopology'
+import type { ModuleGrant } from '@trada/shared/moduleAccess'
 
 const apiBasePath = import.meta.env.VITE_API_BASE_PATH?.replace(/\/$/, '') || TRADA_API_BASE_PATHS.expenses
 export const SESSION_EXPIRED_EVENT = 'expenses:session-expired'
@@ -31,9 +32,10 @@ export interface Exception { id: string; batch_id: string; batch_item_id: string
 export interface ReclassifyItemResponse { item: BatchItem; resolvedException: Exception | null }
 export interface FeishuFieldMapping { reason: string; details: string; detailType: string; detailContent: string; detailDate: string; detailAmount: string; account: string; attachments: string }
 export interface FeishuConnection { id: string; name: string; appId?: string; hasAppSecret?: boolean; tenantKey?: string; approvalCode?: string; oauthRedirectUrl?: string; enabled: boolean; submitMode: 'review' | 'automatic'; fields?: FeishuFieldMapping; categoryOptions?: Record<string, string>; revision?: number; updatedAt?: string }
-export interface FeishuIdentity { connectionId: string; authUserId: string; feishuUserId: string; feishuUserName: string; accountOptionId: string; updatedAt: string }
+export interface FeishuIdentity { connectionId: string; authUserId: string; feishuUserId: string; feishuUserName: string; accountOptionId: string; adminManaged?: boolean; updatedAt: string }
 export interface FeishuStatus { connection: FeishuConnection | null; identity: FeishuIdentity | null }
-export interface FeishuPreview { batchId: string; batchUpdatedAt: string; connectionRevision: number; reimbursementPerson: string; totalAmountCents: number; invoiceCount: number; summary: string; details: Array<{ category: string; reimbursementType: string; amountCents: number; invoiceCount: number }>; submitMode: 'review' | 'automatic'; accountOptionId: string; attachments: string[] }
+export interface FeishuMappingAccount { id: string; username: string; displayName: string; status: 'active' | 'disabled'; isPlatformAdmin: boolean; grants: ModuleGrant[] }
+export interface FeishuPreview { batchId: string; batchUpdatedAt: string; connectionRevision: number; reimbursementPerson: string; totalAmountCents: number; invoiceCount: number; summary: string; details: Array<{ category: string; reimbursementType: string; amountCents: number; invoiceCount: number }>; submitMode: 'review' | 'automatic'; accountOptionId: string; feishuUserId: string; feishuUserName: string; attachments: string[] }
 
 interface RequestError extends Error { status?: number }
 function error(message: string, status: number): RequestError { return Object.assign(new Error(message), { status }) }
@@ -88,8 +90,11 @@ export const verifyFeishuConnection = () => requestJson<{ ok: boolean; approvalC
 export const fetchFeishuOptions = () => requestJson<{ accountOptions: Array<{ value: string; label: string }>; categoryOptions: Array<{ value: string; label: string }> }>('/api/feishu/options')
 export const feishuAuthorizeUrl = () => apiUrl('/api/feishu/oauth/authorize')
 export const saveFeishuAccountOption = (accountOptionId: string) => requestJson<{ identity: FeishuIdentity }>('/api/feishu/identity/account', { method: 'PATCH', body: JSON.stringify({ accountOptionId }) })
+export const fetchFeishuIdentityLinks = () => requestJson<{ identityLinks: FeishuIdentity[] }>('/api/feishu/identity-links')
+export const saveFeishuIdentityLink = (input: Pick<FeishuIdentity, 'authUserId' | 'feishuUserId' | 'feishuUserName' | 'accountOptionId'>) => requestJson<{ identity: FeishuIdentity }>(`/api/feishu/identity-links/${encodeURIComponent(input.authUserId)}`, { method: 'PUT', body: JSON.stringify(input) })
+export const fetchFeishuMappingAccounts = () => requestJson<{ accounts: FeishuMappingAccount[] }>(`${TRADA_API_BASE_PATHS.passauth}/passauth/accounts`)
 export const previewFeishuSubmission = (batchId: string) => requestJson<FeishuPreview>(`/api/batches/${encodeURIComponent(batchId)}/feishu/preview`)
-export const submitFeishuApproval = (batchId: string, preview: Pick<FeishuPreview, 'batchUpdatedAt' | 'connectionRevision'>) => requestJson<{ instanceCode: string; status: string; duplicate: boolean; localAuditPending: boolean }>(`/api/batches/${encodeURIComponent(batchId)}/feishu/submit`, { method: 'POST', body: JSON.stringify(preview) })
+export const submitFeishuApproval = (batchId: string, preview: Pick<FeishuPreview, 'batchUpdatedAt' | 'connectionRevision' | 'feishuUserId' | 'accountOptionId'>) => requestJson<{ instanceCode: string; status: string; duplicate: boolean; localAuditPending: boolean }>(`/api/batches/${encodeURIComponent(batchId)}/feishu/submit`, { method: 'POST', body: JSON.stringify(preview) })
 
 export async function downloadCurrentRules() {
   const path = '/api/rules/export/current'

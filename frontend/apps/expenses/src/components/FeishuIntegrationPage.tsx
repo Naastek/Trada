@@ -47,8 +47,8 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin }: { categor
     <Panel title="我的飞书报销身份" hint="审批发起人和收款账户均按当前 PassAuth 账号隔离。">
       {!status?.connection ? <EmptyState message="管理员尚未配置飞书费用报销连接。" /> : !status.connection.enabled ? <EmptyState message="飞书费用报销连接已停用，请先由管理员重新启用。" /> : <div className="feishu-identity">
         <div><strong>{status.identity ? `已绑定：${status.identity.feishuUserName || status.identity.feishuUserId}` : '尚未绑定飞书账号'}</strong><span>绑定后，Expenses 才能以你的身份发起费用报销。</span></div>
-        <Button icon={<Link2 size={15} />} onClick={() => window.location.assign(feishuAuthorizeUrl())}>{status.identity ? '重新绑定飞书' : '绑定飞书账号'}</Button>
-        {status.identity ? <><NativeSelectField id="feishu-account-option" label="收款账户" options={[{ value: '', label: '请选择飞书收款账户' }, ...accountOptions]} value={accountOptionId} onChange={setAccountOptionId} /><Button disabled={!accountOptionId.trim() || saving} icon={<Save size={15} />} onClick={() => void saveAccount()}>保存收款账户</Button></> : null}
+        {status.identity?.adminManaged ? <span>该审批身份由管理员统一配置，如需调整请联系管理员。</span> : <Button icon={<Link2 size={15} />} onClick={() => window.location.assign(feishuAuthorizeUrl())}>{status.identity ? '重新绑定飞书' : '绑定飞书账号'}</Button>}
+        {status.identity && !status.identity.adminManaged ? <><NativeSelectField id="feishu-account-option" label="收款账户" options={[{ value: '', label: '请选择飞书收款账户' }, ...accountOptions]} value={accountOptionId} onChange={setAccountOptionId} /><Button disabled={!accountOptionId.trim() || saving} icon={<Save size={15} />} onClick={() => void saveAccount()}>保存收款账户</Button></> : null}
       </div>}
     </Panel>
     {isPlatformAdmin ? <Panel title="飞书企业自建应用" hint="App Secret 只会加密保存，页面不会回显。保存后必须校验实际审批定义，才能确认控件映射。">

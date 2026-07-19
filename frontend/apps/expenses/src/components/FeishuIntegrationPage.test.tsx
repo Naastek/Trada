@@ -36,6 +36,19 @@ describe('FeishuIntegrationPage', () => {
     expect(screen.queryByRole('button', { name: '保存加密配置' })).not.toBeInTheDocument()
   })
 
+  it('does not offer self-service rebinding when an administrator manages the identity', async () => {
+    api.fetchFeishuStatus.mockResolvedValueOnce({
+      connection: { id: 'primary', name: '费用报销', enabled: true, submitMode: 'review' },
+      identity: { connectionId: 'primary', authUserId: 'u1', feishuUserId: 'f-admin', feishuUserName: '管理员指定用户', accountOptionId: 'bank-option', adminManaged: true, updatedAt: 'now' },
+    })
+    render(<FeishuIntegrationPage categories={['差旅费']} isPlatformAdmin={false} />)
+
+    expect(await screen.findByText(/由管理员统一配置/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /重新绑定飞书/ })).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('收款账户')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '保存收款账户' })).not.toBeInTheDocument()
+  })
+
   it('loads a disabled connection so an administrator can enable it again', async () => {
     api.fetchFeishuStatus.mockResolvedValueOnce({
       connection: { id: 'primary', name: '费用报销', appId: 'cli_test', hasAppSecret: true, approvalCode: 'approval-code', oauthRedirectUrl: 'https://example.com/callback', enabled: false, submitMode: 'review', fields, categoryOptions: { 差旅费: 'travel-option' } },

@@ -10,3 +10,5 @@ npm run test:run
 ```
 
 飞书费用报销接入、权限、控件映射和生产密钥配置见 [`docs/integrations/expenses-feishu-setup.md`](../../../docs/integrations/expenses-feishu-setup.md)。
+
+飞书审批发起身份保存在 Expenses 自己的 `expenses_feishu_identity_links` 中，以当前 PassAuth `authUserId` 为键匹配飞书 `user_id` 和收款账户。普通用户可通过 OAuth 自助绑定；平台管理员可通过独立的“飞书用户匹配”页面维护全量一对一映射。管理员维护的身份不可由用户 OAuth 覆盖，写入前还会向 PassAuth 校验目标账号处于启用状态且可访问 Expenses；提交确认版本同时绑定飞书用户和收款账户，配置变化后必须重新预览。该业务映射不写入 platform/auth。

@@ -10,7 +10,7 @@ import { PDFParse } from 'pdf-parse'
 import request from 'supertest'
 import sharp from 'sharp'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { assertBatchUploadTotalSize, createApp, createBatchUpload, extractInvoiceAmountCents, extractInvoiceIdentity, MAX_REQUEST_UPLOAD_BYTES, recognizeInvoiceAmount } from './createApp.js'
+import { assertBatchUploadTotalSize, createApp, createBatchUpload, extractInvoiceAmountCents, extractInvoiceIdentity, MAX_REQUEST_UPLOAD_BYTES, recognizeInvoiceAmount, validateFeishuMappingTarget } from './createApp.js'
 import { createRepository, type Repository } from './repository.js'
 
 describe('Expenses API', () => {
@@ -55,6 +55,21 @@ describe('Expenses API', () => {
     page.node.addContentStream(document.context.register(stream))
     return Buffer.from(await document.save())
   }
+
+  it('validates an administrator-selected Feishu mapping target against PassAuth access', async () => {
+    const accounts = [
+      { id: 'enabled-user', status: 'active', isPlatformAdmin: false, grants: [{ moduleKey: 'expenses', enabled: true }] },
+      { id: 'closed-user', status: 'active', isPlatformAdmin: false, grants: [{ moduleKey: 'expenses', enabled: false }] },
+      { id: 'disabled-user', status: 'disabled', isPlatformAdmin: true, grants: [] },
+    ]
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ accounts }), { status: 200 })) as unknown as typeof fetch
+
+    await expect(validateFeishuMappingTarget('enabled-user', { platformAuthBaseUrl: 'http://passauth.test', cookieHeader: 'passauth_session=test', fetchImpl })).resolves.toBeUndefined()
+    await expect(validateFeishuMappingTarget('closed-user', { platformAuthBaseUrl: 'http://passauth.test', fetchImpl })).rejects.toThrow('尚未开通 Expenses')
+    await expect(validateFeishuMappingTarget('disabled-user', { platformAuthBaseUrl: 'http://passauth.test', fetchImpl })).rejects.toThrow('有效的 Trada 用户')
+    await expect(validateFeishuMappingTarget('missing-user', { platformAuthBaseUrl: 'http://passauth.test', fetchImpl })).rejects.toThrow('有效的 Trada 用户')
+    expect(fetchImpl).toHaveBeenCalledWith(new URL('http://passauth.test/api/passauth/accounts'), expect.objectContaining({ headers: expect.objectContaining({ cookie: 'passauth_session=test' }) }))
+  })
 
   it('only accepts the lowercase total when it matches the uppercase total on the 价税合计 line', () => {
     expect(extractInvoiceAmountCents('价税合计（大写）壹佰零肆元整（小写）￥104.00')).toBe(10400)

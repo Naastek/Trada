@@ -1,0 +1,33 @@
+import { fireEvent, render, screen } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+import * as api from '../api/client'
+import { FeishuIdentityMappingsPage } from './FeishuIdentityMappingsPage'
+
+vi.mock('../api/client', async () => {
+  const actual = await vi.importActual<typeof import('../api/client')>('../api/client')
+  return { ...actual, fetchFeishuMappingAccounts: vi.fn(), fetchFeishuIdentityLinks: vi.fn(), fetchFeishuOptions: vi.fn(), saveFeishuIdentityLink: vi.fn() }
+})
+
+describe('FeishuIdentityMappingsPage', () => {
+  beforeEach(() => {
+    vi.mocked(api.fetchFeishuMappingAccounts).mockResolvedValue({ accounts: [{ id: 'trada-1', username: 'zhangsan', displayName: '张三', status: 'active', isPlatformAdmin: false, grants: [{ accountId: 'trada-1', moduleKey: 'expenses', enabled: true }] }] })
+    vi.mocked(api.fetchFeishuIdentityLinks).mockResolvedValue({ identityLinks: [{ connectionId: 'primary', authUserId: 'trada-1', feishuUserId: 'feishu-1', feishuUserName: '飞书张三', accountOptionId: 'bank-1', updatedAt: '2026-07-19T08:00:00.000Z' }] })
+    vi.mocked(api.fetchFeishuOptions).mockResolvedValue({ accountOptions: [{ value: 'bank-1', label: '工资卡' }], categoryOptions: [] })
+    vi.mocked(api.saveFeishuIdentityLink).mockResolvedValue({ identity: { connectionId: 'primary', authUserId: 'trada-1', feishuUserId: 'feishu-2', feishuUserName: '飞书张三', accountOptionId: 'bank-1', updatedAt: '2026-07-19T09:00:00.000Z' } })
+  })
+
+  it('shows the complete Trada-to-Feishu mapping and lets an administrator edit it', async () => {
+    render(<FeishuIdentityMappingsPage />)
+    expect(await screen.findByText('feishu-1')).toBeInTheDocument()
+    expect(screen.getByText('trada-1')).toBeInTheDocument()
+    expect(screen.getAllByText('工资卡')).not.toHaveLength(0)
+
+    fireEvent.click(screen.getByRole('button', { name: '编辑' }))
+    fireEvent.change(screen.getByLabelText('飞书 user_id'), { target: { value: 'feishu-2' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存用户匹配' }))
+
+    expect(api.saveFeishuIdentityLink).toHaveBeenCalledWith({ authUserId: 'trada-1', feishuUserId: 'feishu-2', feishuUserName: '飞书张三', accountOptionId: 'bank-1' })
+    expect(await screen.findByText(/后续将以所选飞书用户发起审批/)).toBeInTheDocument()
+  })
+})

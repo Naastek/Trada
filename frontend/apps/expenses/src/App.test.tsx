@@ -46,6 +46,7 @@ describe('Expenses app', () => {
     expect(screen.getByRole('button', { name: '规则测试' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '变更记录' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '四角导出设置' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '飞书用户匹配' })).toBeInTheDocument()
   })
 
   it('hides the PDF export settings navigation from ordinary users', async () => {
@@ -53,6 +54,7 @@ describe('Expenses app', () => {
     render(<App />)
     expect(await screen.findByRole('heading', { name: '1. 上传发票（行程单自动剔除）' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '四角导出设置' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '飞书用户匹配' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '打开手机菜单' }))
     expect(within(screen.getByRole('navigation', { name: '手机导航' })).queryByRole('button', { name: '四角导出设置' })).not.toBeInTheDocument()
   })

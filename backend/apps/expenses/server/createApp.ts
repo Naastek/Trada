@@ -19,7 +19,7 @@ import { extractImageText, extractPdfText, InvalidPdfError, PdfOcrError, type Oc
 import { builtInItemTypeSet, builtInRuleSet, classify, LEGACY_CATEGORY_MAP, MAX_CLASSIFICATION_TEXT_CHARS, REVIEW_DIR, UNREADABLE_DIR, type ClassificationResult } from './ruleEngine.js'
 import { DELETED_ITEM_TYPE_NOTE, type AmountVerificationStatus, type AuditActor, type BatchException, type BatchItem, type BatchItemForExport, type PdfExportField, type PdfExportSettings, type Repository, type UploadBatchItem } from './repository.js'
 
-export interface CreateAppOptions extends AuthOptions { feishuIntegration?: ExpensesFeishuIntegration; internalPlatformToken?: string; storageDir?: string; pdfFontPath?: string; removeStoredBatchFiles?: (paths: string[], storageDir: string) => Promise<void>; readPdfFile?: (path: string) => Promise<Buffer>; ocrPage?: OcrPage; now?: () => Date }
+export interface CreateAppOptions extends AuthOptions { feishuIntegration?: ExpensesFeishuIntegration; validateFeishuMappingTarget?: (authUserId: string) => Promise<void>; internalPlatformToken?: string; storageDir?: string; pdfFontPath?: string; removeStoredBatchFiles?: (paths: string[], storageDir: string) => Promise<void>; readPdfFile?: (path: string) => Promise<Buffer>; ocrPage?: OcrPage; now?: () => Date }
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 1024 * 1024 } })
 /** Keep below the deployed 50m proxy limit, including multipart framing. */
 export const MAX_REQUEST_UPLOAD_BYTES = 48 * 1024 * 1024
@@ -42,6 +42,19 @@ function constantTimeEqual(left: string, right: string) { const a = Buffer.from(
 function requireInternalToken(request: express.Request, token: string) { if (!token || !constantTimeEqual(request.get('x-trada-internal-token') ?? '', token)) throw new HttpError(401, '内部接口认证失败') }
 function stringParam(request: express.Request, key: string) { const value = request.params[key]; return Array.isArray(value) ? value[0] ?? '' : value ?? '' }
 function isPlainObject(value: unknown): value is Record<string, unknown> { return Boolean(value) && typeof value === 'object' && !Array.isArray(value) }
+export async function validateFeishuMappingTarget(authUserId: string, input: { platformAuthBaseUrl?: string; cookieHeader?: string; fetchImpl?: typeof fetch }) {
+  if (!input.platformAuthBaseUrl) throw new HttpError(503, 'PassAuth 目标账号校验未配置')
+  let response: Response
+  try {
+    response = await (input.fetchImpl ?? fetch)(new URL('/api/passauth/accounts', input.platformAuthBaseUrl), { signal: AbortSignal.timeout(5_000), headers: { accept: 'application/json', cookie: input.cookieHeader ?? '' } })
+  } catch { throw new HttpError(503, '暂时无法向 PassAuth 校验目标账号') }
+  if (!response.ok) throw new HttpError(response.status === 401 || response.status === 403 ? response.status : 503, 'PassAuth 拒绝了目标账号校验')
+  const body = await response.json().catch(() => null) as { accounts?: Array<{ id?: unknown; status?: unknown; isPlatformAdmin?: unknown; grants?: Array<{ moduleKey?: unknown; enabled?: unknown }> }> } | null
+  const account = body?.accounts?.find((entry) => entry.id === authUserId)
+  if (!account || account.status !== 'active') throw new HttpError(400, '请选择有效的 Trada 用户')
+  const expensesEnabled = account.isPlatformAdmin === true || account.grants?.some((grant) => grant.moduleKey === 'expenses' && grant.enabled === true) === true
+  if (!expensesEnabled) throw new HttpError(400, '目标 Trada 用户尚未开通 Expenses')
+}
 function shouldRecover(request: express.Request, status: number) { return (status === 401 || status === 403) && isBrowserHtmlNavigationRequest({ method: request.method, accept: request.get('accept'), secFetchDest: request.get('sec-fetch-dest'), requestedWith: request.get('x-requested-with') }) }
 function download(response: express.Response, filename: string, payload: unknown) { response.type('application/json; charset=utf-8'); response.attachment(filename); response.send(`${JSON.stringify(payload, null, 2)}\n`) }
 function sanitizeFilename(filename: string) {
@@ -436,6 +449,29 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       response.json({ identity: options.feishuIntegration.updateAccountOption(payload.accountOptionId, actor) })
     } catch (error) { next(error) }
   })
+  app.get('/api/feishu/identity-links', (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      if (!options.feishuIntegration) throw new HttpError(503, '飞书集成尚未启用')
+      response.json({ identityLinks: options.feishuIntegration.listIdentityLinks(actor) })
+    } catch (error) { next(error) }
+  })
+  app.put('/api/feishu/identity-links/:authUserId', async (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      if (!options.feishuIntegration) throw new HttpError(503, '飞书集成尚未启用')
+      const payload = isPlainObject(request.body) ? request.body : {}
+      const authUserId = stringParam(request, 'authUserId')
+      if (options.validateFeishuMappingTarget) await options.validateFeishuMappingTarget(authUserId)
+      else if (!options.authOverride) await validateFeishuMappingTarget(authUserId, { platformAuthBaseUrl: options.platformAuthVerifyUrl, cookieHeader: request.headers.cookie })
+      response.json({ identity: await options.feishuIntegration.upsertIdentityLink({
+        authUserId,
+        feishuUserId: typeof payload.feishuUserId === 'string' ? payload.feishuUserId : '',
+        feishuUserName: typeof payload.feishuUserName === 'string' ? payload.feishuUserName : '',
+        accountOptionId: typeof payload.accountOptionId === 'string' ? payload.accountOptionId : '',
+      }, actor) })
+    } catch (error) { next(error) }
+  })
   app.get('/api/batches/:id/feishu/preview', async (request, response, next) => {
     try {
       const actor = requireActor(request as AuthenticatedRequest)
@@ -451,6 +487,8 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       response.json(await options.feishuIntegration.submit(stringParam(request, 'id'), actor, {
         batchUpdatedAt: typeof payload.batchUpdatedAt === 'string' ? payload.batchUpdatedAt : '',
         connectionRevision: typeof payload.connectionRevision === 'number' ? payload.connectionRevision : Number.NaN,
+        feishuUserId: typeof payload.feishuUserId === 'string' ? payload.feishuUserId : '',
+        accountOptionId: typeof payload.accountOptionId === 'string' ? payload.accountOptionId : '',
       }))
     } catch (error) { next(error) }
   })

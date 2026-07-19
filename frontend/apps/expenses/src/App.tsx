@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { CheckCircle2, Download, FileCheck2, FileJson, FileSearch, FileUp, FolderCheck, History, Inbox, LogOut, Plus, ScanText, Save, Settings2, TriangleAlert, Workflow } from 'lucide-react'
+import { CheckCircle2, Download, FileCheck2, FileJson, FileSearch, FileUp, FolderCheck, History, Inbox, LogOut, Plus, ScanText, Save, Settings2, TriangleAlert, UserRoundCog, Workflow } from 'lucide-react'
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
 import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
 import { PassAuthRedirectScreen, SessionExpiredDialog } from '@trada/ui/authScreens'
@@ -15,11 +15,12 @@ import { PdfExportSettingsPage } from './components/PdfExportSettingsPage'
 import { RuleWorkspace, type RuleFocusRequest } from './components/RuleWorkspace'
 import { Workbench } from './components/Workbench'
 import { FeishuIntegrationPage } from './components/FeishuIntegrationPage'
+import { FeishuIdentityMappingsPage } from './components/FeishuIdentityMappingsPage'
 
-type View = 'workbench' | 'rules' | 'test' | 'audit' | 'pdf-export-settings' | 'feishu'
+type View = 'workbench' | 'rules' | 'test' | 'audit' | 'pdf-export-settings' | 'feishu' | 'feishu-identities'
 type Editor = { category: RuleCategory | null; name: string; form: string; note: string }
 const APP_SWITCH_OPTIONS = appSwitchOptionsFor('expenses')
-const NAV = [{ view: 'workbench' as const, label: '报销工作台', icon: Inbox }, { view: 'feishu' as const, label: '飞书集成', icon: Workflow }, { view: 'rules' as const, label: '规则维护', icon: FileJson }, { view: 'test' as const, label: '规则测试', icon: FileSearch }, { view: 'audit' as const, label: '变更记录', icon: History }, { view: 'pdf-export-settings' as const, label: '四角导出设置', icon: Settings2, adminOnly: true }]
+const NAV = [{ view: 'workbench' as const, label: '报销工作台', icon: Inbox }, { view: 'feishu' as const, label: '飞书集成', icon: Workflow }, { view: 'feishu-identities' as const, label: '飞书用户匹配', icon: UserRoundCog, adminOnly: true }, { view: 'rules' as const, label: '规则维护', icon: FileJson }, { view: 'test' as const, label: '规则测试', icon: FileSearch }, { view: 'audit' as const, label: '变更记录', icon: History }, { view: 'pdf-export-settings' as const, label: '四角导出设置', icon: Settings2, adminOnly: true }]
 const FORM_OPTIONS = ['费用报销', '费用报销单', '付款申请', '自定义'].map((value) => ({ value, label: value }))
 const ACTIVE_BATCH_STORAGE_KEY = 'expenses:active-batch-id'
 const emptyEditor = (): Editor => ({ category: null, name: '', form: '费用报销', note: '' })
@@ -262,6 +263,7 @@ export default function App() {
       {view === 'audit' ? <Panel title="变更记录" hint="最多显示最近 200 条">{auditLoading ? <LoadingState message="变更记录正在加载..." /> : auditError ? <ErrorState message={auditError} action={<Button onClick={() => void loadAudit()}>重试</Button>} /> : <AuditLog entries={audit} onOpenCategory={openRuleCategory} />}</Panel> : null}
       {view === 'pdf-export-settings' && isPlatformAdmin ? <PdfExportSettingsPage onDirtyChange={updatePdfSettingsDraftDirty} /> : null}
       {view === 'feishu' ? <FeishuIntegrationPage categories={categories.map((category) => category.name)} isPlatformAdmin={isPlatformAdmin} /> : null}
+      {view === 'feishu-identities' && isPlatformAdmin ? <FeishuIdentityMappingsPage /> : null}
     </Page>
     <Modal className="rule-transfer-modal" open={ruleTransferOpen} title="规则备份与导入" onClose={() => { setRuleTransferOpen(false); setImportFile(null) }}>
       <div className="rule-transfer-sections">
