@@ -67,6 +67,12 @@ interface PdfLoadingTaskLike {
   promise: Promise<PdfDocumentLike>
 }
 
+interface PdfPreviewGestureEvent extends Event {
+  clientX: number
+  clientY: number
+  scale: number
+}
+
 export type PdfWorkspaceDropTool = 'normal-stamp' | 'signature' | 'date'
 
 export interface PdfWorkspaceDropInput {
@@ -469,6 +475,7 @@ export function PdfWorkspace({
   const previewZoomPercentRef = useRef(DEFAULT_PREVIEW_ZOOM_PERCENT)
   const trackpadZoomTargetRef = useRef<number | null>(null)
   const trackpadZoomTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const safariGestureStartZoomRef = useRef<number | null>(null)
   const pagePanCleanupRef = useRef<(() => void) | null>(null)
   const [activePageIndex, setActivePageIndex] = useState(0)
   const [pdfDocument, setPdfDocument] = useState<PdfDocumentLike | null>(null)
@@ -494,6 +501,7 @@ export function PdfWorkspace({
     trackpadZoomTargetRef.current = null
     if (trackpadZoomTimerRef.current) clearTimeout(trackpadZoomTimerRef.current)
     trackpadZoomTimerRef.current = null
+    safariGestureStartZoomRef.current = null
     pendingZoomAnchorRef.current = null
     pagePanCleanupRef.current?.()
     pagePanCleanupRef.current = null
@@ -509,29 +517,23 @@ export function PdfWorkspace({
     const scrollArea = scrollAreaRef.current
     if (!scrollArea) return
 
-    const handleTrackpadZoom = (event: WheelEvent) => {
-      if (!event.ctrlKey) return
-      event.preventDefault()
-
+    const captureZoomAnchor = (clientX: number, clientY: number) => {
+      if (pendingZoomAnchorRef.current) return
       const rect = scrollArea.getBoundingClientRect()
-      const offsetX = event.clientX - rect.left
-      const offsetY = event.clientY - rect.top
-      const direction = Math.sign(-event.deltaY)
-      if (!direction) return
-      const zoomDelta = direction * Math.min(10, Math.max(1, Math.round(Math.abs(event.deltaY) * 0.2)))
-
-      const currentTarget = trackpadZoomTargetRef.current ?? previewZoomPercentRef.current
-      const nextTarget = clampPreviewZoomPercent(currentTarget + zoomDelta)
-      if (nextTarget === currentTarget) return
-      if (!pendingZoomAnchorRef.current) {
-        pendingZoomAnchorRef.current = {
-          contentX: scrollArea.scrollLeft + offsetX,
-          contentY: scrollArea.scrollTop + offsetY,
-          offsetX,
-          offsetY,
-          zoomPercent: previewZoomPercentRef.current,
-        }
+      const offsetX = clientX - rect.left
+      const offsetY = clientY - rect.top
+      pendingZoomAnchorRef.current = {
+        contentX: scrollArea.scrollLeft + offsetX,
+        contentY: scrollArea.scrollTop + offsetY,
+        offsetX,
+        offsetY,
+        zoomPercent: previewZoomPercentRef.current,
       }
+    }
+
+    const schedulePreviewZoom = (nextTarget: number) => {
+      const currentTarget = trackpadZoomTargetRef.current ?? previewZoomPercentRef.current
+      if (nextTarget === currentTarget) return
       trackpadZoomTargetRef.current = nextTarget
       if (trackpadZoomTimerRef.current) clearTimeout(trackpadZoomTimerRef.current)
       trackpadZoomTimerRef.current = setTimeout(() => {
@@ -546,12 +548,61 @@ export function PdfWorkspace({
       }, 40)
     }
 
-    scrollArea.addEventListener('wheel', handleTrackpadZoom, { passive: false })
+    const containPreviewGesture = (event: Event) => {
+      event.preventDefault()
+      event.stopPropagation()
+    }
+
+    const handleTrackpadZoom = (event: WheelEvent) => {
+      if (!event.ctrlKey) return
+      containPreviewGesture(event)
+
+      const direction = Math.sign(-event.deltaY)
+      if (!direction) return
+      const zoomDelta = direction * Math.min(10, Math.max(1, Math.round(Math.abs(event.deltaY) * 0.2)))
+
+      const currentTarget = trackpadZoomTargetRef.current ?? previewZoomPercentRef.current
+      const nextTarget = clampPreviewZoomPercent(currentTarget + zoomDelta)
+      if (nextTarget === currentTarget) return
+      captureZoomAnchor(event.clientX, event.clientY)
+      schedulePreviewZoom(nextTarget)
+    }
+
+    const handleSafariGestureStart = (event: Event) => {
+      const gestureEvent = event as PdfPreviewGestureEvent
+      containPreviewGesture(event)
+      safariGestureStartZoomRef.current = trackpadZoomTargetRef.current ?? previewZoomPercentRef.current
+      captureZoomAnchor(gestureEvent.clientX, gestureEvent.clientY)
+    }
+
+    const handleSafariGestureChange = (event: Event) => {
+      const gestureEvent = event as PdfPreviewGestureEvent
+      containPreviewGesture(event)
+      const startZoom = safariGestureStartZoomRef.current
+      if (startZoom === null || !Number.isFinite(gestureEvent.scale) || gestureEvent.scale <= 0) return
+      schedulePreviewZoom(clampPreviewZoomPercent(Math.round(startZoom * gestureEvent.scale)))
+    }
+
+    const handleSafariGestureEnd = (event: Event) => {
+      containPreviewGesture(event)
+      safariGestureStartZoomRef.current = null
+      if (trackpadZoomTargetRef.current === null) pendingZoomAnchorRef.current = null
+    }
+
+    const listenerOptions: AddEventListenerOptions = { capture: true, passive: false }
+    scrollArea.addEventListener('wheel', handleTrackpadZoom, listenerOptions)
+    scrollArea.addEventListener('gesturestart', handleSafariGestureStart, listenerOptions)
+    scrollArea.addEventListener('gesturechange', handleSafariGestureChange, listenerOptions)
+    scrollArea.addEventListener('gestureend', handleSafariGestureEnd, listenerOptions)
     return () => {
-      scrollArea.removeEventListener('wheel', handleTrackpadZoom)
+      scrollArea.removeEventListener('wheel', handleTrackpadZoom, listenerOptions)
+      scrollArea.removeEventListener('gesturestart', handleSafariGestureStart, listenerOptions)
+      scrollArea.removeEventListener('gesturechange', handleSafariGestureChange, listenerOptions)
+      scrollArea.removeEventListener('gestureend', handleSafariGestureEnd, listenerOptions)
       if (trackpadZoomTimerRef.current) clearTimeout(trackpadZoomTimerRef.current)
       trackpadZoomTimerRef.current = null
       trackpadZoomTargetRef.current = null
+      safariGestureStartZoomRef.current = null
       pendingZoomAnchorRef.current = null
     }
   }, [pdfUrl])

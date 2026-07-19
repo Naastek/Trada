@@ -255,6 +255,67 @@ describe('PdfWorkspace editor interactions', () => {
     expect(await screen.findByText('100%')).toBeInTheDocument()
   })
 
+  it('keeps Safari pinch zoom inside the PDF preview instead of zooming the browser page', async () => {
+    const { container } = renderWorkspace()
+
+    expect(await screen.findByText('100%')).toBeInTheDocument()
+    const scrollArea = container.querySelector('.pdf-page-scroll') as HTMLElement
+    const gestureStart = new Event('gesturestart', { bubbles: true, cancelable: true })
+    Object.defineProperties(gestureStart, {
+      clientX: { value: 320 },
+      clientY: { value: 240 },
+      scale: { value: 1 },
+    })
+    const gestureChange = new Event('gesturechange', { bubbles: true, cancelable: true })
+    Object.defineProperties(gestureChange, {
+      clientX: { value: 320 },
+      clientY: { value: 240 },
+      scale: { value: 1.2 },
+    })
+    const gestureEnd = new Event('gestureend', { bubbles: true, cancelable: true })
+
+    scrollArea.dispatchEvent(gestureStart)
+    scrollArea.dispatchEvent(gestureChange)
+    scrollArea.dispatchEvent(gestureEnd)
+
+    expect(gestureStart.defaultPrevented).toBe(true)
+    expect(gestureChange.defaultPrevented).toBe(true)
+    expect(gestureEnd.defaultPrevented).toBe(true)
+    expect(await screen.findByText('120%')).toBeInTheDocument()
+    await waitFor(() =>
+      expect(latestRenderedScale()).toBeCloseTo(fitToWorkspaceScale * 1.2, 3),
+    )
+  })
+
+  it('forgets a cancelled Safari pinch focal point before the next gesture', async () => {
+    const { container } = renderWorkspace()
+
+    expect(await screen.findByText('100%')).toBeInTheDocument()
+    const scrollArea = container.querySelector('.pdf-page-scroll') as HTMLElement
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+    scrollArea.scrollLeft = 100
+    scrollArea.scrollTop = 80
+    const safariGesture = (type: string, clientX: number, clientY: number, scale = 1) => {
+      const event = new Event(type, { bubbles: true, cancelable: true })
+      Object.defineProperties(event, {
+        clientX: { value: clientX },
+        clientY: { value: clientY },
+        scale: { value: scale },
+      })
+      return event
+    }
+
+    fireEvent(scrollArea, safariGesture('gesturestart', 200, 160))
+    fireEvent(scrollArea, safariGesture('gestureend', 200, 160))
+    fireEvent(scrollArea, safariGesture('gesturestart', 300, 200))
+    fireEvent(scrollArea, safariGesture('gesturechange', 300, 200, 1.2))
+    fireEvent(scrollArea, safariGesture('gestureend', 300, 200))
+
+    expect(await screen.findByText('120%')).toBeInTheDocument()
+    await waitFor(() => expect(scrollArea.scrollLeft).toBeCloseTo(180, 0))
+    expect(scrollArea.scrollTop).toBeCloseTo(136, 0)
+  })
+
   it('binds trackpad zoom after an empty workspace receives its first PDF', async () => {
     const { container, rerenderWorkspace } = renderWorkspace({ pdfUrl: '' })
 

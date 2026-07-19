@@ -1043,6 +1043,7 @@ textarea {
   overflow-y: auto;
   cursor: grab;
   overscroll-behavior: contain;
+  touch-action: none;
   padding: 10px 16px;
   scroll-padding: 10px 16px;
   scrollbar-color: transparent transparent;
