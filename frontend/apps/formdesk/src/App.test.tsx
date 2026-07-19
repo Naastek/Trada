@@ -317,6 +317,19 @@ describe('App', () => {
     })
     vi.stubGlobal('confirm', vi.fn(() => true))
     vi.stubGlobal('prompt', vi.fn(() => 'new-jessie-password'))
+    vi.stubGlobal('showDirectoryPicker', vi.fn(async () => ({
+      getFileHandle: vi.fn(async (_filename: string, options?: { create?: boolean }) => {
+        if (!options?.create) {
+          throw new DOMException('File does not exist', 'NotFoundError')
+        }
+        return {
+          createWritable: vi.fn(async () => ({
+            close: vi.fn(async () => undefined),
+            write: vi.fn(async () => undefined),
+          })),
+        }
+      }),
+    })))
     const anchorClick = vi.fn()
     vi.spyOn(document, 'createElement').mockImplementation(((tagName: string) => {
       const element = document.createElementNS('http://www.w3.org/1999/xhtml', tagName) as HTMLElement
@@ -440,13 +453,6 @@ describe('App', () => {
         const body = JSON.parse(String(init.body))
 
         return new Response(JSON.stringify({ id, ...body }), { status: 200 })
-      }
-
-      if (url.includes('/api/document-export/pdf-bundle')) {
-        return new Response('{}', {
-          status: 200,
-          headers: { 'X-Formdesk-Delivery-Count': '2' },
-        })
       }
 
       if (url.includes('/api/document-export/pdf/')) {
@@ -2718,6 +2724,14 @@ describe('App', () => {
       )
     })
 
+    const documentExportCalls = vi
+      .mocked(fetch)
+      .mock.calls.filter(([url]) => String(url).includes('/api/document-export/pdf/'))
+    const deliveryCall = documentExportCalls.find(([url]) => String(url).endsWith('/delivery'))
+
+    expect(documentExportCalls).toHaveLength(2)
+    expect(JSON.parse(String(deliveryCall?.[1]?.body))).not.toHaveProperty('deliveryIndex')
+
     expect(screen.getByLabelText('原文识别')).toHaveValue('')
     expect(screen.getByLabelText('产品')).toHaveValue('')
     expect(screen.getByLabelText('提货仓')).toHaveValue('')
@@ -2726,7 +2740,7 @@ describe('App', () => {
     expect(screen.getByRole('button', { name: '制单导出' })).toBeDisabled()
   })
 
-  it('downloads one bundle containing one pickup PDF and every delivery PDF in multi-destination mode', async () => {
+  it('downloads one pickup PDF and one separate delivery PDF per vehicle in multi-destination mode', async () => {
     const { container } = render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
 
@@ -2786,22 +2800,28 @@ describe('App', () => {
     await userEvent.click(screen.getByRole('button', { name: '制单导出' }))
 
     await waitFor(() => {
-      const bundleCalls = vi
+      const deliveryCalls = vi
         .mocked(fetch)
-        .mock.calls.filter(([url]) => String(url).endsWith('/api/document-export/pdf-bundle'))
-      expect(bundleCalls).toHaveLength(1)
+        .mock.calls.filter(([url]) => String(url).endsWith('/api/document-export/pdf/delivery'))
+      expect(deliveryCalls).toHaveLength(2)
     })
 
-    const documentExportCalls = vi
+    const pickupCalls = vi
       .mocked(fetch)
-      .mock.calls.filter(([url]) => String(url).includes('/api/document-export/'))
-    const bundleBody = JSON.parse(String(documentExportCalls[0]?.[1]?.body))
+      .mock.calls.filter(([url]) => String(url).endsWith('/api/document-export/pdf/pickup'))
+    const deliveryCalls = vi
+      .mocked(fetch)
+      .mock.calls.filter(([url]) => String(url).endsWith('/api/document-export/pdf/delivery'))
+    const deliveryBodies = deliveryCalls.map(([, init]) => JSON.parse(String(init?.body)))
 
-    expect(documentExportCalls).toHaveLength(1)
-    expect(bundleBody).toMatchObject({ expectedDeliveryCount: 2 })
+    expect(pickupCalls).toHaveLength(1)
+    expect(deliveryBodies.map((body) => body.deliveryIndex)).toEqual([0, 1])
+    expect(
+      vi.mocked(fetch).mock.calls.some(([url]) => String(url).endsWith('/api/document-export/pdf-bundle')),
+    ).toBe(false)
   })
 
-  it('stops multi-vehicle export and preserves the draft when the bundle delivery count is wrong', async () => {
+  it('stops multi-vehicle export and preserves the draft when a delivery response lacks its vehicle index', async () => {
     const { container } = render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
 
@@ -2857,9 +2877,13 @@ describe('App', () => {
       expect(container.querySelectorAll('.paper-sheet.delivery-sheet')).toHaveLength(3)
     })
 
-    vi.mocked(fetch).mockImplementation(async (url) => {
-      if (String(url).endsWith('/api/document-export/pdf-bundle')) {
-        return new Response('{}', { status: 200, headers: { 'X-Formdesk-Delivery-Count': '1' } })
+    vi.mocked(fetch).mockImplementation(async (url, init) => {
+      if (String(url).endsWith('/api/document-export/pdf/delivery')) {
+        const deliveryIndex = JSON.parse(String(init?.body)).deliveryIndex
+        return new Response('{}', {
+          status: 200,
+          headers: deliveryIndex === 1 ? {} : { 'X-Formdesk-Delivery-Index': String(deliveryIndex) },
+        })
       }
 
       return new Response('{}', { status: 200 })
@@ -2868,19 +2892,19 @@ describe('App', () => {
     await userEvent.click(screen.getByRole('button', { name: '制单导出' }))
 
     await waitFor(() => {
-      expect(screen.getByText('服务端返回的送货单数量不正确，已中止下载，请重试')).toBeInTheDocument()
+      expect(screen.getByText(/服务端版本过旧或不支持多车送货单导出/)).toBeInTheDocument()
     })
 
-    const bundleCalls = vi
+    const deliveryCalls = vi
       .mocked(fetch)
-      .mock.calls.filter(([url]) => String(url).endsWith('/api/document-export/pdf-bundle'))
+      .mock.calls.filter(([url]) => String(url).endsWith('/api/document-export/pdf/delivery'))
 
-    expect(bundleCalls).toHaveLength(1)
+    expect(deliveryCalls).toHaveLength(3)
     expect(screen.getByLabelText('客户')).toHaveValue('customer-tastient')
     expect(screen.getByLabelText('产品')).toHaveValue('product-butter')
     expect(screen.getByLabelText('提货仓')).toHaveValue('天津')
     expect(screen.getByRole('button', { name: '制单导出' })).toBeEnabled()
-    expect(screen.queryByText(/压缩包已导出/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/份 PDF 已导出/)).not.toBeInTheDocument()
   })
 
   it('splits shared-delivery multi-vehicle details into separate delivery previews', async () => {

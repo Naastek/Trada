@@ -224,19 +224,17 @@ export function createFormDeskDesignModeFetch(): typeof fetch {
       return jsonResponse({ ok: true })
     }
 
-    if (pathname === '/api/document-export/pdf-bundle') {
-      const payload = JSON.parse(String(init?.body ?? '{}')) as { expectedDeliveryCount?: unknown }
-      const deliveryCount =
-        typeof payload.expectedDeliveryCount === 'number' ? payload.expectedDeliveryCount : 1
-
-      return blobResponse('Design Mode ZIP placeholder', 'application/zip', {
-        'Content-Disposition': "attachment; filename*=UTF-8''design-formdesk-documents.zip",
-        'X-Formdesk-Delivery-Count': String(deliveryCount),
-      })
-    }
-
     if (pathname.startsWith('/api/document-export/pdf/')) {
-      return blobResponse('%PDF-1.4\n% Design Mode placeholder\n', 'application/pdf')
+      const payload = JSON.parse(String(init?.body ?? '{}')) as { deliveryIndex?: unknown }
+      const deliveryIndex = typeof payload.deliveryIndex === 'number' ? payload.deliveryIndex : undefined
+      const filename = pathname.endsWith('/delivery')
+        ? `design-delivery-${(deliveryIndex ?? 0) + 1}.pdf`
+        : 'design-pickup.pdf'
+      const headers = {
+        'Content-Disposition': `attachment; filename*=UTF-8''${filename}`,
+        ...(deliveryIndex === undefined ? {} : { 'X-Formdesk-Delivery-Index': String(deliveryIndex) }),
+      }
+      return blobResponse('%PDF-1.4\n% Design Mode placeholder\n', 'application/pdf', headers)
     }
 
     return jsonResponse({ message: `Design Mode fixture missing: ${pathname}` }, 404)

@@ -73,8 +73,7 @@ import { optimizeSigningImageDataUrl, readOptimizedSigningImage } from './signin
 import {
   clearCachedBootstrap,
   clearLegacyBridgeBootstrapHandoff,
-  downloadDocumentBundle,
-  downloadDocumentPdf,
+  downloadDocumentPdfs,
   fetchBootstrapWithCache,
   requestErrorMessage,
   requestErrorStatus,
@@ -1964,10 +1963,6 @@ function DraftWorkbench({
     }
   }
 
-  async function downloadPdf(side: 'pickup' | 'delivery', deliveryIndex?: number) {
-    await downloadDocumentPdf({ deliveryIndex, draft, side, signatureLayers })
-  }
-
   async function handleExport() {
     if (!canExport) {
       onToast(`请先补全：${missingFields.join('、')}`, 'error')
@@ -1975,30 +1970,24 @@ function DraftWorkbench({
     }
 
     try {
-      if (recognitionMode === 'multi') {
-        const deliveryCount = Math.max(resolved.deliveryDocuments.length, 1)
-        await downloadDocumentBundle({
+      const deliveryCount = recognitionMode === 'multi'
+        ? Math.max(resolved.deliveryDocuments.length, 1)
+        : 1
+      await downloadDocumentPdfs([
+        { draft, side: 'pickup', signatureLayers },
+        ...Array.from({ length: deliveryCount }, (_, deliveryIndex) => ({
+          deliveryIndex: recognitionMode === 'multi' ? deliveryIndex : undefined,
           draft,
-          expectedDeliveryCount: deliveryCount,
+          side: 'delivery' as const,
           signatureLayers,
-        })
-        setRawInput('')
-        setMultiRawInputs(createEmptyMultiRawInputs())
-        setUnrecognizedItems([])
-        onDraftReset()
-        onRawInputDirtyChange(false)
-        onToast(`压缩包已导出：1 份提货单 + ${deliveryCount} 份送货单，制单台已清空。`, 'success')
-        return
-      }
-
-      await downloadPdf('pickup')
-      await downloadPdf('delivery')
+        })),
+      ])
       setRawInput('')
       setMultiRawInputs(createEmptyMultiRawInputs())
       setUnrecognizedItems([])
       onDraftReset()
       onRawInputDirtyChange(false)
-      onToast('2 份 PDF 已导出，制单台已清空。', 'success')
+      onToast(`${deliveryCount + 1} 份 PDF 已导出，制单台已清空。`, 'success')
     } catch (error) {
       onToast(error instanceof Error ? error.message : '导出失败', 'error')
     }

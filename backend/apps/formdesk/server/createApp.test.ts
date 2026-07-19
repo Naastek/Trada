@@ -5,13 +5,12 @@ import { DatabaseSync } from 'node:sqlite'
 import { createHmac, pbkdf2Sync } from 'node:crypto'
 
 import request from 'supertest'
-import JSZip from 'jszip'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { createApp } from './createApp'
 import { createRepository, type Repository } from './repository'
 import { todayInputValue } from '../shared/draftModel'
-import type { DraftFormValues, ExportDocumentSide, ResolvedDocumentDraft } from '../shared/types'
+import type { DraftFormValues } from '../shared/types'
 
 let tempDir = ''
 let repository: Repository
@@ -1899,11 +1898,6 @@ describe('createApp', () => {
       draft: buildExportDraft(),
       signatureLayers: { pickup: [], delivery: [] },
     }).expect(403)
-    await guest.post('/api/document-export/pdf-bundle').send({
-      draft: buildExportDraft(),
-      expectedDeliveryCount: 1,
-      signatureLayers: { pickup: [], delivery: [] },
-    }).expect(403)
   })
 
   it('stores shared signing presets for stamps', async () => {
@@ -2190,179 +2184,18 @@ describe('createApp', () => {
     )
   })
 
-  it('exports one pickup PDF and one distinct delivery PDF per vehicle in a single ZIP bundle', async () => {
-    const renderPdf = vi.fn(async (resolved: ResolvedDocumentDraft, side: ExportDocumentSide) =>
-      Buffer.from(
-        side === 'pickup'
-          ? `pickup:${resolved.pickupDocument.lineItems.map((item) => item.vehicleNumber).join(',')}`
-          : `delivery:${resolved.deliveryDocument.vehicleNumber}:${resolved.deliveryDocument.deliveryQuantity}`,
-      ),
-    )
-    const app = createApp(repository, { renderPdf, sessionCookieName: 'test_session' })
-    const agent = request.agent(app)
-    await agent.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) })
-
-    const response = await agent
-      .post('/api/document-export/pdf-bundle')
-      .buffer(true)
-      .parse((binaryResponse, callback) => {
-        const chunks: Buffer[] = []
-        binaryResponse.on('data', (chunk: Buffer) => chunks.push(chunk))
-        binaryResponse.on('end', () => callback(null, Buffer.concat(chunks)))
-      })
-      .send({
-        draft: buildExportDraft({
-          pickupServiceCompanyId: 'service-nanjing-hengwei',
-          deliveryServiceCompanyId: 'service-hengwei-shichuang',
-          lineItems: [
-            {
-              productId: 'product-sample',
-              vehicleNumber: '沪A12345',
-              vehicleType: '冷藏车',
-              driverName: '李强',
-              driverPhone: '13700000000',
-              driverIdCard: '310101199001011234',
-              pickupTonnage: '16吨',
-              deliveryTonnage: '16吨',
-              pickupQuantity: '1000',
-              deliveryQuantity: '1000',
-              shipmentQuantity: '1000',
-              sealNumber: '一号封',
-              pickupNotes: '',
-            },
-            {
-              productId: 'product-sample',
-              vehicleNumber: '苏B54321',
-              vehicleType: '厢式车',
-              driverName: '王强',
-              driverPhone: '13700000001',
-              driverIdCard: '310101199001011235',
-              pickupTonnage: '14吨',
-              deliveryTonnage: '14吨',
-              pickupQuantity: '875',
-              deliveryQuantity: '875',
-              shipmentQuantity: '875',
-              sealNumber: '二号封',
-              pickupNotes: '',
-            },
-          ],
-        }),
-        expectedDeliveryCount: 2,
-        signatureLayers: { pickup: [], delivery: [] },
-      })
-
-    expect(response.status).toBe(200)
-    expect(response.headers['content-type']).toMatch(/^application\/zip/)
-    expect(response.headers['x-formdesk-delivery-count']).toBe('2')
-    expect(attachmentFilename(response)).toBe('制单导出-天津-2026-04-27.zip')
-
-    const zip = await JSZip.loadAsync(response.body as Buffer)
-    const filenames = Object.keys(zip.files).sort()
-    const fileContents = await Promise.all(
-      filenames.map(async (filename) => [filename, await zip.file(filename)?.async('string')] as const),
-    )
-
-    expect(filenames).toEqual([
-      '提货单-南京恒伟-天津-2026-04-27.pdf',
-      '送货单-恒伟实创-武汉-车1-沪A12345-2026-04-28.pdf',
-      '送货单-恒伟实创-武汉-车2-苏B54321-2026-04-28.pdf',
-    ].sort())
-    expect(fileContents).toEqual(expect.arrayContaining([
-      expect.arrayContaining(['提货单-南京恒伟-天津-2026-04-27.pdf', expect.stringContaining('沪A12345,苏B54321')]),
-      expect.arrayContaining(['送货单-恒伟实创-武汉-车1-沪A12345-2026-04-28.pdf', 'delivery:沪A12345:1000']),
-      expect.arrayContaining(['送货单-恒伟实创-武汉-车2-苏B54321-2026-04-28.pdf', 'delivery:苏B54321:875']),
-    ]))
-    expect(renderPdf).toHaveBeenCalledTimes(3)
-  })
-
-  it('rejects a stale bundle delivery count before rendering any PDFs', async () => {
+  it('does not expose the retired ZIP bundle export route', async () => {
     const renderPdf = vi.fn(async () => Buffer.from('%PDF-1.4 fake'))
     const app = createApp(repository, { renderPdf, sessionCookieName: 'test_session' })
     const agent = request.agent(app)
     await agent.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) })
 
-    const response = await agent.post('/api/document-export/pdf-bundle').send({
-      draft: buildExportDraft({
-        lineItems: [
-          {
-            productId: 'product-sample',
-            vehicleNumber: '沪A12345',
-            vehicleType: '',
-            driverName: '',
-            driverPhone: '',
-            driverIdCard: '',
-            pickupTonnage: '',
-            deliveryTonnage: '',
-            pickupQuantity: '1000',
-            deliveryQuantity: '1000',
-            shipmentQuantity: '1000',
-            sealNumber: '',
-            pickupNotes: '',
-          },
-          {
-            productId: 'product-sample',
-            vehicleNumber: '苏B54321',
-            vehicleType: '',
-            driverName: '',
-            driverPhone: '',
-            driverIdCard: '',
-            pickupTonnage: '',
-            deliveryTonnage: '',
-            pickupQuantity: '875',
-            deliveryQuantity: '875',
-            shipmentQuantity: '875',
-            sealNumber: '',
-            pickupNotes: '',
-          },
-        ],
-      }),
+    await agent.post('/api/document-export/pdf-bundle').send({
+      draft: buildExportDraft(),
       expectedDeliveryCount: 1,
       signatureLayers: { pickup: [], delivery: [] },
-    })
-
-    expect(response.status).toBe(409)
-    expect(response.body).toEqual({ message: '多车送货单数量已变化，请重新识别后再导出' })
+    }).expect(404, { message: '接口不存在' })
     expect(renderPdf).not.toHaveBeenCalled()
-  })
-
-  it('aborts a streamed bundle when a delivery PDF render fails after pickup', async () => {
-    const renderPdf = vi
-      .fn()
-      .mockResolvedValueOnce(Buffer.from('%PDF-1.4 pickup'))
-      .mockImplementationOnce(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 25))
-        throw new Error('delivery render failed')
-      })
-    const app = createApp(repository, { renderPdf, sessionCookieName: 'test_session' })
-    const agent = request.agent(app)
-    await agent.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) })
-
-    const exportRequest = agent.post('/api/document-export/pdf-bundle').send({
-      draft: buildExportDraft({
-        lineItems: [
-          {
-            productId: 'product-sample',
-            vehicleNumber: '沪A12345',
-            vehicleType: '',
-            driverName: '',
-            driverPhone: '',
-            driverIdCard: '',
-            pickupTonnage: '',
-            deliveryTonnage: '',
-            pickupQuantity: '1000',
-            deliveryQuantity: '1000',
-            shipmentQuantity: '1000',
-            sealNumber: '',
-            pickupNotes: '',
-          },
-        ],
-      }),
-      expectedDeliveryCount: 1,
-      signatureLayers: { pickup: [], delivery: [] },
-    })
-
-    await expect(exportRequest).rejects.toThrow(/aborted|closed|delivery render failed/i)
-    expect(renderPdf).toHaveBeenCalledTimes(2)
   })
 
   it('bounds and sanitizes an indexed delivery vehicle segment in the export filename', async () => {

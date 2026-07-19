@@ -1,6 +1,4 @@
 import express from 'express'
-import archiver from 'archiver'
-import { finished } from 'node:stream/promises'
 
 import { isBrowserHtmlNavigationRequest } from '@trada/shared/httpNavigation'
 import {
@@ -353,14 +351,6 @@ function buildDocumentExportFilename(
     ...(vehicleLabel ? [vehicleLabel] : []),
     filenamePart(date, '未填日期'),
   ].join('-') + '.pdf'
-}
-
-function buildDocumentBundleFilename(draft: ExportDocumentInput['draft']): string {
-  return [
-    '制单导出',
-    filenamePart(draft.originName, '未填起点'),
-    filenamePart(draft.pickupDate, '未填日期'),
-  ].join('-') + '.zip'
 }
 
 function readDeliveryIndex(value: unknown): number | null {
@@ -781,109 +771,6 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
         applyAutomaticSigningLayers(bootstrap, payload.draft, payload.signatureLayers),
       ),
     )
-  })
-
-  app.post('/api/document-export/pdf-bundle', async (request, response, next) => {
-    try {
-      const authRequest = request as AuthenticatedRequest
-      const currentUser = requirePermissions(
-        repository,
-        authRequest,
-        ['formdesk.page.draft', 'formdesk.document.exportPdf'],
-        { mutable: true },
-      )
-      const dataAccessUser = repositoryUserForRequest(currentUser)
-      const payload = request.body as ExportDocumentInput & { expectedDeliveryCount?: unknown }
-      const bootstrap = {
-        currentUser,
-        masterData: repository.listMasterData(dataAccessUser),
-        documentDefaults: {
-          operatorName: currentUser.name,
-          operatorPhone: currentUser.phone,
-        },
-        signingPresets: repository.listSigningPresets(dataAccessUser),
-      }
-      const resolved = resolveDocument(
-        bootstrap,
-        payload.draft,
-        applyAutomaticSigningLayers(bootstrap, payload.draft, payload.signatureLayers),
-      )
-      const expectedDeliveryCount = payload.expectedDeliveryCount
-
-      if (
-        typeof expectedDeliveryCount !== 'number' ||
-        !Number.isInteger(expectedDeliveryCount) ||
-        expectedDeliveryCount < 1 ||
-        expectedDeliveryCount !== resolved.deliveryDocuments.length
-      ) {
-        throw new HttpError(409, '多车送货单数量已变化，请重新识别后再导出')
-      }
-
-      const pickupFilename = buildDocumentExportFilename(payload.draft, bootstrap.masterData, 'pickup')
-      const pickupPdf = await renderPdf(resolved, 'pickup')
-      const archive = archiver('zip', { zlib: { level: 9 } })
-      let clientDisconnected = false
-      const abortForDisconnect = () => {
-        if (!response.writableFinished) {
-          clientDisconnected = true
-          archive.abort()
-        }
-      }
-      archive.once('error', (error) => {
-        if (!response.destroyed) {
-          response.destroy(error)
-        }
-      })
-
-      const filename = buildDocumentBundleFilename(payload.draft)
-      response.setHeader('Content-Type', 'application/zip')
-      response.setHeader('X-Formdesk-Delivery-Count', String(resolved.deliveryDocuments.length))
-      response.setHeader('X-Accel-Buffering', 'no')
-      response.setHeader(
-        'Content-Disposition',
-        `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`,
-      )
-      request.once('aborted', abortForDisconnect)
-      response.once('close', abortForDisconnect)
-
-      try {
-        archive.pipe(response)
-        archive.append(pickupPdf, { name: pickupFilename })
-
-        for (let index = 0; index < resolved.deliveryDocuments.length; index += 1) {
-          const deliveryDocument = resolved.deliveryDocuments[index]
-          const renderInput = { ...resolved, deliveryDocument }
-          const deliveryFilename = buildDocumentExportFilename(
-            payload.draft,
-            bootstrap.masterData,
-            'delivery',
-            deliveryDocument,
-            index,
-          )
-          const deliveryPdf = await renderPdf(renderInput, 'delivery')
-
-          if (clientDisconnected) {
-            return
-          }
-          archive.append(deliveryPdf, { name: deliveryFilename })
-        }
-
-        await archive.finalize()
-        await finished(response)
-      } catch (error) {
-        archive.abort()
-        if (response.headersSent) {
-          response.destroy(error instanceof Error ? error : new Error('多车单据导出失败'))
-          return
-        }
-        throw error
-      } finally {
-        request.off('aborted', abortForDisconnect)
-        response.off('close', abortForDisconnect)
-      }
-    } catch (error) {
-      next(error)
-    }
   })
 
   app.post('/api/document-export/pdf/:side', async (request, response, next) => {

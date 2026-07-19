@@ -218,17 +218,31 @@ export function clearLegacyBridgeBootstrapHandoff() {
   }
 }
 
-export async function downloadDocumentPdf({
-  deliveryIndex,
-  draft,
-  side,
-  signatureLayers,
-}: {
+export interface DocumentPdfDownloadRequest {
   deliveryIndex?: number
   draft: DraftFormValues
   side: DocumentSide
   signatureLayers: SignatureLayerState
-}) {
+}
+
+interface PreparedDocumentPdfDownload {
+  blob: Blob
+  filename: string
+}
+
+type DirectoryPickerWindow = Window & {
+  showDirectoryPicker?: (options?: {
+    id?: string
+    mode?: 'read' | 'readwrite'
+  }) => Promise<FileSystemDirectoryHandle>
+}
+
+async function prepareDocumentPdfDownload({
+  deliveryIndex,
+  draft,
+  side,
+  signatureLayers,
+}: DocumentPdfDownloadRequest): Promise<PreparedDocumentPdfDownload> {
   const response = await fetch(apiUrl(`/api/document-export/pdf/${side}`), {
     method: 'POST',
     credentials: 'include',
@@ -254,6 +268,10 @@ export async function downloadDocumentPdf({
   const filename = matched
     ? decodeURIComponent(matched[1])
     : `${side === 'pickup' ? '提货单' : '送货单'}.pdf`
+  return { blob, filename }
+}
+
+function triggerDocumentPdfDownload({ blob, filename }: PreparedDocumentPdfDownload) {
   const url = window.URL.createObjectURL(blob)
   const anchor = document.createElement('a')
 
@@ -263,44 +281,54 @@ export async function downloadDocumentPdf({
   window.URL.revokeObjectURL(url)
 }
 
-export async function downloadDocumentBundle({
-  draft,
-  expectedDeliveryCount,
-  signatureLayers,
-}: {
-  draft: DraftFormValues
-  expectedDeliveryCount: number
-  signatureLayers: SignatureLayerState
-}) {
-  const endpoint = '/api/document-export/pdf-bundle'
-  const response = await fetch(apiUrl(endpoint), {
-    method: 'POST',
-    credentials: 'include',
-    headers: { Accept: 'application/zip, application/json', 'Content-Type': 'application/json' },
-    body: JSON.stringify({ draft, expectedDeliveryCount, signatureLayers }),
-  })
+export async function downloadDocumentPdf(request: DocumentPdfDownloadRequest) {
+  triggerDocumentPdfDownload(await prepareDocumentPdfDownload(request))
+}
 
-  if (!response.ok) {
-    if (response.status === 401) {
-      notifySessionExpired(endpoint)
+async function availableExportFilename(directory: FileSystemDirectoryHandle, requestedFilename: string) {
+  const dotIndex = requestedFilename.lastIndexOf('.')
+  const stem = dotIndex > 0 ? requestedFilename.slice(0, dotIndex) : requestedFilename
+  const extension = dotIndex > 0 ? requestedFilename.slice(dotIndex) : ''
+
+  for (let copyIndex = 1; copyIndex <= 999; copyIndex += 1) {
+    const candidate = copyIndex === 1 ? requestedFilename : `${stem} (${copyIndex})${extension}`
+
+    try {
+      await directory.getFileHandle(candidate)
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'NotFoundError') {
+        return candidate
+      }
+      throw error
     }
-    const body = (await response.json().catch(() => null)) as { message?: string } | null
-    throw new Error(body?.message ?? '多车单据导出失败')
   }
 
-  if (response.headers.get('X-Formdesk-Delivery-Count') !== String(expectedDeliveryCount)) {
-    throw new Error('服务端返回的送货单数量不正确，已中止下载，请重试')
+  throw new Error(`无法为 ${requestedFilename} 生成不重复的文件名`)
+}
+
+export async function downloadDocumentPdfs(requests: DocumentPdfDownloadRequest[]) {
+  const showDirectoryPicker = (window as DirectoryPickerWindow).showDirectoryPicker
+  if (!showDirectoryPicker) {
+    throw new Error('当前浏览器不支持同时导出多个 PDF，请使用最新版 Chrome 或 Edge 后重试')
   }
 
-  const blob = await response.blob()
-  const disposition = response.headers.get('Content-Disposition')
-  const matched = disposition?.match(/filename\*=UTF-8''([^;]+)/i)
-  const filename = matched ? decodeURIComponent(matched[1]) : '多车单据.zip'
-  const url = window.URL.createObjectURL(blob)
-  const anchor = document.createElement('a')
+  let directory: FileSystemDirectoryHandle
+  try {
+    directory = await showDirectoryPicker.call(window, { id: 'formdesk-pdf-export', mode: 'readwrite' })
+  } catch (error) {
+    if (isAbortError(error)) {
+      throw new Error('已取消选择 PDF 保存文件夹，制单内容已保留')
+    }
+    throw error
+  }
 
-  anchor.href = url
-  anchor.download = filename
-  anchor.click()
-  window.URL.revokeObjectURL(url)
+  const downloads = await Promise.all(requests.map(prepareDocumentPdfDownload))
+
+  for (const download of downloads) {
+    const filename = await availableExportFilename(directory, download.filename)
+    const fileHandle = await directory.getFileHandle(filename, { create: true })
+    const writable = await fileHandle.createWritable()
+    await writable.write(download.blob)
+    await writable.close()
+  }
 }
