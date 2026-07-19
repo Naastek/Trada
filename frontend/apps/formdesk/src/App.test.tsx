@@ -1781,6 +1781,18 @@ describe('App', () => {
     )
   })
 
+  it('keeps the enlarged paper and controls inside one centered dialog surface', () => {
+    expect(appStyles).toMatch(
+      /\.document-preview-modal__dialog\s*\{[^}]*grid-template-rows:\s*auto minmax\(0,\s*1fr\)[^}]*overflow:\s*hidden[^}]*background:\s*var\(--color-surface-raised\)[^}]*box-shadow:\s*var\(--shadow-floating\)/s,
+    )
+    expect(appStyles).toMatch(
+      /\.document-preview-modal__header\s*\{[^}]*border-bottom:[^}]*background:\s*var\(--color-surface-raised\)[^}]*border-radius:\s*0/s,
+    )
+    expect(appStyles).toMatch(
+      /\.document-preview-modal__body\s*\{[^}]*min-height:\s*0[^}]*overflow:\s*auto/s,
+    )
+  })
+
   it('closes the enlarged paper review mode from empty modal space', async () => {
     const { container } = render(<DocumentPreview
       draft={createPreviewFixture().resolved}

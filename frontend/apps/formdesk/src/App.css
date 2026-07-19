@@ -2859,13 +2859,16 @@ button {
 
 .document-preview-modal__dialog {
   display: grid;
-  gap: 1rem;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 0;
   width: min(92vw, 1440px);
   max-height: calc(100vh - 4rem);
+  overflow: hidden;
   padding: 0;
-  border: 0;
-  background: transparent;
-  box-shadow: none;
+  border: 1px solid var(--color-border-medium);
+  border-radius: 8px;
+  background: var(--color-surface-raised);
+  box-shadow: var(--shadow-floating);
 }
 
 .document-preview-modal__header {
@@ -2874,15 +2877,18 @@ button {
   justify-content: space-between;
   gap: 1rem;
   padding: 0.8rem 1rem;
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  background: rgba(249, 251, 249, 0.92);
-  border-radius: 8px;
-  box-shadow: 0 18px 36px rgba(8, 18, 15, 0.22);
+  border: 0;
+  border-bottom: 1px solid var(--color-divider);
+  background: var(--color-surface-raised);
+  border-radius: 0;
+  box-shadow: none;
 }
 
 .document-preview-modal__body {
+  min-height: 0;
   overflow: auto;
-  padding: 1rem 0;
+  padding: 1rem;
+  background: var(--color-surface-alt);
 }
 
 .document-preview-modal__sheet-shell {
@@ -3291,6 +3297,8 @@ button {
     width: 100vw;
     max-height: 100vh;
     gap: 0;
+    border: 0;
+    border-radius: 0;
     background: var(--color-app-bg);
   }
 
