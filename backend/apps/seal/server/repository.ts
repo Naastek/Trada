@@ -911,15 +911,19 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
     const overrides = listPermissionOverrides(profile.authUserId)
     const locked = input.isPlatformAdmin === true
     const effectiveRole: SealRole = locked ? 'admin' : profile.role
+    const roles: SealPermissionState['roles'] = []
+    for (const role of SEAL_ROLE_CATALOG) {
+      roles.push({
+        role: role.role,
+        label: role.label,
+        defaultPermissions: [...role.defaultPermissions],
+      })
+    }
 
     return {
       profile: locked ? { ...profile, role: 'admin' } : profile,
       permissionCatalog: SEAL_PERMISSION_CATALOG,
-      roles: SEAL_ROLE_CATALOG.map((role) => ({
-        role: role.role,
-        label: role.label,
-        defaultPermissions: [...role.defaultPermissions],
-      })),
+      roles,
       role: effectiveRole,
       overrides,
       effectivePermissions: effectivePermissionsForRole(effectiveRole, overrides, locked),
