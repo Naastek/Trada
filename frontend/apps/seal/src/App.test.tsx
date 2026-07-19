@@ -1803,6 +1803,10 @@ describe('Seal workspace', () => {
   })
 
   it('lets Seal admins explicitly add and validate a Feishu connection', async () => {
+    const eligibleProfile = {
+      authUserId: 'auth-user-operator', username: 'operator', displayName: 'Operator',
+      role: 'operator', status: 'active', feishuCaseEligible: true,
+    }
     const configuredConnection = {
       id: 'tenant-b', name: '主体 B 飞书', appId: 'cli-b', appSecretConfigured: true,
       verificationTokenConfigured: true, tenantKey: 'tenant-b', approvalCode: 'approval-b',
@@ -1813,10 +1817,22 @@ describe('Seal workspace', () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const path = String(input)
       if (path.includes('/api/feishu/admin/configuration')) {
-        return jsonResponse({ connections: [], identityLinks: [], profiles: [] })
+        return jsonResponse({ connections: [], identityLinks: [], profiles: [eligibleProfile] })
       }
       if (path.includes('/api/feishu/admin/connections/tenant-b') && init?.method === 'PUT') {
         return jsonResponse({ connection: configuredConnection })
+      }
+      if (path.includes('/api/feishu/identity-links') && init?.method === 'PUT') {
+        const body = JSON.parse(String(init.body)) as {
+          connectionId: string
+          feishuUserId: string
+          feishuUserName: string
+          authUserId: string
+        }
+        return jsonResponse({ link: {
+          id: 'link-tenant-b', ...body,
+          createdAt: '2026-07-18T00:00:00.000Z', updatedAt: '2026-07-18T00:00:00.000Z',
+        } })
       }
       return jsonResponse({
         ...bootstrap,
@@ -1856,6 +1872,26 @@ describe('Seal workspace', () => {
     expect(screen.getByLabelText('附件控件 ID')).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '5. 飞书用户 ID × Trada 用户' })).toBeInTheDocument()
     expect(screen.getByText(/飞书事件回调地址：.*tenant-b\/events/)).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '知道了' }))
+    fireEvent.change(screen.getByLabelText('飞书用户 ID'), { target: { value: 'user-tenant-b' } })
+    fireEvent.change(screen.getByLabelText('飞书用户名称'), { target: { value: '第二企业用户' } })
+    const saveIdentityButton = screen.getByRole('button', { name: '保存用户匹配' })
+    expect(saveIdentityButton).toBeEnabled()
+    fireEvent.click(saveIdentityButton)
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      '/trada/seal/api/feishu/identity-links',
+      expect.objectContaining({
+        method: 'PUT',
+        body: JSON.stringify({
+          connectionId: 'tenant-b',
+          feishuUserId: 'user-tenant-b',
+          feishuUserName: '第二企业用户',
+          authUserId: eligibleProfile.authUserId,
+        }),
+      }),
+    ))
   })
 
   it('auto-saves a new Feishu connection draft every 10 seconds and restores it without exposing secrets', async () => {

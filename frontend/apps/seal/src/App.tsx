@@ -1421,6 +1421,7 @@ export default function App() {
           .sort((left, right) => left.name.localeCompare(right.name, 'zh-Hans-CN')),
       } : current)
       setSelectedFeishuConnectionId(response.connection.id)
+      setFeishuIdentityForm((current) => ({ ...current, connectionId: response.connection.id }))
       setCreatingFeishuConnection(false)
       lastSavedFeishuDraftSignatureRef.current = ''
       setFeishuDraftSaveStatus('idle')
