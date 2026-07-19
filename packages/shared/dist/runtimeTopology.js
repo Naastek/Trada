@@ -4,6 +4,7 @@ export const TRADA_LOCAL_PORTS = {
     stoka: 3000,
     seal: 8792,
     fapiaorule: 8793,
+    expenses: 8794,
     passauth: 5176,
 };
 export const TRADA_PUBLIC_ROOT_PATH = '/trada';
@@ -15,6 +16,7 @@ export const TRADA_DEPLOY_BASE_PATHS = {
     stoka: `${TRADA_PUBLIC_ROOT_PATH}/stoka/`,
     seal: `${TRADA_PUBLIC_ROOT_PATH}/seal/`,
     fapiaorule: `${TRADA_PUBLIC_ROOT_PATH}/fapiao/`,
+    expenses: `${TRADA_PUBLIC_ROOT_PATH}/expenses/`,
     passauth: `${TRADA_PUBLIC_ROOT_PATH}/passauth/`,
 };
 export const TRADA_API_BASE_PATHS = {
@@ -22,6 +24,7 @@ export const TRADA_API_BASE_PATHS = {
     stoka: `${TRADA_PUBLIC_ROOT_PATH}/stoka/api`,
     seal: `${TRADA_PUBLIC_ROOT_PATH}/seal/api`,
     fapiaorule: `${TRADA_PUBLIC_ROOT_PATH}/fapiao/api`,
+    expenses: `${TRADA_PUBLIC_ROOT_PATH}/expenses/api`,
     passauth: `${TRADA_PUBLIC_ROOT_PATH}/passauth/api`,
 };
 export function withoutTrailingSlash(path) {

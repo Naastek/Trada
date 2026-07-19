@@ -3,7 +3,7 @@ import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtime
 import { ButtonLink } from './controls'
 import { Modal, ModalActions } from './surfaces'
 
-export type TradaModule = 'formdesk' | 'stoka' | 'seal' | 'fapiaorule'
+export type TradaModule = 'formdesk' | 'stoka' | 'seal' | 'fapiaorule' | 'expenses'
 
 interface ViteEnv {
   DEV?: boolean

@@ -13,6 +13,8 @@ const MODULE_LABELS: Record<ModuleKey, string> = {
   formdesk: 'FormDesk',
   stoka: 'Stoka',
   seal: 'Seal',
+  fapiaorule: 'Fapiao',
+  expenses: 'Expenses',
 }
 
 function isGranted(account: AccountWithGrants, moduleKey: ModuleKey) {
@@ -114,7 +116,7 @@ export function ModuleGrantPanel({ account, onChange }: ModuleGrantPanelProps) {
       </div>
 
       <p className="sync-message" aria-live="polite">
-        {syncMessage || '模块访问开关保存在 PassAuth；打开后会自动初始化对应模块资料。'}
+        {syncMessage || 'App 开通开关保存在 PassAuth；需要本地资料的模块会在打开后自动初始化。'}
       </p>
     </section>
   )

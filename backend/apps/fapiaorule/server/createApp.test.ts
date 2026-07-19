@@ -290,7 +290,7 @@ describe('Fapiao API', () => {
     expect(response.body).toEqual({ message: '请先登录 PassAuth' })
   })
 
-  it('treats a temporary-password PassAuth session as unauthenticated', async () => {
+  it('rejects a PassAuth session without a Fapiao grant', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ message: '请先修改临时密码' }), { status: 403 })))
     await request(createApp(repository, {
       platformAuthMode: 'required',
@@ -300,7 +300,32 @@ describe('Fapiao API', () => {
     }))
       .get('/api/rules/state')
       .set('Cookie', 'passauth_test=temporary-password-session')
-      .expect(401, { message: '请先登录 PassAuth' })
+      .expect(403, { message: '当前账号无权访问该模块' })
+  })
+
+  it('verifies the explicit Fapiao module grant before attaching the actor', async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({
+      access: {
+        accountId: 'a-1',
+        username: 'operator',
+        displayName: 'Operator',
+        isPlatformAdmin: false,
+        moduleKey: 'fapiaorule',
+      },
+    }), { status: 200, headers: { 'content-type': 'application/json' } }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await request(createApp(repository, {
+      platformAuthMode: 'required',
+      platformAuthVerifyUrl: 'http://passauth.test',
+      platformSessionCookieName: 'passauth_test',
+      storageDir: join(directory, 'uploads'),
+    }))
+      .get('/api/rules/state')
+      .set('Cookie', 'passauth_test=granted-session')
+      .expect(200)
+
+    expect(String(fetchMock.mock.calls[0]?.[0])).toBe('http://passauth.test/internal/passauth/module-access/fapiaorule')
   })
 
   it('returns Seal-compatible gateway failure and logs verifier infrastructure failures', async () => {

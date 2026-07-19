@@ -1,4 +1,4 @@
-export const MODULE_KEYS = ['formdesk', 'stoka', 'seal'];
+export const MODULE_KEYS = ['formdesk', 'stoka', 'seal', 'fapiaorule', 'expenses'];
 export const PLATFORM_AUTH_MODES = ['off', 'bridge', 'required'];
 export const DEFAULT_MODULE_HTTP_TIMEOUT_MS = 5_000;
 export const MIN_PRODUCTION_SECRET_BYTES = 32;
@@ -227,7 +227,7 @@ export function createPlatformModuleAccessVerifier({ endpointBaseUrl, requestTim
         };
     };
 }
-/** Verifies a PassAuth session for shared tools that do not have module grants. */
+/** Verifies a PassAuth session for internal flows that only need shared identity. */
 export function createPlatformSessionVerifier({ endpointBaseUrl, internalToken, requestTimeoutMs, sessionCookieName = 'passauth_session', }) {
     const normalizedBaseUrl = endpointBaseUrl.trim();
     const normalizedInternalToken = internalToken.trim();

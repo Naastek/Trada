@@ -7,6 +7,7 @@ export declare const TRADA_LOCAL_PORTS: {
     readonly stoka: 3000;
     readonly seal: 8792;
     readonly fapiaorule: 8793;
+    readonly expenses: 8794;
     readonly passauth: 5176;
 };
 export declare const TRADA_PUBLIC_ROOT_PATH = "/trada";
@@ -18,6 +19,7 @@ export declare const TRADA_DEPLOY_BASE_PATHS: {
     readonly stoka: "/trada/stoka/";
     readonly seal: "/trada/seal/";
     readonly fapiaorule: "/trada/fapiao/";
+    readonly expenses: "/trada/expenses/";
     readonly passauth: "/trada/passauth/";
 };
 export declare const TRADA_API_BASE_PATHS: {
@@ -25,6 +27,7 @@ export declare const TRADA_API_BASE_PATHS: {
     readonly stoka: "/trada/stoka/api";
     readonly seal: "/trada/seal/api";
     readonly fapiaorule: "/trada/fapiao/api";
+    readonly expenses: "/trada/expenses/api";
     readonly passauth: "/trada/passauth/api";
 };
 export declare function withoutTrailingSlash(path: string): string;

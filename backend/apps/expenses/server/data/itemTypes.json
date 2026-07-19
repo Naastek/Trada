@@ -1,0 +1,25 @@
+{
+  "item_types": [
+    {"key":"交通客票","default_category":"差旅费","context_sensitive":false,"keywords":["机票","航空运输","民航发展基金","火车票","高铁","动车","铁路电子客票","轮船票","出差","差旅"],"note":""},
+    {"key":"住宿","default_category":"差旅费","context_sensitive":true,"context_categories":["招待费"],"keywords":["酒店","宾馆","住宿","客房","住宿费","住宿服务"],"note":"接待语境下归入招待费"},
+    {"key":"市内出行/网约车","default_category":"交通费","context_sensitive":true,"context_categories":["差旅费"],"keywords":["出租车","车费发票","TAXI","滴滴","网约车","公交","地铁","市内交通","客运服务费","用车服务","代驾"],"note":"出差语境下归入差旅费"},
+    {"key":"餐饮","default_category":"招待费","context_sensitive":true,"context_categories":["差旅费","团建费"],"keywords":["餐补","餐饮","餐费","餐饮服务","饭店","酒楼","餐厅","客户餐费","商务宴请"],"note":"餐补、出差或团建语境下覆盖"},
+    {"key":"礼品","default_category":"招待费","context_sensitive":false,"keywords":["礼品","礼盒","伴手礼"],"note":""},
+    {"key":"接待/招待通用","default_category":"招待费","context_sensitive":false,"keywords":["接待","招待"],"note":""},
+    {"key":"团建活动","default_category":"团建费","context_sensitive":false,"keywords":["团建","团队建设","拓展活动","团队活动","团体活动"],"note":""},
+    {"key":"通讯服务","default_category":"通讯费","context_sensitive":false,"keywords":["通讯费","通信费","电话费","手机费","手机话费","话费","宽带费","网络费","流量费"],"note":""},
+    {"key":"快递费","default_category":"快递费","context_sensitive":false,"keywords":["快递费","快递服务","速运","寄件","邮政快递","运单","收派服务"],"note":""},
+    {"key":"固定资产","default_category":"固定资产","context_sensitive":false,"keywords":["固定资产","机器设备","生产设备","专用设备","运输设备","资产购置","电脑","笔记本电脑","打印机","复印机","空调","冰箱","办公家具","桌椅"],"note":""},
+    {"key":"产品测试","default_category":"产品测试","context_sensitive":false,"keywords":["产品测试","样品测试","测试样品","样品采购","试用品","检测费","检验费","试验费"],"note":""},
+    {"key":"车辆相关费用","default_category":"车辆费","context_sensitive":false,"keywords":["油费","汽油","柴油","加油","充电服务","路桥费","通行费","高速公路","停车费","停车保管费","汽车维修","车辆维修","汽车保养","车辆保养","车辆保险","机动车保险","车船税"],"note":""},
+    {"key":"培训服务","default_category":"其他","context_sensitive":false,"keywords":["培训费","培训服务","教育培训","课程费","报名费","研修费","学习费"],"note":""},
+    {"key":"办公用品","default_category":"其他","context_sensitive":false,"keywords":["办公用品","文具","打印纸","复印纸","硒鼓","墨盒","办公耗材","文件夹","订书机","印刷品"],"note":""},
+    {"key":"中介/咨询/审计/法律服务","default_category":"其他","context_sensitive":false,"keywords":["中介服务","咨询服务","咨询费","审计费","审计服务","法律服务","律师费","评估费","资产评估","认证服务","代理服务","经济代理服务","顾问费"],"note":""},
+    {"key":"市场推广服务","default_category":"其他","context_sensitive":false,"keywords":["市场推广","营销推广","广告费","广告服务","宣传费","展览服务","展会费","会务费","品牌推广","物料制作","宣传品","设计服务"],"note":""},
+    {"key":"活动/娱乐服务","default_category":"招待费","context_sensitive":true,"context_categories":["团建费","产品测试"],"keywords":["活动费","活动服务","体育服务","娱乐服务","高尔夫","打球费"],"note":"团建或产品测试语境下覆盖"},
+    {"key":"租赁物业","default_category":"其他","context_sensitive":false,"keywords":["房屋租赁","场地租赁","办公室租赁","租金","物业费","物业管理","水费","电费","燃气费","公用事业"],"note":""},
+    {"key":"工资奖金","default_category":"其他","context_sensitive":false,"keywords":["工资","薪资","奖金","绩效奖金","年终奖"],"note":""},
+    {"key":"社保公积金","default_category":"其他","context_sensitive":false,"keywords":["社会保险","社保","养老保险","医疗保险","失业保险","工伤保险","生育保险","住房公积金","公积金"],"note":""},
+    {"key":"税费","default_category":"其他","context_sensitive":false,"keywords":["税费支出","税款","增值税缴款","企业所得税","个人所得税","印花税","城建税","教育费附加"],"note":"不使用“纳税”作为关键词，避免普通发票的“纳税人识别号”造成误分类"}
+  ]
+}

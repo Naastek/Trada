@@ -1,0 +1,117 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); vi.resetModules() })
+
+describe('Expenses API client', () => {
+  it('maps /api requests to the Trada Expenses API base', async () => {
+    vi.stubEnv('VITE_API_BASE_PATH', '')
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ ok: true }), { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const { requestJson } = await import('./client')
+    await expect(requestJson('/api/rules/state')).resolves.toEqual({ ok: true })
+    expect(fetchMock).toHaveBeenCalledWith('/trada/expenses/api/rules/state', expect.objectContaining({ credentials: 'include' }))
+  })
+
+  it('dispatches the session-expiry event for 401 API responses', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ message: '请先登录 PassAuth' }), { status: 401 })))
+    const listener = vi.fn()
+    const { requestJson, SESSION_EXPIRED_EVENT } = await import('./client')
+    window.addEventListener(SESSION_EXPIRED_EVENT, listener)
+    try { await expect(requestJson('/api/rules/state')).rejects.toMatchObject({ message: '请先登录 PassAuth', status: 401 }) }
+    finally { window.removeEventListener(SESSION_EXPIRED_EVENT, listener) }
+    expect(listener).toHaveBeenCalledTimes(1)
+  })
+
+  it('sends item-type writes to their dedicated endpoints', async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ item_type: { key: '餐饮', default_category: '接待费', keywords: ['餐饮'], context_sensitive: false } }), { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const { deleteItemType, moveItemType, saveItemType } = await import('./client')
+
+    await saveItemType({ key: '餐饮', default_category: '接待费', keywords: '餐饮', context_sensitive: true, context_categories: ['差旅费'], note: '测试' })
+    await moveItemType('餐饮', '差旅费')
+    await deleteItemType('餐饮')
+
+    expect(fetchMock).toHaveBeenNthCalledWith(1, '/trada/expenses/api/rules/item-types', expect.objectContaining({ method: 'PUT', body: JSON.stringify({ key: '餐饮', default_category: '接待费', keywords: '餐饮', context_sensitive: true, context_categories: ['差旅费'], note: '测试' }) }))
+    expect(fetchMock).toHaveBeenNthCalledWith(2, expect.stringContaining('/rules/item-types/%E9%A4%90%E9%A5%AE/category'), expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ default_category: '差旅费' }) }))
+    expect(fetchMock).toHaveBeenNthCalledWith(3, expect.stringContaining('/rules/item-types/%E9%A4%90%E9%A5%AE'), expect.objectContaining({ method: 'DELETE' }))
+  })
+
+  it('uses the batch API contract for upload, review, changes, and exception resolution', async () => {
+    let uploadBody: FormData | undefined
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => { if (String(input).endsWith('/items')) uploadBody = init?.body as FormData; return new Response(JSON.stringify({ items: [] }), { status: 200 }) })
+    vi.stubGlobal('fetch', fetchMock)
+    const { createBatch, deleteBatch, fetchBatch, reorderItems, resolveException, updateBatchItem, uploadBatchItems } = await import('./client')
+    const file = new File(['invoice'], 'invoice.pdf', { type: 'application/pdf' })
+
+    await createBatch('七月报销')
+    await uploadBatchItems('batch-1', [file])
+    await fetchBatch('batch-1')
+    await updateBatchItem('batch-1', 'item-1', { classification_category: '交通费', amount: 48, confirm_information: true })
+    await reorderItems('batch-1', ['item-1', 'item-2'])
+    await resolveException('batch-1', 'exception-1', { category: '交通费', applyAsDefault: true, itemTypeKey: '交通服务' })
+    await deleteBatch('batch-1')
+
+    expect(fetchMock).toHaveBeenNthCalledWith(1, '/trada/expenses/api/batches', expect.objectContaining({ method: 'POST', body: JSON.stringify({ title: '七月报销' }) }))
+    expect(fetchMock.mock.calls[1][0]).toBe('/trada/expenses/api/batches/batch-1/items')
+    expect(fetchMock.mock.calls[1][1]?.method).toBe('POST')
+    expect(uploadBody).toBeInstanceOf(FormData)
+    expect(uploadBody?.getAll('files')).toEqual([file])
+    expect(fetchMock).toHaveBeenNthCalledWith(3, '/trada/expenses/api/batches/batch-1', expect.objectContaining({ credentials: 'include' }))
+    expect(fetchMock).toHaveBeenNthCalledWith(4, '/trada/expenses/api/batches/batch-1/items/item-1', expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ classification_category: '交通费', amount: 48, confirm_information: true }) }))
+    expect(fetchMock).toHaveBeenNthCalledWith(5, '/trada/expenses/api/batches/batch-1/items/reorder', expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ order: ['item-1', 'item-2'] }) }))
+    expect(fetchMock).toHaveBeenNthCalledWith(6, '/trada/expenses/api/batches/batch-1/exceptions/exception-1/resolve', expect.objectContaining({ method: 'POST', body: JSON.stringify({ category: '交通费', applyAsDefault: true, itemTypeKey: '交通服务' }) }))
+    expect(fetchMock).toHaveBeenNthCalledWith(7, '/trada/expenses/api/batches/batch-1', expect.objectContaining({ method: 'DELETE' }))
+  })
+
+  it('loads and saves the system PDF export setting through its dedicated endpoint', async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ can_manage: true, config: {} }), { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const { fetchPdfExportSettings, savePdfExportSettings } = await import('./client')
+    const config = {
+      separator: '-',
+      top_left: { fields: ['sequence', 'reimbursement_date'] },
+      top_right: { fields: ['filename'] },
+      bottom_left: { fields: [] },
+      bottom_right: { fields: ['amount'] },
+    } satisfies import('./client').PdfExportSettings
+
+    await fetchPdfExportSettings()
+    await savePdfExportSettings(config)
+
+    expect(fetchMock).toHaveBeenNthCalledWith(1, '/trada/expenses/api/settings/pdf-export', expect.objectContaining({ credentials: 'include' }))
+    expect(fetchMock).toHaveBeenNthCalledWith(2, '/trada/expenses/api/settings/pdf-export', expect.objectContaining({ method: 'PATCH', body: JSON.stringify(config) }))
+  })
+
+  it('lists persisted batches before reopening a batch detail', async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ batches: [] }), { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const { fetchBatches } = await import('./client')
+
+    await expect(fetchBatches()).resolves.toEqual({ batches: [] })
+    expect(fetchMock).toHaveBeenCalledWith('/trada/expenses/api/batches', expect.objectContaining({ credentials: 'include' }))
+  })
+
+  it('preserves exceptions returned by upload and resolved exceptions returned by reclassification', async () => {
+    const uploadedException = { id: 'exception-1', batch_id: 'batch-1', batch_item_id: 'item-1', reason: '待确认', candidates: [], matched_keywords: [], item_type_candidates: [], status: 'open', resolved_category: null, resolved_by: null, resolved_at: null, created_at: '2026-07-13T00:00:00.000Z' }
+    const item = { id: 'item-1', batch_id: 'batch-1', kind: 'invoice' as const, original_filename: 'invoice.pdf', extracted_text_excerpt: '', classification_category: '交通费', classification_status: 'confirmed' as const, paired_item_id: null, sort_order: 0, created_at: '2026-07-13T00:00:00.000Z', updated_at: '2026-07-13T00:00:00.000Z' }
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => new Response(JSON.stringify(String(input).endsWith('/items') ? { items: [item], exceptions: [uploadedException] } : { item, resolvedException: { ...uploadedException, status: 'resolved', resolved_category: '交通费' } }), { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const { reclassifyItem, uploadBatchItems } = await import('./client')
+
+    await expect(uploadBatchItems('batch-1', [new File(['invoice'], 'invoice.pdf', { type: 'application/pdf' })])).resolves.toMatchObject({ items: [item], exceptions: [uploadedException] })
+    await expect(reclassifyItem('batch-1', 'item-1', '交通费')).resolves.toMatchObject({ item, resolvedException: { id: uploadedException.id, status: 'resolved' } })
+  })
+
+  it('downloads batch exports and expires the session on a 401', async () => {
+    const fetchMock = vi.fn(async () => new Response('spreadsheet', { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const { downloadBatchExport, SESSION_EXPIRED_EVENT } = await import('./client')
+    await expect(downloadBatchExport('batch-1', 'xlsx')).resolves.toBeInstanceOf(Blob)
+    expect(fetchMock).toHaveBeenCalledWith('/trada/expenses/api/batches/batch-1/export.xlsx', expect.objectContaining({ credentials: 'include' }))
+    const listener = vi.fn()
+    window.addEventListener(SESSION_EXPIRED_EVENT, listener)
+    try { fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ message: '请先登录 PassAuth' }), { status: 401 })); await expect(downloadBatchExport('batch-1', 'pdf')).rejects.toMatchObject({ status: 401 }) }
+    finally { window.removeEventListener(SESSION_EXPIRED_EVENT, listener) }
+    expect(listener).toHaveBeenCalledTimes(1)
+  })
+})

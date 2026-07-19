@@ -1,4 +1,4 @@
-export const MODULE_KEYS = ['formdesk', 'stoka', 'seal'] as const
+export const MODULE_KEYS = ['formdesk', 'stoka', 'seal', 'fapiaorule', 'expenses'] as const
 export type ModuleKey = (typeof MODULE_KEYS)[number]
 
 export const PLATFORM_AUTH_MODES = ['off', 'bridge', 'required'] as const
@@ -365,7 +365,7 @@ export function createPlatformModuleAccessVerifier({
   }
 }
 
-/** Verifies a PassAuth session for shared tools that do not have module grants. */
+/** Verifies a PassAuth session for internal flows that only need shared identity. */
 export function createPlatformSessionVerifier({
   endpointBaseUrl,
   internalToken,

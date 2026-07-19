@@ -1,0 +1,65 @@
+import { useCallback, useEffect, useState } from 'react'
+import { Button } from '@trada/ui/controls'
+import { Panel } from '@trada/ui/surfaces'
+import { ErrorState, LoadingState } from '@trada/ui/states'
+import { fetchPdfExportSettings, savePdfExportSettings, type PdfCornerSeparator, type PdfExportField, type PdfExportSettings } from '../api/client'
+
+const DEFAULT_SETTINGS: PdfExportSettings = { separator: '/', top_left: { fields: ['sequence'] }, top_right: { fields: ['filename'] }, bottom_left: { fields: ['category'] }, bottom_right: { fields: ['amount'] } }
+const CORNERS = [['top_left', '左上角'], ['top_right', '右上角'], ['bottom_left', '左下角'], ['bottom_right', '右下角']] as const
+const OPTIONS: Array<{ value: PdfExportField; label: string }> = [
+  { value: 'sequence', label: '序号' }, { value: 'reimbursement_date', label: '报销日期' }, { value: 'category', label: '报销类目' },
+  { value: 'amount', label: '金额' }, { value: 'filename', label: '文件名' }, { value: 'note', label: '备注' },
+]
+type CornerKey = typeof CORNERS[number][0]
+function sameSettings(left: PdfExportSettings, right: PdfExportSettings) { return JSON.stringify(left) === JSON.stringify(right) }
+function message(value: unknown, fallback: string) { return value instanceof Error ? value.message : fallback }
+
+export function PdfExportSettingsPage({ onDirtyChange }: { onDirtyChange?: (dirty: boolean) => void }) {
+  const [draft, setDraft] = useState(DEFAULT_SETTINGS)
+  const [baseline, setBaseline] = useState(DEFAULT_SETTINGS)
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [loadError, setLoadError] = useState('')
+  const [saveError, setSaveError] = useState('')
+  const [success, setSuccess] = useState('')
+  const dirty = !sameSettings(draft, baseline)
+  const load = useCallback(async () => {
+    setLoading(true); setLoadError('')
+    try {
+      const response = await fetchPdfExportSettings()
+      if (!response.can_manage) throw new Error('仅平台管理员可以查看 PDF 导出设置')
+      setDraft(response.config); setBaseline(response.config)
+    } catch (cause) { setLoadError(message(cause, '导出设置加载失败')) }
+    finally { setLoading(false) }
+  }, [])
+  useEffect(() => { void load() }, [load])
+  useEffect(() => { onDirtyChange?.(dirty) }, [dirty, onDirtyChange])
+  function toggle(key: CornerKey, field: PdfExportField) {
+    setSuccess(''); setSaveError('')
+    setDraft((current) => {
+      const selected = current[key].fields
+      const fields = selected.includes(field) ? selected.filter((entry) => entry !== field) : selected.length >= 3 ? selected : OPTIONS.map((option) => option.value).filter((entry) => entry === field || selected.includes(entry))
+      return { ...current, [key]: { fields } }
+    })
+  }
+  async function save() {
+    if (!dirty || saving) return
+    setSaving(true); setSaveError(''); setSuccess('')
+    try {
+      const response = await savePdfExportSettings(draft)
+      setDraft(response.config); setBaseline(response.config); setSuccess('系统导出设置已保存，所有用户后续导出都会使用该配置。')
+    } catch (cause) { setSaveError(message(cause, '保存 PDF 四角信息失败')) }
+    finally { setSaving(false) }
+  }
+  return <div className="pdf-export-settings-page"><Panel title="四角导出设置" hint="系统统一设置，仅平台管理员可见；PDF 四角信息会写入票面外留白。">
+    {loading ? <LoadingState message="正在加载导出设置..." /> : loadError ? <ErrorState message={loadError} action={<Button onClick={() => void load()}>重试</Button>} /> : <>
+      <label className="workbench-export-settings__separator"><span>统一分隔符</span><select aria-label="统一分隔符" disabled={saving} value={draft.separator} onChange={(event) => { setSuccess(''); setSaveError(''); setDraft((current) => ({ ...current, separator: event.target.value as PdfCornerSeparator })) }}><option value="/">斜杠 /</option><option value="-">横杠 -</option></select></label>
+      <div className="pdf-export-settings__corners">
+        {CORNERS.map(([key, label]) => <fieldset key={key}><legend>{label}</legend><div className="workbench-export-settings__checks">{OPTIONS.map((option) => { const checked = draft[key].fields.includes(option.value); return <label key={option.value}><input aria-label={`${label} ${option.label}`} checked={checked} disabled={saving || (!checked && draft[key].fields.length >= 3)} type="checkbox" onChange={() => toggle(key, option.value)} /><span>{option.label}</span></label> })}</div></fieldset>)}
+      </div>
+      {saveError ? <p className="workbench-recognition-warning" role="alert">{saveError}</p> : null}
+      {success ? <p className="workbench-success" role="status">{success}</p> : null}
+      <Button disabled={saving || !dirty} variant="primary" onClick={() => void save()}>{saving ? '正在保存…' : '保存导出设置'}</Button>
+    </>}
+  </Panel></div>
+}

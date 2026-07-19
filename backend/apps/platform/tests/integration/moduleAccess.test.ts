@@ -154,6 +154,8 @@ describe('PassAuth module grants', () => {
       { accountId: target.id, moduleKey: 'formdesk', enabled: true },
       { accountId: target.id, moduleKey: 'stoka', enabled: false },
       { accountId: target.id, moduleKey: 'seal', enabled: false },
+      { accountId: target.id, moduleKey: 'fapiaorule', enabled: false },
+      { accountId: target.id, moduleKey: 'expenses', enabled: false },
     ])
 
     const auditLog = repository.listAuditLogs().find((log) => log.action === 'update_module_grant')
@@ -168,6 +170,71 @@ describe('PassAuth module grants', () => {
         }),
       }),
     )
+  })
+
+  it('keeps Fapiao closed by default and grants it without provisioning a module-local profile', async () => {
+    await createAccount('admin', { isPlatformAdmin: true })
+    const target = await createAccount('operator')
+    const app = createApp(repository)
+    const admin = request.agent(app)
+    const operator = request.agent(app)
+
+    await login(admin, 'admin')
+    await login(operator, 'operator')
+
+    await operator.get('/internal/passauth/module-access/fapiaorule').expect(403, {
+      message: '模块访问未启用',
+    })
+
+    const updated = await admin
+      .put(`/api/passauth/accounts/${target.id}/module-grants/fapiaorule`)
+      .send({ enabled: true })
+      .expect(200)
+
+    expect(updated.body.grant).toEqual({
+      accountId: target.id,
+      moduleKey: 'fapiaorule',
+      enabled: true,
+    })
+
+    await operator.get('/internal/passauth/module-access/fapiaorule').expect(200, {
+      access: {
+        accountId: target.id,
+        username: 'operator',
+        displayName: 'operator',
+        isPlatformAdmin: false,
+        moduleKey: 'fapiaorule',
+      },
+    })
+  })
+
+  it('keeps Expenses closed by default and grants it without provisioning a module-local profile', async () => {
+    await createAccount('admin', { isPlatformAdmin: true })
+    const target = await createAccount('operator')
+    const app = createApp(repository)
+    const admin = request.agent(app)
+    const operator = request.agent(app)
+
+    await login(admin, 'admin')
+    await login(operator, 'operator')
+    await operator.get('/internal/passauth/module-access/expenses').expect(403, { message: '模块访问未启用' })
+
+    await admin
+      .put(`/api/passauth/accounts/${target.id}/module-grants/expenses`)
+      .send({ enabled: true })
+      .expect(200, {
+        grant: { accountId: target.id, moduleKey: 'expenses', enabled: true },
+      })
+
+    await operator.get('/internal/passauth/module-access/expenses').expect(200, {
+      access: {
+        accountId: target.id,
+        username: 'operator',
+        displayName: 'operator',
+        isPlatformAdmin: false,
+        moduleKey: 'expenses',
+      },
+    })
   })
 
   it('stores editable module role labels and exposes them to module access checks', async () => {

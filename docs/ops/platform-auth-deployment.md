@@ -113,9 +113,10 @@ PLATFORM_SESSION_COOKIE_NAME=passauth_session
 SQLITE_PATH=<fapiaorule-sqlite-path>
 ```
 
-Fapiao is a session-only shared tool: every active PassAuth account can use
-it, and it does not use `module_grants`, business roles, or account-center
-management. Its systemd unit reads `TRADA_INTERNAL_TOKEN` from the same shared
+Fapiao is a grant-controlled shared tool: each account needs an enabled
+`fapiaorule` entry in `module_grants`; new accounts and newly registered apps
+default to disabled. It does not use a module-local profile or business role.
+Its systemd unit reads `TRADA_INTERNAL_TOKEN` from the same shared
 auth environment file as Seal; the required-mode verifier URL and cookie name
 use the same production values as Seal.
 

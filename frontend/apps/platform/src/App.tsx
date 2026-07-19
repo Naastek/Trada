@@ -32,7 +32,6 @@ import { IdManager } from './routes/IdManager'
 import { Login } from './routes/Login'
 import { PermissionDebug } from './routes/PermissionDebug'
 import { isTradaRootNextPath, loginDestinationLaunchUrl, safeNextPath } from './routes/loginNextPath'
-import { FAPIAO_SHARED_TOOL, getFapiaoAccessState } from './sharedToolAccess'
 
 type PassAuthView = 'account' | 'permissions' | 'permission-debug'
 
@@ -42,6 +41,8 @@ const MODULES: Array<{ key: ModuleKey; label: string; href: string }> = [
   { key: 'formdesk', label: 'FormDesk', href: TRADA_DEPLOY_BASE_PATHS.formdesk },
   { key: 'stoka', label: 'Stoka', href: TRADA_DEPLOY_BASE_PATHS.stoka },
   { key: 'seal', label: 'Seal', href: TRADA_DEPLOY_BASE_PATHS.seal },
+  { key: 'fapiaorule', label: 'Fapiao', href: TRADA_DEPLOY_BASE_PATHS.fapiaorule },
+  { key: 'expenses', label: 'Expenses', href: TRADA_DEPLOY_BASE_PATHS.expenses },
 ]
 
 const PLATFORM_SWITCH_OPTIONS = appSwitchOptionsFor('passauth')
@@ -159,8 +160,6 @@ function PassAuthSidebar({ account, collapsed, view, onLogout, onToggle, onViewC
 }
 
 function ModuleAccessCard({ account }: { account: CurrentAccount }) {
-  const fapiaoAccess = getFapiaoAccessState(account)
-
   return (
     <Panel title="平台开通状态">
       <div className="account-module-grid">
@@ -179,16 +178,6 @@ function ModuleAccessCard({ account }: { account: CurrentAccount }) {
             </div>
           )
         })}
-        <div className="account-module-row">
-          <span>{FAPIAO_SHARED_TOOL.label}</span>
-          <span
-            aria-label={fapiaoAccess.accessibleLabel}
-            className={`module-check ${fapiaoAccess.available ? 'module-check-on' : 'module-check-off'}`}
-            title={FAPIAO_SHARED_TOOL.accessDescription}
-          >
-            {fapiaoAccess.available ? '✓' : ''}
-          </span>
-        </div>
       </div>
     </Panel>
   )

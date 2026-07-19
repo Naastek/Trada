@@ -17,7 +17,21 @@ type DesignModeEnv = {
 }
 
 const now = '2026-06-18T09:00:00.000+08:00'
-const moduleKeys: ModuleKey[] = ['formdesk', 'stoka', 'seal']
+const moduleKeys: ModuleKey[] = ['formdesk', 'stoka', 'seal', 'fapiaorule', 'expenses']
+
+function moduleRoleLabel(moduleKey: ModuleKey) {
+  if (moduleKey === 'formdesk') return '制单管理员'
+  if (moduleKey === 'stoka') return '库存调度管理员'
+  if (moduleKey === 'seal') return 'Seal 用印管理员'
+  return moduleKey === 'fapiaorule' ? 'Fapiao 用户' : 'Expenses 用户'
+}
+
+function moduleDisplayLabel(moduleKey: ModuleKey) {
+  if (moduleKey === 'formdesk') return 'FormDesk'
+  if (moduleKey === 'stoka') return 'Stoka'
+  if (moduleKey === 'seal') return 'Seal'
+  return moduleKey === 'fapiaorule' ? 'Fapiao' : 'Expenses'
+}
 
 const adminAccount: CurrentAccount = {
   id: 'DESIGN-PASSAUTH-ADMIN',
@@ -33,7 +47,7 @@ const adminAccount: CurrentAccount = {
     accountId: 'DESIGN-PASSAUTH-ADMIN',
     moduleKey,
     enabled: true,
-    roleLabel: moduleKey === 'formdesk' ? '制单管理员' : moduleKey === 'stoka' ? '库存调度管理员' : 'Seal 用印管理员',
+    roleLabel: moduleRoleLabel(moduleKey),
   })),
 }
 
@@ -51,6 +65,8 @@ const plannerAccount: AccountWithGrants = {
     { accountId: 'DESIGN-PASSAUTH-PLANNER', moduleKey: 'formdesk', enabled: true, roleLabel: '客户制单' },
     { accountId: 'DESIGN-PASSAUTH-PLANNER', moduleKey: 'stoka', enabled: true, roleLabel: '计划员' },
     { accountId: 'DESIGN-PASSAUTH-PLANNER', moduleKey: 'seal', enabled: false },
+    { accountId: 'DESIGN-PASSAUTH-PLANNER', moduleKey: 'fapiaorule', enabled: false },
+    { accountId: 'DESIGN-PASSAUTH-PLANNER', moduleKey: 'expenses', enabled: false },
   ],
 }
 
@@ -142,19 +158,28 @@ const businessPermissions: BusinessPermissions = {
   },
 }
 
-const moduleAccessStatus: ModuleAccessStatusResponse = Object.fromEntries(
-  moduleKeys.map((moduleKey) => [
-    moduleKey,
-    {
-      moduleKey,
-      grantEnabled: true,
-      profileLinked: true,
-      localStatus: 'active',
-      canOpen: true,
-      blockingReason: null,
-    },
-  ]),
-) as ModuleAccessStatusResponse
+function moduleAccessStatusForAccount(account: AccountWithGrants): ModuleAccessStatusResponse {
+  return Object.fromEntries(
+    moduleKeys.map((moduleKey) => {
+      const grantEnabled = account.grants.some((grant) => grant.moduleKey === moduleKey && grant.enabled)
+      return [
+        moduleKey,
+        {
+          moduleKey,
+          grantEnabled,
+          profileLinked: true,
+          localStatus: 'active',
+          canOpen: account.status === 'active' && grantEnabled,
+          blockingReason: account.status !== 'active'
+            ? '共享账号已停用'
+            : grantEnabled
+              ? null
+              : `${moduleDisplayLabel(moduleKey)} 共享访问开关未打开`,
+        },
+      ]
+    }),
+  ) as ModuleAccessStatusResponse
+}
 
 const connections: ModuleConnectionDiagnostic[] = [
   {
@@ -229,14 +254,15 @@ function accountById(accountId: string | undefined): AccountWithGrants {
   return accounts.find((account) => account.id === accountId) ?? adminAccount
 }
 
-function grantFromPath(pathname: string, account: PublicAccount) {
+function grantFromPath(pathname: string, account: PublicAccount, body: unknown) {
   const moduleKey = moduleKeys.find((key) => pathname.endsWith(`/module-grants/${key}`)) ?? 'formdesk'
+  const payload = typeof body === 'object' && body !== null ? body as { enabled?: unknown; roleLabel?: unknown } : {}
 
   return {
     accountId: account.id,
     moduleKey,
-    enabled: true,
-    roleLabel: moduleKey === 'formdesk' ? '制单管理员' : moduleKey === 'stoka' ? '库存调度管理员' : 'Seal 用印管理员',
+    enabled: typeof payload.enabled === 'boolean' ? payload.enabled : true,
+    roleLabel: typeof payload.roleLabel === 'string' ? payload.roleLabel : moduleRoleLabel(moduleKey),
   }
 }
 
@@ -285,7 +311,7 @@ export function createPlatformDesignModeFetch(): typeof fetch {
     }
 
     if (pathname.endsWith('/module-access-status')) {
-      return jsonResponse(moduleAccessStatus)
+      return jsonResponse(moduleAccessStatusForAccount(account))
     }
 
     if (pathname.includes('/business-permissions/formdesk/customer-permissions')) {
@@ -304,7 +330,8 @@ export function createPlatformDesignModeFetch(): typeof fetch {
     }
 
     if (pathname.includes('/module-grants/')) {
-      return jsonResponse({ grant: grantFromPath(pathname, account) })
+      const body = typeof init?.body === 'string' ? JSON.parse(init.body) as unknown : undefined
+      return jsonResponse({ grant: grantFromPath(pathname, account, body) })
     }
 
     if (pathname.endsWith('/profile') || pathname.endsWith('/status') || pathname.endsWith('/platform-role-label')) {

@@ -1,0 +1,393 @@
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { afterEach, describe, expect, it } from 'vitest'
+import { createRepository, MAX_BATCH_ITEM_COUNT, MAX_BATCH_STORED_BYTES, MAX_USER_BATCH_COUNT, MAX_USER_STORED_BYTES, type Repository, type UploadBatchItem } from './repository.js'
+
+describe('Expenses rule repository', () => {
+  let directory = ''; let repository: Repository | undefined
+  afterEach(async () => { repository?.close(); repository = undefined; if (directory) await rm(directory, { force: true, recursive: true }); directory = '' })
+
+  it('copies the production rule snapshot once without restoring later user edits', async () => {
+    directory = await mkdtemp(join(tmpdir(), 'expenses-repository-'))
+    const sqlitePath = join(directory, 'rules.sqlite')
+    repository = createRepository({ sqlitePath })
+    expect(repository.itemTypes()).toHaveLength(13)
+    expect(repository.itemTypes()).toContainEqual(expect.objectContaining({ key: '高速费', default_category: '交通费', keywords: ['通行费'] }))
+    repository.deleteItemType('高速费', { authUserId: 'operator-1', displayName: 'Operator' })
+    repository.close(); repository = undefined
+
+    repository = createRepository({ sqlitePath })
+    expect(repository.itemTypes().some((itemType) => itemType.key === '高速费')).toBe(false)
+    const db = new DatabaseSync(sqlitePath, { readOnly: true })
+    expect(db.prepare('select version from expenses_initial_rule_snapshots').all()).toEqual([{ version: 'expenses-production-2026-07-19' }])
+    db.close()
+  })
+
+  it('does not reintroduce superseded built-in categories from existing overrides', async () => {
+    directory = await mkdtemp(join(tmpdir(), 'expenses-repository-'))
+    const sqlitePath = join(directory, 'rules.sqlite')
+    repository = createRepository({ sqlitePath })
+    repository.close(); repository = undefined
+
+    const db = new DatabaseSync(sqlitePath)
+    db.prepare('insert into custom_rule_categories (name, original_name, form, keywords_json, required_attachments_json, note, updated_at) values (?, ?, ?, ?, ?, ?, ?)').run('商务接待', '接待费', '费用报销', JSON.stringify(['旧接待关键词']), '[]', '旧制度覆盖', '2026-07-13T00:00:00.000Z')
+    db.prepare('insert into custom_item_types (key, original_key, default_category, keywords_json, context_sensitive, context_categories_json, note, updated_at) values (?, ?, ?, ?, ?, ?, ?, ?)').run('住宿', '住宿', '商务接待', JSON.stringify(['住宿专用关键词']), 1, JSON.stringify(['团建费用']), '用户维护的关键词', '2026-07-13T00:00:00.000Z')
+    db.close()
+
+    repository = createRepository({ sqlitePath })
+    const effective = repository.effectiveRules()
+    expect(effective.categories.map((category) => category.name)).not.toEqual(expect.arrayContaining(['商务接待', '接待费']))
+    expect(effective.item_types).toContainEqual(expect.objectContaining({ key: '住宿', default_category: '招待费', context_categories: ['团建费'], keywords: ['住宿专用关键词'] }))
+    expect(effective.item_types).toContainEqual(expect.objectContaining({ key: '商务接待', default_category: '招待费', keywords: ['旧接待关键词'] }))
+
+    const exported = { categories: repository.customCategories(), item_types: repository.itemTypes() }
+    expect(() => repository?.replaceCustomRules(exported, { authUserId: 'operator-1', displayName: 'Operator' })).not.toThrow()
+    expect(repository.itemTypes()).toEqual(expect.arrayContaining([
+      expect.objectContaining({ key: '住宿', default_category: '招待费', context_categories: ['团建费'] }),
+      expect.objectContaining({ key: '商务接待', default_category: '招待费' }),
+    ]))
+  })
+
+  it('adds reimbursement metadata columns to an existing batch item table without losing rows', async () => {
+    directory = await mkdtemp(join(tmpdir(), 'expenses-repository-'))
+    const sqlitePath = join(directory, 'rules.sqlite')
+    const db = new DatabaseSync(sqlitePath)
+    db.exec(`
+      create table expenses_batches (id text primary key, owner_auth_user_id text not null, title text not null, status text not null, created_at text not null, updated_at text not null);
+      create table expenses_batch_items (id text primary key, batch_id text not null, kind text not null, original_filename text not null, stored_path text not null, extracted_text_excerpt text not null, classification_category text, classification_status text not null, paired_item_id text, sort_order integer not null, created_at text not null, updated_at text not null);
+      create table expenses_exceptions (id text primary key, batch_id text not null, batch_item_id text not null, reason text not null, candidates_json text not null, matched_keywords_json text not null, status text not null default 'open', resolved_category text, apply_as_default integer, resolved_by text, resolved_at text, created_at text not null);
+      insert into expenses_batches values ('batch-1', 'user-1', '历史批次', 'draft', '2026-01-01', '2026-01-01');
+      insert into expenses_batches values ('batch-2', 'user-1', '删除重试批次', 'draft', '2026-01-01', '2026-01-01');
+      insert into expenses_batch_items values ('item-1', 'batch-1', 'invoice', '历史发票.pdf', '/tmp/legacy.pdf', '', '办公费', 'confirmed', null, 0, '2026-01-01', '2026-01-01');
+      insert into expenses_batch_items values ('item-2', 'batch-1', 'itinerary', '历史行程单.pdf', '/tmp/legacy-trip.pdf', '行程单', '交通费', 'confirmed', 'item-1', 1, '2026-01-01', '2026-01-01');
+      insert into expenses_batch_items values ('item-3', 'batch-1', 'itinerary', '待删除行程单.pdf', '/tmp/orphan-trip.pdf', '行程单', '待人工确认', 'exception', null, 2, '2026-01-01', '2026-01-01');
+      insert into expenses_batch_items values ('item-4', 'batch-1', 'itinerary', '待确认历史关联.pdf', '/tmp/suggested-trip.pdf', '行程单', '交通费', 'exception', 'item-1', 3, '2026-01-01', '2026-01-01');
+      insert into expenses_batch_items values ('item-5', 'batch-2', 'itinerary', '删除重试行程单.pdf', '/tmp/deleting-trip.pdf', '行程单', '待人工确认', 'deleting', null, 0, '2026-01-01', '2026-01-01');
+      insert into expenses_exceptions values ('exception-1', 'batch-1', 'item-4', '系统已匹配到发票，请人工确认是否为同一笔行程', '[]', '[]', 'open', null, null, null, null, '2026-01-01');
+    `)
+    db.close()
+
+    repository = createRepository({ sqlitePath })
+    expect(repository.getBatchDetail('batch-1', 'user-1')?.items[0]).toMatchObject({ id: 'item-1', amount_cents: null, reimbursement_person: '', note: '', upload_sequence: 1 })
+    expect(repository.getBatchDetail('batch-1', 'user-1')?.items[0]).not.toHaveProperty('extracted_text')
+    expect(repository.getBatchDetail('batch-1', 'user-1')?.items[1]).toMatchObject({ id: 'item-2', paired_item_id: 'item-1', classification_status: 'confirmed' })
+    expect(repository.getBatchDetail('batch-1', 'user-1')?.items[2]).toMatchObject({ id: 'item-3', paired_item_id: null, classification_status: 'exception' })
+    expect(repository.getBatchDetail('batch-1', 'user-1')?.exceptions).toContainEqual(expect.objectContaining({ batch_item_id: 'item-3', reason: '行程单合并功能已停用，请从当前批次删除该行程单', status: 'open' }))
+    expect(repository.getBatchDetail('batch-1', 'user-1')?.items[3]).toMatchObject({ id: 'item-4', paired_item_id: 'item-1', classification_status: 'exception' })
+    expect(repository.getBatchDetail('batch-1', 'user-1')?.exceptions).toContainEqual(expect.objectContaining({ id: 'exception-1', batch_item_id: 'item-4', reason: '系统已匹配到发票，请人工确认是否为同一笔行程', status: 'open' }))
+    expect(repository.getBatchDetail('batch-2', 'user-1')?.items[0]).toMatchObject({ id: 'item-5', paired_item_id: null, classification_status: 'deleting' })
+    repository.addBatchItems('batch-1', 'user-1', [{
+      id: 'item-6',
+      kind: 'invoice',
+      originalFilename: '待删除.pdf',
+      storedPath: '/tmp/new-invoice.pdf',
+      storedSizeBytes: 1,
+      mediaType: 'application/pdf',
+      contentSha256: 'new-invoice',
+      invoiceIdentity: null,
+      extractedText: 'LEGACY_PAIR_RULE',
+      extractedTextExcerpt: 'LEGACY_PAIR_RULE',
+      classificationCategory: '待人工确认',
+      classificationStatus: 'exception',
+      reimbursementPerson: 'Operator',
+      exception: { reason: '未命中任何开票项目关键词', candidates: [], matchedKeywords: [] },
+    }], { authUserId: 'user-1', displayName: 'Operator' })
+    repository.saveItemType({ key: '历史配对保护', default_category: '交通费', keywords: ['LEGACY_PAIR_RULE'] }, { authUserId: 'user-1', displayName: 'Operator' })
+    expect(repository.reclassifyRuleAffectedInvoices({ authUserId: 'user-1', displayName: 'Operator' })).toBe(1)
+    expect(repository.getBatchDetail('batch-1', 'user-1')?.items.find((item) => item.id === 'item-6')).toMatchObject({ classification_category: '交通费', classification_status: 'auto' })
+    expect(repository.getBatchDetail('batch-1', 'user-1')?.items.find((item) => item.id === 'item-3')).toMatchObject({ paired_item_id: null })
+    expect(() => repository!.addBatchItems('batch-1', 'user-1', [{
+      id: 'item-7',
+      kind: 'itinerary',
+      originalFilename: '新增行程单.pdf',
+      storedPath: '/tmp/new-trip.pdf',
+      storedSizeBytes: 1,
+      mediaType: 'application/pdf',
+      contentSha256: 'new-trip',
+      invoiceIdentity: null,
+      extractedTextExcerpt: '行程单',
+      classificationCategory: '待人工确认',
+      classificationStatus: 'exception',
+      reimbursementPerson: 'Operator',
+    }], { authUserId: 'user-1', displayName: 'Operator' })).toThrow('行程单不再进入报销队列，请仅上传发票文件')
+  })
+
+  it('migrates legacy category keywords once even when the resulting item type is renamed or deleted later', async () => {
+    directory = await mkdtemp(join(tmpdir(), 'expenses-repository-'))
+    const sqlitePath = join(directory, 'rules.sqlite')
+    const db = new DatabaseSync(sqlitePath)
+    db.exec('create table custom_rule_categories (name text primary key, original_name text, form text not null, keywords_json text not null, required_attachments_json text not null, note text not null, updated_at text not null)')
+    db.prepare('insert into custom_rule_categories (name, original_name, form, keywords_json, required_attachments_json, note, updated_at) values (?, ?, ?, ?, ?, ?, ?)').run('历史分类', null, '费用报销', JSON.stringify(['历史关键词']), '[]', '', '2026-07-13T00:00:00.000Z')
+    db.close()
+
+    repository = createRepository({ sqlitePath })
+    expect(repository.itemTypes()).toContainEqual(expect.objectContaining({ key: '历史分类', default_category: '历史分类', keywords: ['历史关键词'] }))
+    repository.close(); repository = undefined
+
+    const edited = new DatabaseSync(sqlitePath)
+    edited.prepare('update custom_item_types set key = ?, keywords_json = ? where key = ?').run('已改名项目', JSON.stringify(['用户编辑']), '历史分类')
+    edited.close()
+    repository = createRepository({ sqlitePath })
+    expect(repository.itemTypes().filter((itemType) => itemType.key === '已改名项目')).toEqual([expect.objectContaining({ key: '已改名项目', keywords: ['用户编辑'] })])
+    repository.close(); repository = undefined
+
+    const deleted = new DatabaseSync(sqlitePath)
+    deleted.prepare('delete from custom_item_types where key = ?').run('已改名项目')
+    deleted.close()
+    repository = createRepository({ sqlitePath })
+    expect(repository.itemTypes().some((itemType) => itemType.key === '已改名项目')).toBe(false)
+    repository.close(); repository = undefined
+
+    const ledger = new DatabaseSync(sqlitePath)
+    expect(ledger.prepare('select category_name, item_type_key from expenses_category_keyword_backfills where category_name = ?').all('历史分类')).toEqual([{ category_name: '历史分类', item_type_key: '历史分类' }])
+    ledger.close()
+  })
+
+  it('preserves legacy built-in category keyword replacement by suppressing bundled item types', async () => {
+    directory = await mkdtemp(join(tmpdir(), 'expenses-repository-'))
+    const sqlitePath = join(directory, 'rules.sqlite')
+    const db = new DatabaseSync(sqlitePath)
+    db.exec('create table custom_rule_categories (name text primary key, original_name text, form text not null, keywords_json text not null, required_attachments_json text not null, note text not null, updated_at text not null)')
+    db.prepare('insert into custom_rule_categories (name, original_name, form, keywords_json, required_attachments_json, note, updated_at) values (?, ?, ?, ?, ?, ?, ?)').run('固定资产', '固定资产', '费用报销', JSON.stringify(['内部资产专用']), '[]', '', '2026-07-13T00:00:00.000Z')
+    db.close()
+
+    repository = createRepository({ sqlitePath })
+    const effective = repository.effectiveRules()
+    expect(effective.item_types).toContainEqual(expect.objectContaining({ key: '固定资产', keywords: [] }))
+    expect(effective.item_types).toContainEqual(expect.objectContaining({ key: '固定资产-迁移关键词', default_category: '固定资产', keywords: ['内部资产专用'] }))
+  })
+
+  it('suppresses bundled item types during legacy imports before the next restart', async () => {
+    directory = await mkdtemp(join(tmpdir(), 'expenses-repository-'))
+    repository = createRepository({ sqlitePath: join(directory, 'rules.sqlite') })
+    repository.replaceCustomRules({
+      categories: [{ name: '固定资产', original_name: '固定资产', form: '费用报销', keywords: ['内部资产专用'], required_attachments: [] }],
+    }, { authUserId: 'operator-1', displayName: 'Operator' })
+
+    const effective = repository.effectiveRules()
+    expect(effective.item_types).toContainEqual(expect.objectContaining({ key: '固定资产', keywords: [] }))
+    expect(effective.item_types).toContainEqual(expect.objectContaining({ key: '固定资产-迁移关键词', default_category: '固定资产', keywords: ['内部资产专用'] }))
+  })
+
+  it('caps cumulative item count and stored bytes for each reimbursement batch', async () => {
+    directory = await mkdtemp(join(tmpdir(), 'expenses-repository-'))
+    repository = createRepository({ sqlitePath: join(directory, 'rules.sqlite') })
+    const actor = { authUserId: 'operator-1', displayName: 'Operator' }
+    const makeItem = (id: string, storedSizeBytes: number): UploadBatchItem => ({
+      id,
+      kind: 'invoice',
+      originalFilename: `${id}.pdf`,
+      storedPath: `/tmp/${id}.pdf`,
+      storedSizeBytes,
+      extractedTextExcerpt: '',
+      classificationCategory: '快递费',
+      classificationStatus: 'auto',
+    })
+
+    const countBatch = repository.createBatch('数量上限', actor)
+    repository.addBatchItems(countBatch.id, actor.authUserId, Array.from({ length: MAX_BATCH_ITEM_COUNT }, (_, index) => makeItem(`count-${index}`, 0)), actor)
+    expect(() => repository.addBatchItems(countBatch.id, actor.authUserId, [makeItem('count-overflow', 0)], actor)).toThrow(`该报销批次最多只能保存 ${MAX_BATCH_ITEM_COUNT} 个文件`)
+
+    const sizeBatch = repository.createBatch('大小上限', actor)
+    repository.addBatchItems(sizeBatch.id, actor.authUserId, [makeItem('size-first', MAX_BATCH_STORED_BYTES - 1)], actor)
+    expect(() => repository.addBatchItems(sizeBatch.id, actor.authUserId, [makeItem('size-overflow', 2)], actor)).toThrow('该报销批次文件总大小不能超过 80 MiB')
+    expect(repository.getBatchDetail(sizeBatch.id, actor.authUserId)?.items).toHaveLength(1)
+    expect(repository.getBatchDetail(sizeBatch.id, actor.authUserId)?.items[0]).not.toHaveProperty('stored_path')
+  })
+
+  it('assigns one stable sequence to each upload request without reusing deleted sequences', async () => {
+    directory = await mkdtemp(join(tmpdir(), 'expenses-repository-'))
+    repository = createRepository({ sqlitePath: join(directory, 'rules.sqlite') })
+    const actor = { authUserId: 'operator-1', displayName: 'Operator' }
+    const batch = repository.createBatch('分次导入', actor)
+    const makeItem = (id: string): UploadBatchItem => ({
+      id,
+      kind: 'invoice',
+      originalFilename: `${id}.pdf`,
+      storedPath: `/tmp/${id}.pdf`,
+      storedSizeBytes: 1,
+      extractedTextExcerpt: '',
+      classificationCategory: '快递费',
+      classificationStatus: 'auto',
+    })
+
+    repository.addBatchItems(batch.id, actor.authUserId, [makeItem('first-a'), makeItem('first-b')], actor)
+    repository.addBatchItems(batch.id, actor.authUserId, [makeItem('second')], actor)
+    expect(repository.getBatchDetail(batch.id, actor.authUserId)?.items.map((item) => item.upload_sequence)).toEqual([1, 1, 2])
+
+    repository.beginBatchItemDeletion(batch.id, 'second', actor)
+    repository.deleteMarkedBatchItem(batch.id, 'second', actor)
+    repository.addBatchItems(batch.id, actor.authUserId, [makeItem('third')], actor)
+    expect(repository.getBatchDetail(batch.id, actor.authUserId)?.items.map((item) => [item.id, item.upload_sequence])).toEqual([
+      ['first-a', 1],
+      ['first-b', 1],
+      ['third', 3],
+    ])
+  })
+
+  it('caps total stored reimbursement files across all batches owned by one account', async () => {
+    directory = await mkdtemp(join(tmpdir(), 'expenses-repository-'))
+    const sqlitePath = join(directory, 'rules.sqlite')
+    repository = createRepository({ sqlitePath })
+    const actor = { authUserId: 'operator-1', displayName: 'Operator' }
+    const makeItem = (id: string, storedSizeBytes: number): UploadBatchItem => ({
+      id,
+      kind: 'invoice',
+      originalFilename: `${id}.pdf`,
+      storedPath: `/tmp/${id}.pdf`,
+      storedSizeBytes,
+      extractedTextExcerpt: '',
+      classificationCategory: '快递费',
+      classificationStatus: 'auto',
+    })
+
+    const fullBatchCount = MAX_USER_STORED_BYTES / MAX_BATCH_STORED_BYTES
+    for (let index = 0; index < MAX_USER_BATCH_COUNT; index += 1) {
+      const batch = repository.createBatch(`批次 ${index}`, actor)
+      repository.addBatchItems(batch.id, actor.authUserId, [makeItem(`item-${index}`, MAX_BATCH_STORED_BYTES)], actor)
+    }
+    const legacy = new DatabaseSync(sqlitePath)
+    const insertLegacyBatch = legacy.prepare("insert into expenses_batches (id, owner_auth_user_id, title, status, created_at, updated_at) values (?, ?, ?, 'draft', ?, ?)")
+    for (let index = MAX_USER_BATCH_COUNT; index <= fullBatchCount; index += 1) insertLegacyBatch.run(`legacy-${index}`, actor.authUserId, `历史批次 ${index}`, '2026-07-01T00:00:00.000Z', '2026-07-01T00:00:00.000Z')
+    legacy.close()
+    for (let index = MAX_USER_BATCH_COUNT; index < fullBatchCount; index += 1) repository.addBatchItems(`legacy-${index}`, actor.authUserId, [makeItem(`item-${index}`, MAX_BATCH_STORED_BYTES)], actor)
+    const overflowBatch = repository.getBatch(`legacy-${fullBatchCount}`, actor.authUserId)!
+    expect(() => repository.addBatchItems(overflowBatch.id, actor.authUserId, [makeItem('overflow', 1)], actor)).toThrow(`当前账号的报销文件总大小不能超过 ${Math.floor(MAX_USER_STORED_BYTES / 1024 / 1024)} MiB`)
+
+    const otherActor = { authUserId: 'operator-2', displayName: 'Other operator' }
+    const otherBatch = repository.createBatch('其他账号批次', otherActor)
+    expect(() => repository.addBatchItems(otherBatch.id, otherActor.authUserId, [makeItem('other-account', MAX_BATCH_STORED_BYTES)], otherActor)).not.toThrow()
+  })
+
+  it('caps each account at three retained batches and frees a slot after deletion', async () => {
+    directory = await mkdtemp(join(tmpdir(), 'expenses-repository-'))
+    repository = createRepository({ sqlitePath: join(directory, 'rules.sqlite') })
+    const actor = { authUserId: 'operator-1', displayName: 'Operator' }
+    const fullBatches = Array.from({ length: MAX_USER_BATCH_COUNT }, (_, index) => repository!.createBatch(`批次 ${index}`, actor))
+    expect(() => repository!.createBatch('超额批次', actor)).toThrow(`每个账号最多保留 ${MAX_USER_BATCH_COUNT} 个报销批次。请在报销工作台左侧的“切换报销批次”中删除旧批次后再试。`)
+    expect(() => repository!.createBatch('其他账号批次', { authUserId: 'operator-2', displayName: 'Other operator' })).not.toThrow()
+
+    expect(repository.deleteBatch(fullBatches[0]!.id, actor)).toEqual({ storedPaths: [] })
+    expect(repository.getBatch(fullBatches[0]!.id, actor.authUserId)).toBeUndefined()
+    expect(() => repository!.createBatch('释放后新批次', actor)).not.toThrow()
+  })
+
+  it('reclassifies automatic draft items after rule changes without overwriting confirmed items', async () => {
+    directory = await mkdtemp(join(tmpdir(), 'expenses-repository-'))
+    repository = createRepository({ sqlitePath: join(directory, 'rules.sqlite') })
+    const actor = { authUserId: 'operator-1', displayName: 'Operator' }
+    const batch = repository.createBatch('现有批次', actor)
+    const item = (id: string, classificationStatus: 'auto' | 'confirmed') => ({
+      id,
+      kind: 'invoice' as const,
+      originalFilename: `${id}.pdf`,
+      storedPath: `/tmp/${id}.pdf`,
+      storedSizeBytes: 1,
+      mediaType: 'application/pdf' as const,
+      contentSha256: id,
+      invoiceIdentity: null,
+      extractedText: '独有代驾测试词',
+      extractedTextExcerpt: '独有代驾测试词',
+      classificationCategory: '交通费',
+      classificationStatus,
+      reimbursementPerson: actor.displayName,
+    })
+    repository.addBatchItems(batch.id, actor.authUserId, [item('automatic-item', 'auto'), item('confirmed-item', 'confirmed')], actor)
+
+    repository.saveItemType({ key: '代驾新规则', default_category: '车辆费', keywords: ['独有代驾测试词'] }, actor)
+    expect(repository.reclassifyRuleAffectedInvoices(actor)).toBe(1)
+    expect(repository.getBatchDetail(batch.id, actor.authUserId)?.items).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: 'automatic-item', classification_category: '车辆费', classification_status: 'auto' }),
+      expect.objectContaining({ id: 'confirmed-item', classification_category: '交通费', classification_status: 'confirmed' }),
+    ]))
+  })
+
+  it('opens a review exception when a rule change makes an automatic draft item unclassifiable', async () => {
+    directory = await mkdtemp(join(tmpdir(), 'expenses-repository-'))
+    repository = createRepository({ sqlitePath: join(directory, 'rules.sqlite') })
+    const actor = { authUserId: 'operator-1', displayName: 'Operator' }
+    repository.saveItemType({ key: '临时规则', default_category: '交通费', keywords: ['临时关键词'] }, actor)
+    const batch = repository.createBatch('规则删除批次', actor)
+    repository.addBatchItems(batch.id, actor.authUserId, [{
+      id: 'rule-removed-item',
+      kind: 'invoice',
+      originalFilename: '临时发票.pdf',
+      storedPath: '/tmp/rule-removed-item.pdf',
+      storedSizeBytes: 1,
+      mediaType: 'application/pdf',
+      contentSha256: 'rule-removed-item',
+      invoiceIdentity: null,
+      extractedText: '临时关键词',
+      extractedTextExcerpt: '临时关键词',
+      classificationCategory: '交通费',
+      classificationStatus: 'auto',
+      reimbursementPerson: actor.displayName,
+    }], actor)
+
+    repository.deleteItemType('临时规则', actor)
+    expect(repository.reclassifyRuleAffectedInvoices(actor)).toBe(1)
+    expect(repository.getBatchDetail(batch.id, actor.authUserId)).toMatchObject({
+      items: [expect.objectContaining({ id: 'rule-removed-item', classification_category: '待人工确认', classification_status: 'exception' })],
+      exceptions: [expect.objectContaining({ batch_item_id: 'rule-removed-item', status: 'open', reason: '未命中任何开票项目关键词' })],
+    })
+  })
+
+  it('reclassifies an existing ambiguous invoice when its filename contains meal allowance wording', async () => {
+    directory = await mkdtemp(join(tmpdir(), 'expenses-repository-'))
+    repository = createRepository({ sqlitePath: join(directory, 'rules.sqlite') })
+    const actor = { authUserId: 'operator-1', displayName: 'Operator' }
+    const batch = repository.createBatch('餐补重算', actor)
+    repository.addBatchItems(batch.id, actor.authUserId, [{
+      id: 'meal-allowance-item',
+      kind: 'invoice',
+      originalFilename: '餐补2.pdf',
+      storedPath: '/tmp/meal-allowance.pdf',
+      storedSizeBytes: 1,
+      mediaType: 'application/pdf',
+      contentSha256: 'meal-allowance',
+      invoiceIdentity: null,
+      extractedTextExcerpt: '餐饮服务 物流辅助服务',
+      classificationCategory: '待人工确认',
+      classificationStatus: 'exception',
+      reimbursementPerson: actor.displayName,
+      exception: { reason: '多个费用类别得分相同，需要结合业务用途确认', candidates: ['快递费', '招待费'], matchedKeywords: ['物流', '餐饮服务'] },
+    }], actor)
+
+    expect(repository.reclassifyRuleAffectedInvoices({ authUserId: 'expenses-system', displayName: 'Expenses System' }, 'startup')).toBe(1)
+    expect(repository.getBatchDetail(batch.id, actor.authUserId)).toMatchObject({
+      items: [expect.objectContaining({ id: 'meal-allowance-item', classification_category: '差旅费', classification_status: 'auto' })],
+      exceptions: [],
+    })
+    expect(repository.listAudit().find((entry) => entry.action === 'pending_items_reclassified')).toMatchObject({
+      actorAuthUserId: 'expenses-system',
+      summary: '服务启动后自动重新分类 1 个项目',
+    })
+  })
+
+  it('backfills newly recognizable amounts in draft batches without overwriting manual amounts', async () => {
+    directory = await mkdtemp(join(tmpdir(), 'expenses-repository-'))
+    repository = createRepository({ sqlitePath: join(directory, 'rules.sqlite') })
+    const actor = { authUserId: 'operator-1', displayName: 'Operator' }
+    const batch = repository.createBatch('金额重算', actor)
+    const item = (id: string) => ({
+      id, kind: 'invoice' as const, originalFilename: '数电票.pdf', storedPath: `/tmp/${id}.pdf`, storedSizeBytes: 1,
+      mediaType: 'application/pdf' as const, recognitionMethod: 'pdf_text' as const, contentSha256: id, invoiceIdentity: null,
+      extractedText: '价税合计（大写）（小写） 伍佰捌拾壹圆捌角叁分 ¥581.83', extractedTextExcerpt: '价税合计',
+      classificationCategory: '差旅费', classificationStatus: 'auto' as const, reimbursementPerson: actor.displayName,
+    })
+    repository.addBatchItems(batch.id, actor.authUserId, [item('amount-backfill-item'), item('second-item')], actor)
+    const db = new DatabaseSync(join(directory, 'rules.sqlite'))
+    db.prepare("update expenses_batch_items set amount_cents = 8888, amount_verification_status = 'manual' where id = ?").run('amount-backfill-item')
+    db.close()
+
+    const system = { authUserId: 'expenses-system', displayName: 'Expenses System' }
+    expect(repository.recalculateOpenBatchAmounts(() => ({ amountCents: 58183, status: 'uppercase_verified' }), system)).toBe(1)
+    expect(repository.getBatchDetail(batch.id, actor.authUserId)?.items).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: 'amount-backfill-item', amount_cents: 8888, amount_verification_status: 'manual' }),
+      expect.objectContaining({ id: 'second-item', amount_cents: 58183, amount_verification_status: 'uppercase_verified' }),
+    ]))
+    expect(repository.listAudit().find((entry) => entry.action === 'pending_amounts_recognized')).toMatchObject({ actorAuthUserId: 'expenses-system', summary: '服务启动后自动补齐 1 张电子发票金额' })
+  })
+})

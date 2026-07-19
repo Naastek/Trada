@@ -1,0 +1,365 @@
+import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
+import { readFile } from 'node:fs/promises'
+import { resolve } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+
+import type { ExpensesActor } from './auth.js'
+import { assertBatchInformationConfirmed, assertNoDuplicateInvoices, assertNoOpenBatchExceptions, buildExpensePdf, buildExpenseWorkbook, exportRows, reimbursementDate } from './createApp.js'
+import { HttpError } from './httpError.js'
+import type { BatchItemForExport, Repository } from './repository.js'
+
+const MAX_ATTACHMENT_BYTES = 50 * 1024 * 1024
+const CONNECTION_ID = 'primary'
+
+export interface FeishuFieldMapping {
+  reason: string
+  details: string
+  detailType: string
+  detailContent: string
+  detailDate: string
+  detailAmount: string
+  account: string
+  attachments: string
+}
+
+export interface FeishuConnectionInput {
+  name: string
+  appId: string
+  appSecret?: string
+  tenantKey?: string
+  approvalCode: string
+  oauthRedirectUrl: string
+  enabled: boolean
+  submitMode: 'review' | 'automatic'
+  fields: FeishuFieldMapping
+  categoryOptions: Record<string, string>
+}
+
+export interface FeishuConnection extends Omit<FeishuConnectionInput, 'appSecret'> {
+  id: string
+  appSecret: string
+  hasAppSecret: boolean
+  revision: number
+  updatedAt: string
+}
+
+export interface FeishuIdentityLink {
+  connectionId: string
+  authUserId: string
+  feishuUserId: string
+  feishuUserName: string
+  accountOptionId: string
+  updatedAt: string
+}
+
+interface FeishuApi {
+  getApprovalDefinition(connection: FeishuConnection): Promise<Record<string, unknown>>
+  exchangeOauthCode(connection: FeishuConnection, code: string): Promise<string>
+  getUserInfo(accessToken: string): Promise<Record<string, unknown>>
+  uploadFile(connection: FeishuConnection, name: string, content: Buffer, mimeType: string): Promise<string>
+  createInstance(connection: FeishuConnection, input: { userId: string; uuid: string; form: unknown[] }): Promise<string>
+}
+
+function text(value: unknown) { return typeof value === 'string' ? value.trim() : '' }
+function object(value: unknown): value is Record<string, unknown> { return Boolean(value) && typeof value === 'object' && !Array.isArray(value) }
+function safeEqual(left: string, right: string) { const a = Buffer.from(left); const b = Buffer.from(right); return a.length === b.length && timingSafeEqual(a, b) }
+function errorText(error: unknown) { return error instanceof Error ? error.message.slice(0, 500) : '飞书请求失败' }
+function definitionObjects(value: unknown): Record<string, unknown>[] {
+  if (typeof value === 'string') { try { return definitionObjects(JSON.parse(value) as unknown) } catch { return [] } }
+  if (Array.isArray(value)) return value.flatMap(definitionObjects)
+  if (!object(value)) return []
+  return [value, ...Object.values(value).flatMap(definitionObjects)]
+}
+function widgetById(value: unknown, id: string) { return definitionObjects(value).find((entry) => text(entry.id) === id) }
+function widgetOptionChoices(widget: Record<string, unknown> | undefined) {
+  if (!widget) return []
+  const choices = new Map<string, string>()
+  for (const entry of definitionObjects(widget)) {
+    if (text(entry.type)) continue
+    const id = text(entry.id || entry.value)
+    const label = text(entry.name || entry.text || entry.label || entry.value)
+    if (id && label && id !== text(widget.id)) choices.set(id, label)
+  }
+  return [...choices].map(([value, label]) => ({ value, label }))
+}
+
+async function responseJson(response: Response, fallback: string) {
+  const body = await response.json().catch(() => null) as Record<string, unknown> | null
+  if (!response.ok || !body || (typeof body.code === 'number' && body.code !== 0)) {
+    const message = text(body?.msg) || fallback
+    throw new HttpError(response.status >= 400 ? response.status : 502, message)
+  }
+  return body
+}
+
+export function createExpensesFeishuApi(fetchImpl: typeof fetch = fetch): FeishuApi {
+  const tokens = new Map<string, { token: string; expiresAt: number; hash: string }>()
+  async function tenantToken(connection: FeishuConnection) {
+    const hash = createHmac('sha256', connection.appSecret).update(connection.appId).digest('base64url')
+    const cached = tokens.get(connection.id)
+    if (cached && cached.hash === hash && cached.expiresAt > Date.now() + 60_000) return cached.token
+    const response = await fetchImpl('https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal', {
+      method: 'POST', signal: AbortSignal.timeout(15_000), headers: { 'content-type': 'application/json' }, body: JSON.stringify({ app_id: connection.appId, app_secret: connection.appSecret }),
+    })
+    const body = await responseJson(response, '获取飞书 tenant_access_token 失败')
+    const token = text(body.tenant_access_token)
+    if (!token) throw new HttpError(502, '飞书未返回 tenant_access_token')
+    tokens.set(connection.id, { token, expiresAt: Date.now() + (typeof body.expire === 'number' ? body.expire : 3600) * 1000, hash })
+    return token
+  }
+  return {
+    async getApprovalDefinition(connection) {
+      const token = await tenantToken(connection)
+      const response = await fetchImpl(`https://open.feishu.cn/open-apis/approval/v4/approvals/${encodeURIComponent(connection.approvalCode)}`, { signal: AbortSignal.timeout(15_000), headers: { authorization: `Bearer ${token}` } })
+      const body = await responseJson(response, '读取飞书审批定义失败')
+      if (!object(body.data)) throw new HttpError(502, '飞书审批定义响应缺少 data')
+      return body.data
+    },
+    async exchangeOauthCode(connection, code) {
+      const response = await fetchImpl('https://open.feishu.cn/open-apis/authen/v2/oauth/token', {
+        method: 'POST', signal: AbortSignal.timeout(15_000), headers: { 'content-type': 'application/json' }, body: JSON.stringify({ grant_type: 'authorization_code', client_id: connection.appId, client_secret: connection.appSecret, code, redirect_uri: connection.oauthRedirectUrl }),
+      })
+      const body = await responseJson(response, '飞书用户授权失败')
+      const token = text(body.access_token)
+      if (!token) throw new HttpError(502, '飞书未返回 user_access_token')
+      return token
+    },
+    async getUserInfo(accessToken) {
+      const response = await fetchImpl('https://open.feishu.cn/open-apis/authen/v1/user_info', { signal: AbortSignal.timeout(15_000), headers: { authorization: `Bearer ${accessToken}` } })
+      const body = await responseJson(response, '获取飞书用户信息失败')
+      if (!object(body.data)) throw new HttpError(502, '飞书用户信息响应缺少 data')
+      return body.data
+    },
+    async uploadFile(connection, name, content, mimeType) {
+      if (content.byteLength > MAX_ATTACHMENT_BYTES) throw new HttpError(413, `附件 ${name} 超过飞书 50 MB 限制`)
+      const token = await tenantToken(connection)
+      const form = new FormData()
+      form.append('name', name)
+      form.append('type', 'attachment')
+      form.append('content', new Blob([content], { type: mimeType }), name)
+      const response = await fetchImpl('https://www.feishu.cn/approval/openapi/v2/file/upload', { method: 'POST', signal: AbortSignal.timeout(60_000), headers: { authorization: `Bearer ${token}` }, body: form })
+      const body = await responseJson(response, `上传飞书附件 ${name} 失败`)
+      const code = object(body.data) ? text(body.data.code) : ''
+      if (!code) throw new HttpError(502, `飞书未返回附件 ${name} 的 code`)
+      return code
+    },
+    async createInstance(connection, input) {
+      const token = await tenantToken(connection)
+      const lookup = async () => {
+        const response = await fetchImpl(`https://open.feishu.cn/open-apis/approval/v4/instances/${encodeURIComponent(input.uuid)}?user_id_type=user_id`, { signal: AbortSignal.timeout(15_000), headers: { authorization: `Bearer ${token}` } })
+        const body = await responseJson(response, '按 uuid 查询飞书审批实例失败')
+        return object(body.data) ? text(body.data.instance_code || body.data.code) : ''
+      }
+      try {
+        const response = await fetchImpl('https://open.feishu.cn/open-apis/approval/v4/instances?user_id_type=user_id', {
+          method: 'POST', signal: AbortSignal.timeout(60_000), headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json; charset=utf-8' },
+          body: JSON.stringify({ approval_code: connection.approvalCode, user_id: input.userId, uuid: input.uuid, form: JSON.stringify(input.form) }),
+        })
+        const raw = await response.json().catch(() => null) as Record<string, unknown> | null
+        if (raw?.code === 60012) { const recovered = await lookup(); if (recovered) return recovered }
+        if (!response.ok || !raw || (typeof raw.code === 'number' && raw.code !== 0)) throw new HttpError(response.status >= 400 ? response.status : 502, text(raw?.msg) || '创建飞书审批实例失败')
+        const instanceCode = object(raw.data) ? text(raw.data.instance_code) : ''
+        if (!instanceCode) throw new HttpError(502, '飞书未返回审批 instance_code')
+        return instanceCode
+      } catch (error) {
+        try { const recovered = await lookup(); if (recovered) return recovered } catch { /* Preserve the original creation error. */ }
+        throw error
+      }
+    },
+  }
+}
+
+interface ConnectionRow { name: string; app_id: string; encrypted_app_secret: string; tenant_key: string; approval_code: string; oauth_redirect_url: string; enabled: number; submit_mode: 'review' | 'automatic'; fields_json: string; category_options_json: string; revision: number; updated_at: string }
+interface IdentityRow { connection_id: string; auth_user_id: string; feishu_user_id: string; feishu_user_name: string; account_option_id: string; updated_at: string }
+interface SubmissionRow { id: string; batch_id: string; batch_updated_at: string; owner_auth_user_id: string; actor_username: string; actor_display_name: string; uuid: string; status: string; instance_code: string; audit_status: string; error_message: string; created_at: string; updated_at: string }
+
+export class ExpensesFeishuIntegration {
+  private readonly db: DatabaseSync
+  private readonly encryptionKey: Buffer
+  constructor(
+    sqlitePath: string,
+    private readonly repository: Repository,
+    encryptionSecret: string,
+    private readonly api: FeishuApi = createExpensesFeishuApi(),
+    private readonly options: { now?: () => Date; pdfFontPath?: string; readPdfFile?: (path: string) => Promise<Buffer> } = {},
+  ) {
+    this.db = new DatabaseSync(sqlitePath)
+    this.encryptionKey = createHash('sha256').update(encryptionSecret).digest()
+    this.db.exec(`
+      pragma journal_mode = WAL;
+      create table if not exists expenses_feishu_connections (
+        id text primary key, name text not null, app_id text not null, encrypted_app_secret text not null,
+        tenant_key text not null default '', approval_code text not null, oauth_redirect_url text not null,
+        enabled integer not null default 1, submit_mode text not null default 'review', fields_json text not null,
+        category_options_json text not null default '{}', revision integer not null default 1, updated_at text not null
+      );
+      create table if not exists expenses_feishu_identity_links (
+        connection_id text not null, auth_user_id text not null, feishu_user_id text not null,
+        feishu_user_name text not null default '', account_option_id text not null default '', updated_at text not null,
+        primary key(connection_id, auth_user_id), unique(connection_id, feishu_user_id)
+      );
+      create table if not exists expenses_feishu_submissions (
+        id text primary key, batch_id text not null, batch_updated_at text not null, owner_auth_user_id text not null,
+        actor_username text not null default '', actor_display_name text not null default '',
+        uuid text not null unique, status text not null, instance_code text not null default '', error_message text not null default '',
+        audit_status text not null default 'pending',
+        created_at text not null, updated_at text not null, unique(batch_id, batch_updated_at, owner_auth_user_id)
+      );
+      create index if not exists idx_expenses_feishu_submissions_owner on expenses_feishu_submissions(owner_auth_user_id, created_at desc);
+    `)
+    const connectionColumns = this.db.prepare('pragma table_info(expenses_feishu_connections)').all() as Array<{ name: string }>
+    if (!connectionColumns.some((column) => column.name === 'revision')) this.db.exec('alter table expenses_feishu_connections add column revision integer not null default 1')
+    const submissionColumns = this.db.prepare('pragma table_info(expenses_feishu_submissions)').all() as Array<{ name: string }>
+    if (!submissionColumns.some((column) => column.name === 'actor_username')) this.db.exec("alter table expenses_feishu_submissions add column actor_username text not null default ''")
+    if (!submissionColumns.some((column) => column.name === 'actor_display_name')) this.db.exec("alter table expenses_feishu_submissions add column actor_display_name text not null default ''")
+    if (!submissionColumns.some((column) => column.name === 'audit_status')) this.db.exec("alter table expenses_feishu_submissions add column audit_status text not null default 'pending'")
+    this.db.prepare("update expenses_feishu_submissions set status='failed', error_message='服务重启后等待安全重试', updated_at=? where status='processing'").run(this.timestamp())
+  }
+
+  close() { this.db.close() }
+  private timestamp() { return (this.options.now?.() ?? new Date()).toISOString() }
+  private releaseSubmittedBatch(batchId: string, ownerAuthUserId: string, attempt = 0) {
+    try { this.repository.releaseBatchExport(batchId, ownerAuthUserId) }
+    catch (error) {
+      if (attempt < 2) { const retry = setTimeout(() => this.releaseSubmittedBatch(batchId, ownerAuthUserId, attempt + 1), 250 * (attempt + 1)); retry.unref(); return }
+      console.error('expenses.feishu_batch_release_failed', errorText(error))
+    }
+  }
+  private completeSubmissionAudit(submission: SubmissionRow, actor: ExpensesActor) {
+    if (submission.audit_status === 'complete') return true
+    try {
+      this.repository.recordBatchFeishuSubmission(submission.batch_id, submission.owner_auth_user_id, submission.instance_code, actor)
+      this.db.prepare("update expenses_feishu_submissions set audit_status='complete', updated_at=? where id=?").run(this.timestamp(), submission.id)
+      submission.audit_status = 'complete'
+      return true
+    } catch (error) {
+      console.error('expenses.feishu_submission_audit_pending', errorText(error))
+      return false
+    }
+  }
+  private encrypt(value: string) { const iv = randomBytes(12); const cipher = createCipheriv('aes-256-gcm', this.encryptionKey, iv); const encrypted = Buffer.concat([cipher.update(value, 'utf8'), cipher.final()]); return [iv.toString('base64url'), cipher.getAuthTag().toString('base64url'), encrypted.toString('base64url')].join('.') }
+  private decrypt(value: string) { const [iv, tag, encrypted] = value.split('.'); if (!iv || !tag || !encrypted) throw new Error('飞书密钥数据损坏'); const decipher = createDecipheriv('aes-256-gcm', this.encryptionKey, Buffer.from(iv, 'base64url')); decipher.setAuthTag(Buffer.from(tag, 'base64url')); return Buffer.concat([decipher.update(Buffer.from(encrypted, 'base64url')), decipher.final()]).toString('utf8') }
+  private requireAdmin(actor: ExpensesActor) { if (!actor.isPlatformAdmin) throw new HttpError(403, '仅平台管理员可以配置飞书集成') }
+  private connectionRow() { return this.db.prepare('select * from expenses_feishu_connections where id = ?').get(CONNECTION_ID) as unknown as ConnectionRow | undefined }
+  private connection(required = true): FeishuConnection | null {
+    const row = this.connectionRow()
+    if (!row) { if (required) throw new HttpError(409, '尚未配置飞书集成'); return null }
+    return { id: CONNECTION_ID, name: row.name, appId: row.app_id, appSecret: this.decrypt(row.encrypted_app_secret), hasAppSecret: true, tenantKey: row.tenant_key, approvalCode: row.approval_code, oauthRedirectUrl: row.oauth_redirect_url, enabled: Boolean(row.enabled), submitMode: row.submit_mode, fields: JSON.parse(row.fields_json) as FeishuFieldMapping, categoryOptions: JSON.parse(row.category_options_json) as Record<string, string>, revision: row.revision, updatedAt: row.updated_at }
+  }
+  private publicConnection(connection: FeishuConnection | null) { if (!connection) return null; return { id: connection.id, name: connection.name, appId: connection.appId, hasAppSecret: connection.hasAppSecret, tenantKey: connection.tenantKey, approvalCode: connection.approvalCode, oauthRedirectUrl: connection.oauthRedirectUrl, enabled: connection.enabled, submitMode: connection.submitMode, fields: connection.fields, categoryOptions: connection.categoryOptions, revision: connection.revision, updatedAt: connection.updatedAt } }
+  getStatus(actor: ExpensesActor) {
+    const connection = this.connection(false)
+    const identity = connection ? this.identity(actor.authUserId) : null
+    return { connection: actor.isPlatformAdmin ? this.publicConnection(connection) : connection && connection.enabled ? { id: connection.id, name: connection.name, submitMode: connection.submitMode, enabled: true } : null, identity }
+  }
+  saveConnection(input: FeishuConnectionInput, actor: ExpensesActor) {
+    this.requireAdmin(actor)
+    const existing = this.connection(false)
+    const appSecret = text(input.appSecret) || existing?.appSecret || ''
+    const fields = input.fields
+    if (!text(input.name) || !text(input.appId) || !appSecret || !text(input.approvalCode) || !text(input.oauthRedirectUrl)) throw new HttpError(400, '请完整填写飞书连接信息')
+    if (!fields || Object.values(fields).some((value) => !text(value))) throw new HttpError(400, '请完整填写飞书审批控件 ID')
+    let redirect: URL
+    try { redirect = new URL(input.oauthRedirectUrl) } catch { throw new HttpError(400, 'OAuth 回调地址无效') }
+    if (redirect.protocol !== 'https:' && !['127.0.0.1', 'localhost'].includes(redirect.hostname)) throw new HttpError(400, 'OAuth 回调地址必须使用 HTTPS')
+    const categoryOptions = Object.fromEntries(Object.entries(input.categoryOptions ?? {}).map(([key, value]) => [key.trim(), text(value)]).filter(([key, value]) => key && value))
+    const timestamp = this.timestamp()
+    this.db.prepare(`insert into expenses_feishu_connections(id,name,app_id,encrypted_app_secret,tenant_key,approval_code,oauth_redirect_url,enabled,submit_mode,fields_json,category_options_json,revision,updated_at)
+      values(?,?,?,?,?,?,?,?,?,?,?,?,?) on conflict(id) do update set name=excluded.name,app_id=excluded.app_id,encrypted_app_secret=excluded.encrypted_app_secret,tenant_key=excluded.tenant_key,approval_code=excluded.approval_code,oauth_redirect_url=excluded.oauth_redirect_url,enabled=excluded.enabled,submit_mode=excluded.submit_mode,fields_json=excluded.fields_json,category_options_json=excluded.category_options_json,revision=expenses_feishu_connections.revision+1,updated_at=excluded.updated_at`
+    ).run(CONNECTION_ID, text(input.name), text(input.appId), this.encrypt(appSecret), text(input.tenantKey), text(input.approvalCode), text(input.oauthRedirectUrl), input.enabled === false ? 0 : 1, input.submitMode === 'automatic' ? 'automatic' : 'review', JSON.stringify(fields), JSON.stringify(categoryOptions), 1, timestamp)
+    return this.publicConnection(this.connection())
+  }
+  private validateDefinition(connection: FeishuConnection, definition: Record<string, unknown>, accountOptionId = '') {
+    const widgets = definitionObjects(definition)
+    const byId = new Map<string, Record<string, unknown>>()
+    for (const widget of widgets) { const id = text(widget.id); if (id) byId.set(id, widget) }
+    const expected: Array<[keyof FeishuFieldMapping, string[]]> = [
+      ['reason', ['textarea', 'input']], ['details', ['fieldList']], ['detailType', ['radio', 'radioV2']],
+      ['detailContent', ['input', 'textarea']], ['detailDate', ['date']], ['detailAmount', ['amount', 'number']],
+      ['account', ['radio', 'radioV2']], ['attachments', ['attachment', 'attachmentV2']],
+    ]
+    const missing: string[] = []; const wrongType: string[] = []
+    const widgetTypes = {} as Record<keyof FeishuFieldMapping, string>
+    for (const [key, types] of expected) { const widget = byId.get(connection.fields[key]); const actual = text(widget?.type); if (!widget) missing.push(key); else if (!types.includes(actual)) wrongType.push(`${key}=${actual || '未知'}`); else widgetTypes[key] = actual }
+    if (missing.length) throw new HttpError(409, `审批定义中找不到以下控件：${missing.join('、')}`)
+    if (wrongType.length) throw new HttpError(409, `审批控件类型不匹配：${wrongType.join('、')}`)
+    const detailWidget = byId.get(connection.fields.details)!
+    const detailSerialized = JSON.stringify(detailWidget)
+    const misplacedDetails = (['detailType', 'detailContent', 'detailDate', 'detailAmount'] as const).filter((key) => !detailSerialized.includes(connection.fields[key]))
+    if (misplacedDetails.length) throw new HttpError(409, `以下控件不属于已配置的费用明细：${misplacedDetails.join('、')}`)
+    const detailTypeSerialized = JSON.stringify(byId.get(connection.fields.detailType))
+    const missingCategoryOptions = Object.entries(connection.categoryOptions).filter(([, optionId]) => !detailTypeSerialized.includes(optionId)).map(([category]) => category)
+    if (missingCategoryOptions.length) throw new HttpError(409, `审批定义中找不到以下报销类型选项：${missingCategoryOptions.join('、')}`)
+    if (accountOptionId && !JSON.stringify(byId.get(connection.fields.account)).includes(accountOptionId)) throw new HttpError(409, '审批定义中找不到当前用户配置的收款账户选项')
+    return widgetTypes
+  }
+  async verifyConnection(actor: ExpensesActor) { this.requireAdmin(actor); const connection = this.connection()!; const definition = await this.api.getApprovalDefinition(connection); this.validateDefinition(connection, definition); return { ok: true, approvalCode: connection.approvalCode, definitionName: text(definition.name), checkedFields: Object.keys(connection.fields).length, checkedCategoryOptions: Object.keys(connection.categoryOptions).length } }
+  async availableOptions(actor: ExpensesActor) { const connection = this.connection()!; if (!connection.enabled) throw new HttpError(409, '飞书集成已停用'); const definition = await this.api.getApprovalDefinition(connection); return { accountOptions: widgetOptionChoices(widgetById(definition, connection.fields.account)), categoryOptions: widgetOptionChoices(widgetById(definition, connection.fields.detailType)), actorAuthUserId: actor.authUserId } }
+  identity(authUserId: string) { const row = this.db.prepare('select * from expenses_feishu_identity_links where connection_id = ? and auth_user_id = ?').get(CONNECTION_ID, authUserId) as unknown as IdentityRow | undefined; return row ? { connectionId: row.connection_id, authUserId: row.auth_user_id, feishuUserId: row.feishu_user_id, feishuUserName: row.feishu_user_name, accountOptionId: row.account_option_id, updatedAt: row.updated_at } : null }
+  updateAccountOption(accountOptionId: unknown, actor: ExpensesActor) { const identity = this.identity(actor.authUserId); if (!identity) throw new HttpError(409, '请先绑定飞书账号'); const value = text(accountOptionId); if (!value) throw new HttpError(400, '请选择飞书收款账户选项'); const timestamp = this.timestamp(); this.db.prepare('update expenses_feishu_identity_links set account_option_id = ?, updated_at = ? where connection_id = ? and auth_user_id = ?').run(value, timestamp, CONNECTION_ID, actor.authUserId); return this.identity(actor.authUserId) }
+  authorizeUrl(actor: ExpensesActor) { const connection = this.connection()!; if (!connection.enabled) throw new HttpError(409, '飞书集成已停用'); const payload = Buffer.from(JSON.stringify({ authUserId: actor.authUserId, exp: Date.now() + 10 * 60_000 })).toString('base64url'); const signature = createHmac('sha256', connection.appSecret).update(payload).digest('base64url'); const url = new URL('https://accounts.feishu.cn/open-apis/authen/v1/authorize'); url.searchParams.set('client_id', connection.appId); url.searchParams.set('redirect_uri', connection.oauthRedirectUrl); url.searchParams.set('state', `${payload}.${signature}`); return url.toString() }
+  async completeBinding(code: unknown, state: unknown, actor: ExpensesActor) {
+    const connection = this.connection()!; const [payload, signature] = text(state).split('.'); const expected = createHmac('sha256', connection.appSecret).update(payload ?? '').digest('base64url')
+    if (!payload || !signature || !safeEqual(signature, expected)) throw new HttpError(401, '飞书绑定状态校验失败')
+    let parsed: { authUserId?: unknown; exp?: unknown }; try { parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as typeof parsed } catch { throw new HttpError(401, '飞书绑定状态无效') }
+    if (text(parsed.authUserId) !== actor.authUserId || typeof parsed.exp !== 'number' || parsed.exp < Date.now()) throw new HttpError(401, '飞书绑定已过期或与当前用户不匹配')
+    const accessToken = await this.api.exchangeOauthCode(connection, text(code)); const user = await this.api.getUserInfo(accessToken)
+    if (connection.tenantKey && text(user.tenant_key) !== connection.tenantKey) throw new HttpError(409, '飞书用户不属于当前连接的租户')
+    const feishuUserId = text(user.user_id); if (!feishuUserId) throw new HttpError(409, '飞书未返回 user_id，请为企业自建应用开通“获取用户 user ID”字段权限后重新绑定')
+    const timestamp = this.timestamp(); this.db.prepare(`insert into expenses_feishu_identity_links(connection_id,auth_user_id,feishu_user_id,feishu_user_name,account_option_id,updated_at) values(?,?,?,?,?,?)
+      on conflict(connection_id,auth_user_id) do update set feishu_user_id=excluded.feishu_user_id,feishu_user_name=excluded.feishu_user_name,updated_at=excluded.updated_at`
+    ).run(CONNECTION_ID, actor.authUserId, feishuUserId, text(user.name), this.identity(actor.authUserId)?.accountOptionId ?? '', timestamp)
+    return this.identity(actor.authUserId)
+  }
+  private previewFromItems(items: BatchItemForExport[], actor: ExpensesActor) {
+    const invoices = exportRows(items); const groups = new Map<string, { category: string; amountCents: number; invoiceCount: number }>()
+    for (const item of invoices) { const category = text(item.classification_category); const current = groups.get(category) ?? { category, amountCents: 0, invoiceCount: 0 }; current.amountCents += item.amount_cents ?? 0; current.invoiceCount += 1; groups.set(category, current) }
+    const details = [...groups.values()]; const totalAmountCents = details.reduce((sum, row) => sum + row.amountCents, 0)
+    const summary = [`报销人：${actor.displayName}`, `报销总金额：¥${(totalAmountCents / 100).toFixed(2)}`, '', '分类明细：', ...details.map((row) => `${row.category}：¥${(row.amountCents / 100).toFixed(2)}，共 ${row.invoiceCount} 张发票`)].join('\n')
+    return { reimbursementPerson: actor.displayName, totalAmountCents, invoiceCount: invoices.length, summary, details }
+  }
+  async preview(batchId: string, actor: ExpensesActor) { const connection = this.connection()!; if (!connection.enabled) throw new HttpError(409, '飞书集成已停用'); const identity = this.identity(actor.authUserId); if (!identity) throw new HttpError(409, '请先绑定飞书账号'); if (!identity.accountOptionId) throw new HttpError(409, '请先配置飞书收款账户选项'); const detail = this.repository.getBatchExportDetail(batchId, actor.authUserId); if (!detail) throw new HttpError(404, '未找到该报销批次'); assertNoOpenBatchExceptions(detail.exceptions); assertNoDuplicateInvoices(detail.items); assertBatchInformationConfirmed(detail.items); const preview = this.previewFromItems(detail.items, actor); const unmapped = preview.details.filter((row) => !connection.categoryOptions[row.category]).map((row) => row.category); if (unmapped.length) throw new HttpError(409, `以下报销类型尚未映射到飞书选项：${unmapped.join('、')}`); const widgetTypes = this.validateDefinition(connection, await this.api.getApprovalDefinition(connection), identity.accountOptionId); return { ...preview, batchId, batchUpdatedAt: detail.batch.updated_at, connectionRevision: connection.revision, submitMode: connection.submitMode, accountOptionId: identity.accountOptionId, attachments: ['报销明细.xlsx', '报销附件.pdf'], widgetTypes } }
+  async submit(batchId: string, actor: ExpensesActor, expected: { batchUpdatedAt: string; connectionRevision: number }) {
+    const preview = await this.preview(batchId, actor); const connection = this.connection()!; const identity = this.identity(actor.authUserId)!
+    if (!expected.batchUpdatedAt || !Number.isInteger(expected.connectionRevision)) throw new HttpError(400, '缺少飞书审批预览版本，请重新预览后提交')
+    if (expected.batchUpdatedAt !== preview.batchUpdatedAt) throw new HttpError(409, '报销批次已变化，请重新预览后提交')
+    if (expected.connectionRevision !== preview.connectionRevision) throw new HttpError(409, '飞书审批配置已变化，请重新预览后提交')
+    if (connection.revision !== preview.connectionRevision) throw new HttpError(409, '飞书审批配置已变化，请重新预览后提交')
+    let submission = this.db.prepare('select * from expenses_feishu_submissions where batch_id = ? and batch_updated_at = ? and owner_auth_user_id = ?').get(batchId, preview.batchUpdatedAt, actor.authUserId) as unknown as SubmissionRow | undefined
+    if (submission?.status === 'submitted') { const audited = this.completeSubmissionAudit(submission, actor); if (audited) this.releaseSubmittedBatch(batchId, actor.authUserId); return { instanceCode: submission.instance_code, status: submission.status, duplicate: true, localAuditPending: !audited } }
+    if (!submission) { const timestamp = this.timestamp(); submission = { id: randomUUID(), batch_id: batchId, batch_updated_at: preview.batchUpdatedAt, owner_auth_user_id: actor.authUserId, actor_username: actor.username, actor_display_name: actor.displayName, uuid: randomUUID(), status: 'pending', instance_code: '', audit_status: 'pending', error_message: '', created_at: timestamp, updated_at: timestamp }; try { this.db.prepare('insert into expenses_feishu_submissions(id,batch_id,batch_updated_at,owner_auth_user_id,actor_username,actor_display_name,uuid,status,instance_code,audit_status,error_message,created_at,updated_at) values(?,?,?,?,?,?,?,?,?,?,?,?,?)').run(submission.id, submission.batch_id, submission.batch_updated_at, submission.owner_auth_user_id, submission.actor_username, submission.actor_display_name, submission.uuid, submission.status, '', submission.audit_status, '', timestamp, timestamp) } catch { submission = this.db.prepare('select * from expenses_feishu_submissions where batch_id = ? and batch_updated_at = ? and owner_auth_user_id = ?').get(batchId, preview.batchUpdatedAt, actor.authUserId) as unknown as SubmissionRow } }
+    const claimed = this.db.prepare("update expenses_feishu_submissions set status='processing', error_message='', updated_at=? where id=? and status in ('pending','failed')").run(this.timestamp(), submission.id)
+    if (claimed.changes !== 1) throw new HttpError(409, '该批次正在提交飞书，请勿重复操作')
+    let detail: ReturnType<Repository['beginBatchExport']>
+    try { detail = this.repository.beginBatchExport(batchId, actor.authUserId) }
+    catch (error) { this.db.prepare("update expenses_feishu_submissions set status='failed', error_message=?, updated_at=? where id=?").run(errorText(error), this.timestamp(), submission.id); throw error }
+    try {
+      if (detail.batch.updated_at !== preview.batchUpdatedAt) throw new HttpError(409, '报销批次已变化，请重新预览后提交')
+      const exportDate = reimbursementDate(this.options.now?.() ?? new Date())
+      const [xlsx, pdf] = await Promise.all([buildExpenseWorkbook(detail), buildExpensePdf(detail, { exportDate, pdfExportSettings: this.repository.getPdfExportSettings(), pdfFontPath: this.options.pdfFontPath ?? resolve(process.cwd(), 'server/assets/NotoSansCJKsc-Regular.otf'), readPdfFile: this.options.readPdfFile ?? readFile })])
+      const [xlsxCode, pdfCode] = await Promise.all([this.api.uploadFile(connection, '报销明细.xlsx', xlsx, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'), this.api.uploadFile(connection, '报销附件.pdf', pdf, 'application/pdf')])
+      const f = connection.fields
+      const form = [
+        { id: f.reason, type: preview.widgetTypes.reason, value: preview.summary },
+        { id: f.details, type: 'fieldList', value: preview.details.map((row) => [
+          { id: f.detailType, type: preview.widgetTypes.detailType, value: connection.categoryOptions[row.category] },
+          { id: f.detailContent, type: preview.widgetTypes.detailContent, value: row.category },
+          { id: f.detailDate, type: 'date', value: `${exportDate}T00:00:00+08:00` },
+          { id: f.detailAmount, type: preview.widgetTypes.detailAmount, value: row.amountCents / 100 },
+        ]) },
+        { id: f.account, type: preview.widgetTypes.account, value: identity.accountOptionId },
+        { id: f.attachments, type: preview.widgetTypes.attachments, value: [xlsxCode, pdfCode] },
+      ]
+      const instanceCode = await this.api.createInstance(connection, { userId: identity.feishuUserId, uuid: submission.uuid, form })
+      this.db.prepare("update expenses_feishu_submissions set status='submitted', instance_code=?, error_message='', updated_at=? where id=?").run(instanceCode, this.timestamp(), submission.id)
+      submission.status = 'submitted'; submission.instance_code = instanceCode
+      const audited = this.completeSubmissionAudit(submission, actor)
+      if (audited) this.releaseSubmittedBatch(batchId, actor.authUserId)
+      return { instanceCode, status: 'submitted', duplicate: false, localAuditPending: !audited }
+    } catch (error) {
+      this.repository.releaseBatchExport(batchId, actor.authUserId)
+      this.db.prepare("update expenses_feishu_submissions set status='failed', error_message=?, updated_at=? where id=?").run(errorText(error), this.timestamp(), submission.id)
+      throw error
+    }
+  }
+}

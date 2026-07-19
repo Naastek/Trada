@@ -227,6 +227,7 @@ test('deployment backup manifest verifies all database identities and keeps ever
       ['formdesk', 'users'],
       ['seal', 'seal_cases'],
       ['fapiaorule', 'custom_rule_categories'],
+      ['expenses', 'custom_rule_categories'],
     ]
     for (const [identity, table] of specs) {
       const source = path.join(sourceRoot, `${identity}.sqlite`)
@@ -257,7 +258,7 @@ test('deployment backup manifest verifies all database identities and keeps ever
     const manifest = JSON.parse(await readFile(manifestPath, 'utf8'))
     assert.equal(manifest.schemaVersion, 2)
     assert.equal(manifest.operation, 'production-deploy:test-release')
-    assert.deepEqual(Object.keys(manifest.artifacts).sort(), ['fapiaorule', 'formdesk', 'passauth', 'seal', 'stoka'])
+    assert.deepEqual(Object.keys(manifest.artifacts).sort(), ['expenses', 'fapiaorule', 'formdesk', 'passauth', 'seal', 'stoka'])
     assert.equal((await stat(backupRoot)).mode & 0o777, 0o700)
     for (const file of ['passauth.sqlite', 'formdesk.sqlite', 'seal.sqlite', 'fapiaorule.sqlite', 'stoka.sql', 'backup-manifest.json']) {
       assert.equal((await stat(path.join(backupRoot, file))).mode & 0o777, 0o600, file)
@@ -296,6 +297,7 @@ test('deployment backup manifest permits only an explicitly optional uninitializ
       ['passauth', 'shared_accounts'],
       ['formdesk', 'users'],
       ['seal', 'seal_cases'],
+      ['expenses', 'custom_rule_categories'],
     ]) {
       const source = path.join(sourceRoot, `${identity}.sqlite`)
       const destination = path.join(backupRoot, `${identity}.sqlite`)
@@ -323,7 +325,7 @@ test('deployment backup manifest permits only an explicitly optional uninitializ
     assert.equal(manifest.status, 0, manifest.stderr)
     assert.deepEqual(
       Object.keys(JSON.parse(await readFile(path.join(backupRoot, 'backup-manifest.json'), 'utf8')).artifacts).sort(),
-      ['formdesk', 'passauth', 'seal', 'stoka'],
+      ['expenses', 'formdesk', 'passauth', 'seal', 'stoka'],
     )
   } finally {
     await rm(root, { recursive: true, force: true })
@@ -1416,12 +1418,13 @@ async function deployFixture() {
   const bin = path.join(root, 'bin')
   const state = path.join(root, 'state')
   const units = path.join(root, 'units')
-  const web = Object.fromEntries(['passauth', 'selector', 'formdesk', 'seal', 'fapiaorule'].map((name) => [name, path.join(root, 'web', name)]))
+  const web = Object.fromEntries(['passauth', 'selector', 'formdesk', 'seal', 'fapiaorule', 'expenses'].map((name) => [name, path.join(root, 'web', name)]))
   const nginx = path.join(root, 'nginx.conf')
   const nginxBak = path.join(root, 'nginx.conf.bak')
   const passauthEnv = path.join(root, 'passauth.env')
   const formdeskBridge = path.join(root, 'formdesk-bridge.env')
   const sealBridge = path.join(root, 'seal-bridge.env')
+  const expensesEnv = path.join(root, 'expenses.env')
   const paths = [
     incoming, bin, state, units,
     path.join(remoteRoot, 'backend/apps/stoka'),
@@ -1430,10 +1433,11 @@ async function deployFixture() {
     path.join(incoming, 'frontend/apps/formdesk/dist'),
     path.join(incoming, 'frontend/apps/seal/dist'),
     path.join(incoming, 'frontend/apps/fapiaorule/dist'),
+    path.join(incoming, 'frontend/apps/expenses/dist'),
     path.join(incoming, 'backend/apps/stoka'),
     path.join(incoming, 'scripts/ops'),
     path.join(incoming, 'docs/ops'),
-    path.join(root, 'passauth-data'), path.join(root, 'formdesk-data'), path.join(root, 'seal-data'), path.join(root, 'fapiaorule-data'),
+    path.join(root, 'passauth-data'), path.join(root, 'formdesk-data'), path.join(root, 'seal-data'), path.join(root, 'fapiaorule-data'), path.join(root, 'expenses-data'),
     ...Object.values(web),
   ]
   await Promise.all(paths.map((entry) => mkdir(entry, { recursive: true })))
@@ -1442,7 +1446,7 @@ async function deployFixture() {
   }
   for (const target of [
     'frontend/apps/platform/dist', 'frontend/apps/platform/static',
-    'frontend/apps/formdesk/dist', 'frontend/apps/seal/dist', 'frontend/apps/fapiaorule/dist',
+    'frontend/apps/formdesk/dist', 'frontend/apps/seal/dist', 'frontend/apps/fapiaorule/dist', 'frontend/apps/expenses/dist',
   ]) {
     await writeFile(path.join(incoming, target, 'index.txt'), `new-${target}\n`)
   }
@@ -1469,6 +1473,11 @@ async function deployFixture() {
     '',
   ].join('\n'))
   await writeFile(sealBridge, 'TRADA_INTERNAL_TOKEN=test-only\n')
+  await writeFile(expensesEnv, [
+    'TRADA_INTERNAL_TOKEN=test-only-expenses-internal-token-with-32-bytes',
+    'EXPENSES_FEISHU_SECRET_KEY=test-only-expenses-feishu-secret-with-32-bytes',
+    '',
+  ].join('\n'))
   await writeFile(nginx, 'old nginx\n')
   await writeFile(path.join(incoming, 'docs/ops/nginx-trada-dual-app.conf'), 'new nginx\n')
   await executable(path.join(incoming, 'scripts/ops/install-nginx-config.sh'), `#!/usr/bin/env bash
@@ -1494,7 +1503,7 @@ else
 fi
 `)
   await writeFile(path.join(incoming, 'scripts/ops/passauth-production-preflight.mjs'), '')
-  for (const service of ['passauth', 'formdesk', 'seal', 'fapiaorule']) {
+  for (const service of ['passauth', 'formdesk', 'seal', 'fapiaorule', 'expenses']) {
     await writeFile(path.join(units, `${service}.service`), `old-${service}-unit\n`)
     await writeFile(path.join(state, `active-${service}`), 'active\n')
   }
@@ -1502,6 +1511,7 @@ fi
   await writeFile(path.join(state, 'enabled-formdesk'), 'enabled\n')
   await writeFile(path.join(state, 'enabled-seal'), 'disabled\n')
   await writeFile(path.join(state, 'enabled-fapiaorule'), 'disabled\n')
+  await writeFile(path.join(state, 'enabled-expenses'), 'disabled\n')
   await writeFile(path.join(state, 'docker-image'), 'old-image\n')
   await writeFile(path.join(state, 'docker-tag'), 'old-image\n')
   await mkdir(deployRoot, { recursive: true })
@@ -1531,7 +1541,7 @@ set -euo pipefail
 state="$TRADA_TEST_STATE"
 printf 'node:%s\n' "$*" >> "$state/log"
 if [[ "\${1:-}" == --input-type=module ]]; then
-  [[ "\${TRADA_TEST_FAPIAORULE_TABLE_MISSING:-}" == 1 ]] && exit 2
+  [[ "\${TRADA_TEST_FAPIAORULE_TABLE_MISSING:-}" == 1 && "$#" -ge 3 ]] && exit 2
   exit 0
 fi
 case "\${1:-}" in
@@ -1723,6 +1733,7 @@ exec /bin/rm "$@"
     path.join(root, 'seal-data/seal.sqlite'), path.join(root, 'seal-data/uploads'), sealBridge,
     path.join(root, 'fapiaorule-data/fapiaorule.sqlite'), path.join(root, 'fapiaorule-data/uploads'),
     nginx, nginxBak, '1', token, 'https://public.example.invalid',
+    web.expenses, path.join(root, 'expenses-data/expenses.sqlite'), path.join(root, 'expenses-data/uploads'), expensesEnv,
   ]
   const args = values.map((value) => Buffer.from(value).toString('base64'))
   return { root, remoteRoot, bin, state, units, web, nginx, formdeskBridge, args }
@@ -1785,11 +1796,12 @@ async function waitForPath(pathname, timeoutMs = 15_000) {
 async function liveSnapshot(fixture) {
   return {
     web: await Promise.all(Object.values(fixture.web).map((directory) => readFile(path.join(directory, 'index.txt'), 'utf8'))),
-    units: await Promise.all(['passauth', 'formdesk', 'seal', 'fapiaorule'].map((service) => readFile(path.join(fixture.units, `${service}.service`), 'utf8'))),
+    units: await Promise.all(['passauth', 'formdesk', 'seal', 'fapiaorule', 'expenses'].map((service) => readFile(path.join(fixture.units, `${service}.service`), 'utf8'))),
     env: await readFile(path.join(fixture.remoteRoot, 'backend/apps/stoka/.env'), 'utf8'),
     nginx: await readFile(fixture.nginx, 'utf8'),
     sealEnabled: (await readFile(path.join(fixture.state, 'enabled-seal'), 'utf8')).trim(),
     fapiaoruleEnabled: (await readFile(path.join(fixture.state, 'enabled-fapiaorule'), 'utf8')).trim(),
+    expensesEnabled: (await readFile(path.join(fixture.state, 'enabled-expenses'), 'utf8')).trim(),
     dockerImage: (await readFile(path.join(fixture.state, 'docker-image'), 'utf8')).trim(),
   }
 }
@@ -1904,6 +1916,9 @@ exit 0
         TRADA_FORMDESK_WEB_ROOT: '/srv/www/formdesk',
         TRADA_FAPIAORULE_SQLITE_PATH: '/srv/trada-data/fapiaorule/fapiaorule.sqlite',
         TRADA_FAPIAORULE_WEB_ROOT: '/srv/www/fapiaorule',
+        TRADA_EXPENSES_SQLITE_PATH: '/srv/trada-data/expenses/expenses.sqlite',
+        TRADA_EXPENSES_WEB_ROOT: '/srv/www/expenses',
+        TRADA_EXPENSES_ENV_FILE: '/srv/secrets/expenses.env',
         TRADA_NGINX_SITE: '/etc/nginx/sites-enabled/trada.conf',
         TRADA_PASSAUTH_DATA_DIR: '/srv/trada-data/passauth',
         TRADA_PASSAUTH_ENV_FILE: '/srv/secrets/passauth.env',
@@ -1989,6 +2004,10 @@ exit 0
         TRADA_FAPIAORULE_SQLITE_PATH: '/srv/trada-data/fapiaorule/fapiaorule.sqlite',
         TRADA_FAPIAORULE_STORAGE_DIR: '/srv/trada-data/fapiaorule/custom-uploads',
         TRADA_FAPIAORULE_WEB_ROOT: '/srv/www/fapiaorule',
+        TRADA_EXPENSES_SQLITE_PATH: '/srv/trada-data/expenses/expenses.sqlite',
+        TRADA_EXPENSES_STORAGE_DIR: '/srv/trada-data/expenses/custom-uploads',
+        TRADA_EXPENSES_WEB_ROOT: '/srv/www/expenses',
+        TRADA_EXPENSES_ENV_FILE: '/srv/secrets/expenses.env',
         TRADA_NGINX_SITE: '/etc/nginx/sites-enabled/trada.conf',
         TRADA_PASSAUTH_DATA_DIR: '/srv/trada-data/passauth',
         TRADA_PASSAUTH_ENV_FILE: '/srv/secrets/passauth.env',
@@ -2301,6 +2320,7 @@ test('remote deployment captures and rolls back every live surface on late failu
   assert.match(remote, /previous_stoka_image/)
   assert.match(remote, /previous_seal_enabled_state/)
   assert.match(remote, /previous_fapiaorule_enabled_state/)
+  assert.match(remote, /previous_expenses_enabled_state/)
   assert.match(remote, /restore_web_roots/)
   assert.match(remote, /restore_systemd_units/)
   assert.match(remote, /restore_stoka_environment/)
@@ -2332,8 +2352,9 @@ test('success commits the release only after internal, edge and normal-TLS check
   assert.match(remote, /remove_legacy_stoka_initial_admin_password/)
   assert.match(remote, /systemctl enable seal/)
   assert.match(remote, /systemctl enable fapiaorule/)
+  assert.match(remote, /systemctl enable expenses/)
   assert.match(remote, /install-nginx-config\.sh[\s\S]*--allow-managed-location-additions/)
-  assert.match(remote, /systemd-analyze verify[\s\S]*passauth_unit_stage[\s\S]*fapiaorule_unit_stage/)
+  assert.match(remote, /systemd-analyze verify[\s\S]*passauth_unit_stage[\s\S]*fapiaorule_unit_stage[\s\S]*expenses_unit_stage/)
   assert.doesNotMatch(remote, /WorkingDirectory="/)
   assert.doesNotMatch(remote, /EnvironmentFile="/)
 
@@ -2346,6 +2367,14 @@ test('success commits the release only after internal, edge and normal-TLS check
   assert.match(fapiaoruleUnit, /Environment="FAPIAORULE_STORAGE_DIR=\$fapiaorule_storage_dir_unit"/)
   assert.match(fapiaoruleUnit, /ReadWritePaths=.*"\$fapiaorule_storage_dir_unit"/)
   assert.doesNotMatch(fapiaoruleUnit, /SESSION_COOKIE_PATH/)
+  const expensesUnit = remote.match(/EXPENSES_UNIT_CONTENT[\s\S]*?EXPENSES_UNIT_CONTENT_END/)?.[0] ?? remote
+  assert.match(expensesUnit, /PLATFORM_AUTH_MODE=required/)
+  assert.match(expensesUnit, /PORT=8794/)
+  assert.match(expensesUnit, /EnvironmentFile=\$expenses_env_file_unit/)
+  assert.match(expensesUnit, /Environment="EXPENSES_STORAGE_DIR=\$expenses_storage_dir_unit"/)
+  assert.match(expensesUnit, /ReadWritePaths=.*"\$expenses_storage_dir_unit"/)
+  assert.doesNotMatch(expensesUnit, /SESSION_COOKIE_PATH/)
+  assert.ok(remote.lastIndexOf('public-expenses') < commitRelease)
 })
 
 test('Fapiao Nginx generation-gate failure rolls back and does not commit current release', async () => {

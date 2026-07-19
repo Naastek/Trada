@@ -180,6 +180,23 @@ test('legacy FapiaoRule public paths redirect to canonical Fapiao paths', () => 
   )
 })
 
+test('Expenses routes proxy the independent API and serve the independent static SPA', () => {
+  assert.match(locationBlock('/trada/expenses'), /return\s+308\s+\/trada\/expenses\/\$is_args\$args;/)
+
+  const api = locationBlock('/trada/expenses/api/')
+  assert.match(api, /client_max_body_size\s+82m;/)
+  assert.match(api, /proxy_pass\s+http:\/\/127\.0\.0\.1:8794\/api\//)
+  assert.ok(api.indexOf('proxy_cookie_path /expenses /trada/expenses;') < api.indexOf('proxy_cookie_path / /trada/expenses;'))
+
+  const assets = locationBlock('/trada/expenses/assets/')
+  assert.match(assets, /rewrite\s+\^\/trada\/expenses\/\(assets\/\.\*\)\$\s+\/expenses\/\$1\s+break;/)
+  assert.match(assets, /Cache-Control\s+"public, max-age=31536000, immutable";/)
+
+  const shell = locationBlock('/trada/expenses/')
+  assert.match(shell, /Cache-Control\s+"no-cache";/)
+  assert.match(shell, /try_files\s+\/expenses\/index\.html\s+=404;/)
+})
+
 test('baseline security headers are present at server scope and on HTML shells', () => {
   // Server scope is inherited by locations without their own add_header (API proxies).
   assert.match(config, /add_header\s+X-Content-Type-Options\s+"nosniff"\s+always;/)
@@ -189,7 +206,7 @@ test('baseline security headers are present at server scope and on HTML shells',
 
   // Nginx does not merge add_header across levels, so HTML shells that set their
   // own Cache-Control header must also repeat the clickjacking/sniffing headers.
-  for (const shell of ['/trada/login', '/trada/formdesk/', '/trada/stoka/', '/trada/seal/', '/trada/fapiao/']) {
+  for (const shell of ['/trada/login', '/trada/formdesk/', '/trada/stoka/', '/trada/seal/', '/trada/fapiao/', '/trada/expenses/']) {
     const block = locationBlock(shell)
     assert.match(block, /add_header\s+X-Frame-Options\s+"SAMEORIGIN"\s+always;/, `expected X-Frame-Options in ${shell}`)
     assert.match(block, /add_header\s+X-Content-Type-Options\s+"nosniff"\s+always;/, `expected nosniff in ${shell}`)

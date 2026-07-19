@@ -83,6 +83,8 @@ describe('PassAuth account administration API', () => {
           { accountId: operator.id, moduleKey: 'formdesk', enabled: true },
           { accountId: operator.id, moduleKey: 'stoka', enabled: false },
           { accountId: operator.id, moduleKey: 'seal', enabled: false },
+          { accountId: operator.id, moduleKey: 'fapiaorule', enabled: false },
+          { accountId: operator.id, moduleKey: 'expenses', enabled: false },
         ],
       }),
       expect.objectContaining({
@@ -254,6 +256,8 @@ describe('PassAuth account administration API', () => {
           expect.objectContaining({ moduleKey: 'formdesk', enabled: false }),
           expect.objectContaining({ moduleKey: 'stoka', enabled: false }),
           expect.objectContaining({ moduleKey: 'seal', enabled: false }),
+          expect.objectContaining({ moduleKey: 'fapiaorule', enabled: false }),
+          expect.objectContaining({ moduleKey: 'expenses', enabled: false }),
         ],
       }),
     )
@@ -1524,6 +1528,22 @@ describe('PassAuth account administration API', () => {
         canOpen: false,
         blockingReason: 'Seal 共享访问开关未打开',
       },
+      fapiaorule: {
+        moduleKey: 'fapiaorule',
+        grantEnabled: false,
+        profileLinked: true,
+        localStatus: 'active',
+        canOpen: false,
+        blockingReason: 'Fapiao 共享访问开关未打开',
+      },
+      expenses: {
+        moduleKey: 'expenses',
+        grantEnabled: false,
+        profileLinked: true,
+        localStatus: 'active',
+        canOpen: false,
+        blockingReason: 'Expenses 共享访问开关未打开',
+      },
     })
   })
 
@@ -1709,6 +1729,22 @@ describe('PassAuth account administration API', () => {
         localStatus: null,
         canOpen: false,
         blockingReason: 'Seal 共享访问开关未打开',
+      },
+      fapiaorule: {
+        moduleKey: 'fapiaorule',
+        grantEnabled: false,
+        profileLinked: true,
+        localStatus: 'active',
+        canOpen: false,
+        blockingReason: 'Fapiao 共享访问开关未打开',
+      },
+      expenses: {
+        moduleKey: 'expenses',
+        grantEnabled: false,
+        profileLinked: true,
+        localStatus: 'active',
+        canOpen: false,
+        blockingReason: 'Expenses 共享访问开关未打开',
       },
     })
   })

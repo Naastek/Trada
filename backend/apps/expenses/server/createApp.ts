@@ -1,0 +1,769 @@
+import { createHash, randomUUID, timingSafeEqual } from 'node:crypto'
+import { createWriteStream } from 'node:fs'
+import { lstat, mkdir, readFile, realpath, rename, rm } from 'node:fs/promises'
+import { basename, isAbsolute, join, relative, resolve } from 'node:path'
+import fontkit from '@pdf-lib/fontkit'
+import ExcelJS from 'exceljs'
+import express from 'express'
+import multer from 'multer'
+import { PDFDocument, rgb, type PDFFont, type PDFPage } from 'pdf-lib'
+import sharp from 'sharp'
+
+import { isBrowserHtmlNavigationRequest } from '@trada/shared/httpNavigation'
+import { TRADA_INTERNAL_PLATFORM_PATH, tradaAuthRecoveryPath } from '@trada/shared/runtimeTopology'
+
+import { attachActor, requireActor, type AuthOptions, type AuthenticatedRequest } from './auth.js'
+import { HttpError } from './httpError.js'
+import type { ExpensesFeishuIntegration } from './feishuIntegration.js'
+import { extractImageText, extractPdfText, InvalidPdfError, PdfOcrError, type OcrPage } from './pdfTextExtractor.js'
+import { builtInItemTypeSet, builtInRuleSet, classify, LEGACY_CATEGORY_MAP, MAX_CLASSIFICATION_TEXT_CHARS, REVIEW_DIR, UNREADABLE_DIR, type ClassificationResult } from './ruleEngine.js'
+import { DELETED_ITEM_TYPE_NOTE, type AmountVerificationStatus, type AuditActor, type BatchException, type BatchItem, type BatchItemForExport, type PdfExportField, type PdfExportSettings, type Repository, type UploadBatchItem } from './repository.js'
+
+export interface CreateAppOptions extends AuthOptions { feishuIntegration?: ExpensesFeishuIntegration; internalPlatformToken?: string; storageDir?: string; pdfFontPath?: string; removeStoredBatchFiles?: (paths: string[], storageDir: string) => Promise<void>; readPdfFile?: (path: string) => Promise<Buffer>; ocrPage?: OcrPage; now?: () => Date }
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 1024 * 1024 } })
+/** Keep below the deployed 50m proxy limit, including multipart framing. */
+export const MAX_REQUEST_UPLOAD_BYTES = 48 * 1024 * 1024
+const sharedAuditActions = new Set([
+  'category_saved',
+  'category_deleted',
+  'category_override_reset',
+  'item_type_saved',
+  'item_type_moved',
+  'item_type_deleted',
+  'item_type_override_reset',
+  'custom_rules_imported',
+  'rules_backup_imported',
+  'pending_items_reclassified',
+  'pending_amounts_recognized',
+  'pdf_export_settings_updated',
+])
+
+function constantTimeEqual(left: string, right: string) { const a = Buffer.from(left); const b = Buffer.from(right); return a.length === b.length && timingSafeEqual(a, b) }
+function requireInternalToken(request: express.Request, token: string) { if (!token || !constantTimeEqual(request.get('x-trada-internal-token') ?? '', token)) throw new HttpError(401, '内部接口认证失败') }
+function stringParam(request: express.Request, key: string) { const value = request.params[key]; return Array.isArray(value) ? value[0] ?? '' : value ?? '' }
+function isPlainObject(value: unknown): value is Record<string, unknown> { return Boolean(value) && typeof value === 'object' && !Array.isArray(value) }
+function shouldRecover(request: express.Request, status: number) { return (status === 401 || status === 403) && isBrowserHtmlNavigationRequest({ method: request.method, accept: request.get('accept'), secFetchDest: request.get('sec-fetch-dest'), requestedWith: request.get('x-requested-with') }) }
+function download(response: express.Response, filename: string, payload: unknown) { response.type('application/json; charset=utf-8'); response.attachment(filename); response.send(`${JSON.stringify(payload, null, 2)}\n`) }
+function sanitizeFilename(filename: string) {
+  const decoded = Buffer.from(filename, 'latin1').toString('utf8')
+  const clean = basename((decoded.includes('�') ? filename : decoded).replace(/[\\/\0]/g, '')).trim()
+  return clean || 'upload.pdf'
+}
+function requireReviewForTruncatedScan(classified: ClassificationResult, extraction: { truncated: boolean; pagesTotal: number; pagesProcessed: number }) {
+  if (!extraction.truncated) return classified
+  return { ...classified, category: REVIEW_DIR, status: '待确认', confidence: '低', candidates: [...new Set([...classified.candidates, classified.category].filter((category) => category !== REVIEW_DIR && category !== UNREADABLE_DIR))], reason: `扫描 PDF 共 ${extraction.pagesTotal} 页，仅识别前 ${extraction.pagesProcessed} 页，需要人工确认` }
+}
+const MAX_STORED_FILENAME_BYTES = 200
+function truncateUtf8(value: string, maxBytes: number) {
+  let result = ''
+  for (const character of value) {
+    if (Buffer.byteLength(result + character) > maxBytes) break
+    result += character
+  }
+  return result
+}
+export function storedFilename(filename: string) {
+  if (Buffer.byteLength(filename) <= MAX_STORED_FILENAME_BYTES) return filename
+  const dot = filename.lastIndexOf('.')
+  const extension = dot > 0 ? filename.slice(dot) : ''
+  const safeExtension = Buffer.byteLength(extension) < MAX_STORED_FILENAME_BYTES ? extension : truncateUtf8(extension, Math.floor(MAX_STORED_FILENAME_BYTES / 2))
+  return `${truncateUtf8(dot > 0 ? filename.slice(0, dot) : filename, MAX_STORED_FILENAME_BYTES - Buffer.byteLength(safeExtension))}${safeExtension}` || 'upload.pdf'
+}
+function isPathInside(root: string, target: string) {
+  const path = relative(root, target)
+  return Boolean(path) && !path.startsWith('..') && !isAbsolute(path)
+}
+async function removeStoredBatchFiles(paths: string[], storageDir: string) {
+  const root = resolve(storageDir)
+  const resolvedRoot = await realpath(root).catch(() => root)
+  const files = await Promise.all(paths.map(async (storedPath) => {
+    const target = resolve(storedPath)
+    const info = await lstat(target).catch(() => undefined)
+    if (!info) return undefined
+    if (!isPathInside(root, target)) throw new HttpError(409, '该报销批次包含当前存储目录外的文件，无法安全删除；请恢复原存储目录后重试。')
+    const parent = await realpath(resolve(target, '..')).catch(() => undefined)
+    if (!parent || !isPathInside(resolvedRoot, parent)) throw new HttpError(409, '该报销批次包含当前存储目录外的文件，无法安全删除；请恢复原存储目录后重试。')
+    return { target, info }
+  }))
+  await Promise.all(files.flatMap((file) => file && (file.info.isFile() || file.info.isSymbolicLink()) ? [rm(file.target, { force: true })] : []))
+}
+function isItineraryResult(result: { matched_keywords: string[] }, filename = '', text = '') {
+  const evidence = `${filename}\n${text}`.normalize('NFKC').replace(/\s+/gu, '')
+  return result.matched_keywords.includes('行程单') || evidence.includes('行程单')
+}
+export function assertBatchUploadTotalSize(files: ReadonlyArray<{ size: number }>) {
+  if (files.reduce((total, file) => total + file.size, 0) > MAX_REQUEST_UPLOAD_BYTES) throw new HttpError(400, '本次上传总大小超过 48 MiB，请拆分为多次上传。')
+}
+function batchUploadFiles(request: express.Request): Express.Multer.File[] { return Array.isArray(request.files) ? request.files : [] }
+async function removeBatchUploadFiles(files: ReadonlyArray<Express.Multer.File | { path: string }>) { await Promise.all(files.map((file) => rm(file.path, { force: true }))) }
+export function createBatchUpload(storageDir: string, maxTotalBytes = MAX_REQUEST_UPLOAD_BYTES) {
+  return multer({
+    storage: {
+      _handleFile(request, file, callback) {
+        const incomingDir = join(storageDir, stringParam(request, 'id'), '.incoming')
+        mkdir(incomingDir, { recursive: true }).then(
+          () => {
+            const path = join(incomingDir, randomUUID())
+            const output = createWriteStream(path, { flags: 'wx' })
+            let complete = false
+            let size = 0
+            const fail = (error: Error) => {
+              if (complete) return
+              complete = true
+              file.stream.unpipe(output)
+              output.destroy()
+              rm(path, { force: true }).finally(() => callback(error))
+            }
+            output.on('error', (error) => fail(error))
+            output.on('finish', () => {
+              if (complete) return
+              complete = true
+              callback(null, { destination: incomingDir, filename: basename(path), path, size })
+            })
+            file.stream.on('data', (chunk: Buffer) => {
+              size += chunk.length
+              const total = ((request as express.Request & { expensesUploadBytes?: number }).expensesUploadBytes ?? 0) + chunk.length
+              ;(request as express.Request & { expensesUploadBytes?: number }).expensesUploadBytes = total
+              if (total > maxTotalBytes) {
+                const error = new HttpError(400, '本次上传总大小超过 48 MiB，请拆分为多次上传。')
+                file.stream.destroy(error)
+                fail(error)
+              }
+            })
+            file.stream.on('error', (error) => { if (!complete) fail(error) })
+            file.stream.pipe(output)
+          },
+          (error: unknown) => callback(error instanceof Error ? error : new Error('无法创建上传临时目录')),
+        )
+      },
+      _removeFile(_request, file, callback) { rm(file.path, { force: true }).then(() => callback(null), callback) },
+    },
+    limits: { fileSize: 15 * 1024 * 1024, files: 100 },
+  })
+}
+export interface InvoiceAmountRecognition { amountCents: number | null; status: Exclude<AmountVerificationStatus, 'manual'> }
+const FINANCIAL_DIGITS: Record<string, number> = { 零: 0, 〇: 0, 壹: 1, 一: 1, 贰: 2, 貳: 2, 二: 2, 叁: 3, 參: 3, 三: 3, 肆: 4, 四: 4, 伍: 5, 五: 5, 陆: 6, 陸: 6, 六: 6, 柒: 7, 七: 7, 捌: 8, 八: 8, 玖: 9, 九: 9 }
+const SMALL_FINANCIAL_UNITS: Record<string, number> = { 拾: 10, 十: 10, 佰: 100, 百: 100, 仟: 1000, 千: 1000 }
+const LARGE_FINANCIAL_UNITS: Record<string, number> = { 万: 10_000, 萬: 10_000, 亿: 100_000_000, 億: 100_000_000 }
+function parseFinancialInteger(text: string) {
+  let total = 0; let section = 0; let digit = 0; let found = false
+  for (const character of text) {
+    if (character in FINANCIAL_DIGITS) { digit = FINANCIAL_DIGITS[character]!; found = true; continue }
+    if (character in SMALL_FINANCIAL_UNITS) { section += (digit || 1) * SMALL_FINANCIAL_UNITS[character]!; digit = 0; found = true; continue }
+    if (character in LARGE_FINANCIAL_UNITS) { section += digit; total += section * LARGE_FINANCIAL_UNITS[character]!; section = 0; digit = 0; found = true }
+  }
+  return found ? total + section + digit : null
+}
+function parseFinancialAmountCents(text: string) {
+  const normalized = text.normalize('NFKC').replace(/\s+/gu, '')
+  const unitIndex = normalized.search(/[元圆圓]/u)
+  if (unitIndex < 0) return null
+  const integer = parseFinancialInteger(normalized.slice(0, unitIndex))
+  if (integer === null) return null
+  const remainder = normalized.slice(unitIndex + 1)
+  const jiao = remainder.match(/([零〇壹一贰貳二叁參三肆四伍五陆陸六柒七捌八玖九])角/u)
+  const fen = remainder.match(/([零〇壹一贰貳二叁參三肆四伍五陆陸六柒七捌八玖九])分/u)
+  return integer * 100 + (jiao ? FINANCIAL_DIGITS[jiao[1]!]! * 10 : 0) + (fen ? FINANCIAL_DIGITS[fen[1]!]! : 0)
+}
+const MAX_INVOICE_AMOUNT_CENTS = 100_000_000 * 100
+const uppercaseAmountPattern = /([零〇壹一贰貳二叁參三肆四伍五陆陸六柒七捌八玖九拾十佰百仟千万萬亿億]+[元圆圓](?:[零〇壹一贰貳二叁參三肆四伍五陆陸六柒七捌八玖九]*(?:角|分)|整|正)*)/gu
+function uppercaseAmountCandidates(text: string) {
+  return [...text.matchAll(uppercaseAmountPattern)]
+    .map((match) => parseFinancialAmountCents(match[1]!))
+    .filter((value): value is number => value !== null && Number.isSafeInteger(value) && value >= 0 && value <= MAX_INVOICE_AMOUNT_CENTS)
+}
+function recognizeCrossCheckedCurrencyAmount(text: string): InvoiceAmountRecognition {
+  const lowercaseCandidates = [
+    ...text.matchAll(/[¥￥](\d+(?:\.\d{1,2})?)/gu),
+    ...text.matchAll(/(\d+(?:\.\d{1,2})?)[¥￥]/gu),
+  ]
+    .map((candidate) => Number(candidate[1]))
+    .filter((value) => Number.isFinite(value) && value >= 0 && value <= 100_000_000)
+    .map((value) => Math.round(value * 100))
+  const uppercaseCandidates = uppercaseAmountCandidates(text)
+  const verifiedCandidates = [...new Set(uppercaseCandidates.filter((value) => lowercaseCandidates.includes(value)))]
+  if (verifiedCandidates.length === 1) return { amountCents: verifiedCandidates[0]!, status: 'verified' }
+  return { amountCents: null, status: uppercaseCandidates.length > 0 && lowercaseCandidates.length > 0 ? 'mismatch' : 'missing' }
+}
+export function recognizeInvoiceAmount(text: string): InvoiceAmountRecognition {
+  const normalized = text.normalize('NFKC').replace(/[，,]/gu, '').replace(/\s+/gu, '')
+  const totalIndex = normalized.indexOf('价税合计')
+  if (totalIndex < 0) return normalized.includes('chinatax.gov.cn/') ? recognizeCrossCheckedCurrencyAmount(normalized) : { amountCents: null, status: 'missing' }
+  const totalLine = normalized.slice(totalIndex, totalIndex + 600)
+  const uppercaseLabel = totalLine.indexOf('大写')
+  const lowercaseLabel = totalLine.indexOf('小写', Math.max(uppercaseLabel + 2, 0))
+  if (uppercaseLabel < 0 || lowercaseLabel < 0 || lowercaseLabel <= uppercaseLabel) return { amountCents: null, status: 'missing' }
+  const uppercaseText = totalLine.slice(uppercaseLabel + 2, lowercaseLabel)
+  const uppercaseCents = parseFinancialAmountCents(uppercaseText)
+  const lowercaseMatch = totalLine.slice(lowercaseLabel + 2).match(/[¥￥]?(\d+(?:\.\d{1,2})?)/u)
+  const lowercaseValue = lowercaseMatch ? Number(lowercaseMatch[1]) : Number.NaN
+  if (uppercaseCents !== null && Number.isFinite(lowercaseValue) && lowercaseValue >= 0 && lowercaseValue <= 100_000_000) {
+    const lowercaseCents = Math.round(lowercaseValue * 100)
+    return uppercaseCents === lowercaseCents ? { amountCents: lowercaseCents, status: 'verified' } : { amountCents: null, status: 'mismatch' }
+  }
+
+  // Some electronic invoices expose both labels first, then emit the visible
+  // values later in PDF object order. The currency value can appear before or
+  // after its uppercase counterpart, so compare only currency-marked candidates
+  // against complete financial-uppercase amounts from the same total region.
+  const valuesAfterLabels = totalLine.slice(lowercaseLabel + 2)
+  const crossChecked = recognizeCrossCheckedCurrencyAmount(valuesAfterLabels)
+  if (crossChecked.amountCents !== null || crossChecked.status === 'mismatch') return crossChecked
+  const tollInvoiceStructure = ['车牌号', '车辆类型', '通行日期起', '通行日期止'].every((marker) => normalized.includes(marker))
+  const uppercaseCandidates = uppercaseAmountCandidates(valuesAfterLabels)
+  if (tollInvoiceStructure && uppercaseCandidates.length === 1) return { amountCents: uppercaseCandidates[0]!, status: 'uppercase_verified' }
+  return crossChecked
+}
+export function extractInvoiceAmountCents(text: string): number | null { return recognizeInvoiceAmount(text).amountCents }
+export function extractInvoiceIdentity(text: string): string | null {
+  const lines = text.normalize('NFKC').split(/\r?\n/u).map((line) => line.replace(/[ \t]/gu, ''))
+  const labeledDigits = (matchesLabel: (line: string) => boolean, allowedLengths: ReadonlySet<number>) => {
+    for (let index = 0; index < lines.length; index += 1) {
+      if (!matchesLabel(lines[index]!)) continue
+      const candidates = [lines[index]!, lines[index + 1] ?? '']
+      for (const candidate of candidates) {
+        const digits = candidate.match(/\d+/gu)?.join('') ?? ''
+        if (allowedLengths.has(digits.length)) return digits
+      }
+    }
+    return null
+  }
+  const code = labeledDigits((line) => line.includes('发票代码'), new Set([10, 12]))
+    ?? labeledDigits((line) => line.includes('发') && line.includes('代'), new Set([10, 12]))
+  const number = labeledDigits((line) => line.includes('发票号码'), new Set([8, 20]))
+    ?? labeledDigits((line) => line.includes('发') && line.includes('号'), new Set([8, 20]))
+  return code && number ? `${code}:${number}` : null
+}
+type StoredMediaType = 'application/pdf' | 'image/jpeg' | 'image/png'
+function storedMediaType(data: Buffer, filename: string): StoredMediaType {
+  if (data.subarray(0, 5).toString('ascii') === '%PDF-') return 'application/pdf'
+  if (data.length >= 3 && data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff) return 'image/jpeg'
+  if (data.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'image/png'
+  if (/\.pdf$/iu.test(filename)) throw new InvalidPdfError(filename)
+  throw new HttpError(400, `仅支持 PDF、JPG 或 PNG 文件：${filename}`)
+}
+export function exportRows<T extends BatchItem>(items: T[]) { return items.filter((item) => !item.paired_item_id) }
+export function assertNoOpenBatchExceptions(exceptions: BatchException[]) {
+  const openExceptionCount = exceptions.filter((exception) => exception.status === 'open').length
+  if (openExceptionCount) throw new HttpError(400, `还有 ${openExceptionCount} 项未处理，请先在分类审核中处理完所有异常再导出。`)
+}
+export function assertNoDuplicateInvoices(items: BatchItem[]) {
+  const duplicateItems = exportRows(items).filter((item) => item.duplicate_warning)
+  const parent = new Map<string, string>()
+  const find = (id: string): string => { const next = parent.get(id) ?? id; if (next === id) return id; const root = find(next); parent.set(id, root); return root }
+  const involved = new Set<string>()
+  for (const item of duplicateItems) {
+    const originalId = item.duplicate_warning!.duplicate_of_item_id
+    const itemRoot = find(item.id); const originalRoot = find(originalId)
+    parent.set(item.id, itemRoot); parent.set(originalId, originalRoot)
+    if (itemRoot !== originalRoot) parent.set(itemRoot, originalRoot)
+    involved.add(item.id); involved.add(originalId)
+  }
+  const duplicateGroupCount = new Set([...involved].map(find)).size
+  if (duplicateGroupCount) throw new HttpError(400, `还有 ${duplicateGroupCount} 组疑似重复票据，请在分类审核中每组只保留一张后再导出。`)
+}
+export function assertBatchInformationConfirmed(items: BatchItem[]) {
+  const unconfirmed = exportRows(items).filter((item) => item.requires_manual_review && !item.information_confirmed)
+  if (unconfirmed.length) throw new HttpError(400, `还有 ${unconfirmed.length} 张图片票据未人工确认，请核对分类和金额后再导出。`)
+  const missingAmounts = exportRows(items).filter((item) => item.amount_cents === null)
+  if (missingAmounts.length) throw new HttpError(400, `还有 ${missingAmounts.length} 张发票未填写金额，请补充后再导出。`)
+}
+function compactLabel(value: string, max = 28) { const clean = value.replace(/\s+/g, ' ').trim(); return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean }
+const PDF_ANNOTATION_BAND_HEIGHT = 28
+function drawCornerLabel(page: PDFPage, font: PDFFont, text: string, corner: 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right') {
+  const margin = 12
+  const maxWidth = page.getWidth() / 2 - margin * 2
+  let fontSize = 8
+  let clean = text.replace(/\s+/g, ' ').trim()
+  while (fontSize > 5 && font.widthOfTextAtSize(clean, fontSize) > maxWidth) fontSize -= 0.5
+  while (clean.length > 1 && font.widthOfTextAtSize(clean, fontSize) > maxWidth) clean = `${clean.slice(0, -2)}…`
+  const width = font.widthOfTextAtSize(clean, fontSize)
+  const x = corner.endsWith('right') ? page.getWidth() - margin - width : margin
+  const y = corner.startsWith('top') ? page.getHeight() - PDF_ANNOTATION_BAND_HEIGHT + 10 : 10
+  page.drawText(clean, { x, y, size: fontSize, font, color: rgb(0.08, 0.16, 0.13) })
+}
+export function reimbursementDate(now: Date) {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now)
+}
+function cornerText(field: PdfExportField, item: BatchItem, exportDate: string, index: number) {
+  const values: Record<PdfExportField, string> = {
+    sequence: `序号 ${index + 1}`,
+    reimbursement_date: `报销日期 ${exportDate}`,
+    category: `类目 ${compactLabel(item.classification_category ?? '待确认')}`,
+    amount: item.amount_cents === null ? '金额 待补充' : `金额 ¥${(item.amount_cents / 100).toFixed(2)}`,
+    filename: `文件 ${compactLabel(item.original_filename)}`,
+    note: `备注 ${compactLabel(item.note || '无')}`,
+  }
+  return values[field]
+}
+function drawConfiguredCorners(page: PDFPage, font: PDFFont, config: PdfExportSettings, exportDate: string, item: BatchItem, index: number) {
+  for (const [key, corner] of [['top_left', 'top-left'], ['top_right', 'top-right'], ['bottom_left', 'bottom-left'], ['bottom_right', 'bottom-right']] as const) {
+    const selection = config[key]
+    const text = selection.fields.map((field) => cornerText(field, item, exportDate, index)).join(` ${config.separator} `)
+    if (text) drawCornerLabel(page, font, text, corner)
+  }
+}
+
+export async function buildExpenseWorkbook(detail: { items: BatchItemForExport[] }) {
+  const workbook = new ExcelJS.Workbook()
+  const sheet = workbook.addWorksheet('报销台账')
+  sheet.columns = [
+    { header: '序号', key: 'number', width: 10 },
+    { header: '发票名称', key: 'filename', width: 42 },
+    { header: '归属的报销类目', key: 'category', width: 24 },
+    { header: '金额', key: 'amount', width: 16, style: { numFmt: '¥#,##0.00' } },
+    { header: '备注', key: 'note', width: 42 },
+  ]
+  exportRows(detail.items).forEach((item, index) => sheet.addRow({ number: index + 1, filename: item.original_filename, category: item.classification_category ?? '', amount: item.amount_cents === null ? null : item.amount_cents / 100, note: item.note }))
+  sheet.getRow(1).font = { bold: true }
+  sheet.views = [{ state: 'frozen', ySplit: 1 }]
+  sheet.autoFilter = { from: 'A1', to: 'E1' }
+  return Buffer.from(await workbook.xlsx.writeBuffer())
+}
+
+export async function buildExpensePdf(detail: { items: BatchItemForExport[] }, options: {
+  exportDate: string
+  pdfExportSettings: PdfExportSettings
+  pdfFontPath: string
+  readPdfFile: (path: string) => Promise<Buffer>
+}) {
+  const output = await PDFDocument.create()
+  output.registerFontkit(fontkit)
+  let annotationFont: PDFFont
+  try { annotationFont = await output.embedFont(await options.readPdfFile(options.pdfFontPath), { subset: false }) }
+  catch { throw new HttpError(503, 'PDF 中文标注字体不可用，请检查 Expenses 字体资源。') }
+  const pairedItineraries = new Map<string, BatchItemForExport[]>()
+  for (const itinerary of detail.items.filter((item) => item.paired_item_id)) {
+    const entries = pairedItineraries.get(itinerary.paired_item_id!) ?? []
+    entries.push(itinerary)
+    pairedItineraries.set(itinerary.paired_item_id!, entries)
+  }
+  for (const [index, item] of exportRows(detail.items).entries()) {
+    for (const source of [item, ...(pairedItineraries.get(item.id) ?? [])]) {
+      const sourceData = await options.readPdfFile(source.stored_path)
+      let pages: PDFPage[]
+      if (source.media_type === 'application/pdf') {
+        let sourcePdf: PDFDocument
+        try { sourcePdf = await PDFDocument.load(sourceData) } catch { throw new HttpError(400, `文件不是有效 PDF：${source.original_filename}`) }
+        pages = []
+        for (const sourcePage of sourcePdf.getPages()) {
+          const { width, height } = sourcePage.getSize()
+          const page = output.addPage([width, height + PDF_ANNOTATION_BAND_HEIGHT * 2])
+          if (sourcePage.node.Contents()) {
+            const embeddedPage = await output.embedPage(sourcePage)
+            page.drawPage(embeddedPage, { x: 0, y: PDF_ANNOTATION_BAND_HEIGHT, width, height })
+          }
+          pages.push(page)
+        }
+      } else {
+        const normalizedImage = source.media_type === 'image/png'
+          ? await sharp(sourceData, { limitInputPixels: 40_000_000 }).rotate().png().toBuffer()
+          : await sharp(sourceData, { limitInputPixels: 40_000_000 }).rotate().jpeg({ quality: 92 }).toBuffer()
+        const image = source.media_type === 'image/png' ? await output.embedPng(normalizedImage) : await output.embedJpg(normalizedImage)
+        const maxWidth = 595.28; const maxHeight = 841.89
+        const scale = Math.min(maxWidth / image.width, maxHeight / image.height)
+        const contentWidth = image.width * scale; const contentHeight = image.height * scale
+        const page = output.addPage([contentWidth, contentHeight + PDF_ANNOTATION_BAND_HEIGHT * 2])
+        page.drawImage(image, { x: 0, y: PDF_ANNOTATION_BAND_HEIGHT, width: contentWidth, height: contentHeight })
+        pages = [page]
+      }
+      for (const page of pages) drawConfiguredCorners(page, annotationFont, options.pdfExportSettings, options.exportDate, item, index)
+    }
+  }
+  return Buffer.from(await output.save())
+}
+
+export function createApp(repository: Repository, options: CreateAppOptions = {}) {
+  const app = express()
+  const internalToken = options.internalPlatformToken ?? 'dev-internal-token'
+  const storageDir = options.storageDir ?? resolve(process.cwd(), 'data/uploads')
+  const pdfFontPath = options.pdfFontPath ?? resolve(process.cwd(), 'server/assets/NotoSansCJKsc-Regular.otf')
+  const now = options.now ?? (() => new Date())
+  const batchUpload = createBatchUpload(storageDir)
+  const ruleTestUpload = multer({ dest: join(storageDir, '.rule-tests'), limits: { fileSize: 15 * 1024 * 1024, files: 1 } })
+  const deleteStoredBatchFiles = options.removeStoredBatchFiles ?? removeStoredBatchFiles
+  const readPdfFile = options.readPdfFile ?? readFile
+  app.use(express.json({ limit: '1mb' }))
+  app.get(`${TRADA_INTERNAL_PLATFORM_PATH}/health`, (request, response) => { requireInternalToken(request, internalToken); repository.checkHealth(); response.json({ ok: true }) })
+  app.use('/api', async (request, _response, next) => { try { await attachActor(request as AuthenticatedRequest, options); next() } catch (error) { next(error) } })
+
+  app.get('/api/feishu/status', (request, response) => {
+    const actor = requireActor(request as AuthenticatedRequest)
+    if (!options.feishuIntegration) throw new HttpError(503, '飞书集成尚未启用')
+    response.json(options.feishuIntegration.getStatus(actor))
+  })
+  app.put('/api/feishu/connection', (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      if (!options.feishuIntegration) throw new HttpError(503, '飞书集成尚未启用')
+      response.json({ connection: options.feishuIntegration.saveConnection(request.body, actor) })
+    } catch (error) { next(error) }
+  })
+  app.post('/api/feishu/connection/verify', async (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      if (!options.feishuIntegration) throw new HttpError(503, '飞书集成尚未启用')
+      response.json(await options.feishuIntegration.verifyConnection(actor))
+    } catch (error) { next(error) }
+  })
+  app.get('/api/feishu/options', async (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      if (!options.feishuIntegration) throw new HttpError(503, '飞书集成尚未启用')
+      response.json(await options.feishuIntegration.availableOptions(actor))
+    } catch (error) { next(error) }
+  })
+  app.get('/api/feishu/oauth/authorize', (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      if (!options.feishuIntegration) throw new HttpError(503, '飞书集成尚未启用')
+      response.redirect(options.feishuIntegration.authorizeUrl(actor))
+    } catch (error) { next(error) }
+  })
+  app.get('/api/feishu/oauth/callback', async (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      if (!options.feishuIntegration) throw new HttpError(503, '飞书集成尚未启用')
+      await options.feishuIntegration.completeBinding(request.query.code, request.query.state, actor)
+      response.redirect('/trada/expenses/?feishu=bound')
+    } catch (error) { next(error) }
+  })
+  app.patch('/api/feishu/identity/account', (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      if (!options.feishuIntegration) throw new HttpError(503, '飞书集成尚未启用')
+      const payload = isPlainObject(request.body) ? request.body : {}
+      response.json({ identity: options.feishuIntegration.updateAccountOption(payload.accountOptionId, actor) })
+    } catch (error) { next(error) }
+  })
+  app.get('/api/batches/:id/feishu/preview', async (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      if (!options.feishuIntegration) throw new HttpError(503, '飞书集成尚未启用')
+      response.json(await options.feishuIntegration.preview(stringParam(request, 'id'), actor))
+    } catch (error) { next(error) }
+  })
+  app.post('/api/batches/:id/feishu/submit', async (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      if (!options.feishuIntegration) throw new HttpError(503, '飞书集成尚未启用')
+      const payload = isPlainObject(request.body) ? request.body : {}
+      response.json(await options.feishuIntegration.submit(stringParam(request, 'id'), actor, {
+        batchUpdatedAt: typeof payload.batchUpdatedAt === 'string' ? payload.batchUpdatedAt : '',
+        connectionRevision: typeof payload.connectionRevision === 'number' ? payload.connectionRevision : Number.NaN,
+      }))
+    } catch (error) { next(error) }
+  })
+
+  const ruleState = () => {
+    const customCategories = repository.customCategories()
+    const categories = repository.effectiveRules()
+    const customItemTypes = repository.itemTypes()
+    const itemTypes = categories.item_types.filter((itemType) => itemType.note !== DELETED_ITEM_TYPE_NOTE)
+    const baseNames = new Set(builtInRuleSet().categories.map((category) => category.name))
+    const baseKeys = new Set(builtInItemTypeSet().map((itemType) => itemType.key))
+    const overriddenNames = new Set(customCategories.filter((entry) => Boolean(entry.original_name && baseNames.has(entry.original_name))).map((entry) => entry.name))
+    const overriddenKeys = new Set(customItemTypes.map((entry) => entry.original_key || entry.key).filter((key) => baseKeys.has(key)))
+    return { policy: categories.policy, categories: categories.categories.map((category) => ({ ...category, is_custom: !baseNames.has(category.name) && !overriddenNames.has(category.name), overridden: overriddenNames.has(category.name) })), item_types: itemTypes.map((itemType) => ({ ...itemType, is_custom: !baseKeys.has(itemType.key), overridden: overriddenKeys.has(itemType.key) })), context_resolvers: categories.context_resolvers }
+  }
+  const userCategoryFolders = () => {
+    const baseNames = new Set(builtInRuleSet().categories.map((category) => category.name))
+    return repository.customCategories().filter((category) => !baseNames.has(category.original_name ?? category.name) && !(category.original_name && LEGACY_CATEGORY_MAP.has(category.original_name))).map((category) => category.name)
+  }
+  const reclassifyAfterRuleChange = (actor: AuditActor) => {
+    try { return repository.reclassifyRuleAffectedInvoices(actor) }
+    catch { throw new HttpError(503, '规则已保存，但待确认项目自动重算失败；请稍后再次保存任一规则以重试。') }
+  }
+  const finalizeRuleChange = (actor: AuditActor) => ({ reclassified_items: reclassifyAfterRuleChange(actor) })
+
+  app.get('/api/rules/state', (request, response) => {
+    requireActor(request as AuthenticatedRequest)
+    response.json(ruleState())
+  })
+  app.put('/api/rules/categories', (request, response) => { const actor = requireActor(request as AuthenticatedRequest); const category = repository.saveCategory(request.body, actor); response.json({ category, ...finalizeRuleChange(actor) }) })
+  app.delete('/api/rules/categories/:name', (request, response) => { const actor = requireActor(request as AuthenticatedRequest); const name = stringParam(request, 'name'); repository.deleteCategory(name, actor); finalizeRuleChange(actor); response.json({ deleted: name }) })
+  app.put('/api/rules/item-types', (request, response) => { const actor = requireActor(request as AuthenticatedRequest); const itemType = repository.saveItemType(request.body, actor); response.json({ item_type: itemType, ...finalizeRuleChange(actor) }) })
+  app.patch('/api/rules/item-types/:key/category', (request, response) => {
+    const actor = requireActor(request as AuthenticatedRequest)
+    const payload = isPlainObject(request.body) ? request.body : {}
+    if (typeof payload.default_category !== 'string') throw new HttpError(400, 'default_category 必须是文本')
+    const key = stringParam(request, 'key')
+    const itemType = repository.moveItemTypeCategory(key, payload.default_category, actor)
+    response.json({ item_type: itemType, ...finalizeRuleChange(actor) })
+  })
+  app.delete('/api/rules/item-types/:key', (request, response) => { const actor = requireActor(request as AuthenticatedRequest); const key = stringParam(request, 'key'); repository.deleteItemType(key, actor); finalizeRuleChange(actor); response.json({ deleted: key }) })
+  app.get('/api/rules/backups', (request, response) => { requireActor(request as AuthenticatedRequest); response.json({ backups: repository.listRuleBackups() }) })
+  app.get('/api/rules/backups/:id/download', (request, response) => {
+    requireActor(request as AuthenticatedRequest)
+    const backup = repository.getRuleBackup(stringParam(request, 'id'))
+    if (!backup) throw new HttpError(404, '未找到该规则备份')
+    const timestamp = backup.createdAt.replace(/[:.]/gu, '-')
+    download(response, `规则备份-${timestamp}.json`, { version: 1, created_at: backup.createdAt, reason: backup.reason, ...backup.snapshot })
+  })
+  app.get('/api/rules/export/current', (request, response) => { requireActor(request as AuthenticatedRequest); download(response, '当前规则备份.json', { categories: repository.customCategories(), item_types: repository.itemTypes() }) })
+  app.get('/api/rules/export/effective', (request, response) => { requireActor(request as AuthenticatedRequest); download(response, '当前有效规则.json', repository.effectiveRules()) })
+  app.post('/api/rules/import', upload.single('file'), (request, response) => {
+    const actor = requireActor(request as AuthenticatedRequest)
+    let payload: unknown = request.body
+    if (request.file) { try { payload = JSON.parse(request.file.buffer.toString('utf8')) } catch { throw new HttpError(400, '规则备份文件不是有效 JSON') } }
+    const imported = repository.replaceCustomRules(payload, actor)
+    response.json({ ...imported, ...finalizeRuleChange(actor) })
+  })
+  app.post('/api/rules/test', ruleTestUpload.single('file'), async (request, response) => {
+    requireActor(request as AuthenticatedRequest)
+    if (!request.file) throw new HttpError(400, '请选择一个 PDF 文件')
+    const filename = sanitizeFilename(request.file.originalname)
+    try {
+      const extraction = await extractPdfText(request.file.path, options.ocrPage, filename)
+      const classified = classify(extraction.text, filename, filename, repository.effectiveRules(), userCategoryFolders())
+      response.json({
+        extraction: { method: extraction.method, text_chars: extraction.text.length, pages_processed: extraction.pagesProcessed, pages_total: extraction.pagesTotal, truncated: extraction.truncated },
+        extracted_text_preview: extraction.text.slice(0, 2_000),
+        result: requireReviewForTruncatedScan(classified, extraction),
+      })
+    } finally { await rm(request.file.path, { force: true }) }
+  })
+  app.get('/api/audit', (request, response) => {
+    requireActor(request as AuthenticatedRequest)
+    response.json({ audit: repository.listAudit(sharedAuditActions).map((entry) => ({ ...entry, who: { authUserId: entry.actorAuthUserId, displayName: entry.actorDisplayName }, when: entry.createdAt })) })
+  })
+  app.get('/api/settings/pdf-export', (request, response) => {
+    const actor = requireActor(request as AuthenticatedRequest)
+    if (!actor.isPlatformAdmin) throw new HttpError(403, '仅平台管理员可以查看 PDF 导出设置')
+    response.json({ config: repository.getPdfExportSettings(), can_manage: true })
+  })
+  app.patch('/api/settings/pdf-export', (request, response) => {
+    const actor = requireActor(request as AuthenticatedRequest)
+    if (!actor.isPlatformAdmin) throw new HttpError(403, '仅平台管理员可以修改 PDF 导出设置')
+    response.json({ config: repository.updatePdfExportSettings(request.body, actor), can_manage: true })
+  })
+  app.post('/api/batches', (request, response) => {
+    const actor = requireActor(request as AuthenticatedRequest)
+    const payload = isPlainObject(request.body) ? request.body : {}
+    response.status(201).json({ batch: repository.createBatch(payload.title, actor) })
+  })
+  app.patch('/api/batches/:id/pdf-corners', (request, response) => {
+    requireActor(request as AuthenticatedRequest)
+    response.status(410).json({ message: 'PDF 四角信息已改为系统级导出设置' })
+  })
+  app.get('/api/batches', (request, response) => {
+    const actor = requireActor(request as AuthenticatedRequest)
+    response.json({ batches: repository.listBatches(actor.authUserId) })
+  })
+  app.post('/api/batches/:id/items', (request, _response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      if (!repository.getBatch(stringParam(request, 'id'), actor.authUserId)) throw new HttpError(404, '未找到该批次')
+      next()
+    } catch (error) { next(error) }
+  }, (request, response, next) => {
+    batchUpload.array('files', 100)(request, response, (error) => {
+      if (!error) { next(); return }
+      removeBatchUploadFiles(batchUploadFiles(request)).then(() => next(error), next)
+    })
+  }, async (request, response, next) => {
+    const actor = requireActor(request as AuthenticatedRequest)
+    const batchId = stringParam(request, 'id')
+    const files = batchUploadFiles(request)
+    const writtenPaths: string[] = []
+    try {
+      if (!files.length) throw new HttpError(400, '请至少上传一个 PDF、JPG 或 PNG 文件')
+      assertBatchUploadTotalSize(files)
+      const batch = repository.getBatch(batchId, actor.authUserId)
+      if (!batch) throw new HttpError(404, '未找到该批次')
+      const batchDir = join(storageDir, batchId)
+      await mkdir(batchDir, { recursive: true })
+      const prepared: UploadBatchItem[] = []
+      const excludedItineraries: string[] = []
+      const effectiveRules = repository.effectiveRules()
+      const categoryFolders = userCategoryFolders()
+      for (const file of files) {
+        const id = randomUUID()
+        const originalFilename = sanitizeFilename(file.originalname)
+        const storedPath = join(batchDir, `${id}-${storedFilename(originalFilename)}`)
+        await rename(file.path, storedPath)
+        writtenPaths.push(storedPath)
+        const fileData = await readFile(storedPath)
+        const mediaType = storedMediaType(fileData, originalFilename)
+        const extraction = mediaType === 'application/pdf'
+          ? await extractPdfText(fileData, options.ocrPage, originalFilename)
+          : await extractImageText(fileData, options.ocrPage)
+        const text = extraction.text
+        const classified = classify(text, originalFilename, originalFilename, effectiveRules, categoryFolders)
+        const result = requireReviewForTruncatedScan(classified, extraction)
+        if (isItineraryResult(result, originalFilename, text)) {
+          await rm(storedPath, { force: true })
+          excludedItineraries.push(originalFilename)
+          continue
+        }
+        const isException = result.category === REVIEW_DIR || result.category === UNREADABLE_DIR
+        const matchedItemTypeKeys = repository.effectiveItemTypes().filter((itemType) => itemType.keywords.some((keyword) => result.matched_keywords.includes(keyword))).map((itemType) => itemType.key)
+        const amount = recognizeInvoiceAmount(text)
+        prepared.push({
+          id,
+          kind: 'invoice',
+          originalFilename,
+          storedPath,
+          storedSizeBytes: file.size,
+          mediaType,
+          recognitionMethod: extraction.method,
+          contentSha256: createHash('sha256').update(fileData).digest('hex'),
+          invoiceIdentity: extractInvoiceIdentity(text),
+          extractedText: text.slice(0, MAX_CLASSIFICATION_TEXT_CHARS),
+          extractedTextExcerpt: text.trim().slice(0, 2_000),
+          matchedItemTypeKeys,
+          classificationCategory: result.category,
+          classificationStatus: isException ? 'exception' : 'auto',
+          amountCents: amount.amountCents,
+          amountVerificationStatus: amount.status,
+          reimbursementPerson: actor.displayName,
+          ...(isException ? { exception: { reason: result.reason, candidates: result.candidates, matchedKeywords: result.matched_keywords } } : {}),
+        })
+      }
+      const added = prepared.length ? repository.addBatchItems(batchId, actor.authUserId, prepared, actor) : (repository.checkMutableBatch(batchId, actor.authUserId), { items: [], exceptions: [] })
+      response.status(201).json({ ...added, excluded_itineraries: excludedItineraries })
+    } catch (error) {
+      await Promise.all([removeBatchUploadFiles(files), ...writtenPaths.map((path) => rm(path, { force: true }))])
+      next(error)
+    }
+  })
+  app.get('/api/batches/:id', (request, response) => {
+    const actor = requireActor(request as AuthenticatedRequest)
+    const detail = repository.getBatchDetail(stringParam(request, 'id'), actor.authUserId)
+    if (!detail) throw new HttpError(404, '未找到该批次')
+    response.json(detail)
+  })
+  app.post('/api/batches/:id/recognize-missing', async (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      const batchId = stringParam(request, 'id')
+      const detail = repository.getBatchExportDetail(batchId, actor.authUserId)
+      if (!detail) throw new HttpError(404, '未找到该批次')
+      for (const item of detail.items.filter((entry) => entry.media_type === 'application/pdf' && entry.recognition_method === 'none')) {
+        const data = await readPdfFile(item.stored_path)
+        const extraction = await extractPdfText(data, options.ocrPage, item.original_filename)
+        const amount = recognizeInvoiceAmount(extraction.text)
+        repository.refreshBatchItemRecognition(batchId, item.id, {
+          recognitionMethod: extraction.method,
+          extractedText: extraction.text.slice(0, MAX_CLASSIFICATION_TEXT_CHARS),
+          amountCents: amount.amountCents,
+          amountVerificationStatus: amount.status,
+        }, actor)
+      }
+      const refreshed = repository.getBatchDetail(batchId, actor.authUserId)
+      if (!refreshed) throw new HttpError(404, '未找到该批次')
+      response.json(refreshed)
+    } catch (error) { next(error) }
+  })
+  app.delete('/api/batches/:id/items/:itemId', async (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      const batchId = stringParam(request, 'id')
+      const itemId = stringParam(request, 'itemId')
+      // Mark first so uploads, reclassification, reorder, and export cannot race the
+      // file cleanup. A failed cleanup remains safely retryable through this route.
+      const deletion = repository.beginBatchItemDeletion(batchId, itemId, actor)
+      await deleteStoredBatchFiles(deletion.storedPaths, storageDir)
+      repository.deleteMarkedBatchItem(batchId, itemId, actor)
+      response.json({ deleted: itemId })
+    } catch (error) { next(error) }
+  })
+  app.get('/api/batches/:id/items/:itemId/file', (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      const detail = repository.getBatchExportDetail(stringParam(request, 'id'), actor.authUserId)
+      const item = detail?.items.find((entry) => entry.id === stringParam(request, 'itemId'))
+      if (!item) throw new HttpError(404, '未找到该发票文件')
+      response.type(item.media_type)
+      response.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(item.original_filename)}`)
+      response.sendFile(resolve(item.stored_path), (error) => { if (error) next(error) })
+    } catch (error) { next(error) }
+  })
+  app.delete('/api/batches/:id', async (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      const batchId = stringParam(request, 'id')
+      // Persist the deletion lock before snapshotting paths.  Concurrent uploads and
+      // other batch mutations then fail instead of committing after this snapshot.
+      const deletion = repository.beginBatchDeletion(batchId, actor)
+      // A failed cleanup deliberately leaves the persisted deletion lock in place.
+      // Retrying this endpoint reuses the same metadata and idempotently finishes it.
+      await deleteStoredBatchFiles(deletion.storedPaths, storageDir)
+      repository.deleteMarkedBatch(batchId, actor)
+      response.json({ deleted: batchId })
+    } catch (error) { next(error) }
+  })
+  app.patch('/api/batches/:id/items/reorder', (request, response) => {
+    const actor = requireActor(request as AuthenticatedRequest)
+    const payload = isPlainObject(request.body) ? request.body : {}
+    response.json({ items: repository.reorderBatchItems(stringParam(request, 'id'), payload.order, actor) })
+  })
+  app.patch('/api/batches/:id/items/category', (request, response) => {
+    const actor = requireActor(request as AuthenticatedRequest)
+    response.json(repository.reclassifyBatchItems(stringParam(request, 'id'), request.body, actor))
+  })
+  app.patch('/api/batches/:id/items/:itemId', (request, response) => {
+    const actor = requireActor(request as AuthenticatedRequest)
+    response.json(repository.updateBatchItem(stringParam(request, 'id'), stringParam(request, 'itemId'), request.body, actor))
+  })
+  app.post('/api/batches/:id/exceptions/:exceptionId/resolve', (request, response) => {
+    const actor = requireActor(request as AuthenticatedRequest)
+    const result = repository.resolveBatchException(stringParam(request, 'id'), stringParam(request, 'exceptionId'), request.body, actor)
+    if (isPlainObject(request.body) && request.body.applyAsDefault === true) finalizeRuleChange(actor)
+    response.json(result)
+  })
+  app.get('/api/batches/:id/export.xlsx', async (request, response, next) => {
+    const actor = requireActor(request as AuthenticatedRequest)
+    const batchId = stringParam(request, 'id')
+    let releaseExport: (() => void) | undefined
+    try {
+      const detail = repository.beginBatchExport(batchId, actor.authUserId)
+      let released = false
+      releaseExport = () => { if (released) return; released = true; repository.releaseBatchExport(batchId, actor.authUserId) }
+      response.once('finish', releaseExport)
+      response.once('close', releaseExport)
+      assertNoOpenBatchExceptions(detail.exceptions)
+      assertNoDuplicateInvoices(detail.items)
+      assertBatchInformationConfirmed(detail.items)
+      const payload = await buildExpenseWorkbook(detail)
+      repository.recordBatchExport(batchId, actor.authUserId, 'xlsx', actor)
+      response.type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+      response.attachment('报销台账.xlsx')
+      releaseExport()
+      response.send(payload)
+    } catch (error) { releaseExport?.(); next(error) }
+  })
+  app.get('/api/batches/:id/export.pdf', async (request, response, next) => {
+    const actor = requireActor(request as AuthenticatedRequest)
+    const batchId = stringParam(request, 'id')
+    let releaseExport: (() => void) | undefined
+    try {
+      const detail = repository.beginBatchExport(batchId, actor.authUserId)
+      let released = false
+      releaseExport = () => { if (released) return; released = true; repository.releaseBatchExport(batchId, actor.authUserId) }
+      response.once('finish', releaseExport)
+      response.once('close', releaseExport)
+      assertNoOpenBatchExceptions(detail.exceptions)
+      assertNoDuplicateInvoices(detail.items)
+      assertBatchInformationConfirmed(detail.items)
+      const pdfExportSettings = repository.getPdfExportSettings()
+      const exportDate = reimbursementDate(now())
+      const payload = await buildExpensePdf(detail, { exportDate, pdfExportSettings, pdfFontPath, readPdfFile })
+      repository.recordBatchExport(batchId, actor.authUserId, 'pdf', actor)
+      response.type('application/pdf')
+      response.attachment('报销材料合并.pdf')
+      releaseExport()
+      response.send(payload)
+    } catch (error) { releaseExport?.(); next(error) }
+  })
+  app.use((error: unknown, request: express.Request, response: express.Response, next: express.NextFunction) => {
+    if (response.headersSent) { next(error); return }
+    if (error instanceof multer.MulterError) { response.status(400).json({ message: '上传文件超过限制或格式无效' }); return }
+    if (error instanceof InvalidPdfError) { response.status(400).json({ message: error.message }); return }
+    if (error instanceof PdfOcrError) { response.status(503).json({ message: error.message }); return }
+    if (error instanceof HttpError) { if (shouldRecover(request, error.status)) { response.redirect(tradaAuthRecoveryPath('expenses', error.status)); return }; response.status(error.status).json({ message: error.message }); return }
+    console.error('expenses.unhandled_error', error instanceof Error ? error.message : 'unknown error')
+    response.status(500).json({ message: '服务器内部错误' })
+  })
+  return app
+}

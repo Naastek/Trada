@@ -146,6 +146,12 @@ function devModuleOrigin(nextPath: string): string | null {
     return configuredOrigin || (window.location.port === '5173' ? 'http://127.0.0.1:5178' : null)
   }
 
+  if (pathMatchesPrefix(nextPath, withoutTrailingSlash(TRADA_DEPLOY_BASE_PATHS.expenses))) {
+    const configuredOrigin = import.meta.env.VITE_EXPENSES_WEB_ORIGIN?.trim().replace(/\/$/, '')
+
+    return configuredOrigin || (window.location.port === '5173' ? 'http://127.0.0.1:5179' : null)
+  }
+
   return null
 }
 
@@ -162,6 +168,7 @@ export function loginDestinationLaunchUrl(nextPath: string): string {
     TRADA_DEPLOY_BASE_PATHS.stoka,
     TRADA_DEPLOY_BASE_PATHS.seal,
     TRADA_DEPLOY_BASE_PATHS.fapiaorule,
+    TRADA_DEPLOY_BASE_PATHS.expenses,
   ].find((path) => pathMatchesPrefix(targetUrl.pathname, withoutTrailingSlash(path)))
   const normalizedModuleBasePath = withoutTrailingSlash(moduleBasePath ?? '')
   const modulePath = targetUrl.pathname === normalizedModuleBasePath

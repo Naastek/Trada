@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-if [[ "$#" -ne 21 ]]; then
-  echo "deploy-production-remote.sh expected 21 encoded arguments, received $#" >&2
+if [[ "$#" -ne 25 ]]; then
+  echo "deploy-production-remote.sh expected 25 encoded arguments, received $#" >&2
   exit 2
 fi
 
@@ -37,6 +37,12 @@ nginx_site_bak="$(decode_arg "${18}")"
 health_attempts="$(decode_arg "${19}")"
 release_token="$(decode_arg "${20}")"
 public_origin="$(decode_arg "${21}")"
+expenses_web_root="$(decode_arg "${22}")"
+expenses_sqlite_path="$(decode_arg "${23}")"
+expenses_data_dir="$(dirname "$expenses_sqlite_path")"
+expenses_storage_dir="$(decode_arg "${24}")"
+expenses_storage_dir="${expenses_storage_dir:-$expenses_data_dir/uploads}"
+expenses_env_file="$(decode_arg "${25}")"
 
 [[ "$release_token" =~ ^[A-Za-z0-9._-]+$ ]] || { echo 'Invalid deployment release token' >&2; exit 2; }
 [[ "$public_origin" == https://* ]] || { echo 'Release public origin must use https://' >&2; exit 2; }
@@ -62,6 +68,7 @@ require_systemd_unquoted_path TRADA_DEPLOY_REMOTE_ROOT "$release_root"
 require_systemd_unquoted_path TRADA_PASSAUTH_ENV_FILE "$passauth_env_file"
 require_systemd_unquoted_path TRADA_FORMDESK_AUTH_BRIDGE_ENV_FILE "$formdesk_auth_bridge_env_file"
 require_systemd_unquoted_path TRADA_SEAL_AUTH_BRIDGE_ENV_FILE "$seal_auth_bridge_env_file"
+require_systemd_unquoted_path TRADA_EXPENSES_ENV_FILE "$expenses_env_file"
 
 stoka_env_file="$remote_root/backend/apps/stoka/.env"
 stoka_project="${TRADA_STOKA_COMPOSE_PROJECT:-stoka}"
@@ -111,19 +118,24 @@ previous_current_link_present=0
 previous_nginx_present=0
 previous_seal_enabled_state="disabled"
 previous_fapiaorule_enabled_state="disabled"
+previous_expenses_enabled_state="disabled"
 passauth_swapped=0
 selector_swapped=0
 formdesk_swapped=0
 seal_swapped=0
 fapiaorule_swapped=0
+expenses_swapped=0
 passauth_unit_swapped=0
 formdesk_unit_swapped=0
 seal_unit_swapped=0
 fapiaorule_unit_swapped=0
+expenses_unit_swapped=0
 stoka_env_had_legacy=0
 stoka_sanitized_env=""
 fapiaorule_data_dir_created=0
 fapiaorule_storage_dir_created=0
+expenses_data_dir_created=0
+expenses_storage_dir_created=0
 maintenance_candidate="$rollback_root/nginx.trada-maintenance.conf"
 nginx_readable_snapshot="$rollback_root/nginx.site.readable"
 maintenance_live_backup="$rollback_root/nginx.maintenance-live"
@@ -513,6 +525,29 @@ curl -sS -o /dev/null -w "%{http_code}" --connect-timeout 2 --max-time 5 -H "x-t
   return 1
 }
 
+wait_for_expenses_health() {
+  local name="$1" url="$2"
+  local status="" curl_status=0
+  for ((attempt = 1; attempt <= health_attempts; attempt += 1)); do
+    if status="$(sudo bash -c 'set -euo pipefail
+env_file="$1"
+url="$2"
+set -a; source "$env_file"; set +a
+token="${TRADA_INTERNAL_TOKEN:-}"
+[[ -n "$token" ]] || { echo "TRADA_INTERNAL_TOKEN is required for Expenses health check" >&2; exit 1; }
+curl -sS -o /dev/null -w "%{http_code}" --connect-timeout 2 --max-time 5 -H "x-trada-internal-token: $token" "$url"
+' bash "$expenses_env_file" "$url")"; then
+      curl_status=0
+    else
+      curl_status=$?
+    fi
+    if [[ "$curl_status" == 0 && "$status" == 200 ]]; then return 0; fi
+    if ((attempt < health_attempts)); then sleep 1; fi
+  done
+  echo "Health check failed for $name at $url; expected [200], got ${status:-request-error} (curl exit $curl_status)" >&2
+  return 1
+}
+
 capture_service_state() {
   local service="$1"
   local enabled active
@@ -582,13 +617,14 @@ restore_web_roots() {
   [[ "$formdesk_swapped" != 1 ]] || restore_one_web_root "$formdesk_web_root" "$formdesk_old" "${formdesk_live_present:-1}" || status=1
   [[ "$seal_swapped" != 1 ]] || restore_one_web_root "$seal_web_root" "$seal_old" "${seal_live_present:-1}" || status=1
   [[ "$fapiaorule_swapped" != 1 ]] || restore_one_web_root "$fapiaorule_web_root" "$fapiaorule_old" "${fapiaorule_live_present:-1}" || status=1
+  [[ "$expenses_swapped" != 1 ]] || restore_one_web_root "$expenses_web_root" "$expenses_old" "${expenses_live_present:-1}" || status=1
   return "$status"
 }
 
 restore_systemd_units() {
   local service live old live_was_present_variable live_was_present
   local status=0
-  for service in passauth formdesk seal fapiaorule; do
+  for service in passauth formdesk seal fapiaorule expenses; do
     local flag="${service}_unit_swapped"
     [[ "${!flag}" == 1 ]] || continue
     live="$systemd_unit_dir/$service.service"
@@ -607,6 +643,7 @@ restore_systemd_units() {
   restore_service_state formdesk || status=1
   restore_service_state seal || status=1
   restore_service_state fapiaorule || status=1
+  restore_service_state expenses || status=1
   return "$status"
 }
 
@@ -687,7 +724,7 @@ install_final_nginx() {
 verify_previous_services() {
   local service active
   local status=0
-  for service in passauth formdesk seal fapiaorule; do
+  for service in passauth formdesk seal fapiaorule expenses; do
     active="$(sed -n '2p' "$rollback_root/$service.state")"
     if [[ "$active" == active ]]; then sudo systemctl is-active --quiet "$service" || status=1; fi
   done
@@ -699,6 +736,9 @@ verify_previous_services() {
   fi
   if [[ "$(sed -n '2p' "$rollback_root/fapiaorule.state")" == active ]]; then
     wait_for_fapiaorule_health rollback-fapiaorule http://127.0.0.1:8793/internal/platform/health || status=1
+  fi
+  if [[ "$(sed -n '2p' "$rollback_root/expenses.state")" == active ]]; then
+    wait_for_expenses_health rollback-expenses http://127.0.0.1:8794/internal/platform/health || status=1
   fi
   return "$status"
 }
@@ -742,8 +782,8 @@ rollback_deployment() {
 cleanup_failed_release() {
   local cleanup_status=0 path
   for path in \
-    "${passauth_stage:-}" "${selector_stage:-}" "${formdesk_stage:-}" "${seal_stage:-}" "${fapiaorule_stage:-}" \
-    "${passauth_unit_stage:-}" "${formdesk_unit_stage:-}" "${seal_unit_stage:-}" "${fapiaorule_unit_stage:-}" \
+    "${passauth_stage:-}" "${selector_stage:-}" "${formdesk_stage:-}" "${seal_stage:-}" "${fapiaorule_stage:-}" "${expenses_stage:-}" \
+    "${passauth_unit_stage:-}" "${formdesk_unit_stage:-}" "${seal_unit_stage:-}" "${fapiaorule_unit_stage:-}" "${expenses_unit_stage:-}" \
     "${stoka_sanitized_env:-}"; do
     [[ -z "$path" ]] && continue
     sudo rm -rf -- "$path" || cleanup_status=1
@@ -752,6 +792,8 @@ cleanup_failed_release() {
   rm -rf -- "$deployment_backup_stage" || cleanup_status=1
   [[ "$fapiaorule_storage_dir_created" == 1 ]] && sudo rmdir -- "$fapiaorule_storage_dir" 2>/dev/null || true
   [[ "$fapiaorule_data_dir_created" == 1 ]] && sudo rmdir -- "$fapiaorule_data_dir" 2>/dev/null || true
+  [[ "$expenses_storage_dir_created" == 1 ]] && sudo rmdir -- "$expenses_storage_dir" 2>/dev/null || true
+  [[ "$expenses_data_dir_created" == 1 ]] && sudo rmdir -- "$expenses_data_dir" 2>/dev/null || true
   rm -rf -- "$incoming_release" "$release_root" "$rollback_root" || cleanup_status=1
   if [[ "$stoka_candidate_image_built" == 1 ]] &&
     ! sudo docker image rm "$stoka_candidate_image" >/dev/null 2>&1; then
@@ -768,11 +810,12 @@ cleanup_failed_release() {
 
 cleanup_success_artifacts() {
   local cleanup_status=0 path
-  for path in "$passauth_old" "$selector_old" "$formdesk_old" "$seal_old" "$fapiaorule_old" \
+  for path in "$passauth_old" "$selector_old" "$formdesk_old" "$seal_old" "$fapiaorule_old" "$expenses_old" \
     "$systemd_unit_dir/.passauth.service.trada-old-$release_id" \
     "$systemd_unit_dir/.formdesk.service.trada-old-$release_id" \
     "$systemd_unit_dir/.seal.service.trada-old-$release_id" \
-    "$systemd_unit_dir/.fapiaorule.service.trada-old-$release_id"; do
+    "$systemd_unit_dir/.fapiaorule.service.trada-old-$release_id" \
+    "$systemd_unit_dir/.expenses.service.trada-old-$release_id"; do
     sudo rm -rf -- "$path" || cleanup_status=1
   done
   [[ -z "${systemd_unit_stage_dir:-}" ]] || sudo rm -rf -- "$systemd_unit_stage_dir" || cleanup_status=1
@@ -890,6 +933,26 @@ node scripts/ops/passauth-production-preflight.mjs
 ' bash "$passauth_env_file" "$release_root"
 }
 
+preflight_expenses_production_env() {
+  sudo bash -c 'set -euo pipefail
+env_file="$1"
+release_root="$2"
+sqlite_path="$3"
+storage_dir="$4"
+[[ -r "$env_file" ]] || { echo "Expenses production env file is not readable" >&2; exit 1; }
+set -a; source "$env_file"; set +a
+export NODE_ENV=production HOST=127.0.0.1 PORT=8794
+export SQLITE_PATH="$sqlite_path" EXPENSES_STORAGE_DIR="$storage_dir"
+export PLATFORM_AUTH_MODE=required PLATFORM_AUTH_VERIFY_URL=http://127.0.0.1:5176
+export PLATFORM_SESSION_COOKIE_NAME=passauth_session
+cd "$release_root"
+node --input-type=module - <<'NODE'
+import { loadRuntimeConfig } from './backend/apps/expenses/dist-server/server/runtimeConfig.js'
+loadRuntimeConfig(process.env, process.cwd())
+NODE
+' bash "$expenses_env_file" "$release_root" "$expenses_sqlite_path" "$expenses_storage_dir"
+}
+
 read_passauth_sqlite_path() {
   sudo bash -c 'set -euo pipefail
 env_file="$1"
@@ -905,6 +968,7 @@ printf "%s" "$sqlite_path"
 create_deployment_backups() {
   local passauth_sqlite_path="$1"
   local fapiaorule_backup_created=1
+  local expenses_backup_created=1
   [[ ! -e "$deployment_backup_root" ]] || { echo "Deployment backup already exists: $deployment_backup_root" >&2; return 1; }
   rm -rf -- "$deployment_backup_stage"
   install -d -m 700 -- "$deployment_backups_root" "$deployment_backup_stage"
@@ -957,6 +1021,39 @@ NODE
     fi
   fi
 
+  if [[ ! -e "$expenses_sqlite_path" ]]; then
+    echo "Skipping Expenses deployment backup: database is not initialized yet ($expenses_sqlite_path)"
+    expenses_backup_created=0
+  elif node --input-type=module - "$expenses_sqlite_path" <<'NODE'
+import { DatabaseSync } from 'node:sqlite'
+
+const database = new DatabaseSync(process.argv[2], { readOnly: true })
+try {
+  const table = database.prepare(
+    "select name from sqlite_master where type = 'table' and name = 'custom_rule_categories'",
+  ).get()
+  process.exit(table ? 0 : 2)
+} finally {
+  database.close()
+}
+NODE
+  then
+    node "$release_root/scripts/ops/create-deploy-backups.mjs" sqlite \
+      --source "$expenses_sqlite_path" \
+      --destination "$deployment_backup_stage/expenses.sqlite" \
+      --database-identity expenses \
+      --required-table custom_rule_categories
+  else
+    expenses_backup_status=$?
+    if [[ "$expenses_backup_status" -eq 2 ]]; then
+      echo "Skipping Expenses deployment backup: custom_rule_categories is not initialized yet ($expenses_sqlite_path)"
+      expenses_backup_created=0
+    else
+      echo "Unable to inspect Expenses database before deployment backup: $expenses_sqlite_path" >&2
+      return "$expenses_backup_status"
+    fi
+  fi
+
   if ! (
     umask 077
     sudo docker compose -p "$stoka_project" \
@@ -975,6 +1072,9 @@ NODE
   if [[ "$fapiaorule_backup_created" -eq 0 ]]; then
     manifest_args+=(--optional-database-identities fapiaorule)
   fi
+  if [[ "$expenses_backup_created" -eq 0 ]]; then
+    manifest_args+=(--optional-database-identities expenses)
+  fi
   node "$release_root/scripts/ops/create-deploy-backups.mjs" "${manifest_args[@]}"
   [[ -s "$deployment_backup_stage/backup-manifest.json" ]] || { echo 'Deployment backup manifest is missing' >&2; return 1; }
   mv -- "$deployment_backup_stage" "$deployment_backup_root"
@@ -984,6 +1084,7 @@ NODE
 }
 
 preflight_passauth_production_env
+preflight_expenses_production_env
 command -v soffice >/dev/null 2>&1 || { echo 'LibreOffice soffice is required before deployment' >&2; exit 1; }
 sudo test -s "$formdesk_auth_bridge_env_file" || { echo 'FormDesk auth bridge env must exist before deployment' >&2; exit 1; }
 sudo test -s "$seal_auth_bridge_env_file" || { echo 'Seal auth bridge env must exist before deployment' >&2; exit 1; }
@@ -993,6 +1094,7 @@ stage_web_root "$release_root/frontend/apps/platform/static" "$trada_selector_ro
 stage_web_root "$release_root/frontend/apps/formdesk/dist" "$formdesk_web_root" formdesk
 stage_web_root "$release_root/frontend/apps/seal/dist" "$seal_web_root" seal
 stage_web_root "$release_root/frontend/apps/fapiaorule/dist" "$fapiaorule_web_root" fapiaorule
+stage_web_root "$release_root/frontend/apps/expenses/dist" "$expenses_web_root" expenses
 
 release_root_unit="$(systemd_escape "$release_root")"
 passauth_env_file_unit="$(systemd_escape "$passauth_env_file")"
@@ -1005,6 +1107,9 @@ seal_storage_dir_unit="$(systemd_escape "$seal_storage_dir")"
 seal_auth_bridge_env_file_unit="$(systemd_escape "$seal_auth_bridge_env_file")"
 fapiaorule_sqlite_path_unit="$(systemd_escape "$fapiaorule_sqlite_path")"
 fapiaorule_storage_dir_unit="$(systemd_escape "$fapiaorule_storage_dir")"
+expenses_sqlite_path_unit="$(systemd_escape "$expenses_sqlite_path")"
+expenses_storage_dir_unit="$(systemd_escape "$expenses_storage_dir")"
+expenses_env_file_unit="$(systemd_escape "$expenses_env_file")"
 sudo install -d -- "$systemd_unit_dir"
 systemd_unit_stage_dir="$systemd_unit_dir/.trada-stage-$release_id"
 sudo install -d -m 700 -- "$systemd_unit_stage_dir"
@@ -1012,6 +1117,7 @@ passauth_unit_stage="$systemd_unit_stage_dir/passauth.service"
 formdesk_unit_stage="$systemd_unit_stage_dir/formdesk.service"
 seal_unit_stage="$systemd_unit_stage_dir/seal.service"
 fapiaorule_unit_stage="$systemd_unit_stage_dir/fapiaorule.service"
+expenses_unit_stage="$systemd_unit_stage_dir/expenses.service"
 
 # Final atomic target: sudo tee /etc/systemd/system/passauth.service
 sudo tee "$passauth_unit_stage" >/dev/null <<PASSAUTH_UNIT
@@ -1132,12 +1238,45 @@ WantedBy=multi-user.target
 FAPIAORULE_UNIT
 # FAPIAORULE_UNIT_CONTENT_END
 
-sudo systemd-analyze verify \
-  "$passauth_unit_stage" "$formdesk_unit_stage" "$seal_unit_stage" "$fapiaorule_unit_stage"
+# EXPENSES_UNIT_CONTENT
+sudo tee "$expenses_unit_stage" >/dev/null <<EXPENSES_UNIT
+[Unit]
+Description=Expenses API
+After=network.target passauth.service
+Wants=passauth.service
+[Service]
+Type=simple
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=$release_root_unit
+Environment=NODE_ENV=production
+Environment=HOST=127.0.0.1
+Environment=PORT=8794
+Environment="SQLITE_PATH=$expenses_sqlite_path_unit"
+Environment="EXPENSES_STORAGE_DIR=$expenses_storage_dir_unit"
+Environment=PLATFORM_AUTH_MODE=required
+Environment=PLATFORM_AUTH_VERIFY_URL=http://127.0.0.1:5176
+Environment=PLATFORM_SESSION_COOKIE_NAME=passauth_session
+EnvironmentFile=$expenses_env_file_unit
+ExecStart=/usr/bin/npm --workspace ./backend/apps/expenses run start
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ReadWritePaths="$(systemd_escape "$(dirname "$expenses_sqlite_path")")" "$expenses_storage_dir_unit" /tmp
+[Install]
+WantedBy=multi-user.target
+EXPENSES_UNIT
+# EXPENSES_UNIT_CONTENT_END
 
-for service in passauth formdesk seal fapiaorule; do capture_service_state "$service"; done
+sudo systemd-analyze verify \
+  "$passauth_unit_stage" "$formdesk_unit_stage" "$seal_unit_stage" "$fapiaorule_unit_stage" "$expenses_unit_stage"
+
+for service in passauth formdesk seal fapiaorule expenses; do capture_service_state "$service"; done
 previous_seal_enabled_state="$(sed -n '1p' "$rollback_root/seal.state")"
 previous_fapiaorule_enabled_state="$(sed -n '1p' "$rollback_root/fapiaorule.state")"
+previous_expenses_enabled_state="$(sed -n '1p' "$rollback_root/expenses.state")"
 if sudo test -e "$nginx_site"; then
   sudo cp -p -- "$nginx_site" "$rollback_root/nginx.site"
   previous_nginx_present=1
@@ -1166,6 +1305,12 @@ if sudo systemctl is-active --quiet fapiaorule; then
   wait_for_fapiaorule_health baseline-fapiaorule http://127.0.0.1:8793/internal/platform/health
 elif sudo test -e "$systemd_unit_dir/fapiaorule.service"; then
   echo 'Existing Fapiao unit is inactive; refusing deployment.' >&2
+  exit 1
+fi
+if sudo systemctl is-active --quiet expenses; then
+  wait_for_expenses_health baseline-expenses http://127.0.0.1:8794/internal/platform/health
+elif sudo test -e "$systemd_unit_dir/expenses.service"; then
+  echo 'Existing Expenses unit is inactive; refusing deployment.' >&2
   exit 1
 fi
 wait_for_http_status baseline-stoka http://127.0.0.1:3000/api/health '200'
@@ -1204,6 +1349,24 @@ sudo -u ubuntu test -w "$fapiaorule_storage_dir" || {
   exit 1
 }
 
+[[ "$expenses_storage_dir" == /* ]] || { echo "Expenses storage directory must be absolute: $expenses_storage_dir" >&2; exit 2; }
+if ! sudo test -d "$expenses_data_dir"; then
+  expenses_data_dir_created=1
+  sudo install -d -o ubuntu -g ubuntu -m 700 -- "$expenses_data_dir"
+fi
+sudo -u ubuntu test -w "$expenses_data_dir" || {
+  echo "Expenses data directory must be writable by ubuntu: $expenses_data_dir" >&2
+  exit 1
+}
+if ! sudo test -d "$expenses_storage_dir"; then
+  expenses_storage_dir_created=1
+  sudo install -d -o ubuntu -g ubuntu -m 700 -- "$expenses_storage_dir"
+fi
+sudo -u ubuntu test -w "$expenses_storage_dir" || {
+  echo "Expenses storage directory must be writable by ubuntu: $expenses_storage_dir" >&2
+  exit 1
+}
+
 checkpoint preflight-complete
 prepare_trada_maintenance
 
@@ -1227,8 +1390,10 @@ swap_web_root "$seal_web_root" "$seal_stage" "$seal_old" seal_swapped
 checkpoint after-seal-swap
 swap_web_root "$fapiaorule_web_root" "$fapiaorule_stage" "$fapiaorule_old" fapiaorule_swapped
 checkpoint after-fapiaorule-swap
+swap_web_root "$expenses_web_root" "$expenses_stage" "$expenses_old" expenses_swapped
+checkpoint after-expenses-swap
 
-for service in passauth formdesk seal fapiaorule; do
+for service in passauth formdesk seal fapiaorule expenses; do
   live="$systemd_unit_dir/$service.service"
   stage_variable="${service}_unit_stage"
   old="$systemd_unit_dir/.$service.service.trada-old-$release_id"
@@ -1255,15 +1420,18 @@ remove_legacy_stoka_initial_admin_password
 run_with_stoka_lock_watchdog sudo systemctl daemon-reload
 run_with_stoka_lock_watchdog sudo systemctl enable seal >/dev/null
 run_with_stoka_lock_watchdog sudo systemctl enable fapiaorule >/dev/null
-run_with_stoka_lock_watchdog sudo systemctl restart passauth formdesk seal fapiaorule
+run_with_stoka_lock_watchdog sudo systemctl enable expenses >/dev/null
+run_with_stoka_lock_watchdog sudo systemctl restart passauth formdesk seal fapiaorule expenses
 run_with_stoka_lock_watchdog wait_for_systemd passauth
 run_with_stoka_lock_watchdog wait_for_systemd formdesk
 run_with_stoka_lock_watchdog wait_for_systemd seal
 run_with_stoka_lock_watchdog wait_for_systemd fapiaorule
+run_with_stoka_lock_watchdog wait_for_systemd expenses
 run_with_stoka_lock_watchdog wait_for_http_status passauth http://127.0.0.1:5176/api/auth/me '200'
 run_with_stoka_lock_watchdog wait_for_http_status formdesk http://127.0.0.1:8791/api/bootstrap '401'
 run_with_stoka_lock_watchdog wait_for_http_status seal http://127.0.0.1:8792/api/bootstrap '401'
 run_with_stoka_lock_watchdog wait_for_fapiaorule_health fapiaorule http://127.0.0.1:8793/internal/platform/health
+run_with_stoka_lock_watchdog wait_for_expenses_health expenses http://127.0.0.1:8794/internal/platform/health
 echo 'Deploy risk: FormDesk login smoke test required after Secure cookie cutover behind Nginx TLS.'
 assert_stoka_deploy_locks_held
 
@@ -1288,12 +1456,14 @@ run_with_stoka_lock_watchdog wait_for_http_status formdesk-edge https://127.0.0.
 run_with_stoka_lock_watchdog wait_for_http_status stoka-edge https://127.0.0.1/trada/stoka/ '200' insecure
 run_with_stoka_lock_watchdog wait_for_http_status seal-edge https://127.0.0.1/trada/seal/ '200' insecure
 run_with_stoka_lock_watchdog wait_for_http_status fapiao-edge https://127.0.0.1/trada/fapiao/ '200' insecure
+run_with_stoka_lock_watchdog wait_for_http_status expenses-edge https://127.0.0.1/trada/expenses/ '200' insecure
 run_with_stoka_lock_watchdog wait_for_http_status public-trada-selector "$public_origin/trada/" '200'
 run_with_stoka_lock_watchdog wait_for_http_status public-passauth "$public_origin/trada/passauth/" '200'
 run_with_stoka_lock_watchdog wait_for_http_status public-formdesk "$public_origin/trada/formdesk/" '200'
 run_with_stoka_lock_watchdog wait_for_http_status public-stoka "$public_origin/trada/stoka/" '200'
 run_with_stoka_lock_watchdog wait_for_http_status public-seal "$public_origin/trada/seal/" '200'
 run_with_stoka_lock_watchdog wait_for_http_status public-fapiao "$public_origin/trada/fapiao/" '200'
+run_with_stoka_lock_watchdog wait_for_http_status public-expenses "$public_origin/trada/expenses/" '200'
 run_with_stoka_lock_watchdog wait_for_http_redirect public-fapiaorule-legacy-redirect "$public_origin/trada/fapiaorule/rules?view=legacy" "$public_origin/trada/fapiao/rules?view=legacy"
 assert_stoka_deploy_locks_held
 checkpoint late-health

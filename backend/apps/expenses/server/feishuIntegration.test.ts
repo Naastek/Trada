@@ -1,0 +1,174 @@
+import { mkdtempSync, readFileSync } from 'node:fs'
+import { rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+
+import { PDFDocument } from 'pdf-lib'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+import type { ExpensesActor } from './auth.js'
+import { createExpensesFeishuApi, ExpensesFeishuIntegration, type FeishuConnection } from './feishuIntegration.js'
+import type { Repository } from './repository.js'
+
+const actor: ExpensesActor = { authUserId: 'user-1', username: 'user', displayName: '张三', isPlatformAdmin: false }
+const admin: ExpensesActor = { ...actor, isPlatformAdmin: true }
+const directories: string[] = []
+afterEach(async () => { await Promise.all(directories.splice(0).map((path) => rm(path, { recursive: true, force: true }))) })
+
+function config() {
+  return {
+    name: '费用报销', appId: 'cli_test', appSecret: 'app-secret', tenantKey: 'tenant-1', approvalCode: 'approval-1',
+    oauthRedirectUrl: 'https://example.com/trada/expenses/api/feishu/oauth/callback', enabled: true, submitMode: 'review' as const,
+    fields: { reason: 'reason', details: 'details', detailType: 'type', detailContent: 'content', detailDate: 'date', detailAmount: 'amount', account: 'account', attachments: 'attachments' },
+    categoryOptions: { 差旅费: 'travel-option', 交通费: 'transport-option' },
+  }
+}
+
+async function fixture() {
+  const directory = mkdtempSync(join(tmpdir(), 'expenses-feishu-'))
+  directories.push(directory)
+  const source = await PDFDocument.create(); source.addPage([100, 100])
+  const sourcePath = join(directory, 'invoice.pdf'); await writeFile(sourcePath, await source.save())
+  const batch = { id: 'batch-1', owner_auth_user_id: actor.authUserId, title: '报销', status: 'draft', pdf_corner_config: { top_left: 'sequence', top_right: 'filename', bottom_left: 'category', bottom_right: 'amount' }, created_at: '2026-07-19T00:00:00.000Z', updated_at: '2026-07-19T01:00:00.000Z' }
+  const items = [
+    { id: 'i1', batch_id: batch.id, kind: 'invoice', original_filename: '差旅.pdf', stored_path: sourcePath, stored_size_bytes: 100, extracted_text_excerpt: '', matched_item_type_keys: [], classification_category: '差旅费', classification_status: 'confirmed', amount_cents: 12345, amount_verification_status: 'manual', information_confirmed: true, media_type: 'application/pdf', recognition_method: 'pdf_text', requires_manual_review: false, reimbursement_person: '', note: '', paired_item_id: null, sort_order: 0, upload_sequence: 1, duplicate_warning: null, created_at: batch.created_at, updated_at: batch.updated_at },
+    { id: 'i2', batch_id: batch.id, kind: 'invoice', original_filename: '交通.pdf', stored_path: sourcePath, stored_size_bytes: 100, extracted_text_excerpt: '', matched_item_type_keys: [], classification_category: '交通费', classification_status: 'confirmed', amount_cents: 500, amount_verification_status: 'manual', information_confirmed: true, media_type: 'application/pdf', recognition_method: 'pdf_text', requires_manual_review: false, reimbursement_person: '', note: '', paired_item_id: null, sort_order: 1, upload_sequence: 1, duplicate_warning: null, created_at: batch.created_at, updated_at: batch.updated_at },
+  ] as never[]
+  const detail = { batch, items, exceptions: [] }
+  const repository = {
+    getBatchExportDetail: vi.fn(() => detail), beginBatchExport: vi.fn(() => detail), releaseBatchExport: vi.fn(),
+    getPdfExportSettings: vi.fn(() => ({ separator: '/', top_left: { fields: ['sequence'] }, top_right: { fields: ['filename'] }, bottom_left: { fields: ['category'] }, bottom_right: { fields: ['amount'] } })),
+    recordBatchExport: vi.fn(), recordBatchFeishuSubmission: vi.fn(),
+  } as unknown as Repository
+  const f = config().fields
+  const api = { getApprovalDefinition: vi.fn(async () => ({ name: '费用报销', form: [
+    { id: f.reason, type: 'textarea' },
+    { id: f.details, type: 'fieldList', children: [
+      { id: f.detailType, type: 'radioV2', options: [{ id: 'travel-option', name: '差旅费' }, { id: 'transport-option', name: '交通费' }] },
+      { id: f.detailContent, type: 'input' }, { id: f.detailDate, type: 'date' }, { id: f.detailAmount, type: 'amount' },
+    ] },
+    { id: f.account, type: 'radioV2', options: [{ id: 'bank-option-1', name: '工资卡' }] },
+    { id: f.attachments, type: 'attachmentV2' },
+  ] })), exchangeOauthCode: vi.fn(), getUserInfo: vi.fn(), uploadFile: vi.fn(async (_c, name) => `${name}-code`), createInstance: vi.fn(async () => 'instance-1') }
+  const integration = new ExpensesFeishuIntegration(join(directory, 'expenses.sqlite'), repository, 'test-encryption-key', api, { now: () => new Date('2026-07-19T08:00:00+08:00'), pdfFontPath: resolve('server/assets/NotoSansCJKsc-Regular.otf') })
+  return { api, integration, repository }
+}
+
+describe('Expenses Feishu integration', () => {
+  it('encrypts the app secret, verifies widget ids, and never returns the secret', async () => {
+    const { integration } = await fixture()
+    const saved = integration.saveConnection(config(), admin)
+    expect(saved).not.toHaveProperty('appSecret')
+    expect(integration.getStatus(admin).connection).not.toHaveProperty('appSecret')
+    expect(await integration.verifyConnection(admin)).toMatchObject({ ok: true, checkedFields: 8 })
+    expect(await integration.availableOptions(actor)).toMatchObject({ accountOptions: [{ value: 'bank-option-1', label: '工资卡' }] })
+    const sqliteBytes = readFileSync((integration as unknown as { db: object }).db ? directories[0] + '/expenses.sqlite' : '')
+    expect(sqliteBytes.includes(Buffer.from('app-secret'))).toBe(false)
+    integration.close()
+  })
+
+  it('builds the exact reimbursement summary and submits one idempotent approval instance', async () => {
+    const { api, integration } = await fixture()
+    integration.saveConnection(config(), admin)
+    ;(integration as unknown as { db: { prepare(sql: string): { run(...args: unknown[]): void } } }).db.prepare('insert into expenses_feishu_identity_links values(?,?,?,?,?,?)').run('primary', actor.authUserId, 'feishu-user-1', '张三', 'bank-option-1', '2026-07-19')
+    const preview = await integration.preview('batch-1', actor)
+    expect(preview.summary).toBe('报销人：张三\n报销总金额：¥128.45\n\n分类明细：\n差旅费：¥123.45，共 1 张发票\n交通费：¥5.00，共 1 张发票')
+    const first = await integration.submit('batch-1', actor, preview)
+    const second = await integration.submit('batch-1', actor, preview)
+    expect(first).toMatchObject({ instanceCode: 'instance-1', duplicate: false })
+    expect(second).toMatchObject({ instanceCode: 'instance-1', duplicate: true })
+    expect(api.createInstance).toHaveBeenCalledTimes(1)
+    expect(api.createInstance.mock.calls[0]?.[1].form).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: 'reason', type: 'textarea', value: preview.summary }),
+      expect.objectContaining({ id: 'account', value: 'bank-option-1' }),
+      expect.objectContaining({ id: 'attachments', value: ['报销明细.xlsx-code', '报销附件.pdf-code'] }),
+    ]))
+    integration.close()
+  })
+
+  it('rejects a concurrent second submission while the first request owns the batch snapshot', async () => {
+    const { api, integration } = await fixture()
+    integration.saveConnection(config(), admin)
+    ;(integration as unknown as { db: { prepare(sql: string): { run(...args: unknown[]): void } } }).db.prepare('insert into expenses_feishu_identity_links values(?,?,?,?,?,?)').run('primary', actor.authUserId, 'feishu-user-1', '张三', 'bank-option-1', '2026-07-19')
+    let finish!: (value: string) => void
+    api.createInstance.mockImplementationOnce(() => new Promise<string>((resolve) => { finish = resolve }))
+    const preview = await integration.preview('batch-1', actor)
+    const first = integration.submit('batch-1', actor, preview)
+    await vi.waitFor(() => expect(api.createInstance).toHaveBeenCalledTimes(1))
+    await expect(integration.submit('batch-1', actor, preview)).rejects.toThrow('正在提交飞书')
+    finish('instance-1')
+    await expect(first).resolves.toMatchObject({ instanceCode: 'instance-1' })
+    integration.close()
+  })
+
+  it('keeps the Feishu success receipt even when releasing the local batch lock fails', async () => {
+    const { integration, repository } = await fixture()
+    integration.saveConnection(config(), admin)
+    ;(integration as unknown as { db: { prepare(sql: string): { run(...args: unknown[]): void } } }).db.prepare('insert into expenses_feishu_identity_links values(?,?,?,?,?,?)').run('primary', actor.authUserId, 'feishu-user-1', '张三', 'bank-option-1', '2026-07-19')
+    vi.mocked(repository.releaseBatchExport).mockImplementationOnce(() => { throw new Error('sqlite busy') })
+    const preview = await integration.preview('batch-1', actor)
+    await expect(integration.submit('batch-1', actor, preview)).resolves.toMatchObject({ instanceCode: 'instance-1', status: 'submitted' })
+    await expect(integration.submit('batch-1', actor, preview)).resolves.toMatchObject({ instanceCode: 'instance-1', duplicate: true })
+    expect(repository.releaseBatchExport).toHaveBeenCalledTimes(2)
+    integration.close()
+  })
+
+  it('persists a retryable audit-pending receipt instead of releasing the batch when local audit fails', async () => {
+    const { integration, repository } = await fixture()
+    integration.saveConnection(config(), admin)
+    ;(integration as unknown as { db: { prepare(sql: string): { run(...args: unknown[]): void } } }).db.prepare('insert into expenses_feishu_identity_links values(?,?,?,?,?,?)').run('primary', actor.authUserId, 'feishu-user-1', '张三', 'bank-option-1', '2026-07-19')
+    vi.mocked(repository.recordBatchFeishuSubmission).mockImplementationOnce(() => { throw new Error('sqlite busy') })
+    const preview = await integration.preview('batch-1', actor)
+    await expect(integration.submit('batch-1', actor, preview)).resolves.toMatchObject({ instanceCode: 'instance-1', localAuditPending: true })
+    expect(repository.releaseBatchExport).not.toHaveBeenCalled()
+    await expect(integration.submit('batch-1', actor, preview)).resolves.toMatchObject({ duplicate: true, localAuditPending: false })
+    expect(repository.recordBatchFeishuSubmission).toHaveBeenCalledTimes(2)
+    expect(repository.releaseBatchExport).toHaveBeenCalledTimes(1)
+    integration.close()
+  })
+
+  it('rejects a confirmation created before the Feishu mapping changes', async () => {
+    const { api, integration } = await fixture()
+    integration.saveConnection(config(), admin)
+    ;(integration as unknown as { db: { prepare(sql: string): { run(...args: unknown[]): void } } }).db.prepare('insert into expenses_feishu_identity_links values(?,?,?,?,?,?)').run('primary', actor.authUserId, 'feishu-user-1', '张三', 'bank-option-1', '2026-07-19')
+    const preview = await integration.preview('batch-1', actor)
+    integration.saveConnection({ ...config(), name: '费用报销（新配置）' }, admin)
+    await expect(integration.submit('batch-1', actor, preview)).rejects.toThrow('飞书审批配置已变化')
+    expect(api.uploadFile).not.toHaveBeenCalled()
+    expect(api.createInstance).not.toHaveBeenCalled()
+    integration.close()
+  })
+})
+
+describe('Feishu API client', () => {
+  it('uses multipart approval uploads and a uuid when creating the instance', async () => {
+    const fetchMock = vi.fn(async (...args: [url: string | URL | Request, init?: RequestInit]) => {
+      const [url] = args
+      const target = String(url)
+      if (target.includes('tenant_access_token')) return new Response(JSON.stringify({ code: 0, tenant_access_token: 'tenant-token', expire: 3600 }), { status: 200 })
+      if (target.includes('/file/upload')) return new Response(JSON.stringify({ code: 0, data: { code: 'file-code' } }), { status: 200 })
+      return new Response(JSON.stringify({ code: 0, data: { instance_code: 'instance-code' } }), { status: 200 })
+    })
+    const api = createExpensesFeishuApi(fetchMock as typeof fetch)
+    const connection = { id: 'primary', ...config(), appSecret: 'app-secret', hasAppSecret: true, revision: 1, updatedAt: 'now' } satisfies FeishuConnection
+    expect(await api.uploadFile(connection, '报销明细.xlsx', Buffer.from('xlsx'), 'application/octet-stream')).toBe('file-code')
+    expect(await api.createInstance(connection, { userId: 'u1', uuid: 'uuid-1', form: [] })).toBe('instance-code')
+    const upload = fetchMock.mock.calls.find(([url]) => String(url).includes('/file/upload'))
+    expect(upload?.[1]?.body).toBeInstanceOf(FormData)
+    const create = fetchMock.mock.calls.find(([url]) => String(url).includes('/approval/v4/instances?user_id_type=user_id'))
+    expect(JSON.parse(String(create?.[1]?.body))).toMatchObject({ user_id: 'u1', uuid: 'uuid-1', form: '[]' })
+  })
+
+  it('recovers an already-created approval by uuid after Feishu reports an idempotency conflict', async () => {
+    const fetchMock = vi.fn(async (...args: [url: string | URL | Request, init?: RequestInit]) => {
+      const [url, init] = args; const target = String(url)
+      if (target.includes('tenant_access_token')) return new Response(JSON.stringify({ code: 0, tenant_access_token: 'tenant-token', expire: 3600 }), { status: 200 })
+      if (init?.method === 'POST') return new Response(JSON.stringify({ code: 60012, msg: 'uuid conflict' }), { status: 200 })
+      return new Response(JSON.stringify({ code: 0, data: { instance_code: 'recovered-instance' } }), { status: 200 })
+    })
+    const api = createExpensesFeishuApi(fetchMock as typeof fetch)
+    const connection = { id: 'primary', ...config(), appSecret: 'app-secret', hasAppSecret: true, revision: 1, updatedAt: 'now' } satisfies FeishuConnection
+    await expect(api.createInstance(connection, { userId: 'u1', uuid: 'uuid-1', form: [] })).resolves.toBe('recovered-instance')
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/instances/uuid-1?user_id_type=user_id'))).toBe(true)
+  })
+})

@@ -4,7 +4,7 @@
 
 ## 项目概览
 
-Trada 是 FormDesk（制单台）、Stoka（进销存/调度）、Seal（用印归档）、Fapiao（发票）和 PassAuth（共享登录壳层）共用 platform/auth host 的统一工作区，npm workspaces monorepo。业务应用之间必须保持数据和权限边界清晰。
+Trada 是 FormDesk（制单台）、Stoka（进销存/调度）、Seal（用印归档）、Fapiao（发票）、Expenses（报销）和 PassAuth（共享登录壳层）共用 platform/auth host 的统一工作区，npm workspaces monorepo。业务应用之间必须保持数据和权限边界清晰。
 
 技术栈：Node >= 22.16.0、TypeScript ~5.9、React 19 + Vite 8（前端）、Express + Drizzle ORM（后端）、Vitest 4（测试）、lucide-react（图标）。数据库：Stoka 用 Postgres，FormDesk / Seal / Fapiao / PassAuth 用 SQLite。
 
@@ -52,7 +52,8 @@ Trada 是 FormDesk（制单台）、Stoka（进销存/调度）、Seal（用印�
 - `frontend/apps/formdesk/`、`backend/apps/formdesk/`：FormDesk 制单台，拥有自己的服务、资料库、签章、客户权限、SQLite 数据、日志和备份。
 - `frontend/apps/stoka/`、`backend/apps/stoka/`：Stoka 进销存/调度应用，拥有自己的服务、Postgres 数据、操作日志、备份和业务规则。
 - `frontend/apps/seal/`、`backend/apps/seal/`：Seal 用印归档系统，拥有自己的服务、SQLite 数据、上传原件、OA 截图、规范 PDF、归档 PDF、印章/签名资产版本、搜索索引、审计日志和用印权限。
-- `frontend/apps/fapiaorule/`、`backend/apps/fapiaorule/`：Fapiao 发票定义工具，拥有自己的 SQLite 规则覆盖和审计记录；仅要求有效 PassAuth 会话，所有激活账号可用，不入 `module_grants` 或账号中心管理。
+- `frontend/apps/fapiaorule/`、`backend/apps/fapiaorule/`：Fapiao 发票定义工具，拥有自己的 SQLite 规则覆盖和审计记录；要求有效 PassAuth 会话和显式 `module_grants` App 开通，不创建模块本地 profile 或业务角色。
+- `frontend/apps/expenses/`、`backend/apps/expenses/`：Expenses 独立报销工具，复制时继承 Fapiao 当前规则与工作台能力，但拥有独立 SQLite、上传目录、路由和 `module_grants` 授权；飞书费用流程只在此模块演进。
 - `frontend/apps/platform/`、`backend/apps/platform/`：PassAuth 共享登录、会话加载、模块切换和账号中心壳层。
 - `packages/shared/`：仅放跨应用安全共享的代码（模块授权模型、运行时端口拓扑等）。
 - `packages/contracts/`：跨包共享的 TypeScript 请求/响应 DTO 与 schema 占位，不放组件、路由、数据库客户端或业务运行时逻辑。
@@ -117,7 +118,7 @@ npm run db:seed       # 必须幂等：容器每次启动都会重跑 migrate + 
 - 根 `/api/*` 兼容路由已退役，不能作为兼容入口、新模块或新接口默认入口；旧写法 `/api/auth/*`、`/api/formdesk/*`、`/api/stoka/*`、`/api/seal/*` 不是当前部署事实。旧的站点根 Trada 路由 `/login`、`/formdesk`、`/stoka`、`/seal`、`/account-center`、`/passauth/api/*`、`/formdesk/api/*`、`/stoka/api/*`、`/seal/api/*` 也不是当前部署事实，避免和同服务器其它项目冲突。
 - 账号中心直接管理共享账号用户名、显示名、账号类型、账号状态、密码修改或重置、模块访问授权，以及必要的创建/更新时间。
 - 账号中心可以通过模块内部 API 管理 FormDesk 客户权限和 Stoka 角色/业务权限，但不能管理 FormDesk 电话、签章，不能管理 Seal 印章库、签名库、用印记录或归档，也不能把 Stoka/Seal 备份权限、操作日志权限或业务权限持久化到 platform/auth。
-- Fapiao 是共享工具：仅验证有效 PassAuth 会话，所有激活账号可用；不创建 module grant、不提供账号中心管理入口，也不把规则或审计记录写入 platform/auth。
+- Fapiao 是共享工具：验证有效 PassAuth 会话和显式 module grant；新账号和新 App 默认不开通，由账号中心逐账号管理。Fapiao 不创建模块本地 profile 或业务角色，也不把规则或审计记录写入 platform/auth。
 - 共享 session 只保存最小认证信息，例如 `authUserId`。不要把模块业务权限塞进共享 session。
 - 账号迁移必须先 dry-run，列出将创建、将关联、冲突和未关联的账号/profile；密码哈希冲突不能静默选择来源。
 

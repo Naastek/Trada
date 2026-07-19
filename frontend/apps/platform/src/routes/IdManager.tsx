@@ -50,14 +50,13 @@ import {
 import { AccountTable } from '../components/AccountTable'
 import type { TemporaryPasswordRowState } from '../components/AccountTable'
 import { ToastMessage } from '../components/Toast'
-import { FAPIAO_SHARED_TOOL, getFapiaoAccessState } from '../sharedToolAccess'
 
 interface IdManagerProps {
   currentAccount: PublicAccount
   onCurrentAccountChange?: (account: AccountWithGrants) => void
 }
 
-type ModuleFilter = 'all' | ModuleKey | typeof FAPIAO_SHARED_TOOL.key
+type ModuleFilter = 'all' | ModuleKey
 type StatusFilter = 'all' | AccountStatus
 
 const STOKA_ROLE_OPTIONS: Array<{ value: StokaRole; label: string }> = [
@@ -86,6 +85,8 @@ const MODULE_LABELS: Record<ModuleKey, string> = {
   formdesk: 'FormDesk',
   stoka: 'Stoka',
   seal: 'Seal',
+  fapiaorule: 'Fapiao',
+  expenses: 'Expenses',
 }
 
 const MODULE_OPTIONS: Array<{ key: ModuleKey; label: string }> = MODULE_KEYS.map((key) => ({
@@ -171,10 +172,6 @@ function accountMatchesModule(account: AccountWithGrants, moduleFilter: ModuleFi
     return true
   }
 
-  if (moduleFilter === FAPIAO_SHARED_TOOL.key) {
-    return getFapiaoAccessState(account).available
-  }
-
   return account.grants.some((grant) => grant.moduleKey === moduleFilter && grant.enabled)
 }
 
@@ -218,7 +215,11 @@ function moduleDefaultRoleLabel(account: PublicAccount, moduleKey: ModuleKey, sn
     return snapshot?.isLoadingStokaRole ? '正在读取 Stoka 角色' : 'Stoka 角色未初始化'
   }
 
-  return account.isPlatformAdmin ? '平台管理员 · 公共印章维护' : 'Seal 用户 · 签名维护'
+  if (moduleKey === 'seal') {
+    return account.isPlatformAdmin ? '平台管理员 · 公共印章维护' : 'Seal 用户 · 签名维护'
+  }
+
+  return moduleKey === 'fapiaorule' ? 'Fapiao 用户' : 'Expenses 用户'
 }
 
 function projectDefaultRoleLabel(account: PublicAccount, project: RoleLabelProject, snapshots: RoleLabelSnapshots) {
@@ -902,7 +903,6 @@ export function IdManager({ currentAccount, onCurrentAccountChange }: IdManagerP
                 已开通 {module.label}
               </option>
             ))}
-            <option value={FAPIAO_SHARED_TOOL.key}>已开通 {FAPIAO_SHARED_TOOL.label}</option>
           </select>
         </label>
       </section>
@@ -1364,7 +1364,6 @@ function AccountDetailPanel({
   const onCloseRef = useRef(onClose)
   const accountDetailOpen = account !== null
   const activeAccountId = account?.id ?? null
-  const fapiaoAccess = account ? getFapiaoAccessState(account) : null
 
   useEffect(() => {
     onCloseRef.current = onClose
@@ -1421,11 +1420,15 @@ function AccountDetailPanel({
       formdesk: accountGrantEnabled(account, 'formdesk'),
       stoka: accountGrantEnabled(account, 'stoka'),
       seal: accountGrantEnabled(account, 'seal'),
+      fapiaorule: accountGrantEnabled(account, 'fapiaorule'),
+      expenses: accountGrantEnabled(account, 'expenses'),
     })
     setDraftGrantRoleLabels({
       formdesk: accountGrantRoleLabel(account, 'formdesk'),
       stoka: accountGrantRoleLabel(account, 'stoka'),
       seal: accountGrantRoleLabel(account, 'seal'),
+      fapiaorule: accountGrantRoleLabel(account, 'fapiaorule'),
+      expenses: accountGrantRoleLabel(account, 'expenses'),
     })
     setDraftStatus(account.status)
 
@@ -1758,19 +1761,6 @@ function AccountDetailPanel({
                   </label>
                 </div>
               ))}
-              <div className="grant-item grant-item--readonly">
-                <div className="grant-row">
-                  <span>
-                    {FAPIAO_SHARED_TOOL.label}
-                    <span>{FAPIAO_SHARED_TOOL.accessDescription}</span>
-                  </span>
-                  <span
-                    className={`status-pill ${fapiaoAccess?.available ? 'status-active' : 'status-disabled'}`}
-                  >
-                    {fapiaoAccess?.statusLabel}
-                  </span>
-                </div>
-              </div>
             </div>
 
             {requiresSharedConfirmation ? (

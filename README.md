@@ -1,13 +1,14 @@
 # Trada
 
-Trada 是 FormDesk、Stoka、Seal、Fapiao 和 PassAuth 共享 platform/auth host 的统一 Codex 工作区。仓库当前是 npm workspaces monorepo，并已有 Git 提交历史。
+Trada 是 FormDesk、Stoka、Seal、Fapiao、Expenses 和 PassAuth 共享 platform/auth host 的统一 Codex 工作区。仓库当前是 npm workspaces monorepo，并已有 Git 提交历史。
 
 ## 应用组成
 
 - `frontend/apps/formdesk/`、`backend/apps/formdesk/`：FormDesk 制单台。负责新单录入、资料维护、双 A4 预览、提货单/送货单 PDF 导出，以及当前账号的 FormDesk 签名维护。
 - `frontend/apps/stoka/`、`backend/apps/stoka/`：Stoka 供应链需求与库存匹配应用。工作台默认进入全盘透视主驾驶舱，内部二级视角包含总览、矩阵和仓库产品池；SKU 时间线保留库存走势图表能力，作为矩阵、补货队列和仓库产品池的下钻视角；补货队列承载每日待办和处置清单；数据录入覆盖库存录入、计划录入、订单录入和船期安排；配置系统包含客户管理（含同系列备选产品链）、产品与仓库、系统设置（原参数页已并入）和操作日志；另有角色权限、备份和恢复。
 - `frontend/apps/seal/`、`backend/apps/seal/`：Seal 用印归档系统。负责 OA 审批截图留档、Word/PDF 合同上传、PDF 预览内盖章/签名/日期/骑缝章编辑、正式归档、搜索和 PDF 导出。
-- `frontend/apps/fapiaorule/`、`backend/apps/fapiaorule/`：Fapiao 发票报销规则与工作台工具，支持规则维护、批量上传分类和文件导出。所有活跃 PassAuth 账号可用，不使用模块授权或业务角色。
+- `frontend/apps/fapiaorule/`、`backend/apps/fapiaorule/`：Fapiao 发票报销规则与工作台工具，支持规则维护、批量上传分类和文件导出。需要 PassAuth 显式 App 开通授权，不使用模块本地 profile 或业务角色。
+- `frontend/apps/expenses/`、`backend/apps/expenses/`：从线上 Fapiao 当前规则独立复制的 Expenses 报销工具，拥有独立 SQLite、上传目录、路由和 App grant；后续飞书流程改造只在这里演进。
 - `frontend/apps/platform/`、`backend/apps/platform/`：PassAuth 共享登录、会话加载、模块切换和账号中心壳层。
 - `packages/shared/`：跨应用安全共享的代码（模块授权模型、运行时端口拓扑等）。
 - `frontend/packages/ui/`：跨应用共享的 UI 约定（应用切换入口、主题模式定义）。
@@ -83,7 +84,16 @@ npm run dev:fapiaorule
 - 前端：按 Fapiao Vite 开发服务输出
 - 后端：http://127.0.0.1:8793
 
-`frontend/apps/platform/static/` 保留线上 `/trada/` 应用切换器；它会检查 PassAuth 会话，已登录时展示 FormDesk、Stoka、Seal、Fapiao 和 PassAuth 入口，未登录时进入统一登录页。Fapiao 是 session-only 共享工具，不进入 module grants；账号中心将所有启用的 PassAuth 账号显示为 Fapiao 已开通，并把密码修改要求作为独立账号状态展示。用户实际进入时仍需持有有效会话；使用一次性重置密码登录时，PassAuth 必须先显示强制修改密码页面，并在修改完成、重新登录前阻止访问全部现有和未来 Trada 软件。PassAuth 登录、账号中心和模块授权管理分别位于 `frontend/apps/platform/src/` 与 `backend/apps/platform/server/`。
+运行 Expenses：
+
+```bash
+npm run dev:expenses
+```
+
+- 前端：http://127.0.0.1:5179
+- 后端：http://127.0.0.1:8794
+
+`frontend/apps/platform/static/` 保留线上 `/trada/` 应用切换器；它会检查 PassAuth 会话，已登录时展示 FormDesk、Stoka、Seal、Fapiao 和 PassAuth 入口，未登录时进入统一登录页。所有 App（包括 Fapiao）都通过 PassAuth `module_grants` 显式开通；新账号和新接入 App 默认不开通，由平台管理员逐账号勾选。Fapiao 不创建模块本地 profile 或业务角色。用户实际进入时仍需持有有效会话和对应 App grant；使用一次性重置密码登录时，PassAuth 必须先显示强制修改密码页面，并在修改完成、重新登录前阻止访问全部现有和未来 Trada 软件。PassAuth 登录、账号中心和模块授权管理分别位于 `frontend/apps/platform/src/` 与 `backend/apps/platform/server/`。
 
 ## 常用命令
 
@@ -114,7 +124,7 @@ npm run db:seed
 
 ## 边界规则
 
-FormDesk、Stoka、Seal 和 Fapiao 的业务数据必须隔离。客户、产品、仓库、单据、库存、发运、操作日志、签章、用印记录、合同文件、印章库、签名库、归档 PDF、发票与审计记录、备份和应用内权限都属于各自应用，不能混进共享 platform 或 `packages/shared/`。
+FormDesk、Stoka、Seal、Fapiao 和 Expenses 的业务数据必须隔离。客户、产品、仓库、单据、库存、发运、操作日志、签章、用印记录、合同文件、印章库、签名库、归档 PDF、发票与审计记录、备份和应用内权限都属于各自应用，不能混进共享 platform 或 `packages/shared/`。
 
 共享 platform/auth 只能持久化账号用户名、显示名、密码哈希、账号状态、平台管理员标记、模块访问授权和登录会话状态。账号创建、显示名、账号类型、账号状态、密码修改或重置统一在 PassAuth 完成。PassAuth 可以作为管理员统一入口调用 FormDesk/Stoka/Seal 的内部管理 API 来查询和初始化模块 profile；FormDesk/Stoka 的业务权限转发仍由各自应用存储、校验和审计，Seal 的用印权限、资产、归档和搜索也只属于 Seal。
 
@@ -162,7 +172,7 @@ npm run build
 
 不要把 SSH 密码、私钥、服务器地址细节、其他项目占用资源或生产凭据复制到 README、应用目录或提交记录里。需要部署、排查线上问题、调整 Nginx 或规划新模块前，先读取共享服务器信息目录。
 
-线上 Trada 公开入口统一位于 `/trada/` 下，例如 `/trada/login`、`/trada/formdesk/`、`/trada/stoka/`、`/trada/seal/`、`/trada/fapiao/` 和 `/trada/*/api/*`，避免和同服务器其它项目冲突。旧 `/trada/fapiaorule/*` 仅作为迁移兼容入口重定向到 `/trada/fapiao/*`。
+线上 Trada 公开入口统一位于 `/trada/` 下，例如 `/trada/login`、`/trada/formdesk/`、`/trada/stoka/`、`/trada/seal/`、`/trada/fapiao/`、`/trada/expenses/` 和 `/trada/*/api/*`，避免和同服务器其它项目冲突。旧 `/trada/fapiaorule/*` 仅作为迁移兼容入口重定向到 `/trada/fapiao/*`。
 
 同一台服务器上的非 Trada 项目、保留公网前缀、本机端口、部署目录和证书路径以共享服务器信息目录为准。Trada 部署脚本和 Nginx 改动不得在未核对该目录的情况下复用或改写这些资源。
 

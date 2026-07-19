@@ -49,4 +49,36 @@ describe('Platform Design Mode', () => {
     expect((await screen.findAllByText('运营设计账号')).length).toBeGreaterThan(0)
     expect(screen.getByRole('columnheader', { name: 'Fapiao' })).toBeInTheDocument()
   })
+
+  it('returns the Fapiao grant when the design-mode App switch is saved', async () => {
+    const designFetch = createPlatformDesignModeFetch()
+    const response = await designFetch(
+      '/api/passauth/accounts/DESIGN-PASSAUTH-PLANNER/module-grants/fapiaorule',
+      { method: 'PUT', body: JSON.stringify({ enabled: true }) },
+    )
+
+    expect(await response.json()).toEqual({
+      grant: {
+        accountId: 'DESIGN-PASSAUTH-PLANNER',
+        moduleKey: 'fapiaorule',
+        enabled: true,
+        roleLabel: 'Fapiao 用户',
+      },
+    })
+  })
+
+  it('keeps planner Fapiao entry status aligned with its disabled grant', async () => {
+    const response = await createPlatformDesignModeFetch()(
+      '/api/passauth/accounts/DESIGN-PASSAUTH-PLANNER/module-access-status',
+    )
+
+    expect((await response.json()).fapiaorule).toEqual({
+      moduleKey: 'fapiaorule',
+      grantEnabled: false,
+      profileLinked: true,
+      localStatus: 'active',
+      canOpen: false,
+      blockingReason: 'Fapiao 共享访问开关未打开',
+    })
+  })
 })

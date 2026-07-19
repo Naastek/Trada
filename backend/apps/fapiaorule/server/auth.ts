@@ -1,11 +1,11 @@
 import type express from 'express'
-import { createPlatformSessionVerifier, normalizePlatformModuleAccessError, parsePlatformAuthMode, type PlatformAuthMode, type VerifyPlatformSessionIdentity } from '@trada/shared/moduleAccess'
+import { createPlatformModuleAccessVerifier, normalizePlatformModuleAccessError, parsePlatformAuthMode, permissionDebugCookieName, type PlatformAuthMode, type VerifyPlatformModuleAccess } from '@trada/shared/moduleAccess'
 
 import { HttpError } from './httpError.js'
 
 export interface FapiaoActor { authUserId: string; username: string; displayName: string; isPlatformAdmin: boolean }
 export interface AuthenticatedRequest extends express.Request { actor?: FapiaoActor }
-export interface AuthOptions { authOverride?: FapiaoActor; platformAuthMode?: PlatformAuthMode; platformAuthVerifyUrl?: string; platformSessionCookieName?: string; internalPlatformToken?: string; verifyPlatformSession?: VerifyPlatformSessionIdentity }
+export interface AuthOptions { authOverride?: FapiaoActor; platformAuthMode?: PlatformAuthMode; platformAuthVerifyUrl?: string; platformSessionCookieName?: string; verifyPlatformAccess?: VerifyPlatformModuleAccess }
 
 export function parseCookies(header: string | undefined): Record<string, string> {
   if (!header) return {}
@@ -31,15 +31,20 @@ export async function attachActor(request: AuthenticatedRequest, options: AuthOp
   if (options.authOverride) { request.actor = options.authOverride; return }
   if (parsePlatformAuthMode(options.platformAuthMode, 'required') !== 'required') throw new HttpError(503, 'Fapiao 仅支持 PassAuth required 模式')
   const cookieName = options.platformSessionCookieName ?? 'passauth_session'
-  const token = parseCookies(request.headers.cookie)[cookieName] ?? ''
+  const cookies = parseCookies(request.headers.cookie)
+  const token = cookies[cookieName] ?? ''
   if (!token) throw new HttpError(401, '请先登录 PassAuth')
-  const verify = options.verifyPlatformSession ?? (options.platformAuthVerifyUrl && options.internalPlatformToken
-    ? createPlatformSessionVerifier({ endpointBaseUrl: options.platformAuthVerifyUrl, internalToken: options.internalPlatformToken, sessionCookieName: cookieName })
+  const verify = options.verifyPlatformAccess ?? (options.platformAuthVerifyUrl
+    ? createPlatformModuleAccessVerifier({ endpointBaseUrl: options.platformAuthVerifyUrl, sessionCookieName: cookieName })
     : null)
-  if (!verify) throw new HttpError(503, 'PassAuth 会话校验未配置')
+  if (!verify) throw new HttpError(503, 'PassAuth 模块访问校验未配置')
   try {
-    const identity = await verify({ sessionToken: token })
-    request.actor = { authUserId: identity.authUserId, username: identity.username, displayName: identity.displayName?.trim() || identity.username, isPlatformAdmin: identity.isPlatformAdmin === true }
+    const access = await verify({
+      moduleKey: 'fapiaorule',
+      sessionToken: token,
+      debugToken: cookies[permissionDebugCookieName('fapiaorule')] ?? undefined,
+    })
+    request.actor = { authUserId: access.accountId, username: access.username, displayName: access.displayName?.trim() || access.username, isPlatformAdmin: access.isPlatformAdmin === true }
   } catch (error) {
     const normalized = normalizePlatformModuleAccessError(error)
     if (normalized.status >= 500) logVerifierInfrastructureFailure(normalized.status)

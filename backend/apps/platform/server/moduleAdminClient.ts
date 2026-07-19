@@ -331,7 +331,9 @@ function normalizeBaseUrl(value: string | undefined): string | null {
 function moduleLabel(moduleKey: ModuleKey) {
   if (moduleKey === 'formdesk') return 'FormDesk'
   if (moduleKey === 'stoka') return 'Stoka'
-  return 'Seal'
+  if (moduleKey === 'seal') return 'Seal'
+  if (moduleKey === 'fapiaorule') return 'Fapiao'
+  return 'Expenses'
 }
 
 function sanitizedBaseUrl(value: string | null): SanitizedModuleBaseUrl | null {

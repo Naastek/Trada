@@ -3,7 +3,6 @@ import { Button } from '@trada/ui/controls'
 import { EmptyState } from '@trada/ui/states'
 
 import type { AccountWithGrants, TemporaryPasswordCredential } from '../api'
-import { FAPIAO_SHARED_TOOL, getFapiaoAccessState } from '../sharedToolAccess'
 
 export interface TemporaryPasswordRowState {
   credential: TemporaryPasswordCredential
@@ -46,29 +45,24 @@ function formatDate(value: string) {
   return `${year}/${month}/${day}`
 }
 
+const MODULE_LABELS: Record<ModuleKey, string> = {
+  formdesk: 'FormDesk',
+  stoka: 'Stoka',
+  seal: 'Seal',
+  fapiaorule: 'Fapiao',
+  expenses: 'Expenses',
+}
+
 function ModuleGrantCell({ account, moduleKey }: { account: AccountWithGrants; moduleKey: ModuleKey }) {
   const enabled = isGranted(account, moduleKey)
+  const label = MODULE_LABELS[moduleKey]
 
   return (
     <span
-      aria-label={enabled ? '已开通' : '未开通'}
+      aria-label={`${label} ${enabled ? '已开通' : '未开通'}`}
       className={`module-check ${enabled ? 'module-check-on' : 'module-check-off'}`}
     >
       {enabled ? '✓' : ''}
-    </span>
-  )
-}
-
-function FapiaoAccessCell({ account }: { account: AccountWithGrants }) {
-  const access = getFapiaoAccessState(account)
-
-  return (
-    <span
-      aria-label={access.accessibleLabel}
-      className={`module-check ${access.available ? 'module-check-on' : 'module-check-off'}`}
-      title={FAPIAO_SHARED_TOOL.accessDescription}
-    >
-      {access.available ? '✓' : ''}
     </span>
   )
 }
@@ -94,7 +88,8 @@ export function AccountTable({
             <th scope="col">FormDesk</th>
             <th scope="col">Stoka</th>
             <th scope="col">Seal</th>
-            <th scope="col">{FAPIAO_SHARED_TOOL.label}</th>
+            <th scope="col">Fapiao</th>
+            <th scope="col">Expenses</th>
             <th scope="col">账户类型</th>
             <th scope="col">更新时间</th>
             <th scope="col">账号设置</th>
@@ -131,7 +126,10 @@ export function AccountTable({
                   <ModuleGrantCell account={account} moduleKey="seal" />
                 </td>
                 <td>
-                  <FapiaoAccessCell account={account} />
+                  <ModuleGrantCell account={account} moduleKey="fapiaorule" />
+                </td>
+                <td>
+                  <ModuleGrantCell account={account} moduleKey="expenses" />
                 </td>
                 <td>{account.isPlatformAdmin ? '平台管理员' : '普通账号'}</td>
                 <td>{formatDate(account.updatedAt)}</td>

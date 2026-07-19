@@ -1,4 +1,4 @@
-export declare const MODULE_KEYS: readonly ["formdesk", "stoka", "seal"];
+export declare const MODULE_KEYS: readonly ["formdesk", "stoka", "seal", "fapiaorule", "expenses"];
 export type ModuleKey = (typeof MODULE_KEYS)[number];
 export declare const PLATFORM_AUTH_MODES: readonly ["off", "bridge", "required"];
 export type PlatformAuthMode = (typeof PLATFORM_AUTH_MODES)[number];
@@ -74,5 +74,5 @@ export declare function permissionDebugCookieName(moduleKey: ModuleKey): string;
 export declare function parsePlatformAuthMode(value: string | undefined, fallback?: PlatformAuthMode): PlatformAuthMode;
 export declare function parsePlatformAuthVerifyUrl(value: string | undefined, platformAuthMode: PlatformAuthMode): string | undefined;
 export declare function createPlatformModuleAccessVerifier({ endpointBaseUrl, requestTimeoutMs, sessionCookieName, }: PlatformModuleAccessVerifierOptions): VerifyPlatformModuleAccess;
-/** Verifies a PassAuth session for shared tools that do not have module grants. */
+/** Verifies a PassAuth session for internal flows that only need shared identity. */
 export declare function createPlatformSessionVerifier({ endpointBaseUrl, internalToken, requestTimeoutMs, sessionCookieName, }: PlatformSessionVerifierOptions): VerifyPlatformSessionIdentity;

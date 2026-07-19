@@ -556,7 +556,9 @@ async function modulePermissionResult<T>(request: () => Promise<T>): Promise<Mod
 function moduleLabel(moduleKey: ModuleKey) {
   if (moduleKey === 'formdesk') return 'FormDesk'
   if (moduleKey === 'stoka') return 'Stoka'
-  return 'Seal'
+  if (moduleKey === 'seal') return 'Seal'
+  if (moduleKey === 'fapiaorule') return 'Fapiao'
+  return 'Expenses'
 }
 
 function permissionDebugCookiePath(moduleKey: ModuleKey) {
@@ -651,6 +653,10 @@ async function ensureModuleProfile(
   account: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
   actor: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
 ) {
+  if (moduleKey === 'fapiaorule' || moduleKey === 'expenses') {
+    return
+  }
+
   if (!moduleAdminClient) {
     throw new ModuleAdminHttpError(503, `${moduleLabel(moduleKey)} 模块权限管理未配置`)
   }
@@ -1221,6 +1227,17 @@ function moduleAccessStatusForModule(
   account: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
   actor: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
 ) {
+  if (moduleKey === 'fapiaorule' || moduleKey === 'expenses') {
+    const grantEnabled = repository.getModuleGrant(account.id, moduleKey).enabled
+    return moduleAccessStatus({
+      accountStatus: account.status,
+      moduleKey,
+      grantEnabled,
+      profileLinked: true,
+      localStatus: 'active',
+    })
+  }
+
   if (moduleKey === 'formdesk') {
     return formDeskAccessStatus(repository, moduleAdminClient, account, actor)
   }
@@ -2032,12 +2049,14 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
   app.get('/api/passauth/accounts/:id/module-access-status', async (request, response) => {
     const requestActor = requirePlatformAdmin(request as AuthenticatedRequest)
     response.json(await serializeExistingAdminAccountMutation(requestActor.id, request.params.id, async (account, actor) => {
-      const [formdesk, stoka, seal] = await Promise.all([
+      const [formdesk, stoka, seal, fapiaorule, expenses] = await Promise.all([
         formDeskAccessStatus(repository, moduleAdminClient, account, actor),
         stokaAccessStatus(repository, moduleAdminClient, account, actor),
         sealAccessStatus(repository, moduleAdminClient, account, actor),
+        moduleAccessStatusForModule('fapiaorule', repository, moduleAdminClient, account, actor),
+        moduleAccessStatusForModule('expenses', repository, moduleAdminClient, account, actor),
       ])
-      return { formdesk, stoka, seal }
+      return { formdesk, stoka, seal, fapiaorule, expenses }
     }))
   })
 

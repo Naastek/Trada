@@ -1,0 +1,73 @@
+import { useCallback, useEffect, useState } from 'react'
+import { ExternalLink, Link2, Save, ShieldCheck } from 'lucide-react'
+import { Button } from '@trada/ui/controls'
+import { Field, FormGrid, NativeSelectField } from '@trada/ui/form'
+import { Panel } from '@trada/ui/surfaces'
+import { EmptyState, ErrorState, LoadingState, SuccessState } from '@trada/ui/states'
+
+import { feishuAuthorizeUrl, fetchFeishuOptions, fetchFeishuStatus, saveFeishuAccountOption, saveFeishuConnection, verifyFeishuConnection, type FeishuFieldMapping, type FeishuStatus } from '../api/client'
+
+const emptyFields: FeishuFieldMapping = { reason: '', details: '', detailType: '', detailContent: '', detailDate: '', detailAmount: '', account: '', attachments: '' }
+function message(error: unknown) { return error instanceof Error ? error.message : '操作失败' }
+
+export function FeishuIntegrationPage({ categories, isPlatformAdmin }: { categories: string[]; isPlatformAdmin: boolean }) {
+  const [status, setStatus] = useState<FeishuStatus | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [accountOptionId, setAccountOptionId] = useState('')
+  const [accountOptions, setAccountOptions] = useState<Array<{ value: string; label: string }>>([])
+  const [reimbursementTypeOptions, setReimbursementTypeOptions] = useState<Array<{ value: string; label: string }>>([])
+  const [draft, setDraft] = useState({ name: '费用报销', appId: '', appSecret: '', tenantKey: '', approvalCode: '', oauthRedirectUrl: `${window.location.origin}/trada/expenses/api/feishu/oauth/callback`, enabled: true, submitMode: 'review' as 'review' | 'automatic', fields: emptyFields, categoryOptions: {} as Record<string, string> })
+
+  const load = useCallback(async () => {
+    setLoading(true); setError('')
+    try {
+      const next = await fetchFeishuStatus(); setStatus(next); setAccountOptionId(next.identity?.accountOptionId ?? '')
+      const options = next.connection ? await fetchFeishuOptions() : { accountOptions: [], categoryOptions: [] }
+      setAccountOptions(options.accountOptions); setReimbursementTypeOptions(options.categoryOptions)
+      const connection = next.connection
+      if (isPlatformAdmin && connection?.fields) setDraft({ name: connection.name, appId: connection.appId ?? '', appSecret: '', tenantKey: connection.tenantKey ?? '', approvalCode: connection.approvalCode ?? '', oauthRedirectUrl: connection.oauthRedirectUrl ?? '', enabled: connection.enabled, submitMode: connection.submitMode, fields: connection.fields, categoryOptions: connection.categoryOptions ?? {} })
+    } catch (cause) { setError(message(cause)) } finally { setLoading(false) }
+  }, [isPlatformAdmin])
+  useEffect(() => { void load() }, [load])
+  function field(key: keyof FeishuFieldMapping, value: string) { setDraft((current) => ({ ...current, fields: { ...current.fields, [key]: value } })) }
+  async function saveConnection() {
+    setSaving(true); setError(''); setNotice('')
+    try { await saveFeishuConnection(draft); setNotice('飞书连接已加密保存。请继续执行“校验审批定义”。'); await load() } catch (cause) { setError(message(cause)) } finally { setSaving(false) }
+  }
+  async function verify() { setSaving(true); setError(''); setNotice(''); try { const result = await verifyFeishuConnection(); setNotice(`校验通过：${result.definitionName || result.approvalCode}，已确认 ${result.checkedFields} 个控件 ID。`) } catch (cause) { setError(message(cause)) } finally { setSaving(false) } }
+  async function saveAccount() { setSaving(true); setError(''); setNotice(''); try { await saveFeishuAccountOption(accountOptionId); setNotice('收款账户选项已保存。'); await load() } catch (cause) { setError(message(cause)) } finally { setSaving(false) } }
+
+  if (loading) return <LoadingState message="正在读取飞书集成配置..." />
+  return <div className="feishu-integration">
+    {error ? <ErrorState message={error} action={<Button onClick={() => setError('')}>关闭</Button>} /> : null}
+    {notice ? <SuccessState message={notice} /> : null}
+    <Panel title="我的飞书报销身份" hint="审批发起人和收款账户均按当前 PassAuth 账号隔离。">
+      {!status?.connection ? <EmptyState message="管理员尚未启用飞书费用报销连接。" /> : <div className="feishu-identity">
+        <div><strong>{status.identity ? `已绑定：${status.identity.feishuUserName || status.identity.feishuUserId}` : '尚未绑定飞书账号'}</strong><span>绑定后，Expenses 才能以你的身份发起费用报销。</span></div>
+        <Button icon={<Link2 size={15} />} onClick={() => window.location.assign(feishuAuthorizeUrl())}>{status.identity ? '重新绑定飞书' : '绑定飞书账号'}</Button>
+        {status.identity ? <><NativeSelectField id="feishu-account-option" label="收款账户" options={[{ value: '', label: '请选择飞书收款账户' }, ...accountOptions]} value={accountOptionId} onChange={setAccountOptionId} /><Button disabled={!accountOptionId.trim() || saving} icon={<Save size={15} />} onClick={() => void saveAccount()}>保存收款账户</Button></> : null}
+      </div>}
+    </Panel>
+    {isPlatformAdmin ? <Panel title="飞书企业自建应用" hint="App Secret 只会加密保存，页面不会回显。保存后必须校验实际审批定义，才能确认控件映射。">
+      <FormGrid variant="default">
+        <Field id="feishu-name" label="连接名称" value={draft.name} onChange={(value) => setDraft((current) => ({ ...current, name: value }))} />
+        <Field id="feishu-app-id" label="App ID" value={draft.appId} onChange={(value) => setDraft((current) => ({ ...current, appId: value }))} />
+        <Field id="feishu-app-secret" label={status?.connection?.hasAppSecret ? 'App Secret（留空保持不变）' : 'App Secret'} type="password" value={draft.appSecret} onChange={(value) => setDraft((current) => ({ ...current, appSecret: value }))} />
+        <Field id="feishu-tenant" label="Tenant Key（可选，用于绑定租户校验）" value={draft.tenantKey} onChange={(value) => setDraft((current) => ({ ...current, tenantKey: value }))} />
+        <Field id="feishu-approval" label="Approval Code" value={draft.approvalCode} onChange={(value) => setDraft((current) => ({ ...current, approvalCode: value }))} />
+        <Field id="feishu-callback" label="OAuth 回调地址" value={draft.oauthRedirectUrl} onChange={(value) => setDraft((current) => ({ ...current, oauthRedirectUrl: value }))} />
+        <NativeSelectField id="feishu-submit-mode" label="提交模式" options={[{ value: 'review', label: '先预览，再人工确认提交' }, { value: 'automatic', label: '工作台一键直接提交' }]} value={draft.submitMode} onChange={(value) => setDraft((current) => ({ ...current, submitMode: value as 'review' | 'automatic' }))} />
+      </FormGrid>
+      <h3>审批控件 ID</h3>
+      <FormGrid variant="default">
+        {([['reason', '报销事由'], ['details', '费用明细'], ['detailType', '明细 / 报销类型'], ['detailContent', '明细 / 内容'], ['detailDate', '明细 / 日期'], ['detailAmount', '明细 / 金额'], ['account', '收款账户'], ['attachments', '附件']] as Array<[keyof FeishuFieldMapping, string]>).map(([key, label]) => <Field id={`feishu-field-${key}`} key={key} label={`${label}控件 ID`} value={draft.fields[key]} onChange={(value) => field(key, value)} />)}
+      </FormGrid>
+      <h3>Expenses 分类 → 飞书报销类型选项 ID</h3>
+      <FormGrid variant="default">{categories.map((category) => reimbursementTypeOptions.length ? <NativeSelectField id={`feishu-category-${category}`} key={category} label={category} options={[{ value: '', label: '请选择飞书报销类型' }, ...reimbursementTypeOptions]} value={draft.categoryOptions[category] ?? ''} onChange={(value) => setDraft((current) => ({ ...current, categoryOptions: { ...current.categoryOptions, [category]: value } }))} /> : <Field id={`feishu-category-${category}`} key={category} label={`${category}选项 ID（首次连接）`} value={draft.categoryOptions[category] ?? ''} onChange={(value) => setDraft((current) => ({ ...current, categoryOptions: { ...current.categoryOptions, [category]: value } }))} />)}</FormGrid>
+      <div className="feishu-actions"><Button disabled={saving} icon={<Save size={15} />} variant="primary" onClick={() => void saveConnection()}>保存加密配置</Button><Button disabled={saving || !status?.connection} icon={<ShieldCheck size={15} />} onClick={() => void verify()}>校验审批定义</Button><a href="https://open.feishu.cn/app" rel="noreferrer" target="_blank"><ExternalLink size={14} />打开飞书开放平台</a></div>
+    </Panel> : null}
+  </div>
+}

@@ -4,7 +4,7 @@
 
 ## 目标
 
-FormDesk、Stoka、Seal、Fapiao 和 platform host 共用一套登录入口，同时保持业务数据、业务权限、操作日志、备份和模块配置隔离。
+FormDesk、Stoka、Seal、Fapiao、Expenses 和 platform host 共用一套登录入口，同时保持业务数据、业务权限、操作日志、备份和模块配置隔离。
 
 共享认证只解决“这个人是谁、账号是否可用、是否已经登录”。业务模块自己决定“这个人在本模块能做什么”。PassAuth 可以作为管理员统一入口，通过模块内部管理 API 查询和设置模块业务权限，但权限数据、校验和操作日志仍归模块自己。
 
@@ -21,7 +21,7 @@ FormDesk、Stoka、Seal、Fapiao 和 platform host 共用一套登录入口，�
 - 必要的账号创建/更新时间
 - 模块访问授权，例如账号是否可以打开 FormDesk、Stoka 或 Seal
 
-`authUserId` 是 FormDesk、Stoka、Seal 和 Fapiao 之间唯一稳定的身份桥。
+`authUserId` 是 FormDesk、Stoka、Seal、Fapiao 和 Expenses 之间唯一稳定的身份桥。
 
 ## 共享 Auth 禁止拥有的数据
 
@@ -31,6 +31,7 @@ FormDesk、Stoka、Seal、Fapiao 和 platform host 共用一套登录入口，�
 - Stoka 角色、模块权限、客户、港口大仓、产品、客户计划、客户订单、库存、船期安排、计算结果、操作日志、备份和业务表。
 - Seal 用印记录、OA 审批截图、上传原件、规范 PDF、归档 PDF、印章/签名资产版本、全文搜索索引、OCR/摘要结果、Seal 审计日志和用印权限。
 - Fapiao 自定义规则覆盖和审计记录。
+- Expenses 自定义规则覆盖、报销批次、上传文件和审计记录。
 - 跨模块业务权限的持久化副本。PassAuth 可以转发管理员操作给模块内部 API，但不能在共享 auth 表中保存这些业务权限。
 - 跨模块业务操作日志。
 
@@ -63,7 +64,7 @@ Seal 本地 profile 可以保存：
 - 印章库、签名库和用印权限归属
 - 审计日志归属
 
-Fapiao 不创建模块 profile 或业务角色；它自己的 SQLite 仅保存规则覆盖和审计记录，并将审计归属关联到已验证的 `authUserId`。
+Fapiao 和 Expenses 不创建模块 profile 或业务角色；它们分别使用独立 SQLite 保存规则覆盖、报销批次和审计记录，并将业务归属关联到已验证的 `authUserId`，不得互读数据库或上传目录。
 
 ## 当前部署路由
 
@@ -75,6 +76,7 @@ Fapiao 不创建模块 profile 或业务角色；它自己的 SQLite 仅保存�
 - `/trada/stoka`：Stoka 模块。
 - `/trada/seal`：Seal 用印归档模块。
 - `/trada/fapiao`：Fapiao 发票共享工具。
+- `/trada/expenses`：Expenses 独立报销工具。
 - `/trada/account-center`：共享账号中心。
 - `/trada/passauth/api/auth/*`：共享登录、退出、当前账号、密码和账号状态 API。
 - `/trada/passauth/api/passauth/*`：PassAuth 账号中心和模块授权 API。
@@ -82,26 +84,27 @@ Fapiao 不创建模块 profile 或业务角色；它自己的 SQLite 仅保存�
 - `/trada/stoka/api/*`：Stoka API。
 - `/trada/seal/api/*`：Seal API。
 - `/trada/fapiao/api/*`：Fapiao API。
+- `/trada/expenses/api/*`：Expenses API。
 
 共享服务器上的非 Trada 项目、保留公网前缀、本机端口、部署目录和证书路径只记录在 `/Users/junyu/DevProjects/SC Server Info/tencent cloud 1/server-access.md` 及同目录相关文件中。Trada 的新模块、兼容路由、Nginx 模板整理和端口调整不能占用、删除或改写这些资源；如确需调整，必须先按共享服务器信息目录中的归属说明处理。
 
 根 `/api/*` 兼容路由已退役，不能作为兼容入口、新模块或新接口的默认入口。旧写法 `/api/auth/*`、`/api/formdesk/*`、`/api/stoka/*`、`/api/seal/*` 不是当前部署事实。旧的站点根 Trada 路由 `/login`、`/formdesk`、`/stoka`、`/seal`、`/account-center`、`/passauth/api/*`、`/formdesk/api/*`、`/stoka/api/*`、`/seal/api/*` 也不是当前部署事实；如果未来要重新采用，需要同步更新 Nginx、前端 base path、部署 runbook 和测试。
 
-## 共享工具：仅会话访问
+## App 开通授权
 
-Fapiao 属于共享工具而非模块授权应用：所有 `active` PassAuth 账号自动视为已开通；它不读取或写入 `module_grants`，不需要本地 profile 或业务角色。账号中心展示的 Fapiao 状态只表达 App 开通关系，不把密码策略混入开通状态，也不提供单独授权开关。用户实际进入 Fapiao 时仍需持有有效共享会话；禁用账号和失效会话必须被拒绝。`mustChangePassword=true` 表示当前会话只能访问 PassAuth 的会话查询、修改本人密码和退出接口；无论用户在登录页选择哪个软件，PassAuth 都必须先显示强制修改密码页面，模块授权应用、共享工具以及未来新增软件的内部身份校验均必须拒绝该会话。账号中心应把“App 已开通”和“需用户修改密码”分开展示。
+所有 App 都必须在 PassAuth `module_grants` 中逐账号显式开通。新账号的全部 App grant 默认关闭；新 App 加入授权键集合后，既有账号因不存在 enabled grant 也默认未开通，不能按账号 active 状态自动放行。平台管理员可在账号中心通过勾选开通或收回访问权限。
 
-模块和共享工具都通过仅限受信内网调用的 PassAuth `/internal/passauth/session-identity` 校验会话身份。该端点返回最小身份（包括 `authUserId`、展示名和账号活动状态），不返回业务权限、模块 grant 或 session token；调用方必须独立执行自身的业务边界校验。Fapiao 只接受该端点确认的有效活动会话。
+Fapiao 仍属于不需要模块本地 profile 或业务角色的共享工具，但必须通过 PassAuth `/internal/passauth/module-access/fapiaorule` 同时校验有效会话和 enabled grant。禁用账号、失效会话、临时密码会话和未开通 grant 都必须被拒绝。账号中心应把“App 开通”和“需用户修改密码”分开展示。
 
 ## 模块进入条件
 
 模块访问授权只表示 PassAuth 共享开关已经打开，不等于用户一定能进入模块。模块能否进入必须同时满足：
 
 - 共享账号必须是 `active`。
-- `mustChangePassword=true` 只作为密码更新提醒，不改变共享会话、模块 grant 或管理员权限；账号可以先使用已开通 App，再自行更新密码。
+- `mustChangePassword` 必须为 `false`；临时密码会话只能查询当前会话、修改本人密码或退出，不能进入任何 App。
 - PassAuth 对应模块 grant 必须 enabled。
-- 模块本地 profile 必须存在，并关联同一个 `auth_user_id`。
-- 模块本地 profile 必须满足本模块状态要求，例如 Stoka 本地账号必须是 `active`。
+- 对需要本地 profile 的模块，profile 必须存在并关联同一个 `auth_user_id`；Fapiao 无本地 profile，豁免此项。
+- 对需要本地 profile 的模块，profile 必须满足本模块状态要求，例如 Stoka 本地账号必须是 `active`。
 - 进入模块后的业务能力仍由模块本地权限决定，例如 FormDesk 客户权限和 Stoka 角色权限。
 - Seal 进入后的用印能力、公共印章维护、个人签名、归档和搜索权限仍由 Seal 本地规则决定。
 

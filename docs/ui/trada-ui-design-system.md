@@ -1,6 +1,6 @@
 # Trada UI 设计规范与新软件接入规范
 
-本文档约束 Trada 平台下已有 UI 软件和未来新增软件。当前适用范围包括 PassAuth、FormDesk、Stoka、Seal、Fapiao，以及未来平行于 `frontend/apps/*` 和 `backend/apps/*` 的新应用。
+本文档约束 Trada 平台下已有 UI 软件和未来新增软件。当前适用范围包括 PassAuth、FormDesk、Stoka、Seal、Fapiao、Expenses，以及未来平行于 `frontend/apps/*` 和 `backend/apps/*` 的新应用。
 
 > 当前 Stoka 工作台默认进入全盘透视主驾驶舱；总览和仓库产品池是全盘透视内的二级视角；SKU 时间线保留库存走势图表能力，作为矩阵、补货队列和仓库产品池的下钻视角；补货队列是每日待办和处置清单，相关 token 与组件规范以本文为准。
 
@@ -90,7 +90,11 @@ Seal 是用印归档系统，承担合同上传、PDF 预览内用印编辑、�
 
 ### Fapiao
 
-Fapiao 是发票定义共享工具，所有活跃 PassAuth 账号可用。
+Fapiao 是发票定义共享工具，需要平台管理员在 PassAuth 中逐账号开通；新账号和新 App 默认不开通。
+
+### Expenses
+
+Expenses 初始 UI、规则维护和报销工作台与 Fapiao 保持一致，但使用独立技术标识、授权、SQLite、上传目录和公开路由。后续飞书费用报销流程只在 Expenses 内演进。
 
 应显示：
 
