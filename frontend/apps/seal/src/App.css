@@ -1041,10 +1041,18 @@ textarea {
   max-height: 100%;
   overflow-x: auto;
   overflow-y: auto;
+  cursor: grab;
+  overscroll-behavior: contain;
   padding: 10px 16px;
   scroll-padding: 10px 16px;
   scrollbar-color: transparent transparent;
   scrollbar-width: none;
+}
+
+.pdf-page-scroll--panning,
+.pdf-page-scroll--panning * {
+  cursor: grabbing !important;
+  user-select: none;
 }
 
 .pdf-page-stage {

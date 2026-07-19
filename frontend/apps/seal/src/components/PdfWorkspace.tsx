@@ -459,6 +459,17 @@ export function PdfWorkspace({
   const containerRef = useRef<HTMLDivElement | null>(null)
   const overlayRef = useRef<HTMLDivElement | null>(null)
   const scrollAreaRef = useRef<HTMLDivElement | null>(null)
+  const pendingZoomAnchorRef = useRef<{
+    contentX: number
+    contentY: number
+    offsetX: number
+    offsetY: number
+    zoomPercent: number
+  } | null>(null)
+  const previewZoomPercentRef = useRef(DEFAULT_PREVIEW_ZOOM_PERCENT)
+  const trackpadZoomTargetRef = useRef<number | null>(null)
+  const trackpadZoomTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const pagePanCleanupRef = useRef<(() => void) | null>(null)
   const [activePageIndex, setActivePageIndex] = useState(0)
   const [pdfDocument, setPdfDocument] = useState<PdfDocumentLike | null>(null)
   const [pages, setPages] = useState<RenderedPage[]>([])
@@ -467,6 +478,7 @@ export function PdfWorkspace({
   const [consecutivePreviewCollapsed, setConsecutivePreviewCollapsed] = useState(false)
   const [thumbnailStripCollapsed, setThumbnailStripCollapsed] = useState(false)
   const [thumbnailStripWidth, setThumbnailStripWidth] = useState(DEFAULT_THUMBNAIL_STRIP_WIDTH)
+  const [panning, setPanning] = useState(false)
   const pageSizesSignatureRef = useRef('')
   const thumbnailUrlsRef = useRef<string[]>([])
   const selectedConsecutiveLayers = useMemo(() => {
@@ -478,7 +490,76 @@ export function PdfWorkspace({
 
   useEffect(() => {
     setPreviewZoomPercent(DEFAULT_PREVIEW_ZOOM_PERCENT)
+    previewZoomPercentRef.current = DEFAULT_PREVIEW_ZOOM_PERCENT
+    trackpadZoomTargetRef.current = null
+    if (trackpadZoomTimerRef.current) clearTimeout(trackpadZoomTimerRef.current)
+    trackpadZoomTimerRef.current = null
+    pendingZoomAnchorRef.current = null
+    pagePanCleanupRef.current?.()
+    pagePanCleanupRef.current = null
+    setPanning(false)
   }, [pdfUrl])
+
+  useEffect(() => {
+    previewZoomPercentRef.current = previewZoomPercent
+    if (trackpadZoomTargetRef.current === previewZoomPercent) trackpadZoomTargetRef.current = null
+  }, [previewZoomPercent])
+
+  useEffect(() => {
+    const scrollArea = scrollAreaRef.current
+    if (!scrollArea) return
+
+    const handleTrackpadZoom = (event: WheelEvent) => {
+      if (!event.ctrlKey) return
+      event.preventDefault()
+
+      const rect = scrollArea.getBoundingClientRect()
+      const offsetX = event.clientX - rect.left
+      const offsetY = event.clientY - rect.top
+      const direction = Math.sign(-event.deltaY)
+      if (!direction) return
+      const zoomDelta = direction * Math.min(10, Math.max(1, Math.round(Math.abs(event.deltaY) * 0.2)))
+
+      const currentTarget = trackpadZoomTargetRef.current ?? previewZoomPercentRef.current
+      const nextTarget = clampPreviewZoomPercent(currentTarget + zoomDelta)
+      if (nextTarget === currentTarget) return
+      if (!pendingZoomAnchorRef.current) {
+        pendingZoomAnchorRef.current = {
+          contentX: scrollArea.scrollLeft + offsetX,
+          contentY: scrollArea.scrollTop + offsetY,
+          offsetX,
+          offsetY,
+          zoomPercent: previewZoomPercentRef.current,
+        }
+      }
+      trackpadZoomTargetRef.current = nextTarget
+      if (trackpadZoomTimerRef.current) clearTimeout(trackpadZoomTimerRef.current)
+      trackpadZoomTimerRef.current = setTimeout(() => {
+        trackpadZoomTimerRef.current = null
+        const target = trackpadZoomTargetRef.current
+        if (target === previewZoomPercentRef.current) {
+          trackpadZoomTargetRef.current = null
+          pendingZoomAnchorRef.current = null
+          return
+        }
+        if (target !== null) setPreviewZoomPercent(target)
+      }, 40)
+    }
+
+    scrollArea.addEventListener('wheel', handleTrackpadZoom, { passive: false })
+    return () => {
+      scrollArea.removeEventListener('wheel', handleTrackpadZoom)
+      if (trackpadZoomTimerRef.current) clearTimeout(trackpadZoomTimerRef.current)
+      trackpadZoomTimerRef.current = null
+      trackpadZoomTargetRef.current = null
+      pendingZoomAnchorRef.current = null
+    }
+  }, [pdfUrl])
+
+  useEffect(() => () => {
+    pagePanCleanupRef.current?.()
+    pagePanCleanupRef.current = null
+  }, [])
 
   useEffect(() => {
     let cancelled = false
@@ -541,6 +622,9 @@ export function PdfWorkspace({
       const previousScrollTop = scrollArea?.scrollTop ?? 0
       const previousMaxScrollTop = Math.max(1, (scrollArea?.scrollHeight ?? 0) - (scrollArea?.clientHeight ?? 0))
       const previousScrollTopRatio = previousScrollTop / previousMaxScrollTop
+      const previousScrollLeft = scrollArea?.scrollLeft ?? 0
+      const previousMaxScrollLeft = Math.max(1, (scrollArea?.scrollWidth ?? 0) - (scrollArea?.clientWidth ?? 0))
+      const previousScrollLeftRatio = previousScrollLeft / previousMaxScrollLeft
       const renderAvailableWidth = scrollArea?.clientWidth ?? 0
       const fragment = document.createDocumentFragment()
 
@@ -606,9 +690,19 @@ export function PdfWorkspace({
           }
           requestAnimationFrame(() => {
             if (cancelled || !scrollAreaRef.current) return
-            const nextMaxScrollTop = Math.max(0, scrollAreaRef.current.scrollHeight - scrollAreaRef.current.clientHeight)
-            scrollAreaRef.current.scrollLeft = 0
-            scrollAreaRef.current.scrollTop = previousScrollTopRatio * nextMaxScrollTop
+            const nextScrollArea = scrollAreaRef.current
+            const zoomAnchor = pendingZoomAnchorRef.current
+            if (zoomAnchor) {
+              const zoomRatio = previewZoomPercent / zoomAnchor.zoomPercent
+              nextScrollArea.scrollLeft = zoomAnchor.contentX * zoomRatio - zoomAnchor.offsetX
+              nextScrollArea.scrollTop = zoomAnchor.contentY * zoomRatio - zoomAnchor.offsetY
+              pendingZoomAnchorRef.current = null
+              return
+            }
+            const nextMaxScrollTop = Math.max(0, nextScrollArea.scrollHeight - nextScrollArea.clientHeight)
+            const nextMaxScrollLeft = Math.max(0, nextScrollArea.scrollWidth - nextScrollArea.clientWidth)
+            nextScrollArea.scrollLeft = previousScrollLeftRatio * nextMaxScrollLeft
+            nextScrollArea.scrollTop = previousScrollTopRatio * nextMaxScrollTop
           })
         }
       } catch (renderError) {
@@ -654,6 +748,44 @@ export function PdfWorkspace({
 
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', end)
+  }
+
+  function startPagePan(event: ReactPointerEvent<HTMLDivElement>) {
+    if (event.button !== 0) return
+    const target = event.target as HTMLElement
+    if (target.closest('.seal-layer, button, input, textarea, select, a, [draggable="true"]')) return
+
+    event.preventDefault()
+    const scrollArea = event.currentTarget
+    const startX = event.clientX
+    const startY = event.clientY
+    const pointerId = event.pointerId
+    const originScrollLeft = scrollArea.scrollLeft
+    const originScrollTop = scrollArea.scrollTop
+    pagePanCleanupRef.current?.()
+    setPanning(true)
+
+    const move = (moveEvent: PointerEvent) => {
+      if (moveEvent.pointerId !== pointerId) return
+      scrollArea.scrollLeft = originScrollLeft - (moveEvent.clientX - startX)
+      scrollArea.scrollTop = originScrollTop - (moveEvent.clientY - startY)
+    }
+    const cleanup = () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', end)
+      window.removeEventListener('pointercancel', end)
+    }
+    const end = (endEvent: PointerEvent) => {
+      if (endEvent.pointerId !== pointerId) return
+      cleanup()
+      pagePanCleanupRef.current = null
+      setPanning(false)
+    }
+
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', end)
+    window.addEventListener('pointercancel', end)
+    pagePanCleanupRef.current = cleanup
   }
 
   function handlePageDrop(event: ReactDragEvent<HTMLElement>, page: RenderedPage) {
@@ -777,7 +909,15 @@ export function PdfWorkspace({
             </button>
           </div>
         ) : null}
-        <div className="pdf-page-scroll" ref={scrollAreaRef}>
+        <div
+          aria-label="PDF 页面画布，可拖动平移或使用触摸板缩放"
+          className={panning ? 'pdf-page-scroll pdf-page-scroll--panning' : 'pdf-page-scroll'}
+          ref={scrollAreaRef}
+          role="region"
+          tabIndex={0}
+          title="按住页面拖动平移；触摸板双指捏合缩放"
+          onPointerDown={startPagePan}
+        >
           <div className="pdf-page-stage">
             <div className="pdf-render-stack" ref={containerRef} aria-hidden="true" />
             <div className="pdf-overlay-stack" ref={overlayRef} aria-label="PDF 用印预览">
