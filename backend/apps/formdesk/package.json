@@ -4,6 +4,7 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
+    "acceptance:multi-vehicle": "tsx scripts/generateMultiVehicleAcceptance.ts",
     "dev": "tsx watch server/index.ts",
     "start": "node dist-server/server/index.js",
     "build": "npm --prefix ../../../packages/shared run build && tsc -p tsconfig.json",

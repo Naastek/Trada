@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { createBlankDraftValues, createEmptyLineItem } from './draftModel'
 import { recognizeDraftFromRawInput } from './autoFill'
+import { resolveDocument } from './documentResolver'
 import type { BootstrapPayload } from './types'
 
 const bootstrap: BootstrapPayload = {
@@ -362,6 +363,65 @@ describe('recognizeDraftFromRawInput', () => {
     expect(result.draftValues.vehicleNumber).toBe('鲁BH3059')
     expect(result.draftValues.sealNumber).toBe('一个')
     expect(result.draftValues.deliveryNotes).toBe('随货 COA')
+  })
+
+  it.each([5, 5, 4, 4, 3, 3, 2, 2, 1, 1].map((vehicleCount, caseIndex) => ({
+    caseIndex,
+    vehicleCount,
+  })))('keeps frontend recognition aligned for acceptance case $caseIndex with $vehicleCount vehicle(s)', ({
+    caseIndex,
+    vehicleCount,
+  }) => {
+    const destinations = ['徐州', '苏州', '南京', '杭州', '合肥']
+    const driverNames = ['赵晨阳', '钱宇航', '孙嘉诚', '李文博', '周浩然']
+    const vehicles = Array.from({ length: vehicleCount }, (_, vehicleIndex) => ({
+      deliveryQuantity: String(900 + caseIndex * 100 + vehicleIndex * 37),
+      destinationName: destinations[vehicleIndex],
+      driverName: driverNames[vehicleIndex],
+      driverPhone: `138${String(caseIndex * 10 + vehicleIndex).padStart(8, '0')}`,
+      vehicleNumber: `鲁${String.fromCharCode(65 + caseIndex)}${String(10000 + caseIndex * 10 + vehicleIndex)}`,
+    }))
+    const blocks = vehicles.map((vehicle, vehicleIndex) => `提货日期：2026/08/${String(caseIndex + 1).padStart(2, '0')}
+起止地：天津-${vehicle.destinationName}
+车号：${vehicle.vehicleNumber}
+车型：13米箱车
+装运数量：${vehicle.deliveryQuantity}件
+司机姓名：${vehicle.driverName}
+电话：${vehicle.driverPhone}
+身份证：37010219900101${String(caseIndex * 10 + vehicleIndex).padStart(4, '0')}
+铅封号：${vehicleIndex + 1}个`)
+    const rawInput = vehicleCount === 1
+      ? blocks[0]
+      : blocks.map((block, vehicleIndex) => `第${vehicleIndex + 1}车：\n${block}`).join('\n\n')
+    const selectedProductDraft = createDraftWithSelectedProduct('product-butter')
+    const baseDraft = vehicleCount === 1
+      ? {
+          ...selectedProductDraft,
+          lineItems: selectedProductDraft.lineItems.map((lineItem, index) => ({
+            ...lineItem,
+            productId: index === 0 ? 'product-butter' : '',
+          })),
+        }
+      : selectedProductDraft
+    const result = recognizeDraftFromRawInput(bootstrap, baseDraft, rawInput)
+    const resolved = resolveDocument(bootstrap, result.draftValues)
+
+    expect(resolved.deliveryDocuments).toHaveLength(vehicleCount)
+    vehicles.forEach((vehicle, vehicleIndex) => {
+      expect(result.draftValues.lineItems[vehicleIndex]).toMatchObject({
+        deliveryQuantity: vehicle.deliveryQuantity,
+        driverName: vehicle.driverName,
+        driverPhone: vehicle.driverPhone,
+        vehicleNumber: vehicle.vehicleNumber,
+      })
+      expect(resolved.deliveryDocuments[vehicleIndex]).toMatchObject({
+        deliveryQuantity: vehicle.deliveryQuantity,
+        destinationName: vehicle.destinationName,
+        driverName: vehicle.driverName,
+        driverPhone: vehicle.driverPhone,
+        vehicleNumber: vehicle.vehicleNumber,
+      })
+    })
   })
 
   it('uses the unified selected product when multi-vehicle pasted text omits product labels', () => {

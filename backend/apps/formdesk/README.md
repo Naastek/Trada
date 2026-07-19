@@ -30,3 +30,23 @@ npm --workspace ./backend/apps/formdesk run test:run
 npm --workspace ./backend/apps/formdesk run lint
 npm --workspace ./backend/apps/formdesk run build
 ```
+
+### Multi-vehicle acceptance artifacts
+
+The reproducible acceptance generator covers two 5-vehicle groups, two 4-vehicle groups, two
+3-vehicle groups, two 2-vehicle groups, and two single-vehicle regression groups. Every vehicle
+uses distinct synthetic loading quantities, delivery quantities, driver details, vehicle details,
+destination, and receiving warehouse. It creates one pickup PDF plus one delivery PDF per vehicle,
+then verifies the text in every generated PDF with `pdftotext`.
+
+Install Poppler first if `pdftotext` is not already available (`brew install poppler` on macOS,
+or `sudo apt-get install poppler-utils` on Ubuntu/Debian). The generator checks this prerequisite
+before creating the output directory.
+
+```bash
+npm --workspace ./backend/apps/formdesk run acceptance:multi-vehicle -- \
+  --output /absolute/path/to/a-new-output-directory
+```
+
+The output directory must not already exist. Generated PDFs and manifests are acceptance artifacts;
+do not commit them to the repository.

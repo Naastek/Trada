@@ -2713,7 +2713,25 @@ describe('App', () => {
     expect(screen.getByRole('button', { name: '制单导出' })).toBeDisabled()
   })
 
-  it('downloads one pickup PDF and one separate delivery PDF per vehicle in multi-destination mode', async () => {
+  it('downloads one pickup PDF and five indexed delivery PDFs for five distinct vehicle inputs', async () => {
+    const createdFilenames: string[] = []
+    const writtenFiles: Blob[] = []
+    vi.stubGlobal('showDirectoryPicker', vi.fn(async () => ({
+      getFileHandle: vi.fn(async (filename: string, options?: { create?: boolean }) => {
+        if (!options?.create) {
+          throw new DOMException('File does not exist', 'NotFoundError')
+        }
+        createdFilenames.push(filename)
+        return {
+          createWritable: vi.fn(async () => ({
+            close: vi.fn(async () => undefined),
+            write: vi.fn(async (blob: Blob) => {
+              writtenFiles.push(blob)
+            }),
+          })),
+        }
+      }),
+    })))
     const { container } = render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
 
@@ -2755,20 +2773,99 @@ describe('App', () => {
 铅封号：(2个)`,
       },
     })
+    fireEvent.change(screen.getByLabelText('第3车原文识别'), {
+      target: {
+        value: `提货日期：4月2日
+起止地：天津-南京
+接收人：南京收货人
+收货电话：13900000003
+收货地址：南京市冷链园3号库
+客户收货时间：上午十点
+车号：苏C3061
+车型：9.6米厢式车
+装运数量：760件
+司机姓名：张伟
+电话：13800000003
+身份证：320102199001011233
+铅封号：(3个)`,
+      },
+    })
+    fireEvent.change(screen.getByLabelText('第4车原文识别'), {
+      target: {
+        value: `提货日期：4月2日
+起止地：天津-杭州
+接收人：杭州收货人
+收货电话：13900000004
+收货地址：杭州市冷链园4号库
+客户收货时间：下午一点
+车号：浙D3062
+车型：13米高栏车
+装运数量：645件
+司机姓名：赵磊
+电话：13800000004
+身份证：330102199001011234
+铅封号：(4个)`,
+      },
+    })
+    fireEvent.change(screen.getByLabelText('第5车原文识别'), {
+      target: {
+        value: `提货日期：4月2日
+起止地：天津-合肥
+接收人：合肥收货人
+收货电话：13900000005
+收货地址：合肥市冷链园5号库
+客户收货时间：下午三点
+车号：皖E3063
+车型：17.5米平板车
+装运数量：530件
+司机姓名：陈浩
+电话：13800000005
+身份证：340102199001011235
+铅封号：(5个)`,
+      },
+    })
     await userEvent.click(screen.getByRole('button', { name: '识别填入' }))
 
     await waitFor(() => {
-      expect(container.querySelectorAll('.paper-sheet.delivery-sheet')).toHaveLength(2)
+      expect(container.querySelectorAll('.paper-sheet.delivery-sheet')).toHaveLength(5)
     })
     expect(container.querySelector('.paper-sheet.pickup-sheet')).toBeInTheDocument()
     const topRight = container.querySelector('.draft-top__right') as HTMLElement
     const lineEditor = within(topRight).getByRole('region', { name: '产品和运输信息' })
     expect(lineEditor).toHaveTextContent('徐州')
     expect(lineEditor).toHaveTextContent('苏州')
+    expect(lineEditor).toHaveTextContent('南京')
+    expect(lineEditor).toHaveTextContent('杭州')
+    expect(lineEditor).toHaveTextContent('合肥')
     expect(lineEditor).toHaveTextContent('鲁BH3059')
     expect(lineEditor).toHaveTextContent('起酥油（维艺起酥油）')
     await userEvent.click(within(lineEditor).getByRole('button', { name: '展开第2车明细' }))
     expect(within(lineEditor).getByDisplayValue('苏州收货人')).toBeInTheDocument()
+
+    const deliveryVehicleNumbers = ['鲁BH3059', '鲁BH3060', '苏C3061', '浙D3062', '皖E3063']
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const url = String(input)
+
+      if (url.includes('/api/document-export/pdf/')) {
+        const body = JSON.parse(String(init?.body)) as { deliveryIndex?: number }
+        const isPickup = url.endsWith('/pickup')
+        const filename = isPickup
+          ? '提货单-五车验收.pdf'
+          : `送货单-车${Number(body.deliveryIndex) + 1}-${deliveryVehicleNumbers[Number(body.deliveryIndex)]}.pdf`
+
+        return new Response('%PDF-1.4 test', {
+          status: 200,
+          headers: {
+            'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`,
+            ...(typeof body.deliveryIndex === 'number'
+              ? { 'X-Formdesk-Delivery-Index': String(body.deliveryIndex) }
+              : {}),
+          },
+        })
+      }
+
+      return new Response('{}', { status: 200 })
+    })
 
     await userEvent.click(screen.getByRole('button', { name: '制单导出' }))
 
@@ -2776,7 +2873,7 @@ describe('App', () => {
       const deliveryCalls = vi
         .mocked(fetch)
         .mock.calls.filter(([url]) => String(url).endsWith('/api/document-export/pdf/delivery'))
-      expect(deliveryCalls).toHaveLength(2)
+      expect(deliveryCalls).toHaveLength(5)
     })
 
     const pickupCalls = vi
@@ -2788,7 +2885,16 @@ describe('App', () => {
     const deliveryBodies = deliveryCalls.map(([, init]) => JSON.parse(String(init?.body)))
 
     expect(pickupCalls).toHaveLength(1)
-    expect(deliveryBodies.map((body) => body.deliveryIndex)).toEqual([0, 1])
+    expect(deliveryBodies.map((body) => body.deliveryIndex)).toEqual([0, 1, 2, 3, 4])
+    expect(createdFilenames).toEqual([
+      '提货单-五车验收.pdf',
+      '送货单-车1-鲁BH3059.pdf',
+      '送货单-车2-鲁BH3060.pdf',
+      '送货单-车3-苏C3061.pdf',
+      '送货单-车4-浙D3062.pdf',
+      '送货单-车5-皖E3063.pdf',
+    ])
+    expect(writtenFiles).toHaveLength(6)
     expect(
       vi.mocked(fetch).mock.calls.some(([url]) => String(url).endsWith('/api/document-export/pdf-bundle')),
     ).toBe(false)
