@@ -572,6 +572,7 @@ export default function App() {
   const [newStampName, setNewStampName] = useState('')
   const [newStampDefaultRotation, setNewStampDefaultRotation] = useState(0)
   const [pageSizes, setPageSizes] = useState<PageSizeMillimeters[]>([])
+  const [activePreviewPageIndex, setActivePreviewPageIndex] = useState(0)
   const [hasPendingCreatedCase, setHasPendingCreatedCase] = useState(false)
   const [pendingLeaveIntent, setPendingLeaveIntent] = useState<LeaveIntent | null>(null)
   const [query, setQuery] = useState('')
@@ -895,6 +896,7 @@ export default function App() {
 
   useEffect(() => {
     setPageSizes([])
+    setActivePreviewPageIndex(0)
   }, [activeCase?.id, activeCase?.sourceFileName])
 
   useEffect(() => {
@@ -1891,7 +1893,11 @@ export default function App() {
     placementTarget?: { pageIndex: number; xRatio: number; yRatio: number },
   ) {
     if (!asset) return
-    const pageIndex = placementTarget?.pageIndex ?? (placement === 'final-page' ? Math.max(0, documentPageCount - 1) : 0)
+    const pageIndex = placementTarget?.pageIndex ?? (
+      placement === 'final-page'
+        ? Math.max(0, documentPageCount - 1)
+        : Math.min(activePreviewPageIndex, documentPageCount - 1)
+    )
     const pageSize = pageSizes[pageIndex] ?? DEFAULT_PAGE_SIZE
     const layer = createNormalStampLayer({
       assetId: asset.assetId,
@@ -2273,6 +2279,7 @@ export default function App() {
                 }}
                 onDeleteSelectedLayer={removeSelectedLayer}
                 onDropTool={placeDroppedTool}
+                onActivePageChange={setActivePreviewPageIndex}
                 onPageSizesChange={setPageSizes}
                 onSelectLayer={setSelectedLayerId}
               />

@@ -98,6 +98,7 @@ interface PdfWorkspaceProps {
   onChangeSelectedLayerText?: (text: string) => void
   onDeleteSelectedLayer?: () => void
   onDropTool?: (input: PdfWorkspaceDropInput) => void
+  onActivePageChange?: (pageIndex: number) => void
   onSelectLayer: (id: string) => void
   onPageSizesChange: (pageSizes: PageSizeMillimeters[]) => void
 }
@@ -490,6 +491,7 @@ export function PdfWorkspace({
   onChangeSelectedLayerText,
   onDeleteSelectedLayer,
   onDropTool,
+  onActivePageChange,
   onPageSizesChange,
   onSelectLayer,
 }: PdfWorkspaceProps) {
@@ -553,6 +555,10 @@ export function PdfWorkspace({
     previewZoomPercentRef.current = previewZoomPercent
     if (trackpadZoomTargetRef.current === previewZoomPercent) trackpadZoomTargetRef.current = null
   }, [previewZoomPercent])
+
+  useEffect(() => {
+    onActivePageChange?.(activePageIndex)
+  }, [activePageIndex, onActivePageChange])
 
   useEffect(() => {
     const scrollArea = scrollAreaRef.current
@@ -863,6 +869,29 @@ export function PdfWorkspace({
     scrollArea.scrollTop = Math.max(0, target.offsetTop - 12)
   }
 
+  function updateActivePageFromScroll() {
+    const scrollArea = scrollAreaRef.current
+    const pageElements = overlayRef.current?.querySelectorAll<HTMLElement>('.pdf-page[data-page-index]')
+    if (!scrollArea || !pageElements?.length) return
+
+    const viewport = scrollArea.getBoundingClientRect()
+    let nextPageIndex = activePageIndex
+    let greatestVisibleHeight = 0
+
+    pageElements.forEach((pageElement) => {
+      const pageIndex = pageIndexFromElement(pageElement)
+      if (pageIndex === null) return
+      const page = pageElement.getBoundingClientRect()
+      const visibleHeight = Math.max(0, Math.min(page.bottom, viewport.bottom) - Math.max(page.top, viewport.top))
+      if (visibleHeight > greatestVisibleHeight) {
+        greatestVisibleHeight = visibleHeight
+        nextPageIndex = pageIndex
+      }
+    })
+
+    if (greatestVisibleHeight > 0) setActivePageIndex(nextPageIndex)
+  }
+
   function startResizeThumbnails(event: ReactPointerEvent<HTMLButtonElement>) {
     event.preventDefault()
     event.stopPropagation()
@@ -1048,6 +1077,7 @@ export function PdfWorkspace({
           role="region"
           tabIndex={0}
           title="按住页面拖动平移；触摸板双指捏合缩放"
+          onScroll={updateActivePageFromScroll}
           onPointerDown={startPagePan}
         >
           <div className="pdf-page-stage" ref={stageRef}>

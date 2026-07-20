@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('./components/PdfWorkspace', () => ({
   PdfWorkspace: (props: {
-    layers: Array<{ id: string; rotation: number }>
+    layers: Array<{ id: string; pageIndex: number; rotation: number }>
+    onActivePageChange?: (pageIndex: number) => void
     onPageSizesChange: (pageSizes: Array<{ widthMm: number; heightMm: number }>) => void
     onSelectLayer: (id: string) => void
     pdfUrl: string
@@ -16,6 +17,7 @@ vi.mock('./components/PdfWorkspace', () => ({
     <div aria-label="PDF 用印预览">
       <span aria-label="图层数量">{props.layers.length}</span>
       <span aria-label="图层旋转角度">{props.layers.map((layer) => layer.rotation).join(',')}</span>
+      <span aria-label="图层页码">{props.layers.map((layer) => layer.pageIndex + 1).join(',')}</span>
       {props.pdfUrl ? (
         <button
           type="button"
@@ -27,6 +29,7 @@ vi.mock('./components/PdfWorkspace', () => ({
           报告两页预览
         </button>
       ) : null}
+      {props.pdfUrl ? <button type="button" onClick={() => props.onActivePageChange?.(1)}>预览第 2 页</button> : null}
       {props.layers[0] ? <button type="button" onClick={() => props.onSelectLayer(props.layers[0].id)}>选择第一个图层</button> : null}
       {props.selectedLayer ? (
         <div aria-label="PDF 图层调整">
@@ -677,6 +680,23 @@ describe('Seal workspace', () => {
 
     expect(await screen.findByLabelText('图层数量')).toHaveTextContent('2')
     expect(screen.getByLabelText('选中图层宽度')).toHaveTextContent('40mm')
+  })
+
+  it('adds a clicked normal stamp to the current PDF preview page', async () => {
+    const caseWithPdf = {
+      ...bootstrap.cases[0],
+      pageCount: 2,
+      sourceFileName: '客户年度采购协议.pdf',
+    }
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ ...bootstrap, cases: [caseWithPdf] })))
+    render(<App />)
+
+    await openDraft()
+    fireEvent.click(await screen.findByRole('button', { name: '报告两页预览' }))
+    fireEvent.click(screen.getByRole('button', { name: '预览第 2 页' }))
+    fireEvent.click(screen.getByRole('button', { name: '普通盖章' }))
+
+    expect(screen.getByLabelText('图层页码')).toHaveTextContent('1,2')
   })
 
   it('keeps formal records in the archive and unfinished cases in the draft box', async () => {

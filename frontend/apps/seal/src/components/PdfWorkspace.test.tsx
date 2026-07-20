@@ -109,6 +109,7 @@ function renderWorkspace(
 ) {
   const onChangeLayer = vi.fn()
   const onDropTool = vi.fn()
+  const onActivePageChange = vi.fn()
   const onPageSizesChange = vi.fn()
   const onSelectLayer = vi.fn()
 
@@ -122,6 +123,7 @@ function renderWorkspace(
       selectedLayerWidth={40}
       onChangeLayer={onChangeLayer}
       onDropTool={onDropTool}
+      onActivePageChange={onActivePageChange}
       onPageSizesChange={onPageSizesChange}
       onSelectLayer={onSelectLayer}
       {...overrides}
@@ -139,6 +141,7 @@ function renderWorkspace(
         selectedLayerWidth={40}
         onChangeLayer={onChangeLayer}
         onDropTool={onDropTool}
+        onActivePageChange={onActivePageChange}
         onPageSizesChange={onPageSizesChange}
         onSelectLayer={onSelectLayer}
         {...overrides}
@@ -147,7 +150,7 @@ function renderWorkspace(
     )
   }
 
-  return { container: view.container, onChangeLayer, onDropTool, onPageSizesChange, onSelectLayer, rerenderWorkspace, unmount: view.unmount }
+  return { container: view.container, onActivePageChange, onChangeLayer, onDropTool, onPageSizesChange, onSelectLayer, rerenderWorkspace, unmount: view.unmount }
 }
 
 describe('PdfWorkspace editor interactions', () => {
@@ -641,7 +644,7 @@ describe('PdfWorkspace editor interactions', () => {
   })
 
   it('renders page thumbnails and lets operators jump to another page without changing layout width', async () => {
-    renderWorkspace()
+    const { onActivePageChange } = renderWorkspace()
 
     const firstPage = await screen.findByRole('button', { name: '第 1 页缩略图' })
     const secondPage = await screen.findByRole('button', { name: '第 2 页缩略图' })
@@ -649,6 +652,29 @@ describe('PdfWorkspace editor interactions', () => {
     expect(firstPage).toHaveAttribute('aria-current', 'page')
     fireEvent.click(secondPage)
     expect(secondPage).toHaveAttribute('aria-current', 'page')
+    expect(onActivePageChange).toHaveBeenLastCalledWith(1)
+  })
+
+  it('tracks the most visible PDF page while the operator scrolls the preview', async () => {
+    const { onActivePageChange } = renderWorkspace()
+    const scrollArea = await screen.findByRole('region', { name: 'PDF 页面画布，可拖动平移或使用触摸板缩放' })
+    const firstPage = await screen.findByLabelText('第 1 页')
+    const secondPage = await screen.findByLabelText('第 2 页')
+
+    vi.spyOn(scrollArea, 'getBoundingClientRect').mockReturnValue({
+      bottom: 700, height: 600, left: 0, right: 800, top: 100, width: 800, x: 0, y: 100, toJSON: () => ({}),
+    })
+    vi.spyOn(firstPage, 'getBoundingClientRect').mockReturnValue({
+      bottom: 180, height: 800, left: 100, right: 700, top: -620, width: 600, x: 100, y: -620, toJSON: () => ({}),
+    })
+    vi.spyOn(secondPage, 'getBoundingClientRect').mockReturnValue({
+      bottom: 990, height: 800, left: 100, right: 700, top: 190, width: 600, x: 100, y: 190, toJSON: () => ({}),
+    })
+
+    fireEvent.scroll(scrollArea)
+
+    await waitFor(() => expect(onActivePageChange).toHaveBeenLastCalledWith(1))
+    expect(screen.getByRole('button', { name: '第 2 页缩略图' })).toHaveAttribute('aria-current', 'page')
   })
 
   it('moves an overflowing layer to the geometrically targeted page under the drag pointer', async () => {
