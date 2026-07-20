@@ -450,8 +450,7 @@ function ensureSchema(db: DatabaseSync, initialPasswordForUsername: InitialPassw
       official_name text not null,
       alias_name text not null default '',
       specification text not null default '',
-      unit text not null default '',
-      requires_contract integer not null default 1
+      unit text not null default ''
     );
 
     create table if not exists contracts (
@@ -904,9 +903,9 @@ function seedDefaults(db: DatabaseSync, initialPasswordForUsername: InitialPassw
   const productCount = db.prepare('select count(*) as count from products').get() as { count: number }
   if (Number(productCount.count) === 0) {
     db.prepare(
-      `insert into products(id, official_name, alias_name, specification, unit, requires_contract)
-       values(?, ?, ?, ?, ?, ?)`,
-    ).run('product-sample', '示例产品', '示例产品', '规格待填写', '箱', 1)
+      `insert into products(id, official_name, alias_name, specification, unit)
+       values(?, ?, ?, ?, ?)`,
+    ).run('product-sample', '示例产品', '示例产品', '规格待填写', '箱')
   }
 
   const warehouseCount = db.prepare('select count(*) as count from warehouses').get() as { count: number }
@@ -1105,6 +1104,36 @@ function normalizeRequiresContract(value: unknown, preserveWhenMissing = false):
   }
 
   return value ? 1 : 0
+}
+
+function insertProduct(db: DatabaseSync, id: string, body: CreateRecordInputMap['products']) {
+  db.prepare(
+    `insert into products(id, official_name, alias_name, specification, unit, requires_contract)
+     values(?, ?, ?, ?, ?, ?)`,
+  ).run(
+    id,
+    validateName(body.officialName, '产品正式名称不能为空'),
+    body.aliasName?.trim() ?? '',
+    body.specification?.trim() ?? '',
+    body.unit?.trim() ?? '',
+    normalizeRequiresContract(body.requiresContract),
+  )
+}
+
+function updateProduct(db: DatabaseSync, id: string, body: UpdateRecordInputMap['products']) {
+  db.prepare(
+    `update products
+     set official_name = ?, alias_name = ?, specification = ?, unit = ?,
+         requires_contract = coalesce(?, requires_contract)
+     where id = ?`,
+  ).run(
+    validateName(body.officialName, '产品正式名称不能为空'),
+    body.aliasName?.trim() ?? '',
+    body.specification?.trim() ?? '',
+    body.unit?.trim() ?? '',
+    normalizeRequiresContract(body.requiresContract, true),
+    id,
+  )
 }
 
 function validateUsername(value: string): string {
@@ -2875,17 +2904,7 @@ export function createRepository({
         )
       } else if (resource === 'products') {
         const body = payload as CreateRecordInputMap['products']
-        db.prepare(
-          `insert into products(id, official_name, alias_name, specification, unit, requires_contract)
-           values(?, ?, ?, ?, ?, ?)`,
-        ).run(
-          id,
-          validateName(body.officialName, '产品正式名称不能为空'),
-          body.aliasName?.trim() ?? '',
-          body.specification?.trim() ?? '',
-          body.unit?.trim() ?? '',
-          normalizeRequiresContract(body.requiresContract),
-        )
+        insertProduct(db, id, body)
       } else if (resource === 'contracts') {
         const body = payload as CreateRecordInputMap['contracts']
         const customerId = validateName(body.customerId, '绑定客户不能为空')
@@ -2985,19 +3004,7 @@ export function createRepository({
         )
       } else if (resource === 'products') {
         const body = payload as UpdateRecordInputMap['products']
-        db.prepare(
-          `update products
-           set official_name = ?, alias_name = ?, specification = ?, unit = ?,
-               requires_contract = coalesce(?, requires_contract)
-           where id = ?`,
-        ).run(
-          validateName(body.officialName, '产品正式名称不能为空'),
-          body.aliasName?.trim() ?? '',
-          body.specification?.trim() ?? '',
-          body.unit?.trim() ?? '',
-          normalizeRequiresContract(body.requiresContract, true),
-          id,
-        )
+        updateProduct(db, id, body)
       } else if (resource === 'contracts') {
         const body = payload as UpdateRecordInputMap['contracts']
         const customerId = validateName(body.customerId, '绑定客户不能为空')

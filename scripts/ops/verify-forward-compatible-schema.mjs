@@ -41,6 +41,42 @@ const SQLITE_DATA_MUTATION_ALLOWLIST = Object.freeze([
     }),
   }),
   Object.freeze({
+    database: 'formdesk',
+    relativePath: 'backend/apps/formdesk/server/repository.ts',
+    statement: 'insert into products(id, official_name, alias_name, specification, unit, requires_contract) values(?, ?, ?, ?, ?, ?)',
+    reason: 'Create a FormDesk product with additive contract-requirement metadata',
+    maxReleaseOccurrences: 1,
+    requiredContext: Object.freeze({
+      functionName: 'insertProduct',
+      runArguments: Object.freeze([
+        'id',
+        "validateName(body.officialName, '产品正式名称不能为空')",
+        "body.aliasName?.trim() ?? ''",
+        "body.specification?.trim() ?? ''",
+        "body.unit?.trim() ?? ''",
+        'normalizeRequiresContract(body.requiresContract)',
+      ]),
+    }),
+  }),
+  Object.freeze({
+    database: 'formdesk',
+    relativePath: 'backend/apps/formdesk/server/repository.ts',
+    statement: 'update products set official_name = ?, alias_name = ?, specification = ?, unit = ?, requires_contract = coalesce(?, requires_contract) where id = ?',
+    reason: 'Update a FormDesk product while preserving additive contract-requirement metadata for legacy clients',
+    maxReleaseOccurrences: 1,
+    requiredContext: Object.freeze({
+      functionName: 'updateProduct',
+      runArguments: Object.freeze([
+        "validateName(body.officialName, '产品正式名称不能为空')",
+        "body.aliasName?.trim() ?? ''",
+        "body.specification?.trim() ?? ''",
+        "body.unit?.trim() ?? ''",
+        'normalizeRequiresContract(body.requiresContract, true)',
+        'id',
+      ]),
+    }),
+  }),
+  Object.freeze({
     database: 'seal',
     relativePath: 'backend/apps/seal/server/repository.ts',
     statement: 'insert into seal_asset_versions( id, asset_id, kind, name, folder_id, owner_auth_user_id, image_path, image_hash, image_size_bytes, width_px, height_px, default_rotation, enabled, created_at ) values(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)',

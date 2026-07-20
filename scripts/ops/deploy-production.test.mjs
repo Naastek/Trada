@@ -1214,6 +1214,73 @@ test('forward-only schema gate allows only the exact FormDesk default-admin role
   }
 })
 
+test('forward-only schema gate allows only exact FormDesk product contract metadata writes', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'trada-forward-schema-formdesk-product-allowlist-'))
+  const previous = path.join(root, 'previous')
+  const release = path.join(root, 'release')
+  const insertStatement = `insert into products(id, official_name, alias_name, specification, unit, requires_contract)
+    values(?, ?, ?, ?, ?, ?)`
+  const updateStatement = `update products
+    set official_name = ?, alias_name = ?, specification = ?, unit = ?,
+        requires_contract = coalesce(?, requires_contract)
+    where id = ?`
+  const source = (insertFunctionName = 'insertProduct', updateLastArgument = 'id') => [
+    'db.exec(`create table if not exists users (id text primary key);`)',
+    `function ${insertFunctionName}(db, id, body) {`,
+    `  db.prepare(${JSON.stringify(insertStatement)}).run(`,
+    '    id,',
+    "    validateName(body.officialName, '产品正式名称不能为空'),",
+    "    body.aliasName?.trim() ?? '',",
+    "    body.specification?.trim() ?? '',",
+    "    body.unit?.trim() ?? '',",
+    '    normalizeRequiresContract(body.requiresContract),',
+    '  )',
+    '}',
+    'function updateProduct(db, id, body) {',
+    `  db.prepare(${JSON.stringify(updateStatement)}).run(`,
+    "    validateName(body.officialName, '产品正式名称不能为空'),",
+    "    body.aliasName?.trim() ?? '',",
+    "    body.specification?.trim() ?? '',",
+    "    body.unit?.trim() ?? '',",
+    '    normalizeRequiresContract(body.requiresContract, true),',
+    `    ${updateLastArgument},`,
+    '  )',
+    '}',
+    `export function createRepository() { ${insertFunctionName}(db, id, body); updateProduct(db, id, body) }`,
+    '',
+  ].join('\n')
+  try {
+    await writeSchemaFixture(previous)
+    await writeSchemaFixture(release)
+    const formdeskSource = path.join(release, 'backend/apps/formdesk/server/repository.ts')
+    await writeFile(formdeskSource, source())
+
+    const accepted = spawnSync(process.execPath, [forwardSchemaScript, previous, release], {
+      cwd: process.cwd(),
+      encoding: 'utf8',
+    })
+    assert.equal(accepted.status, 0, accepted.stderr)
+
+    await writeFile(formdeskSource, source('createProduct'))
+    const renamed = spawnSync(process.execPath, [forwardSchemaScript, previous, release], {
+      cwd: process.cwd(),
+      encoding: 'utf8',
+    })
+    assert.notEqual(renamed.status, 0)
+    assert.match(renamed.stderr, /context|mutation|unsafe|forward/i)
+
+    await writeFile(formdeskSource, source('insertProduct', 'body.id'))
+    const changedArguments = spawnSync(process.execPath, [forwardSchemaScript, previous, release], {
+      cwd: process.cwd(),
+      encoding: 'utf8',
+    })
+    assert.notEqual(changedArguments.status, 0)
+    assert.match(changedArguments.stderr, /context|mutation|unsafe|forward/i)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
 test('forward-only schema gate allows only the exact immutable Seal asset-version insert', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'trada-forward-schema-seal-asset-allowlist-'))
   const previous = path.join(root, 'previous')
