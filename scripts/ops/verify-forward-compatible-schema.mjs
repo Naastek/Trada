@@ -207,28 +207,6 @@ const SQLITE_DATA_MUTATION_ALLOWLIST = Object.freeze([
   Object.freeze({
     database: 'formdesk',
     relativePath: 'backend/apps/formdesk/server/repository.ts',
-    statement: 'update signing_presets set kind = ?, name = ?, image_data = ?, user_id = ?, service_company_id = ?, document_sides = ?, default_layers = ?, is_default = ?, updated_at = ? where id = ?',
-    reason: 'Update one validated FormDesk signing preset through the authenticated runtime repository method',
-    maxReleaseOccurrences: 1,
-    requiredContext: Object.freeze({
-      functionName: 'updateSigningPreset',
-      runArguments: Object.freeze([
-        'kind',
-        'name',
-        'imageData',
-        'userId',
-        'serviceCompanyId',
-        'JSON.stringify(documentSides)',
-        'defaultLayers',
-        'input.isDefault ? 1 : 0',
-        'nowIso()',
-        'id',
-      ]),
-    }),
-  }),
-  Object.freeze({
-    database: 'formdesk',
-    relativePath: 'backend/apps/formdesk/server/repository.ts',
     statement: "delete from signing_presets where kind = 'stamp' and service_company_id = ?",
     reason: 'Delete only stamps owned by a FormDesk subject during an explicit runtime subject deletion',
     maxReleaseOccurrences: 1,
@@ -264,6 +242,13 @@ const SQLITE_DATA_MUTATION_ALLOWLIST = Object.freeze([
       ]),
     }),
   }),
+])
+
+const SQLITE_EXISTING_TABLE_UNIQUE_INDEX_ALLOWLIST = new Set([
+  [
+    'formdesk',
+    "create unique index if not exists signing_presets_service_company_stamp_unique on signing_presets(service_company_id) where kind = 'stamp' and service_company_id <> ''",
+  ].join('\n'),
 ])
 
 function normalizeSql(statement) {
@@ -1432,11 +1417,16 @@ function sqliteIndexTable(statement) {
   )
 }
 
-function allowedAdditiveSqlite(statement, newlyCreatedTables) {
+function allowedAdditiveSqlite(database, statement, newlyCreatedTables) {
   if (/^create\s+table\s+if\s+not\s+exists\s+/.test(statement)) return true
   if (/^create\s+unique\s+index\s+if\s+not\s+exists\s+/.test(statement)) {
     const table = sqliteIndexTable(statement)
-    return Boolean(table && newlyCreatedTables.has(table))
+    return Boolean(
+      table && (
+        newlyCreatedTables.has(table) ||
+        SQLITE_EXISTING_TABLE_UNIQUE_INDEX_ALLOWLIST.has([database, statement].join('\n'))
+      )
+    )
   }
   if (/^create\s+index\s+if\s+not\s+exists\s+/.test(statement)) return true
   if (/^alter\s+table\s+\S+\s+add\s+column\s+/.test(statement)) {
@@ -1499,7 +1489,7 @@ function verifySqliteSources(previousRoot, releaseRoot) {
     )
     for (const statement of release) {
       if (previous.has(statement)) continue
-      if (!allowedAdditiveSqlite(statement, newlyCreatedTables)) {
+      if (!allowedAdditiveSqlite(database, statement, newlyCreatedTables)) {
         throw new Error(`Forward-only ${database} schema contains unsafe non-additive DDL: ${statement}`)
       }
       added.push({ database, statement })

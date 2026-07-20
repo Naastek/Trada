@@ -563,6 +563,10 @@ function ensureSchema(db: DatabaseSync, initialPasswordForUsername: InitialPassw
     db.exec("alter table signing_presets add column document_sides text not null default '[\"pickup\",\"delivery\"]'")
   }
 
+  db.exec(
+    "create unique index if not exists signing_presets_service_company_stamp_unique on signing_presets(service_company_id) where kind = 'stamp' and service_company_id <> ''",
+  )
+
   const customerColumns = (
     db.prepare('pragma table_info(customers)').all() as Array<{ name: string }>
   ).map((column) => column.name)
