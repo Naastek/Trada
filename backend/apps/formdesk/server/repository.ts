@@ -398,14 +398,8 @@ function ensureSchema(db: DatabaseSync, initialPasswordForUsername: InitialPassw
     create table if not exists master_data_visibility_configurations (
       resource_type text not null check(resource_type in ('serviceCompanies', 'products')),
       record_id text not null,
+      user_ids text not null,
       primary key (resource_type, record_id)
-    );
-
-    create table if not exists user_master_data_permissions (
-      user_id text not null references users(id) on delete cascade,
-      resource_type text not null check(resource_type in ('serviceCompanies', 'products')),
-      record_id text not null,
-      primary key (user_id, resource_type, record_id)
     );
 
     create table if not exists master_data_visibility_audit_logs (
@@ -664,16 +658,9 @@ function createBootstrapDataFingerprint(db: DatabaseSync): string {
       .all(),
     masterDataVisibilityConfigurations: db
       .prepare(
-        `select resource_type, record_id
+        `select resource_type, record_id, user_ids
          from master_data_visibility_configurations
          order by resource_type asc, record_id asc`,
-      )
-      .all(),
-    userMasterDataPermissions: db
-      .prepare(
-        `select user_id, resource_type, record_id
-         from user_master_data_permissions
-         order by user_id asc, resource_type asc, record_id asc`,
       )
       .all(),
     userPermissionOverrides: db
@@ -2196,6 +2183,12 @@ export function createRepository({
     return resource === 'serviceCompanies' ? 'service_companies' : 'products'
   }
 
+  function deleteMasterDataVisibilityConfiguration(resource: MasterDataVisibilityResource, recordId: string) {
+    db.prepare(
+      'delete from master_data_visibility_configurations where resource_type = ? and record_id = ?',
+    ).run(resource, recordId)
+  }
+
   function masterDataVisibilityRecordIds(resource: MasterDataVisibilityResource): string[] {
     return (db
       .prepare(`select id from ${masterDataVisibilityTable(resource)} order by id asc`)
@@ -2217,13 +2210,20 @@ export function createRepository({
     recordId: string,
     userId: string,
   ): boolean {
-    return Boolean(db
+    const row = db
       .prepare(
-        `select 1
-         from user_master_data_permissions
-         where resource_type = ? and record_id = ? and user_id = ?`,
+        `select user_ids as userIds
+         from master_data_visibility_configurations
+         where resource_type = ? and record_id = ?`,
       )
-      .get(resource, recordId, userId))
+      .get(resource, recordId) as { userIds: string } | undefined
+    if (!row) return false
+    try {
+      const parsed = JSON.parse(row.userIds) as unknown
+      return Array.isArray(parsed) && parsed.includes(userId)
+    } catch {
+      return false
+    }
   }
 
   function legacyMasterDataAccess(
@@ -2294,18 +2294,10 @@ export function createRepository({
     try {
       const oldUserIds = [...(listMasterDataVisibility(resource, eligibleAccounts).assignments[recordId] ?? [])].sort()
       db.prepare(
-        `insert or ignore into master_data_visibility_configurations(resource_type, record_id)
-         values(?, ?)`,
-      ).run(resource, recordId)
-      db.prepare(
-        `delete from user_master_data_permissions
-         where resource_type = ? and record_id = ?`,
-      ).run(resource, recordId)
-      const insertPermission = db.prepare(
-        `insert into user_master_data_permissions(user_id, resource_type, record_id)
-         values(?, ?, ?)`,
-      )
-      normalizedUserIds.forEach((userId) => insertPermission.run(userId, resource, recordId))
+        `insert into master_data_visibility_configurations(resource_type, record_id, user_ids)
+         values(?, ?, ?)
+         on conflict(resource_type, record_id) do update set user_ids = excluded.user_ids`,
+      ).run(resource, recordId, JSON.stringify([...normalizedUserIds].sort()))
       db.prepare(
         `insert into master_data_visibility_audit_logs(
            id, actor_auth_user_id, actor_username, actor_display_name,
@@ -3274,15 +3266,11 @@ export function createRepository({
     deleteRecord(resource, id, user) {
       assertResource(resource)
       assertExistingRecordAccess(resource, id, user)
-      const visibilityResource = resource === 'serviceCompanies' || resource === 'products' ? resource : null
       db.exec('begin immediate')
       let deleted: { changes: number | bigint }
       try {
-        if (visibilityResource) {
-          db.prepare('delete from user_master_data_permissions where resource_type = ? and record_id = ?')
-            .run(visibilityResource, id)
-          db.prepare('delete from master_data_visibility_configurations where resource_type = ? and record_id = ?')
-            .run(visibilityResource, id)
+        if (resource === 'serviceCompanies' || resource === 'products') {
+          deleteMasterDataVisibilityConfiguration(resource, id)
         }
         deleted = db.prepare(`delete from ${tableForResource(resource)} where id = ?`).run(id)
         db.exec('commit')

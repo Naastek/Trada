@@ -77,6 +77,53 @@ const SQLITE_DATA_MUTATION_ALLOWLIST = Object.freeze([
     }),
   }),
   Object.freeze({
+    database: 'formdesk',
+    relativePath: 'backend/apps/formdesk/server/repository.ts',
+    statement: 'insert into master_data_visibility_configurations(resource_type, record_id, user_ids) values(?, ?, ?) on conflict(resource_type, record_id) do update set user_ids = excluded.user_ids',
+    reason: 'Persist an administrator-selected FormDesk subject or product visibility whitelist at runtime',
+    maxReleaseOccurrences: 1,
+    requiredContext: Object.freeze({
+      functionName: 'setMasterDataVisibleUsers',
+      runArguments: Object.freeze([
+        'resource',
+        'recordId',
+        'JSON.stringify([...normalizedUserIds].sort())',
+      ]),
+    }),
+  }),
+  Object.freeze({
+    database: 'formdesk',
+    relativePath: 'backend/apps/formdesk/server/repository.ts',
+    statement: 'insert into master_data_visibility_audit_logs( id, actor_auth_user_id, actor_username, actor_display_name, resource_type, record_id, old_user_ids, new_user_ids, created_at ) values(?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    reason: 'Audit each FormDesk subject or product visibility whitelist replacement in the same runtime transaction',
+    maxReleaseOccurrences: 1,
+    requiredContext: Object.freeze({
+      functionName: 'setMasterDataVisibleUsers',
+      runArguments: Object.freeze([
+        "createId('MDVA')",
+        'normalizedActor.actorAuthUserId',
+        'normalizedActor.actorUsername',
+        'normalizedActor.actorDisplayName',
+        'resource',
+        'recordId',
+        'JSON.stringify(oldUserIds)',
+        'JSON.stringify([...normalizedUserIds].sort())',
+        'nowIso()',
+      ]),
+    }),
+  }),
+  Object.freeze({
+    database: 'formdesk',
+    relativePath: 'backend/apps/formdesk/server/repository.ts',
+    statement: 'delete from master_data_visibility_configurations where resource_type = ? and record_id = ?',
+    reason: 'Remove only the visibility configuration owned by a deleted FormDesk subject or product',
+    maxReleaseOccurrences: 1,
+    requiredContext: Object.freeze({
+      functionName: 'deleteMasterDataVisibilityConfiguration',
+      runArguments: Object.freeze(['resource', 'recordId']),
+    }),
+  }),
+  Object.freeze({
     database: 'seal',
     relativePath: 'backend/apps/seal/server/repository.ts',
     statement: 'insert into seal_asset_versions( id, asset_id, kind, name, folder_id, owner_auth_user_id, image_path, image_hash, image_size_bytes, width_px, height_px, default_rotation, enabled, created_at ) values(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)',
