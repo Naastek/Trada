@@ -514,7 +514,32 @@ export function createBlankDraftValues(
   return syncDraftFromLineItems(applyCustomerServiceCompanyDefaults(values, bootstrap), bootstrap)
 }
 
-export function getDraftExportMissingFields(values: DraftFormValues): string[] {
+export function draftRequiresContract(
+  values: DraftFormValues,
+  products?: ProductRecord[],
+): boolean {
+  if (!products) {
+    return true
+  }
+
+  const selectedProductIds = new Set(
+    [values.productId, ...values.lineItems.map((lineItem) => lineItem.productId)].filter(Boolean),
+  )
+
+  if (selectedProductIds.size === 0) {
+    return true
+  }
+
+  return [...selectedProductIds].some((productId) => {
+    const product = products.find((record) => record.id === productId)
+    return product?.requiresContract !== false
+  })
+}
+
+export function getDraftExportMissingFields(
+  values: DraftFormValues,
+  products?: ProductRecord[],
+): string[] {
   const missing: string[] = []
 
   if (!(values.pickupServiceCompanyId || values.serviceCompanyId).trim()) missing.push('提货抬头')
@@ -525,15 +550,15 @@ export function getDraftExportMissingFields(values: DraftFormValues): string[] {
   if (!values.pickupWarehouseName.trim()) missing.push('提货仓')
   if (!values.receiverWarehouseName.trim()) missing.push('收货仓')
   if (!values.receiverName.trim()) missing.push('接收人')
-  if (!values.upstreamContractNumber.trim()) missing.push('合同编号')
+  if (draftRequiresContract(values, products) && !values.upstreamContractNumber.trim()) missing.push('合同编号')
   if (!values.vehicleNumber.trim()) missing.push('车牌号')
   if (!values.driverName.trim()) missing.push('司机')
 
   return missing
 }
 
-export function getDraftAttentionMissingFields(values: DraftFormValues): string[] {
-  const missing = new Set(getDraftExportMissingFields(values))
+export function getDraftAttentionMissingFields(values: DraftFormValues, products?: ProductRecord[]): string[] {
+  const missing = new Set(getDraftExportMissingFields(values, products))
 
   if (!values.pickupDate.trim()) missing.add('提货日期')
   if (!values.receiverPhone.trim()) missing.add('接收电话')

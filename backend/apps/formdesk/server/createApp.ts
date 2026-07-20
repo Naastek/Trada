@@ -11,6 +11,7 @@ import {
   type VerifyPlatformModuleAccess,
 } from '@trada/shared/moduleAccess'
 import { TRADA_DEPLOY_BASE_PATHS, tradaAuthRecoveryPath, withoutTrailingSlash } from '@trada/shared/runtimeTopology'
+import { draftRequiresContract } from '../shared/draftModel.js'
 import { resolveDocument } from '../shared/documentResolver.js'
 import { applyAutomaticSigningLayers } from '../shared/signingLayers.js'
 import type {
@@ -798,6 +799,14 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
         },
         signingPresets: repository.listSigningPresets(dataAccessUser),
       }
+
+      if (
+        draftRequiresContract(payload.draft, bootstrap.masterData.products) &&
+        !payload.draft.upstreamContractNumber?.trim()
+      ) {
+        throw new HttpError(400, '该产品制单时必须填写合同编号')
+      }
+
       const resolved = resolveDocument(
         bootstrap,
         payload.draft,

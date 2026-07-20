@@ -1,5 +1,6 @@
 import { getProductFormalName } from './productDisplay.js'
 import { DOCUMENT_DETAIL_LINE_COUNT } from './documentLines.js'
+import { draftRequiresContract } from './draftModel.js'
 import type {
   BootstrapPayload,
   DraftFormValues,
@@ -310,6 +311,7 @@ export function resolveDocument(
       pickupWarehouseName: slash(draft.pickupWarehouseName),
       pickupNotes: pickupPrimary.pickupNotes,
       contractNumber: slash(draft.upstreamContractNumber),
+      contractRequired: draftRequiresContract(draft, bootstrap.masterData.products),
       fillDate: slashDate(draft.fillDate),
       operatorName: slash(bootstrap.documentDefaults.operatorName),
       operatorPhone: slash(bootstrap.documentDefaults.operatorPhone),

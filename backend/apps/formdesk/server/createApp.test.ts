@@ -933,6 +933,38 @@ describe('createApp', () => {
     expect(repairFlag).toEqual({ value: JSON.stringify(['contract-legacy-orphan']) })
   })
 
+  it('migrates existing products to require contracts by default', () => {
+    const sqlitePath = join(tempDir, 'legacy-products.sqlite')
+    repository.close()
+
+    const db = new DatabaseSync(sqlitePath)
+    db.exec(`
+      create table products (
+        id text primary key,
+        official_name text not null,
+        alias_name text not null default '',
+        specification text not null default '',
+        unit text not null default ''
+      );
+    `)
+    db.prepare(
+      `insert into products(id, official_name, alias_name, specification, unit)
+       values(?, ?, ?, ?, ?)`,
+    ).run('product-legacy', '历史产品', '历史别称', '10kg/箱', '箱')
+    db.close()
+
+    repository = createTestRepository(sqlitePath)
+
+    expect(repository.listMasterData().products).toContainEqual({
+      id: 'product-legacy',
+      officialName: '历史产品',
+      aliasName: '历史别称',
+      specification: '10kg/箱',
+      unit: '箱',
+      requiresContract: true,
+    })
+  })
+
   it('preserves a seeded customer whose maintained full name equals its short name', () => {
     const sqlitePath = join(tempDir, 'test.sqlite')
     repository.close()
@@ -1646,6 +1678,49 @@ describe('createApp', () => {
       .expect(403)
   })
 
+  it('creates and updates whether a product requires a contract', async () => {
+    const app = createApp(repository, { sessionCookieName: 'test_session' })
+    const admin = request.agent(app)
+    await admin.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) })
+
+    const created = await admin.post('/api/master-data/products').send({
+      officialName: '按次采购产品',
+      aliasName: '临采产品',
+      specification: '5kg/箱',
+      unit: '箱',
+      requiresContract: false,
+    }).expect(201)
+
+    expect(created.body).toMatchObject({ officialName: '按次采购产品', requiresContract: false })
+
+    const legacyUpdated = await admin.put(`/api/master-data/products/${created.body.id}`).send({
+      officialName: '按次采购产品',
+      aliasName: '临采产品',
+      specification: '6kg/箱',
+      unit: '箱',
+    }).expect(200)
+
+    expect(legacyUpdated.body).toMatchObject({ specification: '6kg/箱', requiresContract: false })
+
+    await admin.put(`/api/master-data/products/${created.body.id}`).send({
+      officialName: '按次采购产品',
+      aliasName: '临采产品',
+      specification: '5kg/箱',
+      unit: '箱',
+      requiresContract: 'no',
+    }).expect(400, { message: '产品合同要求必须为布尔值' })
+
+    const updated = await admin.put(`/api/master-data/products/${created.body.id}`).send({
+      officialName: '按次采购产品',
+      aliasName: '临采产品',
+      specification: '5kg/箱',
+      unit: '箱',
+      requiresContract: true,
+    }).expect(200)
+
+    expect(updated.body).toMatchObject({ officialName: '按次采购产品', requiresContract: true })
+  })
+
   it('stores contract added dates and returns newest contracts first', async () => {
     const app = createApp(repository, { sessionCookieName: 'test_session' })
     const admin = request.agent(app)
@@ -2029,6 +2104,68 @@ describe('createApp', () => {
 
     const history = await agent.get('/api/documents')
     expect(history.status).toBe(404)
+  })
+
+  it('enforces product contract requirements on the PDF export API', async () => {
+    const renderPdf = vi.fn(async () => Buffer.from('%PDF-1.4 fake'))
+    const app = createApp(repository, { renderPdf, sessionCookieName: 'test_session' })
+    const agent = request.agent(app)
+    await agent.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) })
+    const noContractProduct = repository.createRecord('products', {
+      officialName: '按次采购产品',
+      aliasName: '临采产品',
+      specification: '5kg/箱',
+      unit: '箱',
+      requiresContract: false,
+    })
+
+    await agent.post('/api/document-export/pdf/pickup').send({
+      draft: buildExportDraft({ upstreamContractNumber: '' }),
+    }).expect(400, { message: '该产品制单时必须填写合同编号' })
+
+    const noContractResponse = await agent.post('/api/document-export/pdf/pickup').send({
+      draft: buildExportDraft({
+        productId: noContractProduct.id,
+        upstreamContractNumber: '',
+      }),
+    }).expect(200)
+
+    expect(noContractResponse.headers['content-type']).toBe('application/pdf')
+    expect(renderPdf).toHaveBeenCalledWith(
+      expect.objectContaining({
+        pickupDocument: expect.objectContaining({ contractNumber: '/', contractRequired: false }),
+      }),
+      'pickup',
+    )
+
+    const noContractLineItem: DraftFormValues['lineItems'][number] = {
+      productId: noContractProduct.id,
+      vehicleNumber: '沪A12345',
+      vehicleType: '冷藏车',
+      driverName: '李强',
+      driverPhone: '13700000000',
+      driverIdCard: '310101199001011234',
+      pickupTonnage: '15吨',
+      deliveryTonnage: '15吨',
+      pickupQuantity: '900',
+      deliveryQuantity: '900',
+      shipmentQuantity: '900',
+      sealNumber: '1个',
+      pickupNotes: '',
+    }
+
+    await agent.post('/api/document-export/pdf/pickup').send({
+      draft: buildExportDraft({
+        productId: noContractProduct.id,
+        upstreamContractNumber: '',
+        lineItems: [
+          noContractLineItem,
+          { ...noContractLineItem, productId: 'product-sample' },
+        ],
+      }),
+    }).expect(400, { message: '该产品制单时必须填写合同编号' })
+
+    expect(renderPdf).toHaveBeenCalledTimes(1)
   })
 
   it('names pickup PDF exports with document type, service company short name, origin, and pickup date', async () => {

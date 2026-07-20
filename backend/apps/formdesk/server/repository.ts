@@ -450,7 +450,8 @@ function ensureSchema(db: DatabaseSync, initialPasswordForUsername: InitialPassw
       official_name text not null,
       alias_name text not null default '',
       specification text not null default '',
-      unit text not null default ''
+      unit text not null default '',
+      requires_contract integer not null default 1
     );
 
     create table if not exists contracts (
@@ -547,6 +548,14 @@ function ensureSchema(db: DatabaseSync, initialPasswordForUsername: InitialPassw
 
   if (!customerColumns.includes('created_by_user_id')) {
     db.exec("alter table customers add column created_by_user_id text not null default ''")
+  }
+
+  const productColumns = (
+    db.prepare('pragma table_info(products)').all() as Array<{ name: string }>
+  ).map((column) => column.name)
+
+  if (!productColumns.includes('requires_contract')) {
+    db.exec('alter table products add column requires_contract integer not null default 1')
   }
 
   migrateCustomerNameUniqueness(db)
@@ -654,7 +663,7 @@ function createBootstrapDataFingerprint(db: DatabaseSync): string {
       .all(),
     products: db
       .prepare(
-        `select id, official_name, alias_name, specification, unit
+        `select id, official_name, alias_name, specification, unit, requires_contract
          from products
          order by id asc`,
       )
@@ -895,9 +904,9 @@ function seedDefaults(db: DatabaseSync, initialPasswordForUsername: InitialPassw
   const productCount = db.prepare('select count(*) as count from products').get() as { count: number }
   if (Number(productCount.count) === 0) {
     db.prepare(
-      `insert into products(id, official_name, alias_name, specification, unit)
-       values(?, ?, ?, ?, ?)`,
-    ).run('product-sample', '示例产品', '示例产品', '规格待填写', '箱')
+      `insert into products(id, official_name, alias_name, specification, unit, requires_contract)
+       values(?, ?, ?, ?, ?, ?)`,
+    ).run('product-sample', '示例产品', '示例产品', '规格待填写', '箱', 1)
   }
 
   const warehouseCount = db.prepare('select count(*) as count from warehouses').get() as { count: number }
@@ -1084,6 +1093,18 @@ function validateName(value: string, message: string): string {
   }
 
   return normalized
+}
+
+function normalizeRequiresContract(value: unknown, preserveWhenMissing = false): number | null {
+  if (value === undefined) {
+    return preserveWhenMissing ? null : 1
+  }
+
+  if (typeof value !== 'boolean') {
+    throw new HttpError(400, '产品合同要求必须为布尔值')
+  }
+
+  return value ? 1 : 0
 }
 
 function validateUsername(value: string): string {
@@ -2082,18 +2103,24 @@ export function createRepository({
   }
 
   function listProducts(): ProductRecord[] {
-    return db
+    const rows = db
       .prepare(
         `select
            id,
            official_name as officialName,
            alias_name as aliasName,
            specification,
-           unit
+           unit,
+           requires_contract as requiresContract
          from products
          order by official_name asc, alias_name asc`,
       )
-      .all() as unknown as ProductRecord[]
+      .all() as Array<Omit<ProductRecord, 'requiresContract'> & { requiresContract: number }>
+
+    return rows.map((row) => ({
+      ...row,
+      requiresContract: Boolean(row.requiresContract),
+    }))
   }
 
   function listContracts(): ContractRecord[] {
@@ -2849,14 +2876,15 @@ export function createRepository({
       } else if (resource === 'products') {
         const body = payload as CreateRecordInputMap['products']
         db.prepare(
-          `insert into products(id, official_name, alias_name, specification, unit)
-           values(?, ?, ?, ?, ?)`,
+          `insert into products(id, official_name, alias_name, specification, unit, requires_contract)
+           values(?, ?, ?, ?, ?, ?)`,
         ).run(
           id,
           validateName(body.officialName, '产品正式名称不能为空'),
           body.aliasName?.trim() ?? '',
           body.specification?.trim() ?? '',
           body.unit?.trim() ?? '',
+          normalizeRequiresContract(body.requiresContract),
         )
       } else if (resource === 'contracts') {
         const body = payload as CreateRecordInputMap['contracts']
@@ -2959,13 +2987,15 @@ export function createRepository({
         const body = payload as UpdateRecordInputMap['products']
         db.prepare(
           `update products
-           set official_name = ?, alias_name = ?, specification = ?, unit = ?
+           set official_name = ?, alias_name = ?, specification = ?, unit = ?,
+               requires_contract = coalesce(?, requires_contract)
            where id = ?`,
         ).run(
           validateName(body.officialName, '产品正式名称不能为空'),
           body.aliasName?.trim() ?? '',
           body.specification?.trim() ?? '',
           body.unit?.trim() ?? '',
+          normalizeRequiresContract(body.requiresContract, true),
           id,
         )
       } else if (resource === 'contracts') {

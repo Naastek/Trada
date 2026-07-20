@@ -53,6 +53,7 @@ function createBootstrapForUser(username: string, name: string): BootstrapPayloa
           aliasName: '起酥油',
           specification: '16kg/箱',
           unit: '箱',
+          requiresContract: true,
         },
       ],
       contracts: [],
@@ -128,6 +129,32 @@ describe('getDraftExportMissingFields', () => {
 
     expect(getDraftExportMissingFields(draft)).toContain('合同编号')
     expect(getDraftExportMissingFields(draft)).not.toContain('客户收货时间')
+  })
+
+  it('allows blank contracts only when every selected product is configured as no-contract', () => {
+    const bootstrap = createBootstrapForUser('jessie', 'Jessie')
+    bootstrap.masterData.products[0].requiresContract = false
+    const noContractDraft = createQuantityDraft({ upstreamContractNumber: '' })
+
+    expect(getDraftExportMissingFields(noContractDraft, bootstrap.masterData.products)).not.toContain('合同编号')
+
+    bootstrap.masterData.products.push({
+      id: 'product-contract',
+      officialName: '合同采购产品',
+      aliasName: '',
+      specification: '10kg/箱',
+      unit: '箱',
+      requiresContract: true,
+    })
+    const mixedDraft = {
+      ...noContractDraft,
+      lineItems: [
+        ...noContractDraft.lineItems,
+        { ...createEmptyLineItem(), productId: 'product-contract' },
+      ],
+    }
+
+    expect(getDraftExportMissingFields(mixedDraft, bootstrap.masterData.products)).toContain('合同编号')
   })
 })
 

@@ -28,6 +28,7 @@ const bootstrap: BootstrapPayload = {
         aliasName: '起酥油',
         specification: '16kg/箱',
         unit: '箱',
+        requiresContract: true,
       },
       {
         id: 'product-cheese',
@@ -35,6 +36,7 @@ const bootstrap: BootstrapPayload = {
         aliasName: '奶油芝士',
         specification: '12kg/箱',
         unit: '箱',
+        requiresContract: true,
       },
     ],
     contracts: [

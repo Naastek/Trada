@@ -41,6 +41,7 @@ import {
   createBlankDraftValues,
   createEmptyLineItem,
   DEFAULT_ARRIVAL_OFFSET_DAYS,
+  draftRequiresContract,
   getDraftAttentionMissingFields,
   getDraftExportMissingFields,
   findReceiverWarehouseMatch,
@@ -140,6 +141,7 @@ type DataTableColumnKind =
   | 'alias'
   | 'spec'
   | 'unit'
+  | 'requirement'
   | 'contract-number'
   | 'contract-type'
   | 'date'
@@ -644,6 +646,7 @@ function createBlankSigningPreviewDraft(signatureLayers: SignatureLayerState): R
       pickupWarehouseName: BLANK_PREVIEW_VALUE,
       pickupNotes: BLANK_PREVIEW_VALUE,
       contractNumber: BLANK_PREVIEW_VALUE,
+      contractRequired: true,
       fillDate: BLANK_PREVIEW_VALUE,
       operatorName: BLANK_PREVIEW_VALUE,
       operatorPhone: BLANK_PREVIEW_VALUE,
@@ -748,6 +751,7 @@ const settingsTableColumns: Record<MasterDataSettingsPanel, DataTableColumn[]> =
     { label: '内部别称', kind: 'alias' },
     { label: '规格', kind: 'spec' },
     { label: '单位', kind: 'unit', nowrap: true },
+    { label: '是否有合同', kind: 'requirement', nowrap: true },
     { label: '操作', kind: 'actions', nowrap: true },
   ],
   contracts: [
@@ -1093,8 +1097,9 @@ function DraftWorkbench({
   const [arrivalOffsetInput, setArrivalOffsetInput] = useState(String(DEFAULT_ARRIVAL_OFFSET_DAYS))
   const isReadOnly = false
   const arrivalOffsetDays = readArrivalOffsetDays(draft.pickupDate, draft.arrivalDate)
-  const missingFields = getDraftExportMissingFields(draft)
-  const attentionMissingFields = getDraftAttentionMissingFields(draft)
+  const contractRequired = draftRequiresContract(draft, bootstrap.masterData.products)
+  const missingFields = getDraftExportMissingFields(draft, bootstrap.masterData.products)
+  const attentionMissingFields = getDraftAttentionMissingFields(draft, bootstrap.masterData.products)
   const canExport = !isReadOnly &&
     canAccessFormDeskPermission(bootstrap.currentUser, 'formdesk.document.exportPdf') &&
     missingFields.length === 0
@@ -2150,7 +2155,7 @@ function DraftWorkbench({
                 <SelectField disabled={isReadOnly} label="上游公司" value={upstreamCompanySelectValue} onChange={applyUpstreamCompany} highlight={hasMissingField('上游公司')}>
                   {renderUpstreamCompanyOptions()}
                 </SelectField>
-                <SelectField disabled={isReadOnly} label="合同编号" value={draft.upstreamContractNumber} onChange={(value) => updateDraft('upstreamContractNumber', value)} highlight={hasMissingField('合同编号')}>
+                <SelectField disabled={isReadOnly} label={contractRequired ? '合同编号' : '合同编号（选填）'} value={draft.upstreamContractNumber} onChange={(value) => updateDraft('upstreamContractNumber', value)} highlight={hasMissingField('合同编号')}>
                   {renderContractOptions(upstreamContracts, draft.upstreamContractNumber)}
                 </SelectField>
                 <TextField label="提货仓" value={draft.pickupWarehouseName} onChange={(value) => updateDraft('pickupWarehouseName', value)} highlight={hasMissingField('提货仓')} readOnly={isReadOnly} />
@@ -2418,6 +2423,7 @@ function SettingsWorkspace({
     aliasName: '',
     specification: '',
     unit: '',
+    requiresContract: true,
   })
   const [contractForm, setContractForm] = useState<CreateRecordInputMap['contracts']>({
     customerId: bootstrap.masterData.customers[0]?.id ?? '',
@@ -2472,7 +2478,7 @@ function SettingsWorkspace({
     setCustomerForm({ name: '', shortName: '', pickupServiceCompanyId: '', deliveryServiceCompanyId: '' })
     setUpstreamCompanyForm({ name: '', shortName: '' })
     setServiceForm({ name: '', shortName: '' })
-    setProductForm({ officialName: '', aliasName: '', specification: '', unit: '' })
+    setProductForm({ officialName: '', aliasName: '', specification: '', unit: '', requiresContract: true })
     setContractForm({
       customerId: bootstrap.masterData.customers[0]?.id ?? '',
       contractNumber: '',
@@ -2584,6 +2590,7 @@ function SettingsWorkspace({
         aliasName: body.aliasName,
         specification: body.specification,
         unit: body.unit,
+        requiresContract: body.requiresContract,
       })
     } else if (resource === 'contracts') {
       const body = record as BootstrapPayload['masterData']['contracts'][number]
@@ -2738,6 +2745,14 @@ function SettingsWorkspace({
           <TextField label="内部别称" value={productForm.aliasName} onChange={(value) => setProductForm((current) => ({ ...current, aliasName: value }))} />
           <TextField label="规格" value={productForm.specification} onChange={(value) => setProductForm((current) => ({ ...current, specification: value }))} />
           <TextField label="单位" value={productForm.unit} onChange={(value) => setProductForm((current) => ({ ...current, unit: value }))} />
+          <label className="checkbox-field">
+            <input
+              checked={productForm.requiresContract}
+              type="checkbox"
+              onChange={(event) => setProductForm((current) => ({ ...current, requiresContract: event.target.checked }))}
+            />
+            <span>该产品有合同，制单时必须填写</span>
+          </label>
         </div>
       )
     }
@@ -3254,6 +3269,7 @@ function SettingsWorkspace({
               <td className={tableCellClassName(columns[1])} data-label="内部别称">{record.aliasName || '/'}</td>
               <td className={tableCellClassName(columns[2])} data-label="规格">{record.specification || '/'}</td>
               <td className={tableCellClassName(columns[3])} data-label="单位">{record.unit || '/'}</td>
+              <td className={tableCellClassName(columns[4])} data-label="是否有合同">{record.requiresContract ? '有合同' : '无合同'}</td>
               {renderRecordActions('products', record, label)}
             </tr>
             {renderInlineEditRow('products', record.id, label)}

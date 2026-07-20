@@ -165,6 +165,7 @@ export const multiVehicleAcceptanceBootstrap: BootstrapPayload = {
       aliasName: '验收起酥油-16kg',
       specification: '16kg/箱',
       unit: '箱',
+      requiresContract: true,
     }],
     contracts: [{
       id: 'acceptance-contract',

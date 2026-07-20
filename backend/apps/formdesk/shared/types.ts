@@ -73,6 +73,7 @@ export interface ProductRecord {
   aliasName: string
   specification: string
   unit: string
+  requiresContract: boolean
 }
 
 export type ContractType = 'upstream' | 'downstream' | 'general'
@@ -287,6 +288,7 @@ export interface ResolvedPickupDocument {
   pickupWarehouseName: string
   pickupNotes: string
   contractNumber: string
+  contractRequired: boolean
   fillDate: string
   operatorName: string
   operatorPhone: string

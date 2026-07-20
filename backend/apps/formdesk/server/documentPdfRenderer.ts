@@ -250,7 +250,7 @@ function buildPickupHtml(resolved: ResolvedDocumentDraft): string {
 
       <section class="pickup-sheet__meta-bar">
         <div class="pickup-sheet__meta-item pickup-sheet__meta-item--contract">
-          <span>关联上游采购合同编号（必填）：</span>
+          <span>关联上游采购合同编号（${draft.contractRequired ? '必填' : '选填'}）：</span>
           <strong>${escapeHtml(slash(draft.contractNumber))}</strong>
         </div>
         <div class="pickup-sheet__meta-item">

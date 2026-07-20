@@ -38,6 +38,7 @@ const bootstrap: BootstrapPayload = {
         aliasName: '维益起酥油-16kg',
         specification: '16kg/箱',
         unit: '箱',
+        requiresContract: true,
       },
     ],
     contracts: [],

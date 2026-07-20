@@ -832,7 +832,7 @@ function PickupSheet({
 
       <section className="pickup-sheet__meta-bar">
         <div className="pickup-sheet__meta-item pickup-sheet__meta-item--contract">
-          <span>关联上游采购合同编号（必填）：</span>
+          <span>关联上游采购合同编号（{draft.contractRequired ? '必填' : '选填'}）：</span>
           <EditablePreviewValue
             displayValue={slash(draft.contractNumber)}
             editableField={editableField}

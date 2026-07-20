@@ -27,6 +27,7 @@ const bootstrap: BootstrapPayload = {
         aliasName: '维益起酥油-16kg',
         specification: '16kg/箱',
         unit: '箱',
+        requiresContract: true,
       },
     ],
     contracts: [],
@@ -154,6 +155,26 @@ describe('buildDocumentHtml', () => {
     expect(html).toContain('pickup-sheet__instructions')
     expect(html).toContain('请填写您的联系方式')
     expect(html).toContain('委托方盖章')
+  })
+
+  it('labels the pickup contract as optional for no-contract products', () => {
+    const noContractBootstrap: BootstrapPayload = {
+      ...bootstrap,
+      masterData: {
+        ...bootstrap.masterData,
+        products: bootstrap.masterData.products.map((product) => ({
+          ...product,
+          requiresContract: false,
+        })),
+      },
+    }
+    const html = buildDocumentHtml(
+      resolveDocument(noContractBootstrap, { ...draft, upstreamContractNumber: '' }),
+      'pickup',
+    )
+
+    expect(html).toContain('关联上游采购合同编号（选填）')
+    expect(html).not.toContain('关联上游采购合同编号（必填）')
   })
 
   it('prints the formal sheet at full A4 landscape size without an outer sheet border', () => {

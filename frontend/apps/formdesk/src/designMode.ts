@@ -52,6 +52,7 @@ const designBootstrap: BootstrapPayload = {
         aliasName: '设计鸡排',
         specification: '10kg/箱',
         unit: '箱',
+        requiresContract: true,
       },
     ],
     contracts: [

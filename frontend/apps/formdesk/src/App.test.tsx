@@ -45,6 +45,7 @@ const bootstrap: BootstrapPayload = {
         aliasName: '起酥油',
         specification: '16kg/箱',
         unit: '箱',
+        requiresContract: true,
       },
     ],
     contracts: [
@@ -1779,6 +1780,28 @@ describe('App', () => {
     expect(container.querySelector('.settings-form-panel')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '删除上游公司 星双耀食品供应链有限公司' })).toBeInTheDocument()
 
+    await userEvent.click(screen.getByRole('button', { name: '产品' }))
+
+    expect(screen.getByRole('heading', { name: '产品' })).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: '是否有合同' })).toBeInTheDocument()
+    expect(screen.getByText('有合同')).toBeInTheDocument()
+    expect(screen.getByLabelText('该产品有合同，制单时必须填写')).toBeChecked()
+
+    await userEvent.click(screen.getByRole('button', { name: '编辑产品 起酥油（维艺起酥油）' }))
+    const productEditor = screen.getByRole('region', { name: '编辑产品 起酥油（维艺起酥油）' })
+    const requiresContractCheckbox = within(productEditor).getByLabelText('该产品有合同，制单时必须填写')
+    await userEvent.click(requiresContractCheckbox)
+    await userEvent.click(within(productEditor).getByRole('button', { name: '保存修改' }))
+
+    await waitFor(() => expect(screen.getByText('无合同')).toBeInTheDocument())
+    expect(fetch).toHaveBeenCalledWith(
+      '/trada/formdesk/api/master-data/products/product-butter',
+      expect.objectContaining({
+        method: 'PUT',
+        body: expect.stringContaining('"requiresContract":false'),
+      }),
+    )
+
     await userEvent.click(screen.getByRole('button', { name: '合同' }))
 
     expect(screen.getByRole('heading', { name: '合同' })).toBeInTheDocument()
@@ -2636,6 +2659,44 @@ describe('App', () => {
 
     await userEvent.click(within(dialog).getByRole('button', { name: '知道了' }))
     expect(screen.queryByRole('dialog', { name: '未识别信息' })).not.toBeInTheDocument()
+  })
+
+  it('allows export without a contract for products configured as no-contract', async () => {
+    const noContractBootstrap: BootstrapPayload = {
+      ...bootstrap,
+      masterData: {
+        ...bootstrap.masterData,
+        products: bootstrap.masterData.products.map((product) => ({
+          ...product,
+          requiresContract: false,
+        })),
+      },
+    }
+    vi.mocked(fetch).mockImplementationOnce(async () => (
+      new Response(JSON.stringify(noContractBootstrap), { status: 200 })
+    ))
+
+    render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+    await userEvent.selectOptions(screen.getByLabelText('产品'), 'product-butter')
+    await userEvent.type(
+      screen.getByLabelText('原文识别'),
+      `客户：塔斯汀
+日期：4月2日
+起止地：青岛-徐州
+车号：鲁BH3059
+车型：12.5米箱车
+装运数量：1875件
+司机姓名：李德彬
+电话：15376122555
+身份证：372926198610073915
+铅封号：(1个)`,
+    )
+    await userEvent.click(screen.getByRole('button', { name: '识别填入' }))
+
+    expect(screen.getByLabelText('合同编号（选填）')).toHaveValue('')
+    expect(screen.getByText('关联上游采购合同编号（选填）：')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '制单导出' })).toBeEnabled()
   })
 
   it('clears draft fields and raw input after a successful document export', async () => {
