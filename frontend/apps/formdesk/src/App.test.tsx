@@ -2217,7 +2217,7 @@ describe('App', () => {
     await userEvent.click(screen.getByRole('button', { name: '主体' }))
     await userEvent.click(await screen.findByRole('button', { name: '放弃并继续' }))
 
-    expect(await screen.findByRole('button', { name: '用章图片上传区' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: '用章图片上传区' })).toHaveTextContent('选择、拖拽或粘贴图片')
     expect(screen.queryByRole('checkbox', { name: '提货单默认用章' })).not.toBeInTheDocument()
     expect(screen.queryByRole('checkbox', { name: '送货单默认用章' })).not.toBeInTheDocument()
 

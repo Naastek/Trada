@@ -199,66 +199,6 @@ button {
   resize: vertical;
 }
 
-.image-upload-field {
-  align-content: start;
-}
-
-.image-upload-dropzone {
-  min-height: 82px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  padding: 12px;
-  border: 1px dashed color-mix(in srgb, var(--color-brand) 36%, var(--color-border-medium));
-  border-radius: 6px;
-  background: var(--color-surface-subtle);
-  color: var(--color-text-secondary);
-  cursor: pointer;
-  outline: none;
-  transition: border-color 120ms ease, box-shadow 120ms ease, background 120ms ease;
-}
-
-.image-upload-dropzone:hover,
-.image-upload-dropzone:focus-visible,
-.image-upload-dropzone--dragging {
-  border-color: var(--color-brand);
-  background: var(--color-brand-soft);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-brand) 10%, transparent);
-}
-
-.image-upload-dropzone > div {
-  min-width: 0;
-  display: grid;
-  gap: 4px;
-}
-
-.image-upload-dropzone strong {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--color-text);
-  font-size: 13px;
-}
-
-.image-upload-dropzone small {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--color-text-muted);
-  font-size: 12px;
-}
-
-.image-upload-input {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
 .field input:focus,
 .field select:focus,
 .field textarea:focus,

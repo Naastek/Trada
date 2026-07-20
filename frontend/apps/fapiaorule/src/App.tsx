@@ -255,7 +255,7 @@ export default function App() {
   }
 
   if (needsLogin) return <PassAuthRedirectScreen eyebrow="发票" module="fapiaorule" />
-  if (loading) return <main className="loading-screen"><LoadingState message="Fapiao 正在加载..." /></main>
+  if (loading) return <main className="loading-screen"><LoadingState message="Fapiao 正在加载" /></main>
   if (!state) return <main className="loading-screen"><ErrorState message={error || 'Fapiao 加载失败'} action={<Button onClick={() => void loadBootstrap()}>重试</Button>} /></main>
   return <AppShell
     collapsed={sidebarCollapsed} onToggleCollapsed={() => setSidebarCollapsed((value) => !value)} brand={{ title: 'Fapiao', subtitle: '发票' }} appSwitchOptions={APP_SWITCH_OPTIONS}
@@ -275,19 +275,19 @@ export default function App() {
       {view === 'workbench' ? <Workbench activeBatchId={activeBatchId} categories={categories.map((category) => category.name)} currentUserName={currentUserName} onActiveBatchChange={selectActiveBatch} onDirtyChange={updateWorkbenchDraftDirty} onRefresh={loadState} /> : null}
       {view === 'rules' && isPlatformAdmin ? <RuleWorkspace categories={categories} discardRequest={ruleDiscardRequest} focusRequest={ruleFocus} itemTypes={state.item_types} onDeleteCategory={(category) => void afterRuleDraftDiscard(() => void removeCategory(category))} onDirtyChange={updateRuleDraftDirty} onEditCategory={(category) => void afterRuleDraftDiscard(() => openEditor(category))} onRefresh={loadState} /> : null}
       {view === 'test' && isPlatformAdmin ? <RuleTestWorkspace error={testError} file={testFile} response={testResponse} state={state} testing={testingRules} onEditRule={openRuleCategory} onFileSelect={(file) => { setTestFile(file); setTestResponse(null); setTestError('') }} onRun={() => void runTest()} /> : null}
-      {view === 'audit' && isPlatformAdmin ? <Panel title="变更记录" hint="最多显示最近 200 条">{auditLoading ? <LoadingState message="变更记录正在加载..." /> : auditError ? <ErrorState message={auditError} action={<Button onClick={() => void loadAudit()}>重试</Button>} /> : <AuditLog entries={audit} onOpenCategory={openRuleCategory} />}</Panel> : null}
+      {view === 'audit' && isPlatformAdmin ? <Panel title="变更记录" hint="最多显示最近 200 条">{auditLoading ? <LoadingState message="正在加载变更记录" /> : auditError ? <ErrorState message={auditError} action={<Button onClick={() => void loadAudit()}>重试</Button>} /> : <AuditLog entries={audit} onOpenCategory={openRuleCategory} />}</Panel> : null}
       {view === 'pdf-export-settings' && isPlatformAdmin ? <PdfExportSettingsPage onDirtyChange={updatePdfSettingsDraftDirty} /> : null}
     </Page>
     <Modal className="rule-transfer-modal" open={ruleTransferOpen} title="规则备份与导入" onClose={() => { setRuleTransferOpen(false); setImportFile(null) }}>
       <div className="rule-transfer-sections">
         <section>
           <div><strong>自动备份</strong><span>每次规则保存、移动或删除后都会生成服务器备份；导入前会先备份当前规则，可随时下载恢复。</span></div>
-          {ruleBackupsLoading ? <LoadingState message="自动备份正在加载..." /> : ruleBackupsError ? <ErrorState message={ruleBackupsError} action={<Button onClick={() => void openRuleTransfer()}>重试</Button>} /> : ruleBackups.length ? <div className="rule-backup-list">{ruleBackups.map((backup) => <div key={backup.id}><span><strong>{backup.reason}</strong><small>{new Date(backup.createdAt).toLocaleString('zh-CN')} · {backup.actorDisplayName}</small></span><Button icon={<Download size={14} />} onClick={() => void exportRuleBackup(backup)}>下载</Button></div>)}</div> : <EmptyState message="首次修改规则后会在这里生成自动备份。" />}
+          {ruleBackupsLoading ? <LoadingState message="正在加载自动备份" /> : ruleBackupsError ? <ErrorState message={ruleBackupsError} action={<Button onClick={() => void openRuleTransfer()}>重试</Button>} /> : ruleBackups.length ? <div className="rule-backup-list">{ruleBackups.map((backup) => <div key={backup.id}><span><strong>{backup.reason}</strong><small>{new Date(backup.createdAt).toLocaleString('zh-CN')} · {backup.actorDisplayName}</small></span><Button icon={<Download size={14} />} onClick={() => void exportRuleBackup(backup)}>下载</Button></div>)}</div> : <EmptyState message="首次修改规则后会在这里生成自动备份。" />}
           <div className="rule-transfer-actions"><Button icon={<Download size={15} />} onClick={() => void exportCurrentRules()}>下载当前规则</Button></div>
         </section>
         <section>
           <div><strong>从备份导入</strong><span>导入会替换当前保存的规则调整；替换前会自动备份当前规则。</span></div>
-          <FileInput accept="application/json,.json" buttonLabel="选择 JSON 文件" file={importFile} label="规则文件" placeholder="尚未选择文件" onFileSelect={setImportFile} />
+          <FileInput accept="application/json,.json" file={importFile} instruction="选择、拖拽或粘贴 JSON" label="规则文件" placeholder="尚未选择文件" onFileSelect={setImportFile} />
         </section>
       </div>
       <ModalActions align="end"><Button disabled={!importFile || saving} variant="primary" onClick={() => void startImport()}>确认导入</Button><Button onClick={() => { setRuleTransferOpen(false); setImportFile(null) }}>取消</Button></ModalActions>
@@ -313,8 +313,8 @@ function RuleTestWorkspace({ state, file, response, error, testing, onFileSelect
     <div className="rule-test-entry">
       <section className="rule-test-upload" aria-labelledby="rule-test-upload-title">
         <div className="rule-test-section-heading"><span className="rule-test-section-icon"><FileUp aria-hidden="true" size={18} /></span><div><h3 id="rule-test-upload-title">上传测试发票</h3><p>支持文字型或扫描型 PDF，单个文件最大 15 MiB。</p></div></div>
-        <FileInput accept="application/pdf,.pdf" buttonLabel="选择 PDF" className="rule-test-file-input" disabled={testing} file={file} label="PDF 发票" placeholder="拖入或选择一张需要验证的发票" onFileSelect={onFileSelect} />
-        <div className="rule-test-upload-footer"><span>{file ? <>已选择 <strong>{file.name}</strong></> : '选择文件后即可开始测试'}</span><Button disabled={!file || testing} icon={<FileSearch size={15} />} variant="primary" onClick={onRun}>{testing ? '正在识别票面…' : '识别并测试规则'}</Button></div>
+        <FileInput accept="application/pdf,.pdf" className="rule-test-file-input" disabled={testing} file={file} instruction="选择、拖拽或粘贴 PDF" label="PDF 发票" placeholder="尚未选择测试发票" onFileSelect={onFileSelect} />
+        <div className="rule-test-upload-footer"><span>{file ? <>已选择 <strong>{file.name}</strong></> : '选择文件后即可开始测试'}</span><Button disabled={!file || testing} icon={<FileSearch size={15} />} variant="primary" onClick={onRun}>{testing ? '正在识别票面' : '识别并测试规则'}</Button></div>
       </section>
 
       <aside className="rule-test-guidance" aria-label="测试说明"><h3>本次测试会检查</h3><ul><li><ScanText aria-hidden="true" size={16} /><span><strong>票面文字</strong><small>优先读取 PDF 原文，无有效文字时自动 OCR</small></span></li><li><FolderCheck aria-hidden="true" size={16} /><span><strong>当前分类规则</strong><small>按当前保存的分类文件夹和开票条目匹配</small></span></li><li><FileCheck2 aria-hidden="true" size={16} /><span><strong>分类依据</strong><small>展示命中关键词、置信度和候选分类</small></span></li></ul><p>文件名仅用于展示，不参与分类判断。</p></aside>
@@ -329,7 +329,7 @@ function RuleTestWorkspace({ state, file, response, error, testing, onFileSelect
         <section><h4>识别依据</h4><dl className="rule-test-facts"><div><dt>命中关键词</dt><dd>{response.result.matched_keywords.join('、') || '未命中'}</dd></div><div><dt>候选分类</dt><dd>{response.result.candidates.join('、') || '无'}</dd></div><div><dt>识别方式</dt><dd>{method}</dd></div><div><dt>识别范围</dt><dd>{response.extraction.pages_processed}/{response.extraction.pages_total} 页 · {response.extraction.text_chars} 字{response.extraction.truncated ? '（仅处理前 3 页）' : ''}</dd></div></dl></section>
         <section className="rule-test-source"><div><h4>票面文字预览</h4><span>{method}</span></div><pre>{response.extracted_text_preview || '未识别到票面文字'}</pre></section>
       </div>
-      <footer className="rule-test-result-actions"><Button disabled={testing} onClick={onRun}>{testing ? '正在重新测试…' : '使用当前文件重新测试'}</Button>{editableCategory ? <Button variant="primary" onClick={() => onEditRule(response.result.category)}>调整此分类规则</Button> : null}</footer>
+      <footer className="rule-test-result-actions"><Button disabled={testing} onClick={onRun}>{testing ? '正在重新测试' : '使用当前文件重新测试'}</Button>{editableCategory ? <Button variant="primary" onClick={() => onEditRule(response.result.category)}>调整此分类规则</Button> : null}</footer>
     </article> : null}
 
     <section className="rule-test-reference"><div><h3>想确认具体规则？</h3><p>仅在需要排查关键词或用途调整时展开，不影响上方测试。</p></div><ReferenceTables state={state} /></section>

@@ -300,7 +300,7 @@ describe('Expenses app', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '备份/导入' }))
     const nextInput = screen.getByLabelText('规则文件') as HTMLInputElement
-    expect(screen.getByText('尚未选择文件')).toBeInTheDocument()
+    expect(screen.getByText('选择、拖拽或粘贴 JSON')).toBeInTheDocument()
     expect(nextInput.value).toBe('')
     fireEvent.change(nextInput, { target: { files: [file] } })
     expect(screen.getByText('rules.json')).toBeInTheDocument()
@@ -347,7 +347,7 @@ describe('Expenses app', () => {
     fireEvent.click(await screen.findByRole('button', { name: '规则测试' }))
 
     const file = new File(['pdf'], '拖入测试发票.pdf', { type: 'application/pdf' })
-    fireEvent.drop(screen.getByRole('region', { name: '上传测试发票' }), { dataTransfer: { files: [file] } })
+    fireEvent.drop(screen.getByRole('button', { name: 'PDF 发票上传区' }), { dataTransfer: { files: [file] } })
 
     expect(screen.getAllByText('拖入测试发票.pdf')).toHaveLength(2)
     expect(screen.getByRole('button', { name: '识别并测试规则' })).toBeEnabled()
@@ -398,7 +398,7 @@ describe('Expenses app', () => {
     fireEvent.click(screen.getByRole('button', { name: '识别并测试规则' }))
 
     expect(screen.getByLabelText('PDF 发票')).toBeDisabled()
-    expect(screen.getByRole('button', { name: '正在识别票面…' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '正在识别票面' })).toBeDisabled()
 
     await act(async () => { resolveTest(response({ result: { category: '接待费', status: '已分类', confidence: '中', matched_keywords: ['餐饮服务'], candidates: ['接待费'], reason: '命中规则' }, extraction: { method: 'pdf_text', text_chars: 8, pages_processed: 1, pages_total: 1, truncated: false }, extracted_text_preview: '餐饮服务' })) })
     expect(await screen.findByRole('heading', { name: '接待费' })).toBeInTheDocument()

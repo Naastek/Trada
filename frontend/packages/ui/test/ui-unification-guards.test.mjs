@@ -709,6 +709,28 @@ test('migrated simple dialog root classes are only applied to shared Modal', asy
   )
 })
 
+test('app upload flows use shared FileInput instead of native file controls', async () => {
+  const files = await collectAppSrcFiles(
+    (name) => /\.(tsx|jsx)$/.test(name) && !/\.(test|spec)\./.test(name),
+  )
+  const violations = []
+
+  for (const fileUrl of files) {
+    const source = await readFile(fileUrl, 'utf8')
+    for (const tag of collectJsxOpeningTags(source, 'input')) {
+      if (/\btype\s*=\s*["']file["']/.test(tag.source)) {
+        violations.push(`${repoPath(fileUrl)}:${tag.line}`)
+      }
+    }
+  }
+
+  assert.deepEqual(
+    violations,
+    [],
+    `App source must use @trada/ui/form FileInput; native file inputs belong only in the shared component:${formatList(violations)}`,
+  )
+})
+
 const foundationCssUrl = new URL('../src/styles/foundation.css', import.meta.url)
 const componentsCssUrl = new URL('../src/styles/components.css', import.meta.url)
 

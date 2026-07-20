@@ -25,7 +25,7 @@ import { ContentRefreshTransition } from '@trada/ui/motion'
 import { Button, IconButton } from '@trada/ui/controls'
 import { Modal, ModalActions, Page, useConfirmDialog } from '@trada/ui/surfaces'
 import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
-import { Field as TextField, NativeSelectField as SelectField } from '@trada/ui/form'
+import { Field as TextField, FileInput, NativeSelectField as SelectField } from '@trada/ui/form'
 import { AppShell, PermissionDebugFloatingNotice as PermissionDebugNotice } from '@trada/ui/shell'
 import {
   AccessDeniedScreen as SharedAccessDeniedScreen,
@@ -64,7 +64,6 @@ import {
   type PreviewFieldOption,
   type PreviewFieldValues,
 } from './components/DocumentPreview'
-import { ImageUploadField } from './components/ImageUploadField'
 import { DOCUMENT_DETAIL_LINE_COUNT } from '../shared/documentLines'
 import { optimizeSigningImageDataUrl, readOptimizedSigningImage } from './signingImage'
 import {
@@ -2470,8 +2469,8 @@ function SettingsWorkspace({
 }) {
   const [editingRecord, setEditingRecord] = useState<{ resource: SettingsPanel; id: string } | null>(null)
   const [warehouseCustomerFilter, setWarehouseCustomerFilter] = useState(() => defaultWarehouseCustomerFilter(bootstrap))
-  const [signingFileName, setSigningFileName] = useState('')
-  const [serviceStampFileName, setServiceStampFileName] = useState('')
+  const [signingFile, setSigningFile] = useState<File | null>(null)
+  const [serviceStampFile, setServiceStampFile] = useState<File | null>(null)
   const [signingPreviewSelection, setSigningPreviewSelection] =
     useState<{ side: DocumentSide; id: string } | null>({ side: 'pickup', id: 'signing-default-preview-pickup' })
   const [customerForm, setCustomerForm] = useState<CreateRecordInputMap['customers']>({
@@ -2566,8 +2565,8 @@ function SettingsWorkspace({
       receiverAddress: '',
     })
     setSigningPresetForm(createEmptySigningPresetForm('signature', bootstrap.currentUser))
-    setSigningFileName('')
-    setServiceStampFileName('')
+    setSigningFile(null)
+    setServiceStampFile(null)
     setSigningPreviewSelection({ side: 'pickup', id: 'signing-default-preview-pickup' })
     setEditingRecord(null)
   }, [bootstrap.currentUser, bootstrap.masterData.customers])
@@ -2691,7 +2690,7 @@ function SettingsWorkspace({
           documentSides: stamp?.documentSides ?? ['pickup', 'delivery'],
         },
       })
-      setServiceStampFileName('')
+      setServiceStampFile(null)
     } else if (resource === 'products') {
       const body = record as BootstrapPayload['masterData']['products'][number]
       setProductForm({
@@ -2839,16 +2838,19 @@ function SettingsWorkspace({
               stamp: { ...(current.stamp ?? stamp), name: value },
             }))}
           />
-          <ImageUploadField
-            fileName={serviceStampFileName}
+          <FileInput
+            accept="image/*"
+            file={serviceStampFile}
             label="用章图片"
-            onFile={readServiceStampFile}
+            placeholder="未选择图片"
+            instruction="选择、拖拽或粘贴图片"
+            onFileSelect={(file) => void readServiceStampFile(file)}
             onReject={(message) => onToast(message, 'error')}
           />
           {stamp.imageData ? (
             <div className="signing-preset-preview">
               <img alt="主体用章预览" src={stamp.imageData} />
-              <span className="muted">{serviceStampFileName || '已配置用章'}</span>
+              <span className="muted">{serviceStampFile?.name || '已配置用章'}</span>
             </div>
           ) : null}
         </div>
@@ -3167,12 +3169,12 @@ function SettingsWorkspace({
     )
   }
 
-  async function readSigningFile(file: File | undefined) {
+  async function readSigningFile(file: File | null) {
     if (!file) {
       return
     }
 
-    setSigningFileName(file.name)
+    setSigningFile(file)
 
     try {
       const imageData = await readOptimizedSigningImage(file, signingPresetForm.kind)
@@ -3185,12 +3187,12 @@ function SettingsWorkspace({
     }
   }
 
-  async function readServiceStampFile(file: File | undefined) {
+  async function readServiceStampFile(file: File | null) {
     if (!file) {
       return
     }
 
-    setServiceStampFileName(file.name)
+    setServiceStampFile(file)
 
     try {
       const imageData = await readOptimizedSigningImage(file, 'stamp')
@@ -3213,7 +3215,7 @@ function SettingsWorkspace({
 
     setEditingRecord({ resource: 'signingPresets', id: record.id })
     setSigningPresetForm(signingPresetToForm(record))
-    setSigningFileName('')
+    setSigningFile(null)
     setSigningPreviewSelection({ side: 'pickup', id: 'signing-default-preview-pickup' })
   }
 
@@ -3640,10 +3642,13 @@ function SettingsWorkspace({
                   ))}
                 </SelectField>
               )}
-              <ImageUploadField
-                fileName={signingFileName}
+              <FileInput
+                accept="image/*"
+                file={signingFile}
                 label="图片文件"
-                onFile={readSigningFile}
+                placeholder="未选择图片"
+                instruction="选择、拖拽或粘贴图片"
+                onFileSelect={(file) => void readSigningFile(file)}
                 onReject={(message) => onToast(message, 'error')}
               />
               <label className="checkbox-field">
@@ -3737,7 +3742,7 @@ function SettingsWorkspace({
                   </fieldset>
                 ))}
               </div>
-              {signingFileName ? <p className="muted">已选择：{signingFileName}</p> : null}
+              {signingFile ? <p className="muted">已选择：{signingFile.name}</p> : null}
           </div>
           <div className="form-actions form-actions--sticky">
             <Button
@@ -3832,19 +3837,20 @@ function AccountsWorkspace({
 }) {
   const account = bootstrap.authenticatedUser ?? bootstrap.currentUser
   const [signatureImage, setSignatureImage] = useState(account.signatureImage ?? '')
-  const [signatureFileName, setSignatureFileName] = useState('')
+  const [signatureFile, setSignatureFile] = useState<File | null>(null)
   const [isSaving, setIsSaving] = useState(false)
 
   useEffect(() => {
     setSignatureImage(account.signatureImage ?? '')
+    setSignatureFile(null)
   }, [account.id, account.signatureImage])
 
-  async function readAccountSignatureFile(file: File | undefined) {
+  async function readAccountSignatureFile(file: File | null) {
     if (!file) {
       return
     }
 
-    setSignatureFileName(file.name)
+    setSignatureFile(file)
     try {
       setSignatureImage(await readOptimizedSigningImage(file, 'signature'))
     } catch (error) {
@@ -3914,10 +3920,13 @@ function AccountsWorkspace({
           <div className="panel-heading">
             <h2 id="account-signature-title">我的签名</h2>
           </div>
-          <ImageUploadField
-            fileName={signatureFileName}
+          <FileInput
+            accept="image/*"
+            file={signatureFile}
             label="签名图片"
-            onFile={readAccountSignatureFile}
+            placeholder="未选择图片"
+            instruction="选择、拖拽或粘贴图片"
+            onFileSelect={(file) => void readAccountSignatureFile(file)}
             onReject={(message) => onToast(message, 'error')}
           />
           {signatureImage ? (

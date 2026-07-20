@@ -1,8 +1,9 @@
 import { DndContext, DragOverlay, KeyboardSensor, PointerSensor, closestCenter, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from '@dnd-kit/core'
-import { AlertTriangle, ArrowDown, ArrowUp, Check, CheckCircle2, Copy, Download, FolderInput, GripVertical, Link, RotateCw, Trash2, Upload, X, ZoomIn } from 'lucide-react'
+import { AlertTriangle, ArrowDown, ArrowUp, Check, CheckCircle2, Copy, Download, FolderInput, GripVertical, Link, RotateCw, Trash2, X, ZoomIn } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type SetStateAction, type UIEvent as ReactUIEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { Button, IconButton, TextAction } from '@trada/ui/controls'
+import { FileInput } from '@trada/ui/form'
 import { Modal, useConfirmDialog } from '@trada/ui/surfaces'
 import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
 import { batchItemFileUrl, createBatch, deleteBatch, deleteBatchItem, downloadBatchExport, fetchBatch, fetchBatches, isRuleWritePartialFailure, recognizeMissingBatchItems, reclassifyItems, reorderItems, resolveException, updateBatchItem, uploadBatchItems, type BatchItem, type BatchSummary, type Exception } from '../api/client'
@@ -176,7 +177,6 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
   const [batchesLoading, setBatchesLoading] = useState(true)
   const [batchesError, setBatchesError] = useState('')
   const [batchesLoaded, setBatchesLoaded] = useState(false)
-  const fileInputRef = useRef<HTMLInputElement>(null)
   const queueRef = useRef<HTMLElement>(null)
   const reviewRef = useRef<HTMLElement>(null)
   const detailRef = useRef<HTMLElement>(null)
@@ -240,7 +240,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
   const exportBlocked = batchMutationsBlocked || uploading || reordering || Boolean(resolvingId) || Boolean(deletingItemId) || pendingItems.length > 0 || openExceptions.length > 0 || duplicateGroups.length > 0 || unconfirmedItems.length > 0 || missingAmountItems.length > 0 || downloading !== null || exportItems.length === 0
 
   function setItems(update: SetStateAction<BatchItem[]>) { setData((current) => current ? { ...current, items: typeof update === 'function' ? update(current.items) : update } : current) }
-  function clearFiles() { setFiles([]); if (fileInputRef.current) fileInputRef.current.value = '' }
+  function clearFiles() { setFiles([]) }
   useEffect(() => {
     if (selectedItemId && !selectedItem) setSelectedItemId(null)
   }, [selectedItem, selectedItemId])
@@ -725,9 +725,9 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
     <div className="workbench-flow">
       <aside className="workbench-queue" aria-label="上传队列" ref={queueRef}>
         <header><h3>本批次导入文件 <span>{exportItems.length}</span></h3></header>
-        <section className={files.length ? 'workbench-queue-import workbench-queue-import--ready' : 'workbench-queue-import'} aria-labelledby="workbench-import-title" onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); if (!loading && !uploading && !batchMutationsBlocked) setFiles(Array.from(event.dataTransfer.files)) }}>
+        <section className={files.length ? 'workbench-queue-import workbench-queue-import--ready' : 'workbench-queue-import'} aria-labelledby="workbench-import-title">
           <div className="workbench-queue-import__heading"><FolderInput aria-hidden="true" size={17} /><div><h4 id="workbench-import-title">{data ? '继续向当前批次添加文件' : restoringBatch ? '正在恢复已有批次' : '导入第一批文件'}</h4><p>{data ? `本次文件将追加到“${batchLabel(data.batch)}”，并自动识别、查重和分类。` : restoringBatch ? '文件列表和分类结果加载完成后可继续操作。' : '支持 PDF、JPG 和 PNG，拖到这里也可以选择。'}</p></div></div>
-          <div className="workbench-queue-import__actions"><label className="workbench-upload-button"><Upload aria-hidden="true" size={16} /><span>{files.length ? `重新选择（已选 ${files.length} 个）` : '选择一批票据'}</span><input aria-label="选择报销文件" disabled={loading || uploading || batchMutationsBlocked} multiple ref={fileInputRef} type="file" accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png" onChange={(event) => setFiles(Array.from(event.target.files ?? []))} /></label><Button disabled={files.length === 0 || uploading || loading || batchMutationsBlocked} variant="primary" onClick={() => void upload()}>{uploading ? '正在识别、查重和分类…' : data ? '追加并自动分类' : '创建批次并自动分类'}</Button></div>
+          <div className="workbench-queue-import__actions"><FileInput accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png" className="workbench-queue-file-input" disabled={loading || uploading || batchMutationsBlocked} files={files} instruction="选择、拖拽或粘贴文件" label="报销文件" multiple placeholder="支持 PDF、JPG 和 PNG" onFilesSelect={setFiles} /><Button disabled={files.length === 0 || uploading || loading || batchMutationsBlocked} variant="primary" onClick={() => void upload()}>{uploading ? '正在识别、查重和分类' : data ? '追加并自动分类' : '创建批次并自动分类'}</Button></div>
           <div className="workbench-upload-progress"><CheckCircle2 aria-hidden="true" size={15} /><span>{uploading ? '正在读取票面并分配分类' : files.length ? `本次已选择 ${files.length} 个文件` : restoringBatch ? '正在加载已有文件' : '完成后可继续添加下一批'}</span><progress max={Math.max(files.length, 1)} value={uploading || restoringBatch ? 0.65 : files.length ? 1 : 0} /></div>
           {files.length ? <div className="workbench-import-files" aria-label="本次待导入文件"><strong>本次导入</strong><span>{files.slice(0, 3).map((file) => file.name).join('、')}{files.length > 3 ? `，另有 ${files.length - 3} 个文件` : ''}</span><TextAction onClick={clearFiles}>清空</TextAction></div> : null}
         </section>

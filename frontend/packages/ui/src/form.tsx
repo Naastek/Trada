@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormHTMLAttributes, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent as ReactClipboardEvent, type CSSProperties, type DragEvent as ReactDragEvent, type FormHTMLAttributes, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { ChevronLeft, ChevronRight, Upload } from 'lucide-react'
 import { ChoiceSelectField } from './choiceSelect'
@@ -756,50 +756,179 @@ export function TextAreaField({
 export function FileInput({
   label,
   file,
+  files,
   placeholder,
   onFileSelect,
+  onFilesSelect,
+  onReject,
   accept,
-  buttonLabel = '选择文件',
+  buttonLabel,
+  instruction = '选择、拖拽或粘贴文件',
+  multiple = false,
   disabled = false,
   className,
 }: {
   label: ReactNode
-  file: File | null
+  file?: File | null
+  files?: File[]
   placeholder: string
-  onFileSelect: (file: File | null) => void
+  onFileSelect?: (file: File | null) => void
+  onFilesSelect?: (files: File[]) => void
+  onReject?: (message: string) => void
   accept?: string
   buttonLabel?: string
+  instruction?: string
+  multiple?: boolean
   disabled?: boolean
   className?: string
 }) {
   const inputRef = useRef<HTMLInputElement | null>(null)
+  const statusId = useId()
+  const [dragging, setDragging] = useState(false)
+  const [localError, setLocalError] = useState('')
+  const selectedFiles = files ?? (file ? [file] : [])
+  const selectedText = selectedFiles.length > 1
+    ? `已选择 ${selectedFiles.length} 个文件`
+    : selectedFiles[0]?.name ?? ''
+  const actionText = buttonLabel ?? instruction
+
+  function namePastedFile(candidate: File) {
+    if (candidate.name) return candidate
+    const rawSubtype = candidate.type.split('/')[1] ?? ''
+    const extension = rawSubtype.replace('jpeg', 'jpg').replace('+xml', '') || 'bin'
+    const noun = candidate.type.startsWith('image/') ? '图片' : '文件'
+    return new File([candidate], `粘贴的${noun}.${extension}`, { type: candidate.type })
+  }
+
+  const acceptFile = useCallback((candidate: File) => {
+    if (!accept) return true
+
+    return accept.split(',').some((rawRule) => {
+      const rule = rawRule.trim().toLowerCase()
+      const fileType = candidate.type.toLowerCase()
+      const fileName = candidate.name.toLowerCase()
+
+      if (!rule) return false
+      if (rule.startsWith('.')) return fileName.endsWith(rule)
+      if (rule.endsWith('/*')) return fileType.startsWith(rule.slice(0, -1))
+      return fileType === rule
+    })
+  }, [accept])
+
+  const commitFiles = useCallback((candidates: File[]) => {
+    if (disabled || candidates.length === 0) return
+
+    const acceptedFiles = candidates.filter(acceptFile)
+    if (acceptedFiles.length === 0) {
+      const message = '文件格式不支持。'
+      if (onReject) onReject(message)
+      else setLocalError(message)
+      return
+    }
+
+    setLocalError('')
+    if (acceptedFiles.length !== candidates.length) {
+      const message = '已忽略不支持的文件。'
+      if (onReject) onReject(message)
+      else setLocalError(message)
+    }
+    if (multiple) {
+      onFilesSelect?.(acceptedFiles)
+      if (!onFilesSelect) onFileSelect?.(acceptedFiles[0] ?? null)
+      return
+    }
+
+    onFileSelect?.(acceptedFiles[0] ?? null)
+  }, [acceptFile, disabled, multiple, onFileSelect, onFilesSelect, onReject])
 
   useEffect(() => {
-    if (!file && inputRef.current) inputRef.current.value = ''
-  }, [file])
+    if (selectedFiles.length === 0 && inputRef.current) inputRef.current.value = ''
+  }, [selectedFiles.length])
+
+  function handlePaste(event: ReactClipboardEvent<HTMLDivElement>) {
+    if (disabled) return
+    const pastedFiles = Array.from(event.clipboardData.items)
+      .filter((item) => item.kind === 'file')
+      .flatMap((item) => item.getAsFile() ?? [])
+      .map(namePastedFile)
+    if (pastedFiles.length === 0) {
+      const message = '剪贴板中没有文件。'
+      if (onReject) onReject(message)
+      else setLocalError(message)
+      return
+    }
+
+    event.preventDefault()
+    commitFiles(pastedFiles)
+  }
+
+  function handleDrop(event: ReactDragEvent<HTMLDivElement>) {
+    event.preventDefault()
+    setDragging(false)
+    commitFiles(Array.from(event.dataTransfer.files))
+  }
+
+  function handleKeyDown(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if (disabled || (event.key !== 'Enter' && event.key !== ' ')) return
+    event.preventDefault()
+    inputRef.current?.click()
+  }
 
   return (
-    <label className={fieldStateClassName(false, ['file-input-field', className].filter(Boolean).join(' '))}>
+    <div className={fieldStateClassName(false, ['file-input-field', className].filter(Boolean).join(' '))}>
       <span>{label}</span>
+      <div
+        aria-disabled={disabled || undefined}
+        aria-describedby={statusId}
+        aria-label={`${typeof label === 'string' ? label : '文件'}上传区`}
+        className={[
+          'file-input-control',
+          disabled ? 'file-input-control--disabled' : '',
+          dragging ? 'file-input-control--dragging' : '',
+        ].filter(Boolean).join(' ')}
+        role="button"
+        tabIndex={disabled ? -1 : 0}
+        title={selectedText || placeholder}
+        onClick={() => {
+          if (!disabled) inputRef.current?.click()
+        }}
+        onDragEnter={(event) => {
+          event.preventDefault()
+          if (!disabled) setDragging(true)
+        }}
+        onDragLeave={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false)
+        }}
+        onDragOver={(event) => event.preventDefault()}
+        onDrop={handleDrop}
+        onKeyDown={handleKeyDown}
+        onPaste={handlePaste}
+      >
+        <span className="file-input-button">
+          <Upload size={14} aria-hidden="true" />
+          {actionText}
+        </span>
+        {selectedText ? <span aria-live="polite" className="file-input-name" id={statusId}>{selectedText}</span> : null}
+      </div>
       <input
         aria-label={typeof label === 'string' ? label : undefined}
+        aria-hidden="true"
         accept={accept}
         className="sr-only file-input-native"
         disabled={disabled}
+        multiple={multiple}
         ref={inputRef}
+        tabIndex={-1}
         type="file"
-        onChange={(event) => onFileSelect(event.target.files?.[0] ?? null)}
+        onClick={(event) => event.stopPropagation()}
+        onChange={(event) => {
+          commitFiles(Array.from(event.target.files ?? []))
+          event.target.value = ''
+        }}
       />
-      <span className={disabled ? 'file-input-control file-input-control--disabled' : 'file-input-control'}>
-        <span className="file-input-button">
-          <Upload size={14} aria-hidden="true" />
-          {buttonLabel}
-        </span>
-        <span className={file ? 'file-input-name' : 'file-input-placeholder'}>
-          {file ? file.name : placeholder}
-        </span>
-      </span>
-    </label>
+      {!selectedText ? <span className="file-input-hint" id={statusId}>{placeholder}</span> : null}
+      {localError ? <span className="field-error" role="alert">{localError}</span> : null}
+    </div>
   )
 }
 

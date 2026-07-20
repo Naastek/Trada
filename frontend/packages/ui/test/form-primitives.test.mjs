@@ -76,12 +76,24 @@ test('DateInput measures its popover before paint to avoid visible position jump
   assert.match(dateInputBlock, /useLayoutEffect\(\(\) => \{[\s\S]*?updatePopoverPosition\(\)/)
 })
 
-test('FileInput hides native browser chrome behind the shared app control', () => {
+test('FileInput owns click, keyboard, drag, and paste while hiding native browser chrome', () => {
   const block = source.slice(source.indexOf('export function FileInput'), source.indexOf('type FormGridVariant'))
   assert.match(block, /type="file"/)
   assert.match(block, /className="sr-only file-input-native"/)
   assert.match(block, /file-input-control/)
-  assert.match(block, /onFileSelect\(event\.target\.files\?\.\[0\] \?\? null\)/)
+  assert.match(block, /role="button"/)
+  assert.match(block, /onDrop=\{handleDrop\}/)
+  assert.match(block, /onPaste=\{handlePaste\}/)
+  assert.match(block, /event\.key !== 'Enter' && event\.key !== ' '/)
+  assert.match(block, /instruction = '选择、拖拽或粘贴文件'/)
+  assert.match(block, /multiple=\{multiple\}/)
+  assert.match(block, /selectedText \? <span aria-live="polite" className="file-input-name" id=\{statusId\}>/)
+  assert.doesNotMatch(block, /selectedText \|\| placeholder\}\s*<\/span>/)
+  assert.match(block, /onClick=\{\(event\) => event\.stopPropagation\(\)\}/)
+  assert.match(block, /localError \? <span className="field-error" role="alert">/)
+  assert.match(block, /aria-describedby=\{statusId\}/)
+  assert.match(block, /namePastedFile/)
+  assert.match(block, /粘贴的\$\{noun\}/)
 
   const hiddenRule = foundationCss.match(/\.file-input-native\s*\{(?<body>[\s\S]*?)\}/)?.groups?.body ?? ''
   assert.notEqual(hiddenRule, '', 'FileInput must own a robust native-input hiding rule')
@@ -129,4 +141,16 @@ test('logout errors stay below hard dialogs and every app suppresses them after 
       `${app} must hide its retry banner while the session-expired hard gate is open`,
     )
   }
+})
+
+test('FileInput copy and filename styles do not use truncation ellipses', () => {
+  const block = source.slice(source.indexOf('export function FileInput'), source.indexOf('type FormGridVariant'))
+  const styleBlock = foundationCss.slice(
+    foundationCss.indexOf('.file-input-control'),
+    foundationCss.indexOf('.field--checkbox'),
+  )
+
+  assert.doesNotMatch(block, /\.\.\.|…/)
+  assert.doesNotMatch(styleBlock, /text-overflow\s*:\s*ellipsis/)
+  assert.match(styleBlock, /overflow-wrap\s*:\s*anywhere/)
 })

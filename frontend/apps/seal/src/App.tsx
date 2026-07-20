@@ -4,8 +4,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type ChangeEvent,
-  type ClipboardEvent as ReactClipboardEvent,
   type DragEvent,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
@@ -39,6 +37,7 @@ import {
   SessionExpiredDialog,
 } from '@trada/ui/authScreens'
 import { Button, ButtonLink, IconButton, TextAction, TextActionLink } from '@trada/ui/controls'
+import { FileInput } from '@trada/ui/form'
 import { Modal, ModalActions, Page, Panel, useConfirmDialog } from '@trada/ui/surfaces'
 import { EmptyState, LoadingState } from '@trada/ui/states'
 import { ErrorState } from '@trada/ui/states'
@@ -374,17 +373,6 @@ function imageFileFromClipboardData(clipboardData: DataTransfer | null) {
   return imageItem?.getAsFile() ?? undefined
 }
 
-function proofFileFromClipboard(event: ReactClipboardEvent<HTMLElement>) {
-  return imageFileFromClipboardData(event.clipboardData)
-}
-
-function fileFromInput(event: ChangeEvent<HTMLInputElement>) {
-  const file = event.currentTarget.files?.[0]
-  event.currentTarget.value = ''
-
-  return file
-}
-
 function assetFolderLabel(asset: Pick<SealAssetVersion, 'folderId'>, folders: SealAssetFolder[]) {
   if (!asset.folderId) return '未分类'
 
@@ -541,7 +529,6 @@ function writeViewToUrl(view: ViewKey) {
 }
 
 export default function App() {
-  const approvalProofInputRef = useRef<HTMLInputElement>(null)
   const cropPreviewRef = useRef<HTMLDivElement>(null)
   const activeCropDragRef = useRef<{ corner: CropCorner; pointerId: number } | null>(null)
   const [bootstrap, setBootstrap] = useState<BootstrapPayload | null>(null)
@@ -1236,19 +1223,6 @@ export default function App() {
     setError('')
   }
 
-  function uploadProofFromPaste(event: ReactClipboardEvent<HTMLElement>) {
-    const file = proofFileFromClipboard(event)
-    if (!file) return
-    event.preventDefault()
-    void uploadProofFile(file)
-  }
-
-  function uploadProofFromDrop(event: DragEvent<HTMLElement>) {
-    event.preventDefault()
-    const file = Array.from(event.dataTransfer.files).find((item) => item.type.startsWith('image/')) ?? event.dataTransfer.files[0]
-    void uploadProofFile(file)
-  }
-
   async function previewSourceFile(file: File | undefined) {
     if (!file) return
     setIsSaving(true)
@@ -1892,7 +1866,7 @@ export default function App() {
     if (!canManageAsset(pasteTarget, bootstrap.currentUser)) return undefined
 
     function handlePaste(event: globalThis.ClipboardEvent) {
-      if (isSaving) return
+      if (event.defaultPrevented || isSaving) return
       if (!pasteAssetImageFromLibrary(pasteTarget, event.clipboardData)) return
       event.preventDefault()
     }
@@ -2256,17 +2230,17 @@ export default function App() {
                 </div>
               ) : canCreateCases ? (
               <div className="upload-strip">
-                <label className="upload-button">
-                  <FileText size={14} />
-                  上传合同 PDF/Word
-                  <input
-                    accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-                    aria-label="上传合同 PDF/Word"
-                    type="file"
-                    onChange={(event) => void previewSourceFile(fileFromInput(event))}
-                  />
-                </label>
-                <span className="upload-strip__filename">{activeSourceFileName || '未上传合同'}</span>
+                <FileInput
+                  accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                  className="source-file-input"
+                  disabled={isSaving}
+                  file={localDraftFiles.sourceFile}
+                  instruction="选择、拖拽或粘贴合同文件"
+                  label="合同文件"
+                  placeholder={activeSourceFileName || '尚未选择合同文件'}
+                  onFileSelect={(file) => void previewSourceFile(file ?? undefined)}
+                  onReject={setError}
+                />
                 {activeSourceFileName ? (
                   <button
                     aria-label="删除当前合同"
@@ -2340,39 +2314,16 @@ export default function App() {
                 <div className="panel-heading">
                   <h2>OA 审批截图</h2>
                 </div>
-                <div
-                  aria-label="OA 审批截图粘贴或上传"
-                  className="proof-dropzone"
-                  role="group"
-                  tabIndex={0}
-                  onDragOver={(event) => event.preventDefault()}
-                  onDrop={uploadProofFromDrop}
-                  onPaste={uploadProofFromPaste}
-                >
-                  <div className="proof-dropzone__intro">
-                    <button
-                      aria-label="打开 OA 审批截图选择器"
-                      className="proof-upload-icon-button"
-                      disabled={isSaving}
-                      title="打开 OA 审批截图选择器"
-                      type="button"
-                      onClick={() => approvalProofInputRef.current?.click()}
-                    >
-                      <Upload size={16} />
-                    </button>
-                    <div className="proof-dropzone__copy">
-                      <strong>粘贴审批截图</strong>
-                      <span>选中后可直接粘贴，或点图标选择图片。截图需包含完整审批流程和附件文档。</span>
-                    </div>
-                  </div>
-                  <input
-                    ref={approvalProofInputRef}
+                <div className="proof-dropzone">
+                  <FileInput
                     accept="image/png,image/jpeg,image/webp"
-                    aria-label="OA 审批截图文件"
-                    className="proof-upload-input"
                     disabled={isSaving}
-                    type="file"
-                    onChange={(event) => void uploadProofFile(fileFromInput(event))}
+                    file={localDraftFiles.approvalProofFile}
+                    instruction="选择、拖拽或粘贴图片"
+                    label="OA 审批截图"
+                    placeholder="尚未选择图片"
+                    onFileSelect={(file) => void uploadProofFile(file ?? undefined)}
+                    onReject={setError}
                   />
                   {approvalProofUrl ? (
                     <figure className="proof-preview">
@@ -2914,6 +2865,7 @@ export default function App() {
                     onClick={() => setSelectedLibraryAssetId(asset.id)}
                     onFocus={() => setSelectedLibraryAssetId(asset.id)}
                     onPaste={(event) => {
+                      if (event.defaultPrevented) return
                       if (!pasteAssetImageFromLibrary(asset, event.clipboardData)) return
                       event.preventDefault()
                     }}
@@ -3008,20 +2960,16 @@ export default function App() {
                             <Crop size={13} />
                             <span>裁剪与角度</span>
                           </button>
-                          <label
-                            aria-label={`替换 ${asset.name} 图片`}
-                            className={isSaving ? 'asset-action-button asset-action-button--disabled' : 'asset-action-button'}
-                          >
-                            <Upload size={13} />
-                            <span>{asset.enabled ? '替换图片' : '上传图片'}</span>
-                            <input
-                              accept="image/png,image/jpeg"
-                              aria-label={`替换 ${asset.name} 图片文件`}
-                              disabled={isSaving}
-                              type="file"
-                              onChange={(event) => void replaceAssetImageFromLibrary(asset, fileFromInput(event))}
-                            />
-                          </label>
+                          <FileInput
+                            accept="image/png,image/jpeg"
+                            className="asset-replacement-file-input"
+                            disabled={isSaving}
+                            instruction={asset.enabled ? '选择、拖拽或粘贴新图片' : '选择、拖拽或粘贴图片'}
+                            label={asset.enabled ? `替换 ${asset.name} 图片` : `上传 ${asset.name} 图片`}
+                            placeholder={asset.enabled ? '替换会生成新版本' : '上传图片以重新启用'}
+                            onFileSelect={(file) => void replaceAssetImageFromLibrary(asset, file ?? undefined)}
+                            onReject={setError}
+                          />
                           {asset.enabled ? (
                             <button
                               aria-label={`删除 ${asset.name}`}
@@ -3116,19 +3064,16 @@ export default function App() {
                     ))}
                   </select>
                 </label>
-                <label className="asset-file-field">
-                  印章图片
-                  <span className="asset-file-field__control">
-                    <Upload size={14} />
-                    {newStampFile?.name || '选择图片'}
-                    <input
-                      accept="image/png,image/jpeg"
-                      aria-label="上传印章图片"
-                      type="file"
-                      onChange={(event) => setNewStampFile(fileFromInput(event) ?? null)}
-                    />
-                  </span>
-                </label>
+                <FileInput
+                  accept="image/png,image/jpeg"
+                  disabled={isSaving}
+                  file={newStampFile}
+                  instruction="选择、拖拽或粘贴图片"
+                  label="印章图片"
+                  placeholder="尚未选择图片"
+                  onFileSelect={setNewStampFile}
+                  onReject={setError}
+                />
                 <label>
                   默认旋转角度（度）
                   <input

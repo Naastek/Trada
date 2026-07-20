@@ -530,7 +530,7 @@ describe('Seal workspace', () => {
     expect(titleField).toBeRequired()
     await waitFor(() => expect(titleField).toHaveValue(''))
     expect(within(preview).getByText('上传合同后开始预览')).toBeInTheDocument()
-    expect(screen.getByText('未上传合同')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '合同文件上传区' })).toHaveAttribute('title', '尚未选择合同文件')
     expect(screen.queryByText('SV18.png')).not.toBeInTheDocument()
     expect(within(sidePanel).queryByRole('button', { name: '创建用印单' })).not.toBeInTheDocument()
     expect(within(sidePanel).queryByRole('button', { name: /40mm 参考框/ })).not.toBeInTheDocument()
@@ -681,18 +681,17 @@ describe('Seal workspace', () => {
     expect(screen.queryByRole('link', { name: '使用 PassAuth 登录' })).not.toBeInTheDocument()
   })
 
-  it('supports paste upload for OA approval screenshots and keeps click upload', async () => {
+  it('shows the shared focused upload frame for OA approval screenshots', async () => {
     render(<App />)
 
     await openDraft()
-    const proofDropzone = screen.getByLabelText('OA 审批截图粘贴或上传')
+    const proofUpload = screen.getByRole('button', { name: 'OA 审批截图上传区' })
 
-    expect(proofDropzone).toHaveTextContent('选中后可直接粘贴，或点图标选择图片')
-    expect(within(proofDropzone).getByRole('button', { name: '打开 OA 审批截图选择器' })).toBeInTheDocument()
-    expect(within(proofDropzone).queryByText('选择 OA 审批截图')).not.toBeInTheDocument()
-    const preview = within(proofDropzone).getByRole('img', { name: 'OA 审批截图预览' })
+    expect(proofUpload).toHaveAttribute('tabindex', '0')
+    expect(proofUpload).toHaveTextContent('选择、拖拽或粘贴图片')
+    const preview = screen.getByRole('img', { name: 'OA 审批截图预览' })
     expect(preview).toHaveAttribute('src', '/trada/seal/api/cases/case-1/approval-proof?v=2026-06-18T00%3A00%3A00.000Z')
-    expect(proofDropzone).toHaveTextContent('SV18.png')
+    expect(screen.getByText('SV18.png')).toBeInTheDocument()
   })
 
   it('shows selected layer size and rotation controls inside the PDF preview', async () => {
@@ -853,8 +852,8 @@ describe('Seal workspace', () => {
     await screen.findByRole('heading', { name: 'PDF 预览用印' })
     expect(screen.queryByRole('heading', { name: '新建用印单' })).not.toBeInTheDocument()
     expect(screen.getByText('上传合同后开始预览')).toBeInTheDocument()
-    fireEvent.change(screen.getByLabelText('上传合同 PDF/Word'), {
-      target: { files: [new File(['%PDF-1.4'], 'contract.pdf', { type: 'application/pdf' })] },
+    fireEvent.drop(screen.getByRole('button', { name: '合同文件上传区' }), {
+      dataTransfer: { files: [new File(['%PDF-1.4'], 'contract.pdf', { type: 'application/pdf' })] },
     })
 
     await waitFor(() =>
@@ -863,8 +862,14 @@ describe('Seal workspace', () => {
         expect.objectContaining({ method: 'POST', body: expect.any(FormData) }),
       ),
     )
-    fireEvent.change(screen.getByLabelText('OA 审批截图文件'), {
-      target: { files: [new File(['fake-png'], 'oa.png', { type: 'image/png' })] },
+    fireEvent.paste(screen.getByRole('button', { name: 'OA 审批截图上传区' }), {
+      clipboardData: {
+        items: [{
+          getAsFile: () => new File(['fake-png'], 'oa.png', { type: 'image/png' }),
+          kind: 'file',
+          type: 'image/png',
+        }],
+      },
     })
     fireEvent.change(screen.getByLabelText('用印标题与事由'), {
       target: { value: '本地合同草稿\n审批通过后盖章' },
@@ -1001,7 +1006,7 @@ describe('Seal workspace', () => {
     expect(await screen.findByRole('heading', { name: '草稿箱' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '继续编辑 失败后可见草稿' }))
     expect(await screen.findByRole('heading', { name: '工作台' })).toBeInTheDocument()
-    expect(screen.getByText('未上传合同')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '合同文件上传区' })).toHaveAttribute('title', '尚未选择合同文件')
     expect(screen.queryByLabelText('图层数量')).not.toBeInTheDocument()
     expect(createAttempts).toBe(1)
   })
@@ -1027,8 +1032,8 @@ describe('Seal workspace', () => {
     render(<App />)
 
     await screen.findByRole('heading', { name: 'PDF 预览用印' })
-    fireEvent.change(screen.getByLabelText('上传合同 PDF/Word'), {
-      target: { files: [new File(['%PDF-1.4'], 'contract.pdf', { type: 'application/pdf' })] },
+    fireEvent.drop(screen.getByRole('button', { name: '合同文件上传区' }), {
+      dataTransfer: { files: [new File(['%PDF-1.4'], 'contract.pdf', { type: 'application/pdf' })] },
     })
     await waitFor(() => expect(screen.getByText('contract.pdf')).toBeInTheDocument())
     fireEvent.change(screen.getByLabelText('用印标题与事由'), {
@@ -1194,7 +1199,7 @@ describe('Seal workspace', () => {
     expect(await screen.findByRole('heading', { name: '工作台' })).toBeInTheDocument()
     expect(await screen.findByText('上传合同后开始预览')).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '新建用印单' })).not.toBeInTheDocument()
-    expect(screen.getByText('未上传合同')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '合同文件上传区' })).toHaveAttribute('title', '尚未选择合同文件')
 
     fireEvent.click(screen.getByRole('button', { name: '草稿箱' }))
     expect(await screen.findByRole('button', { name: '继续编辑 客户年度采购协议' })).toBeInTheDocument()
@@ -1352,14 +1357,14 @@ describe('Seal workspace', () => {
     render(<App />)
 
     await openDraft()
-    expect(screen.getByText('contract.pdf')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '合同文件上传区' })).toHaveAttribute('title', 'contract.pdf')
     fireEvent.click(screen.getByRole('button', { name: '删除当前合同' }))
 
-    expect(await screen.findByText('未上传合同')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('button', { name: '合同文件上传区' })).toHaveAttribute('title', '尚未选择合同文件'))
     expect(fetchMock.mock.calls.some((call) => String(call[0]).endsWith('/api/cases/case-1/source-file'))).toBe(false)
 
     fireEvent.click(screen.getByRole('button', { name: '删除 OA 审批截图' }))
-    expect(await screen.findByText('尚未上传 OA 截图')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'OA 审批截图上传区' })).toHaveAttribute('title', '尚未选择图片'))
     expect(fetchMock.mock.calls.some((call) => String(call[0]).endsWith('/api/cases/case-1/approval-proof'))).toBe(false)
 
     fireEvent.click(screen.getByRole('button', { name: '草稿箱' }))
@@ -1472,8 +1477,8 @@ describe('Seal workspace', () => {
     fireEvent.click(screen.getByRole('button', { name: '新增印章' }))
     fireEvent.change(await screen.findByLabelText('印章名称'), { target: { value: '亚太合同章' } })
     fireEvent.change(screen.getByLabelText('所属文件夹'), { target: { value: 'folder-yatai' } })
-    fireEvent.change(screen.getByLabelText('上传印章图片'), {
-      target: { files: [new File(['stamp'], 'stamp.png', { type: 'image/png' })] },
+    fireEvent.drop(screen.getByRole('button', { name: '印章图片上传区' }), {
+      dataTransfer: { files: [new File(['stamp'], 'stamp.png', { type: 'image/png' })] },
     })
     fireEvent.click(screen.getByRole('button', { name: '保存印章' }))
     await waitFor(() =>

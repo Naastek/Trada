@@ -39,7 +39,7 @@ describe('Seal Design Mode', () => {
 
     expect(await screen.findByRole('heading', { name: '工作台' })).toBeInTheDocument()
     expect(screen.getByLabelText('PDF 用印预览')).toBeInTheDocument()
-    expect(await screen.findByText('未上传合同')).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: '合同文件上传区' })).toHaveAttribute('title', '尚未选择合同文件')
     expect(screen.queryByText('设计模式合同.pdf')).not.toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('button', { name: '草稿箱' }))

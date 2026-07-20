@@ -143,10 +143,10 @@ describe('SystemSettingsPage', () => {
 
     const fileInput = screen.getByLabelText('备份文件')
     expect(fileInput).toHaveClass('sr-only')
-    expect(screen.getByText('选择文件')).toBeInTheDocument()
+    expect(screen.getByText('选择、拖拽或粘贴文件')).toBeInTheDocument()
 
     await user.upload(fileInput, new File(['{}'], 'stoka-backup.json', { type: 'application/json' }))
-    expect(within(fileInput.closest('label') as HTMLElement).getByText('stoka-backup.json')).toBeInTheDocument()
+    expect(within(fileInput.closest('.file-input-field') as HTMLElement).getByText('stoka-backup.json')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: '导入备份' }))
 

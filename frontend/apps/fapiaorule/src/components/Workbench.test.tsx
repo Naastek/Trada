@@ -20,8 +20,14 @@ function renderLoaded(payload = { batch, items: [autoItem, exceptionItem, itiner
   api.fetchBatch.mockResolvedValue(payload)
   return render(<Workbench categories={['交通费', '办公费']} {...props} />)
 }
+function uploadInput() {
+  const input = document.querySelector<HTMLInputElement>('.workbench-queue-import .file-input-native')
+  if (!input) throw new Error('报销文件选择器不存在')
+  return input
+}
+function uploadFrame() { return screen.getByRole('button', { name: '报销文件上传区' }) }
 async function uploadFile() {
-  const input = screen.getByLabelText('选择报销文件')
+  const input = uploadInput()
   fireEvent.change(input, { target: { files: [new File(['invoice'], 'invoice.pdf', { type: 'application/pdf' })] } })
   fireEvent.click(screen.getByRole('button', { name: '创建批次并自动分类' }))
   await screen.findByText(/已添加 \d+ 个文件。/)
@@ -43,8 +49,8 @@ describe('Workbench', () => {
   it('creates a batch then uploads all selected files', async () => {
     renderLoaded()
     const queue = screen.getByRole('complementary', { name: '上传队列' })
-    expect(within(queue).getByLabelText('选择报销文件')).toBeInTheDocument()
-    expect(screen.getAllByLabelText('选择报销文件')).toHaveLength(1)
+    expect(within(queue).getByRole('button', { name: '报销文件上传区' })).toBeInTheDocument()
+    expect(document.querySelectorAll('.workbench-queue-import .file-input-native')).toHaveLength(1)
     expect(document.querySelector('.workbench-import-panel')).not.toBeInTheDocument()
     await uploadFile()
     expect(api.createBatch).toHaveBeenCalledWith(expect.stringMatching(/^报销批次 \d{4}-\d{2}-\d{2} \d{2}:\d{2}$/))
@@ -61,16 +67,23 @@ describe('Workbench', () => {
     expect(screen.queryByText('自动识别完成')).not.toBeInTheDocument()
   })
 
-  it('keeps drag-and-drop file selection in the left upload queue', () => {
+  it('uses the shared upload frame for file choosing, dropping, and pasting', () => {
     renderLoaded()
-    const queue = screen.getByRole('complementary', { name: '上传队列' })
-    const importRegion = within(queue).getByRole('region', { name: '导入第一批文件' })
+    const frame = uploadFrame()
+    const nativeClick = vi.spyOn(uploadInput(), 'click')
     const droppedFile = new File(['invoice'], '拖入发票.pdf', { type: 'application/pdf' })
 
-    fireEvent.drop(importRegion, { dataTransfer: { files: [droppedFile] } })
+    fireEvent.click(frame)
+    expect(nativeClick).toHaveBeenCalledTimes(1)
+    fireEvent.drop(frame, { dataTransfer: { files: [droppedFile] } })
 
-    expect(within(queue).getByText('本次已选择 1 个文件')).toBeInTheDocument()
-    expect(within(queue).getByRole('button', { name: '创建批次并自动分类' })).toBeEnabled()
+    expect(screen.getByLabelText('本次待导入文件')).toHaveTextContent('拖入发票.pdf')
+    frame.focus()
+    fireEvent.paste(frame, { clipboardData: { items: [{ kind: 'file', getAsFile: () => new File(['image'], '粘贴发票.png', { type: 'image/png' }) }] } })
+
+    expect(frame).toHaveFocus()
+    expect(screen.getByLabelText('本次待导入文件')).toHaveTextContent('粘贴发票.png')
+    expect(screen.getByRole('button', { name: '创建批次并自动分类' })).toBeEnabled()
   })
 
   it('opens every recognized invoice for confirmation, requires a missing amount, and advances to the next invoice', async () => {
@@ -206,7 +219,7 @@ describe('Workbench', () => {
     api.uploadBatchItems.mockResolvedValueOnce({ items: [autoItem], exceptions: [], excluded_itineraries: ['出租车行程单.pdf'] })
     api.fetchBatch.mockResolvedValueOnce({ batch, items: [autoItem], exceptions: [] })
 
-    const input = screen.getByLabelText('选择报销文件')
+    const input = uploadInput()
     fireEvent.change(input, { target: { files: [
       new File(['invoice'], '出租车发票.pdf', { type: 'application/pdf' }),
       new File(['itinerary'], '出租车行程单.pdf', { type: 'application/pdf' }),
@@ -219,7 +232,7 @@ describe('Workbench', () => {
   it('accepts files dropped onto the upload zone', async () => {
     renderLoaded()
     const file = new File(['dropped invoice'], 'dropped.pdf', { type: 'application/pdf' })
-    fireEvent.drop(screen.getByRole('region', { name: '导入第一批文件' }), { dataTransfer: { files: [file] } })
+    fireEvent.drop(uploadFrame(), { dataTransfer: { files: [file] } })
     expect(screen.getByRole('button', { name: '创建批次并自动分类' })).toBeEnabled()
   })
 
@@ -234,7 +247,7 @@ describe('Workbench', () => {
     expect(onActiveBatchChange).toHaveBeenLastCalledWith(null)
     expect(screen.getByRole('button', { name: '创建批次并自动分类' })).toBeInTheDocument()
 
-    const input = screen.getByLabelText('选择报销文件')
+    const input = uploadInput()
     fireEvent.change(input, { target: { files: [new File(['next invoice'], 'next-invoice.pdf', { type: 'application/pdf' })] } })
     fireEvent.click(screen.getByRole('button', { name: '创建批次并自动分类' }))
 
@@ -245,7 +258,7 @@ describe('Workbench', () => {
   it('clears the native picker after upload and when starting a new batch so the same file can be selected again', async () => {
     const file = new File(['invoice'], 'invoice.pdf', { type: 'application/pdf' })
     renderLoaded()
-    const input = screen.getByLabelText('选择报销文件')
+    const input = uploadInput()
 
     Object.defineProperty(input, 'value', { configurable: true, writable: true, value: 'C:\\fakepath\\invoice.pdf' })
     fireEvent.change(input, { target: { files: [file] } })
@@ -337,7 +350,7 @@ describe('Workbench', () => {
     await uploadFile()
 
     const nextFile = new File(['dining invoice'], '招待餐饮.pdf', { type: 'application/pdf' })
-    fireEvent.change(screen.getByLabelText('选择报销文件'), { target: { files: [nextFile] } })
+    fireEvent.change(uploadInput(), { target: { files: [nextFile] } })
     expect(screen.getByText(/本次文件将追加到/)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '追加并自动分类' }))
 
@@ -421,7 +434,8 @@ describe('Workbench', () => {
 
     await screen.findByText(/删除后刷新失败；当前批次操作保持禁用。/)
     expect(screen.getByRole('button', { name: '追加并自动分类' })).toBeDisabled()
-    expect(screen.getByLabelText('选择报销文件')).toBeDisabled()
+    expect(uploadFrame()).toHaveAttribute('aria-disabled', 'true')
+    expect(uploadInput()).toBeDisabled()
     expect(screen.getByRole('button', { name: '正在处理…' })).toBeDisabled()
     openDetail(exceptionItem.original_filename)
     expect(screen.getByRole('button', { name: '确认图片识别信息正确' })).toBeDisabled()
@@ -755,7 +769,7 @@ describe('Workbench', () => {
     api.uploadBatchItems.mockResolvedValue({ items: [autoItem, exceptionItem], exceptions: [exception] })
     api.fetchBatch.mockRejectedValue(new Error('刷新失败'))
     render(<Workbench categories={['交通费', '办公费']} />)
-    const input = screen.getByLabelText('选择报销文件')
+    const input = uploadInput()
     fireEvent.change(input, { target: { files: [new File(['invoice'], 'invoice.pdf', { type: 'application/pdf' })] } })
     fireEvent.click(screen.getByRole('button', { name: '创建批次并自动分类' }))
     await screen.findByText(/刷新失败；当前批次操作保持禁用。/)
@@ -891,7 +905,7 @@ describe('Workbench', () => {
     expect(screen.getByRole('button', { name: `删除文件：${autoItem.original_filename}` })).toBeDisabled()
 
     finishDownload(new Blob(['export']))
-    await waitFor(() => expect(screen.getByLabelText('选择报销文件')).toBeEnabled())
+    await waitFor(() => expect(uploadInput()).toBeEnabled())
   })
 
   it('keeps export disabled until a pending reorder is committed', async () => {
@@ -948,7 +962,7 @@ describe('Workbench', () => {
     const rendered = render(<Workbench activeBatchId={batch.id} categories={['交通费']} onActiveBatchChange={onActiveBatchChange} />)
 
     await screen.findByRole('button', { name: '追加并自动分类' })
-    fireEvent.change(screen.getByLabelText('选择报销文件'), { target: { files: [new File(['stale upload'], 'stale-upload.pdf', { type: 'application/pdf' })] } })
+    fireEvent.change(uploadInput(), { target: { files: [new File(['stale upload'], 'stale-upload.pdf', { type: 'application/pdf' })] } })
     fireEvent.click(screen.getByRole('button', { name: '追加并自动分类' }))
     await waitFor(() => expect(api.uploadBatchItems).toHaveBeenCalledWith(batch.id, [expect.objectContaining({ name: 'stale-upload.pdf' })]))
 
@@ -991,7 +1005,7 @@ describe('Workbench duplicate warnings', () => {
   expect(await screen.findByText('已只保留“交通发票.pdf”，本组其余票据已删除。')).toBeInTheDocument()
   expect(screen.queryByText('疑似重复票据（1 组）')).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: '同时导出 Excel 和 PDF' })).toBeEnabled()
-  expect(screen.getByLabelText('选择报销文件')).toHaveAttribute('accept', expect.stringContaining('image/jpeg'))
+  expect(uploadInput()).toHaveAttribute('accept', expect.stringContaining('image/jpeg'))
   })
 
   it('groups three copies together and can keep a later invoice while deleting the other two', async () => {
