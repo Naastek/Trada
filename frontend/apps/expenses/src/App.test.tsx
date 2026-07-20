@@ -342,6 +342,17 @@ describe('Expenses app', () => {
     expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/rules/test'), expect.objectContaining({ method: 'POST', body: expect.any(FormData) }))
   })
 
+  it('accepts a PDF dropped onto the rule test upload area', async () => {
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: '规则测试' }))
+
+    const file = new File(['pdf'], '拖入测试发票.pdf', { type: 'application/pdf' })
+    fireEvent.drop(screen.getByRole('region', { name: '上传测试发票' }), { dataTransfer: { files: [file] } })
+
+    expect(screen.getAllByText('拖入测试发票.pdf')).toHaveLength(2)
+    expect(screen.getByRole('button', { name: '识别并测试规则' })).toBeEnabled()
+  })
+
   it('keeps the tested file available for rerun and opens the matched category for editing', async () => {
     const baseFetch = vi.mocked(fetch).getMockImplementation()!
     vi.mocked(fetch).mockImplementation(async (input: string | URL | Request, init?: RequestInit) => {

@@ -315,7 +315,15 @@ function RuleTestWorkspace({ state, file, response, error, testing, onFileSelect
     </header>
 
     <div className="rule-test-entry">
-      <section className="rule-test-upload" aria-labelledby="rule-test-upload-title">
+      <section
+        className="rule-test-upload"
+        aria-labelledby="rule-test-upload-title"
+        onDragOver={(event) => event.preventDefault()}
+        onDrop={(event) => {
+          event.preventDefault()
+          if (!testing) onFileSelect(event.dataTransfer.files[0] ?? null)
+        }}
+      >
         <div className="rule-test-section-heading"><span className="rule-test-section-icon"><FileUp aria-hidden="true" size={18} /></span><div><h3 id="rule-test-upload-title">上传测试发票</h3><p>支持文字型或扫描型 PDF，单个文件最大 15 MiB。</p></div></div>
         <FileInput accept="application/pdf,.pdf" buttonLabel="选择 PDF" className="rule-test-file-input" disabled={testing} file={file} label="PDF 发票" placeholder="拖入或选择一张需要验证的发票" onFileSelect={onFileSelect} />
         <div className="rule-test-upload-footer"><span>{file ? <>已选择 <strong>{file.name}</strong></> : '选择文件后即可开始测试'}</span><Button disabled={!file || testing} icon={<FileSearch size={15} />} variant="primary" onClick={onRun}>{testing ? '正在识别票面…' : '识别并测试规则'}</Button></div>
