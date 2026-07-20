@@ -1342,6 +1342,63 @@ test('forward-only schema gate allows only the scoped FormDesk subject-stamp cle
   }
 })
 
+test('forward-only schema gate allows only the exact FormDesk signing-preset runtime insert', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'trada-forward-schema-formdesk-signing-preset-'))
+  const previous = path.join(root, 'previous')
+  const release = path.join(root, 'release')
+  const statement = `insert into signing_presets(
+    id, kind, name, image_data, user_id, service_company_id,
+    document_sides, default_layers, is_default, created_at, updated_at
+  ) values(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  const source = (methodName = 'createSigningPreset', finalArgument = 'timestamp') => [
+    'db.exec(`create table if not exists users (id text primary key);`)',
+    'db.exec(`create table if not exists signing_presets (id text primary key);`)',
+    'export function createRepository() {',
+    '  return {',
+    `    ${methodName}(input) {`,
+    `      db.prepare(${JSON.stringify(statement)}).run(`,
+    '        id, kind, name, imageData, userId, serviceCompanyId,',
+    '        JSON.stringify(documentSides), defaultLayers, input.isDefault ? 1 : 0,',
+    `        timestamp, ${finalArgument},`,
+    '      )',
+    '    },',
+    '  }',
+    '}',
+    '',
+  ].join('\n')
+
+  try {
+    await writeSchemaFixture(previous)
+    await writeSchemaFixture(release)
+    const formdeskSource = path.join(release, 'backend/apps/formdesk/server/repository.ts')
+    await writeFile(formdeskSource, source())
+
+    const accepted = spawnSync(process.execPath, [forwardSchemaScript, previous, release], {
+      cwd: process.cwd(),
+      encoding: 'utf8',
+    })
+    assert.equal(accepted.status, 0, accepted.stderr)
+
+    await writeFile(formdeskSource, source('insertSigningPreset'))
+    const renamedMethod = spawnSync(process.execPath, [forwardSchemaScript, previous, release], {
+      cwd: process.cwd(),
+      encoding: 'utf8',
+    })
+    assert.notEqual(renamedMethod.status, 0)
+    assert.match(renamedMethod.stderr, /context|mutation|unsafe|forward/i)
+
+    await writeFile(formdeskSource, source('createSigningPreset', 'nowIso()'))
+    const changedArgument = spawnSync(process.execPath, [forwardSchemaScript, previous, release], {
+      cwd: process.cwd(),
+      encoding: 'utf8',
+    })
+    assert.notEqual(changedArgument.status, 0)
+    assert.match(changedArgument.stderr, /context|mutation|unsafe|forward/i)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
 test('forward-only schema gate allows only the exact immutable Seal asset-version insert', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'trada-forward-schema-seal-asset-allowlist-'))
   const previous = path.join(root, 'previous')
