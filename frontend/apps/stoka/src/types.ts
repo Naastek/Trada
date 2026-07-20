@@ -1,6 +1,5 @@
 import type { PermissionDebugContext } from '@trada/shared/moduleAccess'
 import type { PlanModel } from './planModel'
-export { DEFAULT_THEME_MODE as defaultThemeMode, THEME_MODES as themeModes, type ThemeMode } from '@trada/ui/theme'
 
 export const OWNED_WAREHOUSE_TYPE = '星双耀港口大仓'
 
@@ -31,8 +30,6 @@ export type User = {
   }
   permissionDebug?: PermissionDebugContext
 }
-
-export const themeStoragePrefix = 'stoka-theme:'
 
 export type Product = {
   id: string

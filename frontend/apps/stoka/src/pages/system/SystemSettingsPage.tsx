@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { DatabaseBackup, RotateCcw, Save, Upload } from 'lucide-react'
-import { ThemeMode, AppData, BackupRow, User } from '../../types'
-import { ThemeChoiceGroup } from '@trada/ui/shell'
+import { AppData, BackupRow, User } from '../../types'
 import { EmptyState, ErrorState, LoadingState, PermissionGate } from '@trada/ui/states'
 import { fetchBackups, patchJson, putJson, requestErrorMessage, requestJson } from '../../api/client'
 import { useConfirmDialog } from '@trada/ui/surfaces'
@@ -102,8 +101,6 @@ export function SystemSettingsPage({
   reload,
   user,
   onUserPreferencesChange,
-  theme,
-  onThemeChange,
   sidebarCollapsed,
   onSidebarCollapsedChange,
   canManageBackups,
@@ -114,8 +111,6 @@ export function SystemSettingsPage({
   reload: () => Promise<void>
   user: User
   onUserPreferencesChange: (preferences: UserPreferenceResponse) => void
-  theme: ThemeMode
-  onThemeChange: (theme: ThemeMode) => void
   sidebarCollapsed: boolean
   onSidebarCollapsedChange: (collapsed: boolean) => void
   canManageBackups: boolean
@@ -133,8 +128,6 @@ export function SystemSettingsPage({
               </div>
               <div className="settings-section settings-section--interface">
                 <InterfacePreferenceSettings
-                  theme={theme}
-                  onThemeChange={onThemeChange}
                   sidebarCollapsed={sidebarCollapsed}
                   onSidebarCollapsedChange={onSidebarCollapsedChange}
                 />
@@ -174,26 +167,15 @@ type UserPreferenceResponse = Partial<Pick<
 }
 
 function InterfacePreferenceSettings({
-  theme,
-  onThemeChange,
   sidebarCollapsed,
   onSidebarCollapsedChange,
 }: {
-  theme: ThemeMode
-  onThemeChange: (theme: ThemeMode) => void
   sidebarCollapsed: boolean
   onSidebarCollapsedChange: (collapsed: boolean) => void
 }) {
   return (
     <Panel title="界面偏好">
       <div className="settings-grid settings-grid--single">
-        <section className="setting-row setting-row--wide">
-          <span>
-            <strong>主题</strong>
-            <small>主题会按当前账号保存。</small>
-          </span>
-          <ThemeChoiceGroup theme={theme} onThemeChange={onThemeChange} />
-        </section>
         <label className="setting-row setting-row--wide setting-row--toggle">
           <span>
             <strong>左侧导航</strong>

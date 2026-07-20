@@ -13,15 +13,10 @@ import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
 import { Button, IconButton } from '@trada/ui/controls'
 import { ContentRefreshTransition } from '@trada/ui/motion'
 import { Page, Panel } from '@trada/ui/surfaces'
-import { AppSwitchMenu, SidebarCollapseButton, ThemeChoiceGroup, useMobileNavigationDisclosure } from '@trada/ui/shell'
+import { AppSwitchMenu, SidebarCollapseButton, useMobileNavigationDisclosure } from '@trada/ui/shell'
 import { ErrorState, LoadingState } from '@trada/ui/states'
 import { SessionExpiredDialog } from '@trada/ui/authScreens'
 import { useIdleSessionGuard } from '@trada/ui/sessionGuard'
-import {
-  DEFAULT_THEME_MODE,
-  isTradaThemeMode,
-  type ThemeMode,
-} from '@trada/ui/theme'
 
 import { getCurrentAccount, logout, SESSION_EXPIRED_EVENT, type CurrentAccount } from './api'
 import { ChangeOwnPasswordPanel } from './components/ChangeOwnPasswordPanel'
@@ -34,8 +29,6 @@ import { PermissionDebug } from './routes/PermissionDebug'
 import { isTradaRootNextPath, loginDestinationLaunchUrl, safeNextPath } from './routes/loginNextPath'
 
 type PassAuthView = 'account' | 'permissions' | 'permission-debug'
-
-const PASSAUTH_THEME_STORAGE_PREFIX = 'passauth-theme'
 
 const MODULES: Array<{ key: ModuleKey; label: string; href: string }> = [
   { key: 'formdesk', label: 'FormDesk', href: TRADA_DEPLOY_BASE_PATHS.formdesk },
@@ -62,31 +55,6 @@ function accountDisplayName(account: CurrentAccount) {
 function moduleGrantEnabled(account: CurrentAccount, moduleKey: ModuleKey) {
   if (account.isPlatformAdmin) return account.status === 'active'
   return account.grants.some((grant) => grant.moduleKey === moduleKey && grant.enabled)
-}
-
-function isThemeMode(value: string | null): value is ThemeMode {
-  return isTradaThemeMode(value)
-}
-
-function getThemeStorageKey(account: CurrentAccount) {
-  return `${PASSAUTH_THEME_STORAGE_PREFIX}:${account.id}`
-}
-
-function readStoredThemeMode(account: CurrentAccount): ThemeMode {
-  try {
-    const storedTheme = window.localStorage.getItem(getThemeStorageKey(account))
-    return isThemeMode(storedTheme) ? storedTheme : DEFAULT_THEME_MODE
-  } catch {
-    return DEFAULT_THEME_MODE
-  }
-}
-
-function writeStoredThemeMode(account: CurrentAccount, themeMode: ThemeMode) {
-  try {
-    window.localStorage.setItem(getThemeStorageKey(account), themeMode)
-  } catch {
-    // Theme persistence is best-effort; the visible theme still updates for this session.
-  }
 }
 
 interface PassAuthSidebarProps {
@@ -184,33 +152,16 @@ function ModuleAccessCard({ account }: { account: CurrentAccount }) {
   )
 }
 
-interface ThemePanelProps {
-  themeMode: ThemeMode
-  onThemeModeChange: (themeMode: ThemeMode) => void
-}
-
-function ThemePanel({ themeMode, onThemeModeChange }: ThemePanelProps) {
-  return (
-    <Panel title="主题" hint="主题会按当前账号保存。">
-      <ThemeChoiceGroup theme={themeMode} onThemeChange={onThemeModeChange} />
-    </Panel>
-  )
-}
-
 interface MyAccountDashboardProps {
   account: CurrentAccount
-  themeMode: ThemeMode
   onOpenPermissions: () => void
   onPasswordChanged: () => void
-  onThemeModeChange: (themeMode: ThemeMode) => void
 }
 
 function MyAccountDashboard({
   account,
-  themeMode,
   onOpenPermissions,
   onPasswordChanged,
-  onThemeModeChange,
 }: MyAccountDashboardProps) {
   return (
     <Page
@@ -249,7 +200,6 @@ function MyAccountDashboard({
         <ModuleAccessCard account={account} />
 
         <ChangeOwnPasswordPanel username={account.username} onPasswordChanged={onPasswordChanged} />
-        <ThemePanel themeMode={themeMode} onThemeModeChange={onThemeModeChange} />
       </div>
     </Page>
   )
@@ -299,7 +249,6 @@ function PassAuthWorkspace({
   const [view, setView] = useState<PassAuthView>('account')
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
-  const [themeMode, setThemeMode] = useState<ThemeMode>(() => readStoredThemeMode(account))
   const { toasts, pushToast } = useToast()
   const { headerRef: mobileHeaderRef, menuRef: mobileMenuRef } = useMobileNavigationDisclosure({
     open: mobileMenuOpen,
@@ -316,15 +265,6 @@ function PassAuthWorkspace({
   useEffect(() => {
     setMobileMenuOpen(false)
   }, [view])
-
-  useEffect(() => {
-    setThemeMode(readStoredThemeMode(account))
-  }, [account])
-
-  useEffect(() => {
-    document.documentElement.dataset.theme = themeMode
-    writeStoredThemeMode(account, themeMode)
-  }, [account, themeMode])
 
   useEffect(() => {
     function handleToast(event: Event) {
@@ -428,10 +368,8 @@ function PassAuthWorkspace({
           ) : (
             <MyAccountDashboard
               account={account}
-              themeMode={themeMode}
               onOpenPermissions={() => setView('permissions')}
               onPasswordChanged={onPasswordChanged}
-              onThemeModeChange={setThemeMode}
             />
           )}
         </ContentRefreshTransition>

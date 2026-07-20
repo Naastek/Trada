@@ -1,7 +1,6 @@
 import { useEffect, useRef, type ReactNode } from 'react'
 import { ArrowLeftRight, ChevronDown, ChevronLeft, ChevronRight, LogOut, Menu, X } from 'lucide-react'
 import type { TradaAppSwitchOption } from './appSwitch'
-import { TRADA_THEME_OPTIONS, type ThemeMode } from './theme'
 import { Button, IconButton } from './controls'
 
 export type AppSwitchMenuOption = TradaAppSwitchOption & { current: boolean }
@@ -251,32 +250,6 @@ export function AppShell({
       </aside>
       <main className={mainClassName}>{children}</main>
       {overlay}
-    </div>
-  )
-}
-
-/** 账号级主题切换器（sage / blue / mono），两个 app 设置页共用。 */
-export function ThemeChoiceGroup({
-  theme,
-  onThemeChange,
-}: {
-  theme: ThemeMode
-  onThemeChange: (mode: ThemeMode) => void
-}) {
-  return (
-    <div className="theme-choice-group" role="group" aria-label="主题">
-      {TRADA_THEME_OPTIONS.map((option) => (
-        <button
-          key={option.mode}
-          aria-pressed={theme === option.mode}
-          className={theme === option.mode ? 'theme-choice theme-choice--active' : 'theme-choice'}
-          type="button"
-          onClick={() => onThemeChange(option.mode)}
-        >
-          <span aria-hidden="true" className={`theme-choice__swatch theme-choice__swatch--${option.mode}`} />
-          <span>{option.label}</span>
-        </button>
-      ))}
     </div>
   )
 }

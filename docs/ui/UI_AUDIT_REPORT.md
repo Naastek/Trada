@@ -5,6 +5,8 @@
 > 最后更新：2026-06-30
 > 配套：[STOKA_HEADER_DESCRIPTION_RCA.md](STOKA_HEADER_DESCRIPTION_RCA.md)（页头 RCA）、[UI_UNIFICATION_STRATEGY.md](UI_UNIFICATION_STRATEGY.md)（统一化策略）
 
+> 历史审计说明：本文矩阵与 F1–F7 保留 2026-06-30 的起点证据，其中 `ThemeChoiceGroup` 和多主题逻辑已退役；当前所有应用只使用共享松石绿 token，现行规范以 `trada-ui-design-system.md` 为准。
+
 审计对象：`frontend/apps/{platform,formdesk,stoka,seal}`，共享层 `frontend/packages/ui`（`@trada/ui`）。标准：内部 B 端运营工具——紧凑、表格优先、状态完整、权限清晰、可一致扩展到新应用。
 
 > **收敛状态（2026-06-30 更新）**：本报告记录的是统一化前的分叉现状。下列「必须统一」项已落地并上线（分支 `codex/trada-deep-optimization-deploy`）：页头单一来源（CX2）、壳层 CSS 上移（CX3）、简单 Modal 统一（CX4）、共享状态组件 + PermissionGate（CX7a）、Stoka 补货队列处置入口（CX7b）、回归护栏（CX8）、Modal z-index 阶梯（CX10）。**仍待办**：表单基元统一（formdesk/platform/seal 裸控件，部分完成）与共享 AppShell 容器抽取（F1，最高风险，逐应用推进）。详见 [UI_UNIFICATION_STRATEGY.md](UI_UNIFICATION_STRATEGY.md) §8 与 [FINAL_UI_UNIFICATION_EXECUTION_LEDGER.md](FINAL_UI_UNIFICATION_EXECUTION_LEDGER.md)。因此下文矩阵/发现（F1–F7、十维度矩阵）描述的是**起点**，Modal/状态/权限/页头/壳层 CSS 维度现已收敛。

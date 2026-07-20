@@ -22,16 +22,11 @@ import {
 import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
 import { ContentRefreshTransition } from '@trada/ui/motion'
-import {
-  DEFAULT_THEME_MODE,
-  isTradaThemeMode,
-  type ThemeMode,
-} from '@trada/ui/theme'
 import { Button, IconButton } from '@trada/ui/controls'
 import { Modal, ModalActions, Page, useConfirmDialog } from '@trada/ui/surfaces'
 import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
 import { Field as TextField, NativeSelectField as SelectField } from '@trada/ui/form'
-import { AppShell, PermissionDebugFloatingNotice as PermissionDebugNotice, ThemeChoiceGroup } from '@trada/ui/shell'
+import { AppShell, PermissionDebugFloatingNotice as PermissionDebugNotice } from '@trada/ui/shell'
 import {
   AccessDeniedScreen as SharedAccessDeniedScreen,
   PassAuthRedirectScreen as SharedPassAuthRedirectScreen,
@@ -221,8 +216,6 @@ function buildMultiRawInput(rawInputs: string[]): string {
 const BLANK_PREVIEW_VALUE = '\u200b'
 const APP_NAME = 'FormDesk'
 const APP_SWITCH_OPTIONS = appSwitchOptionsFor('formdesk')
-const THEME_STORAGE_KEY = 'formdesk-theme'
-const LEGACY_THEME_STORAGE_KEY = 'trada-theme'
 const PREVIEW_FIELDS: PreviewEditableField[] = [
   'serviceCompanyId',
   'customerId',
@@ -675,7 +668,6 @@ type InitialAppState = {
   cleanDraftSnapshot: string
   draft: DraftFormValues | null
   loading: boolean
-  themeMode: ThemeMode
 }
 
 function createInitialAppState(): InitialAppState {
@@ -686,55 +678,11 @@ function createInitialAppState(): InitialAppState {
     cleanDraftSnapshot: '',
     draft: null,
     loading: true,
-    themeMode: getInitialThemeMode(),
   }
 }
 
 function hasManualSignatureLayers(layers: SignatureLayerState): boolean {
   return layers.pickup.length > 0 || layers.delivery.length > 0
-}
-
-function isThemeMode(value: string | null): value is ThemeMode {
-  return isTradaThemeMode(value)
-}
-
-function getThemeStorageKey(user: UserRecord): string {
-  return `${THEME_STORAGE_KEY}:${user.id}`
-}
-
-function getLegacyThemeStorageKey(user: UserRecord): string {
-  return `${LEGACY_THEME_STORAGE_KEY}:${user.id}`
-}
-
-function readStoredThemeMode(primaryKey: string, legacyKey?: string): ThemeMode {
-  if (typeof window === 'undefined' || typeof window.localStorage?.getItem !== 'function') {
-    return DEFAULT_THEME_MODE
-  }
-
-  const stored = window.localStorage.getItem(primaryKey)
-
-  if (isThemeMode(stored)) {
-    return stored
-  }
-
-  const legacyStored = legacyKey ? window.localStorage.getItem(legacyKey) : null
-
-  if (isThemeMode(legacyStored)) {
-    if (typeof window.localStorage.setItem === 'function') {
-      window.localStorage.setItem(primaryKey, legacyStored)
-    }
-    return legacyStored
-  }
-
-  return DEFAULT_THEME_MODE
-}
-
-function getInitialThemeMode(): ThemeMode {
-  return readStoredThemeMode(THEME_STORAGE_KEY, LEGACY_THEME_STORAGE_KEY)
-}
-
-function getStoredThemeModeForUser(user: UserRecord): ThemeMode {
-  return readStoredThemeMode(getThemeStorageKey(user), getLegacyThemeStorageKey(user))
 }
 
 function buildSavedDataExport(bootstrap: BootstrapPayload) {
@@ -3588,13 +3536,9 @@ function SettingsWorkspace({
 
 function AppSettingsWorkspace({
   bootstrap,
-  themeMode,
-  onThemeModeChange,
   onToast,
 }: {
   bootstrap: BootstrapPayload
-  themeMode: ThemeMode
-  onThemeModeChange: (mode: ThemeMode) => void
   onToast: (text: string, tone?: ToastTone) => void
 }) {
   const exportCounts = [
@@ -3645,16 +3589,6 @@ function AppSettingsWorkspace({
             </div>
           </section>
         ) : null}
-
-        <section className="panel app-settings-panel">
-          <div className="panel-heading">
-            <div>
-              <h2>主题</h2>
-              <p className="muted">主题会按当前账号保存。</p>
-            </div>
-          </div>
-          <ThemeChoiceGroup theme={themeMode} onThemeChange={onThemeModeChange} />
-        </section>
       </div>
     </Page>
   )
@@ -3840,7 +3774,6 @@ export default function App() {
   const [activeView, setActiveView] = useState<ViewKey>(() => getInitialActiveView())
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
-  const [themeMode, setThemeMode] = useState<ThemeMode>(initialAppState.themeMode)
   const [loading, setLoading] = useState(initialAppState.loading)
   const [needsLogin, setNeedsLogin] = useState(false)
   const [accessDeniedMessage, setAccessDeniedMessage] = useState('')
@@ -3866,7 +3799,6 @@ export default function App() {
   function replaceBootstrapForActiveUser(payload: BootstrapPayload) {
     const nextDraft = createDraftWithBootstrap(payload)
 
-    setThemeMode(getStoredThemeModeForUser(payload.currentUser))
     setBootstrap(payload)
     setDraft(nextDraft)
     setCleanDraftSnapshot(serializeDraftState(nextDraft))
@@ -3883,7 +3815,6 @@ export default function App() {
       setLoading(true)
       try {
         const payload = await fetchBootstrapWithCache()
-        setThemeMode(getStoredThemeModeForUser(payload.currentUser))
         setBootstrap(payload)
         setDraft((current) => {
           if (current) {
@@ -3935,13 +3866,6 @@ export default function App() {
     setActiveView(fallbackView)
     writeActiveViewHash(fallbackView, 'replace')
   }, [activeView, bootstrap])
-
-  useEffect(() => {
-    if (bootstrap && typeof window.localStorage?.setItem === 'function') {
-      window.localStorage.setItem(getThemeStorageKey(bootstrap.currentUser), themeMode)
-    }
-    document.documentElement.dataset.theme = themeMode
-  }, [bootstrap, themeMode])
 
   const hasUnsavedDraftWork =
     Boolean(draft && cleanDraftSnapshot && serializeDraftState(draft) !== cleanDraftSnapshot) ||
@@ -4225,8 +4149,6 @@ export default function App() {
           {activeView === 'settings' ? (
             <AppSettingsWorkspace
               bootstrap={bootstrap}
-              themeMode={themeMode}
-              onThemeModeChange={setThemeMode}
               onToast={pushToast}
             />
           ) : null}

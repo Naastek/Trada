@@ -36,9 +36,9 @@
 | CX10 | Modal z-index fix | `ccca6192` | ✅ 存在 |
 
 ### A.3 共享 `@trada/ui` 资产（exports 校验）
-`frontend/packages/ui/package.json` exports 含：`surfaces`（Page/Modal）、`form`、`states`、`shell`、`controls`、`choiceSelect`、`layout`、`theme`、`authScreens`、`sessionGuard`、`motion`，以及 CSS：`styles/foundation.css`、`styles/components.css`、`styles/shell.css`、`styles.css`、`motion.css`。
+`frontend/packages/ui/package.json` exports 含：`surfaces`（Page/Modal）、`form`、`states`、`shell`、`controls`、`choiceSelect`、`layout`、`authScreens`、`sessionGuard`、`motion`，以及 CSS：`styles/foundation.css`、`styles/components.css`、`styles/shell.css`、`styles.css`、`motion.css`。主题切换 API 已退役，foundation 只提供唯一松石绿 token。
 - `@trada/ui/form` 导出：`DateInput`、`Field`、`SelectField`、`FormGrid`、`FilterGrid`、`FormActions`、`FormSummary`。
-- `@trada/ui/shell` 导出：`SidebarCollapseButton`、`AppSwitchMenu`、`ThemeChoiceGroup`、`PermissionDebugFloatingNotice`（壳层基元，尚无统一 `<AppShell>` 容器）。
+- `@trada/ui/shell` 导出：`AppShell`、`SidebarCollapseButton`、`AppSwitchMenu`、`PermissionDebugFloatingNotice`。
 - `@trada/ui/states`：`states.test.mjs` 守护（LoadingState/EmptyState/ErrorState/SuccessState/PermissionGate）。
 
 ### A.4 z-index ladder（核心不可破坏规则）— ✅ 正确

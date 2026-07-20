@@ -153,7 +153,6 @@ describe('App account management', () => {
   afterEach(() => {
     vi.restoreAllMocks()
     window.localStorage.clear()
-    document.documentElement.removeAttribute('data-theme')
   })
 
   it('routes unauthenticated users to PassAuth without local login', async () => {
@@ -1006,22 +1005,9 @@ describe('App account management', () => {
     expect(screen.getByRole('heading', { name: '界面偏好' })).toBeInTheDocument()
     expect(screen.getByText('计划安全库存放大比例')).toBeInTheDocument()
     expect(screen.getByText('船期默认天数')).toBeInTheDocument()
-    expect(screen.queryByTitle('切换主题')).not.toBeInTheDocument()
-    expect(screen.getByRole('group', { name: '主题' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '松石绿' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '海港蓝' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '黑白' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '暗夜' })).not.toBeInTheDocument()
-    expect(screen.getByText('主题会按当前账号保存。')).toBeInTheDocument()
-
-    await userEvent.click(screen.getByRole('button', { name: '海港蓝' }))
-
-    expect(document.documentElement).toHaveAttribute('data-theme', 'blue')
-    expect(window.localStorage.setItem).toHaveBeenCalledWith('stoka-theme:USER-ADMIN', 'blue')
-    expect(appStyles).toContain(":root[data-theme='blue']")
-    expect(appStyles).toContain(":root[data-theme='mono']")
-    expect(appStyles).not.toContain(":root[data-theme='clay']")
-    expect(appStyles).not.toContain(":root[data-theme='dark']")
+    expect(screen.queryByRole('group', { name: '主题' })).not.toBeInTheDocument()
+    expect(screen.queryByText('主题会按当前账号保存。')).not.toBeInTheDocument()
+    expect(appStyles).not.toContain('data-theme')
   })
 
   it('hides business parameters in system settings from non-admin roles', async () => {

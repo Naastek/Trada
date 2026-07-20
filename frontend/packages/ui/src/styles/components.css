@@ -377,54 +377,6 @@
   color: var(--color-danger);
 }
 
-.theme-choice-group {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-
-.theme-choice {
-  min-height: 34px;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0 12px;
-  border: 1px solid var(--color-border-medium);
-  border-radius: 6px;
-  background: var(--color-surface);
-  color: var(--color-heading);
-  font-weight: 700;
-  transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
-}
-
-.theme-choice__swatch {
-  width: 14px;
-  height: 14px;
-  flex: 0 0 auto;
-  border: 1px solid color-mix(in srgb, currentColor 24%, transparent);
-  border-radius: 999px;
-  background: var(--color-brand);
-}
-
-.theme-choice__swatch--sage {
-  background: var(--theme-swatch-sage);
-}
-
-.theme-choice__swatch--blue {
-  background: var(--theme-swatch-blue);
-}
-
-.theme-choice__swatch--mono {
-  background: linear-gradient(90deg, var(--theme-swatch-mono-start) 0 50%, var(--theme-swatch-mono-end) 50% 100%);
-}
-
-.theme-choice--active,
-.theme-choice:hover {
-  border-color: var(--color-brand-strong);
-  background: var(--color-brand-strong);
-  color: var(--color-brand-contrast);
-}
-
 .modal-backdrop {
   position: fixed;
   inset: 0;

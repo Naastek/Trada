@@ -84,9 +84,9 @@ Verified under `frontend/packages/ui/src/`:
 - `controls`: `Button`, `IconButton`, text/link actions.
 - `form`: shared form primitives listed above.
 - `surfaces`: `Page`, `Panel`, `CollapsiblePanel`, `Modal`, `ModalActions`.
-- `shell`: `AppShell`, `SidebarCollapseButton`, `AppSwitchMenu`, `ThemeChoiceGroup`, `PermissionDebugFloatingNotice`.
+- `shell`: `AppShell`, `SidebarCollapseButton`, `AppSwitchMenu`, `PermissionDebugFloatingNotice`.
 - `states`: loading/empty/error/success/permission gate states.
-- `layout`, `choiceSelect`, `appSwitch`, `authScreens`, `sessionGuard`, `motion`, `theme`, and shared CSS entrypoints.
+- `layout`, `choiceSelect`, `appSwitch`, `authScreens`, `sessionGuard`, `motion`, and shared fixed turquoise-green CSS entrypoints.
 
 ## Retained Business-Specifics
 

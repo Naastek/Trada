@@ -1,8 +1,8 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { LogOut } from 'lucide-react'
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
-import { User, ThemeMode } from './types'
-import { navGroups, defaultActiveViewForUser, APP_SWITCH_OPTIONS, canAccessNavItem, canAccessView, hasStokaPermission, readStoredActiveView, writeStoredActiveView, readStoredTheme, writeStoredTheme } from './navigation'
+import { User } from './types'
+import { navGroups, defaultActiveViewForUser, APP_SWITCH_OPTIONS, canAccessNavItem, canAccessView, hasStokaPermission, readStoredActiveView, writeStoredActiveView } from './navigation'
 import {
   requestErrorStatus,
   requestErrorMessage,
@@ -240,7 +240,6 @@ function StokaWorkspace({
   }
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => localStorage.getItem('stoka:sidebar') === 'collapsed')
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
-  const [theme, setTheme] = useState<ThemeMode>(() => readStoredTheme(user))
   const [permissionDebugExiting, setPermissionDebugExiting] = useState(false)
   const [initialRestoreReloginMarker] = useState(() => readStoredRestoreReloginMarker(user.id))
   const [loggingOut, setLoggingOut] = useState(false)
@@ -276,11 +275,6 @@ function StokaWorkspace({
   )
   const activeNavView = activeView === 'sku_trend' ? 'full_matrix' : activeView
   const canOpenInventoryTimeline = canAccessView('full_matrix', user)
-
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme
-    writeStoredTheme(user, theme)
-  }, [theme, user])
 
   useEffect(() => {
     localStorage.setItem('stoka:sidebar', sidebarCollapsed ? 'collapsed' : 'expanded')
@@ -587,8 +581,6 @@ function StokaWorkspace({
             reload={reload}
             user={user}
             onUserPreferencesChange={onUserPreferencesChange}
-            theme={theme}
-            onThemeChange={setTheme}
             sidebarCollapsed={sidebarCollapsed}
             onSidebarCollapsedChange={setSidebarCollapsed}
             canManageBackups={hasStokaPermission(user, 'system.backups.manage')}

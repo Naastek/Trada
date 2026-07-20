@@ -63,7 +63,7 @@ Stoka 是进销存/调度应用，承担库存、需求、供应、参数、主�
 - 总览和仓库产品池作为全盘透视内的二级视角；仓库产品池从港口大仓视角展示 SKU 当前库存、窗口内入仓、客户供应和备选覆盖范围、远期缺口。
 - 客户管理页维护客户、供应产品、备选产品顺序和分摊模板入口。
 - 当前角色允许访问的导航项和操作。
-- 系统设置中的业务参数、主题、侧栏折叠和备份管理。
+- 系统设置中的业务参数、侧栏折叠和备份管理。
 
 不应显示：
 
@@ -111,7 +111,7 @@ Expenses 初始 UI、规则维护和报销工作台与 Fapiao 保持一致，但
 
 - 每个软件首屏是实际工作界面，不是营销落地页。
 - 主导航按业务域分组，避免重复入口。设置类页面归入系统设置；Stoka 业务参数作为系统设置中的“业务参数”分区，不单独占用侧栏入口。
-- 同一动作只保留一个主要入口。重复的页脚主题切换、重复备份入口、重复权限文本都应删除。
+- 同一动作只保留一个主要入口。重复备份入口、重复权限文本都应删除。
 - 顶部或侧栏的软件切换入口只显示软件名称和短动作，例如 `FormDesk / 制单`、`Stoka / 计划`、`Seal / 用印`、`Fapiao / 发票`、`PassAuth / 账号`。
 - 删除、停用、恢复、重置密码等危险操作必须有明确文案和确认门槛。
 
@@ -142,13 +142,7 @@ Expenses 初始 UI、规则维护和报销工作台与 Fapiao 保持一致，但
 
 ### 主题
 
-统一保留三套主题：
-
-- `sage`：默认松石绿。
-- `blue`：海港蓝。
-- `mono`：黑白。
-
-主题必须按账号保存。新软件如果支持主题切换，应使用账号级存储 key，不应用一个全局 key 覆盖所有账号。
+Trada 统一只使用松石绿主题。颜色由共享 `:root` 设计 token 提供，不提供主题切换、不按账号保存主题，也不允许应用新增 `data-theme` 分支或本地主题覆盖。
 
 ### 色彩 Token
 
@@ -222,11 +216,11 @@ Stoka 标准业务表格统一使用 `frontend/apps/stoka/src/components/TableSy
   - `@trada/ui/form`：`Field` / `SelectField` / `DateInput`、`FormGrid`（`variant: default | compact | filters`）、`FilterGrid`、`FormSummary`（`tone: plain | stats | errors`）、`FormActions`（`inline`）。
   - `@trada/ui/layout`：`Stack`（`compact`）、`PageActions`、`RowActions`、`TableActions`、`ChipList` / `Chip`。
   - `@trada/ui/surfaces`：`Page`（**所有应用页头的唯一来源**，见下「页头单一来源与显示规则」）、`Section`（>=2 个相关面板的外部分组标题唯一模式）、`Panel` / `CollapsiblePanel`、`Modal` / `ModalActions` / `ConfirmDialog` / `useConfirmDialog`（通用确认/编辑弹窗一律走共享 Modal，禁止手写 dialog 或调用 `window.confirm`；只有浏览器同步离页/`beforeunload` 契约允许保留原生确认）。共享 Modal 负责初始聚焦、Tab 焦点约束、允许时 Escape 关闭和关闭后恢复触发点；业务专用抽屉如 Seal PDF 工作区除外。
-  - `@trada/ui/shell`：`AppSwitchMenu`（软件切换菜单）、`SidebarCollapseButton`（统一侧栏折叠按钮）、`ThemeChoiceGroup`（账号级主题切换）、`PermissionDebugFloatingNotice`（模拟账号提示条）。
+  - `@trada/ui/shell`：`AppSwitchMenu`（软件切换菜单）、`SidebarCollapseButton`（统一侧栏折叠按钮）、`PermissionDebugFloatingNotice`（模拟账号提示条）。
   - `@trada/ui/states`：`LoadingState` / `EmptyState` / `ErrorState` / `SuccessState`（加载/空/错误/成功统一状态表达）、`PermissionGate`（`allowed` + `fallback`，统一权限显隐；前端隐藏不替代后端鉴权）。
   - `@trada/ui/authScreens`：`PassAuthRedirectScreen` / `AccessDeniedScreen`。
-  - `@trada/ui/choiceSelect`、`@trada/ui/motion`、`@trada/ui/theme`、`@trada/ui/appSwitch`：既有共享实现。
-  - 基础 CSS：`@trada/ui/styles.css`（聚合 `styles/foundation.css` 设计 token/主题/控件/字段/登录、`styles/components.css` 面板/表单/弹窗/主题切换/文字动作、`styles/shell.css` 侧栏/导航/软件切换/移动菜单/模拟提示）。各应用入口先引入 `@trada/ui/motion.css`，再 `@import '@trada/ui/styles.css'`，最后叠加本应用样式。
+  - `@trada/ui/choiceSelect`、`@trada/ui/motion`、`@trada/ui/appSwitch`：既有共享实现。
+  - 基础 CSS：`@trada/ui/styles.css`（聚合 `styles/foundation.css` 松石绿设计 token/控件/字段/登录、`styles/components.css` 面板/表单/弹窗/文字动作、`styles/shell.css` 侧栏/导航/软件切换/移动菜单/模拟提示）。各应用入口先引入 `@trada/ui/motion.css`，再 `@import '@trada/ui/styles.css'`，最后叠加本应用样式。
 - **保留各应用本地（业务相关）**：Stoka 的 `TableSystem`/`DataTable`、覆盖率组件、`ImportFlow`、状态色与表格/工作台 CSS、业务页面；FormDesk 的 `DraftWorkbench`、`DocumentPreview`、签章系统、制单/设置业务 CSS。各应用的侧栏折叠修饰类与导航分组结构因导航模型不同而各自保留（Stoka 按业务域 `nav-group`，FormDesk 主导航+账号导航 `nav-separator`），但软件切换菜单、品牌折叠、底部用户区、移动菜单、模拟提示这些一致的壳层 chrome 走共享组件。
 
 页面层不在自己代码里手写 `primary-button`、`form-grid`、`row-actions` 等控件 class，统一用上述共享组件（Stoka 的 `ControlSystemUsage` 测试锁定该约定，`ChoiceSelectUsage` 测试锁定不使用原生 `select`）。Stoka 通过 `frontend/apps/stoka/src/components/Primitives.ts` 统一 re-export 共享基元；FormDesk 直接从 `@trada/ui/*` 取用。
@@ -373,7 +367,7 @@ Stoka 用户客户范围属于 Stoka 本地业务权限。它可以显示在 Sto
 1. 在 `frontend/apps/<app-name>/` 和 `backend/apps/<app-name>/` 创建应用，保持自己的服务、数据、日志、备份和业务权限边界。
 2. 共享身份只接收 `authUserId`，不要把业务权限写入 platform/auth。
 3. 路由接入平台软件切换入口，新增 `<AppName> / <短动作>`。
-4. 使用本文档的主题 token、侧栏宽度、移动端顶部菜单、圆角和控件密度。
+4. 使用本文档唯一的松石绿 token、侧栏宽度、移动端顶部菜单、圆角和控件密度。
 5. 首屏直接进入业务工作台，不做 landing page。
 6. 导航按业务域分组，避免重复入口；设置统一进入系统设置。
 7. 账号生命周期统一接入 PassAuth：创建账号、共享状态、密码修改或重置不在新软件内实现。
@@ -387,8 +381,8 @@ Stoka 用户客户范围属于 Stoka 本地业务权限。它可以显示在 Sto
 - 桌面默认侧栏是 `184px`，折叠是 `72px`，且有可访问的折叠/展开按钮。
 - 小屏 `1023px` 以下隐藏桌面侧栏，并显示顶部移动菜单。
 - 小屏移动菜单中仍可切换 `FormDesk / 制单`、`Stoka / 计划`、`Seal / 用印`、`Fapiao / 发票`、`PassAuth / 账号`。
-- 页面没有重复入口、重复主题切换或无必要页脚控件。
-- 主题只有 `sage`、`blue`、`mono`，且按账号保存。
+- 页面没有重复入口、主题切换或无必要页脚控件。
+- 所有应用只使用共享松石绿主题，不存在 `data-theme` 分支或账号级主题存储。
 - 圆角符合 `8px` 面板、`6px` 控件的规则。
 - PassAuth 不显示模块内部原始 JSON。
 - PassAuth 中 Stoka 角色展示权限明细。

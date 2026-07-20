@@ -1,7 +1,6 @@
 import { ClipboardList, Cog, FileClock, Home, Package, Search, Ship, Table2, Truck, Users, Warehouse } from 'lucide-react'
 import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
-import { isTradaThemeMode } from '@trada/ui/theme'
-import { User, ThemeMode, defaultThemeMode, themeStoragePrefix } from './types'
+import { User } from './types'
 export type NavItem = {
   id: string
   label: string
@@ -132,34 +131,5 @@ export function writeStoredActiveView(user: User, viewId: string) {
     localStorage.setItem(activeViewStorageKey(user), viewId)
   } catch {
     // Ignore storage failures so navigation still works in restricted browser modes.
-  }
-}
-
-export function themeStorageKey(user: User) {
-  return `${themeStoragePrefix}${user.id || user.username}`
-}
-
-export function isThemeMode(value: string | null): value is ThemeMode {
-  return isTradaThemeMode(value)
-}
-
-export function readStoredTheme(user: User): ThemeMode {
-  try {
-    const storedTheme = localStorage.getItem(themeStorageKey(user))
-    if (isThemeMode(storedTheme)) {
-      return storedTheme
-    }
-  } catch {
-    return defaultThemeMode
-  }
-
-  return defaultThemeMode
-}
-
-export function writeStoredTheme(user: User, theme: ThemeMode) {
-  try {
-    localStorage.setItem(themeStorageKey(user), theme)
-  } catch {
-    // Ignore storage failures so theme changes still apply for the current page.
   }
 }

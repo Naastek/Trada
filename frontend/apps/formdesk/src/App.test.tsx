@@ -1274,7 +1274,7 @@ describe('App', () => {
     expect(appStyles).toContain('.document-info-group h3::before')
     expect(appStyles).not.toContain('.document-info-group h3::after')
     expect(appStyles).not.toContain('background: rgba(238, 246, 251, 0.54);')
-    expect(appStyles).toContain(':root[data-theme="blue"]')
+    expect(appStyles).not.toContain('data-theme')
     expect(container.querySelector('.draft-preview')).toContainElement(
       container.querySelector('.paper-sheet.pickup-sheet') as HTMLElement,
     )
@@ -1942,7 +1942,7 @@ describe('App', () => {
     expect(appStyles).toContain('.account-profile-list')
   })
 
-  it('opens app settings from the sidebar to export visible saved data and choose theme', async () => {
+  it('opens app settings from the sidebar to export visible saved data without theme controls', async () => {
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
 
@@ -1968,37 +1968,9 @@ describe('App', () => {
     )
     expect(screen.getByText('数据已导出。')).toBeInTheDocument()
 
-    expect(screen.queryByRole('button', { name: '跟随系统' })).not.toBeInTheDocument()
-
-    await userEvent.click(screen.getByRole('button', { name: '海港蓝' }))
-
-    expect(document.documentElement).toHaveAttribute('data-theme', 'blue')
-    expect(window.localStorage.getItem('formdesk-theme:user-1')).toBe('blue')
-  })
-
-  it('restores the saved theme for the current account', async () => {
-    window.localStorage.setItem('formdesk-theme:user-1', 'mono')
-
-    render(<App />)
-
-    await screen.findByRole('heading', { name: '制单台' })
-
-    await waitFor(() => {
-      expect(document.documentElement).toHaveAttribute('data-theme', 'mono')
-    })
-  })
-
-  it('migrates the saved theme from the legacy storage key', async () => {
-    window.localStorage.setItem('trada-theme:user-1', 'mono')
-
-    render(<App />)
-
-    await screen.findByRole('heading', { name: '制单台' })
-
-    await waitFor(() => {
-      expect(document.documentElement).toHaveAttribute('data-theme', 'mono')
-    })
-    expect(window.localStorage.getItem('formdesk-theme:user-1')).toBe('mono')
+    expect(screen.queryByRole('group', { name: '主题' })).not.toBeInTheDocument()
+    expect(screen.queryByText('主题会按当前账号保存。')).not.toBeInTheDocument()
+    expect(appStyles).not.toContain('data-theme')
   })
 
   it('adds signature and stamp layers from presets to the document preview', async () => {

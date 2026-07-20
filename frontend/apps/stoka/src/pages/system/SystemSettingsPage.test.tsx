@@ -61,8 +61,6 @@ function renderSettings({
       reload={reload}
       user={user}
       onUserPreferencesChange={vi.fn()}
-      theme="sage"
-      onThemeChange={vi.fn()}
       sidebarCollapsed={false}
       onSidebarCollapsedChange={vi.fn()}
       canManageBackups={canManageBackups}

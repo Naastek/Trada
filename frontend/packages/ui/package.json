@@ -29,10 +29,6 @@
       "types": "./src/appSwitch.ts",
       "default": "./src/appSwitch.ts"
     },
-    "./theme": {
-      "types": "./src/theme.ts",
-      "default": "./src/theme.ts"
-    },
     "./choiceSelect": {
       "types": "./src/choiceSelect.tsx",
       "default": "./src/choiceSelect.tsx"

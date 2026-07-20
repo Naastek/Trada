@@ -950,8 +950,6 @@ describe('PassAuth UI', () => {
       configurable: true,
       value: localStorageMock,
     })
-    window.localStorage.removeItem('passauth-theme:auth-user-admin')
-    document.documentElement.removeAttribute('data-theme')
     window.history.replaceState(null, '', '/')
   })
 
@@ -2781,30 +2779,16 @@ describe('PassAuth UI', () => {
     expect(screen.getByRole('button', { name: '展开菜单' })).toBeInTheDocument()
   })
 
-  it('uses the account-scoped unified theme choices for PassAuth', async () => {
-    const user = userEvent.setup()
+  it('uses the fixed turquoise-green theme without account theme controls', async () => {
     mockFetchForAdmin()
 
     render(<App />)
 
     expect(await screen.findByRole('heading', { name: '我的账号' })).toBeInTheDocument()
-    expect(screen.getByRole('group', { name: '主题' })).toBeInTheDocument()
-    expect(screen.getByText('主题会按当前账号保存。')).toBeInTheDocument()
-
-    await user.click(screen.getByRole('button', { name: '海港蓝' }))
-
-    expect(document.documentElement).toHaveAttribute('data-theme', 'blue')
-    expect(window.localStorage.getItem('passauth-theme:auth-user-admin')).toBe('blue')
-    expect(appStyles).toContain(":root[data-theme='blue']")
-    expect(appStyles).toContain(":root[data-theme='mono']")
-    expect(appStyles).not.toContain(":root[data-theme='clay']")
-    expect(appStyles).not.toContain(":root[data-theme='dark']")
-  })
-
-  it('renders PassAuth theme choices through the shared shell component', () => {
-    expect(appSource).toContain('ThemeChoiceGroup')
-    expect(appSource).toContain("from '@trada/ui/shell'")
-    expect(appSource).not.toContain('TRADA_THEME_OPTIONS.map')
+    expect(screen.queryByRole('group', { name: '主题' })).not.toBeInTheDocument()
+    expect(screen.queryByText('主题会按当前账号保存。')).not.toBeInTheDocument()
+    expect(appSource).not.toContain('ThemeChoiceGroup')
+    expect(appStyles).not.toContain('data-theme')
   })
 
   it('renders PassAuth desktop shell chrome through shared shell components', () => {
@@ -2975,14 +2959,12 @@ describe('PassAuth UI', () => {
     expect(cssDeclaration(toggleRule, 'background')).toBe('var(--color-brand-strong)')
     expect(cssDeclaration(toggleRule, 'color')).toBe('var(--color-brand-contrast)')
 
-    for (const themeSelector of [':root', ":root[data-theme='blue']", ":root[data-theme='mono']"]) {
-      const themeBlock = cssBlock(appStyles, themeSelector)
-      const background = cssDeclaration(themeBlock, '--color-brand-strong')
-      const foreground = cssDeclaration(themeBlock, '--color-brand-contrast')
+    const themeBlock = cssBlock(appStyles, ':root')
+    const background = cssDeclaration(themeBlock, '--color-brand-strong')
+    const foreground = cssDeclaration(themeBlock, '--color-brand-contrast')
 
-      expect(relativeLuminance(background)).toBeLessThan(0.1)
-      expect(relativeLuminance(foreground)).toBeGreaterThan(0.85)
-      expect(contrastRatio(background, foreground)).toBeGreaterThanOrEqual(4.5)
-    }
+    expect(relativeLuminance(background)).toBeLessThan(0.1)
+    expect(relativeLuminance(foreground)).toBeGreaterThan(0.85)
+    expect(contrastRatio(background, foreground)).toBeGreaterThanOrEqual(4.5)
   })
 })

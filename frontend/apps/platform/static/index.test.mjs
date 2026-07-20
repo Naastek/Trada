@@ -11,17 +11,24 @@ import {
 
 const html = await readFile(new URL('./index.html', import.meta.url), 'utf8')
 const formDeskApp = await readFile(new URL('../../formdesk/src/App.tsx', import.meta.url), 'utf8')
+const formDeskStyles = await readFile(new URL('../../formdesk/src/App.css', import.meta.url), 'utf8')
 const sealApp = await readFile(new URL('../../seal/src/App.tsx', import.meta.url), 'utf8')
 const sealStyles = await readFile(new URL('../../seal/src/App.css', import.meta.url), 'utf8')
+const fapiaoApp = await readFile(new URL('../../fapiaorule/src/App.tsx', import.meta.url), 'utf8')
+const fapiaoStyles = await readFile(new URL('../../fapiaorule/src/App.css', import.meta.url), 'utf8')
+const expensesApp = await readFile(new URL('../../expenses/src/App.tsx', import.meta.url), 'utf8')
+const expensesStyles = await readFile(new URL('../../expenses/src/App.css', import.meta.url), 'utf8')
 const stokaApp = await readFile(new URL('../../stoka/src/App.tsx', import.meta.url), 'utf8')
+const stokaStyles = await readFile(new URL('../../stoka/src/styles/trada-redesign.css', import.meta.url), 'utf8')
 const stokaAuthPages = await readFile(new URL('../../stoka/src/pages/auth/AuthPages.tsx', import.meta.url), 'utf8')
 const stokaNavigation = await readFile(new URL('../../stoka/src/navigation.ts', import.meta.url), 'utf8')
 const platformApp = await readFile(new URL('../src/App.tsx', import.meta.url), 'utf8')
 const platformStyles = await readFile(new URL('../src/styles.css', import.meta.url), 'utf8')
 const uiAppSwitch = await readFile(new URL('../../../packages/ui/src/appSwitch.ts', import.meta.url), 'utf8')
-const uiTheme = await readFile(new URL('../../../packages/ui/src/theme.ts', import.meta.url), 'utf8')
+const uiPackage = await readFile(new URL('../../../packages/ui/package.json', import.meta.url), 'utf8')
 const uiAuthScreens = await readFile(new URL('../../../packages/ui/src/authScreens.tsx', import.meta.url), 'utf8')
 const uiShell = await readFile(new URL('../../../packages/ui/src/shell.tsx', import.meta.url), 'utf8')
+const uiFoundationStyles = await readFile(new URL('../../../packages/ui/src/styles/foundation.css', import.meta.url), 'utf8')
 const uiShellStyles = await readFile(new URL('../../../packages/ui/src/styles/shell.css', import.meta.url), 'utf8')
 const designSystem = await readFile(new URL('../../../../docs/ui/trada-ui-design-system.md', import.meta.url), 'utf8')
 
@@ -209,15 +216,18 @@ test('mobile sidebar CSS guard keeps media and selector ownership boundaries exa
   assert.equal(rulesTargetingClass(combinedLocalRule, '.sidebar').length, 1)
 })
 
-test('PassAuth implements the unified account-scoped theme model', () => {
-  assert.match(designSystem, /主题只有 `sage`、`blue`、`mono`，且按账号保存/)
-  assert.match(uiTheme, /type ThemeMode = 'sage' \| 'blue' \| 'mono'/)
-  assert.match(platformApp, /type ThemeMode/)
-  assert.match(platformApp, /PASSAUTH_THEME_STORAGE_PREFIX = 'passauth-theme'/)
-  assert.match(platformApp, /document\.documentElement\.dataset\.theme = themeMode/)
-  assert.match(platformStyles, /:root\[data-theme='blue'\]/)
-  assert.match(platformStyles, /:root\[data-theme='mono'\]/)
-  assert.doesNotMatch(platformStyles, /:root\[data-theme='clay'\]/)
+test('all Trada shells use the fixed turquoise-green theme without theme switching', () => {
+  assert.match(designSystem, /Trada 统一只使用松石绿主题/)
+  assert.doesNotMatch(uiPackage, /"\.\/theme"/)
+  assert.doesNotMatch(uiShell, /ThemeChoiceGroup|TRADA_THEME_OPTIONS/)
+
+  for (const appSource of [platformApp, formDeskApp, stokaApp, stokaNavigation, sealApp, fapiaoApp, expensesApp]) {
+    assert.doesNotMatch(appSource, /ThemeMode|data-theme|dataset\.theme|themeStorage|passauth-theme|formdesk-theme|stoka-theme/)
+  }
+
+  for (const appStyles of [uiFoundationStyles, platformStyles, formDeskStyles, stokaStyles, sealStyles, fapiaoStyles, expensesStyles]) {
+    assert.doesNotMatch(appStyles, /data-theme|theme-choice|theme-swatch/)
+  }
 })
 
 test('app switcher uses the PassAuth session with direct navigation', () => {

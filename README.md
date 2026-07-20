@@ -11,7 +11,7 @@ Trada 是 FormDesk、Stoka、Seal、Fapiao、Expenses 和 PassAuth 共享 platfo
 - `frontend/apps/expenses/`、`backend/apps/expenses/`：从线上 Fapiao 当前规则独立复制的 Expenses 报销工具，拥有独立 SQLite、上传目录、路由和 App grant；后续飞书流程改造只在这里演进。
 - `frontend/apps/platform/`、`backend/apps/platform/`：PassAuth 共享登录、会话加载、模块切换和账号中心壳层。
 - `packages/shared/`：跨应用安全共享的代码（模块授权模型、运行时端口拓扑等）。
-- `frontend/packages/ui/`：跨应用共享的 UI 约定（应用切换入口、主题模式定义）。
+- `frontend/packages/ui/`：跨应用共享的 UI 约定（应用切换入口、松石绿设计 token 等）。
 
 ## 目录说明
 
