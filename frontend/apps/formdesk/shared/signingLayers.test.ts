@@ -213,7 +213,7 @@ describe('signing layers', () => {
     )
   })
 
-  it('defaults linked stamps to every document and respects explicitly disabled sides', () => {
+  it('defaults linked stamps to every document regardless of legacy preset side settings', () => {
     const pickupOnlyStamp = { ...stampPreset, documentSides: ['pickup'] } as SigningPresetRecord
     const automaticLayers = applyAutomaticSigningLayers(
       { ...bootstrap, signingPresets: [signaturePreset, pickupOnlyStamp] },
@@ -222,8 +222,24 @@ describe('signing layers', () => {
     )
 
     expect(automaticLayers.pickup).toContainEqual(expect.objectContaining({ kind: 'stamp' }))
-    expect(automaticLayers.delivery).not.toContainEqual(expect.objectContaining({ kind: 'stamp' }))
+    expect(automaticLayers.delivery).toContainEqual(expect.objectContaining({ kind: 'stamp' }))
     expect(applyAutomaticSigningLayers(bootstrap, { serviceCompanyId: 'service-company-giverny' }).delivery)
       .toContainEqual(expect.objectContaining({ kind: 'stamp' }))
+  })
+
+  it('lets the current draft disable either automatic stamp without blocking a manual stamp', () => {
+    const manualStamp = createSignatureLayerFromPreset(stampPreset, 'pickup', 0, 'manual-stamp')
+    const automaticLayers = applyAutomaticSigningLayers(
+      bootstrap,
+      {
+        serviceCompanyId: 'service-company-giverny',
+        pickupStampEnabled: false,
+        deliveryStampEnabled: true,
+      },
+      { pickup: [manualStamp], delivery: [] },
+    )
+
+    expect(automaticLayers.pickup.filter((layer) => layer.kind === 'stamp')).toEqual([manualStamp])
+    expect(automaticLayers.delivery).toContainEqual(expect.objectContaining({ kind: 'stamp' }))
   })
 })

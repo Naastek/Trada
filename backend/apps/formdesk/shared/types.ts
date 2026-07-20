@@ -239,6 +239,8 @@ export interface DraftFormValues {
   serviceCompanyId: string
   pickupServiceCompanyId?: string
   deliveryServiceCompanyId?: string
+  pickupStampEnabled?: boolean
+  deliveryStampEnabled?: boolean
   customerId: string
   productId: string
   upstreamCompanyName: string

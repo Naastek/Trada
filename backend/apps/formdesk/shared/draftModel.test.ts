@@ -89,6 +89,8 @@ describe('createBlankDraftValues', () => {
     const draft = createBlankDraftValues(createBootstrapForUser('jessie', 'Jessie'))
 
     expect(draft.serviceCompanyId).toBe('service-giverny')
+    expect(draft.pickupStampEnabled).toBe(true)
+    expect(draft.deliveryStampEnabled).toBe(true)
     expect(draft.customerId).toBe('customer-tastient')
 
     const manuallyChanged = {

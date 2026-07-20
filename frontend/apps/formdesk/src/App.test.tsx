@@ -2201,15 +2201,25 @@ describe('App', () => {
     expect(within(screen.getByLabelText('图章素材')).queryByRole('option', { name: '默认图章（默认）' })).not.toBeInTheDocument()
   })
 
-  it('manages the linked stamp from subject create and edit with both documents enabled by default', async () => {
+  it('keeps one-time stamp choices in the workbench instead of subject settings', async () => {
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
 
-    await userEvent.click(screen.getByRole('button', { name: '主体' }))
+    const pickupStampCheckbox = screen.getByRole('checkbox', { name: '提货单使用主体用章' })
+    const deliveryStampCheckbox = screen.getByRole('checkbox', { name: '送货单使用主体用章' })
+    expect(pickupStampCheckbox).toBeChecked()
+    expect(deliveryStampCheckbox).toBeChecked()
+    await userEvent.click(pickupStampCheckbox)
+    expect(pickupStampCheckbox).not.toBeChecked()
+    expect(screen.queryByText('吉维尼业务章 · 提货单')).not.toBeInTheDocument()
+    expect(screen.getByText('吉维尼业务章 · 送货单')).toBeInTheDocument()
 
-    expect(screen.getByLabelText('主体用章图片文件')).toBeInTheDocument()
-    expect(screen.getByRole('checkbox', { name: '提货单默认用章' })).toBeChecked()
-    expect(screen.getByRole('checkbox', { name: '送货单默认用章' })).toBeChecked()
+    await userEvent.click(screen.getByRole('button', { name: '主体' }))
+    await userEvent.click(await screen.findByRole('button', { name: '放弃并继续' }))
+
+    expect(await screen.findByRole('button', { name: '用章图片上传区' })).toBeInTheDocument()
+    expect(screen.queryByRole('checkbox', { name: '提货单默认用章' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('checkbox', { name: '送货单默认用章' })).not.toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('button', { name: '编辑抬头 吉维尼（上海）实业发展有限公司' }))
 
@@ -2218,8 +2228,21 @@ describe('App', () => {
       'src',
       'data:image/png;base64,giverny',
     )
-    expect(screen.getByRole('checkbox', { name: '提货单默认用章' })).toBeChecked()
-    expect(screen.getByRole('checkbox', { name: '送货单默认用章' })).toBeChecked()
+    expect(screen.queryByRole('checkbox', { name: '提货单默认用章' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('checkbox', { name: '送货单默认用章' })).not.toBeInTheDocument()
+  })
+
+  it('preserves one-time stamp choices when recognizing pasted text', async () => {
+    render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+
+    const pickupStampCheckbox = screen.getByRole('checkbox', { name: '提货单使用主体用章' })
+    await userEvent.click(pickupStampCheckbox)
+    await userEvent.type(screen.getByLabelText('原文识别'), '日期：7月20日')
+    await userEvent.click(screen.getByRole('button', { name: '识别填入' }))
+
+    expect(pickupStampCheckbox).not.toBeChecked()
+    expect(screen.getByRole('checkbox', { name: '送货单使用主体用章' })).toBeChecked()
   })
 
   it('adjusts selected signing layers directly from the preview with a rotation handle', async () => {

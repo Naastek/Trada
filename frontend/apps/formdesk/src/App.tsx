@@ -64,6 +64,7 @@ import {
   type PreviewFieldOption,
   type PreviewFieldValues,
 } from './components/DocumentPreview'
+import { ImageUploadField } from './components/ImageUploadField'
 import { DOCUMENT_DETAIL_LINE_COUNT } from '../shared/documentLines'
 import { optimizeSigningImageDataUrl, readOptimizedSigningImage } from './signingImage'
 import {
@@ -1243,10 +1244,9 @@ function DraftWorkbench({
       bootstrap.signingPresets.filter(
         (preset) =>
           preset.kind === 'stamp' &&
-          preset.serviceCompanyId === signingTargetServiceCompanyId &&
-          (preset.documentSides ?? ['pickup', 'delivery']).includes(signingTargetSide),
+          preset.serviceCompanyId === signingTargetServiceCompanyId,
       ),
-    [bootstrap.signingPresets, signingTargetServiceCompanyId, signingTargetSide],
+    [bootstrap.signingPresets, signingTargetServiceCompanyId],
   )
   const selectedLayer = selectedSignatureLayer
     ? signatureLayers[selectedSignatureLayer.side].find((layer) => layer.id === selectedSignatureLayer.id) ?? null
@@ -1682,6 +1682,8 @@ function DraftWorkbench({
       serviceCompanyId: draft.serviceCompanyId,
       pickupServiceCompanyId: draft.pickupServiceCompanyId,
       deliveryServiceCompanyId: draft.deliveryServiceCompanyId,
+      pickupStampEnabled: draft.pickupStampEnabled,
+      deliveryStampEnabled: draft.deliveryStampEnabled,
       customerId: draft.customerId,
       productId: draft.productId,
       upstreamCompanyName: draft.upstreamCompanyName,
@@ -2256,6 +2258,28 @@ function DraftWorkbench({
             <h2>签章</h2>
             <span className="muted">导出时随当前草稿临时生成</span>
           </div>
+          <fieldset className="draft-stamp-options">
+            <legend>本次用章</legend>
+            <label className="checkbox-field">
+              <input
+                checked={draft.pickupStampEnabled !== false}
+                disabled={isReadOnly}
+                type="checkbox"
+                onChange={(event) => onDraftChange({ ...draft, pickupStampEnabled: event.target.checked })}
+              />
+              <span>提货单使用主体用章</span>
+            </label>
+            <label className="checkbox-field">
+              <input
+                checked={draft.deliveryStampEnabled !== false}
+                disabled={isReadOnly}
+                type="checkbox"
+                onChange={(event) => onDraftChange({ ...draft, deliveryStampEnabled: event.target.checked })}
+              />
+              <span>送货单使用主体用章</span>
+            </label>
+            <small className="muted">默认均使用；取消只影响当前这次制单。</small>
+          </fieldset>
           {!isReadOnly ? (
             <div className="signing-composer">
               <SelectField
@@ -2615,7 +2639,12 @@ function SettingsWorkspace({
       return upstreamCompanyForm
     }
     if (resource === 'serviceCompanies') {
-      return serviceForm
+      return {
+        ...serviceForm,
+        stamp: serviceForm.stamp
+          ? { ...serviceForm.stamp, documentSides: ['pickup', 'delivery'] }
+          : undefined,
+      }
     }
     if (resource === 'products') {
       return productForm
@@ -2798,17 +2827,6 @@ function SettingsWorkspace({
 
     if (resource === 'serviceCompanies') {
       const stamp = serviceForm.stamp ?? createEmptyServiceCompanyForm().stamp!
-      const toggleStampSide = (side: DocumentSide, enabled: boolean) => {
-        setServiceForm((current) => {
-          const currentStamp = current.stamp ?? createEmptyServiceCompanyForm().stamp!
-          const documentSides = enabled
-            ? [...new Set([...currentStamp.documentSides, side])]
-            : currentStamp.documentSides.filter((currentSide) => currentSide !== side)
-
-          return { ...current, stamp: { ...currentStamp, documentSides } }
-        })
-      }
-
       return (
         <div className="form-grid settings-inline-grid">
           <TextField label="公司名称" value={serviceForm.name} onChange={(value) => setServiceForm((current) => ({ ...current, name: value }))} />
@@ -2821,31 +2839,12 @@ function SettingsWorkspace({
               stamp: { ...(current.stamp ?? stamp), name: value },
             }))}
           />
-          <label className="field">
-            <span>用章图片</span>
-            <input
-              aria-label="主体用章图片文件"
-              accept="image/*"
-              type="file"
-              onChange={(event) => void readServiceStampFile(event.target.files?.[0])}
-            />
-          </label>
-          <label className="checkbox-field">
-            <input
-              checked={stamp.documentSides.includes('pickup')}
-              type="checkbox"
-              onChange={(event) => toggleStampSide('pickup', event.target.checked)}
-            />
-            <span>提货单默认用章</span>
-          </label>
-          <label className="checkbox-field">
-            <input
-              checked={stamp.documentSides.includes('delivery')}
-              type="checkbox"
-              onChange={(event) => toggleStampSide('delivery', event.target.checked)}
-            />
-            <span>送货单默认用章</span>
-          </label>
+          <ImageUploadField
+            fileName={serviceStampFileName}
+            label="用章图片"
+            onFile={readServiceStampFile}
+            onReject={(message) => onToast(message, 'error')}
+          />
           {stamp.imageData ? (
             <div className="signing-preset-preview">
               <img alt="主体用章预览" src={stamp.imageData} />
@@ -3253,6 +3252,7 @@ function SettingsWorkspace({
           ? signingPresetForm.userId || bootstrap.currentUser.id
           : '',
         serviceCompanyId: signingPresetForm.kind === 'stamp' ? signingPresetForm.serviceCompanyId ?? '' : '',
+        documentSides: signingPresetForm.kind === 'stamp' ? ['pickup', 'delivery'] : signingPresetForm.documentSides,
       }
       const saved = await requestJson<SigningPresetRecord>(
         editing ? `/api/signing-presets/${editing.id}` : '/api/signing-presets',
@@ -3640,15 +3640,12 @@ function SettingsWorkspace({
                   ))}
                 </SelectField>
               )}
-              <label className="field">
-                <span>图片文件</span>
-                <input
-                  aria-label="签章图片文件"
-                  accept="image/*"
-                  type="file"
-                  onChange={(event) => void readSigningFile(event.target.files?.[0])}
-                />
-              </label>
+              <ImageUploadField
+                fileName={signingFileName}
+                label="图片文件"
+                onFile={readSigningFile}
+                onReject={(message) => onToast(message, 'error')}
+              />
               <label className="checkbox-field">
                 <input
                   checked={Boolean(signingPresetForm.isDefault)}
@@ -3659,21 +3656,6 @@ function SettingsWorkspace({
                 />
                 <span>设为默认</span>
               </label>
-              {signingPresetForm.kind === 'stamp' ? (['pickup', 'delivery'] as DocumentSide[]).map((side) => (
-                <label className="checkbox-field" key={side}>
-                  <input
-                    checked={(signingPresetForm.documentSides ?? ['pickup', 'delivery']).includes(side)}
-                    type="checkbox"
-                    onChange={(event) => setSigningPresetForm((current) => ({
-                      ...current,
-                      documentSides: event.target.checked
-                        ? [...new Set([...(current.documentSides ?? []), side])]
-                        : (current.documentSides ?? ['pickup', 'delivery']).filter((currentSide) => currentSide !== side),
-                    }))}
-                  />
-                  <span>{sideLabel(side)}启用用章</span>
-                </label>
-              )) : null}
               {signingPresetForm.imageData ? (
                 <div className="signing-preset-preview">
                   <img alt="签章预览" src={signingPresetForm.imageData} />
@@ -3850,22 +3832,24 @@ function AccountsWorkspace({
 }) {
   const account = bootstrap.authenticatedUser ?? bootstrap.currentUser
   const [signatureImage, setSignatureImage] = useState(account.signatureImage ?? '')
+  const [signatureFileName, setSignatureFileName] = useState('')
   const [isSaving, setIsSaving] = useState(false)
 
   useEffect(() => {
     setSignatureImage(account.signatureImage ?? '')
   }, [account.id, account.signatureImage])
 
-  function readAccountSignatureFile(file: File | undefined) {
+  async function readAccountSignatureFile(file: File | undefined) {
     if (!file) {
       return
     }
 
-    const reader = new FileReader()
-    reader.onload = () => {
-      setSignatureImage(typeof reader.result === 'string' ? reader.result : '')
+    setSignatureFileName(file.name)
+    try {
+      setSignatureImage(await readOptimizedSigningImage(file, 'signature'))
+    } catch (error) {
+      onToast(error instanceof Error ? error.message : '签名图片读取失败。', 'error')
     }
-    reader.readAsDataURL(file)
   }
 
   function renderCustomerPermissions(): string {
@@ -3930,15 +3914,12 @@ function AccountsWorkspace({
           <div className="panel-heading">
             <h2 id="account-signature-title">我的签名</h2>
           </div>
-          <label className="field">
-            <span>签名图片</span>
-            <input
-              aria-label="账号签名图片文件"
-              accept="image/*"
-              type="file"
-              onChange={(event) => readAccountSignatureFile(event.target.files?.[0])}
-            />
-          </label>
+          <ImageUploadField
+            fileName={signatureFileName}
+            label="签名图片"
+            onFile={readAccountSignatureFile}
+            onReject={(message) => onToast(message, 'error')}
+          />
           {signatureImage ? (
             <div className="account-signature-preview">
               <img alt="当前账号签名" src={signatureImage} />

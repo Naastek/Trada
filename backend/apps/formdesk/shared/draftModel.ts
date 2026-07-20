@@ -492,6 +492,8 @@ export function createBlankDraftValues(
   const today = todayInputValue(now)
   const values: DraftFormValues = {
     serviceCompanyId: findDefaultServiceCompanyId(bootstrap),
+    pickupStampEnabled: true,
+    deliveryStampEnabled: true,
     customerId: findDefaultCustomerId(bootstrap),
     productId: '',
     upstreamCompanyName: bootstrap.masterData.upstreamCompanies[0]?.name ?? '',

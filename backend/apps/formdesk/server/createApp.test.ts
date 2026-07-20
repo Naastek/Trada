@@ -2584,38 +2584,39 @@ describe('createApp', () => {
     const customerId = bootstrap.body.masterData.customers[0].id
     const productId = bootstrap.body.masterData.products[0].id
 
+    const draft = {
+      serviceCompanyId: giverny.id,
+      customerId,
+      productId,
+      upstreamCompanyName: '星双耀食品供应链有限公司',
+      pickupWarehouseName: '天津仓',
+      originName: '天津',
+      destinationName: '武汉',
+      receiverWarehouseName: '武汉冷链仓',
+      receiverName: '王丽',
+      receiverPhone: '13900000000',
+      receiverAddress: '武汉市东西湖区冷链物流园',
+      vehicleNumber: '沪A12345',
+      vehicleType: '冷藏车',
+      driverName: '李强',
+      driverPhone: '13700000000',
+      driverIdCard: '310101199001011234',
+      pickupDate: '2026-04-27',
+      shippingDate: '2026-04-27',
+      arrivalDate: '2026-04-28',
+      fillDate: '2026-04-27',
+      pickupTonnage: '30吨',
+      shipmentQuantity: '1875',
+      sealNumber: '1个',
+      upstreamContractNumber: 'UP-001',
+      downstreamContractNumber: 'DOWN-001',
+      customerReceivingTime: '上午收货',
+      pickupNotes: '',
+      deliveryNotes: '',
+      lineItems: [],
+    }
     const response = await agent.post('/api/document-export/pdf/delivery').send({
-      draft: {
-        serviceCompanyId: giverny.id,
-        customerId,
-        productId,
-        upstreamCompanyName: '星双耀食品供应链有限公司',
-        pickupWarehouseName: '天津仓',
-        originName: '天津',
-        destinationName: '武汉',
-        receiverWarehouseName: '武汉冷链仓',
-        receiverName: '王丽',
-        receiverPhone: '13900000000',
-        receiverAddress: '武汉市东西湖区冷链物流园',
-        vehicleNumber: '沪A12345',
-        vehicleType: '冷藏车',
-        driverName: '李强',
-        driverPhone: '13700000000',
-        driverIdCard: '310101199001011234',
-        pickupDate: '2026-04-27',
-        shippingDate: '2026-04-27',
-        arrivalDate: '2026-04-28',
-        fillDate: '2026-04-27',
-        pickupTonnage: '30吨',
-        shipmentQuantity: '1875',
-        sealNumber: '1个',
-        upstreamContractNumber: 'UP-001',
-        downstreamContractNumber: 'DOWN-001',
-        customerReceivingTime: '上午收货',
-        pickupNotes: '',
-        deliveryNotes: '',
-        lineItems: [],
-      },
+      draft,
       signatureLayers: { pickup: [], delivery: [] },
     })
 
@@ -2630,6 +2631,16 @@ describe('createApp', () => {
       }),
       'delivery',
     )
+
+    renderPdf.mockClear()
+    const disabledResponse = await agent.post('/api/document-export/pdf/delivery').send({
+      draft: { ...draft, deliveryStampEnabled: false },
+      signatureLayers: { pickup: [], delivery: [] },
+    })
+
+    expect(disabledResponse.status).toBe(200)
+    expect(renderPdf.mock.calls[0][0].deliveryDocument.signatureLayers.delivery)
+      .not.toContainEqual(expect.objectContaining({ kind: 'stamp' }))
   })
 
   it('applies the logged-in account signature during temporary PDF export', async () => {
