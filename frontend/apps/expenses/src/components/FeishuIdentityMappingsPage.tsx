@@ -15,6 +15,7 @@ export function FeishuIdentityMappingsPage() {
   const [accounts, setAccounts] = useState<FeishuMappingAccount[]>([])
   const [links, setLinks] = useState<FeishuIdentity[]>([])
   const [accountOptions, setAccountOptions] = useState<Array<{ value: string; label: string }>>([])
+  const [accountWidgetType, setAccountWidgetType] = useState('')
   const [draft, setDraft] = useState(emptyDraft)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -27,7 +28,7 @@ export function FeishuIdentityMappingsPage() {
     const [accountResult, linkResult, optionResult] = await Promise.allSettled([fetchFeishuMappingAccounts(), fetchFeishuIdentityLinks(), fetchFeishuOptions()])
     if (accountResult.status === 'fulfilled') setAccounts(accountResult.value.accounts)
     if (linkResult.status === 'fulfilled') setLinks(linkResult.value.identityLinks)
-    if (optionResult.status === 'fulfilled') setAccountOptions(optionResult.value.accountOptions)
+    if (optionResult.status === 'fulfilled') { setAccountOptions(optionResult.value.accountOptions); setAccountWidgetType(optionResult.value.accountWidgetType) }
     const errors = [accountResult, linkResult, optionResult].filter((result) => result.status === 'rejected').map((result) => message(result.reason))
     if (errors.length) setError([...new Set(errors)].join('；'))
     setLoading(false)
@@ -59,7 +60,7 @@ export function FeishuIdentityMappingsPage() {
         <tbody>{links.map((link) => {
           const account = accountById.get(link.authUserId)
           const accountOption = accountOptions.find((option) => option.value === link.accountOptionId)
-          return <tr key={link.authUserId}><td>{account ? accountLabel(account) : '账号已不存在或不可见'}</td><td><code>{link.authUserId}</code></td><td>{link.feishuUserName || '未填写名称'}</td><td><code>{link.feishuUserId}</code></td><td>{accountOption?.label || link.accountOptionId || '未配置'}</td><td>{new Date(link.updatedAt).toLocaleString('zh-CN')}</td><td><Button icon={<Pencil size={14} />} onClick={() => edit(link)}>编辑</Button></td></tr>
+          return <tr key={link.authUserId}><td>{account ? accountLabel(account) : '账号已不存在或不可见'}</td><td><code>{link.authUserId}</code></td><td>{link.feishuUserName || '未填写名称'}</td><td><code>{link.feishuUserId}</code></td><td>{accountWidgetType === 'account' ? link.nativeAccountConfigured ? '原生账户已同步' : '等待测试审批同步' : accountOption?.label || link.accountOptionId || '未配置'}</td><td>{new Date(link.updatedAt).toLocaleString('zh-CN')}</td><td><Button icon={<Pencil size={14} />} onClick={() => edit(link)}>编辑</Button></td></tr>
         })}</tbody>
       </table></div> : <EmptyState message="尚未配置用户匹配。可在下方新增第一条匹配。" />}
     </Panel>
@@ -68,9 +69,9 @@ export function FeishuIdentityMappingsPage() {
         <NativeSelectField id="feishu-mapping-trada-user" label="Trada 登录用户" options={[{ value: '', label: '请选择已开通 Expenses 的用户' }, ...eligibleAccounts.map((account) => ({ value: account.id, label: accountLabel(account) }))]} value={draft.authUserId} onChange={(authUserId) => setDraft((current) => ({ ...current, authUserId }))} />
         <Field id="feishu-mapping-user-id" label="飞书 user_id" value={draft.feishuUserId} onChange={(feishuUserId) => setDraft((current) => ({ ...current, feishuUserId }))} />
         <Field id="feishu-mapping-user-name" label="飞书用户名称（便于识别）" value={draft.feishuUserName} onChange={(feishuUserName) => setDraft((current) => ({ ...current, feishuUserName }))} />
-        <NativeSelectField id="feishu-mapping-account" label="飞书收款账户" options={[{ value: '', label: '请选择飞书收款账户' }, ...accountOptions]} value={draft.accountOptionId} onChange={(accountOptionId) => setDraft((current) => ({ ...current, accountOptionId }))} />
+        {accountWidgetType === 'account' ? <p>原生收款账户将在该飞书用户提交测试审批后自动同步。</p> : <NativeSelectField id="feishu-mapping-account" label="飞书收款账户" options={[{ value: '', label: '请选择飞书收款账户' }, ...accountOptions]} value={draft.accountOptionId} onChange={(accountOptionId) => setDraft((current) => ({ ...current, accountOptionId }))} />}
       </FormGrid>
-      <div className="feishu-actions"><Button disabled={saving || !draft.authUserId || !draft.feishuUserId.trim() || !draft.accountOptionId} icon={<Save size={15} />} variant="primary" onClick={() => void save()}>{saving ? '正在保存…' : '保存用户匹配'}</Button><Button disabled={saving} onClick={() => { setDraft(emptyDraft); setEditorOpen(false) }}>取消</Button></div>
+      <div className="feishu-actions"><Button disabled={saving || !draft.authUserId || !draft.feishuUserId.trim() || (accountWidgetType !== 'account' && !draft.accountOptionId)} icon={<Save size={15} />} variant="primary" onClick={() => void save()}>{saving ? '正在保存…' : '保存用户匹配'}</Button><Button disabled={saving} onClick={() => { setDraft(emptyDraft); setEditorOpen(false) }}>取消</Button></div>
     </Panel> : null}
   </div>
 }

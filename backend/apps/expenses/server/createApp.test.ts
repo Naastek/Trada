@@ -56,6 +56,24 @@ describe('Expenses API', () => {
     return Buffer.from(await document.save())
   }
 
+  it('accepts authenticated Feishu event challenges before PassAuth middleware', async () => {
+    const integration = {
+      verifyEvent: vi.fn((body: unknown) => body as Record<string, unknown>),
+      queueEvent: vi.fn(),
+      processQueuedEvent: vi.fn(),
+    }
+    const eventApp = createApp(repository, { storageDir: join(directory, 'uploads'), feishuIntegration: integration as never, authOverride: { authUserId: 'unused', username: 'unused', displayName: 'Unused', isPlatformAdmin: false } })
+
+    await request(eventApp).post('/api/integrations/feishu/events').send({ token: 'valid', challenge: 'challenge-value' }).expect(200, { challenge: 'challenge-value' })
+    expect(integration.queueEvent).not.toHaveBeenCalled()
+
+    const queued = { id: 'event-1' }
+    integration.queueEvent.mockReturnValueOnce(queued)
+    await request(eventApp).post('/api/integrations/feishu/events').send({ token: 'valid', event: { instance_code: 'instance-1' } }).expect(200, { code: 0 })
+    expect(integration.queueEvent).toHaveBeenCalledTimes(1)
+    await vi.waitFor(() => expect(integration.processQueuedEvent).toHaveBeenCalledWith(queued))
+  })
+
   it('validates an administrator-selected Feishu mapping target against PassAuth access', async () => {
     const accounts = [
       { id: 'enabled-user', status: 'active', isPlatformAdmin: false, grants: [{ moduleKey: 'expenses', enabled: true }] },

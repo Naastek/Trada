@@ -15,4 +15,4 @@ npm run test:run
 
 飞书审批发起身份保存在 Expenses 自己的 `expenses_feishu_identity_links` 中，以当前 PassAuth `authUserId` 为键匹配飞书 `user_id` 和收款账户。普通用户可通过 OAuth 自助绑定；平台管理员可通过独立的“飞书用户匹配”页面维护全量一对一映射。管理员维护的身份不可由用户 OAuth 覆盖，写入前还会向 PassAuth 校验目标账号处于启用状态且可访问 Expenses；提交确认版本同时绑定飞书用户和收款账户，配置变化后必须重新预览。该业务映射不写入 platform/auth。
 
-未正式提交的飞书连接配置保存在 `expenses_feishu_connection_drafts`，以平台管理员 `auth_user_id` 隔离。App Secret 使用 `EXPENSES_FEISHU_SECRET_KEY` 派生的 AES-GCM 密钥加密，草稿 API 不回显明文；正式保存连接时在同一 SQLite 事务中写入正式配置并删除当前管理员草稿。
+未正式提交的飞书连接配置保存在 `expenses_feishu_connection_drafts`，以平台管理员 `auth_user_id` 隔离。App Secret、Verification Token 和飞书原生收款账户值使用 `EXPENSES_FEISHU_SECRET_KEY` 派生的 AES-GCM 密钥加密，API 不回显明文；正式保存连接时在同一 SQLite 事务中写入正式配置并删除当前管理员草稿。审批事件先进入 `expenses_feishu_events` 去重队列，再异步拉取实例并按飞书 `user_id` 更新对应身份的原生账户样本。

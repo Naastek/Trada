@@ -13,7 +13,7 @@ describe('FeishuIdentityMappingsPage', () => {
   beforeEach(() => {
     vi.mocked(api.fetchFeishuMappingAccounts).mockResolvedValue({ accounts: [{ id: 'trada-1', username: 'zhangsan', displayName: '张三', status: 'active', isPlatformAdmin: false, grants: [{ accountId: 'trada-1', moduleKey: 'expenses', enabled: true }] }] })
     vi.mocked(api.fetchFeishuIdentityLinks).mockResolvedValue({ identityLinks: [{ connectionId: 'primary', authUserId: 'trada-1', feishuUserId: 'feishu-1', feishuUserName: '飞书张三', accountOptionId: 'bank-1', updatedAt: '2026-07-19T08:00:00.000Z' }] })
-    vi.mocked(api.fetchFeishuOptions).mockResolvedValue({ accountOptions: [{ value: 'bank-1', label: '工资卡' }], categoryOptions: [] })
+    vi.mocked(api.fetchFeishuOptions).mockResolvedValue({ accountOptions: [{ value: 'bank-1', label: '工资卡' }], accountWidgetType: 'radioV2', categoryOptions: [] })
     vi.mocked(api.saveFeishuIdentityLink).mockResolvedValue({ identity: { connectionId: 'primary', authUserId: 'trada-1', feishuUserId: 'feishu-2', feishuUserName: '飞书张三', accountOptionId: 'bank-1', updatedAt: '2026-07-19T09:00:00.000Z' } })
   })
 
@@ -52,5 +52,16 @@ describe('FeishuIdentityMappingsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '新增匹配' }))
 
     expect(await screen.findByRole('option', { name: '张三（zhangsan）' })).toBeInTheDocument()
+  })
+
+  it('shows native account synchronization without requiring a static option', async () => {
+    vi.mocked(api.fetchFeishuIdentityLinks).mockResolvedValueOnce({ identityLinks: [{ connectionId: 'primary', authUserId: 'trada-1', feishuUserId: 'feishu-1', feishuUserName: '飞书张三', accountOptionId: '', nativeAccountConfigured: true, updatedAt: '2026-07-19T08:00:00.000Z' }] })
+    vi.mocked(api.fetchFeishuOptions).mockResolvedValueOnce({ accountOptions: [], accountWidgetType: 'account', categoryOptions: [] })
+    render(<FeishuIdentityMappingsPage />)
+
+    expect(await screen.findByText('原生账户已同步')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '编辑' }))
+    expect(screen.queryByLabelText('飞书收款账户')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '保存用户匹配' })).toBeEnabled()
   })
 })

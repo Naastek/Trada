@@ -403,6 +403,17 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   const readPdfFile = options.readPdfFile ?? readFile
   app.use(express.json({ limit: '1mb' }))
   app.get(`${TRADA_INTERNAL_PLATFORM_PATH}/health`, (request, response) => { requireInternalToken(request, internalToken); repository.checkHealth(); response.json({ ok: true }) })
+  app.post('/api/integrations/feishu/events', (request, response, next) => {
+    try {
+      if (!options.feishuIntegration) throw new HttpError(404, '飞书集成未配置')
+      const payload = options.feishuIntegration.verifyEvent(request.body)
+      const challenge = typeof payload.challenge === 'string' ? payload.challenge.trim() : ''
+      if (challenge) { response.json({ challenge }); return }
+      const queued = options.feishuIntegration.queueEvent(request.body)
+      response.json({ code: 0 })
+      if (queued) void options.feishuIntegration.processQueuedEvent(queued).catch((error: unknown) => { console.error('expenses.feishu_event_processing_failed', { message: error instanceof Error ? error.message : '未知错误' }) })
+    } catch (error) { next(error) }
+  })
   app.use('/api', async (request, _response, next) => { try { await attachActor(request as AuthenticatedRequest, options); next() } catch (error) { next(error) } })
 
   app.get('/api/feishu/status', (request, response) => {
@@ -429,6 +440,13 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       const actor = requireActor(request as AuthenticatedRequest)
       if (!options.feishuIntegration) throw new HttpError(503, '飞书集成尚未启用')
       response.json(await options.feishuIntegration.verifyConnection(actor))
+    } catch (error) { next(error) }
+  })
+  app.post('/api/feishu/events/subscribe', async (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      if (!options.feishuIntegration) throw new HttpError(503, '飞书集成尚未启用')
+      response.json(await options.feishuIntegration.subscribeApproval(actor))
     } catch (error) { next(error) }
   })
   app.post('/api/feishu/definition/read', async (request, response, next) => {
@@ -508,6 +526,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
         connectionRevision: typeof payload.connectionRevision === 'number' ? payload.connectionRevision : Number.NaN,
         feishuUserId: typeof payload.feishuUserId === 'string' ? payload.feishuUserId : '',
         accountOptionId: typeof payload.accountOptionId === 'string' ? payload.accountOptionId : '',
+        accountBindingKey: typeof payload.accountBindingKey === 'string' ? payload.accountBindingKey : '',
       }))
     } catch (error) { next(error) }
   })
