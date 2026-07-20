@@ -61,6 +61,26 @@ async function fixture() {
 }
 
 describe('Expenses Feishu integration', () => {
+  it('keeps encrypted connection drafts per administrator and consumes them on formal save', async () => {
+    const { integration } = await fixture()
+    const draft = integration.saveConnectionDraft({ ...config(), name: '未提交连接', appSecret: 'draft-app-secret' }, admin)
+
+    expect(draft).toMatchObject({ name: '未提交连接', appSecretConfigured: true })
+    expect(draft).not.toHaveProperty('appSecret')
+    expect(integration.getStatus(admin).connectionDraft).toMatchObject({ name: '未提交连接', appSecretConfigured: true })
+    expect(integration.getStatus({ ...admin, authUserId: 'another-admin' }).connectionDraft).toBeNull()
+    expect(() => integration.saveConnectionDraft(config(), actor)).toThrow('仅平台管理员')
+    expect(() => integration.saveConnectionDraft(null, admin)).toThrow('草稿格式无效')
+    expect(() => integration.saveConnectionDraft({ ...config(), fields: null }, admin)).toThrow('草稿格式无效')
+    expect(() => integration.saveConnectionDraft({ ...config(), categoryOptions: [] }, admin)).toThrow('草稿格式无效')
+    expect(readFileSync(join(directories[0]!, 'expenses.sqlite')).includes(Buffer.from('draft-app-secret'))).toBe(false)
+
+    integration.saveConnection({ ...config(), name: '正式连接', appSecret: '' }, admin)
+    expect(integration.getStatus(admin).connection).toMatchObject({ name: '正式连接', hasAppSecret: true })
+    expect(integration.getStatus(admin).connectionDraft).toBeNull()
+    integration.close()
+  })
+
   it('lets only platform administrators manage the Trada-to-Feishu identity list', async () => {
     const { integration } = await fixture()
     integration.saveConnection(config(), admin)

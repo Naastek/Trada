@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { FeishuIntegrationPage } from './FeishuIntegrationPage'
 
 const api = vi.hoisted(() => ({
-  fetchFeishuStatus: vi.fn(), fetchFeishuOptions: vi.fn(), saveFeishuAccountOption: vi.fn(), saveFeishuConnection: vi.fn(), verifyFeishuConnection: vi.fn(), feishuAuthorizeUrl: vi.fn(() => '/oauth'),
+  fetchFeishuStatus: vi.fn(), fetchFeishuOptions: vi.fn(), saveFeishuAccountOption: vi.fn(), saveFeishuConnection: vi.fn(), saveFeishuConnectionDraft: vi.fn(), verifyFeishuConnection: vi.fn(), feishuAuthorizeUrl: vi.fn(() => '/oauth'),
 }))
 vi.mock('../api/client', () => api)
 
@@ -16,6 +16,7 @@ describe('FeishuIntegrationPage', () => {
     api.fetchFeishuStatus.mockResolvedValue({ connection: { id: 'primary', name: '费用报销', appId: 'cli_test', hasAppSecret: true, approvalCode: 'approval-code', oauthRedirectUrl: 'https://example.com/callback', enabled: true, submitMode: 'review', fields, categoryOptions: { 差旅费: 'travel-option' } }, identity: { connectionId: 'primary', authUserId: 'u1', feishuUserId: 'f1', feishuUserName: '张三', accountOptionId: 'bank-option', updatedAt: 'now' } })
     api.fetchFeishuOptions.mockResolvedValue({ accountOptions: [{ value: 'bank-option', label: '工资卡' }], categoryOptions: [{ value: 'travel-option', label: '差旅费' }] })
     api.saveFeishuConnection.mockResolvedValue({ connection: {} })
+    api.saveFeishuConnectionDraft.mockImplementation(async (draft) => ({ draft: { ...draft, appSecretConfigured: Boolean(draft.appSecret), updatedAt: '2026-07-20T08:00:00.000Z' } }))
     api.verifyFeishuConnection.mockResolvedValue({ ok: true, approvalCode: 'approval-code', definitionName: '费用报销', checkedFields: 8 })
   })
 
@@ -65,5 +66,25 @@ describe('FeishuIntegrationPage', () => {
     fireEvent.change(screen.getByLabelText('连接状态'), { target: { value: 'enabled' } })
     fireEvent.click(screen.getByRole('button', { name: '保存加密配置' }))
     await waitFor(() => expect(api.saveFeishuConnection).toHaveBeenCalledWith(expect.objectContaining({ enabled: true, appId: 'cli_test' })))
+  })
+
+  it('restores an unfinished server draft and autosaves later edits every ten seconds', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    api.fetchFeishuStatus.mockResolvedValueOnce({
+      connection: { id: 'primary', name: '已保存连接', appId: 'cli_saved', hasAppSecret: true, approvalCode: 'saved-code', oauthRedirectUrl: 'https://example.com/callback', enabled: true, submitMode: 'review', fields, categoryOptions: { 差旅费: 'travel-option' } },
+      connectionDraft: { name: '未提交连接', appId: 'cli_draft', appSecretConfigured: true, tenantKey: 'tenant-draft', approvalCode: 'draft-code', oauthRedirectUrl: 'https://example.com/draft-callback', enabled: false, submitMode: 'automatic', fields, categoryOptions: { 差旅费: 'travel-option' }, updatedAt: '2026-07-20T07:00:00.000Z' },
+      identity: null,
+    })
+    render(<FeishuIntegrationPage categories={['差旅费']} isPlatformAdmin />)
+
+    expect(await screen.findByDisplayValue('未提交连接')).toBeInTheDocument()
+    expect(screen.getByText(/已恢复未提交草稿/)).toBeInTheDocument()
+    expect(screen.getByLabelText('App Secret（留空保持不变）')).toHaveValue('')
+    fireEvent.change(screen.getByLabelText('连接名称'), { target: { value: '继续填写的连接' } })
+    await vi.advanceTimersByTimeAsync(10_000)
+
+    await waitFor(() => expect(api.saveFeishuConnectionDraft).toHaveBeenCalledWith(expect.objectContaining({ name: '继续填写的连接', appId: 'cli_draft' })))
+    expect(screen.getByText(/草稿已自动保存/)).toBeInTheDocument()
+    vi.useRealTimers()
   })
 })

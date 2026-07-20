@@ -1,14 +1,16 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { ExternalLink, Link2, Save, ShieldCheck } from 'lucide-react'
 import { Button } from '@trada/ui/controls'
 import { Field, FormGrid, NativeSelectField } from '@trada/ui/form'
 import { Panel } from '@trada/ui/surfaces'
 import { EmptyState, ErrorState, LoadingState, SuccessState } from '@trada/ui/states'
 
-import { feishuAuthorizeUrl, fetchFeishuOptions, fetchFeishuStatus, saveFeishuAccountOption, saveFeishuConnection, verifyFeishuConnection, type FeishuFieldMapping, type FeishuStatus } from '../api/client'
+import { feishuAuthorizeUrl, fetchFeishuOptions, fetchFeishuStatus, saveFeishuAccountOption, saveFeishuConnection, saveFeishuConnectionDraft, verifyFeishuConnection, type FeishuFieldMapping, type FeishuStatus } from '../api/client'
 
 const emptyFields: FeishuFieldMapping = { reason: '', details: '', detailType: '', detailContent: '', detailDate: '', detailAmount: '', account: '', attachments: '' }
+const emptyDraft = () => ({ name: '费用报销', appId: '', appSecret: '', tenantKey: '', approvalCode: '', oauthRedirectUrl: `${window.location.origin}/trada/expenses/api/feishu/oauth/callback`, enabled: true, submitMode: 'review' as 'review' | 'automatic', fields: emptyFields, categoryOptions: {} as Record<string, string> })
 function message(error: unknown) { return error instanceof Error ? error.message : '操作失败' }
+function draftSignature(value: ReturnType<typeof emptyDraft>) { return JSON.stringify(value) }
 
 export function FeishuIntegrationPage({ categories, isPlatformAdmin }: { categories: string[]; isPlatformAdmin: boolean }) {
   const [status, setStatus] = useState<FeishuStatus | null>(null)
@@ -19,23 +21,79 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin }: { categor
   const [accountOptionId, setAccountOptionId] = useState('')
   const [accountOptions, setAccountOptions] = useState<Array<{ value: string; label: string }>>([])
   const [reimbursementTypeOptions, setReimbursementTypeOptions] = useState<Array<{ value: string; label: string }>>([])
-  const [draft, setDraft] = useState({ name: '费用报销', appId: '', appSecret: '', tenantKey: '', approvalCode: '', oauthRedirectUrl: `${window.location.origin}/trada/expenses/api/feishu/oauth/callback`, enabled: true, submitMode: 'review' as 'review' | 'automatic', fields: emptyFields, categoryOptions: {} as Record<string, string> })
+  const [draft, setDraft] = useState(emptyDraft)
+  const [draftSaveState, setDraftSaveState] = useState<'idle' | 'restored' | 'saving' | 'saved' | 'error'>('idle')
+  const [draftSavedAt, setDraftSavedAt] = useState('')
+  const draftRef = useRef(draft)
+  const initializedRef = useRef(false)
+  const lastSavedDraftSignatureRef = useRef('')
+  const draftSaveInFlightRef = useRef<Promise<boolean> | null>(null)
+  const formalSaveInFlightRef = useRef(false)
+
+  useEffect(() => { draftRef.current = draft }, [draft])
+
+  const persistDraft = useCallback(async (): Promise<boolean> => {
+    if (!isPlatformAdmin || !initializedRef.current || formalSaveInFlightRef.current) return true
+    let signature = draftSignature(draftRef.current)
+    if (signature === lastSavedDraftSignatureRef.current) return true
+    if (draftSaveInFlightRef.current) {
+      if (!await draftSaveInFlightRef.current) return false
+      signature = draftSignature(draftRef.current)
+      if (signature === lastSavedDraftSignatureRef.current) return true
+    }
+    const payload = draftRef.current
+    setDraftSaveState('saving')
+    const request = saveFeishuConnectionDraft(payload).then(({ draft: saved }) => {
+      lastSavedDraftSignatureRef.current = signature
+      setDraftSavedAt(saved.updatedAt)
+      setDraftSaveState('saved')
+      return true
+    }).catch((cause) => {
+      setDraftSaveState('error')
+      setError(message(cause))
+      return false
+    }).finally(() => { draftSaveInFlightRef.current = null })
+    draftSaveInFlightRef.current = request
+    return request
+  }, [isPlatformAdmin])
 
   const load = useCallback(async () => {
     setLoading(true); setError('')
     try {
       const next = await fetchFeishuStatus(); setStatus(next); setAccountOptionId(next.identity?.accountOptionId ?? '')
       const connection = next.connection
-      if (isPlatformAdmin && connection?.fields) setDraft({ name: connection.name, appId: connection.appId ?? '', appSecret: '', tenantKey: connection.tenantKey ?? '', approvalCode: connection.approvalCode ?? '', oauthRedirectUrl: connection.oauthRedirectUrl ?? '', enabled: connection.enabled, submitMode: connection.submitMode, fields: connection.fields, categoryOptions: connection.categoryOptions ?? {} })
+      if (isPlatformAdmin) {
+        const source = next.connectionDraft ?? (connection?.fields ? connection : null)
+        const restored = source ? { name: source.name, appId: source.appId ?? '', appSecret: '', tenantKey: source.tenantKey ?? '', approvalCode: source.approvalCode ?? '', oauthRedirectUrl: source.oauthRedirectUrl ?? '', enabled: source.enabled, submitMode: source.submitMode, fields: source.fields ?? emptyFields, categoryOptions: source.categoryOptions ?? {} } : emptyDraft()
+        setDraft(restored); draftRef.current = restored; lastSavedDraftSignatureRef.current = draftSignature(restored)
+        setDraftSavedAt(next.connectionDraft?.updatedAt ?? ''); setDraftSaveState(next.connectionDraft ? 'restored' : 'idle'); initializedRef.current = true
+      }
       const options = connection?.enabled ? await fetchFeishuOptions() : { accountOptions: [], categoryOptions: [] }
       setAccountOptions(options.accountOptions); setReimbursementTypeOptions(options.categoryOptions)
     } catch (cause) { setError(message(cause)) } finally { setLoading(false) }
   }, [isPlatformAdmin])
   useEffect(() => { void load() }, [load])
+  useEffect(() => {
+    if (!isPlatformAdmin || !initializedRef.current || draftSignature(draft) === lastSavedDraftSignatureRef.current) return
+    const timer = window.setTimeout(() => { void persistDraft() }, 750)
+    return () => window.clearTimeout(timer)
+  }, [draft, isPlatformAdmin, persistDraft])
+  useEffect(() => {
+    if (!isPlatformAdmin) return
+    const timer = window.setInterval(() => { void persistDraft() }, 10_000)
+    const flush = () => { void persistDraft() }
+    window.addEventListener('pagehide', flush)
+    return () => { window.clearInterval(timer); window.removeEventListener('pagehide', flush); flush() }
+  }, [isPlatformAdmin, persistDraft])
   function field(key: keyof FeishuFieldMapping, value: string) { setDraft((current) => ({ ...current, fields: { ...current.fields, [key]: value } })) }
   async function saveConnection() {
-    setSaving(true); setError(''); setNotice('')
-    try { await saveFeishuConnection(draft); setNotice('飞书连接已加密保存。请继续执行“校验审批定义”。'); await load() } catch (cause) { setError(message(cause)) } finally { setSaving(false) }
+    formalSaveInFlightRef.current = true; setSaving(true); setError(''); setNotice('')
+    try {
+      if (draftSaveInFlightRef.current && !await draftSaveInFlightRef.current) return
+      await saveFeishuConnection(draftRef.current)
+      lastSavedDraftSignatureRef.current = draftSignature(draftRef.current); setDraftSaveState('idle'); setDraftSavedAt('')
+      setNotice('飞书连接已加密保存。请继续执行“校验审批定义”。'); await load()
+    } catch (cause) { setError(message(cause)) } finally { formalSaveInFlightRef.current = false; setSaving(false) }
   }
   async function verify() { setSaving(true); setError(''); setNotice(''); try { const result = await verifyFeishuConnection(); setNotice(`校验通过：${result.definitionName || result.approvalCode}，已确认 ${result.checkedFields} 个控件 ID。`) } catch (cause) { setError(message(cause)) } finally { setSaving(false) } }
   async function saveAccount() { setSaving(true); setError(''); setNotice(''); try { await saveFeishuAccountOption(accountOptionId); setNotice('收款账户选项已保存。'); await load() } catch (cause) { setError(message(cause)) } finally { setSaving(false) } }
@@ -52,10 +110,11 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin }: { categor
       </div>}
     </Panel>
     {isPlatformAdmin ? <Panel title="飞书企业自建应用" hint="App Secret 只会加密保存，页面不会回显。保存后必须校验实际审批定义，才能确认控件映射。">
+      <div className={`feishu-draft-status feishu-draft-status--${draftSaveState}`} role="status">{draftSaveState === 'restored' ? `已恢复未提交草稿（${new Date(draftSavedAt).toLocaleString('zh-CN')}）` : draftSaveState === 'saving' ? '正在自动保存草稿…' : draftSaveState === 'saved' ? `草稿已自动保存（${new Date(draftSavedAt).toLocaleString('zh-CN')}）` : draftSaveState === 'error' ? '草稿自动保存失败，请重试。' : '修改内容每 10 秒自动保存为草稿。'}</div>
       <FormGrid variant="default">
         <Field id="feishu-name" label="连接名称" value={draft.name} onChange={(value) => setDraft((current) => ({ ...current, name: value }))} />
         <Field id="feishu-app-id" label="App ID" value={draft.appId} onChange={(value) => setDraft((current) => ({ ...current, appId: value }))} />
-        <Field id="feishu-app-secret" label={status?.connection?.hasAppSecret ? 'App Secret（留空保持不变）' : 'App Secret'} type="password" value={draft.appSecret} onChange={(value) => setDraft((current) => ({ ...current, appSecret: value }))} />
+        <Field id="feishu-app-secret" label={status?.connection?.hasAppSecret || status?.connectionDraft?.appSecretConfigured ? 'App Secret（留空保持不变）' : 'App Secret'} type="password" value={draft.appSecret} onChange={(value) => setDraft((current) => ({ ...current, appSecret: value }))} />
         <Field id="feishu-tenant" label="Tenant Key（可选，用于绑定租户校验）" value={draft.tenantKey} onChange={(value) => setDraft((current) => ({ ...current, tenantKey: value }))} />
         <Field id="feishu-approval" label="Approval Code" value={draft.approvalCode} onChange={(value) => setDraft((current) => ({ ...current, approvalCode: value }))} />
         <Field id="feishu-callback" label="OAuth 回调地址" value={draft.oauthRedirectUrl} onChange={(value) => setDraft((current) => ({ ...current, oauthRedirectUrl: value }))} />

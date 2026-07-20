@@ -22,6 +22,8 @@ describe('FeishuIdentityMappingsPage', () => {
     expect(await screen.findByText('feishu-1')).toBeInTheDocument()
     expect(screen.getByText('trada-1')).toBeInTheDocument()
     expect(screen.getAllByText('工资卡')).not.toHaveLength(0)
+    expect(screen.getByRole('button', { name: '新增匹配' })).toBeInTheDocument()
+    expect(screen.queryByLabelText('飞书 user_id')).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: '编辑' }))
     fireEvent.change(screen.getByLabelText('飞书 user_id'), { target: { value: 'feishu-2' } })
@@ -31,12 +33,24 @@ describe('FeishuIdentityMappingsPage', () => {
     expect(await screen.findByText(/后续将以所选飞书用户发起审批/)).toBeInTheDocument()
   })
 
+  it('opens a blank editor only after the administrator clicks add', async () => {
+    render(<FeishuIdentityMappingsPage />)
+    await screen.findByText('feishu-1')
+
+    fireEvent.click(screen.getByRole('button', { name: '新增匹配' }))
+
+    expect(screen.getByText('新增用户匹配')).toBeInTheDocument()
+    expect(screen.getByLabelText('飞书 user_id')).toHaveValue('')
+    expect(screen.getByRole('button', { name: '保存用户匹配' })).toBeDisabled()
+  })
+
   it('keeps PassAuth users selectable when Feishu options are unavailable', async () => {
     vi.mocked(api.fetchFeishuOptions).mockRejectedValue(new Error('尚未配置飞书集成'))
 
     render(<FeishuIdentityMappingsPage />)
+    await screen.findByText('尚未配置飞书集成')
+    fireEvent.click(screen.getByRole('button', { name: '新增匹配' }))
 
     expect(await screen.findByRole('option', { name: '张三（zhangsan）' })).toBeInTheDocument()
-    expect(screen.getByText('尚未配置飞书集成')).toBeInTheDocument()
   })
 })

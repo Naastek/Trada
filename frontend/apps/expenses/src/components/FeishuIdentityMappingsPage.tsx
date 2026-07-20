@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Pencil, Save } from 'lucide-react'
+import { Pencil, Plus, Save } from 'lucide-react'
 import { Button } from '@trada/ui/controls'
 import { Field, FormGrid, NativeSelectField } from '@trada/ui/form'
 import { Panel } from '@trada/ui/surfaces'
@@ -20,6 +20,7 @@ export function FeishuIdentityMappingsPage() {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [editorOpen, setEditorOpen] = useState(false)
 
   const load = useCallback(async () => {
     setLoading(true); setError('')
@@ -35,13 +36,15 @@ export function FeishuIdentityMappingsPage() {
 
   const accountById = useMemo(() => new Map(accounts.map((account) => [account.id, account])), [accounts])
   const eligibleAccounts = useMemo(() => accounts.filter((account) => account.status === 'active' && (account.isPlatformAdmin || account.grants.some((grant) => grant.moduleKey === 'expenses' && grant.enabled))), [accounts])
-  function edit(link: FeishuIdentity) { setDraft({ authUserId: link.authUserId, feishuUserId: link.feishuUserId, feishuUserName: link.feishuUserName, accountOptionId: link.accountOptionId }); setError(''); setNotice('') }
+  function add() { setDraft(emptyDraft); setEditorOpen(true); setError(''); setNotice('') }
+  function edit(link: FeishuIdentity) { setDraft({ authUserId: link.authUserId, feishuUserId: link.feishuUserId, feishuUserName: link.feishuUserName, accountOptionId: link.accountOptionId }); setEditorOpen(true); setError(''); setNotice('') }
   async function save() {
     setSaving(true); setError(''); setNotice('')
     try {
       await saveFeishuIdentityLink(draft)
       setNotice('飞书审批身份匹配已保存。该 Trada 用户后续将以所选飞书用户发起审批。')
       setDraft(emptyDraft)
+      setEditorOpen(false)
       await load()
     } catch (cause) { setError(message(cause)) } finally { setSaving(false) }
   }
@@ -50,7 +53,7 @@ export function FeishuIdentityMappingsPage() {
   return <div className="feishu-mappings">
     {error ? <ErrorState message={error} action={<Button onClick={() => setError('')}>关闭</Button>} /> : null}
     {notice ? <SuccessState message={notice} /> : null}
-    <Panel title="Trada 用户与飞书用户匹配" hint="管理员在此决定每个 Expenses 登录用户以哪个飞书 user_id 发起审批；匹配数据保存在 Expenses，不写入 PassAuth。">
+    <Panel title="Trada 用户与飞书用户匹配" hint="管理员在此决定每个 Expenses 登录用户以哪个飞书 user_id 发起审批；匹配数据保存在 Expenses，不写入 PassAuth。" actions={<Button icon={<Plus size={15} />} variant="primary" onClick={add}>新增匹配</Button>}>
       {links.length ? <div className="table-wrap table-viewport"><table>
         <thead><tr><th>Trada 用户</th><th>Trada 用户 ID</th><th>飞书用户</th><th>飞书 user_id</th><th>收款账户</th><th>更新时间</th><th>操作</th></tr></thead>
         <tbody>{links.map((link) => {
@@ -60,14 +63,14 @@ export function FeishuIdentityMappingsPage() {
         })}</tbody>
       </table></div> : <EmptyState message="尚未配置用户匹配。可在下方新增第一条匹配。" />}
     </Panel>
-    <Panel title={draft.authUserId && links.some((link) => link.authUserId === draft.authUserId) ? '编辑用户匹配' : '新增用户匹配'} hint="飞书 user_id 必须来自当前企业自建应用所在租户，且一个飞书用户只能匹配一个 Trada 用户。">
+    {editorOpen ? <Panel title={draft.authUserId && links.some((link) => link.authUserId === draft.authUserId) ? '编辑用户匹配' : '新增用户匹配'} hint="飞书 user_id 必须来自当前企业自建应用所在租户，且一个飞书用户只能匹配一个 Trada 用户。">
       <FormGrid variant="default">
         <NativeSelectField id="feishu-mapping-trada-user" label="Trada 登录用户" options={[{ value: '', label: '请选择已开通 Expenses 的用户' }, ...eligibleAccounts.map((account) => ({ value: account.id, label: accountLabel(account) }))]} value={draft.authUserId} onChange={(authUserId) => setDraft((current) => ({ ...current, authUserId }))} />
         <Field id="feishu-mapping-user-id" label="飞书 user_id" value={draft.feishuUserId} onChange={(feishuUserId) => setDraft((current) => ({ ...current, feishuUserId }))} />
         <Field id="feishu-mapping-user-name" label="飞书用户名称（便于识别）" value={draft.feishuUserName} onChange={(feishuUserName) => setDraft((current) => ({ ...current, feishuUserName }))} />
         <NativeSelectField id="feishu-mapping-account" label="飞书收款账户" options={[{ value: '', label: '请选择飞书收款账户' }, ...accountOptions]} value={draft.accountOptionId} onChange={(accountOptionId) => setDraft((current) => ({ ...current, accountOptionId }))} />
       </FormGrid>
-      <div className="feishu-actions"><Button disabled={saving || !draft.authUserId || !draft.feishuUserId.trim() || !draft.accountOptionId} icon={<Save size={15} />} variant="primary" onClick={() => void save()}>{saving ? '正在保存…' : '保存用户匹配'}</Button>{draft.authUserId ? <Button disabled={saving} onClick={() => setDraft(emptyDraft)}>取消编辑</Button> : null}</div>
-    </Panel>
+      <div className="feishu-actions"><Button disabled={saving || !draft.authUserId || !draft.feishuUserId.trim() || !draft.accountOptionId} icon={<Save size={15} />} variant="primary" onClick={() => void save()}>{saving ? '正在保存…' : '保存用户匹配'}</Button><Button disabled={saving} onClick={() => { setDraft(emptyDraft); setEditorOpen(false) }}>取消</Button></div>
+    </Panel> : null}
   </div>
 }
