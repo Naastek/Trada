@@ -1480,6 +1480,53 @@ button {
   padding-bottom: 18px;
 }
 
+.settings-create-panel--service-company {
+  container: service-company-create / inline-size;
+  padding: 18px 20px;
+}
+
+.settings-create-panel--service-company .panel-heading {
+  margin-bottom: 12px;
+}
+
+.settings-create-form--service-company {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 14px;
+  align-items: end;
+}
+
+.settings-inline-grid--service-company {
+  grid-template-columns: repeat(3, minmax(150px, 210px)) minmax(240px, 300px);
+  justify-content: start;
+  gap: 10px 14px;
+}
+
+.settings-create-panel--service-company .file-input-control {
+  min-height: var(--control-height);
+  padding-block: 7px;
+}
+
+.settings-create-form--service-company > .form-actions {
+  margin-top: 0;
+}
+
+@container service-company-create (max-width: 1120px) {
+  .settings-create-form--service-company {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .settings-inline-grid--service-company {
+    grid-template-columns: repeat(2, minmax(180px, 1fr));
+  }
+}
+
+@container service-company-create (max-width: 620px) {
+  .settings-inline-grid--service-company {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .settings-inline-editor {
   display: grid;
   gap: 12px;

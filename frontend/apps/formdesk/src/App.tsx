@@ -2827,7 +2827,7 @@ function SettingsWorkspace({
     if (resource === 'serviceCompanies') {
       const stamp = serviceForm.stamp ?? createEmptyServiceCompanyForm().stamp!
       return (
-        <div className="form-grid settings-inline-grid">
+        <div className="form-grid settings-inline-grid settings-inline-grid--service-company">
           <TextField label="公司名称" value={serviceForm.name} onChange={(value) => setServiceForm((current) => ({ ...current, name: value }))} />
           <TextField label="简称" value={serviceForm.shortName} onChange={(value) => setServiceForm((current) => ({ ...current, shortName: value }))} />
           <TextField
@@ -3540,15 +3540,17 @@ function SettingsWorkspace({
     <Page title={settingsPanelLabels[activePanel]}>
       <div className={activePanel === 'signingPresets' ? 'settings-layout settings-layout--signing' : 'settings-layout settings-layout--single'}>
         {activePanel !== 'signingPresets' && !isEditingCurrentPanel && canWriteActivePanel ? (
-          <section className="panel settings-create-panel">
+          <section className={`panel settings-create-panel${activePanel === 'serviceCompanies' ? ' settings-create-panel--service-company' : ''}`}>
             <div className="panel-heading">
               <h2>新增</h2>
             </div>
-            {renderMasterDataFields(activePanel)}
-            <div className="form-actions">
-              <Button variant="primary" onClick={() => void saveRecord(activePanel)}>
-                保存资料
-              </Button>
+            <div className={activePanel === 'serviceCompanies' ? 'settings-create-form settings-create-form--service-company' : 'settings-create-form'}>
+              {renderMasterDataFields(activePanel)}
+              <div className="form-actions">
+                <Button variant="primary" onClick={() => void saveRecord(activePanel)}>
+                  保存资料
+                </Button>
+              </div>
             </div>
           </section>
         ) : null}

@@ -2218,6 +2218,12 @@ describe('App', () => {
     await userEvent.click(await screen.findByRole('button', { name: '放弃并继续' }))
 
     expect(await screen.findByRole('button', { name: '用章图片上传区' })).toHaveTextContent('选择、拖拽或粘贴图片')
+    expect(screen.getByRole('button', { name: '用章图片上传区' }).closest('.settings-inline-grid')).toHaveClass(
+      'settings-inline-grid--service-company',
+    )
+    expect(screen.getByRole('button', { name: '保存资料' }).closest('.settings-create-form')).toHaveClass(
+      'settings-create-form--service-company',
+    )
     expect(screen.queryByRole('checkbox', { name: '提货单默认用章' })).not.toBeInTheDocument()
     expect(screen.queryByRole('checkbox', { name: '送货单默认用章' })).not.toBeInTheDocument()
 
