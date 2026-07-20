@@ -689,6 +689,17 @@ describe('Seal workspace', () => {
       approvalProofFileName: 'oa-approval.png',
       updatedAt: '2026-06-18T01:00:00.000Z',
       archivedAt: '2026-06-18T01:00:00.000Z',
+      layers: [
+        bootstrap.cases[0].layers[0],
+        ...Array.from({ length: 6 }, (_, pageIndex) => ({
+          ...bootstrap.cases[0].layers[0],
+          id: `consecutive-layer-${pageIndex + 1}`,
+          placement: 'consecutive' as const,
+          groupId: 'consecutive-group-1',
+          pageIndex,
+          clip: { xRatio: pageIndex / 6, widthRatio: 1 / 6 },
+        })),
+      ],
     }
     vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ ...bootstrap, cases: [bootstrap.cases[0], archivedCase] })))
     render(<App />)
@@ -716,6 +727,8 @@ describe('Seal workspace', () => {
     expect(screen.queryByText('oa-approval.png')).not.toBeInTheDocument()
     expect(screen.queryByText('正式归档合同')).not.toBeInTheDocument()
     expect(screen.queryByText('客户年度采购协议')).not.toBeInTheDocument()
+    expect(within(archiveTable).getByText('印章：合同专用章 · 普通章 1处 · 骑缝章 1组（6页）')).toBeInTheDocument()
+    expect(within(archiveTable).queryByText(/×7/)).not.toBeInTheDocument()
     expect(within(archiveTable).getByText(/2026\/06\/18/)).toBeInTheDocument()
     expect(within(archiveTable).queryByText('2026-06-18T01:00:00.000Z')).not.toBeInTheDocument()
 

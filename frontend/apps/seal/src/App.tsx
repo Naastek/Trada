@@ -422,24 +422,60 @@ function layerAssetTypeLabel(layer: SealLayer) {
 }
 
 function caseAssetUsage(record: SealCaseRecord) {
-  const usage = new Map<string, { count: number; id: string; label: string; type: string }>()
+  const usage = new Map<string, {
+    consecutiveGroups: Map<string, Set<number>>
+    id: string
+    label: string
+    normalCount: number
+    type: string
+  }>()
   for (const layer of record.layers) {
     if (!layer.assetVersionId) continue
     const key = `${layer.type}:${layer.assetVersionId}:${layer.assetName ?? ''}`
-    const current = usage.get(key)
-    if (current) {
-      current.count += 1
-    } else {
-      usage.set(key, {
-        count: 1,
-        id: layer.assetVersionId,
+    let current = usage.get(key)
+    if (!current) {
+      current = {
+        consecutiveGroups: new Map(),
+        id: key,
         label: layer.assetName || '未命名资产',
+        normalCount: 0,
         type: layerAssetTypeLabel(layer),
-      })
+      }
+      usage.set(key, current)
+    }
+
+    if (layer.placement === 'consecutive') {
+      const groupId = layer.groupId || `legacy:${key}`
+      const pages = current.consecutiveGroups.get(groupId) ?? new Set<number>()
+      pages.add(layer.pageIndex)
+      current.consecutiveGroups.set(groupId, pages)
+    } else {
+      current.normalCount += 1
     }
   }
 
-  return Array.from(usage.values())
+  return Array.from(usage.values()).map((asset) => {
+    const consecutiveGroupCount = asset.consecutiveGroups.size
+    const consecutivePageCount = Array.from(asset.consecutiveGroups.values())
+      .reduce((count, pages) => count + pages.size, 0)
+    const details: string[] = []
+
+    if (asset.type === '印章' && asset.normalCount > 0) {
+      details.push(`普通章 ${asset.normalCount}处`)
+    } else if (asset.type === '签名' && asset.normalCount > 0) {
+      details.push(`${asset.normalCount}处`)
+    }
+    if (consecutiveGroupCount > 0) {
+      const pageLabel = consecutiveGroupCount === 1 ? `${consecutivePageCount}页` : `共${consecutivePageCount}页`
+      details.push(`骑缝章 ${consecutiveGroupCount}组（${pageLabel}）`)
+    }
+
+    return {
+      id: asset.id,
+      label: asset.label,
+      summary: `${asset.type}：${asset.label}${details.length > 0 ? ` · ${details.join(' · ')}` : ''}`,
+    }
+  })
 }
 
 const SEAL_ROLE_PERMISSION_FALLBACKS: Record<NonNullable<BootstrapPayload['currentUser']['role']>, SealPermissionKey[]> = {
@@ -2513,7 +2549,7 @@ export default function App() {
                               <div className="usage-list">
                                 {caseAssetUsage(record).map((asset) => (
                                   <span className="usage-pill" key={asset.id}>
-                                    {asset.type}：{asset.label}{asset.count > 1 ? ` ×${asset.count}` : ''}
+                                    {asset.summary}
                                   </span>
                                 ))}
                               </div>
