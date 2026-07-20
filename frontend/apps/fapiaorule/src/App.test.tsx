@@ -19,7 +19,7 @@ function response(body: unknown, status = 200) { return new Response(JSON.string
 describe('Fapiao app', () => {
   const storage = new Map<string, string>()
   let currentAccount: { id: string; displayName?: string; isPlatformAdmin: boolean } | null
-  beforeEach(() => { storage.clear(); currentAccount = { id: 'u-1', displayName: '王小明', isPlatformAdmin: true }; Object.defineProperty(window, 'localStorage', { configurable: true, value: { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value), removeItem: (key: string) => storage.delete(key) } }); vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+  beforeEach(() => { storage.clear(); window.history.replaceState(null, '', '/trada/fapiao/'); currentAccount = { id: 'u-1', displayName: '王小明', isPlatformAdmin: true }; Object.defineProperty(window, 'localStorage', { configurable: true, value: { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value), removeItem: (key: string) => storage.delete(key) } }); vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input)
     if (url.endsWith('/auth/me')) return response({ account: currentAccount })
     if (url.endsWith('/batches')) return response({ batches: [persistedBatch] })
@@ -49,6 +49,17 @@ describe('Fapiao app', () => {
     expect(screen.getByRole('button', { name: '四角导出设置' })).toBeInTheDocument()
   })
 
+  it('keeps the current page selected when the app reloads', async () => {
+    window.history.replaceState(null, '', '/trada/fapiao/?view=audit&filter=recent#latest')
+
+    render(<App />)
+
+    expect(await screen.findByRole('button', { name: '变更记录' })).toHaveAttribute('aria-current', 'page')
+    expect(await screen.findByLabelText('搜索变更记录')).toBeInTheDocument()
+    expect(window.location.search).toBe('?view=audit&filter=recent')
+    expect(window.location.hash).toBe('#latest')
+  })
+
   it('limits ordinary users to the reimbursement workbench', async () => {
     currentAccount = { id: 'u-2', displayName: '普通用户', isPlatformAdmin: false }
     render(<App />)
@@ -61,6 +72,17 @@ describe('Fapiao app', () => {
     fireEvent.click(screen.getByRole('button', { name: '打开手机菜单' }))
     expect(within(screen.getByRole('navigation', { name: '手机导航' })).queryByRole('button', { name: '四角导出设置' })).not.toBeInTheDocument()
     expect(within(screen.getByRole('navigation', { name: '手机导航' })).queryByRole('button', { name: '规则维护' })).not.toBeInTheDocument()
+  })
+
+  it('falls back from an inaccessible refreshed page without losing other URL state', async () => {
+    currentAccount = { id: 'u-2', displayName: '普通用户', isPlatformAdmin: false }
+    window.history.replaceState(null, '', '/trada/fapiao/?view=audit&filter=mine#latest')
+
+    render(<App />)
+
+    await waitFor(() => expect(screen.getByRole('button', { name: '报销工作台' })).toHaveAttribute('aria-current', 'page'))
+    expect(window.location.search).toBe('?view=workbench&filter=mine')
+    expect(window.location.hash).toBe('#latest')
   })
 
   it('opens the admin settings page and protects an unsaved system setting', async () => {

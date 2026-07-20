@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type
 import { LogOut } from 'lucide-react'
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
 import { User } from './types'
-import { navGroups, defaultActiveViewForUser, APP_SWITCH_OPTIONS, canAccessNavItem, canAccessView, hasStokaPermission, readStoredActiveView, writeStoredActiveView } from './navigation'
+import { navGroups, defaultActiveViewForUser, APP_SWITCH_OPTIONS, canAccessNavItem, canAccessView, hasStokaPermission, readStoredActiveView, readWorkbenchSubview, writeStoredActiveView, type WorkbenchSubview } from './navigation'
 import {
   requestErrorStatus,
   requestErrorMessage,
@@ -82,8 +82,6 @@ const STOKA_ROLE_LABELS: Record<string, string> = {
 const PLAN_MODEL_VIEWS = new Set(['coverage_board', 'full_matrix', 'warehouse_inventory', 'shortage_worklist', 'sku_trend', 'demands', 'outbound_registration'])
 const INTERNAL_DRILLDOWN_VIEWS = new Set(['sku_trend'])
 const INVENTORY_WRITE_ROLES = new Set(['admin', 'sales_assistant', 'upstream_china'])
-
-type WorkbenchSubview = 'overview' | 'matrix' | 'warehouse_pool'
 
 const WORKBENCH_SUBVIEWS: Array<{ id: WorkbenchSubview; label: string }> = [
   { id: 'overview', label: '总览' },
@@ -225,7 +223,7 @@ function StokaWorkspace({
   onUserPreferencesChange: (preferences: UserPreferenceUpdate) => void
 }) {
   const [activeView, setActiveView] = useViewState(readStoredActiveView(user))
-  const [workbenchSubview, setWorkbenchSubview] = useState<WorkbenchSubview>('matrix')
+  const [workbenchSubview, setWorkbenchSubview] = useState<WorkbenchSubview>(readWorkbenchSubview)
   const [workbenchSyncStatus, setWorkbenchSyncStatus] = useState<ReactNode>(null)
   const [analysisContext, setAnalysisContext] = useState<AnalysisContext>({})
   const [planModel, setPlanModel] = useState<PlanModel>(() => normalizePlanModel(user.defaultPlanModel ?? DEFAULT_PLAN_MODEL))
@@ -287,6 +285,13 @@ function StokaWorkspace({
     }
     writeStoredActiveView(user, activeView)
   }, [activeView, setActiveView, user])
+
+  useEffect(() => {
+    if (activeView !== 'full_matrix') return
+    const searchParams = new URLSearchParams(window.location.search)
+    searchParams.set('subview', workbenchSubview)
+    window.history.replaceState(null, '', `${window.location.pathname}?${searchParams.toString()}${window.location.hash}`)
+  }, [activeView, workbenchSubview])
 
   useEffect(() => {
     setPlanModel(normalizePlanModel(user.defaultPlanModel ?? DEFAULT_PLAN_MODEL))

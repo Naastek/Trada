@@ -529,6 +529,17 @@ function viewLabel(view: ViewKey) {
   return SEAL_NAV_ITEMS.find((item) => item.view === view)?.label ?? '工作台'
 }
 
+function initialView(): ViewKey {
+  const requested = new URLSearchParams(window.location.search).get('view')
+  return SEAL_NAV_ITEMS.some((item) => item.view === requested) ? requested as ViewKey : 'workbench'
+}
+
+function writeViewToUrl(view: ViewKey) {
+  const searchParams = new URLSearchParams(window.location.search)
+  searchParams.set('view', view)
+  window.history.replaceState(null, '', `${window.location.pathname}?${searchParams.toString()}${window.location.hash}`)
+}
+
 export default function App() {
   const approvalProofInputRef = useRef<HTMLInputElement>(null)
   const cropPreviewRef = useRef<HTMLDivElement>(null)
@@ -548,7 +559,7 @@ export default function App() {
   const [feishuDraftSaveStatus, setFeishuDraftSaveStatus] = useState<FeishuDraftSaveStatus>('idle')
   const [feishuDraftSavedAt, setFeishuDraftSavedAt] = useState('')
   const [feishuDraftSecrets, setFeishuDraftSecrets] = useState({ appSecretConfigured: false, verificationTokenConfigured: false })
-  const [activeView, setActiveView] = useState<ViewKey>('workbench')
+  const [activeView, setActiveView] = useState<ViewKey>(initialView)
   const [activeCaseId, setActiveCaseId] = useState('')
   const [assetDialog, setAssetDialog] = useState<'folder' | 'image' | 'stamp' | ''>('')
   const [assetKind, setAssetKind] = useState<SealAssetVersion['kind']>('stamp')
@@ -858,6 +869,10 @@ export default function App() {
 
     setActiveView(visibleNavItems.find((item) => canOpenView(item.view))?.view ?? 'drafts')
   }, [activeCase, activeView, bootstrap, canOpenView, manualCaseCreationEnabled, visibleNavItems])
+
+  useEffect(() => {
+    writeViewToUrl(activeView)
+  }, [activeView])
 
   useEffect(() => {
     localDraftFilesRef.current = localDraftFiles

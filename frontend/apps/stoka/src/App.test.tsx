@@ -649,6 +649,35 @@ describe('App account management', () => {
     expect(window.localStorage.setItem).toHaveBeenCalledWith('stoka:active-view:USER-ADMIN', 'full_matrix')
   })
 
+  it('restores the full-matrix subview selected in the URL', async () => {
+    window.history.replaceState(null, '', '/trada/stoka/?view=full_matrix&subview=overview&filter=alerts#summary')
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      if (String(input) === '/api/me') return jsonResponse({ user: adminUser })
+      return rowsResponse()
+    })
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: '全盘透视' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: '总览' })).toHaveAttribute('aria-selected', 'true')
+    expect(window.location.search).toBe('?view=full_matrix&subview=overview&filter=alerts')
+    expect(window.location.hash).toBe('#summary')
+  })
+
+  it('restores the SKU timeline drilldown selected in the URL', async () => {
+    window.history.replaceState(null, '', '/trada/stoka/?view=sku_trend&filter=shortage#chart')
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      if (String(input) === '/api/me') return jsonResponse({ user: adminUser })
+      return rowsResponse()
+    })
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: 'SKU 时间线' })).toBeInTheDocument()
+    expect(window.location.search).toBe('?view=sku_trend&filter=shortage')
+    expect(window.location.hash).toBe('#chart')
+  })
+
   it('keeps the workbench sync status when re-clicking the active tab', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       if (String(input) === '/api/me') {

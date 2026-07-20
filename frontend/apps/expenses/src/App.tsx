@@ -25,12 +25,21 @@ const FORM_OPTIONS = ['费用报销', '费用报销单', '付款申请', '自定
 const ACTIVE_BATCH_STORAGE_KEY = 'expenses:active-batch-id'
 const emptyEditor = (): Editor => ({ category: null, name: '', form: '费用报销', note: '' })
 function viewTitle(view: View) { return NAV.find((item) => item.view === view)?.label ?? '报销工作台' }
+function initialView(): View {
+  const requested = new URLSearchParams(window.location.search).get('view')
+  return NAV.some((item) => item.view === requested) ? requested as View : 'workbench'
+}
+function writeViewToUrl(view: View) {
+  const searchParams = new URLSearchParams(window.location.search)
+  searchParams.set('view', view)
+  window.history.replaceState(null, '', `${window.location.pathname}?${searchParams.toString()}${window.location.hash}`)
+}
 function errorMessage(value: unknown, fallback: string) { return value instanceof Error ? value.message : fallback }
 function activeBatchStorageKey(authUserId: string) { return `${ACTIVE_BATCH_STORAGE_KEY}:${authUserId}` }
 function savedActiveBatchId(authUserId: string) { try { return window.localStorage.getItem(activeBatchStorageKey(authUserId)) } catch { return null } }
 
 export default function App() {
-  const [view, setView] = useState<View>('workbench')
+  const [view, setView] = useState<View>(initialView)
   const [activeBatchId, setActiveBatchId] = useState<string | null>(null)
   const [authUserId, setAuthUserId] = useState<string | null>(null)
   const [currentUserName, setCurrentUserName] = useState('')
@@ -113,6 +122,14 @@ export default function App() {
   const sessionExpired = useIdleSessionGuard({ enabled: Boolean(state) && !needsLogin && !loggingOut, keepAlive: fetchState, passAuthKeepAlive: refreshPassAuthSession, sessionExpiredEventName: SESSION_EXPIRED_EVENT })
   const categories = useMemo(() => state?.categories ?? [], [state])
   const visibleNav = useMemo(() => NAV.filter((item) => !('adminOnly' in item) || !item.adminOnly || isPlatformAdmin), [isPlatformAdmin])
+  useEffect(() => {
+    const canOpenView = visibleNav.some((item) => item.view === view)
+    if (state && !canOpenView) {
+      setView('workbench')
+      return
+    }
+    writeViewToUrl(view)
+  }, [state, view, visibleNav])
   const selectActiveBatch = useCallback((batchId: string | null) => {
     setActiveBatchId(batchId)
     if (!authUserId) return

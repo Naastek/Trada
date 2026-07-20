@@ -186,6 +186,7 @@ async function openDraft(title = '客户年度采购协议') {
 
 describe('Seal workspace', () => {
   beforeEach(() => {
+    window.history.replaceState(null, '', '/trada/seal/')
     vi.stubGlobal('fetch', vi.fn(async () => jsonResponse(bootstrap)))
   })
 
@@ -197,6 +198,36 @@ describe('Seal workspace', () => {
   it('renders archive download text links through shared controls', () => {
     expect(appSource).toContain('TextActionLink')
     expect(appSource).not.toContain('className="text-action"')
+  })
+
+  it('keeps the current page selected when the app reloads', async () => {
+    window.history.replaceState(null, '', '/trada/seal/?view=archive&filter=mine#latest')
+
+    render(<App />)
+
+    await waitFor(() => expect(screen.getByRole('button', { name: '操作日志' })).toHaveClass('active'))
+    expect(await screen.findByRole('heading', { name: '操作日志' })).toBeInTheDocument()
+    expect(window.location.search).toBe('?view=archive&filter=mine')
+    expect(window.location.hash).toBe('#latest')
+  })
+
+  it('falls back from an inaccessible refreshed page without losing other URL state', async () => {
+    window.history.replaceState(null, '', '/trada/seal/?view=assets&filter=mine#library')
+    vi.mocked(fetch).mockResolvedValue(jsonResponse({
+      ...bootstrap,
+      currentUser: {
+        ...bootstrap.currentUser,
+        isPlatformAdmin: false,
+        role: 'operator',
+        effectivePermissionKeys: ['page.workbench', 'page.drafts', 'page.archive'],
+      },
+    }))
+
+    render(<App />)
+
+    await waitFor(() => expect(screen.getByRole('button', { name: '工作台' })).toHaveClass('active'))
+    expect(window.location.search).toBe('?view=workbench&filter=mine')
+    expect(window.location.hash).toBe('#library')
   })
 
   it('wraps archived asset usage details instead of clipping them with an ellipsis', () => {

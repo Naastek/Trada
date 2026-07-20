@@ -1019,6 +1019,29 @@ describe('PassAuth UI', () => {
     expect(screen.queryByRole('table', { name: /^账号$/i })).not.toBeInTheDocument()
   })
 
+  it('keeps the current page selected when the app reloads', async () => {
+    window.history.replaceState(null, '', '/trada/account-center?view=permissions&filter=active#accounts')
+    mockFetchForAdmin()
+
+    render(<App />)
+
+    expect(await screen.findByRole('button', { name: /权限管理/i })).toHaveClass('nav-item--active')
+    expect(await screen.findByRole('heading', { name: /权限管理/i })).toBeInTheDocument()
+    expect(window.location.search).toBe('?view=permissions&filter=active')
+    expect(window.location.hash).toBe('#accounts')
+  })
+
+  it('falls back from an inaccessible refreshed page without losing other URL state', async () => {
+    window.history.replaceState(null, '', '/trada/account-center?view=permissions&filter=mine#account')
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ account: operatorAccount })))
+
+    render(<App />)
+
+    await waitFor(() => expect(screen.getByRole('button', { name: /我的账号/i })).toHaveClass('nav-item--active'))
+    expect(window.location.search).toBe('?view=account&filter=mine')
+    expect(window.location.hash).toBe('#account')
+  })
+
   it('renders compact sr-only Page headers for the three PassAuth sidebar views', async () => {
     const user = userEvent.setup()
     mockFetchForAdmin()

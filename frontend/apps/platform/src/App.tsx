@@ -29,6 +29,18 @@ import { PermissionDebug } from './routes/PermissionDebug'
 import { isTradaRootNextPath, loginDestinationLaunchUrl, safeNextPath } from './routes/loginNextPath'
 
 type PassAuthView = 'account' | 'permissions' | 'permission-debug'
+const PASSAUTH_VIEWS: PassAuthView[] = ['account', 'permissions', 'permission-debug']
+
+function initialPassAuthView(): PassAuthView {
+  const requested = new URLSearchParams(window.location.search).get('view')
+  return PASSAUTH_VIEWS.includes(requested as PassAuthView) ? requested as PassAuthView : 'account'
+}
+
+function writePassAuthViewToUrl(view: PassAuthView) {
+  const searchParams = new URLSearchParams(window.location.search)
+  searchParams.set('view', view)
+  window.history.replaceState(null, '', `${window.location.pathname}?${searchParams.toString()}${window.location.hash}`)
+}
 
 const MODULES: Array<{ key: ModuleKey; label: string; href: string }> = [
   { key: 'formdesk', label: 'FormDesk', href: TRADA_DEPLOY_BASE_PATHS.formdesk },
@@ -246,7 +258,7 @@ function PassAuthWorkspace({
   onPasswordChanged,
   sessionExpired,
 }: PassAuthWorkspaceProps) {
-  const [view, setView] = useState<PassAuthView>('account')
+  const [view, setView] = useState<PassAuthView>(initialPassAuthView)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const { toasts, pushToast } = useToast()
@@ -259,7 +271,9 @@ function PassAuthWorkspace({
   useEffect(() => {
     if (!account.isPlatformAdmin && view !== 'account') {
       setView('account')
+      return
     }
+    writePassAuthViewToUrl(view)
   }, [account.isPlatformAdmin, view])
 
   useEffect(() => {
