@@ -505,7 +505,6 @@ function ensureSchema(db: DatabaseSync, initialPasswordForUsername: InitialPassw
       image_data text not null,
       user_id text not null default '',
       service_company_id text not null default '',
-      document_sides text not null default '["pickup","delivery"]',
       default_layers text not null default '',
       is_default integer not null default 0,
       created_at text not null,
@@ -563,10 +562,6 @@ function ensureSchema(db: DatabaseSync, initialPasswordForUsername: InitialPassw
   if (!signingPresetColumns.includes('document_sides')) {
     db.exec("alter table signing_presets add column document_sides text not null default '[\"pickup\",\"delivery\"]'")
   }
-
-  db.exec(
-    "create unique index if not exists signing_presets_service_company_stamp_unique on signing_presets(service_company_id) where kind = 'stamp' and service_company_id <> ''",
-  )
 
   const customerColumns = (
     db.prepare('pragma table_info(customers)').all() as Array<{ name: string }>
