@@ -94,6 +94,11 @@ function definitionObjects(value: unknown): Record<string, unknown>[] {
   if (!object(value)) return []
   return [value, ...Object.values(value).flatMap(definitionObjects)]
 }
+function definitionFormWidgets(value: unknown) {
+  let form: unknown = object(value) ? value.form : value
+  if (typeof form === 'string') { try { form = JSON.parse(form) as unknown } catch { return [] } }
+  return Array.isArray(form) ? form.filter(object) : []
+}
 function widgetById(value: unknown, id: string) { return definitionObjects(value).find((entry) => text(entry.id) === id) }
 function uniqueWidgets(value: unknown) {
   const seen = new Set<string>()
@@ -445,8 +450,8 @@ export class ExpensesFeishuIntegration {
       detailContent: hasWidgetType(detailWidget, connection.fields.detailContent, ['input', 'textarea']) ? connection.fields.detailContent : pickWidget(detailWidget, ['input', 'textarea'], ['内容', '项目', '说明'], '明细 / 内容').id as string,
       detailDate: hasWidgetType(detailWidget, connection.fields.detailDate, ['date']) ? connection.fields.detailDate : pickWidget(detailWidget, ['date'], ['日期', '时间'], '明细 / 日期').id as string,
       detailAmount: hasWidgetType(detailWidget, connection.fields.detailAmount, ['amount', 'number']) ? connection.fields.detailAmount : pickWidget(detailWidget, ['amount', 'number'], ['金额', '费用'], '明细 / 金额').id as string,
-      account: hasWidgetType(definition, connection.fields.account, ['radio', 'radioV2']) ? connection.fields.account : pickWidget(definition, ['radio', 'radioV2'], ['收款账户', '收款', '银行卡', '账户'], '收款账户').id as string,
-      attachments: hasWidgetType(definition, connection.fields.attachments, ['attachment', 'attachmentV2']) ? connection.fields.attachments : pickWidget(definition, ['attachment', 'attachmentV2'], ['附件', '发票', '凭证'], '附件').id as string,
+      account: hasWidgetType(definitionFormWidgets(definition), connection.fields.account, ['radio', 'radioV2']) ? connection.fields.account : pickWidget(definitionFormWidgets(definition), ['radio', 'radioV2'], ['收款账户', '收款账号', '收款信息', '收款方式', '银行卡', '银行', '卡号', '账号', '账户'], '收款账户').id as string,
+      attachments: hasWidgetType(definitionFormWidgets(definition), connection.fields.attachments, ['attachment', 'attachmentV2']) ? connection.fields.attachments : pickWidget(definitionFormWidgets(definition), ['attachment', 'attachmentV2'], ['附件', '发票', '凭证'], '附件').id as string,
     }
     const categoryChoices = widgetOptionChoices(widgetById(detailWidget, fields.detailType))
     const accountChoices = widgetOptionChoices(widgetById(definition, fields.account))

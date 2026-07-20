@@ -49,7 +49,7 @@ async function fixture() {
       { id: f.detailType, name: '报销类型', type: 'radioV2', options: [{ id: 'travel-option', name: '差旅费' }, { id: 'transport-option', name: '交通费' }] },
       { id: f.detailContent, name: '内容', type: 'input' }, { id: f.detailDate, name: '日期', type: 'date' }, { id: f.detailAmount, name: '金额', type: 'amount' },
     ] },
-    { id: f.account, name: '收款账户', type: 'radioV2', options: [{ id: 'bank-option-1', name: '工资卡' }] },
+    { id: f.account, name: '收款账号', type: 'radioV2', options: [{ id: 'bank-option-1', name: '工资卡' }] },
     { id: f.attachments, name: '附件', type: 'attachmentV2' },
   ] })), exchangeOauthCode: vi.fn(), getUserInfo: vi.fn(), uploadFile: vi.fn(async (_c, name) => `${name}-code`), createInstance: vi.fn(async () => 'instance-1') }
   const sqlitePath = join(directory, 'expenses.sqlite')
