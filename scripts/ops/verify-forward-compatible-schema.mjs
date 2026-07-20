@@ -124,6 +124,19 @@ const SQLITE_DATA_MUTATION_ALLOWLIST = Object.freeze([
     }),
   }),
   Object.freeze({
+    database: 'formdesk',
+    relativePath: 'backend/apps/formdesk/server/repository.ts',
+    statement: "delete from signing_presets where kind = 'stamp' and service_company_id = ?",
+    reason: 'Delete only stamps owned by a FormDesk subject during an explicit runtime subject deletion',
+    maxReleaseOccurrences: 1,
+    requiredContext: Object.freeze({
+      functionName: 'deleteRecord',
+      runArguments: Object.freeze(['id']),
+      guardIdentifier: 'resource',
+      guardValue: 'serviceCompanies',
+    }),
+  }),
+  Object.freeze({
     database: 'seal',
     relativePath: 'backend/apps/seal/server/repository.ts',
     statement: 'insert into seal_asset_versions( id, asset_id, kind, name, folder_id, owner_auth_user_id, image_path, image_hash, image_size_bytes, width_px, height_px, default_rotation, enabled, created_at ) values(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)',
@@ -1171,6 +1184,47 @@ function sqlCallStatement(node, method) {
   return statement === null ? null : normalizeSql(statement)
 }
 
+function matchesStrictStringGuard(expression, identifierName, expectedValue) {
+  const guard = unwrapExpression(expression)
+  if (
+    !ts.isBinaryExpression(guard) ||
+    guard.operatorToken.kind !== ts.SyntaxKind.EqualsEqualsEqualsToken
+  ) return false
+
+  const left = unwrapExpression(guard.left)
+  const right = unwrapExpression(guard.right)
+  return (
+    ts.isIdentifier(left) &&
+    left.text === identifierName &&
+    directStringValue(right) === expectedValue
+  ) || (
+    ts.isIdentifier(right) &&
+    right.text === identifierName &&
+    directStringValue(left) === expectedValue
+  )
+}
+
+function hasEnclosingStrictStringGuard(node, identifierName, expectedValue) {
+  let child = node
+  let ancestor = node.parent
+  while (ancestor) {
+    if (
+      ts.isIfStatement(ancestor) &&
+      ancestor.thenStatement === child &&
+      matchesStrictStringGuard(ancestor.expression, identifierName, expectedValue)
+    ) return true
+    if (
+      ts.isFunctionDeclaration(ancestor) ||
+      ts.isFunctionExpression(ancestor) ||
+      ts.isArrowFunction(ancestor) ||
+      ts.isMethodDeclaration(ancestor)
+    ) return false
+    child = ancestor
+    ancestor = ancestor.parent
+  }
+  return false
+}
+
 function allowlistedMutationCalls(analysis, statement, entry) {
   const matches = []
   analysis.visitStartup((node) => {
@@ -1200,12 +1254,28 @@ function allowlistedMutationCalls(analysis, statement, entry) {
 
     if (entry.requiredContext.functionName) {
       let ancestor = runCall.parent
-      while (ancestor && !ts.isFunctionDeclaration(ancestor)) ancestor = ancestor.parent
-      return Boolean(
+      while (
         ancestor &&
-        ts.isFunctionDeclaration(ancestor) &&
-        ancestor.name?.text === entry.requiredContext.functionName,
-      )
+        !ts.isFunctionDeclaration(ancestor) &&
+        !ts.isMethodDeclaration(ancestor)
+      ) ancestor = ancestor.parent
+      if (!(
+        ancestor &&
+        (ts.isFunctionDeclaration(ancestor) || ts.isMethodDeclaration(ancestor)) &&
+        ancestor.name?.text === entry.requiredContext.functionName
+      )) return false
+    }
+
+    if (entry.requiredContext.guardIdentifier) {
+      if (!hasEnclosingStrictStringGuard(
+        runCall,
+        entry.requiredContext.guardIdentifier,
+        entry.requiredContext.guardValue,
+      )) return false
+    }
+
+    if (entry.requiredContext.functionName || entry.requiredContext.guardIdentifier) {
+      return true
     }
 
     const expressionStatement = runCall.parent
