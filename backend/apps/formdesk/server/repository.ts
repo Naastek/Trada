@@ -2416,7 +2416,6 @@ export function createRepository({
 
   function listSigningPresets(user?: UserRecord): SigningPresetRecord[] {
     const isScopedUser = Boolean(user)
-    const serviceCompanyAccess = serviceCompanyAccessForUser(user)
     const query = `select
              id,
              kind,
@@ -2448,7 +2447,8 @@ export function createRepository({
       .filter((preset) =>
         preset.kind !== 'stamp' ||
         !preset.serviceCompanyId ||
-        isServiceCompanyVisibleForAccess(preset.serviceCompanyId, serviceCompanyAccess),
+        !user ||
+        canUserSeeMasterDataRecord('serviceCompanies', preset.serviceCompanyId, user),
       )
   }
 

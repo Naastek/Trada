@@ -69,10 +69,6 @@ function serviceStampLayerId(side: DocumentSide, presetId: string): string {
   return `${SERVICE_STAMP_LAYER_PREFIX}-${side}-${presetId}`
 }
 
-function isServiceStampLayer(layer: SignatureLayer): boolean {
-  return layer.id.startsWith(`${SERVICE_STAMP_LAYER_PREFIX}-`)
-}
-
 function userSignatureLayerId(side: DocumentSide, userId: string): string {
   return `${USER_SIGNATURE_LAYER_PREFIX}-${side}-${userId}`
 }
@@ -87,15 +83,29 @@ function applySideServiceStamp(
   side: DocumentSide,
 ): SignatureLayer[] {
   const expectedLayerId = preset ? serviceStampLayerId(side, preset.id) : ''
-  const preservedLayers = layers.filter((layer) => {
-    if (!isServiceStampLayer(layer)) {
-      return true
+  const expectedPresetId = preset?.id ?? ''
+  const preservedLayers = layers.flatMap((layer) => {
+    if (layer.kind !== 'stamp') {
+      return [layer]
     }
 
-    return layer.id === expectedLayerId
-  })
+    if (!preset || layer.presetId !== expectedPresetId) {
+      return []
+    }
 
-  if (!preset || preservedLayers.some((layer) => layer.id === expectedLayerId)) {
+    return [{
+      ...layer,
+      presetId: preset.id,
+      kind: 'stamp' as const,
+      name: preset.name,
+      imageUrl: preset.imageData,
+    }]
+  })
+  const hasExpectedStamp = preservedLayers.some(
+    (layer) => layer.kind === 'stamp' && layer.presetId === expectedPresetId,
+  )
+
+  if (!preset || hasExpectedStamp) {
     return preservedLayers
   }
 

@@ -1692,7 +1692,10 @@ describe('createApp', () => {
     const admin = request.agent(app)
     await admin.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) }).expect(200)
     const bootstrap = await admin.get('/api/bootstrap').expect(200)
-    const subjectId = bootstrap.body.masterData.serviceCompanies[0].id as string
+    const subjectStamp = bootstrap.body.signingPresets.find(
+      (preset: { kind: string; serviceCompanyId?: string }) => preset.kind === 'stamp' && preset.serviceCompanyId,
+    )
+    const subjectId = subjectStamp.serviceCompanyId as string
     const productId = bootstrap.body.masterData.products[0].id as string
     const jessie = repository.getUserByUsername('jessie')!
     const lizizhao = repository.getUserByUsername('lizizhao')!
@@ -1730,12 +1733,14 @@ describe('createApp', () => {
     const jessieBootstrap = await jessieAgent.get('/api/bootstrap').expect(200)
     expect(jessieBootstrap.body.masterData.products).toContainEqual(expect.objectContaining({ id: productId }))
     expect(jessieBootstrap.body.masterData.serviceCompanies).not.toContainEqual(expect.objectContaining({ id: subjectId }))
+    expect(jessieBootstrap.body.signingPresets).not.toContainEqual(expect.objectContaining({ id: subjectStamp.id }))
 
     const lizizhaoAgent = request.agent(app)
     await lizizhaoAgent.post('/api/auth/login').send({ username: 'lizizhao', password: initialPasswordFor('lizizhao') }).expect(200)
     const lizizhaoBootstrap = await lizizhaoAgent.get('/api/bootstrap').expect(200)
     expect(lizizhaoBootstrap.body.masterData.products).not.toContainEqual(expect.objectContaining({ id: productId }))
     expect(lizizhaoBootstrap.body.masterData.serviceCompanies).toContainEqual(expect.objectContaining({ id: subjectId }))
+    expect(lizizhaoBootstrap.body.signingPresets).toContainEqual(expect.objectContaining({ id: subjectStamp.id }))
     const lizizhaoProducts = await lizizhaoAgent.get('/api/master-data/products').expect(200)
     expect(lizizhaoProducts.body).not.toContainEqual(expect.objectContaining({ id: productId }))
     await lizizhaoAgent.put(`/api/master-data/products/${productId}`).send({
@@ -2156,7 +2161,10 @@ describe('createApp', () => {
     await agent.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) })
     const bootstrap = await agent.get('/api/bootstrap')
     const customerId = bootstrap.body.masterData.customers[0].id
-    const serviceCompanyId = bootstrap.body.masterData.serviceCompanies[0].id
+    const linkedStamp = bootstrap.body.signingPresets.find(
+      (preset: { kind: string; serviceCompanyId?: string }) => preset.kind === 'stamp' && preset.serviceCompanyId,
+    )
+    const serviceCompanyId = linkedStamp.serviceCompanyId
     const productId = bootstrap.body.masterData.products[0].id
 
     const response = await agent.post('/api/document-export/pdf/pickup').send({
@@ -2195,9 +2203,10 @@ describe('createApp', () => {
         pickup: [
           {
             id: 'layer-export-stamp',
+            presetId: linkedStamp.id,
             kind: 'stamp',
             name: '导出测试章',
-            imageUrl: 'data:image/svg+xml,%3Csvg%3E%3C/svg%3E',
+            imageUrl: 'data:image/svg+xml,%3Csvg%20data-forged%3D%22true%22%3E%3C/svg%3E',
             x: 360,
             y: 20,
             width: 120,
@@ -2211,16 +2220,12 @@ describe('createApp', () => {
 
     expect(response.status).toBe(200)
     expect(response.headers['content-type']).toBe('application/pdf')
-    expect(renderPdf).toHaveBeenCalledWith(
-      expect.objectContaining({
-        pickupDocument: expect.objectContaining({
-          signatureLayers: expect.objectContaining({
-            pickup: expect.arrayContaining([expect.objectContaining({ name: '导出测试章' })]),
-          }),
-        }),
-      }),
-      'pickup',
-    )
+    const renderedStampLayers = renderPdf.mock.calls[0][0].pickupDocument.signatureLayers.pickup
+      .filter((layer) => layer.kind === 'stamp')
+      .map((layer) => ({ imageUrl: layer.imageUrl, name: layer.name }))
+    expect(renderedStampLayers).toEqual([{ imageUrl: linkedStamp.imageData, name: linkedStamp.name }])
+    expect(renderedStampLayers).not.toContainEqual(expect.objectContaining({ name: '导出测试章' }))
+    expect(renderPdf.mock.calls[0][1]).toBe('pickup')
 
     const history = await agent.get('/api/documents')
     expect(history.status).toBe(404)

@@ -183,4 +183,33 @@ describe('signing layers', () => {
       }),
     ])
   })
+
+  it('replaces stamps that do not belong to the selected service company', () => {
+    const otherStampPreset = {
+      ...stampPreset,
+      id: 'preset-stamp-other',
+      name: '其他主体业务章',
+      serviceCompanyId: 'service-company-other',
+    }
+    const wrongStampLayer = createSignatureLayerFromPreset(otherStampPreset, 'pickup', 0, 'manual-wrong-stamp')
+    const automaticLayers = applyAutomaticSigningLayers(
+      { ...bootstrap, signingPresets: [signaturePreset, stampPreset, otherStampPreset] },
+      {
+        serviceCompanyId: 'service-company-giverny',
+        pickupServiceCompanyId: 'service-company-giverny',
+        deliveryServiceCompanyId: 'service-company-other',
+      },
+      { pickup: [wrongStampLayer], delivery: [] },
+    )
+
+    expect(automaticLayers.pickup.filter((layer) => layer.kind === 'stamp')).toEqual([
+      expect.objectContaining({ presetId: stampPreset.id, name: stampPreset.name }),
+    ])
+    expect(automaticLayers.delivery.filter((layer) => layer.kind === 'stamp')).toEqual([
+      expect.objectContaining({ presetId: otherStampPreset.id, name: otherStampPreset.name }),
+    ])
+    expect(automaticLayers.pickup).not.toContainEqual(
+      expect.objectContaining({ presetId: otherStampPreset.id }),
+    )
+  })
 })

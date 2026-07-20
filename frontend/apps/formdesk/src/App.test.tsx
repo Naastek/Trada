@@ -2055,11 +2055,12 @@ describe('App', () => {
     await screen.findByRole('heading', { name: '制单台' })
 
     expect(screen.getByRole('heading', { name: '签章' })).toBeInTheDocument()
+    expect(screen.getAllByRole('img', { name: '吉维尼业务章' })).toHaveLength(2)
 
     await userEvent.click(screen.getByRole('button', { name: '加入图章' }))
 
-    expect(screen.getByText('默认图章 · 提货单')).toBeInTheDocument()
-    expect(screen.getByRole('img', { name: '默认图章' })).toBeInTheDocument()
+    expect(screen.getAllByText('吉维尼业务章 · 提货单')).toHaveLength(2)
+    expect(screen.getAllByRole('img', { name: '吉维尼业务章' })).toHaveLength(3)
 
     await userEvent.selectOptions(screen.getByLabelText('目标单据'), 'delivery')
     await userEvent.click(screen.getByRole('button', { name: '加入签名' }))
@@ -2181,6 +2182,8 @@ describe('App', () => {
     expect(screen.getByText('吉维尼业务章 · 提货单')).toBeInTheDocument()
     expect(screen.getByText('吉维尼业务章 · 送货单')).toBeInTheDocument()
     expect(screen.getAllByRole('img', { name: '吉维尼业务章' })).toHaveLength(2)
+    await waitFor(() => expect(screen.getByLabelText('图章素材')).toHaveDisplayValue('吉维尼业务章'))
+    expect(within(screen.getByLabelText('图章素材')).queryByRole('option', { name: '默认图章（默认）' })).not.toBeInTheDocument()
   })
 
   it('adjusts selected signing layers directly from the preview with a rotation handle', async () => {
@@ -2361,7 +2364,8 @@ describe('App', () => {
     await userEvent.click(screen.getByRole('button', { name: '加入签名' }))
 
     const manualStampLayer = screen
-      .getByRole('button', { name: '调整提货单签章图层 默认图章' })
+      .getAllByRole('button', { name: '调整提货单签章图层 吉维尼业务章' })
+      .at(-1)!
       .closest('.signature-layer') as HTMLElement
     const manualSignatureLayer = screen
       .getAllByRole('button', { name: '调整提货单签章图层 默认签名' })
@@ -2372,7 +2376,7 @@ describe('App', () => {
     expect(manualStampLayer.style.zIndex).toBe('30')
     expect(manualSignatureLayer.style.zIndex).toBe('20')
     expect(container.querySelectorAll('.signature-layer').length).toBeGreaterThanOrEqual(4)
-    expect(renderedLayers.at(-1)?.querySelector('img')?.getAttribute('alt')).toBe('默认图章')
+    expect(renderedLayers.at(-1)?.querySelector('img')?.getAttribute('alt')).toBe('吉维尼业务章')
   })
 
   it('automatically applies the logged-in account signature', async () => {

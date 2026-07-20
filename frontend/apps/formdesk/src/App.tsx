@@ -1219,9 +1219,16 @@ function DraftWorkbench({
       ),
     [bootstrap.currentUser, bootstrap.signingPresets],
   )
+  const signingTargetServiceCompanyId =
+    signingTargetSide === 'pickup'
+      ? draft.pickupServiceCompanyId || draft.serviceCompanyId
+      : draft.deliveryServiceCompanyId || draft.serviceCompanyId
   const stampPresets = useMemo(
-    () => bootstrap.signingPresets.filter((preset) => preset.kind === 'stamp'),
-    [bootstrap.signingPresets],
+    () =>
+      bootstrap.signingPresets.filter(
+        (preset) => preset.kind === 'stamp' && preset.serviceCompanyId === signingTargetServiceCompanyId,
+      ),
+    [bootstrap.signingPresets, signingTargetServiceCompanyId],
   )
   const selectedLayer = selectedSignatureLayer
     ? signatureLayers[selectedSignatureLayer.side].find((layer) => layer.id === selectedSignatureLayer.id) ?? null
@@ -1753,7 +1760,12 @@ function DraftWorkbench({
     )
 
     if (!preset) {
-      onToast(`请先在资料设置里添加${signingKindLabel(kind)}素材。`, 'error')
+      onToast(
+        kind === 'stamp'
+          ? '当前主体未绑定图章，请先在资料设置中完成绑定。'
+          : `请先在资料设置里添加${signingKindLabel(kind)}素材。`,
+        'error',
+      )
       return
     }
 
@@ -2253,7 +2265,7 @@ function DraftWorkbench({
               </div>
               <div className="signing-add-group">
                 <SelectField label="图章素材" value={selectedStampPresetId} onChange={setSelectedStampPresetId}>
-                  <option value="">{stampPresets.length ? '请选择' : '暂无图章'}</option>
+                  <option value="">{stampPresets.length ? '请选择' : '当前主体未绑定图章'}</option>
                   {stampPresets.map((preset) => (
                     <option key={preset.id} value={preset.id}>
                       {preset.isDefault ? `${preset.name}（默认）` : preset.name}
