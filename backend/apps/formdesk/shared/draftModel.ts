@@ -103,6 +103,7 @@ export function createEmptyLineItem(): DraftLineItem {
     shipmentQuantity: '',
     sealNumber: '',
     pickupNotes: '',
+    deliveryNotes: '',
   }
 }
 
@@ -322,10 +323,11 @@ export function normalizeLineItems(
             shipmentQuantity: current?.shipmentQuantity ?? '',
             sealNumber: current?.sealNumber ?? '',
             pickupNotes: current?.pickupNotes ?? '',
+            deliveryNotes: current?.deliveryNotes ?? '',
           },
         ]
 
-  const normalized: DraftLineItem[] = source.slice(0, DOCUMENT_DETAIL_LINE_COUNT).map((item) => {
+  const normalized: DraftLineItem[] = source.slice(0, DOCUMENT_DETAIL_LINE_COUNT).map((item, index) => {
     const shipmentQuantity = item.shipmentQuantity ?? ''
     const pickupQuantity = item.pickupQuantity ?? shipmentQuantity
     const deliveryQuantity = (item.deliveryQuantity ?? shipmentQuantity) || pickupQuantity
@@ -352,6 +354,12 @@ export function normalizeLineItems(
       shipmentQuantity: pickupQuantity || shipmentQuantity,
       sealNumber: item.sealNumber ?? '',
       pickupNotes: item.pickupNotes ?? '',
+      deliveryNotes:
+        typeof item.deliveryNotes === 'string'
+          ? item.deliveryNotes
+          : index === 0
+            ? current?.deliveryNotes ?? ''
+            : '',
       isPickupTonnageManual: isManualFlag(item.isPickupTonnageManual),
       isDeliveryTonnageManual: shouldTreatAsManual(
         deliveryTonnage,
@@ -416,7 +424,13 @@ export function syncDraftFromLineItems(
       deliveryQuantity,
       shipmentQuantity: pickupQuantity || legacyQuantity,
       sealNumber: item.sealNumber || (index === 0 ? values.sealNumber : ''),
-      pickupNotes: item.pickupNotes || (index === 0 ? values.pickupNotes || values.deliveryNotes : ''),
+      pickupNotes: item.pickupNotes || (index === 0 ? values.pickupNotes : ''),
+      deliveryNotes:
+        typeof item.deliveryNotes === 'string'
+          ? item.deliveryNotes
+          : index === 0
+            ? values.deliveryNotes
+            : '',
       isPickupTonnageManual: pickupTonnageManual,
       isDeliveryTonnageManual: deliveryTonnageManual,
       isPickupQuantityManual: isManualFlag(item.isPickupQuantityManual) && pickupQuantity.trim() !== '',
@@ -467,7 +481,7 @@ export function syncDraftFromLineItems(
     shipmentQuantity: primaryPickupQuantity || values.shipmentQuantity,
     sealNumber: primary.sealNumber || values.sealNumber,
     pickupNotes: primary.pickupNotes || values.pickupNotes,
-    deliveryNotes: primary.pickupNotes || values.deliveryNotes,
+    deliveryNotes: primary.deliveryNotes || values.deliveryNotes,
   }
 }
 

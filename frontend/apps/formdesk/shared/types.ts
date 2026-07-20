@@ -216,6 +216,7 @@ export interface DraftLineItem {
   shipmentQuantity: string
   sealNumber: string
   pickupNotes: string
+  deliveryNotes?: string
   isPickupTonnageManual?: boolean
   isDeliveryTonnageManual?: boolean
   isPickupQuantityManual?: boolean
@@ -277,6 +278,7 @@ export interface ResolvedDocumentLineItem {
   shipmentQuantity: string
   sealNumber: string
   pickupNotes: string
+  deliveryNotes: string
 }
 
 export interface ResolvedPickupDocument {

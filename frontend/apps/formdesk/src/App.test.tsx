@@ -1518,7 +1518,7 @@ describe('App', () => {
     expect(screen.getByRole('button', { name: '提货单第1行产品：点击选择' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '提货单第2行车牌号：点击填写' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '提货单第5行车牌号：点击填写' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '送货单第2行备注：点击填写' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '送货单第2行备注：点击填写' })).toBeInTheDocument()
     const lineEditor = container.querySelector('.draft-lines-panel') as HTMLElement
     const lineEditorScope = within(lineEditor)
     expect(lineEditorScope.getByRole('heading', { name: '产品和运输信息' })).toBeInTheDocument()
@@ -1537,7 +1537,7 @@ describe('App', () => {
     expect(within(lineItems[0] as HTMLElement).getByRole('group', { name: '送货单' })).toBeInTheDocument()
     expect(within(lineItems[0] as HTMLElement).queryByRole('button', { name: '选择第1车产品' })).not.toBeInTheDocument()
     const deliveryDetailHeader = container.querySelector('.delivery-sheet__detail thead')?.textContent ?? ''
-    expect(container.querySelectorAll('.delivery-sheet__detail tbody tr:not(.delivery-sheet__total-row)')).toHaveLength(5)
+    expect(container.querySelectorAll('.delivery-sheet__detail tbody tr:not(.delivery-sheet__total-row)')).toHaveLength(3)
     expect(deliveryDetailHeader).toContain('送货吨数')
     expect(deliveryDetailHeader).toContain('送货件数')
     expect(deliveryDetailHeader).toContain('铅封号')
@@ -1545,7 +1545,7 @@ describe('App', () => {
     expect(deliveryDetailHeader).not.toContain('车型')
     expect(deliveryDetailHeader).not.toContain('车号')
     expect(deliveryDetailHeader).not.toContain('司机电话')
-    expect(deliveryDetailHeader).not.toContain('备注')
+    expect(deliveryDetailHeader).toContain('备注')
     expect(deliveryDetailHeader).not.toContain('身份证')
     expect(screen.getByText('发运信息')).toBeInTheDocument()
     expect(container.querySelector('.delivery-sheet__meta--transport')).not.toBeInTheDocument()
@@ -1569,6 +1569,21 @@ describe('App', () => {
 
     expect(within(container.querySelector('.draft-lines-panel') as HTMLElement).getByPlaceholderText('送货件数')).toHaveValue('1666')
     expect(preview.getByRole('button', { name: '送货单第1行送货件数：1666' })).toBeInTheDocument()
+  })
+
+  it('edits a delivery remark directly inside the document preview', async () => {
+    const { container } = render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+
+    const preview = within(screen.getByRole('region', { name: '单据预览' }))
+    await userEvent.click(preview.getByRole('button', { name: '送货单第1行备注：点击填写' }))
+
+    const previewRemark = preview.getByRole('textbox', { name: '快速填写-送货单第1行备注' })
+    await userEvent.type(previewRemark, '到仓前联系收货人')
+    await userEvent.tab()
+
+    expect(preview.getByRole('button', { name: '送货单第1行备注：到仓前联系收货人' })).toBeInTheDocument()
+    expect(container.querySelector('.pickup-sheet')).not.toHaveTextContent('到仓前联系收货人')
   })
 
   it('edits a recognized delivery quantity inside the enlarged document preview', async () => {
@@ -3152,13 +3167,13 @@ describe('App', () => {
     expect(deliverySheets[0]).toHaveTextContent('一个')
     expect(deliverySheets[0]).not.toHaveTextContent('两个')
     expect(deliverySheets[0]).toHaveTextContent(/陕B3217挂|13米高栏|温永杰|13514729809/)
-    expect(deliverySheets[0]).not.toHaveTextContent(/豫K02272|6.8米高栏|崔斯睿|15503919013|随货coa/)
+    expect(deliverySheets[0]).not.toHaveTextContent(/豫K02272|6.8米高栏|崔斯睿|15503919013/)
     expect(deliverySheets[1]).toHaveTextContent('700')
     expect(deliverySheets[1]).toHaveTextContent('铅封号')
     expect(deliverySheets[1]).toHaveTextContent('两个')
     expect(deliverySheets[1]).not.toHaveTextContent('一个')
     expect(deliverySheets[1]).toHaveTextContent(/豫K02272|6.8米高栏|崔斯睿|15503919013/)
-    expect(deliverySheets[1]).not.toHaveTextContent(/陕B3217挂|13米高栏|温永杰|13514729809|随货coa/)
+    expect(deliverySheets[1]).not.toHaveTextContent(/陕B3217挂|13米高栏|温永杰|13514729809/)
 
     const secondDelivery = within(deliverySheets[1] as HTMLElement)
     await userEvent.click(secondDelivery.getByRole('button', { name: '接收人：刘亚彬' }))

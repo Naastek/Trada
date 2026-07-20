@@ -237,9 +237,9 @@ describe('buildDocumentHtml', () => {
     expect(headerHtml).not.toContain('<th>车型</th>')
     expect(headerHtml).not.toContain('<th>车号</th>')
     expect(headerHtml).not.toContain('<th>司机电话</th>')
-    expect(headerHtml).not.toContain('<th>备注</th>')
+    expect(headerHtml).toContain('<th>备注</th>')
     expect(headerHtml).not.toContain('<th>身份证</th>')
-    expect(detailRows).toHaveLength(5)
+    expect(detailRows).toHaveLength(3)
     expect(detailHtml).not.toMatch(/<tr>\s*<td>6<\/td>/)
     expect(firstDetailRow).toContain('1个')
     expect(dispatchHtml).toContain('李强')
@@ -251,7 +251,7 @@ describe('buildDocumentHtml', () => {
     expect(detailHtml).not.toContain('沪A12345')
     expect(detailHtml).not.toContain('13700000000')
     expect(deliverySheetHtml).not.toContain('注意温控')
-    expect(deliverySheetHtml).not.toContain('到仓联系接收人')
+    expect(deliverySheetHtml).toContain('到仓联系接收人')
     expect(firstDetailRow).not.toContain('310101199001011234')
   })
 
@@ -300,6 +300,7 @@ describe('buildDocumentHtml', () => {
           ...draft.lineItems[0],
           sealNumber: '一号封',
           pickupNotes: '第一车备注',
+          deliveryNotes: '第一车送货备注',
         },
         {
           ...draft.lineItems[0],
@@ -312,6 +313,7 @@ describe('buildDocumentHtml', () => {
           shipmentQuantity: '1000',
           sealNumber: '二号封',
           pickupNotes: '第二车备注',
+          deliveryNotes: '第二车送货备注',
         },
       ],
     })
@@ -327,9 +329,11 @@ describe('buildDocumentHtml', () => {
     const secondDetailHtml = secondDeliveryHtml.slice(secondDeliveryHtml.lastIndexOf('<section class="delivery-sheet__detail-wrap">'))
     const firstDetailRow = firstDetailHtml.match(/<tr>\s*<td>1<\/td>([\s\S]*?)<\/tr>/)?.[1] ?? ''
     const firstSheetSecondDetailRow = firstDetailHtml.match(/<tr>\s*<td>2<\/td>([\s\S]*?)<\/tr>/)?.[1] ?? ''
+    const firstSheetFourthDetailRow = firstDetailHtml.match(/<tr>\s*<td>4<\/td>([\s\S]*?)<\/tr>/)?.[1] ?? ''
     const secondDetailRow = secondDetailHtml.match(/<tr>\s*<td>1<\/td>([\s\S]*?)<\/tr>/)?.[1] ?? ''
 
     expect(firstDetailRow).toContain('一号封')
+    expect(firstDetailRow).toContain('第一车送货备注')
     expect(firstDetailRow).not.toContain('全局封号')
     expect(firstDeliveryHtml).not.toContain('第一车备注')
     expect(firstDetailRow).not.toContain('全局备注')
@@ -341,6 +345,8 @@ describe('buildDocumentHtml', () => {
     expect(firstDeliveryHtml).not.toContain('王强')
     expect(firstSheetSecondDetailRow).not.toContain('二号封')
     expect(secondDetailRow).toContain('二号封')
+    expect(secondDetailRow).toContain('第二车送货备注')
+    expect(firstSheetFourthDetailRow).toBe('')
     expect(secondDeliveryHtml).not.toContain('第二车备注')
     expect(secondDeliveryHtml).toContain('沪A54321')
     expect(secondDeliveryHtml).toContain('厢式车')

@@ -3,7 +3,10 @@ import { Maximize2 } from 'lucide-react'
 import { Button, IconButton } from '@trada/ui/controls'
 import { useDialogFocusLifecycle } from '@trada/ui/surfaces'
 
-import { DOCUMENT_DETAIL_LINE_COUNT } from '../../shared/documentLines'
+import {
+  DELIVERY_DOCUMENT_DETAIL_LINE_COUNT,
+  DOCUMENT_DETAIL_LINE_COUNT,
+} from '../../shared/documentLines'
 import type { ResolvedDocumentDraft, ResolvedDocumentLineItem, SignatureLayer } from '../../shared/types'
 
 const FORMAL_SHEET_WIDTH_PX = 1080
@@ -314,6 +317,7 @@ function createEmptyResolvedLineItem(): ResolvedDocumentLineItem {
     shipmentQuantity: '',
     sealNumber: '',
     pickupNotes: '',
+    deliveryNotes: '',
   }
 }
 
@@ -957,7 +961,7 @@ function DeliverySheet({
   sourceLineIndex?: number
 }) {
   const deliveryRows = Array.from(
-    { length: DOCUMENT_DETAIL_LINE_COUNT },
+    { length: DELIVERY_DOCUMENT_DETAIL_LINE_COUNT },
     (_, index) => draft.lineItems[index] ?? createEmptyResolvedLineItem(),
   )
   const missingFor = (field: PreviewEditableField, displayValue: string) =>
@@ -1287,6 +1291,7 @@ function DeliverySheet({
               <col className="delivery-sheet__col delivery-sheet__col--tonnage" />
               <col className="delivery-sheet__col delivery-sheet__col--quantity" />
               <col className="delivery-sheet__col delivery-sheet__col--seal" />
+              <col className="delivery-sheet__col delivery-sheet__col--notes" />
             </colgroup>
             <thead>
               <tr>
@@ -1297,6 +1302,7 @@ function DeliverySheet({
                 <th>送货吨数</th>
                 <th>送货件数</th>
                 <th>铅封号</th>
+                <th>备注</th>
               </tr>
             </thead>
             <tbody>
@@ -1374,13 +1380,29 @@ function DeliverySheet({
                         onChangeField={onChangeField}
                       />
                     </td>
+                    <td>
+                      <EditablePreviewValue
+                        displayValue={lineItem.deliveryNotes === '/' ? '' : lineItem.deliveryNotes}
+                        editorValue={lineItem.deliveryNotes === '/' ? '' : lineItem.deliveryNotes}
+                        editableField={editableField}
+                        emptyHint="点击填写"
+                        editor="text"
+                        field="deliveryNotes"
+                        fieldOptions={fieldOptions}
+                        fieldValues={fieldValues}
+                        label={`${rowLabel}备注`}
+                        slot={`delivery-row-${slotRowNumber}-delivery-notes`}
+                        onActivateField={onActivateField}
+                        onChangeField={onChangeField}
+                      />
+                    </td>
                   </tr>
                 )
               })}
               <tr className="delivery-sheet__total-row">
                 <td colSpan={5}>合计</td>
                 <td>{renderStaticValue(draft.totalShipmentQuantity)}</td>
-                <td />
+                <td colSpan={2} />
               </tr>
             </tbody>
           </table>

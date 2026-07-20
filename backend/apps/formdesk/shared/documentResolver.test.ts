@@ -189,6 +189,7 @@ describe('resolveDocument', () => {
           ...draft.lineItems[0],
           sealNumber: '一号封',
           pickupNotes: '第一车备注',
+          deliveryNotes: '第一车送货备注',
         },
         {
           ...draft.lineItems[0],
@@ -199,6 +200,7 @@ describe('resolveDocument', () => {
           shipmentQuantity: '1000',
           sealNumber: '二号封',
           pickupNotes: '第二车备注',
+          deliveryNotes: '第二车送货备注',
         },
       ],
     })
@@ -206,10 +208,12 @@ describe('resolveDocument', () => {
     expect(resolved.deliveryDocument.lineItems[0]).toMatchObject({
       sealNumber: '一号封',
       pickupNotes: '第一车备注',
+      deliveryNotes: '第一车送货备注',
     })
     expect(resolved.deliveryDocuments[1].lineItems[0]).toMatchObject({
       sealNumber: '二号封',
       pickupNotes: '第二车备注',
+      deliveryNotes: '第二车送货备注',
     })
   })
 

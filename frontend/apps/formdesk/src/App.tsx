@@ -585,6 +585,7 @@ function createBlankPreviewLineItem(): ResolvedDocumentLineItem {
     shipmentQuantity: BLANK_PREVIEW_VALUE,
     sealNumber: BLANK_PREVIEW_VALUE,
     pickupNotes: BLANK_PREVIEW_VALUE,
+    deliveryNotes: BLANK_PREVIEW_VALUE,
   }
 }
 
@@ -1373,7 +1374,7 @@ function DraftWorkbench({
       deliveryTonnage: 'deliveryTonnage',
       sealNumber: 'sealNumber',
       pickupNotes: 'pickupNotes',
-      deliveryNotes: 'pickupNotes',
+      deliveryNotes: 'deliveryNotes',
     }
     const lineField = lineFieldMap[key]
 
@@ -1607,6 +1608,7 @@ function DraftWorkbench({
         shipmentQuantity: 'shipmentQuantity',
         sealNumber: 'sealNumber',
         pickupNotes: 'pickupNotes',
+        deliveryNotes: 'deliveryNotes',
         destinationName: 'destinationName',
         receiverWarehouseName: 'receiverWarehouseName',
         receiverName: 'receiverName',
@@ -2042,6 +2044,7 @@ function DraftWorkbench({
                         ) : null}
                         <input placeholder="送货吨数" readOnly={isReadOnly} value={item.deliveryTonnage} onBlur={() => commitLineItem(index, 'deliveryTonnage')} onChange={(event) => updateLineItem(index, 'deliveryTonnage', event.target.value)} />
                         <input placeholder="送货件数" readOnly={isReadOnly} value={item.deliveryQuantity} onBlur={() => commitLineItem(index, 'deliveryQuantity')} onChange={(event) => updateLineItem(index, 'deliveryQuantity', event.target.value)} />
+                        <input placeholder="送货备注" readOnly={isReadOnly} value={item.deliveryNotes ?? ''} onChange={(event) => updateLineItem(index, 'deliveryNotes', event.target.value)} />
                       </fieldset>
                     </div>
                   </div>
