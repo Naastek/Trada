@@ -199,6 +199,15 @@ describe('Seal workspace', () => {
     expect(appSource).not.toContain('className="text-action"')
   })
 
+  it('wraps archived asset usage details instead of clipping them with an ellipsis', () => {
+    const usagePillRule = appStyles.match(/\.usage-pill\s*\{([^}]*)\}/)?.[1] ?? ''
+
+    expect(usagePillRule).toContain('white-space: normal')
+    expect(usagePillRule).toContain('overflow-wrap: anywhere')
+    expect(usagePillRule).not.toContain('text-overflow: ellipsis')
+    expect(usagePillRule).not.toContain('overflow: hidden')
+  })
+
   it('hides an approved stamp after it is moved outside the Feishu company folder', async () => {
     const feishuBootstrap: BootstrapPayload = {
       ...bootstrap,
