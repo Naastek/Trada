@@ -5,12 +5,13 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 5174",
-    "build": "npm --prefix ../../../packages/shared run build && tsc -b && vite build",
-    "test": "vitest",
-    "test:run": "vitest run --fileParallelism=false",
-    "lint": "eslint ."
+    "build": "npm --prefix ../../../packages/formdesk-domain run build && npm --prefix ../../../packages/shared run build && tsc -b && vite build",
+    "test": "npm --prefix ../../../packages/formdesk-domain run build && vitest",
+    "test:run": "npm --prefix ../../../packages/formdesk-domain run build && vitest run --fileParallelism=false",
+    "lint": "npm --prefix ../../../packages/formdesk-domain run build && eslint ."
   },
   "dependencies": {
+    "@trada/formdesk-domain": "file:../../../packages/formdesk-domain",
     "@trada/shared": "file:../../../packages/shared",
     "@trada/ui": "file:../../packages/ui",
     "lucide-react": "^1.8.0",

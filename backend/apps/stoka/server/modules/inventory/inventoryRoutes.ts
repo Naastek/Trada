@@ -1,8 +1,7 @@
-import type { Response } from 'express'
-import multer from 'multer'
 import { createMutationAwareRouter } from '../../shared/mutationHandlerCompletion.js'
 import { requireAuth, requirePermission } from '../auth/permissions.js'
 import { withAutomaticCalculation } from '../calculation/autoCalculation.js'
+import { createXlsxUpload, requireUploadedXlsx, sendXlsx } from '../shared/xlsxImportTransport.js'
 import { alignInventory, deleteInventory, getConsumptionRate, updateInventory, upsertInventory } from './inventoryService.js'
 import { getParameterNumber } from '../parameters/parameterService.js'
 import {
@@ -11,16 +10,9 @@ import {
   previewInventoryImport,
 } from './inventoryXlsxService.js'
 
-function sendXlsx(response: Response, buffer: Buffer, filename: string) {
-  response.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
-  response.setHeader('Content-Disposition', `attachment; filename="${filename}"`)
-  response.setHeader('Content-Length', String(buffer.length))
-  response.end(buffer)
-}
-
 export function createInventoryRoutes() {
   const router = createMutationAwareRouter()
-  const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } })
+  const upload = createXlsxUpload()
   const readInventory = requirePermission('entry.inventory.read')
   const writeInventory = requirePermission('entry.inventory.write')
 
@@ -82,24 +74,20 @@ export function createInventoryRoutes() {
   })
   router.post('/inventories/import/preview', requireAuth, writeInventory, upload.single('file'), async (request, response, next) => {
     try {
-      if (!request.file?.buffer) {
-        response.status(400).json({ message: '请上传已填写库存数据文件' })
-        return
-      }
-      response.json(await previewInventoryImport(request.pool, request.file.buffer))
+      const file = requireUploadedXlsx(request, response, '请上传已填写库存数据文件')
+      if (!file) return
+      response.json(await previewInventoryImport(request.pool, file))
     } catch (error) {
       next(error)
     }
   })
   router.post('/inventories/import/confirm', requireAuth, writeInventory, upload.single('file'), async (request, response, next) => {
     try {
-      if (!request.file?.buffer) {
-        response.status(400).json({ message: '请上传已填写库存数据文件' })
-        return
-      }
+      const file = requireUploadedXlsx(request, response, '请上传已填写库存数据文件')
+      if (!file) return
       response.json(await withAutomaticCalculation(
         request,
-        (client) => confirmInventoryImport(client, request.currentUser?.id, request.file!.buffer),
+        (client) => confirmInventoryImport(client, request.currentUser?.id, file),
       ))
     } catch (error) {
       next(error)

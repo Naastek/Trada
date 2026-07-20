@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import { URL } from 'node:url'
+import { tsImport } from 'tsx/esm/api'
 
 import {
   collectCssRules,
@@ -31,6 +32,39 @@ const uiShell = await readFile(new URL('../../../packages/ui/src/shell.tsx', imp
 const uiFoundationStyles = await readFile(new URL('../../../packages/ui/src/styles/foundation.css', import.meta.url), 'utf8')
 const uiShellStyles = await readFile(new URL('../../../packages/ui/src/styles/shell.css', import.meta.url), 'utf8')
 const designSystem = await readFile(new URL('../../../../docs/ui/trada-ui-design-system.md', import.meta.url), 'utf8')
+const {
+  TRADA_APP_SWITCH_OPTIONS,
+  appSwitchOptionsFor,
+  buildTradaAppSwitchOptions,
+} = await tsImport('../../../packages/ui/src/appSwitch.ts', import.meta.url)
+const appManifest = JSON.parse(await readFile(
+  new URL('../../../../packages/shared/src/app-manifest.json', import.meta.url),
+  'utf8',
+))
+const runtimeEnabledManifestApps = appManifest.apps.filter((app) => app.runtimeEnabled)
+
+function escapeRegExp(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+function assertManifestSwitchParity(options) {
+  assert.equal(options.length, runtimeEnabledManifestApps.length)
+  assert.deepEqual(
+    options.map((option) => option.key).sort(),
+    runtimeEnabledManifestApps.map((app) => app.key).sort(),
+  )
+
+  for (const app of runtimeEnabledManifestApps) {
+    const option = options.find((candidate) => candidate.key === app.key)
+    assert.ok(option, `${app.key} must be discoverable in the App switch`)
+    assert.equal(option.href, app.publicBasePath, `${app.key} must navigate directly to its manifest path`)
+    assert.equal(option.label, app.label, `${app.key} must use its manifest label`)
+  }
+
+  for (const requiredKey of ['fapiaorule', 'expenses', 'passauth']) {
+    assert.ok(options.some((option) => option.key === requiredKey), `${requiredKey} must remain directly discoverable`)
+  }
+}
 
 function mobileSidebarRules(source) {
   return collectCssRules(source).filter(
@@ -53,12 +87,13 @@ test('root page shows an authenticated app switcher and keeps the login fallback
   assert.match(html, /已登录/)
   assert.match(html, /\/trada\/passauth\/api\/auth\/me/)
   assert.match(html, /credentials: 'same-origin'/)
-  assert.match(html, /href="\/trada\/formdesk\/"[\s\S]*FormDesk[\s\S]*制单/)
-  assert.match(html, /href="\/trada\/stoka\/"[\s\S]*Stoka[\s\S]*计划/)
-  assert.match(html, /href="\/trada\/seal\/"[\s\S]*Seal[\s\S]*用印/)
-  assert.match(html, /href="\/trada\/fapiao\/"[\s\S]*<strong>Fapiao<\/strong>[\s\S]*<span>发票<\/span>/)
-  assert.match(html, /href="\/trada\/expenses\/"[\s\S]*<strong>Expenses<\/strong>[\s\S]*<span>报销<\/span>/)
-  assert.match(html, /href="\/trada\/passauth\/"[\s\S]*PassAuth[\s\S]*账号/)
+  for (const option of TRADA_APP_SWITCH_OPTIONS) {
+    assert.match(
+      html,
+      new RegExp(`href="${escapeRegExp(option.href)}"[\\s\\S]*?<strong>${escapeRegExp(option.label)}</strong>[\\s\\S]*?<span>${escapeRegExp(option.description)}</span>`),
+      `${option.key} must appear in the authenticated root switcher`,
+    )
+  }
   assert.match(html, /href="\/trada\/login\?next=\/trada\/"/)
   assert.doesNotMatch(html, /window\.location\.replace\('\/trada\/login\?next=\/trada\/'\)/)
   assert.doesNotMatch(html, /id="platform-login-form"/)
@@ -67,6 +102,35 @@ test('root page shows an authenticated app switcher and keeps the login fallback
   assert.doesNotMatch(html, /\/seal\/api\/auth\/login/)
   assert.doesNotMatch(html, /Promise\.allSettled/)
   assert.doesNotMatch(html, /password/i)
+})
+
+test('shared App switch derives identity and direct paths from runtime-enabled manifest entries', () => {
+  assert.match(uiAppSwitch, /RUNTIME_ENABLED_APPS/)
+  assert.match(uiAppSwitch, /href: app\.publicBasePath/)
+  assert.match(uiAppSwitch, /label: app\.label/)
+  assert.match(uiAppSwitch, /APP_SWITCH_PRESENTATION[\s\S]*satisfies Record<RuntimeEnabledAppKey, AppSwitchPresentation>/)
+  assert.doesNotMatch(uiAppSwitch, /TRADA_DEPLOY_BASE_PATHS/)
+  assertManifestSwitchParity(TRADA_APP_SWITCH_OPTIONS)
+
+  const template = appManifest.apps.find((app) => app.key === 'expenses')
+  assert.ok(template)
+  const disabledSyntheticApp = {
+    ...template,
+    key: 'disabled-synthetic',
+    technicalKey: 'disabled-synthetic',
+    label: 'Disabled Synthetic',
+    runtimeEnabled: false,
+    grantable: false,
+    publicBasePath: '/trada/disabled-synthetic/',
+    apiBasePath: '/trada/disabled-synthetic/api',
+  }
+  const optionsWithDisabledApp = buildTradaAppSwitchOptions([
+    ...appManifest.apps,
+    disabledSyntheticApp,
+  ])
+
+  assertManifestSwitchParity(optionsWithDisabledApp)
+  assert.equal(optionsWithDisabledApp.some((option) => option.key === disabledSyntheticApp.key), false)
 })
 
 test('app login screens route users through PassAuth', () => {
@@ -129,10 +193,10 @@ test('app sidebars expose a C-mode app switch menu above the account footer', ()
     /nav=\{[\s\S]*className=\{sidebarNavScrolling \? 'nav-list nav-list--scrolling' : 'nav-list'\}[\s\S]*onScroll=\{handleSidebarNavScroll\}[\s\S]*visibleNavGroups\.map\(\(group\) => \([\s\S]*className="nav-group"[\s\S]*className="nav-group-title"[\s\S]*className="nav-group-items"/,
   )
   assert.match(stokaNavigation, /const APP_SWITCH_OPTIONS = appSwitchOptionsFor\('stoka'\)/)
-  assert.match(uiAppSwitch, /href: TRADA_DEPLOY_BASE_PATHS\.formdesk[\s\S]*label: 'FormDesk'[\s\S]*description: '制单'/)
-  assert.match(uiAppSwitch, /href: TRADA_DEPLOY_BASE_PATHS\.stoka[\s\S]*label: 'Stoka'[\s\S]*description: '计划'/)
-  assert.match(uiAppSwitch, /href: TRADA_DEPLOY_BASE_PATHS\.seal[\s\S]*label: 'Seal'[\s\S]*description: '用印'/)
-  assert.match(uiAppSwitch, /href: TRADA_DEPLOY_BASE_PATHS\.passauth[\s\S]*label: 'PassAuth'[\s\S]*description: '账号'/)
+  const desktopSwitchOptions = appSwitchOptionsFor('stoka')
+  assertManifestSwitchParity(desktopSwitchOptions)
+  assert.equal(desktopSwitchOptions.filter((option) => option.current).length, 1)
+  assert.equal(desktopSwitchOptions.find((option) => option.current)?.key, 'stoka')
   assert.doesNotMatch(stokaApp, /className="sidebar-app-switch__target"/)
   assert.doesNotMatch(stokaApp, /app-switch-menu/)
   assert.doesNotMatch(stokaApp, /className="brand brand-switcher__summary"/)
@@ -167,10 +231,7 @@ test('desktop sidebars implement the required unified collapse control', () => {
 
 test('mobile menus keep app switching available when desktop sidebars are hidden', () => {
   assert.match(designSystem, /移动菜单必须提供软件切换入口/)
-  assert.match(
-    uiAppSwitch,
-    /TRADA_APP_SWITCH_OPTIONS[\s\S]*href: TRADA_DEPLOY_BASE_PATHS\.formdesk[\s\S]*label: 'FormDesk'[\s\S]*description: '制单'[\s\S]*href: TRADA_DEPLOY_BASE_PATHS\.stoka[\s\S]*label: 'Stoka'[\s\S]*description: '计划'[\s\S]*href: TRADA_DEPLOY_BASE_PATHS\.seal[\s\S]*label: 'Seal'[\s\S]*description: '用印'[\s\S]*href: TRADA_DEPLOY_BASE_PATHS\.passauth[\s\S]*label: 'PassAuth'[\s\S]*description: '账号'/,
-  )
+  assertManifestSwitchParity(TRADA_APP_SWITCH_OPTIONS)
   assert.match(formDeskApp, /const APP_SWITCH_OPTIONS = appSwitchOptionsFor\('formdesk'\)/)
   // FormDesk supplies the mobile menu content (incl. app switching) via the shared AppShell mobile.menu slot.
   assert.match(
@@ -231,9 +292,13 @@ test('all Trada shells use the fixed turquoise-green theme without theme switchi
 })
 
 test('app switcher uses the PassAuth session with direct navigation', () => {
-  assert.match(uiAppSwitch, /href: TRADA_DEPLOY_BASE_PATHS\.stoka/)
-  assert.match(uiAppSwitch, /href: TRADA_DEPLOY_BASE_PATHS\.formdesk/)
-  assert.match(uiAppSwitch, /href: TRADA_DEPLOY_BASE_PATHS\.seal/)
+  const directOptions = appSwitchOptionsFor('formdesk')
+  const passAuthManifest = runtimeEnabledManifestApps.find((app) => app.key === 'passauth')
+  assert.ok(passAuthManifest)
+  assertManifestSwitchParity(directOptions)
+  assert.equal(directOptions.find((option) => option.key === 'passauth')?.href, passAuthManifest.publicBasePath)
+  assert.equal(directOptions.find((option) => option.key === 'passauth')?.href.includes('/login'), false)
+  assert.equal(directOptions.find((option) => option.key === 'formdesk')?.current, true)
   assert.doesNotMatch(formDeskApp, /\/api\/auth\/switch-token\?target=stoka/)
   assert.doesNotMatch(formDeskApp, /\/stoka\/api\/auth\/bridge-login/)
   assert.doesNotMatch(formDeskApp, /switchToPeerApp/)

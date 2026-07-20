@@ -1,5 +1,6 @@
-import { randomUUID, timingSafeEqual } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import type { RequestHandler } from 'express'
+import { createInternalPlatformTokenGuard } from '@trada/backend-kit/internalToken'
 import { z } from 'zod'
 
 import { forbidden, HttpError, notFound } from '../shared/errors.js'
@@ -21,7 +22,6 @@ import {
 import type { Queryable, Role } from '../shared/types.js'
 import { createId } from '../shared/ids.js'
 
-const INTERNAL_TOKEN_HEADER = 'x-trada-internal-token'
 const roleSchema = z.enum(['admin', 'planner', 'sales_assistant', 'key_account', 'upstream_china', 'upstream_singapore', 'dashboard_viewer'])
 const statusSchema = z.enum(['active', 'inactive'])
 
@@ -232,24 +232,11 @@ function normalizePermissionOverrides(input: z.infer<typeof permissionOverridesU
   return { allow, deny }
 }
 
-function constantTimeEqual(left: string, right: string): boolean {
-  const leftBuffer = Buffer.from(left)
-  const rightBuffer = Buffer.from(right)
-
-  return leftBuffer.length === rightBuffer.length && timingSafeEqual(leftBuffer, rightBuffer)
-}
-
 function requireInternalToken(expectedToken: string): RequestHandler {
-  return (request, _response, next) => {
-    const token = String(request.headers[INTERNAL_TOKEN_HEADER] ?? '')
-
-    if (!token || !expectedToken || !constantTimeEqual(token, expectedToken)) {
-      next(new HttpError(401, '内部接口令牌无效'))
-      return
-    }
-
-    next()
-  }
+  return createInternalPlatformTokenGuard({
+    expectedToken,
+    createUnauthorizedError: () => new HttpError(401, '内部接口令牌无效'),
+  })
 }
 
 async function findUserByAuthUserId(pool: Queryable, authUserId: string): Promise<StokaUserProfile> {

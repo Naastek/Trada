@@ -1,31 +1,16 @@
-import { timingSafeEqual } from 'node:crypto'
 import { Router, type RequestHandler } from 'express'
+import { createInternalPlatformTokenGuard } from '@trada/backend-kit/internalToken'
 
 import type { FormDeskModulePermissions, FormDeskPermissionOverrides, UserRecord, UserRole } from '../shared/types.js'
 import { FORMDESK_PERMISSION_CATALOG } from './formdeskPermissions.js'
 import { HttpError } from './httpError.js'
 import type { Repository } from './repository.js'
 
-const INTERNAL_TOKEN_HEADER = 'x-trada-internal-token'
-
-function constantTimeEqual(left: string, right: string): boolean {
-  const leftBuffer = Buffer.from(left)
-  const rightBuffer = Buffer.from(right)
-
-  return leftBuffer.length === rightBuffer.length && timingSafeEqual(leftBuffer, rightBuffer)
-}
-
 function requireInternalToken(expectedToken: string): RequestHandler {
-  return (request, _response, next) => {
-    const token = String(request.headers[INTERNAL_TOKEN_HEADER] ?? '')
-
-    if (!token || !expectedToken || !constantTimeEqual(token, expectedToken)) {
-      next(new HttpError(401, '内部接口令牌无效'))
-      return
-    }
-
-    next()
-  }
+  return createInternalPlatformTokenGuard({
+    expectedToken,
+    createUnauthorizedError: () => new HttpError(401, '内部接口令牌无效'),
+  })
 }
 
 function customerIdsValue(value: unknown): string[] {

@@ -1,0 +1,105 @@
+// @vitest-environment jsdom
+import '@testing-library/jest-dom/vitest'
+
+import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+import App from './App'
+import { createExpensesDesignModeFetch, isExpensesDesignModeEnabled, setupExpensesDesignMode } from './designMode'
+
+describe('Expenses Design Mode', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+    window.history.replaceState(null, '', '/trada/expenses/')
+  })
+
+  it('only enables fixtures for development design mode', () => {
+    expect(isExpensesDesignModeEnabled({ DEV: true, VITE_DESIGN_MODE: 'true' })).toBe(true)
+    expect(isExpensesDesignModeEnabled({ DEV: true, VITE_DESIGN_MODE: 'false' })).toBe(false)
+    expect(isExpensesDesignModeEnabled({ DEV: false, VITE_DESIGN_MODE: 'true' })).toBe(false)
+  })
+
+  it('does not install fixtures outside development design mode', () => {
+    const productionFetch = vi.fn()
+
+    vi.stubGlobal('fetch', productionFetch)
+    setupExpensesDesignMode({ DEV: false, VITE_DESIGN_MODE: 'true' })
+
+    expect(globalThis.fetch).toBe(productionFetch)
+  })
+
+  it('serves local and deployed Expenses API paths with app-local fixtures', async () => {
+    const designFetch = createExpensesDesignModeFetch()
+    const [stateResponse, accountResponse, missingResponse] = await Promise.all([
+      designFetch('/api/rules/state'),
+      designFetch('/trada/passauth/api/auth/me'),
+      designFetch('/api/not-a-real-expenses-endpoint'),
+    ])
+
+    expect(await stateResponse.json()).toMatchObject({
+      categories: expect.arrayContaining([expect.objectContaining({ name: '交通费' })]),
+      item_types: expect.arrayContaining([expect.objectContaining({ key: '出租车' })]),
+    })
+    expect(await accountResponse.json()).toEqual({
+      account: expect.objectContaining({ id: 'DESIGN-EXPENSES-ADMIN', isPlatformAdmin: true }),
+    })
+    expect(missingResponse.status).toBe(404)
+  })
+
+  it('uses Fetch method precedence and rejects unsupported methods', async () => {
+    const designFetch = createExpensesDesignModeFetch()
+    const request = new Request('http://127.0.0.1/api/rules/state', { method: 'POST' })
+
+    const requestMethodResponse = await designFetch(request)
+    const initOverrideResponse = await designFetch(request, { method: 'GET' })
+    const mutationMethodResponse = await designFetch('/api/rules/categories', { method: 'GET' })
+
+    expect(requestMethodResponse.status).toBe(405)
+    expect(requestMethodResponse.headers.get('Allow')).toBe('GET')
+    expect(initOverrideResponse.status).toBe(200)
+    expect(mutationMethodResponse.status).toBe(405)
+    expect(mutationMethodResponse.headers.get('Allow')).toBe('PUT')
+  })
+
+  it('models the current native Feishu account binding and rejects a stale submit', async () => {
+    const designFetch = createExpensesDesignModeFetch()
+    const [statusResponse, optionsResponse, definitionResponse, previewResponse] = await Promise.all([
+      designFetch('/api/feishu/status'),
+      designFetch('/api/feishu/options'),
+      designFetch('/api/feishu/definition/read', { method: 'POST' }),
+      designFetch('/api/batches/DESIGN-EXPENSES-BATCH/feishu/preview'),
+    ])
+    const preview = await previewResponse.json() as Record<string, unknown>
+
+    expect(await statusResponse.json()).toMatchObject({ identity: { accountOptionId: '', nativeAccountConfigured: true } })
+    expect(await optionsResponse.json()).toMatchObject({ accountWidgetType: 'account', accountOptions: [] })
+    expect(await definitionResponse.json()).toMatchObject({ accountWidgetType: 'account', accountChoices: [] })
+    expect(preview).toMatchObject({ accountOptionId: '', accountBindingKey: 'design-expenses-native-account-v1' })
+
+    const accepted = await designFetch('/api/batches/DESIGN-EXPENSES-BATCH/feishu/submit', {
+      method: 'POST',
+      body: JSON.stringify(preview),
+    })
+    const stale = await designFetch('/api/batches/DESIGN-EXPENSES-BATCH/feishu/submit', {
+      method: 'POST',
+      body: JSON.stringify({ ...preview, accountBindingKey: 'stale-binding' }),
+    })
+
+    expect(accepted.status).toBe(200)
+    expect(stale.status).toBe(409)
+    await expect(stale.json()).resolves.toMatchObject({ message: expect.stringContaining('收款账户已变化') })
+  })
+
+  it('renders the Expenses workbench without backend services', async () => {
+    vi.stubGlobal('fetch', createExpensesDesignModeFetch())
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: '1. 上传发票（行程单自动剔除）' })).toBeInTheDocument()
+    expect(screen.getByText('设计模式报销管理员')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '飞书集成' }))
+    expect(await screen.findByLabelText('连接名称')).toHaveValue('Expenses 设计模式企业自建应用')
+  })
+})

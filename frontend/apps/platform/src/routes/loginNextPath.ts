@@ -21,8 +21,6 @@ export type LoginDestinationOption = {
   path: string
 }
 
-export const DEFAULT_LOGIN_DESTINATION_PATH = TRADA_DEPLOY_BASE_PATHS.formdesk
-
 export const LOGIN_APP_DESTINATIONS: readonly LoginDestinationOption[] = TRADA_APP_SWITCH_OPTIONS
   .filter((option) => option.key !== 'passauth')
   .map((option) => ({
@@ -31,6 +29,8 @@ export const LOGIN_APP_DESTINATIONS: readonly LoginDestinationOption[] = TRADA_A
     description: option.description,
     path: option.href,
   }))
+
+export const DEFAULT_LOGIN_DESTINATION_PATH = LOGIN_APP_DESTINATIONS[0]?.path ?? TRADA_PUBLIC_ROOT_WITH_SLASH
 
 export function loginDestinationMatchesPath(destinationPath: string, nextPath: string): boolean {
   if (isPassAuthNextPath(destinationPath)) {
@@ -122,6 +122,7 @@ function devModuleOrigin(nextPath: string): string | null {
     return null
   }
 
+  // These are frontend Vite adapters, intentionally separate from backend localPort manifest metadata.
   if (pathMatchesPrefix(nextPath, withoutTrailingSlash(TRADA_DEPLOY_BASE_PATHS.formdesk))) {
     const configuredOrigin = import.meta.env.VITE_FORMDESK_WEB_ORIGIN?.trim().replace(/\/$/, '')
 
@@ -163,13 +164,9 @@ export function loginDestinationLaunchUrl(nextPath: string): string {
   }
 
   const targetUrl = new URL(nextPath, NEXT_PATH_BASE_URL)
-  const moduleBasePath = [
-    TRADA_DEPLOY_BASE_PATHS.formdesk,
-    TRADA_DEPLOY_BASE_PATHS.stoka,
-    TRADA_DEPLOY_BASE_PATHS.seal,
-    TRADA_DEPLOY_BASE_PATHS.fapiaorule,
-    TRADA_DEPLOY_BASE_PATHS.expenses,
-  ].find((path) => pathMatchesPrefix(targetUrl.pathname, withoutTrailingSlash(path)))
+  const moduleBasePath = LOGIN_APP_DESTINATIONS
+    .map((destination) => destination.path)
+    .find((path) => pathMatchesPrefix(targetUrl.pathname, withoutTrailingSlash(path)))
   const normalizedModuleBasePath = withoutTrailingSlash(moduleBasePath ?? '')
   const modulePath = targetUrl.pathname === normalizedModuleBasePath
     ? '/'

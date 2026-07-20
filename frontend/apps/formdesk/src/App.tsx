@@ -25,8 +25,8 @@ import { ContentRefreshTransition } from '@trada/ui/motion'
 import { Button, IconButton } from '@trada/ui/controls'
 import { Modal, ModalActions, Page, useConfirmDialog } from '@trada/ui/surfaces'
 import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
-import { Field as TextField, FileInput, NativeSelectField as SelectField } from '@trada/ui/form'
-import { AppShell, PermissionDebugFloatingNotice as PermissionDebugNotice } from '@trada/ui/shell'
+import { CheckboxField, Field as TextField, FileInput, NativeSelectField as SelectField } from '@trada/ui/form'
+import { AppShell, MobileMenuLogoutAction, PermissionDebugFloatingNotice as PermissionDebugNotice } from '@trada/ui/shell'
 import {
   AccessDeniedScreen as SharedAccessDeniedScreen,
   PassAuthRedirectScreen as SharedPassAuthRedirectScreen,
@@ -997,15 +997,7 @@ function FormDeskMobileMenu({
           <strong>{option.description}</strong>
         </a>
       ))}
-      <button
-        className="mobile-menu__item mobile-menu__item--logout"
-        disabled={logoutDisabled}
-        onClick={onLogout}
-        type="button"
-      >
-        <LogOut aria-hidden="true" size={16} />
-        <span>退出登录</span>
-      </button>
+      <MobileMenuLogoutAction disabled={logoutDisabled} onLogout={onLogout} />
     </>
   )
 }
@@ -2259,24 +2251,18 @@ function DraftWorkbench({
           </div>
           <fieldset className="draft-stamp-options">
             <legend>本次用章</legend>
-            <label className="checkbox-field">
-              <input
-                checked={draft.pickupStampEnabled !== false}
-                disabled={isReadOnly}
-                type="checkbox"
-                onChange={(event) => onDraftChange({ ...draft, pickupStampEnabled: event.target.checked })}
-              />
-              <span>提货单使用主体用章</span>
-            </label>
-            <label className="checkbox-field">
-              <input
-                checked={draft.deliveryStampEnabled !== false}
-                disabled={isReadOnly}
-                type="checkbox"
-                onChange={(event) => onDraftChange({ ...draft, deliveryStampEnabled: event.target.checked })}
-              />
-              <span>送货单使用主体用章</span>
-            </label>
+            <CheckboxField
+              checked={draft.pickupStampEnabled !== false}
+              disabled={isReadOnly}
+              label="提货单使用主体用章"
+              onCheckedChange={(pickupStampEnabled) => onDraftChange({ ...draft, pickupStampEnabled })}
+            />
+            <CheckboxField
+              checked={draft.deliveryStampEnabled !== false}
+              disabled={isReadOnly}
+              label="送货单使用主体用章"
+              onCheckedChange={(deliveryStampEnabled) => onDraftChange({ ...draft, deliveryStampEnabled })}
+            />
             <small className="muted">默认均使用；取消只影响当前这次制单。</small>
           </fieldset>
           {!isReadOnly ? (
@@ -2881,14 +2867,11 @@ function SettingsWorkspace({
           <TextField label="内部别称" value={productForm.aliasName} onChange={(value) => setProductForm((current) => ({ ...current, aliasName: value }))} />
           <TextField label="规格" value={productForm.specification} onChange={(value) => setProductForm((current) => ({ ...current, specification: value }))} />
           <TextField label="单位" value={productForm.unit} onChange={(value) => setProductForm((current) => ({ ...current, unit: value }))} />
-          <label className="checkbox-field">
-            <input
-              checked={productForm.requiresContract}
-              type="checkbox"
-              onChange={(event) => setProductForm((current) => ({ ...current, requiresContract: event.target.checked }))}
-            />
-            <span>该产品有合同，制单时必须填写</span>
-          </label>
+          <CheckboxField
+            checked={productForm.requiresContract}
+            label="该产品有合同，制单时必须填写"
+            onCheckedChange={(requiresContract) => setProductForm((current) => ({ ...current, requiresContract }))}
+          />
         </div>
       )
     }
@@ -3653,16 +3636,11 @@ function SettingsWorkspace({
                 onFileSelect={(file) => void readSigningFile(file)}
                 onReject={(message) => onToast(message, 'error')}
               />
-              <label className="checkbox-field">
-                <input
-                  checked={Boolean(signingPresetForm.isDefault)}
-                  type="checkbox"
-                  onChange={(event) =>
-                    setSigningPresetForm((current) => ({ ...current, isDefault: event.target.checked }))
-                  }
-                />
-                <span>设为默认</span>
-              </label>
+              <CheckboxField
+                checked={Boolean(signingPresetForm.isDefault)}
+                label="设为默认"
+                onCheckedChange={(isDefault) => setSigningPresetForm((current) => ({ ...current, isDefault }))}
+              />
               {signingPresetForm.imageData ? (
                 <div className="signing-preset-preview">
                   <img alt="签章预览" src={signingPresetForm.imageData} />

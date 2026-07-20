@@ -329,11 +329,11 @@ export function CoverageBoardPage({
   function renderDemandTable(rows: Record<string, unknown>[]) {
     return (
       <DataTable rows={rows} empty="当前周期没有需求明细" columns={[
-        { key: 'date', title: '需求日期', render: (row) => displayDate(row.demand_date) },
-        { key: 'customer', title: '客户', render: (row) => String(row.customer_name ?? row.customer_id ?? '-') },
-        { key: 'product', title: 'SKU', render: (row) => String(row.product_name ?? row.product_id ?? '-') },
-        { key: 'warehouse', title: '目标仓', render: (row) => String(row.warehouse_name ?? row.warehouse_id ?? '-') },
-        { key: 'qty', title: '需求吨数', render: (row) => `${ton(row.quantity_ton ?? row.required_qty_ton)} 吨` },
+        { key: 'date', title: '需求日期', width: 'date', render: (row) => displayDate(row.demand_date) },
+        { key: 'customer', title: '客户', width: 'identity', render: (row) => String(row.customer_name ?? row.customer_id ?? '-') },
+        { key: 'product', title: 'SKU', width: 'identity', render: (row) => String(row.product_name ?? row.product_id ?? '-') },
+        { key: 'warehouse', title: '目标仓', width: 'identity', render: (row) => String(row.warehouse_name ?? row.warehouse_id ?? '-') },
+        { key: 'qty', title: '需求吨数', width: 'quantity', render: (row) => `${ton(row.quantity_ton ?? row.required_qty_ton)} 吨` },
       ]} />
     )
   }
@@ -341,12 +341,12 @@ export function CoverageBoardPage({
   function renderShortageTable(rows: Record<string, unknown>[]) {
     return (
       <DataTable rows={rows} empty="当前周期没有缺口" columns={[
-        { key: 'date', title: '到仓截止', render: (row) => `${displayDate(row.demand_date)} 前入仓` },
-        { key: 'customer', title: '客户', render: (row) => String(row.customer_name ?? row.customerName ?? row.customer_id ?? '-') },
-        { key: 'product', title: 'SKU', render: (row) => String(row.product_name ?? row.productName ?? row.product_id ?? '-') },
-        { key: 'warehouse', title: '目标仓', render: (row) => String(row.warehouse_name ?? row.warehouseName ?? row.warehouse_id ?? row.affected_warehouse_id ?? '-') },
-        { key: 'qty', title: '需安排吨数', render: (row) => `${ton(row.shortage_qty_ton ?? row.shortageQtyTon)} 吨` },
-        { key: 'reason', title: '原因', render: (row) => String(row.reason ?? '-') },
+        { key: 'date', title: '到仓截止', width: 'date', render: (row) => `${displayDate(row.demand_date)} 前入仓` },
+        { key: 'customer', title: '客户', width: 'identity', render: (row) => String(row.customer_name ?? row.customerName ?? row.customer_id ?? '-') },
+        { key: 'product', title: 'SKU', width: 'identity', render: (row) => String(row.product_name ?? row.productName ?? row.product_id ?? '-') },
+        { key: 'warehouse', title: '目标仓', width: 'identity', render: (row) => String(row.warehouse_name ?? row.warehouseName ?? row.warehouse_id ?? row.affected_warehouse_id ?? '-') },
+        { key: 'qty', title: '需安排吨数', width: 'quantity', render: (row) => `${ton(row.shortage_qty_ton ?? row.shortageQtyTon)} 吨` },
+        { key: 'reason', title: '原因', width: 'wide-content', render: (row) => String(row.reason ?? '-') },
       ]} />
     )
   }
@@ -354,13 +354,13 @@ export function CoverageBoardPage({
   function renderAlertTable(rows: Record<string, unknown>[]) {
     return (
       <DataTable rows={rows} empty="当前周期没有未处理预警" columns={[
-        { key: 'type', title: '类型', render: (row) => row.alert_type ? alertTypeLabel(row.alert_type) : '-' },
-        { key: 'date', title: '影响日期', render: (row) => displayDate(row.affected_date) },
-        { key: 'customer', title: '客户', render: (row) => String(row.customer_name ?? row.customer_id ?? '-') },
-        { key: 'product', title: 'SKU', render: (row) => String(row.product_name ?? row.product_id ?? '-') },
-        { key: 'warehouse', title: '仓库', render: (row) => String(row.warehouse_name ?? row.warehouse_id ?? '-') },
-        { key: 'qty', title: '影响吨数', render: (row) => `${ton(row.affected_qty_ton)} 吨` },
-        { key: 'reason', title: '说明', render: (row) => String(row.reason ?? '-') },
+        { key: 'type', title: '类型', width: 'status', render: (row) => row.alert_type ? alertTypeLabel(row.alert_type) : '-' },
+        { key: 'date', title: '影响日期', width: 'date', render: (row) => displayDate(row.affected_date) },
+        { key: 'customer', title: '客户', width: 'identity', render: (row) => String(row.customer_name ?? row.customer_id ?? '-') },
+        { key: 'product', title: 'SKU', width: 'identity', render: (row) => String(row.product_name ?? row.product_id ?? '-') },
+        { key: 'warehouse', title: '仓库', width: 'identity', render: (row) => String(row.warehouse_name ?? row.warehouse_id ?? '-') },
+        { key: 'qty', title: '影响吨数', width: 'quantity', render: (row) => `${ton(row.affected_qty_ton)} 吨` },
+        { key: 'reason', title: '说明', width: 'wide-content', render: (row) => String(row.reason ?? '-') },
       ]} />
     )
   }
@@ -368,10 +368,10 @@ export function CoverageBoardPage({
   function renderAllocationTable(rows: Record<string, unknown>[]) {
     return (
       <DataTable rows={rows} empty="当前周期没有已覆盖来源" columns={[
-        { key: 'warehouse', title: '仓库', render: (row) => String(row.warehouse_name ?? row.source_warehouse_id ?? '-') },
-        { key: 'date', title: '可用日', render: (row) => displayDate(row.available_date) },
-        { key: 'qty', title: '分配吨数', render: (row) => `${ton(row.allocated_qty_ton)} 吨` },
-        { key: 'source', title: '来源', render: (row) => sourceLabel(row.source_type) },
+        { key: 'warehouse', title: '仓库', width: 'identity', render: (row) => String(row.warehouse_name ?? row.source_warehouse_id ?? '-') },
+        { key: 'date', title: '可用日', width: 'date', render: (row) => displayDate(row.available_date) },
+        { key: 'qty', title: '分配吨数', width: 'quantity', render: (row) => `${ton(row.allocated_qty_ton)} 吨` },
+        { key: 'source', title: '来源', width: 'content', render: (row) => sourceLabel(row.source_type) },
       ]} />
     )
   }
@@ -379,12 +379,12 @@ export function CoverageBoardPage({
   function renderRequirementTable(rows: Record<string, unknown>[]) {
     return (
       <DataTable rows={rows} empty="当前周期没有仓库补货基准" columns={[
-        { key: 'warehouse', title: '仓库', render: (row) => String(row.warehouse_name ?? row.warehouse_id ?? '-') },
-        { key: 'customer', title: '客户', render: (row) => String(row.customer_name ?? row.customer_id ?? '-') },
-        { key: 'product', title: 'SKU', render: (row) => String(row.product_name ?? row.product_id ?? '-') },
-        { key: 'period', title: '周期', render: (row) => displayDateRange(row.period_start, row.period_end) },
-        { key: 'required', title: '应补基准', render: (row) => `${ton(row.required_qty_ton)} 吨` },
-        { key: 'shortage', title: '需安排吨数', render: (row) => `${ton(row.shortage_qty_ton)} 吨` },
+        { key: 'warehouse', title: '仓库', width: 'identity', render: (row) => String(row.warehouse_name ?? row.warehouse_id ?? '-') },
+        { key: 'customer', title: '客户', width: 'identity', render: (row) => String(row.customer_name ?? row.customer_id ?? '-') },
+        { key: 'product', title: 'SKU', width: 'identity', render: (row) => String(row.product_name ?? row.product_id ?? '-') },
+        { key: 'period', title: '周期', width: 'date', render: (row) => displayDateRange(row.period_start, row.period_end) },
+        { key: 'required', title: '应补基准', width: 'quantity', render: (row) => `${ton(row.required_qty_ton)} 吨` },
+        { key: 'shortage', title: '需安排吨数', width: 'quantity', render: (row) => `${ton(row.shortage_qty_ton)} 吨` },
       ]} />
     )
   }
@@ -463,17 +463,17 @@ export function CoverageBoardPage({
             <DataTable
               rows={openShortageRows.slice(0, 6) as unknown as Record<string, unknown>[]}
               columns={[
-                { key: 'identity', title: '客户 / SKU', render: (row) => <strong>{String(row.customerName)} / {String(row.productName)}</strong> },
-                { key: 'deadline', title: '到仓截止', render: (row) => `${displayDate(row.demandDate)} 前入仓` },
-                { key: 'warehouse', title: '目标仓', render: (row) => String(row.warehouseName ?? '-') },
-                { key: 'shortage', title: '需安排吨数', render: (row) => `${ton(row.shortageQtyTon)} 吨` },
-                { key: 'owner', title: '负责人', render: (row) => row.owner ? String(row.owner) : <span className="muted">未指派</span> },
-                { key: 'status', title: '处理状态', render: (row) => (
+                { key: 'identity', title: '客户 / SKU', width: 'wide-content', render: (row) => <strong>{String(row.customerName)} / {String(row.productName)}</strong> },
+                { key: 'deadline', title: '到仓截止', width: 'date', render: (row) => `${displayDate(row.demandDate)} 前入仓` },
+                { key: 'warehouse', title: '目标仓', width: 'identity', render: (row) => String(row.warehouseName ?? '-') },
+                { key: 'shortage', title: '需安排吨数', width: 'quantity', render: (row) => `${ton(row.shortageQtyTon)} 吨` },
+                { key: 'owner', title: '负责人', width: 'content', render: (row) => row.owner ? String(row.owner) : <span className="muted">未指派</span> },
+                { key: 'status', title: '处理状态', width: 'status', render: (row) => (
                   <span className={shortageStatusBadgeClass(String(row.status ?? ''))}>
                     {shortageStatusLabel(String(row.status ?? ''))}
                   </span>
                 ) },
-                { key: 'action', title: '动作', render: (row) => (
+                { key: 'action', title: '动作', width: 'actions', render: (row) => (
                   <TextAction onClick={() => onOpenShortage(row as unknown as ShortageWorklistRow)}>
                     看补货队列
                   </TextAction>
@@ -511,13 +511,13 @@ export function CoverageBoardPage({
               rows={periodSummaries as unknown as Record<string, unknown>[]}
               empty="暂无周期摘要"
               columns={[
-                { key: 'period', title: '周期', render: (row) => <strong>{String(row.label)} · {String(row.range)}</strong> },
-                { key: 'status', title: '状态', render: (row) => String(row.status) },
-                { key: 'coverage', title: '覆盖率', render: (row) => `${n(row.coveragePercent).toFixed(1)}%` },
-                { key: 'shortage', title: '待安排', render: (row) => `${ton(row.shortage)} 吨` },
-                { key: 'demand', title: '需求', render: (row) => `${ton(row.required)} 吨` },
-                { key: 'alerts', title: '预警', render: (row) => `${n(row.alerts)} 条` },
-                { key: 'action', title: '动作', render: (row) => (
+                { key: 'period', title: '周期', width: 'wide-content', render: (row) => <strong>{String(row.label)} · {String(row.range)}</strong> },
+                { key: 'status', title: '状态', width: 'status', render: (row) => String(row.status) },
+                { key: 'coverage', title: '覆盖率', width: 'quantity', render: (row) => `${n(row.coveragePercent).toFixed(1)}%` },
+                { key: 'shortage', title: '待安排', width: 'quantity', render: (row) => `${ton(row.shortage)} 吨` },
+                { key: 'demand', title: '需求', width: 'quantity', render: (row) => `${ton(row.required)} 吨` },
+                { key: 'alerts', title: '预警', width: 'quantity', render: (row) => `${n(row.alerts)} 条` },
+                { key: 'action', title: '动作', width: 'actions', render: (row) => (
                   <TextAction onClick={() => void openPeriodDetail('coverage', row as unknown as CoveragePeriod)}>
                     看周期明细
                   </TextAction>

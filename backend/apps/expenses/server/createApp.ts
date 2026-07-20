@@ -1,4 +1,4 @@
-import { createHash, randomUUID, timingSafeEqual } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { createWriteStream } from 'node:fs'
 import { lstat, mkdir, readFile, realpath, rename, rm } from 'node:fs/promises'
 import { basename, isAbsolute, join, relative, resolve } from 'node:path'
@@ -11,6 +11,7 @@ import sharp from 'sharp'
 
 import { isBrowserHtmlNavigationRequest } from '@trada/shared/httpNavigation'
 import { TRADA_INTERNAL_PLATFORM_PATH, tradaAuthRecoveryPath } from '@trada/shared/runtimeTopology'
+import { hasValidInternalPlatformToken, INTERNAL_PLATFORM_TOKEN_HEADER } from '@trada/backend-kit/internalToken'
 
 import { attachActor, requireActor, type AuthOptions, type AuthenticatedRequest } from './auth.js'
 import { HttpError } from './httpError.js'
@@ -38,8 +39,7 @@ const sharedAuditActions = new Set([
   'pdf_export_settings_updated',
 ])
 
-function constantTimeEqual(left: string, right: string) { const a = Buffer.from(left); const b = Buffer.from(right); return a.length === b.length && timingSafeEqual(a, b) }
-function requireInternalToken(request: express.Request, token: string) { if (!token || !constantTimeEqual(request.get('x-trada-internal-token') ?? '', token)) throw new HttpError(401, '内部接口认证失败') }
+function requireInternalToken(request: express.Request, token: string) { if (!hasValidInternalPlatformToken(request.get(INTERNAL_PLATFORM_TOKEN_HEADER), token)) throw new HttpError(401, '内部接口认证失败') }
 function requireRuleAdministrator(request: AuthenticatedRequest) {
   const actor = requireActor(request)
   if (!actor.isPlatformAdmin) throw new HttpError(403, '仅平台管理员可以管理共享规则')

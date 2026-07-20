@@ -1171,18 +1171,7 @@ textarea {
 
 .search-box {
   max-width: 420px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0 9px;
-  border: 1px solid var(--color-border-medium);
-  border-radius: 6px;
-  background: #fffefa;
-}
-
-.search-box input {
-  border: 0;
-  background: transparent;
+  width: 100%;
 }
 
 .archive-table-wrap {

@@ -232,27 +232,27 @@ export function WarehouseInventoryPage({
               return [riskRowClass(item), item.id === selectedPoolId ? 'data-table-row--selected' : undefined].filter(Boolean).join(' ') || undefined
             }}
             columns={[
-              { key: 'risk', title: '状态', render: (row) => {
+              { key: 'risk', title: '状态', width: 'status', render: (row) => {
                 const item = row as unknown as WarehouseInventoryPoolRow
                 return <span className={riskBadgeClass(item.riskLevel)}>{riskLabels[item.riskLevel] ?? '库存'}</span>
               } },
-              { key: 'warehouse', title: '仓库', render: (row) => String((row as unknown as WarehouseInventoryPoolRow).warehouseName) },
-              { key: 'family', title: '产品系列', render: (row) => String((row as unknown as WarehouseInventoryPoolRow).productFamily) },
-              { key: 'stock', title: '系列可用', render: (row) => `${ton((row as unknown as WarehouseInventoryPoolRow).currentAvailableQtyTon)} 吨` },
-              { key: 'inbound', title: '窗口入仓', render: (row) => `${ton((row as unknown as WarehouseInventoryPoolRow).futureInboundQtyTon)} 吨` },
-              { key: 'shortage', title: '当前/未来缺口', render: (row) => {
+              { key: 'warehouse', title: '仓库', width: 'identity', render: (row) => String((row as unknown as WarehouseInventoryPoolRow).warehouseName) },
+              { key: 'family', title: '产品系列', width: 'identity', render: (row) => String((row as unknown as WarehouseInventoryPoolRow).productFamily) },
+              { key: 'stock', title: '系列可用', width: 'quantity', render: (row) => `${ton((row as unknown as WarehouseInventoryPoolRow).currentAvailableQtyTon)} 吨` },
+              { key: 'inbound', title: '窗口入仓', width: 'quantity', render: (row) => `${ton((row as unknown as WarehouseInventoryPoolRow).futureInboundQtyTon)} 吨` },
+              { key: 'shortage', title: '当前/未来缺口', width: 'quantity', render: (row) => {
                 const item = row as unknown as WarehouseInventoryPoolRow
                 return `${ton(item.currentShortageQtyTon)} / ${ton(item.futureShortageQtyTon)} 吨`
               } },
-              { key: 'date', title: '最早缺货', render: (row) => {
+              { key: 'date', title: '最早缺货', width: 'date', render: (row) => {
                 const item = row as unknown as WarehouseInventoryPoolRow
                 return item.nearestShortageDate ? displayDate(item.nearestShortageDate) : '-'
               } },
-              { key: 'coverage', title: '备选覆盖 SKU', render: (row) => {
+              { key: 'coverage', title: '备选覆盖 SKU', width: 'wide-content', render: (row) => {
                 const item = row as unknown as WarehouseInventoryPoolRow
                 return item.acceptedCoverageProductLabels.join(' / ') || '-'
               } },
-              { key: 'customers', title: '客户影响', render: (row) => {
+              { key: 'customers', title: '客户影响', width: 'content', render: (row) => {
                 const item = row as unknown as WarehouseInventoryPoolRow
                 return `${item.affectedCustomerCount} 个受影响 / ${item.demandCustomerCount} 个有需求`
               } },
@@ -274,12 +274,12 @@ export function WarehouseInventoryPage({
               empty="当前产品池暂无客户需求"
               rowClassName={demandCustomerRiskRowClass}
               columns={[
-                { key: 'customer', title: '客户', render: (row) => String(row.customerName ?? '-') },
-                { key: 'required', title: '需求', render: (row) => `${ton(row.requiredQtyTon)} 吨` },
-                { key: 'allocated', title: '已覆盖', render: (row) => `${ton(row.allocatedQtyTon)} 吨` },
-                { key: 'shortage', title: '缺口', render: (row) => `${ton(row.shortageQtyTon)} 吨` },
-                { key: 'date', title: '最近缺口', render: (row) => row.nearestShortageDate ? displayDate(row.nearestShortageDate) : '-' },
-                { key: 'accepted', title: '供应/备选产品', render: (row) => {
+                { key: 'customer', title: '客户', width: 'identity', render: (row) => String(row.customerName ?? '-') },
+                { key: 'required', title: '需求', width: 'quantity', render: (row) => `${ton(row.requiredQtyTon)} 吨` },
+                { key: 'allocated', title: '已覆盖', width: 'quantity', render: (row) => `${ton(row.allocatedQtyTon)} 吨` },
+                { key: 'shortage', title: '缺口', width: 'quantity', render: (row) => `${ton(row.shortageQtyTon)} 吨` },
+                { key: 'date', title: '最近缺口', width: 'date', render: (row) => row.nearestShortageDate ? displayDate(row.nearestShortageDate) : '-' },
+                { key: 'accepted', title: '供应/备选产品', width: 'wide-content', render: (row) => {
                   const ids = new Set((row.acceptedProductIds as string[]) ?? [])
                   return selectedPool.skuRows
                     .filter((sku) => ids.has(sku.productId))
@@ -297,30 +297,31 @@ export function WarehouseInventoryPage({
             empty={loading ? '读取中' : '当前筛选下暂无 SKU 明细'}
             rowClassName={(row) => riskRowClass(row as unknown as WarehouseInventoryRow)}
             columns={[
-              { key: 'risk', title: '状态', render: (row) => {
+              { key: 'risk', title: '状态', width: 'status', render: (row) => {
                 const item = row as unknown as WarehouseInventoryRow
                 return <span className={riskBadgeClass(item.riskLevel)}>{riskLabels[item.riskLevel] ?? '库存'}</span>
               } },
-              { key: 'warehouse', title: '仓库', render: (row) => String((row as unknown as WarehouseInventoryRow).warehouseName) },
-              { key: 'product', title: 'SKU', render: (row) => {
+              { key: 'warehouse', title: '仓库', width: 'identity', render: (row) => String((row as unknown as WarehouseInventoryRow).warehouseName) },
+              { key: 'product', title: 'SKU', width: 'identity', render: (row) => {
                 const item = row as unknown as WarehouseInventoryRow
                 return `${item.productName} / ${item.productFamily}`
               } },
-              { key: 'stock', title: '当前可用', render: (row) => `${ton((row as unknown as WarehouseInventoryRow).currentAvailableQtyTon)} 吨` },
-              { key: 'inbound', title: '窗口入仓', render: (row) => `${ton((row as unknown as WarehouseInventoryRow).futureInboundQtyTon)} 吨` },
-              { key: 'shortage', title: '缺口', render: (row) => {
+              { key: 'stock', title: '当前可用', width: 'quantity', render: (row) => `${ton((row as unknown as WarehouseInventoryRow).currentAvailableQtyTon)} 吨` },
+              { key: 'inbound', title: '窗口入仓', width: 'quantity', render: (row) => `${ton((row as unknown as WarehouseInventoryRow).futureInboundQtyTon)} 吨` },
+              { key: 'shortage', title: '缺口', width: 'quantity', render: (row) => {
                 const item = row as unknown as WarehouseInventoryRow
                 return `${ton(item.currentShortageQtyTon)} / ${ton(item.futureShortageQtyTon)} 吨`
               } },
-              { key: 'date', title: '最近缺口', render: (row) => {
+              { key: 'date', title: '最近缺口', width: 'date', render: (row) => {
                 const item = row as unknown as WarehouseInventoryRow
                 return item.nearestShortageDate ? `${displayDate(item.nearestShortageDate)} ${item.nearestShortageCustomerName ?? ''}` : '-'
               } },
-              { key: 'accepted', title: '供应客户', render: (row) => customerList(row as unknown as WarehouseInventoryRow) },
-              { key: 'demand', title: '客户需求', render: (row) => demandCustomerList(row as unknown as WarehouseInventoryRow) },
+              { key: 'accepted', title: '供应客户', width: 'wide-content', render: (row) => customerList(row as unknown as WarehouseInventoryRow) },
+              { key: 'demand', title: '客户需求', width: 'wide-content', render: (row) => demandCustomerList(row as unknown as WarehouseInventoryRow) },
               {
                 key: 'action',
                 title: '动作',
+                width: 'wide-actions',
                 render: (row: Record<string, unknown>) => {
                   const item = row as unknown as WarehouseInventoryRow
                   return (
@@ -386,17 +387,17 @@ export function WarehouseInventoryPage({
             empty={historyLoading ? '读取中' : '暂无库存历史'}
             rowClassName={historyRowClass}
             columns={[
-              { key: 'kind', title: '类型', render: (row) => historyKindLabel(row as unknown as WarehouseInventoryHistoryPoint) },
-              { key: 'source', title: '来源', render: (row) => String((row as unknown as WarehouseInventoryHistoryPoint).sourceLabel || (row as unknown as WarehouseInventoryHistoryPoint).source) },
-              { key: 'effective', title: '生效日期', render: (row) => displayDate(String((row as unknown as WarehouseInventoryHistoryPoint).effectiveDate)) },
-              { key: 'qty', title: '数量', render: (row) => `${ton((row as unknown as WarehouseInventoryHistoryPoint).qtyTon)} 吨` },
-              { key: 'balance', title: '结余', render: (row) => {
+              { key: 'kind', title: '类型', width: 'status', render: (row) => historyKindLabel(row as unknown as WarehouseInventoryHistoryPoint) },
+              { key: 'source', title: '来源', width: 'identity', render: (row) => String((row as unknown as WarehouseInventoryHistoryPoint).sourceLabel || (row as unknown as WarehouseInventoryHistoryPoint).source) },
+              { key: 'effective', title: '生效日期', width: 'date', render: (row) => displayDate(String((row as unknown as WarehouseInventoryHistoryPoint).effectiveDate)) },
+              { key: 'qty', title: '数量', width: 'quantity', render: (row) => `${ton((row as unknown as WarehouseInventoryHistoryPoint).qtyTon)} 吨` },
+              { key: 'balance', title: '结余', width: 'quantity', render: (row) => {
                 const point = row as unknown as WarehouseInventoryHistoryPoint
                 return point.balanceQtyTon == null ? '-' : `${ton(point.balanceQtyTon)} 吨`
               } },
-              { key: 'shipment', title: '船期', render: (row) => (row as unknown as WarehouseInventoryHistoryPoint).shipmentCode ?? '-' },
-              { key: 'happened', title: '记录时间', render: (row) => compactDateTime(String((row as unknown as WarehouseInventoryHistoryPoint).happenedAt)) },
-              { key: 'reason', title: '原因', render: (row) => (row as unknown as WarehouseInventoryHistoryPoint).reason ?? '-' },
+              { key: 'shipment', title: '船期', width: 'identity', render: (row) => (row as unknown as WarehouseInventoryHistoryPoint).shipmentCode ?? '-' },
+              { key: 'happened', title: '记录时间', width: 'date', render: (row) => compactDateTime(String((row as unknown as WarehouseInventoryHistoryPoint).happenedAt)) },
+              { key: 'reason', title: '原因', width: 'wide-content', render: (row) => (row as unknown as WarehouseInventoryHistoryPoint).reason ?? '-' },
             ]}
           />
         </Stack>

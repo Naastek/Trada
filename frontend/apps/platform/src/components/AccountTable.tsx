@@ -1,6 +1,9 @@
-import type { ModuleKey } from '@trada/shared/moduleAccess'
+import type { CSSProperties } from 'react'
+import { getTradaApp } from '@trada/shared/appManifest'
+import { MODULE_KEYS, type ModuleKey } from '@trada/shared/moduleAccess'
 import { Button } from '@trada/ui/controls'
 import { EmptyState } from '@trada/ui/states'
+import { DataTableColumnGroup, type DataTableColumnSpec } from '@trada/ui/table'
 
 import type { AccountWithGrants, TemporaryPasswordCredential } from '../api'
 
@@ -48,13 +51,22 @@ function formatDate(value: string) {
   return `${year}/${month}/${day}`
 }
 
-const MODULE_LABELS: Record<ModuleKey, string> = {
-  formdesk: 'FormDesk',
-  stoka: 'Stoka',
-  seal: 'Seal',
-  fapiaorule: 'Fapiao',
-  expenses: 'Expenses',
-}
+const MODULE_OPTIONS = MODULE_KEYS.map((key) => ({ key, label: getTradaApp(key).label }))
+
+const ACCOUNT_TABLE_COLUMNS: readonly DataTableColumnSpec[] = [
+  { key: 'display-name', width: 'identity' },
+  { key: 'username', width: 'identity' },
+  { key: 'status', width: 'status' },
+  ...MODULE_OPTIONS.map((module) => ({ key: `${module.key}-grant`, width: 'compact-control' as const })),
+  { key: 'account-type', width: 'content' },
+  { key: 'updated-at', width: 'date' },
+  { key: 'account-settings', width: 'actions' },
+  { key: 'password', width: 'wide-actions' },
+]
+
+const ACCOUNT_TABLE_STYLE = {
+  '--trada-data-table-min-width': '88.5rem',
+} as CSSProperties
 
 function ModuleGrantCell({
   account,
@@ -68,7 +80,7 @@ function ModuleGrantCell({
   onChange: (enabled: boolean) => void
 }) {
   const enabled = isGranted(account, moduleKey)
-  const label = MODULE_LABELS[moduleKey]
+  const label = getTradaApp(moduleKey).label
   const adminExplanationId = `${account.id}-${moduleKey}-grant-explanation`
 
   return (
@@ -106,17 +118,14 @@ export function AccountTable({
 }: AccountTableProps) {
   return (
     <div className="table-wrap table-viewport">
-      <table className="account-table" aria-label="账号">
+      <table className="trada-data-table account-table" aria-label="账号" style={ACCOUNT_TABLE_STYLE}>
+        <DataTableColumnGroup columns={ACCOUNT_TABLE_COLUMNS} />
         <thead>
           <tr>
             <th scope="col">显示名</th>
             <th scope="col">用户名</th>
             <th scope="col">状态</th>
-            <th scope="col">FormDesk</th>
-            <th scope="col">Stoka</th>
-            <th scope="col">Seal</th>
-            <th scope="col">Fapiao</th>
-            <th scope="col">Expenses</th>
+            {MODULE_OPTIONS.map((module) => <th key={module.key} scope="col">{module.label}</th>)}
             <th scope="col">账户类型</th>
             <th scope="col">更新时间</th>
             <th scope="col">账号设置</th>
@@ -151,21 +160,9 @@ export function AccountTable({
                 <td>
                   <span className={`status-pill status-${account.status}`}>{statusLabel(account.status)}</span>
                 </td>
-                <td>
-                  {grantCell('formdesk')}
-                </td>
-                <td>
-                  {grantCell('stoka')}
-                </td>
-                <td>
-                  {grantCell('seal')}
-                </td>
-                <td>
-                  {grantCell('fapiaorule')}
-                </td>
-                <td>
-                  {grantCell('expenses')}
-                </td>
+                {MODULE_OPTIONS.map((module) => (
+                  <td key={module.key}>{grantCell(module.key)}</td>
+                ))}
                 <td>{account.isPlatformAdmin ? '平台管理员' : '普通账号'}</td>
                 <td>{formatDate(account.updatedAt)}</td>
                 <td className="account-settings-cell">

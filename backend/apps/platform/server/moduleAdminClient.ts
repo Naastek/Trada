@@ -1,4 +1,6 @@
 import { DEFAULT_MODULE_HTTP_TIMEOUT_MS, type ModuleKey } from '@trada/shared/moduleAccess'
+import { getTradaApp } from '@trada/shared/appManifest'
+import { INTERNAL_PLATFORM_TOKEN_HEADER } from '@trada/backend-kit/internalToken'
 
 export interface FormDeskCustomerPermissionOption {
   id: string
@@ -329,11 +331,7 @@ function normalizeBaseUrl(value: string | undefined): string | null {
 }
 
 function moduleLabel(moduleKey: ModuleKey) {
-  if (moduleKey === 'formdesk') return 'FormDesk'
-  if (moduleKey === 'stoka') return 'Stoka'
-  if (moduleKey === 'seal') return 'Seal'
-  if (moduleKey === 'fapiaorule') return 'Fapiao'
-  return 'Expenses'
+  return getTradaApp(moduleKey).label
 }
 
 function sanitizedBaseUrl(value: string | null): SanitizedModuleBaseUrl | null {
@@ -615,7 +613,7 @@ async function requestJsonWithTimeout<T>(
       ...options,
       headers: {
         ...(options.body ? { 'content-type': 'application/json' } : {}),
-        'x-trada-internal-token': internalToken,
+        [INTERNAL_PLATFORM_TOKEN_HEADER]: internalToken,
         ...options.headers,
       },
       signal: options.signal ?? AbortSignal.timeout(timeoutMs),
@@ -709,7 +707,7 @@ export function createModuleConnectionDiagnostics({
 
     try {
       const response = await fetch(`${baseUrl}/health`, {
-        headers: { 'x-trada-internal-token': normalizedInternalToken },
+        headers: { [INTERNAL_PLATFORM_TOKEN_HEADER]: normalizedInternalToken },
         signal: AbortSignal.timeout(timeoutMs),
       })
 

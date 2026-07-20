@@ -212,11 +212,13 @@ Stoka 标准业务表格统一使用 `frontend/apps/stoka/src/components/TableSy
 - 表头筛选菜单必须渲染为顶层浮层，不被面板、表格容器或横向滚动区域裁切。
 - 批量选择、已选数量和批量删除等表格级动作使用 `DataTable` 的批量控制区，放在表格控制条内；页面不要再自建 `bulk-select`、`bulk-actions` 或单独的表格批量 toolbar。
 - 每个可排序数据列都应提供 `sortField`，排序状态由页面业务逻辑持有，表格系统只负责统一呈现和交互；多条件排序使用同一排序栈，并在表格控制摘要中用可拖动排序芯片调整优先级。
+- Stoka 的运营列表必须逐列声明 `width`，使用共享的纯几何语义：`identity`、`status`、`compact-control`、`date`、`quantity`、`actions`、`wide-actions`、`content`、`wide-content`。这是列空间契约，不承载排序、筛选、状态色、权限或业务渲染；这些行为继续留在 Stoka `TableSystem` 和页面中。不要按列顺序写 `nth-child` 宽度，也不要把 `MatrixTable`、文档预览或二维业务矩阵塞进该契约。
+- PassAuth 的账号/授权/密码矩阵是经登记的例外：它复用 `@trada/ui/table` 的 `DataTableColumnGroup` 仅获得列宽几何，不迁移到 Stoka `DataTable`，更不能把账号授权或密码行为抽进共享表格。新增账号矩阵字段时仍须逐列选择上述语义宽度。
 - 全盘透视矩阵、覆盖率周期矩阵这类非标准二维业务矩阵使用 `MatrixTable` 承载专用 `thead`/`tbody`，不要在页面内手写原生表格外壳；控件密度、圆角、横向滚动和状态色继续遵循本文规范。
 
 ### 共享组件库 `@trada/ui`
 
-平台 UI 基元统一收口到 `@trada/ui`，**PassAuth、FormDesk、Stoka、Seal、Fapiao 五个应用都必须共用同一份实现**，未来新软件也从这里取用，不在各应用内重复造同名组件或同名 CSS。（历史上仅 FormDesk 和 Stoka 较完整采用，PassAuth/Seal 存在大量手写壳层、页头、弹窗、状态、权限 UI，属待收敛的技术债，见 [UI_AUDIT_REPORT.md](UI_AUDIT_REPORT.md) 与 [UI_UNIFICATION_STRATEGY.md](UI_UNIFICATION_STRATEGY.md)。）
+平台 UI 基元统一收口到 `@trada/ui`，**PassAuth、FormDesk、Stoka、Seal、Fapiao、Expenses 六个应用都必须共用同一份实现**，未来新软件也从这里取用，不在各应用内重复造同名组件或同名 CSS。（历史上仅 FormDesk 和 Stoka 较完整采用，PassAuth/Seal 存在大量手写壳层、页头、弹窗、状态、权限 UI，属待收敛的技术债，见 [UI_AUDIT_REPORT.md](UI_AUDIT_REPORT.md) 与 [UI_UNIFICATION_STRATEGY.md](UI_UNIFICATION_STRATEGY.md)。）
 
 边界：
 
@@ -236,13 +238,13 @@ Stoka 标准业务表格统一使用 `frontend/apps/stoka/src/components/TableSy
 
 ### 页头单一来源与显示规则（硬规则）
 
-页头标题/描述（左上角标题 + 描述）**只有一个 source of truth：`@trada/ui/surfaces` 的 `Page`**。五个应用一律消费它，禁止在应用内手写 `className="workspace-header"` + `<h1>` 的页头，也禁止用本地组件覆盖（shadow）共享 `Page`。
+页头标题/描述（左上角标题 + 描述）**只有一个 source of truth：`@trada/ui/surfaces` 的 `Page`**。六个应用一律消费它，禁止在应用内手写 `className="workspace-header"` + `<h1>` 的页头，也禁止用本地组件覆盖（shadow）共享 `Page`。
 
 - 默认显示规则：内部运营工具紧凑优先，**页面没有可见 H1**；`Page` 的 `title` 渲染为 `sr-only`（保留可访问性），不展示描述。左侧侧栏已经标识当前页面，可见页头标题会重复。
 - 业务例外必须显式声明：只有侧栏没有命名的下钻页/详情页，才允许用 `showTitle` 展示可见标题；该例外必须在 [UI_UNIFICATION_STRATEGY.md](UI_UNIFICATION_STRATEGY.md) 的「例外登记」登记，不得各写各的 JSX。
 - `description` 只能跟随 `showTitle` 使用；不允许传入无可见标题的描述。默认紧凑页不展示描述，也不保留隐藏描述。
 - 为什么有这条规则：历史上「Stoka 移除页头标题/描述」的改动落在 Stoka 私有的 `Page` 覆盖里，而 FormDesk/Seal/PassAuth 各自硬编码页头，结构上无法同步，导致只有 Stoka 生效（根因见 [STOKA_HEADER_DESCRIPTION_RCA.md](STOKA_HEADER_DESCRIPTION_RCA.md)）。
-- 防回归：跨应用页头一致性测试 + 护栏测试（禁止 `frontend/apps/*/src` 新增内联页头 class）。涉及页头/AppShell/侧栏/Modal/状态/权限的统一 UI 改动，必须检查全部 5 个应用（见 [PR_REVIEW_CHECKLIST.md](../checklists/PR_REVIEW_CHECKLIST.md)）。
+- 防回归：跨应用页头一致性测试 + 护栏测试（禁止 `frontend/apps/*/src` 新增内联页头 class）。涉及页头/AppShell/侧栏/Modal/状态/权限的统一 UI 改动，必须检查全部 6 个应用（见 [PR_REVIEW_CHECKLIST.md](../checklists/PR_REVIEW_CHECKLIST.md)）。
 
 ### 内容 spacing、卡片标题与分组标题（硬规则）
 

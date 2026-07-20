@@ -19,6 +19,26 @@ test('Stoka production web build uses the canonical lowercase API prefix', () =>
   assert.doesNotMatch(compose, /\/Trada\/stoka\/api/)
 })
 
+test('Stoka production image includes every local backend-kit workspace dependency', () => {
+  assert.match(dockerfile, /apt-get install -y --no-install-recommends python3/)
+  assert.match(dockerfile, /^COPY tooling\/config-presets \.\/tooling\/config-presets$/m)
+
+  for (const packageName of ['contracts', 'shared', 'backend-kit']) {
+    assert.match(
+      dockerfile,
+      new RegExp(`^COPY packages/${packageName}/package\\.json \\./packages/${packageName}/package\\.json$`, 'm'),
+    )
+    assert.match(
+      dockerfile,
+      new RegExp(`^COPY packages/${packageName} \\./packages/${packageName}$`, 'm'),
+    )
+    assert.match(
+      dockerfile,
+      new RegExp(`^COPY --from=build /app/packages/${packageName}/dist \\./packages/${packageName}/dist$`, 'm'),
+    )
+  }
+})
+
 test('Stoka application container exposes a bounded API healthcheck', () => {
   const appService = compose.match(/^  app:\n([\s\S]*?)(?=^  [a-z][\w-]*:|^volumes:)/m)?.[0] ?? ''
 

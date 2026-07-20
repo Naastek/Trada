@@ -611,6 +611,48 @@ describe('App', () => {
     expect(within(mobileNavigation).getByRole('link', { name: 'PassAuth 账号' })).toHaveAttribute('href', '/trada/passauth/')
   })
 
+  it('starts the PassAuth-first logout policy from the real mobile menu and disables it while pending', async () => {
+    const fetchMock = vi.mocked(fetch)
+    const baseImplementation = fetchMock.getMockImplementation()!
+    const logoutOrder: string[] = []
+    let resolvePassAuthLogout!: (response: Response) => void
+    const pendingPassAuthLogout = new Promise<Response>((resolve) => {
+      resolvePassAuthLogout = resolve
+    })
+
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input)
+      if (url === '/trada/passauth/api/auth/logout' && init?.method === 'POST') {
+        logoutOrder.push('passauth')
+        return pendingPassAuthLogout
+      }
+      if (url === '/trada/formdesk/api/auth/logout' && init?.method === 'POST') {
+        logoutOrder.push('formdesk')
+        return new Response(null, { status: 204 })
+      }
+      return baseImplementation(input, init)
+    })
+
+    render(<App />)
+    expect(await screen.findByRole('heading', { name: '制单台' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '打开手机菜单' }))
+
+    const mobileNavigation = screen.getByRole('navigation', { name: '手机导航' })
+    const mobileLogout = within(mobileNavigation).getByRole('button', { name: '退出登录' })
+    expect(mobileLogout).toBeEnabled()
+
+    fireEvent.click(mobileLogout)
+    await waitFor(() => expect(logoutOrder).toEqual(['passauth']))
+    expect(mobileLogout).toBeDisabled()
+    fireEvent.click(mobileLogout)
+    expect(logoutOrder).toEqual(['passauth'])
+
+    resolvePassAuthLogout(new Response(JSON.stringify({ message: 'PassAuth 暂时不可用' }), { status: 503 }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('FormDesk 工作区仍保留')
+    expect(logoutOrder).toEqual(['passauth'])
+    expect(mobileLogout).toBeEnabled()
+  })
+
   it('shows the session expired dialog with a relogin link when a request returns 401', async () => {
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })

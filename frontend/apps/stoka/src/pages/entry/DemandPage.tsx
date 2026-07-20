@@ -606,15 +606,15 @@ export function DemandPage({
           return plan.lifecycleStatus === 'expired' ? 'data-row--muted' : undefined
         }}
         columns={[
-          { key: 'period', title: '周期', render: (row) => displayDateRange(String(row.planStartDate), String(row.planEndDate)) },
-          { key: 'product', title: '需求首选 SKU', render: (row) => productName(data, String(row.productId)) },
-          { key: 'qty', title: '计划吨数', render: (row) => ton(row.totalQtyTon) },
-          { key: 'boxes', title: '箱数', render: (row) => Number(row.totalBoxQty ?? 0).toLocaleString('zh-CN') },
-          { key: 'buffer', title: '放大比例/放大后', render: (row) => `${ton(row.totalBufferedQtyTon)} 吨 (+${ton(row.totalBufferExtraQtyTon)})` },
-          { key: 'split', title: '大仓明细', render: (row) => splitSummary(row as unknown as CustomerPlanRow) },
-          { key: 'lifecycle', title: '状态', render: (row) => lifecycleCell(row as unknown as CustomerPlanRow) },
-          { key: 'takeover', title: '订单接管', render: (row) => takeoverCell(row as unknown as CustomerPlanRow) },
-          { key: 'action', title: '操作', render: (row) => {
+          { key: 'period', title: '周期', width: 'date', render: (row) => displayDateRange(String(row.planStartDate), String(row.planEndDate)) },
+          { key: 'product', title: '需求首选 SKU', width: 'identity', render: (row) => productName(data, String(row.productId)) },
+          { key: 'qty', title: '计划吨数', width: 'quantity', render: (row) => ton(row.totalQtyTon) },
+          { key: 'boxes', title: '箱数', width: 'quantity', render: (row) => Number(row.totalBoxQty ?? 0).toLocaleString('zh-CN') },
+          { key: 'buffer', title: '放大比例/放大后', width: 'wide-content', render: (row) => `${ton(row.totalBufferedQtyTon)} 吨 (+${ton(row.totalBufferExtraQtyTon)})` },
+          { key: 'split', title: '大仓明细', width: 'wide-content', render: (row) => splitSummary(row as unknown as CustomerPlanRow) },
+          { key: 'lifecycle', title: '状态', width: 'status', render: (row) => lifecycleCell(row as unknown as CustomerPlanRow) },
+          { key: 'takeover', title: '订单接管', width: 'status', render: (row) => takeoverCell(row as unknown as CustomerPlanRow) },
+          { key: 'action', title: '操作', width: 'wide-actions', render: (row) => {
             const plan = row as unknown as CustomerPlanRow
             return (
               <RowActions>
@@ -665,8 +665,8 @@ export function DemandPage({
               rows={templateOptions as unknown as Record<string, unknown>[]}
               empty="当前客户暂无分摊模板"
               columns={[
-                { key: 'name', title: '模板名称', render: (row) => String(row.templateName ?? '') },
-                { key: 'lines', title: '大仓比例', render: (row) => (
+                { key: 'name', title: '模板名称', width: 'identity', render: (row) => String(row.templateName ?? '') },
+                { key: 'lines', title: '大仓比例', width: 'wide-content', render: (row) => (
                   <ChipList>
                     {(row as unknown as CustomerPlanSplitTemplateRow).lines.map((line) => (
                       <Chip key={line.id}>
@@ -675,7 +675,7 @@ export function DemandPage({
                     ))}
                   </ChipList>
                 ) },
-                { key: 'action', title: '操作', render: (row) => (
+                { key: 'action', title: '操作', width: 'actions', render: (row) => (
                   <TextAction danger icon={<Trash2 size={13} />} onClick={() => void deleteTemplate(row as unknown as CustomerPlanSplitTemplateRow)}>
                     删除
                   </TextAction>
@@ -773,8 +773,8 @@ export function DemandPage({
                 <DataTable
                   rows={splits as unknown as Record<string, unknown>[]}
                   columns={[
-                    { key: 'warehouse', title: '港口大仓', render: (row) => warehouseName(data, String(row.warehouseId)) },
-                    { key: 'qty', title: '拆分吨数', render: (row) => (
+                    { key: 'warehouse', title: '港口大仓', width: 'identity', render: (row) => warehouseName(data, String(row.warehouseId)) },
+                    { key: 'qty', title: '拆分吨数', width: 'quantity', render: (row) => (
                       <input
                         className="table-input table-input--number"
                         aria-label={`${warehouseName(data, String(row.warehouseId))}拆分吨数`}
@@ -791,7 +791,7 @@ export function DemandPage({
                         }}
                       />
                     ) },
-                    { key: 'box', title: '箱数', render: (row) => (
+                    { key: 'box', title: '箱数', width: 'quantity', render: (row) => (
                       <input
                         className="table-input table-input--number"
                         aria-label={`${warehouseName(data, String(row.warehouseId))}拆分箱数`}
@@ -858,8 +858,8 @@ export function DemandPage({
                   <DataTable
                     rows={editingPlan.splits as unknown as Record<string, unknown>[]}
                     columns={[
-                      { key: 'warehouse', title: '港口大仓', render: (row) => warehouseName(data, String(row.warehouseId)) },
-                      { key: 'qty', title: '拆分吨数', render: (row) => {
+                      { key: 'warehouse', title: '港口大仓', width: 'identity', render: (row) => warehouseName(data, String(row.warehouseId)) },
+                      { key: 'qty', title: '拆分吨数', width: 'quantity', render: (row) => {
                         const warehouseId = String(row.warehouseId)
                         const label = warehouseName(data, warehouseId)
                         return (
@@ -875,7 +875,7 @@ export function DemandPage({
                           />
                         )
                       } },
-                      { key: 'box', title: '箱数', render: (row) => {
+                      { key: 'box', title: '箱数', width: 'quantity', render: (row) => {
                         const warehouseId = String(row.warehouseId)
                         const label = warehouseName(data, warehouseId)
                         return (
@@ -903,11 +903,11 @@ export function DemandPage({
             rows={(detailPlan?.splits ?? []) as unknown as Record<string, unknown>[]}
             empty="当前计划暂无大仓拆分"
             columns={[
-              { key: 'warehouse', title: '港口大仓', render: (row) => warehouseName(data, String(row.warehouseId)) },
-              { key: 'splitQty', title: '拆分吨数', render: (row) => ton(row.splitQtyTon) },
-              { key: 'splitBox', title: '拆分箱数', render: (row) => Number(row.splitBoxQty ?? 0).toLocaleString('zh-CN') },
-              { key: 'bufferedQty', title: '放大后吨数', render: (row) => ton(row.bufferedQtyTon) },
-              { key: 'bufferExtra', title: '额外放大量', render: (row) => `+${ton(row.bufferExtraQtyTon)}` },
+              { key: 'warehouse', title: '港口大仓', width: 'identity', render: (row) => warehouseName(data, String(row.warehouseId)) },
+              { key: 'splitQty', title: '拆分吨数', width: 'quantity', render: (row) => ton(row.splitQtyTon) },
+              { key: 'splitBox', title: '拆分箱数', width: 'quantity', render: (row) => Number(row.splitBoxQty ?? 0).toLocaleString('zh-CN') },
+              { key: 'bufferedQty', title: '放大后吨数', width: 'quantity', render: (row) => ton(row.bufferedQtyTon) },
+              { key: 'bufferExtra', title: '额外放大量', width: 'quantity', render: (row) => `+${ton(row.bufferExtraQtyTon)}` },
             ]}
           />
         </Modal>
@@ -948,11 +948,11 @@ export function DemandPage({
                 rows={forecastWarnings as unknown as Record<string, unknown>[]}
                 empty="暂无预警"
                 columns={[
-                  { key: 'date', title: '缺口日期', render: (row) => String(row.shortageDate ?? '-') },
-                  { key: 'warehouse', title: '仓库', render: (row) => String(row.warehouseName ?? row.warehouseId ?? '-') },
-                  { key: 'product', title: '产品', render: (row) => String(row.productName ?? row.productId ?? '-') },
-                  { key: 'qty', title: '缺口吨数', render: (row) => ton(row.shortageQtyTon) },
-                  { key: 'action', title: '生产/船期安排建议', render: (row) => String(row.suggestedAction ?? '-') },
+                  { key: 'date', title: '缺口日期', width: 'date', render: (row) => String(row.shortageDate ?? '-') },
+                  { key: 'warehouse', title: '仓库', width: 'identity', render: (row) => String(row.warehouseName ?? row.warehouseId ?? '-') },
+                  { key: 'product', title: '产品', width: 'identity', render: (row) => String(row.productName ?? row.productId ?? '-') },
+                  { key: 'qty', title: '缺口吨数', width: 'quantity', render: (row) => ton(row.shortageQtyTon) },
+                  { key: 'action', title: '生产/船期安排建议', width: 'wide-content', render: (row) => String(row.suggestedAction ?? '-') },
                 ]}
               />
             </Stack>

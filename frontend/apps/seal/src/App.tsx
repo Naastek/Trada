@@ -24,24 +24,24 @@ import {
   Plus,
   RotateCw,
   Save,
-  Search,
   Stamp,
   Trash2,
   Upload,
 } from 'lucide-react'
 import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
+import { readAllowedSearchParam, replaceSearchParams } from '@trada/shared/navigationState'
 import {
   AccessDeniedScreen as SharedAccessDeniedScreen,
   PassAuthRedirectScreen as SharedPassAuthRedirectScreen,
   SessionExpiredDialog,
 } from '@trada/ui/authScreens'
 import { Button, ButtonLink, IconButton, TextAction, TextActionLink } from '@trada/ui/controls'
-import { FileInput } from '@trada/ui/form'
+import { CheckboxField, FileInput, SearchField } from '@trada/ui/form'
 import { Modal, ModalActions, Page, Panel, useConfirmDialog } from '@trada/ui/surfaces'
 import { EmptyState, LoadingState } from '@trada/ui/states'
 import { ErrorState } from '@trada/ui/states'
-import { AppShell } from '@trada/ui/shell'
+import { AppShell, MobileMenuLogoutAction } from '@trada/ui/shell'
 import { useIdleSessionGuard } from '@trada/ui/sessionGuard'
 
 import {
@@ -518,14 +518,11 @@ function viewLabel(view: ViewKey) {
 }
 
 function initialView(): ViewKey {
-  const requested = new URLSearchParams(window.location.search).get('view')
-  return SEAL_NAV_ITEMS.some((item) => item.view === requested) ? requested as ViewKey : 'workbench'
+  return readAllowedSearchParam('view', SEAL_NAV_ITEMS.map((item) => item.view)) ?? 'workbench'
 }
 
 function writeViewToUrl(view: ViewKey) {
-  const searchParams = new URLSearchParams(window.location.search)
-  searchParams.set('view', view)
-  window.history.replaceState(null, '', `${window.location.pathname}?${searchParams.toString()}${window.location.hash}`)
+  replaceSearchParams({ view })
 }
 
 export default function App() {
@@ -1046,6 +1043,7 @@ export default function App() {
 
   function applyLeaveIntent(intent: LeaveIntent) {
     if (intent.type === 'logout') {
+      setMobileMenuOpen(false)
       void logoutToLoginImmediately()
       return
     }
@@ -2145,18 +2143,10 @@ export default function App() {
                 <strong>{option.description}</strong>
               </a>
             ))}
-            <button
-              className="mobile-menu__item mobile-menu__item--logout"
+            <MobileMenuLogoutAction
               disabled={loggingOut}
-              onClick={() => {
-                setMobileMenuOpen(false)
-                logoutToLogin()
-              }}
-              type="button"
-            >
-              <LogOut aria-hidden="true" size={16} />
-              <span>退出登录</span>
-            </button>
+              onLogout={logoutToLogin}
+            />
           </>
         ),
       }}
@@ -2436,10 +2426,13 @@ export default function App() {
           <section className="archive-view" aria-label={feishuOnly ? '收件箱' : '草稿箱'}>
             <Panel title={feishuOnly ? '待办用印任务' : '草稿列表'}>
               <div className="archive-toolbar archive-toolbar--split">
-                <label className="search-box">
-                  <Search size={15} />
-                  <input placeholder={feishuOnly ? '搜索待办标题、事由、操作人、文件名' : '搜索草稿标题、事由、操作人、文件名'} value={query} onChange={(event) => setQuery(event.target.value)} />
-                </label>
+                <SearchField
+                  ariaLabel={feishuOnly ? '搜索待办标题、事由、操作人、文件名' : '搜索草稿标题、事由、操作人、文件名'}
+                  className="search-box"
+                  placeholder={feishuOnly ? '搜索待办标题、事由、操作人、文件名' : '搜索草稿标题、事由、操作人、文件名'}
+                  value={query}
+                  onValueChange={setQuery}
+                />
                 <span className="muted">{feishuOnly ? '只显示飞书审批通过后推送给当前用户的待办任务；可开始用印或彻底删除不再需要的待办。' : '只有点击保存并离开的用印单会保留在草稿箱；删除草稿会彻底删除记录和文件。'}</span>
               </div>
               <div className="archive-table-wrap table-viewport">
@@ -2491,10 +2484,13 @@ export default function App() {
           <section className="archive-view" aria-label="操作日志">
             <Panel title="历史用印文件">
               <div className="archive-toolbar">
-                <label className="search-box">
-                  <Search size={15} />
-                  <input placeholder="搜索用印事由、操作人、文件名" value={query} onChange={(event) => setQuery(event.target.value)} />
-                </label>
+                <SearchField
+                  ariaLabel="搜索用印事由、操作人、文件名"
+                  className="search-box"
+                  placeholder="搜索用印事由、操作人、文件名"
+                  value={query}
+                  onValueChange={setQuery}
+                />
               </div>
               <div className="archive-table-wrap table-viewport">
                 <table className="archive-table">
@@ -2628,7 +2624,12 @@ export default function App() {
                     <label>Tenant Key（可选）<input value={feishuConnectionForm.tenantKey} onChange={(event) => setFeishuConnectionForm((current) => ({ ...current, tenantKey: event.target.value }))} /></label>
                     <label>审批定义 Code<input value={feishuConnectionForm.approvalCode} onChange={(event) => setFeishuConnectionForm((current) => ({ ...current, approvalCode: event.target.value }))} /></label>
                     <label>OAuth 回调地址<input placeholder="https://.../oauth/callback" value={feishuConnectionForm.oauthRedirectUrl} onChange={(event) => setFeishuConnectionForm((current) => ({ ...current, oauthRedirectUrl: event.target.value }))} /></label>
-                    <label className="feishu-enabled-field"><input checked={feishuConnectionForm.enabled} type="checkbox" onChange={(event) => setFeishuConnectionForm((current) => ({ ...current, enabled: event.target.checked }))} />启用该连接</label>
+                    <CheckboxField
+                      checked={feishuConnectionForm.enabled}
+                      className="feishu-enabled-field"
+                      label="启用该连接"
+                      onCheckedChange={(enabled) => setFeishuConnectionForm((current) => ({ ...current, enabled }))}
+                    />
                   </div>
                   {feishuConnectionForm.id.trim() ? (
                     <p className="muted">飞书事件回调地址：{window.location.origin}/trada/seal/api/integrations/feishu/{encodeURIComponent(feishuConnectionForm.id.trim())}/events</p>

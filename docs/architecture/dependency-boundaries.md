@@ -10,9 +10,18 @@ frontend/apps/*
   -> app-local shared/contracts
 
 backend/apps/*
+  -> packages/backend-kit proven backend transport invariants
   -> packages/shared pure utilities
   -> packages/contracts, if present
   -> app-local shared/contracts
+
+packages/backend-kit
+  -> packages/shared pure utilities
+  -> packages/contracts wire DTOs
+  -> backend runtime libraries required by a proven transport invariant
+  -> no frontend/apps/* or backend/apps/* source/package dependency
+  -> no React, @trada/ui, Vite, CSS, or other frontend runtime dependency
+  -> no App-owned permissions, data, workflow, credentials, or Feishu implementation
 
 frontend/packages/ui
   -> no frontend/apps/* or backend/apps/*
@@ -100,6 +109,17 @@ packages/contracts
 - repository, service, or server modules
 - CSS
 
+### packages/backend-kit forbidden
+
+`packages/backend-kit/**` must not import or declare a runtime/development dependency on:
+
+- `frontend/apps/*` or `backend/apps/*` source
+- any frontend or backend App package registered in `packages/shared/src/app-manifest.json`
+- React, React DOM, `@trada/ui`, Vite, CSS, and other frontend runtime imports or package dependencies
+- App-owned permissions, profiles, workflows, database clients, credentials, Feishu connections, tokens, mappings, approval states, or event handling
+
+`@trada/contracts` and `@trada/shared` remain allowed because they expose wire DTOs and business-neutral invariants. Admission to `backend-kit` still requires two long-lived adapters and a shared invariant; passing this dependency gate alone does not justify promotion.
+
 ## 3. Recommended Enforcement
 
 Use staged enforcement:
@@ -111,27 +131,28 @@ Use staged enforcement:
 
 Current script behavior:
 
-- Scans split source roots under `frontend/apps/*`, `backend/apps/*`, `frontend/packages/ui/src`, `packages/contracts/src`, and `packages/shared/src`.
-- Scans split package manifests for forbidden frontend/backend runtime dependencies.
+- Dynamically discovers registered frontend/backend App source roots from `packages/shared/src/app-manifest.json`, then scans `frontend/packages/ui/src`, `packages/contracts/src`, `packages/shared/src`, and `packages/backend-kit/src` under explicit roles.
+- Rejects missing manifest workspaces, unregistered App directories, and same-layer imports from one App into another App.
+- Scans split package manifests for forbidden frontend/backend runtime dependencies. The backend-shared role additionally scans `devDependencies` and rejects every manifest-registered App package plus frontend runtimes such as React, `@trada/ui`, and Vite, while allowing its current `@trada/contracts`, `@trada/shared`, Node/Express transport, test, and type-tool dependencies.
 - Ignores generated/private/local directories including `node_modules`, `dist`, `dist-server`, generated coverage roots, `output`, `outputs`, `.private`, `.codex-local`, `.playwright-cli`, `data`, `backups`, and `uploads`.
 - Prints only file paths, rule names, import specifiers, and dependency names.
 - Exits non-zero through the root script because `npm run check:boundaries` invokes the guard with `--strict`.
 
 ## 4. Current Violations
 
-`npm run check:boundaries` was run after the physical split and reported:
+`npm run check:boundaries` reports the current dynamic scan counts on every run. Fixed historical counts are intentionally not recorded because registered source roots and package manifests come from the App manifest.
 
 ```txt
 Dependency boundary check: ok
-Scanned source files: 202
-Scanned package manifests: 9
+Scanned source files: <current manifest-derived count>
+Scanned package manifests: <current manifest-derived count>
 ```
 
 No source-import or package-manifest boundary violations were found by the strict script.
 
 Known limitations:
 
-- The script checks imports, not route complexity or raw `fetch` usage.
+- The script checks imports, ownership and manifests, not route complexity or raw `fetch` usage.
 - The script does not parse TypeScript ASTs; it intentionally uses conservative import-specifier matching.
 - The script is a conservative scanner rather than a full TypeScript module resolver.
 

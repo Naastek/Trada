@@ -1,9 +1,8 @@
-import type { Response } from 'express'
-import multer from 'multer'
 import { badRequest } from '../../shared/errors.js'
 import { createMutationAwareRouter } from '../../shared/mutationHandlerCompletion.js'
 import { assertCanAccessCustomer, getCustomerScope, requireAuth, requirePermission } from '../auth/permissions.js'
 import { withAutomaticCalculation } from '../calculation/autoCalculation.js'
+import { createXlsxUpload, requireUploadedXlsx, sendXlsx } from '../shared/xlsxImportTransport.js'
 import type { Queryable } from '../../shared/types.js'
 import {
   createCustomerOrder,
@@ -18,13 +17,6 @@ import {
   createActualPickupTemplateWorkbook,
   previewActualPickupImport,
 } from './actualPickupXlsxService.js'
-
-function sendXlsx(response: Response, buffer: Buffer, filename: string) {
-  response.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
-  response.setHeader('Content-Disposition', `attachment; filename="${filename}"`)
-  response.setHeader('Content-Length', String(buffer.length))
-  response.end(buffer)
-}
 
 function queryCustomerId(value: unknown) {
   const customerId = String(value ?? '').trim()
@@ -64,7 +56,7 @@ async function assertCurrentOrderCustomerScope(
 
 export function createActualPickupRoutes() {
   const router = createMutationAwareRouter()
-  const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } })
+  const upload = createXlsxUpload()
   const readOrders = requirePermission('entry.outbound_registration.read')
   const writeOrders = [requireAuth, requirePermission('entry.outbound_registration.write')]
 
@@ -98,13 +90,11 @@ export function createActualPickupRoutes() {
 
   router.post('/customer-orders/import/preview', ...writeOrders, upload.single('file'), async (request, response, next) => {
     try {
-      if (!request.file?.buffer) {
-        response.status(400).json({ message: '请上传已填写客户订单数据文件' })
-        return
-      }
+      const file = requireUploadedXlsx(request, response, '请上传已填写客户订单数据文件')
+      if (!file) return
       const customerId = queryCustomerId(request.query.customerId)
       await assertCanAccessCustomer(request.pool, request.currentUser, customerId)
-      response.json(await previewActualPickupImport(request.pool, customerId, request.file.buffer))
+      response.json(await previewActualPickupImport(request.pool, customerId, file))
     } catch (error) {
       next(error)
     }
@@ -112,10 +102,8 @@ export function createActualPickupRoutes() {
 
   router.post('/customer-orders/import/confirm', ...writeOrders, upload.single('file'), async (request, response, next) => {
     try {
-      if (!request.file?.buffer) {
-        response.status(400).json({ message: '请上传已填写客户订单数据文件' })
-        return
-      }
+      const file = requireUploadedXlsx(request, response, '请上传已填写客户订单数据文件')
+      if (!file) return
       const customerId = queryCustomerId(request.query.customerId)
       response.json(await withAutomaticCalculation(
         request,
@@ -125,7 +113,7 @@ export function createActualPickupRoutes() {
             client,
             request.currentUser?.id,
             customerId,
-            request.file!.buffer,
+            file,
           )
         },
       ))

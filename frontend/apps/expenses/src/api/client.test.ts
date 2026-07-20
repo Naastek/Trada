@@ -74,6 +74,19 @@ describe('Expenses API client', () => {
     expect(fetchMock).toHaveBeenNthCalledWith(7, '/trada/expenses/api/batches/batch-1', expect.objectContaining({ method: 'DELETE' }))
   })
 
+  it('keeps multipart upload boundaries browser-managed and accepts no-content responses', async () => {
+    const fetchMock = vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>()
+    fetchMock.mockResolvedValue(new Response(null, { status: 204 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const { testRules } = await import('./client')
+
+    await expect(testRules(new File(['invoice'], 'invoice.pdf', { type: 'application/pdf' }))).resolves.toBeUndefined()
+
+    const init = fetchMock.mock.calls[0]?.[1] as RequestInit
+    expect(init.body).toBeInstanceOf(FormData)
+    expect(new Headers(init.headers).get('content-type')).toBeNull()
+  })
+
   it('loads and saves the system PDF export setting through its dedicated endpoint', async () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({ can_manage: true, config: {} }), { status: 200 }))
     vi.stubGlobal('fetch', fetchMock)

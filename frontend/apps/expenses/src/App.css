@@ -414,8 +414,8 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
 .workbench-recognition-warning { background: #fff4dd; color: #8a5b12; }
 .workbench-recognition-ok { background: var(--color-brand-soft); color: var(--color-brand); }
 .workbench-detail__form, .rule-inspector__form { display: grid; gap: 10px; }
-.workbench-detail__form label, .rule-inspector__form > label { display: grid; gap: 4px; color: var(--color-text-secondary); font-size: 11px; }
-.workbench-detail__form input, .workbench-detail__form select, .workbench-detail__form textarea, .rule-inspector input, .rule-inspector select, .rule-inspector textarea { width: 100%; min-height: 34px; padding: 7px 8px; border: 1px solid var(--color-border-medium); border-radius: 6px; background: var(--color-surface); color: var(--color-text); font-size: 12px; }
+.workbench-detail__form label, .rule-inspector__form > label:not(.checkbox-field) { display: grid; gap: 4px; color: var(--color-text-secondary); font-size: 11px; }
+.workbench-detail__form input, .workbench-detail__form select, .workbench-detail__form textarea, .rule-inspector input:not([type="checkbox"]), .rule-inspector select, .rule-inspector textarea { width: 100%; min-height: 34px; padding: 7px 8px; border: 1px solid var(--color-border-medium); border-radius: 6px; background: var(--color-surface); color: var(--color-text); font-size: 12px; }
 .workbench-detail__form textarea, .rule-inspector textarea { resize: vertical; }
 .workbench-detail__form small, .rule-inspector__form small { color: var(--color-text-muted); font-size: 10px; }
 .workbench-detail__actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--color-divider); }
@@ -457,9 +457,8 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
 .rule-item-create span { font-size: 12px; font-weight: 750; }
 .rule-item-create small { color: var(--color-text-muted); font-size: 10px; }
 .rule-inspector > header { margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px solid var(--color-divider); }
-.rule-toggle { grid-template-columns: auto 1fr !important; align-items: start; padding: 9px; border: 1px solid var(--color-border-panel); border-radius: 6px; background: var(--color-surface); }
-.rule-toggle input { width: auto; min-height: auto; margin-top: 2px; }
-.rule-toggle span { display: grid; }
+.rule-toggle { width: 100%; align-items: start; padding: 9px; border: 1px solid var(--color-border-panel); border-radius: 6px; background: var(--color-surface); }
+.rule-toggle .checkbox-field__input { margin-top: 2px; }
 .rule-inspector__actions { display: flex; flex-wrap: wrap; gap: 7px; padding-top: 5px; }
 .rule-save-state { align-self: center; color: var(--color-text-muted); font-size: 10px; }
 .rule-save-state--dirty { color: #9b6417; font-weight: 700; }

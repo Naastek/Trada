@@ -368,7 +368,7 @@ describe('ShipmentPage', () => {
     expect(screen.getByText('即将入仓')).toBeInTheDocument()
     expect(screen.getByText('延误中')).toBeInTheDocument()
     expect(screen.getByText('在途')).toBeInTheDocument()
-    expect(screen.getByPlaceholderText('搜索船期编号 / 产品')).toHaveClass('shipment-search__input')
+    expect(screen.getByPlaceholderText('搜索船期编号 / 产品')).toHaveClass('trada-search-field__input')
     expect(screen.getByRole('list', { name: '船期里程碑图例' })).toBeInTheDocument()
     expect(screen.getByText('深色：进行中')).toBeInTheDocument()
 

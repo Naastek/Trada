@@ -8,9 +8,11 @@ vi.mock('./components/PdfWorkspace', () => ({
 
 import App from './App'
 import { createSealDesignModeFetch, isSealDesignModeEnabled, setupSealDesignMode } from './designMode'
+import { assetImageUrl, caseApprovalProofUrl, casePdfUrl } from './api/client'
 
 describe('Seal Design Mode', () => {
   afterEach(() => {
+    setupSealDesignMode({ DEV: false, VITE_DESIGN_MODE: 'false' })
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
     window.history.replaceState(null, '', '/trada/seal/')
@@ -29,6 +31,17 @@ describe('Seal Design Mode', () => {
     setupSealDesignMode({ DEV: false, VITE_DESIGN_MODE: 'true' })
 
     expect(globalThis.fetch).toBe(productionFetch)
+  })
+
+  it('installs app-local preview URLs only while Design Mode is active', () => {
+    setupSealDesignMode({ DEV: true, VITE_DESIGN_MODE: 'true' })
+
+    expect(assetImageUrl('DESIGN-SEAL-STAMP-V1')).toMatch(/^data:image\/svg\+xml,/)
+    expect(casePdfUrl('DESIGN-SEAL-CASE-001', 'v1')).toMatch(/^data:application\/pdf;base64,/)
+    expect(caseApprovalProofUrl('DESIGN-SEAL-CASE-001', 'v1')).toMatch(/^data:image\/svg\+xml,/)
+
+    setupSealDesignMode({ DEV: false, VITE_DESIGN_MODE: 'false' })
+    expect(assetImageUrl('DESIGN-SEAL-STAMP-V1')).toBe('/trada/seal/api/assets/DESIGN-SEAL-STAMP-V1/image')
   })
 
   it('renders document workspace, drafts, archive, and asset library without backend services', async () => {

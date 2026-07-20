@@ -1,5 +1,5 @@
-export declare const MODULE_KEYS: readonly ["formdesk", "stoka", "seal", "fapiaorule", "expenses"];
-export type ModuleKey = (typeof MODULE_KEYS)[number];
+import { MODULE_KEYS, type ModuleKey } from './appManifest.js';
+export { MODULE_KEYS, type ModuleKey };
 export declare const PLATFORM_AUTH_MODES: readonly ["off", "bridge", "required"];
 export type PlatformAuthMode = (typeof PLATFORM_AUTH_MODES)[number];
 export interface ModuleGrant {

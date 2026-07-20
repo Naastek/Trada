@@ -5,6 +5,7 @@ import { join } from 'node:path'
 
 import request from 'supertest'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { MODULE_KEYS } from '@trada/shared/moduleAccess'
 
 import { hashPassword } from '../../server/auth/password'
 import { createApp } from '../../server/createApp'
@@ -1499,6 +1500,7 @@ describe('PassAuth account administration API', () => {
     await login(admin, 'admin')
     const response = await admin.get(`/api/passauth/accounts/${operator.id}/module-access-status`).expect(200)
 
+    expect(Object.keys(response.body)).toEqual(MODULE_KEYS)
     expect(response.body).toEqual({
       formdesk: {
         moduleKey: 'formdesk',

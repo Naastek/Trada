@@ -1,4 +1,4 @@
-import { randomUUID, timingSafeEqual } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, extname } from 'node:path'
 
@@ -7,6 +7,7 @@ import multer from 'multer'
 
 import { isBrowserHtmlNavigationRequest } from '@trada/shared/httpNavigation'
 import { TRADA_INTERNAL_PLATFORM_PATH, tradaAuthRecoveryPath } from '@trada/shared/runtimeTopology'
+import { hasValidInternalPlatformToken, INTERNAL_PLATFORM_TOKEN_HEADER } from '@trada/backend-kit/internalToken'
 
 import { attachActor, requireActor, type AuthOptions, type AuthenticatedRequest } from './auth.js'
 import { createPdfConverter, isPdfFile, isWordFile, type PdfConverter } from './documentConverter.js'
@@ -125,17 +126,10 @@ function layersFromPayload(payload: unknown): SealLayer[] {
   })
 }
 
-function constantTimeEqual(left: string, right: string): boolean {
-  const leftBuffer = Buffer.from(left)
-  const rightBuffer = Buffer.from(right)
-
-  return leftBuffer.length === rightBuffer.length && timingSafeEqual(leftBuffer, rightBuffer)
-}
-
 function requireInternalToken(request: express.Request, token: string) {
-  const provided = request.get('x-trada-internal-token') ?? ''
+  const provided = request.get(INTERNAL_PLATFORM_TOKEN_HEADER) ?? ''
 
-  if (!token || !constantTimeEqual(provided, token)) {
+  if (!hasValidInternalPlatformToken(provided, token)) {
     throw new HttpError(401, '内部接口认证失败')
   }
 }

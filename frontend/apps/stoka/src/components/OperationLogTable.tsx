@@ -74,11 +74,11 @@ export function OperationLogTable({
       ariaLabel={ariaLabel}
       rows={logs as unknown as Record<string, unknown>[]}
       columns={[
-        { key: 'time', title: '时间', render: (row) => <span className="operation-time-cell">{String(row.created_at).slice(0, 19).replace('T', ' ')}</span> },
-        { key: 'user', title: '操作人', render: (row) => <OperationActorCell row={row as unknown as OperationLogRow} /> },
-        { key: 'action', title: '动作', render: (row) => <OperationActionChip actionType={String(row.action_type)} /> },
-        { key: 'object', title: '对象', render: (row) => <OperationObjectCell row={row as unknown as OperationLogRow} /> },
-        { key: 'reason', title: '原因', render: (row) => <span className="operation-reason-cell">{String(row.reason ?? '-')}</span> },
+        { key: 'time', title: '时间', width: 'date', render: (row) => <span className="operation-time-cell">{String(row.created_at).slice(0, 19).replace('T', ' ')}</span> },
+        { key: 'user', title: '操作人', width: 'identity', render: (row) => <OperationActorCell row={row as unknown as OperationLogRow} /> },
+        { key: 'action', title: '动作', width: 'status', render: (row) => <OperationActionChip actionType={String(row.action_type)} /> },
+        { key: 'object', title: '对象', width: 'identity', render: (row) => <OperationObjectCell row={row as unknown as OperationLogRow} /> },
+        { key: 'reason', title: '原因', width: 'wide-content', render: (row) => <span className="operation-reason-cell">{String(row.reason ?? '-')}</span> },
       ]}
     />
   )

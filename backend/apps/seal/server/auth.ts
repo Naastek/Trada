@@ -1,10 +1,7 @@
 import type express from 'express'
+import { authenticatePassAuthModuleRequest, parseRequestCookies } from '@trada/backend-kit/passauthRequest'
 
 import {
-  createPlatformModuleAccessVerifier,
-  normalizePlatformModuleAccessError,
-  parsePlatformAuthMode,
-  permissionDebugCookieName,
   type PermissionDebugContext,
   type PlatformAuthMode,
   type VerifyPlatformModuleAccess,
@@ -26,27 +23,7 @@ export interface AuthOptions {
   verifyPlatformAccess?: VerifyPlatformModuleAccess
 }
 
-export function parseCookies(cookieHeader: string | undefined): Record<string, string> {
-  if (!cookieHeader) {
-    return {}
-  }
-
-  return Object.fromEntries(
-    cookieHeader
-      .split(';')
-      .map((part) => part.trim())
-      .filter(Boolean)
-      .map((part) => {
-        const [name, ...valueParts] = part.split('=')
-        try {
-          return [name, decodeURIComponent(valueParts.join('='))]
-        } catch {
-          return [name, '']
-        }
-      })
-      .filter(([name]) => Boolean(name)),
-  )
-}
+export const parseCookies = parseRequestCookies
 
 export async function attachActor(
   request: AuthenticatedRequest,
@@ -59,40 +36,16 @@ export async function attachActor(
     return
   }
 
-  const platformAuthMode = parsePlatformAuthMode(options.platformAuthMode, 'required')
-  if (platformAuthMode !== 'required') {
-    throw new HttpError(503, 'Seal 仅支持 PassAuth required 模式')
-  }
-  const cookies = parseCookies(request.headers.cookie)
-  const platformSessionToken = cookies[options.platformSessionCookieName ?? 'passauth_session'] ?? ''
-
-  if (!platformSessionToken) {
-    throw new HttpError(401, '请先登录 PassAuth')
-  }
-
-  const verifyPlatformAccess =
-    options.verifyPlatformAccess ??
-    (options.platformAuthVerifyUrl
-      ? createPlatformModuleAccessVerifier({
-          endpointBaseUrl: options.platformAuthVerifyUrl,
-          sessionCookieName: options.platformSessionCookieName ?? 'passauth_session',
-        })
-      : null)
-
-  if (!verifyPlatformAccess) {
-    throw new HttpError(503, 'PassAuth 模块访问校验未配置')
-  }
-
-  let access
-  try {
-    access = await verifyPlatformAccess({
-      moduleKey: 'seal',
-      sessionToken: platformSessionToken,
-      debugToken: cookies[permissionDebugCookieName('seal')] ?? undefined,
-    })
-  } catch (error) {
-    throw normalizePlatformModuleAccessError(error)
-  }
+  const access = await authenticatePassAuthModuleRequest({
+    cookieHeader: request.headers.cookie,
+    moduleKey: 'seal',
+    appLabel: 'Seal',
+    platformAuthMode: options.platformAuthMode,
+    platformAuthVerifyUrl: options.platformAuthVerifyUrl,
+    platformSessionCookieName: options.platformSessionCookieName,
+    verifyPlatformAccess: options.verifyPlatformAccess,
+    createHttpError: (status, message) => new HttpError(status, message),
+  })
   const profile = repository.getProfileByAuthUserId(access.accountId)
 
   if (!profile || profile.status !== 'active') {

@@ -186,6 +186,49 @@ describe('Expenses app', () => {
     expect(screen.getByLabelText(/识别关键词/)).toHaveValue('出租车\n网约车\n客运')
   })
 
+  it('keeps the mobile menu and session active when mobile logout discarding is cancelled', async () => {
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: '规则维护' }))
+    fireEvent.change(screen.getByLabelText(/识别关键词/), { target: { value: '出租车\n网约车\n客运' } })
+    fireEvent.click(screen.getByRole('button', { name: '打开手机菜单' }))
+
+    const mobileNav = screen.getByRole('navigation', { name: '手机导航' })
+    fireEvent.click(within(mobileNav).getByRole('button', { name: '退出登录' }))
+    fireEvent.click(within(await screen.findByRole('dialog', { name: '放弃未保存的规则修改？' })).getByRole('button', { name: '取消' }))
+
+    expect(screen.getByRole('navigation', { name: '手机导航' })).toBeInTheDocument()
+    expect(vi.mocked(fetch).mock.calls.some(([input]) => String(input).includes('/auth/logout'))).toBe(false)
+    expect(screen.getByLabelText(/识别关键词/)).toHaveValue('出租车\n网约车\n客运')
+  })
+
+  it('keeps an edited rule protected when the confirmed logout request fails', async () => {
+    const defaultFetch = vi.mocked(fetch).getMockImplementation()!
+    let logoutAttempts = 0
+    vi.mocked(fetch).mockImplementation(async (input: string | URL | Request, init?: RequestInit) => {
+      if (String(input).includes('/auth/logout')) {
+        logoutAttempts += 1
+        return response({ message: 'PassAuth 暂不可用' }, 503)
+      }
+      return defaultFetch(input, init)
+    })
+
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: '规则维护' }))
+    fireEvent.change(screen.getByLabelText(/识别关键词/), { target: { value: '出租车\n网约车\n客运' } })
+
+    fireEvent.click(screen.getByRole('button', { name: '退出到登录页' }))
+    fireEvent.click(within(await screen.findByRole('dialog', { name: '放弃未保存的规则修改？' })).getByRole('button', { name: '放弃并继续' }))
+    expect(await screen.findByText(/退出失败：PassAuth 暂不可用/)).toBeInTheDocument()
+
+    const event = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(true)
+
+    fireEvent.click(screen.getByRole('button', { name: '重试退出' }))
+    expect(await screen.findByRole('dialog', { name: '放弃未保存的规则修改？' })).toBeInTheDocument()
+    expect(logoutAttempts).toBe(1)
+  })
+
   it('retries the full bootstrap to restore the account-specific active batch', async () => {
     storage.set('expenses:active-batch-id:u-1', persistedBatch.id)
     let accountRequests = 0

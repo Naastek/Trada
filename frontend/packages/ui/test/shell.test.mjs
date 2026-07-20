@@ -1,0 +1,42 @@
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import test from 'node:test'
+
+const shellUrl = new URL('../src/shell.tsx', import.meta.url)
+const shellCssUrl = new URL('../src/styles/shell.css', import.meta.url)
+const authScreensUrl = new URL('../src/authScreens.tsx', import.meta.url)
+const repoRoot = new URL('../../../../', import.meta.url)
+const appManifestUrl = new URL('packages/shared/src/app-manifest.json', repoRoot)
+
+test('shared shell owns the consistent mobile logout action while apps own the logout callback', async () => {
+  const source = await readFile(shellUrl, 'utf8')
+
+  assert.match(source, /export function MobileMenuLogoutAction\(/)
+  assert.match(source, /className="mobile-menu__item mobile-menu__item--logout"/)
+  assert.match(source, /disabled=\{disabled\}/)
+  assert.match(source, /<LogOut aria-hidden="true" size=\{16\} \/>/)
+  assert.match(source, /<span>\{label\}<\/span>/)
+})
+
+test('PassAuth redirect treats the Expenses development origin like every active app', async () => {
+  const source = await readFile(authScreensUrl, 'utf8')
+
+  assert.match(source, /import type \{ ModuleKey \} from '@trada\/shared\/moduleAccess'/)
+  assert.doesNotMatch(source, /export type TradaModule/)
+  assert.match(source, /\['5174', '5175', '5177', '5178', '5179'\]/)
+})
+
+test('every current app consumes the shared mobile logout chrome without sharing logout policy', async () => {
+  const manifest = JSON.parse(await readFile(appManifestUrl, 'utf8'))
+
+  for (const app of manifest.apps) {
+    const source = await readFile(new URL(`${app.frontend.workspace}/src/App.tsx`, repoRoot), 'utf8')
+    assert.match(source, /MobileMenuLogoutAction/, `${app.key} must consume the shared mobile logout action`)
+  }
+})
+
+test('shared mobile menu styles make disabled actions visibly non-interactive', async () => {
+  const source = await readFile(shellCssUrl, 'utf8')
+
+  assert.match(source, /\.mobile-menu__item:disabled\s*\{[^}]*cursor:\s*not-allowed;[^}]*opacity:/s)
+})

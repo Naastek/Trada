@@ -129,6 +129,33 @@ export function AppSwitchMenu({
   )
 }
 
+/**
+ * Shared mobile-menu logout affordance. It deliberately owns only consistent
+ * presentation and accessibility; each app keeps its own confirmation, session
+ * revocation order, redirect, and retry behavior in the supplied callback.
+ */
+export function MobileMenuLogoutAction({
+  disabled = false,
+  label = '退出登录',
+  onLogout,
+}: {
+  disabled?: boolean
+  label?: ReactNode
+  onLogout: () => void
+}) {
+  return (
+    <button
+      className="mobile-menu__item mobile-menu__item--logout"
+      disabled={disabled}
+      type="button"
+      onClick={onLogout}
+    >
+      <LogOut aria-hidden="true" size={16} />
+      <span>{label}</span>
+    </button>
+  )
+}
+
 export interface AppShellBrand {
   title: ReactNode
   subtitle?: ReactNode

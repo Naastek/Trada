@@ -13,6 +13,7 @@ import { AppShell } from '@trada/ui/shell'
 
 import { App } from './App'
 import { ChangeOwnPasswordPanel } from './components/ChangeOwnPasswordPanel'
+import { PASSAUTH_TOAST_EVENT } from './components/toastEvents'
 import { safeNextPath } from './routes/loginNextPath'
 
 const appStyles = readFileSync(resolve(__dirname, 'styles.css'), 'utf8')
@@ -951,6 +952,50 @@ describe('PassAuth UI', () => {
       value: localStorageMock,
     })
     window.history.replaceState(null, '', '/')
+  })
+
+  it('receives the App-owned toast event through the real workspace listener', async () => {
+    mockFetchForAdmin()
+    render(<App />)
+
+    await screen.findByRole('heading', { name: /我的账号/i })
+    expect(document.querySelector('.trada-toast-viewport')).toHaveAttribute('aria-live', 'polite')
+
+    act(() => {
+      window.dispatchEvent(new CustomEvent(PASSAUTH_TOAST_EVENT, {
+        detail: { message: 'PassAuth 真实事件通知', tone: 'success' },
+      }))
+    })
+
+    expect(screen.getByText('PassAuth 真实事件通知')).toHaveClass('trada-toast--success')
+  })
+
+  it('uses semantic shared column geometry without hiding direct App grants or password actions', async () => {
+    const user = userEvent.setup()
+    mockFetchForAdmin()
+
+    render(<App />)
+
+    await openPermissionManagement(user)
+
+    const table = screen.getByRole('table', { name: /^账号$/i })
+    const columns = table.querySelectorAll('colgroup col')
+    const operatorRow = getAccountRow('operator')
+
+    expect(table).toHaveClass('trada-data-table')
+    expect(columns).toHaveLength(12)
+    expect(columns[0]).toHaveClass('trada-data-table__column--identity')
+    expect(columns[2]).toHaveClass('trada-data-table__column--status')
+    expect([...columns].filter((column) => column.classList.contains('trada-data-table__column--compact-control'))).toHaveLength(5)
+    expect(columns[9]).toHaveClass('trada-data-table__column--date')
+    expect(columns[10]).toHaveClass('trada-data-table__column--actions')
+    expect(columns[11]).toHaveClass('trada-data-table__column--wide-actions')
+    expect(table).toHaveStyle({ '--trada-data-table-min-width': '88.5rem' })
+    expect(within(operatorRow).getAllByRole('checkbox')).toHaveLength(5)
+    expect(within(operatorRow).getByRole('button', { name: /重置 operator 密码/i })).toBeInTheDocument()
+    expect(within(operatorRow).getByRole('button', { name: /编辑账号设置.*operator/i })).toBeInTheDocument()
+    expect(within(table).getByRole('columnheader', { name: '账号设置' })).toBeInTheDocument()
+    expect(within(table).getByRole('columnheader', { name: '密码' })).toBeInTheDocument()
   })
 
   it('platform admin lands on their own account before opening permission management', async () => {
@@ -2070,6 +2115,11 @@ describe('PassAuth UI', () => {
         text.includes('username: operator') && text.includes('password: TempPass-123456'),
       ),
     ).toBeInTheDocument()
+    expect(screen.getByRole('table', { name: /^账号$/i })).toHaveStyle({ '--trada-data-table-min-width': '88.5rem' })
+    expect(cssDeclaration(cssBlock(appStyles, '.temporary-password-result pre'), 'white-space')).toBe('pre')
+    expect(cssDeclaration(cssBlock(appStyles, '.temporary-password-result pre'), 'word-break')).toBe('normal')
+    expect(cssDeclaration(cssBlock(appStyles, '.temporary-password-result pre'), 'overflow-wrap')).toBe('normal')
+    expect(cssDeclaration(cssBlock(appStyles, '.temporary-password-result pre'), 'overflow-x')).toBe('auto')
     expect(within(operatorRow).getByRole('checkbox', { name: /为 operator 收回 Fapiao/i })).toBeChecked()
 
     await user.selectOptions(screen.getByLabelText('模块访问'), 'fapiaorule')
@@ -2354,6 +2404,44 @@ describe('PassAuth UI', () => {
         method: 'POST',
       }),
     )
+    expect(await screen.findByRole('heading', { name: /^登录$/i })).toBeInTheDocument()
+  })
+
+  it('blocks duplicate desktop and mobile logout attempts while logout is in flight', async () => {
+    const fetchMock = mockFetchForAdmin()
+    const baseImplementation = fetchMock.getMockImplementation()!
+    let logoutAttempts = 0
+    let finishLogout!: () => void
+    const pendingLogout = new Promise<Response>((resolve) => {
+      finishLogout = () => resolve(jsonResponse({ ok: true }))
+    })
+    fetchMock.mockImplementation(async (input, init) => {
+      if (input === '/api/auth/logout' && init?.method === 'POST') {
+        logoutAttempts += 1
+        return pendingLogout
+      }
+      return baseImplementation(input, init)
+    })
+
+    render(<App />)
+
+    await screen.findByRole('heading', { name: /我的账号/i })
+    await userEvent.click(screen.getByRole('button', { name: '打开手机菜单' }))
+    const desktopLogout = within(screen.getByRole('complementary', { name: 'PassAuth 侧边栏' }))
+      .getByRole('button', { name: '退出登录' })
+    const mobileLogout = within(screen.getByRole('navigation', { name: '手机导航' }))
+      .getByRole('button', { name: '退出' })
+
+    act(() => {
+      mobileLogout.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      desktopLogout.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+
+    expect(logoutAttempts).toBe(1)
+    expect(desktopLogout).toBeDisabled()
+    expect(mobileLogout).toBeDisabled()
+
+    finishLogout()
     expect(await screen.findByRole('heading', { name: /^登录$/i })).toBeInTheDocument()
   })
 

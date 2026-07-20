@@ -24,15 +24,25 @@ describe('Seal API client URLs', () => {
     vi.resetModules()
 
     const { requestJson } = await import('./client')
-    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ ok: true }), { status: 200 }))
+    const fetchMock = vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>()
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ ok: true }), { status: 200 }))
     vi.stubGlobal('fetch', fetchMock)
 
     await expect(requestJson('/seal/api/bootstrap')).resolves.toEqual({ ok: true })
 
-    expect(fetchMock).toHaveBeenCalledWith(
-      '/trada/seal/api/bootstrap',
-      expect.objectContaining({ headers: expect.objectContaining({ 'content-type': 'application/json' }) }),
-    )
+    expect(fetchMock).toHaveBeenCalledWith('/trada/seal/api/bootstrap', expect.objectContaining({ credentials: 'include' }))
+    expect(new Headers(fetchMock.mock.calls[0]?.[1]?.headers).get('content-type')).toBe('application/json')
+  })
+
+  it('does not rewrite a non-API legacy-looking Seal path', async () => {
+    const fetchMock = vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>()
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ ok: true }), { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const { requestJson } = await import('./client')
+
+    await requestJson('/seal/apiary')
+
+    expect(fetchMock).toHaveBeenCalledWith('/seal/apiary', expect.objectContaining({ credentials: 'include' }))
   })
 
   it('treats an authenticated PassAuth account response as a successful refresh', async () => {

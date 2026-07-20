@@ -7,6 +7,11 @@ const source = readFileSync(new URL('../src/form.tsx', import.meta.url), 'utf8')
 const foundationCss = readFileSync(new URL('../src/styles/foundation.css', import.meta.url), 'utf8')
 const componentCss = readFileSync(new URL('../src/styles/components.css', import.meta.url), 'utf8')
 
+function cssRule(css, selector) {
+  const escapedSelector = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return css.match(new RegExp(`${escapedSelector}\\s*\\{(?<body>[^}]+)\\}`))?.groups?.body ?? ''
+}
+
 test('@trada/ui/form is exported and exposes the shared primitive set', () => {
   assert.deepEqual(packageJson.exports?.['./form'], {
     types: './src/form.tsx',
@@ -15,6 +20,8 @@ test('@trada/ui/form is exported and exposes the shared primitive set', () => {
 
   for (const symbol of [
     'FieldFrame',
+    'SearchField',
+    'CheckboxField',
     'DateInput',
     'Field',
     'SelectField',
@@ -29,6 +36,67 @@ test('@trada/ui/form is exported and exposes the shared primitive set', () => {
     assert.match(source, new RegExp(`export function ${symbol}\\b`), `missing export: ${symbol}`)
   }
   assert.match(source, /export type FieldHighlight = false \| 'required' \| 'optional'/)
+})
+
+test('ordinary search and checkbox seams are adopted without absorbing authorization or selection controls', () => {
+  const sourceFor = (path) => readFileSync(new URL(`../../../apps/${path}`, import.meta.url), 'utf8')
+  const platformIdentityManager = sourceFor('platform/src/routes/IdManager.tsx')
+  const sealApp = sourceFor('seal/src/App.tsx')
+  const customerCenter = sourceFor('stoka/src/pages/config/CustomerCenterPage.tsx')
+  const shipmentPage = sourceFor('stoka/src/pages/entry/ShipmentPage.tsx')
+  const fullMatrix = sourceFor('stoka/src/pages/workbench/FullMatrixPage.tsx')
+  const formdeskApp = sourceFor('formdesk/src/App.tsx')
+  const expensesRules = sourceFor('expenses/src/components/RuleWorkspace.tsx')
+
+  for (const [name, appSource] of [
+    ['PassAuth account search', platformIdentityManager],
+    ['Seal draft/archive search', sealApp],
+    ['Stoka customer search', customerCenter],
+    ['Stoka shipment search', shipmentPage],
+  ]) {
+    assert.match(appSource, /<SearchField\b/, `${name} must use the shared search seam`)
+  }
+  assert.match(sealApp, /<CheckboxField\b/, 'Seal connection enabled is an ordinary boolean presentation')
+  assert.match(formdeskApp, /<CheckboxField\b/, 'FormDesk ordinary booleans use the shared checkbox')
+  assert.match(expensesRules, /<CheckboxField\b/, 'Expenses rule explanation toggle uses the shared checkbox')
+
+  // Explicit exclusions: authorization, table selection/bulk selection, and
+  // switch controls retain their local semantics. Fapiao is retiring and is
+  // deliberately not counted as a second consumer of this permanent seam.
+  const accountTable = sourceFor('platform/src/components/AccountTable.tsx')
+  const tableSystem = sourceFor('stoka/src/components/TableSystem.tsx')
+  const systemSettings = sourceFor('stoka/src/pages/system/SystemSettingsPage.tsx')
+  const fapiaoApp = sourceFor('fapiaorule/src/App.tsx')
+  const stokaRedesignCss = sourceFor('stoka/src/styles/trada-redesign.css')
+  assert.match(accountTable, /type="checkbox"/)
+  assert.doesNotMatch(accountTable, /CheckboxField/)
+  assert.match(tableSystem, /type="checkbox"/)
+  assert.doesNotMatch(tableSystem, /CheckboxField/)
+  assert.match(systemSettings, /setting-switch__input/)
+  assert.doesNotMatch(systemSettings, /CheckboxField/)
+  assert.match(fullMatrix, /<label className="full-matrix-toggle">[\s\S]*?<input type="checkbox"/)
+  assert.doesNotMatch(fullMatrix, /CheckboxField/)
+  const fullMatrixSwitchRule = cssRule(stokaRedesignCss, '#full-matrix-filters-panel .full-matrix-toggle input')
+  assert.match(fullMatrixSwitchRule, /width:\s*46px/)
+  assert.match(fullMatrixSwitchRule, /height:\s*26px/)
+  assert.match(fullMatrixSwitchRule, /appearance:\s*none/)
+  assert.doesNotMatch(fapiaoApp, /CheckboxField/)
+
+  assert.match(source, /ordinary two-state checkbox/)
+  assert.match(source, /authorization,\n \* row\/bulk selection, tri-state, and switch-like controls/)
+
+  const searchFocusRule = cssRule(componentCss, '.trada-search-field:focus-within')
+  assert.match(searchFocusRule, /border-color:\s*var\(--color-brand\)/)
+  assert.match(searchFocusRule, /box-shadow:\s*0 0 0 3px color-mix\(in srgb, var\(--color-brand\) 16%, transparent\)/)
+  const searchDisabledRule = cssRule(componentCss, '.trada-search-field--disabled')
+  assert.match(searchDisabledRule, /cursor:\s*not-allowed/)
+  assert.match(searchDisabledRule, /opacity:\s*0\.55/)
+  const checkboxFocusRule = cssRule(componentCss, '.checkbox-field__input:focus-visible')
+  assert.match(checkboxFocusRule, /outline:\s*2px solid var\(--color-brand\)/)
+  assert.match(checkboxFocusRule, /outline-offset:\s*2px/)
+  const checkboxDisabledRule = cssRule(componentCss, '.checkbox-field--disabled')
+  assert.match(checkboxDisabledRule, /cursor:\s*not-allowed/)
+  assert.match(checkboxDisabledRule, /opacity:\s*0\.55/)
 })
 
 test('FieldFrame owns the .field wrapper + missing/optional state classes', () => {

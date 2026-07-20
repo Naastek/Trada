@@ -85,11 +85,11 @@ export function CalculationHistoryPanel({ showHeading = false }: { showHeading?:
               <DataTable
                 rows={history.data.rows as unknown as Record<string, unknown>[]}
                 columns={[
-                  { key: 'createdAt', title: '计算时间', render: (row) => compactDateTime(String(row.createdAt ?? '')) },
-                  { key: 'id', title: '批次', render: (row) => String(row.id ?? '-') },
-                  { key: 'coverage', title: '覆盖率', render: (row) => `${Number((row.summary as CalculationHistoryRow['summary'])?.coveragePercent ?? 0).toFixed(1)}%` },
-                  { key: 'shortage', title: '缺口吨数', render: (row) => `${ton((row.summary as CalculationHistoryRow['summary'])?.shortageQtyTon)} 吨` },
-                  { key: 'alerts', title: '未处理预警', render: (row) => String((row.summary as CalculationHistoryRow['summary'])?.openAlerts ?? 0) },
+                  { key: 'createdAt', title: '计算时间', width: 'date', render: (row) => compactDateTime(String(row.createdAt ?? '')) },
+                  { key: 'id', title: '批次', width: 'identity', render: (row) => String(row.id ?? '-') },
+                  { key: 'coverage', title: '覆盖率', width: 'quantity', render: (row) => `${Number((row.summary as CalculationHistoryRow['summary'])?.coveragePercent ?? 0).toFixed(1)}%` },
+                  { key: 'shortage', title: '缺口吨数', width: 'quantity', render: (row) => `${ton((row.summary as CalculationHistoryRow['summary'])?.shortageQtyTon)} 吨` },
+                  { key: 'alerts', title: '未处理预警', width: 'quantity', render: (row) => String((row.summary as CalculationHistoryRow['summary'])?.openAlerts ?? 0) },
                 ]}
               />
             </Panel>
@@ -106,10 +106,10 @@ export function CalculationHistoryPanel({ showHeading = false }: { showHeading?:
                 <DataTable
                   rows={changedRows as unknown as Record<string, unknown>[]}
                   columns={[
-                    { key: 'row', title: '仓库 x SKU', render: (row) => `${row.labelPrimary ?? '-'} / ${row.labelSecondary ?? '-'}` },
-                    { key: 'period', title: '周期', render: (row) => String(row.periodKey ?? '-') },
-                    { key: 'coverage', title: '覆盖变化', render: (row) => `${Number(row.fromCoveragePercent ?? 0).toFixed(1)}% -> ${Number(row.toCoveragePercent ?? 0).toFixed(1)}%` },
-                    { key: 'shortage', title: '缺口变化', render: (row) => `${ton(row.fromShortageQtyTon)} -> ${ton(row.toShortageQtyTon)} 吨` },
+                    { key: 'row', title: '仓库 x SKU', width: 'wide-content', render: (row) => `${row.labelPrimary ?? '-'} / ${row.labelSecondary ?? '-'}` },
+                    { key: 'period', title: '周期', width: 'date', render: (row) => String(row.periodKey ?? '-') },
+                    { key: 'coverage', title: '覆盖变化', width: 'quantity', render: (row) => `${Number(row.fromCoveragePercent ?? 0).toFixed(1)}% -> ${Number(row.toCoveragePercent ?? 0).toFixed(1)}%` },
+                    { key: 'shortage', title: '缺口变化', width: 'quantity', render: (row) => `${ton(row.fromShortageQtyTon)} -> ${ton(row.toShortageQtyTon)} 吨` },
                   ]}
                 />
               ) : null}

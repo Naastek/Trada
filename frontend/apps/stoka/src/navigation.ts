@@ -1,5 +1,6 @@
 import { ClipboardList, Cog, FileClock, Home, Package, Search, Ship, Table2, Truck, Users, Warehouse } from 'lucide-react'
 import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
+import { readAllowedSearchParam } from '@trada/shared/navigationState'
 import { User } from './types'
 export type NavItem = {
   id: string
@@ -52,6 +53,11 @@ export function defaultActiveViewForRole(role: string) {
 export const APP_SWITCH_OPTIONS = appSwitchOptionsFor('stoka')
 export const activeViewStoragePrefix = 'stoka:active-view:'
 const legacyWorkbenchViews = new Set(['coverage_board', 'warehouse_inventory'])
+const urlViewIds = [
+  ...navGroups.flatMap((group) => group.items.map((item) => item.id)),
+  'sku_trend',
+  ...legacyWorkbenchViews,
+] as const
 type NavigationOptions = {
   allowInternalDemo?: boolean
 }
@@ -117,7 +123,7 @@ export function readStoredActiveView(user: User, options?: NavigationOptions) {
     if (window.location.pathname.endsWith('/_components') && allowsInternalDemo(options)) {
       return 'component_demo'
     }
-    const urlView = new URLSearchParams(window.location.search).get('view')
+    const urlView = readAllowedSearchParam('view', urlViewIds)
     const requestedView = urlView || localStorage.getItem(activeViewStorageKey(user))
     const storedView = requestedView && legacyWorkbenchViews.has(requestedView) ? defaultActiveView : requestedView
     if (storedView === 'sku_trend' && canAccessView('full_matrix', user, options)) return storedView
@@ -131,8 +137,7 @@ export type WorkbenchSubview = 'overview' | 'matrix' | 'warehouse_pool'
 const workbenchSubviews = new Set<WorkbenchSubview>(['overview', 'matrix', 'warehouse_pool'])
 
 export function readWorkbenchSubview(): WorkbenchSubview {
-  const requested = new URLSearchParams(window.location.search).get('subview')
-  return workbenchSubviews.has(requested as WorkbenchSubview) ? requested as WorkbenchSubview : 'matrix'
+  return readAllowedSearchParam('subview', [...workbenchSubviews]) ?? 'matrix'
 }
 
 export function writeStoredActiveView(user: User, viewId: string) {

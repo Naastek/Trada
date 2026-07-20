@@ -1,32 +1,17 @@
-export const SHARED_TOOL_KEYS = ['fapiaorule'];
-export const TRADA_LOCAL_PORTS = {
-    formdesk: 8791,
-    stoka: 3000,
-    seal: 8792,
-    fapiaorule: 8793,
-    expenses: 8794,
-    passauth: 5176,
-};
+import { TRADA_APP_MANIFEST, } from './appManifest.js';
+export const SHARED_TOOL_KEYS = TRADA_APP_MANIFEST
+    .filter((app) => app.kind === 'shared-tool')
+    .map((app) => app.key);
+function appRecord(read) {
+    return Object.fromEntries(TRADA_APP_MANIFEST.map((app) => [app.key, read(app)]));
+}
+export const TRADA_LOCAL_PORTS = appRecord((app) => app.localPort);
 export const TRADA_PUBLIC_ROOT_PATH = '/trada';
 export const TRADA_PUBLIC_ROOT_WITH_SLASH = `${TRADA_PUBLIC_ROOT_PATH}/`;
 export const TRADA_LOGIN_PATH = `${TRADA_PUBLIC_ROOT_PATH}/login`;
 export const TRADA_ACCOUNT_CENTER_PATH = `${TRADA_PUBLIC_ROOT_PATH}/account-center`;
-export const TRADA_DEPLOY_BASE_PATHS = {
-    formdesk: `${TRADA_PUBLIC_ROOT_PATH}/formdesk/`,
-    stoka: `${TRADA_PUBLIC_ROOT_PATH}/stoka/`,
-    seal: `${TRADA_PUBLIC_ROOT_PATH}/seal/`,
-    fapiaorule: `${TRADA_PUBLIC_ROOT_PATH}/fapiao/`,
-    expenses: `${TRADA_PUBLIC_ROOT_PATH}/expenses/`,
-    passauth: `${TRADA_PUBLIC_ROOT_PATH}/passauth/`,
-};
-export const TRADA_API_BASE_PATHS = {
-    formdesk: `${TRADA_PUBLIC_ROOT_PATH}/formdesk/api`,
-    stoka: `${TRADA_PUBLIC_ROOT_PATH}/stoka/api`,
-    seal: `${TRADA_PUBLIC_ROOT_PATH}/seal/api`,
-    fapiaorule: `${TRADA_PUBLIC_ROOT_PATH}/fapiao/api`,
-    expenses: `${TRADA_PUBLIC_ROOT_PATH}/expenses/api`,
-    passauth: `${TRADA_PUBLIC_ROOT_PATH}/passauth/api`,
-};
+export const TRADA_DEPLOY_BASE_PATHS = appRecord((app) => app.publicBasePath);
+export const TRADA_API_BASE_PATHS = appRecord((app) => app.apiBasePath);
 export function withoutTrailingSlash(path) {
     return path.replace(/\/$/, '');
 }

@@ -1,0 +1,378 @@
+import { TRADA_API_BASE_PATHS } from '@trada/shared/runtimeTopology'
+import type { ModuleGrant } from '@trada/shared/moduleAccess'
+
+import type {
+  AuditEntry,
+  BatchItem,
+  BatchSummary,
+  Exception,
+  FeishuConnection,
+  FeishuConnectionDraft,
+  FeishuFieldMapping,
+  FeishuIdentity,
+  FeishuMappingAccount,
+  FeishuPreview,
+  PdfExportSettings,
+  RuleBackupSummary,
+  StatePayload,
+} from './api/client'
+
+type DesignModeEnv = {
+  DEV?: boolean
+  VITE_DESIGN_MODE?: string
+}
+
+const now = '2026-07-20T09:00:00.000+08:00'
+const batchId = 'DESIGN-EXPENSES-BATCH'
+const designAccount = {
+  id: 'DESIGN-EXPENSES-ADMIN',
+  username: 'design.expenses',
+  displayName: '设计模式报销管理员',
+  isPlatformAdmin: true,
+}
+
+const designState: StatePayload = {
+  policy: { name: '设计模式费用报销管理办法', version: '2026.07' },
+  categories: [
+    { name: '交通费', form: '费用报销', required_attachments: [], note: '市内出行与交通票据。', is_custom: false, overridden: true },
+    { name: '差旅费', form: '费用报销', required_attachments: ['行程单'], note: '出差相关交通与住宿。', is_custom: false, overridden: false },
+    { name: '招待费', form: '费用报销', required_attachments: [], note: '业务招待支出。', is_custom: false, overridden: false },
+  ],
+  item_types: [
+    { key: '出租车', default_category: '交通费', keywords: ['出租车', '网约车'], context_sensitive: true, context_categories: [], note: '需结合用途人工核对。', is_custom: false, overridden: true },
+    { key: '高铁票', default_category: '差旅费', keywords: ['高铁', '铁路电子客票'], context_sensitive: false, context_categories: [], note: '', is_custom: false, overridden: false },
+    { key: '餐饮服务', default_category: '招待费', keywords: ['餐饮服务'], context_sensitive: true, context_categories: ['差旅费'], note: '餐补优先归入差旅费。', is_custom: false, overridden: false },
+  ],
+  context_resolvers: [{ keywords: ['餐补'], category: '差旅费' }],
+}
+
+const designPdfSettings: PdfExportSettings = {
+  separator: '/',
+  top_left: { fields: ['sequence'] },
+  top_right: { fields: ['filename'] },
+  bottom_left: { fields: ['category'] },
+  bottom_right: { fields: ['amount'] },
+}
+
+const designBatch: BatchSummary = {
+  id: batchId,
+  owner_auth_user_id: designAccount.id,
+  title: '2026 年 7 月设计模式报销',
+  status: 'open',
+  pdf_corner_config: { top_left: 'sequence', top_right: 'filename', bottom_left: 'category', bottom_right: 'amount' },
+  created_at: now,
+  updated_at: now,
+  item_count: 2,
+}
+
+const designItems: BatchItem[] = [
+  {
+    id: 'DESIGN-EXPENSES-ITEM-TRAFFIC',
+    batch_id: batchId,
+    kind: 'invoice',
+    original_filename: '设计模式出租车发票.pdf',
+    media_type: 'application/pdf',
+    recognition_method: 'pdf_text',
+    requires_manual_review: false,
+    extracted_text_excerpt: '项目名称：出租车服务\n价税合计（小写）：￥48.00',
+    matched_item_type_keys: ['出租车'],
+    classification_category: '交通费',
+    classification_status: 'confirmed',
+    amount_cents: 4800,
+    amount_verification_status: 'verified',
+    information_confirmed: true,
+    reimbursement_person: designAccount.displayName,
+    note: '客户现场拜访交通费',
+    paired_item_id: null,
+    sort_order: 0,
+    upload_sequence: 1,
+    duplicate_warning: null,
+    created_at: now,
+    updated_at: now,
+  },
+  {
+    id: 'DESIGN-EXPENSES-ITEM-TRAIN',
+    batch_id: batchId,
+    kind: 'invoice',
+    original_filename: '设计模式高铁票.pdf',
+    media_type: 'application/pdf',
+    recognition_method: 'pdf_text',
+    requires_manual_review: false,
+    extracted_text_excerpt: '铁路电子客票\n票价：￥553.00',
+    matched_item_type_keys: ['高铁票'],
+    classification_category: '差旅费',
+    classification_status: 'confirmed',
+    amount_cents: 55300,
+    amount_verification_status: 'verified',
+    information_confirmed: true,
+    reimbursement_person: designAccount.displayName,
+    note: '设计模式出差交通',
+    paired_item_id: null,
+    sort_order: 1,
+    upload_sequence: 2,
+    duplicate_warning: null,
+    created_at: now,
+    updated_at: now,
+  },
+]
+
+const resolvedException: Exception = {
+  id: 'DESIGN-EXPENSES-EXCEPTION',
+  batch_id: batchId,
+  batch_item_id: designItems[0].id,
+  reason: '设计模式的已处理分类提示。',
+  candidates: ['交通费'],
+  matched_keywords: ['出租车'],
+  item_type_candidates: [{ key: '出租车', default_category: '交通费' }],
+  status: 'resolved',
+  resolved_category: '交通费',
+  resolved_by: designAccount.id,
+  resolved_at: now,
+  created_at: now,
+}
+
+const designAudit: AuditEntry[] = [
+  {
+    id: 'DESIGN-EXPENSES-AUDIT-1',
+    action: 'item_type_saved',
+    categoryName: '出租车',
+    summary: '保存开票项目：出租车',
+    when: now,
+    who: { authUserId: designAccount.id, displayName: designAccount.displayName },
+  },
+]
+
+const designBackups: RuleBackupSummary[] = [
+  {
+    id: 'DESIGN-EXPENSES-BACKUP-1',
+    reason: '保存开票项目：出租车',
+    actorAuthUserId: designAccount.id,
+    actorDisplayName: designAccount.displayName,
+    createdAt: now,
+  },
+]
+
+const designFields: FeishuFieldMapping = {
+  reason: 'field_reason',
+  details: 'field_details',
+  detailType: 'field_detail_type',
+  detailContent: 'field_detail_content',
+  detailDate: 'field_detail_date',
+  detailAmount: 'field_detail_amount',
+  account: 'field_account',
+  attachments: 'field_attachments',
+}
+
+const designConnection: FeishuConnection = {
+  id: 'DESIGN-EXPENSES-FEISHU-CONNECTION',
+  name: 'Expenses 设计模式企业自建应用',
+  appId: 'cli_design_expenses',
+  hasAppSecret: true,
+  hasVerificationToken: true,
+  tenantKey: 'design-expenses-tenant',
+  approvalCode: 'design_expenses_approval',
+  oauthRedirectUrl: 'http://127.0.0.1:5179/trada/expenses/',
+  enabled: true,
+  submitMode: 'review',
+  fields: designFields,
+  categoryOptions: { 交通费: 'traffic', 差旅费: 'travel', 招待费: 'entertainment' },
+  revision: 1,
+  updatedAt: now,
+}
+
+const designDraft: FeishuConnectionDraft = {
+  name: designConnection.name,
+  appId: designConnection.appId ?? '',
+  appSecretConfigured: true,
+  tenantKey: designConnection.tenantKey ?? '',
+  approvalCode: designConnection.approvalCode ?? '',
+  oauthRedirectUrl: designConnection.oauthRedirectUrl ?? '',
+  enabled: true,
+  submitMode: 'review',
+  fields: designFields,
+  categoryOptions: designConnection.categoryOptions ?? {},
+  updatedAt: now,
+}
+
+const designIdentity: FeishuIdentity = {
+  connectionId: designConnection.id,
+  authUserId: designAccount.id,
+  feishuUserId: 'ou_design_expenses_admin',
+  feishuUserName: '设计模式报销管理员',
+  accountOptionId: '',
+  nativeAccountConfigured: true,
+  adminManaged: true,
+  updatedAt: now,
+}
+
+const expensesGrant: ModuleGrant = {
+  accountId: designAccount.id,
+  moduleKey: 'expenses',
+  enabled: true,
+  roleLabel: 'Expenses 用户',
+}
+
+const designMappingAccounts: FeishuMappingAccount[] = [{
+  ...designAccount,
+  status: 'active',
+  grants: [expensesGrant],
+}]
+
+const designPreview: FeishuPreview = {
+  batchId,
+  batchUpdatedAt: now,
+  connectionRevision: 1,
+  reimbursementPerson: designAccount.displayName,
+  totalAmountCents: 60100,
+  invoiceCount: designItems.length,
+  summary: '交通费 48.00 元；差旅费 553.00 元',
+  details: [
+    { category: '交通费', reimbursementType: '交通费', amountCents: 4800, invoiceCount: 1 },
+    { category: '差旅费', reimbursementType: '差旅费', amountCents: 55300, invoiceCount: 1 },
+  ],
+  submitMode: 'review',
+  accountOptionId: designIdentity.accountOptionId,
+  accountBindingKey: 'design-expenses-native-account-v1',
+  feishuUserId: designIdentity.feishuUserId,
+  feishuUserName: designIdentity.feishuUserName,
+  attachments: designItems.map((item) => item.original_filename),
+}
+
+function jsonResponse(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+}
+
+function blobResponse(body: BlobPart, type: string, filename: string) {
+  return new Response(new Blob([body], { type }), {
+    status: 200,
+    headers: { 'Content-Type': type, 'Content-Disposition': `attachment; filename*=UTF-8''${filename}` },
+  })
+}
+
+function methodNotAllowed(allowedMethods: readonly string[]) {
+  return new Response(JSON.stringify({ message: `Design Mode method not allowed; expected ${allowedMethods.join(' or ')}` }), {
+    status: 405,
+    headers: { 'Content-Type': 'application/json', Allow: allowedMethods.join(', ') },
+  })
+}
+
+function respondForMethod(method: string, allowedMethods: readonly string[], response: () => Response | Promise<Response>) {
+  return allowedMethods.includes(method) ? response() : methodNotAllowed(allowedMethods)
+}
+
+function replaceApiPrefix(pathname: string, prefix: string, target: string) {
+  if (pathname === prefix) return target
+  return pathname.startsWith(`${prefix}/`) ? `${target}${pathname.slice(prefix.length)}` : pathname
+}
+
+function requestPath(input: RequestInfo | URL) {
+  const raw = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url
+  const url = new URL(raw, 'http://127.0.0.1')
+  const pathname = [
+    [TRADA_API_BASE_PATHS.expenses, '/api'],
+    [TRADA_API_BASE_PATHS.passauth, '/passauth/api'],
+  ].reduce((currentPathname, [prefix, target]) => replaceApiPrefix(currentPathname, prefix, target), url.pathname)
+
+  return `${pathname}${url.search}`
+}
+
+function requestMethod(input: RequestInfo | URL, init?: RequestInit) {
+  const inputMethod = input instanceof Request ? input.method : 'GET'
+  return (init?.method ?? inputMethod).toUpperCase()
+}
+
+async function requestJsonBody(input: RequestInfo | URL, init?: RequestInit): Promise<Record<string, unknown>> {
+  if (typeof init?.body === 'string') {
+    try { return JSON.parse(init.body) as Record<string, unknown> } catch { return {} }
+  }
+  if (input instanceof Request) {
+    try { return await input.clone().json() as Record<string, unknown> } catch { return {} }
+  }
+  return {}
+}
+
+function itemForPath(pathname: string) {
+  const id = pathname.match(/\/items\/([^/]+)/)?.[1]
+  return designItems.find((item) => item.id === id) ?? designItems[0]
+}
+
+export function isExpensesDesignModeEnabled(env: DesignModeEnv) {
+  return env.DEV === true && env.VITE_DESIGN_MODE === 'true'
+}
+
+export function createExpensesDesignModeFetch(): typeof fetch {
+  return async (input, init) => {
+    const method = requestMethod(input, init)
+    const path = requestPath(input)
+    const { pathname } = new URL(path, 'http://127.0.0.1')
+
+    if (pathname === '/api/rules/state') return respondForMethod(method, ['GET'], () => jsonResponse(designState))
+    if (pathname === '/passauth/api/auth/me') return respondForMethod(method, ['GET'], () => jsonResponse({ account: designAccount }))
+    if (pathname === '/passauth/api/auth/logout' || pathname === '/api/auth/logout') return respondForMethod(method, ['POST'], () => jsonResponse({ ok: true }))
+
+    if (pathname === '/api/audit') return respondForMethod(method, ['GET'], () => jsonResponse({ audit: designAudit }))
+    if (pathname === '/api/rules/backups') return respondForMethod(method, ['GET'], () => jsonResponse({ backups: designBackups }))
+    if (pathname === '/api/rules/test') {
+      return respondForMethod(method, ['POST'], () => jsonResponse({
+        result: { category: '交通费', status: '已分类', confidence: '高', matched_keywords: ['出租车'], candidates: ['交通费'], reason: '命中设计模式出租车规则。' },
+        extraction: { method: 'pdf_text', text_chars: 24, pages_processed: 1, pages_total: 1, truncated: false },
+        extracted_text_preview: '项目名称：出租车服务',
+      }))
+    }
+    if (pathname === '/api/rules/import') return respondForMethod(method, ['POST'], () => jsonResponse({ categories: designState.categories, item_types: designState.item_types }))
+    if (pathname === '/api/rules/export/current') return respondForMethod(method, ['GET'], () => blobResponse(JSON.stringify(designState), 'application/json', 'expenses-design-rules.json'))
+    if (pathname.startsWith('/api/rules/backups/') && pathname.endsWith('/download')) return respondForMethod(method, ['GET'], () => blobResponse(JSON.stringify(designState), 'application/json', 'expenses-design-backup.json'))
+    if (pathname === '/api/rules/categories') return respondForMethod(method, ['PUT'], () => jsonResponse({ category: designState.categories[0] }))
+    if (pathname.startsWith('/api/rules/categories/')) return respondForMethod(method, ['DELETE'], () => jsonResponse({ deleted: decodeURIComponent(pathname.split('/').at(-1) ?? '') }))
+    if (pathname === '/api/rules/item-types') return respondForMethod(method, ['PUT'], () => jsonResponse({ item_type: designState.item_types[0] }))
+    if (pathname.startsWith('/api/rules/item-types/') && pathname.endsWith('/category')) return respondForMethod(method, ['PATCH'], () => jsonResponse({ item_type: designState.item_types[0] }))
+    if (pathname.startsWith('/api/rules/item-types/')) return respondForMethod(method, ['DELETE'], () => jsonResponse({ deleted: decodeURIComponent(pathname.split('/').at(-1) ?? '') }))
+
+    if (pathname === '/api/settings/pdf-export') return respondForMethod(method, ['GET', 'PATCH'], () => jsonResponse({ can_manage: true, config: designPdfSettings }))
+
+    if (pathname === '/api/batches') return respondForMethod(method, ['GET', 'POST'], () => method === 'POST' ? jsonResponse({ batch: designBatch }, 201) : jsonResponse({ batches: [designBatch] }))
+    if (pathname === `/api/batches/${batchId}`) return respondForMethod(method, ['GET', 'DELETE'], () => method === 'DELETE' ? jsonResponse({ deleted: batchId }) : jsonResponse({ batch: designBatch, items: designItems, exceptions: [] }))
+    if (pathname === `/api/batches/${batchId}/recognize-missing`) return respondForMethod(method, ['POST'], () => jsonResponse({ batch: designBatch, items: designItems, exceptions: [] }))
+    if (pathname === `/api/batches/${batchId}/items`) return respondForMethod(method, ['POST'], () => jsonResponse({ items: designItems, exceptions: [], excluded_itineraries: [] }))
+    if (pathname === `/api/batches/${batchId}/items/category`) return respondForMethod(method, ['PATCH'], () => jsonResponse({ batch: designBatch, items: designItems, exceptions: [] }))
+    if (pathname === `/api/batches/${batchId}/items/reorder`) return respondForMethod(method, ['PATCH'], () => jsonResponse({ items: designItems }))
+    if (pathname.startsWith(`/api/batches/${batchId}/items/`) && pathname.endsWith('/file')) return respondForMethod(method, ['GET'], () => blobResponse('%PDF-1.4\n% Expenses Design Mode\n', 'application/pdf', 'expenses-design-invoice.pdf'))
+    if (pathname.startsWith(`/api/batches/${batchId}/items/`)) return respondForMethod(method, ['DELETE', 'PATCH'], () => method === 'DELETE' ? jsonResponse({ deleted: itemForPath(pathname).id }) : jsonResponse({ item: itemForPath(pathname), resolvedException: null }))
+    if (pathname.startsWith(`/api/batches/${batchId}/exceptions/`) && pathname.endsWith('/resolve')) return respondForMethod(method, ['POST'], () => jsonResponse({ exception: resolvedException, item: designItems[0] }))
+    if (pathname === `/api/batches/${batchId}/feishu/preview`) return respondForMethod(method, ['GET'], () => jsonResponse(designPreview))
+    if (pathname === `/api/batches/${batchId}/feishu/submit`) {
+      return respondForMethod(method, ['POST'], async () => {
+        const submitted = await requestJsonBody(input, init)
+        const unchanged = submitted.batchUpdatedAt === designPreview.batchUpdatedAt
+          && submitted.connectionRevision === designPreview.connectionRevision
+          && submitted.feishuUserId === designPreview.feishuUserId
+          && submitted.accountOptionId === designPreview.accountOptionId
+          && submitted.accountBindingKey === designPreview.accountBindingKey
+        return unchanged
+          ? jsonResponse({ instanceCode: 'DESIGN-EXPENSES-APPROVAL', status: 'pending', duplicate: false, localAuditPending: false })
+          : jsonResponse({ message: '飞书审批身份或收款账户已变化，请重新预览后提交' }, 409)
+      })
+    }
+    if (pathname === `/api/batches/${batchId}/export.xlsx`) return respondForMethod(method, ['GET'], () => blobResponse('Design Mode Expenses export', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'expenses-design-export.xlsx'))
+    if (pathname === `/api/batches/${batchId}/export.pdf`) return respondForMethod(method, ['GET'], () => blobResponse('%PDF-1.4\n% Expenses Design Mode\n', 'application/pdf', 'expenses-design-export.pdf'))
+
+    if (pathname === '/api/feishu/status') return respondForMethod(method, ['GET'], () => jsonResponse({ connection: designConnection, connectionDraft: designDraft, identity: designIdentity }))
+    if (pathname === '/api/feishu/options') return respondForMethod(method, ['GET'], () => jsonResponse({ accountOptions: [], accountWidgetType: 'account', categoryOptions: [{ value: 'traffic', label: '交通费' }, { value: 'travel', label: '差旅费' }, { value: 'entertainment', label: '招待费' }] }))
+    if (pathname === '/api/feishu/connection') return respondForMethod(method, ['PUT'], () => jsonResponse({ connection: designConnection }))
+    if (pathname === '/api/feishu/connection-draft') return respondForMethod(method, ['PUT'], () => jsonResponse({ draft: designDraft }))
+    if (pathname === '/api/feishu/connection/verify') return respondForMethod(method, ['POST'], () => jsonResponse({ ok: true, approvalCode: designConnection.approvalCode, definitionName: 'Expenses 设计模式费用报销', checkedFields: 8 }))
+    if (pathname === '/api/feishu/events/subscribe') return respondForMethod(method, ['POST'], () => jsonResponse({ ok: true, approvalCode: designConnection.approvalCode }))
+    if (pathname === '/api/feishu/definition/read') return respondForMethod(method, ['POST'], () => jsonResponse({ ok: true, approvalCode: designConnection.approvalCode, definitionName: 'Expenses 设计模式费用报销', fields: designFields, categoryOptions: designConnection.categoryOptions, categoryChoices: [{ value: 'traffic', label: '交通费' }, { value: 'travel', label: '差旅费' }, { value: 'entertainment', label: '招待费' }], accountChoices: [], accountWidgetType: 'account' }))
+    if (pathname === '/api/feishu/identity/account') return respondForMethod(method, ['PATCH'], () => jsonResponse({ identity: designIdentity }))
+    if (pathname === '/api/feishu/identity-links') return respondForMethod(method, ['GET'], () => jsonResponse({ identityLinks: [designIdentity] }))
+    if (pathname.startsWith('/api/feishu/identity-links/')) return respondForMethod(method, ['PUT'], () => jsonResponse({ identity: designIdentity }))
+    if (pathname === '/passauth/api/passauth/accounts') return respondForMethod(method, ['GET'], () => jsonResponse({ accounts: designMappingAccounts }))
+
+    return jsonResponse({ message: `Design Mode fixture missing: ${pathname}` }, 404)
+  }
+}
+
+export function setupExpensesDesignMode(env: DesignModeEnv = import.meta.env) {
+  if (!isExpensesDesignModeEnabled(env) || typeof window === 'undefined') return
+  globalThis.fetch = createExpensesDesignModeFetch()
+}

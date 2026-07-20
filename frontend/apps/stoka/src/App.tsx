@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { LogOut } from 'lucide-react'
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
+import { replaceSearchParams } from '@trada/shared/navigationState'
 import { User } from './types'
 import { navGroups, defaultActiveViewForUser, APP_SWITCH_OPTIONS, canAccessNavItem, canAccessView, hasStokaPermission, readStoredActiveView, readWorkbenchSubview, writeStoredActiveView, type WorkbenchSubview } from './navigation'
 import {
@@ -15,15 +16,16 @@ import { useSessionGuard } from './hooks/useSessionGuard'
 import { useViewState } from './hooks/useViewState'
 import { PassAuthRedirectPage, AccessDeniedPage } from './pages/auth/AuthPages'
 import { ToastContainer } from './components/Toast'
-import { STOKA_TOAST_EVENT, type ToastEventDetail } from './components/toastEvents'
+import { STOKA_TOAST_EVENT } from './components/toastEvents'
 import { useToast } from './hooks/useToast'
 import { PlanModelSelector } from './components/PlanModelSelector'
 import { ContentRefreshTransition } from './components/ContentRefreshTransition'
 import { Button, Page, SegmentedControl } from './components/Primitives'
 import { IconButton } from '@trada/ui/controls'
 import { SessionExpiredDialog } from '@trada/ui/authScreens'
-import { AppShell, PermissionDebugFloatingNotice as PermissionDebugNotice } from '@trada/ui/shell'
+import { AppShell, MobileMenuLogoutAction, PermissionDebugFloatingNotice as PermissionDebugNotice } from '@trada/ui/shell'
 import { ErrorState } from '@trada/ui/states'
+import { useToastEventListener } from '@trada/ui/toast'
 import { DEFAULT_PLAN_MODEL, normalizePlanModel, type PlanModel } from './planModel'
 
 const CoverageBoardPage = lazy(() =>
@@ -288,9 +290,7 @@ function StokaWorkspace({
 
   useEffect(() => {
     if (activeView !== 'full_matrix') return
-    const searchParams = new URLSearchParams(window.location.search)
-    searchParams.set('subview', workbenchSubview)
-    window.history.replaceState(null, '', `${window.location.pathname}?${searchParams.toString()}${window.location.hash}`)
+    replaceSearchParams({ subview: workbenchSubview })
   }, [activeView, workbenchSubview])
 
   useEffect(() => {
@@ -301,16 +301,7 @@ function StokaWorkspace({
     setMobileMenuOpen(false)
   }, [activeView])
 
-  useEffect(() => {
-    function handleToast(event: Event) {
-      const detail = (event as CustomEvent<ToastEventDetail>).detail
-      if (!detail?.message) return
-      pushToast(detail.message, detail.tone)
-    }
-
-    window.addEventListener(STOKA_TOAST_EVENT, handleToast)
-    return () => window.removeEventListener(STOKA_TOAST_EVENT, handleToast)
-  }, [pushToast])
+  useToastEventListener(STOKA_TOAST_EVENT, pushToast)
 
   useEffect(() => {
     return () => {
@@ -734,15 +725,7 @@ function StokaWorkspace({
                 <strong>{option.description}</strong>
               </a>
             ))}
-            <button
-              className="mobile-menu__item mobile-menu__item--logout"
-              disabled={loggingOut}
-              onClick={() => void logout()}
-              type="button"
-            >
-              <LogOut aria-hidden="true" size={16} />
-              <span>退出</span>
-            </button>
+            <MobileMenuLogoutAction disabled={loggingOut} label="退出" onLogout={() => void logout()} />
           </>
         ),
       }}

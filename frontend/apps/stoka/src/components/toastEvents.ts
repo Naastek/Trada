@@ -1,10 +1,7 @@
-import type { ToastItem } from './Toast'
+import { createToastDispatcher, type ToastEventDetail } from '@trada/ui/toast'
 
-export type ToastEventDetail = { message: string; tone?: ToastItem['tone'] }
+export type { ToastEventDetail }
 
 export const STOKA_TOAST_EVENT = 'stoka:toast'
 
-export function dispatchToast(message: string, tone: ToastItem['tone'] = 'info') {
-  if (typeof window === 'undefined' || !message) return
-  window.dispatchEvent(new CustomEvent<ToastEventDetail>(STOKA_TOAST_EVENT, { detail: { message, tone } }))
-}
+export const dispatchToast = createToastDispatcher(STOKA_TOAST_EVENT)

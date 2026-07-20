@@ -1259,6 +1259,24 @@ describe('Seal workspace', () => {
     expect(confirmSpy).not.toHaveBeenCalled()
   })
 
+  it('keeps the mobile menu open when mobile logout is cancelled at the draft leave prompt', async () => {
+    const fetchMock = vi.mocked(fetch)
+    render(<App />)
+
+    await openDraft()
+    fireEvent.click(screen.getByRole('button', { name: '打开手机菜单' }))
+    const mobileNavigation = screen.getByRole('navigation', { name: '手机导航' })
+    fireEvent.click(within(mobileNavigation).getByRole('button', { name: '退出登录' }))
+
+    const leaveDialog = await screen.findByRole('dialog', { name: '离开前保存草稿？' })
+    expect(screen.getByRole('navigation', { name: '手机导航' })).toBeInTheDocument()
+    fireEvent.click(within(leaveDialog).getByRole('button', { name: '继续编辑' }))
+
+    expect(screen.queryByRole('dialog', { name: '离开前保存草稿？' })).not.toBeInTheDocument()
+    expect(screen.getByRole('navigation', { name: '手机导航' })).toBeInTheDocument()
+    expect(fetchMock.mock.calls.some(([input]) => String(input) === '/trada/passauth/api/auth/logout')).toBe(false)
+  })
+
   it('revokes the PassAuth session after confirmed logout', async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const path = String(input)
@@ -1786,7 +1804,7 @@ describe('Seal workspace', () => {
     render(<App />)
 
     await screen.findByRole('navigation', { name: 'Seal 导航' })
-    expect(screen.getByRole('heading', { name: '操作日志' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '操作日志' })).toBeInTheDocument()
     expect(screen.queryByText('暂无可进入的页面')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '操作日志' })).toBeEnabled()
     expect(screen.getByRole('button', { name: '印章库' })).toBeDisabled()

@@ -118,6 +118,42 @@
   table-layout: auto;
 }
 
+/* Shared column classes only communicate geometry. Stoka retains its own
+   auto-layout, dense borders and business-specific cells so long route and
+   milestone content can extend inside the viewport instead of being clipped. */
+.data-table--semantic .trada-data-table__column--identity {
+  width: 9.5rem;
+}
+
+.data-table--semantic .trada-data-table__column--status {
+  width: 5.5rem;
+}
+
+.data-table--semantic .trada-data-table__column--compact-control {
+  width: 4.5rem;
+}
+
+.data-table--semantic .trada-data-table__column--date {
+  width: 9.5rem;
+}
+
+.data-table--semantic .trada-data-table__column--quantity {
+  width: 7.5rem;
+}
+
+.data-table--semantic .trada-data-table__column--actions {
+  width: 10rem;
+}
+
+.data-table--semantic .trada-data-table__column--wide-actions,
+.data-table--semantic .trada-data-table__column--wide-content {
+  width: 14rem;
+}
+
+.data-table--semantic .trada-data-table__column--content {
+  width: 8rem;
+}
+
 .data-table thead {
   position: relative;
   z-index: 4;

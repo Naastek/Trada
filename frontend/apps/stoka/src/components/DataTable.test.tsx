@@ -50,6 +50,65 @@ describe('DataTable column controls', () => {
     expect(screen.getByRole('table', { name: '供货矩阵' })).toHaveClass('coverage-overview-table')
   })
 
+  it('uses shared semantic geometry classes without taking over Stoka table appearance', () => {
+    render(
+      <DataTable
+        ariaLabel="几何列宽表"
+        rows={[{ id: '1', warehouse: '上海仓', quantity: '20', status: '正常', updatedAt: '2026-07-20' }]}
+        columns={[
+          { key: 'warehouse', title: '仓库', width: 'identity', render: (row) => String(row.warehouse) },
+          { key: 'quantity', title: '数量', width: 'quantity', render: (row) => String(row.quantity) },
+          { key: 'status', title: '状态', width: 'status', render: (row) => String(row.status) },
+          { key: 'updatedAt', title: '更新', width: 'date', render: (row) => String(row.updatedAt) },
+        ]}
+      />,
+    )
+
+    const table = screen.getByRole('table', { name: '几何列宽表' })
+    expect(table).toHaveClass('data-table--semantic')
+    expect(table).not.toHaveClass('trada-data-table')
+    const columns = table.querySelectorAll('col')
+    expect(columns).toHaveLength(4)
+    expect(columns[0]).toHaveClass('trada-data-table__column--identity')
+    expect(columns[1]).toHaveClass('trada-data-table__column--quantity')
+    expect(columns[2]).toHaveClass('trada-data-table__column--status')
+    expect(columns[3]).toHaveClass('trada-data-table__column--date')
+  })
+
+  it('rejects unsafe partial semantic geometry instead of silently falling back to content width', () => {
+    const unsafeColumns = [
+      { key: 'warehouse', title: '仓库', width: 'identity', render: (row: Record<string, unknown>) => String(row.warehouse) },
+      { key: 'quantity', title: '数量', render: (row: Record<string, unknown>) => String(row.quantity) },
+    ] as unknown as Array<import('./DataTable').DataTableColumn<Record<string, unknown>>>
+
+    expect(() => render(
+      <DataTable ariaLabel="不完整列宽表" rows={[{ id: '1', warehouse: '上海仓', quantity: '20' }]} columns={unsafeColumns} />,
+    )).toThrow('DataTable requires an explicit semantic width for every column: quantity')
+  })
+
+  it('keeps conditional action columns aligned in both branches', () => {
+    function ConditionalTable({ canEdit }: { canEdit: boolean }) {
+      return (
+        <DataTable
+          ariaLabel={canEdit ? '可编辑条件表' : '只读条件表'}
+          rows={[{ id: '1', warehouse: '上海仓', quantity: '20' }]}
+          columns={[
+            { key: 'warehouse', title: '仓库', width: 'identity', render: (row) => String(row.warehouse) },
+            { key: 'quantity', title: '数量', width: 'quantity', render: (row) => String(row.quantity) },
+            ...(canEdit ? [{ key: 'actions', title: '操作', width: 'actions' as const, render: () => <button type="button">编辑</button> }] : []),
+          ]}
+        />
+      )
+    }
+
+    const { rerender } = render(<ConditionalTable canEdit />)
+    expect(screen.getByRole('table', { name: '可编辑条件表' }).querySelectorAll('col')).toHaveLength(3)
+    expect(screen.getByRole('table', { name: '可编辑条件表' }).querySelector('col:last-child')).toHaveClass('trada-data-table__column--actions')
+
+    rerender(<ConditionalTable canEdit={false} />)
+    expect(screen.getByRole('table', { name: '只读条件表' }).querySelectorAll('col')).toHaveLength(2)
+  })
+
   it('adds formula hover affordances to numeric and dated table cells', async () => {
     const user = userEvent.setup()
     render(
@@ -57,9 +116,9 @@ describe('DataTable column controls', () => {
         ariaLabel="库存公式表"
         rows={[{ id: '1', quantity: '20.5', updatedAt: '2026-06-18', warehouse: '上海仓' }]}
         columns={[
-          { key: 'warehouse', title: '仓库', render: (row) => String(row.warehouse) },
-          { key: 'quantity', title: '数量吨', render: (row) => String(row.quantity) },
-          { key: 'updatedAt', title: '更新日期', render: (row) => String(row.updatedAt) },
+          { key: 'warehouse', title: '仓库', width: 'identity', render: (row) => String(row.warehouse) },
+          { key: 'quantity', title: '数量吨', width: 'quantity', render: (row) => String(row.quantity) },
+          { key: 'updatedAt', title: '更新日期', width: 'date', render: (row) => String(row.updatedAt) },
         ]}
       />,
     )
@@ -107,7 +166,7 @@ describe('DataTable column controls', () => {
           }],
         }}
         columns={[
-          { key: 'order', title: '订单', render: (row) => String(row.order) },
+          { key: 'order', title: '订单', width: 'identity', render: (row) => String(row.order) },
         ]}
       />,
     )
@@ -144,6 +203,7 @@ describe('DataTable column controls', () => {
           {
             key: 'warehouse',
             title: '仓库',
+            width: 'identity',
             sortField: 'warehouse',
             filterControl: (
               <TableFilterSelect
@@ -159,6 +219,7 @@ describe('DataTable column controls', () => {
           {
             key: 'quantity',
             title: '数量',
+            width: 'quantity',
             sortField: 'quantity',
             render: (row) => String(row.quantity),
           },
@@ -205,6 +266,7 @@ describe('DataTable column controls', () => {
           {
             key: 'warehouse',
             title: '仓库',
+            width: 'identity',
             sortField: 'warehouse',
             filterActive: true,
             filterControl: (
@@ -265,9 +327,9 @@ describe('DataTable column controls', () => {
             />
           )}
           columns={[
-            { key: 'warehouse', title: '仓库', sortField: 'warehouse', render: (row) => String(row.warehouse) },
-            { key: 'quantity', title: '数量', sortField: 'quantity', render: (row) => String(row.quantity) },
-            { key: 'product', title: '产品', sortField: 'product', render: (row) => String(row.product) },
+            { key: 'warehouse', title: '仓库', width: 'identity', sortField: 'warehouse', render: (row) => String(row.warehouse) },
+            { key: 'quantity', title: '数量', width: 'quantity', sortField: 'quantity', render: (row) => String(row.quantity) },
+            { key: 'product', title: '产品', width: 'identity', sortField: 'product', render: (row) => String(row.product) },
           ]}
         />
       )

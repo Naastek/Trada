@@ -1199,27 +1199,12 @@
 }
 
 .toast-container {
-  position: fixed;
-  top: 18px;
-  right: 18px;
-  z-index: var(--trada-z-popover);
-  display: grid;
-  gap: 8px;
-  max-width: min(420px, calc(100vw - 32px));
+  --trada-toast-border: var(--color-border-panel);
+  --trada-toast-background: var(--color-surface);
+  --trada-toast-shadow: 0 12px 32px color-mix(in srgb, var(--color-brand-strong) 12%, transparent);
+  --trada-toast-success-color: var(--coverage-covered-fg);
+  --trada-toast-error-color: var(--color-danger);
 }
-
-.toast {
-  min-width: 220px;
-  max-width: 100%;
-  padding: 10px 12px;
-  border: 1px solid var(--color-border-panel);
-  border-radius: 8px;
-  background: var(--color-surface);
-  box-shadow: 0 12px 32px color-mix(in srgb, var(--color-brand-strong) 12%, transparent);
-}
-
-.toast--success { color: var(--coverage-covered-fg); }
-.toast--error { color: var(--color-danger); }
 
 .confirm-message {
   margin: 0;

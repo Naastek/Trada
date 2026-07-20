@@ -402,10 +402,11 @@ function BusinessParameterSettings({ data, reload }: { data: AppData; reload: ()
                 <DataTable
                   rows={rows as unknown as Record<string, unknown>[]}
                   columns={[
-                    { key: 'label', title: '参数', render: (row) => parameterLabel(row) },
+                    { key: 'label', title: '参数', width: 'identity', render: (row) => parameterLabel(row) },
                     {
                       key: 'value',
                       title: '当前值',
+                      width: 'wide-content',
                       render: (row) => (
                         <input
                           aria-label={`${parameterLabel(row)} 当前值`}
@@ -434,6 +435,7 @@ function BusinessParameterSettings({ data, reload }: { data: AppData; reload: ()
                     {
                       key: 'action',
                       title: '操作',
+                      width: 'actions',
                       render: (row) => (
                         <TextAction icon={<Save size={13} />} onClick={() => void save(String(row.key))}>
                           保存
@@ -632,14 +634,15 @@ export function BackupManagementPanels({
         ) : null}
         {!backupsLoading && !backupsError && backups.length === 0 ? <EmptyState title="暂无备份" /> : null}
         {!backupsLoading && !backupsError && backups.length > 0 ? <DataTable rows={backups as unknown as Record<string, unknown>[]} columns={[
-          { key: 'file', title: '文件', render: (row) => String(row.file_name) },
-          { key: 'type', title: '类型', render: (row) => String(row.backup_type) },
-          { key: 'size', title: '大小', render: (row) => `${Math.round(n(row.file_size_bytes) / 1024)} KB` },
-          { key: 'status', title: '状态', render: (row) => <Badge value={String(row.status)} /> },
-          { key: 'created', title: '创建时间', render: (row) => String(row.created_at).slice(0, 19).replace('T', ' ') },
+          { key: 'file', title: '文件', width: 'wide-content', render: (row) => String(row.file_name) },
+          { key: 'type', title: '类型', width: 'content', render: (row) => String(row.backup_type) },
+          { key: 'size', title: '大小', width: 'quantity', render: (row) => `${Math.round(n(row.file_size_bytes) / 1024)} KB` },
+          { key: 'status', title: '状态', width: 'status', render: (row) => <Badge value={String(row.status)} /> },
+          { key: 'created', title: '创建时间', width: 'date', render: (row) => String(row.created_at).slice(0, 19).replace('T', ' ') },
           {
             key: 'action',
             title: '操作',
+            width: 'wide-actions',
             render: (row) => {
               const status = String(row.status).toLowerCase()
               const unavailableReason = String(row.message ?? '').trim()

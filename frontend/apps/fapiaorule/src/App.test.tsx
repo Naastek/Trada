@@ -184,6 +184,42 @@ describe('Fapiao app', () => {
     expect(screen.getByLabelText(/识别关键词/)).toHaveValue('出租车\n网约车\n客运')
   })
 
+  it('starts logout from the real mobile menu and disables it while PassAuth is pending', async () => {
+    const fetchMock = vi.mocked(fetch)
+    const baseImplementation = fetchMock.getMockImplementation()!
+    let logoutAttempts = 0
+    let resolveLogout!: (response: Response) => void
+    const pendingLogout = new Promise<Response>((resolve) => {
+      resolveLogout = resolve
+    })
+    fetchMock.mockImplementation(async (input, init) => {
+      if (String(input).includes('/auth/logout') && init?.method === 'POST') {
+        logoutAttempts += 1
+        return pendingLogout
+      }
+      return baseImplementation(input, init)
+    })
+
+    render(<App />)
+    expect(await screen.findByRole('heading', { name: '1. 上传发票（行程单自动剔除）' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '打开手机菜单' }))
+
+    const mobileNavigation = screen.getByRole('navigation', { name: '手机导航' })
+    const mobileLogout = within(mobileNavigation).getByRole('button', { name: '退出登录' })
+    expect(mobileLogout).toBeEnabled()
+
+    fireEvent.click(mobileLogout)
+    await waitFor(() => expect(logoutAttempts).toBe(1))
+    expect(mobileLogout).toBeDisabled()
+    fireEvent.click(mobileLogout)
+    expect(logoutAttempts).toBe(1)
+
+    resolveLogout(response({ message: 'PassAuth 暂时不可用' }, 503))
+    expect(await screen.findByText(/退出失败：PassAuth 暂时不可用/)).toBeInTheDocument()
+    expect(screen.getByRole('navigation', { name: '手机导航' })).toBeInTheDocument()
+    expect(mobileLogout).toBeEnabled()
+  })
+
   it('retries the full bootstrap to restore the account-specific active batch', async () => {
     storage.set('fapiaorule:active-batch-id:u-1', persistedBatch.id)
     let accountRequests = 0

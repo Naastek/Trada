@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
 import { requestJson } from './api/client'
 import { Page } from './components/Primitives'
+import { STOKA_TOAST_EVENT } from './components/toastEvents'
 
 function resolveCssImport(fromFile: string, importPath: string): string {
   if (importPath.startsWith('@trada/ui/')) {
@@ -155,6 +156,25 @@ describe('App account management', () => {
     window.localStorage.clear()
   })
 
+  it('receives the App-owned toast event through the real workspace listener', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      if (String(input) === '/api/me') return jsonResponse({ user: adminUser })
+      return rowsResponse()
+    })
+
+    render(<App />)
+    await screen.findByRole('heading', { name: '全盘透视' })
+    expect(document.querySelector('.trada-toast-viewport')).toHaveAttribute('aria-live', 'polite')
+
+    act(() => {
+      window.dispatchEvent(new CustomEvent(STOKA_TOAST_EVENT, {
+        detail: { message: 'Stoka 真实事件通知', tone: 'error' },
+      }))
+    })
+
+    expect(screen.getByText('Stoka 真实事件通知')).toHaveClass('trada-toast--error')
+  })
+
   it('routes unauthenticated users to PassAuth without local login', async () => {
     const requests: string[] = []
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
@@ -222,6 +242,46 @@ describe('App account management', () => {
         init: expect.objectContaining({ credentials: 'include', method: 'POST' }),
       }),
     )
+  })
+
+  it('starts ordered logout from the real mobile menu and disables it while PassAuth is pending', async () => {
+    const logoutOrder: string[] = []
+    let resolvePassAuthLogout!: (response: Response) => void
+    const pendingPassAuthLogout = new Promise<Response>((resolve) => {
+      resolvePassAuthLogout = resolve
+    })
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input)
+      if (url === '/api/me') return jsonResponse({ user: adminUser })
+      if (url === '/trada/passauth/api/auth/logout' && init?.method === 'POST') {
+        logoutOrder.push('passauth')
+        return pendingPassAuthLogout
+      }
+      if (url === '/api/auth/logout' && init?.method === 'POST') {
+        logoutOrder.push('local')
+        return jsonResponse({ ok: true })
+      }
+      return rowsResponse()
+    })
+
+    render(<App />)
+    expect(await screen.findByRole('heading', { name: '全盘透视' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '打开手机菜单' }))
+
+    const mobileNavigation = screen.getByRole('navigation', { name: '手机导航' })
+    const mobileLogout = within(mobileNavigation).getByRole('button', { name: '退出' })
+    expect(mobileLogout).toBeEnabled()
+
+    fireEvent.click(mobileLogout)
+    await waitFor(() => expect(logoutOrder).toEqual(['passauth']))
+    expect(mobileLogout).toBeDisabled()
+    fireEvent.click(mobileLogout)
+    expect(logoutOrder).toEqual(['passauth'])
+
+    resolvePassAuthLogout(jsonResponse({ message: 'PassAuth 暂时不可用' }, 503))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Stoka 工作区仍保留')
+    expect(logoutOrder).toEqual(['passauth'])
+    expect(mobileLogout).toBeEnabled()
   })
 
   it('retains the workspace after PassAuth logout fails and retries PassAuth before local logout', async () => {

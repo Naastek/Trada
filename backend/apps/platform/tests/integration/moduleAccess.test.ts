@@ -7,6 +7,7 @@ import request from 'supertest'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import { MODULE_KEYS, type ModuleKey } from '@trada/shared/moduleAccess'
+import type { PlatformModuleAccessResponseDto } from '@trada/contracts/passauth'
 
 import { hashPassword } from '../../server/auth/password'
 import { createApp, type CreateAppOptions } from '../../server/createApp'
@@ -267,7 +268,7 @@ describe('PassAuth module grants', () => {
         grant: { accountId: target.id, moduleKey: 'expenses', enabled: true },
       })
 
-    await operator.get('/internal/passauth/module-access/expenses').expect(200, {
+    const response = await operator.get('/internal/passauth/module-access/expenses').expect(200, {
       access: {
         accountId: target.id,
         username: 'operator',
@@ -276,6 +277,9 @@ describe('PassAuth module grants', () => {
         moduleKey: 'expenses',
       },
     })
+    const wireResponse: PlatformModuleAccessResponseDto = response.body
+    expect(wireResponse.access).not.toHaveProperty('sessionToken')
+    expect(wireResponse.access).not.toHaveProperty('modulePermissions')
   })
 
   it('stores editable module role labels and exposes them to module access checks', async () => {

@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { CheckCircle2, Download, FileCheck2, FileJson, FileSearch, FileUp, FolderCheck, History, Inbox, LogOut, Plus, ScanText, Save, Settings2, TriangleAlert, UserRoundCog, Workflow } from 'lucide-react'
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
+import { readAllowedSearchParam, replaceSearchParams } from '@trada/shared/navigationState'
 import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
 import { PassAuthRedirectScreen, SessionExpiredDialog } from '@trada/ui/authScreens'
 import { Button, IconButton } from '@trada/ui/controls'
 import { Field, FileInput, FormGrid, NativeSelectField } from '@trada/ui/form'
-import { AppShell } from '@trada/ui/shell'
+import { AppShell, MobileMenuLogoutAction } from '@trada/ui/shell'
 import { useIdleSessionGuard } from '@trada/ui/sessionGuard'
 import { Modal, ModalActions, Page, Panel, useConfirmDialog } from '@trada/ui/surfaces'
 import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
@@ -26,13 +27,10 @@ const ACTIVE_BATCH_STORAGE_KEY = 'expenses:active-batch-id'
 const emptyEditor = (): Editor => ({ category: null, name: '', form: '费用报销', note: '' })
 function viewTitle(view: View) { return NAV.find((item) => item.view === view)?.label ?? '报销工作台' }
 function initialView(): View {
-  const requested = new URLSearchParams(window.location.search).get('view')
-  return NAV.some((item) => item.view === requested) ? requested as View : 'workbench'
+  return readAllowedSearchParam('view', NAV.map((item) => item.view)) ?? 'workbench'
 }
 function writeViewToUrl(view: View) {
-  const searchParams = new URLSearchParams(window.location.search)
-  searchParams.set('view', view)
-  window.history.replaceState(null, '', `${window.location.pathname}?${searchParams.toString()}${window.location.hash}`)
+  replaceSearchParams({ view })
 }
 function errorMessage(value: unknown, fallback: string) { return value instanceof Error ? value.message : fallback }
 function activeBatchStorageKey(authUserId: string) { return `${ACTIVE_BATCH_STORAGE_KEY}:${authUserId}` }
@@ -241,9 +239,6 @@ export default function App() {
   }
   async function logout() {
     if (currentViewDirty && !(await confirmCurrentDraftDiscard())) return
-    setRuleDraftDirty(false)
-    setWorkbenchDraftDirty(false)
-    setPdfSettingsDraftDirty(false)
     setLoggingOut(true)
     setLogoutError('')
     try {
@@ -263,7 +258,7 @@ export default function App() {
     collapsed={sidebarCollapsed} onToggleCollapsed={() => setSidebarCollapsed((value) => !value)} brand={{ title: 'Expenses', subtitle: '费用报销' }} appSwitchOptions={APP_SWITCH_OPTIONS}
     nav={<nav aria-label="Expenses 主导航" className="nav-list">{visibleNav.map(({ view: target, label, icon: Icon }) => <button aria-current={view === target ? 'page' : undefined} className={view === target ? 'nav-item nav-item--active' : 'nav-item'} key={target} type="button" onClick={() => void navigateTo(target)}><Icon aria-hidden="true" size={16} /><span className="nav-item__label">{label}</span></button>)}</nav>}
     footer={<><div><strong>{currentUserName}</strong><span>{isPlatformAdmin ? '管理员' : '普通用户'}</span></div><IconButton disabled={loggingOut} icon={<LogOut size={15} />} label="退出到登录页" light={false} onClick={() => void logout()} /></>}
-    mobile={{ menuOpen: mobileMenuOpen, onToggleMenu: () => setMobileMenuOpen((value) => !value), subtitle: viewTitle(view), menu: <>{visibleNav.map(({ view: target, label, icon: Icon }) => <button aria-current={view === target ? 'page' : undefined} className={view === target ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'} key={target} type="button" onClick={() => void navigateTo(target, true)}><Icon aria-hidden="true" size={16} /><span>{label}</span></button>)}{APP_SWITCH_OPTIONS.map((option) => <a aria-current={option.current ? 'page' : undefined} aria-label={`${option.label} ${option.description}`} className="mobile-menu__item" href={option.href} key={option.key} onClick={option.current ? (event) => event.preventDefault() : undefined}><span>{option.label}</span><strong>{option.description}</strong></a>)}</> }}
+    mobile={{ menuOpen: mobileMenuOpen, onToggleMenu: () => setMobileMenuOpen((value) => !value), subtitle: viewTitle(view), menu: <>{visibleNav.map(({ view: target, label, icon: Icon }) => <button aria-current={view === target ? 'page' : undefined} className={view === target ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'} key={target} type="button" onClick={() => void navigateTo(target, true)}><Icon aria-hidden="true" size={16} /><span>{label}</span></button>)}{APP_SWITCH_OPTIONS.map((option) => <a aria-current={option.current ? 'page' : undefined} aria-label={`${option.label} ${option.description}`} className="mobile-menu__item" href={option.href} key={option.key} onClick={option.current ? (event) => event.preventDefault() : undefined}><span>{option.label}</span><strong>{option.description}</strong></a>)}<MobileMenuLogoutAction disabled={loggingOut} onLogout={() => void logout()} /></> }}
     overlay={<>
       {logoutError && !sessionExpired ? (
         <ErrorState className="logout-error-banner" message={logoutError} action={<Button onClick={() => void logout()}>重试退出</Button>} />

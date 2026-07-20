@@ -398,11 +398,13 @@ export function PlanOrderComparisonPanel({
               {
                 key: 'outboundDate',
                 title: '提货日期',
+                width: 'date',
                 render: (row) => displayDate(String((row as unknown as PlanOrderComparisonOrderDetail).outboundDate)),
               },
               {
                 key: 'customer',
                 title: '客户',
+                width: 'identity',
                 render: (row) => {
                   const order = row as unknown as PlanOrderComparisonOrderDetail
                   return order.customerName || order.customerId
@@ -411,6 +413,7 @@ export function PlanOrderComparisonPanel({
               {
                 key: 'qtyTon',
                 title: '订单量',
+                width: 'quantity',
                 render: (row) => `${ton((row as unknown as PlanOrderComparisonOrderDetail).qtyTon)} 吨`,
               },
             ]}
@@ -473,17 +476,19 @@ export function PlanOrderComparisonPanel({
           {
             key: 'period',
             title: '周期',
+            width: 'date',
             render: (row) => {
               const current = row as unknown as ComparisonTableRow
               return <span className="plan-order-period-label">{current.periodLabel}</span>
             },
           },
-          { key: 'product', title: 'SKU', render: (row) => String((row as unknown as ComparisonTableRow).productName) },
-          { key: 'warehouse', title: '港口大仓', render: (row) => String((row as unknown as ComparisonTableRow).warehouseName) },
-          { key: 'planned', title: '计划量', render: (row) => `${ton((row as unknown as ComparisonTableRow).cell.plannedQtyTon)} 吨` },
+          { key: 'product', title: 'SKU', width: 'identity', render: (row) => String((row as unknown as ComparisonTableRow).productName) },
+          { key: 'warehouse', title: '港口大仓', width: 'identity', render: (row) => String((row as unknown as ComparisonTableRow).warehouseName) },
+          { key: 'planned', title: '计划量', width: 'quantity', render: (row) => `${ton((row as unknown as ComparisonTableRow).cell.plannedQtyTon)} 吨` },
           {
             key: 'orders',
             title: '订单量',
+            width: 'quantity',
             render: (row) => {
               const current = row as unknown as ComparisonTableRow
               const orders = current.cell.orders ?? []
@@ -516,19 +521,21 @@ export function PlanOrderComparisonPanel({
               )
             },
           },
-          { key: 'variance', title: '差异量', render: (row) => `${ton((row as unknown as ComparisonTableRow).cell.varianceQtyTon)} 吨` },
+          { key: 'variance', title: '差异量', width: 'quantity', render: (row) => `${ton((row as unknown as ComparisonTableRow).cell.varianceQtyTon)} 吨` },
           {
             key: 'fillRate',
             title: '叫货率',
+            width: 'quantity',
             render: (row) => {
               const fillRate = (row as unknown as ComparisonTableRow).cell.fillRatePct
               return fillRate == null ? '-' : `${pct(fillRate)}%`
             },
           },
-          { key: 'uncovered', title: '未下单计划', render: (row) => `${ton((row as unknown as ComparisonTableRow).cell.uncoveredPlannedQtyTon)} 吨` },
+          { key: 'uncovered', title: '未下单计划', width: 'quantity', render: (row) => `${ton((row as unknown as ComparisonTableRow).cell.uncoveredPlannedQtyTon)} 吨` },
           {
             key: 'status',
             title: '状态',
+            width: 'status',
             render: (row) => {
               const status = (row as unknown as ComparisonTableRow).cell.status
               return <span className={`badge badge--${STATUS_TONES[status]}`}>{STATUS_LABELS[status]}</span>

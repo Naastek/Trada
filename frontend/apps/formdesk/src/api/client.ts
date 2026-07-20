@@ -1,4 +1,5 @@
 import type { BootstrapPayload, DraftFormValues, SignatureLayerState } from '../../shared/types'
+import { createBrowserTransport, requestErrorStatus as browserRequestErrorStatus } from '@trada/shared/browserTransport'
 import { TRADA_API_BASE_PATHS } from '@trada/shared/runtimeTopology'
 
 export const SESSION_EXPIRED_EVENT = 'formdesk:session-expired'
@@ -25,14 +26,7 @@ function createRequestError(message: string, status: number): RequestError {
   return Object.assign(new Error(message), { status })
 }
 
-export function requestErrorStatus(error: unknown): number | null {
-  return typeof error === 'object' &&
-    error !== null &&
-    'status' in error &&
-    typeof (error as { status?: unknown }).status === 'number'
-    ? (error as { status: number }).status
-    : null
-}
+export const requestErrorStatus = browserRequestErrorStatus
 
 export function requestErrorMessage(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message : fallback
@@ -42,42 +36,27 @@ function isAbortError(error: unknown): boolean {
   return error instanceof DOMException && error.name === 'AbortError'
 }
 
-export function apiUrl(url: string): string {
-  return url.startsWith('/api') ? `${apiBasePath}${url.slice('/api'.length)}` : url
-}
-
 function notifySessionExpired(url: string) {
-  if (url.includes('/auth/logout')) {
+  const queryOrHashIndex = url.search(/[?#]/)
+  const pathname = queryOrHashIndex === -1 ? url : url.slice(0, queryOrHashIndex)
+  if (pathname === '/auth/logout' || pathname.endsWith('/auth/logout')) {
     return
   }
 
   window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT))
 }
 
+const browserTransport = createBrowserTransport({
+  apiBasePath,
+  onSessionExpired: () => notifySessionExpired('/api/session'),
+})
+
+export function apiUrl(url: string): string {
+  return browserTransport.apiUrl(url)
+}
+
 export async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(apiUrl(url), {
-    credentials: 'include',
-    ...init,
-    headers: {
-      Accept: 'application/json',
-      ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
-      ...init?.headers,
-    },
-  })
-
-  if (!response.ok) {
-    if (response.status === 401) {
-      notifySessionExpired(url)
-    }
-    const body = (await response.json().catch(() => null)) as { message?: string } | null
-    throw createRequestError(body?.message ?? '请求失败', response.status)
-  }
-
-  if (response.status === 204) {
-    return undefined as T
-  }
-
-  return (await response.json()) as T
+  return browserTransport.requestJson<T>(url, init)
 }
 
 export async function revokePassAuthSession(): Promise<void> {

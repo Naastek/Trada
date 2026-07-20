@@ -1,7 +1,9 @@
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Search, ServerCog, ShieldCheck, SlidersHorizontal, UserPlus, X } from 'lucide-react'
+import { ServerCog, ShieldCheck, SlidersHorizontal, UserPlus, X } from 'lucide-react'
+import { getTradaApp } from '@trada/shared/appManifest'
 import { MODULE_KEYS, type ModuleGrant, type ModuleKey } from '@trada/shared/moduleAccess'
 import { Button, IconButton } from '@trada/ui/controls'
+import { SearchField } from '@trada/ui/form'
 import { Modal, ModalActions, Page, Section, useConfirmDialog } from '@trada/ui/surfaces'
 import { EmptyState, ErrorState, LoadingState, SuccessState } from '@trada/ui/states'
 
@@ -79,17 +81,9 @@ const SEAL_ROLE_OPTIONS: Array<{ value: string; label: string; description: stri
   { value: 'operator', label: '用印员', description: '可处理日常用印和归档流程' },
 ]
 
-const MODULE_LABELS: Record<ModuleKey, string> = {
-  formdesk: 'FormDesk',
-  stoka: 'Stoka',
-  seal: 'Seal',
-  fapiaorule: 'Fapiao',
-  expenses: 'Expenses',
-}
-
 const MODULE_OPTIONS: Array<{ key: ModuleKey; label: string }> = MODULE_KEYS.map((key) => ({
   key,
-  label: MODULE_LABELS[key],
+  label: getTradaApp(key).label,
 }))
 
 type RoleLabelProject =
@@ -898,16 +892,12 @@ export function IdManager({ currentAccount, onCurrentAccountChange }: IdManagerP
       <ToastMessage value={createMessage} />
 
       <section className="filters-bar" aria-label="账号筛选">
-        <label className="search-field">
-          <Search aria-hidden="true" size={16} />
-          <span className="sr-only">按显示名或用户名筛选</span>
-          <input
-            aria-label="按显示名或用户名筛选"
-            placeholder="筛选显示名或用户名"
-            value={usernameFilter}
-            onChange={(event) => setUsernameFilter(event.target.value)}
-          />
-        </label>
+        <SearchField
+          ariaLabel="按显示名或用户名筛选"
+          placeholder="筛选显示名或用户名"
+          value={usernameFilter}
+          onValueChange={setUsernameFilter}
+        />
         <label>
           状态
           <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as StatusFilter)}>

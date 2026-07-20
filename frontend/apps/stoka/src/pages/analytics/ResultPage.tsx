@@ -403,10 +403,11 @@ export function ResultPage({
     }
   }
 
-  const shortageTableColumns: Array<DataTableColumn<Record<string, unknown>>> = [
+  const shortageTableColumns = [
     {
       key: 'deadline',
       title: '到仓截止',
+      width: 'date',
       sortField: 'deadline',
       filterActive: Boolean(filters.from || filters.to),
       filterControl: (
@@ -420,11 +421,13 @@ export function ResultPage({
     {
       key: 'productionDate',
       title: '建议生产时间',
+      width: 'date',
       render: (row) => suggestedProductionLabel(String(row.demandDate ?? ''), productionLeadDayCount),
     },
     {
       key: 'customer',
       title: '客户',
+      width: 'identity',
       sortField: 'customer',
       filterActive: Boolean(filters.customerId),
       filterControl: (
@@ -441,6 +444,7 @@ export function ResultPage({
     {
       key: 'product',
       title: 'SKU',
+      width: 'identity',
       sortField: 'product',
       filterActive: Boolean(filters.productId),
       filterControl: (
@@ -457,6 +461,7 @@ export function ResultPage({
     {
       key: 'warehouse',
       title: '目标仓',
+      width: 'identity',
       sortField: 'warehouse',
       filterActive: Boolean(filters.warehouseId),
       filterControl: (
@@ -473,11 +478,13 @@ export function ResultPage({
     {
       key: 'owner',
       title: '负责人',
+      width: 'content',
       render: (row) => row.owner ? String(row.owner) : <span className="muted">未指派</span>,
     },
     {
       key: 'status',
       title: '处理状态',
+      width: 'status',
       render: (row) => (
         <span className={shortageStatusBadgeClass(String(row.status ?? ''))}>
           {shortageStatusLabel(String(row.status ?? ''))}
@@ -487,6 +494,7 @@ export function ResultPage({
     {
       key: 'shortage',
       title: '需安排吨数',
+      width: 'quantity',
       sortField: 'shortage',
       render: (row) => (
         <span className={n(row.shortageQtyTon) > 0 ? 'shortage-quantity shortage-quantity--danger' : 'shortage-quantity'}>
@@ -494,10 +502,11 @@ export function ResultPage({
         </span>
       ),
     },
-    { key: 'covered', title: '应供 / 已覆盖', sortField: 'covered', render: (row) => `${ton(row.requiredQtyTon)} / ${ton(row.allocatedQtyTon)} 吨` },
+    { key: 'covered', title: '应供 / 已覆盖', width: 'quantity', sortField: 'covered', render: (row) => `${ton(row.requiredQtyTon)} / ${ton(row.allocatedQtyTon)} 吨` },
     ...(canEditShortageWorklist ? [{
       key: 'edit',
       title: '处理',
+      width: 'actions' as const,
       render: (row: Record<string, unknown>) => {
         const shortage = row as unknown as ShortageWorklistRow
         return (
@@ -516,7 +525,7 @@ export function ResultPage({
         )
       },
     }] : []),
-  ]
+  ] satisfies Array<DataTableColumn<Record<string, unknown>>>
 
   return (
     <Page
@@ -658,25 +667,25 @@ export function ResultPage({
               <>
                 <Panel title="已覆盖来源" hint={`${drill.allocations.length} 条`}>
                   <DataTable rows={drill.allocations} columns={[
-                    { key: 'warehouse', title: '仓库', render: (row) => String(row.warehouse_name ?? row.source_warehouse_id ?? '-') },
-                    { key: 'date', title: '可用日', render: (row) => displayDate(row.available_date) },
-                    { key: 'qty', title: '分配吨数', render: (row) => String(row.allocated_qty_ton ?? '-') },
-                    { key: 'source', title: '来源', render: (row) => row.source_type === 'shipment' ? '船期安排' : '当前库存' },
+                    { key: 'warehouse', title: '仓库', width: 'identity', render: (row) => String(row.warehouse_name ?? row.source_warehouse_id ?? '-') },
+                    { key: 'date', title: '可用日', width: 'date', render: (row) => displayDate(row.available_date) },
+                    { key: 'qty', title: '分配吨数', width: 'quantity', render: (row) => String(row.allocated_qty_ton ?? '-') },
+                    { key: 'source', title: '来源', width: 'content', render: (row) => row.source_type === 'shipment' ? '船期安排' : '当前库存' },
                   ]} />
                 </Panel>
                 <Panel title="预警" hint={`${drill.alerts.length} 条`}>
                   <DataTable rows={drill.alerts} columns={[
-                    { key: 'type', title: '类型', render: (row) => row.alert_type ? alertTypeLabel(row.alert_type) : '-' },
-                    { key: 'date', title: '影响日期', render: (row) => displayDate(row.affected_date) },
-                    { key: 'reason', title: '说明', render: (row) => String(row.reason ?? '-') },
+                    { key: 'type', title: '类型', width: 'status', render: (row) => row.alert_type ? alertTypeLabel(row.alert_type) : '-' },
+                    { key: 'date', title: '影响日期', width: 'date', render: (row) => displayDate(row.affected_date) },
+                    { key: 'reason', title: '说明', width: 'wide-content', render: (row) => String(row.reason ?? '-') },
                   ]} />
                 </Panel>
                 <Panel title="补货需求" hint={`${drill.replenishmentRequirements.length} 条`}>
                   <DataTable rows={drill.replenishmentRequirements} columns={[
-                    { key: 'warehouse', title: '仓库', render: (row) => String(row.warehouse_name ?? row.warehouse_id ?? '-') },
-                    { key: 'period', title: '周期', render: (row) => displayDateRange(row.period_start, row.period_end) },
-                    { key: 'required', title: '需求吨数', render: (row) => String(row.required_qty_ton ?? '-') },
-                    { key: 'shortage', title: '需安排吨数', render: (row) => `${ton(row.shortage_qty_ton)} 吨` },
+                    { key: 'warehouse', title: '仓库', width: 'identity', render: (row) => String(row.warehouse_name ?? row.warehouse_id ?? '-') },
+                    { key: 'period', title: '周期', width: 'date', render: (row) => displayDateRange(row.period_start, row.period_end) },
+                    { key: 'required', title: '需求吨数', width: 'quantity', render: (row) => String(row.required_qty_ton ?? '-') },
+                    { key: 'shortage', title: '需安排吨数', width: 'quantity', render: (row) => `${ton(row.shortage_qty_ton)} 吨` },
                   ]} />
                 </Panel>
               </>

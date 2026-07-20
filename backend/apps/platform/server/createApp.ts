@@ -1,8 +1,11 @@
-import { randomBytes, timingSafeEqual } from 'node:crypto'
+import { randomBytes } from 'node:crypto'
 import express from 'express'
+import { hasValidInternalPlatformToken, INTERNAL_PLATFORM_TOKEN_HEADER } from '@trada/backend-kit/internalToken'
+import type { PlatformModuleAccessResponseDto } from '@trada/contracts/passauth'
 
+import { getTradaApp } from '@trada/shared/appManifest'
 import { isBrowserHtmlNavigationRequest } from '@trada/shared/httpNavigation'
-import { PLATFORM_INTERNAL_AUTH_REJECTED_HEADER, parseModuleKey, permissionDebugCookieName, type ModuleKey } from '@trada/shared/moduleAccess'
+import { MODULE_KEYS, PLATFORM_INTERNAL_AUTH_REJECTED_HEADER, parseModuleKey, permissionDebugCookieName, type ModuleKey } from '@trada/shared/moduleAccess'
 import { TRADA_DEPLOY_BASE_PATHS, tradaAuthRecoveryPath, withoutTrailingSlash } from '@trada/shared/runtimeTopology'
 import {
   AccountMutationConflictError,
@@ -230,14 +233,8 @@ function parseCookies(cookieHeader: string | undefined): Record<string, string> 
   return cookies
 }
 
-function constantTimeEqual(left: string, right: string): boolean {
-  const leftBuffer = Buffer.from(left)
-  const rightBuffer = Buffer.from(right)
-  return leftBuffer.length === rightBuffer.length && timingSafeEqual(leftBuffer, rightBuffer)
-}
-
 function requireInternalToken(request: express.Request, token: string) {
-  if (!token || !constantTimeEqual(request.get('x-trada-internal-token') ?? '', token)) {
+  if (!hasValidInternalPlatformToken(request.get(INTERNAL_PLATFORM_TOKEN_HEADER), token)) {
     throw new InternalTokenRejectedError(401, '内部接口认证失败')
   }
 }
@@ -554,11 +551,7 @@ async function modulePermissionResult<T>(request: () => Promise<T>): Promise<Mod
 }
 
 function moduleLabel(moduleKey: ModuleKey) {
-  if (moduleKey === 'formdesk') return 'FormDesk'
-  if (moduleKey === 'stoka') return 'Stoka'
-  if (moduleKey === 'seal') return 'Seal'
-  if (moduleKey === 'fapiaorule') return 'Fapiao'
-  return 'Expenses'
+  return getTradaApp(moduleKey).label
 }
 
 function permissionDebugCookiePath(moduleKey: ModuleKey) {
@@ -574,6 +567,25 @@ function permissionDebugAccount(account: NonNullable<ReturnType<PlatformReposito
     accountId: account.id,
     username: account.username,
     displayName: account.displayName.trim() || account.username,
+  }
+}
+
+function platformModuleAccessResponse(
+  account: Pick<NonNullable<ReturnType<PlatformRepository['getAccountById']>>, 'id' | 'username' | 'displayName' | 'isPlatformAdmin'>,
+  grant: { roleLabel?: string },
+  moduleKey: ModuleKey,
+  permissionDebug?: PlatformModuleAccessResponseDto['access']['permissionDebug'],
+): PlatformModuleAccessResponseDto {
+  return {
+    access: {
+      accountId: account.id,
+      username: account.username,
+      displayName: account.displayName.trim() || account.username,
+      ...(grant.roleLabel ? { roleLabel: grant.roleLabel } : {}),
+      isPlatformAdmin: account.isPlatformAdmin,
+      moduleKey,
+      ...(permissionDebug ? { permissionDebug } : {}),
+    },
   }
 }
 
@@ -656,13 +668,26 @@ async function ensureSealProfile(
   return moduleAdminClient.provisionSealProfile(account.id, moduleProfileProvisionInput(account, actor))
 }
 
+type ModuleProfileStrategy = 'formdesk' | 'stoka' | 'seal' | 'profileless'
+
+// This is intentionally an exhaustive business adapter, not manifest metadata.
+// A newly grantable App must choose its own profile boundary before Platform compiles.
+const MODULE_PROFILE_STRATEGIES = {
+  formdesk: 'formdesk',
+  stoka: 'stoka',
+  seal: 'seal',
+  fapiaorule: 'profileless',
+  expenses: 'profileless',
+} as const satisfies Record<ModuleKey, ModuleProfileStrategy>
+
 async function ensureModuleProfile(
   moduleKey: ModuleKey,
   moduleAdminClient: ModuleAdminClient | null,
   account: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
   actor: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
 ) {
-  if (moduleKey === 'fapiaorule' || moduleKey === 'expenses') {
+  const strategy = MODULE_PROFILE_STRATEGIES[moduleKey]
+  if (strategy === 'profileless') {
     return
   }
 
@@ -670,12 +695,12 @@ async function ensureModuleProfile(
     throw new ModuleAdminHttpError(503, `${moduleLabel(moduleKey)} 模块权限管理未配置`)
   }
 
-  if (moduleKey === 'formdesk') {
+  if (strategy === 'formdesk') {
     await ensureFormDeskProfile(moduleAdminClient, account, actor)
     return
   }
 
-  if (moduleKey === 'seal') {
+  if (strategy === 'seal') {
     await ensureSealProfile(moduleAdminClient, account, actor)
     return
   }
@@ -1236,7 +1261,8 @@ function moduleAccessStatusForModule(
   account: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
   actor: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
 ) {
-  if (moduleKey === 'fapiaorule' || moduleKey === 'expenses') {
+  const strategy = MODULE_PROFILE_STRATEGIES[moduleKey]
+  if (strategy === 'profileless') {
     const grantEnabled = (account.status === 'active' && account.isPlatformAdmin) || repository.getModuleGrant(account.id, moduleKey).enabled
     return moduleAccessStatus({
       accountStatus: account.status,
@@ -1247,15 +1273,12 @@ function moduleAccessStatusForModule(
     })
   }
 
-  if (moduleKey === 'formdesk') {
-    return formDeskAccessStatus(repository, moduleAdminClient, account, actor)
+  const profileAdapters: Record<Exclude<ModuleProfileStrategy, 'profileless'>, () => Promise<ModuleAccessStatus>> = {
+    formdesk: () => formDeskAccessStatus(repository, moduleAdminClient, account, actor),
+    stoka: () => stokaAccessStatus(repository, moduleAdminClient, account, actor),
+    seal: () => sealAccessStatus(repository, moduleAdminClient, account, actor),
   }
-
-  if (moduleKey === 'seal') {
-    return sealAccessStatus(repository, moduleAdminClient, account, actor)
-  }
-
-  return stokaAccessStatus(repository, moduleAdminClient, account, actor)
+  return profileAdapters[strategy]()
 }
 
 async function accountDisplayName(moduleAdminClient: ModuleAdminClient | null, account: NonNullable<ReturnType<PlatformRepository['getAccountById']>>) {
@@ -2067,14 +2090,11 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
   app.get('/api/passauth/accounts/:id/module-access-status', async (request, response) => {
     const requestActor = requirePlatformAdmin(request as AuthenticatedRequest)
     response.json(await serializeExistingAdminAccountMutation(requestActor.id, request.params.id, async (account, actor) => {
-      const [formdesk, stoka, seal, fapiaorule, expenses] = await Promise.all([
-        formDeskAccessStatus(repository, moduleAdminClient, account, actor),
-        stokaAccessStatus(repository, moduleAdminClient, account, actor),
-        sealAccessStatus(repository, moduleAdminClient, account, actor),
-        moduleAccessStatusForModule('fapiaorule', repository, moduleAdminClient, account, actor),
-        moduleAccessStatusForModule('expenses', repository, moduleAdminClient, account, actor),
-      ])
-      return { formdesk, stoka, seal, fapiaorule, expenses }
+      const statuses = await Promise.all(MODULE_KEYS.map(async (moduleKey) => [
+        moduleKey,
+        await moduleAccessStatusForModule(moduleKey, repository, moduleAdminClient, account, actor),
+      ] as const))
+      return Object.fromEntries(statuses) as Record<ModuleKey, ModuleAccessStatus>
     }))
   })
 
@@ -2427,22 +2447,12 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
         await ensureModuleProfile(moduleKey, moduleAdminClient, targetAccount, account)
       }
 
-      response.json({
-        access: {
-          accountId: targetAccount.id,
-          username: targetAccount.username,
-          displayName: targetAccount.displayName.trim() || targetAccount.username,
-          ...(targetGrant.roleLabel ? { roleLabel: targetGrant.roleLabel } : {}),
-          isPlatformAdmin: targetAccount.isPlatformAdmin,
-          moduleKey,
-          permissionDebug: {
-            actor: permissionDebugAccount(account),
-            target: permissionDebugAccount(targetAccount),
-            moduleKey,
-            expiresAt: debugSession.expiresAt,
-          },
-        },
-      })
+      response.json(platformModuleAccessResponse(targetAccount, targetGrant, moduleKey, {
+        actor: permissionDebugAccount(account),
+        target: permissionDebugAccount(targetAccount),
+        moduleKey,
+        expiresAt: debugSession.expiresAt,
+      }))
       return
     }
 
@@ -2456,16 +2466,7 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
       await ensureModuleProfile(moduleKey, moduleAdminClient, account, account)
     }
 
-    response.json({
-      access: {
-        accountId: account.id,
-        username: account.username,
-        displayName: account.displayName.trim() || account.username,
-        ...(grant.roleLabel ? { roleLabel: grant.roleLabel } : {}),
-        isPlatformAdmin: account.isPlatformAdmin,
-        moduleKey,
-      },
-    })
+    response.json(platformModuleAccessResponse(account, grant, moduleKey))
   })
 
   app.get('/internal/passauth/module-users/:moduleKey', (request, response) => {

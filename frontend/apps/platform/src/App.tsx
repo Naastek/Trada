@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   Home,
   LogOut,
@@ -7,21 +7,24 @@ import {
   Users,
   X,
 } from 'lucide-react'
-import type { ModuleKey } from '@trada/shared/moduleAccess'
+import { getTradaApp } from '@trada/shared/appManifest'
+import { MODULE_KEYS, type ModuleKey } from '@trada/shared/moduleAccess'
+import { readAllowedSearchParam, replaceSearchParams } from '@trada/shared/navigationState'
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
 import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
 import { Button, IconButton } from '@trada/ui/controls'
 import { ContentRefreshTransition } from '@trada/ui/motion'
 import { Page, Panel } from '@trada/ui/surfaces'
-import { AppSwitchMenu, SidebarCollapseButton, useMobileNavigationDisclosure } from '@trada/ui/shell'
+import { AppSwitchMenu, MobileMenuLogoutAction, SidebarCollapseButton, useMobileNavigationDisclosure } from '@trada/ui/shell'
 import { ErrorState, LoadingState } from '@trada/ui/states'
 import { SessionExpiredDialog } from '@trada/ui/authScreens'
 import { useIdleSessionGuard } from '@trada/ui/sessionGuard'
+import { useToastEventListener } from '@trada/ui/toast'
 
 import { getCurrentAccount, logout, SESSION_EXPIRED_EVENT, type CurrentAccount } from './api'
 import { ChangeOwnPasswordPanel } from './components/ChangeOwnPasswordPanel'
 import { ToastContainer } from './components/Toast'
-import { PASSAUTH_TOAST_EVENT, type ToastEventDetail } from './components/toastEvents'
+import { PASSAUTH_TOAST_EVENT } from './components/toastEvents'
 import { useToast } from './hooks/useToast'
 import { IdManager } from './routes/IdManager'
 import { Login } from './routes/Login'
@@ -32,23 +35,17 @@ type PassAuthView = 'account' | 'permissions' | 'permission-debug'
 const PASSAUTH_VIEWS: PassAuthView[] = ['account', 'permissions', 'permission-debug']
 
 function initialPassAuthView(): PassAuthView {
-  const requested = new URLSearchParams(window.location.search).get('view')
-  return PASSAUTH_VIEWS.includes(requested as PassAuthView) ? requested as PassAuthView : 'account'
+  return readAllowedSearchParam('view', PASSAUTH_VIEWS) ?? 'account'
 }
 
 function writePassAuthViewToUrl(view: PassAuthView) {
-  const searchParams = new URLSearchParams(window.location.search)
-  searchParams.set('view', view)
-  window.history.replaceState(null, '', `${window.location.pathname}?${searchParams.toString()}${window.location.hash}`)
+  replaceSearchParams({ view })
 }
 
-const MODULES: Array<{ key: ModuleKey; label: string; href: string }> = [
-  { key: 'formdesk', label: 'FormDesk', href: TRADA_DEPLOY_BASE_PATHS.formdesk },
-  { key: 'stoka', label: 'Stoka', href: TRADA_DEPLOY_BASE_PATHS.stoka },
-  { key: 'seal', label: 'Seal', href: TRADA_DEPLOY_BASE_PATHS.seal },
-  { key: 'fapiaorule', label: 'Fapiao', href: TRADA_DEPLOY_BASE_PATHS.fapiaorule },
-  { key: 'expenses', label: 'Expenses', href: TRADA_DEPLOY_BASE_PATHS.expenses },
-]
+const MODULES: Array<{ key: ModuleKey; label: string; href: string }> = MODULE_KEYS.map((key) => {
+  const app = getTradaApp(key)
+  return { key, label: app.label, href: app.publicBasePath }
+})
 
 const PLATFORM_SWITCH_OPTIONS = appSwitchOptionsFor('passauth')
 
@@ -72,13 +69,14 @@ function moduleGrantEnabled(account: CurrentAccount, moduleKey: ModuleKey) {
 interface PassAuthSidebarProps {
   account: CurrentAccount
   collapsed: boolean
+  loggingOut: boolean
   view: PassAuthView
   onLogout: () => void
   onToggle: () => void
   onViewChange: (view: PassAuthView) => void
 }
 
-function PassAuthSidebar({ account, collapsed, view, onLogout, onToggle, onViewChange }: PassAuthSidebarProps) {
+function PassAuthSidebar({ account, collapsed, loggingOut, view, onLogout, onToggle, onViewChange }: PassAuthSidebarProps) {
   return (
     <aside className="passauth-sidebar" aria-label="PassAuth 侧边栏">
       <div className="passauth-sidebar-top">
@@ -134,7 +132,7 @@ function PassAuthSidebar({ account, collapsed, view, onLogout, onToggle, onViewC
             {account.username} · {accountRoleLabel(account)}
           </span>
         </div>
-        <IconButton icon={<LogOut aria-hidden="true" size={16} />} label="退出登录" light={false} onClick={onLogout} />
+        <IconButton disabled={loggingOut} icon={<LogOut aria-hidden="true" size={16} />} label="退出登录" light={false} onClick={onLogout} />
       </div>
     </aside>
   )
@@ -243,6 +241,7 @@ function RequiredPasswordChange({
 
 interface PassAuthWorkspaceProps {
   account: CurrentAccount
+  loggingOut: boolean
   logoutError: string
   onAccountChange: (account: CurrentAccount) => void
   onLogout: () => void
@@ -252,6 +251,7 @@ interface PassAuthWorkspaceProps {
 
 function PassAuthWorkspace({
   account,
+  loggingOut,
   logoutError,
   onAccountChange,
   onLogout,
@@ -280,16 +280,7 @@ function PassAuthWorkspace({
     setMobileMenuOpen(false)
   }, [view])
 
-  useEffect(() => {
-    function handleToast(event: Event) {
-      const detail = (event as CustomEvent<ToastEventDetail>).detail
-      if (!detail?.message) return
-      pushToast(detail.message, detail.tone)
-    }
-
-    window.addEventListener(PASSAUTH_TOAST_EVENT, handleToast)
-    return () => window.removeEventListener(PASSAUTH_TOAST_EVENT, handleToast)
-  }, [pushToast])
+  useToastEventListener(PASSAUTH_TOAST_EVENT, pushToast)
 
   function changeView(nextView: PassAuthView) {
     setView(nextView)
@@ -354,20 +345,14 @@ function PassAuthWorkspace({
                 <strong>{option.description}</strong>
               </a>
             ))}
-            <button
-              className="mobile-menu__item mobile-menu__item--logout"
-              onClick={onLogout}
-              type="button"
-            >
-              <LogOut aria-hidden="true" size={16} />
-              <span>退出</span>
-            </button>
+            <MobileMenuLogoutAction disabled={loggingOut} label="退出" onLogout={onLogout} />
           </nav>
         ) : null}
       </header>
       <PassAuthSidebar
         account={account}
         collapsed={sidebarCollapsed}
+        loggingOut={loggingOut}
         view={view}
         onLogout={onLogout}
         onToggle={() => setSidebarCollapsed((current) => !current)}
@@ -393,7 +378,7 @@ function PassAuthWorkspace({
         <ErrorState
           className="logout-error-banner"
           message={logoutError}
-          action={<Button onClick={onLogout}>重试退出</Button>}
+          action={<Button disabled={loggingOut} onClick={onLogout}>重试退出</Button>}
         />
       ) : null}
       <SessionExpiredDialog
@@ -409,10 +394,12 @@ export function App() {
   const [isLoading, setIsLoading] = useState(true)
   const [isRedirecting, setIsRedirecting] = useState(false)
   const [error, setError] = useState('')
+  const [loggingOut, setLoggingOut] = useState(false)
   const [logoutError, setLogoutError] = useState('')
+  const logoutInFlightRef = useRef(false)
   const nextPath = safeNextPath(new URLSearchParams(window.location.search).get('next'))
   const sessionExpired = useIdleSessionGuard({
-    enabled: Boolean(account),
+    enabled: Boolean(account) && !loggingOut,
     keepAlive: async () => {
       const response = await getCurrentAccount()
 
@@ -449,6 +436,9 @@ export function App() {
   }, [nextPath])
 
   async function handleLogout() {
+    if (logoutInFlightRef.current) return
+    logoutInFlightRef.current = true
+    setLoggingOut(true)
     setLogoutError('')
     try {
       await logout()
@@ -456,6 +446,9 @@ export function App() {
     } catch (requestError) {
       const detail = requestError instanceof Error ? requestError.message : ''
       setLogoutError(detail ? `退出失败：${detail}。请重试。` : '退出失败，请重试。')
+    } finally {
+      logoutInFlightRef.current = false
+      setLoggingOut(false)
     }
   }
 
@@ -496,6 +489,7 @@ export function App() {
   return (
     <PassAuthWorkspace
       account={account}
+      loggingOut={loggingOut}
       logoutError={logoutError}
       onAccountChange={setAccount}
       onLogout={() => void handleLogout()}

@@ -701,39 +701,6 @@ textarea {
   white-space: nowrap;
 }
 
-.shipment-search {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  min-height: 34px;
-  width: 230px;
-  border: 1px solid var(--color-border-medium);
-  border-radius: 8px;
-  background: var(--color-surface-control);
-  color: var(--color-text-muted);
-  padding: 0 10px;
-}
-
-.shipment-search:focus-within {
-  border-color: var(--color-brand);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-brand) 16%, transparent);
-}
-
-.shipment-search__input {
-  min-width: 0;
-  width: 100%;
-  border: 0;
-  outline: 0;
-  background: transparent;
-  color: var(--color-text);
-  font: inherit;
-  font-size: 12.5px;
-}
-
-.shipment-search__input::placeholder {
-  color: var(--color-text-muted);
-}
-
 .shipment-code-cell,
 .shipment-route-cell {
   display: grid;

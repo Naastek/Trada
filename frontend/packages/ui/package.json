@@ -53,6 +53,10 @@
       "types": "./src/states.tsx",
       "default": "./src/states.tsx"
     },
+    "./table": {
+      "types": "./src/table.tsx",
+      "default": "./src/table.tsx"
+    },
     "./shell": {
       "types": "./src/shell.tsx",
       "default": "./src/shell.tsx"
@@ -69,6 +73,11 @@
       "types": "./src/motion.tsx",
       "default": "./src/motion.tsx"
     },
+    "./toast": {
+      "types": "./src/toast.tsx",
+      "default": "./src/toast.tsx"
+    },
+    "./toast.css": "./src/toast.css",
     "./motion.css": "./src/motion.css",
     "./styles.css": "./src/styles.css",
     "./styles/foundation.css": "./src/styles/foundation.css",

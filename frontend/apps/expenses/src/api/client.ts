@@ -1,5 +1,6 @@
 import { TRADA_API_BASE_PATHS } from '@trada/shared/runtimeTopology'
 import type { ModuleGrant } from '@trada/shared/moduleAccess'
+import { createBrowserTransport, requestErrorStatus as browserRequestErrorStatus } from '@trada/shared/browserTransport'
 
 const apiBasePath = import.meta.env.VITE_API_BASE_PATH?.replace(/\/$/, '') || TRADA_API_BASE_PATHS.expenses
 export const SESSION_EXPIRED_EVENT = 'expenses:session-expired'
@@ -41,23 +42,20 @@ export interface FeishuPreview { batchId: string; batchUpdatedAt: string; connec
 
 interface RequestError extends Error { status?: number }
 function error(message: string, status: number): RequestError { return Object.assign(new Error(message), { status }) }
-export function requestErrorStatus(value: unknown) { return typeof value === 'object' && value !== null && 'status' in value && typeof (value as { status?: unknown }).status === 'number' ? (value as { status: number }).status : null }
+export const requestErrorStatus = browserRequestErrorStatus
 export function isRuleWritePartialFailure(value: unknown) { return requestErrorStatus(value) === 503 && value instanceof Error && value.message.includes('规则已保存') }
-function apiUrl(path: string) { return path.startsWith('/api') ? `${apiBasePath}${path.slice('/api'.length)}` : path }
-function expired(path: string) { if (!path.includes('/auth/logout')) window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT)) }
+function expired(path: string) {
+  const queryOrHashIndex = path.search(/[?#]/)
+  const pathname = queryOrHashIndex === -1 ? path : path.slice(0, queryOrHashIndex)
+  if (pathname !== '/auth/logout' && !pathname.endsWith('/auth/logout')) {
+    window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT))
+  }
+}
+const browserTransport = createBrowserTransport({ apiBasePath, jsonContentType: 'always', onSessionExpired: () => expired('/api/session') })
+function apiUrl(path: string) { return browserTransport.apiUrl(path) }
 
 export async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(apiUrl(path), {
-    ...init,
-    credentials: 'include',
-    headers: { Accept: 'application/json', ...(init?.body instanceof FormData ? {} : { 'content-type': 'application/json' }), ...init?.headers },
-  })
-  if (!response.ok) {
-    if (response.status === 401) expired(path)
-    const body = await response.json().catch(() => null) as { message?: string } | null
-    throw error(body?.message ?? '请求失败', response.status)
-  }
-  return response.json() as Promise<T>
+  return browserTransport.requestJson<T>(path, init)
 }
 
 export const fetchState = (signal?: AbortSignal) => requestJson<StatePayload>('/api/rules/state', { signal })

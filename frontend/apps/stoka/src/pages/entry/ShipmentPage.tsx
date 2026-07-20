@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { BellRing, Download, Edit3, PackageCheck, Plus, RotateCcw, Search, Trash2, Upload } from 'lucide-react'
+import { BellRing, Download, Edit3, PackageCheck, Plus, RotateCcw, Trash2, Upload } from 'lucide-react'
 import { ShipmentRow, AppData } from '../../types'
 import { deleteJson, downloadXlsx, patchJson, postJson, requestJson } from '../../api/client'
 import { dateOnly, displayDate, todayLocalDate, numberInputText, ton, parameterInputText, compactDateTime, productName, formatWarehouseName, warehouseName, warehousePortName, activeProducts, activeWarehouses, includeSelectedById, n } from '../../utils/format'
@@ -19,6 +19,7 @@ import {
   PageActions,
   Panel,
   SelectField,
+  SearchField,
   Stack,
   TableControlSummary,
   TableFilterChip,
@@ -983,11 +984,12 @@ export function ShipmentPage({
     setMessage(`船期安排数据已同步：新增 ${result.summary.createRows} 条，更新 ${result.summary.updateRows} 条`)
   }
 
-  const shipmentTableColumns: Array<DataTableColumn<Record<string, unknown>>> = [
+  const shipmentTableColumns = [
     ...(canEdit
       ? [{
           key: 'select',
           title: '选择',
+          width: 'compact-control' as const,
           render: (row: Record<string, unknown>) => {
             const shipment = row as unknown as ShipmentRow
             return (
@@ -1006,6 +1008,7 @@ export function ShipmentPage({
     {
       key: 'supply',
       title: '船期编号',
+      width: 'identity' as const,
       sortField: 'supply',
       filterActive: Boolean(filters.supplyCode),
       filterControl: (
@@ -1034,6 +1037,7 @@ export function ShipmentPage({
     {
       key: 'product',
       title: '产品',
+      width: 'identity' as const,
       sortField: 'product',
       filterActive: Boolean(filters.productId),
       filterControl: (
@@ -1050,12 +1054,14 @@ export function ShipmentPage({
     {
       key: 'quantity',
       title: '数量吨',
+      width: 'quantity' as const,
       sortField: 'quantity',
       render: (row) => <span className="numeric-cell">{shipmentQuantityTon(row.quantity_ton)}</span>,
     },
     {
       key: 'route',
       title: '到港 / 目标仓',
+      width: 'wide-content' as const,
       sortField: 'destination',
       filterActive: Boolean(filters.destinationPort || filters.warehouseId),
       filterControl: (
@@ -1086,6 +1092,7 @@ export function ShipmentPage({
     {
       key: 'milestones',
       title: '到港 → 入仓',
+      width: 'wide-content' as const,
       titleContent: (
         <span className="milestone-heading">
           <span className="milestone-heading__title">到港 → 入仓</span>
@@ -1103,8 +1110,8 @@ export function ShipmentPage({
       ),
       render: (row) => <MilestoneBar row={row as unknown as ShipmentRow} />,
     },
-    { key: 'updated', title: '更新', sortField: 'updated', render: (row) => compactDateTime(String(row.updated_at ?? '')) },
-  ]
+    { key: 'updated', title: '更新', width: 'date' as const, sortField: 'updated', render: (row) => compactDateTime(String(row.updated_at ?? '')) },
+  ] satisfies Array<DataTableColumn<Record<string, unknown>>>
   const shipmentHistoryTableColumns = shipmentTableColumns.filter((column) => column.key !== 'select')
 
   return (
@@ -1256,18 +1263,14 @@ export function ShipmentPage({
           hint={`显示 ${visibleShipmentRows.length} / ${currentShipmentRows.length} 条 · 历史 ${historyShipmentRows.length} 条 · 总船期量 ${ton(tableShipmentTotals)} 吨`}
           actions={(
             <PageActions>
-              <label className="shipment-search">
-                <Search aria-hidden="true" size={14} />
-                <span className="sr-only">搜索船期编号或产品</span>
-                <input
-                  aria-label="搜索船期编号或产品"
-                  className="shipment-search__input"
-                  placeholder="搜索船期编号 / 产品"
-                  type="search"
-                  value={searchQuery}
-                  onChange={(event) => setSearchQuery(event.target.value)}
-                />
-              </label>
+              <SearchField
+                ariaLabel="搜索船期编号或产品"
+                className="shipment-search"
+                placeholder="搜索船期编号 / 产品"
+                size="compact"
+                value={searchQuery}
+                onValueChange={setSearchQuery}
+              />
               <Button
                 disabled={!hasShipmentControls}
                 onClick={() => {

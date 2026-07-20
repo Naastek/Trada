@@ -1,4 +1,5 @@
 import type { AssignableUserAccount } from '../shared/types.js'
+import { INTERNAL_PLATFORM_TOKEN_HEADER } from '@trada/backend-kit/internalToken'
 import { HttpError } from './httpError.js'
 
 interface PassAuthAccountPayload {
@@ -20,7 +21,7 @@ export async function fetchPassAuthFormDeskUsers(input: {
       signal: AbortSignal.timeout(5_000),
       headers: {
         accept: 'application/json',
-        'x-trada-internal-token': input.internalToken,
+        [INTERNAL_PLATFORM_TOKEN_HEADER]: input.internalToken,
       },
     })
   } catch {

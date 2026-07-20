@@ -300,10 +300,11 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
     }
   }
 
-  const inventoryTableColumns: Array<DataTableColumn<Record<string, unknown>>> = [
+  const inventoryTableColumns = [
     {
       key: 'warehouse',
       title: '仓库',
+      width: 'identity',
       sortField: 'warehouse',
       filterActive: Boolean(filters.warehouseId),
       filterControl: (
@@ -320,6 +321,7 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
     {
       key: 'product',
       title: '产品',
+      width: 'identity',
       sortField: 'product',
       filterActive: Boolean(filters.productId),
       filterControl: (
@@ -333,13 +335,14 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
       ),
       render: (row) => String(row.product_name),
     },
-    { key: 'onHand', title: '库存余量', sortField: 'onHand', render: (row) => ton(row.on_hand_qty_ton) },
-    { key: 'allocated', title: '已分配', sortField: 'allocated', render: (row) => ton(row.allocated_qty_ton) },
-    { key: 'available', title: '未分配', sortField: 'available', render: (row) => ton(row.available_qty_ton) },
-    { key: 'updated', title: '更新', sortField: 'updated', render: (row) => compactDateTime(String(row.update_time)) },
+    { key: 'onHand', title: '库存余量', width: 'quantity', sortField: 'onHand', render: (row) => ton(row.on_hand_qty_ton) },
+    { key: 'allocated', title: '已分配', width: 'quantity', sortField: 'allocated', render: (row) => ton(row.allocated_qty_ton) },
+    { key: 'available', title: '未分配', width: 'quantity', sortField: 'available', render: (row) => ton(row.available_qty_ton) },
+    { key: 'updated', title: '更新', width: 'date', sortField: 'updated', render: (row) => compactDateTime(String(row.update_time)) },
     {
       key: 'status',
       title: '状态',
+      width: 'status',
       sortField: 'status',
       filterActive: Boolean(filters.status),
       filterControl: (
@@ -357,6 +360,7 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
       ? [{
           key: 'actions',
           title: '操作',
+          width: 'actions' as const,
           render: (row: Record<string, unknown>) => (
             <IconButton
               icon={<Pencil size={15} />}
@@ -366,7 +370,7 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
           ),
         }]
       : []),
-  ]
+  ] satisfies Array<DataTableColumn<Record<string, unknown>>>
 
   return (
     <Page

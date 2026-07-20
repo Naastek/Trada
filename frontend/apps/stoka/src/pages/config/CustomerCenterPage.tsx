@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useState } from 'react'
-import { Check, Edit3, GripVertical, Info, Plus, Search, Trash2 } from 'lucide-react'
+import { Check, Edit3, GripVertical, Info, Plus, Trash2 } from 'lucide-react'
 import { AppData, Customer, Product } from '../../types'
 import { deleteJson, patchJson, postJson, putJson } from '../../api/client'
 import { activeProducts, warehouseName } from '../../utils/format'
@@ -14,6 +14,7 @@ import {
   Modal,
   Page,
   Panel,
+  SearchField,
   Stack,
   TableActions,
   TextAction,
@@ -394,16 +395,13 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
         <div className="customer-center-layout">
           <Panel title="客户" titleHint="选择客户后维护该客户正在供应的主要产品、备选产品顺序和分摊模板">
             <div className="customer-selector-stack">
-              <label className="customer-search-field">
-                <Search size={15} aria-hidden="true" />
-                <input
-                  aria-label="搜索客户"
-                  type="search"
-                  placeholder="搜索客户"
-                  value={customerSearch}
-                  onChange={(event) => setCustomerSearch(event.target.value)}
-                />
-              </label>
+              <SearchField
+                ariaLabel="搜索客户"
+                className="customer-search-field"
+                placeholder="搜索客户"
+                value={customerSearch}
+                onValueChange={setCustomerSearch}
+              />
               <div className="customer-summary-strip">
                 <span>供应产品 <strong>{selectedBindings.length}</strong></span>
                 <span>备选产品 <strong>{acceptedDrafts.reduce((sum, draft) => sum + draft.substituteProductIds.length, 0)}</strong></span>
@@ -456,8 +454,8 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
                 rows={selectedTemplates as unknown as Record<string, unknown>[]}
                 empty="当前客户暂无分摊模板"
                 columns={[
-                  { key: 'template', title: '模板', render: (row) => String(row.templateName) },
-                  { key: 'warehouses', title: '大仓比例', render: (row) => (
+                  { key: 'template', title: '模板', width: 'identity', render: (row) => String(row.templateName) },
+                  { key: 'warehouses', title: '大仓比例', width: 'wide-content', render: (row) => (
                     (row.lines as Array<{ warehouseId: string; splitRatioPct: string }> | undefined ?? [])
                       .map((line) => `${warehouseName(data, line.warehouseId)} ${Number(line.splitRatioPct).toLocaleString('zh-CN', { maximumFractionDigits: 2 })}%`)
                       .join(' / ')

@@ -1,4 +1,5 @@
-export const MODULE_KEYS = ['formdesk', 'stoka', 'seal', 'fapiaorule', 'expenses'];
+import { MODULE_KEYS, parseModuleKey as parseManifestModuleKey } from './appManifest.js';
+export { MODULE_KEYS };
 export const PLATFORM_AUTH_MODES = ['off', 'bridge', 'required'];
 export const DEFAULT_MODULE_HTTP_TIMEOUT_MS = 5_000;
 export const MIN_PRODUCTION_SECRET_BYTES = 32;
@@ -102,7 +103,7 @@ function requestTimeout(value) {
     return Math.ceil(timeoutMs);
 }
 export function parseModuleKey(value) {
-    return MODULE_KEYS.includes(value) ? value : null;
+    return parseManifestModuleKey(value);
 }
 export function permissionDebugCookieName(moduleKey) {
     return `passauth_debug_${moduleKey}`;

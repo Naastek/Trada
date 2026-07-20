@@ -802,13 +802,13 @@ export function InventoryTimelinePage({
             ariaLabel="库存变更总表"
             rows={trendTableRows as unknown as Record<string, unknown>[]}
             columns={[
-              { key: 'date', title: '日期/周期', render: (row) => String(row.label) },
-              { key: 'opening', title: '期初余量', render: (row) => String(row.openingBalanceQtyTon) },
-              { key: 'actual', title: '客户订单', render: (row) => String(row.customerOrderQtyTon) },
-              { key: 'plan', title: '客户计划', render: (row) => String(row.plannedQtyTon) },
-              { key: 'buffer', title: '放大计划', render: (row) => String(row.bufferedPlannedQtyTon) },
-              { key: 'inbound', title: '入仓补充', render: (row) => String(row.inboundQtyTon) },
-              { key: 'balance', title: '期末余量', render: (row) => String(row.inventoryBalanceQtyTon) },
+              { key: 'date', title: '日期/周期', width: 'date', render: (row) => String(row.label) },
+              { key: 'opening', title: '期初余量', width: 'quantity', render: (row) => String(row.openingBalanceQtyTon) },
+              { key: 'actual', title: '客户订单', width: 'quantity', render: (row) => String(row.customerOrderQtyTon) },
+              { key: 'plan', title: '客户计划', width: 'quantity', render: (row) => String(row.plannedQtyTon) },
+              { key: 'buffer', title: '放大计划', width: 'quantity', render: (row) => String(row.bufferedPlannedQtyTon) },
+              { key: 'inbound', title: '入仓补充', width: 'quantity', render: (row) => String(row.inboundQtyTon) },
+              { key: 'balance', title: '期末余量', width: 'quantity', render: (row) => String(row.inventoryBalanceQtyTon) },
             ]}
             rowClassName={(row) => (n(row.inventoryBalanceQtyTon) < 0 ? 'table-row--danger' : undefined)}
           />

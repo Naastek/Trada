@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent as ReactClipboardEvent, type CSSProperties, type DragEvent as ReactDragEvent, type FormHTMLAttributes, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { ChevronLeft, ChevronRight, Upload } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Search, Upload } from 'lucide-react'
 import { ChoiceSelectField } from './choiceSelect'
 
 export type FieldHighlight = false | 'required' | 'optional'
@@ -42,6 +42,97 @@ export function FieldFrame({
       {description ? <small className="field__description">{description}</small> : null}
       {hint ? <small className="field__hint">{hint}</small> : null}
       {error ? <small className="field__error">{error}</small> : null}
+    </label>
+  )
+}
+
+/**
+ * A compact, controlled native search input for operational filtering.
+ *
+ * The component owns only the accessible input anatomy and shared interaction
+ * states. Apps retain their filtering/query semantics and may add a layout
+ * class when a toolbar needs a different width.
+ */
+export function SearchField({
+  ariaLabel,
+  value,
+  onValueChange,
+  disabled = false,
+  placeholder,
+  className,
+  size = 'default',
+}: {
+  ariaLabel: string
+  value: string
+  onValueChange: (value: string) => void
+  disabled?: boolean
+  placeholder?: string
+  className?: string
+  size?: 'default' | 'compact'
+}) {
+  return (
+    <label className={[
+      'trada-search-field',
+      size === 'compact' ? 'trada-search-field--compact' : '',
+      disabled ? 'trada-search-field--disabled' : '',
+      className,
+    ].filter(Boolean).join(' ')}>
+      <Search aria-hidden="true" size={size === 'compact' ? 14 : 16} />
+      <span className="sr-only">{ariaLabel}</span>
+      <input
+        aria-label={ariaLabel}
+        className="trada-search-field__input"
+        disabled={disabled}
+        placeholder={placeholder}
+        type="search"
+        value={value}
+        onChange={(event) => onValueChange(event.target.value)}
+      />
+    </label>
+  )
+}
+
+/**
+ * An ordinary two-state checkbox. It intentionally excludes authorization,
+ * row/bulk selection, tri-state, and switch-like controls, whose semantics
+ * and interaction contracts are application-specific.
+ */
+export function CheckboxField({
+  label,
+  description,
+  checked,
+  disabled = false,
+  onCheckedChange,
+  className,
+}: {
+  label: ReactNode
+  description?: ReactNode
+  checked: boolean
+  disabled?: boolean
+  onCheckedChange: (checked: boolean) => void
+  className?: string
+}) {
+  const labelId = useId()
+  const descriptionId = useId()
+  return (
+    <label className={[
+      'checkbox-field',
+      disabled ? 'checkbox-field--disabled' : '',
+      className,
+    ].filter(Boolean).join(' ')}>
+      <input
+        aria-describedby={description ? descriptionId : undefined}
+        aria-labelledby={labelId}
+        checked={checked}
+        className="checkbox-field__input"
+        disabled={disabled}
+        type="checkbox"
+        onChange={(event) => onCheckedChange(event.target.checked)}
+      />
+      <span className="checkbox-field__content">
+        <span id={labelId}>{label}</span>
+        {description ? <small className="checkbox-field__description" id={descriptionId}>{description}</small> : null}
+      </span>
     </label>
   )
 }

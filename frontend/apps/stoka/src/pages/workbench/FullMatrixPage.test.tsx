@@ -790,4 +790,18 @@ describe('FullMatrixPage', () => {
     expect(within(menu).getByRole('button', { name: '启用产品多选' })).toHaveTextContent('多选')
     expect(within(menu).queryByRole('checkbox', { name: '选择产品 起酥油' })).not.toBeInTheDocument()
   })
+
+  it('applies the local risk-only switch to the matrix query', async () => {
+    const user = userEvent.setup()
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse(matrixResponse))
+
+    render(<FullMatrixPage data={data} onOpenShortage={vi.fn()} onOpenTrend={vi.fn()} />)
+    await screen.findByRole('table', { name: '全盘透视矩阵' })
+
+    await user.click(screen.getByRole('checkbox', { name: '只看风险' }))
+
+    await waitFor(() => {
+      expect(fetchMock.mock.calls.some(([input]) => String(input).includes('riskOnly=true'))).toBe(true)
+    })
+  })
 })

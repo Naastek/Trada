@@ -773,22 +773,6 @@ label {
   }
 }
 
-.search-field {
-  position: relative;
-  min-width: min(260px, 100%);
-}
-
-.search-field svg {
-  position: absolute;
-  bottom: 9px;
-  left: 9px;
-  color: #65716b;
-}
-
-.search-field input {
-  padding-left: 32px;
-}
-
 .manager-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -907,29 +891,27 @@ label {
   overflow: auto;
 }
 
-.account-table {
-  width: 100%;
-  min-width: 980px;
+.account-table:not(.trada-data-table) {
   border-collapse: collapse;
   font-size: 13px;
 }
 
-.account-table th,
-.account-table td {
+.account-table:not(.trada-data-table) th,
+.account-table:not(.trada-data-table) td {
   border-bottom: 1px solid #e5e9e5;
   padding: 9px 10px;
   text-align: left;
   vertical-align: middle;
 }
 
-.account-table th {
+.account-table:not(.trada-data-table) th {
   background: #f8faf7;
   color: #4b5851;
   font-size: 12px;
   font-weight: 750;
 }
 
-.account-table tbody tr:hover {
+.account-table:not(.trada-data-table) tbody tr:hover {
   background: #f9fbf8;
 }
 
@@ -943,11 +925,6 @@ label {
 
 .account-name {
   color: #5a665f;
-}
-
-.account-settings-cell,
-.password-reset-cell {
-  min-width: 220px;
 }
 
 .table-action-button {
@@ -972,8 +949,10 @@ label {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 12px;
   line-height: 1.45;
-  white-space: pre-wrap;
-  word-break: break-all;
+  overflow-x: auto;
+  overflow-wrap: normal;
+  white-space: pre;
+  word-break: normal;
 }
 
 .copy-state {
@@ -1954,34 +1933,14 @@ label {
 }
 
 .toast-container {
-  position: fixed;
-  top: 18px;
-  right: 18px;
-  z-index: var(--trada-z-popover);
-  display: grid;
-  gap: 8px;
-  max-width: min(420px, calc(100vw - 32px));
-}
-
-.toast {
-  min-width: 220px;
-  max-width: 100%;
-  padding: 10px 12px;
-  border: 1px solid #d7dfd8;
-  border-radius: 8px;
-  background: #ffffff;
-  color: #23302a;
-  box-shadow: 0 12px 32px rgba(24, 36, 30, 0.14);
-}
-
-.toast--success {
-  border-color: rgba(34, 117, 76, 0.24);
-  color: #1f5b3d;
-}
-
-.toast--error {
-  border-color: rgba(159, 47, 47, 0.26);
-  color: #8a2c22;
+  --trada-toast-border: #d7dfd8;
+  --trada-toast-background: #ffffff;
+  --trada-toast-color: #23302a;
+  --trada-toast-shadow: 0 12px 32px rgba(24, 36, 30, 0.14);
+  --trada-toast-success-border: rgba(34, 117, 76, 0.24);
+  --trada-toast-success-color: #1f5b3d;
+  --trada-toast-error-border: rgba(159, 47, 47, 0.26);
+  --trada-toast-error-color: #8a2c22;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -2139,10 +2098,6 @@ label {
 
   .page-permission-role-summary {
     display: grid;
-  }
-
-  .search-field {
-    min-width: 0;
   }
 
   .field-list div {

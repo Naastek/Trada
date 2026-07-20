@@ -6,7 +6,7 @@ import {
   syncDraftFromLineItems,
   syncReceiverWarehouseFromMasterData,
 } from './draftModel.js'
-import { parseRawInput } from './intake.js'
+import { parseRawInput } from '@trada/formdesk-domain/intake'
 import type {
   BootstrapPayload,
   ContractRecord,

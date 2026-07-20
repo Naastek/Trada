@@ -651,6 +651,7 @@ export function OutboundRegistrationPage({
               {
                 key: 'select',
                 title: '选择',
+                width: 'compact-control',
                 render: (row) => {
                   const order = row as unknown as OrderTableRow
                   return (
@@ -665,25 +666,28 @@ export function OutboundRegistrationPage({
                   )
                 },
               },
-              { key: 'date', title: '出货日期', render: (row) => editableDate(row as unknown as OrderTableRow) },
-              { key: 'warehouse', title: '港口大仓', render: (row) => editableWarehouse(row as unknown as OrderTableRow) },
-              { key: 'product', title: 'SKU', render: (row) => editableProduct(row as unknown as OrderTableRow) },
-              { key: 'qty', title: '订单吨数', render: (row) => editableQty(row as unknown as OrderTableRow) },
-              { key: 'boxes', title: '箱数', render: (row) => editableBoxQty(row as unknown as OrderTableRow) },
-              { key: 'remark', title: '备注', render: (row) => editableRemark(row as unknown as OrderTableRow) },
+              { key: 'date', title: '出货日期', width: 'date', render: (row) => editableDate(row as unknown as OrderTableRow) },
+              { key: 'warehouse', title: '港口大仓', width: 'identity', render: (row) => editableWarehouse(row as unknown as OrderTableRow) },
+              { key: 'product', title: 'SKU', width: 'identity', render: (row) => editableProduct(row as unknown as OrderTableRow) },
+              { key: 'qty', title: '订单吨数', width: 'quantity', render: (row) => editableQty(row as unknown as OrderTableRow) },
+              { key: 'boxes', title: '箱数', width: 'quantity', render: (row) => editableBoxQty(row as unknown as OrderTableRow) },
+              { key: 'remark', title: '备注', width: 'wide-content', render: (row) => editableRemark(row as unknown as OrderTableRow) },
               {
                 key: 'status',
                 title: '状态',
+                width: 'status',
                 render: (row) => <Badge value={orderStatus(row as unknown as ActualPickupRow)} />,
               },
               {
                 key: 'coverage',
                 title: '订单覆盖',
+                width: 'status',
                 render: (row) => <OrderCoverageChip row={row as unknown as OrderTableRow} />,
               },
               {
                 key: 'actions',
                 title: '操作',
+                width: 'wide-actions',
                 render: (row) => {
                   const order = row as unknown as OrderTableRow
                   if (isEditing(order)) {
