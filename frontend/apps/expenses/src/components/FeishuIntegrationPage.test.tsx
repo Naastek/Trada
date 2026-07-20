@@ -18,7 +18,7 @@ describe('FeishuIntegrationPage', () => {
     api.saveFeishuConnection.mockResolvedValue({ connection: {} })
     api.saveFeishuConnectionDraft.mockImplementation(async (draft) => ({ draft: { ...draft, appSecretConfigured: Boolean(draft.appSecret), updatedAt: '2026-07-20T08:00:00.000Z' } }))
     api.verifyFeishuConnection.mockResolvedValue({ ok: true, approvalCode: 'approval-code', definitionName: '费用报销', checkedFields: 8 })
-    api.readFeishuDefinition.mockResolvedValue({ ok: true, approvalCode: 'approval-code', definitionName: '费用报销', fields, categoryOptions: { 差旅费: 'travel-option' }, categoryChoices: [{ value: 'travel-option', label: '差旅费' }], accountChoices: [{ value: 'bank-option', label: '工资卡' }] })
+    api.readFeishuDefinition.mockResolvedValue({ ok: true, approvalCode: 'approval-code', definitionName: '费用报销', fields, categoryOptions: { 差旅费: 'travel-option' }, categoryChoices: [{ value: 'travel-option', label: '差旅费' }], accountChoices: [{ value: 'bank-option', label: '工资卡' }], accountWidgetType: 'radioV2' })
   })
 
   it('shows a fixed encrypted placeholder without exposing the stored app secret', async () => {
@@ -50,6 +50,15 @@ describe('FeishuIntegrationPage', () => {
     expect(screen.getByLabelText('费用明细控件 ID')).toHaveValue('details')
     expect(screen.getByLabelText('差旅费')).toHaveValue('travel-option')
     expect(await screen.findByText(/已读取审批定义“费用报销”/)).toBeInTheDocument()
+  })
+
+  it('explains that a native account widget cannot provide selectable account options', async () => {
+    api.readFeishuDefinition.mockResolvedValueOnce({ ok: true, approvalCode: 'approval-code', definitionName: '费用报销', fields, categoryOptions: { 差旅费: 'travel-option' }, categoryChoices: [{ value: 'travel-option', label: '差旅费' }], accountChoices: [], accountWidgetType: 'account' })
+    render(<FeishuIntegrationPage categories={['差旅费']} isPlatformAdmin />)
+    await screen.findByText('已绑定：张三')
+    fireEvent.click(screen.getByRole('button', { name: '读取审批定义' }))
+
+    expect(await screen.findByText(/当前收款账户是飞书原生控件/)).toBeInTheDocument()
   })
 
   it('keeps enterprise credentials hidden from ordinary users', async () => {

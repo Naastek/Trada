@@ -25,6 +25,20 @@ function config() {
   }
 }
 
+function nativeAccountDefinition() {
+  const fields = config().fields
+  return { name: '费用报销', form: [
+    { id: 'company', name: '所属公司', type: 'radioV2', option: [{ value: 'company-1', text: '测试公司' }] },
+    { id: fields.reason, name: '报销事由', type: 'textarea' },
+    { id: fields.details, name: '费用明细', type: 'fieldList', children: [
+      { id: fields.detailType, name: '报销类型', type: 'radioV2', option: [{ value: 'travel-option', text: '差旅费' }, { value: 'transport-option', text: '交通费' }] },
+      { id: fields.detailContent, name: '内容', type: 'input' }, { id: fields.detailDate, name: '日期（年-月-日）', type: 'date' }, { id: fields.detailAmount, name: '金额', type: 'amount' },
+    ] },
+    { id: fields.account, name: '收款账户', type: 'account', option: {} },
+    { id: fields.attachments, name: '附件', type: 'attachmentV2' },
+  ] }
+}
+
 async function fixture() {
   const directory = mkdtempSync(join(tmpdir(), 'expenses-feishu-'))
   directories.push(directory)
@@ -46,10 +60,10 @@ async function fixture() {
   const api = { getApprovalDefinition: vi.fn(async () => ({ name: '费用报销', form: [
     { id: f.reason, name: '报销事由', type: 'textarea' },
     { id: f.details, name: '费用明细', type: 'fieldList', children: [
-      { id: f.detailType, name: '报销类型', type: 'radioV2', options: [{ id: 'travel-option', name: '差旅费' }, { id: 'transport-option', name: '交通费' }] },
+      { id: f.detailType, name: '报销类型', type: 'radioV2', option: [{ value: 'travel-option', text: '差旅费' }, { value: 'transport-option', text: '交通费' }] },
       { id: f.detailContent, name: '内容', type: 'input' }, { id: f.detailDate, name: '日期', type: 'date' }, { id: f.detailAmount, name: '金额', type: 'amount' },
     ] },
-    { id: f.account, name: '收款账号', type: 'radioV2', options: [{ id: 'bank-option-1', name: '工资卡' }] },
+    { id: f.account, name: '收款账户', type: 'radioV2', option: [{ value: 'bank-option-1', text: '工资卡' }] },
     { id: f.attachments, name: '附件', type: 'attachmentV2' },
   ] })), exchangeOauthCode: vi.fn(), getUserInfo: vi.fn(), uploadFile: vi.fn(async (_c, name) => `${name}-code`), createInstance: vi.fn(async () => 'instance-1') }
   const sqlitePath = join(directory, 'expenses.sqlite')
@@ -163,6 +177,7 @@ describe('Expenses Feishu integration', () => {
 
   it('reads and infers widget and option ids from an unsaved encrypted draft', async () => {
     const { api, integration } = await fixture()
+    api.getApprovalDefinition.mockResolvedValueOnce(nativeAccountDefinition())
     integration.saveConnectionDraft({ ...config(), fields: { reason: '', details: '', detailType: '', detailContent: '', detailDate: '', detailAmount: '', account: '', attachments: '' }, categoryOptions: {} }, admin)
 
     const result = await integration.readDefinition(admin)
@@ -172,9 +187,21 @@ describe('Expenses Feishu integration', () => {
       fields: config().fields,
       categoryOptions: { 差旅费: 'travel-option', 交通费: 'transport-option' },
       categoryChoices: [{ value: 'travel-option', label: '差旅费' }, { value: 'transport-option', label: '交通费' }],
-      accountChoices: [{ value: 'bank-option-1', label: '工资卡' }],
+      accountChoices: [],
+      accountWidgetType: 'account',
     })
     expect(api.getApprovalDefinition).toHaveBeenCalledWith(expect.objectContaining({ appId: 'cli_test', approvalCode: 'approval-1' }))
+    integration.close()
+  })
+
+  it('rejects verification when the approval uses an undocumented native account widget', async () => {
+    const { api, integration } = await fixture()
+    integration.saveConnection(config(), admin)
+    api.getApprovalDefinition.mockResolvedValue(nativeAccountDefinition())
+
+    await expect(integration.verifyConnection(admin)).rejects.toThrow('飞书原生收款账户控件')
+    await expect(integration.availableOptions(actor)).rejects.toThrow('飞书原生收款账户控件')
+    await expect(integration.preview('batch-1', actor)).rejects.toThrow('飞书原生收款账户控件')
     integration.close()
   })
 

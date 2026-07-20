@@ -112,16 +112,29 @@ function uniqueWidgets(value: unknown) {
 function widgetLabel(widget: Record<string, unknown>) {
   return text(widget.name || widget.label || widget.title || widget.text || widget.placeholder)
 }
-function pickWidget(value: unknown, types: string[], terms: string[], label: string) {
-  const candidates = uniqueWidgets(value).filter((entry) => types.includes(text(entry.type)))
+function selectWidget(candidates: Record<string, unknown>[], terms: string[], label: string) {
   const scored = candidates.map((entry) => ({ entry, score: terms.reduce((score, term) => score + (widgetLabel(entry).includes(term) ? term.length : 0), 0) }))
   const highest = Math.max(...scored.map(({ score }) => score), 0)
   const matches = scored.filter(({ score }) => score === highest && (highest > 0 || candidates.length === 1))
   if (matches.length !== 1) throw new HttpError(409, `无法自动识别${label}控件，请在飞书审批定义中确认控件名称和类型`)
   return matches[0]!.entry
 }
+function pickWidget(value: unknown, types: string[], terms: string[], label: string) {
+  return selectWidget(uniqueWidgets(value).filter((entry) => types.includes(text(entry.type))), terms, label)
+}
+function pickTopLevelWidget(value: unknown, types: string[], terms: string[], label: string) {
+  return selectWidget(definitionFormWidgets(value).filter((entry) => types.includes(text(entry.type))), terms, label)
+}
 function hasWidgetType(value: unknown, id: string, types: string[]) {
   return Boolean(id && uniqueWidgets(value).some((entry) => text(entry.id) === id && types.includes(text(entry.type))))
+}
+function hasTopLevelWidgetType(value: unknown, id: string, types: string[]) {
+  return Boolean(id && definitionFormWidgets(value).some((entry) => text(entry.id) === id && types.includes(text(entry.type))))
+}
+function assertSupportedAccountWidget(definition: unknown, accountWidgetId: string) {
+  if (text(widgetById(definition, accountWidgetId)?.type) === 'account') {
+    throw new HttpError(409, '当前审批使用飞书原生收款账户控件；飞书接口未提供可配置账户选项，请将收款账户改为单选控件后重新读取审批定义')
+  }
 }
 function categoryOptionMap(categories: string[], choices: Array<{ value: string; label: string }>, existing: Record<string, string>) {
   const byLabel = new Map(choices.map((choice) => [choice.label.trim(), choice.value]))
@@ -418,7 +431,7 @@ export class ExpensesFeishuIntegration {
     const expected: Array<[keyof FeishuFieldMapping, string[]]> = [
       ['reason', ['textarea', 'input']], ['details', ['fieldList']], ['detailType', ['radio', 'radioV2']],
       ['detailContent', ['input', 'textarea']], ['detailDate', ['date']], ['detailAmount', ['amount', 'number']],
-      ['account', ['radio', 'radioV2']], ['attachments', ['attachment', 'attachmentV2']],
+      ['account', ['account', 'radio', 'radioV2']], ['attachments', ['attachment', 'attachmentV2']],
     ]
     const missing: string[] = []; const wrongType: string[] = []
     const widgetTypes = {} as Record<keyof FeishuFieldMapping, string>
@@ -436,29 +449,37 @@ export class ExpensesFeishuIntegration {
     const categoryOptionLabels = Object.fromEntries(Object.entries(connection.categoryOptions).map(([category, optionId]) => [category, detailTypeOptions.get(optionId)!]))
     return { widgetTypes, categoryOptionLabels }
   }
-  async verifyConnection(actor: ExpensesActor) { this.requireAdmin(actor); const connection = this.connection()!; const definition = await this.api.getApprovalDefinition(connection); this.validateDefinition(connection, definition); return { ok: true, approvalCode: connection.approvalCode, definitionName: text(definition.name), checkedFields: Object.keys(connection.fields).length, checkedCategoryOptions: Object.keys(connection.categoryOptions).length } }
+  async verifyConnection(actor: ExpensesActor) {
+    this.requireAdmin(actor)
+    const connection = this.connection()!
+    const definition = await this.api.getApprovalDefinition(connection)
+    assertSupportedAccountWidget(definition, connection.fields.account)
+    this.validateDefinition(connection, definition)
+    return { ok: true, approvalCode: connection.approvalCode, definitionName: text(definition.name), checkedFields: Object.keys(connection.fields).length, checkedCategoryOptions: Object.keys(connection.categoryOptions).length }
+  }
   async readDefinition(actor: ExpensesActor) {
     const connection = this.definitionConnection(actor)
     const definition = await this.api.getApprovalDefinition(connection)
-    const detailWidget = hasWidgetType(definition, connection.fields.details, ['fieldList'])
+    const detailWidget = hasTopLevelWidgetType(definition, connection.fields.details, ['fieldList'])
       ? widgetById(definition, connection.fields.details)!
-      : pickWidget(definition, ['fieldList'], ['费用明细', '明细'], '费用明细')
+      : pickTopLevelWidget(definition, ['fieldList'], ['费用明细', '明细'], '费用明细')
     const fields: FeishuFieldMapping = {
-      reason: hasWidgetType(definition, connection.fields.reason, ['textarea', 'input']) ? connection.fields.reason : pickWidget(definition, ['textarea', 'input'], ['报销事由', '事由', '费用原因', '原因'], '报销事由').id as string,
+      reason: hasTopLevelWidgetType(definition, connection.fields.reason, ['textarea', 'input']) ? connection.fields.reason : pickTopLevelWidget(definition, ['textarea', 'input'], ['报销事由', '事由', '费用原因', '原因'], '报销事由').id as string,
       details: detailWidget.id as string,
       detailType: hasWidgetType(detailWidget, connection.fields.detailType, ['radio', 'radioV2']) ? connection.fields.detailType : pickWidget(detailWidget, ['radio', 'radioV2'], ['报销类型', '费用类型', '类型'], '明细 / 报销类型').id as string,
       detailContent: hasWidgetType(detailWidget, connection.fields.detailContent, ['input', 'textarea']) ? connection.fields.detailContent : pickWidget(detailWidget, ['input', 'textarea'], ['内容', '项目', '说明'], '明细 / 内容').id as string,
       detailDate: hasWidgetType(detailWidget, connection.fields.detailDate, ['date']) ? connection.fields.detailDate : pickWidget(detailWidget, ['date'], ['日期', '时间'], '明细 / 日期').id as string,
       detailAmount: hasWidgetType(detailWidget, connection.fields.detailAmount, ['amount', 'number']) ? connection.fields.detailAmount : pickWidget(detailWidget, ['amount', 'number'], ['金额', '费用'], '明细 / 金额').id as string,
-      account: hasWidgetType(definitionFormWidgets(definition), connection.fields.account, ['radio', 'radioV2']) ? connection.fields.account : pickWidget(definitionFormWidgets(definition), ['radio', 'radioV2'], ['收款账户', '收款账号', '收款信息', '收款方式', '银行卡', '银行', '卡号', '账号', '账户'], '收款账户').id as string,
-      attachments: hasWidgetType(definitionFormWidgets(definition), connection.fields.attachments, ['attachment', 'attachmentV2']) ? connection.fields.attachments : pickWidget(definitionFormWidgets(definition), ['attachment', 'attachmentV2'], ['附件', '发票', '凭证'], '附件').id as string,
+      account: hasTopLevelWidgetType(definition, connection.fields.account, ['account', 'radio', 'radioV2']) ? connection.fields.account : pickTopLevelWidget(definition, ['account', 'radio', 'radioV2'], ['收款账户', '收款账号', '收款信息', '收款方式', '银行卡', '银行', '卡号', '账号', '账户'], '收款账户').id as string,
+      attachments: hasTopLevelWidgetType(definition, connection.fields.attachments, ['attachment', 'attachmentV2']) ? connection.fields.attachments : pickTopLevelWidget(definition, ['attachment', 'attachmentV2'], ['附件', '发票', '凭证'], '附件').id as string,
     }
     const categoryChoices = widgetOptionChoices(widgetById(detailWidget, fields.detailType))
-    const accountChoices = widgetOptionChoices(widgetById(definition, fields.account))
+    const accountWidget = widgetById(definition, fields.account)
+    const accountChoices = widgetOptionChoices(accountWidget)
     const categories = this.repository.effectiveRules().categories.map((category) => category.name)
-    return { ok: true, approvalCode: connection.approvalCode, definitionName: text(definition.name), fields, categoryOptions: categoryOptionMap(categories, categoryChoices, connection.categoryOptions), categoryChoices, accountChoices }
+    return { ok: true, approvalCode: connection.approvalCode, definitionName: text(definition.name), fields, categoryOptions: categoryOptionMap(categories, categoryChoices, connection.categoryOptions), categoryChoices, accountChoices, accountWidgetType: text(accountWidget?.type) }
   }
-  async availableOptions(actor: ExpensesActor) { const connection = this.connection()!; if (!connection.enabled) throw new HttpError(409, '飞书集成已停用'); const definition = await this.api.getApprovalDefinition(connection); return { accountOptions: widgetOptionChoices(widgetById(definition, connection.fields.account)), categoryOptions: widgetOptionChoices(widgetById(definition, connection.fields.detailType)), actorAuthUserId: actor.authUserId } }
+  async availableOptions(actor: ExpensesActor) { const connection = this.connection()!; if (!connection.enabled) throw new HttpError(409, '飞书集成已停用'); const definition = await this.api.getApprovalDefinition(connection); assertSupportedAccountWidget(definition, connection.fields.account); return { accountOptions: widgetOptionChoices(widgetById(definition, connection.fields.account)), categoryOptions: widgetOptionChoices(widgetById(definition, connection.fields.detailType)), actorAuthUserId: actor.authUserId } }
   private identityFromRow(row: IdentityRow): FeishuIdentityLink { return { connectionId: row.connection_id, authUserId: row.auth_user_id, feishuUserId: row.feishu_user_id, feishuUserName: row.feishu_user_name, accountOptionId: row.account_option_id, adminManaged: Boolean(row.admin_managed), updatedAt: row.updated_at } }
   identity(authUserId: string) { const row = this.db.prepare('select * from expenses_feishu_identity_links where connection_id = ? and auth_user_id = ?').get(CONNECTION_ID, authUserId) as unknown as IdentityRow | undefined; return row ? this.identityFromRow(row) : null }
   listIdentityLinks(actor: ExpensesActor) {
@@ -520,7 +541,7 @@ export class ExpensesFeishuIntegration {
     const summary = [`报销人：${actor.displayName}`, `报销总金额：¥${(totalAmountCents / 100).toFixed(2)}`, '', '分类明细：', ...details.map((row) => `${row.category}：¥${(row.amountCents / 100).toFixed(2)}，共 ${row.invoiceCount} 张发票`)].join('\n')
     return { reimbursementPerson: actor.displayName, totalAmountCents, invoiceCount: invoices.length, summary, details }
   }
-  async preview(batchId: string, actor: ExpensesActor) { const connection = this.connection()!; if (!connection.enabled) throw new HttpError(409, '飞书集成已停用'); const identity = this.identity(actor.authUserId); if (!identity) throw new HttpError(409, '请先绑定飞书账号'); if (!identity.accountOptionId) throw new HttpError(409, '请先配置飞书收款账户选项'); const detail = this.repository.getBatchExportDetail(batchId, actor.authUserId); if (!detail) throw new HttpError(404, '未找到该报销批次'); assertNoOpenBatchExceptions(detail.exceptions); assertNoDuplicateInvoices(detail.items); assertBatchInformationConfirmed(detail.items); const preview = this.previewFromItems(detail.items, actor); const unmapped = preview.details.filter((row) => !connection.categoryOptions[row.category]).map((row) => row.category); if (unmapped.length) throw new HttpError(409, `以下报销类型尚未映射到飞书选项：${unmapped.join('、')}`); const definition = this.validateDefinition(connection, await this.api.getApprovalDefinition(connection), identity.accountOptionId); return { ...preview, details: preview.details.map((row) => ({ ...row, reimbursementType: definition.categoryOptionLabels[row.category] })), batchId, batchUpdatedAt: detail.batch.updated_at, connectionRevision: connection.revision, submitMode: connection.submitMode, accountOptionId: identity.accountOptionId, feishuUserId: identity.feishuUserId, feishuUserName: identity.feishuUserName, attachments: ['报销明细.xlsx', '报销附件.pdf'], widgetTypes: definition.widgetTypes } }
+  async preview(batchId: string, actor: ExpensesActor) { const connection = this.connection()!; if (!connection.enabled) throw new HttpError(409, '飞书集成已停用'); const approvalDefinition = await this.api.getApprovalDefinition(connection); assertSupportedAccountWidget(approvalDefinition, connection.fields.account); const identity = this.identity(actor.authUserId); if (!identity) throw new HttpError(409, '请先绑定飞书账号'); if (!identity.accountOptionId) throw new HttpError(409, '请先配置飞书收款账户选项'); const detail = this.repository.getBatchExportDetail(batchId, actor.authUserId); if (!detail) throw new HttpError(404, '未找到该报销批次'); assertNoOpenBatchExceptions(detail.exceptions); assertNoDuplicateInvoices(detail.items); assertBatchInformationConfirmed(detail.items); const preview = this.previewFromItems(detail.items, actor); const unmapped = preview.details.filter((row) => !connection.categoryOptions[row.category]).map((row) => row.category); if (unmapped.length) throw new HttpError(409, `以下报销类型尚未映射到飞书选项：${unmapped.join('、')}`); const definition = this.validateDefinition(connection, approvalDefinition, identity.accountOptionId); return { ...preview, details: preview.details.map((row) => ({ ...row, reimbursementType: definition.categoryOptionLabels[row.category] })), batchId, batchUpdatedAt: detail.batch.updated_at, connectionRevision: connection.revision, submitMode: connection.submitMode, accountOptionId: identity.accountOptionId, feishuUserId: identity.feishuUserId, feishuUserName: identity.feishuUserName, attachments: ['报销明细.xlsx', '报销附件.pdf'], widgetTypes: definition.widgetTypes } }
   async submit(batchId: string, actor: ExpensesActor, expected: { batchUpdatedAt: string; connectionRevision: number; feishuUserId: string; accountOptionId: string }) {
     const preview = await this.preview(batchId, actor); const connection = this.connection()!; const identity = this.identity(actor.authUserId)!
     if (!expected.batchUpdatedAt || !Number.isInteger(expected.connectionRevision)) throw new HttpError(400, '缺少飞书审批预览版本，请重新预览后提交')

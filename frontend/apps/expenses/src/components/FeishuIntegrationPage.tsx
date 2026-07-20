@@ -106,7 +106,9 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin }: { categor
       const result = await readFeishuDefinition()
       const nextDraft = { ...draftRef.current, fields: result.fields, categoryOptions: { ...draftRef.current.categoryOptions, ...result.categoryOptions } }
       draftRef.current = nextDraft; setDraft(nextDraft); setReimbursementTypeOptions(result.categoryChoices); setAccountOptions(result.accountChoices)
-      setNotice(`已读取审批定义“${result.definitionName || result.approvalCode}”，自动填充 ${Object.keys(result.fields).length} 个控件 ID。请检查分类映射后保存。`)
+      setNotice(result.accountWidgetType === 'account'
+        ? `已读取审批定义“${result.definitionName || result.approvalCode}”并填充控件 ID。当前收款账户是飞书原生控件，无法读取账户选项；请在飞书审批中将其改为单选控件后重新读取。`
+        : `已读取审批定义“${result.definitionName || result.approvalCode}”，自动填充 ${Object.keys(result.fields).length} 个控件 ID。请检查分类映射后保存。`)
     } catch (cause) { setError(message(cause)) } finally { setSaving(false) }
   }
   async function saveAccount() { setSaving(true); setError(''); setNotice(''); try { await saveFeishuAccountOption(accountOptionId); setNotice('收款账户选项已保存。'); await load() } catch (cause) { setError(message(cause)) } finally { setSaving(false) } }
