@@ -20,6 +20,8 @@ import type {
   ProductRecord,
   ProvisionPlatformUserProfileInput,
   ServiceCompanyRecord,
+  ServiceCompanyStampInput,
+  SigningDocumentSide,
   SigningPresetInput,
   SigningPresetDefaultLayers,
   SigningPresetKind,
@@ -503,6 +505,7 @@ function ensureSchema(db: DatabaseSync, initialPasswordForUsername: InitialPassw
       image_data text not null,
       user_id text not null default '',
       service_company_id text not null default '',
+      document_sides text not null default '["pickup","delivery"]',
       default_layers text not null default '',
       is_default integer not null default 0,
       created_at text not null,
@@ -556,6 +559,14 @@ function ensureSchema(db: DatabaseSync, initialPasswordForUsername: InitialPassw
   if (!signingPresetColumns.includes('default_layers')) {
     db.exec("alter table signing_presets add column default_layers text not null default ''")
   }
+
+  if (!signingPresetColumns.includes('document_sides')) {
+    db.exec("alter table signing_presets add column document_sides text not null default '[\"pickup\",\"delivery\"]'")
+  }
+
+  db.exec(
+    "create unique index if not exists signing_presets_service_company_stamp_unique on signing_presets(service_company_id) where kind = 'stamp' and service_company_id <> ''",
+  )
 
   const customerColumns = (
     db.prepare('pragma table_info(customers)').all() as Array<{ name: string }>
@@ -2397,6 +2408,7 @@ export function createRepository({
     imageData: string
     userId: string
     serviceCompanyId: string
+    documentSides: string
     defaultLayers: string
     isDefault: number
   }): SigningPresetRecord {
@@ -2409,6 +2421,7 @@ export function createRepository({
       imageData: row.imageData,
       userId: row.userId,
       serviceCompanyId: row.serviceCompanyId,
+      documentSides: parseSigningDocumentSides(row.documentSides),
       isDefault: Boolean(row.isDefault),
       ...(defaultLayers ? { defaultLayers } : {}),
     }
@@ -2423,6 +2436,7 @@ export function createRepository({
              image_data as imageData,
              user_id as userId,
              service_company_id as serviceCompanyId,
+             document_sides as documentSides,
              default_layers as defaultLayers,
              is_default as isDefault
            from signing_presets
@@ -2439,6 +2453,7 @@ export function createRepository({
         imageData: string
         userId: string
         serviceCompanyId: string
+        documentSides: string
         defaultLayers: string
         isDefault: number
       }>
@@ -2462,6 +2477,7 @@ export function createRepository({
            image_data as imageData,
            user_id as userId,
            service_company_id as serviceCompanyId,
+           document_sides as documentSides,
            default_layers as defaultLayers,
            is_default as isDefault
          from signing_presets
@@ -2475,6 +2491,7 @@ export function createRepository({
           imageData: string
           userId: string
           serviceCompanyId: string
+          documentSides: string
           defaultLayers: string
           isDefault: number
         }
@@ -2497,6 +2514,23 @@ export function createRepository({
     }
 
     return serviceCompanyId
+  }
+
+  function assertServiceCompanyStampAvailable(serviceCompanyId: string, excludedPresetId = '') {
+    if (!serviceCompanyId) {
+      return
+    }
+
+    const existing = db.prepare(
+      `select id
+       from signing_presets
+       where kind = 'stamp' and service_company_id = ? and id <> ?
+       limit 1`,
+    ).get(serviceCompanyId, excludedPresetId)
+
+    if (existing) {
+      throw new HttpError(409, '该主体已绑定用章，请在主体编辑中维护')
+    }
   }
 
   function isAdminUserRecord(user?: UserRecord): boolean {
@@ -2576,6 +2610,72 @@ export function createRepository({
       pickup: normalizeSide('pickup'),
       delivery: normalizeSide('delivery'),
     })
+  }
+
+  function normalizeSigningDocumentSides(value: SigningPresetInput['documentSides']): SigningDocumentSide[] {
+    if (value === undefined) {
+      return ['pickup', 'delivery']
+    }
+
+    if (!Array.isArray(value) || value.some((side) => side !== 'pickup' && side !== 'delivery')) {
+      throw new HttpError(400, '用章单据范围不正确')
+    }
+
+    return (['pickup', 'delivery'] as SigningDocumentSide[]).filter((side) => value.includes(side))
+  }
+
+  function upsertServiceCompanyStamp(
+    serviceCompanyId: string,
+    companyName: string,
+    input: ServiceCompanyStampInput | undefined,
+  ) {
+    if (!input) {
+      return
+    }
+
+    const name = validateName(input.name || `${companyName}业务章`, '用章名称不能为空')
+    const imageData = validateName(input.imageData, '请上传主体用章图片')
+    const documentSides = normalizeSigningDocumentSides(input.documentSides)
+    const existing = db.prepare(
+      `select id
+       from signing_presets
+       where kind = 'stamp' and service_company_id = ?
+       order by is_default desc, name asc
+       limit 1`,
+    ).get(serviceCompanyId) as { id: string } | undefined
+    const timestamp = nowIso()
+
+    if (existing) {
+      db.prepare(
+        `update signing_presets
+         set name = ?, image_data = ?, document_sides = ?, updated_at = ?
+         where id = ?`,
+      ).run(name, imageData, JSON.stringify(documentSides), timestamp, existing.id)
+      return
+    }
+
+    db.prepare(
+      `insert into signing_presets(
+         id, kind, name, image_data, user_id, service_company_id,
+         document_sides, default_layers, is_default, created_at, updated_at
+       ) values(?, 'stamp', ?, ?, '', ?, ?, '', 0, ?, ?)`,
+    ).run(
+      createId('signing-preset'),
+      name,
+      imageData,
+      serviceCompanyId,
+      JSON.stringify(documentSides),
+      timestamp,
+      timestamp,
+    )
+  }
+
+  function parseSigningDocumentSides(value: string): SigningDocumentSide[] {
+    try {
+      return normalizeSigningDocumentSides(JSON.parse(value) as SigningPresetInput['documentSides'])
+    } catch {
+      return ['pickup', 'delivery']
+    }
   }
 
   function parseSigningPresetDefaultLayers(value: string): SigningPresetDefaultLayers | undefined {
@@ -3104,11 +3204,20 @@ export function createRepository({
         )
       } else if (resource === 'serviceCompanies') {
         const body = payload as CreateRecordInputMap['serviceCompanies']
-        db.prepare('insert into service_companies(id, name, short_name) values(?, ?, ?)').run(
-          id,
-          validateName(body.name, '我方抬头不能为空'),
-          body.shortName?.trim() ?? '',
-        )
+        const companyName = validateName(body.name, '我方抬头不能为空')
+        db.exec('begin immediate')
+        try {
+          db.prepare('insert into service_companies(id, name, short_name) values(?, ?, ?)').run(
+            id,
+            companyName,
+            body.shortName?.trim() ?? '',
+          )
+          upsertServiceCompanyStamp(id, companyName, body.stamp)
+          db.exec('commit')
+        } catch (error) {
+          db.exec('rollback')
+          throw error
+        }
       } else if (resource === 'products') {
         const body = payload as CreateRecordInputMap['products']
         insertProduct(db, id, body)
@@ -3204,11 +3313,20 @@ export function createRepository({
         )
       } else if (resource === 'serviceCompanies') {
         const body = payload as UpdateRecordInputMap['serviceCompanies']
-        db.prepare('update service_companies set name = ?, short_name = ? where id = ?').run(
-          validateName(body.name, '我方抬头不能为空'),
-          body.shortName?.trim() ?? '',
-          id,
-        )
+        const companyName = validateName(body.name, '我方抬头不能为空')
+        db.exec('begin immediate')
+        try {
+          db.prepare('update service_companies set name = ?, short_name = ? where id = ?').run(
+            companyName,
+            body.shortName?.trim() ?? '',
+            id,
+          )
+          upsertServiceCompanyStamp(id, companyName, body.stamp)
+          db.exec('commit')
+        } catch (error) {
+          db.exec('rollback')
+          throw error
+        }
       } else if (resource === 'products') {
         const body = payload as UpdateRecordInputMap['products']
         updateProduct(db, id, body)
@@ -3272,6 +3390,9 @@ export function createRepository({
         if (resource === 'serviceCompanies' || resource === 'products') {
           deleteMasterDataVisibilityConfiguration(resource, id)
         }
+        if (resource === 'serviceCompanies') {
+          db.prepare("delete from signing_presets where kind = 'stamp' and service_company_id = ?").run(id)
+        }
         deleted = db.prepare(`delete from ${tableForResource(resource)} where id = ?`).run(id)
         db.exec('commit')
       } catch (error) {
@@ -3291,6 +3412,10 @@ export function createRepository({
       const imageData = validateName(input.imageData, '签章图片不能为空')
       const userId = normalizeSigningPresetUserId(kind, input.userId, user)
       const serviceCompanyId = kind === 'stamp' ? normalizeSigningServiceCompanyId(input.serviceCompanyId) : ''
+      if (kind === 'stamp') {
+        assertServiceCompanyStampAvailable(serviceCompanyId)
+      }
+      const documentSides = normalizeSigningDocumentSides(input.documentSides)
       const defaultLayers = normalizeSigningPresetDefaultLayers(input.defaultLayers)
       const id = createId('signing-preset')
       const timestamp = nowIso()
@@ -3307,12 +3432,13 @@ export function createRepository({
            image_data,
            user_id,
            service_company_id,
+           document_sides,
            default_layers,
            is_default,
            created_at,
            updated_at
-         ) values(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      ).run(id, kind, name, imageData, userId, serviceCompanyId, defaultLayers, input.isDefault ? 1 : 0, timestamp, timestamp)
+         ) values(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(id, kind, name, imageData, userId, serviceCompanyId, JSON.stringify(documentSides), defaultLayers, input.isDefault ? 1 : 0, timestamp, timestamp)
       ensureDefaultSigningPreset(kind, userId)
 
       const created = getSigningPreset(id)
@@ -3338,6 +3464,10 @@ export function createRepository({
       const imageData = validateName(input.imageData, '签章图片不能为空')
       const userId = normalizeSigningPresetUserId(kind, input.userId ?? existing.userId, user)
       const serviceCompanyId = kind === 'stamp' ? normalizeSigningServiceCompanyId(input.serviceCompanyId) : ''
+      if (kind === 'stamp') {
+        assertServiceCompanyStampAvailable(serviceCompanyId, id)
+      }
+      const documentSides = normalizeSigningDocumentSides(input.documentSides)
       const defaultLayers = normalizeSigningPresetDefaultLayers(input.defaultLayers)
 
       if (input.isDefault) {
@@ -3351,11 +3481,12 @@ export function createRepository({
              image_data = ?,
              user_id = ?,
              service_company_id = ?,
+             document_sides = ?,
              default_layers = ?,
              is_default = ?,
              updated_at = ?
          where id = ?`,
-      ).run(kind, name, imageData, userId, serviceCompanyId, defaultLayers, input.isDefault ? 1 : 0, nowIso(), id)
+      ).run(kind, name, imageData, userId, serviceCompanyId, JSON.stringify(documentSides), defaultLayers, input.isDefault ? 1 : 0, nowIso(), id)
       ensureDefaultSigningPreset(existing.kind, existing.userId ?? '')
       ensureDefaultSigningPreset(kind, userId)
 

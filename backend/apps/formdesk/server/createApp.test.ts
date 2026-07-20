@@ -2120,6 +2120,74 @@ describe('createApp', () => {
     )
   })
 
+  it('manages a subject stamp atomically from subject create and edit', async () => {
+    const app = createApp(repository, { sessionCookieName: 'test_session' })
+    const agent = request.agent(app)
+    await agent.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) })
+
+    const created = await agent.post('/api/master-data/serviceCompanies').send({
+      name: '主体用章测试有限公司',
+      shortName: '主体用章测试',
+      stamp: {
+        name: '主体用章测试章',
+        imageData: 'data:image/png;base64,c3RhbXA=',
+        documentSides: ['pickup', 'delivery'],
+      },
+    })
+
+    expect(created.status).toBe(201)
+    let bootstrap = await agent.get('/api/bootstrap')
+    expect(bootstrap.body.signingPresets).toContainEqual(expect.objectContaining({
+      kind: 'stamp',
+      name: '主体用章测试章',
+      serviceCompanyId: created.body.id,
+      documentSides: ['pickup', 'delivery'],
+    }))
+
+    await agent.post('/api/signing-presets').send({
+      kind: 'stamp',
+      name: '重复主体用章',
+      imageData: 'data:image/png;base64,ZHVwbGljYXRl',
+      serviceCompanyId: created.body.id,
+      documentSides: ['pickup', 'delivery'],
+    }).expect(409, { message: '该主体已绑定用章，请在主体编辑中维护' })
+
+    await agent.put(`/api/master-data/serviceCompanies/${created.body.id}`).send({
+      name: '主体用章测试有限公司',
+      shortName: '主体用章测试',
+      stamp: {
+        name: '主体用章测试章新版',
+        imageData: 'data:image/png;base64,bmV3LXN0YW1w',
+        documentSides: ['delivery'],
+      },
+    }).expect(200)
+
+    bootstrap = await agent.get('/api/bootstrap')
+    expect(bootstrap.body.signingPresets).toContainEqual(expect.objectContaining({
+      kind: 'stamp',
+      name: '主体用章测试章新版',
+      serviceCompanyId: created.body.id,
+      documentSides: ['delivery'],
+    }))
+
+    const rejected = await agent.post('/api/master-data/serviceCompanies').send({
+      name: '缺少用章图片有限公司',
+      shortName: '缺章',
+      stamp: { name: '缺章测试', imageData: '', documentSides: ['pickup', 'delivery'] },
+    })
+    expect(rejected.status).toBe(400)
+    bootstrap = await agent.get('/api/bootstrap')
+    expect(bootstrap.body.masterData.serviceCompanies).not.toContainEqual(
+      expect.objectContaining({ name: '缺少用章图片有限公司' }),
+    )
+
+    await agent.delete(`/api/master-data/serviceCompanies/${created.body.id}`).expect(204)
+    bootstrap = await agent.get('/api/bootstrap')
+    expect(bootstrap.body.signingPresets).not.toContainEqual(
+      expect.objectContaining({ serviceCompanyId: created.body.id }),
+    )
+  })
+
   it('stores default signing layer geometry with signing presets', async () => {
     const app = createApp(repository, { sessionCookieName: 'test_session' })
     const agent = request.agent(app)

@@ -2186,6 +2186,27 @@ describe('App', () => {
     expect(within(screen.getByLabelText('图章素材')).queryByRole('option', { name: '默认图章（默认）' })).not.toBeInTheDocument()
   })
 
+  it('manages the linked stamp from subject create and edit with both documents enabled by default', async () => {
+    render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+
+    await userEvent.click(screen.getByRole('button', { name: '主体' }))
+
+    expect(screen.getByLabelText('主体用章图片文件')).toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: '提货单默认用章' })).toBeChecked()
+    expect(screen.getByRole('checkbox', { name: '送货单默认用章' })).toBeChecked()
+
+    await userEvent.click(screen.getByRole('button', { name: '编辑抬头 吉维尼（上海）实业发展有限公司' }))
+
+    expect(screen.getByLabelText('用章名称')).toHaveValue('吉维尼业务章')
+    expect(screen.getByRole('img', { name: '主体用章预览' })).toHaveAttribute(
+      'src',
+      'data:image/png;base64,giverny',
+    )
+    expect(screen.getByRole('checkbox', { name: '提货单默认用章' })).toBeChecked()
+    expect(screen.getByRole('checkbox', { name: '送货单默认用章' })).toBeChecked()
+  })
+
   it('adjusts selected signing layers directly from the preview with a rotation handle', async () => {
     const originalGetBoundingClientRect = HTMLElement.prototype.getBoundingClientRect
     const originalOffsetWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth')

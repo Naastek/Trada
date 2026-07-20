@@ -111,7 +111,7 @@ export type MasterDataResourceName = keyof MasterDataSet
 export interface CreateRecordInputMap {
   customers: Omit<CustomerRecord, 'id'>
   upstreamCompanies: Omit<UpstreamCompanyRecord, 'id'>
-  serviceCompanies: Omit<ServiceCompanyRecord, 'id'>
+  serviceCompanies: Omit<ServiceCompanyRecord, 'id'> & { stamp?: ServiceCompanyStampInput }
   products: Omit<ProductRecord, 'id'>
   contracts: Omit<ContractRecord, 'id'>
   warehouses: Omit<WarehouseRecord, 'id'>
@@ -125,6 +125,13 @@ export interface DocumentDefaults {
 }
 
 export type SigningPresetKind = 'signature' | 'stamp'
+export type SigningDocumentSide = 'pickup' | 'delivery'
+
+export interface ServiceCompanyStampInput {
+  name: string
+  imageData: string
+  documentSides: SigningDocumentSide[]
+}
 
 export interface SigningLayerGeometry {
   x: number
@@ -147,6 +154,7 @@ export interface SigningPresetRecord {
   userId?: string
   serviceCompanyId?: string
   isDefault: boolean
+  documentSides?: SigningDocumentSide[]
   defaultLayers?: SigningPresetDefaultLayers
 }
 
@@ -157,6 +165,7 @@ export interface SigningPresetInput {
   userId?: string
   serviceCompanyId?: string
   isDefault?: boolean
+  documentSides?: SigningDocumentSide[]
   defaultLayers?: SigningPresetDefaultLayers
 }
 

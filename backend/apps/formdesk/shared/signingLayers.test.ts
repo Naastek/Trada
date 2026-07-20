@@ -212,4 +212,18 @@ describe('signing layers', () => {
       expect.objectContaining({ presetId: otherStampPreset.id }),
     )
   })
+
+  it('defaults linked stamps to every document and respects explicitly disabled sides', () => {
+    const pickupOnlyStamp = { ...stampPreset, documentSides: ['pickup'] } as SigningPresetRecord
+    const automaticLayers = applyAutomaticSigningLayers(
+      { ...bootstrap, signingPresets: [signaturePreset, pickupOnlyStamp] },
+      { serviceCompanyId: 'service-company-giverny' },
+      createEmptySignatureLayers(),
+    )
+
+    expect(automaticLayers.pickup).toContainEqual(expect.objectContaining({ kind: 'stamp' }))
+    expect(automaticLayers.delivery).not.toContainEqual(expect.objectContaining({ kind: 'stamp' }))
+    expect(applyAutomaticSigningLayers(bootstrap, { serviceCompanyId: 'service-company-giverny' }).delivery)
+      .toContainEqual(expect.objectContaining({ kind: 'stamp' }))
+  })
 })

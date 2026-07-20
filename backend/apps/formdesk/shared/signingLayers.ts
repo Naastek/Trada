@@ -124,12 +124,14 @@ export function applyServiceCompanyStampLayers(
     bootstrap.signingPresets.find(
       (record) =>
         record.kind === 'stamp' &&
+        (record.documentSides ?? ['pickup', 'delivery']).includes('pickup') &&
         record.serviceCompanyId === (draft.pickupServiceCompanyId || draft.serviceCompanyId),
     ) ?? null
   const deliveryPreset =
     bootstrap.signingPresets.find(
       (record) =>
         record.kind === 'stamp' &&
+        (record.documentSides ?? ['pickup', 'delivery']).includes('delivery') &&
         record.serviceCompanyId === (draft.deliveryServiceCompanyId || draft.serviceCompanyId),
     ) ?? null
   const next: SignatureLayerState = {

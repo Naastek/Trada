@@ -517,7 +517,20 @@ function createEmptySigningPresetForm(
     userId: kind === 'signature' ? currentUser?.id ?? '' : '',
     serviceCompanyId: '',
     isDefault: false,
+    documentSides: ['pickup', 'delivery'],
     defaultLayers: getSigningPresetDefaultLayers({ kind }),
+  }
+}
+
+function createEmptyServiceCompanyForm(): CreateRecordInputMap['serviceCompanies'] {
+  return {
+    name: '',
+    shortName: '',
+    stamp: {
+      name: '',
+      imageData: '',
+      documentSides: ['pickup', 'delivery'],
+    },
   }
 }
 
@@ -529,6 +542,7 @@ function signingPresetToForm(preset: SigningPresetRecord): SigningPresetInput {
     userId: preset.userId ?? '',
     serviceCompanyId: preset.serviceCompanyId ?? '',
     isDefault: preset.isDefault,
+    documentSides: preset.documentSides ?? ['pickup', 'delivery'],
     defaultLayers: getSigningPresetDefaultLayers(preset),
   }
 }
@@ -590,8 +604,8 @@ function createSigningPresetPreviewLayers(form: SigningPresetInput): SignatureLa
   })
 
   return {
-    pickup: [createLayer('pickup')],
-    delivery: [createLayer('delivery')],
+    pickup: form.kind === 'stamp' && !(form.documentSides ?? ['pickup', 'delivery']).includes('pickup') ? [] : [createLayer('pickup')],
+    delivery: form.kind === 'stamp' && !(form.documentSides ?? ['pickup', 'delivery']).includes('delivery') ? [] : [createLayer('delivery')],
   }
 }
 
@@ -1226,9 +1240,12 @@ function DraftWorkbench({
   const stampPresets = useMemo(
     () =>
       bootstrap.signingPresets.filter(
-        (preset) => preset.kind === 'stamp' && preset.serviceCompanyId === signingTargetServiceCompanyId,
+        (preset) =>
+          preset.kind === 'stamp' &&
+          preset.serviceCompanyId === signingTargetServiceCompanyId &&
+          (preset.documentSides ?? ['pickup', 'delivery']).includes(signingTargetSide),
       ),
-    [bootstrap.signingPresets, signingTargetServiceCompanyId],
+    [bootstrap.signingPresets, signingTargetServiceCompanyId, signingTargetSide],
   )
   const selectedLayer = selectedSignatureLayer
     ? signatureLayers[selectedSignatureLayer.side].find((layer) => layer.id === selectedSignatureLayer.id) ?? null
@@ -2427,6 +2444,7 @@ function SettingsWorkspace({
   const [editingRecord, setEditingRecord] = useState<{ resource: SettingsPanel; id: string } | null>(null)
   const [warehouseCustomerFilter, setWarehouseCustomerFilter] = useState(() => defaultWarehouseCustomerFilter(bootstrap))
   const [signingFileName, setSigningFileName] = useState('')
+  const [serviceStampFileName, setServiceStampFileName] = useState('')
   const [signingPreviewSelection, setSigningPreviewSelection] =
     useState<{ side: DocumentSide; id: string } | null>({ side: 'pickup', id: 'signing-default-preview-pickup' })
   const [customerForm, setCustomerForm] = useState<CreateRecordInputMap['customers']>({
@@ -2436,7 +2454,9 @@ function SettingsWorkspace({
     deliveryServiceCompanyId: '',
   })
   const [upstreamCompanyForm, setUpstreamCompanyForm] = useState({ name: '', shortName: '' })
-  const [serviceForm, setServiceForm] = useState({ name: '', shortName: '' })
+  const [serviceForm, setServiceForm] = useState<CreateRecordInputMap['serviceCompanies']>(
+    createEmptyServiceCompanyForm,
+  )
   const [productForm, setProductForm] = useState({
     officialName: '',
     aliasName: '',
@@ -2501,7 +2521,7 @@ function SettingsWorkspace({
   const resetForms = useCallback(() => {
     setCustomerForm({ name: '', shortName: '', pickupServiceCompanyId: '', deliveryServiceCompanyId: '' })
     setUpstreamCompanyForm({ name: '', shortName: '' })
-    setServiceForm({ name: '', shortName: '' })
+    setServiceForm(createEmptyServiceCompanyForm())
     setProductForm({ officialName: '', aliasName: '', specification: '', unit: '', requiresContract: true })
     setContractForm({
       customerId: bootstrap.masterData.customers[0]?.id ?? '',
@@ -2520,6 +2540,7 @@ function SettingsWorkspace({
     })
     setSigningPresetForm(createEmptySigningPresetForm('signature', bootstrap.currentUser))
     setSigningFileName('')
+    setServiceStampFileName('')
     setSigningPreviewSelection({ side: 'pickup', id: 'signing-default-preview-pickup' })
     setEditingRecord(null)
   }, [bootstrap.currentUser, bootstrap.masterData.customers])
@@ -2626,7 +2647,19 @@ function SettingsWorkspace({
       setUpstreamCompanyForm({ name: body.name, shortName: body.shortName })
     } else if (resource === 'serviceCompanies') {
       const body = record as BootstrapPayload['masterData']['serviceCompanies'][number]
-      setServiceForm({ name: body.name, shortName: body.shortName })
+      const stamp = bootstrap.signingPresets.find(
+        (preset) => preset.kind === 'stamp' && preset.serviceCompanyId === body.id,
+      )
+      setServiceForm({
+        name: body.name,
+        shortName: body.shortName,
+        stamp: {
+          name: stamp?.name ?? '',
+          imageData: stamp?.imageData ?? '',
+          documentSides: stamp?.documentSides ?? ['pickup', 'delivery'],
+        },
+      })
+      setServiceStampFileName('')
     } else if (resource === 'products') {
       const body = record as BootstrapPayload['masterData']['products'][number]
       setProductForm({
@@ -2678,13 +2711,17 @@ function SettingsWorkspace({
           ? sortContractsByAddedDateDesc(nextRecords as ContractRecord[])
           : nextRecords
 
-      onBootstrapChange({
-        ...bootstrap,
-        masterData: {
-          ...bootstrap.masterData,
-          [resource]: orderedRecords,
-        },
-      })
+      if (resource === 'serviceCompanies') {
+        onBootstrapChange(await requestJson<BootstrapPayload>('/api/bootstrap'))
+      } else {
+        onBootstrapChange({
+          ...bootstrap,
+          masterData: {
+            ...bootstrap.masterData,
+            [resource]: orderedRecords,
+          },
+        })
+      }
       resetForms()
       onToast(editing ? '资料已更新。' : '资料已保存。', 'success')
     } catch (error) {
@@ -2757,10 +2794,61 @@ function SettingsWorkspace({
     }
 
     if (resource === 'serviceCompanies') {
+      const stamp = serviceForm.stamp ?? createEmptyServiceCompanyForm().stamp!
+      const toggleStampSide = (side: DocumentSide, enabled: boolean) => {
+        setServiceForm((current) => {
+          const currentStamp = current.stamp ?? createEmptyServiceCompanyForm().stamp!
+          const documentSides = enabled
+            ? [...new Set([...currentStamp.documentSides, side])]
+            : currentStamp.documentSides.filter((currentSide) => currentSide !== side)
+
+          return { ...current, stamp: { ...currentStamp, documentSides } }
+        })
+      }
+
       return (
         <div className="form-grid settings-inline-grid">
           <TextField label="公司名称" value={serviceForm.name} onChange={(value) => setServiceForm((current) => ({ ...current, name: value }))} />
           <TextField label="简称" value={serviceForm.shortName} onChange={(value) => setServiceForm((current) => ({ ...current, shortName: value }))} />
+          <TextField
+            label="用章名称"
+            value={stamp.name}
+            onChange={(value) => setServiceForm((current) => ({
+              ...current,
+              stamp: { ...(current.stamp ?? stamp), name: value },
+            }))}
+          />
+          <label className="field">
+            <span>用章图片</span>
+            <input
+              aria-label="主体用章图片文件"
+              accept="image/*"
+              type="file"
+              onChange={(event) => void readServiceStampFile(event.target.files?.[0])}
+            />
+          </label>
+          <label className="checkbox-field">
+            <input
+              checked={stamp.documentSides.includes('pickup')}
+              type="checkbox"
+              onChange={(event) => toggleStampSide('pickup', event.target.checked)}
+            />
+            <span>提货单默认用章</span>
+          </label>
+          <label className="checkbox-field">
+            <input
+              checked={stamp.documentSides.includes('delivery')}
+              type="checkbox"
+              onChange={(event) => toggleStampSide('delivery', event.target.checked)}
+            />
+            <span>送货单默认用章</span>
+          </label>
+          {stamp.imageData ? (
+            <div className="signing-preset-preview">
+              <img alt="主体用章预览" src={stamp.imageData} />
+              <span className="muted">{serviceStampFileName || '已配置用章'}</span>
+            </div>
+          ) : null}
         </div>
       )
     }
@@ -3095,6 +3183,27 @@ function SettingsWorkspace({
     }
   }
 
+  async function readServiceStampFile(file: File | undefined) {
+    if (!file) {
+      return
+    }
+
+    setServiceStampFileName(file.name)
+
+    try {
+      const imageData = await readOptimizedSigningImage(file, 'stamp')
+      setServiceForm((current) => ({
+        ...current,
+        stamp: {
+          ...(current.stamp ?? createEmptyServiceCompanyForm().stamp!),
+          imageData,
+        },
+      }))
+    } catch (error) {
+      onToast(error instanceof Error ? error.message : '用章图片读取失败', 'error')
+    }
+  }
+
   function editSigningPreset(record: SigningPresetRecord) {
     if (!canManageSigningPreset(record, bootstrap.currentUser)) {
       return
@@ -3237,6 +3346,9 @@ function SettingsWorkspace({
             record.isDefault ? '默认' : '',
             ownerLabel ? `归属：${ownerLabel}` : '',
             serviceCompany ? `联动：${serviceCompany.shortName || serviceCompany.name}` : '',
+            record.kind === 'stamp'
+              ? `用章：${(record.documentSides ?? ['pickup', 'delivery']).map(sideLabel).join('、') || '未启用'}`
+              : '',
           ].filter(Boolean)
           const manageable = canManageSigningPreset(record, bootstrap.currentUser)
 
@@ -3485,6 +3597,7 @@ function SettingsWorkspace({
                     kind: value as SigningPresetKind,
                     userId: value === 'signature' ? current.userId || bootstrap.currentUser.id : '',
                     serviceCompanyId: value === 'stamp' ? current.serviceCompanyId : '',
+                    documentSides: ['pickup', 'delivery'],
                     defaultLayers: getSigningPresetDefaultLayers({ kind: value as SigningPresetKind }),
                   }))
                 }
@@ -3543,6 +3656,21 @@ function SettingsWorkspace({
                 />
                 <span>设为默认</span>
               </label>
+              {signingPresetForm.kind === 'stamp' ? (['pickup', 'delivery'] as DocumentSide[]).map((side) => (
+                <label className="checkbox-field" key={side}>
+                  <input
+                    checked={(signingPresetForm.documentSides ?? ['pickup', 'delivery']).includes(side)}
+                    type="checkbox"
+                    onChange={(event) => setSigningPresetForm((current) => ({
+                      ...current,
+                      documentSides: event.target.checked
+                        ? [...new Set([...(current.documentSides ?? []), side])]
+                        : (current.documentSides ?? ['pickup', 'delivery']).filter((currentSide) => currentSide !== side),
+                    }))}
+                  />
+                  <span>{sideLabel(side)}启用用章</span>
+                </label>
+              )) : null}
               {signingPresetForm.imageData ? (
                 <div className="signing-preset-preview">
                   <img alt="签章预览" src={signingPresetForm.imageData} />
