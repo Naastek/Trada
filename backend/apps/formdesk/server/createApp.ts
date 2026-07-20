@@ -16,10 +16,12 @@ import { resolveDocument } from '../shared/documentResolver.js'
 import { applyAutomaticSigningLayers } from '../shared/signingLayers.js'
 import type {
   CreateRecordInputMap,
+  AssignableUserAccount,
   ExportDocumentInput,
   ExportDocumentSide,
   MasterDataSet,
   MasterDataResourceName,
+  MasterDataVisibilityResource,
   ResolvedDeliveryDocument,
   SigningPresetInput,
   UpdateRecordInputMap,
@@ -37,7 +39,7 @@ import { createModuleAdminRoutes } from './moduleAdminRoutes.js'
 type AuthenticatedRequest = express.Request & {
   currentUser?: UserRecord | null
   permissionDebug?: PermissionDebugContext | null
-  platformAccess?: { isPlatformAdmin: boolean } | null
+  platformAccess?: { accountId: string; isPlatformAdmin: boolean } | null
   sessionToken?: string
 }
 
@@ -51,6 +53,7 @@ export interface CreateAppOptions {
   platformSessionCookieName?: string
   internalPlatformToken?: string
   verifyPlatformAccess?: VerifyPlatformModuleAccess
+  listAssignableUsers?: () => Promise<AssignableUserAccount[]>
   renderPdf?: (input: ReturnType<typeof resolveDocument>, side: ExportDocumentSide) => Promise<Buffer>
 }
 
@@ -173,6 +176,13 @@ function userIdsValue(value: unknown): string[] {
 
     return item.trim()
   })
+}
+
+function visibilityResourceValue(value: string): MasterDataVisibilityResource {
+  if (value === 'serviceCompanies' || value === 'products') {
+    return value
+  }
+  throw new HttpError(404, '资料可见范围不存在')
 }
 
 function buildBootstrapForUsers(
@@ -378,6 +388,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       : undefined
   )
   const renderPdf = options.renderPdf ?? renderDocumentPdf
+  const listAssignableUsers = options.listAssignableUsers
 
   app.use('/api', requestTimingMiddleware())
   app.use(express.json({ limit: '12mb' }))
@@ -456,7 +467,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
         ...(access.isPlatformAdmin === true ? { role: 'admin' as const } : {}),
         ...(access.roleLabel ? { roleLabel: access.roleLabel } : {}),
       }
-      authRequest.platformAccess = { isPlatformAdmin: access.isPlatformAdmin === true }
+      authRequest.platformAccess = { accountId: access.accountId, isPlatformAdmin: access.isPlatformAdmin === true }
       authRequest.permissionDebug = access.permissionDebug ?? null
       next()
     } catch (error) {
@@ -631,17 +642,17 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     response.json(buildBootstrap(repository, authRequest))
   })
 
-  app.get('/api/customer-assignments', (request, response) => {
+  app.get('/api/customer-assignments', async (request, response) => {
     requirePermissions(
       repository,
       request as AuthenticatedRequest,
       ['formdesk.page.customers', 'formdesk.customerAssignments.manage'],
       { mutable: true },
     )
-    response.json(repository.listCustomerAssignments())
+    response.json(repository.listCustomerAssignments(await listAssignableUsers?.()))
   })
 
-  app.put('/api/customer-assignments/:customerId', (request, response) => {
+  app.put('/api/customer-assignments/:customerId', async (request, response) => {
     requirePermissions(
       repository,
       request as AuthenticatedRequest,
@@ -650,7 +661,43 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     )
     const payload = isPlainObject(request.body) ? request.body : {}
 
-    response.json(repository.setCustomerAssignedUsers(request.params.customerId, userIdsValue(payload.userIds)))
+    const eligibleAccounts = await listAssignableUsers?.()
+    response.json(repository.setCustomerAssignedUsers(request.params.customerId, userIdsValue(payload.userIds), eligibleAccounts))
+  })
+
+  app.get('/api/master-data-visibility/:resource', async (request, response) => {
+    const resource = visibilityResourceValue(request.params.resource)
+    requirePermissions(
+      repository,
+      request as AuthenticatedRequest,
+      [masterDataPermissionKeys[resource].page, 'formdesk.customerAssignments.manage'],
+      { mutable: true },
+    )
+    response.json(repository.listMasterDataVisibility(resource, await listAssignableUsers?.()))
+  })
+
+  app.put('/api/master-data-visibility/:resource/:recordId', async (request, response) => {
+    const resource = visibilityResourceValue(request.params.resource)
+    const authRequest = request as AuthenticatedRequest
+    const actor = requirePermissions(
+      repository,
+      authRequest,
+      [masterDataPermissionKeys[resource].page, 'formdesk.customerAssignments.manage'],
+      { mutable: true },
+    )
+    const payload = isPlainObject(request.body) ? request.body : {}
+    const eligibleAccounts = await listAssignableUsers?.()
+    response.json(repository.setMasterDataVisibleUsers(
+      resource,
+      request.params.recordId,
+      userIdsValue(payload.userIds),
+      {
+        actorAuthUserId: authRequest.permissionDebug?.actor.accountId ?? authRequest.platformAccess?.accountId ?? actor.id,
+        actorUsername: authRequest.permissionDebug?.actor.username ?? actor.username,
+        actorDisplayName: authRequest.permissionDebug?.actor.displayName ?? actor.name,
+      },
+      eligibleAccounts,
+    ))
   })
 
   app.get('/api/master-data/:resource', (request, response) => {

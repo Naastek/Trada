@@ -50,9 +50,21 @@ export interface CustomerAssignmentUser {
   name: string
 }
 
+export interface AssignableUserAccount {
+  authUserId: string
+  username: string
+  name: string
+}
+
 export interface CustomerAssignmentsPayload {
   users: CustomerAssignmentUser[]
   assignments: Record<string, string[]>
+}
+
+export type MasterDataVisibilityResource = 'serviceCompanies' | 'products'
+
+export interface MasterDataVisibilityPayload extends CustomerAssignmentsPayload {
+  resource: MasterDataVisibilityResource
 }
 
 export interface UpstreamCompanyRecord {

@@ -1678,6 +1678,126 @@ describe('createApp', () => {
       .expect(403)
   })
 
+  it('syncs eligible PassAuth users and enforces per-user subject and product visibility', async () => {
+    setFormDeskAuthUserId('jessie', 'auth-jessie')
+    setFormDeskAuthUserId('lizizhao', 'auth-lizizhao')
+    let eligibleAccounts = [
+      { authUserId: 'auth-jessie', username: 'jessie', name: 'Jessie PassAuth' },
+      { authUserId: 'auth-lizizhao', username: 'lizizhao', name: '李子钊 PassAuth' },
+    ]
+    const app = createApp(repository, {
+      sessionCookieName: 'test_session',
+      listAssignableUsers: async () => eligibleAccounts,
+    })
+    const admin = request.agent(app)
+    await admin.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) }).expect(200)
+    const bootstrap = await admin.get('/api/bootstrap').expect(200)
+    const subjectId = bootstrap.body.masterData.serviceCompanies[0].id as string
+    const productId = bootstrap.body.masterData.products[0].id as string
+    const jessie = repository.getUserByUsername('jessie')!
+    const lizizhao = repository.getUserByUsername('lizizhao')!
+
+    const initial = await admin.get('/api/master-data-visibility/products').expect(200)
+    expect(initial.body.users).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: jessie.id, name: 'Jessie PassAuth' }),
+      expect.objectContaining({ id: lizizhao.id, name: '李子钊 PassAuth' }),
+    ]))
+
+    await admin.put(`/api/master-data-visibility/products/${productId}`).send({ userIds: [jessie.id] }).expect(200)
+    await admin.put(`/api/master-data-visibility/serviceCompanies/${subjectId}`).send({ userIds: [lizizhao.id] }).expect(200)
+
+    const auditDb = new DatabaseSync(join(tempDir, 'test.sqlite'))
+    const visibilityAudits = auditDb.prepare(
+      `select actor_username as actorUsername, resource_type as resource, record_id as recordId,
+              old_user_ids as oldUserIds, new_user_ids as newUserIds
+       from master_data_visibility_audit_logs
+       order by rowid asc`,
+    ).all() as Array<{ actorUsername: string; resource: string; recordId: string; oldUserIds: string; newUserIds: string }>
+    auditDb.close()
+    expect(visibilityAudits).toEqual([
+      expect.objectContaining({
+        actorUsername: adminUsername,
+        resource: 'products',
+        recordId: productId,
+        oldUserIds: JSON.stringify([jessie.id, lizizhao.id].sort()),
+        newUserIds: JSON.stringify([jessie.id]),
+      }),
+      expect.objectContaining({ actorUsername: adminUsername, resource: 'serviceCompanies', recordId: subjectId, newUserIds: JSON.stringify([lizizhao.id]) }),
+    ])
+
+    const jessieAgent = request.agent(app)
+    await jessieAgent.post('/api/auth/login').send({ username: 'jessie', password: initialPasswordFor('jessie') }).expect(200)
+    const jessieBootstrap = await jessieAgent.get('/api/bootstrap').expect(200)
+    expect(jessieBootstrap.body.masterData.products).toContainEqual(expect.objectContaining({ id: productId }))
+    expect(jessieBootstrap.body.masterData.serviceCompanies).not.toContainEqual(expect.objectContaining({ id: subjectId }))
+
+    const lizizhaoAgent = request.agent(app)
+    await lizizhaoAgent.post('/api/auth/login').send({ username: 'lizizhao', password: initialPasswordFor('lizizhao') }).expect(200)
+    const lizizhaoBootstrap = await lizizhaoAgent.get('/api/bootstrap').expect(200)
+    expect(lizizhaoBootstrap.body.masterData.products).not.toContainEqual(expect.objectContaining({ id: productId }))
+    expect(lizizhaoBootstrap.body.masterData.serviceCompanies).toContainEqual(expect.objectContaining({ id: subjectId }))
+    const lizizhaoProducts = await lizizhaoAgent.get('/api/master-data/products').expect(200)
+    expect(lizizhaoProducts.body).not.toContainEqual(expect.objectContaining({ id: productId }))
+    await lizizhaoAgent.put(`/api/master-data/products/${productId}`).send({
+      officialName: '越权修改',
+      aliasName: '越权修改',
+      specification: '1箱',
+      unit: '箱',
+      requiresContract: true,
+    }).expect(403, { message: '无权访问该产品资料' })
+    await jessieAgent.delete(`/api/master-data/serviceCompanies/${subjectId}`).expect(403, { message: '无权访问该主体资料' })
+
+    eligibleAccounts = [eligibleAccounts[1]!]
+    const refreshed = await admin.get('/api/master-data-visibility/products').expect(200)
+    expect(refreshed.body.users).toEqual([expect.objectContaining({ id: lizizhao.id })])
+    await admin.put(`/api/master-data-visibility/products/${productId}`).send({ userIds: [jessie.id] }).expect(400)
+  })
+
+  it('attributes visibility changes to the real administrator during permission debug', async () => {
+    setFormDeskAuthUserId(adminUsername, 'auth-debug-target')
+    setFormDeskAuthUserId('jessie', 'auth-jessie')
+    const permissionDebug = {
+      actor: { accountId: 'auth-real-admin', username: 'real-admin', displayName: '真实管理员' },
+      target: { accountId: 'auth-debug-target', username: adminUsername, displayName: '调试目标' },
+      moduleKey: 'formdesk' as const,
+      expiresAt: '2026-07-20T18:00:00.000Z',
+    }
+    const app = createApp(repository, {
+      platformAuthMode: 'required',
+      platformSessionCookieName: 'passauth_test',
+      verifyPlatformAccess: async () => ({
+        accountId: 'auth-debug-target',
+        moduleKey: 'formdesk',
+        username: adminUsername,
+        permissionDebug,
+      }),
+      listAssignableUsers: async () => [
+        { authUserId: 'auth-jessie', username: 'jessie', name: 'Jessie' },
+      ],
+    })
+    const productId = repository.listMasterData().products[0]!.id
+
+    await request(app)
+      .put(`/api/master-data-visibility/products/${productId}`)
+      .set('Cookie', 'passauth_test=allowed-session; passauth_debug_formdesk=debug-token')
+      .send({ userIds: [] })
+      .expect(200)
+
+    const auditDb = new DatabaseSync(join(tempDir, 'test.sqlite'))
+    const audit = auditDb.prepare(
+      `select actor_auth_user_id as actorAuthUserId, actor_username as actorUsername,
+              actor_display_name as actorDisplayName
+       from master_data_visibility_audit_logs
+       order by rowid desc limit 1`,
+    ).get() as { actorAuthUserId: string; actorUsername: string; actorDisplayName: string }
+    auditDb.close()
+    expect(audit).toEqual({
+      actorAuthUserId: 'auth-real-admin',
+      actorUsername: 'real-admin',
+      actorDisplayName: '真实管理员',
+    })
+  })
+
   it('creates and updates whether a product requires a contract', async () => {
     const app = createApp(repository, { sessionCookieName: 'test_session' })
     const admin = request.agent(app)

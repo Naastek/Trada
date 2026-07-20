@@ -6,6 +6,7 @@ import { DatabaseSync } from 'node:sqlite'
 import type {
   CreateRecordInputMap,
   CreateUserInput,
+  AssignableUserAccount,
   ContractRecord,
   ContractType,
   CustomerAssignmentsPayload,
@@ -14,6 +15,8 @@ import type {
   FormDeskPermissionOverrides,
   MasterDataResourceName,
   MasterDataSet,
+  MasterDataVisibilityPayload,
+  MasterDataVisibilityResource,
   ProductRecord,
   ProvisionPlatformUserProfileInput,
   ServiceCompanyRecord,
@@ -107,8 +110,10 @@ export interface Repository {
   resetUserToInitialPassword(id: string): UserRecord
   listMasterData(user?: UserRecord): MasterDataSet
   listRecords<K extends MasterDataResourceName>(resource: K, user?: UserRecord): MasterDataSet[K]
-  listCustomerAssignments(): CustomerAssignmentsPayload
-  setCustomerAssignedUsers(customerId: string, userIds: string[]): CustomerAssignmentsPayload
+  listCustomerAssignments(eligibleAccounts?: AssignableUserAccount[]): CustomerAssignmentsPayload
+  setCustomerAssignedUsers(customerId: string, userIds: string[], eligibleAccounts?: AssignableUserAccount[]): CustomerAssignmentsPayload
+  listMasterDataVisibility(resource: MasterDataVisibilityResource, eligibleAccounts?: AssignableUserAccount[]): MasterDataVisibilityPayload
+  setMasterDataVisibleUsers(resource: MasterDataVisibilityResource, recordId: string, userIds: string[], actor: PermissionAuditActor, eligibleAccounts?: AssignableUserAccount[]): MasterDataVisibilityPayload
   createRecord<K extends MasterDataResourceName>(
     resource: K,
     payload: CreateRecordInputMap[K],
@@ -390,6 +395,31 @@ function ensureSchema(db: DatabaseSync, initialPasswordForUsername: InitialPassw
       primary key (user_id, customer_id)
     );
 
+    create table if not exists master_data_visibility_configurations (
+      resource_type text not null check(resource_type in ('serviceCompanies', 'products')),
+      record_id text not null,
+      primary key (resource_type, record_id)
+    );
+
+    create table if not exists user_master_data_permissions (
+      user_id text not null references users(id) on delete cascade,
+      resource_type text not null check(resource_type in ('serviceCompanies', 'products')),
+      record_id text not null,
+      primary key (user_id, resource_type, record_id)
+    );
+
+    create table if not exists master_data_visibility_audit_logs (
+      id text primary key,
+      actor_auth_user_id text not null,
+      actor_username text not null default '',
+      actor_display_name text not null default '',
+      resource_type text not null check(resource_type in ('serviceCompanies', 'products')),
+      record_id text not null,
+      old_user_ids text not null,
+      new_user_ids text not null,
+      created_at text not null
+    );
+
     create table if not exists customer_permission_audit_logs (
       id text primary key,
       actor_auth_user_id text not null,
@@ -630,6 +660,20 @@ function createBootstrapDataFingerprint(db: DatabaseSync): string {
         `select user_id, customer_id
          from user_customer_permissions
          order by user_id asc, customer_id asc`,
+      )
+      .all(),
+    masterDataVisibilityConfigurations: db
+      .prepare(
+        `select resource_type, record_id
+         from master_data_visibility_configurations
+         order by resource_type asc, record_id asc`,
+      )
+      .all(),
+    userMasterDataPermissions: db
+      .prepare(
+        `select user_id, resource_type, record_id
+         from user_master_data_permissions
+         order by user_id asc, resource_type asc, record_id asc`,
       )
       .all(),
     userPermissionOverrides: db
@@ -1466,11 +1510,22 @@ export function createRepository({
     }
 
     if (resource === 'serviceCompanies') {
+      if (hasConfiguredMasterDataVisibility('serviceCompanies', id)) {
+        if (!hasExplicitMasterDataAccess('serviceCompanies', id, user!.id)) {
+          throw new HttpError(403, '无权访问该主体资料')
+        }
+        return
+      }
+
       const access = serviceCompanyAccessForUser(user)
 
       if (access && !isServiceCompanyVisibleForAccess(id, access)) {
         throw new HttpError(403, '无权访问该主体资料')
       }
+    }
+
+    if (resource === 'products' && !canUserSeeMasterDataRecord('products', id, user!)) {
+      throw new HttpError(403, '无权访问该产品资料')
     }
   }
 
@@ -1488,8 +1543,11 @@ export function createRepository({
       ...masterData,
       customers,
       serviceCompanies: masterData.serviceCompanies.filter((company) =>
-        isServiceCompanyVisibleForAccess(company.id, serviceCompanyAccess),
+        hasConfiguredMasterDataVisibility('serviceCompanies', company.id)
+          ? hasExplicitMasterDataAccess('serviceCompanies', company.id, user!.id)
+          : isServiceCompanyVisibleForAccess(company.id, serviceCompanyAccess),
       ),
+      products: masterData.products.filter((product) => canUserSeeMasterDataRecord('products', product.id, user!)),
       contracts: masterData.contracts.filter((contract) => allowedCustomerIds.has(contract.customerId)),
       warehouses: masterData.warehouses.filter((warehouse) => allowedCustomerIds.has(warehouse.customerId)),
     }
@@ -2041,21 +2099,32 @@ export function createRepository({
     }
   }
 
-  function listAssignableCustomerUsers() {
-    return (
-      db
-        .prepare(
-          `select id, username, name
-           from users
-           where role = 'user'
-           order by name asc, username asc`,
-        )
-        .all() as Array<{ id: string; username: string; name: string }>
-    )
+  function listAssignableUsers(eligibleAccounts?: AssignableUserAccount[]) {
+    const localUsers = db
+      .prepare(
+        `select id, auth_user_id as authUserId, username, name
+         from users
+         where role = 'user'
+         order by name asc, username asc`,
+      )
+      .all() as Array<{ id: string; authUserId: string | null; username: string; name: string }>
+
+    if (!eligibleAccounts) {
+      return localUsers.map(({ id, username, name }) => ({ id, username, name }))
+    }
+
+    const accountByAuthUserId = new Map(eligibleAccounts.map((account) => [account.authUserId, account]))
+
+    return localUsers
+      .flatMap((user) => {
+        const account = user.authUserId ? accountByAuthUserId.get(user.authUserId) : undefined
+        return account ? [{ id: user.id, username: account.username, name: account.name }] : []
+      })
+      .sort((left, right) => (left.name || left.username).localeCompare(right.name || right.username, 'zh-CN'))
   }
 
-  function listCustomerAssignments(): CustomerAssignmentsPayload {
-    const users = listAssignableCustomerUsers()
+  function listCustomerAssignments(eligibleAccounts?: AssignableUserAccount[]): CustomerAssignmentsPayload {
+    const users = listAssignableUsers(eligibleAccounts)
     const assignableUserIds = new Set(users.map((user) => user.id))
     const assignments: Record<string, string[]> = Object.fromEntries(
       listCustomers().map((customer) => [customer.id, [] as string[]]),
@@ -2077,14 +2146,18 @@ export function createRepository({
     return { users, assignments }
   }
 
-  function setCustomerAssignedUsers(customerId: string, userIds: string[]): CustomerAssignmentsPayload {
+  function setCustomerAssignedUsers(
+    customerId: string,
+    userIds: string[],
+    eligibleAccounts?: AssignableUserAccount[],
+  ): CustomerAssignmentsPayload {
     const existingCustomer = db.prepare('select id from customers where id = ?').get(customerId)
 
     if (!existingCustomer) {
       throw new HttpError(404, '客户不存在')
     }
 
-    const assignableUserIds = new Set(listAssignableCustomerUsers().map((user) => user.id))
+    const assignableUserIds = new Set(listAssignableUsers(eligibleAccounts).map((user) => user.id))
     const normalizedUserIds = [...new Set(userIds.map((userId) => userId.trim()).filter(Boolean))]
 
     normalizedUserIds.forEach((userId) => {
@@ -2116,7 +2189,147 @@ export function createRepository({
 
     bumpDataVersion()
 
-    return listCustomerAssignments()
+    return listCustomerAssignments(eligibleAccounts)
+  }
+
+  function masterDataVisibilityTable(resource: MasterDataVisibilityResource): string {
+    return resource === 'serviceCompanies' ? 'service_companies' : 'products'
+  }
+
+  function masterDataVisibilityRecordIds(resource: MasterDataVisibilityResource): string[] {
+    return (db
+      .prepare(`select id from ${masterDataVisibilityTable(resource)} order by id asc`)
+      .all() as Array<{ id: string }>).map((row) => row.id)
+  }
+
+  function hasConfiguredMasterDataVisibility(resource: MasterDataVisibilityResource, recordId: string): boolean {
+    return Boolean(db
+      .prepare(
+        `select 1
+         from master_data_visibility_configurations
+         where resource_type = ? and record_id = ?`,
+      )
+      .get(resource, recordId))
+  }
+
+  function hasExplicitMasterDataAccess(
+    resource: MasterDataVisibilityResource,
+    recordId: string,
+    userId: string,
+  ): boolean {
+    return Boolean(db
+      .prepare(
+        `select 1
+         from user_master_data_permissions
+         where resource_type = ? and record_id = ? and user_id = ?`,
+      )
+      .get(resource, recordId, userId))
+  }
+
+  function legacyMasterDataAccess(
+    resource: MasterDataVisibilityResource,
+    recordId: string,
+    user: UserRecord,
+  ): boolean {
+    if (resource === 'products') {
+      return true
+    }
+
+    const access = createServiceCompanyAccess(listCustomers(), new Set(user.customerIds ?? []))
+    return isServiceCompanyVisibleForAccess(recordId, access)
+  }
+
+  function canUserSeeMasterDataRecord(
+    resource: MasterDataVisibilityResource,
+    recordId: string,
+    user: UserRecord,
+  ): boolean {
+    if (isAdminUserRecord(user)) {
+      return true
+    }
+
+    return hasConfiguredMasterDataVisibility(resource, recordId)
+      ? hasExplicitMasterDataAccess(resource, recordId, user.id)
+      : legacyMasterDataAccess(resource, recordId, user)
+  }
+
+  function listMasterDataVisibility(
+    resource: MasterDataVisibilityResource,
+    eligibleAccounts?: AssignableUserAccount[],
+  ): MasterDataVisibilityPayload {
+    const users = listAssignableUsers(eligibleAccounts)
+    const assignments = Object.fromEntries(masterDataVisibilityRecordIds(resource).map((recordId) => {
+      const userIds = users.flatMap((user) => {
+        const fullUser = getUserById(user.id)
+        return fullUser && canUserSeeMasterDataRecord(resource, recordId, fullUser) ? [user.id] : []
+      })
+      return [recordId, userIds]
+    }))
+
+    return { resource, users, assignments }
+  }
+
+  function setMasterDataVisibleUsers(
+    resource: MasterDataVisibilityResource,
+    recordId: string,
+    userIds: string[],
+    actor: PermissionAuditActor,
+    eligibleAccounts?: AssignableUserAccount[],
+  ): MasterDataVisibilityPayload {
+    const existingRecord = db.prepare(`select id from ${masterDataVisibilityTable(resource)} where id = ?`).get(recordId)
+    if (!existingRecord) {
+      throw new HttpError(404, resource === 'serviceCompanies' ? '主体不存在' : '产品不存在')
+    }
+
+    const assignableUserIds = new Set(listAssignableUsers(eligibleAccounts).map((user) => user.id))
+    const normalizedUserIds = [...new Set(userIds.map((userId) => userId.trim()).filter(Boolean))]
+    const normalizedActor = normalizedPermissionActor(actor)
+    normalizedUserIds.forEach((userId) => {
+      if (!assignableUserIds.has(userId)) {
+        throw new HttpError(400, '只能选择当前已开通 FormDesk 的普通用户')
+      }
+    })
+
+    db.exec('begin immediate')
+    try {
+      const oldUserIds = [...(listMasterDataVisibility(resource, eligibleAccounts).assignments[recordId] ?? [])].sort()
+      db.prepare(
+        `insert or ignore into master_data_visibility_configurations(resource_type, record_id)
+         values(?, ?)`,
+      ).run(resource, recordId)
+      db.prepare(
+        `delete from user_master_data_permissions
+         where resource_type = ? and record_id = ?`,
+      ).run(resource, recordId)
+      const insertPermission = db.prepare(
+        `insert into user_master_data_permissions(user_id, resource_type, record_id)
+         values(?, ?, ?)`,
+      )
+      normalizedUserIds.forEach((userId) => insertPermission.run(userId, resource, recordId))
+      db.prepare(
+        `insert into master_data_visibility_audit_logs(
+           id, actor_auth_user_id, actor_username, actor_display_name,
+           resource_type, record_id, old_user_ids, new_user_ids, created_at
+         ) values(?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(
+        createId('MDVA'),
+        normalizedActor.actorAuthUserId,
+        normalizedActor.actorUsername,
+        normalizedActor.actorDisplayName,
+        resource,
+        recordId,
+        JSON.stringify(oldUserIds),
+        JSON.stringify([...normalizedUserIds].sort()),
+        nowIso(),
+      )
+      db.exec('commit')
+    } catch (error) {
+      db.exec('rollback')
+      throw error
+    }
+
+    bumpDataVersion()
+    return listMasterDataVisibility(resource, eligibleAccounts)
   }
 
   function listServiceCompanies(): ServiceCompanyRecord[] {
@@ -2848,6 +3061,8 @@ export function createRepository({
     },
     listCustomerAssignments,
     setCustomerAssignedUsers,
+    listMasterDataVisibility,
+    setMasterDataVisibleUsers,
     createRecord(resource, payload, user) {
       assertResource(resource)
       const id = createId(tableForResource(resource).replace('_', '-'))
@@ -3059,7 +3274,22 @@ export function createRepository({
     deleteRecord(resource, id, user) {
       assertResource(resource)
       assertExistingRecordAccess(resource, id, user)
-      const deleted = db.prepare(`delete from ${tableForResource(resource)} where id = ?`).run(id)
+      const visibilityResource = resource === 'serviceCompanies' || resource === 'products' ? resource : null
+      db.exec('begin immediate')
+      let deleted: { changes: number | bigint }
+      try {
+        if (visibilityResource) {
+          db.prepare('delete from user_master_data_permissions where resource_type = ? and record_id = ?')
+            .run(visibilityResource, id)
+          db.prepare('delete from master_data_visibility_configurations where resource_type = ? and record_id = ?')
+            .run(visibilityResource, id)
+        }
+        deleted = db.prepare(`delete from ${tableForResource(resource)} where id = ?`).run(id)
+        db.exec('commit')
+      } catch (error) {
+        db.exec('rollback')
+        throw error
+      }
 
       if (Number(deleted.changes) > 0) {
         bumpDataVersion()

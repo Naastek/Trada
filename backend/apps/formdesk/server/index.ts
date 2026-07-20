@@ -2,6 +2,7 @@ import { createApp } from './createApp.js'
 import { closePdfRenderer } from './documentPdfRenderer.js'
 import { createRepository } from './repository.js'
 import { ensureRuntimeDirectories, loadRuntimeConfig } from './runtimeConfig.js'
+import { fetchPassAuthFormDeskUsers } from './passauthUsers.js'
 
 const config = loadRuntimeConfig()
 ensureRuntimeDirectories(config)
@@ -16,6 +17,12 @@ const app = createApp(repository, {
   sessionCookieName: config.sessionCookieName,
   sessionCookiePath: config.sessionCookiePath,
   secureSessionCookie: config.secureSessionCookie,
+  listAssignableUsers: config.platformAuthVerifyUrl
+    ? () => fetchPassAuthFormDeskUsers({
+        internalToken: config.internalPlatformToken,
+        platformAuthVerifyUrl: config.platformAuthVerifyUrl!,
+      })
+    : undefined,
 })
 
 const server = app.listen(config.port, config.host, () => {

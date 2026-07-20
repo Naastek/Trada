@@ -85,6 +85,8 @@ import type {
   CustomerAssignmentsPayload,
   CreateRecordInputMap,
   MasterDataSet,
+  MasterDataVisibilityPayload,
+  MasterDataVisibilityResource,
   CustomerRecord,
   DraftFormValues,
   DraftLineItem,
@@ -739,6 +741,7 @@ const settingsTableColumns: Record<MasterDataSettingsPanel, DataTableColumn[]> =
   serviceCompanies: [
     { label: '公司名称', kind: 'name' },
     { label: '简称', kind: 'short-name' },
+    { label: '可见用户', kind: 'assignees' },
     { label: '操作', kind: 'actions', nowrap: true },
   ],
   upstreamCompanies: [
@@ -752,6 +755,7 @@ const settingsTableColumns: Record<MasterDataSettingsPanel, DataTableColumn[]> =
     { label: '规格', kind: 'spec' },
     { label: '单位', kind: 'unit', nowrap: true },
     { label: '是否有合同', kind: 'requirement', nowrap: true },
+    { label: '可见用户', kind: 'assignees' },
     { label: '操作', kind: 'actions', nowrap: true },
   ],
   contracts: [
@@ -827,12 +831,15 @@ function canWriteMasterDataPanel(user: UserRecord, resource: MasterDataSettingsP
     canAccessFormDeskPermission(user, masterDataWritePermissionKeys[resource])
 }
 
-function canManageCustomerAssignmentsForUser(user: UserRecord): boolean {
+function canManageVisibilityAssignmentsForUser(
+  user: UserRecord,
+  resource: 'customers' | MasterDataVisibilityResource,
+): boolean {
   if (!formDeskEffectivePermissionKeys(user)) {
     return isAdminUser(user)
   }
 
-  return canAccessFormDeskView(user, 'customers') &&
+  return canAccessFormDeskView(user, resource) &&
     canAccessFormDeskPermission(user, 'formdesk.customerAssignments.manage')
 }
 
@@ -2446,11 +2453,16 @@ function SettingsWorkspace({
   const [signingUsers, setSigningUsers] = useState<UserRecord[]>(() => [bootstrap.currentUser])
   const [customerAssignments, setCustomerAssignments] = useState<CustomerAssignmentsPayload | null>(null)
   const [savingCustomerAssignmentId, setSavingCustomerAssignmentId] = useState<string | null>(null)
+  const [masterDataVisibility, setMasterDataVisibility] = useState<MasterDataVisibilityPayload | null>(null)
+  const [savingMasterDataVisibilityId, setSavingMasterDataVisibilityId] = useState<string | null>(null)
   const { confirm, confirmDialog } = useConfirmDialog()
   const canWriteActivePanel =
     activePanel !== 'signingPresets' && canWriteMasterDataPanel(bootstrap.currentUser, activePanel)
   const canWriteSigningPresets = canWriteSigningPresetsForUser(bootstrap.currentUser)
-  const canManageCustomerAssignments = canManageCustomerAssignmentsForUser(bootstrap.currentUser)
+  const canManageCustomerAssignments = canManageVisibilityAssignmentsForUser(bootstrap.currentUser, 'customers')
+  const canManageActiveVisibility =
+    (activePanel === 'serviceCompanies' || activePanel === 'products') &&
+    canManageVisibilityAssignmentsForUser(bootstrap.currentUser, activePanel)
   const isEditingCurrentPanel = editingRecord?.resource === activePanel
   const visibleSigningPresets = useMemo(
     () => bootstrap.signingPresets.filter((preset) => isSigningPresetVisibleForUser(preset, bootstrap.currentUser)),
@@ -2538,6 +2550,26 @@ function SettingsWorkspace({
       active = false
     }
   }, [activePanel, canManageCustomerAssignments, onToast])
+
+  useEffect(() => {
+    if ((activePanel !== 'serviceCompanies' && activePanel !== 'products') || !canManageActiveVisibility) {
+      return
+    }
+
+    let active = true
+    setMasterDataVisibility(null)
+    requestJson<MasterDataVisibilityPayload>(`/api/master-data-visibility/${activePanel}`)
+      .then((payload) => {
+        if (active) setMasterDataVisibility(payload)
+      })
+      .catch((error) => {
+        if (active) onToast(requestErrorMessage(error, '可见用户加载失败。'), 'error')
+      })
+
+    return () => {
+      active = false
+    }
+  }, [activePanel, canManageActiveVisibility, onToast])
 
   function getFormPayload(resource: MasterDataSettingsPanel): CreateRecordInputMap[MasterDataSettingsPanel] {
     if (resource === 'customers') {
@@ -2915,6 +2947,58 @@ function SettingsWorkspace({
     )
   }
 
+  async function updateMasterDataVisibility(
+    resource: MasterDataVisibilityResource,
+    recordId: string,
+    userId: string,
+    checked: boolean,
+  ) {
+    if (!masterDataVisibility || masterDataVisibility.resource !== resource) return
+    const currentIds = masterDataVisibility.assignments[recordId] ?? []
+    const nextUserIds = checked
+      ? [...new Set([...currentIds, userId])]
+      : currentIds.filter((currentUserId) => currentUserId !== userId)
+
+    setSavingMasterDataVisibilityId(recordId)
+    try {
+      const payload = await requestJson<MasterDataVisibilityPayload>(
+        `/api/master-data-visibility/${resource}/${recordId}`,
+        { method: 'PUT', body: JSON.stringify({ userIds: nextUserIds }) },
+      )
+      setMasterDataVisibility(payload)
+      onToast(`${resource === 'serviceCompanies' ? '主体' : '产品'}可见用户已更新。`, 'success')
+    } catch (error) {
+      onToast(requestErrorMessage(error, '可见用户更新失败。'), 'error')
+    } finally {
+      setSavingMasterDataVisibilityId(null)
+    }
+  }
+
+  function renderMasterDataVisibilityCell(resource: MasterDataVisibilityResource, recordId: string) {
+    if (!canManageVisibilityAssignmentsForUser(bootstrap.currentUser, resource)) return '/'
+    if (!masterDataVisibility || masterDataVisibility.resource !== resource) {
+      return <span className="muted">加载中</span>
+    }
+
+    const assignedUserIds = new Set(masterDataVisibility.assignments[recordId] ?? [])
+    const disabled = savingMasterDataVisibilityId === recordId
+    return (
+      <div className="customer-assignment-list">
+        {masterDataVisibility.users.length ? masterDataVisibility.users.map((user) => (
+          <label className="customer-assignment-option" key={user.id}>
+            <input
+              checked={assignedUserIds.has(user.id)}
+              disabled={disabled}
+              type="checkbox"
+              onChange={(event) => void updateMasterDataVisibility(resource, recordId, user.id, event.target.checked)}
+            />
+            <span>{user.name || user.username}</span>
+          </label>
+        )) : <span className="muted">暂无已开通 FormDesk 的普通用户</span>}
+      </div>
+    )
+  }
+
   function renderRecordActions(
     resource: MasterDataSettingsPanel,
     record: MasterDataSet[MasterDataSettingsPanel][number],
@@ -3234,6 +3318,7 @@ function SettingsWorkspace({
           <tr>
             <td className={tableCellClassName(columns[0])} data-label="公司名称">{record.name}</td>
             <td className={tableCellClassName(columns[1])} data-label="简称">{record.shortName || '/'}</td>
+            <td className={tableCellClassName(columns[2])} data-label="可见用户">{renderMasterDataVisibilityCell('serviceCompanies', record.id)}</td>
             {renderRecordActions('serviceCompanies', record, record.name)}
           </tr>
           {renderInlineEditRow('serviceCompanies', record.id, record.name)}
@@ -3270,6 +3355,7 @@ function SettingsWorkspace({
               <td className={tableCellClassName(columns[2])} data-label="规格">{record.specification || '/'}</td>
               <td className={tableCellClassName(columns[3])} data-label="单位">{record.unit || '/'}</td>
               <td className={tableCellClassName(columns[4])} data-label="是否有合同">{record.requiresContract ? '有合同' : '无合同'}</td>
+              <td className={tableCellClassName(columns[5])} data-label="可见用户">{renderMasterDataVisibilityCell('products', record.id)}</td>
               {renderRecordActions('products', record, label)}
             </tr>
             {renderInlineEditRow('products', record.id, label)}

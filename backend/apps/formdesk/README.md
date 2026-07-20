@@ -4,6 +4,8 @@ FormDesk API owns FormDesk server runtime, SQLite access, PDF rendering, module 
 
 PassAuth platform administrators always receive the effective FormDesk `admin` role and full FormDesk permissions. Local profile roles and overrides remain authoritative only for ordinary accounts.
 
+Subject and product visibility are enforced by FormDesk. Their selectable ordinary-user list is refreshed from active PassAuth accounts with an enabled FormDesk grant; PassAuth does not persist these business visibility assignments.
+
 ## Local Run
 
 ```bash

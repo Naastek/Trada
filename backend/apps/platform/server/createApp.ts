@@ -2468,6 +2468,24 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
     })
   })
 
+  app.get('/internal/passauth/module-users/:moduleKey', (request, response) => {
+    requireInternalToken(request, internalToken)
+    const moduleKey = moduleKeyFromParam(request.params.moduleKey)
+    const accounts = repository.listAccounts()
+      .filter((account) =>
+        account.status === 'active' &&
+        !account.isPlatformAdmin &&
+        repository.getModuleGrant(account.id, moduleKey).enabled,
+      )
+      .map((account) => ({
+        id: account.id,
+        username: account.username,
+        displayName: account.displayName.trim() || account.username,
+      }))
+
+    response.json({ accounts })
+  })
+
   app.get('/internal/passauth/session-identity', (request, response) => {
     requireInternalToken(request, internalToken)
     const account = requireAccount(request as AuthenticatedRequest)

@@ -333,6 +333,33 @@ describe('App', () => {
         )
       }
 
+      if (url.includes('/api/master-data-visibility/') && (!init?.method || init.method === 'GET')) {
+        const resource = url.split('/').pop()
+        const recordIds = resource === 'serviceCompanies'
+          ? bootstrap.masterData.serviceCompanies.map((record) => record.id)
+          : bootstrap.masterData.products.map((record) => record.id)
+        return new Response(JSON.stringify({
+          resource,
+          users: users.filter((user) => user.role === 'user').map(({ id, username, name }) => ({ id, username, name })),
+          assignments: Object.fromEntries(recordIds.map((id) => [id, ['user-jessie']])),
+        }), { status: 200 })
+      }
+
+      if (url.includes('/api/master-data-visibility/') && init?.method === 'PUT') {
+        const parts = url.split('/')
+        const recordId = parts.pop()!
+        const resource = parts.pop()!
+        const body = JSON.parse(String(init.body))
+        const recordIds = resource === 'serviceCompanies'
+          ? bootstrap.masterData.serviceCompanies.map((record) => record.id)
+          : bootstrap.masterData.products.map((record) => record.id)
+        return new Response(JSON.stringify({
+          resource,
+          users: users.filter((user) => user.role === 'user').map(({ id, username, name }) => ({ id, username, name })),
+          assignments: Object.fromEntries(recordIds.map((id) => [id, id === recordId ? body.userIds : ['user-jessie']])),
+        }), { status: 200 })
+      }
+
       if (url.includes('/api/users/') && init?.method === 'PUT') {
         const id = url.split('/').pop()
         const body = JSON.parse(String(init.body))
@@ -1784,6 +1811,7 @@ describe('App', () => {
 
     expect(screen.getByRole('heading', { name: '产品' })).toBeInTheDocument()
     expect(screen.getByRole('columnheader', { name: '是否有合同' })).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: '可见用户' })).toBeInTheDocument()
     expect(screen.getByText('有合同')).toBeInTheDocument()
     expect(screen.getByLabelText('该产品有合同，制单时必须填写')).toBeChecked()
 
@@ -1856,6 +1884,32 @@ describe('App', () => {
       }),
     )
     expect(await screen.findByText('客户权限已更新。')).toBeInTheDocument()
+  })
+
+  it('lets admins independently multi-select visible users for subjects and products', async () => {
+    const fetchMock = vi.mocked(fetch)
+    render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+
+    await userEvent.click(screen.getByRole('button', { name: '主体' }))
+    const subjectRow = (await screen.findByText('吉维尼（上海）实业发展有限公司')).closest('tr')!
+    expect(within(subjectRow).getByLabelText('Jessie')).toBeChecked()
+    await userEvent.click(within(subjectRow).getByLabelText('李子钊'))
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining('/api/master-data-visibility/serviceCompanies/'),
+      expect.objectContaining({ method: 'PUT', body: JSON.stringify({ userIds: ['user-jessie', 'user-lizizhao'] }) }),
+    )
+    expect(await screen.findByText('主体可见用户已更新。')).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: '产品' }))
+    const productRow = (await screen.findByText('维艺起酥油')).closest('tr')!
+    expect(within(productRow).getByLabelText('Jessie')).toBeChecked()
+    await userEvent.click(within(productRow).getByLabelText('李子钊'))
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining('/api/master-data-visibility/products/'),
+      expect.objectContaining({ method: 'PUT', body: JSON.stringify({ userIds: ['user-jessie', 'user-lizizhao'] }) }),
+    )
+    expect(await screen.findByText('产品可见用户已更新。')).toBeInTheDocument()
   })
 
   it('uses the shared confirmation Modal and preserves master data when deletion fails', async () => {

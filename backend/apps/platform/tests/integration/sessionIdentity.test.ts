@@ -63,4 +63,41 @@ describe('PassAuth shared-tool session identity', () => {
       .expect(401)
     expect(response.body).toEqual({ message: '请先在 PassAuth 修改临时密码' })
   })
+
+  it('lists only active ordinary users with the requested module enabled for trusted services', async () => {
+    const enabled = await account()
+    repository.setModuleGrant(enabled.id, 'formdesk', true)
+    const disabled = repository.createAccount({
+      username: 'disabled-user',
+      passwordHash: hashPassword('correct-password'),
+      status: 'disabled',
+      displayName: 'Disabled',
+    })
+    repository.setModuleGrant(disabled.id, 'formdesk', true)
+    const ungranted = repository.createAccount({
+      username: 'ungranted-user',
+      passwordHash: hashPassword('correct-password'),
+      status: 'active',
+      displayName: 'Ungranted',
+    })
+    const admin = repository.createAccount({
+      username: 'platform-admin',
+      passwordHash: hashPassword('correct-password'),
+      status: 'active',
+      displayName: 'Admin',
+      isPlatformAdmin: true,
+    })
+    repository.setModuleGrant(admin.id, 'formdesk', true)
+
+    const response = await request(app())
+      .get('/internal/passauth/module-users/formdesk')
+      .set('x-trada-internal-token', 'shared-tool-test-token')
+      .expect(200)
+
+    expect(response.body.accounts).toEqual([
+      { id: enabled.id, username: 'operator', displayName: 'Operator' },
+    ])
+    expect(response.body.accounts).not.toContainEqual(expect.objectContaining({ id: ungranted.id }))
+    await request(app()).get('/internal/passauth/module-users/formdesk').expect(401)
+  })
 })

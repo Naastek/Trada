@@ -30,7 +30,7 @@ export const FORMDESK_PERMISSION_CATALOG = [
   { key: 'formdesk.masterData.contracts.write', label: '维护合同', group: '资料' },
   { key: 'formdesk.masterData.warehouses.read', label: '查看仓库', group: '资料' },
   { key: 'formdesk.masterData.warehouses.write', label: '维护仓库', group: '资料' },
-  { key: 'formdesk.customerAssignments.manage', label: '管理客户负责用户', group: '资料' },
+  { key: 'formdesk.customerAssignments.manage', label: '管理资料可见用户', group: '资料' },
   { key: 'formdesk.signingPresets.read', label: '查看签章', group: '签章' },
   { key: 'formdesk.signingPresets.write', label: '维护签章', group: '签章' },
   { key: 'formdesk.settings.view', label: '查看设置', group: '设置' },

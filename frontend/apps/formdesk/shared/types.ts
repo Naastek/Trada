@@ -49,6 +49,12 @@ export interface CustomerAssignmentsPayload {
   assignments: Record<string, string[]>
 }
 
+export type MasterDataVisibilityResource = 'serviceCompanies' | 'products'
+
+export interface MasterDataVisibilityPayload extends CustomerAssignmentsPayload {
+  resource: MasterDataVisibilityResource
+}
+
 export interface UpstreamCompanyRecord {
   id: string
   name: string
