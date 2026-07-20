@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ExternalLink, Link2, Save, ShieldCheck } from 'lucide-react'
+import { ExternalLink, KeyRound, Link2, Save, ShieldCheck, X } from 'lucide-react'
 import { Button } from '@trada/ui/controls'
 import { Field, FormGrid, NativeSelectField } from '@trada/ui/form'
 import { Panel } from '@trada/ui/surfaces'
@@ -9,6 +9,7 @@ import { feishuAuthorizeUrl, fetchFeishuOptions, fetchFeishuStatus, saveFeishuAc
 
 const emptyFields: FeishuFieldMapping = { reason: '', details: '', detailType: '', detailContent: '', detailDate: '', detailAmount: '', account: '', attachments: '' }
 const emptyDraft = () => ({ name: '费用报销', appId: '', appSecret: '', tenantKey: '', approvalCode: '', oauthRedirectUrl: `${window.location.origin}/trada/expenses/api/feishu/oauth/callback`, enabled: true, submitMode: 'review' as 'review' | 'automatic', fields: emptyFields, categoryOptions: {} as Record<string, string> })
+const MASKED_APP_SECRET = '••••••••••••'
 function message(error: unknown) { return error instanceof Error ? error.message : '操作失败' }
 function draftSignature(value: ReturnType<typeof emptyDraft>) { return JSON.stringify(value) }
 
@@ -22,6 +23,7 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin }: { categor
   const [accountOptions, setAccountOptions] = useState<Array<{ value: string; label: string }>>([])
   const [reimbursementTypeOptions, setReimbursementTypeOptions] = useState<Array<{ value: string; label: string }>>([])
   const [draft, setDraft] = useState(emptyDraft)
+  const [appSecretEditing, setAppSecretEditing] = useState(false)
   const [draftSaveState, setDraftSaveState] = useState<'idle' | 'restored' | 'saving' | 'saved' | 'error'>('idle')
   const [draftSavedAt, setDraftSavedAt] = useState('')
   const draftRef = useRef(draft)
@@ -66,6 +68,7 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin }: { categor
         const source = next.connectionDraft ?? (connection?.fields ? connection : null)
         const restored = source ? { name: source.name, appId: source.appId ?? '', appSecret: '', tenantKey: source.tenantKey ?? '', approvalCode: source.approvalCode ?? '', oauthRedirectUrl: source.oauthRedirectUrl ?? '', enabled: source.enabled, submitMode: source.submitMode, fields: source.fields ?? emptyFields, categoryOptions: source.categoryOptions ?? {} } : emptyDraft()
         setDraft(restored); draftRef.current = restored; lastSavedDraftSignatureRef.current = draftSignature(restored)
+        setAppSecretEditing(false)
         setDraftSavedAt(next.connectionDraft?.updatedAt ?? ''); setDraftSaveState(next.connectionDraft ? 'restored' : 'idle'); initializedRef.current = true
       }
       const options = connection?.enabled ? await fetchFeishuOptions() : { accountOptions: [], categoryOptions: [] }
@@ -97,6 +100,7 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin }: { categor
   }
   async function verify() { setSaving(true); setError(''); setNotice(''); try { const result = await verifyFeishuConnection(); setNotice(`校验通过：${result.definitionName || result.approvalCode}，已确认 ${result.checkedFields} 个控件 ID。`) } catch (cause) { setError(message(cause)) } finally { setSaving(false) } }
   async function saveAccount() { setSaving(true); setError(''); setNotice(''); try { await saveFeishuAccountOption(accountOptionId); setNotice('收款账户选项已保存。'); await load() } catch (cause) { setError(message(cause)) } finally { setSaving(false) } }
+  const appSecretConfigured = Boolean(status?.connection?.hasAppSecret || status?.connectionDraft?.appSecretConfigured)
 
   if (loading) return <LoadingState message="正在读取飞书集成配置..." />
   return <div className="feishu-integration">
@@ -114,7 +118,13 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin }: { categor
       <FormGrid variant="default">
         <Field id="feishu-name" label="连接名称" value={draft.name} onChange={(value) => setDraft((current) => ({ ...current, name: value }))} />
         <Field id="feishu-app-id" label="App ID" value={draft.appId} onChange={(value) => setDraft((current) => ({ ...current, appId: value }))} />
-        <Field id="feishu-app-secret" label={status?.connection?.hasAppSecret || status?.connectionDraft?.appSecretConfigured ? 'App Secret（留空保持不变）' : 'App Secret'} type="password" value={draft.appSecret} onChange={(value) => setDraft((current) => ({ ...current, appSecret: value }))} />
+        {appSecretConfigured && !appSecretEditing ? <>
+          <Field disabled id="feishu-app-secret" label="App Secret（已加密保存）" readOnly value={MASKED_APP_SECRET} onChange={() => undefined} />
+          <Button icon={<KeyRound size={15} />} onClick={() => setAppSecretEditing(true)}>重新填写 App Secret</Button>
+        </> : <>
+          <Field autoComplete="new-password" id="feishu-app-secret" label={appSecretConfigured ? '新 App Secret' : 'App Secret'} type="password" value={draft.appSecret} onChange={(value) => setDraft((current) => ({ ...current, appSecret: value }))} />
+          {appSecretConfigured ? <Button icon={<X size={15} />} onClick={() => { setDraft((current) => ({ ...current, appSecret: '' })); setAppSecretEditing(false) }}>取消更换</Button> : null}
+        </>}
         <Field id="feishu-tenant" label="Tenant Key（可选，用于绑定租户校验）" value={draft.tenantKey} onChange={(value) => setDraft((current) => ({ ...current, tenantKey: value }))} />
         <Field id="feishu-approval" label="Approval Code" value={draft.approvalCode} onChange={(value) => setDraft((current) => ({ ...current, approvalCode: value }))} />
         <Field id="feishu-callback" label="OAuth 回调地址" value={draft.oauthRedirectUrl} onChange={(value) => setDraft((current) => ({ ...current, oauthRedirectUrl: value }))} />

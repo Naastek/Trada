@@ -20,11 +20,20 @@ describe('FeishuIntegrationPage', () => {
     api.verifyFeishuConnection.mockResolvedValue({ ok: true, approvalCode: 'approval-code', definitionName: '费用报销', checkedFields: 8 })
   })
 
-  it('never renders the stored app secret and performs live approval-definition verification', async () => {
+  it('shows a fixed encrypted placeholder without exposing the stored app secret', async () => {
     render(<FeishuIntegrationPage categories={['差旅费']} isPlatformAdmin />)
     expect(await screen.findByText('已绑定：张三')).toBeInTheDocument()
-    expect(screen.getByLabelText('App Secret（留空保持不变）')).toHaveValue('')
+    expect(screen.getByLabelText('App Secret（已加密保存）')).toHaveValue('••••••••••••')
+    expect(screen.getByLabelText('App Secret（已加密保存）')).toBeDisabled()
     expect(screen.queryByDisplayValue('stored-secret')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '重新填写 App Secret' }))
+    expect(screen.getByLabelText('新 App Secret')).toHaveValue('')
+    expect(screen.getByRole('button', { name: '取消更换' })).toBeInTheDocument()
+  })
+
+  it('performs live approval-definition verification without requesting the stored secret', async () => {
+    render(<FeishuIntegrationPage categories={['差旅费']} isPlatformAdmin />)
+    await screen.findByText('已绑定：张三')
     fireEvent.click(screen.getByRole('button', { name: '校验审批定义' }))
     await waitFor(() => expect(api.verifyFeishuConnection).toHaveBeenCalledTimes(1))
     expect(await screen.findByText(/校验通过：费用报销/)).toBeInTheDocument()
@@ -79,7 +88,7 @@ describe('FeishuIntegrationPage', () => {
 
     expect(await screen.findByDisplayValue('未提交连接')).toBeInTheDocument()
     expect(screen.getByText(/已恢复未提交草稿/)).toBeInTheDocument()
-    expect(screen.getByLabelText('App Secret（留空保持不变）')).toHaveValue('')
+    expect(screen.getByLabelText('App Secret（已加密保存）')).toHaveValue('••••••••••••')
     fireEvent.change(screen.getByLabelText('连接名称'), { target: { value: '继续填写的连接' } })
     await vi.advanceTimersByTimeAsync(10_000)
 
