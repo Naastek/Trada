@@ -55,6 +55,7 @@ const knownFieldLabels = [
   '提货仓',
   '发货仓',
   '起止地',
+  '起止',
   '送达仓',
   '收货仓',
   '目的地',
@@ -70,12 +71,14 @@ const knownFieldLabels = [
   '车号',
   '车型',
   '装运数量',
+  '件数',
   '司机姓名',
   '驾驶员',
   '司机',
   '电话',
   '身份证',
   '身份证号',
+  '身份证号码',
   '签封号',
   '铅封号',
   '签封',
@@ -177,16 +180,16 @@ function parseLineItemFields(source: string): ParsedRawLineItem {
   const compact = source.replace(/\s+/g, ' ').trim()
   const labeledProduct = matchLabeledField(source, ['产品'])
   const labeledDestination = matchLabeledField(source, ['送达仓', '收货仓', '目的地'])
-  const labeledRoute = matchLabeledField(source, ['起止地'])
+  const labeledRoute = matchLabeledField(source, ['起止地', '起止'])
   const labeledReceiverName = matchLabeledField(source, ['接收人', '收货人'])
   const labeledReceiverPhone = matchLabeledField(source, ['收货电话', '接收电话'])
   const labeledReceiverAddress = matchLabeledField(source, ['收货地址'])
   const labeledCustomerReceivingTime = matchLabeledField(source, ['客户收货时间'])
-  const labeledShipmentQuantity = matchLabeledField(source, ['装运数量'])
+  const labeledShipmentQuantity = matchLabeledField(source, ['装运数量', '件数'])
   const labeledVehicleType = matchLabeledField(source, ['车型'])
   const labeledDriverName = matchLabeledField(source, ['司机姓名', '司机', '驾驶员'])
   const labeledPhone = matchLabeledField(source, ['电话'])
-  const labeledIdCard = matchLabeledField(source, ['身份证', '身份证号'])
+  const labeledIdCard = matchLabeledField(source, ['身份证号码', '身份证号', '身份证'])
   const labeledSealNumber = matchLabeledField(source, ['签封号', '铅封号', '签封', '铅封', '封号'])
   const labeledNotes = matchLabeledField(source, ['备注'])
 
@@ -259,12 +262,12 @@ export function parseRawInput(rawInput: string): ParsedRawInput {
   const labeledPickupWarehouse = matchLabeledField(rawInput, ['提货仓', '发货仓'])
   const labeledCustomer = matchLabeledField(rawInput, ['客户'])
   const labeledProduct = matchLabeledField(rawInput, ['产品'])
-  const labeledRoute = matchLabeledField(rawInput, ['起止地'])
-  const labeledShipmentQuantity = matchLabeledField(rawInput, ['装运数量'])
+  const labeledRoute = matchLabeledField(rawInput, ['起止地', '起止'])
+  const labeledShipmentQuantity = matchLabeledField(rawInput, ['装运数量', '件数'])
   const labeledVehicleType = matchLabeledField(rawInput, ['车型'])
   const labeledDriverName = matchLabeledField(rawInput, ['司机姓名', '司机', '驾驶员'])
   const labeledPhone = matchLabeledField(rawInput, ['电话'])
-  const labeledIdCard = matchLabeledField(rawInput, ['身份证', '身份证号'])
+  const labeledIdCard = matchLabeledField(rawInput, ['身份证号码', '身份证号', '身份证'])
   const labeledSealNumber = matchLabeledField(rawInput, ['签封号', '铅封号', '签封', '铅封', '封号'])
   const labeledContractNumber = matchLabeledField(rawInput, ['合同', '合同号', '合同编号'])
   const labeledNotes = matchLabeledField(rawInput, ['备注'])

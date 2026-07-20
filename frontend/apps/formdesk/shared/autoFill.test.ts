@@ -365,6 +365,59 @@ describe('recognizeDraftFromRawInput', () => {
     expect(result.draftValues.deliveryNotes).toBe('随货 COA')
   })
 
+  it('keeps 件数 separate from the preceding ID card in multi-vehicle input', () => {
+    const result = recognizeDraftFromRawInput(
+      bootstrap,
+      createDraftWithSelectedProduct('product-butter'),
+      `第1车：
+日期：7月20日
+起止：重庆-兰州
+车号：辽PG3486
+司机：赵文
+电话：18525759279
+身份证号码：211422199010055859
+件数：1100件
+备注：兰州；刷标签；随货coa
+
+第2车：
+日期：7月20日
+起止：重庆-成都
+车号：川AU5125
+司机：古富勇
+电话：15983242166
+身份证号码：513902198510198530
+件数：1000件
+备注：成都；刷标签；随货coa`,
+    )
+    const resolved = resolveDocument(bootstrap, result.draftValues)
+
+    expect(result.draftValues.lineItems[0]).toMatchObject({
+      destinationName: '兰州',
+      vehicleNumber: '辽PG3486',
+      driverIdCard: '211422199010055859',
+      pickupQuantity: '1100',
+      deliveryQuantity: '1100',
+    })
+    expect(result.draftValues.lineItems[1]).toMatchObject({
+      destinationName: '成都',
+      vehicleNumber: '川AU5125',
+      driverIdCard: '513902198510198530',
+      pickupQuantity: '1000',
+      deliveryQuantity: '1000',
+    })
+    expect(resolved.deliveryDocuments).toHaveLength(2)
+    expect(resolved.deliveryDocuments[0]).toMatchObject({
+      destinationName: '兰州',
+      vehicleNumber: '辽PG3486',
+      deliveryQuantity: '1100',
+    })
+    expect(resolved.deliveryDocuments[1]).toMatchObject({
+      destinationName: '成都',
+      vehicleNumber: '川AU5125',
+      deliveryQuantity: '1000',
+    })
+  })
+
   it.each([5, 5, 4, 4, 3, 3, 2, 2, 1, 1].map((vehicleCount, caseIndex) => ({
     caseIndex,
     vehicleCount,
