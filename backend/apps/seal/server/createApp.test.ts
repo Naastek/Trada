@@ -777,7 +777,7 @@ describe('Seal API', () => {
       })
       .expect(200)
     await owner.post(`/api/cases/${caseId}/finalize`).send().expect(200)
-    await other.get(`/api/cases/${caseId}/sealed-pdf`).expect(403, { message: '仅 Seal 管理员可操作此功能' })
+    await other.get(`/api/cases/${caseId}/sealed-pdf`).expect(403, { message: '无权访问该用印记录' })
   })
 
   it('allows a Seal-local admin to see cases owned by another user', async () => {
@@ -821,10 +821,18 @@ describe('Seal API', () => {
       .expect(403, { message: '无权访问该用印记录' })
   })
 
-  it('keeps archived records and downloads restricted to Seal admins', async () => {
+  it('lets each operator list and download only their own archived records', async () => {
     repository.provisionPlatformUserProfile('auth-user-2', {
       username: 'reader',
       displayName: 'Reader',
+    })
+    repository.provisionPlatformUserProfile('auth-admin', {
+      username: 'seal-admin',
+      displayName: 'Seal Admin',
+    })
+    repository.setSealRole('auth-admin', {
+      role: 'admin',
+      actor: { authUserId: 'platform-admin', username: 'platform-admin', displayName: 'Platform Admin' },
     })
     const pdf = await PDFDocument.create()
     pdf.addPage([595.28, 841.89])
@@ -836,6 +844,9 @@ describe('Seal API', () => {
     }))
     const reader = request.agent(createApp(repository, {
       authOverride: { authUserId: 'auth-user-2', username: 'reader', displayName: 'Reader' },
+    }))
+    const admin = request.agent(createApp(repository, {
+      authOverride: { authUserId: 'auth-admin', username: 'seal-admin', displayName: 'Seal Admin' },
     }))
 
     const archived = await owner
@@ -873,11 +884,34 @@ describe('Seal API', () => {
       .expect(200)
     await owner.post(`/api/cases/${archived.body.case.id}/finalize`).send().expect(200)
 
+    const ownerListed = await owner.get('/api/cases').expect(200)
+    expect(ownerListed.body.cases).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: archived.body.case.id, status: 'archived' }),
+      expect.objectContaining({ id: draft.body.case.id, status: 'draft' }),
+    ]))
+    const ownerBootstrap = await owner.get('/api/bootstrap').expect(200)
+    expect(ownerBootstrap.body.cases).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: archived.body.case.id, status: 'archived' }),
+    ]))
+    await owner
+      .get(`/api/cases/${archived.body.case.id}/sealed-pdf`)
+      .expect('content-disposition', /attachment/)
+      .expect(200)
+
+    const adminListed = await admin.get('/api/cases').expect(200)
+    expect(adminListed.body.cases).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: archived.body.case.id, status: 'archived' }),
+    ]))
+    await admin
+      .get(`/api/cases/${archived.body.case.id}/sealed-pdf`)
+      .expect('content-disposition', /attachment/)
+      .expect(200)
+
     const listed = await reader.get('/api/cases').expect(200)
     expect(listed.body.cases).toEqual([])
     const bootstrap = await reader.get('/api/bootstrap').expect(200)
     expect(bootstrap.body.cases).toEqual([])
-    await reader.get(`/api/cases/${archived.body.case.id}/sealed-pdf`).expect(403, { message: '仅 Seal 管理员可操作此功能' })
+    await reader.get(`/api/cases/${archived.body.case.id}/sealed-pdf`).expect(403, { message: '无权访问该用印记录' })
 
     await reader
       .patch(`/api/cases/${draft.body.case.id}`)

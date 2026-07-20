@@ -393,13 +393,12 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
 
   app.get('/api/bootstrap', (request, response) => {
     const actor = actorWithAnyPermission(request, repository, ['page.workbench', 'page.drafts', 'page.archive', 'page.assets', 'page.feishu.manage'])
-    const actorIsAdmin = actor.isPlatformAdmin === true || actor.role === 'admin'
     response.json({
       currentUser: actor,
       assetFolders: repository.hasPermission(actor, 'asset.read') ? repository.listAssetFolders(actor) : [],
       assets: repository.hasPermission(actor, 'asset.read') ? repository.listAssets(actor).map(publicAsset) : [],
       cases: repository.hasPermission(actor, 'case.read')
-        ? repository.listCases({}, actor).filter((record) => actorIsAdmin || record.status !== 'archived')
+        ? repository.listCases({}, actor)
         : [],
       feishuConnections: options.feishuImporter?.publicConnections() ?? [],
       feishuIdentityLinks: options.feishuImporter ? options.feishuImporter.listIdentityLinks(actor) : [],
@@ -516,7 +515,6 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     if (query.trim()) {
       repository.requirePermission(actor, 'case.search')
     }
-    const actorIsAdmin = actor.isPlatformAdmin === true || actor.role === 'admin'
     response.json({
       cases: repository.listCases(
         {
@@ -524,7 +522,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
           status: typeof request.query.status === 'string' ? request.query.status : '',
         },
         actor,
-      ).filter((record) => actorIsAdmin || record.status !== 'archived'),
+      ),
     })
   })
 
@@ -702,8 +700,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
 
   app.get('/api/cases/:id/sealed-pdf', async (request, response, next) => {
     try {
-      const actor = actorWithAdminRole(request, repository)
-      repository.requirePermission(actor, 'case.download_pdf')
+      const actor = actorWithPermission(request, repository, 'case.download_pdf')
       const record = repository.requireCaseForActor(stringParam(request, 'id'), actor, 'download')
       if (!record?.archivedPdfPath) {
         throw new HttpError(404, '归档 PDF 不存在')

@@ -38,7 +38,7 @@ import {
   PassAuthRedirectScreen as SharedPassAuthRedirectScreen,
   SessionExpiredDialog,
 } from '@trada/ui/authScreens'
-import { Button, IconButton, TextAction, TextActionLink } from '@trada/ui/controls'
+import { Button, ButtonLink, IconButton, TextAction, TextActionLink } from '@trada/ui/controls'
 import { Modal, ModalActions, Page, Panel, useConfirmDialog } from '@trada/ui/surfaces'
 import { EmptyState, LoadingState } from '@trada/ui/states'
 import { ErrorState } from '@trada/ui/states'
@@ -100,6 +100,7 @@ type SealPermissionKey =
   | 'case.create'
   | 'case.delete_draft'
   | 'case.finalize'
+  | 'case.download_pdf'
   | 'asset.read'
   | 'asset.stamp.manage'
   | 'asset.folder.manage'
@@ -134,11 +135,11 @@ const APP_SWITCH_OPTIONS = appSwitchOptionsFor('seal')
 const SEAL_NAV_ITEMS: Array<{ view: ViewKey; label: string; icon: typeof FileSignature; permissionKey: SealPermissionKey }> = [
   { view: 'workbench', label: '工作台', icon: FileSignature, permissionKey: 'page.workbench' },
   { view: 'drafts', label: '草稿箱', icon: Inbox, permissionKey: 'page.drafts' },
-  { view: 'archive', label: '用印记录', icon: Archive, permissionKey: 'page.archive' },
+  { view: 'archive', label: '操作日志', icon: Archive, permissionKey: 'page.archive' },
   { view: 'assets', label: '印章库', icon: Stamp, permissionKey: 'page.assets' },
   { view: 'feishu', label: '飞书集成', icon: Link2, permissionKey: 'page.feishu.manage' },
 ]
-const ADMIN_ONLY_VIEWS = new Set<ViewKey>(['archive', 'assets', 'feishu'])
+const ADMIN_ONLY_VIEWS = new Set<ViewKey>(['assets', 'feishu'])
 const DEFAULT_PAGE_SIZE: PageSizeMillimeters = { widthMm: 210, heightMm: 297 }
 const ALL_STAMP_FOLDER_ID = 'all-stamps'
 const UNFILED_STAMP_FOLDER_ID = 'unfiled-stamps'
@@ -287,16 +288,6 @@ function revokeObjectUrl(url: string) {
 function revokeLocalDraftFileUrls(files: LocalDraftFiles) {
   revokeObjectUrl(files.approvalProofPreviewUrl)
   revokeObjectUrl(files.sourcePreviewUrl)
-}
-
-function downloadArchivedPdf(caseId: string) {
-  const link = document.createElement('a')
-  link.href = sealedPdfUrl(caseId)
-  link.download = ''
-  link.hidden = true
-  document.body.append(link)
-  link.click()
-  link.remove()
 }
 
 function todayText() {
@@ -452,8 +443,8 @@ function caseAssetUsage(record: SealCaseRecord) {
 }
 
 const SEAL_ROLE_PERMISSION_FALLBACKS: Record<NonNullable<BootstrapPayload['currentUser']['role']>, SealPermissionKey[]> = {
-  admin: ['page.workbench', 'page.drafts', 'page.archive', 'page.assets', 'page.feishu.manage', 'case.create', 'case.finalize', 'asset.read', 'asset.stamp.manage', 'asset.folder.manage', 'asset.signature.manage'],
-  operator: ['page.workbench', 'page.drafts', 'page.archive', 'page.assets', 'case.create', 'case.finalize', 'asset.read', 'asset.signature.manage'],
+  admin: ['page.workbench', 'page.drafts', 'page.archive', 'page.assets', 'page.feishu.manage', 'case.create', 'case.finalize', 'case.download_pdf', 'asset.read', 'asset.stamp.manage', 'asset.folder.manage', 'asset.signature.manage'],
+  operator: ['page.workbench', 'page.drafts', 'page.archive', 'page.assets', 'case.create', 'case.finalize', 'case.download_pdf', 'asset.read', 'asset.signature.manage'],
 }
 
 function hasSealPermission(currentUser: BootstrapPayload['currentUser'], permissionKey: SealPermissionKey) {
@@ -517,6 +508,7 @@ export default function App() {
   const [creatingFeishuConnection, setCreatingFeishuConnection] = useState(false)
   const [feishuConfigModalOpen, setFeishuConfigModalOpen] = useState(false)
   const [feishuSaveSuccess, setFeishuSaveSuccess] = useState('')
+  const [finalizedCase, setFinalizedCase] = useState<SealCaseRecord | null>(null)
   const [feishuDraftSaveStatus, setFeishuDraftSaveStatus] = useState<FeishuDraftSaveStatus>('idle')
   const [feishuDraftSavedAt, setFeishuDraftSavedAt] = useState('')
   const [feishuDraftSecrets, setFeishuDraftSecrets] = useState({ appSecretConfigured: false, verificationTokenConfigured: false })
@@ -702,6 +694,9 @@ export default function App() {
     : false
   const canDeleteCases = bootstrap
     ? hasSealPermission(bootstrap.currentUser, 'case.delete_draft')
+    : false
+  const canDownloadArchivedPdfs = bootstrap
+    ? hasSealPermission(bootstrap.currentUser, 'case.download_pdf')
     : false
 
   const loadBootstrap = useCallback(async () => {
@@ -1306,8 +1301,13 @@ export default function App() {
       const targetCase = await persistCurrentDraft({ requireCaseInfo: true })
       const response = await finalizeCase(targetCase.id)
       replaceCase(response.case)
-      setActiveView('archive')
-      downloadArchivedPdf(response.case.id)
+      if (canOpenView('archive')) {
+        setActiveView('archive')
+      } else {
+        setActiveCaseId('')
+        resetWorkbenchLocalState()
+      }
+      setFinalizedCase(response.case)
     } catch (finalizeError) {
       setError(finalizeError instanceof Error ? finalizeError.message : '归档失败')
     } finally {
@@ -2027,7 +2027,7 @@ export default function App() {
   const feishuOnly = bootstrap.manualCaseCreationEnabled === false
   const activeViewAccessible = canOpenView(activeView)
   const navigationLabel = (view: ViewKey, label: string) => feishuOnly
-    ? view === 'drafts' ? '收件箱' : view === 'archive' ? '归档' : label
+    ? view === 'drafts' ? '收件箱' : label
     : label
   const activeViewTitle =
     !activeViewAccessible
@@ -2037,7 +2037,7 @@ export default function App() {
       : activeView === 'drafts'
         ? feishuOnly ? '收件箱' : '草稿箱'
         : activeView === 'archive'
-          ? feishuOnly ? '归档' : '正式用印归档'
+          ? '操作日志'
           : activeView === 'assets'
             ? '印章库'
             : '飞书集成'
@@ -2171,7 +2171,7 @@ export default function App() {
                   variant="primary"
                   onClick={() => void finalizeCurrentCase()}
                 >
-                  正式提交并归档 / 导出 PDF
+                  正式提交并归档
                 </Button>
               ) : null}
             </>
@@ -2179,7 +2179,7 @@ export default function App() {
         >
           {error ? <p className="error-banner">{error}</p> : null}
           {!activeViewAccessible ? (
-            <EmptyState title="暂无可进入的页面" message="飞书集成、印章库和归档仅 Seal 管理员可以进入。" />
+            <EmptyState title="暂无可进入的页面" message="飞书集成和印章库仅 Seal 管理员可以进入。" />
           ) : null}
 
           {activeView === 'workbench' && activeViewAccessible ? (
@@ -2479,8 +2479,8 @@ export default function App() {
         ) : null}
 
         {activeView === 'archive' && activeViewAccessible ? (
-          <section className="archive-view" aria-label={feishuOnly ? '归档' : '用印记录'}>
-            <Panel title="归档列表">
+          <section className="archive-view" aria-label="操作日志">
+            <Panel title="历史用印文件">
               <div className="archive-toolbar">
                 <label className="search-box">
                   <Search size={15} />
@@ -2538,13 +2538,15 @@ export default function App() {
                           </td>
                           <td>{formatSealDateTime(record.archivedAt || record.updatedAt)}</td>
                           <td>
-                            {record.status === 'archived' ? <TextActionLink href={sealedPdfUrl(record.id)}>下载 PDF</TextActionLink> : <span className="muted">仅供查阅</span>}
+                            {record.status === 'archived' && canDownloadArchivedPdfs
+                              ? <TextActionLink href={sealedPdfUrl(record.id)}>下载 PDF</TextActionLink>
+                              : <span className="muted">{record.status === 'archived' ? '无下载权限' : '仅供查阅'}</span>}
                           </td>
                         </tr>
                       ))
                     ) : (
                       <tr>
-                        <td colSpan={feishuOnly ? 8 : 7}>{feishuOnly ? '暂无归档记录' : '暂无正式用印记录'}</td>
+                        <td colSpan={feishuOnly ? 8 : 7}>暂无历史用印记录</td>
                       </tr>
                     )}
                   </tbody>
@@ -3213,6 +3215,32 @@ export default function App() {
             </Modal>
           </section>
         ) : null}
+        <Modal
+          open={Boolean(finalizedCase)}
+          title="正式提交成功"
+          titleIcon={<CheckCircle2 aria-hidden="true" size={18} />}
+          onClose={() => setFinalizedCase(null)}
+        >
+          <p>
+            {canDownloadArchivedPdfs
+              ? canOpenView('archive')
+                ? '归档 PDF 已生成。你可以现在下载，也可以稍后在“操作日志”中再次下载。'
+                : '归档 PDF 已生成。你可以现在下载。'
+              : '归档 PDF 已生成。当前账号没有下载权限。'}
+          </p>
+          <ModalActions align="end">
+            <Button onClick={() => setFinalizedCase(null)}>{canDownloadArchivedPdfs ? '稍后下载' : '知道了'}</Button>
+            {finalizedCase && canDownloadArchivedPdfs ? (
+              <ButtonLink
+                href={sealedPdfUrl(finalizedCase.id)}
+                variant="primary"
+                onClick={() => setFinalizedCase(null)}
+              >
+                下载 PDF
+              </ButtonLink>
+            ) : null}
+          </ModalActions>
+        </Modal>
         <Modal
           className="feishu-save-success-modal"
           open={Boolean(feishuSaveSuccess)}

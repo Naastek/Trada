@@ -184,6 +184,7 @@ const designBootstrap: BootstrapPayload = {
       'page.feishu.manage',
       'case.create',
       'case.finalize',
+      'case.download_pdf',
       'asset.read',
       'asset.stamp.manage',
       'asset.folder.manage',
@@ -368,6 +369,10 @@ export function createSealDesignModeFetch(): typeof fetch {
     }
 
     if (pathname.includes('/cases/') && pathname.endsWith('/layers')) {
+      return jsonResponse({ case: caseForPath(pathname) })
+    }
+
+    if (pathname.includes('/cases/') && method === 'PATCH') {
       return jsonResponse({ case: caseForPath(pathname) })
     }
 

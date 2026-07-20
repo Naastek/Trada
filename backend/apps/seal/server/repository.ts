@@ -999,7 +999,10 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
 
   function canAccessCase(record: SealCaseRecord, actor: SealActor, action: SealCaseAction) {
     if (record.status === 'archived') {
-      return hasGlobalCaseReadAccess(actor) && (action === 'read' || action === 'download')
+      return (action === 'read' || action === 'download') && (
+        hasGlobalCaseReadAccess(actor) ||
+        record.operatorAuthUserId === actor.authUserId
+      )
     }
 
     return (hasGlobalCaseReadAccess(actor) && (action === 'read' || action === 'download')) ||
@@ -1536,15 +1539,14 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
              where seal_cases_fts match ?
                and (? = '' or seal_cases.status = ?)
                and (
-                 (seal_cases.status = 'archived' and seal_cases.source = 'manual')
-                 or seal_cases.operator_auth_user_id = ?
-                 or exists (
+                 seal_cases.operator_auth_user_id = ?
+                 or (seal_cases.status <> 'archived' and exists (
                    select 1
                    from seal_case_grants
                    where seal_case_grants.case_id = seal_cases.id
                      and seal_case_grants.grantee_auth_user_id = ?
                      and (seal_case_grants.can_read = 1 or seal_case_grants.can_write = 1)
-                 )
+                 ))
                )
              order by seal_cases.updated_at desc`,
           )
@@ -1572,15 +1574,14 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
            from seal_cases
            where (? = '' or status = ?)
              and (
-               (status = 'archived' and source = 'manual')
-               or operator_auth_user_id = ?
-               or exists (
+               operator_auth_user_id = ?
+               or (status <> 'archived' and exists (
                  select 1
                  from seal_case_grants
                  where seal_case_grants.case_id = seal_cases.id
                    and seal_case_grants.grantee_auth_user_id = ?
                    and (seal_case_grants.can_read = 1 or seal_case_grants.can_write = 1)
-               )
+               ))
              )
            order by updated_at desc`,
         )

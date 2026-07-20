@@ -87,9 +87,10 @@ user's non-archived Feishu tasks appear in 收件箱 and may enter the workbench
 The assigned user may permanently delete an unfinished inbox task after explicit
 confirmation; Seal removes its stored contract and preview files and records a
 `case_deleted` audit entry. Archived cases and other users' tasks remain protected.
-Existing manual records and completed records remain read-only in 归档;
-they are not migrated or deleted. 归档, public stamp-library maintenance,
-and Feishu administration are restricted to the effective Seal `admin` role; PassAuth
+Existing manual records and completed records remain read-only in 操作日志;
+they are not migrated or deleted. Each operator can list and download only their
+own archived records there, while Seal administrators retain global read access.
+Public stamp-library maintenance and Feishu administration are restricted to the effective Seal `admin` role; PassAuth
 platform administrators always receive that role. All other users use `operator`;
 historical `viewer` values are read as `operator` without rewriting stored data.
 Granting an individual page or management permission does not bypass the role boundary.

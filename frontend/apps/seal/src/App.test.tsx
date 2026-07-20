@@ -85,6 +85,7 @@ const bootstrap: BootstrapPayload = {
       'page.assets',
       'case.create',
       'case.finalize',
+      'case.download_pdf',
       'asset.read',
       'asset.stamp.manage',
       'asset.folder.manage',
@@ -224,7 +225,7 @@ describe('Seal workspace', () => {
     expect(await screen.findByRole('heading', { name: '收件箱' })).toBeInTheDocument()
     const navigation = screen.getByRole('navigation', { name: 'Seal 导航' })
     expect(within(navigation).getAllByRole('button').map((button) => button.textContent)).toEqual([
-      '收件箱', '印章库', '飞书集成', '归档',
+      '收件箱', '印章库', '飞书集成', '操作日志',
     ])
     expect(within(navigation).queryByRole('button', { name: '工作台' })).not.toBeInTheDocument()
     expect(screen.getAllByText('收件箱').length).toBeGreaterThan(2)
@@ -469,7 +470,7 @@ describe('Seal workspace', () => {
     expect(await screen.findByRole('heading', { name: '工作台' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /正式提交并归档/ })).toBeDisabled()
     expect(screen.queryByRole('button', { name: '保存草稿' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '用印记录' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '操作日志' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '保存图层' })).not.toBeInTheDocument()
     expect(screen.queryByText('所有印章、签名、日期和骑缝章都在预览页内操作。')).not.toBeInTheDocument()
 
@@ -477,7 +478,7 @@ describe('Seal workspace', () => {
     const preview = within(workbench).getByRole('region', { name: 'PDF 预览用印' })
     const sidePanel = within(workbench).getByRole('complementary', { name: '操作细节' })
     expect(preview.compareDocumentPosition(sidePanel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(within(sidePanel).queryByRole('heading', { name: '用印记录' })).not.toBeInTheDocument()
+    expect(within(sidePanel).queryByRole('heading', { name: '操作日志' })).not.toBeInTheDocument()
     expect(within(sidePanel).getByRole('heading', { name: '用印信息' })).toBeInTheDocument()
     expect(within(sidePanel).getByRole('heading', { name: '用印工具' })).toBeInTheDocument()
     expect(within(preview).queryByText('当前草稿')).not.toBeInTheDocument()
@@ -692,7 +693,7 @@ describe('Seal workspace', () => {
     vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ ...bootstrap, cases: [bootstrap.cases[0], archivedCase] })))
     render(<App />)
 
-    fireEvent.click(await screen.findByRole('button', { name: '用印记录' }))
+    fireEvent.click(await screen.findByRole('button', { name: '操作日志' }))
 
     expect(await screen.findByText('正式归档合同用印')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /正式提交并归档/ })).not.toBeInTheDocument()
@@ -1061,7 +1062,13 @@ describe('Seal workspace', () => {
     const finalizeCallIndex = fetchMock.mock.calls.findIndex((call) => String(call[0]).endsWith('/api/cases/case-1/finalize'))
     expect(patchCallIndex).toBeGreaterThan(-1)
     expect(finalizeCallIndex).toBeGreaterThan(patchCallIndex)
-    expect(await screen.findByRole('heading', { name: '正式用印归档' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '操作日志' })).toBeInTheDocument()
+    const successDialog = await screen.findByRole('dialog', { name: '正式提交成功' })
+    expect(successDialog).toBeInTheDocument()
+    expect(within(successDialog).getByRole('link', { name: '下载 PDF' })).toHaveAttribute(
+      'href',
+      '/trada/seal/api/cases/case-1/sealed-pdf',
+    )
   })
 
   it('does not rewrite existing mismatched title and reason when the operator has not edited them', async () => {
@@ -1630,7 +1637,7 @@ describe('Seal workspace', () => {
     expect(screen.queryByRole('dialog', { name: '管理图片 · 合同专用章' })).not.toBeInTheDocument()
   })
 
-  it('shows admin-only pages to non-admin users but prevents entering them', async () => {
+  it('lets operators open their operation log while keeping admin pages disabled', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async () =>
@@ -1649,7 +1656,7 @@ describe('Seal workspace', () => {
 
     await screen.findByRole('heading', { name: '工作台' })
     const navigation = screen.getByRole('navigation', { name: 'Seal 导航' })
-    expect(within(navigation).getByRole('button', { name: '用印记录' })).toBeDisabled()
+    expect(within(navigation).getByRole('button', { name: '操作日志' })).toBeEnabled()
     expect(within(navigation).getByRole('button', { name: '印章库' })).toBeDisabled()
     expect(within(navigation).getByRole('button', { name: '飞书集成' })).toBeDisabled()
     expect(appStyles).toContain('color: color-mix(in srgb, var(--color-sidebar-text) 28%, transparent);')
@@ -1683,7 +1690,7 @@ describe('Seal workspace', () => {
     expect(await screen.findByRole('button', { name: '编辑 合同专用章' })).toBeInTheDocument()
   })
 
-  it('keeps admin-only pages visible but disabled when an operator has restricted overrides', async () => {
+  it('keeps the operation log available when it is the operator only accessible page', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async () =>
@@ -1701,14 +1708,44 @@ describe('Seal workspace', () => {
     render(<App />)
 
     await screen.findByRole('navigation', { name: 'Seal 导航' })
-    expect(screen.getByRole('heading', { name: '权限受限' })).toBeInTheDocument()
-    expect(screen.getByText('暂无可进入的页面')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '用印记录' })).toBeDisabled()
+    expect(screen.getByRole('heading', { name: '操作日志' })).toBeInTheDocument()
+    expect(screen.queryByText('暂无可进入的页面')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '操作日志' })).toBeEnabled()
     expect(screen.getByRole('button', { name: '印章库' })).toBeDisabled()
     expect(screen.getByRole('button', { name: '飞书集成' })).toBeDisabled()
     expect(screen.queryByRole('button', { name: '工作台' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '新建用印' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /正式提交并归档/ })).not.toBeInTheDocument()
+  })
+
+  it('does not offer archived PDF downloads when the permission is denied', async () => {
+    const archivedCase = {
+      ...bootstrap.cases[0],
+      id: 'case-archived-no-download',
+      status: 'archived' as const,
+      archivedAt: '2026-06-18T03:00:00.000Z',
+    }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        jsonResponse({
+          ...bootstrap,
+          cases: [archivedCase],
+          currentUser: {
+            ...bootstrap.currentUser,
+            isPlatformAdmin: false,
+            role: 'operator',
+            effectivePermissionKeys: ['page.archive', 'case.read', 'case.search'],
+          } as BootstrapPayload['currentUser'] & { role: string; effectivePermissionKeys: string[] },
+        }),
+      ),
+    )
+    render(<App />)
+
+    fireEvent.click(await screen.findByRole('button', { name: '操作日志' }))
+
+    expect(await screen.findByText('无下载权限')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: '下载 PDF' })).not.toBeInTheDocument()
   })
 
   it('lets Seal admins configure Feishu fields, company stamp matrices, and Trada user links', async () => {

@@ -46,8 +46,13 @@ describe('Seal Design Mode', () => {
     expect(await screen.findByRole('heading', { name: '草稿箱' })).toBeInTheDocument()
     expect(screen.getByText('设计模式待盖章合同')).toBeInTheDocument()
 
-    await userEvent.click(screen.getByRole('button', { name: '用印记录' }))
-    expect(await screen.findByRole('heading', { name: '正式用印归档' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '继续编辑 设计模式待盖章合同' }))
+    await userEvent.click(await screen.findByRole('button', { name: '正式提交并归档' }))
+    expect(await screen.findByRole('dialog', { name: '正式提交成功' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '稍后下载' }))
+
+    await userEvent.click(screen.getByRole('button', { name: '操作日志' }))
+    expect(await screen.findByRole('heading', { name: '操作日志' })).toBeInTheDocument()
     expect(screen.getByText('设计模式归档样例。')).toBeInTheDocument()
     expect(screen.queryByText('设计模式已归档合同')).not.toBeInTheDocument()
 
