@@ -431,6 +431,13 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       response.json(await options.feishuIntegration.verifyConnection(actor))
     } catch (error) { next(error) }
   })
+  app.post('/api/feishu/definition/read', async (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      if (!options.feishuIntegration) throw new HttpError(503, '飞书集成尚未启用')
+      response.json(await options.feishuIntegration.readDefinition(actor))
+    } catch (error) { next(error) }
+  })
   app.get('/api/feishu/options', async (request, response, next) => {
     try {
       const actor = requireActor(request as AuthenticatedRequest)

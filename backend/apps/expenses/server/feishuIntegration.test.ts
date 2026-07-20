@@ -44,13 +44,13 @@ async function fixture() {
   } as unknown as Repository
   const f = config().fields
   const api = { getApprovalDefinition: vi.fn(async () => ({ name: '费用报销', form: [
-    { id: f.reason, type: 'textarea' },
-    { id: f.details, type: 'fieldList', children: [
-      { id: f.detailType, type: 'radioV2', options: [{ id: 'travel-option', name: '出差费用' }, { id: 'transport-option', name: '市内交通' }] },
-      { id: f.detailContent, type: 'input' }, { id: f.detailDate, type: 'date' }, { id: f.detailAmount, type: 'amount' },
+    { id: f.reason, name: '报销事由', type: 'textarea' },
+    { id: f.details, name: '费用明细', type: 'fieldList', children: [
+      { id: f.detailType, name: '报销类型', type: 'radioV2', options: [{ id: 'travel-option', name: '差旅费' }, { id: 'transport-option', name: '交通费' }] },
+      { id: f.detailContent, name: '内容', type: 'input' }, { id: f.detailDate, name: '日期', type: 'date' }, { id: f.detailAmount, name: '金额', type: 'amount' },
     ] },
-    { id: f.account, type: 'radioV2', options: [{ id: 'bank-option-1', name: '工资卡' }] },
-    { id: f.attachments, type: 'attachmentV2' },
+    { id: f.account, name: '收款账户', type: 'radioV2', options: [{ id: 'bank-option-1', name: '工资卡' }] },
+    { id: f.attachments, name: '附件', type: 'attachmentV2' },
   ] })), exchangeOauthCode: vi.fn(), getUserInfo: vi.fn(), uploadFile: vi.fn(async (_c, name) => `${name}-code`), createInstance: vi.fn(async () => 'instance-1') }
   const sqlitePath = join(directory, 'expenses.sqlite')
   const setupDb = new DatabaseSync(sqlitePath)
@@ -161,6 +161,23 @@ describe('Expenses Feishu integration', () => {
     integration.close()
   })
 
+  it('reads and infers widget and option ids from an unsaved encrypted draft', async () => {
+    const { api, integration } = await fixture()
+    integration.saveConnectionDraft({ ...config(), fields: { reason: '', details: '', detailType: '', detailContent: '', detailDate: '', detailAmount: '', account: '', attachments: '' }, categoryOptions: {} }, admin)
+
+    const result = await integration.readDefinition(admin)
+
+    expect(result).toMatchObject({
+      definitionName: '费用报销',
+      fields: config().fields,
+      categoryOptions: { 差旅费: 'travel-option', 交通费: 'transport-option' },
+      categoryChoices: [{ value: 'travel-option', label: '差旅费' }, { value: 'transport-option', label: '交通费' }],
+      accountChoices: [{ value: 'bank-option-1', label: '工资卡' }],
+    })
+    expect(api.getApprovalDefinition).toHaveBeenCalledWith(expect.objectContaining({ appId: 'cli_test', approvalCode: 'approval-1' }))
+    integration.close()
+  })
+
   it('requires a one-to-one mapping between Expenses categories and Feishu reimbursement types', async () => {
     const { integration } = await fixture()
     expect(() => integration.saveConnection({
@@ -225,8 +242,8 @@ describe('Expenses Feishu integration', () => {
     ]))
     expect(api.createInstance.mock.calls[0]?.[1].form).toEqual(expect.arrayContaining([
       expect.objectContaining({ id: 'details', value: expect.arrayContaining([
-        expect.arrayContaining([expect.objectContaining({ id: 'content', value: '出差费用' })]),
-        expect.arrayContaining([expect.objectContaining({ id: 'content', value: '市内交通' })]),
+        expect.arrayContaining([expect.objectContaining({ id: 'content', value: '差旅费' })]),
+        expect.arrayContaining([expect.objectContaining({ id: 'content', value: '交通费' })]),
       ]) }),
     ]))
     integration.close()

@@ -11,6 +11,6 @@ npm run test:run
 npm run build
 ```
 
-左侧“飞书集成”用于管理员配置企业自建应用和审批控件映射，也用于每位报销人自助绑定飞书身份及选择收款账户。平台管理员可在独立的“飞书用户匹配”页面查看和维护完整的 `Trada authUserId → 飞书 user_id → 收款账户` 列表；管理员维护的身份匹配优先，用户不能通过 OAuth 自行覆盖。审批提交时后端始终按当前登录人的 `authUserId` 读取该匹配，确认框会显示实际飞书审批发起人。完整配置见 [`docs/integrations/expenses-feishu-setup.md`](../../../docs/integrations/expenses-feishu-setup.md)。
+左侧“飞书集成”用于管理员配置企业自建应用和审批控件映射，也用于每位报销人自助绑定飞书身份及选择收款账户。填写 App ID、App Secret 和 Approval Code 后，可先点击“读取审批定义”，由服务端从当前加密草稿读取飞书定义并自动回填控件和选项 ID，再检查分类映射、保存配置并校验审批定义。平台管理员可在独立的“飞书用户匹配”页面查看和维护完整的 `Trada authUserId → 飞书 user_id → 收款账户` 列表；管理员维护的身份匹配优先，用户不能通过 OAuth 自行覆盖。审批提交时后端始终按当前登录人的 `authUserId` 读取该匹配，确认框会显示实际飞书审批发起人。完整配置见 [`docs/integrations/expenses-feishu-setup.md`](../../../docs/integrations/expenses-feishu-setup.md)。
 
 飞书企业连接表单的未提交内容按平台管理员隔离保存在 Expenses 服务端，并每 10 秒自动保存；重新进入页面会恢复草稿，正式保存连接时会在同一事务中消费该草稿。App Secret 草稿使用与正式连接相同的 AES-GCM 加密，页面只显示“已保存”状态，不回显明文。飞书用户匹配页始终以表格展示完整的已匹配记录，并通过明确的“新增匹配”按钮打开新增表单。

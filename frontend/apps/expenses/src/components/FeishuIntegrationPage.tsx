@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ExternalLink, KeyRound, Link2, Save, ShieldCheck, X } from 'lucide-react'
+import { ExternalLink, KeyRound, Link2, Save, Search, ShieldCheck, X } from 'lucide-react'
 import { Button } from '@trada/ui/controls'
 import { Field, FormGrid, NativeSelectField } from '@trada/ui/form'
 import { Panel } from '@trada/ui/surfaces'
 import { EmptyState, ErrorState, LoadingState, SuccessState } from '@trada/ui/states'
 
-import { feishuAuthorizeUrl, fetchFeishuOptions, fetchFeishuStatus, saveFeishuAccountOption, saveFeishuConnection, saveFeishuConnectionDraft, verifyFeishuConnection, type FeishuFieldMapping, type FeishuStatus } from '../api/client'
+import { feishuAuthorizeUrl, fetchFeishuOptions, fetchFeishuStatus, readFeishuDefinition, saveFeishuAccountOption, saveFeishuConnection, saveFeishuConnectionDraft, verifyFeishuConnection, type FeishuFieldMapping, type FeishuStatus } from '../api/client'
 
 const emptyFields: FeishuFieldMapping = { reason: '', details: '', detailType: '', detailContent: '', detailDate: '', detailAmount: '', account: '', attachments: '' }
 const emptyDraft = () => ({ name: '费用报销', appId: '', appSecret: '', tenantKey: '', approvalCode: '', oauthRedirectUrl: `${window.location.origin}/trada/expenses/api/feishu/oauth/callback`, enabled: true, submitMode: 'review' as 'review' | 'automatic', fields: emptyFields, categoryOptions: {} as Record<string, string> })
@@ -99,6 +99,16 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin }: { categor
     } catch (cause) { setError(message(cause)) } finally { formalSaveInFlightRef.current = false; setSaving(false) }
   }
   async function verify() { setSaving(true); setError(''); setNotice(''); try { const result = await verifyFeishuConnection(); setNotice(`校验通过：${result.definitionName || result.approvalCode}，已确认 ${result.checkedFields} 个控件 ID。`) } catch (cause) { setError(message(cause)) } finally { setSaving(false) } }
+  async function readDefinition() {
+    setSaving(true); setError(''); setNotice('')
+    try {
+      if (!await persistDraft()) return
+      const result = await readFeishuDefinition()
+      const nextDraft = { ...draftRef.current, fields: result.fields, categoryOptions: { ...draftRef.current.categoryOptions, ...result.categoryOptions } }
+      draftRef.current = nextDraft; setDraft(nextDraft); setReimbursementTypeOptions(result.categoryChoices); setAccountOptions(result.accountChoices)
+      setNotice(`已读取审批定义“${result.definitionName || result.approvalCode}”，自动填充 ${Object.keys(result.fields).length} 个控件 ID。请检查分类映射后保存。`)
+    } catch (cause) { setError(message(cause)) } finally { setSaving(false) }
+  }
   async function saveAccount() { setSaving(true); setError(''); setNotice(''); try { await saveFeishuAccountOption(accountOptionId); setNotice('收款账户选项已保存。'); await load() } catch (cause) { setError(message(cause)) } finally { setSaving(false) } }
   const appSecretConfigured = Boolean(status?.connection?.hasAppSecret || status?.connectionDraft?.appSecretConfigured)
 
@@ -113,7 +123,7 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin }: { categor
         {status.identity && !status.identity.adminManaged ? <><NativeSelectField id="feishu-account-option" label="收款账户" options={[{ value: '', label: '请选择飞书收款账户' }, ...accountOptions]} value={accountOptionId} onChange={setAccountOptionId} /><Button disabled={!accountOptionId.trim() || saving} icon={<Save size={15} />} onClick={() => void saveAccount()}>保存收款账户</Button></> : null}
       </div>}
     </Panel>
-    {isPlatformAdmin ? <Panel title="飞书企业自建应用" hint="App Secret 只会加密保存，页面不会回显。保存后必须校验实际审批定义，才能确认控件映射。">
+    {isPlatformAdmin ? <Panel title="飞书企业自建应用" hint="App Secret 只会加密保存，页面不会回显。先读取审批定义自动填充控件 ID，再保存并校验。">
       <div className={`feishu-draft-status feishu-draft-status--${draftSaveState}`} role="status">{draftSaveState === 'restored' ? `已恢复未提交草稿（${new Date(draftSavedAt).toLocaleString('zh-CN')}）` : draftSaveState === 'saving' ? '正在自动保存草稿…' : draftSaveState === 'saved' ? `草稿已自动保存（${new Date(draftSavedAt).toLocaleString('zh-CN')}）` : draftSaveState === 'error' ? '草稿自动保存失败，请重试。' : '修改内容每 10 秒自动保存为草稿。'}</div>
       <FormGrid variant="default">
         <Field id="feishu-name" label="连接名称" value={draft.name} onChange={(value) => setDraft((current) => ({ ...current, name: value }))} />
@@ -137,7 +147,7 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin }: { categor
       </FormGrid>
       <h3>Expenses 分类 → 飞书报销类型选项 ID</h3>
       <FormGrid variant="default">{categories.map((category) => reimbursementTypeOptions.length ? <NativeSelectField id={`feishu-category-${category}`} key={category} label={category} options={[{ value: '', label: '请选择飞书报销类型' }, ...reimbursementTypeOptions]} value={draft.categoryOptions[category] ?? ''} onChange={(value) => setDraft((current) => ({ ...current, categoryOptions: { ...current.categoryOptions, [category]: value } }))} /> : <Field id={`feishu-category-${category}`} key={category} label={`${category}选项 ID（首次连接）`} value={draft.categoryOptions[category] ?? ''} onChange={(value) => setDraft((current) => ({ ...current, categoryOptions: { ...current.categoryOptions, [category]: value } }))} />)}</FormGrid>
-      <div className="feishu-actions"><Button disabled={saving} icon={<Save size={15} />} variant="primary" onClick={() => void saveConnection()}>保存加密配置</Button><Button disabled={saving || !status?.connection} icon={<ShieldCheck size={15} />} onClick={() => void verify()}>校验审批定义</Button><a href="https://open.feishu.cn/app" rel="noreferrer" target="_blank"><ExternalLink size={14} />打开飞书开放平台</a></div>
+      <div className="feishu-actions"><Button disabled={saving} icon={<Search size={15} />} onClick={() => void readDefinition()}>读取审批定义</Button><Button disabled={saving} icon={<Save size={15} />} variant="primary" onClick={() => void saveConnection()}>保存加密配置</Button><Button disabled={saving || !status?.connection} icon={<ShieldCheck size={15} />} onClick={() => void verify()}>校验审批定义</Button><a href="https://open.feishu.cn/app" rel="noreferrer" target="_blank"><ExternalLink size={14} />打开飞书开放平台</a></div>
     </Panel> : null}
   </div>
 }

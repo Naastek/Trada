@@ -95,6 +95,38 @@ function definitionObjects(value: unknown): Record<string, unknown>[] {
   return [value, ...Object.values(value).flatMap(definitionObjects)]
 }
 function widgetById(value: unknown, id: string) { return definitionObjects(value).find((entry) => text(entry.id) === id) }
+function uniqueWidgets(value: unknown) {
+  const seen = new Set<string>()
+  return definitionObjects(value).filter((entry) => {
+    const id = text(entry.id)
+    if (!id || seen.has(id)) return false
+    seen.add(id)
+    return true
+  })
+}
+function widgetLabel(widget: Record<string, unknown>) {
+  return text(widget.name || widget.label || widget.title || widget.text || widget.placeholder)
+}
+function pickWidget(value: unknown, types: string[], terms: string[], label: string) {
+  const candidates = uniqueWidgets(value).filter((entry) => types.includes(text(entry.type)))
+  const scored = candidates.map((entry) => ({ entry, score: terms.reduce((score, term) => score + (widgetLabel(entry).includes(term) ? term.length : 0), 0) }))
+  const highest = Math.max(...scored.map(({ score }) => score), 0)
+  const matches = scored.filter(({ score }) => score === highest && (highest > 0 || candidates.length === 1))
+  if (matches.length !== 1) throw new HttpError(409, `无法自动识别${label}控件，请在飞书审批定义中确认控件名称和类型`)
+  return matches[0]!.entry
+}
+function hasWidgetType(value: unknown, id: string, types: string[]) {
+  return Boolean(id && uniqueWidgets(value).some((entry) => text(entry.id) === id && types.includes(text(entry.type))))
+}
+function categoryOptionMap(categories: string[], choices: Array<{ value: string; label: string }>, existing: Record<string, string>) {
+  const byLabel = new Map(choices.map((choice) => [choice.label.trim(), choice.value]))
+  return Object.fromEntries(categories.flatMap((category) => {
+    const existingValue = existing[category]
+    if (existingValue && choices.some((choice) => choice.value === existingValue)) return [[category, existingValue]]
+    const exact = byLabel.get(category.trim())
+    return exact ? [[category, exact]] : []
+  }))
+}
 function assertOneToOneCategoryOptions(categoryOptions: Record<string, string>) {
   const categoriesByOption = new Map<string, string[]>()
   for (const [category, optionId] of Object.entries(categoryOptions)) {
@@ -312,6 +344,17 @@ export class ExpensesFeishuIntegration {
       categoryOptions: JSON.parse(row.category_options_json) as Record<string, string>, updatedAt: row.updated_at,
     }
   }
+  private definitionConnection(actor: ExpensesActor) {
+    this.requireAdmin(actor)
+    const existing = this.connection(false)
+    const draft = this.connectionDraft(actor)
+    if (!draft && !existing) throw new HttpError(409, '请先填写 App ID、App Secret 和 Approval Code')
+    const draftSecretRow = this.db.prepare('select encrypted_app_secret from expenses_feishu_connection_drafts where auth_user_id = ?').get(actor.authUserId) as { encrypted_app_secret: string } | undefined
+    const appSecret = draftSecretRow?.encrypted_app_secret ? this.decrypt(draftSecretRow.encrypted_app_secret) : existing?.appSecret ?? ''
+    if (!appSecret) throw new HttpError(400, '请先填写 App Secret')
+    if (draft) return { ...draft, id: CONNECTION_ID, appSecret, hasAppSecret: true, revision: existing?.revision ?? 1, updatedAt: draft.updatedAt }
+    return existing!
+  }
   getStatus(actor: ExpensesActor) {
     const connection = this.connection(false)
     const identity = connection ? this.identity(actor.authUserId) : null
@@ -389,6 +432,27 @@ export class ExpensesFeishuIntegration {
     return { widgetTypes, categoryOptionLabels }
   }
   async verifyConnection(actor: ExpensesActor) { this.requireAdmin(actor); const connection = this.connection()!; const definition = await this.api.getApprovalDefinition(connection); this.validateDefinition(connection, definition); return { ok: true, approvalCode: connection.approvalCode, definitionName: text(definition.name), checkedFields: Object.keys(connection.fields).length, checkedCategoryOptions: Object.keys(connection.categoryOptions).length } }
+  async readDefinition(actor: ExpensesActor) {
+    const connection = this.definitionConnection(actor)
+    const definition = await this.api.getApprovalDefinition(connection)
+    const detailWidget = hasWidgetType(definition, connection.fields.details, ['fieldList'])
+      ? widgetById(definition, connection.fields.details)!
+      : pickWidget(definition, ['fieldList'], ['费用明细', '明细'], '费用明细')
+    const fields: FeishuFieldMapping = {
+      reason: hasWidgetType(definition, connection.fields.reason, ['textarea', 'input']) ? connection.fields.reason : pickWidget(definition, ['textarea', 'input'], ['报销事由', '事由', '费用原因', '原因'], '报销事由').id as string,
+      details: detailWidget.id as string,
+      detailType: hasWidgetType(detailWidget, connection.fields.detailType, ['radio', 'radioV2']) ? connection.fields.detailType : pickWidget(detailWidget, ['radio', 'radioV2'], ['报销类型', '费用类型', '类型'], '明细 / 报销类型').id as string,
+      detailContent: hasWidgetType(detailWidget, connection.fields.detailContent, ['input', 'textarea']) ? connection.fields.detailContent : pickWidget(detailWidget, ['input', 'textarea'], ['内容', '项目', '说明'], '明细 / 内容').id as string,
+      detailDate: hasWidgetType(detailWidget, connection.fields.detailDate, ['date']) ? connection.fields.detailDate : pickWidget(detailWidget, ['date'], ['日期', '时间'], '明细 / 日期').id as string,
+      detailAmount: hasWidgetType(detailWidget, connection.fields.detailAmount, ['amount', 'number']) ? connection.fields.detailAmount : pickWidget(detailWidget, ['amount', 'number'], ['金额', '费用'], '明细 / 金额').id as string,
+      account: hasWidgetType(definition, connection.fields.account, ['radio', 'radioV2']) ? connection.fields.account : pickWidget(definition, ['radio', 'radioV2'], ['收款账户', '收款', '银行卡', '账户'], '收款账户').id as string,
+      attachments: hasWidgetType(definition, connection.fields.attachments, ['attachment', 'attachmentV2']) ? connection.fields.attachments : pickWidget(definition, ['attachment', 'attachmentV2'], ['附件', '发票', '凭证'], '附件').id as string,
+    }
+    const categoryChoices = widgetOptionChoices(widgetById(detailWidget, fields.detailType))
+    const accountChoices = widgetOptionChoices(widgetById(definition, fields.account))
+    const categories = this.repository.effectiveRules().categories.map((category) => category.name)
+    return { ok: true, approvalCode: connection.approvalCode, definitionName: text(definition.name), fields, categoryOptions: categoryOptionMap(categories, categoryChoices, connection.categoryOptions), categoryChoices, accountChoices }
+  }
   async availableOptions(actor: ExpensesActor) { const connection = this.connection()!; if (!connection.enabled) throw new HttpError(409, '飞书集成已停用'); const definition = await this.api.getApprovalDefinition(connection); return { accountOptions: widgetOptionChoices(widgetById(definition, connection.fields.account)), categoryOptions: widgetOptionChoices(widgetById(definition, connection.fields.detailType)), actorAuthUserId: actor.authUserId } }
   private identityFromRow(row: IdentityRow): FeishuIdentityLink { return { connectionId: row.connection_id, authUserId: row.auth_user_id, feishuUserId: row.feishu_user_id, feishuUserName: row.feishu_user_name, accountOptionId: row.account_option_id, adminManaged: Boolean(row.admin_managed), updatedAt: row.updated_at } }
   identity(authUserId: string) { const row = this.db.prepare('select * from expenses_feishu_identity_links where connection_id = ? and auth_user_id = ?').get(CONNECTION_ID, authUserId) as unknown as IdentityRow | undefined; return row ? this.identityFromRow(row) : null }
