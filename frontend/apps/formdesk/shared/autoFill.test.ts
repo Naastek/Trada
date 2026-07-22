@@ -127,6 +127,23 @@ describe('recognizeDraftFromRawInput', () => {
     expect(result.draftValues.destinationName).toBe('武汉')
   })
 
+  it.each([
+    ['上海浦东-杭州 萧山', '上海', '杭州'],
+    ['上海 浦东-杭州 萧山', '上海', '杭州'],
+    ['武汉黄陂-南昌市', '武汉', '南昌'],
+  ])('fills prefecture-level route cities from district details in %s', (rawInput, originName, destinationName) => {
+    const result = recognizeDraftFromRawInput(
+      bootstrap,
+      createDraftWithSelectedProduct('product-butter'),
+      rawInput,
+    )
+
+    expect(result.draftValues.originName).toBe(originName)
+    expect(result.draftValues.pickupWarehouseName).toBe(originName)
+    expect(result.draftValues.destinationName).toBe(destinationName)
+    expect(result.draftValues.receiverWarehouseName).toBe(destinationName)
+  })
+
   it('ignores product labels instead of replacing the selected product', () => {
     const result = recognizeDraftFromRawInput(
       bootstrap,

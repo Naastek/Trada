@@ -3,6 +3,36 @@ import { describe, expect, it } from 'vitest'
 import { parseRawInput } from './intake.js'
 
 describe('parseRawInput', () => {
+  it.each([
+    ['上海浦东-杭州 萧山', '上海-杭州'],
+    ['上海 浦东-杭州 萧山', '上海-杭州'],
+    ['武汉黄陂-南昌市', '武汉-南昌'],
+    ['乌鲁木齐天山-石家庄长安', '乌鲁木齐-石家庄'],
+  ])('normalizes route districts to prefecture-level cities for %s', (rawInput, expectedRoute) => {
+    expect(parseRawInput(rawInput).route).toBe(expectedRoute)
+  })
+
+  it.each([
+    ['青岛港-徐州泉山', '青岛港-徐州'],
+    ['青岛前湾港-徐州泉山', '青岛前湾港-徐州'],
+    ['青岛市前湾港-徐州泉山', '青岛市前湾港-徐州'],
+    ['青岛万纬冷链仓-徐州泉山', '青岛万纬冷链仓-徐州'],
+    ['青岛市万纬冷链仓-徐州泉山', '青岛市万纬冷链仓-徐州'],
+  ])('keeps explicit logistics places while normalizing city details for %s', (rawInput, expectedRoute) => {
+    expect(parseRawInput(rawInput).route).toBe(expectedRoute)
+  })
+
+  it('normalizes a labeled multi-vehicle destination city', () => {
+    const parsed = parseRawInput(`第1车：
+目的地：南昌市
+车号：赣A12345`)
+
+    expect(parsed.lineItems[0]).toMatchObject({
+      destinationName: '南昌',
+      receiverWarehouseName: '南昌',
+    })
+  })
+
   it('keeps adjacent multi-vehicle labels and quantities isolated to their own vehicle', () => {
     const parsed = parseRawInput(`客户：塔斯汀
 第1车：
