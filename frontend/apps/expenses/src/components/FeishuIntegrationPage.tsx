@@ -5,7 +5,7 @@ import { Field, FormGrid, NativeSelectField } from '@trada/ui/form'
 import { Panel } from '@trada/ui/surfaces'
 import { EmptyState, ErrorState, LoadingState, SuccessState } from '@trada/ui/states'
 
-import { feishuAuthorizeUrl, fetchFeishuOptions, fetchFeishuStatus, readFeishuDefinition, saveFeishuAccountOption, saveFeishuConnection, saveFeishuConnectionDraft, subscribeFeishuApprovalEvents, verifyFeishuConnection, type FeishuFieldMapping, type FeishuStatus } from '../api/client'
+import { feishuAuthorizeUrl, fetchFeishuOptions, fetchFeishuStatus, readFeishuDefinition, saveFeishuAccountOption, saveFeishuConnection, saveFeishuConnectionDraft, subscribeFeishuApprovalEvents, syncFeishuNativeAccount, verifyFeishuConnection, type FeishuFieldMapping, type FeishuStatus } from '../api/client'
 
 const emptyFields: FeishuFieldMapping = { reason: '', details: '', detailType: '', detailContent: '', detailDate: '', detailAmount: '', account: '', attachments: '' }
 const emptyDraft = () => ({ name: '费用报销', appId: '', appSecret: '', verificationToken: '', tenantKey: '', approvalCode: '', approvalDefinitionId: '', oauthRedirectUrl: `${window.location.origin}/trada/expenses/api/feishu/oauth/callback`, enabled: true, submitMode: 'review' as 'review' | 'automatic', fields: emptyFields, categoryOptions: {} as Record<string, string> })
@@ -20,6 +20,7 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin }: { categor
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [accountOptionId, setAccountOptionId] = useState('')
+  const [approvalSerialId, setApprovalSerialId] = useState('')
   const [accountOptions, setAccountOptions] = useState<Array<{ value: string; label: string }>>([])
   const [accountWidgetType, setAccountWidgetType] = useState('')
   const [reimbursementTypeOptions, setReimbursementTypeOptions] = useState<Array<{ value: string; label: string }>>([])
@@ -116,6 +117,7 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin }: { categor
     } catch (cause) { setError(message(cause)) } finally { setSaving(false) }
   }
   async function saveAccount() { setSaving(true); setError(''); setNotice(''); try { await saveFeishuAccountOption(accountOptionId); setNotice('收款账户选项已保存。'); await load() } catch (cause) { setError(message(cause)) } finally { setSaving(false) } }
+  async function syncNativeAccount() { setSaving(true); setError(''); setNotice(''); try { const result = await syncFeishuNativeAccount(approvalSerialId.trim()); setNotice(result.alreadyConfigured ? '当前用户的收款账户已由此前审批同步，无需重复操作。' : `已从审批 ${result.serialId} 同步当前用户的收款账户。`); setApprovalSerialId(''); await load() } catch (cause) { setError(message(cause)) } finally { setSaving(false) } }
   const appSecretConfigured = Boolean(status?.connection?.hasAppSecret || status?.connectionDraft?.appSecretConfigured)
   const verificationTokenConfigured = Boolean(status?.connection?.hasVerificationToken || status?.connectionDraft?.verificationTokenConfigured)
   const eventCallbackUrl = `${window.location.origin}/trada/expenses/api/integrations/feishu/events`
@@ -129,7 +131,7 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin }: { categor
         <div className="feishu-identity__primary"><span className={status.identity ? 'feishu-status-chip feishu-status-chip--success' : 'feishu-status-chip'}>{status.identity ? '身份已连接' : '等待绑定'}</span><div><strong>{status.identity ? `已绑定：${status.identity.feishuUserName || status.identity.feishuUserId}` : '尚未绑定飞书账号'}</strong><span>绑定后，Expenses 才能以你的身份发起费用报销。</span></div></div>
         <div className="feishu-identity__management">{status.identity?.adminManaged ? <span>该审批身份由管理员统一配置，如需调整请联系管理员。</span> : <Button icon={<Link2 size={15} />} onClick={() => window.location.assign(feishuAuthorizeUrl())}>{status.identity ? '重新绑定飞书' : '绑定飞书账号'}</Button>}</div>
         {status.identity && accountWidgetType === 'account'
-          ? <div className="feishu-identity__account"><strong>收款账户</strong><span>{status.identity.nativeAccountConfigured ? '已从飞书测试审批同步；提交时将自动填写。' : '尚未同步。请先在飞书手工提交一笔测试审批，之后即可自动填写。'}</span></div>
+          ? <div className="feishu-identity__account"><strong>收款账户</strong><span>{status.identity.nativeAccountConfigured ? '已从飞书测试审批同步；提交时将自动填写。' : '尚未同步。可填写本人已通过的费用报销审批编号，系统会校验申请人和流程后同步。'}</span>{status.identity.nativeAccountConfigured ? null : <div className="feishu-identity__account-sync"><Field id="feishu-native-account-serial" label="已有飞书审批编号" value={approvalSerialId} onChange={setApprovalSerialId} /><Button disabled={saving || !/^\d{6,32}$/.test(approvalSerialId.trim())} onClick={() => void syncNativeAccount()}>同步收款账户</Button></div>}</div>
           : status.identity && !status.identity.adminManaged ? <><NativeSelectField id="feishu-account-option" label="收款账户" options={[{ value: '', label: '请选择飞书收款账户' }, ...accountOptions]} value={accountOptionId} onChange={setAccountOptionId} /><Button disabled={!accountOptionId.trim() || saving} icon={<Save size={15} />} onClick={() => void saveAccount()}>保存收款账户</Button></> : null}
       </div>}
     </Panel>

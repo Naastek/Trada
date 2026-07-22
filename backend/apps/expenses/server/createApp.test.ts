@@ -90,6 +90,18 @@ describe('Expenses API', () => {
     expect(submit).toHaveBeenCalledWith('batch-1', expect.objectContaining({ authUserId: 'a-1' }), { batchUpdatedAt: 'v1', connectionRevision: 2, feishuUserId: 'feishu-1', accountOptionId: '', accountBindingKey: 'account-v1', connectSelections: { connect1: 'instance-approved' } })
   })
 
+  it('synchronizes only the current actor native account from a Feishu serial id', async () => {
+    const syncNativeAccountFromSerial = vi.fn().mockResolvedValue({ identity: { authUserId: 'a-1', nativeAccountConfigured: true }, serialId: '202607200008', instanceCode: 'instance-1', alreadyConfigured: false })
+    const syncApp = createApp(repository, {
+      storageDir: join(directory, 'uploads'),
+      feishuIntegration: { syncNativeAccountFromSerial } as never,
+      authOverride: { authUserId: 'a-1', username: 'operator', displayName: 'Operator', isPlatformAdmin: false },
+    })
+
+    await request(syncApp).post('/api/feishu/identity/native-account/sync').send({ serialId: '202607200008' }).expect(200)
+    expect(syncNativeAccountFromSerial).toHaveBeenCalledWith('202607200008', expect.objectContaining({ authUserId: 'a-1' }))
+  })
+
   it('validates an administrator-selected Feishu mapping target against PassAuth access', async () => {
     const accounts = [
       { id: 'enabled-user', status: 'active', isPlatformAdmin: false, grants: [{ moduleKey: 'expenses', enabled: true }] },

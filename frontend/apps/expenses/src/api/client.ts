@@ -96,6 +96,7 @@ export const readFeishuDefinition = () => requestJson<FeishuDefinitionReadResult
 export const fetchFeishuOptions = () => requestJson<{ accountOptions: Array<{ value: string; label: string }>; accountWidgetType: string; categoryOptions: Array<{ value: string; label: string }> }>('/api/feishu/options')
 export const feishuAuthorizeUrl = () => apiUrl('/api/feishu/oauth/authorize')
 export const saveFeishuAccountOption = (accountOptionId: string) => requestJson<{ identity: FeishuIdentity }>('/api/feishu/identity/account', { method: 'PATCH', body: JSON.stringify({ accountOptionId }) })
+export const syncFeishuNativeAccount = (serialId: string) => requestJson<{ identity: FeishuIdentity; serialId: string; instanceCode: string; alreadyConfigured: boolean }>('/api/feishu/identity/native-account/sync', { method: 'POST', body: JSON.stringify({ serialId }) })
 export const fetchFeishuIdentityLinks = () => requestJson<{ identityLinks: FeishuIdentity[] }>('/api/feishu/identity-links')
 export const fetchFeishuInbox = () => requestJson<{ notifications: FeishuInboxNotification[] }>('/api/feishu/inbox')
 export const saveFeishuIdentityLink = (input: Pick<FeishuIdentity, 'authUserId' | 'feishuUserId' | 'feishuUserName' | 'accountOptionId'>) => requestJson<{ identity: FeishuIdentity }>(`/api/feishu/identity-links/${encodeURIComponent(input.authUserId)}`, { method: 'PUT', body: JSON.stringify(input) })

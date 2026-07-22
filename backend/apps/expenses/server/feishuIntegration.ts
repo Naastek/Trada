@@ -640,9 +640,46 @@ export class ExpensesFeishuIntegration {
   identity(authUserId: string) { const row = this.db.prepare('select * from expenses_feishu_identity_links where connection_id = ? and auth_user_id = ?').get(CONNECTION_ID, authUserId) as unknown as IdentityRow | undefined; return row ? this.identityFromRow(row) : null }
   private nativeAccountSnapshot(authUserId: string) {
     const row = this.db.prepare('select encrypted_native_account_value, updated_at from expenses_feishu_identity_links where connection_id = ? and auth_user_id = ?').get(CONNECTION_ID, authUserId) as { encrypted_native_account_value: string; updated_at: string } | undefined
-    if (!row?.encrypted_native_account_value) throw new HttpError(409, '尚未同步飞书原生收款账户。请先在飞书手工提交一笔测试审批；同步完成后，后续报销即可自动填写并上传附件。')
+    if (!row?.encrypted_native_account_value) throw new HttpError(409, '尚未同步飞书原生收款账户。请在左侧“飞书集成”填写本人已通过的费用报销审批编号完成同步；之后即可自动填写并上传附件。')
     try { return { value: JSON.parse(this.decrypt(row.encrypted_native_account_value)) as unknown, bindingKey: row.updated_at } }
     catch { throw new HttpError(409, '已同步的飞书原生收款账户无法解密，请联系管理员重新授权同步') }
+  }
+  private persistNativeAccount(link: IdentityRow, instanceCode: string, serializedValue: string, timestamp: string, eventId = '') {
+    this.db.exec('begin immediate')
+    let syncedChanges = 0
+    let current: IdentityRow | undefined
+    try {
+      const synced = this.db.prepare(`update expenses_feishu_identity_links set encrypted_native_account_value=?,native_account_source_instance_code=?,native_account_sync_pending=0,updated_at=?
+        where connection_id=? and auth_user_id=? and feishu_user_id=? and native_account_sync_pending=1 and encrypted_native_account_value=''`).run(this.encrypt(serializedValue), instanceCode, timestamp, CONNECTION_ID, link.auth_user_id, link.feishu_user_id)
+      syncedChanges = Number(synced.changes)
+      current = this.db.prepare('select * from expenses_feishu_identity_links where connection_id=? and auth_user_id=?').get(CONNECTION_ID, link.auth_user_id) as unknown as IdentityRow | undefined
+      if (!current || current.feishu_user_id !== link.feishu_user_id) throw new HttpError(409, '飞书审批身份已变化，请重新加载后再同步')
+      if (syncedChanges === 0 && !current.encrypted_native_account_value) throw new HttpError(409, '收款账户同步状态已变化，请重新加载后再试')
+      if (synced.changes === 1) this.db.prepare('insert into expenses_audit_logs (id, actor_auth_user_id, actor_display_name, action, category_name, summary, created_at) values (?, ?, ?, ?, ?, ?, ?)').run(randomUUID(), 'system:feishu', '飞书账户同步', 'feishu_native_account_synced', link.auth_user_id, `同步飞书原生收款账户：${link.auth_user_id}`, timestamp)
+      if (eventId) this.db.prepare("update expenses_feishu_events set status='complete',error_message='',updated_at=? where id=?").run(timestamp, eventId)
+      this.db.exec('commit')
+    } catch (error) { this.db.exec('rollback'); throw error }
+    return { identity: this.identity(link.auth_user_id)!, synced: syncedChanges === 1, sourceInstanceCode: current!.native_account_source_instance_code }
+  }
+  async syncNativeAccountFromSerial(value: unknown, actor: ExpensesActor) {
+    const serialId = text(value)
+    if (!/^\d{6,32}$/.test(serialId)) throw new HttpError(400, '请输入飞书审批页面显示的审批编号')
+    const connection = this.connection()!
+    if (!connection.enabled) throw new HttpError(409, '飞书集成已停用')
+    const link = this.db.prepare('select * from expenses_feishu_identity_links where connection_id=? and auth_user_id=?').get(CONNECTION_ID, actor.authUserId) as unknown as IdentityRow | undefined
+    if (!link) throw new HttpError(409, '请先绑定飞书账号')
+    if (link.encrypted_native_account_value) throw new HttpError(409, '当前用户的飞书原生收款账户已经同步，无需重复操作')
+    const candidate = (await this.api.queryApprovalInstances(connection, link.feishu_user_id)).map(queryInstanceCandidate).find((item) => item.serialId === serialId && item.approvalCode === connection.approvalCode && item.userId === link.feishu_user_id && item.status.toUpperCase() === 'APPROVED')
+    if (!candidate) throw new HttpError(404, '未找到当前飞书用户在该费用报销流程中的已通过审批，请检查审批编号和审批状态')
+    const instance = await this.api.getApprovalInstance(connection, candidate.instanceCode)
+    if (text(instance.approval_code) !== connection.approvalCode || text(instance.user_id || instance.open_id) !== link.feishu_user_id) throw new HttpError(409, '审批流程或申请人与当前飞书身份不匹配')
+    if (text(instance.status).toUpperCase() !== 'APPROVED') throw new HttpError(409, '该审批尚未审批通过，请通过后再同步收款账户')
+    const accountWidget = widgetById(instance, connection.fields.account)
+    if (text(accountWidget?.type) !== 'account') throw new HttpError(409, '该审批未包含已配置的飞书原生收款账户控件')
+    const serializedValue = JSON.stringify(accountWidget?.value)
+    if (!serializedValue || serializedValue === 'null' || serializedValue.length > 100_000) throw new HttpError(409, '该审批未返回可用的收款账户值')
+    const persisted = this.persistNativeAccount(link, candidate.instanceCode, serializedValue, this.timestamp())
+    return { identity: persisted.identity, serialId, instanceCode: persisted.sourceInstanceCode, alreadyConfigured: !persisted.synced }
   }
   verifyEvent(body: unknown) {
     const connection = this.connection()!
@@ -700,14 +737,7 @@ export class ExpensesFeishuIntegration {
       const serializedValue = JSON.stringify(accountWidget?.value)
       if (!serializedValue || serializedValue === 'null' || serializedValue.length > 100_000) throw new HttpError(409, '飞书审批实例未返回可用的收款账户值')
       if (!link) throw new HttpError(409, '飞书审批发起人尚未匹配 Expenses 用户')
-      this.db.exec('begin immediate')
-      try {
-        const synced = this.db.prepare(`update expenses_feishu_identity_links set encrypted_native_account_value=?,native_account_source_instance_code=?,native_account_sync_pending=0,updated_at=?
-          where connection_id=? and auth_user_id=? and native_account_sync_pending=1 and encrypted_native_account_value=''`).run(this.encrypt(serializedValue), event.instance_code, timestamp, CONNECTION_ID, link.auth_user_id)
-        this.db.prepare("update expenses_feishu_events set status='complete',error_message='',updated_at=? where id=?").run(timestamp, event.id)
-        if (synced.changes === 1) this.db.prepare('insert into expenses_audit_logs (id, actor_auth_user_id, actor_display_name, action, category_name, summary, created_at) values (?, ?, ?, ?, ?, ?, ?)').run(randomUUID(), 'system:feishu', '飞书事件', 'feishu_native_account_synced', link.auth_user_id, `同步飞书原生收款账户：${link.auth_user_id}`, timestamp)
-        this.db.exec('commit')
-      } catch (error) { this.db.exec('rollback'); throw error }
+      this.persistNativeAccount(link, event.instance_code, serializedValue, timestamp, event.id)
       return this.identity(link.auth_user_id)
     } catch (error) {
       this.db.prepare("update expenses_feishu_events set status=case when attempts >= 5 then 'dead_letter' else 'failed' end,error_message=?,updated_at=? where id=?").run(errorText(error), this.timestamp(), event.id)
