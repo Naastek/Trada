@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { Button } from '@trada/ui/controls'
 import { EmptyState } from '@trada/ui/states'
 import type { AuditEntry } from '../api/client'
+import { formatDisplayDateTime } from '../formatDisplayDateTime'
 
 const ACTION_LABELS: Record<string, string> = {
   category_saved: '保存分类',
@@ -17,11 +18,6 @@ const ACTION_LABELS: Record<string, string> = {
   pdf_export_settings_updated: '更新 PDF 导出设置',
 }
 const NAVIGABLE_CATEGORY_ACTIONS = new Set(['category_saved', 'category_override_reset'])
-
-function formatTime(value: string) {
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? value || '-' : new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'medium', hour12: false }).format(date)
-}
 
 function actionLabel(action: string) {
   return ACTION_LABELS[action] ?? action.replaceAll('_', ' ')
@@ -71,6 +67,6 @@ export function AuditLog({ entries, onOpenCategory }: { entries: AuditEntry[]; o
       <label><span>结束日期</span><input aria-label="筛选结束日期" type="date" value={endDate} onChange={(event) => setEndDate(event.target.value)} /></label>
       {(query || action || category || startDate || endDate) ? <Button onClick={() => { setQuery(''); setAction(''); setCategory(''); setStartDate(''); setEndDate('') }}>清除筛选</Button> : null}
     </div>
-    {filtered.length ? <div className="table-wrap table-viewport"><table><thead><tr><th>时间</th><th>操作人</th><th>动作</th><th>分类或项目</th><th>摘要</th></tr></thead><tbody>{filtered.map((entry) => <tr key={entry.id}><td>{formatTime(entry.when)}</td><td>{entry.who.displayName || entry.who.authUserId}</td><td>{actionLabel(entry.action)}</td><td>{entry.categoryName && NAVIGABLE_CATEGORY_ACTIONS.has(entry.action) ? <button className="audit-category-link" type="button" onClick={() => onOpenCategory(entry.categoryName!)}>{entry.categoryName}</button> : entry.categoryName ?? '-'}</td><td title={displaySummary(entry)}>{displaySummary(entry)}</td></tr>)}</tbody></table></div> : <EmptyState message={entries.length ? '没有符合筛选条件的变更记录。' : '暂无变更记录。'} />}
+    {filtered.length ? <div className="table-wrap table-viewport"><table><thead><tr><th>时间</th><th>操作人</th><th>动作</th><th>分类或项目</th><th>摘要</th></tr></thead><tbody>{filtered.map((entry) => <tr key={entry.id}><td>{formatDisplayDateTime(entry.when)}</td><td>{entry.who.displayName || entry.who.authUserId}</td><td>{actionLabel(entry.action)}</td><td>{entry.categoryName && NAVIGABLE_CATEGORY_ACTIONS.has(entry.action) ? <button className="audit-category-link" type="button" onClick={() => onOpenCategory(entry.categoryName!)}>{entry.categoryName}</button> : entry.categoryName ?? '-'}</td><td title={displaySummary(entry)}>{displaySummary(entry)}</td></tr>)}</tbody></table></div> : <EmptyState message={entries.length ? '没有符合筛选条件的变更记录。' : '暂无变更记录。'} />}
   </div>
 }

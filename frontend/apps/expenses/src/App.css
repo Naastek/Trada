@@ -560,8 +560,8 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
 .feishu-submit-preview section { display: grid; gap: 6px; }
 .feishu-submit-preview section > div { display: grid; grid-template-columns: 1fr 70px 100px; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--color-divider); }
 .feishu-submit-preview section b { text-align: right; }
-.feishu-connect-fields > label { display: grid; gap: 6px; padding: 8px 0; }
-.feishu-connect-fields > label > span { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-weight: 650; }
-.feishu-connect-fields > label small { color: var(--color-text-muted); font-weight: 400; }
-.feishu-connect-fields select { width: 100%; min-height: 40px; border: 1px solid var(--color-divider); border-radius: 8px; background: var(--color-surface); color: var(--color-text); padding: 0 10px; }
+.feishu-submit-preview section > .feishu-connect-field { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; padding: 8px 0; }
+.feishu-connect-field > .field { gap: 6px; }
+.feishu-connect-field > .field > span { font-weight: 650; }
+.feishu-connect-field > small { color: var(--color-text-muted); font-weight: 400; }
 @media (max-width: 720px) { .feishu-identity { grid-template-columns: 1fr; } }

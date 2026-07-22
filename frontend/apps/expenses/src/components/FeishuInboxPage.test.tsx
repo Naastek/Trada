@@ -18,11 +18,17 @@ describe('FeishuInboxPage', () => {
   })
 
   it('shows upload and final approval notifications for the current user', async () => {
-    render(<FeishuInboxPage />)
+    const { container } = render(<FeishuInboxPage />)
 
     expect(await screen.findByText('飞书审批已通过')).toBeInTheDocument()
     expect(screen.getByText('飞书审批上传成功')).toBeInTheDocument()
     expect(screen.getAllByText('INSTANCE-1')).toHaveLength(2)
+    expect([...container.querySelectorAll('col')].map((column) => column.className)).toEqual([
+      'trada-data-table__column trada-data-table__column--date',
+      'trada-data-table__column trada-data-table__column--status',
+      'trada-data-table__column trada-data-table__column--identity',
+      'trada-data-table__column trada-data-table__column--wide-content',
+    ])
     fireEvent.click(screen.getByRole('button', { name: '刷新通知' }))
     expect(api.fetchFeishuInbox).toHaveBeenCalledTimes(2)
   })

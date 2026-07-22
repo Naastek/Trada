@@ -99,7 +99,9 @@ describe('Workbench', () => {
     fireEvent.click(screen.getByRole('button', { name: '提交飞书费用报销' }))
     expect(await screen.findByRole('heading', { name: '确认提交飞书费用报销' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '确认并提交飞书' })).toBeDisabled()
-    fireEvent.change(screen.getByLabelText('外出申请'), { target: { value: 'outside-instance' } })
+    const connectField = screen.getByLabelText('外出申请')
+    expect(connectField.closest('label')).toHaveClass('field')
+    fireEvent.change(connectField, { target: { value: 'outside-instance' } })
     fireEvent.click(screen.getByRole('button', { name: '确认并提交飞书' }))
 
     await waitFor(() => expect(api.submitFeishuApproval).toHaveBeenCalledWith(batch.id, { ...preview, connectSelections: { 'outside-connect': 'outside-instance' } }))

@@ -8,7 +8,7 @@ import { PDFDocument } from 'pdf-lib'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { ExpensesActor } from './auth.js'
-import { createExpensesFeishuApi, ExpensesFeishuIntegration, type FeishuConnection } from './feishuIntegration.js'
+import { createExpensesFeishuApi, createFeishuStateRefresher, ExpensesFeishuIntegration, type FeishuConnection } from './feishuIntegration.js'
 import type { Repository } from './repository.js'
 
 const actor: ExpensesActor = { authUserId: 'user-1', username: 'user', displayName: '张三', isPlatformAdmin: false }
@@ -38,6 +38,35 @@ function nativeAccountDefinition() {
     { id: fields.attachments, name: '附件', type: 'attachmentV2' },
   ] }
 }
+
+describe('Expenses Feishu state refresher', () => {
+  it('coalesces overlapping refresh rounds and allows the next scheduled round', async () => {
+    let release!: () => void
+    const pending = new Promise<void>((resolvePending) => { release = resolvePending })
+    const source = {
+      resumeQueuedEvents: vi.fn(() => pending),
+      refreshSubmittedStatuses: vi.fn(() => pending),
+    }
+    const onError = vi.fn()
+    const refresh = createFeishuStateRefresher(source, onError)
+
+    const first = refresh()
+    const overlapping = refresh()
+
+    expect(overlapping).toBe(first)
+    await vi.waitFor(() => {
+      expect(source.resumeQueuedEvents).toHaveBeenCalledTimes(1)
+      expect(source.refreshSubmittedStatuses).toHaveBeenCalledTimes(1)
+    })
+    release()
+    await first
+    await refresh()
+
+    expect(source.resumeQueuedEvents).toHaveBeenCalledTimes(2)
+    expect(source.refreshSubmittedStatuses).toHaveBeenCalledTimes(2)
+    expect(onError).not.toHaveBeenCalled()
+  })
+})
 
 function connectDefinition() {
   const definition = nativeAccountDefinition()
@@ -561,6 +590,25 @@ describe('Feishu API client', () => {
     const queries = fetchMock.mock.calls.filter(([url]) => String(url).includes('/instances/query'))
     expect(queries).toHaveLength(2)
     expect(JSON.parse(String(queries[0]?.[1]?.body))).toEqual({ user_id: 'feishu-user-1', instance_status: 'APPROVED', locale: 'zh-CN' })
+  })
+
+  it('bounds cached instance queries while retaining recently used users', async () => {
+    const fetchMock = vi.fn(async (...args: [url: string | URL | Request, init?: RequestInit]) => {
+      const [url] = args
+      if (String(url).includes('tenant_access_token')) return new Response(JSON.stringify({ code: 0, tenant_access_token: 'tenant-token', expire: 3600 }), { status: 200 })
+      return new Response(JSON.stringify({ code: 0, data: { instance_list: [], has_more: false } }), { status: 200 })
+    })
+    const api = createExpensesFeishuApi(fetchMock as typeof fetch)
+    const connection = { id: 'primary', ...config(), appSecret: 'app-secret', hasAppSecret: true, revision: 1, updatedAt: 'now' } satisfies FeishuConnection
+
+    for (let index = 0; index <= 100; index += 1) await api.queryApprovalInstances(connection, `feishu-user-${index}`)
+    expect(fetchMock.mock.calls.filter(([url]) => String(url).includes('/instances/query'))).toHaveLength(101)
+
+    await api.queryApprovalInstances(connection, 'feishu-user-100')
+    expect(fetchMock.mock.calls.filter(([url]) => String(url).includes('/instances/query'))).toHaveLength(101)
+
+    await api.queryApprovalInstances(connection, 'feishu-user-0')
+    expect(fetchMock.mock.calls.filter(([url]) => String(url).includes('/instances/query'))).toHaveLength(102)
   })
 
   it('uses multipart approval uploads and a uuid when creating the instance', async () => {

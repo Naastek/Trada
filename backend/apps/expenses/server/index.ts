@@ -2,15 +2,15 @@ import { createApp, recognizeInvoiceAmount } from './createApp.js'
 import { terminatePdfOcrWorker } from './pdfTextExtractor.js'
 import { createRepository } from './repository.js'
 import { ensureRuntimeDirectories, loadRuntimeConfig } from './runtimeConfig.js'
-import { ExpensesFeishuIntegration } from './feishuIntegration.js'
+import { createFeishuStateRefresher, ExpensesFeishuIntegration } from './feishuIntegration.js'
 
 const config = loadRuntimeConfig()
 ensureRuntimeDirectories(config)
 const repository = createRepository({ sqlitePath: config.sqlitePath })
 const feishuIntegration = new ExpensesFeishuIntegration(config.sqlitePath, repository, config.feishuConfigEncryptionKey)
-function refreshFeishuState() { void Promise.all([feishuIntegration.resumeQueuedEvents(), feishuIntegration.refreshSubmittedStatuses()]).catch((error: unknown) => { console.error('expenses.feishu_refresh_failed', error instanceof Error ? error.message : '未知错误') }) }
-setImmediate(refreshFeishuState)
-const feishuRetryTimer = setInterval(refreshFeishuState, 60_000)
+const refreshFeishuState = createFeishuStateRefresher(feishuIntegration, (error) => { console.error('expenses.feishu_refresh_failed', error instanceof Error ? error.message : '未知错误') })
+setImmediate(() => void refreshFeishuState())
+const feishuRetryTimer = setInterval(() => void refreshFeishuState(), 60_000)
 feishuRetryTimer.unref()
 repository.reclassifyRuleAffectedInvoices({ authUserId: 'expenses-system', displayName: 'Expenses System' }, 'startup')
 repository.recalculateOpenBatchAmounts(recognizeInvoiceAmount, { authUserId: 'expenses-system', displayName: 'Expenses System' })

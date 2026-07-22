@@ -9,6 +9,7 @@ import { HttpError } from './httpError.js'
 import type { BatchItemForExport, Repository } from './repository.js'
 
 const MAX_ATTACHMENT_BYTES = 50 * 1024 * 1024
+const MAX_INSTANCE_QUERY_CACHE_ENTRIES = 100
 const CONNECTION_ID = 'primary'
 
 export interface FeishuFieldMapping {
@@ -82,6 +83,23 @@ interface FeishuApi {
   getUserInfo(accessToken: string): Promise<Record<string, unknown>>
   uploadFile(connection: FeishuConnection, name: string, content: Buffer, mimeType: string): Promise<string>
   createInstance(connection: FeishuConnection, input: { userId: string; uuid: string; form: unknown[] }): Promise<string>
+}
+
+export interface FeishuStateRefreshSource {
+  resumeQueuedEvents(): Promise<void>
+  refreshSubmittedStatuses(): Promise<void>
+}
+
+export function createFeishuStateRefresher(source: FeishuStateRefreshSource, onError: (error: unknown) => void) {
+  let inFlight: Promise<void> | null = null
+  return function refreshFeishuState() {
+    if (inFlight) return inFlight
+    inFlight = Promise.all([
+      Promise.resolve().then(() => source.resumeQueuedEvents()),
+      Promise.resolve().then(() => source.refreshSubmittedStatuses()),
+    ]).then(() => undefined).catch(onError).finally(() => { inFlight = null })
+    return inFlight
+  }
 }
 
 function text(value: unknown) { return typeof value === 'string' ? value.trim() : '' }
@@ -274,8 +292,14 @@ export function createExpensesFeishuApi(fetchImpl: typeof fetch = fetch): Feishu
     },
     async queryApprovalInstances(connection, userId) {
       const cacheKey = `${connection.id}:${connection.revision}:${userId}`
+      const now = Date.now()
+      for (const [key, entry] of instanceQueries) if (entry.expiresAt <= now) instanceQueries.delete(key)
       const cached = instanceQueries.get(cacheKey)
-      if (cached && cached.expiresAt > Date.now()) return cached.instances
+      if (cached) {
+        instanceQueries.delete(cacheKey)
+        instanceQueries.set(cacheKey, cached)
+        return cached.instances
+      }
       const token = await tenantToken(connection)
       const instances: Record<string, unknown>[] = []
       let pageToken = ''
@@ -294,6 +318,11 @@ export function createExpensesFeishuApi(fetchImpl: typeof fetch = fetch): Feishu
         pageToken = data.has_more === true ? text(data.page_token) : ''
       } while (pageToken && instances.length < 500)
       instanceQueries.set(cacheKey, { instances, expiresAt: Date.now() + 30_000 })
+      while (instanceQueries.size > MAX_INSTANCE_QUERY_CACHE_ENTRIES) {
+        const oldestKey = instanceQueries.keys().next().value
+        if (typeof oldestKey !== 'string') break
+        instanceQueries.delete(oldestKey)
+      }
       return instances
     },
     async subscribeApproval(connection) {
