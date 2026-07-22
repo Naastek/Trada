@@ -78,6 +78,21 @@ describe('Expenses API', () => {
     expect(integration.listInbox).toHaveBeenCalledWith(expect.objectContaining({ authUserId: 'unused' }))
   })
 
+  it('records the Feishu handoff before redirecting a form submission to Feishu', async () => {
+    const prepareHandoff = vi.fn().mockResolvedValue({ status: 'awaiting_feishu', instanceCode: '', approvalUrl: 'https://applink.feishu.cn/client/mini_program/open?example=review' })
+    const handoffApp = createApp(repository, {
+      storageDir: join(directory, 'uploads'),
+      feishuIntegration: { prepareHandoff } as never,
+      authOverride: { authUserId: 'a-1', username: 'operator', displayName: 'Operator', isPlatformAdmin: false },
+    })
+
+    await request(handoffApp).post('/api/batches/batch-1/feishu/handoff/open').expect(303).expect('Location', 'https://applink.feishu.cn/client/mini_program/open?example=review')
+    expect(prepareHandoff).toHaveBeenCalledWith('batch-1', expect.objectContaining({ authUserId: 'a-1' }))
+
+    prepareHandoff.mockResolvedValueOnce({ status: 'submitted', instanceCode: 'instance-1', approvalUrl: 'https://applink.feishu.cn/client/mini_program/open?example=review' })
+    await request(handoffApp).post('/api/batches/batch-1/feishu/handoff/open').expect(409, { message: '该批次已关联飞书审批：instance-1' })
+  })
+
   it('validates an administrator-selected Feishu mapping target against PassAuth access', async () => {
     const accounts = [
       { id: 'enabled-user', status: 'active', isPlatformAdmin: false, grants: [{ moduleKey: 'expenses', enabled: true }] },

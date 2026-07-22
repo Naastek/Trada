@@ -46,6 +46,20 @@ describe('FeishuIntegrationPage', () => {
     expect(await screen.findByText(/校验通过：费用报销/)).toBeInTheDocument()
   })
 
+  it('blocks an enabled formal connection save when the approval definition id is missing', async () => {
+    api.fetchFeishuStatus.mockResolvedValueOnce({
+      connection: { id: 'primary', name: '费用报销', appId: 'cli_test', hasAppSecret: true, hasVerificationToken: true, approvalCode: 'approval-code', approvalDefinitionId: '', oauthRedirectUrl: 'https://example.com/callback', enabled: true, submitMode: 'review', fields, categoryOptions: { 差旅费: 'travel-option' } },
+      identity: null,
+    })
+    render(<FeishuIntegrationPage categories={['差旅费']} isPlatformAdmin />)
+    await screen.findByLabelText('审批定义 ID（飞书发起页）')
+
+    fireEvent.click(screen.getByRole('button', { name: '保存加密配置' }))
+
+    expect(await screen.findByText('请填写审批定义 ID（飞书发起页）')).toBeInTheDocument()
+    expect(api.saveFeishuConnection).not.toHaveBeenCalled()
+  })
+
   it('reads the approval definition and fills widget and option ids', async () => {
     render(<FeishuIntegrationPage categories={['差旅费']} isPlatformAdmin />)
     await screen.findByText('已绑定：张三')
@@ -116,11 +130,14 @@ describe('FeishuIntegrationPage', () => {
 
     expect(await screen.findByLabelText('连接状态')).toHaveValue('disabled')
     expect(screen.getByLabelText('App ID')).toHaveValue('cli_test')
+    expect(screen.getByLabelText('审批定义 ID（飞书发起页）')).not.toBeRequired()
     expect(screen.getByText('飞书费用报销连接已停用，请先由管理员重新启用。')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /绑定飞书/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '保存收款账户' })).not.toBeInTheDocument()
     expect(api.fetchFeishuOptions).not.toHaveBeenCalled()
     fireEvent.change(screen.getByLabelText('连接状态'), { target: { value: 'enabled' } })
+    expect(screen.getByLabelText('审批定义 ID（飞书发起页）')).toBeRequired()
+    fireEvent.change(screen.getByLabelText('审批定义 ID（飞书发起页）'), { target: { value: '7418928911667068932' } })
     fireEvent.click(screen.getByRole('button', { name: '保存加密配置' }))
     await waitFor(() => expect(api.saveFeishuConnection).toHaveBeenCalledWith(expect.objectContaining({ enabled: true, appId: 'cli_test' })))
   })

@@ -530,6 +530,15 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       response.json(await options.feishuIntegration.prepareHandoff(stringParam(request, 'id'), actor))
     } catch (error) { next(error) }
   })
+  app.post('/api/batches/:id/feishu/handoff/open', async (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      if (!options.feishuIntegration) throw new HttpError(503, '飞书集成尚未启用')
+      const handoff = await options.feishuIntegration.prepareHandoff(stringParam(request, 'id'), actor)
+      if (handoff.status === 'submitted') throw new HttpError(409, `该批次已关联飞书审批：${handoff.instanceCode}`)
+      response.redirect(303, handoff.approvalUrl)
+    } catch (error) { next(error) }
+  })
   app.post('/api/batches/:id/feishu/submit', async (request, _response, next) => {
     try {
       requireActor(request as AuthenticatedRequest)

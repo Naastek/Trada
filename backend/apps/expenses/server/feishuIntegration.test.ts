@@ -344,11 +344,22 @@ describe('Expenses Feishu integration', () => {
 
   it('rejects a non-numeric approval definition id before creating an AppLink', async () => {
     const { api, integration } = await fixture()
-    integration.saveConnection({ ...config(), approvalDefinitionId: 'approval-1' }, admin)
+    integration.saveConnection(config(), admin)
+    ;(integration as unknown as { db: { prepare(sql: string): { run(...args: unknown[]): void } } }).db.prepare('update expenses_feishu_connections set approval_definition_id = ?').run('approval-1')
     api.getApprovalDefinition.mockResolvedValue(nativeAccountDefinition())
     await integration.upsertIdentityLink({ authUserId: actor.authUserId, feishuUserId: 'feishu-user-1', feishuUserName: '张三', accountOptionId: '' }, admin)
 
     await expect(integration.prepareHandoff('batch-1', actor)).rejects.toThrow('纯数字 ID')
+    integration.close()
+  })
+
+  it('rejects a legacy enabled connection without an approval definition id before previewing', async () => {
+    const { api, integration } = await fixture()
+    integration.saveConnection(config(), admin)
+    ;(integration as unknown as { db: { prepare(sql: string): { run(...args: unknown[]): void } } }).db.prepare('update expenses_feishu_connections set approval_definition_id = ?').run('')
+
+    await expect(integration.preview('batch-1', actor)).rejects.toThrow('尚未配置飞书审批定义 ID')
+    expect(api.getApprovalDefinition).not.toHaveBeenCalled()
     integration.close()
   })
 
@@ -485,6 +496,15 @@ describe('Expenses Feishu integration', () => {
       ...config(),
       categoryOptions: { 差旅费: 'shared-option', 交通费: 'shared-option' },
     }, admin)).toThrow('一一对应')
+    expect(integration.getStatus(admin).connection).toBeNull()
+    integration.close()
+  })
+
+  it('requires a numeric approval definition id before formally enabling a connection', async () => {
+    const { integration } = await fixture()
+
+    expect(() => integration.saveConnection({ ...config(), approvalDefinitionId: '' }, admin)).toThrow('审批定义 ID')
+    expect(() => integration.saveConnection({ ...config(), approvalDefinitionId: 'approval-code' }, admin)).toThrow('纯数字 ID')
     expect(integration.getStatus(admin).connection).toBeNull()
     integration.close()
   })

@@ -125,6 +125,12 @@ function connectionDraftInput(value: unknown): FeishuConnectionInput {
 }
 function safeEqual(left: string, right: string) { const a = Buffer.from(left); const b = Buffer.from(right); return a.length === b.length && timingSafeEqual(a, b) }
 function errorText(error: unknown) { return error instanceof Error ? error.message.slice(0, 500) : '飞书请求失败' }
+function requireApprovalDefinitionId(value: unknown, status = 409) {
+  const approvalDefinitionId = text(value)
+  if (!approvalDefinitionId) throw new HttpError(status, '尚未配置飞书审批定义 ID，请在飞书集成中填写发起申请页所需的定义 ID')
+  if (!/^\d+$/.test(approvalDefinitionId)) throw new HttpError(status, '飞书审批定义 ID 应为审批管理后台 URL 中的纯数字 ID')
+  return approvalDefinitionId
+}
 function approvalAppLink(approvalDefinitionId: string, platform: 'pc' | 'mobile' = 'pc') {
   const url = new URL('https://applink.feishu.cn/client/mini_program/open')
   if (platform === 'pc') url.searchParams.set('mode', 'appCenter')
@@ -571,6 +577,7 @@ export class ExpensesFeishuIntegration {
     const verificationToken = text(input.verificationToken) || (draftSecretRow?.encrypted_verification_token ? this.decrypt(draftSecretRow.encrypted_verification_token) : '') || existing?.verificationToken || ''
     const fields = input.fields
     if (!text(input.name) || !text(input.appId) || !appSecret || !text(input.approvalCode) || !text(input.oauthRedirectUrl)) throw new HttpError(400, '请完整填写飞书连接信息')
+    if (input.enabled !== false) requireApprovalDefinitionId(input.approvalDefinitionId, 400)
     if (!fields || Object.values(fields).some((value) => !text(value))) throw new HttpError(400, '请完整填写飞书审批控件 ID')
     let redirect: URL
     try { redirect = new URL(input.oauthRedirectUrl) } catch { throw new HttpError(400, 'OAuth 回调地址无效') }
@@ -855,9 +862,7 @@ export class ExpensesFeishuIntegration {
   async prepareHandoff(batchId: string, actor: ExpensesActor) {
     const connection = this.connection()!
     if (!connection.enabled) throw new HttpError(409, '飞书集成已停用')
-    const approvalDefinitionId = text(connection.approvalDefinitionId)
-    if (!approvalDefinitionId) throw new HttpError(409, '尚未配置飞书审批定义 ID，请在飞书集成中填写发起申请页所需的定义 ID')
-    if (!/^\d+$/.test(approvalDefinitionId)) throw new HttpError(409, '飞书审批定义 ID 应为审批管理后台 URL 中的纯数字 ID')
+    const approvalDefinitionId = requireApprovalDefinitionId(connection.approvalDefinitionId)
     if (!this.identity(actor.authUserId)) throw new HttpError(409, '请先绑定飞书账号')
     const detail = this.repository.getBatchExportDetail(batchId, actor.authUserId)
     if (!detail) throw new HttpError(404, '未找到该报销批次')
@@ -879,6 +884,7 @@ export class ExpensesFeishuIntegration {
   async preview(batchId: string, actor: ExpensesActor) {
     const connection = this.connection()!
     if (!connection.enabled) throw new HttpError(409, '飞书集成已停用')
+    requireApprovalDefinitionId(connection.approvalDefinitionId)
     const approvalDefinition = await this.api.getApprovalDefinition(connection)
     const identity = this.identity(actor.authUserId)
     if (!identity) throw new HttpError(409, '请先绑定飞书账号')

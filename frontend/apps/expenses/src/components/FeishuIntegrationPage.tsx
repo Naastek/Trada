@@ -95,6 +95,9 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin }: { categor
   async function saveConnection() {
     formalSaveInFlightRef.current = true; setSaving(true); setError(''); setNotice('')
     try {
+      const approvalDefinitionId = draftRef.current.approvalDefinitionId.trim()
+      if (draftRef.current.enabled && !approvalDefinitionId) { setError('请填写审批定义 ID（飞书发起页）'); return }
+      if (draftRef.current.enabled && !/^\d+$/.test(approvalDefinitionId)) { setError('审批定义 ID 应为飞书审批管理后台 URL 中的纯数字 ID'); return }
       if (draftSaveInFlightRef.current && !await draftSaveInFlightRef.current) return
       await saveFeishuConnection(draftRef.current)
       lastSavedDraftSignatureRef.current = draftSignature(draftRef.current); setDraftSaveState('idle'); setDraftSavedAt('')
@@ -111,8 +114,8 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin }: { categor
       const nextDraft = { ...draftRef.current, fields: result.fields, categoryOptions: { ...draftRef.current.categoryOptions, ...result.categoryOptions } }
       draftRef.current = nextDraft; setDraft(nextDraft); setReimbursementTypeOptions(result.categoryChoices); setAccountOptions(result.accountChoices); setAccountWidgetType(result.accountWidgetType)
       setNotice(result.accountWidgetType === 'account'
-        ? `已读取审批定义“${result.definitionName || result.approvalCode}”并填充控件 ID。原生收款账户将在飞书官方审批页面中由飞书展示和处理。`
-        : `已读取审批定义“${result.definitionName || result.approvalCode}”，自动填充 ${Object.keys(result.fields).length} 个控件 ID。请检查分类映射后保存。`)
+        ? `已读取审批定义“${result.definitionName || result.approvalCode}”并填充控件 ID。原生收款账户将在飞书官方审批页面中由飞书展示和处理；审批定义 ID 仍需从审批后台编辑页 URL 填写。`
+        : `已读取审批定义“${result.definitionName || result.approvalCode}”，自动填充 ${Object.keys(result.fields).length} 个控件 ID。审批定义 ID 仍需从审批后台编辑页 URL 填写，请检查分类映射后保存。`)
     } catch (cause) { setError(message(cause)) } finally { setSaving(false) }
   }
   async function saveAccount() { setSaving(true); setError(''); setNotice(''); try { await saveFeishuAccountOption(accountOptionId); setNotice('收款账户选项已保存。'); await load() } catch (cause) { setError(message(cause)) } finally { setSaving(false) } }
@@ -156,7 +159,7 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin }: { categor
         </>}</div>
         <Field id="feishu-tenant" label="Tenant Key（可选，用于绑定租户校验）" value={draft.tenantKey} onChange={(value) => setDraft((current) => ({ ...current, tenantKey: value }))} />
         <Field id="feishu-approval" label="Approval Code" value={draft.approvalCode} onChange={(value) => setDraft((current) => ({ ...current, approvalCode: value }))} />
-        <Field id="feishu-approval-definition-id" label="审批定义 ID（飞书发起页）" value={draft.approvalDefinitionId} onChange={(value) => setDraft((current) => ({ ...current, approvalDefinitionId: value }))} />
+        <Field id="feishu-approval-definition-id" label="审批定义 ID（飞书发起页）" required={draft.enabled} value={draft.approvalDefinitionId} onChange={(value) => setDraft((current) => ({ ...current, approvalDefinitionId: value }))} />
         <Field id="feishu-callback" label="OAuth 回调地址" value={draft.oauthRedirectUrl} onChange={(value) => setDraft((current) => ({ ...current, oauthRedirectUrl: value }))} />
         <Field id="feishu-event-callback" label="飞书事件回调地址（复制到开放平台）" readOnly value={eventCallbackUrl} onChange={() => undefined} />
         <NativeSelectField id="feishu-enabled" label="连接状态" options={[{ value: 'enabled', label: '启用' }, { value: 'disabled', label: '停用' }]} value={draft.enabled ? 'enabled' : 'disabled'} onChange={(value) => setDraft((current) => ({ ...current, enabled: value === 'enabled' }))} />
