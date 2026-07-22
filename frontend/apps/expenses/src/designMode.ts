@@ -171,7 +171,6 @@ const designConnection: FeishuConnection = {
   hasVerificationToken: true,
   tenantKey: 'design-expenses-tenant',
   approvalCode: 'design_expenses_approval',
-  approvalDefinitionId: '7418928911667068932',
   oauthRedirectUrl: 'http://127.0.0.1:5179/trada/expenses/',
   enabled: true,
   submitMode: 'review',
@@ -187,7 +186,6 @@ const designDraft: FeishuConnectionDraft = {
   appSecretConfigured: true,
   tenantKey: designConnection.tenantKey ?? '',
   approvalCode: designConnection.approvalCode ?? '',
-  approvalDefinitionId: designConnection.approvalDefinitionId ?? '',
   oauthRedirectUrl: designConnection.oauthRedirectUrl ?? '',
   enabled: true,
   submitMode: 'review',
@@ -343,7 +341,6 @@ export function createExpensesDesignModeFetch(): typeof fetch {
     if (pathname.startsWith(`/api/batches/${batchId}/items/`)) return respondForMethod(method, ['DELETE', 'PATCH'], () => method === 'DELETE' ? jsonResponse({ deleted: itemForPath(pathname).id }) : jsonResponse({ item: itemForPath(pathname), resolvedException: null }))
     if (pathname.startsWith(`/api/batches/${batchId}/exceptions/`) && pathname.endsWith('/resolve')) return respondForMethod(method, ['POST'], () => jsonResponse({ exception: resolvedException, item: designItems[0] }))
     if (pathname === `/api/batches/${batchId}/feishu/preview`) return respondForMethod(method, ['GET'], () => jsonResponse(designPreview))
-    if (pathname === `/api/batches/${batchId}/feishu/handoff`) return respondForMethod(method, ['POST'], () => jsonResponse({ status: 'awaiting_feishu', instanceCode: '', approvalUrl: 'https://applink.feishu.cn/client/mini_program/open?mode=appCenter&appId=cli_9cb844403dbb9108&path=pc%2Fpages%2Fcreate-form%2Findex%3Fid%3D7418928911667068932', mobileApprovalUrl: 'https://applink.feishu.cn/client/mini_program/open?appId=cli_9cb844403dbb9108&path=pages%2Fapproval-form%2Findex%3Fid%3D7418928911667068932' }))
     if (pathname === `/api/batches/${batchId}/feishu/submit`) {
       return respondForMethod(method, ['POST'], async () => {
         const submitted = await requestJsonBody(input, init)

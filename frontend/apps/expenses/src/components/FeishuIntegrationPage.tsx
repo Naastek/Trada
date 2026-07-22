@@ -95,9 +95,6 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin }: { categor
   async function saveConnection() {
     formalSaveInFlightRef.current = true; setSaving(true); setError(''); setNotice('')
     try {
-      const approvalDefinitionId = draftRef.current.approvalDefinitionId.trim()
-      if (draftRef.current.enabled && !approvalDefinitionId) { setError('请填写审批定义 ID（飞书发起页）'); return }
-      if (draftRef.current.enabled && !/^\d+$/.test(approvalDefinitionId)) { setError('审批定义 ID 应为飞书审批管理后台 URL 中的纯数字 ID'); return }
       if (draftSaveInFlightRef.current && !await draftSaveInFlightRef.current) return
       await saveFeishuConnection(draftRef.current)
       lastSavedDraftSignatureRef.current = draftSignature(draftRef.current); setDraftSaveState('idle'); setDraftSavedAt('')
@@ -105,7 +102,7 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin }: { categor
     } catch (cause) { setError(message(cause)) } finally { formalSaveInFlightRef.current = false; setSaving(false) }
   }
   async function verify() { setSaving(true); setError(''); setNotice(''); try { const result = await verifyFeishuConnection(); setNotice(`校验通过：${result.definitionName || result.approvalCode}，已确认 ${result.checkedFields} 个控件 ID。`) } catch (cause) { setError(message(cause)) } finally { setSaving(false) } }
-  async function subscribeEvents() { setSaving(true); setError(''); setNotice(''); try { const result = await subscribeFeishuApprovalEvents(); setNotice(`已订阅审批 ${result.approvalCode} 的状态事件。Expenses 将用回调关联从官方飞书页面提交的审批。`) } catch (cause) { setError(message(cause)) } finally { setSaving(false) } }
+  async function subscribeEvents() { setSaving(true); setError(''); setNotice(''); try { const result = await subscribeFeishuApprovalEvents(); setNotice(`已订阅审批 ${result.approvalCode} 的状态事件。Expenses 将同步审批状态，并可从测试审批学习原生收款账户。`) } catch (cause) { setError(message(cause)) } finally { setSaving(false) } }
   async function readDefinition() {
     setSaving(true); setError(''); setNotice('')
     try {
@@ -114,8 +111,8 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin }: { categor
       const nextDraft = { ...draftRef.current, fields: result.fields, categoryOptions: { ...draftRef.current.categoryOptions, ...result.categoryOptions } }
       draftRef.current = nextDraft; setDraft(nextDraft); setReimbursementTypeOptions(result.categoryChoices); setAccountOptions(result.accountChoices); setAccountWidgetType(result.accountWidgetType)
       setNotice(result.accountWidgetType === 'account'
-        ? `已读取审批定义“${result.definitionName || result.approvalCode}”并填充控件 ID。原生收款账户将在飞书官方审批页面中由飞书展示和处理；审批定义 ID 仍需从审批后台编辑页 URL 填写。`
-        : `已读取审批定义“${result.definitionName || result.approvalCode}”，自动填充 ${Object.keys(result.fields).length} 个控件 ID。审批定义 ID 仍需从审批后台编辑页 URL 填写，请检查分类映射后保存。`)
+        ? `已读取审批定义“${result.definitionName || result.approvalCode}”并填充控件 ID。请先在飞书手工提交一笔测试审批，以同步原生收款账户；之后 Expenses 会自动填写并发起。`
+        : `已读取审批定义“${result.definitionName || result.approvalCode}”，自动填充 ${Object.keys(result.fields).length} 个控件 ID。请检查分类映射后保存。`)
     } catch (cause) { setError(message(cause)) } finally { setSaving(false) }
   }
   async function saveAccount() { setSaving(true); setError(''); setNotice(''); try { await saveFeishuAccountOption(accountOptionId); setNotice('收款账户选项已保存。'); await load() } catch (cause) { setError(message(cause)) } finally { setSaving(false) } }
@@ -127,19 +124,19 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin }: { categor
   return <div className="feishu-integration">
     {error ? <ErrorState message={error} action={<Button onClick={() => setError('')}>关闭</Button>} /> : null}
     {notice ? <SuccessState message={notice} /> : null}
-    <Panel title="我的飞书报销身份" hint="身份关联按当前账号隔离；收款账户由飞书原生页面处理">
+    <Panel title="我的飞书报销身份" hint="身份关联按当前账号隔离；Expenses 将以该身份自动发起审批">
       {!status?.connection ? <EmptyState message="管理员尚未配置飞书费用报销连接。" /> : !status.connection.enabled ? <EmptyState message="飞书费用报销连接已停用，请先由管理员重新启用。" /> : <div className="feishu-identity">
         <div className="feishu-identity__primary"><span className={status.identity ? 'feishu-status-chip feishu-status-chip--success' : 'feishu-status-chip'}>{status.identity ? '身份已连接' : '等待绑定'}</span><div><strong>{status.identity ? `已绑定：${status.identity.feishuUserName || status.identity.feishuUserId}` : '尚未绑定飞书账号'}</strong><span>绑定后，Expenses 才能以你的身份发起费用报销。</span></div></div>
         <div className="feishu-identity__management">{status.identity?.adminManaged ? <span>该审批身份由管理员统一配置，如需调整请联系管理员。</span> : <Button icon={<Link2 size={15} />} onClick={() => window.location.assign(feishuAuthorizeUrl())}>{status.identity ? '重新绑定飞书' : '绑定飞书账号'}</Button>}</div>
         {status.identity && accountWidgetType === 'account'
-          ? <div className="feishu-identity__account"><strong>收款账户</strong><span>原生收款账户不在 Expenses 中选择；若飞书流程已配置固定默认账户，官方页面会按该配置带出。</span></div>
+          ? <div className="feishu-identity__account"><strong>收款账户</strong><span>{status.identity.nativeAccountConfigured ? '已从飞书测试审批同步；提交时将自动填写。' : '尚未同步。请先在飞书手工提交一笔测试审批，之后即可自动填写。'}</span></div>
           : status.identity && !status.identity.adminManaged ? <><NativeSelectField id="feishu-account-option" label="收款账户" options={[{ value: '', label: '请选择飞书收款账户' }, ...accountOptions]} value={accountOptionId} onChange={setAccountOptionId} /><Button disabled={!accountOptionId.trim() || saving} icon={<Save size={15} />} onClick={() => void saveAccount()}>保存收款账户</Button></> : null}
       </div>}
     </Panel>
     {isPlatformAdmin ? <Panel title="飞书企业自建应用" hint="仅平台管理员可配置">
       <div className="feishu-config-statuses"><div className={`feishu-draft-status feishu-draft-status--${draftSaveState}`} role="status">{draftSaveState === 'restored' ? `已恢复未提交草稿（${new Date(draftSavedAt).toLocaleString('zh-CN')}）` : draftSaveState === 'saving' ? '正在自动保存草稿…' : draftSaveState === 'saved' ? `草稿已自动保存（${new Date(draftSavedAt).toLocaleString('zh-CN')}）` : draftSaveState === 'error' ? '草稿自动保存失败，请重试。' : '修改内容每 10 秒自动保存为草稿。'}</div>{status?.eventSync ? <div className="feishu-draft-status" role="status">事件同步队列：等待/重试 {status.eventSync.pending} 条，停止重试 {status.eventSync.failed} 条。</div> : null}</div>
       <section aria-labelledby="feishu-connection-heading" className="feishu-config-section">
-      <div className="feishu-config-section__heading"><span>1</span><div><h3 id="feishu-connection-heading">连接与安全凭据</h3><p>Approval Code 用于事件匹配；审批定义 ID 取自飞书审批后台该流程编辑页 URL。密钥只会加密保存。</p></div></div>
+      <div className="feishu-config-section__heading"><span>1</span><div><h3 id="feishu-connection-heading">连接与安全凭据</h3><p>Approval Code 用于读取定义、创建审批和匹配事件；密钥只会加密保存。</p></div></div>
       <FormGrid variant="default">
         <Field id="feishu-name" label="连接名称" value={draft.name} onChange={(value) => setDraft((current) => ({ ...current, name: value }))} />
         <Field id="feishu-app-id" label="App ID" value={draft.appId} onChange={(value) => setDraft((current) => ({ ...current, appId: value }))} />
@@ -159,11 +156,10 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin }: { categor
         </>}</div>
         <Field id="feishu-tenant" label="Tenant Key（可选，用于绑定租户校验）" value={draft.tenantKey} onChange={(value) => setDraft((current) => ({ ...current, tenantKey: value }))} />
         <Field id="feishu-approval" label="Approval Code" value={draft.approvalCode} onChange={(value) => setDraft((current) => ({ ...current, approvalCode: value }))} />
-        <Field id="feishu-approval-definition-id" label="审批定义 ID（飞书发起页）" required={draft.enabled} value={draft.approvalDefinitionId} onChange={(value) => setDraft((current) => ({ ...current, approvalDefinitionId: value }))} />
         <Field id="feishu-callback" label="OAuth 回调地址" value={draft.oauthRedirectUrl} onChange={(value) => setDraft((current) => ({ ...current, oauthRedirectUrl: value }))} />
         <Field id="feishu-event-callback" label="飞书事件回调地址（复制到开放平台）" readOnly value={eventCallbackUrl} onChange={() => undefined} />
         <NativeSelectField id="feishu-enabled" label="连接状态" options={[{ value: 'enabled', label: '启用' }, { value: 'disabled', label: '停用' }]} value={draft.enabled ? 'enabled' : 'disabled'} onChange={(value) => setDraft((current) => ({ ...current, enabled: value === 'enabled' }))} />
-        <NativeSelectField id="feishu-submit-mode" label="提交模式" options={[{ value: 'review', label: '提交前确认关联审批' }, { value: 'automatic', label: '兼容旧配置（提交前仍需确认）' }]} value={draft.submitMode} onChange={(value) => setDraft((current) => ({ ...current, submitMode: value as 'review' | 'automatic' }))} />
+        <NativeSelectField id="feishu-submit-mode" label="提交模式" options={[{ value: 'review', label: '提交前确认' }, { value: 'automatic', label: '自动提交（无关联审批时不再确认）' }]} value={draft.submitMode} onChange={(value) => setDraft((current) => ({ ...current, submitMode: value as 'review' | 'automatic' }))} />
       </FormGrid></section>
       <section aria-labelledby="feishu-fields-heading" className="feishu-config-section">
       <div className="feishu-config-section__heading"><span>2</span><div><h3 id="feishu-fields-heading">审批控件映射</h3><p>读取审批定义后自动填充；只有审批模板字段变更时才需要手工调整。</p></div></div>

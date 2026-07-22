@@ -116,10 +116,25 @@ async function fixture(now: () => Date = () => new Date('2026-07-19T08:00:00+08:
   setupDb.exec('create table expenses_audit_logs (id text primary key, actor_auth_user_id text not null, actor_display_name text not null, action text not null, category_name text, summary text not null, created_at text not null)')
   setupDb.close()
   const integration = new ExpensesFeishuIntegration(sqlitePath, repository, 'test-encryption-key', api, { now, pdfFontPath: resolve('server/assets/NotoSansCJKsc-Regular.otf') })
-  return { api, integration, repository }
+  return { api, integration, repository, sqlitePath }
 }
 
 describe('Expenses Feishu integration', () => {
+  it('converts legacy AppLink handoffs into retryable OpenAPI submissions on startup', async () => {
+    const { api, integration, repository, sqlitePath } = await fixture()
+    integration.saveConnection(config(), admin)
+    await integration.upsertIdentityLink({ authUserId: actor.authUserId, feishuUserId: 'feishu-user-1', feishuUserName: '张三', accountOptionId: 'bank-option-1' }, admin)
+    ;(integration as unknown as { db: { prepare(sql: string): { run(...args: unknown[]): void } } }).db.prepare('insert into expenses_feishu_submissions(id,batch_id,batch_updated_at,owner_auth_user_id,actor_username,actor_display_name,uuid,status,instance_code,audit_status,error_message,created_at,updated_at) values(?,?,?,?,?,?,?,?,?,?,?,?,?)').run('legacy-handoff', 'batch-1', '2026-07-19T01:00:00.000Z', actor.authUserId, actor.username, actor.displayName, 'legacy-uuid', 'awaiting_feishu', '', 'pending', '', '2026-07-19T01:00:00.000Z', '2026-07-19T01:00:00.000Z')
+    integration.close()
+
+    const reopened = new ExpensesFeishuIntegration(sqlitePath, repository, 'test-encryption-key', api, { now: () => new Date('2026-07-19T08:00:00+08:00'), pdfFontPath: resolve('server/assets/NotoSansCJKsc-Regular.otf') })
+    const migrated = (reopened as unknown as { db: { prepare(sql: string): { get(...args: unknown[]): { status: string; error_message: string } } } }).db.prepare('select status,error_message from expenses_feishu_submissions where id=?').get('legacy-handoff')
+    expect(migrated).toEqual({ status: 'failed', error_message: '提交方式已切换为 OpenAPI，请重新提交' })
+    const preview = await reopened.preview('batch-1', actor)
+    await expect(reopened.submit('batch-1', actor, preview)).resolves.toMatchObject({ status: 'submitted', instanceCode: 'instance-1' })
+    reopened.close()
+  })
+
   it('keeps encrypted connection drafts per administrator and consumes them on formal save', async () => {
     const { integration } = await fixture()
     const draft = integration.saveConnectionDraft({ ...config(), name: '未提交连接', appSecret: 'draft-app-secret' }, admin)
@@ -326,60 +341,6 @@ describe('Expenses Feishu integration', () => {
     integration.close()
   })
 
-  it('prepares the official Feishu approval form AppLink without creating an instance through OpenAPI', async () => {
-    const { api, integration } = await fixture()
-    integration.saveConnection(config(), admin)
-    api.getApprovalDefinition.mockResolvedValue(nativeAccountDefinition())
-    await integration.upsertIdentityLink({ authUserId: actor.authUserId, feishuUserId: 'feishu-user-1', feishuUserName: '张三', accountOptionId: '' }, admin)
-
-    const result = await integration.prepareHandoff('batch-1', actor)
-
-    expect(result).toEqual(expect.objectContaining({
-      status: 'awaiting_feishu',
-      approvalUrl: 'https://applink.feishu.cn/client/mini_program/open?mode=appCenter&appId=cli_9cb844403dbb9108&path=pc%2Fpages%2Fcreate-form%2Findex%3Fid%3D7418928911667068932',
-    }))
-    expect(api.createInstance).not.toHaveBeenCalled()
-    integration.close()
-  })
-
-  it('rejects a non-numeric approval definition id before creating an AppLink', async () => {
-    const { api, integration } = await fixture()
-    integration.saveConnection(config(), admin)
-    ;(integration as unknown as { db: { prepare(sql: string): { run(...args: unknown[]): void } } }).db.prepare('update expenses_feishu_connections set approval_definition_id = ?').run('approval-1')
-    api.getApprovalDefinition.mockResolvedValue(nativeAccountDefinition())
-    await integration.upsertIdentityLink({ authUserId: actor.authUserId, feishuUserId: 'feishu-user-1', feishuUserName: '张三', accountOptionId: '' }, admin)
-
-    await expect(integration.prepareHandoff('batch-1', actor)).rejects.toThrow('纯数字 ID')
-    integration.close()
-  })
-
-  it('rejects a legacy enabled connection without an approval definition id before previewing', async () => {
-    const { api, integration } = await fixture()
-    integration.saveConnection(config(), admin)
-    ;(integration as unknown as { db: { prepare(sql: string): { run(...args: unknown[]): void } } }).db.prepare('update expenses_feishu_connections set approval_definition_id = ?').run('')
-
-    await expect(integration.preview('batch-1', actor)).rejects.toThrow('尚未配置飞书审批定义 ID')
-    expect(api.getApprovalDefinition).not.toHaveBeenCalled()
-    integration.close()
-  })
-
-  it('associates the next matching Feishu approval event with the prepared batch', async () => {
-    const { api, integration, repository } = await fixture()
-    integration.saveConnection(config(), admin)
-    api.getApprovalDefinition.mockResolvedValue(nativeAccountDefinition())
-    api.getApprovalInstance.mockResolvedValue({ approval_code: 'approval-1', user_id: 'feishu-user-1', form: JSON.stringify([
-      { id: config().fields.account, name: '收款账户', type: 'account', value: { account_id: 'account-1' } },
-    ]) })
-    await integration.upsertIdentityLink({ authUserId: actor.authUserId, feishuUserId: 'feishu-user-1', feishuUserName: '张三', accountOptionId: '' }, admin)
-    await integration.prepareHandoff('batch-1', actor)
-
-    await integration.processQueuedEvent(integration.queueEvent(approvalEvent('manual-instance-handoff'))!)
-
-    expect(integration.listInbox(actor)).toEqual([expect.objectContaining({ batchId: 'batch-1', instanceCode: 'manual-instance-handoff', type: 'submission_succeeded' })])
-    expect(repository.recordBatchFeishuSubmission).toHaveBeenCalledWith('batch-1', actor.authUserId, 'manual-instance-handoff', expect.objectContaining({ authUserId: actor.authUserId }))
-    integration.close()
-  })
-
   it('lists upload and final approval notifications only for the submission owner', async () => {
     const { integration } = await fixture()
     integration.saveConnection(config(), admin)
@@ -478,15 +439,24 @@ describe('Expenses Feishu integration', () => {
     integration.close()
   })
 
-  it('does not require a legacy native-account snapshot before the official Feishu handoff', async () => {
+  it('rejects a corrupt encrypted native account during preview', async () => {
     const { api, integration } = await fixture()
     integration.saveConnection(config(), admin)
     api.getApprovalDefinition.mockResolvedValue(nativeAccountDefinition())
     await integration.upsertIdentityLink({ authUserId: actor.authUserId, feishuUserId: 'feishu-user-1', feishuUserName: '张三', accountOptionId: '' }, admin)
     ;(integration as unknown as { db: { prepare(sql: string): { run(...args: unknown[]): void } } }).db.prepare('update expenses_feishu_identity_links set encrypted_native_account_value = ? where auth_user_id = ?').run('broken', actor.authUserId)
 
-    await expect(integration.preview('batch-1', actor)).resolves.toEqual(expect.objectContaining({ batchId: 'batch-1' }))
-    await expect(integration.prepareHandoff('batch-1', actor)).resolves.toEqual(expect.objectContaining({ status: 'awaiting_feishu', approvalUrl: expect.stringContaining('applink.feishu.cn') }))
+    await expect(integration.preview('batch-1', actor)).rejects.toThrow('无法解密')
+    integration.close()
+  })
+
+  it('explains the one-time setup when a native account has not been synchronized', async () => {
+    const { api, integration } = await fixture()
+    integration.saveConnection(config(), admin)
+    api.getApprovalDefinition.mockResolvedValue(nativeAccountDefinition())
+    await integration.upsertIdentityLink({ authUserId: actor.authUserId, feishuUserId: 'feishu-user-1', feishuUserName: '张三', accountOptionId: '' }, admin)
+
+    await expect(integration.preview('batch-1', actor)).rejects.toThrow('请先在飞书手工提交一笔测试审批；同步完成后，后续报销即可自动填写并上传附件')
     integration.close()
   })
 
@@ -500,12 +470,11 @@ describe('Expenses Feishu integration', () => {
     integration.close()
   })
 
-  it('requires a numeric approval definition id before formally enabling a connection', async () => {
+  it('does not require the legacy AppLink definition id for OpenAPI submission', async () => {
     const { integration } = await fixture()
 
-    expect(() => integration.saveConnection({ ...config(), approvalDefinitionId: '' }, admin)).toThrow('审批定义 ID')
-    expect(() => integration.saveConnection({ ...config(), approvalDefinitionId: 'approval-code' }, admin)).toThrow('纯数字 ID')
-    expect(integration.getStatus(admin).connection).toBeNull()
+    expect(() => integration.saveConnection({ ...config(), approvalDefinitionId: '' }, admin)).not.toThrow()
+    expect(integration.getStatus(admin).connection).toEqual(expect.objectContaining({ enabled: true }))
     integration.close()
   })
 

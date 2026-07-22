@@ -101,8 +101,7 @@ export const fetchFeishuInbox = () => requestJson<{ notifications: FeishuInboxNo
 export const saveFeishuIdentityLink = (input: Pick<FeishuIdentity, 'authUserId' | 'feishuUserId' | 'feishuUserName' | 'accountOptionId'>) => requestJson<{ identity: FeishuIdentity }>(`/api/feishu/identity-links/${encodeURIComponent(input.authUserId)}`, { method: 'PUT', body: JSON.stringify(input) })
 export const fetchFeishuMappingAccounts = () => requestJson<{ accounts: FeishuMappingAccount[] }>(`${TRADA_API_BASE_PATHS.passauth}/passauth/accounts`)
 export const previewFeishuSubmission = (batchId: string) => requestJson<FeishuPreview>(`/api/batches/${encodeURIComponent(batchId)}/feishu/preview`)
-export const prepareFeishuApprovalHandoff = (batchId: string) => requestJson<{ status: 'awaiting_feishu' | 'submitted'; instanceCode: string; approvalUrl: string; mobileApprovalUrl: string }>(`/api/batches/${encodeURIComponent(batchId)}/feishu/handoff`, { method: 'POST', keepalive: true })
-export const feishuApprovalHandoffOpenUrl = (batchId: string) => apiUrl(`/api/batches/${encodeURIComponent(batchId)}/feishu/handoff/open`)
+export const submitFeishuApproval = (batchId: string, preview: Pick<FeishuPreview, 'batchUpdatedAt' | 'connectionRevision' | 'feishuUserId' | 'accountOptionId' | 'accountBindingKey'> & { connectSelections?: Record<string, string> }) => requestJson<{ instanceCode: string; status: string; duplicate: boolean; localAuditPending: boolean }>(`/api/batches/${encodeURIComponent(batchId)}/feishu/submit`, { method: 'POST', body: JSON.stringify(preview) })
 
 export async function downloadCurrentRules() {
   const path = '/api/rules/export/current'

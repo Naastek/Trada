@@ -46,18 +46,17 @@ describe('FeishuIntegrationPage', () => {
     expect(await screen.findByText(/校验通过：费用报销/)).toBeInTheDocument()
   })
 
-  it('blocks an enabled formal connection save when the approval definition id is missing', async () => {
+  it('saves an enabled OpenAPI connection without the legacy AppLink definition id', async () => {
     api.fetchFeishuStatus.mockResolvedValueOnce({
       connection: { id: 'primary', name: '费用报销', appId: 'cli_test', hasAppSecret: true, hasVerificationToken: true, approvalCode: 'approval-code', approvalDefinitionId: '', oauthRedirectUrl: 'https://example.com/callback', enabled: true, submitMode: 'review', fields, categoryOptions: { 差旅费: 'travel-option' } },
       identity: null,
     })
     render(<FeishuIntegrationPage categories={['差旅费']} isPlatformAdmin />)
-    await screen.findByLabelText('审批定义 ID（飞书发起页）')
+    await screen.findByLabelText('Approval Code')
 
     fireEvent.click(screen.getByRole('button', { name: '保存加密配置' }))
 
-    expect(await screen.findByText('请填写审批定义 ID（飞书发起页）')).toBeInTheDocument()
-    expect(api.saveFeishuConnection).not.toHaveBeenCalled()
+    await waitFor(() => expect(api.saveFeishuConnection).toHaveBeenCalledWith(expect.objectContaining({ enabled: true, approvalDefinitionId: '' })))
   })
 
   it('reads the approval definition and fills widget and option ids', async () => {
@@ -68,18 +67,18 @@ describe('FeishuIntegrationPage', () => {
     await waitFor(() => expect(api.readFeishuDefinition).toHaveBeenCalledTimes(1))
     expect(screen.getByLabelText('报销事由控件 ID')).toHaveValue('reason')
     expect(screen.getByLabelText('费用明细控件 ID')).toHaveValue('details')
-    expect(screen.getByLabelText('审批定义 ID（飞书发起页）')).toHaveValue('7418928911667068932')
+    expect(screen.queryByLabelText('审批定义 ID（飞书发起页）')).not.toBeInTheDocument()
     expect(screen.getByLabelText('差旅费')).toHaveValue('travel-option')
     expect(await screen.findByText(/已读取审批定义“费用报销”/)).toBeInTheDocument()
   })
 
-  it('explains that a native account widget remains in the official Feishu page', async () => {
+  it('explains how a native account widget is learned for automatic submission', async () => {
     api.readFeishuDefinition.mockResolvedValueOnce({ ok: true, approvalCode: 'approval-code', definitionName: '费用报销', fields, categoryOptions: { 差旅费: 'travel-option' }, categoryChoices: [{ value: 'travel-option', label: '差旅费' }], accountChoices: [], accountWidgetType: 'account' })
     render(<FeishuIntegrationPage categories={['差旅费']} isPlatformAdmin />)
     await screen.findByText('已绑定：张三')
     fireEvent.click(screen.getByRole('button', { name: '读取审批定义' }))
 
-    expect(await screen.findByText(/原生收款账户将在飞书官方审批页面/)).toBeInTheDocument()
+    expect(await screen.findByText(/已读取审批定义.*手工提交一笔测试审批/)).toBeInTheDocument()
   })
 
   it('subscribes the saved approval to Feishu events', async () => {
@@ -118,7 +117,7 @@ describe('FeishuIntegrationPage', () => {
     api.fetchFeishuOptions.mockResolvedValueOnce({ accountOptions: [], accountWidgetType: 'account', categoryOptions: [] })
     render(<FeishuIntegrationPage categories={['差旅费']} isPlatformAdmin={false} />)
 
-    expect(await screen.findByText(/原生收款账户不在 Expenses 中选择/)).toBeInTheDocument()
+    expect(await screen.findByText(/已从飞书测试审批同步/)).toBeInTheDocument()
   })
 
   it('loads a disabled connection so an administrator can enable it again', async () => {
@@ -130,14 +129,12 @@ describe('FeishuIntegrationPage', () => {
 
     expect(await screen.findByLabelText('连接状态')).toHaveValue('disabled')
     expect(screen.getByLabelText('App ID')).toHaveValue('cli_test')
-    expect(screen.getByLabelText('审批定义 ID（飞书发起页）')).not.toBeRequired()
+    expect(screen.queryByLabelText('审批定义 ID（飞书发起页）')).not.toBeInTheDocument()
     expect(screen.getByText('飞书费用报销连接已停用，请先由管理员重新启用。')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /绑定飞书/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '保存收款账户' })).not.toBeInTheDocument()
     expect(api.fetchFeishuOptions).not.toHaveBeenCalled()
     fireEvent.change(screen.getByLabelText('连接状态'), { target: { value: 'enabled' } })
-    expect(screen.getByLabelText('审批定义 ID（飞书发起页）')).toBeRequired()
-    fireEvent.change(screen.getByLabelText('审批定义 ID（飞书发起页）'), { target: { value: '7418928911667068932' } })
     fireEvent.click(screen.getByRole('button', { name: '保存加密配置' }))
     await waitFor(() => expect(api.saveFeishuConnection).toHaveBeenCalledWith(expect.objectContaining({ enabled: true, appId: 'cli_test' })))
   })
