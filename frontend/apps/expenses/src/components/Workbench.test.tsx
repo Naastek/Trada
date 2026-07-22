@@ -5,7 +5,7 @@ import { Workbench } from './Workbench'
 import { applyReclassificationResponse, persistBatchItemReclassification } from './workbenchMove'
 import type { Batch, BatchItem, Exception } from '../api/client'
 
-const api = vi.hoisted(() => ({ batchItemFileUrl: vi.fn(() => '/preview.pdf'), createBatch: vi.fn(), deleteBatch: vi.fn(), deleteBatchItem: vi.fn(), downloadBatchExport: vi.fn(), fetchBatch: vi.fn(), fetchBatches: vi.fn(), isRuleWritePartialFailure: vi.fn((value: unknown) => typeof value === 'object' && value !== null && 'status' in value && value.status === 503), previewFeishuSubmission: vi.fn(), recognizeMissingBatchItems: vi.fn(), reclassifyItem: vi.fn(), reclassifyItems: vi.fn(), reorderItems: vi.fn(), resolveException: vi.fn(), submitFeishuApproval: vi.fn(), updateBatchItem: vi.fn(), uploadBatchItems: vi.fn() }))
+const api = vi.hoisted(() => ({ batchItemFileUrl: vi.fn(() => '/preview.pdf'), createBatch: vi.fn(), deleteBatch: vi.fn(), deleteBatchItem: vi.fn(), downloadBatchExport: vi.fn(), fetchBatch: vi.fn(), fetchBatches: vi.fn(), isRuleWritePartialFailure: vi.fn((value: unknown) => typeof value === 'object' && value !== null && 'status' in value && value.status === 503), prepareFeishuApprovalHandoff: vi.fn(), previewFeishuSubmission: vi.fn(), recognizeMissingBatchItems: vi.fn(), reclassifyItem: vi.fn(), reclassifyItems: vi.fn(), reorderItems: vi.fn(), resolveException: vi.fn(), updateBatchItem: vi.fn(), uploadBatchItems: vi.fn() }))
 vi.mock('../api/client', () => api)
 
 const batch: Batch = { id: 'batch-1', owner_auth_user_id: 'user-1', title: '', status: 'open', pdf_corner_config: { top_left: 'sequence', top_right: 'reimbursement_person', bottom_left: 'category', bottom_right: 'amount' }, created_at: '2026-07-13T00:00:00.000Z', updated_at: '2026-07-13T00:00:00.000Z' }
@@ -58,53 +58,47 @@ describe('Workbench', () => {
     expect(api.fetchBatch).toHaveBeenCalledWith('batch-1')
   })
 
-  it('previews and confirms a review-mode Feishu reimbursement submission', async () => {
+  it('previews a review-mode reimbursement before preparing the official Feishu handoff', async () => {
     const preview = { batchId: batch.id, batchUpdatedAt: batch.updated_at, connectionRevision: 2, reimbursementPerson: 'Operator', totalAmountCents: 4800, invoiceCount: 1, summary: '报销人：Operator\n报销总金额：¥48.00', details: [{ category: '交通费', reimbursementType: '市内交通', amountCents: 4800, invoiceCount: 1 }], submitMode: 'review', accountOptionId: 'bank-option', feishuUserId: 'feishu-operator', feishuUserName: '飞书操作员', attachments: ['报销明细.xlsx', '报销附件.pdf'], connectFields: [] }
     api.previewFeishuSubmission.mockResolvedValue(preview)
-    api.submitFeishuApproval.mockResolvedValue({ instanceCode: 'instance-1', status: 'submitted', duplicate: false, localAuditPending: false })
+    api.prepareFeishuApprovalHandoff.mockResolvedValue({ status: 'awaiting_feishu', instanceCode: '', approvalUrl: 'https://applink.feishu.cn/client/mini_program/open?example=review', mobileApprovalUrl: 'https://applink.feishu.cn/client/mini_program/open?example=mobile' })
     renderLoaded({ batch, items: [autoItem], exceptions: [] })
     await uploadFile()
 
     fireEvent.click(screen.getByRole('button', { name: '提交飞书费用报销' }))
-    expect(await screen.findByRole('heading', { name: '确认提交飞书费用报销' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '前往飞书提交费用报销' })).toBeInTheDocument()
     expect(screen.getByText(/飞书操作员/)).toHaveTextContent('飞书操作员（feishu-operator）')
     expect(screen.getByText((_, element) => element?.tagName === 'PRE')).toHaveTextContent('报销人：Operator')
     expect(screen.getByText('交通费 → 市内交通')).toBeInTheDocument()
-    expect(api.submitFeishuApproval).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByRole('button', { name: '确认并提交飞书' }))
-    await waitFor(() => expect(api.submitFeishuApproval).toHaveBeenCalledWith(batch.id, preview))
-    expect(await screen.findByText('已提交飞书审批：instance-1')).toBeInTheDocument()
+    expect(screen.getByText(/将在飞书原生审批页面/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '准备并前往飞书' }))
+    expect(await screen.findByRole('link', { name: '打开飞书审批' })).toHaveAttribute('href', 'https://applink.feishu.cn/client/mini_program/open?example=review')
   })
 
-  it('submits an automatic-mode Feishu reimbursement without a second confirmation', async () => {
+  it('opens the Feishu handoff confirmation even when the saved submit mode is automatic', async () => {
     const preview = { batchId: batch.id, batchUpdatedAt: batch.updated_at, connectionRevision: 3, reimbursementPerson: 'Operator', totalAmountCents: 4800, invoiceCount: 1, summary: '报销人：Operator', details: [{ category: '交通费', reimbursementType: '市内交通', amountCents: 4800, invoiceCount: 1 }], submitMode: 'automatic', accountOptionId: 'bank-option', feishuUserId: 'feishu-operator', feishuUserName: '飞书操作员', attachments: ['报销明细.xlsx', '报销附件.pdf'], connectFields: [] }
     api.previewFeishuSubmission.mockResolvedValue(preview)
-    api.submitFeishuApproval.mockResolvedValue({ instanceCode: 'instance-auto', status: 'submitted', duplicate: false, localAuditPending: false })
+    api.prepareFeishuApprovalHandoff.mockResolvedValue({ status: 'awaiting_feishu', instanceCode: '', approvalUrl: 'https://applink.feishu.cn/client/mini_program/open?example=automatic', mobileApprovalUrl: '' })
     renderLoaded({ batch, items: [autoItem], exceptions: [] })
     await uploadFile()
 
     fireEvent.click(screen.getByRole('button', { name: '提交飞书费用报销' }))
-    await waitFor(() => expect(api.submitFeishuApproval).toHaveBeenCalledWith(batch.id, preview))
-    expect(screen.queryByRole('heading', { name: '确认提交飞书费用报销' })).not.toBeInTheDocument()
-    expect(await screen.findByText('已提交飞书审批：instance-auto')).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '前往飞书提交费用报销' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '准备并前往飞书' }))
+    expect(await screen.findByRole('link', { name: '打开飞书审批' })).toBeInTheDocument()
   })
 
-  it('requires a live Feishu connect choice even in automatic mode', async () => {
+  it('leaves native connect selection to the Feishu approval page', async () => {
     const preview = { batchId: batch.id, batchUpdatedAt: batch.updated_at, connectionRevision: 4, reimbursementPerson: 'Operator', totalAmountCents: 4800, invoiceCount: 1, summary: '报销人：Operator', details: [{ category: '交通费', reimbursementType: '市内交通', amountCents: 4800, invoiceCount: 1 }], submitMode: 'automatic', accountOptionId: 'bank-option', feishuUserId: 'feishu-operator', feishuUserName: '飞书操作员', attachments: ['报销明细.xlsx', '报销附件.pdf'], connectFields: [{ widgetId: 'outside-connect', name: '外出申请', required: true, categories: ['交通费'], options: [{ instanceCode: 'outside-instance', approvalCode: 'outside-approval', approvalName: '外出申请', title: '客户拜访', serialId: '20260719001', status: 'approved', startTime: '1784419200000', endTime: '' }] }] }
     api.previewFeishuSubmission.mockResolvedValue(preview)
-    api.submitFeishuApproval.mockResolvedValue({ instanceCode: 'instance-connect', status: 'submitted', duplicate: false, localAuditPending: false })
+    api.prepareFeishuApprovalHandoff.mockResolvedValue({ status: 'awaiting_feishu', instanceCode: '', approvalUrl: 'https://applink.feishu.cn/client/mini_program/open?example=connect', mobileApprovalUrl: '' })
     renderLoaded({ batch, items: [autoItem], exceptions: [] })
     await uploadFile()
 
     fireEvent.click(screen.getByRole('button', { name: '提交飞书费用报销' }))
-    expect(await screen.findByRole('heading', { name: '确认提交飞书费用报销' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '确认并提交飞书' })).toBeDisabled()
-    const connectField = screen.getByLabelText('外出申请')
-    expect(connectField.closest('label')).toHaveClass('field')
-    fireEvent.change(connectField, { target: { value: 'outside-instance' } })
-    fireEvent.click(screen.getByRole('button', { name: '确认并提交飞书' }))
-
-    await waitFor(() => expect(api.submitFeishuApproval).toHaveBeenCalledWith(batch.id, { ...preview, connectSelections: { 'outside-connect': 'outside-instance' } }))
+    expect(await screen.findByText('需要在飞书选择的关联审批')).toBeInTheDocument()
+    expect(screen.getByText('外出申请（交通费）')).toBeInTheDocument()
+    expect(screen.queryByLabelText('外出申请')).not.toBeInTheDocument()
   })
 
   it('shows the recognized invoice item name instead of a generic completion status', async () => {

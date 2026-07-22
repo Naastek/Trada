@@ -25,7 +25,13 @@ describe('Expenses workbench desktop layout', () => {
   })
 
   it('keeps the desktop detail column in the base workbench grid', () => {
-    expect(css).toMatch(/\.workbench-flow \{[^}]*grid-template-columns: 280px minmax\(400px, 1fr\) 380px;/)
+    expect(css).toMatch(/\.workbench-flow \{[^}]*grid-template-columns: 240px minmax\(320px, 1fr\) 320px;/)
+    expect(css).toMatch(/\.workbench-overview \{[^}]*grid-template-columns: minmax\(260px, 1fr\) minmax\(420px, auto\);/)
     expect(css).not.toContain('workbench-flow--detail-open')
+  })
+
+  it('gives task-specific pages a readable centered content measure', () => {
+    expect(css).toMatch(/\.expenses-view--feishu-inbox,[^}]*\.expenses-view--pdf-export-settings \{ max-width: 1040px; margin-inline: auto; \}/)
+    expect(css).toMatch(/\.expenses-view--feishu \{ max-width: 1120px; margin-inline: auto; \}/)
   })
 })

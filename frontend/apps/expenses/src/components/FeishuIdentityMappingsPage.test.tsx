@@ -39,6 +39,7 @@ describe('FeishuIdentityMappingsPage', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '新增匹配' }))
 
+    expect(screen.getByRole('dialog', { name: '新增用户匹配' })).toBeInTheDocument()
     expect(screen.getByText('新增用户匹配')).toBeInTheDocument()
     expect(screen.getByLabelText('飞书 user_id')).toHaveValue('')
     expect(screen.getByRole('button', { name: '保存用户匹配' })).toBeDisabled()
@@ -59,7 +60,7 @@ describe('FeishuIdentityMappingsPage', () => {
     vi.mocked(api.fetchFeishuOptions).mockResolvedValueOnce({ accountOptions: [], accountWidgetType: 'account', categoryOptions: [] })
     render(<FeishuIdentityMappingsPage />)
 
-    expect(await screen.findByText('原生账户已同步')).toBeInTheDocument()
+    expect(await screen.findByText('由飞书官方页面处理')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '编辑' }))
     expect(screen.queryByLabelText('飞书收款账户')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '保存用户匹配' })).toBeEnabled()

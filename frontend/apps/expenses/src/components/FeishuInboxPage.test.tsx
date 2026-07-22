@@ -13,7 +13,7 @@ describe('FeishuInboxPage', () => {
   beforeEach(() => {
     vi.mocked(api.fetchFeishuInbox).mockResolvedValue({ notifications: [
       { id: 's1:approved', type: 'approval_approved', batchId: 'batch-1', instanceCode: 'INSTANCE-1', title: '飞书审批已通过', message: '审批实例 INSTANCE-1 已完成并通过。', occurredAt: '2026-07-22T02:00:00.000Z' },
-      { id: 's1:submitted', type: 'submission_succeeded', batchId: 'batch-1', instanceCode: 'INSTANCE-1', title: '飞书审批上传成功', message: '审批实例 INSTANCE-1 已创建，正在等待飞书审批。', occurredAt: '2026-07-22T01:00:00.000Z' },
+      { id: 's1:submitted', type: 'submission_succeeded', batchId: 'batch-1', instanceCode: 'INSTANCE-1', title: '飞书审批已提交', message: '审批实例 INSTANCE-1 已在飞书提交，正在等待审批。', occurredAt: '2026-07-22T01:00:00.000Z' },
     ] })
   })
 
@@ -21,7 +21,7 @@ describe('FeishuInboxPage', () => {
     const { container } = render(<FeishuInboxPage />)
 
     expect(await screen.findByText('飞书审批已通过')).toBeInTheDocument()
-    expect(screen.getByText('飞书审批上传成功')).toBeInTheDocument()
+    expect(screen.getByText('飞书审批已提交')).toBeInTheDocument()
     expect(screen.getAllByText('INSTANCE-1')).toHaveLength(2)
     expect([...container.querySelectorAll('col')].map((column) => column.className)).toEqual([
       'trada-data-table__column trada-data-table__column--date',

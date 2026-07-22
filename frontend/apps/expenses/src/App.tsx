@@ -22,7 +22,17 @@ import { FeishuInboxPage } from './components/FeishuInboxPage'
 type View = 'workbench' | 'feishu-inbox' | 'rules' | 'test' | 'audit' | 'pdf-export-settings' | 'feishu' | 'feishu-identities'
 type Editor = { category: RuleCategory | null; name: string; form: string; note: string }
 const APP_SWITCH_OPTIONS = appSwitchOptionsFor('expenses')
-const NAV = [{ view: 'workbench' as const, label: '报销工作台', icon: Inbox }, { view: 'feishu-inbox' as const, label: '审批通知', icon: Bell }, { view: 'feishu' as const, label: '飞书集成', icon: Workflow }, { view: 'feishu-identities' as const, label: '飞书用户匹配', icon: UserRoundCog, adminOnly: true }, { view: 'rules' as const, label: '规则维护', icon: FileJson, adminOnly: true }, { view: 'test' as const, label: '规则测试', icon: FileSearch, adminOnly: true }, { view: 'audit' as const, label: '变更记录', icon: History, adminOnly: true }, { view: 'pdf-export-settings' as const, label: '四角导出设置', icon: Settings2, adminOnly: true }]
+const NAV_GROUPS = ['报销处理', '飞书流程', '规则与设置'] as const
+const NAV = [
+  { view: 'workbench' as const, label: '报销工作台', icon: Inbox, group: '报销处理' as const },
+  { view: 'feishu-inbox' as const, label: '审批通知', icon: Bell, group: '报销处理' as const },
+  { view: 'feishu' as const, label: '飞书集成', icon: Workflow, group: '飞书流程' as const },
+  { view: 'feishu-identities' as const, label: '飞书用户匹配', icon: UserRoundCog, group: '飞书流程' as const, adminOnly: true },
+  { view: 'rules' as const, label: '规则维护', icon: FileJson, group: '规则与设置' as const, adminOnly: true },
+  { view: 'test' as const, label: '规则测试', icon: FileSearch, group: '规则与设置' as const, adminOnly: true },
+  { view: 'audit' as const, label: '变更记录', icon: History, group: '规则与设置' as const, adminOnly: true },
+  { view: 'pdf-export-settings' as const, label: '四角导出设置', icon: Settings2, group: '规则与设置' as const, adminOnly: true },
+]
 const FORM_OPTIONS = ['费用报销', '费用报销单', '付款申请', '自定义'].map((value) => ({ value, label: value }))
 const ACTIVE_BATCH_STORAGE_KEY = 'expenses:active-batch-id'
 const emptyEditor = (): Editor => ({ category: null, name: '', form: '费用报销', note: '' })
@@ -257,9 +267,9 @@ export default function App() {
   if (!state) return <main className="loading-screen"><ErrorState message={error || 'Expenses 加载失败'} action={<Button onClick={() => void loadBootstrap()}>重试</Button>} /></main>
   return <AppShell
     collapsed={sidebarCollapsed} onToggleCollapsed={() => setSidebarCollapsed((value) => !value)} brand={{ title: 'Expenses', subtitle: '费用报销' }} appSwitchOptions={APP_SWITCH_OPTIONS}
-    nav={<nav aria-label="Expenses 主导航" className="nav-list">{visibleNav.map(({ view: target, label, icon: Icon }) => <button aria-current={view === target ? 'page' : undefined} className={view === target ? 'nav-item nav-item--active' : 'nav-item'} key={target} type="button" onClick={() => void navigateTo(target)}><Icon aria-hidden="true" size={16} /><span className="nav-item__label">{label}</span></button>)}</nav>}
+    nav={<nav aria-label="Expenses 主导航" className="nav-list">{NAV_GROUPS.map((group) => { const items = visibleNav.filter((item) => item.group === group); return items.length ? <div className="nav-group" key={group}><span className="nav-group__label">{group}</span>{items.map(({ view: target, label, icon: Icon }) => <button aria-current={view === target ? 'page' : undefined} className={view === target ? 'nav-item nav-item--active' : 'nav-item'} key={target} type="button" onClick={() => void navigateTo(target)}><Icon aria-hidden="true" size={16} /><span className="nav-item__label">{label}</span></button>)}</div> : null })}</nav>}
     footer={<><div><strong>{currentUserName}</strong><span>{isPlatformAdmin ? '管理员' : '普通用户'}</span></div><IconButton disabled={loggingOut} icon={<LogOut size={15} />} label="退出到登录页" light={false} onClick={() => void logout()} /></>}
-    mobile={{ menuOpen: mobileMenuOpen, onToggleMenu: () => setMobileMenuOpen((value) => !value), subtitle: viewTitle(view), menu: <>{visibleNav.map(({ view: target, label, icon: Icon }) => <button aria-current={view === target ? 'page' : undefined} className={view === target ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'} key={target} type="button" onClick={() => void navigateTo(target, true)}><Icon aria-hidden="true" size={16} /><span>{label}</span></button>)}{APP_SWITCH_OPTIONS.map((option) => <a aria-current={option.current ? 'page' : undefined} aria-label={`${option.label} ${option.description}`} className="mobile-menu__item" href={option.href} key={option.key} onClick={option.current ? (event) => event.preventDefault() : undefined}><span>{option.label}</span><strong>{option.description}</strong></a>)}<MobileMenuLogoutAction disabled={loggingOut} onLogout={() => void logout()} /></> }}
+    mobile={{ menuOpen: mobileMenuOpen, onToggleMenu: () => setMobileMenuOpen((value) => !value), subtitle: viewTitle(view), menu: <>{NAV_GROUPS.map((group) => { const items = visibleNav.filter((item) => item.group === group); return items.length ? <div className="mobile-menu__group" key={group}><span className="mobile-menu__group-label">{group}</span>{items.map(({ view: target, label, icon: Icon }) => <button aria-current={view === target ? 'page' : undefined} className={view === target ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'} key={target} type="button" onClick={() => void navigateTo(target, true)}><Icon aria-hidden="true" size={16} /><span>{label}</span></button>)}</div> : null })}{APP_SWITCH_OPTIONS.map((option) => <a aria-current={option.current ? 'page' : undefined} aria-label={`${option.label} ${option.description}`} className="mobile-menu__item" href={option.href} key={option.key} onClick={option.current ? (event) => event.preventDefault() : undefined}><span>{option.label}</span><strong>{option.description}</strong></a>)}<MobileMenuLogoutAction disabled={loggingOut} onLogout={() => void logout()} /></> }}
     overlay={<>
       {logoutError && !sessionExpired ? (
         <ErrorState className="logout-error-banner" message={logoutError} action={<Button onClick={() => void logout()}>重试退出</Button>} />
@@ -270,6 +280,7 @@ export default function App() {
   >
     <Page title={viewTitle(view)} action={view === 'rules' && isPlatformAdmin ? <div className="rule-toolbar">{testFile ? <Button icon={<FileSearch size={15} />} onClick={() => navigateTo('test')}>返回规则测试</Button> : null}<Button icon={<FileJson size={15} />} onClick={() => afterRuleDraftDiscard(() => void openRuleTransfer())}>备份/导入</Button><Button icon={<Plus size={15} />} variant="primary" onClick={() => afterRuleDraftDiscard(() => openEditor())}>新建分类文件夹</Button></div> : undefined}>
       {error ? <ErrorState message={error} action={<Button onClick={() => setError('')}>关闭</Button>} /> : null}
+      <div className={`expenses-view expenses-view--${view}`}>
       {view === 'workbench' ? <Workbench activeBatchId={activeBatchId} categories={categories.map((category) => category.name)} currentUserName={currentUserName} onActiveBatchChange={selectActiveBatch} onDirtyChange={updateWorkbenchDraftDirty} onRefresh={loadState} /> : null}
       {view === 'feishu-inbox' ? <FeishuInboxPage /> : null}
       {view === 'rules' && isPlatformAdmin ? <RuleWorkspace categories={categories} discardRequest={ruleDiscardRequest} focusRequest={ruleFocus} itemTypes={state.item_types} onDeleteCategory={(category) => void afterRuleDraftDiscard(() => void removeCategory(category))} onDirtyChange={updateRuleDraftDirty} onEditCategory={(category) => void afterRuleDraftDiscard(() => openEditor(category))} onRefresh={loadState} /> : null}
@@ -278,6 +289,7 @@ export default function App() {
       {view === 'pdf-export-settings' && isPlatformAdmin ? <PdfExportSettingsPage onDirtyChange={updatePdfSettingsDraftDirty} /> : null}
       {view === 'feishu' ? <FeishuIntegrationPage categories={categories.map((category) => category.name)} isPlatformAdmin={isPlatformAdmin} /> : null}
       {view === 'feishu-identities' && isPlatformAdmin ? <FeishuIdentityMappingsPage /> : null}
+      </div>
     </Page>
     <Modal className="rule-transfer-modal" open={ruleTransferOpen} title="规则备份与导入" onClose={() => { setRuleTransferOpen(false); setImportFile(null) }}>
       <div className="rule-transfer-sections">

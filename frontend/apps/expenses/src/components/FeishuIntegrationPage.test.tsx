@@ -13,7 +13,7 @@ const fields = { reason: 'reason', details: 'details', detailType: 'type', detai
 describe('FeishuIntegrationPage', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    api.fetchFeishuStatus.mockResolvedValue({ connection: { id: 'primary', name: '费用报销', appId: 'cli_test', hasAppSecret: true, hasVerificationToken: true, approvalCode: 'approval-code', oauthRedirectUrl: 'https://example.com/callback', enabled: true, submitMode: 'review', fields, categoryOptions: { 差旅费: 'travel-option' } }, identity: { connectionId: 'primary', authUserId: 'u1', feishuUserId: 'f1', feishuUserName: '张三', accountOptionId: 'bank-option', updatedAt: 'now' }, eventSync: { pending: 2, failed: 1 } })
+    api.fetchFeishuStatus.mockResolvedValue({ connection: { id: 'primary', name: '费用报销', appId: 'cli_test', hasAppSecret: true, hasVerificationToken: true, approvalCode: 'approval-code', approvalDefinitionId: '7418928911667068932', oauthRedirectUrl: 'https://example.com/callback', enabled: true, submitMode: 'review', fields, categoryOptions: { 差旅费: 'travel-option' } }, identity: { connectionId: 'primary', authUserId: 'u1', feishuUserId: 'f1', feishuUserName: '张三', accountOptionId: 'bank-option', updatedAt: 'now' }, eventSync: { pending: 2, failed: 1 } })
     api.fetchFeishuOptions.mockResolvedValue({ accountOptions: [{ value: 'bank-option', label: '工资卡' }], accountWidgetType: 'radioV2', categoryOptions: [{ value: 'travel-option', label: '差旅费' }] })
     api.saveFeishuConnection.mockResolvedValue({ connection: {} })
     api.saveFeishuConnectionDraft.mockImplementation(async (draft) => ({ draft: { ...draft, appSecretConfigured: Boolean(draft.appSecret), verificationTokenConfigured: Boolean(draft.verificationToken), updatedAt: '2026-07-20T08:00:00.000Z' } }))
@@ -29,6 +29,9 @@ describe('FeishuIntegrationPage', () => {
     expect(screen.getByLabelText('App Secret（已加密保存）')).toBeDisabled()
     expect(screen.getByLabelText('Verification Token（已加密保存）')).toHaveValue('••••••••••••')
     expect(screen.getByText('事件同步队列：等待/重试 2 条，停止重试 1 条。')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '连接与安全凭据' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '审批控件映射' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '报销类型映射' })).toBeInTheDocument()
     expect(screen.queryByDisplayValue('stored-secret')).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '重新填写 App Secret' }))
     expect(screen.getByLabelText('新 App Secret')).toHaveValue('')
@@ -51,17 +54,18 @@ describe('FeishuIntegrationPage', () => {
     await waitFor(() => expect(api.readFeishuDefinition).toHaveBeenCalledTimes(1))
     expect(screen.getByLabelText('报销事由控件 ID')).toHaveValue('reason')
     expect(screen.getByLabelText('费用明细控件 ID')).toHaveValue('details')
+    expect(screen.getByLabelText('审批定义 ID（飞书发起页）')).toHaveValue('7418928911667068932')
     expect(screen.getByLabelText('差旅费')).toHaveValue('travel-option')
     expect(await screen.findByText(/已读取审批定义“费用报销”/)).toBeInTheDocument()
   })
 
-  it('explains that a native account widget will sync from a test approval', async () => {
+  it('explains that a native account widget remains in the official Feishu page', async () => {
     api.readFeishuDefinition.mockResolvedValueOnce({ ok: true, approvalCode: 'approval-code', definitionName: '费用报销', fields, categoryOptions: { 差旅费: 'travel-option' }, categoryChoices: [{ value: 'travel-option', label: '差旅费' }], accountChoices: [], accountWidgetType: 'account' })
     render(<FeishuIntegrationPage categories={['差旅费']} isPlatformAdmin />)
     await screen.findByText('已绑定：张三')
     fireEvent.click(screen.getByRole('button', { name: '读取审批定义' }))
 
-    expect(await screen.findByText(/提交一笔测试审批即可自动同步/)).toBeInTheDocument()
+    expect(await screen.findByText(/原生收款账户将在飞书官方审批页面/)).toBeInTheDocument()
   })
 
   it('subscribes the saved approval to Feishu events', async () => {
@@ -92,7 +96,7 @@ describe('FeishuIntegrationPage', () => {
     expect(screen.queryByRole('button', { name: '保存收款账户' })).not.toBeInTheDocument()
   })
 
-  it('shows native-account sync state for an administrator-managed identity', async () => {
+  it('explains native-account handling for an administrator-managed identity', async () => {
     api.fetchFeishuStatus.mockResolvedValueOnce({
       connection: { id: 'primary', name: '费用报销', enabled: true, submitMode: 'review' },
       identity: { connectionId: 'primary', authUserId: 'u1', feishuUserId: 'f-admin', feishuUserName: '管理员指定用户', accountOptionId: '', nativeAccountConfigured: true, adminManaged: true, updatedAt: 'now' },
@@ -100,7 +104,7 @@ describe('FeishuIntegrationPage', () => {
     api.fetchFeishuOptions.mockResolvedValueOnce({ accountOptions: [], accountWidgetType: 'account', categoryOptions: [] })
     render(<FeishuIntegrationPage categories={['差旅费']} isPlatformAdmin={false} />)
 
-    expect(await screen.findByText('原生收款账户已从飞书测试审批自动同步。')).toBeInTheDocument()
+    expect(await screen.findByText(/原生收款账户不在 Expenses 中选择/)).toBeInTheDocument()
   })
 
   it('loads a disabled connection so an administrator can enable it again', async () => {
