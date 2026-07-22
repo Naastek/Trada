@@ -59,7 +59,7 @@ describe('Workbench', () => {
   })
 
   it('previews and confirms a review-mode Feishu reimbursement submission', async () => {
-    const preview = { batchId: batch.id, batchUpdatedAt: batch.updated_at, connectionRevision: 2, reimbursementPerson: 'Operator', totalAmountCents: 4800, invoiceCount: 1, summary: '报销人：Operator\n报销总金额：¥48.00', details: [{ category: '交通费', reimbursementType: '市内交通', amountCents: 4800, invoiceCount: 1 }], submitMode: 'review', accountOptionId: 'bank-option', feishuUserId: 'feishu-operator', feishuUserName: '飞书操作员', attachments: ['报销明细.xlsx', '报销附件.pdf'] }
+    const preview = { batchId: batch.id, batchUpdatedAt: batch.updated_at, connectionRevision: 2, reimbursementPerson: 'Operator', totalAmountCents: 4800, invoiceCount: 1, summary: '报销人：Operator\n报销总金额：¥48.00', details: [{ category: '交通费', reimbursementType: '市内交通', amountCents: 4800, invoiceCount: 1 }], submitMode: 'review', accountOptionId: 'bank-option', feishuUserId: 'feishu-operator', feishuUserName: '飞书操作员', attachments: ['报销明细.xlsx', '报销附件.pdf'], connectFields: [] }
     api.previewFeishuSubmission.mockResolvedValue(preview)
     api.submitFeishuApproval.mockResolvedValue({ instanceCode: 'instance-1', status: 'submitted', duplicate: false, localAuditPending: false })
     renderLoaded({ batch, items: [autoItem], exceptions: [] })
@@ -77,7 +77,7 @@ describe('Workbench', () => {
   })
 
   it('submits an automatic-mode Feishu reimbursement without a second confirmation', async () => {
-    const preview = { batchId: batch.id, batchUpdatedAt: batch.updated_at, connectionRevision: 3, reimbursementPerson: 'Operator', totalAmountCents: 4800, invoiceCount: 1, summary: '报销人：Operator', details: [{ category: '交通费', reimbursementType: '市内交通', amountCents: 4800, invoiceCount: 1 }], submitMode: 'automatic', accountOptionId: 'bank-option', feishuUserId: 'feishu-operator', feishuUserName: '飞书操作员', attachments: ['报销明细.xlsx', '报销附件.pdf'] }
+    const preview = { batchId: batch.id, batchUpdatedAt: batch.updated_at, connectionRevision: 3, reimbursementPerson: 'Operator', totalAmountCents: 4800, invoiceCount: 1, summary: '报销人：Operator', details: [{ category: '交通费', reimbursementType: '市内交通', amountCents: 4800, invoiceCount: 1 }], submitMode: 'automatic', accountOptionId: 'bank-option', feishuUserId: 'feishu-operator', feishuUserName: '飞书操作员', attachments: ['报销明细.xlsx', '报销附件.pdf'], connectFields: [] }
     api.previewFeishuSubmission.mockResolvedValue(preview)
     api.submitFeishuApproval.mockResolvedValue({ instanceCode: 'instance-auto', status: 'submitted', duplicate: false, localAuditPending: false })
     renderLoaded({ batch, items: [autoItem], exceptions: [] })
@@ -87,6 +87,22 @@ describe('Workbench', () => {
     await waitFor(() => expect(api.submitFeishuApproval).toHaveBeenCalledWith(batch.id, preview))
     expect(screen.queryByRole('heading', { name: '确认提交飞书费用报销' })).not.toBeInTheDocument()
     expect(await screen.findByText('已提交飞书审批：instance-auto')).toBeInTheDocument()
+  })
+
+  it('requires a live Feishu connect choice even in automatic mode', async () => {
+    const preview = { batchId: batch.id, batchUpdatedAt: batch.updated_at, connectionRevision: 4, reimbursementPerson: 'Operator', totalAmountCents: 4800, invoiceCount: 1, summary: '报销人：Operator', details: [{ category: '交通费', reimbursementType: '市内交通', amountCents: 4800, invoiceCount: 1 }], submitMode: 'automatic', accountOptionId: 'bank-option', feishuUserId: 'feishu-operator', feishuUserName: '飞书操作员', attachments: ['报销明细.xlsx', '报销附件.pdf'], connectFields: [{ widgetId: 'outside-connect', name: '外出申请', required: true, categories: ['交通费'], options: [{ instanceCode: 'outside-instance', approvalCode: 'outside-approval', approvalName: '外出申请', title: '客户拜访', serialId: '20260719001', status: 'approved', startTime: '1784419200000', endTime: '' }] }] }
+    api.previewFeishuSubmission.mockResolvedValue(preview)
+    api.submitFeishuApproval.mockResolvedValue({ instanceCode: 'instance-connect', status: 'submitted', duplicate: false, localAuditPending: false })
+    renderLoaded({ batch, items: [autoItem], exceptions: [] })
+    await uploadFile()
+
+    fireEvent.click(screen.getByRole('button', { name: '提交飞书费用报销' }))
+    expect(await screen.findByRole('heading', { name: '确认提交飞书费用报销' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '确认并提交飞书' })).toBeDisabled()
+    fireEvent.change(screen.getByLabelText('外出申请'), { target: { value: 'outside-instance' } })
+    fireEvent.click(screen.getByRole('button', { name: '确认并提交飞书' }))
+
+    await waitFor(() => expect(api.submitFeishuApproval).toHaveBeenCalledWith(batch.id, { ...preview, connectSelections: { 'outside-connect': 'outside-instance' } }))
   })
 
   it('shows the recognized invoice item name instead of a generic completion status', async () => {

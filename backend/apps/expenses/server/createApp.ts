@@ -493,6 +493,13 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       response.json({ identityLinks: options.feishuIntegration.listIdentityLinks(actor) })
     } catch (error) { next(error) }
   })
+  app.get('/api/feishu/inbox', (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      if (!options.feishuIntegration) throw new HttpError(503, '飞书集成尚未启用')
+      response.json({ notifications: options.feishuIntegration.listInbox(actor) })
+    } catch (error) { next(error) }
+  })
   app.put('/api/feishu/identity-links/:authUserId', async (request, response, next) => {
     try {
       const actor = requireActor(request as AuthenticatedRequest)
@@ -521,12 +528,20 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       const actor = requireActor(request as AuthenticatedRequest)
       if (!options.feishuIntegration) throw new HttpError(503, '飞书集成尚未启用')
       const payload = isPlainObject(request.body) ? request.body : {}
+      const rawConnectSelections = isPlainObject(payload.connectSelections) ? payload.connectSelections : {}
+      const connectEntries = Object.entries(rawConnectSelections)
+      if (connectEntries.length > 50) throw new HttpError(400, '关联审批选择项过多')
+      const connectSelections = Object.fromEntries(connectEntries.flatMap(([widgetId, instanceCode]) => {
+        if (widgetId.length > 500 || typeof instanceCode !== 'string' || instanceCode.length > 500) return []
+        return [[widgetId, instanceCode]]
+      }))
       response.json(await options.feishuIntegration.submit(stringParam(request, 'id'), actor, {
         batchUpdatedAt: typeof payload.batchUpdatedAt === 'string' ? payload.batchUpdatedAt : '',
         connectionRevision: typeof payload.connectionRevision === 'number' ? payload.connectionRevision : Number.NaN,
         feishuUserId: typeof payload.feishuUserId === 'string' ? payload.feishuUserId : '',
         accountOptionId: typeof payload.accountOptionId === 'string' ? payload.accountOptionId : '',
         accountBindingKey: typeof payload.accountBindingKey === 'string' ? payload.accountBindingKey : '',
+        connectSelections,
       }))
     } catch (error) { next(error) }
   })

@@ -236,6 +236,7 @@ const designPreview: FeishuPreview = {
   feishuUserId: designIdentity.feishuUserId,
   feishuUserName: designIdentity.feishuUserName,
   attachments: designItems.map((item) => item.original_filename),
+  connectFields: [],
 }
 
 function jsonResponse(body: unknown, status = 200) {
@@ -357,6 +358,7 @@ export function createExpensesDesignModeFetch(): typeof fetch {
     if (pathname === `/api/batches/${batchId}/export.pdf`) return respondForMethod(method, ['GET'], () => blobResponse('%PDF-1.4\n% Expenses Design Mode\n', 'application/pdf', 'expenses-design-export.pdf'))
 
     if (pathname === '/api/feishu/status') return respondForMethod(method, ['GET'], () => jsonResponse({ connection: designConnection, connectionDraft: designDraft, identity: designIdentity }))
+    if (pathname === '/api/feishu/inbox') return respondForMethod(method, ['GET'], () => jsonResponse({ notifications: [{ id: 'design-submission:approved', type: 'approval_approved', batchId: designBatch.id, instanceCode: 'DESIGN-EXPENSES-APPROVAL', title: '飞书审批已通过', message: '审批实例 DESIGN-EXPENSES-APPROVAL 已完成并通过。', occurredAt: '2026-07-18T03:10:00.000Z' }, { id: 'design-submission:submitted', type: 'submission_succeeded', batchId: designBatch.id, instanceCode: 'DESIGN-EXPENSES-APPROVAL', title: '飞书审批上传成功', message: '审批实例 DESIGN-EXPENSES-APPROVAL 已创建，正在等待飞书审批。', occurredAt: '2026-07-18T03:00:00.000Z' }] }))
     if (pathname === '/api/feishu/options') return respondForMethod(method, ['GET'], () => jsonResponse({ accountOptions: [], accountWidgetType: 'account', categoryOptions: [{ value: 'traffic', label: '交通费' }, { value: 'travel', label: '差旅费' }, { value: 'entertainment', label: '招待费' }] }))
     if (pathname === '/api/feishu/connection') return respondForMethod(method, ['PUT'], () => jsonResponse({ connection: designConnection }))
     if (pathname === '/api/feishu/connection-draft') return respondForMethod(method, ['PUT'], () => jsonResponse({ draft: designDraft }))

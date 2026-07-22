@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { CheckCircle2, Download, FileCheck2, FileJson, FileSearch, FileUp, FolderCheck, History, Inbox, LogOut, Plus, ScanText, Save, Settings2, TriangleAlert, UserRoundCog, Workflow } from 'lucide-react'
+import { Bell, CheckCircle2, Download, FileCheck2, FileJson, FileSearch, FileUp, FolderCheck, History, Inbox, LogOut, Plus, ScanText, Save, Settings2, TriangleAlert, UserRoundCog, Workflow } from 'lucide-react'
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
 import { readAllowedSearchParam, replaceSearchParams } from '@trada/shared/navigationState'
 import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
@@ -17,11 +17,12 @@ import { RuleWorkspace, type RuleFocusRequest } from './components/RuleWorkspace
 import { Workbench } from './components/Workbench'
 import { FeishuIntegrationPage } from './components/FeishuIntegrationPage'
 import { FeishuIdentityMappingsPage } from './components/FeishuIdentityMappingsPage'
+import { FeishuInboxPage } from './components/FeishuInboxPage'
 
-type View = 'workbench' | 'rules' | 'test' | 'audit' | 'pdf-export-settings' | 'feishu' | 'feishu-identities'
+type View = 'workbench' | 'feishu-inbox' | 'rules' | 'test' | 'audit' | 'pdf-export-settings' | 'feishu' | 'feishu-identities'
 type Editor = { category: RuleCategory | null; name: string; form: string; note: string }
 const APP_SWITCH_OPTIONS = appSwitchOptionsFor('expenses')
-const NAV = [{ view: 'workbench' as const, label: '报销工作台', icon: Inbox }, { view: 'feishu' as const, label: '飞书集成', icon: Workflow }, { view: 'feishu-identities' as const, label: '飞书用户匹配', icon: UserRoundCog, adminOnly: true }, { view: 'rules' as const, label: '规则维护', icon: FileJson, adminOnly: true }, { view: 'test' as const, label: '规则测试', icon: FileSearch, adminOnly: true }, { view: 'audit' as const, label: '变更记录', icon: History, adminOnly: true }, { view: 'pdf-export-settings' as const, label: '四角导出设置', icon: Settings2, adminOnly: true }]
+const NAV = [{ view: 'workbench' as const, label: '报销工作台', icon: Inbox }, { view: 'feishu-inbox' as const, label: '审批通知', icon: Bell }, { view: 'feishu' as const, label: '飞书集成', icon: Workflow }, { view: 'feishu-identities' as const, label: '飞书用户匹配', icon: UserRoundCog, adminOnly: true }, { view: 'rules' as const, label: '规则维护', icon: FileJson, adminOnly: true }, { view: 'test' as const, label: '规则测试', icon: FileSearch, adminOnly: true }, { view: 'audit' as const, label: '变更记录', icon: History, adminOnly: true }, { view: 'pdf-export-settings' as const, label: '四角导出设置', icon: Settings2, adminOnly: true }]
 const FORM_OPTIONS = ['费用报销', '费用报销单', '付款申请', '自定义'].map((value) => ({ value, label: value }))
 const ACTIVE_BATCH_STORAGE_KEY = 'expenses:active-batch-id'
 const emptyEditor = (): Editor => ({ category: null, name: '', form: '费用报销', note: '' })
@@ -270,6 +271,7 @@ export default function App() {
     <Page title={viewTitle(view)} action={view === 'rules' && isPlatformAdmin ? <div className="rule-toolbar">{testFile ? <Button icon={<FileSearch size={15} />} onClick={() => navigateTo('test')}>返回规则测试</Button> : null}<Button icon={<FileJson size={15} />} onClick={() => afterRuleDraftDiscard(() => void openRuleTransfer())}>备份/导入</Button><Button icon={<Plus size={15} />} variant="primary" onClick={() => afterRuleDraftDiscard(() => openEditor())}>新建分类文件夹</Button></div> : undefined}>
       {error ? <ErrorState message={error} action={<Button onClick={() => setError('')}>关闭</Button>} /> : null}
       {view === 'workbench' ? <Workbench activeBatchId={activeBatchId} categories={categories.map((category) => category.name)} currentUserName={currentUserName} onActiveBatchChange={selectActiveBatch} onDirtyChange={updateWorkbenchDraftDirty} onRefresh={loadState} /> : null}
+      {view === 'feishu-inbox' ? <FeishuInboxPage /> : null}
       {view === 'rules' && isPlatformAdmin ? <RuleWorkspace categories={categories} discardRequest={ruleDiscardRequest} focusRequest={ruleFocus} itemTypes={state.item_types} onDeleteCategory={(category) => void afterRuleDraftDiscard(() => void removeCategory(category))} onDirtyChange={updateRuleDraftDirty} onEditCategory={(category) => void afterRuleDraftDiscard(() => openEditor(category))} onRefresh={loadState} /> : null}
       {view === 'test' && isPlatformAdmin ? <RuleTestWorkspace error={testError} file={testFile} response={testResponse} state={state} testing={testingRules} onEditRule={openRuleCategory} onFileSelect={(file) => { setTestFile(file); setTestResponse(null); setTestError('') }} onRun={() => void runTest()} /> : null}
       {view === 'audit' && isPlatformAdmin ? <Panel title="变更记录" hint="最多显示最近 200 条">{auditLoading ? <LoadingState message="正在加载变更记录" /> : auditError ? <ErrorState message={auditError} action={<Button onClick={() => void loadAudit()}>重试</Button>} /> : <AuditLog entries={audit} onOpenCategory={openRuleCategory} />}</Panel> : null}

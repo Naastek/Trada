@@ -61,6 +61,7 @@ describe('Expenses API', () => {
       verifyEvent: vi.fn((body: unknown) => body as Record<string, unknown>),
       queueEvent: vi.fn(),
       processQueuedEvent: vi.fn(),
+      listInbox: vi.fn(() => [{ id: 'submission-1:submitted', type: 'submission_succeeded' }]),
     }
     const eventApp = createApp(repository, { storageDir: join(directory, 'uploads'), feishuIntegration: integration as never, authOverride: { authUserId: 'unused', username: 'unused', displayName: 'Unused', isPlatformAdmin: false } })
 
@@ -72,6 +73,9 @@ describe('Expenses API', () => {
     await request(eventApp).post('/api/integrations/feishu/events').send({ token: 'valid', event: { instance_code: 'instance-1' } }).expect(200, { code: 0 })
     expect(integration.queueEvent).toHaveBeenCalledTimes(1)
     await vi.waitFor(() => expect(integration.processQueuedEvent).toHaveBeenCalledWith(queued))
+
+    await request(eventApp).get('/api/feishu/inbox').expect(200, { notifications: [{ id: 'submission-1:submitted', type: 'submission_succeeded' }] })
+    expect(integration.listInbox).toHaveBeenCalledWith(expect.objectContaining({ authUserId: 'unused' }))
   })
 
   it('validates an administrator-selected Feishu mapping target against PassAuth access', async () => {
