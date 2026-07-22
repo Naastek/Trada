@@ -43,6 +43,7 @@ describe('Workbench', () => {
     api.fetchBatches.mockResolvedValue({ batches: [] })
     vi.stubGlobal('URL', { createObjectURL: vi.fn(() => 'blob:workbench'), revokeObjectURL: vi.fn() })
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    vi.spyOn(window, 'open').mockReturnValue(null)
   })
   afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
@@ -71,8 +72,29 @@ describe('Workbench', () => {
     expect(screen.getByText((_, element) => element?.tagName === 'PRE')).toHaveTextContent('报销人：Operator')
     expect(screen.getByText('交通费 → 市内交通')).toBeInTheDocument()
     expect(screen.getByText(/将在飞书原生审批页面/)).toBeInTheDocument()
+    const handoffWindow = { close: vi.fn(), location: { replace: vi.fn() }, opener: window }
+    const openWindow = vi.spyOn(window, 'open').mockReturnValue(handoffWindow as unknown as Window)
     fireEvent.click(screen.getByRole('button', { name: '准备并前往飞书' }))
-    expect(await screen.findByRole('link', { name: '打开飞书审批' })).toHaveAttribute('href', 'https://applink.feishu.cn/client/mini_program/open?example=review')
+    await waitFor(() => expect(handoffWindow.location.replace).toHaveBeenCalledWith('https://applink.feishu.cn/client/mini_program/open?example=review'))
+    expect(openWindow).toHaveBeenCalledWith('', '_blank')
+    expect(handoffWindow.opener).toBeNull()
+  })
+
+  it('shows Feishu handoff failures inside the open confirmation modal', async () => {
+    const preview = { batchId: batch.id, batchUpdatedAt: batch.updated_at, connectionRevision: 2, reimbursementPerson: 'Operator', totalAmountCents: 4800, invoiceCount: 1, summary: '报销人：Operator', details: [{ category: '交通费', reimbursementType: '市内交通', amountCents: 4800, invoiceCount: 1 }], submitMode: 'review', accountOptionId: 'bank-option', feishuUserId: 'feishu-operator', feishuUserName: '飞书操作员', attachments: ['报销明细.xlsx', '报销附件.pdf'], connectFields: [] }
+    api.previewFeishuSubmission.mockResolvedValue(preview)
+    api.prepareFeishuApprovalHandoff.mockRejectedValue(new Error('审批定义 ID 未配置'))
+    const handoffWindow = { close: vi.fn(), location: { replace: vi.fn() }, opener: window }
+    vi.spyOn(window, 'open').mockReturnValue(handoffWindow as unknown as Window)
+    renderLoaded({ batch, items: [autoItem], exceptions: [] })
+    await uploadFile()
+
+    fireEvent.click(screen.getByRole('button', { name: '提交飞书费用报销' }))
+    const dialog = await screen.findByRole('dialog', { name: '前往飞书提交费用报销' })
+    fireEvent.click(within(dialog).getByRole('button', { name: '准备并前往飞书' }))
+
+    expect(await within(dialog).findByText('审批定义 ID 未配置')).toBeInTheDocument()
+    expect(handoffWindow.close).toHaveBeenCalledTimes(1)
   })
 
   it('opens the Feishu handoff confirmation even when the saved submit mode is automatic', async () => {

@@ -197,6 +197,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
   const [copying, setCopying] = useState(false)
   const [feishuPreview, setFeishuPreview] = useState<FeishuPreview | null>(null)
   const [feishuHandoffUrl, setFeishuHandoffUrl] = useState('')
+  const [feishuHandoffError, setFeishuHandoffError] = useState('')
   const [feishuSubmitting, setFeishuSubmitting] = useState(false)
   const [batchAuthoritative, setBatchAuthoritative] = useState(false)
   const [authoritativeFetchFailed, setAuthoritativeFetchFailed] = useState(false)
@@ -697,18 +698,30 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
     try {
       const preview = await previewFeishuSubmission(data.batch.id)
       setFeishuHandoffUrl('')
+      setFeishuHandoffError('')
       setFeishuPreview(preview)
     } catch (cause) { setError(errorMessage(cause, '提交飞书审批失败')) }
     finally { setFeishuSubmitting(false) }
   }
   async function prepareFeishuHandoff() {
     if (!data || !feishuPreview || feishuSubmitting) return
-    setFeishuSubmitting(true); setError('')
+    const handoffWindow = window.open('', '_blank')
+    if (handoffWindow) handoffWindow.opener = null
+    setFeishuSubmitting(true); setError(''); setFeishuHandoffError('')
     try {
       const result = await prepareFeishuApprovalHandoff(data.batch.id)
       setFeishuHandoffUrl(result.approvalUrl)
-      setUploadResult(result.status === 'submitted' ? `该批次已关联飞书审批：${result.instanceCode}` : '已准备飞书审批，请打开飞书完成填写并提交。')
-    } catch (cause) { setError(errorMessage(cause, '提交飞书审批失败')) }
+      if (result.status === 'submitted') {
+        handoffWindow?.close()
+        setUploadResult(`该批次已关联飞书审批：${result.instanceCode}`)
+      } else {
+        handoffWindow?.location.replace(result.approvalUrl)
+        setUploadResult(handoffWindow ? '已打开飞书审批，请在飞书完成填写并提交。' : '浏览器未能自动打开新窗口，请点击“打开飞书审批”。')
+      }
+    } catch (cause) {
+      handoffWindow?.close()
+      setFeishuHandoffError(errorMessage(cause, '准备飞书审批失败'))
+    }
     finally { setFeishuSubmitting(false) }
   }
 
@@ -778,7 +791,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
     {categoryMenu && categoryMenuItems.length ? <CategoryContextMenu categories={categoryNames} deleting={Boolean(deletingItemId)} items={categoryMenuItems} moving={categoryMenuItems.some((item) => movingIds.has(item.id))} point={categoryMenu.point} onClose={closeCategoryMenu} onDelete={() => void removeSelectedItems(categoryMenuItems)} onSelect={reclassifySelection} /> : null}
     <Modal className="workbench-preview-modal" open={previewOpen && Boolean(selectedItem && data)} title={selectedItem ? `查看发票：${selectedItem.original_filename}` : '查看发票'} onClose={() => setPreviewOpen(false)}>{selectedItem && data ? <iframe className="workbench-preview-modal__frame" title={`放大发票预览：${selectedItem.original_filename}`} src={batchItemFileUrl(data.batch.id, selectedItem.id)} /> : null}</Modal>
     <Modal className="feishu-submit-modal" open={Boolean(feishuPreview)} title="前往飞书提交费用报销" onClose={() => { if (!feishuSubmitting) setFeishuPreview(null) }}>
-      {feishuPreview ? <div className="feishu-submit-preview"><pre>{feishuPreview.summary}</pre><p><strong>飞书审批发起人：</strong>{feishuPreview.feishuUserName || '未填写名称'}（{feishuPreview.feishuUserId}）</p><p><strong>收款账户：</strong>将在飞书原生审批页面按当前用户显示。</p><section><strong>费用明细</strong>{feishuPreview.details.map((row) => <div key={row.category}><span>{row.reimbursementType === row.category ? row.category : `${row.category} → ${row.reimbursementType}`}</span><span>{row.invoiceCount} 张</span><b>{formatAmount(row.amountCents)}</b></div>)}</section>{feishuPreview.connectFields.length ? <section className="feishu-connect-fields"><strong>需要在飞书选择的关联审批</strong>{feishuPreview.connectFields.map((field) => <p key={field.widgetId}>{field.name}{field.categories.length ? `（${field.categories.join('、')}）` : ''}</p>)}</section> : null}<p>请先从工作台导出 {feishuPreview.attachments.join('、')}，再到飞书原生审批页面填写账户、关联审批并上传附件。</p><div className="feishu-actions">{feishuHandoffUrl ? <a className="primary-button" href={feishuHandoffUrl} rel="noreferrer" target="_blank">打开飞书审批</a> : <Button disabled={feishuSubmitting} variant="primary" onClick={() => void prepareFeishuHandoff()}>{feishuSubmitting ? '正在准备…' : '准备并前往飞书'}</Button>}<Button disabled={feishuSubmitting} onClick={() => setFeishuPreview(null)}>取消</Button></div></div> : null}
+      {feishuPreview ? <div className="feishu-submit-preview"><pre>{feishuPreview.summary}</pre><p><strong>飞书审批发起人：</strong>{feishuPreview.feishuUserName || '未填写名称'}（{feishuPreview.feishuUserId}）</p><p><strong>收款账户：</strong>将在飞书原生审批页面按当前用户显示。</p><section><strong>费用明细</strong>{feishuPreview.details.map((row) => <div key={row.category}><span>{row.reimbursementType === row.category ? row.category : `${row.category} → ${row.reimbursementType}`}</span><span>{row.invoiceCount} 张</span><b>{formatAmount(row.amountCents)}</b></div>)}</section>{feishuPreview.connectFields.length ? <section className="feishu-connect-fields"><strong>需要在飞书选择的关联审批</strong>{feishuPreview.connectFields.map((field) => <p key={field.widgetId}>{field.name}{field.categories.length ? `（${field.categories.join('、')}）` : ''}</p>)}</section> : null}<p>请先从工作台导出 {feishuPreview.attachments.join('、')}，再到飞书原生审批页面填写账户、关联审批并上传附件。</p>{feishuHandoffError ? <ErrorState message={feishuHandoffError} /> : null}<div className="feishu-actions">{feishuHandoffUrl ? <a className="primary-button" href={feishuHandoffUrl} rel="noreferrer" target="_blank">打开飞书审批</a> : <Button disabled={feishuSubmitting} variant="primary" onClick={() => void prepareFeishuHandoff()}>{feishuSubmitting ? '正在准备…' : '准备并前往飞书'}</Button>}<Button disabled={feishuSubmitting} onClick={() => setFeishuPreview(null)}>取消</Button></div></div> : null}
     </Modal>
     {confirmDialog}
   </div>

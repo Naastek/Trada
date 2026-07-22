@@ -76,7 +76,7 @@ EXPENSES_FEISHU_SECRET_KEY=<至少 32 字节的随机值>
 
 ## 提交行为
 
-- 点击“准备并前往飞书”后，Expenses 记录当前批次正在等待飞书提交，再显示官方 AppLink。
+- 点击“准备并前往飞书”后，Expenses 记录当前批次正在等待飞书提交，并直接打开官方 AppLink；如果浏览器拦截新窗口，弹窗内会显示可手动点击的“打开飞书审批”链接。准备失败时，原因直接显示在当前确认弹窗内。
 - 用户在飞书原生页面完成表单、账户、`connect`、附件和最终提交；Expenses 不自动点击提交。
 - 审批事件返回后，Expenses 用 Approval Code 和飞书申请人将 `instance_code` 关联回待提交批次。
 - 当前用户可在左侧“审批通知”看到提交和通过状态，通知按 PassAuth `authUserId` 隔离。
