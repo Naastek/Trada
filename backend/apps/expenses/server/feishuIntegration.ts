@@ -210,6 +210,7 @@ interface ConnectRequirement {
   widgetId: string
   name: string
   required: boolean
+  placement: 'topLevel' | 'detailRow'
   definitionIds: string[]
   categoryOptionIds: string[]
 }
@@ -220,8 +221,16 @@ function stringValues(value: unknown): string[] {
   return result ? [result] : []
 }
 
-function connectRequirements(definition: Record<string, unknown>, detailTypeWidgetId: string) {
-  return definitionFormWidgets(definition).filter((widget) => text(widget.type) === 'connect').flatMap((widget): ConnectRequirement[] => {
+function connectRequirements(definition: Record<string, unknown>, detailsWidgetId: string, detailTypeWidgetId: string) {
+  const topLevelWidgets = definitionFormWidgets(definition)
+  const detailsWidget = topLevelWidgets.find((widget) => text(widget.id) === detailsWidgetId)
+  const detailConnectWidgets = detailsWidget ? uniqueWidgets(detailsWidget).filter((widget) => text(widget.type) === 'connect') : []
+  const nestedIds = new Set(detailConnectWidgets.map((widget) => text(widget.id)))
+  const widgets = [
+    ...topLevelWidgets.filter((widget) => text(widget.type) === 'connect' && !nestedIds.has(text(widget.id))).map((widget) => ({ widget, placement: 'topLevel' as const })),
+    ...detailConnectWidgets.map((widget) => ({ widget, placement: 'detailRow' as const })),
+  ]
+  return widgets.flatMap(({ widget, placement }): ConnectRequirement[] => {
     const widgetId = text(widget.id)
     if (!widgetId) return []
     const option = object(widget.option) ? widget.option : {}
@@ -230,7 +239,7 @@ function connectRequirements(definition: Record<string, unknown>, detailTypeWidg
       const source = object(entry.source_widget) ? entry.source_widget : {}
       return text(source.id) === detailTypeWidgetId && text(entry.compare_type) === 'is' ? stringValues(entry.standard_value) : []
     })
-    return [{ widgetId, name: widgetLabel(widget) || '关联审批', required: widget.required === true, definitionIds: [...new Set(definitionIds)], categoryOptionIds: [...new Set(categoryOptionIds)] }]
+    return [{ widgetId, name: widgetLabel(widget) || '关联审批', required: widget.required === true, placement, definitionIds: [...new Set(definitionIds)], categoryOptionIds: [...new Set(categoryOptionIds)] }]
   })
 }
 
@@ -603,7 +612,7 @@ export class ExpensesFeishuIntegration {
     if (missingCategoryOptions.length) throw new HttpError(409, `审批定义中找不到以下报销类型选项：${missingCategoryOptions.join('、')}`)
     if (accountOptionId && widgetTypes.account !== 'account' && !widgetOptionChoices(byId.get(connection.fields.account)).some((option) => option.value === accountOptionId)) throw new HttpError(409, '审批定义中找不到当前用户配置的收款账户选项')
     const categoryOptionLabels = Object.fromEntries(Object.entries(connection.categoryOptions).map(([category, optionId]) => [category, detailTypeOptions.get(optionId)!]))
-    return { widgetTypes, categoryOptionLabels, connectRequirements: connectRequirements(definition, connection.fields.detailType) }
+    return { widgetTypes, categoryOptionLabels, connectRequirements: connectRequirements(definition, connection.fields.details, connection.fields.detailType) }
   }
   async verifyConnection(actor: ExpensesActor) {
     this.requireAdmin(actor)
@@ -883,16 +892,15 @@ export class ExpensesFeishuIntegration {
     const requiredConnectFields = definition.connectRequirements.filter((requirement) => requirement.categoryOptionIds.length === 0 || requirement.categoryOptionIds.some((optionId) => usedCategoryOptionIds.has(optionId)))
     const queriedInstances = requiredConnectFields.length ? await this.api.queryApprovalInstances(connection, identity.feishuUserId) : []
     const candidates = queriedInstances.map(queryInstanceCandidate).filter((candidate) => candidate.instanceCode && candidate.userId === identity.feishuUserId)
-    const connectFields = requiredConnectFields.map((requirement) => ({
-      widgetId: requirement.widgetId,
-      name: requirement.name,
-      required: requirement.required,
-      categories: preview.details.filter((row) => requirement.categoryOptionIds.length === 0 || requirement.categoryOptionIds.includes(connection.categoryOptions[row.category])).map((row) => row.category),
-      options: candidates.filter((candidate) => requirement.definitionIds.includes(candidate.definitionId)).sort((left, right) => right.startTime.localeCompare(left.startTime)).slice(0, 100).map((candidate) => ({
+    const connectFields = requiredConnectFields.flatMap((requirement) => {
+      const categories = preview.details.filter((row) => requirement.categoryOptionIds.length === 0 || requirement.categoryOptionIds.includes(connection.categoryOptions[row.category])).map((row) => row.category)
+      const options = candidates.filter((candidate) => requirement.definitionIds.includes(candidate.definitionId)).sort((left, right) => right.startTime.localeCompare(left.startTime)).slice(0, 100).map((candidate) => ({
         instanceCode: candidate.instanceCode, approvalCode: candidate.approvalCode, approvalName: candidate.approvalName || requirement.name,
         title: candidate.title, serialId: candidate.serialId, status: candidate.status, startTime: candidate.startTime, endTime: candidate.endTime,
-      })),
-    }))
+      }))
+      if (requirement.placement === 'topLevel') return [{ widgetId: requirement.widgetId, selectionKey: requirement.widgetId, name: requirement.name, required: requirement.required, placement: requirement.placement, categories, options }]
+      return categories.map((category) => ({ widgetId: requirement.widgetId, selectionKey: `${requirement.widgetId}:${connection.categoryOptions[category]}`, name: categories.length > 1 ? `${requirement.name}（${category}）` : requirement.name, required: requirement.required, placement: requirement.placement, categories: [category], options }))
+    })
     return { ...preview, details: preview.details.map((row) => ({ ...row, reimbursementType: definition.categoryOptionLabels[row.category] })), batchId, batchUpdatedAt: detail.batch.updated_at, connectionRevision: connection.revision, submitMode: connection.submitMode, accountOptionId: identity.accountOptionId, accountBindingKey: nativeAccount?.bindingKey ?? identity.updatedAt, feishuUserId: identity.feishuUserId, feishuUserName: identity.feishuUserName, attachments: ['报销明细.xlsx', '报销附件.pdf'], widgetTypes: definition.widgetTypes, connectFields }
   }
   async submit(batchId: string, actor: ExpensesActor, expected: { batchUpdatedAt: string; connectionRevision: number; feishuUserId: string; accountOptionId: string; accountBindingKey: string; connectSelections?: Record<string, string> }) {
@@ -905,9 +913,9 @@ export class ExpensesFeishuIntegration {
     const nativeAccount = preview.widgetTypes.account === 'account' ? this.nativeAccountSnapshot(actor.authUserId) : null
     if (nativeAccount && nativeAccount.bindingKey !== preview.accountBindingKey) throw new HttpError(409, '飞书收款账户已变化，请重新预览后提交')
     const connectSelections = expected.connectSelections ?? {}
-    const selectedConnectFields: Array<{ widgetId: string; instanceCode: string }> = []
+    const selectedConnectFields: Array<{ widgetId: string; instanceCode: string; placement: 'topLevel' | 'detailRow'; categories: string[] }> = []
     for (const field of preview.connectFields) {
-      const instanceCode = text(connectSelections[field.widgetId])
+      const instanceCode = text(connectSelections[field.selectionKey])
       if (field.required && !instanceCode) throw new HttpError(400, `请选择${field.name}`)
       if (!instanceCode) continue
       const option = field.options.find((candidate) => candidate.instanceCode === instanceCode)
@@ -916,7 +924,7 @@ export class ExpensesFeishuIntegration {
       if (text(instance.user_id || instance.open_id) !== identity.feishuUserId) throw new HttpError(409, `${field.name}不属于当前飞书审批发起人`)
       if (text(instance.status).toUpperCase() !== 'APPROVED') throw new HttpError(409, `${field.name}尚未审批通过，请重新选择`)
       if (text(instance.approval_code) && text(instance.approval_code) !== option.approvalCode) throw new HttpError(409, `${field.name}所属审批流程不匹配`)
-      selectedConnectFields.push({ widgetId: field.widgetId, instanceCode })
+      selectedConnectFields.push({ widgetId: field.widgetId, instanceCode, placement: field.placement, categories: field.categories })
     }
     let submission = this.db.prepare('select * from expenses_feishu_submissions where batch_id = ? and batch_updated_at = ? and owner_auth_user_id = ?').get(batchId, preview.batchUpdatedAt, actor.authUserId) as unknown as SubmissionRow | undefined
     if (submission?.status === 'submitted') { const audited = this.completeSubmissionAudit(submission, actor); if (audited) this.releaseSubmittedBatch(batchId, actor.authUserId); return { instanceCode: submission.instance_code, status: submission.status, duplicate: true, localAuditPending: !audited } }
@@ -939,10 +947,11 @@ export class ExpensesFeishuIntegration {
           { id: f.detailContent, type: preview.widgetTypes.detailContent, value: row.reimbursementType },
           { id: f.detailDate, type: 'date', value: `${exportDate}T00:00:00+08:00` },
           { id: f.detailAmount, type: preview.widgetTypes.detailAmount, value: row.amountCents / 100 },
+          ...selectedConnectFields.filter((field) => field.placement === 'detailRow' && field.categories.includes(row.category)).map(({ widgetId, instanceCode }) => ({ id: widgetId, type: 'connect', value: [instanceCode] })),
         ]) },
         { id: f.account, type: preview.widgetTypes.account, value: nativeAccount?.value ?? identity.accountOptionId },
         { id: f.attachments, type: preview.widgetTypes.attachments, value: [xlsxCode, pdfCode] },
-        ...selectedConnectFields.map(({ widgetId, instanceCode }) => ({ id: widgetId, type: 'connect', value: [instanceCode] })),
+        ...selectedConnectFields.filter((field) => field.placement === 'topLevel').map(({ widgetId, instanceCode }) => ({ id: widgetId, type: 'connect', value: [instanceCode] })),
       ]
       const instanceCode = await this.api.createInstance(connection, { userId: identity.feishuUserId, uuid: submission.uuid, form })
       this.db.prepare("update expenses_feishu_submissions set status='submitted', instance_code=?, error_message='', updated_at=? where id=?").run(instanceCode, this.timestamp(), submission.id)
