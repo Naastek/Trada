@@ -17,6 +17,7 @@ import { attachActor, requireActor, type AuthOptions, type AuthenticatedRequest 
 import { HttpError } from './httpError.js'
 import type { ExpensesFeishuIntegration } from './feishuIntegration.js'
 import { extractImageText, extractPdfText, InvalidPdfError, PdfOcrError, type OcrPage } from './pdfTextExtractor.js'
+import { extractRailwayTicketFareCents, isRailwayElectronicTicketText } from './railwayTicket.js'
 import { builtInItemTypeSet, builtInRuleSet, classify, LEGACY_CATEGORY_MAP, MAX_CLASSIFICATION_TEXT_CHARS, REVIEW_DIR, UNREADABLE_DIR, type ClassificationResult } from './ruleEngine.js'
 import { DELETED_ITEM_TYPE_NOTE, type AmountVerificationStatus, type AuditActor, type BatchException, type BatchItem, type BatchItemForExport, type PdfExportField, type PdfExportSettings, type Repository, type UploadBatchItem } from './repository.js'
 
@@ -107,6 +108,7 @@ async function removeStoredBatchFiles(paths: string[], storageDir: string) {
 }
 function isItineraryResult(result: { matched_keywords: string[] }, filename = '', text = '') {
   const evidence = `${filename}\n${text}`.normalize('NFKC').replace(/\s+/gu, '')
+  if (isRailwayElectronicTicketText(evidence)) return false
   return result.matched_keywords.includes('行程单') || evidence.includes('行程单')
 }
 export function assertBatchUploadTotalSize(files: ReadonlyArray<{ size: number }>) {
@@ -205,6 +207,8 @@ function recognizeCrossCheckedCurrencyAmount(text: string): InvoiceAmountRecogni
 }
 export function recognizeInvoiceAmount(text: string): InvoiceAmountRecognition {
   const normalized = text.normalize('NFKC').replace(/[，,]/gu, '').replace(/\s+/gu, '')
+  const railwayFareCents = extractRailwayTicketFareCents(normalized)
+  if (railwayFareCents !== null) return { amountCents: railwayFareCents, status: 'verified' }
   const totalIndex = normalized.indexOf('价税合计')
   if (totalIndex < 0) return normalized.includes('chinatax.gov.cn/') ? recognizeCrossCheckedCurrencyAmount(normalized) : { amountCents: null, status: 'missing' }
   const totalLine = normalized.slice(totalIndex, totalIndex + 600)

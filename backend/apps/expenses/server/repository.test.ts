@@ -366,7 +366,7 @@ describe('Expenses rule repository', () => {
     })
   })
 
-  it('backfills newly recognizable amounts in draft batches without overwriting manual amounts', async () => {
+  it('backfills electronic PDF and railway-ticket OCR amounts without touching other OCR or manual amounts', async () => {
     directory = await mkdtemp(join(tmpdir(), 'expenses-repository-'))
     repository = createRepository({ sqlitePath: join(directory, 'rules.sqlite') })
     const actor = { authUserId: 'operator-1', displayName: 'Operator' }
@@ -377,17 +377,34 @@ describe('Expenses rule repository', () => {
       extractedText: '价税合计（大写）（小写） 伍佰捌拾壹圆捌角叁分 ¥581.83', extractedTextExcerpt: '价税合计',
       classificationCategory: '差旅费', classificationStatus: 'auto' as const, reimbursementPerson: actor.displayName,
     })
-    repository.addBatchItems(batch.id, actor.authUserId, [item('amount-backfill-item'), item('second-item')], actor)
+    const railwayOcrItem = {
+      id: 'railway-ocr-item', kind: 'invoice' as const, originalFilename: '12306.png', storedPath: '/tmp/12306.png', storedSizeBytes: 1,
+      mediaType: 'image/png' as const, recognitionMethod: 'ocr' as const, contentSha256: 'railway-ocr', invoiceIdentity: null,
+      extractedText: '发票号码26449123471000331072 广州北 G6102 郴州西 02车04D号 一等座 票价芳261.00 电子客票号2347173086071697756502026 买票请到12306',
+      extractedTextExcerpt: '12306 铁路客票', classificationCategory: '差旅费', classificationStatus: 'auto' as const, reimbursementPerson: actor.displayName,
+    }
+    const ordinaryOcrItem = {
+      ...railwayOcrItem,
+      id: 'ordinary-ocr-item',
+      originalFilename: '普通图片.png',
+      storedPath: '/tmp/ordinary.png',
+      contentSha256: 'ordinary-ocr',
+      extractedText: '普通图片票据 金额581.83',
+      extractedTextExcerpt: '普通图片票据',
+    }
+    repository.addBatchItems(batch.id, actor.authUserId, [item('amount-backfill-item'), item('second-item'), railwayOcrItem, ordinaryOcrItem], actor)
     const db = new DatabaseSync(join(directory, 'rules.sqlite'))
     db.prepare("update expenses_batch_items set amount_cents = 8888, amount_verification_status = 'manual' where id = ?").run('amount-backfill-item')
     db.close()
 
     const system = { authUserId: 'expenses-system', displayName: 'Expenses System' }
-    expect(repository.recalculateOpenBatchAmounts(() => ({ amountCents: 58183, status: 'uppercase_verified' }), system)).toBe(1)
+    expect(repository.recalculateOpenBatchAmounts((text) => text.includes('电子客票号') ? { amountCents: 26100, status: 'verified' } : { amountCents: 58183, status: 'uppercase_verified' }, system)).toBe(2)
     expect(repository.getBatchDetail(batch.id, actor.authUserId)?.items).toEqual(expect.arrayContaining([
       expect.objectContaining({ id: 'amount-backfill-item', amount_cents: 8888, amount_verification_status: 'manual' }),
       expect.objectContaining({ id: 'second-item', amount_cents: 58183, amount_verification_status: 'uppercase_verified' }),
+      expect.objectContaining({ id: 'railway-ocr-item', amount_cents: 26100, amount_verification_status: 'verified', information_confirmed: false }),
+      expect.objectContaining({ id: 'ordinary-ocr-item', amount_cents: null, amount_verification_status: 'missing' }),
     ]))
-    expect(repository.listAudit().find((entry) => entry.action === 'pending_amounts_recognized')).toMatchObject({ actorAuthUserId: 'expenses-system', summary: '服务启动后自动补齐 1 张电子发票金额' })
+    expect(repository.listAudit().find((entry) => entry.action === 'pending_amounts_recognized')).toMatchObject({ actorAuthUserId: 'expenses-system', summary: '服务启动后自动补齐 2 张电子发票金额' })
   })
 })

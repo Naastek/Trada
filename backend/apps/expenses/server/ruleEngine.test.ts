@@ -17,6 +17,23 @@ describe('invoice classification engine', () => {
     expect(testClassify('产品测试 样品采购')).toMatchObject({ category: '产品测试', status: '已分类' })
   })
 
+  it('recognizes a railway electronic ticket from stable OCR fields when its title is corrupted', () => {
+    const railwayOcrText = '电子发票硐荣略了宣票 发票号码26449123471000331072 广州北 G6102 郴州西 02车04D号 一等座 票价芳261.00 电子客票号2347173086071697756502026 买票请到12306'
+    expect(testClassify(railwayOcrText)).toMatchObject({
+      category: '差旅费',
+      status: '已分类',
+      matched_keywords: ['铁路电子客票'],
+    })
+    expect(testClassify('12306 客服提醒 票价 261.00')).not.toMatchObject({ category: '差旅费', status: '已分类' })
+    expect(testClassify('12306 出行提醒 G6102 票价 261.00')).not.toMatchObject({ category: '差旅费', status: '已分类' })
+    expect(testClassify('铁路行程单 电子客票号2347173086071697756502026 12306 G6102 02车04D号 一等座 票价261.00')).not.toMatchObject({ matched_keywords: ['铁路电子客票'] })
+    expect(testClassify('发票号码26449123471000331072 电子客票号2347173086071697756502026 g6102 02车04d号 票价261.00')).toMatchObject({
+      category: '差旅费',
+      status: '已分类',
+      matched_keywords: ['铁路电子客票'],
+    })
+  })
+
   it('classifies a non-context-sensitive item type to its default category', () => {
     const result = testClassify('快递服务')
     expect(result).toMatchObject({ category: '快递费', status: '已分类', confidence: '中', matched_keywords: ['快递服务'], candidates: ['快递费'], reason: '命中开票项目默认规则' })

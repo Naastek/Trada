@@ -3,6 +3,7 @@ import { DatabaseSync } from 'node:sqlite'
 
 import { HttpError } from './httpError.js'
 import { INITIAL_EXPENSES_ITEM_TYPE_OVERRIDES } from './data/initialRuleSnapshot.js'
+import { isRailwayElectronicTicketText } from './railwayTicket.js'
 import { builtInItemTypeSet, builtInRuleSet, canonicalCategoryName, classify, effectiveItemTypes, effectiveRules, legacyCategoryAliases, RESERVED_CATEGORY_NAMES, REVIEW_DIR, UNREADABLE_DIR, type CustomCategory, type CustomItemType, type RuleSet } from './ruleEngine.js'
 
 export interface AuditActor { authUserId: string; displayName: string }
@@ -1044,14 +1045,15 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
       db.exec('begin immediate')
       try {
         const items = db.prepare(`
-          select i.id, i.batch_id, i.extracted_text from expenses_batch_items i
+          select i.id, i.batch_id, i.recognition_method, i.extracted_text from expenses_batch_items i
           join expenses_batches b on b.id = i.batch_id
-          where i.kind = 'invoice' and i.recognition_method = 'pdf_text' and b.status = 'draft' and i.amount_cents is null
+          where i.kind = 'invoice' and i.recognition_method in ('pdf_text', 'ocr') and b.status = 'draft' and i.amount_cents is null
             and i.amount_verification_status in ('missing', 'mismatch') and length(i.extracted_text) > 0
-        `).all() as Array<{ id: string; batch_id: string; extracted_text: string }>
+        `).all() as Array<{ id: string; batch_id: string; recognition_method: RecognitionMethod; extracted_text: string }>
         const updateItem = db.prepare("update expenses_batch_items set amount_cents = ?, amount_verification_status = ?, updated_at = ? where id = ? and amount_cents is null and amount_verification_status in ('missing', 'mismatch')")
         const touchedBatches = new Set<string>()
         for (const item of items) {
+          if (item.recognition_method === 'ocr' && !isRailwayElectronicTicketText(item.extracted_text)) continue
           const result = recognize(item.extracted_text)
           if (!['verified', 'uppercase_verified'].includes(result.status) || result.amountCents === null) continue
           if (updateItem.run(result.amountCents, result.status, now(), item.id).changes) { recognized += 1; touchedBatches.add(item.batch_id) }

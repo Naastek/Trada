@@ -127,6 +127,8 @@ describe('Expenses API', () => {
     expect(extractInvoiceAmountCents('金额 702.00 税额 ￥39.74')).toBeNull()
     expect(extractInvoiceAmountCents('总额: 1,234.56')).toBeNull()
     expect(extractInvoiceAmountCents('没有金额字段')).toBeNull()
+    expect(recognizeInvoiceAmount('12306 客服提醒 票价 261.00')).toEqual({ amountCents: null, status: 'missing' })
+    expect(recognizeInvoiceAmount('12306 出行提醒 G6102 票价 261.00')).toEqual({ amountCents: null, status: 'missing' })
   })
 
   it('recognizes totals when electronic invoice PDFs emit both labels before their values', () => {
@@ -314,6 +316,44 @@ describe('Expenses API', () => {
     expect(hashDuplicate.body.items[0].duplicate_warning).toEqual({ duplicate_of_item_id: hashOriginal.body.items[0].id, reason: '文件内容完全相同' })
   })
 
+  it('recognizes a 12306 railway electronic ticket from stable OCR structure and its labeled fare', async () => {
+    const railwayOcrText = [
+      '电子发票（铁路电子客票）',
+      '发票号码：26449123471000331072 开票日期：2026年07月24日',
+      '广州北 G6102 郴州西',
+      '2026年07月21日 11:41开 02车04D号 一等座',
+      '票价：芳 261.00',
+      '电子客票号：2347173086071697756502026',
+      '买票请到12306 发货请到95306',
+    ].join('\n').replace('铁路电子客票', '硐荣略了宣票')
+    const railwayApp = createApp(repository, {
+      storageDir: join(directory, 'uploads'),
+      authOverride: { authUserId: 'a-1', username: 'operator', displayName: 'Operator', isPlatformAdmin: false },
+      ocrPage: async () => railwayOcrText,
+    })
+    const api = request(railwayApp)
+    const batchId = (await api.post('/api/batches').send({ title: '12306 铁路客票' }).expect(201)).body.batch.id as string
+    const ticketImage = await sharp({ create: { width: 1566, height: 1030, channels: 3, background: '#d8f5fb' } }).png().toBuffer()
+
+    const uploaded = await api.post(`/api/batches/${batchId}/items`)
+      .attach('files', ticketImage, '12306-铁路电子客票.png')
+      .expect(201)
+
+    expect(uploaded.body.excluded_itineraries).toEqual([])
+    expect(uploaded.body.exceptions).toEqual([])
+    expect(uploaded.body.items).toHaveLength(1)
+    expect(uploaded.body.items[0]).toMatchObject({
+      kind: 'invoice',
+      original_filename: '12306-铁路电子客票.png',
+      classification_category: '差旅费',
+      classification_status: 'auto',
+      amount_cents: 26_100,
+      amount_verification_status: 'verified',
+      requires_manual_review: true,
+      information_confirmed: false,
+    })
+  })
+
   it('automatically excludes itineraries from the reimbursement queue and stored batch files', async () => {
     const storageDir = join(directory, 'uploads')
     const api = request(createApp(repository, {
@@ -340,6 +380,12 @@ describe('Expenses API', () => {
       .expect(201)
 
     expect(itineraryOnly.body).toMatchObject({ items: [], exceptions: [], excluded_itineraries: ['单独行程单.pdf'] })
+
+    const railwayItinerary = await api.post(`/api/batches/${batchId}/items`)
+      .attach('files', await chinesePdf('铁路行程信息提示 行程单 电子客票号2347173086071697756502026 12306 G6102 02车04D号 一等座 票价261.00'), '12306-铁路行程单.pdf')
+      .expect(201)
+
+    expect(railwayItinerary.body).toMatchObject({ items: [], exceptions: [], excluded_itineraries: ['12306-铁路行程单.pdf'] })
 
     const unreadableItinerary = await api.post(`/api/batches/${batchId}/items`)
       .attach('files', await pdf(), '扫描件-行 程 单.pdf')
