@@ -17,11 +17,12 @@ import { attachActor, requireActor, type AuthOptions, type AuthenticatedRequest 
 import { HttpError } from './httpError.js'
 import type { ExpensesFeishuIntegration } from './feishuIntegration.js'
 import { extractImageText, extractPdfText, InvalidPdfError, PdfOcrError, type OcrPage } from './pdfTextExtractor.js'
-import { extractRailwayTicketFareCents, isRailwayElectronicTicketText } from './railwayTicket.js'
+import { PdfPreviewError, renderPdfFirstPage } from './pdfPreviewRenderer.js'
+import { extractRailwayTicketFareCents, isExplicitRailwayInvoiceFilename, isRailwayElectronicTicketText } from './railwayTicket.js'
 import { builtInItemTypeSet, builtInRuleSet, classify, LEGACY_CATEGORY_MAP, MAX_CLASSIFICATION_TEXT_CHARS, REVIEW_DIR, UNREADABLE_DIR, type ClassificationResult } from './ruleEngine.js'
 import { DELETED_ITEM_TYPE_NOTE, type AmountVerificationStatus, type AuditActor, type BatchException, type BatchItem, type BatchItemForExport, type PdfExportField, type PdfExportSettings, type Repository, type UploadBatchItem } from './repository.js'
 
-export interface CreateAppOptions extends AuthOptions { feishuIntegration?: ExpensesFeishuIntegration; validateFeishuMappingTarget?: (authUserId: string) => Promise<void>; internalPlatformToken?: string; storageDir?: string; pdfFontPath?: string; removeStoredBatchFiles?: (paths: string[], storageDir: string) => Promise<void>; readPdfFile?: (path: string) => Promise<Buffer>; ocrPage?: OcrPage; now?: () => Date }
+export interface CreateAppOptions extends AuthOptions { feishuIntegration?: ExpensesFeishuIntegration; validateFeishuMappingTarget?: (authUserId: string) => Promise<void>; internalPlatformToken?: string; storageDir?: string; pdfFontPath?: string; removeStoredBatchFiles?: (paths: string[], storageDir: string) => Promise<void>; readPdfFile?: (path: string) => Promise<Buffer>; renderPdfPreview?: (path: string) => Promise<Buffer>; ocrPage?: OcrPage; now?: () => Date }
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 1024 * 1024 } })
 /** Keep below the deployed 50m proxy limit, including multipart framing. */
 export const MAX_REQUEST_UPLOAD_BYTES = 48 * 1024 * 1024
@@ -408,6 +409,8 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   const ruleTestUpload = multer({ dest: join(storageDir, '.rule-tests'), limits: { fileSize: 15 * 1024 * 1024, files: 1 } })
   const deleteStoredBatchFiles = options.removeStoredBatchFiles ?? removeStoredBatchFiles
   const readPdfFile = options.readPdfFile ?? readFile
+  const renderPdfPreview = options.renderPdfPreview ?? renderPdfFirstPage
+  const readablePreviewCache = new Map<string, Promise<Buffer>>()
   app.use(express.json({ limit: '1mb' }))
   app.get(`${TRADA_INTERNAL_PLATFORM_PATH}/health`, (request, response) => { requireInternalToken(request, internalToken); repository.checkHealth(); response.json({ ok: true }) })
   app.post('/api/integrations/feishu/events', (request, response, next) => {
@@ -850,6 +853,30 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       response.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(item.original_filename)}`)
       response.sendFile(resolve(item.stored_path), (error) => { if (error) next(error) })
     } catch (error) { next(error) }
+  })
+  app.get('/api/batches/:id/items/:itemId/readable-preview', async (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      const detail = repository.getBatchExportDetail(stringParam(request, 'id'), actor.authUserId)
+      const item = detail?.items.find((entry) => entry.id === stringParam(request, 'itemId'))
+      if (!item) throw new HttpError(404, '未找到该发票文件')
+      if (item.media_type !== 'application/pdf' || !isExplicitRailwayInvoiceFilename(item.original_filename)) {
+        throw new HttpError(400, '该文件不需要铁路电子客票可读预览')
+      }
+      let previewPromise = readablePreviewCache.get(item.id)
+      if (!previewPromise) {
+        previewPromise = renderPdfPreview(resolve(item.stored_path))
+        readablePreviewCache.set(item.id, previewPromise)
+        previewPromise.catch(() => { if (readablePreviewCache.get(item.id) === previewPromise) readablePreviewCache.delete(item.id) })
+        if (readablePreviewCache.size > 4) readablePreviewCache.delete(readablePreviewCache.keys().next().value!)
+      }
+      const preview = await previewPromise
+      response.type('image/png')
+      response.setHeader('Cache-Control', 'private, max-age=3600')
+      response.send(preview)
+    } catch (error) {
+      next(error instanceof PdfPreviewError ? new HttpError(503, error.message) : error)
+    }
   })
   app.delete('/api/batches/:id', async (request, response, next) => {
     try {

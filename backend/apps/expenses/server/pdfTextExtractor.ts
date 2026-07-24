@@ -3,6 +3,8 @@ import { readFile } from 'node:fs/promises'
 import { Worker as NodeWorker } from 'node:worker_threads'
 import sharp from 'sharp'
 import { createWorker, type Worker as TesseractWorker } from 'tesseract.js'
+import { renderPdfPageWithPoppler } from './pdfPreviewRenderer.js'
+import { shouldOcrRailwayInvoiceText } from './railwayTicket.js'
 
 export type PdfTextMethod = 'pdf_text' | 'ocr' | 'none'
 export interface PdfTextExtraction { text: string; method: PdfTextMethod; pagesProcessed: number; pagesTotal: number; truncated: boolean }
@@ -241,7 +243,7 @@ async function queueExtractionJob<T>(job: () => Promise<T>): Promise<T> {
   try { return await queued } finally { pendingExtractionJobs -= 1 }
 }
 
-async function extractWithOcr(data: Buffer, pagesTotal: number, ocrPage: OcrPage) {
+async function extractWithOcr(data: Buffer, pagesTotal: number, ocrPage: OcrPage, renderPage = renderPdfPage) {
   const startedAt = Date.now()
   const pagesProcessed = Math.min(Math.max(pagesTotal, 1), MAX_OCR_PAGES)
   const pageTexts: string[] = []
@@ -249,7 +251,7 @@ async function extractWithOcr(data: Buffer, pagesTotal: number, ocrPage: OcrPage
     const remainingMs = OCR_JOB_TIMEOUT_MS - (Date.now() - startedAt)
     if (remainingMs <= 0) { await resetWorker(); throw new PdfOcrError('OCR 识别超时，请稍后重试。') }
     try {
-      const image = await renderPdfPage(data, pageNumber)
+      const image = await renderPage(data, pageNumber)
       const recognitionRemainingMs = OCR_JOB_TIMEOUT_MS - (Date.now() - startedAt)
       if (recognitionRemainingMs <= 0) throw new PdfOcrError('OCR 识别超时，请稍后重试。')
       pageTexts.push(await withTimeout(ocrPage(image), Math.min(recognitionRemainingMs, OCR_PAGE_TIMEOUT_MS)))
@@ -273,17 +275,19 @@ export async function extractPdfText(input: Buffer | string, ocrPage: OcrPage = 
     try {
       const data = typeof input === 'string' ? await readFile(input) : input
       const { text: embedded, pagesTotal } = await extractEmbeddedText(data, filename)
-      if (hasUsablePdfText(embedded)) return { text: embedded, method: 'pdf_text', pagesProcessed: pagesTotal, pagesTotal, truncated: false }
+      const forceRailwayOcrFromEmbedded = shouldOcrRailwayInvoiceText(embedded, filename)
+      if (!forceRailwayOcrFromEmbedded && hasUsablePdfText(embedded)) return { text: embedded, method: 'pdf_text', pagesProcessed: pagesTotal, pagesTotal, truncated: false }
       const embeddedSignalCount = INVOICE_TEXT_SIGNALS.filter((signal) => embedded.includes(signal)).length
       const recoveredOverlay = embeddedSignalCount >= 2 ? await extractDirectUnicodeOverlayText(data) : ''
       const embeddedWithOverlay = [embedded, recoveredOverlay].filter(Boolean).join('\n')
-      if (hasUsablePdfText(embeddedWithOverlay)) return { text: embeddedWithOverlay, method: 'pdf_text', pagesProcessed: pagesTotal, pagesTotal, truncated: false }
+      const forceRailwayOcr = shouldOcrRailwayInvoiceText(embeddedWithOverlay, filename)
+      if (!forceRailwayOcr && hasUsablePdfText(embeddedWithOverlay)) return { text: embeddedWithOverlay, method: 'pdf_text', pagesProcessed: pagesTotal, pagesTotal, truncated: false }
 
-      const ocr = await extractWithOcr(data, pagesTotal, ocrPage)
+      const ocr = await extractWithOcr(data, pagesTotal, ocrPage, forceRailwayOcr ? renderPdfPageWithPoppler : renderPdfPage)
       const text = [embeddedWithOverlay, ocr.text].filter(Boolean).join('\n')
       return {
         text,
-        method: ocr.text ? 'ocr' : embeddedWithOverlay ? 'pdf_text' : 'none',
+        method: ocr.text || forceRailwayOcr ? 'ocr' : embeddedWithOverlay ? 'pdf_text' : 'none',
         pagesProcessed: ocr.pagesProcessed,
         pagesTotal,
         truncated: pagesTotal > ocr.pagesProcessed,

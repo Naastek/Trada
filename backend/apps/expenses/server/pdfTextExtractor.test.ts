@@ -7,7 +7,7 @@ import { extractDirectUnicodeOverlayText, extractPdfText, hasUsablePdfText, norm
 async function pdf(text = '') {
   const document = await PDFDocument.create()
   const page = document.addPage()
-  if (text) page.drawText(text, { x: 30, y: 700, font: await document.embedFont(StandardFonts.Helvetica) })
+  if (text) page.drawText(text, { x: 30, y: 700, size: 8, font: await document.embedFont(StandardFonts.Helvetica) })
   return Buffer.from(await document.save())
 }
 
@@ -33,6 +33,44 @@ describe('PDF text extraction', () => {
     const extracted = await extractPdfText(await pdf('SCAN'), async () => '项 目 名 称 餐 饮 服 务')
     expect(extracted).toMatchObject({ method: 'ocr', truncated: false })
     expect(extracted.text).toContain('餐饮服务')
+  })
+
+  it('runs OCR for railway invoices whose long embedded layer omits the visible Chinese labels', async () => {
+    const embedded = [
+      '12306 95306',
+      ':26449123471000331072',
+      'Guangzhoubei G6102 Chenzhouxi',
+      '2026 07 21 11:41 02 04D',
+      ': 261.00',
+      '3702851995****0415',
+      ':2347173086071697756502026',
+      ':91310112MACXFTQ993',
+      ':2026 07 24',
+    ].join(' ')
+    const ocrPage = vi.fn(async () => '电子发票（铁路电子客票） 发票号码 26449123471000331072 票价 ¥261.00 广州北站 郴州西站')
+
+    const extracted = await extractPdfText(
+      await pdf(embedded),
+      ocrPage,
+      '26449123471000331072-电子发票.pdf',
+    )
+
+    expect(ocrPage).toHaveBeenCalledOnce()
+    expect(extracted).toMatchObject({ method: 'ocr', pagesProcessed: 1, pagesTotal: 1, truncated: false })
+    expect(extracted.text).toContain('票价 ¥261.00')
+  })
+
+  it('keeps a railway invoice in manual OCR review when forced OCR returns no text', async () => {
+    const embedded = '12306 26449123471000331072 Guangzhoubei G6102 Chenzhouxi 2026 07 21 11:41 02 04D 261.00 2347173086071697756502026 91310112MACXFTQ993'
+
+    const extracted = await extractPdfText(
+      await pdf(embedded),
+      async () => '',
+      '26449123471000331072-电子发票.pdf',
+    )
+
+    expect(extracted.method).toBe('ocr')
+    expect(extracted.text).toContain('G6102')
   })
 
   it('rejects header-only invoice text when the item row and amounts are missing', () => {

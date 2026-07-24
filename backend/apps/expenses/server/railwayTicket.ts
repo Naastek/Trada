@@ -5,11 +5,22 @@ function compactRailwayTicketText(text: string) {
   return text.normalize('NFKC').toUpperCase().replace(/[，,]/gu, '').replace(/\s+/gu, '')
 }
 
-function hasSparseRailwayInvoiceEvidence(text: string, filename: string) {
-  const compactText = compactRailwayTicketText(text)
+export function isExplicitRailwayInvoiceFilename(filename: string) {
   const compactFilename = compactRailwayTicketText(filename)
-  const hasExplicitInvoiceFilename = compactFilename.includes('电子发票') && /(?:^|\D)\d{20}(?:\D|$)/u.test(compactFilename)
-  return hasExplicitInvoiceFilename && compactText.includes('12306') && /[GCDZTKSLY]\d{1,4}/u.test(compactText)
+  return compactFilename.includes('电子发票') && /(?:^|\D)\d{20}(?:\D|$)/u.test(compactFilename)
+}
+
+export function hasSparseRailwayInvoiceEvidence(text: string, filename: string) {
+  const compactText = compactRailwayTicketText(text)
+  return isExplicitRailwayInvoiceFilename(filename) && compactText.includes('12306') && /[GCDZTKSLY]\d{1,4}/u.test(compactText)
+}
+
+export function shouldOcrRailwayInvoiceText(text: string, filename: string) {
+  if (!hasSparseRailwayInvoiceEvidence(text, filename)) return false
+  const compactText = compactRailwayTicketText(text)
+  return !compactText.includes('票价')
+    || !compactText.includes('电子发票')
+    || !compactText.includes('发票号码')
 }
 
 export function isRailwayElectronicTicketText(text: string, filename = '') {

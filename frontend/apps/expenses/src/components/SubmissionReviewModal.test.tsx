@@ -4,7 +4,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { SubmissionReviewModal } from './SubmissionReviewModal'
 import type { BatchItem, FeishuPreview } from '../api/client'
 
-const api = vi.hoisted(() => ({ batchItemFileUrl: vi.fn((_batchId: string, itemId: string) => `/files/${itemId}`) }))
+const api = vi.hoisted(() => ({
+  batchItemFileUrl: vi.fn((_batchId: string, itemId: string) => `/files/${itemId}`),
+  batchItemReadablePreviewUrl: vi.fn((_batchId: string, itemId: string) => `/previews/${itemId}.png`),
+}))
 vi.mock('../api/client', async (importOriginal) => ({ ...await importOriginal<typeof import('../api/client')>(), ...api }))
 vi.mock('./InvoicePdfReview', () => ({ InvoicePdfReview: ({ onStatusChange, title }: { onStatusChange: (status: 'ready') => void; title: string }) => {
   useEffect(() => onStatusChange('ready'), [onStatusChange])
@@ -114,6 +117,29 @@ describe('SubmissionReviewModal', () => {
     expect(screen.getByRole('button', { name: '正在加载票面…' })).toBeDisabled()
     fireEvent.load(screen.getByRole('img', { name: '发票预览：招待费.jpg' }))
     expect(screen.getByRole('button', { name: '确认本张无误' })).toBeEnabled()
+  })
+
+  it('uses the server-rendered readable preview for a railway electronic ticket', () => {
+    const railwayItem = {
+      ...firstItem,
+      original_filename: '26449123471000331072-电子发票.pdf',
+    }
+    renderModal({ items: [railwayItem] })
+
+    const image = screen.getByRole('img', { name: `发票预览：${railwayItem.original_filename}` })
+    expect(image).toHaveAttribute('src', '/previews/invoice-1.png')
+    expect(api.batchItemReadablePreviewUrl).toHaveBeenCalledWith('batch-1', 'invoice-1')
+  })
+
+  it('uses the readable preview when a railway invoice filename contains full-width digits', () => {
+    const railwayItem = {
+      ...firstItem,
+      original_filename: '２６４４９１２３４７１０００３３１０７２-电子发票.pdf',
+    }
+    renderModal({ items: [railwayItem] })
+
+    expect(screen.getByRole('img', { name: `发票预览：${railwayItem.original_filename}` }))
+      .toHaveAttribute('src', '/previews/invoice-1.png')
   })
 
   it('switches invoices with the up and down arrow keys outside editable controls', () => {

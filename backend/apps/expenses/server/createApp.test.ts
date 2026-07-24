@@ -435,6 +435,29 @@ describe('Expenses API', () => {
     })
   })
 
+  it('serves a server-rendered readable preview for an explicit railway invoice PDF', async () => {
+    const renderPdfPreview = vi.fn(async () => Buffer.from([0x89, 0x50, 0x4e, 0x47]))
+    const railwayApp = createApp(repository, {
+      storageDir: join(directory, 'uploads'),
+      authOverride: { authUserId: 'a-1', username: 'operator', displayName: 'Operator', isPlatformAdmin: false },
+      ocrPage: async () => '',
+      renderPdfPreview,
+    })
+    const api = request(railwayApp)
+    const batchId = (await api.post('/api/batches').send({ title: '铁路票据预览' }).expect(201)).body.batch.id as string
+    const uploaded = await api.post(`/api/batches/${batchId}/items`)
+      .attach('files', await chinesePdf('12306 G6102 票价 261.00'), '26449123471000331072-电子发票.pdf')
+      .expect(201)
+    const itemId = uploaded.body.items[0].id as string
+
+    const preview = await api.get(`/api/batches/${batchId}/items/${itemId}/readable-preview`).expect(200)
+
+    expect(preview.headers['content-type']).toMatch(/^image\/png/u)
+    expect(preview.headers['cache-control']).toBe('private, max-age=3600')
+    expect(renderPdfPreview).toHaveBeenCalledOnce()
+    expect(renderPdfPreview).toHaveBeenCalledWith(expect.stringContaining(itemId))
+  })
+
   it('automatically excludes itineraries from the reimbursement queue and stored batch files', async () => {
     const storageDir = join(directory, 'uploads')
     const api = request(createApp(repository, {
