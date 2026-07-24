@@ -391,13 +391,16 @@ describe('Expenses rule repository', () => {
     }], actor)
 
     expect(repository.reclassifyRuleAffectedInvoices({ authUserId: 'expenses-system', displayName: 'Expenses System' }, 'startup')).toBe(1)
+    expect(repository.recalculateOpenBatchAmounts((_text, filename) => filename === '26449123471000331072-电子发票.pdf'
+      ? { amountCents: 26_100, status: 'verified' }
+      : { amountCents: null, status: 'missing' }, { authUserId: 'expenses-system', displayName: 'Expenses System' })).toBe(1)
     expect(repository.getBatchDetail(batch.id, actor.authUserId)).toMatchObject({
       items: [expect.objectContaining({
         id: 'railway-pdf-item',
         classification_category: '差旅费',
         classification_status: 'auto',
-        amount_cents: null,
-        amount_verification_status: 'missing',
+        amount_cents: 26_100,
+        amount_verification_status: 'verified',
       })],
       exceptions: [],
     })

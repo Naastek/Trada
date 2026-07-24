@@ -170,6 +170,12 @@ describe('Expenses API', () => {
     expect(extractInvoiceAmountCents('没有金额字段')).toBeNull()
     expect(recognizeInvoiceAmount('12306 客服提醒 票价 261.00')).toEqual({ amountCents: null, status: 'missing' })
     expect(recognizeInvoiceAmount('12306 出行提醒 G6102 票价 261.00')).toEqual({ amountCents: null, status: 'missing' })
+    const sparseRailwayText = `12306 G6102 ${'铁路购票服务说明'.repeat(12)} 261.00`
+    expect(recognizeInvoiceAmount(sparseRailwayText, '26449123471000331072-电子发票.pdf')).toEqual({ amountCents: 26_100, status: 'verified' })
+    expect(recognizeInvoiceAmount(`${sparseRailwayText} 48.00`, '26449123471000331072-电子发票.pdf')).toEqual({ amountCents: null, status: 'missing' })
+    expect(recognizeInvoiceAmount(`12306 G6102 ${'铁路购票服务说明'.repeat(12)} 2026.07`, '26449123471000331072-电子发票.pdf')).toEqual({ amountCents: null, status: 'missing' })
+    expect(recognizeInvoiceAmount(`12306 G6102 ${'铁路购票服务说明'.repeat(12)} 1.23`, '26449123471000331072-电子发票.pdf')).toEqual({ amountCents: null, status: 'missing' })
+    expect(recognizeInvoiceAmount(`12306 G6102 ${'铁路购票服务说明'.repeat(12)} 20000.50`, '26449123471000331072-电子发票.pdf')).toEqual({ amountCents: null, status: 'missing' })
   })
 
   it('recognizes totals when electronic invoice PDFs emit both labels before their values', () => {

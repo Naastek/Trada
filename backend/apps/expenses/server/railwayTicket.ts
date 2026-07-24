@@ -1,7 +1,15 @@
 const MAX_RAILWAY_FARE_CENTS = 100_000_000 * 100
+const MAX_SPARSE_RAILWAY_FARE_CENTS = 20_000 * 100
 
 function compactRailwayTicketText(text: string) {
   return text.normalize('NFKC').toUpperCase().replace(/[，,]/gu, '').replace(/\s+/gu, '')
+}
+
+function hasSparseRailwayInvoiceEvidence(text: string, filename: string) {
+  const compactText = compactRailwayTicketText(text)
+  const compactFilename = compactRailwayTicketText(filename)
+  const hasExplicitInvoiceFilename = compactFilename.includes('电子发票') && /(?:^|\D)\d{20}(?:\D|$)/u.test(compactFilename)
+  return hasExplicitInvoiceFilename && compactText.includes('12306') && /[GCDZTKSLY]\d{1,4}/u.test(compactText)
 }
 
 export function isRailwayElectronicTicketText(text: string, filename = '') {
@@ -16,22 +24,34 @@ export function isRailwayElectronicTicketText(text: string, filename = '') {
   const hasSeatClass = /(?:商务|特等|一等|二等|硬|软|无)座|(?:硬|软)卧/u.test(compactText)
   const structureCount = [hasTrainNumber, hasCoachAndSeat, hasSeatClass].filter(Boolean).length
   if (`${compactText}${compactFilename}`.includes('行程单')) return false
-  const hasExplicitInvoiceFilename = compactFilename.includes('电子发票') && /(?:^|\D)\d{20}(?:\D|$)/u.test(compactFilename)
-  const filenameFallback = hasExplicitInvoiceFilename && has12306 && hasTrainNumber
+  const filenameFallback = hasSparseRailwayInvoiceEvidence(text, filename)
   return filenameFallback || (hasInvoiceIdentity && hasFareLabel && (
     (hasElectronicTicketNumber && structureCount >= 1)
     || (has12306 && structureCount >= 2)
   ))
 }
 
-export function extractRailwayTicketFareCents(text: string) {
-  if (!isRailwayElectronicTicketText(text)) return null
+export function extractRailwayTicketFareCents(text: string, filename = '') {
+  if (!isRailwayElectronicTicketText(text, filename)) return null
   const compact = compactRailwayTicketText(text)
-  const candidates = [...compact.matchAll(/票价[^\d]{0,12}(\d+(?:\.\d{1,2})?)/gu)]
+  const labeledCandidates = [...compact.matchAll(/票价[^\d]{0,12}(\d+(?:\.\d{1,2})?)/gu)]
     .map((match) => Number(match[1]))
     .filter((value) => Number.isFinite(value) && value >= 0 && value <= 100_000_000)
     .map((value) => Math.round(value * 100))
     .filter((value) => value <= MAX_RAILWAY_FARE_CENTS)
+  const uniqueLabeledCandidates = [...new Set(labeledCandidates)]
+  if (compact.includes('票价')) return uniqueLabeledCandidates.length === 1 ? uniqueLabeledCandidates[0]! : null
+  if (!hasSparseRailwayInvoiceEvidence(text, filename)) return null
+
+  // Some 12306 PDFs expose the visible fare as the only decimal token while
+  // omitting the adjacent "票价" label from the PDF text layer. This fallback
+  // is intentionally limited to an explicit railway invoice filename and
+  // rejects ambiguous documents with more than one decimal amount.
+  const separatedText = text.normalize('NFKC').toUpperCase().replace(/[，,]/gu, '')
+  const candidates = [...separatedText.matchAll(/(?<!\d)(\d{1,8}\.\d{2})(?!\d)/gu)]
+    .filter((match) => /\.(?:00|50)$/u.test(match[1]!))
+    .map((match) => Math.round(Number(match[1]) * 100))
+    .filter((value) => Number.isSafeInteger(value) && value >= 100 && value <= MAX_SPARSE_RAILWAY_FARE_CENTS)
   const uniqueCandidates = [...new Set(candidates)]
   return uniqueCandidates.length === 1 ? uniqueCandidates[0]! : null
 }

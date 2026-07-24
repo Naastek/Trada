@@ -205,9 +205,9 @@ function recognizeCrossCheckedCurrencyAmount(text: string): InvoiceAmountRecogni
   if (verifiedCandidates.length === 1) return { amountCents: verifiedCandidates[0]!, status: 'verified' }
   return { amountCents: null, status: uppercaseCandidates.length > 0 && lowercaseCandidates.length > 0 ? 'mismatch' : 'missing' }
 }
-export function recognizeInvoiceAmount(text: string): InvoiceAmountRecognition {
+export function recognizeInvoiceAmount(text: string, filename = ''): InvoiceAmountRecognition {
   const normalized = text.normalize('NFKC').replace(/[，,]/gu, '').replace(/\s+/gu, '')
-  const railwayFareCents = extractRailwayTicketFareCents(normalized)
+  const railwayFareCents = extractRailwayTicketFareCents(text, filename)
   if (railwayFareCents !== null) return { amountCents: railwayFareCents, status: 'verified' }
   const totalIndex = normalized.indexOf('价税合计')
   if (totalIndex < 0) return normalized.includes('chinatax.gov.cn/') ? recognizeCrossCheckedCurrencyAmount(normalized) : { amountCents: null, status: 'missing' }
@@ -738,7 +738,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
         const classificationCategory = requestedCategory || result.category
         const isException = !requestedCategory && (result.category === REVIEW_DIR || result.category === UNREADABLE_DIR)
         const matchedItemTypeKeys = repository.effectiveItemTypes().filter((itemType) => itemType.keywords.some((keyword) => result.matched_keywords.includes(keyword))).map((itemType) => itemType.key)
-        const amount = recognizeInvoiceAmount(text)
+        const amount = recognizeInvoiceAmount(text, originalFilename)
         prepared.push({
           id,
           kind: 'invoice',
@@ -782,7 +782,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       for (const item of detail.items.filter((entry) => entry.media_type === 'application/pdf' && entry.recognition_method === 'none')) {
         const data = await readPdfFile(item.stored_path)
         const extraction = await extractPdfText(data, options.ocrPage, item.original_filename)
-        const amount = recognizeInvoiceAmount(extraction.text)
+        const amount = recognizeInvoiceAmount(extraction.text, item.original_filename)
         repository.refreshBatchItemRecognition(batchId, item.id, {
           recognitionMethod: extraction.method,
           extractedText: extraction.text.slice(0, MAX_CLASSIFICATION_TEXT_CHARS),
@@ -816,7 +816,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       const matchedItemTypeKeys = repository.effectiveItemTypes()
         .filter((itemType) => itemType.keywords.some((keyword) => classified.matched_keywords.includes(keyword)))
         .map((itemType) => itemType.key)
-      const amount = recognizeInvoiceAmount(extraction.text)
+      const amount = recognizeInvoiceAmount(extraction.text, item.original_filename)
       response.json({ item: repository.rerecognizeBatchItem(batchId, itemId, {
         recognitionMethod: extraction.method,
         extractedText: extraction.text.slice(0, MAX_CLASSIFICATION_TEXT_CHARS),

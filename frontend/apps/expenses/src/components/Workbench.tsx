@@ -40,6 +40,7 @@ function withSortOrder(items: BatchItem[], order: string[]) { const rank = new M
 function mergeById<T extends { id: string }>(current: T[], additions: T[]) { const added = new Map(additions.map((entry) => [entry.id, entry])); return [...current.map((entry) => added.get(entry.id) ?? entry), ...additions.filter((entry) => !current.some((currentEntry) => currentEntry.id === entry.id))] }
 function isSelectableCategory(category: string) { return !RESERVED_WORKBENCH_CATEGORY_NAMES.has(category) }
 function isImageItem(item: BatchItem) { return item.media_type?.startsWith('image/') === true }
+function isRailwayInvoiceFilename(filename: string) { return filename.includes('电子发票') && /(?:^|\D)\d{20}(?:\D|$)/u.test(filename) }
 function isUnrecognizedInvoice(item: BatchItem) { return item.kind === 'invoice' && item.classification_status === 'exception' }
 function buildDuplicateGroups(items: BatchItem[]) {
   const byId = new Map(items.map((item) => [item.id, item]))
@@ -743,7 +744,13 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
   const hasPendingWork = duplicateGroups.length > 0 || standaloneOpenExceptions.length > 0
   const pendingWorkCount = duplicateGroups.length + standaloneOpenExceptions.length
   const pendingWorkSummary = [duplicateGroups.length ? `${duplicateGroups.length} 组重复` : '', standaloneOpenExceptions.length ? `${standaloneOpenExceptions.length} 张待分类` : ''].filter(Boolean).join(' · ')
-  const reviewRequiredCount = duplicateGroups.length + new Set([...pendingItems, ...unconfirmedItems].filter((item) => !duplicateMemberIds.has(item.id)).map((item) => item.id)).size
+  const reviewRequiredCount = duplicateGroups.length + new Set([...pendingItems, ...unconfirmedItems, ...missingAmountItems].filter((item) => !duplicateMemberIds.has(item.id)).map((item) => item.id)).size
+  const missingAmountReviewCount = missingAmountItems.filter((item) => !duplicateMemberIds.has(item.id)).length
+  const reviewRequiredLabel = missingAmountReviewCount
+    ? reviewRequiredCount === missingAmountReviewCount
+      ? `${missingAmountReviewCount} 张缺少金额，点击定位`
+      : `${reviewRequiredCount} 项待处理，其中 ${missingAmountReviewCount} 张缺少金额，点击定位`
+    : `${reviewRequiredCount} 项待处理，点击定位`
   const exportHint = !batchAuthoritative ? '正在校验完整批次；校验完成前不能导出' : hasPendingWork ? `还有 ${pendingWorkCount} 项待处理，完成后才能导出` : unconfirmedItems.length ? `还有 ${unconfirmedItems.length} 张图片票据待人工确认` : missingAmountItems.length ? `还有 ${missingAmountItems.length} 张发票未识别到金额` : '电子 PDF 已自动核对；图片票据已确认，可以导出'
   function focusReview() {
     if (duplicateGroups.length) {
@@ -752,7 +759,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
       firstDuplicateChoice?.focus({ preventScroll: true })
       return
     }
-    const first = exportItems.find((item) => item.requires_manual_review && !item.information_confirmed) ?? pendingItems[0]
+    const first = exportItems.find((item) => item.requires_manual_review && !item.information_confirmed) ?? missingAmountItems[0] ?? pendingItems[0]
     if (first) { requestDetailSelection(first.id); return }
     reviewRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
     reviewRef.current?.focus({ preventScroll: true })
@@ -768,7 +775,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
       <div className="workbench-overview__identity">{data || restoringBatch ? null : <span>新的报销批次</span>}<h2 id="workbench-title">{data ? batchLabel(data.batch) : restoringBatch ? '正在恢复报销批次' : '分批导入，统一自动归类'}</h2>{data || restoringBatch ? null : <p>第一批可以混合导入；完成后仍可继续补充招待费、餐饮费等文件。</p>}</div>
       <ol className="workbench-steps" aria-label="报销处理流程"><li><span>1</span><strong>添加一批文件</strong></li><li><span>2</span><strong>自动分类</strong></li><li><span>3</span><strong>核对并导出</strong></li></ol>
       <dl className="workbench-summary"><div><dt>发票总数</dt><dd>{exportItems.length} 张</dd></div><div><dt>金额合计</dt><dd>{formatAmount(totalAmount(exportItems))}</dd></div></dl>
-      <div className="workbench-export-actions"><Button aria-label="提交飞书费用报销" disabled={exportBlocked || feishuSubmitting} icon={<Send size={15} />} variant="primary" onClick={() => void submitToFeishu()}>{feishuSubmitting ? '正在提交飞书…' : '提交飞书审批'}</Button><Button aria-label="同时导出 Excel 和 PDF" disabled={exportBlocked} icon={<Download size={15} />} onClick={() => void downloadBoth()}>{downloading === 'both' ? '正在导出两个文件…' : '导出 Excel + PDF'}</Button><Button aria-label="一键复制信息" disabled={exportBlocked || copying} icon={<Copy size={15} />} onClick={() => void copyReimbursementInfo()}>{copying ? '正在复制…' : '一键复制信息'}</Button>{reviewRequiredCount ? <button className="workbench-export-blocker" type="button" onClick={focusReview}><AlertTriangle aria-hidden="true" size={14} />{reviewRequiredCount} 项待处理，点击定位</button> : null}</div>
+      <div className="workbench-export-actions"><Button aria-label="提交飞书费用报销" disabled={exportBlocked || feishuSubmitting} icon={<Send size={15} />} variant="primary" onClick={() => void submitToFeishu()}>{feishuSubmitting ? '正在提交飞书…' : '提交飞书审批'}</Button><Button aria-label="同时导出 Excel 和 PDF" disabled={exportBlocked} icon={<Download size={15} />} onClick={() => void downloadBoth()}>{downloading === 'both' ? '正在导出两个文件…' : '导出 Excel + PDF'}</Button><Button aria-label="一键复制信息" disabled={exportBlocked || copying} icon={<Copy size={15} />} onClick={() => void copyReimbursementInfo()}>{copying ? '正在复制…' : '一键复制信息'}</Button>{reviewRequiredCount ? <button className="workbench-export-blocker" type="button" onClick={focusReview}><AlertTriangle aria-hidden="true" size={14} />{reviewRequiredLabel}</button> : null}</div>
     </section>
     {error ? <ErrorState message={error} action={authoritativeFetchFailed && data ? <Button onClick={() => void refreshBatch(data.batch.id)}>重试加载</Button> : <Button onClick={() => setError('')}>关闭</Button>} /> : null}
     {uploadResult ? <p className="workbench-success" role="status">{uploadResult}</p> : null}
@@ -798,7 +805,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
           <div className="workbench-detail__actions"><p>{selectedItemDeleting ? '上次删除未完成，请点击删除按钮重试。' : exportHint}</p><Button aria-label={selectedItem.requires_manual_review ? '确认图片识别信息正确' : '保存发票信息'} disabled={batchMutationsBlocked || selectedItemDeleting || savingDetail || Boolean(deletingItemId) || movingIds.has(selectedItem.id)} variant="primary" onClick={() => void saveDetail()}>{savingDetail ? '正在保存…' : selectedItem.requires_manual_review ? '确认图片识别信息正确' : '保存发票信息'}</Button></div>
           <div className="workbench-preview-shell">{isImageItem(selectedItem) ? <img alt={`发票预览：${selectedItem.original_filename}`} className="workbench-preview workbench-preview--image" src={batchItemFileUrl(data.batch.id, selectedItem.id)} /> : <iframe className="workbench-preview" title={`发票预览：${selectedItem.original_filename}`} src={batchItemFileUrl(data.batch.id, selectedItem.id)} />}<button aria-label={`放大查看：${selectedItem.original_filename}`} type="button" onClick={() => setPreviewOpen(true)}><span><ZoomIn aria-hidden="true" size={14} />点击放大</span></button></div>
           <div className="workbench-detail__filename"><strong title={selectedItem.original_filename}>{selectedItem.original_filename}</strong><span>{selectedItemDeleting ? '删除待重试' : selectedItem.requires_manual_review ? selectedItem.information_confirmed ? '图片已确认' : '待人工确认' : '电子 PDF 自动识别'}</span></div>
-          {selectedItem.amount_verification_status === 'missing' ? <p className="workbench-recognition-warning">未识别到经大写金额核对的“价税合计（小写）”，请手动填写金额。</p> : selectedItem.amount_verification_status === 'mismatch' ? <p className="workbench-recognition-warning">“价税合计”大写与小写金额不一致，请查看原票并手动填写正确金额。</p> : selectedItem.amount_verification_status === 'uppercase_verified' ? <p className="workbench-recognition-ok">金额已由通行费发票唯一的“价税合计（大写）”识别。</p> : selectedItem.amount_verification_status === 'verified' ? <p className="workbench-recognition-ok">金额已由“价税合计（小写）”识别，并与左侧大写金额核对一致。</p> : null}
+          {selectedItem.amount_verification_status === 'missing' ? <p className="workbench-recognition-warning">{isRailwayInvoiceFilename(selectedItem.original_filename) ? '未识别到铁路电子客票票价，请手动填写金额。' : '未识别到经大写金额核对的“价税合计（小写）”，请手动填写金额。'}</p> : selectedItem.amount_verification_status === 'mismatch' ? <p className="workbench-recognition-warning">“价税合计”大写与小写金额不一致，请查看原票并手动填写正确金额。</p> : selectedItem.amount_verification_status === 'uppercase_verified' ? <p className="workbench-recognition-ok">金额已由通行费发票唯一的“价税合计（大写）”识别。</p> : selectedItem.amount_verification_status === 'verified' ? <p className="workbench-recognition-ok">{isRailwayInvoiceFilename(selectedItem.original_filename) ? '金额已从铁路电子客票票价读取。' : '金额已由“价税合计（小写）”识别，并与左侧大写金额核对一致。'}</p> : null}
           <div className="workbench-detail__form"><label><span>报销类目 *</span><select disabled={batchMutationsBlocked || selectedItemDeleting} value={detailDraft.category} onChange={(event) => setDetailDraft((current) => ({ ...current, category: event.target.value }))}><option value="">请选择</option>{categoryNames.map((category) => <option key={category} value={category}>{category}</option>)}</select></label><label><span>金额（元）*</span><input aria-label="金额（元）*" disabled={batchMutationsBlocked || selectedItemDeleting} inputMode="decimal" placeholder="0.00" value={detailDraft.amount} onChange={(event) => setDetailDraft((current) => ({ ...current, amount: event.target.value }))} /></label><label><span>备注</span><textarea disabled={batchMutationsBlocked || selectedItemDeleting} maxLength={500} placeholder="填写报销用途或补充说明" rows={4} value={detailDraft.note} onChange={(event) => setDetailDraft((current) => ({ ...current, note: event.target.value }))} /><small>{detailDraft.note.length} / 500</small></label></div>
         </>}
       </aside>

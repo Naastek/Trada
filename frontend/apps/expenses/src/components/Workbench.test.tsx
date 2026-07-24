@@ -667,6 +667,48 @@ describe('Workbench', () => {
     expect(screen.getByAltText(`发票预览：${exceptionItem.original_filename}`)).toBeInTheDocument()
   })
 
+  it('shows and locates the invoice that blocks submission because its amount is missing', async () => {
+    const missingAmountItem = {
+      ...autoItem,
+      id: 'item-missing-amount',
+      original_filename: '26449123471000331072-电子发票.pdf',
+      media_type: 'application/pdf' as const,
+      recognition_method: 'pdf_text' as const,
+      requires_manual_review: false,
+      classification_category: '差旅费',
+      amount_cents: null,
+      amount_verification_status: 'missing' as const,
+    }
+    api.fetchBatches.mockResolvedValue({ batches: [{ ...batch, item_count: 2 }] })
+    renderLoaded({ batch, items: [autoItem, missingAmountItem], exceptions: [] }, { activeBatchId: batch.id })
+
+    expect(await screen.findByRole('button', { name: '1 张缺少金额，点击定位' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '提交飞书费用报销' })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: '1 张缺少金额，点击定位' }))
+
+    expect(await screen.findByText('未识别到铁路电子客票票价，请手动填写金额。')).toBeInTheDocument()
+    expect(screen.getByLabelText('金额（元）*')).toHaveValue('')
+  })
+
+  it('explains that a railway electronic ticket amount came from its fare', async () => {
+    const railwayItem = {
+      ...autoItem,
+      id: 'item-railway-fare',
+      original_filename: '26449123471000331072-电子发票.pdf',
+      media_type: 'application/pdf' as const,
+      recognition_method: 'pdf_text' as const,
+      requires_manual_review: false,
+      classification_category: '差旅费',
+      amount_cents: 26_100,
+      amount_verification_status: 'verified' as const,
+    }
+    renderLoaded({ batch, items: [railwayItem], exceptions: [] })
+    await uploadFile()
+    openDetail(railwayItem.original_filename)
+
+    expect(screen.getByText('金额已从铁路电子客票票价读取。')).toBeInTheDocument()
+  })
+
   it('asks before closing or switching away from unsaved invoice details', async () => {
     renderLoaded()
     await uploadFile()
