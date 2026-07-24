@@ -23,6 +23,13 @@ const data: AppData = {
   ],
   parameters: [
     {
+      key: 'arrival_delay_days',
+      value_json: 2,
+      label: '可能延迟到港天数',
+      category: 'time',
+      updated_at: '2026-06-01T08:00:00.000Z',
+    },
+    {
       key: 'planning_buffer_pct',
       value_json: 120,
       label: '计划安全库存放大比例',
@@ -126,6 +133,14 @@ describe('SystemSettingsPage', () => {
 
     expect(screen.queryByRole('heading', { name: '业务参数' })).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '备份管理' })).not.toBeInTheDocument()
+  })
+
+  it('keeps shipment timing defaults out of system settings because they live on the shipment page', () => {
+    renderSettings({ canManageBackups: false })
+
+    expect(screen.queryByText('船期默认天数')).not.toBeInTheDocument()
+    expect(screen.queryByText('可能延迟到港天数')).not.toBeInTheDocument()
+    expect(screen.getByText('计划安全库存放大比例')).toBeInTheDocument()
   })
 
   it('uses the shared app file control for backup imports', async () => {
@@ -326,7 +341,8 @@ describe('SystemSettingsPage', () => {
 
   it('rejects blank parameter edits before PATCH and restores the prior planning value', async () => {
     const user = userEvent.setup()
-    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ row: data.parameters[0] }), {
+    const planningParameter = data.parameters.find((row) => row.key === 'planning_buffer_pct')
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ row: planningParameter }), {
       status: 200,
       headers: { 'Content-Type': 'application/json' },
     }))
@@ -345,7 +361,7 @@ describe('SystemSettingsPage', () => {
     expect(input).toHaveAttribute('step', '0.01')
     await user.clear(input)
     await user.type(input, '   ')
-    await user.click(screen.getByRole('button', { name: '保存' }))
+    await user.click(within(input.closest('tr') as HTMLElement).getByRole('button', { name: '保存' }))
 
     await waitFor(() => {
       expect(fetchMock).not.toHaveBeenCalled()

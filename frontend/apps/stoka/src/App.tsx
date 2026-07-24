@@ -607,6 +607,7 @@ function StokaWorkspace({
             initialContext={analysisContext}
             canEdit={hasStokaPermission(user, 'entry.shipments.write', ['admin', 'sales_assistant', 'upstream_singapore'])}
             canEnterInventory={canWriteInventory(user)}
+            canManageParameters={hasStokaPermission(user, 'system.parameters.manage')}
           />
         )
       case 'master':

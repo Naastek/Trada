@@ -57,6 +57,7 @@
   --sidebar-collapsed-width: 72px;
   /* Stacking layers. Normal modal content stays below body-ported popovers;
      the non-dismissible expired-session gate is the only layer above them. */
+  --trada-z-table-header: 5;
   --trada-z-mobile-header: 120;
   --trada-z-modal: 1000;
   --trada-z-popover: 2147483000;

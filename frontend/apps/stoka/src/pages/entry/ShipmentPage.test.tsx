@@ -48,6 +48,43 @@ const shipment: ShipmentRow = {
 
 const data: AppData = {
   ...emptyData,
+  parameters: [
+    {
+      key: 'arrival_delay_days',
+      value_json: 2,
+      label: '可能延迟到港天数',
+      category: 'time',
+      updated_at: '2026-05-01T08:00:00.000Z',
+    },
+    {
+      key: 'customs_inspection_days',
+      value_json: 1,
+      label: '海关抽检查验天数',
+      category: 'time',
+      updated_at: '2026-05-01T08:00:00.000Z',
+    },
+    {
+      key: 'customs_days',
+      value_json: 7,
+      label: '清关时间天数',
+      category: 'time',
+      updated_at: '2026-05-01T08:00:00.000Z',
+    },
+    {
+      key: 'ciq_days',
+      value_json: 0,
+      label: 'CIQ 发证过程天数',
+      category: 'time',
+      updated_at: '2026-05-01T08:00:00.000Z',
+    },
+    {
+      key: 'port_to_warehouse_days',
+      value_json: 3,
+      label: '港口运输入仓天数',
+      category: 'time',
+      updated_at: '2026-05-01T08:00:00.000Z',
+    },
+  ],
   products: [
     {
       id: 'SKU-001',
@@ -200,6 +237,7 @@ describe('ShipmentPage', () => {
       booking_no: 'BC-2026-0108',
       vessel_name: 'PACIFIC STAR',
       etd: '2026-08-01',
+      eta: '2026-08-18',
     })
     render(<ShipmentPage data={{ ...data, shipments: [shipment, xsyShipment] }} reload={vi.fn(async () => undefined)} />)
 
@@ -207,11 +245,71 @@ describe('ShipmentPage', () => {
     expect(within(xsyRow).getByText('SUP-XSY-001')).toBeInTheDocument()
     expect(within(xsyRow).getByText('订舱 BC-2026-0108')).toBeInTheDocument()
     expect(within(xsyRow).getByText('PACIFIC STAR')).toBeInTheDocument()
-    expect(within(xsyRow).getByText('ETD 2026/08/01')).toBeInTheDocument()
+    expect(within(xsyRow).getByText('2026/08/01')).toBeInTheDocument()
+    expect(within(xsyRow).getByText('2026/08/18')).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: 'ETD POL' })).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: 'ETA POD' })).toBeInTheDocument()
 
     await user.type(screen.getByRole('searchbox', { name: '搜索船期编号、订舱号、船名或产品' }), 'PACIFIC')
     expect(screen.getByRole('row', { name: /SUP-XSY-001/ })).toBeInTheDocument()
     expect(screen.queryByRole('row', { name: /SHIP-001/ })).not.toBeInTheDocument()
+  })
+
+  it('shows shipment timing defaults to every reader but only lets administrators save them', async () => {
+    const user = userEvent.setup()
+    const reload = vi.fn(async () => undefined)
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ row: data.parameters[0] }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const view = render(
+      <ShipmentPage
+        data={data}
+        reload={reload}
+        canEdit={false}
+        canManageParameters={false}
+      />,
+    )
+
+    await user.click(screen.getByRole('button', { name: '船期默认天数设置' }))
+    const readOnlyDialog = screen.getByRole('dialog', { name: '船期默认天数' })
+    expect(within(readOnlyDialog).getByText('可能延迟到港天数')).toBeInTheDocument()
+    expect(within(readOnlyDialog).getByText('2 天')).toBeInTheDocument()
+    expect(within(readOnlyDialog).getByText(/仅管理员可以修改；当前为只读。/)).toBeInTheDocument()
+    expect(within(readOnlyDialog).queryByRole('button', { name: '保存' })).not.toBeInTheDocument()
+
+    view.unmount()
+    render(
+      <ShipmentPage
+        data={data}
+        reload={reload}
+        canManageParameters
+      />,
+    )
+    await user.click(screen.getByRole('button', { name: '船期默认天数设置' }))
+    const adminDialog = screen.getByRole('dialog', { name: '船期默认天数' })
+    let delayInput = within(adminDialog).getByLabelText('可能延迟到港天数 当前值')
+    await user.clear(delayInput)
+    await user.type(delayInput, '9')
+    await user.click(within(adminDialog).getByRole('button', { name: '关闭弹窗' }))
+    await user.click(screen.getByRole('button', { name: '船期默认天数设置' }))
+    delayInput = within(screen.getByRole('dialog', { name: '船期默认天数' }))
+      .getByLabelText('可能延迟到港天数 当前值')
+    expect(delayInput).toHaveValue(2)
+    await user.clear(delayInput)
+    await user.type(delayInput, '4')
+    await user.click(within(screen.getByRole('dialog', { name: '船期默认天数' }))
+      .getByRole('button', { name: '保存可能延迟到港天数' }))
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith('/api/parameters/arrival_delay_days', expect.objectContaining({
+        method: 'PATCH',
+        body: JSON.stringify({ value: 4 }),
+      }))
+    })
+    expect(reload).toHaveBeenCalled()
   })
 
   it('keeps the milestone header scale aligned with the row milestone bar', () => {

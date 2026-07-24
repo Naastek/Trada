@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { BellRing, Download, Edit3, PackageCheck, Plus, RotateCcw, Trash2, Upload } from 'lucide-react'
+import { BellRing, Download, Edit3, PackageCheck, Plus, RotateCcw, Save, Settings2, Trash2, Upload } from 'lucide-react'
 import { ShipmentRow, AppData } from '../../types'
 import { deleteJson, downloadXlsx, patchJson, postJson, requestJson } from '../../api/client'
-import { dateOnly, displayDate, todayLocalDate, numberInputText, ton, parameterInputText, compactDateTime, productName, formatWarehouseName, warehouseName, warehousePortName, activeProducts, activeWarehouses, includeSelectedById, n } from '../../utils/format'
+import { dateOnly, displayDate, todayLocalDate, numberInputText, ton, parameterInputText, parameterLabel, valueText, compactDateTime, productName, formatWarehouseName, warehouseName, warehousePortName, activeProducts, activeWarehouses, includeSelectedById, n } from '../../utils/format'
 import {
   Button,
   CollapsiblePanel,
@@ -75,6 +75,124 @@ function ShipmentQuantityField({ label, value, onChange }: { label: string; valu
       />
       <small className="field__description">最多 9 位整数、3 位小数</small>
     </label>
+  )
+}
+
+const SHIPMENT_TIMING_PARAMETER_KEYS = [
+  'arrival_delay_days',
+  'customs_inspection_days',
+  'customs_days',
+  'ciq_days',
+  'port_to_warehouse_days',
+] as const
+
+function ShipmentTimingDefaultsModal({
+  canManageParameters,
+  data,
+  onClose,
+  open,
+  reload,
+}: {
+  canManageParameters: boolean
+  data: AppData
+  onClose: () => void
+  open: boolean
+  reload: () => Promise<void>
+}) {
+  const parameters = useMemo(
+    () => SHIPMENT_TIMING_PARAMETER_KEYS
+      .map((key) => data.parameters.find((row) => row.key === key))
+      .filter((row): row is NonNullable<typeof row> => Boolean(row)),
+    [data.parameters],
+  )
+  const [values, setValues] = useState<Record<string, string>>({})
+  const [message, setMessage] = useState('')
+  const [savingKey, setSavingKey] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!open) return
+    setValues(Object.fromEntries(parameters.map((row) => [row.key, valueText(row.value_json)])))
+    setMessage('')
+  }, [open, parameters])
+
+  async function saveParameter(key: string) {
+    const row = parameters.find((parameter) => parameter.key === key)
+    if (!row) return
+    const parsed = parseSupplyCycleDayText(values[key] ?? '')
+    if (!parsed.ok) {
+      setValues((current) => ({ ...current, [key]: valueText(row.value_json) }))
+      setMessage(`「${parameterLabel(row)}」${parsed.message}，已保留原值`)
+      return
+    }
+    setMessage('')
+    setSavingKey(key)
+    try {
+      await patchJson(`/api/parameters/${key}`, { value: parsed.value })
+      await reload()
+      setMessage(`「${parameterLabel(row)}」已更新`)
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : '船期默认天数保存失败')
+    } finally {
+      setSavingKey(null)
+    }
+  }
+
+  return (
+    <Modal title="船期默认天数" open={open} onClose={onClose}>
+      <Stack compact>
+        <p className="muted">
+          新增船期会自动带入这些天数，单条船期仍可单独调整。
+          {!canManageParameters ? ' 仅管理员可以修改；当前为只读。' : null}
+        </p>
+        <Message value={message} />
+        <DataTable
+          rows={parameters as unknown as Record<string, unknown>[]}
+          empty="暂无船期默认天数"
+          columns={[
+            { key: 'label', title: '节点', width: 'identity', render: (row) => parameterLabel(row) },
+            {
+              key: 'value',
+              title: '默认天数',
+              width: 'content',
+              render: (row) => canManageParameters ? (
+                <input
+                  aria-label={`${parameterLabel(row)} 当前值`}
+                  className="table-input settings-parameter-input"
+                  disabled={savingKey !== null}
+                  inputMode="numeric"
+                  max={365}
+                  min={0}
+                  step={1}
+                  type="number"
+                  value={values[String(row.key)] ?? ''}
+                  onChange={(event) => setValues((current) => ({
+                    ...current,
+                    [String(row.key)]: event.target.value,
+                  }))}
+                />
+              ) : (
+                <span>{valueText(row.value_json)} 天</span>
+              ),
+            },
+            ...(canManageParameters ? [{
+              key: 'action',
+              title: '操作',
+              width: 'actions' as const,
+              render: (row: Record<string, unknown>) => (
+                <TextAction
+                  aria-label={`保存${parameterLabel(row)}`}
+                  disabled={savingKey !== null}
+                  icon={<Save size={13} />}
+                  onClick={() => void saveParameter(String(row.key))}
+                >
+                  保存
+                </TextAction>
+              ),
+            }] : []),
+          ]}
+        />
+      </Stack>
+    </Modal>
   )
 }
 
@@ -197,12 +315,14 @@ export function ShipmentPage({
   initialContext,
   canEdit = true,
   canEnterInventory = canEdit,
+  canManageParameters = false,
 }: {
   data: AppData
   reload: () => Promise<void>
   initialContext?: { productId?: string | null; warehouseId?: string | null }
   canEdit?: boolean
   canEnterInventory?: boolean
+  canManageParameters?: boolean
 }) {
   type ShipmentForm = {
     destinationPort: string
@@ -239,6 +359,7 @@ export function ShipmentPage({
   const [editingId, setEditingId] = useState<string | null>(null)
   const [showModal, setShowModal] = useState(false)
   const [showImportModal, setShowImportModal] = useState(false)
+  const [showTimingDefaultsModal, setShowTimingDefaultsModal] = useState(false)
   const [message, setMessage] = useState('')
   const [dismissedReminderIds, setDismissedReminderIds] = useState<Set<string>>(() => new Set())
   const { confirm, confirmDialog } = useConfirmDialog()
@@ -1055,17 +1176,21 @@ export function ShipmentPage({
     },
     {
       key: 'voyage',
-      title: '船名 / ETD',
+      title: '船名',
       width: 'wide-content' as const,
-      render: (row) => {
-        const shipment = row as unknown as ShipmentRow
-        return (
-          <span className="shipment-voyage-cell">
-            <span>{shipment.vessel_name || '-'}</span>
-            {shipment.etd ? <small>ETD {displayDate(shipment.etd)}</small> : null}
-          </span>
-        )
-      },
+      render: (row) => <span>{String(row.vessel_name || '-')}</span>,
+    },
+    {
+      key: 'etd',
+      title: 'ETD POL',
+      width: 'date' as const,
+      render: (row) => <span>{row.etd ? displayDate(String(row.etd)) : '-'}</span>,
+    },
+    {
+      key: 'eta',
+      title: 'ETA POD',
+      width: 'date' as const,
+      render: (row) => <span>{row.eta ? displayDate(String(row.eta)) : '-'}</span>,
     },
     {
       key: 'quantity',
@@ -1133,22 +1258,33 @@ export function ShipmentPage({
   return (
     <Page
       title="船期安排"
-      action={canEdit ? (
+      action={(
         <PageActions>
-          <Button icon={<Download size={15} />} onClick={() => void downloadTemplate()}>
-            下载船期模板
-          </Button>
           <Button
-            icon={<Upload size={15} />}
-            onClick={() => {
-              setShowImportModal(true)
-            }}
+            aria-label="船期默认天数设置"
+            icon={<Settings2 size={15} />}
+            onClick={() => setShowTimingDefaultsModal(true)}
           >
-            上传船期数据
+            船期默认天数
           </Button>
-          <Button icon={<Plus size={15} />} variant="primary" onClick={openCreate}>新增船期安排</Button>
+          {canEdit ? (
+            <>
+              <Button icon={<Download size={15} />} onClick={() => void downloadTemplate()}>
+                下载船期模板
+              </Button>
+              <Button
+                icon={<Upload size={15} />}
+                onClick={() => {
+                  setShowImportModal(true)
+                }}
+              >
+                上传船期数据
+              </Button>
+              <Button icon={<Plus size={15} />} variant="primary" onClick={openCreate}>新增船期安排</Button>
+            </>
+          ) : null}
         </PageActions>
-      ) : undefined}
+      )}
     >
       <Stack>
         <Message value={message} />
@@ -1240,6 +1376,13 @@ export function ShipmentPage({
             </FormActions>
           </FormGrid>
         </Modal>
+        <ShipmentTimingDefaultsModal
+          canManageParameters={canManageParameters}
+          data={data}
+          open={showTimingDefaultsModal}
+          reload={reload}
+          onClose={() => setShowTimingDefaultsModal(false)}
+        />
         <Modal className="shipment-import-modal" title="上传船期安排数据" open={showImportModal} onClose={() => setShowImportModal(false)}>
           <ShipmentImportWorkspace
             products={productOptions}

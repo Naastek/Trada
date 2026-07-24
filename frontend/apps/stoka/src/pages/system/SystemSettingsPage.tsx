@@ -8,7 +8,7 @@ import { n, parameterLabel, valueText } from '../../utils/format'
 import { Button, ChoiceSelectControl, DataTable, FileInput, Message, Page, Panel, Section, Stack, TableActions, TextAction } from '../../components/Primitives'
 import { Badge } from '../../components/Badge'
 import { StokaOperationGuideEntry } from './StokaOperationGuide'
-import { parsePlanningBufferPercentText, parseSupplyCycleDayText } from '../../businessInputValidation'
+import { parsePlanningBufferPercentText } from '../../businessInputValidation'
 
 const PARAMETER_CATEGORY_META: Record<string, { title: string; hint: string }> = {
   time: {
@@ -24,14 +24,6 @@ const PARAMETER_CATEGORY_META: Record<string, { title: string; hint: string }> =
     hint: '影响缺口等级、库存见底和船期安排延误提示。',
   },
 }
-
-const INTEGER_DAY_PARAMETER_KEYS = new Set([
-  'arrival_delay_days',
-  'customs_inspection_days',
-  'customs_days',
-  'ciq_days',
-  'port_to_warehouse_days',
-])
 
 const BOUNDED_DAY_PARAMETER_KEYS = new Set([
   'alert_runway_warning_days',
@@ -63,10 +55,6 @@ function parseParameterInputValue(key: string, rawValue: string): ParsedParamete
   if (!trimmed) return { ok: false, message: '不能为空' }
 
   const parsedNumber = Number(trimmed)
-  if (INTEGER_DAY_PARAMETER_KEYS.has(key)) {
-    return parseSupplyCycleDayText(trimmed)
-  }
-
   if (BOUNDED_DAY_PARAMETER_KEYS.has(key)) {
     if (!Number.isInteger(parsedNumber) || parsedNumber < 1 || parsedNumber > 365) {
       return { ok: false, message: '必须是 1-365 的整数' }
@@ -338,7 +326,10 @@ function CustomerPreferenceSettings({
 }
 
 function BusinessParameterSettings({ data, reload }: { data: AppData; reload: () => Promise<void> }) {
-  const parameters = data.parameters
+  const parameters = useMemo(
+    () => data.parameters.filter((row) => row.category !== 'time'),
+    [data.parameters],
+  )
   const [values, setValues] = useState<Record<string, string>>({})
   const [message, setMessage] = useState('')
 
@@ -411,22 +402,14 @@ function BusinessParameterSettings({ data, reload }: { data: AppData; reload: ()
                         <input
                           aria-label={`${parameterLabel(row)} 当前值`}
                           className="table-input settings-parameter-input"
-                          inputMode={INTEGER_DAY_PARAMETER_KEYS.has(String(row.key))
-                            ? 'numeric'
-                            : String(row.key) === 'planning_buffer_pct' ? 'decimal' : undefined}
-                          max={INTEGER_DAY_PARAMETER_KEYS.has(String(row.key))
-                            ? 365
-                            : String(row.key) === 'planning_buffer_pct' ? 9999.99 : undefined}
-                          min={INTEGER_DAY_PARAMETER_KEYS.has(String(row.key))
-                            ? 0
-                            : String(row.key) === 'planning_buffer_pct' ? 100 : undefined}
-                          step={INTEGER_DAY_PARAMETER_KEYS.has(String(row.key))
-                            ? 1
-                            : String(row.key) === 'planning_buffer_pct' ? 0.01 : undefined}
-                          title={INTEGER_DAY_PARAMETER_KEYS.has(String(row.key))
-                            ? '请输入 0-365 的整数'
-                            : String(row.key) === 'planning_buffer_pct' ? '请输入 100-9999.99，最多 2 位小数' : undefined}
-                          type={INTEGER_DAY_PARAMETER_KEYS.has(String(row.key)) ? 'number' : 'text'}
+                          inputMode={String(row.key) === 'planning_buffer_pct' ? 'decimal' : undefined}
+                          max={String(row.key) === 'planning_buffer_pct' ? 9999.99 : undefined}
+                          min={String(row.key) === 'planning_buffer_pct' ? 100 : undefined}
+                          step={String(row.key) === 'planning_buffer_pct' ? 0.01 : undefined}
+                          title={String(row.key) === 'planning_buffer_pct'
+                            ? '请输入 100-9999.99，最多 2 位小数'
+                            : undefined}
+                          type="text"
                           value={values[String(row.key)] ?? ''}
                           onChange={(event) => setValues((prev) => ({ ...prev, [String(row.key)]: event.target.value }))}
                         />

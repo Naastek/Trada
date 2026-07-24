@@ -12,6 +12,7 @@ import {
 } from './shipmentXsyImportService.js'
 
 const arrivalWeekHeader = '预计到港周数'
+const etaPodHeader = 'ETA POD'
 const headers = [
   '船期编号',
   '到港港口',
@@ -45,7 +46,7 @@ const productIdHeader = '产品系统ID'
 const optionSheetName = '船期安排选项'
 const templateEditableRows = 200
 
-type HeaderName = (typeof headers)[number] | typeof arrivalWeekHeader
+type HeaderName = (typeof headers)[number] | typeof arrivalWeekHeader | typeof etaPodHeader
 
 type ProductMaster = {
   id: string
@@ -393,15 +394,18 @@ async function parseWorkbook(pool: Queryable, buffer: Buffer): Promise<{
     if (!text) return
     if ((headers as readonly string[]).includes(text)) {
       headerMap.set(text as HeaderName, columnNumber)
-    } else if (text === arrivalWeekHeader) {
-      headerMap.set(arrivalWeekHeader, columnNumber)
+    } else if (text === arrivalWeekHeader || text === etaPodHeader) {
+      headerMap.set(text, columnNumber)
     } else if (text === productIdHeader) {
       productIdColumn = columnNumber
     } else {
       unknownHeaders.push(text)
     }
   })
-  const missingHeaders = headers.filter((header) => !headerMap.has(header))
+  const missingHeaders = headers.filter((header) => {
+    if (header === '预计到港日期' && headerMap.has(etaPodHeader)) return false
+    return !headerMap.has(header)
+  })
   if (missingHeaders.length || unknownHeaders.length) {
     badRequestWithDetails('船期安排模板列名不正确', { missingHeaders, unknownHeaders })
   }
@@ -421,9 +425,12 @@ async function parseWorkbook(pool: Queryable, buffer: Buffer): Promise<{
     const productName = cellText(row.getCell(headerMap.get('产品名称') ?? 4))
     const quantityTonResult = positiveQuantity(row.getCell(headerMap.get('数量吨') ?? 5))
     const quantityTon = quantityTonResult.value
-    const eta = optionalDate(row.getCell(headerMap.get('预计到港日期') ?? 6))
+    const etaColumn = headerMap.get('预计到港日期')
+    const eta = etaColumn ? optionalDate(row.getCell(etaColumn)) : null
     const etaWeekColumn = headerMap.get(arrivalWeekHeader)
     const etaFromWeek = etaWeekColumn ? optionalArrivalWeek(row.getCell(etaWeekColumn)) : null
+    const etaPodColumn = headerMap.get(etaPodHeader)
+    const etaPod = etaPodColumn ? optionalDate(row.getCell(etaPodColumn)) : null
     const arrivalDelayDaysResult = nonNegativeInteger(row.getCell(headerMap.get('可能延迟到港天数') ?? 7))
     const customsInspectionDaysResult = nonNegativeInteger(row.getCell(headerMap.get('海关抽检查验天数') ?? 8))
     const customsDaysResult = nonNegativeInteger(row.getCell(headerMap.get('清关时间天数') ?? 9))
@@ -445,6 +452,7 @@ async function parseWorkbook(pool: Queryable, buffer: Buffer): Promise<{
       quantityTon === null &&
       eta === null &&
       etaFromWeek === null &&
+      etaPod === null &&
       arrivalDelayDays === null &&
       customsDays === null &&
       customsInspectionDays === null &&
@@ -505,28 +513,34 @@ async function parseWorkbook(pool: Queryable, buffer: Buffer): Promise<{
       errors.push({ rowNumber, message: quantityTonResult.error ?? '数量吨必须是大于 0 的数字' })
       continue
     }
-    if (eta === 'invalid') {
-      errors.push({ rowNumber, message: '预计到港日期格式必须正确' })
+    if (etaPod === 'invalid') {
+      errors.push({ rowNumber, message: 'ETA POD 格式必须是有效日期' })
       continue
     }
-    if (etaFromWeek === 'invalid') {
-      errors.push({ rowNumber, message: '预计到港周数格式必须是 YYYYWww，例如 2026W30' })
-      continue
-    }
-    if (etaWeekColumn) {
-      if (eta === null && etaFromWeek === null) {
-        errors.push({ rowNumber, message: '预计到港日期和预计到港周数必须二选一填写' })
+    if (etaPod === null) {
+      if (eta === 'invalid') {
+        errors.push({ rowNumber, message: '预计到港日期格式必须正确' })
         continue
       }
-      if (eta !== null && etaFromWeek !== null) {
-        errors.push({ rowNumber, message: '预计到港日期和预计到港周数只能填写一个' })
+      if (etaFromWeek === 'invalid') {
+        errors.push({ rowNumber, message: '预计到港周数格式必须是 YYYYWww，例如 2026W30' })
         continue
       }
-    } else if (eta === null) {
-      errors.push({ rowNumber, message: '预计到港日期必填且格式必须正确' })
-      continue
+      if (etaWeekColumn) {
+        if (eta === null && etaFromWeek === null) {
+          errors.push({ rowNumber, message: '预计到港日期和预计到港周数必须二选一填写' })
+          continue
+        }
+        if (eta !== null && etaFromWeek !== null) {
+          errors.push({ rowNumber, message: '预计到港日期和预计到港周数只能填写一个' })
+          continue
+        }
+      } else if (eta === null) {
+        errors.push({ rowNumber, message: '预计到港日期必填且格式必须正确' })
+        continue
+      }
     }
-    const resolvedEta = eta ?? etaFromWeek
+    const resolvedEta = etaPod ?? eta ?? etaFromWeek
     if (!resolvedEta) {
       errors.push({ rowNumber, message: '预计到港日期必填且格式必须正确' })
       continue

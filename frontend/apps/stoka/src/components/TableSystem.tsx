@@ -684,7 +684,7 @@ export function MatrixTable({
 }: MatrixTableProps) {
   return (
     <div className={`${wrapClassName} table-viewport`}>
-      <table aria-label={ariaLabel} className={tableClassName}>
+      <table aria-label={ariaLabel} className={`${tableClassName} trada-table-own-sticky-header`}>
         {children}
       </table>
     </div>

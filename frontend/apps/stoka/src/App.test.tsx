@@ -1049,7 +1049,7 @@ describe('App account management', () => {
     expect(await screen.findByText('PassAuth 管理员')).toBeInTheDocument()
   })
 
-  it('merges business parameters into system settings and keeps operation logs separate', async () => {
+  it('keeps non-shipment business parameters in system settings and operation logs separate', async () => {
     window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'settings')
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input)
@@ -1093,7 +1093,7 @@ describe('App account management', () => {
     expect(screen.getByRole('heading', { name: '业务参数' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '界面偏好' })).toBeInTheDocument()
     expect(screen.getByText('计划安全库存放大比例')).toBeInTheDocument()
-    expect(screen.getByText('船期默认天数')).toBeInTheDocument()
+    expect(screen.queryByText('船期默认天数')).not.toBeInTheDocument()
     expect(screen.queryByRole('group', { name: '主题' })).not.toBeInTheDocument()
     expect(screen.queryByText('主题会按当前账号保存。')).not.toBeInTheDocument()
     expect(appStyles).not.toContain('data-theme')

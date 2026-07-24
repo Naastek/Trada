@@ -256,7 +256,9 @@ Stoka 标准业务表格统一使用 `frontend/apps/stoka/src/components/TableSy
 
 - 交互数据表格必须放入共享 `.table-viewport` 容器。页面宽度或高度缩小时，第一响应是保持列宽、表头、行高和操作区的可读版式，让超出部分进入横向/纵向滚动区；禁止优先压缩列宽、强制断词，或在窄屏把同一张表改造成结构不同的卡片列表。
 - `.table-viewport` 的滚动、最大高度、滚动条占位和表格固有宽度由 `@trada/ui/styles/components.css` 统一维护。业务表可以通过 `--trada-table-viewport-max-height` 调整纵向上限，也可以给具体列设置合理的最小宽度，但不得关闭双向溢出。
+- `.table-viewport` 内直接承载的交互表格默认冻结整个 `thead`，纵向滚动时表头保持在视口顶部；多行表头作为一个整体冻结，业务应用不得重复实现普通表格的粘性表头。文档预览表格继续作为明确例外。
 - Stoka 的 `DataTable`/`MatrixTable`、Platform 账号类表格、FormDesk 资料表、Seal 归档/映射表、Fapiao 与 Expenses 的审计/规则参考表都必须消费该容器；新增交互表格同样适用。
+- 已实现更复杂多行冻结逻辑的矩阵表可显式使用 `trada-table-own-sticky-header`，避免与默认整组表头冻结叠加；该例外仍必须保证自己的表头冻结且背景不透明。
 - FormDesk 提货单/送货单等纸张或 PDF 预览内的表格属于文档排版，不属于交互数据表格：它们保持纸张画布的固定几何，由外层文档预览视口负责缩放和滚动。
 
 ### z-index 叠放阶梯（硬规则）
@@ -265,6 +267,7 @@ Stoka 标准业务表格统一使用 `frontend/apps/stoka/src/components/TableSy
 
 ```css
 :root {
+  --trada-z-table-header: 5;          /* 滚动表格的冻结表头 */
   --trada-z-mobile-header: 120;       /* 移动端固定页头 */
   --trada-z-modal: 1000;              /* 普通 Modal/Drawer 遮罩与面板 */
   --trada-z-popover: 2147483000;      /* ChoiceSelect / 表格筛选等 portal 浮层 */
@@ -272,7 +275,7 @@ Stoka 标准业务表格统一使用 `frontend/apps/stoka/src/components/TableSy
 }
 ```
 
-阶梯：**`mobile-header(120) < modal(1000) < popover(2147483000) < session-gate(2147483600)`**。
+阶梯：**`table-header(5) < mobile-header(120) < modal(1000) < popover(2147483000) < session-gate(2147483600)`**。
 
 - Modal 必须盖住移动端固定页头，所以 modal > 120。
 - Modal 内部打开的 dropdown/popover（ChoiceSelect、表格筛选）必须盖住 modal，所以 modal < popover。

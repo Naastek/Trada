@@ -13,7 +13,10 @@ function count(value, pattern) {
 }
 
 test('shared table viewport preserves intrinsic table geometry and scrolls both axes', async () => {
-  const css = await source('frontend/packages/ui/src/styles/components.css')
+  const [css, foundation] = await Promise.all([
+    source('frontend/packages/ui/src/styles/components.css'),
+    source('frontend/packages/ui/src/styles/foundation.css'),
+  ])
 
   assert.match(css, /\.table-viewport\s*\{[^}]*max-width:\s*100%/s)
   assert.match(css, /\.table-viewport\s*\{[^}]*max-height:\s*var\(--trada-table-viewport-max-height,\s*min\(70vh,\s*720px\)\)/s)
@@ -21,6 +24,11 @@ test('shared table viewport preserves intrinsic table geometry and scrolls both 
   assert.match(css, /\.table-viewport\s*\{[^}]*scrollbar-gutter:\s*stable/s)
   assert.match(css, /\.table-viewport\s*>\s*table\s*\{[^}]*width:\s*max-content/s)
   assert.match(css, /\.table-viewport\s*>\s*table\s*\{[^}]*min-width:\s*100%/s)
+  assert.match(css, /\.table-viewport\s*>\s*table:not\(\.trada-table-own-sticky-header\)\s*>\s*thead\s*\{[^}]*background:\s*var\(--color-surface-subtle\)/s)
+  assert.match(css, /\.table-viewport\s*>\s*table:not\(\.trada-table-own-sticky-header\)\s*>\s*thead\s*\{[^}]*position:\s*sticky/s)
+  assert.match(css, /\.table-viewport\s*>\s*table:not\(\.trada-table-own-sticky-header\)\s*>\s*thead\s*\{[^}]*z-index:\s*var\(--trada-z-table-header\)/s)
+  assert.match(css, /\.table-viewport\s*>\s*table:not\(\.trada-table-own-sticky-header\)\s*>\s*thead\s*\{[^}]*top:\s*0/s)
+  assert.match(foundation, /--trada-z-table-header:\s*5;/)
 })
 
 test('all interactive table implementations consume the shared viewport', async () => {
@@ -39,6 +47,7 @@ test('all interactive table implementations consume the shared viewport', async 
 
   assert.match(stoka, /className="table-wrap table-viewport"/)
   assert.match(stoka, /className=\{`\$\{wrapClassName\} table-viewport`\}/)
+  assert.match(stoka, /trada-table-own-sticky-header/)
   assert.equal(count(accountTable, /className="table-wrap table-viewport"/g), 1)
   assert.equal(count(idManager, /className="table-wrap table-viewport"/g), 2)
   assert.match(formdesk, /className="table-viewport settings-table-viewport"/)

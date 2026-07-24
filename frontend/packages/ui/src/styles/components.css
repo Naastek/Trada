@@ -74,6 +74,13 @@
   table-layout: auto;
 }
 
+.table-viewport > table:not(.trada-table-own-sticky-header) > thead {
+  background: var(--color-surface-subtle);
+  position: sticky;
+  z-index: var(--trada-z-table-header);
+  top: 0;
+}
+
 /* Ordinary operational tables opt into a small, semantic column vocabulary.
    Application code owns data and cell renderers; this layer only owns the
    visual skeleton and the geometry contracts that make dense tables scan well. */
