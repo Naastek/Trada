@@ -646,6 +646,44 @@ describe('Expenses Feishu integration', () => {
     integration.close()
   })
 
+  it('recovers the replacement receipt account text control when the saved widget id is stale', async () => {
+    const { api, integration } = await fixture()
+    integration.saveConnection(config(), admin)
+    api.getApprovalDefinition.mockResolvedValue(nativeAccountDefinition())
+    await integration.upsertIdentityLink({ authUserId: actor.authUserId, feishuUserId: 'feishu-user-1', feishuUserName: '张三', accountOptionId: '' }, admin)
+
+    const definition = textAccountDefinition()
+    definition.form.find((widget) => widget.id === config().fields.account)!.id = 'replacement-account-field'
+    api.getApprovalDefinition.mockResolvedValue(definition)
+    integration.updateReceiptAccountSetting('户名：张三\n收款人账号：622200\n收款人账号开户行：中国工商银行', actor)
+
+    const preview = await integration.preview('batch-1', actor)
+    await integration.submit('batch-1', actor, preview)
+    expect(api.createInstance.mock.calls[0]?.[1].form).toContainEqual({
+      id: 'replacement-account-field',
+      type: 'textarea',
+      value: '户名：张三\n收款人账号：622200\n收款人账号开户行：中国工商银行',
+    })
+    integration.close()
+  })
+
+  it('does not recover a stale receipt account id from an unrelated matching placeholder', async () => {
+    const { api, integration } = await fixture()
+    integration.saveConnection(config(), admin)
+    api.getApprovalDefinition.mockResolvedValue(nativeAccountDefinition())
+    await integration.upsertIdentityLink({ authUserId: actor.authUserId, feishuUserId: 'feishu-user-1', feishuUserName: '张三', accountOptionId: '' }, admin)
+
+    const definition = textAccountDefinition()
+    const replacement = definition.form.find((widget) => widget.id === config().fields.account)!
+    replacement.id = 'unrelated-textarea'
+    replacement.name = '其他说明'
+    definition.form.push({ id: 'placeholder-decoy', name: '备用字段', type: 'input', placeholder: '报销款收款账户' } as never)
+    api.getApprovalDefinition.mockResolvedValue(definition)
+
+    await expect(integration.preview('batch-1', actor)).rejects.toThrow('审批定义中找不到以下控件：account')
+    integration.close()
+  })
+
   it('does not claim a new serial synchronized an already configured native account', async () => {
     const { api, integration } = await fixture()
     integration.saveConnection(config(), admin)
