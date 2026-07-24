@@ -3331,6 +3331,21 @@ describe('App', () => {
     expect(deliverySheets[0]).not.toHaveTextContent('第二车收货人')
     expect(deliverySheets[1]).toHaveTextContent('第二车收货人')
 
+    await userEvent.click(secondDelivery.getByRole('button', { name: '发货日期：2026/06/13' }))
+    const secondShippingDate = secondDelivery.getByLabelText('快速填写-发货日期')
+    fireEvent.change(secondShippingDate, { target: { value: '2026-06-20' } })
+    fireEvent.blur(secondShippingDate)
+
+    await waitFor(() => {
+      expect(within(deliverySheets[0] as HTMLElement).getByRole('button', { name: '发货日期：2026/06/20' })).toBeInTheDocument()
+      expect(secondDelivery.getByRole('button', { name: '发货日期：2026/06/20' })).toBeInTheDocument()
+    })
+
+    await userEvent.click(screen.getByRole('button', { name: '放大送货单预览：第2份 · 渭南' }))
+    const expandedSecondDelivery = within(screen.getByRole('dialog', { name: '送货单放大审阅：第2份 · 渭南' }))
+    expect(expandedSecondDelivery.getByRole('button', { name: '发货日期：2026/06/20' })).toBeInTheDocument()
+    await userEvent.click(expandedSecondDelivery.getByRole('button', { name: '关闭放大预览' }))
+
     await userEvent.click(secondDelivery.getByRole('button', { name: '目的地城市：渭南' }))
     const secondDestination = secondDelivery.getByRole('textbox', { name: '快速填写-目的地城市' })
     expect(secondDestination).toHaveValue('渭南')
