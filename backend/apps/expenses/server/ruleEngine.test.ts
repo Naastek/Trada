@@ -32,6 +32,22 @@ describe('invoice classification engine', () => {
       status: '已分类',
       matched_keywords: ['铁路电子客票'],
     })
+    expect(testClassify(
+      `12306 G6102 ${'铁路购票服务说明'.repeat(12)}`,
+      '26449123471000331072-电子发票.pdf',
+    )).toMatchObject({
+      category: '差旅费',
+      status: '已分类',
+      matched_keywords: ['铁路电子客票'],
+    })
+    expect(testClassify(
+      '12306 G6102 02车04D号 票价261.00',
+      '电子发票.pdf',
+    )).not.toMatchObject({ matched_keywords: ['铁路电子客票'] })
+    expect(testClassify(
+      '电子发票 发票号码26449123471000331072 铁路行程单 电子客票号2347173086071697756502026 12306 G6102 02车04D号 一等座 票价261.00',
+      '26449123471000331072-电子发票.pdf',
+    )).not.toMatchObject({ matched_keywords: ['铁路电子客票'] })
   })
 
   it('classifies a non-context-sensitive item type to its default category', () => {

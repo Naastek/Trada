@@ -382,10 +382,10 @@ describe('Expenses API', () => {
     expect(itineraryOnly.body).toMatchObject({ items: [], exceptions: [], excluded_itineraries: ['单独行程单.pdf'] })
 
     const railwayItinerary = await api.post(`/api/batches/${batchId}/items`)
-      .attach('files', await chinesePdf('铁路行程信息提示 行程单 电子客票号2347173086071697756502026 12306 G6102 02车04D号 一等座 票价261.00'), '12306-铁路行程单.pdf')
+      .attach('files', await chinesePdf('电子发票 发票号码26449123471000331072 铁路行程信息提示 行程单 电子客票号2347173086071697756502026 12306 G6102 02车04D号 一等座 票价261.00'), '26449123471000331072-电子发票-铁路行程单.pdf')
       .expect(201)
 
-    expect(railwayItinerary.body).toMatchObject({ items: [], exceptions: [], excluded_itineraries: ['12306-铁路行程单.pdf'] })
+    expect(railwayItinerary.body).toMatchObject({ items: [], exceptions: [], excluded_itineraries: ['26449123471000331072-电子发票-铁路行程单.pdf'] })
 
     const unreadableItinerary = await api.post(`/api/batches/${batchId}/items`)
       .attach('files', await pdf(), '扫描件-行 程 单.pdf')

@@ -169,7 +169,7 @@ export function classify(text: string, filename: string, source: string, rules: 
   const normalizedText = normalizeText(classificationText)
   const compactJoined = normalizedText.replace(/\s+/gu, '')
   const tollInvoiceStructure = ['车牌号', '车辆类型', '通行日期起', '通行日期止'].every((marker) => compactJoined.includes(marker))
-  const railwayTicketStructure = isRailwayElectronicTicketText(classificationText)
+  const railwayTicketStructure = isRailwayElectronicTicketText(classificationText, filename)
   let joined = normalizedText
   if (tollInvoiceStructure && rules.item_types.some((itemType) => itemType.keywords.includes('通行费')) && !compactJoined.includes('通行费')) joined += ' 通行费'
   if (railwayTicketStructure && rules.item_types.some((itemType) => itemType.keywords.includes('铁路电子客票')) && !compactJoined.includes('铁路电子客票')) joined += ' 铁路电子客票'

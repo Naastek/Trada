@@ -366,6 +366,43 @@ describe('Expenses rule repository', () => {
     })
   })
 
+  it('reclassifies an existing railway invoice from its explicit invoice filename and sparse PDF text', async () => {
+    directory = await mkdtemp(join(tmpdir(), 'expenses-repository-'))
+    repository = createRepository({ sqlitePath: join(directory, 'rules.sqlite') })
+    const actor = { authUserId: 'operator-1', displayName: 'Operator' }
+    const batch = repository.createBatch('铁路客票重算', actor)
+    const sparseRailwayText = `12306 G6102 ${'铁路购票服务说明'.repeat(12)}`
+    repository.addBatchItems(batch.id, actor.authUserId, [{
+      id: 'railway-pdf-item',
+      kind: 'invoice',
+      originalFilename: '26449123471000331072-电子发票.pdf',
+      storedPath: '/tmp/railway-pdf-item.pdf',
+      storedSizeBytes: 1,
+      mediaType: 'application/pdf',
+      recognitionMethod: 'pdf_text',
+      contentSha256: 'railway-pdf-item',
+      invoiceIdentity: null,
+      extractedText: sparseRailwayText,
+      extractedTextExcerpt: sparseRailwayText,
+      classificationCategory: '待人工确认',
+      classificationStatus: 'exception',
+      reimbursementPerson: actor.displayName,
+      exception: { reason: '未命中任何开票项目关键词', candidates: [], matchedKeywords: [] },
+    }], actor)
+
+    expect(repository.reclassifyRuleAffectedInvoices({ authUserId: 'expenses-system', displayName: 'Expenses System' }, 'startup')).toBe(1)
+    expect(repository.getBatchDetail(batch.id, actor.authUserId)).toMatchObject({
+      items: [expect.objectContaining({
+        id: 'railway-pdf-item',
+        classification_category: '差旅费',
+        classification_status: 'auto',
+        amount_cents: null,
+        amount_verification_status: 'missing',
+      })],
+      exceptions: [],
+    })
+  })
+
   it('backfills electronic PDF and railway-ticket OCR amounts without touching other OCR or manual amounts', async () => {
     directory = await mkdtemp(join(tmpdir(), 'expenses-repository-'))
     repository = createRepository({ sqlitePath: join(directory, 'rules.sqlite') })

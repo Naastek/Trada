@@ -108,7 +108,7 @@ async function removeStoredBatchFiles(paths: string[], storageDir: string) {
 }
 function isItineraryResult(result: { matched_keywords: string[] }, filename = '', text = '') {
   const evidence = `${filename}\n${text}`.normalize('NFKC').replace(/\s+/gu, '')
-  if (isRailwayElectronicTicketText(evidence)) return false
+  if (isRailwayElectronicTicketText(text, filename)) return false
   return result.matched_keywords.includes('行程单') || evidence.includes('行程单')
 }
 export function assertBatchUploadTotalSize(files: ReadonlyArray<{ size: number }>) {
