@@ -16,6 +16,8 @@ type ChoiceSelectMenuProps = {
   allowMultiSelect?: boolean
   defaultMultiSelect?: boolean
   onRequestClose?: () => void
+  sortOptions?: boolean
+  wrapOptionLabels?: boolean
 }
 
 type ChoiceSelectControlProps = ChoiceSelectMenuProps & {
@@ -76,7 +78,9 @@ function focusAdjacentDocumentControl(anchor: HTMLElement, excluded: HTMLElement
 }
 
 function optionClassName(selected: boolean) {
-  return selected ? 'table-filter-option table-filter-option--selected' : 'table-filter-option'
+  return selected
+    ? 'choice-select-option choice-select-option--selected table-filter-option table-filter-option--selected'
+    : 'choice-select-option table-filter-option'
 }
 
 function choiceSelectPopoverPosition(
@@ -139,11 +143,13 @@ export function ChoiceSelectMenu({
   allowMultiSelect = false,
   defaultMultiSelect = false,
   onRequestClose,
+  sortOptions = true,
+  wrapOptionLabels = false,
 }: ChoiceSelectMenuProps) {
   const [multiSelect, setMultiSelect] = useState(defaultMultiSelect)
   const visibleOptions = useMemo(
-    () => options.slice().sort((left, right) => left.label.localeCompare(right.label, 'zh-Hans-CN')),
-    [options],
+    () => sortOptions ? options.slice().sort((left, right) => left.label.localeCompare(right.label, 'zh-Hans-CN')) : options.slice(),
+    [options, sortOptions],
   )
   const selectedValueSet = useMemo(() => new Set(selectedValues), [selectedValues])
   const singleSelectedValue = selectedValues[0] ?? ''
@@ -162,7 +168,7 @@ export function ChoiceSelectMenu({
   }
 
   return (
-    <div className="choice-select-menu" role="group" aria-label={`${label}选项`}>
+    <div className={wrapOptionLabels ? 'choice-select-menu choice-select-menu--wrap-labels' : 'choice-select-menu'} role="group" aria-label={`${label}选项`}>
       <div className="choice-select-menu__top-row">
         <button
           aria-pressed={selectedValues.length === 0}
@@ -231,6 +237,8 @@ export function ChoiceSelectField({
   disabled = false,
   fieldClassName,
   required = false,
+  sortOptions = true,
+  wrapOptionLabels = false,
 }: ChoiceSelectControlProps) {
   const className = ['field', 'choice-select-field', fieldClassName].filter(Boolean).join(' ')
 
@@ -246,6 +254,8 @@ export function ChoiceSelectField({
         allowMultiSelect={allowMultiSelect}
         disabled={disabled}
         required={required}
+        sortOptions={sortOptions}
+        wrapOptionLabels={wrapOptionLabels}
       />
     </div>
   )
@@ -263,6 +273,8 @@ export function ChoiceSelectControl({
   required = false,
   rootClassName = 'choice-select',
   triggerClassName = 'choice-select-trigger',
+  sortOptions = true,
+  wrapOptionLabels = false,
 }: ChoiceSelectControlProps) {
   const listId = useId()
   const popoverRef = useRef<HTMLDivElement | null>(null)
@@ -407,6 +419,8 @@ export function ChoiceSelectControl({
     'choice-select-popover',
     popoverPosition?.placement === 'top' ? 'choice-select-popover--top' : undefined,
   ].filter(Boolean).join(' ')
+  const resolvedRootClassName = [rootClassName, wrapOptionLabels ? 'choice-select--wrap-labels' : undefined].filter(Boolean).join(' ')
+  const resolvedTriggerClassName = [triggerClassName, wrapOptionLabels ? 'choice-select-trigger--wrap-labels' : undefined].filter(Boolean).join(' ')
   const popover = open && !disabled && typeof document !== 'undefined'
     ? createPortal(
       <div
@@ -430,6 +444,8 @@ export function ChoiceSelectControl({
           allowMultiSelect={allowMultiSelect}
           defaultMultiSelect={selectedValues.length > 1}
           onRequestClose={() => closePopover(true)}
+          sortOptions={sortOptions}
+          wrapOptionLabels={wrapOptionLabels}
         />
       </div>,
       document.body,
@@ -437,7 +453,7 @@ export function ChoiceSelectControl({
     : null
 
   return (
-    <div className={rootClassName} ref={rootRef}>
+    <div className={resolvedRootClassName} ref={rootRef}>
       {required ? (
         <input
           aria-hidden="true"
@@ -461,7 +477,7 @@ export function ChoiceSelectControl({
         aria-invalid={validationInvalid || undefined}
         aria-label={ariaLabel}
         aria-required={required || undefined}
-        className={triggerClassName}
+        className={resolvedTriggerClassName}
         disabled={disabled}
         ref={triggerRef}
         type="button"

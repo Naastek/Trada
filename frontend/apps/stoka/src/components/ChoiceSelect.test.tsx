@@ -134,4 +134,34 @@ describe('ChoiceSelectField', () => {
       width: '220px',
     })
   })
+
+  it('preserves business ordering and wraps long operational labels when requested', async () => {
+    const user = userEvent.setup()
+
+    render(
+      <ChoiceSelectField
+        label="关联审批"
+        selectedValues={[]}
+        onSelectedValuesChange={() => undefined}
+        options={[
+          { value: 'newest', label: '出差事由：客户项目现场沟通 · 出差行程：上海、深圳、2026-07-25' },
+          { value: 'older', label: '出差事由：季度复盘 · 出差行程：北京、上海、2026-07-20' },
+        ]}
+        sortOptions={false}
+        wrapOptionLabels
+      />,
+    )
+
+    const trigger = screen.getByRole('button', { name: '选择关联审批' })
+    expect(trigger.closest('.choice-select')).toHaveClass('choice-select--wrap-labels')
+    await user.click(trigger)
+
+    const options = screen.getAllByRole('option')
+    expect(options.map((option) => option.textContent)).toEqual([
+      '出差事由：客户项目现场沟通 · 出差行程：上海、深圳、2026-07-25',
+      '出差事由：季度复盘 · 出差行程：北京、上海、2026-07-20',
+    ])
+    expect(options[0]).toHaveClass('choice-select-option')
+    expect(screen.getByRole('group', { name: '关联审批选项' })).toHaveClass('choice-select-menu--wrap-labels')
+  })
 })

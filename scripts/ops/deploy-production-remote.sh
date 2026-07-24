@@ -945,6 +945,7 @@ export NODE_ENV=production HOST=127.0.0.1 PORT=8794
 export SQLITE_PATH="$sqlite_path" EXPENSES_STORAGE_DIR="$storage_dir"
 export PLATFORM_AUTH_MODE=required PLATFORM_AUTH_VERIFY_URL=http://127.0.0.1:5176
 export PLATFORM_SESSION_COOKIE_NAME=passauth_session
+command -v pdftoppm >/dev/null || { echo "Expenses PDF preview dependency is missing: pdftoppm" >&2; exit 1; }
 cd "$release_root"
 node scripts/ops/expenses-production-preflight.mjs
 ' bash "$expenses_env_file" "$release_root" "$expenses_sqlite_path" "$expenses_storage_dir"

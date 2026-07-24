@@ -2186,6 +2186,7 @@ test('deployment uploads into an isolated incoming tree and validates the full r
   }
   assert.ok(sharedBuild < allBuilds, 'shared packages must build before application builds')
   assert.match(remote, /node scripts\/ops\/expenses-production-preflight\.mjs/)
+  assert.match(remote, /command -v pdftoppm/)
   assert.ok(candidateBuild < acquireDatabaseLocks, 'database locks must start only after release-scoped candidate build')
   assert.doesNotMatch(remote, /docker compose[^\n]*build app/)
   assert.ok(acquireDatabaseLocks < createDatabaseBackups, 'database locks must cover every deployment backup')

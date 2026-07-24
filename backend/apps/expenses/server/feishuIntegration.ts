@@ -259,6 +259,8 @@ function queryInstanceCandidate(value: Record<string, unknown>) {
     userId: text(instance.user_id),
     activityType: '',
     activityDescription: '',
+    travelReason: '',
+    travelItinerary: '',
   }
 }
 
@@ -277,6 +279,7 @@ function displayWidgetValue(widget: Record<string, unknown>) {
     if (typeof value === 'number' || typeof value === 'boolean') return String(value)
     if (Array.isArray(value)) return [...new Set(value.map((entry) => render(entry, depth + 1)).filter(Boolean))].join('、')
     if (!object(value)) return ''
+    if (Object.hasOwn(value, 'id') && Object.hasOwn(value, 'type') && Object.hasOwn(value, 'value')) return render(value.value, depth + 1)
     for (const key of ['text', 'name', 'label', 'display_name', 'value']) {
       const rendered = render(value[key], depth + 1)
       if (rendered) return rendered
@@ -297,6 +300,8 @@ function activityMetadata(instance: Record<string, unknown>) {
   return {
     activityType: instanceNamedFieldValue(instance, '活动经费类型'),
     activityDescription: instanceNamedFieldValue(instance, '活动说明'),
+    travelReason: instanceNamedFieldValue(instance, '出差事由'),
+    travelItinerary: instanceNamedFieldValue(instance, '出差行程'),
   }
 }
 
@@ -461,7 +466,7 @@ export class ExpensesFeishuIntegration {
     private readonly repository: Repository,
     encryptionSecret: string,
     private readonly api: FeishuApi = createExpensesFeishuApi(),
-    private readonly options: { now?: () => Date; pdfFontPath?: string; readPdfFile?: (path: string) => Promise<Buffer> } = {},
+    private readonly options: { now?: () => Date; pdfFontPath?: string; readPdfFile?: (path: string) => Promise<Buffer>; connectMetadataBudgetMs?: number } = {},
   ) {
     this.db = new DatabaseSync(sqlitePath)
     this.encryptionKey = createHash('sha256').update(encryptionSecret).digest()
@@ -968,23 +973,56 @@ export class ExpensesFeishuIntegration {
     const queriedInstances = requiredConnectFields.length ? await this.api.queryApprovalInstances(connection, identity.feishuUserId) : []
     let candidates = queriedInstances.map(queryInstanceCandidate).filter((candidate) => candidate.instanceCode && candidate.userId === identity.feishuUserId)
     const activityCategoryOptionIds = new Set(Object.entries(connection.categoryOptions).filter(([category]) => ['招待费', '团建费'].includes(activityTypeCategory(category))).map(([, optionId]) => optionId))
+    const travelCategoryOptionIds = new Set(Object.entries(connection.categoryOptions).filter(([category]) => category.replace(/\s+/g, '') === '差旅费').map(([, optionId]) => optionId))
     const isActivityRequirement = (requirement: ConnectRequirement) => requirement.categoryOptionIds.some((optionId) => activityCategoryOptionIds.has(optionId))
-    const activityDefinitionIds = new Set(requiredConnectFields.filter(isActivityRequirement).flatMap((requirement) => requirement.definitionIds))
-    const activityCandidates = candidates.filter((candidate) => activityDefinitionIds.has(candidate.definitionId)).sort((left, right) => right.startTime.localeCompare(left.startTime)).slice(0, 100)
+    const isTravelRequirement = (requirement: ConnectRequirement) => requirement.categoryOptionIds.some((optionId) => travelCategoryOptionIds.has(optionId))
+    const metadataCandidatesByInstance = new Map<string, ReturnType<typeof queryInstanceCandidate>>()
+    for (const requirement of requiredConnectFields.filter((entry) => isActivityRequirement(entry) || isTravelRequirement(entry))) {
+      candidates
+        .filter((candidate) => requirement.definitionIds.includes(candidate.definitionId))
+        .sort((left, right) => right.startTime.localeCompare(left.startTime))
+        .slice(0, 100)
+        .forEach((candidate) => metadataCandidatesByInstance.set(candidate.instanceCode, candidate))
+    }
+    const metadataCandidates = [...metadataCandidatesByInstance.values()]
     const activityMetadataByInstance = new Map<string, ReturnType<typeof activityMetadata>>()
-    let activityCandidateLoadFailures = 0
-    for (let index = 0; index < activityCandidates.length; index += 5) {
-      const chunk = activityCandidates.slice(index, index + 5)
-      const details = await Promise.allSettled(chunk.map(async (candidate) => [candidate.instanceCode, await this.activityMetadataFor(connection, candidate.instanceCode)] as const))
-      for (const detail of details) {
+    const metadataLoadFailuresByDefinition = new Map<string, number>()
+    const metadataDeadline = Date.now() + Math.max(1, this.options.connectMetadataBudgetMs ?? 10_000)
+    const recordMetadataFailures = (failedCandidates: typeof metadataCandidates) => {
+      for (const candidate of failedCandidates) {
+        metadataLoadFailuresByDefinition.set(candidate.definitionId, (metadataLoadFailuresByDefinition.get(candidate.definitionId) ?? 0) + 1)
+      }
+    }
+    for (let index = 0; index < metadataCandidates.length; index += 5) {
+      const chunk = metadataCandidates.slice(index, index + 5)
+      const remainingBudgetMs = metadataDeadline - Date.now()
+      if (remainingBudgetMs <= 0) {
+        recordMetadataFailures(metadataCandidates.slice(index))
+        break
+      }
+      const pendingDetails = Promise.allSettled(chunk.map(async (candidate) => [candidate.instanceCode, await this.activityMetadataFor(connection, candidate.instanceCode)] as const))
+      let timeout: ReturnType<typeof setTimeout> | undefined
+      const details = await Promise.race([
+        pendingDetails,
+        new Promise<null>((resolve) => { timeout = setTimeout(() => resolve(null), remainingBudgetMs) }),
+      ]).finally(() => { if (timeout) clearTimeout(timeout) })
+      if (!details) {
+        recordMetadataFailures(metadataCandidates.slice(index))
+        break
+      }
+      for (const [detailIndex, detail] of details.entries()) {
         if (detail.status === 'fulfilled') activityMetadataByInstance.set(detail.value[0], detail.value[1])
-        else activityCandidateLoadFailures += 1
+        else {
+          const definitionId = chunk[detailIndex]?.definitionId ?? ''
+          metadataLoadFailuresByDefinition.set(definitionId, (metadataLoadFailuresByDefinition.get(definitionId) ?? 0) + 1)
+        }
       }
     }
     candidates = candidates.map((candidate) => ({ ...candidate, ...activityMetadataByInstance.get(candidate.instanceCode) }))
     const connectFields = requiredConnectFields.flatMap((requirement) => {
       const categories = preview.details.filter((row) => requirement.categoryOptionIds.length === 0 || requirement.categoryOptionIds.includes(connection.categoryOptions[row.category])).map((row) => row.category)
       const activityRequirement = isActivityRequirement(requirement)
+      const travelRequirement = isTravelRequirement(requirement)
       const optionsFor = (category = '') => candidates
         .filter((candidate) => requirement.definitionIds.includes(candidate.definitionId))
         .filter((candidate) => !activityRequirement || Boolean(candidate.activityType) && (!category || activityTypeMatchesCategory(candidate.activityType, category)))
@@ -994,9 +1032,15 @@ export class ExpensesFeishuIntegration {
           instanceCode: candidate.instanceCode, approvalCode: candidate.approvalCode, approvalName: candidate.approvalName || requirement.name,
           title: candidate.title, serialId: candidate.serialId, status: candidate.status, startTime: candidate.startTime, endTime: candidate.endTime,
           activityType: candidate.activityType, activityDescription: candidate.activityDescription,
+          travelReason: candidate.travelReason, travelItinerary: candidate.travelItinerary,
         }))
       const options = optionsFor()
-      const loadWarning = activityRequirement && activityCandidateLoadFailures ? `有 ${activityCandidateLoadFailures} 条活动经费申请暂时无法读取，已隐藏；请稍后重新打开本窗口。` : ''
+      const metadataLoadFailures = requirement.definitionIds.reduce((sum, definitionId) => sum + (metadataLoadFailuresByDefinition.get(definitionId) ?? 0), 0)
+      const loadWarning = activityRequirement && metadataLoadFailures
+        ? `有 ${metadataLoadFailures} 条活动经费申请暂时无法读取，已隐藏；请稍后重新打开本窗口。`
+        : travelRequirement && metadataLoadFailures
+          ? `有 ${metadataLoadFailures} 条出差申请详情暂时无法读取，已保留审批编号；请稍后重新打开本窗口。`
+          : ''
       if (requirement.placement === 'topLevel') return [{ widgetId: requirement.widgetId, selectionKey: requirement.widgetId, name: requirement.name, required: requirement.required, placement: requirement.placement, categories, options, loadWarning }]
       return categories.map((category) => {
         const categoryOptions = optionsFor(category)

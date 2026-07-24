@@ -144,7 +144,8 @@ describe('Workbench', () => {
     loadReviewPreview()
     fireEvent.click(screen.getByRole('button', { name: '确认本张无误' }))
     expect(screen.getByRole('button', { name: '确认并提交' })).toBeDisabled()
-    fireEvent.change(screen.getByLabelText('外出申请'), { target: { value: 'outside-instance' } })
+    fireEvent.click(screen.getByRole('button', { name: '选择外出申请' }))
+    fireEvent.click(screen.getByRole('option', { name: /客户拜访/u }))
     fireEvent.click(screen.getByRole('button', { name: '确认并提交' }))
     await waitFor(() => expect(api.submitFeishuApproval).toHaveBeenCalledWith(batch.id, { ...preview, connectSelections: { 'outside-connect': 'outside-instance' }, reviewedItemIds: [autoItem.id] }))
   })
@@ -170,7 +171,7 @@ describe('Workbench', () => {
       feishuUserName: '飞书操作员',
       attachments: ['报销明细.xlsx', '报销附件.pdf'],
       connectFields: [
-        { widgetId: 'travel-connect', selectionKey: 'travel-connect:travel-option', name: '差旅费 → 出差申请', required: true, placement: 'detailRow', categories: ['差旅费'], options: [{ instanceCode: 'travel-instance', approvalCode: 'travel-approval', approvalName: '出差申请', title: '上海出差', serialId: '202607230001', status: 'approved', startTime: '1784764800000', endTime: '' }] },
+        { widgetId: 'travel-connect', selectionKey: 'travel-connect:travel-option', name: '差旅费 → 出差申请', required: true, placement: 'detailRow', categories: ['差旅费'], options: [{ instanceCode: 'travel-instance', approvalCode: 'travel-approval', approvalName: '出差申请', title: '上海出差', serialId: '202607230001', status: 'approved', startTime: '1784764800000', endTime: '', travelReason: '客户项目现场沟通', travelItinerary: '上海、深圳、2026-07-25' }] },
         { widgetId: 'activity-connect', selectionKey: 'activity-connect:entertainment-option', name: '招待费 → 活动经费申请', required: true, placement: 'detailRow', categories: ['招待费'], options: [{ instanceCode: 'entertainment-instance', approvalCode: 'activity-approval', approvalName: '活动经费申请', title: '', serialId: '202607230002', status: 'approved', startTime: '1784851200000', endTime: '', activityType: '招待费', activityDescription: '客户晚宴' }], loadWarning: '有 1 条活动经费申请暂时无法读取，已隐藏；请稍后重新打开本窗口。' },
         { widgetId: 'activity-connect', selectionKey: 'activity-connect:team-building-option', name: '团建费 → 活动经费申请', required: true, placement: 'detailRow', categories: ['团建费'], options: [{ instanceCode: 'team-building-instance', approvalCode: 'activity-approval', approvalName: '活动经费申请', title: '', serialId: '202607230003', status: 'approved', startTime: '1784937600000', endTime: '', activityType: '团建费', activityDescription: '研发团队拓展' }] },
       ],
@@ -182,13 +183,20 @@ describe('Workbench', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '提交飞书费用报销' }))
     expect(await screen.findByRole('heading', { name: '提交前目视复核全部发票' })).toBeInTheDocument()
-    expect(screen.getByLabelText('招待费 → 活动经费申请')).toHaveTextContent('活动经费类型：招待费 · 活动说明：客户晚宴')
-    expect(screen.getByLabelText('团建费 → 活动经费申请')).toHaveTextContent('活动经费类型：团建费 · 活动说明：研发团队拓展')
+    const travelSelect = screen.getByRole('button', { name: '选择差旅费 → 出差申请' })
+    fireEvent.click(travelSelect)
+    expect(screen.getByRole('option', { name: /出差事由：客户项目现场沟通 · 出差行程：上海、深圳、2026-07-25/u })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('option', { name: /出差事由：客户项目现场沟通/u }))
+    const entertainmentSelect = screen.getByRole('button', { name: '选择招待费 → 活动经费申请' })
+    fireEvent.click(entertainmentSelect)
+    expect(screen.getByRole('option', { name: /活动经费类型：招待费 · 活动说明：客户晚宴/u })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('option', { name: /活动经费类型：招待费/u }))
+    const teamBuildingSelect = screen.getByRole('button', { name: '选择团建费 → 活动经费申请' })
+    fireEvent.click(teamBuildingSelect)
+    expect(screen.getByRole('option', { name: /活动经费类型：团建费 · 活动说明：研发团队拓展/u })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('option', { name: /活动经费类型：团建费/u }))
     expect(screen.getByText(/有 1 条活动经费申请暂时无法读取，已隐藏；请稍后重新打开本窗口。/)).toBeInTheDocument()
 
-    fireEvent.change(screen.getByLabelText('差旅费 → 出差申请'), { target: { value: 'travel-instance' } })
-    fireEvent.change(screen.getByLabelText('招待费 → 活动经费申请'), { target: { value: 'entertainment-instance' } })
-    fireEvent.change(screen.getByLabelText('团建费 → 活动经费申请'), { target: { value: 'team-building-instance' } })
     loadReviewPreview()
     fireEvent.click(screen.getByRole('button', { name: '确认本张无误' }))
     fireEvent.click(screen.getByRole('button', { name: '确认并提交' }))
@@ -213,7 +221,7 @@ describe('Workbench', () => {
     fireEvent.click(screen.getByRole('button', { name: '提交飞书费用报销' }))
 
     expect(await screen.findByRole('heading', { name: '提交前目视复核全部发票' })).toBeInTheDocument()
-    expect(screen.getByLabelText('出差申请')).toHaveDisplayValue('暂无已通过的出差申请')
+    expect(screen.getByRole('button', { name: '选择出差申请' })).toHaveTextContent('暂无已通过的出差申请')
     expect(screen.getByText(/请先在飞书提交并通过对应审批/)).toBeInTheDocument()
     loadReviewPreview()
     fireEvent.click(screen.getByRole('button', { name: '确认本张无误' }))

@@ -726,6 +726,8 @@ export function SelectField({
   disabled = false,
   emptyLabel = '请选择',
   fieldClassName,
+  sortOptions = true,
+  wrapOptionLabels = false,
 }: {
   label: string
   value: string
@@ -735,6 +737,8 @@ export function SelectField({
   disabled?: boolean
   emptyLabel?: string
   fieldClassName?: string
+  sortOptions?: boolean
+  wrapOptionLabels?: boolean
 }) {
   return (
     <ChoiceSelectField
@@ -746,6 +750,8 @@ export function SelectField({
       disabled={disabled}
       fieldClassName={fieldClassName}
       required={required}
+      sortOptions={sortOptions}
+      wrapOptionLabels={wrapOptionLabels}
     />
   )
 }

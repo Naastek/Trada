@@ -106,6 +106,27 @@ function activityInstance(activityType: string, description: string) {
   }
 }
 
+function travelInstance(reason: string) {
+  return {
+    approval_code: 'travel-approval',
+    user_id: 'feishu-user-1',
+    status: 'APPROVED',
+    form: JSON.stringify([
+      { id: 'travel-reason', name: '出差事由', type: 'textarea', value: reason },
+      {
+        id: 'travel-itinerary',
+        name: '出差行程',
+        type: 'fieldList',
+        value: [[
+          { id: 'departure', name: '出发地', type: 'input', value: '上海' },
+          { id: 'destination', name: '目的地', type: 'input', value: '深圳' },
+          { id: 'departure-date', name: '出发日期', type: 'date', value: '2026-07-25' },
+        ]],
+      },
+    ]),
+  }
+}
+
 function approvalEvent(instanceCode: string, approvalCode = 'approval-1') {
   return {
     header: { token: 'verification-token', app_id: 'cli_test', tenant_key: 'tenant-1', event_type: 'approval_instance' },
@@ -113,7 +134,10 @@ function approvalEvent(instanceCode: string, approvalCode = 'approval-1') {
   }
 }
 
-async function fixture(now: () => Date = () => new Date('2026-07-19T08:00:00+08:00')) {
+async function fixture(
+  now: () => Date = () => new Date('2026-07-19T08:00:00+08:00'),
+  options: { connectMetadataBudgetMs?: number } = {},
+) {
   const directory = mkdtempSync(join(tmpdir(), 'expenses-feishu-'))
   directories.push(directory)
   const source = await PDFDocument.create(); source.addPage([100, 100])
@@ -144,7 +168,7 @@ async function fixture(now: () => Date = () => new Date('2026-07-19T08:00:00+08:
   const setupDb = new DatabaseSync(sqlitePath)
   setupDb.exec('create table expenses_audit_logs (id text primary key, actor_auth_user_id text not null, actor_display_name text not null, action text not null, category_name text, summary text not null, created_at text not null)')
   setupDb.close()
-  const integration = new ExpensesFeishuIntegration(sqlitePath, repository, 'test-encryption-key', api, { now, pdfFontPath: resolve('server/assets/NotoSansCJKsc-Regular.otf') })
+  const integration = new ExpensesFeishuIntegration(sqlitePath, repository, 'test-encryption-key', api, { now, pdfFontPath: resolve('server/assets/NotoSansCJKsc-Regular.otf'), ...options })
   return { api, integration, repository, sqlitePath }
 }
 
@@ -380,16 +404,22 @@ describe('Expenses Feishu integration', () => {
     api.getApprovalDefinition.mockResolvedValue(mixedExpenseConnectDefinition())
     api.queryApprovalInstances.mockResolvedValue([
       { approval: { approval_id: 'travel-definition', code: 'travel-approval', name: '出差申请' }, instance: { code: 'travel-instance', user_id: 'feishu-user-1', status: 'approved', title: '上海出差', serial_id: '202607230001', start_time: '1784764800000' } },
+      { approval: { approval_id: 'travel-definition', code: 'travel-approval', name: '出差申请' }, instance: { code: 'travel-unavailable-instance', user_id: 'feishu-user-1', status: 'approved', title: '北京出差', serial_id: '202607230005', start_time: '1784764800001' } },
       { approval: { approval_id: 'activity-definition', code: 'activity-approval', name: '活动经费申请' }, instance: { code: 'entertainment-instance', user_id: 'feishu-user-1', status: 'approved', serial_id: '202607230002', start_time: '1784851200000' } },
       { approval: { approval_id: 'activity-definition', code: 'activity-approval', name: '活动经费申请' }, instance: { code: 'team-building-instance', user_id: 'feishu-user-1', status: 'approved', serial_id: '202607230003', start_time: '1784937600000' } },
       { approval: { approval_id: 'activity-definition', code: 'activity-approval', name: '活动经费申请' }, instance: { code: 'temporarily-unavailable-instance', user_id: 'feishu-user-1', status: 'approved', serial_id: '202607230004', start_time: '1785024000000' } },
+      ...Array.from({ length: 200 }, (_, index) => ({
+        approval: { approval_id: 'activity-definition', code: 'activity-approval', name: '活动经费申请' },
+        instance: { code: `activity-overflow-${index}`, user_id: 'feishu-user-1', status: 'approved', serial_id: `overflow-${index}`, start_time: String(1_784_800_000_000 + index) },
+      })),
     ])
     let entertainmentType = '招待费'
     api.getApprovalInstance.mockImplementation(async (_connection, instanceCode) => {
-      if (instanceCode === 'temporarily-unavailable-instance') throw new Error('飞书详情暂时不可用')
+      if (instanceCode === 'temporarily-unavailable-instance' || instanceCode === 'travel-unavailable-instance') throw new Error('飞书详情暂时不可用')
       if (instanceCode === 'entertainment-instance') return activityInstance(entertainmentType, '客户晚宴')
       if (instanceCode === 'team-building-instance') return activityInstance('团建费', '研发团队拓展')
-      return { approval_code: 'travel-approval', user_id: 'feishu-user-1', status: 'APPROVED' }
+      if (instanceCode.startsWith('activity-overflow-')) return activityInstance('', '')
+      return travelInstance('客户项目现场沟通')
     })
     await integration.upsertIdentityLink({ authUserId: actor.authUserId, feishuUserId: 'feishu-user-1', feishuUserName: '张三', accountOptionId: '' }, admin)
     ;(integration as unknown as { db: { prepare(sql: string): { run(...args: unknown[]): void } }; encrypt(value: string): string }).db.prepare('update expenses_feishu_identity_links set encrypted_native_account_value = ?, updated_at = ? where auth_user_id = ?').run((integration as unknown as { encrypt(value: string): string }).encrypt(JSON.stringify({ account_id: 'account-1' })), '2026-07-19', actor.authUserId)
@@ -397,7 +427,21 @@ describe('Expenses Feishu integration', () => {
     const preview = await integration.preview('batch-1', actor)
 
     expect(preview.connectFields).toEqual([
-      expect.objectContaining({ selectionKey: 'travel-connect:travel-option', name: '差旅费 → 出差申请', categories: ['差旅费'], options: [expect.objectContaining({ instanceCode: 'travel-instance' })] }),
+      expect.objectContaining({
+        selectionKey: 'travel-connect:travel-option',
+        name: '差旅费 → 出差申请',
+        categories: ['差旅费'],
+        options: expect.arrayContaining([expect.objectContaining({
+          instanceCode: 'travel-instance',
+          travelReason: '客户项目现场沟通',
+          travelItinerary: '上海、深圳、2026-07-25',
+        }), expect.objectContaining({
+          instanceCode: 'travel-unavailable-instance',
+          travelReason: '',
+          travelItinerary: '',
+        })]),
+        loadWarning: '有 1 条出差申请详情暂时无法读取，已保留审批编号；请稍后重新打开本窗口。',
+      }),
       expect.objectContaining({
         selectionKey: 'activity-connect:entertainment-option',
         name: '招待费 → 活动经费申请',
@@ -440,6 +484,30 @@ describe('Expenses Feishu integration', () => {
       expect.arrayContaining([{ id: 'activity-connect', type: 'connect', value: ['entertainment-instance'] }]),
       expect.arrayContaining([{ id: 'activity-connect', type: 'connect', value: ['team-building-instance'] }]),
     ])
+    integration.close()
+  })
+
+  it('returns approval candidates with a warning when Feishu metadata exceeds the preview budget', async () => {
+    const { api, integration } = await fixture(undefined, { connectMetadataBudgetMs: 10 })
+    integration.saveConnection(config(), admin)
+    const definition = connectDefinition()
+    const account = definition.form.find((widget) => widget.id === config().fields.account)!
+    account.type = 'radioV2'
+    account.option = [{ value: 'bank-option-1', text: '工资卡' }]
+    api.getApprovalDefinition.mockResolvedValue(definition)
+    api.queryApprovalInstances.mockResolvedValue([
+      { approval: { approval_id: 'travel-definition', code: 'travel-approval', name: '出差申请' }, instance: { code: 'slow-travel-instance', user_id: 'feishu-user-1', status: 'approved', serial_id: '202607240001', start_time: '1784937600000' } },
+    ])
+    api.getApprovalInstance.mockImplementation(() => new Promise(() => undefined))
+    await integration.upsertIdentityLink({ authUserId: actor.authUserId, feishuUserId: 'feishu-user-1', feishuUserName: '张三', accountOptionId: 'bank-option-1' }, admin)
+
+    const preview = await integration.preview('batch-1', actor)
+
+    expect(preview.connectFields).toContainEqual(expect.objectContaining({
+      selectionKey: 'travel-connect:travel-option',
+      options: [expect.objectContaining({ instanceCode: 'slow-travel-instance', travelReason: '', travelItinerary: '' })],
+      loadWarning: '有 1 条出差申请详情暂时无法读取，已保留审批编号；请稍后重新打开本窗口。',
+    }))
     integration.close()
   })
 

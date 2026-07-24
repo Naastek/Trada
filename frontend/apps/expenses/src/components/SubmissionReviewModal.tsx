@@ -1,7 +1,7 @@
 import { Check, ChevronDown, ChevronUp, Pencil, Save } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Button, IconButton } from '@trada/ui/controls'
-import { Field, NativeSelectField } from '@trada/ui/form'
+import { Field, NativeSelectField, SelectField } from '@trada/ui/form'
 import { Modal } from '@trada/ui/surfaces'
 import { ErrorState } from '@trada/ui/states'
 import { batchItemFileUrl, batchItemReadablePreviewUrl, type BatchItem, type FeishuConnectField, type FeishuPreview, type PdfExportField, type PdfExportSettings } from '../api/client'
@@ -42,7 +42,15 @@ function isTypingTarget(target: EventTarget | null) {
 function connectOptionLabel(option: FeishuConnectField['options'][number]) {
   const timestamp = option.startTime ? Number(option.startTime) : Number.NaN
   const startDate = Number.isFinite(timestamp) && !Number.isNaN(new Date(timestamp).getTime()) ? new Date(timestamp).toLocaleDateString('zh-CN') : ''
-  return [option.activityType ? `活动经费类型：${option.activityType}` : '', option.activityDescription ? `活动说明：${option.activityDescription}` : '', option.title, option.serialId ? `#${option.serialId}` : '', startDate].filter(Boolean).join(' · ')
+  return [
+    option.travelReason ? `出差事由：${option.travelReason}` : '',
+    option.travelItinerary ? `出差行程：${option.travelItinerary}` : '',
+    option.activityType ? `活动经费类型：${option.activityType}` : '',
+    option.activityDescription ? `活动说明：${option.activityDescription}` : '',
+    option.title,
+    option.serialId ? `#${option.serialId}` : '',
+    startDate,
+  ].filter(Boolean).join(' · ')
 }
 
 function pdfFieldText(field: PdfExportField, item: BatchItem, index: number, exportDate: string) {
@@ -289,7 +297,7 @@ export function SubmissionReviewModal({
         <div><span>自动上传</span><strong>{preview.attachments.join('、')}</strong></div>
       </section>
 
-      {preview.connectFields.length ? <section className="submission-review__connect-fields"><strong>关联审批</strong>{preview.connectFields.map((field) => <div key={field.selectionKey}><NativeSelectField label={field.name} required={field.required} value={connectSelections[field.selectionKey] ?? ''} onChange={(value) => onConnectSelectionChange(field.selectionKey, value)}><option value="">{field.options.length ? `请选择${field.name}` : `暂无已通过的${field.name}`}</option>{field.options.map((option) => <option key={option.instanceCode} value={option.instanceCode}>{connectOptionLabel(option)}</option>)}</NativeSelectField>{field.options.length === 0 ? <small>请先在飞书提交并通过对应审批，然后重新打开本窗口。</small> : field.loadWarning ? <small>{field.loadWarning}</small> : null}</div>)}</section> : null}
+      {preview.connectFields.length ? <section className="submission-review__connect-fields"><strong>关联审批</strong>{preview.connectFields.map((field) => <div key={field.selectionKey}><SelectField emptyLabel={field.options.length ? `请选择${field.name}` : `暂无已通过的${field.name}`} label={field.name} options={field.options.map((option) => ({ value: option.instanceCode, label: connectOptionLabel(option) }))} required={field.required} sortOptions={false} value={connectSelections[field.selectionKey] ?? ''} wrapOptionLabels onChange={(value) => onConnectSelectionChange(field.selectionKey, value)} />{field.options.length === 0 ? <small>请先在飞书提交并通过对应审批，然后重新打开本窗口。</small> : field.loadWarning ? <small>{field.loadWarning}</small> : null}</div>)}</section> : null}
 
       <footer className="submission-review__footer">
         <div className="submission-review__invoice-dots" aria-label="发票复核进度">{items.map((item, index) => <button aria-label={`查看第 ${index + 1} 张发票：${item.original_filename}`} className={index === currentIndex ? 'is-current' : reviewedIds.has(item.id) ? 'is-reviewed' : ''} key={item.id} type="button" onClick={() => { if (!dirty) setCurrentIndex(index); else setLocalError('请先保存或撤销当前字段修改，再切换发票。') }}>{reviewedIds.has(item.id) ? <Check aria-hidden="true" size={12} /> : index + 1}</button>)}</div>

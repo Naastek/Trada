@@ -532,6 +532,54 @@ button {
   overflow: auto;
 }
 
+.choice-select-option {
+  min-height: 30px;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-text);
+  cursor: pointer;
+  padding: 0 8px;
+  text-align: left;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.choice-select-option:hover,
+.choice-select-option:focus-visible {
+  background: var(--color-surface-subtle);
+  color: var(--color-brand-strong);
+}
+
+.choice-select-option--selected {
+  background: var(--color-brand-soft);
+  color: var(--color-brand-strong);
+}
+
+.choice-select--wrap-labels .choice-select-trigger {
+  min-height: 36px;
+  height: auto;
+  padding-block: 8px;
+}
+
+.choice-select--wrap-labels .choice-select-trigger span,
+.choice-select-menu--wrap-labels .choice-select-option {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+}
+
+.choice-select-menu--wrap-labels .choice-select-option {
+  min-height: 36px;
+  padding-block: 7px;
+}
+
 .choice-select-check-option {
   min-height: 30px;
   display: grid;

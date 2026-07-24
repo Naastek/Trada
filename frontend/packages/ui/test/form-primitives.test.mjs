@@ -116,6 +116,17 @@ test('NativeSelectField renders a native <select> (NOT the ChoiceSelect popover)
   assert.ok(!nativeBlock.slice(0, nativeBlock.indexOf('export function TextAreaField')).includes('ChoiceSelectField'))
 })
 
+test('ChoiceSelect owns shared option styling and supports long ordered form choices', () => {
+  const choiceSource = readFileSync(new URL('../src/choiceSelect.tsx', import.meta.url), 'utf8')
+  assert.match(choiceSource, /sortOptions\?: boolean/)
+  assert.match(choiceSource, /wrapOptionLabels\?: boolean/)
+  assert.match(choiceSource, /choice-select-option/)
+  assert.match(choiceSource, /choice-select-menu--wrap-labels/)
+  assert.match(foundationCss, /\.choice-select-option\s*\{/)
+  assert.match(foundationCss, /\.choice-select-menu--wrap-labels \.choice-select-option\s*\{/)
+  assert.match(foundationCss, /\.choice-select--wrap-labels \.choice-select-trigger span,/)
+})
+
 test('inputs support readOnly + invalid + native passthrough props', () => {
   // DateInput honors readOnly (so migrated read-only date fields stay read-only)
   // but renders an app-owned text trigger + calendar popover, not the browser date picker.
