@@ -53,6 +53,21 @@ describe('Stoka Design Mode', () => {
     expect(globalThis.fetch).toBe(productionFetch)
   })
 
+  it('provides a readable XSY shipment import preview fixture', async () => {
+    const designFetch = createStokaDesignModeFetch()
+
+    const mappings = await designFetch('/api/shipments/import/mappings').then((response) => response.json())
+    const preview = await designFetch('/api/shipments/import/preview', { method: 'POST' }).then((response) => response.json())
+
+    expect(mappings).toEqual({ mappingRevision: 1, mappings: [] })
+    expect(preview).toMatchObject({
+      summary: { totalRows: 560, errorRows: 4 },
+      warningCount: 869,
+      source: { kind: 'xsy', businessDate: '2026-07-24' },
+    })
+    expect(preview.rows[0]).toMatchObject({ disposition: 'out_of_scope', reason: 'historical_eta' })
+  })
+
   it('renders full matrix by default with workbench tabs and shipment pages without backend services', async () => {
     vi.stubGlobal('fetch', createStokaDesignModeFetch())
     window.history.replaceState(null, '', '/trada/stoka/')

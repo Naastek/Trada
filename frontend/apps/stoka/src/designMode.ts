@@ -618,6 +618,52 @@ function designCalculation() {
   return { calculation: { calculationRunId: 'DESIGN-STOKA-CALC' } }
 }
 
+const designShipmentImportPreview = {
+  summary: { totalRows: 560, importRows: 0, createRows: 0, updateRows: 0, skippedRows: 560, errorRows: 4 },
+  blockingRows: 4,
+  warningCount: 869,
+  errors: [
+    { sourceRow: 285, message: 'PRODUCT「WEI YI WHITE (SMP 41-43) BK」尚未映射到 Stoka 产品，也未标记为不导入' },
+    { sourceRow: 285, message: 'Port of Discharge「CHONGQING」尚未映射到 Stoka 仓库，也未标记为不导入' },
+    { sourceRow: 303, message: 'PRODUCT「WEI YI PURPLE (41-43)」尚未映射到 Stoka 产品，也未标记为不导入' },
+    { sourceRow: 303, message: 'Port of Discharge「CHONGQING」尚未映射到 Stoka 仓库，也未标记为不导入' },
+  ],
+  warnings: Array.from({ length: 10 }, (_, index) => ({
+    sourceRow: 378 + index,
+    message: 'Quantity (MT) 与 Directory (2) 回算结果不一致，已保留表中数值，请核对源表',
+  })),
+  source: {
+    kind: 'xsy',
+    sheetName: 'XSY 2026',
+    mappingRevision: 1,
+    businessDate: '2026-07-24',
+    formula: { recalculatedRows: 560, validRows: 560, missingRows: 0 },
+    scope: { todayOrFutureRows: 146, historicalRows: 386, invalidEtaRows: 28, blockingRows: 4 },
+    productMappings: [],
+    portMappings: [],
+  },
+  rows: [
+    {
+      sourceRow: 50,
+      bookingNo: 'GOSUSUB8102813',
+      productName: 'WEI YU GREEN (人造奶油) WHITE MARGARINE SMP 38-42',
+      eta: '2026-02-14',
+      disposition: 'out_of_scope',
+      reason: 'historical_eta',
+      issueCodes: [],
+    },
+    {
+      sourceRow: 51,
+      bookingNo: 'ID01013389',
+      productName: 'WEI YU BLUE (51-53)',
+      eta: '2026-02-13',
+      disposition: 'out_of_scope',
+      reason: 'historical_eta',
+      issueCodes: [],
+    },
+  ],
+}
+
 export function isStokaDesignModeEnabled(env: DesignModeEnv) {
   return env.DEV === true && env.VITE_DESIGN_MODE === 'true'
 }
@@ -729,6 +775,14 @@ export function createStokaDesignModeFetch(): typeof fetch {
 
     if (pathname.endsWith('/template')) {
       return blobResponse()
+    }
+
+    if (pathname === '/api/shipments/import/mappings' && method === 'GET') {
+      return jsonResponse({ mappingRevision: 1, mappings: [] })
+    }
+
+    if (pathname === '/api/shipments/import/preview' && method === 'POST') {
+      return jsonResponse(designShipmentImportPreview)
     }
 
     if (method !== 'GET') {

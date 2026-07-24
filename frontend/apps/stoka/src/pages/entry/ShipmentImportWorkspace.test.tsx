@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ShipmentImportWorkspace } from './ShipmentImportWorkspace'
@@ -177,6 +177,66 @@ describe('ShipmentImportWorkspace', () => {
     expect(screen.getByText(/不在本次同步范围，不会阻断/)).toBeInTheDocument()
     expect(screen.getByRole('table', { name: 'XSY 跳过与异常队列' })).toHaveTextContent('ETA POD 早于业务日，已跳过')
     expect(screen.getByText(/历史 ETA 已跳过/)).toBeInTheDocument()
+  })
+
+  it('translates XSY status codes and renders preview issues as readable vertical lists', async () => {
+    const preview = {
+      summary: { totalRows: 3, importRows: 0, createRows: 0, updateRows: 0, skippedRows: 3, errorRows: 2 },
+      blockingRows: 2,
+      errors: [
+        { sourceRow: 285, message: 'PRODUCT 尚未映射到 Stoka 产品' },
+        { sourceRow: 303, message: 'Port of Discharge 尚未映射到 Stoka 仓库' },
+      ],
+      warningCount: 10,
+      warnings: [
+        { sourceRow: 378, message: 'Quantity (MT) 与 Directory (2) 回算结果不一致' },
+        { sourceRow: 380, message: 'Quantity (MT) 与 Directory (2) 回算结果不一致' },
+      ],
+      source: {
+        kind: 'xsy' as const,
+        sheetName: 'XSY 2026',
+        mappingRevision: 1,
+        businessDate: '2026-07-24',
+        formula: { recalculatedRows: 3, validRows: 3, missingRows: 0 },
+        scope: { todayOrFutureRows: 0, historicalRows: 3, invalidEtaRows: 0, blockingRows: 2 },
+        productMappings: [],
+        portMappings: [],
+      },
+      rows: [{
+        sourceRow: 50,
+        bookingNo: 'GOSUSUB8102813',
+        productName: 'WHITE MARGARINE SMP 38-42',
+        eta: '2026-02-14',
+        disposition: 'out_of_scope',
+        reason: 'historical_eta',
+        issueCodes: [],
+      }],
+    }
+    const fetchMock = vi.fn(async (url: RequestInfo | URL) => {
+      if (String(url).includes('/api/shipments/import/mappings')) {
+        return new Response(JSON.stringify({ mappingRevision: 1, mappings: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      }
+      return new Response(JSON.stringify(preview), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const user = userEvent.setup()
+
+    render(<ShipmentImportWorkspace products={products} warehouses={warehouses} onClose={vi.fn()} onDownloadTemplate={vi.fn()} onConfirm={vi.fn(async () => ({ ok: true }))} />)
+    await user.upload(screen.getByLabelText('已填写船期安排数据文件'), new File(['xlsx'], '星双耀（2025-2026年）.xlsx'))
+    await user.click(screen.getByRole('button', { name: '预检船期安排数据' }))
+
+    const exceptionTable = await screen.findByRole('table', { name: 'XSY 跳过与异常队列' })
+    expect(exceptionTable).toHaveTextContent('范围外')
+    expect(exceptionTable).toHaveTextContent('ETA POD 2026-02-14 早于业务日 2026-07-24')
+    expect(exceptionTable).not.toHaveTextContent('out_of_scope')
+    expect(exceptionTable).not.toHaveTextContent('historical_eta')
+
+    const blockingIssues = screen.getByRole('region', { name: '阻断问题' })
+    const warningIssues = screen.getByRole('region', { name: '预检提醒' })
+    expect(blockingIssues).toHaveClass('shipment-import-workspace__issue-list')
+    expect(within(blockingIssues).getByRole('list')).toBeInTheDocument()
+    expect(within(warningIssues).getByRole('list')).toBeInTheDocument()
+    expect(warningIssues).toHaveTextContent('另有 8 条提醒')
   })
 
   it('locks confirmation as soon as a persisted mapping is edited locally', async () => {

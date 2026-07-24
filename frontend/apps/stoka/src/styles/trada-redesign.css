@@ -3845,6 +3845,90 @@ textarea {
 
 .shipment-import-workspace__mapping-target { color: var(--color-text-muted); font-size: 12px; }
 
+.shipment-import-workspace__table-text {
+  display: block;
+  min-width: 0;
+  max-width: 320px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+}
+
+.shipment-import-workspace__issue-list {
+  display: grid;
+  gap: 9px;
+  min-width: 0;
+  padding: 11px 12px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 8px;
+  background: var(--color-surface-subtle);
+}
+
+.shipment-import-workspace__issue-list--error {
+  border-color: color-mix(in srgb, var(--color-danger) 24%, var(--color-border-subtle));
+  background: color-mix(in srgb, var(--color-danger-soft) 58%, var(--color-surface));
+}
+
+.shipment-import-workspace__issue-heading {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  color: var(--color-heading);
+  line-height: 1.4;
+}
+
+.shipment-import-workspace__issue-list--error .shipment-import-workspace__issue-heading {
+  color: var(--color-danger-strong);
+}
+
+.shipment-import-workspace__issue-heading span {
+  margin-left: auto;
+  color: var(--color-text-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.shipment-import-workspace__issue-list ul {
+  display: grid;
+  gap: 6px;
+  max-height: 176px;
+  overflow: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  scrollbar-gutter: stable;
+}
+
+.shipment-import-workspace__issue-list li {
+  display: grid;
+  grid-template-columns: minmax(72px, auto) minmax(0, 1fr);
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--color-surface) 88%, transparent);
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.shipment-import-workspace__issue-list li strong {
+  color: var(--color-heading);
+  white-space: nowrap;
+}
+
+.shipment-import-workspace__issue-list li span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.shipment-import-workspace__issue-list > p {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
 @media (max-width: 760px) {
   .shipment-import-modal {
     width: calc(100vw - 28px);
@@ -3858,6 +3942,7 @@ textarea {
   .shipment-import-workspace__source-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .shipment-import-workspace__source-summary > div:nth-child(2) { border-right: 0; }
   .shipment-import-workspace__source-summary > div:nth-child(-n + 2) { border-bottom: 1px solid var(--color-border-subtle); }
+  .shipment-import-workspace__issue-list li { grid-template-columns: 1fr; }
 }
 
 .shipment-summary-strip {

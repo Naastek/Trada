@@ -103,18 +103,78 @@ function sourceRowValue(row: Record<string, unknown>, aliases: string[]) {
   return '-'
 }
 
+function tableText(value: string) {
+  return <span className="shipment-import-workspace__table-text">{value}</span>
+}
+
 function dispositionLabel(value: string) {
   return {
     create: '新增',
     update: '更新',
     import: '导入',
+    out_of_scope: '范围外',
     ignored: '不导入',
     historical: '历史跳过',
     invalid: '无效跳过',
     invalid_eta: 'ETA 无效',
     blocked: '阻断',
     skipped: '跳过',
-  }[value] ?? value
+  }[value] ?? '待核对'
+}
+
+function dispositionReasonLabel(row: Record<string, unknown>, businessDate?: string) {
+  const reason = sourceRowValue(row, ['reason', 'dispositionReason'])
+  const eta = sourceRowValue(row, ['eta', 'etaPod', 'ETA POD'])
+  const labels: Record<string, string> = {
+    product_and_port_mapping_ignored: '产品和港口均已设置为不导入',
+    product_mapping_ignored: '产品已设置为不导入',
+    port_mapping_ignored: '港口已设置为不导入',
+    invalid_eta: 'ETA POD 为空或日期无效，不在同步范围内',
+    row_validation_failed: '本行校验未通过，请核对错误信息',
+    matched_existing_import: '已匹配到此前导入的船期，将更新原记录',
+    new_import_row: '未匹配到已有导入记录，将新增船期',
+  }
+  if (reason === 'historical_eta') {
+    return businessDate
+      ? `ETA POD ${eta} 早于业务日 ${businessDate}；当前选择“仅同步今天及未来”，本行不导入`
+      : `ETA POD ${eta} 早于业务日；当前选择“仅同步今天及未来”，本行不导入`
+  }
+  if (reason === '-') return '-'
+  return labels[reason] ?? (reason.includes('_') ? '请核对本行的日期、映射和校验信息' : reason)
+}
+
+function PreviewIssueList({
+  issues,
+  title,
+  tone,
+  total = issues.length,
+}: {
+  issues: ImportIssue[]
+  title: string
+  tone: 'error' | 'warning'
+  total?: number
+}) {
+  if (issues.length === 0) return null
+  const visibleIssues = issues.slice(0, 6)
+  const remaining = Math.max(total - visibleIssues.length, 0)
+  return (
+    <section className={`shipment-import-workspace__issue-list shipment-import-workspace__issue-list--${tone}`} aria-label={title}>
+      <div className="shipment-import-workspace__issue-heading">
+        <AlertTriangle aria-hidden="true" size={16} />
+        <strong>{title}</strong>
+        <span>显示 {visibleIssues.length} / {total} 条</span>
+      </div>
+      <ul>
+        {visibleIssues.map((issue, index) => (
+          <li key={`${issue.rowNumber ?? issue.sourceRow ?? index}-${issue.message}`}>
+            <strong>第 {issue.sourceRow ?? issue.rowNumber ?? '-'} 行</strong>
+            <span>{issue.message}</span>
+          </li>
+        ))}
+      </ul>
+      {remaining > 0 ? <p>另有 {remaining} 条{tone === 'warning' ? '提醒' : '问题'}，请在“跳过与异常队列”中继续核对。</p> : null}
+    </section>
+  )
 }
 
 function isExceptionDisposition(value: string) {
@@ -385,12 +445,12 @@ export function ShipmentImportWorkspace({
   const previewColumns = [
     { key: 'sourceRow', title: '源行', width: 'quantity' as const, render: (row) => sourceRowValue(row, ['sourceRow', 'rowNumber', 'row']) },
     { key: 'bookingNo', title: 'BC NO', width: 'identity' as const, render: (row) => sourceRowValue(row, ['bookingNo', 'bcNo', 'BC NO']) },
-    { key: 'product', title: 'PRODUCT', width: 'wide-content' as const, render: (row) => sourceRowValue(row, ['productName', 'productValue', 'product', 'PRODUCT']) },
+    { key: 'product', title: 'PRODUCT', width: 'wide-content' as const, render: (row) => tableText(sourceRowValue(row, ['productName', 'productValue', 'product', 'PRODUCT'])) },
     { key: 'port', title: 'Port of Discharge', width: 'identity' as const, render: (row) => sourceRowValue(row, ['warehouseName', 'portOfDischarge', 'Port of Discharge']) },
     { key: 'etd', title: 'ETD POL', width: 'date' as const, render: (row) => sourceRowValue(row, ['etd', 'etdPol', 'ETD POL']) },
     { key: 'eta', title: 'ETA POD', width: 'date' as const, render: (row) => sourceRowValue(row, ['eta', 'etaPod', 'ETA POD']) },
     { key: 'quantity', title: 'Quantity (MT)', width: 'quantity' as const, render: (row) => sourceRowValue(row, ['quantityTon', 'quantityMt', 'Quantity (MT)']) },
-    { key: 'vessel', title: 'Vessel Name', width: 'wide-content' as const, render: (row) => sourceRowValue(row, ['vesselName', 'Vessel Name']) },
+    { key: 'vessel', title: 'Vessel Name', width: 'wide-content' as const, render: (row) => tableText(sourceRowValue(row, ['vesselName', 'Vessel Name'])) },
     { key: 'disposition', title: '处理', width: 'status' as const, render: (row) => dispositionLabel(sourceRowValue(row, ['disposition', 'mode'])) },
   ] satisfies Array<DataTableColumn<Record<string, unknown>>>
   const exceptionRows = exceptionSourceRows.slice(0, 50).map((row, index) => ({
@@ -400,10 +460,10 @@ export function ShipmentImportWorkspace({
   const exceptionColumns = [
     { key: 'sourceRow', title: '源行', width: 'quantity' as const, render: (row) => sourceRowValue(row, ['sourceRow', 'rowNumber', 'row']) },
     { key: 'bookingNo', title: 'BC NO', width: 'identity' as const, render: (row) => sourceRowValue(row, ['bookingNo', 'bcNo', 'BC NO']) },
-    { key: 'product', title: 'PRODUCT', width: 'wide-content' as const, render: (row) => sourceRowValue(row, ['productName', 'productValue', 'product', 'PRODUCT']) },
+    { key: 'product', title: 'PRODUCT', width: 'wide-content' as const, render: (row) => tableText(sourceRowValue(row, ['productName', 'productValue', 'product', 'PRODUCT'])) },
     { key: 'eta', title: 'ETA POD', width: 'date' as const, render: (row) => sourceRowValue(row, ['eta', 'etaPod', 'ETA POD']) },
     { key: 'disposition', title: '处理', width: 'status' as const, render: (row) => dispositionLabel(sourceRowValue(row, ['disposition', 'mode'])) },
-    { key: 'reason', title: '原因', width: 'wide-content' as const, render: (row) => sourceRowValue(row, ['reason', 'dispositionReason']) },
+    { key: 'reason', title: '原因', width: 'wide-content' as const, render: (row) => tableText(dispositionReasonLabel(row, isXsyPreview(preview) ? preview.source.businessDate : undefined)) },
   ] satisfies Array<DataTableColumn<Record<string, unknown>>>
 
   return (
@@ -502,8 +562,8 @@ export function ShipmentImportWorkspace({
         </>
       ) : null}
 
-      {preview?.errors?.length ? <FormSummary tone="errors">{preview.errors.slice(0, 8).map((error, index) => <span key={`${error.rowNumber ?? error.sourceRow ?? index}-${error.message}`}>第 {error.sourceRow ?? error.rowNumber ?? '-'} 行：{error.message}</span>)}</FormSummary> : null}
-      {preview?.warnings?.length ? <FormSummary><AlertTriangle aria-hidden="true" size={16} />{preview.warnings.slice(0, 8).map((warning, index) => <span key={`${warning.rowNumber ?? warning.sourceRow ?? index}-${warning.message}`}>第 {warning.sourceRow ?? warning.rowNumber ?? '-'} 行：{warning.message}</span>)}{numericValue(preview.warningCount) > 8 ? <span>另有 {numericValue(preview.warningCount) - 8} 条提醒，请在跳过与异常队列中核对。</span> : null}</FormSummary> : null}
+      <PreviewIssueList issues={preview?.errors ?? []} title="阻断问题" tone="error" />
+      <PreviewIssueList issues={preview?.warnings ?? []} title="预检提醒" tone="warning" total={numericValue(preview?.warningCount) || preview?.warnings?.length} />
       {isXsyPreview(preview) && blockingErrors > 0 ? <FormSummary tone="errors"><AlertTriangle aria-hidden="true" size={16} /> 同步已锁定：本次范围内有 {blockingErrors} 个阻断行；当前文件有 {unresolvedCandidates.length} 个待匹配源值。</FormSummary> : null}
       {isXsyPreview(preview) && blockingErrors === 0 && unresolvedCandidates.length > 0 ? <FormSummary>当前文件另有 {unresolvedCandidates.length} 个待匹配源值，但不在本次同步范围，不会阻断本次同步。</FormSummary> : null}
       </div>
