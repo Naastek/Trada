@@ -312,6 +312,31 @@ describe('ShipmentPage', () => {
     expect(reload).toHaveBeenCalled()
   })
 
+  it('opens the persistent XSY mapping check for shipment editors only', async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({
+      mappingRevision: 4,
+      mappings: [{
+        kind: 'product',
+        sourceValue: 'TST',
+        resolution: 'mapped',
+        targetId: 'SKU-001',
+        targetLabel: '起酥油',
+        updatedAt: '2026-07-24T10:00:00Z',
+      }],
+    }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+    vi.stubGlobal('fetch', fetchMock)
+    const user = userEvent.setup()
+
+    const view = render(<ShipmentPage data={data} reload={vi.fn(async () => undefined)} canEdit />)
+    await user.click(screen.getByRole('button', { name: 'XSY 映射设置' }))
+    const dialog = await screen.findByRole('dialog', { name: 'XSY 产品与港口映射' })
+    expect(within(dialog).getByRole('table', { name: '已保存的 XSY 产品与港口映射' })).toHaveTextContent('TST')
+
+    view.unmount()
+    render(<ShipmentPage data={data} reload={vi.fn(async () => undefined)} canEdit={false} />)
+    expect(screen.queryByRole('button', { name: 'XSY 映射设置' })).not.toBeInTheDocument()
+  })
+
   it('keeps the milestone header scale aligned with the row milestone bar', () => {
     render(<ShipmentPage data={data} reload={vi.fn(async () => undefined)} />)
 

@@ -59,7 +59,13 @@ describe('Stoka Design Mode', () => {
     const mappings = await designFetch('/api/shipments/import/mappings').then((response) => response.json())
     const preview = await designFetch('/api/shipments/import/preview', { method: 'POST' }).then((response) => response.json())
 
-    expect(mappings).toEqual({ mappingRevision: 1, mappings: [] })
+    expect(mappings).toMatchObject({
+      mappingRevision: 3,
+      mappings: [
+        { sourceValue: 'WEI YU GREEN', resolution: 'mapped' },
+        { sourceValue: 'CHONGQING', resolution: 'stale' },
+      ],
+    })
     expect(preview).toMatchObject({
       summary: { totalRows: 560, errorRows: 4 },
       warningCount: 869,
@@ -122,5 +128,10 @@ describe('Stoka Design Mode', () => {
     await userEvent.click(screen.getByRole('button', { name: '船期默认天数设置' }))
     const timingDialog = screen.getByRole('dialog', { name: '船期默认天数' })
     expect(within(timingDialog).getByLabelText('清关时间天数 当前值')).toHaveValue(2)
+    await userEvent.click(within(timingDialog).getByRole('button', { name: '关闭弹窗' }))
+    await userEvent.click(screen.getByRole('button', { name: 'XSY 映射设置' }))
+    const mappingDialog = await screen.findByRole('dialog', { name: 'XSY 产品与港口映射' })
+    expect(mappingDialog).toHaveTextContent('CHONGQING')
+    expect(mappingDialog).toHaveTextContent('需更新 1')
   })
 })

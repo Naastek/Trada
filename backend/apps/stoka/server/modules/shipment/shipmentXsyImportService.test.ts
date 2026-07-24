@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { Queryable } from '../../shared/types.js'
 import {
   confirmXsyShipmentImport,
+  getXsyMappings,
   previewXsyShipmentImportResponse,
   putXsyMappings,
   xsyBusinessDate,
@@ -280,6 +281,53 @@ describe('XSY shipment workbook import', () => {
     expect(mappings).toBeLessThan(revision)
     expect(revision).toBeLessThan(commit)
     expect(client.release).toHaveBeenCalledOnce()
+  })
+
+  it('marks stored mappings as stale when their target is missing or inactive', async () => {
+    const client = {
+      async query(sql: string) {
+        const normalizedSql = sql.replace(/\s+/g, ' ').trim()
+        if (normalizedSql === 'begin' || normalizedSql === 'commit' || normalizedSql === 'rollback') return { rows: [], rowCount: 0 }
+        if (normalizedSql.includes('pg_advisory_xact_lock_shared')) return { rows: [], rowCount: 1 }
+        if (normalizedSql.includes('from shipment_import_mappings')) {
+          return {
+            rows: [{
+              kind: 'port',
+              source_value: 'SHANGHAI',
+              normalized_value: 'SHANGHAI',
+              resolution: 'mapped',
+              target_id: 'WAREHOUSE-OLD',
+              updated_at: new Date('2026-07-22T10:00:00Z'),
+              target_label: '旧上海仓',
+              target_active: false,
+            }],
+            rowCount: 1,
+          }
+        }
+        if (normalizedSql.includes('from shipment_import_mapping_revisions')) return { rows: [{ revision: 4 }], rowCount: 1 }
+        throw new Error(`unexpected query: ${normalizedSql}`)
+      },
+      release: vi.fn(),
+    }
+    const pool = {
+      query: vi.fn(async () => {
+        throw new Error('pool query must not be used')
+      }),
+      connect: vi.fn(async () => client),
+    } as unknown as Queryable
+
+    const response = await getXsyMappings(pool)
+
+    expect(response).toMatchObject({
+      mappingRevision: 4,
+      mappings: [{
+        kind: 'port',
+        sourceValue: 'SHANGHAI',
+        resolution: 'stale',
+        targetId: null,
+        targetLabel: null,
+      }],
+    })
   })
 
   it('takes the exclusive source lock before confirm reads the mapping revision on an existing transaction client', async () => {

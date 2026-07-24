@@ -46,10 +46,9 @@ type StoredMapping = {
   kind: MappingKind
   sourceValue: string
   normalizedValue?: string
-  resolution: 'mapped' | 'ignored'
+  resolution: 'mapped' | 'ignored' | 'stale'
   targetId?: string | null
   targetLabel?: string | null
-  stale?: boolean
   updatedAt?: string
 }
 
@@ -247,7 +246,7 @@ export function ShipmentImportWorkspace({
     const existing = drafts[key]
     if (existing) return existing
     const stored = storedMappingByKey.get(key)
-    const resolution = stored?.stale
+    const resolution = stored?.resolution === 'stale'
       ? 'unresolved'
       : stored?.resolution ?? (candidate.resolution === 'ignored' ? 'ignored' : candidate.resolution === 'mapped' ? 'mapped' : 'unresolved')
     return { resolution, targetId: stored?.targetId ?? candidate.targetId ?? '' }
@@ -388,7 +387,8 @@ export function ShipmentImportWorkspace({
       render: (row) => {
         const candidate = row.candidate as MappingCandidate
         const draft = effectiveDraft(candidate)
-        const stale = candidate.resolution === 'stale' || storedMappingByKey.get(mappingKey(candidate.kind, candidate.sourceValue))?.stale
+        const stale = candidate.resolution === 'stale'
+          || storedMappingByKey.get(mappingKey(candidate.kind, candidate.sourceValue))?.resolution === 'stale'
         const status = stale ? '已过期' : draft.resolution === 'ignored' ? '不导入' : draft.resolution === 'mapped' && draft.targetId ? '已匹配' : '待匹配'
         const tone = draft.resolution === 'mapped' && draft.targetId && !stale ? 'mapped' : draft.resolution === 'ignored' ? 'ignored' : 'unresolved'
         return <span className={`shipment-import-workspace__mapping-status shipment-import-workspace__mapping-status--${tone}`}>{status}</span>

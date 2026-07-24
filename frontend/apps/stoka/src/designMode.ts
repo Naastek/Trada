@@ -700,6 +700,28 @@ const designShipmentImportPreview = {
   ],
 }
 
+const designShipmentImportMappings = {
+  mappingRevision: 3,
+  mappings: [
+    {
+      kind: 'product',
+      sourceValue: 'WEI YU GREEN',
+      resolution: 'mapped',
+      targetId: 'DESIGN-STOKA-SKU',
+      targetLabel: '设计模式黄油鸡排',
+      updatedAt: '2026-07-23T08:30:00Z',
+    },
+    {
+      kind: 'port',
+      sourceValue: 'CHONGQING',
+      resolution: 'stale',
+      targetId: null,
+      targetLabel: null,
+      updatedAt: '2026-07-20T08:30:00Z',
+    },
+  ],
+}
+
 export function isStokaDesignModeEnabled(env: DesignModeEnv) {
   return env.DEV === true && env.VITE_DESIGN_MODE === 'true'
 }
@@ -814,7 +836,7 @@ export function createStokaDesignModeFetch(): typeof fetch {
     }
 
     if (pathname === '/api/shipments/import/mappings' && method === 'GET') {
-      return jsonResponse({ mappingRevision: 1, mappings: [] })
+      return jsonResponse(designShipmentImportMappings)
     }
 
     if (pathname === '/api/shipments/import/preview' && method === 'POST') {

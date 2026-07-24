@@ -28,6 +28,7 @@ import {
   type DataTableRowClickMeta,
 } from '../../components/Primitives'
 import { ShipmentImportWorkspace, type ShipmentImportPreview } from './ShipmentImportWorkspace'
+import { ShipmentImportMappingSettings } from './ShipmentImportMappingSettings'
 import { filterAndSortShipmentRows, ShipmentSortField, ShipmentTableFilters, ShipmentTableSort } from '../../shipmentTable'
 import { createTableSortChips, moveTableSort, nextTableSort, removeTableSort, sameTableSortStack, tableSortLabelFromColumns } from '../../tableControls'
 import { pruneSelection, toggleAllSelection, toggleSelection } from '../../demandBulkSelection'
@@ -359,6 +360,7 @@ export function ShipmentPage({
   const [editingId, setEditingId] = useState<string | null>(null)
   const [showModal, setShowModal] = useState(false)
   const [showImportModal, setShowImportModal] = useState(false)
+  const [showMappingSettingsModal, setShowMappingSettingsModal] = useState(false)
   const [showTimingDefaultsModal, setShowTimingDefaultsModal] = useState(false)
   const [message, setMessage] = useState('')
   const [dismissedReminderIds, setDismissedReminderIds] = useState<Set<string>>(() => new Set())
@@ -1269,6 +1271,13 @@ export function ShipmentPage({
           </Button>
           {canEdit ? (
             <>
+              <Button
+                aria-label="XSY 映射设置"
+                icon={<Settings2 size={15} />}
+                onClick={() => setShowMappingSettingsModal(true)}
+              >
+                XSY 映射设置
+              </Button>
               <Button icon={<Download size={15} />} onClick={() => void downloadTemplate()}>
                 下载船期模板
               </Button>
@@ -1382,6 +1391,12 @@ export function ShipmentPage({
           open={showTimingDefaultsModal}
           reload={reload}
           onClose={() => setShowTimingDefaultsModal(false)}
+        />
+        <ShipmentImportMappingSettings
+          open={showMappingSettingsModal}
+          products={productOptions}
+          warehouses={warehouseOptions}
+          onClose={() => setShowMappingSettingsModal(false)}
         />
         <Modal className="shipment-import-modal" title="上传船期安排数据" open={showImportModal} onClose={() => setShowImportModal(false)}>
           <ShipmentImportWorkspace
