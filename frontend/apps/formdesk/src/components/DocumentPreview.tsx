@@ -968,6 +968,7 @@ function DeliverySheet({
     isPreviewMissing(field, displayValue, highlightMissing, missingFields, requiredMissingFields)
   const deliverySlot = (suffix: string, fallback: string) =>
     sourceLineIndex === undefined ? fallback : `delivery-row-${sourceLineIndex + 1}-${suffix}`
+  const deliveryEditorValue = (value: string) => value === '/' ? '' : value
 
   return (
     <article
@@ -1080,6 +1081,7 @@ function DeliverySheet({
                   displayValue={slash(draft.receiverName)}
                   editableField={editableField}
                   editor="text"
+                  editorValue={deliveryEditorValue(draft.receiverName)}
                   field="receiverName"
                   fieldOptions={fieldOptions}
                   fieldValues={fieldValues}
@@ -1096,6 +1098,7 @@ function DeliverySheet({
                   displayValue={slash(draft.receiverPhone)}
                   editableField={editableField}
                   editor="text"
+                  editorValue={deliveryEditorValue(draft.receiverPhone)}
                   field="receiverPhone"
                   fieldOptions={fieldOptions}
                   fieldValues={fieldValues}
@@ -1114,6 +1117,7 @@ function DeliverySheet({
                   displayValue={slash(draft.customerReceivingTime)}
                   editableField={editableField}
                   editor="text"
+                  editorValue={deliveryEditorValue(draft.customerReceivingTime)}
                   field="customerReceivingTime"
                   fieldOptions={fieldOptions}
                   fieldValues={fieldValues}
@@ -1130,6 +1134,7 @@ function DeliverySheet({
                   displayValue={slash(draft.vehicleNumber)}
                   editableField={editableField}
                   editor="text"
+                  editorValue={deliveryEditorValue(draft.vehicleNumber)}
                   field="vehicleNumber"
                   fieldOptions={fieldOptions}
                   fieldValues={fieldValues}
@@ -1146,6 +1151,7 @@ function DeliverySheet({
                   displayValue={slash(draft.vehicleType)}
                   editableField={editableField}
                   editor="text"
+                  editorValue={deliveryEditorValue(draft.vehicleType)}
                   field="vehicleType"
                   fieldOptions={fieldOptions}
                   fieldValues={fieldValues}
@@ -1164,6 +1170,7 @@ function DeliverySheet({
                   displayValue={slash(draft.driverName)}
                   editableField={editableField}
                   editor="text"
+                  editorValue={deliveryEditorValue(draft.driverName)}
                   field="driverName"
                   fieldOptions={fieldOptions}
                   fieldValues={fieldValues}
@@ -1180,6 +1187,7 @@ function DeliverySheet({
                   displayValue={slash(draft.driverPhone)}
                   editableField={editableField}
                   editor="text"
+                  editorValue={deliveryEditorValue(draft.driverPhone)}
                   field="driverPhone"
                   fieldOptions={fieldOptions}
                   fieldValues={fieldValues}
@@ -1229,6 +1237,7 @@ function DeliverySheet({
                   displayValue={slash(draft.receiverWarehouseName)}
                   editableField={editableField}
                   editor="text"
+                  editorValue={deliveryEditorValue(draft.receiverWarehouseName)}
                   field="receiverWarehouseName"
                   fieldOptions={fieldOptions}
                   fieldValues={fieldValues}
@@ -1247,6 +1256,7 @@ function DeliverySheet({
                   displayValue={slash(draft.destinationName)}
                   editableField={editableField}
                   editor="text"
+                  editorValue={deliveryEditorValue(draft.destinationName)}
                   field="destinationName"
                   fieldOptions={fieldOptions}
                   fieldValues={fieldValues}
@@ -1265,6 +1275,7 @@ function DeliverySheet({
                   displayValue={slash(draft.receiverAddress)}
                   editableField={editableField}
                   editor="text"
+                  editorValue={deliveryEditorValue(draft.receiverAddress)}
                   field="receiverAddress"
                   fieldOptions={fieldOptions}
                   fieldValues={fieldValues}

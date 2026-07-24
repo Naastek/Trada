@@ -3202,6 +3202,8 @@ describe('App', () => {
         value: `提货日期：2026/06/13
 车号：陕B3217挂
 车型：13米高栏
+目的地：宝鸡
+接收人：第一车原接收人
 装运数量：1500件
 司机姓名：温永杰
 电话：13514729809
@@ -3214,6 +3216,8 @@ describe('App', () => {
         value: `提货日期：2026/06/13
 车号：豫K02272
 车型：6.8米高栏
+目的地：渭南
+接收人：第二车原接收人
 装运数量：700件
 司机姓名：崔斯睿
 电话：15503919013
@@ -3243,23 +3247,25 @@ describe('App', () => {
     expect(deliverySheets[1]).not.toHaveTextContent(/陕B3217挂|13米高栏|温永杰|13514729809/)
 
     const secondDelivery = within(deliverySheets[1] as HTMLElement)
-    await userEvent.click(secondDelivery.getByRole('button', { name: '接收人：刘亚彬' }))
+    await userEvent.click(secondDelivery.getByRole('button', { name: '接收人：第二车原接收人' }))
     const secondReceiver = secondDelivery.getByRole('textbox', { name: '快速填写-接收人' })
+    expect(secondReceiver).toHaveValue('第二车原接收人')
     await userEvent.clear(secondReceiver)
     await userEvent.type(secondReceiver, '第二车收货人')
     await userEvent.tab()
 
-    expect(deliverySheets[0]).toHaveTextContent('刘亚彬')
+    expect(deliverySheets[0]).toHaveTextContent('第一车原接收人')
     expect(deliverySheets[0]).not.toHaveTextContent('第二车收货人')
     expect(deliverySheets[1]).toHaveTextContent('第二车收货人')
 
-    await userEvent.click(secondDelivery.getByRole('button', { name: '目的地城市：西安' }))
+    await userEvent.click(secondDelivery.getByRole('button', { name: '目的地城市：渭南' }))
     const secondDestination = secondDelivery.getByRole('textbox', { name: '快速填写-目的地城市' })
+    expect(secondDestination).toHaveValue('渭南')
     await userEvent.clear(secondDestination)
     await userEvent.type(secondDestination, '咸阳')
     await userEvent.tab()
 
-    expect(deliverySheets[0]).toHaveTextContent('目的地城市西安')
+    expect(deliverySheets[0]).toHaveTextContent('目的地城市宝鸡')
     expect(deliverySheets[0]).not.toHaveTextContent('目的地城市咸阳')
     expect(deliverySheets[1]).toHaveTextContent('目的地城市咸阳')
   })
