@@ -1,7 +1,7 @@
 # Trada UI 统一化策略
 
 > 归属：UI 治理 / Phase 5
-> 最后更新：2026-07-07
+> 最后更新：2026-07-20
 > 依据：[UI_AUDIT_REPORT.md](UI_AUDIT_REPORT.md)、[STOKA_HEADER_DESCRIPTION_RCA.md](STOKA_HEADER_DESCRIPTION_RCA.md)
 
 ## 1. 核心原则
@@ -9,7 +9,7 @@
 1. **同类 UI 优先走共享 `@trada/ui` / Layout / Config**，禁止各应用重复造同名组件或同名 CSS。
 2. **每一类壳层 chrome（AppShell、页头、侧栏、移动菜单、Modal、状态、权限表达）必须有唯一 source of truth。**
 3. **业务例外必须显式声明**（用组件 prop + 文档登记），不能用各写 JSX 的方式制造隐性分叉。
-4. **改统一 UI 必须检查全部 4 个应用**，并由护栏测试防止再分叉。
+4. **改统一 UI 必须检查全部 6 个应用**（PassAuth、FormDesk、Stoka、Seal、Fapiao、Expenses），并由护栏测试防止再分叉。
 
 ## 2. 各维度 Source of Truth 定义
 
@@ -25,7 +25,7 @@
 | 权限表达（显隐/禁用/说明） | 新增共享 `PermissionGate` + 统一「无权限说明」 | 是 | 具体角色判断逻辑按应用 |
 | 表单基元 | `@trada/ui/form` + `@trada/ui/controls` | 是 | 业务字段组件（ArrivalDateField 等）按应用，但底层用共享基元 |
 | 按钮/IconButton | `@trada/ui/controls` | 是（已达成） | — |
-| 表格 | 见 §4（待定标准） | 部分 | Stoka `TableSystem`/覆盖率组件保留 |
+| 表格 | `@trada/ui` `.table-viewport` + 各应用业务表格实现 | 双向溢出与窄屏几何统一 | Stoka `TableSystem`/覆盖率组件保留；文档预览表格除外 |
 
 ## 3. 页头、spacing 与分组显示规则（直接回应 Goal B）
 
@@ -49,13 +49,15 @@
 
 - 现状：Stoka 有成熟的 `TableSystem`/`DataTable`（业务专用，富筛选/排序/状态色）；Platform 用裸 `<table>`；FormDesk 手写 `data-table`。
 - 策略：**不强行把 Stoka `TableSystem` 上移**（业务耦合高，风险大）。改为：
+  - 所有交互数据表格统一消费共享 `.table-viewport`：页面缩窄或可用高度下降时，先保持列宽与行结构，再让内容进入横向/纵向滚动；不允许优先挤压列宽或在窄屏改造成卡片。
   - 简单只读表（Platform 账号表、FormDesk 资料表）统一一套共享 `.data-table` 基础样式（上移到 `@trada/ui/styles`），消除各自重复 CSS。
   - 复杂业务表保留各应用实现，但禁止页面层手写筛选浮层/批量条（沿用设计系统 doc:187-191 已有约定）。
+  - FormDesk 纸张/PDF 预览表格是固定文档版式，不消费 `.table-viewport`；滚动与缩放由文档预览画布负责。
   - 是否上移 `TableSystem` 列为后续评估项，不在本轮强制。
 
 ## 5. 必须统一 / 允许业务例外（清单）
 
-**必须统一（交 Codex）**：页头 SoT + 4 应用迁移；AppShell + 壳层 CSS 上移；Modal 统一；共享状态组件 + 补齐 empty/error；PermissionGate + 无权限说明；表单基元统一（移除 FormDesk 重复包装、Platform/Seal 裸控件）。
+**必须统一（交 Codex）**：六个应用统一消费页头 SoT；AppShell + 壳层 CSS 上移；Modal 统一；共享状态组件 + 补齐 empty/error；PermissionGate + 无权限说明；表单基元统一（移除 FormDesk 重复包装、Platform/Seal 裸控件）。
 
 **允许业务例外（保留）**：各应用导航项与分组、业务字段/业务表单逻辑、Stoka `TableSystem`/覆盖率组件、Seal PDF 工作区与盖章交互、各应用品牌名与短动作副标题（经统一组件接收 props）。
 
@@ -66,7 +68,7 @@
 ## 7. Review / Regression Checklist（防回归）
 
 **PR Review Checklist（UI）**：
-- [ ] 涉及页头/标题/描述/AppShell/侧栏/移动菜单/Modal/状态/权限 的改动，是否检查了全部 4 个应用并保持一致？
+- [ ] 涉及页头/标题/描述/AppShell/侧栏/移动菜单/Modal/状态/权限 的改动，是否检查了全部 6 个应用并保持一致？
 - [ ] 是否新增了页面层手写的 `workspace-header`/`.sidebar`/`.nav-item`/`primary-button`/`form-grid` 等壳层或控件 class？（应改用共享组件）
 - [ ] 是否在应用 CSS 重写了 `.workspace`/`.workspace-header`/`.panel`/`.panel-heading`/`.stack`/`.main-content`/`.main-area`？（禁止；密度差异走 token）
 - [ ] 卡片标题是否在共享 `Panel` 内部？卡片外分组标题是否走共享 `Section`？
@@ -79,7 +81,7 @@
 - [ ] 护栏测试：`frontend/apps/*/src` 内不新增手写壳层/页头 class（boundary/lint 或快照断言）。
 - [ ] 内容 padding/rhythm 只来自 token + 共享组件；应用未 shadow 共享布局选择器。
 - [ ] 卡片标题、分组标题和 `Page description` 规则符合 §3。
-- [ ] 四应用 build + 各自 `test:run` 通过。
+- [ ] 六应用 build + 各自 `test:run` 通过。
 
 ## 8. 实施顺序（先低风险高价值，逐步深入）
 

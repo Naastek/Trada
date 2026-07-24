@@ -22,7 +22,10 @@ Use `.env.example` as a placeholder-only template:
 - `LIBREOFFICE_BIN`: optional `soffice` path for Word-to-PDF conversion
 - `PDFTOPPM_BIN`: optional `pdftoppm` path used to rasterize pre-seal previews.
   Imported original PDFs are never returned by the preview endpoint; only the
-  rasterized preview PDF is sent to the browser.
+  200 DPI rasterized preview PDF is sent to the browser. Final archive rendering
+  still uses the normalized source PDF rather than this preview copy. Existing
+  lower-resolution previews are rebuilt atomically on first access; unusually
+  large pages are downsampled to keep the longest raster edge within 4096 pixels.
 - `PLATFORM_AUTH_MODE`: Seal has no local-login fallback and supports only
   `required`.
 - `PLATFORM_AUTH_VERIFY_URL`: required whenever auth mode is set explicitly;
@@ -84,10 +87,13 @@ user's non-archived Feishu tasks appear in 收件箱 and may enter the workbench
 The assigned user may permanently delete an unfinished inbox task after explicit
 confirmation; Seal removes its stored contract and preview files and records a
 `case_deleted` audit entry. Archived cases and other users' tasks remain protected.
-Existing manual records and completed records remain read-only in 归档;
-they are not migrated or deleted. 归档, public stamp-library maintenance,
-and Feishu administration are restricted to the Seal-local `admin` role; granting
-an individual page or management permission does not bypass that role boundary.
+Existing manual records and completed records remain read-only in 操作日志;
+they are not migrated or deleted. Each operator can list and download only their
+own archived records there, while Seal administrators retain global read access.
+Public stamp-library maintenance and Feishu administration are restricted to the effective Seal `admin` role; PassAuth
+platform administrators always receive that role. All other users use `operator`;
+historical `viewer` values are read as `operator` without rewriting stored data.
+Granting an individual page or management permission does not bypass the role boundary.
 
 Do not commit production env values, uploaded contracts, approval screenshots, archive PDFs, or local SQLite data.
 

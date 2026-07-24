@@ -55,6 +55,7 @@ describe('Stoka design token guardrails', () => {
 
   it('keeps drawers and transient overlays on the shared z-index ladder', () => {
     const workbenchStyles = readFileSync(join(stylesDir, 'workbench.css'), 'utf8')
+    const sharedToastStyles = readFileSync(join(process.cwd(), '../../packages/ui/src/toast.css'), 'utf8')
     const tableStyles = readFileSync(join(stylesDir, 'tables.css'), 'utf8')
     const redesignStyles = readFileSync(join(stylesDir, 'trada-redesign.css'), 'utf8')
     const floatingLayerSource = readFileSync(join(process.cwd(), 'src/components/floatingLayer.ts'), 'utf8')
@@ -62,9 +63,10 @@ describe('Stoka design token guardrails', () => {
     expect(cssRule(workbenchStyles, '.drill-drawer')).toMatch(
       /z-index:\s*var\(--trada-z-modal\)\s*;/,
     )
-    expect(cssRule(workbenchStyles, '.toast-container')).toMatch(
+    expect(cssRule(sharedToastStyles, '.trada-toast-viewport')).toMatch(
       /z-index:\s*var\(--trada-z-popover\)\s*;/,
     )
+    expect(cssRule(workbenchStyles, '.toast-container')).not.toMatch(/position\s*:|z-index\s*:/)
     expect(cssRule(tableStyles, '.table-sort-chip-drag-preview')).not.toMatch(/z-index\s*:/)
     expect(redesignStyles).not.toMatch(/--trada-z-(?:top-layer|popover)\s*:/)
     expect(redesignStyles).not.toMatch(

@@ -339,7 +339,7 @@ describe('Stoka internal platform admin routes', () => {
     await jessie.patch('/api/parameters/customs_days').send({ value: 1 }).expect(403)
   })
 
-  it('ignores platform administrator markers when resolving Stoka-local permissions', async () => {
+  it('locks platform administrators to the effective Stoka administrator role', async () => {
     const pool = await createTestPool(true)
     await pool.query("update users set auth_user_id = 'auth-user-junyu', role = 'dashboard_viewer' where username = 'junyu'")
     await pool.query("update users set auth_user_id = 'auth-user-admin' where username = 'admin'")
@@ -351,14 +351,16 @@ describe('Stoka internal platform admin routes', () => {
       .expect(200)
 
     expect(response.body.profile.modulePermissions).toMatchObject({
-      locked: false,
+      role: 'admin',
+      locked: true,
       overrides: { allow: [], deny: [] },
     })
     expect(response.body.profile.modulePermissions.effectivePermissionKeys).toContain('workbench.full_matrix.read')
-    expect(response.body.profile.modulePermissions.effectivePermissionKeys).not.toContain('entry.inventory.write')
+    expect(response.body.profile.modulePermissions.effectivePermissionKeys).toContain('entry.inventory.write')
+    expect(response.body.profile.modulePermissions.effectivePermissionKeys).toContain('system.backups.manage')
     expect(response.body.profile.customerScope).toEqual({ restricted: false, customerIds: [] })
 
-    const roleResponse = await request(app)
+    await request(app)
       .put('/internal/platform/users/auth-user-junyu/role')
       .set('X-Trada-Internal-Token', 'internal-secret')
       .send({
@@ -366,10 +368,9 @@ describe('Stoka internal platform admin routes', () => {
         targetIsPlatformAdmin: true,
         actorAuthUserId: 'auth-user-admin',
       })
-      .expect(200)
-    expect(roleResponse.body.profile.modulePermissions.role).toBe('planner')
+      .expect(409)
 
-    const overrideResponse = await request(app)
+    await request(app)
       .put('/internal/platform/users/auth-user-junyu/permission-overrides')
       .set('X-Trada-Internal-Token', 'internal-secret')
       .send({
@@ -377,10 +378,9 @@ describe('Stoka internal platform admin routes', () => {
         targetIsPlatformAdmin: true,
         actorAuthUserId: 'auth-user-admin',
       })
-      .expect(200)
-    expect(overrideResponse.body.profile.modulePermissions.overrides.allow).toEqual(['entry.inventory.write'])
+      .expect(409)
 
-    const scopeResponse = await request(app)
+    await request(app)
       .put('/internal/platform/users/auth-user-junyu/customer-scope')
       .set('X-Trada-Internal-Token', 'internal-secret')
       .send({
@@ -388,10 +388,9 @@ describe('Stoka internal platform admin routes', () => {
         targetIsPlatformAdmin: true,
         actorAuthUserId: 'auth-user-admin',
       })
-      .expect(200)
-    expect(scopeResponse.body.profile.customerScope).toEqual({ restricted: true, customerIds: ['CUST-001'] })
+      .expect(409)
 
-    const defaultsResponse = await request(app)
+    await request(app)
       .put('/internal/platform/users/auth-user-junyu/default-managed-customers')
       .set('X-Trada-Internal-Token', 'internal-secret')
       .send({
@@ -399,17 +398,16 @@ describe('Stoka internal platform admin routes', () => {
         targetIsPlatformAdmin: true,
         actorAuthUserId: 'auth-user-admin',
       })
-      .expect(200)
-    expect(defaultsResponse.body.profile.defaultManagedCustomerIds).toEqual(['CUST-001'])
+      .expect(409)
 
     const user = await pool.query("select role from users where auth_user_id = 'auth-user-junyu'")
-    expect(user.rows[0].role).toBe('planner')
+    expect(user.rows[0].role).toBe('dashboard_viewer')
     const overrides = await pool.query('select * from user_permission_overrides where user_id = $1', [response.body.profile.id])
     const scopes = await pool.query('select * from user_customer_scopes where user_id = $1', [response.body.profile.id])
     const defaultManagedCustomers = await pool.query('select * from user_default_managed_customers where user_id = $1', [response.body.profile.id])
-    expect(overrides.rows).toHaveLength(1)
-    expect(scopes.rows).toHaveLength(1)
-    expect(defaultManagedCustomers.rows).toHaveLength(1)
+    expect(overrides.rows).toHaveLength(0)
+    expect(scopes.rows).toHaveLength(0)
+    expect(defaultManagedCustomers.rows).toHaveLength(0)
   })
 
   it('lets PassAuth set customer scope and enforces scoped customer access server-side', async () => {

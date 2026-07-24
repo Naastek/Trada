@@ -1,4 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { RUNTIME_ENABLED_APPS, TRADA_APP_MANIFEST } from '@trada/shared/appManifest'
+import {
+  TRADA_APP_SWITCH_OPTIONS,
+  buildTradaAppSwitchOptions,
+} from '@trada/ui/appSwitch'
 import {
   LOGIN_APP_DESTINATIONS,
   loginDestinationLaunchUrl,
@@ -11,6 +16,43 @@ afterEach(() => {
 })
 
 describe('login destination paths', () => {
+  it('keeps the App switch and safe-next allowlist equal to runtime-enabled manifest Apps', () => {
+    expect(TRADA_APP_SWITCH_OPTIONS.map((option) => option.key)).toEqual([
+      'formdesk',
+      'stoka',
+      'seal',
+      'fapiaorule',
+      'expenses',
+      'passauth',
+    ])
+    expect([...TRADA_APP_SWITCH_OPTIONS.map((option) => option.key)].sort()).toEqual(
+      [...RUNTIME_ENABLED_APPS.map((app) => app.key)].sort(),
+    )
+
+    for (const app of RUNTIME_ENABLED_APPS) {
+      const option = TRADA_APP_SWITCH_OPTIONS.find((candidate) => candidate.key === app.key)
+      expect(option).toMatchObject({ label: app.label, href: app.publicBasePath })
+      expect(safeNextPath(app.publicBasePath)).toBe(app.publicBasePath)
+    }
+
+    const disabledScaffold = {
+      ...TRADA_APP_MANIFEST.find((app) => app.key === 'expenses')!,
+      key: 'disabled-scaffold',
+      technicalKey: 'disabled-scaffold',
+      label: 'Disabled Scaffold',
+      runtimeEnabled: false,
+      grantable: false,
+      publicBasePath: '/trada/disabled-scaffold/',
+      apiBasePath: '/trada/disabled-scaffold/api',
+    }
+    const optionsWithDisabledScaffold = buildTradaAppSwitchOptions([
+      ...TRADA_APP_MANIFEST,
+      disabledScaffold,
+    ])
+    expect(optionsWithDisabledScaffold.map((option) => String(option.key))).not.toContain(disabledScaffold.key)
+    expect(safeNextPath(disabledScaffold.publicBasePath)).toBeNull()
+  })
+
   it('accepts every app shown in the login destination selector', () => {
     for (const destination of LOGIN_APP_DESTINATIONS) {
       expect(safeNextPath(destination.path), destination.label).toBe(destination.path)

@@ -7,17 +7,38 @@ import { promisify } from 'node:util'
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib'
 
 const execFileAsync = promisify(execFile)
+const PREVIEW_RASTER_DPI = 200
+const MAX_PREVIEW_PAGE_EDGE_PX = 4096
+const PREVIEW_FORMAT_VERSION = 'Trada Seal raster preview v2'
 
 export type PreviewPdfRenderer = (pdfBytes: Buffer) => Promise<Buffer>
+
+export async function isCurrentRasterPreview(pdfBytes: Buffer) {
+  try {
+    const preview = await PDFDocument.load(pdfBytes)
+    return preview.getSubject()?.startsWith(PREVIEW_FORMAT_VERSION) ?? false
+  } catch {
+    return false
+  }
+}
 
 export function createRasterPreviewPdfRenderer(pdftoppmBin = 'pdftoppm'): PreviewPdfRenderer {
   return async (pdfBytes) => {
     const runtimeDir = await mkdtemp(join(tmpdir(), 'seal-preview-'))
     try {
+      const sourcePdf = await PDFDocument.load(pdfBytes)
+      const longestPageEdge = sourcePdf.getPages().reduce((longest, page) => {
+        const { height, width } = page.getSize()
+        return Math.max(longest, height, width)
+      }, 0)
+      const rasterDpi = Math.max(1, Math.min(
+        PREVIEW_RASTER_DPI,
+        Math.floor((MAX_PREVIEW_PAGE_EDGE_PX * 72) / Math.max(1, longestPageEdge)),
+      ))
       const sourcePath = join(runtimeDir, 'source.pdf')
       const outputPrefix = join(runtimeDir, 'page')
       await writeFile(sourcePath, pdfBytes)
-      await execFileAsync(pdftoppmBin, ['-png', '-r', '120', sourcePath, outputPrefix], {
+      await execFileAsync(pdftoppmBin, ['-png', '-r', String(rasterDpi), sourcePath, outputPrefix], {
         maxBuffer: 8 * 1024 * 1024,
         timeout: 60_000,
       })
@@ -27,11 +48,12 @@ export function createRasterPreviewPdfRenderer(pdftoppmBin = 'pdftoppm'): Previe
       if (pageFiles.length === 0) throw new Error('PDF 预览页生成失败')
 
       const preview = await PDFDocument.create()
+      preview.setSubject(`${PREVIEW_FORMAT_VERSION}; ${rasterDpi} DPI`)
       const font = await preview.embedFont(StandardFonts.Helvetica)
       for (const pageFile of pageFiles) {
         const image = await preview.embedPng(await readFile(join(runtimeDir, pageFile)))
-        const width = image.width * 72 / 120
-        const height = image.height * 72 / 120
+        const width = image.width * 72 / rasterDpi
+        const height = image.height * 72 / rasterDpi
         const page = preview.addPage([width, height])
         page.drawImage(image, { x: 0, y: 0, width, height })
         page.drawText('SEAL PREVIEW', {

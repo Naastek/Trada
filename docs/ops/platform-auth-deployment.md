@@ -2,8 +2,9 @@
 
 PassAuth is the shared account authority for Trada. It owns shared usernames,
 password hashes, account status, sessions, module grants, and platform audit
-entries only. FormDesk, Stoka, Seal, and Fapiao keep their own business profiles,
-permissions, data, assets, and audit logs.
+entries only. FormDesk, Stoka, Seal, Fapiao, and Expenses keep their own business
+profiles, permissions, data, assets, and audit logs. Expenses is the successor
+implementation; Fapiao remains an isolated compatibility App until retirement.
 
 Deployment and online SQLite backup tooling requires Node.js `>=22.16.0`.
 
@@ -39,14 +40,16 @@ The detailed production deployment note that used to live here has been moved to
 /trada/seal/api/*
 /trada/fapiao/
 /trada/fapiao/api/*
+/trada/expenses/
+/trada/expenses/api/*
 ```
 
 These module-prefixed API routes are the current Trada deployment contract. Root
 `/api/*` is retired and is not present in the Trada template; do not use it for
-PassAuth, FormDesk, Stoka, Seal, Fapiao, compatibility routing, or future module APIs.
+PassAuth, FormDesk, Stoka, Seal, Fapiao, Expenses, compatibility routing, or future module APIs.
 Legacy root-level Trada routes such as `/login`, `/formdesk/`, `/stoka/`,
-`/seal/`, `/fapiaorule/`, `/fapiao/`, and `/passauth/api/*` are also not public Trada routes on the shared
-server.
+`/seal/`, `/fapiaorule/`, `/fapiao/`, `/expenses/`, and `/passauth/api/*` are
+also not public Trada routes on the shared server.
 
 Non-Trada prefixes, loopback ports, service names, deploy roots, certificate
 paths, and health checks are maintained only in the shared server information
@@ -120,6 +123,21 @@ Its systemd unit reads `TRADA_INTERNAL_TOKEN` from the same shared
 auth environment file as Seal; the required-mode verifier URL and cookie name
 use the same production values as Seal.
 
+Expenses:
+
+```env
+TRADA_INTERNAL_TOKEN=<same-internal-token>
+PLATFORM_AUTH_MODE=required
+PLATFORM_AUTH_VERIFY_URL=<passauth-internal-verify-url>
+PLATFORM_SESSION_COOKIE_NAME=passauth_session
+SQLITE_PATH=<expenses-sqlite-path>
+EXPENSES_STORAGE_DIR=<absolute-path-outside-release-root>
+EXPENSES_FEISHU_SECRET_KEY=<long-random-expenses-only-encryption-secret>
+```
+
+Expenses has its own SQLite, uploads, grant, Feishu App, encryption key, and
+approval workflow. Do not reuse Seal connection/token/secret or mapping state.
+
 All production secrets and tokens must be at least 32 UTF-8 bytes and must not
 use repository placeholder values. The production steady state is `required`. `bridge` is allowed only as an explicit,
 time-bounded migration mode after dry-run and verified backups; production must
@@ -130,7 +148,7 @@ by itself and bootstrap stays disabled. Configuring a non-empty password with a
 missing or blank username is invalid in every production-like environment.
 
 `NODE_ENV` follows one fail-closed rule across PassAuth, FormDesk, Stoka, Seal,
-and Fapiao: an empty value, `development`, and `test` are non-production; every other
+Fapiao, and Expenses: an empty value, `development`, and `test` are non-production; every other
 non-empty value is production-like, including `production`, `staging`, and
 `qa`. Production-like environments enforce the existing strong-secret,
 non-placeholder, explicit auth-mode, secure-cookie, and trusted-proxy guards.
@@ -156,8 +174,8 @@ non-retryable and reports `committed: true`.
 3. Build shared code and apps.
 4. Copy frontend build outputs to the host paths recorded in the shared server
    information directory.
-5. Install or update service units for PassAuth, FormDesk, Seal, and Fapiao.
-6. Restart PassAuth, FormDesk, Seal, Fapiao, and the Stoka compose service.
+5. Install or update service units for PassAuth, FormDesk, Seal, Fapiao, and Expenses.
+6. Restart PassAuth, FormDesk, Seal, Fapiao, Expenses, and the Stoka compose service.
 7. Install the production Nginx config from the shared server information
    directory, run `nginx -t`, and reload Nginx only after the test succeeds.
 8. Require `TRADA_PUBLIC_ORIGIN=<https-origin>` in the private deployment env;
@@ -239,3 +257,258 @@ The destructive `delete-auth-user.mjs apply` workflow uses the same Stoka dump
 validator, verifies each SQLite backup's expected schema identity, and writes a
 versioned size/SHA manifest before deleting any account data. Treat a missing or
 failed manifest as a failed backup and stop the operation.
+
+### Account deletion App adapters
+
+`delete-auth-user.mjs` owns the destructive-operation invariants only: the
+CLI first opens every SQLite source read-only, validates the current erasure
+schema, inspects the target rows/files, and preflights Stoka. No account freeze,
+quarantine recovery, backup write, or App mutation is allowed until that
+all-App preflight succeeds. `apply` then requires `--confirmation 完全删除`,
+freezes PassAuth, and verifies SQLite/file backups plus the manifest before any
+App erasure phase starts. Fapiao and Expenses are separate adapters in that
+orchestrator; this is not a shared rules, upload, or Feishu integration.
+
+The current ownership coverage is deliberately App-local:
+
+- PassAuth removes the account, grants, sessions, and permission-debug sessions;
+  retained audit actor/target/JSON identity is pseudonymized.
+- FormDesk removes the local profile, sessions, customer grants, permission
+  overrides, signing presets, and only the target local user ID from each master
+  data visibility JSON array. A visibility configuration is retained even when
+  its resulting array is empty. Customer, visibility, and FormDesk permission
+  audits retain their rows with a deterministic tombstone local user plus
+  pseudonymized auth ID and blank/deleted actor names.
+- Seal removes the local profile/permission overrides, case grants, per-admin
+  encrypted Feishu draft, Feishu identity link, and approval/event rows selected
+  from that identity before either table is changed. Retained cases, FTS rows,
+  assets, audits, shared connection updater, and mapping updater are
+  pseudonymized. Shared connection secrets remain Seal-owned and are not moved
+  into Expenses.
+- Fapiao pseudonymizes audits, rule backups, settings, retained exception
+  resolver identity, and removes owned batches/items/files. Fapiao remains a
+  separate compatibility adapter while it is retiring; new reimbursement and
+  Feishu behavior still belongs only to Expenses. Verified Fapiao owned files
+  use the same account-erasure final-entry bridge and fixed terminal marker, but
+  keep Fapiao-local storage, backups, metadata, and lifecycle boundaries. The
+  bridge sanitizes and fsyncs the already-held verified inode before publishing
+  its terminal basename; a kill between those steps can leave only the fixed
+  marker at the App-local source path, which the next apply recognizes against
+  the already-committed metadata state and captures idempotently.
+- Expenses follows the separate durable upload/quarantine rules below.
+- Stoka covers the local profile, scopes, permission overrides, preferences,
+  default managed customers, all current nullable creator/operator/trigger/
+  adjustment/backup/restore references, inventory snapshot/entry references,
+  free-text alert/shortage owner identity, operation-log identity, and both the
+  Stoka-user and direct PassAuth-account sides of reauthentication blocks. Its
+  `users(id)` foreign keys are an exact schema contract with an explicit
+  retain/null/delete policy: an unknown future FK fails preflight and again
+  inside the deletion transaction instead of being silently nulled. Every known
+  reference participates in the initial snapshot and zero-residual postcondition.
+  Nested operation-log JSON is recursively scrubbed as JSON values/keys; it is
+  never anonymized by replacing bytes in serialized JSON text.
+
+### Account deletion initial backup and resume checkpoint
+
+The first complete backup set is authoritative. Each SQLite phase compares its
+live target-row fingerprint, inside the write transaction, with the target
+snapshot in that initial metadata backup. Stoka captures the target snapshot
+before and after `pg_dump`; the two values must match, and the exact snapshot is
+checked again inside the Stoka deletion transaction. A target row added or
+changed after backup is a hard stop and is never absorbed into a new backup or
+silently deleted.
+
+Fapiao and Expenses metadata/file snapshot pairing uses a new private UUID
+artifact basename for every attempt. An unstable or interrupted attempt is
+retained byte-for-byte and is never removed or reused by the online deletion
+command; only the final mutually consistent attempt is bound into the manifest.
+This avoids treating a final basename inspected after creation as if it proved
+ownership. Extra attempt artifacts are sensitive backup evidence and follow the
+offline cleanup policy below. SQLite and file-backup artifacts are created under
+a process-scoped `0077` umask and then verified as private single-link regular
+files; the deletion command never applies `chmod` to a pathname after creation.
+
+`apply` writes `delete-auth-user-checkpoint.json` in the private backup
+directory. It binds the normalized auth user ID, Stoka mode, frozen-account
+result, exact `backup-manifest.json` SHA-256, artifact key set, per-App initial
+target fingerprints, and ordered phase results. The phase order is Expenses,
+Fapiao, Seal, FormDesk, Stoka, then PassAuth, so the shared account is removed
+last. Checkpoint replacement is atomic and fsynced.
+The first checkpoint publication is a verified no-replace rename. Each later
+publication atomically exchanges a private UUID temporary file with the current
+checkpoint only when the current device, inode, link count, and SHA-256 still
+match the generation pinned by the validated read/write. Schema v2 stores a
+`displacedGeneration` recovery record in the replacement checkpoint before the
+exchange: the exact strict-UUID temporary basename plus the displaced device,
+inode, mode, link count, and SHA-256. Schema v1 checkpoints remain readable; the
+next publication upgrades them to v2.
+
+The displaced old generation is then truncated through its verified held
+descriptor, rewritten, verified, and fsynced as a mode-`0600` fixed
+non-sensitive marker; only then is that marker published into the terminal
+directory through held parent descriptors. A process kill after the exchange
+but before this cleanup may temporarily leave the displaced checkpoint
+plaintext at the recorded temporary basename, and the interrupted command does
+not report completion. The next `apply`, after validating the current checkpoint
+and its original backup binding, accepts only the exact generation recorded by
+that current checkpoint, sanitizes it through the held descriptor, completes
+terminal capture, and only then continues or reports success. A kill after
+sanitization leaves only the fixed marker. Strict-UUID plaintext without that
+exact durable record, or any identity/digest mismatch, remains `FOREIGN`, is
+never overwritten or truncated, and causes a fail-closed stop.
+
+If a process stops after an App transaction commits but before its phase is
+checkpointed, rerun the same command with the same backup directory. The App
+recognizes the completed postcondition against the original backup, records the
+phase, and continues. A resumed run validates every original artifact and the
+manifest digest; it never creates a second backup set. Do not edit the
+checkpoint/manifest, replace an artifact, or add target-owned rows between
+attempts. A `preparing` checkpoint without a complete valid manifest, an
+artifact/digest mismatch, or target drift requires operator investigation and
+fails closed.
+
+Expenses recognizes an uncheckpointed completed phase only from the original
+metadata backup. The live target selectors must be empty and every upload path
+owned by that backup snapshot must already be absent, unless a valid durable
+quarantine journal is completing the existing recovery protocol. Empty live
+metadata with any original owned upload still present is an orphaned-file hard
+stop, not an idempotent success.
+
+Expenses is included with `--expenses-sqlite` and `--expenses-storage-dir`
+(defaulting to `EXPENSES_SQLITE_PATH` and `EXPENSES_STORAGE_DIR`). Its adapter
+removes only the deleted account's batches/uploads, Feishu identity link,
+encrypted native account material, per-admin Feishu connection draft, local
+submissions, and inbound Feishu event rows whose `applicant_feishu_user_id`
+matches that identity or whose instance is the native-account source / an owned
+submission. It pseudonymizes retained local audit/config references. The adapter
+never calls a Feishu API, changes the independent Seal integration, or changes
+the still-active Fapiao adapter.
+
+Expenses inspection fails closed unless the selected SQLite file already exists
+and contains the current batch, item, audit, exception, Feishu connection,
+identity/native-account, draft, submission, and event schema. Dry-run opens this
+database read-only and never creates an empty replacement. Dry-run and apply
+both reject a database symlink or non-regular file and verify the opened
+descriptor and path still identify the same inode before using the SQLite
+connection. During apply, the
+live database is locked with `BEGIN IMMEDIATE`; all target rows are fingerprinted
+again and must match the verified metadata backup before any file or row is
+removed. A missing upload, unsafe storage path, post-backup file change, missing
+file backup, or metadata drift aborts before Expenses metadata deletion. The
+backup directory itself is verified as a real private directory with no-follow
+semantics before any artifact is written.
+
+Owned Expenses uploads are not unlinked without a durable recovery record.
+After backup/hash validation, the adapter creates a unique mode-`0700`
+operation directory beneath the same Expenses storage root and publishes a
+mode-`0600` journal before the first file move. The journal records only
+storage-root-relative original/quarantine paths, SHA-256 values, associated row
+IDs, the target pseudonym/fingerprint, file/operation phases, and authenticated
+terminal-entry intent (basename, device/inode, link count, source digest, and
+transition state). The journal is one fixed private inode containing two
+checksummed generation slots. Updates write and fsync the inactive slot first;
+startup selects the highest complete valid generation, so a kill during a short
+write cannot leave a displaced `.tmp` pathname or destroy the preceding state.
+
+Every storage mutation, including quarantine/terminal directory creation,
+journal publication/replacement, upload capture, control-file sanitization, and
+operation-directory capture, is resolved from opened directory handles. The
+adapter keeps the storage root, every ancestor, and the final parent open with
+`O_DIRECTORY | O_NOFOLLOW` and verifies their inode identities. A fixed Python
+3 bridge receives those descriptors directly and performs basename-only
+`mkdirat`/exclusive file creation plus atomic no-replace/exchange rename
+operations (`renameat2` on Linux or `renameatx_np` on macOS). If the required
+primitive or Python 3 runtime is unavailable, destructive file changes fail
+closed. The conventional-path fallback exists only for tests whose storage root
+is below the operating-system temporary directory; it is not available from the
+production CLI.
+
+Before publishing a journal, the adapter groups distinct managed upload paths
+by device and inode. Each inode's link count must equal the number of distinct
+managed directory entries in the deletion set. Multiple database rows may
+reference one path, and multiple managed paths may intentionally hard-link the
+same inode, but any unexplained external hard link aborts before quarantine.
+The journal retains the inode group and managed-link count, and recovery checks
+the live count at each phase. A source-plus-quarantine double-link is supported
+only as a legacy/interrupted-state recovery shape; the current move is one
+atomic no-replace rename and does not create that intermediate state. Legacy
+multi-path groups are fully detached from the old inode before any old alias is
+sanitized, including a partial group where only the first path was duplicated.
+
+The original-to-quarantine operation is one verified atomic no-replace rename;
+it never uses an existence-check-plus-overwriting rename and never performs a
+raw final-basename unlink. The source device/inode/link count/SHA-256 captured
+before the mutation must be the entry captured by the atomic bridge. If another
+same-UID process replaces the basename, the bridge restores or retains that
+`FOREIGN` entry without truncating or deleting it, and the database transaction
+fails or the committed state remains explicitly recoverable.
+
+Every `apply`, including the CLI pre-backup stage, scans this journal before an
+upload-missing check. Under `BEGIN IMMEDIATE`, all journaled target rows present
+with the original fingerprint means the SQLite deletion did not commit, so
+files are restored in reverse order. All journaled rows absent and no remaining
+target snapshot means the deletion committed, so residual quarantine files are
+cleaned. A mixed row state, fingerprint drift, or target-identity mismatch fails
+closed without moving files. Dry-run performs no recovery writes and reports
+the number of pending quarantine operations as `pendingQuarantines`.
+
+Only after SQLite commits are verified quarantined files terminally sanitized.
+Each expected inode is atomically captured to a UUID tombstone, opened with
+`O_NOFOLLOW`, truncated through the held descriptor, rewritten to the fixed
+`TRADA_ERASED_ENTRY_V1` marker, descriptor-chmodded to `0600`, and fsynced.
+Every terminal basename must match its journal-pinned inode/digest/transition;
+a declared name alone is never sufficient. Journal/control data is captured to
+the same fixed marker only during finalization. If finalization stops after the
+journal is captured, a precisely named staged operation containing only verified
+private fixed markers is resumed; an unknown file or non-marker still fails
+closed for offline review. The completed mode-`0700` operation directory is
+then atomically moved from the retry-scanned quarantine root into
+`.trada-account-erasure-terminal`; it is never removed online. Terminal markers
+contain no path, auth ID, digest, journal, or business bytes. A replacement
+installed before or after capture remains `FOREIGN` and is never sanitized.
+
+A cleanup failure does not claim that the database rolled back: the command
+returns an explicit warning and retains the private journal plus any recoverable
+quarantine file for the next `apply`; the verified deletion-file backup and
+manifest remain authoritative. Terminal operation directories are deliberately
+outside the retry scan, so completed terminal state does not block a later
+deletion.
+
+Fapiao likewise commits its App-local metadata transaction before terminally
+capturing verified owned files. A post-commit file error is recovery-required:
+the Fapiao phase remains uncheckpointed, later Apps do not start, and the next
+run uses the original metadata/file backups to finish the idempotent cleanup.
+If the process is killed between that commit and cleanup, verified plaintext may
+remain temporarily at its original live path; the interrupted command has not
+reported completion, and a retry must finish cleanup before the phase can be
+checkpointed or the overall deletion can succeed.
+Fapiao has no Expenses quarantine journal and does not share Expenses storage or
+business state.
+
+At the cross-App orchestration boundary, any Expenses post-commit warning is a
+recovery-required stop, not a completed phase. The durable checkpoint keeps
+`phases.expenses=false`; Fapiao, Seal, FormDesk, Stoka, and PassAuth do not start.
+The next `apply` with the same backup directory revisits the existing Expenses
+journal or the already-committed postcondition, finishes terminal cleanup, and
+only then checkpoints Expenses and continues to later Apps. The orchestrator
+never attempts to roll back or restore Expenses rows merely because cleanup
+after a successful SQLite commit failed.
+
+A work error is compensated immediately only after SQLite confirms that
+`ROLLBACK` ended the transaction. Any `COMMIT` error is treated as an unknown
+commit outcome, and a failed or incomplete `ROLLBACK` is treated as an unknown
+rollback outcome. In either case the adapter performs no file compensation,
+marks and fsyncs the journal as `recovery-required`, closes the database, and
+returns a distinct recovery-required error. The next `apply` decides from the
+journaled row identities: all rows still present restores uploads, while all
+rows absent cleans the committed quarantine. Mixed state continues to fail
+closed for operator investigation.
+
+Do not delete `.trada-account-erasure-terminal`, checkpoint temporary files, or
+unmanifested UUID snapshot attempts while any Trada service or deletion process
+can access the storage/backup root. They may be removed only during an explicit
+offline exclusive maintenance window after all relevant services are stopped,
+the active manifest and checkpoint are validated, recoverable quarantine state
+is absent, exact candidate paths are reviewed, and a separate backup/retention
+decision has been recorded. The online deletion command intentionally provides
+no automatic garbage collection for these entries.

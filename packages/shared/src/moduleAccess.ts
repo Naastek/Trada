@@ -1,5 +1,6 @@
-export const MODULE_KEYS = ['formdesk', 'stoka', 'seal', 'fapiaorule', 'expenses'] as const
-export type ModuleKey = (typeof MODULE_KEYS)[number]
+import { MODULE_KEYS, parseModuleKey as parseManifestModuleKey, type ModuleKey } from './appManifest.js'
+
+export { MODULE_KEYS, type ModuleKey }
 
 export const PLATFORM_AUTH_MODES = ['off', 'bridge', 'required'] as const
 export type PlatformAuthMode = (typeof PLATFORM_AUTH_MODES)[number]
@@ -205,7 +206,7 @@ function requestTimeout(value: number | undefined): number {
 }
 
 export function parseModuleKey(value: string): ModuleKey | null {
-  return MODULE_KEYS.includes(value as ModuleKey) ? (value as ModuleKey) : null
+  return parseManifestModuleKey(value)
 }
 
 export function permissionDebugCookieName(moduleKey: ModuleKey): string {

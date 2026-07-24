@@ -1,7 +1,7 @@
 import { ClipboardList, Cog, FileClock, Home, Package, Search, Ship, Table2, Truck, Users, Warehouse } from 'lucide-react'
 import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
-import { isTradaThemeMode } from '@trada/ui/theme'
-import { User, ThemeMode, defaultThemeMode, themeStoragePrefix } from './types'
+import { readAllowedSearchParam } from '@trada/shared/navigationState'
+import { User } from './types'
 export type NavItem = {
   id: string
   label: string
@@ -52,7 +52,12 @@ export function defaultActiveViewForRole(role: string) {
 }
 export const APP_SWITCH_OPTIONS = appSwitchOptionsFor('stoka')
 export const activeViewStoragePrefix = 'stoka:active-view:'
-const legacyWorkbenchViews = new Set(['coverage_board', 'warehouse_inventory', 'sku_trend'])
+const legacyWorkbenchViews = new Set(['coverage_board', 'warehouse_inventory'])
+const urlViewIds = [
+  ...navGroups.flatMap((group) => group.items.map((item) => item.id)),
+  'sku_trend',
+  ...legacyWorkbenchViews,
+] as const
 type NavigationOptions = {
   allowInternalDemo?: boolean
 }
@@ -118,13 +123,21 @@ export function readStoredActiveView(user: User, options?: NavigationOptions) {
     if (window.location.pathname.endsWith('/_components') && allowsInternalDemo(options)) {
       return 'component_demo'
     }
-    const urlView = new URLSearchParams(window.location.search).get('view')
+    const urlView = readAllowedSearchParam('view', urlViewIds)
     const requestedView = urlView || localStorage.getItem(activeViewStorageKey(user))
     const storedView = requestedView && legacyWorkbenchViews.has(requestedView) ? defaultActiveView : requestedView
+    if (storedView === 'sku_trend' && canAccessView('full_matrix', user, options)) return storedView
     return storedView && canAccessView(storedView, user, options) ? storedView : defaultActiveViewForUser(user)
   } catch {
     return defaultActiveViewForUser(user)
   }
+}
+
+export type WorkbenchSubview = 'overview' | 'matrix' | 'warehouse_pool'
+const workbenchSubviews = new Set<WorkbenchSubview>(['overview', 'matrix', 'warehouse_pool'])
+
+export function readWorkbenchSubview(): WorkbenchSubview {
+  return readAllowedSearchParam('subview', [...workbenchSubviews]) ?? 'matrix'
 }
 
 export function writeStoredActiveView(user: User, viewId: string) {
@@ -132,34 +145,5 @@ export function writeStoredActiveView(user: User, viewId: string) {
     localStorage.setItem(activeViewStorageKey(user), viewId)
   } catch {
     // Ignore storage failures so navigation still works in restricted browser modes.
-  }
-}
-
-export function themeStorageKey(user: User) {
-  return `${themeStoragePrefix}${user.id || user.username}`
-}
-
-export function isThemeMode(value: string | null): value is ThemeMode {
-  return isTradaThemeMode(value)
-}
-
-export function readStoredTheme(user: User): ThemeMode {
-  try {
-    const storedTheme = localStorage.getItem(themeStorageKey(user))
-    if (isThemeMode(storedTheme)) {
-      return storedTheme
-    }
-  } catch {
-    return defaultThemeMode
-  }
-
-  return defaultThemeMode
-}
-
-export function writeStoredTheme(user: User, theme: ThemeMode) {
-  try {
-    localStorage.setItem(themeStorageKey(user), theme)
-  } catch {
-    // Ignore storage failures so theme changes still apply for the current page.
   }
 }

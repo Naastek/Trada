@@ -3,6 +3,7 @@ import { fileURLToPath, URL } from 'node:url'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vitest/config'
 import { defaultViteApiProxyTarget } from '@trada/shared/runtimeTopology'
+import { createTradaApiProxy } from '../../../tooling/config-presets/vite'
 
 const apiProxyTarget = process.env.PASSAUTH_DEV_SERVER_URL?.trim() || defaultViteApiProxyTarget('passauth')
 
@@ -18,22 +19,7 @@ export default defineConfig({
     },
   },
   server: {
-    proxy: {
-      '/trada/passauth/api': {
-        target: apiProxyTarget,
-        changeOrigin: true,
-        rewrite: (path) => path.replace(/^\/trada\/passauth\/api/, '/api'),
-      },
-      '/passauth/api': {
-        target: apiProxyTarget,
-        changeOrigin: true,
-        rewrite: (path) => path.replace(/^\/passauth\/api/, '/api'),
-      },
-      '/api': {
-        target: apiProxyTarget,
-        changeOrigin: true,
-      },
-    },
+    proxy: createTradaApiProxy({ application: 'platform', apiProxyTarget }),
   },
   test: {
     environment: 'jsdom',

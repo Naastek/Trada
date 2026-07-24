@@ -19,7 +19,7 @@ function response(body: unknown, status = 200) { return new Response(JSON.string
 describe('Expenses app', () => {
   const storage = new Map<string, string>()
   let currentAccount: { id: string; displayName?: string; isPlatformAdmin: boolean } | null
-  beforeEach(() => { storage.clear(); currentAccount = { id: 'u-1', displayName: '王小明', isPlatformAdmin: true }; Object.defineProperty(window, 'localStorage', { configurable: true, value: { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value), removeItem: (key: string) => storage.delete(key) } }); vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+  beforeEach(() => { storage.clear(); window.history.replaceState(null, '', '/trada/expenses/'); currentAccount = { id: 'u-1', displayName: '王小明', isPlatformAdmin: true }; Object.defineProperty(window, 'localStorage', { configurable: true, value: { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value), removeItem: (key: string) => storage.delete(key) } }); vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input)
     if (url.endsWith('/auth/me')) return response({ account: currentAccount })
     if (url.endsWith('/batches')) return response({ batches: [persistedBatch] })
@@ -28,6 +28,7 @@ describe('Expenses app', () => {
     if (url.endsWith('/rules/backups')) return response({ backups: [{ id: 'backup-1', reason: '保存开票项目：出租车', actorAuthUserId: 'u-1', actorDisplayName: '王小明', createdAt: '2026-07-17T03:00:00.000Z' }] })
     if (url.includes('/audit')) return response(audit)
     if (url.includes('/settings/pdf-export')) return response({ can_manage: true, config: { separator: '/', top_left: { fields: ['sequence'] }, top_right: { fields: ['filename'] }, bottom_left: { fields: ['category'] }, bottom_right: { fields: ['amount'] } } })
+    if (url.includes('/feishu/inbox')) return response({ notifications: [{ id: 's1:submitted', type: 'submission_succeeded', batchId: 'batch-1', instanceCode: 'INSTANCE-1', title: '飞书审批已提交', message: '审批实例 INSTANCE-1 已在飞书提交，正在等待审批。', occurredAt: '2026-07-22T01:00:00.000Z' }] })
     if (url.includes('/rules/test') && init?.method === 'POST') return response({ result: { category: '接待费', status: '已分类', confidence: '中', matched_keywords: ['餐饮服务'], candidates: ['接待费'], reason: '命中开票项目默认规则' }, extraction: { method: 'pdf_text', text_chars: 24, pages_processed: 1, pages_total: 1, truncated: false }, extracted_text_preview: '项目名称 餐饮服务' })
     if (url.includes('/rules/categories') && init?.method === 'PUT') return response({ message: '请填写分类名称。' }, 400)
     if (url.includes('/auth/logout')) return response({})
@@ -39,22 +40,66 @@ describe('Expenses app', () => {
     render(<App />)
     expect(await screen.findByRole('heading', { name: '1. 上传发票（行程单自动剔除）' })).toBeInTheDocument()
     expect(screen.getByText('王小明')).toBeInTheDocument()
+    expect(screen.getByText('管理员')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '报销工作台' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '审批通知' })).toBeInTheDocument()
+    const primaryNavigation = screen.getByRole('navigation', { name: 'Expenses 主导航' })
+    expect(within(primaryNavigation).getByText('报销处理')).toBeInTheDocument()
+    expect(within(primaryNavigation).getByText('飞书流程')).toBeInTheDocument()
+    expect(within(primaryNavigation).getByText('规则与设置')).toBeInTheDocument()
     expect(await screen.findByRole('button', { name: '规则维护' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '规则维护' }))
     expect(screen.getByRole('button', { name: '交通费' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '规则测试' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '变更记录' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '四角导出设置' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '飞书用户匹配' })).toBeInTheDocument()
   })
 
-  it('hides the PDF export settings navigation from ordinary users', async () => {
+  it('opens approval notifications for ordinary users', async () => {
+    currentAccount = { id: 'u-2', displayName: '普通用户', isPlatformAdmin: false }
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: '审批通知' }))
+    expect(await screen.findByText('飞书审批已提交')).toBeInTheDocument()
+    expect(screen.getAllByText('INSTANCE-1').length).toBeGreaterThan(0)
+    expect(screen.getByRole('button', { name: '审批通知' })).toHaveAttribute('aria-current', 'page')
+  })
+
+  it('keeps the current page selected when the app reloads', async () => {
+    window.history.replaceState(null, '', '/trada/expenses/?view=audit&filter=recent#latest')
+
+    render(<App />)
+
+    expect(await screen.findByRole('button', { name: '变更记录' })).toHaveAttribute('aria-current', 'page')
+    expect(await screen.findByLabelText('搜索变更记录')).toBeInTheDocument()
+    expect(window.location.search).toBe('?view=audit&filter=recent')
+    expect(window.location.hash).toBe('#latest')
+  })
+
+  it('keeps shared administration out of ordinary-user navigation', async () => {
     currentAccount = { id: 'u-2', displayName: '普通用户', isPlatformAdmin: false }
     render(<App />)
     expect(await screen.findByRole('heading', { name: '1. 上传发票（行程单自动剔除）' })).toBeInTheDocument()
+    expect(screen.getAllByText('普通用户').length).toBeGreaterThan(0)
     expect(screen.queryByRole('button', { name: '四角导出设置' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '飞书用户匹配' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '规则维护' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '规则测试' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '变更记录' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '飞书集成' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '打开手机菜单' }))
     expect(within(screen.getByRole('navigation', { name: '手机导航' })).queryByRole('button', { name: '四角导出设置' })).not.toBeInTheDocument()
+  })
+
+  it('falls back from an inaccessible refreshed page without losing other URL state', async () => {
+    currentAccount = { id: 'u-2', displayName: '普通用户', isPlatformAdmin: false }
+    window.history.replaceState(null, '', '/trada/expenses/?view=audit&filter=mine#latest')
+
+    render(<App />)
+
+    await waitFor(() => expect(screen.getByRole('button', { name: '报销工作台' })).toHaveAttribute('aria-current', 'page'))
+    expect(window.location.search).toBe('?view=workbench&filter=mine')
+    expect(window.location.hash).toBe('#latest')
   })
 
   it('opens the admin settings page and protects an unsaved system setting', async () => {
@@ -154,6 +199,49 @@ describe('Expenses app', () => {
 
     expect(vi.mocked(fetch).mock.calls.some(([input]) => String(input).includes('/auth/logout'))).toBe(false)
     expect(screen.getByLabelText(/识别关键词/)).toHaveValue('出租车\n网约车\n客运')
+  })
+
+  it('keeps the mobile menu and session active when mobile logout discarding is cancelled', async () => {
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: '规则维护' }))
+    fireEvent.change(screen.getByLabelText(/识别关键词/), { target: { value: '出租车\n网约车\n客运' } })
+    fireEvent.click(screen.getByRole('button', { name: '打开手机菜单' }))
+
+    const mobileNav = screen.getByRole('navigation', { name: '手机导航' })
+    fireEvent.click(within(mobileNav).getByRole('button', { name: '退出登录' }))
+    fireEvent.click(within(await screen.findByRole('dialog', { name: '放弃未保存的规则修改？' })).getByRole('button', { name: '取消' }))
+
+    expect(screen.getByRole('navigation', { name: '手机导航' })).toBeInTheDocument()
+    expect(vi.mocked(fetch).mock.calls.some(([input]) => String(input).includes('/auth/logout'))).toBe(false)
+    expect(screen.getByLabelText(/识别关键词/)).toHaveValue('出租车\n网约车\n客运')
+  })
+
+  it('keeps an edited rule protected when the confirmed logout request fails', async () => {
+    const defaultFetch = vi.mocked(fetch).getMockImplementation()!
+    let logoutAttempts = 0
+    vi.mocked(fetch).mockImplementation(async (input: string | URL | Request, init?: RequestInit) => {
+      if (String(input).includes('/auth/logout')) {
+        logoutAttempts += 1
+        return response({ message: 'PassAuth 暂不可用' }, 503)
+      }
+      return defaultFetch(input, init)
+    })
+
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: '规则维护' }))
+    fireEvent.change(screen.getByLabelText(/识别关键词/), { target: { value: '出租车\n网约车\n客运' } })
+
+    fireEvent.click(screen.getByRole('button', { name: '退出到登录页' }))
+    fireEvent.click(within(await screen.findByRole('dialog', { name: '放弃未保存的规则修改？' })).getByRole('button', { name: '放弃并继续' }))
+    expect(await screen.findByText(/退出失败：PassAuth 暂不可用/)).toBeInTheDocument()
+
+    const event = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(true)
+
+    fireEvent.click(screen.getByRole('button', { name: '重试退出' }))
+    expect(await screen.findByRole('dialog', { name: '放弃未保存的规则修改？' })).toBeInTheDocument()
+    expect(logoutAttempts).toBe(1)
   })
 
   it('retries the full bootstrap to restore the account-specific active batch', async () => {
@@ -270,7 +358,7 @@ describe('Expenses app', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '备份/导入' }))
     const nextInput = screen.getByLabelText('规则文件') as HTMLInputElement
-    expect(screen.getByText('尚未选择文件')).toBeInTheDocument()
+    expect(screen.getByText('选择、拖拽或粘贴 JSON')).toBeInTheDocument()
     expect(nextInput.value).toBe('')
     fireEvent.change(nextInput, { target: { files: [file] } })
     expect(screen.getByText('rules.json')).toBeInTheDocument()
@@ -310,6 +398,17 @@ describe('Expenses app', () => {
     expect(screen.getByText('项目名称 餐饮服务')).toBeInTheDocument()
     expect(screen.getByRole('status')).not.toHaveTextContent('项目名称 餐饮服务')
     expect(fetch).toHaveBeenCalledWith(expect.stringContaining('/rules/test'), expect.objectContaining({ method: 'POST', body: expect.any(FormData) }))
+  })
+
+  it('accepts a PDF dropped onto the rule test upload area', async () => {
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: '规则测试' }))
+
+    const file = new File(['pdf'], '拖入测试发票.pdf', { type: 'application/pdf' })
+    fireEvent.drop(screen.getByRole('button', { name: 'PDF 发票上传区' }), { dataTransfer: { files: [file] } })
+
+    expect(screen.getAllByText('拖入测试发票.pdf')).toHaveLength(2)
+    expect(screen.getByRole('button', { name: '识别并测试规则' })).toBeEnabled()
   })
 
   it('keeps the tested file available for rerun and opens the matched category for editing', async () => {
@@ -357,7 +456,7 @@ describe('Expenses app', () => {
     fireEvent.click(screen.getByRole('button', { name: '识别并测试规则' }))
 
     expect(screen.getByLabelText('PDF 发票')).toBeDisabled()
-    expect(screen.getByRole('button', { name: '正在识别票面…' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '正在识别票面' })).toBeDisabled()
 
     await act(async () => { resolveTest(response({ result: { category: '接待费', status: '已分类', confidence: '中', matched_keywords: ['餐饮服务'], candidates: ['接待费'], reason: '命中规则' }, extraction: { method: 'pdf_text', text_chars: 8, pages_processed: 1, pages_total: 1, truncated: false }, extracted_text_preview: '餐饮服务' })) })
     expect(await screen.findByRole('heading', { name: '接待费' })).toBeInTheDocument()

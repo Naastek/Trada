@@ -4,8 +4,9 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "build": "tsc -p tsconfig.json",
-    "lint": "tsc -p tsconfig.json --noEmit"
+    "build": "node ../shared/scripts/generate-app-manifest.mjs --regenerate",
+    "lint": "tsc -p tsconfig.json --noEmit",
+    "test:run": "vitest run --fileParallelism=false"
   },
   "exports": {
     ".": {
@@ -23,7 +24,15 @@
     "./stoka": {
       "types": "./dist/stoka.d.ts",
       "default": "./dist/stoka.js"
+    },
+    "./passauth": {
+      "types": "./dist/passauth.d.ts",
+      "default": "./dist/passauth.js"
     }
+  },
+  "devDependencies": {
+    "typescript": "~5.9.3",
+    "vitest": "^4.1.2"
   },
   "files": ["dist"]
 }

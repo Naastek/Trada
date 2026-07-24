@@ -19,7 +19,7 @@ function response(body: unknown, status = 200) { return new Response(JSON.string
 describe('Fapiao app', () => {
   const storage = new Map<string, string>()
   let currentAccount: { id: string; displayName?: string; isPlatformAdmin: boolean } | null
-  beforeEach(() => { storage.clear(); currentAccount = { id: 'u-1', displayName: '王小明', isPlatformAdmin: true }; Object.defineProperty(window, 'localStorage', { configurable: true, value: { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value), removeItem: (key: string) => storage.delete(key) } }); vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+  beforeEach(() => { storage.clear(); window.history.replaceState(null, '', '/trada/fapiao/'); currentAccount = { id: 'u-1', displayName: '王小明', isPlatformAdmin: true }; Object.defineProperty(window, 'localStorage', { configurable: true, value: { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value), removeItem: (key: string) => storage.delete(key) } }); vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input)
     if (url.endsWith('/auth/me')) return response({ account: currentAccount })
     if (url.endsWith('/batches')) return response({ batches: [persistedBatch] })
@@ -39,6 +39,7 @@ describe('Fapiao app', () => {
     render(<App />)
     expect(await screen.findByRole('heading', { name: '1. 上传发票（行程单自动剔除）' })).toBeInTheDocument()
     expect(screen.getByText('王小明')).toBeInTheDocument()
+    expect(screen.getByText('管理员')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '报销工作台' })).toBeInTheDocument()
     expect(await screen.findByRole('button', { name: '规则维护' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '规则维护' }))
@@ -48,13 +49,40 @@ describe('Fapiao app', () => {
     expect(screen.getByRole('button', { name: '四角导出设置' })).toBeInTheDocument()
   })
 
-  it('hides the PDF export settings navigation from ordinary users', async () => {
+  it('keeps the current page selected when the app reloads', async () => {
+    window.history.replaceState(null, '', '/trada/fapiao/?view=audit&filter=recent#latest')
+
+    render(<App />)
+
+    expect(await screen.findByRole('button', { name: '变更记录' })).toHaveAttribute('aria-current', 'page')
+    expect(await screen.findByLabelText('搜索变更记录')).toBeInTheDocument()
+    expect(window.location.search).toBe('?view=audit&filter=recent')
+    expect(window.location.hash).toBe('#latest')
+  })
+
+  it('limits ordinary users to the reimbursement workbench', async () => {
     currentAccount = { id: 'u-2', displayName: '普通用户', isPlatformAdmin: false }
     render(<App />)
     expect(await screen.findByRole('heading', { name: '1. 上传发票（行程单自动剔除）' })).toBeInTheDocument()
+    expect(screen.getAllByText('普通用户').length).toBeGreaterThan(0)
     expect(screen.queryByRole('button', { name: '四角导出设置' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '规则维护' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '规则测试' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '变更记录' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '打开手机菜单' }))
     expect(within(screen.getByRole('navigation', { name: '手机导航' })).queryByRole('button', { name: '四角导出设置' })).not.toBeInTheDocument()
+    expect(within(screen.getByRole('navigation', { name: '手机导航' })).queryByRole('button', { name: '规则维护' })).not.toBeInTheDocument()
+  })
+
+  it('falls back from an inaccessible refreshed page without losing other URL state', async () => {
+    currentAccount = { id: 'u-2', displayName: '普通用户', isPlatformAdmin: false }
+    window.history.replaceState(null, '', '/trada/fapiao/?view=audit&filter=mine#latest')
+
+    render(<App />)
+
+    await waitFor(() => expect(screen.getByRole('button', { name: '报销工作台' })).toHaveAttribute('aria-current', 'page'))
+    expect(window.location.search).toBe('?view=workbench&filter=mine')
+    expect(window.location.hash).toBe('#latest')
   })
 
   it('opens the admin settings page and protects an unsaved system setting', async () => {
@@ -154,6 +182,42 @@ describe('Fapiao app', () => {
 
     expect(vi.mocked(fetch).mock.calls.some(([input]) => String(input).includes('/auth/logout'))).toBe(false)
     expect(screen.getByLabelText(/识别关键词/)).toHaveValue('出租车\n网约车\n客运')
+  })
+
+  it('starts logout from the real mobile menu and disables it while PassAuth is pending', async () => {
+    const fetchMock = vi.mocked(fetch)
+    const baseImplementation = fetchMock.getMockImplementation()!
+    let logoutAttempts = 0
+    let resolveLogout!: (response: Response) => void
+    const pendingLogout = new Promise<Response>((resolve) => {
+      resolveLogout = resolve
+    })
+    fetchMock.mockImplementation(async (input, init) => {
+      if (String(input).includes('/auth/logout') && init?.method === 'POST') {
+        logoutAttempts += 1
+        return pendingLogout
+      }
+      return baseImplementation(input, init)
+    })
+
+    render(<App />)
+    expect(await screen.findByRole('heading', { name: '1. 上传发票（行程单自动剔除）' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '打开手机菜单' }))
+
+    const mobileNavigation = screen.getByRole('navigation', { name: '手机导航' })
+    const mobileLogout = within(mobileNavigation).getByRole('button', { name: '退出登录' })
+    expect(mobileLogout).toBeEnabled()
+
+    fireEvent.click(mobileLogout)
+    await waitFor(() => expect(logoutAttempts).toBe(1))
+    expect(mobileLogout).toBeDisabled()
+    fireEvent.click(mobileLogout)
+    expect(logoutAttempts).toBe(1)
+
+    resolveLogout(response({ message: 'PassAuth 暂时不可用' }, 503))
+    expect(await screen.findByText(/退出失败：PassAuth 暂时不可用/)).toBeInTheDocument()
+    expect(screen.getByRole('navigation', { name: '手机导航' })).toBeInTheDocument()
+    expect(mobileLogout).toBeEnabled()
   })
 
   it('retries the full bootstrap to restore the account-specific active batch', async () => {
@@ -270,7 +334,7 @@ describe('Fapiao app', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '备份/导入' }))
     const nextInput = screen.getByLabelText('规则文件') as HTMLInputElement
-    expect(screen.getByText('尚未选择文件')).toBeInTheDocument()
+    expect(screen.getByText('选择、拖拽或粘贴 JSON')).toBeInTheDocument()
     expect(nextInput.value).toBe('')
     fireEvent.change(nextInput, { target: { files: [file] } })
     expect(screen.getByText('rules.json')).toBeInTheDocument()
@@ -357,7 +421,7 @@ describe('Fapiao app', () => {
     fireEvent.click(screen.getByRole('button', { name: '识别并测试规则' }))
 
     expect(screen.getByLabelText('PDF 发票')).toBeDisabled()
-    expect(screen.getByRole('button', { name: '正在识别票面…' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '正在识别票面' })).toBeDisabled()
 
     await act(async () => { resolveTest(response({ result: { category: '接待费', status: '已分类', confidence: '中', matched_keywords: ['餐饮服务'], candidates: ['接待费'], reason: '命中规则' }, extraction: { method: 'pdf_text', text_chars: 8, pages_processed: 1, pages_total: 1, truncated: false }, extracted_text_preview: '餐饮服务' })) })
     expect(await screen.findByRole('heading', { name: '接待费' })).toBeInTheDocument()

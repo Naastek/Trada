@@ -5,7 +5,7 @@ import { Workbench } from './Workbench'
 import { applyReclassificationResponse, persistBatchItemReclassification } from './workbenchMove'
 import type { Batch, BatchItem, Exception } from '../api/client'
 
-const api = vi.hoisted(() => ({ batchItemFileUrl: vi.fn(() => '/preview.pdf'), createBatch: vi.fn(), deleteBatch: vi.fn(), deleteBatchItem: vi.fn(), downloadBatchExport: vi.fn(), fetchBatch: vi.fn(), fetchBatches: vi.fn(), isRuleWritePartialFailure: vi.fn((value: unknown) => typeof value === 'object' && value !== null && 'status' in value && value.status === 503), recognizeMissingBatchItems: vi.fn(), reclassifyItem: vi.fn(), reclassifyItems: vi.fn(), reorderItems: vi.fn(), resolveException: vi.fn(), updateBatchItem: vi.fn(), uploadBatchItems: vi.fn() }))
+const api = vi.hoisted(() => ({ batchItemFileUrl: vi.fn(() => '/preview.pdf'), createBatch: vi.fn(), deleteBatch: vi.fn(), deleteBatchItem: vi.fn(), downloadBatchExport: vi.fn(), fetchBatch: vi.fn(), fetchBatches: vi.fn(), isRuleWritePartialFailure: vi.fn((value: unknown) => typeof value === 'object' && value !== null && 'status' in value && value.status === 503), previewFeishuSubmission: vi.fn(), recognizeMissingBatchItems: vi.fn(), reclassifyItem: vi.fn(), reclassifyItems: vi.fn(), reorderItems: vi.fn(), resolveException: vi.fn(), submitFeishuApproval: vi.fn(), updateBatchItem: vi.fn(), uploadBatchItems: vi.fn() }))
 vi.mock('../api/client', () => api)
 
 const batch: Batch = { id: 'batch-1', owner_auth_user_id: 'user-1', title: '', status: 'open', pdf_corner_config: { top_left: 'sequence', top_right: 'reimbursement_person', bottom_left: 'category', bottom_right: 'amount' }, created_at: '2026-07-13T00:00:00.000Z', updated_at: '2026-07-13T00:00:00.000Z' }
@@ -20,8 +20,14 @@ function renderLoaded(payload = { batch, items: [autoItem, exceptionItem, itiner
   api.fetchBatch.mockResolvedValue(payload)
   return render(<Workbench categories={['交通费', '办公费']} {...props} />)
 }
+function uploadInput() {
+  const input = document.querySelector<HTMLInputElement>('.workbench-queue-import .file-input-native')
+  if (!input) throw new Error('报销文件选择器不存在')
+  return input
+}
+function uploadFrame() { return screen.getByRole('button', { name: '报销文件上传区' }) }
 async function uploadFile() {
-  const input = screen.getByLabelText('选择报销文件')
+  const input = uploadInput()
   fireEvent.change(input, { target: { files: [new File(['invoice'], 'invoice.pdf', { type: 'application/pdf' })] } })
   fireEvent.click(screen.getByRole('button', { name: '创建批次并自动分类' }))
   await screen.findByText(/已添加 \d+ 个文件。/)
@@ -43,13 +49,91 @@ describe('Workbench', () => {
   it('creates a batch then uploads all selected files', async () => {
     renderLoaded()
     const queue = screen.getByRole('complementary', { name: '上传队列' })
-    expect(within(queue).getByLabelText('选择报销文件')).toBeInTheDocument()
-    expect(screen.getAllByLabelText('选择报销文件')).toHaveLength(1)
+    expect(within(queue).getByRole('button', { name: '报销文件上传区' })).toBeInTheDocument()
+    expect(document.querySelectorAll('.workbench-queue-import .file-input-native')).toHaveLength(1)
     expect(document.querySelector('.workbench-import-panel')).not.toBeInTheDocument()
     await uploadFile()
     expect(api.createBatch).toHaveBeenCalledWith(expect.stringMatching(/^报销批次 \d{4}-\d{2}-\d{2} \d{2}:\d{2}$/))
     expect(api.uploadBatchItems).toHaveBeenCalledWith('batch-1', [expect.objectContaining({ name: 'invoice.pdf' })])
     expect(api.fetchBatch).toHaveBeenCalledWith('batch-1')
+  })
+
+  it('previews and confirms a review-mode Feishu reimbursement submission', async () => {
+    const preview = { batchId: batch.id, batchUpdatedAt: batch.updated_at, connectionRevision: 2, reimbursementPerson: 'Operator', totalAmountCents: 4800, invoiceCount: 1, summary: '报销人：Operator\n报销总金额：¥48.00', details: [{ category: '交通费', reimbursementType: '市内交通', amountCents: 4800, invoiceCount: 1 }], submitMode: 'review', accountOptionId: 'bank-option', accountBindingKey: 'account-v1', feishuUserId: 'feishu-operator', feishuUserName: '飞书操作员', attachments: ['报销明细.xlsx', '报销附件.pdf'], connectFields: [] }
+    api.previewFeishuSubmission.mockResolvedValue(preview)
+    api.submitFeishuApproval.mockResolvedValue({ instanceCode: 'instance-1', status: 'submitted', duplicate: false, localAuditPending: false })
+    renderLoaded({ batch, items: [autoItem], exceptions: [] })
+    await uploadFile()
+
+    fireEvent.click(screen.getByRole('button', { name: '提交飞书费用报销' }))
+    expect(await screen.findByRole('heading', { name: '确认提交飞书费用报销' })).toBeInTheDocument()
+    expect(screen.getByText(/飞书操作员/)).toHaveTextContent('飞书操作员（feishu-operator）')
+    expect(screen.getByText((_, element) => element?.tagName === 'PRE')).toHaveTextContent('报销人：Operator')
+    expect(screen.getByText('交通费 → 市内交通')).toBeInTheDocument()
+    expect(screen.getByText('将自动上传：报销明细.xlsx、报销附件.pdf')).toBeInTheDocument()
+    expect(api.submitFeishuApproval).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: '确认并提交飞书' }))
+    await waitFor(() => expect(api.submitFeishuApproval).toHaveBeenCalledWith(batch.id, preview))
+    expect(await screen.findByText('已提交飞书审批：instance-1')).toBeInTheDocument()
+  })
+
+  it('shows an OpenAPI submission failure without claiming success', async () => {
+    const preview = { batchId: batch.id, batchUpdatedAt: batch.updated_at, connectionRevision: 2, reimbursementPerson: 'Operator', totalAmountCents: 4800, invoiceCount: 1, summary: '报销人：Operator', details: [{ category: '交通费', reimbursementType: '交通费', amountCents: 4800, invoiceCount: 1 }], submitMode: 'review', accountOptionId: 'bank-option', accountBindingKey: 'account-v1', feishuUserId: 'feishu-operator', feishuUserName: '飞书操作员', attachments: ['报销明细.xlsx', '报销附件.pdf'], connectFields: [] }
+    api.previewFeishuSubmission.mockResolvedValue(preview)
+    api.submitFeishuApproval.mockRejectedValue(new Error('飞书附件上传失败'))
+    renderLoaded({ batch, items: [autoItem], exceptions: [] })
+    await uploadFile()
+
+    fireEvent.click(screen.getByRole('button', { name: '提交飞书费用报销' }))
+    expect(await screen.findByRole('heading', { name: '确认提交飞书费用报销' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '确认并提交飞书' }))
+    const failure = await screen.findByRole('alert')
+    expect(failure).toHaveTextContent('飞书附件上传失败')
+    expect(screen.getByRole('heading', { name: '确认提交飞书费用报销' })).toBeInTheDocument()
+    expect(screen.queryByText(/已提交飞书审批/)).not.toBeInTheDocument()
+  })
+
+  it('submits an automatic-mode Feishu reimbursement without a second confirmation', async () => {
+    const preview = { batchId: batch.id, batchUpdatedAt: batch.updated_at, connectionRevision: 3, reimbursementPerson: 'Operator', totalAmountCents: 4800, invoiceCount: 1, summary: '报销人：Operator', details: [{ category: '交通费', reimbursementType: '市内交通', amountCents: 4800, invoiceCount: 1 }], submitMode: 'automatic', accountOptionId: 'bank-option', accountBindingKey: 'account-v1', feishuUserId: 'feishu-operator', feishuUserName: '飞书操作员', attachments: ['报销明细.xlsx', '报销附件.pdf'], connectFields: [] }
+    api.previewFeishuSubmission.mockResolvedValue(preview)
+    api.submitFeishuApproval.mockResolvedValue({ instanceCode: 'instance-auto', status: 'submitted', duplicate: false, localAuditPending: false })
+    renderLoaded({ batch, items: [autoItem], exceptions: [] })
+    await uploadFile()
+
+    fireEvent.click(screen.getByRole('button', { name: '提交飞书费用报销' }))
+    await waitFor(() => expect(api.submitFeishuApproval).toHaveBeenCalledWith(batch.id, preview))
+    expect(screen.queryByRole('heading', { name: '确认提交飞书费用报销' })).not.toBeInTheDocument()
+    expect(await screen.findByText('已提交飞书审批：instance-auto')).toBeInTheDocument()
+  })
+
+  it('requires a live Feishu connect choice even in automatic mode', async () => {
+    const preview = { batchId: batch.id, batchUpdatedAt: batch.updated_at, connectionRevision: 4, reimbursementPerson: 'Operator', totalAmountCents: 4800, invoiceCount: 1, summary: '报销人：Operator', details: [{ category: '交通费', reimbursementType: '市内交通', amountCents: 4800, invoiceCount: 1 }], submitMode: 'automatic', accountOptionId: 'bank-option', accountBindingKey: 'account-v1', feishuUserId: 'feishu-operator', feishuUserName: '飞书操作员', attachments: ['报销明细.xlsx', '报销附件.pdf'], connectFields: [{ widgetId: 'outside-connect', selectionKey: 'outside-connect', name: '外出申请', required: true, placement: 'topLevel', categories: ['交通费'], options: [{ instanceCode: 'outside-instance', approvalCode: 'outside-approval', approvalName: '外出申请', title: '客户拜访', serialId: '20260719001', status: 'approved', startTime: '1784419200000', endTime: '' }] }] }
+    api.previewFeishuSubmission.mockResolvedValue(preview)
+    api.submitFeishuApproval.mockResolvedValue({ instanceCode: 'instance-connect', status: 'submitted', duplicate: false, localAuditPending: false })
+    renderLoaded({ batch, items: [autoItem], exceptions: [] })
+    await uploadFile()
+
+    fireEvent.click(screen.getByRole('button', { name: '提交飞书费用报销' }))
+    expect(await screen.findByRole('heading', { name: '确认提交飞书费用报销' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '确认并提交飞书' })).toBeDisabled()
+    fireEvent.change(screen.getByLabelText('外出申请'), { target: { value: 'outside-instance' } })
+    fireEvent.click(screen.getByRole('button', { name: '确认并提交飞书' }))
+    await waitFor(() => expect(api.submitFeishuApproval).toHaveBeenCalledWith(batch.id, { ...preview, connectSelections: { 'outside-connect': 'outside-instance' } }))
+  })
+
+  it('blocks automatic submission when a required connect has no approved candidates', async () => {
+    const preview = { batchId: batch.id, batchUpdatedAt: batch.updated_at, connectionRevision: 5, reimbursementPerson: 'Operator', totalAmountCents: 4800, invoiceCount: 1, summary: '报销人：Operator', details: [{ category: '差旅费', reimbursementType: '差旅费', amountCents: 4800, invoiceCount: 1 }], submitMode: 'automatic', accountOptionId: 'bank-option', accountBindingKey: 'account-v1', feishuUserId: 'feishu-operator', feishuUserName: '飞书操作员', attachments: ['报销明细.xlsx', '报销附件.pdf'], connectFields: [{ widgetId: 'travel-connect', selectionKey: 'travel-connect:travel-option', name: '出差申请', required: true, placement: 'detailRow', categories: ['差旅费'], options: [] }] }
+    api.previewFeishuSubmission.mockResolvedValue(preview)
+    renderLoaded({ batch, items: [autoItem], exceptions: [] })
+    await uploadFile()
+
+    fireEvent.click(screen.getByRole('button', { name: '提交飞书费用报销' }))
+
+    expect(await screen.findByRole('heading', { name: '确认提交飞书费用报销' })).toBeInTheDocument()
+    expect(screen.getByLabelText('出差申请')).toHaveDisplayValue('暂无已通过的出差申请')
+    expect(screen.getByText(/请先在飞书提交并通过对应审批/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '确认并提交飞书' })).toBeDisabled()
+    expect(api.submitFeishuApproval).not.toHaveBeenCalled()
   })
 
   it('shows the recognized invoice item name instead of a generic completion status', async () => {
@@ -61,16 +145,23 @@ describe('Workbench', () => {
     expect(screen.queryByText('自动识别完成')).not.toBeInTheDocument()
   })
 
-  it('keeps drag-and-drop file selection in the left upload queue', () => {
+  it('uses the shared upload frame for file choosing, dropping, and pasting', () => {
     renderLoaded()
-    const queue = screen.getByRole('complementary', { name: '上传队列' })
-    const importRegion = within(queue).getByRole('region', { name: '导入第一批文件' })
+    const frame = uploadFrame()
+    const nativeClick = vi.spyOn(uploadInput(), 'click')
     const droppedFile = new File(['invoice'], '拖入发票.pdf', { type: 'application/pdf' })
 
-    fireEvent.drop(importRegion, { dataTransfer: { files: [droppedFile] } })
+    fireEvent.click(frame)
+    expect(nativeClick).toHaveBeenCalledTimes(1)
+    fireEvent.drop(frame, { dataTransfer: { files: [droppedFile] } })
 
-    expect(within(queue).getByText('本次已选择 1 个文件')).toBeInTheDocument()
-    expect(within(queue).getByRole('button', { name: '创建批次并自动分类' })).toBeEnabled()
+    expect(screen.getByLabelText('本次待导入文件')).toHaveTextContent('拖入发票.pdf')
+    frame.focus()
+    fireEvent.paste(frame, { clipboardData: { items: [{ kind: 'file', getAsFile: () => new File(['image'], '粘贴发票.png', { type: 'image/png' }) }] } })
+
+    expect(frame).toHaveFocus()
+    expect(screen.getByLabelText('本次待导入文件')).toHaveTextContent('粘贴发票.png')
+    expect(screen.getByRole('button', { name: '创建批次并自动分类' })).toBeEnabled()
   })
 
   it('opens every recognized invoice for confirmation, requires a missing amount, and advances to the next invoice', async () => {
@@ -206,7 +297,7 @@ describe('Workbench', () => {
     api.uploadBatchItems.mockResolvedValueOnce({ items: [autoItem], exceptions: [], excluded_itineraries: ['出租车行程单.pdf'] })
     api.fetchBatch.mockResolvedValueOnce({ batch, items: [autoItem], exceptions: [] })
 
-    const input = screen.getByLabelText('选择报销文件')
+    const input = uploadInput()
     fireEvent.change(input, { target: { files: [
       new File(['invoice'], '出租车发票.pdf', { type: 'application/pdf' }),
       new File(['itinerary'], '出租车行程单.pdf', { type: 'application/pdf' }),
@@ -219,7 +310,7 @@ describe('Workbench', () => {
   it('accepts files dropped onto the upload zone', async () => {
     renderLoaded()
     const file = new File(['dropped invoice'], 'dropped.pdf', { type: 'application/pdf' })
-    fireEvent.drop(screen.getByRole('region', { name: '导入第一批文件' }), { dataTransfer: { files: [file] } })
+    fireEvent.drop(uploadFrame(), { dataTransfer: { files: [file] } })
     expect(screen.getByRole('button', { name: '创建批次并自动分类' })).toBeEnabled()
   })
 
@@ -234,7 +325,7 @@ describe('Workbench', () => {
     expect(onActiveBatchChange).toHaveBeenLastCalledWith(null)
     expect(screen.getByRole('button', { name: '创建批次并自动分类' })).toBeInTheDocument()
 
-    const input = screen.getByLabelText('选择报销文件')
+    const input = uploadInput()
     fireEvent.change(input, { target: { files: [new File(['next invoice'], 'next-invoice.pdf', { type: 'application/pdf' })] } })
     fireEvent.click(screen.getByRole('button', { name: '创建批次并自动分类' }))
 
@@ -245,7 +336,7 @@ describe('Workbench', () => {
   it('clears the native picker after upload and when starting a new batch so the same file can be selected again', async () => {
     const file = new File(['invoice'], 'invoice.pdf', { type: 'application/pdf' })
     renderLoaded()
-    const input = screen.getByLabelText('选择报销文件')
+    const input = uploadInput()
 
     Object.defineProperty(input, 'value', { configurable: true, writable: true, value: 'C:\\fakepath\\invoice.pdf' })
     fireEvent.change(input, { target: { files: [file] } })
@@ -337,7 +428,7 @@ describe('Workbench', () => {
     await uploadFile()
 
     const nextFile = new File(['dining invoice'], '招待餐饮.pdf', { type: 'application/pdf' })
-    fireEvent.change(screen.getByLabelText('选择报销文件'), { target: { files: [nextFile] } })
+    fireEvent.change(uploadInput(), { target: { files: [nextFile] } })
     expect(screen.getByText(/本次文件将追加到/)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '追加并自动分类' }))
 
@@ -421,7 +512,8 @@ describe('Workbench', () => {
 
     await screen.findByText(/删除后刷新失败；当前批次操作保持禁用。/)
     expect(screen.getByRole('button', { name: '追加并自动分类' })).toBeDisabled()
-    expect(screen.getByLabelText('选择报销文件')).toBeDisabled()
+    expect(uploadFrame()).toHaveAttribute('aria-disabled', 'true')
+    expect(uploadInput()).toBeDisabled()
     expect(screen.getByRole('button', { name: '正在处理…' })).toBeDisabled()
     openDetail(exceptionItem.original_filename)
     expect(screen.getByRole('button', { name: '确认图片识别信息正确' })).toBeDisabled()
@@ -755,7 +847,7 @@ describe('Workbench', () => {
     api.uploadBatchItems.mockResolvedValue({ items: [autoItem, exceptionItem], exceptions: [exception] })
     api.fetchBatch.mockRejectedValue(new Error('刷新失败'))
     render(<Workbench categories={['交通费', '办公费']} />)
-    const input = screen.getByLabelText('选择报销文件')
+    const input = uploadInput()
     fireEvent.change(input, { target: { files: [new File(['invoice'], 'invoice.pdf', { type: 'application/pdf' })] } })
     fireEvent.click(screen.getByRole('button', { name: '创建批次并自动分类' }))
     await screen.findByText(/刷新失败；当前批次操作保持禁用。/)
@@ -891,7 +983,7 @@ describe('Workbench', () => {
     expect(screen.getByRole('button', { name: `删除文件：${autoItem.original_filename}` })).toBeDisabled()
 
     finishDownload(new Blob(['export']))
-    await waitFor(() => expect(screen.getByLabelText('选择报销文件')).toBeEnabled())
+    await waitFor(() => expect(uploadInput()).toBeEnabled())
   })
 
   it('keeps export disabled until a pending reorder is committed', async () => {
@@ -948,7 +1040,7 @@ describe('Workbench', () => {
     const rendered = render(<Workbench activeBatchId={batch.id} categories={['交通费']} onActiveBatchChange={onActiveBatchChange} />)
 
     await screen.findByRole('button', { name: '追加并自动分类' })
-    fireEvent.change(screen.getByLabelText('选择报销文件'), { target: { files: [new File(['stale upload'], 'stale-upload.pdf', { type: 'application/pdf' })] } })
+    fireEvent.change(uploadInput(), { target: { files: [new File(['stale upload'], 'stale-upload.pdf', { type: 'application/pdf' })] } })
     fireEvent.click(screen.getByRole('button', { name: '追加并自动分类' }))
     await waitFor(() => expect(api.uploadBatchItems).toHaveBeenCalledWith(batch.id, [expect.objectContaining({ name: 'stale-upload.pdf' })]))
 
@@ -991,7 +1083,7 @@ describe('Workbench duplicate warnings', () => {
   expect(await screen.findByText('已只保留“交通发票.pdf”，本组其余票据已删除。')).toBeInTheDocument()
   expect(screen.queryByText('疑似重复票据（1 组）')).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: '同时导出 Excel 和 PDF' })).toBeEnabled()
-  expect(screen.getByLabelText('选择报销文件')).toHaveAttribute('accept', expect.stringContaining('image/jpeg'))
+  expect(uploadInput()).toHaveAttribute('accept', expect.stringContaining('image/jpeg'))
   })
 
   it('groups three copies together and can keep a later invoice while deleting the other two', async () => {

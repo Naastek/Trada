@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('./components/PdfWorkspace', () => ({
   PdfWorkspace: (props: {
-    layers: Array<{ id: string; rotation: number }>
+    layers: Array<{ id: string; pageIndex: number; rotation: number }>
+    onActivePageChange?: (pageIndex: number) => void
     onPageSizesChange: (pageSizes: Array<{ widthMm: number; heightMm: number }>) => void
     onSelectLayer: (id: string) => void
     pdfUrl: string
@@ -16,6 +17,7 @@ vi.mock('./components/PdfWorkspace', () => ({
     <div aria-label="PDF 用印预览">
       <span aria-label="图层数量">{props.layers.length}</span>
       <span aria-label="图层旋转角度">{props.layers.map((layer) => layer.rotation).join(',')}</span>
+      <span aria-label="图层页码">{props.layers.map((layer) => layer.pageIndex + 1).join(',')}</span>
       {props.pdfUrl ? (
         <button
           type="button"
@@ -27,6 +29,7 @@ vi.mock('./components/PdfWorkspace', () => ({
           报告两页预览
         </button>
       ) : null}
+      {props.pdfUrl ? <button type="button" onClick={() => props.onActivePageChange?.(1)}>预览第 2 页</button> : null}
       {props.layers[0] ? <button type="button" onClick={() => props.onSelectLayer(props.layers[0].id)}>选择第一个图层</button> : null}
       {props.selectedLayer ? (
         <div aria-label="PDF 图层调整">
@@ -85,6 +88,7 @@ const bootstrap: BootstrapPayload = {
       'page.assets',
       'case.create',
       'case.finalize',
+      'case.download_pdf',
       'asset.read',
       'asset.stamp.manage',
       'asset.folder.manage',
@@ -182,6 +186,7 @@ async function openDraft(title = '客户年度采购协议') {
 
 describe('Seal workspace', () => {
   beforeEach(() => {
+    window.history.replaceState(null, '', '/trada/seal/')
     vi.stubGlobal('fetch', vi.fn(async () => jsonResponse(bootstrap)))
   })
 
@@ -193,6 +198,45 @@ describe('Seal workspace', () => {
   it('renders archive download text links through shared controls', () => {
     expect(appSource).toContain('TextActionLink')
     expect(appSource).not.toContain('className="text-action"')
+  })
+
+  it('keeps the current page selected when the app reloads', async () => {
+    window.history.replaceState(null, '', '/trada/seal/?view=archive&filter=mine#latest')
+
+    render(<App />)
+
+    await waitFor(() => expect(screen.getByRole('button', { name: '操作日志' })).toHaveClass('active'))
+    expect(await screen.findByRole('heading', { name: '操作日志' })).toBeInTheDocument()
+    expect(window.location.search).toBe('?view=archive&filter=mine')
+    expect(window.location.hash).toBe('#latest')
+  })
+
+  it('falls back from an inaccessible refreshed page without losing other URL state', async () => {
+    window.history.replaceState(null, '', '/trada/seal/?view=assets&filter=mine#library')
+    vi.mocked(fetch).mockResolvedValue(jsonResponse({
+      ...bootstrap,
+      currentUser: {
+        ...bootstrap.currentUser,
+        isPlatformAdmin: false,
+        role: 'operator',
+        effectivePermissionKeys: ['page.workbench', 'page.drafts', 'page.archive'],
+      },
+    }))
+
+    render(<App />)
+
+    await waitFor(() => expect(screen.getByRole('button', { name: '工作台' })).toHaveClass('active'))
+    expect(window.location.search).toBe('?view=workbench&filter=mine')
+    expect(window.location.hash).toBe('#library')
+  })
+
+  it('wraps archived asset usage details instead of clipping them with an ellipsis', () => {
+    const usagePillRule = appStyles.match(/\.usage-pill\s*\{([^}]*)\}/)?.[1] ?? ''
+
+    expect(usagePillRule).toContain('white-space: normal')
+    expect(usagePillRule).toContain('overflow-wrap: anywhere')
+    expect(usagePillRule).not.toContain('text-overflow: ellipsis')
+    expect(usagePillRule).not.toContain('overflow: hidden')
   })
 
   it('hides an approved stamp after it is moved outside the Feishu company folder', async () => {
@@ -224,14 +268,147 @@ describe('Seal workspace', () => {
     expect(await screen.findByRole('heading', { name: '收件箱' })).toBeInTheDocument()
     const navigation = screen.getByRole('navigation', { name: 'Seal 导航' })
     expect(within(navigation).getAllByRole('button').map((button) => button.textContent)).toEqual([
-      '收件箱', '印章库', '飞书集成', '归档',
+      '收件箱', '印章库', '飞书集成', '操作日志',
     ])
     expect(within(navigation).queryByRole('button', { name: '工作台' })).not.toBeInTheDocument()
     expect(screen.getAllByText('收件箱').length).toBeGreaterThan(2)
     fireEvent.click(await screen.findByRole('button', { name: '开始用印 客户年度采购协议' }))
-    await screen.findByText('只能使用本流程指定的印章，可重复放置并添加骑缝章。')
+    await screen.findByText('审批指定印章只能用于本任务。选择普通章或骑缝章后，在文件中移动并调整大小、角度。')
     expect(screen.queryByRole('option', { name: '合同专用章' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '普通盖章' })).toBeDisabled()
+    expect(screen.getByText('审批指定的印章当前不可用，请联系管理员检查印章映射。')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /添加普通章/ })).not.toBeInTheDocument()
+  })
+
+  it('presents Feishu approval details as read-only context with fixed approved-stamp actions', async () => {
+    const feishuCase = {
+      ...bootstrap.cases[0],
+      title: '采购合同用印',
+      sealReason: '年度采购合同已经审批通过',
+      status: 'ready' as const,
+      source: 'feishu' as const,
+      companyName: '万汇公司',
+      companyFolderId: 'folder-wanhui',
+      feishuConnectionId: 'tenant-a',
+      feishuInstanceCode: 'instance-1',
+      feishuBatchId: 'batch-1',
+      allowedStampAssetIds: ['asset-stamp'],
+      sourceFileName: '采购合同.pdf',
+      oaExternalRef: 'instance-1',
+    }
+    vi.mocked(fetch).mockResolvedValue(jsonResponse({
+      ...bootstrap,
+      manualCaseCreationEnabled: false,
+      cases: [feishuCase],
+    }))
+
+    render(<App />)
+
+    fireEvent.click(await screen.findByRole('button', { name: '开始用印 采购合同用印' }))
+    const sidePanel = await screen.findByRole('complementary', { name: '操作细节' })
+
+    expect(within(sidePanel).queryByRole('textbox', { name: '用印标题与事由' })).not.toBeInTheDocument()
+    expect(within(sidePanel).getByText('采购合同用印')).toBeInTheDocument()
+    expect(within(sidePanel).getByText('年度采购合同已经审批通过')).toBeInTheDocument()
+    expect(within(sidePanel).getByText('万汇公司')).toBeInTheDocument()
+    expect(within(sidePanel).getByText('采购合同.pdf')).toBeInTheDocument()
+    expect(within(sidePanel).queryByLabelText('素材类型')).not.toBeInTheDocument()
+    expect(within(sidePanel).queryByLabelText('选择素材')).not.toBeInTheDocument()
+    expect(within(sidePanel).getByRole('button', { name: '添加普通章 合同专用章' })).toBeInTheDocument()
+    expect(within(sidePanel).getByRole('button', { name: '添加骑缝章 合同专用章' })).toBeInTheDocument()
+  })
+
+  it('archives a Feishu task by saving only approved stamp layers without rewriting approval data', async () => {
+    const feishuCase = {
+      ...bootstrap.cases[0],
+      title: '采购合同用印',
+      sealReason: '年度采购合同已经审批通过',
+      status: 'ready' as const,
+      source: 'feishu' as const,
+      companyName: '万汇公司',
+      companyFolderId: 'folder-wanhui',
+      feishuConnectionId: 'tenant-a',
+      feishuInstanceCode: 'instance-1',
+      feishuBatchId: 'batch-1',
+      allowedStampAssetIds: ['asset-stamp'],
+      sourceFileName: '采购合同.pdf',
+      pageCount: 1,
+      layers: [],
+      oaExternalRef: 'instance-1',
+    }
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input)
+      if (path.endsWith('/api/bootstrap')) {
+        return jsonResponse({ ...bootstrap, manualCaseCreationEnabled: false, cases: [feishuCase] })
+      }
+      if (path.endsWith('/api/cases/case-1/layers') && init?.method === 'PUT') {
+        const body = JSON.parse(String(init.body)) as { layers: typeof bootstrap.cases[0]['layers'] }
+        return jsonResponse({ case: { ...feishuCase, layers: body.layers } })
+      }
+      if (path.endsWith('/api/cases/case-1/finalize') && init?.method === 'POST') {
+        return jsonResponse({ case: { ...feishuCase, status: 'archived', archivedAt: '2026-06-18T03:00:00.000Z' } })
+      }
+      return jsonResponse({ message: '飞书审批导入的用印任务不能修改申请信息或附件' }, 409)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    render(<App />)
+
+    fireEvent.click(await screen.findByRole('button', { name: '开始用印 采购合同用印' }))
+    fireEvent.click(await screen.findByRole('button', { name: '添加普通章 合同专用章' }))
+    fireEvent.click(screen.getByRole('button', { name: /正式提交并归档/ }))
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      '/trada/seal/api/cases/case-1/finalize',
+      expect.objectContaining({ method: 'POST' }),
+    ))
+    expect(fetchMock.mock.calls.some(([input, init]) =>
+      String(input).endsWith('/api/cases/case-1') && init?.method === 'PATCH',
+    )).toBe(false)
+    expect(fetchMock.mock.calls.some(([input]) =>
+      String(input).endsWith('/source-file') || String(input).endsWith('/approval-proof'),
+    )).toBe(false)
+  })
+
+  it('keeps separate consecutive groups when a Feishu approval specifies multiple stamps', async () => {
+    const alternateStamp = {
+      ...bootstrap.assets[0],
+      id: 'asset-version-finance-stamp',
+      assetId: 'asset-finance-stamp',
+      name: '财务专用章',
+      imageHash: 'hash-finance-stamp',
+    }
+    const feishuCase = {
+      ...bootstrap.cases[0],
+      title: '双章采购合同',
+      sealReason: '审批指定合同章和财务章',
+      status: 'ready' as const,
+      source: 'feishu' as const,
+      companyName: '万汇公司',
+      companyFolderId: 'folder-wanhui',
+      feishuConnectionId: 'tenant-a',
+      feishuInstanceCode: 'instance-2',
+      feishuBatchId: 'batch-2',
+      allowedStampAssetIds: ['asset-stamp', 'asset-finance-stamp'],
+      sourceFileName: '双章合同.pdf',
+      pageCount: 2,
+      layers: [],
+      oaExternalRef: 'instance-2',
+    }
+    vi.mocked(fetch).mockResolvedValue(jsonResponse({
+      ...bootstrap,
+      assets: [...bootstrap.assets, alternateStamp],
+      manualCaseCreationEnabled: false,
+      cases: [feishuCase],
+    }))
+
+    render(<App />)
+
+    fireEvent.click(await screen.findByRole('button', { name: '开始用印 双章采购合同' }))
+    fireEvent.click(await screen.findByRole('button', { name: '报告两页预览' }))
+    fireEvent.click(screen.getByRole('button', { name: '添加骑缝章 合同专用章' }))
+    fireEvent.click(screen.getByRole('button', { name: '添加骑缝章 财务专用章' }))
+
+    expect(await screen.findByLabelText('图层数量')).toHaveTextContent('4')
   })
 
   it('uses shared state components for compact Seal loading and empty displays', () => {
@@ -336,7 +513,7 @@ describe('Seal workspace', () => {
     expect(await screen.findByRole('heading', { name: '工作台' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /正式提交并归档/ })).toBeDisabled()
     expect(screen.queryByRole('button', { name: '保存草稿' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '用印记录' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '操作日志' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '保存图层' })).not.toBeInTheDocument()
     expect(screen.queryByText('所有印章、签名、日期和骑缝章都在预览页内操作。')).not.toBeInTheDocument()
 
@@ -344,7 +521,7 @@ describe('Seal workspace', () => {
     const preview = within(workbench).getByRole('region', { name: 'PDF 预览用印' })
     const sidePanel = within(workbench).getByRole('complementary', { name: '操作细节' })
     expect(preview.compareDocumentPosition(sidePanel) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(within(sidePanel).queryByRole('heading', { name: '用印记录' })).not.toBeInTheDocument()
+    expect(within(sidePanel).queryByRole('heading', { name: '操作日志' })).not.toBeInTheDocument()
     expect(within(sidePanel).getByRole('heading', { name: '用印信息' })).toBeInTheDocument()
     expect(within(sidePanel).getByRole('heading', { name: '用印工具' })).toBeInTheDocument()
     expect(within(preview).queryByText('当前草稿')).not.toBeInTheDocument()
@@ -353,7 +530,7 @@ describe('Seal workspace', () => {
     expect(titleField).toBeRequired()
     await waitFor(() => expect(titleField).toHaveValue(''))
     expect(within(preview).getByText('上传合同后开始预览')).toBeInTheDocument()
-    expect(screen.getByText('未上传合同')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '合同文件上传区' })).toHaveAttribute('title', '尚未选择合同文件')
     expect(screen.queryByText('SV18.png')).not.toBeInTheDocument()
     expect(within(sidePanel).queryByRole('button', { name: '创建用印单' })).not.toBeInTheDocument()
     expect(within(sidePanel).queryByRole('button', { name: /40mm 参考框/ })).not.toBeInTheDocument()
@@ -364,7 +541,7 @@ describe('Seal workspace', () => {
     expect(screen.queryByLabelText('OA 流程号')).not.toBeInTheDocument()
   })
 
-  it('uses the PassAuth module role label in the sidebar footer when present', async () => {
+  it('shows the canonical administrator label for a PassAuth platform administrator', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({
       ...bootstrap,
       currentUser: {
@@ -379,7 +556,8 @@ describe('Seal workspace', () => {
 
     const footer = container.querySelector('.sidebar-footer')
     expect(footer).not.toBeNull()
-    expect(within(footer as HTMLElement).getByText('用印管理员')).toBeInTheDocument()
+    expect(within(footer as HTMLElement).getByText('管理员')).toBeInTheDocument()
+    expect(within(footer as HTMLElement).queryByText('用印管理员')).not.toBeInTheDocument()
     expect(within(footer as HTMLElement).queryByText('平台管理员 · 公共印章维护')).not.toBeInTheDocument()
   })
 
@@ -503,18 +681,17 @@ describe('Seal workspace', () => {
     expect(screen.queryByRole('link', { name: '使用 PassAuth 登录' })).not.toBeInTheDocument()
   })
 
-  it('supports paste upload for OA approval screenshots and keeps click upload', async () => {
+  it('shows the shared focused upload frame for OA approval screenshots', async () => {
     render(<App />)
 
     await openDraft()
-    const proofDropzone = screen.getByLabelText('OA 审批截图粘贴或上传')
+    const proofUpload = screen.getByRole('button', { name: 'OA 审批截图上传区' })
 
-    expect(proofDropzone).toHaveTextContent('选中后可直接粘贴，或点图标选择图片')
-    expect(within(proofDropzone).getByRole('button', { name: '打开 OA 审批截图选择器' })).toBeInTheDocument()
-    expect(within(proofDropzone).queryByText('选择 OA 审批截图')).not.toBeInTheDocument()
-    const preview = within(proofDropzone).getByRole('img', { name: 'OA 审批截图预览' })
+    expect(proofUpload).toHaveAttribute('tabindex', '0')
+    expect(proofUpload).toHaveTextContent('选择、拖拽或粘贴图片')
+    const preview = screen.getByRole('img', { name: 'OA 审批截图预览' })
     expect(preview).toHaveAttribute('src', '/trada/seal/api/cases/case-1/approval-proof?v=2026-06-18T00%3A00%3A00.000Z')
-    expect(proofDropzone).toHaveTextContent('SV18.png')
+    expect(screen.getByText('SV18.png')).toBeInTheDocument()
   })
 
   it('shows selected layer size and rotation controls inside the PDF preview', async () => {
@@ -544,6 +721,23 @@ describe('Seal workspace', () => {
     expect(screen.getByLabelText('选中图层宽度')).toHaveTextContent('40mm')
   })
 
+  it('adds a clicked normal stamp to the current PDF preview page', async () => {
+    const caseWithPdf = {
+      ...bootstrap.cases[0],
+      pageCount: 2,
+      sourceFileName: '客户年度采购协议.pdf',
+    }
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ ...bootstrap, cases: [caseWithPdf] })))
+    render(<App />)
+
+    await openDraft()
+    fireEvent.click(await screen.findByRole('button', { name: '报告两页预览' }))
+    fireEvent.click(screen.getByRole('button', { name: '预览第 2 页' }))
+    fireEvent.click(screen.getByRole('button', { name: '普通盖章' }))
+
+    expect(screen.getByLabelText('图层页码')).toHaveTextContent('1,2')
+  })
+
   it('keeps formal records in the archive and unfinished cases in the draft box', async () => {
     const archivedCase = {
       ...bootstrap.cases[0],
@@ -554,11 +748,22 @@ describe('Seal workspace', () => {
       approvalProofFileName: 'oa-approval.png',
       updatedAt: '2026-06-18T01:00:00.000Z',
       archivedAt: '2026-06-18T01:00:00.000Z',
+      layers: [
+        bootstrap.cases[0].layers[0],
+        ...Array.from({ length: 6 }, (_, pageIndex) => ({
+          ...bootstrap.cases[0].layers[0],
+          id: `consecutive-layer-${pageIndex + 1}`,
+          placement: 'consecutive' as const,
+          groupId: 'consecutive-group-1',
+          pageIndex,
+          clip: { xRatio: pageIndex / 6, widthRatio: 1 / 6 },
+        })),
+      ],
     }
     vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ ...bootstrap, cases: [bootstrap.cases[0], archivedCase] })))
     render(<App />)
 
-    fireEvent.click(await screen.findByRole('button', { name: '用印记录' }))
+    fireEvent.click(await screen.findByRole('button', { name: '操作日志' }))
 
     expect(await screen.findByText('正式归档合同用印')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /正式提交并归档/ })).not.toBeInTheDocument()
@@ -581,6 +786,8 @@ describe('Seal workspace', () => {
     expect(screen.queryByText('oa-approval.png')).not.toBeInTheDocument()
     expect(screen.queryByText('正式归档合同')).not.toBeInTheDocument()
     expect(screen.queryByText('客户年度采购协议')).not.toBeInTheDocument()
+    expect(within(archiveTable).getByText('印章：合同专用章 · 普通章 1处 · 骑缝章 1组（6页）')).toBeInTheDocument()
+    expect(within(archiveTable).queryByText(/×7/)).not.toBeInTheDocument()
     expect(within(archiveTable).getByText(/2026\/06\/18/)).toBeInTheDocument()
     expect(within(archiveTable).queryByText('2026-06-18T01:00:00.000Z')).not.toBeInTheDocument()
 
@@ -645,8 +852,8 @@ describe('Seal workspace', () => {
     await screen.findByRole('heading', { name: 'PDF 预览用印' })
     expect(screen.queryByRole('heading', { name: '新建用印单' })).not.toBeInTheDocument()
     expect(screen.getByText('上传合同后开始预览')).toBeInTheDocument()
-    fireEvent.change(screen.getByLabelText('上传合同 PDF/Word'), {
-      target: { files: [new File(['%PDF-1.4'], 'contract.pdf', { type: 'application/pdf' })] },
+    fireEvent.drop(screen.getByRole('button', { name: '合同文件上传区' }), {
+      dataTransfer: { files: [new File(['%PDF-1.4'], 'contract.pdf', { type: 'application/pdf' })] },
     })
 
     await waitFor(() =>
@@ -655,8 +862,14 @@ describe('Seal workspace', () => {
         expect.objectContaining({ method: 'POST', body: expect.any(FormData) }),
       ),
     )
-    fireEvent.change(screen.getByLabelText('OA 审批截图文件'), {
-      target: { files: [new File(['fake-png'], 'oa.png', { type: 'image/png' })] },
+    fireEvent.paste(screen.getByRole('button', { name: 'OA 审批截图上传区' }), {
+      clipboardData: {
+        items: [{
+          getAsFile: () => new File(['fake-png'], 'oa.png', { type: 'image/png' }),
+          kind: 'file',
+          type: 'image/png',
+        }],
+      },
     })
     fireEvent.change(screen.getByLabelText('用印标题与事由'), {
       target: { value: '本地合同草稿\n审批通过后盖章' },
@@ -793,7 +1006,7 @@ describe('Seal workspace', () => {
     expect(await screen.findByRole('heading', { name: '草稿箱' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '继续编辑 失败后可见草稿' }))
     expect(await screen.findByRole('heading', { name: '工作台' })).toBeInTheDocument()
-    expect(screen.getByText('未上传合同')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '合同文件上传区' })).toHaveAttribute('title', '尚未选择合同文件')
     expect(screen.queryByLabelText('图层数量')).not.toBeInTheDocument()
     expect(createAttempts).toBe(1)
   })
@@ -819,8 +1032,8 @@ describe('Seal workspace', () => {
     render(<App />)
 
     await screen.findByRole('heading', { name: 'PDF 预览用印' })
-    fireEvent.change(screen.getByLabelText('上传合同 PDF/Word'), {
-      target: { files: [new File(['%PDF-1.4'], 'contract.pdf', { type: 'application/pdf' })] },
+    fireEvent.drop(screen.getByRole('button', { name: '合同文件上传区' }), {
+      dataTransfer: { files: [new File(['%PDF-1.4'], 'contract.pdf', { type: 'application/pdf' })] },
     })
     await waitFor(() => expect(screen.getByText('contract.pdf')).toBeInTheDocument())
     fireEvent.change(screen.getByLabelText('用印标题与事由'), {
@@ -927,7 +1140,13 @@ describe('Seal workspace', () => {
     const finalizeCallIndex = fetchMock.mock.calls.findIndex((call) => String(call[0]).endsWith('/api/cases/case-1/finalize'))
     expect(patchCallIndex).toBeGreaterThan(-1)
     expect(finalizeCallIndex).toBeGreaterThan(patchCallIndex)
-    expect(await screen.findByRole('heading', { name: '正式用印归档' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '操作日志' })).toBeInTheDocument()
+    const successDialog = await screen.findByRole('dialog', { name: '正式提交成功' })
+    expect(successDialog).toBeInTheDocument()
+    expect(within(successDialog).getByRole('link', { name: '下载 PDF' })).toHaveAttribute(
+      'href',
+      '/trada/seal/api/cases/case-1/sealed-pdf',
+    )
   })
 
   it('does not rewrite existing mismatched title and reason when the operator has not edited them', async () => {
@@ -980,7 +1199,7 @@ describe('Seal workspace', () => {
     expect(await screen.findByRole('heading', { name: '工作台' })).toBeInTheDocument()
     expect(await screen.findByText('上传合同后开始预览')).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '新建用印单' })).not.toBeInTheDocument()
-    expect(screen.getByText('未上传合同')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '合同文件上传区' })).toHaveAttribute('title', '尚未选择合同文件')
 
     fireEvent.click(screen.getByRole('button', { name: '草稿箱' }))
     expect(await screen.findByRole('button', { name: '继续编辑 客户年度采购协议' })).toBeInTheDocument()
@@ -1038,6 +1257,24 @@ describe('Seal workspace', () => {
 
     expect(await screen.findByRole('dialog', { name: '离开前保存草稿？' })).toBeInTheDocument()
     expect(confirmSpy).not.toHaveBeenCalled()
+  })
+
+  it('keeps the mobile menu open when mobile logout is cancelled at the draft leave prompt', async () => {
+    const fetchMock = vi.mocked(fetch)
+    render(<App />)
+
+    await openDraft()
+    fireEvent.click(screen.getByRole('button', { name: '打开手机菜单' }))
+    const mobileNavigation = screen.getByRole('navigation', { name: '手机导航' })
+    fireEvent.click(within(mobileNavigation).getByRole('button', { name: '退出登录' }))
+
+    const leaveDialog = await screen.findByRole('dialog', { name: '离开前保存草稿？' })
+    expect(screen.getByRole('navigation', { name: '手机导航' })).toBeInTheDocument()
+    fireEvent.click(within(leaveDialog).getByRole('button', { name: '继续编辑' }))
+
+    expect(screen.queryByRole('dialog', { name: '离开前保存草稿？' })).not.toBeInTheDocument()
+    expect(screen.getByRole('navigation', { name: '手机导航' })).toBeInTheDocument()
+    expect(fetchMock.mock.calls.some(([input]) => String(input) === '/trada/passauth/api/auth/logout')).toBe(false)
   })
 
   it('revokes the PassAuth session after confirmed logout', async () => {
@@ -1138,14 +1375,14 @@ describe('Seal workspace', () => {
     render(<App />)
 
     await openDraft()
-    expect(screen.getByText('contract.pdf')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '合同文件上传区' })).toHaveAttribute('title', 'contract.pdf')
     fireEvent.click(screen.getByRole('button', { name: '删除当前合同' }))
 
-    expect(await screen.findByText('未上传合同')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('button', { name: '合同文件上传区' })).toHaveAttribute('title', '尚未选择合同文件'))
     expect(fetchMock.mock.calls.some((call) => String(call[0]).endsWith('/api/cases/case-1/source-file'))).toBe(false)
 
     fireEvent.click(screen.getByRole('button', { name: '删除 OA 审批截图' }))
-    expect(await screen.findByText('尚未上传 OA 截图')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'OA 审批截图上传区' })).toHaveAttribute('title', '尚未选择图片'))
     expect(fetchMock.mock.calls.some((call) => String(call[0]).endsWith('/api/cases/case-1/approval-proof'))).toBe(false)
 
     fireEvent.click(screen.getByRole('button', { name: '草稿箱' }))
@@ -1258,8 +1495,8 @@ describe('Seal workspace', () => {
     fireEvent.click(screen.getByRole('button', { name: '新增印章' }))
     fireEvent.change(await screen.findByLabelText('印章名称'), { target: { value: '亚太合同章' } })
     fireEvent.change(screen.getByLabelText('所属文件夹'), { target: { value: 'folder-yatai' } })
-    fireEvent.change(screen.getByLabelText('上传印章图片'), {
-      target: { files: [new File(['stamp'], 'stamp.png', { type: 'image/png' })] },
+    fireEvent.drop(screen.getByRole('button', { name: '印章图片上传区' }), {
+      dataTransfer: { files: [new File(['stamp'], 'stamp.png', { type: 'image/png' })] },
     })
     fireEvent.click(screen.getByRole('button', { name: '保存印章' }))
     await waitFor(() =>
@@ -1496,7 +1733,7 @@ describe('Seal workspace', () => {
     expect(screen.queryByRole('dialog', { name: '管理图片 · 合同专用章' })).not.toBeInTheDocument()
   })
 
-  it('shows admin-only pages to non-admin users but prevents entering them', async () => {
+  it('lets operators open their operation log while keeping admin pages disabled', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async () =>
@@ -1515,7 +1752,7 @@ describe('Seal workspace', () => {
 
     await screen.findByRole('heading', { name: '工作台' })
     const navigation = screen.getByRole('navigation', { name: 'Seal 导航' })
-    expect(within(navigation).getByRole('button', { name: '用印记录' })).toBeDisabled()
+    expect(within(navigation).getByRole('button', { name: '操作日志' })).toBeEnabled()
     expect(within(navigation).getByRole('button', { name: '印章库' })).toBeDisabled()
     expect(within(navigation).getByRole('button', { name: '飞书集成' })).toBeDisabled()
     expect(appStyles).toContain('color: color-mix(in srgb, var(--color-sidebar-text) 28%, transparent);')
@@ -1549,7 +1786,7 @@ describe('Seal workspace', () => {
     expect(await screen.findByRole('button', { name: '编辑 合同专用章' })).toBeInTheDocument()
   })
 
-  it('keeps admin-only pages visible but disabled when a viewer lacks access', async () => {
+  it('keeps the operation log available when it is the operator only accessible page', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async () =>
@@ -1558,7 +1795,7 @@ describe('Seal workspace', () => {
           currentUser: {
             ...bootstrap.currentUser,
             isPlatformAdmin: false,
-            role: 'viewer',
+            role: 'operator',
             effectivePermissionKeys: ['page.archive', 'case.read', 'case.search', 'case.download_pdf'],
           } as BootstrapPayload['currentUser'] & { role: string; effectivePermissionKeys: string[] },
         }),
@@ -1567,14 +1804,44 @@ describe('Seal workspace', () => {
     render(<App />)
 
     await screen.findByRole('navigation', { name: 'Seal 导航' })
-    expect(screen.getByRole('heading', { name: '权限受限' })).toBeInTheDocument()
-    expect(screen.getByText('暂无可进入的页面')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '用印记录' })).toBeDisabled()
+    expect(await screen.findByRole('heading', { name: '操作日志' })).toBeInTheDocument()
+    expect(screen.queryByText('暂无可进入的页面')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '操作日志' })).toBeEnabled()
     expect(screen.getByRole('button', { name: '印章库' })).toBeDisabled()
     expect(screen.getByRole('button', { name: '飞书集成' })).toBeDisabled()
     expect(screen.queryByRole('button', { name: '工作台' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '新建用印' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /正式提交并归档/ })).not.toBeInTheDocument()
+  })
+
+  it('does not offer archived PDF downloads when the permission is denied', async () => {
+    const archivedCase = {
+      ...bootstrap.cases[0],
+      id: 'case-archived-no-download',
+      status: 'archived' as const,
+      archivedAt: '2026-06-18T03:00:00.000Z',
+    }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        jsonResponse({
+          ...bootstrap,
+          cases: [archivedCase],
+          currentUser: {
+            ...bootstrap.currentUser,
+            isPlatformAdmin: false,
+            role: 'operator',
+            effectivePermissionKeys: ['page.archive', 'case.read', 'case.search'],
+          } as BootstrapPayload['currentUser'] & { role: string; effectivePermissionKeys: string[] },
+        }),
+      ),
+    )
+    render(<App />)
+
+    fireEvent.click(await screen.findByRole('button', { name: '操作日志' }))
+
+    expect(await screen.findByText('无下载权限')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: '下载 PDF' })).not.toBeInTheDocument()
   })
 
   it('lets Seal admins configure Feishu fields, company stamp matrices, and Trada user links', async () => {
@@ -1670,6 +1937,10 @@ describe('Seal workspace', () => {
   })
 
   it('lets Seal admins explicitly add and validate a Feishu connection', async () => {
+    const eligibleProfile = {
+      authUserId: 'auth-user-operator', username: 'operator', displayName: 'Operator',
+      role: 'operator', status: 'active', feishuCaseEligible: true,
+    }
     const configuredConnection = {
       id: 'tenant-b', name: '主体 B 飞书', appId: 'cli-b', appSecretConfigured: true,
       verificationTokenConfigured: true, tenantKey: 'tenant-b', approvalCode: 'approval-b',
@@ -1680,10 +1951,22 @@ describe('Seal workspace', () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const path = String(input)
       if (path.includes('/api/feishu/admin/configuration')) {
-        return jsonResponse({ connections: [], identityLinks: [], profiles: [] })
+        return jsonResponse({ connections: [], identityLinks: [], profiles: [eligibleProfile] })
       }
       if (path.includes('/api/feishu/admin/connections/tenant-b') && init?.method === 'PUT') {
         return jsonResponse({ connection: configuredConnection })
+      }
+      if (path.includes('/api/feishu/identity-links') && init?.method === 'PUT') {
+        const body = JSON.parse(String(init.body)) as {
+          connectionId: string
+          feishuUserId: string
+          feishuUserName: string
+          authUserId: string
+        }
+        return jsonResponse({ link: {
+          id: 'link-tenant-b', ...body,
+          createdAt: '2026-07-18T00:00:00.000Z', updatedAt: '2026-07-18T00:00:00.000Z',
+        } })
       }
       return jsonResponse({
         ...bootstrap,
@@ -1723,6 +2006,26 @@ describe('Seal workspace', () => {
     expect(screen.getByLabelText('附件控件 ID')).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '5. 飞书用户 ID × Trada 用户' })).toBeInTheDocument()
     expect(screen.getByText(/飞书事件回调地址：.*tenant-b\/events/)).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '知道了' }))
+    fireEvent.change(screen.getByLabelText('飞书用户 ID'), { target: { value: 'user-tenant-b' } })
+    fireEvent.change(screen.getByLabelText('飞书用户名称'), { target: { value: '第二企业用户' } })
+    const saveIdentityButton = screen.getByRole('button', { name: '保存用户匹配' })
+    expect(saveIdentityButton).toBeEnabled()
+    fireEvent.click(saveIdentityButton)
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      '/trada/seal/api/feishu/identity-links',
+      expect.objectContaining({
+        method: 'PUT',
+        body: JSON.stringify({
+          connectionId: 'tenant-b',
+          feishuUserId: 'user-tenant-b',
+          feishuUserName: '第二企业用户',
+          authUserId: eligibleProfile.authUserId,
+        }),
+      }),
+    ))
   })
 
   it('auto-saves a new Feishu connection draft every 10 seconds and restores it without exposing secrets', async () => {

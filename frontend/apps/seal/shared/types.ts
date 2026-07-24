@@ -132,7 +132,7 @@ export interface SealProfileSummary {
   authUserId: string
   username: string
   displayName: string
-  role: 'admin' | 'operator' | 'viewer'
+  role: 'admin' | 'operator'
   status: 'active' | 'inactive'
   feishuCaseEligible: boolean
 }

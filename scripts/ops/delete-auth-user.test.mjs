@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
-import { renameSync, unlinkSync, writeFileSync } from 'node:fs'
+import { linkSync, mkdirSync, readdirSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { chmod, link, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -8,19 +8,30 @@ import test from 'node:test'
 import { DatabaseSync } from 'node:sqlite'
 
 import {
+  assertStokaErasureSummary,
+  assertStokaUserReferenceContract,
+  backupExpensesBatchFiles,
   backupFapiaoBatchFiles,
+  backupStableFapiaoSnapshotPair,
   backupBeforeApply,
   backupSqliteDatabase,
   buildStokaApplySql,
+  buildStokaOperationLogScrubSql,
   buildStokaSummarySql,
+  buildStokaTargetSnapshotSql,
   freezePlatformAccountForDeletion,
   parseArgs,
   pseudonymizedAuthUserId,
   purgeFormdeskSqlite,
+  purgeExpensesSqlite as purgeExpensesSqliteWithDirfd,
   purgeFapiaoSqlite,
   purgePlatformSqlite,
   purgeSealSqlite,
+  readExpensesQuarantineJournal,
   runCli,
+  runStokaPsql,
+  stokaUserReferenceContract,
+  writeAccountErasureCheckpoint,
 } from './delete-auth-user.mjs'
 import {
   applyRequiredCutoverPlan,
@@ -29,6 +40,10 @@ import {
 } from './passauth-required-cutover.mjs'
 
 const targetAuthUserId = 'auth-user-416d3938-bf17-4491-9ba1-5f57e1736823'
+
+function purgeExpensesSqlite(options) {
+  return purgeExpensesSqliteWithDirfd({ ...options, allowTestPathFallback: true })
+}
 
 async function withTempSqlite(name, setup, assertions) {
   const tmpdir = await mkdtemp(path.join(os.tmpdir(), 'trada-delete-auth-user-'))
@@ -52,6 +67,461 @@ async function withTempSqlite(name, setup, assertions) {
 
 function scalar(db, sql, params = []) {
   return db.prepare(sql).get(...params).value
+}
+
+async function regularFilesBelow(directory) {
+  const files = []
+  for (const entry of await readdir(directory, { withFileTypes: true })) {
+    const entryPath = path.join(directory, entry.name)
+    if (entry.isDirectory()) files.push(...await regularFilesBelow(entryPath))
+    else if (entry.isFile()) files.push(entryPath)
+  }
+  return files
+}
+
+function runExpensesPurgeCrashChild({
+  authUserId,
+  crashPhase,
+  fileBackupPath,
+  metadataBackupPath,
+  sqlitePath,
+  storageDir,
+}) {
+  const workerSource = `
+    import { purgeExpensesSqlite } from ${JSON.stringify(new URL('./delete-auth-user.mjs', import.meta.url).href)}
+    const [sqlitePath, storageDir, authUserId, metadataBackupPath, fileBackupPath, crashPhase] = process.argv.slice(1)
+    purgeExpensesSqlite({
+      sqlitePath,
+      storageDir,
+      authUserId,
+      apply: true,
+      allowTestPathFallback: true,
+      metadataBackupPath,
+      fileBackupPath,
+      beforeStorageMutation: ({ phase }) => {
+        if (phase === crashPhase) process.kill(process.pid, 'SIGKILL')
+      },
+      onQuarantinePhase: ({ phase }) => {
+        if (phase === crashPhase) process.kill(process.pid, 'SIGKILL')
+      },
+    })
+  `
+  const result = spawnSync(process.execPath, [
+    '--input-type=module',
+    '-e',
+    workerSource,
+    sqlitePath,
+    storageDir,
+    authUserId,
+    metadataBackupPath,
+    fileBackupPath,
+    crashPhase,
+  ], {
+    cwd: process.cwd(),
+    detached: true,
+    stdio: 'ignore',
+    timeout: 60_000,
+    killSignal: 'SIGKILL',
+  })
+  if ((result.error || result.signal === 'SIGKILL') && result.pid) {
+    try {
+      process.kill(-result.pid, 'SIGKILL')
+    } catch {
+      // The watchdog may already have removed the entire isolated process group.
+    }
+  }
+  assert.equal(
+    result.error,
+    undefined,
+    `Expenses crash child must reach ${crashPhase} before the 60s watchdog: ${result.error?.message ?? 'unknown error'}`,
+  )
+  return result
+}
+
+function runAccountErasureCheckpointCrashChild(options, crashPhase) {
+  const workerSource = `
+    import { runCli } from ${JSON.stringify(new URL('./delete-auth-user.mjs', import.meta.url).href)}
+    const options = JSON.parse(process.argv[1])
+    const crashPhase = process.argv[2]
+    runCli({
+      ...options,
+      beforeCheckpointStorageMutation: ({ phase }) => {
+        if (phase === crashPhase) process.kill(process.pid, 'SIGKILL')
+      },
+    })
+  `
+  const result = spawnSync(process.execPath, [
+    '--input-type=module',
+    '-e',
+    workerSource,
+    JSON.stringify(options),
+    crashPhase,
+  ], {
+    cwd: process.cwd(),
+    detached: true,
+    stdio: 'ignore',
+    timeout: 60_000,
+    killSignal: 'SIGKILL',
+  })
+  if ((result.error || result.signal === 'SIGKILL') && result.pid) {
+    try {
+      process.kill(-result.pid, 'SIGKILL')
+    } catch {
+      // The worker may already have removed its isolated process group.
+    }
+  }
+  assert.equal(
+    result.error,
+    undefined,
+    `Checkpoint crash child must reach ${crashPhase} before the 60s watchdog: ${result.error?.message ?? 'unknown error'}`,
+  )
+  return result
+}
+
+function initializeExpensesSchemaFromRuntime(sqlitePath) {
+  const workerSource = `
+    import { createRepository } from ${JSON.stringify(new URL('../../backend/apps/expenses/server/repository.ts', import.meta.url).href)}
+    import { ExpensesFeishuIntegration } from ${JSON.stringify(new URL('../../backend/apps/expenses/server/feishuIntegration.ts', import.meta.url).href)}
+    const sqlitePath = process.argv[1]
+    const repository = createRepository({ sqlitePath })
+    let integration
+    try {
+      integration = new ExpensesFeishuIntegration(sqlitePath, repository, 'account-erasure-test-secret')
+    } finally {
+      integration?.close()
+      repository.close()
+    }
+  `
+  execFileSync(process.execPath, [
+    '--import',
+    'tsx',
+    '--input-type=module',
+    '-e',
+    workerSource,
+    sqlitePath,
+  ], { cwd: process.cwd(), encoding: 'utf8' })
+}
+
+function currentStokaUserReferenceContractFromSchema() {
+  const workerSource = `
+    import * as schema from ${JSON.stringify(new URL('../../backend/apps/stoka/server/db/schema.ts', import.meta.url).href)}
+    import { getTableConfig } from 'drizzle-orm/pg-core'
+
+    const contract = []
+    for (const candidate of Object.values(schema)) {
+      let table
+      try {
+        table = getTableConfig(candidate)
+      } catch {
+        continue
+      }
+      for (const foreignKey of table.foreignKeys ?? []) {
+        const reference = foreignKey.reference()
+        if (reference.foreignTable !== schema.users || reference.foreignColumns?.[0] !== schema.users.id) continue
+        const column = reference.columns[0]
+        contract.push(
+          [table.schema ?? 'public', table.name, column.name].join('.') + ':' +
+            (column.notNull ? 'NO' : 'YES') + ':' +
+            String(foreignKey.onDelete ?? 'no action').toUpperCase(),
+        )
+      }
+    }
+    contract.sort()
+    process.stdout.write(JSON.stringify(contract))
+  `
+  return JSON.parse(execFileSync(process.execPath, [
+    '--import',
+    'tsx',
+    '--input-type=module',
+    '-e',
+    workerSource,
+  ], { cwd: process.cwd(), encoding: 'utf8' }))
+}
+
+function createExpensesCoreSchema(db) {
+  db.exec(`
+    create table expenses_audit_logs (
+      id text primary key, actor_auth_user_id text not null, actor_display_name text not null,
+      action text not null default '', category_name text, summary text not null, created_at text not null default ''
+    );
+    create table expenses_rule_backups (
+      id text primary key, reason text not null default '', actor_auth_user_id text not null,
+      actor_display_name text not null, snapshot_json text not null default '{}', created_at text not null default ''
+    );
+    create table expenses_settings (
+      key text primary key, value_json text not null default '{}', updated_at text not null default '',
+      updated_by_auth_user_id text not null
+    );
+    create table expenses_batches (
+      id text primary key, owner_auth_user_id text not null, title text not null default '',
+      status text not null default 'draft', created_at text not null default '', updated_at text not null default ''
+    );
+    create table expenses_batch_items (
+      id text primary key, batch_id text not null, kind text not null default 'invoice',
+      original_filename text not null default '', stored_path text not null,
+      stored_size_bytes integer not null default 0, extracted_text_excerpt text not null default '',
+      classification_status text not null default 'matched', sort_order integer not null default 0,
+      created_at text not null default '', updated_at text not null default ''
+    );
+    create table expenses_exceptions (
+      id text primary key, batch_id text not null, batch_item_id text not null default '',
+      reason text not null default '', candidates_json text not null default '[]',
+      matched_keywords_json text not null default '[]', status text not null default 'open',
+      resolved_by text, created_at text not null default ''
+    );
+    create table expenses_feishu_connections (
+      id text primary key, name text not null default '', app_id text not null default '',
+      encrypted_app_secret text not null default '', approval_code text not null default '',
+      oauth_redirect_url text not null default '', fields_json text not null default '{}',
+      updated_at text not null default ''
+    );
+    create table expenses_feishu_identity_links (
+      connection_id text not null, auth_user_id text not null, feishu_user_id text not null,
+      feishu_user_name text not null default '', account_option_id text not null default '',
+      encrypted_native_account_value text not null default '',
+      native_account_source_instance_code text not null default '',
+      native_account_sync_pending integer not null default 1,
+      admin_managed integer not null default 0, updated_at text not null default '',
+      primary key(connection_id, auth_user_id), unique(connection_id, feishu_user_id)
+    );
+    create table expenses_feishu_connection_drafts (
+      auth_user_id text primary key, name text not null default '', app_id text not null default '',
+      encrypted_app_secret text not null default '', encrypted_verification_token text not null default '',
+      tenant_key text not null default '', approval_code text not null default '',
+      oauth_redirect_url text not null default '', enabled integer not null default 1,
+      submit_mode text not null default 'review', fields_json text not null default '{}',
+      category_options_json text not null default '{}', updated_at text not null default ''
+    );
+    create table expenses_feishu_submissions (
+      id text primary key, batch_id text not null, batch_updated_at text not null default '',
+      owner_auth_user_id text not null, actor_username text not null default '',
+      actor_display_name text not null default '', uuid text not null unique,
+      status text not null default 'pending', instance_code text not null default '',
+      error_message text not null default '', audit_status text not null default 'pending',
+      created_at text not null default '', updated_at text not null default ''
+    );
+    create table expenses_feishu_events (
+      id text primary key, instance_code text not null unique,
+      applicant_feishu_user_id text not null default '', event_status text not null default '',
+      status text not null default 'pending', attempts integer not null default 0,
+      error_message text not null default '', created_at text not null default '', updated_at text not null default ''
+    );
+  `)
+}
+
+function createPlatformErasureSchema(db) {
+  db.exec(`
+    create table shared_accounts (
+      id text primary key, username text not null unique, display_name text not null default '',
+      password_hash text not null, status text not null, is_platform_admin integer not null default 0,
+      must_change_password integer not null default 0, created_at text not null default '',
+      updated_at text not null default ''
+    );
+    create table shared_sessions (
+      id text primary key, account_id text not null references shared_accounts(id) on delete cascade,
+      token_hash text not null unique, created_at text not null default '', last_activity_at text not null default '',
+      expires_at text not null default '', revoked_at text
+    );
+    create table module_grants (
+      account_id text not null references shared_accounts(id) on delete cascade,
+      module_key text not null, enabled integer not null default 0, created_at text not null default '',
+      updated_at text not null default '', primary key(account_id, module_key)
+    );
+    create table platform_audit_logs (
+      id text primary key, actor_account_id text not null, target_account_id text,
+      action text not null default '', module_key text, detail_json text not null default '{}',
+      created_at text not null default ''
+    );
+    create table permission_debug_sessions (
+      id text primary key, actor_account_id text not null references shared_accounts(id) on delete cascade,
+      target_account_id text not null references shared_accounts(id) on delete cascade,
+      module_key text not null default '', token_hash text not null unique,
+      created_at text not null default '', expires_at text not null default '', revoked_at text
+    );
+  `)
+}
+
+function createFormdeskErasureSchema(db) {
+  db.exec(`
+    create table users (
+      id text primary key, username text not null unique, role text not null default 'user',
+      name text not null, phone text not null default '', signature_image text not null default '',
+      auth_user_id text unique, password_hash text not null, initial_password_hash text,
+      created_at text not null default '', updated_at text not null default ''
+    );
+    create table user_sessions (
+      id text primary key, user_id text not null references users(id) on delete cascade,
+      session_token_hash text not null unique, created_at text not null default '',
+      expires_at text not null default '', revoked_at text
+    );
+    create table user_customer_permissions (
+      user_id text not null references users(id) on delete cascade, customer_id text not null,
+      primary key(user_id, customer_id)
+    );
+    create table user_permission_overrides (
+      user_id text not null references users(id) on delete cascade, permission_key text not null,
+      effect text not null default 'allow', primary key(user_id, permission_key)
+    );
+    create table master_data_visibility_configurations (
+      resource_type text not null, record_id text not null, user_ids text not null,
+      primary key(resource_type, record_id)
+    );
+    create table master_data_visibility_audit_logs (
+      id text primary key, actor_auth_user_id text not null, actor_username text not null default '',
+      actor_display_name text not null default '', resource_type text not null default '',
+      record_id text not null default '', old_user_ids text not null, new_user_ids text not null
+    );
+    create table customer_permission_audit_logs (
+      id text primary key, actor_auth_user_id text not null, actor_username text not null default '',
+      actor_display_name text not null default '', target_auth_user_id text not null,
+      target_user_id text not null references users(id), old_customer_ids text not null default '[]',
+      new_customer_ids text not null default '[]', created_at text not null default ''
+    );
+    create table formdesk_permission_audit_logs (
+      id text primary key, action_type text not null default '', actor_auth_user_id text not null,
+      actor_username text not null default '', actor_display_name text not null default '',
+      target_auth_user_id text not null, target_user_id text not null references users(id),
+      old_value text not null default '{}', new_value text not null default '{}',
+      created_at text not null default ''
+    );
+    create table customers (
+      id text primary key, name text not null default '', created_by_user_id text not null default ''
+    );
+    create table signing_presets (
+      id text primary key, kind text not null default '', name text not null default '',
+      image_data text not null default '', user_id text not null default '',
+      created_at text not null default '', updated_at text not null default ''
+    );
+  `)
+}
+
+function createSealErasureSchema(db) {
+  db.exec(`
+    create table seal_profiles (
+      auth_user_id text primary key, username text not null, display_name text not null,
+      status text not null default 'active', created_at text not null default '', updated_at text not null default ''
+    );
+    create table seal_permission_overrides (
+      auth_user_id text not null, permission_key text not null,
+      primary key(auth_user_id, permission_key)
+    );
+    create table seal_cases (
+      id text primary key, title text not null default '', seal_reason text not null default '',
+      status text not null default 'draft', operator_auth_user_id text not null, operator_username text not null,
+      operator_display_name text not null, source_file_name text not null default '',
+      created_at text not null default '', updated_at text not null default ''
+    );
+    create table seal_case_grants (
+      id text primary key, case_id text not null default '', grantee_auth_user_id text not null,
+      can_read integer not null default 1, can_write integer not null default 0,
+      created_at text not null default ''
+    );
+    create virtual table seal_cases_fts using fts5(
+      case_id unindexed, title, seal_reason, operator, source_file_name, asset_names, content
+    );
+    create table seal_asset_versions (
+      id text primary key, asset_id text not null default '', kind text not null default '',
+      name text not null default '', owner_auth_user_id text not null, image_path text not null default '',
+      image_hash text not null default '', width_px integer not null default 0,
+      height_px integer not null default 0, enabled integer not null default 1,
+      created_at text not null default ''
+    );
+    create table seal_audit_logs (
+      id text primary key, case_id text not null default '', actor_auth_user_id text not null,
+      actor_username text not null default '', actor_display_name text not null default '',
+      action text not null default '', detail_json text not null default '{}', created_at text not null default ''
+    );
+    create table seal_feishu_identity_links (
+      id text primary key, connection_id text not null, feishu_user_id text not null,
+      feishu_user_name text not null default '', auth_user_id text not null
+    );
+    create table seal_feishu_connections (
+      id text primary key, app_secret_ciphertext text not null default '',
+      verification_token_ciphertext text not null default '', updated_by_auth_user_id text not null
+    );
+    create table seal_feishu_connection_drafts (
+      auth_user_id text primary key, app_secret_ciphertext text not null default '',
+      verification_token_ciphertext text not null default ''
+    );
+    create table seal_feishu_connection_mappings (
+      connection_id text primary key, updated_by_auth_user_id text not null
+    );
+    create table seal_feishu_approval_batches (
+      id text primary key, connection_id text not null, instance_code text not null,
+      applicant_feishu_user_id text not null, operator_auth_user_id text not null
+    );
+    create table seal_feishu_events (
+      id text primary key, connection_id text not null, instance_code text not null,
+      applicant_feishu_user_id text not null default ''
+    );
+  `)
+}
+
+function createFapiaoErasureSchema(db) {
+  db.exec(`
+    create table fapiaorule_audit_logs (
+      id text primary key, actor_auth_user_id text not null, actor_display_name text not null,
+      action text not null default '', category_name text, summary text not null default '',
+      created_at text not null default ''
+    );
+    create table fapiaorule_rule_backups (
+      id text primary key, reason text not null default '', actor_auth_user_id text not null,
+      actor_display_name text not null, snapshot_json text not null default '{}', created_at text not null default ''
+    );
+    create table fapiaorule_settings (
+      key text primary key, value_json text not null default '{}', updated_at text not null default '',
+      updated_by_auth_user_id text not null
+    );
+    create table fapiaorule_batches (
+      id text primary key, owner_auth_user_id text not null, title text not null default '',
+      status text not null default 'draft', created_at text not null default '', updated_at text not null default ''
+    );
+    create table fapiaorule_batch_items (
+      id text primary key, batch_id text not null references fapiaorule_batches(id),
+      kind text not null default 'invoice', original_filename text not null default '', stored_path text not null,
+      extracted_text_excerpt text not null default '', classification_category text,
+      classification_status text not null default 'auto', paired_item_id text,
+      sort_order integer not null default 0, created_at text not null default '', updated_at text not null default ''
+    );
+    create table fapiaorule_exceptions (
+      id text primary key, batch_id text not null references fapiaorule_batches(id),
+      batch_item_id text not null default '', reason text not null default '', candidates_json text not null default '[]',
+      matched_keywords_json text not null default '[]', status text not null default 'open',
+      resolved_category text, apply_as_default integer, resolved_by text, resolved_at text,
+      created_at text not null default ''
+    );
+  `)
+}
+
+function createMinimalAccountErasureFixture(paths) {
+  const platform = new DatabaseSync(paths.platform)
+  const formdesk = new DatabaseSync(paths.formdesk)
+  const seal = new DatabaseSync(paths.seal)
+  const fapiaorule = new DatabaseSync(paths.fapiaorule)
+  const expenses = new DatabaseSync(paths.expenses)
+  try {
+    createPlatformErasureSchema(platform)
+    createFormdeskErasureSchema(formdesk)
+    createSealErasureSchema(seal)
+    createFapiaoErasureSchema(fapiaorule)
+    createExpensesCoreSchema(expenses)
+    platform.prepare(`insert into shared_accounts(
+      id, username, display_name, password_hash, status, updated_at
+    ) values (?, 'target', 'Target', 'hash', 'active', 'before-freeze')`).run(targetAuthUserId)
+    formdesk.prepare(`insert into users(
+      id, username, name, auth_user_id, password_hash
+    ) values ('form-target', 'target', 'Target', ?, 'hash')`).run(targetAuthUserId)
+    seal.prepare(
+      `insert into seal_profiles(auth_user_id, username, display_name)
+       values (?, 'target', 'Target')`,
+    ).run(targetAuthUserId)
+  } finally {
+    platform.close()
+    formdesk.close()
+    seal.close()
+    fapiaorule.close()
+    expenses.close()
+  }
 }
 
 function shellSingleQuote(value) {
@@ -156,55 +626,7 @@ ${stokaTableBlocks}
 
 test('purges PassAuth account records while retaining pseudonymized audit rows', async () => {
   await withTempSqlite('platform.sqlite', (db) => {
-    db.exec(`
-      create table shared_accounts (
-        id text primary key,
-        username text not null unique,
-        display_name text not null default '',
-        password_hash text not null,
-        status text not null,
-        is_platform_admin integer not null default 0,
-        must_change_password integer not null default 0,
-        created_at text not null,
-        updated_at text not null
-      );
-      create table shared_sessions (
-        id text primary key,
-        account_id text not null references shared_accounts(id) on delete cascade,
-        token_hash text not null unique,
-        created_at text not null,
-        last_activity_at text not null,
-        expires_at text not null,
-        revoked_at text
-      );
-      create table module_grants (
-        account_id text not null references shared_accounts(id) on delete cascade,
-        module_key text not null,
-        enabled integer not null default 0,
-        created_at text not null,
-        updated_at text not null,
-        primary key (account_id, module_key)
-      );
-      create table platform_audit_logs (
-        id text primary key,
-        actor_account_id text not null,
-        target_account_id text,
-        action text not null,
-        module_key text,
-        detail_json text not null default '{}',
-        created_at text not null
-      );
-      create table permission_debug_sessions (
-        id text primary key,
-        actor_account_id text not null references shared_accounts(id) on delete cascade,
-        target_account_id text not null references shared_accounts(id) on delete cascade,
-        module_key text not null,
-        token_hash text not null unique,
-        created_at text not null,
-        expires_at text not null,
-        revoked_at text
-      );
-    `)
+    createPlatformErasureSchema(db)
     db.prepare(
       `insert into shared_accounts (
         id, username, display_name, password_hash, status, is_platform_admin,
@@ -247,7 +669,14 @@ test('purges PassAuth account records while retaining pseudonymized audit rows',
       ) values ('audit-keep', 'auth-user-keep', null, 'login_success', '{}', 'now')`,
     ).run()
   }, async (sqlitePath) => {
-    const summary = purgePlatformSqlite({ sqlitePath, authUserId: targetAuthUserId, apply: true })
+    const metadataBackupPath = path.join(path.dirname(sqlitePath), 'platform-initial.sqlite')
+    backupSqliteDatabase(sqlitePath, metadataBackupPath)
+    const summary = purgePlatformSqlite({
+      sqlitePath,
+      authUserId: targetAuthUserId,
+      apply: true,
+      metadataBackupPath,
+    })
     const pseudonym = pseudonymizedAuthUserId(targetAuthUserId)
 
     assert.equal(summary.sharedAccounts, 1)
@@ -325,6 +754,7 @@ test('apply freezes PassAuth before backup and succeeds when a referenced Fapiao
     formdesk: path.join(tmpdir, 'formdesk.sqlite'),
     seal: path.join(tmpdir, 'seal.sqlite'),
     fapiaorule: path.join(tmpdir, 'fapiaorule.sqlite'),
+    expenses: path.join(tmpdir, 'expenses.sqlite'),
   }
 
   try {
@@ -332,64 +762,31 @@ test('apply freezes PassAuth before backup and succeeds when a referenced Fapiao
     const formdesk = new DatabaseSync(paths.formdesk)
     const seal = new DatabaseSync(paths.seal)
     const fapiaorule = new DatabaseSync(paths.fapiaorule)
+    const expenses = new DatabaseSync(paths.expenses)
     try {
-      platform.exec(`
-        create table shared_accounts (id text primary key, status text not null, updated_at text not null);
-        create table shared_sessions (id text primary key, account_id text not null, revoked_at text);
-        create table module_grants (account_id text not null);
-        create table permission_debug_sessions (actor_account_id text not null, target_account_id text not null);
-        create table platform_audit_logs (actor_account_id text not null, target_account_id text, detail_json text not null);
-      `)
-      platform.prepare("insert into shared_accounts values (?, 'active', 'before-freeze')").run(targetAuthUserId)
-      platform.prepare("insert into shared_sessions values ('session-target', ?, null)").run(targetAuthUserId)
-      formdesk.exec(`
-        create table users (id text primary key, auth_user_id text);
-        create table user_sessions (user_id text);
-        create table user_customer_permissions (user_id text);
-        create table signing_presets (user_id text);
-        create table customers (created_by_user_id text);
-        create table customer_permission_audit_logs (
-          actor_auth_user_id text,
-          target_auth_user_id text,
-          target_user_id text
-        );
-      `)
-      seal.exec(`
-        create table seal_profiles (auth_user_id text primary key);
-        create table seal_cases (
-          operator_auth_user_id text,
-          operator_username text,
-          operator_display_name text,
-          updated_at text
-        );
-        create table seal_case_grants (grantee_auth_user_id text);
-        create table seal_asset_versions (owner_auth_user_id text);
-        create table seal_audit_logs (actor_auth_user_id text, detail_json text);
-      `)
-      fapiaorule.exec(`
-        create table fapiaorule_audit_logs (
-          actor_auth_user_id text,
-          actor_display_name text
-        );
-        create table fapiaorule_batches (
-          id text primary key,
-          owner_auth_user_id text not null
-        );
-        create table fapiaorule_batch_items (
-          id text primary key,
-          batch_id text not null,
-          stored_path text not null
-        );
-      `)
-      fapiaorule.prepare("insert into fapiaorule_batches values ('batch-missing', ?)").run(targetAuthUserId)
+      createPlatformErasureSchema(platform)
+      createFormdeskErasureSchema(formdesk)
+      createSealErasureSchema(seal)
+      createFapiaoErasureSchema(fapiaorule)
+      platform.prepare(`insert into shared_accounts (
+        id, username, display_name, password_hash, status, updated_at
+      ) values (?, 'target', 'Target', 'hash', 'active', 'before-freeze')`).run(targetAuthUserId)
+      platform.prepare(`insert into shared_sessions (
+        id, account_id, token_hash, revoked_at
+      ) values ('session-target', ?, 'token-target', null)`).run(targetAuthUserId)
       fapiaorule.prepare(
-        "insert into fapiaorule_batch_items values ('item-missing', 'batch-missing', ?)",
+        "insert into fapiaorule_batches (id, owner_auth_user_id) values ('batch-missing', ?)",
+      ).run(targetAuthUserId)
+      fapiaorule.prepare(
+        "insert into fapiaorule_batch_items (id, batch_id, stored_path) values ('item-missing', 'batch-missing', ?)",
       ).run(path.join(tmpdir, 'uploads', 'batch-missing', 'missing.pdf'))
+      createExpensesCoreSchema(expenses)
     } finally {
       platform.close()
       formdesk.close()
       seal.close()
       fapiaorule.close()
+      expenses.close()
     }
 
     const result = runCli({
@@ -400,6 +797,8 @@ test('apply freezes PassAuth before backup and succeeds when a referenced Fapiao
       sealSqlite: paths.seal,
       fapiaoruleSqlite: paths.fapiaorule,
       fapiaoruleStorageDir: path.join(tmpdir, 'uploads'),
+      expensesSqlite: paths.expenses,
+      expensesStorageDir: path.join(tmpdir, 'expenses-uploads'),
       backupDir: path.join(tmpdir, 'backups'),
       stokaMode: 'none',
     })
@@ -411,6 +810,8 @@ test('apply freezes PassAuth before backup and succeeds when a referenced Fapiao
     assert.equal(result.backups.artifacts.fapiaoruleFiles, null)
     assert.deepEqual(result.fapiaorule, {
       auditLogs: 0,
+      ruleBackups: 0,
+      settings: 0,
       batches: 1,
       batchItems: 1,
       batchFiles: 1,
@@ -452,59 +853,7 @@ test('apply freezes PassAuth before backup and succeeds when a referenced Fapiao
 
 test('purges FormDesk local profile records while preserving business customers and audit trail', async () => {
   await withTempSqlite('formdesk.sqlite', (db) => {
-    db.exec(`
-      create table users (
-        id text primary key,
-        username text not null unique,
-        role text not null default 'user',
-        name text not null,
-        phone text not null default '',
-        signature_image text not null default '',
-        auth_user_id text unique,
-        password_hash text not null,
-        initial_password_hash text,
-        created_at text not null,
-        updated_at text not null
-      );
-      create table user_sessions (
-        id text primary key,
-        user_id text not null references users(id) on delete cascade,
-        session_token_hash text not null unique,
-        created_at text not null,
-        expires_at text not null,
-        revoked_at text
-      );
-      create table customers (
-        id text primary key,
-        name text not null,
-        created_by_user_id text not null default ''
-      );
-      create table user_customer_permissions (
-        user_id text not null references users(id) on delete cascade,
-        customer_id text not null references customers(id) on delete cascade,
-        primary key (user_id, customer_id)
-      );
-      create table customer_permission_audit_logs (
-        id text primary key,
-        actor_auth_user_id text not null,
-        actor_username text not null default '',
-        actor_display_name text not null default '',
-        target_auth_user_id text not null,
-        target_user_id text not null references users(id) on delete cascade,
-        old_customer_ids text not null,
-        new_customer_ids text not null,
-        created_at text not null
-      );
-      create table signing_presets (
-        id text primary key,
-        kind text not null,
-        name text not null,
-        image_data text not null,
-        user_id text not null default '',
-        created_at text not null,
-        updated_at text not null
-      );
-    `)
+    createFormdeskErasureSchema(db)
     db.prepare(
       `insert into users (
         id, username, role, name, auth_user_id, password_hash, created_at, updated_at
@@ -518,31 +867,70 @@ test('purges FormDesk local profile records while preserving business customers 
     db.prepare("insert into customers (id, name, created_by_user_id) values ('customer-1', 'Customer', 'form-user-target')").run()
     db.prepare("insert into user_customer_permissions (user_id, customer_id) values ('form-user-target', 'customer-1')").run()
     db.prepare(
+      "insert into user_permission_overrides (user_id, permission_key) values ('form-user-target', 'document.write')",
+    ).run()
+    db.prepare(
+      `insert into master_data_visibility_configurations(resource_type, record_id, user_ids)
+       values ('products', 'product-mixed', ?), ('products', 'product-target-only', ?)`,
+    ).run(
+      JSON.stringify(['form-user-target', 'form-user-keep']),
+      JSON.stringify(['form-user-target']),
+    )
+    db.prepare(
+      `insert into master_data_visibility_audit_logs(
+        id, actor_auth_user_id, actor_username, actor_display_name,
+        resource_type, record_id, old_user_ids, new_user_ids
+      ) values ('visibility-audit', ?, 'target', 'Target', 'products', 'product-mixed', ?, ?)`,
+    ).run(
+      targetAuthUserId,
+      JSON.stringify(['form-user-target']),
+      JSON.stringify(['form-user-target', 'form-user-keep']),
+    )
+    db.prepare(
       `insert into user_sessions (id, user_id, session_token_hash, created_at, expires_at)
        values ('session-1', 'form-user-target', 'token', 'now', 'later')`,
     ).run()
     db.prepare(
       `insert into customer_permission_audit_logs (
-        id, actor_auth_user_id, target_auth_user_id, target_user_id,
+        id, actor_auth_user_id, actor_username, actor_display_name,
+        target_auth_user_id, target_user_id,
         old_customer_ids, new_customer_ids, created_at
-      ) values ('audit-1', ?, ?, 'form-user-target', '[]', '["customer-1"]', 'now')`,
+      ) values ('audit-1', ?, 'target', 'Target', ?, 'form-user-target', '[]', '["customer-1"]', 'now')`,
+    ).run(targetAuthUserId, targetAuthUserId)
+    db.prepare(
+      `insert into formdesk_permission_audit_logs (
+        id, actor_auth_user_id, actor_username, actor_display_name,
+        target_auth_user_id, target_user_id
+      ) values ('permission-audit-1', ?, 'target', 'Target', ?, 'form-user-target')`,
     ).run(targetAuthUserId, targetAuthUserId)
     db.prepare(
       `insert into signing_presets (id, kind, name, image_data, user_id, created_at, updated_at)
        values ('signature-1', 'signature', 'Target Sign', 'data', 'form-user-target', 'now', 'now')`,
     ).run()
   }, async (sqlitePath) => {
-    const summary = purgeFormdeskSqlite({ sqlitePath, authUserId: targetAuthUserId, apply: true })
+    const metadataBackupPath = path.join(path.dirname(sqlitePath), 'formdesk-initial.sqlite')
+    backupSqliteDatabase(sqlitePath, metadataBackupPath)
+    const summary = purgeFormdeskSqlite({
+      sqlitePath,
+      authUserId: targetAuthUserId,
+      apply: true,
+      metadataBackupPath,
+    })
     const pseudonym = pseudonymizedAuthUserId(targetAuthUserId)
 
     assert.equal(summary.users, 1)
     assert.equal(summary.customerPermissionAuditLogs, 1)
+    assert.equal(summary.formdeskPermissionAuditLogs, 1)
+    assert.equal(summary.userPermissionOverrides, 1)
+    assert.equal(summary.masterDataVisibilityConfigurations, 2)
+    assert.equal(summary.masterDataVisibilityAuditLogs, 1)
 
     const db = new DatabaseSync(sqlitePath)
     try {
       assert.equal(scalar(db, 'select count(*) as value from users where auth_user_id = ?', [targetAuthUserId]), 0)
       assert.equal(scalar(db, 'select count(*) as value from user_sessions'), 0)
       assert.equal(scalar(db, 'select count(*) as value from user_customer_permissions'), 0)
+      assert.equal(scalar(db, 'select count(*) as value from user_permission_overrides'), 0)
       assert.equal(scalar(db, 'select count(*) as value from customer_permission_audit_logs'), 1)
       assert.equal(
         scalar(db, 'select count(*) as value from customer_permission_audit_logs where actor_auth_user_id = ?', [pseudonym]),
@@ -556,6 +944,49 @@ test('purges FormDesk local profile records while preserving business customers 
       assert.equal(scalar(db, "select count(*) as value from customers where id = 'customer-1' and created_by_user_id = ''"), 1)
       assert.equal(scalar(db, "select count(*) as value from users where id = 'form-user-keep'"), 1)
       assert.equal(scalar(db, "select count(*) as value from users where id like 'deleted-user-%'"), 1)
+      assert.equal(scalar(db, "select count(*) as value from users where id like 'deleted-user-%' and role = 'deleted'"), 1)
+      const deletedUserId = db.prepare("select id from users where id like 'deleted-user-%'").get().id
+      assert.equal(
+        db.prepare(
+          `select user_ids from master_data_visibility_configurations
+           where resource_type = 'products' and record_id = 'product-mixed'`,
+        ).get().user_ids,
+        JSON.stringify(['form-user-keep']),
+      )
+      assert.equal(
+        db.prepare(
+          `select user_ids from master_data_visibility_configurations
+           where resource_type = 'products' and record_id = 'product-target-only'`,
+        ).get().user_ids,
+        '[]',
+      )
+      assert.deepEqual(
+        { ...db.prepare(
+          `select actor_auth_user_id, actor_username, actor_display_name,
+                  old_user_ids, new_user_ids
+           from master_data_visibility_audit_logs where id = 'visibility-audit'`,
+        ).get() },
+        {
+          actor_auth_user_id: pseudonym,
+          actor_username: '',
+          actor_display_name: '已删除账号',
+          old_user_ids: JSON.stringify([deletedUserId]),
+          new_user_ids: JSON.stringify([deletedUserId, 'form-user-keep']),
+        },
+      )
+      for (const table of ['customer_permission_audit_logs', 'formdesk_permission_audit_logs']) {
+        const audit = db.prepare(
+          `select actor_auth_user_id, actor_username, actor_display_name,
+                  target_auth_user_id, target_user_id from ${table}`,
+        ).get()
+        assert.deepEqual({ ...audit }, {
+          actor_auth_user_id: pseudonym,
+          actor_username: '',
+          actor_display_name: '已删除账号',
+          target_auth_user_id: pseudonym,
+          target_user_id: deletedUserId,
+        })
+      }
     } finally {
       db.close()
     }
@@ -564,53 +995,7 @@ test('purges FormDesk local profile records while preserving business customers 
 
 test('purges Fapiao-owned batches and files, pseudonymizes retained exception identities, and reports dry-run counts', async () => {
   await withTempSqlite('fapiaorule.sqlite', (db) => {
-    db.exec(`
-      create table fapiaorule_audit_logs (
-        id text primary key,
-        actor_auth_user_id text not null,
-        actor_display_name text not null,
-        action text not null,
-        category_name text,
-        summary text not null,
-        created_at text not null
-      );
-      create table fapiaorule_batches (
-        id text primary key,
-        owner_auth_user_id text not null,
-        title text not null,
-        status text not null,
-        created_at text not null,
-        updated_at text not null
-      );
-      create table fapiaorule_batch_items (
-        id text primary key,
-        batch_id text not null references fapiaorule_batches(id),
-        kind text not null,
-        original_filename text not null,
-        stored_path text not null,
-        extracted_text_excerpt text not null,
-        classification_category text,
-        classification_status text not null,
-        paired_item_id text references fapiaorule_batch_items(id),
-        sort_order integer not null,
-        created_at text not null,
-        updated_at text not null
-      );
-      create table fapiaorule_exceptions (
-        id text primary key,
-        batch_id text not null references fapiaorule_batches(id),
-        batch_item_id text not null references fapiaorule_batch_items(id),
-        reason text not null,
-        candidates_json text not null,
-        matched_keywords_json text not null,
-        status text not null,
-        resolved_category text,
-        apply_as_default integer,
-        resolved_by text,
-        resolved_at text,
-        created_at text not null
-      );
-    `)
+    createFapiaoErasureSchema(db)
     db.prepare(
       `insert into fapiaorule_audit_logs (
         id, actor_auth_user_id, actor_display_name, action, category_name, summary, created_at
@@ -621,6 +1006,15 @@ test('purges Fapiao-owned batches and files, pseudonymizes retained exception id
         id, actor_auth_user_id, actor_display_name, action, category_name, summary, created_at
       ) values ('audit-keep', 'auth-user-keep', 'Keep User', 'category_saved', '交通', '保存规则分类：交通', 'now')`,
     ).run()
+    db.prepare(
+      `insert into fapiaorule_rule_backups (
+        id, actor_auth_user_id, actor_display_name
+      ) values ('rule-backup-target', ?, 'Target User')`,
+    ).run(targetAuthUserId)
+    db.prepare(
+      `insert into fapiaorule_settings (key, updated_by_auth_user_id)
+       values ('pdf-settings', ?)`,
+    ).run(targetAuthUserId)
   }, async (sqlitePath) => {
     const directory = path.dirname(sqlitePath)
     const storageDir = path.join(directory, 'uploads')
@@ -658,6 +1052,8 @@ test('purges Fapiao-owned batches and files, pseudonymizes retained exception id
     const dryRun = purgeFapiaoSqlite({ sqlitePath, storageDir, authUserId: targetAuthUserId, apply: false })
     assert.deepEqual(dryRun, {
       auditLogs: 1,
+      ruleBackups: 1,
+      settings: 1,
       batches: 1,
       batchItems: 3,
       batchFiles: 3,
@@ -666,8 +1062,16 @@ test('purges Fapiao-owned batches and files, pseudonymizes retained exception id
       unsafeBatchFiles: 2,
       exceptions: 2,
     })
+    const unsafeMetadataBackupPath = path.join(directory, 'fapiaorule-unsafe-metadata.sqlite')
+    backupSqliteDatabase(sqlitePath, unsafeMetadataBackupPath)
     assert.throws(
-      () => purgeFapiaoSqlite({ sqlitePath, storageDir, authUserId: targetAuthUserId, apply: true }),
+      () => purgeFapiaoSqlite({
+        sqlitePath,
+        storageDir,
+        authUserId: targetAuthUserId,
+        apply: true,
+        metadataBackupPath: unsafeMetadataBackupPath,
+      }),
       /Refusing Fapiao deletion.*--fapiaorule-storage-dir/s,
     )
     assert.equal((await readFile(safePath, 'utf8')), 'safe')
@@ -678,6 +1082,8 @@ test('purges Fapiao-owned batches and files, pseudonymizes retained exception id
     } finally {
       setupForSafePurge.close()
     }
+    const metadataBackupPath = path.join(directory, 'fapiaorule-metadata.sqlite')
+    backupSqliteDatabase(sqlitePath, metadataBackupPath)
     const backupPath = path.join(directory, 'fapiaorule-files.sqlite')
     backupFapiaoBatchFiles({
       sqlitePath,
@@ -691,10 +1097,13 @@ test('purges Fapiao-owned batches and files, pseudonymizes retained exception id
         storageDir,
         authUserId: targetAuthUserId,
         apply: true,
+        metadataBackupPath,
         fileBackupPath: backupPath,
       }),
       {
         auditLogs: 1,
+        ruleBackups: 1,
+        settings: 1,
         batches: 1,
         batchItems: 1,
         batchFiles: 1,
@@ -717,6 +1126,14 @@ test('purges Fapiao-owned batches and files, pseudonymizes retained exception id
         { actor_auth_user_id: pseudonymizedAuthUserId(targetAuthUserId), actor_display_name: '已删除账号' },
       )
       assert.equal(scalar(db, 'select count(*) as value from fapiaorule_audit_logs where actor_auth_user_id = ?', [targetAuthUserId]), 0)
+      assert.equal(
+        scalar(db, 'select count(*) as value from fapiaorule_rule_backups where actor_auth_user_id = ?', [pseudonymizedAuthUserId(targetAuthUserId)]),
+        1,
+      )
+      assert.equal(
+        scalar(db, 'select count(*) as value from fapiaorule_settings where updated_by_auth_user_id = ?', [pseudonymizedAuthUserId(targetAuthUserId)]),
+        1,
+      )
       assert.equal(scalar(db, "select count(*) as value from fapiaorule_batches where id = 'batch-target'"), 0)
       assert.equal(scalar(db, "select count(*) as value from fapiaorule_batch_items where batch_id = 'batch-target'"), 0)
       assert.equal(scalar(db, "select count(*) as value from fapiaorule_exceptions where batch_id = 'batch-target'"), 0)
@@ -753,15 +1170,2463 @@ test('accepts a dedicated Fapiao SQLite path for account-deletion dry runs', () 
     '--skip-stoka',
   ])
   assert.equal(customStorage.fapiaoruleStorageDir, '/mnt/fapiaorule-files')
+
+  const expenses = parseArgs([
+    'dry-run',
+    '--auth-user-id', targetAuthUserId,
+    '--expenses-sqlite', '/private/expenses.sqlite',
+    '--skip-stoka',
+  ])
+  assert.equal(expenses.expensesSqlite, '/private/expenses.sqlite')
+  assert.equal(expenses.expensesStorageDir, '/private/uploads')
+})
+
+test('Expenses dry-run refuses a missing database without creating an empty SQLite file', async () => {
+  const tmpdir = await mkdtemp(path.join(os.tmpdir(), 'trada-delete-auth-expenses-missing-db-'))
+  const sqlitePath = path.join(tmpdir, 'missing.sqlite')
+
+  try {
+    assert.throws(
+      () => purgeExpensesSqlite({ sqlitePath, authUserId: targetAuthUserId }),
+      /Expenses database.*exist|missing.*Expenses database|ENOENT/i,
+    )
+    await assert.rejects(stat(sqlitePath), /ENOENT/)
+  } finally {
+    await rm(tmpdir, { recursive: true, force: true })
+  }
+})
+
+test('Expenses dry-run and apply refuse a SQLite database symbolic link', async () => {
+  const tmpdir = await mkdtemp(path.join(os.tmpdir(), 'trada-delete-auth-expenses-symlink-db-'))
+  const realPath = path.join(tmpdir, 'expenses.sqlite')
+  const linkedPath = path.join(tmpdir, 'expenses-linked.sqlite')
+  const db = new DatabaseSync(realPath)
+
+  try {
+    createExpensesCoreSchema(db)
+    db.close()
+    await symlink(realPath, linkedPath)
+
+    for (const apply of [false, true]) {
+      assert.throws(
+        () => purgeExpensesSqlite({
+          sqlitePath: linkedPath,
+          authUserId: targetAuthUserId,
+          apply,
+        }),
+        /Expenses database.*symbolic link|existing regular file/i,
+      )
+    }
+  } finally {
+    try {
+      db.close()
+    } catch {
+      // Already closed.
+    }
+    await rm(tmpdir, { recursive: true, force: true })
+  }
+})
+
+test('Expenses erasure schema gate executes against the production repository and Feishu schema', async () => {
+  const tmpdir = await mkdtemp(path.join(os.tmpdir(), 'trada-delete-auth-expenses-real-schema-'))
+  const sqlitePath = path.join(tmpdir, 'expenses.sqlite')
+  const metadataBackupPath = path.join(tmpdir, 'expenses-backup.sqlite')
+
+  try {
+    initializeExpensesSchemaFromRuntime(sqlitePath)
+    const db = new DatabaseSync(sqlitePath)
+    try {
+      db.prepare(`insert into expenses_feishu_identity_links (
+        connection_id, auth_user_id, feishu_user_id, feishu_user_name, updated_at
+      ) values ('primary', ?, 'feishu-real-schema-target', 'Target', '2026-07-21T00:00:00.000Z')`).run(targetAuthUserId)
+    } finally {
+      db.close()
+    }
+
+    const dryRun = purgeExpensesSqlite({ sqlitePath, authUserId: targetAuthUserId })
+    assert.equal(dryRun.feishuIdentityLinks, 1)
+
+    backupSqliteDatabase(sqlitePath, metadataBackupPath)
+    const applied = purgeExpensesSqlite({
+      sqlitePath,
+      authUserId: targetAuthUserId,
+      apply: true,
+      metadataBackupPath,
+    })
+    assert.equal(applied.feishuIdentityLinks, 1)
+
+    const verified = new DatabaseSync(sqlitePath, { readOnly: true })
+    try {
+      assert.equal(
+        scalar(verified, 'select count(*) as value from expenses_feishu_identity_links where auth_user_id = ?', [targetAuthUserId]),
+        0,
+      )
+    } finally {
+      verified.close()
+    }
+  } finally {
+    await rm(tmpdir, { recursive: true, force: true })
+  }
+})
+
+test('Expenses retry refuses an orphaned owned upload when metadata is already empty', async () => {
+  const tmpdir = await mkdtemp(path.join(os.tmpdir(), 'trada-delete-auth-expenses-orphaned-upload-'))
+  const sqlitePath = path.join(tmpdir, 'expenses.sqlite')
+  const metadataBackupPath = path.join(tmpdir, 'expenses-backup.sqlite')
+  const storageDir = path.join(tmpdir, 'uploads')
+  const storedPath = path.join(storageDir, 'owned.pdf')
+  const db = new DatabaseSync(sqlitePath)
+
+  try {
+    await mkdir(storageDir)
+    await writeFile(storedPath, 'owned upload remains')
+    createExpensesCoreSchema(db)
+    db.prepare(
+      `insert into expenses_batches(id, owner_auth_user_id, title)
+       values ('batch-target', ?, 'Target batch')`,
+    ).run(targetAuthUserId)
+    db.prepare(
+      `insert into expenses_batch_items(id, batch_id, stored_path)
+       values ('item-target', 'batch-target', ?)`,
+    ).run(storedPath)
+    db.close()
+
+    backupSqliteDatabase(sqlitePath, metadataBackupPath)
+
+    const live = new DatabaseSync(sqlitePath)
+    try {
+      live.exec(`
+        delete from expenses_batch_items where batch_id = 'batch-target';
+        delete from expenses_batches where id = 'batch-target';
+      `)
+    } finally {
+      live.close()
+    }
+
+    assert.throws(
+      () => purgeExpensesSqlite({
+        sqlitePath,
+        storageDir,
+        authUserId: targetAuthUserId,
+        apply: true,
+        metadataBackupPath,
+      }),
+      /owned upload.*still exists|orphaned owned upload/i,
+    )
+    assert.equal(await readFile(storedPath, 'utf8'), 'owned upload remains')
+  } finally {
+    try {
+      db.close()
+    } catch {
+      // Already closed.
+    }
+    await rm(tmpdir, { recursive: true, force: true })
+  }
+})
+
+test('non-Expenses dry-runs open SQLite read-only and never create a missing database', async () => {
+  const tmpdir = await mkdtemp(path.join(os.tmpdir(), 'trada-delete-auth-readonly-missing-'))
+  const adapters = [
+    ['PassAuth', (sqlitePath) => purgePlatformSqlite({ sqlitePath, authUserId: targetAuthUserId })],
+    ['FormDesk', (sqlitePath) => purgeFormdeskSqlite({ sqlitePath, authUserId: targetAuthUserId })],
+    ['Seal', (sqlitePath) => purgeSealSqlite({ sqlitePath, authUserId: targetAuthUserId })],
+    ['Fapiao', (sqlitePath) => purgeFapiaoSqlite({ sqlitePath, authUserId: targetAuthUserId })],
+  ]
+
+  try {
+    for (const [name, inspect] of adapters) {
+      const sqlitePath = path.join(tmpdir, `${name.toLowerCase()}.sqlite`)
+      assert.throws(() => inspect(sqlitePath), /database does not exist|existing regular file/i)
+      await assert.rejects(stat(sqlitePath), /ENOENT/)
+    }
+  } finally {
+    await rm(tmpdir, { recursive: true, force: true })
+  }
+})
+
+test('Expenses dry-run fails closed when the current native-account erasure schema is incomplete', async () => {
+  await withTempSqlite('expenses.sqlite', (db) => {
+    db.exec('create table expenses_audit_logs (id text primary key)')
+  }, async (sqlitePath) => {
+    assert.throws(
+      () => purgeExpensesSqlite({ sqlitePath, authUserId: targetAuthUserId }),
+      /Expenses schema.*expenses_(batches|batch_items|feishu_identity_links|feishu_events)/i,
+    )
+  })
+})
+
+test('Expenses erasure deletes native account material and events carrying the bound Feishu identity', async () => {
+  await withTempSqlite('expenses.sqlite', (db) => {
+    createExpensesCoreSchema(db)
+    db.prepare(`insert into expenses_feishu_identity_links (
+      connection_id, auth_user_id, feishu_user_id, feishu_user_name,
+      encrypted_native_account_value, native_account_source_instance_code
+    ) values ('primary', ?, 'feishu-target', 'Target', 'cipher-native', 'instance-native-source')`).run(targetAuthUserId)
+    db.prepare(`insert into expenses_feishu_events (
+      id, instance_code, applicant_feishu_user_id
+    ) values ('event-target', 'instance-feishu-target', 'feishu-target')`).run()
+    db.prepare(`insert into expenses_feishu_events (
+      id, instance_code, applicant_feishu_user_id
+    ) values ('event-native-source', 'instance-native-source', 'feishu-unmapped')`).run()
+    db.prepare(`insert into expenses_feishu_events (
+      id, instance_code, applicant_feishu_user_id
+    ) values ('event-keep', 'instance-keep', 'feishu-keep')`).run()
+  }, async (sqlitePath) => {
+    const metadataBackupPath = path.join(path.dirname(sqlitePath), 'expenses-backup.sqlite')
+    backupSqliteDatabase(sqlitePath, metadataBackupPath)
+
+    const summary = purgeExpensesSqlite({
+      sqlitePath,
+      authUserId: targetAuthUserId,
+      apply: true,
+      metadataBackupPath,
+    })
+
+    assert.equal(summary.feishuIdentityLinks, 1)
+    assert.equal(summary.feishuEvents, 2)
+    const live = new DatabaseSync(sqlitePath, { readOnly: true })
+    try {
+      assert.equal(scalar(live, 'select count(*) as value from expenses_feishu_identity_links'), 0)
+      assert.equal(scalar(live, "select count(*) as value from expenses_feishu_events where id = 'event-target'"), 0)
+      assert.equal(scalar(live, "select count(*) as value from expenses_feishu_events where id = 'event-native-source'"), 0)
+      assert.equal(scalar(live, "select count(*) as value from expenses_feishu_events where id = 'event-keep'"), 1)
+      assert.equal(scalar(live, "select count(*) as value from expenses_feishu_events where applicant_feishu_user_id = 'feishu-target'"), 0)
+    } finally {
+      live.close()
+    }
+  })
+})
+
+test('Expenses apply aborts when identity, draft, submission, or event rows drift from the verified metadata backup', async () => {
+  const mutations = [
+    [
+      'identity',
+      "update expenses_feishu_identity_links set encrypted_native_account_value = 'changed-native' where auth_user_id = ?",
+    ],
+    [
+      'draft',
+      "update expenses_feishu_connection_drafts set encrypted_app_secret = 'changed-secret' where auth_user_id = ?",
+    ],
+    [
+      'submission',
+      "update expenses_feishu_submissions set status = 'submitted' where owner_auth_user_id = ?",
+    ],
+    [
+      'event',
+      "update expenses_feishu_events set event_status = 'APPROVED' where applicant_feishu_user_id = 'feishu-target'",
+    ],
+  ]
+
+  for (const [label, mutationSql] of mutations) {
+    await withTempSqlite(`expenses-${label}.sqlite`, (db) => {
+      createExpensesCoreSchema(db)
+      db.prepare("insert into expenses_batches (id, owner_auth_user_id) values ('batch-target', ?)").run(targetAuthUserId)
+      db.prepare(`insert into expenses_feishu_identity_links (
+        connection_id, auth_user_id, feishu_user_id, encrypted_native_account_value,
+        native_account_source_instance_code
+      ) values ('primary', ?, 'feishu-target', 'cipher-native', 'instance-target')`).run(targetAuthUserId)
+      db.prepare("insert into expenses_feishu_connection_drafts (auth_user_id, encrypted_app_secret) values (?, 'cipher-secret')").run(targetAuthUserId)
+      db.prepare(`insert into expenses_feishu_submissions (
+        id, batch_id, owner_auth_user_id, uuid
+      ) values ('submission-target', 'batch-target', ?, 'uuid-target')`).run(targetAuthUserId)
+      db.prepare(`insert into expenses_feishu_events (
+        id, instance_code, applicant_feishu_user_id
+      ) values ('event-target', 'instance-target', 'feishu-target')`).run()
+    }, async (sqlitePath) => {
+      const metadataBackupPath = path.join(path.dirname(sqlitePath), `${label}-backup.sqlite`)
+      backupSqliteDatabase(sqlitePath, metadataBackupPath)
+      const live = new DatabaseSync(sqlitePath)
+      try {
+        if (mutationSql.includes('?')) live.prepare(mutationSql).run(targetAuthUserId)
+        else live.exec(mutationSql)
+      } finally {
+        live.close()
+      }
+
+      assert.throws(
+        () => purgeExpensesSqlite({
+          sqlitePath,
+          authUserId: targetAuthUserId,
+          apply: true,
+          metadataBackupPath,
+        }),
+        new RegExp(`Expenses.*backup.*drift|Expenses.*drift.*backup`, 'i'),
+        `${label} drift must abort deletion`,
+      )
+
+      const unchanged = new DatabaseSync(sqlitePath, { readOnly: true })
+      try {
+        assert.equal(scalar(unchanged, 'select count(*) as value from expenses_batches'), 1)
+        assert.equal(scalar(unchanged, 'select count(*) as value from expenses_feishu_identity_links'), 1)
+        assert.equal(scalar(unchanged, 'select count(*) as value from expenses_feishu_connection_drafts'), 1)
+        assert.equal(scalar(unchanged, 'select count(*) as value from expenses_feishu_submissions'), 1)
+        assert.equal(scalar(unchanged, 'select count(*) as value from expenses_feishu_events'), 1)
+      } finally {
+        unchanged.close()
+      }
+    })
+  }
+})
+
+test('Expenses file backup refuses missing upload content instead of allowing metadata deletion', async () => {
+  await withTempSqlite('expenses.sqlite', (db) => {
+    createExpensesCoreSchema(db)
+    db.prepare("insert into expenses_batches (id, owner_auth_user_id) values ('batch-target', ?)").run(targetAuthUserId)
+    db.prepare("insert into expenses_batch_items (id, batch_id, stored_path) values ('item-target', 'batch-target', ?)")
+      .run('placeholder-before-test-path-is-known')
+  }, async (sqlitePath) => {
+    const storageDir = path.join(path.dirname(sqlitePath), 'uploads')
+    const missingPath = path.join(storageDir, 'batch-target', 'missing.pdf')
+    const live = new DatabaseSync(sqlitePath)
+    try {
+      live.prepare("update expenses_batch_items set stored_path = ? where id = 'item-target'").run(missingPath)
+    } finally {
+      live.close()
+    }
+
+    const backupPath = path.join(path.dirname(sqlitePath), 'missing-files-backup.sqlite')
+    assert.throws(
+      () => backupExpensesBatchFiles({
+        sqlitePath,
+        storageDir,
+        authUserId: targetAuthUserId,
+        backupPath,
+      }),
+      /Expenses.*missing|missing.*Expenses/i,
+    )
+    await assert.rejects(stat(backupPath), /ENOENT/)
+    const metadataBackupPath = path.join(path.dirname(sqlitePath), 'missing-metadata-backup.sqlite')
+    backupSqliteDatabase(sqlitePath, metadataBackupPath)
+    assert.throws(
+      () => purgeExpensesSqlite({
+        sqlitePath,
+        storageDir,
+        authUserId: targetAuthUserId,
+        apply: true,
+        metadataBackupPath,
+      }),
+      /Expenses.*missing|missing.*Expenses/i,
+    )
+    const unchanged = new DatabaseSync(sqlitePath, { readOnly: true })
+    try {
+      assert.equal(scalar(unchanged, 'select count(*) as value from expenses_batches'), 1)
+      assert.equal(scalar(unchanged, 'select count(*) as value from expenses_batch_items'), 1)
+    } finally {
+      unchanged.close()
+    }
+  })
+})
+
+test('Expenses quarantine restores every file and keeps metadata retryable when the second atomic move fails', async () => {
+  await withTempSqlite('expenses.sqlite', (db) => {
+    createExpensesCoreSchema(db)
+    db.prepare("insert into expenses_batches (id, owner_auth_user_id) values ('batch-target', ?)").run(targetAuthUserId)
+  }, async (sqlitePath) => {
+    const storageDir = path.join(path.dirname(sqlitePath), 'uploads')
+    const batchDir = path.join(storageDir, 'batch-target')
+    const storedPaths = [path.join(batchDir, 'first.pdf'), path.join(batchDir, 'second.pdf')]
+    await mkdir(batchDir, { recursive: true })
+    await Promise.all(storedPaths.map((storedPath, index) => writeFile(storedPath, `expenses file ${index + 1}`)))
+
+    const source = new DatabaseSync(sqlitePath)
+    try {
+      const insertItem = source.prepare(
+        "insert into expenses_batch_items (id, batch_id, stored_path) values (?, 'batch-target', ?)",
+      )
+      insertItem.run('item-first', storedPaths[0])
+      insertItem.run('item-second', storedPaths[1])
+    } finally {
+      source.close()
+    }
+
+    const metadataBackupPath = path.join(path.dirname(sqlitePath), 'expenses-metadata.sqlite')
+    const fileBackupPath = path.join(path.dirname(sqlitePath), 'expenses-files.sqlite')
+    backupSqliteDatabase(sqlitePath, metadataBackupPath)
+    backupExpensesBatchFiles({
+      sqlitePath,
+      storageDir,
+      authUserId: targetAuthUserId,
+      backupPath: fileBackupPath,
+    })
+
+    let moveCount = 0
+    assert.throws(
+      () => purgeExpensesSqlite({
+        sqlitePath,
+        storageDir,
+        authUserId: targetAuthUserId,
+        apply: true,
+        metadataBackupPath,
+        fileBackupPath,
+        beforeStorageMutation: ({ phase, sourcePath }) => {
+          if (phase !== 'before-unlink' || !sourcePath) return
+          moveCount += 1
+          if (moveCount === 2) {
+            throw Object.assign(new Error('simulated Expenses quarantine move failure'), { code: 'EIO' })
+          }
+        },
+      }),
+      /simulated Expenses quarantine move failure/,
+    )
+
+    assert.deepEqual(
+      await Promise.all(storedPaths.map((storedPath) => readFile(storedPath, 'utf8'))),
+      ['expenses file 1', 'expenses file 2'],
+    )
+    const afterFailure = new DatabaseSync(sqlitePath, { readOnly: true })
+    try {
+      assert.equal(scalar(afterFailure, 'select count(*) as value from expenses_batches'), 1)
+      assert.equal(scalar(afterFailure, 'select count(*) as value from expenses_batch_items'), 2)
+    } finally {
+      afterFailure.close()
+    }
+
+    const retry = purgeExpensesSqlite({
+      sqlitePath,
+      storageDir,
+      authUserId: targetAuthUserId,
+      apply: true,
+      metadataBackupPath,
+      fileBackupPath,
+    })
+    assert.equal(retry.batches, 1)
+    assert.equal(retry.batchItems, 2)
+    assert.deepEqual(retry.warnings, [])
+    await Promise.all(storedPaths.map((storedPath) => assert.rejects(stat(storedPath), /ENOENT/)))
+
+    const afterRetry = new DatabaseSync(sqlitePath, { readOnly: true })
+    try {
+      assert.equal(scalar(afterRetry, 'select count(*) as value from expenses_batches'), 0)
+      assert.equal(scalar(afterRetry, 'select count(*) as value from expenses_batch_items'), 0)
+    } finally {
+      afterRetry.close()
+    }
+  })
+})
+
+test('Expenses preserves quarantine when SQLite commit fails and lets the next invocation recover', async () => {
+  await withTempSqlite('expenses.sqlite', (db) => {
+    createExpensesCoreSchema(db)
+    db.exec(`
+      create table expenses_commit_guard (
+        batch_id text not null references expenses_batches(id) deferrable initially deferred
+      );
+    `)
+    db.prepare("insert into expenses_batches (id, owner_auth_user_id) values ('batch-target', ?)").run(targetAuthUserId)
+    db.prepare("insert into expenses_commit_guard (batch_id) values ('batch-target')").run()
+  }, async (sqlitePath) => {
+    const storageDir = path.join(path.dirname(sqlitePath), 'uploads')
+    const storedPath = path.join(storageDir, 'batch-target', 'invoice.pdf')
+    await mkdir(path.dirname(storedPath), { recursive: true })
+    await writeFile(storedPath, 'expenses commit recovery')
+    const source = new DatabaseSync(sqlitePath)
+    try {
+      source.prepare(
+        "insert into expenses_batch_items (id, batch_id, stored_path) values ('item-target', 'batch-target', ?)",
+      ).run(storedPath)
+    } finally {
+      source.close()
+    }
+
+    const metadataBackupPath = path.join(path.dirname(sqlitePath), 'expenses-commit-metadata.sqlite')
+    const fileBackupPath = path.join(path.dirname(sqlitePath), 'expenses-commit-files.sqlite')
+    backupSqliteDatabase(sqlitePath, metadataBackupPath)
+    backupExpensesBatchFiles({
+      sqlitePath,
+      storageDir,
+      authUserId: targetAuthUserId,
+      backupPath: fileBackupPath,
+    })
+
+    assert.throws(
+      () => purgeExpensesSqlite({
+        sqlitePath,
+        storageDir,
+        authUserId: targetAuthUserId,
+        apply: true,
+        metadataBackupPath,
+        fileBackupPath,
+      }),
+      /commit outcome is unknown; recovery required/i,
+    )
+    await assert.rejects(stat(storedPath), /ENOENT/)
+    const afterFailure = new DatabaseSync(sqlitePath)
+    try {
+      assert.equal(scalar(afterFailure, 'select count(*) as value from expenses_batches'), 1)
+      assert.equal(scalar(afterFailure, 'select count(*) as value from expenses_batch_items'), 1)
+      afterFailure.prepare("delete from expenses_commit_guard where batch_id = 'batch-target'").run()
+    } finally {
+      afterFailure.close()
+    }
+
+    const retry = purgeExpensesSqlite({
+      sqlitePath,
+      storageDir,
+      authUserId: targetAuthUserId,
+      apply: true,
+      metadataBackupPath,
+      fileBackupPath,
+    })
+    assert.deepEqual(retry.warnings, [])
+    await assert.rejects(stat(storedPath), /ENOENT/)
+  })
+})
+
+test('Expenses defers compensation for commit-succeeded errors and rollback failures', async () => {
+  const scenarios = [
+    {
+      label: 'commit-succeeded-but-threw',
+      expectedRowsAfterFailure: 0,
+      injection: {
+        commitTransaction: (database) => {
+          database.exec('commit')
+          throw Object.assign(new Error('simulated post-commit transport failure'), { code: 'EIO' })
+        },
+      },
+      pattern: /commit outcome is unknown; recovery required/i,
+    },
+    {
+      label: 'rollback-failed',
+      expectedRowsAfterFailure: 1,
+      injection: {
+        onQuarantinePhase: ({ phase }) => {
+          if (phase === 'files-quarantined') throw new Error('simulated transactional work failure')
+        },
+        rollbackTransaction: () => {
+          throw Object.assign(new Error('simulated rollback failure'), { code: 'EIO' })
+        },
+      },
+      pattern: /rollback outcome is unknown; recovery required/i,
+    },
+  ]
+
+  for (const scenario of scenarios) {
+    await withTempSqlite(`expenses-${scenario.label}.sqlite`, (db) => {
+      createExpensesCoreSchema(db)
+      db.prepare("insert into expenses_batches (id, owner_auth_user_id) values ('batch-target', ?)")
+        .run(targetAuthUserId)
+    }, async (sqlitePath) => {
+      const storageDir = path.join(path.dirname(sqlitePath), 'uploads')
+      const storedPath = path.join(storageDir, 'batch-target', 'invoice.pdf')
+      await mkdir(path.dirname(storedPath), { recursive: true })
+      await writeFile(storedPath, `transaction outcome ${scenario.label}`)
+      const source = new DatabaseSync(sqlitePath)
+      try {
+        source.prepare(
+          "insert into expenses_batch_items (id, batch_id, stored_path) values ('item-target', 'batch-target', ?)",
+        ).run(storedPath)
+      } finally {
+        source.close()
+      }
+      const metadataBackupPath = path.join(path.dirname(sqlitePath), `${scenario.label}-metadata.sqlite`)
+      const fileBackupPath = path.join(path.dirname(sqlitePath), `${scenario.label}-files.sqlite`)
+      backupSqliteDatabase(sqlitePath, metadataBackupPath)
+      backupExpensesBatchFiles({
+        sqlitePath,
+        storageDir,
+        authUserId: targetAuthUserId,
+        backupPath: fileBackupPath,
+      })
+
+      assert.throws(
+        () => purgeExpensesSqlite({
+          sqlitePath,
+          storageDir,
+          authUserId: targetAuthUserId,
+          apply: true,
+          metadataBackupPath,
+          fileBackupPath,
+          ...scenario.injection,
+        }),
+        scenario.pattern,
+      )
+      await assert.rejects(stat(storedPath), /ENOENT/)
+      const afterFailure = new DatabaseSync(sqlitePath, { readOnly: true })
+      try {
+        assert.equal(
+          scalar(afterFailure, 'select count(*) as value from expenses_batches where owner_auth_user_id = ?', [targetAuthUserId]),
+          scenario.expectedRowsAfterFailure,
+        )
+      } finally {
+        afterFailure.close()
+      }
+      const pendingFiles = await regularFilesBelow(
+        path.join(storageDir, '.trada-account-erasure-quarantine'),
+      )
+      const journalPath = pendingFiles.find(
+        (filePath) => path.basename(filePath) === 'quarantine-journal.json',
+      )
+      assert.ok(journalPath)
+      assert.equal(readExpensesQuarantineJournal(journalPath).phase, 'recovery-required')
+
+      const recovered = purgeExpensesSqlite({
+        sqlitePath,
+        storageDir,
+        authUserId: targetAuthUserId,
+        apply: true,
+        metadataBackupPath,
+        fileBackupPath,
+      })
+      assert.equal(recovered.batches, 1)
+      assert.deepEqual(recovered.warnings, [])
+      await assert.rejects(stat(storedPath), /ENOENT/)
+      assert.deepEqual(
+        await regularFilesBelow(path.join(storageDir, '.trada-account-erasure-quarantine')),
+        [],
+      )
+    })
+  }
+})
+
+test('Expenses accounts for duplicate path references and distinct managed hard-link paths', async () => {
+  const scenarios = [
+    { label: 'duplicate-reference', distinctPaths: false, expectedBatchFiles: 1 },
+    { label: 'managed-hard-links', distinctPaths: true, expectedBatchFiles: 2 },
+  ]
+
+  for (const scenario of scenarios) {
+    await withTempSqlite(`expenses-${scenario.label}.sqlite`, (db) => {
+      createExpensesCoreSchema(db)
+      db.prepare("insert into expenses_batches (id, owner_auth_user_id) values ('batch-target', ?)")
+        .run(targetAuthUserId)
+    }, async (sqlitePath) => {
+      const storageDir = path.join(path.dirname(sqlitePath), 'uploads')
+      const firstPath = path.join(storageDir, 'batch-target', 'first.pdf')
+      const secondPath = scenario.distinctPaths
+        ? path.join(storageDir, 'batch-target', 'second.pdf')
+        : firstPath
+      await mkdir(path.dirname(firstPath), { recursive: true })
+      await writeFile(firstPath, `managed inode ${scenario.label}`)
+      if (scenario.distinctPaths) await link(firstPath, secondPath)
+
+      const source = new DatabaseSync(sqlitePath)
+      try {
+        const insert = source.prepare(
+          "insert into expenses_batch_items (id, batch_id, stored_path) values (?, 'batch-target', ?)",
+        )
+        insert.run('item-first', firstPath)
+        insert.run('item-second', secondPath)
+      } finally {
+        source.close()
+      }
+
+      const metadataBackupPath = path.join(path.dirname(sqlitePath), `${scenario.label}-metadata.sqlite`)
+      const fileBackupPath = path.join(path.dirname(sqlitePath), `${scenario.label}-files.sqlite`)
+      backupSqliteDatabase(sqlitePath, metadataBackupPath)
+      backupExpensesBatchFiles({
+        sqlitePath,
+        storageDir,
+        authUserId: targetAuthUserId,
+        backupPath: fileBackupPath,
+      })
+
+      const result = purgeExpensesSqlite({
+        sqlitePath,
+        storageDir,
+        authUserId: targetAuthUserId,
+        apply: true,
+        metadataBackupPath,
+        fileBackupPath,
+      })
+      assert.equal(result.batchItems, 2)
+      assert.equal(result.batchFiles, scenario.expectedBatchFiles)
+      assert.deepEqual(result.warnings, [])
+      await Promise.all([...new Set([firstPath, secondPath])].map(
+        (storedPath) => assert.rejects(stat(storedPath), /ENOENT/),
+      ))
+    })
+  }
+})
+
+test('Expenses rejects an upload inode with a hard link outside the managed deletion set', async () => {
+  await withTempSqlite('expenses-external-hard-link.sqlite', (db) => {
+    createExpensesCoreSchema(db)
+    db.prepare("insert into expenses_batches (id, owner_auth_user_id) values ('batch-target', ?)")
+      .run(targetAuthUserId)
+  }, async (sqlitePath) => {
+    const storageDir = path.join(path.dirname(sqlitePath), 'uploads')
+    const storedPath = path.join(storageDir, 'batch-target', 'invoice.pdf')
+    const externalLinkPath = path.join(storageDir, 'unmanaged', 'invoice-alias.pdf')
+    await mkdir(path.dirname(storedPath), { recursive: true })
+    await mkdir(path.dirname(externalLinkPath), { recursive: true })
+    await writeFile(storedPath, 'externally linked managed content')
+    await link(storedPath, externalLinkPath)
+    const source = new DatabaseSync(sqlitePath)
+    try {
+      source.prepare(
+        "insert into expenses_batch_items (id, batch_id, stored_path) values ('item-target', 'batch-target', ?)",
+      ).run(storedPath)
+    } finally {
+      source.close()
+    }
+    const metadataBackupPath = path.join(path.dirname(sqlitePath), 'external-hard-link-metadata.sqlite')
+    const fileBackupPath = path.join(path.dirname(sqlitePath), 'external-hard-link-files.sqlite')
+    backupSqliteDatabase(sqlitePath, metadataBackupPath)
+    backupExpensesBatchFiles({
+      sqlitePath,
+      storageDir,
+      authUserId: targetAuthUserId,
+      backupPath: fileBackupPath,
+    })
+
+    assert.throws(
+      () => purgeExpensesSqlite({
+        sqlitePath,
+        storageDir,
+        authUserId: targetAuthUserId,
+        apply: true,
+        metadataBackupPath,
+        fileBackupPath,
+      }),
+      /unexplained hard links outside the deletion set/i,
+    )
+    assert.equal(await readFile(storedPath, 'utf8'), 'externally linked managed content')
+    assert.equal(await readFile(externalLinkPath, 'utf8'), 'externally linked managed content')
+    assert.equal((await stat(storedPath)).nlink, 2)
+    const unchanged = new DatabaseSync(sqlitePath, { readOnly: true })
+    try {
+      assert.equal(scalar(unchanged, 'select count(*) as value from expenses_batches'), 1)
+      assert.equal(scalar(unchanged, 'select count(*) as value from expenses_batch_items'), 1)
+    } finally {
+      unchanged.close()
+    }
+    await assert.rejects(
+      stat(path.join(storageDir, '.trada-account-erasure-quarantine')),
+      /ENOENT/,
+    )
+  })
+})
+
+test('Expenses never follows a replaced upload ancestor during a destructive move', async () => {
+  await withTempSqlite('expenses-replaced-ancestor.sqlite', (db) => {
+    createExpensesCoreSchema(db)
+    db.prepare("insert into expenses_batches (id, owner_auth_user_id) values ('batch-target', ?)")
+      .run(targetAuthUserId)
+  }, async (sqlitePath) => {
+    const storageDir = path.join(path.dirname(sqlitePath), 'uploads')
+    const batchDir = path.join(storageDir, 'batch-target')
+    const displacedBatchDir = path.join(storageDir, 'batch-target-displaced')
+    const storedPath = path.join(batchDir, 'invoice.pdf')
+    const displacedStoredPath = path.join(displacedBatchDir, 'invoice.pdf')
+    await mkdir(batchDir, { recursive: true })
+    await writeFile(storedPath, 'captured managed content')
+    const source = new DatabaseSync(sqlitePath)
+    try {
+      source.prepare(
+        "insert into expenses_batch_items (id, batch_id, stored_path) values ('item-target', 'batch-target', ?)",
+      ).run(storedPath)
+    } finally {
+      source.close()
+    }
+    const metadataBackupPath = path.join(path.dirname(sqlitePath), 'replaced-ancestor-metadata.sqlite')
+    const fileBackupPath = path.join(path.dirname(sqlitePath), 'replaced-ancestor-files.sqlite')
+    backupSqliteDatabase(sqlitePath, metadataBackupPath)
+    backupExpensesBatchFiles({
+      sqlitePath,
+      storageDir,
+      authUserId: targetAuthUserId,
+      backupPath: fileBackupPath,
+    })
+
+    let replaced = false
+    let result = null
+    let failure = null
+    try {
+      result = purgeExpensesSqlite({
+        sqlitePath,
+        storageDir,
+        authUserId: targetAuthUserId,
+        apply: true,
+        metadataBackupPath,
+        fileBackupPath,
+        beforeStorageMutation: ({ phase }) => {
+          if (phase !== 'before-link' || replaced) return
+          replaced = true
+          renameSync(batchDir, displacedBatchDir)
+          mkdirSync(batchDir, { mode: 0o700 })
+          writeFileSync(storedPath, 'replacement namespace content')
+        },
+      })
+    } catch (error) {
+      failure = error
+    }
+
+    assert.equal(replaced, true)
+    assert.equal(await readFile(storedPath, 'utf8'), 'replacement namespace content')
+    const live = new DatabaseSync(sqlitePath, { readOnly: true })
+    try {
+      if (failure) {
+        assert.match(failure.message, /ancestor was replaced|captured directory inode|restoration failed/i)
+        assert.equal(await readFile(displacedStoredPath, 'utf8'), 'captured managed content')
+        assert.equal(scalar(live, 'select count(*) as value from expenses_batches'), 1)
+        assert.equal(scalar(live, 'select count(*) as value from expenses_batch_items'), 1)
+      } else {
+        assert.equal(result?.batches, 1)
+        await assert.rejects(stat(displacedStoredPath), /ENOENT/)
+        assert.equal(scalar(live, 'select count(*) as value from expenses_batches'), 0)
+        assert.equal(scalar(live, 'select count(*) as value from expenses_batch_items'), 0)
+      }
+    } finally {
+      live.close()
+    }
+  })
+})
+
+test('Expenses never publishes a journal through a replaced operation-directory ancestor', async () => {
+  await withTempSqlite('expenses-replaced-journal-ancestor.sqlite', (db) => {
+    createExpensesCoreSchema(db)
+    db.prepare("insert into expenses_batches (id, owner_auth_user_id) values ('batch-target', ?)")
+      .run(targetAuthUserId)
+  }, async (sqlitePath) => {
+    const storageDir = path.join(path.dirname(sqlitePath), 'uploads')
+    const storedPath = path.join(storageDir, 'batch-target', 'invoice.pdf')
+    await mkdir(path.dirname(storedPath), { recursive: true })
+    await writeFile(storedPath, 'journal ancestor managed content')
+    const source = new DatabaseSync(sqlitePath)
+    try {
+      source.prepare(
+        "insert into expenses_batch_items (id, batch_id, stored_path) values ('item-target', 'batch-target', ?)",
+      ).run(storedPath)
+    } finally {
+      source.close()
+    }
+    const metadataBackupPath = path.join(path.dirname(sqlitePath), 'journal-ancestor-metadata.sqlite')
+    const fileBackupPath = path.join(path.dirname(sqlitePath), 'journal-ancestor-files.sqlite')
+    backupSqliteDatabase(sqlitePath, metadataBackupPath)
+    backupExpensesBatchFiles({
+      sqlitePath,
+      storageDir,
+      authUserId: targetAuthUserId,
+      backupPath: fileBackupPath,
+    })
+
+    let replacementDirectory = ''
+    const sentinelName = 'replacement-sentinel.txt'
+    assert.throws(
+      () => purgeExpensesSqlite({
+        sqlitePath,
+        storageDir,
+        authUserId: targetAuthUserId,
+        apply: true,
+        metadataBackupPath,
+        fileBackupPath,
+        beforeStorageMutation: ({ directory, phase }) => {
+          if (phase !== 'before-journal-publish' || replacementDirectory) return
+          replacementDirectory = directory
+          renameSync(directory, `${directory}-displaced`)
+          mkdirSync(directory, { mode: 0o700 })
+          writeFileSync(path.join(directory, sentinelName), 'replacement operation directory')
+        },
+      }),
+      /ancestor was replaced|captured directory inode|no longer matches/i,
+    )
+
+    assert.ok(replacementDirectory)
+    assert.equal(
+      await readFile(path.join(replacementDirectory, sentinelName), 'utf8'),
+      'replacement operation directory',
+    )
+    assert.equal(
+      (await readdir(replacementDirectory)).includes('quarantine-journal.json'),
+      false,
+    )
+    assert.equal(await readFile(storedPath, 'utf8'), 'journal ancestor managed content')
+    const unchanged = new DatabaseSync(sqlitePath, { readOnly: true })
+    try {
+      assert.equal(scalar(unchanged, 'select count(*) as value from expenses_batches'), 1)
+      assert.equal(scalar(unchanged, 'select count(*) as value from expenses_batch_items'), 1)
+    } finally {
+      unchanged.close()
+    }
+  })
+})
+
+test('Expenses apply refuses a non-traversable production directory-fd namespace', {
+  skip: process.platform !== 'darwin',
+}, async () => {
+  await withTempSqlite('expenses-dirfd-namespace.sqlite', (db) => {
+    createExpensesCoreSchema(db)
+    db.prepare("insert into expenses_batches (id, owner_auth_user_id) values ('batch-target', ?)")
+      .run(targetAuthUserId)
+  }, async (sqlitePath) => {
+    const storageDir = path.join(path.dirname(sqlitePath), 'uploads')
+    const storedPath = path.join(storageDir, 'batch-target', 'invoice.pdf')
+    await mkdir(path.dirname(storedPath), { recursive: true })
+    await writeFile(storedPath, 'production dirfd requirement')
+    const source = new DatabaseSync(sqlitePath)
+    try {
+      source.prepare(
+        "insert into expenses_batch_items (id, batch_id, stored_path) values ('item-target', 'batch-target', ?)",
+      ).run(storedPath)
+    } finally {
+      source.close()
+    }
+    const metadataBackupPath = path.join(path.dirname(sqlitePath), 'dirfd-namespace-metadata.sqlite')
+    const fileBackupPath = path.join(path.dirname(sqlitePath), 'dirfd-namespace-files.sqlite')
+    backupSqliteDatabase(sqlitePath, metadataBackupPath)
+    backupExpensesBatchFiles({
+      sqlitePath,
+      storageDir,
+      authUserId: targetAuthUserId,
+      backupPath: fileBackupPath,
+    })
+
+    assert.throws(
+      () => purgeExpensesSqliteWithDirfd({
+        sqlitePath,
+        storageDir,
+        authUserId: targetAuthUserId,
+        apply: true,
+        metadataBackupPath,
+        fileBackupPath,
+      }),
+      /requires traversable \/proc\/self\/fd or \/dev\/fd directory handles/i,
+    )
+    assert.equal(await readFile(storedPath, 'utf8'), 'production dirfd requirement')
+    const unchanged = new DatabaseSync(sqlitePath, { readOnly: true })
+    try {
+      assert.equal(scalar(unchanged, 'select count(*) as value from expenses_batches'), 1)
+      assert.equal(scalar(unchanged, 'select count(*) as value from expenses_batch_items'), 1)
+    } finally {
+      unchanged.close()
+    }
+  })
+})
+
+test('Expenses quarantine refuses a symlink root before moving files or deleting metadata', async () => {
+  await withTempSqlite('expenses.sqlite', (db) => {
+    createExpensesCoreSchema(db)
+    db.prepare("insert into expenses_batches (id, owner_auth_user_id) values ('batch-target', ?)").run(targetAuthUserId)
+  }, async (sqlitePath) => {
+    const storageDir = path.join(path.dirname(sqlitePath), 'uploads')
+    const storedPath = path.join(storageDir, 'batch-target', 'invoice.pdf')
+    const outsideDir = path.join(path.dirname(sqlitePath), 'outside-quarantine')
+    await mkdir(path.dirname(storedPath), { recursive: true })
+    await mkdir(outsideDir, { mode: 0o700 })
+    await writeFile(storedPath, 'expenses no symlink')
+    await symlink(outsideDir, path.join(storageDir, '.trada-account-erasure-quarantine'))
+    const source = new DatabaseSync(sqlitePath)
+    try {
+      source.prepare(
+        "insert into expenses_batch_items (id, batch_id, stored_path) values ('item-target', 'batch-target', ?)",
+      ).run(storedPath)
+    } finally {
+      source.close()
+    }
+
+    const metadataBackupPath = path.join(path.dirname(sqlitePath), 'expenses-symlink-metadata.sqlite')
+    const fileBackupPath = path.join(path.dirname(sqlitePath), 'expenses-symlink-files.sqlite')
+    backupSqliteDatabase(sqlitePath, metadataBackupPath)
+    backupExpensesBatchFiles({
+      sqlitePath,
+      storageDir,
+      authUserId: targetAuthUserId,
+      backupPath: fileBackupPath,
+    })
+
+    assert.throws(
+      () => purgeExpensesSqlite({
+        sqlitePath,
+        storageDir,
+        authUserId: targetAuthUserId,
+        apply: true,
+        metadataBackupPath,
+        fileBackupPath,
+      }),
+      /quarantine root.*symbolic link|symbolic link.*quarantine root/i,
+    )
+    assert.equal(await readFile(storedPath, 'utf8'), 'expenses no symlink')
+    assert.deepEqual(await readdir(outsideDir), [])
+    const unchanged = new DatabaseSync(sqlitePath, { readOnly: true })
+    try {
+      assert.equal(scalar(unchanged, 'select count(*) as value from expenses_batches'), 1)
+      assert.equal(scalar(unchanged, 'select count(*) as value from expenses_batch_items'), 1)
+    } finally {
+      unchanged.close()
+    }
+  })
+})
+
+test('Expenses reports and retains recoverable quarantine content when the second post-commit unlink fails', async () => {
+  await withTempSqlite('expenses.sqlite', (db) => {
+    createExpensesCoreSchema(db)
+    db.prepare("insert into expenses_batches (id, owner_auth_user_id) values ('batch-target', ?)").run(targetAuthUserId)
+  }, async (sqlitePath) => {
+    const storageDir = path.join(path.dirname(sqlitePath), 'uploads')
+    const batchDir = path.join(storageDir, 'batch-target')
+    const storedPaths = [path.join(batchDir, 'first.pdf'), path.join(batchDir, 'second.pdf')]
+    await mkdir(batchDir, { recursive: true })
+    await Promise.all(storedPaths.map((storedPath, index) => writeFile(storedPath, `expenses cleanup ${index + 1}`)))
+
+    const source = new DatabaseSync(sqlitePath)
+    try {
+      const insertItem = source.prepare(
+        "insert into expenses_batch_items (id, batch_id, stored_path) values (?, 'batch-target', ?)",
+      )
+      insertItem.run('item-first', storedPaths[0])
+      insertItem.run('item-second', storedPaths[1])
+    } finally {
+      source.close()
+    }
+
+    const metadataBackupPath = path.join(path.dirname(sqlitePath), 'expenses-cleanup-metadata.sqlite')
+    const fileBackupPath = path.join(path.dirname(sqlitePath), 'expenses-cleanup-files.sqlite')
+    backupSqliteDatabase(sqlitePath, metadataBackupPath)
+    backupExpensesBatchFiles({
+      sqlitePath,
+      storageDir,
+      authUserId: targetAuthUserId,
+      backupPath: fileBackupPath,
+    })
+
+    let cleanupCount = 0
+    const result = purgeExpensesSqlite({
+      sqlitePath,
+      storageDir,
+      authUserId: targetAuthUserId,
+      apply: true,
+      metadataBackupPath,
+      fileBackupPath,
+      beforeStorageMutation: ({ filePath, phase, sourcePath }) => {
+        if (phase !== 'before-unlink' || sourcePath || !filePath) return
+        cleanupCount += 1
+        if (cleanupCount === 2) {
+          throw Object.assign(new Error('simulated Expenses quarantine cleanup failure'), { code: 'EIO' })
+        }
+      },
+    })
+
+    assert.equal(result.warnings.length, 1)
+    assert.match(result.warnings[0], /committed.*retained recoverable quarantine file/i)
+    await Promise.all(storedPaths.map((storedPath) => assert.rejects(stat(storedPath), /ENOENT/)))
+    const committed = new DatabaseSync(sqlitePath, { readOnly: true })
+    try {
+      assert.equal(scalar(committed, 'select count(*) as value from expenses_batches'), 0)
+      assert.equal(scalar(committed, 'select count(*) as value from expenses_batch_items'), 0)
+    } finally {
+      committed.close()
+    }
+
+    const quarantineFiles = await regularFilesBelow(
+      path.join(storageDir, '.trada-account-erasure-quarantine'),
+    )
+    const retainedUploads = quarantineFiles.filter((filePath) => (
+      path.basename(filePath) !== 'quarantine-journal.json' &&
+      !path.basename(filePath).startsWith('.trada-erased-entry-')
+    ))
+    assert.equal(retainedUploads.length, 1)
+    assert.match(await readFile(retainedUploads[0], 'utf8'), /^expenses cleanup [12]$/)
+    assert.equal((await stat(fileBackupPath)).size > 0, true)
+
+    const recovered = purgeExpensesSqlite({
+      sqlitePath,
+      storageDir,
+      authUserId: targetAuthUserId,
+      apply: true,
+      metadataBackupPath,
+      fileBackupPath,
+    })
+    assert.equal(recovered.batches, 1)
+    assert.deepEqual(recovered.warnings, [])
+    assert.deepEqual(
+      await regularFilesBelow(path.join(storageDir, '.trada-account-erasure-quarantine')),
+      [],
+    )
+  })
+})
+
+test('Expenses persistent quarantine journal recovers after forced exits at every destructive phase', async () => {
+  const crashPhases = [
+    'before-journal-publish',
+    'journal-prepared',
+    'file-linked',
+    'files-quarantined',
+    'db-committed',
+    'quarantine-file-cleaned',
+    'after-journal-slot-write',
+    'after-terminal-capture',
+    'after-control-capture',
+    'before-terminal-operation-capture',
+    'after-terminal-operation-capture',
+  ]
+  const selectedCrashPhase = process.env.TRADA_EXPENSES_CRASH_PHASE
+  if (selectedCrashPhase && !crashPhases.includes(selectedCrashPhase)) {
+    throw new Error(`Unknown TRADA_EXPENSES_CRASH_PHASE: ${selectedCrashPhase}`)
+  }
+
+  for (const crashPhase of selectedCrashPhase ? [selectedCrashPhase] : crashPhases) {
+    const tmpdir = await mkdtemp(path.join(os.tmpdir(), `trada-expenses-crash-${crashPhase}-`))
+    const sqlitePath = path.join(tmpdir, 'expenses.sqlite')
+    const storageDir = path.join(tmpdir, 'uploads')
+    const batchDir = path.join(storageDir, 'batch-target')
+    const storedPaths = [path.join(batchDir, 'first.pdf'), path.join(batchDir, 'second.pdf')]
+    const metadataBackupPath = path.join(tmpdir, 'expenses-metadata.sqlite')
+    const fileBackupPath = path.join(tmpdir, 'expenses-files.sqlite')
+
+    try {
+      await mkdir(batchDir, { recursive: true })
+      await Promise.all(storedPaths.map((storedPath, index) => writeFile(storedPath, `crash file ${index + 1}`)))
+      const db = new DatabaseSync(sqlitePath)
+      try {
+        createExpensesCoreSchema(db)
+        db.prepare("insert into expenses_batches (id, owner_auth_user_id) values ('batch-target', ?)").run(targetAuthUserId)
+        db.prepare("insert into expenses_batches (id, owner_auth_user_id) values ('batch-keep', 'auth-user-keep')").run()
+        const insertItem = db.prepare(
+          "insert into expenses_batch_items (id, batch_id, stored_path) values (?, 'batch-target', ?)",
+        )
+        insertItem.run('item-first', storedPaths[0])
+        insertItem.run('item-second', storedPaths[1])
+        db.prepare(
+          "insert into expenses_exceptions (id, batch_id, resolved_by) values ('exception-target', 'batch-target', ?)",
+        ).run(targetAuthUserId)
+        db.prepare(
+          "insert into expenses_exceptions (id, batch_id, resolved_by) values ('exception-keep', 'batch-keep', ?)",
+        ).run(targetAuthUserId)
+      } finally {
+        db.close()
+      }
+      backupSqliteDatabase(sqlitePath, metadataBackupPath)
+      backupExpensesBatchFiles({
+        sqlitePath,
+        storageDir,
+        authUserId: targetAuthUserId,
+        backupPath: fileBackupPath,
+      })
+
+      const crashed = runExpensesPurgeCrashChild({
+        authUserId: targetAuthUserId,
+        crashPhase,
+        fileBackupPath,
+        metadataBackupPath,
+        sqlitePath,
+        storageDir,
+      })
+      assert.equal(crashed.error, undefined, `${crashPhase} child must reach the requested crash hook`)
+      assert.equal(crashed.signal, 'SIGKILL', `${crashPhase} must terminate the child at the requested phase`)
+
+      const recovered = purgeExpensesSqlite({
+        sqlitePath,
+        storageDir,
+        authUserId: targetAuthUserId,
+        apply: true,
+        metadataBackupPath,
+        fileBackupPath,
+      })
+      assert.deepEqual(recovered.warnings, [], `${crashPhase} recovery must complete without data-loss warnings`)
+      await Promise.all(storedPaths.map((storedPath) => assert.rejects(stat(storedPath), /ENOENT/)))
+      const live = new DatabaseSync(sqlitePath, { readOnly: true })
+      try {
+        assert.equal(scalar(live, 'select count(*) as value from expenses_batches where owner_auth_user_id = ?', [targetAuthUserId]), 0)
+        assert.equal(scalar(live, "select count(*) as value from expenses_batch_items where batch_id = 'batch-target'"), 0)
+        assert.equal(scalar(live, "select count(*) as value from expenses_exceptions where id = 'exception-target'"), 0)
+        assert.equal(
+          scalar(live, "select count(*) as value from expenses_exceptions where id = 'exception-keep' and resolved_by = ?", [pseudonymizedAuthUserId(targetAuthUserId)]),
+          1,
+        )
+      } finally {
+        live.close()
+      }
+      assert.deepEqual(
+        await regularFilesBelow(path.join(storageDir, '.trada-account-erasure-quarantine')),
+        [],
+      )
+    } finally {
+      await rm(tmpdir, { recursive: true, force: true })
+    }
+  }
+})
+
+test('Expenses preserves an unauthenticated journal temp and requires offline recovery', async () => {
+  const tmpdir = await mkdtemp(path.join(os.tmpdir(), 'trada-expenses-pending-dry-run-'))
+  const sqlitePath = path.join(tmpdir, 'expenses.sqlite')
+  const storageDir = path.join(tmpdir, 'uploads')
+  const storedPath = path.join(storageDir, 'batch-target', 'invoice.pdf')
+  const metadataBackupPath = path.join(tmpdir, 'expenses-metadata.sqlite')
+  const fileBackupPath = path.join(tmpdir, 'expenses-files.sqlite')
+
+  try {
+    await mkdir(path.dirname(storedPath), { recursive: true })
+    await writeFile(storedPath, 'pending dry-run content')
+    const db = new DatabaseSync(sqlitePath)
+    try {
+      createExpensesCoreSchema(db)
+      db.prepare("insert into expenses_batches (id, owner_auth_user_id) values ('batch-target', ?)").run(targetAuthUserId)
+      db.prepare(
+        "insert into expenses_batch_items (id, batch_id, stored_path) values ('item-target', 'batch-target', ?)",
+      ).run(storedPath)
+    } finally {
+      db.close()
+    }
+    backupSqliteDatabase(sqlitePath, metadataBackupPath)
+    backupExpensesBatchFiles({
+      sqlitePath,
+      storageDir,
+      authUserId: targetAuthUserId,
+      backupPath: fileBackupPath,
+    })
+
+    const crashed = runExpensesPurgeCrashChild({
+      authUserId: targetAuthUserId,
+      crashPhase: 'journal-prepared',
+      fileBackupPath,
+      metadataBackupPath,
+      sqlitePath,
+      storageDir,
+    })
+    assert.equal(crashed.signal, 'SIGKILL')
+    const quarantineRoot = path.join(storageDir, '.trada-account-erasure-quarantine')
+    const journalPath = (await regularFilesBelow(quarantineRoot)).find(
+      (filePath) => path.basename(filePath) === 'quarantine-journal.json',
+    )
+    assert.ok(journalPath)
+    const interruptedPublishTemp = path.join(
+      path.dirname(journalPath),
+      '.quarantine-journal.json.simulated.tmp',
+    )
+    const journal = readExpensesQuarantineJournal(journalPath)
+    await link(journalPath, interruptedPublishTemp)
+    const journalBefore = await readFile(journalPath, 'utf8')
+    assert.equal((await stat(journalPath)).mode & 0o777, 0o600)
+    assert.equal(journal.phase, 'prepared')
+    assert.equal(path.isAbsolute(journal.entries[0].originalRelativePath), false)
+    assert.equal(path.isAbsolute(journal.entries[0].quarantineRelativePath), false)
+    assert.match(journal.entries[0].sha256, /^[a-f0-9]{64}$/)
+    assert.deepEqual(journal.entries[0].rowIds, ['item-target'])
+    assert.deepEqual(journal.rowRefs.batches, ['batch-target'])
+    assert.deepEqual(journal.rowRefs.batchItems, ['item-target'])
+
+    assert.throws(
+      () => purgeExpensesSqlite({
+        sqlitePath,
+        storageDir,
+        authUserId: targetAuthUserId,
+        apply: false,
+      }),
+      /unauthenticated control temporary file.*recovery required/i,
+    )
+    assert.equal(await readFile(journalPath, 'utf8'), journalBefore)
+    assert.equal((await stat(journalPath)).nlink, 2)
+    assert.equal((await stat(interruptedPublishTemp)).nlink, 2)
+    assert.equal(await readFile(storedPath, 'utf8'), 'pending dry-run content')
+
+    assert.throws(
+      () => purgeExpensesSqlite({
+        sqlitePath,
+        storageDir,
+        authUserId: targetAuthUserId,
+        apply: true,
+        metadataBackupPath,
+        fileBackupPath,
+      }),
+      /unauthenticated control temporary file.*recovery required/i,
+    )
+    assert.equal(await readFile(interruptedPublishTemp, 'utf8'), journalBefore.toString('utf8'))
+    const unchanged = new DatabaseSync(sqlitePath, { readOnly: true })
+    try {
+      assert.equal(scalar(unchanged, 'select count(*) as value from expenses_batches'), 1)
+    } finally {
+      unchanged.close()
+    }
+
+    unlinkSync(interruptedPublishTemp)
+    const recovered = purgeExpensesSqlite({
+      sqlitePath,
+      storageDir,
+      authUserId: targetAuthUserId,
+      apply: true,
+      metadataBackupPath,
+      fileBackupPath,
+    })
+    assert.deepEqual(recovered.warnings, [])
+    await assert.rejects(stat(storedPath), /ENOENT/)
+  } finally {
+    await rm(tmpdir, { recursive: true, force: true })
+  }
+})
+
+test('Expenses preserves an orphan FOREIGN journal temp byte-for-byte', async () => {
+  await withTempSqlite('expenses-orphan-control.sqlite', (db) => {
+    createExpensesCoreSchema(db)
+    db.prepare("insert into expenses_batches(id, owner_auth_user_id) values ('batch-target', ?)")
+      .run(targetAuthUserId)
+  }, async (sqlitePath) => {
+    const storageDir = path.join(path.dirname(sqlitePath), 'uploads')
+    const operationDir = path.join(
+      storageDir,
+      '.trada-account-erasure-quarantine',
+      'orphan-operation',
+    )
+    const foreignTempPath = path.join(
+      operationDir,
+      '.quarantine-journal.json.attacker.tmp',
+    )
+    const foreignContents = 'FOREIGN orphan control bytes must survive\n'
+    await mkdir(operationDir, { recursive: true, mode: 0o700 })
+    await chmod(path.join(storageDir, '.trada-account-erasure-quarantine'), 0o700)
+    await chmod(operationDir, 0o700)
+    await writeFile(foreignTempPath, foreignContents, { mode: 0o600 })
+
+    assert.throws(
+      () => purgeExpensesSqlite({
+        sqlitePath,
+        storageDir,
+        authUserId: targetAuthUserId,
+        apply: true,
+      }),
+      /unauthenticated control temporary file.*recovery required/i,
+    )
+    assert.equal(await readFile(foreignTempPath, 'utf8'), foreignContents)
+    const unchanged = new DatabaseSync(sqlitePath, { readOnly: true })
+    try {
+      assert.equal(scalar(unchanged, 'select count(*) as value from expenses_batches'), 1)
+    } finally {
+      unchanged.close()
+    }
+  })
+})
+
+test('Expenses rejects an undeclared terminal hard link without truncating the managed upload', async () => {
+  await withTempSqlite('expenses-foreign-terminal-hardlink.sqlite', (db) => {
+    createExpensesCoreSchema(db)
+    db.prepare("insert into expenses_batches(id, owner_auth_user_id) values ('batch-target', ?)")
+      .run(targetAuthUserId)
+  }, async (sqlitePath) => {
+    const storageDir = path.join(path.dirname(sqlitePath), 'uploads')
+    const storedPath = path.join(storageDir, 'batch-target', 'invoice.pdf')
+    const contents = 'managed upload must never be adopted as terminal data'
+    await mkdir(path.dirname(storedPath), { recursive: true })
+    await writeFile(storedPath, contents)
+    const db = new DatabaseSync(sqlitePath)
+    try {
+      db.prepare(
+        "insert into expenses_batch_items(id, batch_id, stored_path) values ('item-target', 'batch-target', ?)",
+      ).run(storedPath)
+    } finally {
+      db.close()
+    }
+    const metadataBackupPath = path.join(path.dirname(sqlitePath), 'metadata.sqlite')
+    const fileBackupPath = path.join(path.dirname(sqlitePath), 'files.sqlite')
+    backupSqliteDatabase(sqlitePath, metadataBackupPath)
+    backupExpensesBatchFiles({
+      sqlitePath,
+      storageDir,
+      authUserId: targetAuthUserId,
+      backupPath: fileBackupPath,
+    })
+    const crashed = runExpensesPurgeCrashChild({
+      authUserId: targetAuthUserId,
+      crashPhase: 'journal-prepared',
+      fileBackupPath,
+      metadataBackupPath,
+      sqlitePath,
+      storageDir,
+    })
+    assert.equal(crashed.signal, 'SIGKILL')
+    const quarantineRoot = path.join(storageDir, '.trada-account-erasure-quarantine')
+    const journalPath = (await regularFilesBelow(quarantineRoot)).find(
+      (filePath) => path.basename(filePath) === 'quarantine-journal.json',
+    )
+    const injectedTerminalPath = path.join(
+      path.dirname(journalPath),
+      '.trada-erased-entry-attacker',
+    )
+    await link(storedPath, injectedTerminalPath)
+
+    assert.throws(
+      () => purgeExpensesSqlite({
+        sqlitePath,
+        storageDir,
+        authUserId: targetAuthUserId,
+        apply: true,
+        metadataBackupPath,
+        fileBackupPath,
+      }),
+      /unauthenticated terminal entry.*recovery required/i,
+    )
+    assert.equal(await readFile(storedPath, 'utf8'), contents)
+    assert.equal(await readFile(injectedTerminalPath, 'utf8'), contents)
+    assert.equal((await stat(storedPath)).nlink, 2)
+    const unchanged = new DatabaseSync(sqlitePath, { readOnly: true })
+    try {
+      assert.equal(scalar(unchanged, 'select count(*) as value from expenses_batches'), 1)
+    } finally {
+      unchanged.close()
+    }
+  })
+})
+
+test('Expenses pending recovery fails closed when SQLite target rows are mixed', async () => {
+  const tmpdir = await mkdtemp(path.join(os.tmpdir(), 'trada-expenses-mixed-recovery-'))
+  const sqlitePath = path.join(tmpdir, 'expenses.sqlite')
+  const storageDir = path.join(tmpdir, 'uploads')
+  const storedPaths = [
+    path.join(storageDir, 'batch-target', 'first.pdf'),
+    path.join(storageDir, 'batch-target', 'second.pdf'),
+  ]
+  const metadataBackupPath = path.join(tmpdir, 'expenses-metadata.sqlite')
+  const fileBackupPath = path.join(tmpdir, 'expenses-files.sqlite')
+
+  try {
+    await mkdir(path.dirname(storedPaths[0]), { recursive: true })
+    await Promise.all(storedPaths.map((storedPath, index) => writeFile(storedPath, `mixed ${index + 1}`)))
+    const db = new DatabaseSync(sqlitePath)
+    try {
+      createExpensesCoreSchema(db)
+      db.prepare("insert into expenses_batches (id, owner_auth_user_id) values ('batch-target', ?)").run(targetAuthUserId)
+      const insertItem = db.prepare(
+        "insert into expenses_batch_items (id, batch_id, stored_path) values (?, 'batch-target', ?)",
+      )
+      insertItem.run('item-first', storedPaths[0])
+      insertItem.run('item-second', storedPaths[1])
+    } finally {
+      db.close()
+    }
+    backupSqliteDatabase(sqlitePath, metadataBackupPath)
+    backupExpensesBatchFiles({
+      sqlitePath,
+      storageDir,
+      authUserId: targetAuthUserId,
+      backupPath: fileBackupPath,
+    })
+    const crashed = runExpensesPurgeCrashChild({
+      authUserId: targetAuthUserId,
+      crashPhase: 'files-quarantined',
+      fileBackupPath,
+      metadataBackupPath,
+      sqlitePath,
+      storageDir,
+    })
+    assert.equal(crashed.signal, 'SIGKILL')
+    const changed = new DatabaseSync(sqlitePath)
+    try {
+      changed.prepare("delete from expenses_batch_items where id = 'item-second'").run()
+    } finally {
+      changed.close()
+    }
+
+    assert.throws(
+      () => purgeExpensesSqlite({
+        sqlitePath,
+        storageDir,
+        authUserId: targetAuthUserId,
+        apply: true,
+        metadataBackupPath,
+        fileBackupPath,
+      }),
+      /mixed or identity-mismatched SQLite target row state/i,
+    )
+    await Promise.all(storedPaths.map((storedPath) => assert.rejects(stat(storedPath), /ENOENT/)))
+    const quarantineFiles = await regularFilesBelow(
+      path.join(storageDir, '.trada-account-erasure-quarantine'),
+    )
+    assert.equal(
+      quarantineFiles.filter((filePath) => /^\d{4}-/.test(path.basename(filePath))).length,
+      2,
+    )
+  } finally {
+    await rm(tmpdir, { recursive: true, force: true })
+  }
+})
+
+test('Expenses recovery restores files after an atomic source-move failure and keeps metadata retryable', async () => {
+  await withTempSqlite('expenses.sqlite', (db) => {
+    createExpensesCoreSchema(db)
+    db.prepare("insert into expenses_batches (id, owner_auth_user_id) values ('batch-target', ?)").run(targetAuthUserId)
+  }, async (sqlitePath) => {
+    const storageDir = path.join(path.dirname(sqlitePath), 'uploads')
+    const storedPath = path.join(storageDir, 'batch-target', 'invoice.pdf')
+    await mkdir(path.dirname(storedPath), { recursive: true })
+    await writeFile(storedPath, 'unlink failure content')
+    const db = new DatabaseSync(sqlitePath)
+    try {
+      db.prepare(
+        "insert into expenses_batch_items (id, batch_id, stored_path) values ('item-target', 'batch-target', ?)",
+      ).run(storedPath)
+    } finally {
+      db.close()
+    }
+    const metadataBackupPath = path.join(path.dirname(sqlitePath), 'expenses-unlink-metadata.sqlite')
+    const fileBackupPath = path.join(path.dirname(sqlitePath), 'expenses-unlink-files.sqlite')
+    backupSqliteDatabase(sqlitePath, metadataBackupPath)
+    backupExpensesBatchFiles({
+      sqlitePath,
+      storageDir,
+      authUserId: targetAuthUserId,
+      backupPath: fileBackupPath,
+    })
+
+    assert.throws(
+      () => purgeExpensesSqlite({
+        sqlitePath,
+        storageDir,
+        authUserId: targetAuthUserId,
+        apply: true,
+        metadataBackupPath,
+        fileBackupPath,
+        beforeStorageMutation: ({ phase, sourcePath }) => {
+          if (phase !== 'before-unlink' || sourcePath !== storedPath) return
+          throw Object.assign(new Error('simulated source unlink failure'), { code: 'EIO' })
+        },
+      }),
+      /simulated source unlink failure/,
+    )
+    assert.equal(await readFile(storedPath, 'utf8'), 'unlink failure content')
+    assert.deepEqual(
+      await regularFilesBelow(path.join(storageDir, '.trada-account-erasure-quarantine')),
+      [],
+    )
+    const unchanged = new DatabaseSync(sqlitePath, { readOnly: true })
+    try {
+      assert.equal(scalar(unchanged, 'select count(*) as value from expenses_batches'), 1)
+      assert.equal(scalar(unchanged, 'select count(*) as value from expenses_batch_items'), 1)
+    } finally {
+      unchanged.close()
+    }
+    const retry = purgeExpensesSqlite({
+      sqlitePath,
+      storageDir,
+      authUserId: targetAuthUserId,
+      apply: true,
+      metadataBackupPath,
+      fileBackupPath,
+    })
+    assert.deepEqual(retry.warnings, [])
+    await assert.rejects(stat(storedPath), /ENOENT/)
+  })
+})
+
+test('Expenses no-replace quarantine move never overwrites a concurrent destination entry', async () => {
+  await withTempSqlite('expenses.sqlite', (db) => {
+    createExpensesCoreSchema(db)
+    db.prepare("insert into expenses_batches (id, owner_auth_user_id) values ('batch-target', ?)").run(targetAuthUserId)
+  }, async (sqlitePath) => {
+    const storageDir = path.join(path.dirname(sqlitePath), 'uploads')
+    const storedPath = path.join(storageDir, 'batch-target', 'invoice.pdf')
+    await mkdir(path.dirname(storedPath), { recursive: true })
+    await writeFile(storedPath, 'original expenses content')
+    const db = new DatabaseSync(sqlitePath)
+    try {
+      db.prepare(
+        "insert into expenses_batch_items (id, batch_id, stored_path) values ('item-target', 'batch-target', ?)",
+      ).run(storedPath)
+    } finally {
+      db.close()
+    }
+    const metadataBackupPath = path.join(path.dirname(sqlitePath), 'expenses-race-metadata.sqlite')
+    const fileBackupPath = path.join(path.dirname(sqlitePath), 'expenses-race-files.sqlite')
+    backupSqliteDatabase(sqlitePath, metadataBackupPath)
+    backupExpensesBatchFiles({
+      sqlitePath,
+      storageDir,
+      authUserId: targetAuthUserId,
+      backupPath: fileBackupPath,
+    })
+
+    let concurrentPath = ''
+    assert.throws(
+      () => purgeExpensesSqlite({
+        sqlitePath,
+        storageDir,
+        authUserId: targetAuthUserId,
+        apply: true,
+        metadataBackupPath,
+        fileBackupPath,
+        beforeStorageMutation: ({ destinationPath, phase, sourcePath }) => {
+          if (phase !== 'before-unlink' || sourcePath !== storedPath || concurrentPath) return
+          concurrentPath = destinationPath
+          writeFileSync(destinationPath, 'concurrent replacement')
+        },
+      }),
+      /EEXIST|already exists|no-replace/i,
+    )
+    assert.equal(await readFile(storedPath, 'utf8'), 'original expenses content')
+    assert.equal(await readFile(concurrentPath, 'utf8'), 'concurrent replacement')
+    const unchanged = new DatabaseSync(sqlitePath, { readOnly: true })
+    try {
+      assert.equal(scalar(unchanged, 'select count(*) as value from expenses_batches'), 1)
+      assert.equal(scalar(unchanged, 'select count(*) as value from expenses_batch_items'), 1)
+    } finally {
+      unchanged.close()
+    }
+  })
+})
+
+test('Expenses source capture never deletes a concurrent FOREIGN basename replacement', async () => {
+  await withTempSqlite('expenses-source-final-entry-race.sqlite', (db) => {
+    createExpensesCoreSchema(db)
+    db.prepare("insert into expenses_batches (id, owner_auth_user_id) values ('batch-target', ?)")
+      .run(targetAuthUserId)
+  }, async (sqlitePath) => {
+    const storageDir = path.join(path.dirname(sqlitePath), 'uploads')
+    const storedPath = path.join(storageDir, 'batch-target', 'invoice.pdf')
+    const preservedForeignPath = path.join(storageDir, 'foreign-preserved.txt')
+    const displacedExpectedPath = path.join(storageDir, 'expected-source-displaced.pdf')
+    const foreignContents = 'FOREIGN source replacement must survive byte-for-byte'
+    await mkdir(path.dirname(storedPath), { recursive: true })
+    await writeFile(storedPath, 'expected managed source')
+    const db = new DatabaseSync(sqlitePath)
+    try {
+      db.prepare(
+        "insert into expenses_batch_items (id, batch_id, stored_path) values ('item-target', 'batch-target', ?)",
+      ).run(storedPath)
+    } finally {
+      db.close()
+    }
+    const metadataBackupPath = path.join(path.dirname(sqlitePath), 'source-race-metadata.sqlite')
+    const fileBackupPath = path.join(path.dirname(sqlitePath), 'source-race-files.sqlite')
+    backupSqliteDatabase(sqlitePath, metadataBackupPath)
+    backupExpensesBatchFiles({
+      sqlitePath,
+      storageDir,
+      authUserId: targetAuthUserId,
+      backupPath: fileBackupPath,
+    })
+
+    let raced = false
+    let failure = null
+    try {
+      purgeExpensesSqlite({
+        sqlitePath,
+        storageDir,
+        authUserId: targetAuthUserId,
+        apply: true,
+        metadataBackupPath,
+        fileBackupPath,
+        beforeStorageMutation: ({ phase, sourcePath }) => {
+          if (phase !== 'before-unlink' || sourcePath !== storedPath || raced) return
+          raced = true
+          renameSync(sourcePath, displacedExpectedPath)
+          writeFileSync(sourcePath, foreignContents)
+        },
+      })
+    } catch (error) {
+      failure = error
+    }
+
+    assert.equal(raced, true)
+    assert.ok(failure, 'a captured FOREIGN replacement must fail closed before metadata commit')
+    assert.equal(await readFile(storedPath, 'utf8'), foreignContents)
+    const unchanged = new DatabaseSync(sqlitePath, { readOnly: true })
+    try {
+      assert.equal(scalar(unchanged, 'select count(*) as value from expenses_batches'), 1)
+      assert.equal(scalar(unchanged, 'select count(*) as value from expenses_batch_items'), 1)
+    } finally {
+      unchanged.close()
+    }
+
+    await rename(storedPath, preservedForeignPath)
+    await rename(displacedExpectedPath, storedPath)
+    const recovered = purgeExpensesSqlite({
+      sqlitePath,
+      storageDir,
+      authUserId: targetAuthUserId,
+      apply: true,
+      metadataBackupPath,
+      fileBackupPath,
+    })
+    assert.deepEqual(recovered.warnings, [])
+    assert.equal(await readFile(preservedForeignPath, 'utf8'), foreignContents)
+  })
+})
+
+test('Expenses committed cleanup never deletes a concurrent FOREIGN basename replacement', async () => {
+  await withTempSqlite('expenses-cleanup-final-entry-race.sqlite', (db) => {
+    createExpensesCoreSchema(db)
+    db.prepare("insert into expenses_batches (id, owner_auth_user_id) values ('batch-target', ?)")
+      .run(targetAuthUserId)
+  }, async (sqlitePath) => {
+    const storageDir = path.join(path.dirname(sqlitePath), 'uploads')
+    const storedPath = path.join(storageDir, 'batch-target', 'invoice.pdf')
+    const preservedForeignPath = path.join(storageDir, 'cleanup-foreign-preserved.txt')
+    const foreignContents = 'FOREIGN cleanup replacement must survive byte-for-byte'
+    await mkdir(path.dirname(storedPath), { recursive: true })
+    await writeFile(storedPath, 'expected committed cleanup content')
+    const db = new DatabaseSync(sqlitePath)
+    try {
+      db.prepare(
+        "insert into expenses_batch_items (id, batch_id, stored_path) values ('item-target', 'batch-target', ?)",
+      ).run(storedPath)
+    } finally {
+      db.close()
+    }
+    const metadataBackupPath = path.join(path.dirname(sqlitePath), 'cleanup-race-metadata.sqlite')
+    const fileBackupPath = path.join(path.dirname(sqlitePath), 'cleanup-race-files.sqlite')
+    backupSqliteDatabase(sqlitePath, metadataBackupPath)
+    backupExpensesBatchFiles({
+      sqlitePath,
+      storageDir,
+      authUserId: targetAuthUserId,
+      backupPath: fileBackupPath,
+    })
+
+    let cleanupPath = ''
+    let displacedExpectedPath = ''
+    const result = purgeExpensesSqlite({
+      sqlitePath,
+      storageDir,
+      authUserId: targetAuthUserId,
+      apply: true,
+      metadataBackupPath,
+      fileBackupPath,
+      beforeStorageMutation: ({ filePath, phase, sourcePath }) => {
+        if (phase !== 'before-unlink' || sourcePath || !filePath || cleanupPath) return
+        cleanupPath = filePath
+        displacedExpectedPath = `${filePath}.expected-displaced`
+        renameSync(filePath, displacedExpectedPath)
+        writeFileSync(filePath, foreignContents)
+      },
+    })
+
+    assert.ok(cleanupPath)
+    assert.equal(result.warnings.length, 1)
+    assert.equal(await readFile(cleanupPath, 'utf8'), foreignContents)
+    const committed = new DatabaseSync(sqlitePath, { readOnly: true })
+    try {
+      assert.equal(scalar(committed, 'select count(*) as value from expenses_batches'), 0)
+      assert.equal(scalar(committed, 'select count(*) as value from expenses_batch_items'), 0)
+    } finally {
+      committed.close()
+    }
+
+    await rename(cleanupPath, preservedForeignPath)
+    await rename(displacedExpectedPath, cleanupPath)
+    const recovered = purgeExpensesSqlite({
+      sqlitePath,
+      storageDir,
+      authUserId: targetAuthUserId,
+      apply: true,
+      metadataBackupPath,
+      fileBackupPath,
+    })
+    assert.deepEqual(recovered.warnings, [])
+    assert.equal(await readFile(preservedForeignPath, 'utf8'), foreignContents)
+  })
+})
+
+test('Expenses restore duplicate capture preserves FOREIGN and remains journal-recoverable', async () => {
+  const tmpdir = await mkdtemp(path.join(os.tmpdir(), 'trada-expenses-restore-duplicate-race-'))
+  const sqlitePath = path.join(tmpdir, 'expenses.sqlite')
+  const storageDir = path.join(tmpdir, 'uploads')
+  const storedPath = path.join(storageDir, 'batch-target', 'invoice.pdf')
+  const metadataBackupPath = path.join(tmpdir, 'expenses-metadata.sqlite')
+  const fileBackupPath = path.join(tmpdir, 'expenses-files.sqlite')
+  const preservedForeignPath = path.join(storageDir, 'restore-foreign-preserved.txt')
+  const foreignContents = 'FOREIGN restore duplicate must survive byte-for-byte'
+
+  try {
+    await mkdir(path.dirname(storedPath), { recursive: true })
+    await writeFile(storedPath, 'expected restore duplicate content')
+    const db = new DatabaseSync(sqlitePath)
+    try {
+      createExpensesCoreSchema(db)
+      db.prepare("insert into expenses_batches (id, owner_auth_user_id) values ('batch-target', ?)")
+        .run(targetAuthUserId)
+      db.prepare(
+        "insert into expenses_batch_items (id, batch_id, stored_path) values ('item-target', 'batch-target', ?)",
+      ).run(storedPath)
+    } finally {
+      db.close()
+    }
+    backupSqliteDatabase(sqlitePath, metadataBackupPath)
+    backupExpensesBatchFiles({
+      sqlitePath,
+      storageDir,
+      authUserId: targetAuthUserId,
+      backupPath: fileBackupPath,
+    })
+    const crashed = runExpensesPurgeCrashChild({
+      authUserId: targetAuthUserId,
+      crashPhase: 'files-quarantined',
+      fileBackupPath,
+      metadataBackupPath,
+      sqlitePath,
+      storageDir,
+    })
+    assert.equal(crashed.signal, 'SIGKILL')
+    const quarantineRoot = path.join(storageDir, '.trada-account-erasure-quarantine')
+    const quarantinePath = (await regularFilesBelow(quarantineRoot)).find((filePath) => (
+      path.basename(filePath) !== 'quarantine-journal.json' &&
+      !path.basename(filePath).startsWith('.quarantine-journal.json.') &&
+      !path.basename(filePath).startsWith('.trada-erased-entry-')
+    ))
+    assert.ok(quarantinePath)
+    await link(quarantinePath, storedPath)
+
+    let displacedExpectedPath = ''
+    let failure = null
+    try {
+      purgeExpensesSqlite({
+        sqlitePath,
+        storageDir,
+        authUserId: targetAuthUserId,
+        apply: true,
+        metadataBackupPath,
+        fileBackupPath,
+        beforeStorageMutation: ({ filePath, phase }) => {
+          if (phase !== 'before-unlink' || filePath !== quarantinePath || displacedExpectedPath) return
+          displacedExpectedPath = `${filePath}.expected-displaced`
+          renameSync(filePath, displacedExpectedPath)
+          writeFileSync(filePath, foreignContents)
+        },
+      })
+    } catch (error) {
+      failure = error
+    }
+    assert.ok(failure)
+    assert.equal(await readFile(quarantinePath, 'utf8'), foreignContents)
+    const unchanged = new DatabaseSync(sqlitePath, { readOnly: true })
+    try {
+      assert.equal(scalar(unchanged, 'select count(*) as value from expenses_batches'), 1)
+      assert.equal(scalar(unchanged, 'select count(*) as value from expenses_batch_items'), 1)
+    } finally {
+      unchanged.close()
+    }
+
+    await rename(quarantinePath, preservedForeignPath)
+    await rename(displacedExpectedPath, quarantinePath)
+    const recovered = purgeExpensesSqlite({
+      sqlitePath,
+      storageDir,
+      authUserId: targetAuthUserId,
+      apply: true,
+      metadataBackupPath,
+      fileBackupPath,
+    })
+    assert.deepEqual(recovered.warnings, [])
+    assert.equal(await readFile(preservedForeignPath, 'utf8'), foreignContents)
+    const terminalFiles = await regularFilesBelow(
+      path.join(storageDir, '.trada-account-erasure-terminal'),
+    )
+    for (const terminalFile of terminalFiles) {
+      assert.notEqual(await readFile(terminalFile, 'utf8'), 'expected restore duplicate content')
+    }
+  } finally {
+    await rm(tmpdir, { recursive: true, force: true })
+  }
+})
+
+test('Expenses restores a partial legacy multi-path hard-link group before sanitizing its old inode', async () => {
+  const tmpdir = await mkdtemp(path.join(os.tmpdir(), 'trada-expenses-legacy-hardlink-group-'))
+  const sqlitePath = path.join(tmpdir, 'expenses.sqlite')
+  const storageDir = path.join(tmpdir, 'uploads')
+  const storedPaths = [
+    path.join(storageDir, 'batch-target', 'first.pdf'),
+    path.join(storageDir, 'batch-target', 'second.pdf'),
+  ]
+  const metadataBackupPath = path.join(tmpdir, 'expenses-metadata.sqlite')
+  const fileBackupPath = path.join(tmpdir, 'expenses-files.sqlite')
+  const originalContents = 'legacy managed hard-link contents'
+
+  try {
+    await mkdir(path.dirname(storedPaths[0]), { recursive: true })
+    await writeFile(storedPaths[0], originalContents)
+    await link(storedPaths[0], storedPaths[1])
+    const db = new DatabaseSync(sqlitePath)
+    try {
+      createExpensesCoreSchema(db)
+      db.prepare("insert into expenses_batches(id, owner_auth_user_id) values ('batch-target', ?)")
+        .run(targetAuthUserId)
+      const insert = db.prepare(
+        "insert into expenses_batch_items(id, batch_id, stored_path) values (?, 'batch-target', ?)",
+      )
+      insert.run('item-first', storedPaths[0])
+      insert.run('item-second', storedPaths[1])
+    } finally {
+      db.close()
+    }
+    backupSqliteDatabase(sqlitePath, metadataBackupPath)
+    backupExpensesBatchFiles({
+      sqlitePath,
+      storageDir,
+      authUserId: targetAuthUserId,
+      backupPath: fileBackupPath,
+    })
+    const crashed = runExpensesPurgeCrashChild({
+      authUserId: targetAuthUserId,
+      crashPhase: 'files-quarantined',
+      fileBackupPath,
+      metadataBackupPath,
+      sqlitePath,
+      storageDir,
+    })
+    assert.equal(crashed.signal, 'SIGKILL')
+    const quarantineRoot = path.join(storageDir, '.trada-account-erasure-quarantine')
+    const quarantined = (await regularFilesBelow(quarantineRoot)).filter((filePath) => (
+      /^\d{4}-/.test(path.basename(filePath))
+    )).sort()
+    assert.equal(quarantined.length, 2)
+    await link(quarantined[0], storedPaths[0])
+    await rename(quarantined[1], storedPaths[1])
+
+    const interruptedDetach = runExpensesPurgeCrashChild({
+      authUserId: targetAuthUserId,
+      crashPhase: 'after-terminal-capture',
+      fileBackupPath,
+      metadataBackupPath,
+      sqlitePath,
+      storageDir,
+    })
+    assert.equal(interruptedDetach.signal, 'SIGKILL')
+
+    assert.throws(
+      () => purgeExpensesSqlite({
+        sqlitePath,
+        storageDir,
+        authUserId: targetAuthUserId,
+        apply: true,
+        metadataBackupPath,
+        fileBackupPath,
+        beforeStorageMutation: ({ phase }) => {
+          if (phase === 'before-link') throw new Error('stop after legacy group restore')
+        },
+      }),
+      /stop after legacy group restore/,
+    )
+    assert.deepEqual(
+      await Promise.all(storedPaths.map((filePath) => readFile(filePath, 'utf8'))),
+      [originalContents, originalContents],
+    )
+    const restoredStats = await Promise.all(storedPaths.map((filePath) => stat(filePath)))
+    assert.notEqual(restoredStats[0].ino, restoredStats[1].ino)
+    assert.equal(restoredStats[0].nlink, 1)
+    assert.equal(restoredStats[1].nlink, 1)
+    const unchanged = new DatabaseSync(sqlitePath, { readOnly: true })
+    try {
+      assert.equal(scalar(unchanged, 'select count(*) as value from expenses_batches'), 1)
+      assert.equal(scalar(unchanged, 'select count(*) as value from expenses_batch_items'), 2)
+    } finally {
+      unchanged.close()
+    }
+
+    const completed = purgeExpensesSqlite({
+      sqlitePath,
+      storageDir,
+      authUserId: targetAuthUserId,
+      apply: true,
+      metadataBackupPath,
+      fileBackupPath,
+    })
+    assert.deepEqual(completed.warnings, [])
+  } finally {
+    await rm(tmpdir, { recursive: true, force: true })
+  }
+})
+
+test('Expenses control capture preserves FOREIGN journal bytes and can resume', async () => {
+  await withTempSqlite('expenses-control-final-entry-race.sqlite', (db) => {
+    createExpensesCoreSchema(db)
+    db.prepare("insert into expenses_batches (id, owner_auth_user_id) values ('batch-target', ?)")
+      .run(targetAuthUserId)
+  }, async (sqlitePath) => {
+    const storageDir = path.join(path.dirname(sqlitePath), 'uploads')
+    const storedPath = path.join(storageDir, 'batch-target', 'invoice.pdf')
+    const preservedForeignPath = path.join(storageDir, 'control-foreign-preserved.txt')
+    const foreignContents = 'FOREIGN control journal must survive byte-for-byte'
+    await mkdir(path.dirname(storedPath), { recursive: true })
+    await writeFile(storedPath, 'expected control cleanup content')
+    const db = new DatabaseSync(sqlitePath)
+    try {
+      db.prepare(
+        "insert into expenses_batch_items (id, batch_id, stored_path) values ('item-target', 'batch-target', ?)",
+      ).run(storedPath)
+    } finally {
+      db.close()
+    }
+    const metadataBackupPath = path.join(path.dirname(sqlitePath), 'control-race-metadata.sqlite')
+    const fileBackupPath = path.join(path.dirname(sqlitePath), 'control-race-files.sqlite')
+    backupSqliteDatabase(sqlitePath, metadataBackupPath)
+    backupExpensesBatchFiles({ sqlitePath, storageDir, authUserId: targetAuthUserId, backupPath: fileBackupPath })
+
+    let controlPath = ''
+    let displacedExpectedPath = ''
+    const result = purgeExpensesSqlite({
+      sqlitePath,
+      storageDir,
+      authUserId: targetAuthUserId,
+      apply: true,
+      metadataBackupPath,
+      fileBackupPath,
+      beforeStorageMutation: ({ filePath, phase }) => {
+        if (phase !== 'before-control-unlink' || path.basename(filePath ?? '') !== 'quarantine-journal.json' || controlPath) return
+        controlPath = filePath
+        displacedExpectedPath = `${filePath}.expected-displaced`
+        renameSync(filePath, displacedExpectedPath)
+        writeFileSync(filePath, foreignContents)
+      },
+    })
+    assert.equal(result.warnings.length, 1)
+    assert.equal(await readFile(controlPath, 'utf8'), foreignContents)
+
+    await rename(controlPath, preservedForeignPath)
+    await rename(displacedExpectedPath, controlPath)
+    const recovered = purgeExpensesSqlite({
+      sqlitePath,
+      storageDir,
+      authUserId: targetAuthUserId,
+      apply: true,
+      metadataBackupPath,
+      fileBackupPath,
+    })
+    assert.deepEqual(recovered.warnings, [])
+    assert.equal(await readFile(preservedForeignPath, 'utf8'), foreignContents)
+  })
+})
+
+test('Expenses journal exchange never overwrites a concurrent FOREIGN replacement', async () => {
+  await withTempSqlite('expenses-journal-exchange-race.sqlite', (db) => {
+    createExpensesCoreSchema(db)
+    db.prepare("insert into expenses_batches (id, owner_auth_user_id) values ('batch-target', ?)")
+      .run(targetAuthUserId)
+  }, async (sqlitePath) => {
+    const storageDir = path.join(path.dirname(sqlitePath), 'uploads')
+    const storedPath = path.join(storageDir, 'batch-target', 'invoice.pdf')
+    const preservedForeignPath = path.join(storageDir, 'journal-foreign-preserved.txt')
+    const foreignContents = 'FOREIGN journal replacement must survive byte-for-byte'
+    await mkdir(path.dirname(storedPath), { recursive: true })
+    await writeFile(storedPath, 'expected journal exchange content')
+    const db = new DatabaseSync(sqlitePath)
+    try {
+      db.prepare(
+        "insert into expenses_batch_items (id, batch_id, stored_path) values ('item-target', 'batch-target', ?)",
+      ).run(storedPath)
+    } finally {
+      db.close()
+    }
+    const metadataBackupPath = path.join(path.dirname(sqlitePath), 'journal-race-metadata.sqlite')
+    const fileBackupPath = path.join(path.dirname(sqlitePath), 'journal-race-files.sqlite')
+    backupSqliteDatabase(sqlitePath, metadataBackupPath)
+    backupExpensesBatchFiles({ sqlitePath, storageDir, authUserId: targetAuthUserId, backupPath: fileBackupPath })
+
+    let journalPath = ''
+    let displacedExpectedPath = ''
+    let failure = null
+    try {
+      purgeExpensesSqlite({
+        sqlitePath,
+        storageDir,
+        authUserId: targetAuthUserId,
+        apply: true,
+        metadataBackupPath,
+        fileBackupPath,
+        beforeStorageMutation: ({ filePath, phase }) => {
+          if (phase !== 'before-journal-replace' || journalPath) return
+          journalPath = filePath
+          displacedExpectedPath = `${filePath}.expected-displaced`
+          renameSync(filePath, displacedExpectedPath)
+          writeFileSync(filePath, foreignContents)
+        },
+      })
+    } catch (error) {
+      failure = error
+    }
+    assert.ok(failure)
+    assert.equal(await readFile(journalPath, 'utf8'), foreignContents)
+    const unchanged = new DatabaseSync(sqlitePath, { readOnly: true })
+    try {
+      assert.equal(scalar(unchanged, 'select count(*) as value from expenses_batches'), 1)
+      assert.equal(scalar(unchanged, 'select count(*) as value from expenses_batch_items'), 1)
+    } finally {
+      unchanged.close()
+    }
+
+    await rename(journalPath, preservedForeignPath)
+    await rename(displacedExpectedPath, journalPath)
+    const recovered = purgeExpensesSqlite({
+      sqlitePath,
+      storageDir,
+      authUserId: targetAuthUserId,
+      apply: true,
+      metadataBackupPath,
+      fileBackupPath,
+    })
+    assert.deepEqual(recovered.warnings, [])
+    assert.equal(await readFile(preservedForeignPath, 'utf8'), foreignContents)
+  })
+})
+
+test('Expenses operation-directory capture preserves a concurrent FOREIGN directory and journal', async () => {
+  await withTempSqlite('expenses-operation-directory-race.sqlite', (db) => {
+    createExpensesCoreSchema(db)
+    db.prepare("insert into expenses_batches (id, owner_auth_user_id) values ('batch-target', ?)")
+      .run(targetAuthUserId)
+  }, async (sqlitePath) => {
+    const storageDir = path.join(path.dirname(sqlitePath), 'uploads')
+    const storedPath = path.join(storageDir, 'batch-target', 'invoice.pdf')
+    const foreignContents = 'FOREIGN operation directory must survive byte-for-byte'
+    await mkdir(path.dirname(storedPath), { recursive: true })
+    await writeFile(storedPath, 'expected operation directory content')
+    const db = new DatabaseSync(sqlitePath)
+    try {
+      db.prepare(
+        "insert into expenses_batch_items (id, batch_id, stored_path) values ('item-target', 'batch-target', ?)",
+      ).run(storedPath)
+    } finally {
+      db.close()
+    }
+    const metadataBackupPath = path.join(path.dirname(sqlitePath), 'operation-race-metadata.sqlite')
+    const fileBackupPath = path.join(path.dirname(sqlitePath), 'operation-race-files.sqlite')
+    backupSqliteDatabase(sqlitePath, metadataBackupPath)
+    backupExpensesBatchFiles({ sqlitePath, storageDir, authUserId: targetAuthUserId, backupPath: fileBackupPath })
+
+    let operationDirectory = ''
+    let displacedExpectedDirectory = ''
+    let foreignSentinelPath = ''
+    const result = purgeExpensesSqlite({
+      sqlitePath,
+      storageDir,
+      authUserId: targetAuthUserId,
+      apply: true,
+      metadataBackupPath,
+      fileBackupPath,
+      beforeStorageMutation: ({ directory, phase }) => {
+        if (phase !== 'before-operation-rmdir' || operationDirectory) return
+        operationDirectory = directory
+        displacedExpectedDirectory = `${directory}.expected-displaced`
+        renameSync(directory, displacedExpectedDirectory)
+        mkdirSync(directory, { mode: 0o700 })
+        foreignSentinelPath = path.join(directory, 'FOREIGN.txt')
+        writeFileSync(foreignSentinelPath, foreignContents)
+      },
+    })
+    assert.equal(result.warnings.length, 1)
+    assert.equal(await readFile(foreignSentinelPath, 'utf8'), foreignContents)
+    assert.equal(
+      (await readdir(displacedExpectedDirectory)).includes('quarantine-journal.json'),
+      true,
+    )
+
+    const preservedForeignDirectory = path.join(storageDir, 'operation-foreign-preserved')
+    await rename(operationDirectory, preservedForeignDirectory)
+    await rename(displacedExpectedDirectory, operationDirectory)
+    const recovered = purgeExpensesSqlite({
+      sqlitePath,
+      storageDir,
+      authUserId: targetAuthUserId,
+      apply: true,
+      metadataBackupPath,
+      fileBackupPath,
+    })
+    assert.deepEqual(recovered.warnings, [])
+    assert.equal(
+      await readFile(path.join(preservedForeignDirectory, 'FOREIGN.txt'), 'utf8'),
+      foreignContents,
+    )
+  })
+})
+
+test('Expenses never deletes FOREIGN installed after a terminal tombstone capture', async () => {
+  await withTempSqlite('expenses-terminal-after-capture-race.sqlite', (db) => {
+    createExpensesCoreSchema(db)
+    db.prepare("insert into expenses_batches (id, owner_auth_user_id) values ('batch-target', ?)")
+      .run(targetAuthUserId)
+  }, async (sqlitePath) => {
+    const storageDir = path.join(path.dirname(sqlitePath), 'uploads')
+    const storedPath = path.join(storageDir, 'batch-target', 'invoice.pdf')
+    const foreignContents = 'FOREIGN after terminal capture must survive byte-for-byte'
+    await mkdir(path.dirname(storedPath), { recursive: true })
+    await writeFile(storedPath, 'expected after-capture content')
+    const db = new DatabaseSync(sqlitePath)
+    try {
+      db.prepare(
+        "insert into expenses_batch_items (id, batch_id, stored_path) values ('item-target', 'batch-target', ?)",
+      ).run(storedPath)
+    } finally {
+      db.close()
+    }
+    const metadataBackupPath = path.join(path.dirname(sqlitePath), 'terminal-race-metadata.sqlite')
+    const fileBackupPath = path.join(path.dirname(sqlitePath), 'terminal-race-files.sqlite')
+    backupSqliteDatabase(sqlitePath, metadataBackupPath)
+    backupExpensesBatchFiles({ sqlitePath, storageDir, authUserId: targetAuthUserId, backupPath: fileBackupPath })
+
+    let terminalPath = ''
+    let displacedTerminalPath = ''
+    let failure = null
+    let interruptedResult = null
+    try {
+      interruptedResult = purgeExpensesSqlite({
+        sqlitePath,
+        storageDir,
+        authUserId: targetAuthUserId,
+        apply: true,
+        metadataBackupPath,
+        fileBackupPath,
+        beforeStorageMutation: ({ filePath, phase }) => {
+          if (phase !== 'after-terminal-capture' || terminalPath) return
+          terminalPath = filePath
+          displacedTerminalPath = `${filePath}.expected-displaced`
+          renameSync(filePath, displacedTerminalPath)
+          writeFileSync(filePath, foreignContents)
+        },
+      })
+    } catch (error) {
+      failure = error
+    }
+    assert.ok(failure || interruptedResult?.warnings?.length)
+    assert.equal(await readFile(terminalPath, 'utf8'), foreignContents)
+    const unchanged = new DatabaseSync(sqlitePath, { readOnly: true })
+    try {
+      assert.equal(scalar(unchanged, 'select count(*) as value from expenses_batches'), 0)
+    } finally {
+      unchanged.close()
+    }
+
+    const preservedForeignPath = path.join(storageDir, 'terminal-foreign-preserved.txt')
+    await rename(terminalPath, preservedForeignPath)
+    await rename(displacedTerminalPath, terminalPath)
+    const recovered = purgeExpensesSqlite({
+      sqlitePath,
+      storageDir,
+      authUserId: targetAuthUserId,
+      apply: true,
+      metadataBackupPath,
+      fileBackupPath,
+    })
+    assert.deepEqual(recovered.warnings, [])
+    assert.equal(await readFile(preservedForeignPath, 'utf8'), foreignContents)
+  })
+})
+
+test('Expenses rejects a declared terminal basename replaced by a managed-upload hard link', async () => {
+  await withTempSqlite('expenses-terminal-managed-hardlink-race.sqlite', (db) => {
+    createExpensesCoreSchema(db)
+    db.prepare("insert into expenses_batches (id, owner_auth_user_id) values ('batch-target', ?)")
+      .run(targetAuthUserId)
+  }, async (sqlitePath) => {
+    const storageDir = path.join(path.dirname(sqlitePath), 'uploads')
+    const batchDir = path.join(storageDir, 'batch-target')
+    const storedPaths = [path.join(batchDir, 'first.pdf'), path.join(batchDir, 'second.pdf')]
+    const secondContents = 'second managed upload must not be adopted as a terminal marker'
+    await mkdir(batchDir, { recursive: true })
+    await writeFile(storedPaths[0], 'first managed upload')
+    await writeFile(storedPaths[1], secondContents)
+    const db = new DatabaseSync(sqlitePath)
+    try {
+      const insert = db.prepare(
+        "insert into expenses_batch_items (id, batch_id, stored_path) values (?, 'batch-target', ?)",
+      )
+      insert.run('item-first', storedPaths[0])
+      insert.run('item-second', storedPaths[1])
+    } finally {
+      db.close()
+    }
+    const metadataBackupPath = path.join(path.dirname(sqlitePath), 'terminal-link-metadata.sqlite')
+    const fileBackupPath = path.join(path.dirname(sqlitePath), 'terminal-link-files.sqlite')
+    backupSqliteDatabase(sqlitePath, metadataBackupPath)
+    backupExpensesBatchFiles({
+      sqlitePath,
+      storageDir,
+      authUserId: targetAuthUserId,
+      backupPath: fileBackupPath,
+    })
+
+    let terminalPath = ''
+    let displacedTerminalPath = ''
+    let managedAliasPath = ''
+    const interrupted = purgeExpensesSqlite({
+      sqlitePath,
+      storageDir,
+      authUserId: targetAuthUserId,
+      apply: true,
+      metadataBackupPath,
+      fileBackupPath,
+      beforeStorageMutation: ({ filePath, phase }) => {
+        if (phase !== 'after-terminal-capture' || terminalPath) return
+        terminalPath = filePath
+        displacedTerminalPath = `${filePath}.expected-displaced`
+        managedAliasPath = readdirSync(path.dirname(filePath))
+          .map((name) => path.join(path.dirname(filePath), name))
+          .find((candidate) => /^\d{4}-/.test(path.basename(candidate)))
+        assert.ok(managedAliasPath)
+        renameSync(filePath, displacedTerminalPath)
+        linkSync(managedAliasPath, filePath)
+      },
+    })
+    assert.equal(interrupted.recoveryRequired, true)
+    assert.equal(await readFile(managedAliasPath, 'utf8'), secondContents)
+    assert.equal(await readFile(terminalPath, 'utf8'), secondContents)
+    assert.equal((await stat(managedAliasPath)).ino, (await stat(terminalPath)).ino)
+    assert.equal(
+      (await readdir(path.join(storageDir, '.trada-account-erasure-quarantine'))).length,
+      1,
+    )
+
+    unlinkSync(terminalPath)
+    renameSync(displacedTerminalPath, terminalPath)
+    const recovered = purgeExpensesSqlite({
+      sqlitePath,
+      storageDir,
+      authUserId: targetAuthUserId,
+      apply: true,
+      metadataBackupPath,
+      fileBackupPath,
+    })
+    assert.deepEqual(recovered.warnings, [])
+  })
+})
+
+test('delete-auth backup workflow rejects a symlink backup directory before writing artifacts', async () => {
+  const tmpdir = await mkdtemp(path.join(os.tmpdir(), 'trada-delete-auth-symlink-backup-dir-'))
+  const actualDir = path.join(tmpdir, 'actual')
+  const backupDir = path.join(tmpdir, 'backups')
+
+  try {
+    await mkdir(actualDir, { mode: 0o700 })
+    await symlink(actualDir, backupDir)
+    assert.throws(
+      () => backupBeforeApply({
+        backupDir,
+        platformSqlite: path.join(tmpdir, 'platform.sqlite'),
+        formdeskSqlite: path.join(tmpdir, 'formdesk.sqlite'),
+        sealSqlite: path.join(tmpdir, 'seal.sqlite'),
+        fapiaoruleSqlite: path.join(tmpdir, 'fapiaorule.sqlite'),
+        expensesSqlite: path.join(tmpdir, 'expenses.sqlite'),
+        stokaMode: 'none',
+      }),
+      /backup directory.*symbolic link|symbolic link.*backup directory/i,
+    )
+    assert.deepEqual(await readdir(actualDir), [])
+  } finally {
+    await rm(tmpdir, { recursive: true, force: true })
+  }
+})
+
+test('account deletion orchestrator includes Expenses inspection and a verified backup before removing owned files', async () => {
+  const tmpdir = await mkdtemp(path.join(os.tmpdir(), 'trada-delete-auth-expenses-adapter-'))
+  const paths = {
+    platform: path.join(tmpdir, 'platform.sqlite'),
+    formdesk: path.join(tmpdir, 'formdesk.sqlite'),
+    seal: path.join(tmpdir, 'seal.sqlite'),
+    fapiaorule: path.join(tmpdir, 'fapiaorule.sqlite'),
+    expenses: path.join(tmpdir, 'expenses.sqlite'),
+    expensesStorage: path.join(tmpdir, 'expenses-uploads'),
+    backupDir: path.join(tmpdir, 'backups'),
+  }
+  const storedPath = path.join(paths.expensesStorage, 'batch-target', 'invoice.pdf')
+
+  try {
+    await mkdir(path.dirname(storedPath), { recursive: true })
+    await writeFile(storedPath, 'expenses invoice')
+    const platform = new DatabaseSync(paths.platform)
+    const formdesk = new DatabaseSync(paths.formdesk)
+    const seal = new DatabaseSync(paths.seal)
+    const fapiaorule = new DatabaseSync(paths.fapiaorule)
+    const expenses = new DatabaseSync(paths.expenses)
+    try {
+      createPlatformErasureSchema(platform)
+      createFormdeskErasureSchema(formdesk)
+      createSealErasureSchema(seal)
+      createFapiaoErasureSchema(fapiaorule)
+      platform.prepare(`insert into shared_accounts (
+        id, username, display_name, password_hash, status, updated_at
+      ) values (?, 'target', 'Target', 'hash', 'active', 'before-freeze')`).run(targetAuthUserId)
+      createExpensesCoreSchema(expenses)
+      expenses.prepare(`insert into expenses_audit_logs (
+        id, actor_auth_user_id, actor_display_name, category_name, summary
+      ) values ('audit-target', ?, 'Target', ?, ?)`).run(targetAuthUserId, targetAuthUserId, `映射 ${targetAuthUserId}`)
+      expenses.prepare(`insert into expenses_rule_backups (
+        id, actor_auth_user_id, actor_display_name
+      ) values ('rule-target', ?, 'Target')`).run(targetAuthUserId)
+      expenses.prepare("insert into expenses_settings (key, updated_by_auth_user_id) values ('pdf-settings', ?)").run(targetAuthUserId)
+      expenses.prepare("insert into expenses_batches (id, owner_auth_user_id) values ('batch-target', ?)").run(targetAuthUserId)
+      expenses.prepare("insert into expenses_batch_items (id, batch_id, stored_path) values ('item-target', 'batch-target', ?)").run(storedPath)
+      expenses.prepare("insert into expenses_exceptions (id, batch_id, resolved_by) values ('exception-target', 'batch-target', ?)").run(targetAuthUserId)
+      expenses.prepare(`insert into expenses_feishu_identity_links (
+        connection_id, auth_user_id, feishu_user_id, encrypted_native_account_value,
+        native_account_source_instance_code
+      ) values ('primary', ?, 'feishu-target', 'cipher-native', 'instance-target')`).run(targetAuthUserId)
+      expenses.prepare(`insert into expenses_feishu_connection_drafts (
+        auth_user_id, encrypted_app_secret
+      ) values (?, 'ciphertext')`).run(targetAuthUserId)
+      expenses.prepare(`insert into expenses_feishu_submissions (
+        id, batch_id, owner_auth_user_id, uuid
+      ) values ('submission-target', 'batch-target', ?, 'uuid-target')`).run(targetAuthUserId)
+      expenses.prepare(`insert into expenses_feishu_events (
+        id, instance_code, applicant_feishu_user_id
+      ) values ('event-target', 'instance-target', 'feishu-target')`).run()
+      expenses.prepare(`insert into expenses_feishu_events (
+        id, instance_code, applicant_feishu_user_id
+      ) values ('event-keep', 'instance-keep', 'feishu-keep')`).run()
+    } finally {
+      platform.close()
+      formdesk.close()
+      seal.close()
+      fapiaorule.close()
+      expenses.close()
+    }
+
+    const options = {
+      mode: 'dry-run', authUserId: targetAuthUserId,
+      allowExpensesTestPathFallback: true,
+      platformSqlite: paths.platform, formdeskSqlite: paths.formdesk, sealSqlite: paths.seal,
+      fapiaoruleSqlite: paths.fapiaorule, fapiaoruleStorageDir: path.join(tmpdir, 'fapiaorule-uploads'),
+      expensesSqlite: paths.expenses, expensesStorageDir: paths.expensesStorage,
+      backupDir: paths.backupDir, stokaMode: 'none',
+    }
+    const dryRun = runCli(options)
+    assert.deepEqual(dryRun.expenses, {
+      auditLogs: 1, ruleBackups: 1, settings: 1, batches: 1, batchItems: 1,
+      batchFiles: 1, removableBatchFiles: 1, skippedBatchFiles: 0, unsafeBatchFiles: 0,
+      exceptions: 1, feishuIdentityLinks: 1, feishuConnectionDrafts: 1, feishuSubmissions: 1,
+      feishuEvents: 1, pendingQuarantines: 0,
+    })
+    assert.equal(await readFile(storedPath, 'utf8'), 'expenses invoice')
+
+    const interruptedMetadataBackup = path.join(tmpdir, 'interrupted-expenses.sqlite')
+    const interruptedFileBackup = path.join(tmpdir, 'interrupted-expenses-files.sqlite')
+    backupSqliteDatabase(paths.expenses, interruptedMetadataBackup)
+    backupExpensesBatchFiles({
+      sqlitePath: paths.expenses,
+      storageDir: paths.expensesStorage,
+      authUserId: targetAuthUserId,
+      backupPath: interruptedFileBackup,
+    })
+    const interrupted = runExpensesPurgeCrashChild({
+      authUserId: targetAuthUserId,
+      crashPhase: 'files-quarantined',
+      fileBackupPath: interruptedFileBackup,
+      metadataBackupPath: interruptedMetadataBackup,
+      sqlitePath: paths.expenses,
+      storageDir: paths.expensesStorage,
+    })
+    assert.equal(interrupted.signal, 'SIGKILL')
+    await assert.rejects(stat(storedPath), /ENOENT/)
+
+    const applied = runCli({ ...options, mode: 'apply' })
+    assert.equal(applied.expenses.batches, 1)
+    assert.deepEqual(applied.expenses.warnings, [])
+    assert.equal(applied.backups.artifacts.expenses.databaseIdentity, 'expenses')
+    assert.equal(applied.backups.artifacts.expenses.schemaIdentity, 'expenses_audit_logs')
+    assert.equal(applied.backups.artifacts.expensesFiles.databaseIdentity, 'expenses-files')
+    assert.equal(applied.backups.artifacts.expensesFiles.schemaIdentity, 'expenses_deleted_batch_files')
+    assert.equal(await readFile(applied.backups.manifestPath, 'utf8').then((manifest) => manifest.includes('expenses-files')), true)
+    await assert.rejects(readFile(storedPath), /ENOENT/)
+
+    const live = new DatabaseSync(paths.expenses, { readOnly: true })
+    try {
+      const pseudonym = pseudonymizedAuthUserId(targetAuthUserId)
+      assert.equal(scalar(live, 'select count(*) as value from expenses_batches'), 0)
+      assert.equal(scalar(live, 'select count(*) as value from expenses_batch_items'), 0)
+      assert.equal(scalar(live, 'select count(*) as value from expenses_exceptions'), 0)
+      assert.equal(scalar(live, 'select count(*) as value from expenses_feishu_identity_links'), 0)
+      assert.equal(scalar(live, 'select count(*) as value from expenses_feishu_connection_drafts'), 0)
+      assert.equal(scalar(live, 'select count(*) as value from expenses_feishu_submissions'), 0)
+      assert.equal(scalar(live, "select count(*) as value from expenses_feishu_events where id = 'event-target'"), 0)
+      assert.equal(scalar(live, "select count(*) as value from expenses_feishu_events where id = 'event-keep'"), 1)
+      assert.equal(scalar(live, 'select count(*) as value from expenses_audit_logs where actor_auth_user_id = ?', [pseudonym]), 1)
+      assert.equal(scalar(live, 'select count(*) as value from expenses_audit_logs where summary like ?', [`%${targetAuthUserId}%`]), 0)
+      assert.equal(scalar(live, 'select count(*) as value from expenses_rule_backups where actor_auth_user_id = ?', [pseudonym]), 1)
+      assert.equal(scalar(live, 'select count(*) as value from expenses_settings where updated_by_auth_user_id = ?', [pseudonym]), 1)
+    } finally {
+      live.close()
+    }
+  } finally {
+    await rm(tmpdir, { recursive: true, force: true })
+  }
 })
 
 test('refuses a mismatched Fapiao storage root before backing up or deleting rows', async () => {
   await withTempSqlite('fapiaorule.sqlite', (db) => {
-    db.exec(`
-      create table fapiaorule_audit_logs (id text primary key, actor_auth_user_id text not null, actor_display_name text not null);
-      create table fapiaorule_batches (id text primary key, owner_auth_user_id text not null);
-      create table fapiaorule_batch_items (id text primary key, batch_id text not null, stored_path text not null);
-    `)
+    createFapiaoErasureSchema(db)
   }, async (sqlitePath) => {
     const directory = path.dirname(sqlitePath)
     const storageDir = path.join(directory, 'uploads')
@@ -771,13 +3636,15 @@ test('refuses a mismatched Fapiao storage root before backing up or deleting row
     await Promise.all([writeFile(safePath, 'safe file'), writeFile(outsidePath, 'outside file')])
     const db = new DatabaseSync(sqlitePath)
     try {
-      db.prepare("insert into fapiaorule_batches values ('batch-target', ?)").run(targetAuthUserId)
-      db.prepare("insert into fapiaorule_batch_items values ('item-safe', 'batch-target', ?)").run(safePath)
-      db.prepare("insert into fapiaorule_batch_items values ('item-outside', 'batch-target', ?)").run(outsidePath)
+      db.prepare("insert into fapiaorule_batches (id, owner_auth_user_id) values ('batch-target', ?)").run(targetAuthUserId)
+      db.prepare("insert into fapiaorule_batch_items (id, batch_id, stored_path) values ('item-safe', 'batch-target', ?)").run(safePath)
+      db.prepare("insert into fapiaorule_batch_items (id, batch_id, stored_path) values ('item-outside', 'batch-target', ?)").run(outsidePath)
     } finally {
       db.close()
     }
 
+    const metadataBackupPath = path.join(directory, 'fapiaorule-metadata.sqlite')
+    backupSqliteDatabase(sqlitePath, metadataBackupPath)
     const backupPath = path.join(directory, 'fapiaorule-files.sqlite')
     assert.throws(
       () => backupFapiaoBatchFiles({ sqlitePath, storageDir, authUserId: targetAuthUserId, backupPath }),
@@ -789,6 +3656,7 @@ test('refuses a mismatched Fapiao storage root before backing up or deleting row
         storageDir,
         authUserId: targetAuthUserId,
         apply: true,
+        metadataBackupPath,
         fileBackupPath: backupPath,
       }),
       /Refusing Fapiao deletion.*--fapiaorule-storage-dir/s,
@@ -808,15 +3676,7 @@ test('refuses a mismatched Fapiao storage root before backing up or deleting row
 
 test('aborts before deleting Fapiao rows or files when a current file appears after the backup scan', async () => {
   await withTempSqlite('fapiaorule.sqlite', (db) => {
-    db.exec(`
-      create table fapiaorule_audit_logs (
-        id text primary key,
-        actor_auth_user_id text not null,
-        actor_display_name text not null
-      );
-      create table fapiaorule_batches (id text primary key, owner_auth_user_id text not null);
-      create table fapiaorule_batch_items (id text primary key, batch_id text not null, stored_path text not null);
-    `)
+    createFapiaoErasureSchema(db)
   }, async (sqlitePath) => {
     const directory = path.dirname(sqlitePath)
     const storageDir = path.join(directory, 'uploads')
@@ -828,12 +3688,14 @@ test('aborts before deleting Fapiao rows or files when a current file appears af
 
     const source = new DatabaseSync(sqlitePath)
     try {
-      source.prepare("insert into fapiaorule_batches values ('batch-target', ?)").run(targetAuthUserId)
-      source.prepare("insert into fapiaorule_batch_items values ('item-initial', 'batch-target', ?)").run(initialPath)
+      source.prepare("insert into fapiaorule_batches (id, owner_auth_user_id) values ('batch-target', ?)").run(targetAuthUserId)
+      source.prepare("insert into fapiaorule_batch_items (id, batch_id, stored_path) values ('item-initial', 'batch-target', ?)").run(initialPath)
     } finally {
       source.close()
     }
 
+    const metadataBackupPath = path.join(directory, 'fapiaorule-metadata.sqlite')
+    backupSqliteDatabase(sqlitePath, metadataBackupPath)
     const backupPath = path.join(directory, 'fapiaorule-files.sqlite')
     const backupResult = backupFapiaoBatchFiles({
       sqlitePath,
@@ -847,7 +3709,7 @@ test('aborts before deleting Fapiao rows or files when a current file appears af
     await writeFile(latePath, 'late file')
     const lateWrite = new DatabaseSync(sqlitePath)
     try {
-      lateWrite.prepare("insert into fapiaorule_batch_items values ('item-late', 'batch-target', ?)").run(latePath)
+      lateWrite.prepare("insert into fapiaorule_batch_items (id, batch_id, stored_path) values ('item-late', 'batch-target', ?)").run(latePath)
     } finally {
       lateWrite.close()
     }
@@ -858,9 +3720,10 @@ test('aborts before deleting Fapiao rows or files when a current file appears af
         storageDir,
         authUserId: targetAuthUserId,
         apply: true,
+        metadataBackupPath,
         fileBackupPath: backupPath,
       }),
-      /Refusing Fapiao deletion: current file was not captured in the verified deletion backup/,
+      /Fapiao target changed after the initial backup set/,
     )
     assert.equal(await readFile(initialPath, 'utf8'), 'initial file')
     assert.equal(await readFile(latePath, 'utf8'), 'late file')
@@ -884,18 +3747,10 @@ test('aborts before deleting Fapiao rows or files when a current file appears af
   })
 })
 
-test('keeps Fapiao metadata retryable when unlink fails after another owned file was removed', async () => {
+test('keeps Fapiao file cleanup retryable after metadata commits and a later capture fails', async () => {
   await withTempSqlite('fapiaorule.sqlite', (db) => {
-    db.exec(`
-      create table fapiaorule_audit_logs (
-        id text primary key,
-        actor_auth_user_id text not null,
-        actor_display_name text not null
-      );
-      create table fapiaorule_batches (id text primary key, owner_auth_user_id text not null);
-      create table fapiaorule_batch_items (id text primary key, batch_id text not null, stored_path text not null);
-    `)
-    db.prepare("insert into fapiaorule_audit_logs values ('audit-target', ?, 'Target User')").run(targetAuthUserId)
+    createFapiaoErasureSchema(db)
+    db.prepare("insert into fapiaorule_audit_logs (id, actor_auth_user_id, actor_display_name) values ('audit-target', ?, 'Target User')").run(targetAuthUserId)
   }, async (sqlitePath) => {
     const directory = path.dirname(sqlitePath)
     const storageDir = path.join(directory, 'uploads')
@@ -906,14 +3761,16 @@ test('keeps Fapiao metadata retryable when unlink fails after another owned file
 
     const source = new DatabaseSync(sqlitePath)
     try {
-      source.prepare("insert into fapiaorule_batches values ('batch-target', ?)").run(targetAuthUserId)
-      const insertItem = source.prepare('insert into fapiaorule_batch_items values (?, \'batch-target\', ?)')
+      source.prepare("insert into fapiaorule_batches (id, owner_auth_user_id) values ('batch-target', ?)").run(targetAuthUserId)
+      const insertItem = source.prepare("insert into fapiaorule_batch_items (id, batch_id, stored_path) values (?, 'batch-target', ?)")
       insertItem.run('item-first', storedPaths[0])
       insertItem.run('item-second', storedPaths[1])
     } finally {
       source.close()
     }
 
+    const metadataBackupPath = path.join(directory, 'fapiaorule-metadata.sqlite')
+    backupSqliteDatabase(sqlitePath, metadataBackupPath)
     const backupPath = path.join(directory, 'fapiaorule-files.sqlite')
     backupFapiaoBatchFiles({
       sqlitePath,
@@ -924,35 +3781,38 @@ test('keeps Fapiao metadata retryable when unlink fails after another owned file
 
     let removedPath
     let failedPath
+    let captureCount = 0
     assert.throws(
       () => purgeFapiaoSqlite({
         sqlitePath,
         storageDir,
         authUserId: targetAuthUserId,
         apply: true,
+        metadataBackupPath,
         fileBackupPath: backupPath,
-        unlinkFile: (storedPath) => {
-          if (!removedPath) {
-            removedPath = storedPath
-            unlinkSync(storedPath)
+        beforeStorageMutation: ({ filePath, phase }) => {
+          if (phase !== 'before-final-entry-capture') return
+          captureCount += 1
+          if (captureCount === 1) {
+            removedPath = filePath
             return
           }
-          failedPath = storedPath
-          throw Object.assign(new Error('simulated Fapiao unlink failure'), { code: 'EIO' })
+          failedPath = filePath
+          throw Object.assign(new Error('simulated Fapiao capture failure'), { code: 'EIO' })
         },
       }),
-      /simulated Fapiao unlink failure/,
+      /Fapiao database committed.*file cleanup requires recovery/i,
     )
 
     await assert.rejects(stat(removedPath), /ENOENT/)
     assert.equal(await readFile(failedPath, 'utf8'), failedPath === storedPaths[0] ? 'file 1' : 'file 2')
     const afterFailure = new DatabaseSync(sqlitePath, { readOnly: true })
     try {
-      assert.equal(scalar(afterFailure, 'select count(*) as value from fapiaorule_batches'), 1)
-      assert.equal(scalar(afterFailure, 'select count(*) as value from fapiaorule_batch_items'), 2)
+      assert.equal(scalar(afterFailure, 'select count(*) as value from fapiaorule_batches'), 0)
+      assert.equal(scalar(afterFailure, 'select count(*) as value from fapiaorule_batch_items'), 0)
       assert.equal(
         scalar(afterFailure, 'select count(*) as value from fapiaorule_audit_logs where actor_auth_user_id = ?', [targetAuthUserId]),
-        1,
+        0,
       )
     } finally {
       afterFailure.close()
@@ -963,10 +3823,13 @@ test('keeps Fapiao metadata retryable when unlink fails after another owned file
       storageDir,
       authUserId: targetAuthUserId,
       apply: true,
+      metadataBackupPath,
       fileBackupPath: backupPath,
     })
     assert.deepEqual(retry, {
       auditLogs: 1,
+      ruleBackups: 0,
+      settings: 0,
       batches: 1,
       batchItems: 2,
       batchFiles: 2,
@@ -992,6 +3855,229 @@ test('keeps Fapiao metadata retryable when unlink fails after another owned file
   })
 })
 
+test('Fapiao SIGKILL after held-inode sanitization resumes without terminal plaintext', async () => {
+  await withTempSqlite('fapiaorule-sanitize-first-crash.sqlite', (db) => {
+    createFapiaoErasureSchema(db)
+    db.prepare("insert into fapiaorule_batches (id, owner_auth_user_id) values ('batch-target', ?)")
+      .run(targetAuthUserId)
+  }, async (sqlitePath) => {
+    const storageDir = path.join(path.dirname(sqlitePath), 'uploads')
+    const storedPath = path.join(storageDir, 'batch-target', 'invoice.pdf')
+    const plaintext = 'Fapiao plaintext must be sanitized before its basename is captured'
+    await mkdir(path.dirname(storedPath), { recursive: true })
+    await writeFile(storedPath, plaintext)
+    const db = new DatabaseSync(sqlitePath)
+    try {
+      db.prepare(
+        "insert into fapiaorule_batch_items (id, batch_id, stored_path) values ('item-target', 'batch-target', ?)",
+      ).run(storedPath)
+    } finally {
+      db.close()
+    }
+    const metadataBackupPath = path.join(path.dirname(sqlitePath), 'fapiao-crash-metadata.sqlite')
+    const fileBackupPath = path.join(path.dirname(sqlitePath), 'fapiao-crash-files.sqlite')
+    backupSqliteDatabase(sqlitePath, metadataBackupPath)
+    backupFapiaoBatchFiles({
+      sqlitePath,
+      storageDir,
+      authUserId: targetAuthUserId,
+      backupPath: fileBackupPath,
+    })
+    const workerSource = `
+      import { purgeFapiaoSqlite } from ${JSON.stringify(new URL('./delete-auth-user.mjs', import.meta.url).href)}
+      const [sqlitePath, storageDir, authUserId, metadataBackupPath, fileBackupPath] = process.argv.slice(1)
+      purgeFapiaoSqlite({
+        sqlitePath,
+        storageDir,
+        authUserId,
+        apply: true,
+        metadataBackupPath,
+        fileBackupPath,
+        beforeStorageMutation: ({ phase }) => {
+          if (phase === 'after-source-sanitize-before-capture') process.kill(process.pid, 'SIGKILL')
+        },
+      })
+    `
+    const crashed = spawnSync(process.execPath, [
+      '--input-type=module',
+      '-e',
+      workerSource,
+      sqlitePath,
+      storageDir,
+      targetAuthUserId,
+      metadataBackupPath,
+      fileBackupPath,
+    ], { cwd: process.cwd(), encoding: 'utf8' })
+    assert.equal(crashed.signal, 'SIGKILL')
+    assert.equal(await readFile(storedPath, 'utf8'), 'TRADA_ERASED_ENTRY_V1\n')
+    const committed = new DatabaseSync(sqlitePath, { readOnly: true })
+    try {
+      assert.equal(scalar(committed, 'select count(*) as value from fapiaorule_batches'), 0)
+    } finally {
+      committed.close()
+    }
+
+    const recovered = purgeFapiaoSqlite({
+      sqlitePath,
+      storageDir,
+      authUserId: targetAuthUserId,
+      apply: true,
+      metadataBackupPath,
+      fileBackupPath,
+    })
+    assert.deepEqual(recovered.warnings, [])
+    await assert.rejects(stat(storedPath), /ENOENT/)
+    const terminalFiles = await regularFilesBelow(
+      path.join(storageDir, '.trada-account-erasure-terminal'),
+    )
+    assert.ok(terminalFiles.length)
+    for (const terminalFile of terminalFiles) {
+      assert.equal(await readFile(terminalFile, 'utf8'), 'TRADA_ERASED_ENTRY_V1\n')
+      assert.notEqual(await readFile(terminalFile, 'utf8'), plaintext)
+    }
+  })
+})
+
+test('Fapiao final-entry capture preserves a concurrent FOREIGN basename replacement', async () => {
+  await withTempSqlite('fapiaorule-final-entry-race.sqlite', (db) => {
+    createFapiaoErasureSchema(db)
+    db.prepare("insert into fapiaorule_batches (id, owner_auth_user_id) values ('batch-target', ?)")
+      .run(targetAuthUserId)
+  }, async (sqlitePath) => {
+    const storageDir = path.join(path.dirname(sqlitePath), 'uploads')
+    const storedPath = path.join(storageDir, 'batch-target', 'invoice.pdf')
+    const displacedExpectedPath = path.join(storageDir, 'fapiao-expected-displaced.pdf')
+    const preservedForeignPath = path.join(storageDir, 'fapiao-foreign-preserved.txt')
+    const foreignContents = 'FOREIGN Fapiao replacement must survive byte-for-byte'
+    await mkdir(path.dirname(storedPath), { recursive: true })
+    await writeFile(storedPath, 'expected Fapiao managed content')
+    const db = new DatabaseSync(sqlitePath)
+    try {
+      db.prepare(
+        "insert into fapiaorule_batch_items (id, batch_id, stored_path) values ('item-target', 'batch-target', ?)",
+      ).run(storedPath)
+    } finally {
+      db.close()
+    }
+    const metadataBackupPath = path.join(path.dirname(sqlitePath), 'fapiao-race-metadata.sqlite')
+    const fileBackupPath = path.join(path.dirname(sqlitePath), 'fapiao-race-files.sqlite')
+    backupSqliteDatabase(sqlitePath, metadataBackupPath)
+    backupFapiaoBatchFiles({
+      sqlitePath,
+      storageDir,
+      authUserId: targetAuthUserId,
+      backupPath: fileBackupPath,
+    })
+
+    let raced = false
+    assert.throws(
+      () => purgeFapiaoSqlite({
+        sqlitePath,
+        storageDir,
+        authUserId: targetAuthUserId,
+        apply: true,
+        metadataBackupPath,
+        fileBackupPath,
+        beforeStorageMutation: ({ filePath, phase }) => {
+          if (phase !== 'before-final-entry-capture' || filePath !== storedPath || raced) return
+          raced = true
+          renameSync(filePath, displacedExpectedPath)
+          writeFileSync(filePath, foreignContents)
+        },
+      }),
+      /Fapiao database committed.*file cleanup requires recovery/i,
+    )
+    assert.equal(await readFile(storedPath, 'utf8'), foreignContents)
+    const unchanged = new DatabaseSync(sqlitePath, { readOnly: true })
+    try {
+      assert.equal(scalar(unchanged, 'select count(*) as value from fapiaorule_batches'), 0)
+      assert.equal(scalar(unchanged, 'select count(*) as value from fapiaorule_batch_items'), 0)
+    } finally {
+      unchanged.close()
+    }
+
+    await rename(storedPath, preservedForeignPath)
+    await rename(displacedExpectedPath, storedPath)
+    const recovered = purgeFapiaoSqlite({
+      sqlitePath,
+      storageDir,
+      authUserId: targetAuthUserId,
+      apply: true,
+      metadataBackupPath,
+      fileBackupPath,
+    })
+    assert.deepEqual(recovered.warnings, [])
+    assert.equal(await readFile(preservedForeignPath, 'utf8'), foreignContents)
+  })
+})
+
+test('Fapiao sanitize-first capture preserves a FOREIGN terminal destination', async () => {
+  await withTempSqlite('fapiaorule-terminal-destination-race.sqlite', (db) => {
+    createFapiaoErasureSchema(db)
+    db.prepare("insert into fapiaorule_batches (id, owner_auth_user_id) values ('batch-target', ?)")
+      .run(targetAuthUserId)
+  }, async (sqlitePath) => {
+    const storageDir = path.join(path.dirname(sqlitePath), 'uploads')
+    const storedPath = path.join(storageDir, 'batch-target', 'invoice.pdf')
+    const foreignContents = 'FOREIGN terminal destination must survive byte-for-byte'
+    await mkdir(path.dirname(storedPath), { recursive: true })
+    await writeFile(storedPath, 'expected sanitize-first content')
+    const db = new DatabaseSync(sqlitePath)
+    try {
+      db.prepare(
+        "insert into fapiaorule_batch_items (id, batch_id, stored_path) values ('item-target', 'batch-target', ?)",
+      ).run(storedPath)
+    } finally {
+      db.close()
+    }
+    const metadataBackupPath = path.join(path.dirname(sqlitePath), 'terminal-destination-metadata.sqlite')
+    const fileBackupPath = path.join(path.dirname(sqlitePath), 'terminal-destination-files.sqlite')
+    backupSqliteDatabase(sqlitePath, metadataBackupPath)
+    backupFapiaoBatchFiles({
+      sqlitePath,
+      storageDir,
+      authUserId: targetAuthUserId,
+      backupPath: fileBackupPath,
+    })
+    let foreignTerminalPath = ''
+    assert.throws(
+      () => purgeFapiaoSqlite({
+        sqlitePath,
+        storageDir,
+        authUserId: targetAuthUserId,
+        apply: true,
+        metadataBackupPath,
+        fileBackupPath,
+        beforeStorageMutation: ({ phase, terminalPath }) => {
+          if (phase !== 'after-source-sanitize-before-capture' || foreignTerminalPath) return
+          foreignTerminalPath = terminalPath
+          writeFileSync(terminalPath, foreignContents, { flag: 'wx', mode: 0o600 })
+        },
+      }),
+      /Fapiao database committed.*file cleanup requires recovery/i,
+    )
+    assert.equal(await readFile(foreignTerminalPath, 'utf8'), foreignContents)
+    assert.equal(await readFile(storedPath, 'utf8'), 'TRADA_ERASED_ENTRY_V1\n')
+
+    const recovered = purgeFapiaoSqlite({
+      sqlitePath,
+      storageDir,
+      authUserId: targetAuthUserId,
+      apply: true,
+      metadataBackupPath,
+      fileBackupPath,
+    })
+    assert.deepEqual(recovered.warnings, [])
+    assert.equal(await readFile(foreignTerminalPath, 'utf8'), foreignContents)
+    const terminalFiles = await regularFilesBelow(
+      path.join(storageDir, '.trada-account-erasure-terminal'),
+    )
+    assert.ok(terminalFiles.length >= 2)
+    assert.ok((await Promise.all(terminalFiles.map((filePath) => readFile(filePath, 'utf8'))))
+      .includes('TRADA_ERASED_ENTRY_V1\n'))
+  })
+})
+
 test('retries Fapiao metadata and file backups as one stable snapshot pair', async () => {
   const tmpdir = await mkdtemp(path.join(os.tmpdir(), 'trada-delete-auth-fapiao-pair-'))
   const backupDir = path.join(tmpdir, 'backups')
@@ -1001,6 +4087,7 @@ test('retries Fapiao metadata and file backups as one stable snapshot pair', asy
     formdesk: path.join(tmpdir, 'formdesk.sqlite'),
     seal: path.join(tmpdir, 'seal.sqlite'),
     fapiaorule: path.join(tmpdir, 'fapiaorule.sqlite'),
+    expenses: path.join(tmpdir, 'expenses.sqlite'),
   }
   const initialPath = path.join(storageDir, 'batch-initial', 'initial.pdf')
   const latePath = path.join(storageDir, 'batch-late', 'late.pdf')
@@ -1013,26 +4100,25 @@ test('retries Fapiao metadata and file backups as one stable snapshot pair', asy
     const formdesk = new DatabaseSync(paths.formdesk)
     const seal = new DatabaseSync(paths.seal)
     const fapiaorule = new DatabaseSync(paths.fapiaorule)
+    const expenses = new DatabaseSync(paths.expenses)
     try {
       platform.exec('create table shared_accounts (id text primary key)')
       formdesk.exec('create table users (id text primary key)')
       seal.exec('create table seal_profiles (auth_user_id text primary key)')
-      fapiaorule.exec(`
-        create table fapiaorule_audit_logs (
-          id text primary key,
-          actor_auth_user_id text not null,
-          actor_display_name text not null
-        );
-        create table fapiaorule_batches (id text primary key, owner_auth_user_id text not null);
-        create table fapiaorule_batch_items (id text primary key, batch_id text not null, stored_path text not null);
-      `)
-      fapiaorule.prepare("insert into fapiaorule_batches values ('batch-initial', ?)").run(targetAuthUserId)
-      fapiaorule.prepare("insert into fapiaorule_batch_items values ('item-initial', 'batch-initial', ?)").run(initialPath)
+      createFapiaoErasureSchema(fapiaorule)
+      fapiaorule.prepare(
+        "insert into fapiaorule_batches (id, owner_auth_user_id) values ('batch-initial', ?)",
+      ).run(targetAuthUserId)
+      fapiaorule.prepare(
+        "insert into fapiaorule_batch_items (id, batch_id, stored_path) values ('item-initial', 'batch-initial', ?)",
+      ).run(initialPath)
+      createExpensesCoreSchema(expenses)
     } finally {
       platform.close()
       formdesk.close()
       seal.close()
       fapiaorule.close()
+      expenses.close()
     }
 
     const snapshotAttempts = []
@@ -1043,6 +4129,8 @@ test('retries Fapiao metadata and file backups as one stable snapshot pair', asy
       sealSqlite: paths.seal,
       fapiaoruleSqlite: paths.fapiaorule,
       fapiaoruleStorageDir: storageDir,
+      expensesSqlite: paths.expenses,
+      expensesStorageDir: path.join(tmpdir, 'expenses-uploads'),
       authUserId: targetAuthUserId,
       stokaMode: 'none',
     }, {
@@ -1053,8 +4141,12 @@ test('retries Fapiao metadata and file backups as one stable snapshot pair', asy
         writeFileSync(latePath, 'late file')
         const live = new DatabaseSync(paths.fapiaorule)
         try {
-          live.prepare("insert into fapiaorule_batches values ('batch-late', ?)").run(targetAuthUserId)
-          live.prepare("insert into fapiaorule_batch_items values ('item-late', 'batch-late', ?)").run(latePath)
+          live.prepare(
+            "insert into fapiaorule_batches (id, owner_auth_user_id) values ('batch-late', ?)",
+          ).run(targetAuthUserId)
+          live.prepare(
+            "insert into fapiaorule_batch_items (id, batch_id, stored_path) values ('item-late', 'batch-late', ?)",
+          ).run(latePath)
         } finally {
           live.close()
         }
@@ -1087,6 +4179,7 @@ test('retries Fapiao metadata and file backups as one stable snapshot pair', asy
       storageDir,
       authUserId: targetAuthUserId,
       apply: true,
+      metadataBackupPath: result.artifacts.fapiaorule.path,
       fileBackupPath: result.artifacts.fapiaoruleFiles.path,
     })
     await assert.rejects(stat(initialPath), /ENOENT/)
@@ -1103,60 +4196,62 @@ test('retries Fapiao metadata and file backups as one stable snapshot pair', asy
   }
 })
 
+test('Fapiao snapshot validation preserves a FOREIGN replacement after backup creation', async () => {
+  const tmpdir = await mkdtemp(path.join(os.tmpdir(), 'trada-delete-auth-fapiao-attempt-race-'))
+  const sqlitePath = path.join(tmpdir, 'fapiaorule.sqlite')
+  const storageDir = path.join(tmpdir, 'uploads')
+  const storedPath = path.join(storageDir, 'batch-owned', 'invoice.pdf')
+  const retainedExpectedPath = path.join(tmpdir, 'retained-expected.sqlite')
+  const foreignContents = 'FOREIGN snapshot basename bytes\n'
+  let replacedAttemptPath
+
+  try {
+    await mkdir(path.dirname(storedPath), { recursive: true })
+    await writeFile(storedPath, 'owned invoice')
+    const db = new DatabaseSync(sqlitePath)
+    try {
+      createFapiaoErasureSchema(db)
+      db.prepare(
+        "insert into fapiaorule_batches (id, owner_auth_user_id) values ('batch-owned', ?)",
+      ).run(targetAuthUserId)
+      db.prepare(
+        "insert into fapiaorule_batch_items (id, batch_id, stored_path) values ('item-owned', 'batch-owned', ?)",
+      ).run(storedPath)
+    } finally {
+      db.close()
+    }
+
+    assert.throws(
+      () => backupStableFapiaoSnapshotPair({
+        sqlitePath,
+        storageDir,
+        authUserId: targetAuthUserId,
+        sqliteBackupPath: path.join(tmpdir, 'metadata.sqlite'),
+        fileBackupPath: path.join(tmpdir, 'files.sqlite'),
+        afterMetadataSnapshot: ({ attempt, sqliteBackupPath }) => {
+          if (attempt !== 1) return
+          replacedAttemptPath = sqliteBackupPath
+          renameSync(sqliteBackupPath, retainedExpectedPath)
+          writeFileSync(sqliteBackupPath, foreignContents, { flag: 'wx', mode: 0o600 })
+        },
+      }),
+      /database|SQLite|schema/i,
+    )
+    assert.equal(await readFile(replacedAttemptPath, 'utf8'), foreignContents)
+    const retained = new DatabaseSync(retainedExpectedPath, { readOnly: true })
+    try {
+      assert.equal(String(Object.values(retained.prepare('pragma quick_check').get())[0]), 'ok')
+    } finally {
+      retained.close()
+    }
+  } finally {
+    await rm(tmpdir, { recursive: true, force: true })
+  }
+})
+
 test('handles Seal local references by backing up, deleting profile access, and pseudonymizing retained records', async () => {
   await withTempSqlite('seal.sqlite', (db) => {
-    db.exec(`
-      create table seal_profiles (
-        auth_user_id text primary key,
-        username text not null,
-        display_name text not null,
-        status text not null default 'active',
-        created_at text not null,
-        updated_at text not null
-      );
-      create table seal_cases (
-        id text primary key,
-        title text not null,
-        seal_reason text not null,
-        status text not null,
-        operator_auth_user_id text not null,
-        operator_username text not null,
-        operator_display_name text not null,
-        created_at text not null,
-        updated_at text not null
-      );
-      create table seal_case_grants (
-        id text primary key,
-        case_id text not null,
-        grantee_auth_user_id text not null,
-        can_read integer not null default 1,
-        can_write integer not null default 0,
-        created_at text not null
-      );
-      create table seal_asset_versions (
-        id text primary key,
-        asset_id text not null,
-        kind text not null,
-        name text not null,
-        owner_auth_user_id text not null,
-        image_path text not null,
-        image_hash text not null,
-        width_px integer not null,
-        height_px integer not null,
-        enabled integer not null default 1,
-        created_at text not null
-      );
-      create table seal_audit_logs (
-        id text primary key,
-        case_id text not null default '',
-        actor_auth_user_id text not null,
-        actor_username text not null,
-        actor_display_name text not null,
-        action text not null,
-        detail_json text not null default '{}',
-        created_at text not null
-      );
-    `)
+    createSealErasureSchema(db)
     db.prepare(
       `insert into seal_profiles(auth_user_id, username, display_name, status, created_at, updated_at)
        values (?, 'target', 'Target', 'active', 'now', 'now')`,
@@ -1166,11 +4261,20 @@ test('handles Seal local references by backing up, deleting profile access, and 
        values ('auth-user-keep', 'keep', 'Keep', 'active', 'now', 'now')`,
     ).run()
     db.prepare(
+      `insert into seal_permission_overrides(auth_user_id, permission_key)
+       values (?, 'case.delete')`,
+    ).run(targetAuthUserId)
+    db.prepare(
       `insert into seal_cases(
         id, title, seal_reason, status, operator_auth_user_id, operator_username,
         operator_display_name, created_at, updated_at
       ) values ('case-target', '合同', '审批', 'archived', ?, 'target', 'Target', 'now', 'now')`,
     ).run(targetAuthUserId)
+    db.prepare(
+      `insert into seal_cases_fts(
+        case_id, title, seal_reason, operator, source_file_name, asset_names, content
+      ) values ('case-target', '合同', '审批', 'target Target', '', '', '')`,
+    ).run()
     db.prepare(
       `insert into seal_case_grants(id, case_id, grantee_auth_user_id, created_at)
        values ('grant-target', 'case-target', ?, 'now')`,
@@ -1187,6 +4291,39 @@ test('handles Seal local references by backing up, deleting profile access, and 
         action, detail_json, created_at
       ) values ('audit-target', 'case-target', ?, 'target', 'Target', 'case_created', ?, 'now')`,
     ).run(targetAuthUserId, JSON.stringify({ authUserId: targetAuthUserId }))
+    db.prepare(
+      `insert into seal_feishu_connections(
+        id, app_secret_ciphertext, verification_token_ciphertext, updated_by_auth_user_id
+      ) values ('connection-target', 'shared-secret-cipher', 'shared-token-cipher', ?)`,
+    ).run(targetAuthUserId)
+    db.prepare(
+      `insert into seal_feishu_connection_mappings(connection_id, updated_by_auth_user_id)
+       values ('connection-target', ?)`,
+    ).run(targetAuthUserId)
+    db.prepare(
+      `insert into seal_feishu_connection_drafts(
+        auth_user_id, app_secret_ciphertext, verification_token_ciphertext
+      ) values (?, 'draft-secret-cipher', 'draft-token-cipher')`,
+    ).run(targetAuthUserId)
+    db.prepare(
+      `insert into seal_feishu_identity_links(
+        id, connection_id, feishu_user_id, feishu_user_name, auth_user_id
+      ) values ('identity-target', 'connection-target', 'feishu-target', 'Target Feishu', ?)`,
+    ).run(targetAuthUserId)
+    db.prepare(
+      `insert into seal_feishu_approval_batches(
+        id, connection_id, instance_code, applicant_feishu_user_id, operator_auth_user_id
+      ) values (
+        'approval-target', 'connection-target', 'instance-target', 'feishu-target', 'auth-user-keep'
+      )`,
+    ).run()
+    db.prepare(
+      `insert into seal_feishu_events(
+        id, connection_id, instance_code, applicant_feishu_user_id
+      ) values
+        ('event-target', 'connection-target', 'instance-target', 'feishu-target'),
+        ('event-keep', 'connection-target', 'instance-keep', 'feishu-keep')`,
+    ).run()
   }, async (sqlitePath) => {
     const dryRun = purgeSealSqlite({ sqlitePath, authUserId: targetAuthUserId, apply: false })
 
@@ -1195,8 +4332,23 @@ test('handles Seal local references by backing up, deleting profile access, and 
     assert.equal(dryRun.caseGrants, 1)
     assert.equal(dryRun.assetVersions, 1)
     assert.equal(dryRun.auditLogs, 1)
+    assert.equal(dryRun.permissionOverrides, 1)
+    assert.equal(dryRun.caseFtsRows, 1)
+    assert.equal(dryRun.feishuIdentityLinks, 1)
+    assert.equal(dryRun.feishuConnectionDrafts, 1)
+    assert.equal(dryRun.feishuConnectionsUpdatedBy, 1)
+    assert.equal(dryRun.feishuMappingsUpdatedBy, 1)
+    assert.equal(dryRun.feishuApprovalBatches, 1)
+    assert.equal(dryRun.feishuEvents, 1)
 
-    const summary = purgeSealSqlite({ sqlitePath, authUserId: targetAuthUserId, apply: true })
+    const metadataBackupPath = path.join(path.dirname(sqlitePath), 'seal-initial.sqlite')
+    backupSqliteDatabase(sqlitePath, metadataBackupPath)
+    const summary = purgeSealSqlite({
+      sqlitePath,
+      authUserId: targetAuthUserId,
+      apply: true,
+      metadataBackupPath,
+    })
     const pseudonym = pseudonymizedAuthUserId(targetAuthUserId)
 
     assert.deepEqual(summary, dryRun)
@@ -1211,35 +4363,880 @@ test('handles Seal local references by backing up, deleting profile access, and 
       assert.equal(scalar(db, 'select count(*) as value from seal_audit_logs where actor_auth_user_id = ?', [pseudonym]), 1)
       assert.equal(scalar(db, 'select count(*) as value from seal_audit_logs where detail_json like ?', [`%${pseudonym}%`]), 1)
       assert.equal(scalar(db, 'select count(*) as value from seal_audit_logs where detail_json like ?', [`%${targetAuthUserId}%`]), 0)
+      assert.equal(scalar(db, 'select count(*) as value from seal_permission_overrides where auth_user_id = ?', [targetAuthUserId]), 0)
+      assert.equal(scalar(db, 'select count(*) as value from seal_feishu_identity_links where auth_user_id = ?', [targetAuthUserId]), 0)
+      assert.equal(scalar(db, 'select count(*) as value from seal_feishu_connection_drafts where auth_user_id = ?', [targetAuthUserId]), 0)
+      assert.equal(scalar(db, "select count(*) as value from seal_feishu_approval_batches where id = 'approval-target'"), 0)
+      assert.equal(scalar(db, "select count(*) as value from seal_feishu_events where id = 'event-target'"), 0)
+      assert.equal(scalar(db, "select count(*) as value from seal_feishu_events where id = 'event-keep'"), 1)
+      assert.deepEqual(
+        { ...db.prepare(
+          `select app_secret_ciphertext, verification_token_ciphertext, updated_by_auth_user_id
+           from seal_feishu_connections where id = 'connection-target'`,
+        ).get() },
+        {
+          app_secret_ciphertext: 'shared-secret-cipher',
+          verification_token_ciphertext: 'shared-token-cipher',
+          updated_by_auth_user_id: pseudonym,
+        },
+      )
+      assert.equal(
+        db.prepare(
+          `select updated_by_auth_user_id from seal_feishu_connection_mappings
+           where connection_id = 'connection-target'`,
+        ).get().updated_by_auth_user_id,
+        pseudonym,
+      )
+      assert.equal(
+        db.prepare("select operator from seal_cases_fts where case_id = 'case-target'").get().operator,
+        '已删除账号',
+      )
+      assert.deepEqual(
+        { ...db.prepare(
+          `select actor_username, actor_display_name from seal_audit_logs
+           where id = 'audit-target'`,
+        ).get() },
+        { actor_username: '', actor_display_name: '已删除账号' },
+      )
     } finally {
       db.close()
     }
   })
 })
 
+test('every non-Expenses SQLite adapter refuses target rows added after the initial metadata backup', async () => {
+  const tmpdir = await mkdtemp(path.join(os.tmpdir(), 'trada-delete-auth-backup-drift-'))
+  const paths = Object.fromEntries(['platform', 'formdesk', 'seal', 'fapiaorule'].map((key) => [
+    key,
+    path.join(tmpdir, `${key}.sqlite`),
+  ]))
+
+  try {
+    const platform = new DatabaseSync(paths.platform)
+    const formdesk = new DatabaseSync(paths.formdesk)
+    const seal = new DatabaseSync(paths.seal)
+    const fapiaorule = new DatabaseSync(paths.fapiaorule)
+    try {
+      createPlatformErasureSchema(platform)
+      createFormdeskErasureSchema(formdesk)
+      createSealErasureSchema(seal)
+      createFapiaoErasureSchema(fapiaorule)
+      platform.prepare(`insert into shared_accounts(
+        id, username, display_name, password_hash, status
+      ) values (?, 'target', 'Target', 'hash', 'active')`).run(targetAuthUserId)
+      formdesk.prepare(`insert into users(
+        id, username, name, auth_user_id, password_hash
+      ) values ('form-target', 'target', 'Target', ?, 'hash')`).run(targetAuthUserId)
+      seal.prepare(
+        `insert into seal_profiles(auth_user_id, username, display_name)
+         values (?, 'target', 'Target')`,
+      ).run(targetAuthUserId)
+      fapiaorule.prepare(
+        `insert into fapiaorule_audit_logs(id, actor_auth_user_id, actor_display_name)
+         values ('audit-target', ?, 'Target')`,
+      ).run(targetAuthUserId)
+    } finally {
+      platform.close()
+      formdesk.close()
+      seal.close()
+      fapiaorule.close()
+    }
+
+    const backups = Object.fromEntries(Object.entries(paths).map(([key, sqlitePath]) => {
+      const backupPath = path.join(tmpdir, `${key}-initial.sqlite`)
+      backupSqliteDatabase(sqlitePath, backupPath)
+      return [key, backupPath]
+    }))
+
+    const platformLive = new DatabaseSync(paths.platform)
+    const formdeskLive = new DatabaseSync(paths.formdesk)
+    const sealLive = new DatabaseSync(paths.seal)
+    const fapiaoLive = new DatabaseSync(paths.fapiaorule)
+    try {
+      platformLive.prepare(`insert into shared_sessions(
+        id, account_id, token_hash
+      ) values ('late-session', ?, 'late-token')`).run(targetAuthUserId)
+      formdeskLive.prepare(
+        `insert into user_permission_overrides(user_id, permission_key)
+         values ('form-target', 'late.permission')`,
+      ).run()
+      sealLive.prepare(
+        `insert into seal_permission_overrides(auth_user_id, permission_key)
+         values (?, 'late.permission')`,
+      ).run(targetAuthUserId)
+      fapiaoLive.prepare(
+        `insert into fapiaorule_settings(key, updated_by_auth_user_id)
+         values ('late-setting', ?)`,
+      ).run(targetAuthUserId)
+    } finally {
+      platformLive.close()
+      formdeskLive.close()
+      sealLive.close()
+      fapiaoLive.close()
+    }
+
+    const attempts = [
+      () => purgePlatformSqlite({
+        sqlitePath: paths.platform, authUserId: targetAuthUserId, apply: true,
+        metadataBackupPath: backups.platform,
+      }),
+      () => purgeFormdeskSqlite({
+        sqlitePath: paths.formdesk, authUserId: targetAuthUserId, apply: true,
+        metadataBackupPath: backups.formdesk,
+      }),
+      () => purgeSealSqlite({
+        sqlitePath: paths.seal, authUserId: targetAuthUserId, apply: true,
+        metadataBackupPath: backups.seal,
+      }),
+      () => purgeFapiaoSqlite({
+        sqlitePath: paths.fapiaorule, authUserId: targetAuthUserId, apply: true,
+        metadataBackupPath: backups.fapiaorule,
+      }),
+    ]
+    for (const attempt of attempts) {
+      assert.throws(attempt, /target changed after the initial backup set/i)
+    }
+
+    const platformAfter = new DatabaseSync(paths.platform, { readOnly: true })
+    const formdeskAfter = new DatabaseSync(paths.formdesk, { readOnly: true })
+    const sealAfter = new DatabaseSync(paths.seal, { readOnly: true })
+    const fapiaoAfter = new DatabaseSync(paths.fapiaorule, { readOnly: true })
+    try {
+      assert.equal(scalar(platformAfter, 'select count(*) as value from shared_accounts where id = ?', [targetAuthUserId]), 1)
+      assert.equal(scalar(formdeskAfter, 'select count(*) as value from users where auth_user_id = ?', [targetAuthUserId]), 1)
+      assert.equal(scalar(sealAfter, 'select count(*) as value from seal_profiles where auth_user_id = ?', [targetAuthUserId]), 1)
+      assert.equal(scalar(fapiaoAfter, 'select count(*) as value from fapiaorule_audit_logs where actor_auth_user_id = ?', [targetAuthUserId]), 1)
+    } finally {
+      platformAfter.close()
+      formdeskAfter.close()
+      sealAfter.close()
+      fapiaoAfter.close()
+    }
+  } finally {
+    await rm(tmpdir, { recursive: true, force: true })
+  }
+})
+
+test('cross-App erasure resumes from one durable backup set and never deletes post-backup target drift', async () => {
+  const tmpdir = await mkdtemp(path.join(os.tmpdir(), 'trada-delete-auth-checkpoint-resume-'))
+  const paths = {
+    platform: path.join(tmpdir, 'platform.sqlite'),
+    formdesk: path.join(tmpdir, 'formdesk.sqlite'),
+    seal: path.join(tmpdir, 'seal.sqlite'),
+    fapiaorule: path.join(tmpdir, 'fapiaorule.sqlite'),
+    expenses: path.join(tmpdir, 'expenses.sqlite'),
+    backupDir: path.join(tmpdir, 'backups'),
+  }
+
+  try {
+    const platform = new DatabaseSync(paths.platform)
+    const formdesk = new DatabaseSync(paths.formdesk)
+    const seal = new DatabaseSync(paths.seal)
+    const fapiaorule = new DatabaseSync(paths.fapiaorule)
+    const expenses = new DatabaseSync(paths.expenses)
+    try {
+      createPlatformErasureSchema(platform)
+      createFormdeskErasureSchema(formdesk)
+      createSealErasureSchema(seal)
+      createFapiaoErasureSchema(fapiaorule)
+      createExpensesCoreSchema(expenses)
+      platform.prepare(`insert into shared_accounts(
+        id, username, display_name, password_hash, status, updated_at
+      ) values (?, 'target', 'Target', 'hash', 'active', 'before-freeze')`).run(targetAuthUserId)
+      formdesk.prepare(`insert into users(
+        id, username, name, auth_user_id, password_hash
+      ) values ('form-target', 'target', 'Target', ?, 'hash')`).run(targetAuthUserId)
+      seal.prepare(
+        `insert into seal_profiles(auth_user_id, username, display_name)
+         values (?, 'target', 'Target')`,
+      ).run(targetAuthUserId)
+      seal.prepare(
+        `insert into seal_permission_overrides(auth_user_id, permission_key)
+         values (?, 'case.delete')`,
+      ).run(targetAuthUserId)
+      fapiaorule.prepare(
+        `insert into fapiaorule_rule_backups(id, actor_auth_user_id, actor_display_name)
+         values ('rule-target', ?, 'Target')`,
+      ).run(targetAuthUserId)
+    } finally {
+      platform.close()
+      formdesk.close()
+      seal.close()
+      fapiaorule.close()
+      expenses.close()
+    }
+
+    const options = {
+      mode: 'apply',
+      authUserId: targetAuthUserId,
+      allowExpensesTestPathFallback: true,
+      platformSqlite: paths.platform,
+      formdeskSqlite: paths.formdesk,
+      sealSqlite: paths.seal,
+      fapiaoruleSqlite: paths.fapiaorule,
+      fapiaoruleStorageDir: path.join(tmpdir, 'fapiaorule-uploads'),
+      expensesSqlite: paths.expenses,
+      expensesStorageDir: path.join(tmpdir, 'expenses-uploads'),
+      backupDir: paths.backupDir,
+      stokaMode: 'none',
+    }
+    assert.throws(
+      () => runCli({
+        ...options,
+        afterAccountErasurePhase: ({ phase }) => {
+          if (phase === 'seal') throw new Error('simulated crash after Seal commit')
+        },
+      }),
+      /simulated crash after Seal commit/,
+    )
+
+    const checkpointPath = path.join(paths.backupDir, 'delete-auth-user-checkpoint.json')
+    const manifestPath = path.join(paths.backupDir, 'backup-manifest.json')
+    const manifestBefore = await readFile(manifestPath)
+    const manifest = JSON.parse(manifestBefore.toString('utf8'))
+    const artifactNames = Object.values(manifest.artifacts).map((entry) => entry.filename).sort()
+    let checkpoint = JSON.parse(await readFile(checkpointPath, 'utf8'))
+    assert.deepEqual(
+      { expenses: checkpoint.phases.expenses, fapiaorule: checkpoint.phases.fapiaorule, seal: checkpoint.phases.seal },
+      { expenses: true, fapiaorule: true, seal: false },
+    )
+
+    const formdeskDrift = new DatabaseSync(paths.formdesk)
+    try {
+      formdeskDrift.prepare(
+        `insert into user_permission_overrides(user_id, permission_key)
+         values ('form-target', 'late.permission')`,
+      ).run()
+    } finally {
+      formdeskDrift.close()
+    }
+    assert.throws(
+      () => runCli(options),
+      /FormDesk target changed after the initial backup set/,
+    )
+    checkpoint = JSON.parse(await readFile(checkpointPath, 'utf8'))
+    assert.equal(checkpoint.phases.seal, true)
+    assert.equal(checkpoint.phases.formdesk, false)
+    const formdeskAfterRefusal = new DatabaseSync(paths.formdesk, { readOnly: true })
+    try {
+      assert.equal(
+        scalar(formdeskAfterRefusal, "select count(*) as value from user_permission_overrides where permission_key = 'late.permission'"),
+        1,
+      )
+      assert.equal(scalar(formdeskAfterRefusal, 'select count(*) as value from users where auth_user_id = ?', [targetAuthUserId]), 1)
+    } finally {
+      formdeskAfterRefusal.close()
+    }
+
+    const removeOnlyTestDrift = new DatabaseSync(paths.formdesk)
+    try {
+      removeOnlyTestDrift.prepare(
+        "delete from user_permission_overrides where user_id = 'form-target' and permission_key = 'late.permission'",
+      ).run()
+    } finally {
+      removeOnlyTestDrift.close()
+    }
+    const completed = runCli(options)
+    assert.equal(completed.platform.sharedAccounts, 1)
+    assert.equal(completed.formdesk.users, 1)
+    assert.equal(completed.seal.profiles, 1)
+    assert.equal(completed.fapiaorule.ruleBackups, 1)
+    assert.equal(completed.stoka, null)
+    assert.deepEqual(await readFile(manifestPath), manifestBefore)
+    const finalEntries = (await readdir(paths.backupDir)).sort()
+    assert.deepEqual(
+      finalEntries,
+      [
+        ...artifactNames,
+        '.trada-account-erasure-terminal',
+        'backup-manifest.json',
+        'delete-auth-user-checkpoint.json',
+      ].sort(),
+    )
+    for (const terminalName of await readdir(path.join(
+      paths.backupDir,
+      '.trada-account-erasure-terminal',
+    ))) {
+      assert.equal(
+        await readFile(path.join(
+          paths.backupDir,
+          '.trada-account-erasure-terminal',
+          terminalName,
+        ), 'utf8'),
+        'TRADA_ERASED_ENTRY_V1\n',
+      )
+    }
+    checkpoint = JSON.parse(await readFile(checkpointPath, 'utf8'))
+    assert.equal(Object.values(checkpoint.phases).every(Boolean), true)
+
+    const platformAfter = new DatabaseSync(paths.platform, { readOnly: true })
+    const formdeskAfter = new DatabaseSync(paths.formdesk, { readOnly: true })
+    const sealAfter = new DatabaseSync(paths.seal, { readOnly: true })
+    const fapiaoAfter = new DatabaseSync(paths.fapiaorule, { readOnly: true })
+    const expensesAfter = new DatabaseSync(paths.expenses, { readOnly: true })
+    try {
+      assert.equal(scalar(platformAfter, 'select count(*) as value from shared_accounts where id = ?', [targetAuthUserId]), 0)
+      assert.equal(scalar(platformAfter, 'select count(*) as value from shared_sessions where account_id = ?', [targetAuthUserId]), 0)
+      assert.equal(scalar(platformAfter, 'select count(*) as value from module_grants where account_id = ?', [targetAuthUserId]), 0)
+      assert.equal(scalar(formdeskAfter, 'select count(*) as value from users where auth_user_id = ?', [targetAuthUserId]), 0)
+      assert.equal(scalar(formdeskAfter, 'select count(*) as value from user_permission_overrides where user_id = ?', ['form-target']), 0)
+      assert.equal(scalar(sealAfter, 'select count(*) as value from seal_profiles where auth_user_id = ?', [targetAuthUserId]), 0)
+      assert.equal(scalar(sealAfter, 'select count(*) as value from seal_permission_overrides where auth_user_id = ?', [targetAuthUserId]), 0)
+      assert.equal(scalar(fapiaoAfter, 'select count(*) as value from fapiaorule_rule_backups where actor_auth_user_id = ?', [targetAuthUserId]), 0)
+      assert.equal(scalar(expensesAfter, 'select count(*) as value from expenses_batches where owner_auth_user_id = ?', [targetAuthUserId]), 0)
+      assert.equal(scalar(expensesAfter, 'select count(*) as value from expenses_feishu_identity_links where auth_user_id = ?', [targetAuthUserId]), 0)
+    } finally {
+      platformAfter.close()
+      formdeskAfter.close()
+      sealAfter.close()
+      fapiaoAfter.close()
+      expensesAfter.close()
+    }
+  } finally {
+    await rm(tmpdir, { recursive: true, force: true })
+  }
+})
+
+test('checkpoint SIGKILL after held-inode sanitization resumes with marker-only terminal state', async () => {
+  const tmpdir = await mkdtemp(path.join(os.tmpdir(), 'trada-delete-auth-checkpoint-sanitize-crash-'))
+  const paths = {
+    platform: path.join(tmpdir, 'platform.sqlite'),
+    formdesk: path.join(tmpdir, 'formdesk.sqlite'),
+    seal: path.join(tmpdir, 'seal.sqlite'),
+    fapiaorule: path.join(tmpdir, 'fapiaorule.sqlite'),
+    expenses: path.join(tmpdir, 'expenses.sqlite'),
+    backupDir: path.join(tmpdir, 'backups'),
+  }
+  try {
+    const platform = new DatabaseSync(paths.platform)
+    const formdesk = new DatabaseSync(paths.formdesk)
+    const seal = new DatabaseSync(paths.seal)
+    const fapiaorule = new DatabaseSync(paths.fapiaorule)
+    const expenses = new DatabaseSync(paths.expenses)
+    try {
+      createPlatformErasureSchema(platform)
+      createFormdeskErasureSchema(formdesk)
+      createSealErasureSchema(seal)
+      createFapiaoErasureSchema(fapiaorule)
+      createExpensesCoreSchema(expenses)
+      platform.prepare(`insert into shared_accounts(
+        id, username, display_name, password_hash, status, updated_at
+      ) values (?, 'target', 'Target', 'hash', 'active', 'before-freeze')`).run(targetAuthUserId)
+      formdesk.prepare(`insert into users(
+        id, username, name, auth_user_id, password_hash
+      ) values ('form-target', 'target', 'Target', ?, 'hash')`).run(targetAuthUserId)
+      seal.prepare(
+        `insert into seal_profiles(auth_user_id, username, display_name)
+         values (?, 'target', 'Target')`,
+      ).run(targetAuthUserId)
+    } finally {
+      platform.close()
+      formdesk.close()
+      seal.close()
+      fapiaorule.close()
+      expenses.close()
+    }
+    const options = {
+      mode: 'apply',
+      authUserId: targetAuthUserId,
+      allowExpensesTestPathFallback: true,
+      platformSqlite: paths.platform,
+      formdeskSqlite: paths.formdesk,
+      sealSqlite: paths.seal,
+      fapiaoruleSqlite: paths.fapiaorule,
+      fapiaoruleStorageDir: path.join(tmpdir, 'fapiaorule-uploads'),
+      expensesSqlite: paths.expenses,
+      expensesStorageDir: path.join(tmpdir, 'expenses-uploads'),
+      backupDir: paths.backupDir,
+      stokaMode: 'none',
+    }
+    const workerSource = `
+      import { runCli } from ${JSON.stringify(new URL('./delete-auth-user.mjs', import.meta.url).href)}
+      const options = JSON.parse(process.argv[1])
+      runCli({
+        ...options,
+        beforeCheckpointStorageMutation: ({ phase }) => {
+          if (phase === 'after-source-sanitize-before-capture') process.kill(process.pid, 'SIGKILL')
+        },
+      })
+    `
+    const crashed = spawnSync(process.execPath, [
+      '--input-type=module',
+      '-e',
+      workerSource,
+      JSON.stringify(options),
+    ], { cwd: process.cwd(), encoding: 'utf8' })
+    assert.equal(crashed.signal, 'SIGKILL')
+    const interruptedTemps = (await readdir(paths.backupDir))
+      .filter((name) => name.startsWith('.delete-auth-user-checkpoint.json.') && name.endsWith('.tmp'))
+    assert.equal(interruptedTemps.length, 1)
+    assert.equal(
+      await readFile(path.join(paths.backupDir, interruptedTemps[0]), 'utf8'),
+      'TRADA_ERASED_ENTRY_V1\n',
+    )
+
+    const completed = runCli(options)
+    assert.equal(completed.platform.sharedAccounts, 1)
+    const terminalFiles = await regularFilesBelow(
+      path.join(paths.backupDir, '.trada-account-erasure-terminal'),
+    )
+    assert.ok(terminalFiles.length >= 2)
+    for (const terminalFile of terminalFiles) {
+      const contents = await readFile(terminalFile, 'utf8')
+      assert.equal(contents, 'TRADA_ERASED_ENTRY_V1\n')
+      assert.doesNotMatch(contents, /auth-user-|Target|preparing|active/)
+    }
+  } finally {
+    await rm(tmpdir, { recursive: true, force: true })
+  }
+})
+
+test('checkpoint exchange SIGKILL before old capture resumes from its exact durable generation record', async () => {
+  const tmpdir = await mkdtemp(path.join(os.tmpdir(), 'trada-delete-auth-checkpoint-exchange-crash-'))
+  const paths = {
+    platform: path.join(tmpdir, 'platform.sqlite'),
+    formdesk: path.join(tmpdir, 'formdesk.sqlite'),
+    seal: path.join(tmpdir, 'seal.sqlite'),
+    fapiaorule: path.join(tmpdir, 'fapiaorule.sqlite'),
+    expenses: path.join(tmpdir, 'expenses.sqlite'),
+    backupDir: path.join(tmpdir, 'backups'),
+  }
+  try {
+    createMinimalAccountErasureFixture(paths)
+    const options = {
+      mode: 'apply',
+      authUserId: targetAuthUserId,
+      allowExpensesTestPathFallback: true,
+      platformSqlite: paths.platform,
+      formdeskSqlite: paths.formdesk,
+      sealSqlite: paths.seal,
+      fapiaoruleSqlite: paths.fapiaorule,
+      fapiaoruleStorageDir: path.join(tmpdir, 'fapiaorule-uploads'),
+      expensesSqlite: paths.expenses,
+      expensesStorageDir: path.join(tmpdir, 'expenses-uploads'),
+      backupDir: paths.backupDir,
+      stokaMode: 'none',
+    }
+    const crashed = runAccountErasureCheckpointCrashChild(
+      options,
+      'before-old-checkpoint-capture',
+    )
+    assert.equal(crashed.signal, 'SIGKILL')
+
+    const checkpointPath = path.join(paths.backupDir, 'delete-auth-user-checkpoint.json')
+    const interruptedCheckpoint = JSON.parse(await readFile(checkpointPath, 'utf8'))
+    assert.equal(interruptedCheckpoint.schemaVersion, 2)
+    assert.ok(interruptedCheckpoint.displacedGeneration)
+    const displacedName = interruptedCheckpoint.displacedGeneration.temporaryName
+    const displacedPath = path.join(paths.backupDir, displacedName)
+    const displacedPlaintext = await readFile(displacedPath, 'utf8')
+    assert.match(displacedPlaintext, /"state": "preparing"/)
+    assert.match(displacedPlaintext, new RegExp(targetAuthUserId))
+
+    const completed = runCli(options)
+    assert.equal(completed.platform.sharedAccounts, 1)
+    const finalCheckpoint = JSON.parse(await readFile(checkpointPath, 'utf8'))
+    assert.equal(Object.values(finalCheckpoint.phases).every(Boolean), true)
+    assert.equal(
+      (await readdir(paths.backupDir)).some((name) => (
+        name.startsWith('.delete-auth-user-checkpoint.json.') && name.endsWith('.tmp')
+      )),
+      false,
+    )
+    for (const terminalFile of await regularFilesBelow(
+      path.join(paths.backupDir, '.trada-account-erasure-terminal'),
+    )) {
+      const contents = await readFile(terminalFile, 'utf8')
+      assert.equal(contents, 'TRADA_ERASED_ENTRY_V1\n')
+      assert.doesNotMatch(contents, /auth-user-|Target|preparing|active/)
+    }
+  } finally {
+    await rm(tmpdir, { recursive: true, force: true })
+  }
+})
+
+test('checkpoint schema v1 remains readable and upgrades on the next durable publication', async () => {
+  const tmpdir = await mkdtemp(path.join(os.tmpdir(), 'trada-delete-auth-checkpoint-v1-upgrade-'))
+  const paths = {
+    platform: path.join(tmpdir, 'platform.sqlite'),
+    formdesk: path.join(tmpdir, 'formdesk.sqlite'),
+    seal: path.join(tmpdir, 'seal.sqlite'),
+    fapiaorule: path.join(tmpdir, 'fapiaorule.sqlite'),
+    expenses: path.join(tmpdir, 'expenses.sqlite'),
+    backupDir: path.join(tmpdir, 'backups'),
+  }
+  try {
+    createMinimalAccountErasureFixture(paths)
+    const options = {
+      mode: 'apply',
+      authUserId: targetAuthUserId,
+      allowExpensesTestPathFallback: true,
+      platformSqlite: paths.platform,
+      formdeskSqlite: paths.formdesk,
+      sealSqlite: paths.seal,
+      fapiaoruleSqlite: paths.fapiaorule,
+      fapiaoruleStorageDir: path.join(tmpdir, 'fapiaorule-uploads'),
+      expensesSqlite: paths.expenses,
+      expensesStorageDir: path.join(tmpdir, 'expenses-uploads'),
+      backupDir: paths.backupDir,
+      stokaMode: 'none',
+    }
+    assert.throws(
+      () => runCli({
+        ...options,
+        afterAccountErasurePhase: ({ phase }) => {
+          if (phase === 'seal') throw new Error('simulated stop before Seal checkpoint')
+        },
+      }),
+      /simulated stop before Seal checkpoint/,
+    )
+    const checkpointPath = path.join(paths.backupDir, 'delete-auth-user-checkpoint.json')
+    const legacyCheckpoint = JSON.parse(await readFile(checkpointPath, 'utf8'))
+    legacyCheckpoint.schemaVersion = 1
+    delete legacyCheckpoint.displacedGeneration
+    await writeFile(checkpointPath, `${JSON.stringify(legacyCheckpoint, null, 2)}\n`, { mode: 0o600 })
+
+    const completed = runCli(options)
+    assert.equal(completed.platform.sharedAccounts, 1)
+    const upgraded = JSON.parse(await readFile(checkpointPath, 'utf8'))
+    assert.equal(upgraded.schemaVersion, 2)
+    assert.ok(upgraded.displacedGeneration)
+    assert.equal(Object.values(upgraded.phases).every(Boolean), true)
+  } finally {
+    await rm(tmpdir, { recursive: true, force: true })
+  }
+})
+
+test('cross-App retry recognizes an Expenses identity-only commit before its phase checkpoint', async () => {
+  const tmpdir = await mkdtemp(path.join(os.tmpdir(), 'trada-delete-auth-expenses-phase-resume-'))
+  const paths = {
+    platform: path.join(tmpdir, 'platform.sqlite'),
+    formdesk: path.join(tmpdir, 'formdesk.sqlite'),
+    seal: path.join(tmpdir, 'seal.sqlite'),
+    fapiaorule: path.join(tmpdir, 'fapiaorule.sqlite'),
+    expenses: path.join(tmpdir, 'expenses.sqlite'),
+    backupDir: path.join(tmpdir, 'backups'),
+  }
+
+  try {
+    const platform = new DatabaseSync(paths.platform)
+    const formdesk = new DatabaseSync(paths.formdesk)
+    const seal = new DatabaseSync(paths.seal)
+    const fapiaorule = new DatabaseSync(paths.fapiaorule)
+    const expenses = new DatabaseSync(paths.expenses)
+    try {
+      createPlatformErasureSchema(platform)
+      createFormdeskErasureSchema(formdesk)
+      createSealErasureSchema(seal)
+      createFapiaoErasureSchema(fapiaorule)
+      createExpensesCoreSchema(expenses)
+      platform.prepare(`insert into shared_accounts(
+        id, username, display_name, password_hash, status, updated_at
+      ) values (?, 'target', 'Target', 'hash', 'active', 'before-freeze')`).run(targetAuthUserId)
+      expenses.prepare(`insert into expenses_feishu_identity_links(
+        connection_id, auth_user_id, feishu_user_id, feishu_user_name
+      ) values ('connection-target', ?, 'feishu-target', 'Target')`).run(targetAuthUserId)
+    } finally {
+      platform.close()
+      formdesk.close()
+      seal.close()
+      fapiaorule.close()
+      expenses.close()
+    }
+
+    const options = {
+      mode: 'apply',
+      authUserId: targetAuthUserId,
+      allowExpensesTestPathFallback: true,
+      platformSqlite: paths.platform,
+      formdeskSqlite: paths.formdesk,
+      sealSqlite: paths.seal,
+      fapiaoruleSqlite: paths.fapiaorule,
+      fapiaoruleStorageDir: path.join(tmpdir, 'fapiaorule-uploads'),
+      expensesSqlite: paths.expenses,
+      expensesStorageDir: path.join(tmpdir, 'expenses-uploads'),
+      backupDir: paths.backupDir,
+      stokaMode: 'none',
+    }
+    assert.throws(
+      () => runCli({
+        ...options,
+        afterAccountErasurePhase: ({ phase }) => {
+          if (phase === 'expenses') throw new Error('simulated crash after Expenses commit')
+        },
+      }),
+      /simulated crash after Expenses commit/,
+    )
+
+    const checkpointPath = path.join(paths.backupDir, 'delete-auth-user-checkpoint.json')
+    const interruptedCheckpoint = JSON.parse(await readFile(checkpointPath, 'utf8'))
+    assert.equal(interruptedCheckpoint.phases.expenses, false)
+    const afterCommit = new DatabaseSync(paths.expenses, { readOnly: true })
+    try {
+      assert.equal(
+        scalar(afterCommit, 'select count(*) as value from expenses_feishu_identity_links where auth_user_id = ?', [targetAuthUserId]),
+        0,
+      )
+    } finally {
+      afterCommit.close()
+    }
+
+    const completed = runCli(options)
+    assert.equal(completed.expenses.feishuIdentityLinks, 1)
+    const completedCheckpoint = JSON.parse(await readFile(checkpointPath, 'utf8'))
+    assert.equal(completedCheckpoint.phases.expenses, true)
+    assert.equal(Object.values(completedCheckpoint.phases).every(Boolean), true)
+  } finally {
+    await rm(tmpdir, { recursive: true, force: true })
+  }
+})
+
+test('cross-App orchestration stops after committed Expenses cleanup requires recovery', async () => {
+  const tmpdir = await mkdtemp(path.join(os.tmpdir(), 'trada-delete-auth-expenses-cleanup-gate-'))
+  const paths = {
+    platform: path.join(tmpdir, 'platform.sqlite'),
+    formdesk: path.join(tmpdir, 'formdesk.sqlite'),
+    seal: path.join(tmpdir, 'seal.sqlite'),
+    fapiaorule: path.join(tmpdir, 'fapiaorule.sqlite'),
+    expenses: path.join(tmpdir, 'expenses.sqlite'),
+    expensesStorage: path.join(tmpdir, 'expenses-uploads'),
+    backupDir: path.join(tmpdir, 'backups'),
+  }
+  const storedPath = path.join(paths.expensesStorage, 'batch-target', 'invoice.pdf')
+
+  try {
+    await mkdir(path.dirname(storedPath), { recursive: true })
+    await writeFile(storedPath, 'sensitive Expenses upload')
+    const platform = new DatabaseSync(paths.platform)
+    const formdesk = new DatabaseSync(paths.formdesk)
+    const seal = new DatabaseSync(paths.seal)
+    const fapiaorule = new DatabaseSync(paths.fapiaorule)
+    const expenses = new DatabaseSync(paths.expenses)
+    try {
+      createPlatformErasureSchema(platform)
+      createFormdeskErasureSchema(formdesk)
+      createSealErasureSchema(seal)
+      createFapiaoErasureSchema(fapiaorule)
+      createExpensesCoreSchema(expenses)
+      platform.prepare(`insert into shared_accounts(
+        id, username, display_name, password_hash, status, updated_at
+      ) values (?, 'target', 'Target', 'hash', 'active', 'before-freeze')`).run(targetAuthUserId)
+      formdesk.prepare(`insert into users(
+        id, username, name, auth_user_id, password_hash
+      ) values ('form-target', 'target', 'Target', ?, 'hash')`).run(targetAuthUserId)
+      seal.prepare(
+        "insert into seal_profiles(auth_user_id, username, display_name) values (?, 'target', 'Target')",
+      ).run(targetAuthUserId)
+      fapiaorule.prepare(
+        `insert into fapiaorule_rule_backups(id, actor_auth_user_id, actor_display_name)
+         values ('rule-target', ?, 'Target')`,
+      ).run(targetAuthUserId)
+      expenses.prepare(
+        "insert into expenses_batches(id, owner_auth_user_id) values ('batch-target', ?)",
+      ).run(targetAuthUserId)
+      expenses.prepare(
+        `insert into expenses_batch_items(id, batch_id, stored_path)
+         values ('item-target', 'batch-target', ?)`,
+      ).run(storedPath)
+    } finally {
+      platform.close()
+      formdesk.close()
+      seal.close()
+      fapiaorule.close()
+      expenses.close()
+    }
+
+    const options = {
+      mode: 'apply',
+      authUserId: targetAuthUserId,
+      allowExpensesTestPathFallback: true,
+      platformSqlite: paths.platform,
+      formdeskSqlite: paths.formdesk,
+      sealSqlite: paths.seal,
+      fapiaoruleSqlite: paths.fapiaorule,
+      fapiaoruleStorageDir: path.join(tmpdir, 'fapiaorule-uploads'),
+      expensesSqlite: paths.expenses,
+      expensesStorageDir: paths.expensesStorage,
+      backupDir: paths.backupDir,
+      stokaMode: 'none',
+    }
+    let cleanupFailed = false
+    assert.throws(
+      () => runCli({
+        ...options,
+        beforeExpensesStorageMutation: ({ filePath, phase, sourcePath }) => {
+          if (cleanupFailed || phase !== 'before-unlink' || sourcePath || !filePath) return
+          cleanupFailed = true
+          throw Object.assign(new Error('simulated committed Expenses cleanup failure'), { code: 'EIO' })
+        },
+      }),
+      /Expenses.*recovery|required.*Expenses/i,
+    )
+    assert.equal(cleanupFailed, true)
+
+    const checkpointPath = path.join(paths.backupDir, 'delete-auth-user-checkpoint.json')
+    const interrupted = JSON.parse(await readFile(checkpointPath, 'utf8'))
+    assert.equal(interrupted.phases.expenses, false)
+    for (const phase of ['fapiaorule', 'seal', 'formdesk', 'platform']) {
+      assert.equal(interrupted.phases[phase], false, `${phase} must not run after Expenses cleanup warning`)
+    }
+    const expensesAfterCommit = new DatabaseSync(paths.expenses, { readOnly: true })
+    const platformFrozen = new DatabaseSync(paths.platform, { readOnly: true })
+    const formdeskUntouched = new DatabaseSync(paths.formdesk, { readOnly: true })
+    const sealUntouched = new DatabaseSync(paths.seal, { readOnly: true })
+    const fapiaoUntouched = new DatabaseSync(paths.fapiaorule, { readOnly: true })
+    try {
+      assert.equal(scalar(expensesAfterCommit, 'select count(*) as value from expenses_batches'), 0)
+      assert.equal(platformFrozen.prepare('select status from shared_accounts where id = ?').get(targetAuthUserId).status, 'disabled')
+      assert.equal(scalar(formdeskUntouched, 'select count(*) as value from users where auth_user_id = ?', [targetAuthUserId]), 1)
+      assert.equal(scalar(sealUntouched, 'select count(*) as value from seal_profiles where auth_user_id = ?', [targetAuthUserId]), 1)
+      assert.equal(scalar(fapiaoUntouched, 'select count(*) as value from fapiaorule_rule_backups where actor_auth_user_id = ?', [targetAuthUserId]), 1)
+    } finally {
+      expensesAfterCommit.close()
+      platformFrozen.close()
+      formdeskUntouched.close()
+      sealUntouched.close()
+      fapiaoUntouched.close()
+    }
+    const retained = await regularFilesBelow(path.join(
+      paths.expensesStorage,
+      '.trada-account-erasure-quarantine',
+    ))
+    assert.equal(retained.some((filePath) => (
+      !path.basename(filePath).startsWith('.trada-erased-entry-') &&
+      path.basename(filePath) !== 'quarantine-journal.json'
+    )), true)
+
+    const completed = runCli(options)
+    assert.deepEqual(completed.expenses.warnings, [])
+    const finalCheckpoint = JSON.parse(await readFile(checkpointPath, 'utf8'))
+    assert.equal(Object.values(finalCheckpoint.phases).every(Boolean), true)
+    assert.deepEqual(
+      await regularFilesBelow(path.join(
+        paths.expensesStorage,
+        '.trada-account-erasure-quarantine',
+      )),
+      [],
+    )
+  } finally {
+    await rm(tmpdir, { recursive: true, force: true })
+  }
+})
+
+test('cross-App apply completes every schema preflight before freezing the PassAuth account', async () => {
+  const tmpdir = await mkdtemp(path.join(os.tmpdir(), 'trada-delete-auth-preflight-first-'))
+  const platformPath = path.join(tmpdir, 'platform.sqlite')
+  const formdeskPath = path.join(tmpdir, 'formdesk.sqlite')
+  const sealPath = path.join(tmpdir, 'seal.sqlite')
+  const fapiaoPath = path.join(tmpdir, 'fapiaorule.sqlite')
+  const expensesPath = path.join(tmpdir, 'expenses.sqlite')
+  try {
+    const platform = new DatabaseSync(platformPath)
+    const formdesk = new DatabaseSync(formdeskPath)
+    const seal = new DatabaseSync(sealPath)
+    const fapiao = new DatabaseSync(fapiaoPath)
+    const expenses = new DatabaseSync(expensesPath)
+    try {
+      createPlatformErasureSchema(platform)
+      formdesk.exec('create table users (id text primary key, auth_user_id text)')
+      createSealErasureSchema(seal)
+      createFapiaoErasureSchema(fapiao)
+      createExpensesCoreSchema(expenses)
+      platform.prepare(`insert into shared_accounts(
+        id, username, display_name, password_hash, status, updated_at
+      ) values (?, 'target', 'Target', 'hash', 'active', 'before')`).run(targetAuthUserId)
+    } finally {
+      platform.close()
+      formdesk.close()
+      seal.close()
+      fapiao.close()
+      expenses.close()
+    }
+    assert.throws(
+      () => runCli({
+        mode: 'apply',
+        authUserId: targetAuthUserId,
+        allowExpensesTestPathFallback: true,
+        platformSqlite: platformPath,
+        formdeskSqlite: formdeskPath,
+        sealSqlite: sealPath,
+        fapiaoruleSqlite: fapiaoPath,
+        fapiaoruleStorageDir: path.join(tmpdir, 'fapiao-uploads'),
+        expensesSqlite: expensesPath,
+        expensesStorageDir: path.join(tmpdir, 'expenses-uploads'),
+        backupDir: path.join(tmpdir, 'backups'),
+        stokaMode: 'none',
+      }),
+      /FormDesk schema is incomplete/,
+    )
+    const unchanged = new DatabaseSync(platformPath, { readOnly: true })
+    try {
+      assert.deepEqual(
+        { ...unchanged.prepare('select status, updated_at from shared_accounts where id = ?').get(targetAuthUserId) },
+        { status: 'active', updated_at: 'before' },
+      )
+    } finally {
+      unchanged.close()
+    }
+    await assert.rejects(stat(path.join(tmpdir, 'backups', 'delete-auth-user-checkpoint.json')), /ENOENT/)
+  } finally {
+    await rm(tmpdir, { recursive: true, force: true })
+  }
+})
+
 test('Stoka SQL clears all user references before deleting the profile', () => {
   const summarySql = buildStokaSummarySql()
   const applySql = buildStokaApplySql()
+  const snapshotSql = buildStokaTargetSnapshotSql()
 
   assert.match(summarySql, /from users\s+where auth_user_id = :'auth_user_id'/)
-  assert.match(summarySql, /operation_logs_json/)
+  assert.match(summarySql, /'operation_logs'/)
+  assert.match(
+    snapshotSql,
+    /'operation_logs'.*exists\s*\(\s*select 1 from target.*target\.username.*target\.display_name/s,
+  )
+  assert.match(summarySql, /user_permission_overrides/)
+  assert.match(summarySql, /inventory_snapshots_operator_id/)
+  assert.match(summarySql, /shipments_inventory_entered_by/)
+  assert.match(summarySql, /platform_account_id = :'auth_user_id'/)
   assert.match(summarySql, /platform_session_reauth_blocks/)
   assert.match(applySql, /update customer_plans\s+set created_by = null/)
   assert.match(applySql, /update customer_plan_split_templates\s+set created_by = null/)
   assert.match(applySql, /update actual_pickups\s+set created_by = null,\s+cancelled_by = null/)
-  assert.match(applySql, /update shipments\s+set inventory_reminder_notified_by = null/)
+  assert.match(applySql, /update inventory_snapshots\s+set operator_id = null/)
+  assert.match(applySql, /update shipments\s+set inventory_reminder_notified_by = null,\s+inventory_entered_by = null/)
   assert.match(applySql, /update calculation_runs\s+set triggered_by = null/)
   assert.match(applySql, /update allocations\s+set adjusted_by = null/)
   assert.match(applySql, /update backup_files\s+set created_by = null/)
   assert.match(applySql, /update restore_jobs\s+set requested_by = null/)
-  assert.match(applySql, /update operation_logs\s+set user_id = null/)
-  assert.match(applySql, /replace\(old_value::text, current_setting\('trada.auth_user_id'\), current_setting\('trada.pseudonym_auth_user_id'\)\)::jsonb/)
+  assert.match(
+    applySql,
+    /update operation_logs\s+set user_id = case\s+when operation_logs\.user_id = target\.id then null/,
+  )
+  assert.match(applySql, /jsonb_each/)
+  assert.match(applySql, /jsonb_array_elements/)
+  assert.match(applySql, /trada_scrub_identity_jsonb\(\s*old_value/)
+  assert.doesNotMatch(applySql, /replace\(\s*old_value::text/)
+  assert.doesNotMatch(applySql, /replace\(\s*new_value::text/)
+  assert.match(applySql, /target changed after the initial backup set/i)
+  assert.match(applySql, /current_setting\('trada.pseudonym_auth_user_id'\)/)
   assert.doesNotMatch(applySql, /delete from operation_logs/)
   assert.match(
     applySql,
-    /delete from platform_session_reauth_blocks\s+where stoka_user_id in \(select id from target\)/,
+    /delete from platform_session_reauth_blocks\s+where stoka_user_id in \(select id from target\)\s+or platform_account_id/,
   )
+  assert.match(applySql, /delete from user_permission_overrides/)
   assert.match(applySql, /delete from users/)
+  for (const ownershipTable of [
+    'user_permission_overrides',
+    'inventory_snapshots',
+    'shipments',
+    'shortages',
+    'alerts',
+    'platform_session_reauth_blocks',
+  ]) {
+    assert.match(snapshotSql, new RegExp(ownershipTable))
+  }
 })
 
 test('Stoka SQL can render a quoted auth id literal for psql command execution', () => {
@@ -1252,6 +5249,222 @@ test('Stoka SQL can render a quoted auth id literal for psql command execution',
   assert.match(applySql, /set_config\('trada.auth_user_id', 'auth-user-o''hare', true\)/)
   assert.match(applySql, /set_config\('trada.pseudonym_auth_user_id', 'auth-user-deleted-[a-f0-9]{16}', true\)/)
   assert.doesNotMatch(applySql, /:'auth_user_id'/)
+})
+
+test('Stoka psql failures redact SQL, variable values, snapshots, and process output', () => {
+  const passwordHash = 'argon2id-secret-password-hash'
+  const snapshotBase64 = Buffer.from(JSON.stringify({ password_hash: passwordHash })).toString('base64')
+  const sensitiveSql = `select * from users where snapshot = '${snapshotBase64}'`
+  const sensitiveOutput = `database failure ${passwordHash} ${snapshotBase64}`
+  let capturedArgs = null
+
+  assert.throws(
+    () => runStokaPsql({
+      sql: sensitiveSql,
+      authUserId: targetAuthUserId,
+      composeDir: '/tmp/stoka-compose',
+      envFile: '/tmp/stoka.env',
+      dbUser: 'stoka',
+      dbName: 'stoka',
+      useSudo: false,
+      spawnCommand: (_command, args) => {
+        capturedArgs = args
+        return { status: 7, signal: null, stdout: sensitiveOutput, stderr: sensitiveOutput }
+      },
+    }),
+    (error) => {
+      assert.match(error.message, /Stoka psql failed.*status=7.*redacted/i)
+      for (const secret of [passwordHash, snapshotBase64, sensitiveSql, sensitiveOutput, 'select * from users']) {
+        assert.equal(error.message.includes(secret), false)
+      }
+      assert.equal(error.message.includes('auth_user_id='), false)
+      return true
+    },
+  )
+  assert.equal(capturedArgs.includes(sensitiveSql), true, 'test must inject the secret SQL into psql args')
+})
+
+test('Stoka users FK contract is derived from the current Drizzle source schema', () => {
+  const currentEntries = currentStokaUserReferenceContractFromSchema()
+  assert.ok(currentEntries.length > 0)
+  assert.deepEqual(stokaUserReferenceContract(), currentEntries)
+
+  const currentContract = currentEntries.join('|')
+  assert.equal(assertStokaUserReferenceContract(currentContract), true)
+  assert.throws(
+    () => assertStokaUserReferenceContract(
+      `${currentContract}|public.future_records.approved_by:YES:NO ACTION`,
+    ),
+    /unknown: public\.future_records\.approved_by:YES:NO ACTION/,
+  )
+})
+
+test('Stoka erasure summary is an executable complete-contract zero-residual gate', () => {
+  const zeroSummary = Object.fromEntries([
+    'actual_pickups_cancelled_by',
+    'actual_pickups_created_by',
+    'alerts_owner',
+    'allocations_adjusted_by',
+    'backup_files_created_by',
+    'calculation_runs_triggered_by',
+    'customer_plan_split_templates_created_by',
+    'customer_plans_created_by',
+    'inventory_snapshots_operator_id',
+    'operation_logs',
+    'platform_session_reauth_blocks',
+    'restore_jobs_requested_by',
+    'shipments_inventory_entered_by',
+    'shipments_inventory_reminder_notified_by',
+    'shortages_owner',
+    'user_customer_scopes',
+    'user_default_managed_customers',
+    'user_permission_overrides',
+    'user_preferences',
+    'users',
+  ].map((key) => [key, 0]))
+
+  assert.deepEqual(assertStokaErasureSummary(zeroSummary, { requireErased: true }), { erased: true })
+  assert.throws(
+    () => assertStokaErasureSummary({ ...zeroSummary, operation_logs: 1 }, { requireErased: true }),
+    /residual ownership.*operation_logs/i,
+  )
+  const { users: _users, ...incomplete } = zeroSummary
+  assert.throws(
+    () => assertStokaErasureSummary(incomplete),
+    /explicit ownership contract/i,
+  )
+})
+
+test('Stoka operation-log SQL scrubs nested name-only JSON without breaking quotes or backslashes', async () => {
+  const { DataType, newDb } = await import('pg-mem')
+  const memory = newDb({ noAstCoverageCheck: true })
+  const pseudonym = pseudonymizedAuthUserId(targetAuthUserId)
+  const username = 'only"name\\user'
+  const displayName = 'Only "Display" \\ Folder'
+  const settings = new Map([
+    ['trada.auth_user_id', targetAuthUserId],
+    ['trada.pseudonym_auth_user_id', pseudonym],
+  ])
+  const scrubText = (input, authUserId, replacement, localUserId, targetUsername, targetDisplayName) => {
+    if (input === null || input === undefined) return null
+    let scrubbed = String(input)
+    for (const [needle, value] of [
+      [authUserId, replacement],
+      [localUserId, replacement],
+      [targetDisplayName, '已删除账号'],
+      [targetUsername, ''],
+    ]) {
+      if (needle) scrubbed = scrubbed.split(needle).join(value)
+    }
+    return scrubbed
+  }
+  const scrubJson = (value, ...identity) => {
+    if (Array.isArray(value)) return value.map((entry) => scrubJson(entry, ...identity))
+    if (value && typeof value === 'object') {
+      return Object.fromEntries(Object.entries(value).map(([key, entry]) => [
+        scrubText(key, ...identity),
+        scrubJson(entry, ...identity),
+      ]))
+    }
+    return typeof value === 'string' ? scrubText(value, ...identity) : value
+  }
+  const containsIdentity = (value, identity) => {
+    if (!identity || value === null || value === undefined) return false
+    if (Array.isArray(value)) return value.some((entry) => containsIdentity(entry, identity))
+    if (value && typeof value === 'object') {
+      return Object.entries(value).some(([key, entry]) => (
+        key.includes(identity) || containsIdentity(entry, identity)
+      ))
+    }
+    return typeof value === 'string' && value.includes(identity)
+  }
+  memory.public.registerFunction({
+    name: 'trada_jsonb_contains_identity',
+    args: [DataType.jsonb, DataType.text],
+    returns: DataType.bool,
+    allowNullArguments: true,
+    implementation: containsIdentity,
+  })
+  memory.public.registerFunction({
+    name: 'current_setting',
+    args: [DataType.text],
+    returns: DataType.text,
+    implementation: (key) => settings.get(key) ?? null,
+  })
+  memory.public.registerFunction({
+    name: 'strpos',
+    args: [DataType.text, DataType.text],
+    returns: DataType.integer,
+    implementation: (value, needle) => value.indexOf(needle) + 1,
+  })
+  memory.public.registerFunction({
+    name: 'trada_scrub_identity_text',
+    args: Array(6).fill(DataType.text),
+    returns: DataType.text,
+    allowNullArguments: true,
+    implementation: scrubText,
+  })
+  memory.public.registerFunction({
+    name: 'trada_scrub_identity_jsonb',
+    args: [DataType.jsonb, ...Array(5).fill(DataType.text)],
+    returns: DataType.jsonb,
+    allowNullArguments: true,
+    implementation: scrubJson,
+  })
+  memory.public.none(`
+    create table users (
+      id text primary key, username text not null, display_name text not null, auth_user_id text
+    );
+    create table operation_logs (
+      id text primary key, user_id text, old_value jsonb, new_value jsonb, reason text
+    );
+  `)
+  const { Pool } = memory.adapters.createPg()
+  const pool = new Pool()
+  try {
+    memory.public.getTable('users').insert({
+      id: 'stoka-target',
+      username,
+      display_name: displayName,
+      auth_user_id: targetAuthUserId,
+    })
+    const oldValue = {
+      nested: [{ label: `approved for ${displayName}` }],
+      escaped: 'Keep "quote" \\ slash',
+      [displayName]: 'identity-key',
+    }
+    const newValue = [displayName, { account: username }]
+    memory.public.getTable('operation_logs').insert({
+      id: 'log-name-only',
+      user_id: 'other-user',
+      old_value: oldValue,
+      new_value: newValue,
+      reason: null,
+    })
+    memory.public.getTable('operation_logs').insert({
+      id: 'log-owned',
+      user_id: 'stoka-target',
+      old_value: { safe: true },
+      new_value: null,
+      reason: null,
+    })
+
+    await pool.query(buildStokaOperationLogScrubSql())
+    const { rows } = await pool.query(
+      'select id, user_id, old_value, new_value, reason from operation_logs order by id',
+    )
+    const row = rows.find((entry) => entry.id === 'log-name-only')
+    const ownedRow = rows.find((entry) => entry.id === 'log-owned')
+    const retained = JSON.stringify([row.old_value, row.new_value, row.reason])
+    assert.equal(row.user_id, 'other-user')
+    assert.equal(ownedRow.user_id, null)
+    assert.equal(row.old_value.escaped, 'Keep "quote" \\ slash')
+    assert.equal(retained.includes(displayName), false)
+    assert.equal(retained.includes(username), false)
+    assert.equal(retained.includes('已删除账号'), true)
+  } finally {
+    await pool.end()
+  }
 })
 
 test('backs up SQLite databases without requiring the sqlite3 CLI', async () => {
@@ -1278,6 +5491,81 @@ test('backs up SQLite databases without requiring the sqlite3 CLI', async () => 
   })
 })
 
+test('account-erasure checkpoint exchange preserves a concurrent FOREIGN replacement', async () => {
+  const tmpdir = await mkdtemp(path.join(os.tmpdir(), 'trada-delete-auth-checkpoint-race-'))
+  const checkpointPath = path.join(tmpdir, 'delete-auth-user-checkpoint.json')
+  const displacedExpectedPath = path.join(tmpdir, 'expected-checkpoint.json')
+  const preservedForeignPath = path.join(tmpdir, 'preserved-foreign-checkpoint.json')
+  const foreignContents = 'FOREIGN checkpoint bytes\n'
+
+  try {
+    writeAccountErasureCheckpoint(tmpdir, { revision: 1 })
+    const originalContents = await readFile(checkpointPath)
+    assert.throws(
+      () => writeAccountErasureCheckpoint(tmpdir, { revision: 2 }, {
+        beforeStorageMutation: ({ phase }) => {
+          if (phase !== 'before-checkpoint-exchange') return
+          renameSync(checkpointPath, displacedExpectedPath)
+          writeFileSync(checkpointPath, foreignContents, { flag: 'wx', mode: 0o600 })
+        },
+      }),
+      /replacement destination changed|pinned identity/,
+    )
+    assert.equal(await readFile(checkpointPath, 'utf8'), foreignContents)
+    assert.deepEqual(await readFile(displacedExpectedPath), originalContents)
+
+    await rename(checkpointPath, preservedForeignPath)
+    await rename(displacedExpectedPath, checkpointPath)
+    writeAccountErasureCheckpoint(tmpdir, { revision: 2 })
+    const published = JSON.parse(await readFile(checkpointPath, 'utf8'))
+    assert.equal(published.revision, 2)
+    assert.match(
+      published.displacedGeneration.temporaryName,
+      /^\.delete-auth-user-checkpoint\.json\.[0-9a-f-]+\.tmp$/,
+    )
+    assert.equal(await readFile(preservedForeignPath, 'utf8'), foreignContents)
+
+    const terminalRoot = path.join(tmpdir, '.trada-account-erasure-terminal')
+    const terminalNames = await readdir(terminalRoot)
+    assert.equal(terminalNames.length, 2)
+    for (const terminalName of terminalNames) {
+      assert.equal(
+        await readFile(path.join(terminalRoot, terminalName), 'utf8'),
+        'TRADA_ERASED_ENTRY_V1\n',
+      )
+    }
+  } finally {
+    await rm(tmpdir, { recursive: true, force: true })
+  }
+})
+
+test('account-erasure checkpoint recovery rejects a FOREIGN strict-UUID plaintext generation', async () => {
+  const tmpdir = await mkdtemp(path.join(os.tmpdir(), 'trada-delete-auth-checkpoint-foreign-temp-'))
+  const foreignName = '.delete-auth-user-checkpoint.json.11111111-1111-4111-8111-111111111111.tmp'
+  const foreignPath = path.join(tmpdir, foreignName)
+  const foreignContents = 'FOREIGN strict UUID checkpoint bytes\n'
+  try {
+    await writeFile(foreignPath, foreignContents, { mode: 0o600 })
+    assert.throws(
+      () => writeAccountErasureCheckpoint(tmpdir, { revision: 1 }),
+      /not an authenticated terminal marker|offline recovery required/i,
+    )
+    assert.equal(await readFile(foreignPath, 'utf8'), foreignContents)
+  } finally {
+    await rm(tmpdir, { recursive: true, force: true })
+  }
+})
+
+test('terminal marker bridge loops short writes and verifies the held descriptor bytes', async () => {
+  const source = await readFile(new URL('./delete-auth-user.mjs', import.meta.url), 'utf8')
+  assert.match(source, /def write_all\(descriptor, contents, writer=os\.write\):/)
+  assert.match(source, /written = writer\(descriptor, contents\[offset:\]\)/)
+  assert.match(source, /lambda descriptor, chunk: os\.write\(descriptor, chunk\[:1\]\)/)
+  assert.match(source, /final_value\.st_size != len\(TERMINAL_MARKER\)/)
+  assert.match(source, /descriptor_sha256\(descriptor\) != hashlib\.sha256\(TERMINAL_MARKER\)\.hexdigest\(\)/)
+  assert.doesNotMatch(source, /os\.write\(descriptor, marker\)/)
+})
+
 test('delete-auth backups use a private directory and private artifact modes', async () => {
   const tmpdir = await mkdtemp(path.join(os.tmpdir(), 'trada-delete-auth-private-backups-'))
   const backupDir = path.join(tmpdir, 'backups')
@@ -1286,20 +5574,25 @@ test('delete-auth backups use a private directory and private artifact modes', a
     formdesk: path.join(tmpdir, 'formdesk.sqlite'),
     seal: path.join(tmpdir, 'seal.sqlite'),
     fapiaorule: path.join(tmpdir, 'fapiaorule.sqlite'),
+    expenses: path.join(tmpdir, 'expenses.sqlite'),
   }
 
   try {
     for (const [kind, sqlitePath] of Object.entries(sourcePaths)) {
       const db = new DatabaseSync(sqlitePath)
       try {
-        const requiredTable = kind === 'platform'
-          ? 'shared_accounts'
-          : kind === 'formdesk'
-            ? 'users'
-            : kind === 'seal'
+        if (kind === 'expenses') {
+          createExpensesCoreSchema(db)
+        } else {
+          const requiredTable = kind === 'platform'
+            ? 'shared_accounts'
+            : kind === 'formdesk'
+              ? 'users'
+              : kind === 'seal'
               ? 'seal_profiles'
-              : 'fapiaorule_audit_logs'
-        db.exec(`create table ${requiredTable} (id text primary key)`)
+                : 'fapiaorule_audit_logs'
+          db.exec(`create table ${requiredTable} (id text primary key)`)
+        }
       } finally {
         db.close()
       }
@@ -1313,6 +5606,7 @@ test('delete-auth backups use a private directory and private artifact modes', a
       platformSqlite: sourcePaths.platform,
       sealSqlite: sourcePaths.seal,
       fapiaoruleSqlite: sourcePaths.fapiaorule,
+      expensesSqlite: sourcePaths.expenses,
       stokaMode: 'none',
     })
 
@@ -1535,7 +5829,77 @@ test('delete-auth backup workflow writes a versioned identity and hash manifest 
     assert.equal(result.manifest.artifacts.passauth.filename, 'passauth.sqlite')
     assert.equal(result.manifest.artifacts.passauth.schemaIdentity, 'shared_accounts')
     const deleteScript = await readFile(new URL('./delete-auth-user.mjs', import.meta.url), 'utf8')
-    assert.match(deleteScript, /writeBackupIntegrityManifest/)
+    assert.match(deleteScript, /writeDeleteAuthBackupIntegrityManifest/)
+    assert.doesNotMatch(deleteScript, /\bwriteBackupIntegrityManifest\(/)
+  } finally {
+    await rm(tmpdir, { recursive: true, force: true })
+  }
+})
+
+test('delete-auth manifest publication preserves a FOREIGN temporary basename without deleting data', async () => {
+  const tmpdir = await mkdtemp(path.join(os.tmpdir(), 'trada-delete-auth-manifest-temp-race-'))
+  const backupDir = path.join(tmpdir, 'backups')
+  const paths = {
+    platform: path.join(tmpdir, 'platform.sqlite'),
+    formdesk: path.join(tmpdir, 'formdesk.sqlite'),
+    seal: path.join(tmpdir, 'seal.sqlite'),
+    fapiaorule: path.join(tmpdir, 'fapiaorule.sqlite'),
+    expenses: path.join(tmpdir, 'expenses.sqlite'),
+  }
+  const foreignContents = 'FOREIGN manifest temp bytes\n'
+  let foreignTempPath
+  let displacedExpectedPath
+
+  try {
+    const platform = new DatabaseSync(paths.platform)
+    const formdesk = new DatabaseSync(paths.formdesk)
+    const seal = new DatabaseSync(paths.seal)
+    const fapiaorule = new DatabaseSync(paths.fapiaorule)
+    const expenses = new DatabaseSync(paths.expenses)
+    try {
+      platform.exec('create table shared_accounts (id text primary key)')
+      platform.prepare("insert into shared_accounts(id) values ('keep-account')").run()
+      formdesk.exec('create table users (id text primary key)')
+      seal.exec('create table seal_profiles (auth_user_id text primary key)')
+      fapiaorule.exec('create table fapiaorule_audit_logs (id text primary key)')
+      createExpensesCoreSchema(expenses)
+    } finally {
+      platform.close()
+      formdesk.close()
+      seal.close()
+      fapiaorule.close()
+      expenses.close()
+    }
+
+    assert.throws(
+      () => backupBeforeApply({
+        backupDir,
+        platformSqlite: paths.platform,
+        formdeskSqlite: paths.formdesk,
+        sealSqlite: paths.seal,
+        fapiaoruleSqlite: paths.fapiaorule,
+        expensesSqlite: paths.expenses,
+        stokaMode: 'none',
+      }, {
+        beforeBackupControlMutation: ({ phase, temporaryPath }) => {
+          if (phase !== 'before-manifest-publish') return
+          foreignTempPath = temporaryPath
+          displacedExpectedPath = `${temporaryPath}.expected-displaced`
+          renameSync(temporaryPath, displacedExpectedPath)
+          writeFileSync(temporaryPath, foreignContents, { flag: 'wx', mode: 0o600 })
+        },
+      }),
+      /FOREIGN entry restored|did not match the expected identity/,
+    )
+    assert.equal(await readFile(foreignTempPath, 'utf8'), foreignContents)
+    assert.equal(JSON.parse(await readFile(displacedExpectedPath, 'utf8')).operation, 'delete-auth-user')
+    await assert.rejects(stat(path.join(backupDir, 'backup-manifest.json')), /ENOENT/)
+    const platformAfter = new DatabaseSync(paths.platform, { readOnly: true })
+    try {
+      assert.equal(scalar(platformAfter, 'select count(*) as value from shared_accounts'), 1)
+    } finally {
+      platformAfter.close()
+    }
   } finally {
     await rm(tmpdir, { recursive: true, force: true })
   }
@@ -1600,7 +5964,15 @@ test('deploy fails when the configured public-origin certificate or HTTP smoke f
     const certificateFailure = spawnSync('bash', ['scripts/ops/deploy-production.sh'], {
       cwd: process.cwd(),
       encoding: 'utf8',
-      env: deployTestEnv({ binDir, keyPath, nginxPath, tmpdir }),
+      env: deployTestEnv({
+        binDir,
+        keyPath,
+        nginxPath,
+        tmpdir,
+        overrides: {
+          'BASH_FUNC_curl%%': '() { printf "000"; return 60; }',
+        },
+      }),
     })
 
     assert.notEqual(certificateFailure.status, 0)
@@ -1610,7 +5982,15 @@ test('deploy fails when the configured public-origin certificate or HTTP smoke f
     const httpFailure = spawnSync('bash', ['scripts/ops/deploy-production.sh'], {
       cwd: process.cwd(),
       encoding: 'utf8',
-      env: deployTestEnv({ binDir, keyPath, nginxPath, tmpdir }),
+      env: deployTestEnv({
+        binDir,
+        keyPath,
+        nginxPath,
+        tmpdir,
+        overrides: {
+          'BASH_FUNC_curl%%': '() { printf "503"; return 0; }',
+        },
+      }),
     })
     assert.notEqual(httpFailure.status, 0)
     assert.match(httpFailure.stderr, /expected \[200\], got 503/i)

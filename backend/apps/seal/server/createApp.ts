@@ -1,5 +1,5 @@
-import { timingSafeEqual } from 'node:crypto'
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, extname } from 'node:path'
 
 import express from 'express'
@@ -7,11 +7,13 @@ import multer from 'multer'
 
 import { isBrowserHtmlNavigationRequest } from '@trada/shared/httpNavigation'
 import { TRADA_INTERNAL_PLATFORM_PATH, tradaAuthRecoveryPath } from '@trada/shared/runtimeTopology'
+import { hasValidInternalPlatformToken, INTERNAL_PLATFORM_TOKEN_HEADER } from '@trada/backend-kit/internalToken'
 
 import { attachActor, requireActor, type AuthOptions, type AuthenticatedRequest } from './auth.js'
 import { createPdfConverter, isPdfFile, isWordFile, type PdfConverter } from './documentConverter.js'
 import { HttpError } from './httpError.js'
 import { roleFromPayload, normalizePermissionOverrides, type SealPermissionKey } from './permissions.js'
+import { isCurrentRasterPreview, type PreviewPdfRenderer } from './previewPdf.js'
 import { saveNormalizedPdf, type PermissionAuditActor, type Repository } from './repository.js'
 import { renderSealedPdf } from './sealPdf.js'
 import type {
@@ -28,6 +30,7 @@ export interface CreateAppOptions extends AuthOptions {
   internalPlatformToken?: string
   pdfConverter?: PdfConverter
   pdfRenderer?: typeof renderSealedPdf
+  previewPdfRenderer?: PreviewPdfRenderer
   feishuImporter?: FeishuApprovalImporter
   allowManualCases?: boolean
 }
@@ -123,17 +126,10 @@ function layersFromPayload(payload: unknown): SealLayer[] {
   })
 }
 
-function constantTimeEqual(left: string, right: string): boolean {
-  const leftBuffer = Buffer.from(left)
-  const rightBuffer = Buffer.from(right)
-
-  return leftBuffer.length === rightBuffer.length && timingSafeEqual(leftBuffer, rightBuffer)
-}
-
 function requireInternalToken(request: express.Request, token: string) {
-  const provided = request.get('x-trada-internal-token') ?? ''
+  const provided = request.get(INTERNAL_PLATFORM_TOKEN_HEADER) ?? ''
 
-  if (!token || !constantTimeEqual(provided, token)) {
+  if (!hasValidInternalPlatformToken(provided, token)) {
     throw new HttpError(401, '内部接口认证失败')
   }
 }
@@ -183,11 +179,15 @@ function actorWithAnyPermission(request: express.Request, repository: Repository
 
 function actorWithAdminRole(request: express.Request, repository: Repository) {
   const actor = requireActor(request as AuthenticatedRequest)
-  if (repository.getProfileByAuthUserId(actor.authUserId)?.role !== 'admin') {
+  if (actor.isPlatformAdmin !== true && repository.getProfileByAuthUserId(actor.authUserId)?.role !== 'admin') {
     throw new HttpError(403, '仅 Seal 管理员可操作此功能')
   }
 
   return actor
+}
+
+function targetIsPlatformAdmin(request: express.Request) {
+  return request.query.targetIsPlatformAdmin === 'true'
 }
 
 function assetImageEtag(asset: SealAssetVersion) {
@@ -238,6 +238,40 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   const pdfConverter = options.pdfConverter ?? createPdfConverter()
   const pdfRenderer = options.pdfRenderer ?? renderSealedPdf
   const internalToken = options.internalPlatformToken ?? 'dev-internal-token'
+  const previewRefreshes = new Map<string, Promise<Buffer>>()
+
+  async function refreshFeishuPreview(record: SealCaseRecord) {
+    if (!options.previewPdfRenderer || record.source !== 'feishu' || !record.normalizedPdfPath || !record.previewPdfPath) return null
+    const inFlight = previewRefreshes.get(record.id)
+    if (inFlight) return inFlight
+
+    const refresh = (async () => {
+      const currentPreview = await readFile(record.previewPdfPath).catch(() => null)
+      if (currentPreview && await isCurrentRasterPreview(currentPreview)) return currentPreview
+
+      const pendingPath = `${record.previewPdfPath}.pending-${randomUUID()}`
+      try {
+        const sourcePdf = await readFile(record.normalizedPdfPath)
+        const upgradedPreview = await options.previewPdfRenderer!(sourcePdf)
+        await writeFile(pendingPath, upgradedPreview)
+        await rename(pendingPath, record.previewPdfPath)
+        return upgradedPreview
+      } catch (error) {
+        await rm(pendingPath, { force: true }).catch(() => undefined)
+        if (!currentPreview) throw error
+        console.warn('Seal 飞书预览升级失败，暂时返回现有预览', {
+          caseId: record.id,
+          message: error instanceof Error ? error.message : '未知错误',
+        })
+        return currentPreview
+      }
+    })().finally(() => {
+      previewRefreshes.delete(record.id)
+    })
+    previewRefreshes.set(record.id, refresh)
+    return refresh
+  }
+
   const requireManualUploads: express.RequestHandler = (_request, _response, next) => {
     if (options.allowManualCases === false) {
       next(new HttpError(403, 'Seal 已停用自定义上传'))
@@ -307,13 +341,17 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
 
   app.get(`${TRADA_INTERNAL_PLATFORM_PATH}/users/:authUserId/permissions`, (request, response) => {
     requireInternalToken(request, internalToken)
-    response.json(repository.getPermissionState(stringParam(request, 'authUserId')))
+    response.json(repository.getPermissionState(stringParam(request, 'authUserId'), {
+      isPlatformAdmin: targetIsPlatformAdmin(request),
+    }))
   })
 
   app.get(`${TRADA_INTERNAL_PLATFORM_PATH}/users/:authUserId/business-permissions`, (request, response) => {
     requireInternalToken(request, internalToken)
     response.json({
-      ...repository.getPermissionState(stringParam(request, 'authUserId')),
+      ...repository.getPermissionState(stringParam(request, 'authUserId'), {
+        isPlatformAdmin: targetIsPlatformAdmin(request),
+      }),
       note: SEAL_BUSINESS_PERMISSIONS_NOTE,
     })
   })
@@ -324,6 +362,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     response.json(repository.setSealRole(stringParam(request, 'authUserId'), {
       actor: permissionAuditActor(payload),
       role: roleFromPayload(payload.role),
+      isPlatformAdmin: payload.targetIsPlatformAdmin === true,
     }))
   })
 
@@ -333,6 +372,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     response.json(repository.setPermissionOverrides(stringParam(request, 'authUserId'), {
       actor: permissionAuditActor(payload),
       overrides: normalizePermissionOverrides(payload.overrides),
+      isPlatformAdmin: payload.targetIsPlatformAdmin === true,
     }))
   })
 
@@ -347,13 +387,12 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
 
   app.get('/api/bootstrap', (request, response) => {
     const actor = actorWithAnyPermission(request, repository, ['page.workbench', 'page.drafts', 'page.archive', 'page.assets', 'page.feishu.manage'])
-    const actorIsAdmin = repository.getProfileByAuthUserId(actor.authUserId)?.role === 'admin'
     response.json({
       currentUser: actor,
       assetFolders: repository.hasPermission(actor, 'asset.read') ? repository.listAssetFolders(actor) : [],
       assets: repository.hasPermission(actor, 'asset.read') ? repository.listAssets(actor).map(publicAsset) : [],
       cases: repository.hasPermission(actor, 'case.read')
-        ? repository.listCases({}, actor).filter((record) => actorIsAdmin || record.status !== 'archived')
+        ? repository.listCases({}, actor)
         : [],
       feishuConnections: options.feishuImporter?.publicConnections() ?? [],
       feishuIdentityLinks: options.feishuImporter ? options.feishuImporter.listIdentityLinks(actor) : [],
@@ -470,7 +509,6 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     if (query.trim()) {
       repository.requirePermission(actor, 'case.search')
     }
-    const actorIsAdmin = repository.getProfileByAuthUserId(actor.authUserId)?.role === 'admin'
     response.json({
       cases: repository.listCases(
         {
@@ -478,7 +516,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
           status: typeof request.query.status === 'string' ? request.query.status : '',
         },
         actor,
-      ).filter((record) => actorIsAdmin || record.status !== 'archived'),
+      ),
     })
   })
 
@@ -592,7 +630,10 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   app.get('/api/cases/:id/pdf', async (request, response, next) => {
     try {
       const actor = actorWithPermission(request, repository, 'case.read')
-      const pdfBytes = await repository.casePdfBytes(stringParam(request, 'id'), actor)
+      const caseId = stringParam(request, 'id')
+      const record = repository.requireCaseForActor(caseId, actor, 'download')
+      const refreshedPreview = await refreshFeishuPreview(record)
+      const pdfBytes = refreshedPreview ?? await repository.casePdfBytes(caseId, actor)
       response.setHeader('content-type', 'application/pdf')
       response.setHeader('content-disposition', 'inline')
       response.setHeader('cache-control', 'private, no-store')
@@ -653,8 +694,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
 
   app.get('/api/cases/:id/sealed-pdf', async (request, response, next) => {
     try {
-      const actor = actorWithAdminRole(request, repository)
-      repository.requirePermission(actor, 'case.download_pdf')
+      const actor = actorWithPermission(request, repository, 'case.download_pdf')
       const record = repository.requireCaseForActor(stringParam(request, 'id'), actor, 'download')
       if (!record?.archivedPdfPath) {
         throw new HttpError(404, '归档 PDF 不存在')

@@ -8,7 +8,8 @@ import type {
   PublicAccount,
   StokaRolePermissionSet,
 } from './api'
-import type { ModuleKey } from '@trada/shared/moduleAccess'
+import { getTradaApp } from '@trada/shared/appManifest'
+import { MODULE_KEYS, type ModuleKey } from '@trada/shared/moduleAccess'
 import { TRADA_API_BASE_PATHS, TRADA_DEPLOY_BASE_PATHS } from '@trada/shared/runtimeTopology'
 
 type DesignModeEnv = {
@@ -17,20 +18,17 @@ type DesignModeEnv = {
 }
 
 const now = '2026-06-18T09:00:00.000+08:00'
-const moduleKeys: ModuleKey[] = ['formdesk', 'stoka', 'seal', 'fapiaorule', 'expenses']
+const moduleKeys = MODULE_KEYS
 
 function moduleRoleLabel(moduleKey: ModuleKey) {
   if (moduleKey === 'formdesk') return '制单管理员'
   if (moduleKey === 'stoka') return '库存调度管理员'
   if (moduleKey === 'seal') return 'Seal 用印管理员'
-  return moduleKey === 'fapiaorule' ? 'Fapiao 用户' : 'Expenses 用户'
+  return `${getTradaApp(moduleKey).label} 用户`
 }
 
 function moduleDisplayLabel(moduleKey: ModuleKey) {
-  if (moduleKey === 'formdesk') return 'FormDesk'
-  if (moduleKey === 'stoka') return 'Stoka'
-  if (moduleKey === 'seal') return 'Seal'
-  return moduleKey === 'fapiaorule' ? 'Fapiao' : 'Expenses'
+  return getTradaApp(moduleKey).label
 }
 
 const adminAccount: CurrentAccount = {
@@ -61,13 +59,19 @@ const plannerAccount: AccountWithGrants = {
   mustChangePassword: false,
   createdAt: now,
   updatedAt: now,
-  grants: [
-    { accountId: 'DESIGN-PASSAUTH-PLANNER', moduleKey: 'formdesk', enabled: true, roleLabel: '客户制单' },
-    { accountId: 'DESIGN-PASSAUTH-PLANNER', moduleKey: 'stoka', enabled: true, roleLabel: '计划员' },
-    { accountId: 'DESIGN-PASSAUTH-PLANNER', moduleKey: 'seal', enabled: false },
-    { accountId: 'DESIGN-PASSAUTH-PLANNER', moduleKey: 'fapiaorule', enabled: false },
-    { accountId: 'DESIGN-PASSAUTH-PLANNER', moduleKey: 'expenses', enabled: false },
-  ],
+  grants: moduleKeys.map((moduleKey) => {
+    const roleLabel = moduleKey === 'formdesk'
+      ? '客户制单'
+      : moduleKey === 'stoka'
+        ? '计划员'
+        : undefined
+    return {
+      accountId: 'DESIGN-PASSAUTH-PLANNER',
+      moduleKey,
+      enabled: roleLabel !== undefined,
+      ...(roleLabel ? { roleLabel } : {}),
+    }
+  }),
 }
 
 const accounts: AccountWithGrants[] = [adminAccount, plannerAccount]
@@ -255,7 +259,10 @@ function accountById(accountId: string | undefined): AccountWithGrants {
 }
 
 function grantFromPath(pathname: string, account: PublicAccount, body: unknown) {
-  const moduleKey = moduleKeys.find((key) => pathname.endsWith(`/module-grants/${key}`)) ?? 'formdesk'
+  const moduleKey = moduleKeys.find((key) => pathname.endsWith(`/module-grants/${key}`))
+  if (!moduleKey) {
+    throw new Error(`Unknown design-mode module grant path: ${pathname}`)
+  }
   const payload = typeof body === 'object' && body !== null ? body as { enabled?: unknown; roleLabel?: unknown } : {}
 
   return {

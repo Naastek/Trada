@@ -396,7 +396,10 @@ describe('Feishu approval importer', () => {
   })
 
   it('rejects Feishu links to inactive users or users without sealing permissions', () => {
-    repository.setSealRole('operator-1', { role: 'viewer', actor: admin })
+    repository.setPermissionOverrides('operator-1', {
+      overrides: [{ key: 'case.finalize', effect: 'deny' }],
+      actor: admin,
+    })
     expect(() => store.upsertIdentityLink({
       connectionId: 'tenant-a', feishuUserId: 'viewer-user', authUserId: 'operator-1',
     }, admin)).toThrow('缺少接收和执行飞书用印任务所需的权限')
@@ -423,7 +426,10 @@ describe('Feishu approval importer', () => {
     store.upsertIdentityLink({
       connectionId: 'tenant-a', feishuUserId: 'u-1', authUserId: 'operator-1',
     }, admin)
-    repository.setSealRole('operator-1', { role: 'viewer', actor: admin })
+    repository.setPermissionOverrides('operator-1', {
+      overrides: [{ key: 'case.finalize', effect: 'deny' }],
+      actor: admin,
+    })
 
     await expect(store.importApproval({
       connectionId: 'tenant-a',

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ExternalLink, ShieldCheck } from 'lucide-react'
-import type { ModuleKey } from '@trada/shared/moduleAccess'
+import { getTradaApp } from '@trada/shared/appManifest'
+import { MODULE_KEYS, type ModuleKey } from '@trada/shared/moduleAccess'
 import { Button } from '@trada/ui/controls'
 import { Page } from '@trada/ui/surfaces'
 import { EmptyState, ErrorState, LoadingState, SuccessState } from '@trada/ui/states'
@@ -26,13 +27,10 @@ import {
   type StokaRolePermissionItem,
 } from '../api'
 
-const MODULE_OPTIONS: Array<{ key: ModuleKey; label: string }> = [
-  { key: 'formdesk', label: 'FormDesk' },
-  { key: 'stoka', label: 'Stoka' },
-  { key: 'seal', label: 'Seal' },
-  { key: 'fapiaorule', label: 'Fapiao' },
-  { key: 'expenses', label: 'Expenses' },
-]
+const MODULE_OPTIONS: Array<{ key: ModuleKey; label: string }> = MODULE_KEYS.map((key) => ({
+  key,
+  label: getTradaApp(key).label,
+}))
 
 function accountDisplayName(account: AccountWithGrants | CurrentAccount) {
   return account.displayName?.trim() || account.username
@@ -47,6 +45,7 @@ function accountTypeLabel(account: AccountWithGrants | CurrentAccount) {
 }
 
 function accountGrantEnabled(account: AccountWithGrants, moduleKey: ModuleKey) {
+  if (account.isPlatformAdmin) return account.status === 'active'
   return account.grants.some((grant) => grant.moduleKey === moduleKey && grant.enabled)
 }
 

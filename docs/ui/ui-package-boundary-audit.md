@@ -1,5 +1,7 @@
 # UI Package Boundary Audit
 
+> 历史审计快照：本文记录 A5/A9 阶段当时的三主题实现。当前实现已移除 `@trada/ui/theme`、`ThemeChoiceGroup`、账号级主题存储和 `data-theme` 分支，统一只使用共享松石绿 token；当前规范以 `trada-ui-design-system.md` 为准。
+
 ## 1. Summary
 
 `frontend/packages/ui` is already the intended shared UI foundation for Trada. It exports generic controls, forms, layout helpers, surfaces, shell chrome, auth screens, app switching, themes, and motion primitives. Stoka has the strongest adoption through `frontend/apps/stoka/src/components/Primitives.ts`, which re-exports shared primitives and keeps Stoka-specific business components local.

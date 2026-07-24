@@ -1,31 +1,16 @@
-import { timingSafeEqual } from 'node:crypto'
 import { Router, type RequestHandler } from 'express'
+import { createInternalPlatformTokenGuard } from '@trada/backend-kit/internalToken'
 
 import type { FormDeskModulePermissions, FormDeskPermissionOverrides, UserRecord, UserRole } from '../shared/types.js'
 import { FORMDESK_PERMISSION_CATALOG } from './formdeskPermissions.js'
 import { HttpError } from './httpError.js'
 import type { Repository } from './repository.js'
 
-const INTERNAL_TOKEN_HEADER = 'x-trada-internal-token'
-
-function constantTimeEqual(left: string, right: string): boolean {
-  const leftBuffer = Buffer.from(left)
-  const rightBuffer = Buffer.from(right)
-
-  return leftBuffer.length === rightBuffer.length && timingSafeEqual(leftBuffer, rightBuffer)
-}
-
 function requireInternalToken(expectedToken: string): RequestHandler {
-  return (request, _response, next) => {
-    const token = String(request.headers[INTERNAL_TOKEN_HEADER] ?? '')
-
-    if (!token || !expectedToken || !constantTimeEqual(token, expectedToken)) {
-      next(new HttpError(401, '内部接口令牌无效'))
-      return
-    }
-
-    next()
-  }
+  return createInternalPlatformTokenGuard({
+    expectedToken,
+    createUnauthorizedError: () => new HttpError(401, '内部接口令牌无效'),
+  })
 }
 
 function customerIdsValue(value: unknown): string[] {
@@ -80,7 +65,7 @@ function profileProvisionValue(payload: Record<string, unknown>) {
 }
 
 function roleValue(value: unknown): UserRole {
-  if (value === 'admin' || value === 'user' || value === 'guest') {
+  if (value === 'admin' || value === 'user') {
     return value
   }
 
@@ -92,11 +77,15 @@ function roleLabel(role: UserRole): string {
     return '管理员'
   }
 
-  if (role === 'guest') {
-    return '访客'
-  }
-
   return '普通用户'
+}
+
+function targetIsPlatformAdminFromQuery(value: unknown): boolean {
+  return value === 'true'
+}
+
+function targetIsPlatformAdminFromPayload(payload: Record<string, unknown>): boolean {
+  return payload.targetIsPlatformAdmin === true
 }
 
 function permissionArrayValue(value: unknown, fieldName: string): string[] {
@@ -130,15 +119,22 @@ function toProfile(
   repository: Repository,
   authUserId: string,
   user: UserRecord,
+  locked = false,
 ) {
+  const effectiveRole: UserRole = locked ? 'admin' : user.role
   return {
     authUserId,
     id: user.id,
     username: user.username,
     displayName: user.name || user.username,
-    role: user.role,
-    customerIds: user.customerIds ?? [],
-    modulePermissions: repository.getUserModulePermissions(user.id),
+    role: effectiveRole,
+    customerIds: locked
+      ? repository.listRecords('customers').map((customer) => customer.id)
+      : user.customerIds ?? [],
+    modulePermissions: {
+      ...repository.getUserModulePermissions(user.id, { locked }),
+      role: effectiveRole,
+    },
     updatedAt: user.updatedAt,
   }
 }
@@ -147,8 +143,9 @@ function permissionsResponse(
   repository: Repository,
   authUserId: string,
   user: UserRecord,
+  locked = false,
 ) {
-  const profile = toProfile(repository, authUserId, user)
+  const profile = toProfile(repository, authUserId, user, locked)
   const modulePermissions = profile.modulePermissions as FormDeskModulePermissions
 
   return {
@@ -170,9 +167,10 @@ function businessPermissionsResponse(
   repository: Repository,
   authUserId: string,
   user: UserRecord,
+  locked = false,
 ) {
   return {
-    ...permissionsResponse(repository, authUserId, user),
+    ...permissionsResponse(repository, authUserId, user, locked),
     customers: repository.listRecords('customers').map(toCustomerPermissionOption),
   }
 }
@@ -211,7 +209,7 @@ export function createModuleAdminRoutes(repository: Repository, internalPlatform
     const user = findUser(repository, authUserId)
 
     response.json({
-      ...permissionsResponse(repository, authUserId, user),
+      ...permissionsResponse(repository, authUserId, user, targetIsPlatformAdminFromQuery(request.query.targetIsPlatformAdmin)),
     })
   })
 
@@ -229,19 +227,32 @@ export function createModuleAdminRoutes(repository: Repository, internalPlatform
     const authUserId = request.params.authUserId
     const user = findUser(repository, authUserId)
 
-    response.json(permissionsResponse(repository, authUserId, user))
+    response.json(permissionsResponse(
+      repository,
+      authUserId,
+      user,
+      targetIsPlatformAdminFromQuery(request.query.targetIsPlatformAdmin),
+    ))
   })
 
   router.get('/platform/users/:authUserId/business-permissions', (request, response) => {
     const authUserId = request.params.authUserId
     const user = findUser(repository, authUserId)
 
-    response.json(businessPermissionsResponse(repository, authUserId, user))
+    response.json(businessPermissionsResponse(
+      repository,
+      authUserId,
+      user,
+      targetIsPlatformAdminFromQuery(request.query.targetIsPlatformAdmin),
+    ))
   })
 
   router.put('/platform/users/:authUserId/role', (request, response) => {
     const authUserId = request.params.authUserId
     const payload = request.body as Record<string, unknown>
+    if (targetIsPlatformAdminFromPayload(payload)) {
+      throw new HttpError(409, '平台管理员在 FormDesk 中始终是管理员')
+    }
 
     const user = repository.setUserRoleByAuthUserId(authUserId, roleValue(payload.role), actorValue(payload))
 
@@ -251,6 +262,9 @@ export function createModuleAdminRoutes(repository: Repository, internalPlatform
   router.put('/platform/users/:authUserId/permission-overrides', (request, response) => {
     const authUserId = request.params.authUserId
     const payload = request.body as Record<string, unknown>
+    if (targetIsPlatformAdminFromPayload(payload)) {
+      throw new HttpError(409, '平台管理员始终拥有 FormDesk 全部权限')
+    }
 
     const user = repository.setUserPermissionOverridesByAuthUserId(
       authUserId,
@@ -270,6 +284,9 @@ export function createModuleAdminRoutes(repository: Repository, internalPlatform
   router.put('/platform/users/:authUserId/customer-permissions', (request, response) => {
     const authUserId = request.params.authUserId
     const payload = request.body as Record<string, unknown>
+    if (targetIsPlatformAdminFromPayload(payload)) {
+      throw new HttpError(409, '平台管理员始终可以访问 FormDesk 全部客户')
+    }
 
     const updatedUser = repository.setUserCustomerPermissionsByAuthUserId(
       authUserId,

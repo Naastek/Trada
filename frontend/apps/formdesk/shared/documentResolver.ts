@@ -1,5 +1,6 @@
 import { getProductFormalName } from './productDisplay.js'
 import { DOCUMENT_DETAIL_LINE_COUNT } from './documentLines.js'
+import { draftRequiresContract } from './draftModel.js'
 import type {
   BootstrapPayload,
   DraftFormValues,
@@ -51,6 +52,7 @@ function emptyLineItem(): ResolvedDocumentLineItem {
     shipmentQuantity: '/',
     sealNumber: '/',
     pickupNotes: '/',
+    deliveryNotes: '/',
   }
 }
 
@@ -69,6 +71,7 @@ function legacyDraftLineItem(draft: DraftFormValues): DraftLineItem {
     shipmentQuantity: draft.shipmentQuantity,
     sealNumber: draft.sealNumber,
     pickupNotes: draft.pickupNotes,
+    deliveryNotes: draft.deliveryNotes,
   }
 }
 
@@ -137,6 +140,13 @@ function resolveLineItems(
       shipmentQuantity: slash(item.shipmentQuantity || item.pickupQuantity),
       sealNumber: slash(item.sealNumber),
       pickupNotes: slash(item.pickupNotes),
+      deliveryNotes: slash(
+        typeof item.deliveryNotes === 'string'
+          ? item.deliveryNotes
+          : index === 0
+            ? draft.deliveryNotes
+            : '',
+      ),
     }
   })
 
@@ -230,7 +240,7 @@ function createDeliveryDocument({
     driverPhone: slash(deliveryPrimary.driverPhone !== '/' ? deliveryPrimary.driverPhone : draft.driverPhone),
     driverIdCard: REDACTED_DRIVER_ID_CARD,
     sealNumber: slash(deliveryPrimary.sealNumber !== '/' ? deliveryPrimary.sealNumber : draft.sealNumber),
-    notes: slash(deliveryPrimary.pickupNotes !== '/' ? deliveryPrimary.pickupNotes : draft.deliveryNotes),
+    notes: slash(deliveryPrimary.deliveryNotes !== '/' ? deliveryPrimary.deliveryNotes : draft.deliveryNotes),
     lineItems: padResolvedLineItems(lineItems),
     totalShipmentQuantity: sumQuantities(lineItems),
     signatureLayers,
@@ -310,6 +320,7 @@ export function resolveDocument(
       pickupWarehouseName: slash(draft.pickupWarehouseName),
       pickupNotes: pickupPrimary.pickupNotes,
       contractNumber: slash(draft.upstreamContractNumber),
+      contractRequired: draftRequiresContract(draft, bootstrap.masterData.products),
       fillDate: slashDate(draft.fillDate),
       operatorName: slash(bootstrap.documentDefaults.operatorName),
       operatorPhone: slash(bootstrap.documentDefaults.operatorPhone),

@@ -177,53 +177,6 @@
   }
 }
 
-:root[data-theme='blue'] {
-  --color-brand: #1f5d7a;
-  --color-brand-strong: #143b4d;
-  --color-brand-soft: #e6eff3;
-  --color-sidebar-bg: #143b4d;
-  --color-sidebar-hover: rgba(198, 224, 236, 0.16);
-}
-
-:root[data-theme='mono'] {
-  --color-brand: #111827;
-  --color-brand-strong: #0f172a;
-  --color-brand-soft: #f3f4f6;
-  --color-brand-contrast: #ffffff;
-  --color-app-bg: #f3f4f6;
-  --color-surface: #ffffff;
-  --color-surface-subtle: #f7f7f8;
-  --color-surface-alt: #eef0f2;
-  --color-surface-control: #ffffff;
-  --color-surface-muted: #e5e7eb;
-  --color-surface-raised: rgba(255, 255, 255, 0.94);
-  --color-surface-active: #f1f5f9;
-  --color-panel: #ffffff;
-  --color-sidebar-bg: #0a0a0a;
-  --color-sidebar-text: #f8fafc;
-  --color-sidebar-muted: rgba(248, 250, 252, 0.58);
-  --color-sidebar-hover: rgba(248, 250, 252, 0.12);
-  --color-sidebar-active-bg: rgba(248, 250, 252, 0.12);
-  --color-sidebar-active-border: #ffffff;
-  --color-text: #171717;
-  --color-text-primary: #171717;
-  --color-heading: #111111;
-  --color-text-secondary: #3f3f46;
-  --color-text-muted: #6b7280;
-  --color-text-faint: #9ca3af;
-  --color-border: rgba(17, 17, 17, 0.12);
-  --color-border-subtle: rgba(17, 17, 17, 0.08);
-  --color-border-panel: rgba(17, 17, 17, 0.1);
-  --color-border-medium: rgba(17, 17, 17, 0.18);
-  --color-divider: rgba(17, 17, 17, 0.1);
-  --stoka-panel-bg: rgba(255, 255, 255, 0.94);
-  --stoka-panel-bg-solid: #ffffff;
-  --stoka-panel-hover: rgba(243, 244, 246, 0.86);
-  --stoka-matrix-line: rgba(17, 17, 17, 0.13);
-  --stoka-matrix-line-strong: rgba(17, 17, 17, 0.18);
-  --stoka-row-hover: #f7f7f8;
-}
-
 body,
 button,
 input,
@@ -746,39 +699,6 @@ textarea {
   gap: 8px;
   margin-left: auto;
   white-space: nowrap;
-}
-
-.shipment-search {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  min-height: 34px;
-  width: 230px;
-  border: 1px solid var(--color-border-medium);
-  border-radius: 8px;
-  background: var(--color-surface-control);
-  color: var(--color-text-muted);
-  padding: 0 10px;
-}
-
-.shipment-search:focus-within {
-  border-color: var(--color-brand);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-brand) 16%, transparent);
-}
-
-.shipment-search__input {
-  min-width: 0;
-  width: 100%;
-  border: 0;
-  outline: 0;
-  background: transparent;
-  color: var(--color-text);
-  font: inherit;
-  font-size: 12.5px;
-}
-
-.shipment-search__input::placeholder {
-  color: var(--color-text-muted);
 }
 
 .shipment-code-cell,

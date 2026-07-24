@@ -1,12 +1,11 @@
 import { useEffect, useState } from 'react'
+import { replaceSearchParams } from '@trada/shared/navigationState'
 
 export function useViewState<T extends string>(initialValue: T) {
   const [value, setValue] = useState<T>(initialValue)
 
   useEffect(() => {
-    const url = new URL(window.location.href)
-    url.searchParams.set('view', value)
-    window.history.replaceState(null, '', `${url.pathname}?${url.searchParams.toString()}${url.hash}`)
+    replaceSearchParams({ view: value })
   }, [value])
 
   return [value, setValue] as const

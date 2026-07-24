@@ -14,13 +14,14 @@ const repository = createRepository({ sqlitePath: config.sqlitePath, storageDir:
 const feishuStore = createFeishuStore(config.sqlitePath, repository, config.feishuConfigEncryptionKey)
 await ensureDefaultSealAssets(repository, config.seedDemoAssets)
 const pdfConverter = createPdfConverter(config.libreOfficeBin)
+const previewPdfRenderer = createRasterPreviewPdfRenderer(config.pdftoppmBin)
 const feishuImporter = new FeishuApprovalImporter(
   repository,
   feishuStore,
   config.feishuConnections,
   createFeishuApiClient(),
   pdfConverter,
-  createRasterPreviewPdfRenderer(config.pdftoppmBin),
+  previewPdfRenderer,
 )
 await feishuImporter.subscribeAll()
 setImmediate(() => {
@@ -33,6 +34,7 @@ feishuRetryTimer.unref()
 const app = createApp(repository, {
   internalPlatformToken: config.internalPlatformToken,
   pdfConverter,
+  previewPdfRenderer,
   feishuImporter,
   allowManualCases: false,
   platformAuthMode: config.platformAuthMode,

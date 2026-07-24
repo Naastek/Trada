@@ -289,6 +289,7 @@ test('AppShell-adopting apps use the shared shell skeleton via slots', async () 
     'formdesk',
     'seal',
     'fapiaorule',
+    'expenses',
     'stoka',
     // Platform/PassAuth is excluded by docs/ui/UI_UNIFICATION_STRATEGY.md "AppShell 采用与例外登记".
   ]
@@ -706,6 +707,28 @@ test('migrated simple dialog root classes are only applied to shared Modal', asy
     violations,
     [],
     `Migrated simple dialog root classes must stay on shared Modal instances only:${formatList(violations)}`,
+  )
+})
+
+test('app upload flows use shared FileInput instead of native file controls', async () => {
+  const files = await collectAppSrcFiles(
+    (name) => /\.(tsx|jsx)$/.test(name) && !/\.(test|spec)\./.test(name),
+  )
+  const violations = []
+
+  for (const fileUrl of files) {
+    const source = await readFile(fileUrl, 'utf8')
+    for (const tag of collectJsxOpeningTags(source, 'input')) {
+      if (/\btype\s*=\s*["']file["']/.test(tag.source)) {
+        violations.push(`${repoPath(fileUrl)}:${tag.line}`)
+      }
+    }
+  }
+
+  assert.deepEqual(
+    violations,
+    [],
+    `App source must use @trada/ui/form FileInput; native file inputs belong only in the shared component:${formatList(violations)}`,
   )
 })
 

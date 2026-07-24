@@ -6,7 +6,7 @@ import {
   syncDraftFromLineItems,
   syncReceiverWarehouseFromMasterData,
 } from './draftModel.js'
-import { parseRawInput } from './intake.js'
+import { parseRawInput } from '@trada/formdesk-domain/intake'
 import type {
   BootstrapPayload,
   ContractRecord,
@@ -253,6 +253,7 @@ export function recognizeDraftFromRawInput(
             driverIdCard: parsedLine.idCard,
             sealNumber: parsedLine.sealNumber,
             pickupNotes: parsedLine.notes,
+            deliveryNotes: parsedLine.notes,
           },
           parsedLine.shipmentQuantity,
           parsedLine.loadedQuantity,
@@ -310,7 +311,11 @@ export function recognizeDraftFromRawInput(
   if (!hasMultiVehicleLines && parsed.notes) {
     next.deliveryNotes = parsed.notes
     next.pickupNotes = parsed.notes
-    next.lineItems[0] = { ...next.lineItems[0], pickupNotes: parsed.notes }
+    next.lineItems[0] = {
+      ...next.lineItems[0],
+      pickupNotes: parsed.notes,
+      deliveryNotes: parsed.notes,
+    }
   }
 
   const recognizedItems = [

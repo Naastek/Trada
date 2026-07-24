@@ -13,9 +13,11 @@ const pdfMocks = vi.hoisted(() => ({
       numPages: 2,
       getPage: async (pageNumber: number) => ({
         getViewport: pdfMocks.getViewport,
-        render: () => ({
-          promise: Promise.resolve(pageNumber),
-        }),
+        render: (input: unknown) => {
+          return {
+            promise: pdfMocks.render(input).then(() => pageNumber),
+          }
+        },
       }),
     }),
   })),
@@ -23,6 +25,7 @@ const pdfMocks = vi.hoisted(() => ({
     height: 841.89 * scale,
     width: 595.28 * scale,
   })),
+  render: vi.fn(),
 }))
 
 vi.mock('pdfjs-dist', () => ({
@@ -106,10 +109,11 @@ function renderWorkspace(
 ) {
   const onChangeLayer = vi.fn()
   const onDropTool = vi.fn()
+  const onActivePageChange = vi.fn()
   const onPageSizesChange = vi.fn()
   const onSelectLayer = vi.fn()
 
-  render(
+  const view = render(
     <PdfWorkspace
       assets={assets}
       layers={[stampLayer]}
@@ -119,22 +123,53 @@ function renderWorkspace(
       selectedLayerWidth={40}
       onChangeLayer={onChangeLayer}
       onDropTool={onDropTool}
+      onActivePageChange={onActivePageChange}
       onPageSizesChange={onPageSizesChange}
       onSelectLayer={onSelectLayer}
       {...overrides}
     />,
   )
 
-  return { onChangeLayer, onDropTool, onPageSizesChange, onSelectLayer }
+  const rerenderWorkspace = (nextOverrides: Partial<React.ComponentProps<typeof PdfWorkspace>>) => {
+    view.rerender(
+      <PdfWorkspace
+        assets={assets}
+        layers={[stampLayer]}
+        pdfUrl="/trada/seal/api/cases/case-1/pdf"
+        selectedLayer={stampLayer}
+        selectedLayerId={stampLayer.id}
+        selectedLayerWidth={40}
+        onChangeLayer={onChangeLayer}
+        onDropTool={onDropTool}
+        onActivePageChange={onActivePageChange}
+        onPageSizesChange={onPageSizesChange}
+        onSelectLayer={onSelectLayer}
+        {...overrides}
+        {...nextOverrides}
+      />,
+    )
+  }
+
+  return { container: view.container, onActivePageChange, onChangeLayer, onDropTool, onPageSizesChange, onSelectLayer, rerenderWorkspace, unmount: view.unmount }
 }
 
 describe('PdfWorkspace editor interactions', () => {
   beforeEach(() => {
     pdfMocks.getDocument.mockClear()
     pdfMocks.getViewport.mockClear()
+    pdfMocks.getViewport.mockImplementation(({ scale }: { scale: number }) => ({
+      height: 841.89 * scale,
+      width: 595.28 * scale,
+    }))
+    pdfMocks.render.mockClear()
+    pdfMocks.render.mockResolvedValue(undefined)
+    Object.defineProperty(window, 'devicePixelRatio', {
+      configurable: true,
+      value: 1,
+    })
     Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
       configurable: true,
-      value: vi.fn(() => ({})),
+      value: vi.fn(() => ({ drawImage: vi.fn() })),
     })
     Object.defineProperty(HTMLCanvasElement.prototype, 'toDataURL', {
       configurable: true,
@@ -185,6 +220,305 @@ describe('PdfWorkspace editor interactions', () => {
     )
     expect(pdfMocks.getDocument).not.toHaveBeenCalled()
     expect(onPageSizesChange).not.toHaveBeenCalled()
+  })
+
+  it('uses trackpad pinch gestures to zoom the PDF preview without zooming the browser page', async () => {
+    const { container } = renderWorkspace()
+
+    expect(await screen.findByText('100%')).toBeInTheDocument()
+    const scrollArea = container.querySelector('.pdf-page-scroll') as HTMLElement
+    const zoomIn = new WheelEvent('wheel', {
+      bubbles: true,
+      cancelable: true,
+      clientX: 320,
+      clientY: 240,
+      ctrlKey: true,
+      deltaY: -40,
+    })
+
+    scrollArea.dispatchEvent(zoomIn)
+
+    expect(zoomIn.defaultPrevented).toBe(true)
+    expect(await screen.findByText('108%')).toBeInTheDocument()
+    await waitFor(() =>
+      expect(latestRenderedScale()).toBeCloseTo(fitToWorkspaceScale * 1.08, 3),
+    )
+
+    const zoomOut = new WheelEvent('wheel', {
+      bubbles: true,
+      cancelable: true,
+      clientX: 320,
+      clientY: 240,
+      ctrlKey: true,
+      deltaY: 40,
+    })
+    scrollArea.dispatchEvent(zoomOut)
+
+    expect(zoomOut.defaultPrevented).toBe(true)
+    expect(await screen.findByText('100%')).toBeInTheDocument()
+  })
+
+  it('keeps Safari pinch zoom inside the PDF preview instead of zooming the browser page', async () => {
+    const { container } = renderWorkspace()
+
+    expect(await screen.findByText('100%')).toBeInTheDocument()
+    const scrollArea = container.querySelector('.pdf-page-scroll') as HTMLElement
+    const gestureStart = new Event('gesturestart', { bubbles: true, cancelable: true })
+    Object.defineProperties(gestureStart, {
+      clientX: { value: 320 },
+      clientY: { value: 240 },
+      scale: { value: 1 },
+    })
+    const gestureChange = new Event('gesturechange', { bubbles: true, cancelable: true })
+    Object.defineProperties(gestureChange, {
+      clientX: { value: 320 },
+      clientY: { value: 240 },
+      scale: { value: 1.2 },
+    })
+    const gestureEnd = new Event('gestureend', { bubbles: true, cancelable: true })
+
+    scrollArea.dispatchEvent(gestureStart)
+    scrollArea.dispatchEvent(gestureChange)
+    scrollArea.dispatchEvent(gestureEnd)
+
+    expect(gestureStart.defaultPrevented).toBe(true)
+    expect(gestureChange.defaultPrevented).toBe(true)
+    expect(gestureEnd.defaultPrevented).toBe(true)
+    expect(await screen.findByText('120%')).toBeInTheDocument()
+    await waitFor(() =>
+      expect(latestRenderedScale()).toBeCloseTo(fitToWorkspaceScale * 1.2, 3),
+    )
+  })
+
+  it('forgets a cancelled Safari pinch focal point before the next gesture', async () => {
+    const { container } = renderWorkspace()
+
+    expect(await screen.findByText('100%')).toBeInTheDocument()
+    const scrollArea = container.querySelector('.pdf-page-scroll') as HTMLElement
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+    scrollArea.scrollLeft = 100
+    scrollArea.scrollTop = 80
+    const safariGesture = (type: string, clientX: number, clientY: number, scale = 1) => {
+      const event = new Event(type, { bubbles: true, cancelable: true })
+      Object.defineProperties(event, {
+        clientX: { value: clientX },
+        clientY: { value: clientY },
+        scale: { value: scale },
+      })
+      return event
+    }
+
+    fireEvent(scrollArea, safariGesture('gesturestart', 200, 160))
+    fireEvent(scrollArea, safariGesture('gestureend', 200, 160))
+    fireEvent(scrollArea, safariGesture('gesturestart', 300, 200))
+    fireEvent(scrollArea, safariGesture('gesturechange', 300, 200, 1.2))
+    fireEvent(scrollArea, safariGesture('gestureend', 300, 200))
+
+    expect(await screen.findByText('120%')).toBeInTheDocument()
+    await waitFor(() => expect(scrollArea.scrollLeft).toBeCloseTo(180, 0))
+    expect(scrollArea.scrollTop).toBeCloseTo(136, 0)
+  })
+
+  it('binds trackpad zoom after an empty workspace receives its first PDF', async () => {
+    const { container, rerenderWorkspace } = renderWorkspace({ pdfUrl: '' })
+
+    expect(await screen.findByText('上传合同后开始预览')).toBeInTheDocument()
+    rerenderWorkspace({ pdfUrl: '/trada/seal/api/cases/case-1/pdf' })
+    expect(await screen.findByText('100%')).toBeInTheDocument()
+
+    const scrollArea = container.querySelector('.pdf-page-scroll') as HTMLElement
+    const gesture = new WheelEvent('wheel', { bubbles: true, cancelable: true, ctrlKey: true, deltaY: -40 })
+    scrollArea.dispatchEvent(gesture)
+
+    expect(gesture.defaultPrevented).toBe(true)
+    expect(await screen.findByText('108%')).toBeInTheDocument()
+  })
+
+  it('coalesces a continuous pinch gesture and keeps its first focal point anchored', async () => {
+    const { container } = renderWorkspace()
+
+    expect(await screen.findByText('100%')).toBeInTheDocument()
+    const scrollArea = container.querySelector('.pdf-page-scroll') as HTMLElement
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+    scrollArea.scrollLeft = 100
+    scrollArea.scrollTop = 80
+    pdfMocks.render.mockClear()
+
+    scrollArea.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, clientX: 200, clientY: 160, ctrlKey: true, deltaY: -40 }))
+    scrollArea.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, clientX: 200, clientY: 160, ctrlKey: true, deltaY: -40 }))
+
+    expect(await screen.findByText('116%')).toBeInTheDocument()
+    await waitFor(() => expect(scrollArea.scrollLeft).toBeCloseTo(148, 0))
+    expect(scrollArea.scrollTop).toBeCloseTo(118.4, 0)
+    expect(pdfMocks.render).toHaveBeenCalledTimes(2)
+  })
+
+  it('coalesces visual pinch updates into one animation frame while the high-resolution redraw is deferred', async () => {
+    const { container } = renderWorkspace()
+
+    expect(await screen.findByText('100%')).toBeInTheDocument()
+    const scrollArea = container.querySelector('.pdf-page-scroll') as HTMLElement
+    const pageContent = container.querySelector('.pdf-page-stage__content') as HTMLElement
+    const requestFrameSpy = vi.spyOn(window, 'requestAnimationFrame')
+    const previousFrameCount = requestFrameSpy.mock.calls.length
+
+    for (let index = 0; index < 6; index += 1) {
+      scrollArea.dispatchEvent(new WheelEvent('wheel', {
+        bubbles: true,
+        cancelable: true,
+        clientX: 240,
+        clientY: 180,
+        ctrlKey: true,
+        deltaY: -5,
+      }))
+    }
+
+    expect(requestFrameSpy.mock.calls.length - previousFrameCount).toBe(1)
+    expect(pageContent.style.transform).toBe('')
+    expect(screen.getByText('100%')).toBeInTheDocument()
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+    expect(pageContent.style.transform).toBe('scale(1.06)')
+    expect(await screen.findByText('106%')).toBeInTheDocument()
+    await waitFor(() => expect(pageContent.style.transform).toBe(''))
+    requestFrameSpy.mockRestore()
+  })
+
+  it('keeps live pinch scale monotonic when the previous high-resolution redraw is still running', async () => {
+    const { container } = renderWorkspace()
+
+    expect(await screen.findByText('100%')).toBeInTheDocument()
+    const scrollArea = container.querySelector('.pdf-page-scroll') as HTMLElement
+    const pageContent = container.querySelector('.pdf-page-stage__content') as HTMLElement
+    await waitFor(() => expect(pdfMocks.render).toHaveBeenCalledTimes(2))
+    pdfMocks.render.mockClear()
+    let finishRedraw: (() => void) | undefined
+    pdfMocks.render.mockImplementationOnce(() => new Promise<void>((resolve) => {
+      finishRedraw = resolve
+    }))
+
+    scrollArea.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, clientX: 240, clientY: 180, ctrlKey: true, deltaY: -40 }))
+    expect(await screen.findByText('108%')).toBeInTheDocument()
+    await waitFor(() => expect(finishRedraw).toBeTypeOf('function'))
+
+    scrollArea.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, clientX: 240, clientY: 180, ctrlKey: true, deltaY: -40 }))
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+
+    expect(pageContent.style.transform).toBe('scale(1.16)')
+    finishRedraw?.()
+    expect(await screen.findByText('116%')).toBeInTheDocument()
+    await waitFor(() => expect(pageContent.style.transform).toBe(''))
+  })
+
+  it('clears a cancelled pinch focal point before the next gesture begins elsewhere', async () => {
+    const { container } = renderWorkspace()
+
+    expect(await screen.findByText('100%')).toBeInTheDocument()
+    const scrollArea = container.querySelector('.pdf-page-scroll') as HTMLElement
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+    scrollArea.scrollLeft = 100
+    scrollArea.scrollTop = 80
+
+    scrollArea.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, clientX: 200, clientY: 160, ctrlKey: true, deltaY: -40 }))
+    scrollArea.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, clientX: 200, clientY: 160, ctrlKey: true, deltaY: 40 }))
+    await new Promise((resolve) => setTimeout(resolve, 60))
+
+    scrollArea.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, clientX: 300, clientY: 200, ctrlKey: true, deltaY: -40 }))
+
+    expect(await screen.findByText('108%')).toBeInTheDocument()
+    await waitFor(() => expect(scrollArea.scrollLeft).toBeCloseTo(132, 0))
+    expect(scrollArea.scrollTop).toBeCloseTo(102.4, 0)
+  })
+
+  it('pans the PDF workspace by grabbing and dragging an empty part of the page', async () => {
+    const { container, onChangeLayer } = renderWorkspace()
+
+    const page = await screen.findByRole('region', { name: '第 1 页' })
+    const scrollArea = container.querySelector('.pdf-page-scroll') as HTMLElement
+    scrollArea.scrollLeft = 120
+    scrollArea.scrollTop = 200
+
+    fireEvent.pointerDown(page, { button: 0, clientX: 300, clientY: 320, pointerId: 1 })
+    expect(scrollArea).toHaveClass('pdf-page-scroll--panning')
+
+    fireEvent.pointerMove(window, { clientX: 250, clientY: 260, pointerId: 1 })
+    expect(scrollArea.scrollLeft).toBe(170)
+    expect(scrollArea.scrollTop).toBe(260)
+    expect(onChangeLayer).not.toHaveBeenCalled()
+
+    fireEvent.pointerUp(window, { pointerId: 1 })
+    expect(scrollArea).not.toHaveClass('pdf-page-scroll--panning')
+  })
+
+  it('removes page-pan listeners when the workspace unmounts mid-drag', async () => {
+    const { container, unmount } = renderWorkspace()
+
+    const page = await screen.findByRole('region', { name: '第 1 页' })
+    const scrollArea = container.querySelector('.pdf-page-scroll') as HTMLElement
+    scrollArea.scrollLeft = 60
+    scrollArea.scrollTop = 90
+    fireEvent.pointerDown(page, { button: 0, clientX: 300, clientY: 320, pointerId: 1 })
+
+    unmount()
+    fireEvent.pointerMove(window, { clientX: 200, clientY: 200, pointerId: 1 })
+
+    expect(scrollArea.scrollLeft).toBe(60)
+    expect(scrollArea.scrollTop).toBe(90)
+  })
+
+  it('keeps page panning bound to the pointer that grabbed the page', async () => {
+    const { container } = renderWorkspace()
+
+    const page = await screen.findByRole('region', { name: '第 1 页' })
+    const scrollArea = container.querySelector('.pdf-page-scroll') as HTMLElement
+    scrollArea.scrollLeft = 40
+    scrollArea.scrollTop = 70
+    fireEvent.pointerDown(page, { button: 0, clientX: 300, clientY: 320, pointerId: 1 })
+
+    fireEvent.pointerMove(window, { clientX: 200, clientY: 200, pointerId: 2 })
+    fireEvent.pointerUp(window, { pointerId: 2 })
+    expect(scrollArea.scrollLeft).toBe(40)
+    expect(scrollArea.scrollTop).toBe(70)
+    expect(scrollArea).toHaveClass('pdf-page-scroll--panning')
+
+    fireEvent.pointerMove(window, { clientX: 250, clientY: 260, pointerId: 1 })
+    expect(scrollArea.scrollLeft).toBe(90)
+    expect(scrollArea.scrollTop).toBe(130)
+    fireEvent.pointerUp(window, { pointerId: 1 })
+    expect(scrollArea).not.toHaveClass('pdf-page-scroll--panning')
+  })
+
+  it('renders the PDF canvas at the screen pixel density while keeping its fitted CSS size', async () => {
+    Object.defineProperty(window, 'devicePixelRatio', {
+      configurable: true,
+      value: 2,
+    })
+
+    const { container } = renderWorkspace()
+
+    await waitFor(() => expect(pdfMocks.render).toHaveBeenCalled())
+    const canvas = container.querySelector('.pdf-render-stack canvas') as HTMLCanvasElement
+    const cssWidth = Number.parseFloat(canvas.style.width)
+    const cssHeight = Number.parseFloat(canvas.style.height)
+    expect(canvas.width).toBeGreaterThanOrEqual(Math.floor(cssWidth * 2))
+    expect(canvas.width).toBeLessThanOrEqual(Math.floor(cssWidth * 2) + 1)
+    expect(canvas.height).toBeGreaterThanOrEqual(Math.floor(cssHeight * 2))
+    expect(canvas.height).toBeLessThanOrEqual(Math.floor(cssHeight * 2) + 1)
+    expect(pdfMocks.render).toHaveBeenCalledWith(expect.objectContaining({
+      transform: [2, 0, 0, 2, 0, 0],
+    }))
+  })
+
+  it('caps backing-canvas pixels for unusually tall PDF pages', async () => {
+    pdfMocks.getViewport.mockImplementation(({ scale }: { scale: number }) => ({
+      height: 100_000 * scale,
+      width: 100 * scale,
+    }))
+
+    const { container } = renderWorkspace()
+
+    await waitFor(() => expect(pdfMocks.render).toHaveBeenCalled())
+    const canvas = container.querySelector('.pdf-render-stack canvas') as HTMLCanvasElement
+    expect(canvas.width * canvas.height).toBeLessThanOrEqual(4_000_000)
   })
 
   it('moves selected-layer scale and rotate controls into the floating toolbar', async () => {
@@ -310,7 +644,7 @@ describe('PdfWorkspace editor interactions', () => {
   })
 
   it('renders page thumbnails and lets operators jump to another page without changing layout width', async () => {
-    renderWorkspace()
+    const { onActivePageChange } = renderWorkspace()
 
     const firstPage = await screen.findByRole('button', { name: '第 1 页缩略图' })
     const secondPage = await screen.findByRole('button', { name: '第 2 页缩略图' })
@@ -318,6 +652,29 @@ describe('PdfWorkspace editor interactions', () => {
     expect(firstPage).toHaveAttribute('aria-current', 'page')
     fireEvent.click(secondPage)
     expect(secondPage).toHaveAttribute('aria-current', 'page')
+    expect(onActivePageChange).toHaveBeenLastCalledWith(1)
+  })
+
+  it('tracks the most visible PDF page while the operator scrolls the preview', async () => {
+    const { onActivePageChange } = renderWorkspace()
+    const scrollArea = await screen.findByRole('region', { name: 'PDF 页面画布，可拖动平移或使用触摸板缩放' })
+    const firstPage = await screen.findByLabelText('第 1 页')
+    const secondPage = await screen.findByLabelText('第 2 页')
+
+    vi.spyOn(scrollArea, 'getBoundingClientRect').mockReturnValue({
+      bottom: 700, height: 600, left: 0, right: 800, top: 100, width: 800, x: 0, y: 100, toJSON: () => ({}),
+    })
+    vi.spyOn(firstPage, 'getBoundingClientRect').mockReturnValue({
+      bottom: 180, height: 800, left: 100, right: 700, top: -620, width: 600, x: 100, y: -620, toJSON: () => ({}),
+    })
+    vi.spyOn(secondPage, 'getBoundingClientRect').mockReturnValue({
+      bottom: 990, height: 800, left: 100, right: 700, top: 190, width: 600, x: 100, y: 190, toJSON: () => ({}),
+    })
+
+    fireEvent.scroll(scrollArea)
+
+    await waitFor(() => expect(onActivePageChange).toHaveBeenLastCalledWith(1))
+    expect(screen.getByRole('button', { name: '第 2 页缩略图' })).toHaveAttribute('aria-current', 'page')
   })
 
   it('moves an overflowing layer to the geometrically targeted page under the drag pointer', async () => {

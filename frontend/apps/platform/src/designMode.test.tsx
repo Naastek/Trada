@@ -4,6 +4,7 @@ import '@testing-library/jest-dom/vitest'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { MODULE_KEYS } from '@trada/shared/moduleAccess'
 import { TRADA_ACCOUNT_CENTER_PATH } from '@trada/shared/runtimeTopology'
 
 import { App } from './App'
@@ -29,6 +30,21 @@ describe('Platform Design Mode', () => {
     setupPlatformDesignMode({ DEV: false, VITE_DESIGN_MODE: 'true' })
 
     expect(globalThis.fetch).toBe(productionFetch)
+  })
+
+  it('keeps design-mode administrator grants and access statuses equal to manifest module keys', async () => {
+    const designFetch = createPlatformDesignModeFetch()
+    const accountResponse = await designFetch('/api/auth/me')
+    const accountPayload = await accountResponse.json() as {
+      account: { grants: Array<{ moduleKey: string }> }
+    }
+    expect(accountPayload.account.grants.map((grant) => grant.moduleKey)).toEqual(MODULE_KEYS)
+
+    const statusResponse = await designFetch(
+      '/api/passauth/accounts/DESIGN-PASSAUTH-ADMIN/module-access-status',
+    )
+    const statusPayload = await statusResponse.json() as Record<string, unknown>
+    expect(Object.keys(statusPayload)).toEqual(MODULE_KEYS)
   })
 
   it('renders account overview and account management without backend services', async () => {

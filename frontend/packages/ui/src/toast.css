@@ -1,0 +1,35 @@
+/*
+ * The toast shell is intentionally business-neutral. Apps may set the custom
+ * properties below to retain their own palette while sharing geometry and
+ * accessibility semantics.
+ */
+.trada-toast-viewport {
+  position: fixed;
+  top: 18px;
+  right: 18px;
+  z-index: var(--trada-z-popover);
+  display: grid;
+  gap: 8px;
+  max-width: min(420px, calc(100vw - 32px));
+}
+
+.trada-toast {
+  min-width: 220px;
+  max-width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--trada-toast-border, #d7dfd8);
+  border-radius: 8px;
+  background: var(--trada-toast-background, #ffffff);
+  color: var(--trada-toast-color, #23302a);
+  box-shadow: var(--trada-toast-shadow, 0 12px 32px rgba(24, 36, 30, 0.14));
+}
+
+.trada-toast--success {
+  border-color: var(--trada-toast-success-border, rgba(34, 117, 76, 0.24));
+  color: var(--trada-toast-success-color, #1f5b3d);
+}
+
+.trada-toast--error {
+  border-color: var(--trada-toast-error-border, rgba(159, 47, 47, 0.26));
+  color: var(--trada-toast-error-color, #8a2c22);
+}

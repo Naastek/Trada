@@ -1,10 +1,9 @@
-import type { Response } from 'express'
-import multer from 'multer'
 import { badRequest, notFound } from '../../shared/errors.js'
 import { createMutationAwareRouter } from '../../shared/mutationHandlerCompletion.js'
 import type { Queryable } from '../../shared/types.js'
 import { assertCanAccessCustomer, getCustomerScope, requireAuth, requirePermission } from '../auth/permissions.js'
 import { withAutomaticCalculation } from '../calculation/autoCalculation.js'
+import { createXlsxUpload, requireUploadedXlsx, sendXlsx } from '../shared/xlsxImportTransport.js'
 import { getForecastWarningsForCustomerPlan } from '../warehouseInventory/warehouseInventoryService.js'
 import { createCustomerPlan, deleteCustomerPlan, listCustomerPlans, updateCustomerPlan } from './customerPlanService.js'
 import {
@@ -14,13 +13,6 @@ import {
   listCustomerPlanSplitTemplates,
   previewCustomerPlanSplitTemplateImport,
 } from './customerPlanTemplateService.js'
-
-function sendXlsx(response: Response, buffer: Buffer, filename: string) {
-  response.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
-  response.setHeader('Content-Disposition', `attachment; filename="${filename}"`)
-  response.setHeader('Content-Length', String(buffer.length))
-  response.end(buffer)
-}
 
 function queryCustomerId(value: unknown) {
   const customerId = String(value ?? '').trim()
@@ -88,7 +80,7 @@ async function assertTemplateCustomerScope(
 
 export function createCustomerPlanRoutes() {
   const router = createMutationAwareRouter()
-  const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } })
+  const upload = createXlsxUpload()
   const readPlans = requirePermission('entry.demands.read')
   const writePlans = [requireAuth, requirePermission('entry.demands.write')]
 
@@ -159,13 +151,11 @@ export function createCustomerPlanRoutes() {
 
   router.post('/customer-plan-split-templates/import/preview', ...writePlans, upload.single('file'), async (request, response, next) => {
     try {
-      if (!request.file?.buffer) {
-        response.status(400).json({ message: '请上传客户计划分摊模板文件' })
-        return
-      }
+      const file = requireUploadedXlsx(request, response, '请上传客户计划分摊模板文件')
+      if (!file) return
       const customerId = queryCustomerId(request.query.customerId)
       await assertCanAccessCustomer(request.pool, request.currentUser, customerId)
-      response.json(await previewCustomerPlanSplitTemplateImport(request.pool, customerId, request.file.buffer))
+      response.json(await previewCustomerPlanSplitTemplateImport(request.pool, customerId, file))
     } catch (error) {
       next(error)
     }
@@ -173,14 +163,12 @@ export function createCustomerPlanRoutes() {
 
   router.post('/customer-plan-split-templates/import/confirm', ...writePlans, upload.single('file'), async (request, response, next) => {
     try {
-      if (!request.file?.buffer) {
-        response.status(400).json({ message: '请上传客户计划分摊模板文件' })
-        return
-      }
+      const file = requireUploadedXlsx(request, response, '请上传客户计划分摊模板文件')
+      if (!file) return
       const customerId = queryCustomerId(request.query.customerId)
       response.json(await withAutomaticCalculation(request, async (client) => {
         await assertCanAccessCustomer(client, request.currentUser, customerId)
-        return confirmCustomerPlanSplitTemplateImport(client, request.currentUser?.id, customerId, request.file!.buffer)
+        return confirmCustomerPlanSplitTemplateImport(client, request.currentUser?.id, customerId, file)
       }))
     } catch (error) {
       next(error)

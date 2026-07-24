@@ -101,6 +101,21 @@ test('passAuthKeepAlive fires on the interval while enabled and visible', async 
   dom.window.close()
 })
 
+test('activity immediately renews an overdue session instead of waiting for the next interval tick', async (t) => {
+  enableMockTimers(t)
+  const dom = setupDom()
+  const passAuthKeepAlive = t.mock.fn()
+
+  const guard = await renderGuard({ passAuthKeepAlive })
+  await advanceTimers(t, 501)
+  dispatchActivity()
+
+  assert.equal(passAuthKeepAlive.mock.callCount(), 1)
+
+  await guard.unmount()
+  dom.window.close()
+})
+
 test('in-flight overlap guard prevents concurrent keepalive pings', async (t) => {
   enableMockTimers(t)
   const dom = setupDom()

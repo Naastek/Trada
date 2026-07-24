@@ -10,14 +10,14 @@ import { PDFParse } from 'pdf-parse'
 import request from 'supertest'
 import sharp from 'sharp'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { assertBatchUploadTotalSize, createApp, createBatchUpload, extractInvoiceAmountCents, extractInvoiceIdentity, MAX_REQUEST_UPLOAD_BYTES, recognizeInvoiceAmount } from './createApp.js'
+import { assertBatchUploadTotalSize, createApp, createBatchUpload, extractInvoiceAmountCents, extractInvoiceIdentity, MAX_REQUEST_UPLOAD_BYTES, recognizeInvoiceAmount, validateFeishuMappingTarget } from './createApp.js'
 import { createRepository, type Repository } from './repository.js'
 
 describe('Expenses API', () => {
   let directory = ''; let repository: Repository
   beforeEach(async () => { directory = await mkdtemp(join(tmpdir(), 'expenses-')); repository = createRepository({ sqlitePath: join(directory, 'rules.sqlite') }) })
   afterEach(async () => { vi.restoreAllMocks(); vi.unstubAllGlobals(); repository.close(); await rm(directory, { force: true, recursive: true }) })
-  const app = (authUserId = 'a-1') => createApp(repository, { storageDir: join(directory, 'uploads'), authOverride: { authUserId, username: 'operator', displayName: 'Operator', isPlatformAdmin: false }, ocrPage: async () => '', now: () => new Date('2026-07-16T16:30:00.000Z') })
+  const app = (authUserId = 'a-1', isPlatformAdmin = true) => createApp(repository, { storageDir: join(directory, 'uploads'), authOverride: { authUserId, username: 'operator', displayName: 'Operator', isPlatformAdmin }, ocrPage: async () => '', now: () => new Date('2026-07-16T16:30:00.000Z') })
   async function pdf(text = '', pages = 1) {
     const document = await PDFDocument.create()
     const font = text ? await document.embedFont(StandardFonts.Helvetica) : undefined
@@ -55,6 +55,67 @@ describe('Expenses API', () => {
     page.node.addContentStream(document.context.register(stream))
     return Buffer.from(await document.save())
   }
+
+  it('accepts authenticated Feishu event challenges before PassAuth middleware', async () => {
+    const integration = {
+      verifyEvent: vi.fn((body: unknown) => body as Record<string, unknown>),
+      queueEvent: vi.fn(),
+      processQueuedEvent: vi.fn(),
+      listInbox: vi.fn(() => [{ id: 'submission-1:submitted', type: 'submission_succeeded' }]),
+    }
+    const eventApp = createApp(repository, { storageDir: join(directory, 'uploads'), feishuIntegration: integration as never, authOverride: { authUserId: 'unused', username: 'unused', displayName: 'Unused', isPlatformAdmin: false } })
+
+    await request(eventApp).post('/api/integrations/feishu/events').send({ token: 'valid', challenge: 'challenge-value' }).expect(200, { challenge: 'challenge-value' })
+    expect(integration.queueEvent).not.toHaveBeenCalled()
+
+    const queued = { id: 'event-1' }
+    integration.queueEvent.mockReturnValueOnce(queued)
+    await request(eventApp).post('/api/integrations/feishu/events').send({ token: 'valid', event: { instance_code: 'instance-1' } }).expect(200, { code: 0 })
+    expect(integration.queueEvent).toHaveBeenCalledTimes(1)
+    await vi.waitFor(() => expect(integration.processQueuedEvent).toHaveBeenCalledWith(queued))
+
+    await request(eventApp).get('/api/feishu/inbox').expect(200, { notifications: [{ id: 'submission-1:submitted', type: 'submission_succeeded' }] })
+    expect(integration.listInbox).toHaveBeenCalledWith(expect.objectContaining({ authUserId: 'unused' }))
+  })
+
+  it('validates and forwards a Feishu OpenAPI submission', async () => {
+    const submit = vi.fn().mockResolvedValue({ status: 'submitted', instanceCode: 'instance-1', duplicate: false, localAuditPending: false })
+    const submitApp = createApp(repository, {
+      storageDir: join(directory, 'uploads'),
+      feishuIntegration: { submit } as never,
+      authOverride: { authUserId: 'a-1', username: 'operator', displayName: 'Operator', isPlatformAdmin: false },
+    })
+
+    await request(submitApp).post('/api/batches/batch-1/feishu/submit').send({ batchUpdatedAt: 'v1', connectionRevision: 2, feishuUserId: 'feishu-1', accountOptionId: '', accountBindingKey: 'account-v1', connectSelections: { connect1: 'instance-approved' } }).expect(200, { status: 'submitted', instanceCode: 'instance-1', duplicate: false, localAuditPending: false })
+    expect(submit).toHaveBeenCalledWith('batch-1', expect.objectContaining({ authUserId: 'a-1' }), { batchUpdatedAt: 'v1', connectionRevision: 2, feishuUserId: 'feishu-1', accountOptionId: '', accountBindingKey: 'account-v1', connectSelections: { connect1: 'instance-approved' } })
+  })
+
+  it('synchronizes only the current actor native account from a Feishu serial id', async () => {
+    const syncNativeAccountFromSerial = vi.fn().mockResolvedValue({ identity: { authUserId: 'a-1', nativeAccountConfigured: true }, serialId: '202607200008', instanceCode: 'instance-1', alreadyConfigured: false })
+    const syncApp = createApp(repository, {
+      storageDir: join(directory, 'uploads'),
+      feishuIntegration: { syncNativeAccountFromSerial } as never,
+      authOverride: { authUserId: 'a-1', username: 'operator', displayName: 'Operator', isPlatformAdmin: false },
+    })
+
+    await request(syncApp).post('/api/feishu/identity/native-account/sync').send({ serialId: '202607200008' }).expect(200)
+    expect(syncNativeAccountFromSerial).toHaveBeenCalledWith('202607200008', expect.objectContaining({ authUserId: 'a-1' }))
+  })
+
+  it('validates an administrator-selected Feishu mapping target against PassAuth access', async () => {
+    const accounts = [
+      { id: 'enabled-user', status: 'active', isPlatformAdmin: false, grants: [{ moduleKey: 'expenses', enabled: true }] },
+      { id: 'closed-user', status: 'active', isPlatformAdmin: false, grants: [{ moduleKey: 'expenses', enabled: false }] },
+      { id: 'disabled-user', status: 'disabled', isPlatformAdmin: true, grants: [] },
+    ]
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ accounts }), { status: 200 })) as unknown as typeof fetch
+
+    await expect(validateFeishuMappingTarget('enabled-user', { platformAuthBaseUrl: 'http://passauth.test', cookieHeader: 'passauth_session=test', fetchImpl })).resolves.toBeUndefined()
+    await expect(validateFeishuMappingTarget('closed-user', { platformAuthBaseUrl: 'http://passauth.test', fetchImpl })).rejects.toThrow('尚未开通 Expenses')
+    await expect(validateFeishuMappingTarget('disabled-user', { platformAuthBaseUrl: 'http://passauth.test', fetchImpl })).rejects.toThrow('有效的 Trada 用户')
+    await expect(validateFeishuMappingTarget('missing-user', { platformAuthBaseUrl: 'http://passauth.test', fetchImpl })).rejects.toThrow('有效的 Trada 用户')
+    expect(fetchImpl).toHaveBeenCalledWith(new URL('http://passauth.test/api/passauth/accounts'), expect.objectContaining({ headers: expect.objectContaining({ cookie: 'passauth_session=test' }) }))
+  })
 
   it('only accepts the lowercase total when it matches the uppercase total on the 价税合计 line', () => {
     expect(extractInvoiceAmountCents('价税合计（大写）壹佰零肆元整（小写）￥104.00')).toBe(10400)
@@ -137,7 +198,7 @@ describe('Expenses API', () => {
   })
 
   it('exposes the system PDF export setting only to platform administrators', async () => {
-    const normalApi = request(app())
+    const normalApi = request(app('a-1', false))
     await normalApi.get('/api/settings/pdf-export').expect(403, { message: '仅平台管理员可以查看 PDF 导出设置' })
     await normalApi.patch('/api/settings/pdf-export').send({}).expect(403, { message: '仅平台管理员可以修改 PDF 导出设置' })
 
@@ -174,6 +235,26 @@ describe('Expenses API', () => {
     await normalApi.get('/api/settings/pdf-export').expect(403, { message: '仅平台管理员可以查看 PDF 导出设置' })
     await adminApi.patch('/api/settings/pdf-export').send({ ...config, top_left: { fields: ['sequence', 'sequence'] } }).expect(400, { message: '同一角落不能重复选择相同信息' })
     await adminApi.patch('/api/settings/pdf-export').send({ ...config, top_left: { fields: ['sequence', 'reimbursement_date', 'filename', 'category'] } }).expect(400, { message: '单个角落最多选择 3 项信息' })
+  })
+
+  it('allows ordinary users to use their own workbench but denies shared rule administration', async () => {
+    const ordinaryApi = request(app('ordinary-1', false))
+
+    await ordinaryApi.post('/api/batches').send({ title: '本人报销' }).expect(201)
+    await ordinaryApi.get('/api/rules/state').expect(200)
+    await ordinaryApi.put('/api/rules/categories').send({ name: '越权分类', form: '费用报销' }).expect(403)
+    await ordinaryApi.delete('/api/rules/categories/交通费').expect(403)
+    await ordinaryApi.put('/api/rules/item-types').send({ key: '越权项目', default_category: '交通费' }).expect(403)
+    await ordinaryApi.patch('/api/rules/item-types/出租车/category').send({ default_category: '办公费' }).expect(403)
+    await ordinaryApi.delete('/api/rules/item-types/出租车').expect(403)
+    await ordinaryApi.post('/api/rules/import').attach('file', Buffer.from('{"categories":[],"item_types":[]}'), 'rules.json').expect(403)
+    await ordinaryApi.post('/api/rules/test').attach('file', await pdf('invoice text'), 'invoice.pdf').expect(403)
+    expect(await readdir(join(directory, 'uploads', '.rule-tests')).catch(() => [])).toEqual([])
+    await ordinaryApi.get('/api/rules/backups').expect(403)
+    await ordinaryApi.get('/api/rules/backups/missing/download').expect(403)
+    await ordinaryApi.get('/api/rules/export/current').expect(403)
+    await ordinaryApi.get('/api/rules/export/effective').expect(403)
+    await ordinaryApi.get('/api/audit').expect(403)
   })
 
   it('recognizes taxi receipt images, warns about same-batch duplicates, previews images, and merges them into PDF', async () => {
@@ -375,7 +456,7 @@ describe('Expenses API', () => {
     const ocrPage = vi.fn(async () => 'OCR should not run')
     const api = request(createApp(repository, {
       storageDir: join(directory, 'uploads'),
-      authOverride: { authUserId: 'a-1', username: 'operator', displayName: 'Operator', isPlatformAdmin: false },
+      authOverride: { authUserId: 'a-1', username: 'operator', displayName: 'Operator', isPlatformAdmin: true },
       ocrPage,
     }))
     const tested = await api.post('/api/rules/test')
@@ -394,7 +475,7 @@ describe('Expenses API', () => {
     const ocrPage = vi.fn(async () => 'OCR should not run')
     const overlayApp = createApp(repository, {
       storageDir: join(directory, 'uploads'),
-      authOverride: { authUserId: 'a-1', username: 'operator', displayName: 'Operator', isPlatformAdmin: false },
+      authOverride: { authUserId: 'a-1', username: 'operator', displayName: 'Operator', isPlatformAdmin: true },
       ocrPage,
     })
     const tested = await request(overlayApp).post('/api/rules/test')
@@ -412,7 +493,7 @@ describe('Expenses API', () => {
     const ocrPage = vi.fn(async () => '项目名称 *餐饮服务*餐费 662.26 价税合计 ￥702.00')
     const ocrApp = createApp(repository, {
       storageDir: join(directory, 'uploads'),
-      authOverride: { authUserId: 'a-1', username: 'operator', displayName: 'Operator', isPlatformAdmin: false },
+      authOverride: { authUserId: 'a-1', username: 'operator', displayName: 'Operator', isPlatformAdmin: true },
       ocrPage,
     })
     const headerOnly = [
@@ -442,7 +523,7 @@ describe('Expenses API', () => {
     const ocrPage = vi.fn(async () => '电子发票 项目名称 餐饮服务')
     const ocrApp = createApp(repository, {
       storageDir: join(directory, 'uploads'),
-      authOverride: { authUserId: 'a-1', username: 'operator', displayName: 'Operator', isPlatformAdmin: false },
+      authOverride: { authUserId: 'a-1', username: 'operator', displayName: 'Operator', isPlatformAdmin: true },
       ocrPage,
     })
     const api = request(ocrApp)
@@ -480,7 +561,7 @@ describe('Expenses API', () => {
 
     const failingApi = request(createApp(repository, {
       storageDir: join(directory, 'uploads'),
-      authOverride: { authUserId: 'a-1', username: 'operator', displayName: 'Operator', isPlatformAdmin: false },
+      authOverride: { authUserId: 'a-1', username: 'operator', displayName: 'Operator', isPlatformAdmin: true },
       ocrPage: async () => { throw new Error('worker failed') },
     }))
     await failingApi.post('/api/rules/test').attach('file', await pdf(), 'scan.pdf').expect(503, { message: 'OCR 服务暂时不可用，请稍后重试。' })

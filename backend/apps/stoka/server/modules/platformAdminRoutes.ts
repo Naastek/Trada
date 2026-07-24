@@ -1,5 +1,6 @@
-import { randomUUID, timingSafeEqual } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import type { RequestHandler } from 'express'
+import { createInternalPlatformTokenGuard } from '@trada/backend-kit/internalToken'
 import { z } from 'zod'
 
 import { forbidden, HttpError, notFound } from '../shared/errors.js'
@@ -21,7 +22,6 @@ import {
 import type { Queryable, Role } from '../shared/types.js'
 import { createId } from '../shared/ids.js'
 
-const INTERNAL_TOKEN_HEADER = 'x-trada-internal-token'
 const roleSchema = z.enum(['admin', 'planner', 'sales_assistant', 'key_account', 'upstream_china', 'upstream_singapore', 'dashboard_viewer'])
 const statusSchema = z.enum(['active', 'inactive'])
 
@@ -188,12 +188,14 @@ function roleLabelForRole(role: Role): string {
   return rolePermissions.find((permissionSet) => permissionSet.role === role)?.label ?? role
 }
 
-function targetIsPlatformAdminFromQuery() {
-  return false
+function targetIsPlatformAdminFromQuery(value: unknown) {
+  return value === 'true'
 }
 
-function assertTargetUnlocked(_targetIsPlatformAdmin: boolean) {
-  void _targetIsPlatformAdmin
+function assertTargetUnlocked(targetIsPlatformAdmin: boolean) {
+  if (targetIsPlatformAdmin) {
+    throw new HttpError(409, '平台管理员在 Stoka 中始终是管理员')
+  }
 }
 
 function normalizePermissionKeys(value: string[], fieldName: string): PermissionKey[] {
@@ -230,24 +232,11 @@ function normalizePermissionOverrides(input: z.infer<typeof permissionOverridesU
   return { allow, deny }
 }
 
-function constantTimeEqual(left: string, right: string): boolean {
-  const leftBuffer = Buffer.from(left)
-  const rightBuffer = Buffer.from(right)
-
-  return leftBuffer.length === rightBuffer.length && timingSafeEqual(leftBuffer, rightBuffer)
-}
-
 function requireInternalToken(expectedToken: string): RequestHandler {
-  return (request, _response, next) => {
-    const token = String(request.headers[INTERNAL_TOKEN_HEADER] ?? '')
-
-    if (!token || !expectedToken || !constantTimeEqual(token, expectedToken)) {
-      next(new HttpError(401, '内部接口令牌无效'))
-      return
-    }
-
-    next()
-  }
+  return createInternalPlatformTokenGuard({
+    expectedToken,
+    createUnauthorizedError: () => new HttpError(401, '内部接口令牌无效'),
+  })
 }
 
 async function findUserByAuthUserId(pool: Queryable, authUserId: string): Promise<StokaUserProfile> {
@@ -353,16 +342,19 @@ async function customerScopeForUser(
 async function modulePermissionsForUser(
   pool: Queryable,
   user: StokaUserProfile,
+  options: { targetIsPlatformAdmin?: boolean } = {},
 ) {
   const overrides = await getUserPermissionOverrides(pool, user.id)
+  const locked = options.targetIsPlatformAdmin === true
+  const effectiveRole: Role = locked ? 'admin' : user.role
   return {
     mode: 'role-overrides',
-    role: user.role,
-    locked: false,
-    permissions: permissionsForRole(user.role),
-    defaultPermissionKeys: defaultPermissionKeysForRole(user.role),
+    role: effectiveRole,
+    locked,
+    permissions: permissionsForRole(effectiveRole),
+    defaultPermissionKeys: defaultPermissionKeysForRole(effectiveRole),
     overrides,
-    effectivePermissionKeys: resolveEffectivePermissionKeys(user.role, overrides),
+    effectivePermissionKeys: resolveEffectivePermissionKeys(effectiveRole, overrides, { locked }),
   }
 }
 
@@ -371,12 +363,13 @@ async function toProfile(
   user: StokaUserProfile,
   options: { targetIsPlatformAdmin?: boolean } = {},
 ) {
-  void options
+  const locked = options.targetIsPlatformAdmin === true
   return {
     ...baseProfile(user),
+    ...(locked ? { role: 'admin' as const } : {}),
     defaultManagedCustomerIds: await defaultManagedCustomerIdsForUser(pool, user.id),
-    customerScope: await customerScopeForUser(pool, user),
-    modulePermissions: await modulePermissionsForUser(pool, user),
+    customerScope: locked ? { restricted: false, customerIds: [] } : await customerScopeForUser(pool, user),
+    modulePermissions: await modulePermissionsForUser(pool, user, options),
   }
 }
 
@@ -840,7 +833,7 @@ export function createPlatformAdminRoutes(internalPlatformToken: string) {
       response.json(await platformProfileResponse(
         request.pool,
         await findUserByAuthUserId(request.pool, request.params.authUserId),
-        { targetIsPlatformAdmin: targetIsPlatformAdminFromQuery() },
+        { targetIsPlatformAdmin: targetIsPlatformAdminFromQuery(request.query.targetIsPlatformAdmin) },
       ))
     } catch (error) {
       next(error)
@@ -852,7 +845,7 @@ export function createPlatformAdminRoutes(internalPlatformToken: string) {
       response.json(await permissionsResponse(
         request.pool,
         await findUserByAuthUserId(request.pool, request.params.authUserId),
-        { targetIsPlatformAdmin: targetIsPlatformAdminFromQuery() },
+        { targetIsPlatformAdmin: targetIsPlatformAdminFromQuery(request.query.targetIsPlatformAdmin) },
       ))
     } catch (error) {
       next(error)
@@ -864,7 +857,7 @@ export function createPlatformAdminRoutes(internalPlatformToken: string) {
       response.json(await businessPermissionsResponse(
         request.pool,
         await findUserByAuthUserId(request.pool, request.params.authUserId),
-        { targetIsPlatformAdmin: targetIsPlatformAdminFromQuery() },
+        { targetIsPlatformAdmin: targetIsPlatformAdminFromQuery(request.query.targetIsPlatformAdmin) },
       ))
     } catch (error) {
       next(error)

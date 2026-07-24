@@ -3,11 +3,11 @@ import { HttpError } from './httpError.js'
 export const SEAL_PERMISSION_CATALOG = [
   { key: 'page.workbench', label: '工作台', group: '页面' },
   { key: 'page.drafts', label: '收件箱', group: '页面' },
-  { key: 'page.archive', label: '归档', group: '页面' },
+  { key: 'page.archive', label: '操作日志', group: '页面' },
   { key: 'page.assets', label: '印章库', group: '页面' },
   { key: 'page.feishu.manage', label: '飞书集成配置', group: '页面' },
   { key: 'case.read', label: '查看用印记录', group: '用印流程' },
-  { key: 'case.search', label: '搜索用印记录', group: '用印记录' },
+  { key: 'case.search', label: '搜索操作日志', group: '操作日志' },
   { key: 'case.create', label: '新建用印', group: '用印流程' },
   { key: 'case.update', label: '编辑用印信息', group: '用印流程' },
   { key: 'case.delete_draft', label: '删除待办/草稿', group: '用印流程' },
@@ -15,7 +15,7 @@ export const SEAL_PERMISSION_CATALOG = [
   { key: 'case.source_file.manage', label: '合同文件维护', group: '用印流程' },
   { key: 'case.layers.manage', label: '用印图层编辑', group: '用印工具' },
   { key: 'case.finalize', label: '正式提交归档', group: '用印流程' },
-  { key: 'case.download_pdf', label: '下载归档 PDF', group: '用印记录' },
+  { key: 'case.download_pdf', label: '下载归档 PDF', group: '操作日志' },
   { key: 'asset.read', label: '查看素材', group: '印章库' },
   { key: 'asset.stamp.use', label: '使用公共印章', group: '用印工具' },
   { key: 'asset.signature.use', label: '使用个人签名', group: '签名库' },
@@ -27,7 +27,7 @@ export const SEAL_PERMISSION_CATALOG = [
 
 export type SealPermissionKey = (typeof SEAL_PERMISSION_CATALOG)[number]['key']
 export type SealPermissionEffect = 'allow' | 'deny'
-export type SealRole = 'admin' | 'operator' | 'viewer'
+export type SealRole = 'admin' | 'operator'
 
 export interface SealPermissionOverride {
   key: SealPermissionKey
@@ -74,16 +74,6 @@ export const SEAL_ROLE_CATALOG: SealRoleDefinition[] = [
       'asset.signature.manage',
     ],
   },
-  {
-    role: 'viewer',
-    label: '查阅员',
-    defaultPermissions: [
-      'page.archive',
-      'case.read',
-      'case.search',
-      'case.download_pdf',
-    ],
-  },
 ]
 
 const roleSet = new Set<string>(SEAL_ROLE_CATALOG.map((role) => role.role))
@@ -93,7 +83,10 @@ export function isSealRole(value: string): value is SealRole {
 }
 
 export function roleFromDatabase(value: string): SealRole {
-  return isSealRole(value) ? value : 'operator'
+  // Historical viewer profiles become operators without rewriting production data.
+  if (value === 'viewer') return 'operator'
+  if (isSealRole(value)) return value
+  throw new Error(`Unsupported persisted Seal role: ${value}`)
 }
 
 export function roleFromPayload(value: unknown): SealRole {

@@ -104,23 +104,7 @@ export function useIdleSessionGuard({
       }, remainingMs)
     }
 
-    function handleActivity(event: Event) {
-      if (expiredRef.current) {
-        stopExpiredInteraction(event)
-        return
-      }
-
-      if (Date.now() - lastActivityAt >= idleTimeoutMs) {
-        markExpired()
-        stopExpiredInteraction(event)
-        return
-      }
-
-      lastActivityAt = Date.now()
-      scheduleIdleTimer()
-    }
-
-    const keepAliveTimer = window.setInterval(() => {
+    function renewActiveSession() {
       const keepAliveTask = keepAliveRef.current
       const passAuthKeepAliveTask = passAuthKeepAliveRef.current
 
@@ -155,7 +139,29 @@ export function useIdleSessionGuard({
           keepAliveAbortController = null
         }
       })
-    }, keepAliveIntervalMs)
+    }
+
+    function handleActivity(event: Event) {
+      if (expiredRef.current) {
+        stopExpiredInteraction(event)
+        return
+      }
+
+      if (Date.now() - lastActivityAt >= idleTimeoutMs) {
+        markExpired()
+        stopExpiredInteraction(event)
+        return
+      }
+
+      lastActivityAt = Date.now()
+      scheduleIdleTimer()
+
+      if (lastActivityAt - lastKeepAliveAt >= keepAliveIntervalMs) {
+        renewActiveSession()
+      }
+    }
+
+    const keepAliveTimer = window.setInterval(renewActiveSession, keepAliveIntervalMs)
 
     const listenerOptions = { capture: true }
 

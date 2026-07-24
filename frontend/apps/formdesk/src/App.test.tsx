@@ -45,6 +45,7 @@ const bootstrap: BootstrapPayload = {
         aliasName: '起酥油',
         specification: '16kg/箱',
         unit: '箱',
+        requiresContract: true,
       },
     ],
     contracts: [
@@ -113,87 +114,6 @@ const bootstrap: BootstrapPayload = {
       imageData: 'data:image/png;base64,giverny',
       isDefault: false,
       ...({ serviceCompanyId: 'service-giverny' } as Record<string, string>),
-    },
-  ],
-}
-
-const guestBootstrap: BootstrapPayload = {
-  currentUser: {
-    id: 'user-guest',
-    username: 'guest',
-    role: 'guest',
-    name: '游客',
-    phone: '',
-    createdAt: '',
-    updatedAt: '',
-  },
-  masterData: {
-    customers: [
-      {
-        id: 'guest-customer-demo',
-        name: '示例客户有限公司',
-        shortName: '示例客户',
-        pickupServiceCompanyId: 'guest-service-demo',
-        deliveryServiceCompanyId: 'guest-service-demo',
-      },
-    ],
-    upstreamCompanies: [
-      { id: 'guest-upstream-demo', name: '示例上游食品有限公司', shortName: '示例上游' },
-    ],
-    serviceCompanies: [
-      { id: 'guest-service-demo', name: '示例供应链服务有限公司', shortName: '示例服务' },
-    ],
-    products: [
-      {
-        id: 'guest-product-demo',
-        officialName: '示例冷冻牛肉粒',
-        aliasName: '示例牛肉粒',
-        specification: '10kg/箱',
-        unit: '箱',
-      },
-    ],
-    contracts: [
-      {
-        id: 'guest-contract-upstream-demo',
-        customerId: 'guest-customer-demo',
-        contractNumber: 'DEMO-UP-2026-001',
-        contractType: 'upstream',
-        addedDate: '2026-04-29',
-        description: '示例采购合同',
-      },
-      {
-        id: 'guest-contract-downstream-demo',
-        customerId: 'guest-customer-demo',
-        contractNumber: 'DEMO-DOWN-2026-001',
-        contractType: 'downstream',
-        addedDate: '2026-04-29',
-        description: '示例销售合同',
-      },
-    ],
-    warehouses: [
-      {
-        id: 'guest-warehouse-demo',
-        customerId: 'guest-customer-demo',
-        destinationName: '示例城市',
-        warehouseName: '示例冷链仓',
-        receiverName: '示例收货人',
-        receiverPhone: '13800000000',
-        receiverAddress: '示例省示例市示例区演示路 1 号',
-      },
-    ],
-  },
-  documentDefaults: {
-    operatorName: '游客',
-    operatorPhone: '',
-  },
-  signingPresets: [
-    {
-      id: 'guest-signing-stamp-demo',
-      kind: 'stamp',
-      name: '示例业务章',
-      imageData: 'data:image/svg+xml,%3Csvg%20role%3D%22img%22%3E%3C/svg%3E',
-      serviceCompanyId: 'guest-service-demo',
-      isDefault: true,
     },
   ],
 }
@@ -411,6 +331,33 @@ describe('App', () => {
           }),
           { status: 200 },
         )
+      }
+
+      if (url.includes('/api/master-data-visibility/') && (!init?.method || init.method === 'GET')) {
+        const resource = url.split('/').pop()
+        const recordIds = resource === 'serviceCompanies'
+          ? bootstrap.masterData.serviceCompanies.map((record) => record.id)
+          : bootstrap.masterData.products.map((record) => record.id)
+        return new Response(JSON.stringify({
+          resource,
+          users: users.filter((user) => user.role === 'user').map(({ id, username, name }) => ({ id, username, name })),
+          assignments: Object.fromEntries(recordIds.map((id) => [id, ['user-jessie']])),
+        }), { status: 200 })
+      }
+
+      if (url.includes('/api/master-data-visibility/') && init?.method === 'PUT') {
+        const parts = url.split('/')
+        const recordId = parts.pop()!
+        const resource = parts.pop()!
+        const body = JSON.parse(String(init.body))
+        const recordIds = resource === 'serviceCompanies'
+          ? bootstrap.masterData.serviceCompanies.map((record) => record.id)
+          : bootstrap.masterData.products.map((record) => record.id)
+        return new Response(JSON.stringify({
+          resource,
+          users: users.filter((user) => user.role === 'user').map(({ id, username, name }) => ({ id, username, name })),
+          assignments: Object.fromEntries(recordIds.map((id) => [id, id === recordId ? body.userIds : ['user-jessie']])),
+        }), { status: 200 })
       }
 
       if (url.includes('/api/users/') && init?.method === 'PUT') {
@@ -662,6 +609,48 @@ describe('App', () => {
     expect(within(mobileNavigation).getByRole('link', { name: 'FormDesk 制单' })).toHaveAttribute('href', '/trada/formdesk/')
     expect(within(mobileNavigation).getByRole('link', { name: 'Stoka 计划' })).toHaveAttribute('href', '/trada/stoka/')
     expect(within(mobileNavigation).getByRole('link', { name: 'PassAuth 账号' })).toHaveAttribute('href', '/trada/passauth/')
+  })
+
+  it('starts the PassAuth-first logout policy from the real mobile menu and disables it while pending', async () => {
+    const fetchMock = vi.mocked(fetch)
+    const baseImplementation = fetchMock.getMockImplementation()!
+    const logoutOrder: string[] = []
+    let resolvePassAuthLogout!: (response: Response) => void
+    const pendingPassAuthLogout = new Promise<Response>((resolve) => {
+      resolvePassAuthLogout = resolve
+    })
+
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input)
+      if (url === '/trada/passauth/api/auth/logout' && init?.method === 'POST') {
+        logoutOrder.push('passauth')
+        return pendingPassAuthLogout
+      }
+      if (url === '/trada/formdesk/api/auth/logout' && init?.method === 'POST') {
+        logoutOrder.push('formdesk')
+        return new Response(null, { status: 204 })
+      }
+      return baseImplementation(input, init)
+    })
+
+    render(<App />)
+    expect(await screen.findByRole('heading', { name: '制单台' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '打开手机菜单' }))
+
+    const mobileNavigation = screen.getByRole('navigation', { name: '手机导航' })
+    const mobileLogout = within(mobileNavigation).getByRole('button', { name: '退出登录' })
+    expect(mobileLogout).toBeEnabled()
+
+    fireEvent.click(mobileLogout)
+    await waitFor(() => expect(logoutOrder).toEqual(['passauth']))
+    expect(mobileLogout).toBeDisabled()
+    fireEvent.click(mobileLogout)
+    expect(logoutOrder).toEqual(['passauth'])
+
+    resolvePassAuthLogout(new Response(JSON.stringify({ message: 'PassAuth 暂时不可用' }), { status: 503 }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('FormDesk 工作区仍保留')
+    expect(logoutOrder).toEqual(['passauth'])
+    expect(mobileLogout).toBeEnabled()
   })
 
   it('shows the session expired dialog with a relogin link when a request returns 401', async () => {
@@ -1355,7 +1344,7 @@ describe('App', () => {
     expect(appStyles).toContain('.document-info-group h3::before')
     expect(appStyles).not.toContain('.document-info-group h3::after')
     expect(appStyles).not.toContain('background: rgba(238, 246, 251, 0.54);')
-    expect(appStyles).toContain(':root[data-theme="blue"]')
+    expect(appStyles).not.toContain('data-theme')
     expect(container.querySelector('.draft-preview')).toContainElement(
       container.querySelector('.paper-sheet.pickup-sheet') as HTMLElement,
     )
@@ -1442,11 +1431,12 @@ describe('App', () => {
     expect(appStyles).toContain('grid-template-rows: minmax(34px, auto);')
   })
 
-  it('keeps nested work areas as sections or rows instead of cards', () => {
+  it('keeps nested work areas and narrow-screen tables in their original row structure', () => {
     expect(appStyles).not.toContain('signing-preset-card')
     expect(appStyles).toContain('.signing-preset-item')
     expect(appStyles).toContain('border-bottom: 1px solid var(--color-border-subtle);')
-    expect(appStyles).toContain('.data-table tbody tr:first-child')
+    expect(appStyles).not.toMatch(/\.data-table,\s*\.data-table thead,\s*\.data-table tbody,[\s\S]*?display:\s*block/)
+    expect(appSource).toContain('className="table-viewport settings-table-viewport"')
     expect(appStyles).toContain('background: transparent;')
   })
 
@@ -1570,7 +1560,7 @@ describe('App', () => {
     expect(screen.getByRole('button', { name: '提货单第1行产品：点击选择' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '提货单第2行车牌号：点击填写' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '提货单第5行车牌号：点击填写' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '送货单第2行备注：点击填写' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '送货单第2行备注：点击填写' })).toBeInTheDocument()
     const lineEditor = container.querySelector('.draft-lines-panel') as HTMLElement
     const lineEditorScope = within(lineEditor)
     expect(lineEditorScope.getByRole('heading', { name: '产品和运输信息' })).toBeInTheDocument()
@@ -1589,7 +1579,7 @@ describe('App', () => {
     expect(within(lineItems[0] as HTMLElement).getByRole('group', { name: '送货单' })).toBeInTheDocument()
     expect(within(lineItems[0] as HTMLElement).queryByRole('button', { name: '选择第1车产品' })).not.toBeInTheDocument()
     const deliveryDetailHeader = container.querySelector('.delivery-sheet__detail thead')?.textContent ?? ''
-    expect(container.querySelectorAll('.delivery-sheet__detail tbody tr:not(.delivery-sheet__total-row)')).toHaveLength(5)
+    expect(container.querySelectorAll('.delivery-sheet__detail tbody tr:not(.delivery-sheet__total-row)')).toHaveLength(3)
     expect(deliveryDetailHeader).toContain('送货吨数')
     expect(deliveryDetailHeader).toContain('送货件数')
     expect(deliveryDetailHeader).toContain('铅封号')
@@ -1597,11 +1587,64 @@ describe('App', () => {
     expect(deliveryDetailHeader).not.toContain('车型')
     expect(deliveryDetailHeader).not.toContain('车号')
     expect(deliveryDetailHeader).not.toContain('司机电话')
-    expect(deliveryDetailHeader).not.toContain('备注')
+    expect(deliveryDetailHeader).toContain('备注')
     expect(deliveryDetailHeader).not.toContain('身份证')
     expect(screen.getByText('发运信息')).toBeInTheDocument()
     expect(container.querySelector('.delivery-sheet__meta--transport')).not.toBeInTheDocument()
     expect(container.querySelector('.delivery-sheet')).not.toHaveTextContent('司机身份证')
+  })
+
+  it('edits a recognized delivery quantity directly inside the document preview', async () => {
+    const { container } = render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+
+    await userEvent.type(screen.getByLabelText('原文识别'), '装运数量：1875件')
+    await userEvent.click(screen.getByRole('button', { name: '识别填入' }))
+
+    const preview = within(screen.getByRole('region', { name: '单据预览' }))
+    await userEvent.click(preview.getByRole('button', { name: '送货单第1行送货件数：1875' }))
+
+    const previewQuantity = preview.getByRole('textbox', { name: '快速填写-送货单第1行送货件数' })
+    await userEvent.clear(previewQuantity)
+    await userEvent.type(previewQuantity, '1666')
+    await userEvent.tab()
+
+    expect(within(container.querySelector('.draft-lines-panel') as HTMLElement).getByPlaceholderText('送货件数')).toHaveValue('1666')
+    expect(preview.getByRole('button', { name: '送货单第1行送货件数：1666' })).toBeInTheDocument()
+  })
+
+  it('edits a delivery remark directly inside the document preview', async () => {
+    const { container } = render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+
+    const preview = within(screen.getByRole('region', { name: '单据预览' }))
+    await userEvent.click(preview.getByRole('button', { name: '送货单第1行备注：点击填写' }))
+
+    const previewRemark = preview.getByRole('textbox', { name: '快速填写-送货单第1行备注' })
+    await userEvent.type(previewRemark, '到仓前联系收货人')
+    await userEvent.tab()
+
+    expect(preview.getByRole('button', { name: '送货单第1行备注：到仓前联系收货人' })).toBeInTheDocument()
+    expect(container.querySelector('.pickup-sheet')).not.toHaveTextContent('到仓前联系收货人')
+  })
+
+  it('edits a recognized delivery quantity inside the enlarged document preview', async () => {
+    const { container } = render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+
+    const lineEditor = within(container.querySelector('.draft-lines-panel') as HTMLElement)
+    await userEvent.type(lineEditor.getByPlaceholderText('送货件数'), '1875')
+    await userEvent.click(screen.getByRole('button', { name: '放大送货单预览' }))
+
+    const dialog = within(screen.getByRole('dialog', { name: '送货单放大审阅' }))
+    await userEvent.click(dialog.getByRole('button', { name: '送货单第1行送货件数：1875' }))
+    const previewQuantity = dialog.getByRole('textbox', { name: '快速填写-送货单第1行送货件数' })
+    await userEvent.clear(previewQuantity)
+    await userEvent.type(previewQuantity, '1666')
+    await userEvent.tab()
+
+    expect(lineEditor.getByPlaceholderText('送货件数')).toHaveValue('1666')
+    expect(dialog.getByRole('button', { name: '送货单第1行送货件数：1666' })).toBeInTheDocument()
   })
 
   it('lets manual delivery detail quantities diverge from pickup detail quantities', async () => {
@@ -1743,6 +1786,18 @@ describe('App', () => {
     )
   })
 
+  it('keeps the enlarged paper and controls inside one centered dialog surface', () => {
+    expect(appStyles).toMatch(
+      /\.document-preview-modal__dialog\s*\{[^}]*grid-template-rows:\s*auto minmax\(0,\s*1fr\)[^}]*overflow:\s*hidden[^}]*background:\s*var\(--color-surface-raised\)[^}]*box-shadow:\s*var\(--shadow-floating\)/s,
+    )
+    expect(appStyles).toMatch(
+      /\.document-preview-modal__header\s*\{[^}]*border-bottom:[^}]*background:\s*var\(--color-surface-raised\)[^}]*border-radius:\s*0/s,
+    )
+    expect(appStyles).toMatch(
+      /\.document-preview-modal__body\s*\{[^}]*min-height:\s*0[^}]*overflow:\s*auto/s,
+    )
+  })
+
   it('closes the enlarged paper review mode from empty modal space', async () => {
     const { container } = render(<DocumentPreview
       draft={createPreviewFixture().resolved}
@@ -1809,6 +1864,29 @@ describe('App', () => {
     expect(container.querySelector('.settings-form-panel')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '删除上游公司 星双耀食品供应链有限公司' })).toBeInTheDocument()
 
+    await userEvent.click(screen.getByRole('button', { name: '产品' }))
+
+    expect(screen.getByRole('heading', { name: '产品' })).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: '是否有合同' })).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: '可见用户' })).toBeInTheDocument()
+    expect(screen.getByText('有合同')).toBeInTheDocument()
+    expect(screen.getByLabelText('该产品有合同，制单时必须填写')).toBeChecked()
+
+    await userEvent.click(screen.getByRole('button', { name: '编辑产品 起酥油（维艺起酥油）' }))
+    const productEditor = screen.getByRole('region', { name: '编辑产品 起酥油（维艺起酥油）' })
+    const requiresContractCheckbox = within(productEditor).getByLabelText('该产品有合同，制单时必须填写')
+    await userEvent.click(requiresContractCheckbox)
+    await userEvent.click(within(productEditor).getByRole('button', { name: '保存修改' }))
+
+    await waitFor(() => expect(screen.getByText('无合同')).toBeInTheDocument())
+    expect(fetch).toHaveBeenCalledWith(
+      '/trada/formdesk/api/master-data/products/product-butter',
+      expect.objectContaining({
+        method: 'PUT',
+        body: expect.stringContaining('"requiresContract":false'),
+      }),
+    )
+
     await userEvent.click(screen.getByRole('button', { name: '合同' }))
 
     expect(screen.getByRole('heading', { name: '合同' })).toBeInTheDocument()
@@ -1863,6 +1941,32 @@ describe('App', () => {
       }),
     )
     expect(await screen.findByText('客户权限已更新。')).toBeInTheDocument()
+  })
+
+  it('lets admins independently multi-select visible users for subjects and products', async () => {
+    const fetchMock = vi.mocked(fetch)
+    render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+
+    await userEvent.click(screen.getByRole('button', { name: '主体' }))
+    const subjectRow = (await screen.findByText('吉维尼（上海）实业发展有限公司')).closest('tr')!
+    expect(within(subjectRow).getByLabelText('Jessie')).toBeChecked()
+    await userEvent.click(within(subjectRow).getByLabelText('李子钊'))
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining('/api/master-data-visibility/serviceCompanies/'),
+      expect.objectContaining({ method: 'PUT', body: JSON.stringify({ userIds: ['user-jessie', 'user-lizizhao'] }) }),
+    )
+    expect(await screen.findByText('主体可见用户已更新。')).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: '产品' }))
+    const productRow = (await screen.findByText('维艺起酥油')).closest('tr')!
+    expect(within(productRow).getByLabelText('Jessie')).toBeChecked()
+    await userEvent.click(within(productRow).getByLabelText('李子钊'))
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining('/api/master-data-visibility/products/'),
+      expect.objectContaining({ method: 'PUT', body: JSON.stringify({ userIds: ['user-jessie', 'user-lizizhao'] }) }),
+    )
+    expect(await screen.findByText('产品可见用户已更新。')).toBeInTheDocument()
   })
 
   it('uses the shared confirmation Modal and preserves master data when deletion fails', async () => {
@@ -1955,8 +2059,11 @@ describe('App', () => {
       'data-table__cell--nowrap',
     )
 
-    expect(appStyles).toContain('.settings-table-panel')
-    expect(appStyles).toContain('overflow-x: auto')
+    expect(warehouseTable?.parentElement).toHaveClass('table-viewport', 'settings-table-viewport')
+    expect(sharedComponentStyles).toMatch(/\.table-viewport\s*\{[^}]*overflow:\s*auto/s)
+    expect(sharedComponentStyles).toMatch(/\.table-viewport\s*>\s*table\s*\{[^}]*width:\s*max-content/s)
+    expect(appStyles).toMatch(/\.data-table th,\s*\.data-table td\s*\{[^}]*word-break:\s*normal/s)
+    expect(appStyles).not.toMatch(/\.data-table th,\s*\.data-table td\s*\{[^}]*word-break:\s*(?:break-all|break-word)/s)
     expect(appStyles).toContain('.data-table__cell--nowrap')
     expect(appStyles).toContain('word-break: keep-all')
     expect(appStyles).toContain('.settings-data-table--warehouses')
@@ -1969,7 +2076,7 @@ describe('App', () => {
     expect(appStyles).toContain('.account-profile-list')
   })
 
-  it('opens app settings from the sidebar to export visible saved data and choose theme', async () => {
+  it('opens app settings from the sidebar to export visible saved data without theme controls', async () => {
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
 
@@ -1995,37 +2102,9 @@ describe('App', () => {
     )
     expect(screen.getByText('数据已导出。')).toBeInTheDocument()
 
-    expect(screen.queryByRole('button', { name: '跟随系统' })).not.toBeInTheDocument()
-
-    await userEvent.click(screen.getByRole('button', { name: '海港蓝' }))
-
-    expect(document.documentElement).toHaveAttribute('data-theme', 'blue')
-    expect(window.localStorage.getItem('formdesk-theme:user-1')).toBe('blue')
-  })
-
-  it('restores the saved theme for the current account', async () => {
-    window.localStorage.setItem('formdesk-theme:user-1', 'mono')
-
-    render(<App />)
-
-    await screen.findByRole('heading', { name: '制单台' })
-
-    await waitFor(() => {
-      expect(document.documentElement).toHaveAttribute('data-theme', 'mono')
-    })
-  })
-
-  it('migrates the saved theme from the legacy storage key', async () => {
-    window.localStorage.setItem('trada-theme:user-1', 'mono')
-
-    render(<App />)
-
-    await screen.findByRole('heading', { name: '制单台' })
-
-    await waitFor(() => {
-      expect(document.documentElement).toHaveAttribute('data-theme', 'mono')
-    })
-    expect(window.localStorage.getItem('formdesk-theme:user-1')).toBe('mono')
+    expect(screen.queryByRole('group', { name: '主题' })).not.toBeInTheDocument()
+    expect(screen.queryByText('主题会按当前账号保存。')).not.toBeInTheDocument()
+    expect(appStyles).not.toContain('data-theme')
   })
 
   it('adds signature and stamp layers from presets to the document preview', async () => {
@@ -2033,11 +2112,12 @@ describe('App', () => {
     await screen.findByRole('heading', { name: '制单台' })
 
     expect(screen.getByRole('heading', { name: '签章' })).toBeInTheDocument()
+    expect(screen.getAllByRole('img', { name: '吉维尼业务章' })).toHaveLength(2)
 
     await userEvent.click(screen.getByRole('button', { name: '加入图章' }))
 
-    expect(screen.getByText('默认图章 · 提货单')).toBeInTheDocument()
-    expect(screen.getByRole('img', { name: '默认图章' })).toBeInTheDocument()
+    expect(screen.getAllByText('吉维尼业务章 · 提货单')).toHaveLength(2)
+    expect(screen.getAllByRole('img', { name: '吉维尼业务章' })).toHaveLength(3)
 
     await userEvent.selectOptions(screen.getByLabelText('目标单据'), 'delivery')
     await userEvent.click(screen.getByRole('button', { name: '加入签名' }))
@@ -2159,6 +2239,58 @@ describe('App', () => {
     expect(screen.getByText('吉维尼业务章 · 提货单')).toBeInTheDocument()
     expect(screen.getByText('吉维尼业务章 · 送货单')).toBeInTheDocument()
     expect(screen.getAllByRole('img', { name: '吉维尼业务章' })).toHaveLength(2)
+    await waitFor(() => expect(screen.getByLabelText('图章素材')).toHaveDisplayValue('吉维尼业务章'))
+    expect(within(screen.getByLabelText('图章素材')).queryByRole('option', { name: '默认图章（默认）' })).not.toBeInTheDocument()
+  })
+
+  it('keeps one-time stamp choices in the workbench instead of subject settings', async () => {
+    render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+
+    const pickupStampCheckbox = screen.getByRole('checkbox', { name: '提货单使用主体用章' })
+    const deliveryStampCheckbox = screen.getByRole('checkbox', { name: '送货单使用主体用章' })
+    expect(pickupStampCheckbox).toBeChecked()
+    expect(deliveryStampCheckbox).toBeChecked()
+    await userEvent.click(pickupStampCheckbox)
+    expect(pickupStampCheckbox).not.toBeChecked()
+    expect(screen.queryByText('吉维尼业务章 · 提货单')).not.toBeInTheDocument()
+    expect(screen.getByText('吉维尼业务章 · 送货单')).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: '主体' }))
+    await userEvent.click(await screen.findByRole('button', { name: '放弃并继续' }))
+
+    expect(await screen.findByRole('button', { name: '用章图片上传区' })).toHaveTextContent('选择、拖拽或粘贴图片')
+    expect(screen.getByRole('button', { name: '用章图片上传区' }).closest('.settings-inline-grid')).toHaveClass(
+      'settings-inline-grid--service-company',
+    )
+    expect(screen.getByRole('button', { name: '保存资料' }).closest('.settings-create-form')).toHaveClass(
+      'settings-create-form--service-company',
+    )
+    expect(screen.queryByRole('checkbox', { name: '提货单默认用章' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('checkbox', { name: '送货单默认用章' })).not.toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: '编辑抬头 吉维尼（上海）实业发展有限公司' }))
+
+    expect(screen.getByLabelText('用章名称')).toHaveValue('吉维尼业务章')
+    expect(screen.getByRole('img', { name: '主体用章预览' })).toHaveAttribute(
+      'src',
+      'data:image/png;base64,giverny',
+    )
+    expect(screen.queryByRole('checkbox', { name: '提货单默认用章' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('checkbox', { name: '送货单默认用章' })).not.toBeInTheDocument()
+  })
+
+  it('preserves one-time stamp choices when recognizing pasted text', async () => {
+    render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+
+    const pickupStampCheckbox = screen.getByRole('checkbox', { name: '提货单使用主体用章' })
+    await userEvent.click(pickupStampCheckbox)
+    await userEvent.type(screen.getByLabelText('原文识别'), '日期：7月20日')
+    await userEvent.click(screen.getByRole('button', { name: '识别填入' }))
+
+    expect(pickupStampCheckbox).not.toBeChecked()
+    expect(screen.getByRole('checkbox', { name: '送货单使用主体用章' })).toBeChecked()
   })
 
   it('adjusts selected signing layers directly from the preview with a rotation handle', async () => {
@@ -2339,7 +2471,8 @@ describe('App', () => {
     await userEvent.click(screen.getByRole('button', { name: '加入签名' }))
 
     const manualStampLayer = screen
-      .getByRole('button', { name: '调整提货单签章图层 默认图章' })
+      .getAllByRole('button', { name: '调整提货单签章图层 吉维尼业务章' })
+      .at(-1)!
       .closest('.signature-layer') as HTMLElement
     const manualSignatureLayer = screen
       .getAllByRole('button', { name: '调整提货单签章图层 默认签名' })
@@ -2350,7 +2483,7 @@ describe('App', () => {
     expect(manualStampLayer.style.zIndex).toBe('30')
     expect(manualSignatureLayer.style.zIndex).toBe('20')
     expect(container.querySelectorAll('.signature-layer').length).toBeGreaterThanOrEqual(4)
-    expect(renderedLayers.at(-1)?.querySelector('img')?.getAttribute('alt')).toBe('默认图章')
+    expect(renderedLayers.at(-1)?.querySelector('img')?.getAttribute('alt')).toBe('吉维尼业务章')
   })
 
   it('automatically applies the logged-in account signature', async () => {
@@ -2693,6 +2826,44 @@ describe('App', () => {
     expect(screen.queryByRole('dialog', { name: '未识别信息' })).not.toBeInTheDocument()
   })
 
+  it('allows export without a contract for products configured as no-contract', async () => {
+    const noContractBootstrap: BootstrapPayload = {
+      ...bootstrap,
+      masterData: {
+        ...bootstrap.masterData,
+        products: bootstrap.masterData.products.map((product) => ({
+          ...product,
+          requiresContract: false,
+        })),
+      },
+    }
+    vi.mocked(fetch).mockImplementationOnce(async () => (
+      new Response(JSON.stringify(noContractBootstrap), { status: 200 })
+    ))
+
+    render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+    await userEvent.selectOptions(screen.getByLabelText('产品'), 'product-butter')
+    await userEvent.type(
+      screen.getByLabelText('原文识别'),
+      `客户：塔斯汀
+日期：4月2日
+起止地：青岛-徐州
+车号：鲁BH3059
+车型：12.5米箱车
+装运数量：1875件
+司机姓名：李德彬
+电话：15376122555
+身份证：372926198610073915
+铅封号：(1个)`,
+    )
+    await userEvent.click(screen.getByRole('button', { name: '识别填入' }))
+
+    expect(screen.getByLabelText('合同编号（选填）')).toHaveValue('')
+    expect(screen.getByText('关联上游采购合同编号（选填）：')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '制单导出' })).toBeEnabled()
+  })
+
   it('clears draft fields and raw input after a successful document export', async () => {
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
@@ -2740,7 +2911,25 @@ describe('App', () => {
     expect(screen.getByRole('button', { name: '制单导出' })).toBeDisabled()
   })
 
-  it('downloads one pickup PDF and one separate delivery PDF per vehicle in multi-destination mode', async () => {
+  it('downloads one pickup PDF and five indexed delivery PDFs for five distinct vehicle inputs', async () => {
+    const createdFilenames: string[] = []
+    const writtenFiles: Blob[] = []
+    vi.stubGlobal('showDirectoryPicker', vi.fn(async () => ({
+      getFileHandle: vi.fn(async (filename: string, options?: { create?: boolean }) => {
+        if (!options?.create) {
+          throw new DOMException('File does not exist', 'NotFoundError')
+        }
+        createdFilenames.push(filename)
+        return {
+          createWritable: vi.fn(async () => ({
+            close: vi.fn(async () => undefined),
+            write: vi.fn(async (blob: Blob) => {
+              writtenFiles.push(blob)
+            }),
+          })),
+        }
+      }),
+    })))
     const { container } = render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
 
@@ -2782,20 +2971,99 @@ describe('App', () => {
 铅封号：(2个)`,
       },
     })
+    fireEvent.change(screen.getByLabelText('第3车原文识别'), {
+      target: {
+        value: `提货日期：4月2日
+起止地：天津-南京
+接收人：南京收货人
+收货电话：13900000003
+收货地址：南京市冷链园3号库
+客户收货时间：上午十点
+车号：苏C3061
+车型：9.6米厢式车
+装运数量：760件
+司机姓名：张伟
+电话：13800000003
+身份证：320102199001011233
+铅封号：(3个)`,
+      },
+    })
+    fireEvent.change(screen.getByLabelText('第4车原文识别'), {
+      target: {
+        value: `提货日期：4月2日
+起止地：天津-杭州
+接收人：杭州收货人
+收货电话：13900000004
+收货地址：杭州市冷链园4号库
+客户收货时间：下午一点
+车号：浙D3062
+车型：13米高栏车
+装运数量：645件
+司机姓名：赵磊
+电话：13800000004
+身份证：330102199001011234
+铅封号：(4个)`,
+      },
+    })
+    fireEvent.change(screen.getByLabelText('第5车原文识别'), {
+      target: {
+        value: `提货日期：4月2日
+起止地：天津-合肥
+接收人：合肥收货人
+收货电话：13900000005
+收货地址：合肥市冷链园5号库
+客户收货时间：下午三点
+车号：皖E3063
+车型：17.5米平板车
+装运数量：530件
+司机姓名：陈浩
+电话：13800000005
+身份证：340102199001011235
+铅封号：(5个)`,
+      },
+    })
     await userEvent.click(screen.getByRole('button', { name: '识别填入' }))
 
     await waitFor(() => {
-      expect(container.querySelectorAll('.paper-sheet.delivery-sheet')).toHaveLength(2)
+      expect(container.querySelectorAll('.paper-sheet.delivery-sheet')).toHaveLength(5)
     })
     expect(container.querySelector('.paper-sheet.pickup-sheet')).toBeInTheDocument()
     const topRight = container.querySelector('.draft-top__right') as HTMLElement
     const lineEditor = within(topRight).getByRole('region', { name: '产品和运输信息' })
     expect(lineEditor).toHaveTextContent('徐州')
     expect(lineEditor).toHaveTextContent('苏州')
+    expect(lineEditor).toHaveTextContent('南京')
+    expect(lineEditor).toHaveTextContent('杭州')
+    expect(lineEditor).toHaveTextContent('合肥')
     expect(lineEditor).toHaveTextContent('鲁BH3059')
     expect(lineEditor).toHaveTextContent('起酥油（维艺起酥油）')
     await userEvent.click(within(lineEditor).getByRole('button', { name: '展开第2车明细' }))
     expect(within(lineEditor).getByDisplayValue('苏州收货人')).toBeInTheDocument()
+
+    const deliveryVehicleNumbers = ['鲁BH3059', '鲁BH3060', '苏C3061', '浙D3062', '皖E3063']
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const url = String(input)
+
+      if (url.includes('/api/document-export/pdf/')) {
+        const body = JSON.parse(String(init?.body)) as { deliveryIndex?: number }
+        const isPickup = url.endsWith('/pickup')
+        const filename = isPickup
+          ? '提货单-五车验收.pdf'
+          : `送货单-车${Number(body.deliveryIndex) + 1}-${deliveryVehicleNumbers[Number(body.deliveryIndex)]}.pdf`
+
+        return new Response('%PDF-1.4 test', {
+          status: 200,
+          headers: {
+            'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(filename)}`,
+            ...(typeof body.deliveryIndex === 'number'
+              ? { 'X-Formdesk-Delivery-Index': String(body.deliveryIndex) }
+              : {}),
+          },
+        })
+      }
+
+      return new Response('{}', { status: 200 })
+    })
 
     await userEvent.click(screen.getByRole('button', { name: '制单导出' }))
 
@@ -2803,7 +3071,7 @@ describe('App', () => {
       const deliveryCalls = vi
         .mocked(fetch)
         .mock.calls.filter(([url]) => String(url).endsWith('/api/document-export/pdf/delivery'))
-      expect(deliveryCalls).toHaveLength(2)
+      expect(deliveryCalls).toHaveLength(5)
     })
 
     const pickupCalls = vi
@@ -2815,7 +3083,16 @@ describe('App', () => {
     const deliveryBodies = deliveryCalls.map(([, init]) => JSON.parse(String(init?.body)))
 
     expect(pickupCalls).toHaveLength(1)
-    expect(deliveryBodies.map((body) => body.deliveryIndex)).toEqual([0, 1])
+    expect(deliveryBodies.map((body) => body.deliveryIndex)).toEqual([0, 1, 2, 3, 4])
+    expect(createdFilenames).toEqual([
+      '提货单-五车验收.pdf',
+      '送货单-车1-鲁BH3059.pdf',
+      '送货单-车2-鲁BH3060.pdf',
+      '送货单-车3-苏C3061.pdf',
+      '送货单-车4-浙D3062.pdf',
+      '送货单-车5-皖E3063.pdf',
+    ])
+    expect(writtenFiles).toHaveLength(6)
     expect(
       vi.mocked(fetch).mock.calls.some(([url]) => String(url).endsWith('/api/document-export/pdf-bundle')),
     ).toBe(false)
@@ -2960,12 +3237,35 @@ describe('App', () => {
     expect(deliverySheets[0]).toHaveTextContent('铅封号')
     expect(deliverySheets[0]).toHaveTextContent('一个')
     expect(deliverySheets[0]).not.toHaveTextContent('两个')
-    expect(deliverySheets[0]).not.toHaveTextContent(/陕B3217挂|13米高栏|温永杰|13514729809|随货coa/)
+    expect(deliverySheets[0]).toHaveTextContent(/陕B3217挂|13米高栏|温永杰|13514729809/)
+    expect(deliverySheets[0]).not.toHaveTextContent(/豫K02272|6.8米高栏|崔斯睿|15503919013/)
     expect(deliverySheets[1]).toHaveTextContent('700')
     expect(deliverySheets[1]).toHaveTextContent('铅封号')
     expect(deliverySheets[1]).toHaveTextContent('两个')
     expect(deliverySheets[1]).not.toHaveTextContent('一个')
-    expect(deliverySheets[1]).not.toHaveTextContent(/豫K02272|6.8米高栏|崔斯睿|15503919013|随货coa/)
+    expect(deliverySheets[1]).toHaveTextContent(/豫K02272|6.8米高栏|崔斯睿|15503919013/)
+    expect(deliverySheets[1]).not.toHaveTextContent(/陕B3217挂|13米高栏|温永杰|13514729809/)
+
+    const secondDelivery = within(deliverySheets[1] as HTMLElement)
+    await userEvent.click(secondDelivery.getByRole('button', { name: '接收人：刘亚彬' }))
+    const secondReceiver = secondDelivery.getByRole('textbox', { name: '快速填写-接收人' })
+    await userEvent.clear(secondReceiver)
+    await userEvent.type(secondReceiver, '第二车收货人')
+    await userEvent.tab()
+
+    expect(deliverySheets[0]).toHaveTextContent('刘亚彬')
+    expect(deliverySheets[0]).not.toHaveTextContent('第二车收货人')
+    expect(deliverySheets[1]).toHaveTextContent('第二车收货人')
+
+    await userEvent.click(secondDelivery.getByRole('button', { name: '目的地城市：西安' }))
+    const secondDestination = secondDelivery.getByRole('textbox', { name: '快速填写-目的地城市' })
+    await userEvent.clear(secondDestination)
+    await userEvent.type(secondDestination, '咸阳')
+    await userEvent.tab()
+
+    expect(deliverySheets[0]).toHaveTextContent('目的地城市西安')
+    expect(deliverySheets[0]).not.toHaveTextContent('目的地城市咸阳')
+    expect(deliverySheets[1]).toHaveTextContent('目的地城市咸阳')
   })
 
   it('adjusts arrival date from the pickup date offset controls and reverse-syncs manual edits', async () => {
@@ -3240,63 +3540,4 @@ describe('App', () => {
     expect(screen.queryByRole('button', { name: /修改密码/i })).not.toBeInTheDocument()
   })
 
-  it('shows only guest demo data in read-only mode', async () => {
-    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL) => {
-      const url = String(input)
-
-      if (url.endsWith('/api/bootstrap')) {
-        return new Response(JSON.stringify(guestBootstrap), { status: 200 })
-      }
-
-      return new Response(JSON.stringify({ message: '游客账号仅可浏览演示数据' }), { status: 403 })
-    })
-
-    render(<App />)
-    await screen.findByRole('heading', { name: '制单台' })
-
-    expect(screen.getByLabelText('客户')).toHaveDisplayValue('示例客户（示例客户有限公司）')
-    expect(screen.getByLabelText('产品')).toHaveDisplayValue('示例牛肉粒（示例冷冻牛肉粒）')
-    expect(screen.getByLabelText('上游公司')).toHaveDisplayValue('示例上游')
-    expect(screen.getByLabelText('合同编号')).toHaveDisplayValue('DEMO-UP-2026-001（示例采购合同） - 2026/04/29')
-    expect(screen.getByLabelText('客户')).toBeDisabled()
-    expect(screen.getByLabelText('提货仓')).toHaveAttribute('readonly')
-    expect(screen.queryByRole('button', { name: '制单导出' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '单车模式' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '多车模式' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '复制模板' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '识别填入' })).not.toBeInTheDocument()
-    expect(screen.getByLabelText('原文识别')).toHaveAttribute('readonly')
-    expect(screen.queryByRole('button', { name: '加入图章' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '账号' })).toBeInTheDocument()
-
-    await userEvent.click(screen.getByRole('button', { name: '客户' }))
-    expect(screen.getByRole('heading', { name: '客户' })).toBeInTheDocument()
-    expect(screen.getByText('示例客户有限公司')).toBeInTheDocument()
-    expect(screen.queryByText('塔斯汀餐饮管理有限公司')).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '保存资料' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /编辑客户/ })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /删除客户/ })).not.toBeInTheDocument()
-
-    await userEvent.click(screen.getByRole('button', { name: '合同' }))
-    expect(screen.getByText('DEMO-UP-2026-001')).toBeInTheDocument()
-    expect(screen.getByText('DEMO-DOWN-2026-001')).toBeInTheDocument()
-    expect(screen.queryByText('UP-2026-001')).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /删除合同/ })).not.toBeInTheDocument()
-
-    await userEvent.click(screen.getByRole('button', { name: '仓库' }))
-    expect(screen.getByText('示例城市')).toBeInTheDocument()
-    expect(screen.getByText('示例收货人')).toBeInTheDocument()
-    expect(screen.queryByText('19306220816')).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /编辑仓库/ })).not.toBeInTheDocument()
-
-    await userEvent.click(screen.getByRole('button', { name: '签章' }))
-    expect(screen.getByText('示例业务章')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /编辑签章素材/ })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /删除签章素材/ })).not.toBeInTheDocument()
-    expect(screen.queryByLabelText('素材类型')).not.toBeInTheDocument()
-
-    await userEvent.click(screen.getByRole('button', { name: '设置' }))
-    expect(screen.queryByRole('button', { name: '导出全部数据' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '海港蓝' })).toBeInTheDocument()
-  })
 })

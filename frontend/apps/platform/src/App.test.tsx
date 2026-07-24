@@ -13,6 +13,7 @@ import { AppShell } from '@trada/ui/shell'
 
 import { App } from './App'
 import { ChangeOwnPasswordPanel } from './components/ChangeOwnPasswordPanel'
+import { PASSAUTH_TOAST_EVENT } from './components/toastEvents'
 import { safeNextPath } from './routes/loginNextPath'
 
 const appStyles = readFileSync(resolve(__dirname, 'styles.css'), 'utf8')
@@ -23,7 +24,6 @@ const loginSource = readFileSync(resolve(__dirname, 'routes/Login.tsx'), 'utf8')
 const changeOwnPasswordPanelSource = readFileSync(resolve(__dirname, 'components/ChangeOwnPasswordPanel.tsx'), 'utf8')
 const idManagerSource = readFileSync(resolve(__dirname, 'routes/IdManager.tsx'), 'utf8')
 const accountTableSource = readFileSync(resolve(__dirname, 'components/AccountTable.tsx'), 'utf8')
-const moduleGrantPanelSource = readFileSync(resolve(__dirname, 'components/ModuleGrantPanel.tsx'), 'utf8')
 const permissionDebugSource = readFileSync(resolve(__dirname, 'routes/PermissionDebug.tsx'), 'utf8')
 
 function cssBlock(source: string, selector: string) {
@@ -880,7 +880,7 @@ function mockFetchForAdmin() {
         pagePermissions: {
           ...sealPagePermissions,
           role: body.role,
-          roleLabel: body.role === 'viewer' ? '查阅员' : body.role === 'admin' ? '管理员' : '用印员',
+          roleLabel: body.role === 'admin' ? '管理员' : '用印员',
         },
       })
     }
@@ -951,9 +951,51 @@ describe('PassAuth UI', () => {
       configurable: true,
       value: localStorageMock,
     })
-    window.localStorage.removeItem('passauth-theme:auth-user-admin')
-    document.documentElement.removeAttribute('data-theme')
     window.history.replaceState(null, '', '/')
+  })
+
+  it('receives the App-owned toast event through the real workspace listener', async () => {
+    mockFetchForAdmin()
+    render(<App />)
+
+    await screen.findByRole('heading', { name: /我的账号/i })
+    expect(document.querySelector('.trada-toast-viewport')).toHaveAttribute('aria-live', 'polite')
+
+    act(() => {
+      window.dispatchEvent(new CustomEvent(PASSAUTH_TOAST_EVENT, {
+        detail: { message: 'PassAuth 真实事件通知', tone: 'success' },
+      }))
+    })
+
+    expect(screen.getByText('PassAuth 真实事件通知')).toHaveClass('trada-toast--success')
+  })
+
+  it('uses semantic shared column geometry without hiding direct App grants or password actions', async () => {
+    const user = userEvent.setup()
+    mockFetchForAdmin()
+
+    render(<App />)
+
+    await openPermissionManagement(user)
+
+    const table = screen.getByRole('table', { name: /^账号$/i })
+    const columns = table.querySelectorAll('colgroup col')
+    const operatorRow = getAccountRow('operator')
+
+    expect(table).toHaveClass('trada-data-table')
+    expect(columns).toHaveLength(12)
+    expect(columns[0]).toHaveClass('trada-data-table__column--identity')
+    expect(columns[2]).toHaveClass('trada-data-table__column--status')
+    expect([...columns].filter((column) => column.classList.contains('trada-data-table__column--compact-control'))).toHaveLength(5)
+    expect(columns[9]).toHaveClass('trada-data-table__column--date')
+    expect(columns[10]).toHaveClass('trada-data-table__column--actions')
+    expect(columns[11]).toHaveClass('trada-data-table__column--wide-actions')
+    expect(table).toHaveStyle({ '--trada-data-table-min-width': '88.5rem' })
+    expect(within(operatorRow).getAllByRole('checkbox')).toHaveLength(5)
+    expect(within(operatorRow).getByRole('button', { name: /重置 operator 密码/i })).toBeInTheDocument()
+    expect(within(operatorRow).getByRole('button', { name: /编辑账号设置.*operator/i })).toBeInTheDocument()
+    expect(within(table).getByRole('columnheader', { name: '账号设置' })).toBeInTheDocument()
+    expect(within(table).getByRole('columnheader', { name: '密码' })).toBeInTheDocument()
   })
 
   it('platform admin lands on their own account before opening permission management', async () => {
@@ -970,6 +1012,7 @@ describe('PassAuth UI', () => {
     expect(screen.getByRole('link', { name: /Stoka 计划/i })).toHaveAttribute('href', '/trada/stoka/')
     expect(screen.getByRole('link', { name: /PassAuth 账号/i })).toHaveAttribute('aria-current', 'page')
     expect(screen.getByLabelText('Fapiao 已开通')).toBeInTheDocument()
+    expect(screen.getByLabelText('Expenses 已开通')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /权限管理/i })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /权限调试/i })).toBeInTheDocument()
     expect(screen.queryByRole('table', { name: /^账号$/i })).not.toBeInTheDocument()
@@ -997,12 +1040,12 @@ describe('PassAuth UI', () => {
     const operatorRow = getAccountRow('operator')
     const disabledRow = getAccountRow('disabled-user')
 
-    expect(within(operatorRow).getByLabelText('Fapiao 已开通')).toBeInTheDocument()
-    expect(within(disabledRow).getByLabelText('Fapiao 未开通')).toBeInTheDocument()
-    expect(within(operatorRow).getByLabelText('FormDesk 已开通')).toBeInTheDocument()
-    expect(within(operatorRow).getByLabelText('Stoka 未开通')).toBeInTheDocument()
-    expect(within(operatorRow).getByLabelText('Seal 未开通')).toBeInTheDocument()
-    expect(within(disabledRow).getByLabelText('Stoka 已开通')).toBeInTheDocument()
+    expect(within(operatorRow).getByRole('checkbox', { name: /为 operator 收回 Fapiao/i })).toBeChecked()
+    expect(within(disabledRow).getByRole('checkbox', { name: /为 disabled-user 开通 Fapiao/i })).not.toBeChecked()
+    expect(within(operatorRow).getByRole('checkbox', { name: /为 operator 收回 FormDesk/i })).toBeChecked()
+    expect(within(operatorRow).getByRole('checkbox', { name: /为 operator 开通 Stoka/i })).not.toBeChecked()
+    expect(within(operatorRow).getByRole('checkbox', { name: /为 operator 开通 Seal/i })).not.toBeChecked()
+    expect(within(disabledRow).getByRole('checkbox', { name: /为 disabled-user 收回 Stoka/i })).toBeChecked()
     expect(within(table).queryByText(/已开通|未开通/)).not.toBeInTheDocument()
 
     await user.selectOptions(screen.getByLabelText('模块访问'), 'fapiaorule')
@@ -1019,6 +1062,29 @@ describe('PassAuth UI', () => {
     await user.click(screen.getByRole('button', { name: /我的账号/i }))
     expect(screen.getByRole('heading', { name: /我的账号/i })).toBeInTheDocument()
     expect(screen.queryByRole('table', { name: /^账号$/i })).not.toBeInTheDocument()
+  })
+
+  it('keeps the current page selected when the app reloads', async () => {
+    window.history.replaceState(null, '', '/trada/account-center?view=permissions&filter=active#accounts')
+    mockFetchForAdmin()
+
+    render(<App />)
+
+    expect(await screen.findByRole('button', { name: /权限管理/i })).toHaveClass('nav-item--active')
+    expect(await screen.findByRole('heading', { name: /权限管理/i })).toBeInTheDocument()
+    expect(window.location.search).toBe('?view=permissions&filter=active')
+    expect(window.location.hash).toBe('#accounts')
+  })
+
+  it('falls back from an inaccessible refreshed page without losing other URL state', async () => {
+    window.history.replaceState(null, '', '/trada/account-center?view=permissions&filter=mine#account')
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({ account: operatorAccount })))
+
+    render(<App />)
+
+    await waitFor(() => expect(screen.getByRole('button', { name: /我的账号/i })).toHaveClass('nav-item--active'))
+    expect(window.location.search).toBe('?view=account&filter=mine')
+    expect(window.location.hash).toBe('#account')
   })
 
   it('renders compact sr-only Page headers for the three PassAuth sidebar views', async () => {
@@ -1529,104 +1595,142 @@ describe('PassAuth UI', () => {
     expect(screen.queryByRole('link', { name: /打开 Trada/i })).not.toBeInTheDocument()
   })
 
-  it('admin can enable module access', async () => {
+  it('admin can enable App access directly from the account list', async () => {
     const fetchMock = mockFetchForAdmin()
     const user = userEvent.setup()
 
     render(<App />)
 
     await openPermissionManagement(user)
-    const dialog = await openAccountDetail(user, 'operator')
-    await user.click(within(dialog).getByRole('switch', { name: /stoka 模块访问/i }))
+    const operatorRow = screen.getByRole('row', { name: /运营账号.*operator/i })
+    const stokaCheckbox = within(operatorRow).getByRole('checkbox', { name: /为 operator 开通 Stoka/i })
 
-    expect(fetchMock).not.toHaveBeenCalledWith(
-      '/api/passauth/accounts/auth-user-operator/module-grants/stoka',
-      expect.anything(),
-    )
+    expect(stokaCheckbox).not.toBeChecked()
+    await user.click(stokaCheckbox)
 
-    await user.click(within(dialog).getByRole('button', { name: /^确认保存$/i }))
-
-    expect(fetchMock).toHaveBeenCalledWith(
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
       '/api/passauth/accounts/auth-user-operator/module-grants/stoka',
       expect.objectContaining({
         method: 'PUT',
         body: JSON.stringify({ enabled: true }),
       }),
-    )
-    expect(await screen.findByText(/模块访问开关已保存/i)).toBeInTheDocument()
+    ))
+    expect(stokaCheckbox).toBeChecked()
   })
 
-  it('admin can revoke Fapiao access with the same App checkbox flow', async () => {
+  it('restores the account-list checkbox and reports the error when App access cannot be saved', async () => {
+    const fetchMock = mockFetchForAdmin()
+    const baseImplementation = fetchMock.getMockImplementation()!
+    fetchMock.mockImplementation(async (input, init) => {
+      if (String(input) === '/api/passauth/accounts/auth-user-operator/module-grants/stoka') {
+        return jsonResponse({ message: 'Stoka 平台权限保存失败' }, { status: 500 })
+      }
+      return baseImplementation(input, init)
+    })
+    const user = userEvent.setup()
+
+    render(<App />)
+
+    await openPermissionManagement(user)
+    const operatorRow = getAccountRow('operator')
+    const stokaCheckbox = within(operatorRow).getByRole('checkbox', { name: /为 operator 开通 Stoka/i })
+    await user.click(stokaCheckbox)
+
+    expect(await screen.findByText('Stoka 平台权限保存失败')).toBeInTheDocument()
+    expect(stokaCheckbox).not.toBeChecked()
+  })
+
+  it('tracks concurrent account-list App updates independently', async () => {
+    const fetchMock = mockFetchForAdmin()
+    const baseImplementation = fetchMock.getMockImplementation()!
+    let resolveStoka!: (response: Response) => void
+    let resolveSeal!: (response: Response) => void
+    const stokaResponse = new Promise<Response>((resolve) => { resolveStoka = resolve })
+    const sealResponse = new Promise<Response>((resolve) => { resolveSeal = resolve })
+    fetchMock.mockImplementation(async (input, init) => {
+      const url = String(input)
+      if (url === '/api/passauth/accounts/auth-user-operator/module-grants/stoka') return stokaResponse
+      if (url === '/api/passauth/accounts/auth-user-operator/module-grants/seal') return sealResponse
+      return baseImplementation(input, init)
+    })
+    const user = userEvent.setup()
+
+    render(<App />)
+
+    await openPermissionManagement(user)
+    const operatorRow = getAccountRow('operator')
+    const stokaCheckbox = within(operatorRow).getByRole('checkbox', { name: /为 operator 开通 Stoka/i })
+    const sealCheckbox = within(operatorRow).getByRole('checkbox', { name: /为 operator 开通 Seal/i })
+    await user.click(stokaCheckbox)
+    await user.click(sealCheckbox)
+
+    await waitFor(() => {
+      expect(stokaCheckbox).toBeDisabled()
+      expect(sealCheckbox).toBeDisabled()
+    })
+    resolveStoka(jsonResponse({ grant: { accountId: 'auth-user-operator', moduleKey: 'stoka', enabled: true } }))
+    await waitFor(() => expect(stokaCheckbox).not.toBeDisabled())
+    expect(sealCheckbox).toBeDisabled()
+
+    resolveSeal(jsonResponse({ grant: { accountId: 'auth-user-operator', moduleKey: 'seal', enabled: true } }))
+    await waitFor(() => expect(sealCheckbox).not.toBeDisabled())
+  })
+
+  it('admin can revoke App access from the account list with username confirmation', async () => {
     const fetchMock = mockFetchForAdmin()
     const user = userEvent.setup()
 
     render(<App />)
 
     await openPermissionManagement(user)
-    const dialog = await openAccountDetail(user, 'operator')
-    const fapiaoSwitch = within(dialog).getByRole('switch', { name: /fapiao 模块访问/i })
-    expect(fapiaoSwitch).toBeChecked()
+    const operatorRow = screen.getByRole('row', { name: /运营账号.*operator/i })
+    await user.click(within(operatorRow).getByRole('checkbox', { name: /为 operator 收回 Fapiao/i }))
 
-    await user.click(fapiaoSwitch)
-    await user.type(within(dialog).getByLabelText(/输入 operator 确认账号设置变更/i), 'operator')
-    await user.click(within(dialog).getByRole('button', { name: /^确认保存$/i }))
+    const confirmDialog = await screen.findByRole('dialog', { name: /收回 Fapiao 平台权限/i })
+    expect(screen.queryByRole('dialog', { name: /账号设置.*operator/i })).not.toBeInTheDocument()
+    await user.type(within(confirmDialog).getByRole('textbox'), 'operator')
+    await user.click(within(confirmDialog).getByRole('button', { name: /确认收回/i }))
 
-    expect(fetchMock).toHaveBeenCalledWith(
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
       '/api/passauth/accounts/auth-user-operator/module-grants/fapiaorule',
       expect.objectContaining({
         method: 'PUT',
         body: JSON.stringify({ enabled: false, confirmation: 'operator' }),
       }),
-    )
-    expect(await screen.findByText(/模块访问开关已保存/i)).toBeInTheDocument()
+    ))
   })
 
-  it('admin can edit per-module sidebar role labels', async () => {
-    const fetchMock = mockFetchForAdmin()
-    const user = userEvent.setup()
-
-    render(<App />)
-
-    await openPermissionManagement(user)
-    const dialog = await openAccountDetail(user, 'operator')
-    const formDeskRoleLabel = within(dialog).getByLabelText(/FormDesk 左下角角色文字/i)
-
-    expect(formDeskRoleLabel).toHaveValue('制单员')
-
-    await user.clear(formDeskRoleLabel)
-    await user.type(formDeskRoleLabel, '制单主管')
-    await user.click(within(dialog).getByRole('button', { name: /^确认保存$/i }))
-
-    expect(fetchMock).toHaveBeenCalledWith(
-      '/api/passauth/accounts/auth-user-operator/module-grants/formdesk',
-      expect.objectContaining({
-        method: 'PUT',
-        body: JSON.stringify({ enabled: true, roleLabel: '制单主管' }),
-      }),
-    )
-    expect(await screen.findByText(/账号设置已保存|模块访问开关已保存/i)).toBeInTheDocument()
-  })
-
-  it('shows saved sidebar role label state inside the account drawer', async () => {
-    const user = userEvent.setup()
+  it('does not show App access controls inside account details', async () => {
     mockFetchForAdmin()
+    const user = userEvent.setup()
 
     render(<App />)
 
     await openPermissionManagement(user)
     const dialog = await openAccountDetail(user, 'operator')
-    const overviewRegion = within(dialog).getByRole('region', { name: /^账号摘要$/i })
-    const sharedRegion = within(dialog).getByRole('region', { name: /^模块访问$/i })
 
-    expect(within(overviewRegion).getByText('运营账号')).toBeInTheDocument()
-    expect(within(sharedRegion).getByText('当前显示：制单员')).toBeInTheDocument()
-    expect(await within(sharedRegion).findByText('当前显示：计划员')).toBeInTheDocument()
-    expect(within(sharedRegion).getByText('当前显示：Seal 用户 · 签名维护')).toBeInTheDocument()
-    expect(within(sharedRegion).queryByText(/模块默认文字/i)).not.toBeInTheDocument()
-    expect(within(sharedRegion).queryByText(/按 Stoka 角色显示/i)).not.toBeInTheDocument()
+    expect(within(dialog).queryByRole('region', { name: /^模块访问$/i })).not.toBeInTheDocument()
+    expect(within(dialog).queryByRole('switch', { name: /模块访问/i })).not.toBeInTheDocument()
   })
 
-  it('orders account drawer sections from summary to module access, business permissions, danger, and sticky save', async () => {
+  it('shows every App as permanently enabled for a platform admin in the account list', async () => {
+    mockFetchForAdmin()
+    const user = userEvent.setup()
+
+    render(<App />)
+
+    await openPermissionManagement(user)
+    const adminRow = getAccountRow('admin')
+
+    for (const label of ['FormDesk', 'Stoka', 'Seal', 'Fapiao', 'Expenses']) {
+      const moduleCheckbox = within(adminRow).getByRole('checkbox', { name: new RegExp(`admin 的 ${label} 平台权限`, 'i') })
+      expect(moduleCheckbox).toBeChecked()
+      expect(moduleCheckbox).toBeDisabled()
+      expect(moduleCheckbox).toHaveAccessibleDescription('平台管理员始终开通全部 App')
+    }
+  })
+
+  it('orders account drawer sections from summary to business permissions, danger, and sticky save', async () => {
     const user = userEvent.setup()
     mockFetchForAdmin()
 
@@ -1635,19 +1739,13 @@ describe('PassAuth UI', () => {
     await openPermissionManagement(user)
     const dialog = await openAccountDetail(user, 'operator')
     const summaryRegion = within(dialog).getByRole('region', { name: /^账号摘要$/i })
-    const moduleAccessRegion = within(dialog).getByRole('region', { name: /^模块访问$/i })
     const businessRegion = await within(dialog).findByRole('region', { name: /^业务权限$/i })
     const dangerRegion = within(dialog).getByRole('region', { name: /^危险操作$/i })
     const saveFooter = dialog.querySelector('.account-dialog-footer')
 
     expect(summaryRegion).toHaveTextContent('账号类型')
     expect(summaryRegion).toHaveTextContent('状态')
-    expect(moduleAccessRegion).toHaveTextContent('FormDesk')
-    expect(moduleAccessRegion).toHaveTextContent('Fapiao')
-    expect(within(moduleAccessRegion).getByRole('switch', { name: /Fapiao/i })).toBeChecked()
-    expect(moduleAccessRegion).toHaveTextContent('模块访问')
-    expect(summaryRegion.compareDocumentPosition(moduleAccessRegion) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(moduleAccessRegion.compareDocumentPosition(businessRegion) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(summaryRegion.compareDocumentPosition(businessRegion) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(businessRegion.compareDocumentPosition(dangerRegion) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(saveFooter).toHaveClass('account-dialog-footer--sticky')
     expect(saveFooter).toHaveTextContent('确认保存')
@@ -1745,9 +1843,7 @@ describe('PassAuth UI', () => {
     expect(await within(roleLabelRegion).findByText('已保存 3 项角色文字')).toBeInTheDocument()
     expect(within(screen.getByRole('complementary', { name: /^PassAuth 侧边栏$/i })).getByText('admin · PassAuth 管理员')).toBeInTheDocument()
 
-    const dialog = await openAccountDetail(user, 'operator')
-    expect(within(dialog).getByLabelText('FormDesk 左下角角色文字')).toHaveValue('制单主管')
-    expect(within(dialog).getByText('当前显示：制单主管')).toBeInTheDocument()
+    expect(operatorFormDeskInput).toHaveValue('制单主管')
   })
 
   it('shows sanitized system connection diagnostics to platform admins', async () => {
@@ -1901,35 +1997,6 @@ describe('PassAuth UI', () => {
     expect(screen.queryByText(/账号设置已保存|模块访问开关已保存/i)).not.toBeInTheDocument()
   })
 
-  it('module access revocation requires exact username confirmation', async () => {
-    const fetchMock = mockFetchForAdmin()
-    const user = userEvent.setup()
-
-    render(<App />)
-
-    await openPermissionManagement(user)
-    const dialog = await openAccountDetail(user, 'operator')
-    await user.click(within(dialog).getByRole('switch', { name: /formdesk 模块访问/i }))
-
-    expect(fetchMock).not.toHaveBeenCalledWith(
-      '/api/passauth/accounts/auth-user-operator/module-grants/formdesk',
-      expect.anything(),
-    )
-    expect(within(dialog).getByRole('button', { name: /^确认保存$/i })).toBeDisabled()
-
-    await user.type(within(dialog).getByLabelText(/输入 operator 确认账号设置变更/i), 'operator')
-    await user.click(within(dialog).getByRole('button', { name: /^确认保存$/i }))
-
-    expect(fetchMock).toHaveBeenCalledWith(
-      '/api/passauth/accounts/auth-user-operator/module-grants/formdesk',
-      expect.objectContaining({
-        method: 'PUT',
-        body: JSON.stringify({ enabled: false, confirmation: 'operator' }),
-      }),
-    )
-    expect(await screen.findByText(/模块访问开关已保存/i)).toBeInTheDocument()
-  })
-
   it('prompts before switching accounts with unsaved shared changes', async () => {
     mockFetchForAdmin()
     const user = userEvent.setup()
@@ -1939,7 +2006,8 @@ describe('PassAuth UI', () => {
 
     await openPermissionManagement(user)
     const dialog = await openAccountDetail(user, 'operator')
-    await user.click(within(dialog).getByRole('switch', { name: /stoka 模块访问/i }))
+    await user.clear(within(dialog).getByLabelText(/^显示名$/i))
+    await user.type(within(dialog).getByLabelText(/^显示名$/i), '新的运营账号')
     await user.click(getAccountSettingsButton('disabled-user'))
 
     const confirmDialog = await screen.findByRole('dialog', { name: '保存未保存的修改？' })
@@ -2047,7 +2115,12 @@ describe('PassAuth UI', () => {
         text.includes('username: operator') && text.includes('password: TempPass-123456'),
       ),
     ).toBeInTheDocument()
-    expect(within(operatorRow).getByLabelText('Fapiao 已开通')).toBeInTheDocument()
+    expect(screen.getByRole('table', { name: /^账号$/i })).toHaveStyle({ '--trada-data-table-min-width': '88.5rem' })
+    expect(cssDeclaration(cssBlock(appStyles, '.temporary-password-result pre'), 'white-space')).toBe('pre')
+    expect(cssDeclaration(cssBlock(appStyles, '.temporary-password-result pre'), 'word-break')).toBe('normal')
+    expect(cssDeclaration(cssBlock(appStyles, '.temporary-password-result pre'), 'overflow-wrap')).toBe('normal')
+    expect(cssDeclaration(cssBlock(appStyles, '.temporary-password-result pre'), 'overflow-x')).toBe('auto')
+    expect(within(operatorRow).getByRole('checkbox', { name: /为 operator 收回 Fapiao/i })).toBeChecked()
 
     await user.selectOptions(screen.getByLabelText('模块访问'), 'fapiaorule')
     expect(getAccountRow('operator')).toBeInTheDocument()
@@ -2055,8 +2128,7 @@ describe('PassAuth UI', () => {
 
     await user.click(getAccountSettingsButton('operator'))
     const dialog = await screen.findByRole('dialog', { name: /账号设置.*operator/i })
-    const moduleAccessRegion = within(dialog).getByRole('region', { name: /^模块访问$/i })
-    expect(within(moduleAccessRegion).getByRole('switch', { name: /Fapiao/i })).toBeChecked()
+    expect(within(dialog).queryByRole('region', { name: /^模块访问$/i })).not.toBeInTheDocument()
     expect(dialog).toHaveTextContent('需用户修改密码')
     await user.click(within(dialog).getByRole('button', { name: '关闭账号详情' }))
 
@@ -2089,8 +2161,7 @@ describe('PassAuth UI', () => {
 
     await openPermissionManagement(user)
     const dialog = await openAccountDetail(user, 'operator')
-    const moduleAccessRegion = within(dialog).getByRole('region', { name: /^模块访问$/i })
-    expect(within(moduleAccessRegion).getByRole('switch', { name: /Fapiao/i })).toBeChecked()
+    expect(within(getAccountRow('operator')).getByRole('checkbox', { name: /为 operator 收回 Fapiao/i })).toBeChecked()
     expect(dialog).toHaveTextContent('需用户修改密码')
     await user.click(within(dialog).getByRole('button', { name: /重置密码/i }))
     await user.type(within(dialog).getByLabelText(/新密码/i), 'new-permanent-password')
@@ -2112,7 +2183,7 @@ describe('PassAuth UI', () => {
       }),
     )
     await waitFor(() => expect(dialog).toHaveTextContent('可直接登录'))
-    expect(within(moduleAccessRegion).getByRole('switch', { name: /Fapiao/i })).toBeChecked()
+    expect(within(getAccountRow('operator')).getByRole('checkbox', { name: /为 operator 收回 Fapiao/i })).toBeChecked()
   })
 
   it('does not select an account row when Enter activates its nested password action', async () => {
@@ -2333,6 +2404,44 @@ describe('PassAuth UI', () => {
         method: 'POST',
       }),
     )
+    expect(await screen.findByRole('heading', { name: /^登录$/i })).toBeInTheDocument()
+  })
+
+  it('blocks duplicate desktop and mobile logout attempts while logout is in flight', async () => {
+    const fetchMock = mockFetchForAdmin()
+    const baseImplementation = fetchMock.getMockImplementation()!
+    let logoutAttempts = 0
+    let finishLogout!: () => void
+    const pendingLogout = new Promise<Response>((resolve) => {
+      finishLogout = () => resolve(jsonResponse({ ok: true }))
+    })
+    fetchMock.mockImplementation(async (input, init) => {
+      if (input === '/api/auth/logout' && init?.method === 'POST') {
+        logoutAttempts += 1
+        return pendingLogout
+      }
+      return baseImplementation(input, init)
+    })
+
+    render(<App />)
+
+    await screen.findByRole('heading', { name: /我的账号/i })
+    await userEvent.click(screen.getByRole('button', { name: '打开手机菜单' }))
+    const desktopLogout = within(screen.getByRole('complementary', { name: 'PassAuth 侧边栏' }))
+      .getByRole('button', { name: '退出登录' })
+    const mobileLogout = within(screen.getByRole('navigation', { name: '手机导航' }))
+      .getByRole('button', { name: '退出' })
+
+    act(() => {
+      mobileLogout.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      desktopLogout.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+
+    expect(logoutAttempts).toBe(1)
+    expect(desktopLogout).toBeDisabled()
+    expect(mobileLogout).toBeDisabled()
+
+    finishLogout()
     expect(await screen.findByRole('heading', { name: /^登录$/i })).toBeInTheDocument()
   })
 
@@ -2781,30 +2890,16 @@ describe('PassAuth UI', () => {
     expect(screen.getByRole('button', { name: '展开菜单' })).toBeInTheDocument()
   })
 
-  it('uses the account-scoped unified theme choices for PassAuth', async () => {
-    const user = userEvent.setup()
+  it('uses the fixed turquoise-green theme without account theme controls', async () => {
     mockFetchForAdmin()
 
     render(<App />)
 
     expect(await screen.findByRole('heading', { name: '我的账号' })).toBeInTheDocument()
-    expect(screen.getByRole('group', { name: '主题' })).toBeInTheDocument()
-    expect(screen.getByText('主题会按当前账号保存。')).toBeInTheDocument()
-
-    await user.click(screen.getByRole('button', { name: '海港蓝' }))
-
-    expect(document.documentElement).toHaveAttribute('data-theme', 'blue')
-    expect(window.localStorage.getItem('passauth-theme:auth-user-admin')).toBe('blue')
-    expect(appStyles).toContain(":root[data-theme='blue']")
-    expect(appStyles).toContain(":root[data-theme='mono']")
-    expect(appStyles).not.toContain(":root[data-theme='clay']")
-    expect(appStyles).not.toContain(":root[data-theme='dark']")
-  })
-
-  it('renders PassAuth theme choices through the shared shell component', () => {
-    expect(appSource).toContain('ThemeChoiceGroup')
-    expect(appSource).toContain("from '@trada/ui/shell'")
-    expect(appSource).not.toContain('TRADA_THEME_OPTIONS.map')
+    expect(screen.queryByRole('group', { name: '主题' })).not.toBeInTheDocument()
+    expect(screen.queryByText('主题会按当前账号保存。')).not.toBeInTheDocument()
+    expect(appSource).not.toContain('ThemeChoiceGroup')
+    expect(appStyles).not.toContain('data-theme')
   })
 
   it('renders PassAuth desktop shell chrome through shared shell components', () => {
@@ -2819,6 +2914,8 @@ describe('PassAuth UI', () => {
   it('does not offer unsupported Seal roles in account business permissions', () => {
     expect(idManagerSource).not.toContain("value: 'archivist'")
     expect(idManagerSource).not.toContain('归档员')
+    expect(idManagerSource).not.toContain("value: 'viewer'")
+    expect(idManagerSource).not.toContain('查阅员')
   })
 
   it('renders PassAuth top-level action controls through shared control components', () => {
@@ -2852,7 +2949,6 @@ describe('PassAuth UI', () => {
       ['components/ChangeOwnPasswordPanel.tsx', changeOwnPasswordPanelSource],
       ['routes/IdManager.tsx', idManagerSource],
       ['components/AccountTable.tsx', accountTableSource],
-      ['components/ModuleGrantPanel.tsx', moduleGrantPanelSource],
       ['routes/PermissionDebug.tsx', permissionDebugSource],
     ]
     const violations = platformControlSources.flatMap(([file, source]) =>
@@ -2974,14 +3070,12 @@ describe('PassAuth UI', () => {
     expect(cssDeclaration(toggleRule, 'background')).toBe('var(--color-brand-strong)')
     expect(cssDeclaration(toggleRule, 'color')).toBe('var(--color-brand-contrast)')
 
-    for (const themeSelector of [':root', ":root[data-theme='blue']", ":root[data-theme='mono']"]) {
-      const themeBlock = cssBlock(appStyles, themeSelector)
-      const background = cssDeclaration(themeBlock, '--color-brand-strong')
-      const foreground = cssDeclaration(themeBlock, '--color-brand-contrast')
+    const themeBlock = cssBlock(appStyles, ':root')
+    const background = cssDeclaration(themeBlock, '--color-brand-strong')
+    const foreground = cssDeclaration(themeBlock, '--color-brand-contrast')
 
-      expect(relativeLuminance(background)).toBeLessThan(0.1)
-      expect(relativeLuminance(foreground)).toBeGreaterThan(0.85)
-      expect(contrastRatio(background, foreground)).toBeGreaterThanOrEqual(4.5)
-    }
+    expect(relativeLuminance(background)).toBeLessThan(0.1)
+    expect(relativeLuminance(foreground)).toBeGreaterThan(0.85)
+    expect(contrastRatio(background, foreground)).toBeGreaterThanOrEqual(4.5)
   })
 })

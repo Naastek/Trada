@@ -1,4 +1,4 @@
-import { createHash, randomUUID, timingSafeEqual } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { createWriteStream } from 'node:fs'
 import { lstat, mkdir, readFile, realpath, rename, rm } from 'node:fs/promises'
 import { basename, isAbsolute, join, relative, resolve } from 'node:path'
@@ -11,6 +11,7 @@ import sharp from 'sharp'
 
 import { isBrowserHtmlNavigationRequest } from '@trada/shared/httpNavigation'
 import { TRADA_INTERNAL_PLATFORM_PATH, tradaAuthRecoveryPath } from '@trada/shared/runtimeTopology'
+import { hasValidInternalPlatformToken, INTERNAL_PLATFORM_TOKEN_HEADER } from '@trada/backend-kit/internalToken'
 
 import { attachActor, requireActor, type AuthOptions, type AuthenticatedRequest } from './auth.js'
 import { HttpError } from './httpError.js'
@@ -19,7 +20,7 @@ import { extractImageText, extractPdfText, InvalidPdfError, PdfOcrError, type Oc
 import { builtInItemTypeSet, builtInRuleSet, classify, LEGACY_CATEGORY_MAP, MAX_CLASSIFICATION_TEXT_CHARS, REVIEW_DIR, UNREADABLE_DIR, type ClassificationResult } from './ruleEngine.js'
 import { DELETED_ITEM_TYPE_NOTE, type AmountVerificationStatus, type AuditActor, type BatchException, type BatchItem, type BatchItemForExport, type PdfExportField, type PdfExportSettings, type Repository, type UploadBatchItem } from './repository.js'
 
-export interface CreateAppOptions extends AuthOptions { feishuIntegration?: ExpensesFeishuIntegration; internalPlatformToken?: string; storageDir?: string; pdfFontPath?: string; removeStoredBatchFiles?: (paths: string[], storageDir: string) => Promise<void>; readPdfFile?: (path: string) => Promise<Buffer>; ocrPage?: OcrPage; now?: () => Date }
+export interface CreateAppOptions extends AuthOptions { feishuIntegration?: ExpensesFeishuIntegration; validateFeishuMappingTarget?: (authUserId: string) => Promise<void>; internalPlatformToken?: string; storageDir?: string; pdfFontPath?: string; removeStoredBatchFiles?: (paths: string[], storageDir: string) => Promise<void>; readPdfFile?: (path: string) => Promise<Buffer>; ocrPage?: OcrPage; now?: () => Date }
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 1024 * 1024 } })
 /** Keep below the deployed 50m proxy limit, including multipart framing. */
 export const MAX_REQUEST_UPLOAD_BYTES = 48 * 1024 * 1024
@@ -38,10 +39,27 @@ const sharedAuditActions = new Set([
   'pdf_export_settings_updated',
 ])
 
-function constantTimeEqual(left: string, right: string) { const a = Buffer.from(left); const b = Buffer.from(right); return a.length === b.length && timingSafeEqual(a, b) }
-function requireInternalToken(request: express.Request, token: string) { if (!token || !constantTimeEqual(request.get('x-trada-internal-token') ?? '', token)) throw new HttpError(401, '内部接口认证失败') }
+function requireInternalToken(request: express.Request, token: string) { if (!hasValidInternalPlatformToken(request.get(INTERNAL_PLATFORM_TOKEN_HEADER), token)) throw new HttpError(401, '内部接口认证失败') }
+function requireRuleAdministrator(request: AuthenticatedRequest) {
+  const actor = requireActor(request)
+  if (!actor.isPlatformAdmin) throw new HttpError(403, '仅平台管理员可以管理共享规则')
+  return actor
+}
 function stringParam(request: express.Request, key: string) { const value = request.params[key]; return Array.isArray(value) ? value[0] ?? '' : value ?? '' }
 function isPlainObject(value: unknown): value is Record<string, unknown> { return Boolean(value) && typeof value === 'object' && !Array.isArray(value) }
+export async function validateFeishuMappingTarget(authUserId: string, input: { platformAuthBaseUrl?: string; cookieHeader?: string; fetchImpl?: typeof fetch }) {
+  if (!input.platformAuthBaseUrl) throw new HttpError(503, 'PassAuth 目标账号校验未配置')
+  let response: Response
+  try {
+    response = await (input.fetchImpl ?? fetch)(new URL('/api/passauth/accounts', input.platformAuthBaseUrl), { signal: AbortSignal.timeout(5_000), headers: { accept: 'application/json', cookie: input.cookieHeader ?? '' } })
+  } catch { throw new HttpError(503, '暂时无法向 PassAuth 校验目标账号') }
+  if (!response.ok) throw new HttpError(response.status === 401 || response.status === 403 ? response.status : 503, 'PassAuth 拒绝了目标账号校验')
+  const body = await response.json().catch(() => null) as { accounts?: Array<{ id?: unknown; status?: unknown; isPlatformAdmin?: unknown; grants?: Array<{ moduleKey?: unknown; enabled?: unknown }> }> } | null
+  const account = body?.accounts?.find((entry) => entry.id === authUserId)
+  if (!account || account.status !== 'active') throw new HttpError(400, '请选择有效的 Trada 用户')
+  const expensesEnabled = account.isPlatformAdmin === true || account.grants?.some((grant) => grant.moduleKey === 'expenses' && grant.enabled === true) === true
+  if (!expensesEnabled) throw new HttpError(400, '目标 Trada 用户尚未开通 Expenses')
+}
 function shouldRecover(request: express.Request, status: number) { return (status === 401 || status === 403) && isBrowserHtmlNavigationRequest({ method: request.method, accept: request.get('accept'), secFetchDest: request.get('sec-fetch-dest'), requestedWith: request.get('x-requested-with') }) }
 function download(response: express.Response, filename: string, payload: unknown) { response.type('application/json; charset=utf-8'); response.attachment(filename); response.send(`${JSON.stringify(payload, null, 2)}\n`) }
 function sanitizeFilename(filename: string) {
@@ -385,6 +403,17 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   const readPdfFile = options.readPdfFile ?? readFile
   app.use(express.json({ limit: '1mb' }))
   app.get(`${TRADA_INTERNAL_PLATFORM_PATH}/health`, (request, response) => { requireInternalToken(request, internalToken); repository.checkHealth(); response.json({ ok: true }) })
+  app.post('/api/integrations/feishu/events', (request, response, next) => {
+    try {
+      if (!options.feishuIntegration) throw new HttpError(404, '飞书集成未配置')
+      const payload = options.feishuIntegration.verifyEvent(request.body)
+      const challenge = typeof payload.challenge === 'string' ? payload.challenge.trim() : ''
+      if (challenge) { response.json({ challenge }); return }
+      const queued = options.feishuIntegration.queueEvent(request.body)
+      response.json({ code: 0 })
+      if (queued) void options.feishuIntegration.processQueuedEvent(queued).catch((error: unknown) => { console.error('expenses.feishu_event_processing_failed', { message: error instanceof Error ? error.message : '未知错误' }) })
+    } catch (error) { next(error) }
+  })
   app.use('/api', async (request, _response, next) => { try { await attachActor(request as AuthenticatedRequest, options); next() } catch (error) { next(error) } })
 
   app.get('/api/feishu/status', (request, response) => {
@@ -399,11 +428,32 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       response.json({ connection: options.feishuIntegration.saveConnection(request.body, actor) })
     } catch (error) { next(error) }
   })
+  app.put('/api/feishu/connection-draft', (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      if (!options.feishuIntegration) throw new HttpError(503, '飞书集成尚未启用')
+      response.json({ draft: options.feishuIntegration.saveConnectionDraft(request.body, actor) })
+    } catch (error) { next(error) }
+  })
   app.post('/api/feishu/connection/verify', async (request, response, next) => {
     try {
       const actor = requireActor(request as AuthenticatedRequest)
       if (!options.feishuIntegration) throw new HttpError(503, '飞书集成尚未启用')
       response.json(await options.feishuIntegration.verifyConnection(actor))
+    } catch (error) { next(error) }
+  })
+  app.post('/api/feishu/events/subscribe', async (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      if (!options.feishuIntegration) throw new HttpError(503, '飞书集成尚未启用')
+      response.json(await options.feishuIntegration.subscribeApproval(actor))
+    } catch (error) { next(error) }
+  })
+  app.post('/api/feishu/definition/read', async (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      if (!options.feishuIntegration) throw new HttpError(503, '飞书集成尚未启用')
+      response.json(await options.feishuIntegration.readDefinition(actor))
     } catch (error) { next(error) }
   })
   app.get('/api/feishu/options', async (request, response, next) => {
@@ -436,6 +486,44 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       response.json({ identity: options.feishuIntegration.updateAccountOption(payload.accountOptionId, actor) })
     } catch (error) { next(error) }
   })
+  app.post('/api/feishu/identity/native-account/sync', async (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      if (!options.feishuIntegration) throw new HttpError(503, '飞书集成尚未启用')
+      const payload = isPlainObject(request.body) ? request.body : {}
+      response.json(await options.feishuIntegration.syncNativeAccountFromSerial(payload.serialId, actor))
+    } catch (error) { next(error) }
+  })
+  app.get('/api/feishu/identity-links', (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      if (!options.feishuIntegration) throw new HttpError(503, '飞书集成尚未启用')
+      response.json({ identityLinks: options.feishuIntegration.listIdentityLinks(actor) })
+    } catch (error) { next(error) }
+  })
+  app.get('/api/feishu/inbox', (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      if (!options.feishuIntegration) throw new HttpError(503, '飞书集成尚未启用')
+      response.json({ notifications: options.feishuIntegration.listInbox(actor) })
+    } catch (error) { next(error) }
+  })
+  app.put('/api/feishu/identity-links/:authUserId', async (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      if (!options.feishuIntegration) throw new HttpError(503, '飞书集成尚未启用')
+      const payload = isPlainObject(request.body) ? request.body : {}
+      const authUserId = stringParam(request, 'authUserId')
+      if (options.validateFeishuMappingTarget) await options.validateFeishuMappingTarget(authUserId)
+      else if (!options.authOverride) await validateFeishuMappingTarget(authUserId, { platformAuthBaseUrl: options.platformAuthVerifyUrl, cookieHeader: request.headers.cookie })
+      response.json({ identity: await options.feishuIntegration.upsertIdentityLink({
+        authUserId,
+        feishuUserId: typeof payload.feishuUserId === 'string' ? payload.feishuUserId : '',
+        feishuUserName: typeof payload.feishuUserName === 'string' ? payload.feishuUserName : '',
+        accountOptionId: typeof payload.accountOptionId === 'string' ? payload.accountOptionId : '',
+      }, actor) })
+    } catch (error) { next(error) }
+  })
   app.get('/api/batches/:id/feishu/preview', async (request, response, next) => {
     try {
       const actor = requireActor(request as AuthenticatedRequest)
@@ -448,9 +536,20 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       const actor = requireActor(request as AuthenticatedRequest)
       if (!options.feishuIntegration) throw new HttpError(503, '飞书集成尚未启用')
       const payload = isPlainObject(request.body) ? request.body : {}
+      const rawConnectSelections = isPlainObject(payload.connectSelections) ? payload.connectSelections : {}
+      const connectEntries = Object.entries(rawConnectSelections)
+      if (connectEntries.length > 50) throw new HttpError(400, '关联审批选择项过多')
+      const connectSelections = Object.fromEntries(connectEntries.flatMap(([widgetId, instanceCode]) => {
+        if (widgetId.length > 500 || typeof instanceCode !== 'string' || instanceCode.length > 500) return []
+        return [[widgetId, instanceCode]]
+      }))
       response.json(await options.feishuIntegration.submit(stringParam(request, 'id'), actor, {
         batchUpdatedAt: typeof payload.batchUpdatedAt === 'string' ? payload.batchUpdatedAt : '',
         connectionRevision: typeof payload.connectionRevision === 'number' ? payload.connectionRevision : Number.NaN,
+        feishuUserId: typeof payload.feishuUserId === 'string' ? payload.feishuUserId : '',
+        accountOptionId: typeof payload.accountOptionId === 'string' ? payload.accountOptionId : '',
+        accountBindingKey: typeof payload.accountBindingKey === 'string' ? payload.accountBindingKey : '',
+        connectSelections,
       }))
     } catch (error) { next(error) }
   })
@@ -480,37 +579,41 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     requireActor(request as AuthenticatedRequest)
     response.json(ruleState())
   })
-  app.put('/api/rules/categories', (request, response) => { const actor = requireActor(request as AuthenticatedRequest); const category = repository.saveCategory(request.body, actor); response.json({ category, ...finalizeRuleChange(actor) }) })
-  app.delete('/api/rules/categories/:name', (request, response) => { const actor = requireActor(request as AuthenticatedRequest); const name = stringParam(request, 'name'); repository.deleteCategory(name, actor); finalizeRuleChange(actor); response.json({ deleted: name }) })
-  app.put('/api/rules/item-types', (request, response) => { const actor = requireActor(request as AuthenticatedRequest); const itemType = repository.saveItemType(request.body, actor); response.json({ item_type: itemType, ...finalizeRuleChange(actor) }) })
+  app.put('/api/rules/categories', (request, response) => { const actor = requireRuleAdministrator(request as AuthenticatedRequest); const category = repository.saveCategory(request.body, actor); response.json({ category, ...finalizeRuleChange(actor) }) })
+  app.delete('/api/rules/categories/:name', (request, response) => { const actor = requireRuleAdministrator(request as AuthenticatedRequest); const name = stringParam(request, 'name'); repository.deleteCategory(name, actor); finalizeRuleChange(actor); response.json({ deleted: name }) })
+  app.put('/api/rules/item-types', (request, response) => { const actor = requireRuleAdministrator(request as AuthenticatedRequest); const itemType = repository.saveItemType(request.body, actor); response.json({ item_type: itemType, ...finalizeRuleChange(actor) }) })
   app.patch('/api/rules/item-types/:key/category', (request, response) => {
-    const actor = requireActor(request as AuthenticatedRequest)
+    const actor = requireRuleAdministrator(request as AuthenticatedRequest)
     const payload = isPlainObject(request.body) ? request.body : {}
     if (typeof payload.default_category !== 'string') throw new HttpError(400, 'default_category 必须是文本')
     const key = stringParam(request, 'key')
     const itemType = repository.moveItemTypeCategory(key, payload.default_category, actor)
     response.json({ item_type: itemType, ...finalizeRuleChange(actor) })
   })
-  app.delete('/api/rules/item-types/:key', (request, response) => { const actor = requireActor(request as AuthenticatedRequest); const key = stringParam(request, 'key'); repository.deleteItemType(key, actor); finalizeRuleChange(actor); response.json({ deleted: key }) })
-  app.get('/api/rules/backups', (request, response) => { requireActor(request as AuthenticatedRequest); response.json({ backups: repository.listRuleBackups() }) })
+  app.delete('/api/rules/item-types/:key', (request, response) => { const actor = requireRuleAdministrator(request as AuthenticatedRequest); const key = stringParam(request, 'key'); repository.deleteItemType(key, actor); finalizeRuleChange(actor); response.json({ deleted: key }) })
+  app.get('/api/rules/backups', (request, response) => { requireRuleAdministrator(request as AuthenticatedRequest); response.json({ backups: repository.listRuleBackups() }) })
   app.get('/api/rules/backups/:id/download', (request, response) => {
-    requireActor(request as AuthenticatedRequest)
+    requireRuleAdministrator(request as AuthenticatedRequest)
     const backup = repository.getRuleBackup(stringParam(request, 'id'))
     if (!backup) throw new HttpError(404, '未找到该规则备份')
     const timestamp = backup.createdAt.replace(/[:.]/gu, '-')
     download(response, `规则备份-${timestamp}.json`, { version: 1, created_at: backup.createdAt, reason: backup.reason, ...backup.snapshot })
   })
-  app.get('/api/rules/export/current', (request, response) => { requireActor(request as AuthenticatedRequest); download(response, '当前规则备份.json', { categories: repository.customCategories(), item_types: repository.itemTypes() }) })
-  app.get('/api/rules/export/effective', (request, response) => { requireActor(request as AuthenticatedRequest); download(response, '当前有效规则.json', repository.effectiveRules()) })
-  app.post('/api/rules/import', upload.single('file'), (request, response) => {
-    const actor = requireActor(request as AuthenticatedRequest)
+  app.get('/api/rules/export/current', (request, response) => { requireRuleAdministrator(request as AuthenticatedRequest); download(response, '当前规则备份.json', { categories: repository.customCategories(), item_types: repository.itemTypes() }) })
+  app.get('/api/rules/export/effective', (request, response) => { requireRuleAdministrator(request as AuthenticatedRequest); download(response, '当前有效规则.json', repository.effectiveRules()) })
+  const ruleAdminOnly: express.RequestHandler = (request, _response, next) => {
+    try { requireRuleAdministrator(request as AuthenticatedRequest); next() }
+    catch (error) { next(error) }
+  }
+  app.post('/api/rules/import', ruleAdminOnly, upload.single('file'), (request, response) => {
+    const actor = requireRuleAdministrator(request as AuthenticatedRequest)
     let payload: unknown = request.body
     if (request.file) { try { payload = JSON.parse(request.file.buffer.toString('utf8')) } catch { throw new HttpError(400, '规则备份文件不是有效 JSON') } }
     const imported = repository.replaceCustomRules(payload, actor)
     response.json({ ...imported, ...finalizeRuleChange(actor) })
   })
-  app.post('/api/rules/test', ruleTestUpload.single('file'), async (request, response) => {
-    requireActor(request as AuthenticatedRequest)
+  app.post('/api/rules/test', ruleAdminOnly, ruleTestUpload.single('file'), async (request, response) => {
+    requireRuleAdministrator(request as AuthenticatedRequest)
     if (!request.file) throw new HttpError(400, '请选择一个 PDF 文件')
     const filename = sanitizeFilename(request.file.originalname)
     try {
@@ -524,7 +627,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     } finally { await rm(request.file.path, { force: true }) }
   })
   app.get('/api/audit', (request, response) => {
-    requireActor(request as AuthenticatedRequest)
+    requireRuleAdministrator(request as AuthenticatedRequest)
     response.json({ audit: repository.listAudit(sharedAuditActions).map((entry) => ({ ...entry, who: { authUserId: entry.actorAuthUserId, displayName: entry.actorDisplayName }, when: entry.createdAt })) })
   })
   app.get('/api/settings/pdf-export', (request, response) => {

@@ -1,8 +1,11 @@
-import { randomBytes, timingSafeEqual } from 'node:crypto'
+import { randomBytes } from 'node:crypto'
 import express from 'express'
+import { hasValidInternalPlatformToken, INTERNAL_PLATFORM_TOKEN_HEADER } from '@trada/backend-kit/internalToken'
+import type { PlatformModuleAccessResponseDto } from '@trada/contracts/passauth'
 
+import { getTradaApp } from '@trada/shared/appManifest'
 import { isBrowserHtmlNavigationRequest } from '@trada/shared/httpNavigation'
-import { PLATFORM_INTERNAL_AUTH_REJECTED_HEADER, parseModuleKey, permissionDebugCookieName, type ModuleKey } from '@trada/shared/moduleAccess'
+import { MODULE_KEYS, PLATFORM_INTERNAL_AUTH_REJECTED_HEADER, parseModuleKey, permissionDebugCookieName, type ModuleKey } from '@trada/shared/moduleAccess'
 import { TRADA_DEPLOY_BASE_PATHS, tradaAuthRecoveryPath, withoutTrailingSlash } from '@trada/shared/runtimeTopology'
 import {
   AccountMutationConflictError,
@@ -230,14 +233,8 @@ function parseCookies(cookieHeader: string | undefined): Record<string, string> 
   return cookies
 }
 
-function constantTimeEqual(left: string, right: string): boolean {
-  const leftBuffer = Buffer.from(left)
-  const rightBuffer = Buffer.from(right)
-  return leftBuffer.length === rightBuffer.length && timingSafeEqual(leftBuffer, rightBuffer)
-}
-
 function requireInternalToken(request: express.Request, token: string) {
-  if (!token || !constantTimeEqual(request.get('x-trada-internal-token') ?? '', token)) {
+  if (!hasValidInternalPlatformToken(request.get(INTERNAL_PLATFORM_TOKEN_HEADER), token)) {
     throw new InternalTokenRejectedError(401, '内部接口认证失败')
   }
 }
@@ -423,7 +420,7 @@ function stokaStatusField(payload: Record<string, unknown>, key: string): StokaL
 function formDeskRoleField(payload: Record<string, unknown>, key: string): FormDeskRole {
   const value = payload[key]
 
-  if (value === 'admin' || value === 'user' || value === 'guest') {
+  if (value === 'admin' || value === 'user') {
     return value
   }
 
@@ -554,11 +551,7 @@ async function modulePermissionResult<T>(request: () => Promise<T>): Promise<Mod
 }
 
 function moduleLabel(moduleKey: ModuleKey) {
-  if (moduleKey === 'formdesk') return 'FormDesk'
-  if (moduleKey === 'stoka') return 'Stoka'
-  if (moduleKey === 'seal') return 'Seal'
-  if (moduleKey === 'fapiaorule') return 'Fapiao'
-  return 'Expenses'
+  return getTradaApp(moduleKey).label
 }
 
 function permissionDebugCookiePath(moduleKey: ModuleKey) {
@@ -574,6 +567,25 @@ function permissionDebugAccount(account: NonNullable<ReturnType<PlatformReposito
     accountId: account.id,
     username: account.username,
     displayName: account.displayName.trim() || account.username,
+  }
+}
+
+function platformModuleAccessResponse(
+  account: Pick<NonNullable<ReturnType<PlatformRepository['getAccountById']>>, 'id' | 'username' | 'displayName' | 'isPlatformAdmin'>,
+  grant: { roleLabel?: string },
+  moduleKey: ModuleKey,
+  permissionDebug?: PlatformModuleAccessResponseDto['access']['permissionDebug'],
+): PlatformModuleAccessResponseDto {
+  return {
+    access: {
+      accountId: account.id,
+      username: account.username,
+      displayName: account.displayName.trim() || account.username,
+      ...(grant.roleLabel ? { roleLabel: grant.roleLabel } : {}),
+      isPlatformAdmin: account.isPlatformAdmin,
+      moduleKey,
+      ...(permissionDebug ? { permissionDebug } : {}),
+    },
   }
 }
 
@@ -605,6 +617,15 @@ function moduleMutationActorInput(
     actorUsername: actor.username,
     actorDisplayName: actor.displayName.trim() || actor.username,
     targetIsPlatformAdmin: account.isPlatformAdmin,
+  }
+}
+
+function assertModulePermissionsEditable(
+  account: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
+  moduleLabel: string,
+) {
+  if (account.isPlatformAdmin) {
+    throw new HttpError(409, `平台管理员在 ${moduleLabel} 中始终是管理员`)
   }
 }
 
@@ -647,13 +668,26 @@ async function ensureSealProfile(
   return moduleAdminClient.provisionSealProfile(account.id, moduleProfileProvisionInput(account, actor))
 }
 
+type ModuleProfileStrategy = 'formdesk' | 'stoka' | 'seal' | 'profileless'
+
+// This is intentionally an exhaustive business adapter, not manifest metadata.
+// A newly grantable App must choose its own profile boundary before Platform compiles.
+const MODULE_PROFILE_STRATEGIES = {
+  formdesk: 'formdesk',
+  stoka: 'stoka',
+  seal: 'seal',
+  fapiaorule: 'profileless',
+  expenses: 'profileless',
+} as const satisfies Record<ModuleKey, ModuleProfileStrategy>
+
 async function ensureModuleProfile(
   moduleKey: ModuleKey,
   moduleAdminClient: ModuleAdminClient | null,
   account: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
   actor: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
 ) {
-  if (moduleKey === 'fapiaorule' || moduleKey === 'expenses') {
+  const strategy = MODULE_PROFILE_STRATEGIES[moduleKey]
+  if (strategy === 'profileless') {
     return
   }
 
@@ -661,12 +695,12 @@ async function ensureModuleProfile(
     throw new ModuleAdminHttpError(503, `${moduleLabel(moduleKey)} 模块权限管理未配置`)
   }
 
-  if (moduleKey === 'formdesk') {
+  if (strategy === 'formdesk') {
     await ensureFormDeskProfile(moduleAdminClient, account, actor)
     return
   }
 
-  if (moduleKey === 'seal') {
+  if (strategy === 'seal') {
     await ensureSealProfile(moduleAdminClient, account, actor)
     return
   }
@@ -1024,7 +1058,7 @@ async function formDeskAccessStatus(
   actor: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
 ) {
   let currentAccount = account
-  let grantEnabled = repository.getModuleGrant(account.id, 'formdesk').enabled
+  let grantEnabled = (account.status === 'active' && account.isPlatformAdmin) || repository.getModuleGrant(account.id, 'formdesk').enabled
 
   if (!moduleAdminClient) {
     return moduleAccessStatus({
@@ -1037,7 +1071,7 @@ async function formDeskAccessStatus(
     })
   }
 
-  if (grantEnabled && moduleAdminClient.provisionFormDeskProfile) {
+  if (account.status === 'active' && grantEnabled && moduleAdminClient.provisionFormDeskProfile) {
     const provisionResult = await modulePermissionResult(() =>
       provisionModuleProfileForRead(repository, moduleAdminClient, 'formdesk', account.id, actor),
     )
@@ -1053,7 +1087,7 @@ async function formDeskAccessStatus(
       })
     }
     currentAccount = provisionResult.data
-    grantEnabled = repository.getModuleGrant(currentAccount.id, 'formdesk').enabled
+    grantEnabled = (currentAccount.status === 'active' && currentAccount.isPlatformAdmin) || repository.getModuleGrant(currentAccount.id, 'formdesk').enabled
   }
 
   const result = await modulePermissionResult(() =>
@@ -1091,7 +1125,7 @@ async function stokaAccessStatus(
   actor: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
 ) {
   let currentAccount = account
-  let grantEnabled = repository.getModuleGrant(account.id, 'stoka').enabled
+  let grantEnabled = (account.status === 'active' && account.isPlatformAdmin) || repository.getModuleGrant(account.id, 'stoka').enabled
 
   if (!moduleAdminClient) {
     return moduleAccessStatus({
@@ -1104,7 +1138,7 @@ async function stokaAccessStatus(
     })
   }
 
-  if (grantEnabled && moduleAdminClient.provisionStokaProfile) {
+  if (account.status === 'active' && grantEnabled && moduleAdminClient.provisionStokaProfile) {
     const provisionResult = await modulePermissionResult(() =>
       provisionModuleProfileForRead(repository, moduleAdminClient, 'stoka', account.id, actor),
     )
@@ -1120,7 +1154,7 @@ async function stokaAccessStatus(
       })
     }
     currentAccount = provisionResult.data
-    grantEnabled = repository.getModuleGrant(currentAccount.id, 'stoka').enabled
+    grantEnabled = (currentAccount.status === 'active' && currentAccount.isPlatformAdmin) || repository.getModuleGrant(currentAccount.id, 'stoka').enabled
   }
 
   const result = await modulePermissionResult(() =>
@@ -1158,7 +1192,7 @@ async function sealAccessStatus(
   actor: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
 ) {
   let currentAccount = account
-  let grantEnabled = repository.getModuleGrant(account.id, 'seal').enabled
+  let grantEnabled = (account.status === 'active' && account.isPlatformAdmin) || repository.getModuleGrant(account.id, 'seal').enabled
 
   if (!moduleAdminClient) {
     return moduleAccessStatus({
@@ -1171,7 +1205,7 @@ async function sealAccessStatus(
     })
   }
 
-  if (grantEnabled && moduleAdminClient.provisionSealProfile) {
+  if (account.status === 'active' && grantEnabled && moduleAdminClient.provisionSealProfile) {
     const provisionResult = await modulePermissionResult(() =>
       provisionModuleProfileForRead(repository, moduleAdminClient, 'seal', account.id, actor),
     )
@@ -1187,7 +1221,7 @@ async function sealAccessStatus(
       })
     }
     currentAccount = provisionResult.data
-    grantEnabled = repository.getModuleGrant(currentAccount.id, 'seal').enabled
+    grantEnabled = (currentAccount.status === 'active' && currentAccount.isPlatformAdmin) || repository.getModuleGrant(currentAccount.id, 'seal').enabled
   }
 
   const result = await modulePermissionResult(() =>
@@ -1227,8 +1261,9 @@ function moduleAccessStatusForModule(
   account: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
   actor: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
 ) {
-  if (moduleKey === 'fapiaorule' || moduleKey === 'expenses') {
-    const grantEnabled = repository.getModuleGrant(account.id, moduleKey).enabled
+  const strategy = MODULE_PROFILE_STRATEGIES[moduleKey]
+  if (strategy === 'profileless') {
+    const grantEnabled = (account.status === 'active' && account.isPlatformAdmin) || repository.getModuleGrant(account.id, moduleKey).enabled
     return moduleAccessStatus({
       accountStatus: account.status,
       moduleKey,
@@ -1238,15 +1273,12 @@ function moduleAccessStatusForModule(
     })
   }
 
-  if (moduleKey === 'formdesk') {
-    return formDeskAccessStatus(repository, moduleAdminClient, account, actor)
+  const profileAdapters: Record<Exclude<ModuleProfileStrategy, 'profileless'>, () => Promise<ModuleAccessStatus>> = {
+    formdesk: () => formDeskAccessStatus(repository, moduleAdminClient, account, actor),
+    stoka: () => stokaAccessStatus(repository, moduleAdminClient, account, actor),
+    seal: () => sealAccessStatus(repository, moduleAdminClient, account, actor),
   }
-
-  if (moduleKey === 'seal') {
-    return sealAccessStatus(repository, moduleAdminClient, account, actor)
-  }
-
-  return stokaAccessStatus(repository, moduleAdminClient, account, actor)
+  return profileAdapters[strategy]()
 }
 
 async function accountDisplayName(moduleAdminClient: ModuleAdminClient | null, account: NonNullable<ReturnType<PlatformRepository['getAccountById']>>) {
@@ -1990,7 +2022,10 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
         moduleAdminClient
           ? modulePermissionResult(async () => {
               let currentAccount = account
-              if (repository.getModuleGrant(account.id, 'formdesk').enabled && moduleAdminClient.provisionFormDeskProfile) {
+              if (
+                (account.isPlatformAdmin || repository.getModuleGrant(account.id, 'formdesk').enabled) &&
+                moduleAdminClient.provisionFormDeskProfile
+              ) {
                 currentAccount = await provisionModuleProfileForRead(
                   repository,
                   moduleAdminClient,
@@ -2008,7 +2043,10 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
         moduleAdminClient
           ? modulePermissionResult(async () => {
               let currentAccount = account
-              if (repository.getModuleGrant(account.id, 'stoka').enabled && moduleAdminClient.provisionStokaProfile) {
+              if (
+                (account.isPlatformAdmin || repository.getModuleGrant(account.id, 'stoka').enabled) &&
+                moduleAdminClient.provisionStokaProfile
+              ) {
                 currentAccount = await provisionModuleProfileForRead(
                   repository,
                   moduleAdminClient,
@@ -2026,7 +2064,10 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
         moduleAdminClient?.getSealPermissions
           ? modulePermissionResult(async () => {
               let currentAccount = account
-              if (repository.getModuleGrant(account.id, 'seal').enabled && moduleAdminClient.provisionSealProfile) {
+              if (
+                (account.isPlatformAdmin || repository.getModuleGrant(account.id, 'seal').enabled) &&
+                moduleAdminClient.provisionSealProfile
+              ) {
                 currentAccount = await provisionModuleProfileForRead(
                   repository,
                   moduleAdminClient,
@@ -2049,14 +2090,11 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
   app.get('/api/passauth/accounts/:id/module-access-status', async (request, response) => {
     const requestActor = requirePlatformAdmin(request as AuthenticatedRequest)
     response.json(await serializeExistingAdminAccountMutation(requestActor.id, request.params.id, async (account, actor) => {
-      const [formdesk, stoka, seal, fapiaorule, expenses] = await Promise.all([
-        formDeskAccessStatus(repository, moduleAdminClient, account, actor),
-        stokaAccessStatus(repository, moduleAdminClient, account, actor),
-        sealAccessStatus(repository, moduleAdminClient, account, actor),
-        moduleAccessStatusForModule('fapiaorule', repository, moduleAdminClient, account, actor),
-        moduleAccessStatusForModule('expenses', repository, moduleAdminClient, account, actor),
-      ])
-      return { formdesk, stoka, seal, fapiaorule, expenses }
+      const statuses = await Promise.all(MODULE_KEYS.map(async (moduleKey) => [
+        moduleKey,
+        await moduleAccessStatusForModule(moduleKey, repository, moduleAdminClient, account, actor),
+      ] as const))
+      return Object.fromEntries(statuses) as Record<ModuleKey, ModuleAccessStatus>
     }))
   })
 
@@ -2065,6 +2103,7 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
     const payload = isPlainObject(request.body) ? request.body : {}
     const profile = await serializeExistingAdminAccountMutation(requestActor.id, request.params.id, async (account, actor) => {
       if (!moduleAdminClient) throw new HttpError(503, '模块权限管理未配置')
+      assertModulePermissionsEditable(account, 'FormDesk')
       if (stringField(payload, 'confirmation') !== account.username) {
         throw new HttpError(400, '请确认目标账号用户名')
       }
@@ -2082,6 +2121,7 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
     const payload = isPlainObject(request.body) ? request.body : {}
     response.json(await serializeExistingAdminAccountMutation(requestActor.id, request.params.id, async (account, actor) => {
       if (!moduleAdminClient?.setFormDeskRole) throw new HttpError(503, 'FormDesk 角色权限接口未配置')
+      assertModulePermissionsEditable(account, 'FormDesk')
       if (stringField(payload, 'confirmation') !== account.username) {
         throw new HttpError(400, '请确认目标账号用户名')
       }
@@ -2099,6 +2139,7 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
       if (!moduleAdminClient?.setFormDeskPagePermissions) {
         throw new HttpError(503, 'FormDesk 页面权限接口未配置')
       }
+      assertModulePermissionsEditable(account, 'FormDesk')
       if (stringField(payload, 'confirmation') !== account.username) {
         throw new HttpError(400, '请确认目标账号用户名')
       }
@@ -2115,6 +2156,7 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
     const payload = isPlainObject(request.body) ? request.body : {}
     const stoka = await serializeExistingAdminAccountMutation(requestActor.id, request.params.id, async (account, actor) => {
       if (!moduleAdminClient) throw new HttpError(503, '模块权限管理未配置')
+      assertModulePermissionsEditable(account, 'Stoka')
       if (stringField(payload, 'confirmation') !== account.username) {
         throw new HttpError(400, '请确认目标账号用户名')
       }
@@ -2133,6 +2175,7 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
     const payload = isPlainObject(request.body) ? request.body : {}
     response.json(await serializeExistingAdminAccountMutation(requestActor.id, request.params.id, async (account, actor) => {
       if (!moduleAdminClient?.setStokaCustomerScope) throw new HttpError(503, 'Stoka 客户范围接口未配置')
+      assertModulePermissionsEditable(account, 'Stoka')
       if (stringField(payload, 'confirmation') !== account.username) {
         throw new HttpError(400, '请确认目标账号用户名')
       }
@@ -2148,6 +2191,7 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
     const payload = isPlainObject(request.body) ? request.body : {}
     response.json(await serializeExistingAdminAccountMutation(requestActor.id, request.params.id, async (account, actor) => {
       if (!moduleAdminClient?.setStokaPagePermissions) throw new HttpError(503, 'Stoka 页面权限接口未配置')
+      assertModulePermissionsEditable(account, 'Stoka')
       if (stringField(payload, 'confirmation') !== account.username) {
         throw new HttpError(400, '请确认目标账号用户名')
       }
@@ -2166,6 +2210,7 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
       if (!moduleAdminClient?.setStokaDefaultManagedCustomers) {
         throw new HttpError(503, 'Stoka 默认管理客户接口未配置')
       }
+      assertModulePermissionsEditable(account, 'Stoka')
       if (stringField(payload, 'confirmation') !== account.username) {
         throw new HttpError(400, '请确认目标账号用户名')
       }
@@ -2183,6 +2228,7 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
     const payload = isPlainObject(request.body) ? request.body : {}
     response.json(await serializeExistingAdminAccountMutation(requestActor.id, request.params.id, async (account, actor) => {
       if (!moduleAdminClient?.setSealRole) throw new HttpError(503, 'Seal 角色权限接口未配置')
+      assertModulePermissionsEditable(account, 'Seal')
       if (stringField(payload, 'confirmation') !== account.username) {
         throw new HttpError(400, '请确认目标账号用户名')
       }
@@ -2198,6 +2244,7 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
     const payload = isPlainObject(request.body) ? request.body : {}
     response.json(await serializeExistingAdminAccountMutation(requestActor.id, request.params.id, async (account, actor) => {
       if (!moduleAdminClient?.setSealPagePermissions) throw new HttpError(503, 'Seal 页面权限接口未配置')
+      assertModulePermissionsEditable(account, 'Seal')
       if (stringField(payload, 'confirmation') !== account.username) {
         throw new HttpError(400, '请确认目标账号用户名')
       }
@@ -2369,7 +2416,7 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
     response.json({ grant })
   })
 
-  app.get('/internal/passauth/module-access/:moduleKey', (request, response) => {
+  app.get('/internal/passauth/module-access/:moduleKey', async (request, response) => {
     const moduleKey = moduleKeyFromParam(request.params.moduleKey)
     const account = requireAccount(request as AuthenticatedRequest)
     const debugToken = parseCookies(request.headers.cookie)[permissionDebugCookieName(moduleKey)] ?? ''
@@ -2392,45 +2439,52 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
 
       const targetGrant = repository.getModuleGrant(targetAccount.id, moduleKey)
 
-      if (!targetGrant.enabled) {
+      if (!targetAccount.isPlatformAdmin && !targetGrant.enabled) {
         throw new HttpError(403, '目标账号模块访问未启用')
       }
 
-      response.json({
-        access: {
-          accountId: targetAccount.id,
-          username: targetAccount.username,
-          displayName: targetAccount.displayName.trim() || targetAccount.username,
-          ...(targetGrant.roleLabel ? { roleLabel: targetGrant.roleLabel } : {}),
-          isPlatformAdmin: targetAccount.isPlatformAdmin,
-          moduleKey,
-          permissionDebug: {
-            actor: permissionDebugAccount(account),
-            target: permissionDebugAccount(targetAccount),
-            moduleKey,
-            expiresAt: debugSession.expiresAt,
-          },
-        },
-      })
+      if (targetAccount.isPlatformAdmin && !targetGrant.enabled) {
+        await ensureModuleProfile(moduleKey, moduleAdminClient, targetAccount, account)
+      }
+
+      response.json(platformModuleAccessResponse(targetAccount, targetGrant, moduleKey, {
+        actor: permissionDebugAccount(account),
+        target: permissionDebugAccount(targetAccount),
+        moduleKey,
+        expiresAt: debugSession.expiresAt,
+      }))
       return
     }
 
     const grant = repository.getModuleGrant(account.id, moduleKey)
 
-    if (!grant.enabled) {
+    if (!account.isPlatformAdmin && !grant.enabled) {
       throw new HttpError(403, '模块访问未启用')
     }
 
-    response.json({
-      access: {
-        accountId: account.id,
+    if (account.isPlatformAdmin && !grant.enabled) {
+      await ensureModuleProfile(moduleKey, moduleAdminClient, account, account)
+    }
+
+    response.json(platformModuleAccessResponse(account, grant, moduleKey))
+  })
+
+  app.get('/internal/passauth/module-users/:moduleKey', (request, response) => {
+    requireInternalToken(request, internalToken)
+    const moduleKey = moduleKeyFromParam(request.params.moduleKey)
+    const accounts = repository.listAccounts()
+      .filter((account) =>
+        account.status === 'active' &&
+        !account.isPlatformAdmin &&
+        repository.getModuleGrant(account.id, moduleKey).enabled,
+      )
+      .map((account) => ({
+        id: account.id,
         username: account.username,
         displayName: account.displayName.trim() || account.username,
-        ...(grant.roleLabel ? { roleLabel: grant.roleLabel } : {}),
-        isPlatformAdmin: account.isPlatformAdmin,
-        moduleKey,
-      },
-    })
+      }))
+
+    response.json({ accounts })
   })
 
   app.get('/internal/passauth/session-identity', (request, response) => {

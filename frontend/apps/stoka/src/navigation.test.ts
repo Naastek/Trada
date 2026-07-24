@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { activeViewStorageKey, canAccessView, defaultActiveView, navGroups, readStoredActiveView } from './navigation'
+import { activeViewStorageKey, canAccessView, defaultActiveView, navGroups, readStoredActiveView, readWorkbenchSubview } from './navigation'
 import type { User } from './types'
 
 const adminUser = {
@@ -60,7 +60,7 @@ describe('Stoka navigation', () => {
     expect(defaultActiveView).toBe('full_matrix')
   })
 
-  it('falls back old stored and URL workbench views to full matrix', () => {
+  it('falls back retired workbench views but restores the SKU timeline drilldown', () => {
     window.localStorage.setItem(activeViewStorageKey(adminUser), 'coverage_board')
     expect(readStoredActiveView(adminUser)).toBe('full_matrix')
 
@@ -68,10 +68,21 @@ describe('Stoka navigation', () => {
     expect(readStoredActiveView(adminUser)).toBe('full_matrix')
 
     window.localStorage.setItem(activeViewStorageKey(adminUser), 'sku_trend')
-    expect(readStoredActiveView(adminUser)).toBe('full_matrix')
+    expect(readStoredActiveView(adminUser)).toBe('sku_trend')
 
     window.history.replaceState(null, '', '/trada/stoka/?view=warehouse_inventory')
     expect(readStoredActiveView(adminUser)).toBe('full_matrix')
+
+    window.history.replaceState(null, '', '/trada/stoka/?view=sku_trend')
+    expect(readStoredActiveView(adminUser)).toBe('sku_trend')
+  })
+
+  it('restores a valid full-matrix subview from the URL', () => {
+    window.history.replaceState(null, '', '/trada/stoka/?view=full_matrix&subview=warehouse_pool')
+    expect(readWorkbenchSubview()).toBe('warehouse_pool')
+
+    window.history.replaceState(null, '', '/trada/stoka/?view=full_matrix&subview=retired')
+    expect(readWorkbenchSubview()).toBe('matrix')
   })
 
   it('orders data entry by operational flow', () => {

@@ -41,6 +41,183 @@ const SQLITE_DATA_MUTATION_ALLOWLIST = Object.freeze([
     }),
   }),
   Object.freeze({
+    database: 'formdesk',
+    relativePath: 'backend/apps/formdesk/server/repository.ts',
+    statement: 'insert into products(id, official_name, alias_name, specification, unit, requires_contract) values(?, ?, ?, ?, ?, ?)',
+    reason: 'Create a FormDesk product with additive contract-requirement metadata',
+    maxReleaseOccurrences: 1,
+    requiredContext: Object.freeze({
+      functionName: 'insertProduct',
+      runArguments: Object.freeze([
+        'id',
+        "validateName(body.officialName, '产品正式名称不能为空')",
+        "body.aliasName?.trim() ?? ''",
+        "body.specification?.trim() ?? ''",
+        "body.unit?.trim() ?? ''",
+        'normalizeRequiresContract(body.requiresContract)',
+      ]),
+    }),
+  }),
+  Object.freeze({
+    database: 'formdesk',
+    relativePath: 'backend/apps/formdesk/server/repository.ts',
+    statement: 'update products set official_name = ?, alias_name = ?, specification = ?, unit = ?, requires_contract = coalesce(?, requires_contract) where id = ?',
+    reason: 'Update a FormDesk product while preserving additive contract-requirement metadata for legacy clients',
+    maxReleaseOccurrences: 1,
+    requiredContext: Object.freeze({
+      functionName: 'updateProduct',
+      runArguments: Object.freeze([
+        "validateName(body.officialName, '产品正式名称不能为空')",
+        "body.aliasName?.trim() ?? ''",
+        "body.specification?.trim() ?? ''",
+        "body.unit?.trim() ?? ''",
+        'normalizeRequiresContract(body.requiresContract, true)',
+        'id',
+      ]),
+    }),
+  }),
+  Object.freeze({
+    database: 'formdesk',
+    relativePath: 'backend/apps/formdesk/server/repository.ts',
+    statement: 'insert into master_data_visibility_configurations(resource_type, record_id, user_ids) values(?, ?, ?) on conflict(resource_type, record_id) do update set user_ids = excluded.user_ids',
+    reason: 'Persist an administrator-selected FormDesk subject or product visibility whitelist at runtime',
+    maxReleaseOccurrences: 1,
+    requiredContext: Object.freeze({
+      functionName: 'setMasterDataVisibleUsers',
+      runArguments: Object.freeze([
+        'resource',
+        'recordId',
+        'JSON.stringify([...normalizedUserIds].sort())',
+      ]),
+    }),
+  }),
+  Object.freeze({
+    database: 'formdesk',
+    relativePath: 'backend/apps/formdesk/server/repository.ts',
+    statement: 'insert into master_data_visibility_audit_logs( id, actor_auth_user_id, actor_username, actor_display_name, resource_type, record_id, old_user_ids, new_user_ids, created_at ) values(?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    reason: 'Audit each FormDesk subject or product visibility whitelist replacement in the same runtime transaction',
+    maxReleaseOccurrences: 1,
+    requiredContext: Object.freeze({
+      functionName: 'setMasterDataVisibleUsers',
+      runArguments: Object.freeze([
+        "createId('MDVA')",
+        'normalizedActor.actorAuthUserId',
+        'normalizedActor.actorUsername',
+        'normalizedActor.actorDisplayName',
+        'resource',
+        'recordId',
+        'JSON.stringify(oldUserIds)',
+        'JSON.stringify([...normalizedUserIds].sort())',
+        'nowIso()',
+      ]),
+    }),
+  }),
+  Object.freeze({
+    database: 'formdesk',
+    relativePath: 'backend/apps/formdesk/server/repository.ts',
+    statement: 'delete from master_data_visibility_configurations where resource_type = ? and record_id = ?',
+    reason: 'Remove only the visibility configuration owned by a deleted FormDesk subject or product',
+    maxReleaseOccurrences: 1,
+    requiredContext: Object.freeze({
+      functionName: 'deleteMasterDataVisibilityConfiguration',
+      runArguments: Object.freeze(['resource', 'recordId']),
+    }),
+  }),
+  Object.freeze({
+    database: 'formdesk',
+    relativePath: 'backend/apps/formdesk/server/repository.ts',
+    statement: 'update signing_presets set name = ?, image_data = ?, document_sides = ?, updated_at = ? where id = ?',
+    reason: 'Update the single stamp linked to a validated FormDesk subject through its scoped runtime helper',
+    maxReleaseOccurrences: 1,
+    requiredContext: Object.freeze({
+      functionName: 'upsertServiceCompanyStamp',
+      runArguments: Object.freeze([
+        'name',
+        'imageData',
+        'JSON.stringify(documentSides)',
+        'timestamp',
+        'existing.id',
+      ]),
+    }),
+  }),
+  Object.freeze({
+    database: 'formdesk',
+    relativePath: 'backend/apps/formdesk/server/repository.ts',
+    statement: "insert into signing_presets( id, kind, name, image_data, user_id, service_company_id, document_sides, default_layers, is_default, created_at, updated_at ) values(?, 'stamp', ?, ?, '', ?, ?, '', 0, ?, ?)",
+    reason: 'Create the single stamp linked to a validated FormDesk subject through its scoped runtime helper',
+    maxReleaseOccurrences: 1,
+    requiredContext: Object.freeze({
+      functionName: 'upsertServiceCompanyStamp',
+      runArguments: Object.freeze([
+        "createId('signing-preset')",
+        'name',
+        'imageData',
+        'serviceCompanyId',
+        'JSON.stringify(documentSides)',
+        'timestamp',
+        'timestamp',
+      ]),
+    }),
+  }),
+  Object.freeze({
+    database: 'formdesk',
+    relativePath: 'backend/apps/formdesk/server/repository.ts',
+    statement: 'insert into signing_presets( id, kind, name, image_data, user_id, service_company_id, document_sides, default_layers, is_default, created_at, updated_at ) values(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    reason: 'Create one validated FormDesk signing preset through the authenticated runtime repository method',
+    maxReleaseOccurrences: 1,
+    requiredContext: Object.freeze({
+      functionName: 'createSigningPreset',
+      runArguments: Object.freeze([
+        'id',
+        'kind',
+        'name',
+        'imageData',
+        'userId',
+        'serviceCompanyId',
+        'JSON.stringify(documentSides)',
+        'defaultLayers',
+        'input.isDefault ? 1 : 0',
+        'timestamp',
+        'timestamp',
+      ]),
+    }),
+  }),
+  Object.freeze({
+    database: 'formdesk',
+    relativePath: 'backend/apps/formdesk/server/repository.ts',
+    statement: 'update signing_presets set kind = ?, name = ?, image_data = ?, user_id = ?, service_company_id = ?, document_sides = ?, default_layers = ?, is_default = ?, updated_at = ? where id = ?',
+    reason: 'Update one validated FormDesk signing preset through the authenticated runtime repository method',
+    maxReleaseOccurrences: 1,
+    requiredContext: Object.freeze({
+      functionName: 'updateSigningPreset',
+      runArguments: Object.freeze([
+        'kind',
+        'name',
+        'imageData',
+        'userId',
+        'serviceCompanyId',
+        'JSON.stringify(documentSides)',
+        'defaultLayers',
+        'input.isDefault ? 1 : 0',
+        'nowIso()',
+        'id',
+      ]),
+    }),
+  }),
+  Object.freeze({
+    database: 'formdesk',
+    relativePath: 'backend/apps/formdesk/server/repository.ts',
+    statement: "delete from signing_presets where kind = 'stamp' and service_company_id = ?",
+    reason: 'Delete only stamps owned by a FormDesk subject during an explicit runtime subject deletion',
+    maxReleaseOccurrences: 1,
+    requiredContext: Object.freeze({
+      functionName: 'deleteRecord',
+      runArguments: Object.freeze(['id']),
+      guardIdentifier: 'resource',
+      guardValue: 'serviceCompanies',
+    }),
+  }),
+  Object.freeze({
     database: 'seal',
     relativePath: 'backend/apps/seal/server/repository.ts',
     statement: 'insert into seal_asset_versions( id, asset_id, kind, name, folder_id, owner_auth_user_id, image_path, image_hash, image_size_bytes, width_px, height_px, default_rotation, enabled, created_at ) values(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)',
@@ -65,6 +242,13 @@ const SQLITE_DATA_MUTATION_ALLOWLIST = Object.freeze([
       ]),
     }),
   }),
+])
+
+const SQLITE_EXISTING_TABLE_UNIQUE_INDEX_ALLOWLIST = new Set([
+  [
+    'formdesk',
+    "create unique index if not exists signing_presets_service_company_stamp_unique on signing_presets(service_company_id) where kind = 'stamp' and service_company_id <> ''",
+  ].join('\n'),
 ])
 
 function normalizeSql(statement) {
@@ -1088,6 +1272,47 @@ function sqlCallStatement(node, method) {
   return statement === null ? null : normalizeSql(statement)
 }
 
+function matchesStrictStringGuard(expression, identifierName, expectedValue) {
+  const guard = unwrapExpression(expression)
+  if (
+    !ts.isBinaryExpression(guard) ||
+    guard.operatorToken.kind !== ts.SyntaxKind.EqualsEqualsEqualsToken
+  ) return false
+
+  const left = unwrapExpression(guard.left)
+  const right = unwrapExpression(guard.right)
+  return (
+    ts.isIdentifier(left) &&
+    left.text === identifierName &&
+    directStringValue(right) === expectedValue
+  ) || (
+    ts.isIdentifier(right) &&
+    right.text === identifierName &&
+    directStringValue(left) === expectedValue
+  )
+}
+
+function hasEnclosingStrictStringGuard(node, identifierName, expectedValue) {
+  let child = node
+  let ancestor = node.parent
+  while (ancestor) {
+    if (
+      ts.isIfStatement(ancestor) &&
+      ancestor.thenStatement === child &&
+      matchesStrictStringGuard(ancestor.expression, identifierName, expectedValue)
+    ) return true
+    if (
+      ts.isFunctionDeclaration(ancestor) ||
+      ts.isFunctionExpression(ancestor) ||
+      ts.isArrowFunction(ancestor) ||
+      ts.isMethodDeclaration(ancestor)
+    ) return false
+    child = ancestor
+    ancestor = ancestor.parent
+  }
+  return false
+}
+
 function allowlistedMutationCalls(analysis, statement, entry) {
   const matches = []
   analysis.visitStartup((node) => {
@@ -1117,12 +1342,28 @@ function allowlistedMutationCalls(analysis, statement, entry) {
 
     if (entry.requiredContext.functionName) {
       let ancestor = runCall.parent
-      while (ancestor && !ts.isFunctionDeclaration(ancestor)) ancestor = ancestor.parent
-      return Boolean(
+      while (
         ancestor &&
-        ts.isFunctionDeclaration(ancestor) &&
-        ancestor.name?.text === entry.requiredContext.functionName,
-      )
+        !ts.isFunctionDeclaration(ancestor) &&
+        !ts.isMethodDeclaration(ancestor)
+      ) ancestor = ancestor.parent
+      if (!(
+        ancestor &&
+        (ts.isFunctionDeclaration(ancestor) || ts.isMethodDeclaration(ancestor)) &&
+        ancestor.name?.text === entry.requiredContext.functionName
+      )) return false
+    }
+
+    if (entry.requiredContext.guardIdentifier) {
+      if (!hasEnclosingStrictStringGuard(
+        runCall,
+        entry.requiredContext.guardIdentifier,
+        entry.requiredContext.guardValue,
+      )) return false
+    }
+
+    if (entry.requiredContext.functionName || entry.requiredContext.guardIdentifier) {
+      return true
     }
 
     const expressionStatement = runCall.parent
@@ -1176,11 +1417,16 @@ function sqliteIndexTable(statement) {
   )
 }
 
-function allowedAdditiveSqlite(statement, newlyCreatedTables) {
+function allowedAdditiveSqlite(database, statement, newlyCreatedTables) {
   if (/^create\s+table\s+if\s+not\s+exists\s+/.test(statement)) return true
   if (/^create\s+unique\s+index\s+if\s+not\s+exists\s+/.test(statement)) {
     const table = sqliteIndexTable(statement)
-    return Boolean(table && newlyCreatedTables.has(table))
+    return Boolean(
+      table && (
+        newlyCreatedTables.has(table) ||
+        SQLITE_EXISTING_TABLE_UNIQUE_INDEX_ALLOWLIST.has([database, statement].join('\n'))
+      )
+    )
   }
   if (/^create\s+index\s+if\s+not\s+exists\s+/.test(statement)) return true
   if (/^alter\s+table\s+\S+\s+add\s+column\s+/.test(statement)) {
@@ -1243,7 +1489,7 @@ function verifySqliteSources(previousRoot, releaseRoot) {
     )
     for (const statement of release) {
       if (previous.has(statement)) continue
-      if (!allowedAdditiveSqlite(statement, newlyCreatedTables)) {
+      if (!allowedAdditiveSqlite(database, statement, newlyCreatedTables)) {
         throw new Error(`Forward-only ${database} schema contains unsafe non-additive DDL: ${statement}`)
       }
       added.push({ database, statement })

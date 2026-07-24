@@ -266,23 +266,23 @@ export function MasterDataPage({
           actions={<Button icon={<Plus size={15} />} variant="primary" onClick={() => openProduct()}>新增产品</Button>}
         >
           <DataTable rows={data.products as unknown as Record<string, unknown>[]} columns={[
-            { key: 'name', title: '产品名称', render: (row) => editingProductId === row.id ? (
+            { key: 'name', title: '产品名称', width: 'identity', render: (row) => editingProductId === row.id ? (
               <input className="table-input table-input--wide" required value={product.productName} onChange={(event) => setProduct({ ...product, productName: event.target.value })} />
             ) : String(row.product_name) },
-            { key: 'family', title: '系列', render: (row) => editingProductId === row.id ? (
+            { key: 'family', title: '系列', width: 'content', render: (row) => editingProductId === row.id ? (
               <input className="table-input" value={product.productFamily} onChange={(event) => setProduct({ ...product, productFamily: event.target.value })} />
             ) : String(row.product_family) },
-            { key: 'spec', title: '规格', render: (row) => editingProductId === row.id ? (
+            { key: 'spec', title: '规格', width: 'content', render: (row) => editingProductId === row.id ? (
               <input className="table-input" value={product.specification} onChange={(event) => setProduct({ ...product, specification: event.target.value })} />
             ) : String(row.specification) },
-            { key: 'weight', title: '单箱重量 kg', render: (row) => editingProductId === row.id ? (
+            { key: 'weight', title: '单箱重量 kg', width: 'quantity', render: (row) => editingProductId === row.id ? (
               <input className="table-input table-input--number" required type="number" min="0.001" max="999999999.999" step="0.001" value={product.boxWeightKg} onChange={(event) => setProduct({ ...product, boxWeightKg: event.target.value })} />
             ) : kg(row.box_weight_kg) },
-            { key: 'rate', title: '箱/吨', render: (row) => editingProductId === row.id ? (n(product.boxWeightKg) > 0 ? boxRate(1000 / n(product.boxWeightKg)) : '-') : (n(row.box_weight_kg) > 0 ? boxRate(1000 / n(row.box_weight_kg)) : '-') },
-            { key: 'shelf', title: '保质期', render: (row) => editingProductId === row.id ? (
+            { key: 'rate', title: '箱/吨', width: 'quantity', render: (row) => editingProductId === row.id ? (n(product.boxWeightKg) > 0 ? boxRate(1000 / n(product.boxWeightKg)) : '-') : (n(row.box_weight_kg) > 0 ? boxRate(1000 / n(row.box_weight_kg)) : '-') },
+            { key: 'shelf', title: '保质期', width: 'quantity', render: (row) => editingProductId === row.id ? (
               <input className="table-input table-input--number" type="number" min="1" max="2147483647" step="1" value={product.shelfLifeDays} onChange={(event) => setProduct({ ...product, shelfLifeDays: event.target.value })} />
             ) : row.shelf_life_days ? `${row.shelf_life_days} 天` : '-' },
-            { key: 'status', title: '供应情况', render: (row) => editingProductId === row.id ? (
+            { key: 'status', title: '供应情况', width: 'status', render: (row) => editingProductId === row.id ? (
               <ChoiceSelectControl
                 label="供应情况"
                 ariaLabel="编辑供应情况"
@@ -293,7 +293,7 @@ export function MasterDataPage({
                 triggerClassName="choice-select-trigger table-input"
               />
             ) : <SupplyBadge value={String(row.status)} /> },
-            { key: 'action', title: '操作', render: (row) => editingProductId === row.id ? (
+            { key: 'action', title: '操作', width: 'wide-actions', render: (row) => editingProductId === row.id ? (
               <TableActions>
                 <TextAction onClick={() => void saveProduct()}>保存</TextAction>
                 <TextAction onClick={() => setEditingProductId(null)}>取消</TextAction>
@@ -311,12 +311,12 @@ export function MasterDataPage({
           actions={<Button icon={<Plus size={15} />} onClick={() => openWarehouse()}>新增仓库</Button>}
         >
             <DataTable rows={data.warehouses as unknown as Record<string, unknown>[]} columns={[
-              { key: 'port', title: '港口', render: (row) => editingWarehouseId === row.id ? (
+              { key: 'port', title: '港口', width: 'identity', render: (row) => editingWarehouseId === row.id ? (
                 <input className="table-input table-input--wide" required value={warehouse.portName} onChange={(event) => setWarehouse({ ...warehouse, portName: event.target.value })} />
               ) : String(row.port_name || '-') },
-              { key: 'name', title: '仓库名称', render: (row) => editingWarehouseId === row.id ? warehouseNameFromPort(warehouse.portName) : formatWarehouseName(row as unknown as WarehouseRow) },
-              { key: 'type', title: '类型', render: (row) => formatWarehouseType(String(row.warehouse_type ?? '')) },
-              { key: 'status', title: '状态', render: (row) => editingWarehouseId === row.id ? (
+              { key: 'name', title: '仓库名称', width: 'identity', render: (row) => editingWarehouseId === row.id ? warehouseNameFromPort(warehouse.portName) : formatWarehouseName(row as unknown as WarehouseRow) },
+              { key: 'type', title: '类型', width: 'content', render: (row) => formatWarehouseType(String(row.warehouse_type ?? '')) },
+              { key: 'status', title: '状态', width: 'status', render: (row) => editingWarehouseId === row.id ? (
                 <ChoiceSelectControl
                   label="状态"
                   ariaLabel="编辑仓库状态"
@@ -327,7 +327,7 @@ export function MasterDataPage({
                   triggerClassName="choice-select-trigger table-input"
                 />
               ) : <Badge value={String(row.status)} /> },
-              { key: 'action', title: '操作', render: (row) => editingWarehouseId === row.id ? (
+              { key: 'action', title: '操作', width: 'wide-actions', render: (row) => editingWarehouseId === row.id ? (
                 <TableActions>
                   <TextAction onClick={() => void saveWarehouse()}>保存</TextAction>
                   <TextAction onClick={() => setEditingWarehouseId(null)}>取消</TextAction>

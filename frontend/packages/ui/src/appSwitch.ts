@@ -1,6 +1,9 @@
-import { TRADA_DEPLOY_BASE_PATHS } from '@trada/shared/runtimeTopology'
+import {
+  RUNTIME_ENABLED_APPS,
+  type RuntimeEnabledAppKey,
+} from '@trada/shared/appManifest'
 
-export type TradaAppKey = 'formdesk' | 'stoka' | 'seal' | 'fapiaorule' | 'expenses' | 'passauth'
+export type TradaAppKey = RuntimeEnabledAppKey
 
 export type TradaAppSwitchOption = {
   key: TradaAppKey
@@ -9,14 +12,51 @@ export type TradaAppSwitchOption = {
   description: string
 }
 
-export const TRADA_APP_SWITCH_OPTIONS: readonly TradaAppSwitchOption[] = [
-  { key: 'formdesk', href: TRADA_DEPLOY_BASE_PATHS.formdesk, label: 'FormDesk', description: '制单' },
-  { key: 'stoka', href: TRADA_DEPLOY_BASE_PATHS.stoka, label: 'Stoka', description: '计划' },
-  { key: 'seal', href: TRADA_DEPLOY_BASE_PATHS.seal, label: 'Seal', description: '用印' },
-  { key: 'fapiaorule', href: TRADA_DEPLOY_BASE_PATHS.fapiaorule, label: 'Fapiao', description: '发票' },
-  { key: 'expenses', href: TRADA_DEPLOY_BASE_PATHS.expenses, label: 'Expenses', description: '报销' },
-  { key: 'passauth', href: TRADA_DEPLOY_BASE_PATHS.passauth, label: 'PassAuth', description: '账号' },
-]
+type AppSwitchPresentation = {
+  description: string
+  order: number
+}
+
+const APP_SWITCH_PRESENTATION = {
+  formdesk: { description: '制单', order: 10 },
+  stoka: { description: '计划', order: 20 },
+  seal: { description: '用印', order: 30 },
+  fapiaorule: { description: '发票', order: 40 },
+  expenses: { description: '报销', order: 50 },
+  passauth: { description: '账号', order: 60 },
+} satisfies Record<RuntimeEnabledAppKey, AppSwitchPresentation>
+
+type AppSwitchManifestEntry = {
+  key: string
+  label: string
+  publicBasePath: string
+  runtimeEnabled: boolean
+}
+
+export function buildTradaAppSwitchOptions(
+  apps: readonly AppSwitchManifestEntry[] = RUNTIME_ENABLED_APPS,
+): readonly TradaAppSwitchOption[] {
+  return apps
+    .filter((app) => app.runtimeEnabled)
+    .map((app) => {
+      const key = app.key as RuntimeEnabledAppKey
+      const presentation = APP_SWITCH_PRESENTATION[key]
+      if (!presentation) {
+        throw new Error(`Runtime-enabled App ${app.key} is missing App switch presentation metadata`)
+      }
+      return {
+        key,
+        href: app.publicBasePath,
+        label: app.label,
+        description: presentation.description,
+        order: presentation.order,
+      }
+    })
+    .sort((left, right) => left.order - right.order)
+    .map(({ order: _order, ...option }) => option)
+}
+
+export const TRADA_APP_SWITCH_OPTIONS = buildTradaAppSwitchOptions()
 
 export function appSwitchOptionsFor(currentApp: TradaAppKey) {
   return TRADA_APP_SWITCH_OPTIONS.map((option) => ({

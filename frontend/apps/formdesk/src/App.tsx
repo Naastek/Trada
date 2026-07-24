@@ -22,16 +22,11 @@ import {
 import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
 import { ContentRefreshTransition } from '@trada/ui/motion'
-import {
-  DEFAULT_THEME_MODE,
-  isTradaThemeMode,
-  type ThemeMode,
-} from '@trada/ui/theme'
 import { Button, IconButton } from '@trada/ui/controls'
 import { Modal, ModalActions, Page, useConfirmDialog } from '@trada/ui/surfaces'
 import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
-import { Field as TextField, NativeSelectField as SelectField } from '@trada/ui/form'
-import { AppShell, PermissionDebugFloatingNotice as PermissionDebugNotice, ThemeChoiceGroup } from '@trada/ui/shell'
+import { CheckboxField, Field as TextField, FileInput, NativeSelectField as SelectField } from '@trada/ui/form'
+import { AppShell, MobileMenuLogoutAction, PermissionDebugFloatingNotice as PermissionDebugNotice } from '@trada/ui/shell'
 import {
   AccessDeniedScreen as SharedAccessDeniedScreen,
   PassAuthRedirectScreen as SharedPassAuthRedirectScreen,
@@ -46,6 +41,7 @@ import {
   createBlankDraftValues,
   createEmptyLineItem,
   DEFAULT_ARRIVAL_OFFSET_DAYS,
+  draftRequiresContract,
   getDraftAttentionMissingFields,
   getDraftExportMissingFields,
   findReceiverWarehouseMatch,
@@ -73,6 +69,7 @@ import { optimizeSigningImageDataUrl, readOptimizedSigningImage } from './signin
 import {
   clearCachedBootstrap,
   clearLegacyBridgeBootstrapHandoff,
+  downloadDocumentPdf,
   downloadDocumentPdfs,
   fetchBootstrapWithCache,
   requestErrorMessage,
@@ -88,6 +85,8 @@ import type {
   CustomerAssignmentsPayload,
   CreateRecordInputMap,
   MasterDataSet,
+  MasterDataVisibilityPayload,
+  MasterDataVisibilityResource,
   CustomerRecord,
   DraftFormValues,
   DraftLineItem,
@@ -144,6 +143,7 @@ type DataTableColumnKind =
   | 'alias'
   | 'spec'
   | 'unit'
+  | 'requirement'
   | 'contract-number'
   | 'contract-type'
   | 'date'
@@ -220,8 +220,6 @@ function buildMultiRawInput(rawInputs: string[]): string {
 const BLANK_PREVIEW_VALUE = '\u200b'
 const APP_NAME = 'FormDesk'
 const APP_SWITCH_OPTIONS = appSwitchOptionsFor('formdesk')
-const THEME_STORAGE_KEY = 'formdesk-theme'
-const LEGACY_THEME_STORAGE_KEY = 'trada-theme'
 const PREVIEW_FIELDS: PreviewEditableField[] = [
   'serviceCompanyId',
   'customerId',
@@ -414,13 +412,8 @@ function isAdminUser(user: UserRecord): boolean {
   return user.role === 'admin'
 }
 
-function isGuestUser(user: UserRecord): boolean {
-  return user.role === 'guest'
-}
-
 function userRoleLabel(user: UserRecord): string {
   if (user.role === 'admin') return '管理员'
-  if (user.role === 'guest') return '游客'
   return '普通用户'
 }
 
@@ -524,7 +517,20 @@ function createEmptySigningPresetForm(
     userId: kind === 'signature' ? currentUser?.id ?? '' : '',
     serviceCompanyId: '',
     isDefault: false,
+    documentSides: ['pickup', 'delivery'],
     defaultLayers: getSigningPresetDefaultLayers({ kind }),
+  }
+}
+
+function createEmptyServiceCompanyForm(): CreateRecordInputMap['serviceCompanies'] {
+  return {
+    name: '',
+    shortName: '',
+    stamp: {
+      name: '',
+      imageData: '',
+      documentSides: ['pickup', 'delivery'],
+    },
   }
 }
 
@@ -536,6 +542,7 @@ function signingPresetToForm(preset: SigningPresetRecord): SigningPresetInput {
     userId: preset.userId ?? '',
     serviceCompanyId: preset.serviceCompanyId ?? '',
     isDefault: preset.isDefault,
+    documentSides: preset.documentSides ?? ['pickup', 'delivery'],
     defaultLayers: getSigningPresetDefaultLayers(preset),
   }
 }
@@ -578,6 +585,7 @@ function createBlankPreviewLineItem(): ResolvedDocumentLineItem {
     shipmentQuantity: BLANK_PREVIEW_VALUE,
     sealNumber: BLANK_PREVIEW_VALUE,
     pickupNotes: BLANK_PREVIEW_VALUE,
+    deliveryNotes: BLANK_PREVIEW_VALUE,
   }
 }
 
@@ -597,8 +605,8 @@ function createSigningPresetPreviewLayers(form: SigningPresetInput): SignatureLa
   })
 
   return {
-    pickup: [createLayer('pickup')],
-    delivery: [createLayer('delivery')],
+    pickup: form.kind === 'stamp' && !(form.documentSides ?? ['pickup', 'delivery']).includes('pickup') ? [] : [createLayer('pickup')],
+    delivery: form.kind === 'stamp' && !(form.documentSides ?? ['pickup', 'delivery']).includes('delivery') ? [] : [createLayer('delivery')],
   }
 }
 
@@ -655,6 +663,7 @@ function createBlankSigningPreviewDraft(signatureLayers: SignatureLayerState): R
       pickupWarehouseName: BLANK_PREVIEW_VALUE,
       pickupNotes: BLANK_PREVIEW_VALUE,
       contractNumber: BLANK_PREVIEW_VALUE,
+      contractRequired: true,
       fillDate: BLANK_PREVIEW_VALUE,
       operatorName: BLANK_PREVIEW_VALUE,
       operatorPhone: BLANK_PREVIEW_VALUE,
@@ -667,73 +676,7 @@ function createBlankSigningPreviewDraft(signatureLayers: SignatureLayerState): R
 }
 
 function createDraftWithBootstrap(bootstrap: BootstrapPayload): DraftFormValues {
-  if (isGuestUser(bootstrap.currentUser)) {
-    return createGuestDemoDraft(bootstrap)
-  }
-
   return createBlankDraftValues(bootstrap)
-}
-
-function createGuestDemoDraft(bootstrap: BootstrapPayload): DraftFormValues {
-  const values = createBlankDraftValues(bootstrap)
-  const product = bootstrap.masterData.products[0]
-  const warehouse = bootstrap.masterData.warehouses[0]
-  const customer = bootstrap.masterData.customers[0]
-  const serviceCompany = bootstrap.masterData.serviceCompanies[0]
-  const upstreamContract = filterContracts(bootstrap.masterData.contracts, 'upstream')[0]
-  const downstreamContract = filterContracts(bootstrap.masterData.contracts, 'downstream')[0]
-  const pickupWarehouseName = '示例发货仓'
-  const productId = product?.id ?? ''
-  const lineItem: DraftLineItem = {
-    ...createEmptyLineItem(),
-    productId,
-    vehicleNumber: '沪A12345',
-    vehicleType: '冷藏车',
-    driverName: '示例司机',
-    driverPhone: '13800000001',
-    driverIdCard: '310101199001011234',
-    pickupTonnage: '30吨',
-    deliveryTonnage: '30吨',
-    pickupQuantity: '1875',
-    deliveryQuantity: '1875',
-    shipmentQuantity: '1875',
-    sealNumber: '1个',
-  }
-
-  return syncDraftFromLineItems(
-    {
-      ...values,
-      serviceCompanyId: serviceCompany?.id ?? values.serviceCompanyId,
-      pickupServiceCompanyId: serviceCompany?.id ?? values.pickupServiceCompanyId,
-      deliveryServiceCompanyId: serviceCompany?.id ?? values.deliveryServiceCompanyId,
-      customerId: customer?.id ?? values.customerId,
-      productId,
-      upstreamCompanyName: bootstrap.masterData.upstreamCompanies[0]?.name ?? '',
-      pickupWarehouseName,
-      originName: pickupWarehouseName,
-      destinationName: warehouse?.destinationName ?? '',
-      receiverWarehouseName: warehouse?.warehouseName ?? warehouse?.destinationName ?? '',
-      receiverName: warehouse?.receiverName ?? '',
-      receiverPhone: warehouse?.receiverPhone ?? '',
-      receiverAddress: warehouse?.receiverAddress ?? '',
-      vehicleNumber: lineItem.vehicleNumber,
-      vehicleType: lineItem.vehicleType,
-      driverName: lineItem.driverName,
-      driverPhone: lineItem.driverPhone,
-      driverIdCard: lineItem.driverIdCard,
-      pickupTonnage: lineItem.pickupTonnage,
-      deliveryTonnage: lineItem.deliveryTonnage,
-      pickupQuantity: lineItem.pickupQuantity,
-      deliveryQuantity: lineItem.deliveryQuantity,
-      shipmentQuantity: lineItem.shipmentQuantity,
-      sealNumber: '1个',
-      upstreamContractNumber: upstreamContract?.contractNumber ?? '',
-      downstreamContractNumber: downstreamContract?.contractNumber ?? '',
-      customerReceivingTime: '示例时段',
-      lineItems: [lineItem],
-    },
-    bootstrap,
-  )
 }
 
 function serializeDraftState(draft: DraftFormValues | null): string {
@@ -745,7 +688,6 @@ type InitialAppState = {
   cleanDraftSnapshot: string
   draft: DraftFormValues | null
   loading: boolean
-  themeMode: ThemeMode
 }
 
 function createInitialAppState(): InitialAppState {
@@ -756,55 +698,11 @@ function createInitialAppState(): InitialAppState {
     cleanDraftSnapshot: '',
     draft: null,
     loading: true,
-    themeMode: getInitialThemeMode(),
   }
 }
 
 function hasManualSignatureLayers(layers: SignatureLayerState): boolean {
   return layers.pickup.length > 0 || layers.delivery.length > 0
-}
-
-function isThemeMode(value: string | null): value is ThemeMode {
-  return isTradaThemeMode(value)
-}
-
-function getThemeStorageKey(user: UserRecord): string {
-  return `${THEME_STORAGE_KEY}:${user.id}`
-}
-
-function getLegacyThemeStorageKey(user: UserRecord): string {
-  return `${LEGACY_THEME_STORAGE_KEY}:${user.id}`
-}
-
-function readStoredThemeMode(primaryKey: string, legacyKey?: string): ThemeMode {
-  if (typeof window === 'undefined' || typeof window.localStorage?.getItem !== 'function') {
-    return DEFAULT_THEME_MODE
-  }
-
-  const stored = window.localStorage.getItem(primaryKey)
-
-  if (isThemeMode(stored)) {
-    return stored
-  }
-
-  const legacyStored = legacyKey ? window.localStorage.getItem(legacyKey) : null
-
-  if (isThemeMode(legacyStored)) {
-    if (typeof window.localStorage.setItem === 'function') {
-      window.localStorage.setItem(primaryKey, legacyStored)
-    }
-    return legacyStored
-  }
-
-  return DEFAULT_THEME_MODE
-}
-
-function getInitialThemeMode(): ThemeMode {
-  return readStoredThemeMode(THEME_STORAGE_KEY, LEGACY_THEME_STORAGE_KEY)
-}
-
-function getStoredThemeModeForUser(user: UserRecord): ThemeMode {
-  return readStoredThemeMode(getThemeStorageKey(user), getLegacyThemeStorageKey(user))
 }
 
 function buildSavedDataExport(bootstrap: BootstrapPayload) {
@@ -858,6 +756,7 @@ const settingsTableColumns: Record<MasterDataSettingsPanel, DataTableColumn[]> =
   serviceCompanies: [
     { label: '公司名称', kind: 'name' },
     { label: '简称', kind: 'short-name' },
+    { label: '可见用户', kind: 'assignees' },
     { label: '操作', kind: 'actions', nowrap: true },
   ],
   upstreamCompanies: [
@@ -870,6 +769,8 @@ const settingsTableColumns: Record<MasterDataSettingsPanel, DataTableColumn[]> =
     { label: '内部别称', kind: 'alias' },
     { label: '规格', kind: 'spec' },
     { label: '单位', kind: 'unit', nowrap: true },
+    { label: '是否有合同', kind: 'requirement', nowrap: true },
+    { label: '可见用户', kind: 'assignees' },
     { label: '操作', kind: 'actions', nowrap: true },
   ],
   contracts: [
@@ -938,25 +839,28 @@ function canAccessFormDeskView(user: UserRecord, view: ViewKey): boolean {
 
 function canWriteMasterDataPanel(user: UserRecord, resource: MasterDataSettingsPanel): boolean {
   if (!formDeskEffectivePermissionKeys(user)) {
-    return !isGuestUser(user)
+    return true
   }
 
   return canAccessFormDeskView(user, resource) &&
     canAccessFormDeskPermission(user, masterDataWritePermissionKeys[resource])
 }
 
-function canManageCustomerAssignmentsForUser(user: UserRecord): boolean {
+function canManageVisibilityAssignmentsForUser(
+  user: UserRecord,
+  resource: 'customers' | MasterDataVisibilityResource,
+): boolean {
   if (!formDeskEffectivePermissionKeys(user)) {
     return isAdminUser(user)
   }
 
-  return canAccessFormDeskView(user, 'customers') &&
+  return canAccessFormDeskView(user, resource) &&
     canAccessFormDeskPermission(user, 'formdesk.customerAssignments.manage')
 }
 
 function canWriteSigningPresetsForUser(user: UserRecord): boolean {
   if (!formDeskEffectivePermissionKeys(user)) {
-    return !isGuestUser(user)
+    return true
   }
 
   return canAccessFormDeskView(user, 'signingPresets') &&
@@ -965,7 +869,7 @@ function canWriteSigningPresetsForUser(user: UserRecord): boolean {
 
 function canExportSavedDataForUser(user: UserRecord): boolean {
   if (!formDeskEffectivePermissionKeys(user)) {
-    return !isGuestUser(user)
+    return true
   }
 
   return canAccessFormDeskView(user, 'settings') &&
@@ -1093,15 +997,7 @@ function FormDeskMobileMenu({
           <strong>{option.description}</strong>
         </a>
       ))}
-      <button
-        className="mobile-menu__item mobile-menu__item--logout"
-        disabled={logoutDisabled}
-        onClick={onLogout}
-        type="button"
-      >
-        <LogOut aria-hidden="true" size={16} />
-        <span>退出登录</span>
-      </button>
+      <MobileMenuLogoutAction disabled={logoutDisabled} onLogout={onLogout} />
     </>
   )
 }
@@ -1213,10 +1109,11 @@ function DraftWorkbench({
   const [selectedStampPresetId, setSelectedStampPresetId] = useState('')
   const [selectedSignatureLayer, setSelectedSignatureLayer] = useState<{ side: DocumentSide; id: string } | null>(null)
   const [arrivalOffsetInput, setArrivalOffsetInput] = useState(String(DEFAULT_ARRIVAL_OFFSET_DAYS))
-  const isReadOnly = isGuestUser(bootstrap.currentUser)
+  const isReadOnly = false
   const arrivalOffsetDays = readArrivalOffsetDays(draft.pickupDate, draft.arrivalDate)
-  const missingFields = getDraftExportMissingFields(draft)
-  const attentionMissingFields = getDraftAttentionMissingFields(draft)
+  const contractRequired = draftRequiresContract(draft, bootstrap.masterData.products)
+  const missingFields = getDraftExportMissingFields(draft, bootstrap.masterData.products)
+  const attentionMissingFields = getDraftAttentionMissingFields(draft, bootstrap.masterData.products)
   const canExport = !isReadOnly &&
     canAccessFormDeskPermission(bootstrap.currentUser, 'formdesk.document.exportPdf') &&
     missingFields.length === 0
@@ -1329,9 +1226,18 @@ function DraftWorkbench({
       ),
     [bootstrap.currentUser, bootstrap.signingPresets],
   )
+  const signingTargetServiceCompanyId =
+    signingTargetSide === 'pickup'
+      ? draft.pickupServiceCompanyId || draft.serviceCompanyId
+      : draft.deliveryServiceCompanyId || draft.serviceCompanyId
   const stampPresets = useMemo(
-    () => bootstrap.signingPresets.filter((preset) => preset.kind === 'stamp'),
-    [bootstrap.signingPresets],
+    () =>
+      bootstrap.signingPresets.filter(
+        (preset) =>
+          preset.kind === 'stamp' &&
+          preset.serviceCompanyId === signingTargetServiceCompanyId,
+      ),
+    [bootstrap.signingPresets, signingTargetServiceCompanyId],
   )
   const selectedLayer = selectedSignatureLayer
     ? signatureLayers[selectedSignatureLayer.side].find((layer) => layer.id === selectedSignatureLayer.id) ?? null
@@ -1459,7 +1365,7 @@ function DraftWorkbench({
       deliveryTonnage: 'deliveryTonnage',
       sealNumber: 'sealNumber',
       pickupNotes: 'pickupNotes',
-      deliveryNotes: 'pickupNotes',
+      deliveryNotes: 'deliveryNotes',
     }
     const lineField = lineFieldMap[key]
 
@@ -1693,6 +1599,13 @@ function DraftWorkbench({
         shipmentQuantity: 'shipmentQuantity',
         sealNumber: 'sealNumber',
         pickupNotes: 'pickupNotes',
+        deliveryNotes: 'deliveryNotes',
+        destinationName: 'destinationName',
+        receiverWarehouseName: 'receiverWarehouseName',
+        receiverName: 'receiverName',
+        receiverPhone: 'receiverPhone',
+        receiverAddress: 'receiverAddress',
+        customerReceivingTime: 'customerReceivingTime',
       }
       const lineField = lineFields[field]
 
@@ -1760,6 +1673,8 @@ function DraftWorkbench({
       serviceCompanyId: draft.serviceCompanyId,
       pickupServiceCompanyId: draft.pickupServiceCompanyId,
       deliveryServiceCompanyId: draft.deliveryServiceCompanyId,
+      pickupStampEnabled: draft.pickupStampEnabled,
+      deliveryStampEnabled: draft.deliveryStampEnabled,
       customerId: draft.customerId,
       productId: draft.productId,
       upstreamCompanyName: draft.upstreamCompanyName,
@@ -1857,7 +1772,12 @@ function DraftWorkbench({
     )
 
     if (!preset) {
-      onToast(`请先在资料设置里添加${signingKindLabel(kind)}素材。`, 'error')
+      onToast(
+        kind === 'stamp'
+          ? '当前主体未绑定图章，请先在资料设置中完成绑定。'
+          : `请先在资料设置里添加${signingKindLabel(kind)}素材。`,
+        'error',
+      )
       return
     }
 
@@ -1973,15 +1893,20 @@ function DraftWorkbench({
       const deliveryCount = recognitionMode === 'multi'
         ? Math.max(resolved.deliveryDocuments.length, 1)
         : 1
-      await downloadDocumentPdfs([
-        { draft, side: 'pickup', signatureLayers },
-        ...Array.from({ length: deliveryCount }, (_, deliveryIndex) => ({
-          deliveryIndex: recognitionMode === 'multi' ? deliveryIndex : undefined,
-          draft,
-          side: 'delivery' as const,
-          signatureLayers,
-        })),
-      ])
+      if (recognitionMode === 'multi') {
+        await downloadDocumentPdfs([
+          { draft, side: 'pickup', signatureLayers },
+          ...Array.from({ length: deliveryCount }, (_, deliveryIndex) => ({
+            deliveryIndex,
+            draft,
+            side: 'delivery' as const,
+            signatureLayers,
+          })),
+        ])
+      } else {
+        await downloadDocumentPdf({ draft, side: 'pickup', signatureLayers })
+        await downloadDocumentPdf({ draft, side: 'delivery', signatureLayers })
+      }
       setRawInput('')
       setMultiRawInputs(createEmptyMultiRawInputs())
       setUnrecognizedItems([])
@@ -2112,6 +2037,7 @@ function DraftWorkbench({
                         ) : null}
                         <input placeholder="送货吨数" readOnly={isReadOnly} value={item.deliveryTonnage} onBlur={() => commitLineItem(index, 'deliveryTonnage')} onChange={(event) => updateLineItem(index, 'deliveryTonnage', event.target.value)} />
                         <input placeholder="送货件数" readOnly={isReadOnly} value={item.deliveryQuantity} onBlur={() => commitLineItem(index, 'deliveryQuantity')} onChange={(event) => updateLineItem(index, 'deliveryQuantity', event.target.value)} />
+                        <input placeholder="送货备注" readOnly={isReadOnly} value={item.deliveryNotes ?? ''} onChange={(event) => updateLineItem(index, 'deliveryNotes', event.target.value)} />
                       </fieldset>
                     </div>
                   </div>
@@ -2261,7 +2187,7 @@ function DraftWorkbench({
                 <SelectField disabled={isReadOnly} label="上游公司" value={upstreamCompanySelectValue} onChange={applyUpstreamCompany} highlight={hasMissingField('上游公司')}>
                   {renderUpstreamCompanyOptions()}
                 </SelectField>
-                <SelectField disabled={isReadOnly} label="合同编号" value={draft.upstreamContractNumber} onChange={(value) => updateDraft('upstreamContractNumber', value)} highlight={hasMissingField('合同编号')}>
+                <SelectField disabled={isReadOnly} label={contractRequired ? '合同编号' : '合同编号（选填）'} value={draft.upstreamContractNumber} onChange={(value) => updateDraft('upstreamContractNumber', value)} highlight={hasMissingField('合同编号')}>
                   {renderContractOptions(upstreamContracts, draft.upstreamContractNumber)}
                 </SelectField>
                 <TextField label="提货仓" value={draft.pickupWarehouseName} onChange={(value) => updateDraft('pickupWarehouseName', value)} highlight={hasMissingField('提货仓')} readOnly={isReadOnly} />
@@ -2323,6 +2249,22 @@ function DraftWorkbench({
             <h2>签章</h2>
             <span className="muted">导出时随当前草稿临时生成</span>
           </div>
+          <fieldset className="draft-stamp-options">
+            <legend>本次用章</legend>
+            <CheckboxField
+              checked={draft.pickupStampEnabled !== false}
+              disabled={isReadOnly}
+              label="提货单使用主体用章"
+              onCheckedChange={(pickupStampEnabled) => onDraftChange({ ...draft, pickupStampEnabled })}
+            />
+            <CheckboxField
+              checked={draft.deliveryStampEnabled !== false}
+              disabled={isReadOnly}
+              label="送货单使用主体用章"
+              onCheckedChange={(deliveryStampEnabled) => onDraftChange({ ...draft, deliveryStampEnabled })}
+            />
+            <small className="muted">默认均使用；取消只影响当前这次制单。</small>
+          </fieldset>
           {!isReadOnly ? (
             <div className="signing-composer">
               <SelectField
@@ -2352,7 +2294,7 @@ function DraftWorkbench({
               </div>
               <div className="signing-add-group">
                 <SelectField label="图章素材" value={selectedStampPresetId} onChange={setSelectedStampPresetId}>
-                  <option value="">{stampPresets.length ? '请选择' : '暂无图章'}</option>
+                  <option value="">{stampPresets.length ? '请选择' : '当前主体未绑定图章'}</option>
                   {stampPresets.map((preset) => (
                     <option key={preset.id} value={preset.id}>
                       {preset.isDefault ? `${preset.name}（默认）` : preset.name}
@@ -2513,7 +2455,8 @@ function SettingsWorkspace({
 }) {
   const [editingRecord, setEditingRecord] = useState<{ resource: SettingsPanel; id: string } | null>(null)
   const [warehouseCustomerFilter, setWarehouseCustomerFilter] = useState(() => defaultWarehouseCustomerFilter(bootstrap))
-  const [signingFileName, setSigningFileName] = useState('')
+  const [signingFile, setSigningFile] = useState<File | null>(null)
+  const [serviceStampFile, setServiceStampFile] = useState<File | null>(null)
   const [signingPreviewSelection, setSigningPreviewSelection] =
     useState<{ side: DocumentSide; id: string } | null>({ side: 'pickup', id: 'signing-default-preview-pickup' })
   const [customerForm, setCustomerForm] = useState<CreateRecordInputMap['customers']>({
@@ -2523,12 +2466,15 @@ function SettingsWorkspace({
     deliveryServiceCompanyId: '',
   })
   const [upstreamCompanyForm, setUpstreamCompanyForm] = useState({ name: '', shortName: '' })
-  const [serviceForm, setServiceForm] = useState({ name: '', shortName: '' })
+  const [serviceForm, setServiceForm] = useState<CreateRecordInputMap['serviceCompanies']>(
+    createEmptyServiceCompanyForm,
+  )
   const [productForm, setProductForm] = useState({
     officialName: '',
     aliasName: '',
     specification: '',
     unit: '',
+    requiresContract: true,
   })
   const [contractForm, setContractForm] = useState<CreateRecordInputMap['contracts']>({
     customerId: bootstrap.masterData.customers[0]?.id ?? '',
@@ -2551,11 +2497,16 @@ function SettingsWorkspace({
   const [signingUsers, setSigningUsers] = useState<UserRecord[]>(() => [bootstrap.currentUser])
   const [customerAssignments, setCustomerAssignments] = useState<CustomerAssignmentsPayload | null>(null)
   const [savingCustomerAssignmentId, setSavingCustomerAssignmentId] = useState<string | null>(null)
+  const [masterDataVisibility, setMasterDataVisibility] = useState<MasterDataVisibilityPayload | null>(null)
+  const [savingMasterDataVisibilityId, setSavingMasterDataVisibilityId] = useState<string | null>(null)
   const { confirm, confirmDialog } = useConfirmDialog()
   const canWriteActivePanel =
     activePanel !== 'signingPresets' && canWriteMasterDataPanel(bootstrap.currentUser, activePanel)
   const canWriteSigningPresets = canWriteSigningPresetsForUser(bootstrap.currentUser)
-  const canManageCustomerAssignments = canManageCustomerAssignmentsForUser(bootstrap.currentUser)
+  const canManageCustomerAssignments = canManageVisibilityAssignmentsForUser(bootstrap.currentUser, 'customers')
+  const canManageActiveVisibility =
+    (activePanel === 'serviceCompanies' || activePanel === 'products') &&
+    canManageVisibilityAssignmentsForUser(bootstrap.currentUser, activePanel)
   const isEditingCurrentPanel = editingRecord?.resource === activePanel
   const visibleSigningPresets = useMemo(
     () => bootstrap.signingPresets.filter((preset) => isSigningPresetVisibleForUser(preset, bootstrap.currentUser)),
@@ -2582,8 +2533,8 @@ function SettingsWorkspace({
   const resetForms = useCallback(() => {
     setCustomerForm({ name: '', shortName: '', pickupServiceCompanyId: '', deliveryServiceCompanyId: '' })
     setUpstreamCompanyForm({ name: '', shortName: '' })
-    setServiceForm({ name: '', shortName: '' })
-    setProductForm({ officialName: '', aliasName: '', specification: '', unit: '' })
+    setServiceForm(createEmptyServiceCompanyForm())
+    setProductForm({ officialName: '', aliasName: '', specification: '', unit: '', requiresContract: true })
     setContractForm({
       customerId: bootstrap.masterData.customers[0]?.id ?? '',
       contractNumber: '',
@@ -2600,7 +2551,8 @@ function SettingsWorkspace({
       receiverAddress: '',
     })
     setSigningPresetForm(createEmptySigningPresetForm('signature', bootstrap.currentUser))
-    setSigningFileName('')
+    setSigningFile(null)
+    setServiceStampFile(null)
     setSigningPreviewSelection({ side: 'pickup', id: 'signing-default-preview-pickup' })
     setEditingRecord(null)
   }, [bootstrap.currentUser, bootstrap.masterData.customers])
@@ -2644,6 +2596,26 @@ function SettingsWorkspace({
     }
   }, [activePanel, canManageCustomerAssignments, onToast])
 
+  useEffect(() => {
+    if ((activePanel !== 'serviceCompanies' && activePanel !== 'products') || !canManageActiveVisibility) {
+      return
+    }
+
+    let active = true
+    setMasterDataVisibility(null)
+    requestJson<MasterDataVisibilityPayload>(`/api/master-data-visibility/${activePanel}`)
+      .then((payload) => {
+        if (active) setMasterDataVisibility(payload)
+      })
+      .catch((error) => {
+        if (active) onToast(requestErrorMessage(error, '可见用户加载失败。'), 'error')
+      })
+
+    return () => {
+      active = false
+    }
+  }, [activePanel, canManageActiveVisibility, onToast])
+
   function getFormPayload(resource: MasterDataSettingsPanel): CreateRecordInputMap[MasterDataSettingsPanel] {
     if (resource === 'customers') {
       return customerForm
@@ -2652,7 +2624,12 @@ function SettingsWorkspace({
       return upstreamCompanyForm
     }
     if (resource === 'serviceCompanies') {
-      return serviceForm
+      return {
+        ...serviceForm,
+        stamp: serviceForm.stamp
+          ? { ...serviceForm.stamp, documentSides: ['pickup', 'delivery'] }
+          : undefined,
+      }
     }
     if (resource === 'products') {
       return productForm
@@ -2687,7 +2664,19 @@ function SettingsWorkspace({
       setUpstreamCompanyForm({ name: body.name, shortName: body.shortName })
     } else if (resource === 'serviceCompanies') {
       const body = record as BootstrapPayload['masterData']['serviceCompanies'][number]
-      setServiceForm({ name: body.name, shortName: body.shortName })
+      const stamp = bootstrap.signingPresets.find(
+        (preset) => preset.kind === 'stamp' && preset.serviceCompanyId === body.id,
+      )
+      setServiceForm({
+        name: body.name,
+        shortName: body.shortName,
+        stamp: {
+          name: stamp?.name ?? '',
+          imageData: stamp?.imageData ?? '',
+          documentSides: stamp?.documentSides ?? ['pickup', 'delivery'],
+        },
+      })
+      setServiceStampFile(null)
     } else if (resource === 'products') {
       const body = record as BootstrapPayload['masterData']['products'][number]
       setProductForm({
@@ -2695,6 +2684,7 @@ function SettingsWorkspace({
         aliasName: body.aliasName,
         specification: body.specification,
         unit: body.unit,
+        requiresContract: body.requiresContract,
       })
     } else if (resource === 'contracts') {
       const body = record as BootstrapPayload['masterData']['contracts'][number]
@@ -2738,13 +2728,17 @@ function SettingsWorkspace({
           ? sortContractsByAddedDateDesc(nextRecords as ContractRecord[])
           : nextRecords
 
-      onBootstrapChange({
-        ...bootstrap,
-        masterData: {
-          ...bootstrap.masterData,
-          [resource]: orderedRecords,
-        },
-      })
+      if (resource === 'serviceCompanies') {
+        onBootstrapChange(await requestJson<BootstrapPayload>('/api/bootstrap'))
+      } else {
+        onBootstrapChange({
+          ...bootstrap,
+          masterData: {
+            ...bootstrap.masterData,
+            [resource]: orderedRecords,
+          },
+        })
+      }
       resetForms()
       onToast(editing ? '资料已更新。' : '资料已保存。', 'success')
     } catch (error) {
@@ -2817,10 +2811,34 @@ function SettingsWorkspace({
     }
 
     if (resource === 'serviceCompanies') {
+      const stamp = serviceForm.stamp ?? createEmptyServiceCompanyForm().stamp!
       return (
-        <div className="form-grid settings-inline-grid">
+        <div className="form-grid settings-inline-grid settings-inline-grid--service-company">
           <TextField label="公司名称" value={serviceForm.name} onChange={(value) => setServiceForm((current) => ({ ...current, name: value }))} />
           <TextField label="简称" value={serviceForm.shortName} onChange={(value) => setServiceForm((current) => ({ ...current, shortName: value }))} />
+          <TextField
+            label="用章名称"
+            value={stamp.name}
+            onChange={(value) => setServiceForm((current) => ({
+              ...current,
+              stamp: { ...(current.stamp ?? stamp), name: value },
+            }))}
+          />
+          <FileInput
+            accept="image/*"
+            file={serviceStampFile}
+            label="用章图片"
+            placeholder="未选择图片"
+            instruction="选择、拖拽或粘贴图片"
+            onFileSelect={(file) => void readServiceStampFile(file)}
+            onReject={(message) => onToast(message, 'error')}
+          />
+          {stamp.imageData ? (
+            <div className="signing-preset-preview">
+              <img alt="主体用章预览" src={stamp.imageData} />
+              <span className="muted">{serviceStampFile?.name || '已配置用章'}</span>
+            </div>
+          ) : null}
         </div>
       )
     }
@@ -2849,6 +2867,11 @@ function SettingsWorkspace({
           <TextField label="内部别称" value={productForm.aliasName} onChange={(value) => setProductForm((current) => ({ ...current, aliasName: value }))} />
           <TextField label="规格" value={productForm.specification} onChange={(value) => setProductForm((current) => ({ ...current, specification: value }))} />
           <TextField label="单位" value={productForm.unit} onChange={(value) => setProductForm((current) => ({ ...current, unit: value }))} />
+          <CheckboxField
+            checked={productForm.requiresContract}
+            label="该产品有合同，制单时必须填写"
+            onCheckedChange={(requiresContract) => setProductForm((current) => ({ ...current, requiresContract }))}
+          />
         </div>
       )
     }
@@ -3011,6 +3034,58 @@ function SettingsWorkspace({
     )
   }
 
+  async function updateMasterDataVisibility(
+    resource: MasterDataVisibilityResource,
+    recordId: string,
+    userId: string,
+    checked: boolean,
+  ) {
+    if (!masterDataVisibility || masterDataVisibility.resource !== resource) return
+    const currentIds = masterDataVisibility.assignments[recordId] ?? []
+    const nextUserIds = checked
+      ? [...new Set([...currentIds, userId])]
+      : currentIds.filter((currentUserId) => currentUserId !== userId)
+
+    setSavingMasterDataVisibilityId(recordId)
+    try {
+      const payload = await requestJson<MasterDataVisibilityPayload>(
+        `/api/master-data-visibility/${resource}/${recordId}`,
+        { method: 'PUT', body: JSON.stringify({ userIds: nextUserIds }) },
+      )
+      setMasterDataVisibility(payload)
+      onToast(`${resource === 'serviceCompanies' ? '主体' : '产品'}可见用户已更新。`, 'success')
+    } catch (error) {
+      onToast(requestErrorMessage(error, '可见用户更新失败。'), 'error')
+    } finally {
+      setSavingMasterDataVisibilityId(null)
+    }
+  }
+
+  function renderMasterDataVisibilityCell(resource: MasterDataVisibilityResource, recordId: string) {
+    if (!canManageVisibilityAssignmentsForUser(bootstrap.currentUser, resource)) return '/'
+    if (!masterDataVisibility || masterDataVisibility.resource !== resource) {
+      return <span className="muted">加载中</span>
+    }
+
+    const assignedUserIds = new Set(masterDataVisibility.assignments[recordId] ?? [])
+    const disabled = savingMasterDataVisibilityId === recordId
+    return (
+      <div className="customer-assignment-list">
+        {masterDataVisibility.users.length ? masterDataVisibility.users.map((user) => (
+          <label className="customer-assignment-option" key={user.id}>
+            <input
+              checked={assignedUserIds.has(user.id)}
+              disabled={disabled}
+              type="checkbox"
+              onChange={(event) => void updateMasterDataVisibility(resource, recordId, user.id, event.target.checked)}
+            />
+            <span>{user.name || user.username}</span>
+          </label>
+        )) : <span className="muted">暂无已开通 FormDesk 的普通用户</span>}
+      </div>
+    )
+  }
+
   function renderRecordActions(
     resource: MasterDataSettingsPanel,
     record: MasterDataSet[MasterDataSettingsPanel][number],
@@ -3077,12 +3152,12 @@ function SettingsWorkspace({
     )
   }
 
-  async function readSigningFile(file: File | undefined) {
+  async function readSigningFile(file: File | null) {
     if (!file) {
       return
     }
 
-    setSigningFileName(file.name)
+    setSigningFile(file)
 
     try {
       const imageData = await readOptimizedSigningImage(file, signingPresetForm.kind)
@@ -3095,6 +3170,27 @@ function SettingsWorkspace({
     }
   }
 
+  async function readServiceStampFile(file: File | null) {
+    if (!file) {
+      return
+    }
+
+    setServiceStampFile(file)
+
+    try {
+      const imageData = await readOptimizedSigningImage(file, 'stamp')
+      setServiceForm((current) => ({
+        ...current,
+        stamp: {
+          ...(current.stamp ?? createEmptyServiceCompanyForm().stamp!),
+          imageData,
+        },
+      }))
+    } catch (error) {
+      onToast(error instanceof Error ? error.message : '用章图片读取失败', 'error')
+    }
+  }
+
   function editSigningPreset(record: SigningPresetRecord) {
     if (!canManageSigningPreset(record, bootstrap.currentUser)) {
       return
@@ -3102,7 +3198,7 @@ function SettingsWorkspace({
 
     setEditingRecord({ resource: 'signingPresets', id: record.id })
     setSigningPresetForm(signingPresetToForm(record))
-    setSigningFileName('')
+    setSigningFile(null)
     setSigningPreviewSelection({ side: 'pickup', id: 'signing-default-preview-pickup' })
   }
 
@@ -3141,6 +3237,7 @@ function SettingsWorkspace({
           ? signingPresetForm.userId || bootstrap.currentUser.id
           : '',
         serviceCompanyId: signingPresetForm.kind === 'stamp' ? signingPresetForm.serviceCompanyId ?? '' : '',
+        documentSides: signingPresetForm.kind === 'stamp' ? ['pickup', 'delivery'] : signingPresetForm.documentSides,
       }
       const saved = await requestJson<SigningPresetRecord>(
         editing ? `/api/signing-presets/${editing.id}` : '/api/signing-presets',
@@ -3237,6 +3334,9 @@ function SettingsWorkspace({
             record.isDefault ? '默认' : '',
             ownerLabel ? `归属：${ownerLabel}` : '',
             serviceCompany ? `联动：${serviceCompany.shortName || serviceCompany.name}` : '',
+            record.kind === 'stamp'
+              ? `用章：${(record.documentSides ?? ['pickup', 'delivery']).map(sideLabel).join('、') || '未启用'}`
+              : '',
           ].filter(Boolean)
           const manageable = canManageSigningPreset(record, bootstrap.currentUser)
 
@@ -3330,6 +3430,7 @@ function SettingsWorkspace({
           <tr>
             <td className={tableCellClassName(columns[0])} data-label="公司名称">{record.name}</td>
             <td className={tableCellClassName(columns[1])} data-label="简称">{record.shortName || '/'}</td>
+            <td className={tableCellClassName(columns[2])} data-label="可见用户">{renderMasterDataVisibilityCell('serviceCompanies', record.id)}</td>
             {renderRecordActions('serviceCompanies', record, record.name)}
           </tr>
           {renderInlineEditRow('serviceCompanies', record.id, record.name)}
@@ -3365,6 +3466,8 @@ function SettingsWorkspace({
               <td className={tableCellClassName(columns[1])} data-label="内部别称">{record.aliasName || '/'}</td>
               <td className={tableCellClassName(columns[2])} data-label="规格">{record.specification || '/'}</td>
               <td className={tableCellClassName(columns[3])} data-label="单位">{record.unit || '/'}</td>
+              <td className={tableCellClassName(columns[4])} data-label="是否有合同">{record.requiresContract ? '有合同' : '无合同'}</td>
+              <td className={tableCellClassName(columns[5])} data-label="可见用户">{renderMasterDataVisibilityCell('products', record.id)}</td>
               {renderRecordActions('products', record, label)}
             </tr>
             {renderInlineEditRow('products', record.id, label)}
@@ -3420,15 +3523,17 @@ function SettingsWorkspace({
     <Page title={settingsPanelLabels[activePanel]}>
       <div className={activePanel === 'signingPresets' ? 'settings-layout settings-layout--signing' : 'settings-layout settings-layout--single'}>
         {activePanel !== 'signingPresets' && !isEditingCurrentPanel && canWriteActivePanel ? (
-          <section className="panel settings-create-panel">
+          <section className={`panel settings-create-panel${activePanel === 'serviceCompanies' ? ' settings-create-panel--service-company' : ''}`}>
             <div className="panel-heading">
               <h2>新增</h2>
             </div>
-            {renderMasterDataFields(activePanel)}
-            <div className="form-actions">
-              <Button variant="primary" onClick={() => void saveRecord(activePanel)}>
-                保存资料
-              </Button>
+            <div className={activePanel === 'serviceCompanies' ? 'settings-create-form settings-create-form--service-company' : 'settings-create-form'}>
+              {renderMasterDataFields(activePanel)}
+              <div className="form-actions">
+                <Button variant="primary" onClick={() => void saveRecord(activePanel)}>
+                  保存资料
+                </Button>
+              </div>
             </div>
           </section>
         ) : null}
@@ -3448,21 +3553,23 @@ function SettingsWorkspace({
           {activePanel === 'signingPresets' ? (
             renderSigningPresetCards()
           ) : (
-            <table className={`data-table settings-data-table settings-data-table--${activePanel}`}>
-              <colgroup>
-                {settingsTableColumns[activePanel].map((column) => (
-                  <col className={tableColumnClassName('settings-data-table', column)} key={column.label} />
-                ))}
-              </colgroup>
-              <thead>
-                <tr>
+            <div className="table-viewport settings-table-viewport">
+              <table className={`data-table settings-data-table settings-data-table--${activePanel}`}>
+                <colgroup>
                   {settingsTableColumns[activePanel].map((column) => (
-                    <th key={column.label}>{column.label}</th>
+                    <col className={tableColumnClassName('settings-data-table', column)} key={column.label} />
                   ))}
-                </tr>
-              </thead>
-              <tbody>{renderRecords()}</tbody>
-            </table>
+                </colgroup>
+                <thead>
+                  <tr>
+                    {settingsTableColumns[activePanel].map((column) => (
+                      <th key={column.label}>{column.label}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>{renderRecords()}</tbody>
+              </table>
+            </div>
           )}
         </section>
         {activePanel === 'signingPresets' && canWriteSigningPresets ? (
@@ -3480,6 +3587,7 @@ function SettingsWorkspace({
                     kind: value as SigningPresetKind,
                     userId: value === 'signature' ? current.userId || bootstrap.currentUser.id : '',
                     serviceCompanyId: value === 'stamp' ? current.serviceCompanyId : '',
+                    documentSides: ['pickup', 'delivery'],
                     defaultLayers: getSigningPresetDefaultLayers({ kind: value as SigningPresetKind }),
                   }))
                 }
@@ -3519,25 +3627,20 @@ function SettingsWorkspace({
                   ))}
                 </SelectField>
               )}
-              <label className="field">
-                <span>图片文件</span>
-                <input
-                  aria-label="签章图片文件"
-                  accept="image/*"
-                  type="file"
-                  onChange={(event) => void readSigningFile(event.target.files?.[0])}
-                />
-              </label>
-              <label className="checkbox-field">
-                <input
-                  checked={Boolean(signingPresetForm.isDefault)}
-                  type="checkbox"
-                  onChange={(event) =>
-                    setSigningPresetForm((current) => ({ ...current, isDefault: event.target.checked }))
-                  }
-                />
-                <span>设为默认</span>
-              </label>
+              <FileInput
+                accept="image/*"
+                file={signingFile}
+                label="图片文件"
+                placeholder="未选择图片"
+                instruction="选择、拖拽或粘贴图片"
+                onFileSelect={(file) => void readSigningFile(file)}
+                onReject={(message) => onToast(message, 'error')}
+              />
+              <CheckboxField
+                checked={Boolean(signingPresetForm.isDefault)}
+                label="设为默认"
+                onCheckedChange={(isDefault) => setSigningPresetForm((current) => ({ ...current, isDefault }))}
+              />
               {signingPresetForm.imageData ? (
                 <div className="signing-preset-preview">
                   <img alt="签章预览" src={signingPresetForm.imageData} />
@@ -3619,7 +3722,7 @@ function SettingsWorkspace({
                   </fieldset>
                 ))}
               </div>
-              {signingFileName ? <p className="muted">已选择：{signingFileName}</p> : null}
+              {signingFile ? <p className="muted">已选择：{signingFile.name}</p> : null}
           </div>
           <div className="form-actions form-actions--sticky">
             <Button
@@ -3645,13 +3748,9 @@ function SettingsWorkspace({
 
 function AppSettingsWorkspace({
   bootstrap,
-  themeMode,
-  onThemeModeChange,
   onToast,
 }: {
   bootstrap: BootstrapPayload
-  themeMode: ThemeMode
-  onThemeModeChange: (mode: ThemeMode) => void
   onToast: (text: string, tone?: ToastTone) => void
 }) {
   const exportCounts = [
@@ -3702,16 +3801,6 @@ function AppSettingsWorkspace({
             </div>
           </section>
         ) : null}
-
-        <section className="panel app-settings-panel">
-          <div className="panel-heading">
-            <div>
-              <h2>主题</h2>
-              <p className="muted">主题会按当前账号保存。</p>
-            </div>
-          </div>
-          <ThemeChoiceGroup theme={themeMode} onThemeChange={onThemeModeChange} />
-        </section>
       </div>
     </Page>
   )
@@ -3728,22 +3817,25 @@ function AccountsWorkspace({
 }) {
   const account = bootstrap.authenticatedUser ?? bootstrap.currentUser
   const [signatureImage, setSignatureImage] = useState(account.signatureImage ?? '')
+  const [signatureFile, setSignatureFile] = useState<File | null>(null)
   const [isSaving, setIsSaving] = useState(false)
 
   useEffect(() => {
     setSignatureImage(account.signatureImage ?? '')
+    setSignatureFile(null)
   }, [account.id, account.signatureImage])
 
-  function readAccountSignatureFile(file: File | undefined) {
+  async function readAccountSignatureFile(file: File | null) {
     if (!file) {
       return
     }
 
-    const reader = new FileReader()
-    reader.onload = () => {
-      setSignatureImage(typeof reader.result === 'string' ? reader.result : '')
+    setSignatureFile(file)
+    try {
+      setSignatureImage(await readOptimizedSigningImage(file, 'signature'))
+    } catch (error) {
+      onToast(error instanceof Error ? error.message : '签名图片读取失败。', 'error')
     }
-    reader.readAsDataURL(file)
   }
 
   function renderCustomerPermissions(): string {
@@ -3808,15 +3900,15 @@ function AccountsWorkspace({
           <div className="panel-heading">
             <h2 id="account-signature-title">我的签名</h2>
           </div>
-          <label className="field">
-            <span>签名图片</span>
-            <input
-              aria-label="账号签名图片文件"
-              accept="image/*"
-              type="file"
-              onChange={(event) => readAccountSignatureFile(event.target.files?.[0])}
-            />
-          </label>
+          <FileInput
+            accept="image/*"
+            file={signatureFile}
+            label="签名图片"
+            placeholder="未选择图片"
+            instruction="选择、拖拽或粘贴图片"
+            onFileSelect={(file) => void readAccountSignatureFile(file)}
+            onReject={(message) => onToast(message, 'error')}
+          />
           {signatureImage ? (
             <div className="account-signature-preview">
               <img alt="当前账号签名" src={signatureImage} />
@@ -3897,7 +3989,6 @@ export default function App() {
   const [activeView, setActiveView] = useState<ViewKey>(() => getInitialActiveView())
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
-  const [themeMode, setThemeMode] = useState<ThemeMode>(initialAppState.themeMode)
   const [loading, setLoading] = useState(initialAppState.loading)
   const [needsLogin, setNeedsLogin] = useState(false)
   const [accessDeniedMessage, setAccessDeniedMessage] = useState('')
@@ -3923,7 +4014,6 @@ export default function App() {
   function replaceBootstrapForActiveUser(payload: BootstrapPayload) {
     const nextDraft = createDraftWithBootstrap(payload)
 
-    setThemeMode(getStoredThemeModeForUser(payload.currentUser))
     setBootstrap(payload)
     setDraft(nextDraft)
     setCleanDraftSnapshot(serializeDraftState(nextDraft))
@@ -3940,7 +4030,6 @@ export default function App() {
       setLoading(true)
       try {
         const payload = await fetchBootstrapWithCache()
-        setThemeMode(getStoredThemeModeForUser(payload.currentUser))
         setBootstrap(payload)
         setDraft((current) => {
           if (current) {
@@ -3992,13 +4081,6 @@ export default function App() {
     setActiveView(fallbackView)
     writeActiveViewHash(fallbackView, 'replace')
   }, [activeView, bootstrap])
-
-  useEffect(() => {
-    if (bootstrap && typeof window.localStorage?.setItem === 'function') {
-      window.localStorage.setItem(getThemeStorageKey(bootstrap.currentUser), themeMode)
-    }
-    document.documentElement.dataset.theme = themeMode
-  }, [bootstrap, themeMode])
 
   const hasUnsavedDraftWork =
     Boolean(draft && cleanDraftSnapshot && serializeDraftState(draft) !== cleanDraftSnapshot) ||
@@ -4197,8 +4279,10 @@ export default function App() {
           <div>
             <strong>{(bootstrap.authenticatedUser ?? bootstrap.currentUser).name}</strong>
             <span>
-              {(bootstrap.authenticatedUser ?? bootstrap.currentUser).roleLabel?.trim() ||
-                (bootstrap.authenticatedUser ?? bootstrap.currentUser).username}
+              {(bootstrap.authenticatedUser ?? bootstrap.currentUser).modulePermissions?.locked
+                ? '管理员'
+                : (bootstrap.authenticatedUser ?? bootstrap.currentUser).roleLabel?.trim() ||
+                  (bootstrap.authenticatedUser ?? bootstrap.currentUser).username}
             </span>
           </div>
           <IconButton
@@ -4280,8 +4364,6 @@ export default function App() {
           {activeView === 'settings' ? (
             <AppSettingsWorkspace
               bootstrap={bootstrap}
-              themeMode={themeMode}
-              onThemeModeChange={setThemeMode}
               onToast={pushToast}
             />
           ) : null}

@@ -4,11 +4,12 @@ import { join } from 'node:path'
 
 import request from 'supertest'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { PDFDocument } from 'pdf-lib'
+import { PDFDocument, PDFName, PDFRawStream } from 'pdf-lib'
 
 import { createApp } from './createApp.js'
 import { FeishuApprovalImporter, type FeishuApiClient, type FeishuConnectionConfig } from './feishuIntegration.js'
 import { createFeishuStore } from './feishuStore.js'
+import { createRasterPreviewPdfRenderer } from './previewPdf.js'
 import { createRepository, type Repository } from './repository.js'
 
 const pngBytes = Buffer.from(
@@ -187,6 +188,67 @@ describe('Seal API', () => {
     expect(bootstrap.body.manualCaseCreationEnabled).toBe(false)
   })
 
+  it('upgrades an existing low-resolution Feishu preview before returning it', async () => {
+    const actor = { authUserId: 'auth-user-1', username: 'operator', displayName: 'Operator' }
+    repository.setSealRole(actor.authUserId, { actor, role: 'admin' })
+    const store = createFeishuStore(join(runtimeDir, 'seal.sqlite'), repository)
+    try {
+      const folder = repository.createAssetFolder({ name: '万汇公司' }, actor)
+      const stamp = await repository.createAsset({
+        buffer: pngBytes,
+        originalName: 'contract-stamp.png',
+        mimeType: 'image/png',
+        kind: 'stamp',
+        name: '合同专用章',
+        folderId: folder.id,
+      }, actor)
+      store.upsertIdentityLink({
+        connectionId: 'tenant-a',
+        feishuUserId: 'user-a',
+        feishuUserName: '飞书经办人',
+        authUserId: actor.authUserId,
+      }, actor)
+      const source = await PDFDocument.create()
+      source.addPage([72, 72])
+      const sourceBytes = Buffer.from(await source.save())
+      const imported = await store.importApproval({
+        connectionId: 'tenant-a',
+        approvalCode: 'approval-seal',
+        instanceCode: 'instance-existing-preview',
+        applicantFeishuUserId: 'user-a',
+        companyName: '万汇公司',
+        companyFolderId: folder.id,
+        title: '已有飞书待办',
+        sealReason: '验证旧预览自动升级',
+        allowedStampAssetIds: [stamp.assetId],
+        attachments: [{ buffer: sourceBytes, originalName: '合同.pdf', mimeType: 'application/pdf' }],
+        pdfConverter: async (buffer) => buffer,
+        previewPdfRenderer: async (buffer) => buffer,
+      })
+      const previewPdfRenderer = vi.fn(createRasterPreviewPdfRenderer())
+      const app = createApp(repository, {
+        allowManualCases: false,
+        authOverride: actor,
+        previewPdfRenderer,
+      })
+      const caseId = imported.cases[0].id
+
+      const firstResponse = await request(app).get(`/api/cases/${caseId}/pdf`).expect(200)
+      const upgradedPreview = await PDFDocument.load(Buffer.from(firstResponse.body))
+      const imageWidths = upgradedPreview.context.enumerateIndirectObjects().flatMap(([, object]) => {
+        if (!(object instanceof PDFRawStream)) return []
+        if (object.dict.get(PDFName.of('Subtype'))?.toString() !== '/Image') return []
+        return [Number(object.dict.get(PDFName.of('Width'))?.toString())]
+      })
+      expect(imageWidths).toContain(200)
+
+      await request(app).get(`/api/cases/${caseId}/pdf`).expect(200)
+      expect(previewPdfRenderer).toHaveBeenCalledTimes(1)
+    } finally {
+      store.close()
+    }
+  })
+
   it('keeps legacy manual drafts read-only after the inbox-only workflow is enabled', async () => {
     const actor = { authUserId: 'auth-user-1', username: 'operator', displayName: 'Operator' }
     const legacy = repository.createCase({ title: '历史草稿', sealReason: '过往用印记录' }, actor)
@@ -300,6 +362,28 @@ describe('Seal API', () => {
       expect(verifyPlatformAccess).not.toHaveBeenCalled()
     },
   )
+
+  it('treats a PassAuth platform administrator as a Seal administrator', async () => {
+    const app = createApp(repository, {
+      platformAuthMode: 'required',
+      platformSessionCookieName: 'passauth_test',
+      verifyPlatformAccess: async () => ({
+        accountId: 'auth-user-1',
+        username: 'operator',
+        displayName: 'Operator',
+        moduleKey: 'seal',
+        isPlatformAdmin: true,
+      }),
+    })
+
+    const response = await request(app)
+      .get('/api/bootstrap')
+      .set('Cookie', 'passauth_test=admin-session')
+      .expect(200)
+
+    expect(response.body.currentUser).toMatchObject({ role: 'admin', isPlatformAdmin: true })
+    expect(response.body.currentUser.effectivePermissionKeys).toContain('asset.stamp.manage')
+  })
 
   it('preserves PassAuth denials and maps verifier network and timeout failures to gateway statuses', async () => {
     const deniedApp = createApp(repository, {
@@ -693,7 +777,7 @@ describe('Seal API', () => {
       })
       .expect(200)
     await owner.post(`/api/cases/${caseId}/finalize`).send().expect(200)
-    await other.get(`/api/cases/${caseId}/sealed-pdf`).expect(403, { message: '仅 Seal 管理员可操作此功能' })
+    await other.get(`/api/cases/${caseId}/sealed-pdf`).expect(403, { message: '无权访问该用印记录' })
   })
 
   it('allows a Seal-local admin to see cases owned by another user', async () => {
@@ -737,10 +821,18 @@ describe('Seal API', () => {
       .expect(403, { message: '无权访问该用印记录' })
   })
 
-  it('keeps archived records and downloads restricted to Seal admins', async () => {
+  it('lets each operator list and download only their own archived records', async () => {
     repository.provisionPlatformUserProfile('auth-user-2', {
       username: 'reader',
       displayName: 'Reader',
+    })
+    repository.provisionPlatformUserProfile('auth-admin', {
+      username: 'seal-admin',
+      displayName: 'Seal Admin',
+    })
+    repository.setSealRole('auth-admin', {
+      role: 'admin',
+      actor: { authUserId: 'platform-admin', username: 'platform-admin', displayName: 'Platform Admin' },
     })
     const pdf = await PDFDocument.create()
     pdf.addPage([595.28, 841.89])
@@ -752,6 +844,9 @@ describe('Seal API', () => {
     }))
     const reader = request.agent(createApp(repository, {
       authOverride: { authUserId: 'auth-user-2', username: 'reader', displayName: 'Reader' },
+    }))
+    const admin = request.agent(createApp(repository, {
+      authOverride: { authUserId: 'auth-admin', username: 'seal-admin', displayName: 'Seal Admin' },
     }))
 
     const archived = await owner
@@ -789,11 +884,34 @@ describe('Seal API', () => {
       .expect(200)
     await owner.post(`/api/cases/${archived.body.case.id}/finalize`).send().expect(200)
 
+    const ownerListed = await owner.get('/api/cases').expect(200)
+    expect(ownerListed.body.cases).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: archived.body.case.id, status: 'archived' }),
+      expect.objectContaining({ id: draft.body.case.id, status: 'draft' }),
+    ]))
+    const ownerBootstrap = await owner.get('/api/bootstrap').expect(200)
+    expect(ownerBootstrap.body.cases).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: archived.body.case.id, status: 'archived' }),
+    ]))
+    await owner
+      .get(`/api/cases/${archived.body.case.id}/sealed-pdf`)
+      .expect('content-disposition', /attachment/)
+      .expect(200)
+
+    const adminListed = await admin.get('/api/cases').expect(200)
+    expect(adminListed.body.cases).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: archived.body.case.id, status: 'archived' }),
+    ]))
+    await admin
+      .get(`/api/cases/${archived.body.case.id}/sealed-pdf`)
+      .expect('content-disposition', /attachment/)
+      .expect(200)
+
     const listed = await reader.get('/api/cases').expect(200)
     expect(listed.body.cases).toEqual([])
     const bootstrap = await reader.get('/api/bootstrap').expect(200)
     expect(bootstrap.body.cases).toEqual([])
-    await reader.get(`/api/cases/${archived.body.case.id}/sealed-pdf`).expect(403, { message: '仅 Seal 管理员可操作此功能' })
+    await reader.get(`/api/cases/${archived.body.case.id}/sealed-pdf`).expect(403, { message: '无权访问该用印记录' })
 
     await reader
       .patch(`/api/cases/${draft.body.case.id}`)

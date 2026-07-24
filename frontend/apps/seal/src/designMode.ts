@@ -1,6 +1,7 @@
 import type { BootstrapPayload } from './api/client'
 import type { SealAssetFolder, SealAssetVersion, SealCaseRecord } from '../shared/types'
 import { TRADA_API_BASE_PATHS } from '@trada/shared/runtimeTopology'
+import { setSealDesignModeUrlProvider } from './designModeUrls'
 
 type DesignModeEnv = {
   DEV?: boolean
@@ -184,6 +185,7 @@ const designBootstrap: BootstrapPayload = {
       'page.feishu.manage',
       'case.create',
       'case.finalize',
+      'case.download_pdf',
       'asset.read',
       'asset.stamp.manage',
       'asset.folder.manage',
@@ -371,6 +373,10 @@ export function createSealDesignModeFetch(): typeof fetch {
       return jsonResponse({ case: caseForPath(pathname) })
     }
 
+    if (pathname.includes('/cases/') && method === 'PATCH') {
+      return jsonResponse({ case: caseForPath(pathname) })
+    }
+
     if (pathname.includes('/cases/') && pathname.endsWith('/finalize')) {
       return jsonResponse({ case: archivedCase })
     }
@@ -401,8 +407,14 @@ export function createSealDesignModeFetch(): typeof fetch {
 
 export function setupSealDesignMode(env: DesignModeEnv = import.meta.env) {
   if (!isSealDesignModeEnabled(env) || typeof window === 'undefined') {
+    setSealDesignModeUrlProvider(null)
     return
   }
 
+  setSealDesignModeUrlProvider({
+    assetImageUrl: (assetId) => sealDesignAssetImageUrl(assetId, env),
+    casePdfUrl: (caseId) => sealDesignPdfUrl(caseId, env),
+    approvalProofUrl: (caseId) => sealDesignApprovalProofUrl(caseId, env),
+  })
   globalThis.fetch = createSealDesignModeFetch()
 }

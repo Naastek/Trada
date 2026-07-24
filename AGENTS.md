@@ -14,7 +14,7 @@ Trada 是 FormDesk（制单台）、Stoka（进销存/调度）、Seal（用印�
 
 - 改动前先读「先读上下文」列出的文档；完成后按「完成前检查」运行验证。
 - 涉及迁移、seed、备份、财务/月结写入、敏感字段、令牌、生产配置时，逐条遵守「工程与数据安全硬约束」。
-- 统一 UI（页头/AppShell/侧栏/Modal/状态/权限展示）改动必须检查全部 5 个应用；页头只走共享 `Page`（见「UI 一致性与前端入口覆盖」）。
+- 统一 UI（页头/AppShell/侧栏/Modal/状态/权限展示）改动必须检查全部 6 个应用；页头只走共享 `Page`（见「UI 一致性与前端入口覆盖」）。
 - Critical / High / Medium 级别修复必须补可重复的回归测试。
 
 **先问再做：**
@@ -145,9 +145,19 @@ npm run db:seed       # 必须幂等：容器每次启动都会重跑 migrate + 
 - 组件修改完成后，应检查并同步调整其他调用该组件的模块；必要时补充对应测试或验证，确保调用方展示、交互和权限行为一致。
 - 前端改动要遵循现有视觉风格和交互密度，避免把业务工具做成营销页。
 - 内部运营 UI 保持紧凑、表格优先、8px 圆角、lucide-react 图标；不要做营销页、大 Hero 或装饰性强的页面。
-- PassAuth、FormDesk、Stoka、Seal、Fapiao 和新软件的 UI 壳层、侧栏、主题、权限展示必须遵循 `docs/ui/trada-ui-design-system.md`。
+- PassAuth、FormDesk、Stoka、Seal、Fapiao、Expenses 和新软件的 UI 壳层、侧栏、主题、权限展示必须遵循 `docs/ui/trada-ui-design-system.md`。
 - 后端改动要明确输入校验、错误返回、会话权限和数据持久化边界。
 - 文档要写当前真实状态；不确定的规划内容标明是未来目标。
+
+### 模块化与 Agent 自动治理
+
+- 新建或提升共享 module 前，必须在实现说明或测试中确认：至少两个**长期存在**的 adapter、真正相同的 invariant、明确排除的业务职责、deletion test，以及调用方生命周期。仅文件相似、使用同一第三方平台或复制代码，不足以证明共享 seam。
+- 生命周期为 `retiring` / `retired` 的 App 不得塑造新的永久共享 interface。Expenses 是 Fapiao 的后继实现；Fapiao 完成迁移前仍保留当前技术键、授权、路由和数据边界，后续新业务只在 Expenses 演进。
+- 不同外部 App、租户、权限范围或业务流程默认保持独立。例如 Seal 与 Expenses 使用不同飞书 App 和流程，不共享飞书连接、token、secret、映射、审批状态或业务实现。
+- App 身份、源码根、路径、端口与生命周期以 `packages/shared/src/app-manifest.json` 为机器可读来源；新增、退役或改名 App 时必须同步通过 manifest 完整性测试，禁止只改手写列表。
+- 新建 App 必须先运行 `npm run scaffold:app -- ...` 的默认 dry-run 并审查计划，再显式追加 `--write`；生成结果保持 `runtimeEnabled=false`、`grantable=false`，不得由 scaffold 自动接入 App switch、Nginx、systemd 或生产部署。
+- 完成跨 App、共享 package、目录边界、AppShell 或基础设施改动前，必须运行 `npm run verify:architecture`；该命令通过不替代对应应用的 lint/test/build。
+- 架构例外必须有可搜索的原因、owner 和退出条件；不得用无期限 allowlist 掩盖未纳管的新 App 或跨 App import。
 
 ## UI 一致性与前端入口覆盖（硬约束）
 
@@ -155,9 +165,10 @@ npm run db:seed       # 必须幂等：容器每次启动都会重跑 migrate + 
 
 1. **页头单一来源**：标题/描述只走 `@trada/ui/surfaces` `Page`，默认紧凑（标题 `sr-only`、无装饰描述）；禁止手写 `className="workspace-header"` + `<h1>` 或本地覆盖共享 `Page`。
 2. **AppHeader/PageHeader 标题和描述必须有统一 source of truth**；业务例外用显式 prop 声明并在 `UI_UNIFICATION_STRATEGY.md` 例外登记。
-3. **涉及统一 UI（页头/AppShell/侧栏/移动菜单/Modal/状态/权限）的修改必须检查全部 5 个应用**；改共享组件时同步迁移所有调用方并补测试。
+3. **涉及统一 UI（页头/AppShell/侧栏/移动菜单/Modal/状态/权限/上传）的修改必须检查全部 6 个应用**；改共享组件时同步迁移所有调用方并补测试。
    - 通用确认/编辑弹窗一律走 `@trada/ui/surfaces` `Modal`（业务专用抽屉如 Seal PDF 工作区、FormDesk 文档预览除外，不得误迁移）。加载/空/错误/成功/无权限走 `@trada/ui/states`（`LoadingState`/`EmptyState`/`ErrorState`/`SuccessState`/`PermissionGate`；前端显隐不替代后端鉴权）。
    - **z-index 阶梯不可破坏**：`mobile-header(120) < modal(1000) < popover(2147483000) < session-gate(2147483600)`，token 唯一定义在 `@trada/ui/styles/foundation.css`；普通 `.modal-backdrop` 使用 `--trada-z-modal`，不可关闭的 `.session-expired-backdrop` 使用最高层 `--trada-z-session-gate`。护栏 `ui-unification-guards.test.mjs`。
+   - 文件、图片和附件上传一律走 `@trada/ui/form` `FileInput`；业务应用禁止直接渲染原生 `<input type="file">`。整框必须支持点击选择、聚焦后粘贴、拖拽和 Enter/Space；上传操作文案必须是完整短句，不换行、不使用省略号或 CSS ellipsis。护栏 `ui-unification-guards.test.mjs`。
 4. **新增后端能力必须判断是否需要前端入口**；不需要的标注豁免原因（internal / system job / admin only / service-to-service / deprecated / future / feature flag / permission gated）。
 5. 新增 **required field** 检查前端表单字段；新增 **workflow action** 检查 CTA 和成功/失败反馈；新增 **permission** 检查前端显隐/禁用/说明（后端独立鉴权）；新增 **error code** 检查用户友好提示；新增 **async job** 检查状态/进度/失败重试。
 6. 判定某能力前端「缺失」前，必须 grep 到前端**实际实现**确认，避免大文件浅读把已有入口误判成缺失。

@@ -4,14 +4,17 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
+    "acceptance:multi-vehicle": "tsx scripts/generateMultiVehicleAcceptance.ts",
     "dev": "tsx watch server/index.ts",
     "start": "node dist-server/server/index.js",
-    "build": "npm --prefix ../../../packages/shared run build && tsc -p tsconfig.json",
-    "test": "vitest",
-    "test:run": "vitest run --fileParallelism=false",
-    "lint": "eslint ."
+    "build": "npm --prefix ../../../packages/contracts run build && npm --prefix ../../../packages/formdesk-domain run build && npm --prefix ../../../packages/shared run build && npm --prefix ../../../packages/backend-kit run build && tsc -p tsconfig.json",
+    "test": "npm --prefix ../../../packages/formdesk-domain run build && vitest",
+    "test:run": "npm --prefix ../../../packages/formdesk-domain run build && vitest run --fileParallelism=false",
+    "lint": "npm --prefix ../../../packages/formdesk-domain run build && eslint ."
   },
   "dependencies": {
+    "@trada/backend-kit": "file:../../../packages/backend-kit",
+    "@trada/formdesk-domain": "file:../../../packages/formdesk-domain",
     "@trada/shared": "file:../../../packages/shared",
     "express": "^5.2.1"
   },

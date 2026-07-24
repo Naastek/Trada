@@ -3,6 +3,7 @@ import { useCallback, useEffect, useId, useRef, useState, type DragEvent, type K
 import { createPortal } from 'react-dom'
 import { GripVertical, ListFilter, X } from 'lucide-react'
 import { ChoiceSelectMenu, type ChoiceSelectOption } from '@trada/ui/choiceSelect'
+import { DataTableColumnGroup, type DataTableColumnSpec, type DataTableColumnWidth } from '@trada/ui/table'
 import { FormulaValue } from './FormulaValue'
 import { Button } from './Primitives'
 
@@ -18,6 +19,12 @@ export type TableSortStack = TableSortState[]
 export type DataTableColumn<Row extends Record<string, unknown> = Record<string, unknown>> = {
   key: string
   title: string
+  /**
+   * Geometry only. Pages explicitly opt in for operational lists so a
+   * stable column meaning reserves space without moving local sorting,
+   * filtering, status or renderer behavior into the shared UI package.
+   */
+  width: DataTableColumnWidth
   titleContent?: ReactNode
   render: (row: Row) => ReactNode
   sortField?: string
@@ -241,6 +248,14 @@ export function DataTable({
   const [openFilterKey, setOpenFilterKey] = useState<string | null>(null)
   const [filterLayerPosition, setFilterLayerPosition] = useState<FilterLayerPosition | null>(null)
   const activeSorts = sortStackFromTableSort(sort)
+  const missingColumnGeometry = columns.filter((column) => !column.width)
+  if (missingColumnGeometry.length > 0) {
+    throw new Error(`DataTable requires an explicit semantic width for every column: ${missingColumnGeometry.map((column) => column.key).join(', ')}`)
+  }
+  const columnGeometry: DataTableColumnSpec[] = columns.map((column) => ({
+    key: column.key,
+    width: column.width,
+  }))
   const tableControlsEnabled = controlMode ?? columns.some((column) => column.sortField || column.filterControl)
   const openFilterColumn = openFilterKey ? columns.find((column) => column.key === openFilterKey && column.filterControl) : undefined
   const hasControlBar = Boolean(controlSummary || bulkSelection)
@@ -315,8 +330,16 @@ export function DataTable({
           {bulkSelection ? <TableBulkSelectionControl bulkSelection={bulkSelection} /> : null}
         </div>
       ) : null}
-      <div className="table-wrap">
-        <table aria-label={ariaLabel} className={compact ? 'data-table data-table--compact' : 'data-table'}>
+      <div className="table-wrap table-viewport">
+        <table
+          aria-label={ariaLabel}
+          className={[
+            'data-table',
+            compact ? 'data-table--compact' : undefined,
+            'data-table--semantic',
+          ].filter(Boolean).join(' ')}
+        >
+          <DataTableColumnGroup columns={columnGeometry} />
           <thead>
             <tr>
               {columns.map((column) => {
@@ -660,7 +683,7 @@ export function MatrixTable({
   wrapClassName,
 }: MatrixTableProps) {
   return (
-    <div className={wrapClassName}>
+    <div className={`${wrapClassName} table-viewport`}>
       <table aria-label={ariaLabel} className={tableClassName}>
         {children}
       </table>

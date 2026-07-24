@@ -6,12 +6,13 @@
   "scripts": {
     "dev": "tsx watch server/index.ts",
     "start": "node dist-server/server/index.js",
-    "build": "npm --prefix ../../../packages/shared run build && tsc -p tsconfig.json",
+    "build": "npm --prefix ../../../packages/contracts run build && npm --prefix ../../../packages/shared run build && npm --prefix ../../../packages/backend-kit run build && tsc -p tsconfig.json",
     "test": "vitest",
     "test:run": "vitest run --fileParallelism=false",
     "lint": "eslint ."
   },
   "dependencies": {
+    "@trada/backend-kit": "file:../../../packages/backend-kit",
     "@pdf-lib/fontkit": "^1.1.1",
     "@tesseract.js-data/chi_sim": "^1.0.0",
     "@trada/shared": "file:../../../packages/shared",

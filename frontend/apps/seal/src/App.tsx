@@ -4,8 +4,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type ChangeEvent,
-  type ClipboardEvent as ReactClipboardEvent,
   type DragEvent,
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
@@ -26,23 +24,24 @@ import {
   Plus,
   RotateCw,
   Save,
-  Search,
   Stamp,
   Trash2,
   Upload,
 } from 'lucide-react'
 import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
+import { readAllowedSearchParam, replaceSearchParams } from '@trada/shared/navigationState'
 import {
   AccessDeniedScreen as SharedAccessDeniedScreen,
   PassAuthRedirectScreen as SharedPassAuthRedirectScreen,
   SessionExpiredDialog,
 } from '@trada/ui/authScreens'
-import { Button, IconButton, TextAction, TextActionLink } from '@trada/ui/controls'
+import { Button, ButtonLink, IconButton, TextAction, TextActionLink } from '@trada/ui/controls'
+import { CheckboxField, FileInput, SearchField } from '@trada/ui/form'
 import { Modal, ModalActions, Page, Panel, useConfirmDialog } from '@trada/ui/surfaces'
 import { EmptyState, LoadingState } from '@trada/ui/states'
 import { ErrorState } from '@trada/ui/states'
-import { AppShell } from '@trada/ui/shell'
+import { AppShell, MobileMenuLogoutAction } from '@trada/ui/shell'
 import { useIdleSessionGuard } from '@trada/ui/sessionGuard'
 
 import {
@@ -100,6 +99,7 @@ type SealPermissionKey =
   | 'case.create'
   | 'case.delete_draft'
   | 'case.finalize'
+  | 'case.download_pdf'
   | 'asset.read'
   | 'asset.stamp.manage'
   | 'asset.folder.manage'
@@ -134,11 +134,11 @@ const APP_SWITCH_OPTIONS = appSwitchOptionsFor('seal')
 const SEAL_NAV_ITEMS: Array<{ view: ViewKey; label: string; icon: typeof FileSignature; permissionKey: SealPermissionKey }> = [
   { view: 'workbench', label: '工作台', icon: FileSignature, permissionKey: 'page.workbench' },
   { view: 'drafts', label: '草稿箱', icon: Inbox, permissionKey: 'page.drafts' },
-  { view: 'archive', label: '用印记录', icon: Archive, permissionKey: 'page.archive' },
+  { view: 'archive', label: '操作日志', icon: Archive, permissionKey: 'page.archive' },
   { view: 'assets', label: '印章库', icon: Stamp, permissionKey: 'page.assets' },
   { view: 'feishu', label: '飞书集成', icon: Link2, permissionKey: 'page.feishu.manage' },
 ]
-const ADMIN_ONLY_VIEWS = new Set<ViewKey>(['archive', 'assets', 'feishu'])
+const ADMIN_ONLY_VIEWS = new Set<ViewKey>(['assets', 'feishu'])
 const DEFAULT_PAGE_SIZE: PageSizeMillimeters = { widthMm: 210, heightMm: 297 }
 const ALL_STAMP_FOLDER_ID = 'all-stamps'
 const UNFILED_STAMP_FOLDER_ID = 'unfiled-stamps'
@@ -289,16 +289,6 @@ function revokeLocalDraftFileUrls(files: LocalDraftFiles) {
   revokeObjectUrl(files.sourcePreviewUrl)
 }
 
-function downloadArchivedPdf(caseId: string) {
-  const link = document.createElement('a')
-  link.href = sealedPdfUrl(caseId)
-  link.download = ''
-  link.hidden = true
-  document.body.append(link)
-  link.click()
-  link.remove()
-}
-
 function todayText() {
   const date = new Date()
   return `${date.getFullYear()}/${String(date.getMonth() + 1).padStart(2, '0')}/${String(date.getDate()).padStart(2, '0')}`
@@ -383,17 +373,6 @@ function imageFileFromClipboardData(clipboardData: DataTransfer | null) {
   return imageItem?.getAsFile() ?? undefined
 }
 
-function proofFileFromClipboard(event: ReactClipboardEvent<HTMLElement>) {
-  return imageFileFromClipboardData(event.clipboardData)
-}
-
-function fileFromInput(event: ChangeEvent<HTMLInputElement>) {
-  const file = event.currentTarget.files?.[0]
-  event.currentTarget.value = ''
-
-  return file
-}
-
 function assetFolderLabel(asset: Pick<SealAssetVersion, 'folderId'>, folders: SealAssetFolder[]) {
   if (!asset.folderId) return '未分类'
 
@@ -431,30 +410,65 @@ function layerAssetTypeLabel(layer: SealLayer) {
 }
 
 function caseAssetUsage(record: SealCaseRecord) {
-  const usage = new Map<string, { count: number; id: string; label: string; type: string }>()
+  const usage = new Map<string, {
+    consecutiveGroups: Map<string, Set<number>>
+    id: string
+    label: string
+    normalCount: number
+    type: string
+  }>()
   for (const layer of record.layers) {
     if (!layer.assetVersionId) continue
     const key = `${layer.type}:${layer.assetVersionId}:${layer.assetName ?? ''}`
-    const current = usage.get(key)
-    if (current) {
-      current.count += 1
-    } else {
-      usage.set(key, {
-        count: 1,
-        id: layer.assetVersionId,
+    let current = usage.get(key)
+    if (!current) {
+      current = {
+        consecutiveGroups: new Map(),
+        id: key,
         label: layer.assetName || '未命名资产',
+        normalCount: 0,
         type: layerAssetTypeLabel(layer),
-      })
+      }
+      usage.set(key, current)
+    }
+
+    if (layer.placement === 'consecutive') {
+      const groupId = layer.groupId || `legacy:${key}`
+      const pages = current.consecutiveGroups.get(groupId) ?? new Set<number>()
+      pages.add(layer.pageIndex)
+      current.consecutiveGroups.set(groupId, pages)
+    } else {
+      current.normalCount += 1
     }
   }
 
-  return Array.from(usage.values())
+  return Array.from(usage.values()).map((asset) => {
+    const consecutiveGroupCount = asset.consecutiveGroups.size
+    const consecutivePageCount = Array.from(asset.consecutiveGroups.values())
+      .reduce((count, pages) => count + pages.size, 0)
+    const details: string[] = []
+
+    if (asset.type === '印章' && asset.normalCount > 0) {
+      details.push(`普通章 ${asset.normalCount}处`)
+    } else if (asset.type === '签名' && asset.normalCount > 0) {
+      details.push(`${asset.normalCount}处`)
+    }
+    if (consecutiveGroupCount > 0) {
+      const pageLabel = consecutiveGroupCount === 1 ? `${consecutivePageCount}页` : `共${consecutivePageCount}页`
+      details.push(`骑缝章 ${consecutiveGroupCount}组（${pageLabel}）`)
+    }
+
+    return {
+      id: asset.id,
+      label: asset.label,
+      summary: `${asset.type}：${asset.label}${details.length > 0 ? ` · ${details.join(' · ')}` : ''}`,
+    }
+  })
 }
 
 const SEAL_ROLE_PERMISSION_FALLBACKS: Record<NonNullable<BootstrapPayload['currentUser']['role']>, SealPermissionKey[]> = {
-  admin: ['page.workbench', 'page.drafts', 'page.archive', 'page.assets', 'page.feishu.manage', 'case.create', 'case.finalize', 'asset.read', 'asset.stamp.manage', 'asset.folder.manage', 'asset.signature.manage'],
-  operator: ['page.workbench', 'page.drafts', 'page.archive', 'page.assets', 'case.create', 'case.finalize', 'asset.read', 'asset.signature.manage'],
-  viewer: ['page.archive'],
+  admin: ['page.workbench', 'page.drafts', 'page.archive', 'page.assets', 'page.feishu.manage', 'case.create', 'case.finalize', 'case.download_pdf', 'asset.read', 'asset.stamp.manage', 'asset.folder.manage', 'asset.signature.manage'],
+  operator: ['page.workbench', 'page.drafts', 'page.archive', 'page.assets', 'case.create', 'case.finalize', 'case.download_pdf', 'asset.read', 'asset.signature.manage'],
 }
 
 function hasSealPermission(currentUser: BootstrapPayload['currentUser'], permissionKey: SealPermissionKey) {
@@ -473,6 +487,8 @@ function canManageAsset(asset: SealAssetVersion, currentUser: BootstrapPayload['
 }
 
 function permissionSummary(currentUser: BootstrapPayload['currentUser']) {
+  if (currentUser.isPlatformAdmin) return '管理员'
+
   const roleLabel = currentUser.roleLabel?.trim()
   if (roleLabel) return roleLabel
 
@@ -501,8 +517,15 @@ function viewLabel(view: ViewKey) {
   return SEAL_NAV_ITEMS.find((item) => item.view === view)?.label ?? '工作台'
 }
 
+function initialView(): ViewKey {
+  return readAllowedSearchParam('view', SEAL_NAV_ITEMS.map((item) => item.view)) ?? 'workbench'
+}
+
+function writeViewToUrl(view: ViewKey) {
+  replaceSearchParams({ view })
+}
+
 export default function App() {
-  const approvalProofInputRef = useRef<HTMLInputElement>(null)
   const cropPreviewRef = useRef<HTMLDivElement>(null)
   const activeCropDragRef = useRef<{ corner: CropCorner; pointerId: number } | null>(null)
   const [bootstrap, setBootstrap] = useState<BootstrapPayload | null>(null)
@@ -516,10 +539,11 @@ export default function App() {
   const [creatingFeishuConnection, setCreatingFeishuConnection] = useState(false)
   const [feishuConfigModalOpen, setFeishuConfigModalOpen] = useState(false)
   const [feishuSaveSuccess, setFeishuSaveSuccess] = useState('')
+  const [finalizedCase, setFinalizedCase] = useState<SealCaseRecord | null>(null)
   const [feishuDraftSaveStatus, setFeishuDraftSaveStatus] = useState<FeishuDraftSaveStatus>('idle')
   const [feishuDraftSavedAt, setFeishuDraftSavedAt] = useState('')
   const [feishuDraftSecrets, setFeishuDraftSecrets] = useState({ appSecretConfigured: false, verificationTokenConfigured: false })
-  const [activeView, setActiveView] = useState<ViewKey>('workbench')
+  const [activeView, setActiveView] = useState<ViewKey>(initialView)
   const [activeCaseId, setActiveCaseId] = useState('')
   const [assetDialog, setAssetDialog] = useState<'folder' | 'image' | 'stamp' | ''>('')
   const [assetKind, setAssetKind] = useState<SealAssetVersion['kind']>('stamp')
@@ -543,6 +567,7 @@ export default function App() {
   const [newStampName, setNewStampName] = useState('')
   const [newStampDefaultRotation, setNewStampDefaultRotation] = useState(0)
   const [pageSizes, setPageSizes] = useState<PageSizeMillimeters[]>([])
+  const [activePreviewPageIndex, setActivePreviewPageIndex] = useState(0)
   const [hasPendingCreatedCase, setHasPendingCreatedCase] = useState(false)
   const [pendingLeaveIntent, setPendingLeaveIntent] = useState<LeaveIntent | null>(null)
   const [query, setQuery] = useState('')
@@ -702,6 +727,9 @@ export default function App() {
   const canDeleteCases = bootstrap
     ? hasSealPermission(bootstrap.currentUser, 'case.delete_draft')
     : false
+  const canDownloadArchivedPdfs = bootstrap
+    ? hasSealPermission(bootstrap.currentUser, 'case.download_pdf')
+    : false
 
   const loadBootstrap = useCallback(async () => {
     setIsLoading(true)
@@ -827,6 +855,10 @@ export default function App() {
   }, [activeCase, activeView, bootstrap, canOpenView, manualCaseCreationEnabled, visibleNavItems])
 
   useEffect(() => {
+    writeViewToUrl(activeView)
+  }, [activeView])
+
+  useEffect(() => {
     localDraftFilesRef.current = localDraftFiles
   }, [localDraftFiles])
 
@@ -863,6 +895,7 @@ export default function App() {
 
   useEffect(() => {
     setPageSizes([])
+    setActivePreviewPageIndex(0)
   }, [activeCase?.id, activeCase?.sourceFileName])
 
   useEffect(() => {
@@ -1010,6 +1043,7 @@ export default function App() {
 
   function applyLeaveIntent(intent: LeaveIntent) {
     if (intent.type === 'logout') {
+      setMobileMenuOpen(false)
       void logoutToLoginImmediately()
       return
     }
@@ -1080,7 +1114,7 @@ export default function App() {
 
     let targetCase = activeCase ?? pendingCreatedCaseRef.current
     if (targetCase) {
-      if (input && !caseInfoMatchesRecord(targetCase, input)) {
+      if (targetCase.source !== 'feishu' && input && !caseInfoMatchesRecord(targetCase, input)) {
         const response = await updateCaseInfo(targetCase.id, input)
         targetCase = response.case
         checkpointCreatedCase(targetCase)
@@ -1096,25 +1130,27 @@ export default function App() {
       replaceCase(targetCase)
     }
 
-    if (localDraftFiles.sourceRemoved && targetCase.sourceFileName) {
-      const response = await deleteCaseFile(targetCase.id, 'source-file')
-      targetCase = response.case
-      checkpointCreatedCase(targetCase)
-    }
-    if (localDraftFiles.sourceFile) {
-      const response = await uploadCaseFile(targetCase.id, 'source-file', localDraftFiles.sourceFile)
-      targetCase = response.case
-      checkpointCreatedCase(targetCase)
-    }
-    if (localDraftFiles.approvalProofRemoved && targetCase.approvalProofFileName) {
-      const response = await deleteCaseFile(targetCase.id, 'approval-proof')
-      targetCase = response.case
-      checkpointCreatedCase(targetCase)
-    }
-    if (localDraftFiles.approvalProofFile) {
-      const response = await uploadCaseFile(targetCase.id, 'approval-proof', localDraftFiles.approvalProofFile)
-      targetCase = response.case
-      checkpointCreatedCase(targetCase)
+    if (targetCase.source !== 'feishu') {
+      if (localDraftFiles.sourceRemoved && targetCase.sourceFileName) {
+        const response = await deleteCaseFile(targetCase.id, 'source-file')
+        targetCase = response.case
+        checkpointCreatedCase(targetCase)
+      }
+      if (localDraftFiles.sourceFile) {
+        const response = await uploadCaseFile(targetCase.id, 'source-file', localDraftFiles.sourceFile)
+        targetCase = response.case
+        checkpointCreatedCase(targetCase)
+      }
+      if (localDraftFiles.approvalProofRemoved && targetCase.approvalProofFileName) {
+        const response = await deleteCaseFile(targetCase.id, 'approval-proof')
+        targetCase = response.case
+        checkpointCreatedCase(targetCase)
+      }
+      if (localDraftFiles.approvalProofFile) {
+        const response = await uploadCaseFile(targetCase.id, 'approval-proof', localDraftFiles.approvalProofFile)
+        targetCase = response.case
+        checkpointCreatedCase(targetCase)
+      }
     }
 
     const response = await saveLayers(targetCase.id, layers)
@@ -1183,19 +1219,6 @@ export default function App() {
       }
     })
     setError('')
-  }
-
-  function uploadProofFromPaste(event: ReactClipboardEvent<HTMLElement>) {
-    const file = proofFileFromClipboard(event)
-    if (!file) return
-    event.preventDefault()
-    void uploadProofFile(file)
-  }
-
-  function uploadProofFromDrop(event: DragEvent<HTMLElement>) {
-    event.preventDefault()
-    const file = Array.from(event.dataTransfer.files).find((item) => item.type.startsWith('image/')) ?? event.dataTransfer.files[0]
-    void uploadProofFile(file)
   }
 
   async function previewSourceFile(file: File | undefined) {
@@ -1287,7 +1310,7 @@ export default function App() {
     setIsSaving(true)
     setError('')
     try {
-      if (!caseInfoInputFromReason(caseForm.sealReason)) {
+      if (activeCase?.source !== 'feishu' && !caseInfoInputFromReason(caseForm.sealReason)) {
         throw new Error('请先填写用印标题与事由')
       }
       if (activeCase?.source !== 'feishu' && !hasEffectiveApprovalProof) {
@@ -1303,8 +1326,13 @@ export default function App() {
       const targetCase = await persistCurrentDraft({ requireCaseInfo: true })
       const response = await finalizeCase(targetCase.id)
       replaceCase(response.case)
-      setActiveView('archive')
-      downloadArchivedPdf(response.case.id)
+      if (canOpenView('archive')) {
+        setActiveView('archive')
+      } else {
+        setActiveCaseId('')
+        resetWorkbenchLocalState()
+      }
+      setFinalizedCase(response.case)
     } catch (finalizeError) {
       setError(finalizeError instanceof Error ? finalizeError.message : '归档失败')
     } finally {
@@ -1419,6 +1447,7 @@ export default function App() {
           .sort((left, right) => left.name.localeCompare(right.name, 'zh-Hans-CN')),
       } : current)
       setSelectedFeishuConnectionId(response.connection.id)
+      setFeishuIdentityForm((current) => ({ ...current, connectionId: response.connection.id }))
       setCreatingFeishuConnection(false)
       lastSavedFeishuDraftSignatureRef.current = ''
       setFeishuDraftSaveStatus('idle')
@@ -1835,7 +1864,7 @@ export default function App() {
     if (!canManageAsset(pasteTarget, bootstrap.currentUser)) return undefined
 
     function handlePaste(event: globalThis.ClipboardEvent) {
-      if (isSaving) return
+      if (event.defaultPrevented || isSaving) return
       if (!pasteAssetImageFromLibrary(pasteTarget, event.clipboardData)) return
       event.preventDefault()
     }
@@ -1851,7 +1880,11 @@ export default function App() {
     placementTarget?: { pageIndex: number; xRatio: number; yRatio: number },
   ) {
     if (!asset) return
-    const pageIndex = placementTarget?.pageIndex ?? (placement === 'final-page' ? Math.max(0, documentPageCount - 1) : 0)
+    const pageIndex = placementTarget?.pageIndex ?? (
+      placement === 'final-page'
+        ? Math.max(0, documentPageCount - 1)
+        : Math.min(activePreviewPageIndex, documentPageCount - 1)
+    )
     const pageSize = pageSizes[pageIndex] ?? DEFAULT_PAGE_SIZE
     const layer = createNormalStampLayer({
       assetId: asset.assetId,
@@ -1874,8 +1907,8 @@ export default function App() {
     setSelectedLayerId(nextLayer.id)
   }
 
-  function addNormalLayer() {
-    const stampAsset = selectedAsset?.kind === 'stamp' ? selectedAsset : selectPreferredAsset(enabledAssets, 'stamp')
+  function addNormalLayer(approvedAsset?: SealAssetVersion) {
+    const stampAsset = approvedAsset ?? (selectedAsset?.kind === 'stamp' ? selectedAsset : selectPreferredAsset(enabledAssets, 'stamp'))
     addAssetLayer(stampAsset, 'normal')
   }
 
@@ -1884,8 +1917,8 @@ export default function App() {
     addAssetLayer(signatureAsset, 'final-page')
   }
 
-  function addConsecutiveLayerGroup() {
-    const stampAsset = selectedAsset?.kind === 'stamp' ? selectedAsset : selectPreferredAsset(enabledAssets, 'stamp')
+  function addConsecutiveLayerGroup(approvedAsset?: SealAssetVersion) {
+    const stampAsset = approvedAsset ?? (selectedAsset?.kind === 'stamp' ? selectedAsset : selectPreferredAsset(enabledAssets, 'stamp'))
     if (!stampAsset || !pdfUrl) return
     const next = createConsecutiveSealLayers({
       assetId: stampAsset.assetId,
@@ -1896,7 +1929,11 @@ export default function App() {
       pageSize: pageSizes[0] ?? DEFAULT_PAGE_SIZE,
       yRatio: 0.38,
     })
-    setLayers((current) => [...current.filter((layer) => layer.placement !== 'consecutive'), ...next])
+    const nextGroupId = next[0]?.groupId
+    setLayers((current) => [
+      ...current.filter((layer) => layer.placement !== 'consecutive' || layer.groupId !== nextGroupId),
+      ...next,
+    ])
     setSelectedLayerId(next[0]?.id ?? null)
   }
 
@@ -2019,7 +2056,7 @@ export default function App() {
   const feishuOnly = bootstrap.manualCaseCreationEnabled === false
   const activeViewAccessible = canOpenView(activeView)
   const navigationLabel = (view: ViewKey, label: string) => feishuOnly
-    ? view === 'drafts' ? '收件箱' : view === 'archive' ? '归档' : label
+    ? view === 'drafts' ? '收件箱' : label
     : label
   const activeViewTitle =
     !activeViewAccessible
@@ -2029,7 +2066,7 @@ export default function App() {
       : activeView === 'drafts'
         ? feishuOnly ? '收件箱' : '草稿箱'
         : activeView === 'archive'
-          ? feishuOnly ? '归档' : '正式用印归档'
+          ? '操作日志'
           : activeView === 'assets'
             ? '印章库'
             : '飞书集成'
@@ -2106,18 +2143,10 @@ export default function App() {
                 <strong>{option.description}</strong>
               </a>
             ))}
-            <button
-              className="mobile-menu__item mobile-menu__item--logout"
+            <MobileMenuLogoutAction
               disabled={loggingOut}
-              onClick={() => {
-                setMobileMenuOpen(false)
-                logoutToLogin()
-              }}
-              type="button"
-            >
-              <LogOut aria-hidden="true" size={16} />
-              <span>退出登录</span>
-            </button>
+              onLogout={logoutToLogin}
+            />
           </>
         ),
       }}
@@ -2163,7 +2192,7 @@ export default function App() {
                   variant="primary"
                   onClick={() => void finalizeCurrentCase()}
                 >
-                  正式提交并归档 / 导出 PDF
+                  正式提交并归档
                 </Button>
               ) : null}
             </>
@@ -2171,7 +2200,7 @@ export default function App() {
         >
           {error ? <p className="error-banner">{error}</p> : null}
           {!activeViewAccessible ? (
-            <EmptyState title="暂无可进入的页面" message="飞书集成、印章库和归档仅 Seal 管理员可以进入。" />
+            <EmptyState title="暂无可进入的页面" message="飞书集成和印章库仅 Seal 管理员可以进入。" />
           ) : null}
 
           {activeView === 'workbench' && activeViewAccessible ? (
@@ -2191,17 +2220,17 @@ export default function App() {
                 </div>
               ) : canCreateCases ? (
               <div className="upload-strip">
-                <label className="upload-button">
-                  <FileText size={14} />
-                  上传合同 PDF/Word
-                  <input
-                    accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-                    aria-label="上传合同 PDF/Word"
-                    type="file"
-                    onChange={(event) => void previewSourceFile(fileFromInput(event))}
-                  />
-                </label>
-                <span className="upload-strip__filename">{activeSourceFileName || '未上传合同'}</span>
+                <FileInput
+                  accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                  className="source-file-input"
+                  disabled={isSaving}
+                  file={localDraftFiles.sourceFile}
+                  instruction="选择、拖拽或粘贴合同文件"
+                  label="合同文件"
+                  placeholder={activeSourceFileName || '尚未选择合同文件'}
+                  onFileSelect={(file) => void previewSourceFile(file ?? undefined)}
+                  onReject={setError}
+                />
                 {activeSourceFileName ? (
                   <button
                     aria-label="删除当前合同"
@@ -2229,78 +2258,62 @@ export default function App() {
                 }}
                 onDeleteSelectedLayer={removeSelectedLayer}
                 onDropTool={placeDroppedTool}
+                onActivePageChange={setActivePreviewPageIndex}
                 onPageSizesChange={setPageSizes}
                 onSelectLayer={setSelectedLayerId}
               />
             </section>
 
             <aside aria-label="操作细节" className="workspace-side-panel panel">
-              <section className="side-panel-section">
-                <div className="panel-heading">
-                  <h2>用印信息</h2>
-                </div>
-                <div className="case-create-form">
-                  <label>
-                    用印标题与事由
-                    <textarea
-                      aria-label="用印标题与事由"
-                      placeholder="例如：客户年度采购协议，审批完成后需加盖合同章"
-                      required
-                      readOnly={activeCase?.source === 'feishu'}
-                      rows={3}
-                      value={caseForm.sealReason}
-                      onChange={(event) => setCaseForm({ sealReason: event.target.value })}
-                    />
-                  </label>
-                  <span className="field-hint">第一行会作为草稿箱和归档记录标题。</span>
-                </div>
-              </section>
-
               {activeCase?.source === 'feishu' ? (
                 <section className="side-panel-section">
-                  <div className="panel-heading"><h2>飞书审批</h2></div>
-                  <p className="muted">审批已通过 · {activeCase.feishuInstanceCode}</p>
-                  <p className="muted">公司主体：{activeCase.companyName || '-'}</p>
-                  <p className="muted">只能使用本流程指定的印章，可重复放置并添加骑缝章。</p>
+                  <div className="panel-heading"><h2>飞书审批信息</h2></div>
+                  <dl className="feishu-approval-summary">
+                    <div><dt>用印标题</dt><dd>{activeCase.title || '-'}</dd></div>
+                    <div><dt>用印事由</dt><dd>{activeCase.sealReason || '-'}</dd></div>
+                    <div><dt>公司主体</dt><dd>{activeCase.companyName || '-'}</dd></div>
+                    <div><dt>审批附件</dt><dd>{activeCase.sourceFileName || '-'}</dd></div>
+                    <div><dt>审批编号</dt><dd>{activeCase.feishuInstanceCode || '-'}</dd></div>
+                  </dl>
+                  <p className="field-hint feishu-approval-hint">申请信息和附件来自已通过的飞书审批，仅用于核对。</p>
                 </section>
-              ) : canCreateCases ? (
+              ) : (
+                <section className="side-panel-section">
+                  <div className="panel-heading">
+                    <h2>用印信息</h2>
+                  </div>
+                  <div className="case-create-form">
+                    <label>
+                      用印标题与事由
+                      <textarea
+                        aria-label="用印标题与事由"
+                        placeholder="例如：客户年度采购协议，审批完成后需加盖合同章"
+                        required
+                        rows={3}
+                        value={caseForm.sealReason}
+                        onChange={(event) => setCaseForm({ sealReason: event.target.value })}
+                      />
+                    </label>
+                    <span className="field-hint">第一行会作为草稿箱和归档记录标题。</span>
+                  </div>
+                </section>
+              )}
+
+              {activeCase?.source !== 'feishu' && canCreateCases ? (
               <section className="side-panel-section">
                 <div className="panel-heading">
                   <h2>OA 审批截图</h2>
                 </div>
-                <div
-                  aria-label="OA 审批截图粘贴或上传"
-                  className="proof-dropzone"
-                  role="group"
-                  tabIndex={0}
-                  onDragOver={(event) => event.preventDefault()}
-                  onDrop={uploadProofFromDrop}
-                  onPaste={uploadProofFromPaste}
-                >
-                  <div className="proof-dropzone__intro">
-                    <button
-                      aria-label="打开 OA 审批截图选择器"
-                      className="proof-upload-icon-button"
-                      disabled={isSaving}
-                      title="打开 OA 审批截图选择器"
-                      type="button"
-                      onClick={() => approvalProofInputRef.current?.click()}
-                    >
-                      <Upload size={16} />
-                    </button>
-                    <div className="proof-dropzone__copy">
-                      <strong>粘贴审批截图</strong>
-                      <span>选中后可直接粘贴，或点图标选择图片。截图需包含完整审批流程和附件文档。</span>
-                    </div>
-                  </div>
-                  <input
-                    ref={approvalProofInputRef}
+                <div className="proof-dropzone">
+                  <FileInput
                     accept="image/png,image/jpeg,image/webp"
-                    aria-label="OA 审批截图文件"
-                    className="proof-upload-input"
                     disabled={isSaving}
-                    type="file"
-                    onChange={(event) => void uploadProofFile(fileFromInput(event))}
+                    file={localDraftFiles.approvalProofFile}
+                    instruction="选择、拖拽或粘贴图片"
+                    label="OA 审批截图"
+                    placeholder="尚未选择图片"
+                    onFileSelect={(file) => void uploadProofFile(file ?? undefined)}
+                    onReject={setError}
                   />
                   {approvalProofUrl ? (
                     <figure className="proof-preview">
@@ -2330,12 +2343,40 @@ export default function App() {
                 <div className="panel-heading">
                   <h2>用印工具</h2>
                 </div>
+                {activeCase?.source === 'feishu' ? (
+                  <div className="tool-section approved-stamp-tools">
+                    <p className="field-hint">审批指定印章只能用于本任务。选择普通章或骑缝章后，在文件中移动并调整大小、角度。</p>
+                    {enabledAssets.length > 0 ? enabledAssets.map((asset) => (
+                      <div className="approved-stamp-tool" key={asset.id}>
+                        <strong>{asset.name}</strong>
+                        <div className="button-grid">
+                          <Button
+                            aria-label={`添加普通章 ${asset.name}`}
+                            disabled={!pdfUrl}
+                            icon={<Stamp size={14} />}
+                            onClick={() => addNormalLayer(asset)}
+                          >
+                            普通盖章
+                          </Button>
+                          <Button
+                            aria-label={`添加骑缝章 ${asset.name}`}
+                            disabled={!pdfUrl}
+                            icon={<PanelLeft size={14} />}
+                            onClick={() => addConsecutiveLayerGroup(asset)}
+                          >
+                            骑缝章
+                          </Button>
+                        </div>
+                      </div>
+                    )) : <p className="muted">审批指定的印章当前不可用，请联系管理员检查印章映射。</p>}
+                  </div>
+                ) : (
                 <div className="tool-section">
                   <label>
                     素材类型
-                    <select disabled={activeCase?.source === 'feishu'} value={activeCase?.source === 'feishu' ? 'stamp' : assetKind} onChange={(event) => setAssetKind(event.target.value as SealAssetVersion['kind'])}>
+                    <select value={assetKind} onChange={(event) => setAssetKind(event.target.value as SealAssetVersion['kind'])}>
                       <option value="stamp">印章</option>
-                      {activeCase?.source !== 'feishu' ? <option value="signature">签名</option> : null}
+                      <option value="signature">签名</option>
                     </select>
                   </label>
                   <label>
@@ -2352,15 +2393,15 @@ export default function App() {
                       disabled={!selectPreferredAsset(enabledAssets, 'stamp')}
                       icon={<Stamp size={14} />}
                       title="拖到 PDF 或点击放置"
-                      onClick={addNormalLayer}
+                      onClick={() => addNormalLayer()}
                       onDragStart={(event) => dragTool('normal-stamp', event)}
                     >
                       普通盖章
                     </Button>
-                    <Button disabled={!selectPreferredAsset(enabledAssets, 'stamp')} icon={<PanelLeft size={14} />} onClick={addConsecutiveLayerGroup}>
+                    <Button disabled={!selectPreferredAsset(enabledAssets, 'stamp')} icon={<PanelLeft size={14} />} onClick={() => addConsecutiveLayerGroup()}>
                       骑缝章
                     </Button>
-                    {activeCase?.source !== 'feishu' ? <Button
+                    <Button
                       draggable
                       disabled={!selectPreferredAsset(enabledAssets, 'signature')}
                       icon={<PenLine size={14} />}
@@ -2369,12 +2410,13 @@ export default function App() {
                       onDragStart={(event) => dragTool('signature', event)}
                     >
                       放置签名
-                    </Button> : null}
-                    {activeCase?.source !== 'feishu' ? <Button draggable icon={<FileText size={14} />} title="拖到 PDF 或点击放置" onClick={addDate} onDragStart={(event) => dragTool('date', event)}>
+                    </Button>
+                    <Button draggable icon={<FileText size={14} />} title="拖到 PDF 或点击放置" onClick={addDate} onDragStart={(event) => dragTool('date', event)}>
                       日期
-                    </Button> : null}
+                    </Button>
                   </div>
                 </div>
+                )}
               </section>
             </aside>
           </section>
@@ -2384,13 +2426,16 @@ export default function App() {
           <section className="archive-view" aria-label={feishuOnly ? '收件箱' : '草稿箱'}>
             <Panel title={feishuOnly ? '待办用印任务' : '草稿列表'}>
               <div className="archive-toolbar archive-toolbar--split">
-                <label className="search-box">
-                  <Search size={15} />
-                  <input placeholder={feishuOnly ? '搜索待办标题、事由、操作人、文件名' : '搜索草稿标题、事由、操作人、文件名'} value={query} onChange={(event) => setQuery(event.target.value)} />
-                </label>
+                <SearchField
+                  ariaLabel={feishuOnly ? '搜索待办标题、事由、操作人、文件名' : '搜索草稿标题、事由、操作人、文件名'}
+                  className="search-box"
+                  placeholder={feishuOnly ? '搜索待办标题、事由、操作人、文件名' : '搜索草稿标题、事由、操作人、文件名'}
+                  value={query}
+                  onValueChange={setQuery}
+                />
                 <span className="muted">{feishuOnly ? '只显示飞书审批通过后推送给当前用户的待办任务；可开始用印或彻底删除不再需要的待办。' : '只有点击保存并离开的用印单会保留在草稿箱；删除草稿会彻底删除记录和文件。'}</span>
               </div>
-              <div className="archive-table-wrap">
+              <div className="archive-table-wrap table-viewport">
                 <table className="archive-table">
                   <thead>
                     <tr>
@@ -2436,15 +2481,18 @@ export default function App() {
         ) : null}
 
         {activeView === 'archive' && activeViewAccessible ? (
-          <section className="archive-view" aria-label={feishuOnly ? '归档' : '用印记录'}>
-            <Panel title="归档列表">
+          <section className="archive-view" aria-label="操作日志">
+            <Panel title="历史用印文件">
               <div className="archive-toolbar">
-                <label className="search-box">
-                  <Search size={15} />
-                  <input placeholder="搜索用印事由、操作人、文件名" value={query} onChange={(event) => setQuery(event.target.value)} />
-                </label>
+                <SearchField
+                  ariaLabel="搜索用印事由、操作人、文件名"
+                  className="search-box"
+                  placeholder="搜索用印事由、操作人、文件名"
+                  value={query}
+                  onValueChange={setQuery}
+                />
               </div>
-              <div className="archive-table-wrap">
+              <div className="archive-table-wrap table-viewport">
                 <table className="archive-table">
                   <thead>
                     <tr>
@@ -2470,7 +2518,7 @@ export default function App() {
                               <div className="usage-list">
                                 {caseAssetUsage(record).map((asset) => (
                                   <span className="usage-pill" key={asset.id}>
-                                    {asset.type}：{asset.label}{asset.count > 1 ? ` ×${asset.count}` : ''}
+                                    {asset.summary}
                                   </span>
                                 ))}
                               </div>
@@ -2495,13 +2543,15 @@ export default function App() {
                           </td>
                           <td>{formatSealDateTime(record.archivedAt || record.updatedAt)}</td>
                           <td>
-                            {record.status === 'archived' ? <TextActionLink href={sealedPdfUrl(record.id)}>下载 PDF</TextActionLink> : <span className="muted">仅供查阅</span>}
+                            {record.status === 'archived' && canDownloadArchivedPdfs
+                              ? <TextActionLink href={sealedPdfUrl(record.id)}>下载 PDF</TextActionLink>
+                              : <span className="muted">{record.status === 'archived' ? '无下载权限' : '仅供查阅'}</span>}
                           </td>
                         </tr>
                       ))
                     ) : (
                       <tr>
-                        <td colSpan={feishuOnly ? 8 : 7}>{feishuOnly ? '暂无归档记录' : '暂无正式用印记录'}</td>
+                        <td colSpan={feishuOnly ? 8 : 7}>暂无历史用印记录</td>
                       </tr>
                     )}
                   </tbody>
@@ -2574,7 +2624,12 @@ export default function App() {
                     <label>Tenant Key（可选）<input value={feishuConnectionForm.tenantKey} onChange={(event) => setFeishuConnectionForm((current) => ({ ...current, tenantKey: event.target.value }))} /></label>
                     <label>审批定义 Code<input value={feishuConnectionForm.approvalCode} onChange={(event) => setFeishuConnectionForm((current) => ({ ...current, approvalCode: event.target.value }))} /></label>
                     <label>OAuth 回调地址<input placeholder="https://.../oauth/callback" value={feishuConnectionForm.oauthRedirectUrl} onChange={(event) => setFeishuConnectionForm((current) => ({ ...current, oauthRedirectUrl: event.target.value }))} /></label>
-                    <label className="feishu-enabled-field"><input checked={feishuConnectionForm.enabled} type="checkbox" onChange={(event) => setFeishuConnectionForm((current) => ({ ...current, enabled: event.target.checked }))} />启用该连接</label>
+                    <CheckboxField
+                      checked={feishuConnectionForm.enabled}
+                      className="feishu-enabled-field"
+                      label="启用该连接"
+                      onCheckedChange={(enabled) => setFeishuConnectionForm((current) => ({ ...current, enabled }))}
+                    />
                   </div>
                   {feishuConnectionForm.id.trim() ? (
                     <p className="muted">飞书事件回调地址：{window.location.origin}/trada/seal/api/integrations/feishu/{encodeURIComponent(feishuConnectionForm.id.trim())}/events</p>
@@ -2616,7 +2671,7 @@ export default function App() {
                 </Panel>
 
                 <Panel title="3. 公司主体匹配" hint="飞书公司选项 ID → 公司名称 → Seal 印章文件夹。一个审批只能选择一个公司主体。">
-                  <div className="archive-table-wrap">
+                  <div className="archive-table-wrap table-viewport">
                     <table className="archive-table feishu-mapping-table">
                       <thead><tr><th>飞书公司选项 ID</th><th>公司名称</th><th>Seal 公司文件夹</th><th>操作</th></tr></thead>
                       <tbody>
@@ -2646,7 +2701,7 @@ export default function App() {
                 </Panel>
 
                 <Panel title="4. 公司 × 印章匹配" hint="同一个飞书印章选项可以按公司映射到不同的 Seal 印章。">
-                  <div className="archive-table-wrap">
+                  <div className="archive-table-wrap table-viewport">
                     <table className="archive-table feishu-mapping-table">
                       <thead><tr><th>公司主体</th><th>飞书印章选项 ID</th><th>印章名称</th><th>Seal 印章</th><th>操作</th></tr></thead>
                       <tbody>
@@ -2676,7 +2731,7 @@ export default function App() {
                 </Panel>
 
                 <Panel title="5. 飞书用户 ID × Trada 用户" hint="当前飞书租户分别匹配；同一个 Trada 用户可以在多个飞书租户各绑定一次。">
-                  <div className="archive-table-wrap">
+                  <div className="archive-table-wrap table-viewport">
                     <table className="archive-table feishu-mapping-table">
                       <thead><tr><th>飞书连接</th><th>飞书用户</th><th>飞书用户 ID</th><th>Trada 用户</th><th>操作</th></tr></thead>
                       <tbody>
@@ -2811,6 +2866,7 @@ export default function App() {
                     onClick={() => setSelectedLibraryAssetId(asset.id)}
                     onFocus={() => setSelectedLibraryAssetId(asset.id)}
                     onPaste={(event) => {
+                      if (event.defaultPrevented) return
                       if (!pasteAssetImageFromLibrary(asset, event.clipboardData)) return
                       event.preventDefault()
                     }}
@@ -2905,20 +2961,16 @@ export default function App() {
                             <Crop size={13} />
                             <span>裁剪与角度</span>
                           </button>
-                          <label
-                            aria-label={`替换 ${asset.name} 图片`}
-                            className={isSaving ? 'asset-action-button asset-action-button--disabled' : 'asset-action-button'}
-                          >
-                            <Upload size={13} />
-                            <span>{asset.enabled ? '替换图片' : '上传图片'}</span>
-                            <input
-                              accept="image/png,image/jpeg"
-                              aria-label={`替换 ${asset.name} 图片文件`}
-                              disabled={isSaving}
-                              type="file"
-                              onChange={(event) => void replaceAssetImageFromLibrary(asset, fileFromInput(event))}
-                            />
-                          </label>
+                          <FileInput
+                            accept="image/png,image/jpeg"
+                            className="asset-replacement-file-input"
+                            disabled={isSaving}
+                            instruction={asset.enabled ? '选择、拖拽或粘贴新图片' : '选择、拖拽或粘贴图片'}
+                            label={asset.enabled ? `替换 ${asset.name} 图片` : `上传 ${asset.name} 图片`}
+                            placeholder={asset.enabled ? '替换会生成新版本' : '上传图片以重新启用'}
+                            onFileSelect={(file) => void replaceAssetImageFromLibrary(asset, file ?? undefined)}
+                            onReject={setError}
+                          />
                           {asset.enabled ? (
                             <button
                               aria-label={`删除 ${asset.name}`}
@@ -3013,19 +3065,16 @@ export default function App() {
                     ))}
                   </select>
                 </label>
-                <label className="asset-file-field">
-                  印章图片
-                  <span className="asset-file-field__control">
-                    <Upload size={14} />
-                    {newStampFile?.name || '选择图片'}
-                    <input
-                      accept="image/png,image/jpeg"
-                      aria-label="上传印章图片"
-                      type="file"
-                      onChange={(event) => setNewStampFile(fileFromInput(event) ?? null)}
-                    />
-                  </span>
-                </label>
+                <FileInput
+                  accept="image/png,image/jpeg"
+                  disabled={isSaving}
+                  file={newStampFile}
+                  instruction="选择、拖拽或粘贴图片"
+                  label="印章图片"
+                  placeholder="尚未选择图片"
+                  onFileSelect={setNewStampFile}
+                  onReject={setError}
+                />
                 <label>
                   默认旋转角度（度）
                   <input
@@ -3170,6 +3219,32 @@ export default function App() {
             </Modal>
           </section>
         ) : null}
+        <Modal
+          open={Boolean(finalizedCase)}
+          title="正式提交成功"
+          titleIcon={<CheckCircle2 aria-hidden="true" size={18} />}
+          onClose={() => setFinalizedCase(null)}
+        >
+          <p>
+            {canDownloadArchivedPdfs
+              ? canOpenView('archive')
+                ? '归档 PDF 已生成。你可以现在下载，也可以稍后在“操作日志”中再次下载。'
+                : '归档 PDF 已生成。你可以现在下载。'
+              : '归档 PDF 已生成。当前账号没有下载权限。'}
+          </p>
+          <ModalActions align="end">
+            <Button onClick={() => setFinalizedCase(null)}>{canDownloadArchivedPdfs ? '稍后下载' : '知道了'}</Button>
+            {finalizedCase && canDownloadArchivedPdfs ? (
+              <ButtonLink
+                href={sealedPdfUrl(finalizedCase.id)}
+                variant="primary"
+                onClick={() => setFinalizedCase(null)}
+              >
+                下载 PDF
+              </ButtonLink>
+            ) : null}
+          </ModalActions>
+        </Modal>
         <Modal
           className="feishu-save-success-modal"
           open={Boolean(feishuSaveSuccess)}

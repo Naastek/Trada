@@ -13,7 +13,7 @@ const designBootstrap: BootstrapPayload = {
   currentUser: {
     id: 'DESIGN-FORMDESK-USER',
     username: 'design.formdesk',
-    role: 'guest',
+    role: 'user',
     roleLabel: 'Design Mode',
     name: '设计模式制单员',
     phone: '13800000000',
@@ -52,6 +52,7 @@ const designBootstrap: BootstrapPayload = {
         aliasName: '设计鸡排',
         specification: '10kg/箱',
         unit: '箱',
+        requiresContract: true,
       },
     ],
     contracts: [

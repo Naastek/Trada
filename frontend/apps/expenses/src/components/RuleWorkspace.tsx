@@ -1,6 +1,7 @@
 import { ChevronRight, GripVertical, Pencil, Plus, Save, Search, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { Button, TextAction } from '@trada/ui/controls'
+import { CheckboxField } from '@trada/ui/form'
 import { useConfirmDialog } from '@trada/ui/surfaces'
 import { EmptyState, ErrorState } from '@trada/ui/states'
 import { deleteItemType, isRuleWritePartialFailure, saveItemType, type ItemType, type RuleCategory } from '../api/client'
@@ -240,7 +241,13 @@ export function RuleWorkspace({ categories, itemTypes, onRefresh, onEditCategory
         <label><span>开票项目名称 *</span><input readOnly={Boolean(draft.originalKey && !selectedItem?.is_custom)} value={draft.key} onChange={(event) => { setDraft({ ...draft, key: event.target.value }); setSaveMessage('') }} /></label>
         <label><span>默认报销类目 *</span><select value={draft.defaultCategory} onChange={(event) => { setDraft({ ...draft, defaultCategory: event.target.value }); setSaveMessage('') }}>{categories.map((category) => <option key={category.name} value={category.name}>{category.name}</option>)}</select></label>
         <label><span>识别关键词</span><textarea rows={8} placeholder="每行一个关键词" value={draft.keywords} onChange={(event) => { setDraft({ ...draft, keywords: event.target.value }); setSaveMessage('') }} /><small>支持换行、逗号或顿号分隔</small></label>
-        <label className="rule-toggle"><input checked={draft.contextSensitive} type="checkbox" onChange={(event) => { setDraft({ ...draft, contextSensitive: event.target.checked }); setSaveMessage('') }} /><span><strong>根据业务用途调整分类</strong><small>例如同一张住宿发票，可根据“出差”或“客户接待”等用途调整归属</small></span></label>
+        <CheckboxField
+          checked={draft.contextSensitive}
+          className="rule-toggle"
+          description="例如同一张住宿发票，可根据“出差”或“客户接待”等用途调整归属"
+          label={<strong>根据业务用途调整分类</strong>}
+          onCheckedChange={(contextSensitive) => { setDraft({ ...draft, contextSensitive }); setSaveMessage('') }}
+        />
         <label><span>备注</span><textarea rows={3} value={draft.note} onChange={(event) => { setDraft({ ...draft, note: event.target.value }); setSaveMessage('') }} /></label>
         <div className="rule-inspector__actions"><Button disabled={saving || !dirty} icon={<Save size={14} />} variant="primary" onClick={() => void save()}>{saving ? '正在保存…' : '保存开票项目'}</Button>{selectedItem && draft.originalKey ? <Button aria-label="删除开票项目" icon={<Trash2 size={14} />} variant="danger" onClick={() => void remove(selectedItem)}>删除</Button> : null}<span className={dirty ? 'rule-save-state rule-save-state--dirty' : 'rule-save-state'} role="status">{dirty ? '有未保存修改' : saveMessage || '没有待保存修改'}</span></div>
       </div>}

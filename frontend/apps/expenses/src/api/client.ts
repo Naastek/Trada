@@ -1,4 +1,6 @@
 import { TRADA_API_BASE_PATHS } from '@trada/shared/runtimeTopology'
+import type { ModuleGrant } from '@trada/shared/moduleAccess'
+import { createBrowserTransport, requestErrorStatus as browserRequestErrorStatus } from '@trada/shared/browserTransport'
 
 const apiBasePath = import.meta.env.VITE_API_BASE_PATH?.replace(/\/$/, '') || TRADA_API_BASE_PATHS.expenses
 export const SESSION_EXPIRED_EVENT = 'expenses:session-expired'
@@ -30,30 +32,33 @@ export interface ItemTypeCandidate { key: string; default_category: string }
 export interface Exception { id: string; batch_id: string; batch_item_id: string; reason: string; candidates: string[]; matched_keywords: string[]; item_type_candidates: ItemTypeCandidate[]; status: 'open' | 'resolved' | 'dismissed'; resolved_category: string | null; resolved_by: string | null; resolved_at: string | null; created_at: string }
 export interface ReclassifyItemResponse { item: BatchItem; resolvedException: Exception | null }
 export interface FeishuFieldMapping { reason: string; details: string; detailType: string; detailContent: string; detailDate: string; detailAmount: string; account: string; attachments: string }
-export interface FeishuConnection { id: string; name: string; appId?: string; hasAppSecret?: boolean; tenantKey?: string; approvalCode?: string; oauthRedirectUrl?: string; enabled: boolean; submitMode: 'review' | 'automatic'; fields?: FeishuFieldMapping; categoryOptions?: Record<string, string>; revision?: number; updatedAt?: string }
-export interface FeishuIdentity { connectionId: string; authUserId: string; feishuUserId: string; feishuUserName: string; accountOptionId: string; updatedAt: string }
-export interface FeishuStatus { connection: FeishuConnection | null; identity: FeishuIdentity | null }
-export interface FeishuPreview { batchId: string; batchUpdatedAt: string; connectionRevision: number; reimbursementPerson: string; totalAmountCents: number; invoiceCount: number; summary: string; details: Array<{ category: string; amountCents: number; invoiceCount: number }>; submitMode: 'review' | 'automatic'; accountOptionId: string; attachments: string[] }
+export interface FeishuConnection { id: string; name: string; appId?: string; hasAppSecret?: boolean; hasVerificationToken?: boolean; tenantKey?: string; approvalCode?: string; approvalDefinitionId?: string; oauthRedirectUrl?: string; enabled: boolean; submitMode: 'review' | 'automatic'; fields?: FeishuFieldMapping; categoryOptions?: Record<string, string>; revision?: number; updatedAt?: string }
+export interface FeishuConnectionDraft { name: string; appId: string; appSecretConfigured: boolean; verificationTokenConfigured?: boolean; tenantKey: string; approvalCode: string; approvalDefinitionId?: string; oauthRedirectUrl: string; enabled: boolean; submitMode: 'review' | 'automatic'; fields: FeishuFieldMapping; categoryOptions: Record<string, string>; updatedAt: string }
+export interface FeishuIdentity { connectionId: string; authUserId: string; feishuUserId: string; feishuUserName: string; accountOptionId: string; nativeAccountConfigured?: boolean; adminManaged?: boolean; updatedAt: string }
+export interface FeishuStatus { connection: FeishuConnection | null; connectionDraft?: FeishuConnectionDraft | null; identity: FeishuIdentity | null; eventSync?: { pending: number; failed: number } }
+export interface FeishuDefinitionReadResult { ok: boolean; approvalCode: string; definitionName: string; fields: FeishuFieldMapping; categoryOptions: Record<string, string>; categoryChoices: Array<{ value: string; label: string }>; accountChoices: Array<{ value: string; label: string }>; accountWidgetType: string }
+export interface FeishuMappingAccount { id: string; username: string; displayName: string; status: 'active' | 'disabled'; isPlatformAdmin: boolean; grants: ModuleGrant[] }
+export interface FeishuConnectOption { instanceCode: string; approvalCode: string; approvalName: string; title: string; serialId: string; status: string; startTime: string; endTime: string }
+export interface FeishuConnectField { widgetId: string; selectionKey: string; name: string; required: boolean; placement: 'topLevel' | 'detailRow'; categories: string[]; options: FeishuConnectOption[] }
+export interface FeishuPreview { batchId: string; batchUpdatedAt: string; connectionRevision: number; reimbursementPerson: string; totalAmountCents: number; invoiceCount: number; summary: string; details: Array<{ category: string; reimbursementType: string; amountCents: number; invoiceCount: number }>; submitMode: 'review' | 'automatic'; accountOptionId: string; accountBindingKey?: string; feishuUserId: string; feishuUserName: string; attachments: string[]; connectFields: FeishuConnectField[] }
+export interface FeishuInboxNotification { id: string; type: 'submission_succeeded' | 'approval_approved'; batchId: string; instanceCode: string; title: string; message: string; occurredAt: string }
 
 interface RequestError extends Error { status?: number }
 function error(message: string, status: number): RequestError { return Object.assign(new Error(message), { status }) }
-export function requestErrorStatus(value: unknown) { return typeof value === 'object' && value !== null && 'status' in value && typeof (value as { status?: unknown }).status === 'number' ? (value as { status: number }).status : null }
+export const requestErrorStatus = browserRequestErrorStatus
 export function isRuleWritePartialFailure(value: unknown) { return requestErrorStatus(value) === 503 && value instanceof Error && value.message.includes('规则已保存') }
-function apiUrl(path: string) { return path.startsWith('/api') ? `${apiBasePath}${path.slice('/api'.length)}` : path }
-function expired(path: string) { if (!path.includes('/auth/logout')) window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT)) }
+function expired(path: string) {
+  const queryOrHashIndex = path.search(/[?#]/)
+  const pathname = queryOrHashIndex === -1 ? path : path.slice(0, queryOrHashIndex)
+  if (pathname !== '/auth/logout' && !pathname.endsWith('/auth/logout')) {
+    window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT))
+  }
+}
+const browserTransport = createBrowserTransport({ apiBasePath, jsonContentType: 'always', onSessionExpired: () => expired('/api/session') })
+function apiUrl(path: string) { return browserTransport.apiUrl(path) }
 
 export async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(apiUrl(path), {
-    ...init,
-    credentials: 'include',
-    headers: { Accept: 'application/json', ...(init?.body instanceof FormData ? {} : { 'content-type': 'application/json' }), ...init?.headers },
-  })
-  if (!response.ok) {
-    if (response.status === 401) expired(path)
-    const body = await response.json().catch(() => null) as { message?: string } | null
-    throw error(body?.message ?? '请求失败', response.status)
-  }
-  return response.json() as Promise<T>
+  return browserTransport.requestJson<T>(path, init)
 }
 
 export const fetchState = (signal?: AbortSignal) => requestJson<StatePayload>('/api/rules/state', { signal })
@@ -83,13 +88,21 @@ export const batchItemFileUrl = (batchId: string, itemId: string) => apiUrl(`/ap
 export const reorderItems = (batchId: string, order: string[]) => requestJson<{ items: BatchItem[] }>(`/api/batches/${encodeURIComponent(batchId)}/items/reorder`, { method: 'PATCH', body: JSON.stringify({ order }) })
 export const resolveException = (batchId: string, exceptionId: string, input: { category?: string; pairWithItemId?: string; applyAsDefault?: boolean; itemTypeKey?: string }) => requestJson<{ exception: Exception; item: BatchItem }>(`/api/batches/${encodeURIComponent(batchId)}/exceptions/${encodeURIComponent(exceptionId)}/resolve`, { method: 'POST', body: JSON.stringify(input) })
 export const fetchFeishuStatus = () => requestJson<FeishuStatus>('/api/feishu/status')
-export const saveFeishuConnection = (input: Omit<FeishuConnection, 'id' | 'hasAppSecret' | 'updatedAt'> & { appId: string; appSecret?: string; approvalCode: string; oauthRedirectUrl: string; fields: FeishuFieldMapping; categoryOptions: Record<string, string> }) => requestJson<{ connection: FeishuConnection }>('/api/feishu/connection', { method: 'PUT', body: JSON.stringify(input) })
+export const saveFeishuConnection = (input: Omit<FeishuConnection, 'id' | 'hasAppSecret' | 'hasVerificationToken' | 'updatedAt'> & { appId: string; appSecret?: string; verificationToken?: string; approvalCode: string; oauthRedirectUrl: string; fields: FeishuFieldMapping; categoryOptions: Record<string, string> }) => requestJson<{ connection: FeishuConnection }>('/api/feishu/connection', { method: 'PUT', body: JSON.stringify(input) })
+export const saveFeishuConnectionDraft = (input: Omit<FeishuConnection, 'id' | 'hasAppSecret' | 'hasVerificationToken' | 'updatedAt'> & { appId: string; appSecret?: string; verificationToken?: string; approvalCode: string; oauthRedirectUrl: string; fields: FeishuFieldMapping; categoryOptions: Record<string, string> }) => requestJson<{ draft: FeishuConnectionDraft }>('/api/feishu/connection-draft', { method: 'PUT', keepalive: true, body: JSON.stringify(input) })
 export const verifyFeishuConnection = () => requestJson<{ ok: boolean; approvalCode: string; definitionName: string; checkedFields: number }>('/api/feishu/connection/verify', { method: 'POST' })
-export const fetchFeishuOptions = () => requestJson<{ accountOptions: Array<{ value: string; label: string }>; categoryOptions: Array<{ value: string; label: string }> }>('/api/feishu/options')
+export const subscribeFeishuApprovalEvents = () => requestJson<{ ok: boolean; approvalCode: string }>('/api/feishu/events/subscribe', { method: 'POST' })
+export const readFeishuDefinition = () => requestJson<FeishuDefinitionReadResult>('/api/feishu/definition/read', { method: 'POST' })
+export const fetchFeishuOptions = () => requestJson<{ accountOptions: Array<{ value: string; label: string }>; accountWidgetType: string; categoryOptions: Array<{ value: string; label: string }> }>('/api/feishu/options')
 export const feishuAuthorizeUrl = () => apiUrl('/api/feishu/oauth/authorize')
 export const saveFeishuAccountOption = (accountOptionId: string) => requestJson<{ identity: FeishuIdentity }>('/api/feishu/identity/account', { method: 'PATCH', body: JSON.stringify({ accountOptionId }) })
+export const syncFeishuNativeAccount = (serialId: string) => requestJson<{ identity: FeishuIdentity; serialId: string; instanceCode: string; alreadyConfigured: boolean }>('/api/feishu/identity/native-account/sync', { method: 'POST', body: JSON.stringify({ serialId }) })
+export const fetchFeishuIdentityLinks = () => requestJson<{ identityLinks: FeishuIdentity[] }>('/api/feishu/identity-links')
+export const fetchFeishuInbox = () => requestJson<{ notifications: FeishuInboxNotification[] }>('/api/feishu/inbox')
+export const saveFeishuIdentityLink = (input: Pick<FeishuIdentity, 'authUserId' | 'feishuUserId' | 'feishuUserName' | 'accountOptionId'>) => requestJson<{ identity: FeishuIdentity }>(`/api/feishu/identity-links/${encodeURIComponent(input.authUserId)}`, { method: 'PUT', body: JSON.stringify(input) })
+export const fetchFeishuMappingAccounts = () => requestJson<{ accounts: FeishuMappingAccount[] }>(`${TRADA_API_BASE_PATHS.passauth}/passauth/accounts`)
 export const previewFeishuSubmission = (batchId: string) => requestJson<FeishuPreview>(`/api/batches/${encodeURIComponent(batchId)}/feishu/preview`)
-export const submitFeishuApproval = (batchId: string, preview: Pick<FeishuPreview, 'batchUpdatedAt' | 'connectionRevision'>) => requestJson<{ instanceCode: string; status: string; duplicate: boolean; localAuditPending: boolean }>(`/api/batches/${encodeURIComponent(batchId)}/feishu/submit`, { method: 'POST', body: JSON.stringify(preview) })
+export const submitFeishuApproval = (batchId: string, preview: Pick<FeishuPreview, 'batchUpdatedAt' | 'connectionRevision' | 'feishuUserId' | 'accountOptionId' | 'accountBindingKey'> & { connectSelections?: Record<string, string> }) => requestJson<{ instanceCode: string; status: string; duplicate: boolean; localAuditPending: boolean }>(`/api/batches/${encodeURIComponent(batchId)}/feishu/submit`, { method: 'POST', body: JSON.stringify(preview) })
 
 export async function downloadCurrentRules() {
   const path = '/api/rules/export/current'

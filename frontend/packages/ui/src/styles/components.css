@@ -58,12 +58,184 @@
   padding-top: 6px;
 }
 
+/* Interactive tables preserve readable column geometry as space contracts. */
+.table-viewport {
+  width: 100%;
+  max-width: 100%;
+  max-height: var(--trada-table-viewport-max-height, min(70vh, 720px));
+  overflow: auto;
+  overscroll-behavior: auto;
+  scrollbar-gutter: stable;
+}
+
+.table-viewport > table {
+  width: max-content;
+  min-width: 100%;
+  table-layout: auto;
+}
+
+/* Ordinary operational tables opt into a small, semantic column vocabulary.
+   Application code owns data and cell renderers; this layer only owns the
+   visual skeleton and the geometry contracts that make dense tables scan well. */
+.table-viewport > .trada-data-table {
+  width: 100%;
+  min-width: var(--trada-data-table-min-width, 100%);
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 13px;
+}
+
+.trada-data-table th,
+.trada-data-table td {
+  border-bottom: 1px solid var(--color-divider);
+  padding: 9px 10px;
+  color: var(--color-text);
+  text-align: left;
+  vertical-align: middle;
+}
+
+.trada-data-table th {
+  background: var(--color-surface-subtle);
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  font-weight: 750;
+}
+
+.trada-data-table tbody tr:hover {
+  background: color-mix(in srgb, var(--color-brand-soft) 42%, transparent);
+}
+
+.trada-data-table__column--identity {
+  width: 9.5rem;
+}
+
+.trada-data-table__column--status {
+  width: 5.5rem;
+}
+
+.trada-data-table__column--compact-control {
+  width: 4.5rem;
+}
+
+.trada-data-table__column--date {
+  width: 9.5rem;
+}
+
+.trada-data-table__column--quantity {
+  width: 7.5rem;
+}
+
+.trada-data-table__column--actions {
+  width: 10rem;
+}
+
+.trada-data-table__column--wide-actions {
+  width: 14rem;
+}
+
+.trada-data-table__column--content {
+  width: 8rem;
+}
+
+.trada-data-table__column--wide-content {
+  width: 14rem;
+}
+
 .panel {
   min-width: 0;
   padding: var(--panel-padding);
   border: 1px solid var(--color-border-panel);
   border-radius: 8px;
   background: var(--color-panel);
+}
+
+/* Shared search anatomy. Apps own filtering semantics, not this input chrome. */
+.trada-search-field {
+  min-width: min(260px, 100%);
+  min-height: var(--control-height, 36px);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--color-border-medium);
+  border-radius: var(--radius-sm, 6px);
+  padding: 0 10px;
+  background: var(--color-surface-control);
+  color: var(--color-text-muted);
+}
+
+.trada-search-field--compact {
+  min-height: 34px;
+  width: 230px;
+  min-width: min(230px, 100%);
+  border-radius: 8px;
+}
+
+.trada-search-field:focus-within {
+  border-color: var(--color-brand);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-brand) 16%, transparent);
+}
+
+.trada-search-field--disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.trada-search-field__input {
+  min-width: 0;
+  width: 100%;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+}
+
+.trada-search-field__input::placeholder {
+  color: var(--color-text-muted);
+}
+
+.trada-search-field__input:disabled {
+  cursor: not-allowed;
+}
+
+/* Shared only for ordinary booleans; table selection, grants, tri-state, and switches stay local. */
+.checkbox-field {
+  min-height: var(--control-height, 36px);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--color-text-secondary);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.checkbox-field__input {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+}
+
+.checkbox-field__input:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: 2px;
+}
+
+.checkbox-field__content {
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+
+.checkbox-field__description {
+  color: var(--color-text-muted);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.4;
+}
+
+.checkbox-field--disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
 }
 
 .stack {
@@ -359,54 +531,6 @@
 .text-action--danger {
   border-color: color-mix(in srgb, var(--color-danger) 25%, var(--color-border-panel));
   color: var(--color-danger);
-}
-
-.theme-choice-group {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-
-.theme-choice {
-  min-height: 34px;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0 12px;
-  border: 1px solid var(--color-border-medium);
-  border-radius: 6px;
-  background: var(--color-surface);
-  color: var(--color-heading);
-  font-weight: 700;
-  transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
-}
-
-.theme-choice__swatch {
-  width: 14px;
-  height: 14px;
-  flex: 0 0 auto;
-  border: 1px solid color-mix(in srgb, currentColor 24%, transparent);
-  border-radius: 999px;
-  background: var(--color-brand);
-}
-
-.theme-choice__swatch--sage {
-  background: var(--theme-swatch-sage);
-}
-
-.theme-choice__swatch--blue {
-  background: var(--theme-swatch-blue);
-}
-
-.theme-choice__swatch--mono {
-  background: linear-gradient(90deg, var(--theme-swatch-mono-start) 0 50%, var(--theme-swatch-mono-end) 50% 100%);
-}
-
-.theme-choice--active,
-.theme-choice:hover {
-  border-color: var(--color-brand-strong);
-  background: var(--color-brand-strong);
-  color: var(--color-brand-contrast);
 }
 
 .modal-backdrop {

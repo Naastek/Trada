@@ -1,4 +1,5 @@
 import { TRADA_API_BASE_PATHS } from '@trada/shared/runtimeTopology'
+import { createBrowserTransport, requestErrorStatus as browserRequestErrorStatus } from '@trada/shared/browserTransport'
 import type {
   FeishuAdminConnection,
   FeishuApprovalFieldMapping,
@@ -11,7 +12,7 @@ import type {
   SealLayer,
   SealProfileSummary,
 } from '../../shared/types'
-import { sealDesignApprovalProofUrl, sealDesignAssetImageUrl, sealDesignPdfUrl } from '../designMode'
+import { sealDesignApprovalProofUrl, sealDesignAssetImageUrl, sealDesignPdfUrl } from '../designModeUrls'
 
 const apiBasePath = (import.meta.env.VITE_API_BASE_PATH?.replace(/\/$/, '') || TRADA_API_BASE_PATHS.seal)
 
@@ -25,71 +26,47 @@ function createRequestError(message: string, status: number): RequestError {
   return Object.assign(new Error(message), { status })
 }
 
-function requestErrorStatus(error: unknown): number | null {
-  return typeof error === 'object' &&
-    error !== null &&
-    'status' in error &&
-    typeof (error as { status?: unknown }).status === 'number'
-    ? (error as { status: number }).status
-    : null
-}
+const requestErrorStatus = browserRequestErrorStatus
 
 function isAbortError(error: unknown): boolean {
   return error instanceof DOMException && error.name === 'AbortError'
 }
 
+function isLegacySealApiPath(path: string) {
+  return /^\/seal\/api(?:[/?#]|$)/.test(path)
+}
+
+function isLogoutPath(path: string) {
+  const queryOrHashIndex = path.search(/[?#]/)
+  const pathname = queryOrHashIndex === -1 ? path : path.slice(0, queryOrHashIndex)
+  return pathname === '/auth/logout' || pathname.endsWith('/auth/logout')
+}
+
 function apiUrl(path: string): string {
-  if (path.startsWith(apiBasePath)) {
-    return path
+  if (isLegacySealApiPath(path)) {
+    return browserTransport.apiUrl(`/api${path.slice('/seal/api'.length)}`)
   }
 
-  if (path.startsWith('/seal/api')) {
-    return `${apiBasePath}${path.slice('/seal/api'.length)}`
-  }
-
-  return path.startsWith('/api') ? `${apiBasePath}${path.slice('/api'.length)}` : path
+  return browserTransport.apiUrl(path)
 }
 
 function notifySessionExpired(path: string) {
-  if (path.includes('/auth/logout')) {
+  if (isLogoutPath(path)) {
     return
   }
 
   window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT))
 }
 
-async function parseJsonResponse<T>(response: Response, path: string): Promise<T> {
-  if (!response.ok) {
-    if (response.status === 401) {
-      notifySessionExpired(path)
-    }
-
-    let message = '请求失败'
-    try {
-      const body = (await response.json()) as { message?: string }
-      message = body.message ?? message
-    } catch {
-      // Keep fallback message.
-    }
-    throw createRequestError(message, response.status)
-  }
-
-  return (await response.json()) as T
-}
+const browserTransport = createBrowserTransport({
+  apiBasePath,
+  jsonContentType: 'always',
+  onSessionExpired: () => notifySessionExpired('/api/session'),
+})
 
 export async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
-  return parseJsonResponse<T>(
-    await fetch(apiUrl(path), {
-      ...init,
-      credentials: 'include',
-      headers: {
-        Accept: 'application/json',
-        ...(init?.body instanceof FormData ? {} : { 'content-type': 'application/json' }),
-        ...init?.headers,
-      },
-    }),
-    path,
-  )
+  const normalizedPath = isLegacySealApiPath(path) ? `/api${path.slice('/seal/api'.length)}` : path
+  return browserTransport.requestJson<T>(normalizedPath, init)
 }
 
 export interface BootstrapPayload {
@@ -100,7 +77,7 @@ export interface BootstrapPayload {
     authUserId: string
     username: string
     displayName: string
-    role?: 'admin' | 'operator' | 'viewer'
+    role?: 'admin' | 'operator'
     effectivePermissionKeys?: string[]
     isPlatformAdmin?: boolean
     roleLabel?: string

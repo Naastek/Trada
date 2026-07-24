@@ -15,8 +15,6 @@ import type { DraftFormValues } from '../shared/types'
 let tempDir = ''
 let repository: Repository
 const adminUsername = 'junyu'
-const guestUsername = 'guest'
-const guestPassword = initialPasswordFor(guestUsername)
 
 function initialPasswordFor(username: string): string {
   return `TestOnly-${username}-InitialPassword!`
@@ -484,7 +482,7 @@ describe('createApp', () => {
     ])
   })
 
-  it('keeps PassAuth platform administrators on module-local FormDesk permissions for API access', async () => {
+  it('gives PassAuth platform administrators locked FormDesk administrator access', async () => {
     setFormDeskAuthUserId('jessie', 'auth-user-jessie')
     const app = createApp(repository, {
       platformAuthMode: 'required',
@@ -510,10 +508,11 @@ describe('createApp', () => {
     const bootstrap = await request(app).get('/api/bootstrap').set('Cookie', 'passauth_test=allowed-session').expect(200)
 
     expect(bootstrap.body.currentUser.modulePermissions).toMatchObject({
-      locked: false,
-      role: 'user',
+      locked: true,
+      role: 'admin',
     })
-    expect(bootstrap.body.currentUser.modulePermissions.effectivePermissionKeys).not.toContain(
+    expect(bootstrap.body.currentUser.role).toBe('admin')
+    expect(bootstrap.body.currentUser.modulePermissions.effectivePermissionKeys).toContain(
       'formdesk.masterData.products.write',
     )
 
@@ -532,7 +531,7 @@ describe('createApp', () => {
         specification: '1kg/箱',
         unit: '箱',
       })
-      .expect(403)
+      .expect(201)
 
     await request(app)
       .post('/api/signing-presets')
@@ -543,7 +542,7 @@ describe('createApp', () => {
         imageData: 'data:image/png;base64,c3RhbXA=',
         serviceCompanyId: '',
       })
-      .expect(403)
+      .expect(201)
   })
 
   it('forwards the module-scoped PassAuth permission debug token during platform verification', async () => {
@@ -652,6 +651,32 @@ describe('createApp', () => {
     expect(updated.body.currentUser).toEqual(
       expect.objectContaining({ username: adminUsername, signatureImage: 'data:image/png;base64,new-signature' }),
     )
+  })
+
+  it('does not persist a platform administrator effective role while updating their signature', async () => {
+    setFormDeskAuthUserId('jessie', 'auth-user-jessie')
+    const app = createApp(repository, {
+      platformAuthMode: 'required',
+      platformSessionCookieName: 'passauth_test',
+      verifyPlatformAccess: async () => ({
+        accountId: 'auth-user-jessie',
+        moduleKey: 'formdesk',
+        username: 'jessie',
+        isPlatformAdmin: true,
+      }),
+    })
+
+    const response = await request(app)
+      .put('/api/account/signature')
+      .set('Cookie', 'passauth_test=allowed-session')
+      .send({ signatureImage: 'data:image/png;base64,platform-admin-signature' })
+      .expect(200)
+
+    expect(response.body.currentUser).toEqual(expect.objectContaining({ role: 'admin' }))
+    expect(repository.getUserByAuthUserId('auth-user-jessie')).toEqual(expect.objectContaining({
+      role: 'user',
+      signatureImage: 'data:image/png;base64,platform-admin-signature',
+    }))
   })
 
   it('required platform auth mode denies username-only local FormDesk profile matches', async () => {
@@ -906,6 +931,38 @@ describe('createApp', () => {
       description: '缺客户归属的历史合同',
     })
     expect(repairFlag).toEqual({ value: JSON.stringify(['contract-legacy-orphan']) })
+  })
+
+  it('migrates existing products to require contracts by default', () => {
+    const sqlitePath = join(tempDir, 'legacy-products.sqlite')
+    repository.close()
+
+    const db = new DatabaseSync(sqlitePath)
+    db.exec(`
+      create table products (
+        id text primary key,
+        official_name text not null,
+        alias_name text not null default '',
+        specification text not null default '',
+        unit text not null default ''
+      );
+    `)
+    db.prepare(
+      `insert into products(id, official_name, alias_name, specification, unit)
+       values(?, ?, ?, ?, ?)`,
+    ).run('product-legacy', '历史产品', '历史别称', '10kg/箱', '箱')
+    db.close()
+
+    repository = createTestRepository(sqlitePath)
+
+    expect(repository.listMasterData().products).toContainEqual({
+      id: 'product-legacy',
+      officialName: '历史产品',
+      aliasName: '历史别称',
+      specification: '10kg/箱',
+      unit: '箱',
+      requiresContract: true,
+    })
   })
 
   it('preserves a seeded customer whose maintained full name equals its short name', () => {
@@ -1621,6 +1678,174 @@ describe('createApp', () => {
       .expect(403)
   })
 
+  it('syncs eligible PassAuth users and enforces per-user subject and product visibility', async () => {
+    setFormDeskAuthUserId('jessie', 'auth-jessie')
+    setFormDeskAuthUserId('lizizhao', 'auth-lizizhao')
+    let eligibleAccounts = [
+      { authUserId: 'auth-jessie', username: 'jessie', name: 'Jessie PassAuth' },
+      { authUserId: 'auth-lizizhao', username: 'lizizhao', name: '李子钊 PassAuth' },
+    ]
+    const app = createApp(repository, {
+      sessionCookieName: 'test_session',
+      listAssignableUsers: async () => eligibleAccounts,
+    })
+    const admin = request.agent(app)
+    await admin.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) }).expect(200)
+    const bootstrap = await admin.get('/api/bootstrap').expect(200)
+    const subjectStamp = bootstrap.body.signingPresets.find(
+      (preset: { kind: string; serviceCompanyId?: string }) => preset.kind === 'stamp' && preset.serviceCompanyId,
+    )
+    const subjectId = subjectStamp.serviceCompanyId as string
+    const productId = bootstrap.body.masterData.products[0].id as string
+    const jessie = repository.getUserByUsername('jessie')!
+    const lizizhao = repository.getUserByUsername('lizizhao')!
+
+    const initial = await admin.get('/api/master-data-visibility/products').expect(200)
+    expect(initial.body.users).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: jessie.id, name: 'Jessie PassAuth' }),
+      expect.objectContaining({ id: lizizhao.id, name: '李子钊 PassAuth' }),
+    ]))
+
+    await admin.put(`/api/master-data-visibility/products/${productId}`).send({ userIds: [jessie.id] }).expect(200)
+    await admin.put(`/api/master-data-visibility/serviceCompanies/${subjectId}`).send({ userIds: [lizizhao.id] }).expect(200)
+
+    const auditDb = new DatabaseSync(join(tempDir, 'test.sqlite'))
+    const visibilityAudits = auditDb.prepare(
+      `select actor_username as actorUsername, resource_type as resource, record_id as recordId,
+              old_user_ids as oldUserIds, new_user_ids as newUserIds
+       from master_data_visibility_audit_logs
+       order by rowid asc`,
+    ).all() as Array<{ actorUsername: string; resource: string; recordId: string; oldUserIds: string; newUserIds: string }>
+    auditDb.close()
+    expect(visibilityAudits).toEqual([
+      expect.objectContaining({
+        actorUsername: adminUsername,
+        resource: 'products',
+        recordId: productId,
+        oldUserIds: JSON.stringify([jessie.id, lizizhao.id].sort()),
+        newUserIds: JSON.stringify([jessie.id]),
+      }),
+      expect.objectContaining({ actorUsername: adminUsername, resource: 'serviceCompanies', recordId: subjectId, newUserIds: JSON.stringify([lizizhao.id]) }),
+    ])
+
+    const jessieAgent = request.agent(app)
+    await jessieAgent.post('/api/auth/login').send({ username: 'jessie', password: initialPasswordFor('jessie') }).expect(200)
+    const jessieBootstrap = await jessieAgent.get('/api/bootstrap').expect(200)
+    expect(jessieBootstrap.body.masterData.products).toContainEqual(expect.objectContaining({ id: productId }))
+    expect(jessieBootstrap.body.masterData.serviceCompanies).not.toContainEqual(expect.objectContaining({ id: subjectId }))
+    expect(jessieBootstrap.body.signingPresets).not.toContainEqual(expect.objectContaining({ id: subjectStamp.id }))
+
+    const lizizhaoAgent = request.agent(app)
+    await lizizhaoAgent.post('/api/auth/login').send({ username: 'lizizhao', password: initialPasswordFor('lizizhao') }).expect(200)
+    const lizizhaoBootstrap = await lizizhaoAgent.get('/api/bootstrap').expect(200)
+    expect(lizizhaoBootstrap.body.masterData.products).not.toContainEqual(expect.objectContaining({ id: productId }))
+    expect(lizizhaoBootstrap.body.masterData.serviceCompanies).toContainEqual(expect.objectContaining({ id: subjectId }))
+    expect(lizizhaoBootstrap.body.signingPresets).toContainEqual(expect.objectContaining({ id: subjectStamp.id }))
+    const lizizhaoProducts = await lizizhaoAgent.get('/api/master-data/products').expect(200)
+    expect(lizizhaoProducts.body).not.toContainEqual(expect.objectContaining({ id: productId }))
+    await lizizhaoAgent.put(`/api/master-data/products/${productId}`).send({
+      officialName: '越权修改',
+      aliasName: '越权修改',
+      specification: '1箱',
+      unit: '箱',
+      requiresContract: true,
+    }).expect(403, { message: '无权访问该产品资料' })
+    await jessieAgent.delete(`/api/master-data/serviceCompanies/${subjectId}`).expect(403, { message: '无权访问该主体资料' })
+
+    eligibleAccounts = [eligibleAccounts[1]!]
+    const refreshed = await admin.get('/api/master-data-visibility/products').expect(200)
+    expect(refreshed.body.users).toEqual([expect.objectContaining({ id: lizizhao.id })])
+    await admin.put(`/api/master-data-visibility/products/${productId}`).send({ userIds: [jessie.id] }).expect(400)
+  })
+
+  it('attributes visibility changes to the real administrator during permission debug', async () => {
+    setFormDeskAuthUserId(adminUsername, 'auth-debug-target')
+    setFormDeskAuthUserId('jessie', 'auth-jessie')
+    const permissionDebug = {
+      actor: { accountId: 'auth-real-admin', username: 'real-admin', displayName: '真实管理员' },
+      target: { accountId: 'auth-debug-target', username: adminUsername, displayName: '调试目标' },
+      moduleKey: 'formdesk' as const,
+      expiresAt: '2026-07-20T18:00:00.000Z',
+    }
+    const app = createApp(repository, {
+      platformAuthMode: 'required',
+      platformSessionCookieName: 'passauth_test',
+      verifyPlatformAccess: async () => ({
+        accountId: 'auth-debug-target',
+        moduleKey: 'formdesk',
+        username: adminUsername,
+        permissionDebug,
+      }),
+      listAssignableUsers: async () => [
+        { authUserId: 'auth-jessie', username: 'jessie', name: 'Jessie' },
+      ],
+    })
+    const productId = repository.listMasterData().products[0]!.id
+
+    await request(app)
+      .put(`/api/master-data-visibility/products/${productId}`)
+      .set('Cookie', 'passauth_test=allowed-session; passauth_debug_formdesk=debug-token')
+      .send({ userIds: [] })
+      .expect(200)
+
+    const auditDb = new DatabaseSync(join(tempDir, 'test.sqlite'))
+    const audit = auditDb.prepare(
+      `select actor_auth_user_id as actorAuthUserId, actor_username as actorUsername,
+              actor_display_name as actorDisplayName
+       from master_data_visibility_audit_logs
+       order by rowid desc limit 1`,
+    ).get() as { actorAuthUserId: string; actorUsername: string; actorDisplayName: string }
+    auditDb.close()
+    expect(audit).toEqual({
+      actorAuthUserId: 'auth-real-admin',
+      actorUsername: 'real-admin',
+      actorDisplayName: '真实管理员',
+    })
+  })
+
+  it('creates and updates whether a product requires a contract', async () => {
+    const app = createApp(repository, { sessionCookieName: 'test_session' })
+    const admin = request.agent(app)
+    await admin.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) })
+
+    const created = await admin.post('/api/master-data/products').send({
+      officialName: '按次采购产品',
+      aliasName: '临采产品',
+      specification: '5kg/箱',
+      unit: '箱',
+      requiresContract: false,
+    }).expect(201)
+
+    expect(created.body).toMatchObject({ officialName: '按次采购产品', requiresContract: false })
+
+    const legacyUpdated = await admin.put(`/api/master-data/products/${created.body.id}`).send({
+      officialName: '按次采购产品',
+      aliasName: '临采产品',
+      specification: '6kg/箱',
+      unit: '箱',
+    }).expect(200)
+
+    expect(legacyUpdated.body).toMatchObject({ specification: '6kg/箱', requiresContract: false })
+
+    await admin.put(`/api/master-data/products/${created.body.id}`).send({
+      officialName: '按次采购产品',
+      aliasName: '临采产品',
+      specification: '5kg/箱',
+      unit: '箱',
+      requiresContract: 'no',
+    }).expect(400, { message: '产品合同要求必须为布尔值' })
+
+    const updated = await admin.put(`/api/master-data/products/${created.body.id}`).send({
+      officialName: '按次采购产品',
+      aliasName: '临采产品',
+      specification: '5kg/箱',
+      unit: '箱',
+      requiresContract: true,
+    }).expect(200)
+
+    expect(updated.body).toMatchObject({ officialName: '按次采购产品', requiresContract: true })
+  })
+
   it('stores contract added dates and returns newest contracts first', async () => {
     const app = createApp(repository, { sessionCookieName: 'test_session' })
     const admin = request.agent(app)
@@ -1763,13 +1988,11 @@ describe('createApp', () => {
     )
   })
 
-  it('keeps different users logged in, limits normal accounts to one session, and lets guest share sessions', async () => {
+  it('keeps different users logged in while limiting each account to one session', async () => {
     const app = createApp(repository, { sessionCookieName: 'test_session' })
     const firstAdminDevice = request.agent(app)
     const secondAdminDevice = request.agent(app)
     const jessieDevice = request.agent(app)
-    const firstGuestDevice = request.agent(app)
-    const secondGuestDevice = request.agent(app)
 
     await firstAdminDevice
       .post('/api/auth/login')
@@ -1792,17 +2015,6 @@ describe('createApp', () => {
     await secondAdminDevice.get('/api/bootstrap').expect(200)
     await jessieDevice.get('/api/bootstrap').expect(200)
 
-    await firstGuestDevice
-      .post('/api/auth/login')
-      .send({ username: guestUsername, password: guestPassword })
-      .expect(200)
-    await secondGuestDevice
-      .post('/api/auth/login')
-      .send({ username: guestUsername, password: guestPassword })
-      .expect(200)
-
-    await firstGuestDevice.get('/api/bootstrap').expect(200)
-    await secondGuestDevice.get('/api/bootstrap').expect(200)
   })
 
   it('uses explicit local roles without exposing account simulation', async () => {
@@ -1846,59 +2058,6 @@ describe('createApp', () => {
     expect(restoredBootstrap.body.simulatedUser).toBeUndefined()
   })
 
-  it('serves guest-only demo data and blocks guest mutations and exports', async () => {
-    const app = createApp(repository, { sessionCookieName: 'test_session' })
-    const guest = request.agent(app)
-
-    await request(app).post('/api/auth/login').send({
-      username: 'admin',
-      password: initialPasswordFor('admin'),
-    }).expect(401)
-    await guest.post('/api/auth/login').send({ username: guestUsername, password: guestPassword }).expect(200)
-
-    const bootstrap = await guest.get('/api/bootstrap').expect(200)
-
-    expect(bootstrap.body.currentUser).toEqual(
-      expect.objectContaining({ username: guestUsername, role: 'guest', name: '游客' }),
-    )
-    expect(bootstrap.body.masterData.customers).toEqual([
-      expect.objectContaining({ id: 'guest-customer-demo', name: '示例客户有限公司' }),
-    ])
-    expect(bootstrap.body.masterData.customers).not.toContainEqual(
-      expect.objectContaining({ id: 'customer-tastient' }),
-    )
-    expect(bootstrap.body.masterData.contracts).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ id: 'guest-contract-upstream-demo', contractNumber: 'DEMO-UP-2026-001' }),
-        expect.objectContaining({ id: 'guest-contract-downstream-demo', contractNumber: 'DEMO-DOWN-2026-001' }),
-      ]),
-    )
-    expect(bootstrap.body.masterData.contracts).not.toContainEqual(
-      expect.objectContaining({ contractNumber: 'TST-2026-001' }),
-    )
-    expect(bootstrap.body.masterData.warehouses).toEqual([
-      expect.objectContaining({ id: 'guest-warehouse-demo', destinationName: '示例城市' }),
-    ])
-    expect(bootstrap.body.signingPresets).toEqual([
-      expect.objectContaining({ id: 'guest-signing-stamp-demo', kind: 'stamp', name: '示例业务章' }),
-    ])
-
-    await guest.post('/api/master-data/customers').send({ name: '游客新增客户', shortName: '游客' }).expect(403)
-    await guest.put('/api/master-data/customers/guest-customer-demo').send({
-      name: '游客修改客户',
-      shortName: '游客',
-    }).expect(403)
-    await guest.delete('/api/master-data/customers/guest-customer-demo').expect(403)
-    await guest.post('/api/signing-presets').send({
-      kind: 'stamp',
-      name: '游客图章',
-      imageData: 'data:image/svg+xml,%3Csvg%3E%3C/svg%3E',
-    }).expect(403)
-    await guest.post('/api/document-export/pdf/pickup').send({
-      draft: buildExportDraft(),
-      signatureLayers: { pickup: [], delivery: [] },
-    }).expect(403)
-  })
 
   it('stores shared signing presets for stamps', async () => {
     const app = createApp(repository, { sessionCookieName: 'test_session' })
@@ -1961,6 +2120,74 @@ describe('createApp', () => {
     )
   })
 
+  it('manages a subject stamp atomically from subject create and edit', async () => {
+    const app = createApp(repository, { sessionCookieName: 'test_session' })
+    const agent = request.agent(app)
+    await agent.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) })
+
+    const created = await agent.post('/api/master-data/serviceCompanies').send({
+      name: '主体用章测试有限公司',
+      shortName: '主体用章测试',
+      stamp: {
+        name: '主体用章测试章',
+        imageData: 'data:image/png;base64,c3RhbXA=',
+        documentSides: ['pickup', 'delivery'],
+      },
+    })
+
+    expect(created.status).toBe(201)
+    let bootstrap = await agent.get('/api/bootstrap')
+    expect(bootstrap.body.signingPresets).toContainEqual(expect.objectContaining({
+      kind: 'stamp',
+      name: '主体用章测试章',
+      serviceCompanyId: created.body.id,
+      documentSides: ['pickup', 'delivery'],
+    }))
+
+    await agent.post('/api/signing-presets').send({
+      kind: 'stamp',
+      name: '重复主体用章',
+      imageData: 'data:image/png;base64,ZHVwbGljYXRl',
+      serviceCompanyId: created.body.id,
+      documentSides: ['pickup', 'delivery'],
+    }).expect(409, { message: '该主体已绑定用章，请在主体编辑中维护' })
+
+    await agent.put(`/api/master-data/serviceCompanies/${created.body.id}`).send({
+      name: '主体用章测试有限公司',
+      shortName: '主体用章测试',
+      stamp: {
+        name: '主体用章测试章新版',
+        imageData: 'data:image/png;base64,bmV3LXN0YW1w',
+        documentSides: ['delivery'],
+      },
+    }).expect(200)
+
+    bootstrap = await agent.get('/api/bootstrap')
+    expect(bootstrap.body.signingPresets).toContainEqual(expect.objectContaining({
+      kind: 'stamp',
+      name: '主体用章测试章新版',
+      serviceCompanyId: created.body.id,
+      documentSides: ['delivery'],
+    }))
+
+    const rejected = await agent.post('/api/master-data/serviceCompanies').send({
+      name: '缺少用章图片有限公司',
+      shortName: '缺章',
+      stamp: { name: '缺章测试', imageData: '', documentSides: ['pickup', 'delivery'] },
+    })
+    expect(rejected.status).toBe(400)
+    bootstrap = await agent.get('/api/bootstrap')
+    expect(bootstrap.body.masterData.serviceCompanies).not.toContainEqual(
+      expect.objectContaining({ name: '缺少用章图片有限公司' }),
+    )
+
+    await agent.delete(`/api/master-data/serviceCompanies/${created.body.id}`).expect(204)
+    bootstrap = await agent.get('/api/bootstrap')
+    expect(bootstrap.body.signingPresets).not.toContainEqual(
+      expect.objectContaining({ serviceCompanyId: created.body.id }),
+    )
+  })
+
   it('stores default signing layer geometry with signing presets', async () => {
     const app = createApp(repository, { sessionCookieName: 'test_session' })
     const agent = request.agent(app)
@@ -2002,7 +2229,10 @@ describe('createApp', () => {
     await agent.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) })
     const bootstrap = await agent.get('/api/bootstrap')
     const customerId = bootstrap.body.masterData.customers[0].id
-    const serviceCompanyId = bootstrap.body.masterData.serviceCompanies[0].id
+    const linkedStamp = bootstrap.body.signingPresets.find(
+      (preset: { kind: string; serviceCompanyId?: string }) => preset.kind === 'stamp' && preset.serviceCompanyId,
+    )
+    const serviceCompanyId = linkedStamp.serviceCompanyId
     const productId = bootstrap.body.masterData.products[0].id
 
     const response = await agent.post('/api/document-export/pdf/pickup').send({
@@ -2041,9 +2271,10 @@ describe('createApp', () => {
         pickup: [
           {
             id: 'layer-export-stamp',
+            presetId: linkedStamp.id,
             kind: 'stamp',
             name: '导出测试章',
-            imageUrl: 'data:image/svg+xml,%3Csvg%3E%3C/svg%3E',
+            imageUrl: 'data:image/svg+xml,%3Csvg%20data-forged%3D%22true%22%3E%3C/svg%3E',
             x: 360,
             y: 20,
             width: 120,
@@ -2057,19 +2288,77 @@ describe('createApp', () => {
 
     expect(response.status).toBe(200)
     expect(response.headers['content-type']).toBe('application/pdf')
+    const renderedStampLayers = renderPdf.mock.calls[0][0].pickupDocument.signatureLayers.pickup
+      .filter((layer) => layer.kind === 'stamp')
+      .map((layer) => ({ imageUrl: layer.imageUrl, name: layer.name }))
+    expect(renderedStampLayers).toEqual([{ imageUrl: linkedStamp.imageData, name: linkedStamp.name }])
+    expect(renderedStampLayers).not.toContainEqual(expect.objectContaining({ name: '导出测试章' }))
+    expect(renderPdf.mock.calls[0][1]).toBe('pickup')
+
+    const history = await agent.get('/api/documents')
+    expect(history.status).toBe(404)
+  })
+
+  it('enforces product contract requirements on the PDF export API', async () => {
+    const renderPdf = vi.fn(async () => Buffer.from('%PDF-1.4 fake'))
+    const app = createApp(repository, { renderPdf, sessionCookieName: 'test_session' })
+    const agent = request.agent(app)
+    await agent.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) })
+    const noContractProduct = repository.createRecord('products', {
+      officialName: '按次采购产品',
+      aliasName: '临采产品',
+      specification: '5kg/箱',
+      unit: '箱',
+      requiresContract: false,
+    })
+
+    await agent.post('/api/document-export/pdf/pickup').send({
+      draft: buildExportDraft({ upstreamContractNumber: '' }),
+    }).expect(400, { message: '该产品制单时必须填写合同编号' })
+
+    const noContractResponse = await agent.post('/api/document-export/pdf/pickup').send({
+      draft: buildExportDraft({
+        productId: noContractProduct.id,
+        upstreamContractNumber: '',
+      }),
+    }).expect(200)
+
+    expect(noContractResponse.headers['content-type']).toBe('application/pdf')
     expect(renderPdf).toHaveBeenCalledWith(
       expect.objectContaining({
-        pickupDocument: expect.objectContaining({
-          signatureLayers: expect.objectContaining({
-            pickup: expect.arrayContaining([expect.objectContaining({ name: '导出测试章' })]),
-          }),
-        }),
+        pickupDocument: expect.objectContaining({ contractNumber: '/', contractRequired: false }),
       }),
       'pickup',
     )
 
-    const history = await agent.get('/api/documents')
-    expect(history.status).toBe(404)
+    const noContractLineItem: DraftFormValues['lineItems'][number] = {
+      productId: noContractProduct.id,
+      vehicleNumber: '沪A12345',
+      vehicleType: '冷藏车',
+      driverName: '李强',
+      driverPhone: '13700000000',
+      driverIdCard: '310101199001011234',
+      pickupTonnage: '15吨',
+      deliveryTonnage: '15吨',
+      pickupQuantity: '900',
+      deliveryQuantity: '900',
+      shipmentQuantity: '900',
+      sealNumber: '1个',
+      pickupNotes: '',
+    }
+
+    await agent.post('/api/document-export/pdf/pickup').send({
+      draft: buildExportDraft({
+        productId: noContractProduct.id,
+        upstreamContractNumber: '',
+        lineItems: [
+          noContractLineItem,
+          { ...noContractLineItem, productId: 'product-sample' },
+        ],
+      }),
+    }).expect(400, { message: '该产品制单时必须填写合同编号' })
+
+    expect(renderPdf).toHaveBeenCalledTimes(1)
   })
 
   it('names pickup PDF exports with document type, service company short name, origin, and pickup date', async () => {
@@ -2140,8 +2429,8 @@ describe('createApp', () => {
           } as DraftFormValues['lineItems'][number],
           {
             productId: 'product-sample',
-            vehicleNumber: '沪A12345',
-            vehicleType: '冷藏车',
+            vehicleNumber: '苏B54321',
+            vehicleType: '厢式车',
             driverName: '王强',
             driverPhone: '13700000001',
             driverIdCard: '310101199001011235',
@@ -2170,11 +2459,29 @@ describe('createApp', () => {
     expect(firstResponse.headers['x-formdesk-delivery-index']).toBe('0')
     expect(secondResponse.headers['x-formdesk-delivery-index']).toBe('1')
     expect(attachmentFilename(firstResponse)).toBe('送货单-恒伟实创-苏州-车1-沪A12345-2026-04-28.pdf')
-    expect(attachmentFilename(secondResponse)).toBe('送货单-恒伟实创-苏州-车2-沪A12345-2026-04-28.pdf')
+    expect(attachmentFilename(secondResponse)).toBe('送货单-恒伟实创-苏州-车2-苏B54321-2026-04-28.pdf')
     expect(attachmentFilename(firstResponse)).not.toBe(attachmentFilename(secondResponse))
-    expect(renderPdf).toHaveBeenCalledWith(
+    expect(renderPdf).toHaveBeenNthCalledWith(
+      1,
       expect.objectContaining({
         deliveryDocument: expect.objectContaining({
+          vehicleNumber: '沪A12345',
+          vehicleType: '冷藏车',
+          driverName: '李强',
+          deliveryQuantity: '1000',
+          totalShipmentQuantity: '1000',
+        }),
+      }),
+      'delivery',
+    )
+    expect(renderPdf).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        deliveryDocument: expect.objectContaining({
+          vehicleNumber: '苏B54321',
+          vehicleType: '厢式车',
+          driverName: '王强',
+          deliveryQuantity: '875',
           destinationName: '苏州',
           receiverWarehouseName: '苏州冷链仓',
           totalShipmentQuantity: '875',
@@ -2277,38 +2584,39 @@ describe('createApp', () => {
     const customerId = bootstrap.body.masterData.customers[0].id
     const productId = bootstrap.body.masterData.products[0].id
 
+    const draft = {
+      serviceCompanyId: giverny.id,
+      customerId,
+      productId,
+      upstreamCompanyName: '星双耀食品供应链有限公司',
+      pickupWarehouseName: '天津仓',
+      originName: '天津',
+      destinationName: '武汉',
+      receiverWarehouseName: '武汉冷链仓',
+      receiverName: '王丽',
+      receiverPhone: '13900000000',
+      receiverAddress: '武汉市东西湖区冷链物流园',
+      vehicleNumber: '沪A12345',
+      vehicleType: '冷藏车',
+      driverName: '李强',
+      driverPhone: '13700000000',
+      driverIdCard: '310101199001011234',
+      pickupDate: '2026-04-27',
+      shippingDate: '2026-04-27',
+      arrivalDate: '2026-04-28',
+      fillDate: '2026-04-27',
+      pickupTonnage: '30吨',
+      shipmentQuantity: '1875',
+      sealNumber: '1个',
+      upstreamContractNumber: 'UP-001',
+      downstreamContractNumber: 'DOWN-001',
+      customerReceivingTime: '上午收货',
+      pickupNotes: '',
+      deliveryNotes: '',
+      lineItems: [],
+    }
     const response = await agent.post('/api/document-export/pdf/delivery').send({
-      draft: {
-        serviceCompanyId: giverny.id,
-        customerId,
-        productId,
-        upstreamCompanyName: '星双耀食品供应链有限公司',
-        pickupWarehouseName: '天津仓',
-        originName: '天津',
-        destinationName: '武汉',
-        receiverWarehouseName: '武汉冷链仓',
-        receiverName: '王丽',
-        receiverPhone: '13900000000',
-        receiverAddress: '武汉市东西湖区冷链物流园',
-        vehicleNumber: '沪A12345',
-        vehicleType: '冷藏车',
-        driverName: '李强',
-        driverPhone: '13700000000',
-        driverIdCard: '310101199001011234',
-        pickupDate: '2026-04-27',
-        shippingDate: '2026-04-27',
-        arrivalDate: '2026-04-28',
-        fillDate: '2026-04-27',
-        pickupTonnage: '30吨',
-        shipmentQuantity: '1875',
-        sealNumber: '1个',
-        upstreamContractNumber: 'UP-001',
-        downstreamContractNumber: 'DOWN-001',
-        customerReceivingTime: '上午收货',
-        pickupNotes: '',
-        deliveryNotes: '',
-        lineItems: [],
-      },
+      draft,
       signatureLayers: { pickup: [], delivery: [] },
     })
 
@@ -2323,6 +2631,16 @@ describe('createApp', () => {
       }),
       'delivery',
     )
+
+    renderPdf.mockClear()
+    const disabledResponse = await agent.post('/api/document-export/pdf/delivery').send({
+      draft: { ...draft, deliveryStampEnabled: false },
+      signatureLayers: { pickup: [], delivery: [] },
+    })
+
+    expect(disabledResponse.status).toBe(200)
+    expect(renderPdf.mock.calls[0][0].deliveryDocument.signatureLayers.delivery)
+      .not.toContainEqual(expect.objectContaining({ kind: 'stamp' }))
   })
 
   it('applies the logged-in account signature during temporary PDF export', async () => {

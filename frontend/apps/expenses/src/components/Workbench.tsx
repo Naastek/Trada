@@ -1,11 +1,12 @@
 import { DndContext, DragOverlay, KeyboardSensor, PointerSensor, closestCenter, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from '@dnd-kit/core'
-import { AlertTriangle, ArrowDown, ArrowUp, Check, CheckCircle2, Copy, Download, FolderInput, GripVertical, Link, RotateCw, Send, Trash2, Upload, X, ZoomIn } from 'lucide-react'
+import { AlertTriangle, ArrowDown, ArrowUp, Check, CheckCircle2, Copy, Download, FolderInput, GripVertical, Link, RotateCw, Send, Trash2, X, ZoomIn } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type SetStateAction, type UIEvent as ReactUIEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { Button, IconButton, TextAction } from '@trada/ui/controls'
+import { FileInput, NativeSelectField } from '@trada/ui/form'
 import { Modal, useConfirmDialog } from '@trada/ui/surfaces'
 import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
-import { batchItemFileUrl, createBatch, deleteBatch, deleteBatchItem, downloadBatchExport, fetchBatch, fetchBatches, isRuleWritePartialFailure, previewFeishuSubmission, recognizeMissingBatchItems, reclassifyItems, reorderItems, resolveException, submitFeishuApproval, updateBatchItem, uploadBatchItems, type BatchItem, type BatchSummary, type Exception, type FeishuPreview } from '../api/client'
+import { batchItemFileUrl, createBatch, deleteBatch, deleteBatchItem, downloadBatchExport, fetchBatch, fetchBatches, isRuleWritePartialFailure, previewFeishuSubmission, recognizeMissingBatchItems, reclassifyItems, reorderItems, resolveException, submitFeishuApproval, updateBatchItem, uploadBatchItems, type BatchItem, type BatchSummary, type Exception, type FeishuConnectField, type FeishuPreview } from '../api/client'
 import { applyReclassificationResponse, persistBatchItemReclassification, type WorkbenchBatchPayload } from './workbenchMove'
 
 type BatchPayload = WorkbenchBatchPayload
@@ -75,6 +76,19 @@ function formatBatchTime(value: string) { const date = new Date(value); return N
 function defaultBatchTitle(date = new Date()) { const pad = (value: number) => String(value).padStart(2, '0'); return `报销批次 ${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}` }
 function formatAmount(cents?: number | null) { return cents == null ? '待补充' : new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'CNY' }).format(cents / 100) }
 function totalAmount(items: BatchItem[]) { return visibleItems(items).reduce((total, item) => total + (item.amount_cents ?? 0), 0) }
+function feishuSubmissionMessage(result: { instanceCode: string; duplicate: boolean; localAuditPending: boolean }) {
+  if (result.localAuditPending) return `飞书审批已提交：${result.instanceCode}；内部审计记录等待补齐，请稍后重试。`
+  return result.duplicate ? `该批次已提交飞书：${result.instanceCode}` : `已提交飞书审批：${result.instanceCode}`
+}
+function feishuConnectOptionLabel(option: FeishuConnectField['options'][number]) {
+  const timestamp = option.startTime ? Number(option.startTime) : Number.NaN
+  const startDate = Number.isFinite(timestamp) && !Number.isNaN(new Date(timestamp).getTime()) ? new Date(timestamp).toLocaleDateString('zh-CN') : ''
+  return [option.title || option.approvalName, option.serialId ? `#${option.serialId}` : '', startDate].filter(Boolean).join(' · ')
+}
+function FeishuConnectSelectionField({ field, value, onChange }: { field: FeishuConnectField; value: string; onChange: (value: string) => void }) {
+  const guidance = [field.required ? '此项必选。' : '', field.categories.length ? `适用于：${field.categories.join('、')}。` : '', field.options.length ? '' : '请先在飞书提交并通过对应审批，然后重新打开本窗口。'].filter(Boolean).join('')
+  return <div className="feishu-connect-field"><NativeSelectField label={field.name} options={[{ value: '', label: field.options.length ? `请选择${field.name}` : `暂无已通过的${field.name}` }, ...field.options.map((option) => ({ value: option.instanceCode, label: feishuConnectOptionLabel(option) }))]} required={field.required} value={value} onChange={onChange} />{guidance ? <small>{guidance}</small> : null}</div>
+}
 function reimbursementCopyText(userName: string, items: BatchItem[], categoryOrder: string[]) {
   const invoices = visibleItems(items)
   const categoryNames = [...new Set([...categoryOrder, ...invoices.map((item) => item.classification_category).filter((value): value is string => Boolean(value))])]
@@ -176,7 +190,6 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
   const [batchesLoading, setBatchesLoading] = useState(true)
   const [batchesError, setBatchesError] = useState('')
   const [batchesLoaded, setBatchesLoaded] = useState(false)
-  const fileInputRef = useRef<HTMLInputElement>(null)
   const queueRef = useRef<HTMLElement>(null)
   const reviewRef = useRef<HTMLElement>(null)
   const detailRef = useRef<HTMLElement>(null)
@@ -196,6 +209,8 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
   const [downloading, setDownloading] = useState<'both' | null>(null)
   const [copying, setCopying] = useState(false)
   const [feishuPreview, setFeishuPreview] = useState<FeishuPreview | null>(null)
+  const [feishuConnectSelections, setFeishuConnectSelections] = useState<Record<string, string>>({})
+  const [feishuSubmitError, setFeishuSubmitError] = useState('')
   const [feishuSubmitting, setFeishuSubmitting] = useState(false)
   const [batchAuthoritative, setBatchAuthoritative] = useState(false)
   const [authoritativeFetchFailed, setAuthoritativeFetchFailed] = useState(false)
@@ -242,7 +257,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
   const exportBlocked = batchMutationsBlocked || uploading || reordering || Boolean(resolvingId) || Boolean(deletingItemId) || pendingItems.length > 0 || openExceptions.length > 0 || duplicateGroups.length > 0 || unconfirmedItems.length > 0 || missingAmountItems.length > 0 || downloading !== null || exportItems.length === 0
 
   function setItems(update: SetStateAction<BatchItem[]>) { setData((current) => current ? { ...current, items: typeof update === 'function' ? update(current.items) : update } : current) }
-  function clearFiles() { setFiles([]); if (fileInputRef.current) fileInputRef.current.value = '' }
+  function clearFiles() { setFiles([]) }
   useEffect(() => {
     if (selectedItemId && !selectedItem) setSelectedItemId(null)
   }, [selectedItem, selectedItemId])
@@ -695,23 +710,23 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
     setFeishuSubmitting(true); setError('')
     try {
       const preview = await previewFeishuSubmission(data.batch.id)
-      if (preview.submitMode === 'review') { setFeishuPreview(preview); return }
+      if (preview.submitMode === 'review' || preview.connectFields.length) { setFeishuConnectSelections({}); setFeishuSubmitError(''); setFeishuPreview(preview); return }
       const result = await submitFeishuApproval(data.batch.id, preview)
-      setUploadResult(result.localAuditPending ? `飞书审批已提交：${result.instanceCode}；内部审计记录等待补齐，请稍后重试。` : result.duplicate ? `该批次已提交飞书：${result.instanceCode}` : `已提交飞书审批：${result.instanceCode}`)
+      setUploadResult(feishuSubmissionMessage(result))
     } catch (cause) { setError(errorMessage(cause, '提交飞书审批失败')) }
     finally { setFeishuSubmitting(false) }
   }
   async function confirmFeishuSubmission() {
     if (!data || !feishuPreview || feishuSubmitting) return
-    setFeishuSubmitting(true); setError('')
+    setFeishuSubmitting(true); setFeishuSubmitError('')
     try {
-      const result = await submitFeishuApproval(data.batch.id, feishuPreview)
+      const submission = feishuPreview.connectFields.length ? { ...feishuPreview, connectSelections: feishuConnectSelections } : feishuPreview
+      const result = await submitFeishuApproval(data.batch.id, submission)
       setFeishuPreview(null)
-      setUploadResult(result.localAuditPending ? `飞书审批已提交：${result.instanceCode}；内部审计记录等待补齐，请稍后重试。` : result.duplicate ? `该批次已提交飞书：${result.instanceCode}` : `已提交飞书审批：${result.instanceCode}`)
-    } catch (cause) { setError(errorMessage(cause, '提交飞书审批失败')) }
+      setUploadResult(feishuSubmissionMessage(result))
+    } catch (cause) { setFeishuSubmitError(errorMessage(cause, '提交飞书审批失败')) }
     finally { setFeishuSubmitting(false) }
   }
-
   const hasPendingWork = duplicateGroups.length > 0 || standaloneOpenExceptions.length > 0
   const pendingWorkCount = duplicateGroups.length + standaloneOpenExceptions.length
   const pendingWorkSummary = [duplicateGroups.length ? `${duplicateGroups.length} 组重复` : '', standaloneOpenExceptions.length ? `${standaloneOpenExceptions.length} 张待分类` : ''].filter(Boolean).join(' · ')
@@ -748,9 +763,9 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
     <div className="workbench-flow">
       <aside className="workbench-queue" aria-label="上传队列" ref={queueRef}>
         <header><h3>本批次导入文件 <span>{exportItems.length}</span></h3></header>
-        <section className={files.length ? 'workbench-queue-import workbench-queue-import--ready' : 'workbench-queue-import'} aria-labelledby="workbench-import-title" onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); if (!loading && !uploading && !batchMutationsBlocked) setFiles(Array.from(event.dataTransfer.files)) }}>
+        <section className={files.length ? 'workbench-queue-import workbench-queue-import--ready' : 'workbench-queue-import'} aria-labelledby="workbench-import-title">
           <div className="workbench-queue-import__heading"><FolderInput aria-hidden="true" size={17} /><div><h4 id="workbench-import-title">{data ? '继续向当前批次添加文件' : restoringBatch ? '正在恢复已有批次' : '导入第一批文件'}</h4><p>{data ? `本次文件将追加到“${batchLabel(data.batch)}”，并自动识别、查重和分类。` : restoringBatch ? '文件列表和分类结果加载完成后可继续操作。' : '支持 PDF、JPG 和 PNG，拖到这里也可以选择。'}</p></div></div>
-          <div className="workbench-queue-import__actions"><label className="workbench-upload-button"><Upload aria-hidden="true" size={16} /><span>{files.length ? `重新选择（已选 ${files.length} 个）` : '选择一批票据'}</span><input aria-label="选择报销文件" disabled={loading || uploading || batchMutationsBlocked} multiple ref={fileInputRef} type="file" accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png" onChange={(event) => setFiles(Array.from(event.target.files ?? []))} /></label><Button disabled={files.length === 0 || uploading || loading || batchMutationsBlocked} variant="primary" onClick={() => void upload()}>{uploading ? '正在识别、查重和分类…' : data ? '追加并自动分类' : '创建批次并自动分类'}</Button></div>
+          <div className="workbench-queue-import__actions"><FileInput accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png" className="workbench-queue-file-input" disabled={loading || uploading || batchMutationsBlocked} files={files} instruction="选择、拖拽或粘贴文件" label="报销文件" multiple placeholder="支持 PDF、JPG 和 PNG" onFilesSelect={setFiles} /><Button disabled={files.length === 0 || uploading || loading || batchMutationsBlocked} variant="primary" onClick={() => void upload()}>{uploading ? '正在识别、查重和分类' : data ? '追加并自动分类' : '创建批次并自动分类'}</Button></div>
           <div className="workbench-upload-progress"><CheckCircle2 aria-hidden="true" size={15} /><span>{uploading ? '正在读取票面并分配分类' : files.length ? `本次已选择 ${files.length} 个文件` : restoringBatch ? '正在加载已有文件' : '完成后可继续添加下一批'}</span><progress max={Math.max(files.length, 1)} value={uploading || restoringBatch ? 0.65 : files.length ? 1 : 0} /></div>
           {files.length ? <div className="workbench-import-files" aria-label="本次待导入文件"><strong>本次导入</strong><span>{files.slice(0, 3).map((file) => file.name).join('、')}{files.length > 3 ? `，另有 ${files.length - 3} 个文件` : ''}</span><TextAction onClick={clearFiles}>清空</TextAction></div> : null}
         </section>
@@ -777,8 +792,8 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
     </div>
     {categoryMenu && categoryMenuItems.length ? <CategoryContextMenu categories={categoryNames} deleting={Boolean(deletingItemId)} items={categoryMenuItems} moving={categoryMenuItems.some((item) => movingIds.has(item.id))} point={categoryMenu.point} onClose={closeCategoryMenu} onDelete={() => void removeSelectedItems(categoryMenuItems)} onSelect={reclassifySelection} /> : null}
     <Modal className="workbench-preview-modal" open={previewOpen && Boolean(selectedItem && data)} title={selectedItem ? `查看发票：${selectedItem.original_filename}` : '查看发票'} onClose={() => setPreviewOpen(false)}>{selectedItem && data ? <iframe className="workbench-preview-modal__frame" title={`放大发票预览：${selectedItem.original_filename}`} src={batchItemFileUrl(data.batch.id, selectedItem.id)} /> : null}</Modal>
-    <Modal className="feishu-submit-modal" open={Boolean(feishuPreview)} title="确认提交飞书费用报销" onClose={() => { if (!feishuSubmitting) setFeishuPreview(null) }}>
-      {feishuPreview ? <div className="feishu-submit-preview"><pre>{feishuPreview.summary}</pre><section><strong>费用明细</strong>{feishuPreview.details.map((row) => <div key={row.category}><span>{row.category}</span><span>{row.invoiceCount} 张</span><b>{formatAmount(row.amountCents)}</b></div>)}</section><p>将上传：{feishuPreview.attachments.join('、')}</p><div className="feishu-actions"><Button disabled={feishuSubmitting} variant="primary" onClick={() => void confirmFeishuSubmission()}>{feishuSubmitting ? '正在提交…' : '确认并提交飞书'}</Button><Button disabled={feishuSubmitting} onClick={() => setFeishuPreview(null)}>取消</Button></div></div> : null}
+    <Modal className="feishu-submit-modal" open={Boolean(feishuPreview)} title="确认提交飞书费用报销" onClose={() => { if (!feishuSubmitting) { setFeishuPreview(null); setFeishuSubmitError('') } }}>
+      {feishuPreview ? <div className="feishu-submit-preview">{feishuSubmitError ? <ErrorState message={feishuSubmitError} action={<Button onClick={() => setFeishuSubmitError('')}>关闭</Button>} /> : null}<pre>{feishuPreview.summary}</pre><p><strong>飞书审批发起人：</strong>{feishuPreview.feishuUserName || '未填写名称'}（{feishuPreview.feishuUserId}）</p><section><strong>费用明细</strong>{feishuPreview.details.map((row) => <div key={row.category}><span>{row.reimbursementType === row.category ? row.category : `${row.category} → ${row.reimbursementType}`}</span><span>{row.invoiceCount} 张</span><b>{formatAmount(row.amountCents)}</b></div>)}</section>{feishuPreview.connectFields.length ? <section className="feishu-connect-fields"><strong>关联审批</strong>{feishuPreview.connectFields.map((field) => <FeishuConnectSelectionField field={field} key={field.selectionKey} value={feishuConnectSelections[field.selectionKey] ?? ''} onChange={(value) => setFeishuConnectSelections((current) => ({ ...current, [field.selectionKey]: value }))} />)}</section> : null}<p>将自动上传：{feishuPreview.attachments.join('、')}</p><div className="feishu-actions"><Button disabled={feishuSubmitting || feishuPreview.connectFields.some((field) => field.required && !feishuConnectSelections[field.selectionKey])} variant="primary" onClick={() => void confirmFeishuSubmission()}>{feishuSubmitting ? '正在提交…' : '确认并提交飞书'}</Button><Button disabled={feishuSubmitting} onClick={() => { setFeishuPreview(null); setFeishuSubmitError('') }}>取消</Button></div></div> : null}
     </Modal>
     {confirmDialog}
   </div>

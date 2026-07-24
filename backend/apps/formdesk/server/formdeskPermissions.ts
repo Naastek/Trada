@@ -30,7 +30,7 @@ export const FORMDESK_PERMISSION_CATALOG = [
   { key: 'formdesk.masterData.contracts.write', label: '维护合同', group: '资料' },
   { key: 'formdesk.masterData.warehouses.read', label: '查看仓库', group: '资料' },
   { key: 'formdesk.masterData.warehouses.write', label: '维护仓库', group: '资料' },
-  { key: 'formdesk.customerAssignments.manage', label: '管理客户负责用户', group: '资料' },
+  { key: 'formdesk.customerAssignments.manage', label: '管理资料可见用户', group: '资料' },
   { key: 'formdesk.signingPresets.read', label: '查看签章', group: '签章' },
   { key: 'formdesk.signingPresets.write', label: '维护签章', group: '签章' },
   { key: 'formdesk.settings.view', label: '查看设置', group: '设置' },
@@ -48,33 +48,9 @@ const userPermissionKeys = allPermissionKeys.filter(
   (key) => key !== 'formdesk.customerAssignments.manage',
 )
 
-const guestPermissionKeys: FormDeskPermissionKey[] = [
-  'formdesk.page.draft',
-  'formdesk.page.customers',
-  'formdesk.page.serviceCompanies',
-  'formdesk.page.upstreamCompanies',
-  'formdesk.page.products',
-  'formdesk.page.contracts',
-  'formdesk.page.warehouses',
-  'formdesk.page.signingPresets',
-  'formdesk.page.settings',
-  'formdesk.page.accounts',
-  'formdesk.document.resolve',
-  'formdesk.masterData.customers.read',
-  'formdesk.masterData.serviceCompanies.read',
-  'formdesk.masterData.upstreamCompanies.read',
-  'formdesk.masterData.products.read',
-  'formdesk.masterData.contracts.read',
-  'formdesk.masterData.warehouses.read',
-  'formdesk.signingPresets.read',
-  'formdesk.settings.view',
-  'formdesk.account.view',
-]
-
 export const FORMDESK_ROLE_DEFAULT_PERMISSION_KEYS: Record<UserRole, readonly FormDeskPermissionKey[]> = {
   admin: allPermissionKeys,
   user: userPermissionKeys,
-  guest: guestPermissionKeys,
 }
 
 export function isFormDeskPermissionKey(value: string): value is FormDeskPermissionKey {

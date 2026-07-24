@@ -1,0 +1,26 @@
+{
+  "name": "@trada/formdesk-domain",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "dev": "tsc -p tsconfig.json --watch --preserveWatchOutput",
+    "lint": "tsc -p tsconfig.json --noEmit",
+    "test:run": "vitest run --fileParallelism=false"
+  },
+  "trada": {
+    "ownerApp": "formdesk",
+    "allowedConsumers": [
+      "backend/apps/formdesk/package.json",
+      "frontend/apps/formdesk/package.json"
+    ]
+  },
+  "exports": {
+    "./intake": {
+      "types": "./dist/intake.d.ts",
+      "default": "./dist/intake.js"
+    }
+  },
+  "files": ["dist"]
+}

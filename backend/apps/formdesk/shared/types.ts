@@ -1,6 +1,6 @@
 import type { PermissionDebugContext } from '@trada/shared/moduleAccess'
 
-export type UserRole = 'admin' | 'user' | 'guest'
+export type UserRole = 'admin' | 'user'
 
 export interface FormDeskPermissionCatalogItem {
   key: string
@@ -50,9 +50,21 @@ export interface CustomerAssignmentUser {
   name: string
 }
 
+export interface AssignableUserAccount {
+  authUserId: string
+  username: string
+  name: string
+}
+
 export interface CustomerAssignmentsPayload {
   users: CustomerAssignmentUser[]
   assignments: Record<string, string[]>
+}
+
+export type MasterDataVisibilityResource = 'serviceCompanies' | 'products'
+
+export interface MasterDataVisibilityPayload extends CustomerAssignmentsPayload {
+  resource: MasterDataVisibilityResource
 }
 
 export interface UpstreamCompanyRecord {
@@ -73,6 +85,7 @@ export interface ProductRecord {
   aliasName: string
   specification: string
   unit: string
+  requiresContract: boolean
 }
 
 export type ContractType = 'upstream' | 'downstream' | 'general'
@@ -110,7 +123,7 @@ export type MasterDataResourceName = keyof MasterDataSet
 export interface CreateRecordInputMap {
   customers: Omit<CustomerRecord, 'id'>
   upstreamCompanies: Omit<UpstreamCompanyRecord, 'id'>
-  serviceCompanies: Omit<ServiceCompanyRecord, 'id'>
+  serviceCompanies: Omit<ServiceCompanyRecord, 'id'> & { stamp?: ServiceCompanyStampInput }
   products: Omit<ProductRecord, 'id'>
   contracts: Omit<ContractRecord, 'id'>
   warehouses: Omit<WarehouseRecord, 'id'>
@@ -124,6 +137,13 @@ export interface DocumentDefaults {
 }
 
 export type SigningPresetKind = 'signature' | 'stamp'
+export type SigningDocumentSide = 'pickup' | 'delivery'
+
+export interface ServiceCompanyStampInput {
+  name: string
+  imageData: string
+  documentSides: SigningDocumentSide[]
+}
 
 export interface SigningLayerGeometry {
   x: number
@@ -146,6 +166,7 @@ export interface SigningPresetRecord {
   userId?: string
   serviceCompanyId?: string
   isDefault: boolean
+  documentSides?: SigningDocumentSide[]
   defaultLayers?: SigningPresetDefaultLayers
 }
 
@@ -156,6 +177,7 @@ export interface SigningPresetInput {
   userId?: string
   serviceCompanyId?: string
   isDefault?: boolean
+  documentSides?: SigningDocumentSide[]
   defaultLayers?: SigningPresetDefaultLayers
 }
 
@@ -206,6 +228,7 @@ export interface DraftLineItem {
   shipmentQuantity: string
   sealNumber: string
   pickupNotes: string
+  deliveryNotes?: string
   isPickupTonnageManual?: boolean
   isDeliveryTonnageManual?: boolean
   isPickupQuantityManual?: boolean
@@ -216,6 +239,8 @@ export interface DraftFormValues {
   serviceCompanyId: string
   pickupServiceCompanyId?: string
   deliveryServiceCompanyId?: string
+  pickupStampEnabled?: boolean
+  deliveryStampEnabled?: boolean
   customerId: string
   productId: string
   upstreamCompanyName: string
@@ -267,6 +292,7 @@ export interface ResolvedDocumentLineItem {
   shipmentQuantity: string
   sealNumber: string
   pickupNotes: string
+  deliveryNotes: string
 }
 
 export interface ResolvedPickupDocument {
@@ -287,6 +313,7 @@ export interface ResolvedPickupDocument {
   pickupWarehouseName: string
   pickupNotes: string
   contractNumber: string
+  contractRequired: boolean
   fillDate: string
   operatorName: string
   operatorPhone: string

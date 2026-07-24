@@ -1,6 +1,6 @@
-export type ToastTone = 'info' | 'success' | 'error'
-export type ToastItem = { id: string; message: string; tone?: ToastTone }
-export type ToastEventDetail = { message: string; tone?: ToastTone }
+import { createToastDispatcher, type ToastEventDetail, type ToastItem, type ToastTone } from '@trada/ui/toast'
+
+export type { ToastEventDetail, ToastItem, ToastTone }
 
 export const PASSAUTH_TOAST_EVENT = 'passauth:toast'
 
@@ -10,7 +10,4 @@ function messageTone(value: string): ToastTone {
   return 'info'
 }
 
-export function dispatchToast(message: string, tone?: ToastTone) {
-  if (typeof window === 'undefined' || !message) return
-  window.dispatchEvent(new CustomEvent<ToastEventDetail>(PASSAUTH_TOAST_EVENT, { detail: { message, tone: tone ?? messageTone(message) } }))
-}
+export const dispatchToast = createToastDispatcher(PASSAUTH_TOAST_EVENT, messageTone)

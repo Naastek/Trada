@@ -1097,11 +1097,11 @@ export function FullMatrixPage({
               empty="当前筛选下没有匹配组合"
               rows={summaryDrawer.rows.slice(0, 20) as unknown as Record<string, unknown>[]}
               columns={[
-                { key: 'product', title: 'SKU', render: (row) => String((row as unknown as FullMatrixRow).productName) },
-                { key: 'warehouse', title: '大仓', render: (row) => String((row as unknown as FullMatrixRow).warehouseName) },
-                { key: 'current', title: '当前库存', render: (row) => `${ton((row as unknown as FullMatrixRow).currentInventoryQtyTon)} 吨` },
-                { key: 'lowest', title: '最低期末', render: (row) => `${ton((row as unknown as FullMatrixRow).lowestProjectedBalanceQtyTon)} 吨` },
-                { key: 'date', title: '最早风险日', render: (row) => displayDate((row as unknown as FullMatrixRow).earliestRiskDate) },
+                { key: 'product', title: 'SKU', width: 'identity', render: (row) => String((row as unknown as FullMatrixRow).productName) },
+                { key: 'warehouse', title: '大仓', width: 'identity', render: (row) => String((row as unknown as FullMatrixRow).warehouseName) },
+                { key: 'current', title: '当前库存', width: 'quantity', render: (row) => `${ton((row as unknown as FullMatrixRow).currentInventoryQtyTon)} 吨` },
+                { key: 'lowest', title: '最低期末', width: 'quantity', render: (row) => `${ton((row as unknown as FullMatrixRow).lowestProjectedBalanceQtyTon)} 吨` },
+                { key: 'date', title: '最早风险日', width: 'date', render: (row) => displayDate((row as unknown as FullMatrixRow).earliestRiskDate) },
               ]}
             />
             <PageActions>

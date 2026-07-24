@@ -103,6 +103,7 @@ export function createEmptyLineItem(): DraftLineItem {
     shipmentQuantity: '',
     sealNumber: '',
     pickupNotes: '',
+    deliveryNotes: '',
   }
 }
 
@@ -322,10 +323,11 @@ export function normalizeLineItems(
             shipmentQuantity: current?.shipmentQuantity ?? '',
             sealNumber: current?.sealNumber ?? '',
             pickupNotes: current?.pickupNotes ?? '',
+            deliveryNotes: current?.deliveryNotes ?? '',
           },
         ]
 
-  const normalized: DraftLineItem[] = source.slice(0, DOCUMENT_DETAIL_LINE_COUNT).map((item) => {
+  const normalized: DraftLineItem[] = source.slice(0, DOCUMENT_DETAIL_LINE_COUNT).map((item, index) => {
     const shipmentQuantity = item.shipmentQuantity ?? ''
     const pickupQuantity = item.pickupQuantity ?? shipmentQuantity
     const deliveryQuantity = (item.deliveryQuantity ?? shipmentQuantity) || pickupQuantity
@@ -352,6 +354,12 @@ export function normalizeLineItems(
       shipmentQuantity: pickupQuantity || shipmentQuantity,
       sealNumber: item.sealNumber ?? '',
       pickupNotes: item.pickupNotes ?? '',
+      deliveryNotes:
+        typeof item.deliveryNotes === 'string'
+          ? item.deliveryNotes
+          : index === 0
+            ? current?.deliveryNotes ?? ''
+            : '',
       isPickupTonnageManual: isManualFlag(item.isPickupTonnageManual),
       isDeliveryTonnageManual: shouldTreatAsManual(
         deliveryTonnage,
@@ -416,7 +424,13 @@ export function syncDraftFromLineItems(
       deliveryQuantity,
       shipmentQuantity: pickupQuantity || legacyQuantity,
       sealNumber: item.sealNumber || (index === 0 ? values.sealNumber : ''),
-      pickupNotes: item.pickupNotes || (index === 0 ? values.pickupNotes || values.deliveryNotes : ''),
+      pickupNotes: item.pickupNotes || (index === 0 ? values.pickupNotes : ''),
+      deliveryNotes:
+        typeof item.deliveryNotes === 'string'
+          ? item.deliveryNotes
+          : index === 0
+            ? values.deliveryNotes
+            : '',
       isPickupTonnageManual: pickupTonnageManual,
       isDeliveryTonnageManual: deliveryTonnageManual,
       isPickupQuantityManual: isManualFlag(item.isPickupQuantityManual) && pickupQuantity.trim() !== '',
@@ -467,7 +481,7 @@ export function syncDraftFromLineItems(
     shipmentQuantity: primaryPickupQuantity || values.shipmentQuantity,
     sealNumber: primary.sealNumber || values.sealNumber,
     pickupNotes: primary.pickupNotes || values.pickupNotes,
-    deliveryNotes: primary.pickupNotes || values.deliveryNotes,
+    deliveryNotes: primary.deliveryNotes || values.deliveryNotes,
   }
 }
 
@@ -478,6 +492,8 @@ export function createBlankDraftValues(
   const today = todayInputValue(now)
   const values: DraftFormValues = {
     serviceCompanyId: findDefaultServiceCompanyId(bootstrap),
+    pickupStampEnabled: true,
+    deliveryStampEnabled: true,
     customerId: findDefaultCustomerId(bootstrap),
     productId: '',
     upstreamCompanyName: bootstrap.masterData.upstreamCompanies[0]?.name ?? '',
@@ -514,7 +530,32 @@ export function createBlankDraftValues(
   return syncDraftFromLineItems(applyCustomerServiceCompanyDefaults(values, bootstrap), bootstrap)
 }
 
-export function getDraftExportMissingFields(values: DraftFormValues): string[] {
+export function draftRequiresContract(
+  values: DraftFormValues,
+  products?: ProductRecord[],
+): boolean {
+  if (!products) {
+    return true
+  }
+
+  const selectedProductIds = new Set(
+    [values.productId, ...values.lineItems.map((lineItem) => lineItem.productId)].filter(Boolean),
+  )
+
+  if (selectedProductIds.size === 0) {
+    return true
+  }
+
+  return [...selectedProductIds].some((productId) => {
+    const product = products.find((record) => record.id === productId)
+    return product?.requiresContract !== false
+  })
+}
+
+export function getDraftExportMissingFields(
+  values: DraftFormValues,
+  products?: ProductRecord[],
+): string[] {
   const missing: string[] = []
 
   if (!(values.pickupServiceCompanyId || values.serviceCompanyId).trim()) missing.push('提货抬头')
@@ -525,15 +566,15 @@ export function getDraftExportMissingFields(values: DraftFormValues): string[] {
   if (!values.pickupWarehouseName.trim()) missing.push('提货仓')
   if (!values.receiverWarehouseName.trim()) missing.push('收货仓')
   if (!values.receiverName.trim()) missing.push('接收人')
-  if (!values.upstreamContractNumber.trim()) missing.push('合同编号')
+  if (draftRequiresContract(values, products) && !values.upstreamContractNumber.trim()) missing.push('合同编号')
   if (!values.vehicleNumber.trim()) missing.push('车牌号')
   if (!values.driverName.trim()) missing.push('司机')
 
   return missing
 }
 
-export function getDraftAttentionMissingFields(values: DraftFormValues): string[] {
-  const missing = new Set(getDraftExportMissingFields(values))
+export function getDraftAttentionMissingFields(values: DraftFormValues, products?: ProductRecord[]): string[] {
+  const missing = new Set(getDraftExportMissingFields(values, products))
 
   if (!values.pickupDate.trim()) missing.add('提货日期')
   if (!values.receiverPhone.trim()) missing.add('接收电话')

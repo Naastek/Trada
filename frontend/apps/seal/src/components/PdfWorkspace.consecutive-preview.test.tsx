@@ -87,7 +87,7 @@ describe('PdfWorkspace consecutive seal preview reference frame', () => {
     pdfMocks.getViewport.mockClear()
     Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
       configurable: true,
-      value: vi.fn(() => ({})),
+      value: vi.fn(() => ({ drawImage: vi.fn() })),
     })
     Object.defineProperty(HTMLCanvasElement.prototype, 'toDataURL', {
       configurable: true,

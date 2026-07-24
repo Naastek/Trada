@@ -26,13 +26,34 @@ test('boundary scanner includes source coverage modules but ignores generated co
     )
     await writeFixtureFile(
       fixtureRoot,
+      'packages/shared/src/app-manifest.json',
+      JSON.stringify({
+        schemaVersion: 1,
+        apps: [{
+          key: 'stoka',
+          technicalKey: 'stoka',
+          label: 'Stoka',
+          kind: 'business-app',
+          lifecycle: 'active',
+          runtimeEnabled: true,
+          grantable: true,
+          localPort: 3000,
+          publicBasePath: '/trada/stoka/',
+          apiBasePath: '/trada/stoka/api',
+          frontend: { workspace: 'frontend/apps/stoka', packageName: '@trada/stoka-web', sourceRoots: ['src'] },
+          backend: { workspace: 'backend/apps/stoka', packageName: '@trada/stoka-api', sourceRoots: ['server'] },
+        }],
+      }),
+    )
+    await writeFixtureFile(
+      fixtureRoot,
       'backend/apps/stoka/server/badBackendImport.ts',
       "import { Button } from '@trada/ui/controls'\nexport const button = Button\n",
     )
     await writeFixtureFile(
       fixtureRoot,
       'backend/apps/stoka/package.json',
-      JSON.stringify({ dependencies: { react: 'latest' } }, null, 2),
+      JSON.stringify({ name: '@trada/stoka-api', dependencies: { react: 'latest' } }, null, 2),
     )
     await writeFixtureFile(
       fixtureRoot,
@@ -42,7 +63,7 @@ test('boundary scanner includes source coverage modules but ignores generated co
     await writeFixtureFile(
       fixtureRoot,
       'frontend/apps/stoka/package.json',
-      JSON.stringify({ dependencies: { express: 'latest' } }, null, 2),
+      JSON.stringify({ name: '@trada/stoka-web', dependencies: { express: 'latest' } }, null, 2),
     )
     await writeFixtureFile(
       fixtureRoot,
@@ -123,19 +144,394 @@ test('boundary scanner includes source coverage modules but ignores generated co
   }
 })
 
-test('build-only Vite and tsx packages are not production runtime dependencies', async () => {
-  for (const app of ['platform', 'formdesk', 'stoka', 'seal', 'fapiaorule']) {
-    const manifest = JSON.parse(await readFile(path.join(repoRoot, 'frontend/apps', app, 'package.json'), 'utf8'))
-    assert.equal(manifest.dependencies?.vite, undefined, `${app} must not ship Vite as a runtime dependency`)
-    assert.equal(manifest.dependencies?.['@vitejs/plugin-react'], undefined, `${app} must not ship the Vite React plugin at runtime`)
-    assert.match(manifest.devDependencies?.vite ?? '', /^\^8\./)
-    assert.match(manifest.devDependencies?.['@vitejs/plugin-react'] ?? '', /^\^6\./)
-  }
+test('boundary scanner derives app roots from the manifest and rejects unregistered or cross-app sources', async () => {
+  const fixtureRoot = await mkdtemp(path.join(os.tmpdir(), 'trada-manifest-boundaries-'))
+  try {
+    await writeFixtureFile(
+      fixtureRoot,
+      'packages/shared/src/app-manifest.json',
+      JSON.stringify({
+        schemaVersion: 1,
+        apps: [
+          {
+            key: 'alpha',
+            technicalKey: 'alpha',
+            label: 'Alpha',
+            kind: 'business-app',
+            lifecycle: 'active',
+            runtimeEnabled: true,
+            grantable: true,
+            localPort: 8001,
+            publicBasePath: '/trada/alpha/',
+            apiBasePath: '/trada/alpha/api',
+            frontend: { workspace: 'frontend/apps/alpha', packageName: '@trada/alpha-web', sourceRoots: ['src'] },
+            backend: { workspace: 'backend/apps/alpha', packageName: '@trada/alpha-api', sourceRoots: ['server'] },
+          },
+          {
+            key: 'beta',
+            technicalKey: 'beta',
+            label: 'Beta',
+            kind: 'business-app',
+            lifecycle: 'active',
+            runtimeEnabled: true,
+            grantable: true,
+            localPort: 8002,
+            publicBasePath: '/trada/beta/',
+            apiBasePath: '/trada/beta/api',
+            frontend: { workspace: 'frontend/apps/beta', packageName: '@trada/beta-web', sourceRoots: ['src', 'missing-source'] },
+            backend: { workspace: 'backend/apps/beta', packageName: '@trada/beta-api', sourceRoots: ['server'] },
+          },
+        ],
+      }),
+    )
+    await writeFixtureFile(
+      fixtureRoot,
+      'frontend/apps/alpha/src/crossApp.ts',
+      "import { owner } from '../../beta/src/owner'\nexport const value = owner\n",
+    )
+    await writeFixtureFile(
+      fixtureRoot,
+      'frontend/apps/alpha/src/crossAlias.ts',
+      "import { owner } from '@/../../beta/src/owner'\nexport const value = owner\n",
+    )
+    await writeFixtureFile(fixtureRoot, 'frontend/apps/beta/src/owner.ts', 'export const owner = true\n')
+    await writeFixtureFile(
+      fixtureRoot,
+      'backend/apps/alpha/server/crossPackage.ts',
+      "import { owner } from '@trada/beta-api/internal'\nexport const value = owner\n",
+    )
+    await writeFixtureFile(
+      fixtureRoot,
+      'frontend/apps/alpha/src/backendPackageLeak.ts',
+      "import { alpha } from '@trada/alpha-api/internal'\nexport const leaked = alpha\n",
+    )
+    await writeFixtureFile(
+      fixtureRoot,
+      'backend/apps/alpha/server/frontendPackageLeak.ts',
+      "import { alpha } from '@trada/alpha-web/private'\nexport const leaked = alpha\n",
+    )
+    await writeFixtureFile(fixtureRoot, 'frontend/apps/unregistered/src/index.ts', 'export const value = true\n')
+    await writeFixtureFile(fixtureRoot, 'backend/apps/alpha/server/index.ts', 'export const value = true\n')
+    await writeFixtureFile(fixtureRoot, 'backend/apps/beta/server/index.ts', 'export const value = true\n')
+    await writeFixtureFile(fixtureRoot, 'frontend/apps/alpha/package.json', JSON.stringify({
+      name: '@trada/alpha-web',
+      dependencies: {
+        '@trada/alpha-api': 'file:../../../backend/apps/alpha',
+        '@trada/beta-web': 'file:../beta',
+      },
+    }))
+    await writeFixtureFile(fixtureRoot, 'frontend/apps/beta/package.json', JSON.stringify({ name: '@trada/not-beta-web' }))
+    await writeFixtureFile(fixtureRoot, 'backend/apps/alpha/package.json', JSON.stringify({
+      name: '@trada/alpha-api',
+      dependencies: {
+        '@trada/alpha-web': 'file:../../../frontend/apps/alpha',
+        '@trada/beta-api': 'file:../beta',
+      },
+    }))
+    await writeFixtureFile(
+      fixtureRoot,
+      'packages/shared/src/appLeak.ts',
+      "import { alpha } from '@trada/alpha-api/internal'\nexport const leaked = alpha\n",
+    )
+    await writeFixtureFile(
+      fixtureRoot,
+      'packages/contracts/src/appLeak.ts',
+      "import type { Alpha } from '@trada/alpha-web/private'\nexport type Leaked = Alpha\n",
+    )
+    await writeFixtureFile(
+      fixtureRoot,
+      'frontend/packages/ui/src/appLeak.ts',
+      "export { alpha } from '@trada/alpha-api/internal'\n",
+    )
+    await writeFixtureFile(fixtureRoot, 'packages/shared/package.json', JSON.stringify({ name: '@trada/shared', dependencies: { '@trada/alpha-api': 'workspace:*' } }))
+    await writeFixtureFile(fixtureRoot, 'packages/contracts/package.json', JSON.stringify({ name: '@trada/contracts', dependencies: { '@trada/alpha-web': 'workspace:*' } }))
+    await writeFixtureFile(fixtureRoot, 'frontend/packages/ui/package.json', JSON.stringify({ name: '@trada/ui', dependencies: { '@trada/alpha-api': 'workspace:*' } }))
 
-  for (const app of ['platform', 'formdesk', 'seal', 'fapiaorule']) {
-    const manifest = JSON.parse(await readFile(path.join(repoRoot, 'backend/apps', app, 'package.json'), 'utf8'))
-    assert.equal(manifest.dependencies?.tsx, undefined, `${app} must not ship tsx in the compiled runtime`)
-    assert.match(manifest.devDependencies?.tsx ?? '', /^\^4\./)
+    const report = await evaluateDependencyBoundaries({ repoRoot: fixtureRoot })
+
+    assert.ok(report.violations.some((violation) =>
+      violation.rule === 'frontend-app-no-cross-app-imports' &&
+      violation.file === 'frontend/apps/alpha/src/crossApp.ts',
+    ))
+    assert.ok(report.violations.some((violation) =>
+      violation.rule === 'app-manifest-unregistered-frontend-app' &&
+      violation.file === 'frontend/apps/unregistered',
+    ))
+    assert.ok(report.violations.some((violation) =>
+      violation.rule === 'backend-app-no-cross-app-imports' &&
+      violation.file === 'backend/apps/alpha/server/crossPackage.ts',
+    ))
+    assert.ok(report.violations.some((violation) =>
+      violation.rule === 'frontend-no-server-imports' &&
+      violation.file === 'frontend/apps/alpha/src/backendPackageLeak.ts' &&
+      violation.import === '@trada/alpha-api/internal',
+    ))
+    assert.ok(report.violations.some((violation) =>
+      violation.rule === 'backend-no-frontend-imports' &&
+      violation.file === 'backend/apps/alpha/server/frontendPackageLeak.ts' &&
+      violation.import === '@trada/alpha-web/private',
+    ))
+    assert.ok(report.violations.some((violation) =>
+      violation.rule === 'frontend-app-no-cross-app-imports' &&
+      violation.file === 'frontend/apps/alpha/src/crossAlias.ts',
+    ))
+    assert.ok(report.violations.some((violation) =>
+      violation.rule === 'frontend-app-manifest-no-cross-app-deps' &&
+      violation.file === 'frontend/apps/alpha/package.json',
+    ))
+    assert.ok(report.violations.some((violation) =>
+      violation.rule === 'backend-app-manifest-no-cross-app-deps' &&
+      violation.file === 'backend/apps/alpha/package.json',
+    ))
+    assert.ok(report.violations.some((violation) =>
+      violation.rule === 'frontend-manifest-no-backend-runtime-deps' &&
+      violation.file === 'frontend/apps/alpha/package.json' &&
+      violation.dependency === '@trada/alpha-api',
+    ))
+    assert.ok(report.violations.some((violation) =>
+      violation.rule === 'backend-manifest-no-frontend-runtime-deps' &&
+      violation.file === 'backend/apps/alpha/package.json' &&
+      violation.dependency === '@trada/alpha-web',
+    ))
+    assert.ok(report.violations.some((violation) =>
+      violation.rule === 'app-manifest-frontend-package-name-mismatch' &&
+      violation.file === 'frontend/apps/beta/package.json',
+    ))
+    assert.ok(report.violations.some((violation) =>
+      violation.rule === 'app-manifest-missing-backend-package-manifest' &&
+      violation.file === 'backend/apps/beta/package.json',
+    ))
+    assert.ok(report.violations.some((violation) =>
+      violation.rule === 'app-manifest-missing-frontend-source-root' &&
+      violation.file === 'frontend/apps/beta/missing-source',
+    ))
+    assert.ok(report.violations.some((violation) =>
+      violation.rule === 'shared-no-react-server-db-imports' &&
+      violation.file === 'packages/shared/src/appLeak.ts' &&
+      violation.import === '@trada/alpha-api/internal',
+    ))
+    assert.ok(report.violations.some((violation) =>
+      violation.rule === 'contracts-no-runtime-imports' &&
+      violation.file === 'packages/contracts/src/appLeak.ts' &&
+      violation.import === '@trada/alpha-web/private',
+    ))
+    assert.ok(report.violations.some((violation) =>
+      violation.rule === 'ui-no-app-or-server-imports' &&
+      violation.file === 'frontend/packages/ui/src/appLeak.ts' &&
+      violation.import === '@trada/alpha-api/internal',
+    ))
+    assert.ok(report.violations.some((violation) =>
+      violation.rule === 'shared-manifest-no-runtime-deps' &&
+      violation.file === 'packages/shared/package.json' &&
+      violation.dependency === '@trada/alpha-api',
+    ))
+    assert.ok(report.violations.some((violation) =>
+      violation.rule === 'contracts-manifest-no-runtime-deps' &&
+      violation.file === 'packages/contracts/package.json' &&
+      violation.dependency === '@trada/alpha-web',
+    ))
+    assert.ok(report.violations.some((violation) =>
+      violation.rule === 'frontend-ui-manifest-no-app-runtime-deps' &&
+      violation.file === 'frontend/packages/ui/package.json' &&
+      violation.dependency === '@trada/alpha-api',
+    ))
+  } finally {
+    await rm(fixtureRoot, { recursive: true, force: true })
+  }
+})
+
+test('backend shared infrastructure rejects App source and package dependencies while allowing shared contracts', async () => {
+  const fixtureRoot = await mkdtemp(path.join(os.tmpdir(), 'trada-backend-shared-boundaries-'))
+  try {
+    await writeFixtureFile(
+      fixtureRoot,
+      'packages/shared/src/app-manifest.json',
+      JSON.stringify({
+        schemaVersion: 1,
+        apps: [{
+          key: 'seal',
+          technicalKey: 'seal',
+          label: 'Seal',
+          kind: 'business-app',
+          lifecycle: 'active',
+          runtimeEnabled: true,
+          grantable: true,
+          localPort: 8792,
+          publicBasePath: '/trada/seal/',
+          apiBasePath: '/trada/seal/api',
+          frontend: { workspace: 'frontend/apps/seal', packageName: '@trada/seal-web', sourceRoots: ['src'] },
+          backend: { workspace: 'backend/apps/seal', packageName: '@trada/seal-api', sourceRoots: ['server'] },
+        }],
+      }),
+    )
+    await writeFixtureFile(fixtureRoot, 'frontend/apps/seal/src/index.ts', 'export const sealWeb = true\n')
+    await writeFixtureFile(fixtureRoot, 'backend/apps/seal/server/index.ts', 'export const sealApi = true\n')
+    await writeFixtureFile(fixtureRoot, 'frontend/apps/seal/package.json', JSON.stringify({ name: '@trada/seal-web' }))
+    await writeFixtureFile(fixtureRoot, 'backend/apps/seal/package.json', JSON.stringify({ name: '@trada/seal-api' }))
+    await writeFixtureFile(
+      fixtureRoot,
+      'packages/backend-kit/src/appSourceLeak.ts',
+      "import { createApp } from '../../../backend/apps/seal/server/createApp'\nexport const leaked = createApp\n",
+    )
+    await writeFixtureFile(
+      fixtureRoot,
+      'packages/backend-kit/src/appPackageLeak.ts',
+      "import { createApp } from '@trada/seal-api/createApp'\nexport const leaked = createApp\n",
+    )
+    await writeFixtureFile(
+      fixtureRoot,
+      'packages/backend-kit/src/frontendRuntimeLeak.ts',
+      "import { Button } from '@trada/ui/controls'\nexport const leaked = Button\n",
+    )
+    await writeFixtureFile(
+      fixtureRoot,
+      'packages/backend-kit/src/safeTransport.ts',
+      "import type { PlatformModuleAccessResponseDto } from '@trada/contracts/passauth'\nimport { MODULE_KEYS } from '@trada/shared/moduleAccess'\nexport const safe = [MODULE_KEYS, null as PlatformModuleAccessResponseDto | null]\n",
+    )
+    await writeFixtureFile(fixtureRoot, 'packages/contracts/package.json', JSON.stringify({ name: '@trada/contracts' }))
+    await writeFixtureFile(fixtureRoot, 'packages/shared/package.json', JSON.stringify({ name: '@trada/shared' }))
+    await writeFixtureFile(fixtureRoot, 'packages/backend-kit/package.json', JSON.stringify({
+      name: '@trada/backend-kit',
+      dependencies: {
+        '@trada/contracts': 'file:../contracts',
+        '@trada/seal-api': 'file:../../backend/apps/seal',
+        '@trada/shared': 'file:../shared',
+        react: '^19.2.5',
+      },
+      devDependencies: {
+        '@trada/seal-web': 'file:../../frontend/apps/seal',
+        '@trada/ui': 'file:../../frontend/packages/ui',
+      },
+      optionalDependencies: {
+        vite: '^8.0.1',
+      },
+      peerDependencies: {
+        'react-dom': '^19.2.5',
+      },
+    }))
+
+    const report = await evaluateDependencyBoundaries({ repoRoot: fixtureRoot })
+
+    assert.equal(report.ok, false)
+    assert.ok(report.violations.some((violation) =>
+      violation.rule === 'backend-shared-no-app-source-imports' &&
+      violation.file === 'packages/backend-kit/src/appSourceLeak.ts' &&
+      violation.import === '../../../backend/apps/seal/server/createApp',
+    ))
+    assert.ok(report.violations.some((violation) =>
+      violation.rule === 'backend-shared-no-app-package-imports' &&
+      violation.file === 'packages/backend-kit/src/appPackageLeak.ts' &&
+      violation.import === '@trada/seal-api/createApp',
+    ))
+    assert.ok(report.violations.some((violation) =>
+      violation.rule === 'backend-shared-no-frontend-runtime-imports' &&
+      violation.file === 'packages/backend-kit/src/frontendRuntimeLeak.ts' &&
+      violation.import === '@trada/ui/controls',
+    ))
+    assert.ok(report.violations.some((violation) =>
+      violation.rule === 'backend-shared-manifest-no-app-deps' &&
+      violation.file === 'packages/backend-kit/package.json' &&
+      violation.dependencySection === 'dependencies' &&
+      violation.dependency === '@trada/seal-api',
+    ))
+    assert.ok(report.violations.some((violation) =>
+      violation.rule === 'backend-shared-manifest-no-app-deps' &&
+      violation.file === 'packages/backend-kit/package.json' &&
+      violation.dependencySection === 'devDependencies' &&
+      violation.dependency === '@trada/seal-web',
+    ))
+    for (const [dependencySection, dependency] of [
+      ['dependencies', 'react'],
+      ['devDependencies', '@trada/ui'],
+      ['optionalDependencies', 'vite'],
+      ['peerDependencies', 'react-dom'],
+    ]) {
+      assert.ok(report.violations.some((violation) =>
+        violation.rule === 'backend-shared-manifest-no-frontend-runtime-deps' &&
+        violation.file === 'packages/backend-kit/package.json' &&
+        violation.dependencySection === dependencySection &&
+        violation.dependency === dependency,
+      ))
+    }
+    assert.equal(
+      report.violations.some((violation) => violation.file === 'packages/backend-kit/src/safeTransport.ts'),
+      false,
+    )
+    assert.equal(
+      report.violations.some((violation) =>
+        violation.file === 'packages/backend-kit/package.json' &&
+        (violation.dependency === '@trada/contracts' || violation.dependency === '@trada/shared'),
+      ),
+      false,
+    )
+  } finally {
+    await rm(fixtureRoot, { recursive: true, force: true })
+  }
+})
+
+test('boundary scanner fails closed when the app manifest is missing', async () => {
+  const fixtureRoot = await mkdtemp(path.join(os.tmpdir(), 'trada-missing-manifest-'))
+  try {
+    await writeFixtureFile(fixtureRoot, 'frontend/apps/expenses/src/index.ts', 'export const value = true\n')
+    const report = await evaluateDependencyBoundaries({ repoRoot: fixtureRoot })
+
+    assert.equal(report.ok, false)
+    assert.ok(report.violations.some((violation) =>
+      violation.rule === 'app-manifest-missing' &&
+      violation.file === 'packages/shared/src/app-manifest.json',
+    ))
+    const strictResult = spawnSync(
+      process.execPath,
+      [path.join(repoRoot, 'scripts/check-boundaries.mjs'), '--strict', '--repo-root', fixtureRoot],
+      { encoding: 'utf8' },
+    )
+    assert.notEqual(strictResult.status, 0)
+  } finally {
+    await rm(fixtureRoot, { recursive: true, force: true })
+  }
+})
+
+test('root build and test commands run architecture verification before broad work', async () => {
+  const manifest = JSON.parse(await readFile(path.join(repoRoot, 'package.json'), 'utf8'))
+  const sharedManifest = JSON.parse(await readFile(path.join(repoRoot, 'packages/shared/package.json'), 'utf8'))
+  assert.match(manifest.scripts?.build ?? '', /^npm run verify:architecture && /)
+  assert.match(manifest.scripts?.test ?? '', /^npm run verify:architecture && /)
+  assert.equal(
+    manifest.scripts?.['generate:app-manifest'],
+    'npm --workspace ./packages/shared run generate:app-manifest',
+  )
+  assert.equal(
+    sharedManifest.scripts?.build,
+    'node scripts/generate-app-manifest.mjs --regenerate',
+  )
+  assert.equal(
+    sharedManifest.scripts?.['generate:app-manifest'],
+    'node scripts/generate-app-manifest.mjs --regenerate',
+  )
+  assert.equal(manifest.scripts?.['verify:architecture'], 'npm run test:packages && node scripts/verify-architecture.mjs')
+})
+
+test('build-only Vite and tsx packages are not production runtime dependencies', async () => {
+  const appManifest = JSON.parse(await readFile(
+    path.join(repoRoot, 'packages/shared/src/app-manifest.json'),
+    'utf8',
+  ))
+  for (const app of appManifest.apps) {
+    const frontendManifest = JSON.parse(await readFile(
+      path.join(repoRoot, app.frontend.workspace, 'package.json'),
+      'utf8',
+    ))
+    assert.equal(frontendManifest.dependencies?.vite, undefined, `${app.key} must not ship Vite as a runtime dependency`)
+    assert.equal(frontendManifest.dependencies?.['@vitejs/plugin-react'], undefined, `${app.key} must not ship the Vite React plugin at runtime`)
+    assert.match(frontendManifest.devDependencies?.vite ?? '', /^\^8\./)
+    assert.match(frontendManifest.devDependencies?.['@vitejs/plugin-react'] ?? '', /^\^6\./)
+
+    const backendManifest = JSON.parse(await readFile(
+      path.join(repoRoot, app.backend.workspace, 'package.json'),
+      'utf8',
+    ))
+    assert.equal(backendManifest.dependencies?.tsx, undefined, `${app.key} must not ship tsx in the compiled runtime`)
+    assert.match(backendManifest.devDependencies?.tsx ?? '', /^\^4\./)
   }
 })
 

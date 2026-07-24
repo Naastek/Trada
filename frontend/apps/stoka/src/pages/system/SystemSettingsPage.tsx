@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { DatabaseBackup, RotateCcw, Save, Upload } from 'lucide-react'
-import { ThemeMode, AppData, BackupRow, User } from '../../types'
-import { ThemeChoiceGroup } from '@trada/ui/shell'
+import { AppData, BackupRow, User } from '../../types'
 import { EmptyState, ErrorState, LoadingState, PermissionGate } from '@trada/ui/states'
 import { fetchBackups, patchJson, putJson, requestErrorMessage, requestJson } from '../../api/client'
 import { useConfirmDialog } from '@trada/ui/surfaces'
@@ -102,8 +101,6 @@ export function SystemSettingsPage({
   reload,
   user,
   onUserPreferencesChange,
-  theme,
-  onThemeChange,
   sidebarCollapsed,
   onSidebarCollapsedChange,
   canManageBackups,
@@ -114,8 +111,6 @@ export function SystemSettingsPage({
   reload: () => Promise<void>
   user: User
   onUserPreferencesChange: (preferences: UserPreferenceResponse) => void
-  theme: ThemeMode
-  onThemeChange: (theme: ThemeMode) => void
   sidebarCollapsed: boolean
   onSidebarCollapsedChange: (collapsed: boolean) => void
   canManageBackups: boolean
@@ -133,8 +128,6 @@ export function SystemSettingsPage({
               </div>
               <div className="settings-section settings-section--interface">
                 <InterfacePreferenceSettings
-                  theme={theme}
-                  onThemeChange={onThemeChange}
                   sidebarCollapsed={sidebarCollapsed}
                   onSidebarCollapsedChange={onSidebarCollapsedChange}
                 />
@@ -174,26 +167,15 @@ type UserPreferenceResponse = Partial<Pick<
 }
 
 function InterfacePreferenceSettings({
-  theme,
-  onThemeChange,
   sidebarCollapsed,
   onSidebarCollapsedChange,
 }: {
-  theme: ThemeMode
-  onThemeChange: (theme: ThemeMode) => void
   sidebarCollapsed: boolean
   onSidebarCollapsedChange: (collapsed: boolean) => void
 }) {
   return (
     <Panel title="界面偏好">
       <div className="settings-grid settings-grid--single">
-        <section className="setting-row setting-row--wide">
-          <span>
-            <strong>主题</strong>
-            <small>主题会按当前账号保存。</small>
-          </span>
-          <ThemeChoiceGroup theme={theme} onThemeChange={onThemeChange} />
-        </section>
         <label className="setting-row setting-row--wide setting-row--toggle">
           <span>
             <strong>左侧导航</strong>
@@ -420,10 +402,11 @@ function BusinessParameterSettings({ data, reload }: { data: AppData; reload: ()
                 <DataTable
                   rows={rows as unknown as Record<string, unknown>[]}
                   columns={[
-                    { key: 'label', title: '参数', render: (row) => parameterLabel(row) },
+                    { key: 'label', title: '参数', width: 'identity', render: (row) => parameterLabel(row) },
                     {
                       key: 'value',
                       title: '当前值',
+                      width: 'wide-content',
                       render: (row) => (
                         <input
                           aria-label={`${parameterLabel(row)} 当前值`}
@@ -452,6 +435,7 @@ function BusinessParameterSettings({ data, reload }: { data: AppData; reload: ()
                     {
                       key: 'action',
                       title: '操作',
+                      width: 'actions',
                       render: (row) => (
                         <TextAction icon={<Save size={13} />} onClick={() => void save(String(row.key))}>
                           保存
@@ -650,14 +634,15 @@ export function BackupManagementPanels({
         ) : null}
         {!backupsLoading && !backupsError && backups.length === 0 ? <EmptyState title="暂无备份" /> : null}
         {!backupsLoading && !backupsError && backups.length > 0 ? <DataTable rows={backups as unknown as Record<string, unknown>[]} columns={[
-          { key: 'file', title: '文件', render: (row) => String(row.file_name) },
-          { key: 'type', title: '类型', render: (row) => String(row.backup_type) },
-          { key: 'size', title: '大小', render: (row) => `${Math.round(n(row.file_size_bytes) / 1024)} KB` },
-          { key: 'status', title: '状态', render: (row) => <Badge value={String(row.status)} /> },
-          { key: 'created', title: '创建时间', render: (row) => String(row.created_at).slice(0, 19).replace('T', ' ') },
+          { key: 'file', title: '文件', width: 'wide-content', render: (row) => String(row.file_name) },
+          { key: 'type', title: '类型', width: 'content', render: (row) => String(row.backup_type) },
+          { key: 'size', title: '大小', width: 'quantity', render: (row) => `${Math.round(n(row.file_size_bytes) / 1024)} KB` },
+          { key: 'status', title: '状态', width: 'status', render: (row) => <Badge value={String(row.status)} /> },
+          { key: 'created', title: '创建时间', width: 'date', render: (row) => String(row.created_at).slice(0, 19).replace('T', ' ') },
           {
             key: 'action',
             title: '操作',
+            width: 'wide-actions',
             render: (row) => {
               const status = String(row.status).toLowerCase()
               const unavailableReason = String(row.message ?? '').trim()

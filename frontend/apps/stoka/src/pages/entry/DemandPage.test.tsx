@@ -464,7 +464,7 @@ describe('DemandPage template workflow UI', () => {
     const dialog = screen.getByRole('dialog', { name: '分摊模板管理' })
     const fileInput = within(dialog).getByLabelText('分摊模板文件')
     expect(fileInput).toHaveClass('sr-only')
-    expect(within(dialog).getByText('选择文件')).toBeInTheDocument()
+    expect(within(dialog).getByText('选择、拖拽或粘贴文件')).toBeInTheDocument()
     await user.upload(fileInput, new File(['xlsx'], 'split.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }))
     expect(within(dialog).getByText('split.xlsx')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '预检上传' }))

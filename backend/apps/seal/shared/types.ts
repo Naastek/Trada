@@ -8,7 +8,7 @@ export interface SealProfile {
   authUserId: string
   username: string
   displayName: string
-  role: 'admin' | 'operator' | 'viewer'
+  role: 'admin' | 'operator'
   status: 'active' | 'inactive'
   createdAt: string
   updatedAt: string

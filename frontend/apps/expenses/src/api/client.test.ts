@@ -22,6 +22,17 @@ describe('Expenses API client', () => {
     expect(listener).toHaveBeenCalledTimes(1)
   })
 
+  it('keeps connection-draft writes alive while the page is unloading', async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ draft: { updatedAt: 'now' } }), { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const { saveFeishuConnectionDraft } = await import('./client')
+    const fields = { reason: '', details: '', detailType: '', detailContent: '', detailDate: '', detailAmount: '', account: '', attachments: '' }
+
+    await saveFeishuConnectionDraft({ name: '未提交', appId: '', approvalCode: '', oauthRedirectUrl: '', enabled: true, submitMode: 'review', fields, categoryOptions: {} })
+
+    expect(fetchMock).toHaveBeenCalledWith('/trada/expenses/api/feishu/connection-draft', expect.objectContaining({ method: 'PUT', keepalive: true }))
+  })
+
   it('sends item-type writes to their dedicated endpoints', async () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({ item_type: { key: '餐饮', default_category: '接待费', keywords: ['餐饮'], context_sensitive: false } }), { status: 200 }))
     vi.stubGlobal('fetch', fetchMock)
@@ -61,6 +72,19 @@ describe('Expenses API client', () => {
     expect(fetchMock).toHaveBeenNthCalledWith(5, '/trada/expenses/api/batches/batch-1/items/reorder', expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ order: ['item-1', 'item-2'] }) }))
     expect(fetchMock).toHaveBeenNthCalledWith(6, '/trada/expenses/api/batches/batch-1/exceptions/exception-1/resolve', expect.objectContaining({ method: 'POST', body: JSON.stringify({ category: '交通费', applyAsDefault: true, itemTypeKey: '交通服务' }) }))
     expect(fetchMock).toHaveBeenNthCalledWith(7, '/trada/expenses/api/batches/batch-1', expect.objectContaining({ method: 'DELETE' }))
+  })
+
+  it('keeps multipart upload boundaries browser-managed and accepts no-content responses', async () => {
+    const fetchMock = vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>()
+    fetchMock.mockResolvedValue(new Response(null, { status: 204 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const { testRules } = await import('./client')
+
+    await expect(testRules(new File(['invoice'], 'invoice.pdf', { type: 'application/pdf' }))).resolves.toBeUndefined()
+
+    const init = fetchMock.mock.calls[0]?.[1] as RequestInit
+    expect(init.body).toBeInstanceOf(FormData)
+    expect(new Headers(init.headers).get('content-type')).toBeNull()
   })
 
   it('loads and saves the system PDF export setting through its dedicated endpoint', async () => {
