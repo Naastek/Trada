@@ -111,7 +111,7 @@ describe('Workbench', () => {
     fireEvent.click(screen.getByRole('button', { name: '确认本张无误' }))
     fireEvent.click(screen.getByRole('button', { name: '确认并提交' }))
     await waitFor(() => expect(api.submitFeishuApproval).toHaveBeenCalledWith(batch.id, { ...preview, reviewedItemIds: [autoItem.id] }))
-    expect(await screen.findByText('已提交飞书审批：instance-1')).toBeInTheDocument()
+    expect(await screen.findByText('已提交飞书审批，工作台已清空。可在“审批通知”查看后续状态。')).toBeInTheDocument()
   })
 
   it('shows an OpenAPI submission failure without claiming success', async () => {
@@ -146,7 +146,7 @@ describe('Workbench', () => {
     fireEvent.click(screen.getByRole('button', { name: '确认本张无误' }))
     fireEvent.click(screen.getByRole('button', { name: '确认并提交' }))
     await waitFor(() => expect(api.submitFeishuApproval).toHaveBeenCalledWith(batch.id, { ...preview, reviewedItemIds: [autoItem.id] }))
-    expect(await screen.findByText('已提交飞书审批：instance-auto')).toBeInTheDocument()
+    expect(await screen.findByText('已提交飞书审批，工作台已清空。可在“审批通知”查看后续状态。')).toBeInTheDocument()
   })
 
   it('requires a live Feishu connect choice even in automatic mode', async () => {
@@ -514,7 +514,7 @@ describe('Workbench', () => {
     api.fetchBatches.mockResolvedValue({ batches: [{ ...batch, item_count: 1 }] })
     render(<Workbench categories={['交通费']} />)
 
-    expect(await screen.findByText('每个账号最多保留 3 个批次；达到上限后，请在这里删除旧批次。')).toBeInTheDocument()
+    expect(await screen.findByText('每个账号最多保留 3 个未提交批次；达到上限后，请在这里删除旧批次。')).toBeInTheDocument()
     expect(screen.getByText('切换报销批次（1）')).toBeInTheDocument()
   })
 

@@ -66,14 +66,15 @@ export interface FeishuIdentityLink {
   updatedAt: string
 }
 
-export interface FeishuInboxNotification {
+export interface FeishuApprovalRecord {
   id: string
-  type: 'submission_succeeded' | 'approval_approved'
   batchId: string
-  instanceCode: string
-  title: string
-  message: string
-  occurredAt: string
+  batchTitle: string
+  status: 'pending' | 'approved' | 'rejected' | 'canceled'
+  totalAmountCents: number
+  invoiceCount: number
+  submittedAt: string
+  statusUpdatedAt: string
 }
 
 interface FeishuApi {
@@ -506,8 +507,8 @@ interface ConnectionDraftRow { auth_user_id: string; name: string; app_id: strin
 interface IdentityRow { connection_id: string; auth_user_id: string; feishu_user_id: string; feishu_user_name: string; account_option_id: string; encrypted_native_account_value: string; native_account_source_instance_code: string; native_account_sync_pending: number; admin_managed: number; updated_at: string }
 interface ReceiptAccountRow { auth_user_id: string; encrypted_value: string; updated_at: string }
 interface EventRow { id: string; instance_code: string; applicant_feishu_user_id: string; event_status: string; status: string; attempts: number; error_message: string; created_at: string; updated_at: string }
-interface SubmissionRow { id: string; batch_id: string; batch_updated_at: string; owner_auth_user_id: string; actor_username: string; actor_display_name: string; uuid: string; status: string; instance_code: string; audit_status: string; error_message: string; created_at: string; updated_at: string }
-interface InboxRow { id: string; batch_id: string; instance_code: string; submitted_at: string; event_status: string | null; event_updated_at: string | null }
+interface SubmissionRow { id: string; batch_id: string; batch_updated_at: string; owner_auth_user_id: string; actor_username: string; actor_display_name: string; batch_title: string; total_amount_cents: number; invoice_count: number; uuid: string; status: string; instance_code: string; audit_status: string; error_message: string; created_at: string; updated_at: string }
+interface InboxRow { id: string; batch_id: string; batch_title: string; total_amount_cents: number; invoice_count: number; submitted_at: string; event_status: string | null; event_updated_at: string | null }
 
 export class ExpensesFeishuIntegration {
   private readonly db: DatabaseSync
@@ -552,6 +553,7 @@ export class ExpensesFeishuIntegration {
       create table if not exists expenses_feishu_submissions (
         id text primary key, batch_id text not null, batch_updated_at text not null, owner_auth_user_id text not null,
         actor_username text not null default '', actor_display_name text not null default '',
+        batch_title text not null default '', total_amount_cents integer not null default 0, invoice_count integer not null default 0,
         uuid text not null unique, status text not null, instance_code text not null default '', error_message text not null default '',
         audit_status text not null default 'pending',
         created_at text not null, updated_at text not null, unique(batch_id, batch_updated_at, owner_auth_user_id)
@@ -580,6 +582,9 @@ export class ExpensesFeishuIntegration {
     if (!submissionColumns.some((column) => column.name === 'actor_username')) this.db.exec("alter table expenses_feishu_submissions add column actor_username text not null default ''")
     if (!submissionColumns.some((column) => column.name === 'actor_display_name')) this.db.exec("alter table expenses_feishu_submissions add column actor_display_name text not null default ''")
     if (!submissionColumns.some((column) => column.name === 'audit_status')) this.db.exec("alter table expenses_feishu_submissions add column audit_status text not null default 'pending'")
+    if (!submissionColumns.some((column) => column.name === 'batch_title')) this.db.exec("alter table expenses_feishu_submissions add column batch_title text not null default ''")
+    if (!submissionColumns.some((column) => column.name === 'total_amount_cents')) this.db.exec('alter table expenses_feishu_submissions add column total_amount_cents integer not null default 0')
+    if (!submissionColumns.some((column) => column.name === 'invoice_count')) this.db.exec('alter table expenses_feishu_submissions add column invoice_count integer not null default 0')
     this.db.prepare("update expenses_feishu_submissions set status='failed', error_message='提交方式已切换为 OpenAPI，请重新提交', updated_at=? where status='awaiting_feishu'").run(this.timestamp())
     this.db.prepare("update expenses_feishu_submissions set status='failed', error_message='服务重启后等待安全重试', updated_at=? where status='processing'").run(this.timestamp())
     this.db.prepare("update expenses_feishu_events set status='failed', error_message='服务重启后等待安全重试', updated_at=? where status='processing'").run(this.timestamp())
@@ -618,11 +623,12 @@ export class ExpensesFeishuIntegration {
     }
   }
   private completeSubmissionAudit(submission: SubmissionRow, actor: ExpensesActor) {
-    if (submission.audit_status === 'complete') return true
     try {
       this.repository.recordBatchFeishuSubmission(submission.batch_id, submission.owner_auth_user_id, submission.instance_code, actor)
-      this.db.prepare("update expenses_feishu_submissions set audit_status='complete', updated_at=? where id=?").run(this.timestamp(), submission.id)
-      submission.audit_status = 'complete'
+      if (submission.audit_status !== 'complete') {
+        this.db.prepare("update expenses_feishu_submissions set audit_status='complete', updated_at=? where id=?").run(this.timestamp(), submission.id)
+        submission.audit_status = 'complete'
+      }
       return true
     } catch (error) {
       console.error('expenses.feishu_submission_audit_pending', errorText(error))
@@ -985,25 +991,54 @@ export class ExpensesFeishuIntegration {
       }
     }
   }
-  listInbox(actor: ExpensesActor): FeishuInboxNotification[] {
-    const rows = this.db.prepare(`select s.id,s.batch_id,s.instance_code,s.updated_at as submitted_at,
-      e.event_status,e.updated_at as event_updated_at
+  listInbox(actor: ExpensesActor): FeishuApprovalRecord[] {
+    const rows = this.db.prepare(`select s.id,s.batch_id,s.batch_title,s.total_amount_cents,s.invoice_count,
+      s.updated_at as submitted_at, e.event_status,e.updated_at as event_updated_at
       from expenses_feishu_submissions s
       left join expenses_feishu_events e on e.instance_code=s.instance_code
       where s.owner_auth_user_id=? and s.status='submitted' and s.instance_code<>''
-      order by s.updated_at desc limit 100`).all(actor.authUserId) as unknown as InboxRow[]
-    return rows.flatMap((row) => {
-      const submitted: FeishuInboxNotification = {
-        id: `${row.id}:submitted`, type: 'submission_succeeded', batchId: row.batch_id, instanceCode: row.instance_code,
-        title: '飞书审批已提交', message: `审批实例 ${row.instance_code} 已在飞书提交，正在等待审批。`, occurredAt: row.submitted_at,
+      order by s.updated_at desc, s.id desc limit 3`).all(actor.authUserId) as unknown as InboxRow[]
+    return rows.map((row) => {
+      const legacyDetail = (!row.batch_title || row.invoice_count === 0)
+        && typeof (this.repository as Partial<Repository>).getBatchDetail === 'function'
+        ? this.repository.getBatchDetail(row.batch_id, actor.authUserId)
+        : undefined
+      const legacyInvoices = legacyDetail?.items.filter((item) => item.kind === 'invoice' && item.classification_status !== 'deleting') ?? []
+      const eventStatus = text(row.event_status).toUpperCase()
+      const status: FeishuApprovalRecord['status'] = eventStatus === 'APPROVED'
+        ? 'approved'
+        : eventStatus === 'REJECTED'
+          ? 'rejected'
+          : eventStatus === 'CANCELED' || eventStatus === 'DELETED'
+            ? 'canceled'
+            : 'pending'
+      return {
+        id: row.id,
+        batchId: row.batch_id,
+        batchTitle: row.batch_title || legacyDetail?.batch.title || '',
+        status,
+        totalAmountCents: row.total_amount_cents || legacyInvoices.reduce((sum, item) => sum + (item.amount_cents ?? 0), 0),
+        invoiceCount: row.invoice_count || legacyInvoices.length,
+        submittedAt: row.submitted_at,
+        statusUpdatedAt: row.event_updated_at || row.submitted_at,
       }
-      if (text(row.event_status).toUpperCase() !== 'APPROVED' || !row.event_updated_at) return [submitted]
-      const approved: FeishuInboxNotification = {
-        id: `${row.id}:approved`, type: 'approval_approved', batchId: row.batch_id, instanceCode: row.instance_code,
-        title: '飞书审批已通过', message: `审批实例 ${row.instance_code} 已完成并通过。`, occurredAt: row.event_updated_at,
-      }
-      return [submitted, approved]
-    }).sort((left, right) => right.occurredAt.localeCompare(left.occurredAt))
+    })
+  }
+  listPrunableApprovalBatchIds(actor: ExpensesActor): string[] {
+    return (this.db.prepare(`select batch_id from expenses_feishu_submissions
+      where owner_auth_user_id=? and status='submitted' and instance_code<>''
+      order by updated_at desc, id desc limit -1 offset 3`).all(actor.authUserId) as Array<{ batch_id: string }>).map((row) => row.batch_id)
+  }
+  deleteApprovalHistory(batchId: string, actor: ExpensesActor) {
+    const rows = this.db.prepare('select instance_code from expenses_feishu_submissions where batch_id=? and owner_auth_user_id=?').all(batchId, actor.authUserId) as Array<{ instance_code: string }>
+    const removeSubmission = this.db.prepare('delete from expenses_feishu_submissions where batch_id=? and owner_auth_user_id=?')
+    const removeEvent = this.db.prepare('delete from expenses_feishu_events where instance_code=?')
+    this.db.exec('begin immediate')
+    try {
+      removeSubmission.run(batchId, actor.authUserId)
+      for (const row of rows) if (row.instance_code) removeEvent.run(row.instance_code)
+      this.db.exec('commit')
+    } catch (error) { this.db.exec('rollback'); throw error }
   }
   listIdentityLinks(actor: ExpensesActor) {
     this.requireAdmin(actor)
@@ -1204,7 +1239,7 @@ export class ExpensesFeishuIntegration {
     }
     let submission = this.db.prepare('select * from expenses_feishu_submissions where batch_id = ? and batch_updated_at = ? and owner_auth_user_id = ?').get(batchId, preview.batchUpdatedAt, actor.authUserId) as unknown as SubmissionRow | undefined
     if (submission?.status === 'submitted') { const audited = this.completeSubmissionAudit(submission, actor); if (audited) this.releaseSubmittedBatch(batchId, actor.authUserId); return { instanceCode: submission.instance_code, status: submission.status, duplicate: true, localAuditPending: !audited } }
-    if (!submission) { const timestamp = this.timestamp(); submission = { id: randomUUID(), batch_id: batchId, batch_updated_at: preview.batchUpdatedAt, owner_auth_user_id: actor.authUserId, actor_username: actor.username, actor_display_name: actor.displayName, uuid: randomUUID(), status: 'pending', instance_code: '', audit_status: 'pending', error_message: '', created_at: timestamp, updated_at: timestamp }; try { this.db.prepare('insert into expenses_feishu_submissions(id,batch_id,batch_updated_at,owner_auth_user_id,actor_username,actor_display_name,uuid,status,instance_code,audit_status,error_message,created_at,updated_at) values(?,?,?,?,?,?,?,?,?,?,?,?,?)').run(submission.id, submission.batch_id, submission.batch_updated_at, submission.owner_auth_user_id, submission.actor_username, submission.actor_display_name, submission.uuid, submission.status, '', submission.audit_status, '', timestamp, timestamp) } catch { submission = this.db.prepare('select * from expenses_feishu_submissions where batch_id = ? and batch_updated_at = ? and owner_auth_user_id = ?').get(batchId, preview.batchUpdatedAt, actor.authUserId) as unknown as SubmissionRow } }
+    if (!submission) { const timestamp = this.timestamp(); submission = { id: randomUUID(), batch_id: batchId, batch_updated_at: preview.batchUpdatedAt, owner_auth_user_id: actor.authUserId, actor_username: actor.username, actor_display_name: actor.displayName, batch_title: '', total_amount_cents: preview.totalAmountCents, invoice_count: preview.invoiceCount, uuid: randomUUID(), status: 'pending', instance_code: '', audit_status: 'pending', error_message: '', created_at: timestamp, updated_at: timestamp }; try { this.db.prepare('insert into expenses_feishu_submissions(id,batch_id,batch_updated_at,owner_auth_user_id,actor_username,actor_display_name,batch_title,total_amount_cents,invoice_count,uuid,status,instance_code,audit_status,error_message,created_at,updated_at) values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(submission.id, submission.batch_id, submission.batch_updated_at, submission.owner_auth_user_id, submission.actor_username, submission.actor_display_name, submission.batch_title, submission.total_amount_cents, submission.invoice_count, submission.uuid, submission.status, '', submission.audit_status, '', timestamp, timestamp) } catch { submission = this.db.prepare('select * from expenses_feishu_submissions where batch_id = ? and batch_updated_at = ? and owner_auth_user_id = ?').get(batchId, preview.batchUpdatedAt, actor.authUserId) as unknown as SubmissionRow } }
     const claimed = this.db.prepare("update expenses_feishu_submissions set status='processing', error_message='', updated_at=? where id=? and status in ('pending','failed')").run(this.timestamp(), submission.id)
     if (claimed.changes !== 1) throw new HttpError(409, '该批次正在提交飞书，请勿重复操作')
     let detail: ReturnType<Repository['beginBatchExport']>
@@ -1230,8 +1265,10 @@ export class ExpensesFeishuIntegration {
         ...selectedConnectFields.filter((field) => field.placement === 'topLevel').map(({ widgetId, instanceCode }) => ({ id: widgetId, type: 'connect', value: [instanceCode] })),
       ]
       const instanceCode = await this.api.createInstance(connection, { userId: identity.feishuUserId, uuid: submission.uuid, form })
-      this.db.prepare("update expenses_feishu_submissions set status='submitted', instance_code=?, error_message='', updated_at=? where id=?").run(instanceCode, this.timestamp(), submission.id)
+      this.db.prepare("update expenses_feishu_submissions set status='submitted', instance_code=?, batch_title=?, total_amount_cents=?, invoice_count=?, error_message='', updated_at=? where id=?").run(instanceCode, detail.batch.title, preview.totalAmountCents, preview.invoiceCount, this.timestamp(), submission.id)
       submission.status = 'submitted'; submission.instance_code = instanceCode
+      try { this.repository.markBatchSubmitted(batchId, actor.authUserId) }
+      catch (error) { console.error('expenses.feishu_batch_archive_pending', errorText(error)) }
       const audited = this.completeSubmissionAudit(submission, actor)
       if (audited) this.releaseSubmittedBatch(batchId, actor.authUserId)
       return { instanceCode, status: 'submitted', duplicate: false, localAuditPending: !audited }

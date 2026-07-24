@@ -27,6 +27,7 @@ export const DEFAULT_PDF_EXPORT_SETTINGS: PdfExportSettings = {
 export interface Batch { id: string; owner_auth_user_id: string; title: string; status: string; pdf_corner_config: PdfCornerConfig; created_at: string; updated_at: string }
 export interface BatchSummary extends Batch { item_count: number }
 export interface BatchDeletion { storedPaths: string[] }
+export interface WorkbenchDeletion extends BatchDeletion { batchIds: string[] }
 export interface BatchItemDeletion { storedPaths: string[] }
 export interface DuplicateWarning { duplicate_of_item_id: string; reason: '文件内容完全相同' | '发票代码和号码相同' }
 export type AmountVerificationStatus = 'verified' | 'uppercase_verified' | 'missing' | 'mismatch' | 'manual'
@@ -43,7 +44,7 @@ export interface Repository {
   getPdfExportSettings(): PdfExportSettings; updatePdfExportSettings(input: unknown, actor: AuditActor): PdfExportSettings
   refreshBatchItemRecognition(batchId: string, itemId: string, input: { recognitionMethod: RecognitionMethod; extractedText: string; amountCents: number | null; amountVerificationStatus: Exclude<AmountVerificationStatus, 'manual'> }, actor: AuditActor): void
   rerecognizeBatchItem(batchId: string, itemId: string, input: { recognitionMethod: RecognitionMethod; extractedText: string; matchedItemTypeKeys: string[]; classificationCategory: string; amountCents: number | null; amountVerificationStatus: Exclude<AmountVerificationStatus, 'manual'> }, actor: AuditActor): BatchItem
-  createBatch(title: unknown, actor: AuditActor): Batch; updateBatchPdfCorners(batchId: string, input: unknown, actor: AuditActor): Batch; listBatches(ownerAuthUserId: string): BatchSummary[]; getBatch(id: string, ownerAuthUserId: string): Batch | undefined; getBatchDetail(id: string, ownerAuthUserId: string): { batch: Batch; items: BatchItem[]; exceptions: BatchException[] } | undefined; getBatchExportDetail(id: string, ownerAuthUserId: string): { batch: Batch; items: BatchItemForExport[]; exceptions: BatchException[] } | undefined; beginBatchExport(batchId: string, ownerAuthUserId: string): { batch: Batch; items: BatchItemForExport[]; exceptions: BatchException[] }; releaseBatchExport(batchId: string, ownerAuthUserId: string): void; beginBatchDeletion(batchId: string, actor: AuditActor): BatchDeletion; deleteMarkedBatch(batchId: string, actor: AuditActor): void; deleteBatch(batchId: string, actor: AuditActor): { storedPaths: string[] }; beginBatchItemDeletion(batchId: string, itemId: string, actor: AuditActor): BatchItemDeletion; deleteMarkedBatchItem(batchId: string, itemId: string, actor: AuditActor): void; addBatchItems(batchId: string, ownerAuthUserId: string, items: UploadBatchItem[], actor: AuditActor): { items: BatchItem[]; exceptions: BatchException[] }; updateBatchItem(batchId: string, itemId: string, input: unknown, actor: AuditActor): { item: BatchItem; resolvedException: BatchException | null }; reclassifyBatchItems(batchId: string, input: unknown, actor: AuditActor): { batch: Batch; items: BatchItem[]; exceptions: BatchException[] }; reorderBatchItems(batchId: string, order: unknown, actor: AuditActor): BatchItem[]; resolveBatchException(batchId: string, exceptionId: string, input: unknown, actor: AuditActor): { item: BatchItem; exception: BatchException }; recordBatchExport(batchId: string, ownerAuthUserId: string, type: 'xlsx' | 'pdf', actor: AuditActor): void; recordBatchFeishuSubmission(batchId: string, ownerAuthUserId: string, instanceCode: string, actor: AuditActor): void
+  createBatch(title: unknown, actor: AuditActor): Batch; updateBatchPdfCorners(batchId: string, input: unknown, actor: AuditActor): Batch; listBatches(ownerAuthUserId: string): BatchSummary[]; getBatch(id: string, ownerAuthUserId: string): Batch | undefined; getBatchDetail(id: string, ownerAuthUserId: string): { batch: Batch; items: BatchItem[]; exceptions: BatchException[] } | undefined; getBatchExportDetail(id: string, ownerAuthUserId: string): { batch: Batch; items: BatchItemForExport[]; exceptions: BatchException[] } | undefined; beginBatchExport(batchId: string, ownerAuthUserId: string): { batch: Batch; items: BatchItemForExport[]; exceptions: BatchException[] }; releaseBatchExport(batchId: string, ownerAuthUserId: string): void; markBatchSubmitted(batchId: string, ownerAuthUserId: string): void; beginWorkbenchDeletion(actor: AuditActor): WorkbenchDeletion; deleteMarkedWorkbench(batchIds: string[], actor: AuditActor): void; beginBatchDeletion(batchId: string, actor: AuditActor): BatchDeletion; deleteMarkedBatch(batchId: string, actor: AuditActor): void; deleteBatch(batchId: string, actor: AuditActor): { storedPaths: string[] }; beginBatchItemDeletion(batchId: string, itemId: string, actor: AuditActor): BatchItemDeletion; deleteMarkedBatchItem(batchId: string, itemId: string, actor: AuditActor): void; addBatchItems(batchId: string, ownerAuthUserId: string, items: UploadBatchItem[], actor: AuditActor): { items: BatchItem[]; exceptions: BatchException[] }; updateBatchItem(batchId: string, itemId: string, input: unknown, actor: AuditActor): { item: BatchItem; resolvedException: BatchException | null }; reclassifyBatchItems(batchId: string, input: unknown, actor: AuditActor): { batch: Batch; items: BatchItem[]; exceptions: BatchException[] }; reorderBatchItems(batchId: string, order: unknown, actor: AuditActor): BatchItem[]; resolveBatchException(batchId: string, exceptionId: string, input: unknown, actor: AuditActor): { item: BatchItem; exception: BatchException }; recordBatchExport(batchId: string, ownerAuthUserId: string, type: 'xlsx' | 'pdf', actor: AuditActor): void; recordBatchFeishuSubmission(batchId: string, ownerAuthUserId: string, instanceCode: string, actor: AuditActor): void
 }
 
 interface CustomCategoryRow { name: string; original_name: string | null; form: string; keywords_json: string; required_attachments_json: string; note: string; updated_at: string }
@@ -62,7 +63,7 @@ export const MAX_BATCH_ITEM_COUNT = 100
 export const MAX_BATCH_STORED_BYTES = 80 * 1024 * 1024
 export const MAX_USER_BATCH_COUNT = 3
 export const MAX_CUSTOM_CATEGORY_COUNT = 500
-export const MAX_USER_STORED_BYTES = MAX_BATCH_STORED_BYTES * 5
+export const MAX_USER_STORED_BYTES = MAX_BATCH_STORED_BYTES * 6
 export const DELETED_ITEM_TYPE_NOTE = '用户删除：停用制度开票项目'
 const RULE_RECLASSIFICATION_PENDING_KEY = 'rule_reclassification_pending'
 
@@ -405,6 +406,7 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
     const batch = requireOwnedBatch(batchId, ownerAuthUserId)
     if (batch.status === 'deleting') throw new HttpError(409, '该报销批次正在删除，请稍后重试。')
     if (batch.status === 'exporting') throw new HttpError(409, '该报销批次正在导出，请稍后重试。')
+    if (batch.status === 'submitted') throw new HttpError(409, '该报销审批已提交，只能从审批通知中查看。')
     const deletingItem = db.prepare("select id from expenses_batch_items where batch_id = ? and classification_status = 'deleting' limit 1").get(batchId)
     if (deletingItem) throw new HttpError(409, '该报销批次有发票正在删除，请稍后重试。')
     return batch
@@ -619,7 +621,7 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
       const batch: Batch = { id: randomUUID(), owner_auth_user_id: actor.authUserId, title: cleanTitle, status: 'draft', pdf_corner_config: { ...DEFAULT_PDF_CORNER_CONFIG }, created_at: createdAt, updated_at: createdAt }
       db.exec('begin immediate')
       try {
-        const existingBatchCount = (db.prepare('select count(*) as count from expenses_batches where owner_auth_user_id = ?').get(actor.authUserId) as { count: number }).count
+        const existingBatchCount = (db.prepare("select count(*) as count from expenses_batches where owner_auth_user_id = ? and status <> 'submitted'").get(actor.authUserId) as { count: number }).count
         if (existingBatchCount >= MAX_USER_BATCH_COUNT) throw new HttpError(409, `每个账号最多保留 ${MAX_USER_BATCH_COUNT} 个报销批次。请在报销工作台左侧的“切换报销批次”中删除旧批次后再试。`)
         db.prepare('insert into expenses_batches (id, owner_auth_user_id, title, status, created_at, updated_at) values (?, ?, ?, ?, ?, ?)').run(batch.id, batch.owner_auth_user_id, batch.title, batch.status, batch.created_at, batch.updated_at)
         writeAudit(actor, 'batch_created', null, `创建报销批次：${batch.id}`)
@@ -639,7 +641,7 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
       return rowToBatch(requireOwnedBatch(batchId, actor.authUserId))
     },
     listBatches(ownerAuthUserId) {
-      return (db.prepare('select b.*, count(i.id) as item_count from expenses_batches b left join expenses_batch_items i on i.batch_id = b.id where b.owner_auth_user_id = ? group by b.id order by b.updated_at desc, b.id desc').all(ownerAuthUserId) as unknown as BatchSummaryRow[]).map(rowToBatchSummary)
+      return (db.prepare("select b.*, count(i.id) as item_count from expenses_batches b left join expenses_batch_items i on i.batch_id = b.id where b.owner_auth_user_id = ? and b.status <> 'submitted' group by b.id order by b.updated_at desc, b.id desc").all(ownerAuthUserId) as unknown as BatchSummaryRow[]).map(rowToBatchSummary)
     },
     getBatch(id, ownerAuthUserId) {
       const batch = readBatch(id, ownerAuthUserId)
@@ -725,6 +727,45 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
     releaseBatchExport(batchId, ownerAuthUserId) {
       db.prepare("update expenses_batches set status = 'draft' where id = ? and owner_auth_user_id = ? and status = 'exporting'").run(batchId, ownerAuthUserId)
     },
+    markBatchSubmitted(batchId, ownerAuthUserId) {
+      const result = db.prepare("update expenses_batches set status='submitted', updated_at=? where id=? and owner_auth_user_id=? and status in ('exporting','submitted')").run(now(), batchId, ownerAuthUserId)
+      if (result.changes !== 1) throw new HttpError(409, '该报销批次未处于飞书提交状态。')
+    },
+    beginWorkbenchDeletion(actor) {
+      let deletion!: WorkbenchDeletion
+      db.exec('begin immediate')
+      try {
+        const batches = db.prepare("select * from expenses_batches where owner_auth_user_id = ? and status <> 'submitted' order by created_at, id").all(actor.authUserId) as unknown as BatchRow[]
+        if (batches.some((batch) => batch.status === 'exporting')) throw new HttpError(409, '当前工作台有报销批次正在导出，请稍后重试。')
+        const batchIds = batches.map((batch) => batch.id)
+        if (batchIds.length) {
+          const deletingItem = db.prepare(`select id from expenses_batch_items where batch_id in (${batchIds.map(() => '?').join(',')}) and classification_status = 'deleting' limit 1`).get(...batchIds)
+          if (deletingItem) throw new HttpError(409, '当前工作台有发票正在删除，请稍后重试。')
+          db.prepare("update expenses_batches set status = 'deleting', updated_at = ? where owner_auth_user_id = ? and status <> 'submitted'").run(now(), actor.authUserId)
+        }
+        const storedPaths = batchIds.length
+          ? (db.prepare(`select stored_path from expenses_batch_items where batch_id in (${batchIds.map(() => '?').join(',')})`).all(...batchIds) as Array<{ stored_path: string }>).map((item) => item.stored_path)
+          : []
+        deletion = { batchIds, storedPaths }
+        db.exec('commit')
+      } catch (error) { db.exec('rollback'); throw error }
+      return deletion
+    },
+    deleteMarkedWorkbench(batchIds, actor) {
+      db.exec('begin immediate')
+      try {
+        const uniqueBatchIds = [...new Set(batchIds)]
+        if (!uniqueBatchIds.length) { db.exec('commit'); return }
+        const placeholders = uniqueBatchIds.map(() => '?').join(',')
+        const marked = db.prepare(`select id from expenses_batches where owner_auth_user_id = ? and status = 'deleting' and id in (${placeholders})`).all(actor.authUserId, ...uniqueBatchIds) as Array<{ id: string }>
+        if (marked.length !== uniqueBatchIds.length) throw new HttpError(409, '当前工作台未全部处于删除状态。')
+        db.prepare(`delete from expenses_exceptions where batch_id in (${placeholders})`).run(...uniqueBatchIds)
+        db.prepare(`delete from expenses_batch_items where batch_id in (${placeholders})`).run(...uniqueBatchIds)
+        db.prepare(`delete from expenses_batches where owner_auth_user_id = ? and id in (${placeholders})`).run(actor.authUserId, ...uniqueBatchIds)
+        writeAudit(actor, 'workbench_cleared', null, `清空报销工作台：${uniqueBatchIds.length} 个批次`)
+        db.exec('commit')
+      } catch (error) { db.exec('rollback'); throw error }
+    },
     beginBatchDeletion(batchId, actor) {
       let deletion!: BatchDeletion
       db.exec('begin immediate')
@@ -770,6 +811,7 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
         const batch = requireOwnedBatch(batchId, actor.authUserId)
         if (batch.status === 'deleting') throw new HttpError(409, '该报销批次正在删除，请稍后重试。')
         if (batch.status === 'exporting') throw new HttpError(409, '该报销批次正在导出，请稍后重试。')
+        if (batch.status === 'submitted') throw new HttpError(409, '该报销审批已提交，只能从审批通知中查看。')
         const item = db.prepare('select * from expenses_batch_items where id = ? and batch_id = ?').get(itemId, batchId) as unknown as BatchItemRow | undefined
         if (!item) throw new HttpError(404, '未找到该发票')
         if (item.classification_status !== 'deleting') {
@@ -785,7 +827,8 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
     deleteMarkedBatchItem(batchId, itemId, actor) {
       db.exec('begin immediate')
       try {
-        requireOwnedBatch(batchId, actor.authUserId)
+        const batch = requireOwnedBatch(batchId, actor.authUserId)
+        if (batch.status === 'submitted') throw new HttpError(409, '该报销审批已提交，只能从审批通知中查看。')
         const item = db.prepare('select * from expenses_batch_items where id = ? and batch_id = ?').get(itemId, batchId) as unknown as BatchItemRow | undefined
         if (!item) throw new HttpError(404, '未找到该发票')
         if (item.classification_status !== 'deleting') throw new HttpError(409, '该发票未处于删除状态。')
@@ -1017,9 +1060,10 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
       db.exec('begin immediate')
       try {
         const batch = requireOwnedBatch(batchId, ownerAuthUserId)
-        if (batch.status !== 'exporting') throw new HttpError(409, '该报销批次未处于飞书提交状态。')
+        if (batch.status !== 'exporting' && batch.status !== 'submitted') throw new HttpError(409, '该报销批次未处于飞书提交状态。')
         const existing = db.prepare("select 1 from expenses_audit_logs where action = 'batch_feishu_submitted' and category_name = ? limit 1").get(instanceCode)
         if (!existing) writeAudit(actor, 'batch_feishu_submitted', instanceCode, `提交飞书费用报销：${batchId}；附件：XLSX、PDF`)
+        db.prepare("update expenses_batches set status='submitted', updated_at=? where id=? and owner_auth_user_id=?").run(now(), batchId, ownerAuthUserId)
         db.exec('commit')
       } catch (error) { db.exec('rollback'); throw error }
     },

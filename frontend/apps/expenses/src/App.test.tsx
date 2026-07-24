@@ -25,13 +25,14 @@ describe('Expenses app', () => {
     if (url.endsWith('/auth/me')) return response({ account: currentAccount })
     if (url.endsWith('/feishu/setup-status')) return response(setupStatus)
     if (url.endsWith('/feishu/receipt-account')) return response({ setting: { value: '户名：\n收款人账号：\n收款人账号开户行：', configured: false, updatedAt: '' } })
+    if (url.endsWith('/batches') && init?.method === 'DELETE') return response({ deleted: [persistedBatch.id] })
     if (url.endsWith('/batches')) return response({ batches: [persistedBatch] })
     if (url.endsWith(`/batches/${persistedBatch.id}`)) return response(persistedBatchDetail)
     if (url.includes('/rules/state')) return response(state)
     if (url.endsWith('/rules/backups')) return response({ backups: [{ id: 'backup-1', reason: '保存开票项目：出租车', actorAuthUserId: 'u-1', actorDisplayName: '王小明', createdAt: '2026-07-17T03:00:00.000Z' }] })
     if (url.includes('/audit')) return response(audit)
     if (url.includes('/settings/pdf-export')) return response({ can_manage: true, config: { separator: '/', top_left: { fields: ['sequence'] }, top_right: { fields: ['filename'] }, bottom_left: { fields: ['category'] }, bottom_right: { fields: ['amount'] } } })
-    if (url.includes('/feishu/inbox')) return response({ notifications: [{ id: 's1:submitted', type: 'submission_succeeded', batchId: 'batch-1', instanceCode: 'INSTANCE-1', title: '飞书审批已提交', message: '审批实例 INSTANCE-1 已在飞书提交，正在等待审批。', occurredAt: '2026-07-22T01:00:00.000Z' }] })
+    if (url.includes('/feishu/inbox')) return response({ approvals: [{ id: 's1', batchId: 'batch-1', batchTitle: '七月报销', status: 'pending', totalAmountCents: 123450, invoiceCount: 2, submittedAt: '2026-07-22T01:00:00.000Z', statusUpdatedAt: '2026-07-22T01:00:00.000Z' }] })
     if (url.includes('/rules/test') && init?.method === 'POST') return response({ result: { category: '接待费', status: '已分类', confidence: '中', matched_keywords: ['餐饮服务'], candidates: ['接待费'], reason: '命中开票项目默认规则' }, extraction: { method: 'pdf_text', text_chars: 24, pages_processed: 1, pages_total: 1, truncated: false }, extracted_text_preview: '项目名称 餐饮服务' })
     if (url.includes('/rules/categories') && init?.method === 'PUT') return response({ message: '请填写分类名称。' }, 400)
     if (url.includes('/auth/logout')) return response({})
@@ -76,9 +77,27 @@ describe('Expenses app', () => {
     currentAccount = { id: 'u-2', displayName: '普通用户', isPlatformAdmin: false }
     render(<App />)
     fireEvent.click(await screen.findByRole('button', { name: '审批通知' }))
-    expect(await screen.findByText('飞书审批已提交')).toBeInTheDocument()
-    expect(screen.getAllByText('INSTANCE-1').length).toBeGreaterThan(0)
+    expect(await screen.findByText('审批中')).toBeInTheDocument()
+    expect(screen.getByText('¥1,234.50')).toBeInTheDocument()
+    expect(screen.queryByText(/INSTANCE/)).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '审批通知' })).toHaveAttribute('aria-current', 'page')
+  })
+
+  it('warns before replacing existing workbench batches with a read-only approval', async () => {
+    currentAccount = { id: 'u-2', displayName: '普通用户', isPlatformAdmin: false }
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: '审批通知' }))
+    fireEvent.click(await screen.findByRole('button', { name: '打开报销' }))
+
+    const dialog = await screen.findByRole('dialog', { name: '用审批记录替换当前工作台？' })
+    expect(within(dialog).getByText('当前工作台中的 1 个报销批次及全部文件会被永久删除。')).toBeInTheDocument()
+    fireEvent.click(within(dialog).getByRole('button', { name: '清空并打开' }))
+
+    expect(await screen.findByText('正在查看已提交报销')).toBeInTheDocument()
+    expect(vi.mocked(fetch)).toHaveBeenCalledWith(expect.stringContaining('/api/batches'), expect.objectContaining({ method: 'DELETE' }))
+    expect(screen.getByText('这是已提交审批的文件快照，只能查看。')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '返回审批通知' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '提交飞书费用报销' })).not.toBeInTheDocument()
   })
 
   it('keeps the current page selected when the app reloads', async () => {

@@ -10,7 +10,7 @@ import { AppShell, MobileMenuLogoutAction } from '@trada/ui/shell'
 import { useIdleSessionGuard } from '@trada/ui/sessionGuard'
 import { Modal, ModalActions, Page, Panel, useConfirmDialog } from '@trada/ui/surfaces'
 import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
-import { deleteCategory, downloadCurrentRules, downloadRuleBackup, fetchAudit, fetchExpensesSetupStatus, fetchPassAuthAccount, fetchRuleBackups, fetchState, importRules, isRuleWritePartialFailure, refreshPassAuthSession, revokePassAuthSession, saveCategory, SESSION_EXPIRED_EVENT, testRules, type AuditEntry, type ExpensesSetupStatus, type RuleBackupSummary, type RuleCategory, type RuleTestResponse, type StatePayload } from './api/client'
+import { clearWorkbench, deleteCategory, downloadCurrentRules, downloadRuleBackup, fetchAudit, fetchBatches, fetchExpensesSetupStatus, fetchPassAuthAccount, fetchRuleBackups, fetchState, importRules, isRuleWritePartialFailure, refreshPassAuthSession, revokePassAuthSession, saveCategory, SESSION_EXPIRED_EVENT, testRules, type AuditEntry, type ExpensesSetupStatus, type FeishuApprovalRecord, type RuleBackupSummary, type RuleCategory, type RuleTestResponse, type StatePayload } from './api/client'
 import { AuditLog } from './components/AuditLog'
 import { PdfExportSettingsPage } from './components/PdfExportSettingsPage'
 import { RuleWorkspace, type RuleFocusRequest } from './components/RuleWorkspace'
@@ -83,6 +83,8 @@ export default function App() {
   const [ruleFocus, setRuleFocus] = useState<RuleFocusRequest | null>(null)
   const [ruleDraftDirty, setRuleDraftDirty] = useState(false)
   const [workbenchDraftDirty, setWorkbenchDraftDirty] = useState(false)
+  const [openedApproval, setOpenedApproval] = useState<FeishuApprovalRecord | null>(null)
+  const [openingApprovalId, setOpeningApprovalId] = useState<string | null>(null)
   const [pdfSettingsDraftDirty, setPdfSettingsDraftDirty] = useState(false)
   const [ruleDiscardRequest, setRuleDiscardRequest] = useState(0)
   const { confirm, confirmDialog } = useConfirmDialog()
@@ -165,6 +167,30 @@ export default function App() {
     } catch { /* Batch selection is still kept for the current page session. */ }
   }, [authUserId])
 
+  async function openApprovalInWorkbench(approval: FeishuApprovalRecord) {
+    if (openingApprovalId) return
+    setOpeningApprovalId(approval.id)
+    setError('')
+    try {
+      const drafts = (await fetchBatches()).batches
+      if (drafts.length && !(await confirm({
+        title: '用审批记录替换当前工作台？',
+        message: `将打开金额为 ${new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'CNY' }).format(approval.totalAmountCents / 100)} 的已提交报销。`,
+        impact: [`当前工作台中的 ${drafts.length} 个报销批次及全部文件会被永久删除。`, '飞书中的审批记录和状态不会受到影响。'],
+        confirmLabel: '清空并打开',
+      }))) return
+      if (drafts.length) await clearWorkbench()
+      selectActiveBatch(null)
+      setWorkbenchDraftDirty(false)
+      setOpenedApproval(approval)
+      setView('workbench')
+    } catch (cause) {
+      setError(errorMessage(cause, '打开审批记录失败'))
+    } finally {
+      setOpeningApprovalId(null)
+    }
+  }
+
   function openEditor(category?: RuleCategory) { setEditorError(''); setEditor(category ? { category, name: category.name, form: category.form, note: category.note ?? '' } : emptyEditor()) }
   async function saveEditor() {
     if (!editor) return
@@ -235,6 +261,7 @@ export default function App() {
       return
     }
     const completeNavigation = () => {
+      setOpenedApproval(null)
       setRuleDraftDirty(false)
       setWorkbenchDraftDirty(false)
       setPdfSettingsDraftDirty(false)
@@ -307,8 +334,8 @@ export default function App() {
     <Page title={viewTitle(view)} action={view === 'rules' && isPlatformAdmin ? <div className="rule-toolbar">{testFile ? <Button icon={<FileSearch size={15} />} onClick={() => navigateTo('test')}>返回规则测试</Button> : null}<Button icon={<FileJson size={15} />} onClick={() => afterRuleDraftDiscard(() => void openRuleTransfer())}>备份/导入</Button><Button icon={<Plus size={15} />} variant="primary" onClick={() => afterRuleDraftDiscard(() => openEditor())}>新建分类文件夹</Button></div> : undefined}>
       {error ? <ErrorState message={error} action={<Button onClick={() => setError('')}>关闭</Button>} /> : null}
       <div className={`expenses-view expenses-view--${view}`}>
-      {view === 'workbench' && setupStatus?.ready ? <Workbench activeBatchId={activeBatchId} categories={categories.map((category) => category.name)} currentUserName={currentUserName} onActiveBatchChange={selectActiveBatch} onDirtyChange={updateWorkbenchDraftDirty} onRefresh={loadState} /> : null}
-      {view === 'feishu-inbox' ? <FeishuInboxPage /> : null}
+      {view === 'workbench' && setupStatus?.ready ? <Workbench activeBatchId={activeBatchId} categories={categories.map((category) => category.name)} currentUserName={currentUserName} readOnlyApproval={openedApproval} onActiveBatchChange={selectActiveBatch} onCloseReadOnly={() => { setOpenedApproval(null); setView('feishu-inbox') }} onDirtyChange={updateWorkbenchDraftDirty} onRefresh={loadState} /> : null}
+      {view === 'feishu-inbox' ? <FeishuInboxPage openingId={openingApprovalId} onOpenApproval={openApprovalInWorkbench} /> : null}
       {view === 'rules' && isPlatformAdmin ? <RuleWorkspace categories={categories} discardRequest={ruleDiscardRequest} focusRequest={ruleFocus} itemTypes={state.item_types} onDeleteCategory={(category) => void afterRuleDraftDiscard(() => void removeCategory(category))} onDirtyChange={updateRuleDraftDirty} onEditCategory={(category) => void afterRuleDraftDiscard(() => openEditor(category))} onRefresh={loadState} /> : null}
       {view === 'test' && isPlatformAdmin ? <RuleTestWorkspace error={testError} file={testFile} response={testResponse} state={state} testing={testingRules} onEditRule={openRuleCategory} onFileSelect={(file) => { setTestFile(file); setTestResponse(null); setTestError('') }} onRun={() => void runTest()} /> : null}
       {view === 'audit' && isPlatformAdmin ? <Panel title="变更记录" hint="最多显示最近 200 条">{auditLoading ? <LoadingState message="正在加载变更记录" /> : auditError ? <ErrorState message={auditError} action={<Button onClick={() => void loadAudit()}>重试</Button>} /> : <AuditLog entries={audit} onOpenCategory={openRuleCategory} />}</Panel> : null}

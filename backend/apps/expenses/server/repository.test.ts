@@ -274,6 +274,56 @@ describe('Expenses rule repository', () => {
     expect(() => repository!.createBatch('释放后新批次', actor)).not.toThrow()
   })
 
+  it('archives submitted batches outside the workbench and frees a draft slot', async () => {
+    directory = await mkdtemp(join(tmpdir(), 'expenses-repository-'))
+    repository = createRepository({ sqlitePath: join(directory, 'rules.sqlite') })
+    const actor = { authUserId: 'operator-1', displayName: 'Operator' }
+    const submitted = repository.createBatch('已提交报销', actor)
+    repository.addBatchItems(submitted.id, actor.authUserId, [{
+      id: 'submitted-item',
+      kind: 'invoice',
+      originalFilename: 'submitted.pdf',
+      storedPath: '/tmp/submitted.pdf',
+      storedSizeBytes: 1,
+      mediaType: 'application/pdf',
+      contentSha256: 'submitted-item',
+      invoiceIdentity: null,
+      extractedTextExcerpt: '',
+      classificationCategory: '交通费',
+      classificationStatus: 'confirmed',
+      reimbursementPerson: actor.displayName,
+    }], actor)
+    repository.beginBatchExport(submitted.id, actor.authUserId)
+    repository.recordBatchFeishuSubmission(submitted.id, actor.authUserId, 'instance-1', actor)
+
+    expect(repository.listBatches(actor.authUserId)).toEqual([])
+    expect(repository.getBatch(submitted.id, actor.authUserId)?.status).toBe('submitted')
+    expect(() => repository.updateBatchItem(submitted.id, 'missing-item', {}, actor)).toThrow('该报销审批已提交，只能从审批通知中查看。')
+    expect(() => repository.beginBatchItemDeletion(submitted.id, 'submitted-item', actor)).toThrow('该报销审批已提交，只能从审批通知中查看。')
+    expect(() => repository.createBatch('新工作台批次', actor)).not.toThrow()
+  })
+
+  it('marks and deletes all workbench drafts together without touching submitted approvals', async () => {
+    directory = await mkdtemp(join(tmpdir(), 'expenses-repository-'))
+    repository = createRepository({ sqlitePath: join(directory, 'rules.sqlite') })
+    const actor = { authUserId: 'operator-1', displayName: 'Operator' }
+    const first = repository.createBatch('草稿一', actor)
+    const second = repository.createBatch('草稿二', actor)
+    const submitted = repository.createBatch('已提交报销', actor)
+    repository.beginBatchExport(submitted.id, actor.authUserId)
+    repository.recordBatchFeishuSubmission(submitted.id, actor.authUserId, 'instance-1', actor)
+
+    const deletion = repository.beginWorkbenchDeletion(actor)
+    expect(deletion.batchIds).toEqual([first.id, second.id])
+    expect(repository.getBatch(first.id, actor.authUserId)?.status).toBe('deleting')
+    expect(repository.getBatch(second.id, actor.authUserId)?.status).toBe('deleting')
+
+    repository.deleteMarkedWorkbench(deletion.batchIds, actor)
+    expect(repository.getBatch(first.id, actor.authUserId)).toBeUndefined()
+    expect(repository.getBatch(second.id, actor.authUserId)).toBeUndefined()
+    expect(repository.getBatch(submitted.id, actor.authUserId)?.status).toBe('submitted')
+  })
+
   it('reclassifies automatic draft items after rule changes without overwriting confirmed items', async () => {
     directory = await mkdtemp(join(tmpdir(), 'expenses-repository-'))
     repository = createRepository({ sqlitePath: join(directory, 'rules.sqlite') })

@@ -411,6 +411,18 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   const readPdfFile = options.readPdfFile ?? readFile
   const renderPdfPreview = options.renderPdfPreview ?? renderPdfFirstPage
   const readablePreviewCache = new Map<string, Promise<Buffer>>()
+  async function pruneApprovalHistory(actor: ReturnType<typeof requireActor>) {
+    if (!options.feishuIntegration) return
+    for (const batchId of options.feishuIntegration.listPrunableApprovalBatchIds(actor)) {
+      const batch = repository.getBatch(batchId, actor.authUserId)
+      if (batch) {
+        const deletion = repository.beginBatchDeletion(batchId, actor)
+        await deleteStoredBatchFiles(deletion.storedPaths, storageDir)
+        repository.deleteMarkedBatch(batchId, actor)
+      }
+      options.feishuIntegration.deleteApprovalHistory(batchId, actor)
+    }
+  }
   app.use(express.json({ limit: '1mb' }))
   app.get(`${TRADA_INTERNAL_PLATFORM_PATH}/health`, (request, response) => { requireInternalToken(request, internalToken); repository.checkHealth(); response.json({ ok: true }) })
   app.post('/api/integrations/feishu/events', (request, response, next) => {
@@ -531,11 +543,13 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       response.json({ identityLinks: options.feishuIntegration.listIdentityLinks(actor) })
     } catch (error) { next(error) }
   })
-  app.get('/api/feishu/inbox', (request, response, next) => {
+  app.get('/api/feishu/inbox', async (request, response, next) => {
     try {
       const actor = requireActor(request as AuthenticatedRequest)
       if (!options.feishuIntegration) throw new HttpError(503, '飞书集成尚未启用')
-      response.json({ notifications: options.feishuIntegration.listInbox(actor) })
+      await options.feishuIntegration.refreshSubmittedStatuses()
+      await pruneApprovalHistory(actor)
+      response.json({ approvals: options.feishuIntegration.listInbox(actor) })
     } catch (error) { next(error) }
   })
   app.put('/api/feishu/identity-links/:authUserId', async (request, response, next) => {
@@ -596,7 +610,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
         if (widgetId.length > 500 || typeof instanceCode !== 'string' || instanceCode.length > 500) return []
         return [[widgetId, instanceCode]]
       }))
-      response.json(await options.feishuIntegration.submit(stringParam(request, 'id'), actor, {
+      const result = await options.feishuIntegration.submit(stringParam(request, 'id'), actor, {
         batchUpdatedAt: typeof payload.batchUpdatedAt === 'string' ? payload.batchUpdatedAt : '',
         connectionRevision: typeof payload.connectionRevision === 'number' ? payload.connectionRevision : Number.NaN,
         feishuUserId: typeof payload.feishuUserId === 'string' ? payload.feishuUserId : '',
@@ -605,7 +619,10 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
         exportDate,
         pdfExportSettings,
         connectSelections,
-      }))
+      })
+      try { await pruneApprovalHistory(actor) }
+      catch (error) { console.error('expenses.feishu_approval_retention_pending', { message: error instanceof Error ? error.message : '未知错误' }) }
+      response.json(result)
     } catch (error) { next(error) }
   })
 
@@ -715,6 +732,17 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   app.get('/api/batches', (request, response) => {
     const actor = requireActor(request as AuthenticatedRequest)
     response.json({ batches: repository.listBatches(actor.authUserId) })
+  })
+  app.delete('/api/batches', async (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      // Mark every draft before touching files so a retry can safely resume the
+      // same all-or-nothing workbench replacement after storage cleanup fails.
+      const deletion = repository.beginWorkbenchDeletion(actor)
+      await deleteStoredBatchFiles(deletion.storedPaths, storageDir)
+      repository.deleteMarkedWorkbench(deletion.batchIds, actor)
+      response.json({ deleted: deletion.batchIds })
+    } catch (error) { next(error) }
   })
   app.post('/api/batches/:id/items', (request, _response, next) => {
     try {

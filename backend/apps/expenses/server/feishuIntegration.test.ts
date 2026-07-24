@@ -189,7 +189,7 @@ async function fixture(
   ] as never[]
   const detail = { batch, items, exceptions: [] }
   const repository = {
-    getBatchExportDetail: vi.fn(() => detail), beginBatchExport: vi.fn(() => detail), releaseBatchExport: vi.fn(),
+    getBatchExportDetail: vi.fn(() => detail), beginBatchExport: vi.fn(() => detail), releaseBatchExport: vi.fn(), markBatchSubmitted: vi.fn(),
     effectiveRules: vi.fn(() => ({ categories: [{ name: '差旅费' }, { name: '交通费' }] })),
     getPdfExportSettings: vi.fn(() => ({ separator: '/', top_left: { fields: ['sequence'] }, top_right: { fields: ['filename'] }, bottom_left: { fields: ['category'] }, bottom_right: { fields: ['amount'] } })),
     recordBatchExport: vi.fn(), recordBatchFeishuSubmission: vi.fn(),
@@ -788,7 +788,7 @@ describe('Expenses Feishu integration', () => {
     integration.close()
   })
 
-  it('lists upload and final approval notifications only for the submission owner', async () => {
+  it('lists one amount-first approval record only for the submission owner', async () => {
     const { integration } = await fixture()
     integration.saveConnection(config(), admin)
     await integration.upsertIdentityLink({ authUserId: actor.authUserId, feishuUserId: 'feishu-user-1', feishuUserName: '张三', accountOptionId: 'bank-option-1' }, admin)
@@ -796,14 +796,16 @@ describe('Expenses Feishu integration', () => {
 
     await integration.submit('batch-1', actor, preview)
     expect(integration.listInbox(actor)).toEqual([
-      expect.objectContaining({ type: 'submission_succeeded', batchId: 'batch-1', instanceCode: 'instance-1', title: '飞书审批已提交' }),
+      expect.objectContaining({ batchId: 'batch-1', batchTitle: '报销', status: 'pending', totalAmountCents: 12845, invoiceCount: 2 }),
     ])
     expect(integration.listInbox({ ...actor, authUserId: 'another-user' })).toEqual([])
 
     integration.queueEvent({ ...approvalEvent('instance-1'), event: { ...approvalEvent('instance-1').event, status: 'PENDING' } })
     integration.queueEvent({ ...approvalEvent('instance-1'), event: { ...approvalEvent('instance-1').event, status: 'APPROVED' } })
 
-    expect(integration.listInbox(actor).map((notification) => notification.type)).toEqual(['submission_succeeded', 'approval_approved'])
+    expect(integration.listInbox(actor)).toEqual([
+      expect.objectContaining({ batchId: 'batch-1', status: 'approved', totalAmountCents: 12845 }),
+    ])
     integration.close()
   })
 
@@ -818,10 +820,28 @@ describe('Expenses Feishu integration', () => {
     await integration.refreshSubmittedStatuses()
 
     expect(integration.listInbox(actor)).toEqual(expect.arrayContaining([
-      expect.objectContaining({ type: 'submission_succeeded', instanceCode: 'instance-1' }),
-      expect.objectContaining({ type: 'approval_approved', instanceCode: 'instance-1' }),
+      expect.objectContaining({ batchId: 'batch-1', status: 'approved', totalAmountCents: 12845 }),
     ]))
     expect(api.getApprovalInstance).toHaveBeenCalledWith(expect.objectContaining({ approvalCode: 'approval-1' }), 'instance-1')
+    integration.close()
+  })
+
+  it('maps rejected approvals and retains only the latest three records per user', async () => {
+    const { integration } = await fixture()
+    const db = (integration as unknown as { db: DatabaseSync }).db
+    const insert = db.prepare(`insert into expenses_feishu_submissions
+      (id,batch_id,batch_updated_at,owner_auth_user_id,actor_username,actor_display_name,batch_title,total_amount_cents,invoice_count,uuid,status,instance_code,audit_status,error_message,created_at,updated_at)
+      values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+    for (let index = 0; index < 4; index += 1) {
+      const timestamp = `2026-07-2${index}T01:00:00.000Z`
+      insert.run(`s-${index}`, `b-${index}`, timestamp, actor.authUserId, actor.username, actor.displayName, `报销 ${index}`, (index + 1) * 10_000, index + 1, `uuid-${index}`, 'submitted', `instance-${index}`, 'complete', '', timestamp, timestamp)
+    }
+    db.prepare(`insert into expenses_feishu_events(id,instance_code,applicant_feishu_user_id,event_status,status,attempts,error_message,created_at,updated_at)
+      values(?,?,?,?, 'complete',0,'',?,?)`).run('event-3', 'instance-3', 'feishu-user-1', 'REJECTED', '2026-07-23T02:00:00.000Z', '2026-07-23T02:00:00.000Z')
+
+    expect(integration.listInbox(actor)).toHaveLength(3)
+    expect(integration.listInbox(actor)[0]).toMatchObject({ batchId: 'b-3', status: 'rejected', totalAmountCents: 40_000 })
+    expect(integration.listPrunableApprovalBatchIds(actor)).toEqual(['b-0'])
     integration.close()
   })
 
@@ -1020,6 +1040,7 @@ describe('Expenses Feishu integration', () => {
     vi.mocked(repository.recordBatchFeishuSubmission).mockImplementationOnce(() => { throw new Error('sqlite busy') })
     const preview = await integration.preview('batch-1', actor)
     await expect(integration.submit('batch-1', actor, preview)).resolves.toMatchObject({ instanceCode: 'instance-1', localAuditPending: true })
+    expect(repository.markBatchSubmitted).toHaveBeenCalledWith('batch-1', actor.authUserId)
     expect(repository.releaseBatchExport).not.toHaveBeenCalled()
     await expect(integration.submit('batch-1', actor, preview)).resolves.toMatchObject({ duplicate: true, localAuditPending: false })
     expect(repository.recordBatchFeishuSubmission).toHaveBeenCalledTimes(2)

@@ -191,8 +191,23 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
 .workbench-file-input input { width: 100%; padding: 8px; border: 1px dashed var(--color-border-medium); border-radius: 7px; background: var(--color-surface-subtle); }
 .workbench-file-input small, .workbench-hint, .workbench-export-note { color: var(--color-text-secondary); font-size: 12px; line-height: 1.5; }
 .workbench-success { margin: 12px 0 0; color: var(--color-brand); font-size: 13px; font-weight: 650; }
-.feishu-notification-kind { display: inline-flex; min-height: 24px; align-items: center; padding: 3px 8px; border-radius: 999px; background: var(--color-brand-soft); color: var(--color-brand); font-size: 11px; font-weight: 750; white-space: nowrap; }
-.feishu-notification-kind--approval_approved { background: #e4f3e8; color: #245e35; }
+.feishu-approval-table td { vertical-align: middle; }
+.feishu-approval-amount { display: grid; gap: 2px; }
+.feishu-approval-amount strong { color: var(--color-text); font-size: 16px; font-variant-numeric: tabular-nums; }
+.feishu-approval-amount small { color: var(--color-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.feishu-approval-status { display: inline-flex; min-height: 24px; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 999px; background: var(--color-brand-soft); color: var(--color-brand); font-size: 11px; font-weight: 750; white-space: nowrap; }
+.feishu-approval-status--approved { background: #e4f3e8; color: #245e35; }
+.feishu-approval-status--rejected, .feishu-approval-status--canceled { background: #f7e7e6; color: #8b2c26; }
+.workbench-readonly-banner { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 12px; border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-surface-subtle); }
+.workbench-readonly-banner > span { display: grid; gap: 2px; }
+.workbench-readonly-banner small { color: var(--color-text-muted); }
+.workbench--readonly .workbench-queue__check,
+.workbench--readonly .workbench-queue__delete,
+.workbench--readonly .workbench-item__check,
+.workbench--readonly .workbench-item__handle,
+.workbench--readonly .workbench-item__delete,
+.workbench--readonly .workbench-empty-categories,
+.workbench--readonly .workbench-review__actions { display: none; }
 .workbench-duplicate-warnings { display: grid; gap: 10px; margin: 2px 0 0; padding: 10px; border: 1px solid rgba(154, 95, 20, .28); border-radius: 7px; background: rgba(255, 255, 255, .38); color: #734713; }
 .workbench-duplicate-warnings > header { display: grid; gap: 3px; }
 .workbench-duplicate-warnings > header strong { display: flex; align-items: center; gap: 7px; }

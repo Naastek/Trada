@@ -50,7 +50,7 @@ export interface FeishuMappingAccount { id: string; username: string; displayNam
 export interface FeishuConnectOption { instanceCode: string; approvalCode: string; approvalName: string; title: string; serialId: string; status: string; startTime: string; endTime: string; activityType?: string; activityDescription?: string; travelReason?: string; travelItinerary?: string }
 export interface FeishuConnectField { widgetId: string; selectionKey: string; name: string; required: boolean; placement: 'topLevel' | 'detailRow'; categories: string[]; options: FeishuConnectOption[]; loadWarning?: string }
 export interface FeishuPreview { batchId: string; batchUpdatedAt: string; connectionRevision: number; reimbursementPerson: string; totalAmountCents: number; invoiceCount: number; summary: string; details: Array<{ category: string; reimbursementType: string; amountCents: number; invoiceCount: number }>; submitMode: 'review' | 'automatic'; accountOptionId: string; accountBindingKey?: string; feishuUserId: string; feishuUserName: string; attachments: string[]; connectFields: FeishuConnectField[]; pdfExportSettings: PdfExportSettings; pdfExportSettingsRevision: string; exportDate: string }
-export interface FeishuInboxNotification { id: string; type: 'submission_succeeded' | 'approval_approved'; batchId: string; instanceCode: string; title: string; message: string; occurredAt: string }
+export interface FeishuApprovalRecord { id: string; batchId: string; batchTitle: string; status: 'pending' | 'approved' | 'rejected' | 'canceled'; totalAmountCents: number; invoiceCount: number; submittedAt: string; statusUpdatedAt: string }
 
 interface RequestError extends Error { status?: number }
 function error(message: string, status: number): RequestError { return Object.assign(new Error(message), { status }) }
@@ -85,6 +85,7 @@ export const fetchPdfExportSettings = () => requestJson<PdfExportSettingsRespons
 export const savePdfExportSettings = (input: PdfExportSettings) => requestJson<PdfExportSettingsResponse>('/api/settings/pdf-export', { method: 'PATCH', body: JSON.stringify(input) })
 export const createBatch = (title?: string) => requestJson<{ batch: Batch }>('/api/batches', { method: 'POST', body: JSON.stringify(title ? { title } : {}) })
 export const fetchBatches = () => requestJson<{ batches: BatchSummary[] }>('/api/batches')
+export const clearWorkbench = () => requestJson<{ deleted: string[] }>('/api/batches', { method: 'DELETE' })
 export const deleteBatch = (batchId: string) => requestJson<{ deleted: string }>(`/api/batches/${encodeURIComponent(batchId)}`, { method: 'DELETE' })
 export const deleteBatchItem = (batchId: string, itemId: string) => requestJson<{ deleted: string }>(`/api/batches/${encodeURIComponent(batchId)}/items/${encodeURIComponent(itemId)}`, { method: 'DELETE' })
 export const uploadBatchItems = (batchId: string, files: File[], category = '') => { const form = new FormData(); files.forEach((file) => form.append('files', file)); if (category) form.append('category', category); return requestJson<{ items: BatchItem[]; exceptions: Exception[]; excluded_itineraries?: string[] }>(`/api/batches/${encodeURIComponent(batchId)}/items`, { method: 'POST', body: form }) }
@@ -112,7 +113,7 @@ export const fetchReceiptAccountSetting = () => requestJson<{ setting: ReceiptAc
 export const saveReceiptAccountSetting = (value: string) => requestJson<{ setting: ReceiptAccountSetting }>('/api/feishu/receipt-account', { method: 'PATCH', body: JSON.stringify({ value }) })
 export const syncFeishuNativeAccount = (serialId: string) => requestJson<{ identity: FeishuIdentity; serialId: string; instanceCode: string; alreadyConfigured: boolean }>('/api/feishu/identity/native-account/sync', { method: 'POST', body: JSON.stringify({ serialId }) })
 export const fetchFeishuIdentityLinks = () => requestJson<{ identityLinks: FeishuIdentity[] }>('/api/feishu/identity-links')
-export const fetchFeishuInbox = () => requestJson<{ notifications: FeishuInboxNotification[] }>('/api/feishu/inbox')
+export const fetchFeishuInbox = () => requestJson<{ approvals: FeishuApprovalRecord[] }>('/api/feishu/inbox')
 export const saveFeishuIdentityLink = (input: Pick<FeishuIdentity, 'authUserId' | 'feishuUserId' | 'feishuUserName' | 'accountOptionId'>) => requestJson<{ identity: FeishuIdentity }>(`/api/feishu/identity-links/${encodeURIComponent(input.authUserId)}`, { method: 'PUT', body: JSON.stringify(input) })
 export const fetchFeishuMappingAccounts = () => requestJson<{ accounts: FeishuMappingAccount[] }>(`${TRADA_API_BASE_PATHS.passauth}/passauth/accounts`)
 export const previewFeishuSubmission = (batchId: string) => requestJson<FeishuPreview>(`/api/batches/${encodeURIComponent(batchId)}/feishu/preview`)

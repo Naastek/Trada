@@ -63,7 +63,10 @@ describe('Expenses API', () => {
       verifyEvent: vi.fn((body: unknown) => body as Record<string, unknown>),
       queueEvent: vi.fn(),
       processQueuedEvent: vi.fn(),
-      listInbox: vi.fn(() => [{ id: 'submission-1:submitted', type: 'submission_succeeded' }]),
+      refreshSubmittedStatuses: vi.fn(),
+      listPrunableApprovalBatchIds: vi.fn(() => []),
+      deleteApprovalHistory: vi.fn(),
+      listInbox: vi.fn(() => [{ id: 'submission-1', batchId: 'batch-1', status: 'pending' }]),
     }
     const eventApp = createApp(repository, { storageDir: join(directory, 'uploads'), feishuIntegration: integration as never, authOverride: { authUserId: 'unused', username: 'unused', displayName: 'Unused', isPlatformAdmin: false } })
 
@@ -76,8 +79,43 @@ describe('Expenses API', () => {
     expect(integration.queueEvent).toHaveBeenCalledTimes(1)
     await vi.waitFor(() => expect(integration.processQueuedEvent).toHaveBeenCalledWith(queued))
 
-    await request(eventApp).get('/api/feishu/inbox').expect(200, { notifications: [{ id: 'submission-1:submitted', type: 'submission_succeeded' }] })
+    await request(eventApp).get('/api/feishu/inbox').expect(200, { approvals: [{ id: 'submission-1', batchId: 'batch-1', status: 'pending' }] })
     expect(integration.listInbox).toHaveBeenCalledWith(expect.objectContaining({ authUserId: 'unused' }))
+  })
+
+  it('removes approval batches older than the three-record retention window', async () => {
+    const actor = { authUserId: 'retention-user', username: 'retention-user', displayName: 'Retention user', isPlatformAdmin: false }
+    const oldBatch = repository.createBatch('待清理的旧审批', actor)
+    repository.beginBatchExport(oldBatch.id, actor.authUserId)
+    repository.recordBatchFeishuSubmission(oldBatch.id, actor.authUserId, 'old-instance', actor)
+    const integration = {
+      refreshSubmittedStatuses: vi.fn(),
+      listPrunableApprovalBatchIds: vi.fn(() => [oldBatch.id]),
+      deleteApprovalHistory: vi.fn(),
+      listInbox: vi.fn(() => []),
+    }
+    const retentionApp = createApp(repository, { storageDir: join(directory, 'uploads'), feishuIntegration: integration as never, authOverride: actor })
+
+    await request(retentionApp).get('/api/feishu/inbox').expect(200, { approvals: [] })
+
+    expect(repository.getBatch(oldBatch.id, actor.authUserId)).toBeUndefined()
+    expect(integration.deleteApprovalHistory).toHaveBeenCalledWith(oldBatch.id, expect.objectContaining({ authUserId: actor.authUserId }))
+  })
+
+  it('keeps every draft recoverable when bulk workbench file cleanup fails', async () => {
+    const actor = { authUserId: 'bulk-user', username: 'bulk-user', displayName: 'Bulk user', isPlatformAdmin: false }
+    const first = repository.createBatch('草稿一', actor)
+    const second = repository.createBatch('草稿二', actor)
+    const removeStoredBatchFiles = vi.fn().mockRejectedValueOnce(new Error('storage unavailable')).mockResolvedValueOnce(undefined)
+    const bulkApp = createApp(repository, { storageDir: join(directory, 'uploads'), removeStoredBatchFiles, authOverride: actor })
+
+    await request(bulkApp).delete('/api/batches').expect(500)
+    expect(repository.getBatch(first.id, actor.authUserId)?.status).toBe('deleting')
+    expect(repository.getBatch(second.id, actor.authUserId)?.status).toBe('deleting')
+
+    await request(bulkApp).delete('/api/batches').expect(200, { deleted: [first.id, second.id] })
+    expect(repository.getBatch(first.id, actor.authUserId)).toBeUndefined()
+    expect(repository.getBatch(second.id, actor.authUserId)).toBeUndefined()
   })
 
   it('validates and forwards a Feishu OpenAPI submission', async () => {
