@@ -1715,14 +1715,8 @@ function DraftWorkbench({
       return
     }
 
-    const currentTemplate = RAW_INPUT_TEMPLATES[recognitionMode]
-
     setRecognitionMode(nextMode)
-    if (nextMode === 'single') {
-      setRawInput((current) =>
-        current.trim().length === 0 || current === currentTemplate ? RAW_INPUT_TEMPLATES.single : current,
-      )
-    } else if (draft.productId) {
+    if (nextMode === 'multi' && draft.productId) {
       onDraftChange(
         syncDraftFromLineItems(
           {

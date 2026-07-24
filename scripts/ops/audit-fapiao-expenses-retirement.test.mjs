@@ -141,8 +141,8 @@ function addGrant(db, accountId, moduleKey) {
 function addFeishuSensitiveRows(db, secret) {
   db.prepare(`insert into expenses_feishu_connections
     (id, name, app_id, encrypted_app_secret, encrypted_verification_token, tenant_key, approval_code,
-     oauth_redirect_url, enabled, submit_mode, fields_json, category_options_json, revision, updated_at)
-    values ('primary', 'Expenses', 'app-id-must-not-print', ?, ?, '', 'approval', 'https://invalid.example/callback', 1, 'review', '{}', '{}', 1, ?)`)
+     approval_definition_id, oauth_redirect_url, enabled, submit_mode, fields_json, category_options_json, revision, updated_at)
+    values ('primary', 'Expenses', 'app-id-must-not-print', ?, ?, '', 'approval', '', 'https://invalid.example/callback', 1, 'review', '{}', '{}', 1, ?)`)
     .run(secret, secret, NOW)
   db.prepare(`insert into expenses_feishu_identity_links
     (connection_id, auth_user_id, feishu_user_id, feishu_user_name, account_option_id,
@@ -151,8 +151,8 @@ function addFeishuSensitiveRows(db, secret) {
     .run(secret, NOW)
   db.prepare(`insert into expenses_feishu_connection_drafts
     (auth_user_id, name, app_id, encrypted_app_secret, encrypted_verification_token, tenant_key,
-     approval_code, oauth_redirect_url, enabled, submit_mode, fields_json, category_options_json, updated_at)
-    values ('admin', 'draft', 'draft-app', ?, ?, '', 'approval', 'https://invalid.example/callback', 1, 'review', '{}', '{}', ?)`)
+     approval_code, approval_definition_id, oauth_redirect_url, enabled, submit_mode, fields_json, category_options_json, updated_at)
+    values ('admin', 'draft', 'draft-app', ?, ?, '', 'approval', '', 'https://invalid.example/callback', 1, 'review', '{}', '{}', ?)`)
     .run(secret, secret, NOW)
 }
 
@@ -243,6 +243,11 @@ test('validates current schema columns, PK/not-null traits, unique indexes, and 
       label: 'critical d096 column',
       edit(current) { current.expensesDb.exec('alter table expenses_feishu_connections drop column encrypted_verification_token') },
       expected: /expenses_feishu_connections:columns/,
+    },
+    {
+      label: 'Feishu approval definition column',
+      edit(current) { current.expensesDb.exec('alter table expenses_feishu_connection_drafts drop column approval_definition_id') },
+      expected: /expenses_feishu_connection_drafts:columns/,
     },
     {
       label: 'primary key and not-null traits',

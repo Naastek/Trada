@@ -161,6 +161,7 @@ const DATABASE_SCHEMAS = Object.freeze({
     expenses_feishu_connections: table(columns([
       ['id', 'TEXT', 0, 1], ['name', 'TEXT', 1], ['app_id', 'TEXT', 1], ['encrypted_app_secret', 'TEXT', 1],
       ['encrypted_verification_token', 'TEXT', 1, 0, "''"], ['tenant_key', 'TEXT', 1, 0, "''"], ['approval_code', 'TEXT', 1],
+      ['approval_definition_id', 'TEXT', 1, 0, "''"],
       ['oauth_redirect_url', 'TEXT', 1], ['enabled', 'INTEGER', 1, 0, '1'], ['submit_mode', 'TEXT', 1, 0, "'review'"], ['fields_json', 'TEXT', 1],
       ['category_options_json', 'TEXT', 1, 0, "'{}'"], ['revision', 'INTEGER', 1, 0, '1'], ['updated_at', 'TEXT', 1],
     ])),
@@ -173,6 +174,7 @@ const DATABASE_SCHEMAS = Object.freeze({
     expenses_feishu_connection_drafts: table(columns([
       ['auth_user_id', 'TEXT', 0, 1], ['name', 'TEXT', 1], ['app_id', 'TEXT', 1], ['encrypted_app_secret', 'TEXT', 1, 0, "''"],
       ['encrypted_verification_token', 'TEXT', 1, 0, "''"], ['tenant_key', 'TEXT', 1, 0, "''"], ['approval_code', 'TEXT', 1],
+      ['approval_definition_id', 'TEXT', 1, 0, "''"],
       ['oauth_redirect_url', 'TEXT', 1], ['enabled', 'INTEGER', 1, 0, '1'], ['submit_mode', 'TEXT', 1, 0, "'review'"], ['fields_json', 'TEXT', 1],
       ['category_options_json', 'TEXT', 1, 0, "'{}'"], ['updated_at', 'TEXT', 1],
     ])),

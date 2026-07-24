@@ -2912,24 +2912,20 @@ describe('App', () => {
   })
 
   it('downloads one pickup PDF and five indexed delivery PDFs for five distinct vehicle inputs', async () => {
-    const createdFilenames: string[] = []
-    const writtenFiles: Blob[] = []
-    vi.stubGlobal('showDirectoryPicker', vi.fn(async () => ({
-      getFileHandle: vi.fn(async (filename: string, options?: { create?: boolean }) => {
-        if (!options?.create) {
-          throw new DOMException('File does not exist', 'NotFoundError')
-        }
-        createdFilenames.push(filename)
-        return {
-          createWritable: vi.fn(async () => ({
-            close: vi.fn(async () => undefined),
-            write: vi.fn(async (blob: Blob) => {
-              writtenFiles.push(blob)
-            }),
-          })),
-        }
-      }),
-    })))
+    const downloadedFilenames: string[] = []
+    const showDirectoryPicker = vi.fn()
+    vi.stubGlobal('showDirectoryPicker', showDirectoryPicker)
+    vi.spyOn(document, 'createElement').mockImplementation(((tagName: string) => {
+      const element = document.createElementNS('http://www.w3.org/1999/xhtml', tagName) as HTMLElement
+
+      if (tagName.toLowerCase() === 'a') {
+        Object.defineProperty(element, 'click', {
+          value: () => downloadedFilenames.push((element as HTMLAnchorElement).download),
+        })
+      }
+
+      return element
+    }) as typeof document.createElement)
     const { container } = render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
 
@@ -3084,7 +3080,8 @@ describe('App', () => {
 
     expect(pickupCalls).toHaveLength(1)
     expect(deliveryBodies.map((body) => body.deliveryIndex)).toEqual([0, 1, 2, 3, 4])
-    expect(createdFilenames).toEqual([
+    expect(showDirectoryPicker).not.toHaveBeenCalled()
+    expect(downloadedFilenames).toEqual([
       '提货单-五车验收.pdf',
       '送货单-车1-鲁BH3059.pdf',
       '送货单-车2-鲁BH3060.pdf',
@@ -3092,7 +3089,6 @@ describe('App', () => {
       '送货单-车4-浙D3062.pdf',
       '送货单-车5-皖E3063.pdf',
     ])
-    expect(writtenFiles).toHaveLength(6)
     expect(
       vi.mocked(fetch).mock.calls.some(([url]) => String(url).endsWith('/api/document-export/pdf-bundle')),
     ).toBe(false)
@@ -3300,6 +3296,7 @@ describe('App', () => {
     await screen.findByRole('heading', { name: '制单台' })
 
     expect(screen.getByRole('button', { name: '单车模式' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByLabelText('原文识别')).toHaveValue('')
     await userEvent.click(screen.getByRole('button', { name: '复制模板' }))
 
     expect(navigator.clipboard.writeText).toHaveBeenCalledWith(`提货日期：
@@ -3314,6 +3311,7 @@ describe('App', () => {
 铅封号：？个
 备注：随货 COA
 本车实装*件，需要换纸箱*个`)
+    expect(screen.getByLabelText('原文识别')).toHaveValue('')
     expect(screen.getByText('模板已复制。')).toBeInTheDocument()
   })
 
@@ -3352,18 +3350,7 @@ describe('App', () => {
 
     await userEvent.click(screen.getByRole('button', { name: '单车模式' }))
 
-    expect(screen.getByLabelText('原文识别')).toHaveValue(`提货日期：
-起止地：
-车号：
-车型：
-装运数量：
-司机姓名：
-电话：
-身份证：
-运价：
-铅封号：？个
-备注：随货 COA
-本车实装*件，需要换纸箱*个`)
+    expect(screen.getByLabelText('原文识别')).toHaveValue('')
   })
 
   it('recognizes actual loaded packages as pickup values and keeps shipment quantity for delivery', async () => {

@@ -209,13 +209,6 @@ interface PreparedDocumentPdfDownload {
   filename: string
 }
 
-type DirectoryPickerWindow = Window & {
-  showDirectoryPicker?: (options?: {
-    id?: string
-    mode?: 'read' | 'readwrite'
-  }) => Promise<FileSystemDirectoryHandle>
-}
-
 async function prepareDocumentPdfDownload({
   deliveryIndex,
   draft,
@@ -264,50 +257,10 @@ export async function downloadDocumentPdf(request: DocumentPdfDownloadRequest) {
   triggerDocumentPdfDownload(await prepareDocumentPdfDownload(request))
 }
 
-async function availableExportFilename(directory: FileSystemDirectoryHandle, requestedFilename: string) {
-  const dotIndex = requestedFilename.lastIndexOf('.')
-  const stem = dotIndex > 0 ? requestedFilename.slice(0, dotIndex) : requestedFilename
-  const extension = dotIndex > 0 ? requestedFilename.slice(dotIndex) : ''
-
-  for (let copyIndex = 1; copyIndex <= 999; copyIndex += 1) {
-    const candidate = copyIndex === 1 ? requestedFilename : `${stem} (${copyIndex})${extension}`
-
-    try {
-      await directory.getFileHandle(candidate)
-    } catch (error) {
-      if (error instanceof DOMException && error.name === 'NotFoundError') {
-        return candidate
-      }
-      throw error
-    }
-  }
-
-  throw new Error(`无法为 ${requestedFilename} 生成不重复的文件名`)
-}
-
 export async function downloadDocumentPdfs(requests: DocumentPdfDownloadRequest[]) {
-  const showDirectoryPicker = (window as DirectoryPickerWindow).showDirectoryPicker
-  if (!showDirectoryPicker) {
-    throw new Error('当前浏览器不支持同时导出多个 PDF，请使用最新版 Chrome 或 Edge 后重试')
-  }
-
-  let directory: FileSystemDirectoryHandle
-  try {
-    directory = await showDirectoryPicker.call(window, { id: 'formdesk-pdf-export', mode: 'readwrite' })
-  } catch (error) {
-    if (isAbortError(error)) {
-      throw new Error('已取消选择 PDF 保存文件夹，制单内容已保留')
-    }
-    throw error
-  }
-
   const downloads = await Promise.all(requests.map(prepareDocumentPdfDownload))
 
   for (const download of downloads) {
-    const filename = await availableExportFilename(directory, download.filename)
-    const fileHandle = await directory.getFileHandle(filename, { create: true })
-    const writable = await fileHandle.createWritable()
-    await writable.write(download.blob)
-    await writable.close()
+    triggerDocumentPdfDownload(download)
   }
 }

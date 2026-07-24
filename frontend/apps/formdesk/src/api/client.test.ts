@@ -47,35 +47,6 @@ function mockPdfDownload() {
   return { anchorClick, getDownloadAnchor: () => downloadAnchor, getDownloadAnchors: () => downloadAnchors }
 }
 
-function mockDirectoryExport(existingFilenames: string[] = []) {
-  const filenames = new Set(existingFilenames)
-  const createdFilenames: string[] = []
-  const writtenBlobs: Blob[] = []
-  const getFileHandle = vi.fn(async (filename: string, options?: { create?: boolean }) => {
-    if (!options?.create) {
-      if (filenames.has(filename)) {
-        return {} as FileSystemFileHandle
-      }
-      throw new DOMException('File does not exist', 'NotFoundError')
-    }
-
-    filenames.add(filename)
-    createdFilenames.push(filename)
-    return {
-      createWritable: vi.fn(async () => ({
-        close: vi.fn(async () => undefined),
-        write: vi.fn(async (blob: Blob) => {
-          writtenBlobs.push(blob)
-        }),
-      })),
-    } as unknown as FileSystemFileHandle
-  })
-  const showDirectoryPicker = vi.fn(async () => ({ getFileHandle }) as unknown as FileSystemDirectoryHandle)
-  vi.stubGlobal('showDirectoryPicker', showDirectoryPicker)
-
-  return { createdFilenames, getFileHandle, showDirectoryPicker, writtenBlobs }
-}
-
 describe('FormDesk API client', () => {
   afterEach(() => {
     vi.restoreAllMocks()
@@ -136,9 +107,10 @@ describe('FormDesk API client', () => {
     expect(getDownloadAnchor()).toHaveProperty('download', '送货单-苏州-车2-沪A54321.pdf')
   })
 
-  it('chooses a folder before preparing and writing one pickup PDF plus every indexed delivery PDF', async () => {
-    const { anchorClick } = mockPdfDownload()
-    const { createdFilenames, showDirectoryPicker, writtenBlobs } = mockDirectoryExport()
+  it('prepares every PDF before downloading each file through the browser', async () => {
+    const { anchorClick, getDownloadAnchors } = mockPdfDownload()
+    const showDirectoryPicker = vi.fn()
+    vi.stubGlobal('showDirectoryPicker', showDirectoryPicker)
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
       const payload = JSON.parse(String(init?.body)) as { deliveryIndex?: number }
       const isDelivery = String(url).endsWith('/delivery')
@@ -159,21 +131,18 @@ describe('FormDesk API client', () => {
       { ...documentPdfRequest, deliveryIndex: 1 },
     ])).resolves.toBeUndefined()
 
-    expect(showDirectoryPicker).toHaveBeenCalledWith({ id: 'formdesk-pdf-export', mode: 'readwrite' })
-    expect(showDirectoryPicker.mock.invocationCallOrder[0]).toBeLessThan(fetchMock.mock.invocationCallOrder[0])
     expect(fetchMock).toHaveBeenCalledTimes(3)
-    expect(anchorClick).not.toHaveBeenCalled()
-    expect(createdFilenames).toEqual([
+    expect(showDirectoryPicker).not.toHaveBeenCalled()
+    expect(anchorClick).toHaveBeenCalledTimes(3)
+    expect(getDownloadAnchors().map((anchor) => anchor.download)).toEqual([
       'pickup.pdf',
       'delivery-0.pdf',
       'delivery-1.pdf',
     ])
-    expect(writtenBlobs).toHaveLength(3)
   })
 
-  it('does not write any files when one prepared delivery PDF has the wrong index', async () => {
+  it('does not download any files when one prepared delivery PDF has the wrong index', async () => {
     const { anchorClick } = mockPdfDownload()
-    const { createdFilenames, writtenBlobs } = mockDirectoryExport()
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
       const payload = JSON.parse(String(init?.body)) as { deliveryIndex?: number }
       return new Response('pdf', {
@@ -190,26 +159,16 @@ describe('FormDesk API client', () => {
       { ...documentPdfRequest, deliveryIndex: 1 },
     ])).rejects.toThrow(multiVehicleDeliveryExportUnsupportedMessage)
     expect(anchorClick).not.toHaveBeenCalled()
-    expect(createdFilenames).toEqual([])
-    expect(writtenBlobs).toEqual([])
   })
 
-  it('uses a non-conflicting filename instead of overwriting an existing exported PDF', async () => {
-    const { createdFilenames } = mockDirectoryExport(['送货单.pdf'])
+  it('downloads multiple PDFs even when the File System Access API is unavailable', async () => {
+    const { anchorClick, getDownloadAnchor } = mockPdfDownload()
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('pdf', { status: 200 }))
 
     await downloadDocumentPdfs([documentPdfRequest])
 
-    expect(createdFilenames).toEqual(['送货单 (2).pdf'])
-  })
-
-  it('rejects before requesting PDFs when the browser cannot write multiple files to a selected folder', async () => {
-    const fetchMock = vi.spyOn(globalThis, 'fetch')
-
-    await expect(downloadDocumentPdfs([documentPdfRequest])).rejects.toThrow(
-      '当前浏览器不支持同时导出多个 PDF，请使用最新版 Chrome 或 Edge 后重试',
-    )
-    expect(fetchMock).not.toHaveBeenCalled()
+    expect(anchorClick).toHaveBeenCalledTimes(1)
+    expect(getDownloadAnchor()).toHaveProperty('download', '送货单.pdf')
   })
 
   it('dispatches session expiration for non-logout 401 responses', async () => {
