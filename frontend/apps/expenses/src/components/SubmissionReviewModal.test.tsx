@@ -1,0 +1,163 @@
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { useEffect } from 'react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { SubmissionReviewModal } from './SubmissionReviewModal'
+import type { BatchItem, FeishuPreview } from '../api/client'
+
+const api = vi.hoisted(() => ({ batchItemFileUrl: vi.fn((_batchId: string, itemId: string) => `/files/${itemId}`) }))
+vi.mock('../api/client', async (importOriginal) => ({ ...await importOriginal<typeof import('../api/client')>(), ...api }))
+vi.mock('./InvoicePdfReview', () => ({ InvoicePdfReview: ({ onStatusChange, title }: { onStatusChange: (status: 'ready') => void; title: string }) => {
+  useEffect(() => onStatusChange('ready'), [onStatusChange])
+  return <div aria-label={title} tabIndex={0} title={title} />
+} }))
+
+const firstItem: BatchItem = {
+  id: 'invoice-1',
+  batch_id: 'batch-1',
+  kind: 'invoice',
+  original_filename: '交通费.pdf',
+  media_type: 'application/pdf',
+  recognition_method: 'pdf_text',
+  requires_manual_review: false,
+  extracted_text_excerpt: '价税合计 48 元',
+  matched_item_type_keys: ['交通服务'],
+  classification_category: '交通费',
+  classification_status: 'auto',
+  amount_cents: 4800,
+  amount_verification_status: 'verified',
+  information_confirmed: true,
+  reimbursement_person: 'Operator',
+  note: '客户拜访',
+  paired_item_id: null,
+  sort_order: 0,
+  created_at: '2026-07-24T00:00:00.000Z',
+  updated_at: '2026-07-24T00:00:00.000Z',
+}
+const secondItem: BatchItem = { ...firstItem, id: 'invoice-2', original_filename: '招待费.jpg', media_type: 'image/jpeg', recognition_method: 'ocr', requires_manual_review: true, classification_category: '招待费', amount_cents: 12000, matched_item_type_keys: ['餐饮服务'], sort_order: 1 }
+const preview: FeishuPreview = {
+  batchId: 'batch-1',
+  batchUpdatedAt: '2026-07-24T00:00:00.000Z',
+  connectionRevision: 1,
+  reimbursementPerson: 'Operator',
+  totalAmountCents: 16800,
+  invoiceCount: 2,
+  summary: '报销人：Operator',
+  details: [],
+  submitMode: 'review',
+  accountOptionId: 'account-1',
+  feishuUserId: 'feishu-1',
+  feishuUserName: '飞书用户',
+  attachments: ['报销明细.xlsx', '报销附件.pdf'],
+  connectFields: [],
+  exportDate: '2026-07-24',
+  pdfExportSettings: {
+    separator: '/',
+    top_left: { fields: ['sequence', 'reimbursement_date'] },
+    top_right: { fields: ['filename'] },
+    bottom_left: { fields: ['category'] },
+    bottom_right: { fields: ['amount', 'note'] },
+  },
+  pdfExportSettingsRevision: 'pdf-settings-v1',
+}
+
+function renderModal(overrides: Partial<Parameters<typeof SubmissionReviewModal>[0]> = {}) {
+  const props: Parameters<typeof SubmissionReviewModal>[0] = {
+    batchId: 'batch-1',
+    categories: ['交通费', '招待费'],
+    connectSelections: {},
+    error: '',
+    items: [firstItem, secondItem],
+    onClose: vi.fn(),
+    onClearError: vi.fn(),
+    onConnectSelectionChange: vi.fn(),
+    onRerecognize: vi.fn(async (item, category) => ({ ...item, classification_category: category })),
+    onSaveItem: vi.fn(async (item, input) => ({ ...item, classification_category: input.classification_category, amount_cents: Math.round(input.amount * 100), note: input.note })),
+    onSubmit: vi.fn(),
+    open: true,
+    preview,
+    submitting: false,
+    ...overrides,
+  }
+  return { ...render(<SubmissionReviewModal {...props} />), props }
+}
+
+describe('SubmissionReviewModal', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  it('shows recognized values over the original and requires every invoice to be reviewed', () => {
+    const { props } = renderModal()
+
+    const highlights = screen.getByLabelText('识别内容高亮')
+    expect(highlights).toHaveTextContent('金额')
+    expect(highlights).toHaveTextContent('¥48.00')
+    expect(highlights).toHaveTextContent('类别')
+    expect(highlights).toHaveTextContent('交通费')
+    expect(highlights).toHaveTextContent('交通服务')
+    expect(screen.getByLabelText('即将写入合成 PDF 四角的信息')).toHaveTextContent('报销日期 2026-07-24')
+    expect(screen.getByLabelText('即将写入合成 PDF 四角的信息')).toHaveTextContent('备注 客户拜访')
+    expect(screen.getByRole('button', { name: '请先核对全部 2 张发票' })).toBeDisabled()
+
+    fireEvent.click(screen.getByRole('button', { name: '确认本张并查看下一张' }))
+    const image = screen.getByRole('img', { name: '发票预览：招待费.jpg' })
+    expect(image).toBeInTheDocument()
+    fireEvent.load(image)
+    fireEvent.click(screen.getByRole('button', { name: '确认本张无误' }))
+    const submit = screen.getByRole('button', { name: '确认并提交' })
+    expect(submit).toBeEnabled()
+    fireEvent.click(submit)
+    expect(props.onSubmit).toHaveBeenCalledWith(['invoice-1', 'invoice-2'])
+  })
+
+  it('does not allow confirmation before the current invoice preview loads', () => {
+    renderModal({ items: [secondItem] })
+
+    expect(screen.getByRole('button', { name: '正在加载票面…' })).toBeDisabled()
+    fireEvent.load(screen.getByRole('img', { name: '发票预览：招待费.jpg' }))
+    expect(screen.getByRole('button', { name: '确认本张无误' })).toBeEnabled()
+  })
+
+  it('switches invoices with the up and down arrow keys outside editable controls', () => {
+    renderModal()
+
+    expect(screen.getByTitle('发票预览：交通费.pdf')).toBeInTheDocument()
+    fireEvent.keyDown(window, { key: 'ArrowDown' })
+    expect(screen.getByRole('img', { name: '发票预览：招待费.jpg' })).toBeInTheDocument()
+    fireEvent.keyDown(window, { key: 'ArrowUp' })
+    expect(screen.getByTitle('发票预览：交通费.pdf')).toBeInTheDocument()
+  })
+
+  it('keeps arrow-key navigation active while the rendered PDF has focus', () => {
+    renderModal()
+    const pdf = screen.getByTitle('发票预览：交通费.pdf')
+    pdf.focus()
+
+    fireEvent.keyDown(pdf, { key: 'ArrowDown' })
+
+    expect(screen.getByRole('img', { name: '发票预览：招待费.jpg' })).toBeInTheDocument()
+  })
+
+  it('edits displayed export data and invalidates the current visual check', async () => {
+    const onSaveItem = vi.fn(async (item: BatchItem, input: { classification_category: string; amount: number; note: string }) => ({ ...item, amount_cents: Math.round(input.amount * 100), classification_category: input.classification_category, note: input.note }))
+    renderModal({ onSaveItem })
+
+    const metadata = screen.getByLabelText('即将写入 Excel 和合成 PDF 的信息')
+    fireEvent.click(within(metadata).getByRole('button', { name: '¥48.00' }))
+    fireEvent.change(screen.getByLabelText('修改金额'), { target: { value: '52.30' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存本张修改' }))
+
+    await waitFor(() => expect(onSaveItem).toHaveBeenCalledWith(firstItem, { classification_category: '交通费', amount: 52.3, note: '客户拜访' }))
+    expect(within(metadata).getByRole('button', { name: '¥52.30' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '请先核对全部 2 张发票' })).toBeDisabled()
+  })
+
+  it('uses the pencil action to apply a newly selected recognition module', async () => {
+    const onRerecognize = vi.fn(async (item: BatchItem, category: string) => ({ ...item, classification_category: category }))
+    renderModal({ onRerecognize })
+
+    fireEvent.click(screen.getByRole('button', { name: '选择新的识别模块' }))
+    fireEvent.change(screen.getByLabelText('识别模块（报销类目）'), { target: { value: '招待费' } })
+    fireEvent.click(screen.getByRole('button', { name: '按此模块重新识别并修改' }))
+
+    await waitFor(() => expect(onRerecognize).toHaveBeenCalledWith(firstItem, '招待费'))
+  })
+})

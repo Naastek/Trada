@@ -237,7 +237,11 @@ const designPreview: FeishuPreview = {
   feishuUserName: designIdentity.feishuUserName,
   attachments: designItems.map((item) => item.original_filename),
   connectFields: [],
+  pdfExportSettings: designPdfSettings,
+  pdfExportSettingsRevision: 'design-pdf-export-settings-v1',
+  exportDate: '2026-07-24',
 }
+const designPdfBytes = Uint8Array.from(atob('JVBERi0xLjcKJYGBgYEKCjYgMCBvYmoKPDwKL0ZpbHRlciAvRmxhdGVEZWNvZGUKL0xlbmd0aCAxNzkKPj4Kc3RyZWFtCnicjc+7SoNRDADgPU+RWRBzcg9IB+UvDi7CeQGRKooOLdLnb9qCIFSQEJKQwEe2cDeB8Bi7N7h52HzuN9/vL8/XQZWaFFnIhPMVWHE+wjidDnTC6JxfcKtmaaSmi0n3wqR6rFoauvRUvXFdd+39CucHzCtYJjzB9i+9QtmTzROHX9S9zrqpj0gvphC34HAv7+5/DhNRklU6jrzsyI+zjrb8vj+S/qhFUUlehIR+aQcmy0pICmVuZHN0cmVhbQplbmRvYmoKCjcgMCBvYmoKPDwKL0ZpbHRlciAvRmxhdGVEZWNvZGUKL1R5cGUgL09ialN0bQovTiA1Ci9GaXJzdCAyNgovTGVuZ3RoIDM4Nwo+PgpzdHJlYW0KeJzVU99r3DAMfvdfocfuYVhx/CvjOLjeJRuM0nItbGzsIU3MkVHskfhG+99XSq4tZZQ9FyNs6fskWbZUAIICraEE50GDKRUYsIWG1UrIm4c/AeRVewiTkF+HfoKfhCLs4ZeQ23SMGQqxXosX7rbN7V06iMUJCiY/Ma7G1B+7MMKqqZsG0SGi1SQWUe1o35JUJIp0wpSnM4nTJyGbKxHLDWHNItYtPozPXHPyr2knrmXObuFqv+jPeTlXvcRQ/7tPtRbyIvW7Ngc4231SqCw6pdGUujQ/PtBzjKHN6f0WN99/SPHNCl/9c5NiFvL6eJtnlY2FkOftFBgB+SXc/Q156Foh69ilfogHkN+GuInT8GR4HZEbhttmDNxVc9/IfZjSceyokZg3R+bDc/CPDitPlTtfUe/OLi9Y5bSyXhnr/8X4BzyaytsTRleR3y9vf4duTsFqfZ8/X2d+jcXAtovQD+15uqc5QFqmMuC14mnYxJgyz8c8GTFTFazZ07SQ8yN4tNQ/CmVuZHN0cmVhbQplbmRvYmoKCjggMCBvYmoKPDwKL1NpemUgOQovUm9vdCAyIDAgUgovSW5mbyAzIDAgUgovRmlsdGVyIC9GbGF0ZURlY29kZQovVHlwZSAvWFJlZgovTGVuZ3RoIDQxCi9XIFsgMSAyIDIgXQovSW5kZXggWyAwIDkgXQo+PgpzdHJlYW0KeJwVxLERACAMA7G3wx0NBfvvSZ1gFQK6zYak5FRpiQvS+fnBAFzqA00KZW5kc3RyZWFtCmVuZG9iagoKc3RhcnR4cmVmCjc1NwolJUVPRg=='), (character) => character.charCodeAt(0))
 
 function jsonResponse(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -337,7 +341,8 @@ export function createExpensesDesignModeFetch(): typeof fetch {
     if (pathname === `/api/batches/${batchId}/items`) return respondForMethod(method, ['POST'], () => jsonResponse({ items: designItems, exceptions: [], excluded_itineraries: [] }))
     if (pathname === `/api/batches/${batchId}/items/category`) return respondForMethod(method, ['PATCH'], () => jsonResponse({ batch: designBatch, items: designItems, exceptions: [] }))
     if (pathname === `/api/batches/${batchId}/items/reorder`) return respondForMethod(method, ['PATCH'], () => jsonResponse({ items: designItems }))
-    if (pathname.startsWith(`/api/batches/${batchId}/items/`) && pathname.endsWith('/file')) return respondForMethod(method, ['GET'], () => blobResponse('%PDF-1.4\n% Expenses Design Mode\n', 'application/pdf', 'expenses-design-invoice.pdf'))
+    if (pathname.startsWith(`/api/batches/${batchId}/items/`) && pathname.endsWith('/file')) return respondForMethod(method, ['GET'], () => blobResponse(designPdfBytes, 'application/pdf', 'expenses-design-invoice.pdf'))
+    if (pathname.startsWith(`/api/batches/${batchId}/items/`) && pathname.endsWith('/recognize')) return respondForMethod(method, ['POST'], () => jsonResponse({ item: itemForPath(pathname) }))
     if (pathname.startsWith(`/api/batches/${batchId}/items/`)) return respondForMethod(method, ['DELETE', 'PATCH'], () => method === 'DELETE' ? jsonResponse({ deleted: itemForPath(pathname).id }) : jsonResponse({ item: itemForPath(pathname), resolvedException: null }))
     if (pathname.startsWith(`/api/batches/${batchId}/exceptions/`) && pathname.endsWith('/resolve')) return respondForMethod(method, ['POST'], () => jsonResponse({ exception: resolvedException, item: designItems[0] }))
     if (pathname === `/api/batches/${batchId}/feishu/preview`) return respondForMethod(method, ['GET'], () => jsonResponse(designPreview))
@@ -349,13 +354,14 @@ export function createExpensesDesignModeFetch(): typeof fetch {
           && submitted.feishuUserId === designPreview.feishuUserId
           && submitted.accountOptionId === designPreview.accountOptionId
           && submitted.accountBindingKey === designPreview.accountBindingKey
+          && submitted.pdfExportSettingsRevision === designPreview.pdfExportSettingsRevision
         return unchanged
           ? jsonResponse({ instanceCode: 'DESIGN-EXPENSES-APPROVAL', status: 'pending', duplicate: false, localAuditPending: false })
           : jsonResponse({ message: '飞书审批身份或收款账户已变化，请重新预览后提交' }, 409)
       })
     }
     if (pathname === `/api/batches/${batchId}/export.xlsx`) return respondForMethod(method, ['GET'], () => blobResponse('Design Mode Expenses export', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'expenses-design-export.xlsx'))
-    if (pathname === `/api/batches/${batchId}/export.pdf`) return respondForMethod(method, ['GET'], () => blobResponse('%PDF-1.4\n% Expenses Design Mode\n', 'application/pdf', 'expenses-design-export.pdf'))
+    if (pathname === `/api/batches/${batchId}/export.pdf`) return respondForMethod(method, ['GET'], () => blobResponse(designPdfBytes, 'application/pdf', 'expenses-design-export.pdf'))
 
     if (pathname === '/api/feishu/status') return respondForMethod(method, ['GET'], () => jsonResponse({ connection: designConnection, connectionDraft: designDraft, identity: designIdentity }))
     if (pathname === '/api/feishu/inbox') return respondForMethod(method, ['GET'], () => jsonResponse({ notifications: [{ id: 'design-submission:approved', type: 'approval_approved', batchId: designBatch.id, instanceCode: 'DESIGN-EXPENSES-APPROVAL', title: '飞书审批已通过', message: '审批实例 DESIGN-EXPENSES-APPROVAL 已完成并通过。', occurredAt: '2026-07-18T03:10:00.000Z' }, { id: 'design-submission:submitted', type: 'submission_succeeded', batchId: designBatch.id, instanceCode: 'DESIGN-EXPENSES-APPROVAL', title: '飞书审批已提交', message: '审批实例 DESIGN-EXPENSES-APPROVAL 已在飞书提交，正在等待审批。', occurredAt: '2026-07-18T03:00:00.000Z' }] }))

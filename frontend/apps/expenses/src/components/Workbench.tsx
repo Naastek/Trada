@@ -6,7 +6,8 @@ import { Button, IconButton, TextAction } from '@trada/ui/controls'
 import { FileInput, NativeSelectField } from '@trada/ui/form'
 import { Modal, useConfirmDialog } from '@trada/ui/surfaces'
 import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
-import { batchItemFileUrl, createBatch, deleteBatch, deleteBatchItem, downloadBatchExport, fetchBatch, fetchBatches, isRuleWritePartialFailure, previewFeishuSubmission, recognizeMissingBatchItems, reclassifyItems, reorderItems, resolveException, submitFeishuApproval, updateBatchItem, uploadBatchItems, type BatchItem, type BatchSummary, type Exception, type FeishuConnectField, type FeishuPreview } from '../api/client'
+import { batchItemFileUrl, createBatch, deleteBatch, deleteBatchItem, downloadBatchExport, fetchBatch, fetchBatches, isRuleWritePartialFailure, previewFeishuSubmission, recognizeMissingBatchItems, reclassifyItems, reorderItems, rerecognizeBatchItem, resolveException, submitFeishuApproval, updateBatchItem, uploadBatchItems, type BatchItem, type BatchSummary, type Exception, type FeishuPreview } from '../api/client'
+import { SubmissionReviewModal } from './SubmissionReviewModal'
 import { applyReclassificationResponse, persistBatchItemReclassification, type WorkbenchBatchPayload } from './workbenchMove'
 
 type BatchPayload = WorkbenchBatchPayload
@@ -79,19 +80,6 @@ function totalAmount(items: BatchItem[]) { return visibleItems(items).reduce((to
 function feishuSubmissionMessage(result: { instanceCode: string; duplicate: boolean; localAuditPending: boolean }) {
   if (result.localAuditPending) return `飞书审批已提交：${result.instanceCode}；内部审计记录等待补齐，请稍后重试。`
   return result.duplicate ? `该批次已提交飞书：${result.instanceCode}` : `已提交飞书审批：${result.instanceCode}`
-}
-function feishuConnectOptionLabel(option: FeishuConnectField['options'][number]) {
-  const timestamp = option.startTime ? Number(option.startTime) : Number.NaN
-  const startDate = Number.isFinite(timestamp) && !Number.isNaN(new Date(timestamp).getTime()) ? new Date(timestamp).toLocaleDateString('zh-CN') : ''
-  const activityFields = option.activityType
-    ? [`活动经费类型：${option.activityType}`, `活动说明：${option.activityDescription || '未填写'}`]
-    : []
-  const title = option.title && option.title !== option.activityDescription ? option.title : activityFields.length ? '' : option.approvalName
-  return [...activityFields, title, option.serialId ? `#${option.serialId}` : '', startDate].filter(Boolean).join(' · ')
-}
-function FeishuConnectSelectionField({ field, value, onChange }: { field: FeishuConnectField; value: string; onChange: (value: string) => void }) {
-  const guidance = [field.required ? '此项必选。' : '', field.categories.length ? `适用于：${field.categories.join('、')}。` : '', field.options.length ? '' : '请先在飞书提交并通过对应审批，然后重新打开本窗口。', field.loadWarning].filter(Boolean).join('')
-  return <div className="feishu-connect-field"><NativeSelectField label={field.name} options={[{ value: '', label: field.options.length ? `请选择${field.name}` : `暂无已通过的${field.name}` }, ...field.options.map((option) => ({ value: option.instanceCode, label: feishuConnectOptionLabel(option) }))]} required={field.required} value={value} onChange={onChange} />{guidance ? <small>{guidance}</small> : null}</div>
 }
 function reimbursementCopyText(userName: string, items: BatchItem[], categoryOrder: string[]) {
   const invoices = visibleItems(items)
@@ -717,17 +705,35 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
     setFeishuSubmitting(true); setError('')
     try {
       const preview = await previewFeishuSubmission(data.batch.id)
-      if (preview.submitMode === 'review' || preview.connectFields.length) { setFeishuConnectSelections({}); setFeishuSubmitError(''); setFeishuPreview(preview); return }
-      const result = await submitFeishuApproval(data.batch.id, preview)
-      setUploadResult(feishuSubmissionMessage(result))
+      setFeishuConnectSelections({})
+      setFeishuSubmitError('')
+      setFeishuPreview(preview)
     } catch (cause) { setError(errorMessage(cause, '提交飞书审批失败')) }
     finally { setFeishuSubmitting(false) }
   }
-  async function confirmFeishuSubmission() {
+  async function saveSubmissionReviewItem(item: BatchItem, input: { classification_category: string; amount: number; note: string }) {
+    if (!data || feishuSubmitting) throw new Error('当前批次暂时不能修改。')
+    const batchId = data.batch.id
+    const response = await updateBatchItem(batchId, item.id, { ...input, confirm_information: true })
+    setData((current) => current?.batch.id === batchId ? applyReclassificationResponse(current, response) : current)
+    try { setFeishuPreview(await previewFeishuSubmission(batchId)) }
+    catch { setFeishuSubmitError('发票信息已保存，但提交信息刷新失败。请关闭窗口后重新打开提交前复核。') }
+    return response.item
+  }
+  async function rerecognizeSubmissionReviewItem(item: BatchItem, category: string) {
+    if (!data || feishuSubmitting) throw new Error('当前批次暂时不能重新识别。')
+    const batchId = data.batch.id
+    const response = await rerecognizeBatchItem(batchId, item.id, category)
+    setData((current) => current?.batch.id === batchId ? { ...current, items: current.items.map((entry) => entry.id === response.item.id ? response.item : entry) } : current)
+    try { setFeishuPreview(await previewFeishuSubmission(batchId)) }
+    catch { setFeishuSubmitError('发票已重新识别，但提交信息刷新失败。请关闭窗口后重新打开提交前复核。') }
+    return response.item
+  }
+  async function confirmFeishuSubmission(reviewedItemIds: string[]) {
     if (!data || !feishuPreview || feishuSubmitting) return
     setFeishuSubmitting(true); setFeishuSubmitError('')
     try {
-      const submission = feishuPreview.connectFields.length ? { ...feishuPreview, connectSelections: feishuConnectSelections } : feishuPreview
+      const submission = { ...feishuPreview, reviewedItemIds, ...(feishuPreview.connectFields.length ? { connectSelections: feishuConnectSelections } : {}) }
       const result = await submitFeishuApproval(data.batch.id, submission)
       setFeishuPreview(null)
       setUploadResult(feishuSubmissionMessage(result))
@@ -799,9 +805,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
     </div>
     {categoryMenu && categoryMenuItems.length ? <CategoryContextMenu categories={categoryNames} deleting={Boolean(deletingItemId)} items={categoryMenuItems} moving={categoryMenuItems.some((item) => movingIds.has(item.id))} point={categoryMenu.point} onClose={closeCategoryMenu} onDelete={() => void removeSelectedItems(categoryMenuItems)} onSelect={reclassifySelection} /> : null}
     <Modal className="workbench-preview-modal" open={previewOpen && Boolean(selectedItem && data)} title={selectedItem ? `查看发票：${selectedItem.original_filename}` : '查看发票'} onClose={() => setPreviewOpen(false)}>{selectedItem && data ? <iframe className="workbench-preview-modal__frame" title={`放大发票预览：${selectedItem.original_filename}`} src={batchItemFileUrl(data.batch.id, selectedItem.id)} /> : null}</Modal>
-    <Modal className="feishu-submit-modal" open={Boolean(feishuPreview)} title="确认提交飞书费用报销" onClose={() => { if (!feishuSubmitting) { setFeishuPreview(null); setFeishuSubmitError('') } }}>
-      {feishuPreview ? <div className="feishu-submit-preview">{feishuSubmitError ? <ErrorState message={feishuSubmitError} action={<Button onClick={() => setFeishuSubmitError('')}>关闭</Button>} /> : null}<pre>{feishuPreview.summary}</pre><p><strong>飞书审批发起人：</strong>{feishuPreview.feishuUserName || '未填写名称'}（{feishuPreview.feishuUserId}）</p><section><strong>费用明细</strong>{feishuPreview.details.map((row) => <div key={row.category}><span>{row.reimbursementType === row.category ? row.category : `${row.category} → ${row.reimbursementType}`}</span><span>{row.invoiceCount} 张</span><b>{formatAmount(row.amountCents)}</b></div>)}</section>{feishuPreview.connectFields.length ? <section className="feishu-connect-fields"><strong>关联审批</strong>{feishuPreview.connectFields.map((field) => <FeishuConnectSelectionField field={field} key={field.selectionKey} value={feishuConnectSelections[field.selectionKey] ?? ''} onChange={(value) => setFeishuConnectSelections((current) => ({ ...current, [field.selectionKey]: value }))} />)}</section> : null}<p>将自动上传：{feishuPreview.attachments.join('、')}</p><div className="feishu-actions"><Button disabled={feishuSubmitting || feishuPreview.connectFields.some((field) => field.required && !feishuConnectSelections[field.selectionKey])} variant="primary" onClick={() => void confirmFeishuSubmission()}>{feishuSubmitting ? '正在提交…' : '确认并提交飞书'}</Button><Button disabled={feishuSubmitting} onClick={() => { setFeishuPreview(null); setFeishuSubmitError('') }}>取消</Button></div></div> : null}
-    </Modal>
+    <SubmissionReviewModal batchId={data?.batch.id ?? ''} categories={categoryNames} connectSelections={feishuConnectSelections} error={feishuSubmitError} items={exportItems} onClearError={() => setFeishuSubmitError('')} onClose={() => { if (!feishuSubmitting) { setFeishuPreview(null); setFeishuSubmitError('') } }} onConnectSelectionChange={(selectionKey, value) => setFeishuConnectSelections((current) => ({ ...current, [selectionKey]: value }))} onRerecognize={rerecognizeSubmissionReviewItem} onSaveItem={saveSubmissionReviewItem} onSubmit={(reviewedItemIds) => void confirmFeishuSubmission(reviewedItemIds)} open={Boolean(feishuPreview && data)} preview={feishuPreview} submitting={feishuSubmitting} />
     {confirmDialog}
   </div>
 }

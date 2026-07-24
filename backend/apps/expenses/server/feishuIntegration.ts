@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite'
 import type { ExpensesActor } from './auth.js'
 import { assertBatchInformationConfirmed, assertNoDuplicateInvoices, assertNoOpenBatchExceptions, buildExpensePdf, buildExpenseWorkbook, exportRows, reimbursementDate } from './createApp.js'
 import { HttpError } from './httpError.js'
-import type { BatchItemForExport, Repository } from './repository.js'
+import type { BatchItemForExport, PdfExportSettings, Repository } from './repository.js'
 
 const MAX_ATTACHMENT_BYTES = 50 * 1024 * 1024
 const MAX_INSTANCE_QUERY_CACHE_ENTRIES = 100
@@ -1004,9 +1004,9 @@ export class ExpensesFeishuIntegration {
         return { widgetId: requirement.widgetId, selectionKey: `${requirement.widgetId}:${connection.categoryOptions[category]}`, name: `${category} → ${approvalName}`, required: requirement.required, placement: requirement.placement, categories: [category], options: categoryOptions, loadWarning }
       })
     })
-    return { ...preview, details: preview.details.map((row) => ({ ...row, reimbursementType: definition.categoryOptionLabels[row.category] })), batchId, batchUpdatedAt: detail.batch.updated_at, connectionRevision: connection.revision, submitMode: connection.submitMode, accountOptionId: identity.accountOptionId, accountBindingKey: nativeAccount?.bindingKey ?? identity.updatedAt, feishuUserId: identity.feishuUserId, feishuUserName: identity.feishuUserName, attachments: ['报销明细.xlsx', '报销附件.pdf'], widgetTypes: definition.widgetTypes, connectFields }
+    return { ...preview, details: preview.details.map((row) => ({ ...row, reimbursementType: definition.categoryOptionLabels[row.category] })), batchId, batchUpdatedAt: detail.batch.updated_at, connectionRevision: connection.revision, submitMode: connection.submitMode, accountOptionId: identity.accountOptionId, accountBindingKey: nativeAccount?.bindingKey ?? identity.updatedAt, feishuUserId: identity.feishuUserId, feishuUserName: identity.feishuUserName, attachments: ['报销明细.xlsx', '报销附件.pdf'], widgetTypes: definition.widgetTypes, connectFields, exportDate: reimbursementDate(this.options.now?.() ?? new Date()) }
   }
-  async submit(batchId: string, actor: ExpensesActor, expected: { batchUpdatedAt: string; connectionRevision: number; feishuUserId: string; accountOptionId: string; accountBindingKey: string; connectSelections?: Record<string, string> }) {
+  async submit(batchId: string, actor: ExpensesActor, expected: { batchUpdatedAt: string; connectionRevision: number; feishuUserId: string; accountOptionId: string; accountBindingKey: string; exportDate: string; pdfExportSettings?: PdfExportSettings; connectSelections?: Record<string, string> }) {
     const preview = await this.preview(batchId, actor); const connection = this.connection()!; const identity = this.identity(actor.authUserId)!
     if (!expected.batchUpdatedAt || !Number.isInteger(expected.connectionRevision)) throw new HttpError(400, '缺少飞书审批预览版本，请重新预览后提交')
     if (expected.batchUpdatedAt !== preview.batchUpdatedAt) throw new HttpError(409, '报销批次已变化，请重新预览后提交')
@@ -1043,8 +1043,8 @@ export class ExpensesFeishuIntegration {
     catch (error) { this.db.prepare("update expenses_feishu_submissions set status='failed', error_message=?, updated_at=? where id=?").run(errorText(error), this.timestamp(), submission.id); throw error }
     try {
       if (detail.batch.updated_at !== preview.batchUpdatedAt) throw new HttpError(409, '报销批次已变化，请重新预览后提交')
-      const exportDate = reimbursementDate(this.options.now?.() ?? new Date())
-      const [xlsx, pdf] = await Promise.all([buildExpenseWorkbook(detail), buildExpensePdf(detail, { exportDate, pdfExportSettings: this.repository.getPdfExportSettings(), pdfFontPath: this.options.pdfFontPath ?? resolve(process.cwd(), 'server/assets/NotoSansCJKsc-Regular.otf'), readPdfFile: this.options.readPdfFile ?? readFile })])
+      const exportDate = expected.exportDate
+      const [xlsx, pdf] = await Promise.all([buildExpenseWorkbook(detail), buildExpensePdf(detail, { exportDate, pdfExportSettings: expected.pdfExportSettings ?? this.repository.getPdfExportSettings(), pdfFontPath: this.options.pdfFontPath ?? resolve(process.cwd(), 'server/assets/NotoSansCJKsc-Regular.otf'), readPdfFile: this.options.readPdfFile ?? readFile })])
       const [xlsxCode, pdfCode] = await Promise.all([this.api.uploadFile(connection, '报销明细.xlsx', xlsx, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'), this.api.uploadFile(connection, '报销附件.pdf', pdf, 'application/pdf')])
       const f = connection.fields
       const form = [

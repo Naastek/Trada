@@ -1,0 +1,302 @@
+import { Check, ChevronDown, ChevronUp, Pencil, Save } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Button, IconButton } from '@trada/ui/controls'
+import { Field, NativeSelectField } from '@trada/ui/form'
+import { Modal } from '@trada/ui/surfaces'
+import { ErrorState } from '@trada/ui/states'
+import { batchItemFileUrl, type BatchItem, type FeishuConnectField, type FeishuPreview, type PdfExportField, type PdfExportSettings } from '../api/client'
+import { InvoicePdfReview } from './InvoicePdfReview'
+
+type EditableField = 'category' | 'amount' | 'note' | null
+type ReviewDraft = { category: string; amount: string; note: string }
+const DEFAULT_PDF_EXPORT_SETTINGS: PdfExportSettings = {
+  separator: '/',
+  top_left: { fields: ['sequence'] },
+  top_right: { fields: ['filename'] },
+  bottom_left: { fields: ['category'] },
+  bottom_right: { fields: ['amount'] },
+}
+const PDF_CORNERS = [['top_left', '左上角'], ['top_right', '右上角'], ['bottom_left', '左下角'], ['bottom_right', '右下角']] as const
+
+function formatAmount(cents?: number | null) {
+  return cents == null ? '待补充' : new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'CNY' }).format(cents / 100)
+}
+
+function draftFor(item: BatchItem): ReviewDraft {
+  return {
+    category: item.classification_category ?? '',
+    amount: item.amount_cents == null ? '' : (item.amount_cents / 100).toFixed(2),
+    note: item.note ?? '',
+  }
+}
+
+function isDraftEqual(left: ReviewDraft, right: ReviewDraft) {
+  return left.category === right.category && left.amount === right.amount && left.note === right.note
+}
+
+function isTypingTarget(target: EventTarget | null) {
+  return target instanceof HTMLElement && (target.matches('input, select, textarea') || target.isContentEditable)
+}
+
+function connectOptionLabel(option: FeishuConnectField['options'][number]) {
+  const timestamp = option.startTime ? Number(option.startTime) : Number.NaN
+  const startDate = Number.isFinite(timestamp) && !Number.isNaN(new Date(timestamp).getTime()) ? new Date(timestamp).toLocaleDateString('zh-CN') : ''
+  return [option.activityType ? `活动经费类型：${option.activityType}` : '', option.activityDescription ? `活动说明：${option.activityDescription}` : '', option.title, option.serialId ? `#${option.serialId}` : '', startDate].filter(Boolean).join(' · ')
+}
+
+function pdfFieldText(field: PdfExportField, item: BatchItem, index: number, exportDate: string) {
+  const values: Record<PdfExportField, string> = {
+    sequence: `序号 ${index + 1}`,
+    reimbursement_date: `报销日期 ${exportDate}`,
+    category: `类目 ${item.classification_category ?? '待确认'}`,
+    amount: item.amount_cents == null ? '金额 待补充' : `金额 ¥${(item.amount_cents / 100).toFixed(2)}`,
+    filename: `文件 ${item.original_filename}`,
+    note: `备注 ${item.note || '无'}`,
+  }
+  return values[field]
+}
+
+export function SubmissionReviewModal({
+  batchId,
+  categories,
+  connectSelections,
+  error,
+  items,
+  onClose,
+  onClearError,
+  onConnectSelectionChange,
+  onRerecognize,
+  onSaveItem,
+  onSubmit,
+  open,
+  preview,
+  submitting,
+}: {
+  batchId: string
+  categories: string[]
+  connectSelections: Record<string, string>
+  error: string
+  items: BatchItem[]
+  onClose: () => void
+  onClearError: () => void
+  onConnectSelectionChange: (selectionKey: string, value: string) => void
+  onRerecognize: (item: BatchItem, category: string) => Promise<BatchItem>
+  onSaveItem: (item: BatchItem, input: { classification_category: string; amount: number; note: string }) => Promise<BatchItem>
+  onSubmit: (reviewedItemIds: string[]) => void
+  open: boolean
+  preview: FeishuPreview | null
+  submitting: boolean
+}) {
+  const [currentIndex, setCurrentIndex] = useState(0)
+  const [reviewedIds, setReviewedIds] = useState<Set<string>>(new Set())
+  const [editingField, setEditingField] = useState<EditableField>(null)
+  const [draft, setDraft] = useState<ReviewDraft>({ category: '', amount: '', note: '' })
+  const [baseline, setBaseline] = useState<ReviewDraft>({ category: '', amount: '', note: '' })
+  const [modulePickerOpen, setModulePickerOpen] = useState(false)
+  const [moduleCategory, setModuleCategory] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [previewState, setPreviewState] = useState<{ itemId: string; status: 'loading' | 'ready' | 'error' }>({ itemId: '', status: 'loading' })
+  const [localError, setLocalError] = useState('')
+  const currentItem = items[currentIndex] ?? null
+  const previewStatus = previewState.itemId === currentItem?.id ? previewState.status : 'loading'
+  const handlePreviewStatus = useCallback((status: 'loading' | 'ready' | 'error') => {
+    if (currentItem) setPreviewState({ itemId: currentItem.id, status })
+  }, [currentItem])
+  const dirty = !isDraftEqual(draft, baseline)
+  const allReviewed = items.length > 0 && reviewedIds.size === items.length
+  const requiredConnectMissing = preview?.connectFields.some((field) => field.required && !connectSelections[field.selectionKey]) ?? false
+  const pdfExportSettings = preview?.pdfExportSettings ?? DEFAULT_PDF_EXPORT_SETTINGS
+  const exportDate = preview?.exportDate ?? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai' }).format(new Date())
+  const recognizedLabels = useMemo(() => currentItem ? [
+    { label: '金额', value: formatAmount(currentItem.amount_cents) },
+    { label: '类别', value: currentItem.classification_category || '待确认' },
+    ...(currentItem.matched_item_type_keys?.length ? [{ label: '识别项目', value: currentItem.matched_item_type_keys.join('、') }] : []),
+  ] : [], [currentItem])
+
+  useEffect(() => {
+    if (!open) return
+    setCurrentIndex(0)
+    setReviewedIds(new Set())
+    setEditingField(null)
+    setModulePickerOpen(false)
+    setLocalError('')
+  }, [open])
+
+  useEffect(() => {
+    if (!currentItem) return
+    const next = draftFor(currentItem)
+    setDraft(next)
+    setBaseline(next)
+    setEditingField(null)
+    setModulePickerOpen(false)
+    setModuleCategory(currentItem.classification_category ?? categories[0] ?? '')
+    setLocalError('')
+  }, [categories, currentItem])
+
+  useEffect(() => {
+    if (!open) return
+    function onKeyDown(event: KeyboardEvent) {
+      if (isTypingTarget(event.target) || dirty || saving) return
+      if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
+      event.preventDefault()
+      setCurrentIndex((index) => event.key === 'ArrowUp' ? Math.max(0, index - 1) : Math.min(items.length - 1, index + 1))
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [dirty, items.length, open, saving])
+
+  function move(direction: -1 | 1) {
+    if (dirty) {
+      setLocalError('请先保存或撤销当前字段修改，再切换发票。')
+      return
+    }
+    setCurrentIndex((index) => Math.max(0, Math.min(items.length - 1, index + direction)))
+  }
+
+  async function saveDraft(input = draft) {
+    if (!currentItem || saving) return
+    const parsedAmount = Number(input.amount)
+    if (!input.category) {
+      setLocalError('请选择报销类目。')
+      return
+    }
+    if (!input.amount.trim() || !Number.isFinite(parsedAmount) || parsedAmount < 0) {
+      setLocalError('请输入有效的发票金额。')
+      return
+    }
+    setSaving(true)
+    setLocalError('')
+    try {
+      const updated = await onSaveItem(currentItem, {
+        classification_category: input.category,
+        amount: parsedAmount,
+        note: input.note,
+      })
+      const next = draftFor(updated)
+      setDraft(next)
+      setBaseline(next)
+      setEditingField(null)
+      setModulePickerOpen(false)
+      setReviewedIds((current) => {
+        const nextIds = new Set(current)
+        nextIds.delete(currentItem.id)
+        return nextIds
+      })
+    } catch (cause) {
+      setLocalError(cause instanceof Error ? cause.message : '保存发票信息失败')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function applyRecognitionModule() {
+    if (!currentItem || !moduleCategory || saving) {
+      setLocalError('请选择新的识别模块。')
+      return
+    }
+    setSaving(true)
+    setLocalError('')
+    try {
+      const updated = await onRerecognize(currentItem, moduleCategory)
+      const next = draftFor(updated)
+      setDraft(next)
+      setBaseline(next)
+      setEditingField(null)
+      setModulePickerOpen(false)
+      setReviewedIds((current) => {
+        const nextIds = new Set(current)
+        nextIds.delete(currentItem.id)
+        return nextIds
+      })
+    } catch (cause) {
+      setLocalError(cause instanceof Error ? cause.message : '重新识别发票失败')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  function confirmCurrent() {
+    if (!currentItem || dirty || saving || previewStatus !== 'ready') {
+      if (dirty) setLocalError('请先保存当前字段修改，再确认本张发票。')
+      else if (previewStatus !== 'ready') setLocalError(previewStatus === 'error' ? '票面预览失败，无法确认本张发票。' : '请等待票面预览加载完成。')
+      return
+    }
+    setReviewedIds((current) => new Set(current).add(currentItem.id))
+    if (currentIndex < items.length - 1) setCurrentIndex((index) => index + 1)
+  }
+
+  return <Modal className="submission-review-modal" open={open && Boolean(preview)} title="提交前目视复核全部发票" onClose={onClose}>
+    {preview && currentItem ? <div className="submission-review">
+      <header className="submission-review__toolbar">
+        <div>
+          <strong>{currentIndex + 1} / {items.length}</strong>
+          <span>{reviewedIds.size} 张已核对</span>
+          <small>使用键盘 ↑ / ↓ 切换发票</small>
+        </div>
+        <div>
+          <IconButton disabled={currentIndex === 0 || dirty || saving} icon={<ChevronUp aria-hidden="true" size={16} />} label="上一张发票" onClick={() => move(-1)} />
+          <IconButton disabled={currentIndex === items.length - 1 || dirty || saving} icon={<ChevronDown aria-hidden="true" size={16} />} label="下一张发票" onClick={() => move(1)} />
+        </div>
+      </header>
+
+      {error || localError ? <ErrorState message={localError || error} action={<Button onClick={() => { setLocalError(''); onClearError() }}>关闭提示</Button>} /> : null}
+
+      <section className="submission-review__document" aria-label={`发票预览：${currentItem.original_filename}`}>
+        {currentItem.media_type.startsWith('image/')
+          ? <img alt={`发票预览：${currentItem.original_filename}`} onError={() => handlePreviewStatus('error')} onLoad={() => handlePreviewStatus('ready')} src={batchItemFileUrl(batchId, currentItem.id)} />
+          : <InvoicePdfReview amountCents={currentItem.amount_cents} category={currentItem.classification_category} itemTypeKeys={currentItem.matched_item_type_keys ?? []} onStatusChange={handlePreviewStatus} title={`发票预览：${currentItem.original_filename}`} url={batchItemFileUrl(batchId, currentItem.id)} />}
+        <div className="submission-review__highlight-layer" aria-label="识别内容高亮">
+          {recognizedLabels.map((entry) => <mark key={entry.label}><span>{entry.label}</span><strong>{entry.value}</strong></mark>)}
+        </div>
+        <div className="submission-review__recognize-action">
+          <IconButton icon={<Pencil aria-hidden="true" size={15} />} label="选择新的识别模块" onClick={() => setModulePickerOpen((value) => !value)} />
+        </div>
+        {modulePickerOpen ? <div className="submission-review__module-picker">
+          <NativeSelectField disabled={saving} label="识别模块（报销类目）" options={categories.map((category) => ({ label: category, value: category }))} value={moduleCategory} onChange={setModuleCategory} />
+          <Button disabled={saving || !moduleCategory} icon={<Pencil size={14} />} onClick={() => void applyRecognitionModule()}>{saving ? '正在重新应用…' : '按此模块重新识别并修改'}</Button>
+        </div> : null}
+      </section>
+
+      <section className="submission-review__metadata" aria-label="即将写入 Excel 和合成 PDF 的信息">
+        <header><div><strong>即将写入 Excel 的本行信息</strong><span>字段与“报销明细.xlsx”完全一致；点击类别、金额或备注可修改</span></div><b>{currentItem.original_filename}</b></header>
+        <div className="submission-review__metadata-grid">
+          <div><span>序号</span><strong>{currentIndex + 1}</strong></div>
+          <div><span>发票名称</span><strong>{currentItem.original_filename}</strong></div>
+          <div>
+            <span>类别</span>
+            {editingField === 'category' ? <NativeSelectField label="修改类别" options={categories.map((category) => ({ label: category, value: category }))} value={draft.category} onChange={(value) => setDraft((current) => ({ ...current, category: value }))} /> : <button type="button" onClick={() => setEditingField('category')}>{draft.category || '待确认'}</button>}
+          </div>
+          <div>
+            <span>金额</span>
+            {editingField === 'amount' ? <Field inputMode="decimal" label="修改金额" value={draft.amount} onChange={(value) => setDraft((current) => ({ ...current, amount: value }))} /> : <button type="button" onClick={() => setEditingField('amount')}>{draft.amount ? `¥${draft.amount}` : '待补充'}</button>}
+          </div>
+          <div className="submission-review__metadata-note">
+            <span>备注</span>
+            {editingField === 'note' ? <Field label="修改备注" maxLength={500} value={draft.note} onChange={(value) => setDraft((current) => ({ ...current, note: value }))} /> : <button type="button" onClick={() => setEditingField('note')}>{draft.note || '无备注'}</button>}
+          </div>
+        </div>
+        <div className="submission-review__pdf-corners" aria-label="即将写入合成 PDF 四角的信息">
+          <strong>即将写入“报销附件.pdf”的四角信息</strong>
+          <div>{PDF_CORNERS.map(([corner, label]) => <section data-corner={corner} key={corner}><span>{label}</span><b>{pdfExportSettings[corner].fields.map((field) => pdfFieldText(field, currentItem, currentIndex, exportDate)).join(` ${pdfExportSettings.separator} `) || '不写入'}</b></section>)}</div>
+        </div>
+        {dirty || editingField ? <div className="submission-review__edit-actions"><Button disabled={saving || !dirty} icon={<Save size={14} />} variant="primary" onClick={() => void saveDraft()}>{saving ? '正在保存…' : '保存本张修改'}</Button><Button disabled={saving} onClick={() => { setDraft(baseline); setEditingField(null); setLocalError('') }}>撤销</Button></div> : null}
+      </section>
+
+      <section className="submission-review__batch-summary">
+        <div><span>批次合计</span><strong>{formatAmount(preview.totalAmountCents)}</strong><small>{preview.invoiceCount} 张发票 · {preview.reimbursementPerson}</small></div>
+        <div><span>飞书审批发起人</span><strong>{preview.feishuUserName || '未填写名称'}</strong><small>{preview.feishuUserId}</small></div>
+        <div><span>自动上传</span><strong>{preview.attachments.join('、')}</strong></div>
+      </section>
+
+      {preview.connectFields.length ? <section className="submission-review__connect-fields"><strong>关联审批</strong>{preview.connectFields.map((field) => <div key={field.selectionKey}><NativeSelectField label={field.name} required={field.required} value={connectSelections[field.selectionKey] ?? ''} onChange={(value) => onConnectSelectionChange(field.selectionKey, value)}><option value="">{field.options.length ? `请选择${field.name}` : `暂无已通过的${field.name}`}</option>{field.options.map((option) => <option key={option.instanceCode} value={option.instanceCode}>{connectOptionLabel(option)}</option>)}</NativeSelectField>{field.options.length === 0 ? <small>请先在飞书提交并通过对应审批，然后重新打开本窗口。</small> : field.loadWarning ? <small>{field.loadWarning}</small> : null}</div>)}</section> : null}
+
+      <footer className="submission-review__footer">
+        <div className="submission-review__invoice-dots" aria-label="发票复核进度">{items.map((item, index) => <button aria-label={`查看第 ${index + 1} 张发票：${item.original_filename}`} className={index === currentIndex ? 'is-current' : reviewedIds.has(item.id) ? 'is-reviewed' : ''} key={item.id} type="button" onClick={() => { if (!dirty) setCurrentIndex(index); else setLocalError('请先保存或撤销当前字段修改，再切换发票。') }}>{reviewedIds.has(item.id) ? <Check aria-hidden="true" size={12} /> : index + 1}</button>)}</div>
+        <div>
+          <Button disabled={dirty || saving || previewStatus !== 'ready' || reviewedIds.has(currentItem.id)} icon={<Check size={14} />} onClick={confirmCurrent}>{reviewedIds.has(currentItem.id) ? '本张已核对' : previewStatus === 'loading' ? '正在加载票面…' : previewStatus === 'error' ? '票面预览失败' : currentIndex === items.length - 1 ? '确认本张无误' : '确认本张并查看下一张'}</Button>
+          <Button disabled={!allReviewed || requiredConnectMissing || submitting || dirty || saving || Boolean(error)} variant="primary" onClick={() => onSubmit([...reviewedIds])}>{submitting ? '正在提交…' : allReviewed ? '确认并提交' : `请先核对全部 ${items.length} 张发票`}</Button>
+        </div>
+      </footer>
+    </div> : null}
+  </Modal>
+}

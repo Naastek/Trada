@@ -42,6 +42,7 @@ export interface Repository {
   recalculateOpenBatchAmounts(recognize: (text: string) => { amountCents: number | null; status: Exclude<AmountVerificationStatus, 'manual'> }, actor: AuditActor): number
   getPdfExportSettings(): PdfExportSettings; updatePdfExportSettings(input: unknown, actor: AuditActor): PdfExportSettings
   refreshBatchItemRecognition(batchId: string, itemId: string, input: { recognitionMethod: RecognitionMethod; extractedText: string; amountCents: number | null; amountVerificationStatus: Exclude<AmountVerificationStatus, 'manual'> }, actor: AuditActor): void
+  rerecognizeBatchItem(batchId: string, itemId: string, input: { recognitionMethod: RecognitionMethod; extractedText: string; matchedItemTypeKeys: string[]; classificationCategory: string; amountCents: number | null; amountVerificationStatus: Exclude<AmountVerificationStatus, 'manual'> }, actor: AuditActor): BatchItem
   createBatch(title: unknown, actor: AuditActor): Batch; updateBatchPdfCorners(batchId: string, input: unknown, actor: AuditActor): Batch; listBatches(ownerAuthUserId: string): BatchSummary[]; getBatch(id: string, ownerAuthUserId: string): Batch | undefined; getBatchDetail(id: string, ownerAuthUserId: string): { batch: Batch; items: BatchItem[]; exceptions: BatchException[] } | undefined; getBatchExportDetail(id: string, ownerAuthUserId: string): { batch: Batch; items: BatchItemForExport[]; exceptions: BatchException[] } | undefined; beginBatchExport(batchId: string, ownerAuthUserId: string): { batch: Batch; items: BatchItemForExport[]; exceptions: BatchException[] }; releaseBatchExport(batchId: string, ownerAuthUserId: string): void; beginBatchDeletion(batchId: string, actor: AuditActor): BatchDeletion; deleteMarkedBatch(batchId: string, actor: AuditActor): void; deleteBatch(batchId: string, actor: AuditActor): { storedPaths: string[] }; beginBatchItemDeletion(batchId: string, itemId: string, actor: AuditActor): BatchItemDeletion; deleteMarkedBatchItem(batchId: string, itemId: string, actor: AuditActor): void; addBatchItems(batchId: string, ownerAuthUserId: string, items: UploadBatchItem[], actor: AuditActor): { items: BatchItem[]; exceptions: BatchException[] }; updateBatchItem(batchId: string, itemId: string, input: unknown, actor: AuditActor): { item: BatchItem; resolvedException: BatchException | null }; reclassifyBatchItems(batchId: string, input: unknown, actor: AuditActor): { batch: Batch; items: BatchItem[]; exceptions: BatchException[] }; reorderBatchItems(batchId: string, order: unknown, actor: AuditActor): BatchItem[]; resolveBatchException(batchId: string, exceptionId: string, input: unknown, actor: AuditActor): { item: BatchItem; exception: BatchException }; recordBatchExport(batchId: string, ownerAuthUserId: string, type: 'xlsx' | 'pdf', actor: AuditActor): void; recordBatchFeishuSubmission(batchId: string, ownerAuthUserId: string, instanceCode: string, actor: AuditActor): void
 }
 
@@ -670,6 +671,42 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
       if (!result.changes) return
       touchBatch(batchId)
       writeAudit(actor, 'batch_item_recognized', null, `重新识别电子 PDF：${itemId}`)
+    },
+    rerecognizeBatchItem(batchId, itemId, input, actor) {
+      const category = validateCategoryName(input.classificationCategory)
+      db.exec('begin immediate')
+      try {
+        requireMutableBatch(batchId, actor.authUserId)
+        const item = db.prepare('select * from expenses_batch_items where id = ? and batch_id = ?').get(itemId, batchId) as unknown as BatchItemRow | undefined
+        if (!item) throw new HttpError(404, '未找到该批次项目')
+        if (item.kind !== 'invoice') throw new HttpError(400, '只有发票可以重新识别')
+        if (input.recognitionMethod === 'none') throw new HttpError(422, '未能从该发票读取可识别内容')
+        db.prepare(`update expenses_batch_items
+          set recognition_method = ?, extracted_text = ?, extracted_text_excerpt = ?,
+              matched_item_type_keys_json = ?, classification_category = ?, classification_status = 'confirmed',
+              amount_cents = ?, amount_verification_status = ?, information_confirmed = 1, updated_at = ?
+          where id = ? and batch_id = ?`)
+          .run(
+            input.recognitionMethod,
+            input.extractedText,
+            input.extractedText.trim().slice(0, 2_000),
+            JSON.stringify(input.matchedItemTypeKeys),
+            category,
+            input.amountCents,
+            input.amountVerificationStatus,
+            now(),
+            itemId,
+            batchId,
+          )
+        const exception = db.prepare("select * from expenses_exceptions where batch_id = ? and batch_item_id = ? and status = 'open' order by created_at limit 1").get(batchId, itemId) as unknown as BatchExceptionRow | undefined
+        if (exception) saveExceptionResolution(exception, category, false, actor)
+        touchBatch(batchId)
+        writeAudit(actor, 'batch_item_rerecognized', category, `按指定报销类目重新识别发票：${itemId} → ${category}`)
+        db.exec('commit')
+      } catch (error) { db.exec('rollback'); throw error }
+      const updated = withDuplicateWarnings(readBatchItems(batchId)).find((item) => item.id === itemId)
+      if (!updated) throw new HttpError(404, '未找到该报销项目')
+      return updated
     },
     beginBatchExport(batchId, ownerAuthUserId) {
       let detail!: { batch: Batch; items: BatchItemForExport[]; exceptions: BatchException[] }

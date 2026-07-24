@@ -307,6 +307,9 @@ function drawCornerLabel(page: PDFPage, font: PDFFont, text: string, corner: 'to
 export function reimbursementDate(now: Date) {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now)
 }
+function pdfExportSettingsRevision(settings: PdfExportSettings) {
+  return createHash('sha256').update(JSON.stringify(settings)).digest('hex')
+}
 function cornerText(field: PdfExportField, item: BatchItem, exportDate: string, index: number) {
   const values: Record<PdfExportField, string> = {
     sequence: `序号 ${index + 1}`,
@@ -532,7 +535,13 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     try {
       const actor = requireActor(request as AuthenticatedRequest)
       if (!options.feishuIntegration) throw new HttpError(503, '飞书集成尚未启用')
-      response.json(await options.feishuIntegration.preview(stringParam(request, 'id'), actor))
+      const pdfExportSettings = repository.getPdfExportSettings()
+      response.json({
+        ...await options.feishuIntegration.preview(stringParam(request, 'id'), actor),
+        pdfExportSettings,
+        pdfExportSettingsRevision: pdfExportSettingsRevision(pdfExportSettings),
+        exportDate: reimbursementDate(now()),
+      })
     } catch (error) { next(error) }
   })
   app.post('/api/batches/:id/feishu/submit', async (request, response, next) => {
@@ -541,6 +550,23 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       if (!options.feishuIntegration) throw new HttpError(503, '飞书集成尚未启用')
       const payload = isPlainObject(request.body) ? request.body : {}
       const rawConnectSelections = isPlainObject(payload.connectSelections) ? payload.connectSelections : {}
+      const pdfExportSettings = repository.getPdfExportSettings()
+      if (typeof payload.pdfExportSettingsRevision !== 'string' || payload.pdfExportSettingsRevision !== pdfExportSettingsRevision(pdfExportSettings)) {
+        throw new HttpError(409, 'PDF 四角导出设置已变化，请重新预览后提交')
+      }
+      const exportDate = typeof payload.exportDate === 'string' ? payload.exportDate : ''
+      if (exportDate !== reimbursementDate(now())) throw new HttpError(409, '报销导出日期已变化，请重新预览后提交')
+      const reviewedItemIds = Array.isArray(payload.reviewedItemIds)
+        ? payload.reviewedItemIds.filter((value): value is string => typeof value === 'string' && value.length > 0)
+        : []
+      if (reviewedItemIds.length > 500) throw new HttpError(400, '复核发票数量过多')
+      const detail = repository.getBatchExportDetail(stringParam(request, 'id'), actor.authUserId)
+      if (!detail) throw new HttpError(404, '未找到该报销批次')
+      const requiredReviewIds = exportRows(detail.items).map((item) => item.id)
+      const reviewedIdSet = new Set(reviewedItemIds)
+      if (requiredReviewIds.length === 0 || reviewedIdSet.size !== requiredReviewIds.length || requiredReviewIds.some((itemId) => !reviewedIdSet.has(itemId))) {
+        throw new HttpError(400, '提交前必须逐张目视复核当前批次的全部发票')
+      }
       const connectEntries = Object.entries(rawConnectSelections)
       if (connectEntries.length > 50) throw new HttpError(400, '关联审批选择项过多')
       const connectSelections = Object.fromEntries(connectEntries.flatMap(([widgetId, instanceCode]) => {
@@ -553,6 +579,8 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
         feishuUserId: typeof payload.feishuUserId === 'string' ? payload.feishuUserId : '',
         accountOptionId: typeof payload.accountOptionId === 'string' ? payload.accountOptionId : '',
         accountBindingKey: typeof payload.accountBindingKey === 'string' ? payload.accountBindingKey : '',
+        exportDate,
+        pdfExportSettings,
         connectSelections,
       }))
     } catch (error) { next(error) }
@@ -765,6 +793,38 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       const refreshed = repository.getBatchDetail(batchId, actor.authUserId)
       if (!refreshed) throw new HttpError(404, '未找到该批次')
       response.json(refreshed)
+    } catch (error) { next(error) }
+  })
+  app.post('/api/batches/:id/items/:itemId/recognize', async (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      const batchId = stringParam(request, 'id')
+      const itemId = stringParam(request, 'itemId')
+      const payload = isPlainObject(request.body) ? request.body : {}
+      const category = typeof payload.category === 'string' ? payload.category.trim() : ''
+      const effectiveRules = repository.effectiveRules()
+      if (!category || !effectiveRules.categories.some((entry) => entry.name === category)) throw new HttpError(400, '请选择有效的识别模块')
+      const detail = repository.getBatchExportDetail(batchId, actor.authUserId)
+      const item = detail?.items.find((entry) => entry.id === itemId)
+      if (!item) throw new HttpError(404, '未找到该发票')
+      if (item.kind !== 'invoice') throw new HttpError(400, '只有发票可以重新识别')
+      const fileData = await readFile(item.stored_path)
+      const extraction = item.media_type === 'application/pdf'
+        ? await extractPdfText(fileData, options.ocrPage, item.original_filename)
+        : await extractImageText(fileData, options.ocrPage)
+      const classified = classify(extraction.text, item.original_filename, item.original_filename, effectiveRules, userCategoryFolders())
+      const matchedItemTypeKeys = repository.effectiveItemTypes()
+        .filter((itemType) => itemType.keywords.some((keyword) => classified.matched_keywords.includes(keyword)))
+        .map((itemType) => itemType.key)
+      const amount = recognizeInvoiceAmount(extraction.text)
+      response.json({ item: repository.rerecognizeBatchItem(batchId, itemId, {
+        recognitionMethod: extraction.method,
+        extractedText: extraction.text.slice(0, MAX_CLASSIFICATION_TEXT_CHARS),
+        matchedItemTypeKeys,
+        classificationCategory: category,
+        amountCents: amount.amountCents,
+        amountVerificationStatus: amount.status,
+      }, actor) })
     } catch (error) { next(error) }
   })
   app.delete('/api/batches/:id/items/:itemId', async (request, response, next) => {

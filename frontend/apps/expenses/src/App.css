@@ -614,6 +614,70 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
 .feishu-connect-field > .field { gap: 6px; }
 .feishu-connect-field > .field > span { font-weight: 650; }
 .feishu-connect-field > small { color: var(--color-text-muted); font-weight: 400; }
+.submission-review-modal { box-sizing: border-box; width: min(1180px, calc(100vw - 28px)); max-width: calc(100vw - 28px); max-height: calc(100dvh - 24px); overflow: hidden; }
+.submission-review { display: grid; max-height: calc(100dvh - 94px); min-height: 0; overflow-x: hidden; overflow-y: auto; gap: 12px; }
+.submission-review__toolbar, .submission-review__toolbar > div, .submission-review__footer, .submission-review__footer > div { display: flex; align-items: center; gap: 8px; }
+.submission-review__toolbar { justify-content: space-between; }
+.submission-review__toolbar > div:first-child { min-width: 0; }
+.submission-review__toolbar strong { color: var(--color-heading); font-size: 14px; }
+.submission-review__toolbar span { color: var(--color-brand); font-size: 11px; font-weight: 700; }
+.submission-review__toolbar small { color: var(--color-text-muted); font-size: 10px; }
+.submission-review__document { position: relative; min-height: 430px; overflow: hidden; border: 1px solid var(--color-border-panel); border-radius: 8px; background: #e9ecea; }
+.submission-review__document > img { display: block; width: 100%; height: min(55dvh, 640px); min-height: 430px; border: 0; background: #e9ecea; }
+.submission-review__document > img { box-sizing: border-box; padding: 14px; object-fit: contain; object-position: center; }
+.invoice-pdf-review { display: grid; width: 100%; height: min(55dvh, 640px); min-height: 430px; overflow: auto; justify-items: center; gap: 12px; padding: 14px; box-sizing: border-box; outline: none; }
+.invoice-pdf-review:focus-visible { box-shadow: inset 0 0 0 2px var(--color-brand); }
+.invoice-pdf-review > p { align-self: center; padding: 10px 12px; border-radius: 6px; background: rgba(255, 255, 255, .9); color: var(--color-text-secondary); font-size: 11px; }
+.invoice-pdf-review__page { position: relative; flex: none; overflow: hidden; box-shadow: 0 3px 16px rgba(20, 31, 26, .16); background: #fff; }
+.invoice-pdf-review__page canvas { display: block; width: 100%; height: 100%; }
+.invoice-pdf-review__text-layer { position: absolute; inset: 0; pointer-events: none; user-select: none; }
+.invoice-pdf-review__text-layer span { position: absolute; overflow: hidden; color: transparent; line-height: 1; white-space: pre; }
+.invoice-pdf-review__text-layer span.is-highlighted { border-radius: 2px; outline: 2px solid rgba(199, 137, 11, .75); background: rgba(255, 218, 70, .48); box-shadow: 0 0 0 1px rgba(255, 244, 174, .7); }
+.submission-review__highlight-layer { position: absolute; top: 12px; right: 12px; display: grid; max-width: min(360px, calc(100% - 72px)); gap: 6px; pointer-events: none; }
+.submission-review__highlight-layer mark { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; align-items: center; padding: 7px 9px; border: 1px solid rgba(174, 116, 15, .32); border-radius: 6px; background: rgba(255, 226, 113, .88); box-shadow: 0 3px 12px rgba(57, 42, 12, .13); color: #4c3709; line-height: 1.3; }
+.submission-review__highlight-layer mark span { font-size: 9px; font-weight: 700; letter-spacing: .05em; white-space: nowrap; }
+.submission-review__highlight-layer mark strong { overflow: hidden; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.submission-review__recognize-action { position: absolute; top: 12px; left: 12px; }
+.submission-review__recognize-action .icon-button { border-color: rgba(255, 255, 255, .82); background: rgba(255, 255, 255, .92); box-shadow: 0 3px 12px rgba(20, 31, 26, .14); }
+.submission-review__module-picker { position: absolute; top: 54px; left: 12px; display: grid; width: min(340px, calc(100% - 24px)); gap: 9px; padding: 12px; border: 1px solid var(--color-border-medium); border-radius: 8px; background: rgba(255, 255, 255, .97); box-shadow: 0 12px 34px rgba(20, 31, 26, .18); }
+.submission-review__module-picker label { display: grid; gap: 5px; color: var(--color-text-secondary); font-size: 10px; font-weight: 650; }
+.submission-review__module-picker select, .submission-review__metadata-grid select, .submission-review__metadata-grid input, .submission-review__connect-fields select { width: 100%; min-height: 34px; padding: 6px 8px; border: 1px solid var(--color-border-medium); border-radius: 6px; background: var(--color-surface); color: var(--color-text); font: inherit; font-size: 11px; }
+.submission-review__module-picker .field, .submission-review__metadata-grid .field, .submission-review__connect-fields .field { gap: 4px; font-size: 10px; }
+.submission-review__module-picker .button { justify-self: start; }
+.submission-review__metadata { padding: 12px; border: 1px solid var(--color-border-panel); border-radius: 8px; background: var(--color-surface-subtle); }
+.submission-review__metadata > header { display: flex; align-items: start; justify-content: space-between; gap: 12px; margin-bottom: 9px; }
+.submission-review__metadata > header > div { display: grid; gap: 2px; }
+.submission-review__metadata > header strong { font-size: 12px; }
+.submission-review__metadata > header span, .submission-review__metadata > header b { color: var(--color-text-muted); font-size: 10px; font-weight: 500; }
+.submission-review__metadata > header b { max-width: 42%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.submission-review__metadata-grid { display: grid; grid-template-columns: 70px minmax(120px, .8fr) minmax(120px, 1fr) minmax(120px, .8fr) minmax(180px, 1.5fr); gap: 7px; }
+.submission-review__metadata-grid > div { display: grid; min-width: 0; align-content: start; gap: 4px; padding: 8px 9px; border: 1px solid var(--color-divider); border-radius: 6px; background: var(--color-surface); }
+.submission-review__metadata-grid span { color: var(--color-text-muted); font-size: 9px; }
+.submission-review__metadata-grid strong, .submission-review__metadata-grid button { overflow: hidden; color: var(--color-text); font: inherit; font-size: 11px; font-weight: 650; line-height: 1.4; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.submission-review__metadata-grid button { width: 100%; padding: 0; border: 0; border-bottom: 1px dashed var(--color-brand); background: transparent; cursor: text; }
+.submission-review__pdf-corners { display: grid; gap: 7px; margin-top: 10px; }
+.submission-review__pdf-corners > strong { color: var(--color-heading); font-size: 11px; }
+.submission-review__pdf-corners > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); overflow: hidden; border: 1px solid var(--color-divider); border-radius: 7px; background: var(--color-surface); }
+.submission-review__pdf-corners section { display: grid; min-width: 0; gap: 3px; padding: 8px 10px; }
+.submission-review__pdf-corners section:nth-child(odd) { border-right: 1px solid var(--color-divider); }
+.submission-review__pdf-corners section:nth-child(-n + 2) { border-bottom: 1px solid var(--color-divider); }
+.submission-review__pdf-corners span { color: var(--color-text-muted); font-size: 9px; }
+.submission-review__pdf-corners b { overflow: hidden; color: var(--color-text); font-size: 10px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
+.submission-review__edit-actions { display: flex; gap: 8px; margin-top: 9px; }
+.submission-review__batch-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.submission-review__batch-summary > div { display: grid; min-width: 0; gap: 3px; padding: 9px 11px; border-radius: 7px; background: var(--color-brand-soft); }
+.submission-review__batch-summary span, .submission-review__batch-summary small { color: var(--color-text-secondary); font-size: 9px; }
+.submission-review__batch-summary strong { overflow: hidden; color: var(--color-brand); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.submission-review__connect-fields { display: grid; gap: 8px; padding: 11px; border: 1px solid var(--color-divider); border-radius: 8px; }
+.submission-review__connect-fields > strong { font-size: 12px; }
+.submission-review__connect-fields > div { display: grid; grid-template-columns: minmax(100px, 160px) minmax(240px, 1fr); align-items: center; gap: 8px; color: var(--color-text-secondary); font-size: 10px; }
+.submission-review__connect-fields > div .field { display: contents; }
+.submission-review__connect-fields > div small { grid-column: 2; color: var(--color-danger); }
+.submission-review__footer { position: sticky; bottom: -1px; justify-content: space-between; margin: 0 -2px -2px; padding: 10px 2px 2px; border-top: 1px solid var(--color-divider); background: var(--color-surface); }
+.submission-review__invoice-dots { display: flex; max-width: 52%; flex-wrap: wrap; gap: 5px; }
+.submission-review__invoice-dots button { display: grid; width: 25px; height: 25px; padding: 0; place-items: center; border: 1px solid var(--color-border-medium); border-radius: 999px; background: var(--color-surface); color: var(--color-text-secondary); font: inherit; font-size: 9px; }
+.submission-review__invoice-dots button.is-current { border-color: var(--color-brand); box-shadow: 0 0 0 2px var(--color-brand-soft); color: var(--color-brand); }
+.submission-review__invoice-dots button.is-reviewed { border-color: var(--color-brand); background: var(--color-brand); color: #fff; }
 @media (max-width: 720px) {
   .feishu-mappings__toolbar, .feishu-config-statuses { align-items: stretch; flex-direction: column; }
   .feishu-mappings__toolbar .button { width: 100%; justify-content: center; }
@@ -622,4 +686,15 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
   .feishu-identity__account { grid-template-columns: 1fr; }
   .feishu-actions { align-items: stretch; flex-direction: column; }
   .feishu-actions > div { align-items: stretch; flex-direction: column; }
+  .submission-review-modal { width: calc(100vw - 16px); }
+  .submission-review__toolbar, .submission-review__footer { align-items: stretch; flex-direction: column; }
+  .submission-review__toolbar > div, .submission-review__footer > div { justify-content: space-between; }
+  .submission-review__document, .submission-review__document > img, .invoice-pdf-review { min-height: 360px; }
+  .submission-review__metadata > header { flex-direction: column; }
+  .submission-review__metadata > header b { max-width: 100%; }
+  .submission-review__metadata-grid, .submission-review__batch-summary { grid-template-columns: 1fr 1fr; }
+  .submission-review__metadata-note { grid-column: 1 / -1; }
+  .submission-review__connect-fields > div { grid-template-columns: 1fr; }
+  .submission-review__connect-fields > div small { grid-column: 1; }
+  .submission-review__invoice-dots { max-width: 100%; }
 }

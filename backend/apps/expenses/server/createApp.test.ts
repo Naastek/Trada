@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { mkdtemp, readFile, readdir, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -80,14 +81,54 @@ describe('Expenses API', () => {
 
   it('validates and forwards a Feishu OpenAPI submission', async () => {
     const submit = vi.fn().mockResolvedValue({ status: 'submitted', instanceCode: 'instance-1', duplicate: false, localAuditPending: false })
+    vi.spyOn(repository, 'getBatchExportDetail').mockReturnValue({ batch: {} as never, items: [{ id: 'item-1' } as never], exceptions: [] })
     const submitApp = createApp(repository, {
       storageDir: join(directory, 'uploads'),
       feishuIntegration: { submit } as never,
       authOverride: { authUserId: 'a-1', username: 'operator', displayName: 'Operator', isPlatformAdmin: false },
+      now: () => new Date('2026-07-24T08:30:00.000Z'),
     })
 
-    await request(submitApp).post('/api/batches/batch-1/feishu/submit').send({ batchUpdatedAt: 'v1', connectionRevision: 2, feishuUserId: 'feishu-1', accountOptionId: '', accountBindingKey: 'account-v1', connectSelections: { connect1: 'instance-approved' } }).expect(200, { status: 'submitted', instanceCode: 'instance-1', duplicate: false, localAuditPending: false })
-    expect(submit).toHaveBeenCalledWith('batch-1', expect.objectContaining({ authUserId: 'a-1' }), { batchUpdatedAt: 'v1', connectionRevision: 2, feishuUserId: 'feishu-1', accountOptionId: '', accountBindingKey: 'account-v1', connectSelections: { connect1: 'instance-approved' } })
+    const pdfExportSettingsRevision = createHash('sha256').update(JSON.stringify(repository.getPdfExportSettings())).digest('hex')
+    await request(submitApp).post('/api/batches/batch-1/feishu/submit').send({ batchUpdatedAt: 'v1', connectionRevision: 2, feishuUserId: 'feishu-1', accountOptionId: '', accountBindingKey: 'account-v1', pdfExportSettingsRevision, exportDate: '2026-07-24', reviewedItemIds: ['item-1'], connectSelections: { connect1: 'instance-approved' } }).expect(200, { status: 'submitted', instanceCode: 'instance-1', duplicate: false, localAuditPending: false })
+    expect(submit).toHaveBeenCalledWith('batch-1', expect.objectContaining({ authUserId: 'a-1' }), {
+      batchUpdatedAt: 'v1',
+      connectionRevision: 2,
+      feishuUserId: 'feishu-1',
+      accountOptionId: '',
+      accountBindingKey: 'account-v1',
+      exportDate: '2026-07-24',
+      pdfExportSettings: repository.getPdfExportSettings(),
+      connectSelections: { connect1: 'instance-approved' },
+    })
+    await request(submitApp).post('/api/batches/batch-1/feishu/submit').send({ batchUpdatedAt: 'v1', connectionRevision: 2, feishuUserId: 'feishu-1', accountOptionId: '', accountBindingKey: 'account-v1', pdfExportSettingsRevision, exportDate: '2026-07-24', reviewedItemIds: [] }).expect(400, { message: '提交前必须逐张目视复核当前批次的全部发票' })
+    await request(submitApp).post('/api/batches/batch-1/feishu/submit').send({ batchUpdatedAt: 'v1', connectionRevision: 2, feishuUserId: 'feishu-1', accountOptionId: '', accountBindingKey: 'account-v1', pdfExportSettingsRevision: 'stale', exportDate: '2026-07-24' }).expect(409, { message: 'PDF 四角导出设置已变化，请重新预览后提交' })
+    await request(submitApp).post('/api/batches/batch-1/feishu/submit').send({ batchUpdatedAt: 'v1', connectionRevision: 2, feishuUserId: 'feishu-1', accountOptionId: '', accountBindingKey: 'account-v1', pdfExportSettingsRevision, exportDate: '2026-07-23' }).expect(409, { message: '报销导出日期已变化，请重新预览后提交' })
+  })
+
+  it('adds the effective PDF corner settings to the submission review preview', async () => {
+    const preview = vi.fn().mockResolvedValue({ batchId: 'batch-1', batchUpdatedAt: 'v1', connectFields: [] })
+    const previewApp = createApp(repository, {
+      storageDir: join(directory, 'uploads'),
+      feishuIntegration: { preview } as never,
+      authOverride: { authUserId: 'a-1', username: 'operator', displayName: 'Operator', isPlatformAdmin: false },
+      now: () => new Date('2026-07-24T08:30:00.000Z'),
+    })
+
+    const response = await request(previewApp).get('/api/batches/batch-1/feishu/preview').expect(200)
+
+    expect(response.body).toMatchObject({
+      batchId: 'batch-1',
+      exportDate: '2026-07-24',
+      pdfExportSettingsRevision: expect.stringMatching(/^[a-f0-9]{64}$/u),
+      pdfExportSettings: {
+        separator: '/',
+        top_left: { fields: ['sequence'] },
+        top_right: { fields: ['filename'] },
+        bottom_left: { fields: ['category'] },
+        bottom_right: { fields: ['amount'] },
+      },
+    })
   })
 
   it('synchronizes only the current actor native account from a Feishu serial id', async () => {
@@ -197,6 +238,40 @@ describe('Expenses API', () => {
       amount_cents: 8888,
       amount_verification_status: 'manual',
     })
+  })
+
+  it('re-runs file recognition with the module selected during visual review', async () => {
+    const recognizedText = '电子发票 项目名称 *餐饮服务*餐费 价税合计（大写）柒佰零贰圆整（小写）¥702.00'
+    const reviewApp = createApp(repository, {
+      storageDir: join(directory, 'uploads'),
+      authOverride: { authUserId: 'a-1', username: 'operator', displayName: 'Operator', isPlatformAdmin: true },
+      ocrPage: async () => recognizedText,
+    })
+    const api = request(reviewApp)
+    const batchId = (await api.post('/api/batches').send({ title: '提交前复核' }).expect(201)).body.batch.id as string
+    const invoiceImage = await sharp({ create: { width: 1200, height: 800, channels: 3, background: '#fff' } }).png().toBuffer()
+    const uploaded = await api.post(`/api/batches/${batchId}/items`)
+      .attach('files', invoiceImage, '待复核发票.png')
+      .expect(201)
+    const itemId = uploaded.body.items[0].id as string
+    const db = new DatabaseSync(join(directory, 'rules.sqlite'))
+    db.prepare("update expenses_batch_items set extracted_text = '', extracted_text_excerpt = '', matched_item_type_keys_json = '[]', classification_category = '办公费', amount_cents = 100, amount_verification_status = 'manual' where id = ?").run(itemId)
+    db.close()
+
+    const recognized = await api.post(`/api/batches/${batchId}/items/${itemId}/recognize`)
+      .send({ category: '招待费' })
+      .expect(200)
+
+    expect(recognized.body.item).toMatchObject({
+      recognition_method: 'ocr',
+      classification_category: '招待费',
+      classification_status: 'confirmed',
+      amount_cents: 70200,
+      amount_verification_status: 'verified',
+      information_confirmed: true,
+    })
+    expect(recognized.body.item.extracted_text_excerpt).toContain('餐饮服务')
+    await api.post(`/api/batches/${batchId}/items/${itemId}/recognize`).send({ category: '不存在的模块' }).expect(400, { message: '请选择有效的识别模块' })
   })
 
   it('exposes the system PDF export setting only to platform administrators', async () => {
