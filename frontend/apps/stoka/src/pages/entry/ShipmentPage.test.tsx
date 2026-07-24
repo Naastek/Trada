@@ -372,6 +372,7 @@ describe('ShipmentPage', () => {
     await user.click(within(headerActions as HTMLElement).getByRole('button', { name: '上传船期数据' }))
 
     const dialog = await screen.findByRole('dialog', { name: '上传船期安排数据' })
+    expect(dialog).toHaveClass('shipment-import-modal')
     expect(within(dialog).getByRole('button', { name: '下载模板' })).toBeInTheDocument()
     expect(within(dialog).getByLabelText('已填写船期安排数据文件')).toHaveAttribute('accept', '.xlsx')
     expect(within(dialog).getByRole('button', { name: '预检船期安排数据' })).toBeDisabled()

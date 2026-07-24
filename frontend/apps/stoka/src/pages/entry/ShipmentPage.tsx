@@ -1240,7 +1240,7 @@ export function ShipmentPage({
             </FormActions>
           </FormGrid>
         </Modal>
-        <Modal title="上传船期安排数据" open={showImportModal} onClose={() => setShowImportModal(false)}>
+        <Modal className="shipment-import-modal" title="上传船期安排数据" open={showImportModal} onClose={() => setShowImportModal(false)}>
           <ShipmentImportWorkspace
             products={productOptions}
             warehouses={warehouseOptions}

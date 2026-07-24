@@ -408,6 +408,7 @@ export function ShipmentImportWorkspace({
 
   return (
     <form className="shipment-import-workspace" onSubmit={(event) => void runPreview(event)}>
+      <div className="shipment-import-workspace__body">
       {message ? <div className="shipment-import-workspace__feedback" role="status">{message}</div> : null}
       <div className="shipment-import-workspace__toolbar">
         <div>
@@ -505,6 +506,7 @@ export function ShipmentImportWorkspace({
       {preview?.warnings?.length ? <FormSummary><AlertTriangle aria-hidden="true" size={16} />{preview.warnings.slice(0, 8).map((warning, index) => <span key={`${warning.rowNumber ?? warning.sourceRow ?? index}-${warning.message}`}>第 {warning.sourceRow ?? warning.rowNumber ?? '-'} 行：{warning.message}</span>)}{numericValue(preview.warningCount) > 8 ? <span>另有 {numericValue(preview.warningCount) - 8} 条提醒，请在跳过与异常队列中核对。</span> : null}</FormSummary> : null}
       {isXsyPreview(preview) && blockingErrors > 0 ? <FormSummary tone="errors"><AlertTriangle aria-hidden="true" size={16} /> 同步已锁定：本次范围内有 {blockingErrors} 个阻断行；当前文件有 {unresolvedCandidates.length} 个待匹配源值。</FormSummary> : null}
       {isXsyPreview(preview) && blockingErrors === 0 && unresolvedCandidates.length > 0 ? <FormSummary>当前文件另有 {unresolvedCandidates.length} 个待匹配源值，但不在本次同步范围，不会阻断本次同步。</FormSummary> : null}
+      </div>
       <FormActions>
         <Button disabled={!file || busy} icon={<RefreshCw size={15} />} type="submit">{preview ? '重新预检船期安排数据' : '预检船期安排数据'}</Button>
         <Button disabled={!canConfirm || busy} icon={<Upload size={15} />} type="button" variant="primary" onClick={() => void confirm()}>确认同步</Button>
