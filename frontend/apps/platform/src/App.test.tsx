@@ -344,12 +344,18 @@ function mockFetchForAdmin() {
             isPlatformAdmin: body.accountType === 'platform_admin',
             createdAt: '2026-05-02T00:00:00.000Z',
             updatedAt: '2026-05-02T00:00:00.000Z',
+            mustChangePassword: true,
             grants: [
               { accountId: 'auth-user-created', moduleKey: 'formdesk', enabled: false },
               { accountId: 'auth-user-created', moduleKey: 'stoka', enabled: false },
               { accountId: 'auth-user-created', moduleKey: 'seal', enabled: false },
               { accountId: 'auth-user-created', moduleKey: 'fapiaorule', enabled: false },
+              { accountId: 'auth-user-created', moduleKey: 'expenses', enabled: false },
             ],
+          },
+          credential: {
+            username: body.username,
+            password: 'Generated-Password_123456',
           },
         },
         { status: 201 },
@@ -1906,12 +1912,18 @@ describe('PassAuth UI', () => {
     expect(dialog).toHaveClass('modal-panel')
     expect(dialog.closest('.modal-backdrop')).not.toBeNull()
     expect(within(dialog).getByLabelText(/^用户名$/i)).toBeInTheDocument()
-    expect(within(dialog).getByLabelText(/初始密码/i)).toBeInTheDocument()
+    expect(within(dialog).queryByLabelText(/初始密码/i)).not.toBeInTheDocument()
+    expect(within(dialog).getByText(/系统将在创建时随机生成初始密码/i)).toBeInTheDocument()
   })
 
-  it('admin can create accounts with display name and account type before assigning module access', async () => {
+  it('admin can create an account and copy its generated temporary password', async () => {
     const fetchMock = mockFetchForAdmin()
+    const writeText = vi.fn().mockResolvedValue(undefined)
     const user = userEvent.setup()
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    })
 
     render(<App />)
 
@@ -1921,7 +1933,6 @@ describe('PassAuth UI', () => {
     expect(screen.queryByRole('checkbox', { name: /平台管理员/i })).not.toBeInTheDocument()
     await user.type(within(createDialog).getByLabelText(/^用户名$/i), 'new-operator')
     await user.type(within(createDialog).getByLabelText(/^显示名$/i), '新运营')
-    await user.type(within(createDialog).getByLabelText(/初始密码/i), 'new-password')
     await user.selectOptions(within(createDialog).getByRole('combobox', { name: /账户类型/i }), 'platform_admin')
     await user.click(within(createDialog).getByRole('button', { name: /创建账号/i }))
 
@@ -1932,13 +1943,23 @@ describe('PassAuth UI', () => {
         body: JSON.stringify({
           username: 'new-operator',
           displayName: '新运营',
-          password: 'new-password',
           accountType: 'platform_admin',
         }),
       }),
     )
-    expect(await screen.findByText(/账号已创建/i)).toBeInTheDocument()
-    expect(screen.getByRole('dialog', { name: /账号设置.*新运营.*new-operator/i })).toBeInTheDocument()
+    expect(await within(createDialog).findByText(/账号已创建/i)).toBeInTheDocument()
+    expect(within(createDialog).getByText(/username: new-operator/)).toBeInTheDocument()
+    expect(within(createDialog).getByText(/password: Generated-Password_123456/)).toBeInTheDocument()
+
+    await user.click(within(createDialog).getByRole('button', { name: /一键复制/i }))
+
+    expect(writeText).toHaveBeenCalledWith('username: new-operator\npassword: Generated-Password_123456')
+    expect(within(createDialog).getByText(/已复制/i)).toBeInTheDocument()
+
+    writeText.mockRejectedValueOnce(new Error('clipboard denied'))
+    await user.click(within(createDialog).getByRole('button', { name: /一键复制/i }))
+
+    expect(await within(createDialog).findByRole('alert')).toHaveTextContent('无法复制初始密码，请手动复制')
   })
 
   it('admin can edit an existing account display name and account type', async () => {

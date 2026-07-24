@@ -278,6 +278,8 @@ export function isPlatformDesignModeEnabled(env: DesignModeEnv) {
 }
 
 export function createPlatformDesignModeFetch(): typeof fetch {
+  let createdAccountSequence = 0
+
   return async (input, init) => {
     const method = (init?.method ?? 'GET').toUpperCase()
     const path = requestPath(input)
@@ -302,7 +304,33 @@ export function createPlatformDesignModeFetch(): typeof fetch {
     }
 
     if (pathname === '/api/passauth/accounts' && method === 'POST') {
-      return jsonResponse({ account: plannerAccount }, 201)
+      const body = typeof init?.body === 'string'
+        ? JSON.parse(init.body) as { username?: unknown; displayName?: unknown; accountType?: unknown }
+        : {}
+      const username = typeof body.username === 'string' ? body.username : 'design.created'
+      createdAccountSequence += 1
+      const createdAccountId = `auth-user-design-created-${createdAccountSequence}`
+      const createdAccount = {
+        ...plannerAccount,
+        id: createdAccountId,
+        username,
+        displayName: typeof body.displayName === 'string' && body.displayName.trim() ? body.displayName : username,
+        isPlatformAdmin: body.accountType === 'platform_admin',
+        mustChangePassword: true,
+        grants: plannerAccount.grants.map((grant) => ({
+          ...grant,
+          accountId: createdAccountId,
+          enabled: false,
+        })),
+      }
+
+      return jsonResponse({
+        account: createdAccount,
+        credential: {
+          username,
+          password: 'design-mode-created-password',
+        },
+      }, 201)
     }
 
     if (pathname === '/api/passauth/login-records') {

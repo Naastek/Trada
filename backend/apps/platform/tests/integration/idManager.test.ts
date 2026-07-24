@@ -230,7 +230,7 @@ describe('PassAuth account administration API', () => {
       .expect(404)
   })
 
-  it('creates accounts with a display name and account type only in PassAuth with default closed module grants', async () => {
+  it('creates accounts with a generated temporary password and default closed module grants', async () => {
     const adminAccount = await createAccount('admin', { isPlatformAdmin: true })
     const app = createApp(repository)
     const admin = request.agent(app)
@@ -242,7 +242,6 @@ describe('PassAuth account administration API', () => {
       .send({
         username: 'operator',
         displayName: '运营账号',
-        password: 'initial-password',
         accountType: 'platform_admin',
       })
       .expect(201)
@@ -253,6 +252,7 @@ describe('PassAuth account administration API', () => {
         displayName: '运营账号',
         status: 'active',
         isPlatformAdmin: true,
+        mustChangePassword: true,
         grants: [
           expect.objectContaining({ moduleKey: 'formdesk', enabled: false }),
           expect.objectContaining({ moduleKey: 'stoka', enabled: false }),
@@ -264,7 +264,11 @@ describe('PassAuth account administration API', () => {
     )
     expect(response.body.account).not.toHaveProperty('passwordHash')
     expect(response.body.account).not.toHaveProperty('password_hash')
-    expect(await repository.authenticateAccount('operator', 'initial-password')).toEqual(
+    expect(response.body.credential).toEqual({
+      username: 'operator',
+      password: expect.stringMatching(/^[A-Za-z0-9_-]{20,}$/),
+    })
+    expect(await repository.authenticateAccount('operator', response.body.credential.password)).toEqual(
       expect.objectContaining({ username: 'operator' }),
     )
 
@@ -275,6 +279,7 @@ describe('PassAuth account administration API', () => {
         targetAccountId: response.body.account.id,
       }),
     )
+    expect(JSON.stringify(auditLog)).not.toContain(response.body.credential.password)
   })
 
   it('rejects cross-origin cookie-authenticated account mutations', async () => {
@@ -658,17 +663,20 @@ describe('PassAuth account administration API', () => {
 
     await operator
       .post('/api/passauth/accounts')
-      .send({ username: 'blocked', password: 'initial-password' })
+      .send({ username: 'blocked' })
       .expect(403)
-    await admin.post('/api/passauth/accounts').send({ username: 'x', password: 'initial-password' }).expect(400)
-    await admin.post('/api/passauth/accounts').send({ username: 'new-user', password: 'short' }).expect(400)
+    await admin.post('/api/passauth/accounts').send({ username: 'x' }).expect(400)
     await admin
       .post('/api/passauth/accounts')
-      .send({ username: 'normal-user', password: 'initial-password', isPlatformAdmin: 'false' })
+      .send({ username: 'new-user', password: 'caller-chosen-password' })
+      .expect(400, { message: '初始密码由系统随机生成，请使用创建响应中的临时密码' })
+    await admin
+      .post('/api/passauth/accounts')
+      .send({ username: 'normal-user', isPlatformAdmin: 'false' })
       .expect(400)
     await admin
       .post('/api/passauth/accounts')
-      .send({ username: 'operator', password: 'initial-password' })
+      .send({ username: 'operator' })
       .expect(409)
   })
 

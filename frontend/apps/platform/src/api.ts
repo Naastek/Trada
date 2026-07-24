@@ -293,10 +293,10 @@ export async function getSystemConnections() {
   return requestJson<{ connections: ModuleConnectionDiagnostic[] }>('/api/passauth/system/connections')
 }
 
-export async function createAccount(username: string, displayName: string, password: string, accountType: AccountType) {
-  return requestJson<{ account: AccountWithGrants }>('/api/passauth/accounts', {
+export async function createAccount(username: string, displayName: string, accountType: AccountType) {
+  return requestJson<{ account: AccountWithGrants; credential: TemporaryPasswordCredential }>('/api/passauth/accounts', {
     method: 'POST',
-    body: JSON.stringify({ username, displayName, password, accountType }),
+    body: JSON.stringify({ username, displayName, accountType }),
   })
 }
 

@@ -83,6 +83,50 @@ describe('Platform Design Mode', () => {
     })
   })
 
+  it('returns submitted account identity and unique row keys for design-mode account creation', async () => {
+    const designFetch = createPlatformDesignModeFetch()
+    const firstResponse = await designFetch('/api/passauth/accounts', {
+      method: 'POST',
+      body: JSON.stringify({
+        username: 'design.created.one',
+        displayName: '创建账号一',
+        accountType: 'standard',
+      }),
+    })
+    const secondResponse = await designFetch('/api/passauth/accounts', {
+      method: 'POST',
+      body: JSON.stringify({
+        username: 'design.created.two',
+        displayName: '创建账号二',
+        accountType: 'platform_admin',
+      }),
+    })
+    const first = await firstResponse.json()
+    const second = await secondResponse.json()
+
+    expect(first).toMatchObject({
+      account: {
+        username: 'design.created.one',
+        displayName: '创建账号一',
+        isPlatformAdmin: false,
+        mustChangePassword: true,
+      },
+      credential: {
+        username: 'design.created.one',
+        password: 'design-mode-created-password',
+      },
+    })
+    expect(second).toMatchObject({
+      account: {
+        username: 'design.created.two',
+        displayName: '创建账号二',
+        isPlatformAdmin: true,
+        mustChangePassword: true,
+      },
+    })
+    expect(first.account.id).not.toBe(second.account.id)
+  })
+
   it('keeps planner Fapiao entry status aligned with its disabled grant', async () => {
     const response = await createPlatformDesignModeFetch()(
       '/api/passauth/accounts/DESIGN-PASSAUTH-PLANNER/module-access-status',

@@ -1654,7 +1654,6 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
     const payload = isPlainObject(request.body) ? request.body : {}
     const username = stringField(payload, 'username').trim()
     const displayName = displayNameField(payload, 'displayName')
-    const password = stringField(payload, 'password')
     const accountType = accountTypeFromPayload(payload)
     const isPlatformAdmin = accountTypeToIsPlatformAdmin(accountType)
 
@@ -1662,22 +1661,24 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
       throw new HttpError(400, '用户名至少需要 2 个字符')
     }
 
-    if (password.length < 8) {
-      throw new HttpError(400, '初始密码至少需要 8 个字符')
+    if (Object.hasOwn(payload, 'password')) {
+      throw new HttpError(400, '初始密码由系统随机生成，请使用创建响应中的临时密码')
     }
 
+    const temporaryPassword = generateTemporaryPassword()
     const account = await serializePlatformAdminOperation(requestActor.id, [], async (actor) => {
       if (repository.getAccountByUsername(username)) {
         throw new HttpError(409, '账号用户名已存在')
       }
 
-      const passwordHash = await hashPasswordAsync(password)
+      const passwordHash = await hashPasswordAsync(temporaryPassword)
       return repository.createAccountWithAudit({
         username,
         displayName,
         passwordHash,
         status: 'active',
         isPlatformAdmin,
+        mustChangePassword: true,
       }, {
         actorAccountId: actor.id,
         action: 'create_shared_account',
@@ -1694,6 +1695,10 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
         ...toPublicAccount(account),
         displayName: await accountDisplayName(moduleAdminClient, account),
         grants: repository.listModuleGrants(account.id),
+      },
+      credential: {
+        username: account.username,
+        password: temporaryPassword,
       },
     })
   })

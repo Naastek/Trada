@@ -277,7 +277,7 @@ describe('PassAuth atomic writes', () => {
 
     await admin
       .post('/api/passauth/accounts')
-      .send({ username: 'operator', password: 'initial-password', accountType: 'standard' })
+      .send({ username: 'operator', accountType: 'standard' })
       .expect(500)
 
     expect(repository.getAccountByUsername('operator')).toBeNull()
@@ -2204,7 +2204,7 @@ describe('PassAuth atomic writes', () => {
     const admin = request.agent(app)
     await login(admin, 'admin')
 
-    const payload = { username: 'duplicate-user', password: 'initial-password', accountType: 'standard' }
+    const payload = { username: 'duplicate-user', accountType: 'standard' }
     const responses = await Promise.all([
       admin.post('/api/passauth/accounts').send(payload),
       admin.post('/api/passauth/accounts').send(payload),

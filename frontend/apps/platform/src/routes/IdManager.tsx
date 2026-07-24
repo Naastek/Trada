@@ -447,9 +447,10 @@ export function IdManager({ currentAccount, onCurrentAccountChange }: IdManagerP
   const [roleLabelManagerOpen, setRoleLabelManagerOpen] = useState(false)
   const [newUsername, setNewUsername] = useState('')
   const [newDisplayName, setNewDisplayName] = useState('')
-  const [newPassword, setNewPassword] = useState('')
   const [newAccountType, setNewAccountType] = useState<AccountType>('standard')
   const [createMessage, setCreateMessage] = useState('')
+  const [createCopyError, setCreateCopyError] = useState('')
+  const [createdCredential, setCreatedCredential] = useState<TemporaryPasswordRowState | null>(null)
   const [isCreating, setIsCreating] = useState(false)
   const [bulkRoleLabelDrafts, setBulkRoleLabelDrafts] = useState<Record<string, string>>({})
   const [bulkRoleLabelDirtyKeys, setBulkRoleLabelDirtyKeys] = useState<Set<string>>(() => new Set())
@@ -790,20 +791,37 @@ export function IdManager({ currentAccount, onCurrentAccountChange }: IdManagerP
     setIsCreating(true)
 
     try {
-      const response = await createAccount(newUsername, newDisplayName, newPassword, newAccountType)
+      const response = await createAccount(newUsername, newDisplayName, newAccountType)
       setAccounts((currentAccounts) => [...currentAccounts, response.account])
-      setSelectedAccountId(response.account.id)
       setNewUsername('')
       setNewDisplayName('')
-      setNewPassword('')
       setNewAccountType('standard')
       setHasUnsavedDetailChanges(false)
-      setCreateMessage('账号已创建。请在账号列表开通平台权限，并在详情中设置业务权限。')
-      setCreateAccountOpen(false)
+      setCreateCopyError('')
+      setCreatedCredential({ credential: response.credential, copied: false })
+      setCreateMessage('账号已创建。初始密码仅在这里显示，请立即复制并安全发送给用户。')
     } catch (requestError) {
       setCreateMessage(requestError instanceof Error ? requestError.message : '账号创建失败')
     } finally {
       setIsCreating(false)
+    }
+  }
+
+  async function copyCreatedCredential() {
+    if (!createdCredential) {
+      return
+    }
+
+    try {
+      if (!navigator.clipboard?.writeText) {
+        throw new Error('clipboard unavailable')
+      }
+
+      await navigator.clipboard.writeText(formatTemporaryCredential(createdCredential.credential))
+      setCreateCopyError('')
+      setCreatedCredential({ ...createdCredential, copied: true })
+    } catch {
+      setCreateCopyError('无法复制初始密码，请手动复制')
     }
   }
 
@@ -857,7 +875,7 @@ export function IdManager({ currentAccount, onCurrentAccountChange }: IdManagerP
     }
   }
 
-  const canCreateAccount = newUsername.trim().length >= 2 && newPassword.length >= 8 && !isCreating
+  const canCreateAccount = newUsername.trim().length >= 2 && !isCreating
 
   return (
     <Page
@@ -876,6 +894,8 @@ export function IdManager({ currentAccount, onCurrentAccountChange }: IdManagerP
             variant="primary"
             onClick={() => {
               setCreateMessage('')
+              setCreateCopyError('')
+              setCreatedCredential(null)
               setCreateAccountOpen(true)
             }}
           >
@@ -1003,49 +1023,57 @@ export function IdManager({ currentAccount, onCurrentAccountChange }: IdManagerP
       >
         <p className="eyebrow">PassAuth</p>
         <div className="account-dialog-body create-account-dialog-body">
-          <form id="create-account-form" className="create-account-form" onSubmit={(event) => void submitNewAccount(event)}>
-            <label>
-              用户名
-              <input
-                autoComplete="username"
-                value={newUsername}
-                onChange={(event) => setNewUsername(event.target.value)}
-              />
-            </label>
-            <label>
-              显示名
-              <input
-                autoComplete="name"
-                value={newDisplayName}
-                onChange={(event) => setNewDisplayName(event.target.value)}
-              />
-            </label>
-            <label>
-              初始密码
-              <input
-                autoComplete="new-password"
-                type="password"
-                value={newPassword}
-                onChange={(event) => setNewPassword(event.target.value)}
-              />
-            </label>
-            <label>
-              账户类型
-              <select value={newAccountType} onChange={(event) => setNewAccountType(event.target.value as AccountType)}>
-                <option value="standard">普通账号</option>
-                <option value="platform_admin">平台管理员</option>
-              </select>
-            </label>
-          </form>
-          <ToastMessage value={createMessage} />
+          {createdCredential ? (
+            <div className="temporary-password-result create-account-result">
+              <SuccessState message={createMessage} />
+              <pre>{formatTemporaryCredential(createdCredential.credential)}</pre>
+              <Button onClick={() => void copyCreatedCredential()}>
+                一键复制初始密码
+              </Button>
+              {createdCredential.copied ? <span className="copy-state">已复制</span> : null}
+              {createCopyError ? <ErrorState message={createCopyError} /> : null}
+            </div>
+          ) : (
+            <>
+              <p className="summary-copy">系统将在创建时随机生成初始密码，并要求用户首次登录后修改。</p>
+              <form id="create-account-form" className="create-account-form" onSubmit={(event) => void submitNewAccount(event)}>
+                <label>
+                  用户名
+                  <input
+                    autoComplete="username"
+                    value={newUsername}
+                    onChange={(event) => setNewUsername(event.target.value)}
+                  />
+                </label>
+                <label>
+                  显示名
+                  <input
+                    autoComplete="name"
+                    value={newDisplayName}
+                    onChange={(event) => setNewDisplayName(event.target.value)}
+                  />
+                </label>
+                <label>
+                  账户类型
+                  <select value={newAccountType} onChange={(event) => setNewAccountType(event.target.value as AccountType)}>
+                    <option value="standard">普通账号</option>
+                    <option value="platform_admin">平台管理员</option>
+                  </select>
+                </label>
+              </form>
+              <ToastMessage value={createMessage} />
+            </>
+          )}
         </div>
         <ModalActions align="end">
           <Button onClick={() => setCreateAccountOpen(false)}>
-            取消
+            {createdCredential ? '完成' : '取消'}
           </Button>
-          <Button disabled={!canCreateAccount} type="submit" form="create-account-form" variant="primary">
-            创建账号
-          </Button>
+          {!createdCredential ? (
+            <Button disabled={!canCreateAccount} type="submit" form="create-account-form" variant="primary">
+              创建账号
+            </Button>
+          ) : null}
         </ModalActions>
       </Modal>
       {confirmDialog}
