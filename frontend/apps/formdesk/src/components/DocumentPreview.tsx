@@ -1021,7 +1021,7 @@ function DeliverySheet({
                   fieldValues={fieldValues}
                   label="客户"
                   missing={missingFor('customerId', draft.customerName)}
-                  slot="delivery-customer"
+                  slot={deliverySlot('customer', 'delivery-customer')}
                   onActivateField={onActivateField}
                   onChangeField={onChangeField}
                 />
@@ -1036,7 +1036,7 @@ function DeliverySheet({
                   fieldOptions={fieldOptions}
                   fieldValues={fieldValues}
                   label="下游销售合同编号"
-                  slot="delivery-downstream-contract-number"
+                  slot={deliverySlot('downstream-contract-number', 'delivery-downstream-contract-number')}
                   onActivateField={onActivateField}
                   onChangeField={onChangeField}
                 />
@@ -1052,7 +1052,7 @@ function DeliverySheet({
                   fieldValues={fieldValues}
                   label="发货日期"
                   missing={missingFor('shippingDate', draft.shippingDate)}
-                  slot="delivery-shipping-date"
+                  slot={deliverySlot('shipping-date', 'delivery-shipping-date')}
                   onActivateField={onActivateField}
                   onChangeField={onChangeField}
                 />
@@ -1070,7 +1070,7 @@ function DeliverySheet({
                   fieldValues={fieldValues}
                   label="到货日期"
                   missing={missingFor('arrivalDate', draft.arrivalDate)}
-                  slot="delivery-arrival-date"
+                  slot={deliverySlot('arrival-date', 'delivery-arrival-date')}
                   onActivateField={onActivateField}
                   onChangeField={onChangeField}
                 />
@@ -1226,7 +1226,7 @@ function DeliverySheet({
                   fieldValues={fieldValues}
                   label="发货仓"
                   missing={missingFor('originName', draft.originName)}
-                  slot="delivery-origin"
+                  slot={deliverySlot('origin', 'delivery-origin')}
                   onActivateField={onActivateField}
                   onChangeField={onChangeField}
                 />

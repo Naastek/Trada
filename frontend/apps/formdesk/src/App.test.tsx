@@ -1778,6 +1778,79 @@ describe('App', () => {
     expect(secondOpener).toHaveFocus()
   })
 
+  it('opens shared-field editors on the selected delivery preview from the second through fifth sheet', async () => {
+    const user = userEvent.setup()
+    const resolved = createPreviewFixture().resolved
+    const deliveryDocuments = Array.from({ length: 5 }, (_, index) => ({
+      ...resolved.deliveryDocument,
+      destinationName: `目的地${index + 1}`,
+      receiverWarehouseName: `送达仓${index + 1}`,
+      lineItems: resolved.deliveryDocument.lineItems.map((lineItem, lineIndex) => (
+        lineIndex === 0 ? { ...lineItem, sourceLineIndex: index } : lineItem
+      )),
+    }))
+
+    function MultiDeliveryPreviewHarness() {
+      const [editableField, setEditableField] = useState<string | null>(null)
+
+      return (
+        <DocumentPreview
+          draft={{
+            ...resolved,
+            deliveryDocument: deliveryDocuments[0],
+            deliveryDocuments,
+          }}
+          editableField={editableField}
+          fieldOptions={{
+            customerId: [{ value: 'customer-tastient', label: '塔斯汀餐饮管理有限公司' }],
+          }}
+          fieldValues={{
+            customerId: 'customer-tastient',
+            downstreamContractNumber: '',
+            shippingDate: resolved.deliveryDocument.shippingDate,
+            arrivalDate: resolved.deliveryDocument.arrivalDate,
+            originName: resolved.deliveryDocument.originName,
+          } as PreviewFieldValues}
+          zoom="fit"
+          onActivateField={setEditableField}
+          onChangeField={() => undefined}
+        />
+      )
+    }
+
+    const { container } = render(<MultiDeliveryPreviewHarness />)
+    const deliverySheets = Array.from(container.querySelectorAll('.paper-sheet.delivery-sheet'))
+    const cases = [
+      { sheetIndex: 1, button: /客户：/, editor: '快速选择-客户' },
+      { sheetIndex: 1, button: /下游销售合同编号：/, editor: '快速填写-下游销售合同编号' },
+      { sheetIndex: 1, button: /发货日期：/, editor: '快速填写-发货日期' },
+      { sheetIndex: 1, button: /到货日期：/, editor: '快速填写-到货日期' },
+      { sheetIndex: 1, button: /发货仓：/, editor: '快速填写-发货仓' },
+      { sheetIndex: 2, button: /发货日期：/, editor: '快速填写-发货日期' },
+      { sheetIndex: 3, button: /到货日期：/, editor: '快速填写-到货日期' },
+      { sheetIndex: 4, button: /发货仓：/, editor: '快速填写-发货仓' },
+    ]
+
+    for (const current of cases) {
+      await user.click(within(deliverySheets[current.sheetIndex] as HTMLElement).getByRole('button', {
+        name: current.button,
+      }))
+
+      const selectedEditor = within(deliverySheets[current.sheetIndex] as HTMLElement).getByLabelText(current.editor)
+      expect(selectedEditor).toBeInTheDocument()
+      for (const [sheetIndex, sheet] of deliverySheets.entries()) {
+        if (sheetIndex !== current.sheetIndex) {
+          expect(within(sheet as HTMLElement).queryByLabelText(current.editor)).not.toBeInTheDocument()
+        }
+      }
+
+      fireEvent.blur(selectedEditor)
+      await waitFor(() => {
+        expect(within(deliverySheets[current.sheetIndex] as HTMLElement).queryByLabelText(current.editor)).not.toBeInTheDocument()
+      })
+    }
+  })
+
   it('layers enlarged previews on the shared modal tier above the mobile header', () => {
     expect(appStyles).toMatch(/\.document-preview-modal\s*\{[^}]*z-index:\s*var\(--trada-z-modal\)/s)
     expect(appStyles).not.toMatch(/\.document-preview-modal\s*\{[^}]*z-index:\s*\d+/s)
