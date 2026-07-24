@@ -435,7 +435,7 @@ describe('Expenses API', () => {
     })
   })
 
-  it('serves a server-rendered readable preview for an explicit railway invoice PDF', async () => {
+  it('serves a server-rendered readable preview for any PDF invoice', async () => {
     const renderPdfPreview = vi.fn(async () => Buffer.from([0x89, 0x50, 0x4e, 0x47]))
     const railwayApp = createApp(repository, {
       storageDir: join(directory, 'uploads'),
@@ -446,7 +446,7 @@ describe('Expenses API', () => {
     const api = request(railwayApp)
     const batchId = (await api.post('/api/batches').send({ title: '铁路票据预览' }).expect(201)).body.batch.id as string
     const uploaded = await api.post(`/api/batches/${batchId}/items`)
-      .attach('files', await chinesePdf('12306 G6102 票价 261.00'), '26449123471000331072-电子发票.pdf')
+      .attach('files', await chinesePdf('办公用品 价税合计 261.00'), '普通电子发票.pdf')
       .expect(201)
     const itemId = uploaded.body.items[0].id as string
 

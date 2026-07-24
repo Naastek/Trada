@@ -11,7 +11,7 @@ let renderQueue: Promise<void> = Promise.resolve()
 let pendingRenderJobs = 0
 
 export class PdfPreviewError extends Error {
-  constructor(message = '铁路电子客票预览生成失败，请稍后重试。') {
+  constructor(message = 'PDF 高清预览生成失败，请稍后重试。') {
     super(message)
     this.name = 'PdfPreviewError'
   }
@@ -45,7 +45,7 @@ async function renderPdfPage(source: Buffer | string, pageNumber: number) {
 }
 
 export async function renderPdfPageWithPoppler(source: Buffer | string, pageNumber = 1) {
-  if (pendingRenderJobs >= MAX_PENDING_RENDER_JOBS) throw new PdfPreviewError('铁路电子客票预览正在处理其他文件，请稍后重试。')
+  if (pendingRenderJobs >= MAX_PENDING_RENDER_JOBS) throw new PdfPreviewError('PDF 高清预览正在处理其他文件，请稍后重试。')
   pendingRenderJobs += 1
   const queued = renderQueue.then(() => renderPdfPage(source, pageNumber))
   renderQueue = queued.then(() => undefined, () => undefined)

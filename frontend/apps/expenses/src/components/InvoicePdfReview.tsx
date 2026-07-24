@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { PDFPageProxy } from 'pdfjs-dist'
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import { highlightedIndexes } from './invoicePdfHighlight'
+import { nextPdfReviewPageNumber, pdfReviewCanvasMetrics, pdfReviewDisplayScale, pdfReviewPixelRatio } from './invoicePdfRender'
 
 type PositionedText = {
   height: number
@@ -15,13 +16,14 @@ type PositionedText = {
 type RenderPage = {
   height: number
   page: PDFPageProxy
+  pixelRatio: number
   positionedText: PositionedText[]
   width: number
 }
 const MAX_VISUAL_REVIEW_PAGES = 20
 
 async function preparePage(page: PDFPageProxy, terms: string[], amountTerms: string[], util: typeof import('pdfjs-dist').Util): Promise<RenderPage> {
-  const viewport = page.getViewport({ scale: 1.35 })
+  const viewport = page.getViewport({ scale: pdfReviewDisplayScale() })
   const content = await page.getTextContent()
   const textItems = content.items.filter((item): item is typeof item & { str: string; transform: number[]; width: number; height: number } => 'str' in item)
   const highlighted = highlightedIndexes(textItems.map((item) => item.str), terms, amountTerms)
@@ -37,24 +39,26 @@ async function preparePage(page: PDFPageProxy, terms: string[], amountTerms: str
       width: Math.max(2, item.width * viewport.scale),
     }
   })
-  return { height: viewport.height, page, positionedText, width: viewport.width }
+  return { height: viewport.height, page, pixelRatio: 1, positionedText, width: viewport.width }
 }
 
-function PdfReviewPage({ data, onError, onRendered }: { data: RenderPage; onError: () => void; onRendered: (pageNumber: number) => void }) {
+function PdfReviewPage({ active, data, onError, onRendered }: { active: boolean; data: RenderPage; onError: () => void; onRendered: (pageNumber: number) => void }) {
   useEffect(() => {
+    if (!active) return
     const canvas = document.querySelector<HTMLCanvasElement>(`canvas[data-pdf-page="${data.page.pageNumber}"]`)
     const context = canvas?.getContext('2d')
     if (!canvas || !context) return
-    canvas.width = Math.ceil(data.width)
-    canvas.height = Math.ceil(data.height)
-    const renderTask = data.page.render({ canvas, canvasContext: context, viewport: data.page.getViewport({ scale: 1.35 }) })
+    const metrics = pdfReviewCanvasMetrics(data.width, data.height, data.pixelRatio)
+    canvas.width = metrics.pixelWidth
+    canvas.height = metrics.pixelHeight
+    const renderTask = data.page.render({ canvas, canvasContext: context, viewport: data.page.getViewport({ scale: metrics.renderScale }) })
     void renderTask.promise
       .then(() => onRendered(data.page.pageNumber))
       .catch((error: unknown) => {
         if (!(error instanceof Error) || error.name !== 'RenderingCancelledException') onError()
       })
     return () => { void renderTask.cancel() }
-  }, [data, onError, onRendered])
+  }, [active, data, onError, onRendered])
 
   return <div className="invoice-pdf-review__page" style={{ height: data.height, width: data.width }}>
     <canvas aria-hidden="true" data-pdf-page={data.page.pageNumber} />
@@ -85,6 +89,7 @@ export function InvoicePdfReview({ amountCents, category, itemTypeKeys, onStatus
     ...itemTypeKeys,
   ], [category, itemTypeKeys])
   const amountTerms = useMemo(() => amountCents == null ? [] : [(amountCents / 100).toFixed(2), String(amountCents / 100)], [amountCents])
+  const activePageNumber = nextPdfReviewPageNumber(pages, renderedPages)
 
   useEffect(() => {
     let cancelled = false
@@ -104,7 +109,8 @@ export function InvoicePdfReview({ amountCents, category, itemTypeKeys, onStatus
       const prepared: RenderPage[] = []
       for (let pageNumber = 1; pageNumber <= nextDocument.numPages; pageNumber += 1) prepared.push(await preparePage(await nextDocument.getPage(pageNumber), terms, amountTerms, Util))
       if (!cancelled) {
-        setPages(prepared)
+        const pixelRatio = pdfReviewPixelRatio(prepared, window.devicePixelRatio || 1)
+        setPages(prepared.map((page) => ({ ...page, pixelRatio })))
       }
     }).catch((cause: unknown) => {
       if (!cancelled) {
@@ -123,6 +129,6 @@ export function InvoicePdfReview({ amountCents, category, itemTypeKeys, onStatus
   }, [onStatusChange, pages.length, renderedPages])
 
   return <div aria-label={title} className="invoice-pdf-review" tabIndex={0}>
-    {error ? <p role="alert">{error}</p> : pages.length ? pages.map((page) => <PdfReviewPage data={page} key={page.page.pageNumber} onError={handleRenderError} onRendered={handlePageRendered} />) : <p role="status">正在渲染 PDF 票面与识别位置…</p>}
+    {error ? <p role="alert">{error}</p> : pages.length ? pages.map((page) => <PdfReviewPage active={page.page.pageNumber === activePageNumber} data={page} key={page.page.pageNumber} onError={handleRenderError} onRendered={handlePageRendered} />) : <p role="status">正在渲染 PDF 票面与识别位置…</p>}
   </div>
 }

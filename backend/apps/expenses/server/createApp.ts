@@ -18,7 +18,7 @@ import { HttpError } from './httpError.js'
 import type { ExpensesFeishuIntegration } from './feishuIntegration.js'
 import { extractImageText, extractPdfText, InvalidPdfError, PdfOcrError, type OcrPage } from './pdfTextExtractor.js'
 import { PdfPreviewError, renderPdfFirstPage } from './pdfPreviewRenderer.js'
-import { extractRailwayTicketFareCents, isExplicitRailwayInvoiceFilename, isRailwayElectronicTicketText } from './railwayTicket.js'
+import { extractRailwayTicketFareCents, isRailwayElectronicTicketText } from './railwayTicket.js'
 import { builtInItemTypeSet, builtInRuleSet, classify, LEGACY_CATEGORY_MAP, MAX_CLASSIFICATION_TEXT_CHARS, REVIEW_DIR, UNREADABLE_DIR, type ClassificationResult } from './ruleEngine.js'
 import { DELETED_ITEM_TYPE_NOTE, type AmountVerificationStatus, type AuditActor, type BatchException, type BatchItem, type BatchItemForExport, type PdfExportField, type PdfExportSettings, type Repository, type UploadBatchItem } from './repository.js'
 
@@ -860,9 +860,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       const detail = repository.getBatchExportDetail(stringParam(request, 'id'), actor.authUserId)
       const item = detail?.items.find((entry) => entry.id === stringParam(request, 'itemId'))
       if (!item) throw new HttpError(404, '未找到该发票文件')
-      if (item.media_type !== 'application/pdf' || !isExplicitRailwayInvoiceFilename(item.original_filename)) {
-        throw new HttpError(400, '该文件不需要铁路电子客票可读预览')
-      }
+      if (item.media_type !== 'application/pdf') throw new HttpError(400, '该文件不是 PDF，无法生成高清预览')
       let previewPromise = readablePreviewCache.get(item.id)
       if (!previewPromise) {
         previewPromise = renderPdfPreview(resolve(item.stored_path))

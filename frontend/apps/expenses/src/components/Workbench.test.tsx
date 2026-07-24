@@ -350,7 +350,9 @@ describe('Workbench', () => {
     openDetail(pdfItem.original_filename)
 
     const saveButton = screen.getByRole('button', { name: '保存发票信息' })
-    const preview = screen.getByTitle(`发票预览：${pdfItem.original_filename}`)
+    const preview = screen.getByRole('img', { name: `发票预览：${pdfItem.original_filename}` })
+    expect(preview).toHaveAttribute('src', '/readable-preview.png')
+    expect(screen.getByRole('link', { name: '查看原 PDF（全部页）' })).toHaveAttribute('href', '/preview.pdf')
     expect(saveButton.compareDocumentPosition(preview) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
@@ -758,16 +760,32 @@ describe('Workbench', () => {
   })
 
   it('opens the selected invoice preview in a large modal', async () => {
-    renderLoaded({ batch, items: [autoItem], exceptions: [] })
+    const pdfItem: BatchItem = { ...autoItem, media_type: 'application/pdf', recognition_method: 'pdf_text', requires_manual_review: false }
+    renderLoaded({ batch, items: [pdfItem], exceptions: [] })
     await uploadFile()
 
-    openDetail(autoItem.original_filename)
-    fireEvent.click(screen.getByRole('button', { name: `放大查看：${autoItem.original_filename}` }))
+    openDetail(pdfItem.original_filename)
+    fireEvent.click(screen.getByRole('button', { name: `放大查看：${pdfItem.original_filename}` }))
 
-    expect(screen.getByRole('dialog', { name: `查看发票：${autoItem.original_filename}` })).toBeInTheDocument()
-    expect(screen.getByTitle(`放大发票预览：${autoItem.original_filename}`)).toHaveAttribute('src', '/preview.pdf')
+    expect(screen.getByRole('dialog', { name: `查看发票：${pdfItem.original_filename}` })).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: `放大发票预览：${pdfItem.original_filename}` })).toHaveAttribute('src', '/readable-preview.png')
+    expect(within(screen.getByRole('dialog')).getByRole('link', { name: '查看原 PDF（全部页）' })).toHaveAttribute('href', '/preview.pdf')
     fireEvent.click(screen.getByRole('button', { name: '关闭弹窗' }))
-    expect(screen.queryByRole('dialog', { name: `查看发票：${autoItem.original_filename}` })).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: `查看发票：${pdfItem.original_filename}` })).not.toBeInTheDocument()
+  })
+
+  it('shows a retry and original-PDF fallback when the high-resolution preview fails', async () => {
+    const pdfItem: BatchItem = { ...autoItem, media_type: 'application/pdf', recognition_method: 'pdf_text', requires_manual_review: false }
+    renderLoaded({ batch, items: [pdfItem], exceptions: [] })
+    await uploadFile()
+    openDetail(pdfItem.original_filename)
+
+    fireEvent.error(screen.getByRole('img', { name: `发票预览：${pdfItem.original_filename}` }))
+
+    expect(screen.getByRole('alert')).toHaveTextContent('PDF 高清预览暂时失败')
+    expect(screen.getByRole('link', { name: '查看原 PDF（全部页）' })).toHaveAttribute('href', '/preview.pdf')
+    fireEvent.click(screen.getByRole('button', { name: '重试高清预览' }))
+    expect(screen.getByRole('img', { name: `发票预览：${pdfItem.original_filename}` })).toHaveAttribute('src', '/readable-preview.png?retry=1')
   })
 
   it('fits image invoices inside the centered detail preview before opening the large view', async () => {
