@@ -127,6 +127,37 @@ function travelInstance(reason: string) {
   }
 }
 
+function tripGroupTravelInstance(reason: string) {
+  return {
+    approval_code: 'travel-approval',
+    user_id: 'feishu-user-1',
+    status: 'APPROVED',
+    form: JSON.stringify([
+      {
+        id: 'widgetTripGroup',
+        name: '出差控件组',
+        type: 'tripGroup',
+        value: {
+          interval: 2,
+          reason,
+          schedule: [
+            {
+              departure: '上海',
+              destination: '深圳',
+              start: '2026-07-25T00:00:00+08:00',
+              end: '2026-07-27T00:00:00+08:00',
+              transport: '飞机',
+              remark: '拜访客户',
+              oneRound: '单程',
+              timezoneOffset: 480,
+            },
+          ],
+        },
+      },
+    ]),
+  }
+}
+
 function approvalEvent(instanceCode: string, approvalCode = 'approval-1') {
   return {
     header: { token: 'verification-token', app_id: 'cli_test', tenant_key: 'tenant-1', event_type: 'approval_instance' },
@@ -507,6 +538,33 @@ describe('Expenses Feishu integration', () => {
       selectionKey: 'travel-connect:travel-option',
       options: [expect.objectContaining({ instanceCode: 'slow-travel-instance', travelReason: '', travelItinerary: '' })],
       loadWarning: '有 1 条出差申请详情暂时无法读取，已保留审批编号；请稍后重新打开本窗口。',
+    }))
+    integration.close()
+  })
+
+  it('reads the reason and itinerary from Feishu native tripGroup approvals', async () => {
+    const { api, integration } = await fixture()
+    integration.saveConnection(config(), admin)
+    const definition = connectDefinition()
+    const account = definition.form.find((widget) => widget.id === config().fields.account)!
+    account.type = 'radioV2'
+    account.option = [{ value: 'bank-option-1', text: '工资卡' }]
+    api.getApprovalDefinition.mockResolvedValue(definition)
+    api.queryApprovalInstances.mockResolvedValue([
+      { approval: { approval_id: 'travel-definition', code: 'travel-approval', name: '出差申请' }, instance: { code: 'trip-group-instance', user_id: 'feishu-user-1', status: 'approved', serial_id: '202607240004', start_time: '1784937600000' } },
+    ])
+    api.getApprovalInstance.mockResolvedValue(tripGroupTravelInstance('客户项目现场沟通'))
+    await integration.upsertIdentityLink({ authUserId: actor.authUserId, feishuUserId: 'feishu-user-1', feishuUserName: '张三', accountOptionId: 'bank-option-1' }, admin)
+
+    const preview = await integration.preview('batch-1', actor)
+
+    expect(preview.connectFields).toContainEqual(expect.objectContaining({
+      selectionKey: 'travel-connect:travel-option',
+      options: [expect.objectContaining({
+        instanceCode: 'trip-group-instance',
+        travelReason: '客户项目现场沟通',
+        travelItinerary: '上海 → 深圳（2026-07-25 至 2026-07-27，飞机，拜访客户）',
+      })],
     }))
     integration.close()
   })

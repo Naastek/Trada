@@ -296,12 +296,46 @@ function instanceNamedFieldValue(instance: Record<string, unknown>, name: string
   return widget ? displayWidgetValue(widget) : ''
 }
 
+function parsedStructuredValue(value: unknown): unknown {
+  if (typeof value !== 'string') return value
+  try { return JSON.parse(value) as unknown } catch { return value }
+}
+
+function boundedTripText(value: unknown, maximum = 200) {
+  return text(value).slice(0, maximum)
+}
+
+function tripDate(value: unknown) {
+  return boundedTripText(value, 50).match(/^\d{4}-\d{2}-\d{2}/u)?.[0] ?? ''
+}
+
+function tripGroupMetadata(instance: Record<string, unknown>) {
+  const widget = definitionObjects(instance).find((entry) => text(entry.type) === 'tripGroup')
+  const value = parsedStructuredValue(widget?.value)
+  if (!object(value)) return { travelReason: '', travelItinerary: '' }
+  const scheduleValue = parsedStructuredValue(value.schedule)
+  const schedules = Array.isArray(scheduleValue) ? scheduleValue.slice(0, 50).map(parsedStructuredValue).filter(object) : []
+  const travelItinerary = schedules.map((schedule) => {
+    const departure = boundedTripText(schedule.departure)
+    const destination = boundedTripText(schedule.destination)
+    const route = departure && destination ? `${departure} → ${destination}` : departure || destination
+    const start = tripDate(schedule.start)
+    const end = tripDate(schedule.end)
+    const dateRange = start && end && start !== end ? `${start} 至 ${end}` : start || end
+    const details = [dateRange, boundedTripText(schedule.transport, 100), boundedTripText(schedule.remark)].filter(Boolean)
+    if (!details.length) return route
+    return route ? `${route}（${details.join('，')}）` : details.join('，')
+  }).filter(Boolean).join('；')
+  return { travelReason: boundedTripText(value.reason, 500), travelItinerary: travelItinerary.slice(0, 500) }
+}
+
 function activityMetadata(instance: Record<string, unknown>) {
+  const tripGroup = tripGroupMetadata(instance)
   return {
     activityType: instanceNamedFieldValue(instance, '活动经费类型'),
     activityDescription: instanceNamedFieldValue(instance, '活动说明'),
-    travelReason: instanceNamedFieldValue(instance, '出差事由'),
-    travelItinerary: instanceNamedFieldValue(instance, '出差行程'),
+    travelReason: instanceNamedFieldValue(instance, '出差事由') || tripGroup.travelReason,
+    travelItinerary: instanceNamedFieldValue(instance, '出差行程') || tripGroup.travelItinerary,
   }
 }
 
