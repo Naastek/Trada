@@ -41,6 +41,40 @@ function shipmentRow(overrides: Record<string, unknown> = {}) {
 }
 
 describe('updateShipment', () => {
+  it('preserves imported ETD, booking number, and vessel when a later manual edit omits them', async () => {
+    const existing = shipmentRow({
+      etd: '2026-05-01',
+      booking_no: 'BC-9',
+      vessel_name: 'VESSEL 9',
+      import_source_key: 'xsy',
+    })
+    let persistedValues: unknown[] | undefined
+    const client = {
+      query: vi.fn(async (sql: string, values?: unknown[]) => {
+        if (sql === 'begin' || sql === 'commit' || sql === 'rollback') return result()
+        if (sql.includes('for update')) return result([existing])
+        if (sql === 'select value_json from parameters where key = $1') return result()
+        if (sql === 'select kind from business_calendar_days where date = $1') return result()
+        if (sql === "select 1 from products where id = $1 and status = 'active'") return result([{ '?column?': 1 }])
+        if (sql === "select port_name from warehouses where id = $1 and status = 'active'") return result([{ port_name: '上海' }])
+        if (sql.includes('update shipments')) {
+          persistedValues = values
+          return result()
+        }
+        if (sql.includes('insert into operation_logs')) return result()
+        throw new Error(`Unexpected query: ${sql}`)
+      }),
+      release: vi.fn(),
+    }
+    const pool = { connect: vi.fn(async () => client), query: client.query } as unknown as Queryable & TransactionCapable
+
+    await updateShipment(pool, 'USER-ADMIN', 'SHIP-RACE', { eta: '2026-06-02' })
+
+    expect(persistedValues?.slice(0, 11)).toEqual([
+      'SHIP-RACE', 'SHIP-RACE', 'SKU-001', '16.000', '印尼', '上海', 'WH-001', '2026-05-01', '2026-06-02', 'BC-9', 'VESSEL 9',
+    ])
+  })
+
   it('rejects inventory-field edits when a concurrent inventory entry is visible under the row lock', async () => {
     const unlockedRead = shipmentRow()
     const lockedRead = shipmentRow({ inventory_entered_at: '2026-06-02T08:00:00Z' })

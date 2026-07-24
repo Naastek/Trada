@@ -12,7 +12,6 @@ import {
   Field,
   FormActions,
   FormGrid,
-  ImportForm,
   Message,
   Modal,
   Page,
@@ -25,10 +24,10 @@ import {
   TableFilterChip,
   TableFilterSelect,
   TextAction,
-  useXlsxImport,
   type DataTableColumn,
   type DataTableRowClickMeta,
 } from '../../components/Primitives'
+import { ShipmentImportWorkspace, type ShipmentImportPreview } from './ShipmentImportWorkspace'
 import { filterAndSortShipmentRows, ShipmentSortField, ShipmentTableFilters, ShipmentTableSort } from '../../shipmentTable'
 import { createTableSortChips, moveTableSort, nextTableSort, removeTableSort, sameTableSortStack, tableSortLabelFromColumns } from '../../tableControls'
 import { pruneSelection, toggleAllSelection, toggleSelection } from '../../demandBulkSelection'
@@ -220,14 +219,6 @@ export function ShipmentPage({
     productId: string
     quantityTon: string
   }
-  type ShipmentImportSummary = {
-    totalRows: number
-    importRows: number
-    createRows: number
-    updateRows: number
-    skippedRows: number
-    errorRows: number
-  }
   const warehouseOptions = useMemo(() => activeWarehouses(data), [data])
   const productOptions = activeProducts(data)
   const defaultWarehouse = warehouseOptions[0]
@@ -248,15 +239,7 @@ export function ShipmentPage({
   const [editingId, setEditingId] = useState<string | null>(null)
   const [showModal, setShowModal] = useState(false)
   const [showImportModal, setShowImportModal] = useState(false)
-  const [importMessage, setImportMessage] = useState('')
   const [message, setMessage] = useState('')
-  const importFlow = useXlsxImport<ShipmentImportSummary>({
-    previewEndpoint: () => '/api/shipments/import/preview',
-    confirmEndpoint: () => '/api/shipments/import/confirm',
-    previewErrorFallback: '船期安排数据预检失败',
-    confirmErrorFallback: '船期安排数据同步失败',
-    onMessage: setImportMessage,
-  })
   const [dismissedReminderIds, setDismissedReminderIds] = useState<Set<string>>(() => new Set())
   const { confirm, confirmDialog } = useConfirmDialog()
   const [filters, setFilters] = useState<ShipmentTableFilters>({
@@ -329,6 +312,8 @@ export function ShipmentPage({
     const searchedRows = normalizedSearch
       ? sortedShipmentRows.filter((row) => [
           row.shipment_code,
+          row.booking_no,
+          row.vessel_name,
           row.product_name,
           row.destination_port,
           row.warehouse_name,
@@ -965,23 +950,39 @@ export function ShipmentPage({
     }
   }
 
-  async function confirmImport() {
-    if (!importFlow.preview || importFlow.preview.summary.errorRows > 0) return
+  async function confirmImport({
+    file,
+    preview,
+    scope,
+    mappingRevision,
+  }: {
+    file: File
+    preview: ShipmentImportPreview
+    scope: 'today_and_future' | 'all'
+    mappingRevision?: string | number
+  }): Promise<{ ok: boolean; message?: string }> {
+    if (preview.summary.errorRows > 0 || preview.summary.importRows === 0) return { ok: false, message: '预检仍有阻断问题，请处理后再同步。' }
     const confirmed = await confirm({
       title: '确认同步船期安排',
-      message: `确认同步 ${importFlow.preview.summary.importRows} 条船期安排记录？`,
+      message: `确认同步 ${preview.summary.importRows} 条船期安排记录？`,
       impact: ['确认后会写入船期安排，并立即刷新库存覆盖和补货计算。'],
       confirmLabel: '确认同步',
     })
-    if (!confirmed) return
+    if (!confirmed) return { ok: false }
     setMessage('')
-    const result = await importFlow.runConfirm<{ summary: ShipmentImportSummary }>()
-    if (!result) return
-    await reload()
-    setShowImportModal(false)
-    importFlow.reset()
-    setImportMessage('')
-    setMessage(`船期安排数据已同步：新增 ${result.summary.createRows} 条，更新 ${result.summary.updateRows} 条`)
+    try {
+      const body = new FormData()
+      body.append('file', file)
+      body.append('scope', scope)
+      if (mappingRevision !== undefined) body.append('mappingRevision', String(mappingRevision))
+      const result = await requestJson<{ summary: { createRows: number; updateRows: number } }>('/api/shipments/import/confirm', { method: 'POST', body })
+      await reload()
+      setShowImportModal(false)
+      setMessage(`船期安排数据已同步：新增 ${result.summary.createRows} 条，更新 ${result.summary.updateRows} 条`)
+      return { ok: true }
+    } catch (error) {
+      return { ok: false, message: error instanceof Error ? error.message : '船期安排数据同步失败' }
+    }
   }
 
   const shipmentTableColumns = [
@@ -1027,6 +1028,7 @@ export function ShipmentPage({
         return (
           <span className="shipment-code-cell">
             <span>{String(row.shipment_code || '-')}</span>
+            {shipment.booking_no ? <small className="shipment-booking-number">订舱 {shipment.booking_no}</small> : null}
             <small>{n(row.arrival_delay_days) > 0 ? `延误 +${n(row.arrival_delay_days)} 天` : '按计划推进'}</small>
             {showArrivalPrompt ? <small className="shipment-arrival-prompt">已到仓 · 是否手动入库?</small> : null}
             {inventoryEntered ? <small className="shipment-inventory-entered">已录入</small> : null}
@@ -1050,6 +1052,20 @@ export function ShipmentPage({
         />
       ),
       render: (row) => String(row.product_name),
+    },
+    {
+      key: 'voyage',
+      title: '船名 / ETD',
+      width: 'wide-content' as const,
+      render: (row) => {
+        const shipment = row as unknown as ShipmentRow
+        return (
+          <span className="shipment-voyage-cell">
+            <span>{shipment.vessel_name || '-'}</span>
+            {shipment.etd ? <small>ETD {displayDate(shipment.etd)}</small> : null}
+          </span>
+        )
+      },
     },
     {
       key: 'quantity',
@@ -1125,8 +1141,6 @@ export function ShipmentPage({
           <Button
             icon={<Upload size={15} />}
             onClick={() => {
-              importFlow.reset()
-              setImportMessage('')
               setShowImportModal(true)
             }}
           >
@@ -1227,33 +1241,12 @@ export function ShipmentPage({
           </FormGrid>
         </Modal>
         <Modal title="上传船期安排数据" open={showImportModal} onClose={() => setShowImportModal(false)}>
-          <Message value={importMessage} />
-          <div className="shipment-import-toolbar">
-            <Button icon={<Download size={15} />} onClick={() => void downloadTemplate()}>下载模板</Button>
-          </div>
-          <ImportForm
-            busy={importFlow.busy}
-            confirmDisabled={!importFlow.preview || importFlow.preview.summary.errorRows > 0 || importFlow.preview.summary.importRows === 0}
-            errors={importFlow.preview?.errors}
-            file={importFlow.file}
-            fileLabel="已填写船期安排数据文件"
-            filePlaceholder="请选择按船期安排模板填写后的 XLSX 文件"
-            previewLabel="预检船期安排数据"
-            summary={importFlow.preview ? [
-              { label: '总行数', value: importFlow.preview.summary.totalRows },
-              { label: '导入', value: importFlow.preview.summary.importRows },
-              { label: '新增', value: importFlow.preview.summary.createRows },
-              { label: '更新', value: importFlow.preview.summary.updateRows },
-              { label: '跳过', value: importFlow.preview.summary.skippedRows },
-              { label: '错误', value: importFlow.preview.summary.errorRows },
-            ] : null}
-            onCancel={() => setShowImportModal(false)}
-            onConfirm={() => void confirmImport()}
-            onFileSelect={(file) => {
-              importFlow.selectFile(file)
-              setImportMessage('')
-            }}
-            onPreview={(event) => void importFlow.runPreview(event)}
+          <ShipmentImportWorkspace
+            products={productOptions}
+            warehouses={warehouseOptions}
+            onClose={() => setShowImportModal(false)}
+            onConfirm={confirmImport}
+            onDownloadTemplate={() => void downloadTemplate()}
           />
         </Modal>
         {confirmDialog}
@@ -1264,9 +1257,9 @@ export function ShipmentPage({
           actions={(
             <PageActions>
               <SearchField
-                ariaLabel="搜索船期编号或产品"
+                ariaLabel="搜索船期编号、订舱号、船名或产品"
                 className="shipment-search"
-                placeholder="搜索船期编号 / 产品"
+                placeholder="搜索船期编号 / 订舱号 / 船名 / 产品"
                 size="compact"
                 value={searchQuery}
                 onValueChange={setSearchQuery}

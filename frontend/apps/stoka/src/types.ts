@@ -202,6 +202,9 @@ export type InventoryRow = {
 export type ShipmentRow = {
   id: string
   shipment_code: string
+  booking_no?: string | null
+  vessel_name?: string | null
+  etd?: string | null
   product_id: string
   quantity_ton: string
   origin: string | null

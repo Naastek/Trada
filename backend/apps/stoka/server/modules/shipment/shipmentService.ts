@@ -21,8 +21,19 @@ import {
   listShipmentCodesByPrefix,
   markShipmentInventoryEntered,
   markShipmentInventoryReminderNotified,
+  type ShipmentPersistenceInput,
   updateShipmentById,
 } from './shipmentRepository.js'
+
+type ShipmentSourceFields = {
+  etd?: unknown
+  bookingNo?: unknown
+  vesselName?: unknown
+}
+
+type ShipmentWriteOptions = {
+  sourceFields?: ShipmentSourceFields
+}
 
 export async function listShipments(pool: Queryable) {
   return listActiveShipments(pool)
@@ -53,6 +64,8 @@ async function getActiveWarehousePortName(pool: Queryable, warehouseId: string):
 }
 
 function optionalDateText(value: unknown, label: string): string | null {
+  // PostgreSQL returns absent optional dates as null.
+  if (value === null) return null
   return optionalCalendarDate(value, label)
 }
 
@@ -90,6 +103,18 @@ function dayCount(input: Record<string, unknown>, key: string, fallback: number)
 
 function ownValueOrFallback(input: Record<string, unknown>, key: string, fallback: unknown): unknown {
   return hasOwn(input, key) ? input[key] : fallback
+}
+
+function sourceValueOrFallback(input: ShipmentSourceFields, key: keyof ShipmentSourceFields, fallback: unknown) {
+  return hasOwn(input, key) ? input[key] : fallback
+}
+
+function publicShipmentWriteResult(payload: ShipmentPersistenceInput) {
+  const result: Partial<ShipmentPersistenceInput> = { ...payload }
+  delete result.etd
+  delete result.bookingNo
+  delete result.vesselName
+  return result as Omit<ShipmentPersistenceInput, 'etd' | 'bookingNo' | 'vesselName'>
 }
 
 function positiveQuantityTon(value: unknown): string {
@@ -258,7 +283,12 @@ export async function calculateExpectedAvailableDate(pool: Queryable, input: Rec
   return (await calculateShipmentDates(pool, input)).expectedAvailableDate
 }
 
-export async function createShipment(pool: Queryable, userId: string | undefined, input: Record<string, unknown>) {
+export async function createShipment(
+  pool: Queryable,
+  userId: string | undefined,
+  input: Record<string, unknown>,
+  options: ShipmentWriteOptions = {},
+) {
   const id = String(input.id || createId('SHIP'))
   const shipmentCode = optionalText(input.shipmentCode) ?? (await generateShipmentCode(pool))
   const productId = String(input.productId)
@@ -275,7 +305,10 @@ export async function createShipment(pool: Queryable, userId: string | undefined
     origin,
     destinationPort,
     targetWarehouseId,
+    etd: optionalDateText(options.sourceFields?.etd, 'ETD'),
     eta: optionalDateText(input.eta, 'ETA'),
+    bookingNo: optionalText(options.sourceFields?.bookingNo),
+    vesselName: optionalText(options.sourceFields?.vesselName),
     arrivalDelayDays: dates.arrivalDelayDays,
     customsInspectionDays: dates.customsInspectionDays,
     customsDays: dates.customsDays,
@@ -291,7 +324,7 @@ export async function createShipment(pool: Queryable, userId: string | undefined
   }
   await insertShipment(pool, payload)
   await logOperation(pool, { userId, actionType: 'create', objectType: 'shipment', objectId: id, newValue: payload })
-  return payload
+  return publicShipmentWriteResult(payload)
 }
 
 export async function updateShipment(
@@ -299,6 +332,7 @@ export async function updateShipment(
   userId: string | undefined,
   id: string,
   input: Record<string, unknown>,
+  options: ShipmentWriteOptions = {},
 ) {
   return withTransaction(pool, async (client) => {
     const oldValue = await findShipmentForInventoryMutation(client, id)
@@ -307,6 +341,8 @@ export async function updateShipment(
       badRequest('船期已录入库存，请先撤销库存录入后再修改产品、数量或目标仓')
     }
     const nextShipmentCode = optionalText(input.shipmentCode) ?? String(oldValue.shipment_code)
+    const sourceFields = options.sourceFields
+    const preserveImportedSourceFields = Boolean(oldValue.import_source_key)
     const merged = {
       shipmentCode: nextShipmentCode,
       productId: input.productId ?? oldValue.product_id,
@@ -314,7 +350,16 @@ export async function updateShipment(
       origin: oldValue.origin,
       destinationPort: input.destinationPort ?? oldValue.destination_port,
       targetWarehouseId: input.targetWarehouseId ?? oldValue.target_warehouse_id,
+      etd: sourceFields
+        ? sourceValueOrFallback(sourceFields, 'etd', oldValue.etd)
+        : preserveImportedSourceFields ? oldValue.etd : null,
       eta: input.eta === undefined ? oldValue.eta : input.eta,
+      bookingNo: sourceFields
+        ? sourceValueOrFallback(sourceFields, 'bookingNo', oldValue.booking_no)
+        : oldValue.booking_no,
+      vesselName: sourceFields
+        ? sourceValueOrFallback(sourceFields, 'vesselName', oldValue.vessel_name)
+        : oldValue.vessel_name,
       arrivalDelayDays: ownValueOrFallback(input, 'arrivalDelayDays', oldValue.arrival_delay_days),
       customsInspectionDays: ownValueOrFallback(input, 'customsInspectionDays', oldValue.customs_inspection_days),
       customsDays: ownValueOrFallback(input, 'customsDays', oldValue.customs_days),
@@ -333,7 +378,10 @@ export async function updateShipment(
       origin: merged.origin ? String(merged.origin) : null,
       destinationPort,
       targetWarehouseId: String(merged.targetWarehouseId),
+      etd: optionalDateText(merged.etd, 'ETD'),
       eta: optionalDateText(merged.eta, 'ETA'),
+      bookingNo: optionalText(merged.bookingNo),
+      vesselName: optionalText(merged.vesselName),
       arrivalDelayDays: dates.arrivalDelayDays,
       customsInspectionDays: dates.customsInspectionDays,
       customsDays: dates.customsDays,
@@ -356,7 +404,7 @@ export async function updateShipment(
       oldValue,
       newValue: payload,
     })
-    return payload
+    return publicShipmentWriteResult(payload)
   })
 }
 

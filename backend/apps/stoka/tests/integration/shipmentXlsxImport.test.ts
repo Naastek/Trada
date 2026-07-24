@@ -79,6 +79,67 @@ async function shipmentWorkbookWithHeaders(headers: string[], rows: unknown[][])
   return Buffer.from(buffer)
 }
 
+type XsyWorkbookRow = {
+  salesContractNo?: string
+  product?: string
+  product2?: string
+  vesselName?: string
+  etd?: Date
+  port?: string
+  eta?: Date
+  fcls?: number
+  bookingNo?: string
+  blNo?: string
+  invoiceNo?: string
+  shipmentRemarks?: string
+  containerType?: string
+}
+
+async function xsyShipmentWorkbook(rows: XsyWorkbookRow[] = [{}]): Promise<Buffer> {
+  const workbook = new ExcelJS.Workbook()
+  workbook.addWorksheet('计划')
+  const sheet = workbook.addWorksheet('XSY 2026')
+  sheet.addRow([
+    "Buyer's Name", 'Sales Contract No', 'CIF PRICE', 'PRODUCT', 'PRODUCT 2', 'Vessel Name', 'Port of Loading', 'Year',
+    'ETD POL', 'ETD POL (MONTH)', 'Port of Discharge', 'ETA POD', 'ETA POD (MONTH)', 'CARRIER', 'No. of FCLs',
+    'Quantity (MT)', 'BC NO', 'BL NO.', 'AASTAR Invoice No', 'Shipment Remarks', 'Producer', 'Document Remarks',
+    'AWB (INDO)', 'AWB (SIN)', 'CONTAINER TYPE', 'REMARK', 'ARRIVAL (WEEK)', 'PRODUCTION DATE', 'PRODUCTION (WEEK)',
+  ])
+  for (const row of rows) {
+    sheet.addRow([
+      'XSY',
+      row.salesContractNo ?? 'SC-INTEGRATION-1',
+      1000,
+      row.product ?? 'EXTERNAL PRODUCT',
+      row.product2 ?? 'EXTERNAL PRODUCT BASE',
+      row.vesselName ?? 'VESSEL INTEGRATION',
+      'JKT',
+      2099,
+      row.etd ?? new Date('2099-07-01T00:00:00Z'),
+      '',
+      row.port ?? 'SHANGHAI',
+      row.eta ?? new Date('2099-08-01T00:00:00Z'),
+      '',
+      'Carrier',
+      row.fcls ?? 2,
+      { formula: '=broken()', result: '#N/A' },
+      row.bookingNo === undefined ? 'BC-INTEGRATION-1' : row.bookingNo,
+      row.blNo ?? 'BL-INTEGRATION-1',
+      row.invoiceNo ?? 'INV-INTEGRATION-1',
+      row.shipmentRemarks ?? 'XSY 集成导入',
+      '',
+      '',
+      '',
+      '',
+      row.containerType ?? "20'GP",
+    ])
+  }
+  const directory = workbook.addWorksheet('Directory (2)')
+  directory.addRow(['PRODUCT', 'CONTAINER TYPE', 'MT PER CTR'])
+  directory.addRow(['EXTERNAL PRODUCT BASE', "20'GP", 20])
+  return Buffer.from(await workbook.xlsx.writeBuffer())
+}
+
 function shipmentWorkbookHeadersWithWeek() {
   return [
     '船期编号',
@@ -118,6 +179,288 @@ async function productionLikeClient(pool: Queryable) {
 }
 
 describe('shipment xlsx import', () => {
+  it('persists XSY mappings and idempotently confirms the same booking line with a current mapping revision', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+    const workbook = await xsyShipmentWorkbook()
+
+    const savedMappings = await agent
+      .put('/api/shipments/import/mappings')
+      .send({
+        sourceKey: 'xsy',
+        mappings: [
+          { kind: 'product', sourceValue: 'EXTERNAL PRODUCT', resolution: 'mapped', targetId: 'SKU-001' },
+          { kind: 'port', sourceValue: 'SHANGHAI', resolution: 'mapped', targetId: 'WH-001' },
+        ],
+      })
+      .expect(200)
+    expect(savedMappings.body).toMatchObject({ sourceKey: 'xsy', mappingRevision: 1 })
+
+    const preview = await agent
+      .post('/api/shipments/import/preview')
+      .field('scope', 'today_and_future')
+      .attach('file', workbook, 'xsy-shipments.xlsx')
+      .expect(200)
+    expect(preview.body).toMatchObject({
+      blockingRows: 0,
+      summary: { totalRows: 1, importRows: 1, createRows: 1, updateRows: 0, errorRows: 0 },
+      source: {
+        kind: 'xsy',
+        mappingRevision: 1,
+        formula: { recalculatedRows: 1, validRows: 1, missingRows: 0 },
+      },
+    })
+
+    await agent
+      .post('/api/shipments/import/confirm')
+      .field('scope', 'today_and_future')
+      .attach('file', workbook, 'xsy-shipments.xlsx')
+      .expect(400)
+    await agent
+      .post('/api/shipments/import/confirm')
+      .field('scope', 'today_and_future')
+      .field('mappingRevision', '0')
+      .attach('file', workbook, 'xsy-shipments.xlsx')
+      .expect(409)
+
+    await agent
+      .post('/api/shipments/import/confirm')
+      .field('scope', 'today_and_future')
+      .field('mappingRevision', '1')
+      .attach('file', workbook, 'xsy-shipments.xlsx')
+      .expect(200)
+    const repeatPreview = await agent
+      .post('/api/shipments/import/preview')
+      .field('scope', 'today_and_future')
+      .attach('file', workbook, 'xsy-shipments.xlsx')
+      .expect(200)
+    expect(repeatPreview.body.summary).toMatchObject({ importRows: 1, createRows: 0, updateRows: 1, errorRows: 0 })
+    await agent
+      .post('/api/shipments/import/confirm')
+      .field('scope', 'today_and_future')
+      .field('mappingRevision', '1')
+      .attach('file', workbook, 'xsy-shipments.xlsx')
+      .expect(200)
+
+    const imported = await pool.query<{
+      booking_no: string
+      vessel_name: string
+      etd: string | Date
+      eta: string | Date
+      quantity_ton: string
+      import_source_key: string
+      import_source_row_key: string
+    }>(
+      `select booking_no, vessel_name, etd, eta, quantity_ton, import_source_key, import_source_row_key
+         from shipments
+        where booking_no = 'BC-INTEGRATION-1'`,
+    )
+    expect(imported.rows).toHaveLength(1)
+    expect(imported.rows[0]).toMatchObject({
+      booking_no: 'BC-INTEGRATION-1',
+      vessel_name: 'VESSEL INTEGRATION',
+      import_source_key: 'xsy',
+    })
+    expect(dbDate(imported.rows[0].etd)).toBe('2099-07-01')
+    expect(dbDate(imported.rows[0].eta)).toBe('2099-08-01')
+    expect(Number(imported.rows[0].quantity_ton)).toBe(40)
+    expect(imported.rows[0].import_source_row_key).toMatch(/^group:/)
+  })
+
+  it('preserves XSY shipment identities across row reorder, insertion, and ETA changes', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+    await agent
+      .put('/api/shipments/import/mappings')
+      .send({
+        sourceKey: 'xsy',
+        mappings: [
+          { kind: 'product', sourceValue: 'EXTERNAL PRODUCT', resolution: 'mapped', targetId: 'SKU-001' },
+          { kind: 'port', sourceValue: 'SHANGHAI', resolution: 'mapped', targetId: 'WH-001' },
+        ],
+      })
+      .expect(200)
+
+    const rowA: XsyWorkbookRow = {
+      salesContractNo: 'SC-IDENTITY',
+      bookingNo: 'BC-IDENTITY-A',
+      eta: new Date('2099-08-01T00:00:00Z'),
+      vesselName: 'VESSEL A',
+    }
+    const rowB: XsyWorkbookRow = {
+      salesContractNo: 'SC-IDENTITY',
+      bookingNo: 'BC-IDENTITY-B',
+      eta: new Date('2099-08-08T00:00:00Z'),
+      vesselName: 'VESSEL B',
+    }
+    await agent
+      .post('/api/shipments/import/confirm')
+      .field('scope', 'today_and_future')
+      .field('mappingRevision', '1')
+      .attach('file', await xsyShipmentWorkbook([rowA, rowB]), 'xsy-identity.xlsx')
+      .expect(200)
+    const initial = await pool.query<{ id: string; booking_no: string }>(
+      `select id, booking_no from shipments
+        where import_source_key = 'xsy' and booking_no in ('BC-IDENTITY-A', 'BC-IDENTITY-B')`,
+    )
+    const initialIds = new Map(initial.rows.map((row) => [row.booking_no, row.id]))
+    expect(initialIds.size).toBe(2)
+
+    const reorderedPreview = await agent
+      .post('/api/shipments/import/preview')
+      .field('scope', 'today_and_future')
+      .attach('file', await xsyShipmentWorkbook([rowB, rowA]), 'xsy-identity-reordered.xlsx')
+      .expect(200)
+    expect(reorderedPreview.body.summary).toMatchObject({ createRows: 0, updateRows: 2 })
+    await agent
+      .post('/api/shipments/import/confirm')
+      .field('scope', 'today_and_future')
+      .field('mappingRevision', '1')
+      .attach('file', await xsyShipmentWorkbook([rowB, rowA]), 'xsy-identity-reordered.xlsx')
+      .expect(200)
+
+    const rowC: XsyWorkbookRow = {
+      salesContractNo: 'SC-IDENTITY',
+      bookingNo: 'BC-IDENTITY-C',
+      eta: new Date('2099-08-15T00:00:00Z'),
+      vesselName: 'VESSEL C',
+    }
+    const revisedA = { ...rowA, eta: new Date('2099-09-01T00:00:00Z') }
+    const insertionPreview = await agent
+      .post('/api/shipments/import/preview')
+      .field('scope', 'today_and_future')
+      .attach('file', await xsyShipmentWorkbook([rowC, rowB, revisedA]), 'xsy-identity-inserted.xlsx')
+      .expect(200)
+    expect(insertionPreview.body.summary).toMatchObject({ createRows: 1, updateRows: 2 })
+    await agent
+      .post('/api/shipments/import/confirm')
+      .field('scope', 'today_and_future')
+      .field('mappingRevision', '1')
+      .attach('file', await xsyShipmentWorkbook([rowC, rowB, revisedA]), 'xsy-identity-inserted.xlsx')
+      .expect(200)
+
+    const final = await pool.query<{ id: string; booking_no: string; eta: string | Date }>(
+      `select id, booking_no, eta from shipments
+        where import_source_key = 'xsy'
+          and booking_no in ('BC-IDENTITY-A', 'BC-IDENTITY-B', 'BC-IDENTITY-C')`,
+    )
+    expect(final.rows).toHaveLength(3)
+    expect(final.rows.find((row) => row.booking_no === 'BC-IDENTITY-A')).toMatchObject({
+      id: initialIds.get('BC-IDENTITY-A'),
+    })
+    expect(final.rows.find((row) => row.booking_no === 'BC-IDENTITY-B')).toMatchObject({
+      id: initialIds.get('BC-IDENTITY-B'),
+    })
+    expect(dbDate(final.rows.find((row) => row.booking_no === 'BC-IDENTITY-A')?.eta ?? '')).toBe('2099-09-01')
+  })
+
+  it('updates a placeholder XSY booking when it matures alongside a new row in the same group', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+    await agent
+      .put('/api/shipments/import/mappings')
+      .send({
+        sourceKey: 'xsy',
+        mappings: [
+          { kind: 'product', sourceValue: 'EXTERNAL PRODUCT', resolution: 'mapped', targetId: 'SKU-001' },
+          { kind: 'port', sourceValue: 'SHANGHAI', resolution: 'mapped', targetId: 'WH-001' },
+        ],
+      })
+      .expect(200)
+    const placeholder = {
+      salesContractNo: 'SC-BOOKING-MATURATION',
+      bookingNo: 'NEED TO ARRANGE',
+      eta: new Date('2099-10-01T00:00:00Z'),
+    }
+    await agent
+      .post('/api/shipments/import/confirm')
+      .field('scope', 'today_and_future')
+      .field('mappingRevision', '1')
+      .attach('file', await xsyShipmentWorkbook([placeholder]), 'xsy-placeholder.xlsx')
+      .expect(200)
+    const before = await pool.query<{ id: string }>(
+      `select id from shipments
+        where import_source_key = 'xsy'
+          and import_source_metadata ->> 'salesContractNo' = 'SC-BOOKING-MATURATION'`,
+    )
+    expect(before.rows).toHaveLength(1)
+
+    const matured = { ...placeholder, bookingNo: 'BC-BOOKING-REAL' }
+    const inserted = {
+      ...placeholder,
+      bookingNo: 'BC-BOOKING-NEW-LINE',
+      eta: new Date('2099-10-08T00:00:00Z'),
+      vesselName: 'VESSEL NEW LINE',
+    }
+    const updatedWorkbook = await xsyShipmentWorkbook([inserted, matured])
+    const preview = await agent
+      .post('/api/shipments/import/preview')
+      .field('scope', 'today_and_future')
+      .attach('file', updatedWorkbook, 'xsy-booking-real-and-new-row.xlsx')
+      .expect(200)
+    expect(preview.body.summary).toMatchObject({ createRows: 1, updateRows: 1 })
+    await agent
+      .post('/api/shipments/import/confirm')
+      .field('scope', 'today_and_future')
+      .field('mappingRevision', '1')
+      .attach('file', updatedWorkbook, 'xsy-booking-real-and-new-row.xlsx')
+      .expect(200)
+
+    const after = await pool.query<{ id: string; booking_no: string }>(
+      `select id, booking_no from shipments
+        where import_source_key = 'xsy'
+          and import_source_metadata ->> 'salesContractNo' = 'SC-BOOKING-MATURATION'
+        order by booking_no`,
+    )
+    expect(after.rows).toHaveLength(2)
+    expect(after.rows.find((row) => row.booking_no === 'BC-BOOKING-REAL')).toEqual({
+      id: before.rows[0].id,
+      booking_no: 'BC-BOOKING-REAL',
+    })
+  })
+
+  it('persists exact duplicate XSY rows as distinct shipments and updates both on repeat', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+    await agent
+      .put('/api/shipments/import/mappings')
+      .send({
+        sourceKey: 'xsy',
+        mappings: [
+          { kind: 'product', sourceValue: 'EXTERNAL PRODUCT', resolution: 'mapped', targetId: 'SKU-001' },
+          { kind: 'port', sourceValue: 'SHANGHAI', resolution: 'mapped', targetId: 'WH-001' },
+        ],
+      })
+      .expect(200)
+    const duplicate: XsyWorkbookRow = {
+      salesContractNo: 'SC-EXACT-DUPLICATE',
+      bookingNo: 'BC-EXACT-DUPLICATE',
+      eta: new Date('2099-11-01T00:00:00Z'),
+    }
+    const workbook = await xsyShipmentWorkbook([duplicate, duplicate])
+    const first = await agent
+      .post('/api/shipments/import/confirm')
+      .field('scope', 'today_and_future')
+      .field('mappingRevision', '1')
+      .attach('file', workbook, 'xsy-exact-duplicates.xlsx')
+      .expect(200)
+    expect(first.body.summary).toMatchObject({ createRows: 2, updateRows: 0 })
+    const second = await agent
+      .post('/api/shipments/import/confirm')
+      .field('scope', 'today_and_future')
+      .field('mappingRevision', '1')
+      .attach('file', workbook, 'xsy-exact-duplicates.xlsx')
+      .expect(200)
+    expect(second.body.summary).toMatchObject({ createRows: 0, updateRows: 2 })
+    const persisted = await pool.query<{ id: string; import_source_row_key: string }>(
+      `select id, import_source_row_key from shipments
+        where import_source_key = 'xsy'
+          and import_source_metadata ->> 'salesContractNo' = 'SC-EXACT-DUPLICATE'`,
+    )
+    expect(persisted.rows).toHaveLength(2)
+    expect(new Set(persisted.rows.map((row) => row.import_source_row_key)).size).toBe(2)
+  })
+
   it('does not reconnect a real pg-style transaction client while confirming shipment data', async () => {
     const { pool } = await createSeededTestApp()
     const productionLike = await productionLikeClient(pool)
@@ -363,7 +706,8 @@ describe('shipment xlsx import', () => {
       errorRows: 0,
     })
 
-    await agent.post('/api/shipments/import/confirm').attach('file', workbook, 'shipments.xlsx').expect(200)
+    const confirm = await agent.post('/api/shipments/import/confirm').attach('file', workbook, 'shipments.xlsx')
+    expect(confirm.status, JSON.stringify(confirm.body)).toBe(200)
 
     const rows = await pool.query<{ shipment_code: string; quantity_ton: string; customs_days: number; customs_inspection_days: number; remark: string | null }>(
       `select shipment_code, quantity_ton, customs_days, customs_inspection_days, remark
@@ -546,7 +890,8 @@ describe('shipment xlsx import', () => {
     expect(foundDuplicateProductRow).toBe(true)
     const buffer = Buffer.from(await workbook.xlsx.writeBuffer())
 
-    await agent.post('/api/shipments/import/confirm').attach('file', buffer, 'shipments.xlsx').expect(200)
+    const confirm = await agent.post('/api/shipments/import/confirm').attach('file', buffer, 'shipments.xlsx')
+    expect(confirm.status, JSON.stringify(confirm.body)).toBe(200)
 
     const updated = await pool.query<{ quantity_ton: string; remark: string | null }>(
       `select quantity_ton, remark

@@ -18,6 +18,9 @@ export type ShipmentSortDirection = 'asc' | 'desc'
 
 export type ShipmentTableRow = {
   shipment_code: string
+  booking_no?: string | null
+  vessel_name?: string | null
+  etd?: string | null
   product_id: string
   quantity_ton: string
   target_warehouse_id: string

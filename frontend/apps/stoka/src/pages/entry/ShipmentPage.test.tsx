@@ -192,6 +192,28 @@ describe('ShipmentPage', () => {
     expect(screen.getByText('双击单元格行内编辑 · 点击行打开操作菜单')).toBeInTheDocument()
   })
 
+  it('keeps the internal shipment code while showing and searching XSY booking and vessel details', async () => {
+    const user = userEvent.setup()
+    const xsyShipment = buildShipment({
+      id: 'SUP-XSY-001',
+      shipment_code: 'SUP-XSY-001',
+      booking_no: 'BC-2026-0108',
+      vessel_name: 'PACIFIC STAR',
+      etd: '2026-08-01',
+    })
+    render(<ShipmentPage data={{ ...data, shipments: [shipment, xsyShipment] }} reload={vi.fn(async () => undefined)} />)
+
+    const xsyRow = screen.getByRole('row', { name: /SUP-XSY-001/ })
+    expect(within(xsyRow).getByText('SUP-XSY-001')).toBeInTheDocument()
+    expect(within(xsyRow).getByText('订舱 BC-2026-0108')).toBeInTheDocument()
+    expect(within(xsyRow).getByText('PACIFIC STAR')).toBeInTheDocument()
+    expect(within(xsyRow).getByText('ETD 2026/08/01')).toBeInTheDocument()
+
+    await user.type(screen.getByRole('searchbox', { name: '搜索船期编号、订舱号、船名或产品' }), 'PACIFIC')
+    expect(screen.getByRole('row', { name: /SUP-XSY-001/ })).toBeInTheDocument()
+    expect(screen.queryByRole('row', { name: /SHIP-001/ })).not.toBeInTheDocument()
+  })
+
   it('keeps the milestone header scale aligned with the row milestone bar', () => {
     render(<ShipmentPage data={data} reload={vi.fn(async () => undefined)} />)
 
@@ -368,11 +390,11 @@ describe('ShipmentPage', () => {
     expect(screen.getByText('即将入仓')).toBeInTheDocument()
     expect(screen.getByText('延误中')).toBeInTheDocument()
     expect(screen.getByText('在途')).toBeInTheDocument()
-    expect(screen.getByPlaceholderText('搜索船期编号 / 产品')).toHaveClass('trada-search-field__input')
+    expect(screen.getByPlaceholderText('搜索船期编号 / 订舱号 / 船名 / 产品')).toHaveClass('trada-search-field__input')
     expect(screen.getByRole('list', { name: '船期里程碑图例' })).toBeInTheDocument()
     expect(screen.getByText('深色：进行中')).toBeInTheDocument()
 
-    await user.type(screen.getByPlaceholderText('搜索船期编号 / 产品'), 'SHIP-002')
+    await user.type(screen.getByPlaceholderText('搜索船期编号 / 订舱号 / 船名 / 产品'), 'SHIP-002')
 
     expect(screen.queryByRole('row', { name: /SHIP-001/ })).not.toBeInTheDocument()
     expect(screen.getByRole('row', { name: /SHIP-002/ })).toBeInTheDocument()
@@ -472,7 +494,7 @@ describe('ShipmentPage', () => {
 
     render(<ShipmentPage data={{ ...testData, shipments }} reload={vi.fn(async () => undefined)} />)
 
-    await user.type(screen.getByPlaceholderText('搜索船期编号 / 产品'), 'PIN')
+    await user.type(screen.getByPlaceholderText('搜索船期编号 / 订舱号 / 船名 / 产品'), 'PIN')
     expect(shipmentCodesInTable(screen.getByRole('table'))).not.toContain('SHIP-NOISE-READY')
     expect(shipmentCodesInTable(screen.getByRole('table'))).toContain('SHIP-PIN-OTHER-PRODUCT')
     const productHeader = within(screen.getByRole('table')).getByRole('columnheader', { name: /产品/ })

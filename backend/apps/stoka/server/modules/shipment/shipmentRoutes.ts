@@ -20,6 +20,7 @@ import {
   createShipmentTemplateWorkbook,
   previewShipmentImport,
 } from './shipmentXlsxService.js'
+import { getXsyMappings, putXsyMappings, XSY_SOURCE_KEY } from './shipmentXsyImportService.js'
 
 export function createShipmentRoutes() {
   const router = createMutationAwareRouter()
@@ -44,11 +45,28 @@ export function createShipmentRoutes() {
       next(error)
     }
   })
+  router.get('/shipments/import/mappings', ...writeShipments, async (request, response, next) => {
+    try {
+      if (String(request.query.sourceKey ?? '') !== XSY_SOURCE_KEY) {
+        badRequest('暂只支持 XSY 船期导入映射')
+      }
+      response.json(await getXsyMappings(request.pool))
+    } catch (error) {
+      next(error)
+    }
+  })
+  router.put('/shipments/import/mappings', ...writeShipments, async (request, response, next) => {
+    try {
+      response.json(await putXsyMappings(request.pool, request.currentUser?.id, request.body))
+    } catch (error) {
+      next(error)
+    }
+  })
   router.post('/shipments/import/preview', ...writeShipments, upload.single('file'), async (request, response, next) => {
     try {
       const file = requireUploadedXlsx(request, response, '请上传已填写船期安排数据文件')
       if (!file) return
-      response.json(await previewShipmentImport(request.pool, file))
+      response.json(await previewShipmentImport(request.pool, file, { scope: request.body?.scope }))
     } catch (error) {
       next(error)
     }
@@ -59,7 +77,10 @@ export function createShipmentRoutes() {
       if (!file) return
       response.json(await withAutomaticCalculation(
         request,
-        (client) => confirmShipmentImport(client, request.currentUser?.id, file),
+        (client) => confirmShipmentImport(client, request.currentUser?.id, file, {
+          mappingRevision: request.body?.mappingRevision,
+          scope: request.body?.scope,
+        }),
       ))
     } catch (error) {
       next(error)

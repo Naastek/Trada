@@ -53,6 +53,8 @@ const optionalBackupTableSet = new Set<string>([
   'actual_pickups',
   'business_calendar_days',
   'coverage_period_cells',
+  'shipment_import_mapping_revisions',
+  'shipment_import_mappings',
 ])
 const retiredParameterKeys = new Set(['planning_horizon_days', 'safety_stock_days', 'shipment_delay_alert_days'])
 

@@ -261,9 +261,40 @@ CREATE TABLE IF NOT EXISTS shipments (
   inventory_entry_snapshot_id text REFERENCES inventory_snapshots(id),
   status text NOT NULL DEFAULT 'planned',
   remark text,
+  booking_no text,
+  vessel_name text,
+  import_source_key text,
+  import_source_row_key text,
+  import_source_metadata jsonb,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_shipments_import_source_row
+  ON shipments (import_source_key, import_source_row_key)
+  WHERE import_source_key IS NOT NULL AND import_source_row_key IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS shipment_import_mapping_revisions (
+  source_key text PRIMARY KEY,
+  revision integer NOT NULL DEFAULT 0,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS shipment_import_mappings (
+  id text PRIMARY KEY,
+  source_key text NOT NULL,
+  kind text NOT NULL CHECK (kind IN ('product', 'port')),
+  source_value text NOT NULL,
+  normalized_value text NOT NULL,
+  resolution text NOT NULL CHECK (resolution IN ('mapped', 'ignored')),
+  target_id text,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  updated_by text REFERENCES users(id),
+  UNIQUE(source_key, kind, normalized_value)
+);
+
+CREATE INDEX IF NOT EXISTS idx_shipment_import_mappings_source
+  ON shipment_import_mappings (source_key, kind, normalized_value);
 
 CREATE TABLE IF NOT EXISTS calculation_runs (
   id text PRIMARY KEY,

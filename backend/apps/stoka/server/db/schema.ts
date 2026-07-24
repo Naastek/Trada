@@ -402,6 +402,11 @@ export const shipments = pgTable(
     inventoryEntrySnapshotId: text('inventory_entry_snapshot_id').references(() => inventorySnapshots.id),
     status: text('status').notNull().default('planned'),
     remark: text('remark'),
+    bookingNo: text('booking_no'),
+    vesselName: text('vessel_name'),
+    importSourceKey: text('import_source_key'),
+    importSourceRowKey: text('import_source_row_key'),
+    importSourceMetadata: jsonb('import_source_metadata'),
     ...timestamps,
   },
   (table) => [
@@ -417,6 +422,38 @@ export const shipments = pgTable(
       table.expectedAvailableDate,
       table.id,
     ).where(sql`${table.status} not in ('cancelled', 'deleted') and ${table.inventoryEnteredAt} is null`),
+    uniqueIndex('idx_shipments_import_source_row').on(table.importSourceKey, table.importSourceRowKey)
+      .where(sql`${table.importSourceKey} is not null and ${table.importSourceRowKey} is not null`),
+  ],
+)
+
+/** Supplier-workbook aliases are intentionally Stoka-local: they resolve external
+ * product and port labels into the current Stoka master data without leaking the
+ * supplier's vocabulary into the shared platform. */
+export const shipmentImportMappingRevisions = pgTable('shipment_import_mapping_revisions', {
+  sourceKey: text('source_key').primaryKey(),
+  revision: integer('revision').notNull().default(0),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+})
+
+export const shipmentImportMappings = pgTable(
+  'shipment_import_mappings',
+  {
+    id: text('id').primaryKey(),
+    sourceKey: text('source_key').notNull(),
+    kind: text('kind').notNull(),
+    sourceValue: text('source_value').notNull(),
+    normalizedValue: text('normalized_value').notNull(),
+    resolution: text('resolution').notNull(),
+    targetId: text('target_id'),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedBy: text('updated_by').references(() => users.id),
+  },
+  (table) => [
+    unique().on(table.sourceKey, table.kind, table.normalizedValue),
+    index('idx_shipment_import_mappings_source').on(table.sourceKey, table.kind, table.normalizedValue),
+    check('chk_shipment_import_mapping_kind', sql`${table.kind} in ('product', 'port')`),
+    check('chk_shipment_import_mapping_resolution', sql`${table.resolution} in ('mapped', 'ignored')`),
   ],
 )
 

@@ -5,6 +5,11 @@ import { isTransactionCapablePool } from '../../shared/transactions.js'
 import type { Queryable } from '../../shared/types.js'
 import { positiveNumeric12Scale3Number, supplyCycleDay } from '../shared/inputValidation.js'
 import { createShipment, updateShipment } from './shipmentService.js'
+import {
+  confirmXsyShipmentImport,
+  isXsyWorkbook,
+  previewXsyShipmentImportResponse,
+} from './shipmentXsyImportService.js'
 
 const arrivalWeekHeader = '预计到港周数'
 const headers = [
@@ -612,7 +617,12 @@ function previewRow(row: ParsedRow) {
   }
 }
 
-export async function previewShipmentImport(pool: Queryable, buffer: Buffer): Promise<ShipmentImportPreview> {
+export async function previewShipmentImport(
+  pool: Queryable,
+  buffer: Buffer,
+  options: { scope?: unknown } = {},
+): Promise<ShipmentImportPreview | Record<string, unknown>> {
+  if (await isXsyWorkbook(buffer)) return previewXsyShipmentImportResponse(pool, buffer, options)
   const parsed = await parseWorkbook(pool, buffer)
   return {
     summary: parsed.summary,
@@ -621,7 +631,13 @@ export async function previewShipmentImport(pool: Queryable, buffer: Buffer): Pr
   }
 }
 
-export async function confirmShipmentImport(pool: Queryable, userId: string | undefined, buffer: Buffer) {
+export async function confirmShipmentImport(
+  pool: Queryable,
+  userId: string | undefined,
+  buffer: Buffer,
+  options: { mappingRevision?: unknown; scope?: unknown } = {},
+) {
+  if (await isXsyWorkbook(buffer)) return confirmXsyShipmentImport(pool, userId, buffer, options)
   const parsed = await parseWorkbook(pool, buffer)
   if (parsed.errors.length) {
     badRequestWithDetails('船期安排数据文件存在错误', { summary: parsed.summary, errors: parsed.errors })
