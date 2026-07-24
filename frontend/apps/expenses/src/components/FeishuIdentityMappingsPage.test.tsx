@@ -60,9 +60,20 @@ describe('FeishuIdentityMappingsPage', () => {
     vi.mocked(api.fetchFeishuOptions).mockResolvedValueOnce({ accountOptions: [], accountWidgetType: 'account', categoryOptions: [] })
     render(<FeishuIdentityMappingsPage />)
 
-    expect(await screen.findByText('由飞书官方页面处理')).toBeInTheDocument()
+    expect(await screen.findByText('从飞书审批同步')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '编辑' }))
     expect(screen.queryByLabelText('飞书收款账户')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '保存用户匹配' })).toBeEnabled()
+  })
+
+  it('keeps text receipt-account settings on each user workbench', async () => {
+    vi.mocked(api.fetchFeishuIdentityLinks).mockResolvedValueOnce({ identityLinks: [{ connectionId: 'primary', authUserId: 'trada-1', feishuUserId: 'feishu-1', feishuUserName: '飞书张三', accountOptionId: '', updatedAt: '2026-07-19T08:00:00.000Z' }] })
+    vi.mocked(api.fetchFeishuOptions).mockResolvedValueOnce({ accountOptions: [], accountWidgetType: 'textarea', categoryOptions: [] })
+    render(<FeishuIdentityMappingsPage />)
+
+    expect(await screen.findByText('用户在工作台维护')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '编辑' }))
+    expect(screen.getByText(/由该用户在 Expenses 报销工作台右上角自行维护/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '保存用户匹配' })).toBeEnabled()
   })
 })

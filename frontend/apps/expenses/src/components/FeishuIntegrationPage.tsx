@@ -113,6 +113,8 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin }: { categor
       draftRef.current = nextDraft; setDraft(nextDraft); setReimbursementTypeOptions(result.categoryChoices); setAccountOptions(result.accountChoices); setAccountWidgetType(result.accountWidgetType)
       setNotice(result.accountWidgetType === 'account'
         ? `已读取审批定义“${result.definitionName || result.approvalCode}”并填充控件 ID。请先在飞书手工提交一笔测试审批，以同步原生收款账户；之后 Expenses 会自动填写并发起。`
+        : ['textarea', 'input'].includes(result.accountWidgetType)
+          ? `已读取审批定义“${result.definitionName || result.approvalCode}”并识别“报销款收款账户”文本控件。每位用户需在报销工作台右上角维护本人的收款信息。`
         : `已读取审批定义“${result.definitionName || result.approvalCode}”，自动填充 ${Object.keys(result.fields).length} 个控件 ID。请检查分类映射后保存。`)
     } catch (cause) { setError(message(cause)) } finally { setSaving(false) }
   }
@@ -130,7 +132,9 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin }: { categor
       {!status?.connection ? <EmptyState message="管理员尚未配置飞书费用报销连接。" /> : !status.connection.enabled ? <EmptyState message="飞书费用报销连接已停用，请先由管理员重新启用。" /> : <div className="feishu-identity">
         <div className="feishu-identity__primary"><span className={status.identity ? 'feishu-status-chip feishu-status-chip--success' : 'feishu-status-chip'}>{status.identity ? '身份已连接' : '等待绑定'}</span><div><strong>{status.identity ? `已绑定：${status.identity.feishuUserName || status.identity.feishuUserId}` : '尚未绑定飞书账号'}</strong><span>绑定后，Expenses 才能以你的身份发起费用报销。</span></div></div>
         <div className="feishu-identity__management">{status.identity?.adminManaged ? <span>该审批身份由管理员统一配置，如需调整请联系管理员。</span> : <Button icon={<Link2 size={15} />} onClick={() => window.location.assign(feishuAuthorizeUrl())}>{status.identity ? '重新绑定飞书' : '绑定飞书账号'}</Button>}</div>
-        {status.identity && accountWidgetType === 'account'
+        {status.identity && ['textarea', 'input'].includes(accountWidgetType)
+          ? <div className="feishu-identity__account"><strong>报销款收款账户</strong><span>由每位用户在报销工作台右上角“收款账户设置”维护，提交时自动填入飞书文本框。</span></div>
+          : status.identity && accountWidgetType === 'account'
           ? <div className="feishu-identity__account"><strong>收款账户</strong><span>{status.identity.nativeAccountConfigured ? '已从飞书测试审批同步；提交时将自动填写。' : '尚未同步。可填写本人已通过的费用报销审批编号，系统会校验申请人和流程后同步。'}</span>{status.identity.nativeAccountConfigured ? null : <div className="feishu-identity__account-sync"><Field id="feishu-native-account-serial" label="已有飞书审批编号" value={approvalSerialId} onChange={setApprovalSerialId} /><Button disabled={saving || !/^\d{6,32}$/.test(approvalSerialId.trim())} onClick={() => void syncNativeAccount()}>同步收款账户</Button></div>}</div>
           : status.identity && !status.identity.adminManaged ? <><NativeSelectField id="feishu-account-option" label="收款账户" options={[{ value: '', label: '请选择飞书收款账户' }, ...accountOptions]} value={accountOptionId} onChange={setAccountOptionId} /><Button disabled={!accountOptionId.trim() || saving} icon={<Save size={15} />} onClick={() => void saveAccount()}>保存收款账户</Button></> : null}
       </div>}
@@ -166,7 +170,7 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin }: { categor
       <section aria-labelledby="feishu-fields-heading" className="feishu-config-section">
       <div className="feishu-config-section__heading"><span>2</span><div><h3 id="feishu-fields-heading">审批控件映射</h3><p>读取审批定义后自动填充；只有审批模板字段变更时才需要手工调整。</p></div></div>
       <FormGrid variant="default">
-        {([['reason', '报销事由'], ['details', '费用明细'], ['detailType', '明细 / 报销类型'], ['detailContent', '明细 / 内容'], ['detailDate', '明细 / 日期'], ['detailAmount', '明细 / 金额'], ['account', '收款账户'], ['attachments', '附件']] as Array<[keyof FeishuFieldMapping, string]>).map(([key, label]) => <Field id={`feishu-field-${key}`} key={key} label={`${label}控件 ID`} value={draft.fields[key]} onChange={(value) => field(key, value)} />)}
+        {([['reason', '报销事由'], ['details', '费用明细'], ['detailType', '明细 / 报销类型'], ['detailContent', '明细 / 内容'], ['detailDate', '明细 / 日期'], ['detailAmount', '明细 / 金额'], ['account', '报销款收款账户'], ['attachments', '附件']] as Array<[keyof FeishuFieldMapping, string]>).map(([key, label]) => <Field id={`feishu-field-${key}`} key={key} label={`${label}控件 ID`} value={draft.fields[key]} onChange={(value) => field(key, value)} />)}
       </FormGrid></section>
       <section aria-labelledby="feishu-categories-heading" className="feishu-config-section">
       <div className="feishu-config-section__heading"><span>3</span><div><h3 id="feishu-categories-heading">报销类型映射</h3><p>将 Expenses 分类对应到飞书审批模板中的报销类型选项。</p></div></div>

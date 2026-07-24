@@ -11,6 +11,7 @@ import type { BatchItemForExport, PdfExportSettings, Repository } from './reposi
 const MAX_ATTACHMENT_BYTES = 50 * 1024 * 1024
 const MAX_INSTANCE_QUERY_CACHE_ENTRIES = 100
 const CONNECTION_ID = 'primary'
+export const RECEIPT_ACCOUNT_TEMPLATE = '户名：\n收款人账号：\n收款人账号开户行：'
 
 export interface FeishuFieldMapping {
   reason: string
@@ -105,6 +106,22 @@ export function createFeishuStateRefresher(source: FeishuStateRefreshSource, onE
 
 function text(value: unknown) { return typeof value === 'string' ? value.trim() : '' }
 function object(value: unknown): value is Record<string, unknown> { return Boolean(value) && typeof value === 'object' && !Array.isArray(value) }
+function normalizedReceiptAccount(value: unknown) {
+  if (typeof value !== 'string') throw new HttpError(400, '请按指定格式填写收款账户')
+  const normalized = value.replace(/\r\n?/gu, '\n').trim()
+  if (normalized.length > 1_000) throw new HttpError(400, '收款账户信息过长')
+  const lines = normalized.split('\n')
+  const labels = ['户名', '收款人账号', '收款人账号开户行'] as const
+  if (lines.length !== labels.length) throw new HttpError(400, '收款账户必须恰好填写三行：户名、收款人账号、收款人账号开户行')
+  const values = labels.map((label, index) => {
+    const match = lines[index]?.match(new RegExp(`^${label}[：:]\\s*(.+)$`, 'u'))
+    const result = match?.[1]?.trim() ?? ''
+    if (!result) throw new HttpError(400, `请填写${label}`)
+    if (result.length > 300) throw new HttpError(400, `${label}过长`)
+    return result
+  })
+  return labels.map((label, index) => `${label}：${values[index]}`).join('\n')
+}
 function connectionDraftInput(value: unknown): FeishuConnectionInput {
   if (!object(value) || !object(value.fields) || !object(value.categoryOptions)) throw new HttpError(400, '飞书连接草稿格式无效')
   const bounded = (field: unknown, label: string, maximum = 2_000) => {
@@ -487,6 +504,7 @@ export function createExpensesFeishuApi(fetchImpl: typeof fetch = fetch): Feishu
 interface ConnectionRow { name: string; app_id: string; encrypted_app_secret: string; encrypted_verification_token: string; tenant_key: string; approval_code: string; approval_definition_id: string; oauth_redirect_url: string; enabled: number; submit_mode: 'review' | 'automatic'; fields_json: string; category_options_json: string; revision: number; updated_at: string }
 interface ConnectionDraftRow { auth_user_id: string; name: string; app_id: string; encrypted_app_secret: string; encrypted_verification_token: string; tenant_key: string; approval_code: string; approval_definition_id: string; oauth_redirect_url: string; enabled: number; submit_mode: 'review' | 'automatic'; fields_json: string; category_options_json: string; updated_at: string }
 interface IdentityRow { connection_id: string; auth_user_id: string; feishu_user_id: string; feishu_user_name: string; account_option_id: string; encrypted_native_account_value: string; native_account_source_instance_code: string; native_account_sync_pending: number; admin_managed: number; updated_at: string }
+interface ReceiptAccountRow { auth_user_id: string; encrypted_value: string; updated_at: string }
 interface EventRow { id: string; instance_code: string; applicant_feishu_user_id: string; event_status: string; status: string; attempts: number; error_message: string; created_at: string; updated_at: string }
 interface SubmissionRow { id: string; batch_id: string; batch_updated_at: string; owner_auth_user_id: string; actor_username: string; actor_display_name: string; uuid: string; status: string; instance_code: string; audit_status: string; error_message: string; created_at: string; updated_at: string }
 interface InboxRow { id: string; batch_id: string; instance_code: string; submitted_at: string; event_status: string | null; event_updated_at: string | null }
@@ -527,6 +545,9 @@ export class ExpensesFeishuIntegration {
         approval_code text not null, approval_definition_id text not null default '', oauth_redirect_url text not null, enabled integer not null default 1,
         submit_mode text not null default 'review', fields_json text not null,
         category_options_json text not null default '{}', updated_at text not null
+      );
+      create table if not exists expenses_feishu_receipt_accounts (
+        auth_user_id text primary key, encrypted_value text not null, updated_at text not null
       );
       create table if not exists expenses_feishu_submissions (
         id text primary key, batch_id text not null, batch_updated_at text not null, owner_auth_user_id text not null,
@@ -710,7 +731,7 @@ export class ExpensesFeishuIntegration {
     const expected: Array<[keyof FeishuFieldMapping, string[]]> = [
       ['reason', ['textarea', 'input']], ['details', ['fieldList']], ['detailType', ['radio', 'radioV2']],
       ['detailContent', ['input', 'textarea']], ['detailDate', ['date']], ['detailAmount', ['amount', 'number']],
-      ['account', ['account', 'radio', 'radioV2']], ['attachments', ['attachment', 'attachmentV2']],
+      ['account', ['textarea', 'input', 'account', 'radio', 'radioV2']], ['attachments', ['attachment', 'attachmentV2']],
     ]
     const missing: string[] = []; const wrongType: string[] = []
     const widgetTypes = {} as Record<keyof FeishuFieldMapping, string>
@@ -724,7 +745,7 @@ export class ExpensesFeishuIntegration {
     const detailTypeOptions = new Map(widgetOptionChoices(byId.get(connection.fields.detailType)).map((option) => [option.value, option.label]))
     const missingCategoryOptions = Object.entries(connection.categoryOptions).filter(([, optionId]) => !detailTypeOptions.has(optionId)).map(([category]) => category)
     if (missingCategoryOptions.length) throw new HttpError(409, `审批定义中找不到以下报销类型选项：${missingCategoryOptions.join('、')}`)
-    if (accountOptionId && widgetTypes.account !== 'account' && !widgetOptionChoices(byId.get(connection.fields.account)).some((option) => option.value === accountOptionId)) throw new HttpError(409, '审批定义中找不到当前用户配置的收款账户选项')
+    if (accountOptionId && ['radio', 'radioV2'].includes(widgetTypes.account) && !widgetOptionChoices(byId.get(connection.fields.account)).some((option) => option.value === accountOptionId)) throw new HttpError(409, '审批定义中找不到当前用户配置的收款账户选项')
     const categoryOptionLabels = Object.fromEntries(Object.entries(connection.categoryOptions).map(([category, optionId]) => [category, detailTypeOptions.get(optionId)!]))
     return { widgetTypes, categoryOptionLabels, connectRequirements: connectRequirements(definition, connection.fields.details, connection.fields.detailType) }
   }
@@ -748,7 +769,7 @@ export class ExpensesFeishuIntegration {
       detailContent: hasWidgetType(detailWidget, connection.fields.detailContent, ['input', 'textarea']) ? connection.fields.detailContent : pickWidget(detailWidget, ['input', 'textarea'], ['内容', '项目', '说明'], '明细 / 内容').id as string,
       detailDate: hasWidgetType(detailWidget, connection.fields.detailDate, ['date']) ? connection.fields.detailDate : pickWidget(detailWidget, ['date'], ['日期', '时间'], '明细 / 日期').id as string,
       detailAmount: hasWidgetType(detailWidget, connection.fields.detailAmount, ['amount', 'number']) ? connection.fields.detailAmount : pickWidget(detailWidget, ['amount', 'number'], ['金额', '费用'], '明细 / 金额').id as string,
-      account: hasTopLevelWidgetType(definition, connection.fields.account, ['account', 'radio', 'radioV2']) ? connection.fields.account : pickTopLevelWidget(definition, ['account', 'radio', 'radioV2'], ['收款账户', '收款账号', '收款信息', '收款方式', '银行卡', '银行', '卡号', '账号', '账户'], '收款账户').id as string,
+      account: hasTopLevelWidgetType(definition, connection.fields.account, ['textarea', 'input', 'account', 'radio', 'radioV2']) ? connection.fields.account : pickTopLevelWidget(definition, ['textarea', 'input', 'account', 'radio', 'radioV2'], ['报销款收款账户', '收款账户', '收款账号', '收款信息', '收款方式', '银行卡', '银行', '卡号', '账号', '账户'], '报销款收款账户').id as string,
       attachments: hasTopLevelWidgetType(definition, connection.fields.attachments, ['attachment', 'attachmentV2']) ? connection.fields.attachments : pickTopLevelWidget(definition, ['attachment', 'attachmentV2'], ['附件', '发票', '凭证'], '附件').id as string,
     }
     const categoryChoices = widgetOptionChoices(widgetById(detailWidget, fields.detailType))
@@ -761,6 +782,31 @@ export class ExpensesFeishuIntegration {
   async availableOptions(actor: ExpensesActor) { const connection = this.connection()!; if (!connection.enabled) throw new HttpError(409, '飞书集成已停用'); const definition = await this.api.getApprovalDefinition(connection); const accountWidget = widgetById(definition, connection.fields.account); return { accountOptions: widgetOptionChoices(accountWidget), accountWidgetType: text(accountWidget?.type), categoryOptions: widgetOptionChoices(widgetById(definition, connection.fields.detailType)), actorAuthUserId: actor.authUserId } }
   private identityFromRow(row: IdentityRow): FeishuIdentityLink { return { connectionId: row.connection_id, authUserId: row.auth_user_id, feishuUserId: row.feishu_user_id, feishuUserName: row.feishu_user_name, accountOptionId: row.account_option_id, nativeAccountConfigured: Boolean(row.encrypted_native_account_value), adminManaged: Boolean(row.admin_managed), updatedAt: row.updated_at } }
   identity(authUserId: string) { const row = this.db.prepare('select * from expenses_feishu_identity_links where connection_id = ? and auth_user_id = ?').get(CONNECTION_ID, authUserId) as unknown as IdentityRow | undefined; return row ? this.identityFromRow(row) : null }
+  receiptAccountSetting(actor: ExpensesActor) {
+    const row = this.db.prepare('select * from expenses_feishu_receipt_accounts where auth_user_id = ?').get(actor.authUserId) as unknown as ReceiptAccountRow | undefined
+    if (!row) return { value: RECEIPT_ACCOUNT_TEMPLATE, configured: false, updatedAt: '' }
+    try { return { value: this.decrypt(row.encrypted_value), configured: true, updatedAt: row.updated_at } }
+    catch { throw new HttpError(409, '已保存的收款账户无法解密，请重新填写') }
+  }
+  updateReceiptAccountSetting(value: unknown, actor: ExpensesActor) {
+    const normalized = normalizedReceiptAccount(value)
+    const timestamp = this.timestamp()
+    this.db.exec('begin immediate')
+    try {
+      this.db.prepare(`insert into expenses_feishu_receipt_accounts(auth_user_id,encrypted_value,updated_at) values(?,?,?)
+        on conflict(auth_user_id) do update set encrypted_value=excluded.encrypted_value,updated_at=excluded.updated_at`
+      ).run(actor.authUserId, this.encrypt(normalized), timestamp)
+      this.db.prepare('insert into expenses_audit_logs (id, actor_auth_user_id, actor_display_name, action, category_name, summary, created_at) values (?, ?, ?, ?, ?, ?, ?)').run(randomUUID(), actor.authUserId, actor.displayName, 'feishu_receipt_account_updated', null, '更新本人飞书报销收款账户设置', timestamp)
+      this.db.exec('commit')
+    } catch (error) { this.db.exec('rollback'); throw error }
+    return { value: normalized, configured: true, updatedAt: timestamp }
+  }
+  private receiptAccountSnapshot(authUserId: string) {
+    const row = this.db.prepare('select * from expenses_feishu_receipt_accounts where auth_user_id = ?').get(authUserId) as unknown as ReceiptAccountRow | undefined
+    if (!row) throw new HttpError(409, '请先点击报销工作台右上角“收款账户设置”，完整填写户名、收款人账号和开户行')
+    try { return { value: this.decrypt(row.encrypted_value), bindingKey: row.updated_at } }
+    catch { throw new HttpError(409, '已保存的收款账户无法解密，请重新填写') }
+  }
   private nativeAccountSnapshot(authUserId: string) {
     const row = this.db.prepare('select encrypted_native_account_value, updated_at from expenses_feishu_identity_links where connection_id = ? and auth_user_id = ?').get(CONNECTION_ID, authUserId) as { encrypted_native_account_value: string; updated_at: string } | undefined
     if (!row?.encrypted_native_account_value) throw new HttpError(409, '尚未同步飞书原生收款账户。请在左侧“飞书集成”填写本人已通过的费用报销审批编号完成同步；之后即可自动填写并上传附件。')
@@ -933,9 +979,10 @@ export class ExpensesFeishuIntegration {
     if (authUserId.length > 200 || feishuUserId.length > 200 || feishuUserName.length > 200 || accountOptionId.length > 500) throw new HttpError(400, '飞书用户匹配字段过长')
     const definition = await this.api.getApprovalDefinition(connection)
     const accountWidget = widgetById(definition, connection.fields.account)
-    const nativeAccount = text(accountWidget?.type) === 'account'
-    if (!nativeAccount && !accountOptionId) throw new HttpError(400, '请选择飞书收款账户选项')
-    if (!nativeAccount && !widgetOptionChoices(accountWidget).some((option) => option.value === accountOptionId)) throw new HttpError(400, '所选飞书收款账户不存在，请刷新后重试')
+    const accountWidgetType = text(accountWidget?.type)
+    const accountManagedByUser = ['textarea', 'input', 'account'].includes(accountWidgetType)
+    if (!accountManagedByUser && !accountOptionId) throw new HttpError(400, '请选择飞书收款账户选项')
+    if (!accountManagedByUser && !widgetOptionChoices(accountWidget).some((option) => option.value === accountOptionId)) throw new HttpError(400, '所选飞书收款账户不存在，请刷新后重试')
     const timestamp = this.timestamp()
     this.db.exec('begin immediate')
     try {
@@ -995,7 +1042,8 @@ export class ExpensesFeishuIntegration {
     if (!identity) throw new HttpError(409, '请先绑定飞书账号')
     const definition = this.validateDefinition(connection, approvalDefinition, identity.accountOptionId)
     const nativeAccount = definition.widgetTypes.account === 'account' ? this.nativeAccountSnapshot(actor.authUserId) : null
-    if (definition.widgetTypes.account !== 'account' && !identity.accountOptionId) throw new HttpError(409, '请先配置飞书收款账户选项')
+    const receiptAccount = ['textarea', 'input'].includes(definition.widgetTypes.account) ? this.receiptAccountSnapshot(actor.authUserId) : null
+    if (!nativeAccount && !receiptAccount && !identity.accountOptionId) throw new HttpError(409, '请先配置飞书收款账户选项')
     const detail = this.repository.getBatchExportDetail(batchId, actor.authUserId)
     if (!detail) throw new HttpError(404, '未找到该报销批次')
     assertNoOpenBatchExceptions(detail.exceptions); assertNoDuplicateInvoices(detail.items); assertBatchInformationConfirmed(detail.items)
@@ -1082,7 +1130,7 @@ export class ExpensesFeishuIntegration {
         return { widgetId: requirement.widgetId, selectionKey: `${requirement.widgetId}:${connection.categoryOptions[category]}`, name: `${category} → ${approvalName}`, required: requirement.required, placement: requirement.placement, categories: [category], options: categoryOptions, loadWarning }
       })
     })
-    return { ...preview, details: preview.details.map((row) => ({ ...row, reimbursementType: definition.categoryOptionLabels[row.category] })), batchId, batchUpdatedAt: detail.batch.updated_at, connectionRevision: connection.revision, submitMode: connection.submitMode, accountOptionId: identity.accountOptionId, accountBindingKey: nativeAccount?.bindingKey ?? identity.updatedAt, feishuUserId: identity.feishuUserId, feishuUserName: identity.feishuUserName, attachments: ['报销明细.xlsx', '报销附件.pdf'], widgetTypes: definition.widgetTypes, connectFields, exportDate: reimbursementDate(this.options.now?.() ?? new Date()) }
+    return { ...preview, details: preview.details.map((row) => ({ ...row, reimbursementType: definition.categoryOptionLabels[row.category] })), batchId, batchUpdatedAt: detail.batch.updated_at, connectionRevision: connection.revision, submitMode: connection.submitMode, accountOptionId: identity.accountOptionId, accountBindingKey: receiptAccount?.bindingKey ?? nativeAccount?.bindingKey ?? identity.updatedAt, feishuUserId: identity.feishuUserId, feishuUserName: identity.feishuUserName, attachments: ['报销明细.xlsx', '报销附件.pdf'], widgetTypes: definition.widgetTypes, connectFields, exportDate: reimbursementDate(this.options.now?.() ?? new Date()) }
   }
   async submit(batchId: string, actor: ExpensesActor, expected: { batchUpdatedAt: string; connectionRevision: number; feishuUserId: string; accountOptionId: string; accountBindingKey: string; exportDate: string; pdfExportSettings?: PdfExportSettings; connectSelections?: Record<string, string> }) {
     const preview = await this.preview(batchId, actor); const connection = this.connection()!; const identity = this.identity(actor.authUserId)!
@@ -1092,7 +1140,9 @@ export class ExpensesFeishuIntegration {
     if (expected.feishuUserId !== preview.feishuUserId || expected.accountOptionId !== preview.accountOptionId || expected.accountBindingKey !== preview.accountBindingKey) throw new HttpError(409, '飞书审批身份或收款账户已变化，请重新预览后提交')
     if (connection.revision !== preview.connectionRevision) throw new HttpError(409, '飞书审批配置已变化，请重新预览后提交')
     const nativeAccount = preview.widgetTypes.account === 'account' ? this.nativeAccountSnapshot(actor.authUserId) : null
+    const receiptAccount = ['textarea', 'input'].includes(preview.widgetTypes.account) ? this.receiptAccountSnapshot(actor.authUserId) : null
     if (nativeAccount && nativeAccount.bindingKey !== preview.accountBindingKey) throw new HttpError(409, '飞书收款账户已变化，请重新预览后提交')
+    if (receiptAccount && receiptAccount.bindingKey !== preview.accountBindingKey) throw new HttpError(409, '收款账户设置已变化，请重新预览后提交')
     const connectSelections = expected.connectSelections ?? {}
     const selectedConnectFields: Array<{ widgetId: string; instanceCode: string; placement: 'topLevel' | 'detailRow'; categories: string[] }> = []
     for (const field of preview.connectFields) {
@@ -1134,7 +1184,7 @@ export class ExpensesFeishuIntegration {
           { id: f.detailAmount, type: preview.widgetTypes.detailAmount, value: row.amountCents / 100 },
           ...selectedConnectFields.filter((field) => field.placement === 'detailRow' && field.categories.includes(row.category)).map(({ widgetId, instanceCode }) => ({ id: widgetId, type: 'connect', value: [instanceCode] })),
         ]) },
-        { id: f.account, type: preview.widgetTypes.account, value: nativeAccount?.value ?? identity.accountOptionId },
+        { id: f.account, type: preview.widgetTypes.account, value: receiptAccount?.value ?? nativeAccount?.value ?? identity.accountOptionId },
         { id: f.attachments, type: preview.widgetTypes.attachments, value: [xlsxCode, pdfCode] },
         ...selectedConnectFields.filter((field) => field.placement === 'topLevel').map(({ widgetId, instanceCode }) => ({ id: widgetId, type: 'connect', value: [instanceCode] })),
       ]

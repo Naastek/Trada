@@ -37,6 +37,7 @@ export function FeishuIdentityMappingsPage() {
 
   const accountById = useMemo(() => new Map(accounts.map((account) => [account.id, account])), [accounts])
   const eligibleAccounts = useMemo(() => accounts.filter((account) => account.status === 'active' && (account.isPlatformAdmin || account.grants.some((grant) => grant.moduleKey === 'expenses' && grant.enabled))), [accounts])
+  const accountManagedByUser = ['textarea', 'input', 'account'].includes(accountWidgetType)
   function add() { setDraft(emptyDraft); setEditorOpen(true); setError(''); setNotice('') }
   function edit(link: FeishuIdentity) { setDraft({ authUserId: link.authUserId, feishuUserId: link.feishuUserId, feishuUserName: link.feishuUserName, accountOptionId: link.accountOptionId }); setEditorOpen(true); setError(''); setNotice('') }
   async function save() {
@@ -61,7 +62,7 @@ export function FeishuIdentityMappingsPage() {
         <tbody>{links.map((link) => {
           const account = accountById.get(link.authUserId)
           const accountOption = accountOptions.find((option) => option.value === link.accountOptionId)
-          return <tr key={link.authUserId}><td>{account ? accountLabel(account) : '账号已不存在或不可见'}</td><td><code>{link.authUserId}</code></td><td>{link.feishuUserName || '未填写名称'}</td><td><code>{link.feishuUserId}</code></td><td>{accountWidgetType === 'account' ? '由飞书官方页面处理' : accountOption?.label || link.accountOptionId || '未配置'}</td><td>{new Date(link.updatedAt).toLocaleString('zh-CN')}</td><td><Button icon={<Pencil size={14} />} onClick={() => edit(link)}>编辑</Button></td></tr>
+          return <tr key={link.authUserId}><td>{account ? accountLabel(account) : '账号已不存在或不可见'}</td><td><code>{link.authUserId}</code></td><td>{link.feishuUserName || '未填写名称'}</td><td><code>{link.feishuUserId}</code></td><td>{['textarea', 'input'].includes(accountWidgetType) ? '用户在工作台维护' : accountWidgetType === 'account' ? '从飞书审批同步' : accountOption?.label || link.accountOptionId || '未配置'}</td><td>{new Date(link.updatedAt).toLocaleString('zh-CN')}</td><td><Button icon={<Pencil size={14} />} onClick={() => edit(link)}>编辑</Button></td></tr>
         })}</tbody>
       </table></div> : <EmptyState message="尚未配置用户匹配。可在下方新增第一条匹配。" />}
     </Panel>
@@ -71,9 +72,9 @@ export function FeishuIdentityMappingsPage() {
         <NativeSelectField id="feishu-mapping-trada-user" label="Trada 登录用户" options={[{ value: '', label: '请选择已开通 Expenses 的用户' }, ...eligibleAccounts.map((account) => ({ value: account.id, label: accountLabel(account) }))]} value={draft.authUserId} onChange={(authUserId) => setDraft((current) => ({ ...current, authUserId }))} />
         <Field id="feishu-mapping-user-id" label="飞书 user_id" value={draft.feishuUserId} onChange={(feishuUserId) => setDraft((current) => ({ ...current, feishuUserId }))} />
         <Field id="feishu-mapping-user-name" label="飞书用户名称（便于识别）" value={draft.feishuUserName} onChange={(feishuUserName) => setDraft((current) => ({ ...current, feishuUserName }))} />
-        {accountWidgetType === 'account' ? <p>原生收款账户由飞书官方审批页展示和处理，Expenses 不提供账户选择或固定绑定。</p> : <NativeSelectField id="feishu-mapping-account" label="飞书收款账户" options={[{ value: '', label: '请选择飞书收款账户' }, ...accountOptions]} value={draft.accountOptionId} onChange={(accountOptionId) => setDraft((current) => ({ ...current, accountOptionId }))} />}
+        {['textarea', 'input'].includes(accountWidgetType) ? <p>报销款收款账户由该用户在 Expenses 报销工作台右上角自行维护。</p> : accountWidgetType === 'account' ? <p>原生收款账户从该用户已经提交的飞书审批同步。</p> : <NativeSelectField id="feishu-mapping-account" label="飞书收款账户" options={[{ value: '', label: '请选择飞书收款账户' }, ...accountOptions]} value={draft.accountOptionId} onChange={(accountOptionId) => setDraft((current) => ({ ...current, accountOptionId }))} />}
       </FormGrid>
-      <ModalActions align="end"><Button disabled={saving || !draft.authUserId || !draft.feishuUserId.trim() || (accountWidgetType !== 'account' && !draft.accountOptionId)} icon={<Save size={15} />} variant="primary" onClick={() => void save()}>{saving ? '正在保存…' : '保存用户匹配'}</Button><Button disabled={saving} onClick={() => { setDraft(emptyDraft); setEditorOpen(false) }}>取消</Button></ModalActions>
+      <ModalActions align="end"><Button disabled={saving || !draft.authUserId || !draft.feishuUserId.trim() || (!accountManagedByUser && !draft.accountOptionId)} icon={<Save size={15} />} variant="primary" onClick={() => void save()}>{saving ? '正在保存…' : '保存用户匹配'}</Button><Button disabled={saving} onClick={() => { setDraft(emptyDraft); setEditorOpen(false) }}>取消</Button></ModalActions>
     </Modal>
   </div>
 }

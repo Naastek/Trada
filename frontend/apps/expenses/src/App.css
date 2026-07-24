@@ -432,6 +432,9 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
 .workbench-preview-modal__content > a:hover, .workbench-preview-modal__content > a:focus-visible, .workbench-detail__filename > a:hover, .workbench-detail__filename > a:focus-visible { text-decoration: underline; }
 .workbench-preview-modal__frame { display: block; width: 100%; height: min(78dvh, 920px); border: 1px solid var(--color-border-panel); border-radius: 7px; background: #e9ecea; }
 .workbench-preview-modal__image { box-sizing: border-box; padding: 12px; object-fit: contain; object-position: center; }
+.receipt-account-modal { width: min(620px, calc(100vw - 32px)); }
+.receipt-account-modal__hint { margin: 0 0 14px; color: var(--color-text-secondary); font-size: 12px; line-height: 1.6; }
+.receipt-account-modal textarea { font-family: inherit; line-height: 1.7; resize: vertical; }
 .workbench-preview-fallback { display: grid; min-height: 218px; place-content: center; justify-items: center; gap: 7px; padding: 18px; color: var(--color-text-secondary); text-align: center; }
 .workbench-preview-fallback p { color: var(--color-text-muted); font-size: 10px; }
 .workbench-preview-fallback button { min-height: 30px; padding: 5px 9px; border: 1px solid var(--color-border-medium); border-radius: 6px; background: var(--color-surface); color: var(--color-brand); font: inherit; font-size: 10px; font-weight: 650; cursor: pointer; }

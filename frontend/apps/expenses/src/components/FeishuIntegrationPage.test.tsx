@@ -82,6 +82,19 @@ describe('FeishuIntegrationPage', () => {
     expect(await screen.findByText(/已读取审批定义.*手工提交一笔测试审批/)).toBeInTheDocument()
   })
 
+  it('routes a text receipt-account widget to each user workbench setting', async () => {
+    api.fetchFeishuOptions.mockResolvedValueOnce({ accountOptions: [], accountWidgetType: 'textarea', categoryOptions: [{ value: 'travel-option', label: '差旅费' }] })
+    api.readFeishuDefinition.mockResolvedValueOnce({ ok: true, approvalCode: 'approval-code', definitionName: '费用报销', fields, categoryOptions: { 差旅费: 'travel-option' }, categoryChoices: [{ value: 'travel-option', label: '差旅费' }], accountChoices: [], accountWidgetType: 'textarea' })
+    render(<FeishuIntegrationPage categories={['差旅费']} isPlatformAdmin />)
+
+    expect(await screen.findByText(/由每位用户在报销工作台右上角“收款账户设置”维护/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '读取审批定义' }))
+
+    expect(await screen.findByText(/识别“报销款收款账户”文本控件/)).toBeInTheDocument()
+    expect(screen.getByLabelText('报销款收款账户控件 ID')).toHaveValue('account')
+    expect(screen.queryByLabelText('收款账户')).not.toBeInTheDocument()
+  })
+
   it('subscribes the saved approval to Feishu events', async () => {
     render(<FeishuIntegrationPage categories={['差旅费']} isPlatformAdmin />)
     await screen.findByText('已绑定：张三')

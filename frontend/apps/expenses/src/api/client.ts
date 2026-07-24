@@ -36,6 +36,7 @@ export interface FeishuConnection { id: string; name: string; appId?: string; ha
 export interface FeishuConnectionDraft { name: string; appId: string; appSecretConfigured: boolean; verificationTokenConfigured?: boolean; tenantKey: string; approvalCode: string; approvalDefinitionId?: string; oauthRedirectUrl: string; enabled: boolean; submitMode: 'review' | 'automatic'; fields: FeishuFieldMapping; categoryOptions: Record<string, string>; updatedAt: string }
 export interface FeishuIdentity { connectionId: string; authUserId: string; feishuUserId: string; feishuUserName: string; accountOptionId: string; nativeAccountConfigured?: boolean; adminManaged?: boolean; updatedAt: string }
 export interface FeishuStatus { connection: FeishuConnection | null; connectionDraft?: FeishuConnectionDraft | null; identity: FeishuIdentity | null; eventSync?: { pending: number; failed: number } }
+export interface ReceiptAccountSetting { value: string; configured: boolean; updatedAt: string }
 export interface FeishuDefinitionReadResult { ok: boolean; approvalCode: string; definitionName: string; fields: FeishuFieldMapping; categoryOptions: Record<string, string>; categoryChoices: Array<{ value: string; label: string }>; accountChoices: Array<{ value: string; label: string }>; accountWidgetType: string }
 export interface FeishuMappingAccount { id: string; username: string; displayName: string; status: 'active' | 'disabled'; isPlatformAdmin: boolean; grants: ModuleGrant[] }
 export interface FeishuConnectOption { instanceCode: string; approvalCode: string; approvalName: string; title: string; serialId: string; status: string; startTime: string; endTime: string; activityType?: string; activityDescription?: string; travelReason?: string; travelItinerary?: string }
@@ -98,6 +99,8 @@ export const readFeishuDefinition = () => requestJson<FeishuDefinitionReadResult
 export const fetchFeishuOptions = () => requestJson<{ accountOptions: Array<{ value: string; label: string }>; accountWidgetType: string; categoryOptions: Array<{ value: string; label: string }> }>('/api/feishu/options')
 export const feishuAuthorizeUrl = () => apiUrl('/api/feishu/oauth/authorize')
 export const saveFeishuAccountOption = (accountOptionId: string) => requestJson<{ identity: FeishuIdentity }>('/api/feishu/identity/account', { method: 'PATCH', body: JSON.stringify({ accountOptionId }) })
+export const fetchReceiptAccountSetting = () => requestJson<{ setting: ReceiptAccountSetting }>('/api/feishu/receipt-account')
+export const saveReceiptAccountSetting = (value: string) => requestJson<{ setting: ReceiptAccountSetting }>('/api/feishu/receipt-account', { method: 'PATCH', body: JSON.stringify({ value }) })
 export const syncFeishuNativeAccount = (serialId: string) => requestJson<{ identity: FeishuIdentity; serialId: string; instanceCode: string; alreadyConfigured: boolean }>('/api/feishu/identity/native-account/sync', { method: 'POST', body: JSON.stringify({ serialId }) })
 export const fetchFeishuIdentityLinks = () => requestJson<{ identityLinks: FeishuIdentity[] }>('/api/feishu/identity-links')
 export const fetchFeishuInbox = () => requestJson<{ notifications: FeishuInboxNotification[] }>('/api/feishu/inbox')

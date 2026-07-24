@@ -1,12 +1,12 @@
 import { DndContext, DragOverlay, KeyboardSensor, PointerSensor, closestCenter, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from '@dnd-kit/core'
-import { AlertTriangle, ArrowDown, ArrowUp, Check, CheckCircle2, Copy, Download, FolderInput, GripVertical, Link, RotateCw, Send, Trash2, X, ZoomIn } from 'lucide-react'
+import { AlertTriangle, ArrowDown, ArrowUp, Check, CheckCircle2, Copy, Download, FolderInput, GripVertical, Link, RotateCw, Save, Send, Settings, Trash2, X, ZoomIn } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type SetStateAction, type UIEvent as ReactUIEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { Button, IconButton, TextAction } from '@trada/ui/controls'
-import { FileInput, NativeSelectField } from '@trada/ui/form'
-import { Modal, useConfirmDialog } from '@trada/ui/surfaces'
+import { FileInput, NativeSelectField, TextAreaField } from '@trada/ui/form'
+import { Modal, ModalActions, useConfirmDialog } from '@trada/ui/surfaces'
 import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
-import { batchItemFileUrl, batchItemReadablePreviewUrl, createBatch, deleteBatch, deleteBatchItem, downloadBatchExport, fetchBatch, fetchBatches, isRuleWritePartialFailure, previewFeishuSubmission, recognizeMissingBatchItems, reclassifyItems, reorderItems, rerecognizeBatchItem, resolveException, submitFeishuApproval, updateBatchItem, uploadBatchItems, type BatchItem, type BatchSummary, type Exception, type FeishuPreview } from '../api/client'
+import { batchItemFileUrl, batchItemReadablePreviewUrl, createBatch, deleteBatch, deleteBatchItem, downloadBatchExport, fetchBatch, fetchBatches, fetchReceiptAccountSetting, isRuleWritePartialFailure, previewFeishuSubmission, recognizeMissingBatchItems, reclassifyItems, reorderItems, rerecognizeBatchItem, resolveException, saveReceiptAccountSetting, submitFeishuApproval, updateBatchItem, uploadBatchItems, type BatchItem, type BatchSummary, type Exception, type FeishuPreview } from '../api/client'
 import { isRailwayInvoiceFilename } from '../railwayTicket'
 import { SubmissionReviewModal } from './SubmissionReviewModal'
 import { applyReclassificationResponse, persistBatchItemReclassification, type WorkbenchBatchPayload } from './workbenchMove'
@@ -206,6 +206,11 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
   const [feishuConnectSelections, setFeishuConnectSelections] = useState<Record<string, string>>({})
   const [feishuSubmitError, setFeishuSubmitError] = useState('')
   const [feishuSubmitting, setFeishuSubmitting] = useState(false)
+  const [receiptAccountOpen, setReceiptAccountOpen] = useState(false)
+  const [receiptAccountValue, setReceiptAccountValue] = useState('')
+  const [receiptAccountLoading, setReceiptAccountLoading] = useState(false)
+  const [receiptAccountSaving, setReceiptAccountSaving] = useState(false)
+  const [receiptAccountError, setReceiptAccountError] = useState('')
   const [batchAuthoritative, setBatchAuthoritative] = useState(false)
   const [authoritativeFetchFailed, setAuthoritativeFetchFailed] = useState(false)
   const [deletingBatchId, setDeletingBatchId] = useState('')
@@ -721,6 +726,26 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
     } catch (cause) { setError(errorMessage(cause, '提交飞书审批失败')) }
     finally { setFeishuSubmitting(false) }
   }
+  async function openReceiptAccountSettings() {
+    setReceiptAccountOpen(true)
+    setReceiptAccountLoading(true)
+    setReceiptAccountError('')
+    try { setReceiptAccountValue((await fetchReceiptAccountSetting()).setting.value) }
+    catch (cause) { setReceiptAccountError(errorMessage(cause, '收款账户设置加载失败')) }
+    finally { setReceiptAccountLoading(false) }
+  }
+  async function persistReceiptAccountSettings() {
+    if (receiptAccountSaving) return
+    setReceiptAccountSaving(true)
+    setReceiptAccountError('')
+    try {
+      const result = await saveReceiptAccountSetting(receiptAccountValue)
+      setReceiptAccountValue(result.setting.value)
+      setReceiptAccountOpen(false)
+      setUploadResult('收款账户设置已保存，提交飞书审批时会自动填写。')
+    } catch (cause) { setReceiptAccountError(errorMessage(cause, '收款账户设置保存失败')) }
+    finally { setReceiptAccountSaving(false) }
+  }
   async function saveSubmissionReviewItem(item: BatchItem, input: { classification_category: string; amount: number; note: string }) {
     if (!data || feishuSubmitting) throw new Error('当前批次暂时不能修改。')
     const batchId = data.batch.id
@@ -784,7 +809,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
       <div className="workbench-overview__identity">{data || restoringBatch ? null : <span>新的报销批次</span>}<h2 id="workbench-title">{data ? batchLabel(data.batch) : restoringBatch ? '正在恢复报销批次' : '分批导入，统一自动归类'}</h2>{data || restoringBatch ? null : <p>第一批可以混合导入；完成后仍可继续补充招待费、餐饮费等文件。</p>}</div>
       <ol className="workbench-steps" aria-label="报销处理流程"><li><span>1</span><strong>添加一批文件</strong></li><li><span>2</span><strong>自动分类</strong></li><li><span>3</span><strong>核对并导出</strong></li></ol>
       <dl className="workbench-summary"><div><dt>发票总数</dt><dd>{exportItems.length} 张</dd></div><div><dt>金额合计</dt><dd>{formatAmount(totalAmount(exportItems))}</dd></div></dl>
-      <div className="workbench-export-actions"><Button aria-label="提交飞书费用报销" disabled={exportBlocked || feishuSubmitting} icon={<Send size={15} />} variant="primary" onClick={() => void submitToFeishu()}>{feishuSubmitting ? '正在提交飞书…' : '提交飞书审批'}</Button><Button aria-label="同时导出 Excel 和 PDF" disabled={exportBlocked} icon={<Download size={15} />} onClick={() => void downloadBoth()}>{downloading === 'both' ? '正在导出两个文件…' : '导出 Excel + PDF'}</Button><Button aria-label="一键复制信息" disabled={exportBlocked || copying} icon={<Copy size={15} />} onClick={() => void copyReimbursementInfo()}>{copying ? '正在复制…' : '一键复制信息'}</Button>{reviewRequiredCount ? <button className="workbench-export-blocker" type="button" onClick={focusReview}><AlertTriangle aria-hidden="true" size={14} />{reviewRequiredLabel}</button> : null}</div>
+      <div className="workbench-export-actions"><Button aria-label="提交飞书费用报销" disabled={exportBlocked || feishuSubmitting} icon={<Send size={15} />} variant="primary" onClick={() => void submitToFeishu()}>{feishuSubmitting ? '正在提交飞书…' : '提交飞书审批'}</Button><Button aria-label="同时导出 Excel 和 PDF" disabled={exportBlocked} icon={<Download size={15} />} onClick={() => void downloadBoth()}>{downloading === 'both' ? '正在导出两个文件…' : '导出 Excel + PDF'}</Button><Button aria-label="一键复制信息" disabled={exportBlocked || copying} icon={<Copy size={15} />} onClick={() => void copyReimbursementInfo()}>{copying ? '正在复制…' : '一键复制信息'}</Button><Button icon={<Settings size={15} />} onClick={() => void openReceiptAccountSettings()}>收款账户设置</Button>{reviewRequiredCount ? <button className="workbench-export-blocker" type="button" onClick={focusReview}><AlertTriangle aria-hidden="true" size={14} />{reviewRequiredLabel}</button> : null}</div>
     </section>
     {error ? <ErrorState message={error} action={authoritativeFetchFailed && data ? <Button onClick={() => void refreshBatch(data.batch.id)}>重试加载</Button> : <Button onClick={() => setError('')}>关闭</Button>} /> : null}
     {uploadResult ? <p className="workbench-success" role="status">{uploadResult}</p> : null}
@@ -821,6 +846,12 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
     </div>
     {categoryMenu && categoryMenuItems.length ? <CategoryContextMenu categories={categoryNames} deleting={Boolean(deletingItemId)} items={categoryMenuItems} moving={categoryMenuItems.some((item) => movingIds.has(item.id))} point={categoryMenu.point} onClose={closeCategoryMenu} onDelete={() => void removeSelectedItems(categoryMenuItems)} onSelect={reclassifySelection} /> : null}
     <Modal className="workbench-preview-modal" open={previewOpen && Boolean(selectedItem && data)} title={selectedItem ? `查看发票：${selectedItem.original_filename}` : '查看发票'} onClose={() => setPreviewOpen(false)}>{selectedItem && data ? <div className="workbench-preview-modal__content">{usesReadablePdfPreview(selectedItem) ? <a href={batchItemFileUrl(data.batch.id, selectedItem.id)} rel="noreferrer" target="_blank">查看原 PDF（全部页）</a> : null}{selectedPreviewFailed ? <div className="workbench-preview-fallback" role="alert"><strong>PDF 高清预览暂时失败</strong><p>可以关闭后重试，或查看上方原 PDF。</p></div> : <img alt={`放大发票预览：${selectedItem.original_filename}`} className="workbench-preview-modal__frame workbench-preview-modal__image" src={selectedPreviewUrl} onError={() => { if (usesReadablePdfPreview(selectedItem)) setPreviewFailedIds((current) => new Set(current).add(selectedItem.id)) }} />}</div> : null}</Modal>
+    <Modal className="receipt-account-modal" open={receiptAccountOpen} title="收款账户设置" onClose={() => { if (!receiptAccountSaving) setReceiptAccountOpen(false) }}>
+      <p className="receipt-account-modal__hint">该设置仅属于当前 Expenses 用户。请完整保留三行格式，提交飞书审批时会自动填入“报销款收款账户”。</p>
+      {receiptAccountError ? <ErrorState message={receiptAccountError} action={receiptAccountLoading ? undefined : <Button onClick={() => void openReceiptAccountSettings()}>重新加载</Button>} /> : null}
+      {receiptAccountLoading ? <LoadingState message="正在加载收款账户设置..." /> : <TextAreaField id="receipt-account-value" label="报销款收款账户" maxLength={1000} rows={6} value={receiptAccountValue} onChange={setReceiptAccountValue} />}
+      <ModalActions align="end"><Button disabled={receiptAccountLoading || receiptAccountSaving} icon={<Save size={15} />} variant="primary" onClick={() => void persistReceiptAccountSettings()}>{receiptAccountSaving ? '正在保存…' : '保存设置'}</Button><Button disabled={receiptAccountSaving} onClick={() => setReceiptAccountOpen(false)}>取消</Button></ModalActions>
+    </Modal>
     <SubmissionReviewModal batchId={data?.batch.id ?? ''} categories={categoryNames} connectSelections={feishuConnectSelections} error={feishuSubmitError} items={exportItems} onClearError={() => setFeishuSubmitError('')} onClose={() => { if (!feishuSubmitting) { setFeishuPreview(null); setFeishuSubmitError('') } }} onConnectSelectionChange={(selectionKey, value) => setFeishuConnectSelections((current) => ({ ...current, [selectionKey]: value }))} onRerecognize={rerecognizeSubmissionReviewItem} onSaveItem={saveSubmissionReviewItem} onSubmit={(reviewedItemIds) => void confirmFeishuSubmission(reviewedItemIds)} open={Boolean(feishuPreview && data)} preview={feishuPreview} submitting={feishuSubmitting} />
     {confirmDialog}
   </div>

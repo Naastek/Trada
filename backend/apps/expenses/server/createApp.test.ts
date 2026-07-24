@@ -143,6 +143,23 @@ describe('Expenses API', () => {
     expect(syncNativeAccountFromSerial).toHaveBeenCalledWith('202607200008', expect.objectContaining({ authUserId: 'a-1' }))
   })
 
+  it('reads and updates only the current actor receipt account setting', async () => {
+    const receiptAccountSetting = vi.fn().mockReturnValue({ value: '户名：\n收款人账号：\n收款人账号开户行：', configured: false, updatedAt: '' })
+    const updateReceiptAccountSetting = vi.fn().mockReturnValue({ value: '户名：张三\n收款人账号：622200\n收款人账号开户行：中国工商银行', configured: true, updatedAt: '2026-07-24T08:00:00.000Z' })
+    const settingApp = createApp(repository, {
+      storageDir: join(directory, 'uploads'),
+      feishuIntegration: { receiptAccountSetting, updateReceiptAccountSetting } as never,
+      authOverride: { authUserId: 'a-1', username: 'operator', displayName: 'Operator', isPlatformAdmin: false },
+    })
+
+    await request(settingApp).get('/api/feishu/receipt-account').expect(200, { setting: { value: '户名：\n收款人账号：\n收款人账号开户行：', configured: false, updatedAt: '' } })
+    const value = '户名：张三\n收款人账号：622200\n收款人账号开户行：中国工商银行'
+    await request(settingApp).patch('/api/feishu/receipt-account').send({ value }).expect(200)
+
+    expect(receiptAccountSetting).toHaveBeenCalledWith(expect.objectContaining({ authUserId: 'a-1' }))
+    expect(updateReceiptAccountSetting).toHaveBeenCalledWith(value, expect.objectContaining({ authUserId: 'a-1' }))
+  })
+
   it('validates an administrator-selected Feishu mapping target against PassAuth access', async () => {
     const accounts = [
       { id: 'enabled-user', status: 'active', isPlatformAdmin: false, grants: [{ moduleKey: 'expenses', enabled: true }] },
