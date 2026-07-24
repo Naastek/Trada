@@ -315,7 +315,8 @@ describe('Workbench', () => {
     renderLoaded()
 
     expect(screen.getByText('新的报销批次')).toBeInTheDocument()
-    expect(screen.getByText('第一批可以混合导入；完成后仍可继续补充招待费、餐饮费等文件。')).toBeInTheDocument()
+    expect(screen.getByText('等待添加报销文件')).toBeInTheDocument()
+    expect(screen.getByText('添加文件后自动识别、查重并分类。')).toBeInTheDocument()
     expect(screen.getByText('导入后，全部文件会集中显示在这里。')).toBeInTheDocument()
   })
 

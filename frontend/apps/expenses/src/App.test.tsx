@@ -19,9 +19,12 @@ function response(body: unknown, status = 200) { return new Response(JSON.string
 describe('Expenses app', () => {
   const storage = new Map<string, string>()
   let currentAccount: { id: string; displayName?: string; isPlatformAdmin: boolean } | null
-  beforeEach(() => { storage.clear(); window.history.replaceState(null, '', '/trada/expenses/'); currentAccount = { id: 'u-1', displayName: '王小明', isPlatformAdmin: true }; Object.defineProperty(window, 'localStorage', { configurable: true, value: { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value), removeItem: (key: string) => storage.delete(key) } }); vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+  let setupStatus: { ready: boolean; connectionConfigured: boolean; identityConfigured: boolean; receiptAccountConfigured: boolean; identity: { feishuUserName: string; feishuUserId: string; adminManaged: boolean } | null; receiptAccountUpdatedAt: string }
+  beforeEach(() => { storage.clear(); window.history.replaceState(null, '', '/trada/expenses/'); currentAccount = { id: 'u-1', displayName: '王小明', isPlatformAdmin: true }; setupStatus = { ready: true, connectionConfigured: true, identityConfigured: true, receiptAccountConfigured: true, identity: { feishuUserName: '王小明', feishuUserId: 'feishu-u-1', adminManaged: false }, receiptAccountUpdatedAt: '2026-07-24T08:00:00.000Z' }; Object.defineProperty(window, 'localStorage', { configurable: true, value: { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value), removeItem: (key: string) => storage.delete(key) } }); vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input)
     if (url.endsWith('/auth/me')) return response({ account: currentAccount })
+    if (url.endsWith('/feishu/setup-status')) return response(setupStatus)
+    if (url.endsWith('/feishu/receipt-account')) return response({ setting: { value: '户名：\n收款人账号：\n收款人账号开户行：', configured: false, updatedAt: '' } })
     if (url.endsWith('/batches')) return response({ batches: [persistedBatch] })
     if (url.endsWith(`/batches/${persistedBatch.id}`)) return response(persistedBatchDetail)
     if (url.includes('/rules/state')) return response(state)
@@ -35,6 +38,19 @@ describe('Expenses app', () => {
     return response({})
   })) })
   afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
+
+  it('blocks the workbench until Feishu identity and receipt account setup are complete', async () => {
+    currentAccount = { id: 'u-2', displayName: '普通用户', isPlatformAdmin: false }
+    setupStatus = { ready: false, connectionConfigured: true, identityConfigured: false, receiptAccountConfigured: false, identity: null, receiptAccountUpdatedAt: '' }
+
+    render(<App />)
+
+    const dialog = await screen.findByRole('dialog', { name: '完成报销前置配置' })
+    expect(within(dialog).getByText('如您在恒伟实创报销，请提前切换浏览器登录飞书至上海实创的飞书账号。')).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: '绑定飞书账号' })).toBeInTheDocument()
+    expect(within(dialog).getByLabelText('报销款收款账户')).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '1. 上传发票（行程单自动剔除）' })).not.toBeInTheDocument()
+  })
 
   it('renders navigation and loads effective rules', async () => {
     render(<App />)
@@ -257,6 +273,7 @@ describe('Expenses app', () => {
       }
       if (url.endsWith('/batches')) return response({ batches: [persistedBatch] })
       if (url.endsWith(`/batches/${persistedBatch.id}`)) return response(persistedBatchDetail)
+      if (url.endsWith('/feishu/setup-status')) return response(setupStatus)
       if (url.includes('/rules/state')) return response(state)
       return response({})
     })

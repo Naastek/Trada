@@ -364,6 +364,18 @@ export function createExpensesDesignModeFetch(): typeof fetch {
     if (pathname === `/api/batches/${batchId}/export.pdf`) return respondForMethod(method, ['GET'], () => blobResponse(designPdfBytes, 'application/pdf', 'expenses-design-export.pdf'))
 
     if (pathname === '/api/feishu/status') return respondForMethod(method, ['GET'], () => jsonResponse({ connection: designConnection, connectionDraft: designDraft, identity: designIdentity }))
+    if (pathname === '/api/feishu/setup-status') return respondForMethod(method, ['GET'], () => {
+      const incomplete = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('setup') === 'incomplete'
+      return jsonResponse(incomplete
+        ? { ready: false, connectionConfigured: true, identityConfigured: false, receiptAccountConfigured: false, identity: null, receiptAccountUpdatedAt: '' }
+        : { ready: true, connectionConfigured: true, identityConfigured: true, receiptAccountConfigured: true, identity: { feishuUserName: designIdentity.feishuUserName, feishuUserId: designIdentity.feishuUserId, adminManaged: designIdentity.adminManaged }, receiptAccountUpdatedAt: '2026-07-24T08:00:00.000Z' })
+    })
+    if (pathname === '/api/feishu/receipt-account') return respondForMethod(method, ['GET', 'PATCH'], () => {
+      const incomplete = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('setup') === 'incomplete'
+      return jsonResponse({ setting: incomplete
+        ? { value: '户名：\n收款人账号：\n收款人账号开户行：', configured: false, updatedAt: '' }
+        : { value: '户名：张三\n收款人账号：6222 0000 0000 1234\n收款人账号开户行：中国工商银行徐汇支行', configured: true, updatedAt: '2026-07-24T08:00:00.000Z' } })
+    })
     if (pathname === '/api/feishu/inbox') return respondForMethod(method, ['GET'], () => jsonResponse({ notifications: [{ id: 'design-submission:approved', type: 'approval_approved', batchId: designBatch.id, instanceCode: 'DESIGN-EXPENSES-APPROVAL', title: '飞书审批已通过', message: '审批实例 DESIGN-EXPENSES-APPROVAL 已完成并通过。', occurredAt: '2026-07-18T03:10:00.000Z' }, { id: 'design-submission:submitted', type: 'submission_succeeded', batchId: designBatch.id, instanceCode: 'DESIGN-EXPENSES-APPROVAL', title: '飞书审批已提交', message: '审批实例 DESIGN-EXPENSES-APPROVAL 已在飞书提交，正在等待审批。', occurredAt: '2026-07-18T03:00:00.000Z' }] }))
     if (pathname === '/api/feishu/options') return respondForMethod(method, ['GET'], () => jsonResponse({ accountOptions: [], accountWidgetType: 'account', categoryOptions: [{ value: 'traffic', label: '交通费' }, { value: 'travel', label: '差旅费' }, { value: 'entertainment', label: '招待费' }] }))
     if (pathname === '/api/feishu/identity/native-account/sync') return respondForMethod(method, ['POST'], () => jsonResponse({ identity: designIdentity, serialId: '202607200008', instanceCode: 'DESIGN-ACCOUNT-SAMPLE', alreadyConfigured: false }))

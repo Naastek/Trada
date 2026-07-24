@@ -674,6 +674,40 @@ export class ExpensesFeishuIntegration {
       from expenses_feishu_events`).get() as { pending: number | null; failed: number | null } : null
     return { connection: actor.isPlatformAdmin ? this.publicConnection(connection) : connection && connection.enabled ? { id: connection.id, name: connection.name, submitMode: connection.submitMode, enabled: true } : null, connectionDraft: actor.isPlatformAdmin ? this.connectionDraft(actor) : null, identity, eventSync: eventSync ? { pending: eventSync.pending ?? 0, failed: eventSync.failed ?? 0 } : undefined }
   }
+  setupStatus(actor: ExpensesActor) {
+    const connection = this.connection(false)
+    const identity = connection ? this.identity(actor.authUserId) : null
+    const receiptAccount = this.db.prepare('select encrypted_value, updated_at from expenses_feishu_receipt_accounts where auth_user_id = ?').get(actor.authUserId) as { encrypted_value: string; updated_at: string } | undefined
+    let receiptAccountConfigured = false
+    if (receiptAccount?.encrypted_value) {
+      try {
+        receiptAccountConfigured = Boolean(this.decrypt(receiptAccount.encrypted_value).trim())
+      } catch {
+        receiptAccountConfigured = false
+      }
+    }
+    const connectionConfigured = Boolean(connection?.enabled)
+    const identityConfigured = Boolean(identity)
+    return {
+      ready: connectionConfigured && identityConfigured && receiptAccountConfigured,
+      connectionConfigured,
+      identityConfigured,
+      receiptAccountConfigured,
+      identity: identity ? {
+        feishuUserName: identity.feishuUserName,
+        feishuUserId: identity.feishuUserId,
+        adminManaged: identity.adminManaged,
+      } : null,
+      receiptAccountUpdatedAt: receiptAccountConfigured ? receiptAccount?.updated_at ?? '' : '',
+    }
+  }
+  assertUserSetupReady(actor: ExpensesActor) {
+    const status = this.setupStatus(actor)
+    if (!status.connectionConfigured) throw new HttpError(409, 'Expenses 飞书报销流程尚未配置或已停用，请联系管理员')
+    if (!status.identityConfigured) throw new HttpError(409, '请先绑定飞书账号后再使用报销工作台')
+    if (!status.receiptAccountConfigured) throw new HttpError(409, '请先完整填写本人收款账户后再使用报销工作台')
+    return status
+  }
   saveConnectionDraft(value: unknown, actor: ExpensesActor) {
     this.requireAdmin(actor)
     const input = connectionDraftInput(value)

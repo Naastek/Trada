@@ -37,6 +37,14 @@ export interface FeishuConnectionDraft { name: string; appId: string; appSecretC
 export interface FeishuIdentity { connectionId: string; authUserId: string; feishuUserId: string; feishuUserName: string; accountOptionId: string; nativeAccountConfigured?: boolean; adminManaged?: boolean; updatedAt: string }
 export interface FeishuStatus { connection: FeishuConnection | null; connectionDraft?: FeishuConnectionDraft | null; identity: FeishuIdentity | null; eventSync?: { pending: number; failed: number } }
 export interface ReceiptAccountSetting { value: string; configured: boolean; updatedAt: string }
+export interface ExpensesSetupStatus {
+  ready: boolean
+  connectionConfigured: boolean
+  identityConfigured: boolean
+  receiptAccountConfigured: boolean
+  identity: { feishuUserName: string; feishuUserId: string; adminManaged: boolean } | null
+  receiptAccountUpdatedAt: string
+}
 export interface FeishuDefinitionReadResult { ok: boolean; approvalCode: string; definitionName: string; fields: FeishuFieldMapping; categoryOptions: Record<string, string>; categoryChoices: Array<{ value: string; label: string }>; accountChoices: Array<{ value: string; label: string }>; accountWidgetType: string }
 export interface FeishuMappingAccount { id: string; username: string; displayName: string; status: 'active' | 'disabled'; isPlatformAdmin: boolean; grants: ModuleGrant[] }
 export interface FeishuConnectOption { instanceCode: string; approvalCode: string; approvalName: string; title: string; serialId: string; status: string; startTime: string; endTime: string; activityType?: string; activityDescription?: string; travelReason?: string; travelItinerary?: string }
@@ -91,6 +99,7 @@ export const batchItemReadablePreviewUrl = (batchId: string, itemId: string) => 
 export const reorderItems = (batchId: string, order: string[]) => requestJson<{ items: BatchItem[] }>(`/api/batches/${encodeURIComponent(batchId)}/items/reorder`, { method: 'PATCH', body: JSON.stringify({ order }) })
 export const resolveException = (batchId: string, exceptionId: string, input: { category?: string; pairWithItemId?: string; applyAsDefault?: boolean; itemTypeKey?: string }) => requestJson<{ exception: Exception; item: BatchItem }>(`/api/batches/${encodeURIComponent(batchId)}/exceptions/${encodeURIComponent(exceptionId)}/resolve`, { method: 'POST', body: JSON.stringify(input) })
 export const fetchFeishuStatus = () => requestJson<FeishuStatus>('/api/feishu/status')
+export const fetchExpensesSetupStatus = () => requestJson<ExpensesSetupStatus>('/api/feishu/setup-status')
 export const saveFeishuConnection = (input: Omit<FeishuConnection, 'id' | 'hasAppSecret' | 'hasVerificationToken' | 'updatedAt'> & { appId: string; appSecret?: string; verificationToken?: string; approvalCode: string; oauthRedirectUrl: string; fields: FeishuFieldMapping; categoryOptions: Record<string, string> }) => requestJson<{ connection: FeishuConnection }>('/api/feishu/connection', { method: 'PUT', body: JSON.stringify(input) })
 export const saveFeishuConnectionDraft = (input: Omit<FeishuConnection, 'id' | 'hasAppSecret' | 'hasVerificationToken' | 'updatedAt'> & { appId: string; appSecret?: string; verificationToken?: string; approvalCode: string; oauthRedirectUrl: string; fields: FeishuFieldMapping; categoryOptions: Record<string, string> }) => requestJson<{ draft: FeishuConnectionDraft }>('/api/feishu/connection-draft', { method: 'PUT', keepalive: true, body: JSON.stringify(input) })
 export const verifyFeishuConnection = () => requestJson<{ ok: boolean; approvalCode: string; definitionName: string; checkedFields: number }>('/api/feishu/connection/verify', { method: 'POST' })

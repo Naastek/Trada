@@ -431,6 +431,11 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     if (!options.feishuIntegration) throw new HttpError(503, '飞书集成尚未启用')
     response.json(options.feishuIntegration.getStatus(actor))
   })
+  app.get('/api/feishu/setup-status', (request, response) => {
+    const actor = requireActor(request as AuthenticatedRequest)
+    if (!options.feishuIntegration) throw new HttpError(503, '飞书集成尚未启用')
+    response.json(options.feishuIntegration.setupStatus(actor))
+  })
   app.put('/api/feishu/connection', (request, response, next) => {
     try {
       const actor = requireActor(request as AuthenticatedRequest)
@@ -689,6 +694,14 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     const actor = requireActor(request as AuthenticatedRequest)
     if (!actor.isPlatformAdmin) throw new HttpError(403, '仅平台管理员可以修改 PDF 导出设置')
     response.json({ config: repository.updatePdfExportSettings(request.body, actor), can_manage: true })
+  })
+  app.use('/api/batches', (request, _response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      if (!options.feishuIntegration) { next(); return }
+      options.feishuIntegration.assertUserSetupReady(actor)
+      next()
+    } catch (error) { next(error) }
   })
   app.post('/api/batches', (request, response) => {
     const actor = requireActor(request as AuthenticatedRequest)

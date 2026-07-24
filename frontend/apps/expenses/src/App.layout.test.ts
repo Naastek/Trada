@@ -26,7 +26,7 @@ describe('Expenses workbench desktop layout', () => {
 
   it('keeps the desktop detail column in the base workbench grid', () => {
     expect(css).toMatch(/\.workbench-flow \{[^}]*grid-template-columns: 240px minmax\(320px, 1fr\) 320px;/)
-    expect(css).toMatch(/\.workbench-overview \{[^}]*grid-template-columns: minmax\(260px, 1fr\) minmax\(420px, auto\);/)
+    expect(css).toMatch(/\.workbench-overview \{[^}]*grid-template-columns: minmax\(260px, 1fr\) auto auto;/)
     expect(css).not.toContain('workbench-flow--detail-open')
   })
 

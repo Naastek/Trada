@@ -799,6 +799,13 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
     reviewRef.current?.focus({ preventScroll: true })
   }
   const restoringBatch = Boolean(targetBatchId && data?.batch.id !== targetBatchId)
+  const overviewStatus = !data && !restoringBatch
+    ? { tone: 'neutral', title: '等待添加报销文件', detail: '添加文件后自动识别、查重并分类。' }
+    : !batchAuthoritative
+      ? { tone: 'neutral', title: '正在校验批次', detail: '校验完成前暂不能提交或导出。' }
+      : reviewRequiredCount
+        ? { tone: 'attention', title: `${reviewRequiredCount} 项待处理`, detail: exportHint }
+        : { tone: 'ready', title: '可以提交飞书审批', detail: exportHint }
   const classificationBoard = data ? <DndContext accessibility={{ screenReaderInstructions: { draggable: '按空格键拾取文件，再用方向键选择目标分类，按空格键放下。也可以聚焦卡片后按 Shift 加 F10 打开分类菜单。' } }} collisionDetection={closestCenter} sensors={sensors} onDragCancel={() => setActiveDragItemId(null)} onDragEnd={onReviewDragEnd} onDragStart={onReviewDragStart}><div className="workbench-board">{occupiedCategoryNames.map((category) => <CategoryGroup allItems={items} category={category} deletingItemId={deletingItemId} disabled={batchMutationsBlocked} items={reviewItems.filter((item) => item.classification_status !== 'exception' && item.classification_category === category)} key={category} movingIds={movingIds} onDelete={(item) => void removeItem(item)} onOpenCategoryMenu={openCategoryMenu} onSelect={(itemId) => requestDetailSelection(itemId)} onToggle={toggleBatchSelection} selectedItemId={selectedItem?.id ?? null} selectedItemIds={selectedItemIds} />)}{emptyCategoryNames.length ? <section aria-label={`可直接拖入的空类别（${emptyCategoryNames.length}）`} className="workbench-empty-categories"><header><strong>其他类别</strong><span>可直接拖入</span></header><div>{emptyCategoryNames.map((category) => <CategoryDropChip category={category} disabled={batchMutationsBlocked} key={category} />)}</div></section> : null}</div><DragOverlay adjustScale={false} dropAnimation={null}>{activeDragItem ? <article className="workbench-item workbench-item--overlay"><div className="workbench-item__select"><ReviewItemContent item={activeDragItem} order={visibleItems(items).findIndex((item) => item.id === activeDragItem.id) + 1} overlay /></div></article> : null}</DragOverlay></DndContext> : restoringBatch ? <LoadingState message="正在加载批次分类结果..." /> : <EmptyState message="上传后，系统会按默认规则和用户创建的分类文件夹自动归类。" />
 
   if (!hasPresentedWorkbench && activeBatchId && data?.batch.id !== activeBatchId) return <div className="workbench"><LoadingState message="正在恢复报销批次..." /></div>
@@ -806,10 +813,16 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
   return <div className="workbench">
     <h2 className="sr-only">1. 上传发票（行程单自动剔除）</h2>
     <section className="workbench-overview" aria-labelledby="workbench-title">
-      <div className="workbench-overview__identity">{data || restoringBatch ? null : <span>新的报销批次</span>}<h2 id="workbench-title">{data ? batchLabel(data.batch) : restoringBatch ? '正在恢复报销批次' : '分批导入，统一自动归类'}</h2>{data || restoringBatch ? null : <p>第一批可以混合导入；完成后仍可继续补充招待费、餐饮费等文件。</p>}</div>
-      <ol className="workbench-steps" aria-label="报销处理流程"><li><span>1</span><strong>添加一批文件</strong></li><li><span>2</span><strong>自动分类</strong></li><li><span>3</span><strong>核对并导出</strong></li></ol>
-      <dl className="workbench-summary"><div><dt>发票总数</dt><dd>{exportItems.length} 张</dd></div><div><dt>金额合计</dt><dd>{formatAmount(totalAmount(exportItems))}</dd></div></dl>
-      <div className="workbench-export-actions"><Button aria-label="提交飞书费用报销" disabled={exportBlocked || feishuSubmitting} icon={<Send size={15} />} variant="primary" onClick={() => void submitToFeishu()}>{feishuSubmitting ? '正在提交飞书…' : '提交飞书审批'}</Button><Button aria-label="同时导出 Excel 和 PDF" disabled={exportBlocked} icon={<Download size={15} />} onClick={() => void downloadBoth()}>{downloading === 'both' ? '正在导出两个文件…' : '导出 Excel + PDF'}</Button><Button aria-label="一键复制信息" disabled={exportBlocked || copying} icon={<Copy size={15} />} onClick={() => void copyReimbursementInfo()}>{copying ? '正在复制…' : '一键复制信息'}</Button><Button icon={<Settings size={15} />} onClick={() => void openReceiptAccountSettings()}>收款账户设置</Button>{reviewRequiredCount ? <button className="workbench-export-blocker" type="button" onClick={focusReview}><AlertTriangle aria-hidden="true" size={14} />{reviewRequiredLabel}</button> : null}</div>
+      <div className="workbench-overview__primary">
+        <div className="workbench-overview__identity">{data || restoringBatch ? null : <span>新的报销批次</span>}<h2 id="workbench-title">{data ? batchLabel(data.batch) : restoringBatch ? '正在恢复报销批次' : '分批导入，统一自动归类'}</h2></div>
+        <div className={`workbench-readiness workbench-readiness--${overviewStatus.tone}`} role="status">{overviewStatus.tone === 'attention' ? <AlertTriangle aria-hidden="true" size={16} /> : <CheckCircle2 aria-hidden="true" size={16} />}<span><strong>{overviewStatus.title}</strong><small>{overviewStatus.detail}</small></span></div>
+      </div>
+      <dl className="workbench-summary"><div><dt>发票</dt><dd>{exportItems.length} 张</dd></div><div><dt>金额</dt><dd>{formatAmount(totalAmount(exportItems))}</dd></div><div><dt>待处理</dt><dd>{reviewRequiredCount} 项</dd></div></dl>
+      <div className="workbench-export-actions">
+        <div className="workbench-export-actions__primary"><Button aria-label="提交飞书费用报销" disabled={exportBlocked || feishuSubmitting} icon={<Send size={15} />} variant="primary" onClick={() => void submitToFeishu()}>{feishuSubmitting ? '正在提交飞书…' : '提交飞书审批'}</Button><Button aria-label="同时导出 Excel 和 PDF" disabled={exportBlocked} icon={<Download size={15} />} onClick={() => void downloadBoth()}>{downloading === 'both' ? '正在导出两个文件…' : '导出 Excel + PDF'}</Button></div>
+        <div className="workbench-export-actions__utility"><Button aria-label="一键复制信息" disabled={exportBlocked || copying} icon={<Copy size={15} />} onClick={() => void copyReimbursementInfo()}>{copying ? '正在复制…' : '复制信息'}</Button><Button aria-label="收款账户设置" icon={<Settings size={15} />} onClick={() => void openReceiptAccountSettings()}>收款账户</Button></div>
+        {reviewRequiredCount ? <button className="workbench-export-blocker" type="button" onClick={focusReview}><AlertTriangle aria-hidden="true" size={14} />{reviewRequiredLabel}</button> : null}
+      </div>
     </section>
     {error ? <ErrorState message={error} action={authoritativeFetchFailed && data ? <Button onClick={() => void refreshBatch(data.batch.id)}>重试加载</Button> : <Button onClick={() => setError('')}>关闭</Button>} /> : null}
     {uploadResult ? <p className="workbench-success" role="status">{uploadResult}</p> : null}

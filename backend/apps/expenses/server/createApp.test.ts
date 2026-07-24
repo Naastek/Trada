@@ -12,6 +12,7 @@ import request from 'supertest'
 import sharp from 'sharp'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { assertBatchUploadTotalSize, createApp, createBatchUpload, extractInvoiceAmountCents, extractInvoiceIdentity, MAX_REQUEST_UPLOAD_BYTES, recognizeInvoiceAmount, validateFeishuMappingTarget } from './createApp.js'
+import { HttpError } from './httpError.js'
 import { createRepository, type Repository } from './repository.js'
 
 describe('Expenses API', () => {
@@ -158,6 +159,21 @@ describe('Expenses API', () => {
 
     expect(receiptAccountSetting).toHaveBeenCalledWith(expect.objectContaining({ authUserId: 'a-1' }))
     expect(updateReceiptAccountSetting).toHaveBeenCalledWith(value, expect.objectContaining({ authUserId: 'a-1' }))
+  })
+
+  it('reports setup readiness and blocks batch APIs until both user prerequisites are complete', async () => {
+    const setupStatus = vi.fn().mockReturnValue({ ready: false, connectionConfigured: true, identityConfigured: false, receiptAccountConfigured: false, identity: null, receiptAccountUpdatedAt: '' })
+    const assertUserSetupReady = vi.fn(() => { throw new HttpError(409, '请先绑定飞书账号后再使用报销工作台') })
+    const setupApp = createApp(repository, {
+      storageDir: join(directory, 'uploads'),
+      feishuIntegration: { setupStatus, assertUserSetupReady } as never,
+      authOverride: { authUserId: 'a-1', username: 'operator', displayName: 'Operator', isPlatformAdmin: false },
+    })
+
+    await request(setupApp).get('/api/feishu/setup-status').expect(200, { ready: false, connectionConfigured: true, identityConfigured: false, receiptAccountConfigured: false, identity: null, receiptAccountUpdatedAt: '' })
+    await request(setupApp).get('/api/batches').expect(409, { message: '请先绑定飞书账号后再使用报销工作台' })
+    expect(setupStatus).toHaveBeenCalledWith(expect.objectContaining({ authUserId: 'a-1' }))
+    expect(assertUserSetupReady).toHaveBeenCalledWith(expect.objectContaining({ authUserId: 'a-1' }))
   })
 
   it('validates an administrator-selected Feishu mapping target against PassAuth access', async () => {

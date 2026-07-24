@@ -627,11 +627,25 @@ describe('Expenses Feishu integration', () => {
       configured: false,
       updatedAt: '',
     })
+    expect(integration.setupStatus(actor)).toMatchObject({
+      ready: false,
+      connectionConfigured: true,
+      identityConfigured: true,
+      receiptAccountConfigured: false,
+    })
+    expect(() => integration.assertUserSetupReady(actor)).toThrow('完整填写本人收款账户')
     await expect(integration.preview('batch-1', actor)).rejects.toThrow('收款账户设置')
     expect(() => integration.updateReceiptAccountSetting('户名：张三\n收款人账号：\n收款人账号开户行：中国工商银行', actor)).toThrow('请填写收款人账号')
 
     const value = '户名：张三\n收款人账号：6222 0000 0000 1234\n收款人账号开户行：中国工商银行徐汇支行'
     expect(integration.updateReceiptAccountSetting(value, actor)).toMatchObject({ value, configured: true })
+    expect(integration.setupStatus(actor)).toMatchObject({
+      ready: true,
+      connectionConfigured: true,
+      identityConfigured: true,
+      receiptAccountConfigured: true,
+    })
+    expect(integration.assertUserSetupReady(actor)).toMatchObject({ ready: true })
     const stored = (integration as unknown as { db: { prepare(sql: string): { get(...args: unknown[]): { encrypted_value: string } } } }).db.prepare('select encrypted_value from expenses_feishu_receipt_accounts where auth_user_id = ?').get(actor.authUserId)
     expect(stored.encrypted_value).not.toContain('6222')
     expect(integration.receiptAccountSetting({ ...actor, authUserId: 'another-user' })).toMatchObject({ configured: false })
