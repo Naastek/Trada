@@ -329,6 +329,9 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
 .workbench-queue-import__actions { display: grid; gap: 7px; }
 .workbench-queue-file-input { min-width: 0; }
 .workbench-queue-file-input > span { font-size: 10px; font-weight: 700; }
+.workbench-upload-category { min-width: 0; }
+.workbench-upload-category .field > span { font-size: 10px; font-weight: 700; }
+.workbench-upload-category select { width: 100%; }
 .workbench-queue-file-input .file-input-control, .workbench-queue-import__actions .button { justify-content: center; width: 100%; }
 .workbench-queue-import .workbench-upload-progress { min-width: 0; font-size: 9px; }
 .workbench-queue__list { display: grid; gap: 6px; margin-top: 10px; }

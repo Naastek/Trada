@@ -257,7 +257,58 @@ function queryInstanceCandidate(value: Record<string, unknown>) {
     startTime: text(instance.start_time),
     endTime: text(instance.end_time),
     userId: text(instance.user_id),
+    activityType: '',
+    activityDescription: '',
   }
+}
+
+function displayWidgetValue(widget: Record<string, unknown>) {
+  const choices = new Map(widgetOptionChoices(widget).map((choice) => [choice.value, choice.label]))
+  const render = (value: unknown, depth = 0): string => {
+    if (depth > 4 || value === null || value === undefined) return ''
+    if (typeof value === 'string') {
+      const normalized = value.trim()
+      if (!normalized) return ''
+      if ((normalized.startsWith('{') && normalized.endsWith('}')) || (normalized.startsWith('[') && normalized.endsWith(']'))) {
+        try { return render(JSON.parse(normalized) as unknown, depth + 1) } catch { /* Treat the value as display text. */ }
+      }
+      return choices.get(normalized) ?? normalized
+    }
+    if (typeof value === 'number' || typeof value === 'boolean') return String(value)
+    if (Array.isArray(value)) return [...new Set(value.map((entry) => render(entry, depth + 1)).filter(Boolean))].join('、')
+    if (!object(value)) return ''
+    for (const key of ['text', 'name', 'label', 'display_name', 'value']) {
+      const rendered = render(value[key], depth + 1)
+      if (rendered) return rendered
+    }
+    const values = Object.values(value).map((entry) => render(entry, depth + 1)).filter(Boolean)
+    return values.length === 1 ? values[0]! : ''
+  }
+  return render(widget.value).slice(0, 500)
+}
+
+function instanceNamedFieldValue(instance: Record<string, unknown>, name: string) {
+  const candidates = definitionObjects(instance).filter((entry) => Object.hasOwn(entry, 'value') && widgetLabel(entry).includes(name))
+  const widget = candidates.find((entry) => widgetLabel(entry) === name) ?? candidates[0]
+  return widget ? displayWidgetValue(widget) : ''
+}
+
+function activityMetadata(instance: Record<string, unknown>) {
+  return {
+    activityType: instanceNamedFieldValue(instance, '活动经费类型'),
+    activityDescription: instanceNamedFieldValue(instance, '活动说明'),
+  }
+}
+
+function activityTypeCategory(value: string) {
+  const normalized = value.replace(/\s+/g, '')
+  if (normalized.includes('团建') || normalized.includes('团队建设') || normalized.includes('团队活动') || normalized.includes('员工活动')) return '团建费'
+  if (normalized.includes('招待') || normalized.includes('接待')) return '招待费'
+  return normalized
+}
+
+function activityTypeMatchesCategory(activityType: string, category: string) {
+  return activityTypeCategory(activityType) === activityTypeCategory(category)
 }
 
 async function responseJson(response: Response, fallback: string) {
@@ -404,6 +455,7 @@ interface InboxRow { id: string; batch_id: string; instance_code: string; submit
 export class ExpensesFeishuIntegration {
   private readonly db: DatabaseSync
   private readonly encryptionKey: Buffer
+  private readonly activityMetadataCache = new Map<string, { expiresAt: number; value?: ReturnType<typeof activityMetadata>; inFlight?: Promise<ReturnType<typeof activityMetadata>> }>()
   constructor(
     sqlitePath: string,
     private readonly repository: Repository,
@@ -475,6 +527,29 @@ export class ExpensesFeishuIntegration {
 
   close() { this.db.close() }
   private timestamp() { return (this.options.now?.() ?? new Date()).toISOString() }
+  private activityMetadataFor(connection: FeishuConnection, instanceCode: string) {
+    const now = Date.now()
+    for (const [key, entry] of this.activityMetadataCache) if (entry.expiresAt <= now) this.activityMetadataCache.delete(key)
+    const key = `${connection.revision}:${instanceCode}`
+    const cached = this.activityMetadataCache.get(key)
+    if (cached?.value) return Promise.resolve(cached.value)
+    if (cached?.inFlight) return cached.inFlight
+    const inFlight = this.api.getApprovalInstance(connection, instanceCode).then(activityMetadata)
+    this.activityMetadataCache.set(key, { expiresAt: now + 30_000, inFlight })
+    while (this.activityMetadataCache.size > 300) {
+      const oldestKey = this.activityMetadataCache.keys().next().value
+      if (typeof oldestKey !== 'string') break
+      this.activityMetadataCache.delete(oldestKey)
+    }
+    return inFlight.then((value) => {
+      this.activityMetadataCache.delete(key)
+      this.activityMetadataCache.set(key, { expiresAt: Date.now() + 30_000, value })
+      return value
+    }).catch((error: unknown) => {
+      this.activityMetadataCache.delete(key)
+      throw error
+    })
+  }
   private releaseSubmittedBatch(batchId: string, ownerAuthUserId: string, attempt = 0) {
     try { this.repository.releaseBatchExport(batchId, ownerAuthUserId) }
     catch (error) {
@@ -891,15 +966,43 @@ export class ExpensesFeishuIntegration {
     const usedCategoryOptionIds = new Set(preview.details.map((row) => connection.categoryOptions[row.category]).filter(Boolean))
     const requiredConnectFields = definition.connectRequirements.filter((requirement) => requirement.categoryOptionIds.length === 0 || requirement.categoryOptionIds.some((optionId) => usedCategoryOptionIds.has(optionId)))
     const queriedInstances = requiredConnectFields.length ? await this.api.queryApprovalInstances(connection, identity.feishuUserId) : []
-    const candidates = queriedInstances.map(queryInstanceCandidate).filter((candidate) => candidate.instanceCode && candidate.userId === identity.feishuUserId)
+    let candidates = queriedInstances.map(queryInstanceCandidate).filter((candidate) => candidate.instanceCode && candidate.userId === identity.feishuUserId)
+    const activityCategoryOptionIds = new Set(Object.entries(connection.categoryOptions).filter(([category]) => ['招待费', '团建费'].includes(activityTypeCategory(category))).map(([, optionId]) => optionId))
+    const isActivityRequirement = (requirement: ConnectRequirement) => requirement.categoryOptionIds.some((optionId) => activityCategoryOptionIds.has(optionId))
+    const activityDefinitionIds = new Set(requiredConnectFields.filter(isActivityRequirement).flatMap((requirement) => requirement.definitionIds))
+    const activityCandidates = candidates.filter((candidate) => activityDefinitionIds.has(candidate.definitionId)).sort((left, right) => right.startTime.localeCompare(left.startTime)).slice(0, 100)
+    const activityMetadataByInstance = new Map<string, ReturnType<typeof activityMetadata>>()
+    let activityCandidateLoadFailures = 0
+    for (let index = 0; index < activityCandidates.length; index += 5) {
+      const chunk = activityCandidates.slice(index, index + 5)
+      const details = await Promise.allSettled(chunk.map(async (candidate) => [candidate.instanceCode, await this.activityMetadataFor(connection, candidate.instanceCode)] as const))
+      for (const detail of details) {
+        if (detail.status === 'fulfilled') activityMetadataByInstance.set(detail.value[0], detail.value[1])
+        else activityCandidateLoadFailures += 1
+      }
+    }
+    candidates = candidates.map((candidate) => ({ ...candidate, ...activityMetadataByInstance.get(candidate.instanceCode) }))
     const connectFields = requiredConnectFields.flatMap((requirement) => {
       const categories = preview.details.filter((row) => requirement.categoryOptionIds.length === 0 || requirement.categoryOptionIds.includes(connection.categoryOptions[row.category])).map((row) => row.category)
-      const options = candidates.filter((candidate) => requirement.definitionIds.includes(candidate.definitionId)).sort((left, right) => right.startTime.localeCompare(left.startTime)).slice(0, 100).map((candidate) => ({
-        instanceCode: candidate.instanceCode, approvalCode: candidate.approvalCode, approvalName: candidate.approvalName || requirement.name,
-        title: candidate.title, serialId: candidate.serialId, status: candidate.status, startTime: candidate.startTime, endTime: candidate.endTime,
-      }))
-      if (requirement.placement === 'topLevel') return [{ widgetId: requirement.widgetId, selectionKey: requirement.widgetId, name: requirement.name, required: requirement.required, placement: requirement.placement, categories, options }]
-      return categories.map((category) => ({ widgetId: requirement.widgetId, selectionKey: `${requirement.widgetId}:${connection.categoryOptions[category]}`, name: categories.length > 1 ? `${requirement.name}（${category}）` : requirement.name, required: requirement.required, placement: requirement.placement, categories: [category], options }))
+      const activityRequirement = isActivityRequirement(requirement)
+      const optionsFor = (category = '') => candidates
+        .filter((candidate) => requirement.definitionIds.includes(candidate.definitionId))
+        .filter((candidate) => !activityRequirement || Boolean(candidate.activityType) && (!category || activityTypeMatchesCategory(candidate.activityType, category)))
+        .sort((left, right) => right.startTime.localeCompare(left.startTime))
+        .slice(0, 100)
+        .map((candidate) => ({
+          instanceCode: candidate.instanceCode, approvalCode: candidate.approvalCode, approvalName: candidate.approvalName || requirement.name,
+          title: candidate.title, serialId: candidate.serialId, status: candidate.status, startTime: candidate.startTime, endTime: candidate.endTime,
+          activityType: candidate.activityType, activityDescription: candidate.activityDescription,
+        }))
+      const options = optionsFor()
+      const loadWarning = activityRequirement && activityCandidateLoadFailures ? `有 ${activityCandidateLoadFailures} 条活动经费申请暂时无法读取，已隐藏；请稍后重新打开本窗口。` : ''
+      if (requirement.placement === 'topLevel') return [{ widgetId: requirement.widgetId, selectionKey: requirement.widgetId, name: requirement.name, required: requirement.required, placement: requirement.placement, categories, options, loadWarning }]
+      return categories.map((category) => {
+        const categoryOptions = optionsFor(category)
+        const approvalName = categoryOptions[0]?.approvalName || requirement.name
+        return { widgetId: requirement.widgetId, selectionKey: `${requirement.widgetId}:${connection.categoryOptions[category]}`, name: `${category} → ${approvalName}`, required: requirement.required, placement: requirement.placement, categories: [category], options: categoryOptions, loadWarning }
+      })
     })
     return { ...preview, details: preview.details.map((row) => ({ ...row, reimbursementType: definition.categoryOptionLabels[row.category] })), batchId, batchUpdatedAt: detail.batch.updated_at, connectionRevision: connection.revision, submitMode: connection.submitMode, accountOptionId: identity.accountOptionId, accountBindingKey: nativeAccount?.bindingKey ?? identity.updatedAt, feishuUserId: identity.feishuUserId, feishuUserName: identity.feishuUserName, attachments: ['报销明细.xlsx', '报销附件.pdf'], widgetTypes: definition.widgetTypes, connectFields }
   }
@@ -924,6 +1027,10 @@ export class ExpensesFeishuIntegration {
       if (text(instance.user_id || instance.open_id) !== identity.feishuUserId) throw new HttpError(409, `${field.name}不属于当前飞书审批发起人`)
       if (text(instance.status).toUpperCase() !== 'APPROVED') throw new HttpError(409, `${field.name}尚未审批通过，请重新选择`)
       if (text(instance.approval_code) && text(instance.approval_code) !== option.approvalCode) throw new HttpError(409, `${field.name}所属审批流程不匹配`)
+      if (option.activityType) {
+        const currentActivityType = activityMetadata(instance).activityType
+        if (!currentActivityType || field.categories.some((category) => !activityTypeMatchesCategory(currentActivityType, category))) throw new HttpError(409, `${field.name}的活动经费类型与费用明细不匹配`)
+      }
       selectedConnectFields.push({ widgetId: field.widgetId, instanceCode, placement: field.placement, categories: field.categories })
     }
     let submission = this.db.prepare('select * from expenses_feishu_submissions where batch_id = ? and batch_updated_at = ? and owner_auth_user_id = ?').get(batchId, preview.batchUpdatedAt, actor.authUserId) as unknown as SubmissionRow | undefined

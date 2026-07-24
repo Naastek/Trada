@@ -58,6 +58,22 @@ describe('Workbench', () => {
     expect(api.fetchBatch).toHaveBeenCalledWith('batch-1')
   })
 
+  it('assigns the selected category only to the current file upload', async () => {
+    renderLoaded({ batch, items: [autoItem], exceptions: [] }, { categories: ['交通费', '招待费'] })
+    const firstFile = new File(['hospitality'], '招待发票.pdf', { type: 'application/pdf' })
+    fireEvent.change(uploadInput(), { target: { files: [firstFile] } })
+    fireEvent.change(screen.getByLabelText('本次文件分类'), { target: { value: '招待费' } })
+    fireEvent.click(screen.getByRole('button', { name: /创建批次/ }))
+
+    await waitFor(() => expect(api.uploadBatchItems).toHaveBeenCalledWith('batch-1', [firstFile], '招待费'))
+    expect(screen.getByLabelText('本次文件分类')).toHaveValue('')
+
+    const nextFile = new File(['courier'], '快递发票.pdf', { type: 'application/pdf' })
+    fireEvent.change(uploadInput(), { target: { files: [nextFile] } })
+    fireEvent.click(screen.getByRole('button', { name: '追加并自动分类' }))
+    await waitFor(() => expect(api.uploadBatchItems).toHaveBeenLastCalledWith('batch-1', [nextFile]))
+  })
+
   it('previews and confirms a review-mode Feishu reimbursement submission', async () => {
     const preview = { batchId: batch.id, batchUpdatedAt: batch.updated_at, connectionRevision: 2, reimbursementPerson: 'Operator', totalAmountCents: 4800, invoiceCount: 1, summary: '报销人：Operator\n报销总金额：¥48.00', details: [{ category: '交通费', reimbursementType: '市内交通', amountCents: 4800, invoiceCount: 1 }], submitMode: 'review', accountOptionId: 'bank-option', accountBindingKey: 'account-v1', feishuUserId: 'feishu-operator', feishuUserName: '飞书操作员', attachments: ['报销明细.xlsx', '报销附件.pdf'], connectFields: [] }
     api.previewFeishuSubmission.mockResolvedValue(preview)
@@ -119,6 +135,58 @@ describe('Workbench', () => {
     fireEvent.change(screen.getByLabelText('外出申请'), { target: { value: 'outside-instance' } })
     fireEvent.click(screen.getByRole('button', { name: '确认并提交飞书' }))
     await waitFor(() => expect(api.submitFeishuApproval).toHaveBeenCalledWith(batch.id, { ...preview, connectSelections: { 'outside-connect': 'outside-instance' } }))
+  })
+
+  it('shows activity details and submits one approval selection for every expense category', async () => {
+    const preview = {
+      batchId: batch.id,
+      batchUpdatedAt: batch.updated_at,
+      connectionRevision: 6,
+      reimbursementPerson: 'Operator',
+      totalAmountCents: 60_000,
+      invoiceCount: 3,
+      summary: '报销人：Operator',
+      details: [
+        { category: '差旅费', reimbursementType: '差旅费', amountCents: 10_000, invoiceCount: 1 },
+        { category: '招待费', reimbursementType: '招待费', amountCents: 20_000, invoiceCount: 1 },
+        { category: '团建费', reimbursementType: '团建费', amountCents: 30_000, invoiceCount: 1 },
+      ],
+      submitMode: 'review',
+      accountOptionId: 'bank-option',
+      accountBindingKey: 'account-v1',
+      feishuUserId: 'feishu-operator',
+      feishuUserName: '飞书操作员',
+      attachments: ['报销明细.xlsx', '报销附件.pdf'],
+      connectFields: [
+        { widgetId: 'travel-connect', selectionKey: 'travel-connect:travel-option', name: '差旅费 → 出差申请', required: true, placement: 'detailRow', categories: ['差旅费'], options: [{ instanceCode: 'travel-instance', approvalCode: 'travel-approval', approvalName: '出差申请', title: '上海出差', serialId: '202607230001', status: 'approved', startTime: '1784764800000', endTime: '' }] },
+        { widgetId: 'activity-connect', selectionKey: 'activity-connect:entertainment-option', name: '招待费 → 活动经费申请', required: true, placement: 'detailRow', categories: ['招待费'], options: [{ instanceCode: 'entertainment-instance', approvalCode: 'activity-approval', approvalName: '活动经费申请', title: '', serialId: '202607230002', status: 'approved', startTime: '1784851200000', endTime: '', activityType: '招待费', activityDescription: '客户晚宴' }], loadWarning: '有 1 条活动经费申请暂时无法读取，已隐藏；请稍后重新打开本窗口。' },
+        { widgetId: 'activity-connect', selectionKey: 'activity-connect:team-building-option', name: '团建费 → 活动经费申请', required: true, placement: 'detailRow', categories: ['团建费'], options: [{ instanceCode: 'team-building-instance', approvalCode: 'activity-approval', approvalName: '活动经费申请', title: '', serialId: '202607230003', status: 'approved', startTime: '1784937600000', endTime: '', activityType: '团建费', activityDescription: '研发团队拓展' }] },
+      ],
+    }
+    api.previewFeishuSubmission.mockResolvedValue(preview)
+    api.submitFeishuApproval.mockResolvedValue({ instanceCode: 'instance-mixed', status: 'submitted', duplicate: false, localAuditPending: false })
+    renderLoaded({ batch, items: [autoItem], exceptions: [] })
+    await uploadFile()
+
+    fireEvent.click(screen.getByRole('button', { name: '提交飞书费用报销' }))
+    expect(await screen.findByRole('heading', { name: '确认提交飞书费用报销' })).toBeInTheDocument()
+    expect(screen.getByLabelText('招待费 → 活动经费申请')).toHaveTextContent('活动经费类型：招待费 · 活动说明：客户晚宴')
+    expect(screen.getByLabelText('团建费 → 活动经费申请')).toHaveTextContent('活动经费类型：团建费 · 活动说明：研发团队拓展')
+    expect(screen.getByText(/有 1 条活动经费申请暂时无法读取，已隐藏；请稍后重新打开本窗口。/)).toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText('差旅费 → 出差申请'), { target: { value: 'travel-instance' } })
+    fireEvent.change(screen.getByLabelText('招待费 → 活动经费申请'), { target: { value: 'entertainment-instance' } })
+    fireEvent.change(screen.getByLabelText('团建费 → 活动经费申请'), { target: { value: 'team-building-instance' } })
+    fireEvent.click(screen.getByRole('button', { name: '确认并提交飞书' }))
+
+    await waitFor(() => expect(api.submitFeishuApproval).toHaveBeenCalledWith(batch.id, {
+      ...preview,
+      connectSelections: {
+        'travel-connect:travel-option': 'travel-instance',
+        'activity-connect:entertainment-option': 'entertainment-instance',
+        'activity-connect:team-building-option': 'team-building-instance',
+      },
+    }))
   })
 
   it('blocks automatic submission when a required connect has no approved candidates', async () => {

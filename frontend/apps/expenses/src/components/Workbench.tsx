@@ -83,10 +83,14 @@ function feishuSubmissionMessage(result: { instanceCode: string; duplicate: bool
 function feishuConnectOptionLabel(option: FeishuConnectField['options'][number]) {
   const timestamp = option.startTime ? Number(option.startTime) : Number.NaN
   const startDate = Number.isFinite(timestamp) && !Number.isNaN(new Date(timestamp).getTime()) ? new Date(timestamp).toLocaleDateString('zh-CN') : ''
-  return [option.title || option.approvalName, option.serialId ? `#${option.serialId}` : '', startDate].filter(Boolean).join(' · ')
+  const activityFields = option.activityType
+    ? [`活动经费类型：${option.activityType}`, `活动说明：${option.activityDescription || '未填写'}`]
+    : []
+  const title = option.title && option.title !== option.activityDescription ? option.title : activityFields.length ? '' : option.approvalName
+  return [...activityFields, title, option.serialId ? `#${option.serialId}` : '', startDate].filter(Boolean).join(' · ')
 }
 function FeishuConnectSelectionField({ field, value, onChange }: { field: FeishuConnectField; value: string; onChange: (value: string) => void }) {
-  const guidance = [field.required ? '此项必选。' : '', field.categories.length ? `适用于：${field.categories.join('、')}。` : '', field.options.length ? '' : '请先在飞书提交并通过对应审批，然后重新打开本窗口。'].filter(Boolean).join('')
+  const guidance = [field.required ? '此项必选。' : '', field.categories.length ? `适用于：${field.categories.join('、')}。` : '', field.options.length ? '' : '请先在飞书提交并通过对应审批，然后重新打开本窗口。', field.loadWarning].filter(Boolean).join('')
   return <div className="feishu-connect-field"><NativeSelectField label={field.name} options={[{ value: '', label: field.options.length ? `请选择${field.name}` : `暂无已通过的${field.name}` }, ...field.options.map((option) => ({ value: option.instanceCode, label: feishuConnectOptionLabel(option) }))]} required={field.required} value={value} onChange={onChange} />{guidance ? <small>{guidance}</small> : null}</div>
 }
 function reimbursementCopyText(userName: string, items: BatchItem[], categoryOrder: string[]) {
@@ -195,6 +199,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
   const detailRef = useRef<HTMLElement>(null)
   const reviewScrollTopRef = useRef(0)
   const [files, setFiles] = useState<File[]>([])
+  const [uploadCategory, setUploadCategory] = useState('')
   const [uploading, setUploading] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
@@ -257,7 +262,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
   const exportBlocked = batchMutationsBlocked || uploading || reordering || Boolean(resolvingId) || Boolean(deletingItemId) || pendingItems.length > 0 || openExceptions.length > 0 || duplicateGroups.length > 0 || unconfirmedItems.length > 0 || missingAmountItems.length > 0 || downloading !== null || exportItems.length === 0
 
   function setItems(update: SetStateAction<BatchItem[]>) { setData((current) => current ? { ...current, items: typeof update === 'function' ? update(current.items) : update } : current) }
-  function clearFiles() { setFiles([]) }
+  function clearFiles() { setFiles([]); setUploadCategory('') }
   useEffect(() => {
     if (selectedItemId && !selectedItem) setSelectedItemId(null)
   }, [selectedItem, selectedItemId])
@@ -434,7 +439,9 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
         onActiveBatchChange(createdBatch.id)
       }
       const originatingBatchId = batch.id
-      const response = await uploadBatchItems(originatingBatchId, files)
+      const response = uploadCategory
+        ? await uploadBatchItems(originatingBatchId, files, uploadCategory)
+        : await uploadBatchItems(originatingBatchId, files)
       if (activeBatchIdRef.current !== originatingBatchId) return
       setData((current) => current?.batch.id === originatingBatchId ? { ...current, items: mergeById(current.items, response.items), exceptions: mergeById(current.exceptions, response.exceptions) } : current)
       setBatchAuthoritative(false)
@@ -765,9 +772,9 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
         <header><h3>本批次导入文件 <span>{exportItems.length}</span></h3></header>
         <section className={files.length ? 'workbench-queue-import workbench-queue-import--ready' : 'workbench-queue-import'} aria-labelledby="workbench-import-title">
           <div className="workbench-queue-import__heading"><FolderInput aria-hidden="true" size={17} /><div><h4 id="workbench-import-title">{data ? '继续向当前批次添加文件' : restoringBatch ? '正在恢复已有批次' : '导入第一批文件'}</h4><p>{data ? `本次文件将追加到“${batchLabel(data.batch)}”，并自动识别、查重和分类。` : restoringBatch ? '文件列表和分类结果加载完成后可继续操作。' : '支持 PDF、JPG 和 PNG，拖到这里也可以选择。'}</p></div></div>
-          <div className="workbench-queue-import__actions"><FileInput accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png" className="workbench-queue-file-input" disabled={loading || uploading || batchMutationsBlocked} files={files} instruction="选择、拖拽或粘贴文件" label="报销文件" multiple placeholder="支持 PDF、JPG 和 PNG" onFilesSelect={setFiles} /><Button disabled={files.length === 0 || uploading || loading || batchMutationsBlocked} variant="primary" onClick={() => void upload()}>{uploading ? '正在识别、查重和分类' : data ? '追加并自动分类' : '创建批次并自动分类'}</Button></div>
+          <div className="workbench-queue-import__actions"><FileInput accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png" className="workbench-queue-file-input" disabled={loading || uploading || batchMutationsBlocked} files={files} instruction="选择、拖拽或粘贴文件" label="报销文件" multiple placeholder="支持 PDF、JPG 和 PNG" onFilesSelect={setFiles} /><div className="workbench-upload-category"><NativeSelectField disabled={loading || uploading || batchMutationsBlocked} label="本次文件分类" options={[{ value: '', label: '自动识别分类' }, ...categoryNames.map((category) => ({ value: category, label: category }))]} value={uploadCategory} onChange={setUploadCategory} /></div><Button disabled={files.length === 0 || uploading || loading || batchMutationsBlocked} variant="primary" onClick={() => void upload()}>{uploading ? uploadCategory ? `正在上传并归入${uploadCategory}` : '正在识别、查重和分类' : uploadCategory ? data ? `追加并归入${uploadCategory}` : `创建批次并归入${uploadCategory}` : data ? '追加并自动分类' : '创建批次并自动分类'}</Button></div>
           <div className="workbench-upload-progress"><CheckCircle2 aria-hidden="true" size={15} /><span>{uploading ? '正在读取票面并分配分类' : files.length ? `本次已选择 ${files.length} 个文件` : restoringBatch ? '正在加载已有文件' : '完成后可继续添加下一批'}</span><progress max={Math.max(files.length, 1)} value={uploading || restoringBatch ? 0.65 : files.length ? 1 : 0} /></div>
-          {files.length ? <div className="workbench-import-files" aria-label="本次待导入文件"><strong>本次导入</strong><span>{files.slice(0, 3).map((file) => file.name).join('、')}{files.length > 3 ? `，另有 ${files.length - 3} 个文件` : ''}</span><TextAction onClick={clearFiles}>清空</TextAction></div> : null}
+          {files.length ? <div className="workbench-import-files" aria-label="本次待导入文件"><strong>本次导入{uploadCategory ? ` · ${uploadCategory}` : ' · 自动分类'}</strong><span>{files.slice(0, 3).map((file) => file.name).join('、')}{files.length > 3 ? `，另有 ${files.length - 3} 个文件` : ''}</span><TextAction onClick={clearFiles}>清空</TextAction></div> : null}
         </section>
         {data || restoringBatch ? null : <p className="workbench-queue__status">导入后，全部文件会集中显示在这里。</p>}
         <div className="workbench-queue__list">{uploadGroups.map((group) => <section className="workbench-upload-group" aria-label={`第 ${group.sequence} 批导入`} key={group.sequence}><div className="workbench-upload-group__divider"><span>第 {group.sequence} 批 · {uploadTime(group.items[0]!.created_at)}</span></div>{group.items.map((item) => { const index = exportItems.findIndex((entry) => entry.id === item.id); const needsReview = item.requires_manual_review && !item.information_confirmed; return <div className={['workbench-queue__row', selectedItem?.id === item.id ? 'workbench-queue__row--active' : '', selectedItemIds.has(item.id) ? 'workbench-queue__row--checked' : '', isUnrecognizedInvoice(item) ? 'workbench-queue__row--unrecognized' : '', needsReview ? 'workbench-queue__row--review-required' : ''].filter(Boolean).join(' ')} key={item.id} onContextMenu={(event) => { const trigger = event.currentTarget.querySelector<HTMLInputElement>('.workbench-queue__check input'); if (!trigger || item.kind !== 'invoice' || batchMutationsBlocked) return; event.preventDefault(); openCategoryMenu(item, { x: event.clientX, y: event.clientY }, trigger) }}><label className="workbench-queue__check"><input aria-label={`选择发票：${item.original_filename}`} checked={selectedItemIds.has(item.id)} disabled={batchMutationsBlocked || item.kind !== 'invoice'} type="checkbox" onChange={() => toggleBatchSelection(item.id)} /></label><button className="workbench-queue__item" type="button" onClick={() => requestDetailSelection(item.id)}>{isUnrecognizedInvoice(item) || needsReview ? <AlertTriangle aria-hidden="true" size={14} /> : <CheckCircle2 aria-hidden="true" size={14} />}<span>{index + 1}</span><strong title={item.original_filename}>{item.original_filename}</strong><b>{formatAmount(item.amount_cents)}</b></button><IconButton className="workbench-queue__delete" disabled={Boolean(deletingItemId) || (batchMutationsBlocked && item.classification_status !== 'deleting')} icon={<Trash2 aria-hidden="true" size={14} />} label={deletingItemId === item.id ? `正在删除：${item.original_filename}` : `从本批次导入文件删除：${item.original_filename}`} onClick={() => void removeItem(item)} /></div> })}</section>)}{!data && !restoringBatch ? <EmptyState message="请先上传发票文件；行程单会自动剔除。" /> : null}</div>

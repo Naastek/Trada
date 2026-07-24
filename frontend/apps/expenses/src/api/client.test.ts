@@ -55,7 +55,7 @@ describe('Expenses API client', () => {
     const file = new File(['invoice'], 'invoice.pdf', { type: 'application/pdf' })
 
     await createBatch('七月报销')
-    await uploadBatchItems('batch-1', [file])
+    await uploadBatchItems('batch-1', [file], '招待费')
     await fetchBatch('batch-1')
     await updateBatchItem('batch-1', 'item-1', { classification_category: '交通费', amount: 48, confirm_information: true })
     await reorderItems('batch-1', ['item-1', 'item-2'])
@@ -67,6 +67,7 @@ describe('Expenses API client', () => {
     expect(fetchMock.mock.calls[1][1]?.method).toBe('POST')
     expect(uploadBody).toBeInstanceOf(FormData)
     expect(uploadBody?.getAll('files')).toEqual([file])
+    expect(uploadBody?.get('category')).toBe('招待费')
     expect(fetchMock).toHaveBeenNthCalledWith(3, '/trada/expenses/api/batches/batch-1', expect.objectContaining({ credentials: 'include' }))
     expect(fetchMock).toHaveBeenNthCalledWith(4, '/trada/expenses/api/batches/batch-1/items/item-1', expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ classification_category: '交通费', amount: 48, confirm_information: true }) }))
     expect(fetchMock).toHaveBeenNthCalledWith(5, '/trada/expenses/api/batches/batch-1/items/reorder', expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ order: ['item-1', 'item-2'] }) }))

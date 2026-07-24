@@ -679,6 +679,10 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       const prepared: UploadBatchItem[] = []
       const excludedItineraries: string[] = []
       const effectiveRules = repository.effectiveRules()
+      const rawRequestedCategory = isPlainObject(request.body) ? request.body.category : undefined
+      if (rawRequestedCategory !== undefined && typeof rawRequestedCategory !== 'string') throw new HttpError(400, '所选本次文件分类无效')
+      const requestedCategory = rawRequestedCategory?.trim() ?? ''
+      if (requestedCategory && !effectiveRules.categories.some((category) => category.name === requestedCategory)) throw new HttpError(400, '所选本次文件分类不存在，请刷新后重新选择')
       const categoryFolders = userCategoryFolders()
       for (const file of files) {
         const id = randomUUID()
@@ -699,7 +703,8 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
           excludedItineraries.push(originalFilename)
           continue
         }
-        const isException = result.category === REVIEW_DIR || result.category === UNREADABLE_DIR
+        const classificationCategory = requestedCategory || result.category
+        const isException = !requestedCategory && (result.category === REVIEW_DIR || result.category === UNREADABLE_DIR)
         const matchedItemTypeKeys = repository.effectiveItemTypes().filter((itemType) => itemType.keywords.some((keyword) => result.matched_keywords.includes(keyword))).map((itemType) => itemType.key)
         const amount = recognizeInvoiceAmount(text)
         prepared.push({
@@ -715,8 +720,8 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
           extractedText: text.slice(0, MAX_CLASSIFICATION_TEXT_CHARS),
           extractedTextExcerpt: text.trim().slice(0, 2_000),
           matchedItemTypeKeys,
-          classificationCategory: result.category,
-          classificationStatus: isException ? 'exception' : 'auto',
+          classificationCategory,
+          classificationStatus: requestedCategory ? 'confirmed' : isException ? 'exception' : 'auto',
           amountCents: amount.amountCents,
           amountVerificationStatus: amount.status,
           reimbursementPerson: actor.displayName,

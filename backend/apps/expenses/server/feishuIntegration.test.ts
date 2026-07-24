@@ -78,11 +78,32 @@ function connectDefinition() {
   return definition
 }
 
-function sharedDetailConnectDefinition() {
+function mixedExpenseConnectDefinition() {
   const definition = nativeAccountDefinition()
-  const details = definition.form.find((widget) => widget.id === config().fields.details) as { children: unknown[] }
-  details.children.push({ id: 'activity-connect', name: '活动经费申请', type: 'connect', required: true, option: { definitionIds: ['activity-definition'] }, display_condition: { expressions: [{ source_widget: { id: config().fields.detailType }, compare_type: 'is', standard_value: ['travel-option', 'transport-option'] }] } })
+  const details = definition.form.find((widget) => widget.id === config().fields.details) as { children: Array<Record<string, unknown>> }
+  const detailType = details.children.find((widget) => widget.id === config().fields.detailType)!
+  detailType.option = [
+    { value: 'travel-option', text: '差旅费' },
+    { value: 'entertainment-option', text: '招待费' },
+    { value: 'team-building-option', text: '团建费' },
+  ]
+  details.children.push(
+    { id: 'travel-connect', name: '出差申请', type: 'connect', required: true, option: { definitionIds: ['travel-definition'] }, display_condition: { expressions: [{ source_widget: { id: config().fields.detailType }, compare_type: 'is', standard_value: 'travel-option' }] } },
+    { id: 'activity-connect', name: '关联审批', type: 'connect', required: true, option: { definitionIds: ['activity-definition'] }, display_condition: { expressions: [{ source_widget: { id: config().fields.detailType }, compare_type: 'is', standard_value: ['entertainment-option', 'team-building-option'] }] } },
+  )
   return definition
+}
+
+function activityInstance(activityType: string, description: string) {
+  return {
+    approval_code: 'activity-approval',
+    user_id: 'feishu-user-1',
+    status: 'APPROVED',
+    form: JSON.stringify([
+      { id: 'activity-type', name: '活动经费类型', type: 'radioV2', value: 'selected-activity-type', option: [{ value: 'selected-activity-type', text: activityType }] },
+      { id: 'activity-description', name: '活动说明', type: 'textarea', value: description },
+    ]),
+  }
 }
 
 function approvalEvent(instanceCode: string, approvalCode = 'approval-1') {
@@ -284,10 +305,10 @@ describe('Expenses Feishu integration', () => {
 
     expect(api.queryApprovalInstances).toHaveBeenCalledWith(expect.anything(), 'feishu-user-1')
     expect(preview.connectFields).toEqual([
-      expect.objectContaining({ widgetId: 'travel-connect', selectionKey: 'travel-connect:travel-option', name: '出差申请', categories: ['差旅费'], options: [expect.objectContaining({ instanceCode: 'travel-instance', title: '上海出差' })] }),
-      expect.objectContaining({ widgetId: 'transport-connect', selectionKey: 'transport-connect:transport-option', name: '外出申请', categories: ['交通费'], options: [expect.objectContaining({ instanceCode: 'transport-instance', title: '客户拜访' })] }),
+      expect.objectContaining({ widgetId: 'travel-connect', selectionKey: 'travel-connect:travel-option', name: '差旅费 → 出差申请', categories: ['差旅费'], options: [expect.objectContaining({ instanceCode: 'travel-instance', title: '上海出差' })] }),
+      expect.objectContaining({ widgetId: 'transport-connect', selectionKey: 'transport-connect:transport-option', name: '交通费 → 外出申请', categories: ['交通费'], options: [expect.objectContaining({ instanceCode: 'transport-instance', title: '客户拜访' })] }),
     ])
-    await expect(integration.submit('batch-1', actor, preview)).rejects.toThrow('请选择出差申请')
+    await expect(integration.submit('batch-1', actor, preview)).rejects.toThrow('请选择差旅费 → 出差申请')
     await integration.submit('batch-1', actor, { ...preview, connectSelections: { 'travel-connect:travel-option': 'travel-instance', 'transport-connect:transport-option': 'transport-instance' } })
     const submittedForm = api.createInstance.mock.calls[0]?.[1].form as Array<{ id: string; value?: unknown[][] }>
     const submittedDetails = submittedForm.find((widget) => widget.id === config().fields.details)
@@ -328,39 +349,96 @@ describe('Expenses Feishu integration', () => {
     const preview = await integration.preview('batch-1', actor)
 
     expect(preview.connectFields).toEqual([
-      expect.objectContaining({ widgetId: 'travel-connect', selectionKey: 'travel-connect:travel-option', name: '出差申请', required: true, placement: 'detailRow', categories: ['差旅费'], options: [] }),
-      expect.objectContaining({ widgetId: 'transport-connect', selectionKey: 'transport-connect:transport-option', name: '外出申请', required: true, placement: 'detailRow', categories: ['交通费'], options: [] }),
+      expect.objectContaining({ widgetId: 'travel-connect', selectionKey: 'travel-connect:travel-option', name: '差旅费 → 出差申请', required: true, placement: 'detailRow', categories: ['差旅费'], options: [] }),
+      expect.objectContaining({ widgetId: 'transport-connect', selectionKey: 'transport-connect:transport-option', name: '交通费 → 外出申请', required: true, placement: 'detailRow', categories: ['交通费'], options: [] }),
     ])
-    await expect(integration.submit('batch-1', actor, preview)).rejects.toThrow('请选择出差申请')
+    await expect(integration.submit('batch-1', actor, preview)).rejects.toThrow('请选择差旅费 → 出差申请')
     expect(api.uploadFile).not.toHaveBeenCalled()
     expect(api.createInstance).not.toHaveBeenCalled()
     integration.close()
   })
 
-  it('keeps selections separate when one nested connect applies to multiple detail categories', async () => {
-    const { api, integration } = await fixture()
-    integration.saveConnection(config(), admin)
-    api.getApprovalDefinition.mockResolvedValue(sharedDetailConnectDefinition())
+  it('maps travel, entertainment, and team-building details to separate matching approvals', async () => {
+    const { api, integration, repository } = await fixture()
+    const currentDetail = repository.getBatchExportDetail('batch-1', actor.authUserId)!
+    const firstItem = currentDetail.items[0]!
+    const mixedDetail = {
+      ...currentDetail,
+      items: [
+        { ...firstItem, id: 'travel-item', classification_category: '差旅费', amount_cents: 10_000, sort_order: 0 },
+        { ...firstItem, id: 'entertainment-item', classification_category: '招待费', amount_cents: 20_000, sort_order: 1 },
+        { ...firstItem, id: 'team-building-item', classification_category: '团建费', amount_cents: 30_000, sort_order: 2 },
+      ],
+    }
+    vi.mocked(repository.effectiveRules).mockReturnValue({ categories: [{ name: '差旅费' }, { name: '招待费' }, { name: '团建费' }] } as never)
+    vi.mocked(repository.getBatchExportDetail).mockReturnValue(mixedDetail)
+    vi.mocked(repository.beginBatchExport).mockReturnValue(mixedDetail as never)
+    integration.saveConnection({
+      ...config(),
+      categoryOptions: { 差旅费: 'travel-option', 招待费: 'entertainment-option', 团建费: 'team-building-option' },
+    }, admin)
+    api.getApprovalDefinition.mockResolvedValue(mixedExpenseConnectDefinition())
     api.queryApprovalInstances.mockResolvedValue([
-      { approval: { approval_id: 'activity-definition', code: 'activity-approval', name: '活动经费申请' }, instance: { code: 'activity-travel', user_id: 'feishu-user-1', status: 'approved', title: '差旅活动' } },
-      { approval: { approval_id: 'activity-definition', code: 'activity-approval', name: '活动经费申请' }, instance: { code: 'activity-transport', user_id: 'feishu-user-1', status: 'approved', title: '交通活动' } },
+      { approval: { approval_id: 'travel-definition', code: 'travel-approval', name: '出差申请' }, instance: { code: 'travel-instance', user_id: 'feishu-user-1', status: 'approved', title: '上海出差', serial_id: '202607230001', start_time: '1784764800000' } },
+      { approval: { approval_id: 'activity-definition', code: 'activity-approval', name: '活动经费申请' }, instance: { code: 'entertainment-instance', user_id: 'feishu-user-1', status: 'approved', serial_id: '202607230002', start_time: '1784851200000' } },
+      { approval: { approval_id: 'activity-definition', code: 'activity-approval', name: '活动经费申请' }, instance: { code: 'team-building-instance', user_id: 'feishu-user-1', status: 'approved', serial_id: '202607230003', start_time: '1784937600000' } },
+      { approval: { approval_id: 'activity-definition', code: 'activity-approval', name: '活动经费申请' }, instance: { code: 'temporarily-unavailable-instance', user_id: 'feishu-user-1', status: 'approved', serial_id: '202607230004', start_time: '1785024000000' } },
     ])
-    api.getApprovalInstance.mockResolvedValue({ approval_code: 'activity-approval', user_id: 'feishu-user-1', status: 'APPROVED' })
+    let entertainmentType = '招待费'
+    api.getApprovalInstance.mockImplementation(async (_connection, instanceCode) => {
+      if (instanceCode === 'temporarily-unavailable-instance') throw new Error('飞书详情暂时不可用')
+      if (instanceCode === 'entertainment-instance') return activityInstance(entertainmentType, '客户晚宴')
+      if (instanceCode === 'team-building-instance') return activityInstance('团建费', '研发团队拓展')
+      return { approval_code: 'travel-approval', user_id: 'feishu-user-1', status: 'APPROVED' }
+    })
     await integration.upsertIdentityLink({ authUserId: actor.authUserId, feishuUserId: 'feishu-user-1', feishuUserName: '张三', accountOptionId: '' }, admin)
     ;(integration as unknown as { db: { prepare(sql: string): { run(...args: unknown[]): void } }; encrypt(value: string): string }).db.prepare('update expenses_feishu_identity_links set encrypted_native_account_value = ?, updated_at = ? where auth_user_id = ?').run((integration as unknown as { encrypt(value: string): string }).encrypt(JSON.stringify({ account_id: 'account-1' })), '2026-07-19', actor.authUserId)
 
     const preview = await integration.preview('batch-1', actor)
-    expect(preview.connectFields.map((field) => ({ selectionKey: field.selectionKey, name: field.name, categories: field.categories }))).toEqual([
-      { selectionKey: 'activity-connect:travel-option', name: '活动经费申请（差旅费）', categories: ['差旅费'] },
-      { selectionKey: 'activity-connect:transport-option', name: '活动经费申请（交通费）', categories: ['交通费'] },
+
+    expect(preview.connectFields).toEqual([
+      expect.objectContaining({ selectionKey: 'travel-connect:travel-option', name: '差旅费 → 出差申请', categories: ['差旅费'], options: [expect.objectContaining({ instanceCode: 'travel-instance' })] }),
+      expect.objectContaining({
+        selectionKey: 'activity-connect:entertainment-option',
+        name: '招待费 → 活动经费申请',
+        categories: ['招待费'],
+        options: [expect.objectContaining({ instanceCode: 'entertainment-instance', activityType: '招待费', activityDescription: '客户晚宴' })],
+        loadWarning: '有 1 条活动经费申请暂时无法读取，已隐藏；请稍后重新打开本窗口。',
+      }),
+      expect.objectContaining({
+        selectionKey: 'activity-connect:team-building-option',
+        name: '团建费 → 活动经费申请',
+        categories: ['团建费'],
+        options: [expect.objectContaining({ instanceCode: 'team-building-instance', activityType: '团建费', activityDescription: '研发团队拓展' })],
+        loadWarning: '有 1 条活动经费申请暂时无法读取，已隐藏；请稍后重新打开本窗口。',
+      }),
     ])
 
-    await integration.submit('batch-1', actor, { ...preview, connectSelections: { 'activity-connect:travel-option': 'activity-travel', 'activity-connect:transport-option': 'activity-transport' } })
+    entertainmentType = '团建费'
+    await expect(integration.submit('batch-1', actor, {
+      ...preview,
+      connectSelections: {
+        'travel-connect:travel-option': 'travel-instance',
+        'activity-connect:entertainment-option': 'entertainment-instance',
+        'activity-connect:team-building-option': 'team-building-instance',
+      },
+    })).rejects.toThrow('招待费 → 活动经费申请的活动经费类型与费用明细不匹配')
+
+    entertainmentType = '招待费'
+    await integration.submit('batch-1', actor, {
+      ...preview,
+      connectSelections: {
+        'travel-connect:travel-option': 'travel-instance',
+        'activity-connect:entertainment-option': 'entertainment-instance',
+        'activity-connect:team-building-option': 'team-building-instance',
+      },
+    })
     const submittedForm = api.createInstance.mock.calls[0]?.[1].form as Array<{ id: string; value?: unknown[][] }>
     const submittedDetails = submittedForm.find((widget) => widget.id === config().fields.details)
     expect(submittedDetails?.value).toEqual([
-      expect.arrayContaining([{ id: 'activity-connect', type: 'connect', value: ['activity-travel'] }]),
-      expect.arrayContaining([{ id: 'activity-connect', type: 'connect', value: ['activity-transport'] }]),
+      expect.arrayContaining([{ id: 'travel-connect', type: 'connect', value: ['travel-instance'] }]),
+      expect.arrayContaining([{ id: 'activity-connect', type: 'connect', value: ['entertainment-instance'] }]),
+      expect.arrayContaining([{ id: 'activity-connect', type: 'connect', value: ['team-building-instance'] }]),
     ])
     integration.close()
   })

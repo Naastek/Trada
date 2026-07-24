@@ -350,6 +350,42 @@ describe('Expenses API', () => {
     expect((await readdir(join(storageDir, batchId))).filter((name) => name !== '.incoming')).toHaveLength(1)
   })
 
+  it('assigns one upload to an explicitly selected active category without affecting later uploads', async () => {
+    const api = request(app())
+    await api.put('/api/rules/item-types').send({ key: 'Upload category test', default_category: '快递费', keywords: ['UPLOAD-CATEGORY-TEST'] }).expect(200)
+    const batchId = (await api.post('/api/batches').send({ title: '指定本次上传分类' }).expect(201)).body.batch.id as string
+
+    const assigned = await api.post(`/api/batches/${batchId}/items`)
+      .field('category', '招待费')
+      .attach('files', await pdf('UPLOAD-CATEGORY-TEST hospitality'), '招待发票.pdf')
+      .attach('files', await pdf(''), '客户拜访-行程单.pdf')
+      .expect(201)
+
+    expect(assigned.body.excluded_itineraries).toEqual(['客户拜访-行程单.pdf'])
+    expect(assigned.body.items).toHaveLength(1)
+    expect(assigned.body.items[0]).toMatchObject({
+      original_filename: '招待发票.pdf',
+      classification_category: '招待费',
+      classification_status: 'confirmed',
+    })
+    expect(assigned.body.exceptions).toEqual([])
+
+    const automatic = await api.post(`/api/batches/${batchId}/items`)
+      .attach('files', await pdf('UPLOAD-CATEGORY-TEST courier'), '快递发票.pdf')
+      .expect(201)
+    expect(automatic.body.items[0]).toMatchObject({
+      original_filename: '快递发票.pdf',
+      classification_category: '快递费',
+      classification_status: 'auto',
+    })
+
+    await api.post(`/api/batches/${batchId}/items`)
+      .field('category', '已删除分类')
+      .attach('files', await pdf('UPLOAD-CATEGORY-TEST invalid'), '无效分类.pdf')
+      .expect(400, { message: '所选本次文件分类不存在，请刷新后重新选择' })
+    expect((await api.get(`/api/batches/${batchId}`).expect(200)).body.items).toHaveLength(2)
+  })
+
   it('requires PassAuth and recovers browser navigation', async () => {
     await request(createApp(repository, { platformAuthMode: 'required' })).get('/api/rules/state').expect(401, { message: '请先登录 PassAuth' })
     const response = await request(createApp(repository, { platformAuthMode: 'required' })).get('/api/rules/state').set('Accept', 'text/html').expect(302)
