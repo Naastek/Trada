@@ -422,7 +422,7 @@ export const shipments = pgTable(
       table.expectedAvailableDate,
       table.id,
     ).where(sql`${table.status} not in ('cancelled', 'deleted') and ${table.inventoryEnteredAt} is null`),
-    uniqueIndex('idx_shipments_import_source_row').on(table.importSourceKey, table.importSourceRowKey)
+    index('idx_shipments_import_source_row').on(table.importSourceKey, table.importSourceRowKey)
       .where(sql`${table.importSourceKey} is not null and ${table.importSourceRowKey} is not null`),
   ],
 )

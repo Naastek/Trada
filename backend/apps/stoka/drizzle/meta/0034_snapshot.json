@@ -1,5 +1,5 @@
 {
-  "id": "3538ce71-c158-4e0c-8c88-910ad30a090c",
+  "id": "8279713a-6e0c-4fe3-bb7f-1f492a0a0422",
   "prevId": "5761921b-bd5d-4a02-b5fe-5174369c0167",
   "version": "7",
   "dialect": "postgresql",
@@ -3080,7 +3080,7 @@
               "nulls": "last"
             }
           ],
-          "isUnique": true,
+          "isUnique": false,
           "where": "\"shipments\".\"import_source_key\" is not null and \"shipments\".\"import_source_row_key\" is not null",
           "concurrently": false,
           "method": "btree",

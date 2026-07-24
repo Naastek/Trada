@@ -26,4 +26,4 @@ ALTER TABLE "shipments" ADD COLUMN "import_source_row_key" text;--> statement-br
 ALTER TABLE "shipments" ADD COLUMN "import_source_metadata" jsonb;--> statement-breakpoint
 ALTER TABLE "shipment_import_mappings" ADD CONSTRAINT "shipment_import_mappings_updated_by_users_id_fk" FOREIGN KEY ("updated_by") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "idx_shipment_import_mappings_source" ON "shipment_import_mappings" USING btree ("source_key","kind","normalized_value");--> statement-breakpoint
-CREATE UNIQUE INDEX "idx_shipments_import_source_row" ON "shipments" USING btree ("import_source_key","import_source_row_key") WHERE "shipments"."import_source_key" is not null and "shipments"."import_source_row_key" is not null;
+CREATE INDEX "idx_shipments_import_source_row" ON "shipments" USING btree ("import_source_key","import_source_row_key") WHERE "shipments"."import_source_key" is not null and "shipments"."import_source_row_key" is not null;

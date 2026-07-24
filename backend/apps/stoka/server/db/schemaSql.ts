@@ -270,7 +270,7 @@ CREATE TABLE IF NOT EXISTS shipments (
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 
-CREATE UNIQUE INDEX IF NOT EXISTS idx_shipments_import_source_row
+CREATE INDEX IF NOT EXISTS idx_shipments_import_source_row
   ON shipments (import_source_key, import_source_row_key)
   WHERE import_source_key IS NOT NULL AND import_source_row_key IS NOT NULL;
 
