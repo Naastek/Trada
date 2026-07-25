@@ -1,14 +1,14 @@
 # Target Architecture
 
-## 1. Architecture Principle
+## 1. Architecture Principles
 
-- Trada remains a standard npm workspaces monorepo.
-- Frontend and backend application packages are physically separated.
-- Platform, FormDesk, and Stoka remain separate workspace packages; do not merge them into one giant frontend SPA or one shared backend app.
-- Platform, FormDesk, and Stoka must keep business data and business permissions separated.
-- Shared packages make cross-app reuse safer; they must not become a place for application-specific data, permissions, database access, backup logic, env loading, or production config.
+- Trada remains an npm workspaces monorepo with physically separated frontend and backend application packages.
+- PassAuth, FormDesk, Stoka, Seal, and Expenses remain separate runtime and data owners; they must not be merged into one SPA, one backend, or one business database.
+- `packages/shared/src/app-manifest.json` is the source of truth for App identity, lifecycle, workspace ownership, paths, ports, runtime enablement, and grantability.
+- Shared packages contain only proven, business-agnostic invariants. App-specific permissions, workflows, external integration state, files, persistence, and audit policy stay inside the owning App.
+- Fapiao remains retired. Historical data retention or account erasure does not justify recreating its runtime, manifest entry, grant, route, or shared interface.
 
-## 2. Current Structure
+## 2. Target Structure
 
 ```txt
 frontend/
@@ -16,6 +16,8 @@ frontend/
     platform/
     formdesk/
     stoka/
+    seal/
+    expenses/
   packages/
     ui/
 
@@ -24,100 +26,132 @@ backend/
     platform/
     formdesk/
     stoka/
+    seal/
+    expenses/
 
 packages/
+  backend-kit/
   contracts/
+  formdesk-domain/
   shared/
 ```
 
-`frontend/packages/ui`, `packages/contracts`, and `packages/shared` are shared packages. Application business components, services, repositories, runtime config, data, and permissions stay inside the owning app until there is proven cross-app reuse.
+Application pages, services, repositories, runtime config, data, business permissions, and vendor integrations remain inside the owner shown above. Promotion into a shared package requires stable consumers and an explicit boundary review.
 
 ## 3. App Responsibilities
 
-### Platform
+### PassAuth / Platform
 
-- Frontend: shared login, account center, module switching, account management, module grants, and permission diagnostics UI in `frontend/apps/platform`.
-- Backend: shared account username, display name, password hash, account status, platform-admin flag, module grants, login/session state, login records, module-internal API forwarding, and migration helpers in `backend/apps/platform`.
-- Must not own: FormDesk customer data, FormDesk signatures, FormDesk customer permissions, Stoka roles, Stoka business permissions, Stoka customer scope/default customer data, inventory, shipment, plans, orders, backups, operation logs, or business tables.
+- Frontend: shared login, forced password change, account center, App switching, module grants, and administrator forwarding UI.
+- Backend: shared account identity, password hashes, account status, platform-admin flag, App grants, login/session state, login audit/rate limiting, module-internal API forwarding, and migration/recovery helpers.
+- Must not own: FormDesk customer visibility, Stoka roles/scopes, Seal assets/permissions, Expenses rules/reimbursements, or any App's business records and vendor credentials.
 
 ### FormDesk
 
-- Frontend: FormDesk document/form workstation UI, document preview, signature maintenance UI, and FormDesk browser API client in `frontend/apps/formdesk`.
-- Backend: FormDesk master data, customer records, customer permissions, PDF export, SQLite repository, FormDesk-local profile, logs, and bundled signing assets in `backend/apps/formdesk`.
-- Must not own: shared account lifecycle, shared password reset, platform account status, Stoka roles, Stoka inventory/planning/shipment data, or Stoka operation logs.
+- Frontend: document intake/authoring, master-data and permission-aware UI, previews, browser PDF downloads, and current-user signature maintenance.
+- Backend: FormDesk master data, customer/subject/product visibility, profiles, documents-in-progress behavior, PDF rendering, SQLite, signing assets, module-admin API, and logs.
+- Pure raw-input parsing may be shared between its two adapters through `packages/formdesk-domain`; this does not make the rules cross-App.
 
 ### Stoka
 
-- Frontend: Stoka planning, inventory, shipment, analytics, configuration, and workbench UI in `frontend/apps/stoka`.
-- Backend: Stoka customers, products, warehouses, customer plans, customer orders, inventory, shipments, calculations, shortages, alerts, role/status/profile data, user customer scope/defaults, operation logs, backups, PostgreSQL schema, and migrations in `backend/apps/stoka`.
-- Must not own: shared account lifecycle, shared password reset, platform account status, FormDesk signatures, FormDesk customer permissions, FormDesk document data, or platform-auth persistence.
+- Frontend: planning, inventory, shipment, matrix/workbench, timeline, configuration, operation log, role/permission, and backup/restore UI.
+- Backend: customers, products, warehouses, plans, orders, inventory, shipments, calculations, shortages, roles/scopes/profiles, logs, backups, PostgreSQL schema, migrations, and import/export.
+- Stoka business rules and persistence must not move into PassAuth or generic shared packages.
+
+### Seal
+
+- Frontend: Feishu inbox, controlled sealing workspace, stamp/signature placement, archive/search/log UI, and Seal integration administration.
+- Backend: Seal profiles/roles, Feishu connections and mappings, source contracts, preview/archive PDF generation, stamp/signature asset versions, search, SQLite, and audit logs.
+- Seal and Expenses use independent Feishu Apps, credentials, mappings, approvals, storage, permissions, and business workflows.
+
+### Expenses
+
+- Frontend: reimbursement workbench, invoice classification/review, pre-submit visual verification, rules, exports, approval progress, user binding/default connection, and administrator integration UI.
+- Backend: invoice files and recognition, rules/backups, batches, export generation, receipt accounts, Feishu connections/mappings/approvals, SQLite, and audit logs.
+- Expenses has no module-local profile or role table; PassAuth supplies identity, App grant, and effective platform-admin status, while all reimbursement business state stays in Expenses.
 
 ## 4. Package Responsibilities
 
 ### `frontend/packages/ui`
 
-- Owns: business-agnostic design tokens, allowed themes, shared CSS entry points, motion primitives, app switch options, shell controls, generic controls, form fields, layout helpers, surfaces, auth screens, and generic state UI.
-- Must not own: app-specific routes, server code, database access, environment loading, module business permissions, Stoka supply-chain semantics, FormDesk document/PDF/signature semantics, production config, or app data.
+- Owns: AppShell, navigation, layout, generic controls/forms/tables, page/modal surfaces, common states, auth/session presentation, toast, motion, and design tokens.
+- Must not own: App routes, business copy tied to a workflow, module permissions, server code, data access, vendor integrations, or production config.
+- A shared UI change must be evaluated across all five active Apps.
 
 ### `packages/shared`
 
-- Owns: pure cross-app TypeScript utilities and shared models that are safe in frontend and backend contexts, such as module-access enums/parsers and runtime topology constants.
-- Must not own: React components, Express apps/routers, database drivers, env loaders, repository logic, app-specific business data, backup logic, or production credentials.
+- Owns: App manifest/generated metadata, module-access helpers, runtime topology, navigation state, browser transport, and other pure cross-App utilities.
+- Must not own: React UI, Express apps, database drivers, env loading, repositories, backups, credentials, or App-specific business state.
 
 ### `packages/contracts`
 
-- Owns: schema/types only for API request and response DTOs that genuinely cross app/package boundaries.
-- Must not own: React UI, Express route handlers, database connections, service implementations, env loading, CSS, or app-specific persistence.
+- Owns: stable, schema-level wire DTOs and generated App/module key types with real cross-package consumers.
+- Must not own: route handlers, services, repositories, database access, React, CSS, env loading, or speculative copies of app-local response types.
 
-## 5. Frontend/Backend Boundary
+### `packages/backend-kit`
+
+- Owns: backend transport invariants that have at least two active long-lived adapters, a genuinely shared invariant, a deletion test, and explicit exclusions.
+- Must not own: actor creation, profiles, permissions, workflows, Feishu state, persistence, business errors, or audit policy.
+
+### `packages/formdesk-domain`
+
+- Owns: pure FormDesk intake parsing used by both FormDesk adapters.
+- Must not own: React, Express, authentication, permission checks, databases, PDF rendering, or I/O.
+- Must not be treated as a generic cross-App domain package.
+
+## 5. Frontend / Backend Boundary
 
 Target request flow:
 
 ```txt
 frontend page/component
-  -> app API client function
+  -> app-local API client
   -> HTTP/API boundary
   -> server route
-  -> validation
-  -> service
+  -> input validation and authorization
+  -> service/domain operation
   -> repository
-  -> db
+  -> app-owned database or file storage
 ```
 
-Frontend code in `frontend/apps/*` should call app-local API client functions rather than importing backend modules or directly reaching database/env/repository code. Backend code in `backend/apps/*` should not import React components, browser hooks, app CSS, frontend pages, or `@trada/ui`.
+Frontend code must not import backend, database, repository, or secret-loading modules. Backend code must not import React, browser hooks, app CSS, or `@trada/ui`. Frontend permission display supplements but never replaces backend authorization.
 
-## 6. UI System Boundary
+## 6. Identity, Permission, and Data Boundary
 
 ```txt
-frontend/packages/ui = generic foundation and primitives
-frontend/apps/stoka components = supply-chain business UI
-frontend/apps/formdesk components = document/form business UI
-frontend/apps/platform components = account-center business UI
+PassAuth
+  -> shared identity + session + App grant
+  -> explicit internal management call
+business App
+  -> local profile/role where applicable
+  -> local permission enforcement
+  -> local business data + audit
 ```
 
-Business-agnostic components should move toward `frontend/packages/ui` only when they are stable, shared, and already have clear styling contracts. Business-specific components should remain app-local even when reused within one app.
+`authUserId` is the stable cross-App identity bridge. Shared sessions remain minimal. FormDesk, Stoka, and Seal keep module-local business permissions; Expenses derives only administrator/user status from PassAuth and keeps reimbursement state local. No business App may infer access from another App's grants, roles, connections, or records.
 
-## 7. Runtime Boundary
+## 7. Runtime and App Lifecycle Boundary
 
-- Frontend `.env.example` files live under `frontend/apps/*` and contain only public `VITE_*` variables.
-- Backend `.env.example` files live under `backend/apps/*` and contain server-only placeholders.
-- `.env.production` files must not be tracked. Historical tracked copies should be removed from the index only; local files must not be deleted.
-- Frontend build output is served separately by deployment by default. Stoka keeps a configurable backend `FRONTEND_DIST_PATH` compatibility option for Docker/static serving.
+- New Apps are created through `npm run scaffold:app -- ...`: inspect dry-run output before `--write`.
+- Scaffolded Apps start with `runtimeEnabled=false` and `grantable=false`.
+- Runtime/App-switch activation, PassAuth grant activation, Nginx, systemd, deployment, and production verification are separate reviewed steps.
+- Retiring an App removes it from active workspaces, manifest, grants, runtime routes, builds, tests, and services while preserving historical data according to an explicit retention/erasure decision.
+- Public routes use `/trada/`; root `/api/*` and old site-root App routes are not compatibility defaults.
 
-## 8. Migration Strategy
+## 8. Governance and Verification
 
-1. Keep boundary guard strict and update tests when adding new package classes.
-2. Fix stale runtime/deploy paths before adding new app surfaces.
-3. Move app API calls behind app-local API clients page by page.
-4. Split large route modules incrementally after validation is stable.
-5. Promote stable cross-package DTOs into `packages/contracts` only after a golden path contract is proven.
-6. Promote shared UI primitives to `frontend/packages/ui` only when cross-app reuse is proven and behavior is generic.
+1. Run `npm run generate:app-manifest` after manifest changes.
+2. Run `npm run verify:architecture` for App, shared-package, AppShell, directory-boundary, or infrastructure changes.
+3. Run `npm run check:boundaries` for a focused strict import/package check.
+4. Run the affected App's tests, lint, and build; use the root suites for cross-App changes.
+5. Promote code into a shared package only after documenting consumers, invariant, exclusions, deletion test, and lifecycle.
+6. Keep architecture exceptions searchable with a reason, owner, and exit condition.
 
-## 9. Risks and Non-goals
+## 9. Non-goals
 
-- This architecture does not merge FormDesk and Stoka data models.
-- This architecture does not persist module business permissions in Platform.
-- This architecture does not remove current app-local data, backup, env, or generated files.
-- This architecture does not redesign all pages or force Stoka business components into `frontend/packages/ui`.
-- This architecture does not require migrating existing app API behavior into `packages/contracts` immediately.
-- This architecture does not replace current Express/Vite/Vitest tooling.
+- Do not merge App data models, databases, files, business permissions, audit logs, or vendor integrations.
+- Do not turn `packages/shared`, `packages/contracts`, `packages/backend-kit`, or `frontend/packages/ui` into generic dumping grounds.
+- Do not migrate every app-local API type into Contracts or every repeated component into shared UI.
+- Do not redesign all pages while changing architecture boundaries.
+- Do not edit generated `dist`/`dist-server` output or rewrite applied Stoka migrations.
+- Do not treat a successful scaffold, build, or health response as production activation approval.

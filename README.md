@@ -1,6 +1,6 @@
 # Trada
 
-Trada 是 FormDesk、Stoka、Seal、Expenses 和 PassAuth 共享 platform/auth host 的统一 Codex 工作区。仓库当前是 npm workspaces monorepo，并已有 Git 提交历史。Fapiao 已退役，其源码、授权、路由和部署单元已从当前系统移除。
+Trada 是 FormDesk、Stoka、Seal、Expenses 和 PassAuth 共享 platform/auth host 的统一工作区。仓库是 npm workspaces monorepo，要求 Node.js `>=22.16.0`。Fapiao 已退役，其源码、授权、路由和部署单元已从当前系统移除。
 
 ## 应用组成
 
@@ -9,13 +9,20 @@ Trada 是 FormDesk、Stoka、Seal、Expenses 和 PassAuth 共享 platform/auth h
 - `frontend/apps/seal/`、`backend/apps/seal/`：Seal 用印归档系统。负责 OA 审批截图留档、Word/PDF 合同上传、PDF 预览内盖章/签名/日期/骑缝章编辑、正式归档、搜索和 PDF 导出。
 - `frontend/apps/expenses/`、`backend/apps/expenses/`：独立的 Expenses 报销工具，拥有自己的规则、工作台、SQLite、上传目录、路由和 App grant；后续发票与报销业务只在这里演进。
 - `frontend/apps/platform/`、`backend/apps/platform/`：PassAuth 共享登录、会话加载、模块切换和账号中心壳层。
-- `packages/shared/`：跨应用安全共享的代码（模块授权模型、运行时端口拓扑等）。
-- `frontend/packages/ui/`：跨应用共享的 UI 约定（应用切换入口、松石绿设计 token 等）。
+- `packages/shared/`：App manifest、模块授权模型、运行时端口拓扑、浏览器导航与传输等跨应用安全共享代码。
+- `packages/contracts/`：跨包稳定的纯 TypeScript 请求/响应 DTO 与 schema。
+- `packages/backend-kit/`：经共享准入验证的后端传输不变量，例如 PassAuth 校验请求和内部 token 校验；不承载 App 业务。
+- `packages/formdesk-domain/`：FormDesk 前后端共同使用的纯原文解析领域逻辑，不是跨 App 共享包。
+- `frontend/packages/ui/`：跨应用共享的 AppShell、布局、表单、表格、状态、弹窗、会话保护、主题和设计 token。
+
+`packages/shared/src/app-manifest.json` 是当前 App 技术键、生命周期、工作区、端口、公开路径和 grantability 的机器可读单一来源。新增、退役或调整 App 时必须同步生成产物并通过架构验证。
 
 ## 目录说明
 
 - `docs/`：迁移记录、运维文档、设计文档和执行计划。
 - `docs/architecture/auth-boundaries.md`：统一认证、账号中心、账号迁移和跨模块身份边界。
+- `docs/architecture/current-repo-map.md`：当前工作区、运行时和共享包职责地图。
+- `docs/architecture/app-manifest-governance.md`：App manifest、生命周期和新 App 接入治理。
 - `docs/domain/stoka-rules.md`：Stoka 业务、计算、权限、备份和 UI 规则。
 - `docs/user/stoka-user-guide.md`：Stoka 面向使用者的操作说明书。
 - `docs/ui/trada-ui-design-system.md`：PassAuth、FormDesk、Stoka、Seal、Expenses 和未来新软件的统一 UI 设计规范与接入规范。
@@ -90,10 +97,14 @@ npm run dev:expenses
 根目录命令：
 
 ```bash
+npm run verify:architecture
+npm run check:boundaries
 npm run build
 npm run lint
 npm run test
 ```
+
+`npm run build` 和 `npm run test` 都会执行架构门禁；架构敏感改动仍应先单独运行 `npm run verify:architecture`，以便更快定位 manifest、生成产物或依赖边界问题。
 
 应用目录命令：
 
@@ -120,7 +131,7 @@ FormDesk、Stoka、Seal 和 Expenses 的业务数据必须隔离。客户、产�
 
 FormDesk 不提供本地账号创建、密码修改或客户权限管理页面，只保留当前账号的签名维护、角色和客户权限查看。Stoka 不提供本地账号管理页面；Stoka 角色、状态和权限修改通过 PassAuth 转发到 Stoka 内部管理 API。
 
-`packages/shared/` 和 `frontend/packages/ui/` 只放跨应用安全共享的代码，不能放应用专属业务资料、权限逻辑、数据库凭据或生产配置。
+`packages/shared/`、`packages/contracts/`、`packages/backend-kit/` 和 `frontend/packages/ui/` 只放各自边界允许的共享不变量，不能放应用专属业务资料、业务权限、数据库凭据或生产配置。FormDesk 专属的纯领域解析只放在 `packages/formdesk-domain/`，不能因此被误认为跨 App 共享规则。
 
 更完整的认证和账号迁移规则见 `docs/architecture/auth-boundaries.md`。
 
@@ -141,6 +152,8 @@ npm run build
 跨应用、共享包或 platform/auth 改动优先在根目录运行：
 
 ```bash
+npm run verify:architecture
+npm run check:boundaries
 npm run test
 npm run lint
 npm run build

@@ -2,10 +2,14 @@
 
 Shared UI conventions that are safe to use across Trada apps:
 
-- `appSwitch`: the app switcher entries (FormDesk / Stoka / PassAuth keys, hrefs, labels).
-- `styles.css`: the shared fixed turquoise-green design tokens and component styles.
-- `choiceSelect`: the compact single/multi-select control shared from Stoka-style table filters.
-- `motion`: shared motion tokens and React helpers for page refreshes, floating surfaces, lists, and reduced-motion handling.
-- `motion.css`: shared motion durations, easing curves, keyframes, and reduced-motion safeguards used by all app shells.
+- `appSwitch`: manifest-backed switch entries for all runtime-enabled apps, with explicit presentation metadata and ordering.
+- `shell`, `layout`, and `surfaces`: shared AppShell, navigation, page, card, and modal primitives.
+- `form`, `controls`, `choiceSelect`, and `table`: generic inputs, buttons, selectors, and data-table behavior.
+- `states` and `toast`: shared loading, empty, error, success, permission, and transient feedback UI.
+- `authScreens` and `sessionGuard`: shared authentication/session-expiry presentation and client behavior.
+- `styles.css` and `styles/*`: shared design tokens, z-index ladder, shell styles, and component foundations.
+- `motion` and `motion.css`: shared motion tokens, React helpers, and reduced-motion safeguards.
 
 Do not put app-specific business data, permissions, or production configuration in this package. App-specific pages, components, and styles stay inside each app.
+
+The public entry points are declared in `package.json`; consumers should import those entry points rather than reaching into `src/`. Changes to shared UI require checking all five active apps and running the root architecture gate in addition to UI tests.

@@ -6,6 +6,8 @@ Frontend application packages live under:
 frontend/apps/platform
 frontend/apps/formdesk
 frontend/apps/stoka
+frontend/apps/seal
+frontend/apps/expenses
 ```
 
 Shared frontend UI lives under:
@@ -14,4 +16,20 @@ Shared frontend UI lives under:
 frontend/packages/ui
 ```
 
-During the staged FB split, product code remains in the old `apps/*` paths until each app phase moves it.
+Each frontend app owns its routes, business pages, browser-side API adapter, and app-specific styles. Shared business-agnostic shell, layout, table, form, state, modal, session, design-token, and motion primitives live in `frontend/packages/ui`.
+
+The five application workspaces above are the active frontend set declared by `packages/shared/src/app-manifest.json`. Fapiao is retired and must not be recreated as a frontend workspace or route.
+
+Run all frontend builds, lint checks, or tests from the repository root with:
+
+```bash
+npm run build:web
+npm run lint:web
+npm run test:web
+```
+
+For one app, use its workspace scripts, for example:
+
+```bash
+npm --workspace ./frontend/apps/seal run test:run
+```

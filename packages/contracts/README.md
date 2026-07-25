@@ -1,7 +1,7 @@
 # @trada/contracts
 
-Shared API contract placeholders for Trada modules.
+Stable shared API contracts for Trada modules.
 
-This package is for TypeScript request/response DTOs and future schema definitions that are safe to share across package boundaries. It must not contain React components, Express routes, database clients, environment loading, service implementations, repositories, app-specific runtime business logic, or CSS.
+This package contains TypeScript request/response DTOs and schema-level definitions that are safe to share across package boundaries. Current sources cover PassAuth module keys and selected Platform, FormDesk, and Stoka wire contracts. Manifest-derived App keys are generated from `packages/shared/src/app-manifest.json`.
 
-Initial files are intentionally minimal. Do not migrate existing app API behavior here until a concrete contract is stable and cross-package reuse is required.
+It must not contain React components, Express routes, database clients, environment loading, service implementations, repositories, app-specific runtime business logic, or CSS. Do not migrate an app API here until a concrete wire contract is stable and has real cross-package consumers.

@@ -55,7 +55,9 @@ Trada 是 FormDesk（制单台）、Stoka（进销存/调度）、Seal（用印�
 - `frontend/apps/expenses/`、`backend/apps/expenses/`：Expenses 独立报销工具，拥有独立 SQLite、上传目录、路由和 `module_grants` 授权；发票规则、报销工作台和飞书费用流程均只在此模块演进。
 - `frontend/apps/platform/`、`backend/apps/platform/`：PassAuth 共享登录、会话加载、模块切换和账号中心壳层。
 - `packages/shared/`：仅放跨应用安全共享的代码（模块授权模型、运行时端口拓扑等）。
-- `packages/contracts/`：跨包共享的 TypeScript 请求/响应 DTO 与 schema 占位，不放组件、路由、数据库客户端或业务运行时逻辑。
+- `packages/contracts/`：跨包共享且已经稳定下来的 TypeScript 请求/响应 DTO 与 schema，不放组件、路由、数据库客户端或业务运行时逻辑。
+- `packages/backend-kit/`：只放通过共享准入的后端传输不变量；当前包括 PassAuth 校验请求和内部 token 校验，不放 actor、业务权限、工作流、数据库或飞书实现。
+- `packages/formdesk-domain/`：FormDesk 前后端 adapter 共用的纯原文解析领域逻辑；它属于 FormDesk，不是跨 App 共享层，不放 React、Express、认证、权限、数据库、PDF 或 I/O。
 - `frontend/packages/ui/`：跨应用共享的 UI 约定（应用切换入口、主题模式定义），同样不能放业务数据或权限逻辑。
 - `docs/`：迁移、运维、设计和执行计划文档。
 - `scripts/ops/`：生产部署脚本、PassAuth required 模式切换工具和兼容退役门禁检查。
@@ -99,15 +101,15 @@ npm run db:seed       # 必须幂等：容器每次启动都会重跑 migrate + 
 - 分支从 `main` 切出，命名 `codex/<主题>`；当前工作分支可能领先 `main`，动手前用 `git branch` 和 `git log` 确认。
 - 提交信息用英文祈使句一行说清改动，可带 `type(scope):` 前缀（如 `docs(ui):`、`refactor(ui):`）。
 - **提交即部署**：post-commit 钩子会自动执行 `scripts/ops/deploy-production.sh` 部署生产。未经用户确认不要提交；确需只提交不部署时，用 `TRADA_SKIP_DEPLOY=1 git commit ...`。
-- 仓库没有配置 git remote，不要执行 push / pull，也不要假设存在 GitHub PR 流程。
+- 仓库当前配置了 `origin`，但不要自行执行 push / pull、创建 PR 或同步远端；只有用户明确要求时才进行远端操作，并在操作前复核目标分支和提交范围。
 
 ## 数据和权限规则
 
-- FormDesk、Stoka 和 Seal 的业务数据必须隔离，不能把客户、产品、仓库、单据、库存、操作日志、签章、用印记录、合同文件、印章库、签名库、归档 PDF 等数据混进共享 platform 或 `packages/shared/`。
+- FormDesk、Stoka 和 Seal 的业务数据必须隔离，不能把客户、产品、仓库、单据、库存、操作日志、签章、用印记录、合同文件、印章库、签名库、归档 PDF 等数据混进共享 platform、`packages/shared/`、`packages/contracts/` 或 `packages/backend-kit/`。
 - Platform/auth 只能持久化共享账号用户名、显示名、密码哈希、账号状态、平台管理员标记、模块访问授权和登录会话状态。
 - PassAuth 可以作为管理员统一入口调用 FormDesk/Stoka/Seal 的内部管理 API 来查询和初始化模块 profile；业务权限仍由各自应用存储、校验和审计，不能持久化到 platform/auth。Seal 的用印权限、资产、归档、搜索和审计只属于 Seal。
 - `authUserId` 是跨应用唯一稳定身份桥。业务权限、业务 profile 和操作日志归属仍由各应用自己维护。
-- `packages/shared/` 和 `frontend/packages/ui/` 不能包含应用专属权限、业务资料、数据库凭据、备份逻辑或生产配置。
+- `packages/shared/`、`packages/contracts/`、`packages/backend-kit/` 和 `frontend/packages/ui/` 不能包含应用专属权限、业务资料、数据库凭据、备份逻辑或生产配置。`packages/formdesk-domain/` 只能包含 FormDesk 自己的纯领域解析规则，不能承载运行时或被当作跨 App 共享层。
 - 任何跨应用认证桥接都必须显式校验边界，并避免把一个应用的业务权限隐式带到另一个应用。
 
 ## 认证和账号中心

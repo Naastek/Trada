@@ -2,106 +2,141 @@
 
 ## 1. Monorepo Overview
 
-Trada is an npm workspaces monorepo with physically separated frontend and backend application packages:
+Trada is an npm workspaces monorepo with five active frontend/backend application pairs. The machine-readable source of truth is `packages/shared/src/app-manifest.json`.
 
-- `frontend/apps/platform`: PassAuth shared login, module switcher, account center, and permission-debug UI.
-- `frontend/apps/formdesk`: FormDesk browser workstation for document intake, previews, signatures, and FormDesk-specific UI.
-- `frontend/apps/stoka`: Stoka browser application for supply-chain planning, inventory, shipments, analytics, and configuration UI.
-- `frontend/packages/ui`: shared frontend-only UI primitives, shell controls, tokens, themes, motion, and shared style entry points.
-- `backend/apps/platform`: PassAuth API, account/session persistence, module access grants, internal module-admin forwarding, and migration helpers.
-- `backend/apps/formdesk`: FormDesk API, SQLite repository, PDF rendering, signatures/stamps assets, module-admin API, logs, and runtime config.
-- `backend/apps/stoka`: Stoka API, PostgreSQL/Drizzle runtime, imports/exports, operation logs, backups, role/business permissions, and domain services.
-- `packages/contracts`: pure API contract/schema/type package.
-- `packages/shared`: pure cross-app utilities and runtime topology helpers.
+| App | Frontend | Backend | Persistence / primary ownership |
+| --- | --- | --- | --- |
+| PassAuth | `frontend/apps/platform` | `backend/apps/platform` | SQLite; shared accounts, sessions, App grants, account center, internal module-admin forwarding |
+| FormDesk | `frontend/apps/formdesk` | `backend/apps/formdesk` | SQLite and app-local files; master data, document authoring, PDF export, signatures, FormDesk permissions |
+| Stoka | `frontend/apps/stoka` | `backend/apps/stoka` | PostgreSQL/Drizzle; supply-chain planning, inventory, shipments, roles, operation logs, backup/restore |
+| Seal | `frontend/apps/seal` | `backend/apps/seal` | SQLite and app-local files; Feishu approval intake, sealing assets, PDF workspace, archives, audit/search |
+| Expenses | `frontend/apps/expenses` | `backend/apps/expenses` | SQLite and app-local files; invoice review, rules, reimbursement batches, Feishu expense approval, exports |
 
-Root scripts group the split workspaces through `build:web`, `build:api`, `lint:web`, `lint:api`, `test:web`, `test:api`, and `test:ops`.
+Fapiao is retired. It is not a workspace, manifest entry, technical key, grantable App, runtime service, or public route. Historical references are limited to retirement guards, rollback compatibility, and explicitly documented legacy data-erasure handling.
+
+Root scripts group the workspaces through `build:web`, `build:api`, `lint:web`, `lint:api`, `test:web`, `test:api`, and `test:ops`. `npm run verify:architecture` validates generated manifest artifacts, registered workspaces, shared-package compilation, and dependency boundaries.
 
 ## 2. Frontend Apps
 
 ### `frontend/apps/platform`
 
-- Entry points: `src/main.tsx`, `src/App.tsx`, `src/routes/*`, `src/api.ts`, and the static switching shell under `static/`.
-- Runtime boundary: browser code reads only `VITE_*` public variables and uses the Vite `/api` proxy in development.
-- Must not own: shared auth persistence, module business permissions, or server-only secrets.
+- Entry points: `src/main.tsx`, `src/App.tsx`, `src/api.ts`, and the static `/trada/` switching shell under `static/`.
+- Owns: shared login, forced password change, account center, module grants, module business-permission forwarding UI, and App switching.
+- Must not own: module business data, module business-permission persistence, or server-only secrets.
 
 ### `frontend/apps/formdesk`
 
-- Entry points: `src/main.tsx`, `src/App.tsx`, `src/api/client.ts`, `src/components/DocumentPreview.tsx`, and FormDesk app-local shared helpers under `shared/`.
-- Runtime boundary: requests go through the app-local API client and `VITE_API_BASE_PATH`.
-- Must not own: SQLite files, PDF renderer runtime, signatures/stamps assets, or server-only auth bridge secrets.
+- Entry points: `src/main.tsx`, `src/App.tsx`, `src/api/client.ts`, document-preview components, and app-local helpers under `shared/`.
+- Owns: document intake/authoring, master-data UI, preview/export flows, current-user signature maintenance, and FormDesk permission presentation.
+- Uses `@trada/formdesk-domain` for pure raw-input parsing shared with its backend adapter.
 
 ### `frontend/apps/stoka`
 
-- Entry points: `src/main.tsx`, `src/App.tsx`, `src/pages/StokaApp.tsx`, `src/api/client.ts`, page folders, and app-local UI components.
-- Runtime boundary: requests go through the app-local API client and `VITE_API_BASE_PATH`.
-- Must not own: PostgreSQL config, Drizzle migrations, backups, import/export server logic, operation-log persistence, or server-only secrets.
+- Entry points: `src/main.tsx`, `src/App.tsx`, `src/pages/StokaApp.tsx`, `src/api/client.ts`, hooks, pages, and domain-specific components.
+- Owns: planning, inventory, shipment, full-matrix/workbench, configuration, role/permission, log, and backup/restore UI.
+- Must not own PostgreSQL config, Drizzle migrations, backup implementation, or operation-log persistence.
+
+### `frontend/apps/seal`
+
+- Entry points: `src/main.tsx`, `src/App.tsx`, `src/api/client.ts`, `src/components/PdfWorkspace.tsx`, and app-local geometry helpers.
+- Owns: Feishu inbox, sealing workbench, stamp/signature placement UI, integration administration, archives, and audit/search presentation.
+- Must not own Seal secrets, uploaded source files, archived PDFs, asset persistence, or authorization enforcement.
+
+### `frontend/apps/expenses`
+
+- Entry points: `src/main.tsx`, `src/App.tsx`, `src/api/client.ts`, and components for workbench, review, rules, exports, audit, and Feishu integration.
+- Owns: invoice/reimbursement workflow UI, pre-submit review, rule and export settings, approval progress, and user/admin Feishu mapping presentation.
+- Must not own invoice files, OCR/PDF runtime, encrypted connection data, reimbursement persistence, or server-side authorization.
+
+All browser code reads only public `VITE_*` variables and reaches its backend through the app-local API adapter. App-specific pages and business components remain inside the owning workspace.
 
 ## 3. Backend Apps
 
 ### `backend/apps/platform`
 
 - Entry points: `server/index.ts`, `server/createApp.ts`, `server/env.ts`, `server/auth/*`, `server/db/*`, `server/moduleAdminClient.ts`, and migration helpers.
-- Runtime data: local SQLite defaults under the backend workspace unless `PLATFORM_SQLITE_PATH` is configured.
-- Must not own: FormDesk/Stoka business data or business permission persistence.
+- Runtime data: PassAuth SQLite, shared accounts, sessions, login state, App grants, bootstrap markers, and account-operation state.
+- Must not persist FormDesk, Stoka, Seal, or Expenses business permissions or business records.
 
 ### `backend/apps/formdesk`
 
 - Entry points: `server/index.ts`, `server/createApp.ts`, `server/repository.ts`, `server/runtimeConfig.ts`, `server/moduleAdminRoutes.ts`, and `server/documentPdfRenderer.ts`.
-- Runtime data: local SQLite and generated data remain backend/local concerns; bundled business image assets live under `backend/apps/formdesk/server/assets/`.
-- Must not own: shared account lifecycle or Stoka data/roles.
+- Runtime data: FormDesk SQLite, generated PDFs, bundled signing/stamp assets, master data, profiles, permissions, and logs.
+- Uses `@trada/formdesk-domain` for pure intake parsing and keeps all other FormDesk behavior app-local.
 
 ### `backend/apps/stoka`
 
-- Entry points: `server/index.ts`, `server/createApp.ts`, `server/env.ts`, `server/db/*`, `server/modules/*`, `server/shared/*`, Drizzle migrations, and backend integration tests.
-- Runtime data: PostgreSQL, backups, operation logs, import/export processing, and Stoka permission/profile state are backend-owned.
-- Static compatibility: the API can serve a configurable frontend dist path through `FRONTEND_DIST_PATH`; otherwise it resolves `frontend/apps/stoka/dist`.
+- Entry points: `server/index.ts`, `server/createApp.ts`, `server/env.ts`, `server/db/*`, `server/modules/*`, `server/shared/*`, and Drizzle migrations.
+- Runtime data: PostgreSQL, backups, operation logs, imports/exports, Stoka profiles/permissions, plans, orders, inventory, shipments, and calculations.
+- Static compatibility: it can serve `FRONTEND_DIST_PATH`; otherwise it resolves `frontend/apps/stoka/dist`.
 
-## 4. Shared Packages
+### `backend/apps/seal`
+
+- Entry points: `server/index.ts`, `server/createApp.ts`, `server/repository.ts`, PDF conversion/rendering modules, permission modules, and Feishu integration/store modules.
+- Runtime data: Seal SQLite, uploaded contracts, previews, stamp/signature asset versions, archived PDFs, Feishu connections/mappings, search data, and audit logs.
+- Seal Feishu credentials, mappings, approvals, and files remain isolated from Expenses and PassAuth.
+
+### `backend/apps/expenses`
+
+- Entry points: `server/index.ts`, `server/createApp.ts`, `server/repository.ts`, rule/OCR/PDF modules, and Feishu integration modules.
+- Runtime data: Expenses SQLite, uploads, previews, rule backups, reimbursement batches, exports, receipt accounts, Feishu connections/mappings, approval state, and audit logs.
+- Expenses has no module-local user profile or role table; effective administrator/user status derives from PassAuth, while business data remains Expenses-owned.
+
+## 4. Shared and Domain Packages
 
 ### `frontend/packages/ui`
 
-- Owns business-agnostic React UI primitives, app switch metadata, allowed themes, shared styles, shell controls, auth screens, and motion helpers.
-- Must not import app code, backend code, database modules, env loaders, or app-specific business logic.
-
-### `packages/contracts`
-
-- Owns pure DTO/schema/type definitions that are safe for frontend and backend use.
-- Must not import React, Express, database drivers, env loaders, CSS, or app runtime modules.
+Owns business-agnostic shell, navigation, layout, controls, forms, tables, states, modal surfaces, auth/session presentation, motion, toast, and design tokens. It must not import App code or carry App-specific permissions and workflows.
 
 ### `packages/shared`
 
-- Owns pure cross-app utilities and runtime topology/module-access helpers.
-- Must not import React UI, Express apps, database drivers, env loaders, app-specific persistence, backup logic, or production credentials.
+Owns the App manifest and generated metadata, module-access helpers, runtime topology, browser transport, HTTP navigation, and navigation-state utilities. It must remain pure TypeScript without React, Express app wiring, databases, env loading, or App business state.
+
+### `packages/contracts`
+
+Owns stable wire DTOs and schema-level types for selected Platform, PassAuth, FormDesk, and Stoka boundaries, including manifest-generated module keys. It must not contain runtime services, routes, persistence, UI, or CSS.
+
+### `packages/backend-kit`
+
+Owns only proven backend transport invariants with at least two long-lived adapters. Current seams cover PassAuth verification requests and internal platform-token validation. App permissions, profiles, workflows, Feishu integrations, persistence, and audit policy remain app-local.
+
+### `packages/formdesk-domain`
+
+Owns pure FormDesk raw-input parsing used by the FormDesk frontend and backend adapters. It is FormDesk-specific, excludes I/O and framework/runtime code, and is not a cross-App package.
 
 ## 5. Dependency Direction
 
 ```txt
 frontend/apps/* -> frontend/packages/ui
 frontend/apps/* -> packages/shared
-frontend/apps/* -> packages/contracts
-frontend/apps/formdesk -> frontend/apps/formdesk/shared
+frontend/apps/* -> packages/contracts (only established wire contracts)
+frontend/apps/formdesk -> packages/formdesk-domain
 
+backend/apps/* -> packages/backend-kit (only admitted transport seams)
 backend/apps/* -> packages/shared
-backend/apps/* -> packages/contracts
-backend/apps/formdesk -> backend/apps/formdesk/shared
-backend/apps/stoka -> backend/apps/stoka/server/shared and server/modules
+backend/apps/* -> packages/contracts (only established wire contracts)
+backend/apps/formdesk -> packages/formdesk-domain
 
-frontend/packages/ui -> React, CSS, and optional pure shared utilities only
+frontend/packages/ui -> React, CSS, and pure shared metadata only
+packages/backend-kit -> packages/shared + packages/contracts + narrow backend transport libraries
 packages/contracts -> schema/type-only dependencies
 packages/shared -> pure TypeScript utilities only
+packages/formdesk-domain -> pure FormDesk domain logic only
 ```
 
-The enforced boundary guard is `npm run check:boundaries`, which runs `node scripts/check-boundaries.mjs --strict` against split source roots and package manifests.
+Cross-App imports at the frontend or backend App layer are forbidden. The strict guard is `npm run check:boundaries`; the broader gate is `npm run verify:architecture`.
 
 ## 6. Runtime and Deployment Notes
 
-- Frontend env templates live under `frontend/apps/*/.env.example` and contain only public `VITE_*` keys.
-- Backend env templates live under `backend/apps/*/.env.example` and contain server-only placeholders.
-- `.env.production` files must not be tracked; remove historical tracked copies from the git index only, without deleting local files.
-- Standard production static deployment serves frontend build output separately; Stoka keeps a backend static-dist compatibility path for Docker/runtime compatibility.
+- Frontend env templates contain only public `VITE_*` keys; backend env templates contain server-only placeholders.
+- `.env.production`, databases, backups, uploads, generated exports, and credentials must not be committed.
+- Public production routes live under `/trada/`; root `/api/*` and old site-root App routes are retired.
+- A local post-commit hook invokes `scripts/ops/deploy-production.sh` unless `TRADA_SKIP_DEPLOY=1` is set. Do not commit without explicit deployment intent.
+- Server addresses, credentials, occupied shared resources, and production env values live only in the external shared server-information directory referenced by `AGENTS.md`.
 
-## 7. Current Risks
+## 7. Current Structural Constraints
 
-- The worktree contains staged historical removals for old tracked `.env.production` paths; local files must not be deleted or printed.
-- Some dated audit and planning docs intentionally reference historical `apps/*` paths. Active runtime/build/deploy docs should use the split paths.
-- Platform, FormDesk, and Stoka still have large app-local modules; split migration should not be used as a broad refactor or UI redesign.
+- Several App entry modules remain intentionally large; decompose them only through focused, tested changes rather than broad rewrites.
+- Shared-package admission requires multiple long-lived adapters and a stable invariant; similar files or a common vendor do not justify sharing.
+- App activation is separate from scaffolding: a new App starts with `runtimeEnabled=false` and `grantable=false` and must not be wired into Nginx, systemd, deployment, or the App switch automatically.
+- Dated plans and audit reports may describe historical layouts. This file, the App manifest, current package manifests, and current source are authoritative for the present repository map.
