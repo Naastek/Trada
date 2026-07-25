@@ -3,6 +3,7 @@ import type { ModuleGrant } from '@trada/shared/moduleAccess'
 
 import type {
   AuditEntry,
+  BatchAttachment,
   BatchItem,
   BatchSummary,
   Exception,
@@ -181,6 +182,7 @@ const designConnection: FeishuConnection = {
 }
 
 const designDraft: FeishuConnectionDraft = {
+  id: designConnection.id,
   name: designConnection.name,
   appId: designConnection.appId ?? '',
   appSecretConfigured: true,
@@ -194,6 +196,15 @@ const designDraft: FeishuConnectionDraft = {
   updatedAt: now,
 }
 
+const designSecondaryConnection: FeishuConnection = {
+  ...designConnection,
+  id: 'DESIGN-EXPENSES-FEISHU-CONNECTION-ALT',
+  name: 'Expenses 设计模式备用飞书',
+  appId: 'cli_design_expenses_alt',
+  approvalCode: 'design_expenses_approval_alt',
+  revision: 2,
+}
+
 const designIdentity: FeishuIdentity = {
   connectionId: designConnection.id,
   authUserId: designAccount.id,
@@ -204,6 +215,8 @@ const designIdentity: FeishuIdentity = {
   adminManaged: true,
   updatedAt: now,
 }
+const designSecondaryIdentity: FeishuIdentity = { ...designIdentity, connectionId: designSecondaryConnection.id, feishuUserId: 'ou_design_expenses_alt', feishuUserName: '设计模式备用报销人' }
+const designAttachments: BatchAttachment[] = [{ id: 'DESIGN-ITINERARY-1', batch_id: batchId, kind: 'itinerary', original_filename: '出租车票行程单-上海.pdf', stored_size_bytes: 245760, media_type: 'application/pdf', status: 'active', created_at: now, updated_at: now }]
 
 const expensesGrant: ModuleGrant = {
   accountId: designAccount.id,
@@ -221,6 +234,8 @@ const designMappingAccounts: FeishuMappingAccount[] = [{
 const designPreview: FeishuPreview = {
   batchId,
   batchUpdatedAt: now,
+  connectionId: designConnection.id,
+  connectionName: designConnection.name,
   connectionRevision: 1,
   reimbursementPerson: designAccount.displayName,
   totalAmountCents: 60100,
@@ -236,6 +251,7 @@ const designPreview: FeishuPreview = {
   feishuUserId: designIdentity.feishuUserId,
   feishuUserName: designIdentity.feishuUserName,
   attachments: designItems.map((item) => item.original_filename),
+  itineraryAttachments: designAttachments.map(({ id, original_filename, media_type, stored_size_bytes }) => ({ id, original_filename, media_type, stored_size_bytes })),
   connectFields: [],
   pdfExportSettings: designPdfSettings,
   pdfExportSettingsRevision: 'design-pdf-export-settings-v1',
@@ -309,7 +325,8 @@ export function createExpensesDesignModeFetch(): typeof fetch {
   return async (input, init) => {
     const method = requestMethod(input, init)
     const path = requestPath(input)
-    const { pathname } = new URL(path, 'http://127.0.0.1')
+    const url = new URL(path, 'http://127.0.0.1')
+    const { pathname } = url
 
     if (pathname === '/api/rules/state') return respondForMethod(method, ['GET'], () => jsonResponse(designState))
     if (pathname === '/passauth/api/auth/me') return respondForMethod(method, ['GET'], () => jsonResponse({ account: designAccount }))
@@ -336,16 +353,24 @@ export function createExpensesDesignModeFetch(): typeof fetch {
     if (pathname === '/api/settings/pdf-export') return respondForMethod(method, ['GET', 'PATCH'], () => jsonResponse({ can_manage: true, config: designPdfSettings }))
 
     if (pathname === '/api/batches') return respondForMethod(method, ['GET', 'POST'], () => method === 'POST' ? jsonResponse({ batch: designBatch }, 201) : jsonResponse({ batches: [designBatch] }))
-    if (pathname === `/api/batches/${batchId}`) return respondForMethod(method, ['GET', 'DELETE'], () => method === 'DELETE' ? jsonResponse({ deleted: batchId }) : jsonResponse({ batch: designBatch, items: designItems, exceptions: [] }))
-    if (pathname === `/api/batches/${batchId}/recognize-missing`) return respondForMethod(method, ['POST'], () => jsonResponse({ batch: designBatch, items: designItems, exceptions: [] }))
-    if (pathname === `/api/batches/${batchId}/items`) return respondForMethod(method, ['POST'], () => jsonResponse({ items: designItems, exceptions: [], excluded_itineraries: [] }))
-    if (pathname === `/api/batches/${batchId}/items/category`) return respondForMethod(method, ['PATCH'], () => jsonResponse({ batch: designBatch, items: designItems, exceptions: [] }))
+    if (pathname === `/api/batches/${batchId}`) return respondForMethod(method, ['GET', 'DELETE'], () => method === 'DELETE' ? jsonResponse({ deleted: batchId }) : jsonResponse({ batch: designBatch, items: designItems, attachments: designAttachments, exceptions: [] }))
+    if (pathname === `/api/batches/${batchId}/recognize-missing`) return respondForMethod(method, ['POST'], () => jsonResponse({ batch: designBatch, items: designItems, attachments: designAttachments, exceptions: [] }))
+    if (pathname === `/api/batches/${batchId}/items`) return respondForMethod(method, ['POST'], () => jsonResponse({ items: designItems, attachments: designAttachments, exceptions: [] }))
+    if (pathname === `/api/batches/${batchId}/attachments`) return respondForMethod(method, ['POST'], () => jsonResponse({ attachments: designAttachments }))
+    if (pathname.startsWith(`/api/batches/${batchId}/attachments/`) && pathname.endsWith('/file')) return respondForMethod(method, ['GET'], () => blobResponse(designPdfBytes, 'application/pdf', designAttachments[0]!.original_filename))
+    if (pathname.startsWith(`/api/batches/${batchId}/attachments/`)) return respondForMethod(method, ['DELETE'], () => jsonResponse({ deleted: designAttachments[0]!.id }))
+    if (pathname === `/api/batches/${batchId}/items/category`) return respondForMethod(method, ['PATCH'], () => jsonResponse({ batch: designBatch, items: designItems, attachments: designAttachments, exceptions: [] }))
     if (pathname === `/api/batches/${batchId}/items/reorder`) return respondForMethod(method, ['PATCH'], () => jsonResponse({ items: designItems }))
     if (pathname.startsWith(`/api/batches/${batchId}/items/`) && pathname.endsWith('/file')) return respondForMethod(method, ['GET'], () => blobResponse(designPdfBytes, 'application/pdf', 'expenses-design-invoice.pdf'))
     if (pathname.startsWith(`/api/batches/${batchId}/items/`) && pathname.endsWith('/recognize')) return respondForMethod(method, ['POST'], () => jsonResponse({ item: itemForPath(pathname) }))
     if (pathname.startsWith(`/api/batches/${batchId}/items/`)) return respondForMethod(method, ['DELETE', 'PATCH'], () => method === 'DELETE' ? jsonResponse({ deleted: itemForPath(pathname).id }) : jsonResponse({ item: itemForPath(pathname), resolvedException: null }))
     if (pathname.startsWith(`/api/batches/${batchId}/exceptions/`) && pathname.endsWith('/resolve')) return respondForMethod(method, ['POST'], () => jsonResponse({ exception: resolvedException, item: designItems[0] }))
-    if (pathname === `/api/batches/${batchId}/feishu/preview`) return respondForMethod(method, ['GET'], () => jsonResponse(designPreview))
+    if (pathname === `/api/batches/${batchId}/feishu/preview`) return respondForMethod(method, ['GET'], () => {
+      const connectionId = url.searchParams.get('connectionId')
+      const connection = connectionId === designSecondaryConnection.id ? designSecondaryConnection : designConnection
+      const identity = connection.id === designSecondaryConnection.id ? designSecondaryIdentity : designIdentity
+      return jsonResponse({ ...designPreview, connectionId: connection.id, connectionName: connection.name, connectionRevision: connection.revision, feishuUserId: identity.feishuUserId, feishuUserName: identity.feishuUserName })
+    })
     if (pathname === `/api/batches/${batchId}/feishu/submit`) {
       return respondForMethod(method, ['POST'], async () => {
         const submitted = await requestJsonBody(input, init)
@@ -363,7 +388,7 @@ export function createExpensesDesignModeFetch(): typeof fetch {
     if (pathname === `/api/batches/${batchId}/export.xlsx`) return respondForMethod(method, ['GET'], () => blobResponse('Design Mode Expenses export', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'expenses-design-export.xlsx'))
     if (pathname === `/api/batches/${batchId}/export.pdf`) return respondForMethod(method, ['GET'], () => blobResponse(designPdfBytes, 'application/pdf', 'expenses-design-export.pdf'))
 
-    if (pathname === '/api/feishu/status') return respondForMethod(method, ['GET'], () => jsonResponse({ connection: designConnection, connectionDraft: designDraft, identity: designIdentity }))
+    if (pathname === '/api/feishu/status') return respondForMethod(method, ['GET'], () => jsonResponse({ connections: [designConnection, designSecondaryConnection], connectionDrafts: [designDraft], identities: [designIdentity, designSecondaryIdentity], defaultConnectionId: designConnection.id }))
     if (pathname === '/api/feishu/setup-status') return respondForMethod(method, ['GET'], () => {
       const incomplete = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('setup') === 'incomplete'
       return jsonResponse(incomplete
@@ -382,6 +407,7 @@ export function createExpensesDesignModeFetch(): typeof fetch {
       { id: 'design-approval-3', batchId: 'design-batch-3', batchTitle: '团队活动费用', status: 'rejected', totalAmountCents: 126800, invoiceCount: 5, submittedAt: '2026-07-12T09:00:00.000Z', statusUpdatedAt: '2026-07-13T02:20:00.000Z' },
     ] }))
     if (pathname === '/api/feishu/options') return respondForMethod(method, ['GET'], () => jsonResponse({ accountOptions: [], accountWidgetType: 'account', categoryOptions: [{ value: 'traffic', label: '交通费' }, { value: 'travel', label: '差旅费' }, { value: 'entertainment', label: '招待费' }] }))
+    if (pathname === '/api/feishu/default-connection') return respondForMethod(method, ['PATCH'], () => jsonResponse({ defaultConnectionId: designConnection.id }))
     if (pathname === '/api/feishu/identity/native-account/sync') return respondForMethod(method, ['POST'], () => jsonResponse({ identity: designIdentity, serialId: '202607200008', instanceCode: 'DESIGN-ACCOUNT-SAMPLE', alreadyConfigured: false }))
     if (pathname === '/api/feishu/connection') return respondForMethod(method, ['PUT'], () => jsonResponse({ connection: designConnection }))
     if (pathname === '/api/feishu/connection-draft') return respondForMethod(method, ['PUT'], () => jsonResponse({ draft: designDraft }))

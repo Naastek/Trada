@@ -498,4 +498,72 @@ describe('Expenses rule repository', () => {
     ]))
     expect(repository.listAudit().find((entry) => entry.action === 'pending_amounts_recognized')).toMatchObject({ actorAuthUserId: 'expenses-system', summary: '服务启动后自动补齐 2 张电子发票金额' })
   })
+
+  it('stores itinerary attachments outside the invoice queue and commits mixed uploads atomically', async () => {
+    directory = await mkdtemp(join(tmpdir(), 'expenses-repository-'))
+    repository = createRepository({ sqlitePath: join(directory, 'rules.sqlite') })
+    const actor = { authUserId: 'operator-1', displayName: 'Operator' }
+    const batch = repository.createBatch('行程单附件', actor)
+    const originalUpdatedAt = batch.updated_at
+    const result = repository.addBatchUpload(batch.id, actor.authUserId, [{
+      id: 'invoice-1', kind: 'invoice', originalFilename: '发票.pdf', storedPath: '/tmp/invoice-1.pdf', storedSizeBytes: 10,
+      mediaType: 'application/pdf', recognitionMethod: 'pdf_text', contentSha256: 'invoice-hash', invoiceIdentity: null,
+      extractedText: '交通运输服务', extractedTextExcerpt: '交通运输服务', classificationCategory: '交通费',
+      classificationStatus: 'auto', amountCents: 1_000, amountVerificationStatus: 'verified', reimbursementPerson: actor.displayName,
+    }, {
+      id: 'invoice-2', kind: 'invoice', originalFilename: '发票-2.pdf', storedPath: '/tmp/invoice-2.pdf', storedSizeBytes: 10,
+      mediaType: 'application/pdf', recognitionMethod: 'pdf_text', contentSha256: 'invoice-hash-2', invoiceIdentity: null,
+      extractedText: '交通运输服务', extractedTextExcerpt: '交通运输服务', classificationCategory: '交通费',
+      classificationStatus: 'auto', amountCents: 2_000, amountVerificationStatus: 'verified', reimbursementPerson: actor.displayName,
+    }], [{
+      id: 'itinerary-1', kind: 'itinerary', originalFilename: '出租车票行程单.pdf', storedPath: '/tmp/itinerary-1.pdf',
+      storedSizeBytes: 20, mediaType: 'application/pdf', contentSha256: 'itinerary-hash',
+    }], actor)
+
+    expect(result.items).toHaveLength(2)
+    expect(result.attachments).toEqual([expect.objectContaining({ id: 'itinerary-1', kind: 'itinerary', original_filename: '出租车票行程单.pdf', status: 'active' })])
+    expect(result.attachments[0]).not.toHaveProperty('stored_path')
+    expect(repository.getBatchDetail(batch.id, actor.authUserId)).toMatchObject({
+      batch: { item_count: 2, attachment_count: 1 },
+      items: [
+        expect.objectContaining({ id: 'invoice-1', kind: 'invoice' }),
+        expect.objectContaining({ id: 'invoice-2', kind: 'invoice' }),
+      ],
+      attachments: [expect.objectContaining({ id: 'itinerary-1', kind: 'itinerary' })],
+    })
+    expect(repository.listBatches(actor.authUserId)).toEqual([
+      expect.objectContaining({ id: batch.id, item_count: 2, attachment_count: 1 }),
+    ])
+    expect(repository.getBatchDetail(batch.id, 'another-user')).toBeUndefined()
+    expect(repository.getBatchExportDetail(batch.id, actor.authUserId)?.attachments).toEqual([
+      expect.objectContaining({ id: 'itinerary-1', stored_path: '/tmp/itinerary-1.pdf' }),
+    ])
+    expect(repository.getBatch(batch.id, actor.authUserId)!.updated_at > originalUpdatedAt).toBe(true)
+
+    const deletion = repository.beginBatchDeletion(batch.id, actor)
+    expect(deletion.storedPaths).toEqual(expect.arrayContaining(['/tmp/invoice-1.pdf', '/tmp/invoice-2.pdf', '/tmp/itinerary-1.pdf']))
+  })
+
+  it('rolls back invoice rows when a mixed upload exceeds the attachment count', async () => {
+    directory = await mkdtemp(join(tmpdir(), 'expenses-repository-'))
+    repository = createRepository({ sqlitePath: join(directory, 'rules.sqlite') })
+    const actor = { authUserId: 'operator-1', displayName: 'Operator' }
+    const batch = repository.createBatch('原子上传', actor)
+    repository.addBatchAttachments(batch.id, actor.authUserId, Array.from({ length: 20 }, (_, index) => ({
+      id: `existing-itinerary-${index}`, kind: 'itinerary' as const, originalFilename: `行程单-${index}.pdf`,
+      storedPath: `/tmp/itinerary-${index}.pdf`, storedSizeBytes: 1, mediaType: 'application/pdf' as const, contentSha256: `hash-${index}`,
+    })), actor)
+
+    expect(() => repository!.addBatchUpload(batch.id, actor.authUserId, [{
+      id: 'must-rollback', kind: 'invoice', originalFilename: '不应保留.pdf', storedPath: '/tmp/must-rollback.pdf', storedSizeBytes: 1,
+      mediaType: 'application/pdf', recognitionMethod: 'pdf_text', contentSha256: 'must-rollback', invoiceIdentity: null,
+      extractedText: '交通运输服务', extractedTextExcerpt: '交通运输服务', classificationCategory: '交通费',
+      classificationStatus: 'auto', reimbursementPerson: actor.displayName,
+    }], [{
+      id: 'too-many', kind: 'itinerary', originalFilename: '超额行程单.pdf', storedPath: '/tmp/too-many.pdf',
+      storedSizeBytes: 1, mediaType: 'application/pdf', contentSha256: 'too-many',
+    }], actor)).toThrow('最多只能保存 20 个行程单附件')
+    expect(repository.getBatchDetail(batch.id, actor.authUserId)?.items).toEqual([])
+    expect(repository.getBatchDetail(batch.id, actor.authUserId)?.attachments).toHaveLength(20)
+  })
 })

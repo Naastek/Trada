@@ -257,6 +257,18 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
 .workbench-exception select { min-height: 32px; max-width: 220px; border: 1px solid var(--color-border-medium); border-radius: 6px; background: var(--color-surface); color: var(--color-text); }
 .workbench-exception__delete { position: relative; z-index: 1; grid-column: 2; grid-row: 1; width: 34px; height: 34px; color: var(--color-danger, #a23b32); }
 .workbench-exception--itinerary { min-height: 58px; }
+.workbench-itinerary-upload { display: grid; gap: 10px; margin: 12px 0; padding: 12px; border: 1px dashed var(--color-divider); border-radius: 8px; background: var(--color-surface-subtle); }
+.workbench-itinerary-upload--ready { border-color: var(--color-brand); }
+.workbench-itinerary-upload__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--color-text-secondary); font-size: 12px; }
+.workbench-itinerary-upload__actions > span { overflow-wrap: anywhere; }
+.workbench-itinerary-upload__empty { margin: 0; color: var(--color-text-secondary); font-size: 12px; }
+.workbench-itinerary-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.workbench-itinerary-list li { display: flex; align-items: center; gap: 8px; min-width: 0; padding-top: 6px; border-top: 1px solid var(--color-divider); }
+.workbench-itinerary-list a { min-width: 0; overflow-wrap: anywhere; color: var(--color-brand); }
+.workbench-itinerary-list small { margin-left: auto; color: var(--color-text-secondary); white-space: nowrap; }
+.submission-review__connection, .submission-review__attachments { display: grid; gap: 6px; padding: 10px 12px; border-radius: 7px; background: var(--color-surface-subtle); }
+.submission-review__connection small, .submission-review__attachments li { color: var(--color-text-secondary); font-size: 12px; }
+.submission-review__attachments ul { display: grid; gap: 3px; margin: 0; padding-left: 18px; }
 .workbench-checkbox { display: flex; align-items: center; gap: 5px; min-height: 32px; color: var(--color-text-secondary); font-size: 12px; white-space: nowrap; }
 .workbench-item-type-select { display: grid; gap: 4px; color: var(--color-text-secondary); font-size: 12px; }
 .workbench-item-type-select select { max-width: 190px; }

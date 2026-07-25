@@ -5,7 +5,7 @@ import { Field, FormGrid, NativeSelectField } from '@trada/ui/form'
 import { Modal, ModalActions, Panel } from '@trada/ui/surfaces'
 import { EmptyState, ErrorState, LoadingState, SuccessState } from '@trada/ui/states'
 
-import { fetchFeishuIdentityLinks, fetchFeishuMappingAccounts, fetchFeishuOptions, saveFeishuIdentityLink, type FeishuIdentity, type FeishuMappingAccount } from '../api/client'
+import { fetchFeishuIdentityLinks, fetchFeishuMappingAccounts, fetchFeishuOptions, fetchFeishuStatus, saveFeishuIdentityLink, type FeishuConnection, type FeishuIdentity, type FeishuMappingAccount } from '../api/client'
 
 const emptyDraft = { authUserId: '', feishuUserId: '', feishuUserName: '', accountOptionId: '' }
 function message(error: unknown) { return error instanceof Error ? error.message : '操作失败' }
@@ -22,17 +22,24 @@ export function FeishuIdentityMappingsPage() {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [editorOpen, setEditorOpen] = useState(false)
+  const [connections, setConnections] = useState<FeishuConnection[]>([])
+  const [connectionId, setConnectionId] = useState('')
 
   const load = useCallback(async () => {
     setLoading(true); setError('')
-    const [accountResult, linkResult, optionResult] = await Promise.allSettled([fetchFeishuMappingAccounts(), fetchFeishuIdentityLinks(), fetchFeishuOptions()])
+    let status: Awaited<ReturnType<typeof fetchFeishuStatus>> | null = null
+    let statusError = ''
+    try { status = await fetchFeishuStatus() } catch (cause) { statusError = message(cause) }
+    const selectedConnectionId = status?.connections.some((connection) => connection.id === connectionId) ? connectionId : status?.defaultConnectionId || status?.connections[0]?.id || ''
+    if (status) { setConnections(status.connections); setConnectionId(selectedConnectionId) }
+    const [accountResult, linkResult, optionResult] = await Promise.allSettled([fetchFeishuMappingAccounts(), selectedConnectionId ? fetchFeishuIdentityLinks(selectedConnectionId) : Promise.resolve({ identityLinks: [] }), selectedConnectionId ? fetchFeishuOptions(selectedConnectionId) : Promise.resolve({ accountOptions: [], accountWidgetType: '', categoryOptions: [] })])
     if (accountResult.status === 'fulfilled') setAccounts(accountResult.value.accounts)
     if (linkResult.status === 'fulfilled') setLinks(linkResult.value.identityLinks)
     if (optionResult.status === 'fulfilled') { setAccountOptions(optionResult.value.accountOptions); setAccountWidgetType(optionResult.value.accountWidgetType) }
-    const errors = [accountResult, linkResult, optionResult].filter((result) => result.status === 'rejected').map((result) => message(result.reason))
+    const errors = [statusError, ...[accountResult, linkResult, optionResult].filter((result): result is PromiseRejectedResult => result.status === 'rejected').map((result) => message(result.reason))].filter(Boolean)
     if (errors.length) setError([...new Set(errors)].join('；'))
     setLoading(false)
-  }, [])
+  }, [connectionId])
   useEffect(() => { void load() }, [load])
 
   const accountById = useMemo(() => new Map(accounts.map((account) => [account.id, account])), [accounts])
@@ -43,7 +50,7 @@ export function FeishuIdentityMappingsPage() {
   async function save() {
     setSaving(true); setError(''); setNotice('')
     try {
-      await saveFeishuIdentityLink(draft)
+      await saveFeishuIdentityLink({ ...draft, connectionId })
       setNotice('飞书审批身份匹配已保存。该 Trada 用户后续将以所选飞书用户发起审批。')
       setDraft(emptyDraft)
       setEditorOpen(false)
@@ -56,6 +63,7 @@ export function FeishuIdentityMappingsPage() {
     {error ? <ErrorState message={error} action={<Button onClick={() => setError('')}>关闭</Button>} /> : null}
     {notice ? <SuccessState message={notice} /> : null}
     <Panel title="Trada 用户与飞书用户匹配">
+      <NativeSelectField id="feishu-mapping-connection" label="飞书报销连接" options={connections.map((connection) => ({ value: connection.id, label: connection.name }))} value={connectionId} onChange={setConnectionId} />
       <div className="feishu-mappings__toolbar"><p>管理员在此决定每个 Expenses 登录用户以哪个飞书 user_id 发起审批；匹配数据保存在 Expenses，不写入 PassAuth。</p><Button icon={<Plus size={15} />} variant="primary" onClick={add}>新增匹配</Button></div>
       {links.length ? <div className="table-wrap table-viewport"><table>
         <thead><tr><th>Trada 用户</th><th>Trada 用户 ID</th><th>飞书用户</th><th>飞书 user_id</th><th>收款账户</th><th>更新时间</th><th>操作</th></tr></thead>

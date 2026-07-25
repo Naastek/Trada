@@ -36,7 +36,8 @@ const EXPENSES_QUARANTINE_ROOT_NAME = '.trada-account-erasure-quarantine'
 const ACCOUNT_ERASURE_TERMINAL_ROOT_NAME = '.trada-account-erasure-terminal'
 const EXPENSES_QUARANTINE_JOURNAL_NAME = 'quarantine-journal.json'
 const EXPENSES_QUARANTINE_JOURNAL_LEGACY_SCHEMA_VERSION = 3
-const EXPENSES_QUARANTINE_JOURNAL_SCHEMA_VERSION = 4
+const EXPENSES_QUARANTINE_JOURNAL_RECEIPT_ACCOUNT_SCHEMA_VERSION = 4
+const EXPENSES_QUARANTINE_JOURNAL_SCHEMA_VERSION = 5
 const EXPENSES_JOURNAL_ENVELOPE_MAGIC = 'TRADA_EXPENSES_ERASURE_JOURNAL_V1'
 const EXPENSES_JOURNAL_ENVELOPE_HEADER_SIZE = 256
 const EXPENSES_JOURNAL_SLOT_HEADER_SIZE = 256
@@ -641,6 +642,10 @@ const EXPENSES_CORE_SCHEMA = Object.freeze({
   expenses_settings: ['updated_by_auth_user_id'],
   expenses_batches: ['id', 'owner_auth_user_id'],
   expenses_batch_items: ['id', 'batch_id', 'stored_path'],
+  expenses_batch_attachments: [
+    'id', 'batch_id', 'kind', 'original_filename', 'stored_path', 'stored_size_bytes',
+    'media_type', 'content_sha256', 'status', 'created_at', 'updated_at',
+  ],
   expenses_exceptions: ['id', 'batch_id', 'resolved_by'],
   expenses_feishu_connections: ['id'],
   expenses_feishu_identity_links: [
@@ -652,11 +657,18 @@ const EXPENSES_CORE_SCHEMA = Object.freeze({
     'native_account_sync_pending',
   ],
   expenses_feishu_connection_drafts: ['auth_user_id', 'encrypted_app_secret', 'encrypted_verification_token'],
+  expenses_feishu_connection_drafts_v2: ['connection_id', 'auth_user_id'],
+  expenses_feishu_user_defaults: ['auth_user_id', 'connection_id', 'updated_at'],
   expenses_feishu_receipt_accounts: ['auth_user_id', 'encrypted_value', 'updated_at'],
   expenses_feishu_submissions: [
     'id', 'batch_id', 'owner_auth_user_id', 'actor_username', 'actor_display_name', 'instance_code',
+    'connection_id', 'connection_revision', 'connection_name',
   ],
   expenses_feishu_events: ['id', 'instance_code', 'applicant_feishu_user_id'],
+  expenses_feishu_events_v2: [
+    'id', 'connection_id', 'instance_code', 'applicant_feishu_user_id', 'event_status',
+    'status', 'attempts', 'error_message', 'created_at', 'updated_at',
+  ],
 })
 
 function assertExpensesCoreSchema(db) {
@@ -2071,6 +2083,25 @@ function expensesFeishuEventSelector(feishuUserIds, instanceCodes) {
   return conditions.length ? { sql: conditions.join(' or '), params } : null
 }
 
+function expensesFeishuEventV2Selector(identityLinks, submissionRows) {
+  const identityTuples = identityLinks
+    .filter((row) => row.connection_id && row.feishu_user_id)
+    .map((row) => [row.connection_id, row.feishu_user_id])
+  const submissionTuples = submissionRows
+    .filter((row) => row.connection_id && row.instance_code)
+    .map((row) => [row.connection_id, row.instance_code])
+  const identity = tuplePredicate(
+    ['connection_id', 'applicant_feishu_user_id'],
+    identityTuples,
+  )
+  const submission = tuplePredicate(['connection_id', 'instance_code'], submissionTuples)
+  if (identity.sql === '0' && submission.sql === '0') return null
+  return {
+    sql: `(${identity.sql}) or (${submission.sql})`,
+    params: [...identity.params, ...submission.params],
+  }
+}
+
 function expensesTargetSnapshot(db, normalized) {
   const identityLinks = sqliteRowsForFingerprint(
     db,
@@ -2095,6 +2126,16 @@ function expensesTargetSnapshot(db, normalized) {
        where ${eventSelector.sql}
        order by id`,
       eventSelector.params,
+    )
+    : []
+  const eventV2Selector = expensesFeishuEventV2Selector(identityLinks, submissionRows)
+  const eventV2Rows = eventV2Selector
+    ? sqliteRowsForFingerprint(
+      db,
+      `select * from expenses_feishu_events_v2
+       where ${eventV2Selector.sql}
+       order by id`,
+      eventV2Selector.params,
     )
     : []
 
@@ -2127,6 +2168,13 @@ function expensesTargetSnapshot(db, normalized) {
        ) order by id`,
       [normalized],
     ),
+    batchAttachments: sqliteRowsForFingerprint(
+      db,
+      `select * from expenses_batch_attachments where batch_id in (
+         select id from expenses_batches where owner_auth_user_id = ?
+       ) order by id`,
+      [normalized],
+    ),
     exceptions: sqliteRowsForFingerprint(
       db,
       `select * from expenses_exceptions
@@ -2141,6 +2189,16 @@ function expensesTargetSnapshot(db, normalized) {
       'select * from expenses_feishu_connection_drafts where auth_user_id = ? order by auth_user_id',
       [normalized],
     ),
+    feishuConnectionDraftsV2: sqliteRowsForFingerprint(
+      db,
+      'select * from expenses_feishu_connection_drafts_v2 where auth_user_id = ? order by connection_id',
+      [normalized],
+    ),
+    feishuUserDefaults: sqliteRowsForFingerprint(
+      db,
+      'select * from expenses_feishu_user_defaults where auth_user_id = ? order by auth_user_id',
+      [normalized],
+    ),
     feishuReceiptAccounts: sqliteRowsForFingerprint(
       db,
       'select * from expenses_feishu_receipt_accounts where auth_user_id = ? order by auth_user_id',
@@ -2148,16 +2206,23 @@ function expensesTargetSnapshot(db, normalized) {
     ),
     feishuSubmissions: submissionRows,
     feishuEvents: eventRows,
+    feishuEventsV2: eventV2Rows,
   }
 }
 
 export function expensesTargetFingerprint(
   db,
   normalized,
-  { includeReceiptAccounts = true } = {},
+  { includeReceiptAccounts = true, includeMultiConnection = true } = {},
 ) {
   const snapshot = expensesTargetSnapshot(db, normalized)
   if (!includeReceiptAccounts) delete snapshot.feishuReceiptAccounts
+  if (!includeMultiConnection) {
+    delete snapshot.batchAttachments
+    delete snapshot.feishuConnectionDraftsV2
+    delete snapshot.feishuUserDefaults
+    delete snapshot.feishuEventsV2
+  }
   return createHash('sha256').update(JSON.stringify(snapshot)).digest('hex')
 }
 
@@ -2177,7 +2242,10 @@ function assertExpensesMetadataMatchesBackup(liveDb, metadataBackupPath, storage
     if (!expensesTargetSnapshotIsEmpty(liveDb, normalized)) {
       throw new Error('Refusing Expenses deletion: live target rows drifted from the verified metadata backup')
     }
-    const ownedStoredPaths = [...new Set(backupSnapshot.batchItems.map((row) => row.stored_path))]
+    const ownedStoredPaths = [...new Set([
+      ...backupSnapshot.batchItems.map((row) => row.stored_path),
+      ...backupSnapshot.batchAttachments.map((row) => row.stored_path),
+    ])]
     const remainingOwnedUploads = ownedStoredPaths.filter(
       (storedPath) => expensesStorageFileStatus(storageDir, storedPath) !== 'missing',
     )
@@ -3611,6 +3679,7 @@ function validateExpensesJournalObject(journal, directory, storageDir) {
     !journal ||
     ![
       EXPENSES_QUARANTINE_JOURNAL_LEGACY_SCHEMA_VERSION,
+      EXPENSES_QUARANTINE_JOURNAL_RECEIPT_ACCOUNT_SCHEMA_VERSION,
       EXPENSES_QUARANTINE_JOURNAL_SCHEMA_VERSION,
     ].includes(journal.schemaVersion)
   ) {
@@ -3661,10 +3730,14 @@ function validateExpensesJournalObject(journal, directory, storageDir) {
   const arrayRefNames = [
     'batches',
     'batchItems',
+    ...(journal.schemaVersion === EXPENSES_QUARANTINE_JOURNAL_SCHEMA_VERSION ? ['batchAttachments'] : []),
     'exceptions',
     'identityConnections',
     'submissions',
     'events',
+    ...(journal.schemaVersion === EXPENSES_QUARANTINE_JOURNAL_SCHEMA_VERSION
+      ? ['connectionDraftsV2', 'eventsV2']
+      : []),
   ]
   for (const refName of arrayRefNames) {
     const refs = journal.rowRefs[refName]
@@ -3680,7 +3753,10 @@ function validateExpensesJournalObject(journal, directory, storageDir) {
     throw new Error('Expenses quarantine journal contains an invalid connection draft identity')
   }
   if (
-    journal.schemaVersion === EXPENSES_QUARANTINE_JOURNAL_SCHEMA_VERSION &&
+    [
+      EXPENSES_QUARANTINE_JOURNAL_RECEIPT_ACCOUNT_SCHEMA_VERSION,
+      EXPENSES_QUARANTINE_JOURNAL_SCHEMA_VERSION,
+    ].includes(journal.schemaVersion) &&
     typeof journal.rowRefs.receiptAccount !== 'boolean'
   ) {
     throw new Error('Expenses quarantine journal contains an invalid receipt account identity')
@@ -3691,6 +3767,12 @@ function validateExpensesJournalObject(journal, directory, storageDir) {
     typeof journal.rowRefs.receiptAccount !== 'boolean'
   ) {
     throw new Error('Expenses quarantine journal contains an invalid legacy receipt account identity')
+  }
+  if (
+    journal.schemaVersion === EXPENSES_QUARANTINE_JOURNAL_SCHEMA_VERSION &&
+    typeof journal.rowRefs.userDefault !== 'boolean'
+  ) {
+    throw new Error('Expenses quarantine journal contains an invalid user default identity')
   }
   const validOperationPhases = new Set([
     'prepared',
@@ -3737,7 +3819,10 @@ function validateExpensesJournalObject(journal, directory, storageDir) {
       !entry.rowIds.length ||
       entry.rowIds.some((rowId) => typeof rowId !== 'string' || !rowId) ||
       new Set(entry.rowIds).size !== entry.rowIds.length ||
-      entry.rowIds.some((rowId) => !journal.rowRefs.batchItems.includes(rowId))
+        entry.rowIds.some((rowId) => ![
+          ...journal.rowRefs.batchItems,
+          ...(journal.rowRefs.batchAttachments ?? []),
+        ].includes(rowId))
     ) {
       throw new Error('Expenses quarantine journal contains invalid associated row IDs')
     }
@@ -3784,8 +3869,12 @@ function validateExpensesJournalObject(journal, directory, storageDir) {
     for (const rowId of entry.rowIds) associatedRowIds.add(rowId)
   }
   if (
-    associatedRowIds.size !== journal.rowRefs.batchItems.length ||
-    journal.rowRefs.batchItems.some((rowId) => !associatedRowIds.has(rowId))
+    associatedRowIds.size !== [
+      ...journal.rowRefs.batchItems,
+      ...(journal.rowRefs.batchAttachments ?? []),
+    ].length ||
+    [...journal.rowRefs.batchItems, ...(journal.rowRefs.batchAttachments ?? [])]
+      .some((rowId) => !associatedRowIds.has(rowId))
   ) {
     throw new Error('Expenses quarantine journal file associations do not cover every batch item row')
   }
@@ -4930,21 +5019,30 @@ function countExpensesJournalIds(db, tableName, columnName, rowIds) {
 
 function expensesJournalRowState(db, operation, normalized) {
   const refs = operation.journal.rowRefs
+  const batchAttachments = refs.batchAttachments ?? []
+  const connectionDraftsV2 = refs.connectionDraftsV2 ?? []
+  const eventsV2 = refs.eventsV2 ?? []
+  const userDefault = refs.userDefault ?? false
   const expected = (
     refs.batches.length +
     refs.batchItems.length +
+    batchAttachments.length +
     refs.exceptions.length +
     refs.identityConnections.length +
     (refs.connectionDraft ? 1 : 0) +
+    connectionDraftsV2.length +
+    (userDefault ? 1 : 0) +
     (refs.receiptAccount ? 1 : 0) +
     refs.submissions.length +
-    refs.events.length
+    refs.events.length +
+    eventsV2.length
   )
   if (!expected) throw new Error('Expenses quarantine journal has no recoverable target rows')
 
   const present = (
     countExpensesJournalIds(db, 'expenses_batches', 'id', refs.batches) +
     countExpensesJournalIds(db, 'expenses_batch_items', 'id', refs.batchItems) +
+    countExpensesJournalIds(db, 'expenses_batch_attachments', 'id', batchAttachments) +
     countExpensesJournalIds(db, 'expenses_exceptions', 'id', refs.exceptions) +
     (refs.identityConnections.length
       ? scalar(
@@ -4961,6 +5059,21 @@ function expensesJournalRowState(db, operation, normalized) {
         [normalized],
       )
       : 0) +
+    (connectionDraftsV2.length
+      ? scalar(
+        db,
+        `select count(*) as value from expenses_feishu_connection_drafts_v2
+         where auth_user_id = ? and connection_id in (${connectionDraftsV2.map(() => '?').join(', ')})`,
+        [normalized, ...connectionDraftsV2],
+      )
+      : 0) +
+    (userDefault
+      ? scalar(
+        db,
+        'select count(*) as value from expenses_feishu_user_defaults where auth_user_id = ?',
+        [normalized],
+      )
+      : 0) +
     (refs.receiptAccount
       ? scalar(
         db,
@@ -4969,7 +5082,8 @@ function expensesJournalRowState(db, operation, normalized) {
       )
       : 0) +
     countExpensesJournalIds(db, 'expenses_feishu_submissions', 'id', refs.submissions) +
-    countExpensesJournalIds(db, 'expenses_feishu_events', 'id', refs.events)
+    countExpensesJournalIds(db, 'expenses_feishu_events', 'id', refs.events) +
+    countExpensesJournalIds(db, 'expenses_feishu_events_v2', 'id', eventsV2)
   )
   return { expected, present }
 }
@@ -5010,10 +5124,14 @@ function recoverPendingExpensesQuarantine({
 
   const { expected, present } = expensesJournalRowState(db, operation, normalized)
   const legacyReceiptAccountJournal = isLegacyExpensesReceiptAccountJournal(operation.journal)
+  const legacyMultiConnectionJournal = (
+    operation.journal.schemaVersion !== EXPENSES_QUARANTINE_JOURNAL_SCHEMA_VERSION
+  )
   if (present === expected) {
     if (
       expensesTargetFingerprint(db, normalized, {
         includeReceiptAccounts: !legacyReceiptAccountJournal,
+        includeMultiConnection: !legacyMultiConnectionJournal,
       }) !== operation.journal.targetFingerprint
     ) {
       throw new Error('Expenses quarantine recovery target rows no longer match the journal fingerprint')
@@ -5071,6 +5189,7 @@ function prepareExpensesQuarantineOperation({
   storageDir,
 }) {
   const uniquePaths = [...new Set(deletion.batchStoredPaths.map((storedPath) => path.resolve(storedPath)))]
+  const fileRows = [...deletion.batchItemRows, ...deletion.batchAttachmentRows]
   if (!uniquePaths.length) return null
   const storageRoot = path.resolve(storageDir)
   const root = expensesQuarantineRoot(storageDir)
@@ -5105,7 +5224,7 @@ function prepareExpensesQuarantineOperation({
       originalRelativePath: expensesRelativePath(storageRoot, originalPath, 'Expenses original file'),
       phase: 'pending',
       quarantineRelativePath: expensesRelativePath(storageRoot, quarantinePath, 'Expenses quarantine file'),
-      rowIds: deletion.batchItemRows
+      rowIds: fileRows
         .filter((row) => path.resolve(row.stored_path) === originalPath)
         .map((row) => row.id)
         .sort(),
@@ -5191,10 +5310,16 @@ export function backupExpensesBatchFiles({ sqlitePath, storageDir = path.join(pa
   let storedPaths
   try {
     storedPaths = source.prepare(
-      `select distinct stored_path from expenses_batch_items where batch_id in (
-        select id from expenses_batches where owner_auth_user_id = ?
+      `select distinct stored_path from (
+        select stored_path from expenses_batch_items where batch_id in (
+          select id from expenses_batches where owner_auth_user_id = ?
+        )
+        union
+        select stored_path from expenses_batch_attachments where batch_id in (
+          select id from expenses_batches where owner_auth_user_id = ?
+        )
       )`,
-    ).all(normalized).map((row) => row.stored_path)
+    ).all(normalized, normalized).map((row) => row.stored_path)
   } finally {
     source.close()
   }
@@ -5252,10 +5377,16 @@ function expensesOwnedStoredPaths(sqlitePath, authUserId) {
   const db = openExpensesSqlite(sqlitePath, { readOnly: true })
   try {
     return [...new Set(db.prepare(
-      `select stored_path from expenses_batch_items where batch_id in (
-        select id from expenses_batches where owner_auth_user_id = ?
+      `select stored_path from (
+        select stored_path from expenses_batch_items where batch_id in (
+          select id from expenses_batches where owner_auth_user_id = ?
+        )
+        union
+        select stored_path from expenses_batch_attachments where batch_id in (
+          select id from expenses_batches where owner_auth_user_id = ?
+        )
       )`,
-    ).all(normalized).map((row) => row.stored_path))].sort()
+    ).all(normalized, normalized).map((row) => row.stored_path))].sort()
   } finally {
     db.close()
   }
@@ -5314,13 +5445,14 @@ function expensesTableCount(db, tableName, sql, params) {
 function inspectExpensesDeletion(db, storageDir, normalized) {
   const hasBatches = sqliteTableExists(db, 'expenses_batches')
   const hasBatchItems = sqliteTableExists(db, 'expenses_batch_items')
+  const hasBatchAttachments = sqliteTableExists(db, 'expenses_batch_attachments')
   const hasExceptions = sqliteTableExists(db, 'expenses_exceptions')
   const identityRows = db.prepare(
     `select connection_id, feishu_user_id, native_account_source_instance_code
      from expenses_feishu_identity_links where auth_user_id = ?`,
   ).all(normalized)
   const submissionRows = db.prepare(
-    'select id, instance_code from expenses_feishu_submissions where owner_auth_user_id = ? order by id',
+    'select id, connection_id, instance_code from expenses_feishu_submissions where owner_auth_user_id = ? order by id',
   ).all(normalized)
   const feishuUserIds = [...new Set(identityRows.map((row) => row.feishu_user_id).filter(Boolean))].sort()
   const eventInstanceCodes = [...new Set([
@@ -5332,11 +5464,21 @@ function inspectExpensesDeletion(db, storageDir, normalized) {
     ? db.prepare(`select id from expenses_feishu_events where ${eventSelector.sql} order by id`)
       .all(...eventSelector.params).map((row) => row.id)
     : []
+  const eventV2Selector = expensesFeishuEventV2Selector(identityRows, submissionRows)
+  const feishuEventV2Ids = eventV2Selector
+    ? db.prepare(`select id from expenses_feishu_events_v2 where ${eventV2Selector.sql} order by id`)
+      .all(...eventV2Selector.params).map((row) => row.id)
+    : []
   const batchRows = hasBatches
     ? db.prepare('select id from expenses_batches where owner_auth_user_id = ? order by id').all(normalized)
     : []
   const batchItemRows = hasBatches && hasBatchItems
     ? db.prepare(`select id, batch_id, stored_path from expenses_batch_items where batch_id in (
+      select id from expenses_batches where owner_auth_user_id = ?
+    ) order by id`).all(normalized)
+    : []
+  const batchAttachmentRows = hasBatches && hasBatchAttachments
+    ? db.prepare(`select id, batch_id, stored_path from expenses_batch_attachments where batch_id in (
       select id from expenses_batches where owner_auth_user_id = ?
     ) order by id`).all(normalized)
     : []
@@ -5352,7 +5494,7 @@ function inspectExpensesDeletion(db, storageDir, normalized) {
         select id from expenses_batches where owner_auth_user_id = ?
       ) order by id`).all(normalized)
     : []
-  const batchStoredPaths = batchItemRows.map((row) => row.stored_path)
+  const batchStoredPaths = [...batchItemRows, ...batchAttachmentRows].map((row) => row.stored_path)
   const statuses = batchStoredPaths.map((storedPath) => expensesStorageFileStatus(storageDir, storedPath))
   const hasConnectionDraft = Boolean(db.prepare(
     'select auth_user_id from expenses_feishu_connection_drafts where auth_user_id = ?',
@@ -5360,29 +5502,43 @@ function inspectExpensesDeletion(db, storageDir, normalized) {
   const hasReceiptAccount = Boolean(db.prepare(
     'select auth_user_id from expenses_feishu_receipt_accounts where auth_user_id = ?',
   ).get(normalized))
+  const connectionDraftsV2 = db.prepare(
+    'select connection_id from expenses_feishu_connection_drafts_v2 where auth_user_id = ? order by connection_id',
+  ).all(normalized).map((row) => row.connection_id)
+  const hasUserDefault = Boolean(db.prepare(
+    'select auth_user_id from expenses_feishu_user_defaults where auth_user_id = ?',
+  ).get(normalized))
   return {
     batchItemRows,
+    batchAttachmentRows,
     batchStoredPaths,
     feishuEventIds,
+    feishuEventV2Ids,
     hasBatches,
     hasBatchItems,
+    hasBatchAttachments,
     hasExceptions,
     journalRows: {
       batches: batchRows.map((row) => row.id).sort(),
       batchItems: batchItemRows.map((row) => row.id).sort(),
+      batchAttachments: batchAttachmentRows.map((row) => row.id).sort(),
       exceptions: deletedExceptionRows.map((row) => row.id).sort(),
       identityConnections: identityRows.map((row) => row.connection_id).sort(),
       connectionDraft: hasConnectionDraft,
+      connectionDraftsV2,
+      userDefault: hasUserDefault,
       receiptAccount: hasReceiptAccount,
       submissions: submissionRows.map((row) => row.id).sort(),
       events: [...feishuEventIds].sort(),
+      eventsV2: [...feishuEventV2Ids].sort(),
     },
     summary: {
       auditLogs: expensesTableCount(db, 'expenses_audit_logs', 'select count(*) as value from expenses_audit_logs where actor_auth_user_id = ? or category_name = ? or summary like ?', [normalized, normalized, likePattern(normalized)]),
       ruleBackups: expensesTableCount(db, 'expenses_rule_backups', 'select count(*) as value from expenses_rule_backups where actor_auth_user_id = ?', [normalized]),
       settings: expensesTableCount(db, 'expenses_settings', 'select count(*) as value from expenses_settings where updated_by_auth_user_id = ?', [normalized]),
       batches: batchRows.length,
-      batchItems: batchStoredPaths.length,
+      batchItems: batchItemRows.length,
+      batchAttachments: batchAttachmentRows.length,
       batchFiles: new Set(batchStoredPaths).size,
       removableBatchFiles: new Set(batchStoredPaths.filter((_path, index) => statuses[index] === 'removable')).size,
       skippedBatchFiles: new Set(batchStoredPaths.filter((_path, index) => statuses[index] !== 'removable')).size,
@@ -5390,9 +5546,12 @@ function inspectExpensesDeletion(db, storageDir, normalized) {
       exceptions: exceptionRows.length,
       feishuIdentityLinks: identityRows.length,
       feishuConnectionDrafts: hasConnectionDraft ? 1 : 0,
+      feishuConnectionDraftsV2: connectionDraftsV2.length,
+      feishuUserDefaults: hasUserDefault ? 1 : 0,
       feishuReceiptAccounts: hasReceiptAccount ? 1 : 0,
       feishuSubmissions: submissionRows.length,
       feishuEvents: feishuEventIds.length,
+      feishuEventsV2: feishuEventV2Ids.length,
     },
   }
 }
@@ -5451,7 +5610,15 @@ export function purgeExpensesSqlite({
           return
         }
         deletion = inspectExpensesDeletion(db, storageDir, normalized)
-        const { batchStoredPaths, feishuEventIds, hasBatches, hasBatchItems, hasExceptions } = deletion
+        const {
+          batchStoredPaths,
+          feishuEventIds,
+          feishuEventV2Ids,
+          hasBatches,
+          hasBatchItems,
+          hasBatchAttachments,
+          hasExceptions,
+        } = deletion
         const backupHashes = assertCurrentExpensesBatchFilesBackedUp(storageDir, batchStoredPaths, fileBackupPath)
         quarantine = prepareExpensesQuarantineOperation({
           allowTestPathFallback,
@@ -5492,11 +5659,23 @@ export function purgeExpensesSqlite({
              where id in (${feishuEventIds.map(() => '?').join(', ')})`,
           ).run(...feishuEventIds)
         }
+        if (feishuEventV2Ids.length) {
+          db.prepare(
+            `delete from expenses_feishu_events_v2
+             where id in (${feishuEventV2Ids.map(() => '?').join(', ')})`,
+          ).run(...feishuEventV2Ids)
+        }
         if (sqliteTableExists(db, 'expenses_feishu_identity_links')) {
           db.prepare('delete from expenses_feishu_identity_links where auth_user_id = ?').run(normalized)
         }
         if (sqliteTableExists(db, 'expenses_feishu_connection_drafts')) {
           db.prepare('delete from expenses_feishu_connection_drafts where auth_user_id = ?').run(normalized)
+        }
+        if (sqliteTableExists(db, 'expenses_feishu_connection_drafts_v2')) {
+          db.prepare('delete from expenses_feishu_connection_drafts_v2 where auth_user_id = ?').run(normalized)
+        }
+        if (sqliteTableExists(db, 'expenses_feishu_user_defaults')) {
+          db.prepare('delete from expenses_feishu_user_defaults where auth_user_id = ?').run(normalized)
         }
         if (sqliteTableExists(db, 'expenses_feishu_receipt_accounts')) {
           db.prepare('delete from expenses_feishu_receipt_accounts where auth_user_id = ?').run(normalized)
@@ -5513,6 +5692,9 @@ export function purgeExpensesSqlite({
         }
         if (hasBatches && hasBatchItems) {
           db.prepare('delete from expenses_batch_items where batch_id in (select id from expenses_batches where owner_auth_user_id = ?)').run(normalized)
+        }
+        if (hasBatches && hasBatchAttachments) {
+          db.prepare('delete from expenses_batch_attachments where batch_id in (select id from expenses_batches where owner_auth_user_id = ?)').run(normalized)
         }
         if (hasBatches) db.prepare('delete from expenses_batches where owner_auth_user_id = ?').run(normalized)
       }, { commitTransaction, rollbackTransaction })

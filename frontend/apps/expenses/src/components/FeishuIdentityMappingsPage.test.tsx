@@ -6,11 +6,12 @@ import { FeishuIdentityMappingsPage } from './FeishuIdentityMappingsPage'
 
 vi.mock('../api/client', async () => {
   const actual = await vi.importActual<typeof import('../api/client')>('../api/client')
-  return { ...actual, fetchFeishuMappingAccounts: vi.fn(), fetchFeishuIdentityLinks: vi.fn(), fetchFeishuOptions: vi.fn(), saveFeishuIdentityLink: vi.fn() }
+  return { ...actual, fetchFeishuMappingAccounts: vi.fn(), fetchFeishuIdentityLinks: vi.fn(), fetchFeishuOptions: vi.fn(), fetchFeishuStatus: vi.fn(), saveFeishuIdentityLink: vi.fn() }
 })
 
 describe('FeishuIdentityMappingsPage', () => {
   beforeEach(() => {
+    vi.mocked(api.fetchFeishuStatus).mockResolvedValue({ connections: [{ id: 'primary', name: '费用报销', enabled: true, submitMode: 'review' }], identities: [], defaultConnectionId: 'primary' })
     vi.mocked(api.fetchFeishuMappingAccounts).mockResolvedValue({ accounts: [{ id: 'trada-1', username: 'zhangsan', displayName: '张三', status: 'active', isPlatformAdmin: false, grants: [{ accountId: 'trada-1', moduleKey: 'expenses', enabled: true }] }] })
     vi.mocked(api.fetchFeishuIdentityLinks).mockResolvedValue({ identityLinks: [{ connectionId: 'primary', authUserId: 'trada-1', feishuUserId: 'feishu-1', feishuUserName: '飞书张三', accountOptionId: 'bank-1', updatedAt: '2026-07-19T08:00:00.000Z' }] })
     vi.mocked(api.fetchFeishuOptions).mockResolvedValue({ accountOptions: [{ value: 'bank-1', label: '工资卡' }], accountWidgetType: 'radioV2', categoryOptions: [] })
@@ -29,7 +30,7 @@ describe('FeishuIdentityMappingsPage', () => {
     fireEvent.change(screen.getByLabelText('飞书 user_id'), { target: { value: 'feishu-2' } })
     fireEvent.click(screen.getByRole('button', { name: '保存用户匹配' }))
 
-    expect(api.saveFeishuIdentityLink).toHaveBeenCalledWith({ authUserId: 'trada-1', feishuUserId: 'feishu-2', feishuUserName: '飞书张三', accountOptionId: 'bank-1' })
+    expect(api.saveFeishuIdentityLink).toHaveBeenCalledWith({ connectionId: 'primary', authUserId: 'trada-1', feishuUserId: 'feishu-2', feishuUserName: '飞书张三', accountOptionId: 'bank-1' })
     expect(await screen.findByText(/后续将以所选飞书用户发起审批/)).toBeInTheDocument()
   })
 
@@ -56,8 +57,8 @@ describe('FeishuIdentityMappingsPage', () => {
   })
 
   it('shows native account synchronization without requiring a static option', async () => {
-    vi.mocked(api.fetchFeishuIdentityLinks).mockResolvedValueOnce({ identityLinks: [{ connectionId: 'primary', authUserId: 'trada-1', feishuUserId: 'feishu-1', feishuUserName: '飞书张三', accountOptionId: '', nativeAccountConfigured: true, updatedAt: '2026-07-19T08:00:00.000Z' }] })
-    vi.mocked(api.fetchFeishuOptions).mockResolvedValueOnce({ accountOptions: [], accountWidgetType: 'account', categoryOptions: [] })
+    vi.mocked(api.fetchFeishuIdentityLinks).mockResolvedValue({ identityLinks: [{ connectionId: 'primary', authUserId: 'trada-1', feishuUserId: 'feishu-1', feishuUserName: '飞书张三', accountOptionId: '', nativeAccountConfigured: true, updatedAt: '2026-07-19T08:00:00.000Z' }] })
+    vi.mocked(api.fetchFeishuOptions).mockResolvedValue({ accountOptions: [], accountWidgetType: 'account', categoryOptions: [] })
     render(<FeishuIdentityMappingsPage />)
 
     expect(await screen.findByText('从飞书审批同步')).toBeInTheDocument()
@@ -67,8 +68,8 @@ describe('FeishuIdentityMappingsPage', () => {
   })
 
   it('keeps text receipt-account settings on each user workbench', async () => {
-    vi.mocked(api.fetchFeishuIdentityLinks).mockResolvedValueOnce({ identityLinks: [{ connectionId: 'primary', authUserId: 'trada-1', feishuUserId: 'feishu-1', feishuUserName: '飞书张三', accountOptionId: '', updatedAt: '2026-07-19T08:00:00.000Z' }] })
-    vi.mocked(api.fetchFeishuOptions).mockResolvedValueOnce({ accountOptions: [], accountWidgetType: 'textarea', categoryOptions: [] })
+    vi.mocked(api.fetchFeishuIdentityLinks).mockResolvedValue({ identityLinks: [{ connectionId: 'primary', authUserId: 'trada-1', feishuUserId: 'feishu-1', feishuUserName: '飞书张三', accountOptionId: '', updatedAt: '2026-07-19T08:00:00.000Z' }] })
+    vi.mocked(api.fetchFeishuOptions).mockResolvedValue({ accountOptions: [], accountWidgetType: 'textarea', categoryOptions: [] })
     render(<FeishuIdentityMappingsPage />)
 
     expect(await screen.findByText('用户在工作台维护')).toBeInTheDocument()

@@ -75,6 +75,52 @@ describe('Expenses API client', () => {
     expect(fetchMock).toHaveBeenNthCalledWith(7, '/trada/expenses/api/batches/batch-1', expect.objectContaining({ method: 'DELETE' }))
   })
 
+  it('uploads, serves, and deletes standalone itinerary attachments through their dedicated contract', async () => {
+    let attachmentBody: FormData | undefined
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith('/attachments')) attachmentBody = init?.body as FormData
+      return new Response(JSON.stringify({ attachments: [], deleted: 'attachment-1' }), { status: 200 })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const { batchAttachmentFileUrl, deleteBatchAttachment, uploadBatchAttachments } = await import('./client')
+    const itinerary = new File(['taxi trip'], '出租车行程单.pdf', { type: 'application/pdf' })
+
+    await uploadBatchAttachments('batch-1', [itinerary])
+    await deleteBatchAttachment('batch-1', 'attachment-1')
+
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('/trada/expenses/api/batches/batch-1/attachments')
+    expect(fetchMock.mock.calls[0]?.[1]).toEqual(expect.objectContaining({ method: 'POST' }))
+    expect(attachmentBody?.getAll('files')).toEqual([itinerary])
+    expect(batchAttachmentFileUrl('batch-1', 'attachment-1')).toBe('/trada/expenses/api/batches/batch-1/attachments/attachment-1/file')
+    expect(fetchMock).toHaveBeenNthCalledWith(2, '/trada/expenses/api/batches/batch-1/attachments/attachment-1', expect.objectContaining({ method: 'DELETE' }))
+  })
+
+  it('persists and applies the selected Feishu connection to preview and submission', async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({}), { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const { fetchFeishuOptions, previewFeishuSubmission, saveDefaultFeishuConnection, submitFeishuApproval } = await import('./client')
+
+    await saveDefaultFeishuConnection('finance-team')
+    await fetchFeishuOptions('finance-team')
+    await previewFeishuSubmission('batch-1', 'finance-team')
+    await submitFeishuApproval('batch-1', {
+      connectionId: 'finance-team', batchUpdatedAt: '2026-07-25T00:00:00.000Z', connectionRevision: 2,
+      feishuUserId: 'feishu-user', accountOptionId: 'account-1', pdfExportSettingsRevision: 'pdf-v1', exportDate: '2026-07-25', reviewedItemIds: ['item-1'],
+    })
+
+    expect(fetchMock).toHaveBeenNthCalledWith(1, '/trada/expenses/api/feishu/default-connection', expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ connectionId: 'finance-team' }) }))
+    expect(fetchMock).toHaveBeenNthCalledWith(2, '/trada/expenses/api/feishu/options?connectionId=finance-team', expect.objectContaining({ credentials: 'include' }))
+    expect(fetchMock).toHaveBeenNthCalledWith(3, '/trada/expenses/api/batches/batch-1/feishu/preview?connectionId=finance-team', expect.objectContaining({ credentials: 'include' }))
+    expect(fetchMock).toHaveBeenNthCalledWith(4, '/trada/expenses/api/batches/batch-1/feishu/submit', expect.objectContaining({ method: 'POST', body: expect.stringContaining('"connectionId":"finance-team"') }))
+  })
+
+  it('does not invent a default Feishu connection when the server has not saved one', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ connections: [{ id: 'connection-1', name: '飞书一', enabled: true, submitMode: 'review' }], identities: [] }), { status: 200 })))
+    const { fetchFeishuStatus } = await import('./client')
+
+    await expect(fetchFeishuStatus()).resolves.toMatchObject({ defaultConnectionId: '', connections: [expect.objectContaining({ id: 'connection-1' })] })
+  })
+
   it('keeps multipart upload boundaries browser-managed and accepts no-content responses', async () => {
     const fetchMock = vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>()
     fetchMock.mockResolvedValue(new Response(null, { status: 204 }))

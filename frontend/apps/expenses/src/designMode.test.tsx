@@ -73,7 +73,7 @@ describe('Expenses Design Mode', () => {
     ])
     const preview = await previewResponse.json() as Record<string, unknown>
 
-    expect(await statusResponse.json()).toMatchObject({ identity: { accountOptionId: '', nativeAccountConfigured: true } })
+    expect(await statusResponse.json()).toMatchObject({ identities: expect.arrayContaining([expect.objectContaining({ accountOptionId: '', nativeAccountConfigured: true })]), defaultConnectionId: expect.any(String) })
     expect(await optionsResponse.json()).toMatchObject({ accountWidgetType: 'account', accountOptions: [] })
     expect(await definitionResponse.json()).toMatchObject({ accountWidgetType: 'account', accountChoices: [] })
     expect(preview).toMatchObject({ accountOptionId: '', accountBindingKey: 'design-expenses-native-account-v1' })
@@ -97,7 +97,7 @@ describe('Expenses Design Mode', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '1. 上传发票（行程单自动剔除）' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '上传发票与行程单附件' })).toBeInTheDocument()
     expect(screen.getByText('设计模式报销管理员')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: '飞书集成' }))
     expect(await screen.findByLabelText('连接名称')).toHaveValue('Expenses 设计模式企业自建应用')

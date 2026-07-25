@@ -187,7 +187,7 @@ async function fixture(
     { id: 'i1', batch_id: batch.id, kind: 'invoice', original_filename: '差旅.pdf', stored_path: sourcePath, stored_size_bytes: 100, extracted_text_excerpt: '', matched_item_type_keys: [], classification_category: '差旅费', classification_status: 'confirmed', amount_cents: 12345, amount_verification_status: 'manual', information_confirmed: true, media_type: 'application/pdf', recognition_method: 'pdf_text', requires_manual_review: false, reimbursement_person: '', note: '', paired_item_id: null, sort_order: 0, upload_sequence: 1, duplicate_warning: null, created_at: batch.created_at, updated_at: batch.updated_at },
     { id: 'i2', batch_id: batch.id, kind: 'invoice', original_filename: '交通.pdf', stored_path: sourcePath, stored_size_bytes: 100, extracted_text_excerpt: '', matched_item_type_keys: [], classification_category: '交通费', classification_status: 'confirmed', amount_cents: 500, amount_verification_status: 'manual', information_confirmed: true, media_type: 'application/pdf', recognition_method: 'pdf_text', requires_manual_review: false, reimbursement_person: '', note: '', paired_item_id: null, sort_order: 1, upload_sequence: 1, duplicate_warning: null, created_at: batch.created_at, updated_at: batch.updated_at },
   ] as never[]
-  const detail = { batch, items, exceptions: [] }
+  const detail = { batch, items, attachments: [], exceptions: [] }
   const repository = {
     getBatchExportDetail: vi.fn(() => detail), beginBatchExport: vi.fn(() => detail), releaseBatchExport: vi.fn(), markBatchSubmitted: vi.fn(),
     effectiveRules: vi.fn(() => ({ categories: [{ name: '差旅费' }, { name: '交通费' }] })),
@@ -213,6 +213,169 @@ async function fixture(
 }
 
 describe('Expenses Feishu integration', () => {
+  it('keeps connections, identities, defaults, and safe status separate per Feishu app', async () => {
+    const { integration } = await fixture()
+    integration.saveConnection(config(), admin)
+    integration.saveConnection({ ...config(), id: 'north', name: '北区飞书', appId: 'cli_north', appSecret: 'north-secret' }, admin)
+    await integration.upsertIdentityLink({ connectionId: 'primary', authUserId: actor.authUserId, feishuUserId: 'primary-user', feishuUserName: '主飞书', accountOptionId: 'bank-option-1' }, admin)
+    await integration.upsertIdentityLink({ connectionId: 'north', authUserId: actor.authUserId, feishuUserId: 'north-user', feishuUserName: '北区飞书', accountOptionId: 'bank-option-1' }, admin)
+
+    const status = integration.getStatus(admin)
+    expect(status.connections).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: 'primary', name: '费用报销', hasAppSecret: true }),
+      expect.objectContaining({ id: 'north', name: '北区飞书', hasAppSecret: true }),
+    ]))
+    expect(status.connections.some((connection) => connection && ('appSecret' in connection || 'verificationToken' in connection))).toBe(false)
+    expect(status.identities).toEqual(expect.arrayContaining([
+      expect.objectContaining({ connectionId: 'primary', feishuUserId: 'primary-user' }),
+      expect.objectContaining({ connectionId: 'north', feishuUserId: 'north-user' }),
+    ]))
+    expect(status.defaultConnectionId).toBe('primary')
+    expect(integration.setDefaultConnection('north', actor)).toEqual({ defaultConnectionId: 'north' })
+    expect(integration.getStatus(actor).defaultConnectionId).toBe('north')
+
+    integration.saveConnection({ ...config(), id: 'north', name: '北区飞书', appId: 'cli_north', appSecret: 'north-secret', enabled: false }, admin)
+    expect(() => integration.setDefaultConnection('north', actor)).toThrow('只能把已启用且已绑定身份的飞书连接设为默认')
+    integration.close()
+  })
+
+  it('does not replace an unusable saved default and exposes eligible linked connections for recovery', async () => {
+    const { integration } = await fixture()
+    integration.saveConnection(config(), admin)
+    integration.saveConnection({ ...config(), id: 'north', name: '北区飞书', appId: 'cli_north', appSecret: 'north-secret' }, admin)
+    await integration.upsertIdentityLink({ connectionId: 'primary', authUserId: actor.authUserId, feishuUserId: 'primary-user', feishuUserName: '主飞书', accountOptionId: 'bank-option-1' }, admin)
+    await integration.upsertIdentityLink({ connectionId: 'north', authUserId: actor.authUserId, feishuUserId: 'north-user', feishuUserName: '北区飞书', accountOptionId: 'bank-option-1' }, admin)
+    integration.setDefaultConnection('north', actor)
+
+    integration.saveConnection({ ...config(), id: 'north', name: '北区飞书', appId: 'cli_north', appSecret: 'north-secret', enabled: false }, admin)
+    expect(integration.getStatus(actor)).toMatchObject({
+      defaultConnectionId: '',
+      eligibleConnections: [{ id: 'primary', name: '费用报销', submitMode: 'review' }],
+    })
+    expect(integration.setupStatus(actor)).toMatchObject({
+      ready: false,
+      defaultConnectionId: '',
+      connectionConfigured: false,
+      identityConfigured: false,
+      eligibleConnections: [{ id: 'primary', name: '费用报销', submitMode: 'review' }],
+    })
+    const db = (integration as unknown as { db: DatabaseSync }).db
+    expect(db.prepare('select connection_id from expenses_feishu_user_defaults where auth_user_id=?').get(actor.authUserId)).toEqual({ connection_id: 'north' })
+
+    integration.saveConnection({ ...config(), id: 'north', name: '北区飞书', appId: 'cli_north', appSecret: 'north-secret' }, admin)
+    db.prepare('delete from expenses_feishu_identity_links where connection_id=? and auth_user_id=?').run('north', actor.authUserId)
+    expect(integration.getStatus(actor)).toMatchObject({
+      defaultConnectionId: '',
+      eligibleConnections: [{ id: 'primary', name: '费用报销', submitMode: 'review' }],
+    })
+    expect(db.prepare('select connection_id from expenses_feishu_user_defaults where auth_user_id=?').get(actor.authUserId)).toEqual({ connection_id: 'north' })
+
+    expect(integration.setDefaultConnection('primary', actor)).toEqual({ defaultConnectionId: 'primary' })
+    expect(integration.getStatus(actor).defaultConnectionId).toBe('primary')
+    integration.close()
+  })
+
+  it('scopes callback events by connection even when Feishu instance codes collide', async () => {
+    const { integration } = await fixture()
+    integration.saveConnection(config(), admin)
+    integration.saveConnection({ ...config(), id: 'north', name: '北区飞书', appId: 'cli_north', appSecret: 'north-secret', verificationToken: 'north-token' }, admin)
+    const primaryEvent = approvalEvent('same-instance')
+    const northEvent = {
+      header: { token: 'north-token', app_id: 'cli_north', tenant_key: 'tenant-1', event_type: 'approval_instance' },
+      event: { approval_code: 'approval-1', instance_code: 'same-instance', user_id: 'north-user', status: 'PENDING' },
+    }
+
+    expect(integration.queueEvent(primaryEvent, 'primary')).toMatchObject({ connection_id: 'primary', instance_code: 'same-instance' })
+    expect(integration.queueEvent(northEvent, 'north')).toMatchObject({ connection_id: 'north', instance_code: 'same-instance' })
+    const rows = (integration as unknown as { db: { prepare(sql: string): { all(): Array<{ connection_id: string; instance_code: string }> } } }).db
+      .prepare('select connection_id,instance_code from expenses_feishu_events_v2 order by connection_id').all()
+    expect(rows).toEqual([
+      { connection_id: 'north', instance_code: 'same-instance' },
+      { connection_id: 'primary', instance_code: 'same-instance' },
+    ])
+    integration.close()
+  })
+
+  it('migrates legacy primary drafts and events once without resurrecting consumed history', async () => {
+    const { api, integration, repository, sqlitePath } = await fixture()
+    integration.close()
+    const legacy = new DatabaseSync(sqlitePath)
+    legacy.prepare("delete from expenses_feishu_integration_migrations where key in ('connection-drafts-v2','events-v2')").run()
+    legacy.prepare(`insert into expenses_feishu_connection_drafts(
+      auth_user_id,name,app_id,encrypted_app_secret,encrypted_verification_token,tenant_key,approval_code,approval_definition_id,
+      oauth_redirect_url,enabled,submit_mode,fields_json,category_options_json,updated_at
+    ) values(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+      admin.authUserId, '旧草稿', 'legacy-app', '', '', '', 'legacy-approval', '',
+      'https://example.com/callback', 1, 'review', JSON.stringify(config().fields), JSON.stringify(config().categoryOptions), '2026-07-19T00:00:00.000Z',
+    )
+    legacy.prepare(`insert into expenses_feishu_events(
+      id,instance_code,applicant_feishu_user_id,event_status,status,attempts,error_message,created_at,updated_at
+    ) values(?,?,?,?,?,?,?,?,?)`).run('legacy-event', 'legacy-instance', 'legacy-user', 'PENDING', 'complete', 0, '', '2026-07-19T00:00:00.000Z', '2026-07-19T00:00:00.000Z')
+    legacy.close()
+
+    const migrated = new ExpensesFeishuIntegration(sqlitePath, repository, 'test-encryption-key', api)
+    const migratedDb = (migrated as unknown as { db: { prepare(sql: string): { get(): { count: number }; run(): void } } }).db
+    expect(migratedDb.prepare('select count(*) as count from expenses_feishu_connection_drafts_v2').get().count).toBe(1)
+    expect(migratedDb.prepare('select count(*) as count from expenses_feishu_events_v2').get().count).toBe(1)
+    migratedDb.prepare('delete from expenses_feishu_connection_drafts_v2').run()
+    migratedDb.prepare('delete from expenses_feishu_events_v2').run()
+    migrated.close()
+
+    const reopened = new ExpensesFeishuIntegration(sqlitePath, repository, 'test-encryption-key', api)
+    const reopenedDb = (reopened as unknown as { db: { prepare(sql: string): { get(): { count: number } } } }).db
+    expect(reopenedDb.prepare('select count(*) as count from expenses_feishu_connection_drafts_v2').get().count).toBe(0)
+    expect(reopenedDb.prepare('select count(*) as count from expenses_feishu_events_v2').get().count).toBe(0)
+    reopened.close()
+  })
+
+  it('pins a failed batch submission to its first connection before another remote call', async () => {
+    const { api, integration } = await fixture()
+    integration.saveConnection(config(), admin)
+    integration.saveConnection({ ...config(), id: 'north', name: '北区飞书', appId: 'cli_north', appSecret: 'north-secret' }, admin)
+    await integration.upsertIdentityLink({ connectionId: 'primary', authUserId: actor.authUserId, feishuUserId: 'primary-user', feishuUserName: '主飞书', accountOptionId: 'bank-option-1' }, admin)
+    await integration.upsertIdentityLink({ connectionId: 'north', authUserId: actor.authUserId, feishuUserId: 'north-user', feishuUserName: '北区飞书', accountOptionId: 'bank-option-1' }, admin)
+    const preview = await integration.preview('batch-1', actor, 'north')
+    api.uploadFile.mockRejectedValueOnce(new Error('upload failed'))
+    await expect(integration.submit('batch-1', actor, preview)).rejects.toThrow('upload failed')
+
+    api.getApprovalDefinition.mockClear()
+    await expect(integration.submit('batch-1', actor, { ...preview, connectionId: 'primary' })).rejects.toThrow('已锁定到另一飞书连接')
+    expect(api.getApprovalDefinition).not.toHaveBeenCalled()
+    integration.close()
+  })
+
+  it('lists and uploads every raw itinerary alongside the generated workbook and PDF', async () => {
+    const { api, integration, repository } = await fixture()
+    integration.saveConnection(config(), admin)
+    await integration.upsertIdentityLink({ authUserId: actor.authUserId, feishuUserId: 'feishu-user-1', feishuUserName: '张三', accountOptionId: 'bank-option-1' }, admin)
+    const itineraryPath = join(directories.at(-1)!, '出租车票行程单.png')
+    await writeFile(itineraryPath, Buffer.from([0x89, 0x50, 0x4e, 0x47]))
+    const baseDetail = repository.getBatchExportDetail('batch-1', actor.authUserId)!
+    const detail = {
+      ...baseDetail,
+      attachments: [{
+        id: 'itinerary-1', batch_id: 'batch-1', kind: 'itinerary' as const, original_filename: '出租车票行程单.png',
+        stored_path: itineraryPath, stored_size_bytes: 4, media_type: 'image/png' as const, content_sha256: 'trip-hash',
+        status: 'active' as const, created_at: '2026-07-19T00:00:00.000Z', updated_at: '2026-07-19T00:00:00.000Z',
+      }],
+    }
+    vi.mocked(repository.getBatchExportDetail).mockReturnValue(detail)
+    vi.mocked(repository.beginBatchExport).mockReturnValue({ ...detail, batch: { ...detail.batch, status: 'exporting' } })
+
+    const preview = await integration.preview('batch-1', actor, 'primary')
+    expect(preview.itineraryAttachments).toEqual([expect.objectContaining({
+      id: 'itinerary-1', original_filename: '出租车票行程单.png', media_type: 'image/png', stored_size_bytes: 4,
+    })])
+    expect(preview.attachments).toEqual(['报销明细.xlsx', '报销附件.pdf', '出租车票行程单.png'])
+    await integration.submit('batch-1', actor, preview)
+    expect(api.uploadFile).toHaveBeenCalledWith(expect.objectContaining({ id: 'primary' }), '出租车票行程单.png', expect.any(Buffer), 'image/png')
+    const form = api.createInstance.mock.calls[0]![1].form as Array<{ id: string; value: unknown }>
+    expect(form.find((field) => field.id === config().fields.attachments)?.value).toEqual([
+      '报销明细.xlsx-code', '报销附件.pdf-code', '出租车票行程单.png-code',
+    ])
+    integration.close()
+  })
+
   it('converts legacy AppLink handoffs into retryable OpenAPI submissions on startup', async () => {
     const { api, integration, repository, sqlitePath } = await fixture()
     integration.saveConnection(config(), admin)

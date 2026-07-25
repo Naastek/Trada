@@ -4,7 +4,7 @@ import { Button, IconButton } from '@trada/ui/controls'
 import { Field, NativeSelectField, SelectField } from '@trada/ui/form'
 import { Modal } from '@trada/ui/surfaces'
 import { ErrorState } from '@trada/ui/states'
-import { batchItemFileUrl, batchItemReadablePreviewUrl, type BatchItem, type FeishuConnectField, type FeishuPreview, type PdfExportField, type PdfExportSettings } from '../api/client'
+import { batchItemFileUrl, batchItemReadablePreviewUrl, type BatchItem, type FeishuConnection, type FeishuConnectField, type FeishuPreview, type PdfExportField, type PdfExportSettings } from '../api/client'
 import { isRailwayInvoiceFilename } from '../railwayTicket'
 import { InvoicePdfReview } from './InvoicePdfReview'
 
@@ -68,11 +68,15 @@ function pdfFieldText(field: PdfExportField, item: BatchItem, index: number, exp
 export function SubmissionReviewModal({
   batchId,
   categories,
+  connectionId = '',
+  connections = [],
   connectSelections,
   error,
   items,
+  loadingConnection = false,
   onClose,
   onClearError,
+  onConnectionChange = () => undefined,
   onConnectSelectionChange,
   onRerecognize,
   onSaveItem,
@@ -83,11 +87,15 @@ export function SubmissionReviewModal({
 }: {
   batchId: string
   categories: string[]
+  connectionId?: string
+  connections?: FeishuConnection[]
   connectSelections: Record<string, string>
   error: string
   items: BatchItem[]
+  loadingConnection?: boolean
   onClose: () => void
   onClearError: () => void
+  onConnectionChange?: (connectionId: string) => void
   onConnectSelectionChange: (selectionKey: string, value: string) => void
   onRerecognize: (item: BatchItem, category: string) => Promise<BatchItem>
   onSaveItem: (item: BatchItem, input: { classification_category: string; amount: number; note: string }) => Promise<BatchItem>
@@ -106,12 +114,14 @@ export function SubmissionReviewModal({
   const [saving, setSaving] = useState(false)
   const [previewState, setPreviewState] = useState<{ itemId: string; status: 'loading' | 'ready' | 'error' }>({ itemId: '', status: 'loading' })
   const [localError, setLocalError] = useState('')
+  const previewConnectionId = preview?.connectionId ?? ''
   const currentItem = items[currentIndex] ?? null
   const previewStatus = previewState.itemId === currentItem?.id ? previewState.status : 'loading'
   const handlePreviewStatus = useCallback((status: 'loading' | 'ready' | 'error') => {
     if (currentItem) setPreviewState({ itemId: currentItem.id, status })
   }, [currentItem])
   const dirty = !isDraftEqual(draft, baseline)
+  const mutationsDisabled = saving || loadingConnection || submitting
   const allReviewed = items.length > 0 && reviewedIds.size === items.length
   const requiredConnectMissing = preview?.connectFields.some((field) => field.required && !connectSelections[field.selectionKey]) ?? false
   const pdfExportSettings = preview?.pdfExportSettings ?? DEFAULT_PDF_EXPORT_SETTINGS
@@ -129,7 +139,7 @@ export function SubmissionReviewModal({
     setEditingField(null)
     setModulePickerOpen(false)
     setLocalError('')
-  }, [open])
+  }, [open, previewConnectionId])
 
   useEffect(() => {
     if (!currentItem) return
@@ -163,7 +173,7 @@ export function SubmissionReviewModal({
   }
 
   async function saveDraft(input = draft) {
-    if (!currentItem || saving) return
+    if (!currentItem || mutationsDisabled) return
     const parsedAmount = Number(input.amount)
     if (!input.category) {
       setLocalError('请选择报销类目。')
@@ -199,7 +209,8 @@ export function SubmissionReviewModal({
   }
 
   async function applyRecognitionModule() {
-    if (!currentItem || !moduleCategory || saving) {
+    if (mutationsDisabled) return
+    if (!currentItem || !moduleCategory) {
       setLocalError('请选择新的识别模块。')
       return
     }
@@ -225,7 +236,7 @@ export function SubmissionReviewModal({
   }
 
   function confirmCurrent() {
-    if (!currentItem || dirty || saving || previewStatus !== 'ready') {
+    if (!currentItem || dirty || mutationsDisabled || previewStatus !== 'ready') {
       if (dirty) setLocalError('请先保存当前字段修改，再确认本张发票。')
       else if (previewStatus !== 'ready') setLocalError(previewStatus === 'error' ? '票面预览失败，无法确认本张发票。' : '请等待票面预览加载完成。')
       return
@@ -236,6 +247,10 @@ export function SubmissionReviewModal({
 
   return <Modal className="submission-review-modal" open={open && Boolean(preview)} title="提交前目视复核全部发票" onClose={onClose}>
     {preview && currentItem ? <div className="submission-review">
+      <section className="submission-review__connection" aria-label="本次报销飞书">
+        <SelectField disabled={mutationsDisabled} emptyLabel="请选择本次报销飞书" label="本次报销飞书" options={connections.map((connection) => ({ value: connection.id, label: connection.name }))} required value={connectionId} onChange={onConnectionChange} />
+        {loadingConnection ? <small role="status">正在加载所选飞书的审批预览…</small> : <small>将以 {preview.connectionName} 的身份 {preview.feishuUserName || preview.feishuUserId} 发起审批。</small>}
+      </section>
       <header className="submission-review__toolbar">
         <div>
           <strong>{currentIndex + 1} / {items.length}</strong>
@@ -258,11 +273,11 @@ export function SubmissionReviewModal({
           {recognizedLabels.map((entry) => <mark key={entry.label}><span>{entry.label}</span><strong>{entry.value}</strong></mark>)}
         </div>
         <div className="submission-review__recognize-action">
-          <IconButton icon={<Pencil aria-hidden="true" size={15} />} label="选择新的识别模块" onClick={() => setModulePickerOpen((value) => !value)} />
+          <IconButton disabled={mutationsDisabled} icon={<Pencil aria-hidden="true" size={15} />} label="选择新的识别模块" onClick={() => setModulePickerOpen((value) => !value)} />
         </div>
         {modulePickerOpen ? <div className="submission-review__module-picker">
-          <NativeSelectField disabled={saving} label="识别模块（报销类目）" options={categories.map((category) => ({ label: category, value: category }))} value={moduleCategory} onChange={setModuleCategory} />
-          <Button disabled={saving || !moduleCategory} icon={<Pencil size={14} />} onClick={() => void applyRecognitionModule()}>{saving ? '正在重新应用…' : '按此模块重新识别并修改'}</Button>
+          <NativeSelectField disabled={mutationsDisabled} label="识别模块（报销类目）" options={categories.map((category) => ({ label: category, value: category }))} value={moduleCategory} onChange={setModuleCategory} />
+          <Button disabled={mutationsDisabled || !moduleCategory} icon={<Pencil size={14} />} onClick={() => void applyRecognitionModule()}>{saving ? '正在重新应用…' : '按此模块重新识别并修改'}</Button>
         </div> : null}
       </section>
 
@@ -273,37 +288,39 @@ export function SubmissionReviewModal({
           <div><span>发票名称</span><strong>{currentItem.original_filename}</strong></div>
           <div>
             <span>类别</span>
-            {editingField === 'category' ? <NativeSelectField label="修改类别" options={categories.map((category) => ({ label: category, value: category }))} value={draft.category} onChange={(value) => setDraft((current) => ({ ...current, category: value }))} /> : <button type="button" onClick={() => setEditingField('category')}>{draft.category || '待确认'}</button>}
+            {editingField === 'category' ? <NativeSelectField disabled={mutationsDisabled} label="修改类别" options={categories.map((category) => ({ label: category, value: category }))} value={draft.category} onChange={(value) => setDraft((current) => ({ ...current, category: value }))} /> : <button disabled={mutationsDisabled} type="button" onClick={() => setEditingField('category')}>{draft.category || '待确认'}</button>}
           </div>
           <div>
             <span>金额</span>
-            {editingField === 'amount' ? <Field inputMode="decimal" label="修改金额" value={draft.amount} onChange={(value) => setDraft((current) => ({ ...current, amount: value }))} /> : <button type="button" onClick={() => setEditingField('amount')}>{draft.amount ? `¥${draft.amount}` : '待补充'}</button>}
+            {editingField === 'amount' ? <Field disabled={mutationsDisabled} inputMode="decimal" label="修改金额" value={draft.amount} onChange={(value) => setDraft((current) => ({ ...current, amount: value }))} /> : <button disabled={mutationsDisabled} type="button" onClick={() => setEditingField('amount')}>{draft.amount ? `¥${draft.amount}` : '待补充'}</button>}
           </div>
           <div className="submission-review__metadata-note">
             <span>备注</span>
-            {editingField === 'note' ? <Field label="修改备注" maxLength={500} value={draft.note} onChange={(value) => setDraft((current) => ({ ...current, note: value }))} /> : <button type="button" onClick={() => setEditingField('note')}>{draft.note || '无备注'}</button>}
+            {editingField === 'note' ? <Field disabled={mutationsDisabled} label="修改备注" maxLength={500} value={draft.note} onChange={(value) => setDraft((current) => ({ ...current, note: value }))} /> : <button disabled={mutationsDisabled} type="button" onClick={() => setEditingField('note')}>{draft.note || '无备注'}</button>}
           </div>
         </div>
         <div className="submission-review__pdf-corners" aria-label="即将写入合成 PDF 四角的信息">
           <strong>即将写入“报销附件.pdf”的四角信息</strong>
           <div>{PDF_CORNERS.map(([corner, label]) => <section data-corner={corner} key={corner}><span>{label}</span><b>{pdfExportSettings[corner].fields.map((field) => pdfFieldText(field, currentItem, currentIndex, exportDate)).join(` ${pdfExportSettings.separator} `) || '不写入'}</b></section>)}</div>
         </div>
-        {dirty || editingField ? <div className="submission-review__edit-actions"><Button disabled={saving || !dirty} icon={<Save size={14} />} variant="primary" onClick={() => void saveDraft()}>{saving ? '正在保存…' : '保存本张修改'}</Button><Button disabled={saving} onClick={() => { setDraft(baseline); setEditingField(null); setLocalError('') }}>撤销</Button></div> : null}
+        {dirty || editingField ? <div className="submission-review__edit-actions"><Button disabled={mutationsDisabled || !dirty} icon={<Save size={14} />} variant="primary" onClick={() => void saveDraft()}>{saving ? '正在保存…' : '保存本张修改'}</Button><Button disabled={mutationsDisabled} onClick={() => { setDraft(baseline); setEditingField(null); setLocalError('') }}>撤销</Button></div> : null}
       </section>
 
       <section className="submission-review__batch-summary">
         <div><span>批次合计</span><strong>{formatAmount(preview.totalAmountCents)}</strong><small>{preview.invoiceCount} 张发票 · {preview.reimbursementPerson}</small></div>
-        <div><span>飞书审批发起人</span><strong>{preview.feishuUserName || '未填写名称'}</strong><small>{preview.feishuUserId}</small></div>
+        <div><span>飞书审批发起人</span><strong>{preview.feishuUserName || '未填写名称'}</strong><small>{preview.connectionName} · {preview.feishuUserId}</small></div>
         <div><span>自动上传</span><strong>{preview.attachments.join('、')}</strong></div>
       </section>
 
-      {preview.connectFields.length ? <section className="submission-review__connect-fields"><strong>关联审批</strong>{preview.connectFields.map((field) => <div key={field.selectionKey}><SelectField emptyLabel={field.options.length ? `请选择${field.name}` : `暂无已通过的${field.name}`} label={field.name} options={field.options.map((option) => ({ value: option.instanceCode, label: connectOptionLabel(option) }))} required={field.required} sortOptions={false} value={connectSelections[field.selectionKey] ?? ''} wrapOptionLabels onChange={(value) => onConnectSelectionChange(field.selectionKey, value)} />{field.options.length === 0 ? <small>请先在飞书提交并通过对应审批，然后重新打开本窗口。</small> : field.loadWarning ? <small>{field.loadWarning}</small> : null}</div>)}</section> : null}
+      {preview.itineraryAttachments?.length ? <section className="submission-review__attachments" aria-label="随飞书提交的行程单附件"><strong>行程单附件（随本批次提交）</strong><ul>{preview.itineraryAttachments.map((attachment) => <li key={attachment.id}>{attachment.original_filename}</li>)}</ul></section> : null}
+
+      {preview.connectFields.length ? <section className="submission-review__connect-fields"><strong>关联审批</strong>{preview.connectFields.map((field) => <div key={field.selectionKey}><SelectField disabled={mutationsDisabled} emptyLabel={field.options.length ? `请选择${field.name}` : `暂无已通过的${field.name}`} label={field.name} options={field.options.map((option) => ({ value: option.instanceCode, label: connectOptionLabel(option) }))} required={field.required} sortOptions={false} value={connectSelections[field.selectionKey] ?? ''} wrapOptionLabels onChange={(value) => onConnectSelectionChange(field.selectionKey, value)} />{field.options.length === 0 ? <small>请先在飞书提交并通过对应审批，然后重新打开本窗口。</small> : field.loadWarning ? <small>{field.loadWarning}</small> : null}</div>)}</section> : null}
 
       <footer className="submission-review__footer">
         <div className="submission-review__invoice-dots" aria-label="发票复核进度">{items.map((item, index) => <button aria-label={`查看第 ${index + 1} 张发票：${item.original_filename}`} className={index === currentIndex ? 'is-current' : reviewedIds.has(item.id) ? 'is-reviewed' : ''} key={item.id} type="button" onClick={() => { if (!dirty) setCurrentIndex(index); else setLocalError('请先保存或撤销当前字段修改，再切换发票。') }}>{reviewedIds.has(item.id) ? <Check aria-hidden="true" size={12} /> : index + 1}</button>)}</div>
         <div>
-          <Button disabled={dirty || saving || previewStatus !== 'ready' || reviewedIds.has(currentItem.id)} icon={<Check size={14} />} onClick={confirmCurrent}>{reviewedIds.has(currentItem.id) ? '本张已核对' : previewStatus === 'loading' ? '正在加载票面…' : previewStatus === 'error' ? '票面预览失败' : currentIndex === items.length - 1 ? '确认本张无误' : '确认本张并查看下一张'}</Button>
-          <Button disabled={!allReviewed || requiredConnectMissing || submitting || dirty || saving || Boolean(error)} variant="primary" onClick={() => onSubmit([...reviewedIds])}>{submitting ? '正在提交…' : allReviewed ? '确认并提交' : `请先核对全部 ${items.length} 张发票`}</Button>
+          <Button disabled={dirty || mutationsDisabled || previewStatus !== 'ready' || reviewedIds.has(currentItem.id)} icon={<Check size={14} />} onClick={confirmCurrent}>{reviewedIds.has(currentItem.id) ? '本张已核对' : previewStatus === 'loading' ? '正在加载票面…' : previewStatus === 'error' ? '票面预览失败' : currentIndex === items.length - 1 ? '确认本张无误' : '确认本张并查看下一张'}</Button>
+          <Button disabled={!allReviewed || requiredConnectMissing || submitting || dirty || saving || Boolean(error) || loadingConnection || !connectionId} variant="primary" onClick={() => onSubmit([...reviewedIds])}>{submitting ? '正在提交…' : loadingConnection ? '正在切换飞书…' : allReviewed ? '确认并提交' : `请先核对全部 ${items.length} 张发票`}</Button>
         </div>
       </footer>
     </div> : null}

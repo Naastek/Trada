@@ -297,6 +297,13 @@ function createExpensesCoreSchema(db) {
       classification_status text not null default 'matched', sort_order integer not null default 0,
       created_at text not null default '', updated_at text not null default ''
     );
+    create table expenses_batch_attachments (
+      id text primary key, batch_id text not null, kind text not null default 'taxi-itinerary',
+      original_filename text not null default '', stored_path text not null,
+      stored_size_bytes integer not null default 0, media_type text not null default '',
+      content_sha256 text not null default '', status text not null default 'active',
+      created_at text not null default '', updated_at text not null default ''
+    );
     create table expenses_exceptions (
       id text primary key, batch_id text not null, batch_item_id text not null default '',
       reason text not null default '', candidates_json text not null default '[]',
@@ -326,6 +333,14 @@ function createExpensesCoreSchema(db) {
       submit_mode text not null default 'review', fields_json text not null default '{}',
       category_options_json text not null default '{}', updated_at text not null default ''
     );
+    create table expenses_feishu_connection_drafts_v2 (
+      connection_id text not null, auth_user_id text not null, name text not null default '',
+      encrypted_app_secret text not null default '', encrypted_verification_token text not null default '',
+      updated_at text not null default '', primary key(connection_id, auth_user_id)
+    );
+    create table expenses_feishu_user_defaults (
+      auth_user_id text primary key, connection_id text not null, updated_at text not null default ''
+    );
     create table expenses_feishu_receipt_accounts (
       auth_user_id text primary key, encrypted_value text not null, updated_at text not null default ''
     );
@@ -334,6 +349,8 @@ function createExpensesCoreSchema(db) {
       owner_auth_user_id text not null, actor_username text not null default '',
       actor_display_name text not null default '', uuid text not null unique,
       status text not null default 'pending', instance_code text not null default '',
+      connection_id text not null default 'primary', connection_revision integer not null default 1,
+      connection_name text not null default '',
       error_message text not null default '', audit_status text not null default 'pending',
       created_at text not null default '', updated_at text not null default ''
     );
@@ -342,6 +359,13 @@ function createExpensesCoreSchema(db) {
       applicant_feishu_user_id text not null default '', event_status text not null default '',
       status text not null default 'pending', attempts integer not null default 0,
       error_message text not null default '', created_at text not null default '', updated_at text not null default ''
+    );
+    create table expenses_feishu_events_v2 (
+      id text primary key, connection_id text not null, instance_code text not null,
+      applicant_feishu_user_id text not null default '', event_status text not null default '',
+      status text not null default 'pending', attempts integer not null default 0,
+      error_message text not null default '', created_at text not null default '', updated_at text not null default '',
+      unique(connection_id, instance_code)
     );
   `)
 }
@@ -1448,7 +1472,7 @@ test('Expenses erasure deletes native and receipt account material plus bound Fe
   })
 })
 
-test('Expenses apply aborts when identity, receipt account, draft, submission, or event rows drift from the verified metadata backup', async () => {
+test('Expenses apply aborts when attachment, identity, connection preference, draft, submission, or event rows drift from the verified metadata backup', async () => {
   const mutations = [
     [
       'identity',
@@ -1457,6 +1481,18 @@ test('Expenses apply aborts when identity, receipt account, draft, submission, o
     [
       'draft',
       "update expenses_feishu_connection_drafts set encrypted_app_secret = 'changed-secret' where auth_user_id = ?",
+    ],
+    [
+      'attachment',
+      "update expenses_batch_attachments set original_filename = 'changed.pdf' where id = 'attachment-target'",
+    ],
+    [
+      'draft-v2',
+      "update expenses_feishu_connection_drafts_v2 set encrypted_app_secret = 'changed-secret-v2' where auth_user_id = ?",
+    ],
+    [
+      'user-default',
+      "update expenses_feishu_user_defaults set connection_id = 'other' where auth_user_id = ?",
     ],
     [
       'receipt-account',
@@ -1470,24 +1506,36 @@ test('Expenses apply aborts when identity, receipt account, draft, submission, o
       'event',
       "update expenses_feishu_events set event_status = 'APPROVED' where applicant_feishu_user_id = 'feishu-target'",
     ],
+    [
+      'event-v2',
+      "update expenses_feishu_events_v2 set event_status = 'APPROVED' where connection_id = 'primary' and applicant_feishu_user_id = 'feishu-target'",
+    ],
   ]
 
   for (const [label, mutationSql] of mutations) {
     await withTempSqlite(`expenses-${label}.sqlite`, (db) => {
       createExpensesCoreSchema(db)
       db.prepare("insert into expenses_batches (id, owner_auth_user_id) values ('batch-target', ?)").run(targetAuthUserId)
+      db.prepare(`insert into expenses_batch_attachments (
+        id, batch_id, kind, original_filename, stored_path, stored_size_bytes, media_type, content_sha256, status
+      ) values ('attachment-target', 'batch-target', 'taxi-itinerary', 'itinerary.pdf', '/tmp/itinerary.pdf', 1, 'application/pdf', 'hash', 'active')`).run()
       db.prepare(`insert into expenses_feishu_identity_links (
         connection_id, auth_user_id, feishu_user_id, encrypted_native_account_value,
         native_account_source_instance_code
       ) values ('primary', ?, 'feishu-target', 'cipher-native', 'instance-target')`).run(targetAuthUserId)
       db.prepare("insert into expenses_feishu_connection_drafts (auth_user_id, encrypted_app_secret) values (?, 'cipher-secret')").run(targetAuthUserId)
+      db.prepare("insert into expenses_feishu_connection_drafts_v2 (connection_id, auth_user_id, encrypted_app_secret) values ('primary', ?, 'cipher-secret-v2')").run(targetAuthUserId)
+      db.prepare("insert into expenses_feishu_user_defaults (auth_user_id, connection_id) values (?, 'primary')").run(targetAuthUserId)
       db.prepare("insert into expenses_feishu_receipt_accounts (auth_user_id, encrypted_value) values (?, 'receipt-cipher')").run(targetAuthUserId)
       db.prepare(`insert into expenses_feishu_submissions (
-        id, batch_id, owner_auth_user_id, uuid
-      ) values ('submission-target', 'batch-target', ?, 'uuid-target')`).run(targetAuthUserId)
+        id, batch_id, owner_auth_user_id, uuid, connection_id, instance_code
+      ) values ('submission-target', 'batch-target', ?, 'uuid-target', 'primary', 'instance-target')`).run(targetAuthUserId)
       db.prepare(`insert into expenses_feishu_events (
         id, instance_code, applicant_feishu_user_id
       ) values ('event-target', 'instance-target', 'feishu-target')`).run()
+      db.prepare(`insert into expenses_feishu_events_v2 (
+        id, connection_id, instance_code, applicant_feishu_user_id
+      ) values ('event-v2-target', 'primary', 'instance-target', 'feishu-target')`).run()
     }, async (sqlitePath) => {
       const metadataBackupPath = path.join(path.dirname(sqlitePath), `${label}-backup.sqlite`)
       backupSqliteDatabase(sqlitePath, metadataBackupPath)
@@ -1513,11 +1561,15 @@ test('Expenses apply aborts when identity, receipt account, draft, submission, o
       const unchanged = new DatabaseSync(sqlitePath, { readOnly: true })
       try {
         assert.equal(scalar(unchanged, 'select count(*) as value from expenses_batches'), 1)
+        assert.equal(scalar(unchanged, 'select count(*) as value from expenses_batch_attachments'), 1)
         assert.equal(scalar(unchanged, 'select count(*) as value from expenses_feishu_identity_links'), 1)
         assert.equal(scalar(unchanged, 'select count(*) as value from expenses_feishu_connection_drafts'), 1)
+        assert.equal(scalar(unchanged, 'select count(*) as value from expenses_feishu_connection_drafts_v2'), 1)
+        assert.equal(scalar(unchanged, 'select count(*) as value from expenses_feishu_user_defaults'), 1)
         assert.equal(scalar(unchanged, 'select count(*) as value from expenses_feishu_receipt_accounts'), 1)
         assert.equal(scalar(unchanged, 'select count(*) as value from expenses_feishu_submissions'), 1)
         assert.equal(scalar(unchanged, 'select count(*) as value from expenses_feishu_events'), 1)
+        assert.equal(scalar(unchanged, 'select count(*) as value from expenses_feishu_events_v2'), 1)
       } finally {
         unchanged.close()
       }
@@ -2514,6 +2566,7 @@ test('Expenses restores a pending legacy v3 journal with its original fingerprin
       ).run(targetAuthUserId)
       legacyFingerprint = expensesTargetFingerprint(db, targetAuthUserId, {
         includeReceiptAccounts: false,
+        includeMultiConnection: false,
       })
     } finally {
       db.close()
@@ -3753,10 +3806,12 @@ test('account deletion orchestrator includes Expenses inspection and a verified 
     backupDir: path.join(tmpdir, 'backups'),
   }
   const storedPath = path.join(paths.expensesStorage, 'batch-target', 'invoice.pdf')
+  const itineraryPath = path.join(paths.expensesStorage, 'batch-target', 'itinerary.pdf')
 
   try {
     await mkdir(path.dirname(storedPath), { recursive: true })
     await writeFile(storedPath, 'expenses invoice')
+    await writeFile(itineraryPath, 'taxi itinerary')
     const platform = new DatabaseSync(paths.platform)
     const formdesk = new DatabaseSync(paths.formdesk)
     const seal = new DatabaseSync(paths.seal)
@@ -3780,6 +3835,9 @@ test('account deletion orchestrator includes Expenses inspection and a verified 
       expenses.prepare("insert into expenses_settings (key, updated_by_auth_user_id) values ('pdf-settings', ?)").run(targetAuthUserId)
       expenses.prepare("insert into expenses_batches (id, owner_auth_user_id) values ('batch-target', ?)").run(targetAuthUserId)
       expenses.prepare("insert into expenses_batch_items (id, batch_id, stored_path) values ('item-target', 'batch-target', ?)").run(storedPath)
+      expenses.prepare(`insert into expenses_batch_attachments (
+        id, batch_id, kind, original_filename, stored_path, stored_size_bytes, media_type, content_sha256, status
+      ) values ('attachment-target', 'batch-target', 'taxi-itinerary', 'itinerary.pdf', ?, 14, 'application/pdf', 'hash-itinerary', 'active')`).run(itineraryPath)
       expenses.prepare("insert into expenses_exceptions (id, batch_id, resolved_by) values ('exception-target', 'batch-target', ?)").run(targetAuthUserId)
       expenses.prepare(`insert into expenses_feishu_identity_links (
         connection_id, auth_user_id, feishu_user_id, encrypted_native_account_value,
@@ -3788,18 +3846,30 @@ test('account deletion orchestrator includes Expenses inspection and a verified 
       expenses.prepare(`insert into expenses_feishu_connection_drafts (
         auth_user_id, encrypted_app_secret
       ) values (?, 'ciphertext')`).run(targetAuthUserId)
+      expenses.prepare(`insert into expenses_feishu_connection_drafts_v2 (
+        connection_id, auth_user_id, encrypted_app_secret
+      ) values ('primary', ?, 'ciphertext-v2')`).run(targetAuthUserId)
+      expenses.prepare(`insert into expenses_feishu_user_defaults (
+        auth_user_id, connection_id
+      ) values (?, 'primary')`).run(targetAuthUserId)
       expenses.prepare(`insert into expenses_feishu_receipt_accounts (
         auth_user_id, encrypted_value
       ) values (?, 'receipt-ciphertext')`).run(targetAuthUserId)
       expenses.prepare(`insert into expenses_feishu_submissions (
-        id, batch_id, owner_auth_user_id, uuid
-      ) values ('submission-target', 'batch-target', ?, 'uuid-target')`).run(targetAuthUserId)
+        id, batch_id, owner_auth_user_id, uuid, connection_id, instance_code
+      ) values ('submission-target', 'batch-target', ?, 'uuid-target', 'primary', 'instance-target')`).run(targetAuthUserId)
       expenses.prepare(`insert into expenses_feishu_events (
         id, instance_code, applicant_feishu_user_id
       ) values ('event-target', 'instance-target', 'feishu-target')`).run()
       expenses.prepare(`insert into expenses_feishu_events (
         id, instance_code, applicant_feishu_user_id
       ) values ('event-keep', 'instance-keep', 'feishu-keep')`).run()
+      expenses.prepare(`insert into expenses_feishu_events_v2 (
+        id, connection_id, instance_code, applicant_feishu_user_id
+      ) values ('event-v2-target', 'primary', 'instance-target', 'feishu-target')`).run()
+      expenses.prepare(`insert into expenses_feishu_events_v2 (
+        id, connection_id, instance_code, applicant_feishu_user_id
+      ) values ('event-v2-keep-other-connection', 'other', 'instance-target', 'feishu-target')`).run()
     } finally {
       platform.close()
       formdesk.close()
@@ -3818,12 +3888,14 @@ test('account deletion orchestrator includes Expenses inspection and a verified 
     }
     const dryRun = runCli(options)
     assert.deepEqual(dryRun.expenses, {
-      auditLogs: 1, ruleBackups: 1, settings: 1, batches: 1, batchItems: 1,
-      batchFiles: 1, removableBatchFiles: 1, skippedBatchFiles: 0, unsafeBatchFiles: 0,
+      auditLogs: 1, ruleBackups: 1, settings: 1, batches: 1, batchItems: 1, batchAttachments: 1,
+      batchFiles: 2, removableBatchFiles: 2, skippedBatchFiles: 0, unsafeBatchFiles: 0,
       exceptions: 1, feishuIdentityLinks: 1, feishuConnectionDrafts: 1, feishuSubmissions: 1,
-      feishuReceiptAccounts: 1, feishuEvents: 1, pendingQuarantines: 0,
+      feishuConnectionDraftsV2: 1, feishuUserDefaults: 1,
+      feishuReceiptAccounts: 1, feishuEvents: 1, feishuEventsV2: 1, pendingQuarantines: 0,
     })
     assert.equal(await readFile(storedPath, 'utf8'), 'expenses invoice')
+    assert.equal(await readFile(itineraryPath, 'utf8'), 'taxi itinerary')
 
     const interruptedMetadataBackup = path.join(tmpdir, 'interrupted-expenses.sqlite')
     const interruptedFileBackup = path.join(tmpdir, 'interrupted-expenses-files.sqlite')
@@ -3854,19 +3926,25 @@ test('account deletion orchestrator includes Expenses inspection and a verified 
     assert.equal(applied.backups.artifacts.expensesFiles.schemaIdentity, 'expenses_deleted_batch_files')
     assert.equal(await readFile(applied.backups.manifestPath, 'utf8').then((manifest) => manifest.includes('expenses-files')), true)
     await assert.rejects(readFile(storedPath), /ENOENT/)
+    await assert.rejects(readFile(itineraryPath), /ENOENT/)
 
     const live = new DatabaseSync(paths.expenses, { readOnly: true })
     try {
       const pseudonym = pseudonymizedAuthUserId(targetAuthUserId)
       assert.equal(scalar(live, 'select count(*) as value from expenses_batches'), 0)
       assert.equal(scalar(live, 'select count(*) as value from expenses_batch_items'), 0)
+      assert.equal(scalar(live, 'select count(*) as value from expenses_batch_attachments'), 0)
       assert.equal(scalar(live, 'select count(*) as value from expenses_exceptions'), 0)
       assert.equal(scalar(live, 'select count(*) as value from expenses_feishu_identity_links'), 0)
       assert.equal(scalar(live, 'select count(*) as value from expenses_feishu_connection_drafts'), 0)
+      assert.equal(scalar(live, 'select count(*) as value from expenses_feishu_connection_drafts_v2'), 0)
+      assert.equal(scalar(live, 'select count(*) as value from expenses_feishu_user_defaults'), 0)
       assert.equal(scalar(live, 'select count(*) as value from expenses_feishu_receipt_accounts'), 0)
       assert.equal(scalar(live, 'select count(*) as value from expenses_feishu_submissions'), 0)
       assert.equal(scalar(live, "select count(*) as value from expenses_feishu_events where id = 'event-target'"), 0)
       assert.equal(scalar(live, "select count(*) as value from expenses_feishu_events where id = 'event-keep'"), 1)
+      assert.equal(scalar(live, "select count(*) as value from expenses_feishu_events_v2 where id = 'event-v2-target'"), 0)
+      assert.equal(scalar(live, "select count(*) as value from expenses_feishu_events_v2 where id = 'event-v2-keep-other-connection'"), 1)
       assert.equal(scalar(live, 'select count(*) as value from expenses_audit_logs where actor_auth_user_id = ?', [pseudonym]), 1)
       assert.equal(scalar(live, 'select count(*) as value from expenses_audit_logs where summary like ?', [`%${targetAuthUserId}%`]), 0)
       assert.equal(scalar(live, 'select count(*) as value from expenses_rule_backups where actor_auth_user_id = ?', [pseudonym]), 1)

@@ -40,6 +40,8 @@ const secondItem: BatchItem = { ...firstItem, id: 'invoice-2', original_filename
 const preview: FeishuPreview = {
   batchId: 'batch-1',
   batchUpdatedAt: '2026-07-24T00:00:00.000Z',
+  connectionId: 'connection-1',
+  connectionName: '飞书费用报销',
   connectionRevision: 1,
   reimbursementPerson: 'Operator',
   totalAmountCents: 16800,
@@ -51,6 +53,7 @@ const preview: FeishuPreview = {
   feishuUserId: 'feishu-1',
   feishuUserName: '飞书用户',
   attachments: ['报销明细.xlsx', '报销附件.pdf'],
+  itineraryAttachments: [{ id: 'itinerary-1', original_filename: '出租车票行程单.pdf', media_type: 'application/pdf', stored_size_bytes: 1024 }],
   connectFields: [],
   exportDate: '2026-07-24',
   pdfExportSettings: {
@@ -67,17 +70,21 @@ function renderModal(overrides: Partial<Parameters<typeof SubmissionReviewModal>
   const props: Parameters<typeof SubmissionReviewModal>[0] = {
     batchId: 'batch-1',
     categories: ['交通费', '招待费'],
+    connectionId: 'connection-1',
+    connections: [{ id: 'connection-1', name: '飞书费用报销', enabled: true, submitMode: 'review' }],
     connectSelections: {},
     error: '',
     items: [firstItem, secondItem],
     onClose: vi.fn(),
     onClearError: vi.fn(),
+    onConnectionChange: vi.fn(),
     onConnectSelectionChange: vi.fn(),
     onRerecognize: vi.fn(async (item, category) => ({ ...item, classification_category: category })),
     onSaveItem: vi.fn(async (item, input) => ({ ...item, classification_category: input.classification_category, amount_cents: Math.round(input.amount * 100), note: input.note })),
     onSubmit: vi.fn(),
     open: true,
     preview,
+    loadingConnection: false,
     submitting: false,
     ...overrides,
   }
@@ -162,6 +169,11 @@ describe('SubmissionReviewModal', () => {
     expect(screen.getByRole('img', { name: '发票预览：招待费.jpg' })).toBeInTheDocument()
   })
 
+  it('renders retained itinerary attachment names from the public attachment shape', () => {
+    renderModal()
+    expect(screen.getByLabelText('随飞书提交的行程单附件')).toHaveTextContent('出租车票行程单.pdf')
+  })
+
   it('edits displayed export data and invalidates the current visual check', async () => {
     const onSaveItem = vi.fn(async (item: BatchItem, input: { classification_category: string; amount: number; note: string }) => ({ ...item, amount_cents: Math.round(input.amount * 100), classification_category: input.classification_category, note: input.note }))
     renderModal({ onSaveItem })
@@ -174,6 +186,30 @@ describe('SubmissionReviewModal', () => {
     await waitFor(() => expect(onSaveItem).toHaveBeenCalledWith(firstItem, { classification_category: '交通费', amount: 52.3, note: '客户拜访' }))
     expect(within(metadata).getByRole('button', { name: '¥52.30' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '请先核对全部 2 张发票' })).toBeDisabled()
+  })
+
+  it('locks the submission connection while saving a reviewed invoice', async () => {
+    let resolveSave: ((item: BatchItem) => void) | undefined
+    const onSaveItem = vi.fn(() => new Promise<BatchItem>((resolve) => { resolveSave = resolve }))
+    renderModal({ connections: [{ id: 'connection-1', name: '飞书费用报销', enabled: true, submitMode: 'review' }, { id: 'connection-2', name: '备用飞书', enabled: true, submitMode: 'review' }], onSaveItem })
+
+    const metadata = screen.getByLabelText('即将写入 Excel 和合成 PDF 的信息')
+    fireEvent.click(within(metadata).getByRole('button', { name: '¥48.00' }))
+    fireEvent.change(screen.getByLabelText('修改金额'), { target: { value: '52.30' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存本张修改' }))
+
+    expect(screen.getByRole('button', { name: '选择本次报销飞书' })).toBeDisabled()
+    resolveSave?.({ ...firstItem, amount_cents: 5230 })
+    await waitFor(() => expect(screen.getByRole('button', { name: '选择本次报销飞书' })).toBeEnabled())
+  })
+
+  it('disables modal mutations while a replacement connection preview is loading', () => {
+    renderModal({ loadingConnection: true })
+
+    expect(screen.getByRole('button', { name: '选择本次报销飞书' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '¥48.00' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '选择新的识别模块' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '确认本张并查看下一张' })).toBeDisabled()
   })
 
   it('uses the pencil action to apply a newly selected recognition module', async () => {

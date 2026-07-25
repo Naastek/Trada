@@ -20,7 +20,7 @@ import { extractImageText, extractPdfText, InvalidPdfError, PdfOcrError, type Oc
 import { PdfPreviewError, renderPdfFirstPage } from './pdfPreviewRenderer.js'
 import { extractRailwayTicketFareCents, isRailwayElectronicTicketText } from './railwayTicket.js'
 import { builtInItemTypeSet, builtInRuleSet, classify, LEGACY_CATEGORY_MAP, MAX_CLASSIFICATION_TEXT_CHARS, REVIEW_DIR, UNREADABLE_DIR, type ClassificationResult } from './ruleEngine.js'
-import { DELETED_ITEM_TYPE_NOTE, type AmountVerificationStatus, type AuditActor, type BatchException, type BatchItem, type BatchItemForExport, type PdfExportField, type PdfExportSettings, type Repository, type UploadBatchItem } from './repository.js'
+import { DELETED_ITEM_TYPE_NOTE, type AmountVerificationStatus, type AuditActor, type BatchException, type BatchItem, type BatchItemForExport, type PdfExportField, type PdfExportSettings, type Repository, type UploadBatchAttachment, type UploadBatchItem } from './repository.js'
 
 export interface CreateAppOptions extends AuthOptions { feishuIntegration?: ExpensesFeishuIntegration; validateFeishuMappingTarget?: (authUserId: string) => Promise<void>; internalPlatformToken?: string; storageDir?: string; pdfFontPath?: string; removeStoredBatchFiles?: (paths: string[], storageDir: string) => Promise<void>; readPdfFile?: (path: string) => Promise<Buffer>; renderPdfPreview?: (path: string) => Promise<Buffer>; ocrPage?: OcrPage; now?: () => Date }
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 1024 * 1024 } })
@@ -49,6 +49,10 @@ function requireRuleAdministrator(request: AuthenticatedRequest) {
 }
 function stringParam(request: express.Request, key: string) { const value = request.params[key]; return Array.isArray(value) ? value[0] ?? '' : value ?? '' }
 function isPlainObject(value: unknown): value is Record<string, unknown> { return Boolean(value) && typeof value === 'object' && !Array.isArray(value) }
+function explicitConnectionId(value: unknown) {
+  if (typeof value !== 'string' || !value.trim()) throw new HttpError(400, '请选择飞书连接')
+  return value.trim()
+}
 export async function validateFeishuMappingTarget(authUserId: string, input: { platformAuthBaseUrl?: string; cookieHeader?: string; fetchImpl?: typeof fetch }) {
   if (!input.platformAuthBaseUrl) throw new HttpError(503, 'PassAuth 目标账号校验未配置')
   let response: Response
@@ -117,7 +121,7 @@ export function assertBatchUploadTotalSize(files: ReadonlyArray<{ size: number }
 }
 function batchUploadFiles(request: express.Request): Express.Multer.File[] { return Array.isArray(request.files) ? request.files : [] }
 async function removeBatchUploadFiles(files: ReadonlyArray<Express.Multer.File | { path: string }>) { await Promise.all(files.map((file) => rm(file.path, { force: true }))) }
-export function createBatchUpload(storageDir: string, maxTotalBytes = MAX_REQUEST_UPLOAD_BYTES) {
+export function createBatchUpload(storageDir: string, maxTotalBytes = MAX_REQUEST_UPLOAD_BYTES, maxFiles = 100) {
   return multer({
     storage: {
       _handleFile(request, file, callback) {
@@ -159,7 +163,7 @@ export function createBatchUpload(storageDir: string, maxTotalBytes = MAX_REQUES
       },
       _removeFile(_request, file, callback) { rm(file.path, { force: true }).then(() => callback(null), callback) },
     },
-    limits: { fileSize: 15 * 1024 * 1024, files: 100 },
+    limits: { fileSize: 15 * 1024 * 1024, files: maxFiles },
   })
 }
 export interface InvoiceAmountRecognition { amountCents: number | null; status: Exclude<AmountVerificationStatus, 'manual'> }
@@ -265,7 +269,7 @@ function storedMediaType(data: Buffer, filename: string): StoredMediaType {
   if (/\.pdf$/iu.test(filename)) throw new InvalidPdfError(filename)
   throw new HttpError(400, `仅支持 PDF、JPG 或 PNG 文件：${filename}`)
 }
-export function exportRows<T extends BatchItem>(items: T[]) { return items.filter((item) => !item.paired_item_id) }
+export function exportRows<T extends BatchItem>(items: T[]) { return items.filter((item) => item.kind === 'invoice' && !item.paired_item_id) }
 export function assertNoOpenBatchExceptions(exceptions: BatchException[]) {
   const openExceptionCount = exceptions.filter((exception) => exception.status === 'open').length
   if (openExceptionCount) throw new HttpError(400, `还有 ${openExceptionCount} 项未处理，请先在分类审核中处理完所有异常再导出。`)
@@ -406,6 +410,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   const pdfFontPath = options.pdfFontPath ?? resolve(process.cwd(), 'server/assets/NotoSansCJKsc-Regular.otf')
   const now = options.now ?? (() => new Date())
   const batchUpload = createBatchUpload(storageDir)
+  const attachmentUpload = createBatchUpload(storageDir, MAX_REQUEST_UPLOAD_BYTES, 20)
   const ruleTestUpload = multer({ dest: join(storageDir, '.rule-tests'), limits: { fileSize: 15 * 1024 * 1024, files: 1 } })
   const deleteStoredBatchFiles = options.removeStoredBatchFiles ?? removeStoredBatchFiles
   const readPdfFile = options.readPdfFile ?? readFile
@@ -425,17 +430,20 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   }
   app.use(express.json({ limit: '1mb' }))
   app.get(`${TRADA_INTERNAL_PLATFORM_PATH}/health`, (request, response) => { requireInternalToken(request, internalToken); repository.checkHealth(); response.json({ ok: true }) })
-  app.post('/api/integrations/feishu/events', (request, response, next) => {
+  const handleFeishuEvent = (connectionId: string): express.RequestHandler => (request, response, next) => {
     try {
       if (!options.feishuIntegration) throw new HttpError(404, '飞书集成未配置')
-      const payload = options.feishuIntegration.verifyEvent(request.body)
+      const resolvedConnectionId = connectionId || stringParam(request, 'connectionId')
+      const payload = options.feishuIntegration.verifyEvent(request.body, resolvedConnectionId)
       const challenge = typeof payload.challenge === 'string' ? payload.challenge.trim() : ''
       if (challenge) { response.json({ challenge }); return }
-      const queued = options.feishuIntegration.queueEvent(request.body)
+      const queued = options.feishuIntegration.queueEvent(request.body, resolvedConnectionId)
       response.json({ code: 0 })
       if (queued) void options.feishuIntegration.processQueuedEvent(queued).catch((error: unknown) => { console.error('expenses.feishu_event_processing_failed', { message: error instanceof Error ? error.message : '未知错误' }) })
     } catch (error) { next(error) }
-  })
+  }
+  app.post('/api/integrations/feishu/events/:connectionId', handleFeishuEvent(''))
+  app.post('/api/integrations/feishu/events', handleFeishuEvent('primary'))
   app.use('/api', async (request, _response, next) => { try { await attachActor(request as AuthenticatedRequest, options); next() } catch (error) { next(error) } })
 
   app.get('/api/feishu/status', (request, response) => {
@@ -447,6 +455,14 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     const actor = requireActor(request as AuthenticatedRequest)
     if (!options.feishuIntegration) throw new HttpError(503, '飞书集成尚未启用')
     response.json(options.feishuIntegration.setupStatus(actor))
+  })
+  app.patch('/api/feishu/default-connection', (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      if (!options.feishuIntegration) throw new HttpError(503, '飞书集成尚未启用')
+      const payload = isPlainObject(request.body) ? request.body : {}
+      response.json(options.feishuIntegration.setDefaultConnection(payload.connectionId, actor))
+    } catch (error) { next(error) }
   })
   app.put('/api/feishu/connection', (request, response, next) => {
     try {
@@ -466,35 +482,38 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     try {
       const actor = requireActor(request as AuthenticatedRequest)
       if (!options.feishuIntegration) throw new HttpError(503, '飞书集成尚未启用')
-      response.json(await options.feishuIntegration.verifyConnection(actor))
+      const payload = isPlainObject(request.body) ? request.body : {}
+      response.json(await options.feishuIntegration.verifyConnection(actor, payload.connectionId))
     } catch (error) { next(error) }
   })
   app.post('/api/feishu/events/subscribe', async (request, response, next) => {
     try {
       const actor = requireActor(request as AuthenticatedRequest)
       if (!options.feishuIntegration) throw new HttpError(503, '飞书集成尚未启用')
-      response.json(await options.feishuIntegration.subscribeApproval(actor))
+      const payload = isPlainObject(request.body) ? request.body : {}
+      response.json(await options.feishuIntegration.subscribeApproval(actor, payload.connectionId))
     } catch (error) { next(error) }
   })
   app.post('/api/feishu/definition/read', async (request, response, next) => {
     try {
       const actor = requireActor(request as AuthenticatedRequest)
       if (!options.feishuIntegration) throw new HttpError(503, '飞书集成尚未启用')
-      response.json(await options.feishuIntegration.readDefinition(actor))
+      const payload = isPlainObject(request.body) ? request.body : {}
+      response.json(await options.feishuIntegration.readDefinition(actor, payload.connectionId))
     } catch (error) { next(error) }
   })
   app.get('/api/feishu/options', async (request, response, next) => {
     try {
       const actor = requireActor(request as AuthenticatedRequest)
       if (!options.feishuIntegration) throw new HttpError(503, '飞书集成尚未启用')
-      response.json(await options.feishuIntegration.availableOptions(actor))
+      response.json(await options.feishuIntegration.availableOptions(actor, explicitConnectionId(request.query.connectionId)))
     } catch (error) { next(error) }
   })
   app.get('/api/feishu/oauth/authorize', (request, response, next) => {
     try {
       const actor = requireActor(request as AuthenticatedRequest)
       if (!options.feishuIntegration) throw new HttpError(503, '飞书集成尚未启用')
-      response.redirect(options.feishuIntegration.authorizeUrl(actor))
+      response.redirect(options.feishuIntegration.authorizeUrl(actor, explicitConnectionId(request.query.connectionId)))
     } catch (error) { next(error) }
   })
   app.get('/api/feishu/oauth/callback', async (request, response, next) => {
@@ -510,7 +529,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       const actor = requireActor(request as AuthenticatedRequest)
       if (!options.feishuIntegration) throw new HttpError(503, '飞书集成尚未启用')
       const payload = isPlainObject(request.body) ? request.body : {}
-      response.json({ identity: options.feishuIntegration.updateAccountOption(payload.accountOptionId, actor) })
+      response.json({ identity: options.feishuIntegration.updateAccountOption(payload.accountOptionId, actor, explicitConnectionId(payload.connectionId)) })
     } catch (error) { next(error) }
   })
   app.get('/api/feishu/receipt-account', (request, response, next) => {
@@ -533,14 +552,14 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       const actor = requireActor(request as AuthenticatedRequest)
       if (!options.feishuIntegration) throw new HttpError(503, '飞书集成尚未启用')
       const payload = isPlainObject(request.body) ? request.body : {}
-      response.json(await options.feishuIntegration.syncNativeAccountFromSerial(payload.serialId, actor))
+      response.json(await options.feishuIntegration.syncNativeAccountFromSerial(payload.serialId, actor, explicitConnectionId(payload.connectionId)))
     } catch (error) { next(error) }
   })
   app.get('/api/feishu/identity-links', (request, response, next) => {
     try {
       const actor = requireActor(request as AuthenticatedRequest)
       if (!options.feishuIntegration) throw new HttpError(503, '飞书集成尚未启用')
-      response.json({ identityLinks: options.feishuIntegration.listIdentityLinks(actor) })
+      response.json({ identityLinks: options.feishuIntegration.listIdentityLinks(actor, request.query.connectionId) })
     } catch (error) { next(error) }
   })
   app.get('/api/feishu/inbox', async (request, response, next) => {
@@ -561,6 +580,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       if (options.validateFeishuMappingTarget) await options.validateFeishuMappingTarget(authUserId)
       else if (!options.authOverride) await validateFeishuMappingTarget(authUserId, { platformAuthBaseUrl: options.platformAuthVerifyUrl, cookieHeader: request.headers.cookie })
       response.json({ identity: await options.feishuIntegration.upsertIdentityLink({
+        connectionId: typeof payload.connectionId === 'string' ? payload.connectionId : 'primary',
         authUserId,
         feishuUserId: typeof payload.feishuUserId === 'string' ? payload.feishuUserId : '',
         feishuUserName: typeof payload.feishuUserName === 'string' ? payload.feishuUserName : '',
@@ -574,7 +594,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       if (!options.feishuIntegration) throw new HttpError(503, '飞书集成尚未启用')
       const pdfExportSettings = repository.getPdfExportSettings()
       response.json({
-        ...await options.feishuIntegration.preview(stringParam(request, 'id'), actor),
+        ...await options.feishuIntegration.preview(stringParam(request, 'id'), actor, explicitConnectionId(request.query.connectionId)),
         pdfExportSettings,
         pdfExportSettingsRevision: pdfExportSettingsRevision(pdfExportSettings),
         exportDate: reimbursementDate(now()),
@@ -611,6 +631,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
         return [[widgetId, instanceCode]]
       }))
       const result = await options.feishuIntegration.submit(stringParam(request, 'id'), actor, {
+        connectionId: typeof payload.connectionId === 'string' ? payload.connectionId : '',
         batchUpdatedAt: typeof payload.batchUpdatedAt === 'string' ? payload.batchUpdatedAt : '',
         connectionRevision: typeof payload.connectionRevision === 'number' ? payload.connectionRevision : Number.NaN,
         feishuUserId: typeof payload.feishuUserId === 'string' ? payload.feishuUserId : '',
@@ -760,6 +781,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     const batchId = stringParam(request, 'id')
     const files = batchUploadFiles(request)
     const writtenPaths: string[] = []
+    const committedPaths = new Set<string>()
     try {
       if (!files.length) throw new HttpError(400, '请至少上传一个 PDF、JPG 或 PNG 文件')
       assertBatchUploadTotalSize(files)
@@ -768,7 +790,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       const batchDir = join(storageDir, batchId)
       await mkdir(batchDir, { recursive: true })
       const prepared: UploadBatchItem[] = []
-      const excludedItineraries: string[] = []
+      const preparedAttachments: UploadBatchAttachment[] = []
       const effectiveRules = repository.effectiveRules()
       const rawRequestedCategory = isPlainObject(request.body) ? request.body.category : undefined
       if (rawRequestedCategory !== undefined && typeof rawRequestedCategory !== 'string') throw new HttpError(400, '所选本次文件分类无效')
@@ -790,8 +812,15 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
         const classified = classify(text, originalFilename, originalFilename, effectiveRules, categoryFolders)
         const result = requireReviewForTruncatedScan(classified, extraction)
         if (isItineraryResult(result, originalFilename, text)) {
-          await rm(storedPath, { force: true })
-          excludedItineraries.push(originalFilename)
+          preparedAttachments.push({
+            id,
+            kind: 'itinerary',
+            originalFilename,
+            storedPath,
+            storedSizeBytes: file.size,
+            mediaType,
+            contentSha256: createHash('sha256').update(fileData).digest('hex'),
+          })
           continue
         }
         const classificationCategory = requestedCategory || result.category
@@ -819,12 +848,82 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
           ...(isException ? { exception: { reason: result.reason, candidates: result.candidates, matchedKeywords: result.matched_keywords } } : {}),
         })
       }
-      const added = prepared.length ? repository.addBatchItems(batchId, actor.authUserId, prepared, actor) : (repository.checkMutableBatch(batchId, actor.authUserId), { items: [], exceptions: [] })
-      response.status(201).json({ ...added, excluded_itineraries: excludedItineraries })
+      const added = repository.addBatchUpload(batchId, actor.authUserId, prepared, preparedAttachments, actor)
+      for (const item of prepared) committedPaths.add(item.storedPath)
+      for (const attachment of preparedAttachments) committedPaths.add(attachment.storedPath)
+      response.status(201).json({ ...added, excluded_itineraries: [] })
+    } catch (error) {
+      await Promise.all([removeBatchUploadFiles(files), ...writtenPaths.filter((path) => !committedPaths.has(path)).map((path) => rm(path, { force: true }))])
+      next(error)
+    }
+  })
+  app.post('/api/batches/:id/attachments', (request, _response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      if (!repository.getBatch(stringParam(request, 'id'), actor.authUserId)) throw new HttpError(404, '未找到该批次')
+      next()
+    } catch (error) { next(error) }
+  }, (request, response, next) => {
+    attachmentUpload.array('files', 20)(request, response, (error) => {
+      if (!error) { next(); return }
+      removeBatchUploadFiles(batchUploadFiles(request)).then(() => next(error), next)
+    })
+  }, async (request, response, next) => {
+    const actor = requireActor(request as AuthenticatedRequest)
+    const batchId = stringParam(request, 'id')
+    const files = batchUploadFiles(request)
+    const writtenPaths: string[] = []
+    try {
+      if (!files.length) throw new HttpError(400, '请至少上传一个出租车票行程单')
+      assertBatchUploadTotalSize(files)
+      const batchDir = join(storageDir, batchId)
+      await mkdir(batchDir, { recursive: true })
+      const attachments: UploadBatchAttachment[] = []
+      for (const file of files) {
+        const id = randomUUID()
+        const originalFilename = sanitizeFilename(file.originalname)
+        const storedPath = join(batchDir, `${id}-${storedFilename(originalFilename)}`)
+        await rename(file.path, storedPath)
+        writtenPaths.push(storedPath)
+        const fileData = await readFile(storedPath)
+        attachments.push({
+          id,
+          kind: 'itinerary',
+          originalFilename,
+          storedPath,
+          storedSizeBytes: file.size,
+          mediaType: storedMediaType(fileData, originalFilename),
+          contentSha256: createHash('sha256').update(fileData).digest('hex'),
+        })
+      }
+      const saved = repository.addBatchAttachments(batchId, actor.authUserId, attachments, actor)
+      response.status(201).json({ attachments: saved })
     } catch (error) {
       await Promise.all([removeBatchUploadFiles(files), ...writtenPaths.map((path) => rm(path, { force: true }))])
       next(error)
     }
+  })
+  app.get('/api/batches/:id/attachments/:attachmentId/file', (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      const detail = repository.getBatchExportDetail(stringParam(request, 'id'), actor.authUserId)
+      const attachment = detail?.attachments.find((entry) => entry.id === stringParam(request, 'attachmentId') && entry.status === 'active')
+      if (!attachment) throw new HttpError(404, '未找到该行程单附件')
+      response.type(attachment.media_type)
+      response.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(attachment.original_filename)}`)
+      response.sendFile(resolve(attachment.stored_path), (error) => { if (error) next(error) })
+    } catch (error) { next(error) }
+  })
+  app.delete('/api/batches/:id/attachments/:attachmentId', async (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest)
+      const batchId = stringParam(request, 'id')
+      const attachmentId = stringParam(request, 'attachmentId')
+      const attachment = repository.beginBatchAttachmentDeletion(batchId, attachmentId, actor)
+      await deleteStoredBatchFiles([attachment.stored_path], storageDir)
+      repository.deleteMarkedBatchAttachment(batchId, attachmentId, actor)
+      response.json({ deleted: attachmentId })
+    } catch (error) { next(error) }
   })
   app.get('/api/batches/:id', (request, response) => {
     const actor = requireActor(request as AuthenticatedRequest)

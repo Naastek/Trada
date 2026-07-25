@@ -24,6 +24,7 @@ describe('Expenses app', () => {
     const url = String(input)
     if (url.endsWith('/auth/me')) return response({ account: currentAccount })
     if (url.endsWith('/feishu/setup-status')) return response(setupStatus)
+    if (url.endsWith('/feishu/status')) return response({ connections: [{ id: 'primary', name: '流程公司飞书', enabled: true, submitMode: 'review' }], identities: [], defaultConnectionId: '' })
     if (url.endsWith('/feishu/receipt-account')) return response({ setting: { value: '户名：\n收款人账号：\n收款人账号开户行：', configured: false, updatedAt: '' } })
     if (url.endsWith('/batches') && init?.method === 'DELETE') return response({ deleted: [persistedBatch.id] })
     if (url.endsWith('/batches')) return response({ batches: [persistedBatch] })
@@ -48,14 +49,15 @@ describe('Expenses app', () => {
 
     const dialog = await screen.findByRole('dialog', { name: '完成报销前置配置' })
     expect(within(dialog).getByText('如您在恒伟实创报销，请提前切换浏览器登录飞书至上海实创的飞书账号。')).toBeInTheDocument()
-    expect(within(dialog).getByRole('button', { name: '绑定飞书账号' })).toBeInTheDocument()
+    expect(await within(dialog).findByLabelText('要绑定的飞书报销连接')).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: '绑定飞书账号' })).toBeDisabled()
     expect(within(dialog).getByLabelText('报销款收款账户')).toBeInTheDocument()
-    expect(screen.queryByRole('heading', { name: '1. 上传发票（行程单自动剔除）' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '上传发票与行程单附件' })).not.toBeInTheDocument()
   })
 
   it('renders navigation and loads effective rules', async () => {
     render(<App />)
-    expect(await screen.findByRole('heading', { name: '1. 上传发票（行程单自动剔除）' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '上传发票与行程单附件' })).toBeInTheDocument()
     expect(screen.getByText('王小明')).toBeInTheDocument()
     expect(screen.getByText('管理员')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '报销工作台' })).toBeInTheDocument()
@@ -114,7 +116,7 @@ describe('Expenses app', () => {
   it('keeps shared administration out of ordinary-user navigation', async () => {
     currentAccount = { id: 'u-2', displayName: '普通用户', isPlatformAdmin: false }
     render(<App />)
-    expect(await screen.findByRole('heading', { name: '1. 上传发票（行程单自动剔除）' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '上传发票与行程单附件' })).toBeInTheDocument()
     expect(screen.getAllByText('普通用户').length).toBeGreaterThan(0)
     expect(screen.queryByRole('button', { name: '四角导出设置' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '飞书用户匹配' })).not.toBeInTheDocument()
@@ -329,7 +331,7 @@ describe('Expenses app', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '1. 上传发票（行程单自动剔除）' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '上传发票与行程单附件' })).toBeInTheDocument()
     expect(screen.queryByText(/未找到该批次/)).not.toBeInTheDocument()
     expect(vi.mocked(fetch).mock.calls.some(([input]) => String(input).endsWith(`/batches/${persistedBatch.id}`))).toBe(false)
     expect(storage.has('expenses:active-batch-id')).toBe(false)
