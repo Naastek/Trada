@@ -245,11 +245,11 @@ export function SubmissionReviewModal({
     if (currentIndex < items.length - 1) setCurrentIndex((index) => index + 1)
   }
 
-  return <Modal className="submission-review-modal" open={open && Boolean(preview)} title="提交前目视复核全部发票" onClose={onClose}>
+  return <Modal className="submission-review-modal" open={open && Boolean(preview)} title="提交前核对发票" onClose={onClose}>
     {preview && currentItem ? <div className="submission-review">
-      <section className="submission-review__connection" aria-label="本次报销飞书">
-        <SelectField disabled={mutationsDisabled} emptyLabel="请选择本次报销飞书" label="本次报销飞书" options={connections.map((connection) => ({ value: connection.id, label: connection.name }))} required value={connectionId} onChange={onConnectionChange} />
-        {loadingConnection ? <small role="status">正在加载所选飞书的审批预览…</small> : <small>将以 {preview.connectionName} 的身份 {preview.feishuUserName || preview.feishuUserId} 发起审批。</small>}
+      <section className="submission-review__connection" aria-label="本次报销流程">
+        {connections.length > 1 ? <SelectField disabled={mutationsDisabled} emptyLabel="请选择本次报销流程" label="本次报销流程" options={connections.map((connection) => ({ value: connection.id, label: connection.name }))} required value={connectionId} onChange={onConnectionChange} /> : null}
+        {loadingConnection ? <small role="status">正在加载所选报销流程…</small> : <div className="submission-review__connection-summary"><span>报销流程：{preview.connectionName}</span><span>申请人：{preview.feishuUserName || '飞书账号名称未配置'}</span></div>}
       </section>
       <header className="submission-review__toolbar">
         <div>
@@ -281,8 +281,8 @@ export function SubmissionReviewModal({
         </div> : null}
       </section>
 
-      <section className="submission-review__metadata" aria-label="即将写入 Excel 和合成 PDF 的信息">
-        <header><div><strong>即将写入 Excel 的本行信息</strong><span>字段与“报销明细.xlsx”完全一致；点击类别、金额或备注可修改</span></div><b>{currentItem.original_filename}</b></header>
+      <section className="submission-review__metadata" aria-label="Excel 明细与 PDF 四角信息">
+        <header><div><strong>Excel 明细</strong><span>字段与“报销明细.xlsx”完全一致；点击类别、金额或备注可修改</span></div><b>{currentItem.original_filename}</b></header>
         <div className="submission-review__metadata-grid">
           <div><span>序号</span><strong>{currentIndex + 1}</strong></div>
           <div><span>发票名称</span><strong>{currentItem.original_filename}</strong></div>
@@ -299,8 +299,8 @@ export function SubmissionReviewModal({
             {editingField === 'note' ? <Field disabled={mutationsDisabled} label="修改备注" maxLength={500} value={draft.note} onChange={(value) => setDraft((current) => ({ ...current, note: value }))} /> : <button disabled={mutationsDisabled} type="button" onClick={() => setEditingField('note')}>{draft.note || '无备注'}</button>}
           </div>
         </div>
-        <div className="submission-review__pdf-corners" aria-label="即将写入合成 PDF 四角的信息">
-          <strong>即将写入“报销附件.pdf”的四角信息</strong>
+        <div className="submission-review__pdf-corners" aria-label="PDF 四角信息">
+          <strong>PDF 四角信息</strong>
           <div>{PDF_CORNERS.map(([corner, label]) => <section data-corner={corner} key={corner}><span>{label}</span><b>{pdfExportSettings[corner].fields.map((field) => pdfFieldText(field, currentItem, currentIndex, exportDate)).join(` ${pdfExportSettings.separator} `) || '不写入'}</b></section>)}</div>
         </div>
         {dirty || editingField ? <div className="submission-review__edit-actions"><Button disabled={mutationsDisabled || !dirty} icon={<Save size={14} />} variant="primary" onClick={() => void saveDraft()}>{saving ? '正在保存…' : '保存本张修改'}</Button><Button disabled={mutationsDisabled} onClick={() => { setDraft(baseline); setEditingField(null); setLocalError('') }}>撤销</Button></div> : null}
@@ -308,8 +308,8 @@ export function SubmissionReviewModal({
 
       <section className="submission-review__batch-summary">
         <div><span>批次合计</span><strong>{formatAmount(preview.totalAmountCents)}</strong><small>{preview.invoiceCount} 张发票 · {preview.reimbursementPerson}</small></div>
-        <div><span>飞书审批发起人</span><strong>{preview.feishuUserName || '未填写名称'}</strong><small>{preview.connectionName} · {preview.feishuUserId}</small></div>
-        <div><span>自动上传</span><strong>{preview.attachments.join('、')}</strong></div>
+        <div><span>申请人</span><strong>{preview.feishuUserName || '飞书账号名称未配置'}</strong><small>{preview.connectionName}</small></div>
+        <div><span>随审批提交</span><strong>{preview.attachments.join('、')}</strong></div>
       </section>
 
       {preview.itineraryAttachments?.length ? <section className="submission-review__attachments" aria-label="随飞书提交的行程单附件"><strong>行程单附件（随本批次提交）</strong><ul>{preview.itineraryAttachments.map((attachment) => <li key={attachment.id}>{attachment.original_filename}</li>)}</ul></section> : null}
@@ -320,7 +320,7 @@ export function SubmissionReviewModal({
         <div className="submission-review__invoice-dots" aria-label="发票复核进度">{items.map((item, index) => <button aria-label={`查看第 ${index + 1} 张发票：${item.original_filename}`} className={index === currentIndex ? 'is-current' : reviewedIds.has(item.id) ? 'is-reviewed' : ''} key={item.id} type="button" onClick={() => { if (!dirty) setCurrentIndex(index); else setLocalError('请先保存或撤销当前字段修改，再切换发票。') }}>{reviewedIds.has(item.id) ? <Check aria-hidden="true" size={12} /> : index + 1}</button>)}</div>
         <div>
           <Button disabled={dirty || mutationsDisabled || previewStatus !== 'ready' || reviewedIds.has(currentItem.id)} icon={<Check size={14} />} onClick={confirmCurrent}>{reviewedIds.has(currentItem.id) ? '本张已核对' : previewStatus === 'loading' ? '正在加载票面…' : previewStatus === 'error' ? '票面预览失败' : currentIndex === items.length - 1 ? '确认本张无误' : '确认本张并查看下一张'}</Button>
-          <Button disabled={!allReviewed || requiredConnectMissing || submitting || dirty || saving || Boolean(error) || loadingConnection || !connectionId} variant="primary" onClick={() => onSubmit([...reviewedIds])}>{submitting ? '正在提交…' : loadingConnection ? '正在切换飞书…' : allReviewed ? '确认并提交' : `请先核对全部 ${items.length} 张发票`}</Button>
+          <Button disabled={!allReviewed || requiredConnectMissing || submitting || dirty || saving || Boolean(error) || loadingConnection || !connectionId} variant="primary" onClick={() => onSubmit([...reviewedIds])}>{submitting ? '正在提交…' : loadingConnection ? '正在切换报销流程…' : allReviewed ? '确认并提交' : `请先核对全部 ${items.length} 张发票`}</Button>
         </div>
       </footer>
     </div> : null}

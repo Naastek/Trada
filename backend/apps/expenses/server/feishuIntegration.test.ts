@@ -219,6 +219,7 @@ describe('Expenses Feishu integration', () => {
     integration.saveConnection({ ...config(), id: 'north', name: '北区飞书', appId: 'cli_north', appSecret: 'north-secret' }, admin)
     await integration.upsertIdentityLink({ connectionId: 'primary', authUserId: actor.authUserId, feishuUserId: 'primary-user', feishuUserName: '主飞书', accountOptionId: 'bank-option-1' }, admin)
     await integration.upsertIdentityLink({ connectionId: 'north', authUserId: actor.authUserId, feishuUserId: 'north-user', feishuUserName: '北区飞书', accountOptionId: 'bank-option-1' }, admin)
+    integration.setDefaultConnection('primary', actor)
 
     const status = integration.getStatus(admin)
     expect(status.connections).toEqual(expect.arrayContaining([
@@ -239,7 +240,42 @@ describe('Expenses Feishu integration', () => {
     integration.close()
   })
 
-  it('does not replace an unusable saved default and exposes eligible linked connections for recovery', async () => {
+  it('requires an explicit default when several eligible connections have no saved selection', async () => {
+    const { integration } = await fixture()
+    integration.saveConnection({ ...config(), id: 'north', name: '北区飞书', appId: 'cli_north', appSecret: 'north-secret' }, admin)
+    integration.saveConnection({ ...config(), id: 'south', name: '南区飞书', appId: 'cli_south', appSecret: 'south-secret' }, admin)
+    await integration.upsertIdentityLink({ connectionId: 'north', authUserId: actor.authUserId, feishuUserId: 'north-user', feishuUserName: '北区用户', accountOptionId: 'bank-option-1' }, admin)
+    await integration.upsertIdentityLink({ connectionId: 'south', authUserId: actor.authUserId, feishuUserId: 'south-user', feishuUserName: '南区用户', accountOptionId: 'bank-option-1' }, admin)
+
+    expect(integration.getStatus(actor)).toMatchObject({
+      defaultConnectionId: '',
+      defaultConnectionResolution: 'selection_required',
+      eligibleConnections: [
+        { id: 'north', name: '北区飞书', submitMode: 'review' },
+        { id: 'south', name: '南区飞书', submitMode: 'review' },
+      ],
+    })
+    integration.close()
+  })
+
+  it('automatically assigns the only eligible non-primary connection as the user default', async () => {
+    const { integration } = await fixture()
+    integration.saveConnection({ ...config(), id: 'north', name: '北区飞书', appId: 'cli_north', appSecret: 'north-secret' }, admin)
+    await integration.upsertIdentityLink({ connectionId: 'north', authUserId: actor.authUserId, feishuUserId: 'north-user', feishuUserName: '北区用户', accountOptionId: 'bank-option-1' }, admin)
+
+    expect(integration.getStatus(actor)).toMatchObject({
+      defaultConnectionId: 'north',
+      defaultConnectionResolution: 'auto_assigned',
+      eligibleConnections: [{ id: 'north', name: '北区飞书', submitMode: 'review' }],
+    })
+    expect(integration.getStatus(actor)).toMatchObject({
+      defaultConnectionId: 'north',
+      defaultConnectionResolution: 'saved',
+    })
+    integration.close()
+  })
+
+  it('repairs an unusable saved default when exactly one eligible connection remains', async () => {
     const { integration } = await fixture()
     integration.saveConnection(config(), admin)
     integration.saveConnection({ ...config(), id: 'north', name: '北区飞书', appId: 'cli_north', appSecret: 'north-secret' }, admin)
@@ -249,29 +285,19 @@ describe('Expenses Feishu integration', () => {
 
     integration.saveConnection({ ...config(), id: 'north', name: '北区飞书', appId: 'cli_north', appSecret: 'north-secret', enabled: false }, admin)
     expect(integration.getStatus(actor)).toMatchObject({
-      defaultConnectionId: '',
+      defaultConnectionId: 'primary',
+      defaultConnectionResolution: 'auto_repaired',
       eligibleConnections: [{ id: 'primary', name: '费用报销', submitMode: 'review' }],
     })
     expect(integration.setupStatus(actor)).toMatchObject({
-      ready: false,
-      defaultConnectionId: '',
-      connectionConfigured: false,
-      identityConfigured: false,
+      defaultConnectionId: 'primary',
+      defaultConnectionResolution: 'saved',
+      connectionConfigured: true,
+      identityConfigured: true,
       eligibleConnections: [{ id: 'primary', name: '费用报销', submitMode: 'review' }],
     })
     const db = (integration as unknown as { db: DatabaseSync }).db
-    expect(db.prepare('select connection_id from expenses_feishu_user_defaults where auth_user_id=?').get(actor.authUserId)).toEqual({ connection_id: 'north' })
-
-    integration.saveConnection({ ...config(), id: 'north', name: '北区飞书', appId: 'cli_north', appSecret: 'north-secret' }, admin)
-    db.prepare('delete from expenses_feishu_identity_links where connection_id=? and auth_user_id=?').run('north', actor.authUserId)
-    expect(integration.getStatus(actor)).toMatchObject({
-      defaultConnectionId: '',
-      eligibleConnections: [{ id: 'primary', name: '费用报销', submitMode: 'review' }],
-    })
-    expect(db.prepare('select connection_id from expenses_feishu_user_defaults where auth_user_id=?').get(actor.authUserId)).toEqual({ connection_id: 'north' })
-
-    expect(integration.setDefaultConnection('primary', actor)).toEqual({ defaultConnectionId: 'primary' })
-    expect(integration.getStatus(actor).defaultConnectionId).toBe('primary')
+    expect(db.prepare('select connection_id from expenses_feishu_user_defaults where auth_user_id=?').get(actor.authUserId)).toEqual({ connection_id: 'primary' })
     integration.close()
   })
 
@@ -790,12 +816,15 @@ describe('Expenses Feishu integration', () => {
       configured: false,
       updatedAt: '',
     })
-    expect(integration.setupStatus(actor)).toMatchObject({
+    const incompleteSetup = integration.setupStatus(actor)
+    expect(incompleteSetup).toMatchObject({
       ready: false,
       connectionConfigured: true,
       identityConfigured: true,
       receiptAccountConfigured: false,
     })
+    expect(incompleteSetup.identity).toEqual({ feishuUserName: '张三', adminManaged: true })
+    expect(incompleteSetup.identity).not.toHaveProperty('feishuUserId')
     expect(() => integration.assertUserSetupReady(actor)).toThrow('完整填写本人收款账户')
     await expect(integration.preview('batch-1', actor)).rejects.toThrow('收款账户设置')
     expect(() => integration.updateReceiptAccountSetting('户名：张三\n收款人账号：\n收款人账号开户行：中国工商银行', actor)).toThrow('请填写收款人账号')

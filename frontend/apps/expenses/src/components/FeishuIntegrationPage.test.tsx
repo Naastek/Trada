@@ -29,11 +29,12 @@ describe('FeishuIntegrationPage', () => {
 
   it('shows a fixed encrypted placeholder without exposing the stored app secret', async () => {
     render(<FeishuIntegrationPage categories={['差旅费']} isPlatformAdmin />)
-    expect(await screen.findByText('已绑定：张三')).toBeInTheDocument()
+    expect(await screen.findByText('飞书账号：张三')).toBeInTheDocument()
     expect(screen.getByLabelText('App Secret（已加密保存）')).toHaveValue('••••••••••••')
     expect(screen.getByLabelText('App Secret（已加密保存）')).toBeDisabled()
+    fireEvent.click(screen.getByText('高级配置'))
     expect(screen.getByLabelText('Verification Token（已加密保存）')).toHaveValue('••••••••••••')
-    expect(screen.getByText('事件同步队列：等待/重试 2 条，停止重试 1 条。')).toBeInTheDocument()
+    expect(screen.getByText('事件同步异常：待处理 2 条，已停止重试 1 条。')).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '连接与安全凭据' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '审批控件映射' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '报销类型映射' })).toBeInTheDocument()
@@ -46,14 +47,16 @@ describe('FeishuIntegrationPage', () => {
   it('uses the selected connection in the read-only event callback URL', async () => {
     api.fetchFeishuStatus.mockResolvedValue({ connections: [{ id: 'primary', name: '主飞书', enabled: true, submitMode: 'review' }, { id: 'second', name: '备用飞书', enabled: true, submitMode: 'review' }], identities: [], defaultConnectionId: 'primary' })
     render(<FeishuIntegrationPage categories={['差旅费']} isPlatformAdmin />)
-    expect((await screen.findByLabelText('飞书事件回调地址（复制到开放平台）') as HTMLInputElement).value).toContain('/primary')
-    fireEvent.change(screen.getByLabelText('正在编辑的飞书连接'), { target: { value: 'second' } })
-    await waitFor(() => expect((screen.getByLabelText('飞书事件回调地址（复制到开放平台）') as HTMLInputElement).value).toContain('/second'))
+    await screen.findByLabelText('正在编辑的报销流程')
+    fireEvent.click(screen.getByText('高级配置'))
+    expect((screen.getByLabelText('事件回调地址') as HTMLInputElement).value).toContain('/primary')
+    fireEvent.change(screen.getByLabelText('正在编辑的报销流程'), { target: { value: 'second' } })
+    await waitFor(() => expect((screen.getByLabelText('事件回调地址') as HTMLInputElement).value).toContain('/second'))
   })
 
   it('performs live approval-definition verification without requesting the stored secret', async () => {
     render(<FeishuIntegrationPage categories={['差旅费']} isPlatformAdmin />)
-    await screen.findByText('已绑定：张三')
+    await screen.findByText('飞书账号：张三')
     fireEvent.click(screen.getByRole('button', { name: '校验审批定义' }))
     await waitFor(() => expect(api.verifyFeishuConnection).toHaveBeenCalledTimes(1))
     expect(await screen.findByText(/校验通过：费用报销/)).toBeInTheDocument()
@@ -73,9 +76,10 @@ describe('FeishuIntegrationPage', () => {
     render(<FeishuIntegrationPage categories={['差旅费']} isPlatformAdmin />)
     await screen.findByLabelText('Approval Code')
 
-    fireEvent.click(screen.getByRole('button', { name: '新增飞书连接' }))
-    await waitFor(() => expect((screen.getByLabelText('正在编辑的飞书连接') as HTMLSelectElement).value).toMatch(/^feishu-/))
-    const callback = screen.getByLabelText('飞书事件回调地址（复制到开放平台）') as HTMLInputElement
+    fireEvent.click(screen.getByRole('button', { name: '新增报销流程' }))
+    await waitFor(() => expect((screen.getByLabelText('正在编辑的报销流程') as HTMLSelectElement).value).toMatch(/^feishu-/))
+    fireEvent.click(screen.getByText('高级配置'))
+    const callback = screen.getByLabelText('事件回调地址') as HTMLInputElement
     expect(callback.value).toMatch(/\/feishu-[^/]+$/)
     expect(screen.getByLabelText('App ID')).toHaveValue('')
     fireEvent.change(screen.getByLabelText('连接名称'), { target: { value: '财务备用飞书' } })
@@ -88,10 +92,11 @@ describe('FeishuIntegrationPage', () => {
 
   it('reads the approval definition and fills widget and option ids', async () => {
     render(<FeishuIntegrationPage categories={['差旅费']} isPlatformAdmin />)
-    await screen.findByText('已绑定：张三')
+    await screen.findByText('飞书账号：张三')
     fireEvent.click(screen.getByRole('button', { name: '读取审批定义' }))
 
     await waitFor(() => expect(api.readFeishuDefinition).toHaveBeenCalledTimes(1))
+    fireEvent.click(screen.getByText('显示审批控件 ID'))
     expect(screen.getByLabelText('报销事由控件 ID')).toHaveValue('reason')
     expect(screen.getByLabelText('费用明细控件 ID')).toHaveValue('details')
     expect(screen.queryByLabelText('审批定义 ID（飞书发起页）')).not.toBeInTheDocument()
@@ -102,7 +107,7 @@ describe('FeishuIntegrationPage', () => {
   it('explains how a native account widget is learned for automatic submission', async () => {
     api.readFeishuDefinition.mockResolvedValueOnce({ ok: true, approvalCode: 'approval-code', definitionName: '费用报销', fields, categoryOptions: { 差旅费: 'travel-option' }, categoryChoices: [{ value: 'travel-option', label: '差旅费' }], accountChoices: [], accountWidgetType: 'account' })
     render(<FeishuIntegrationPage categories={['差旅费']} isPlatformAdmin />)
-    await screen.findByText('已绑定：张三')
+    await screen.findByText('飞书账号：张三')
     fireEvent.click(screen.getByRole('button', { name: '读取审批定义' }))
 
     expect(await screen.findByText(/已读取审批定义.*手工提交一笔测试审批/)).toBeInTheDocument()
@@ -117,13 +122,14 @@ describe('FeishuIntegrationPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '读取审批定义' }))
 
     expect(await screen.findByText(/识别“报销款收款账户”文本控件/)).toBeInTheDocument()
+    fireEvent.click(screen.getByText('显示审批控件 ID'))
     expect(screen.getByLabelText('报销款收款账户控件 ID')).toHaveValue('account')
     expect(screen.queryByLabelText('收款账户')).not.toBeInTheDocument()
   })
 
   it('subscribes the saved approval to Feishu events', async () => {
     render(<FeishuIntegrationPage categories={['差旅费']} isPlatformAdmin />)
-    await screen.findByText('已绑定：张三')
+    await screen.findByText('飞书账号：张三')
     fireEvent.click(screen.getByRole('button', { name: '订阅审批事件' }))
     await waitFor(() => expect(api.subscribeFeishuApprovalEvents).toHaveBeenCalledTimes(1))
     expect(await screen.findByText(/已订阅审批 approval-code/)).toBeInTheDocument()
@@ -131,7 +137,7 @@ describe('FeishuIntegrationPage', () => {
 
   it('keeps enterprise credentials hidden from ordinary users', async () => {
     render(<FeishuIntegrationPage categories={['差旅费']} isPlatformAdmin={false} />)
-    expect(await screen.findByText('已绑定：张三')).toBeInTheDocument()
+    expect(await screen.findByText('飞书账号：张三')).toBeInTheDocument()
     expect(screen.queryByLabelText(/App Secret/)).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '保存加密配置' })).not.toBeInTheDocument()
   })
@@ -174,7 +180,7 @@ describe('FeishuIntegrationPage', () => {
     expect(await screen.findByLabelText('连接状态')).toHaveValue('disabled')
     expect(screen.getByLabelText('App ID')).toHaveValue('cli_test')
     expect(screen.queryByLabelText('审批定义 ID（飞书发起页）')).not.toBeInTheDocument()
-    expect(screen.getByText('飞书费用报销连接已停用，请先由管理员重新启用。')).toBeInTheDocument()
+    expect(screen.getByText('该报销流程已停用，请联系管理员。')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /绑定飞书/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '保存收款账户' })).not.toBeInTheDocument()
     expect(api.fetchFeishuOptions).not.toHaveBeenCalled()

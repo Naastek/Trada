@@ -79,6 +79,13 @@ describe('Workbench', () => {
     expect(await screen.findByText('收款账户设置已保存，提交飞书审批时会自动填写。')).toBeInTheDocument()
   })
 
+  it('hides reimbursement-flow settings when the user has only one eligible flow', async () => {
+    renderLoaded(undefined, { eligibleFeishuConnectionCount: 1 })
+
+    expect(await screen.findByRole('button', { name: '提交飞书费用报销' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /报销.*设置/ })).not.toBeInTheDocument()
+  })
+
   it('uploads a taxi itinerary as a standalone batch attachment instead of creating a reimbursement item', async () => {
     const attachment = { id: 'attachment-1', batch_id: batch.id, kind: 'itinerary' as const, original_filename: '出租车行程单.pdf', stored_size_bytes: 2048, media_type: 'application/pdf' as const, status: 'active' as const, created_at: batch.created_at, updated_at: batch.updated_at }
     const payload = { batch, items: [autoItem], attachments: [], exceptions: [] }
@@ -152,14 +159,14 @@ describe('Workbench', () => {
     })
     renderLoaded()
 
-    fireEvent.click(screen.getByRole('button', { name: '飞书报销设置' }))
-    expect(await screen.findByRole('button', { name: '选择默认报销飞书' })).toHaveTextContent('主飞书')
-    fireEvent.click(screen.getByRole('button', { name: '选择默认报销飞书' }))
+    fireEvent.click(screen.getByRole('button', { name: '报销流程设置' }))
+    expect(await screen.findByRole('button', { name: '选择默认报销流程' })).toHaveTextContent('主飞书')
+    fireEvent.click(screen.getByRole('button', { name: '选择默认报销流程' }))
     fireEvent.click(screen.getByRole('option', { name: '备用飞书' }))
-    fireEvent.click(screen.getByRole('button', { name: '保存默认飞书' }))
+    fireEvent.click(screen.getByRole('button', { name: '保存默认流程' }))
 
     await waitFor(() => expect(api.saveDefaultFeishuConnection).toHaveBeenCalledWith('backup'))
-    expect(await screen.findByText('默认报销飞书已保存；提交前仍可单独选择另一项。')).toBeInTheDocument()
+    expect(await screen.findByText('默认报销流程已保存。提交前仍可选择其他流程。')).toBeInTheDocument()
   })
 
   it('assigns the selected category only to the current file upload', async () => {
@@ -186,9 +193,11 @@ describe('Workbench', () => {
     await uploadFile()
 
     fireEvent.click(screen.getByRole('button', { name: '提交飞书费用报销' }))
-    expect(await screen.findByRole('heading', { name: '提交前目视复核全部发票' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '提交前核对发票' })).toBeInTheDocument()
     expect(screen.getByText('飞书操作员')).toBeInTheDocument()
-    expect(screen.getByText(/主飞书 · feishu-operator/)).toBeInTheDocument()
+    expect(screen.getByText('报销流程：主飞书')).toBeInTheDocument()
+    expect(screen.getByText('申请人：飞书操作员')).toBeInTheDocument()
+    expect(screen.queryByText('feishu-operator')).not.toBeInTheDocument()
     expect(screen.getByText('报销明细.xlsx、报销附件.pdf')).toBeInTheDocument()
     expect(api.submitFeishuApproval).not.toHaveBeenCalled()
     loadReviewPreview()
@@ -211,11 +220,12 @@ describe('Workbench', () => {
     await uploadFile()
 
     fireEvent.click(screen.getByRole('button', { name: '提交飞书费用报销' }))
-    await screen.findByRole('heading', { name: '提交前目视复核全部发票' })
-    fireEvent.click(screen.getByRole('button', { name: '选择本次报销飞书' }))
+    await screen.findByRole('heading', { name: '提交前核对发票' })
+    fireEvent.click(screen.getByRole('button', { name: '选择本次报销流程' }))
     fireEvent.click(screen.getByRole('option', { name: '备用飞书' }))
     await waitFor(() => expect(api.previewFeishuSubmission).toHaveBeenLastCalledWith(batch.id, 'backup'))
-    expect(await screen.findByText(/将以 备用飞书 的身份 备用操作员 发起审批。/)).toBeInTheDocument()
+    expect(await screen.findByText('报销流程：备用飞书')).toBeInTheDocument()
+    expect(screen.getByText('申请人：备用操作员')).toBeInTheDocument()
     loadReviewPreview()
     fireEvent.click(screen.getByRole('button', { name: '确认本张无误' }))
     fireEvent.click(screen.getByRole('button', { name: '确认并提交' }))
@@ -231,13 +241,13 @@ describe('Workbench', () => {
     await uploadFile()
 
     fireEvent.click(screen.getByRole('button', { name: '提交飞书费用报销' }))
-    await screen.findByRole('heading', { name: '提交前目视复核全部发票' })
-    fireEvent.click(screen.getByRole('button', { name: '选择本次报销飞书' }))
+    await screen.findByRole('heading', { name: '提交前核对发票' })
+    fireEvent.click(screen.getByRole('button', { name: '选择本次报销流程' }))
     fireEvent.click(screen.getByRole('option', { name: '备用飞书' }))
 
-    expect(await screen.findByText('所选飞书的审批预览与当前连接不一致。请重新选择飞书后重试。')).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: '提交前目视复核全部发票' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '选择本次报销飞书' })).toBeEnabled()
+    expect(await screen.findByText('审批预览与所选报销流程不一致，请重新选择流程后重试。')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '提交前核对发票' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '选择本次报销流程' })).toBeEnabled()
   })
 
   it('shows an OpenAPI submission failure without claiming success', async () => {
@@ -248,13 +258,13 @@ describe('Workbench', () => {
     await uploadFile()
 
     fireEvent.click(screen.getByRole('button', { name: '提交飞书费用报销' }))
-    expect(await screen.findByRole('heading', { name: '提交前目视复核全部发票' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '提交前核对发票' })).toBeInTheDocument()
     loadReviewPreview()
     fireEvent.click(screen.getByRole('button', { name: '确认本张无误' }))
     fireEvent.click(screen.getByRole('button', { name: '确认并提交' }))
     const failure = await screen.findByRole('alert')
     expect(failure).toHaveTextContent('飞书附件上传失败')
-    expect(screen.getByRole('heading', { name: '提交前目视复核全部发票' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '提交前核对发票' })).toBeInTheDocument()
     expect(screen.queryByText(/已提交飞书审批/)).not.toBeInTheDocument()
   })
 
@@ -266,7 +276,7 @@ describe('Workbench', () => {
     await uploadFile()
 
     fireEvent.click(screen.getByRole('button', { name: '提交飞书费用报销' }))
-    expect(await screen.findByRole('heading', { name: '提交前目视复核全部发票' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '提交前核对发票' })).toBeInTheDocument()
     expect(api.submitFeishuApproval).not.toHaveBeenCalled()
     loadReviewPreview()
     fireEvent.click(screen.getByRole('button', { name: '确认本张无误' }))
@@ -283,7 +293,7 @@ describe('Workbench', () => {
     await uploadFile()
 
     fireEvent.click(screen.getByRole('button', { name: '提交飞书费用报销' }))
-    expect(await screen.findByRole('heading', { name: '提交前目视复核全部发票' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '提交前核对发票' })).toBeInTheDocument()
     loadReviewPreview()
     fireEvent.click(screen.getByRole('button', { name: '确认本张无误' }))
     expect(screen.getByRole('button', { name: '确认并提交' })).toBeDisabled()
@@ -327,7 +337,7 @@ describe('Workbench', () => {
     await uploadFile()
 
     fireEvent.click(screen.getByRole('button', { name: '提交飞书费用报销' }))
-    expect(await screen.findByRole('heading', { name: '提交前目视复核全部发票' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '提交前核对发票' })).toBeInTheDocument()
     const travelSelect = screen.getByRole('button', { name: '选择差旅费 → 出差申请' })
     fireEvent.click(travelSelect)
     expect(screen.getByRole('option', { name: /出差事由：客户项目现场沟通 · 出差行程：上海、深圳、2026-07-25/u })).toBeInTheDocument()
@@ -366,7 +376,7 @@ describe('Workbench', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '提交飞书费用报销' }))
 
-    expect(await screen.findByRole('heading', { name: '提交前目视复核全部发票' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '提交前核对发票' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '选择出差申请' })).toHaveTextContent('暂无已通过的出差申请')
     expect(screen.getByText(/请先在飞书提交并通过对应审批/)).toBeInTheDocument()
     loadReviewPreview()
@@ -443,10 +453,14 @@ describe('Workbench', () => {
   it('keeps the new-batch guidance before the first import', () => {
     renderLoaded()
 
-    expect(screen.getByText('新的报销批次')).toBeInTheDocument()
+    expect(screen.getByText('新报销批次')).toBeInTheDocument()
     expect(screen.getByText('等待添加报销文件')).toBeInTheDocument()
     expect(screen.getByText('添加文件后自动识别、查重并分类。')).toBeInTheDocument()
-    expect(screen.getByText('导入后，全部文件会集中显示在这里。')).toBeInTheDocument()
+    expect(screen.getByText('添加报销文件')).toBeInTheDocument()
+    expect(screen.getByText('尚未添加报销文件。')).toBeInTheDocument()
+    expect(screen.getByText('上传后将在这里显示分类结果。')).toBeInTheDocument()
+    expect(screen.getByText('选择一张发票查看和修改详情。')).toBeInTheDocument()
+    expect(screen.queryByText('完成后可继续添加下一批')).not.toBeInTheDocument()
   })
 
   it('does not flash new-batch guidance while restoring an existing batch', async () => {
@@ -484,18 +498,18 @@ describe('Workbench', () => {
   it('keeps the invoice detail column mounted while its selection changes', async () => {
     renderLoaded()
     const detail = screen.getByRole('complementary', { name: '发票详情' })
-    expect(detail).toHaveTextContent('上传发票后，从左侧队列或中间看板选择一张查看详情。')
+    expect(detail).toHaveTextContent('选择一张发票查看和修改详情。')
 
     await uploadFile()
     expect(screen.getByRole('complementary', { name: '发票详情' })).toBe(detail)
-    expect(detail).toHaveTextContent('从左侧队列或中间看板选择一张发票，详情会固定显示在这里。')
+    expect(detail).toHaveTextContent('选择一张发票查看和修改详情。')
     openDetail(autoItem.original_filename)
     expect(screen.getByRole('complementary', { name: '发票详情' })).toBe(detail)
     expect(detail).toHaveTextContent(autoItem.original_filename)
 
     fireEvent.click(screen.getByRole('button', { name: '取消选择当前发票' }))
     expect(screen.getByRole('complementary', { name: '发票详情' })).toBe(detail)
-    expect(detail).toHaveTextContent('从左侧队列或中间看板选择一张发票，详情会固定显示在这里。')
+    expect(detail).toHaveTextContent('选择一张发票查看和修改详情。')
   })
 
   it('places the invoice save action above the preview', async () => {
@@ -682,7 +696,7 @@ describe('Workbench', () => {
 
     const nextFile = new File(['dining invoice'], '招待餐饮.pdf', { type: 'application/pdf' })
     fireEvent.change(uploadInput(), { target: { files: [nextFile] } })
-    expect(screen.getByText(/本次文件将追加到/)).toBeInTheDocument()
+    expect(screen.getByText('后续文件会加入当前批次，并保留已有分类和修改。')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '追加并自动分类' }))
 
     await waitFor(() => expect(api.uploadBatchItems).toHaveBeenCalledTimes(2))
@@ -824,7 +838,7 @@ describe('Workbench', () => {
     renderLoaded()
     await uploadFile()
 
-    expect(screen.getByRole('complementary', { name: '发票详情' })).toHaveTextContent('从左侧队列或中间看板选择一张发票，详情会固定显示在这里。')
+    expect(screen.getByRole('complementary', { name: '发票详情' })).toHaveTextContent('选择一张发票查看和修改详情。')
     fireEvent.click(screen.getByRole('button', { name: `查看发票：${exceptionItem.original_filename}` }))
 
     expect(screen.getByAltText(`发票预览：${exceptionItem.original_filename}`)).toBeInTheDocument()

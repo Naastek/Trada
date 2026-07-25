@@ -737,20 +737,31 @@ export class ExpensesFeishuIntegration {
     if (draft) return { ...draft, id: connectionId, appSecret, hasAppSecret: true, verificationToken, hasVerificationToken: Boolean(verificationToken), revision: existing?.revision ?? 1, updatedAt: draft.updatedAt }
     return existing!
   }
-  private defaultConnectionId(authUserId: string) {
+  private resolveDefaultConnection(authUserId: string) {
     const saved = this.db.prepare('select connection_id from expenses_feishu_user_defaults where auth_user_id=?').get(authUserId) as { connection_id: string } | undefined
     if (saved) {
       const usable = this.db.prepare(`select 1 from expenses_feishu_connections c
         join expenses_feishu_identity_links i on i.connection_id=c.id and i.auth_user_id=?
         where c.id=? and c.enabled=1`).get(authUserId, saved.connection_id)
-      return usable ? saved.connection_id : ''
+      if (usable) return { connectionId: saved.connection_id, resolution: 'saved' as const }
     }
-    const primary = this.db.prepare(`select c.id from expenses_feishu_connections c
+    const eligible = this.db.prepare(`select c.id from expenses_feishu_connections c
       join expenses_feishu_identity_links i on i.connection_id=c.id and i.auth_user_id=?
-      where c.id=? and c.enabled=1`).get(authUserId, CONNECTION_ID) as { id: string } | undefined
-    if (!primary) return ''
-    this.db.prepare('insert or ignore into expenses_feishu_user_defaults(auth_user_id,connection_id,updated_at) values(?,?,?)').run(authUserId, CONNECTION_ID, this.timestamp())
-    return CONNECTION_ID
+      where c.enabled=1 order by c.id`).all(authUserId) as Array<{ id: string }>
+    if (eligible.length !== 1) {
+      return {
+        connectionId: '',
+        resolution: eligible.length ? 'selection_required' as const : 'unavailable' as const,
+      }
+    }
+    const connectionId = eligible[0]!.id
+    this.db.prepare(`insert into expenses_feishu_user_defaults(auth_user_id,connection_id,updated_at) values(?,?,?)
+      on conflict(auth_user_id) do update set connection_id=excluded.connection_id,updated_at=excluded.updated_at`
+    ).run(authUserId, connectionId, this.timestamp())
+    return {
+      connectionId,
+      resolution: saved ? 'auto_repaired' as const : 'auto_assigned' as const,
+    }
   }
   setDefaultConnection(connectionIdInput: unknown, actor: ExpensesActor) {
     const connectionId = stableConnectionId(connectionIdInput, false)
@@ -778,11 +789,13 @@ export class ExpensesFeishuIntegration {
       : connections.filter((connection) => connection.enabled).map((connection) => ({ id: connection.id, name: connection.name, submitMode: connection.submitMode, enabled: true }))
     const eligibleConnections = connections.filter((connection) => connection.enabled && identities.some((identity) => identity.connectionId === connection.id))
       .map((connection) => ({ id: connection.id, name: connection.name, submitMode: connection.submitMode }))
+    const defaultConnection = this.resolveDefaultConnection(actor.authUserId)
     return {
       connections: safeConnections,
       connectionDrafts: actor.isPlatformAdmin ? this.connectionDrafts(actor) : undefined,
       identities,
-      defaultConnectionId: this.defaultConnectionId(actor.authUserId),
+      defaultConnectionId: defaultConnection.connectionId,
+      defaultConnectionResolution: defaultConnection.resolution,
       eligibleConnections,
       eventSync: eventSync ? { pending: eventSync.pending ?? 0, failed: eventSync.failed ?? 0 } : undefined,
       // Backward-compatible primary aliases.
@@ -792,7 +805,8 @@ export class ExpensesFeishuIntegration {
     }
   }
   setupStatus(actor: ExpensesActor) {
-    const defaultConnectionId = this.defaultConnectionId(actor.authUserId)
+    const defaultConnection = this.resolveDefaultConnection(actor.authUserId)
+    const defaultConnectionId = defaultConnection.connectionId
     const connection = defaultConnectionId ? this.connection(defaultConnectionId, false) : null
     const identity = connection ? this.identity(actor.authUserId, connection.id) : null
     const eligibleConnections = this.connections().flatMap((candidate) => {
@@ -813,13 +827,13 @@ export class ExpensesFeishuIntegration {
     return {
       ready: connectionConfigured && identityConfigured && receiptAccountConfigured,
       defaultConnectionId,
+      defaultConnectionResolution: defaultConnection.resolution,
       eligibleConnections,
       connectionConfigured,
       identityConfigured,
       receiptAccountConfigured,
       identity: identity ? {
         feishuUserName: identity.feishuUserName,
-        feishuUserId: identity.feishuUserId,
         adminManaged: identity.adminManaged,
       } : null,
       receiptAccountUpdatedAt: receiptAccountConfigured ? receiptAccount?.updated_at ?? '' : '',

@@ -9,7 +9,7 @@ import { Field, FileInput, FormGrid, NativeSelectField } from '@trada/ui/form'
 import { AppShell, MobileMenuLogoutAction } from '@trada/ui/shell'
 import { useIdleSessionGuard } from '@trada/ui/sessionGuard'
 import { Modal, ModalActions, Page, Panel, useConfirmDialog } from '@trada/ui/surfaces'
-import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
+import { EmptyState, ErrorState, LoadingState, SuccessState } from '@trada/ui/states'
 import { clearWorkbench, deleteCategory, downloadCurrentRules, downloadRuleBackup, fetchAudit, fetchBatches, fetchExpensesSetupStatus, fetchPassAuthAccount, fetchRuleBackups, fetchState, importRules, isRuleWritePartialFailure, refreshPassAuthSession, revokePassAuthSession, saveCategory, SESSION_EXPIRED_EVENT, testRules, type AuditEntry, type ExpensesSetupStatus, type FeishuApprovalRecord, type RuleBackupSummary, type RuleCategory, type RuleTestResponse, type StatePayload } from './api/client'
 import { AuditLog } from './components/AuditLog'
 import { PdfExportSettingsPage } from './components/PdfExportSettingsPage'
@@ -37,7 +37,10 @@ const NAV = [
 const FORM_OPTIONS = ['费用报销', '费用报销单', '付款申请', '自定义'].map((value) => ({ value, label: value }))
 const ACTIVE_BATCH_STORAGE_KEY = 'expenses:active-batch-id'
 const emptyEditor = (): Editor => ({ category: null, name: '', form: '费用报销', note: '' })
-function viewTitle(view: View) { return NAV.find((item) => item.view === view)?.label ?? '报销工作台' }
+function viewTitle(view: View, isPlatformAdmin: boolean) {
+  if (view === 'feishu' && !isPlatformAdmin) return '我的飞书'
+  return NAV.find((item) => item.view === view)?.label ?? '报销工作台'
+}
 function initialView(): View {
   return readAllowedSearchParam('view', NAV.map((item) => item.view)) ?? 'workbench'
 }
@@ -148,7 +151,9 @@ export default function App() {
   }, [currentViewDirty])
   const sessionExpired = useIdleSessionGuard({ enabled: Boolean(state) && !needsLogin && !loggingOut, keepAlive: fetchState, passAuthKeepAlive: refreshPassAuthSession, sessionExpiredEventName: SESSION_EXPIRED_EVENT })
   const categories = useMemo(() => state?.categories ?? [], [state])
-  const visibleNav = useMemo(() => NAV.filter((item) => !('adminOnly' in item) || !item.adminOnly || isPlatformAdmin), [isPlatformAdmin])
+  const visibleNav = useMemo(() => NAV
+    .filter((item) => !('adminOnly' in item) || !item.adminOnly || isPlatformAdmin)
+    .map((item) => item.view === 'feishu' && !isPlatformAdmin ? { ...item, label: '我的飞书' } : item), [isPlatformAdmin])
   useEffect(() => {
     const canOpenView = visibleNav.some((item) => item.view === view)
     if (state && !canOpenView) {
@@ -309,11 +314,14 @@ export default function App() {
   if (loading) return <main className="loading-screen"><LoadingState message="Expenses 正在加载" /></main>
   if (!state) return <main className="loading-screen"><ErrorState message={error || 'Expenses 加载失败'} action={<Button onClick={() => void loadBootstrap()}>重试</Button>} /></main>
   const setupGateOpen = !setupStatus?.ready && !(isPlatformAdmin && setupStatus?.connectionConfigured === false && view === 'feishu')
+  const repairedConnectionName = setupStatus?.defaultConnectionResolution === 'auto_repaired'
+    ? setupStatus.eligibleConnections?.find((connection) => connection.id === setupStatus.defaultConnectionId)?.name
+    : ''
   return <AppShell
     collapsed={sidebarCollapsed} onToggleCollapsed={() => setSidebarCollapsed((value) => !value)} brand={{ title: 'Expenses', subtitle: '费用报销' }} appSwitchOptions={APP_SWITCH_OPTIONS}
     nav={<nav aria-label="Expenses 主导航" className="nav-list">{NAV_GROUPS.map((group) => { const items = visibleNav.filter((item) => item.group === group); return items.length ? <div className="nav-group" key={group}><span className="nav-group__label">{group}</span>{items.map(({ view: target, label, icon: Icon }) => <button aria-current={view === target ? 'page' : undefined} className={view === target ? 'nav-item nav-item--active' : 'nav-item'} key={target} type="button" onClick={() => void navigateTo(target)}><Icon aria-hidden="true" size={16} /><span className="nav-item__label">{label}</span></button>)}</div> : null })}</nav>}
     footer={<><div><strong>{currentUserName}</strong><span>{isPlatformAdmin ? '管理员' : '普通用户'}</span></div><IconButton disabled={loggingOut} icon={<LogOut size={15} />} label="退出到登录页" light={false} onClick={() => void logout()} /></>}
-    mobile={{ menuOpen: mobileMenuOpen, onToggleMenu: () => setMobileMenuOpen((value) => !value), subtitle: viewTitle(view), menu: <>{NAV_GROUPS.map((group) => { const items = visibleNav.filter((item) => item.group === group); return items.length ? <div className="mobile-menu__group" key={group}><span className="mobile-menu__group-label">{group}</span>{items.map(({ view: target, label, icon: Icon }) => <button aria-current={view === target ? 'page' : undefined} className={view === target ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'} key={target} type="button" onClick={() => void navigateTo(target, true)}><Icon aria-hidden="true" size={16} /><span>{label}</span></button>)}</div> : null })}{APP_SWITCH_OPTIONS.map((option) => <a aria-current={option.current ? 'page' : undefined} aria-label={`${option.label} ${option.description}`} className="mobile-menu__item" href={option.href} key={option.key} onClick={option.current ? (event) => event.preventDefault() : undefined}><span>{option.label}</span><strong>{option.description}</strong></a>)}<MobileMenuLogoutAction disabled={loggingOut} onLogout={() => void logout()} /></> }}
+    mobile={{ menuOpen: mobileMenuOpen, onToggleMenu: () => setMobileMenuOpen((value) => !value), subtitle: viewTitle(view, isPlatformAdmin), menu: <>{NAV_GROUPS.map((group) => { const items = visibleNav.filter((item) => item.group === group); return items.length ? <div className="mobile-menu__group" key={group}><span className="mobile-menu__group-label">{group}</span>{items.map(({ view: target, label, icon: Icon }) => <button aria-current={view === target ? 'page' : undefined} className={view === target ? 'mobile-menu__item mobile-menu__item--active' : 'mobile-menu__item'} key={target} type="button" onClick={() => void navigateTo(target, true)}><Icon aria-hidden="true" size={16} /><span>{label}</span></button>)}</div> : null })}{APP_SWITCH_OPTIONS.map((option) => <a aria-current={option.current ? 'page' : undefined} aria-label={`${option.label} ${option.description}`} className="mobile-menu__item" href={option.href} key={option.key} onClick={option.current ? (event) => event.preventDefault() : undefined}><span>{option.label}</span><strong>{option.description}</strong></a>)}<MobileMenuLogoutAction disabled={loggingOut} onLogout={() => void logout()} /></> }}
     overlay={<>
       {logoutError && !sessionExpired ? (
         <ErrorState className="logout-error-banner" message={logoutError} action={<Button onClick={() => void logout()}>重试退出</Button>} />
@@ -331,10 +339,11 @@ export default function App() {
       <SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.expenses}`} />
     </>}
   >
-    <Page title={viewTitle(view)} action={view === 'rules' && isPlatformAdmin ? <div className="rule-toolbar">{testFile ? <Button icon={<FileSearch size={15} />} onClick={() => navigateTo('test')}>返回规则测试</Button> : null}<Button icon={<FileJson size={15} />} onClick={() => afterRuleDraftDiscard(() => void openRuleTransfer())}>备份/导入</Button><Button icon={<Plus size={15} />} variant="primary" onClick={() => afterRuleDraftDiscard(() => openEditor())}>新建分类文件夹</Button></div> : undefined}>
+    <Page title={viewTitle(view, isPlatformAdmin)} action={view === 'rules' && isPlatformAdmin ? <div className="rule-toolbar">{testFile ? <Button icon={<FileSearch size={15} />} onClick={() => navigateTo('test')}>返回规则测试</Button> : null}<Button icon={<FileJson size={15} />} onClick={() => afterRuleDraftDiscard(() => void openRuleTransfer())}>备份/导入</Button><Button icon={<Plus size={15} />} variant="primary" onClick={() => afterRuleDraftDiscard(() => openEditor())}>新建分类文件夹</Button></div> : undefined}>
+      {setupStatus?.ready && repairedConnectionName ? <SuccessState message={`原报销流程不可用，已自动切换到“${repairedConnectionName}”。`} /> : null}
       {error ? <ErrorState message={error} action={<Button onClick={() => setError('')}>关闭</Button>} /> : null}
       <div className={`expenses-view expenses-view--${view}`}>
-      {view === 'workbench' && setupStatus?.ready ? <Workbench activeBatchId={activeBatchId} categories={categories.map((category) => category.name)} currentUserName={currentUserName} readOnlyApproval={openedApproval} onActiveBatchChange={selectActiveBatch} onCloseReadOnly={() => { setOpenedApproval(null); setView('feishu-inbox') }} onDirtyChange={updateWorkbenchDraftDirty} onRefresh={loadState} /> : null}
+      {view === 'workbench' && setupStatus?.ready ? <Workbench activeBatchId={activeBatchId} categories={categories.map((category) => category.name)} currentUserName={currentUserName} eligibleFeishuConnectionCount={setupStatus.eligibleConnections?.length ?? 0} readOnlyApproval={openedApproval} onActiveBatchChange={selectActiveBatch} onCloseReadOnly={() => { setOpenedApproval(null); setView('feishu-inbox') }} onDirtyChange={updateWorkbenchDraftDirty} onRefresh={loadState} /> : null}
       {view === 'feishu-inbox' ? <FeishuInboxPage openingId={openingApprovalId} onOpenApproval={openApprovalInWorkbench} /> : null}
       {view === 'rules' && isPlatformAdmin ? <RuleWorkspace categories={categories} discardRequest={ruleDiscardRequest} focusRequest={ruleFocus} itemTypes={state.item_types} onDeleteCategory={(category) => void afterRuleDraftDiscard(() => void removeCategory(category))} onDirtyChange={updateRuleDraftDirty} onEditCategory={(category) => void afterRuleDraftDiscard(() => openEditor(category))} onRefresh={loadState} /> : null}
       {view === 'test' && isPlatformAdmin ? <RuleTestWorkspace error={testError} file={testFile} response={testResponse} state={state} testing={testingRules} onEditRule={openRuleCategory} onFileSelect={(file) => { setTestFile(file); setTestResponse(null); setTestError('') }} onRun={() => void runTest()} /> : null}

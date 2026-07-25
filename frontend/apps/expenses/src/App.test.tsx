@@ -19,8 +19,8 @@ function response(body: unknown, status = 200) { return new Response(JSON.string
 describe('Expenses app', () => {
   const storage = new Map<string, string>()
   let currentAccount: { id: string; displayName?: string; isPlatformAdmin: boolean } | null
-  let setupStatus: { ready: boolean; connectionConfigured: boolean; identityConfigured: boolean; receiptAccountConfigured: boolean; identity: { feishuUserName: string; feishuUserId: string; adminManaged: boolean } | null; receiptAccountUpdatedAt: string }
-  beforeEach(() => { storage.clear(); window.history.replaceState(null, '', '/trada/expenses/'); currentAccount = { id: 'u-1', displayName: '王小明', isPlatformAdmin: true }; setupStatus = { ready: true, connectionConfigured: true, identityConfigured: true, receiptAccountConfigured: true, identity: { feishuUserName: '王小明', feishuUserId: 'feishu-u-1', adminManaged: false }, receiptAccountUpdatedAt: '2026-07-24T08:00:00.000Z' }; Object.defineProperty(window, 'localStorage', { configurable: true, value: { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value), removeItem: (key: string) => storage.delete(key) } }); vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+  let setupStatus: { ready: boolean; connectionConfigured: boolean; identityConfigured: boolean; receiptAccountConfigured: boolean; identity: { feishuUserName: string; adminManaged: boolean } | null; receiptAccountUpdatedAt: string; defaultConnectionId?: string; defaultConnectionResolution?: string; eligibleConnections?: Array<{ id: string; name: string }> }
+  beforeEach(() => { storage.clear(); window.history.replaceState(null, '', '/trada/expenses/'); currentAccount = { id: 'u-1', displayName: '王小明', isPlatformAdmin: true }; setupStatus = { ready: true, connectionConfigured: true, identityConfigured: true, receiptAccountConfigured: true, identity: { feishuUserName: '王小明', adminManaged: false }, receiptAccountUpdatedAt: '2026-07-24T08:00:00.000Z' }; Object.defineProperty(window, 'localStorage', { configurable: true, value: { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value), removeItem: (key: string) => storage.delete(key) } }); vi.stubGlobal('fetch', vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input)
     if (url.endsWith('/auth/me')) return response({ account: currentAccount })
     if (url.endsWith('/feishu/setup-status')) return response(setupStatus)
@@ -47,10 +47,10 @@ describe('Expenses app', () => {
 
     render(<App />)
 
-    const dialog = await screen.findByRole('dialog', { name: '完成报销前置配置' })
-    expect(within(dialog).getByText('如您在恒伟实创报销，请提前切换浏览器登录飞书至上海实创的飞书账号。')).toBeInTheDocument()
-    expect(await within(dialog).findByLabelText('要绑定的飞书报销连接')).toBeInTheDocument()
-    expect(within(dialog).getByRole('button', { name: '绑定飞书账号' })).toBeDisabled()
+    const dialog = await screen.findByRole('dialog', { name: '完成报销设置' })
+    expect(within(dialog).getByText('首次使用报销工作台前，请绑定飞书账号并填写本人收款账户。')).toBeInTheDocument()
+    expect(within(dialog).queryByLabelText('报销流程')).not.toBeInTheDocument()
+    expect(await within(dialog).findByRole('button', { name: '绑定流程公司飞书账号' })).toBeEnabled()
     expect(within(dialog).getByLabelText('报销款收款账户')).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '上传发票与行程单附件' })).not.toBeInTheDocument()
   })
@@ -75,6 +75,25 @@ describe('Expenses app', () => {
     expect(screen.getByRole('button', { name: '飞书用户匹配' })).toBeInTheDocument()
   })
 
+  it('shows a non-blocking notice when an unusable default flow is repaired', async () => {
+    setupStatus = {
+      ready: true,
+      connectionConfigured: true,
+      identityConfigured: true,
+      receiptAccountConfigured: true,
+      identity: { feishuUserName: '王小明', adminManaged: false },
+      receiptAccountUpdatedAt: '2026-07-24T08:00:00.000Z',
+      defaultConnectionId: 'backup',
+      defaultConnectionResolution: 'auto_repaired',
+      eligibleConnections: [{ id: 'backup', name: '备用报销流程' }],
+    }
+
+    render(<App />)
+
+    expect(await screen.findByText('原报销流程不可用，已自动切换到“备用报销流程”。')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '上传发票与行程单附件' })).toBeInTheDocument()
+  })
+
   it('opens approval notifications for ordinary users', async () => {
     currentAccount = { id: 'u-2', displayName: '普通用户', isPlatformAdmin: false }
     render(<App />)
@@ -89,7 +108,7 @@ describe('Expenses app', () => {
     currentAccount = { id: 'u-2', displayName: '普通用户', isPlatformAdmin: false }
     render(<App />)
     fireEvent.click(await screen.findByRole('button', { name: '审批通知' }))
-    fireEvent.click(await screen.findByRole('button', { name: '打开报销' }))
+    fireEvent.click(await screen.findByRole('button', { name: '查看详情' }))
 
     const dialog = await screen.findByRole('dialog', { name: '用审批记录替换当前工作台？' })
     expect(within(dialog).getByText('当前工作台中的 1 个报销批次及全部文件会被永久删除。')).toBeInTheDocument()
@@ -123,7 +142,7 @@ describe('Expenses app', () => {
     expect(screen.queryByRole('button', { name: '规则维护' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '规则测试' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '变更记录' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '飞书集成' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '我的飞书' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '打开手机菜单' }))
     expect(within(screen.getByRole('navigation', { name: '手机导航' })).queryByRole('button', { name: '四角导出设置' })).not.toBeInTheDocument()
   })

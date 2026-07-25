@@ -268,6 +268,7 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
 .workbench-itinerary-list small { margin-left: auto; color: var(--color-text-secondary); white-space: nowrap; }
 .submission-review__connection, .submission-review__attachments { display: grid; gap: 6px; padding: 10px 12px; border-radius: 7px; background: var(--color-surface-subtle); }
 .submission-review__connection small, .submission-review__attachments li { color: var(--color-text-secondary); font-size: 12px; }
+.submission-review__connection-summary { display: flex; flex-wrap: wrap; gap: 6px 16px; color: var(--color-text-secondary); font-size: 12px; }
 .submission-review__attachments ul { display: grid; gap: 3px; margin: 0; padding-left: 18px; }
 .workbench-checkbox { display: flex; align-items: center; gap: 5px; min-height: 32px; color: var(--color-text-secondary); font-size: 12px; white-space: nowrap; }
 .workbench-item-type-select { display: grid; gap: 4px; color: var(--color-text-secondary); font-size: 12px; }
@@ -592,6 +593,7 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
   .rule-item-grid { grid-template-columns: 1fr; }
   .feishu-config-statuses { align-items: flex-start; flex-direction: column; }
   .feishu-identity, .feishu-config-section { grid-template-columns: 1fr; }
+  .feishu-config-section > .feishu-config-details { grid-column: 1; }
   .feishu-identity__management { justify-self: start; text-align: left; }
   .feishu-identity__account { grid-template-columns: 1fr; }
   .feishu-actions { align-items: stretch; flex-direction: column; }
@@ -648,6 +650,7 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
 .feishu-draft-status--restored, .feishu-draft-status--saved { color: var(--color-success); }
 .feishu-draft-status--error { color: var(--color-danger); }
 .feishu-identity { display: grid; grid-template-columns: minmax(320px, 1fr) minmax(220px, auto); gap: 12px 24px; align-items: center; }
+.feishu-identity__connection-name { margin: 0 0 12px; color: var(--color-text-secondary); font-size: 13px; }
 .feishu-identity__primary { display: flex; align-items: center; gap: 12px; }
 .feishu-identity__primary > div { display: grid; gap: 4px; }
 .feishu-identity__management { justify-self: end; text-align: right; }
@@ -663,6 +666,10 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
 .feishu-config-section__heading h3 { font-size: 13px; }
 .feishu-config-section__heading p { margin-top: 4px; color: var(--color-text-secondary); font-size: 11px; line-height: 1.5; }
 .feishu-config-section .form-grid { align-content: start; }
+.feishu-config-details { min-width: 0; }
+.feishu-config-details > summary { width: fit-content; cursor: pointer; color: var(--color-brand); font-size: 12px; font-weight: 700; }
+.feishu-config-details[open] > summary { margin-bottom: 12px; }
+.feishu-config-section > .feishu-config-details { grid-column: 2; }
 .feishu-credential-field { display: grid; flex: 1 1 220px; min-width: min(220px, 100%); max-width: 300px; gap: 7px; }
 .feishu-credential-field .field { width: 100%; }
 .feishu-credential-field .button { justify-self: start; }
@@ -746,6 +753,7 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
   .feishu-mappings__toolbar, .feishu-config-statuses { align-items: stretch; flex-direction: column; }
   .feishu-mappings__toolbar .button { width: 100%; justify-content: center; }
   .feishu-identity, .feishu-config-section { grid-template-columns: 1fr; }
+  .feishu-config-section > .feishu-config-details { grid-column: 1; }
   .feishu-identity__management { justify-self: start; text-align: left; }
   .feishu-identity__account { grid-template-columns: 1fr; }
   .feishu-actions { align-items: stretch; flex-direction: column; }

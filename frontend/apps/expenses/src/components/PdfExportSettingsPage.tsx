@@ -51,13 +51,13 @@ export function PdfExportSettingsPage({ onDirtyChange }: { onDirtyChange?: (dirt
     } catch (cause) { setSaveError(message(cause, '保存 PDF 四角信息失败')) }
     finally { setSaving(false) }
   }
-  return <div className="pdf-export-settings-page"><Panel title="四角导出设置" hint="系统统一设置，仅平台管理员可见；PDF 四角信息会写入票面外留白。">
+  return <div className="pdf-export-settings-page"><Panel title="四角导出设置" hint="统一设置导出 PDF 票面外留白中的信息。">
     {loading ? <LoadingState message="正在加载导出设置..." /> : loadError ? <ErrorState message={loadError} action={<Button onClick={() => void load()}>重试</Button>} /> : <>
       <div className="pdf-export-settings__toolbar"><label className="workbench-export-settings__separator"><span>统一分隔符</span><select aria-label="统一分隔符" disabled={saving} value={draft.separator} onChange={(event) => { setSuccess(''); setSaveError(''); setDraft((current) => ({ ...current, separator: event.target.value as PdfCornerSeparator })) }}><option value="/">斜杠 /</option><option value="-">横杠 -</option></select></label><p>每个角最多选择 3 项；未选择的字段不会写入导出 PDF。</p></div>
       <div className="pdf-export-settings__corners">
         {CORNERS.map(([key, label]) => <fieldset data-corner={key} key={key}><legend>{label}<span>{draft[key].fields.length} / 3</span></legend><div className="workbench-export-settings__checks">{OPTIONS.map((option) => { const checked = draft[key].fields.includes(option.value); return <label key={option.value}><input aria-label={`${label} ${option.label}`} checked={checked} disabled={saving || (!checked && draft[key].fields.length >= 3)} type="checkbox" onChange={() => toggle(key, option.value)} /><span>{option.label}</span></label> })}</div></fieldset>)}
       </div>
-      <div className="pdf-export-settings__footer"><div>{saveError ? <p className="workbench-recognition-warning" role="alert">{saveError}</p> : null}{success ? <p className="workbench-success" role="status">{success}</p> : null}{!saveError && !success ? <span>{dirty ? '有未保存修改' : '当前设置已保存'}</span> : null}</div><Button disabled={saving || !dirty} variant="primary" onClick={() => void save()}>{saving ? '正在保存…' : '保存导出设置'}</Button></div>
+      <div className="pdf-export-settings__footer"><div>{saveError ? <p className="workbench-recognition-warning" role="alert">{saveError}</p> : null}{success ? <p className="workbench-success" role="status">{success}</p> : null}{!saveError && !success && dirty ? <span>有未保存修改</span> : null}</div><Button disabled={saving || !dirty} variant="primary" onClick={() => void save()}>{saving ? '正在保存…' : '保存导出设置'}</Button></div>
     </>}
   </Panel></div>
 }

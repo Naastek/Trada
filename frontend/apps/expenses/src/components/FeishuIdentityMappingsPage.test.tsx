@@ -20,23 +20,25 @@ describe('FeishuIdentityMappingsPage', () => {
 
   it('shows the complete Trada-to-Feishu mapping and lets an administrator edit it', async () => {
     render(<FeishuIdentityMappingsPage />)
-    expect(await screen.findByText('feishu-1')).toBeInTheDocument()
-    expect(screen.getByText('trada-1')).toBeInTheDocument()
+    expect(await screen.findByText('飞书张三')).toBeInTheDocument()
+    expect(screen.queryByText('feishu-1')).not.toBeInTheDocument()
+    expect(screen.queryByText('trada-1')).not.toBeInTheDocument()
     expect(screen.getAllByText('工资卡')).not.toHaveLength(0)
     expect(screen.getByRole('button', { name: '新增匹配' })).toBeInTheDocument()
     expect(screen.queryByLabelText('飞书 user_id')).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: '编辑' }))
+    expect(screen.getByLabelText('飞书 user_id')).toHaveValue('feishu-1')
     fireEvent.change(screen.getByLabelText('飞书 user_id'), { target: { value: 'feishu-2' } })
     fireEvent.click(screen.getByRole('button', { name: '保存用户匹配' }))
 
     expect(api.saveFeishuIdentityLink).toHaveBeenCalledWith({ connectionId: 'primary', authUserId: 'trada-1', feishuUserId: 'feishu-2', feishuUserName: '飞书张三', accountOptionId: 'bank-1' })
-    expect(await screen.findByText(/后续将以所选飞书用户发起审批/)).toBeInTheDocument()
+    expect(await screen.findByText('用户匹配已保存。')).toBeInTheDocument()
   })
 
   it('opens a blank editor only after the administrator clicks add', async () => {
     render(<FeishuIdentityMappingsPage />)
-    await screen.findByText('feishu-1')
+    await screen.findByText('飞书张三')
 
     fireEvent.click(screen.getByRole('button', { name: '新增匹配' }))
 

@@ -36,16 +36,18 @@ export interface FeishuFieldMapping { reason: string; details: string; detailTyp
 export interface FeishuConnection { id: string; name: string; appId?: string; hasAppSecret?: boolean; hasVerificationToken?: boolean; tenantKey?: string; approvalCode?: string; approvalDefinitionId?: string; oauthRedirectUrl?: string; enabled: boolean; submitMode: 'review' | 'automatic'; fields?: FeishuFieldMapping; categoryOptions?: Record<string, string>; revision?: number; updatedAt?: string }
 export interface FeishuConnectionDraft { id?: string; name: string; appId: string; appSecretConfigured: boolean; verificationTokenConfigured?: boolean; tenantKey: string; approvalCode: string; approvalDefinitionId?: string; oauthRedirectUrl: string; enabled: boolean; submitMode: 'review' | 'automatic'; fields: FeishuFieldMapping; categoryOptions: Record<string, string>; updatedAt: string }
 export interface FeishuIdentity { connectionId: string; authUserId: string; feishuUserId: string; feishuUserName: string; accountOptionId: string; nativeAccountConfigured?: boolean; adminManaged?: boolean; updatedAt: string }
-export interface FeishuStatus { connections: FeishuConnection[]; connectionDrafts?: FeishuConnectionDraft[]; identities: FeishuIdentity[]; defaultConnectionId: string; eventSync?: { pending: number; failed: number } }
+export type FeishuDefaultConnectionResolution = 'saved' | 'auto_assigned' | 'auto_repaired' | 'selection_required' | 'unavailable'
+export interface FeishuStatus { connections: FeishuConnection[]; connectionDrafts?: FeishuConnectionDraft[]; identities: FeishuIdentity[]; defaultConnectionId: string; defaultConnectionResolution?: FeishuDefaultConnectionResolution; eventSync?: { pending: number; failed: number } }
 export interface ReceiptAccountSetting { value: string; configured: boolean; updatedAt: string }
 export interface ExpensesSetupStatus {
   ready: boolean
   connectionConfigured: boolean
   identityConfigured: boolean
   receiptAccountConfigured: boolean
-  identity: { feishuUserName: string; feishuUserId: string; adminManaged: boolean } | null
+  identity: { feishuUserName: string; adminManaged: boolean } | null
   receiptAccountUpdatedAt: string
   defaultConnectionId?: string
+  defaultConnectionResolution?: FeishuDefaultConnectionResolution
   eligibleConnections?: Array<Pick<FeishuConnection, 'id' | 'name'>>
 }
 export interface FeishuDefinitionReadResult { ok: boolean; approvalCode: string; definitionName: string; fields: FeishuFieldMapping; categoryOptions: Record<string, string>; categoryChoices: Array<{ value: string; label: string }>; accountChoices: Array<{ value: string; label: string }>; accountWidgetType: string }
@@ -110,7 +112,7 @@ export async function fetchFeishuStatus(): Promise<FeishuStatus> {
   const connections = raw.connections ?? (raw.connection ? [raw.connection] : [])
   const identities = raw.identities ?? (raw.identity ? [raw.identity] : [])
   const connectionDrafts = raw.connectionDrafts ?? (raw.connectionDraft ? [raw.connectionDraft] : [])
-  return { connections, identities, connectionDrafts, defaultConnectionId: raw.defaultConnectionId ?? '', eventSync: raw.eventSync }
+  return { connections, identities, connectionDrafts, defaultConnectionId: raw.defaultConnectionId ?? '', defaultConnectionResolution: raw.defaultConnectionResolution, eventSync: raw.eventSync }
 }
 export const fetchExpensesSetupStatus = () => requestJson<ExpensesSetupStatus>('/api/feishu/setup-status')
 type FeishuConnectionSaveInput = Omit<FeishuConnection, 'id' | 'hasAppSecret' | 'hasVerificationToken' | 'updatedAt'> & { id?: string; appId: string; appSecret?: string; verificationToken?: string; approvalCode: string; oauthRedirectUrl: string; fields: FeishuFieldMapping; categoryOptions: Record<string, string> }

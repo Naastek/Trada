@@ -37,6 +37,6 @@ describe('FeishuInboxPage', () => {
   it('shows an empty state before the first Expenses submission', async () => {
     vi.mocked(api.fetchFeishuInbox).mockResolvedValueOnce({ approvals: [] })
     render(<FeishuInboxPage />)
-    expect(await screen.findByText(/暂无审批通知/)).toBeInTheDocument()
+    expect(await screen.findByText('暂无报销审批。')).toBeInTheDocument()
   })
 })
