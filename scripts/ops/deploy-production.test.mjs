@@ -74,6 +74,7 @@ test('online SQLite deployment backups preserve WAL data, identity, integrity an
     assert.ok(verification.sizeBytes > 0)
     assert.match(verification.sha256, /^[a-f0-9]{64}$/)
     assert.equal((await stat(destination)).mode & 0o777, 0o600)
+    assert.deepEqual(await readdir(path.dirname(destination)), ['passauth.sqlite'])
 
     const copy = new DatabaseSync(destination, { readOnly: true })
     try {
@@ -288,6 +289,10 @@ test('Fapiao retirement manifest verifies final SQLite and upload inventory evid
     for (const file of ['fapiaorule.sqlite', 'uploads-inventory.json', 'backup-manifest.json']) {
       assert.equal((await stat(path.join(evidence, file))).mode & 0o777, 0o600)
     }
+    assert.deepEqual(
+      (await readdir(evidence)).sort(),
+      ['backup-manifest.json', 'fapiaorule.sqlite', 'uploads-inventory.json'],
+    )
   } finally {
     await rm(root, { recursive: true, force: true })
   }
@@ -418,6 +423,10 @@ test('deployment backup manifest verifies all database identities and keeps ever
     for (const file of ['passauth.sqlite', 'formdesk.sqlite', 'seal.sqlite', 'expenses.sqlite', 'stoka.sql', 'backup-manifest.json']) {
       assert.equal((await stat(path.join(backupRoot, file))).mode & 0o777, 0o600, file)
     }
+    assert.deepEqual(
+      (await readdir(backupRoot)).sort(),
+      ['backup-manifest.json', 'expenses.sqlite', 'formdesk.sqlite', 'passauth.sqlite', 'seal.sqlite', 'stoka.sql'],
+    )
     const directorySync = spawnSync(process.execPath, [
       deployBackupScript,
       'fsync-directory',

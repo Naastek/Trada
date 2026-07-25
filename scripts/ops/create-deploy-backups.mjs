@@ -131,7 +131,10 @@ function verifySqliteBackupFile(filePath, databaseIdentity, requiredTable) {
       throw new Error(`${databaseIdentity} SQLite backup is empty`)
     }
     assertOpenFileStillStable(guard, { contents: true })
-    database = new sqlite.DatabaseSync(filePath, { readOnly: true })
+    const immutableUrl = pathToFileURL(filePath)
+    immutableUrl.searchParams.set('immutable', '1')
+    immutableUrl.searchParams.set('mode', 'ro')
+    database = new sqlite.DatabaseSync(immutableUrl, { readOnly: true })
     assertOpenFileStillStable(guard, { contents: true })
     const result = database.prepare('pragma quick_check').get()
     const quickCheck = String(Object.values(result ?? {})[0] ?? '')
