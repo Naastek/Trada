@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { linkSync, mkdirSync, readdirSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { chmod, link, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import os from 'node:os'
@@ -19,6 +20,7 @@ import {
   buildStokaOperationLogScrubSql,
   buildStokaSummarySql,
   buildStokaTargetSnapshotSql,
+  expensesTargetFingerprint,
   freezePlatformAccountForDeletion,
   parseArgs,
   pseudonymizedAuthUserId,
@@ -77,6 +79,38 @@ async function regularFilesBelow(directory) {
     else if (entry.isFile()) files.push(entryPath)
   }
   return files
+}
+
+async function rewriteExpensesJournalPayload(journalPath, transform) {
+  const envelopeHeaderSize = 256
+  const slotHeaderSize = 256
+  const contents = await readFile(journalPath)
+  const headerTerminator = contents.indexOf(0x0a)
+  const envelope = JSON.parse(contents.subarray(0, headerTerminator).toString('utf8'))
+  const slots = []
+  for (let slotIndex = 0; slotIndex < 2; slotIndex += 1) {
+    const offset = envelopeHeaderSize + (slotIndex * envelope.slotSize)
+    const slot = contents.subarray(offset, offset + envelope.slotSize)
+    const terminator = slot.indexOf(0x0a)
+    if (terminator < 0) continue
+    const metadata = JSON.parse(slot.subarray(0, terminator).toString('utf8'))
+    const payload = slot.subarray(slotHeaderSize, slotHeaderSize + metadata.length)
+    if (createHash('sha256').update(payload).digest('hex') !== metadata.sha256) continue
+    slots.push({ generation: metadata.generation, payload })
+  }
+  slots.sort((left, right) => right.generation - left.generation)
+  const journal = JSON.parse(slots[0].payload.toString('utf8'))
+  const payload = Buffer.from(`${JSON.stringify(transform(journal), null, 2)}\n`)
+  assert.ok(payload.length <= envelope.slotSize - slotHeaderSize)
+  contents.fill(0, envelopeHeaderSize)
+  const metadata = Buffer.from(`${JSON.stringify({
+    generation: slots[0].generation + 1,
+    length: payload.length,
+    sha256: createHash('sha256').update(payload).digest('hex'),
+  })}\n`)
+  metadata.copy(contents, envelopeHeaderSize)
+  payload.copy(contents, envelopeHeaderSize + slotHeaderSize)
+  await writeFile(journalPath, contents)
 }
 
 function runExpensesPurgeCrashChild({
@@ -291,6 +325,9 @@ function createExpensesCoreSchema(db) {
       oauth_redirect_url text not null default '', enabled integer not null default 1,
       submit_mode text not null default 'review', fields_json text not null default '{}',
       category_options_json text not null default '{}', updated_at text not null default ''
+    );
+    create table expenses_feishu_receipt_accounts (
+      auth_user_id text primary key, encrypted_value text not null, updated_at text not null default ''
     );
     create table expenses_feishu_submissions (
       id text primary key, batch_id text not null, batch_updated_at text not null default '',
@@ -1239,12 +1276,16 @@ test('Expenses erasure schema gate executes against the production repository an
       db.prepare(`insert into expenses_feishu_identity_links (
         connection_id, auth_user_id, feishu_user_id, feishu_user_name, updated_at
       ) values ('primary', ?, 'feishu-real-schema-target', 'Target', '2026-07-21T00:00:00.000Z')`).run(targetAuthUserId)
+      db.prepare(`insert into expenses_feishu_receipt_accounts (
+        auth_user_id, encrypted_value, updated_at
+      ) values (?, 'receipt-cipher-real-schema', '2026-07-21T00:00:00.000Z')`).run(targetAuthUserId)
     } finally {
       db.close()
     }
 
     const dryRun = purgeExpensesSqlite({ sqlitePath, authUserId: targetAuthUserId })
     assert.equal(dryRun.feishuIdentityLinks, 1)
+    assert.equal(dryRun.feishuReceiptAccounts, 1)
 
     backupSqliteDatabase(sqlitePath, metadataBackupPath)
     const applied = purgeExpensesSqlite({
@@ -1254,11 +1295,16 @@ test('Expenses erasure schema gate executes against the production repository an
       metadataBackupPath,
     })
     assert.equal(applied.feishuIdentityLinks, 1)
+    assert.equal(applied.feishuReceiptAccounts, 1)
 
     const verified = new DatabaseSync(sqlitePath, { readOnly: true })
     try {
       assert.equal(
         scalar(verified, 'select count(*) as value from expenses_feishu_identity_links where auth_user_id = ?', [targetAuthUserId]),
+        0,
+      )
+      assert.equal(
+        scalar(verified, 'select count(*) as value from expenses_feishu_receipt_accounts where auth_user_id = ?', [targetAuthUserId]),
         0,
       )
     } finally {
@@ -1355,13 +1401,16 @@ test('Expenses dry-run fails closed when the current native-account erasure sche
   })
 })
 
-test('Expenses erasure deletes native account material and events carrying the bound Feishu identity', async () => {
+test('Expenses erasure deletes native and receipt account material plus bound Feishu events', async () => {
   await withTempSqlite('expenses.sqlite', (db) => {
     createExpensesCoreSchema(db)
     db.prepare(`insert into expenses_feishu_identity_links (
       connection_id, auth_user_id, feishu_user_id, feishu_user_name,
       encrypted_native_account_value, native_account_source_instance_code
     ) values ('primary', ?, 'feishu-target', 'Target', 'cipher-native', 'instance-native-source')`).run(targetAuthUserId)
+    db.prepare(`insert into expenses_feishu_receipt_accounts (
+      auth_user_id, encrypted_value
+    ) values (?, 'receipt-cipher-target')`).run(targetAuthUserId)
     db.prepare(`insert into expenses_feishu_events (
       id, instance_code, applicant_feishu_user_id
     ) values ('event-target', 'instance-feishu-target', 'feishu-target')`).run()
@@ -1383,10 +1432,12 @@ test('Expenses erasure deletes native account material and events carrying the b
     })
 
     assert.equal(summary.feishuIdentityLinks, 1)
+    assert.equal(summary.feishuReceiptAccounts, 1)
     assert.equal(summary.feishuEvents, 2)
     const live = new DatabaseSync(sqlitePath, { readOnly: true })
     try {
       assert.equal(scalar(live, 'select count(*) as value from expenses_feishu_identity_links'), 0)
+      assert.equal(scalar(live, 'select count(*) as value from expenses_feishu_receipt_accounts'), 0)
       assert.equal(scalar(live, "select count(*) as value from expenses_feishu_events where id = 'event-target'"), 0)
       assert.equal(scalar(live, "select count(*) as value from expenses_feishu_events where id = 'event-native-source'"), 0)
       assert.equal(scalar(live, "select count(*) as value from expenses_feishu_events where id = 'event-keep'"), 1)
@@ -1397,7 +1448,7 @@ test('Expenses erasure deletes native account material and events carrying the b
   })
 })
 
-test('Expenses apply aborts when identity, draft, submission, or event rows drift from the verified metadata backup', async () => {
+test('Expenses apply aborts when identity, receipt account, draft, submission, or event rows drift from the verified metadata backup', async () => {
   const mutations = [
     [
       'identity',
@@ -1406,6 +1457,10 @@ test('Expenses apply aborts when identity, draft, submission, or event rows drif
     [
       'draft',
       "update expenses_feishu_connection_drafts set encrypted_app_secret = 'changed-secret' where auth_user_id = ?",
+    ],
+    [
+      'receipt-account',
+      "update expenses_feishu_receipt_accounts set encrypted_value = 'changed-receipt' where auth_user_id = ?",
     ],
     [
       'submission',
@@ -1426,6 +1481,7 @@ test('Expenses apply aborts when identity, draft, submission, or event rows drif
         native_account_source_instance_code
       ) values ('primary', ?, 'feishu-target', 'cipher-native', 'instance-target')`).run(targetAuthUserId)
       db.prepare("insert into expenses_feishu_connection_drafts (auth_user_id, encrypted_app_secret) values (?, 'cipher-secret')").run(targetAuthUserId)
+      db.prepare("insert into expenses_feishu_receipt_accounts (auth_user_id, encrypted_value) values (?, 'receipt-cipher')").run(targetAuthUserId)
       db.prepare(`insert into expenses_feishu_submissions (
         id, batch_id, owner_auth_user_id, uuid
       ) values ('submission-target', 'batch-target', ?, 'uuid-target')`).run(targetAuthUserId)
@@ -1459,6 +1515,7 @@ test('Expenses apply aborts when identity, draft, submission, or event rows drif
         assert.equal(scalar(unchanged, 'select count(*) as value from expenses_batches'), 1)
         assert.equal(scalar(unchanged, 'select count(*) as value from expenses_feishu_identity_links'), 1)
         assert.equal(scalar(unchanged, 'select count(*) as value from expenses_feishu_connection_drafts'), 1)
+        assert.equal(scalar(unchanged, 'select count(*) as value from expenses_feishu_receipt_accounts'), 1)
         assert.equal(scalar(unchanged, 'select count(*) as value from expenses_feishu_submissions'), 1)
         assert.equal(scalar(unchanged, 'select count(*) as value from expenses_feishu_events'), 1)
       } finally {
@@ -2333,6 +2390,200 @@ test('Expenses persistent quarantine journal recovers after forced exits at ever
     } finally {
       await rm(tmpdir, { recursive: true, force: true })
     }
+  }
+})
+
+test('Expenses recovers a committed legacy v3 journal and erases a later receipt account', async () => {
+  const tmpdir = await mkdtemp(path.join(os.tmpdir(), 'trada-expenses-legacy-v3-recovery-'))
+  const sqlitePath = path.join(tmpdir, 'expenses.sqlite')
+  const storageDir = path.join(tmpdir, 'uploads')
+  const storedPath = path.join(storageDir, 'batch-target', 'invoice.pdf')
+  const metadataBackupPath = path.join(tmpdir, 'expenses-metadata.sqlite')
+  const fileBackupPath = path.join(tmpdir, 'expenses-files.sqlite')
+
+  try {
+    await mkdir(path.dirname(storedPath), { recursive: true })
+    await writeFile(storedPath, 'legacy v3 recovery file')
+    const db = new DatabaseSync(sqlitePath)
+    try {
+      createExpensesCoreSchema(db)
+      db.prepare(
+        "insert into expenses_batches (id, owner_auth_user_id) values ('batch-target', ?)",
+      ).run(targetAuthUserId)
+      db.prepare(
+        "insert into expenses_batch_items (id, batch_id, stored_path) values ('item-target', 'batch-target', ?)",
+      ).run(storedPath)
+      db.prepare(
+        "insert into expenses_feishu_receipt_accounts (auth_user_id, encrypted_value) values (?, 'legacy-receipt-cipher')",
+      ).run(targetAuthUserId)
+    } finally {
+      db.close()
+    }
+    backupSqliteDatabase(sqlitePath, metadataBackupPath)
+    backupExpensesBatchFiles({
+      sqlitePath,
+      storageDir,
+      authUserId: targetAuthUserId,
+      backupPath: fileBackupPath,
+    })
+
+    const crashed = runExpensesPurgeCrashChild({
+      authUserId: targetAuthUserId,
+      crashPhase: 'db-committed',
+      fileBackupPath,
+      metadataBackupPath,
+      sqlitePath,
+      storageDir,
+    })
+    assert.equal(crashed.signal, 'SIGKILL')
+
+    const quarantineRoot = path.join(storageDir, '.trada-account-erasure-quarantine')
+    const journalPath = (await regularFilesBelow(quarantineRoot)).find(
+      (filePath) => path.basename(filePath) === 'quarantine-journal.json',
+    )
+    assert.ok(journalPath)
+    await rewriteExpensesJournalPayload(journalPath, (journal) => {
+      journal.schemaVersion = 3
+      delete journal.rowRefs.receiptAccount
+      delete journal.summary.feishuReceiptAccounts
+      return journal
+    })
+
+    const migrated = new DatabaseSync(sqlitePath)
+    try {
+      migrated.prepare(
+        "insert into expenses_feishu_receipt_accounts (auth_user_id, encrypted_value) values (?, 'post-v3-receipt-cipher')",
+      ).run(targetAuthUserId)
+    } finally {
+      migrated.close()
+    }
+
+    const recovered = purgeExpensesSqlite({
+      sqlitePath,
+      storageDir,
+      authUserId: targetAuthUserId,
+      apply: true,
+      metadataBackupPath,
+      fileBackupPath,
+    })
+    assert.equal(recovered.feishuReceiptAccounts, 1)
+    assert.deepEqual(recovered.warnings, [])
+    const verified = new DatabaseSync(sqlitePath, { readOnly: true })
+    try {
+      assert.equal(
+        scalar(
+          verified,
+          'select count(*) as value from expenses_feishu_receipt_accounts where auth_user_id = ?',
+          [targetAuthUserId],
+        ),
+        0,
+      )
+    } finally {
+      verified.close()
+    }
+    await assert.rejects(stat(storedPath), /ENOENT/)
+    assert.deepEqual(await regularFilesBelow(quarantineRoot), [])
+  } finally {
+    await rm(tmpdir, { recursive: true, force: true })
+  }
+})
+
+test('Expenses restores a pending legacy v3 journal with its original fingerprint before deletion', async () => {
+  const tmpdir = await mkdtemp(path.join(os.tmpdir(), 'trada-expenses-legacy-v3-restore-'))
+  const sqlitePath = path.join(tmpdir, 'expenses.sqlite')
+  const storageDir = path.join(tmpdir, 'uploads')
+  const storedPath = path.join(storageDir, 'batch-target', 'invoice.pdf')
+  const metadataBackupPath = path.join(tmpdir, 'expenses-metadata.sqlite')
+  const fileBackupPath = path.join(tmpdir, 'expenses-files.sqlite')
+
+  try {
+    await mkdir(path.dirname(storedPath), { recursive: true })
+    await writeFile(storedPath, 'legacy v3 restore file')
+    const db = new DatabaseSync(sqlitePath)
+    let legacyFingerprint
+    try {
+      createExpensesCoreSchema(db)
+      db.prepare(
+        "insert into expenses_batches (id, owner_auth_user_id) values ('batch-target', ?)",
+      ).run(targetAuthUserId)
+      db.prepare(
+        "insert into expenses_batch_items (id, batch_id, stored_path) values ('item-target', 'batch-target', ?)",
+      ).run(storedPath)
+      db.prepare(
+        "insert into expenses_feishu_receipt_accounts (auth_user_id, encrypted_value) values (?, 'legacy-receipt-cipher')",
+      ).run(targetAuthUserId)
+      legacyFingerprint = expensesTargetFingerprint(db, targetAuthUserId, {
+        includeReceiptAccounts: false,
+      })
+    } finally {
+      db.close()
+    }
+    backupSqliteDatabase(sqlitePath, metadataBackupPath)
+    backupExpensesBatchFiles({
+      sqlitePath,
+      storageDir,
+      authUserId: targetAuthUserId,
+      backupPath: fileBackupPath,
+    })
+
+    const crashed = runExpensesPurgeCrashChild({
+      authUserId: targetAuthUserId,
+      crashPhase: 'files-quarantined',
+      fileBackupPath,
+      metadataBackupPath,
+      sqlitePath,
+      storageDir,
+    })
+    assert.equal(crashed.signal, 'SIGKILL')
+
+    const quarantineRoot = path.join(storageDir, '.trada-account-erasure-quarantine')
+    const journalPath = (await regularFilesBelow(quarantineRoot)).find(
+      (filePath) => path.basename(filePath) === 'quarantine-journal.json',
+    )
+    assert.ok(journalPath)
+    await rewriteExpensesJournalPayload(journalPath, (journal) => {
+      journal.schemaVersion = 3
+      journal.targetFingerprint = legacyFingerprint
+      delete journal.rowRefs.receiptAccount
+      delete journal.summary.feishuReceiptAccounts
+      return journal
+    })
+
+    const recovered = purgeExpensesSqlite({
+      sqlitePath,
+      storageDir,
+      authUserId: targetAuthUserId,
+      apply: true,
+      metadataBackupPath,
+      fileBackupPath,
+    })
+    assert.equal(recovered.feishuReceiptAccounts, 1)
+    assert.deepEqual(recovered.warnings, [])
+    const verified = new DatabaseSync(sqlitePath, { readOnly: true })
+    try {
+      assert.equal(
+        scalar(
+          verified,
+          'select count(*) as value from expenses_feishu_receipt_accounts where auth_user_id = ?',
+          [targetAuthUserId],
+        ),
+        0,
+      )
+      assert.equal(
+        scalar(
+          verified,
+          'select count(*) as value from expenses_batches where owner_auth_user_id = ?',
+          [targetAuthUserId],
+        ),
+        0,
+      )
+    } finally {
+      verified.close()
+    }
+    await assert.rejects(stat(storedPath), /ENOENT/)
+    assert.deepEqual(await regularFilesBelow(quarantineRoot), [])
+  } finally {
+    await rm(tmpdir, { recursive: true, force: true })
   }
 })
 
@@ -3537,6 +3788,9 @@ test('account deletion orchestrator includes Expenses inspection and a verified 
       expenses.prepare(`insert into expenses_feishu_connection_drafts (
         auth_user_id, encrypted_app_secret
       ) values (?, 'ciphertext')`).run(targetAuthUserId)
+      expenses.prepare(`insert into expenses_feishu_receipt_accounts (
+        auth_user_id, encrypted_value
+      ) values (?, 'receipt-ciphertext')`).run(targetAuthUserId)
       expenses.prepare(`insert into expenses_feishu_submissions (
         id, batch_id, owner_auth_user_id, uuid
       ) values ('submission-target', 'batch-target', ?, 'uuid-target')`).run(targetAuthUserId)
@@ -3567,7 +3821,7 @@ test('account deletion orchestrator includes Expenses inspection and a verified 
       auditLogs: 1, ruleBackups: 1, settings: 1, batches: 1, batchItems: 1,
       batchFiles: 1, removableBatchFiles: 1, skippedBatchFiles: 0, unsafeBatchFiles: 0,
       exceptions: 1, feishuIdentityLinks: 1, feishuConnectionDrafts: 1, feishuSubmissions: 1,
-      feishuEvents: 1, pendingQuarantines: 0,
+      feishuReceiptAccounts: 1, feishuEvents: 1, pendingQuarantines: 0,
     })
     assert.equal(await readFile(storedPath, 'utf8'), 'expenses invoice')
 
@@ -3609,6 +3863,7 @@ test('account deletion orchestrator includes Expenses inspection and a verified 
       assert.equal(scalar(live, 'select count(*) as value from expenses_exceptions'), 0)
       assert.equal(scalar(live, 'select count(*) as value from expenses_feishu_identity_links'), 0)
       assert.equal(scalar(live, 'select count(*) as value from expenses_feishu_connection_drafts'), 0)
+      assert.equal(scalar(live, 'select count(*) as value from expenses_feishu_receipt_accounts'), 0)
       assert.equal(scalar(live, 'select count(*) as value from expenses_feishu_submissions'), 0)
       assert.equal(scalar(live, "select count(*) as value from expenses_feishu_events where id = 'event-target'"), 0)
       assert.equal(scalar(live, "select count(*) as value from expenses_feishu_events where id = 'event-keep'"), 1)
@@ -5197,6 +5452,7 @@ test('Stoka SQL clears all user references before deleting the profile', () => {
   )
   assert.match(summarySql, /user_permission_overrides/)
   assert.match(summarySql, /inventory_snapshots_operator_id/)
+  assert.match(summarySql, /shipment_import_mappings_updated_by/)
   assert.match(summarySql, /shipments_inventory_entered_by/)
   assert.match(summarySql, /platform_account_id = :'auth_user_id'/)
   assert.match(summarySql, /platform_session_reauth_blocks/)
@@ -5204,6 +5460,7 @@ test('Stoka SQL clears all user references before deleting the profile', () => {
   assert.match(applySql, /update customer_plan_split_templates\s+set created_by = null/)
   assert.match(applySql, /update actual_pickups\s+set created_by = null,\s+cancelled_by = null/)
   assert.match(applySql, /update inventory_snapshots\s+set operator_id = null/)
+  assert.match(applySql, /update shipment_import_mappings\s+set updated_by = null/)
   assert.match(applySql, /update shipments\s+set inventory_reminder_notified_by = null,\s+inventory_entered_by = null/)
   assert.match(applySql, /update calculation_runs\s+set triggered_by = null/)
   assert.match(applySql, /update allocations\s+set adjusted_by = null/)
@@ -5230,6 +5487,7 @@ test('Stoka SQL clears all user references before deleting the profile', () => {
   for (const ownershipTable of [
     'user_permission_overrides',
     'inventory_snapshots',
+    'shipment_import_mappings',
     'shipments',
     'shortages',
     'alerts',
@@ -5313,6 +5571,7 @@ test('Stoka erasure summary is an executable complete-contract zero-residual gat
     'operation_logs',
     'platform_session_reauth_blocks',
     'restore_jobs_requested_by',
+    'shipment_import_mappings_updated_by',
     'shipments_inventory_entered_by',
     'shipments_inventory_reminder_notified_by',
     'shortages_owner',

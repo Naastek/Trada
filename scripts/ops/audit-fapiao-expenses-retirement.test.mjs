@@ -154,6 +154,10 @@ function addFeishuSensitiveRows(db, secret) {
      approval_code, approval_definition_id, oauth_redirect_url, enabled, submit_mode, fields_json, category_options_json, updated_at)
     values ('admin', 'draft', 'draft-app', ?, ?, '', 'approval', '', 'https://invalid.example/callback', 1, 'review', '{}', '{}', ?)`)
     .run(secret, secret, NOW)
+  db.prepare(`insert into expenses_feishu_receipt_accounts
+    (auth_user_id, encrypted_value, updated_at)
+    values ('u1', 'receipt-account-ciphertext-do-not-print', ?)`)
+    .run(NOW)
 }
 
 function staticFixture() {
@@ -248,6 +252,16 @@ test('validates current schema columns, PK/not-null traits, unique indexes, and 
       label: 'Feishu approval definition column',
       edit(current) { current.expensesDb.exec('alter table expenses_feishu_connection_drafts drop column approval_definition_id') },
       expected: /expenses_feishu_connection_drafts:columns/,
+    },
+    {
+      label: 'encrypted receipt account column',
+      edit(current) { current.expensesDb.exec('alter table expenses_feishu_receipt_accounts drop column encrypted_value') },
+      expected: /expenses_feishu_receipt_accounts:columns/,
+    },
+    {
+      label: 'submitted approval archive column',
+      edit(current) { current.expensesDb.exec('alter table expenses_feishu_submissions drop column batch_title') },
+      expected: /expenses_feishu_submissions:columns/,
     },
     {
       label: 'primary key and not-null traits',
@@ -366,7 +380,7 @@ test('reports an offline frozen-copy inspection without exposing Feishu values a
   assert.equal(report.snapshotBoundary.databaseAndStorageCapturedAtomically, false)
   assert.equal(report.snapshotBoundary.stability.databases.fapiao.status, 'stable')
   assert.equal(report.databases.fapiao.requiredTableCount, 10)
-  assert.equal(report.databases.expenses.requiredTableCount, 16)
+  assert.equal(report.databases.expenses.requiredTableCount, 17)
   assert.equal(report.databases.passauth.requiredTableCount, 6)
   assert.equal(report.databases.fapiao.schemaMatchesExpected, true)
   assert.match(report.databases.fapiao.expectedShapeFingerprint, /^[a-f0-9]{64}$/)
@@ -386,7 +400,9 @@ test('reports an offline frozen-copy inspection without exposing Feishu values a
   }
   for (const forbidden of [
     'ciphertext-do-not-print', 'app-id-must-not-print', 'event-status-do-not-print', 'feishu-user-must-not-print',
+    'receipt-account-ciphertext-do-not-print',
     'encrypted_app_secret', 'encrypted_verification_token', 'encrypted_native_account_value', 'native_account_source_instance_code',
+    'encrypted_value',
   ]) assert.equal(JSON.stringify(report).includes(forbidden), false)
 })
 

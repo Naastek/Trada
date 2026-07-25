@@ -27,7 +27,8 @@ const groups = [
   },
   {
     name: 'Expenses base recovery',
-    pattern: /^Expenses (?!persistent quarantine journal|restores a partial legacy|control capture|journal exchange|operation-directory capture|never deletes FOREIGN installed|rejects a declared terminal basename)/,
+    isolateTests: true,
+    pattern: /^Expenses (?!persistent quarantine journal|restore duplicate capture|restores a partial legacy|control capture|journal exchange|operation-directory capture|never deletes FOREIGN installed|rejects a declared terminal basename)/,
   },
   {
     name: 'Expenses crash recovery',
@@ -39,7 +40,7 @@ const groups = [
   },
   {
     name: 'Expenses terminal recovery',
-    pattern: /^Expenses (?:restores a partial legacy|control capture|journal exchange|operation-directory capture|never deletes FOREIGN installed|rejects a declared terminal basename)/,
+    pattern: /^Expenses (?:restore duplicate capture|restores a partial legacy|control capture|journal exchange|operation-directory capture|never deletes FOREIGN installed|rejects a declared terminal basename)/,
   },
   {
     name: 'embedded deployment and cutover',
@@ -66,12 +67,19 @@ for (const name of names) {
   }
 }
 
+const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
 for (const group of groups) {
-  for (const variant of group.variants ?? [{ label: group.name, env: {} }]) {
+  const variants = group.isolateTests
+    ? names
+      .filter((name) => group.pattern.test(name))
+      .map((name) => ({ label: name, env: {}, pattern: `^${escapeRegex(name)}$` }))
+    : group.variants ?? [{ label: group.name, env: {} }]
+  for (const variant of variants) {
     const result = spawnSync(process.execPath, [
       '--test',
       '--test-concurrency=1',
-      `--test-name-pattern=${group.pattern.source}`,
+      `--test-name-pattern=${variant.pattern ?? group.pattern.source}`,
       testPath,
     ], {
       cwd: process.cwd(),

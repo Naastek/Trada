@@ -178,9 +178,14 @@ const DATABASE_SCHEMAS = Object.freeze({
       ['oauth_redirect_url', 'TEXT', 1], ['enabled', 'INTEGER', 1, 0, '1'], ['submit_mode', 'TEXT', 1, 0, "'review'"], ['fields_json', 'TEXT', 1],
       ['category_options_json', 'TEXT', 1, 0, "'{}'"], ['updated_at', 'TEXT', 1],
     ])),
+    expenses_feishu_receipt_accounts: table(columns([
+      ['auth_user_id', 'TEXT', 0, 1], ['encrypted_value', 'TEXT', 1], ['updated_at', 'TEXT', 1],
+    ])),
     expenses_feishu_submissions: table(columns([
       ['id', 'TEXT', 0, 1], ['batch_id', 'TEXT', 1], ['batch_updated_at', 'TEXT', 1], ['owner_auth_user_id', 'TEXT', 1],
-      ['actor_username', 'TEXT', 1, 0, "''"], ['actor_display_name', 'TEXT', 1, 0, "''"], ['uuid', 'TEXT', 1], ['status', 'TEXT', 1],
+      ['actor_username', 'TEXT', 1, 0, "''"], ['actor_display_name', 'TEXT', 1, 0, "''"],
+      ['batch_title', 'TEXT', 1, 0, "''"], ['total_amount_cents', 'INTEGER', 1, 0, '0'], ['invoice_count', 'INTEGER', 1, 0, '0'],
+      ['uuid', 'TEXT', 1], ['status', 'TEXT', 1],
       ['instance_code', 'TEXT', 1, 0, "''"], ['error_message', 'TEXT', 1, 0, "''"], ['audit_status', 'TEXT', 1, 0, "'pending'"], ['created_at', 'TEXT', 1],
       ['updated_at', 'TEXT', 1],
     ]), { indexes: [

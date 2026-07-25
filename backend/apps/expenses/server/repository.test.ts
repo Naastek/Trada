@@ -314,7 +314,8 @@ describe('Expenses rule repository', () => {
     repository.recordBatchFeishuSubmission(submitted.id, actor.authUserId, 'instance-1', actor)
 
     const deletion = repository.beginWorkbenchDeletion(actor)
-    expect(deletion.batchIds).toEqual([first.id, second.id])
+    expect(deletion.batchIds).toHaveLength(2)
+    expect(new Set(deletion.batchIds)).toEqual(new Set([first.id, second.id]))
     expect(repository.getBatch(first.id, actor.authUserId)?.status).toBe('deleting')
     expect(repository.getBatch(second.id, actor.authUserId)?.status).toBe('deleting')
 

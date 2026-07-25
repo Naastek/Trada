@@ -35,7 +35,8 @@ const FAPIAO_SNAPSHOT_RETRY_DELAY_MS = 50
 const EXPENSES_QUARANTINE_ROOT_NAME = '.trada-account-erasure-quarantine'
 const ACCOUNT_ERASURE_TERMINAL_ROOT_NAME = '.trada-account-erasure-terminal'
 const EXPENSES_QUARANTINE_JOURNAL_NAME = 'quarantine-journal.json'
-const EXPENSES_QUARANTINE_JOURNAL_SCHEMA_VERSION = 3
+const EXPENSES_QUARANTINE_JOURNAL_LEGACY_SCHEMA_VERSION = 3
+const EXPENSES_QUARANTINE_JOURNAL_SCHEMA_VERSION = 4
 const EXPENSES_JOURNAL_ENVELOPE_MAGIC = 'TRADA_EXPENSES_ERASURE_JOURNAL_V1'
 const EXPENSES_JOURNAL_ENVELOPE_HEADER_SIZE = 256
 const EXPENSES_JOURNAL_SLOT_HEADER_SIZE = 256
@@ -67,6 +68,7 @@ const STOKA_USER_REFERENCE_CONTRACT = Object.freeze([
   'public.operation_logs.user_id:YES:NO ACTION',
   'public.platform_session_reauth_blocks.stoka_user_id:NO:NO ACTION',
   'public.restore_jobs.requested_by:YES:NO ACTION',
+  'public.shipment_import_mappings.updated_by:YES:NO ACTION',
   'public.shipments.inventory_entered_by:YES:NO ACTION',
   'public.shipments.inventory_reminder_notified_by:YES:NO ACTION',
   'public.user_customer_scopes.user_id:NO:CASCADE',
@@ -87,6 +89,7 @@ const STOKA_ERASURE_SUMMARY_KEYS = Object.freeze([
   'operation_logs',
   'platform_session_reauth_blocks',
   'restore_jobs_requested_by',
+  'shipment_import_mappings_updated_by',
   'shipments_inventory_entered_by',
   'shipments_inventory_reminder_notified_by',
   'shortages_owner',
@@ -351,6 +354,7 @@ if sys.argv[1:] == ["probe"]:
     source_parent_ino,
     destination_parent_dev,
     destination_parent_ino,
+    input_length,
 ) = sys.argv[1:]
 
 assert_basename(source_name)
@@ -370,7 +374,11 @@ if operation == "mkdir-private":
     assert_parent(3, source_parent_dev, source_parent_ino)
     print(json.dumps({"created": created, "dev": captured[0], "ino": captured[1]}))
 elif operation == "create-private-file":
-    captured = create_private_file(3, source_name, sys.stdin.buffer.read())
+    expected_input_length = int(input_length)
+    contents = sys.stdin.buffer.read(expected_input_length)
+    if len(contents) != expected_input_length:
+        raise RuntimeError("private file input ended before the declared length")
+    captured = create_private_file(3, source_name, contents)
     assert_parent(3, source_parent_dev, source_parent_ino)
     print(json.dumps({
         "dev": captured[0],
@@ -644,6 +652,7 @@ const EXPENSES_CORE_SCHEMA = Object.freeze({
     'native_account_sync_pending',
   ],
   expenses_feishu_connection_drafts: ['auth_user_id', 'encrypted_app_secret', 'encrypted_verification_token'],
+  expenses_feishu_receipt_accounts: ['auth_user_id', 'encrypted_value', 'updated_at'],
   expenses_feishu_submissions: [
     'id', 'batch_id', 'owner_auth_user_id', 'actor_username', 'actor_display_name', 'instance_code',
   ],
@@ -2132,13 +2141,24 @@ function expensesTargetSnapshot(db, normalized) {
       'select * from expenses_feishu_connection_drafts where auth_user_id = ? order by auth_user_id',
       [normalized],
     ),
+    feishuReceiptAccounts: sqliteRowsForFingerprint(
+      db,
+      'select * from expenses_feishu_receipt_accounts where auth_user_id = ? order by auth_user_id',
+      [normalized],
+    ),
     feishuSubmissions: submissionRows,
     feishuEvents: eventRows,
   }
 }
 
-function expensesTargetFingerprint(db, normalized) {
-  return createHash('sha256').update(JSON.stringify(expensesTargetSnapshot(db, normalized))).digest('hex')
+export function expensesTargetFingerprint(
+  db,
+  normalized,
+  { includeReceiptAccounts = true } = {},
+) {
+  const snapshot = expensesTargetSnapshot(db, normalized)
+  if (!includeReceiptAccounts) delete snapshot.feishuReceiptAccounts
+  return createHash('sha256').update(JSON.stringify(snapshot)).digest('hex')
 }
 
 function assertExpensesMetadataMatchesBackup(liveDb, metadataBackupPath, storageDir, normalized) {
@@ -2624,6 +2644,7 @@ function runFinalEntryMutation({
     sourceParent.ino.toString(),
     destinationParent.dev.toString(),
     destinationParent.ino.toString(),
+    input === undefined ? '-' : String(input.length),
   ], {
     encoding: 'utf8',
     input,
@@ -3586,7 +3607,13 @@ export function readExpensesQuarantineJournal(journalPath) {
 }
 
 function validateExpensesJournalObject(journal, directory, storageDir) {
-  if (!journal || journal.schemaVersion !== EXPENSES_QUARANTINE_JOURNAL_SCHEMA_VERSION) {
+  if (
+    !journal ||
+    ![
+      EXPENSES_QUARANTINE_JOURNAL_LEGACY_SCHEMA_VERSION,
+      EXPENSES_QUARANTINE_JOURNAL_SCHEMA_VERSION,
+    ].includes(journal.schemaVersion)
+  ) {
     throw new Error('Unsupported Expenses quarantine journal schema')
   }
   const directoryName = path.basename(directory)
@@ -3651,6 +3678,19 @@ function validateExpensesJournalObject(journal, directory, storageDir) {
   }
   if (typeof journal.rowRefs.connectionDraft !== 'boolean') {
     throw new Error('Expenses quarantine journal contains an invalid connection draft identity')
+  }
+  if (
+    journal.schemaVersion === EXPENSES_QUARANTINE_JOURNAL_SCHEMA_VERSION &&
+    typeof journal.rowRefs.receiptAccount !== 'boolean'
+  ) {
+    throw new Error('Expenses quarantine journal contains an invalid receipt account identity')
+  }
+  if (
+    journal.schemaVersion === EXPENSES_QUARANTINE_JOURNAL_LEGACY_SCHEMA_VERSION &&
+    journal.rowRefs.receiptAccount !== undefined &&
+    typeof journal.rowRefs.receiptAccount !== 'boolean'
+  ) {
+    throw new Error('Expenses quarantine journal contains an invalid legacy receipt account identity')
   }
   const validOperationPhases = new Set([
     'prepared',
@@ -4896,6 +4936,7 @@ function expensesJournalRowState(db, operation, normalized) {
     refs.exceptions.length +
     refs.identityConnections.length +
     (refs.connectionDraft ? 1 : 0) +
+    (refs.receiptAccount ? 1 : 0) +
     refs.submissions.length +
     refs.events.length
   )
@@ -4920,6 +4961,13 @@ function expensesJournalRowState(db, operation, normalized) {
         [normalized],
       )
       : 0) +
+    (refs.receiptAccount
+      ? scalar(
+        db,
+        'select count(*) as value from expenses_feishu_receipt_accounts where auth_user_id = ?',
+        [normalized],
+      )
+      : 0) +
     countExpensesJournalIds(db, 'expenses_feishu_submissions', 'id', refs.submissions) +
     countExpensesJournalIds(db, 'expenses_feishu_events', 'id', refs.events)
   )
@@ -4928,6 +4976,13 @@ function expensesJournalRowState(db, operation, normalized) {
 
 function expensesTargetSnapshotIsEmpty(db, normalized) {
   return Object.values(expensesTargetSnapshot(db, normalized)).every((rows) => rows.length === 0)
+}
+
+function isLegacyExpensesReceiptAccountJournal(journal) {
+  return (
+    journal.schemaVersion === EXPENSES_QUARANTINE_JOURNAL_LEGACY_SCHEMA_VERSION &&
+    journal.rowRefs.receiptAccount === undefined
+  )
 }
 
 function recoverPendingExpensesQuarantine({
@@ -4954,18 +5009,51 @@ function recoverPendingExpensesQuarantine({
   }
 
   const { expected, present } = expensesJournalRowState(db, operation, normalized)
+  const legacyReceiptAccountJournal = isLegacyExpensesReceiptAccountJournal(operation.journal)
   if (present === expected) {
-    if (expensesTargetFingerprint(db, normalized) !== operation.journal.targetFingerprint) {
+    if (
+      expensesTargetFingerprint(db, normalized, {
+        includeReceiptAccounts: !legacyReceiptAccountJournal,
+      }) !== operation.journal.targetFingerprint
+    ) {
       throw new Error('Expenses quarantine recovery target rows no longer match the journal fingerprint')
     }
     removeExpensesQuarantineAtomicTemps(operation)
     restoreExpensesJournalOperation(operation)
     return { committedSummary: null, restored: true }
   }
-  if (present === 0 && expensesTargetSnapshotIsEmpty(db, normalized)) {
+  const targetRowsAreEmpty = legacyReceiptAccountJournal
+    ? Object.values(
+      Object.fromEntries(
+        Object.entries(expensesTargetSnapshot(db, normalized))
+          .filter(([key]) => key !== 'feishuReceiptAccounts'),
+      ),
+    ).every((rows) => rows.length === 0)
+    : expensesTargetSnapshotIsEmpty(db, normalized)
+  if (present === 0 && targetRowsAreEmpty) {
+    const legacyReceiptAccountCount = legacyReceiptAccountJournal
+      ? scalar(
+        db,
+        'select count(*) as value from expenses_feishu_receipt_accounts where auth_user_id = ?',
+        [normalized],
+      )
+      : 0
+    if (legacyReceiptAccountCount) {
+      db.prepare(
+        'delete from expenses_feishu_receipt_accounts where auth_user_id = ?',
+      ).run(normalized)
+    }
     removeExpensesQuarantineAtomicTemps(operation)
     cleanupCommittedExpensesJournalOperation(operation, { onQuarantinePhase })
-    return { committedSummary: operation.journal.summary, restored: false }
+    return {
+      committedSummary: {
+        ...operation.journal.summary,
+        ...(legacyReceiptAccountJournal
+          ? { feishuReceiptAccounts: legacyReceiptAccountCount }
+          : {}),
+      },
+      restored: false,
+    }
   }
   throw new Error(
     'Expenses quarantine recovery found mixed or identity-mismatched SQLite target row state; refusing file changes',
@@ -5269,6 +5357,9 @@ function inspectExpensesDeletion(db, storageDir, normalized) {
   const hasConnectionDraft = Boolean(db.prepare(
     'select auth_user_id from expenses_feishu_connection_drafts where auth_user_id = ?',
   ).get(normalized))
+  const hasReceiptAccount = Boolean(db.prepare(
+    'select auth_user_id from expenses_feishu_receipt_accounts where auth_user_id = ?',
+  ).get(normalized))
   return {
     batchItemRows,
     batchStoredPaths,
@@ -5282,6 +5373,7 @@ function inspectExpensesDeletion(db, storageDir, normalized) {
       exceptions: deletedExceptionRows.map((row) => row.id).sort(),
       identityConnections: identityRows.map((row) => row.connection_id).sort(),
       connectionDraft: hasConnectionDraft,
+      receiptAccount: hasReceiptAccount,
       submissions: submissionRows.map((row) => row.id).sort(),
       events: [...feishuEventIds].sort(),
     },
@@ -5298,6 +5390,7 @@ function inspectExpensesDeletion(db, storageDir, normalized) {
       exceptions: exceptionRows.length,
       feishuIdentityLinks: identityRows.length,
       feishuConnectionDrafts: hasConnectionDraft ? 1 : 0,
+      feishuReceiptAccounts: hasReceiptAccount ? 1 : 0,
       feishuSubmissions: submissionRows.length,
       feishuEvents: feishuEventIds.length,
     },
@@ -5404,6 +5497,9 @@ export function purgeExpensesSqlite({
         }
         if (sqliteTableExists(db, 'expenses_feishu_connection_drafts')) {
           db.prepare('delete from expenses_feishu_connection_drafts where auth_user_id = ?').run(normalized)
+        }
+        if (sqliteTableExists(db, 'expenses_feishu_receipt_accounts')) {
+          db.prepare('delete from expenses_feishu_receipt_accounts where auth_user_id = ?').run(normalized)
         }
         if (sqliteTableExists(db, 'expenses_feishu_submissions')) {
           db.prepare('delete from expenses_feishu_submissions where owner_auth_user_id = ?').run(normalized)
@@ -5730,6 +5826,7 @@ function stokaTargetSnapshotExpression(authExpr) {
       'customer_plan_split_templates', ${stokaJsonRows('customer_plan_split_templates', 'created_by in (select id from target)')},
       'actual_pickups', ${stokaJsonRows('actual_pickups', 'created_by in (select id from target) or cancelled_by in (select id from target)')},
       'inventory_snapshots', ${stokaJsonRows('inventory_snapshots', 'operator_id in (select id from target)')},
+      'shipment_import_mappings', ${stokaJsonRows('shipment_import_mappings', 'updated_by in (select id from target)')},
       'shipments', ${stokaJsonRows('shipments', 'inventory_reminder_notified_by in (select id from target) or inventory_entered_by in (select id from target)')},
       'calculation_runs', ${stokaJsonRows('calculation_runs', 'triggered_by in (select id from target)')},
       'allocations', ${stokaJsonRows('allocations', 'adjusted_by in (select id from target)')},
@@ -5769,6 +5866,7 @@ union all select 'customer_plan_split_templates_created_by', count(*)::bigint fr
 union all select 'actual_pickups_created_by', count(*)::bigint from actual_pickups where created_by in (select id from target)
 union all select 'actual_pickups_cancelled_by', count(*)::bigint from actual_pickups where cancelled_by in (select id from target)
 union all select 'inventory_snapshots_operator_id', count(*)::bigint from inventory_snapshots where operator_id in (select id from target)
+union all select 'shipment_import_mappings_updated_by', count(*)::bigint from shipment_import_mappings where updated_by in (select id from target)
 union all select 'shipments_inventory_reminder_notified_by', count(*)::bigint from shipments where inventory_reminder_notified_by in (select id from target)
 union all select 'shipments_inventory_entered_by', count(*)::bigint from shipments where inventory_entered_by in (select id from target)
 union all select 'calculation_runs_triggered_by', count(*)::bigint from calculation_runs where triggered_by in (select id from target)
@@ -6110,6 +6208,16 @@ select 'inventory_snapshots_operator_id', count(*)::bigint from updated;
 
 with target as (select id from users where auth_user_id = current_setting('trada.auth_user_id')),
 updated as (
+  update shipment_import_mappings
+  set updated_by = null,
+      updated_at = now()
+  where updated_by in (select id from target)
+  returning 1
+)
+select 'shipment_import_mappings_updated_by', count(*)::bigint from updated;
+
+with target as (select id from users where auth_user_id = current_setting('trada.auth_user_id')),
+updated as (
   update shipments
   set inventory_reminder_notified_by = null,
       inventory_entered_by = null,
@@ -6240,6 +6348,7 @@ begin
     union all select 1 from customer_plan_split_templates where created_by in (select id from target)
     union all select 1 from actual_pickups where created_by in (select id from target) or cancelled_by in (select id from target)
     union all select 1 from inventory_snapshots where operator_id in (select id from target)
+    union all select 1 from shipment_import_mappings where updated_by in (select id from target)
     union all select 1 from shipments where inventory_reminder_notified_by in (select id from target) or inventory_entered_by in (select id from target)
     union all select 1 from calculation_runs where triggered_by in (select id from target)
     union all select 1 from allocations where adjusted_by in (select id from target)

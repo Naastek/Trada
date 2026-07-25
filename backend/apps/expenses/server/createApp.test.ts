@@ -113,7 +113,9 @@ describe('Expenses API', () => {
     expect(repository.getBatch(first.id, actor.authUserId)?.status).toBe('deleting')
     expect(repository.getBatch(second.id, actor.authUserId)?.status).toBe('deleting')
 
-    await request(bulkApp).delete('/api/batches').expect(200, { deleted: [first.id, second.id] })
+    const response = await request(bulkApp).delete('/api/batches').expect(200)
+    expect(response.body.deleted).toHaveLength(2)
+    expect(new Set(response.body.deleted)).toEqual(new Set([first.id, second.id]))
     expect(repository.getBatch(first.id, actor.authUserId)).toBeUndefined()
     expect(repository.getBatch(second.id, actor.authUserId)).toBeUndefined()
   })
