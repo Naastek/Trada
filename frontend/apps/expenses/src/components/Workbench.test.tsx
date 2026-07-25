@@ -86,6 +86,17 @@ describe('Workbench', () => {
     expect(screen.queryByRole('button', { name: '默认飞书设置' })).not.toBeInTheDocument()
   })
 
+  it('places file export to the left of the top-right Feishu submission action', async () => {
+    renderLoaded()
+
+    const primaryActions = document.querySelector<HTMLElement>('.workbench-export-actions__primary')
+    if (!primaryActions) throw new Error('工作台主操作区不存在')
+    expect(within(primaryActions).getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual([
+      '同时导出 Excel 和 PDF',
+      '提交飞书费用报销',
+    ])
+  })
+
   it('uploads a taxi itinerary as a standalone batch attachment instead of creating a reimbursement item', async () => {
     const attachment = { id: 'attachment-1', batch_id: batch.id, kind: 'itinerary' as const, original_filename: '出租车行程单.pdf', stored_size_bytes: 2048, media_type: 'application/pdf' as const, status: 'active' as const, created_at: batch.created_at, updated_at: batch.updated_at }
     const payload = { batch, items: [autoItem], attachments: [], exceptions: [] }
