@@ -28,8 +28,8 @@ passauth_web_root="${TRADA_PASSAUTH_WEB_ROOT:-}"
 trada_selector_root="${TRADA_SELECTOR_WEB_ROOT:-}"
 formdesk_web_root="${TRADA_FORMDESK_WEB_ROOT:-}"
 seal_web_root="${TRADA_SEAL_WEB_ROOT:-}"
-fapiaorule_web_root="${TRADA_FAPIAORULE_WEB_ROOT:-}"
 expenses_web_root="${TRADA_EXPENSES_WEB_ROOT:-}"
+fapiaorule_web_root="${TRADA_FAPIAORULE_WEB_ROOT:-}"
 passauth_env_file="${TRADA_PASSAUTH_ENV_FILE:-}"
 passauth_data_dir="${TRADA_PASSAUTH_DATA_DIR:-}"
 formdesk_sqlite_path="${TRADA_FORMDESK_SQLITE_PATH:-}"
@@ -38,11 +38,14 @@ formdesk_data_dir="${TRADA_FORMDESK_DATA_DIR:-}"
 seal_sqlite_path="${TRADA_SEAL_SQLITE_PATH:-}"
 seal_storage_dir="${TRADA_SEAL_STORAGE_DIR:-}"
 seal_auth_bridge_env_file="${TRADA_SEAL_AUTH_BRIDGE_ENV_FILE:-}"
-fapiaorule_sqlite_path="${TRADA_FAPIAORULE_SQLITE_PATH:-}"
-fapiaorule_storage_dir="${TRADA_FAPIAORULE_STORAGE_DIR:-$(dirname "$fapiaorule_sqlite_path")/uploads}"
 expenses_sqlite_path="${TRADA_EXPENSES_SQLITE_PATH:-}"
 expenses_storage_dir="${TRADA_EXPENSES_STORAGE_DIR:-$(dirname "$expenses_sqlite_path")/uploads}"
 expenses_env_file="${TRADA_EXPENSES_ENV_FILE:-}"
+fapiaorule_sqlite_path="${TRADA_FAPIAORULE_SQLITE_PATH:-}"
+fapiaorule_storage_dir="${TRADA_FAPIAORULE_STORAGE_DIR:-}"
+if [[ -z "$fapiaorule_storage_dir" && -n "$fapiaorule_sqlite_path" ]]; then
+  fapiaorule_storage_dir="$(dirname "$fapiaorule_sqlite_path")/uploads"
+fi
 nginx_site="${TRADA_NGINX_SITE:-}"
 nginx_site_bak="${nginx_site}.bak"
 public_origin="${TRADA_PUBLIC_ORIGIN:-}"
@@ -132,7 +135,6 @@ require_value TRADA_PASSAUTH_WEB_ROOT "$passauth_web_root"
 require_value TRADA_SELECTOR_WEB_ROOT "$trada_selector_root"
 require_value TRADA_FORMDESK_WEB_ROOT "$formdesk_web_root"
 require_value TRADA_SEAL_WEB_ROOT "$seal_web_root"
-require_value TRADA_FAPIAORULE_WEB_ROOT "$fapiaorule_web_root"
 require_value TRADA_EXPENSES_WEB_ROOT "$expenses_web_root"
 require_value TRADA_PASSAUTH_ENV_FILE "$passauth_env_file"
 require_value TRADA_PASSAUTH_DATA_DIR "$passauth_data_dir"
@@ -142,7 +144,6 @@ require_value TRADA_FORMDESK_DATA_DIR "$formdesk_data_dir"
 require_value TRADA_SEAL_SQLITE_PATH "$seal_sqlite_path"
 require_value TRADA_SEAL_STORAGE_DIR "$seal_storage_dir"
 require_value TRADA_SEAL_AUTH_BRIDGE_ENV_FILE "$seal_auth_bridge_env_file"
-require_value TRADA_FAPIAORULE_SQLITE_PATH "$fapiaorule_sqlite_path"
 require_value TRADA_EXPENSES_SQLITE_PATH "$expenses_sqlite_path"
 require_value TRADA_EXPENSES_ENV_FILE "$expenses_env_file"
 require_value TRADA_NGINX_SITE "$nginx_site"
@@ -159,7 +160,6 @@ for remote_path_entry in \
   "TRADA_SELECTOR_WEB_ROOT:$trada_selector_root" \
   "TRADA_FORMDESK_WEB_ROOT:$formdesk_web_root" \
   "TRADA_SEAL_WEB_ROOT:$seal_web_root" \
-  "TRADA_FAPIAORULE_WEB_ROOT:$fapiaorule_web_root" \
   "TRADA_EXPENSES_WEB_ROOT:$expenses_web_root" \
   "TRADA_PASSAUTH_ENV_FILE:$passauth_env_file" \
   "TRADA_PASSAUTH_DATA_DIR:$passauth_data_dir" \
@@ -169,13 +169,20 @@ for remote_path_entry in \
   "TRADA_SEAL_SQLITE_PATH:$seal_sqlite_path" \
   "TRADA_SEAL_STORAGE_DIR:$seal_storage_dir" \
   "TRADA_SEAL_AUTH_BRIDGE_ENV_FILE:$seal_auth_bridge_env_file" \
-  "TRADA_FAPIAORULE_SQLITE_PATH:$fapiaorule_sqlite_path" \
-  "TRADA_FAPIAORULE_STORAGE_DIR:$fapiaorule_storage_dir" \
   "TRADA_EXPENSES_SQLITE_PATH:$expenses_sqlite_path" \
   "TRADA_EXPENSES_STORAGE_DIR:$expenses_storage_dir" \
   "TRADA_EXPENSES_ENV_FILE:$expenses_env_file" \
   "TRADA_NGINX_SITE:$nginx_site"; do
   require_absolute_remote_path "${remote_path_entry%%:*}" "${remote_path_entry#*:}"
+done
+
+for optional_remote_path_entry in \
+  "TRADA_FAPIAORULE_WEB_ROOT:$fapiaorule_web_root" \
+  "TRADA_FAPIAORULE_SQLITE_PATH:$fapiaorule_sqlite_path" \
+  "TRADA_FAPIAORULE_STORAGE_DIR:$fapiaorule_storage_dir"; do
+  if [[ -n "${optional_remote_path_entry#*:}" ]]; then
+    require_absolute_remote_path "${optional_remote_path_entry%%:*}" "${optional_remote_path_entry#*:}"
+  fi
 done
 
 if [[ "$public_origin" != https://* ]]; then
@@ -325,7 +332,6 @@ remote_values=(
   "$trada_selector_root"
   "$formdesk_web_root"
   "$seal_web_root"
-  "$fapiaorule_web_root"
   "$passauth_env_file"
   "$passauth_data_dir"
   "$formdesk_sqlite_path"
@@ -334,8 +340,6 @@ remote_values=(
   "$seal_sqlite_path"
   "$seal_storage_dir"
   "$seal_auth_bridge_env_file"
-  "$fapiaorule_sqlite_path"
-  "$fapiaorule_storage_dir"
   "$nginx_site"
   "$nginx_site_bak"
   "$health_attempts"
@@ -345,6 +349,9 @@ remote_values=(
   "$expenses_sqlite_path"
   "$expenses_storage_dir"
   "$expenses_env_file"
+  "$fapiaorule_web_root"
+  "$fapiaorule_sqlite_path"
+  "$fapiaorule_storage_dir"
 )
 encoded_remote_values=()
 for value in "${remote_values[@]}"; do
@@ -365,6 +372,4 @@ wait_for_public_status public-passauth "$public_origin/trada/passauth/"
 wait_for_public_status public-formdesk "$public_origin/trada/formdesk/"
 wait_for_public_status public-stoka "$public_origin/trada/stoka/"
 wait_for_public_status public-seal "$public_origin/trada/seal/"
-wait_for_public_status public-fapiao "$public_origin/trada/fapiao/"
 wait_for_public_status public-expenses "$public_origin/trada/expenses/"
-wait_for_public_redirect public-fapiaorule-legacy-redirect "$public_origin/trada/fapiaorule/rules?view=legacy" "$public_origin/trada/fapiao/rules?view=legacy"

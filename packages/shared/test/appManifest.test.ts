@@ -7,7 +7,6 @@ import {
   MODULE_KEYS,
   RUNTIME_ENABLED_APPS,
   TRADA_APP_MANIFEST,
-  getTradaApp,
   parseTradaAppManifest,
   type ModuleKey,
   type RuntimeEnabledAppKey,
@@ -56,14 +55,9 @@ describe('Trada app manifest', () => {
     expect(topologySource).not.toContain('fapiaorule')
   })
 
-  it('records Fapiao retirement as metadata without changing its current runtime availability', () => {
-    const fapiao = getTradaApp('fapiaorule')
-
-    expect(fapiao.lifecycle).toBe('retiring')
-    expect(fapiao.successorKey).toBe('expenses')
-    expect(fapiao.runtimeEnabled).toBe(true)
-    expect(fapiao.grantable).toBe(true)
-    expect(fapiao.publicBasePath).toBe('/trada/fapiao/')
+  it('keeps the retired Fapiao app out of runtime and grant metadata', () => {
+    expect(TRADA_APP_MANIFEST.some((app) => app.key === 'fapiaorule')).toBe(false)
+    expect((MODULE_KEYS as readonly string[]).includes('fapiaorule')).toBe(false)
   })
 
   it('requires a retiring app to name an active successor while preserving runtime metadata', () => {
@@ -85,18 +79,18 @@ describe('Trada app manifest', () => {
           backend: { workspace: 'backend/apps/platform', packageName: '@trada/platform-api', sourceRoots: ['server'] },
         },
         {
-          key: 'fapiaorule',
-          technicalKey: 'fapiaorule',
-          label: 'Fapiao',
+          key: 'legacy-tool',
+          technicalKey: 'legacy-tool',
+          label: 'Legacy Tool',
           kind: 'shared-tool',
           lifecycle: 'retiring',
           runtimeEnabled: false,
           grantable: true,
           localPort: 8793,
-          publicBasePath: '/trada/fapiao/',
-          apiBasePath: '/trada/fapiao/api',
-          frontend: { workspace: 'frontend/apps/fapiaorule', packageName: '@trada/fapiaorule-web', sourceRoots: ['src'] },
-          backend: { workspace: 'backend/apps/fapiaorule', packageName: '@trada/fapiaorule-api', sourceRoots: ['server'] },
+          publicBasePath: '/trada/legacy-tool/',
+          apiBasePath: '/trada/legacy-tool/api',
+          frontend: { workspace: 'frontend/apps/legacy-tool', packageName: '@trada/legacy-tool-web', sourceRoots: ['src'] },
+          backend: { workspace: 'backend/apps/legacy-tool', packageName: '@trada/legacy-tool-api', sourceRoots: ['server'] },
         },
       ],
     })).toThrow(/successorKey/)

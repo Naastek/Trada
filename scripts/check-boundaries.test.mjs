@@ -616,7 +616,7 @@ test('business modules share the required-mode verifier URL parser and Seal has 
   )
   assert.match(sharedModuleAccess, /export function parsePlatformAuthVerifyUrl/)
 
-  for (const app of ['formdesk', 'seal', 'fapiaorule']) {
+  for (const app of ['formdesk', 'seal', 'expenses']) {
     const runtimeConfig = await readFile(
       path.join(repoRoot, 'backend/apps', app, 'server/runtimeConfig.ts'),
       'utf8',
@@ -648,7 +648,7 @@ test('coverage docs consistently record plan and order object history as Covered
 })
 
 test('business-module env templates select required PassAuth mode', async () => {
-  for (const app of ['formdesk', 'stoka', 'seal', 'fapiaorule']) {
+  for (const app of ['formdesk', 'stoka', 'seal', 'expenses']) {
     const template = await readFile(path.join(repoRoot, 'backend/apps', app, '.env.example'), 'utf8')
     assert.match(template, /^PLATFORM_AUTH_MODE=required$/m, `${app} template must use required auth mode`)
     assert.doesNotMatch(template, /^PLATFORM_AUTH_MODE=(?:off|bridge)$/m)

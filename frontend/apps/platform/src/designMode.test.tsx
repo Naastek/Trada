@@ -57,28 +57,28 @@ describe('Platform Design Mode', () => {
     expect(screen.getByLabelText('FormDesk 已开通')).toBeInTheDocument()
     expect(screen.getByLabelText('Stoka 已开通')).toBeInTheDocument()
     expect(screen.getByLabelText('Seal 已开通')).toBeInTheDocument()
-    expect(screen.getByLabelText('Fapiao 已开通')).toBeInTheDocument()
+    expect(screen.getByLabelText('Expenses 已开通')).toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('button', { name: '管理所有账号' }))
 
     expect(await screen.findByRole('heading', { name: '权限管理' })).toBeInTheDocument()
     expect((await screen.findAllByText('运营设计账号')).length).toBeGreaterThan(0)
-    expect(screen.getByRole('columnheader', { name: 'Fapiao' })).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: 'Expenses' })).toBeInTheDocument()
   })
 
-  it('returns the Fapiao grant when the design-mode App switch is saved', async () => {
+  it('returns the Expenses grant when the design-mode App switch is saved', async () => {
     const designFetch = createPlatformDesignModeFetch()
     const response = await designFetch(
-      '/api/passauth/accounts/DESIGN-PASSAUTH-PLANNER/module-grants/fapiaorule',
+      '/api/passauth/accounts/DESIGN-PASSAUTH-PLANNER/module-grants/expenses',
       { method: 'PUT', body: JSON.stringify({ enabled: true }) },
     )
 
     expect(await response.json()).toEqual({
       grant: {
         accountId: 'DESIGN-PASSAUTH-PLANNER',
-        moduleKey: 'fapiaorule',
+        moduleKey: 'expenses',
         enabled: true,
-        roleLabel: 'Fapiao 用户',
+        roleLabel: 'Expenses 用户',
       },
     })
   })
@@ -127,18 +127,18 @@ describe('Platform Design Mode', () => {
     expect(first.account.id).not.toBe(second.account.id)
   })
 
-  it('keeps planner Fapiao entry status aligned with its disabled grant', async () => {
+  it('keeps planner Expenses entry status aligned with its disabled grant', async () => {
     const response = await createPlatformDesignModeFetch()(
       '/api/passauth/accounts/DESIGN-PASSAUTH-PLANNER/module-access-status',
     )
 
-    expect((await response.json()).fapiaorule).toEqual({
-      moduleKey: 'fapiaorule',
+    expect((await response.json()).expenses).toEqual({
+      moduleKey: 'expenses',
       grantEnabled: false,
       profileLinked: true,
       localStatus: 'active',
       canOpen: false,
-      blockingReason: 'Fapiao 共享访问开关未打开',
+      blockingReason: 'Expenses 共享访问开关未打开',
     })
   })
 })

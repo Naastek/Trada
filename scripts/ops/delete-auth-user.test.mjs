@@ -6278,7 +6278,9 @@ test('deploy waits for every backend and the HTTPS edge before reporting success
   assert.match(script, /https:\/\/127\.0\.0\.1\/trada\/fapiao\//)
   assert.match(launcher, /require_value TRADA_PUBLIC_ORIGIN/)
   assert.match(launcher, /wait_for_public_status public-passauth/)
-  assert.match(launcher, /wait_for_public_redirect public-fapiaorule-legacy-redirect/)
+  assert.match(launcher, /wait_for_public_status public-expenses/)
+  assert.match(script, /wait_for_http_status public-fapiao-retired/)
+  assert.doesNotMatch(launcher, /public-fapiaorule-legacy-redirect/)
   assert.doesNotMatch(launcher.match(/wait_for_public_status\(\)[\s\S]*?^\}/m)?.[0] ?? '', /-k/)
 })
 
@@ -7113,7 +7115,7 @@ test('deploy production executes the uploaded controller instead of an inline SS
     await writeFile(keyPath, 'test deploy key\n')
     await writeFile(nginxPath, 'server {}\n')
     await writeFile(path.join(binDir, 'rsync'), '#!/usr/bin/env bash\nexit 0\n')
-    await writeFile(path.join(binDir, 'curl'), '#!/usr/bin/env bash\nurl="${!#}"\ncase "$url" in\n  *"/trada/fapiaorule/rules?view=legacy")\n    printf "308 https://public.example.invalid/trada/fapiao/rules?view=legacy"\n    ;;\n  *)\n    printf "200"\n    ;;\nesac\n')
+    await writeFile(path.join(binDir, 'curl'), '#!/usr/bin/env bash\nprintf "200"\n')
     await writeFile(
       path.join(binDir, 'ssh'),
       `#!/usr/bin/env bash\nfor arg in "$@"; do printf '%s\\0' "$arg"; done > ${shellSingleQuote(capturePath)}\n`,
@@ -7186,6 +7188,11 @@ test('deploy uses real rsync for special-character paths accepted by the systemd
     "/var/lib/Expenses O'Hare/uploads",
     "/etc/Expenses-O'Hare/expenses.env",
   ]
+  const activeRemoteValues = [
+    ...remoteValues.slice(0, 5),
+    ...remoteValues.slice(6, 14),
+    ...remoteValues.slice(16),
+  ]
 
   try {
     await mkdir(binDir)
@@ -7252,7 +7259,7 @@ printf '%s' "$remote_command" > ${shellSingleQuote(remoteRsyncCommandCapturePath
 exec ${shellSingleQuote(process.execPath)} ${shellSingleQuote(rsyncRelayPath)} ${shellSingleQuote(remoteRsyncProtocolCapturePath)} "$remote_command"
 `,
     )
-    await writeFile(path.join(binDir, 'curl'), '#!/usr/bin/env bash\nurl="${!#}"\ncase "$url" in\n  *"/trada/fapiaorule/rules?view=legacy")\n    printf "308 https://public.example.invalid/trada/fapiao/rules?view=legacy"\n    ;;\n  *)\n    printf "200"\n    ;;\nesac\n')
+    await writeFile(path.join(binDir, 'curl'), '#!/usr/bin/env bash\nprintf "200"\n')
     await writeCommittedDeployGitFixture(binDir)
     await Promise.all(['ssh', 'curl'].map((name) => chmod(path.join(binDir, name), 0o755)))
 
@@ -7301,14 +7308,15 @@ exec ${shellSingleQuote(process.execPath)} ${shellSingleQuote(rsyncRelayPath)} $
     const encodedArgs = remoteCommand.match(/deploy-production-remote\.sh" ([A-Za-z0-9+/= ]+)$/)?.[1].split(' ') ?? []
     const decodedArgs = encodedArgs.map((value) => Buffer.from(value, 'base64').toString('utf8'))
     assert.equal(decodedArgs.length, 25)
-    assert.deepEqual(decodedArgs.slice(0, 19), remoteValues)
-    assert.match(decodedArgs[19], /^[a-f0-9]+-[0-9]{8}T[0-9]{6}Z-[0-9]+$/)
-    assert.equal(decodedArgs[20], 'https://public.example.invalid')
-    assert.deepEqual(decodedArgs.slice(21), expensesValues)
+    assert.deepEqual(decodedArgs.slice(0, 16), activeRemoteValues)
+    assert.match(decodedArgs[16], /^[a-f0-9]+-[0-9]{8}T[0-9]{6}Z-[0-9]+$/)
+    assert.equal(decodedArgs[17], 'https://public.example.invalid')
+    assert.deepEqual(decodedArgs.slice(18, 22), expensesValues)
+    assert.deepEqual(decodedArgs.slice(22), [remoteValues[5], remoteValues[14], remoteValues[15]])
 
     const rsyncSshArgs = (await readFile(rsyncSshCapturePath)).toString('utf8').split('\0').filter(Boolean)
     assert.deepEqual(rsyncSshArgs.slice(0, 5), ['-i', keyPath, '-p', '2222', 'deploy@example.invalid'])
-    const incomingRoot = path.join(remoteRoot, '.trada-deploy', `incoming-${decodedArgs[19]}`)
+    const incomingRoot = path.join(remoteRoot, '.trada-deploy', `incoming-${decodedArgs[16]}`)
     const encodedRemoteRoot = Buffer.from(incomingRoot, 'utf8').toString('base64')
     assert.match(remoteRsyncCommand, /cd --/)
     assert.match(remoteRsyncCommand, /base64 -d/)

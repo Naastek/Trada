@@ -1,7 +1,5 @@
 import { TRADA_APP_MANIFEST, } from './appManifest.js';
-export const SHARED_TOOL_KEYS = TRADA_APP_MANIFEST
-    .filter((app) => app.kind === 'shared-tool')
-    .map((app) => app.key);
+export const SHARED_TOOL_KEYS = [];
 function appRecord(read) {
     return Object.fromEntries(TRADA_APP_MANIFEST.map((app) => [app.key, read(app)]));
 }

@@ -112,33 +112,6 @@ export const RAW_TRADA_APP_MANIFEST = {
             }
         },
         {
-            "key": "fapiaorule",
-            "technicalKey": "fapiaorule",
-            "label": "Fapiao",
-            "kind": "shared-tool",
-            "lifecycle": "retiring",
-            "successorKey": "expenses",
-            "runtimeEnabled": true,
-            "grantable": true,
-            "localPort": 8793,
-            "publicBasePath": "/trada/fapiao/",
-            "apiBasePath": "/trada/fapiao/api",
-            "frontend": {
-                "workspace": "frontend/apps/fapiaorule",
-                "packageName": "@trada/fapiaorule-web",
-                "sourceRoots": [
-                    "src"
-                ]
-            },
-            "backend": {
-                "workspace": "backend/apps/fapiaorule",
-                "packageName": "@trada/fapiaorule-api",
-                "sourceRoots": [
-                    "server"
-                ]
-            }
-        },
-        {
             "key": "expenses",
             "technicalKey": "expenses",
             "label": "Expenses",

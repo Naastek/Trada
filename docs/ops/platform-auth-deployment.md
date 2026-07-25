@@ -2,9 +2,9 @@
 
 PassAuth is the shared account authority for Trada. It owns shared usernames,
 password hashes, account status, sessions, module grants, and platform audit
-entries only. FormDesk, Stoka, Seal, Fapiao, and Expenses keep their own business
-profiles, permissions, data, assets, and audit logs. Expenses is the successor
-implementation; Fapiao remains an isolated compatibility App until retirement.
+entries only. FormDesk, Stoka, Seal, and Expenses keep their own business
+profiles, permissions, data, assets, and audit logs. Fapiao is retired; only its
+historical-data erasure adapter remains for archived data.
 
 Deployment and online SQLite backup tooling requires Node.js `>=22.16.0`.
 
@@ -38,18 +38,19 @@ The detailed production deployment note that used to live here has been moved to
 /trada/stoka/api/*
 /trada/seal/
 /trada/seal/api/*
-/trada/fapiao/
-/trada/fapiao/api/*
 /trada/expenses/
 /trada/expenses/api/*
 ```
 
 These module-prefixed API routes are the current Trada deployment contract. Root
 `/api/*` is retired and is not present in the Trada template; do not use it for
-PassAuth, FormDesk, Stoka, Seal, Fapiao, Expenses, compatibility routing, or future module APIs.
+PassAuth, FormDesk, Stoka, Seal, Expenses, compatibility routing, or future module APIs.
 Legacy root-level Trada routes such as `/login`, `/formdesk/`, `/stoka/`,
-`/seal/`, `/fapiaorule/`, `/fapiao/`, `/expenses/`, and `/passauth/api/*` are
+`/seal/`, `/expenses/`, and `/passauth/api/*` are
 also not public Trada routes on the shared server.
+
+Retired `/trada/fapiao/*` and `/trada/fapiaorule/*` requests must return 404;
+they are not compatibility aliases for Expenses.
 
 Non-Trada prefixes, loopback ports, service names, deploy roots, certificate
 paths, and health checks are maintained only in the shared server information
@@ -106,23 +107,6 @@ SEAL_STORAGE_DIR=<seal-storage-dir>
 LIBREOFFICE_BIN=<soffice-bin-path>
 ```
 
-Fapiao:
-
-```env
-TRADA_INTERNAL_TOKEN=<same-internal-token>
-PLATFORM_AUTH_MODE=required
-PLATFORM_AUTH_VERIFY_URL=<passauth-internal-verify-url>
-PLATFORM_SESSION_COOKIE_NAME=passauth_session
-SQLITE_PATH=<fapiaorule-sqlite-path>
-```
-
-Fapiao is a grant-controlled shared tool: each account needs an enabled
-`fapiaorule` entry in `module_grants`; new accounts and newly registered apps
-default to disabled. It does not use a module-local profile or business role.
-Its systemd unit reads `TRADA_INTERNAL_TOKEN` from the same shared
-auth environment file as Seal; the required-mode verifier URL and cookie name
-use the same production values as Seal.
-
 Expenses:
 
 ```env
@@ -148,7 +132,7 @@ by itself and bootstrap stays disabled. Configuring a non-empty password with a
 missing or blank username is invalid in every production-like environment.
 
 `NODE_ENV` follows one fail-closed rule across PassAuth, FormDesk, Stoka, Seal,
-Fapiao, and Expenses: an empty value, `development`, and `test` are non-production; every other
+and Expenses: an empty value, `development`, and `test` are non-production; every other
 non-empty value is production-like, including `production`, `staging`, and
 `qa`. Production-like environments enforce the existing strong-secret,
 non-placeholder, explicit auth-mode, secure-cookie, and trusted-proxy guards.
@@ -174,8 +158,8 @@ non-retryable and reports `committed: true`.
 3. Build shared code and apps.
 4. Copy frontend build outputs to the host paths recorded in the shared server
    information directory.
-5. Install or update service units for PassAuth, FormDesk, Seal, Fapiao, and Expenses.
-6. Restart PassAuth, FormDesk, Seal, Fapiao, Expenses, and the Stoka compose service.
+5. Install or update service units for PassAuth, FormDesk, Seal, and Expenses; stop and disable any legacy Fapiao unit.
+6. Restart PassAuth, FormDesk, Seal, Expenses, and the Stoka compose service.
 7. Install the production Nginx config from the shared server information
    directory, run `nginx -t`, and reload Nginx only after the test succeeds.
 8. Require `TRADA_PUBLIC_ORIGIN=<https-origin>` in the private deployment env;
@@ -266,8 +250,10 @@ schema, inspects the target rows/files, and preflights Stoka. No account freeze,
 quarantine recovery, backup write, or App mutation is allowed until that
 all-App preflight succeeds. `apply` then requires `--confirmation 完全删除`,
 freezes PassAuth, and verifies SQLite/file backups plus the manifest before any
-App erasure phase starts. Fapiao and Expenses are separate adapters in that
-orchestrator; this is not a shared rules, upload, or Feishu integration.
+App erasure phase starts. Archived Fapiao data and active Expenses are separate
+adapters in that orchestrator; this is not a shared rules, upload, or Feishu
+integration. The Fapiao adapter exists only so retained historical data can
+honor account-erasure requests.
 
 The current ownership coverage is deliberately App-local:
 
@@ -285,10 +271,10 @@ The current ownership coverage is deliberately App-local:
   assets, audits, shared connection updater, and mapping updater are
   pseudonymized. Shared connection secrets remain Seal-owned and are not moved
   into Expenses.
-- Fapiao pseudonymizes audits, rule backups, settings, retained exception
-  resolver identity, and removes owned batches/items/files. Fapiao remains a
-  separate compatibility adapter while it is retiring; new reimbursement and
-  Feishu behavior still belongs only to Expenses. Verified Fapiao owned files
+- The legacy Fapiao data adapter pseudonymizes audits, rule backups, settings,
+  retained exception resolver identity, and removes owned batches/items/files.
+  It does not expose a runtime App; all reimbursement and Feishu behavior
+  belongs only to Expenses. Verified historical Fapiao owned files
   use the same account-erasure final-entry bridge and fixed terminal marker, but
   keep Fapiao-local storage, backups, metadata, and lifecycle boundaries. The
   bridge sanitizes and fsyncs the already-held verified inode before publishing
@@ -318,7 +304,7 @@ checked again inside the Stoka deletion transaction. A target row added or
 changed after backup is a hard stop and is never absorbed into a new backup or
 silently deleted.
 
-Fapiao and Expenses metadata/file snapshot pairing uses a new private UUID
+The legacy Fapiao adapter and Expenses metadata/file snapshot pairing use a new private UUID
 artifact basename for every attempt. An unstable or interrupted attempt is
 retained byte-for-byte and is never removed or reused by the online deletion
 command; only the final mutually consistent attempt is bound into the manifest.
@@ -332,7 +318,7 @@ files; the deletion command never applies `chmod` to a pathname after creation.
 directory. It binds the normalized auth user ID, Stoka mode, frozen-account
 result, exact `backup-manifest.json` SHA-256, artifact key set, per-App initial
 target fingerprints, and ordered phase results. The phase order is Expenses,
-Fapiao, Seal, FormDesk, Stoka, then PassAuth, so the shared account is removed
+legacy Fapiao data, Seal, FormDesk, Stoka, then PassAuth, so the shared account is removed
 last. Checkpoint replacement is atomic and fsynced.
 The first checkpoint publication is a verified no-replace rename. Each later
 publication atomically exchanges a private UUID temporary file with the current
@@ -382,7 +368,7 @@ submissions, and inbound Feishu event rows whose `applicant_feishu_user_id`
 matches that identity or whose instance is the native-account source / an owned
 submission. It pseudonymizes retained local audit/config references. The adapter
 never calls a Feishu API, changes the independent Seal integration, or changes
-the still-active Fapiao adapter.
+the archived Fapiao data adapter.
 
 Expenses inspection fails closed unless the selected SQLite file already exists
 and contains the current batch, item, audit, exception, Feishu connection,
@@ -474,20 +460,20 @@ manifest remain authoritative. Terminal operation directories are deliberately
 outside the retry scan, so completed terminal state does not block a later
 deletion.
 
-Fapiao likewise commits its App-local metadata transaction before terminally
+The legacy Fapiao data adapter likewise commits its archived App-local metadata transaction before terminally
 capturing verified owned files. A post-commit file error is recovery-required:
-the Fapiao phase remains uncheckpointed, later Apps do not start, and the next
+the legacy Fapiao phase remains uncheckpointed, later Apps do not start, and the next
 run uses the original metadata/file backups to finish the idempotent cleanup.
 If the process is killed between that commit and cleanup, verified plaintext may
 remain temporarily at its original live path; the interrupted command has not
 reported completion, and a retry must finish cleanup before the phase can be
 checkpointed or the overall deletion can succeed.
-Fapiao has no Expenses quarantine journal and does not share Expenses storage or
+The legacy Fapiao adapter has no Expenses quarantine journal and does not share Expenses storage or
 business state.
 
 At the cross-App orchestration boundary, any Expenses post-commit warning is a
 recovery-required stop, not a completed phase. The durable checkpoint keeps
-`phases.expenses=false`; Fapiao, Seal, FormDesk, Stoka, and PassAuth do not start.
+`phases.expenses=false`; legacy Fapiao data, Seal, FormDesk, Stoka, and PassAuth phases do not start.
 The next `apply` with the same backup directory revisits the existing Expenses
 journal or the already-committed postcondition, finishes terminal cleanup, and
 only then checkpoints Expenses and continues to later Apps. The orchestrator

@@ -14,9 +14,9 @@
 
 ## Current lifecycle
 
-- `expenses` is active and is the successor to `fapiaorule`.
-- `fapiaorule` remains technically keyed as `fapiaorule`, public at `/trada/fapiao/`, runtime-enabled and grantable while parity, migration and retirement acceptance are incomplete.
-- The manifest must not be used to silently redirect, hide, disable or delete Fapiao. A future cutover needs its own explicit migration, verification and authorization.
+- `expenses` is active and owns current invoice-rule and reimbursement workflows.
+- Fapiao was retired on 2026-07-25 and is no longer a manifest entry, workspace, technical key, grantable App or runtime route.
+- A retired App may remain in historical records or a data-erasure adapter, but it must not be reintroduced into the manifest to make archived data executable.
 
 ## Required agent workflow
 

@@ -10,9 +10,7 @@ type SharedToolAppEntry = Extract<
 >
 
 export type SharedToolKey = SharedToolAppEntry['key']
-export const SHARED_TOOL_KEYS: readonly SharedToolKey[] = TRADA_APP_MANIFEST
-  .filter((app): app is SharedToolAppEntry => app.kind === 'shared-tool')
-  .map((app) => app.key)
+export const SHARED_TOOL_KEYS: readonly SharedToolKey[] = []
 export type RuntimeAppKey = AppKey
 
 function appRecord<Value>(read: (app: typeof TRADA_APP_MANIFEST[number]) => Value): Readonly<Record<AppKey, Value>> {

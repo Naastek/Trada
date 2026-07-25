@@ -65,7 +65,7 @@ const ACCOUNT_TABLE_COLUMNS: readonly DataTableColumnSpec[] = [
 ]
 
 const ACCOUNT_TABLE_STYLE = {
-  '--trada-data-table-min-width': '88.5rem',
+  '--trada-data-table-min-width': '84rem',
 } as CSSProperties
 
 function ModuleGrantCell({

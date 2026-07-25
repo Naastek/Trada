@@ -27,18 +27,21 @@ Trada owns only the `/trada/` prefixed routes on the shared origin:
 /trada/formdesk/
 /trada/stoka/
 /trada/seal/
-/trada/fapiao/
+/trada/expenses/
 /trada/passauth/api/*
 /trada/formdesk/api/*
 /trada/stoka/api/*
 /trada/seal/api/*
-/trada/fapiao/api/*
+/trada/expenses/api/*
 ```
 
 Root `/api/*` is retired and must not be used as a compatibility entry point,
 new module entry point, or new platform API path. Legacy root-level Trada routes
-such as `/login`, `/formdesk/`, `/stoka/`, `/seal/`, `/fapiaorule/`, `/fapiao/`, and `/passauth/api/*` are
+such as `/login`, `/formdesk/`, `/stoka/`, `/seal/`, `/expenses/`, and `/passauth/api/*` are
 not the current shared-server deployment contract.
+
+Retired `/trada/fapiao/*` and `/trada/fapiaorule/*` routes return 404 and never
+redirect into Expenses.
 
 Non-Trada prefixes, loopback ports, service names, deploy roots, certificate
 paths, and health checks are maintained only in the shared server information
@@ -59,13 +62,14 @@ curl -sS -o /tmp/verify-account-center.html -w 'account_center:%{http_code}\n' "
 curl -sS -o /tmp/verify-formdesk.html -w 'formdesk:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/formdesk/"
 curl -sS -o /tmp/verify-stoka.html -w 'stoka:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/stoka/"
 curl -sS -o /tmp/verify-seal.html -w 'seal:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/seal/"
-curl -sS -o /tmp/verify-fapiao.html -w 'fapiao:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/fapiao/"
+curl -sS -o /tmp/verify-expenses.html -w 'expenses:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/expenses/"
+curl -sS -o /tmp/verify-retired-fapiao.html -w 'fapiao_retired:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/fapiao/"
 curl -sS -o /tmp/verify-passauth-me.json -w 'passauth_me:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/passauth/api/auth/me"
 curl -sS -o /tmp/verify-formdesk-bootstrap.json -w 'formdesk_api:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/formdesk/api/bootstrap"
 curl -sS -o /tmp/verify-stoka-health.json -w 'stoka_health:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/stoka/api/health"
 curl -sS -o /tmp/verify-stoka-me.json -w 'stoka_me:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/stoka/api/me"
 curl -sS -o /tmp/verify-seal-bootstrap.json -w 'seal_api:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/seal/api/bootstrap"
-curl -sS -o /tmp/verify-fapiao-rules.json -w 'fapiao_api:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/fapiao/api/rules"
+curl -sS -o /tmp/verify-expenses-rules.json -w 'expenses_api:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/expenses/api/rules"
 ```
 
 Expected status codes for Trada routes:
@@ -78,13 +82,14 @@ account_center:200
 formdesk:200
 stoka:200
 seal:200
-fapiao:200
+expenses:200
+fapiao_retired:404
 passauth_me:200
 formdesk_api:401
 stoka_health:200
 stoka_me:401
 seal_api:401
-fapiao_api:401
+expenses_api:401
 ```
 
 ## Deployment Notes
@@ -108,7 +113,7 @@ loopback edge checks finish, the script checks the selector and all five shells
 through this origin with normal TLS validation; it never uses `-k` for public
 checks. Certificate, connection, or non-200 responses make deployment fail.
 
-FormDesk, Stoka, Seal, and Fapiao use `PLATFORM_AUTH_MODE=required` in the production
+FormDesk, Stoka, Seal, and Expenses use `PLATFORM_AUTH_MODE=required` in the production
 steady state. `bridge` is a deliberate migration-only setting: use it only after
 dry-run and verified backups, then switch back to `required` after apply and
 manual login checks. Production configuration must not silently default to
@@ -158,7 +163,7 @@ retain locks indefinitely.
 While those locks are held, deploy creates a release-bound evidence set under
 `.trada-deploy/backups/<release-id>/`. The directory is mode `0700`; the four
 SQLite artifacts, PostgreSQL dump, and manifest are mode `0600` from creation.
-PassAuth, FormDesk, Seal, and Fapiao require Node.js `>=22.16.0`, use SQLite's online
+PassAuth, FormDesk, Seal, and Expenses require Node.js `>=22.16.0`, use SQLite's online
 backup API, and must pass
 `quick_check`, database-identity, size, and SHA-256 verification. Stoka uses a
 plain `pg_dump` with a consistent serializable-deferrable snapshot and must pass

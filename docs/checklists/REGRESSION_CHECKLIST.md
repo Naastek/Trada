@@ -30,5 +30,5 @@
 - [ ] 会话令牌不入 localStorage/sessionStorage；前端缓存按用户隔离。
 
 ## 认证/账号中心回归
-- [ ] 登录、切换 FormDesk/Stoka/Seal/Fapiao/Expenses、普通用户权限、账号禁用、退出流程。
+- [ ] 登录、切换 FormDesk/Stoka/Seal/Expenses、普通用户权限、账号禁用、退出流程。
 - [ ] 共享 auth 未持久化 FormDesk/Stoka/Seal 业务字段。

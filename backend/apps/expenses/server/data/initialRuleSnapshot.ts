@@ -1,7 +1,7 @@
 import type { CustomItemType } from '../ruleEngine.js'
 
 /**
- * Sanitized copy of the effective Fapiao item-type overrides at the moment
+ * Sanitized copy of the legacy invoice-rule item-type overrides at the moment
  * Expenses was split into an independent app. These rows are inserted only
  * when missing, so later Expenses edits always win on restart.
  */

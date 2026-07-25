@@ -21,9 +21,8 @@ const APP_SWITCH_PRESENTATION = {
   formdesk: { description: '制单', order: 10 },
   stoka: { description: '计划', order: 20 },
   seal: { description: '用印', order: 30 },
-  fapiaorule: { description: '发票', order: 40 },
-  expenses: { description: '报销', order: 50 },
-  passauth: { description: '账号', order: 60 },
+  expenses: { description: '报销', order: 40 },
+  passauth: { description: '账号', order: 50 },
 } satisfies Record<RuntimeEnabledAppKey, AppSwitchPresentation>
 
 type AppSwitchManifestEntry = {

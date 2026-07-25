@@ -15,8 +15,6 @@ const formDeskApp = await readFile(new URL('../../formdesk/src/App.tsx', import.
 const formDeskStyles = await readFile(new URL('../../formdesk/src/App.css', import.meta.url), 'utf8')
 const sealApp = await readFile(new URL('../../seal/src/App.tsx', import.meta.url), 'utf8')
 const sealStyles = await readFile(new URL('../../seal/src/App.css', import.meta.url), 'utf8')
-const fapiaoApp = await readFile(new URL('../../fapiaorule/src/App.tsx', import.meta.url), 'utf8')
-const fapiaoStyles = await readFile(new URL('../../fapiaorule/src/App.css', import.meta.url), 'utf8')
 const expensesApp = await readFile(new URL('../../expenses/src/App.tsx', import.meta.url), 'utf8')
 const expensesStyles = await readFile(new URL('../../expenses/src/App.css', import.meta.url), 'utf8')
 const stokaApp = await readFile(new URL('../../stoka/src/App.tsx', import.meta.url), 'utf8')
@@ -61,7 +59,7 @@ function assertManifestSwitchParity(options) {
     assert.equal(option.label, app.label, `${app.key} must use its manifest label`)
   }
 
-  for (const requiredKey of ['fapiaorule', 'expenses', 'passauth']) {
+  for (const requiredKey of ['expenses', 'passauth']) {
     assert.ok(options.some((option) => option.key === requiredKey), `${requiredKey} must remain directly discoverable`)
   }
 }
@@ -282,11 +280,11 @@ test('all Trada shells use the fixed turquoise-green theme without theme switchi
   assert.doesNotMatch(uiPackage, /"\.\/theme"/)
   assert.doesNotMatch(uiShell, /ThemeChoiceGroup|TRADA_THEME_OPTIONS/)
 
-  for (const appSource of [platformApp, formDeskApp, stokaApp, stokaNavigation, sealApp, fapiaoApp, expensesApp]) {
+  for (const appSource of [platformApp, formDeskApp, stokaApp, stokaNavigation, sealApp, expensesApp]) {
     assert.doesNotMatch(appSource, /ThemeMode|data-theme|dataset\.theme|themeStorage|passauth-theme|formdesk-theme|stoka-theme/)
   }
 
-  for (const appStyles of [uiFoundationStyles, platformStyles, formDeskStyles, stokaStyles, sealStyles, fapiaoStyles, expensesStyles]) {
+  for (const appStyles of [uiFoundationStyles, platformStyles, formDeskStyles, stokaStyles, sealStyles, expensesStyles]) {
     assert.doesNotMatch(appStyles, /data-theme|theme-choice|theme-swatch/)
   }
 })

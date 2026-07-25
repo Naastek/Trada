@@ -75,7 +75,6 @@ describe('PassAuth platform auth API', () => {
         { accountId: account.id, moduleKey: 'formdesk', enabled: false },
         { accountId: account.id, moduleKey: 'stoka', enabled: true },
         { accountId: account.id, moduleKey: 'seal', enabled: false },
-        { accountId: account.id, moduleKey: 'fapiaorule', enabled: false },
         { accountId: account.id, moduleKey: 'expenses', enabled: false },
       ],
     })
@@ -276,7 +275,6 @@ describe('PassAuth platform auth API', () => {
         { accountId: account.id, moduleKey: 'formdesk', enabled: true },
         { accountId: account.id, moduleKey: 'stoka', enabled: false },
         { accountId: account.id, moduleKey: 'seal', enabled: false },
-        { accountId: account.id, moduleKey: 'fapiaorule', enabled: false },
         { accountId: account.id, moduleKey: 'expenses', enabled: false },
       ],
     })

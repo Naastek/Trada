@@ -288,7 +288,6 @@ test('AppShell-adopting apps use the shared shell skeleton via slots', async () 
   const appShellAdoptingApps = [
     'formdesk',
     'seal',
-    'fapiaorule',
     'expenses',
     'stoka',
     // Platform/PassAuth is excluded by docs/ui/UI_UNIFICATION_STRATEGY.md "AppShell 采用与例外登记".

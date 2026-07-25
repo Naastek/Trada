@@ -85,28 +85,6 @@ export declare const RAW_TRADA_APP_MANIFEST: {
             readonly sourceRoots: readonly ["server", "shared"];
         };
     }, {
-        readonly key: "fapiaorule";
-        readonly technicalKey: "fapiaorule";
-        readonly label: "Fapiao";
-        readonly kind: "shared-tool";
-        readonly lifecycle: "retiring";
-        readonly successorKey: "expenses";
-        readonly runtimeEnabled: true;
-        readonly grantable: true;
-        readonly localPort: 8793;
-        readonly publicBasePath: "/trada/fapiao/";
-        readonly apiBasePath: "/trada/fapiao/api";
-        readonly frontend: {
-            readonly workspace: "frontend/apps/fapiaorule";
-            readonly packageName: "@trada/fapiaorule-web";
-            readonly sourceRoots: readonly ["src"];
-        };
-        readonly backend: {
-            readonly workspace: "backend/apps/fapiaorule";
-            readonly packageName: "@trada/fapiaorule-api";
-            readonly sourceRoots: readonly ["server"];
-        };
-    }, {
         readonly key: "expenses";
         readonly technicalKey: "expenses";
         readonly label: "Expenses";

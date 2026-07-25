@@ -12,7 +12,7 @@ the Trada shared-module admission test. It is not a generic Express framework.
 
 Before adding a new export, record all of the following in the change review:
 
-1. At least two active, long-lived adapters (retiring Fapiao does not count).
+1. At least two active, long-lived adapters (retired or archived Apps do not count).
 2. A shared invariant that survives deleting one adapter.
 3. The specific business/actor/data responsibilities that remain local.
 4. A deletion test: removing the package would force duplicated protocol code, not

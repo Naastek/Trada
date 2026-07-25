@@ -19,7 +19,6 @@ describe('runtime topology defaults', () => {
       formdesk: 8791,
       stoka: 3000,
       seal: 8792,
-      fapiaorule: 8793,
       expenses: 8794,
       passauth: 5176,
     })
@@ -30,7 +29,6 @@ describe('runtime topology defaults', () => {
       formdesk: '/trada/formdesk/',
       stoka: '/trada/stoka/',
       seal: '/trada/seal/',
-      fapiaorule: '/trada/fapiao/',
       expenses: '/trada/expenses/',
       passauth: '/trada/passauth/',
     })
@@ -38,14 +36,12 @@ describe('runtime topology defaults', () => {
       formdesk: '/trada/formdesk/api',
       stoka: '/trada/stoka/api',
       seal: '/trada/seal/api',
-      fapiaorule: '/trada/fapiao/api',
       expenses: '/trada/expenses/api',
       passauth: '/trada/passauth/api',
     })
     expect(defaultViteApiProxyTarget('formdesk')).toBe('http://127.0.0.1:8791')
     expect(defaultViteApiProxyTarget('stoka')).toBe('http://127.0.0.1:3000')
     expect(defaultViteApiProxyTarget('seal')).toBe('http://127.0.0.1:8792')
-    expect(defaultViteApiProxyTarget('fapiaorule')).toBe('http://127.0.0.1:8793')
     expect(defaultViteApiProxyTarget('expenses')).toBe('http://127.0.0.1:8794')
     expect(defaultViteApiProxyTarget('passauth')).toBe('http://127.0.0.1:5176')
     expect(defaultModuleInternalBaseUrl('formdesk')).toBe('http://127.0.0.1:8791/internal/platform')

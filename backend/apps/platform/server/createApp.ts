@@ -676,7 +676,6 @@ const MODULE_PROFILE_STRATEGIES = {
   formdesk: 'formdesk',
   stoka: 'stoka',
   seal: 'seal',
-  fapiaorule: 'profileless',
   expenses: 'profileless',
 } as const satisfies Record<ModuleKey, ModuleProfileStrategy>
 

@@ -4,7 +4,7 @@ Platform Web 是 Trada 的共享登录、模块切换和账号中心前端。服
 
 Platform/PassAuth 只能持久化共享账号用户名、显示名、密码哈希、账号状态、平台管理员标记、登录 session 状态和模块访问授权。
 
-平台管理员标记同时是全局管理员身份：平台管理员可进入全部 App，并在 FormDesk、Stoka、Seal、Fapiao 和 Expenses 内按管理员生效。普通账号仍按 App grant 和各模块自己的业务权限控制。
+平台管理员标记同时是全局管理员身份：平台管理员可进入全部 App，并在 FormDesk、Stoka、Seal 和 Expenses 内按管理员生效。普通账号仍按 App grant 和各模块自己的业务权限控制。
 
 PassAuth 管理员界面可以通过 FormDesk/Stoka 的内部管理 API 查询和设置模块业务权限，例如 FormDesk 客户权限和 Stoka 角色权限。FormDesk 和 Stoka 的业务 profile、业务权限、操作日志、备份和业务数据必须继续留在各自应用中。
 

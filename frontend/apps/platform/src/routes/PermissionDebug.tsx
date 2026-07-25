@@ -85,7 +85,7 @@ function PermissionModuleUnavailableState({ error, message }: { error?: string; 
 
 function moduleAccessStatusDescription(status: ModuleAccessStatus | undefined) {
   if (!status) return '模块未返回入口状态'
-  if (status.canOpen) return status.moduleKey === 'fapiaorule' || status.moduleKey === 'expenses' ? 'App 开通状态已满足' : '共享访问和模块资料已满足'
+  if (status.canOpen) return status.moduleKey === 'expenses' ? 'App 开通状态已满足' : '共享访问和模块资料已满足'
   if (!status.grantEnabled) return '共享访问未开通'
   if (!status.profileLinked) return '模块资料未初始化'
   if (status.localStatus === 'inactive') return '模块本地状态停用'

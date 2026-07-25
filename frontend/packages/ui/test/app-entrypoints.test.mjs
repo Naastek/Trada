@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 
 const repoRoot = new URL('../../../../', import.meta.url)
-const appNames = ['platform', 'formdesk', 'stoka', 'seal', 'fapiaorule']
+const appNames = ['platform', 'formdesk', 'stoka', 'seal', 'expenses']
 const appIndexes = new Map(appNames.map((appName) => [
   appName,
   readFileSync(new URL(`frontend/apps/${appName}/index.html`, repoRoot), 'utf8'),

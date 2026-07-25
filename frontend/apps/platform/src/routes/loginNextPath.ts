@@ -141,12 +141,6 @@ function devModuleOrigin(nextPath: string): string | null {
     return configuredOrigin || (window.location.port === '5173' ? 'http://127.0.0.1:5177' : null)
   }
 
-  if (pathMatchesPrefix(nextPath, withoutTrailingSlash(TRADA_DEPLOY_BASE_PATHS.fapiaorule))) {
-    const configuredOrigin = import.meta.env.VITE_FAPIAORULE_WEB_ORIGIN?.trim().replace(/\/$/, '')
-
-    return configuredOrigin || (window.location.port === '5173' ? 'http://127.0.0.1:5178' : null)
-  }
-
   if (pathMatchesPrefix(nextPath, withoutTrailingSlash(TRADA_DEPLOY_BASE_PATHS.expenses))) {
     const configuredOrigin = import.meta.env.VITE_EXPENSES_WEB_ORIGIN?.trim().replace(/\/$/, '')
 

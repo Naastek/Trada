@@ -9,7 +9,7 @@
 1. **同类 UI 优先走共享 `@trada/ui` / Layout / Config**，禁止各应用重复造同名组件或同名 CSS。
 2. **每一类壳层 chrome（AppShell、页头、侧栏、移动菜单、Modal、状态、权限表达）必须有唯一 source of truth。**
 3. **业务例外必须显式声明**（用组件 prop + 文档登记），不能用各写 JSX 的方式制造隐性分叉。
-4. **改统一 UI 必须检查全部 6 个应用**（PassAuth、FormDesk、Stoka、Seal、Fapiao、Expenses），并由护栏测试防止再分叉。
+4. **改统一 UI 必须检查全部 5 个应用**（PassAuth、FormDesk、Stoka、Seal、Expenses），并由护栏测试防止再分叉。
 
 ## 2. 各维度 Source of Truth 定义
 
@@ -57,7 +57,7 @@
 
 ## 5. 必须统一 / 允许业务例外（清单）
 
-**必须统一（交 Codex）**：六个应用统一消费页头 SoT；AppShell + 壳层 CSS 上移；Modal 统一；共享状态组件 + 补齐 empty/error；PermissionGate + 无权限说明；表单基元统一（移除 FormDesk 重复包装、Platform/Seal 裸控件）。
+**必须统一（交 Codex）**：五个应用统一消费页头 SoT；AppShell + 壳层 CSS 上移；Modal 统一；共享状态组件 + 补齐 empty/error；PermissionGate + 无权限说明；表单基元统一（移除 FormDesk 重复包装、Platform/Seal 裸控件）。
 
 **允许业务例外（保留）**：各应用导航项与分组、业务字段/业务表单逻辑、Stoka `TableSystem`/覆盖率组件、Seal PDF 工作区与盖章交互、各应用品牌名与短动作副标题（经统一组件接收 props）。
 
@@ -68,7 +68,7 @@
 ## 7. Review / Regression Checklist（防回归）
 
 **PR Review Checklist（UI）**：
-- [ ] 涉及页头/标题/描述/AppShell/侧栏/移动菜单/Modal/状态/权限 的改动，是否检查了全部 6 个应用并保持一致？
+- [ ] 涉及页头/标题/描述/AppShell/侧栏/移动菜单/Modal/状态/权限 的改动，是否检查了全部 5 个应用并保持一致？
 - [ ] 是否新增了页面层手写的 `workspace-header`/`.sidebar`/`.nav-item`/`primary-button`/`form-grid` 等壳层或控件 class？（应改用共享组件）
 - [ ] 是否在应用 CSS 重写了 `.workspace`/`.workspace-header`/`.panel`/`.panel-heading`/`.stack`/`.main-content`/`.main-area`？（禁止；密度差异走 token）
 - [ ] 卡片标题是否在共享 `Panel` 内部？卡片外分组标题是否走共享 `Section`？

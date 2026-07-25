@@ -15,7 +15,7 @@
 - [ ] 内容 padding/rhythm 只来自 foundation token + 共享 `.workspace` / `.panel` / `.stack`；应用未重写 `.workspace`/`.workspace-header`/`.panel`/`.panel-heading`/`.stack`/`.main-content`/`.main-area`，密度差异只改应用 `:root` token。
 - [ ] 卡片标题在共享 `Panel` 内部；卡片外分组标题只走共享 `Section`，且仅用于 >=2 个相关 panel。
 - [ ] 业务例外用显式 prop 声明，并在 [UI_UNIFICATION_STRATEGY.md](../ui/UI_UNIFICATION_STRATEGY.md) 例外登记。
-- [ ] 涉及统一 UI 的修改**检查了全部 6 个应用**（PassAuth/FormDesk/Stoka/Seal/Fapiao/Expenses），保持一致；改共享组件时同步迁移所有调用方。
+- [ ] 涉及统一 UI 的修改**检查了全部 5 个应用**（PassAuth/FormDesk/Stoka/Seal/Expenses），保持一致；改共享组件时同步迁移所有调用方。
 - [ ] 上传统一走共享 `FileInput`：整框点击选择、聚焦后粘贴、拖拽和键盘操作均可用；业务应用没有原生 `<input type="file">`。
 - [ ] 上传操作文案是一条完整短句，不换行、不重复说明，不使用 `...` / `…` 或 CSS ellipsis；长文件名完整显示或显示明确数量。
 - [ ] 通用弹窗走共享 `Modal`；加载/空/错误/成功/无权限走共享状态组件。

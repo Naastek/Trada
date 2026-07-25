@@ -19,30 +19,31 @@ passauth_web_root="$(decode_arg "$2")"
 trada_selector_root="$(decode_arg "$3")"
 formdesk_web_root="$(decode_arg "$4")"
 seal_web_root="$(decode_arg "$5")"
-fapiaorule_web_root="$(decode_arg "$6")"
-passauth_env_file="$(decode_arg "$7")"
-passauth_data_dir="$(decode_arg "$8")"
-formdesk_sqlite_path="$(decode_arg "$9")"
-formdesk_auth_bridge_env_file="$(decode_arg "${10}")"
-formdesk_data_dir="$(decode_arg "${11}")"
-seal_sqlite_path="$(decode_arg "${12}")"
-seal_storage_dir="$(decode_arg "${13}")"
-seal_auth_bridge_env_file="$(decode_arg "${14}")"
-fapiaorule_sqlite_path="$(decode_arg "${15}")"
-fapiaorule_data_dir="$(dirname "$fapiaorule_sqlite_path")"
-fapiaorule_storage_dir="$(decode_arg "${16}")"
-fapiaorule_storage_dir="${fapiaorule_storage_dir:-$fapiaorule_data_dir/uploads}"
-nginx_site="$(decode_arg "${17}")"
-nginx_site_bak="$(decode_arg "${18}")"
-health_attempts="$(decode_arg "${19}")"
-release_token="$(decode_arg "${20}")"
-public_origin="$(decode_arg "${21}")"
-expenses_web_root="$(decode_arg "${22}")"
-expenses_sqlite_path="$(decode_arg "${23}")"
+passauth_env_file="$(decode_arg "$6")"
+passauth_data_dir="$(decode_arg "$7")"
+formdesk_sqlite_path="$(decode_arg "$8")"
+formdesk_auth_bridge_env_file="$(decode_arg "$9")"
+formdesk_data_dir="$(decode_arg "${10}")"
+seal_sqlite_path="$(decode_arg "${11}")"
+seal_storage_dir="$(decode_arg "${12}")"
+seal_auth_bridge_env_file="$(decode_arg "${13}")"
+nginx_site="$(decode_arg "${14}")"
+nginx_site_bak="$(decode_arg "${15}")"
+health_attempts="$(decode_arg "${16}")"
+release_token="$(decode_arg "${17}")"
+public_origin="$(decode_arg "${18}")"
+expenses_web_root="$(decode_arg "${19}")"
+expenses_sqlite_path="$(decode_arg "${20}")"
 expenses_data_dir="$(dirname "$expenses_sqlite_path")"
-expenses_storage_dir="$(decode_arg "${24}")"
+expenses_storage_dir="$(decode_arg "${21}")"
 expenses_storage_dir="${expenses_storage_dir:-$expenses_data_dir/uploads}"
-expenses_env_file="$(decode_arg "${25}")"
+expenses_env_file="$(decode_arg "${22}")"
+fapiaorule_web_root="$(decode_arg "${23}")"
+fapiaorule_sqlite_path="$(decode_arg "${24}")"
+fapiaorule_storage_dir="$(decode_arg "${25}")"
+if [[ -z "$fapiaorule_storage_dir" && -n "$fapiaorule_sqlite_path" ]]; then
+  fapiaorule_storage_dir="$(dirname "$fapiaorule_sqlite_path")/uploads"
+fi
 
 [[ "$release_token" =~ ^[A-Za-z0-9._-]+$ ]] || { echo 'Invalid deployment release token' >&2; exit 2; }
 [[ "$public_origin" == https://* ]] || { echo 'Release public origin must use https://' >&2; exit 2; }
@@ -117,29 +118,31 @@ previous_active_release="$remote_root"
 previous_current_link_present=0
 previous_nginx_present=0
 previous_seal_enabled_state="disabled"
-previous_fapiaorule_enabled_state="disabled"
 previous_expenses_enabled_state="disabled"
 passauth_swapped=0
 selector_swapped=0
 formdesk_swapped=0
 seal_swapped=0
-fapiaorule_swapped=0
 expenses_swapped=0
 passauth_unit_swapped=0
 formdesk_unit_swapped=0
 seal_unit_swapped=0
-fapiaorule_unit_swapped=0
+fapiaorule_unit_retired=0
+fapiaorule_static_retired=0
+fapiaorule_retirement_needed=0
+fapiaorule_unit_present=0
+fapiaorule_static_present=0
+fapiaorule_retired_static_path=""
 expenses_unit_swapped=0
 stoka_env_had_legacy=0
 stoka_sanitized_env=""
-fapiaorule_data_dir_created=0
-fapiaorule_storage_dir_created=0
 expenses_data_dir_created=0
 expenses_storage_dir_created=0
 maintenance_candidate="$rollback_root/nginx.trada-maintenance.conf"
 nginx_readable_snapshot="$rollback_root/nginx.site.readable"
 maintenance_live_backup="$rollback_root/nginx.maintenance-live"
 maintenance_rollback_backup="$rollback_root/nginx.pre-rollback-final"
+fapiaorule_retirement_evidence_root="$deployment_backup_root/retirement"
 
 checkpoint() {
   local name="$1"
@@ -610,21 +613,150 @@ restore_one_web_root() {
   return "$status"
 }
 
+paths_overlap() {
+  local left="$1" right="$2"
+  [[ "$left" == "$right" || "$left" == "$right/"* || "$right" == "$left/"* ]]
+}
+
+validate_fapiaorule_retirement_static_root() {
+  local value="$fapiaorule_web_root"
+  local parent base protected
+  [[ "$value" == /* && "$value" != *$'\n'* && "$value" != *$'\r'* ]] || {
+    echo 'Fapiao retirement web root must be an absolute path without control characters.' >&2
+    return 1
+  }
+  case "$value" in
+    /|/var|/var/www|/srv|/opt|*/.|*/..|*/../*|*/./*|*//*)
+      echo 'Fapiao retirement web root is too broad or not normalized.' >&2
+      return 1
+      ;;
+  esac
+  parent="$(dirname -- "$value")"
+  base="$(basename -- "$value")"
+  [[ "$parent" != / && "$base" != .* && "$base" != *trada-retired* ]] || {
+    echo 'Fapiao retirement web root is not a bounded generated-static target.' >&2
+    return 1
+  }
+  sudo test -d "$parent" && ! sudo test -L "$parent" || {
+    echo 'Fapiao retirement web-root parent must be a real directory.' >&2
+    return 1
+  }
+  for protected in \
+    "$remote_root" "$deploy_root" \
+    "$passauth_web_root" "$trada_selector_root" "$formdesk_web_root" "$seal_web_root" "$expenses_web_root" \
+    "$fapiaorule_sqlite_path" "$(dirname -- "$fapiaorule_sqlite_path")" "$fapiaorule_storage_dir"; do
+    [[ -n "$protected" ]] || continue
+    if paths_overlap "$value" "$protected"; then
+      echo 'Fapiao retirement web root overlaps a protected runtime or data path.' >&2
+      return 1
+    fi
+  done
+  if sudo test -L "$value"; then
+    echo 'Fapiao retirement web root must not be a symbolic link.' >&2
+    return 1
+  fi
+  if sudo test -e "$value" && ! sudo test -d "$value"; then
+    echo 'Fapiao retirement web root must be a directory when it exists.' >&2
+    return 1
+  fi
+  fapiaorule_retired_static_path="$parent/.${base}.trada-retired-$release_id"
+  if sudo test -e "$fapiaorule_retired_static_path" || sudo test -L "$fapiaorule_retired_static_path"; then
+    echo 'Fapiao retirement static staging target already exists.' >&2
+    return 1
+  fi
+}
+
+preflight_fapiaorule_retirement() {
+  local live_unit="$systemd_unit_dir/fapiaorule.service"
+  if sudo test -e "$live_unit" || sudo test -L "$live_unit"; then
+    fapiaorule_unit_present=1
+  fi
+  if [[ -n "$fapiaorule_web_root" ]] &&
+    { sudo test -e "$fapiaorule_web_root" || sudo test -L "$fapiaorule_web_root"; }; then
+    fapiaorule_static_present=1
+  fi
+  if [[ "$fapiaorule_unit_present" != 1 && "$fapiaorule_static_present" != 1 ]]; then
+    return 0
+  fi
+  fapiaorule_retirement_needed=1
+  [[ -n "$fapiaorule_web_root" && -n "$fapiaorule_sqlite_path" && -n "$fapiaorule_storage_dir" ]] || {
+    echo 'Legacy Fapiao retirement requires its web root, SQLite path and upload storage directory.' >&2
+    return 1
+  }
+  [[ "$fapiaorule_sqlite_path" == /* && "$fapiaorule_storage_dir" == /* ]] || {
+    echo 'Legacy Fapiao retirement data paths must be absolute.' >&2
+    return 1
+  }
+  validate_fapiaorule_retirement_static_root
+  sudo test -f "$fapiaorule_sqlite_path" && ! sudo test -L "$fapiaorule_sqlite_path" || {
+    echo 'Legacy Fapiao SQLite source must be a real regular file.' >&2
+    return 1
+  }
+  sudo test -d "$fapiaorule_storage_dir" && ! sudo test -L "$fapiaorule_storage_dir" || {
+    echo 'Legacy Fapiao upload storage must be a real directory.' >&2
+    return 1
+  }
+}
+
+create_fapiaorule_retirement_evidence() {
+  [[ "$fapiaorule_retirement_needed" == 1 ]] || return 0
+  [[ ! -e "$fapiaorule_retirement_evidence_root" ]] || {
+    echo 'Fapiao retirement evidence already exists for this release.' >&2
+    return 1
+  }
+  install -d -m 700 -- "$fapiaorule_retirement_evidence_root"
+  node "$release_root/scripts/ops/create-deploy-backups.mjs" sqlite \
+    --source "$fapiaorule_sqlite_path" \
+    --destination "$fapiaorule_retirement_evidence_root/fapiaorule.sqlite" \
+    --database-identity fapiaorule \
+    --required-table custom_rule_categories >/dev/null
+  node "$release_root/scripts/ops/create-deploy-backups.mjs" inventory \
+    --source "$fapiaorule_storage_dir" \
+    --destination "$fapiaorule_retirement_evidence_root/uploads-inventory.json" >/dev/null
+  node "$release_root/scripts/ops/create-deploy-backups.mjs" retirement-manifest \
+    --directory "$fapiaorule_retirement_evidence_root" \
+    --operation "fapiaorule-final-retirement:$release_id" >/dev/null
+  node "$release_root/scripts/ops/create-deploy-backups.mjs" fsync-directory \
+    --directory "$deployment_backup_root" >/dev/null
+  node "$release_root/scripts/ops/create-deploy-backups.mjs" fsync-directory \
+    --directory "$deployment_backups_root" >/dev/null
+  echo 'Verified final Fapiao retirement evidence retained in the private deployment backup area.'
+}
+
+retire_fapiaorule_static_root() {
+  [[ "$fapiaorule_static_present" == 1 ]] || return 0
+  sudo mv -- "$fapiaorule_web_root" "$fapiaorule_retired_static_path"
+}
+
+restore_fapiaorule_static_root() {
+  [[ "$fapiaorule_static_retired" == 1 ]] || return 0
+  if sudo test -e "$fapiaorule_retired_static_path"; then
+    if sudo test -e "$fapiaorule_web_root" || sudo test -L "$fapiaorule_web_root"; then
+      echo 'Cannot restore retired Fapiao static root because its live target is occupied.' >&2
+      return 1
+    fi
+    sudo mv -- "$fapiaorule_retired_static_path" "$fapiaorule_web_root"
+  elif ! sudo test -d "$fapiaorule_web_root" || sudo test -L "$fapiaorule_web_root"; then
+    echo 'Retired Fapiao static root is unavailable for rollback.' >&2
+    return 1
+  fi
+}
+
 restore_web_roots() {
   local status=0
   [[ "$passauth_swapped" != 1 ]] || restore_one_web_root "$passauth_web_root" "$passauth_old" "${passauth_live_present:-1}" || status=1
   [[ "$selector_swapped" != 1 ]] || restore_one_web_root "$trada_selector_root" "$selector_old" "${selector_live_present:-1}" || status=1
   [[ "$formdesk_swapped" != 1 ]] || restore_one_web_root "$formdesk_web_root" "$formdesk_old" "${formdesk_live_present:-1}" || status=1
   [[ "$seal_swapped" != 1 ]] || restore_one_web_root "$seal_web_root" "$seal_old" "${seal_live_present:-1}" || status=1
-  [[ "$fapiaorule_swapped" != 1 ]] || restore_one_web_root "$fapiaorule_web_root" "$fapiaorule_old" "${fapiaorule_live_present:-1}" || status=1
   [[ "$expenses_swapped" != 1 ]] || restore_one_web_root "$expenses_web_root" "$expenses_old" "${expenses_live_present:-1}" || status=1
+  [[ "$fapiaorule_static_retired" != 1 ]] || restore_fapiaorule_static_root || status=1
   return "$status"
 }
 
 restore_systemd_units() {
   local service live old live_was_present_variable live_was_present
   local status=0
-  for service in passauth formdesk seal fapiaorule expenses; do
+  for service in passauth formdesk seal expenses; do
     local flag="${service}_unit_swapped"
     [[ "${!flag}" == 1 ]] || continue
     live="$systemd_unit_dir/$service.service"
@@ -638,11 +770,26 @@ restore_systemd_units() {
       sudo rm -f -- "$live" || status=1
     fi
   done
+  if [[ "$fapiaorule_unit_retired" == 1 ]]; then
+    local retired_fapiaorule_unit="$systemd_unit_dir/.fapiaorule.service.trada-retired-$release_id"
+    if sudo test -e "$retired_fapiaorule_unit"; then
+      if sudo test -e "$systemd_unit_dir/fapiaorule.service" || sudo test -L "$systemd_unit_dir/fapiaorule.service"; then
+        status=1
+      else
+        sudo mv -- "$retired_fapiaorule_unit" "$systemd_unit_dir/fapiaorule.service" || status=1
+      fi
+    elif ! sudo test -e "$systemd_unit_dir/fapiaorule.service" &&
+      ! sudo test -L "$systemd_unit_dir/fapiaorule.service"; then
+      status=1
+    fi
+  fi
   sudo systemctl daemon-reload || status=1
   restore_service_state passauth || status=1
   restore_service_state formdesk || status=1
   restore_service_state seal || status=1
-  restore_service_state fapiaorule || status=1
+  if [[ "$(sed -n '1p' "$rollback_root/fapiaorule.state")" != not-found ]]; then
+    restore_service_state fapiaorule || status=1
+  fi
   restore_service_state expenses || status=1
   return "$status"
 }
@@ -782,16 +929,14 @@ rollback_deployment() {
 cleanup_failed_release() {
   local cleanup_status=0 path
   for path in \
-    "${passauth_stage:-}" "${selector_stage:-}" "${formdesk_stage:-}" "${seal_stage:-}" "${fapiaorule_stage:-}" "${expenses_stage:-}" \
-    "${passauth_unit_stage:-}" "${formdesk_unit_stage:-}" "${seal_unit_stage:-}" "${fapiaorule_unit_stage:-}" "${expenses_unit_stage:-}" \
+    "${passauth_stage:-}" "${selector_stage:-}" "${formdesk_stage:-}" "${seal_stage:-}" "${expenses_stage:-}" \
+    "${passauth_unit_stage:-}" "${formdesk_unit_stage:-}" "${seal_unit_stage:-}" "${expenses_unit_stage:-}" \
     "${stoka_sanitized_env:-}"; do
     [[ -z "$path" ]] && continue
     sudo rm -rf -- "$path" || cleanup_status=1
   done
   [[ -z "${systemd_unit_stage_dir:-}" ]] || sudo rm -rf -- "$systemd_unit_stage_dir" || cleanup_status=1
   rm -rf -- "$deployment_backup_stage" || cleanup_status=1
-  [[ "$fapiaorule_storage_dir_created" == 1 ]] && sudo rmdir -- "$fapiaorule_storage_dir" 2>/dev/null || true
-  [[ "$fapiaorule_data_dir_created" == 1 ]] && sudo rmdir -- "$fapiaorule_data_dir" 2>/dev/null || true
   [[ "$expenses_storage_dir_created" == 1 ]] && sudo rmdir -- "$expenses_storage_dir" 2>/dev/null || true
   [[ "$expenses_data_dir_created" == 1 ]] && sudo rmdir -- "$expenses_data_dir" 2>/dev/null || true
   rm -rf -- "$incoming_release" "$release_root" "$rollback_root" || cleanup_status=1
@@ -810,14 +955,26 @@ cleanup_failed_release() {
 
 cleanup_success_artifacts() {
   local cleanup_status=0 path
-  for path in "$passauth_old" "$selector_old" "$formdesk_old" "$seal_old" "$fapiaorule_old" "$expenses_old" \
+  for path in "$passauth_old" "$selector_old" "$formdesk_old" "$seal_old" "$expenses_old" \
     "$systemd_unit_dir/.passauth.service.trada-old-$release_id" \
     "$systemd_unit_dir/.formdesk.service.trada-old-$release_id" \
     "$systemd_unit_dir/.seal.service.trada-old-$release_id" \
-    "$systemd_unit_dir/.fapiaorule.service.trada-old-$release_id" \
+    "$systemd_unit_dir/.fapiaorule.service.trada-retired-$release_id" \
     "$systemd_unit_dir/.expenses.service.trada-old-$release_id"; do
     sudo rm -rf -- "$path" || cleanup_status=1
   done
+  if [[ "$fapiaorule_static_retired" == 1 ]]; then
+    local expected_retired_static
+    expected_retired_static="$(dirname -- "$fapiaorule_web_root")/.$(basename -- "$fapiaorule_web_root").trada-retired-$release_id"
+    if [[ "$fapiaorule_retired_static_path" != "$expected_retired_static" ]] ||
+      sudo test -L "$fapiaorule_retired_static_path" ||
+      ! sudo test -d "$fapiaorule_retired_static_path"; then
+      echo 'Refusing unsafe Fapiao retired static cleanup target.' >&2
+      cleanup_status=1
+    else
+      sudo rm -rf -- "$fapiaorule_retired_static_path" || cleanup_status=1
+    fi
+  fi
   [[ -z "${systemd_unit_stage_dir:-}" ]] || sudo rm -rf -- "$systemd_unit_stage_dir" || cleanup_status=1
   rm -rf -- "$rollback_root" || cleanup_status=1
   sudo docker image rm "$stoka_candidate_image" >/dev/null 2>&1 || cleanup_status=1
@@ -965,7 +1122,6 @@ printf "%s" "$sqlite_path"
 
 create_deployment_backups() {
   local passauth_sqlite_path="$1"
-  local fapiaorule_backup_created=1
   local expenses_backup_created=1
   [[ ! -e "$deployment_backup_root" ]] || { echo "Deployment backup already exists: $deployment_backup_root" >&2; return 1; }
   rm -rf -- "$deployment_backup_stage"
@@ -986,39 +1142,6 @@ create_deployment_backups() {
     --destination "$deployment_backup_stage/seal.sqlite" \
     --database-identity seal \
     --required-table seal_cases
-  if [[ ! -e "$fapiaorule_sqlite_path" ]]; then
-    echo "Skipping Fapiao deployment backup: database is not initialized yet ($fapiaorule_sqlite_path)"
-    fapiaorule_backup_created=0
-  elif node --input-type=module - "$fapiaorule_sqlite_path" <<'NODE'
-import { DatabaseSync } from 'node:sqlite'
-
-const database = new DatabaseSync(process.argv[2], { readOnly: true })
-try {
-  const table = database.prepare(
-    "select name from sqlite_master where type = 'table' and name = 'custom_rule_categories'",
-  ).get()
-  process.exit(table ? 0 : 2)
-} finally {
-  database.close()
-}
-NODE
-  then
-    node "$release_root/scripts/ops/create-deploy-backups.mjs" sqlite \
-      --source "$fapiaorule_sqlite_path" \
-      --destination "$deployment_backup_stage/fapiaorule.sqlite" \
-      --database-identity fapiaorule \
-      --required-table custom_rule_categories
-  else
-    fapiaorule_backup_status=$?
-    if [[ "$fapiaorule_backup_status" -eq 2 ]]; then
-      echo "Skipping Fapiao deployment backup: custom_rule_categories is not initialized yet ($fapiaorule_sqlite_path)"
-      fapiaorule_backup_created=0
-    else
-      echo "Unable to inspect Fapiao database before deployment backup: $fapiaorule_sqlite_path" >&2
-      return "$fapiaorule_backup_status"
-    fi
-  fi
-
   if [[ ! -e "$expenses_sqlite_path" ]]; then
     echo "Skipping Expenses deployment backup: database is not initialized yet ($expenses_sqlite_path)"
     expenses_backup_created=0
@@ -1067,9 +1190,6 @@ NODE
   chmod 600 "$deployment_backup_stage/stoka.sql"
 
   local manifest_args=(manifest --directory "$deployment_backup_stage" --operation "production-deploy:$release_id")
-  if [[ "$fapiaorule_backup_created" -eq 0 ]]; then
-    manifest_args+=(--optional-database-identities fapiaorule)
-  fi
   if [[ "$expenses_backup_created" -eq 0 ]]; then
     manifest_args+=(--optional-database-identities expenses)
   fi
@@ -1091,7 +1211,6 @@ stage_web_root "$release_root/frontend/apps/platform/dist" "$passauth_web_root" 
 stage_web_root "$release_root/frontend/apps/platform/static" "$trada_selector_root" selector
 stage_web_root "$release_root/frontend/apps/formdesk/dist" "$formdesk_web_root" formdesk
 stage_web_root "$release_root/frontend/apps/seal/dist" "$seal_web_root" seal
-stage_web_root "$release_root/frontend/apps/fapiaorule/dist" "$fapiaorule_web_root" fapiaorule
 stage_web_root "$release_root/frontend/apps/expenses/dist" "$expenses_web_root" expenses
 
 release_root_unit="$(systemd_escape "$release_root")"
@@ -1103,8 +1222,6 @@ formdesk_data_dir_unit="$(systemd_escape "$formdesk_data_dir")"
 seal_sqlite_path_unit="$(systemd_escape "$seal_sqlite_path")"
 seal_storage_dir_unit="$(systemd_escape "$seal_storage_dir")"
 seal_auth_bridge_env_file_unit="$(systemd_escape "$seal_auth_bridge_env_file")"
-fapiaorule_sqlite_path_unit="$(systemd_escape "$fapiaorule_sqlite_path")"
-fapiaorule_storage_dir_unit="$(systemd_escape "$fapiaorule_storage_dir")"
 expenses_sqlite_path_unit="$(systemd_escape "$expenses_sqlite_path")"
 expenses_storage_dir_unit="$(systemd_escape "$expenses_storage_dir")"
 expenses_env_file_unit="$(systemd_escape "$expenses_env_file")"
@@ -1114,7 +1231,6 @@ sudo install -d -m 700 -- "$systemd_unit_stage_dir"
 passauth_unit_stage="$systemd_unit_stage_dir/passauth.service"
 formdesk_unit_stage="$systemd_unit_stage_dir/formdesk.service"
 seal_unit_stage="$systemd_unit_stage_dir/seal.service"
-fapiaorule_unit_stage="$systemd_unit_stage_dir/fapiaorule.service"
 expenses_unit_stage="$systemd_unit_stage_dir/expenses.service"
 
 # Final atomic target: sudo tee /etc/systemd/system/passauth.service
@@ -1204,38 +1320,6 @@ WantedBy=multi-user.target
 SEAL_UNIT
 # SEAL_UNIT_CONTENT_END
 
-# FAPIAORULE_UNIT_CONTENT
-sudo tee "$fapiaorule_unit_stage" >/dev/null <<FAPIAORULE_UNIT
-[Unit]
-Description=Fapiao API
-After=network.target passauth.service
-Wants=passauth.service
-[Service]
-Type=simple
-User=ubuntu
-Group=ubuntu
-WorkingDirectory=$release_root_unit
-Environment=NODE_ENV=production
-Environment=HOST=127.0.0.1
-Environment=PORT=8793
-Environment="SQLITE_PATH=$fapiaorule_sqlite_path_unit"
-Environment="FAPIAORULE_STORAGE_DIR=$fapiaorule_storage_dir_unit"
-Environment=PLATFORM_AUTH_MODE=required
-Environment=PLATFORM_AUTH_VERIFY_URL=http://127.0.0.1:5176
-Environment=PLATFORM_SESSION_COOKIE_NAME=passauth_session
-EnvironmentFile=-$seal_auth_bridge_env_file_unit
-ExecStart=/usr/bin/npm --workspace ./backend/apps/fapiaorule run start
-Restart=always
-RestartSec=5
-NoNewPrivileges=true
-PrivateTmp=true
-ProtectSystem=full
-ReadWritePaths="$(systemd_escape "$(dirname "$fapiaorule_sqlite_path")")" "$fapiaorule_storage_dir_unit" /tmp
-[Install]
-WantedBy=multi-user.target
-FAPIAORULE_UNIT
-# FAPIAORULE_UNIT_CONTENT_END
-
 # EXPENSES_UNIT_CONTENT
 sudo tee "$expenses_unit_stage" >/dev/null <<EXPENSES_UNIT
 [Unit]
@@ -1269,12 +1353,12 @@ EXPENSES_UNIT
 # EXPENSES_UNIT_CONTENT_END
 
 sudo systemd-analyze verify \
-  "$passauth_unit_stage" "$formdesk_unit_stage" "$seal_unit_stage" "$fapiaorule_unit_stage" "$expenses_unit_stage"
+  "$passauth_unit_stage" "$formdesk_unit_stage" "$seal_unit_stage" "$expenses_unit_stage"
 
 for service in passauth formdesk seal fapiaorule expenses; do capture_service_state "$service"; done
 previous_seal_enabled_state="$(sed -n '1p' "$rollback_root/seal.state")"
-previous_fapiaorule_enabled_state="$(sed -n '1p' "$rollback_root/fapiaorule.state")"
 previous_expenses_enabled_state="$(sed -n '1p' "$rollback_root/expenses.state")"
+preflight_fapiaorule_retirement
 if sudo test -e "$nginx_site"; then
   sudo cp -p -- "$nginx_site" "$rollback_root/nginx.site"
   previous_nginx_present=1
@@ -1301,9 +1385,6 @@ wait_for_http_status baseline-formdesk http://127.0.0.1:8791/api/bootstrap '401'
 wait_for_http_status baseline-seal http://127.0.0.1:8792/api/bootstrap '401'
 if sudo systemctl is-active --quiet fapiaorule; then
   wait_for_fapiaorule_health baseline-fapiaorule http://127.0.0.1:8793/internal/platform/health
-elif sudo test -e "$systemd_unit_dir/fapiaorule.service"; then
-  echo 'Existing Fapiao unit is inactive; refusing deployment.' >&2
-  exit 1
 fi
 if sudo systemctl is-active --quiet expenses; then
   wait_for_expenses_health baseline-expenses http://127.0.0.1:8794/internal/platform/health
@@ -1325,27 +1406,6 @@ passauth_sqlite_path="$(read_passauth_sqlite_path)"
 acquire_stoka_deploy_locks
 run_with_stoka_lock_watchdog create_deployment_backups "$passauth_sqlite_path"
 assert_stoka_deploy_locks_held
-
-# The first Fapiao rollout has no database (and may not have a data
-# directory) yet. systemd resolves ReadWritePaths before ExecStart, so the
-# sandbox cannot create this directory on behalf of the application.
-[[ "$fapiaorule_storage_dir" == /* ]] || { echo "Fapiao storage directory must be absolute: $fapiaorule_storage_dir" >&2; exit 2; }
-if ! sudo test -d "$fapiaorule_data_dir"; then
-  fapiaorule_data_dir_created=1
-  sudo install -d -o ubuntu -g ubuntu -m 700 -- "$fapiaorule_data_dir"
-fi
-sudo -u ubuntu test -w "$fapiaorule_data_dir" || {
-  echo "Fapiao data directory must be writable by ubuntu: $fapiaorule_data_dir" >&2
-  exit 1
-}
-if ! sudo test -d "$fapiaorule_storage_dir"; then
-  fapiaorule_storage_dir_created=1
-  sudo install -d -o ubuntu -g ubuntu -m 700 -- "$fapiaorule_storage_dir"
-fi
-sudo -u ubuntu test -w "$fapiaorule_storage_dir" || {
-  echo "Fapiao storage directory must be writable by ubuntu: $fapiaorule_storage_dir" >&2
-  exit 1
-}
 
 [[ "$expenses_storage_dir" == /* ]] || { echo "Expenses storage directory must be absolute: $expenses_storage_dir" >&2; exit 2; }
 if ! sudo test -d "$expenses_data_dir"; then
@@ -1378,6 +1438,24 @@ if ! run_with_stoka_lock_watchdog activate_trada_maintenance "$nginx_site_bak"; 
 fi
 maintenance_active=1
 checkpoint maintenance-active
+if [[ "$fapiaorule_retirement_needed" == 1 ]]; then
+  if [[ "$fapiaorule_unit_present" == 1 ]]; then
+    run_with_stoka_lock_watchdog sudo systemctl stop fapiaorule
+  fi
+  run_with_stoka_lock_watchdog create_fapiaorule_retirement_evidence
+  if [[ "$fapiaorule_static_present" == 1 ]]; then
+    fapiaorule_static_retired=1
+    run_with_stoka_lock_watchdog retire_fapiaorule_static_root
+  fi
+  if [[ "$fapiaorule_unit_present" == 1 ]]; then
+    fapiaorule_live_unit="$systemd_unit_dir/fapiaorule.service"
+    fapiaorule_retired_unit="$systemd_unit_dir/.fapiaorule.service.trada-retired-$release_id"
+    run_with_stoka_lock_watchdog sudo systemctl disable --now fapiaorule >/dev/null
+    fapiaorule_unit_retired=1
+    sudo mv -- "$fapiaorule_live_unit" "$fapiaorule_retired_unit"
+  fi
+fi
+checkpoint after-fapiaorule-retirement
 swap_web_root "$passauth_web_root" "$passauth_stage" "$passauth_old" passauth_swapped
 checkpoint after-passauth-swap
 swap_web_root "$trada_selector_root" "$selector_stage" "$selector_old" selector_swapped
@@ -1386,12 +1464,10 @@ swap_web_root "$formdesk_web_root" "$formdesk_stage" "$formdesk_old" formdesk_sw
 checkpoint after-formdesk-swap
 swap_web_root "$seal_web_root" "$seal_stage" "$seal_old" seal_swapped
 checkpoint after-seal-swap
-swap_web_root "$fapiaorule_web_root" "$fapiaorule_stage" "$fapiaorule_old" fapiaorule_swapped
-checkpoint after-fapiaorule-swap
 swap_web_root "$expenses_web_root" "$expenses_stage" "$expenses_old" expenses_swapped
 checkpoint after-expenses-swap
 
-for service in passauth formdesk seal fapiaorule expenses; do
+for service in passauth formdesk seal expenses; do
   live="$systemd_unit_dir/$service.service"
   stage_variable="${service}_unit_stage"
   old="$systemd_unit_dir/.$service.service.trada-old-$release_id"
@@ -1417,19 +1493,20 @@ remove_legacy_stoka_initial_admin_password
 
 run_with_stoka_lock_watchdog sudo systemctl daemon-reload
 run_with_stoka_lock_watchdog sudo systemctl enable seal >/dev/null
-run_with_stoka_lock_watchdog sudo systemctl enable fapiaorule >/dev/null
 run_with_stoka_lock_watchdog sudo systemctl enable expenses >/dev/null
-run_with_stoka_lock_watchdog sudo systemctl restart passauth formdesk seal fapiaorule expenses
+run_with_stoka_lock_watchdog sudo systemctl restart passauth formdesk seal expenses
 run_with_stoka_lock_watchdog wait_for_systemd passauth
 run_with_stoka_lock_watchdog wait_for_systemd formdesk
 run_with_stoka_lock_watchdog wait_for_systemd seal
-run_with_stoka_lock_watchdog wait_for_systemd fapiaorule
 run_with_stoka_lock_watchdog wait_for_systemd expenses
 run_with_stoka_lock_watchdog wait_for_http_status passauth http://127.0.0.1:5176/api/auth/me '200'
 run_with_stoka_lock_watchdog wait_for_http_status formdesk http://127.0.0.1:8791/api/bootstrap '401'
 run_with_stoka_lock_watchdog wait_for_http_status seal http://127.0.0.1:8792/api/bootstrap '401'
-run_with_stoka_lock_watchdog wait_for_fapiaorule_health fapiaorule http://127.0.0.1:8793/internal/platform/health
 run_with_stoka_lock_watchdog wait_for_expenses_health expenses http://127.0.0.1:8794/internal/platform/health
+if sudo systemctl is-active --quiet fapiaorule; then
+  echo 'Retired Fapiao service is still active after unit removal.' >&2
+  exit 1
+fi
 echo 'Deploy risk: FormDesk login smoke test required after Secure cookie cutover behind Nginx TLS.'
 assert_stoka_deploy_locks_held
 
@@ -1446,23 +1523,22 @@ assert_stoka_deploy_locks_held
 maintenance_active=0
 run_with_stoka_lock_watchdog install_final_nginx
 checkpoint maintenance-released
-run_with_stoka_lock_watchdog wait_for_http_status fapiao-route-generation https://127.0.0.1/trada/fapiao '308' insecure
-run_with_stoka_lock_watchdog wait_for_http_redirect fapiaorule-legacy-redirect 'https://127.0.0.1/trada/fapiaorule/rules?view=legacy' 'https://127.0.0.1/trada/fapiao/rules?view=legacy' insecure
+run_with_stoka_lock_watchdog wait_for_http_status fapiao-retired-edge https://127.0.0.1/trada/fapiao/ '404' insecure
+run_with_stoka_lock_watchdog wait_for_http_status fapiaorule-retired-edge https://127.0.0.1/trada/fapiaorule/ '404' insecure
 run_with_stoka_lock_watchdog wait_for_http_status trada-selector https://127.0.0.1/trada/ '200' insecure
 run_with_stoka_lock_watchdog wait_for_http_status passauth-edge https://127.0.0.1/trada/passauth/ '200' insecure
 run_with_stoka_lock_watchdog wait_for_http_status formdesk-edge https://127.0.0.1/trada/formdesk/ '200' insecure
 run_with_stoka_lock_watchdog wait_for_http_status stoka-edge https://127.0.0.1/trada/stoka/ '200' insecure
 run_with_stoka_lock_watchdog wait_for_http_status seal-edge https://127.0.0.1/trada/seal/ '200' insecure
-run_with_stoka_lock_watchdog wait_for_http_status fapiao-edge https://127.0.0.1/trada/fapiao/ '200' insecure
 run_with_stoka_lock_watchdog wait_for_http_status expenses-edge https://127.0.0.1/trada/expenses/ '200' insecure
 run_with_stoka_lock_watchdog wait_for_http_status public-trada-selector "$public_origin/trada/" '200'
 run_with_stoka_lock_watchdog wait_for_http_status public-passauth "$public_origin/trada/passauth/" '200'
 run_with_stoka_lock_watchdog wait_for_http_status public-formdesk "$public_origin/trada/formdesk/" '200'
 run_with_stoka_lock_watchdog wait_for_http_status public-stoka "$public_origin/trada/stoka/" '200'
 run_with_stoka_lock_watchdog wait_for_http_status public-seal "$public_origin/trada/seal/" '200'
-run_with_stoka_lock_watchdog wait_for_http_status public-fapiao "$public_origin/trada/fapiao/" '200'
 run_with_stoka_lock_watchdog wait_for_http_status public-expenses "$public_origin/trada/expenses/" '200'
-run_with_stoka_lock_watchdog wait_for_http_redirect public-fapiaorule-legacy-redirect "$public_origin/trada/fapiaorule/rules?view=legacy" "$public_origin/trada/fapiao/rules?view=legacy"
+run_with_stoka_lock_watchdog wait_for_http_status public-fapiao-retired "$public_origin/trada/fapiao/" '404'
+run_with_stoka_lock_watchdog wait_for_http_status public-fapiaorule-retired "$public_origin/trada/fapiaorule/" '404'
 assert_stoka_deploy_locks_held
 checkpoint late-health
 

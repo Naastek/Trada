@@ -4,7 +4,7 @@
 
 ## 目标
 
-FormDesk、Stoka、Seal、Fapiao、Expenses 和 platform host 共用一套登录入口，同时保持业务数据、业务权限、操作日志、备份和模块配置隔离。
+FormDesk、Stoka、Seal、Expenses 和 platform host 共用一套登录入口，同时保持业务数据、业务权限、操作日志、备份和模块配置隔离。Fapiao 已退役，不再参与登录、授权或运行时路由。
 
 共享认证解决“这个人是谁、账号是否可用、是否已经登录”，并以平台管理员标记声明跨 App 的全局管理员身份。各业务模块仍决定普通用户在本模块能做什么，并在自己的边界内保存、校验和审计业务权限；平台管理员进入任一 App 时必须按该 App 管理员生效，不能被模块本地普通角色或权限覆盖降级。PassAuth 可以作为管理员统一入口，通过模块内部管理 API 查询和设置普通用户的模块业务权限。
 
@@ -21,7 +21,7 @@ FormDesk、Stoka、Seal、Fapiao、Expenses 和 platform host 共用一套登录
 - 必要的账号创建/更新时间
 - 模块访问授权，例如账号是否可以打开 FormDesk、Stoka 或 Seal
 
-`authUserId` 是 FormDesk、Stoka、Seal、Fapiao 和 Expenses 之间唯一稳定的身份桥。
+`authUserId` 是 FormDesk、Stoka、Seal 和 Expenses 之间唯一稳定的身份桥；归档的 Fapiao 历史数据仍以旧 `authUserId` 支持账号擦除。
 
 ## 共享 Auth 禁止拥有的数据
 
@@ -30,8 +30,8 @@ FormDesk、Stoka、Seal、Fapiao、Expenses 和 platform host 共用一套登录
 - FormDesk 电话、签章、客户权限、客户资料、主体、上游、产品、合同、仓库、PDF/export 数据和 FormDesk 备份策略。
 - Stoka 角色、模块权限、客户、港口大仓、产品、客户计划、客户订单、库存、船期安排、计算结果、操作日志、备份和业务表。
 - Seal 用印记录、OA 审批截图、上传原件、规范 PDF、归档 PDF、印章/签名资产版本、全文搜索索引、OCR/摘要结果、Seal 审计日志和用印权限。
-- Fapiao 自定义规则覆盖和审计记录。
 - Expenses 自定义规则覆盖、报销批次、上传文件和审计记录。
+- 已归档 Fapiao 数据的业务内容；共享 Auth 只可在账号擦除流程中向 legacy adapter 传递目标 `authUserId`。
 - 跨模块业务权限的持久化副本。PassAuth 可以转发管理员操作给模块内部 API，但不能在共享 auth 表中保存这些业务权限。
 - 跨模块业务操作日志。
 
@@ -65,18 +65,17 @@ Seal 本地 profile 可以保存：
 - 印章库、签名库和用印权限归属
 - 审计日志归属
 
-Fapiao 和 Expenses 不创建模块本地 profile 或角色表；它们的有效角色直接由 PassAuth 派生为“管理员”或“普通用户”，其中平台管理员兼任管理员。普通用户只使用本人报销工作台（Expenses 另允许管理本人飞书绑定）；共享规则维护、规则测试、备份导入导出、变更审计和系统 PDF 设置只允许管理员访问，前后端都必须执行该边界。两者分别使用独立 SQLite 保存规则覆盖、报销批次和审计记录，并将业务归属关联到已验证的 `authUserId`，不得互读数据库或上传目录。
+Expenses 不创建模块本地 profile 或角色表；有效角色直接由 PassAuth 派生为“管理员”或“普通用户”，其中平台管理员兼任管理员。普通用户只使用本人报销工作台并管理本人飞书绑定；共享规则维护、规则测试、备份导入导出、变更审计和系统 PDF 设置只允许管理员访问，前后端都必须执行该边界。Expenses 使用独立 SQLite 保存规则覆盖、报销批次和审计记录，并将业务归属关联到已验证的 `authUserId`。
 
 ## 当前部署路由
 
 当前代码和部署文档采用 `/trada/` 下的模块前缀路由，避免和同服务器其它项目冲突：
 
-- `/trada/`：应用切换器。它检查 PassAuth 会话，已登录时展示 FormDesk、Stoka、Seal、Fapiao 和 PassAuth 入口，未登录时进入统一登录页。
+- `/trada/`：应用切换器。它检查 PassAuth 会话，已登录时展示 FormDesk、Stoka、Seal、Expenses 和 PassAuth 入口，未登录时进入统一登录页。
 - `/trada/login`：共享登录页。
 - `/trada/formdesk`：FormDesk 模块。
 - `/trada/stoka`：Stoka 模块。
 - `/trada/seal`：Seal 用印归档模块。
-- `/trada/fapiao`：Fapiao 发票共享工具。
 - `/trada/expenses`：Expenses 独立报销工具。
 - `/trada/account-center`：共享账号中心。
 - `/trada/passauth/api/auth/*`：共享登录、退出、当前账号、密码和账号状态 API。
@@ -84,8 +83,9 @@ Fapiao 和 Expenses 不创建模块本地 profile 或角色表；它们的有效
 - `/trada/formdesk/api/*`：FormDesk API。
 - `/trada/stoka/api/*`：Stoka API。
 - `/trada/seal/api/*`：Seal API。
-- `/trada/fapiao/api/*`：Fapiao API。
 - `/trada/expenses/api/*`：Expenses API。
+
+已退役的 `/trada/fapiao/*` 与 `/trada/fapiaorule/*` 返回 404，不提供兼容重定向或 API。
 
 共享服务器上的非 Trada 项目、保留公网前缀、本机端口、部署目录和证书路径只记录在 `/Users/junyu/DevProjects/SC Server Info/tencent cloud 1/server-access.md` 及同目录相关文件中。Trada 的新模块、兼容路由、Nginx 模板整理和端口调整不能占用、删除或改写这些资源；如确需调整，必须先按共享服务器信息目录中的归属说明处理。
 
@@ -95,7 +95,7 @@ Fapiao 和 Expenses 不创建模块本地 profile 或角色表；它们的有效
 
 普通账号的所有 App 都必须在 PassAuth `module_grants` 中逐账号显式开通。新普通账号的全部 App grant 默认关闭；新 App 加入授权键集合后，既有普通账号因不存在 enabled grant 也默认未开通，不能按账号 active 状态自动放行。平台管理员始终具有全部当前及未来 App 的共享入口访问权，并在每个 App 内按管理员生效，不受单个 App grant、模块本地普通角色或权限覆盖影响；账号停用、会话失效和临时密码强制修改门禁仍然生效。平台管理员可在账号中心为普通账号勾选开通或收回访问权限。
 
-Fapiao 和 Expenses 均不需要模块本地 profile 或角色表，必须通过 PassAuth 对应的 module-access 接口校验有效会话；普通账号还必须具有 enabled grant，平台管理员免 App grant。两者只展示由 PassAuth 派生的“管理员/普通用户”角色。禁用账号、失效会话和临时密码会话始终必须被拒绝；普通账号未开通 grant 也必须被拒绝。账号中心应把“App 开通”和“需用户修改密码”分开展示。
+Expenses 不需要模块本地 profile 或角色表，必须通过 PassAuth 对应的 module-access 接口校验有效会话；普通账号还必须具有 enabled grant，平台管理员免 App grant。Expenses 只展示由 PassAuth 派生的“管理员/普通用户”角色。禁用账号、失效会话和临时密码会话始终必须被拒绝；普通账号未开通 grant 也必须被拒绝。账号中心应把“App 开通”和“需用户修改密码”分开展示。
 
 ## 模块进入条件
 
@@ -104,7 +104,7 @@ Fapiao 和 Expenses 均不需要模块本地 profile 或角色表，必须通过
 - 共享账号必须是 `active`。
 - `mustChangePassword` 必须为 `false`；临时密码会话只能查询当前会话、修改本人密码或退出，不能进入任何 App。
 - 普通账号的 PassAuth 对应模块 grant 必须 enabled；平台管理员免 App grant，但仍需满足账号、会话和密码门禁。需要本地 profile 的模块会为平台管理员初始化身份映射，但该 profile 不能降低其管理员权限。
-- 对需要本地 profile 的普通账号，profile 必须存在并关联同一个 `auth_user_id`；Fapiao 和 Expenses 无本地 profile，豁免此项。
+- 对需要本地 profile 的普通账号，profile 必须存在并关联同一个 `auth_user_id`；Expenses 无本地 profile，豁免此项。
 - 对需要本地 profile 的模块，profile 必须满足本模块状态要求，例如 Stoka 本地账号必须是 `active`。
 - 普通账号进入模块后的业务能力仍由模块本地权限决定，例如 FormDesk 客户权限和 Stoka 角色权限；平台管理员始终拥有模块管理员的有效权限。
 - Seal 只保留 `admin`（管理员）和 `operator`（用印员）两种有效角色；平台管理员按 `admin` 生效，其余账号默认按 `operator` 生效。历史 `viewer` 数据只在读取时兼容映射为 `operator`，不执行破坏性数据重写。

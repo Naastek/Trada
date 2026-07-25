@@ -21,7 +21,6 @@ describe('login destination paths', () => {
       'formdesk',
       'stoka',
       'seal',
-      'fapiaorule',
       'expenses',
       'passauth',
     ])
@@ -58,15 +57,15 @@ describe('login destination paths', () => {
       expect(safeNextPath(destination.path), destination.label).toBe(destination.path)
     }
 
-    expect(nextPathLabel('/trada/fapiao/')).toBe('Fapiao')
+    expect(nextPathLabel('/trada/expenses/')).toBe('Expenses')
   })
 
-  it('launches a selected Fapiao destination through its configured dev origin', () => {
-    vi.stubEnv('VITE_FAPIAORULE_WEB_ORIGIN', 'http://127.0.0.1:5178/')
+  it('launches a selected Expenses destination through its configured dev origin', () => {
+    vi.stubEnv('VITE_EXPENSES_WEB_ORIGIN', 'http://127.0.0.1:5179/')
 
-    const selectedDestination = safeNextPath('/trada/fapiao/?view=rules')
+    const selectedDestination = safeNextPath('/trada/expenses/?view=rules')
 
-    expect(selectedDestination).toBe('/trada/fapiao/?view=rules')
-    expect(loginDestinationLaunchUrl(selectedDestination!)).toBe('http://127.0.0.1:5178/?view=rules')
+    expect(selectedDestination).toBe('/trada/expenses/?view=rules')
+    expect(loginDestinationLaunchUrl(selectedDestination!)).toBe('http://127.0.0.1:5179/?view=rules')
   })
 })

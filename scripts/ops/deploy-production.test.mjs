@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
+import { renameSync, writeFileSync } from 'node:fs'
 import { chmod, link, lstat, mkdir, mkdtemp, readFile, readdir, readlink, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { DatabaseSync } from 'node:sqlite'
 import os from 'node:os'
@@ -196,6 +197,161 @@ test('deployment backup directory and fsync modes reject symlinks without chmod 
   }
 })
 
+test('Fapiao retirement inventory is deterministic, private and rejects upload symlinks without copying data', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'trada-fapiao-retirement-inventory-'))
+  const uploads = path.join(root, 'uploads')
+  const evidence = path.join(root, 'evidence')
+  const inventoryPath = path.join(evidence, 'uploads-inventory.json')
+  try {
+    await mkdir(path.join(uploads, 'nested'), { recursive: true })
+    await writeFile(path.join(uploads, 'z-last.pdf'), 'last-upload')
+    await writeFile(path.join(uploads, 'nested', 'a-first.png'), 'first-upload')
+
+    const result = spawnSync(process.execPath, [
+      deployBackupScript,
+      'inventory',
+      '--source', uploads,
+      '--destination', inventoryPath,
+    ], { cwd: process.cwd(), encoding: 'utf8' })
+
+    assert.equal(result.status, 0, result.stderr)
+    const inventory = JSON.parse(await readFile(inventoryPath, 'utf8'))
+    assert.deepEqual(inventory.entries.map((entry) => entry.path), [
+      'nested/a-first.png',
+      'z-last.pdf',
+    ])
+    assert.deepEqual(inventory.entries.map((entry) => entry.sizeBytes), [12, 11])
+    assert.ok(inventory.entries.every((entry) => /^[a-f0-9]{64}$/.test(entry.sha256)))
+    assert.equal((await stat(evidence)).mode & 0o777, 0o700)
+    assert.equal((await stat(inventoryPath)).mode & 0o777, 0o600)
+    assert.equal(await readFile(path.join(uploads, 'nested', 'a-first.png'), 'utf8'), 'first-upload')
+    assert.equal(await readFile(path.join(uploads, 'z-last.pdf'), 'utf8'), 'last-upload')
+
+    await symlink(path.join(uploads, 'z-last.pdf'), path.join(uploads, 'linked.pdf'))
+    const rejected = spawnSync(process.execPath, [
+      deployBackupScript,
+      'inventory',
+      '--source', uploads,
+      '--destination', path.join(root, 'must-not-exist', 'inventory.json'),
+    ], { cwd: process.cwd(), encoding: 'utf8' })
+    assert.notEqual(rejected.status, 0)
+    assert.match(rejected.stderr, /symbolic links/i)
+    assert.doesNotMatch(rejected.stderr, /z-last|a-first|linked\.pdf/)
+    await assert.rejects(stat(path.join(root, 'must-not-exist')), /ENOENT/)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('Fapiao retirement manifest verifies final SQLite and upload inventory evidence', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'trada-fapiao-retirement-manifest-'))
+  const source = path.join(root, 'source.sqlite')
+  const uploads = path.join(root, 'uploads')
+  const evidence = path.join(root, 'evidence')
+  try {
+    createSqlite(source, 'custom_rule_categories')
+    await mkdir(uploads)
+    await writeFile(path.join(uploads, 'receipt.pdf'), 'retained-upload')
+
+    for (const args of [
+      [
+        'sqlite',
+        '--source', source,
+        '--destination', path.join(evidence, 'fapiaorule.sqlite'),
+        '--database-identity', 'fapiaorule',
+        '--required-table', 'custom_rule_categories',
+      ],
+      [
+        'inventory',
+        '--source', uploads,
+        '--destination', path.join(evidence, 'uploads-inventory.json'),
+      ],
+      [
+        'retirement-manifest',
+        '--directory', evidence,
+        '--operation', 'fapiaorule-final-retirement:test-release',
+      ],
+    ]) {
+      const result = spawnSync(process.execPath, [deployBackupScript, ...args], {
+        cwd: process.cwd(),
+        encoding: 'utf8',
+      })
+      assert.equal(result.status, 0, result.stderr)
+    }
+
+    const manifest = JSON.parse(await readFile(path.join(evidence, 'backup-manifest.json'), 'utf8'))
+    assert.equal(manifest.operation, 'fapiaorule-final-retirement:test-release')
+    assert.deepEqual(Object.keys(manifest.artifacts).sort(), ['fapiaorule', 'uploadsInventory'])
+    assert.equal(manifest.artifacts.fapiaorule.quickCheck, 'ok')
+    assert.equal(manifest.artifacts.fapiaorule.schemaIdentity, 'custom_rule_categories')
+    assert.equal(manifest.artifacts.uploadsInventory.entryCount, 1)
+    for (const file of ['fapiaorule.sqlite', 'uploads-inventory.json', 'backup-manifest.json']) {
+      assert.equal((await stat(path.join(evidence, file))).mode & 0o777, 0o600)
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('Fapiao retirement inventory fails closed when a nested directory changes after traversal', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'trada-fapiao-retirement-inventory-race-'))
+  const uploads = path.join(root, 'uploads')
+  const nested = path.join(uploads, 'nested')
+  const destination = path.join(root, 'evidence', 'uploads-inventory.json')
+  try {
+    await mkdir(nested, { recursive: true })
+    await writeFile(path.join(nested, 'existing.pdf'), 'existing')
+    const { createDeterministicUploadInventory } = await import('./create-deploy-backups.mjs')
+    assert.throws(
+      () => createDeterministicUploadInventory({
+        source: uploads,
+        destination,
+        onDirectoryScanned: (_directory, relativeDirectory) => {
+          if (relativeDirectory === 'nested') {
+            writeFileSync(path.join(nested, 'added-during-scan.pdf'), 'new')
+          }
+        },
+      }),
+      /directory changed/i,
+    )
+    await assert.rejects(stat(destination), /ENOENT/)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('Fapiao retirement inventory fails closed when the upload root changes before traversal', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'trada-fapiao-retirement-root-race-'))
+  const uploads = path.join(root, 'uploads')
+  const originalUploads = path.join(root, 'uploads-original')
+  const replacementUploads = path.join(root, 'uploads-replacement')
+  const destination = path.join(root, 'evidence', 'uploads-inventory.json')
+  try {
+    await mkdir(uploads)
+    await mkdir(replacementUploads)
+    await writeFile(path.join(uploads, 'original.pdf'), 'original')
+    await writeFile(path.join(replacementUploads, 'replacement.pdf'), 'replacement')
+    const { createDeterministicUploadInventory } = await import('./create-deploy-backups.mjs')
+
+    assert.throws(
+      () => createDeterministicUploadInventory({
+        source: uploads,
+        destination,
+        onSourceIdentified: () => {
+          renameSync(uploads, originalUploads)
+          renameSync(replacementUploads, uploads)
+        },
+      }),
+      /directory changed identity/i,
+    )
+
+    assert.equal(await readFile(path.join(originalUploads, 'original.pdf'), 'utf8'), 'original')
+    await assert.rejects(stat(destination), /ENOENT/)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
 test('repository metadata requires the Node release that provides stable SQLite online backup', async () => {
   const [rootPackage, apiPackage, webPackage, lockfile, agentGuide] = await Promise.all([
     readFile('package.json', 'utf8').then(JSON.parse),
@@ -226,7 +382,6 @@ test('deployment backup manifest verifies all database identities and keeps ever
       ['passauth', 'shared_accounts'],
       ['formdesk', 'users'],
       ['seal', 'seal_cases'],
-      ['fapiaorule', 'custom_rule_categories'],
       ['expenses', 'custom_rule_categories'],
     ]
     for (const [identity, table] of specs) {
@@ -258,9 +413,9 @@ test('deployment backup manifest verifies all database identities and keeps ever
     const manifest = JSON.parse(await readFile(manifestPath, 'utf8'))
     assert.equal(manifest.schemaVersion, 2)
     assert.equal(manifest.operation, 'production-deploy:test-release')
-    assert.deepEqual(Object.keys(manifest.artifacts).sort(), ['expenses', 'fapiaorule', 'formdesk', 'passauth', 'seal', 'stoka'])
+    assert.deepEqual(Object.keys(manifest.artifacts).sort(), ['expenses', 'formdesk', 'passauth', 'seal', 'stoka'])
     assert.equal((await stat(backupRoot)).mode & 0o777, 0o700)
-    for (const file of ['passauth.sqlite', 'formdesk.sqlite', 'seal.sqlite', 'fapiaorule.sqlite', 'stoka.sql', 'backup-manifest.json']) {
+    for (const file of ['passauth.sqlite', 'formdesk.sqlite', 'seal.sqlite', 'expenses.sqlite', 'stoka.sql', 'backup-manifest.json']) {
       assert.equal((await stat(path.join(backupRoot, file))).mode & 0o777, 0o600, file)
     }
     const directorySync = spawnSync(process.execPath, [
@@ -285,8 +440,8 @@ test('deployment backup manifest verifies all database identities and keeps ever
   }
 })
 
-test('deployment backup manifest permits only an explicitly optional uninitialized Fapiao database', async () => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'trada-deploy-first-fapiaorule-manifest-'))
+test('deployment backup manifest omits only an explicitly optional uninitialized Expenses database', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'trada-deploy-first-expenses-manifest-'))
   const sourceRoot = path.join(root, 'sources')
   const backupRoot = path.join(root, 'backups')
   await mkdir(sourceRoot, { recursive: true })
@@ -297,7 +452,6 @@ test('deployment backup manifest permits only an explicitly optional uninitializ
       ['passauth', 'shared_accounts'],
       ['formdesk', 'users'],
       ['seal', 'seal_cases'],
-      ['expenses', 'custom_rule_categories'],
     ]) {
       const source = path.join(sourceRoot, `${identity}.sqlite`)
       const destination = path.join(backupRoot, `${identity}.sqlite`)
@@ -318,14 +472,14 @@ test('deployment backup manifest permits only an explicitly optional uninitializ
       deployBackupScript,
       'manifest',
       '--directory', backupRoot,
-      '--operation', 'production-deploy:first-fapiaorule',
-      '--optional-database-identities', 'fapiaorule',
+      '--operation', 'production-deploy:first-expenses',
+      '--optional-database-identities', 'expenses',
     ], { cwd: process.cwd(), encoding: 'utf8' })
 
     assert.equal(manifest.status, 0, manifest.stderr)
     assert.deepEqual(
       Object.keys(JSON.parse(await readFile(path.join(backupRoot, 'backup-manifest.json'), 'utf8')).artifacts).sort(),
-      ['expenses', 'formdesk', 'passauth', 'seal', 'stoka'],
+      ['formdesk', 'passauth', 'seal', 'stoka'],
     )
   } finally {
     await rm(root, { recursive: true, force: true })
@@ -1751,7 +1905,7 @@ test('forward-only schema gate rejects column removal, applied-migration rewrite
   }
 })
 
-async function deployFixture() {
+async function deployFixture({ legacyFapiao = true } = {}) {
   const root = await mkdtemp(path.join(os.tmpdir(), 'trada-atomic-deploy-'))
   const remoteRoot = path.join(root, 'remote')
   const deployRoot = path.join(remoteRoot, '.trada-deploy')
@@ -1760,7 +1914,10 @@ async function deployFixture() {
   const bin = path.join(root, 'bin')
   const state = path.join(root, 'state')
   const units = path.join(root, 'units')
-  const web = Object.fromEntries(['passauth', 'selector', 'formdesk', 'seal', 'fapiaorule', 'expenses'].map((name) => [name, path.join(root, 'web', name)]))
+  const web = Object.fromEntries(['passauth', 'selector', 'formdesk', 'seal', 'expenses'].map((name) => [name, path.join(root, 'web', name)]))
+  const fapiaoruleWeb = path.join(root, 'web', 'fapiaorule')
+  const fapiaoruleSqlite = path.join(root, 'fapiaorule-data', 'fapiaorule.sqlite')
+  const fapiaoruleStorage = path.join(root, 'fapiaorule-data', 'uploads')
   const nginx = path.join(root, 'nginx.conf')
   const nginxBak = path.join(root, 'nginx.conf.bak')
   const passauthEnv = path.join(root, 'passauth.env')
@@ -1774,21 +1931,26 @@ async function deployFixture() {
     path.join(incoming, 'frontend/apps/platform/static'),
     path.join(incoming, 'frontend/apps/formdesk/dist'),
     path.join(incoming, 'frontend/apps/seal/dist'),
-    path.join(incoming, 'frontend/apps/fapiaorule/dist'),
     path.join(incoming, 'frontend/apps/expenses/dist'),
     path.join(incoming, 'backend/apps/stoka'),
     path.join(incoming, 'scripts/ops'),
     path.join(incoming, 'docs/ops'),
-    path.join(root, 'passauth-data'), path.join(root, 'formdesk-data'), path.join(root, 'seal-data'), path.join(root, 'fapiaorule-data'), path.join(root, 'expenses-data'),
+    path.join(root, 'passauth-data'), path.join(root, 'formdesk-data'), path.join(root, 'seal-data'), path.join(root, 'expenses-data'),
     ...Object.values(web),
+    ...(legacyFapiao ? [fapiaoruleWeb, path.join(fapiaoruleStorage, 'nested')] : []),
   ]
   await Promise.all(paths.map((entry) => mkdir(entry, { recursive: true })))
   for (const [name, directory] of Object.entries(web)) {
     await writeFile(path.join(directory, 'index.txt'), `old-${name}\n`)
   }
+  if (legacyFapiao) {
+    await writeFile(path.join(fapiaoruleWeb, 'index.txt'), 'old-fapiaorule\n')
+    await writeFile(fapiaoruleSqlite, 'legacy-sqlite-preserved\n')
+    await writeFile(path.join(fapiaoruleStorage, 'nested', 'receipt.pdf'), 'legacy-upload-preserved\n')
+  }
   for (const target of [
     'frontend/apps/platform/dist', 'frontend/apps/platform/static',
-    'frontend/apps/formdesk/dist', 'frontend/apps/seal/dist', 'frontend/apps/fapiaorule/dist', 'frontend/apps/expenses/dist',
+    'frontend/apps/formdesk/dist', 'frontend/apps/seal/dist', 'frontend/apps/expenses/dist',
   ]) {
     await writeFile(path.join(incoming, target, 'index.txt'), `new-${target}\n`)
   }
@@ -1845,14 +2007,14 @@ else
 fi
 `)
   await writeFile(path.join(incoming, 'scripts/ops/passauth-production-preflight.mjs'), '')
-  for (const service of ['passauth', 'formdesk', 'seal', 'fapiaorule', 'expenses']) {
+  for (const service of ['passauth', 'formdesk', 'seal', 'expenses', ...(legacyFapiao ? ['fapiaorule'] : [])]) {
     await writeFile(path.join(units, `${service}.service`), `old-${service}-unit\n`)
     await writeFile(path.join(state, `active-${service}`), 'active\n')
   }
   await writeFile(path.join(state, 'enabled-passauth'), 'enabled\n')
   await writeFile(path.join(state, 'enabled-formdesk'), 'enabled\n')
   await writeFile(path.join(state, 'enabled-seal'), 'disabled\n')
-  await writeFile(path.join(state, 'enabled-fapiaorule'), 'disabled\n')
+  if (legacyFapiao) await writeFile(path.join(state, 'enabled-fapiaorule'), 'disabled\n')
   await writeFile(path.join(state, 'enabled-expenses'), 'disabled\n')
   await writeFile(path.join(state, 'docker-image'), 'old-image\n')
   await writeFile(path.join(state, 'docker-tag'), 'old-image\n')
@@ -1861,7 +2023,6 @@ fi
 
   await executable(path.join(bin, 'sudo'), `#!/usr/bin/env bash
 if [[ "\${1:-}" == -u ]]; then
-  [[ "\${TRADA_TEST_FAPIAORULE_DIR_NOT_WRITABLE:-}" != 1 ]] || exit 87
   shift 2
 fi
 exec "$@"
@@ -1882,10 +2043,7 @@ exec /usr/bin/install "\${args[@]}"
 set -euo pipefail
 state="$TRADA_TEST_STATE"
 printf 'node:%s\n' "$*" >> "$state/log"
-if [[ "\${1:-}" == --input-type=module ]]; then
-  [[ "\${TRADA_TEST_FAPIAORULE_TABLE_MISSING:-}" == 1 && "$#" -ge 3 ]] && exit 2
-  exit 0
-fi
+if [[ "\${1:-}" == --input-type=module ]]; then exit 0; fi
 case "\${1:-}" in
   *create-trada-maintenance-nginx.mjs)
     cp -- "$2" "$3"
@@ -1907,8 +2065,14 @@ case "\${1:-}" in
     if [[ "$mode" == sqlite ]]; then
       install -d -m 700 "$(dirname "$destination")"
       (umask 077; printf sqlite-backup > "$destination")
+    elif [[ "$mode" == inventory ]]; then
+      install -d -m 700 "$(dirname "$destination")"
+      (umask 077; printf '{"schemaVersion":1,"algorithm":"sha256","entries":[]}\n' > "$destination")
     elif [[ "$mode" == manifest ]]; then
       (umask 077; printf '{"schemaVersion":2}\n' > "$directory/backup-manifest.json")
+    elif [[ "$mode" == retirement-manifest ]]; then
+      [[ "\${TRADA_TEST_FAIL_RETIREMENT_EVIDENCE:-}" != 1 ]] || exit 92
+      (umask 077; printf '{"schemaVersion":2,"operation":"fapiaorule-final-retirement:test-release"}\n' > "$directory/backup-manifest.json")
     fi
     if [[ "\${TRADA_TEST_BACKUP_BLOCK:-}" == 1 && ! -e "$state/backup-block-consumed" ]]; then
       : > "$state/backup-block-consumed"
@@ -1926,8 +2090,7 @@ exit 0
   await executable(path.join(bin, 'curl'), `#!/usr/bin/env bash
 url="\${!#}"
 case "$url" in
-  *\/trada\/fapiaorule\/rules?view=legacy) printf '308 %s' "\${url/fapiaorule/fapiao}" ;;
-  *\/trada\/fapiao) printf '%s' "\${TRADA_TEST_FAPIAO_GENERATION_STATUS:-308}" ;;
+  *\/trada\/fapiao\/*|*\/trada\/fapiaorule\/*) if [[ -e "$TRADA_TEST_STATE/maintenance-active" ]]; then printf 503; else printf '%s' "\${TRADA_TEST_RETIRED_ROUTE_STATUS:-404}"; fi ;;
   *\/trada\/*) if [[ -e "$TRADA_TEST_STATE/maintenance-active" ]]; then printf 503; else printf 200; fi ;;
   *127.0.0.1:8791*|*127.0.0.1:8792*) printf 401 ;;
   *) printf 200 ;;
@@ -1944,7 +2107,14 @@ case "$command" in
   is-enabled) service="\${1%.service}"; cat "$state/enabled-$service"; [[ "$(cat "$state/enabled-$service")" == enabled ]] ;;
   is-active) [[ "\${1:-}" == --quiet ]] && shift; service="\${1%.service}"; cat "$state/active-$service" 2>/dev/null || printf inactive; [[ -f "$state/active-$service" ]] ;;
   enable) for service in "$@"; do printf enabled > "$state/enabled-\${service%.service}"; done ;;
-  disable) for service in "$@"; do printf disabled > "$state/enabled-\${service%.service}"; done ;;
+  disable)
+    stop_now=0
+    for service in "$@"; do
+      [[ "$service" != --now ]] || { stop_now=1; continue; }
+      printf disabled > "$state/enabled-\${service%.service}"
+      [[ "$stop_now" != 1 ]] || rm -f "$state/active-\${service%.service}"
+    done
+    ;;
   mask) for service in "$@"; do printf masked > "$state/enabled-\${service%.service}"; done ;;
   restart) for service in "$@"; do printf active > "$state/active-\${service%.service}"; done ;;
   stop) for service in "$@"; do rm -f "$state/active-\${service%.service}"; done ;;
@@ -2040,6 +2210,20 @@ fi
 printf 'mv:%s\n' "$*" >> "$TRADA_TEST_STATE/log"
 source_candidate="\${@: -2:1}"
 target_candidate="\${@: -1}"
+if [[ "\${TRADA_TEST_FAIL_FAPIAO_STATIC_MV:-}" == 1 &&
+      "$source_candidate" == */web/fapiaorule &&
+      "$target_candidate" == */web/.fapiaorule.trada-retired-* ]]; then
+  /bin/mv "$@"
+  printf 'mv:injected-after-fapiaorule-static-side-effect\n' >> "$TRADA_TEST_STATE/log"
+  exit 85
+fi
+if [[ "\${TRADA_TEST_FAIL_FAPIAO_UNIT_MV:-}" == 1 &&
+      "$source_candidate" == */units/fapiaorule.service &&
+      "$target_candidate" == */units/.fapiaorule.service.trada-retired-* ]]; then
+  /bin/mv "$@"
+  printf 'mv:injected-after-fapiaorule-unit-side-effect\n' >> "$TRADA_TEST_STATE/log"
+  exit 84
+fi
 if [[ ! -e "$TRADA_TEST_STATE/first-live-mv-failed" ]]; then
   if [[ "\${TRADA_TEST_FAIL_AFTER_FIRST_LIVE_MV:-}" == web && "$source_candidate" == */web/passauth && "$target_candidate" == */web/.passauth.trada-old-* ]] ||
      [[ "\${TRADA_TEST_FAIL_AFTER_FIRST_LIVE_MV:-}" == unit && "$source_candidate" == */units/passauth.service && "$target_candidate" == */units/.passauth.service.trada-old-* ]]; then
@@ -2069,16 +2253,19 @@ exec /bin/rm "$@"
 `)
 
   const values = [
-    remoteRoot, web.passauth, web.selector, web.formdesk, web.seal, web.fapiaorule,
+    remoteRoot, web.passauth, web.selector, web.formdesk, web.seal,
     passauthEnv, path.join(root, 'passauth-data'), path.join(root, 'formdesk-data/formdesk.sqlite'),
     formdeskBridge, path.join(root, 'formdesk-data'),
     path.join(root, 'seal-data/seal.sqlite'), path.join(root, 'seal-data/uploads'), sealBridge,
-    path.join(root, 'fapiaorule-data/fapiaorule.sqlite'), path.join(root, 'fapiaorule-data/uploads'),
     nginx, nginxBak, '1', token, 'https://public.example.invalid',
     web.expenses, path.join(root, 'expenses-data/expenses.sqlite'), path.join(root, 'expenses-data/uploads'), expensesEnv,
+    ...(legacyFapiao ? [fapiaoruleWeb, fapiaoruleSqlite, fapiaoruleStorage] : ['', '', '']),
   ]
   const args = values.map((value) => Buffer.from(value).toString('base64'))
-  return { root, remoteRoot, bin, state, units, web, nginx, formdeskBridge, args }
+  return {
+    root, remoteRoot, bin, state, units, web, nginx, formdeskBridge, args,
+    fapiaoruleWeb, fapiaoruleSqlite, fapiaoruleStorage,
+  }
 }
 
 function runRemote(fixture, failAt = '', extraEnv = {}) {
@@ -2136,13 +2323,25 @@ async function waitForPath(pathname, timeoutMs = 15_000) {
 }
 
 async function liveSnapshot(fixture) {
+  const fapiaoruleUnit = await readFile(path.join(fixture.units, 'fapiaorule.service'), 'utf8')
+    .catch((error) => error?.code === 'ENOENT' ? null : Promise.reject(error))
+  const fapiaoruleActive = await readFile(path.join(fixture.state, 'active-fapiaorule'), 'utf8')
+    .then(() => true)
+    .catch((error) => error?.code === 'ENOENT' ? false : Promise.reject(error))
+  const fapiaoruleStatic = await readFile(path.join(fixture.fapiaoruleWeb, 'index.txt'), 'utf8')
+    .catch((error) => error?.code === 'ENOENT' ? null : Promise.reject(error))
   return {
     web: await Promise.all(Object.values(fixture.web).map((directory) => readFile(path.join(directory, 'index.txt'), 'utf8'))),
-    units: await Promise.all(['passauth', 'formdesk', 'seal', 'fapiaorule', 'expenses'].map((service) => readFile(path.join(fixture.units, `${service}.service`), 'utf8'))),
+    units: await Promise.all(['passauth', 'formdesk', 'seal', 'expenses'].map((service) => readFile(path.join(fixture.units, `${service}.service`), 'utf8'))),
+    fapiaoruleUnit,
+    fapiaoruleActive,
+    fapiaoruleStatic,
     env: await readFile(path.join(fixture.remoteRoot, 'backend/apps/stoka/.env'), 'utf8'),
     nginx: await readFile(fixture.nginx, 'utf8'),
     sealEnabled: (await readFile(path.join(fixture.state, 'enabled-seal'), 'utf8')).trim(),
-    fapiaoruleEnabled: (await readFile(path.join(fixture.state, 'enabled-fapiaorule'), 'utf8')).trim(),
+    fapiaoruleEnabled: await readFile(path.join(fixture.state, 'enabled-fapiaorule'), 'utf8')
+      .then((value) => value.trim())
+      .catch((error) => error?.code === 'ENOENT' ? 'not-found' : Promise.reject(error)),
     expensesEnabled: (await readFile(path.join(fixture.state, 'enabled-expenses'), 'utf8')).trim(),
     dockerImage: (await readFile(path.join(fixture.state, 'docker-image'), 'utf8')).trim(),
   }
@@ -2164,6 +2363,16 @@ test('deployment uploads into an isolated incoming tree and validates the full r
   assert.doesNotMatch(launcher, /install -m 700 scripts\/ops\/deploy-production-remote\.sh/)
   assert.match(launcher, /cmp -s .*deploy-production-remote\.sh/)
   assert.match(launcher, /controller_status=\$\?[\s\S]*cleanup_partial_incoming/)
+  assert.match(launcher, /TRADA_FAPIAORULE_WEB_ROOT/)
+  assert.match(launcher, /TRADA_FAPIAORULE_SQLITE_PATH/)
+  assert.match(launcher, /TRADA_FAPIAORULE_STORAGE_DIR/)
+  assert.match(
+    launcher,
+    /"\$expenses_env_file"\s+"\$fapiaorule_web_root"\s+"\$fapiaorule_sqlite_path"\s+"\$fapiaorule_storage_dir"/,
+  )
+  assert.match(remote, /fapiaorule_web_root="\$\(decode_arg "\$\{23\}"\)"/)
+  assert.match(remote, /fapiaorule_sqlite_path="\$\(decode_arg "\$\{24\}"\)"/)
+  assert.match(remote, /fapiaorule_storage_dir="\$\(decode_arg "\$\{25\}"\)"/)
   assert.match(remote, /flock -n 9/)
   assert.match(remote, /sudo cat -- "\$rollback_root\/nginx\.site" > "\$nginx_readable_snapshot"/)
   assert.match(remote, /create-trada-maintenance-nginx\.mjs" \\\n+    "\$nginx_readable_snapshot"/)
@@ -2259,8 +2468,6 @@ exit 0
         TRADA_FORMDESK_DATA_DIR: '/srv/trada-data/formdesk',
         TRADA_FORMDESK_SQLITE_PATH: '/srv/trada-data/formdesk/formdesk.sqlite',
         TRADA_FORMDESK_WEB_ROOT: '/srv/www/formdesk',
-        TRADA_FAPIAORULE_SQLITE_PATH: '/srv/trada-data/fapiaorule/fapiaorule.sqlite',
-        TRADA_FAPIAORULE_WEB_ROOT: '/srv/www/fapiaorule',
         TRADA_EXPENSES_SQLITE_PATH: '/srv/trada-data/expenses/expenses.sqlite',
         TRADA_EXPENSES_WEB_ROOT: '/srv/www/expenses',
         TRADA_EXPENSES_ENV_FILE: '/srv/secrets/expenses.env',
@@ -2346,9 +2553,6 @@ exit 0
         TRADA_FORMDESK_DATA_DIR: '/srv/trada-data/formdesk',
         TRADA_FORMDESK_SQLITE_PATH: '/srv/trada-data/formdesk/formdesk.sqlite',
         TRADA_FORMDESK_WEB_ROOT: '/srv/www/formdesk',
-        TRADA_FAPIAORULE_SQLITE_PATH: '/srv/trada-data/fapiaorule/fapiaorule.sqlite',
-        TRADA_FAPIAORULE_STORAGE_DIR: '/srv/trada-data/fapiaorule/custom-uploads',
-        TRADA_FAPIAORULE_WEB_ROOT: '/srv/www/fapiaorule',
         TRADA_EXPENSES_SQLITE_PATH: '/srv/trada-data/expenses/expenses.sqlite',
         TRADA_EXPENSES_STORAGE_DIR: '/srv/trada-data/expenses/custom-uploads',
         TRADA_EXPENSES_WEB_ROOT: '/srv/www/expenses',
@@ -2372,7 +2576,7 @@ exit 0
     const events = await readFile(log, 'utf8')
     assert.match(events, /rsync-transfer-complete/)
     assert.match(events, /controller-failed/)
-    assert.match(events, new RegExp(Buffer.from('/srv/trada-data/fapiaorule/custom-uploads').toString('base64')))
+    assert.match(events, new RegExp(Buffer.from('/srv/trada-data/expenses/custom-uploads').toString('base64')))
     assert.match(events, /cleanup-command:/)
     assert.match(events, /flock -n/)
     assert.match(events, /rm -rf/)
@@ -2389,8 +2593,8 @@ test('deployment keeps only Trada behind maintenance until every new API is heal
     const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
     const candidateBuild = log.search(/docker:build .*\btrada-stoka-candidate:test-release\b/)
     const maintenance = log.indexOf('nginx-install:maintenance')
-    const firstWebSwap = log.search(/mv:.*\/web\/(?:passauth|selector|formdesk|seal|fapiaorule)/)
-    const serviceRestart = log.indexOf('systemctl:restart passauth formdesk seal fapiaorule')
+    const firstWebSwap = log.search(/mv:.*\/web\/(?:passauth|selector|formdesk|seal|expenses)/)
+    const serviceRestart = log.indexOf('systemctl:restart passauth formdesk seal expenses')
     const candidateTag = log.indexOf('docker:image tag trada-stoka-candidate:test-release stoka-app:latest')
     const stokaSwitch = log.search(/docker:.*\bup\b.*--no-build/)
     const finalNginx = log.indexOf('nginx-install:final')
@@ -2409,91 +2613,6 @@ test('deployment keeps only Trada behind maintenance until every new API is heal
   }
 })
 
-test('first Fapiao rollout skips the uninitialized SQLite backup and completes deployment', async () => {
-  const fixture = await deployFixture()
-  try {
-    const fapiaoruleSqlite = path.join(fixture.root, 'fapiaorule-data/fapiaorule.sqlite')
-    await rm(path.dirname(fapiaoruleSqlite), { recursive: true, force: true })
-    await assert.rejects(stat(fapiaoruleSqlite), /ENOENT/)
-
-    const result = runRemote(fixture)
-    assert.equal(result.status, 0, result.stderr)
-    assert.match(result.stdout, /Skipping Fapiao deployment backup: database is not initialized yet/)
-    const fapiaoruleData = await stat(path.dirname(fapiaoruleSqlite))
-    assert.equal(fapiaoruleData.isDirectory(), true)
-    assert.equal(fapiaoruleData.mode & 0o777, 0o700)
-    const fapiaoruleStorage = path.join(path.dirname(fapiaoruleSqlite), 'uploads')
-    assert.equal((await stat(fapiaoruleStorage)).isDirectory(), true)
-    assert.equal((await stat(fapiaoruleStorage)).mode & 0o777, 0o700)
-    const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
-    const dataInstall = log.indexOf(`install:-d -o ubuntu -g ubuntu -m 700 -- ${path.dirname(fapiaoruleSqlite)}`)
-    const storageInstall = log.indexOf(`install:-d -o ubuntu -g ubuntu -m 700 -- ${fapiaoruleStorage}`)
-    const serviceRestart = log.indexOf('systemctl:restart passauth formdesk seal fapiaorule')
-    assert.ok(dataInstall >= 0 && storageInstall > dataInstall && serviceRestart > storageInstall, log)
-    assert.doesNotMatch(log, /--database-identity fapiaorule/)
-    assert.match(log, /--optional-database-identities fapiaorule/)
-    await assert.rejects(
-      stat(path.join(fixture.remoteRoot, '.trada-deploy/backups/test-release/fapiaorule.sqlite')),
-      /ENOENT/,
-    )
-  } finally {
-    await rm(fixture.root, { recursive: true, force: true })
-  }
-})
-
-test('remote deployment uses the encoded Fapiao storage directory argument', async () => {
-  const fixture = await deployFixture()
-  const storageDir = path.join(fixture.root, 'fapiaorule-external-uploads')
-  try {
-    fixture.args[15] = Buffer.from(storageDir).toString('base64')
-    const result = runRemote(fixture)
-    assert.equal(result.status, 0, result.stderr)
-    assert.equal((await stat(storageDir)).isDirectory(), true)
-    const unit = await readFile(path.join(fixture.units, 'fapiaorule.service'), 'utf8')
-    assert.match(unit, new RegExp(`FAPIAORULE_STORAGE_DIR=${storageDir}`))
-    assert.match(unit, new RegExp(`ReadWritePaths=.*${storageDir}`))
-  } finally {
-    await rm(fixture.root, { recursive: true, force: true })
-  }
-})
-
-test('first Fapiao rollout fails before live mutation when ubuntu cannot write the data directory', async () => {
-  const fixture = await deployFixture()
-  try {
-    const fapiaoruleData = path.join(fixture.root, 'fapiaorule-data')
-    await rm(fapiaoruleData, { recursive: true, force: true })
-    const before = await liveSnapshot(fixture)
-
-    const result = runRemote(fixture, '', { TRADA_TEST_FAPIAORULE_DIR_NOT_WRITABLE: '1' })
-    assert.notEqual(result.status, 0)
-    assert.match(result.stderr, /must be writable by ubuntu/)
-    assert.deepEqual(await liveSnapshot(fixture), before)
-    await assert.rejects(stat(fapiaoruleData), /ENOENT/)
-    const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
-    assert.doesNotMatch(log, /nginx-install:maintenance|systemctl:restart/)
-  } finally {
-    await rm(fixture.root, { recursive: true, force: true })
-  }
-})
-
-test('Fapiao rollout skips a database whose runtime schema is not initialized yet', async () => {
-  const fixture = await deployFixture()
-  try {
-    const fapiaoruleSqlite = path.join(fixture.root, 'fapiaorule-data/fapiaorule.sqlite')
-    await mkdir(path.dirname(fapiaoruleSqlite), { recursive: true })
-    const database = new DatabaseSync(fapiaoruleSqlite)
-    database.close()
-    const result = runRemote(fixture, '', { TRADA_TEST_FAPIAORULE_TABLE_MISSING: '1' })
-    assert.equal(result.status, 0, result.stderr)
-    assert.match(result.stdout, /Skipping Fapiao deployment backup: custom_rule_categories is not initialized yet/)
-    const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
-    assert.doesNotMatch(log, /--database-identity fapiaorule/)
-    assert.match(log, /--optional-database-identities fapiaorule/)
-  } finally {
-    await rm(fixture.root, { recursive: true, force: true })
-  }
-})
-
 test('maintenance activation failure stops before any application stack mutation and retains evidence', async () => {
   const fixture = await deployFixture()
   try {
@@ -2504,7 +2623,7 @@ test('maintenance activation failure stops before any application stack mutation
     assert.deepEqual(await liveSnapshot(fixture), before)
     const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
     assert.match(log, /nginx-install:maintenance-attempt:1/)
-    assert.doesNotMatch(log, /mv:.*\/web\/(?:passauth|selector|formdesk|seal|fapiaorule)/)
+    assert.doesNotMatch(log, /mv:.*\/web\/(?:passauth|selector|formdesk|seal|expenses)/)
     assert.doesNotMatch(log, /systemctl:(restart|enable|disable|daemon-reload)/)
     assert.doesNotMatch(log, /docker:.*\bup\b/)
     await readFile(
@@ -2664,8 +2783,11 @@ test('remote deployment captures and rolls back every live surface on late failu
   assert.match(remote, /previous_active_release/)
   assert.match(remote, /previous_stoka_image/)
   assert.match(remote, /previous_seal_enabled_state/)
-  assert.match(remote, /previous_fapiaorule_enabled_state/)
   assert.match(remote, /previous_expenses_enabled_state/)
+  assert.match(remote, /fapiaorule_unit_retired/)
+  assert.match(remote, /fapiaorule_static_retired/)
+  assert.match(remote, /create_fapiaorule_retirement_evidence/)
+  assert.match(remote, /restore_fapiaorule_static_root/)
   assert.match(remote, /restore_web_roots/)
   assert.match(remote, /restore_systemd_units/)
   assert.match(remote, /restore_stoka_environment/)
@@ -2679,39 +2801,30 @@ test('success commits the release only after internal, edge and normal-TLS check
   const remote = await readFile(remoteUrl, 'utf8')
   const internalHealth = remote.lastIndexOf('127.0.0.1:3000/api/health')
   const finalNginx = remote.lastIndexOf('run_with_stoka_lock_watchdog install_final_nginx')
-  const nginxGenerationHealth = remote.lastIndexOf('fapiao-route-generation')
-  const legacyRedirectHealth = remote.indexOf('wait_for_http_redirect fapiaorule-legacy-redirect')
-  const edgeHealth = remote.lastIndexOf('https://127.0.0.1/trada/fapiao/')
-  const publicHealth = remote.lastIndexOf('public-fapiao')
-  const publicLegacyRedirectHealth = remote.lastIndexOf('public-fapiaorule-legacy-redirect')
+  const retiredEdgeHealth = remote.lastIndexOf('fapiao-retired-edge')
+  const retiredLegacyEdgeHealth = remote.lastIndexOf('fapiaorule-retired-edge')
+  const publicRetiredHealth = remote.lastIndexOf('public-fapiao-retired')
+  const publicLegacyRetiredHealth = remote.lastIndexOf('public-fapiaorule-retired')
   const commitRelease = remote.indexOf('commit_current_release')
 
   assert.ok(internalHealth >= 0 && internalHealth < commitRelease)
-  assert.ok(finalNginx >= 0 && finalNginx < nginxGenerationHealth && nginxGenerationHealth < legacyRedirectHealth && legacyRedirectHealth < edgeHealth)
-  assert.ok(edgeHealth >= 0 && edgeHealth < commitRelease)
-  assert.ok(publicHealth >= 0 && publicHealth < commitRelease)
-  assert.ok(publicLegacyRedirectHealth >= 0 && publicLegacyRedirectHealth < commitRelease)
-  assert.match(remote, /wait_for_http_redirect\(\)/)
-  assert.match(remote, /trada\/fapiaorule\/rules\?view=legacy[\s\S]*trada\/fapiao\/rules\?view=legacy/)
+  assert.ok(finalNginx >= 0 && finalNginx < retiredEdgeHealth && retiredEdgeHealth < retiredLegacyEdgeHealth)
+  assert.ok(retiredLegacyEdgeHealth < commitRelease)
+  assert.ok(publicRetiredHealth >= 0 && publicRetiredHealth < commitRelease)
+  assert.ok(publicLegacyRetiredHealth >= 0 && publicLegacyRetiredHealth < commitRelease)
   assert.match(remote, /STOKA_INITIAL_ADMIN_PASSWORD/)
   assert.match(remote, /remove_legacy_stoka_initial_admin_password/)
   assert.match(remote, /systemctl enable seal/)
-  assert.match(remote, /systemctl enable fapiaorule/)
+  assert.match(remote, /systemctl disable --now fapiaorule/)
   assert.match(remote, /systemctl enable expenses/)
   assert.match(remote, /install-nginx-config\.sh[\s\S]*--allow-managed-location-additions/)
-  assert.match(remote, /systemd-analyze verify[\s\S]*passauth_unit_stage[\s\S]*fapiaorule_unit_stage[\s\S]*expenses_unit_stage/)
+  assert.match(remote, /systemd-analyze verify[\s\S]*passauth_unit_stage[\s\S]*seal_unit_stage[\s\S]*expenses_unit_stage/)
+  assert.doesNotMatch(remote, /fapiaorule_unit_stage/)
   assert.doesNotMatch(remote, /WorkingDirectory="/)
   assert.doesNotMatch(remote, /EnvironmentFile="/)
 
   const sealUnit = remote.match(/SEAL_UNIT_CONTENT[\s\S]*?SEAL_UNIT_CONTENT_END/)?.[0] ?? remote
   assert.doesNotMatch(sealUnit, /SESSION_COOKIE_PATH/)
-  const fapiaoruleUnit = remote.match(/FAPIAORULE_UNIT_CONTENT[\s\S]*?FAPIAORULE_UNIT_CONTENT_END/)?.[0] ?? remote
-  assert.match(fapiaoruleUnit, /PLATFORM_AUTH_MODE=required/)
-  assert.match(fapiaoruleUnit, /PORT=8793/)
-  assert.match(remote, /fapiaorule_storage_dir="\$\(decode_arg "\$\{16\}"\)"[\s\S]*fapiaorule_storage_dir="\$\{fapiaorule_storage_dir:-\$fapiaorule_data_dir\/uploads\}"/)
-  assert.match(fapiaoruleUnit, /Environment="FAPIAORULE_STORAGE_DIR=\$fapiaorule_storage_dir_unit"/)
-  assert.match(fapiaoruleUnit, /ReadWritePaths=.*"\$fapiaorule_storage_dir_unit"/)
-  assert.doesNotMatch(fapiaoruleUnit, /SESSION_COOKIE_PATH/)
   const expensesUnit = remote.match(/EXPENSES_UNIT_CONTENT[\s\S]*?EXPENSES_UNIT_CONTENT_END/)?.[0] ?? remote
   assert.match(expensesUnit, /PLATFORM_AUTH_MODE=required/)
   assert.match(expensesUnit, /PORT=8794/)
@@ -2722,15 +2835,146 @@ test('success commits the release only after internal, edge and normal-TLS check
   assert.ok(remote.lastIndexOf('public-expenses') < commitRelease)
 })
 
-test('Fapiao Nginx generation-gate failure rolls back and does not commit current release', async () => {
+test('first Fapiao retirement blocks traffic, stops the service, persists evidence, then retires static and unit surfaces', async () => {
+  const fixture = await deployFixture()
+  try {
+    const sqliteBefore = await readFile(fixture.fapiaoruleSqlite, 'utf8')
+    const uploadBefore = await readFile(path.join(fixture.fapiaoruleStorage, 'nested', 'receipt.pdf'), 'utf8')
+    const result = runRemote(fixture)
+    assert.equal(result.status, 0, result.stderr)
+
+    const evidenceRoot = path.join(
+      fixture.remoteRoot,
+      '.trada-deploy/backups/test-release/retirement',
+    )
+    for (const file of ['fapiaorule.sqlite', 'uploads-inventory.json', 'backup-manifest.json']) {
+      await readFile(path.join(evidenceRoot, file), 'utf8')
+    }
+    assert.equal(await readFile(fixture.fapiaoruleSqlite, 'utf8'), sqliteBefore)
+    assert.equal(
+      await readFile(path.join(fixture.fapiaoruleStorage, 'nested', 'receipt.pdf'), 'utf8'),
+      uploadBefore,
+    )
+    await assert.rejects(stat(fixture.fapiaoruleWeb), /ENOENT/)
+    await assert.rejects(
+      stat(path.join(path.dirname(fixture.fapiaoruleWeb), '.fapiaorule.trada-retired-test-release')),
+      /ENOENT/,
+    )
+
+    const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
+    const maintenance = log.indexOf('nginx-install:maintenance')
+    const stop = log.indexOf('systemctl:stop fapiaorule')
+    const finalBackup = log.indexOf('/retirement/fapiaorule.sqlite')
+    const inventory = log.indexOf('/retirement/uploads-inventory.json')
+    const staticMove = log.indexOf(`${fixture.fapiaoruleWeb} ${path.dirname(fixture.fapiaoruleWeb)}/.fapiaorule.trada-retired-test-release`)
+    const unitMove = log.indexOf('/.fapiaorule.service.trada-retired-test-release')
+    assert.ok(maintenance >= 0 && maintenance < stop, log)
+    assert.ok(stop < finalBackup && finalBackup < inventory, log)
+    assert.ok(inventory < staticMove && staticMove < unitMove, log)
+  } finally {
+    await rm(fixture.root, { recursive: true, force: true })
+  }
+})
+
+test('Fapiao retirement rollback restores service and static root while retaining final evidence', async () => {
+  const fixture = await deployFixture()
+  try {
+    const before = await liveSnapshot(fixture)
+    const sqliteBefore = await readFile(fixture.fapiaoruleSqlite, 'utf8')
+    const uploadBefore = await readFile(path.join(fixture.fapiaoruleStorage, 'nested', 'receipt.pdf'), 'utf8')
+    const result = runRemote(fixture, 'late-health')
+    assert.notEqual(result.status, 0)
+    assert.deepEqual(await liveSnapshot(fixture), before)
+    assert.equal(await readFile(fixture.fapiaoruleSqlite, 'utf8'), sqliteBefore)
+    assert.equal(
+      await readFile(path.join(fixture.fapiaoruleStorage, 'nested', 'receipt.pdf'), 'utf8'),
+      uploadBefore,
+    )
+    await readFile(
+      path.join(fixture.remoteRoot, '.trada-deploy/backups/test-release/retirement/backup-manifest.json'),
+      'utf8',
+    )
+  } finally {
+    await rm(fixture.root, { recursive: true, force: true })
+  }
+})
+
+test('Fapiao retirement restores the old service and static root at every retirement failure boundary', async () => {
+  for (const [name, env] of [
+    ['evidence', { TRADA_TEST_FAIL_RETIREMENT_EVIDENCE: '1' }],
+    ['static-move', { TRADA_TEST_FAIL_FAPIAO_STATIC_MV: '1' }],
+    ['unit-move', { TRADA_TEST_FAIL_FAPIAO_UNIT_MV: '1' }],
+  ]) {
+    const fixture = await deployFixture()
+    try {
+      const before = await liveSnapshot(fixture)
+      const result = runRemote(fixture, '', env)
+      assert.notEqual(result.status, 0, name)
+      assert.deepEqual(await liveSnapshot(fixture), before, name)
+      const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
+      assert.match(log, /systemctl:restart fapiaorule/, name)
+      if (name === 'static-move') {
+        assert.match(log, /injected-after-fapiaorule-static-side-effect/, name)
+      }
+      if (name === 'unit-move') {
+        assert.match(log, /injected-after-fapiaorule-unit-side-effect/, name)
+      }
+    } finally {
+      await rm(fixture.root, { recursive: true, force: true })
+    }
+  }
+})
+
+test('later releases need no Fapiao retirement paths after the legacy unit and static root are gone', async () => {
+  const fixture = await deployFixture({ legacyFapiao: false })
+  try {
+    const result = runRemote(fixture)
+    assert.equal(result.status, 0, result.stderr)
+    assert.equal((await liveSnapshot(fixture)).fapiaoruleEnabled, 'not-found')
+    await assert.rejects(
+      stat(path.join(fixture.remoteRoot, '.trada-deploy/backups/test-release/retirement')),
+      /ENOENT/,
+    )
+    const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
+    assert.doesNotMatch(log, /fapiaorule-final-retirement|retirement\/fapiaorule\.sqlite/)
+  } finally {
+    await rm(fixture.root, { recursive: true, force: true })
+  }
+})
+
+test('unsafe Fapiao static retirement target fails before live mutation or data access', async () => {
+  const fixture = await deployFixture()
+  try {
+    const before = await liveSnapshot(fixture)
+    const sqliteBefore = await readFile(fixture.fapiaoruleSqlite, 'utf8')
+    const uploadBefore = await readFile(path.join(fixture.fapiaoruleStorage, 'nested', 'receipt.pdf'), 'utf8')
+    fixture.args[22] = Buffer.from('/').toString('base64')
+    const result = runRemote(fixture)
+    assert.notEqual(result.status, 0)
+    assert.match(result.stderr, /too broad|bounded|unsafe/i)
+    assert.deepEqual(await liveSnapshot(fixture), before)
+    assert.equal(await readFile(fixture.fapiaoruleSqlite, 'utf8'), sqliteBefore)
+    assert.equal(
+      await readFile(path.join(fixture.fapiaoruleStorage, 'nested', 'receipt.pdf'), 'utf8'),
+      uploadBefore,
+    )
+    const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
+    assert.doesNotMatch(log, /nginx-install:maintenance/)
+    assert.doesNotMatch(log, /retirement\/fapiaorule\.sqlite/)
+  } finally {
+    await rm(fixture.root, { recursive: true, force: true })
+  }
+})
+
+test('retired Fapiao route exposure rolls back and does not commit current release', async () => {
   const fixture = await deployFixture()
   try {
     const before = await liveSnapshot(fixture)
     const currentPath = path.join(fixture.remoteRoot, '.trada-deploy/current')
     const currentBefore = await realpath(currentPath)
-    const result = runRemote(fixture, '', { TRADA_TEST_FAPIAO_GENERATION_STATUS: '404' })
+    const result = runRemote(fixture, '', { TRADA_TEST_RETIRED_ROUTE_STATUS: '200' })
     assert.notEqual(result.status, 0)
-    assert.match(result.stderr, /fapiao-route-generation/)
+    assert.match(result.stderr, /fapiao-retired/)
     assert.deepEqual(await liveSnapshot(fixture), before)
     assert.equal(await realpath(currentPath), currentBefore)
   } finally {
@@ -2806,7 +3050,7 @@ test('rollback stops before restoring the old stack when the maintenance gate ca
     const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
     assert.match(log, /nginx-install:maintenance-attempt:2/)
     assert.doesNotMatch(log, /docker:image tag old-image stoka-app:latest/)
-    assert.doesNotMatch(log, /mv:.*\.trada-old-test-release .*\/web\/(?:passauth|selector|formdesk|seal|fapiaorule)/)
+    assert.doesNotMatch(log, /mv:.*\.trada-old-test-release .*\/web\/(?:passauth|selector|formdesk|seal|expenses)/)
     await readFile(path.join(fixture.remoteRoot, '.trada-deploy/rollbacks/test-release/stoka.env'), 'utf8')
     await readFile(
       path.join(fixture.remoteRoot, '.trada-deploy/releases/test-release/backend/apps/stoka/docker-compose.yml'),
@@ -2819,8 +3063,9 @@ test('rollback stops before restoring the old stack when the maintenance gate ca
 
 test('every staged web and unit swap midpoint restores untouched live surfaces', async () => {
   for (const failAt of [
-    'after-passauth-swap', 'after-selector-swap', 'after-formdesk-swap', 'after-seal-swap', 'after-fapiaorule-swap',
-    'after-passauth-unit-swap', 'after-formdesk-unit-swap', 'after-seal-unit-swap', 'after-fapiaorule-unit-swap',
+    'after-passauth-swap', 'after-selector-swap', 'after-formdesk-swap', 'after-seal-swap', 'after-expenses-swap',
+    'after-passauth-unit-swap', 'after-formdesk-unit-swap', 'after-seal-unit-swap', 'after-expenses-unit-swap',
+    'after-fapiaorule-retirement',
   ]) {
     const fixture = await deployFixture()
     try {
@@ -2866,7 +3111,11 @@ test('mocked successful deployment commits current release and removes only the 
     assert.match(after.env, /^STOKA_POSTGRES_PASSWORD=test-only$/m)
     assert.equal((await stat(path.join(fixture.remoteRoot, 'backend/apps/stoka/.env'))).mode & 0o777, 0o600)
     assert.equal(after.sealEnabled, 'enabled')
-    assert.equal(after.fapiaoruleEnabled, 'enabled')
+    assert.equal(after.expensesEnabled, 'enabled')
+    assert.equal(after.fapiaoruleEnabled, 'disabled')
+    assert.equal(after.fapiaoruleUnit, null)
+    assert.equal(after.fapiaoruleActive, false)
+    assert.equal(after.fapiaoruleStatic, null)
     assert.equal(after.dockerImage, 'new-image')
     assert.match(await readlink(path.join(fixture.remoteRoot, '.trada-deploy/current')), /releases\/test-release$/)
     await readFile(path.join(fixture.remoteRoot, '.trada-deploy/backups/test-release/backup-manifest.json'), 'utf8')

@@ -169,8 +169,8 @@ test('rejects a candidate that adds a new non-Trada location', async () => {
 test('explicitly allows adding a new Trada-managed location while preserving the live tree', async () => {
   const liveConfig = sharedServerConfig()
   const candidateConfig = sharedServerConfig({
-    extraLocationBlocks: `location /trada/fapiao/ {
-    proxy_pass http://fapiaorule;
+    extraLocationBlocks: `location /trada/new-app/ {
+    proxy_pass http://new_app;
   }`,
   })
   const fixture = await runInstaller({ candidateConfig, liveConfig, allowManagedLocationAdditions: true })
@@ -207,7 +207,7 @@ test('managed-location addition mode rejects adding Trada routes to a non-Trada 
   const candidateConfig = liveConfig.replace(
     '  location /shared-only/ { proxy_pass http://shared_only; }',
     `  location /shared-only/ { proxy_pass http://shared_only; }
-  location /trada/fapiao/ { proxy_pass http://fapiaorule; }`,
+  location /trada/new-app/ { proxy_pass http://new_app; }`,
   )
   const fixture = await runInstaller({ candidateConfig, liveConfig, allowManagedLocationAdditions: true })
 
@@ -224,7 +224,7 @@ test('managed-location addition mode rejects nesting a Trada route inside a non-
   const candidateConfig = liveConfig.replace(
     '    proxy_pass http://shared_v1;',
     `    proxy_pass http://shared_v1;
-    location ~ ^/trada/fapiao/ { proxy_pass http://fapiaorule; }`,
+    location ~ ^/trada/new-app/ { proxy_pass http://new_app; }`,
   )
   const fixture = await runInstaller({ candidateConfig, liveConfig, allowManagedLocationAdditions: true })
 
@@ -518,7 +518,7 @@ test('final candidate can replace a verified live maintenance gate and add a Tra
   const maintenancePath = path.join(tmpdir, 'maintenance.conf')
   const sourceConfig = sharedServerConfig()
   const finalConfig = sharedServerConfig({
-    extraLocationBlocks: 'location /trada/fapiao/ { proxy_pass http://fapiaorule; }',
+    extraLocationBlocks: 'location /trada/new-app/ { proxy_pass http://new_app; }',
   })
 
   try {

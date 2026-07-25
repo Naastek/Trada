@@ -61,12 +61,10 @@ test('ordinary search and checkbox seams are adopted without absorbing authoriza
   assert.match(expensesRules, /<CheckboxField\b/, 'Expenses rule explanation toggle uses the shared checkbox')
 
   // Explicit exclusions: authorization, table selection/bulk selection, and
-  // switch controls retain their local semantics. Fapiao is retiring and is
-  // deliberately not counted as a second consumer of this permanent seam.
+  // switch controls retain their local semantics.
   const accountTable = sourceFor('platform/src/components/AccountTable.tsx')
   const tableSystem = sourceFor('stoka/src/components/TableSystem.tsx')
   const systemSettings = sourceFor('stoka/src/pages/system/SystemSettingsPage.tsx')
-  const fapiaoApp = sourceFor('fapiaorule/src/App.tsx')
   const stokaRedesignCss = sourceFor('stoka/src/styles/trada-redesign.css')
   assert.match(accountTable, /type="checkbox"/)
   assert.doesNotMatch(accountTable, /CheckboxField/)
@@ -80,7 +78,6 @@ test('ordinary search and checkbox seams are adopted without absorbing authoriza
   assert.match(fullMatrixSwitchRule, /width:\s*46px/)
   assert.match(fullMatrixSwitchRule, /height:\s*26px/)
   assert.match(fullMatrixSwitchRule, /appearance:\s*none/)
-  assert.doesNotMatch(fapiaoApp, /CheckboxField/)
 
   assert.match(source, /ordinary two-state checkbox/)
   assert.match(source, /authorization,\n \* row\/bulk selection, tri-state, and switch-like controls/)
@@ -212,7 +209,7 @@ test('logout errors stay below hard dialogs and every app suppresses them after 
   assert.doesNotMatch(bannerRule, /z-index\s*:\s*var\(--trada-z-popover\)/)
   assert.match(bannerRule, /z-index\s*:\s*calc\(var\(--trada-z-modal\) - 1\)/)
 
-  for (const app of ['formdesk', 'platform', 'seal', 'stoka', 'fapiaorule']) {
+  for (const app of ['formdesk', 'platform', 'seal', 'stoka', 'expenses']) {
     const appSource = readFileSync(new URL(`../../../apps/${app}/src/App.tsx`, import.meta.url), 'utf8')
     assert.match(
       appSource,

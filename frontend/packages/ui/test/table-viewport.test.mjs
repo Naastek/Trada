@@ -32,15 +32,13 @@ test('shared table viewport preserves intrinsic table geometry and scrolls both 
 })
 
 test('all interactive table implementations consume the shared viewport', async () => {
-  const [stoka, accountTable, idManager, formdesk, formdeskCss, seal, fapiao, fapiaoAudit, expenses, expensesAudit] = await Promise.all([
+  const [stoka, accountTable, idManager, formdesk, formdeskCss, seal, expenses, expensesAudit] = await Promise.all([
     source('frontend/apps/stoka/src/components/TableSystem.tsx'),
     source('frontend/apps/platform/src/components/AccountTable.tsx'),
     source('frontend/apps/platform/src/routes/IdManager.tsx'),
     source('frontend/apps/formdesk/src/App.tsx'),
     source('frontend/apps/formdesk/src/App.css'),
     source('frontend/apps/seal/src/App.tsx'),
-    source('frontend/apps/fapiaorule/src/App.tsx'),
-    source('frontend/apps/fapiaorule/src/components/AuditLog.tsx'),
     source('frontend/apps/expenses/src/App.tsx'),
     source('frontend/apps/expenses/src/components/AuditLog.tsx'),
   ])
@@ -53,8 +51,6 @@ test('all interactive table implementations consume the shared viewport', async 
   assert.match(formdesk, /className="table-viewport settings-table-viewport"/)
   assert.doesNotMatch(formdeskCss, /\.data-table,\s*\.data-table thead,\s*\.data-table tbody,[\s\S]*?display:\s*block/)
   assert.equal(count(seal, /className="archive-table-wrap table-viewport"/g), 5)
-  assert.match(fapiao, /className="reference-tables table-viewport"/)
-  assert.match(fapiaoAudit, /className="table-wrap table-viewport"/)
   assert.match(expenses, /className="reference-tables table-viewport"/)
   assert.match(expensesAudit, /className="table-wrap table-viewport"/)
 })

@@ -149,7 +149,7 @@ const adminAccount = {
     { accountId: 'auth-user-admin', moduleKey: 'formdesk', enabled: true },
     { accountId: 'auth-user-admin', moduleKey: 'stoka', enabled: true },
     { accountId: 'auth-user-admin', moduleKey: 'seal', enabled: true },
-    { accountId: 'auth-user-admin', moduleKey: 'fapiaorule', enabled: true },
+    { accountId: 'auth-user-admin', moduleKey: 'expenses', enabled: true },
   ],
 }
 
@@ -159,7 +159,7 @@ const adminListAccount = {
     { accountId: 'auth-user-admin', moduleKey: 'formdesk', enabled: false },
     { accountId: 'auth-user-admin', moduleKey: 'stoka', enabled: false },
     { accountId: 'auth-user-admin', moduleKey: 'seal', enabled: false },
-    { accountId: 'auth-user-admin', moduleKey: 'fapiaorule', enabled: false },
+    { accountId: 'auth-user-admin', moduleKey: 'expenses', enabled: false },
   ],
 }
 
@@ -175,7 +175,7 @@ const operatorAccount = {
     { accountId: 'auth-user-operator', moduleKey: 'formdesk', enabled: true, roleLabel: '制单员' },
     { accountId: 'auth-user-operator', moduleKey: 'stoka', enabled: false },
     { accountId: 'auth-user-operator', moduleKey: 'seal', enabled: false },
-    { accountId: 'auth-user-operator', moduleKey: 'fapiaorule', enabled: true },
+    { accountId: 'auth-user-operator', moduleKey: 'expenses', enabled: true },
   ],
 }
 
@@ -191,7 +191,7 @@ const disabledAccount = {
     { accountId: 'auth-user-disabled', moduleKey: 'formdesk', enabled: false },
     { accountId: 'auth-user-disabled', moduleKey: 'stoka', enabled: true },
     { accountId: 'auth-user-disabled', moduleKey: 'seal', enabled: false },
-    { accountId: 'auth-user-disabled', moduleKey: 'fapiaorule', enabled: false },
+    { accountId: 'auth-user-disabled', moduleKey: 'expenses', enabled: false },
   ],
 }
 
@@ -349,7 +349,6 @@ function mockFetchForAdmin() {
               { accountId: 'auth-user-created', moduleKey: 'formdesk', enabled: false },
               { accountId: 'auth-user-created', moduleKey: 'stoka', enabled: false },
               { accountId: 'auth-user-created', moduleKey: 'seal', enabled: false },
-              { accountId: 'auth-user-created', moduleKey: 'fapiaorule', enabled: false },
               { accountId: 'auth-user-created', moduleKey: 'expenses', enabled: false },
             ],
           },
@@ -387,10 +386,10 @@ function mockFetchForAdmin() {
       })
     }
 
-    if (url === '/api/passauth/accounts/auth-user-operator/module-grants/fapiaorule' && method === 'PUT') {
+    if (url === '/api/passauth/accounts/auth-user-operator/module-grants/expenses' && method === 'PUT') {
       const body = JSON.parse(String(init?.body))
       return jsonResponse({
-        grant: { accountId: 'auth-user-operator', moduleKey: 'fapiaorule', enabled: body.enabled, roleLabel: body.roleLabel },
+        grant: { accountId: 'auth-user-operator', moduleKey: 'expenses', enabled: body.enabled, roleLabel: body.roleLabel },
       })
     }
 
@@ -476,8 +475,8 @@ function mockFetchForAdmin() {
           canOpen: false,
           blockingReason: 'Seal 共享访问开关未打开',
         },
-        fapiaorule: {
-          moduleKey: 'fapiaorule',
+        expenses: {
+          moduleKey: 'expenses',
           grantEnabled: true,
           profileLinked: true,
           localStatus: 'active',
@@ -513,8 +512,8 @@ function mockFetchForAdmin() {
           canOpen: true,
           blockingReason: null,
         },
-        fapiaorule: {
-          moduleKey: 'fapiaorule',
+        expenses: {
+          moduleKey: 'expenses',
           grantEnabled: true,
           profileLinked: true,
           localStatus: 'active',
@@ -989,15 +988,15 @@ describe('PassAuth UI', () => {
     const operatorRow = getAccountRow('operator')
 
     expect(table).toHaveClass('trada-data-table')
-    expect(columns).toHaveLength(12)
+    expect(columns).toHaveLength(11)
     expect(columns[0]).toHaveClass('trada-data-table__column--identity')
     expect(columns[2]).toHaveClass('trada-data-table__column--status')
-    expect([...columns].filter((column) => column.classList.contains('trada-data-table__column--compact-control'))).toHaveLength(5)
-    expect(columns[9]).toHaveClass('trada-data-table__column--date')
-    expect(columns[10]).toHaveClass('trada-data-table__column--actions')
-    expect(columns[11]).toHaveClass('trada-data-table__column--wide-actions')
-    expect(table).toHaveStyle({ '--trada-data-table-min-width': '88.5rem' })
-    expect(within(operatorRow).getAllByRole('checkbox')).toHaveLength(5)
+    expect([...columns].filter((column) => column.classList.contains('trada-data-table__column--compact-control'))).toHaveLength(4)
+    expect(columns[8]).toHaveClass('trada-data-table__column--date')
+    expect(columns[9]).toHaveClass('trada-data-table__column--actions')
+    expect(columns[10]).toHaveClass('trada-data-table__column--wide-actions')
+    expect(table).toHaveStyle({ '--trada-data-table-min-width': '84rem' })
+    expect(within(operatorRow).getAllByRole('checkbox')).toHaveLength(4)
     expect(within(operatorRow).getByRole('button', { name: /重置 operator 密码/i })).toBeInTheDocument()
     expect(within(operatorRow).getByRole('button', { name: /编辑账号设置.*operator/i })).toBeInTheDocument()
     expect(within(table).getByRole('columnheader', { name: '账号设置' })).toBeInTheDocument()
@@ -1017,7 +1016,6 @@ describe('PassAuth UI', () => {
     expect(screen.getByRole('link', { name: /FormDesk 制单/i })).toHaveAttribute('href', '/trada/formdesk/')
     expect(screen.getByRole('link', { name: /Stoka 计划/i })).toHaveAttribute('href', '/trada/stoka/')
     expect(screen.getByRole('link', { name: /PassAuth 账号/i })).toHaveAttribute('aria-current', 'page')
-    expect(screen.getByLabelText('Fapiao 已开通')).toBeInTheDocument()
     expect(screen.getByLabelText('Expenses 已开通')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /权限管理/i })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /权限调试/i })).toBeInTheDocument()
@@ -1033,7 +1031,7 @@ describe('PassAuth UI', () => {
     expect(within(table).getByRole('columnheader', { name: '账户类型' })).toBeInTheDocument()
     expect(within(table).getByRole('columnheader', { name: '显示名' })).toBeInTheDocument()
     expect(within(table).getByRole('columnheader', { name: '用户名' })).toBeInTheDocument()
-    expect(within(table).getByRole('columnheader', { name: 'Fapiao' })).toBeInTheDocument()
+    expect(within(table).getByRole('columnheader', { name: 'Expenses' })).toBeInTheDocument()
     expect(within(table).queryByRole('columnheader', { name: '平台管理员' })).not.toBeInTheDocument()
     expect(within(table).getByRole('columnheader', { name: '账号设置' })).toBeInTheDocument()
 
@@ -1046,15 +1044,15 @@ describe('PassAuth UI', () => {
     const operatorRow = getAccountRow('operator')
     const disabledRow = getAccountRow('disabled-user')
 
-    expect(within(operatorRow).getByRole('checkbox', { name: /为 operator 收回 Fapiao/i })).toBeChecked()
-    expect(within(disabledRow).getByRole('checkbox', { name: /为 disabled-user 开通 Fapiao/i })).not.toBeChecked()
+    expect(within(operatorRow).getByRole('checkbox', { name: /为 operator 收回 Expenses/i })).toBeChecked()
+    expect(within(disabledRow).getByRole('checkbox', { name: /为 disabled-user 开通 Expenses/i })).not.toBeChecked()
     expect(within(operatorRow).getByRole('checkbox', { name: /为 operator 收回 FormDesk/i })).toBeChecked()
     expect(within(operatorRow).getByRole('checkbox', { name: /为 operator 开通 Stoka/i })).not.toBeChecked()
     expect(within(operatorRow).getByRole('checkbox', { name: /为 operator 开通 Seal/i })).not.toBeChecked()
     expect(within(disabledRow).getByRole('checkbox', { name: /为 disabled-user 收回 Stoka/i })).toBeChecked()
     expect(within(table).queryByText(/已开通|未开通/)).not.toBeInTheDocument()
 
-    await user.selectOptions(screen.getByLabelText('模块访问'), 'fapiaorule')
+    await user.selectOptions(screen.getByLabelText('模块访问'), 'expenses')
     expect(getAccountRow('operator')).toBeInTheDocument()
     expect(screen.queryByText('disabled-user')).not.toBeInTheDocument()
     await user.selectOptions(screen.getByLabelText('模块访问'), 'all')
@@ -1244,12 +1242,11 @@ describe('PassAuth UI', () => {
 
     expect(stokaOption).toBeChecked()
     expect(stokaOption).toHaveAttribute('value', '/trada/stoka/?view=inventory')
-    expect(within(destinationGroup).getAllByRole('radio')).toHaveLength(5)
+    expect(within(destinationGroup).getAllByRole('radio')).toHaveLength(4)
     expect(within(destinationGroup).queryByRole('radio', { name: /Trada 平台.*总入口/i })).not.toBeInTheDocument()
     expect(within(destinationGroup).getByRole('radio', { name: /FormDesk.*制单/i })).toBeInTheDocument()
     expect(within(destinationGroup).getByRole('radio', { name: /Stoka.*计划/i })).toBeInTheDocument()
     expect(within(destinationGroup).getByRole('radio', { name: /Seal.*用印/i })).toBeInTheDocument()
-    expect(within(destinationGroup).getByRole('radio', { name: /Fapiao.*发票/i })).toBeInTheDocument()
     expect(within(destinationGroup).getByRole('radio', { name: /Expenses.*报销/i })).toBeInTheDocument()
     expect(within(destinationGroup).queryByRole('radio', { name: /PassAuth.*账号/i })).not.toBeInTheDocument()
     expect(within(destinationGroup).queryByText(/默认优先回到登录前页面/i)).not.toBeInTheDocument()
@@ -1271,8 +1268,7 @@ describe('PassAuth UI', () => {
     const destinationGroup = await screen.findByRole('radiogroup', { name: /登录后打开/i })
 
     expect(within(destinationGroup).getByRole('radio', { name: /FormDesk.*制单/i })).toBeChecked()
-    expect(within(destinationGroup).getAllByRole('radio')).toHaveLength(5)
-    expect(within(destinationGroup).getByRole('radio', { name: /Fapiao.*发票/i })).toBeInTheDocument()
+    expect(within(destinationGroup).getAllByRole('radio')).toHaveLength(4)
     expect(within(destinationGroup).getByRole('radio', { name: /Expenses.*报销/i })).toBeInTheDocument()
   })
 
@@ -1384,7 +1380,7 @@ describe('PassAuth UI', () => {
               { accountId: 'auth-user-normal', moduleKey: 'formdesk', enabled: true },
               { accountId: 'auth-user-normal', moduleKey: 'stoka', enabled: false },
               { accountId: 'auth-user-normal', moduleKey: 'seal', enabled: false },
-              { accountId: 'auth-user-normal', moduleKey: 'fapiaorule', enabled: false },
+              { accountId: 'auth-user-normal', moduleKey: 'expenses', enabled: false },
             ],
           },
         })
@@ -1417,7 +1413,7 @@ describe('PassAuth UI', () => {
     ['/trada/formdesk/', 'FormDesk'],
     ['/trada/stoka/', 'Stoka'],
     ['/trada/seal/', 'Seal'],
-    ['/trada/fapiao/', 'Fapiao'],
+    ['/trada/expenses/', 'Expenses'],
   ])('forces temporary-password users to change their password before opening %s', async (nextPath) => {
     window.history.replaceState(null, '', `/trada/login?next=${nextPath}`)
     const temporaryAccount = {
@@ -1431,7 +1427,7 @@ describe('PassAuth UI', () => {
         { accountId: 'auth-user-operator', moduleKey: 'formdesk', enabled: true },
         { accountId: 'auth-user-operator', moduleKey: 'stoka', enabled: true },
         { accountId: 'auth-user-operator', moduleKey: 'seal', enabled: true },
-        { accountId: 'auth-user-operator', moduleKey: 'fapiaorule', enabled: true },
+        { accountId: 'auth-user-operator', moduleKey: 'expenses', enabled: true },
       ],
     }
     let isAuthenticated = false
@@ -1690,15 +1686,15 @@ describe('PassAuth UI', () => {
 
     await openPermissionManagement(user)
     const operatorRow = screen.getByRole('row', { name: /运营账号.*operator/i })
-    await user.click(within(operatorRow).getByRole('checkbox', { name: /为 operator 收回 Fapiao/i }))
+    await user.click(within(operatorRow).getByRole('checkbox', { name: /为 operator 收回 Expenses/i }))
 
-    const confirmDialog = await screen.findByRole('dialog', { name: /收回 Fapiao 平台权限/i })
+    const confirmDialog = await screen.findByRole('dialog', { name: /收回 Expenses 平台权限/i })
     expect(screen.queryByRole('dialog', { name: /账号设置.*operator/i })).not.toBeInTheDocument()
     await user.type(within(confirmDialog).getByRole('textbox'), 'operator')
     await user.click(within(confirmDialog).getByRole('button', { name: /确认收回/i }))
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
-      '/api/passauth/accounts/auth-user-operator/module-grants/fapiaorule',
+      '/api/passauth/accounts/auth-user-operator/module-grants/expenses',
       expect.objectContaining({
         method: 'PUT',
         body: JSON.stringify({ enabled: false, confirmation: 'operator' }),
@@ -1728,7 +1724,7 @@ describe('PassAuth UI', () => {
     await openPermissionManagement(user)
     const adminRow = getAccountRow('admin')
 
-    for (const label of ['FormDesk', 'Stoka', 'Seal', 'Fapiao', 'Expenses']) {
+    for (const label of ['FormDesk', 'Stoka', 'Seal', 'Expenses']) {
       const moduleCheckbox = within(adminRow).getByRole('checkbox', { name: new RegExp(`admin 的 ${label} 平台权限`, 'i') })
       expect(moduleCheckbox).toBeChecked()
       expect(moduleCheckbox).toBeDisabled()
@@ -2136,14 +2132,14 @@ describe('PassAuth UI', () => {
         text.includes('username: operator') && text.includes('password: TempPass-123456'),
       ),
     ).toBeInTheDocument()
-    expect(screen.getByRole('table', { name: /^账号$/i })).toHaveStyle({ '--trada-data-table-min-width': '88.5rem' })
+    expect(screen.getByRole('table', { name: /^账号$/i })).toHaveStyle({ '--trada-data-table-min-width': '84rem' })
     expect(cssDeclaration(cssBlock(appStyles, '.temporary-password-result pre'), 'white-space')).toBe('pre')
     expect(cssDeclaration(cssBlock(appStyles, '.temporary-password-result pre'), 'word-break')).toBe('normal')
     expect(cssDeclaration(cssBlock(appStyles, '.temporary-password-result pre'), 'overflow-wrap')).toBe('normal')
     expect(cssDeclaration(cssBlock(appStyles, '.temporary-password-result pre'), 'overflow-x')).toBe('auto')
-    expect(within(operatorRow).getByRole('checkbox', { name: /为 operator 收回 Fapiao/i })).toBeChecked()
+    expect(within(operatorRow).getByRole('checkbox', { name: /为 operator 收回 Expenses/i })).toBeChecked()
 
-    await user.selectOptions(screen.getByLabelText('模块访问'), 'fapiaorule')
+    await user.selectOptions(screen.getByLabelText('模块访问'), 'expenses')
     expect(getAccountRow('operator')).toBeInTheDocument()
     await user.selectOptions(screen.getByLabelText('模块访问'), 'all')
 
@@ -2159,7 +2155,7 @@ describe('PassAuth UI', () => {
     expect(await within(getAccountRow('operator')).findByText(/已复制/i)).toBeInTheDocument()
   })
 
-  it('admin can set a permanent reset password so a standard account can use Fapiao immediately', async () => {
+  it('admin can set a permanent reset password so a standard account can use Expenses immediately', async () => {
     const user = userEvent.setup()
     const fetchMock = mockFetchForAdmin()
     const baseImplementation = fetchMock.getMockImplementation()!
@@ -2182,7 +2178,7 @@ describe('PassAuth UI', () => {
 
     await openPermissionManagement(user)
     const dialog = await openAccountDetail(user, 'operator')
-    expect(within(getAccountRow('operator')).getByRole('checkbox', { name: /为 operator 收回 Fapiao/i })).toBeChecked()
+    expect(within(getAccountRow('operator')).getByRole('checkbox', { name: /为 operator 收回 Expenses/i })).toBeChecked()
     expect(dialog).toHaveTextContent('需用户修改密码')
     await user.click(within(dialog).getByRole('button', { name: /重置密码/i }))
     await user.type(within(dialog).getByLabelText(/新密码/i), 'new-permanent-password')
@@ -2204,7 +2200,7 @@ describe('PassAuth UI', () => {
       }),
     )
     await waitFor(() => expect(dialog).toHaveTextContent('可直接登录'))
-    expect(within(getAccountRow('operator')).getByRole('checkbox', { name: /为 operator 收回 Fapiao/i })).toBeChecked()
+    expect(within(getAccountRow('operator')).getByRole('checkbox', { name: /为 operator 收回 Expenses/i })).toBeChecked()
   })
 
   it('does not select an account row when Enter activates its nested password action', async () => {
@@ -2373,7 +2369,7 @@ describe('PassAuth UI', () => {
   })
 
   it('forces an existing temporary-password session into password change before following next', async () => {
-    window.history.replaceState(null, '', '/trada/login?next=/trada/fapiao/')
+    window.history.replaceState(null, '', '/trada/login?next=/trada/expenses/')
     const fetchMock = mockFetchForAdmin()
     const baseImplementation = fetchMock.getMockImplementation()!
     fetchMock.mockImplementation(async (input, init) => {
@@ -2691,7 +2687,7 @@ describe('PassAuth UI', () => {
     const stokaModule = within(businessRegion).getByRole('region', { name: /^Stoka 模块$/i })
     const sealModule = within(businessRegion).getByRole('region', { name: /^Seal 模块$/i })
 
-    expect(summaryRegion).toHaveTextContent('可进入模块2/5')
+    expect(summaryRegion).toHaveTextContent('可进入模块2/4')
     expect(summaryRegion).toHaveTextContent('FormDesk 客户1/2')
     expect(summaryRegion).toHaveTextContent('Stoka计划员 · 启用')
     expect(summaryRegion).toHaveTextContent('Seal用印员 · 启用')
@@ -2734,7 +2730,7 @@ describe('PassAuth UI', () => {
         { accountId: 'auth-user-blocked', moduleKey: 'formdesk', enabled: true },
         { accountId: 'auth-user-blocked', moduleKey: 'stoka', enabled: true },
         { accountId: 'auth-user-blocked', moduleKey: 'seal', enabled: true },
-        { accountId: 'auth-user-blocked', moduleKey: 'fapiaorule', enabled: true },
+        { accountId: 'auth-user-blocked', moduleKey: 'expenses', enabled: true },
       ],
     }
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
@@ -2774,8 +2770,8 @@ describe('PassAuth UI', () => {
             canOpen: true,
             blockingReason: null,
           },
-          fapiaorule: {
-            moduleKey: 'fapiaorule',
+          expenses: {
+            moduleKey: 'expenses',
             grantEnabled: true,
             profileLinked: true,
             localStatus: 'active',
