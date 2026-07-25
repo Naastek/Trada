@@ -89,6 +89,7 @@ export default function App() {
   const [openedApproval, setOpenedApproval] = useState<FeishuApprovalRecord | null>(null)
   const [openingApprovalId, setOpeningApprovalId] = useState<string | null>(null)
   const [pdfSettingsDraftDirty, setPdfSettingsDraftDirty] = useState(false)
+  const [preferredFeishuConnectionId, setPreferredFeishuConnectionId] = useState('')
   const [ruleDiscardRequest, setRuleDiscardRequest] = useState(0)
   const { confirm, confirmDialog } = useConfirmDialog()
 
@@ -349,8 +350,8 @@ export default function App() {
       {view === 'test' && isPlatformAdmin ? <RuleTestWorkspace error={testError} file={testFile} response={testResponse} state={state} testing={testingRules} onEditRule={openRuleCategory} onFileSelect={(file) => { setTestFile(file); setTestResponse(null); setTestError('') }} onRun={() => void runTest()} /> : null}
       {view === 'audit' && isPlatformAdmin ? <Panel title="变更记录" hint="最多显示最近 200 条">{auditLoading ? <LoadingState message="正在加载变更记录" /> : auditError ? <ErrorState message={auditError} action={<Button onClick={() => void loadAudit()}>重试</Button>} /> : <AuditLog entries={audit} onOpenCategory={openRuleCategory} />}</Panel> : null}
       {view === 'pdf-export-settings' && isPlatformAdmin ? <PdfExportSettingsPage onDirtyChange={updatePdfSettingsDraftDirty} /> : null}
-      {view === 'feishu' ? <FeishuIntegrationPage categories={categories.map((category) => category.name)} isPlatformAdmin={isPlatformAdmin} /> : null}
-      {view === 'feishu-identities' && isPlatformAdmin ? <FeishuIdentityMappingsPage /> : null}
+      {view === 'feishu' ? <FeishuIntegrationPage categories={categories.map((category) => category.name)} isPlatformAdmin={isPlatformAdmin} onOpenIdentityMappings={(connectionId) => { setPreferredFeishuConnectionId(connectionId); navigateTo('feishu-identities') }} /> : null}
+      {view === 'feishu-identities' && isPlatformAdmin ? <FeishuIdentityMappingsPage preferredConnectionId={preferredFeishuConnectionId} /> : null}
       </div>
     </Page>
     <Modal className="rule-transfer-modal" open={ruleTransferOpen} title="规则备份与导入" onClose={() => { setRuleTransferOpen(false); setImportFile(null) }}>

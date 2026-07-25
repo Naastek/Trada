@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Pencil, Plus, Save } from 'lucide-react'
 import { Button } from '@trada/ui/controls'
 import { Field, FormGrid, NativeSelectField } from '@trada/ui/form'
@@ -11,7 +11,7 @@ const emptyDraft = { authUserId: '', feishuUserId: '', feishuUserName: '', accou
 function message(error: unknown) { return error instanceof Error ? error.message : '操作失败' }
 function accountLabel(account: FeishuMappingAccount) { return `${account.displayName || account.username}（${account.username}）` }
 
-export function FeishuIdentityMappingsPage() {
+export function FeishuIdentityMappingsPage({ preferredConnectionId = '' }: { preferredConnectionId?: string }) {
   const [accounts, setAccounts] = useState<FeishuMappingAccount[]>([])
   const [links, setLinks] = useState<FeishuIdentity[]>([])
   const [accountOptions, setAccountOptions] = useState<Array<{ value: string; label: string }>>([])
@@ -23,23 +23,28 @@ export function FeishuIdentityMappingsPage() {
   const [notice, setNotice] = useState('')
   const [editorOpen, setEditorOpen] = useState(false)
   const [connections, setConnections] = useState<FeishuConnection[]>([])
-  const [connectionId, setConnectionId] = useState('')
+  const [connectionId, setConnectionId] = useState(preferredConnectionId)
+  const loadSequenceRef = useRef(0)
 
   const load = useCallback(async () => {
+    const sequence = ++loadSequenceRef.current
     setLoading(true); setError('')
     let status: Awaited<ReturnType<typeof fetchFeishuStatus>> | null = null
     let statusError = ''
     try { status = await fetchFeishuStatus() } catch (cause) { statusError = message(cause) }
-    const selectedConnectionId = status?.connections.some((connection) => connection.id === connectionId) ? connectionId : status?.defaultConnectionId || status?.connections[0]?.id || ''
+    if (sequence !== loadSequenceRef.current) return
+    const requestedConnectionId = connectionId || preferredConnectionId
+    const selectedConnectionId = status?.connections.some((connection) => connection.id === requestedConnectionId) ? requestedConnectionId : status?.defaultConnectionId || status?.connections[0]?.id || ''
     if (status) { setConnections(status.connections); setConnectionId(selectedConnectionId) }
     const [accountResult, linkResult, optionResult] = await Promise.allSettled([fetchFeishuMappingAccounts(), selectedConnectionId ? fetchFeishuIdentityLinks(selectedConnectionId) : Promise.resolve({ identityLinks: [] }), selectedConnectionId ? fetchFeishuOptions(selectedConnectionId) : Promise.resolve({ accountOptions: [], accountWidgetType: '', categoryOptions: [] })])
+    if (sequence !== loadSequenceRef.current) return
     if (accountResult.status === 'fulfilled') setAccounts(accountResult.value.accounts)
     if (linkResult.status === 'fulfilled') setLinks(linkResult.value.identityLinks)
     if (optionResult.status === 'fulfilled') { setAccountOptions(optionResult.value.accountOptions); setAccountWidgetType(optionResult.value.accountWidgetType) }
     const errors = [statusError, ...[accountResult, linkResult, optionResult].filter((result): result is PromiseRejectedResult => result.status === 'rejected').map((result) => message(result.reason))].filter(Boolean)
     if (errors.length) setError([...new Set(errors)].join('；'))
     setLoading(false)
-  }, [connectionId])
+  }, [connectionId, preferredConnectionId])
   useEffect(() => { void load() }, [load])
 
   const accountById = useMemo(() => new Map(accounts.map((account) => [account.id, account])), [accounts])
@@ -58,13 +63,13 @@ export function FeishuIdentityMappingsPage() {
     } catch (cause) { setError(message(cause)) } finally { setSaving(false) }
   }
 
-  if (loading) return <LoadingState message="正在读取飞书用户匹配..." />
+  if (loading && !connections.length) return <LoadingState message="正在读取飞书用户匹配..." />
   return <div className="feishu-mappings">
     {error ? <ErrorState message={error} action={<Button onClick={() => setError('')}>关闭</Button>} /> : null}
     {notice ? <SuccessState message={notice} /> : null}
-    <Panel title="飞书用户匹配">
-      <NativeSelectField id="feishu-mapping-connection" label="报销流程" options={connections.map((connection) => ({ value: connection.id, label: connection.name }))} value={connectionId} onChange={setConnectionId} />
-      <div className="feishu-mappings__toolbar"><p>指定每位 Expenses 用户提交审批时使用的飞书账号。</p><Button icon={<Plus size={15} />} variant="primary" onClick={add}>新增匹配</Button></div>
+    <Panel title="飞书用户匹配" hint="用户匹配按飞书主体隔离，同一 Trada 用户可在不同飞书集成中分别绑定对应租户的飞书账号">
+      <NativeSelectField id="feishu-mapping-connection" label="飞书主体 / 集成" options={connections.map((connection) => ({ value: connection.id, label: connection.name }))} value={connectionId} onChange={setConnectionId} />
+      <div className="feishu-mappings__toolbar"><p>当前只显示并修改所选飞书集成的用户匹配，不会影响其他飞书主体。</p><Button icon={<Plus size={15} />} variant="primary" onClick={add}>新增匹配</Button></div>
       {links.length ? <div className="table-wrap table-viewport"><table>
         <thead><tr><th>Expenses 用户</th><th>飞书用户</th><th>收款账户</th><th>更新时间</th><th>操作</th></tr></thead>
         <tbody>{links.map((link) => {

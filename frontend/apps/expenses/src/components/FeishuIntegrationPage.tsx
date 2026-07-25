@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ExternalLink, KeyRound, Link2, Save, Search, ShieldCheck, X } from 'lucide-react'
+import { ExternalLink, KeyRound, Link2, Pencil, Plus, Save, Search, ShieldCheck, UsersRound, X } from 'lucide-react'
 import { Button } from '@trada/ui/controls'
 import { Field, FormGrid, NativeSelectField } from '@trada/ui/form'
 import { Panel } from '@trada/ui/surfaces'
@@ -14,7 +14,7 @@ const MASKED_APP_SECRET = '••••••••••••'
 function message(error: unknown) { return error instanceof Error ? error.message : '操作失败' }
 function draftSignature(value: ReturnType<typeof emptyDraft>) { return JSON.stringify(value) }
 
-export function FeishuIntegrationPage({ categories, isPlatformAdmin }: { categories: string[]; isPlatformAdmin: boolean }) {
+export function FeishuIntegrationPage({ categories, isPlatformAdmin, onOpenIdentityMappings }: { categories: string[]; isPlatformAdmin: boolean; onOpenIdentityMappings?: (connectionId: string) => void }) {
   const [status, setStatus] = useState<FeishuStatus | null>(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -37,6 +37,7 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin }: { categor
   const draftSaveInFlightRef = useRef<Promise<boolean> | null>(null)
   const formalSaveInFlightRef = useRef(false)
   const loadSequenceRef = useRef(0)
+  const loadedConnectionIdRef = useRef('')
 
   useEffect(() => { draftRef.current = draft }, [draft])
 
@@ -73,23 +74,32 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin }: { categor
       const nextConnections = next.connections ?? ((next as unknown as { connection?: FeishuConnection | null }).connection ? [(next as unknown as { connection: FeishuConnection }).connection] : [])
       const nextIdentities = next.identities ?? ((next as unknown as { identity?: import('../api/client').FeishuIdentity | null }).identity ? [(next as unknown as { identity: import('../api/client').FeishuIdentity }).identity] : [])
       const nextDrafts = next.connectionDrafts ?? ((next as unknown as { connectionDraft?: import('../api/client').FeishuConnectionDraft | null }).connectionDraft ? [(next as unknown as { connectionDraft: import('../api/client').FeishuConnectionDraft }).connectionDraft] : [])
-      const selectedUnsavedDraft = isPlatformAdmin
+      const selectedPersistedDraft = nextDrafts.some((entry) => entry.id === selectedConnectionId)
+      const selectedEphemeralDraft = isPlatformAdmin
         && Boolean(selectedConnectionId)
         && selectedConnectionId === draftRef.current.id
         && !nextConnections.some((connection) => connection.id === selectedConnectionId)
-      const selectedId = selectedUnsavedDraft || nextConnections.some((connection) => connection.id === selectedConnectionId) ? selectedConnectionId : next.defaultConnectionId || nextConnections[0]?.id || ''
+        && !selectedPersistedDraft
+      const selectedId = selectedEphemeralDraft || selectedPersistedDraft || nextConnections.some((connection) => connection.id === selectedConnectionId) ? selectedConnectionId : next.defaultConnectionId || nextConnections[0]?.id || ''
       setSelectedConnectionId(selectedId)
       const connection = nextConnections.find((entry) => entry.id === selectedId)
       const identity = nextIdentities.find((entry) => entry.connectionId === selectedId)
       setAccountOptionId(identity?.accountOptionId ?? '')
-      if (isPlatformAdmin && !selectedUnsavedDraft) {
-        const source = nextDrafts.find((entry) => entry.id === selectedId) ?? (connection?.fields ? connection : null)
-        const restored = source ? { id: source.id ?? (selectedId || newConnectionId()), name: source.name, appId: source.appId ?? '', appSecret: '', verificationToken: '', tenantKey: source.tenantKey ?? '', approvalCode: source.approvalCode ?? '', approvalDefinitionId: source.approvalDefinitionId ?? '', oauthRedirectUrl: source.oauthRedirectUrl ?? '', enabled: source.enabled, submitMode: source.submitMode, fields: source.fields ?? emptyFields, categoryOptions: source.categoryOptions ?? {} } : emptyDraft(selectedId || undefined)
-        setDraft(restored); draftRef.current = restored; lastSavedDraftSignatureRef.current = draftSignature(restored)
-        setAppSecretEditing(false)
-        setVerificationTokenEditing(false)
-        const selectedDraft = nextDrafts.find((entry) => entry.id === selectedId)
-        setDraftSavedAt(selectedDraft?.updatedAt ?? ''); setDraftSaveState(selectedDraft ? 'restored' : 'idle'); initializedRef.current = true
+      if (isPlatformAdmin && !selectedEphemeralDraft) {
+        const preserveDirtyDraft = loadedConnectionIdRef.current === selectedId
+          && draftSignature(draftRef.current) !== lastSavedDraftSignatureRef.current
+        if (!preserveDirtyDraft) {
+          const source = nextDrafts.find((entry) => entry.id === selectedId) ?? (connection?.fields ? connection : null)
+          const restored = source ? { id: source.id ?? (selectedId || newConnectionId()), name: source.name, appId: source.appId ?? '', appSecret: '', verificationToken: '', tenantKey: source.tenantKey ?? '', approvalCode: source.approvalCode ?? '', approvalDefinitionId: source.approvalDefinitionId ?? '', oauthRedirectUrl: source.oauthRedirectUrl ?? '', enabled: source.enabled, submitMode: source.submitMode, fields: source.fields ?? emptyFields, categoryOptions: source.categoryOptions ?? {} } : emptyDraft(selectedId || undefined)
+          setDraft(restored); draftRef.current = restored; lastSavedDraftSignatureRef.current = draftSignature(restored)
+          if (loadedConnectionIdRef.current !== selectedId) {
+            setAppSecretEditing(false)
+            setVerificationTokenEditing(false)
+            loadedConnectionIdRef.current = selectedId
+          }
+          const selectedDraft = nextDrafts.find((entry) => entry.id === selectedId)
+          setDraftSavedAt(selectedDraft?.updatedAt ?? ''); setDraftSaveState(selectedDraft ? 'restored' : 'idle'); initializedRef.current = true
+        }
       }
       const options = connection?.enabled && selectedId ? await fetchFeishuOptions(selectedId) : { accountOptions: [], accountWidgetType: '', categoryOptions: [] }
       if (sequence !== loadSequenceRef.current) return
@@ -132,7 +142,8 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin }: { categor
       if (draftSaveInFlightRef.current && !await draftSaveInFlightRef.current) return
       await saveFeishuConnection(draftRef.current)
       lastSavedDraftSignatureRef.current = draftSignature(draftRef.current); setDraftSaveState('idle'); setDraftSavedAt('')
-      setNotice('飞书连接已加密保存。请继续执行“校验审批定义”。'); await load()
+      setAppSecretEditing(false); setVerificationTokenEditing(false)
+      setNotice(`飞书集成“${draftRef.current.name}”已加密保存。请继续执行“校验审批定义”。`); await load()
     } catch (cause) { setError(message(cause)) } finally { formalSaveInFlightRef.current = false; setSaving(false) }
   }
   async function verify() { if (!selectedConnectionId) return; setSaving(true); setError(''); setNotice(''); try { const result = await verifyFeishuConnection(selectedConnectionId); setNotice(`校验通过：${result.definitionName || result.approvalCode}，已确认 ${result.checkedFields} 个控件 ID。`) } catch (cause) { setError(message(cause)) } finally { setSaving(false) } }
@@ -156,9 +167,16 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin }: { categor
   const statusConnections = status?.connections ?? ((status as unknown as { connection?: FeishuConnection | null } | null)?.connection ? [(status as unknown as { connection: FeishuConnection }).connection] : [])
   const statusIdentities = status?.identities ?? ((status as unknown as { identity?: import('../api/client').FeishuIdentity | null } | null)?.identity ? [(status as unknown as { identity: import('../api/client').FeishuIdentity }).identity] : [])
   const statusDrafts = status?.connectionDrafts ?? ((status as unknown as { connectionDraft?: import('../api/client').FeishuConnectionDraft | null } | null)?.connectionDraft ? [(status as unknown as { connectionDraft: import('../api/client').FeishuConnectionDraft }).connectionDraft] : [])
-  const adminConnectionOptions = statusConnections.some((entry) => entry.id === selectedConnectionId) || !selectedConnectionId
-    ? statusConnections
-    : [...statusConnections, { id: selectedConnectionId, name: `${draft.name || '新飞书连接'}（未保存）`, enabled: false, submitMode: 'review' as const }]
+  const draftOnlyConnections = statusDrafts.filter((entry): entry is typeof entry & { id: string } => Boolean(entry.id) && !statusConnections.some((connection) => connection.id === entry.id))
+    .map((entry) => ({ ...entry, unsaved: true as const }))
+  const persistedConnectionOptions = [...statusConnections, ...draftOnlyConnections.map((entry) => ({ id: entry.id, name: `${entry.name || '未命名飞书集成'}（草稿）`, enabled: entry.enabled, submitMode: entry.submitMode }))]
+  const adminConnectionOptions = persistedConnectionOptions.some((entry) => entry.id === selectedConnectionId) || !selectedConnectionId
+    ? persistedConnectionOptions
+    : [...persistedConnectionOptions, { id: selectedConnectionId, name: `${draft.name || '新飞书连接'}（未保存）`, enabled: false, submitMode: 'review' as const }]
+  const unsavedConnection = selectedConnectionId && !persistedConnectionOptions.some((entry) => entry.id === selectedConnectionId)
+    ? { id: selectedConnectionId, name: draft.name || '未命名飞书集成', appId: draft.appId, approvalCode: draft.approvalCode, enabled: draft.enabled, updatedAt: '', unsaved: true }
+    : null
+  const connectionRows = [...statusConnections, ...draftOnlyConnections, ...(unsavedConnection ? [unsavedConnection] : [])]
   const connection = statusConnections.find((entry) => entry.id === selectedConnectionId)
   const identity = statusIdentities.find((entry) => entry.connectionId === selectedConnectionId)
   const connectionDraft = statusDrafts.find((entry) => entry.id === selectedConnectionId)
@@ -181,12 +199,29 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin }: { categor
           : identity && !identity.adminManaged ? <><NativeSelectField id="feishu-account-option" label="收款账户" options={[{ value: '', label: '请选择飞书收款账户' }, ...accountOptions]} value={accountOptionId} onChange={setAccountOptionId} /><Button disabled={!accountOptionId.trim() || saving} icon={<Save size={15} />} onClick={() => void saveAccount()}>保存收款账户</Button></> : null}
       </div>}</>}
     </Panel>
-    {isPlatformAdmin ? <Panel title="飞书报销流程配置" hint="创建和维护可供用户绑定的审批流程">
-      <div className="feishu-config-statuses"><NativeSelectField id="feishu-admin-connection" label="正在编辑的报销流程" options={adminConnectionOptions.map((entry) => ({ value: entry.id, label: entry.name }))} value={selectedConnectionId} onChange={(connectionId) => void selectConnection(connectionId)} /><Button onClick={() => void createConnection()}>新增报销流程</Button><div className={`feishu-draft-status feishu-draft-status--${draftSaveState}`} role="status">{draftSaveState === 'restored' ? `已恢复未提交草稿（${new Date(draftSavedAt).toLocaleString('zh-CN')}）` : draftSaveState === 'saving' ? '正在自动保存草稿…' : draftSaveState === 'saved' ? `草稿已自动保存（${new Date(draftSavedAt).toLocaleString('zh-CN')}）` : draftSaveState === 'error' ? '草稿自动保存失败，请重试。' : '修改内容会自动保存为草稿。'}</div>{status?.eventSync && (status.eventSync.pending > 0 || status.eventSync.failed > 0) ? <div className="feishu-draft-status" role="status">事件同步异常：待处理 {status.eventSync.pending} 条，已停止重试 {status.eventSync.failed} 条。</div> : null}</div>
+    {isPlatformAdmin ? <Panel title="飞书主体与集成设置" hint="每个飞书主体使用一条独立集成，分别保存应用凭据、审批模板、分类映射和用户匹配">
+      <section className="feishu-connections" aria-labelledby="feishu-connections-heading">
+        <div className="feishu-connections__heading">
+          <div><h3 id="feishu-connections-heading">已有飞书集成</h3><p>先为每个飞书主体建立并命名一条集成，再进入对应集成维护设置和用户匹配。</p></div>
+          <Button icon={<Plus size={15} />} variant="primary" onClick={() => void createConnection()}>新增飞书集成</Button>
+        </div>
+        {connectionRows.length ? <div className="table-wrap table-viewport"><table>
+          <thead><tr><th>飞书主体 / 集成名称</th><th>App ID</th><th>Approval Code</th><th>状态</th><th>更新时间</th><th>操作</th></tr></thead>
+          <tbody>{connectionRows.map((entry) => <tr className={entry.id === selectedConnectionId ? 'is-selected' : undefined} key={entry.id}>
+            <td><strong>{entry.name}</strong>{'unsaved' in entry && entry.unsaved ? <small>{entry.updatedAt ? '已保存草稿，未正式启用' : '未正式保存'}</small> : null}</td>
+            <td><code>{entry.appId || '未填写'}</code></td>
+            <td><code>{entry.approvalCode || '未填写'}</code></td>
+            <td><span className={entry.enabled ? 'feishu-status-chip feishu-status-chip--success' : 'feishu-status-chip'}>{entry.enabled ? '已启用' : '已停用'}</span></td>
+            <td>{entry.updatedAt ? new Date(entry.updatedAt).toLocaleString('zh-CN') : '-'}</td>
+            <td><div className="feishu-connections__actions"><Button icon={<Pencil size={14} />} onClick={() => void selectConnection(entry.id)}>编辑设置</Button>{'unsaved' in entry && entry.unsaved ? null : <Button icon={<UsersRound size={14} />} onClick={() => onOpenIdentityMappings?.(entry.id)}>用户匹配</Button>}</div></td>
+          </tr>)}</tbody>
+        </table></div> : <EmptyState message="还没有飞书集成。点击“新增飞书集成”开始配置第一个飞书主体。" />}
+      </section>
+      <div className="feishu-config-statuses"><NativeSelectField id="feishu-admin-connection" label="正在编辑的飞书集成" options={adminConnectionOptions.map((entry) => ({ value: entry.id, label: entry.name }))} value={selectedConnectionId} onChange={(connectionId) => void selectConnection(connectionId)} /><div className={`feishu-draft-status feishu-draft-status--${draftSaveState}`} role="status">{draftSaveState === 'restored' ? `已恢复未提交草稿（${new Date(draftSavedAt).toLocaleString('zh-CN')}）` : draftSaveState === 'saving' ? '正在自动保存草稿…' : draftSaveState === 'saved' ? `草稿已自动保存（${new Date(draftSavedAt).toLocaleString('zh-CN')}）` : draftSaveState === 'error' ? '草稿自动保存失败，请重试。' : '当前集成的修改会自动保存为草稿。'}</div>{status?.eventSync && (status.eventSync.pending > 0 || status.eventSync.failed > 0) ? <div className="feishu-draft-status" role="status">事件同步异常：待处理 {status.eventSync.pending} 条，已停止重试 {status.eventSync.failed} 条。</div> : null}</div>
       <section aria-labelledby="feishu-connection-heading" className="feishu-config-section">
-      <div className="feishu-config-section__heading"><span>1</span><div><h3 id="feishu-connection-heading">连接与安全凭据</h3><p>Approval Code 用于读取定义、创建审批和匹配事件；密钥只会加密保存。</p></div></div>
+      <div className="feishu-config-section__heading"><span>1</span><div><h3 id="feishu-connection-heading">主体名称与安全凭据</h3><p>名称用于区分飞书主体；App ID、密钥、Approval Code 和后续映射都只属于当前集成。</p></div></div>
       <FormGrid variant="default">
-        <Field id="feishu-name" label="连接名称" value={draft.name} onChange={(value) => setDraft((current) => ({ ...current, name: value }))} />
+        <Field id="feishu-name" label="飞书主体 / 集成名称" value={draft.name} onChange={(value) => setDraft((current) => ({ ...current, name: value }))} />
         <Field id="feishu-app-id" label="App ID" value={draft.appId} onChange={(value) => setDraft((current) => ({ ...current, appId: value }))} />
         <div className="feishu-credential-field">{appSecretConfigured && !appSecretEditing ? <>
           <Field disabled id="feishu-app-secret" label="App Secret（已加密保存）" readOnly value={MASKED_APP_SECRET} onChange={() => undefined} />

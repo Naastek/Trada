@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import * as api from '../api/client'
@@ -78,5 +78,38 @@ describe('FeishuIdentityMappingsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '编辑' }))
     expect(screen.getByText(/由该用户在 Expenses 报销工作台右上角自行维护/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '保存用户匹配' })).toBeEnabled()
+  })
+
+  it('ignores stale mapping responses after the administrator switches Feishu subjects', async () => {
+    let resolveSlowLinks!: (value: { identityLinks: import('../api/client').FeishuIdentity[] }) => void
+    const slowLinks = new Promise<{ identityLinks: import('../api/client').FeishuIdentity[] }>((resolve) => { resolveSlowLinks = resolve })
+    vi.mocked(api.fetchFeishuStatus).mockResolvedValue({
+      connections: [
+        { id: 'primary', name: '主主体', enabled: true, submitMode: 'review' },
+        { id: 'slow', name: '慢主体', enabled: true, submitMode: 'review' },
+        { id: 'fast', name: '目标主体', enabled: true, submitMode: 'review' },
+      ],
+      identities: [],
+      defaultConnectionId: 'primary',
+    })
+    vi.mocked(api.fetchFeishuIdentityLinks).mockImplementation(async (connectionId) => {
+      if (connectionId === 'slow') return slowLinks
+      return { identityLinks: [{ connectionId, authUserId: 'trada-1', feishuUserId: `feishu-${connectionId}`, feishuUserName: connectionId === 'fast' ? '目标主体用户' : '主主体用户', accountOptionId: 'bank-1', updatedAt: '2026-07-25T08:00:00.000Z' }] }
+    })
+    render(<FeishuIdentityMappingsPage />)
+    await screen.findByText('主主体用户')
+
+    fireEvent.change(screen.getByLabelText('飞书主体 / 集成'), { target: { value: 'slow' } })
+    await waitFor(() => expect(api.fetchFeishuIdentityLinks).toHaveBeenCalledWith('slow'))
+    fireEvent.change(screen.getByLabelText('飞书主体 / 集成'), { target: { value: 'fast' } })
+    expect(await screen.findByText('目标主体用户')).toBeInTheDocument()
+
+    await act(async () => {
+      resolveSlowLinks({ identityLinks: [{ connectionId: 'slow', authUserId: 'trada-1', feishuUserId: 'feishu-slow', feishuUserName: '过期慢响应用户', accountOptionId: 'bank-1', updatedAt: '2026-07-25T08:00:00.000Z' }] })
+      await slowLinks
+    })
+    expect(screen.getByText('目标主体用户')).toBeInTheDocument()
+    expect(screen.queryByText('过期慢响应用户')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('飞书主体 / 集成')).toHaveValue('fast')
   })
 })
