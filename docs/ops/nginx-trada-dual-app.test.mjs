@@ -150,9 +150,26 @@ test('Seal hashed assets use immutable caching from /path/to/trada-web-roots', (
 })
 
 test('retired Fapiao routes terminate explicitly without falling through to shared-server roots', () => {
-  for (const route of ['/trada/fapiao', '/trada/fapiaorule']) {
-    assert.match(config, new RegExp(`location = ${route.replaceAll('/', '\\/')} \\{\\s*return 404;`))
-    assert.match(config, new RegExp(`location \\^~ ${route.replaceAll('/', '\\/')}\\/ \\{\\s*return 404;`))
+  const retiredHeaders = [
+    '= /trada/fapiaorule',
+    '/trada/fapiaorule/api/',
+    '~ ^/trada/fapiaorule/assets/.*\\.mjs$',
+    '/trada/fapiaorule/assets/',
+    '/trada/fapiaorule/',
+    '~ ^/trada/fapiaorule/(.*)$',
+    '= /trada/fapiao',
+    '/trada/fapiao/api/',
+    '~ ^/trada/fapiao/assets/.*\\.mjs$',
+    '/trada/fapiao/assets/',
+    '/trada/fapiao/',
+  ]
+  let previousOffset = -1
+  for (const header of retiredHeaders) {
+    const escapedHeader = header.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    const match = new RegExp(`location ${escapedHeader} \\{\\s*return 404;`).exec(config)
+    assert.ok(match, `expected retired location to return 404: ${header}`)
+    assert.ok(match.index > previousOffset, `expected retired location order to preserve: ${header}`)
+    previousOffset = match.index
   }
   assert.doesNotMatch(config, /proxy_pass[^\n]*fapiao|alias[^\n]*fapiao|rewrite[^\n]*fapiao/i)
   assert.doesNotMatch(config, /127\.0\.0\.1:8793/)
