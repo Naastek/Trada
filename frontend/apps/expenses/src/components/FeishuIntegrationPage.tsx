@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Building2, ExternalLink, KeyRound, Link2, Pencil, Plus, Save, Search, ShieldCheck, Trash2, UsersRound, Workflow, X } from 'lucide-react'
+import { Building2, ExternalLink, Eye, KeyRound, Link2, Pencil, Plus, Save, Search, ShieldCheck, Trash2, UsersRound, Workflow, X } from 'lucide-react'
 import { Button } from '@trada/ui/controls'
 import { Field, FormGrid, NativeSelectField } from '@trada/ui/form'
 import { CollapsiblePanel, Panel, useConfirmDialog } from '@trada/ui/surfaces'
@@ -10,6 +10,25 @@ import { deleteFeishuConnectionDraft, feishuAuthorizeUrl, fetchFeishuOptions, fe
 const emptyFields: FeishuFieldMapping = { reason: '', details: '', detailType: '', detailContent: '', detailDate: '', detailAmount: '', account: '', attachments: '' }
 function newConnectionId(): string { return `feishu-${globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`}` }
 const emptyDraft = (id = newConnectionId()) => ({ id, name: '', approvalName: '', appId: '', appSecret: '', verificationToken: '', tenantKey: '', approvalCode: '', approvalDefinitionId: '', oauthRedirectUrl: `${window.location.origin}/trada/expenses/api/feishu/oauth/callback`, enabled: true, submitMode: 'review' as 'review' | 'automatic', fields: emptyFields, categoryOptions: {} as Record<string, string> })
+type EditableConnectionDraft = ReturnType<typeof emptyDraft>
+function editableDraft(source: FeishuConnection | import('../api/client').FeishuConnectionDraft | undefined, id: string): EditableConnectionDraft {
+  return source ? {
+    id: source.id ?? id,
+    name: source.name,
+    approvalName: source.approvalName ?? '',
+    appId: source.appId ?? '',
+    appSecret: '',
+    verificationToken: '',
+    tenantKey: source.tenantKey ?? '',
+    approvalCode: source.approvalCode ?? '',
+    approvalDefinitionId: source.approvalDefinitionId ?? '',
+    oauthRedirectUrl: source.oauthRedirectUrl ?? '',
+    enabled: source.enabled,
+    submitMode: source.submitMode,
+    fields: source.fields ?? emptyFields,
+    categoryOptions: source.categoryOptions ?? {},
+  } : emptyDraft(id || undefined)
+}
 const MASKED_APP_SECRET = '••••••••••••'
 function message(error: unknown) { return error instanceof Error ? error.message : '操作失败' }
 function draftSignature(value: ReturnType<typeof emptyDraft>) { return JSON.stringify(value) }
@@ -26,6 +45,7 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin, onOpenIdent
   const [reimbursementTypeOptions, setReimbursementTypeOptions] = useState<Array<{ value: string; label: string }>>([])
   const [draft, setDraft] = useState(emptyDraft)
   const [selectedConnectionId, setSelectedConnectionId] = useState('')
+  const [isEditingConnection, setIsEditingConnection] = useState(false)
   const [appSecretEditing, setAppSecretEditing] = useState(false)
   const [verificationTokenEditing, setVerificationTokenEditing] = useState(false)
   const [draftSaveState, setDraftSaveState] = useState<'idle' | 'restored' | 'saving' | 'saved' | 'error'>('idle')
@@ -76,7 +96,8 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin, onOpenIdent
 
   const load = useCallback(async () => {
     const sequence = ++loadSequenceRef.current
-    setLoading(true); setError('')
+    if (!statusRef.current) setLoading(true)
+    setError('')
     try {
       const next = await fetchFeishuStatus(); if (sequence !== loadSequenceRef.current) return; setStatus(next); statusRef.current = next
       const nextConnections = next.connections ?? ((next as unknown as { connection?: FeishuConnection | null }).connection ? [(next as unknown as { connection: FeishuConnection }).connection] : [])
@@ -94,8 +115,8 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin, onOpenIdent
         const preserveDirtyDraft = loadedConnectionIdRef.current === selectedId
           && draftSignature(draftRef.current) !== lastSavedDraftSignatureRef.current
         if (!preserveDirtyDraft) {
-          const source = nextDrafts.find((entry) => entry.id === selectedId) ?? (connection?.fields ? connection : null)
-          const restored = source ? { id: source.id ?? (selectedId || newConnectionId()), name: source.name, approvalName: source.approvalName ?? '', appId: source.appId ?? '', appSecret: '', verificationToken: '', tenantKey: source.tenantKey ?? '', approvalCode: source.approvalCode ?? '', approvalDefinitionId: source.approvalDefinitionId ?? '', oauthRedirectUrl: source.oauthRedirectUrl ?? '', enabled: source.enabled, submitMode: source.submitMode, fields: source.fields ?? emptyFields, categoryOptions: source.categoryOptions ?? {} } : emptyDraft(selectedId || undefined)
+          const source = nextDrafts.find((entry) => entry.id === selectedId) ?? connection
+          const restored = editableDraft(source, selectedId)
           setDraft(restored); draftRef.current = restored; lastSavedDraftSignatureRef.current = draftSignature(restored)
           if (loadedConnectionIdRef.current !== selectedId) {
             setAppSecretEditing(false)
@@ -113,27 +134,40 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin, onOpenIdent
   }, [isPlatformAdmin, selectedConnectionId])
   useEffect(() => { void load() }, [load])
   useEffect(() => {
-    if (!isPlatformAdmin || !initializedRef.current || draftSignature(draft) === lastSavedDraftSignatureRef.current) return
+    if (!isPlatformAdmin || !isEditingConnection || !initializedRef.current || draftSignature(draft) === lastSavedDraftSignatureRef.current) return
     const timer = window.setTimeout(() => { void persistDraft() }, 750)
     return () => window.clearTimeout(timer)
-  }, [draft, isPlatformAdmin, persistDraft])
+  }, [draft, isEditingConnection, isPlatformAdmin, persistDraft])
   useEffect(() => {
-    if (!isPlatformAdmin) return
+    if (!isPlatformAdmin || !isEditingConnection) return
     const timer = window.setInterval(() => { void persistDraft() }, 10_000)
     const flush = () => { void persistDraft() }
     window.addEventListener('pagehide', flush)
     return () => { window.clearInterval(timer); window.removeEventListener('pagehide', flush); flush() }
-  }, [isPlatformAdmin, persistDraft])
+  }, [isEditingConnection, isPlatformAdmin, persistDraft])
   async function selectConnection(connectionId: string) {
-    if (connectionId === selectedConnectionId) return
-    if (isPlatformAdmin && !await persistDraft()) return
+    if (isEditingConnection && isPlatformAdmin && !await persistDraft()) return
+    const storedDraft = statusDrafts.find((entry) => entry.id === connectionId)
+    const storedConnection = statusConnections.find((entry) => entry.id === connectionId)
+    const nextDraft = editableDraft(storedDraft ?? storedConnection, connectionId)
+    setDraft(nextDraft)
+    draftRef.current = nextDraft
+    lastSavedDraftSignatureRef.current = draftSignature(nextDraft)
+    loadedConnectionIdRef.current = connectionId
+    initializedRef.current = true
+    setDraftSavedAt(storedDraft?.updatedAt ?? '')
+    setDraftSaveState(storedDraft ? 'restored' : 'idle')
+    setAppSecretEditing(false)
+    setVerificationTokenEditing(false)
     setSelectedConnectionId(connectionId)
+    setIsEditingConnection(false)
   }
   async function createConnection() {
-    if (isPlatformAdmin && !await persistDraft()) return
+    if (isEditingConnection && isPlatformAdmin && !await persistDraft()) return
     const id = newConnectionId()
     initializedRef.current = true
     setSelectedConnectionId(id)
+    setIsEditingConnection(true)
     const next = emptyDraft(id)
     setDraft(next)
     draftRef.current = next
@@ -148,8 +182,16 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin, onOpenIdent
       await saveFeishuConnection(draftRef.current)
       lastSavedDraftSignatureRef.current = draftSignature(draftRef.current); setDraftSaveState('idle'); setDraftSavedAt('')
       setAppSecretEditing(false); setVerificationTokenEditing(false)
+      setIsEditingConnection(false)
       setNotice(`飞书集成“${draftRef.current.name}”已加密保存。请继续执行“校验审批定义”。`); await load()
     } catch (cause) { setError(message(cause)) } finally { formalSaveInFlightRef.current = false; setSaving(false) }
+  }
+  async function stopEditing() {
+    if (!await persistDraft()) return
+    setIsEditingConnection(false)
+    setAppSecretEditing(false)
+    setVerificationTokenEditing(false)
+    setNotice('已退出编辑；未正式保存的内容仍保留在管理员草稿中。')
   }
   async function verify() { if (!selectedConnectionId) return; setSaving(true); setError(''); setNotice(''); try { const result = await verifyFeishuConnection(selectedConnectionId); setNotice(`校验通过：${result.definitionName || result.approvalCode}，已确认 ${result.checkedFields} 个控件 ID。`) } catch (cause) { setError(message(cause)) } finally { setSaving(false) } }
   async function subscribeEvents() { if (!selectedConnectionId) return; setSaving(true); setError(''); setNotice(''); try { const result = await subscribeFeishuApprovalEvents(selectedConnectionId); setNotice(`已订阅审批 ${result.approvalCode} 的状态事件。Expenses 将同步审批状态，并可从测试审批学习原生收款账户。`) } catch (cause) { setError(message(cause)) } finally { setSaving(false) } }
@@ -196,14 +238,16 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin, onOpenIdent
       statusRef.current = nextStatus
       setStatus(nextStatus)
       if (selectedConnectionId === connectionId) {
-        const fallback = statusConnections[0]?.id ?? ''
-        const nextDraft = emptyDraft(fallback || undefined)
+        const fallbackConnection = nextStatus?.connections[0]
+        const fallback = fallbackConnection?.id ?? ''
+        const nextDraft = editableDraft(fallbackConnection, fallback)
         setSelectedConnectionId(fallback)
+        setIsEditingConnection(false)
         setDraft(nextDraft)
         draftRef.current = nextDraft
         lastSavedDraftSignatureRef.current = draftSignature(nextDraft)
-        initializedRef.current = false
-        loadedConnectionIdRef.current = ''
+        initializedRef.current = Boolean(fallback)
+        loadedConnectionIdRef.current = fallback
         setDraftSavedAt('')
         setDraftSaveState('idle')
       } else {
@@ -227,6 +271,7 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin, onOpenIdent
   const appSecretConfigured = Boolean(connection?.hasAppSecret || connectionDraft?.appSecretConfigured)
   const verificationTokenConfigured = Boolean(connection?.hasVerificationToken || connectionDraft?.verificationTokenConfigured)
   const eventCallbackUrl = `${window.location.origin}/trada/expenses/api/integrations/feishu/events/${encodeURIComponent(selectedConnectionId)}`
+  const selectedSummary = connectionRows.find((entry) => entry.id === selectedConnectionId)
 
   if (loading) return <LoadingState message="正在读取飞书集成配置..." />
   return <div className="feishu-integration">
@@ -237,8 +282,10 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin, onOpenIdent
         const subjectIdentity = statusIdentities.find((entry) => entry.connectionId === subject.id)
         const isDefault = status?.defaultConnectionId === subject.id
         return <article className={`feishu-subject-card${isDefault ? ' is-default' : ''}`} key={subject.id}>
-          <div className="feishu-subject-card__header"><span className="feishu-subject-card__icon"><Building2 size={18} /></span><div><strong>{subject.name}</strong><span><Workflow size={13} />审批流程：{subject.approvalName || '尚未读取'}</span></div>{isDefault ? <span className="feishu-status-chip feishu-status-chip--success">默认提交</span> : null}</div>
-          <div className="feishu-subject-card__account"><span className={subjectIdentity ? 'feishu-status-chip feishu-status-chip--success' : 'feishu-status-chip'}>{subjectIdentity ? '已匹配' : '未匹配'}</span><div><strong>{subjectIdentity ? `对应飞书账号：${subjectIdentity.feishuUserName || '已匹配账号'}` : '尚未匹配飞书账号'}</strong><span>{subjectIdentity?.adminManaged ? '该账号匹配由管理员统一配置。' : `绑定当前 Trada 账号在“${subject.name}”中的飞书账号。`}</span></div></div>
+          <div className="feishu-subject-card__body">
+            <div className="feishu-subject-card__header"><span className="feishu-subject-card__icon"><Building2 size={18} /></span><div><strong>{subject.name}</strong><span><Workflow size={13} />审批流程：{subject.approvalName || '尚未读取'}</span></div>{isDefault ? <span className="feishu-status-chip feishu-status-chip--success">默认提交</span> : null}</div>
+            <div className="feishu-subject-card__account"><span className={subjectIdentity ? 'feishu-status-chip feishu-status-chip--success' : 'feishu-status-chip'}>{subjectIdentity ? '已匹配' : '未匹配'}</span><div><strong>{subjectIdentity ? `对应飞书账号：${subjectIdentity.feishuUserName || '已匹配账号'}` : '尚未匹配飞书账号'}</strong><span>{subjectIdentity?.adminManaged ? '该账号匹配由管理员统一配置。' : `绑定当前 Trada 账号在“${subject.name}”中的飞书账号。`}</span></div></div>
+          </div>
           <div className="feishu-subject-card__actions">{subjectIdentity?.adminManaged ? <span>如需调整请联系管理员</span> : <Button icon={<Link2 size={15} />} onClick={() => window.location.assign(feishuAuthorizeUrl(subject.id))}>{subjectIdentity ? '重新匹配账号' : '匹配飞书账号'}</Button>}{subjectIdentity && !isDefault ? <Button disabled={saving} onClick={() => void makeDefaultConnection(subject.id)}>设为默认提交主体</Button> : null}</div>
         </article>
       })}</div>}
@@ -257,56 +304,78 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin, onOpenIdent
             <td><code>{entry.appId || '未填写'}</code></td>
             <td>{'unsaved' in entry && entry.unsaved ? <span className="feishu-status-chip">草稿</span> : <span className={entry.enabled ? 'feishu-status-chip feishu-status-chip--success' : 'feishu-status-chip'}>{entry.enabled ? '已启用' : '已停用'}</span>}</td>
             <td>{entry.updatedAt ? new Date(entry.updatedAt).toLocaleString('zh-CN') : '-'}</td>
-            <td><div className="feishu-connections__actions"><Button icon={<Pencil size={14} />} onClick={() => void selectConnection(entry.id)}>编辑设置</Button>{'unsaved' in entry && entry.unsaved && entry.updatedAt ? <Button icon={<Trash2 size={14} />} variant="danger" onClick={() => void deleteDraft(entry.id, entry.name)}>删除草稿</Button> : null}{'unsaved' in entry && entry.unsaved ? null : <Button icon={<UsersRound size={14} />} onClick={() => onOpenIdentityMappings?.(entry.id)}>用户匹配</Button>}</div></td>
+            <td><div className="feishu-connections__actions"><Button icon={<Eye size={14} />} onClick={() => void selectConnection(entry.id)}>查看配置</Button>{'unsaved' in entry && entry.unsaved && entry.updatedAt ? <Button icon={<Trash2 size={14} />} variant="danger" onClick={() => void deleteDraft(entry.id, entry.name)}>删除草稿</Button> : null}{'unsaved' in entry && entry.unsaved ? null : <Button icon={<UsersRound size={14} />} onClick={() => onOpenIdentityMappings?.(entry.id)}>用户匹配</Button>}</div></td>
           </tr>)}</tbody>
         </table></div> : <EmptyState message="还没有飞书主体。点击“新增飞书主体”开始配置。" />}
       </section>
-      <div className="feishu-config-statuses"><strong>正在编辑：{draft.name || '新飞书主体'}</strong><div className={`feishu-draft-status feishu-draft-status--${draftSaveState}`} role="status">{draftSaveState === 'restored' ? `已恢复未提交草稿（${new Date(draftSavedAt).toLocaleString('zh-CN')}）` : draftSaveState === 'saving' ? '正在自动保存草稿…' : draftSaveState === 'saved' ? `草稿已自动保存（${new Date(draftSavedAt).toLocaleString('zh-CN')}）` : draftSaveState === 'error' ? '草稿自动保存失败，请重试。' : '填写内容后会自动保存草稿；空白主体不会生成草稿。'}</div>{status?.eventSync && (status.eventSync.pending > 0 || status.eventSync.failed > 0) ? <div className="feishu-draft-status" role="status">事件同步异常：待处理 {status.eventSync.pending} 条，已停止重试 {status.eventSync.failed} 条。</div> : null}</div>
-      <section aria-labelledby="feishu-connection-heading" className="feishu-config-section">
-      <div className="feishu-config-section__heading"><span>1</span><div><h3 id="feishu-connection-heading">主体名称与安全凭据</h3><p>名称用于区分飞书主体；App ID、密钥、Approval Code 和后续映射都只属于当前集成。</p></div></div>
-      <FormGrid variant="default">
-        <div><Field id="feishu-name" label="飞书主体名称" value={draft.name} onChange={(value) => setDraft((current) => ({ ...current, name: value }))} /><small className="feishu-field-help">填写可区分的组织名称，例如“总部飞书”或“华东飞书”，不要填写审批流程名称。</small></div>
-        <Field id="feishu-approval-name" label="审批流程名称（读取后自动显示）" readOnly value={draft.approvalName || '尚未读取审批定义'} onChange={() => undefined} />
-        <Field id="feishu-app-id" label="App ID" value={draft.appId} onChange={(value) => setDraft((current) => ({ ...current, appId: value }))} />
-        <div className="feishu-credential-field">{appSecretConfigured && !appSecretEditing ? <>
-          <Field disabled id="feishu-app-secret" label="App Secret（已加密保存）" readOnly value={MASKED_APP_SECRET} onChange={() => undefined} />
-          <Button icon={<KeyRound size={15} />} onClick={() => setAppSecretEditing(true)}>重新填写 App Secret</Button>
-        </> : <>
-          <Field autoComplete="new-password" id="feishu-app-secret" label={appSecretConfigured ? '新 App Secret' : 'App Secret'} type="password" value={draft.appSecret} onChange={(value) => setDraft((current) => ({ ...current, appSecret: value }))} />
-          {appSecretConfigured ? <Button icon={<X size={15} />} onClick={() => { setDraft((current) => ({ ...current, appSecret: '' })); setAppSecretEditing(false) }}>取消更换</Button> : null}
-        </>}</div>
-        <Field id="feishu-approval" label="Approval Code" value={draft.approvalCode} onChange={(value) => setDraft((current) => ({ ...current, approvalCode: value }))} />
-        <NativeSelectField id="feishu-enabled" label="连接状态" options={[{ value: 'enabled', label: '启用' }, { value: 'disabled', label: '停用' }]} value={draft.enabled ? 'enabled' : 'disabled'} onChange={(value) => setDraft((current) => ({ ...current, enabled: value === 'enabled' }))} />
-        <NativeSelectField id="feishu-submit-mode" label="提交模式" options={[{ value: 'review', label: '提交前确认' }, { value: 'automatic', label: '自动提交（无关联审批时不再确认）' }]} value={draft.submitMode} onChange={(value) => setDraft((current) => ({ ...current, submitMode: value as 'review' | 'automatic' }))} />
-      </FormGrid>
-      <details className="feishu-config-details">
-        <summary>高级配置</summary>
-        <FormGrid variant="default">
-          <div className="feishu-credential-field">{verificationTokenConfigured && !verificationTokenEditing ? <>
-            <Field disabled id="feishu-verification-token" label="Verification Token（已加密保存）" readOnly value={MASKED_APP_SECRET} onChange={() => undefined} />
-            <Button icon={<KeyRound size={15} />} onClick={() => setVerificationTokenEditing(true)}>重新填写 Verification Token</Button>
-          </> : <>
-            <Field autoComplete="new-password" id="feishu-verification-token" label={verificationTokenConfigured ? '新 Verification Token' : 'Verification Token'} type="password" value={draft.verificationToken} onChange={(value) => setDraft((current) => ({ ...current, verificationToken: value }))} />
-            {verificationTokenConfigured ? <Button icon={<X size={15} />} onClick={() => { setDraft((current) => ({ ...current, verificationToken: '' })); setVerificationTokenEditing(false) }}>取消更换 Verification Token</Button> : null}
-          </>}</div>
-          <Field id="feishu-tenant" label="Tenant Key（可选）" value={draft.tenantKey} onChange={(value) => setDraft((current) => ({ ...current, tenantKey: value }))} />
-          <Field id="feishu-callback" label="OAuth 回调地址" value={draft.oauthRedirectUrl} onChange={(value) => setDraft((current) => ({ ...current, oauthRedirectUrl: value }))} />
-          <Field id="feishu-event-callback" label="事件回调地址" readOnly value={eventCallbackUrl} onChange={() => undefined} />
-        </FormGrid>
-      </details></section>
-      <section aria-labelledby="feishu-fields-heading" className="feishu-config-section">
-      <div className="feishu-config-section__heading"><span>2</span><div><h3 id="feishu-fields-heading">审批控件映射</h3><p>审批模板字段变更时再检查。</p></div></div>
-      <details className="feishu-config-details">
-        <summary>显示审批控件 ID</summary>
-        <FormGrid variant="default">
-          {([['reason', '报销事由'], ['details', '费用明细'], ['detailType', '明细 / 报销类型'], ['detailContent', '明细 / 内容'], ['detailDate', '明细 / 日期'], ['detailAmount', '明细 / 金额'], ['account', '报销款收款账户'], ['attachments', '附件']] as Array<[keyof FeishuFieldMapping, string]>).map(([key, label]) => <Field id={`feishu-field-${key}`} key={key} label={`${label}控件 ID`} value={draft.fields[key]} onChange={(value) => field(key, value)} />)}
-        </FormGrid>
-      </details></section>
-      <section aria-labelledby="feishu-categories-heading" className="feishu-config-section">
-      <div className="feishu-config-section__heading"><span>3</span><div><h3 id="feishu-categories-heading">报销类型映射</h3><p>将 Expenses 分类对应到飞书审批模板中的报销类型选项。</p></div></div>
-      <FormGrid variant="default">{categories.map((category) => reimbursementTypeOptions.length ? <NativeSelectField id={`feishu-category-${category}`} key={category} label={category} options={[{ value: '', label: '请选择飞书报销类型' }, ...reimbursementTypeOptions]} value={draft.categoryOptions[category] ?? ''} onChange={(value) => setDraft((current) => ({ ...current, categoryOptions: { ...current.categoryOptions, [category]: value } }))} /> : <Field id={`feishu-category-${category}`} key={category} label={`${category}选项 ID（首次连接）`} value={draft.categoryOptions[category] ?? ''} onChange={(value) => setDraft((current) => ({ ...current, categoryOptions: { ...current.categoryOptions, [category]: value } }))} />)}</FormGrid>
-      </section>
-      <div className="feishu-actions"><div><Button disabled={saving} icon={<Search size={15} />} onClick={() => void readDefinition()}>读取审批定义</Button><Button disabled={saving || !connection} icon={<ShieldCheck size={15} />} onClick={() => void verify()}>校验审批定义</Button><Button disabled={saving || !connection || !verificationTokenConfigured} icon={<ShieldCheck size={15} />} onClick={() => void subscribeEvents()}>订阅审批事件</Button><a href="https://open.feishu.cn/app" rel="noreferrer" target="_blank"><ExternalLink size={14} />打开飞书开放平台</a></div><Button disabled={saving} icon={<Save size={15} />} variant="primary" onClick={() => void saveConnection()}>保存加密配置</Button></div>
+      {selectedSummary ? <section className={`feishu-config-workspace${isEditingConnection ? ' is-editing' : ''}`} aria-labelledby="feishu-config-workspace-heading">
+        <header className="feishu-config-workspace__header">
+          <div><span>当前配置</span><h3 id="feishu-config-workspace-heading">{draft.name || selectedSummary.name || '新飞书主体'}</h3><p>{isEditingConnection ? '编辑期间会自动保存管理员草稿；只有点击“保存加密配置”才会正式启用更改。' : '配置默认锁定，避免误改凭据和审批映射。'}</p></div>
+          <div className="feishu-config-workspace__actions">
+            {isEditingConnection ? <><span className="feishu-status-chip">编辑中</span><Button disabled={saving} icon={<X size={15} />} onClick={() => void stopEditing()}>退出编辑</Button></> : <Button icon={<Pencil size={15} />} variant="primary" onClick={() => setIsEditingConnection(true)}>编辑配置</Button>}
+          </div>
+        </header>
+        <div className="feishu-config-overview">
+          <div><span>审批流程</span><strong>{draft.approvalName || selectedSummary.approvalName || '尚未读取'}</strong></div>
+          <div><span>App ID</span><strong>{draft.appId || selectedSummary.appId || '未填写'}</strong></div>
+          <div><span>连接状态</span><strong>{draft.enabled ? '已启用' : '已停用'}</strong></div>
+          <div><span>提交模式</span><strong>{draft.submitMode === 'automatic' ? '自动提交' : '提交前确认'}</strong></div>
+        </div>
+        {isEditingConnection ? <div className="feishu-config-editor">
+          <div className="feishu-config-statuses"><strong>正在编辑：{draft.name || '新飞书主体'}</strong><div className={`feishu-draft-status feishu-draft-status--${draftSaveState}`} role="status">{draftSaveState === 'restored' ? `已恢复未提交草稿（${new Date(draftSavedAt).toLocaleString('zh-CN')}）` : draftSaveState === 'saving' ? '正在自动保存草稿…' : draftSaveState === 'saved' ? `草稿已自动保存（${new Date(draftSavedAt).toLocaleString('zh-CN')}）` : draftSaveState === 'error' ? '草稿自动保存失败，请重试。' : '填写内容后会自动保存草稿；空白主体不会生成草稿。'}</div>{status?.eventSync && (status.eventSync.pending > 0 || status.eventSync.failed > 0) ? <div className="feishu-draft-status" role="status">事件同步异常：待处理 {status.eventSync.pending} 条，已停止重试 {status.eventSync.failed} 条。</div> : null}</div>
+          <section aria-labelledby="feishu-connection-heading" className="feishu-config-section">
+            <div className="feishu-config-section__heading"><span>1</span><div><h3 id="feishu-connection-heading">基础信息与安全凭据</h3><p>主体名称、应用凭据和 Approval Code 都只属于当前飞书。</p></div></div>
+            <div className="feishu-config-section__content">
+              <FormGrid variant="default">
+                <div><Field id="feishu-name" label="飞书主体名称" value={draft.name} onChange={(value) => setDraft((current) => ({ ...current, name: value }))} /><small className="feishu-field-help">填写可区分的组织名称，例如“总部飞书”或“华东飞书”，不要填写审批流程名称。</small></div>
+                <Field id="feishu-approval-name" label="审批流程名称（读取后自动显示）" readOnly value={draft.approvalName || '尚未读取审批定义'} onChange={() => undefined} />
+                <Field id="feishu-app-id" label="App ID" value={draft.appId} onChange={(value) => setDraft((current) => ({ ...current, appId: value }))} />
+                <Field id="feishu-approval" label="Approval Code" value={draft.approvalCode} onChange={(value) => setDraft((current) => ({ ...current, approvalCode: value }))} />
+                <NativeSelectField id="feishu-enabled" label="连接状态" options={[{ value: 'enabled', label: '启用' }, { value: 'disabled', label: '停用' }]} value={draft.enabled ? 'enabled' : 'disabled'} onChange={(value) => setDraft((current) => ({ ...current, enabled: value === 'enabled' }))} />
+                <NativeSelectField id="feishu-submit-mode" label="提交模式" options={[{ value: 'review', label: '提交前确认' }, { value: 'automatic', label: '自动提交（无关联审批时不再确认）' }]} value={draft.submitMode} onChange={(value) => setDraft((current) => ({ ...current, submitMode: value as 'review' | 'automatic' }))} />
+              </FormGrid>
+              <div className="feishu-secret-grid">
+                <div className="feishu-credential-field">{appSecretConfigured && !appSecretEditing ? <>
+                  <Field disabled id="feishu-app-secret" label="App Secret（已加密保存）" readOnly value={MASKED_APP_SECRET} onChange={() => undefined} />
+                  <Button icon={<KeyRound size={15} />} onClick={() => setAppSecretEditing(true)}>重新填写 App Secret</Button>
+                </> : <>
+                  <Field autoComplete="new-password" id="feishu-app-secret" label={appSecretConfigured ? '新 App Secret' : 'App Secret'} type="password" value={draft.appSecret} onChange={(value) => setDraft((current) => ({ ...current, appSecret: value }))} />
+                  {appSecretConfigured ? <Button icon={<X size={15} />} onClick={() => { setDraft((current) => ({ ...current, appSecret: '' })); setAppSecretEditing(false) }}>取消更换</Button> : null}
+                </>}</div>
+                <div className="feishu-credential-field">{verificationTokenConfigured && !verificationTokenEditing ? <>
+                  <Field disabled id="feishu-verification-token" label="Verification Token（已加密保存）" readOnly value={MASKED_APP_SECRET} onChange={() => undefined} />
+                  <Button icon={<KeyRound size={15} />} onClick={() => setVerificationTokenEditing(true)}>重新填写 Verification Token</Button>
+                </> : <>
+                  <Field autoComplete="new-password" id="feishu-verification-token" label={verificationTokenConfigured ? '新 Verification Token' : 'Verification Token'} type="password" value={draft.verificationToken} onChange={(value) => setDraft((current) => ({ ...current, verificationToken: value }))} />
+                  {verificationTokenConfigured ? <Button icon={<X size={15} />} onClick={() => { setDraft((current) => ({ ...current, verificationToken: '' })); setVerificationTokenEditing(false) }}>取消更换 Verification Token</Button> : null}
+                </>}</div>
+              </div>
+              <details className="feishu-config-details">
+                <summary>高级连接信息</summary>
+                <FormGrid variant="default">
+                  <Field id="feishu-tenant" label="Tenant Key（可选）" value={draft.tenantKey} onChange={(value) => setDraft((current) => ({ ...current, tenantKey: value }))} />
+                  <Field id="feishu-callback" label="OAuth 回调地址" value={draft.oauthRedirectUrl} onChange={(value) => setDraft((current) => ({ ...current, oauthRedirectUrl: value }))} />
+                  <Field id="feishu-event-callback" label="事件回调地址" readOnly value={eventCallbackUrl} onChange={() => undefined} />
+                </FormGrid>
+              </details>
+            </div>
+          </section>
+          <section aria-labelledby="feishu-fields-heading" className="feishu-config-section">
+            <div className="feishu-config-section__heading"><span>2</span><div><h3 id="feishu-fields-heading">审批控件映射</h3><p>审批模板字段变更时再检查。</p></div></div>
+            <details className="feishu-config-details feishu-config-section__content">
+              <summary>显示审批控件 ID</summary>
+              <FormGrid variant="default">
+                {([['reason', '报销事由'], ['details', '费用明细'], ['detailType', '明细 / 报销类型'], ['detailContent', '明细 / 内容'], ['detailDate', '明细 / 日期'], ['detailAmount', '明细 / 金额'], ['account', '报销款收款账户'], ['attachments', '附件']] as Array<[keyof FeishuFieldMapping, string]>).map(([key, label]) => <Field id={`feishu-field-${key}`} key={key} label={`${label}控件 ID`} value={draft.fields[key]} onChange={(value) => field(key, value)} />)}
+              </FormGrid>
+            </details>
+          </section>
+          <section aria-labelledby="feishu-categories-heading" className="feishu-config-section">
+            <div className="feishu-config-section__heading"><span>3</span><div><h3 id="feishu-categories-heading">报销类型映射</h3><p>将 Expenses 分类对应到飞书审批模板中的报销类型选项。</p></div></div>
+            <div className="feishu-config-section__content"><FormGrid variant="default">{categories.map((category) => reimbursementTypeOptions.length ? <NativeSelectField id={`feishu-category-${category}`} key={category} label={category} options={[{ value: '', label: '请选择飞书报销类型' }, ...reimbursementTypeOptions]} value={draft.categoryOptions[category] ?? ''} onChange={(value) => setDraft((current) => ({ ...current, categoryOptions: { ...current.categoryOptions, [category]: value } }))} /> : <Field id={`feishu-category-${category}`} key={category} label={`${category}选项 ID（首次连接）`} value={draft.categoryOptions[category] ?? ''} onChange={(value) => setDraft((current) => ({ ...current, categoryOptions: { ...current.categoryOptions, [category]: value } }))} />)}</FormGrid></div>
+          </section>
+          <div className="feishu-actions"><div><Button disabled={saving} icon={<Search size={15} />} onClick={() => void readDefinition()}>读取审批定义</Button><Button disabled={saving || !connection} icon={<ShieldCheck size={15} />} onClick={() => void verify()}>校验审批定义</Button><Button disabled={saving || !connection || !verificationTokenConfigured} icon={<ShieldCheck size={15} />} onClick={() => void subscribeEvents()}>订阅审批事件</Button><a href="https://open.feishu.cn/app" rel="noreferrer" target="_blank"><ExternalLink size={14} />打开飞书开放平台</a></div><Button disabled={saving} icon={<Save size={15} />} variant="primary" onClick={() => void saveConnection()}>保存加密配置</Button></div>
+        </div> : null}
+      </section> : null}
       {confirmDialog}
     </CollapsiblePanel> : null}
   </div>

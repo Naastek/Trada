@@ -101,6 +101,7 @@ describe('Expenses Design Mode', () => {
     expect(screen.getByText('设计模式报销管理员')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: '我的飞书' }))
     await userEvent.click(screen.getByRole('button', { name: '飞书集成' }))
+    await userEvent.click(screen.getByRole('button', { name: '编辑配置' }))
     expect(await screen.findByLabelText('飞书主体名称')).toHaveValue('总部飞书')
   })
 })
