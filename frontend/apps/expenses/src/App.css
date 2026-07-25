@@ -665,6 +665,21 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
 .feishu-identity__primary > div { display: grid; gap: 4px; }
 .feishu-identity__management { display: flex; flex-wrap: wrap; align-items: center; justify-self: end; gap: 8px; text-align: right; }
 .feishu-identity span { color: var(--color-text-secondary); font-size: 13px; }
+.feishu-subject-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 12px; }
+.feishu-subject-card { display: grid; gap: 14px; min-width: 0; padding: 14px; border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-surface); transition: border-color 160ms ease, box-shadow 160ms ease; }
+.feishu-subject-card:hover { border-color: var(--color-brand); box-shadow: 0 3px 12px color-mix(in srgb, var(--color-brand) 10%, transparent); }
+.feishu-subject-card.is-default { border-color: color-mix(in srgb, var(--color-success) 45%, var(--color-border)); }
+.feishu-subject-card__header { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 10px; }
+.feishu-subject-card__header > div, .feishu-subject-card__account > div { display: grid; gap: 4px; min-width: 0; }
+.feishu-subject-card__header strong { font-size: 14px; }
+.feishu-subject-card__header span, .feishu-subject-card__account span, .feishu-subject-card__actions > span { color: var(--color-text-secondary); font-size: 12px; }
+.feishu-subject-card__header > div > span { display: flex; align-items: center; gap: 5px; }
+.feishu-subject-card__icon { display: grid; width: 32px; height: 32px; place-items: center; border-radius: 7px; color: var(--color-brand); background: var(--color-brand-soft); }
+.feishu-subject-card__account { display: flex; align-items: flex-start; gap: 10px; padding-top: 12px; border-top: 1px solid var(--color-divider); }
+.feishu-subject-card__account strong { font-size: 13px; }
+.feishu-subject-card__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.feishu-muted, .feishu-field-help { color: var(--color-text-secondary); }
+.feishu-field-help { display: block; margin-top: 5px; font-size: 11px; line-height: 1.5; }
 .feishu-status-chip { display: inline-flex; flex: 0 0 auto; min-height: 26px; align-items: center; padding: 3px 8px; border-radius: 999px; background: var(--color-surface-muted); color: var(--color-text-secondary); font-size: 10px; font-weight: 750; }
 .feishu-status-chip--success { background: var(--color-brand-soft); color: var(--color-brand); }
 .feishu-config-section { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 20px; padding: 20px 0; border-top: 1px solid var(--color-divider); }

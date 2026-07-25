@@ -18,7 +18,7 @@ afterEach(async () => { await Promise.all(directories.splice(0).map((path) => rm
 
 function config() {
   return {
-    name: '费用报销', appId: 'cli_test', appSecret: 'app-secret', verificationToken: 'verification-token', tenantKey: 'tenant-1', approvalCode: 'approval-1', approvalDefinitionId: '7418928911667068932',
+    name: '总部飞书', approvalName: '费用报销', appId: 'cli_test', appSecret: 'app-secret', verificationToken: 'verification-token', tenantKey: 'tenant-1', approvalCode: 'approval-1', approvalDefinitionId: '7418928911667068932',
     oauthRedirectUrl: 'https://example.com/trada/expenses/api/feishu/oauth/callback', enabled: true, submitMode: 'review' as const,
     fields: { reason: 'reason', details: 'details', detailType: 'type', detailContent: 'content', detailDate: 'date', detailAmount: 'amount', account: 'account', attachments: 'attachments' },
     categoryOptions: { 差旅费: 'travel-option', 交通费: 'transport-option' },
@@ -223,10 +223,14 @@ describe('Expenses Feishu integration', () => {
 
     const status = integration.getStatus(admin)
     expect(status.connections).toEqual(expect.arrayContaining([
-      expect.objectContaining({ id: 'primary', name: '费用报销', hasAppSecret: true }),
+      expect.objectContaining({ id: 'primary', name: '总部飞书', approvalName: '费用报销', hasAppSecret: true }),
       expect.objectContaining({ id: 'north', name: '北区飞书', hasAppSecret: true }),
     ]))
     expect(status.connections.some((connection) => connection && ('appSecret' in connection || 'verificationToken' in connection))).toBe(false)
+    expect(integration.getStatus(actor).connections).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: 'primary', name: '总部飞书', approvalName: '费用报销' }),
+      expect.objectContaining({ id: 'north', name: '北区飞书', approvalName: '费用报销' }),
+    ]))
     expect(status.identities).toEqual(expect.arrayContaining([
       expect.objectContaining({ connectionId: 'primary', feishuUserId: 'primary-user' }),
       expect.objectContaining({ connectionId: 'north', feishuUserId: 'north-user' }),
@@ -287,14 +291,14 @@ describe('Expenses Feishu integration', () => {
     expect(integration.getStatus(actor)).toMatchObject({
       defaultConnectionId: 'primary',
       defaultConnectionResolution: 'auto_repaired',
-      eligibleConnections: [{ id: 'primary', name: '费用报销', submitMode: 'review' }],
+      eligibleConnections: [{ id: 'primary', name: '总部飞书', submitMode: 'review' }],
     })
     expect(integration.setupStatus(actor)).toMatchObject({
       defaultConnectionId: 'primary',
       defaultConnectionResolution: 'saved',
       connectionConfigured: true,
       identityConfigured: true,
-      eligibleConnections: [{ id: 'primary', name: '费用报销', submitMode: 'review' }],
+      eligibleConnections: [{ id: 'primary', name: '总部飞书', submitMode: 'review' }],
     })
     const db = (integration as unknown as { db: DatabaseSync }).db
     expect(db.prepare('select connection_id from expenses_feishu_user_defaults where auth_user_id=?').get(actor.authUserId)).toEqual({ connection_id: 'primary' })
@@ -421,7 +425,7 @@ describe('Expenses Feishu integration', () => {
     const { integration } = await fixture()
     const draft = integration.saveConnectionDraft({ ...config(), name: '未提交连接', appSecret: 'draft-app-secret' }, admin)
 
-    expect(draft).toMatchObject({ name: '未提交连接', appSecretConfigured: true })
+    expect(draft).toMatchObject({ name: '未提交连接', approvalName: '费用报销', appSecretConfigured: true })
     expect(draft).not.toHaveProperty('appSecret')
     expect(integration.getStatus(admin).connectionDraft).toMatchObject({ name: '未提交连接', appSecretConfigured: true })
     expect(integration.getStatus({ ...admin, authUserId: 'another-admin' }).connectionDraft).toBeNull()
@@ -435,6 +439,22 @@ describe('Expenses Feishu integration', () => {
     integration.saveConnection({ ...config(), name: '正式连接', appSecret: '' }, admin)
     expect(integration.getStatus(admin).connection).toMatchObject({ name: '正式连接', hasAppSecret: true })
     expect(integration.getStatus(admin).connectionDraft).toBeNull()
+    integration.close()
+  })
+
+  it('deletes only the current administrator connection draft', async () => {
+    const { integration } = await fixture()
+    const anotherAdmin = { ...admin, authUserId: 'another-admin' }
+    integration.saveConnectionDraft({ ...config(), id: 'south', name: '华南飞书' }, admin)
+    integration.saveConnectionDraft({ ...config(), id: 'south', name: '另一管理员草稿' }, anotherAdmin)
+
+    expect(integration.deleteConnectionDraft('south', admin)).toEqual({ deleted: 'south' })
+    expect(integration.getStatus(admin).connectionDrafts).toEqual([])
+    expect(integration.getStatus(anotherAdmin).connectionDrafts).toEqual([
+      expect.objectContaining({ id: 'south', name: '另一管理员草稿' }),
+    ])
+    expect(() => integration.deleteConnectionDraft('south', admin)).toThrow('不存在或已删除')
+    expect(() => integration.deleteConnectionDraft('south', actor)).toThrow('仅平台管理员')
     integration.close()
   })
 

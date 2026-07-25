@@ -25,12 +25,14 @@ describe('Expenses API client', () => {
   it('keeps connection-draft writes alive while the page is unloading', async () => {
     const fetchMock = vi.fn(async () => new Response(JSON.stringify({ draft: { updatedAt: 'now' } }), { status: 200 }))
     vi.stubGlobal('fetch', fetchMock)
-    const { saveFeishuConnectionDraft } = await import('./client')
+    const { deleteFeishuConnectionDraft, saveFeishuConnectionDraft } = await import('./client')
     const fields = { reason: '', details: '', detailType: '', detailContent: '', detailDate: '', detailAmount: '', account: '', attachments: '' }
 
     await saveFeishuConnectionDraft({ name: '未提交', appId: '', approvalCode: '', oauthRedirectUrl: '', enabled: true, submitMode: 'review', fields, categoryOptions: {} })
+    await deleteFeishuConnectionDraft('south-draft')
 
     expect(fetchMock).toHaveBeenCalledWith('/trada/expenses/api/feishu/connection-draft', expect.objectContaining({ method: 'PUT', keepalive: true }))
+    expect(fetchMock).toHaveBeenCalledWith('/trada/expenses/api/feishu/connection-draft/south-draft', expect.objectContaining({ method: 'DELETE' }))
   })
 
   it('sends item-type writes to their dedicated endpoints', async () => {

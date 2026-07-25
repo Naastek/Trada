@@ -1,25 +1,27 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { FeishuIntegrationPage } from './FeishuIntegrationPage'
 import type { FeishuConnection, FeishuIdentity } from '../api/client'
 
 const api = vi.hoisted(() => ({
-  fetchFeishuStatus: vi.fn(), fetchFeishuOptions: vi.fn(), readFeishuDefinition: vi.fn(), saveDefaultFeishuConnection: vi.fn(), saveFeishuConnection: vi.fn(), saveFeishuConnectionDraft: vi.fn(), subscribeFeishuApprovalEvents: vi.fn(), verifyFeishuConnection: vi.fn(), feishuAuthorizeUrl: vi.fn(() => '/oauth'),
+  deleteFeishuConnectionDraft: vi.fn(), fetchFeishuStatus: vi.fn(), fetchFeishuOptions: vi.fn(), readFeishuDefinition: vi.fn(), saveDefaultFeishuConnection: vi.fn(), saveFeishuConnection: vi.fn(), saveFeishuConnectionDraft: vi.fn(), subscribeFeishuApprovalEvents: vi.fn(), verifyFeishuConnection: vi.fn(), feishuAuthorizeUrl: vi.fn(() => '/oauth'),
 }))
 vi.mock('../api/client', () => api)
 
 const fields = { reason: 'reason', details: 'details', detailType: 'type', detailContent: 'content', detailDate: 'date', detailAmount: 'amount', account: 'account', attachments: 'attachments' }
-const primaryConnection: FeishuConnection = { id: 'primary', name: '总部飞书', appId: 'cli_test', hasAppSecret: true, hasVerificationToken: true, approvalCode: 'approval-code', approvalDefinitionId: '7418928911667068932', oauthRedirectUrl: 'https://example.com/callback', enabled: true, submitMode: 'review', fields, categoryOptions: { 差旅费: 'travel-option' } }
+const primaryConnection: FeishuConnection = { id: 'primary', name: '总部飞书', approvalName: '费用报销', appId: 'cli_test', hasAppSecret: true, hasVerificationToken: true, approvalCode: 'approval-code', approvalDefinitionId: '7418928911667068932', oauthRedirectUrl: 'https://example.com/callback', enabled: true, submitMode: 'review', fields, categoryOptions: { 差旅费: 'travel-option' } }
 const primaryIdentity: FeishuIdentity = { connectionId: 'primary', authUserId: 'u1', feishuUserId: 'f1', feishuUserName: '张三', accountOptionId: 'bank-option', updatedAt: 'now' }
 function feishuStatus(connection: FeishuConnection = primaryConnection, identity: FeishuIdentity | null = primaryIdentity, connectionDrafts: unknown[] = []) { return { connections: [connection], connectionDrafts, identities: identity ? [identity] : [], defaultConnectionId: connection.id, eventSync: { pending: 2, failed: 1 } } }
 
 describe('FeishuIntegrationPage', () => {
   beforeEach(() => {
-    vi.clearAllMocks()
+    vi.useRealTimers()
+    vi.resetAllMocks()
     api.fetchFeishuStatus.mockResolvedValue(feishuStatus())
     api.fetchFeishuOptions.mockResolvedValue({ accountOptions: [{ value: 'bank-option', label: '工资卡' }], accountWidgetType: 'radioV2', categoryOptions: [{ value: 'travel-option', label: '差旅费' }] })
     api.saveFeishuConnection.mockResolvedValue({ connection: {} })
+    api.deleteFeishuConnectionDraft.mockResolvedValue({ deleted: 'draft-only' })
     api.saveDefaultFeishuConnection.mockResolvedValue({ defaultConnectionId: 'primary' })
     api.saveFeishuConnectionDraft.mockImplementation(async (draft) => ({ draft: { ...draft, appSecretConfigured: Boolean(draft.appSecret), verificationTokenConfigured: Boolean(draft.verificationToken), updatedAt: '2026-07-20T08:00:00.000Z' } }))
     api.subscribeFeishuApprovalEvents.mockResolvedValue({ ok: true, approvalCode: 'approval-code' })
@@ -48,12 +50,13 @@ describe('FeishuIntegrationPage', () => {
   it('uses the selected connection in the read-only event callback URL', async () => {
     api.fetchFeishuStatus.mockResolvedValue({ connections: [{ id: 'primary', name: '主飞书', enabled: true, submitMode: 'review' }, { id: 'second', name: '备用飞书', enabled: true, submitMode: 'review' }], identities: [], defaultConnectionId: 'primary' })
     render(<FeishuIntegrationPage categories={['差旅费']} isPlatformAdmin />)
-    await screen.findByLabelText('飞书主体')
+    await screen.findByText('主飞书')
     fireEvent.click(screen.getByRole('button', { name: '飞书集成' }))
-    await screen.findByLabelText('正在编辑的飞书集成')
+    await screen.findByLabelText('飞书主体名称')
     fireEvent.click(screen.getByText('高级配置'))
     expect((screen.getByLabelText('事件回调地址') as HTMLInputElement).value).toContain('/primary')
-    fireEvent.change(screen.getByLabelText('正在编辑的飞书集成'), { target: { value: 'second' } })
+    const secondRow = screen.getByRole('row', { name: /备用飞书/ })
+    fireEvent.click(within(secondRow).getByRole('button', { name: '编辑设置' }))
     await waitFor(() => expect((screen.getByLabelText('事件回调地址') as HTMLInputElement).value).toContain('/second'))
   })
 
@@ -69,7 +72,7 @@ describe('FeishuIntegrationPage', () => {
   it('saves an enabled OpenAPI connection without the legacy AppLink definition id', async () => {
     api.fetchFeishuStatus.mockResolvedValue(feishuStatus({ ...primaryConnection, approvalDefinitionId: '' }, null))
     render(<FeishuIntegrationPage categories={['差旅费']} isPlatformAdmin />)
-    await screen.findByLabelText('飞书主体')
+    await screen.findByText('总部飞书')
     fireEvent.click(screen.getByRole('button', { name: '飞书集成' }))
     await screen.findByLabelText('Approval Code')
 
@@ -80,12 +83,12 @@ describe('FeishuIntegrationPage', () => {
 
   it('keeps a newly added connection selected until it is explicitly saved', async () => {
     render(<FeishuIntegrationPage categories={['差旅费']} isPlatformAdmin />)
-    await screen.findByLabelText('飞书主体')
+    await screen.findByText('总部飞书')
     fireEvent.click(screen.getByRole('button', { name: '飞书集成' }))
     await screen.findByLabelText('Approval Code')
 
     fireEvent.click(screen.getByRole('button', { name: '新增飞书主体' }))
-    await waitFor(() => expect((screen.getByLabelText('正在编辑的飞书集成') as HTMLSelectElement).value).toMatch(/^feishu-/))
+    await screen.findByText('正在编辑：新飞书主体')
     fireEvent.click(screen.getByText('高级配置'))
     const callback = screen.getByLabelText('事件回调地址') as HTMLInputElement
     expect(callback.value).toMatch(/\/feishu-[^/]+$/)
@@ -176,14 +179,14 @@ describe('FeishuIntegrationPage', () => {
     api.saveDefaultFeishuConnection.mockResolvedValue({ defaultConnectionId: 'east' })
     render(<FeishuIntegrationPage categories={['差旅费']} isPlatformAdmin={false} />)
 
-    const subject = await screen.findByLabelText('飞书主体')
-    expect(subject).toHaveValue('primary')
-    fireEvent.change(subject, { target: { value: 'east' } })
-    expect(await screen.findByText('对应飞书账号：李四')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '设为默认飞书' }))
+    expect(await screen.findByText('对应飞书账号：张三')).toBeInTheDocument()
+    expect(screen.getByText('对应飞书账号：李四')).toBeInTheDocument()
+    expect(screen.getAllByText('审批流程：费用报销')).toHaveLength(2)
+    expect(screen.queryByLabelText('飞书主体')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '设为默认提交主体' }))
 
     await waitFor(() => expect(api.saveDefaultFeishuConnection).toHaveBeenCalledWith('east'))
-    expect(await screen.findByText('已将“华东飞书”设为默认飞书。')).toBeInTheDocument()
+    expect(await screen.findByText('已将“华东飞书”设为默认提交主体。')).toBeInTheDocument()
   })
 
   it('loads a disabled connection so an administrator can enable it again', async () => {
@@ -208,7 +211,7 @@ describe('FeishuIntegrationPage', () => {
     api.fetchFeishuStatus.mockResolvedValue(feishuStatus({ ...primaryConnection, name: '已保存连接', appId: 'cli_saved', approvalCode: 'saved-code' }, null, [{ id: 'primary', name: '未提交连接', appId: 'cli_draft', appSecretConfigured: true, tenantKey: 'tenant-draft', approvalCode: 'draft-code', oauthRedirectUrl: 'https://example.com/draft-callback', enabled: false, submitMode: 'automatic', fields, categoryOptions: { 差旅费: 'travel-option' }, updatedAt: '2026-07-20T07:00:00.000Z' }]))
     render(<FeishuIntegrationPage categories={['差旅费']} isPlatformAdmin />)
 
-    await screen.findByLabelText('飞书主体')
+    await screen.findByText('已保存连接')
     fireEvent.click(screen.getByRole('button', { name: '飞书集成' }))
     expect(await screen.findByDisplayValue('未提交连接')).toBeInTheDocument()
     expect(screen.getByText(/已恢复未提交草稿/)).toBeInTheDocument()
@@ -235,9 +238,9 @@ describe('FeishuIntegrationPage', () => {
     })
     render(<FeishuIntegrationPage categories={['差旅费']} isPlatformAdmin onOpenIdentityMappings={openMappings} />)
 
-    await screen.findByLabelText('飞书主体')
+    await screen.findByText('总部飞书')
     fireEvent.click(screen.getByRole('button', { name: '飞书集成' }))
-    const row = await screen.findByRole('row', { name: /华东主体 cli_east approval-east/ })
+    const row = await screen.findByRole('row', { name: /华东主体 费用报销 cli_east/ })
     expect(row).toBeInTheDocument()
     fireEvent.click(screen.getAllByRole('button', { name: '用户匹配' })[1]!)
     expect(openMappings).toHaveBeenCalledWith('second')
@@ -260,15 +263,86 @@ describe('FeishuIntegrationPage', () => {
     }]))
     render(<FeishuIntegrationPage categories={['差旅费']} isPlatformAdmin />)
 
-    await screen.findByLabelText('飞书主体')
+    await screen.findByText('总部飞书')
     fireEvent.click(screen.getByRole('button', { name: '飞书集成' }))
     const row = (await screen.findByText('尚未完成的华南主体')).closest('tr')!
     expect(row).toHaveTextContent('已保存草稿，未正式启用')
     expect(row).toHaveTextContent('草稿')
     expect(row).not.toHaveTextContent('已启用')
     fireEvent.click(screen.getAllByRole('button', { name: '编辑设置' })[1]!)
-    await waitFor(() => expect(screen.getByLabelText('正在编辑的飞书集成')).toHaveValue('draft-only'))
+    await waitFor(() => expect(screen.getByText('正在编辑：尚未完成的华南主体')).toBeInTheDocument())
     await waitFor(() => expect(screen.getByLabelText('飞书主体名称')).toHaveValue('尚未完成的华南主体'))
-    expect(screen.getByLabelText('飞书主体')).toHaveValue('primary')
+    expect(screen.queryByLabelText('飞书主体')).not.toBeInTheDocument()
+  })
+
+  it('does not create a server draft until a new subject contains meaningful input', async () => {
+    render(<FeishuIntegrationPage categories={['差旅费']} isPlatformAdmin />)
+    await screen.findByText('总部飞书')
+    fireEvent.click(screen.getByRole('button', { name: '飞书集成' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增飞书主体' }))
+    await screen.findByLabelText('飞书主体名称')
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    await act(async () => { await vi.advanceTimersByTimeAsync(1_000) })
+    expect(api.saveFeishuConnectionDraft).not.toHaveBeenCalled()
+    fireEvent.change(screen.getByLabelText('飞书主体名称'), { target: { value: '华南飞书' } })
+    await act(async () => { await vi.advanceTimersByTimeAsync(750) })
+    expect(api.saveFeishuConnectionDraft).toHaveBeenCalledWith(expect.objectContaining({ name: '华南飞书' }))
+    vi.useRealTimers()
+  })
+
+  it('deletes a draft-only subject after confirmation', async () => {
+    api.fetchFeishuStatus.mockResolvedValue(feishuStatus(primaryConnection, null, [{
+      id: 'draft-only', name: '幽灵草稿', appId: '', appSecretConfigured: false, tenantKey: '', approvalCode: '',
+      oauthRedirectUrl: 'https://example.com/callback', enabled: true, submitMode: 'review', fields: emptyFieldsForTest(),
+      categoryOptions: {}, updatedAt: '2026-07-25T09:00:00.000Z',
+    }]))
+    render(<FeishuIntegrationPage categories={['差旅费']} isPlatformAdmin />)
+    await screen.findByText('总部飞书')
+    fireEvent.click(screen.getByRole('button', { name: '飞书集成' }))
+    const row = screen.getByRole('row', { name: /幽灵草稿/ })
+    fireEvent.click(within(row).getByRole('button', { name: '删除草稿' }))
+    await screen.findByRole('heading', { name: '删除飞书主体草稿？' })
+    fireEvent.click(screen.getAllByRole('button', { name: '删除草稿' }).at(-1)!)
+    await waitFor(() => expect(api.deleteFeishuConnectionDraft).toHaveBeenCalledWith('draft-only'))
+  })
+
+  it('waits for an in-flight autosave before deleting a draft so it cannot be recreated', async () => {
+    const draftOnly = {
+      id: 'draft-only', name: '待删除草稿', appId: 'cli_draft', appSecretConfigured: false, tenantKey: '', approvalCode: '',
+      oauthRedirectUrl: 'https://example.com/callback', enabled: true, submitMode: 'review', fields: emptyFieldsForTest(),
+      categoryOptions: {}, updatedAt: '2026-07-25T09:00:00.000Z',
+    }
+    api.fetchFeishuStatus.mockResolvedValue(feishuStatus(primaryConnection, null, [draftOnly]))
+    api.deleteFeishuConnectionDraft.mockImplementationOnce(async () => {
+      api.fetchFeishuStatus.mockResolvedValue(feishuStatus(primaryConnection, null, []))
+      return { deleted: 'draft-only' }
+    })
+    let finishAutosave!: () => void
+    api.saveFeishuConnectionDraft.mockImplementationOnce((savedDraft) => new Promise((resolve) => {
+      finishAutosave = () => resolve({ draft: { ...savedDraft, appSecretConfigured: false, updatedAt: '2026-07-25T09:01:00.000Z' } })
+    }))
+    render(<FeishuIntegrationPage categories={['差旅费']} isPlatformAdmin />)
+    await screen.findByText('总部飞书')
+    fireEvent.click(screen.getByRole('button', { name: '飞书集成' }))
+    const row = screen.getByRole('row', { name: /待删除草稿/ })
+    fireEvent.click(within(row).getByRole('button', { name: '编辑设置' }))
+    await screen.findByDisplayValue('待删除草稿')
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    fireEvent.change(screen.getByLabelText('飞书主体名称'), { target: { value: '待删除草稿（修改中）' } })
+    await act(async () => { await vi.advanceTimersByTimeAsync(750) })
+    expect(api.saveFeishuConnectionDraft).toHaveBeenCalledTimes(1)
+
+    fireEvent.click(within(row).getByRole('button', { name: '删除草稿' }))
+    await screen.findByRole('heading', { name: '删除飞书主体草稿？' })
+    fireEvent.click(screen.getAllByRole('button', { name: '删除草稿' }).at(-1)!)
+    expect(api.deleteFeishuConnectionDraft).not.toHaveBeenCalled()
+    await act(async () => { finishAutosave(); await Promise.resolve() })
+    await waitFor(() => expect(api.deleteFeishuConnectionDraft).toHaveBeenCalledWith('draft-only'))
+    expect(api.saveFeishuConnectionDraft.mock.invocationCallOrder[0]).toBeLessThan(api.deleteFeishuConnectionDraft.mock.invocationCallOrder[0]!)
+    vi.useRealTimers()
   })
 })
+
+function emptyFieldsForTest() {
+  return { reason: '', details: '', detailType: '', detailContent: '', detailDate: '', detailAmount: '', account: '', attachments: '' }
+}

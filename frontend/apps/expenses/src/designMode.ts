@@ -167,6 +167,7 @@ const designFields: FeishuFieldMapping = {
 const designConnection: FeishuConnection = {
   id: 'DESIGN-EXPENSES-FEISHU-CONNECTION',
   name: '总部飞书',
+  approvalName: '费用报销',
   appId: 'cli_design_expenses',
   hasAppSecret: true,
   hasVerificationToken: true,
@@ -184,6 +185,7 @@ const designConnection: FeishuConnection = {
 const designDraft: FeishuConnectionDraft = {
   id: designConnection.id,
   name: designConnection.name,
+  approvalName: designConnection.approvalName,
   appId: designConnection.appId ?? '',
   appSecretConfigured: true,
   tenantKey: designConnection.tenantKey ?? '',
@@ -411,6 +413,7 @@ export function createExpensesDesignModeFetch(): typeof fetch {
     if (pathname === '/api/feishu/identity/native-account/sync') return respondForMethod(method, ['POST'], () => jsonResponse({ identity: designIdentity, serialId: '202607200008', instanceCode: 'DESIGN-ACCOUNT-SAMPLE', alreadyConfigured: false }))
     if (pathname === '/api/feishu/connection') return respondForMethod(method, ['PUT'], () => jsonResponse({ connection: designConnection }))
     if (pathname === '/api/feishu/connection-draft') return respondForMethod(method, ['PUT'], () => jsonResponse({ draft: designDraft }))
+    if (pathname.startsWith('/api/feishu/connection-draft/')) return respondForMethod(method, ['DELETE'], () => jsonResponse({ deleted: pathname.split('/').at(-1) }))
     if (pathname === '/api/feishu/connection/verify') return respondForMethod(method, ['POST'], () => jsonResponse({ ok: true, approvalCode: designConnection.approvalCode, definitionName: 'Expenses 设计模式费用报销', checkedFields: 8 }))
     if (pathname === '/api/feishu/events/subscribe') return respondForMethod(method, ['POST'], () => jsonResponse({ ok: true, approvalCode: designConnection.approvalCode }))
     if (pathname === '/api/feishu/definition/read') return respondForMethod(method, ['POST'], () => jsonResponse({ ok: true, approvalCode: designConnection.approvalCode, definitionName: 'Expenses 设计模式费用报销', fields: designFields, categoryOptions: designConnection.categoryOptions, categoryChoices: [{ value: 'traffic', label: '交通费' }, { value: 'travel', label: '差旅费' }, { value: 'entertainment', label: '招待费' }], accountChoices: [], accountWidgetType: 'account' }))
