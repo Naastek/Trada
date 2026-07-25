@@ -561,6 +561,15 @@ describe('Expenses Feishu integration', () => {
     integration.close()
   })
 
+  it('reads the approval workflow name from the official approval_name response field', async () => {
+    const { api, integration } = await fixture()
+    api.getApprovalDefinition.mockResolvedValueOnce({ ...nativeAccountDefinition(), name: undefined, approval_name: '费用报销' })
+    integration.saveConnectionDraft({ ...config(), approvalName: '' }, admin)
+
+    await expect(integration.readDefinition(admin)).resolves.toMatchObject({ definitionName: '费用报销' })
+    integration.close()
+  })
+
   it('loads category-specific connect choices and validates them before submission', async () => {
     const { api, integration } = await fixture()
     integration.saveConnection(config(), admin)

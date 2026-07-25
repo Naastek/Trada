@@ -165,6 +165,9 @@ function definitionFormWidgets(value: unknown) {
   if (typeof form === 'string') { try { form = JSON.parse(form) as unknown } catch { return [] } }
   return Array.isArray(form) ? form.filter(object) : []
 }
+function approvalDefinitionName(value: Record<string, unknown>) {
+  return text(value.approval_name) || text(value.name)
+}
 function widgetById(value: unknown, id: string) { return definitionObjects(value).find((entry) => text(entry.id) === id) }
 function uniqueWidgets(value: unknown) {
   const seen = new Set<string>()
@@ -949,7 +952,7 @@ export class ExpensesFeishuIntegration {
     const connection = this.connection(stableConnectionId(connectionIdInput))!
     const definition = await this.api.getApprovalDefinition(connection)
     this.validateDefinition(connection, definition)
-    return { ok: true, approvalCode: connection.approvalCode, definitionName: text(definition.name), checkedFields: Object.keys(connection.fields).length, checkedCategoryOptions: Object.keys(connection.categoryOptions).length }
+    return { ok: true, approvalCode: connection.approvalCode, definitionName: approvalDefinitionName(definition), checkedFields: Object.keys(connection.fields).length, checkedCategoryOptions: Object.keys(connection.categoryOptions).length }
   }
   async readDefinition(actor: ExpensesActor, connectionIdInput: unknown = CONNECTION_ID) {
     const connection = this.definitionConnection(actor, stableConnectionId(connectionIdInput))
@@ -971,7 +974,7 @@ export class ExpensesFeishuIntegration {
     const accountWidget = widgetById(definition, fields.account)
     const accountChoices = widgetOptionChoices(accountWidget)
     const categories = this.repository.effectiveRules().categories.map((category) => category.name)
-    return { ok: true, approvalCode: connection.approvalCode, definitionName: text(definition.name), fields, categoryOptions: categoryOptionMap(categories, categoryChoices, connection.categoryOptions), categoryChoices, accountChoices, accountWidgetType: text(accountWidget?.type) }
+    return { ok: true, approvalCode: connection.approvalCode, definitionName: approvalDefinitionName(definition), fields, categoryOptions: categoryOptionMap(categories, categoryChoices, connection.categoryOptions), categoryChoices, accountChoices, accountWidgetType: text(accountWidget?.type) }
   }
   async subscribeApproval(actor: ExpensesActor, connectionIdInput: unknown = CONNECTION_ID) { this.requireAdmin(actor); const connection = this.connection(stableConnectionId(connectionIdInput))!; if (!connection.verificationToken) throw new HttpError(400, '请先填写并保存飞书 Verification Token'); await this.api.subscribeApproval(connection); return { ok: true, approvalCode: connection.approvalCode } }
   async availableOptions(actor: ExpensesActor, connectionIdInput: unknown = CONNECTION_ID) { const connection = this.connection(stableConnectionId(connectionIdInput))!; if (!connection.enabled) throw new HttpError(409, '飞书集成已停用'); const definition = await this.api.getApprovalDefinition(connection); const accountWidget = widgetById(definition, connection.fields.account); return { connectionId: connection.id, accountOptions: widgetOptionChoices(accountWidget), accountWidgetType: text(accountWidget?.type), categoryOptions: widgetOptionChoices(widgetById(definition, connection.fields.detailType)), actorAuthUserId: actor.authUserId } }
