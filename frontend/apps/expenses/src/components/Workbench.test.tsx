@@ -180,7 +180,7 @@ describe('Workbench', () => {
     fireEvent.click(screen.getByRole('button', { name: '确认本张无误' }))
     fireEvent.click(screen.getByRole('button', { name: '确认并提交' }))
     await waitFor(() => expect(api.submitFeishuApproval).toHaveBeenCalledWith(batch.id, { ...preview, connectionId: 'primary', reviewedItemIds: [autoItem.id] }))
-    expect(await screen.findByText('已提交飞书审批，工作台已清空。可在“审批通知”查看后续状态。')).toBeInTheDocument()
+    expect(await screen.findByText('已提交飞书审批，工作台已清空。可在“审批进展”查看后续状态。')).toBeInTheDocument()
   })
 
   it('reloads the preview and pins an explicit submit-time Feishu override', async () => {
@@ -258,7 +258,7 @@ describe('Workbench', () => {
     fireEvent.click(screen.getByRole('button', { name: '确认本张无误' }))
     fireEvent.click(screen.getByRole('button', { name: '确认并提交' }))
     await waitFor(() => expect(api.submitFeishuApproval).toHaveBeenCalledWith(batch.id, { ...preview, connectionId: 'primary', reviewedItemIds: [autoItem.id] }))
-    expect(await screen.findByText('已提交飞书审批，工作台已清空。可在“审批通知”查看后续状态。')).toBeInTheDocument()
+    expect(await screen.findByText('已提交飞书审批，工作台已清空。可在“审批进展”查看后续状态。')).toBeInTheDocument()
   })
 
   it('requires a live Feishu connect choice even in automatic mode', async () => {

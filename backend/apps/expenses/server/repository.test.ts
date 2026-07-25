@@ -298,8 +298,8 @@ describe('Expenses rule repository', () => {
 
     expect(repository.listBatches(actor.authUserId)).toEqual([])
     expect(repository.getBatch(submitted.id, actor.authUserId)?.status).toBe('submitted')
-    expect(() => repository.updateBatchItem(submitted.id, 'missing-item', {}, actor)).toThrow('该报销审批已提交，只能从审批通知中查看。')
-    expect(() => repository.beginBatchItemDeletion(submitted.id, 'submitted-item', actor)).toThrow('该报销审批已提交，只能从审批通知中查看。')
+    expect(() => repository.updateBatchItem(submitted.id, 'missing-item', {}, actor)).toThrow('该报销审批已提交，只能从审批进展中查看。')
+    expect(() => repository.beginBatchItemDeletion(submitted.id, 'submitted-item', actor)).toThrow('该报销审批已提交，只能从审批进展中查看。')
     expect(() => repository.createBatch('新工作台批次', actor)).not.toThrow()
   })
 

@@ -24,7 +24,10 @@ describe('Expenses app', () => {
     const url = String(input)
     if (url.endsWith('/auth/me')) return response({ account: currentAccount })
     if (url.endsWith('/feishu/setup-status')) return response(setupStatus)
-    if (url.endsWith('/feishu/status')) return response({ connections: [{ id: 'primary', name: '流程公司飞书', enabled: true, submitMode: 'review' }], identities: [], defaultConnectionId: '' })
+    if (url.endsWith('/feishu/status')) return response({ connections: [{ id: 'primary', name: '流程公司飞书', enabled: true, submitMode: 'review' }, { id: 'secondary', name: '备用公司飞书', enabled: true, submitMode: 'review' }], identities: [], defaultConnectionId: 'primary' })
+    if (url.includes('/passauth/accounts')) return response({ accounts: [] })
+    if (url.includes('/feishu/identity-links')) return response({ identityLinks: [] })
+    if (url.includes('/feishu/options')) return response({ accountOptions: [], accountWidgetType: 'textarea', categoryOptions: [] })
     if (url.endsWith('/feishu/receipt-account')) return response({ setting: { value: '户名：\n收款人账号：\n收款人账号开户行：', configured: false, updatedAt: '' } })
     if (url.endsWith('/batches') && init?.method === 'DELETE') return response({ deleted: [persistedBatch.id] })
     if (url.endsWith('/batches')) return response({ batches: [persistedBatch] })
@@ -61,10 +64,10 @@ describe('Expenses app', () => {
     expect(screen.getByText('王小明')).toBeInTheDocument()
     expect(screen.getByText('管理员')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '报销工作台' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '审批通知' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '审批进展' })).toBeInTheDocument()
     const primaryNavigation = screen.getByRole('navigation', { name: 'Expenses 主导航' })
     expect(within(primaryNavigation).getByText('报销处理')).toBeInTheDocument()
-    expect(within(primaryNavigation).getByText('飞书设置')).toBeInTheDocument()
+    expect(within(primaryNavigation).getByText('飞书集成')).toBeInTheDocument()
     expect(within(primaryNavigation).getByText('规则与设置')).toBeInTheDocument()
     expect(await screen.findByRole('button', { name: '规则维护' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '规则维护' }))
@@ -72,7 +75,7 @@ describe('Expenses app', () => {
     expect(screen.getByRole('button', { name: '规则测试' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '变更记录' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '四角导出设置' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '飞书用户匹配' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '飞书用户匹配' })).not.toBeInTheDocument()
   })
 
   it('shows a non-blocking notice when an unusable default flow is repaired', async () => {
@@ -94,20 +97,48 @@ describe('Expenses app', () => {
     expect(screen.getByRole('heading', { name: '上传发票与行程单附件' })).toBeInTheDocument()
   })
 
+  it('keeps account binding out of navigation while allowing the contextual administrator route', async () => {
+    window.history.replaceState(null, '', '/trada/expenses/?view=feishu-identities&connection=secondary')
+    const { unmount } = render(<App />)
+
+    expect(await screen.findByRole('heading', { name: '账号绑定管理' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '返回我的飞书' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '飞书用户匹配' })).not.toBeInTheDocument()
+    expect(await screen.findByLabelText('飞书主体 / 集成')).toHaveValue('secondary')
+    expect(window.location.search).toBe('?view=feishu-identities&connection=secondary')
+    fireEvent.change(screen.getByLabelText('飞书主体 / 集成'), { target: { value: 'primary' } })
+    await waitFor(() => expect(window.location.search).toBe('?view=feishu-identities&connection=primary'))
+
+    unmount()
+    render(<App />)
+    expect(await screen.findByLabelText('飞书主体 / 集成')).toHaveValue('primary')
+  })
+
+  it('rejects the hidden account-binding route for ordinary users without losing unrelated URL state', async () => {
+    currentAccount = { id: 'u-2', displayName: '普通用户', isPlatformAdmin: false }
+    window.history.replaceState(null, '', '/trada/expenses/?view=feishu-identities&connection=secondary&filter=mine#latest')
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: '上传发票与行程单附件' })).toBeInTheDocument()
+    await waitFor(() => expect(window.location.search).toBe('?view=workbench&filter=mine'))
+    expect(window.location.hash).toBe('#latest')
+    expect(screen.queryByText('账号绑定管理')).not.toBeInTheDocument()
+  })
+
   it('opens approval notifications for ordinary users', async () => {
     currentAccount = { id: 'u-2', displayName: '普通用户', isPlatformAdmin: false }
     render(<App />)
-    fireEvent.click(await screen.findByRole('button', { name: '审批通知' }))
+    fireEvent.click(await screen.findByRole('button', { name: '审批进展' }))
     expect(await screen.findByText('审批中')).toBeInTheDocument()
     expect(screen.getByText('¥1,234.50')).toBeInTheDocument()
     expect(screen.queryByText(/INSTANCE/)).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '审批通知' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByRole('button', { name: '审批进展' })).toHaveAttribute('aria-current', 'page')
   })
 
   it('warns before replacing existing workbench batches with a read-only approval', async () => {
     currentAccount = { id: 'u-2', displayName: '普通用户', isPlatformAdmin: false }
     render(<App />)
-    fireEvent.click(await screen.findByRole('button', { name: '审批通知' }))
+    fireEvent.click(await screen.findByRole('button', { name: '审批进展' }))
     fireEvent.click(await screen.findByRole('button', { name: '查看详情' }))
 
     const dialog = await screen.findByRole('dialog', { name: '用审批记录替换当前工作台？' })
@@ -117,7 +148,7 @@ describe('Expenses app', () => {
     expect(await screen.findByText('正在查看已提交报销')).toBeInTheDocument()
     expect(vi.mocked(fetch)).toHaveBeenCalledWith(expect.stringContaining('/api/batches'), expect.objectContaining({ method: 'DELETE' }))
     expect(screen.getByText('这是已提交审批的文件快照，只能查看。')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '返回审批通知' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '返回审批进展' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '提交飞书费用报销' })).not.toBeInTheDocument()
   })
 

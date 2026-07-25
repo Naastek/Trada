@@ -432,7 +432,7 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
     const batch = requireOwnedBatch(batchId, ownerAuthUserId)
     if (batch.status === 'deleting') throw new HttpError(409, '该报销批次正在删除，请稍后重试。')
     if (batch.status === 'exporting') throw new HttpError(409, '该报销批次正在导出，请稍后重试。')
-    if (batch.status === 'submitted') throw new HttpError(409, '该报销审批已提交，只能从审批通知中查看。')
+    if (batch.status === 'submitted') throw new HttpError(409, '该报销审批已提交，只能从审批进展中查看。')
     const deletingItem = db.prepare("select id from expenses_batch_items where batch_id = ? and classification_status = 'deleting' limit 1").get(batchId)
     if (deletingItem) throw new HttpError(409, '该报销批次有发票正在删除，请稍后重试。')
     const deletingAttachment = db.prepare("select id from expenses_batch_attachments where batch_id = ? and status = 'deleting' limit 1").get(batchId)
@@ -919,7 +919,7 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
         const batch = requireOwnedBatch(batchId, actor.authUserId)
         if (batch.status === 'deleting') throw new HttpError(409, '该报销批次正在删除，请稍后重试。')
         if (batch.status === 'exporting') throw new HttpError(409, '该报销批次正在导出，请稍后重试。')
-        if (batch.status === 'submitted') throw new HttpError(409, '该报销审批已提交，只能从审批通知中查看。')
+        if (batch.status === 'submitted') throw new HttpError(409, '该报销审批已提交，只能从审批进展中查看。')
         const item = db.prepare('select * from expenses_batch_items where id = ? and batch_id = ?').get(itemId, batchId) as unknown as BatchItemRow | undefined
         if (!item) throw new HttpError(404, '未找到该发票')
         if (item.classification_status !== 'deleting') {
@@ -936,7 +936,7 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
       db.exec('begin immediate')
       try {
         const batch = requireOwnedBatch(batchId, actor.authUserId)
-        if (batch.status === 'submitted') throw new HttpError(409, '该报销审批已提交，只能从审批通知中查看。')
+        if (batch.status === 'submitted') throw new HttpError(409, '该报销审批已提交，只能从审批进展中查看。')
         const item = db.prepare('select * from expenses_batch_items where id = ? and batch_id = ?').get(itemId, batchId) as unknown as BatchItemRow | undefined
         if (!item) throw new HttpError(404, '未找到该发票')
         if (item.classification_status !== 'deleting') throw new HttpError(409, '该发票未处于删除状态。')
@@ -1047,7 +1047,7 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
         const batch = requireOwnedBatch(batchId, actor.authUserId)
         if (batch.status === 'deleting') throw new HttpError(409, '该报销批次正在删除，请稍后重试。')
         if (batch.status === 'exporting') throw new HttpError(409, '该报销批次正在导出，请稍后重试。')
-        if (batch.status === 'submitted') throw new HttpError(409, '该报销审批已提交，只能从审批通知中查看。')
+        if (batch.status === 'submitted') throw new HttpError(409, '该报销审批已提交，只能从审批进展中查看。')
         const row = db.prepare('select * from expenses_batch_attachments where id = ? and batch_id = ?').get(attachmentId, batchId) as unknown as BatchAttachmentRow | undefined
         if (!row) throw new HttpError(404, '未找到该行程单附件')
         if (row.status !== 'deleting') {
@@ -1065,7 +1065,7 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
       db.exec('begin immediate')
       try {
         const batch = requireOwnedBatch(batchId, actor.authUserId)
-        if (batch.status === 'submitted') throw new HttpError(409, '该报销审批已提交，只能从审批通知中查看。')
+        if (batch.status === 'submitted') throw new HttpError(409, '该报销审批已提交，只能从审批进展中查看。')
         const attachment = db.prepare('select * from expenses_batch_attachments where id = ? and batch_id = ?').get(attachmentId, batchId) as unknown as BatchAttachmentRow | undefined
         if (!attachment) throw new HttpError(404, '未找到该行程单附件')
         if (attachment.status !== 'deleting') throw new HttpError(409, '该行程单附件未处于删除状态。')

@@ -24,28 +24,27 @@ describe('FeishuIdentityMappingsPage', () => {
     expect(screen.queryByText('feishu-1')).not.toBeInTheDocument()
     expect(screen.queryByText('trada-1')).not.toBeInTheDocument()
     expect(screen.getAllByText('工资卡')).not.toHaveLength(0)
-    expect(screen.getByRole('button', { name: '新增匹配' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '新增账号绑定' })).toBeInTheDocument()
     expect(screen.queryByLabelText('飞书 user_id')).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: '编辑' }))
     expect(screen.getByLabelText('飞书 user_id')).toHaveValue('feishu-1')
     fireEvent.change(screen.getByLabelText('飞书 user_id'), { target: { value: 'feishu-2' } })
-    fireEvent.click(screen.getByRole('button', { name: '保存用户匹配' }))
+    fireEvent.click(screen.getByRole('button', { name: '保存账号绑定' }))
 
     expect(api.saveFeishuIdentityLink).toHaveBeenCalledWith({ connectionId: 'primary', authUserId: 'trada-1', feishuUserId: 'feishu-2', feishuUserName: '飞书张三', accountOptionId: 'bank-1' })
-    expect(await screen.findByText('用户匹配已保存。')).toBeInTheDocument()
+    expect(await screen.findByText('账号绑定已保存。')).toBeInTheDocument()
   })
 
   it('opens a blank editor only after the administrator clicks add', async () => {
     render(<FeishuIdentityMappingsPage />)
     await screen.findByText('飞书张三')
 
-    fireEvent.click(screen.getByRole('button', { name: '新增匹配' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增账号绑定' }))
 
-    expect(screen.getByRole('dialog', { name: '新增用户匹配' })).toBeInTheDocument()
-    expect(screen.getByText('新增用户匹配')).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: '新增账号绑定' })).toBeInTheDocument()
     expect(screen.getByLabelText('飞书 user_id')).toHaveValue('')
-    expect(screen.getByRole('button', { name: '保存用户匹配' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '保存账号绑定' })).toBeDisabled()
   })
 
   it('keeps PassAuth users selectable when Feishu options are unavailable', async () => {
@@ -53,7 +52,7 @@ describe('FeishuIdentityMappingsPage', () => {
 
     render(<FeishuIdentityMappingsPage />)
     await screen.findByText('尚未配置飞书集成')
-    fireEvent.click(screen.getByRole('button', { name: '新增匹配' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增账号绑定' }))
 
     expect(await screen.findByRole('option', { name: '张三（zhangsan）' })).toBeInTheDocument()
   })
@@ -66,7 +65,7 @@ describe('FeishuIdentityMappingsPage', () => {
     expect(await screen.findByText('从飞书审批同步')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '编辑' }))
     expect(screen.queryByLabelText('飞书收款账户')).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '保存用户匹配' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: '保存账号绑定' })).toBeEnabled()
   })
 
   it('keeps text receipt-account settings on each user workbench', async () => {
@@ -77,7 +76,7 @@ describe('FeishuIdentityMappingsPage', () => {
     expect(await screen.findByText('用户在工作台维护')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '编辑' }))
     expect(screen.getByText(/由该用户在 Expenses 报销工作台右上角自行维护/)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '保存用户匹配' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: '保存账号绑定' })).toBeEnabled()
   })
 
   it('ignores stale mapping responses after the administrator switches Feishu subjects', async () => {

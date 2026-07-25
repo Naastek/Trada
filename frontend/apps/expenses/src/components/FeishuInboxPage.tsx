@@ -8,7 +8,7 @@ import { DataTableColumnGroup, type DataTableColumnSpec } from '@trada/ui/table'
 import { fetchFeishuInbox, type FeishuApprovalRecord } from '../api/client'
 import { formatDisplayDateTime } from '../formatDisplayDateTime'
 
-function errorMessage(error: unknown) { return error instanceof Error ? error.message : '审批通知加载失败' }
+function errorMessage(error: unknown) { return error instanceof Error ? error.message : '审批进展加载失败' }
 const APPROVAL_COLUMNS = [
   { key: 'amount', width: 'identity' },
   { key: 'status', width: 'status' },

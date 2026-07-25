@@ -293,7 +293,7 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin, onOpenIdent
     {isPlatformAdmin ? <CollapsiblePanel title="飞书集成" hint="多个飞书主体的凭据、审批流程与字段映射" titleHint="管理员配置，默认折叠；普通使用只需在上方“我的飞书”查看各主体并匹配对应账号">
       <section className="feishu-connections" aria-labelledby="feishu-connections-heading">
         <div className="feishu-connections__heading">
-          <div><h3 id="feishu-connections-heading">飞书主体配置</h3><p>Expenses 可连接多个飞书主体；每个主体独立保存应用凭据、审批流程和用户匹配。</p></div>
+          <div><h3 id="feishu-connections-heading">飞书主体配置</h3><p>Expenses 可连接多个飞书主体；每个主体独立保存应用凭据、审批流程和账号绑定。</p></div>
           <Button icon={<Plus size={15} />} variant="primary" onClick={() => void createConnection()}>新增飞书主体</Button>
         </div>
         {connectionRows.length ? <div className="table-wrap table-viewport"><table>
@@ -304,7 +304,7 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin, onOpenIdent
             <td><code>{entry.appId || '未填写'}</code></td>
             <td>{'unsaved' in entry && entry.unsaved ? <span className="feishu-status-chip">草稿</span> : <span className={entry.enabled ? 'feishu-status-chip feishu-status-chip--success' : 'feishu-status-chip'}>{entry.enabled ? '已启用' : '已停用'}</span>}</td>
             <td>{entry.updatedAt ? new Date(entry.updatedAt).toLocaleString('zh-CN') : '-'}</td>
-            <td><div className="feishu-connections__actions"><Button icon={<Eye size={14} />} onClick={() => void selectConnection(entry.id)}>查看配置</Button>{'unsaved' in entry && entry.unsaved && entry.updatedAt ? <Button icon={<Trash2 size={14} />} variant="danger" onClick={() => void deleteDraft(entry.id, entry.name)}>删除草稿</Button> : null}{'unsaved' in entry && entry.unsaved ? null : <Button icon={<UsersRound size={14} />} onClick={() => onOpenIdentityMappings?.(entry.id)}>用户匹配</Button>}</div></td>
+            <td><div className="feishu-connections__actions"><Button icon={<Eye size={14} />} onClick={() => void selectConnection(entry.id)}>查看配置</Button>{'unsaved' in entry && entry.unsaved && entry.updatedAt ? <Button icon={<Trash2 size={14} />} variant="danger" onClick={() => void deleteDraft(entry.id, entry.name)}>删除草稿</Button> : null}{'unsaved' in entry && entry.unsaved ? null : <Button icon={<UsersRound size={14} />} onClick={() => onOpenIdentityMappings?.(entry.id)}>账号绑定管理</Button>}</div></td>
           </tr>)}</tbody>
         </table></div> : <EmptyState message="还没有飞书主体。点击“新增飞书主体”开始配置。" />}
       </section>

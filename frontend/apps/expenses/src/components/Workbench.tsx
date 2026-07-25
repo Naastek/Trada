@@ -76,8 +76,8 @@ function defaultBatchTitle(date = new Date()) { const pad = (value: number) => S
 function formatAmount(cents?: number | null) { return cents == null ? '待补充' : new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'CNY' }).format(cents / 100) }
 function totalAmount(items: BatchItem[]) { return visibleItems(items).reduce((total, item) => total + (item.amount_cents ?? 0), 0) }
 function feishuSubmissionMessage(result: { instanceCode: string; duplicate: boolean; localAuditPending: boolean }) {
-  if (result.localAuditPending) return '飞书审批已提交，工作台已清空；内部记录正在自动补齐，请稍后到“审批通知”查看。'
-  return result.duplicate ? '该笔报销已提交飞书，工作台已清空。可在“审批通知”查看状态。' : '已提交飞书审批，工作台已清空。可在“审批通知”查看后续状态。'
+  if (result.localAuditPending) return '飞书审批已提交，工作台已清空；内部记录正在自动补齐，请稍后到“审批进展”查看。'
+  return result.duplicate ? '该笔报销已提交飞书，工作台已清空。可在“审批进展”查看状态。' : '已提交飞书审批，工作台已清空。可在“审批进展”查看后续状态。'
 }
 function reimbursementCopyText(userName: string, items: BatchItem[], categoryOrder: string[]) {
   const invoices = visibleItems(items)
@@ -928,7 +928,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
         <div className={`workbench-readiness workbench-readiness--${overviewStatus.tone}`} role="status">{overviewStatus.tone === 'attention' ? <AlertTriangle aria-hidden="true" size={16} /> : <CheckCircle2 aria-hidden="true" size={16} />}<span><strong>{overviewStatus.title}</strong><small>{overviewStatus.detail}</small></span></div>
       </div>
       <dl className="workbench-summary"><div><dt>发票</dt><dd>{exportItems.length} 张</dd></div><div><dt>金额</dt><dd>{formatAmount(totalAmount(exportItems))}</dd></div><div><dt>待处理</dt><dd>{reviewRequiredCount} 项</dd></div></dl>
-      {readOnlyApproval ? <div className="workbench-readonly-banner" role="status"><span><strong>正在查看已提交报销</strong><small>审批状态：{{ pending: '审批中', approved: '已通过', rejected: '已拒绝', canceled: '已撤销' }[readOnlyApproval.status]}。此处仅供核对，不能修改或再次提交。</small></span><Button onClick={onCloseReadOnly}>返回审批通知</Button></div> : <div className="workbench-export-actions">
+      {readOnlyApproval ? <div className="workbench-readonly-banner" role="status"><span><strong>正在查看已提交报销</strong><small>审批状态：{{ pending: '审批中', approved: '已通过', rejected: '已拒绝', canceled: '已撤销' }[readOnlyApproval.status]}。此处仅供核对，不能修改或再次提交。</small></span><Button onClick={onCloseReadOnly}>返回审批进展</Button></div> : <div className="workbench-export-actions">
         <div className="workbench-export-actions__primary"><Button aria-label="提交飞书费用报销" disabled={exportBlocked || feishuSubmitting} icon={<Send size={15} />} variant="primary" onClick={() => void submitToFeishu()}>{feishuSubmitting ? '正在提交飞书…' : '提交飞书审批'}</Button><Button aria-label="同时导出 Excel 和 PDF" disabled={exportBlocked} icon={<Download size={15} />} onClick={() => void downloadBoth()}>{downloading === 'both' ? '正在导出两个文件…' : '导出 Excel + PDF'}</Button></div>
         <div className="workbench-export-actions__utility"><Button aria-label="一键复制信息" disabled={exportBlocked || copying} icon={<Copy size={15} />} onClick={() => void copyReimbursementInfo()}>{copying ? '正在复制…' : '复制信息'}</Button><Button aria-label="收款账户设置" icon={<Settings size={15} />} onClick={() => void openReceiptAccountSettings()}>收款账户</Button></div>
         {reviewRequiredCount ? <button className="workbench-export-blocker" type="button" onClick={focusReview}><AlertTriangle aria-hidden="true" size={14} />{reviewRequiredLabel}</button> : null}

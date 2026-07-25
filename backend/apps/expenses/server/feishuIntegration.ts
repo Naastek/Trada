@@ -1220,7 +1220,7 @@ export class ExpensesFeishuIntegration {
     const feishuUserName = text(input.feishuUserName)
     const accountOptionId = text(input.accountOptionId)
     if (!authUserId || !feishuUserId) throw new HttpError(400, 'Trada 用户和飞书用户 ID 不能为空')
-    if (authUserId.length > 200 || feishuUserId.length > 200 || feishuUserName.length > 200 || accountOptionId.length > 500) throw new HttpError(400, '飞书用户匹配字段过长')
+    if (authUserId.length > 200 || feishuUserId.length > 200 || feishuUserName.length > 200 || accountOptionId.length > 500) throw new HttpError(400, '飞书账号绑定字段过长')
     const definition = await this.api.getApprovalDefinition(connection)
     const accountWidget = widgetById(definition, connection.fields.account)
     const accountWidgetType = text(accountWidget?.type)

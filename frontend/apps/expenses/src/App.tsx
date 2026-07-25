@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Bell, CheckCircle2, Download, FileCheck2, FileJson, FileSearch, FileUp, FolderCheck, History, Inbox, LogOut, Plus, ScanText, Save, Settings2, TriangleAlert, UserRoundCog, Workflow } from 'lucide-react'
+import { ArrowLeft, Bell, CheckCircle2, Download, FileCheck2, FileJson, FileSearch, FileUp, FolderCheck, History, Inbox, LogOut, Plus, ScanText, Save, Settings2, TriangleAlert, Workflow } from 'lucide-react'
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
 import { readAllowedSearchParam, replaceSearchParams } from '@trada/shared/navigationState'
 import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
@@ -23,12 +23,11 @@ import { ExpensesSetupModal } from './components/ExpensesSetupModal'
 type View = 'workbench' | 'feishu-inbox' | 'rules' | 'test' | 'audit' | 'pdf-export-settings' | 'feishu' | 'feishu-identities'
 type Editor = { category: RuleCategory | null; name: string; form: string; note: string }
 const APP_SWITCH_OPTIONS = appSwitchOptionsFor('expenses')
-const NAV_GROUPS = ['报销处理', '飞书设置', '规则与设置'] as const
+const NAV_GROUPS = ['报销处理', '飞书集成', '规则与设置'] as const
 const NAV = [
   { view: 'workbench' as const, label: '报销工作台', icon: Inbox, group: '报销处理' as const },
-  { view: 'feishu-inbox' as const, label: '审批通知', icon: Bell, group: '报销处理' as const },
-  { view: 'feishu' as const, label: '我的飞书', icon: Workflow, group: '飞书设置' as const },
-  { view: 'feishu-identities' as const, label: '飞书用户匹配', icon: UserRoundCog, group: '飞书设置' as const, adminOnly: true },
+  { view: 'feishu' as const, label: '我的飞书', icon: Workflow, group: '飞书集成' as const },
+  { view: 'feishu-inbox' as const, label: '审批进展', icon: Bell, group: '飞书集成' as const },
   { view: 'rules' as const, label: '规则维护', icon: FileJson, group: '规则与设置' as const, adminOnly: true },
   { view: 'test' as const, label: '规则测试', icon: FileSearch, group: '规则与设置' as const, adminOnly: true },
   { view: 'audit' as const, label: '变更记录', icon: History, group: '规则与设置' as const, adminOnly: true },
@@ -38,14 +37,18 @@ const FORM_OPTIONS = ['费用报销', '费用报销单', '付款申请', '自定
 const ACTIVE_BATCH_STORAGE_KEY = 'expenses:active-batch-id'
 const emptyEditor = (): Editor => ({ category: null, name: '', form: '费用报销', note: '' })
 function viewTitle(view: View, isPlatformAdmin: boolean) {
+  if (view === 'feishu-identities') return '账号绑定管理'
   if (view === 'feishu' && !isPlatformAdmin) return '我的飞书'
   return NAV.find((item) => item.view === view)?.label ?? '报销工作台'
 }
 function initialView(): View {
-  return readAllowedSearchParam('view', NAV.map((item) => item.view)) ?? 'workbench'
+  return readAllowedSearchParam('view', [...NAV.map((item) => item.view), 'feishu-identities']) ?? 'workbench'
 }
-function writeViewToUrl(view: View) {
-  replaceSearchParams({ view })
+function initialFeishuConnectionId(): string {
+  return new URLSearchParams(window.location.search).get('connection') ?? ''
+}
+function writeViewToUrl(view: View, connectionId = '') {
+  replaceSearchParams({ view, connection: view === 'feishu-identities' && connectionId ? connectionId : null })
 }
 function errorMessage(value: unknown, fallback: string) { return value instanceof Error ? value.message : fallback }
 function activeBatchStorageKey(authUserId: string) { return `${ACTIVE_BATCH_STORAGE_KEY}:${authUserId}` }
@@ -89,7 +92,7 @@ export default function App() {
   const [openedApproval, setOpenedApproval] = useState<FeishuApprovalRecord | null>(null)
   const [openingApprovalId, setOpeningApprovalId] = useState<string | null>(null)
   const [pdfSettingsDraftDirty, setPdfSettingsDraftDirty] = useState(false)
-  const [preferredFeishuConnectionId, setPreferredFeishuConnectionId] = useState('')
+  const [preferredFeishuConnectionId, setPreferredFeishuConnectionId] = useState(initialFeishuConnectionId)
   const [ruleDiscardRequest, setRuleDiscardRequest] = useState(0)
   const { confirm, confirmDialog } = useConfirmDialog()
 
@@ -156,13 +159,13 @@ export default function App() {
     .filter((item) => !('adminOnly' in item) || !item.adminOnly || isPlatformAdmin)
     .map((item) => item.view === 'feishu' && !isPlatformAdmin ? { ...item, label: '我的飞书' } : item), [isPlatformAdmin])
   useEffect(() => {
-    const canOpenView = visibleNav.some((item) => item.view === view)
+    const canOpenView = visibleNav.some((item) => item.view === view) || (view === 'feishu-identities' && isPlatformAdmin)
     if (state && !canOpenView) {
       setView('workbench')
       return
     }
-    writeViewToUrl(view)
-  }, [state, view, visibleNav])
+    writeViewToUrl(view, preferredFeishuConnectionId)
+  }, [isPlatformAdmin, preferredFeishuConnectionId, state, view, visibleNav])
   const selectActiveBatch = useCallback((batchId: string | null) => {
     setActiveBatchId(batchId)
     if (!authUserId) return
@@ -340,7 +343,7 @@ export default function App() {
       <SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.expenses}`} />
     </>}
   >
-    <Page title={viewTitle(view, isPlatformAdmin)} action={view === 'rules' && isPlatformAdmin ? <div className="rule-toolbar">{testFile ? <Button icon={<FileSearch size={15} />} onClick={() => navigateTo('test')}>返回规则测试</Button> : null}<Button icon={<FileJson size={15} />} onClick={() => afterRuleDraftDiscard(() => void openRuleTransfer())}>备份/导入</Button><Button icon={<Plus size={15} />} variant="primary" onClick={() => afterRuleDraftDiscard(() => openEditor())}>新建分类文件夹</Button></div> : undefined}>
+    <Page title={viewTitle(view, isPlatformAdmin)} action={view === 'rules' && isPlatformAdmin ? <div className="rule-toolbar">{testFile ? <Button icon={<FileSearch size={15} />} onClick={() => navigateTo('test')}>返回规则测试</Button> : null}<Button icon={<FileJson size={15} />} onClick={() => afterRuleDraftDiscard(() => void openRuleTransfer())}>备份/导入</Button><Button icon={<Plus size={15} />} variant="primary" onClick={() => afterRuleDraftDiscard(() => openEditor())}>新建分类文件夹</Button></div> : view === 'feishu-identities' && isPlatformAdmin ? <Button icon={<ArrowLeft size={15} />} onClick={() => navigateTo('feishu')}>返回我的飞书</Button> : undefined}>
       {setupStatus?.ready && repairedConnectionName ? <SuccessState message={`原飞书主体不可用，已自动切换到“${repairedConnectionName}”。`} /> : null}
       {error ? <ErrorState message={error} action={<Button onClick={() => setError('')}>关闭</Button>} /> : null}
       <div className={`expenses-view expenses-view--${view}`}>
@@ -351,7 +354,7 @@ export default function App() {
       {view === 'audit' && isPlatformAdmin ? <Panel title="变更记录" hint="最多显示最近 200 条">{auditLoading ? <LoadingState message="正在加载变更记录" /> : auditError ? <ErrorState message={auditError} action={<Button onClick={() => void loadAudit()}>重试</Button>} /> : <AuditLog entries={audit} onOpenCategory={openRuleCategory} />}</Panel> : null}
       {view === 'pdf-export-settings' && isPlatformAdmin ? <PdfExportSettingsPage onDirtyChange={updatePdfSettingsDraftDirty} /> : null}
       {view === 'feishu' ? <FeishuIntegrationPage categories={categories.map((category) => category.name)} isPlatformAdmin={isPlatformAdmin} onOpenIdentityMappings={(connectionId) => { setPreferredFeishuConnectionId(connectionId); navigateTo('feishu-identities') }} /> : null}
-      {view === 'feishu-identities' && isPlatformAdmin ? <FeishuIdentityMappingsPage preferredConnectionId={preferredFeishuConnectionId} /> : null}
+      {view === 'feishu-identities' && isPlatformAdmin ? <FeishuIdentityMappingsPage preferredConnectionId={preferredFeishuConnectionId} onConnectionChange={setPreferredFeishuConnectionId} /> : null}
       </div>
     </Page>
     <Modal className="rule-transfer-modal" open={ruleTransferOpen} title="规则备份与导入" onClose={() => { setRuleTransferOpen(false); setImportFile(null) }}>

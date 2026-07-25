@@ -270,7 +270,7 @@ describe('FeishuIntegrationPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '飞书集成' }))
     const row = await screen.findByRole('row', { name: /华东主体 费用报销 cli_east/ })
     expect(row).toBeInTheDocument()
-    fireEvent.click(screen.getAllByRole('button', { name: '用户匹配' })[1]!)
+    fireEvent.click(screen.getAllByRole('button', { name: '账号绑定管理' })[1]!)
     expect(openMappings).toHaveBeenCalledWith('second')
   })
 
