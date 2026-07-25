@@ -97,8 +97,8 @@ describe('SubmissionReviewModal', () => {
   it('shows a read-only flow summary without technical ids when only one flow is available', () => {
     renderModal({ items: [firstItem] })
 
-    expect(screen.queryByRole('button', { name: '选择本次报销流程' })).not.toBeInTheDocument()
-    expect(screen.getByText('报销流程：飞书费用报销')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '选择本次飞书主体' })).not.toBeInTheDocument()
+    expect(screen.getByText('飞书主体：飞书费用报销')).toBeInTheDocument()
     expect(screen.getByText('申请人：飞书用户')).toBeInTheDocument()
     expect(screen.queryByText('feishu-1')).not.toBeInTheDocument()
   })
@@ -207,15 +207,15 @@ describe('SubmissionReviewModal', () => {
     fireEvent.change(screen.getByLabelText('修改金额'), { target: { value: '52.30' } })
     fireEvent.click(screen.getByRole('button', { name: '保存本张修改' }))
 
-    expect(screen.getByRole('button', { name: '选择本次报销流程' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '选择本次飞书主体' })).toBeDisabled()
     resolveSave?.({ ...firstItem, amount_cents: 5230 })
-    await waitFor(() => expect(screen.getByRole('button', { name: '选择本次报销流程' })).toBeEnabled())
+    await waitFor(() => expect(screen.getByRole('button', { name: '选择本次飞书主体' })).toBeEnabled())
   })
 
   it('disables modal mutations while a replacement connection preview is loading', () => {
     renderModal({ connections: [{ id: 'connection-1', name: '飞书费用报销', enabled: true, submitMode: 'review' }, { id: 'connection-2', name: '备用飞书', enabled: true, submitMode: 'review' }], loadingConnection: true })
 
-    expect(screen.getByRole('button', { name: '选择本次报销流程' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '选择本次飞书主体' })).toBeDisabled()
     expect(screen.getByRole('button', { name: '¥48.00' })).toBeDisabled()
     expect(screen.getByRole('button', { name: '选择新的识别模块' })).toBeDisabled()
     expect(screen.getByRole('button', { name: '确认本张并查看下一张' })).toBeDisabled()

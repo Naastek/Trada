@@ -166,7 +166,7 @@ const designFields: FeishuFieldMapping = {
 
 const designConnection: FeishuConnection = {
   id: 'DESIGN-EXPENSES-FEISHU-CONNECTION',
-  name: 'Expenses 设计模式企业自建应用',
+  name: '总部飞书',
   appId: 'cli_design_expenses',
   hasAppSecret: true,
   hasVerificationToken: true,
@@ -199,7 +199,7 @@ const designDraft: FeishuConnectionDraft = {
 const designSecondaryConnection: FeishuConnection = {
   ...designConnection,
   id: 'DESIGN-EXPENSES-FEISHU-CONNECTION-ALT',
-  name: 'Expenses 设计模式备用飞书',
+  name: '华东飞书',
   appId: 'cli_design_expenses_alt',
   approvalCode: 'design_expenses_approval_alt',
   revision: 2,

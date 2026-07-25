@@ -23,12 +23,12 @@ import { ExpensesSetupModal } from './components/ExpensesSetupModal'
 type View = 'workbench' | 'feishu-inbox' | 'rules' | 'test' | 'audit' | 'pdf-export-settings' | 'feishu' | 'feishu-identities'
 type Editor = { category: RuleCategory | null; name: string; form: string; note: string }
 const APP_SWITCH_OPTIONS = appSwitchOptionsFor('expenses')
-const NAV_GROUPS = ['报销处理', '飞书流程', '规则与设置'] as const
+const NAV_GROUPS = ['报销处理', '飞书设置', '规则与设置'] as const
 const NAV = [
   { view: 'workbench' as const, label: '报销工作台', icon: Inbox, group: '报销处理' as const },
   { view: 'feishu-inbox' as const, label: '审批通知', icon: Bell, group: '报销处理' as const },
-  { view: 'feishu' as const, label: '飞书集成', icon: Workflow, group: '飞书流程' as const },
-  { view: 'feishu-identities' as const, label: '飞书用户匹配', icon: UserRoundCog, group: '飞书流程' as const, adminOnly: true },
+  { view: 'feishu' as const, label: '我的飞书', icon: Workflow, group: '飞书设置' as const },
+  { view: 'feishu-identities' as const, label: '飞书用户匹配', icon: UserRoundCog, group: '飞书设置' as const, adminOnly: true },
   { view: 'rules' as const, label: '规则维护', icon: FileJson, group: '规则与设置' as const, adminOnly: true },
   { view: 'test' as const, label: '规则测试', icon: FileSearch, group: '规则与设置' as const, adminOnly: true },
   { view: 'audit' as const, label: '变更记录', icon: History, group: '规则与设置' as const, adminOnly: true },
@@ -314,7 +314,7 @@ export default function App() {
   if (needsLogin) return <PassAuthRedirectScreen eyebrow="费用报销" module="expenses" />
   if (loading) return <main className="loading-screen"><LoadingState message="Expenses 正在加载" /></main>
   if (!state) return <main className="loading-screen"><ErrorState message={error || 'Expenses 加载失败'} action={<Button onClick={() => void loadBootstrap()}>重试</Button>} /></main>
-  const setupGateOpen = !setupStatus?.ready && !(isPlatformAdmin && setupStatus?.connectionConfigured === false && view === 'feishu')
+  const setupGateOpen = !setupStatus?.ready && view === 'workbench'
   const repairedConnectionName = setupStatus?.defaultConnectionResolution === 'auto_repaired'
     ? setupStatus.eligibleConnections?.find((connection) => connection.id === setupStatus.defaultConnectionId)?.name
     : ''
@@ -341,10 +341,10 @@ export default function App() {
     </>}
   >
     <Page title={viewTitle(view, isPlatformAdmin)} action={view === 'rules' && isPlatformAdmin ? <div className="rule-toolbar">{testFile ? <Button icon={<FileSearch size={15} />} onClick={() => navigateTo('test')}>返回规则测试</Button> : null}<Button icon={<FileJson size={15} />} onClick={() => afterRuleDraftDiscard(() => void openRuleTransfer())}>备份/导入</Button><Button icon={<Plus size={15} />} variant="primary" onClick={() => afterRuleDraftDiscard(() => openEditor())}>新建分类文件夹</Button></div> : undefined}>
-      {setupStatus?.ready && repairedConnectionName ? <SuccessState message={`原报销流程不可用，已自动切换到“${repairedConnectionName}”。`} /> : null}
+      {setupStatus?.ready && repairedConnectionName ? <SuccessState message={`原飞书主体不可用，已自动切换到“${repairedConnectionName}”。`} /> : null}
       {error ? <ErrorState message={error} action={<Button onClick={() => setError('')}>关闭</Button>} /> : null}
       <div className={`expenses-view expenses-view--${view}`}>
-      {view === 'workbench' && setupStatus?.ready ? <Workbench activeBatchId={activeBatchId} categories={categories.map((category) => category.name)} currentUserName={currentUserName} eligibleFeishuConnectionCount={setupStatus.eligibleConnections?.length ?? 0} readOnlyApproval={openedApproval} onActiveBatchChange={selectActiveBatch} onCloseReadOnly={() => { setOpenedApproval(null); setView('feishu-inbox') }} onDirtyChange={updateWorkbenchDraftDirty} onRefresh={loadState} /> : null}
+      {view === 'workbench' && setupStatus?.ready ? <Workbench activeBatchId={activeBatchId} categories={categories.map((category) => category.name)} currentUserName={currentUserName} readOnlyApproval={openedApproval} onActiveBatchChange={selectActiveBatch} onCloseReadOnly={() => { setOpenedApproval(null); setView('feishu-inbox') }} onDirtyChange={updateWorkbenchDraftDirty} onRefresh={loadState} /> : null}
       {view === 'feishu-inbox' ? <FeishuInboxPage openingId={openingApprovalId} onOpenApproval={openApprovalInWorkbench} /> : null}
       {view === 'rules' && isPlatformAdmin ? <RuleWorkspace categories={categories} discardRequest={ruleDiscardRequest} focusRequest={ruleFocus} itemTypes={state.item_types} onDeleteCategory={(category) => void afterRuleDraftDiscard(() => void removeCategory(category))} onDirtyChange={updateRuleDraftDirty} onEditCategory={(category) => void afterRuleDraftDiscard(() => openEditor(category))} onRefresh={loadState} /> : null}
       {view === 'test' && isPlatformAdmin ? <RuleTestWorkspace error={testError} file={testFile} response={testResponse} state={state} testing={testingRules} onEditRule={openRuleCategory} onFileSelect={(file) => { setTestFile(file); setTestResponse(null); setTestError('') }} onRun={() => void runTest()} /> : null}

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { ExpensesSetupModal } from './ExpensesSetupModal'
@@ -6,8 +6,6 @@ import { ExpensesSetupModal } from './ExpensesSetupModal'
 const api = vi.hoisted(() => ({
   fetchFeishuStatus: vi.fn(),
   fetchReceiptAccountSetting: vi.fn(),
-  feishuAuthorizeUrl: vi.fn(),
-  saveDefaultFeishuConnection: vi.fn(),
   saveReceiptAccountSetting: vi.fn(),
 }))
 vi.mock('../api/client', () => api)
@@ -24,10 +22,9 @@ describe('ExpensesSetupModal', () => {
       identities: [{ connectionId: 'backup', authUserId: 'user-1', feishuUserId: 'feishu-user', feishuUserName: '用户', accountOptionId: '', updatedAt: 'now' }],
       defaultConnectionId: 'disabled-default',
     })
-    api.saveDefaultFeishuConnection.mockResolvedValue({ defaultConnectionId: 'backup' })
   })
 
-  it('keeps default selection inside step one when several eligible flows require a choice', async () => {
+  it('routes default Feishu selection to My Feishu when several subjects require a choice', async () => {
     api.fetchFeishuStatus.mockResolvedValue({
       connections: [
         { id: 'primary', name: '主流程', enabled: true, submitMode: 'review' },
@@ -41,47 +38,50 @@ describe('ExpensesSetupModal', () => {
       defaultConnectionResolution: 'selection_required',
     })
     const onRefresh = vi.fn(async () => undefined)
+    const onOpenFeishuSettings = vi.fn()
     render(<ExpensesSetupModal
       error=""
       isPlatformAdmin={false}
       loading={false}
       open
       status={{ ready: false, connectionConfigured: false, identityConfigured: false, receiptAccountConfigured: true, identity: null, receiptAccountUpdatedAt: 'now', defaultConnectionId: '', defaultConnectionResolution: 'selection_required', eligibleConnections: [{ id: 'primary', name: '主流程' }, { id: 'backup', name: '备用流程' }] }}
-      onOpenFeishuSettings={vi.fn()}
+      onOpenFeishuSettings={onOpenFeishuSettings}
       onRefresh={onRefresh}
     />)
 
-    expect(await screen.findByText('选择默认报销流程')).toBeInTheDocument()
+    expect(await screen.findByText('选择默认飞书主体')).toBeInTheDocument()
     expect(screen.getAllByText('步骤 1')).toHaveLength(1)
-    fireEvent.change(screen.getByLabelText('默认报销流程'), { target: { value: 'backup' } })
-    fireEvent.click(screen.getByRole('button', { name: '保存默认流程' }))
+    expect(screen.queryByLabelText('默认飞书主体')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '前往我的飞书选择默认主体' }))
 
-    await waitFor(() => expect(api.saveDefaultFeishuConnection).toHaveBeenCalledWith('backup'))
-    expect(onRefresh).toHaveBeenCalled()
+    expect(onOpenFeishuSettings).toHaveBeenCalledOnce()
+    expect(onRefresh).not.toHaveBeenCalled()
   })
 
-  it('binds the only enabled flow directly without showing a meaningless selector', async () => {
+  it('routes first-time matching through My Feishu even when only one subject is enabled', async () => {
     api.fetchFeishuStatus.mockResolvedValue({
       connections: [{ id: 'unbound', name: '新流程公司飞书', enabled: true, submitMode: 'review' }],
       identities: [],
       defaultConnectionId: '',
       defaultConnectionResolution: 'unavailable',
     })
+    const onOpenFeishuSettings = vi.fn()
     render(<ExpensesSetupModal
       error=""
       isPlatformAdmin={false}
       loading={false}
       open
       status={{ ready: false, connectionConfigured: false, identityConfigured: false, receiptAccountConfigured: false, identity: null, receiptAccountUpdatedAt: '', defaultConnectionId: '', eligibleConnections: [] }}
-      onOpenFeishuSettings={vi.fn()}
+      onOpenFeishuSettings={onOpenFeishuSettings}
       onRefresh={vi.fn(async () => undefined)}
     />)
 
-    expect(await screen.findByRole('button', { name: '绑定新流程公司飞书账号' })).toBeEnabled()
-    expect(screen.queryByLabelText('报销流程')).not.toBeInTheDocument()
+    fireEvent.click(await screen.findByRole('button', { name: '前往我的飞书匹配账号' }))
+    expect(onOpenFeishuSettings).toHaveBeenCalledOnce()
+    expect(screen.queryByLabelText('飞书主体')).not.toBeInTheDocument()
   })
 
-  it('asks which reimbursement flow to bind when several enabled flows are available', async () => {
+  it('does not duplicate the subject selector when several subjects are available', async () => {
     api.fetchFeishuStatus.mockResolvedValue({
       connections: [
         { id: 'primary', name: '主流程', enabled: true, submitMode: 'review' },
@@ -91,20 +91,20 @@ describe('ExpensesSetupModal', () => {
       defaultConnectionId: '',
       defaultConnectionResolution: 'unavailable',
     })
+    const onOpenFeishuSettings = vi.fn()
     render(<ExpensesSetupModal
       error=""
       isPlatformAdmin={false}
       loading={false}
       open
       status={{ ready: false, connectionConfigured: false, identityConfigured: false, receiptAccountConfigured: false, identity: null, receiptAccountUpdatedAt: '', defaultConnectionId: '', eligibleConnections: [] }}
-      onOpenFeishuSettings={vi.fn()}
+      onOpenFeishuSettings={onOpenFeishuSettings}
       onRefresh={vi.fn(async () => undefined)}
     />)
 
-    const connection = await screen.findByLabelText('报销流程')
-    expect(screen.getByRole('button', { name: '绑定飞书账号' })).toBeDisabled()
-    fireEvent.change(connection, { target: { value: 'backup' } })
-    expect(screen.getByRole('button', { name: '绑定飞书账号' })).toBeEnabled()
+    fireEvent.click(await screen.findByRole('button', { name: '前往我的飞书匹配账号' }))
+    expect(onOpenFeishuSettings).toHaveBeenCalledOnce()
+    expect(screen.queryByLabelText('飞书主体')).not.toBeInTheDocument()
   })
 
   it('keeps first-time binding in a loading state and provides a retry after connection lookup fails', async () => {
@@ -121,10 +121,10 @@ describe('ExpensesSetupModal', () => {
       onRefresh={vi.fn(async () => undefined)}
     />)
 
-    expect(screen.getByText('正在读取可绑定的报销流程...')).toBeInTheDocument()
+    expect(screen.getByText('正在读取可绑定的飞书主体...')).toBeInTheDocument()
     await act(async () => rejectLookup?.(new Error('飞书连接读取失败')))
     expect(await screen.findByText('飞书连接读取失败')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '重试' }))
-    expect(await screen.findByRole('button', { name: '绑定恢复后的飞书账号' })).toBeEnabled()
+    expect(await screen.findByRole('button', { name: '前往我的飞书匹配账号' })).toBeEnabled()
   })
 })

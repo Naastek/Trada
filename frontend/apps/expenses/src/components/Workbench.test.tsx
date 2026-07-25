@@ -5,7 +5,7 @@ import { Workbench } from './Workbench'
 import { applyReclassificationResponse, persistBatchItemReclassification } from './workbenchMove'
 import type { Batch, BatchItem, Exception } from '../api/client'
 
-const api = vi.hoisted(() => ({ batchAttachmentFileUrl: vi.fn(() => '/itinerary.pdf'), batchItemFileUrl: vi.fn(() => '/preview.pdf'), batchItemReadablePreviewUrl: vi.fn(() => '/readable-preview.png'), createBatch: vi.fn(), deleteBatch: vi.fn(), deleteBatchAttachment: vi.fn(), deleteBatchItem: vi.fn(), downloadBatchExport: vi.fn(), fetchBatch: vi.fn(), fetchBatches: vi.fn(), fetchFeishuStatus: vi.fn(), fetchReceiptAccountSetting: vi.fn(), isRuleWritePartialFailure: vi.fn((value: unknown) => typeof value === 'object' && value !== null && 'status' in value && value.status === 503), previewFeishuSubmission: vi.fn(), recognizeMissingBatchItems: vi.fn(), reclassifyItem: vi.fn(), reclassifyItems: vi.fn(), reorderItems: vi.fn(), rerecognizeBatchItem: vi.fn(), resolveException: vi.fn(), saveDefaultFeishuConnection: vi.fn(), saveReceiptAccountSetting: vi.fn(), submitFeishuApproval: vi.fn(), updateBatchItem: vi.fn(), uploadBatchAttachments: vi.fn(), uploadBatchItems: vi.fn() }))
+const api = vi.hoisted(() => ({ batchAttachmentFileUrl: vi.fn(() => '/itinerary.pdf'), batchItemFileUrl: vi.fn(() => '/preview.pdf'), batchItemReadablePreviewUrl: vi.fn(() => '/readable-preview.png'), createBatch: vi.fn(), deleteBatch: vi.fn(), deleteBatchAttachment: vi.fn(), deleteBatchItem: vi.fn(), downloadBatchExport: vi.fn(), fetchBatch: vi.fn(), fetchBatches: vi.fn(), fetchFeishuStatus: vi.fn(), fetchReceiptAccountSetting: vi.fn(), isRuleWritePartialFailure: vi.fn((value: unknown) => typeof value === 'object' && value !== null && 'status' in value && value.status === 503), previewFeishuSubmission: vi.fn(), recognizeMissingBatchItems: vi.fn(), reclassifyItem: vi.fn(), reclassifyItems: vi.fn(), reorderItems: vi.fn(), rerecognizeBatchItem: vi.fn(), resolveException: vi.fn(), saveReceiptAccountSetting: vi.fn(), submitFeishuApproval: vi.fn(), updateBatchItem: vi.fn(), uploadBatchAttachments: vi.fn(), uploadBatchItems: vi.fn() }))
 vi.mock('../api/client', () => api)
 
 const batch: Batch = { id: 'batch-1', owner_auth_user_id: 'user-1', title: '', status: 'open', pdf_corner_config: { top_left: 'sequence', top_right: 'reimbursement_person', bottom_left: 'category', bottom_right: 'amount' }, created_at: '2026-07-13T00:00:00.000Z', updated_at: '2026-07-13T00:00:00.000Z' }
@@ -79,11 +79,11 @@ describe('Workbench', () => {
     expect(await screen.findByText('收款账户设置已保存，提交飞书审批时会自动填写。')).toBeInTheDocument()
   })
 
-  it('hides reimbursement-flow settings when the user has only one eligible flow', async () => {
-    renderLoaded(undefined, { eligibleFeishuConnectionCount: 1 })
+  it('keeps Feishu subject settings out of the workbench', async () => {
+    renderLoaded()
 
     expect(await screen.findByRole('button', { name: '提交飞书费用报销' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /报销.*设置/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '默认飞书设置' })).not.toBeInTheDocument()
   })
 
   it('uploads a taxi itinerary as a standalone batch attachment instead of creating a reimbursement item', async () => {
@@ -145,30 +145,6 @@ describe('Workbench', () => {
     await waitFor(() => expect(api.uploadBatchItems).toHaveBeenCalled())
   })
 
-  it('saves the current user default while leaving another linked Feishu connection available at submission time', async () => {
-    api.fetchFeishuStatus.mockResolvedValue({
-      connections: [
-        { id: 'primary', name: '主飞书', enabled: true, submitMode: 'review' },
-        { id: 'backup', name: '备用飞书', enabled: true, submitMode: 'review' },
-      ],
-      identities: [
-        { connectionId: 'primary', authUserId: 'user-1', feishuUserId: 'feishu-operator', feishuUserName: '飞书操作员', accountOptionId: 'bank-option', updatedAt: 'now' },
-        { connectionId: 'backup', authUserId: 'user-1', feishuUserId: 'backup-operator', feishuUserName: '备用操作员', accountOptionId: 'bank-option', updatedAt: 'now' },
-      ],
-      defaultConnectionId: 'primary',
-    })
-    renderLoaded()
-
-    fireEvent.click(screen.getByRole('button', { name: '报销流程设置' }))
-    expect(await screen.findByRole('button', { name: '选择默认报销流程' })).toHaveTextContent('主飞书')
-    fireEvent.click(screen.getByRole('button', { name: '选择默认报销流程' }))
-    fireEvent.click(screen.getByRole('option', { name: '备用飞书' }))
-    fireEvent.click(screen.getByRole('button', { name: '保存默认流程' }))
-
-    await waitFor(() => expect(api.saveDefaultFeishuConnection).toHaveBeenCalledWith('backup'))
-    expect(await screen.findByText('默认报销流程已保存。提交前仍可选择其他流程。')).toBeInTheDocument()
-  })
-
   it('assigns the selected category only to the current file upload', async () => {
     renderLoaded({ batch, items: [autoItem], exceptions: [] }, { categories: ['交通费', '招待费'] })
     const firstFile = new File(['hospitality'], '招待发票.pdf', { type: 'application/pdf' })
@@ -195,7 +171,7 @@ describe('Workbench', () => {
     fireEvent.click(screen.getByRole('button', { name: '提交飞书费用报销' }))
     expect(await screen.findByRole('heading', { name: '提交前核对发票' })).toBeInTheDocument()
     expect(screen.getByText('飞书操作员')).toBeInTheDocument()
-    expect(screen.getByText('报销流程：主飞书')).toBeInTheDocument()
+    expect(screen.getByText('飞书主体：主飞书')).toBeInTheDocument()
     expect(screen.getByText('申请人：飞书操作员')).toBeInTheDocument()
     expect(screen.queryByText('feishu-operator')).not.toBeInTheDocument()
     expect(screen.getByText('报销明细.xlsx、报销附件.pdf')).toBeInTheDocument()
@@ -221,10 +197,10 @@ describe('Workbench', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '提交飞书费用报销' }))
     await screen.findByRole('heading', { name: '提交前核对发票' })
-    fireEvent.click(screen.getByRole('button', { name: '选择本次报销流程' }))
+    fireEvent.click(screen.getByRole('button', { name: '选择本次飞书主体' }))
     fireEvent.click(screen.getByRole('option', { name: '备用飞书' }))
     await waitFor(() => expect(api.previewFeishuSubmission).toHaveBeenLastCalledWith(batch.id, 'backup'))
-    expect(await screen.findByText('报销流程：备用飞书')).toBeInTheDocument()
+    expect(await screen.findByText('飞书主体：备用飞书')).toBeInTheDocument()
     expect(screen.getByText('申请人：备用操作员')).toBeInTheDocument()
     loadReviewPreview()
     fireEvent.click(screen.getByRole('button', { name: '确认本张无误' }))
@@ -242,12 +218,12 @@ describe('Workbench', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '提交飞书费用报销' }))
     await screen.findByRole('heading', { name: '提交前核对发票' })
-    fireEvent.click(screen.getByRole('button', { name: '选择本次报销流程' }))
+    fireEvent.click(screen.getByRole('button', { name: '选择本次飞书主体' }))
     fireEvent.click(screen.getByRole('option', { name: '备用飞书' }))
 
-    expect(await screen.findByText('审批预览与所选报销流程不一致，请重新选择流程后重试。')).toBeInTheDocument()
+    expect(await screen.findByText('审批预览与所选飞书主体不一致，请重新选择主体后重试。')).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '提交前核对发票' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '选择本次报销流程' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: '选择本次飞书主体' })).toBeEnabled()
   })
 
   it('shows an OpenAPI submission failure without claiming success', async () => {

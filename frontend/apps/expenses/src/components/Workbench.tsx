@@ -3,10 +3,10 @@ import { AlertTriangle, ArrowDown, ArrowUp, Check, CheckCircle2, Copy, Download,
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type SetStateAction, type UIEvent as ReactUIEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { Button, IconButton, TextAction } from '@trada/ui/controls'
-import { FileInput, NativeSelectField, SelectField, TextAreaField } from '@trada/ui/form'
+import { FileInput, NativeSelectField, TextAreaField } from '@trada/ui/form'
 import { Modal, ModalActions, useConfirmDialog } from '@trada/ui/surfaces'
 import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
-import { batchAttachmentFileUrl, batchItemFileUrl, batchItemReadablePreviewUrl, createBatch, deleteBatch, deleteBatchAttachment, deleteBatchItem, downloadBatchExport, fetchBatch, fetchBatches, fetchFeishuStatus, fetchReceiptAccountSetting, isRuleWritePartialFailure, previewFeishuSubmission, recognizeMissingBatchItems, reclassifyItems, reorderItems, rerecognizeBatchItem, resolveException, saveDefaultFeishuConnection, saveReceiptAccountSetting, submitFeishuApproval, updateBatchItem, uploadBatchAttachments, uploadBatchItems, type BatchAttachment, type BatchItem, type BatchSummary, type Exception, type FeishuApprovalRecord, type FeishuConnection, type FeishuPreview } from '../api/client'
+import { batchAttachmentFileUrl, batchItemFileUrl, batchItemReadablePreviewUrl, createBatch, deleteBatch, deleteBatchAttachment, deleteBatchItem, downloadBatchExport, fetchBatch, fetchBatches, fetchFeishuStatus, fetchReceiptAccountSetting, isRuleWritePartialFailure, previewFeishuSubmission, recognizeMissingBatchItems, reclassifyItems, reorderItems, rerecognizeBatchItem, resolveException, saveReceiptAccountSetting, submitFeishuApproval, updateBatchItem, uploadBatchAttachments, uploadBatchItems, type BatchAttachment, type BatchItem, type BatchSummary, type Exception, type FeishuApprovalRecord, type FeishuConnection, type FeishuPreview } from '../api/client'
 import { isRailwayInvoiceFilename } from '../railwayTicket'
 import { SubmissionReviewModal } from './SubmissionReviewModal'
 import { applyReclassificationResponse, persistBatchItemReclassification, type WorkbenchBatchPayload } from './workbenchMove'
@@ -173,7 +173,7 @@ function ExceptionResolver({ exception, item, categories, checked, onDelete, onR
   return <article className={className} onContextMenu={(event) => { const trigger = event.currentTarget.querySelector<HTMLInputElement>('.workbench-exception__check input'); if (!item || isItinerary || resolving || !trigger) return; event.preventDefault(); onOpenCategoryMenu(item, { x: event.clientX, y: event.clientY }, trigger) }}>{!isItinerary && item ? <label className="workbench-exception__check"><input aria-label={`选择发票：${item.original_filename}`} checked={checked} disabled={resolving} type="checkbox" onChange={() => onToggle(item.id)} /></label> : null}<button aria-label={`查看发票：${item?.original_filename ?? '已删除项目'}`} className="workbench-exception__target" disabled={!item} type="button" onClick={() => item && onSelectItem(item.id)} /><div className="workbench-exception__summary"><strong>{item?.original_filename ?? '已删除项目'}</strong><div className="workbench-exception__meta"><span title={isItinerary ? undefined : exception.reason}>{isItinerary ? '历史行程单，不参与报销合并' : exception.reason}</span>{exception.matched_keywords.length ? <small>命中：{exception.matched_keywords.join('、')}</small> : null}</div></div>{!isItinerary ? <div className="workbench-exception__actions" onClick={(event) => { if (event.target === event.currentTarget && item) onSelectItem(item.id) }}><label><span>确认分类</span><select aria-label={`处理异常 ${item?.original_filename ?? exception.id}`} disabled={resolving || options.length === 0} value={value} onChange={(event) => setValue(event.target.value)}><option value="">请选择</option>{options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>{itemTypeCandidates.length > 0 ? <label className="workbench-checkbox"><input checked={applyAsDefault} disabled={resolving} type="checkbox" onChange={(event) => setApplyAsDefault(event.target.checked)} />设为以后默认</label> : null}{applyAsDefault && itemTypeCandidates.length > 1 ? <label className="workbench-item-type-select"><span>开票项目</span><select aria-label="为以后默认选择开票项目" disabled={resolving} value={itemTypeKey} onChange={(event) => setItemTypeKey(event.target.value)}>{itemTypeCandidates.map((candidate) => <option key={candidate.key} value={candidate.key}>{candidate.key}（当前默认：{candidate.default_category}）</option>)}</select></label> : null}<Button disabled={resolving || !value || (applyAsDefault && !itemTypeKey)} onClick={() => onResolve(exception, { category: value, ...defaultInput })}>{resolving ? '正在处理…' : '解决异常'}</Button></div> : null}<IconButton className="workbench-exception__delete" disabled={!item || resolving || deleting} icon={<Trash2 aria-hidden="true" size={14} />} label={deleting ? `正在删除未处理项：${item?.original_filename ?? '已删除项目'}` : `删除未处理项：${item?.original_filename ?? '已删除项目'}`} onClick={() => item && onDelete(item)} /></article>
 }
 
-export function Workbench({ categories, currentUserName = '', activeBatchId = null, eligibleFeishuConnectionCount = 2, readOnlyApproval = null, onActiveBatchChange = noop, onCloseReadOnly = noop, onDirtyChange, onRefresh = noRefresh }: { categories: string[]; currentUserName?: string; activeBatchId?: string | null; eligibleFeishuConnectionCount?: number; readOnlyApproval?: FeishuApprovalRecord | null; onActiveBatchChange?: (batchId: string | null) => void; onCloseReadOnly?: () => void; onDirtyChange?: (dirty: boolean) => void; onRefresh?: () => Promise<void> }) {
+export function Workbench({ categories, currentUserName = '', activeBatchId = null, readOnlyApproval = null, onActiveBatchChange = noop, onCloseReadOnly = noop, onDirtyChange, onRefresh = noRefresh }: { categories: string[]; currentUserName?: string; activeBatchId?: string | null; readOnlyApproval?: FeishuApprovalRecord | null; onActiveBatchChange?: (batchId: string | null) => void; onCloseReadOnly?: () => void; onDirtyChange?: (dirty: boolean) => void; onRefresh?: () => Promise<void> }) {
   const [data, setData] = useState<BatchPayload | null>(null)
   const [batches, setBatches] = useState<BatchSummary[]>([])
   const [batchesLoading, setBatchesLoading] = useState(true)
@@ -213,10 +213,6 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
   const [receiptAccountLoading, setReceiptAccountLoading] = useState(false)
   const [receiptAccountSaving, setReceiptAccountSaving] = useState(false)
   const [receiptAccountError, setReceiptAccountError] = useState('')
-  const [defaultConnectionOpen, setDefaultConnectionOpen] = useState(false)
-  const [defaultConnectionId, setDefaultConnectionId] = useState('')
-  const [defaultConnectionSaving, setDefaultConnectionSaving] = useState(false)
-  const [defaultConnectionError, setDefaultConnectionError] = useState('')
   const [batchAuthoritative, setBatchAuthoritative] = useState(false)
   const [authoritativeFetchFailed, setAuthoritativeFetchFailed] = useState(false)
   const [deletingBatchId, setDeletingBatchId] = useState('')
@@ -787,12 +783,12 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
       const status = await fetchFeishuStatus()
       const linkedConnectionIds = new Set(status.identities.map((identity) => identity.connectionId))
       const eligible = status.connections.filter((connection) => connection.enabled && linkedConnectionIds.has(connection.id))
-      if (!eligible.length) throw new Error('当前没有可用的报销流程。请先绑定飞书账号后再提交。')
+      if (!eligible.length) throw new Error('当前没有可用的飞书主体。请先匹配飞书账号后再提交。')
       const connectionId = status.defaultConnectionId && eligible.some((connection) => connection.id === status.defaultConnectionId) ? status.defaultConnectionId : ''
-      if (!connectionId) throw new Error('默认报销流程不可用。请先在“报销流程设置”选择一个已启用且已绑定的流程。')
+      if (!connectionId) throw new Error('默认飞书主体不可用。请先在“我的飞书”选择一个已启用且已匹配账号的主体。')
       const preview = await previewFeishuSubmission(data.batch.id, connectionId)
       if (requestSequence !== feishuPreviewRequestSequence.current) return
-      if (preview.connectionId !== connectionId) throw new Error('报销流程已变化，请重新加载提交信息。')
+      if (preview.connectionId !== connectionId) throw new Error('飞书主体已变化，请重新加载提交信息。')
       setFeishuConnections(eligible)
       feishuConnectionIdRef.current = connectionId
       setFeishuConnectionId(connectionId)
@@ -806,7 +802,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
     if (!data || !connectionId || feishuSubmitting) return
     feishuConnectionIdRef.current = connectionId
     setFeishuConnectionId(connectionId); setFeishuSubmitError(''); setFeishuConnectSelections({})
-    await refreshSubmissionReviewPreview(data.batch.id, connectionId, '加载所选报销流程的提交信息失败')
+    await refreshSubmissionReviewPreview(data.batch.id, connectionId, '加载所选飞书主体的提交信息失败')
   }
   async function openReceiptAccountSettings() {
     setReceiptAccountOpen(true)
@@ -827,27 +823,6 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
       setUploadResult('收款账户设置已保存，提交飞书审批时会自动填写。')
     } catch (cause) { setReceiptAccountError(errorMessage(cause, '收款账户设置保存失败')) }
     finally { setReceiptAccountSaving(false) }
-  }
-  async function openDefaultConnectionSettings() {
-    setDefaultConnectionOpen(true); setDefaultConnectionSaving(false); setDefaultConnectionError('')
-    try {
-      const status = await fetchFeishuStatus()
-      const linkedConnectionIds = new Set(status.identities.map((identity) => identity.connectionId))
-      const eligible = status.connections.filter((connection) => connection.enabled && linkedConnectionIds.has(connection.id))
-      setFeishuConnections(eligible)
-      setDefaultConnectionId(eligible.some((connection) => connection.id === status.defaultConnectionId) ? status.defaultConnectionId : '')
-      if (!eligible.length) setDefaultConnectionError('没有已启用且已绑定当前用户的报销流程。请先在“我的飞书”完成账号绑定。')
-    } catch (cause) { setDefaultConnectionError(errorMessage(cause, '读取报销流程设置失败')) }
-  }
-  async function persistDefaultConnectionSettings() {
-    if (!defaultConnectionId || defaultConnectionSaving) return
-    setDefaultConnectionSaving(true); setDefaultConnectionError('')
-    try {
-      await saveDefaultFeishuConnection(defaultConnectionId)
-      setDefaultConnectionOpen(false)
-      setUploadResult('默认报销流程已保存。提交前仍可选择其他流程。')
-    } catch (cause) { setDefaultConnectionError(errorMessage(cause, '保存默认报销流程失败')) }
-    finally { setDefaultConnectionSaving(false) }
   }
   async function saveSubmissionReviewItem(item: BatchItem, input: { classification_category: string; amount: number; note: string }) {
     if (!data || feishuSubmitting || feishuPreviewLoading) throw new Error('飞书提交信息加载中，暂时不能修改。')
@@ -872,11 +847,11 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
       const preview = await previewFeishuSubmission(batchId, connectionId)
       if (requestSequence !== feishuPreviewRequestSequence.current) return false
       if (feishuConnectionIdRef.current !== connectionId) {
-        setFeishuSubmitError('所选报销流程已变化，请重新选择流程后重试。')
+        setFeishuSubmitError('所选飞书主体已变化，请重新选择主体后重试。')
         return false
       }
       if (preview.connectionId !== connectionId) {
-        setFeishuSubmitError('审批预览与所选报销流程不一致，请重新选择流程后重试。')
+        setFeishuSubmitError('审批预览与所选飞书主体不一致，请重新选择主体后重试。')
         return false
       }
       setFeishuPreview(preview)
@@ -888,7 +863,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
   }
   async function confirmFeishuSubmission(reviewedItemIds: string[]) {
     if (!data || !feishuPreview || feishuSubmitting) return
-    if (feishuPreview.connectionId !== feishuConnectionId) { setFeishuSubmitError('报销流程已变化，请重新加载提交信息。'); return }
+    if (feishuPreview.connectionId !== feishuConnectionId) { setFeishuSubmitError('飞书主体已变化，请重新加载提交信息。'); return }
     setFeishuSubmitting(true); setFeishuSubmitError('')
     try {
       const submission = { ...feishuPreview, connectionId: feishuConnectionId, reviewedItemIds, ...(feishuPreview.connectFields.length ? { connectSelections: feishuConnectSelections } : {}) }
@@ -955,7 +930,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
       <dl className="workbench-summary"><div><dt>发票</dt><dd>{exportItems.length} 张</dd></div><div><dt>金额</dt><dd>{formatAmount(totalAmount(exportItems))}</dd></div><div><dt>待处理</dt><dd>{reviewRequiredCount} 项</dd></div></dl>
       {readOnlyApproval ? <div className="workbench-readonly-banner" role="status"><span><strong>正在查看已提交报销</strong><small>审批状态：{{ pending: '审批中', approved: '已通过', rejected: '已拒绝', canceled: '已撤销' }[readOnlyApproval.status]}。此处仅供核对，不能修改或再次提交。</small></span><Button onClick={onCloseReadOnly}>返回审批通知</Button></div> : <div className="workbench-export-actions">
         <div className="workbench-export-actions__primary"><Button aria-label="提交飞书费用报销" disabled={exportBlocked || feishuSubmitting} icon={<Send size={15} />} variant="primary" onClick={() => void submitToFeishu()}>{feishuSubmitting ? '正在提交飞书…' : '提交飞书审批'}</Button><Button aria-label="同时导出 Excel 和 PDF" disabled={exportBlocked} icon={<Download size={15} />} onClick={() => void downloadBoth()}>{downloading === 'both' ? '正在导出两个文件…' : '导出 Excel + PDF'}</Button></div>
-        <div className="workbench-export-actions__utility"><Button aria-label="一键复制信息" disabled={exportBlocked || copying} icon={<Copy size={15} />} onClick={() => void copyReimbursementInfo()}>{copying ? '正在复制…' : '复制信息'}</Button><Button aria-label="收款账户设置" icon={<Settings size={15} />} onClick={() => void openReceiptAccountSettings()}>收款账户</Button>{eligibleFeishuConnectionCount > 1 ? <Button aria-label="报销流程设置" icon={<Settings size={15} />} onClick={() => void openDefaultConnectionSettings()}>报销流程设置</Button> : null}</div>
+        <div className="workbench-export-actions__utility"><Button aria-label="一键复制信息" disabled={exportBlocked || copying} icon={<Copy size={15} />} onClick={() => void copyReimbursementInfo()}>{copying ? '正在复制…' : '复制信息'}</Button><Button aria-label="收款账户设置" icon={<Settings size={15} />} onClick={() => void openReceiptAccountSettings()}>收款账户</Button></div>
         {reviewRequiredCount ? <button className="workbench-export-blocker" type="button" onClick={focusReview}><AlertTriangle aria-hidden="true" size={14} />{reviewRequiredLabel}</button> : null}
       </div>}
     </section>
@@ -1004,12 +979,6 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
       {receiptAccountError ? <ErrorState message={receiptAccountError} action={receiptAccountLoading ? undefined : <Button onClick={() => void openReceiptAccountSettings()}>重新加载</Button>} /> : null}
       {receiptAccountLoading ? <LoadingState message="正在加载收款账户设置..." /> : <TextAreaField id="receipt-account-value" label="报销款收款账户" maxLength={1000} rows={6} value={receiptAccountValue} onChange={setReceiptAccountValue} />}
       <ModalActions align="end"><Button disabled={receiptAccountLoading || receiptAccountSaving} icon={<Save size={15} />} variant="primary" onClick={() => void persistReceiptAccountSettings()}>{receiptAccountSaving ? '正在保存…' : '保存设置'}</Button><Button disabled={receiptAccountSaving} onClick={() => setReceiptAccountOpen(false)}>取消</Button></ModalActions>
-    </Modal>
-    <Modal className="receipt-account-modal" open={defaultConnectionOpen} title="报销流程设置" onClose={() => { if (!defaultConnectionSaving) setDefaultConnectionOpen(false) }}>
-      <p className="receipt-account-modal__hint">默认流程用于快速发起报销；提交前可以临时选择其他流程，不会修改这里的默认值。</p>
-      {defaultConnectionError ? <ErrorState message={defaultConnectionError} action={<Button disabled={defaultConnectionSaving} onClick={() => void openDefaultConnectionSettings()}>重新加载</Button>} /> : null}
-      <SelectField emptyLabel="请选择默认报销流程" label="默认报销流程" options={feishuConnections.map((connection) => ({ value: connection.id, label: connection.name }))} required value={defaultConnectionId} onChange={setDefaultConnectionId} />
-      <ModalActions align="end"><Button disabled={defaultConnectionSaving || !defaultConnectionId || Boolean(defaultConnectionError)} icon={<Save size={15} />} variant="primary" onClick={() => void persistDefaultConnectionSettings()}>{defaultConnectionSaving ? '正在保存…' : '保存默认流程'}</Button><Button disabled={defaultConnectionSaving} onClick={() => setDefaultConnectionOpen(false)}>取消</Button></ModalActions>
     </Modal>
     <SubmissionReviewModal batchId={data?.batch.id ?? ''} categories={categoryNames} connectSelections={feishuConnectSelections} connectionId={feishuConnectionId} connections={feishuConnections} error={feishuSubmitError} items={exportItems} loadingConnection={feishuPreviewLoading} onClearError={() => setFeishuSubmitError('')} onClose={() => { if (!feishuSubmitting) { setFeishuPreview(null); setFeishuSubmitError('') } }} onConnectionChange={(connectionId) => void changeSubmissionConnection(connectionId)} onConnectSelectionChange={(selectionKey, value) => setFeishuConnectSelections((current) => ({ ...current, [selectionKey]: value }))} onRerecognize={rerecognizeSubmissionReviewItem} onSaveItem={saveSubmissionReviewItem} onSubmit={(reviewedItemIds) => void confirmFeishuSubmission(reviewedItemIds)} open={Boolean(feishuPreview && data)} preview={feishuPreview} submitting={feishuSubmitting} />
     {confirmDialog}

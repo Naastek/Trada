@@ -595,7 +595,6 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
   .feishu-identity, .feishu-config-section { grid-template-columns: 1fr; }
   .feishu-config-section > .feishu-config-details { grid-column: 1; }
   .feishu-identity__management { justify-self: start; text-align: left; }
-  .feishu-identity__account { grid-template-columns: 1fr; }
   .feishu-actions { align-items: stretch; flex-direction: column; }
   .feishu-actions > div { align-items: stretch; flex-direction: column; }
 }
@@ -662,12 +661,9 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
 .feishu-draft-status--restored, .feishu-draft-status--saved { color: var(--color-success); }
 .feishu-draft-status--error { color: var(--color-danger); }
 .feishu-identity { display: grid; grid-template-columns: minmax(320px, 1fr) minmax(220px, auto); gap: 12px 24px; align-items: center; }
-.feishu-identity__connection-name { margin: 0 0 12px; color: var(--color-text-secondary); font-size: 13px; }
 .feishu-identity__primary { display: flex; align-items: center; gap: 12px; }
 .feishu-identity__primary > div { display: grid; gap: 4px; }
-.feishu-identity__management { justify-self: end; text-align: right; }
-.feishu-identity__account { display: grid; grid-column: 1 / -1; grid-template-columns: 110px minmax(0, 1fr); gap: 12px; padding: 10px 12px; border-radius: 7px; background: var(--color-surface-subtle); }
-.feishu-identity__account strong { font-size: 12px; }
+.feishu-identity__management { display: flex; flex-wrap: wrap; align-items: center; justify-self: end; gap: 8px; text-align: right; }
 .feishu-identity span { color: var(--color-text-secondary); font-size: 13px; }
 .feishu-status-chip { display: inline-flex; flex: 0 0 auto; min-height: 26px; align-items: center; padding: 3px 8px; border-radius: 999px; background: var(--color-surface-muted); color: var(--color-text-secondary); font-size: 10px; font-weight: 750; }
 .feishu-status-chip--success { background: var(--color-brand-soft); color: var(--color-brand); }
@@ -769,7 +765,6 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
   .feishu-identity, .feishu-config-section { grid-template-columns: 1fr; }
   .feishu-config-section > .feishu-config-details { grid-column: 1; }
   .feishu-identity__management { justify-self: start; text-align: left; }
-  .feishu-identity__account { grid-template-columns: 1fr; }
   .feishu-actions { align-items: stretch; flex-direction: column; }
   .feishu-actions > div { align-items: stretch; flex-direction: column; }
   .submission-review-modal { width: calc(100vw - 16px); }

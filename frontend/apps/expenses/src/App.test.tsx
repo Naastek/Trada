@@ -49,8 +49,8 @@ describe('Expenses app', () => {
 
     const dialog = await screen.findByRole('dialog', { name: '完成报销设置' })
     expect(within(dialog).getByText('首次使用报销工作台前，请绑定飞书账号并填写本人收款账户。')).toBeInTheDocument()
-    expect(within(dialog).queryByLabelText('报销流程')).not.toBeInTheDocument()
-    expect(await within(dialog).findByRole('button', { name: '绑定流程公司飞书账号' })).toBeEnabled()
+    expect(within(dialog).queryByLabelText('飞书主体')).not.toBeInTheDocument()
+    expect(await within(dialog).findByRole('button', { name: '前往我的飞书匹配账号' })).toBeEnabled()
     expect(within(dialog).getByLabelText('报销款收款账户')).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '上传发票与行程单附件' })).not.toBeInTheDocument()
   })
@@ -64,7 +64,7 @@ describe('Expenses app', () => {
     expect(screen.getByRole('button', { name: '审批通知' })).toBeInTheDocument()
     const primaryNavigation = screen.getByRole('navigation', { name: 'Expenses 主导航' })
     expect(within(primaryNavigation).getByText('报销处理')).toBeInTheDocument()
-    expect(within(primaryNavigation).getByText('飞书流程')).toBeInTheDocument()
+    expect(within(primaryNavigation).getByText('飞书设置')).toBeInTheDocument()
     expect(within(primaryNavigation).getByText('规则与设置')).toBeInTheDocument()
     expect(await screen.findByRole('button', { name: '规则维护' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '规则维护' }))
@@ -85,12 +85,12 @@ describe('Expenses app', () => {
       receiptAccountUpdatedAt: '2026-07-24T08:00:00.000Z',
       defaultConnectionId: 'backup',
       defaultConnectionResolution: 'auto_repaired',
-      eligibleConnections: [{ id: 'backup', name: '备用报销流程' }],
+      eligibleConnections: [{ id: 'backup', name: '备用飞书' }],
     }
 
     render(<App />)
 
-    expect(await screen.findByText('原报销流程不可用，已自动切换到“备用报销流程”。')).toBeInTheDocument()
+    expect(await screen.findByText('原飞书主体不可用，已自动切换到“备用飞书”。')).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '上传发票与行程单附件' })).toBeInTheDocument()
   })
 
