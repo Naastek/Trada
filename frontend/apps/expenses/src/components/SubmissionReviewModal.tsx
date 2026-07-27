@@ -70,12 +70,14 @@ export function SubmissionReviewModal({
   categories,
   connectionId = '',
   connections = [],
+  companyOptionId,
   connectSelections,
   error,
   items,
   loadingConnection = false,
   onClose,
   onClearError,
+  onCompanyOptionChange,
   onConnectionChange = () => undefined,
   onConnectSelectionChange,
   onRerecognize,
@@ -89,12 +91,14 @@ export function SubmissionReviewModal({
   categories: string[]
   connectionId?: string
   connections?: FeishuConnection[]
+  companyOptionId: string
   connectSelections: Record<string, string>
   error: string
   items: BatchItem[]
   loadingConnection?: boolean
   onClose: () => void
   onClearError: () => void
+  onCompanyOptionChange: (value: string) => void
   onConnectionChange?: (connectionId: string) => void
   onConnectSelectionChange: (selectionKey: string, value: string) => void
   onRerecognize: (item: BatchItem, category: string) => Promise<BatchItem>
@@ -123,6 +127,7 @@ export function SubmissionReviewModal({
   const dirty = !isDraftEqual(draft, baseline)
   const mutationsDisabled = saving || loadingConnection || submitting
   const allReviewed = items.length > 0 && reviewedIds.size === items.length
+  const requiredCompanyMissing = Boolean(preview?.companyField?.required && !companyOptionId)
   const requiredConnectMissing = preview?.connectFields.some((field) => field.required && !connectSelections[field.selectionKey]) ?? false
   const pdfExportSettings = preview?.pdfExportSettings ?? DEFAULT_PDF_EXPORT_SETTINGS
   const exportDate = preview?.exportDate ?? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai' }).format(new Date())
@@ -314,13 +319,15 @@ export function SubmissionReviewModal({
 
       {preview.itineraryAttachments?.length ? <section className="submission-review__attachments" aria-label="随飞书提交的行程单附件"><strong>行程单附件（随本批次提交）</strong><ul>{preview.itineraryAttachments.map((attachment) => <li key={attachment.id}>{attachment.original_filename}</li>)}</ul></section> : null}
 
+      {preview.companyField ? <section className="submission-review__connect-fields submission-review__company-field"><strong>提交信息</strong><div><SelectField disabled={mutationsDisabled} emptyLabel={preview.companyField.options.length ? `请选择${preview.companyField.name}` : `当前流程没有可选的${preview.companyField.name}`} label={preview.companyField.name} options={preview.companyField.options} required={preview.companyField.required} sortOptions={false} value={companyOptionId} wrapOptionLabels onChange={onCompanyOptionChange} />{preview.companyField.options.length === 0 ? <small>当前飞书主体的审批定义未返回可选公司，请管理员重新读取并检查审批定义。</small> : null}</div></section> : null}
+
       {preview.connectFields.length ? <section className="submission-review__connect-fields"><strong>关联审批</strong>{preview.connectFields.map((field) => <div key={field.selectionKey}><SelectField disabled={mutationsDisabled} emptyLabel={field.options.length ? `请选择${field.name}` : `暂无已通过的${field.name}`} label={field.name} options={field.options.map((option) => ({ value: option.instanceCode, label: connectOptionLabel(option) }))} required={field.required} sortOptions={false} value={connectSelections[field.selectionKey] ?? ''} wrapOptionLabels onChange={(value) => onConnectSelectionChange(field.selectionKey, value)} />{field.options.length === 0 ? <small>请先在飞书提交并通过对应审批，然后重新打开本窗口。</small> : field.loadWarning ? <small>{field.loadWarning}</small> : null}</div>)}</section> : null}
 
       <footer className="submission-review__footer">
         <div className="submission-review__invoice-dots" aria-label="发票复核进度">{items.map((item, index) => <button aria-label={`查看第 ${index + 1} 张发票：${item.original_filename}`} className={index === currentIndex ? 'is-current' : reviewedIds.has(item.id) ? 'is-reviewed' : ''} key={item.id} type="button" onClick={() => { if (!dirty) setCurrentIndex(index); else setLocalError('请先保存或撤销当前字段修改，再切换发票。') }}>{reviewedIds.has(item.id) ? <Check aria-hidden="true" size={12} /> : index + 1}</button>)}</div>
         <div>
           <Button disabled={dirty || mutationsDisabled || previewStatus !== 'ready' || reviewedIds.has(currentItem.id)} icon={<Check size={14} />} onClick={confirmCurrent}>{reviewedIds.has(currentItem.id) ? '本张已核对' : previewStatus === 'loading' ? '正在加载票面…' : previewStatus === 'error' ? '票面预览失败' : currentIndex === items.length - 1 ? '确认本张无误' : '确认本张并查看下一张'}</Button>
-          <Button disabled={!allReviewed || requiredConnectMissing || submitting || dirty || saving || Boolean(error) || loadingConnection || !connectionId} variant="primary" onClick={() => onSubmit([...reviewedIds])}>{submitting ? '正在提交…' : loadingConnection ? '正在切换飞书主体…' : allReviewed ? '确认并提交' : `请先核对全部 ${items.length} 张发票`}</Button>
+          <Button disabled={!allReviewed || requiredCompanyMissing || requiredConnectMissing || submitting || dirty || saving || Boolean(error) || loadingConnection || !connectionId} variant="primary" onClick={() => onSubmit([...reviewedIds])}>{submitting ? '正在提交…' : loadingConnection ? '正在切换飞书主体…' : allReviewed ? '确认并提交' : `请先核对全部 ${items.length} 张发票`}</Button>
         </div>
       </footer>
     </div> : null}

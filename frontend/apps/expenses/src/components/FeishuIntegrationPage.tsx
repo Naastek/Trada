@@ -7,7 +7,7 @@ import { EmptyState, ErrorState, LoadingState, SuccessState } from '@trada/ui/st
 
 import { deleteFeishuConnectionDraft, feishuAuthorizeUrl, fetchFeishuOptions, fetchFeishuStatus, readFeishuDefinition, saveDefaultFeishuConnection, saveFeishuConnection, saveFeishuConnectionDraft, subscribeFeishuApprovalEvents, verifyFeishuConnection, type FeishuConnection, type FeishuFieldMapping, type FeishuStatus } from '../api/client'
 
-const emptyFields: FeishuFieldMapping = { reason: '', details: '', detailType: '', detailContent: '', detailDate: '', detailAmount: '', account: '', attachments: '' }
+const emptyFields: FeishuFieldMapping = { company: '', reason: '', details: '', detailType: '', detailContent: '', detailDate: '', detailAmount: '', account: '', attachments: '' }
 function newConnectionId(): string { return `feishu-${globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`}` }
 const emptyDraft = (id = newConnectionId()) => ({ id, name: '', approvalName: '', appId: '', appSecret: '', verificationToken: '', tenantKey: '', approvalCode: '', approvalDefinitionId: '', oauthRedirectUrl: `${window.location.origin}/trada/expenses/api/feishu/oauth/callback`, enabled: true, submitMode: 'review' as 'review' | 'automatic', fields: emptyFields, categoryOptions: {} as Record<string, string> })
 type EditableConnectionDraft = ReturnType<typeof emptyDraft>
@@ -202,11 +202,12 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin, onOpenIdent
       const result = await readFeishuDefinition(selectedConnectionId)
       const nextDraft = { ...draftRef.current, approvalName: result.definitionName, fields: result.fields, categoryOptions: { ...draftRef.current.categoryOptions, ...result.categoryOptions } }
       draftRef.current = nextDraft; setDraft(nextDraft); setReimbursementTypeOptions(result.categoryChoices)
+      const companyNotice = result.fields.company ? `“所属公司”已绑定当前主体流程，并会在每次提交前动态读取 ${result.companyChoices?.length ?? 0} 个选项。` : ''
       setNotice(result.accountWidgetType === 'account'
-        ? `已读取审批定义“${result.definitionName || result.approvalCode}”并填充控件 ID。请先在飞书手工提交一笔测试审批，以同步原生收款账户；之后 Expenses 会自动填写并发起。`
+        ? `已读取审批定义“${result.definitionName || result.approvalCode}”并填充控件 ID。${companyNotice}请先在飞书手工提交一笔测试审批，以同步原生收款账户；之后 Expenses 会自动填写并发起。`
         : ['textarea', 'input'].includes(result.accountWidgetType)
-          ? `已读取审批定义“${result.definitionName || result.approvalCode}”并识别“报销款收款账户”文本控件。每位用户需在报销工作台右上角维护本人的收款信息。`
-        : `已读取审批定义“${result.definitionName || result.approvalCode}”，自动填充 ${Object.keys(result.fields).length} 个控件 ID。请检查分类映射后保存。`)
+          ? `已读取审批定义“${result.definitionName || result.approvalCode}”并识别“报销款收款账户”文本控件。${companyNotice}每位用户需在报销工作台右上角维护本人的收款信息。`
+          : `已读取审批定义“${result.definitionName || result.approvalCode}”，自动填充审批控件 ID。${companyNotice}请检查分类映射后保存。`)
     } catch (cause) { setError(message(cause)) } finally { setSaving(false) }
   }
   async function makeDefaultConnection(connectionId: string) {
@@ -365,7 +366,7 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin, onOpenIdent
             <details className="feishu-config-details feishu-config-section__content">
               <summary>显示审批控件 ID</summary>
               <FormGrid variant="default">
-                {([['reason', '报销事由'], ['details', '费用明细'], ['detailType', '明细 / 报销类型'], ['detailContent', '明细 / 内容'], ['detailDate', '明细 / 日期'], ['detailAmount', '明细 / 金额'], ['account', '报销款收款账户'], ['attachments', '附件']] as Array<[keyof FeishuFieldMapping, string]>).map(([key, label]) => <Field id={`feishu-field-${key}`} key={key} label={`${label}控件 ID`} value={draft.fields[key]} onChange={(value) => field(key, value)} />)}
+                {([['company', '所属公司（当前主体可选）'], ['reason', '报销事由'], ['details', '费用明细'], ['detailType', '明细 / 报销类型'], ['detailContent', '明细 / 内容'], ['detailDate', '明细 / 日期'], ['detailAmount', '明细 / 金额'], ['account', '报销款收款账户'], ['attachments', '附件']] as Array<[keyof FeishuFieldMapping, string]>).map(([key, label]) => <Field id={`feishu-field-${key}`} key={key} label={`${label}控件 ID`} value={draft.fields[key] ?? ''} onChange={(value) => field(key, value)} />)}
               </FormGrid>
             </details>
           </section>

@@ -72,12 +72,14 @@ function renderModal(overrides: Partial<Parameters<typeof SubmissionReviewModal>
     categories: ['交通费', '招待费'],
     connectionId: 'connection-1',
     connections: [{ id: 'connection-1', name: '飞书费用报销', enabled: true, submitMode: 'review' }],
+    companyOptionId: '',
     connectSelections: {},
     error: '',
     items: [firstItem, secondItem],
     onClose: vi.fn(),
     onClearError: vi.fn(),
     onConnectionChange: vi.fn(),
+    onCompanyOptionChange: vi.fn(),
     onConnectSelectionChange: vi.fn(),
     onRerecognize: vi.fn(async (item, category) => ({ ...item, classification_category: category })),
     onSaveItem: vi.fn(async (item, input) => ({ ...item, classification_category: input.classification_category, amount_cents: Math.round(input.amount * 100), note: input.note })),
@@ -125,6 +127,30 @@ describe('SubmissionReviewModal', () => {
     expect(submit).toBeEnabled()
     fireEvent.click(submit)
     expect(props.onSubmit).toHaveBeenCalledWith(['invoice-1', 'invoice-2'])
+  })
+
+  it('shows current company choices and blocks submission until the required company is selected', () => {
+    const onCompanyOptionChange = vi.fn()
+    const companyPreview = {
+      ...preview,
+      companyField: {
+        widgetId: 'company',
+        name: '所属公司',
+        required: true,
+        options: [
+          { value: 'company-1', label: '恒伟实创（上海）食品科技有限公司' },
+          { value: 'company-2', label: '上海实创食品科技有限公司' },
+        ],
+      },
+    }
+    renderModal({ companyOptionId: '', items: [firstItem], onCompanyOptionChange, preview: companyPreview })
+
+    fireEvent.click(screen.getByRole('button', { name: '确认本张无误' }))
+    expect(screen.getByRole('button', { name: '确认并提交' })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: '选择所属公司' }))
+    fireEvent.click(screen.getByRole('option', { name: '上海实创食品科技有限公司' }))
+
+    expect(onCompanyOptionChange).toHaveBeenCalledWith('company-2')
   })
 
   it('does not allow confirmation before the current invoice preview loads', () => {

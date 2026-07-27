@@ -173,7 +173,7 @@ describe('Workbench', () => {
   })
 
   it('previews and confirms a review-mode Feishu reimbursement submission', async () => {
-    const preview = { batchId: batch.id, batchUpdatedAt: batch.updated_at, connectionId: 'primary', connectionName: '主飞书', connectionRevision: 2, reimbursementPerson: 'Operator', totalAmountCents: 4800, invoiceCount: 1, summary: '报销人：Operator\n报销总金额：¥48.00', details: [{ category: '交通费', reimbursementType: '市内交通', amountCents: 4800, invoiceCount: 1 }], submitMode: 'review', accountOptionId: 'bank-option', accountBindingKey: 'account-v1', feishuUserId: 'feishu-operator', feishuUserName: '飞书操作员', attachments: ['报销明细.xlsx', '报销附件.pdf'], itineraryAttachments: [], connectFields: [] }
+    const preview = { batchId: batch.id, batchUpdatedAt: batch.updated_at, connectionId: 'primary', connectionName: '主飞书', connectionRevision: 2, reimbursementPerson: 'Operator', totalAmountCents: 4800, invoiceCount: 1, summary: '报销人：Operator\n报销总金额：¥48.00', details: [{ category: '交通费', reimbursementType: '市内交通', amountCents: 4800, invoiceCount: 1 }], submitMode: 'review', accountOptionId: 'bank-option', accountBindingKey: 'account-v1', feishuUserId: 'feishu-operator', feishuUserName: '飞书操作员', attachments: ['报销明细.xlsx', '报销附件.pdf'], itineraryAttachments: [], companyField: { widgetId: 'company', name: '所属公司', required: true, options: [{ value: 'company-shanghai', label: '上海实创食品科技有限公司' }] }, connectFields: [] }
     api.previewFeishuSubmission.mockResolvedValue(preview)
     api.submitFeishuApproval.mockResolvedValue({ instanceCode: 'instance-1', status: 'submitted', duplicate: false, localAuditPending: false })
     renderLoaded({ batch, items: [autoItem], exceptions: [] })
@@ -189,8 +189,11 @@ describe('Workbench', () => {
     expect(api.submitFeishuApproval).not.toHaveBeenCalled()
     loadReviewPreview()
     fireEvent.click(screen.getByRole('button', { name: '确认本张无误' }))
+    expect(screen.getByRole('button', { name: '确认并提交' })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: '选择所属公司' }))
+    fireEvent.click(screen.getByRole('option', { name: '上海实创食品科技有限公司' }))
     fireEvent.click(screen.getByRole('button', { name: '确认并提交' }))
-    await waitFor(() => expect(api.submitFeishuApproval).toHaveBeenCalledWith(batch.id, { ...preview, connectionId: 'primary', reviewedItemIds: [autoItem.id] }))
+    await waitFor(() => expect(api.submitFeishuApproval).toHaveBeenCalledWith(batch.id, { ...preview, connectionId: 'primary', companyOptionId: 'company-shanghai', reviewedItemIds: [autoItem.id] }))
     expect(await screen.findByText('已提交飞书审批，工作台已清空。可在“审批进展”查看后续状态。')).toBeInTheDocument()
   })
 

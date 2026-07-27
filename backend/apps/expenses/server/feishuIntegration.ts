@@ -14,6 +14,7 @@ const CONNECTION_ID = 'primary'
 export const RECEIPT_ACCOUNT_TEMPLATE = '户名：\n收款人账号：\n收款人账号开户行：'
 
 export interface FeishuFieldMapping {
+  company?: string
   reason: string
   details: string
   detailType: string
@@ -141,7 +142,7 @@ function connectionDraftInput(value: unknown): FeishuConnectionInput {
     return result
   }
   const fields = {} as FeishuFieldMapping
-  for (const key of ['reason', 'details', 'detailType', 'detailContent', 'detailDate', 'detailAmount', 'account', 'attachments'] as const) fields[key] = bounded(value.fields[key], '审批控件 ID', 500)
+  for (const key of ['company', 'reason', 'details', 'detailType', 'detailContent', 'detailDate', 'detailAmount', 'account', 'attachments'] as const) fields[key] = bounded(value.fields[key], '审批控件 ID', 500)
   const categoryEntries = Object.entries(value.categoryOptions)
   if (categoryEntries.length > 200) throw new HttpError(400, '报销类型映射过多')
   const categoryOptions = Object.fromEntries(categoryEntries.map(([category, optionId]) => [bounded(category, 'Expenses 分类', 200), bounded(optionId, '报销类型选项 ID', 500)]))
@@ -888,7 +889,8 @@ export class ExpensesFeishuIntegration {
     const verificationToken = text(input.verificationToken) || (draftSecretRow?.encrypted_verification_token ? this.decrypt(draftSecretRow.encrypted_verification_token) : '') || existing?.verificationToken || ''
     const fields = input.fields
     if (!text(input.name) || !text(input.appId) || !appSecret || !text(input.approvalCode) || !text(input.oauthRedirectUrl)) throw new HttpError(400, '请完整填写飞书连接信息')
-    if (!fields || Object.values(fields).some((value) => !text(value))) throw new HttpError(400, '请完整填写飞书审批控件 ID')
+    const requiredFields: Array<Exclude<keyof FeishuFieldMapping, 'company'>> = ['reason', 'details', 'detailType', 'detailContent', 'detailDate', 'detailAmount', 'account', 'attachments']
+    if (!fields || requiredFields.some((key) => !text(fields[key]))) throw new HttpError(400, '请完整填写飞书审批控件 ID')
     let redirect: URL
     try { redirect = new URL(input.oauthRedirectUrl) } catch { throw new HttpError(400, 'OAuth 回调地址无效') }
     if (redirect.protocol !== 'https:' && !['127.0.0.1', 'localhost'].includes(redirect.hostname)) throw new HttpError(400, 'OAuth 回调地址必须使用 HTTPS')
@@ -933,7 +935,17 @@ export class ExpensesFeishuIntegration {
     ]
     const missing: string[] = []; const wrongType: string[] = []
     const widgetTypes = {} as Record<keyof FeishuFieldMapping, string>
-    for (const [key, types] of expected) { const widget = byId.get(fields[key]); const actual = text(widget?.type); if (!widget) missing.push(key); else if (!types.includes(actual)) wrongType.push(`${key}=${actual || '未知'}`); else widgetTypes[key] = actual }
+    for (const [key, types] of expected) { const widget = byId.get(text(fields[key])); const actual = text(widget?.type); if (!widget) missing.push(key); else if (!types.includes(actual)) wrongType.push(`${key}=${actual || '未知'}`); else widgetTypes[key] = actual }
+    if (text(fields.company)) {
+      const namedCompanyWidgets = definitionFormWidgets(definition).filter((widget) => text(widget.name) === '所属公司')
+      if (namedCompanyWidgets.length > 1) throw new HttpError(409, '审批定义中存在多个“所属公司”控件，请确认流程定义')
+      const companyWidget = definitionFormWidgets(definition).find((widget) => text(widget.id) === fields.company)
+      const companyType = text(companyWidget?.type)
+      if (!companyWidget) missing.push('company')
+      else if (text(companyWidget.name) !== '所属公司') wrongType.push(`company=名称“${text(companyWidget.name) || '未知'}”`)
+      else if (!['radio', 'radioV2'].includes(companyType)) wrongType.push(`company=${companyType || '未知'}`)
+      else widgetTypes.company = companyType
+    }
     if (missing.length) throw new HttpError(409, `审批定义中找不到以下控件：${missing.join('、')}`)
     if (wrongType.length) throw new HttpError(409, `审批控件类型不匹配：${wrongType.join('、')}`)
     const detailWidget = byId.get(fields.details)!
@@ -960,7 +972,12 @@ export class ExpensesFeishuIntegration {
     const detailWidget = hasTopLevelWidgetType(definition, connection.fields.details, ['fieldList'])
       ? widgetById(definition, connection.fields.details)!
       : pickTopLevelWidget(definition, ['fieldList'], ['费用明细', '明细'], '费用明细')
+    const namedCompanyWidgets = definitionFormWidgets(definition).filter((widget) => text(widget.name) === '所属公司')
+    if (namedCompanyWidgets.length > 1) throw new HttpError(409, '审批定义中存在多个“所属公司”控件，请确认流程定义')
+    const companyWidget = namedCompanyWidgets[0]
+    if (companyWidget && !['radio', 'radioV2'].includes(text(companyWidget.type))) throw new HttpError(409, `“所属公司”控件类型暂不支持自动选择：${text(companyWidget.type) || '未知'}`)
     const fields: FeishuFieldMapping = {
+      company: companyWidget ? text(companyWidget.id) : '',
       reason: hasTopLevelWidgetType(definition, connection.fields.reason, ['textarea', 'input']) ? connection.fields.reason : pickTopLevelWidget(definition, ['textarea', 'input'], ['报销事由', '事由', '费用原因', '原因'], '报销事由').id as string,
       details: detailWidget.id as string,
       detailType: hasWidgetType(detailWidget, connection.fields.detailType, ['radio', 'radioV2']) ? connection.fields.detailType : pickWidget(detailWidget, ['radio', 'radioV2'], ['报销类型', '费用类型', '类型'], '明细 / 报销类型').id as string,
@@ -973,8 +990,9 @@ export class ExpensesFeishuIntegration {
     const categoryChoices = widgetOptionChoices(widgetById(detailWidget, fields.detailType))
     const accountWidget = widgetById(definition, fields.account)
     const accountChoices = widgetOptionChoices(accountWidget)
+    const companyChoices = widgetOptionChoices(companyWidget)
     const categories = this.repository.effectiveRules().categories.map((category) => category.name)
-    return { ok: true, approvalCode: connection.approvalCode, definitionName: approvalDefinitionName(definition), fields, categoryOptions: categoryOptionMap(categories, categoryChoices, connection.categoryOptions), categoryChoices, accountChoices, accountWidgetType: text(accountWidget?.type) }
+    return { ok: true, approvalCode: connection.approvalCode, definitionName: approvalDefinitionName(definition), fields, categoryOptions: categoryOptionMap(categories, categoryChoices, connection.categoryOptions), categoryChoices, accountChoices, accountWidgetType: text(accountWidget?.type), companyChoices, companyWidgetType: text(companyWidget?.type) }
   }
   async subscribeApproval(actor: ExpensesActor, connectionIdInput: unknown = CONNECTION_ID) { this.requireAdmin(actor); const connection = this.connection(stableConnectionId(connectionIdInput))!; if (!connection.verificationToken) throw new HttpError(400, '请先填写并保存飞书 Verification Token'); await this.api.subscribeApproval(connection); return { ok: true, approvalCode: connection.approvalCode } }
   async availableOptions(actor: ExpensesActor, connectionIdInput: unknown = CONNECTION_ID) { const connection = this.connection(stableConnectionId(connectionIdInput))!; if (!connection.enabled) throw new HttpError(409, '飞书集成已停用'); const definition = await this.api.getApprovalDefinition(connection); const accountWidget = widgetById(definition, connection.fields.account); return { connectionId: connection.id, accountOptions: widgetOptionChoices(accountWidget), accountWidgetType: text(accountWidget?.type), categoryOptions: widgetOptionChoices(widgetById(definition, connection.fields.detailType)), actorAuthUserId: actor.authUserId } }
@@ -1289,6 +1307,13 @@ export class ExpensesFeishuIntegration {
     const identity = this.identity(actor.authUserId, connection.id)
     if (!identity) throw new HttpError(409, '请先绑定飞书账号')
     const definition = this.validateDefinition(connection, approvalDefinition, identity.accountOptionId)
+    const companyWidget = text(definition.fields.company) ? widgetById(approvalDefinition, text(definition.fields.company)) : undefined
+    const companyField = companyWidget ? {
+      widgetId: text(companyWidget.id),
+      name: text(companyWidget.name) || '所属公司',
+      required: true,
+      options: widgetOptionChoices(companyWidget),
+    } : undefined
     const nativeAccount = definition.widgetTypes.account === 'account' ? this.nativeAccountSnapshot(actor.authUserId, connection.id) : null
     const receiptAccount = ['textarea', 'input'].includes(definition.widgetTypes.account) ? this.receiptAccountSnapshot(actor.authUserId) : null
     if (!nativeAccount && !receiptAccount && !identity.accountOptionId) throw new HttpError(409, '请先配置飞书收款账户选项')
@@ -1384,9 +1409,9 @@ export class ExpensesFeishuIntegration {
       media_type: attachment.media_type,
       stored_size_bytes: attachment.stored_size_bytes,
     }))
-    return { ...preview, details: preview.details.map((row) => ({ ...row, reimbursementType: definition.categoryOptionLabels[row.category] })), batchId, batchUpdatedAt: detail.batch.updated_at, connectionId: connection.id, connectionName: connection.name, connectionRevision: connection.revision, submitMode: connection.submitMode, accountOptionId: identity.accountOptionId, accountBindingKey: receiptAccount?.bindingKey ?? nativeAccount?.bindingKey ?? identity.updatedAt, feishuUserId: identity.feishuUserId, feishuUserName: identity.feishuUserName, attachments: ['报销明细.xlsx', '报销附件.pdf', ...itineraryAttachments.map((attachment) => attachment.original_filename)], itineraryAttachments, fields: definition.fields, widgetTypes: definition.widgetTypes, connectFields, exportDate: reimbursementDate(this.options.now?.() ?? new Date()) }
+    return { ...preview, details: preview.details.map((row) => ({ ...row, reimbursementType: definition.categoryOptionLabels[row.category] })), batchId, batchUpdatedAt: detail.batch.updated_at, connectionId: connection.id, connectionName: connection.name, connectionRevision: connection.revision, submitMode: connection.submitMode, accountOptionId: identity.accountOptionId, accountBindingKey: receiptAccount?.bindingKey ?? nativeAccount?.bindingKey ?? identity.updatedAt, feishuUserId: identity.feishuUserId, feishuUserName: identity.feishuUserName, attachments: ['报销明细.xlsx', '报销附件.pdf', ...itineraryAttachments.map((attachment) => attachment.original_filename)], itineraryAttachments, fields: definition.fields, widgetTypes: definition.widgetTypes, companyField, connectFields, exportDate: reimbursementDate(this.options.now?.() ?? new Date()) }
   }
-  async submit(batchId: string, actor: ExpensesActor, expected: { connectionId: string; batchUpdatedAt: string; connectionRevision: number; feishuUserId: string; accountOptionId: string; accountBindingKey: string; exportDate: string; pdfExportSettings?: PdfExportSettings; connectSelections?: Record<string, string> }) {
+  async submit(batchId: string, actor: ExpensesActor, expected: { connectionId: string; batchUpdatedAt: string; connectionRevision: number; feishuUserId: string; accountOptionId: string; accountBindingKey: string; companyOptionId?: string; exportDate: string; pdfExportSettings?: PdfExportSettings; connectSelections?: Record<string, string> }) {
     const connectionId = stableConnectionId(expected.connectionId, false)
     const pinned = expected.batchUpdatedAt
       ? this.db.prepare('select * from expenses_feishu_submissions where batch_id = ? and batch_updated_at = ? and owner_auth_user_id = ?').get(batchId, expected.batchUpdatedAt, actor.authUserId) as unknown as SubmissionRow | undefined
@@ -1402,6 +1427,13 @@ export class ExpensesFeishuIntegration {
     const receiptAccount = ['textarea', 'input'].includes(preview.widgetTypes.account) ? this.receiptAccountSnapshot(actor.authUserId) : null
     if (nativeAccount && nativeAccount.bindingKey !== preview.accountBindingKey) throw new HttpError(409, '飞书收款账户已变化，请重新预览后提交')
     if (receiptAccount && receiptAccount.bindingKey !== preview.accountBindingKey) throw new HttpError(409, '收款账户设置已变化，请重新预览后提交')
+    const companyOptionId = text(expected.companyOptionId)
+    if (preview.companyField) {
+      if (!companyOptionId) throw new HttpError(400, `请选择${preview.companyField.name}`)
+      if (!preview.companyField.options.some((option) => option.value === companyOptionId)) throw new HttpError(409, `${preview.companyField.name}的可选项已变化，请重新预览后选择`)
+    } else if (companyOptionId) {
+      throw new HttpError(409, '当前飞书主体未配置所属公司字段，请重新预览后提交')
+    }
     const connectSelections = expected.connectSelections ?? {}
     const selectedConnectFields: Array<{ widgetId: string; instanceCode: string; placement: 'topLevel' | 'detailRow'; categories: string[] }> = []
     for (const field of preview.connectFields) {
@@ -1444,6 +1476,7 @@ export class ExpensesFeishuIntegration {
       ])
       const f = preview.fields
       const form = [
+        ...(preview.companyField ? [{ id: preview.companyField.widgetId, type: preview.widgetTypes.company, value: companyOptionId }] : []),
         { id: f.reason, type: preview.widgetTypes.reason, value: preview.summary },
         { id: f.details, type: 'fieldList', value: preview.details.map((row) => [
           { id: f.detailType, type: preview.widgetTypes.detailType, value: connection.categoryOptions[row.category] },

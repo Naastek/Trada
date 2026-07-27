@@ -205,6 +205,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
   const [feishuConnections, setFeishuConnections] = useState<FeishuConnection[]>([])
   const [feishuConnectionId, setFeishuConnectionId] = useState('')
   const [feishuPreviewLoading, setFeishuPreviewLoading] = useState(false)
+  const [feishuCompanyOptionId, setFeishuCompanyOptionId] = useState('')
   const [feishuConnectSelections, setFeishuConnectSelections] = useState<Record<string, string>>({})
   const [feishuSubmitError, setFeishuSubmitError] = useState('')
   const [feishuSubmitting, setFeishuSubmitting] = useState(false)
@@ -792,6 +793,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
       setFeishuConnections(eligible)
       feishuConnectionIdRef.current = connectionId
       setFeishuConnectionId(connectionId)
+      setFeishuCompanyOptionId('')
       setFeishuConnectSelections({})
       setFeishuSubmitError('')
       setFeishuPreview(preview)
@@ -801,7 +803,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
   async function changeSubmissionConnection(connectionId: string) {
     if (!data || !connectionId || feishuSubmitting) return
     feishuConnectionIdRef.current = connectionId
-    setFeishuConnectionId(connectionId); setFeishuSubmitError(''); setFeishuConnectSelections({})
+    setFeishuConnectionId(connectionId); setFeishuSubmitError(''); setFeishuCompanyOptionId(''); setFeishuConnectSelections({})
     await refreshSubmissionReviewPreview(data.batch.id, connectionId, '加载所选飞书主体的提交信息失败')
   }
   async function openReceiptAccountSettings() {
@@ -855,6 +857,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
         return false
       }
       setFeishuPreview(preview)
+      setFeishuCompanyOptionId((current) => preview.companyField?.options.some((option) => option.value === current) ? current : '')
       return true
     } catch {
       if (requestSequence === feishuPreviewRequestSequence.current && feishuConnectionIdRef.current === connectionId) setFeishuSubmitError(failureMessage)
@@ -866,7 +869,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
     if (feishuPreview.connectionId !== feishuConnectionId) { setFeishuSubmitError('飞书主体已变化，请重新加载提交信息。'); return }
     setFeishuSubmitting(true); setFeishuSubmitError('')
     try {
-      const submission = { ...feishuPreview, connectionId: feishuConnectionId, reviewedItemIds, ...(feishuPreview.connectFields.length ? { connectSelections: feishuConnectSelections } : {}) }
+      const submission = { ...feishuPreview, connectionId: feishuConnectionId, reviewedItemIds, ...(feishuPreview.companyField ? { companyOptionId: feishuCompanyOptionId } : {}), ...(feishuPreview.connectFields.length ? { connectSelections: feishuConnectSelections } : {}) }
       const result = await submitFeishuApproval(data.batch.id, submission)
       const submittedBatchId = data.batch.id
       setFeishuPreview(null)
@@ -980,7 +983,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
       {receiptAccountLoading ? <LoadingState message="正在加载收款账户设置..." /> : <TextAreaField id="receipt-account-value" label="报销款收款账户" maxLength={1000} rows={6} value={receiptAccountValue} onChange={setReceiptAccountValue} />}
       <ModalActions align="end"><Button disabled={receiptAccountLoading || receiptAccountSaving} icon={<Save size={15} />} variant="primary" onClick={() => void persistReceiptAccountSettings()}>{receiptAccountSaving ? '正在保存…' : '保存设置'}</Button><Button disabled={receiptAccountSaving} onClick={() => setReceiptAccountOpen(false)}>取消</Button></ModalActions>
     </Modal>
-    <SubmissionReviewModal batchId={data?.batch.id ?? ''} categories={categoryNames} connectSelections={feishuConnectSelections} connectionId={feishuConnectionId} connections={feishuConnections} error={feishuSubmitError} items={exportItems} loadingConnection={feishuPreviewLoading} onClearError={() => setFeishuSubmitError('')} onClose={() => { if (!feishuSubmitting) { setFeishuPreview(null); setFeishuSubmitError('') } }} onConnectionChange={(connectionId) => void changeSubmissionConnection(connectionId)} onConnectSelectionChange={(selectionKey, value) => setFeishuConnectSelections((current) => ({ ...current, [selectionKey]: value }))} onRerecognize={rerecognizeSubmissionReviewItem} onSaveItem={saveSubmissionReviewItem} onSubmit={(reviewedItemIds) => void confirmFeishuSubmission(reviewedItemIds)} open={Boolean(feishuPreview && data)} preview={feishuPreview} submitting={feishuSubmitting} />
+    <SubmissionReviewModal batchId={data?.batch.id ?? ''} categories={categoryNames} companyOptionId={feishuCompanyOptionId} connectSelections={feishuConnectSelections} connectionId={feishuConnectionId} connections={feishuConnections} error={feishuSubmitError} items={exportItems} loadingConnection={feishuPreviewLoading} onClearError={() => setFeishuSubmitError('')} onClose={() => { if (!feishuSubmitting) { setFeishuPreview(null); setFeishuSubmitError('') } }} onCompanyOptionChange={setFeishuCompanyOptionId} onConnectionChange={(connectionId) => void changeSubmissionConnection(connectionId)} onConnectSelectionChange={(selectionKey, value) => setFeishuConnectSelections((current) => ({ ...current, [selectionKey]: value }))} onRerecognize={rerecognizeSubmissionReviewItem} onSaveItem={saveSubmissionReviewItem} onSubmit={(reviewedItemIds) => void confirmFeishuSubmission(reviewedItemIds)} open={Boolean(feishuPreview && data)} preview={feishuPreview} submitting={feishuSubmitting} />
     {confirmDialog}
   </div>
 }

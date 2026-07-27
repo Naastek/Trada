@@ -644,6 +644,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
         feishuUserId: typeof payload.feishuUserId === 'string' ? payload.feishuUserId : '',
         accountOptionId: typeof payload.accountOptionId === 'string' ? payload.accountOptionId : '',
         accountBindingKey: typeof payload.accountBindingKey === 'string' ? payload.accountBindingKey : '',
+        companyOptionId: typeof payload.companyOptionId === 'string' && payload.companyOptionId.length <= 500 ? payload.companyOptionId : '',
         exportDate,
         pdfExportSettings,
         connectSelections,

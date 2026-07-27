@@ -75,12 +75,26 @@ describe('Expenses Design Mode', () => {
 
     expect(await statusResponse.json()).toMatchObject({ identities: expect.arrayContaining([expect.objectContaining({ accountOptionId: '', nativeAccountConfigured: true })]), defaultConnectionId: expect.any(String) })
     expect(await optionsResponse.json()).toMatchObject({ accountWidgetType: 'account', accountOptions: [] })
-    expect(await definitionResponse.json()).toMatchObject({ accountWidgetType: 'account', accountChoices: [] })
-    expect(preview).toMatchObject({ accountOptionId: '', accountBindingKey: 'design-expenses-native-account-v1' })
+    expect(await definitionResponse.json()).toMatchObject({
+      accountWidgetType: 'account',
+      accountChoices: [],
+      fields: { company: 'field_company' },
+      companyChoices: expect.arrayContaining([expect.objectContaining({ value: 'company-hengwei' })]),
+      companyWidgetType: 'radioV2',
+    })
+    expect(preview).toMatchObject({
+      accountOptionId: '',
+      accountBindingKey: 'design-expenses-native-account-v1',
+      companyField: { required: true, options: expect.arrayContaining([expect.objectContaining({ value: 'company-hengwei' })]) },
+    })
+    const secondaryPreview = await designFetch('/api/batches/DESIGN-EXPENSES-BATCH/feishu/preview?connectionId=DESIGN-EXPENSES-FEISHU-CONNECTION-ALT')
+    const secondary = await secondaryPreview.json()
+    expect(secondary).toMatchObject({ connectionName: '华东飞书' })
+    expect(secondary).not.toHaveProperty('companyField')
 
     const accepted = await designFetch('/api/batches/DESIGN-EXPENSES-BATCH/feishu/submit', {
       method: 'POST',
-      body: JSON.stringify(preview),
+      body: JSON.stringify({ ...preview, companyOptionId: 'company-hengwei' }),
     })
     const stale = await designFetch('/api/batches/DESIGN-EXPENSES-BATCH/feishu/submit', {
       method: 'POST',

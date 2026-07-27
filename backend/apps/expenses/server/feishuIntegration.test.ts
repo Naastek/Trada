@@ -28,7 +28,10 @@ function config() {
 function nativeAccountDefinition() {
   const fields = config().fields
   return { name: '费用报销', form: [
-    { id: 'company', name: '所属公司', type: 'radioV2', option: [{ value: 'company-1', text: '测试公司' }] },
+    { id: 'company', name: '所属公司', type: 'radioV2', required: true, option: [
+      { value: 'company-1', text: '恒伟实创（上海）食品科技有限公司' },
+      { value: 'company-2', text: '上海实创食品科技有限公司' },
+    ] },
     { id: fields.reason, name: '报销事由', type: 'textarea' },
     { id: fields.details, name: '费用明细', type: 'fieldList', children: [
       { id: fields.detailType, name: '报销类型', type: 'radioV2', option: [{ value: 'travel-option', text: '差旅费' }, { value: 'transport-option', text: '交通费' }] },
@@ -241,6 +244,25 @@ describe('Expenses Feishu integration', () => {
 
     integration.saveConnection({ ...config(), id: 'north', name: '北区飞书', appId: 'cli_north', appSecret: 'north-secret', enabled: false }, admin)
     expect(() => integration.setDefaultConnection('north', actor)).toThrow('只能把已启用且已绑定身份的飞书连接设为默认')
+    integration.close()
+  })
+
+  it('keeps the company field mapping isolated to the Feishu connection that read it', async () => {
+    const { api, integration } = await fixture()
+    const shanghaiDefinition = nativeAccountDefinition()
+    const shanghaiAccount = shanghaiDefinition.form.find((widget) => widget.id === config().fields.account)!
+    shanghaiAccount.type = 'radioV2'
+    shanghaiAccount.option = [{ value: 'bank-option-1', text: '工资卡' }]
+    const northDefinition = structuredClone(shanghaiDefinition)
+    northDefinition.form = northDefinition.form.filter((widget) => widget.id !== 'company')
+    api.getApprovalDefinition.mockImplementation(async (connection) => connection.id === 'north' ? northDefinition : shanghaiDefinition)
+    integration.saveConnection({ ...config(), name: '上海实创', fields: { ...config().fields, company: 'company' } }, admin)
+    integration.saveConnection({ ...config(), id: 'north', name: '北区飞书', appId: 'cli_north', appSecret: 'north-secret' }, admin)
+    await integration.upsertIdentityLink({ connectionId: 'primary', authUserId: actor.authUserId, feishuUserId: 'shanghai-user', feishuUserName: '上海用户', accountOptionId: 'bank-option-1' }, admin)
+    await integration.upsertIdentityLink({ connectionId: 'north', authUserId: actor.authUserId, feishuUserId: 'north-user', feishuUserName: '北区用户', accountOptionId: 'bank-option-1' }, admin)
+
+    await expect(integration.preview('batch-1', actor, 'primary')).resolves.toMatchObject({ connectionName: '上海实创', companyField: { widgetId: 'company' } })
+    await expect(integration.preview('batch-1', actor, 'north')).resolves.toMatchObject({ connectionName: '北区飞书', companyField: undefined })
     integration.close()
   })
 
@@ -551,13 +573,95 @@ describe('Expenses Feishu integration', () => {
 
     expect(result).toMatchObject({
       definitionName: '费用报销',
-      fields: config().fields,
+      fields: { ...config().fields, company: 'company' },
       categoryOptions: { 差旅费: 'travel-option', 交通费: 'transport-option' },
       categoryChoices: [{ value: 'travel-option', label: '差旅费' }, { value: 'transport-option', label: '交通费' }],
       accountChoices: [],
       accountWidgetType: 'account',
+      companyChoices: [
+        { value: 'company-1', label: '恒伟实创（上海）食品科技有限公司' },
+        { value: 'company-2', label: '上海实创食品科技有限公司' },
+      ],
+      companyWidgetType: 'radioV2',
     })
     expect(api.getApprovalDefinition).toHaveBeenCalledWith(expect.objectContaining({ appId: 'cli_test', approvalCode: 'approval-1' }))
+    integration.close()
+  })
+
+  it('replaces a stale company mapping only with the unique exact top-level field', async () => {
+    const { api, integration } = await fixture()
+    const changedDefinition = nativeAccountDefinition()
+    const oldCompany = changedDefinition.form.find((widget) => widget.id === 'company')!
+    oldCompany.id = 'company-old'
+    oldCompany.name = '原所属主体'
+    const account = changedDefinition.form.find((widget) => widget.id === config().fields.account)!
+    account.type = 'radioV2'
+    account.option = [{ value: 'bank-option-1', text: '工资卡' }]
+    changedDefinition.form.unshift({
+      id: 'company-current',
+      name: '所属公司',
+      type: 'radioV2',
+      required: true,
+      option: [{ value: 'company-current-1', text: '上海实创食品科技有限公司' }],
+    })
+    api.getApprovalDefinition.mockResolvedValue(changedDefinition)
+    integration.saveConnection({ ...config(), fields: { ...config().fields, company: 'company-old' } }, admin)
+    await integration.upsertIdentityLink({ authUserId: actor.authUserId, feishuUserId: 'feishu-user-1', feishuUserName: '张三', accountOptionId: 'bank-option-1' }, admin)
+
+    await expect(integration.verifyConnection(admin)).rejects.toThrow('company=名称“原所属主体”')
+    await expect(integration.preview('batch-1', actor)).rejects.toThrow('company=名称“原所属主体”')
+    await expect(integration.readDefinition(admin)).resolves.toMatchObject({
+      fields: { company: 'company-current' },
+      companyChoices: [{ value: 'company-current-1', label: '上海实创食品科技有限公司' }],
+    })
+
+    integration.saveConnection({ ...config(), fields: { ...config().fields, company: 'company-current' } }, admin)
+    changedDefinition.form.unshift({
+      id: 'company-duplicate',
+      name: '所属公司',
+      type: 'radioV2',
+      required: true,
+      option: [{ value: 'company-duplicate-1', text: '重复公司选项' }],
+    })
+    await expect(integration.verifyConnection(admin)).rejects.toThrow('存在多个“所属公司”控件')
+    await expect(integration.preview('batch-1', actor)).rejects.toThrow('存在多个“所属公司”控件')
+    integration.close()
+  })
+
+  it('reloads the mapped company choices for every preview and rejects a stale company selection', async () => {
+    const { api, integration } = await fixture()
+    const initialDefinition = nativeAccountDefinition()
+    const account = initialDefinition.form.find((widget) => widget.id === config().fields.account)!
+    account.type = 'radioV2'
+    account.option = [{ value: 'bank-option-1', text: '工资卡' }]
+    api.getApprovalDefinition.mockResolvedValue(initialDefinition)
+    integration.saveConnectionDraft({ ...config(), fields: { reason: '', details: '', detailType: '', detailContent: '', detailDate: '', detailAmount: '', account: '', attachments: '' }, categoryOptions: {} }, admin)
+    const read = await integration.readDefinition(admin)
+    integration.saveConnection({ ...config(), fields: read.fields }, admin)
+    await integration.upsertIdentityLink({ authUserId: actor.authUserId, feishuUserId: 'feishu-user-1', feishuUserName: '张三', accountOptionId: 'bank-option-1' }, admin)
+
+    const initialPreview = await integration.preview('batch-1', actor)
+    expect(initialPreview.companyField).toEqual({
+      widgetId: 'company',
+      name: '所属公司',
+      required: true,
+      options: [
+        { value: 'company-1', label: '恒伟实创（上海）食品科技有限公司' },
+        { value: 'company-2', label: '上海实创食品科技有限公司' },
+      ],
+    })
+    await expect(integration.submit('batch-1', actor, initialPreview)).rejects.toThrow('请选择所属公司')
+
+    const changedDefinition = structuredClone(initialDefinition)
+    const changedCompany = changedDefinition.form.find((widget) => widget.id === 'company')!
+    changedCompany.option = [{ value: 'company-3', text: '上海实创新主体' }]
+    api.getApprovalDefinition.mockResolvedValue(changedDefinition)
+    await expect(integration.submit('batch-1', actor, { ...initialPreview, companyOptionId: 'company-1' })).rejects.toThrow('所属公司的可选项已变化')
+
+    const refreshedPreview = await integration.preview('batch-1', actor)
+    await integration.submit('batch-1', actor, { ...refreshedPreview, companyOptionId: 'company-3' })
+    expect(api.createInstance.mock.calls[0]?.[1].form).toContainEqual({ id: 'company', type: 'radioV2', value: 'company-3' })
+    expect(api.getApprovalDefinition.mock.calls.length).toBeGreaterThanOrEqual(5)
     integration.close()
   })
 

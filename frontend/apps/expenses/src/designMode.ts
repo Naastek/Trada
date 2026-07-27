@@ -154,6 +154,7 @@ const designBackups: RuleBackupSummary[] = [
 ]
 
 const designFields: FeishuFieldMapping = {
+  company: 'field_company',
   reason: 'field_reason',
   details: 'field_details',
   detailType: 'field_detail_type',
@@ -204,6 +205,7 @@ const designSecondaryConnection: FeishuConnection = {
   name: '华东飞书',
   appId: 'cli_design_expenses_alt',
   approvalCode: 'design_expenses_approval_alt',
+  fields: { ...designFields, company: '' },
   revision: 2,
 }
 
@@ -254,6 +256,15 @@ const designPreview: FeishuPreview = {
   feishuUserName: designIdentity.feishuUserName,
   attachments: designItems.map((item) => item.original_filename),
   itineraryAttachments: designAttachments.map(({ id, original_filename, media_type, stored_size_bytes }) => ({ id, original_filename, media_type, stored_size_bytes })),
+  companyField: {
+    widgetId: designFields.company!,
+    name: '所属公司',
+    required: true,
+    options: [
+      { value: 'company-hengwei', label: '恒伟实创（上海）食品科技有限公司' },
+      { value: 'company-shichuang', label: '上海实创食品科技有限公司' },
+    ],
+  },
   connectFields: [],
   pdfExportSettings: designPdfSettings,
   pdfExportSettingsRevision: 'design-pdf-export-settings-v1',
@@ -371,7 +382,7 @@ export function createExpensesDesignModeFetch(): typeof fetch {
       const connectionId = url.searchParams.get('connectionId')
       const connection = connectionId === designSecondaryConnection.id ? designSecondaryConnection : designConnection
       const identity = connection.id === designSecondaryConnection.id ? designSecondaryIdentity : designIdentity
-      return jsonResponse({ ...designPreview, connectionId: connection.id, connectionName: connection.name, connectionRevision: connection.revision, feishuUserId: identity.feishuUserId, feishuUserName: identity.feishuUserName })
+      return jsonResponse({ ...designPreview, connectionId: connection.id, connectionName: connection.name, connectionRevision: connection.revision, feishuUserId: identity.feishuUserId, feishuUserName: identity.feishuUserName, companyField: connection.id === designConnection.id ? designPreview.companyField : undefined })
     })
     if (pathname === `/api/batches/${batchId}/feishu/submit`) {
       return respondForMethod(method, ['POST'], async () => {
@@ -381,6 +392,7 @@ export function createExpensesDesignModeFetch(): typeof fetch {
           && submitted.feishuUserId === designPreview.feishuUserId
           && submitted.accountOptionId === designPreview.accountOptionId
           && submitted.accountBindingKey === designPreview.accountBindingKey
+          && submitted.companyOptionId === 'company-hengwei'
           && submitted.pdfExportSettingsRevision === designPreview.pdfExportSettingsRevision
         return unchanged
           ? jsonResponse({ instanceCode: 'DESIGN-EXPENSES-APPROVAL', status: 'pending', duplicate: false, localAuditPending: false })
@@ -416,7 +428,7 @@ export function createExpensesDesignModeFetch(): typeof fetch {
     if (pathname.startsWith('/api/feishu/connection-draft/')) return respondForMethod(method, ['DELETE'], () => jsonResponse({ deleted: pathname.split('/').at(-1) }))
     if (pathname === '/api/feishu/connection/verify') return respondForMethod(method, ['POST'], () => jsonResponse({ ok: true, approvalCode: designConnection.approvalCode, definitionName: 'Expenses 设计模式费用报销', checkedFields: 8 }))
     if (pathname === '/api/feishu/events/subscribe') return respondForMethod(method, ['POST'], () => jsonResponse({ ok: true, approvalCode: designConnection.approvalCode }))
-    if (pathname === '/api/feishu/definition/read') return respondForMethod(method, ['POST'], () => jsonResponse({ ok: true, approvalCode: designConnection.approvalCode, definitionName: 'Expenses 设计模式费用报销', fields: designFields, categoryOptions: designConnection.categoryOptions, categoryChoices: [{ value: 'traffic', label: '交通费' }, { value: 'travel', label: '差旅费' }, { value: 'entertainment', label: '招待费' }], accountChoices: [], accountWidgetType: 'account' }))
+    if (pathname === '/api/feishu/definition/read') return respondForMethod(method, ['POST'], () => jsonResponse({ ok: true, approvalCode: designConnection.approvalCode, definitionName: 'Expenses 设计模式费用报销', fields: designFields, categoryOptions: designConnection.categoryOptions, categoryChoices: [{ value: 'traffic', label: '交通费' }, { value: 'travel', label: '差旅费' }, { value: 'entertainment', label: '招待费' }], accountChoices: [], accountWidgetType: 'account', companyChoices: designPreview.companyField?.options ?? [], companyWidgetType: 'radioV2' }))
     if (pathname === '/api/feishu/identity/account') return respondForMethod(method, ['PATCH'], () => jsonResponse({ identity: designIdentity }))
     if (pathname === '/api/feishu/identity-links') return respondForMethod(method, ['GET'], () => jsonResponse({ identityLinks: [designIdentity] }))
     if (pathname.startsWith('/api/feishu/identity-links/')) return respondForMethod(method, ['PUT'], () => jsonResponse({ identity: designIdentity }))

@@ -126,6 +126,21 @@ describe('FeishuIntegrationPage', () => {
   })
 
   it('reads the approval definition and fills widget and option ids', async () => {
+    api.readFeishuDefinition.mockResolvedValueOnce({
+      ok: true,
+      approvalCode: 'approval-code',
+      definitionName: '费用报销',
+      fields: { ...fields, company: 'company' },
+      categoryOptions: { 差旅费: 'travel-option' },
+      categoryChoices: [{ value: 'travel-option', label: '差旅费' }],
+      accountChoices: [{ value: 'bank-option', label: '工资卡' }],
+      accountWidgetType: 'radioV2',
+      companyChoices: [
+        { value: 'company-hengwei', label: '恒伟实创（上海）食品科技有限公司' },
+        { value: 'company-shichuang', label: '上海实创食品科技有限公司' },
+      ],
+      companyWidgetType: 'radioV2',
+    })
     render(<FeishuIntegrationPage categories={['差旅费']} isPlatformAdmin />)
     await screen.findByText('对应飞书账号：张三')
     await openAdminEditor()
@@ -133,11 +148,12 @@ describe('FeishuIntegrationPage', () => {
 
     await waitFor(() => expect(api.readFeishuDefinition).toHaveBeenCalledTimes(1))
     fireEvent.click(screen.getByText('显示审批控件 ID'))
+    expect(screen.getByLabelText('所属公司（当前主体可选）控件 ID')).toHaveValue('company')
     expect(screen.getByLabelText('报销事由控件 ID')).toHaveValue('reason')
     expect(screen.getByLabelText('费用明细控件 ID')).toHaveValue('details')
     expect(screen.queryByLabelText('审批定义 ID（飞书发起页）')).not.toBeInTheDocument()
     expect(screen.getByLabelText('差旅费')).toHaveValue('travel-option')
-    expect(await screen.findByText(/已读取审批定义“费用报销”/)).toBeInTheDocument()
+    expect(await screen.findByText(/“所属公司”已绑定当前主体流程，并会在每次提交前动态读取 2 个选项/)).toBeInTheDocument()
   })
 
   it('explains how a native account widget is learned for automatic submission', async () => {
