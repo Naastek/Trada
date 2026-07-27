@@ -177,6 +177,46 @@ describe('SubmissionReviewModal', () => {
     expect(screen.getByRole('button', { name: '请先核对全部 1 张发票' })).toBeDisabled()
   })
 
+  it('lets the user explicitly select the newest approved option for every missing association', () => {
+    const onConnectSelectionChange = vi.fn()
+    const reusablePreview = {
+      ...preview,
+      connectFields: [
+        {
+          widgetId: 'travel',
+          selectionKey: 'travel:option',
+          name: '差旅费 → 出差申请',
+          required: true,
+          placement: 'detailRow' as const,
+          categories: ['差旅费'],
+          options: [
+            { instanceCode: 'travel-newest', approvalCode: 'travel', approvalName: '出差申请', title: '广州出差', serialId: '202607240004', status: 'approved', startTime: '2', endTime: '' },
+            { instanceCode: 'travel-older', approvalCode: 'travel', approvalName: '出差申请', title: '流程测试', serialId: '202607230006', status: 'approved', startTime: '1', endTime: '' },
+          ],
+        },
+        {
+          widgetId: 'activity',
+          selectionKey: 'activity:option',
+          name: '团建费 → 活动经费申请',
+          required: true,
+          placement: 'detailRow' as const,
+          categories: ['团建费'],
+          options: [
+            { instanceCode: 'activity-newest', approvalCode: 'activity', approvalName: '活动经费申请', title: '团建', serialId: '202607240005', status: 'approved', startTime: '2', endTime: '' },
+            { instanceCode: 'activity-older', approvalCode: 'activity', approvalName: '活动经费申请', title: '旧团建', serialId: '202607240002', status: 'approved', startTime: '1', endTime: '' },
+          ],
+        },
+      ],
+    }
+    renderModal({ connectSelections: {}, items: [firstItem], onConnectSelectionChange, preview: reusablePreview })
+
+    expect(screen.getByText('已通过的关联审批可以重复使用，不会因之前提交过报销而失效。')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '选择每项最新一条' }))
+
+    expect(onConnectSelectionChange).toHaveBeenNthCalledWith(1, 'travel:option', 'travel-newest')
+    expect(onConnectSelectionChange).toHaveBeenNthCalledWith(2, 'activity:option', 'activity-newest')
+  })
+
   it('does not allow confirmation before the current invoice preview loads', () => {
     renderModal({ items: [secondItem] })
 

@@ -782,7 +782,10 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
 .submission-review__batch-summary span, .submission-review__batch-summary small { color: var(--color-text-secondary); font-size: 9px; }
 .submission-review__batch-summary strong { overflow: hidden; color: var(--color-brand); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
 .submission-review__connect-fields { display: grid; gap: 8px; padding: 11px; border: 1px solid var(--color-divider); border-radius: 8px; }
-.submission-review__connect-fields > strong { font-size: 12px; }
+.submission-review__connect-fields > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.submission-review__connect-fields > header > div { display: grid; gap: 2px; }
+.submission-review__connect-fields > header strong { font-size: 12px; }
+.submission-review__connect-fields > header small { color: var(--color-text-muted); font-size: 10px; }
 .submission-review__connect-fields > div { display: grid; grid-template-columns: minmax(100px, 160px) minmax(240px, 1fr); align-items: center; gap: 8px; color: var(--color-text-secondary); font-size: 10px; }
 .submission-review__connect-fields > div .field { display: contents; }
 .submission-review__connect-fields > div small { grid-column: 2; color: var(--color-danger); }
@@ -825,6 +828,8 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
   .submission-review__metadata > header b { max-width: 100%; }
   .submission-review__metadata-grid, .submission-review__batch-summary { grid-template-columns: 1fr 1fr; }
   .submission-review__metadata-note { grid-column: 1 / -1; }
+  .submission-review__connect-fields > header { align-items: stretch; flex-direction: column; }
+  .submission-review__connect-fields > header .button { justify-content: center; }
   .submission-review__connect-fields > div { grid-template-columns: 1fr; }
   .submission-review__connect-fields > div small { grid-column: 1; }
   .submission-review__invoice-dots { max-width: 100%; }

@@ -313,8 +313,29 @@ describe('Workbench', () => {
     expect(await screen.findByText('已提交飞书审批，工作台已清空。可在“审批进展”查看后续状态。')).toBeInTheDocument()
   })
 
-  it('requires a live Feishu connect choice even in automatic mode', async () => {
-    const preview = { batchId: batch.id, batchUpdatedAt: batch.updated_at, connectionId: 'primary', connectionName: '主飞书', connectionRevision: 4, reimbursementPerson: 'Operator', totalAmountCents: 4800, invoiceCount: 1, summary: '报销人：Operator', details: [{ category: '交通费', reimbursementType: '市内交通', amountCents: 4800, invoiceCount: 1 }], submitMode: 'automatic', accountOptionId: 'bank-option', accountBindingKey: 'account-v1', feishuUserId: 'feishu-operator', feishuUserName: '飞书操作员', attachments: ['报销明细.xlsx', '报销附件.pdf'], connectFields: [{ widgetId: 'outside-connect', selectionKey: 'outside-connect', name: '外出申请', required: true, placement: 'topLevel', categories: ['交通费'], options: [{ instanceCode: 'outside-instance', approvalCode: 'outside-approval', approvalName: '外出申请', title: '客户拜访', serialId: '20260719001', status: 'approved', startTime: '1784419200000', endTime: '' }] }] }
+  it('selects the newest reusable Feishu connect choice and unlocks submission in automatic mode', async () => {
+    const preview = {
+      batchId: batch.id,
+      batchUpdatedAt: batch.updated_at,
+      connectionId: 'primary',
+      connectionName: '主飞书',
+      connectionRevision: 4,
+      reimbursementPerson: 'Operator',
+      totalAmountCents: 4800,
+      invoiceCount: 1,
+      summary: '报销人：Operator',
+      details: [{ category: '交通费', reimbursementType: '市内交通', amountCents: 4800, invoiceCount: 1 }],
+      submitMode: 'automatic',
+      accountOptionId: 'bank-option',
+      accountBindingKey: 'account-v1',
+      feishuUserId: 'feishu-operator',
+      feishuUserName: '飞书操作员',
+      attachments: ['报销明细.xlsx', '报销附件.pdf'],
+      connectFields: [
+        { widgetId: 'travel-connect', selectionKey: 'travel-connect', name: '差旅费 → 出差申请', required: true, placement: 'detailRow', categories: ['差旅费'], options: [{ instanceCode: 'travel-newest', approvalCode: 'travel-approval', approvalName: '出差申请', title: '广州出差', serialId: '202607240004', status: 'approved', startTime: '1784937600000', endTime: '' }, { instanceCode: 'travel-older', approvalCode: 'travel-approval', approvalName: '出差申请', title: '流程测试', serialId: '202607230006', status: 'approved', startTime: '1784851200000', endTime: '' }] },
+        { widgetId: 'activity-connect', selectionKey: 'activity-connect', name: '团建费 → 活动经费申请', required: true, placement: 'detailRow', categories: ['团建费'], options: [{ instanceCode: 'activity-newest', approvalCode: 'activity-approval', approvalName: '活动经费申请', title: '团建', serialId: '202607240005', status: 'approved', startTime: '1784937600000', endTime: '' }, { instanceCode: 'activity-older', approvalCode: 'activity-approval', approvalName: '活动经费申请', title: '旧团建', serialId: '202607240002', status: 'approved', startTime: '1784851200000', endTime: '' }] },
+      ],
+    }
     api.previewFeishuSubmission.mockResolvedValue(preview)
     api.submitFeishuApproval.mockResolvedValue({ instanceCode: 'instance-connect', status: 'submitted', duplicate: false, localAuditPending: false })
     renderLoaded({ batch, items: [autoItem], exceptions: [] })
@@ -325,10 +346,11 @@ describe('Workbench', () => {
     loadReviewPreview()
     fireEvent.click(screen.getByRole('button', { name: '确认本张无误' }))
     expect(screen.getByRole('button', { name: '确认并提交' })).toBeDisabled()
-    fireEvent.click(screen.getByRole('button', { name: '选择外出申请' }))
-    fireEvent.click(screen.getByRole('option', { name: /客户拜访/u }))
-    fireEvent.click(screen.getByRole('button', { name: '确认并提交' }))
-    await waitFor(() => expect(api.submitFeishuApproval).toHaveBeenCalledWith(batch.id, { ...preview, connectionId: 'primary', connectSelections: { 'outside-connect': 'outside-instance' }, reviewedItemIds: [autoItem.id] }))
+    fireEvent.click(screen.getByRole('button', { name: '选择每项最新一条' }))
+    const submit = screen.getByRole('button', { name: '确认并提交' })
+    expect(submit).toBeEnabled()
+    fireEvent.click(submit)
+    await waitFor(() => expect(api.submitFeishuApproval).toHaveBeenCalledWith(batch.id, { ...preview, connectionId: 'primary', connectSelections: { 'travel-connect': 'travel-newest', 'activity-connect': 'activity-newest' }, reviewedItemIds: [autoItem.id] }))
   })
 
   it('shows activity details and submits one approval selection for every expense category', async () => {

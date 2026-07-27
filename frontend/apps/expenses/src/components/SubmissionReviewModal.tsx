@@ -128,13 +128,15 @@ export function SubmissionReviewModal({
   const mutationsDisabled = saving || loadingConnection || submitting
   const allReviewed = items.length > 0 && reviewedIds.size === items.length
   const requiredCompanyMissing = Boolean(preview?.companyField?.required && !companyOptionId)
-  const requiredConnectMissing = preview?.connectFields.some((field) => field.required && !connectSelections[field.selectionKey]) ?? false
+  const missingRequiredConnectFields = preview?.connectFields.filter((field) => field.required && !connectSelections[field.selectionKey]) ?? []
+  const requiredConnectMissing = missingRequiredConnectFields.length > 0
+  const canSelectLatestConnectFields = missingRequiredConnectFields.length > 0 && missingRequiredConnectFields.every((field) => field.options.length > 0)
   const submitRequirements = [
     items.length - reviewedIds.size > 0 ? `核对剩余 ${items.length - reviewedIds.size} 张发票` : '',
     loadingConnection ? '等待所选飞书主体加载完成' : '',
     !connectionId ? '选择本次飞书主体' : '',
     requiredCompanyMissing ? `选择${preview?.companyField?.name ?? '所属公司'}` : '',
-    ...(preview?.connectFields.filter((field) => field.required && !connectSelections[field.selectionKey]).map((field) => `选择${field.name}`) ?? []),
+    ...missingRequiredConnectFields.map((field) => `选择${field.name}`),
     dirty ? '保存或撤销当前发票修改' : '',
     saving ? '等待当前发票保存完成' : '',
     error ? '处理当前提交错误' : '',
@@ -260,6 +262,13 @@ export function SubmissionReviewModal({
     if (currentIndex < items.length - 1) setCurrentIndex((index) => index + 1)
   }
 
+  function selectLatestConnectFields() {
+    for (const field of missingRequiredConnectFields) {
+      const latest = field.options[0]
+      if (latest) onConnectSelectionChange(field.selectionKey, latest.instanceCode)
+    }
+  }
+
   return <Modal className="submission-review-modal" open={open && Boolean(preview)} title="提交前核对发票" onClose={onClose}>
     {preview && currentItem ? <div className="submission-review">
       <section className="submission-review__connection" aria-label="本次飞书主体">
@@ -331,7 +340,7 @@ export function SubmissionReviewModal({
 
       {preview.companyField ? <section className="submission-review__connect-fields submission-review__company-field"><strong>提交信息</strong><div><SelectField disabled={mutationsDisabled} emptyLabel={preview.companyField.options.length ? `请选择${preview.companyField.name}` : `当前流程没有可选的${preview.companyField.name}`} label={preview.companyField.name} options={preview.companyField.options} required={preview.companyField.required} sortOptions={false} value={companyOptionId} wrapOptionLabels onChange={onCompanyOptionChange} />{preview.companyField.options.length === 0 ? <small>当前飞书主体的审批定义未返回可选公司，请管理员重新读取并检查审批定义。</small> : null}</div></section> : null}
 
-      {preview.connectFields.length ? <section className="submission-review__connect-fields"><strong>关联审批</strong>{preview.connectFields.map((field) => <div key={field.selectionKey}><SelectField disabled={mutationsDisabled} emptyLabel={field.options.length ? `请选择${field.name}` : `暂无已通过的${field.name}`} label={field.name} options={field.options.map((option) => ({ value: option.instanceCode, label: connectOptionLabel(option) }))} required={field.required} sortOptions={false} value={connectSelections[field.selectionKey] ?? ''} wrapOptionLabels onChange={(value) => onConnectSelectionChange(field.selectionKey, value)} />{field.options.length === 0 ? <small>请先在飞书提交并通过对应审批，然后重新打开本窗口。</small> : field.loadWarning ? <small>{field.loadWarning}</small> : null}</div>)}</section> : null}
+      {preview.connectFields.length ? <section className="submission-review__connect-fields"><header><div><strong>关联审批</strong><small>已通过的关联审批可以重复使用，不会因之前提交过报销而失效。</small></div>{canSelectLatestConnectFields ? <Button disabled={mutationsDisabled} onClick={selectLatestConnectFields}>选择每项最新一条</Button> : null}</header>{preview.connectFields.map((field) => <div key={field.selectionKey}><SelectField disabled={mutationsDisabled} emptyLabel={field.options.length ? `请选择${field.name}` : `暂无已通过的${field.name}`} label={field.name} options={field.options.map((option) => ({ value: option.instanceCode, label: connectOptionLabel(option) }))} required={field.required} sortOptions={false} value={connectSelections[field.selectionKey] ?? ''} wrapOptionLabels onChange={(value) => onConnectSelectionChange(field.selectionKey, value)} />{field.options.length === 0 ? <small>请先在飞书提交并通过对应审批，然后重新打开本窗口。</small> : field.loadWarning ? <small>{field.loadWarning}</small> : null}</div>)}</section> : null}
 
       <section aria-label="提交条件" aria-live="polite" className={`submission-review__requirements${submitRequirements.length ? '' : ' submission-review__requirements--ready'}`} role="status">
         {submitRequirements.length ? <AlertTriangle aria-hidden="true" size={16} /> : <CheckCircle2 aria-hidden="true" size={16} />}
