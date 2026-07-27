@@ -37,6 +37,12 @@ function mergeById<T extends { id: string }>(current: T[], additions: T[]) { con
 function isSelectableCategory(category: string) { return !RESERVED_WORKBENCH_CATEGORY_NAMES.has(category) }
 function usesReadablePdfPreview(item: BatchItem) { return item.media_type === 'application/pdf' }
 function isUnrecognizedInvoice(item: BatchItem) { return item.kind === 'invoice' && item.classification_status === 'exception' }
+function isLikelyItineraryFile(file: File) { return /(?:行程单|行程报销单|itinerary)/iu.test(file.name) }
+function fileIdentity(file: File) { return `${file.name}\u0000${file.size}\u0000${file.lastModified}` }
+function mergeFiles(current: File[], additions: File[]) {
+  const seen = new Set(current.map(fileIdentity))
+  return [...current, ...additions.filter((file) => !seen.has(fileIdentity(file)))]
+}
 function buildDuplicateGroups(items: BatchItem[]) {
   const byId = new Map(items.map((item) => [item.id, item]))
   const parent = new Map<string, string>()
@@ -271,11 +277,19 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
   const batchMutationsBlocked = Boolean(data) && (Boolean(readOnlyApproval) || !batchAuthoritative || loading || uploading || uploadingItineraries || hasPersistedDeletion || downloading !== null || movingCurrentBatch || Boolean(deletingItemId) || Boolean(deletingAttachmentId))
   const selectedItemDeleting = selectedItem?.classification_status === 'deleting'
   const detailDirty = Boolean(selectedItem && !sameDetailDraft(detailDraft, detailBaseline))
-  const exportBlocked = batchMutationsBlocked || itineraryMutationPending || uploading || reordering || Boolean(resolvingId) || Boolean(deletingItemId) || pendingItems.length > 0 || openExceptions.length > 0 || duplicateGroups.length > 0 || unconfirmedItems.length > 0 || missingAmountItems.length > 0 || downloading !== null || exportItems.length === 0
+  const exportBlocked = batchMutationsBlocked || detailDirty || files.length > 0 || itineraryMutationPending || uploading || reordering || Boolean(resolvingId) || Boolean(deletingItemId) || pendingItems.length > 0 || openExceptions.length > 0 || duplicateGroups.length > 0 || unconfirmedItems.length > 0 || missingAmountItems.length > 0 || downloading !== null || exportItems.length === 0
 
   function setItems(update: SetStateAction<BatchItem[]>) { setData((current) => current ? { ...current, items: typeof update === 'function' ? update(current.items) : update } : current) }
   function clearFiles() { setFiles([]); setUploadCategory('') }
   function clearItineraryFiles() { setItineraryFiles([]) }
+  function selectReimbursementFiles(selectedFiles: File[]) {
+    const selectedItineraries = selectedFiles.filter(isLikelyItineraryFile)
+    setFiles(selectedFiles.filter((file) => !isLikelyItineraryFile(file)))
+    if (selectedItineraries.length) {
+      setItineraryFiles((current) => mergeFiles(current, selectedItineraries))
+      setUploadResult(`已将 ${selectedItineraries.length} 个行程单移到独立附件区，请单独上传。`)
+    }
+  }
   useEffect(() => {
     if (selectedItemId && !selectedItem) setSelectedItemId(null)
   }, [selectedItem, selectedItemId])
@@ -897,6 +911,19 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
       : `${reviewRequiredCount} 项待处理，其中 ${missingAmountReviewCount} 张缺少金额，点击定位`
     : `${reviewRequiredCount} 项待处理，点击定位`
   const exportHint = !batchAuthoritative ? '正在校验完整批次；校验完成前不能导出' : hasPendingWork ? `还有 ${pendingWorkCount} 项待处理，完成后才能导出` : unconfirmedItems.length ? `还有 ${unconfirmedItems.length} 张图片票据待人工确认` : missingAmountItems.length ? `还有 ${missingAmountItems.length} 张发票未识别到金额` : '全部票据已核对，可以提交或导出'
+  const batchOperationInProgress = loading || uploading || uploadingItineraries || reordering || Boolean(resolvingId) || Boolean(deletingItemId) || Boolean(deletingAttachmentId) || hasPersistedDeletion || movingCurrentBatch || downloading !== null
+  const workbenchSubmitRequirements = [
+    files.length ? `上传 ${files.length} 个已选择的报销文件` : '',
+    itineraryFiles.length ? `上传 ${itineraryFiles.length} 个已选择的行程单附件` : '',
+    detailDirty ? '保存或撤销当前发票修改' : '',
+    batchOperationInProgress ? '等待当前保存、上传或导出操作完成' : '',
+    data && !batchAuthoritative ? '等待完整批次校验完成' : '',
+    !files.length && exportItems.length === 0 ? '添加至少 1 张发票' : '',
+    duplicateGroups.length ? `处理 ${duplicateGroups.length} 组重复票据` : '',
+    standaloneOpenExceptions.length ? `处理 ${standaloneOpenExceptions.length} 张待分类或异常票据` : '',
+    unconfirmedItems.length ? `人工核对 ${unconfirmedItems.length} 张图片票据` : '',
+    missingAmountItems.length ? `补充 ${missingAmountItems.length} 张发票金额` : '',
+  ].filter(Boolean)
   function focusReview() {
     if (duplicateGroups.length) {
       const firstDuplicateChoice = reviewRef.current?.querySelector<HTMLButtonElement>('.workbench-duplicate-choice')
@@ -912,13 +939,11 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
   const restoringBatch = Boolean(targetBatchId && data?.batch.id !== targetBatchId)
   const overviewStatus = readOnlyApproval
     ? { tone: readOnlyApproval.status === 'approved' ? 'ready' : readOnlyApproval.status === 'pending' ? 'neutral' : 'attention', title: { pending: '飞书审批中', approved: '飞书已通过', rejected: '飞书已拒绝', canceled: '飞书已撤销' }[readOnlyApproval.status], detail: '这是提交时的只读报销快照。' }
-    : !data && !restoringBatch
+    : !data && !restoringBatch && files.length === 0 && itineraryFiles.length === 0
     ? { tone: 'neutral', title: '等待添加报销文件', detail: '添加文件后自动识别、查重并分类。' }
-    : !batchAuthoritative
-      ? { tone: 'neutral', title: '正在校验批次', detail: '校验完成前暂不能提交或导出。' }
-      : reviewRequiredCount
-        ? { tone: 'attention', title: `${reviewRequiredCount} 项待处理`, detail: exportHint }
-        : { tone: 'ready', title: '可以提交飞书审批', detail: exportHint }
+    : workbenchSubmitRequirements.length
+      ? { tone: 'attention', title: '还不能提交飞书审批', detail: `请完成：${workbenchSubmitRequirements.join('；')}` }
+      : { tone: 'ready', title: '批次资料已齐全', detail: '点击提交后，还需逐票核对并选择所属公司及必填关联审批。' }
   const classificationBoard = data ? <DndContext accessibility={{ screenReaderInstructions: { draggable: '按空格键拾取文件，再用方向键选择目标分类，按空格键放下。也可以聚焦卡片后按 Shift 加 F10 打开分类菜单。' } }} collisionDetection={closestCenter} sensors={sensors} onDragCancel={() => setActiveDragItemId(null)} onDragEnd={onReviewDragEnd} onDragStart={onReviewDragStart}><div className="workbench-board">{occupiedCategoryNames.map((category) => <CategoryGroup allItems={items} category={category} deletingItemId={deletingItemId} disabled={batchMutationsBlocked} items={reviewItems.filter((item) => item.classification_status !== 'exception' && item.classification_category === category)} key={category} movingIds={movingIds} onDelete={(item) => void removeItem(item)} onOpenCategoryMenu={openCategoryMenu} onSelect={(itemId) => requestDetailSelection(itemId)} onToggle={toggleBatchSelection} selectedItemId={selectedItem?.id ?? null} selectedItemIds={selectedItemIds} />)}{emptyCategoryNames.length ? <section aria-label={`可直接拖入的空类别（${emptyCategoryNames.length}）`} className="workbench-empty-categories"><header><strong>其他类别</strong><span>可直接拖入</span></header><div>{emptyCategoryNames.map((category) => <CategoryDropChip category={category} disabled={batchMutationsBlocked} key={category} />)}</div></section> : null}</div><DragOverlay adjustScale={false} dropAnimation={null}>{activeDragItem ? <article className="workbench-item workbench-item--overlay"><div className="workbench-item__select"><ReviewItemContent item={activeDragItem} order={visibleItems(items).findIndex((item) => item.id === activeDragItem.id) + 1} overlay /></div></article> : null}</DragOverlay></DndContext> : restoringBatch ? <LoadingState message="正在加载批次分类结果..." /> : <EmptyState message="上传后将在这里显示分类结果。" />
 
   if (!hasPresentedWorkbench && requestedBatchId && data?.batch.id !== requestedBatchId) return <div className="workbench"><LoadingState message="正在恢复报销批次..." /></div>
@@ -945,7 +970,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
         <header><h3>本批次文件 <span>{fileCountSummary(exportItems.length, attachments.length)}</span></h3></header>
         {readOnlyApproval ? <><p className="workbench-queue__status">这是已提交审批的文件快照，只能查看。</p>{attachments.length ? <ul aria-label="随审批提交的行程单附件" className="workbench-itinerary-list">{attachments.map((attachment) => <li key={attachment.id}><a href={batchAttachmentFileUrl(data?.batch.id ?? '', attachment.id)} rel="noreferrer" target="_blank">{attachment.original_filename}</a><small>{Math.max(1, Math.round(attachment.stored_size_bytes / 1024))} KB</small></li>)}</ul> : null}</> : <section className={files.length ? 'workbench-queue-import workbench-queue-import--ready' : 'workbench-queue-import'} aria-labelledby="workbench-import-title">
           <div className="workbench-queue-import__heading"><FolderInput aria-hidden="true" size={17} /><div><h4 id="workbench-import-title">{data ? '继续向当前批次添加文件' : restoringBatch ? '正在恢复已有批次' : '添加报销文件'}</h4>{data ? <p>后续文件会加入当前批次，并保留已有分类和修改。</p> : restoringBatch ? <p>文件列表和分类结果加载完成后可继续操作。</p> : null}</div></div>
-          <div className="workbench-queue-import__actions"><FileInput accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png" className="workbench-queue-file-input" disabled={loading || uploading || uploadingItineraries || batchMutationsBlocked} files={files} instruction="选择、拖拽或粘贴文件" label="报销文件" multiple placeholder="支持 PDF、JPG 和 PNG" onFilesSelect={setFiles} /><div className="workbench-upload-category"><NativeSelectField disabled={loading || uploading || uploadingItineraries || batchMutationsBlocked} label="本次文件分类" options={[{ value: '', label: '自动识别分类' }, ...categoryNames.map((category) => ({ value: category, label: category }))]} value={uploadCategory} onChange={setUploadCategory} /></div><Button disabled={files.length === 0 || uploading || uploadingItineraries || loading || batchMutationsBlocked} variant="primary" onClick={() => void upload()}>{uploading ? uploadCategory ? `正在上传并归入${uploadCategory}` : '正在识别、查重和分类' : uploadCategory ? data ? `追加并归入${uploadCategory}` : `创建批次并归入${uploadCategory}` : data ? '追加并自动分类' : '创建批次并自动分类'}</Button></div>
+          <div className="workbench-queue-import__actions"><FileInput accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png" className="workbench-queue-file-input" disabled={loading || uploading || uploadingItineraries || batchMutationsBlocked} files={files} instruction="选择、拖拽或粘贴文件" label="报销文件" multiple placeholder="支持 PDF、JPG 和 PNG；行程单会移到独立附件区" onFilesSelect={selectReimbursementFiles} /><div className="workbench-upload-category"><NativeSelectField disabled={loading || uploading || uploadingItineraries || batchMutationsBlocked} label="本次文件分类" options={[{ value: '', label: '自动识别分类' }, ...categoryNames.map((category) => ({ value: category, label: category }))]} value={uploadCategory} onChange={setUploadCategory} /></div><Button disabled={files.length === 0 || uploading || uploadingItineraries || loading || batchMutationsBlocked} variant="primary" onClick={() => void upload()}>{uploading ? uploadCategory ? `正在上传并归入${uploadCategory}` : '正在识别、查重和分类' : uploadCategory ? data ? `追加并归入${uploadCategory}` : `创建批次并归入${uploadCategory}` : data ? '追加并自动分类' : '创建批次并自动分类'}</Button></div>
           {uploading || files.length || restoringBatch ? <div className="workbench-upload-progress"><CheckCircle2 aria-hidden="true" size={15} /><span>{uploading ? '正在读取票面并分配分类' : files.length ? `本次已选择 ${files.length} 个文件` : '正在加载已有文件'}</span><progress max={Math.max(files.length, 1)} value={uploading || restoringBatch ? 0.65 : 1} /></div> : null}
           {files.length ? <div className="workbench-import-files" aria-label="本次待导入文件"><strong>本次导入{uploadCategory ? ` · ${uploadCategory}` : ' · 自动分类'}</strong><span>{files.slice(0, 3).map((file) => file.name).join('、')}{files.length > 3 ? `，另有 ${files.length - 3} 个文件` : ''}</span><TextAction onClick={clearFiles}>清空</TextAction></div> : null}
         </section>}

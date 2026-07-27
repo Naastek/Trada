@@ -116,6 +116,44 @@ describe('Workbench', () => {
     expect(screen.queryByRole('button', { name: `查看发票：${attachment.original_filename}` })).not.toBeInTheDocument()
   })
 
+  it('routes itinerary files selected from the invoice importer into the standalone attachment queue', async () => {
+    const attachmentNames = [
+      '滴滴出行行程报销单A.pdf',
+      '滴滴出行行程报销单B.pdf',
+      '滴滴出行行程报销单C.pdf',
+    ]
+    const attachments = attachmentNames.map((original_filename, index) => ({
+      id: `attachment-${index + 1}`,
+      batch_id: batch.id,
+      kind: 'itinerary' as const,
+      original_filename,
+      stored_size_bytes: 2048,
+      media_type: 'application/pdf' as const,
+      status: 'active' as const,
+      created_at: batch.created_at,
+      updated_at: batch.updated_at,
+    }))
+    const payload = { batch, items: [autoItem], attachments: [], exceptions: [] }
+    renderLoaded(payload)
+    api.uploadBatchAttachments.mockResolvedValue({ attachments })
+    api.fetchBatch.mockResolvedValue({ ...payload, attachments })
+    const itineraryFiles = attachmentNames.map((name) => new File(['trip'], name, { type: 'application/pdf' }))
+    const invoiceFile = new File(['invoice'], '交通发票.pdf', { type: 'application/pdf' })
+
+    fireEvent.change(uploadInput(), { target: { files: [invoiceFile, ...itineraryFiles] } })
+
+    expect(screen.getByLabelText('本次待导入文件')).toHaveTextContent('交通发票.pdf')
+    expect(screen.getByLabelText('本次待导入文件')).not.toHaveTextContent(attachmentNames[0]!)
+    expect(screen.getByText(/3 个文件：滴滴出行行程报销单A\.pdf/)).toBeInTheDocument()
+    expect(screen.getByText('还不能提交飞书审批')).toBeInTheDocument()
+    expect(screen.getByText(/上传 3 个已选择的行程单附件/)).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '上传行程单附件' }))
+
+    await waitFor(() => expect(api.uploadBatchAttachments).toHaveBeenCalledWith(batch.id, itineraryFiles))
+    expect(api.uploadBatchItems).not.toHaveBeenCalled()
+  })
+
   it('cross-disables invoice upload controls while the first itinerary batch is being created', async () => {
     let resolveCreate: ((value: { batch: Batch }) => void) | undefined
     renderLoaded({ batch, items: [], exceptions: [] })
@@ -1293,6 +1331,8 @@ describe('Workbench', () => {
     openDetail(autoItem.original_filename)
     fireEvent.click(screen.getByRole('button', { name: '同时导出 Excel 和 PDF' }))
     await waitFor(() => expect(api.downloadBatchExport).toHaveBeenCalledWith(batch.id, 'xlsx'))
+    expect(screen.getByText('还不能提交飞书审批')).toBeInTheDocument()
+    expect(screen.getByText(/等待当前保存、上传或导出操作完成/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '追加并自动分类' })).toBeDisabled()
     expect(screen.getByRole('button', { name: '确认图片识别信息正确' })).toBeDisabled()
     expect(screen.getByRole('button', { name: `删除文件：${autoItem.original_filename}` })).toBeDisabled()

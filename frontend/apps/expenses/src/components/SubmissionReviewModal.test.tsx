@@ -153,6 +153,30 @@ describe('SubmissionReviewModal', () => {
     expect(onCompanyOptionChange).toHaveBeenCalledWith('company-2')
   })
 
+  it('explains every remaining requirement beside the disabled final submit action', () => {
+    const blockedPreview = {
+      ...preview,
+      companyField: {
+        widgetId: 'company',
+        name: '所属公司',
+        required: true,
+        options: [{ value: 'company-1', label: '恒伟实创（上海）食品科技有限公司' }],
+      },
+      connectFields: [
+        { widgetId: 'travel', selectionKey: 'travel:option', name: '差旅费 → 出差申请', required: true, placement: 'detailRow' as const, categories: ['差旅费'], options: [] },
+        { widgetId: 'activity', selectionKey: 'activity:option', name: '团建费 → 活动经费申请', required: true, placement: 'detailRow' as const, categories: ['团建费'], options: [] },
+      ],
+    }
+    renderModal({ companyOptionId: '', connectSelections: {}, items: [firstItem], preview: blockedPreview })
+
+    expect(screen.getByRole('status', { name: '提交条件' })).toHaveTextContent('还差 4 项即可提交')
+    expect(screen.getByRole('status', { name: '提交条件' })).toHaveTextContent('核对剩余 1 张发票')
+    expect(screen.getByRole('status', { name: '提交条件' })).toHaveTextContent('选择所属公司')
+    expect(screen.getByRole('status', { name: '提交条件' })).toHaveTextContent('选择差旅费 → 出差申请')
+    expect(screen.getByRole('status', { name: '提交条件' })).toHaveTextContent('选择团建费 → 活动经费申请')
+    expect(screen.getByRole('button', { name: '请先核对全部 1 张发票' })).toBeDisabled()
+  })
+
   it('does not allow confirmation before the current invoice preview loads', () => {
     renderModal({ items: [secondItem] })
 

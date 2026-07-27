@@ -1,4 +1,4 @@
-import { Check, ChevronDown, ChevronUp, Pencil, Save } from 'lucide-react'
+import { AlertTriangle, Check, CheckCircle2, ChevronDown, ChevronUp, Pencil, Save } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Button, IconButton } from '@trada/ui/controls'
 import { Field, NativeSelectField, SelectField } from '@trada/ui/form'
@@ -129,6 +129,16 @@ export function SubmissionReviewModal({
   const allReviewed = items.length > 0 && reviewedIds.size === items.length
   const requiredCompanyMissing = Boolean(preview?.companyField?.required && !companyOptionId)
   const requiredConnectMissing = preview?.connectFields.some((field) => field.required && !connectSelections[field.selectionKey]) ?? false
+  const submitRequirements = [
+    items.length - reviewedIds.size > 0 ? `核对剩余 ${items.length - reviewedIds.size} 张发票` : '',
+    loadingConnection ? '等待所选飞书主体加载完成' : '',
+    !connectionId ? '选择本次飞书主体' : '',
+    requiredCompanyMissing ? `选择${preview?.companyField?.name ?? '所属公司'}` : '',
+    ...(preview?.connectFields.filter((field) => field.required && !connectSelections[field.selectionKey]).map((field) => `选择${field.name}`) ?? []),
+    dirty ? '保存或撤销当前发票修改' : '',
+    saving ? '等待当前发票保存完成' : '',
+    error ? '处理当前提交错误' : '',
+  ].filter(Boolean)
   const pdfExportSettings = preview?.pdfExportSettings ?? DEFAULT_PDF_EXPORT_SETTINGS
   const exportDate = preview?.exportDate ?? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai' }).format(new Date())
   const recognizedLabels = useMemo(() => currentItem ? [
@@ -322,6 +332,14 @@ export function SubmissionReviewModal({
       {preview.companyField ? <section className="submission-review__connect-fields submission-review__company-field"><strong>提交信息</strong><div><SelectField disabled={mutationsDisabled} emptyLabel={preview.companyField.options.length ? `请选择${preview.companyField.name}` : `当前流程没有可选的${preview.companyField.name}`} label={preview.companyField.name} options={preview.companyField.options} required={preview.companyField.required} sortOptions={false} value={companyOptionId} wrapOptionLabels onChange={onCompanyOptionChange} />{preview.companyField.options.length === 0 ? <small>当前飞书主体的审批定义未返回可选公司，请管理员重新读取并检查审批定义。</small> : null}</div></section> : null}
 
       {preview.connectFields.length ? <section className="submission-review__connect-fields"><strong>关联审批</strong>{preview.connectFields.map((field) => <div key={field.selectionKey}><SelectField disabled={mutationsDisabled} emptyLabel={field.options.length ? `请选择${field.name}` : `暂无已通过的${field.name}`} label={field.name} options={field.options.map((option) => ({ value: option.instanceCode, label: connectOptionLabel(option) }))} required={field.required} sortOptions={false} value={connectSelections[field.selectionKey] ?? ''} wrapOptionLabels onChange={(value) => onConnectSelectionChange(field.selectionKey, value)} />{field.options.length === 0 ? <small>请先在飞书提交并通过对应审批，然后重新打开本窗口。</small> : field.loadWarning ? <small>{field.loadWarning}</small> : null}</div>)}</section> : null}
+
+      <section aria-label="提交条件" aria-live="polite" className={`submission-review__requirements${submitRequirements.length ? '' : ' submission-review__requirements--ready'}`} role="status">
+        {submitRequirements.length ? <AlertTriangle aria-hidden="true" size={16} /> : <CheckCircle2 aria-hidden="true" size={16} />}
+        <div>
+          <strong>{submitRequirements.length ? `还差 ${submitRequirements.length} 项即可提交` : '提交条件已满足'}</strong>
+          {submitRequirements.length ? <ul>{submitRequirements.map((requirement) => <li key={requirement}>{requirement}</li>)}</ul> : <span>可以确认并提交到飞书。</span>}
+        </div>
+      </section>
 
       <footer className="submission-review__footer">
         <div className="submission-review__invoice-dots" aria-label="发票复核进度">{items.map((item, index) => <button aria-label={`查看第 ${index + 1} 张发票：${item.original_filename}`} className={index === currentIndex ? 'is-current' : reviewedIds.has(item.id) ? 'is-reviewed' : ''} key={item.id} type="button" onClick={() => { if (!dirty) setCurrentIndex(index); else setLocalError('请先保存或撤销当前字段修改，再切换发票。') }}>{reviewedIds.has(item.id) ? <Check aria-hidden="true" size={12} /> : index + 1}</button>)}</div>
