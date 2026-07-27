@@ -336,7 +336,7 @@ export function SubmissionReviewModal({
         <div><span>随审批提交</span><strong>{preview.attachments.join('、')}</strong></div>
       </section>
 
-      {preview.itineraryAttachments?.length ? <section className="submission-review__attachments" aria-label="随飞书提交的行程单附件"><strong>行程单附件（随本批次提交）</strong><ul>{preview.itineraryAttachments.map((attachment) => <li key={attachment.id}>{attachment.original_filename}</li>)}</ul></section> : null}
+      {preview.itineraryAttachments?.length ? <section className="submission-review__attachments" aria-label="随飞书提交的其他附件"><strong>其他附件</strong><ul>{preview.itineraryAttachments.map((attachment) => <li key={attachment.id}>{attachment.original_filename}</li>)}</ul></section> : null}
 
       {preview.companyField ? <section className="submission-review__connect-fields submission-review__company-field"><strong>提交信息</strong><div><SelectField disabled={mutationsDisabled} emptyLabel={preview.companyField.options.length ? `请选择${preview.companyField.name}` : `当前流程没有可选的${preview.companyField.name}`} label={preview.companyField.name} options={preview.companyField.options} required={preview.companyField.required} sortOptions={false} value={companyOptionId} wrapOptionLabels onChange={onCompanyOptionChange} />{preview.companyField.options.length === 0 ? <small>当前飞书主体的审批定义未返回可选公司，请管理员重新读取并检查审批定义。</small> : null}</div></section> : null}
 

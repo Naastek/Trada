@@ -257,11 +257,8 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
 .workbench-exception select { min-height: 32px; max-width: 220px; border: 1px solid var(--color-border-medium); border-radius: 6px; background: var(--color-surface); color: var(--color-text); }
 .workbench-exception__delete { position: relative; z-index: 1; grid-column: 2; grid-row: 1; width: 34px; height: 34px; color: var(--color-danger, #a23b32); }
 .workbench-exception--itinerary { min-height: 58px; }
-.workbench-itinerary-upload { display: grid; gap: 10px; margin: 12px 0; padding: 12px; border: 1px dashed var(--color-divider); border-radius: 8px; background: var(--color-surface-subtle); }
-.workbench-itinerary-upload--ready { border-color: var(--color-brand); }
 .workbench-itinerary-upload__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--color-text-secondary); font-size: 12px; }
 .workbench-itinerary-upload__actions > span { overflow-wrap: anywhere; }
-.workbench-itinerary-upload__empty { margin: 0; color: var(--color-text-secondary); font-size: 12px; }
 .workbench-itinerary-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
 .workbench-itinerary-list li { display: flex; align-items: center; gap: 8px; min-width: 0; padding-top: 6px; border-top: 1px solid var(--color-divider); }
 .workbench-itinerary-list a { min-width: 0; overflow-wrap: anywhere; color: var(--color-brand); }
@@ -353,6 +350,8 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
 .workbench-queue__status { padding: 8px 9px; border-radius: 6px; background: var(--color-brand-soft); color: var(--color-brand); font-size: 11px; }
 .workbench-queue-import { display: grid; gap: 9px; padding: 11px; border: 1px dashed color-mix(in srgb, var(--color-brand) 35%, var(--color-border-medium)); border-radius: 7px; background: color-mix(in srgb, var(--color-brand-soft) 45%, var(--color-surface)); }
 .workbench-queue-import--ready { border-style: solid; border-color: color-mix(in srgb, var(--color-brand) 45%, var(--color-border-medium)); background: color-mix(in srgb, var(--color-brand-soft) 72%, var(--color-surface)); }
+.workbench-upload-zones { display: grid; gap: 10px; }
+.workbench-document-zone .file-input-field > span:first-child { display: none; }
 .workbench-queue-import__heading { display: flex; align-items: flex-start; gap: 8px; color: var(--color-brand); }
 .workbench-queue-import__heading > svg { flex: 0 0 auto; margin-top: 1px; }
 .workbench-queue-import__heading h4, .workbench-queue-import__heading p { margin: 0; }
@@ -365,6 +364,7 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
 .workbench-upload-category .field > span { font-size: 10px; font-weight: 700; }
 .workbench-upload-category select { width: 100%; }
 .workbench-queue-file-input .file-input-control, .workbench-queue-import__actions .button { justify-content: center; width: 100%; }
+.workbench-itinerary-upload__actions .button { justify-content: center; width: 100%; }
 .workbench-queue-import .workbench-upload-progress { min-width: 0; font-size: 9px; }
 .workbench-queue__list { display: grid; gap: 6px; margin-top: 10px; }
 .workbench-upload-group { display: grid; gap: 6px; }

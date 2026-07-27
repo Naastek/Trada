@@ -25,7 +25,7 @@ function uploadInput() {
   if (!input) throw new Error('报销文件选择器不存在')
   return input
 }
-function uploadFrame() { return screen.getByRole('button', { name: '报销文件上传区' }) }
+function uploadFrame() { return screen.getByRole('button', { name: '发票上传区' }) }
 async function uploadFile() {
   const input = uploadInput()
   fireEvent.change(input, { target: { files: [new File(['invoice'], 'invoice.pdf', { type: 'application/pdf' })] } })
@@ -55,8 +55,8 @@ describe('Workbench', () => {
   it('creates a batch then uploads all selected files', async () => {
     renderLoaded()
     const queue = screen.getByRole('complementary', { name: '上传队列' })
-    expect(within(queue).getByRole('button', { name: '报销文件上传区' })).toBeInTheDocument()
-    expect(document.querySelectorAll('.workbench-queue-import .file-input-native')).toHaveLength(1)
+    expect(within(queue).getByRole('button', { name: '发票上传区' })).toBeInTheDocument()
+    expect(document.querySelectorAll('.workbench-queue-import .file-input-native')).toHaveLength(2)
     expect(document.querySelector('.workbench-import-panel')).not.toBeInTheDocument()
     await uploadFile()
     expect(api.createBatch).toHaveBeenCalledWith(expect.stringMatching(/^报销批次 \d{4}-\d{2}-\d{2} \d{2}:\d{2}$/))
@@ -97,8 +97,8 @@ describe('Workbench', () => {
     ])
   })
 
-  it('uploads a taxi itinerary as a standalone batch attachment instead of creating a reimbursement item', async () => {
-    const attachment = { id: 'attachment-1', batch_id: batch.id, kind: 'itinerary' as const, original_filename: '出租车行程单.pdf', stored_size_bytes: 2048, media_type: 'application/pdf' as const, status: 'active' as const, created_at: batch.created_at, updated_at: batch.updated_at }
+  it('uploads a payment record as a standalone other attachment instead of creating a reimbursement item', async () => {
+    const attachment = { id: 'attachment-1', batch_id: batch.id, kind: 'itinerary' as const, original_filename: '支付记录.pdf', stored_size_bytes: 2048, media_type: 'application/pdf' as const, status: 'active' as const, created_at: batch.created_at, updated_at: batch.updated_at }
     const payload = { batch, items: [autoItem], attachments: [], exceptions: [] }
     renderLoaded(payload)
     api.uploadBatchAttachments.mockResolvedValue({ attachments: [attachment] })
@@ -108,11 +108,11 @@ describe('Workbench', () => {
     if (!input) throw new Error('行程单选择器不存在')
     const file = new File(['taxi trip'], attachment.original_filename, { type: 'application/pdf' })
     fireEvent.change(input, { target: { files: [file] } })
-    fireEvent.click(screen.getByRole('button', { name: '上传行程单附件' }))
+    fireEvent.click(screen.getByRole('button', { name: '上传其他附件' }))
 
     await waitFor(() => expect(api.uploadBatchAttachments).toHaveBeenCalledWith(batch.id, [file]))
-    expect(await within(screen.getByRole('list', { name: '已上传的行程单附件' })).findByText(attachment.original_filename)).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: '本批次文件 1 张发票 · 1 个行程单' })).toBeInTheDocument()
+    expect(await within(screen.getByRole('list', { name: '已上传的其他附件' })).findByText(attachment.original_filename)).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '本批次文件 1 张发票 · 1 个其他附件' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: `查看发票：${attachment.original_filename}` })).not.toBeInTheDocument()
   })
 
@@ -142,13 +142,13 @@ describe('Workbench', () => {
 
     fireEvent.change(uploadInput(), { target: { files: [invoiceFile, ...itineraryFiles] } })
 
-    expect(screen.getByLabelText('本次待导入文件')).toHaveTextContent('交通发票.pdf')
-    expect(screen.getByLabelText('本次待导入文件')).not.toHaveTextContent(attachmentNames[0]!)
+    expect(screen.getByLabelText('本次待导入发票')).toHaveTextContent('交通发票.pdf')
+    expect(screen.getByLabelText('本次待导入发票')).not.toHaveTextContent(attachmentNames[0]!)
     expect(screen.getByText(/3 个文件：滴滴出行行程报销单A\.pdf/)).toBeInTheDocument()
     expect(screen.getByText('还不能提交飞书审批')).toBeInTheDocument()
-    expect(screen.getByText(/上传 3 个已选择的行程单附件/)).toBeInTheDocument()
+    expect(screen.getByText(/上传 3 个已选择的其他附件/)).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: '上传行程单附件' }))
+    fireEvent.click(screen.getByRole('button', { name: '上传其他附件' }))
 
     await waitFor(() => expect(api.uploadBatchAttachments).toHaveBeenCalledWith(batch.id, itineraryFiles))
     expect(api.uploadBatchItems).not.toHaveBeenCalled()
@@ -162,7 +162,7 @@ describe('Workbench', () => {
     const itineraryInput = document.querySelector<HTMLInputElement>('.workbench-itinerary-file-input .file-input-native')
     if (!itineraryInput) throw new Error('行程单选择器不存在')
     fireEvent.change(itineraryInput, { target: { files: [new File(['trip'], '出租车行程单.pdf', { type: 'application/pdf' })] } })
-    fireEvent.click(screen.getByRole('button', { name: '上传行程单附件' }))
+    fireEvent.click(screen.getByRole('button', { name: '上传其他附件' }))
     await waitFor(() => expect(api.createBatch).toHaveBeenCalledTimes(1))
 
     await waitFor(() => expect(uploadInput()).toBeDisabled())
@@ -185,7 +185,7 @@ describe('Workbench', () => {
     await waitFor(() => expect(api.createBatch).toHaveBeenCalledTimes(1))
 
     expect(itineraryInput).toBeDisabled()
-    const uploadItinerary = screen.getByRole('button', { name: '上传行程单附件' })
+    const uploadItinerary = screen.getByRole('button', { name: '上传其他附件' })
     expect(uploadItinerary).toBeDisabled()
     fireEvent.click(uploadItinerary)
     expect(api.uploadBatchAttachments).not.toHaveBeenCalled()
@@ -454,12 +454,12 @@ describe('Workbench', () => {
     expect(nativeClick).toHaveBeenCalledTimes(1)
     fireEvent.drop(frame, { dataTransfer: { files: [droppedFile] } })
 
-    expect(screen.getByLabelText('本次待导入文件')).toHaveTextContent('拖入发票.pdf')
+    expect(screen.getByLabelText('本次待导入发票')).toHaveTextContent('拖入发票.pdf')
     frame.focus()
     fireEvent.paste(frame, { clipboardData: { items: [{ kind: 'file', getAsFile: () => new File(['image'], '粘贴发票.png', { type: 'image/png' }) }] } })
 
     expect(frame).toHaveFocus()
-    expect(screen.getByLabelText('本次待导入文件')).toHaveTextContent('粘贴发票.png')
+    expect(screen.getByLabelText('本次待导入发票')).toHaveTextContent('粘贴发票.png')
     expect(screen.getByRole('button', { name: '创建批次并自动分类' })).toBeEnabled()
   })
 
@@ -504,10 +504,12 @@ describe('Workbench', () => {
     renderLoaded()
 
     expect(screen.getByText('新报销批次')).toBeInTheDocument()
-    expect(screen.getByText('等待添加报销文件')).toBeInTheDocument()
-    expect(screen.getByText('添加文件后自动识别、查重并分类。')).toBeInTheDocument()
-    expect(screen.getByText('添加报销文件')).toBeInTheDocument()
-    expect(screen.getByText('尚未添加报销文件。')).toBeInTheDocument()
+    expect(screen.getByText('等待添加发票')).toBeInTheDocument()
+    expect(screen.getByText('上传后自动识别、查重并分类。')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '发票' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '其他附件' })).toBeInTheDocument()
+    expect(screen.getByText('行程单、支付记录等，随批次提交')).toBeInTheDocument()
+    expect(screen.queryByText('尚未添加报销文件。')).not.toBeInTheDocument()
     expect(screen.getByText('上传后将在这里显示分类结果。')).toBeInTheDocument()
     expect(screen.getByText('选择一张发票查看和修改详情。')).toBeInTheDocument()
     expect(screen.queryByText('完成后可继续添加下一批')).not.toBeInTheDocument()
@@ -611,8 +613,8 @@ describe('Workbench', () => {
     ] } })
     fireEvent.click(screen.getByRole('button', { name: '创建批次并自动分类' }))
 
-    expect(await screen.findByText('已添加 1 个发票文件；识别到 1 个行程单，已保留为本批次附件。')).toBeInTheDocument()
-    expect(screen.getByLabelText('已上传的行程单附件')).toHaveTextContent('出租车行程单.pdf')
+    expect(await screen.findByText('已添加 1 个发票文件；识别到 1 个行程单，已归入其他附件。')).toBeInTheDocument()
+    expect(screen.getByLabelText('已上传的其他附件')).toHaveTextContent('出租车行程单.pdf')
     expect(screen.queryByRole('button', { name: /查看.*出租车行程单/ })).not.toBeInTheDocument()
   })
 
@@ -710,7 +712,7 @@ describe('Workbench', () => {
     api.fetchBatches.mockResolvedValue({ batches: [{ ...batch, title: '出租车报销', item_count: 2, attachment_count: 1 }] })
     render(<Workbench categories={['交通费']} />)
 
-    expect(await screen.findByText(/打开：出租车报销（2 张发票 · 1 个行程单；/)).toBeInTheDocument()
+    expect(await screen.findByText(/打开：出租车报销（2 张发票 · 1 个其他附件；/)).toBeInTheDocument()
     expect(screen.queryByText(/2 个文件/)).not.toBeInTheDocument()
   })
 
@@ -746,7 +748,7 @@ describe('Workbench', () => {
 
     const nextFile = new File(['dining invoice'], '招待餐饮.pdf', { type: 'application/pdf' })
     fireEvent.change(uploadInput(), { target: { files: [nextFile] } })
-    expect(screen.getByText('后续文件会加入当前批次，并保留已有分类和修改。')).toBeInTheDocument()
+    expect(screen.getByText('继续添加到当前批次')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '追加并自动分类' }))
 
     await waitFor(() => expect(api.uploadBatchItems).toHaveBeenCalledTimes(2))
@@ -1425,7 +1427,7 @@ describe('Workbench', () => {
     expect(onActiveBatchChange).not.toHaveBeenCalledWith(nextBatch.id)
     const itineraryInput = document.querySelector<HTMLInputElement>('.workbench-itinerary-file-input .file-input-native')
     expect(itineraryInput).toBeDisabled()
-    expect(screen.getByRole('button', { name: '上传行程单附件' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '其他附件上传区' })).toHaveAttribute('aria-disabled', 'true')
 
     resolveUpload?.({ items: [{ ...autoItem, id: 'item-stale', original_filename: 'stale-upload.pdf' }], exceptions: [] })
     await waitFor(() => expect(screen.getByRole('button', { name: '追加并自动分类' })).toBeDisabled())

@@ -270,7 +270,7 @@ describe('SubmissionReviewModal', () => {
 
   it('renders retained itinerary attachment names from the public attachment shape', () => {
     renderModal()
-    expect(screen.getByLabelText('随飞书提交的行程单附件')).toHaveTextContent('出租车票行程单.pdf')
+    expect(screen.getByLabelText('随飞书提交的其他附件')).toHaveTextContent('出租车票行程单.pdf')
   })
 
   it('edits displayed export data and invalidates the current visual check', async () => {

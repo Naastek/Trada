@@ -31,7 +31,7 @@ function groupByUpload(items: BatchItem[]) {
 }
 function visibleItems(items: BatchItem[]) { return ordered(items).filter((item) => item.kind === 'invoice') }
 function exportOrder(items: BatchItem[]) { return visibleItems(items).map((item) => item.id) }
-function uploadResultMessage(added: number, attachments = 0) { return attachments ? `已添加 ${added} 个发票文件；识别到 ${attachments} 个行程单，已保留为本批次附件。` : `已添加 ${added} 个发票文件。` }
+function uploadResultMessage(added: number, attachments = 0) { return attachments ? `已添加 ${added} 个发票文件；识别到 ${attachments} 个行程单，已归入其他附件。` : `已添加 ${added} 个发票文件。` }
 function withSortOrder(items: BatchItem[], order: string[]) { const rank = new Map(order.map((id, index) => [id, index])); return items.map((item) => rank.has(item.id) ? { ...item, sort_order: rank.get(item.id)! } : item) }
 function mergeById<T extends { id: string }>(current: T[], additions: T[]) { const added = new Map(additions.map((entry) => [entry.id, entry])); return [...current.map((entry) => added.get(entry.id) ?? entry), ...additions.filter((entry) => !current.some((currentEntry) => currentEntry.id === entry.id))] }
 function isSelectableCategory(category: string) { return !RESERVED_WORKBENCH_CATEGORY_NAMES.has(category) }
@@ -75,7 +75,7 @@ const noop = () => {}
 const noRefresh = async () => {}
 function batchLabel(batch: Pick<BatchSummary, 'id' | 'title'>) { return batch.title.trim() || `未命名批次（${batch.id.slice(0, 8)}）` }
 function batchTimes(batch: BatchSummary) { return `创建 ${formatBatchTime(batch.created_at)}，更新 ${formatBatchTime(batch.updated_at)}` }
-function fileCountSummary(invoiceCount: number, itineraryCount = 0) { return itineraryCount ? `${invoiceCount} 张发票 · ${itineraryCount} 个行程单` : `${invoiceCount} 张发票` }
+function fileCountSummary(invoiceCount: number, attachmentCount = 0) { return attachmentCount ? `${invoiceCount} 张发票 · ${attachmentCount} 个其他附件` : `${invoiceCount} 张发票` }
 function batchFileSummary(batch: BatchSummary) { return fileCountSummary(batch.item_count, batch.attachment_count) }
 function formatBatchTime(value: string) { const date = new Date(value); return Number.isNaN(date.getTime()) ? value || '-' : new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'short', hour12: false }).format(date) }
 function defaultBatchTitle(date = new Date()) { const pad = (value: number) => String(value).padStart(2, '0'); return `报销批次 ${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}` }
@@ -334,7 +334,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
   function discardPendingItinerariesBefore(action: () => void) {
     if (uploadingItineraries || deletingAttachmentId) return
     if (!itineraryFiles.length) { action(); return }
-    void confirm({ title: '放弃未上传的行程单？', message: `当前有 ${itineraryFiles.length} 个行程单附件尚未上传。`, impact: ['继续切换会清空这些未上传文件，它们不会随飞书审批提交。'], confirmLabel: '放弃并继续' }).then((confirmed) => {
+    void confirm({ title: '放弃未上传的附件？', message: `当前有 ${itineraryFiles.length} 个其他附件尚未上传。`, impact: ['继续切换会清空这些未上传文件，它们不会随飞书审批提交。'], confirmLabel: '放弃并继续' }).then((confirmed) => {
       if (!confirmed) return
       clearItineraryFiles()
       action()
@@ -487,7 +487,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
       setData((current) => current?.batch.id === originatingBatchId ? { ...current, items: mergeById(current.items, response.items), attachments: mergeById(current.attachments ?? [], detectedAttachments), exceptions: mergeById(current.exceptions, response.exceptions) } : current)
       setBatchAuthoritative(false)
       clearFiles()
-      setUploadResult(detectedAttachments.length ? `已添加 ${response.items.length} 个发票文件，识别到行程单附件，正在加载分类结果。` : `已添加 ${response.items.length} 个文件。`)
+      setUploadResult(detectedAttachments.length ? `已添加 ${response.items.length} 个发票文件，识别到的行程单已归入其他附件。` : `已添加 ${response.items.length} 个文件。`)
       if (await refreshBatch(originatingBatchId)) setUploadResult(detectedAttachments.length ? uploadResultMessage(response.items.length, detectedAttachments.length) : `已添加 ${response.items.length} 个文件。`)
       void loadBatches()
     } catch (cause) { if (!batch || activeBatchIdRef.current === batch.id) setError(errorMessage(cause, '上传文件失败')) }
@@ -512,23 +512,23 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
       if (activeBatchIdRef.current !== batchId) return
       setData((current) => current?.batch.id === batchId ? { ...current, attachments: mergeById(current.attachments ?? [], response.attachments) } : current)
       clearItineraryFiles()
-      setUploadResult(`已添加 ${response.attachments.length} 个行程单附件，将随本批次一同提交飞书。`)
+      setUploadResult(`已添加 ${response.attachments.length} 个其他附件，将随本批次一同提交飞书。`)
       await refreshBatch(batchId)
       void loadBatches()
-    } catch (cause) { if (!batch || activeBatchIdRef.current === batch.id) setError(errorMessage(cause, '上传行程单失败')) }
+    } catch (cause) { if (!batch || activeBatchIdRef.current === batch.id) setError(errorMessage(cause, '上传其他附件失败')) }
     finally { batchUploadInFlightRef.current = false; setUploadingItineraries(false) }
   }
   async function removeAttachment(attachment: BatchAttachment) {
     if (!data || deletingAttachmentId || batchMutationsBlocked) return
-    const confirmed = await confirm({ title: '删除行程单附件', message: `确定删除“${attachment.original_filename}”吗？`, impact: ['该文件不会随飞书审批提交。'], confirmLabel: '删除附件' })
+    const confirmed = await confirm({ title: '删除其他附件', message: `确定删除“${attachment.original_filename}”吗？`, impact: ['该文件不会随飞书审批提交。'], confirmLabel: '删除附件' })
     if (!confirmed) return
     const batchId = data.batch.id
     setDeletingAttachmentId(attachment.id); setError('')
     try {
       await deleteBatchAttachment(batchId, attachment.id)
       setData((current) => current?.batch.id === batchId ? { ...current, attachments: (current.attachments ?? []).filter((entry) => entry.id !== attachment.id) } : current)
-      setUploadResult(`已删除行程单附件“${attachment.original_filename}”。`)
-    } catch (cause) { setError(errorMessage(cause, '删除行程单附件失败')) }
+      setUploadResult(`已删除其他附件“${attachment.original_filename}”。`)
+    } catch (cause) { setError(errorMessage(cause, '删除其他附件失败')) }
     finally { setDeletingAttachmentId('') }
   }
   const closeCategoryMenu = useCallback((restoreFocus = false) => {
@@ -913,8 +913,8 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
   const exportHint = !batchAuthoritative ? '正在校验完整批次；校验完成前不能导出' : hasPendingWork ? `还有 ${pendingWorkCount} 项待处理，完成后才能导出` : unconfirmedItems.length ? `还有 ${unconfirmedItems.length} 张图片票据待人工确认` : missingAmountItems.length ? `还有 ${missingAmountItems.length} 张发票未识别到金额` : '全部票据已核对，可以提交或导出'
   const batchOperationInProgress = loading || uploading || uploadingItineraries || reordering || Boolean(resolvingId) || Boolean(deletingItemId) || Boolean(deletingAttachmentId) || hasPersistedDeletion || movingCurrentBatch || downloading !== null
   const workbenchSubmitRequirements = [
-    files.length ? `上传 ${files.length} 个已选择的报销文件` : '',
-    itineraryFiles.length ? `上传 ${itineraryFiles.length} 个已选择的行程单附件` : '',
+    files.length ? `上传 ${files.length} 个已选择的发票` : '',
+    itineraryFiles.length ? `上传 ${itineraryFiles.length} 个已选择的其他附件` : '',
     detailDirty ? '保存或撤销当前发票修改' : '',
     batchOperationInProgress ? '等待当前保存、上传或导出操作完成' : '',
     data && !batchAuthoritative ? '等待完整批次校验完成' : '',
@@ -940,7 +940,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
   const overviewStatus = readOnlyApproval
     ? { tone: readOnlyApproval.status === 'approved' ? 'ready' : readOnlyApproval.status === 'pending' ? 'neutral' : 'attention', title: { pending: '飞书审批中', approved: '飞书已通过', rejected: '飞书已拒绝', canceled: '飞书已撤销' }[readOnlyApproval.status], detail: '这是提交时的只读报销快照。' }
     : !data && !restoringBatch && files.length === 0 && itineraryFiles.length === 0
-    ? { tone: 'neutral', title: '等待添加报销文件', detail: '添加文件后自动识别、查重并分类。' }
+    ? { tone: 'neutral', title: '等待添加发票', detail: '上传后自动识别、查重并分类。' }
     : workbenchSubmitRequirements.length
       ? { tone: 'attention', title: '还不能提交飞书审批', detail: `请完成：${workbenchSubmitRequirements.join('；')}` }
       : { tone: 'ready', title: '批次资料已齐全', detail: '点击提交后，还需逐票核对并选择所属公司及必填关联审批。' }
@@ -949,7 +949,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
   if (!hasPresentedWorkbench && requestedBatchId && data?.batch.id !== requestedBatchId) return <div className="workbench"><LoadingState message="正在恢复报销批次..." /></div>
 
   return <div className={readOnlyApproval ? 'workbench workbench--readonly' : 'workbench'}>
-    <h2 className="sr-only">上传发票与行程单附件</h2>
+    <h2 className="sr-only">上传发票与其他附件</h2>
     <section className="workbench-overview" aria-labelledby="workbench-title">
       <div className="workbench-overview__primary">
         <div className="workbench-overview__identity">{readOnlyApproval ? <span>审批记录 · 只读</span> : null}<h2 id="workbench-title">{data ? batchLabel(data.batch) : restoringBatch ? '正在恢复报销批次' : '新报销批次'}</h2></div>
@@ -968,19 +968,21 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
     <div className="workbench-flow">
       <aside className="workbench-queue" aria-label="上传队列" ref={queueRef}>
         <header><h3>本批次文件 <span>{fileCountSummary(exportItems.length, attachments.length)}</span></h3></header>
-        {readOnlyApproval ? <><p className="workbench-queue__status">这是已提交审批的文件快照，只能查看。</p>{attachments.length ? <ul aria-label="随审批提交的行程单附件" className="workbench-itinerary-list">{attachments.map((attachment) => <li key={attachment.id}><a href={batchAttachmentFileUrl(data?.batch.id ?? '', attachment.id)} rel="noreferrer" target="_blank">{attachment.original_filename}</a><small>{Math.max(1, Math.round(attachment.stored_size_bytes / 1024))} KB</small></li>)}</ul> : null}</> : <section className={files.length ? 'workbench-queue-import workbench-queue-import--ready' : 'workbench-queue-import'} aria-labelledby="workbench-import-title">
-          <div className="workbench-queue-import__heading"><FolderInput aria-hidden="true" size={17} /><div><h4 id="workbench-import-title">{data ? '继续向当前批次添加文件' : restoringBatch ? '正在恢复已有批次' : '添加报销文件'}</h4>{data ? <p>后续文件会加入当前批次，并保留已有分类和修改。</p> : restoringBatch ? <p>文件列表和分类结果加载完成后可继续操作。</p> : null}</div></div>
-          <div className="workbench-queue-import__actions"><FileInput accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png" className="workbench-queue-file-input" disabled={loading || uploading || uploadingItineraries || batchMutationsBlocked} files={files} instruction="选择、拖拽或粘贴文件" label="报销文件" multiple placeholder="支持 PDF、JPG 和 PNG；行程单会移到独立附件区" onFilesSelect={selectReimbursementFiles} /><div className="workbench-upload-category"><NativeSelectField disabled={loading || uploading || uploadingItineraries || batchMutationsBlocked} label="本次文件分类" options={[{ value: '', label: '自动识别分类' }, ...categoryNames.map((category) => ({ value: category, label: category }))]} value={uploadCategory} onChange={setUploadCategory} /></div><Button disabled={files.length === 0 || uploading || uploadingItineraries || loading || batchMutationsBlocked} variant="primary" onClick={() => void upload()}>{uploading ? uploadCategory ? `正在上传并归入${uploadCategory}` : '正在识别、查重和分类' : uploadCategory ? data ? `追加并归入${uploadCategory}` : `创建批次并归入${uploadCategory}` : data ? '追加并自动分类' : '创建批次并自动分类'}</Button></div>
-          {uploading || files.length || restoringBatch ? <div className="workbench-upload-progress"><CheckCircle2 aria-hidden="true" size={15} /><span>{uploading ? '正在读取票面并分配分类' : files.length ? `本次已选择 ${files.length} 个文件` : '正在加载已有文件'}</span><progress max={Math.max(files.length, 1)} value={uploading || restoringBatch ? 0.65 : 1} /></div> : null}
-          {files.length ? <div className="workbench-import-files" aria-label="本次待导入文件"><strong>本次导入{uploadCategory ? ` · ${uploadCategory}` : ' · 自动分类'}</strong><span>{files.slice(0, 3).map((file) => file.name).join('、')}{files.length > 3 ? `，另有 ${files.length - 3} 个文件` : ''}</span><TextAction onClick={clearFiles}>清空</TextAction></div> : null}
-        </section>}
-        {!readOnlyApproval ? <section className={itineraryFiles.length ? 'workbench-itinerary-upload workbench-itinerary-upload--ready' : 'workbench-itinerary-upload'} aria-labelledby="workbench-itinerary-title">
-          <div className="workbench-queue-import__heading"><Paperclip aria-hidden="true" size={17} /><div><h4 id="workbench-itinerary-title">出租车票行程单</h4><p>不参与分类、金额合计或逐票复核，将作为单独附件随本批次提交飞书。</p></div></div>
-          <FileInput accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png" className="workbench-itinerary-file-input" disabled={loading || uploading || uploadingItineraries || batchMutationsBlocked} files={itineraryFiles} instruction="选择、拖拽或粘贴行程单" label="行程单附件" multiple placeholder="支持 PDF、JPG 和 PNG" onFilesSelect={setItineraryFiles} />
-          <div className="workbench-itinerary-upload__actions"><Button disabled={itineraryFiles.length === 0 || uploading || uploadingItineraries || loading || batchMutationsBlocked} icon={<Paperclip size={15} />} variant="secondary" onClick={() => void uploadItineraries()}>{uploadingItineraries ? '正在上传行程单…' : '上传行程单附件'}</Button>{itineraryFiles.length ? <span>{itineraryFiles.length} 个文件：{itineraryFiles.map((file) => file.name).join('、')}</span> : null}{itineraryFiles.length ? <TextAction disabled={uploading || uploadingItineraries} onClick={clearItineraryFiles}>清空</TextAction> : null}</div>
-          {attachments.length ? <ul aria-label="已上传的行程单附件" className="workbench-itinerary-list">{attachments.map((attachment) => <li key={attachment.id}><a href={batchAttachmentFileUrl(data?.batch.id ?? '', attachment.id)} rel="noreferrer" target="_blank">{attachment.original_filename}</a><small>{Math.max(1, Math.round(attachment.stored_size_bytes / 1024))} KB</small><IconButton disabled={batchMutationsBlocked || Boolean(deletingAttachmentId)} icon={<Trash2 aria-hidden="true" size={14} />} label={deletingAttachmentId === attachment.id ? `正在删除：${attachment.original_filename}` : `删除行程单附件：${attachment.original_filename}`} onClick={() => void removeAttachment(attachment)} /></li>)}</ul> : <p className="workbench-itinerary-upload__empty">尚未添加行程单附件。</p>}
-        </section> : null}
-        <div className="workbench-queue__list">{uploadGroups.map((group) => <section className="workbench-upload-group" aria-label={`第 ${group.sequence} 批导入`} key={group.sequence}><div className="workbench-upload-group__divider"><span>第 {group.sequence} 批 · {uploadTime(group.items[0]!.created_at)}</span></div>{group.items.map((item) => { const index = exportItems.findIndex((entry) => entry.id === item.id); const needsReview = item.requires_manual_review && !item.information_confirmed; return <div className={['workbench-queue__row', selectedItem?.id === item.id ? 'workbench-queue__row--active' : '', selectedItemIds.has(item.id) ? 'workbench-queue__row--checked' : '', isUnrecognizedInvoice(item) ? 'workbench-queue__row--unrecognized' : '', needsReview ? 'workbench-queue__row--review-required' : ''].filter(Boolean).join(' ')} key={item.id} onContextMenu={(event) => { const trigger = event.currentTarget.querySelector<HTMLInputElement>('.workbench-queue__check input'); if (!trigger || item.kind !== 'invoice' || batchMutationsBlocked) return; event.preventDefault(); openCategoryMenu(item, { x: event.clientX, y: event.clientY }, trigger) }}><label className="workbench-queue__check"><input aria-label={`选择发票：${item.original_filename}`} checked={selectedItemIds.has(item.id)} disabled={batchMutationsBlocked || item.kind !== 'invoice'} type="checkbox" onChange={() => toggleBatchSelection(item.id)} /></label><button className="workbench-queue__item" type="button" onClick={() => requestDetailSelection(item.id)}>{isUnrecognizedInvoice(item) || needsReview ? <AlertTriangle aria-hidden="true" size={14} /> : <CheckCircle2 aria-hidden="true" size={14} />}<span>{index + 1}</span><strong title={item.original_filename}>{item.original_filename}</strong><b>{formatAmount(item.amount_cents)}</b></button><IconButton className="workbench-queue__delete" disabled={Boolean(deletingItemId) || (batchMutationsBlocked && item.classification_status !== 'deleting')} icon={<Trash2 aria-hidden="true" size={14} />} label={deletingItemId === item.id ? `正在删除：${item.original_filename}` : `从本批次导入文件删除：${item.original_filename}`} onClick={() => void removeItem(item)} /></div> })}</section>)}{!data && !restoringBatch ? <EmptyState message="尚未添加报销文件。" /> : null}</div>
+        {readOnlyApproval ? <><p className="workbench-queue__status">这是已提交审批的文件快照，只能查看。</p>{attachments.length ? <ul aria-label="随审批提交的其他附件" className="workbench-itinerary-list">{attachments.map((attachment) => <li key={attachment.id}><a href={batchAttachmentFileUrl(data?.batch.id ?? '', attachment.id)} rel="noreferrer" target="_blank">{attachment.original_filename}</a><small>{Math.max(1, Math.round(attachment.stored_size_bytes / 1024))} KB</small></li>)}</ul> : null}</> : <div className="workbench-upload-zones">
+          <section className={files.length ? 'workbench-queue-import workbench-document-zone workbench-queue-import--ready' : 'workbench-queue-import workbench-document-zone'} aria-labelledby="workbench-import-title">
+            <div className="workbench-queue-import__heading"><FolderInput aria-hidden="true" size={17} /><div><h4 id="workbench-import-title">发票</h4>{data ? <p>继续添加到当前批次</p> : restoringBatch ? <p>正在恢复已有批次</p> : null}</div></div>
+            <div className="workbench-queue-import__actions"><FileInput accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png" className="workbench-queue-file-input" disabled={loading || uploading || uploadingItineraries || batchMutationsBlocked} files={files} instruction="选择、拖拽或粘贴发票" label="发票" multiple placeholder="PDF、JPG、PNG" onFilesSelect={selectReimbursementFiles} /><div className="workbench-upload-category"><NativeSelectField disabled={loading || uploading || uploadingItineraries || batchMutationsBlocked} label="本次文件分类" options={[{ value: '', label: '自动识别分类' }, ...categoryNames.map((category) => ({ value: category, label: category }))]} value={uploadCategory} onChange={setUploadCategory} /></div><Button disabled={files.length === 0 || uploading || uploadingItineraries || loading || batchMutationsBlocked} variant="primary" onClick={() => void upload()}>{uploading ? uploadCategory ? `正在上传并归入${uploadCategory}` : '正在识别、查重和分类' : uploadCategory ? data ? `追加并归入${uploadCategory}` : `创建批次并归入${uploadCategory}` : data ? '追加并自动分类' : '创建批次并自动分类'}</Button></div>
+            {uploading || files.length || restoringBatch ? <div className="workbench-upload-progress"><CheckCircle2 aria-hidden="true" size={15} /><span>{uploading ? '正在识别并分类' : files.length ? `已选择 ${files.length} 个发票文件` : '正在加载已有文件'}</span><progress max={Math.max(files.length, 1)} value={uploading || restoringBatch ? 0.65 : 1} /></div> : null}
+            {files.length ? <div className="workbench-import-files" aria-label="本次待导入发票"><strong>{uploadCategory || '自动分类'}</strong><span>{files.slice(0, 3).map((file) => file.name).join('、')}{files.length > 3 ? `，另有 ${files.length - 3} 个文件` : ''}</span><TextAction onClick={clearFiles}>清空</TextAction></div> : null}
+          </section>
+          <section className={itineraryFiles.length ? 'workbench-queue-import workbench-document-zone workbench-queue-import--ready' : 'workbench-queue-import workbench-document-zone'} aria-labelledby="workbench-itinerary-title">
+            <div className="workbench-queue-import__heading"><Paperclip aria-hidden="true" size={17} /><div><h4 id="workbench-itinerary-title">其他附件</h4><p>行程单、支付记录等，随批次提交</p></div></div>
+            <FileInput accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png" className="workbench-itinerary-file-input" disabled={loading || uploading || uploadingItineraries || batchMutationsBlocked} files={itineraryFiles} instruction="选择、拖拽或粘贴附件" label="其他附件" multiple placeholder="PDF、JPG、PNG" onFilesSelect={setItineraryFiles} />
+            {itineraryFiles.length ? <div className="workbench-itinerary-upload__actions"><Button disabled={uploading || uploadingItineraries || loading || batchMutationsBlocked} icon={<Paperclip size={15} />} variant="secondary" onClick={() => void uploadItineraries()}>{uploadingItineraries ? '正在上传…' : '上传其他附件'}</Button><span>{itineraryFiles.length} 个文件：{itineraryFiles.map((file) => file.name).join('、')}</span><TextAction disabled={uploading || uploadingItineraries} onClick={clearItineraryFiles}>清空</TextAction></div> : null}
+            {attachments.length ? <ul aria-label="已上传的其他附件" className="workbench-itinerary-list">{attachments.map((attachment) => <li key={attachment.id}><a href={batchAttachmentFileUrl(data?.batch.id ?? '', attachment.id)} rel="noreferrer" target="_blank">{attachment.original_filename}</a><small>{Math.max(1, Math.round(attachment.stored_size_bytes / 1024))} KB</small><IconButton disabled={batchMutationsBlocked || Boolean(deletingAttachmentId)} icon={<Trash2 aria-hidden="true" size={14} />} label={deletingAttachmentId === attachment.id ? `正在删除：${attachment.original_filename}` : `删除其他附件：${attachment.original_filename}`} onClick={() => void removeAttachment(attachment)} /></li>)}</ul> : null}
+          </section>
+        </div>}
+        <div className="workbench-queue__list">{uploadGroups.map((group) => <section className="workbench-upload-group" aria-label={`第 ${group.sequence} 批导入`} key={group.sequence}><div className="workbench-upload-group__divider"><span>第 {group.sequence} 批 · {uploadTime(group.items[0]!.created_at)}</span></div>{group.items.map((item) => { const index = exportItems.findIndex((entry) => entry.id === item.id); const needsReview = item.requires_manual_review && !item.information_confirmed; return <div className={['workbench-queue__row', selectedItem?.id === item.id ? 'workbench-queue__row--active' : '', selectedItemIds.has(item.id) ? 'workbench-queue__row--checked' : '', isUnrecognizedInvoice(item) ? 'workbench-queue__row--unrecognized' : '', needsReview ? 'workbench-queue__row--review-required' : ''].filter(Boolean).join(' ')} key={item.id} onContextMenu={(event) => { const trigger = event.currentTarget.querySelector<HTMLInputElement>('.workbench-queue__check input'); if (!trigger || item.kind !== 'invoice' || batchMutationsBlocked) return; event.preventDefault(); openCategoryMenu(item, { x: event.clientX, y: event.clientY }, trigger) }}><label className="workbench-queue__check"><input aria-label={`选择发票：${item.original_filename}`} checked={selectedItemIds.has(item.id)} disabled={batchMutationsBlocked || item.kind !== 'invoice'} type="checkbox" onChange={() => toggleBatchSelection(item.id)} /></label><button className="workbench-queue__item" type="button" onClick={() => requestDetailSelection(item.id)}>{isUnrecognizedInvoice(item) || needsReview ? <AlertTriangle aria-hidden="true" size={14} /> : <CheckCircle2 aria-hidden="true" size={14} />}<span>{index + 1}</span><strong title={item.original_filename}>{item.original_filename}</strong><b>{formatAmount(item.amount_cents)}</b></button><IconButton className="workbench-queue__delete" disabled={Boolean(deletingItemId) || (batchMutationsBlocked && item.classification_status !== 'deleting')} icon={<Trash2 aria-hidden="true" size={14} />} label={deletingItemId === item.id ? `正在删除：${item.original_filename}` : `从本批次导入文件删除：${item.original_filename}`} onClick={() => void removeItem(item)} /></div> })}</section>)}</div>
         {!readOnlyApproval && (batchesLoading ? <LoadingState message="正在加载已有批次..." /> : batchesError ? <ErrorState message={batchesError} action={<Button onClick={() => void loadBatches()}>重试</Button>} /> : batches.length ? <details className="workbench-batches"><summary>切换报销批次（{batches.length}）</summary><p>每个账号最多保留 3 个未提交批次；达到上限后，请在这里删除旧批次。</p><div>{batches.map((batch) => <span className="workbench-batch" key={batch.id}><TextAction disabled={loading || uploading || uploadingItineraries || Boolean(deletingAttachmentId) || movingCurrentBatch || Boolean(deletingBatchId) || Boolean(deletingItemId)} onClick={() => openBatch(batch.id)}>{batch.id === activeBatchId ? `当前：${batchLabel(batch)}` : `打开：${batchLabel(batch)}`}（{batchFileSummary(batch)}；{batchTimes(batch)}）</TextAction><TextAction aria-label={`删除批次：${batchLabel(batch)}`} danger disabled={loading || uploading || uploadingItineraries || Boolean(deletingAttachmentId) || Boolean(deletingBatchId) || Boolean(deletingItemId) || (batch.id === data?.batch.id && batchMutationsBlocked)} onClick={() => void removeBatch(batch)}>{deletingBatchId === batch.id ? '正在删除…' : '删除'}</TextAction></span>)}</div></details> : null)}
         {!readOnlyApproval && data ? <TextAction aria-label="新建批次" disabled={loading || uploading || uploadingItineraries || Boolean(deletingAttachmentId) || movingCurrentBatch || Boolean(deletingItemId)} onClick={startNewBatch}>结束当前操作，开始新批次</TextAction> : null}
       </aside>

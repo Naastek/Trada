@@ -111,7 +111,7 @@ describe('Expenses Design Mode', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '上传发票与行程单附件' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '上传发票与其他附件' })).toBeInTheDocument()
     expect(screen.getByText('设计模式报销管理员')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: '我的飞书' }))
     await userEvent.click(screen.getByRole('button', { name: '飞书集成' }))
