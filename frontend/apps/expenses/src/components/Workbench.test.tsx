@@ -278,6 +278,25 @@ describe('Workbench', () => {
     expect(screen.getByRole('button', { name: '选择本次飞书主体' })).toBeEnabled()
   })
 
+  it('shows the actionable backend error when the selected Feishu subject preview fails', async () => {
+    const primaryPreview = { batchId: batch.id, batchUpdatedAt: batch.updated_at, connectionId: 'primary', connectionName: '主飞书', connectionRevision: 2, reimbursementPerson: 'Operator', totalAmountCents: 4800, invoiceCount: 1, summary: '报销人：Operator', details: [], submitMode: 'review' as const, accountOptionId: 'bank-option', accountBindingKey: 'account-v1', feishuUserId: 'feishu-operator', feishuUserName: '飞书操作员', attachments: ['报销明细.xlsx'], itineraryAttachments: [], connectFields: [] }
+    api.fetchFeishuStatus.mockResolvedValue({ connections: [{ id: 'primary', name: '主飞书', enabled: true, submitMode: 'review' }, { id: 'guanghui', name: '广荟食品', enabled: true, submitMode: 'review' }], identities: [{ connectionId: 'primary', authUserId: 'user-1' }, { connectionId: 'guanghui', authUserId: 'user-1' }], defaultConnectionId: 'primary' })
+    api.previewFeishuSubmission.mockImplementation(async (_batchId: string, connectionId: string) => {
+      if (connectionId === 'guanghui') throw new Error('尚未同步飞书原生收款账户。请填写本人已通过的费用报销审批编号完成同步。')
+      return primaryPreview
+    })
+    renderLoaded({ batch, items: [autoItem], exceptions: [] })
+    await uploadFile()
+
+    fireEvent.click(screen.getByRole('button', { name: '提交飞书费用报销' }))
+    await screen.findByRole('heading', { name: '提交前核对发票' })
+    fireEvent.click(screen.getByRole('button', { name: '选择本次飞书主体' }))
+    fireEvent.click(screen.getByRole('option', { name: '广荟食品' }))
+
+    expect(await screen.findByText('尚未同步飞书原生收款账户。请填写本人已通过的费用报销审批编号完成同步。')).toBeInTheDocument()
+    expect(screen.queryByText('加载所选飞书主体的提交信息失败')).not.toBeInTheDocument()
+  })
+
   it('shows an OpenAPI submission failure without claiming success', async () => {
     const preview = { batchId: batch.id, batchUpdatedAt: batch.updated_at, connectionId: 'primary', connectionName: '主飞书', connectionRevision: 2, reimbursementPerson: 'Operator', totalAmountCents: 4800, invoiceCount: 1, summary: '报销人：Operator', details: [{ category: '交通费', reimbursementType: '交通费', amountCents: 4800, invoiceCount: 1 }], submitMode: 'review', accountOptionId: 'bank-option', accountBindingKey: 'account-v1', feishuUserId: 'feishu-operator', feishuUserName: '飞书操作员', attachments: ['报销明细.xlsx', '报销附件.pdf'], connectFields: [] }
     api.previewFeishuSubmission.mockResolvedValue(preview)

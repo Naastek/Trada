@@ -678,6 +678,11 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
 .feishu-subject-card__icon { display: grid; width: 32px; height: 32px; place-items: center; border-radius: 7px; color: var(--color-brand); background: var(--color-brand-soft); }
 .feishu-subject-card__account { display: flex; align-items: flex-start; gap: 10px; padding-top: 12px; border-top: 1px solid var(--color-divider); }
 .feishu-subject-card__account strong { font-size: 13px; }
+.feishu-subject-card__native-account { display: grid; gap: 10px; padding-top: 12px; border-top: 1px solid var(--color-divider); }
+.feishu-subject-card__native-account > div:first-child { display: grid; gap: 4px; }
+.feishu-subject-card__native-account > div:first-child span { color: var(--color-text-secondary); font-size: 12px; }
+.feishu-subject-card__native-account-sync { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; }
+.feishu-subject-card__native-account-sync .button { white-space: nowrap; }
 .feishu-subject-card__actions { display: flex; min-width: 150px; flex-direction: column; align-items: stretch; justify-content: center; gap: 8px; padding-left: 16px; border-left: 1px solid var(--color-divider); }
 .feishu-subject-card__actions .button { justify-content: center; white-space: nowrap; }
 .feishu-subject-card__actions > span { max-width: 150px; text-align: center; }
@@ -807,6 +812,7 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
   .feishu-connections__heading .button { width: 100%; justify-content: center; }
   .feishu-mappings__toolbar .button { width: 100%; justify-content: center; }
   .feishu-subject-card { grid-template-columns: 1fr; }
+  .feishu-subject-card__native-account-sync { grid-template-columns: 1fr; }
   .feishu-subject-card__actions { min-width: 0; padding-top: 12px; padding-left: 0; border-top: 1px solid var(--color-divider); border-left: 0; }
   .feishu-config-workspace__header { align-items: stretch; flex-direction: column; }
   .feishu-config-workspace__actions { justify-content: space-between; }

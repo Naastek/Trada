@@ -163,6 +163,8 @@ describe('SubmissionReviewModal', () => {
       connectionName: '广荟食品',
       workflowFields: [
         { widgetId: 'company', selectionKey: 'company', name: '公司名称', type: 'radioV2', required: true, placement: 'topLevel', categories: [], options: [{ value: 'guanghui', label: '广荟食品' }] },
+        { widgetId: 'business-type', selectionKey: 'business-type', name: '业务类型', type: 'radioV2', required: true, placement: 'topLevel', categories: [], options: [{ value: 'daily-expense', label: '日常费用' }] },
+        { widgetId: 'reimbursement-method', selectionKey: 'reimbursement-method', name: '报销方式', type: 'radioV2', required: true, placement: 'topLevel', categories: [], options: [{ value: 'employee', label: '员工报销' }] },
         { widgetId: 'vat', selectionKey: 'vat:transport', name: '是否增值税专票', type: 'radioV2', required: true, placement: 'detailRow', categories: ['交通费'], options: [{ value: 'yes', label: '是' }, { value: 'no', label: '否' }] },
         { widgetId: 'tax', selectionKey: 'tax:transport', name: '税额', type: 'number', required: true, placement: 'detailRow', categories: ['交通费'], options: [], visibleWhen: { selectionKey: 'vat:transport', values: ['yes'] } },
       ],
@@ -174,9 +176,11 @@ describe('SubmissionReviewModal', () => {
     fireEvent.click(screen.getByRole('button', { name: '选择公司名称' }))
     fireEvent.click(screen.getByRole('option', { name: '广荟食品' }))
     expect(onWorkflowValueChange).toHaveBeenCalledWith('company', 'guanghui')
+    expect(screen.getByRole('button', { name: '选择业务类型' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '选择报销方式' })).toBeInTheDocument()
     expect(screen.queryByLabelText('交通费 · 税额')).not.toBeInTheDocument()
 
-    rerender(<SubmissionReviewModal {...props} workflowValues={{ company: 'guanghui', 'vat:transport': 'yes' }} />)
+    rerender(<SubmissionReviewModal {...props} workflowValues={{ company: 'guanghui', 'business-type': 'daily-expense', 'reimbursement-method': 'employee', 'vat:transport': 'yes' }} />)
     expect(screen.getByLabelText('交通费 · 税额')).toBeInTheDocument()
   })
 

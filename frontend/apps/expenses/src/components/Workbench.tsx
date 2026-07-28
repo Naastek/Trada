@@ -876,8 +876,8 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
       setFeishuCompanyOptionId((current) => preview.companyField?.options.some((option) => option.value === current) ? current : '')
       setFeishuWorkflowValues((current) => Object.fromEntries((preview.workflowFields ?? []).flatMap((field) => field.options.length && !field.options.some((option) => option.value === current[field.selectionKey]) ? [] : current[field.selectionKey] ? [[field.selectionKey, current[field.selectionKey]]] : [])))
       return true
-    } catch {
-      if (requestSequence === feishuPreviewRequestSequence.current && feishuConnectionIdRef.current === connectionId) setFeishuSubmitError(failureMessage)
+    } catch (cause) {
+      if (requestSequence === feishuPreviewRequestSequence.current && feishuConnectionIdRef.current === connectionId) setFeishuSubmitError(errorMessage(cause, failureMessage))
       return false
     } finally { if (requestSequence === feishuPreviewRequestSequence.current) setFeishuPreviewLoading(false) }
   }
