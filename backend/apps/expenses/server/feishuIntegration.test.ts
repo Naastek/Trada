@@ -106,6 +106,27 @@ function mixedExpenseConnectDefinition() {
   return definition
 }
 
+function guanghuiDefinition() {
+  const definition = nativeAccountDefinition()
+  definition.form = definition.form.filter((widget) => widget.id !== 'company')
+  const details = definition.form.find((widget) => widget.id === config().fields.details) as { children: Array<Record<string, unknown>> }
+  const amount = details.children.find((widget) => widget.id === config().fields.detailAmount)!
+  amount.id = 'guanghui-total-amount'
+  amount.name = '金额'
+  details.children.splice(details.children.indexOf(amount), 0,
+    { id: 'guanghui-vat-special', name: '是否增值税专票', type: 'radioV2', required: true, option: [{ value: 'vat-yes', text: '是' }, { value: 'vat-no', text: '否' }] },
+    { id: 'guanghui-net-amount', name: '不含税金额', type: 'number', required: true, display_condition: { expressions: [{ source_widget: { id: 'guanghui-vat-special' }, compare_type: 'is', standard_value: 'vat-yes' }] } },
+    { id: 'guanghui-tax-rate', name: '税率', type: 'radioV2', required: true, option: [{ value: 'tax-6', text: '6%' }, { value: 'tax-13', text: '13%' }], display_condition: { expressions: [{ source_widget: { id: 'guanghui-vat-special' }, compare_type: 'is', standard_value: 'vat-yes' }] } },
+    { id: 'guanghui-tax-amount', name: '税额', type: 'number', required: true, display_condition: { expressions: [{ source_widget: { id: 'guanghui-vat-special' }, compare_type: 'is', standard_value: 'vat-yes' }] } },
+  )
+  definition.form.unshift(
+    { id: 'guanghui-company', name: '公司名称', type: 'radioV2', required: true, option: [{ value: 'guanghui-food', text: '广荟食品' }] },
+    { id: 'guanghui-business-type', name: '业务类型', type: 'radioV2', required: true, option: [{ value: 'daily-expense', text: '日常费用' }] },
+    { id: 'guanghui-reimbursement-method', name: '报销方式', type: 'radioV2', required: true, option: [{ value: 'employee', text: '员工报销' }] },
+  )
+  return definition
+}
+
 function activityInstance(activityType: string, description: string) {
   return {
     approval_code: 'activity-approval',
@@ -585,6 +606,109 @@ describe('Expenses Feishu integration', () => {
       companyWidgetType: 'radioV2',
     })
     expect(api.getApprovalDefinition).toHaveBeenCalledWith(expect.objectContaining({ appId: 'cli_test', approvalCode: 'approval-1' }))
+    integration.close()
+  })
+
+  it('recognizes Guanghui total amount without changing the Shanghai workflow mapping', async () => {
+    const { api, integration } = await fixture()
+    api.getApprovalDefinition.mockResolvedValueOnce(guanghuiDefinition())
+    integration.saveConnectionDraft({
+      ...config(),
+      id: 'guanghui',
+      name: '广荟食品',
+      appId: 'cli_guanghui',
+      appSecret: 'guanghui-secret',
+      fields: { reason: '', details: '', detailType: '', detailContent: '', detailDate: '', detailAmount: '', account: '', attachments: '' },
+      categoryOptions: {},
+    }, admin)
+
+    await expect(integration.readDefinition(admin, 'guanghui')).resolves.toMatchObject({
+      fields: { detailAmount: 'guanghui-total-amount' },
+    })
+    integration.close()
+  })
+
+  it('exposes Guanghui-only required fields without adding them to the Shanghai preview', async () => {
+    const { api, integration } = await fixture()
+    const definition = guanghuiDefinition()
+    const account = definition.form.find((widget) => widget.id === config().fields.account)!
+    account.type = 'radioV2'
+    account.option = [{ value: 'bank-option-1', text: '工资卡' }]
+    const shanghaiDefinition = nativeAccountDefinition()
+    const shanghaiAccount = shanghaiDefinition.form.find((widget) => widget.id === config().fields.account)!
+    shanghaiAccount.type = 'radioV2'
+    shanghaiAccount.option = [{ value: 'bank-option-1', text: '工资卡' }]
+    api.getApprovalDefinition.mockImplementation(async (connection) => connection.id === 'guanghui' ? definition : shanghaiDefinition)
+    integration.saveConnection({ ...config(), name: '上海实创', fields: { ...config().fields, company: 'company' } }, admin)
+    integration.saveConnection({
+      ...config(),
+      id: 'guanghui',
+      name: '广荟食品',
+      appId: 'cli_guanghui',
+      appSecret: 'guanghui-secret',
+      fields: { ...config().fields, company: '', detailAmount: 'guanghui-total-amount' },
+    }, admin)
+    await integration.upsertIdentityLink({ connectionId: 'primary', authUserId: actor.authUserId, feishuUserId: 'shanghai-user', feishuUserName: '上海用户', accountOptionId: 'bank-option-1' }, admin)
+    await integration.upsertIdentityLink({ connectionId: 'guanghui', authUserId: actor.authUserId, feishuUserId: 'guanghui-user', feishuUserName: '广荟用户', accountOptionId: 'bank-option-1' }, admin)
+
+    const guanghui = await integration.preview('batch-1', actor, 'guanghui')
+    expect(guanghui.workflowFields).toEqual(expect.arrayContaining([
+      expect.objectContaining({ widgetId: 'guanghui-company', selectionKey: 'guanghui-company', name: '公司名称', type: 'radioV2', placement: 'topLevel' }),
+      expect.objectContaining({ widgetId: 'guanghui-business-type', name: '业务类型', placement: 'topLevel' }),
+      expect.objectContaining({ widgetId: 'guanghui-reimbursement-method', name: '报销方式', placement: 'topLevel' }),
+      expect.objectContaining({ widgetId: 'guanghui-vat-special', selectionKey: 'guanghui-vat-special:travel-option', name: '是否增值税专票', placement: 'detailRow', categories: ['差旅费'] }),
+      expect.objectContaining({ widgetId: 'guanghui-tax-rate', selectionKey: 'guanghui-tax-rate:transport-option', name: '税率', placement: 'detailRow', categories: ['交通费'], visibleWhen: { selectionKey: 'guanghui-vat-special:transport-option', values: ['vat-yes'] } }),
+    ]))
+    await expect(integration.preview('batch-1', actor, 'primary')).resolves.toMatchObject({ workflowFields: [] })
+    integration.close()
+  })
+
+  it('validates and submits Guanghui workflow values only on the Guanghui connection', async () => {
+    const { api, integration } = await fixture()
+    const definition = guanghuiDefinition()
+    const account = definition.form.find((widget) => widget.id === config().fields.account)!
+    account.type = 'radioV2'
+    account.option = [{ value: 'bank-option-1', text: '工资卡' }]
+    api.getApprovalDefinition.mockResolvedValue(definition)
+    integration.saveConnection({
+      ...config(),
+      id: 'guanghui',
+      name: '广荟食品',
+      appId: 'cli_guanghui',
+      appSecret: 'guanghui-secret',
+      fields: { ...config().fields, company: '', detailAmount: 'guanghui-total-amount' },
+    }, admin)
+    await integration.upsertIdentityLink({ connectionId: 'guanghui', authUserId: actor.authUserId, feishuUserId: 'guanghui-user', feishuUserName: '广荟用户', accountOptionId: 'bank-option-1' }, admin)
+    const preview = await integration.preview('batch-1', actor, 'guanghui')
+    const workflowValues = {
+      'guanghui-company': 'guanghui-food',
+      'guanghui-business-type': 'daily-expense',
+      'guanghui-reimbursement-method': 'employee',
+      'guanghui-vat-special:travel-option': 'vat-yes',
+      'guanghui-net-amount:travel-option': '100',
+      'guanghui-tax-rate:travel-option': 'tax-6',
+      'guanghui-tax-amount:travel-option': '6',
+      'guanghui-vat-special:transport-option': 'vat-no',
+    }
+
+    await expect(integration.submit('batch-1', actor, { ...preview, workflowValues: {} })).rejects.toThrow('请选择公司名称')
+    await integration.submit('batch-1', actor, { ...preview, workflowValues })
+
+    const form = api.createInstance.mock.calls[0]![1].form as Array<{ id: string; type: string; value: unknown }>
+    expect(form).toEqual(expect.arrayContaining([
+      { id: 'guanghui-company', type: 'radioV2', value: 'guanghui-food' },
+      { id: 'guanghui-business-type', type: 'radioV2', value: 'daily-expense' },
+      { id: 'guanghui-reimbursement-method', type: 'radioV2', value: 'employee' },
+    ]))
+    const detailRows = form.find((field) => field.id === config().fields.details)!.value as Array<Array<{ id: string; type: string; value: unknown }>>
+    expect(detailRows[0]).toEqual(expect.arrayContaining([
+      { id: 'guanghui-vat-special', type: 'radioV2', value: 'vat-yes' },
+      { id: 'guanghui-net-amount', type: 'number', value: 100 },
+      { id: 'guanghui-tax-rate', type: 'radioV2', value: 'tax-6' },
+      { id: 'guanghui-tax-amount', type: 'number', value: 6 },
+    ]))
+    expect(detailRows[1]).toContainEqual({ id: 'guanghui-vat-special', type: 'radioV2', value: 'vat-no' })
+    expect(detailRows[1]).not.toEqual(expect.arrayContaining([expect.objectContaining({ id: 'guanghui-tax-amount' })]))
     integration.close()
   })
 

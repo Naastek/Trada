@@ -614,6 +614,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       if (!options.feishuIntegration) throw new HttpError(503, '飞书集成尚未启用')
       const payload = isPlainObject(request.body) ? request.body : {}
       const rawConnectSelections = isPlainObject(payload.connectSelections) ? payload.connectSelections : {}
+      const rawWorkflowValues = isPlainObject(payload.workflowValues) ? payload.workflowValues : {}
       const pdfExportSettings = repository.getPdfExportSettings()
       if (typeof payload.pdfExportSettingsRevision !== 'string' || payload.pdfExportSettingsRevision !== pdfExportSettingsRevision(pdfExportSettings)) {
         throw new HttpError(409, 'PDF 四角导出设置已变化，请重新预览后提交')
@@ -637,6 +638,12 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
         if (widgetId.length > 500 || typeof instanceCode !== 'string' || instanceCode.length > 500) return []
         return [[widgetId, instanceCode]]
       }))
+      const workflowEntries = Object.entries(rawWorkflowValues)
+      if (workflowEntries.length > 100) throw new HttpError(400, '审批流程字段过多')
+      const workflowValues = Object.fromEntries(workflowEntries.flatMap(([selectionKey, value]) => {
+        if (selectionKey.length > 1_000 || typeof value !== 'string' || value.length > 2_000) return []
+        return [[selectionKey, value]]
+      }))
       const result = await options.feishuIntegration.submit(stringParam(request, 'id'), actor, {
         connectionId: typeof payload.connectionId === 'string' ? payload.connectionId : '',
         batchUpdatedAt: typeof payload.batchUpdatedAt === 'string' ? payload.batchUpdatedAt : '',
@@ -648,6 +655,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
         exportDate,
         pdfExportSettings,
         connectSelections,
+        workflowValues,
       })
       try { await pruneApprovalHistory(actor) }
       catch (error) { console.error('expenses.feishu_approval_retention_pending', { message: error instanceof Error ? error.message : '未知错误' }) }

@@ -54,6 +54,7 @@ const preview: FeishuPreview = {
   feishuUserName: '飞书用户',
   attachments: ['报销明细.xlsx', '报销附件.pdf'],
   itineraryAttachments: [{ id: 'itinerary-1', original_filename: '出租车票行程单.pdf', media_type: 'application/pdf', stored_size_bytes: 1024 }],
+  workflowFields: [],
   connectFields: [],
   exportDate: '2026-07-24',
   pdfExportSettings: {
@@ -74,6 +75,7 @@ function renderModal(overrides: Partial<Parameters<typeof SubmissionReviewModal>
     connections: [{ id: 'connection-1', name: '飞书费用报销', enabled: true, submitMode: 'review' }],
     companyOptionId: '',
     connectSelections: {},
+    workflowValues: {},
     error: '',
     items: [firstItem, secondItem],
     onClose: vi.fn(),
@@ -81,6 +83,7 @@ function renderModal(overrides: Partial<Parameters<typeof SubmissionReviewModal>
     onConnectionChange: vi.fn(),
     onCompanyOptionChange: vi.fn(),
     onConnectSelectionChange: vi.fn(),
+    onWorkflowValueChange: vi.fn(),
     onRerecognize: vi.fn(async (item, category) => ({ ...item, classification_category: category })),
     onSaveItem: vi.fn(async (item, input) => ({ ...item, classification_category: input.classification_category, amount_cents: Math.round(input.amount * 100), note: input.note })),
     onSubmit: vi.fn(),
@@ -151,6 +154,30 @@ describe('SubmissionReviewModal', () => {
     fireEvent.click(screen.getByRole('option', { name: '上海实创食品科技有限公司' }))
 
     expect(onCompanyOptionChange).toHaveBeenCalledWith('company-2')
+  })
+
+  it('shows Guanghui workflow fields and only requires tax fields when a special VAT invoice is selected', () => {
+    const onWorkflowValueChange = vi.fn()
+    const guanghuiPreview: FeishuPreview = {
+      ...preview,
+      connectionName: '广荟食品',
+      workflowFields: [
+        { widgetId: 'company', selectionKey: 'company', name: '公司名称', type: 'radioV2', required: true, placement: 'topLevel', categories: [], options: [{ value: 'guanghui', label: '广荟食品' }] },
+        { widgetId: 'vat', selectionKey: 'vat:transport', name: '是否增值税专票', type: 'radioV2', required: true, placement: 'detailRow', categories: ['交通费'], options: [{ value: 'yes', label: '是' }, { value: 'no', label: '否' }] },
+        { widgetId: 'tax', selectionKey: 'tax:transport', name: '税额', type: 'number', required: true, placement: 'detailRow', categories: ['交通费'], options: [], visibleWhen: { selectionKey: 'vat:transport', values: ['yes'] } },
+      ],
+    }
+    const { rerender, props } = renderModal({ items: [firstItem], onWorkflowValueChange, preview: guanghuiPreview, workflowValues: {} })
+
+    expect(screen.getByText('广荟食品审批信息')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '请先核对全部 1 张发票' })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: '选择公司名称' }))
+    fireEvent.click(screen.getByRole('option', { name: '广荟食品' }))
+    expect(onWorkflowValueChange).toHaveBeenCalledWith('company', 'guanghui')
+    expect(screen.queryByLabelText('交通费 · 税额')).not.toBeInTheDocument()
+
+    rerender(<SubmissionReviewModal {...props} workflowValues={{ company: 'guanghui', 'vat:transport': 'yes' }} />)
+    expect(screen.getByLabelText('交通费 · 税额')).toBeInTheDocument()
   })
 
   it('explains every remaining requirement beside the disabled final submit action', () => {

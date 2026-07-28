@@ -83,6 +83,18 @@ export interface FeishuApprovalRecord {
   statusUpdatedAt: string
 }
 
+export interface FeishuWorkflowField {
+  widgetId: string
+  selectionKey: string
+  name: string
+  type: 'radio' | 'radioV2' | 'number' | 'amount' | 'input' | 'textarea' | 'date'
+  required: boolean
+  placement: 'topLevel' | 'detailRow'
+  categories: string[]
+  options: Array<{ value: string; label: string }>
+  visibleWhen?: { selectionKey: string; values: string[] }
+}
+
 interface FeishuApi {
   getApprovalDefinition(connection: FeishuConnection): Promise<Record<string, unknown>>
   getApprovalInstance(connection: FeishuConnection, instanceCode: string): Promise<Record<string, unknown>>
@@ -189,8 +201,11 @@ function selectWidget(candidates: Record<string, unknown>[], terms: string[], la
   if (matches.length !== 1) throw new HttpError(409, `无法自动识别${label}控件，请在飞书审批定义中确认控件名称和类型`)
   return matches[0]!.entry
 }
-function pickWidget(value: unknown, types: string[], terms: string[], label: string) {
-  return selectWidget(uniqueWidgets(value).filter((entry) => types.includes(text(entry.type))), terms, label)
+function pickWidget(value: unknown, types: string[], terms: string[], label: string, exactLabels: string[] = []) {
+  const candidates = uniqueWidgets(value).filter((entry) => types.includes(text(entry.type)))
+  const exact = candidates.filter((entry) => exactLabels.includes(widgetLabel(entry).trim()))
+  if (exact.length === 1) return exact[0]!
+  return selectWidget(candidates, terms, label)
 }
 function pickTopLevelWidget(value: unknown, types: string[], terms: string[], label: string) {
   return selectWidget(definitionFormWidgets(value).filter((entry) => types.includes(text(entry.type))), terms, label)
@@ -237,6 +252,90 @@ function widgetOptionChoices(widget: Record<string, unknown> | undefined) {
     if (id && label && id !== text(widget.id)) choices.set(id, label)
   }
   return [...choices].map(([value, label]) => ({ value, label }))
+}
+function widgetDisplayCondition(widget: Record<string, unknown>) {
+  const condition = object(widget.display_condition) ? widget.display_condition : undefined
+  if (!condition) return undefined
+  for (const entry of definitionObjects(condition)) {
+    const sourceWidget = object(entry.source_widget) ? entry.source_widget : undefined
+    const sourceWidgetId = text(sourceWidget?.id)
+    if (!sourceWidgetId || text(entry.compare_type) !== 'is') continue
+    const rawValues = Array.isArray(entry.standard_value) ? entry.standard_value : [entry.standard_value]
+    const values = rawValues.map(text).filter(Boolean)
+    if (values.length) return { sourceWidgetId, values }
+  }
+  return undefined
+}
+function workflowFields(
+  definition: unknown,
+  fields: FeishuFieldMapping,
+  previewDetails: Array<{ category: string }>,
+  categoryOptions: Record<string, string>,
+): FeishuWorkflowField[] {
+  const supportedTypes = ['radio', 'radioV2', 'number', 'amount', 'input', 'textarea', 'date'] as const
+  const standardTopLevelIds = new Set([fields.company, fields.reason, fields.details, fields.account, fields.attachments].filter(Boolean))
+  const standardDetailIds = new Set([fields.detailType, fields.detailContent, fields.detailDate, fields.detailAmount].filter(Boolean))
+  const topLevel = definitionFormWidgets(definition)
+    .filter((widget) => widget.required === true && widgetLabel(widget) !== '所属公司' && !standardTopLevelIds.has(text(widget.id)) && supportedTypes.includes(text(widget.type) as typeof supportedTypes[number]))
+    .map((widget): FeishuWorkflowField => {
+      const condition = widgetDisplayCondition(widget)
+      return {
+        widgetId: text(widget.id),
+        selectionKey: text(widget.id),
+        name: widgetLabel(widget),
+        type: text(widget.type) as FeishuWorkflowField['type'],
+        required: true,
+        placement: 'topLevel',
+        categories: [],
+        options: widgetOptionChoices(widget),
+        ...(condition ? { visibleWhen: { selectionKey: condition.sourceWidgetId, values: condition.values } } : {}),
+      }
+    })
+  const detailWidget = widgetById(definition, fields.details)
+  const children = Array.isArray(detailWidget?.children) ? detailWidget.children.filter(object) : []
+  const detailFields = previewDetails.flatMap((row) => {
+    const categoryOptionId = categoryOptions[row.category]
+    return children
+      .filter((widget) => widget.required === true && !standardDetailIds.has(text(widget.id)) && supportedTypes.includes(text(widget.type) as typeof supportedTypes[number]))
+      .flatMap((widget): FeishuWorkflowField[] => {
+        const condition = widgetDisplayCondition(widget)
+        if (condition?.sourceWidgetId === fields.detailType && !condition.values.includes(categoryOptionId)) return []
+        const suffix = categoryOptionId
+        return [{
+          widgetId: text(widget.id),
+          selectionKey: `${text(widget.id)}:${suffix}`,
+          name: widgetLabel(widget),
+          type: text(widget.type) as FeishuWorkflowField['type'],
+          required: true,
+          placement: 'detailRow',
+          categories: [row.category],
+          options: widgetOptionChoices(widget),
+          ...(condition && condition.sourceWidgetId !== fields.detailType ? { visibleWhen: { selectionKey: `${condition.sourceWidgetId}:${suffix}`, values: condition.values } } : {}),
+        }]
+      })
+  })
+  return [...topLevel, ...detailFields]
+}
+function activeWorkflowFields(fields: FeishuWorkflowField[], values: Record<string, string>) {
+  return fields.filter((field) => !field.visibleWhen || field.visibleWhen.values.includes(text(values[field.visibleWhen.selectionKey])))
+}
+function workflowFieldValue(field: FeishuWorkflowField, rawValue: unknown) {
+  const value = text(rawValue)
+  if (field.options.length) {
+    if (!field.options.some((option) => option.value === value)) throw new HttpError(409, `${field.name}的可选项已变化，请重新预览后选择`)
+    return value
+  }
+  if (field.type === 'number' || field.type === 'amount') {
+    const number = Number(value)
+    if (!value || !Number.isFinite(number) || number < 0 || number > 1_000_000_000) throw new HttpError(400, `请填写有效的${field.name}`)
+    return number
+  }
+  if (field.type === 'date') {
+    if (!/^\d{4}-\d{2}-\d{2}$/u.test(value)) throw new HttpError(400, `请填写有效的${field.name}`)
+    return `${value}T00:00:00+08:00`
+  }
+  if (value.length > 2_000) throw new HttpError(400, `${field.name}内容过长`)
+  return value
 }
 
 interface ConnectRequirement {
@@ -983,7 +1082,7 @@ export class ExpensesFeishuIntegration {
       detailType: hasWidgetType(detailWidget, connection.fields.detailType, ['radio', 'radioV2']) ? connection.fields.detailType : pickWidget(detailWidget, ['radio', 'radioV2'], ['报销类型', '费用类型', '类型'], '明细 / 报销类型').id as string,
       detailContent: hasWidgetType(detailWidget, connection.fields.detailContent, ['input', 'textarea']) ? connection.fields.detailContent : pickWidget(detailWidget, ['input', 'textarea'], ['内容', '项目', '说明'], '明细 / 内容').id as string,
       detailDate: hasWidgetType(detailWidget, connection.fields.detailDate, ['date']) ? connection.fields.detailDate : pickWidget(detailWidget, ['date'], ['日期', '时间'], '明细 / 日期').id as string,
-      detailAmount: hasWidgetType(detailWidget, connection.fields.detailAmount, ['amount', 'number']) ? connection.fields.detailAmount : pickWidget(detailWidget, ['amount', 'number'], ['金额', '费用'], '明细 / 金额').id as string,
+      detailAmount: hasWidgetType(detailWidget, connection.fields.detailAmount, ['amount', 'number']) ? connection.fields.detailAmount : pickWidget(detailWidget, ['amount', 'number'], ['金额', '费用'], '明细 / 金额', ['金额']).id as string,
       account: hasTopLevelWidgetType(definition, connection.fields.account, ['textarea', 'input', 'account', 'radio', 'radioV2']) ? connection.fields.account : pickTopLevelWidget(definition, ['textarea', 'input', 'account', 'radio', 'radioV2'], ['报销款收款账户', '收款账户', '收款账号', '收款信息', '收款方式', '银行卡', '银行', '卡号', '账号', '账户'], '报销款收款账户').id as string,
       attachments: hasTopLevelWidgetType(definition, connection.fields.attachments, ['attachment', 'attachmentV2']) ? connection.fields.attachments : pickTopLevelWidget(definition, ['attachment', 'attachmentV2'], ['附件', '发票', '凭证'], '附件').id as string,
     }
@@ -1409,9 +1508,10 @@ export class ExpensesFeishuIntegration {
       media_type: attachment.media_type,
       stored_size_bytes: attachment.stored_size_bytes,
     }))
-    return { ...preview, details: preview.details.map((row) => ({ ...row, reimbursementType: definition.categoryOptionLabels[row.category] })), batchId, batchUpdatedAt: detail.batch.updated_at, connectionId: connection.id, connectionName: connection.name, connectionRevision: connection.revision, submitMode: connection.submitMode, accountOptionId: identity.accountOptionId, accountBindingKey: receiptAccount?.bindingKey ?? nativeAccount?.bindingKey ?? identity.updatedAt, feishuUserId: identity.feishuUserId, feishuUserName: identity.feishuUserName, attachments: ['报销明细.xlsx', '报销附件.pdf', ...itineraryAttachments.map((attachment) => attachment.original_filename)], itineraryAttachments, fields: definition.fields, widgetTypes: definition.widgetTypes, companyField, connectFields, exportDate: reimbursementDate(this.options.now?.() ?? new Date()) }
+    const normalizedDetails = preview.details.map((row) => ({ ...row, reimbursementType: definition.categoryOptionLabels[row.category] }))
+    return { ...preview, details: normalizedDetails, batchId, batchUpdatedAt: detail.batch.updated_at, connectionId: connection.id, connectionName: connection.name, connectionRevision: connection.revision, submitMode: connection.submitMode, accountOptionId: identity.accountOptionId, accountBindingKey: receiptAccount?.bindingKey ?? nativeAccount?.bindingKey ?? identity.updatedAt, feishuUserId: identity.feishuUserId, feishuUserName: identity.feishuUserName, attachments: ['报销明细.xlsx', '报销附件.pdf', ...itineraryAttachments.map((attachment) => attachment.original_filename)], itineraryAttachments, fields: definition.fields, widgetTypes: definition.widgetTypes, companyField, workflowFields: workflowFields(approvalDefinition, definition.fields, normalizedDetails, connection.categoryOptions), connectFields, exportDate: reimbursementDate(this.options.now?.() ?? new Date()) }
   }
-  async submit(batchId: string, actor: ExpensesActor, expected: { connectionId: string; batchUpdatedAt: string; connectionRevision: number; feishuUserId: string; accountOptionId: string; accountBindingKey: string; companyOptionId?: string; exportDate: string; pdfExportSettings?: PdfExportSettings; connectSelections?: Record<string, string> }) {
+  async submit(batchId: string, actor: ExpensesActor, expected: { connectionId: string; batchUpdatedAt: string; connectionRevision: number; feishuUserId: string; accountOptionId: string; accountBindingKey: string; companyOptionId?: string; exportDate: string; pdfExportSettings?: PdfExportSettings; connectSelections?: Record<string, string>; workflowValues?: Record<string, string> }) {
     const connectionId = stableConnectionId(expected.connectionId, false)
     const pinned = expected.batchUpdatedAt
       ? this.db.prepare('select * from expenses_feishu_submissions where batch_id = ? and batch_updated_at = ? and owner_auth_user_id = ?').get(batchId, expected.batchUpdatedAt, actor.authUserId) as unknown as SubmissionRow | undefined
@@ -1434,6 +1534,12 @@ export class ExpensesFeishuIntegration {
     } else if (companyOptionId) {
       throw new HttpError(409, '当前飞书主体未配置所属公司字段，请重新预览后提交')
     }
+    const workflowValues = expected.workflowValues ?? {}
+    const selectedWorkflowFields = activeWorkflowFields(preview.workflowFields, workflowValues).map((field) => {
+      const value = text(workflowValues[field.selectionKey])
+      if (field.required && !value) throw new HttpError(400, `${field.options.length ? '请选择' : '请填写'}${field.name}`)
+      return value ? { field, value: workflowFieldValue(field, value) } : null
+    }).filter((entry): entry is { field: FeishuWorkflowField; value: string | number } => Boolean(entry))
     const connectSelections = expected.connectSelections ?? {}
     const selectedConnectFields: Array<{ widgetId: string; instanceCode: string; placement: 'topLevel' | 'detailRow'; categories: string[] }> = []
     for (const field of preview.connectFields) {
@@ -1477,12 +1583,14 @@ export class ExpensesFeishuIntegration {
       const f = preview.fields
       const form = [
         ...(preview.companyField ? [{ id: preview.companyField.widgetId, type: preview.widgetTypes.company, value: companyOptionId }] : []),
+        ...selectedWorkflowFields.filter(({ field }) => field.placement === 'topLevel').map(({ field, value }) => ({ id: field.widgetId, type: field.type, value })),
         { id: f.reason, type: preview.widgetTypes.reason, value: preview.summary },
         { id: f.details, type: 'fieldList', value: preview.details.map((row) => [
           { id: f.detailType, type: preview.widgetTypes.detailType, value: connection.categoryOptions[row.category] },
           { id: f.detailContent, type: preview.widgetTypes.detailContent, value: row.reimbursementType },
           { id: f.detailDate, type: 'date', value: `${exportDate}T00:00:00+08:00` },
           { id: f.detailAmount, type: preview.widgetTypes.detailAmount, value: row.amountCents / 100 },
+          ...selectedWorkflowFields.filter(({ field }) => field.placement === 'detailRow' && field.categories.includes(row.category)).map(({ field, value }) => ({ id: field.widgetId, type: field.type, value })),
           ...selectedConnectFields.filter((field) => field.placement === 'detailRow' && field.categories.includes(row.category)).map(({ widgetId, instanceCode }) => ({ id: widgetId, type: 'connect', value: [instanceCode] })),
         ]) },
         { id: f.account, type: preview.widgetTypes.account, value: receiptAccount?.value ?? nativeAccount?.value ?? identity.accountOptionId },

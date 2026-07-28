@@ -265,6 +265,7 @@ const designPreview: FeishuPreview = {
       { value: 'company-shichuang', label: '上海实创食品科技有限公司' },
     ],
   },
+  workflowFields: [],
   connectFields: [],
   pdfExportSettings: designPdfSettings,
   pdfExportSettingsRevision: 'design-pdf-export-settings-v1',
