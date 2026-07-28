@@ -111,8 +111,8 @@ describe('SubmissionReviewModal', () => {
         name: '收款账户（公司员工）',
         required: true,
         options: [
-          { value: 'latest-account-instance', label: '审批 #202607280003 中的收款账户' },
-          { value: 'older-account-instance', label: '审批 #202607280001 中的收款账户' },
+          { value: 'latest-account-instance', label: '户名：张三 ｜ 账号：6222000000001234 ｜ 账户类型：个人 ｜ 地区：中国、上海市 ｜ 银行：中国工商银行 ｜ 支行：中国工商银行上海徐汇支行 ｜ 审批 #202607280003' },
+          { value: 'older-account-instance', label: '户名：张三 ｜ 账号：6222000000005678 ｜ 账户类型：个人 ｜ 地区：中国、上海市 ｜ 银行：上海银行 ｜ 支行：上海银行徐汇支行 ｜ 审批 #202607280001' },
         ],
       },
     }
@@ -120,7 +120,7 @@ describe('SubmissionReviewModal', () => {
 
     expect(screen.getByRole('status', { name: '提交条件' })).toHaveTextContent('选择收款账户（公司员工）')
     fireEvent.click(screen.getByRole('button', { name: '选择收款账户（公司员工）' }))
-    fireEvent.click(screen.getByRole('option', { name: '审批 #202607280003 中的收款账户' }))
+    fireEvent.click(screen.getByRole('option', { name: '户名：张三 ｜ 账号：6222000000001234 ｜ 账户类型：个人 ｜ 地区：中国、上海市 ｜ 银行：中国工商银行 ｜ 支行：中国工商银行上海徐汇支行 ｜ 审批 #202607280003' }))
 
     expect(onNativeAccountChange).toHaveBeenCalledWith('latest-account-instance')
   })

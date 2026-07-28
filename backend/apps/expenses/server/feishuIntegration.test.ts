@@ -1045,8 +1045,22 @@ describe('Expenses Feishu integration', () => {
           name: '收款账户',
           type: 'account',
           value: instanceCode === 'expense-card-account'
-            ? { account_id: 'expense-card', account_type: 'PUBLIC' }
-            : { account_id: 'salary-card', account_type: 'PUBLIC' },
+            ? {
+                widgetAccountBankArea: { value: 'CN-31', text: JSON.stringify([{ name: '中国' }, { name: '上海市' }]) },
+                widgetAccountBankBranch: { value: 'branch-2', text: JSON.stringify({ bankBranchNameZh: '上海银行徐汇支行' }) },
+                widgetAccountBankName: { value: 'bank-2', text: JSON.stringify({ bankNameZh: '上海银行' }) },
+                widgetAccountName: '张三',
+                widgetAccountNumber: '0012345678901234567',
+                widgetAccountType: { value: '1', text: '个人' },
+              }
+            : {
+                widgetAccountBankArea: { value: 'CN-31', text: JSON.stringify([{ name: '中国' }, { name: '上海市' }]) },
+                widgetAccountBankBranch: { value: 'branch-1', text: JSON.stringify({ bankBranchNameZh: '中国工商银行上海徐汇支行' }) },
+                widgetAccountBankName: { value: 'bank-1', text: JSON.stringify({ bankNameZh: '中国工商银行' }) },
+                widgetAccountName: '张三',
+                widgetAccountNumber: '6222020202020202020',
+                widgetAccountType: { value: '1', text: '个人' },
+              },
         },
       ]),
     }))
@@ -1059,8 +1073,14 @@ describe('Expenses Feishu integration', () => {
       name: '收款账户',
       required: true,
       options: [
-        { value: 'newest-salary-account', label: '审批 #202607280003 中的收款账户' },
-        { value: 'expense-card-account', label: '审批 #202607280002 中的收款账户' },
+        {
+          value: 'newest-salary-account',
+          label: '户名：张三 ｜ 账号：6222020202020202020 ｜ 账户类型：个人 ｜ 地区：中国、上海市 ｜ 银行：中国工商银行 ｜ 支行：中国工商银行上海徐汇支行 ｜ 审批 #202607280003',
+        },
+        {
+          value: 'expense-card-account',
+          label: '户名：张三 ｜ 账号：0012345678901234567 ｜ 账户类型：个人 ｜ 地区：中国、上海市 ｜ 银行：上海银行 ｜ 支行：上海银行徐汇支行 ｜ 审批 #202607280002',
+        },
       ],
     })
     expect(api.getApprovalInstance).toHaveBeenCalledTimes(3)

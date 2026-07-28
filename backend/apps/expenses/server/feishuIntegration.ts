@@ -396,6 +396,53 @@ function queryInstanceCandidate(value: Record<string, unknown>) {
   }
 }
 
+function nativeAccountDisplayText(value: unknown, preferredKeys: string[], depth = 0): string {
+  if (depth > 5 || value === null || value === undefined) return ''
+  if (typeof value === 'string') {
+    const normalized = value.replace(/\s+/gu, ' ').trim()
+    if ((normalized.startsWith('{') && normalized.endsWith('}')) || (normalized.startsWith('[') && normalized.endsWith(']'))) {
+      try { return nativeAccountDisplayText(JSON.parse(normalized) as unknown, preferredKeys, depth + 1) } catch { /* Treat malformed structured content as display text. */ }
+    }
+    return normalized.slice(0, 300)
+  }
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value)
+  if (Array.isArray(value)) {
+    return [...new Set(value.map((entry) => nativeAccountDisplayText(entry, preferredKeys, depth + 1)).filter(Boolean))].join('、').slice(0, 300)
+  }
+  if (!object(value)) return ''
+  for (const key of preferredKeys) {
+    const rendered = nativeAccountDisplayText(value[key], preferredKeys, depth + 1)
+    if (rendered) return rendered
+  }
+  for (const key of ['text', 'name', 'label', 'display_name', 'value']) {
+    const rendered = nativeAccountDisplayText(value[key], preferredKeys, depth + 1)
+    if (rendered) return rendered
+  }
+  return ''
+}
+
+function nativeAccountOptionLabel(value: unknown, serialId: string) {
+  let parsedValue = value
+  if (typeof value === 'string') {
+    const normalized = value.trim()
+    if ((normalized.startsWith('{') && normalized.endsWith('}')) || (normalized.startsWith('[') && normalized.endsWith(']'))) {
+      try { parsedValue = JSON.parse(normalized) as unknown } catch { /* Preserve the original value for the fallback label. */ }
+    }
+  }
+  const account = object(parsedValue) ? parsedValue : {}
+  const fields = [
+    ['户名', nativeAccountDisplayText(account.widgetAccountName, [])],
+    ['账号', nativeAccountDisplayText(account.widgetAccountNumber, [])],
+    ['账户类型', nativeAccountDisplayText(account.widgetAccountType, [])],
+    ['地区', nativeAccountDisplayText(account.widgetAccountBankArea, ['name'])],
+    ['银行', nativeAccountDisplayText(account.widgetAccountBankName, ['bankNameZh', 'name'])],
+    ['支行', nativeAccountDisplayText(account.widgetAccountBankBranch, ['bankBranchNameZh', 'name'])],
+  ].flatMap(([label, fieldValue]) => fieldValue ? [`${label}：${fieldValue}`] : [])
+  const approval = serialId ? `审批 #${serialId}` : '已通过费用报销'
+  if (fields.length) return [...fields, approval].join(' ｜ ').slice(0, 1_500)
+  return serialId ? `审批 #${serialId} 中的收款账户` : '已通过费用报销中的收款账户'
+}
+
 function displayWidgetValue(widget: Record<string, unknown>) {
   const choices = new Map(widgetOptionChoices(widget).map((choice) => [choice.value, choice.label]))
   const render = (value: unknown, depth = 0): string => {
@@ -1443,7 +1490,7 @@ export class ExpensesFeishuIntegration {
         if (text(accountWidget?.type) !== 'account') return null
         const serializedValue = JSON.stringify(accountWidget?.value)
         if (!serializedValue || serializedValue === 'null' || serializedValue.length > 100_000) return null
-        return { candidate, serializedValue }
+        return { candidate, serializedValue, accountValue: accountWidget?.value }
       }))
       const seenAccounts = new Set<string>()
       for (const detail of accountDetails) {
@@ -1452,7 +1499,7 @@ export class ExpensesFeishuIntegration {
         const { candidate } = detail.value
         nativeAccountOptions.push({
           value: candidate.instanceCode,
-          label: candidate.serialId ? `审批 #${candidate.serialId} 中的收款账户` : '已通过费用报销中的收款账户',
+          label: nativeAccountOptionLabel(detail.value.accountValue, candidate.serialId),
         })
       }
     }
