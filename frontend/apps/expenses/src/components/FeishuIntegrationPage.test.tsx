@@ -5,7 +5,7 @@ import { FeishuIntegrationPage } from './FeishuIntegrationPage'
 import type { FeishuConnection, FeishuIdentity } from '../api/client'
 
 const api = vi.hoisted(() => ({
-  deleteFeishuConnectionDraft: vi.fn(), fetchFeishuStatus: vi.fn(), fetchFeishuOptions: vi.fn(), readFeishuDefinition: vi.fn(), saveDefaultFeishuConnection: vi.fn(), saveFeishuConnection: vi.fn(), saveFeishuConnectionDraft: vi.fn(), subscribeFeishuApprovalEvents: vi.fn(), syncFeishuNativeAccount: vi.fn(), verifyFeishuConnection: vi.fn(), feishuAuthorizeUrl: vi.fn(() => '/oauth'),
+  deleteFeishuConnectionDraft: vi.fn(), fetchFeishuStatus: vi.fn(), fetchFeishuOptions: vi.fn(), readFeishuDefinition: vi.fn(), saveDefaultFeishuConnection: vi.fn(), saveFeishuConnection: vi.fn(), saveFeishuConnectionDraft: vi.fn(), subscribeFeishuApprovalEvents: vi.fn(), verifyFeishuConnection: vi.fn(), feishuAuthorizeUrl: vi.fn(() => '/oauth'),
 }))
 vi.mock('../api/client', () => api)
 
@@ -29,7 +29,6 @@ describe('FeishuIntegrationPage', () => {
     api.saveDefaultFeishuConnection.mockResolvedValue({ defaultConnectionId: 'primary' })
     api.saveFeishuConnectionDraft.mockImplementation(async (draft) => ({ draft: { ...draft, appSecretConfigured: Boolean(draft.appSecret), verificationTokenConfigured: Boolean(draft.verificationToken), updatedAt: '2026-07-20T08:00:00.000Z' } }))
     api.subscribeFeishuApprovalEvents.mockResolvedValue({ ok: true, approvalCode: 'approval-code' })
-    api.syncFeishuNativeAccount.mockResolvedValue({ identity: { ...primaryIdentity, accountOptionId: '', nativeAccountConfigured: true }, serialId: '202607200008', instanceCode: 'instance-1', alreadyConfigured: false })
     api.verifyFeishuConnection.mockResolvedValue({ ok: true, approvalCode: 'approval-code', definitionName: '费用报销', checkedFields: 8 })
     api.readFeishuDefinition.mockResolvedValue({ ok: true, approvalCode: 'approval-code', definitionName: '费用报销', fields, categoryOptions: { 差旅费: 'travel-option' }, categoryChoices: [{ value: 'travel-option', label: '差旅费' }], accountChoices: [{ value: 'bank-option', label: '工资卡' }], accountWidgetType: 'radioV2' })
   })
@@ -184,7 +183,7 @@ describe('FeishuIntegrationPage', () => {
     expect(screen.queryByLabelText('收款账户')).not.toBeInTheDocument()
   })
 
-  it('restores native-account synchronization on the matching Feishu subject only', async () => {
+  it('does not require users to synchronize a fixed native account before each submission', async () => {
     const guanghui = { ...primaryConnection, id: 'guanghui', name: '广荟食品' }
     api.fetchFeishuStatus.mockResolvedValue({
       connections: [primaryConnection, guanghui],
@@ -198,19 +197,11 @@ describe('FeishuIntegrationPage', () => {
     api.fetchFeishuOptions.mockImplementation(async (connectionId: string) => connectionId === 'guanghui'
       ? { accountOptions: [], accountWidgetType: 'account', categoryOptions: [{ value: 'travel-option', label: '差旅费' }] }
       : { accountOptions: [], accountWidgetType: 'textarea', categoryOptions: [{ value: 'travel-option', label: '差旅费' }] })
-    api.syncFeishuNativeAccount.mockResolvedValue({ identity: { ...primaryIdentity, connectionId: 'guanghui', accountOptionId: '', nativeAccountConfigured: true }, serialId: '202607200008', instanceCode: 'instance-1', alreadyConfigured: false })
     render(<FeishuIntegrationPage categories={['差旅费']} isPlatformAdmin={false} />)
 
     const guanghuiCard = (await screen.findByText('广荟食品')).closest('article')!
-    expect(within(guanghuiCard).getByText('收款账户尚未同步')).toBeInTheDocument()
-    expect(screen.queryByLabelText('总部飞书已有飞书审批编号')).not.toBeInTheDocument()
-    const serial = within(guanghuiCard).getByLabelText('广荟食品已有飞书审批编号')
-    fireEvent.change(serial, { target: { value: '202607200008' } })
-    fireEvent.click(within(guanghuiCard).getByRole('button', { name: '同步广荟食品收款账户' }))
-
-    await waitFor(() => expect(api.syncFeishuNativeAccount).toHaveBeenCalledWith('guanghui', '202607200008'))
-    expect(await screen.findByText('已从审批 202607200008 同步“广荟食品”的收款账户。')).toBeInTheDocument()
-    expect(within(guanghuiCard).getByText('收款账户已同步')).toBeInTheDocument()
+    expect(within(guanghuiCard).queryByText('收款账户尚未同步')).not.toBeInTheDocument()
+    expect(within(guanghuiCard).queryByLabelText('广荟食品已有飞书审批编号')).not.toBeInTheDocument()
   })
 
   it('subscribes the saved approval to Feishu events', async () => {

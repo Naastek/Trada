@@ -235,9 +235,92 @@ describe('Workbench', () => {
     expect(await screen.findByText('已提交飞书审批，工作台已清空。可在“审批进展”查看后续状态。')).toBeInTheDocument()
   })
 
+  it('submits the native receipt account selected in the final review modal', async () => {
+    const preview = {
+      batchId: batch.id,
+      batchUpdatedAt: batch.updated_at,
+      connectionId: 'primary',
+      connectionName: '广荟食品',
+      connectionRevision: 2,
+      reimbursementPerson: 'Operator',
+      totalAmountCents: 4800,
+      invoiceCount: 1,
+      summary: '报销人：Operator',
+      details: [{ category: '交通费', reimbursementType: '市内交通', amountCents: 4800, invoiceCount: 1 }],
+      submitMode: 'review' as const,
+      accountOptionId: '',
+      accountBindingKey: 'identity-v1',
+      nativeAccountField: {
+        widgetId: 'account',
+        name: '收款账户（公司员工）',
+        required: true,
+        options: [{ value: 'account-instance-1', label: '审批 #202607280003 中的收款账户' }],
+      },
+      feishuUserId: 'feishu-operator',
+      feishuUserName: '飞书操作员',
+      attachments: ['报销明细.xlsx', '报销附件.pdf'],
+      itineraryAttachments: [],
+      connectFields: [],
+    }
+    api.previewFeishuSubmission.mockResolvedValue(preview)
+    api.submitFeishuApproval.mockResolvedValue({ instanceCode: 'instance-1', status: 'submitted', duplicate: false, localAuditPending: false })
+    renderLoaded({ batch, items: [autoItem], exceptions: [] })
+    await uploadFile()
+
+    fireEvent.click(screen.getByRole('button', { name: '提交飞书费用报销' }))
+    await screen.findByRole('heading', { name: '提交前核对发票' })
+    loadReviewPreview()
+    fireEvent.click(screen.getByRole('button', { name: '确认本张无误' }))
+    fireEvent.click(screen.getByRole('button', { name: '选择收款账户（公司员工）' }))
+    fireEvent.click(screen.getByRole('option', { name: '审批 #202607280003 中的收款账户' }))
+    fireEvent.click(screen.getByRole('button', { name: '确认并提交' }))
+
+    await waitFor(() => expect(api.submitFeishuApproval).toHaveBeenCalledWith(batch.id, {
+      ...preview,
+      connectionId: 'primary',
+      nativeAccountInstanceCode: 'account-instance-1',
+      reviewedItemIds: [autoItem.id],
+    }))
+  })
+
   it('reloads the preview and pins an explicit submit-time Feishu override', async () => {
-    const primaryPreview = { batchId: batch.id, batchUpdatedAt: batch.updated_at, connectionId: 'primary', connectionName: '主飞书', connectionRevision: 2, reimbursementPerson: 'Operator', totalAmountCents: 4800, invoiceCount: 1, summary: '报销人：Operator', details: [{ category: '交通费', reimbursementType: '市内交通', amountCents: 4800, invoiceCount: 1 }], submitMode: 'review' as const, accountOptionId: 'bank-option', accountBindingKey: 'account-v1', feishuUserId: 'feishu-operator', feishuUserName: '飞书操作员', attachments: ['报销明细.xlsx'], itineraryAttachments: [], connectFields: [], pdfExportSettings: { separator: '/', top_left: { fields: ['sequence'] }, top_right: { fields: ['filename'] }, bottom_left: { fields: ['category'] }, bottom_right: { fields: ['amount'] } }, pdfExportSettingsRevision: 'pdf-v1', exportDate: '2026-07-25' }
-    const backupPreview = { ...primaryPreview, connectionId: 'backup', connectionName: '备用飞书', feishuUserId: 'backup-operator', feishuUserName: '备用操作员' }
+    const primaryPreview = {
+      batchId: batch.id,
+      batchUpdatedAt: batch.updated_at,
+      connectionId: 'primary',
+      connectionName: '上海实创',
+      connectionRevision: 2,
+      reimbursementPerson: 'Operator',
+      totalAmountCents: 4800,
+      invoiceCount: 1,
+      summary: '报销人：Operator',
+      details: [{ category: '交通费', reimbursementType: '市内交通', amountCents: 4800, invoiceCount: 1 }],
+      submitMode: 'review' as const,
+      accountOptionId: 'bank-option',
+      accountBindingKey: 'account-v1',
+      companyField: { widgetId: 'company', name: '所属公司', required: false, options: [{ value: 'shanghai', label: '上海实创食品科技有限公司' }] },
+      feishuUserId: 'feishu-operator',
+      feishuUserName: '飞书操作员',
+      attachments: ['报销明细.xlsx'],
+      itineraryAttachments: [],
+      connectFields: [],
+      pdfExportSettings: { separator: '/', top_left: { fields: ['sequence' as const] }, top_right: { fields: ['filename' as const] }, bottom_left: { fields: ['category' as const] }, bottom_right: { fields: ['amount' as const] } },
+      pdfExportSettingsRevision: 'pdf-v1',
+      exportDate: '2026-07-25',
+    }
+    const backupPreview = {
+      ...primaryPreview,
+      connectionId: 'backup',
+      connectionName: '广荟食品',
+      companyField: undefined,
+      nativeAccountField: { widgetId: 'account', name: '收款账户（公司员工）', required: false, options: [{ value: 'account-1', label: '审批 #202607280003 中的收款账户' }] },
+      workflowFields: [
+        { widgetId: 'business-type', selectionKey: 'business-type', name: '业务类型', type: 'radioV2' as const, required: false, placement: 'topLevel' as const, categories: [], options: [{ value: 'daily', label: '日常费用' }] },
+        { widgetId: 'reimbursement-method', selectionKey: 'reimbursement-method', name: '报销方式', type: 'radioV2' as const, required: false, placement: 'topLevel' as const, categories: [], options: [{ value: 'personal', label: '个人报销' }] },
+      ],
+      feishuUserId: 'backup-operator',
+      feishuUserName: '备用操作员',
+    }
     api.fetchFeishuStatus.mockResolvedValue({
       connections: [{ id: 'primary', name: '主飞书', enabled: true, submitMode: 'review' }, { id: 'backup', name: '备用飞书', enabled: true, submitMode: 'review' }],
       identities: [{ connectionId: 'primary', authUserId: 'user-1' }, { connectionId: 'backup', authUserId: 'user-1' }], defaultConnectionId: 'primary',
@@ -252,17 +335,52 @@ describe('Workbench', () => {
     fireEvent.click(screen.getByRole('button', { name: '选择本次飞书主体' }))
     fireEvent.click(screen.getByRole('option', { name: '备用飞书' }))
     await waitFor(() => expect(api.previewFeishuSubmission).toHaveBeenLastCalledWith(batch.id, 'backup'))
-    expect(await screen.findByText('飞书主体：备用飞书')).toBeInTheDocument()
+    expect(await screen.findByText('飞书主体：广荟食品')).toBeInTheDocument()
     expect(screen.getByText('申请人：备用操作员')).toBeInTheDocument()
+    expect(screen.queryByText('所属公司')).not.toBeInTheDocument()
+    expect(screen.getByText('收款账户（公司员工）')).toBeInTheDocument()
+    expect(screen.getByText('业务类型')).toBeInTheDocument()
+    expect(screen.getByText('报销方式')).toBeInTheDocument()
     loadReviewPreview()
     fireEvent.click(screen.getByRole('button', { name: '确认本张无误' }))
     fireEvent.click(screen.getByRole('button', { name: '确认并提交' }))
 
-    await waitFor(() => expect(api.submitFeishuApproval).toHaveBeenCalledWith(batch.id, { ...backupPreview, connectionId: 'backup', reviewedItemIds: [autoItem.id] }))
+    await waitFor(() => expect(api.submitFeishuApproval).toHaveBeenCalledWith(batch.id, {
+      ...backupPreview,
+      connectionId: 'backup',
+      nativeAccountInstanceCode: '',
+      reviewedItemIds: [autoItem.id],
+      workflowValues: {},
+    }))
   })
 
-  it('keeps the review modal usable and explains a current connection-preview mismatch', async () => {
-    const primaryPreview = { batchId: batch.id, batchUpdatedAt: batch.updated_at, connectionId: 'primary', connectionName: '主飞书', connectionRevision: 2, reimbursementPerson: 'Operator', totalAmountCents: 4800, invoiceCount: 1, summary: '报销人：Operator', details: [], submitMode: 'review' as const, accountOptionId: 'bank-option', accountBindingKey: 'account-v1', feishuUserId: 'feishu-operator', feishuUserName: '飞书操作员', attachments: ['报销明细.xlsx'], itineraryAttachments: [], connectFields: [] }
+  it('hides stale workflow fields when the selected Feishu subject preview does not match', async () => {
+    const primaryPreview = {
+      batchId: batch.id,
+      batchUpdatedAt: batch.updated_at,
+      connectionId: 'primary',
+      connectionName: '上海实创',
+      connectionRevision: 2,
+      reimbursementPerson: 'Operator',
+      totalAmountCents: 4800,
+      invoiceCount: 1,
+      summary: '报销人：Operator',
+      details: [],
+      submitMode: 'review' as const,
+      accountOptionId: 'bank-option',
+      accountBindingKey: 'account-v1',
+      companyField: {
+        widgetId: 'company',
+        name: '所属公司',
+        required: true,
+        options: [{ value: 'shanghai', label: '上海实创食品科技有限公司' }],
+      },
+      feishuUserId: 'feishu-operator',
+      feishuUserName: '飞书操作员',
+      attachments: ['报销明细.xlsx'],
+      itineraryAttachments: [],
+      connectFields: [],
+    }
     api.fetchFeishuStatus.mockResolvedValue({ connections: [{ id: 'primary', name: '主飞书', enabled: true, submitMode: 'review' }, { id: 'backup', name: '备用飞书', enabled: true, submitMode: 'review' }], identities: [{ connectionId: 'primary', authUserId: 'user-1' }, { connectionId: 'backup', authUserId: 'user-1' }], defaultConnectionId: 'primary' })
     api.previewFeishuSubmission.mockResolvedValue(primaryPreview)
     renderLoaded({ batch, items: [autoItem], exceptions: [] })
@@ -276,6 +394,8 @@ describe('Workbench', () => {
     expect(await screen.findByText('审批预览与所选飞书主体不一致，请重新选择主体后重试。')).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '提交前核对发票' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '选择本次飞书主体' })).toBeEnabled()
+    expect(screen.queryByText('飞书主体：上海实创')).not.toBeInTheDocument()
+    expect(screen.queryByText('所属公司')).not.toBeInTheDocument()
   })
 
   it('shows the actionable backend error when the selected Feishu subject preview fails', async () => {

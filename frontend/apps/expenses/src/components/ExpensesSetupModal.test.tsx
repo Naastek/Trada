@@ -24,6 +24,22 @@ describe('ExpensesSetupModal', () => {
     })
   })
 
+  it('does not require a global Expenses receipt account before entering the workbench', async () => {
+    render(<ExpensesSetupModal
+      error=""
+      isPlatformAdmin={false}
+      loading={false}
+      open
+      status={{ ready: false, connectionConfigured: true, identityConfigured: false, receiptAccountConfigured: false, identity: null, receiptAccountUpdatedAt: '', defaultConnectionId: '', eligibleConnections: [] }}
+      onOpenFeishuSettings={vi.fn()}
+      onRefresh={vi.fn(async () => undefined)}
+    />)
+
+    expect(await screen.findByText('匹配飞书账号')).toBeInTheDocument()
+    expect(screen.queryByText('填写本人收款账户')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('报销款收款账户')).not.toBeInTheDocument()
+  })
+
   it('routes default Feishu selection to My Feishu when several subjects require a choice', async () => {
     api.fetchFeishuStatus.mockResolvedValue({
       connections: [

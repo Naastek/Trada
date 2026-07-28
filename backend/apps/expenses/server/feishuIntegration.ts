@@ -933,7 +933,7 @@ export class ExpensesFeishuIntegration {
     const connectionConfigured = Boolean(connection?.enabled)
     const identityConfigured = Boolean(identity)
     return {
-      ready: connectionConfigured && identityConfigured && receiptAccountConfigured,
+      ready: connectionConfigured && identityConfigured,
       defaultConnectionId,
       defaultConnectionResolution: defaultConnection.resolution,
       eligibleConnections,
@@ -951,7 +951,6 @@ export class ExpensesFeishuIntegration {
     const status = this.setupStatus(actor)
     if (!status.connectionConfigured) throw new HttpError(409, 'Expenses 飞书报销流程尚未配置或已停用，请联系管理员')
     if (!status.identityConfigured) throw new HttpError(409, '请先绑定飞书账号后再使用报销工作台')
-    if (!status.receiptAccountConfigured) throw new HttpError(409, '请先完整填写本人收款账户后再使用报销工作台')
     return status
   }
   saveConnectionDraft(value: unknown, actor: ExpensesActor) {
@@ -1122,11 +1121,16 @@ export class ExpensesFeishuIntegration {
     try { return { value: this.decrypt(row.encrypted_value), bindingKey: row.updated_at } }
     catch { throw new HttpError(409, '已保存的收款账户无法解密，请重新填写') }
   }
-  private nativeAccountSnapshot(authUserId: string, connectionId: string) {
+  private optionalNativeAccountSnapshot(authUserId: string, connectionId: string) {
     const row = this.db.prepare('select encrypted_native_account_value, updated_at from expenses_feishu_identity_links where connection_id = ? and auth_user_id = ?').get(connectionId, authUserId) as { encrypted_native_account_value: string; updated_at: string } | undefined
-    if (!row?.encrypted_native_account_value) throw new HttpError(409, '尚未同步飞书原生收款账户。请在左侧“飞书集成”填写本人已通过的费用报销审批编号完成同步；之后即可自动填写并上传附件。')
+    if (!row?.encrypted_native_account_value) return null
     try { return { value: JSON.parse(this.decrypt(row.encrypted_native_account_value)) as unknown, bindingKey: row.updated_at } }
-    catch { throw new HttpError(409, '已同步的飞书原生收款账户无法解密，请联系管理员重新授权同步') }
+    catch { return null }
+  }
+  private nativeAccountSnapshot(authUserId: string, connectionId: string) {
+    const snapshot = this.optionalNativeAccountSnapshot(authUserId, connectionId)
+    if (!snapshot) throw new HttpError(409, '尚未同步飞书原生收款账户')
+    return snapshot
   }
   private persistNativeAccount(link: IdentityRow, instanceCode: string, serializedValue: string, timestamp: string, eventId = '') {
     this.db.exec('begin immediate')
@@ -1413,9 +1417,9 @@ export class ExpensesFeishuIntegration {
       required: true,
       options: widgetOptionChoices(companyWidget),
     } : undefined
-    const nativeAccount = definition.widgetTypes.account === 'account' ? this.nativeAccountSnapshot(actor.authUserId, connection.id) : null
+    const nativeAccount = definition.widgetTypes.account === 'account' ? this.optionalNativeAccountSnapshot(actor.authUserId, connection.id) : null
     const receiptAccount = ['textarea', 'input'].includes(definition.widgetTypes.account) ? this.receiptAccountSnapshot(actor.authUserId) : null
-    if (!nativeAccount && !receiptAccount && !identity.accountOptionId) throw new HttpError(409, '请先配置飞书收款账户选项')
+    if (definition.widgetTypes.account !== 'account' && !receiptAccount && !identity.accountOptionId) throw new HttpError(409, '请先配置飞书收款账户选项')
     const detail = this.repository.getBatchExportDetail(batchId, actor.authUserId)
     if (!detail) throw new HttpError(404, '未找到该报销批次')
     assertNoOpenBatchExceptions(detail.exceptions); assertNoDuplicateInvoices(detail.items); assertBatchInformationConfirmed(detail.items)
@@ -1424,8 +1428,34 @@ export class ExpensesFeishuIntegration {
     if (unmapped.length) throw new HttpError(409, `以下报销类型尚未映射到飞书选项：${unmapped.join('、')}`)
     const usedCategoryOptionIds = new Set(preview.details.map((row) => connection.categoryOptions[row.category]).filter(Boolean))
     const requiredConnectFields = definition.connectRequirements.filter((requirement) => requirement.categoryOptionIds.length === 0 || requirement.categoryOptionIds.some((optionId) => usedCategoryOptionIds.has(optionId)))
-    const queriedInstances = requiredConnectFields.length ? await this.api.queryApprovalInstances(connection, identity.feishuUserId) : []
+    const queriedInstances = requiredConnectFields.length || definition.widgetTypes.account === 'account' ? await this.api.queryApprovalInstances(connection, identity.feishuUserId) : []
     let candidates = queriedInstances.map(queryInstanceCandidate).filter((candidate) => candidate.instanceCode && candidate.userId === identity.feishuUserId)
+    const nativeAccountOptions: Array<{ value: string; label: string }> = []
+    if (definition.widgetTypes.account === 'account') {
+      const accountCandidates = candidates
+        .filter((candidate) => candidate.approvalCode === connection.approvalCode && candidate.status.toUpperCase() === 'APPROVED')
+        .sort((left, right) => right.startTime.localeCompare(left.startTime))
+        .slice(0, 20)
+      const accountDetails = await Promise.allSettled(accountCandidates.map(async (candidate) => {
+        const instance = await this.api.getApprovalInstance(connection, candidate.instanceCode)
+        if (text(instance.approval_code) !== connection.approvalCode || text(instance.user_id || instance.open_id) !== identity.feishuUserId || text(instance.status).toUpperCase() !== 'APPROVED') return null
+        const accountWidget = widgetById(instance, definition.fields.account)
+        if (text(accountWidget?.type) !== 'account') return null
+        const serializedValue = JSON.stringify(accountWidget?.value)
+        if (!serializedValue || serializedValue === 'null' || serializedValue.length > 100_000) return null
+        return { candidate, serializedValue }
+      }))
+      const seenAccounts = new Set<string>()
+      for (const detail of accountDetails) {
+        if (detail.status !== 'fulfilled' || !detail.value || seenAccounts.has(detail.value.serializedValue)) continue
+        seenAccounts.add(detail.value.serializedValue)
+        const { candidate } = detail.value
+        nativeAccountOptions.push({
+          value: candidate.instanceCode,
+          label: candidate.serialId ? `审批 #${candidate.serialId} 中的收款账户` : '已通过费用报销中的收款账户',
+        })
+      }
+    }
     const activityCategoryOptionIds = new Set(Object.entries(connection.categoryOptions).filter(([category]) => ['招待费', '团建费'].includes(activityTypeCategory(category))).map(([, optionId]) => optionId))
     const travelCategoryOptionIds = new Set(Object.entries(connection.categoryOptions).filter(([category]) => category.replace(/\s+/g, '') === '差旅费').map(([, optionId]) => optionId))
     const isActivityRequirement = (requirement: ConnectRequirement) => requirement.categoryOptionIds.some((optionId) => activityCategoryOptionIds.has(optionId))
@@ -1509,9 +1539,13 @@ export class ExpensesFeishuIntegration {
       stored_size_bytes: attachment.stored_size_bytes,
     }))
     const normalizedDetails = preview.details.map((row) => ({ ...row, reimbursementType: definition.categoryOptionLabels[row.category] }))
-    return { ...preview, details: normalizedDetails, batchId, batchUpdatedAt: detail.batch.updated_at, connectionId: connection.id, connectionName: connection.name, connectionRevision: connection.revision, submitMode: connection.submitMode, accountOptionId: identity.accountOptionId, accountBindingKey: receiptAccount?.bindingKey ?? nativeAccount?.bindingKey ?? identity.updatedAt, feishuUserId: identity.feishuUserId, feishuUserName: identity.feishuUserName, attachments: ['报销明细.xlsx', '报销附件.pdf', ...itineraryAttachments.map((attachment) => attachment.original_filename)], itineraryAttachments, fields: definition.fields, widgetTypes: definition.widgetTypes, companyField, workflowFields: workflowFields(approvalDefinition, definition.fields, normalizedDetails, connection.categoryOptions), connectFields, exportDate: reimbursementDate(this.options.now?.() ?? new Date()) }
+    const nativeAccountWidget = widgetById(approvalDefinition, definition.fields.account)
+    const nativeAccountField = definition.widgetTypes.account === 'account' && (nativeAccountOptions.length > 0 || !nativeAccount)
+      ? { widgetId: definition.fields.account, name: nativeAccountWidget ? widgetLabel(nativeAccountWidget) || '收款账户' : '收款账户', required: true, options: nativeAccountOptions }
+      : undefined
+    return { ...preview, details: normalizedDetails, batchId, batchUpdatedAt: detail.batch.updated_at, connectionId: connection.id, connectionName: connection.name, connectionRevision: connection.revision, submitMode: connection.submitMode, accountOptionId: identity.accountOptionId, accountBindingKey: receiptAccount?.bindingKey ?? nativeAccount?.bindingKey ?? identity.updatedAt, feishuUserId: identity.feishuUserId, feishuUserName: identity.feishuUserName, attachments: ['报销明细.xlsx', '报销附件.pdf', ...itineraryAttachments.map((attachment) => attachment.original_filename)], itineraryAttachments, fields: definition.fields, widgetTypes: definition.widgetTypes, companyField, nativeAccountField, workflowFields: workflowFields(approvalDefinition, definition.fields, normalizedDetails, connection.categoryOptions), connectFields, exportDate: reimbursementDate(this.options.now?.() ?? new Date()) }
   }
-  async submit(batchId: string, actor: ExpensesActor, expected: { connectionId: string; batchUpdatedAt: string; connectionRevision: number; feishuUserId: string; accountOptionId: string; accountBindingKey: string; companyOptionId?: string; exportDate: string; pdfExportSettings?: PdfExportSettings; connectSelections?: Record<string, string>; workflowValues?: Record<string, string> }) {
+  async submit(batchId: string, actor: ExpensesActor, expected: { connectionId: string; batchUpdatedAt: string; connectionRevision: number; feishuUserId: string; accountOptionId: string; accountBindingKey: string; nativeAccountInstanceCode?: string; companyOptionId?: string; exportDate: string; pdfExportSettings?: PdfExportSettings; connectSelections?: Record<string, string>; workflowValues?: Record<string, string> }) {
     const connectionId = stableConnectionId(expected.connectionId, false)
     const pinned = expected.batchUpdatedAt
       ? this.db.prepare('select * from expenses_feishu_submissions where batch_id = ? and batch_updated_at = ? and owner_auth_user_id = ?').get(batchId, expected.batchUpdatedAt, actor.authUserId) as unknown as SubmissionRow | undefined
@@ -1523,7 +1557,21 @@ export class ExpensesFeishuIntegration {
     if (expected.connectionRevision !== preview.connectionRevision) throw new HttpError(409, '飞书审批配置已变化，请重新预览后提交')
     if (expected.feishuUserId !== preview.feishuUserId || expected.accountOptionId !== preview.accountOptionId || expected.accountBindingKey !== preview.accountBindingKey) throw new HttpError(409, '飞书审批身份或收款账户已变化，请重新预览后提交')
     if (connection.revision !== preview.connectionRevision) throw new HttpError(409, '飞书审批配置已变化，请重新预览后提交')
-    const nativeAccount = preview.widgetTypes.account === 'account' ? this.nativeAccountSnapshot(actor.authUserId, connection.id) : null
+    const nativeAccount = preview.widgetTypes.account === 'account' && !preview.nativeAccountField ? this.nativeAccountSnapshot(actor.authUserId, connection.id) : null
+    let selectedNativeAccount: { value: unknown } | null = null
+    if (preview.nativeAccountField) {
+      const instanceCode = text(expected.nativeAccountInstanceCode)
+      if (!instanceCode) throw new HttpError(400, `请选择${preview.nativeAccountField.name}`)
+      if (!preview.nativeAccountField.options.some((option) => option.value === instanceCode)) throw new HttpError(409, `${preview.nativeAccountField.name}的可选账户已变化，请重新预览后选择`)
+      const instance = await this.api.getApprovalInstance(connection, instanceCode)
+      if (text(instance.approval_code) !== connection.approvalCode || text(instance.user_id || instance.open_id) !== identity.feishuUserId) throw new HttpError(409, '所选收款账户不属于当前飞书用户或当前费用报销流程')
+      if (text(instance.status).toUpperCase() !== 'APPROVED') throw new HttpError(409, '所选收款账户来源审批尚未通过，请重新选择')
+      const accountWidget = widgetById(instance, preview.fields.account)
+      if (text(accountWidget?.type) !== 'account') throw new HttpError(409, '所选审批未返回可用的飞书原生收款账户')
+      const serializedValue = JSON.stringify(accountWidget?.value)
+      if (!serializedValue || serializedValue === 'null' || serializedValue.length > 100_000) throw new HttpError(409, '所选审批未返回可用的飞书原生收款账户')
+      selectedNativeAccount = { value: accountWidget?.value }
+    }
     const receiptAccount = ['textarea', 'input'].includes(preview.widgetTypes.account) ? this.receiptAccountSnapshot(actor.authUserId) : null
     if (nativeAccount && nativeAccount.bindingKey !== preview.accountBindingKey) throw new HttpError(409, '飞书收款账户已变化，请重新预览后提交')
     if (receiptAccount && receiptAccount.bindingKey !== preview.accountBindingKey) throw new HttpError(409, '收款账户设置已变化，请重新预览后提交')
@@ -1593,7 +1641,7 @@ export class ExpensesFeishuIntegration {
           ...selectedWorkflowFields.filter(({ field }) => field.placement === 'detailRow' && field.categories.includes(row.category)).map(({ field, value }) => ({ id: field.widgetId, type: field.type, value })),
           ...selectedConnectFields.filter((field) => field.placement === 'detailRow' && field.categories.includes(row.category)).map(({ widgetId, instanceCode }) => ({ id: widgetId, type: 'connect', value: [instanceCode] })),
         ]) },
-        { id: f.account, type: preview.widgetTypes.account, value: receiptAccount?.value ?? nativeAccount?.value ?? identity.accountOptionId },
+        { id: f.account, type: preview.widgetTypes.account, value: receiptAccount?.value ?? selectedNativeAccount?.value ?? nativeAccount?.value ?? identity.accountOptionId },
         { id: f.attachments, type: preview.widgetTypes.attachments, value: [xlsxCode, pdfCode, ...itineraryCodes] },
         ...selectedConnectFields.filter((field) => field.placement === 'topLevel').map(({ widgetId, instanceCode }) => ({ id: widgetId, type: 'connect', value: [instanceCode] })),
       ]

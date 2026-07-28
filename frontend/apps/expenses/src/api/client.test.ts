@@ -107,13 +107,14 @@ describe('Expenses API client', () => {
     await previewFeishuSubmission('batch-1', 'finance-team')
     await submitFeishuApproval('batch-1', {
       connectionId: 'finance-team', batchUpdatedAt: '2026-07-25T00:00:00.000Z', connectionRevision: 2,
-      feishuUserId: 'feishu-user', accountOptionId: 'account-1', companyOptionId: 'company-1', pdfExportSettingsRevision: 'pdf-v1', exportDate: '2026-07-25', reviewedItemIds: ['item-1'],
+      feishuUserId: 'feishu-user', accountOptionId: 'account-1', nativeAccountInstanceCode: 'account-instance-1', companyOptionId: 'company-1', pdfExportSettingsRevision: 'pdf-v1', exportDate: '2026-07-25', reviewedItemIds: ['item-1'],
     })
 
     expect(fetchMock).toHaveBeenNthCalledWith(1, '/trada/expenses/api/feishu/default-connection', expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ connectionId: 'finance-team' }) }))
     expect(fetchMock).toHaveBeenNthCalledWith(2, '/trada/expenses/api/feishu/options?connectionId=finance-team', expect.objectContaining({ credentials: 'include' }))
     expect(fetchMock).toHaveBeenNthCalledWith(3, '/trada/expenses/api/batches/batch-1/feishu/preview?connectionId=finance-team', expect.objectContaining({ credentials: 'include' }))
     expect(fetchMock).toHaveBeenNthCalledWith(4, '/trada/expenses/api/batches/batch-1/feishu/submit', expect.objectContaining({ method: 'POST', body: expect.stringContaining('"connectionId":"finance-team"') }))
+    expect(fetchMock).toHaveBeenNthCalledWith(4, '/trada/expenses/api/batches/batch-1/feishu/submit', expect.objectContaining({ body: expect.stringContaining('"nativeAccountInstanceCode":"account-instance-1"') }))
     expect(fetchMock).toHaveBeenNthCalledWith(4, '/trada/expenses/api/batches/batch-1/feishu/submit', expect.objectContaining({ body: expect.stringContaining('"companyOptionId":"company-1"') }))
   })
 

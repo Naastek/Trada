@@ -1024,6 +1024,106 @@ describe('Expenses Feishu integration', () => {
     integration.close()
   })
 
+  it('loads distinct native receipt accounts from the current users approved expense approvals', async () => {
+    const { api, integration } = await fixture()
+    integration.saveConnection(config(), admin)
+    api.getApprovalDefinition.mockResolvedValue(nativeAccountDefinition())
+    api.queryApprovalInstances.mockResolvedValue([
+      { approval: { approval_id: 'expense-definition', code: 'approval-1', name: '费用报销' }, instance: { code: 'newest-salary-account', user_id: 'feishu-user-1', status: 'approved', serial_id: '202607280003', start_time: '1785196800003' } },
+      { approval: { approval_id: 'expense-definition', code: 'approval-1', name: '费用报销' }, instance: { code: 'older-salary-account', user_id: 'feishu-user-1', status: 'approved', serial_id: '202607280001', start_time: '1785196800001' } },
+      { approval: { approval_id: 'expense-definition', code: 'approval-1', name: '费用报销' }, instance: { code: 'expense-card-account', user_id: 'feishu-user-1', status: 'approved', serial_id: '202607280002', start_time: '1785196800002' } },
+      { approval: { approval_id: 'expense-definition', code: 'approval-1', name: '费用报销' }, instance: { code: 'other-users-account', user_id: 'feishu-user-2', status: 'approved', serial_id: '202607280004', start_time: '1785196800004' } },
+      { approval: { approval_id: 'expense-definition', code: 'approval-1', name: '费用报销' }, instance: { code: 'pending-account', user_id: 'feishu-user-1', status: 'pending', serial_id: '202607280005', start_time: '1785196800005' } },
+    ])
+    api.getApprovalInstance.mockImplementation(async (_connection, instanceCode) => ({
+      approval_code: 'approval-1',
+      user_id: 'feishu-user-1',
+      status: 'APPROVED',
+      form: JSON.stringify([
+        {
+          id: config().fields.account,
+          name: '收款账户',
+          type: 'account',
+          value: instanceCode === 'expense-card-account'
+            ? { account_id: 'expense-card', account_type: 'PUBLIC' }
+            : { account_id: 'salary-card', account_type: 'PUBLIC' },
+        },
+      ]),
+    }))
+    await integration.upsertIdentityLink({ authUserId: actor.authUserId, feishuUserId: 'feishu-user-1', feishuUserName: '张三', accountOptionId: '' }, admin)
+
+    const preview = await integration.preview('batch-1', actor)
+
+    expect(preview.nativeAccountField).toEqual({
+      widgetId: config().fields.account,
+      name: '收款账户',
+      required: true,
+      options: [
+        { value: 'newest-salary-account', label: '审批 #202607280003 中的收款账户' },
+        { value: 'expense-card-account', label: '审批 #202607280002 中的收款账户' },
+      ],
+    })
+    expect(api.getApprovalInstance).toHaveBeenCalledTimes(3)
+    expect(api.getApprovalInstance).not.toHaveBeenCalledWith(expect.anything(), 'other-users-account')
+    expect(api.getApprovalInstance).not.toHaveBeenCalledWith(expect.anything(), 'pending-account')
+    integration.close()
+  })
+
+  it('revalidates and submits the native receipt account selected for this submission', async () => {
+    const { api, integration } = await fixture()
+    integration.saveConnection(config(), admin)
+    api.getApprovalDefinition.mockResolvedValue(nativeAccountDefinition())
+    api.queryApprovalInstances.mockResolvedValue([
+      { approval: { approval_id: 'expense-definition', code: 'approval-1', name: '费用报销' }, instance: { code: 'selected-account-instance', user_id: 'feishu-user-1', status: 'approved', serial_id: '202607280006', start_time: '1785196800006' } },
+    ])
+    api.getApprovalInstance.mockResolvedValue({
+      approval_code: 'approval-1',
+      user_id: 'feishu-user-1',
+      status: 'APPROVED',
+      form: JSON.stringify([
+        { id: config().fields.account, name: '收款账户', type: 'account', value: { account_id: 'selected-account', account_type: 'PUBLIC' } },
+      ]),
+    })
+    await integration.upsertIdentityLink({ authUserId: actor.authUserId, feishuUserId: 'feishu-user-1', feishuUserName: '张三', accountOptionId: '' }, admin)
+    const preview = await integration.preview('batch-1', actor)
+
+    await integration.submit('batch-1', actor, { ...preview, nativeAccountInstanceCode: 'selected-account-instance' })
+
+    expect(api.createInstance.mock.calls[0]?.[1].form).toContainEqual({
+      id: config().fields.account,
+      type: 'account',
+      value: { account_id: 'selected-account', account_type: 'PUBLIC' },
+    })
+    integration.close()
+  })
+
+  it('rejects a selected native account when its approval no longer belongs to the current user', async () => {
+    const { api, integration } = await fixture()
+    integration.saveConnection(config(), admin)
+    api.getApprovalDefinition.mockResolvedValue(nativeAccountDefinition())
+    api.queryApprovalInstances.mockResolvedValue([
+      { approval: { approval_id: 'expense-definition', code: 'approval-1', name: '费用报销' }, instance: { code: 'selected-account-instance', user_id: 'feishu-user-1', status: 'approved', serial_id: '202607280006', start_time: '1785196800006' } },
+    ])
+    let detailReads = 0
+    api.getApprovalInstance.mockImplementation(async () => {
+      detailReads += 1
+      return {
+        approval_code: 'approval-1',
+        user_id: detailReads === 3 ? 'feishu-user-2' : 'feishu-user-1',
+        status: 'APPROVED',
+        form: JSON.stringify([
+          { id: config().fields.account, name: '收款账户', type: 'account', value: { account_id: 'selected-account' } },
+        ]),
+      }
+    })
+    await integration.upsertIdentityLink({ authUserId: actor.authUserId, feishuUserId: 'feishu-user-1', feishuUserName: '张三', accountOptionId: '' }, admin)
+    const preview = await integration.preview('batch-1', actor)
+
+    await expect(integration.submit('batch-1', actor, { ...preview, nativeAccountInstanceCode: 'selected-account-instance' })).rejects.toThrow('不属于当前飞书用户')
+    expect(api.createInstance).not.toHaveBeenCalled()
+    integration.close()
+  })
+
   it('learns and reuses a native account value from an authenticated approval event', async () => {
     const { api, integration } = await fixture()
     integration.saveConnection(config(), admin)
@@ -1075,14 +1175,14 @@ describe('Expenses Feishu integration', () => {
     })
     const incompleteSetup = integration.setupStatus(actor)
     expect(incompleteSetup).toMatchObject({
-      ready: false,
+      ready: true,
       connectionConfigured: true,
       identityConfigured: true,
       receiptAccountConfigured: false,
     })
     expect(incompleteSetup.identity).toEqual({ feishuUserName: '张三', adminManaged: true })
     expect(incompleteSetup.identity).not.toHaveProperty('feishuUserId')
-    expect(() => integration.assertUserSetupReady(actor)).toThrow('完整填写本人收款账户')
+    expect(integration.assertUserSetupReady(actor)).toMatchObject({ ready: true })
     await expect(integration.preview('batch-1', actor)).rejects.toThrow('收款账户设置')
     expect(() => integration.updateReceiptAccountSetting('户名：张三\n收款人账号：\n收款人账号开户行：中国工商银行', actor)).toThrow('请填写收款人账号')
 
@@ -1355,24 +1455,28 @@ describe('Expenses Feishu integration', () => {
     integration.close()
   })
 
-  it('rejects a corrupt encrypted native account during preview', async () => {
+  it('ignores a corrupt legacy native-account snapshot and offers live account selection', async () => {
     const { api, integration } = await fixture()
     integration.saveConnection(config(), admin)
     api.getApprovalDefinition.mockResolvedValue(nativeAccountDefinition())
     await integration.upsertIdentityLink({ authUserId: actor.authUserId, feishuUserId: 'feishu-user-1', feishuUserName: '张三', accountOptionId: '' }, admin)
     ;(integration as unknown as { db: { prepare(sql: string): { run(...args: unknown[]): void } } }).db.prepare('update expenses_feishu_identity_links set encrypted_native_account_value = ? where auth_user_id = ?').run('broken', actor.authUserId)
 
-    await expect(integration.preview('batch-1', actor)).rejects.toThrow('无法解密')
+    await expect(integration.preview('batch-1', actor)).resolves.toMatchObject({
+      nativeAccountField: { name: '收款账户', options: [] },
+    })
     integration.close()
   })
 
-  it('explains the one-time setup when a native account has not been synchronized', async () => {
+  it('opens the preview without requiring one-time native-account synchronization', async () => {
     const { api, integration } = await fixture()
     integration.saveConnection(config(), admin)
     api.getApprovalDefinition.mockResolvedValue(nativeAccountDefinition())
     await integration.upsertIdentityLink({ authUserId: actor.authUserId, feishuUserId: 'feishu-user-1', feishuUserName: '张三', accountOptionId: '' }, admin)
 
-    await expect(integration.preview('batch-1', actor)).rejects.toThrow('请在左侧“飞书集成”填写本人已通过的费用报销审批编号完成同步')
+    await expect(integration.preview('batch-1', actor)).resolves.toMatchObject({
+      nativeAccountField: { name: '收款账户', options: [] },
+    })
     integration.close()
   })
 

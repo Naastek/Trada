@@ -75,6 +75,7 @@ function renderModal(overrides: Partial<Parameters<typeof SubmissionReviewModal>
     connections: [{ id: 'connection-1', name: '飞书费用报销', enabled: true, submitMode: 'review' }],
     companyOptionId: '',
     connectSelections: {},
+    nativeAccountInstanceCode: '',
     workflowValues: {},
     error: '',
     items: [firstItem, secondItem],
@@ -83,6 +84,7 @@ function renderModal(overrides: Partial<Parameters<typeof SubmissionReviewModal>
     onConnectionChange: vi.fn(),
     onCompanyOptionChange: vi.fn(),
     onConnectSelectionChange: vi.fn(),
+    onNativeAccountChange: vi.fn(),
     onWorkflowValueChange: vi.fn(),
     onRerecognize: vi.fn(async (item, category) => ({ ...item, classification_category: category })),
     onSaveItem: vi.fn(async (item, input) => ({ ...item, classification_category: input.classification_category, amount_cents: Math.round(input.amount * 100), note: input.note })),
@@ -98,6 +100,30 @@ function renderModal(overrides: Partial<Parameters<typeof SubmissionReviewModal>
 
 describe('SubmissionReviewModal', () => {
   beforeEach(() => vi.clearAllMocks())
+
+  it('requires the user to select a freshly loaded native receipt account for this submission', () => {
+    const onNativeAccountChange = vi.fn()
+    const nativeAccountPreview: FeishuPreview = {
+      ...preview,
+      connectionName: '广荟食品',
+      nativeAccountField: {
+        widgetId: 'account',
+        name: '收款账户（公司员工）',
+        required: true,
+        options: [
+          { value: 'latest-account-instance', label: '审批 #202607280003 中的收款账户' },
+          { value: 'older-account-instance', label: '审批 #202607280001 中的收款账户' },
+        ],
+      },
+    }
+    renderModal({ items: [firstItem], nativeAccountInstanceCode: '', onNativeAccountChange, preview: nativeAccountPreview })
+
+    expect(screen.getByRole('status', { name: '提交条件' })).toHaveTextContent('选择收款账户（公司员工）')
+    fireEvent.click(screen.getByRole('button', { name: '选择收款账户（公司员工）' }))
+    fireEvent.click(screen.getByRole('option', { name: '审批 #202607280003 中的收款账户' }))
+
+    expect(onNativeAccountChange).toHaveBeenCalledWith('latest-account-instance')
+  })
 
   it('shows a read-only flow summary without technical ids when only one flow is available', () => {
     renderModal({ items: [firstItem] })
