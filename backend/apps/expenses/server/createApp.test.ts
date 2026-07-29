@@ -64,8 +64,6 @@ describe('Expenses API', () => {
       queueEvent: vi.fn(),
       processQueuedEvent: vi.fn(),
       refreshSubmittedStatuses: vi.fn(),
-      listPrunableApprovalBatchIds: vi.fn(() => []),
-      markApprovalDetailPruned: vi.fn(),
       listInbox: vi.fn(() => [{ id: 'submission-1', batchId: 'batch-1', status: 'pending' }]),
     }
     const eventApp = createApp(repository, { storageDir: join(directory, 'uploads'), feishuIntegration: integration as never, authOverride: { authUserId: 'unused', username: 'unused', displayName: 'Unused', isPlatformAdmin: false } })
@@ -128,23 +126,27 @@ describe('Expenses API', () => {
     expect(integration.queueEvent).not.toHaveBeenCalled()
   })
 
-  it('removes old approval files while retaining their flow summaries', async () => {
+  it('does not automatically remove submitted approval details when the inbox is opened', async () => {
     const actor = { authUserId: 'retention-user', username: 'retention-user', displayName: 'Retention user', isPlatformAdmin: false }
     const oldBatch = repository.createBatch('待清理的旧审批', actor)
     repository.beginBatchExport(oldBatch.id, actor.authUserId)
     repository.recordBatchFeishuSubmission(oldBatch.id, actor.authUserId, 'old-instance', actor)
+    const removeStoredBatchFiles = vi.fn()
     const integration = {
       refreshSubmittedStatuses: vi.fn(),
-      listPrunableApprovalBatchIds: vi.fn(() => [oldBatch.id]),
-      markApprovalDetailPruned: vi.fn(),
       listInbox: vi.fn(() => []),
     }
-    const retentionApp = createApp(repository, { storageDir: join(directory, 'uploads'), feishuIntegration: integration as never, authOverride: actor })
+    const retentionApp = createApp(repository, {
+      storageDir: join(directory, 'uploads'),
+      removeStoredBatchFiles,
+      feishuIntegration: integration as never,
+      authOverride: actor,
+    })
 
     await request(retentionApp).get('/api/feishu/inbox').expect(200, { approvals: [] })
 
-    expect(repository.getBatch(oldBatch.id, actor.authUserId)).toBeUndefined()
-    expect(integration.markApprovalDetailPruned).toHaveBeenCalledWith(oldBatch.id, expect.objectContaining({ authUserId: actor.authUserId }))
+    expect(repository.getBatch(oldBatch.id, actor.authUserId)).toBeDefined()
+    expect(removeStoredBatchFiles).not.toHaveBeenCalled()
   })
 
   it('keeps every draft recoverable when bulk workbench file cleanup fails', async () => {

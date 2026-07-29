@@ -1374,14 +1374,6 @@ export class ExpensesFeishuIntegration {
       }
     })
   }
-  listPrunableApprovalBatchIds(actor: ExpensesActor): string[] {
-    return (this.db.prepare(`select batch_id from expenses_feishu_submissions
-      where owner_auth_user_id=? and status='submitted' and instance_code<>'' and detail_pruned_at=''
-      order by updated_at desc, id desc limit -1 offset 3`).all(actor.authUserId) as Array<{ batch_id: string }>).map((row) => row.batch_id)
-  }
-  markApprovalDetailPruned(batchId: string, actor: ExpensesActor) {
-    this.db.prepare("update expenses_feishu_submissions set detail_pruned_at=? where batch_id=? and owner_auth_user_id=? and detail_pruned_at=''").run(this.timestamp(), batchId, actor.authUserId)
-  }
   listIdentityLinks(actor: ExpensesActor, connectionIdInput: unknown = CONNECTION_ID) {
     this.requireAdmin(actor)
     const connectionId = stableConnectionId(connectionIdInput)

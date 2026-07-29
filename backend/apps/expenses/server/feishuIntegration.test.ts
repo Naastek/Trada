@@ -1395,7 +1395,7 @@ describe('Expenses Feishu integration', () => {
     integration.close()
   })
 
-  it('maps rejected approvals while retaining every summary and pruning only old file details', async () => {
+  it('maps rejected approvals while retaining every submitted record regardless of count', async () => {
     const { integration } = await fixture()
     const db = (integration as unknown as { db: DatabaseSync }).db
     const insert = db.prepare(`insert into expenses_feishu_submissions
@@ -1410,11 +1410,8 @@ describe('Expenses Feishu integration', () => {
 
     expect(integration.listInbox(actor)).toHaveLength(4)
     expect(integration.listInbox(actor)[0]).toMatchObject({ batchId: 'b-3', status: 'rejected', totalAmountCents: 40_000 })
-    expect(integration.listPrunableApprovalBatchIds(actor)).toEqual(['b-0'])
-    integration.markApprovalDetailPruned('b-0', actor)
-    expect(integration.listPrunableApprovalBatchIds(actor)).toEqual([])
     expect(integration.listInbox(actor)).toEqual(expect.arrayContaining([
-      expect.objectContaining({ batchId: 'b-0', canOpenDetail: false }),
+      expect.objectContaining({ batchId: 'b-0', canOpenDetail: true }),
     ]))
     integration.close()
   })

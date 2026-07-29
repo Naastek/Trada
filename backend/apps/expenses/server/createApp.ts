@@ -434,18 +434,6 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   const readPdfFile = options.readPdfFile ?? readFile
   const renderPdfPreview = options.renderPdfPreview ?? renderPdfPageWithPoppler
   const readablePreviewCache = new Map<string, Promise<Buffer>>()
-  async function pruneApprovalDetails(actor: ReturnType<typeof requireActor>) {
-    if (!options.feishuIntegration) return
-    for (const batchId of options.feishuIntegration.listPrunableApprovalBatchIds(actor)) {
-      const batch = repository.getBatch(batchId, actor.authUserId)
-      if (batch) {
-        const deletion = repository.beginBatchDeletion(batchId, actor)
-        await deleteStoredBatchFiles(deletion.storedPaths, storageDir)
-        repository.deleteMarkedBatch(batchId, actor)
-      }
-      options.feishuIntegration.markApprovalDetailPruned(batchId, actor)
-    }
-  }
   app.use(express.json({ limit: '1mb' }))
   app.get(`${TRADA_INTERNAL_PLATFORM_PATH}/health`, (request, response) => { requireInternalToken(request, internalToken); repository.checkHealth(); response.json({ ok: true }) })
   const handleFeishuEvent = (connectionId: string): express.RequestHandler => (request, response, next) => {
@@ -592,7 +580,6 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       const actor = requireActor(request as AuthenticatedRequest)
       if (!options.feishuIntegration) throw new HttpError(503, '飞书集成尚未启用')
       await options.feishuIntegration.refreshSubmittedStatuses()
-      await pruneApprovalDetails(actor)
       response.json({ approvals: options.feishuIntegration.listInbox(actor) })
     } catch (error) { next(error) }
   })
@@ -676,8 +663,6 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
         connectSelections,
         workflowValues,
       })
-      try { await pruneApprovalDetails(actor) }
-      catch (error) { console.error('expenses.feishu_approval_retention_pending', { message: error instanceof Error ? error.message : '未知错误' }) }
       response.json(result)
     } catch (error) { next(error) }
   })
