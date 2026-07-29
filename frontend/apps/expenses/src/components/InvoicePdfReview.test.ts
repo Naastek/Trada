@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { highlightedIndexes } from './invoicePdfHighlight'
-import { nextPdfReviewPageNumber, pdfReviewCanvasMetrics, pdfReviewPixelRatio } from './invoicePdfRender'
+import { nextPdfReviewPageNumber, pdfReviewCanvasMetrics, pdfReviewFitScale, pdfReviewPixelRatio } from './invoicePdfRender'
 
 describe('InvoicePdfReview recognition coordinates', () => {
   it('marks every positioned PDF text item intersecting a recognized value', () => {
@@ -27,6 +27,14 @@ describe('InvoicePdfReview recognition coordinates', () => {
       renderScale: expect.any(Number),
     })
     expect(pdfReviewCanvasMetrics(920, 1_300, ratio).pixelWidth).toBeGreaterThanOrEqual(1_750)
+  })
+
+  it('fits a complete landscape invoice page inside the visible review area', () => {
+    const scale = pdfReviewFitScale(1_480, 920, 1_020, 590)
+
+    expect(scale).toBeCloseTo(590 / 920)
+    expect(1_480 * scale).toBeLessThanOrEqual(1_020)
+    expect(920 * scale).toBeLessThanOrEqual(590)
   })
 
   it('bounds total canvas pixels for a long multi-page PDF', () => {

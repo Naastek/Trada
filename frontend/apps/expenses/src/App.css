@@ -743,7 +743,7 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
 .invoice-pdf-review > p { align-self: center; padding: 10px 12px; border-radius: 6px; background: rgba(255, 255, 255, .9); color: var(--color-text-secondary); font-size: 11px; }
 .invoice-pdf-review__page { position: relative; flex: none; overflow: hidden; box-shadow: 0 3px 16px rgba(20, 31, 26, .16); background: #fff; }
 .invoice-pdf-review__page canvas { display: block; width: 100%; height: 100%; }
-.invoice-pdf-review__text-layer { position: absolute; inset: 0; pointer-events: none; user-select: none; }
+.invoice-pdf-review__text-layer { position: absolute; top: 0; left: 0; pointer-events: none; transform-origin: top left; user-select: none; }
 .invoice-pdf-review__text-layer span { position: absolute; overflow: hidden; color: transparent; line-height: 1; white-space: pre; }
 .invoice-pdf-review__text-layer span.is-highlighted { border-radius: 2px; outline: 2px solid rgba(199, 137, 11, .75); background: rgba(255, 218, 70, .48); box-shadow: 0 0 0 1px rgba(255, 244, 174, .7); }
 .submission-review__highlight-layer { position: absolute; top: 12px; right: 12px; display: grid; max-width: min(360px, calc(100% - 72px)); gap: 6px; pointer-events: none; }
