@@ -39,4 +39,18 @@ describe('FeishuInboxPage', () => {
     render(<FeishuInboxPage />)
     expect(await screen.findByText('暂无报销审批。')).toBeInTheDocument()
   })
+
+  it('shows submitters to administrators without offering another users file details', async () => {
+    vi.mocked(api.fetchFeishuInbox).mockResolvedValueOnce({ approvals: [
+      { id: 's2', batchId: 'batch-2', batchTitle: '李四报销', status: 'pending', totalAmountCents: 20000, invoiceCount: 1, submittedAt: '2026-07-23T01:00:00.000Z', statusUpdatedAt: '2026-07-23T01:00:00.000Z', submittedBy: { displayName: '李四', username: 'li-si' }, canOpenDetail: false },
+      { id: 's1', batchId: 'batch-1', batchTitle: '本人报销', status: 'approved', totalAmountCents: 123450, invoiceCount: 2, submittedAt: '2026-07-22T01:00:00.000Z', statusUpdatedAt: '2026-07-22T02:00:00.000Z', submittedBy: { displayName: '管理员', username: 'admin' }, canOpenDetail: true },
+    ] })
+    render(<FeishuInboxPage isPlatformAdmin />)
+
+    expect(await screen.findByText('李四')).toBeInTheDocument()
+    expect(screen.getByText('li-si')).toBeInTheDocument()
+    expect(screen.getByText('管理员可查看所有用户最近保留的流程记录，最多 100 笔。')).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: '查看详情' })).toHaveLength(1)
+    expect(screen.getByText('仅查看记录')).toBeInTheDocument()
+  })
 })

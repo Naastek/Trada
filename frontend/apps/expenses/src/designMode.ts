@@ -418,9 +418,9 @@ export function createExpensesDesignModeFetch(): typeof fetch {
         : { value: '户名：张三\n收款人账号：6222 0000 0000 1234\n收款人账号开户行：中国工商银行徐汇支行', configured: true, updatedAt: '2026-07-24T08:00:00.000Z' } })
     })
     if (pathname === '/api/feishu/inbox') return respondForMethod(method, ['GET'], () => jsonResponse({ approvals: [
-      { id: 'design-approval-1', batchId: designBatch.id, batchTitle: '上海出差报销', status: 'approved', totalAmountCents: 286450, invoiceCount: 8, submittedAt: '2026-07-18T03:00:00.000Z', statusUpdatedAt: '2026-07-18T03:10:00.000Z' },
-      { id: 'design-approval-2', batchId: 'design-batch-2', batchTitle: '客户拜访报销', status: 'pending', totalAmountCents: 98600, invoiceCount: 3, submittedAt: '2026-07-17T07:30:00.000Z', statusUpdatedAt: '2026-07-17T07:30:00.000Z' },
-      { id: 'design-approval-3', batchId: 'design-batch-3', batchTitle: '团队活动费用', status: 'rejected', totalAmountCents: 126800, invoiceCount: 5, submittedAt: '2026-07-12T09:00:00.000Z', statusUpdatedAt: '2026-07-13T02:20:00.000Z' },
+      { id: 'design-approval-1', batchId: designBatch.id, batchTitle: '上海出差报销', submittedBy: { displayName: designAccount.displayName, username: designAccount.username }, canOpenDetail: true, status: 'approved', totalAmountCents: 286450, invoiceCount: 8, submittedAt: '2026-07-18T03:00:00.000Z', statusUpdatedAt: '2026-07-18T03:10:00.000Z' },
+      { id: 'design-approval-2', batchId: 'design-batch-2', batchTitle: '客户拜访报销', submittedBy: { displayName: '李四', username: 'li-si' }, canOpenDetail: false, status: 'pending', totalAmountCents: 98600, invoiceCount: 3, submittedAt: '2026-07-17T07:30:00.000Z', statusUpdatedAt: '2026-07-17T07:30:00.000Z' },
+      { id: 'design-approval-3', batchId: 'design-batch-3', batchTitle: '团队活动费用', submittedBy: { displayName: '王小明', username: 'wang-xiaoming' }, canOpenDetail: false, status: 'rejected', totalAmountCents: 126800, invoiceCount: 5, submittedAt: '2026-07-12T09:00:00.000Z', statusUpdatedAt: '2026-07-13T02:20:00.000Z' },
     ] }))
     if (pathname === '/api/feishu/options') return respondForMethod(method, ['GET'], () => jsonResponse({ accountOptions: [], accountWidgetType: 'account', categoryOptions: [{ value: 'traffic', label: '交通费' }, { value: 'travel', label: '差旅费' }, { value: 'entertainment', label: '招待费' }] }))
     if (pathname === '/api/feishu/default-connection') return respondForMethod(method, ['PATCH'], () => jsonResponse({ defaultConnectionId: designConnection.id }))

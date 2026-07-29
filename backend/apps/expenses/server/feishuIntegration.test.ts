@@ -1414,6 +1414,37 @@ describe('Expenses Feishu integration', () => {
     integration.close()
   })
 
+  it('lets platform administrators see who submitted retained approval records without opening another users files', async () => {
+    const { integration } = await fixture()
+    const db = (integration as unknown as { db: DatabaseSync }).db
+    const insert = db.prepare(`insert into expenses_feishu_submissions
+      (id,batch_id,batch_updated_at,owner_auth_user_id,actor_username,actor_display_name,batch_title,total_amount_cents,invoice_count,uuid,status,instance_code,audit_status,error_message,created_at,updated_at)
+      values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+    insert.run('own-submission', 'own-batch', '2026-07-22T01:00:00.000Z', actor.authUserId, actor.username, actor.displayName, '本人报销', 10_000, 1, 'own-uuid', 'submitted', 'own-instance', 'complete', '', '2026-07-22T01:00:00.000Z', '2026-07-22T01:00:00.000Z')
+    insert.run('other-submission', 'other-batch', '2026-07-23T01:00:00.000Z', 'user-2', 'li-si', '李四', '他人报销', 20_000, 2, 'other-uuid', 'submitted', 'other-instance', 'complete', '', '2026-07-23T01:00:00.000Z', '2026-07-23T01:00:00.000Z')
+
+    expect(integration.listInbox(actor)).toEqual([
+      expect.objectContaining({
+        batchId: 'own-batch',
+        submittedBy: { displayName: '张三', username: 'user' },
+        canOpenDetail: true,
+      }),
+    ])
+    expect(integration.listInbox(admin)).toEqual([
+      expect.objectContaining({
+        batchId: 'other-batch',
+        submittedBy: { displayName: '李四', username: 'li-si' },
+        canOpenDetail: false,
+      }),
+      expect.objectContaining({
+        batchId: 'own-batch',
+        submittedBy: { displayName: '张三', username: 'user' },
+        canOpenDetail: true,
+      }),
+    ])
+    integration.close()
+  })
+
   it('keeps terminal approval status when an older callback arrives later', async () => {
     const { integration } = await fixture()
     integration.saveConnection(config(), admin)

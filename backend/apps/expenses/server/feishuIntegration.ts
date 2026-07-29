@@ -76,6 +76,8 @@ export interface FeishuApprovalRecord {
   connectionName: string
   batchId: string
   batchTitle: string
+  submittedBy: { displayName: string; username: string }
+  canOpenDetail: boolean
   status: 'pending' | 'approved' | 'rejected' | 'canceled'
   totalAmountCents: number
   invoiceCount: number
@@ -669,7 +671,7 @@ interface IdentityRow { connection_id: string; auth_user_id: string; feishu_user
 interface ReceiptAccountRow { auth_user_id: string; encrypted_value: string; updated_at: string }
 interface EventRow { id: string; connection_id: string; instance_code: string; applicant_feishu_user_id: string; event_status: string; status: string; attempts: number; error_message: string; created_at: string; updated_at: string }
 interface SubmissionRow { id: string; batch_id: string; batch_updated_at: string; owner_auth_user_id: string; actor_username: string; actor_display_name: string; batch_title: string; total_amount_cents: number; invoice_count: number; connection_id: string; connection_revision: number; connection_name: string; uuid: string; status: string; instance_code: string; audit_status: string; error_message: string; created_at: string; updated_at: string }
-interface InboxRow { id: string; batch_id: string; batch_title: string; total_amount_cents: number; invoice_count: number; connection_id: string; connection_name: string; submitted_at: string; event_status: string | null; event_updated_at: string | null }
+interface InboxRow { id: string; batch_id: string; owner_auth_user_id: string; actor_username: string; actor_display_name: string; batch_title: string; total_amount_cents: number; invoice_count: number; connection_id: string; connection_name: string; submitted_at: string; event_status: string | null; event_updated_at: string | null }
 
 export class ExpensesFeishuIntegration {
   private readonly db: DatabaseSync
@@ -1313,7 +1315,8 @@ export class ExpensesFeishuIntegration {
     }
   }
   listInbox(actor: ExpensesActor): FeishuApprovalRecord[] {
-    const rows = this.db.prepare(`select s.id,s.batch_id,s.batch_title,s.total_amount_cents,s.invoice_count,
+    const baseQuery = `select s.id,s.batch_id,s.owner_auth_user_id,s.actor_username,s.actor_display_name,
+      s.batch_title,s.total_amount_cents,s.invoice_count,
       s.connection_id,s.connection_name,
       s.updated_at as submitted_at, e.event_status,e.updated_at as event_updated_at
       from expenses_feishu_submissions s
@@ -1327,10 +1330,16 @@ export class ExpensesFeishuIntegration {
           where current.connection_id='primary' and current.instance_code=legacy.instance_code
         )
       ) e on e.connection_id=s.connection_id and e.instance_code=s.instance_code
-      where s.owner_auth_user_id=? and s.status='submitted' and s.instance_code<>''
-      order by s.updated_at desc, s.id desc limit 3`).all(actor.authUserId) as unknown as InboxRow[]
+      where (?=1 or s.owner_auth_user_id=?) and s.status='submitted' and s.instance_code<>''
+      order by s.updated_at desc, s.id desc limit ?`
+    const rows = this.db.prepare(baseQuery).all(
+      actor.isPlatformAdmin ? 1 : 0,
+      actor.authUserId,
+      actor.isPlatformAdmin ? 100 : 3,
+    ) as unknown as InboxRow[]
     return rows.map((row) => {
       const legacyDetail = (!row.batch_title || row.invoice_count === 0)
+        && row.owner_auth_user_id === actor.authUserId
         && typeof (this.repository as Partial<Repository>).getBatchDetail === 'function'
         ? this.repository.getBatchDetail(row.batch_id, actor.authUserId)
         : undefined
@@ -1349,6 +1358,11 @@ export class ExpensesFeishuIntegration {
         connectionName: row.connection_name,
         batchId: row.batch_id,
         batchTitle: row.batch_title || legacyDetail?.batch.title || '',
+        submittedBy: {
+          displayName: row.actor_display_name || row.actor_username,
+          username: row.actor_username,
+        },
+        canOpenDetail: row.owner_auth_user_id === actor.authUserId,
         status,
         totalAmountCents: row.total_amount_cents || legacyInvoices.reduce((sum, item) => sum + (item.amount_cents ?? 0), 0),
         invoiceCount: row.invoice_count || legacyInvoices.length,
