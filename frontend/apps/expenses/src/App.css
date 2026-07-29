@@ -763,11 +763,12 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
 .submission-review__metadata > header strong { font-size: 12px; }
 .submission-review__metadata > header span, .submission-review__metadata > header b { color: var(--color-text-muted); font-size: 10px; font-weight: 500; }
 .submission-review__metadata > header b { max-width: 42%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.submission-review__metadata-grid { display: grid; grid-template-columns: 70px minmax(120px, .8fr) minmax(120px, 1fr) minmax(120px, .8fr) minmax(180px, 1.5fr); gap: 7px; }
+.submission-review__metadata-grid { display: grid; grid-template-columns: 70px minmax(150px, 1.2fr) repeat(4, minmax(110px, .8fr)); gap: 7px; }
 .submission-review__metadata-grid > div { display: grid; min-width: 0; align-content: start; gap: 4px; padding: 8px 9px; border: 1px solid var(--color-divider); border-radius: 6px; background: var(--color-surface); }
 .submission-review__metadata-grid span { color: var(--color-text-muted); font-size: 9px; }
 .submission-review__metadata-grid strong, .submission-review__metadata-grid button { overflow: hidden; color: var(--color-text); font: inherit; font-size: 11px; font-weight: 650; line-height: 1.4; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
 .submission-review__metadata-grid button { width: 100%; padding: 0; border: 0; border-bottom: 1px dashed var(--color-brand); background: transparent; cursor: text; }
+.submission-review__metadata-note { grid-column: 1 / -1; }
 .submission-review__pdf-corners { display: grid; gap: 7px; margin-top: 10px; }
 .submission-review__pdf-corners > strong { color: var(--color-heading); font-size: 11px; }
 .submission-review__pdf-corners > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); overflow: hidden; border: 1px solid var(--color-divider); border-radius: 7px; background: var(--color-surface); }

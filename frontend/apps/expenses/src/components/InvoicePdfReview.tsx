@@ -56,7 +56,7 @@ function PdfReviewPage({ active, availableHeight, availableWidth, data, loaded, 
   </div>
 }
 
-export function InvoicePdfReview({ amountCents, category, itemTypeKeys, onStatusChange, readablePreviewUrl, title, url }: { amountCents: number | null | undefined; category: string | null; itemTypeKeys: string[]; onStatusChange: (status: 'loading' | 'ready' | 'error') => void; readablePreviewUrl: (pageNumber: number) => string; title: string; url: string }) {
+export function InvoicePdfReview({ amountCents, category, itemTypeKeys, onStatusChange, readablePreviewUrl, taxAmountCents, title, url }: { amountCents: number | null | undefined; category: string | null; itemTypeKeys: string[]; onStatusChange: (status: 'loading' | 'ready' | 'error') => void; readablePreviewUrl: (pageNumber: number) => string; taxAmountCents?: number | null; title: string; url: string }) {
   const containerRef = useRef<HTMLDivElement>(null)
   const [pages, setPages] = useState<RenderPage[]>([])
   const [renderedPages, setRenderedPages] = useState<Set<number>>(new Set())
@@ -73,7 +73,7 @@ export function InvoicePdfReview({ amountCents, category, itemTypeKeys, onStatus
     category ?? '',
     ...itemTypeKeys,
   ], [category, itemTypeKeys])
-  const amountTerms = useMemo(() => amountCents == null ? [] : [(amountCents / 100).toFixed(2), String(amountCents / 100)], [amountCents])
+  const amountTerms = useMemo(() => [amountCents, taxAmountCents].flatMap((cents) => cents == null ? [] : [(cents / 100).toFixed(2), String(cents / 100)]), [amountCents, taxAmountCents])
   const activePageNumber = nextPdfReviewPageNumber(pages, renderedPages)
 
   useEffect(() => {

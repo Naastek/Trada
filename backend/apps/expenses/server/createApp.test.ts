@@ -1615,8 +1615,26 @@ describe('Expenses API', () => {
     const workbook = new ExcelJS.Workbook()
     await workbook.xlsx.load(xlsx.body)
     const sheet = workbook.getWorksheet('报销台账')!
-    expect(sheet.getRow(1).values).toEqual([undefined, '序号', '发票名称', '归属的报销类目', '金额', '备注'])
-    expect(sheet.getRow(2).values).toEqual([undefined, 1, 'scan.pdf', '快递费', 321.45, '客户资料寄送'])
+    expect(sheet.getRow(1).values).toEqual([
+      undefined,
+      '序号',
+      '发票名称',
+      '归属的报销类目',
+      '金额',
+      '发票类型',
+      '税额',
+      '备注',
+    ])
+    expect(sheet.getRow(2).values).toEqual([
+      undefined,
+      1,
+      'scan.pdf',
+      '快递费',
+      321.45,
+      '普通发票',
+      undefined,
+      '客户资料寄送',
+    ])
     const rows = sheet.getColumn(2).values.slice(2)
     expect(rows).toEqual(['scan.pdf', 'taxi.pdf'])
     repository.updatePdfExportSettings({

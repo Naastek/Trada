@@ -8,8 +8,8 @@ import { batchItemFileUrl, batchItemReadablePreviewUrl, type BatchItem, type Fei
 import { isRailwayInvoiceFilename } from '../railwayTicket'
 import { InvoicePdfReview } from './InvoicePdfReview'
 
-type EditableField = 'category' | 'amount' | 'note' | null
-type ReviewDraft = { category: string; amount: string; note: string }
+type EditableField = 'category' | 'amount' | 'invoiceType' | 'taxAmount' | 'note' | null
+type ReviewDraft = { category: string; amount: string; invoiceType: '普通发票' | '增值税专用发票'; taxAmount: string; note: string }
 const DEFAULT_PDF_EXPORT_SETTINGS: PdfExportSettings = {
   separator: '/',
   top_left: { fields: ['sequence'] },
@@ -27,12 +27,14 @@ function draftFor(item: BatchItem): ReviewDraft {
   return {
     category: item.classification_category ?? '',
     amount: item.amount_cents == null ? '' : (item.amount_cents / 100).toFixed(2),
+    invoiceType: item.invoice_type ?? '普通发票',
+    taxAmount: item.tax_amount_cents == null ? '' : (item.tax_amount_cents / 100).toFixed(2),
     note: item.note ?? '',
   }
 }
 
 function isDraftEqual(left: ReviewDraft, right: ReviewDraft) {
-  return left.category === right.category && left.amount === right.amount && left.note === right.note
+  return left.category === right.category && left.amount === right.amount && left.invoiceType === right.invoiceType && left.taxAmount === right.taxAmount && left.note === right.note
 }
 
 function isTypingTarget(target: EventTarget | null) {
@@ -110,7 +112,7 @@ export function SubmissionReviewModal({
   onNativeAccountChange: (value: string) => void
   onWorkflowValueChange: (selectionKey: string, value: string) => void
   onRerecognize: (item: BatchItem, category: string) => Promise<BatchItem>
-  onSaveItem: (item: BatchItem, input: { classification_category: string; amount: number; note: string }) => Promise<BatchItem>
+  onSaveItem: (item: BatchItem, input: { classification_category: string; amount: number; invoice_type: '普通发票' | '增值税专用发票'; tax_amount: number | null; note: string }) => Promise<BatchItem>
   onSubmit: (reviewedItemIds: string[]) => void
   open: boolean
   preview: FeishuPreview | null
@@ -119,8 +121,8 @@ export function SubmissionReviewModal({
   const [currentIndex, setCurrentIndex] = useState(0)
   const [reviewedIds, setReviewedIds] = useState<Set<string>>(new Set())
   const [editingField, setEditingField] = useState<EditableField>(null)
-  const [draft, setDraft] = useState<ReviewDraft>({ category: '', amount: '', note: '' })
-  const [baseline, setBaseline] = useState<ReviewDraft>({ category: '', amount: '', note: '' })
+  const [draft, setDraft] = useState<ReviewDraft>({ category: '', amount: '', invoiceType: '普通发票', taxAmount: '', note: '' })
+  const [baseline, setBaseline] = useState<ReviewDraft>({ category: '', amount: '', invoiceType: '普通发票', taxAmount: '', note: '' })
   const [modulePickerOpen, setModulePickerOpen] = useState(false)
   const [moduleCategory, setModuleCategory] = useState('')
   const [saving, setSaving] = useState(false)
@@ -129,6 +131,7 @@ export function SubmissionReviewModal({
   const previewConnectionId = preview?.connectionId ?? ''
   const currentItem = items[currentIndex] ?? null
   const previewStatus = previewState.itemId === currentItem?.id ? previewState.status : 'loading'
+  const currentTaxMissing = currentItem?.invoice_type === '增值税专用发票' && currentItem.tax_amount_cents == null
   const handlePreviewStatus = useCallback((status: 'loading' | 'ready' | 'error') => {
     if (currentItem) setPreviewState({ itemId: currentItem.id, status })
   }, [currentItem])
@@ -154,11 +157,14 @@ export function SubmissionReviewModal({
     dirty ? '保存或撤销当前发票修改' : '',
     saving ? '等待当前发票保存完成' : '',
     error ? '处理当前提交错误' : '',
+    currentTaxMissing ? '填写当前增值税专用发票税额' : '',
   ].filter(Boolean)
   const pdfExportSettings = preview?.pdfExportSettings ?? DEFAULT_PDF_EXPORT_SETTINGS
   const exportDate = preview?.exportDate ?? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai' }).format(new Date())
   const recognizedLabels = useMemo(() => currentItem ? [
     { label: '金额', value: formatAmount(currentItem.amount_cents) },
+    { label: '发票类型', value: currentItem.invoice_type ?? '普通发票' },
+    ...(currentItem.invoice_type === '增值税专用发票' ? [{ label: '税额', value: formatAmount(currentItem.tax_amount_cents) }] : []),
     { label: '类别', value: currentItem.classification_category || '待确认' },
     ...(currentItem.matched_item_type_keys?.length ? [{ label: '识别项目', value: currentItem.matched_item_type_keys.join('、') }] : []),
   ] : [], [currentItem])
@@ -206,6 +212,7 @@ export function SubmissionReviewModal({
   async function saveDraft(input = draft) {
     if (!currentItem || mutationsDisabled) return
     const parsedAmount = Number(input.amount)
+    const parsedTaxAmount = input.taxAmount.trim() ? Number(input.taxAmount) : null
     if (!input.category) {
       setLocalError('请选择报销类目。')
       return
@@ -214,12 +221,18 @@ export function SubmissionReviewModal({
       setLocalError('请输入有效的发票金额。')
       return
     }
+    if (input.invoiceType === '增值税专用发票' && (parsedTaxAmount === null || !Number.isFinite(parsedTaxAmount) || parsedTaxAmount < 0)) {
+      setLocalError('请输入有效的增值税专用发票税额。')
+      return
+    }
     setSaving(true)
     setLocalError('')
     try {
       const updated = await onSaveItem(currentItem, {
         classification_category: input.category,
         amount: parsedAmount,
+        invoice_type: input.invoiceType,
+        tax_amount: input.invoiceType === '增值税专用发票' ? parsedTaxAmount : null,
         note: input.note,
       })
       const next = draftFor(updated)
@@ -267,8 +280,9 @@ export function SubmissionReviewModal({
   }
 
   function confirmCurrent() {
-    if (!currentItem || dirty || mutationsDisabled || previewStatus !== 'ready') {
+    if (!currentItem || dirty || mutationsDisabled || previewStatus !== 'ready' || currentTaxMissing) {
       if (dirty) setLocalError('请先保存当前字段修改，再确认本张发票。')
+      else if (currentTaxMissing) setLocalError('请先填写并保存当前增值税专用发票税额。')
       else if (previewStatus !== 'ready') setLocalError(previewStatus === 'error' ? '票面预览失败，无法确认本张发票。' : '请等待票面预览加载完成。')
       return
     }
@@ -322,7 +336,7 @@ export function SubmissionReviewModal({
       <section className="submission-review__document" aria-label={`发票预览：${currentItem.original_filename}`}>
         {currentItem.media_type.startsWith('image/') || (currentItem.media_type === 'application/pdf' && isRailwayInvoiceFilename(currentItem.original_filename))
           ? <img alt={`发票预览：${currentItem.original_filename}`} onError={() => handlePreviewStatus('error')} onLoad={() => handlePreviewStatus('ready')} src={currentItem.media_type === 'application/pdf' ? batchItemReadablePreviewUrl(batchId, currentItem.id) : batchItemFileUrl(batchId, currentItem.id)} />
-          : <InvoicePdfReview amountCents={currentItem.amount_cents} category={currentItem.classification_category} itemTypeKeys={currentItem.matched_item_type_keys ?? []} onStatusChange={handlePreviewStatus} readablePreviewUrl={(pageNumber) => batchItemReadablePreviewUrl(batchId, currentItem.id, pageNumber)} title={`发票预览：${currentItem.original_filename}`} url={batchItemFileUrl(batchId, currentItem.id)} />}
+          : <InvoicePdfReview amountCents={currentItem.amount_cents} category={currentItem.classification_category} itemTypeKeys={currentItem.matched_item_type_keys ?? []} onStatusChange={handlePreviewStatus} readablePreviewUrl={(pageNumber) => batchItemReadablePreviewUrl(batchId, currentItem.id, pageNumber)} taxAmountCents={currentItem.tax_amount_cents} title={`发票预览：${currentItem.original_filename}`} url={batchItemFileUrl(batchId, currentItem.id)} />}
         <div className="submission-review__highlight-layer" aria-label="识别内容高亮">
           {recognizedLabels.map((entry) => <mark key={entry.label}><span>{entry.label}</span><strong>{entry.value}</strong></mark>)}
         </div>
@@ -336,7 +350,7 @@ export function SubmissionReviewModal({
       </section>
 
       <section className="submission-review__metadata" aria-label="Excel 明细与 PDF 四角信息">
-        <header><div><strong>Excel 明细</strong><span>字段与“报销明细.xlsx”完全一致；点击类别、金额或备注可修改</span></div><b>{currentItem.original_filename}</b></header>
+        <header><div><strong>Excel 明细</strong><span>字段与“报销明细.xlsx”完全一致；点击类别、金额、发票类型、税额或备注可修改</span></div><b>{currentItem.original_filename}</b></header>
         <div className="submission-review__metadata-grid">
           <div><span>序号</span><strong>{currentIndex + 1}</strong></div>
           <div><span>发票名称</span><strong>{currentItem.original_filename}</strong></div>
@@ -347,6 +361,18 @@ export function SubmissionReviewModal({
           <div>
             <span>金额</span>
             {editingField === 'amount' ? <Field disabled={mutationsDisabled} inputMode="decimal" label="修改金额" value={draft.amount} onChange={(value) => setDraft((current) => ({ ...current, amount: value }))} /> : <button disabled={mutationsDisabled} type="button" onClick={() => setEditingField('amount')}>{draft.amount ? `¥${draft.amount}` : '待补充'}</button>}
+          </div>
+          <div>
+            <span>发票类型</span>
+            {editingField === 'invoiceType' ? <NativeSelectField disabled={mutationsDisabled} label="修改发票类型" options={[{ label: '普通发票', value: '普通发票' }, { label: '增值税专用发票', value: '增值税专用发票' }]} value={draft.invoiceType} onChange={(value) => setDraft((current) => ({ ...current, invoiceType: value as ReviewDraft['invoiceType'], taxAmount: value === '普通发票' ? '' : current.taxAmount }))} /> : <button disabled={mutationsDisabled} type="button" onClick={() => setEditingField('invoiceType')}>{draft.invoiceType}</button>}
+          </div>
+          <div>
+            <span>税额</span>
+            {draft.invoiceType === '普通发票'
+              ? <strong>不适用</strong>
+              : editingField === 'taxAmount'
+                ? <Field disabled={mutationsDisabled} inputMode="decimal" label="修改税额" value={draft.taxAmount} onChange={(value) => setDraft((current) => ({ ...current, taxAmount: value }))} />
+                : <button disabled={mutationsDisabled} type="button" onClick={() => setEditingField('taxAmount')}>{draft.taxAmount ? `¥${draft.taxAmount}` : '待补充'}</button>}
           </div>
           <div className="submission-review__metadata-note">
             <span>备注</span>
@@ -394,7 +420,7 @@ export function SubmissionReviewModal({
       <footer className="submission-review__footer">
         <div className="submission-review__invoice-dots" aria-label="发票复核进度">{items.map((item, index) => <button aria-label={`查看第 ${index + 1} 张发票：${item.original_filename}`} className={index === currentIndex ? 'is-current' : reviewedIds.has(item.id) ? 'is-reviewed' : ''} key={item.id} type="button" onClick={() => { if (!dirty) setCurrentIndex(index); else setLocalError('请先保存或撤销当前字段修改，再切换发票。') }}>{reviewedIds.has(item.id) ? <Check aria-hidden="true" size={12} /> : index + 1}</button>)}</div>
         <div>
-          <Button disabled={dirty || mutationsDisabled || previewStatus !== 'ready' || reviewedIds.has(currentItem.id)} icon={<Check size={14} />} onClick={confirmCurrent}>{reviewedIds.has(currentItem.id) ? '本张已核对' : previewStatus === 'loading' ? '正在加载票面…' : previewStatus === 'error' ? '票面预览失败' : currentIndex === items.length - 1 ? '确认本张无误' : '确认本张并查看下一张'}</Button>
+          <Button disabled={dirty || mutationsDisabled || previewStatus !== 'ready' || currentTaxMissing || reviewedIds.has(currentItem.id)} icon={<Check size={14} />} onClick={confirmCurrent}>{reviewedIds.has(currentItem.id) ? '本张已核对' : currentTaxMissing ? '请先补充税额' : previewStatus === 'loading' ? '正在加载票面…' : previewStatus === 'error' ? '票面预览失败' : currentIndex === items.length - 1 ? '确认本张无误' : '确认本张并查看下一张'}</Button>
           <Button disabled={!allReviewed || requiredCompanyMissing || requiredNativeAccountMissing || requiredWorkflowMissing || requiredConnectMissing || submitting || dirty || saving || Boolean(error) || loadingConnection || !connectionId} variant="primary" onClick={() => onSubmit([...reviewedIds])}>{submitting ? '正在提交…' : loadingConnection ? '正在切换飞书主体…' : allReviewed ? '确认并提交' : `请先核对全部 ${items.length} 张发票`}</Button>
         </div>
       </footer>

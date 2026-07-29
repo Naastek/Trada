@@ -15,6 +15,7 @@ import { hasValidInternalPlatformToken, INTERNAL_PLATFORM_TOKEN_HEADER } from '@
 
 import { attachActor, requireActor, type AuthOptions, type AuthenticatedRequest } from './auth.js'
 import { HttpError } from './httpError.js'
+import { recognizeInvoiceTax } from './invoiceTax.js'
 import type { ExpensesFeishuIntegration } from './feishuIntegration.js'
 import { extractImageText, extractPdfText, InvalidPdfError, PdfOcrError, type OcrPage } from './pdfTextExtractor.js'
 import { PdfPreviewError, renderPdfPageWithPoppler } from './pdfPreviewRenderer.js'
@@ -294,6 +295,8 @@ export function assertBatchInformationConfirmed(items: BatchItem[]) {
   if (unconfirmed.length) throw new HttpError(400, `还有 ${unconfirmed.length} 张图片票据未人工确认，请核对分类和金额后再导出。`)
   const missingAmounts = exportRows(items).filter((item) => item.amount_cents === null)
   if (missingAmounts.length) throw new HttpError(400, `还有 ${missingAmounts.length} 张发票未填写金额，请补充后再导出。`)
+  const missingTaxAmounts = exportRows(items).filter((item) => item.invoice_type === '增值税专用发票' && item.tax_amount_cents === null)
+  if (missingTaxAmounts.length) throw new HttpError(400, `还有 ${missingTaxAmounts.length} 张增值税专用发票未填写税额，请核对后再导出。`)
 }
 function compactLabel(value: string, max = 28) { const clean = value.replace(/\s+/g, ' ').trim(); return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean }
 const PDF_ANNOTATION_BAND_HEIGHT = 28
@@ -342,12 +345,22 @@ export async function buildExpenseWorkbook(detail: { items: BatchItemForExport[]
     { header: '发票名称', key: 'filename', width: 42 },
     { header: '归属的报销类目', key: 'category', width: 24 },
     { header: '金额', key: 'amount', width: 16, style: { numFmt: '¥#,##0.00' } },
+    { header: '发票类型', key: 'invoiceType', width: 20 },
+    { header: '税额', key: 'taxAmount', width: 16, style: { numFmt: '¥#,##0.00' } },
     { header: '备注', key: 'note', width: 42 },
   ]
-  exportRows(detail.items).forEach((item, index) => sheet.addRow({ number: index + 1, filename: item.original_filename, category: item.classification_category ?? '', amount: item.amount_cents === null ? null : item.amount_cents / 100, note: item.note }))
+  exportRows(detail.items).forEach((item, index) => sheet.addRow({
+    number: index + 1,
+    filename: item.original_filename,
+    category: item.classification_category ?? '',
+    amount: item.amount_cents === null ? null : item.amount_cents / 100,
+    invoiceType: item.invoice_type,
+    taxAmount: item.tax_amount_cents === null ? null : item.tax_amount_cents / 100,
+    note: item.note,
+  }))
   sheet.getRow(1).font = { bold: true }
   sheet.views = [{ state: 'frozen', ySplit: 1 }]
-  sheet.autoFilter = { from: 'A1', to: 'E1' }
+  sheet.autoFilter = { from: 'A1', to: 'G1' }
   return Buffer.from(await workbook.xlsx.writeBuffer())
 }
 
@@ -844,6 +857,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
         const isException = !requestedCategory && (result.category === REVIEW_DIR || result.category === UNREADABLE_DIR)
         const matchedItemTypeKeys = repository.effectiveItemTypes().filter((itemType) => itemType.keywords.some((keyword) => result.matched_keywords.includes(keyword))).map((itemType) => itemType.key)
         const amount = recognizeInvoiceAmount(text, originalFilename)
+        const tax = recognizeInvoiceTax(text, amount.amountCents)
         prepared.push({
           id,
           kind: 'invoice',
@@ -861,6 +875,8 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
           classificationStatus: requestedCategory ? 'confirmed' : isException ? 'exception' : 'auto',
           amountCents: amount.amountCents,
           amountVerificationStatus: amount.status,
+          invoiceType: tax.invoiceType,
+          taxAmountCents: tax.taxAmountCents,
           reimbursementPerson: actor.displayName,
           ...(isException ? { exception: { reason: result.reason, candidates: result.candidates, matchedKeywords: result.matched_keywords } } : {}),
         })
@@ -958,11 +974,14 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
         const data = await readPdfFile(item.stored_path)
         const extraction = await extractPdfText(data, options.ocrPage, item.original_filename)
         const amount = recognizeInvoiceAmount(extraction.text, item.original_filename)
+        const tax = recognizeInvoiceTax(extraction.text, amount.amountCents)
         repository.refreshBatchItemRecognition(batchId, item.id, {
           recognitionMethod: extraction.method,
           extractedText: extraction.text.slice(0, MAX_CLASSIFICATION_TEXT_CHARS),
           amountCents: amount.amountCents,
           amountVerificationStatus: amount.status,
+          invoiceType: tax.invoiceType,
+          taxAmountCents: tax.taxAmountCents,
         }, actor)
       }
       const refreshed = repository.getBatchDetail(batchId, actor.authUserId)
@@ -992,6 +1011,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
         .filter((itemType) => itemType.keywords.some((keyword) => classified.matched_keywords.includes(keyword)))
         .map((itemType) => itemType.key)
       const amount = recognizeInvoiceAmount(extraction.text, item.original_filename)
+      const tax = recognizeInvoiceTax(extraction.text, amount.amountCents)
       response.json({ item: repository.rerecognizeBatchItem(batchId, itemId, {
         recognitionMethod: extraction.method,
         extractedText: extraction.text.slice(0, MAX_CLASSIFICATION_TEXT_CHARS),
@@ -999,6 +1019,8 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
         classificationCategory: category,
         amountCents: amount.amountCents,
         amountVerificationStatus: amount.status,
+        invoiceType: tax.invoiceType,
+        taxAmountCents: tax.taxAmountCents,
       }, actor) })
     } catch (error) { next(error) }
   })

@@ -94,13 +94,13 @@ function reimbursementCopyText(userName: string, items: BatchItem[], categoryOrd
   })
   return [`报销人：${userName.trim() || '当前用户'}`, `报销总金额：${formatAmount(totalAmount(invoices))}`, `发票总数：共 ${invoices.length} 张发票`, '', '分类明细：', ...categoryLines].join('\n')
 }
-type DetailDraft = { category: string; amount: string; note: string }
-const EMPTY_DETAIL_DRAFT: DetailDraft = { category: '', amount: '', note: '' }
+type DetailDraft = { category: string; amount: string; invoiceType: '普通发票' | '增值税专用发票'; taxAmount: string; note: string }
+const EMPTY_DETAIL_DRAFT: DetailDraft = { category: '', amount: '', invoiceType: '普通发票', taxAmount: '', note: '' }
 function detailDraftFor(item: BatchItem): DetailDraft {
-  return { category: item.classification_status === 'exception' ? '' : item.classification_category ?? '', amount: item.amount_cents == null ? '' : (item.amount_cents / 100).toFixed(2), note: item.note || '' }
+  return { category: item.classification_status === 'exception' ? '' : item.classification_category ?? '', amount: item.amount_cents == null ? '' : (item.amount_cents / 100).toFixed(2), invoiceType: item.invoice_type ?? '普通发票', taxAmount: item.tax_amount_cents == null ? '' : (item.tax_amount_cents / 100).toFixed(2), note: item.note || '' }
 }
 function sameDetailDraft(left: DetailDraft, right: DetailDraft) {
-  return left.category === right.category && left.amount === right.amount && left.note === right.note
+  return left.category === right.category && left.amount === right.amount && left.invoiceType === right.invoiceType && left.taxAmount === right.taxAmount && left.note === right.note
 }
 
 function ReviewItemContent({ item, order, overlay = false }: { item: BatchItem; order: number; overlay?: boolean }) {
@@ -447,12 +447,14 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
   async function saveDetail() {
     if (!data || !selectedItem || savingDetail || batchMutationsBlocked || selectedItemDeleting) return
     const parsedAmount = detailDraft.amount.trim() ? Number(detailDraft.amount) : null
+    const parsedTaxAmount = detailDraft.taxAmount.trim() ? Number(detailDraft.taxAmount) : null
     if (detailDraft.amount.trim() && (!Number.isFinite(parsedAmount) || parsedAmount! < 0)) { setError('请输入有效的发票金额。'); return }
     if (parsedAmount === null) { setError('请填写发票金额。'); return }
     if (!detailDraft.category) { setError('请选择报销类目。'); return }
+    if (detailDraft.invoiceType === '增值税专用发票' && (parsedTaxAmount === null || !Number.isFinite(parsedTaxAmount) || parsedTaxAmount < 0)) { setError('请填写有效的增值税专用发票税额。'); return }
     setSavingDetail(true); setError('')
     try {
-      const response = await updateBatchItem(data.batch.id, selectedItem.id, { classification_category: detailDraft.category, amount: parsedAmount, note: detailDraft.note, ...(selectedItem.requires_manual_review ? { confirm_information: true as const } : {}) })
+      const response = await updateBatchItem(data.batch.id, selectedItem.id, { classification_category: detailDraft.category, amount: parsedAmount, invoice_type: detailDraft.invoiceType, tax_amount: detailDraft.invoiceType === '增值税专用发票' ? parsedTaxAmount : null, note: detailDraft.note, ...(selectedItem.requires_manual_review ? { confirm_information: true as const } : {}) })
       setData((current) => current ? applyReclassificationResponse(current, response) : current)
       setDetailBaseline(detailDraft)
       setUploadResult(selectedItem.requires_manual_review ? `已确认“${selectedItem.original_filename}”的图片识别信息。` : `已保存“${selectedItem.original_filename}”的信息。`)
@@ -844,7 +846,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
     } catch (cause) { setReceiptAccountError(errorMessage(cause, '收款账户设置保存失败')) }
     finally { setReceiptAccountSaving(false) }
   }
-  async function saveSubmissionReviewItem(item: BatchItem, input: { classification_category: string; amount: number; note: string }) {
+  async function saveSubmissionReviewItem(item: BatchItem, input: { classification_category: string; amount: number; invoice_type: '普通发票' | '增值税专用发票'; tax_amount: number | null; note: string }) {
     if (!data || feishuSubmitting || feishuPreviewLoading) throw new Error('飞书提交信息加载中，暂时不能修改。')
     const batchId = data.batch.id
     const response = await updateBatchItem(batchId, item.id, { ...input, confirm_information: true })
@@ -1004,7 +1006,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
           <div className="workbench-preview-shell">{selectedPreviewFailed ? <div className="workbench-preview-fallback" role="alert"><strong>PDF 高清预览暂时失败</strong><p>可以重试，或直接查看原 PDF 的全部页面。</p><button type="button" onClick={() => { setPreviewRetryTokens((current) => ({ ...current, [selectedItem.id]: (current[selectedItem.id] ?? 0) + 1 })); setPreviewFailedIds((current) => { const next = new Set(current); next.delete(selectedItem.id); return next }) }}>重试高清预览</button></div> : <><img alt={`发票预览：${selectedItem.original_filename}`} className="workbench-preview workbench-preview--image" src={selectedPreviewUrl} onError={() => { if (usesReadablePdfPreview(selectedItem)) setPreviewFailedIds((current) => new Set(current).add(selectedItem.id)) }} /><button aria-label={`放大查看：${selectedItem.original_filename}`} type="button" onClick={() => setPreviewOpen(true)}><span><ZoomIn aria-hidden="true" size={14} />点击放大</span></button></>}</div>
           <div className="workbench-detail__filename"><strong title={selectedItem.original_filename}>{selectedItem.original_filename}</strong>{usesReadablePdfPreview(selectedItem) ? <a href={batchItemFileUrl(data.batch.id, selectedItem.id)} rel="noreferrer" target="_blank">查看原 PDF（全部页）</a> : null}<span>{selectedItemDeleting ? '删除待重试' : selectedItem.requires_manual_review ? selectedItem.information_confirmed ? '图片已确认' : '待人工确认' : '电子 PDF 自动识别'}</span></div>
           {selectedItem.amount_verification_status === 'missing' ? <p className="workbench-recognition-warning">{isRailwayInvoiceFilename(selectedItem.original_filename) ? '未识别到铁路电子客票票价，请手动填写金额。' : '未识别到经大写金额核对的“价税合计（小写）”，请手动填写金额。'}</p> : selectedItem.amount_verification_status === 'mismatch' ? <p className="workbench-recognition-warning">“价税合计”大写与小写金额不一致，请查看原票并手动填写正确金额。</p> : selectedItem.amount_verification_status === 'uppercase_verified' ? <p className="workbench-recognition-ok">金额已由通行费发票唯一的“价税合计（大写）”识别。</p> : selectedItem.amount_verification_status === 'verified' ? <p className="workbench-recognition-ok">{isRailwayInvoiceFilename(selectedItem.original_filename) ? '金额已从铁路电子客票票价读取。' : '金额已由“价税合计（小写）”识别，并与左侧大写金额核对一致。'}</p> : null}
-          <div className="workbench-detail__form"><label><span>报销类目 *</span><select disabled={batchMutationsBlocked || selectedItemDeleting} value={detailDraft.category} onChange={(event) => setDetailDraft((current) => ({ ...current, category: event.target.value }))}><option value="">请选择</option>{categoryNames.map((category) => <option key={category} value={category}>{category}</option>)}</select></label><label><span>金额（元）*</span><input aria-label="金额（元）*" disabled={batchMutationsBlocked || selectedItemDeleting} inputMode="decimal" placeholder="0.00" value={detailDraft.amount} onChange={(event) => setDetailDraft((current) => ({ ...current, amount: event.target.value }))} /></label><label><span>备注</span><textarea disabled={batchMutationsBlocked || selectedItemDeleting} maxLength={500} placeholder="填写报销用途或补充说明" rows={4} value={detailDraft.note} onChange={(event) => setDetailDraft((current) => ({ ...current, note: event.target.value }))} /><small>{detailDraft.note.length} / 500</small></label></div>
+          <div className="workbench-detail__form"><label><span>报销类目 *</span><select disabled={batchMutationsBlocked || selectedItemDeleting} value={detailDraft.category} onChange={(event) => setDetailDraft((current) => ({ ...current, category: event.target.value }))}><option value="">请选择</option>{categoryNames.map((category) => <option key={category} value={category}>{category}</option>)}</select></label><label><span>金额（元）*</span><input aria-label="金额（元）*" disabled={batchMutationsBlocked || selectedItemDeleting} inputMode="decimal" placeholder="0.00" value={detailDraft.amount} onChange={(event) => setDetailDraft((current) => ({ ...current, amount: event.target.value }))} /></label><label><span>发票类型 *</span><select aria-label="发票类型 *" disabled={batchMutationsBlocked || selectedItemDeleting} value={detailDraft.invoiceType} onChange={(event) => setDetailDraft((current) => ({ ...current, invoiceType: event.target.value as DetailDraft['invoiceType'], taxAmount: event.target.value === '普通发票' ? '' : current.taxAmount }))}><option value="普通发票">普通发票</option><option value="增值税专用发票">增值税专用发票</option></select></label>{detailDraft.invoiceType === '增值税专用发票' ? <label><span>税额（元）*</span><input aria-label="税额（元）*" disabled={batchMutationsBlocked || selectedItemDeleting} inputMode="decimal" placeholder="0.00" value={detailDraft.taxAmount} onChange={(event) => setDetailDraft((current) => ({ ...current, taxAmount: event.target.value }))} /></label> : <small>普通发票无需识别或填写税额。</small>}<label><span>备注</span><textarea disabled={batchMutationsBlocked || selectedItemDeleting} maxLength={500} placeholder="填写报销用途或补充说明" rows={4} value={detailDraft.note} onChange={(event) => setDetailDraft((current) => ({ ...current, note: event.target.value }))} /><small>{detailDraft.note.length} / 500</small></label></div>
         </>}
       </aside>
     </div>

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
 
 import { HttpError } from './httpError.js'
+import { recognizeInvoiceTax, type InvoiceType } from './invoiceTax.js'
 import { INITIAL_EXPENSES_ITEM_TYPE_OVERRIDES } from './data/initialRuleSnapshot.js'
 import { isRailwayElectronicTicketText } from './railwayTicket.js'
 import { builtInItemTypeSet, builtInRuleSet, canonicalCategoryName, classify, effectiveItemTypes, effectiveRules, legacyCategoryAliases, RESERVED_CATEGORY_NAMES, REVIEW_DIR, UNREADABLE_DIR, type CustomCategory, type CustomItemType, type RuleSet } from './ruleEngine.js'
@@ -32,22 +33,22 @@ export interface BatchItemDeletion { storedPaths: string[] }
 export interface DuplicateWarning { duplicate_of_item_id: string; reason: '文件内容完全相同' | '发票代码和号码相同' }
 export type AmountVerificationStatus = 'verified' | 'uppercase_verified' | 'missing' | 'mismatch' | 'manual'
 export type RecognitionMethod = 'pdf_text' | 'ocr' | 'none'
-export interface BatchItem { id: string; batch_id: string; kind: 'invoice' | 'itinerary'; original_filename: string; stored_size_bytes: number; extracted_text_excerpt: string; matched_item_type_keys: string[]; classification_category: string | null; classification_status: 'auto' | 'confirmed' | 'exception' | 'deleting'; amount_cents: number | null; amount_verification_status: AmountVerificationStatus; information_confirmed: boolean; media_type: 'application/pdf' | 'image/jpeg' | 'image/png'; recognition_method: RecognitionMethod; requires_manual_review: boolean; reimbursement_person: string; note: string; paired_item_id: string | null; sort_order: number; upload_sequence: number; duplicate_warning: DuplicateWarning | null; created_at: string; updated_at: string }
+export interface BatchItem { id: string; batch_id: string; kind: 'invoice' | 'itinerary'; original_filename: string; stored_size_bytes: number; extracted_text_excerpt: string; matched_item_type_keys: string[]; classification_category: string | null; classification_status: 'auto' | 'confirmed' | 'exception' | 'deleting'; amount_cents: number | null; amount_verification_status: AmountVerificationStatus; invoice_type: InvoiceType; tax_amount_cents: number | null; information_confirmed: boolean; media_type: 'application/pdf' | 'image/jpeg' | 'image/png'; recognition_method: RecognitionMethod; requires_manual_review: boolean; reimbursement_person: string; note: string; paired_item_id: string | null; sort_order: number; upload_sequence: number; duplicate_warning: DuplicateWarning | null; created_at: string; updated_at: string }
 /** Internal-only item shape for reading stored PDFs during server-side export. */
 export interface BatchItemForExport extends BatchItem { stored_path: string; media_type: 'application/pdf' | 'image/jpeg' | 'image/png' }
 export interface BatchAttachment { id: string; batch_id: string; kind: 'itinerary'; original_filename: string; stored_size_bytes: number; media_type: 'application/pdf' | 'image/jpeg' | 'image/png'; content_sha256: string; status: 'active' | 'deleting'; created_at: string; updated_at: string }
 /** Internal-only attachment shape for file serving and Feishu submission. */
 export interface BatchAttachmentForExport extends BatchAttachment { stored_path: string }
 export interface BatchException { id: string; batch_id: string; batch_item_id: string; reason: string; candidates: string[]; matched_keywords: string[]; item_type_candidates: Array<{ key: string; default_category: string }>; status: 'open' | 'resolved' | 'dismissed'; resolved_category: string | null; apply_as_default: boolean | null; resolved_by: string | null; resolved_at: string | null; created_at: string }
-export interface UploadBatchItem { id: string; kind: 'invoice' | 'itinerary'; originalFilename: string; storedPath: string; storedSizeBytes: number; mediaType: 'application/pdf' | 'image/jpeg' | 'image/png'; recognitionMethod?: RecognitionMethod; contentSha256: string; invoiceIdentity: string | null; extractedText?: string; extractedTextExcerpt: string; matchedItemTypeKeys?: string[]; classificationCategory: string; classificationStatus: 'auto' | 'confirmed' | 'exception'; amountCents?: number | null; amountVerificationStatus?: AmountVerificationStatus; reimbursementPerson: string; exception?: { reason: string; candidates: string[]; matchedKeywords: string[] } }
+export interface UploadBatchItem { id: string; kind: 'invoice' | 'itinerary'; originalFilename: string; storedPath: string; storedSizeBytes: number; mediaType: 'application/pdf' | 'image/jpeg' | 'image/png'; recognitionMethod?: RecognitionMethod; contentSha256: string; invoiceIdentity: string | null; extractedText?: string; extractedTextExcerpt: string; matchedItemTypeKeys?: string[]; classificationCategory: string; classificationStatus: 'auto' | 'confirmed' | 'exception'; amountCents?: number | null; amountVerificationStatus?: AmountVerificationStatus; invoiceType?: InvoiceType; taxAmountCents?: number | null; reimbursementPerson: string; exception?: { reason: string; candidates: string[]; matchedKeywords: string[] } }
 export interface UploadBatchAttachment { id: string; kind: 'itinerary'; originalFilename: string; storedPath: string; storedSizeBytes: number; mediaType: 'application/pdf' | 'image/jpeg' | 'image/png'; contentSha256: string }
 export interface Repository {
   close(): void; checkHealth(): void; checkMutableBatch(batchId: string, ownerAuthUserId: string): void; customCategories(): CustomCategory[]; itemTypes(): CustomItemType[]; effectiveRules(): RuleSet; effectiveItemTypes(): RuleSet['item_types']; saveCategory(input: unknown, actor: AuditActor): CustomCategory; deleteCategory(name: string, actor: AuditActor): void; replaceCustomRules(input: unknown, actor: AuditActor): { categories: CustomCategory[]; item_types: CustomItemType[] }; saveItemType(input: unknown, actor: AuditActor): CustomItemType; moveItemTypeCategory(key: string, defaultCategory: string, actor: AuditActor): CustomItemType; deleteItemType(key: string, actor: AuditActor): void; listRuleBackups(): RuleBackupSummary[]; getRuleBackup(id: string): RuleBackup | undefined; listAudit(actions?: ReadonlySet<string>): AuditEntry[]
   reclassifyRuleAffectedInvoices(actor: AuditActor, trigger?: 'rule-change' | 'startup'): number
   recalculateOpenBatchAmounts(recognize: (text: string, filename?: string) => { amountCents: number | null; status: Exclude<AmountVerificationStatus, 'manual'> }, actor: AuditActor): number
   getPdfExportSettings(): PdfExportSettings; updatePdfExportSettings(input: unknown, actor: AuditActor): PdfExportSettings
-  refreshBatchItemRecognition(batchId: string, itemId: string, input: { recognitionMethod: RecognitionMethod; extractedText: string; amountCents: number | null; amountVerificationStatus: Exclude<AmountVerificationStatus, 'manual'> }, actor: AuditActor): void
-  rerecognizeBatchItem(batchId: string, itemId: string, input: { recognitionMethod: RecognitionMethod; extractedText: string; matchedItemTypeKeys: string[]; classificationCategory: string; amountCents: number | null; amountVerificationStatus: Exclude<AmountVerificationStatus, 'manual'> }, actor: AuditActor): BatchItem
+  refreshBatchItemRecognition(batchId: string, itemId: string, input: { recognitionMethod: RecognitionMethod; extractedText: string; amountCents: number | null; amountVerificationStatus: Exclude<AmountVerificationStatus, 'manual'>; invoiceType: InvoiceType; taxAmountCents: number | null }, actor: AuditActor): void
+  rerecognizeBatchItem(batchId: string, itemId: string, input: { recognitionMethod: RecognitionMethod; extractedText: string; matchedItemTypeKeys: string[]; classificationCategory: string; amountCents: number | null; amountVerificationStatus: Exclude<AmountVerificationStatus, 'manual'>; invoiceType: InvoiceType; taxAmountCents: number | null }, actor: AuditActor): BatchItem
   createBatch(title: unknown, actor: AuditActor): Batch; updateBatchPdfCorners(batchId: string, input: unknown, actor: AuditActor): Batch; listBatches(ownerAuthUserId: string): BatchSummary[]; getBatch(id: string, ownerAuthUserId: string): Batch | undefined; getBatchDetail(id: string, ownerAuthUserId: string): { batch: BatchSummary; items: BatchItem[]; attachments: BatchAttachment[]; exceptions: BatchException[] } | undefined; getBatchExportDetail(id: string, ownerAuthUserId: string): { batch: Batch; items: BatchItemForExport[]; attachments: BatchAttachmentForExport[]; exceptions: BatchException[] } | undefined; beginBatchExport(batchId: string, ownerAuthUserId: string): { batch: Batch; items: BatchItemForExport[]; attachments: BatchAttachmentForExport[]; exceptions: BatchException[] }; releaseBatchExport(batchId: string, ownerAuthUserId: string): void; markBatchSubmitted(batchId: string, ownerAuthUserId: string): void; beginWorkbenchDeletion(actor: AuditActor): WorkbenchDeletion; deleteMarkedWorkbench(batchIds: string[], actor: AuditActor): void; beginBatchDeletion(batchId: string, actor: AuditActor): BatchDeletion; deleteMarkedBatch(batchId: string, actor: AuditActor): void; deleteBatch(batchId: string, actor: AuditActor): { storedPaths: string[] }; beginBatchItemDeletion(batchId: string, itemId: string, actor: AuditActor): BatchItemDeletion; deleteMarkedBatchItem(batchId: string, itemId: string, actor: AuditActor): void; addBatchUpload(batchId: string, ownerAuthUserId: string, items: UploadBatchItem[], attachments: UploadBatchAttachment[], actor: AuditActor): { items: BatchItem[]; attachments: BatchAttachment[]; exceptions: BatchException[] }; addBatchItems(batchId: string, ownerAuthUserId: string, items: UploadBatchItem[], actor: AuditActor): { items: BatchItem[]; exceptions: BatchException[] }; addBatchAttachments(batchId: string, ownerAuthUserId: string, attachments: UploadBatchAttachment[], actor: AuditActor): BatchAttachment[]; beginBatchAttachmentDeletion(batchId: string, attachmentId: string, actor: AuditActor): BatchAttachmentForExport; deleteMarkedBatchAttachment(batchId: string, attachmentId: string, actor: AuditActor): void; updateBatchItem(batchId: string, itemId: string, input: unknown, actor: AuditActor): { item: BatchItem; resolvedException: BatchException | null }; reclassifyBatchItems(batchId: string, input: unknown, actor: AuditActor): { batch: Batch; items: BatchItem[]; exceptions: BatchException[] }; reorderBatchItems(batchId: string, order: unknown, actor: AuditActor): BatchItem[]; resolveBatchException(batchId: string, exceptionId: string, input: unknown, actor: AuditActor): { item: BatchItem; exception: BatchException }; recordBatchExport(batchId: string, ownerAuthUserId: string, type: 'xlsx' | 'pdf', actor: AuditActor): void; recordBatchFeishuSubmission(batchId: string, ownerAuthUserId: string, instanceCode: string, actor: AuditActor, connectionId?: string): void
 }
 
@@ -56,7 +57,7 @@ interface CustomItemTypeRow { key: string; original_key: string | null; default_
 interface AuditRow { id: string; actor_auth_user_id: string; actor_display_name: string; action: string; category_name: string | null; summary: string; created_at: string }
 interface BatchRow { id: string; owner_auth_user_id: string; title: string; status: string; pdf_corner_config_json: string; last_upload_sequence: number; created_at: string; updated_at: string }
 interface BatchSummaryRow extends BatchRow { item_count: number; attachment_count: number }
-interface BatchItemRow extends Omit<BatchItemForExport, 'duplicate_warning' | 'matched_item_type_keys'> { extracted_text: string; matched_item_type_keys_json: string; content_sha256: string; invoice_identity: string | null }
+interface BatchItemRow extends Omit<BatchItemForExport, 'duplicate_warning' | 'matched_item_type_keys' | 'invoice_type'> { invoice_type: InvoiceType | null; extracted_text: string; matched_item_type_keys_json: string; content_sha256: string; invoice_identity: string | null }
 type BatchAttachmentRow = BatchAttachmentForExport
 interface BatchExceptionRow { id: string; batch_id: string; batch_item_id: string; reason: string; candidates_json: string; matched_keywords_json: string; status: 'open' | 'resolved' | 'dismissed'; resolved_category: string | null; apply_as_default: number | null; resolved_by: string | null; resolved_at: string | null; created_at: string }
 const forbiddenName = /[\\/:]/
@@ -141,6 +142,8 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
     ensureColumn(db, 'expenses_batch_items', 'content_sha256', "content_sha256 text not null default ''")
     ensureColumn(db, 'expenses_batch_items', 'invoice_identity', 'invoice_identity text')
     ensureColumn(db, 'expenses_batch_items', 'amount_verification_status', "amount_verification_status text not null default 'missing'")
+    ensureColumn(db, 'expenses_batch_items', 'invoice_type', 'invoice_type text')
+    ensureColumn(db, 'expenses_batch_items', 'tax_amount_cents', 'tax_amount_cents integer')
     ensureColumn(db, 'expenses_batch_items', 'information_confirmed', 'information_confirmed integer not null default 0')
     ensureColumn(db, 'expenses_batch_items', 'recognition_method', "recognition_method text not null default 'none'")
     const uploadSequenceAdded = ensureColumn(db, 'expenses_batch_items', 'upload_sequence', 'upload_sequence integer not null default 1')
@@ -247,12 +250,15 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
   const rowToBatchItem = (row: BatchItemRow): BatchItem => {
     const item = { ...row }
     const matchedItemTypeKeys = stringList(JSON.parse(item.matched_item_type_keys_json))
+    const recognizedTax = item.invoice_type ? null : recognizeInvoiceTax(item.extracted_text, item.amount_cents)
+    const invoiceType = item.invoice_type ?? recognizedTax!.invoiceType
+    const taxAmountCents = invoiceType === '增值税专用发票' ? item.tax_amount_cents ?? recognizedTax?.taxAmountCents ?? null : null
     Reflect.deleteProperty(item, 'stored_path')
     Reflect.deleteProperty(item, 'extracted_text')
     Reflect.deleteProperty(item, 'matched_item_type_keys_json')
     Reflect.deleteProperty(item, 'content_sha256')
     Reflect.deleteProperty(item, 'invoice_identity')
-    return { ...item, matched_item_type_keys: matchedItemTypeKeys, information_confirmed: Boolean(item.information_confirmed), requires_manual_review: item.recognition_method !== 'pdf_text', duplicate_warning: null } as BatchItem
+    return { ...item, invoice_type: invoiceType, tax_amount_cents: taxAmountCents, matched_item_type_keys: matchedItemTypeKeys, information_confirmed: Boolean(item.information_confirmed), requires_manual_review: item.recognition_method !== 'pdf_text', duplicate_warning: null } as BatchItem
   }
   const withDuplicateWarnings = (rows: BatchItemRow[]): BatchItem[] => {
     const hashes = new Map<string, string>(); const identities = new Map<string, string>()
@@ -267,7 +273,11 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
   }
   const withDuplicateWarningsForExport = (rows: BatchItemRow[]): BatchItemForExport[] => {
     const warningById = new Map(withDuplicateWarnings(rows).map((item) => [item.id, item.duplicate_warning]))
-    return rows.map((row) => ({ ...row, matched_item_type_keys: stringList(JSON.parse(row.matched_item_type_keys_json)), information_confirmed: Boolean(row.information_confirmed), requires_manual_review: row.recognition_method !== 'pdf_text', duplicate_warning: warningById.get(row.id) ?? null }))
+    return rows.map((row) => {
+      const recognizedTax = row.invoice_type ? null : recognizeInvoiceTax(row.extracted_text, row.amount_cents)
+      const invoiceType = row.invoice_type ?? recognizedTax!.invoiceType
+      return { ...row, invoice_type: invoiceType, tax_amount_cents: invoiceType === '增值税专用发票' ? row.tax_amount_cents ?? recognizedTax?.taxAmountCents ?? null : null, matched_item_type_keys: stringList(JSON.parse(row.matched_item_type_keys_json)), information_confirmed: Boolean(row.information_confirmed), requires_manual_review: row.recognition_method !== 'pdf_text', duplicate_warning: warningById.get(row.id) ?? null }
+    })
   }
   const matchedItemTypeCandidates = (item: BatchItemRow) => {
     const matchedKeys = new Set(stringList(JSON.parse(item.matched_item_type_keys_json)))
@@ -484,10 +494,14 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
       const createdAt = now()
       if (uploadItems.length) {
         const uploadSequence = batch.last_upload_sequence + 1
-        const insertItem = db.prepare('insert into expenses_batch_items (id, batch_id, kind, original_filename, stored_path, stored_size_bytes, media_type, recognition_method, content_sha256, invoice_identity, extracted_text, extracted_text_excerpt, matched_item_type_keys_json, classification_category, classification_status, amount_cents, amount_verification_status, information_confirmed, reimbursement_person, note, paired_item_id, sort_order, upload_sequence, created_at, updated_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        const insertItem = db.prepare('insert into expenses_batch_items (id, batch_id, kind, original_filename, stored_path, stored_size_bytes, media_type, recognition_method, content_sha256, invoice_identity, extracted_text, extracted_text_excerpt, matched_item_type_keys_json, classification_category, classification_status, amount_cents, amount_verification_status, invoice_type, tax_amount_cents, information_confirmed, reimbursement_person, note, paired_item_id, sort_order, upload_sequence, created_at, updated_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
         for (const [offset, item] of uploadItems.entries()) {
           const recognitionMethod = item.recognitionMethod ?? (item.mediaType === 'application/pdf' ? 'pdf_text' : 'ocr')
-          insertItem.run(item.id, batchId, item.kind, item.originalFilename, item.storedPath, item.storedSizeBytes, item.mediaType, recognitionMethod, item.contentSha256, item.invoiceIdentity, item.extractedText ?? item.extractedTextExcerpt, item.extractedTextExcerpt, JSON.stringify(item.matchedItemTypeKeys ?? []), item.classificationCategory, item.classificationStatus, item.amountCents ?? null, item.amountVerificationStatus ?? 'missing', recognitionMethod === 'pdf_text' ? 1 : 0, item.reimbursementPerson?.trim() || actor.displayName, '', null, existingItems.length + offset, uploadSequence, createdAt, createdAt)
+          const extractedText = item.extractedText ?? item.extractedTextExcerpt
+          const recognizedTax = item.invoiceType ? null : recognizeInvoiceTax(extractedText, item.amountCents ?? null)
+          const invoiceType = item.invoiceType ?? recognizedTax!.invoiceType
+          const taxAmountCents = invoiceType === '增值税专用发票' ? item.taxAmountCents ?? recognizedTax?.taxAmountCents ?? null : null
+          insertItem.run(item.id, batchId, item.kind, item.originalFilename, item.storedPath, item.storedSizeBytes, item.mediaType, recognitionMethod, item.contentSha256, item.invoiceIdentity, extractedText, item.extractedTextExcerpt, JSON.stringify(item.matchedItemTypeKeys ?? []), item.classificationCategory, item.classificationStatus, item.amountCents ?? null, item.amountVerificationStatus ?? 'missing', invoiceType, taxAmountCents, recognitionMethod === 'pdf_text' ? 1 : 0, item.reimbursementPerson?.trim() || actor.displayName, '', null, existingItems.length + offset, uploadSequence, createdAt, createdAt)
         }
         db.prepare('update expenses_batches set last_upload_sequence = ? where id = ? and owner_auth_user_id = ?').run(uploadSequence, batchId, ownerAuthUserId)
         const insertException = db.prepare('insert into expenses_exceptions (id, batch_id, batch_item_id, reason, candidates_json, matched_keywords_json, status, created_at) values (?, ?, ?, ?, ?, ?, ?, ?)')
@@ -766,8 +780,8 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
       if (item.media_type !== 'application/pdf') throw new HttpError(400, '只有电子 PDF 可以自动重新识别')
       if (item.recognition_method !== 'none') return
       const preserveExistingAmount = item.amount_cents !== null || item.amount_verification_status === 'manual'
-      const result = db.prepare("update expenses_batch_items set recognition_method = ?, extracted_text = ?, extracted_text_excerpt = ?, amount_cents = ?, amount_verification_status = ?, information_confirmed = ?, updated_at = ? where id = ? and batch_id = ? and recognition_method = 'none'")
-        .run(input.recognitionMethod, input.extractedText, input.extractedText.trim().slice(0, 2_000), preserveExistingAmount ? item.amount_cents : input.amountCents, preserveExistingAmount ? item.amount_verification_status : input.amountVerificationStatus, input.recognitionMethod === 'pdf_text' ? 1 : 0, now(), itemId, batchId)
+      const result = db.prepare("update expenses_batch_items set recognition_method = ?, extracted_text = ?, extracted_text_excerpt = ?, amount_cents = ?, amount_verification_status = ?, invoice_type = ?, tax_amount_cents = ?, information_confirmed = ?, updated_at = ? where id = ? and batch_id = ? and recognition_method = 'none'")
+        .run(input.recognitionMethod, input.extractedText, input.extractedText.trim().slice(0, 2_000), preserveExistingAmount ? item.amount_cents : input.amountCents, preserveExistingAmount ? item.amount_verification_status : input.amountVerificationStatus, input.invoiceType, input.invoiceType === '增值税专用发票' ? input.taxAmountCents : null, input.recognitionMethod === 'pdf_text' ? 1 : 0, now(), itemId, batchId)
       if (!result.changes) return
       touchBatch(batchId)
       writeAudit(actor, 'batch_item_recognized', null, `重新识别电子 PDF：${itemId}`)
@@ -784,7 +798,8 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
         db.prepare(`update expenses_batch_items
           set recognition_method = ?, extracted_text = ?, extracted_text_excerpt = ?,
               matched_item_type_keys_json = ?, classification_category = ?, classification_status = 'confirmed',
-              amount_cents = ?, amount_verification_status = ?, information_confirmed = 1, updated_at = ?
+              amount_cents = ?, amount_verification_status = ?, invoice_type = ?, tax_amount_cents = ?,
+              information_confirmed = 1, updated_at = ?
           where id = ? and batch_id = ?`)
           .run(
             input.recognitionMethod,
@@ -794,6 +809,8 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
             category,
             input.amountCents,
             input.amountVerificationStatus,
+            input.invoiceType,
+            input.invoiceType === '增值税专用发票' ? input.taxAmountCents : null,
             now(),
             itemId,
             batchId,
@@ -1098,6 +1115,24 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
           params.push(input.amount === null ? null : Math.round(input.amount * 100))
           changes.push("amount_verification_status = 'manual'")
         }
+        let invoiceType: InvoiceType | undefined
+        if (input.invoice_type !== undefined) {
+          if (input.invoice_type !== '普通发票' && input.invoice_type !== '增值税专用发票') throw new HttpError(400, '发票类型只能是普通发票或增值税专用发票')
+          invoiceType = input.invoice_type
+          changes.push('invoice_type = ?')
+          params.push(invoiceType)
+          if (invoiceType === '普通发票') changes.push('tax_amount_cents = null')
+        }
+        if (input.tax_amount !== undefined) {
+          if (input.tax_amount !== null && (typeof input.tax_amount !== 'number' || !Number.isFinite(input.tax_amount) || input.tax_amount < 0 || input.tax_amount > 100_000_000)) throw new HttpError(400, '税额必须是 0 到 100000000 之间的数字')
+          if (input.tax_amount !== null && Math.abs(input.tax_amount * 100 - Math.round(input.tax_amount * 100)) > 1e-8) throw new HttpError(400, '税额最多只能保留两位小数')
+          const nextInvoiceType = invoiceType ?? item.invoice_type ?? recognizeInvoiceTax(item.extracted_text, item.amount_cents).invoiceType
+          if (nextInvoiceType === '普通发票' && input.tax_amount !== null) throw new HttpError(400, '普通发票不用填写税额')
+          if (!(nextInvoiceType === '普通发票' && invoiceType === '普通发票')) {
+            changes.push('tax_amount_cents = ?')
+            params.push(input.tax_amount === null ? null : Math.round(input.tax_amount * 100))
+          }
+        }
         if (input.reimbursement_person !== undefined) {
           if (typeof input.reimbursement_person !== 'string' || !input.reimbursement_person.trim() || input.reimbursement_person.trim().length > 80) throw new HttpError(400, '报销人不能为空且不能超过 80 字')
           changes.push('reimbursement_person = ?')
@@ -1108,14 +1143,23 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
           changes.push('note = ?')
           params.push(input.note.trim())
         }
-        const changesConfirmedInformation = input.classification_category !== undefined || input.amount !== undefined || input.reimbursement_person !== undefined || input.note !== undefined
+        const changesConfirmedInformation = input.classification_category !== undefined || input.amount !== undefined || input.invoice_type !== undefined || input.tax_amount !== undefined || input.reimbursement_person !== undefined || input.note !== undefined
         if (changesConfirmedInformation && input.confirm_information === undefined) changes.push('information_confirmed = 0')
         if (input.confirm_information !== undefined) {
           if (input.confirm_information !== true) throw new HttpError(400, 'confirm_information 只能为 true')
           const nextAmount = input.amount === undefined ? item.amount_cents : input.amount === null ? null : Math.round((input.amount as number) * 100)
           const nextCategory = category ?? item.classification_category
+          const nextInvoiceType = invoiceType ?? item.invoice_type ?? recognizeInvoiceTax(item.extracted_text, nextAmount).invoiceType
+          const nextTaxAmount = nextInvoiceType === '普通发票'
+            ? null
+            : input.tax_amount === undefined
+              ? item.tax_amount_cents ?? recognizeInvoiceTax(item.extracted_text, nextAmount).taxAmountCents
+              : input.tax_amount === null
+                ? null
+                : Math.round((input.tax_amount as number) * 100)
           if (nextAmount === null) throw new HttpError(400, '请填写发票金额后再确认')
           if (!nextCategory || nextCategory === REVIEW_DIR || nextCategory === UNREADABLE_DIR) throw new HttpError(400, '请选择正确报销类目后再确认')
+          if (nextInvoiceType === '增值税专用发票' && nextTaxAmount === null) throw new HttpError(400, '请填写增值税专用发票税额后再确认')
           changes.push('information_confirmed = 1')
         }
         if (!changes.length) throw new HttpError(400, '请至少提供一项要更新的发票信息')
