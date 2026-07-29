@@ -3,6 +3,7 @@ import { ExternalLink, ShieldCheck } from 'lucide-react'
 import { getTradaApp } from '@trada/shared/appManifest'
 import { MODULE_KEYS, type ModuleKey } from '@trada/shared/moduleAccess'
 import { Button } from '@trada/ui/controls'
+import { SelectField } from '@trada/ui/form'
 import { Page } from '@trada/ui/surfaces'
 import { EmptyState, ErrorState, LoadingState, SuccessState } from '@trada/ui/states'
 
@@ -318,21 +319,15 @@ export function PermissionDebug({ currentAccount }: PermissionDebugProps) {
       </section>
 
       <section className="filters-bar permission-debug-picker" aria-label="权限调试筛选">
-        <label>
-          选择调试账号
-          <select
-            aria-label="选择调试账号"
-            disabled={isLoadingAccounts || accounts.length === 0}
-            value={selectedAccountId}
-            onChange={(event) => setSelectedAccountId(event.target.value)}
-          >
-            {accounts.map((account) => (
-              <option key={account.id} value={account.id}>
-                {accountDisplayName(account)}（{account.username}）
-              </option>
-            ))}
-          </select>
-        </label>
+        <SelectField
+          ariaLabel="选择调试账号"
+          disabled={isLoadingAccounts || accounts.length === 0}
+          label="选择调试账号"
+          options={accounts.map((account) => ({ value: account.id, label: `${accountDisplayName(account)}（${account.username}）` }))}
+          sortOptions={false}
+          value={selectedAccountId}
+          onChange={setSelectedAccountId}
+        />
       </section>
 
       {errorMessage ? <ErrorState message={errorMessage} /> : null}

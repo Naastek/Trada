@@ -562,7 +562,60 @@ test('apps do not redeclare local form wrappers that duplicate @trada/ui/form pr
   assert.deepEqual(
     violations,
     [],
-    `App source must use @trada/ui/form Field/NativeSelectField instead of local TextField/SelectField wrapper functions; imported aliases are allowed:${formatList(violations)}`,
+    `App source must use @trada/ui/form Field/SelectField instead of local TextField/SelectField wrapper functions; imported aliases are allowed:${formatList(violations)}`,
+  )
+})
+
+test('apps use the shared custom choice controls instead of native selects', async () => {
+  const files = await collectAppSrcFiles(
+    (name) => /\.(?:jsx|tsx)$/.test(name) && !/\.(test|spec)\.(?:jsx|tsx)$/.test(name),
+  )
+  const violations = []
+
+  for (const fileUrl of files) {
+    const source = await readFile(fileUrl, 'utf8')
+    const path = repoPath(fileUrl)
+
+    for (const match of source.matchAll(/<select\b/g)) {
+      violations.push(`${path}:${lineNumberAt(source, match.index)} renders <select>`)
+    }
+
+    for (const match of source.matchAll(/\bNativeSelectField\b/g)) {
+      violations.push(`${path}:${lineNumberAt(source, match.index)} references NativeSelectField`)
+    }
+
+    for (const match of source.matchAll(/(?:\bReact\.)?\bcreateElement\s*\(\s*['"]select['"]/g)) {
+      violations.push(`${path}:${lineNumberAt(source, match.index)} creates a select element imperatively`)
+    }
+  }
+
+  assert.deepEqual(
+    violations,
+    [],
+    `Business choices must use @trada/ui/form SelectField or @trada/ui/choiceSelect ChoiceSelectControl; native select controls are forbidden:${formatList(violations)}`,
+  )
+})
+
+test('app choice-control styles target shared triggers instead of retired select elements', async () => {
+  const files = await collectAppSrcFiles((name) => name.endsWith('.css'))
+  const retiredTypeSelectors = []
+
+  for (const fileUrl of files) {
+    const source = await readFile(fileUrl, 'utf8')
+    const path = repoPath(fileUrl)
+    retiredTypeSelectors.push(
+      ...collectCssRules(source).flatMap((rule) =>
+        splitSelectorList(rule.selector)
+          .filter((selector) => /(^|[\s>+~,])select(?=$|[\s.:#\[])/.test(selector))
+          .map((selector) => `${path}:${rule.line} ${selector}`),
+      ),
+    )
+  }
+
+  assert.deepEqual(
+    retiredTypeSelectors,
+    [],
+    `App CSS must style SelectField through .choice-select/.choice-select-trigger after native select retirement:${formatList(retiredTypeSelectors)}`,
   )
 })
 

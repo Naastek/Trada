@@ -15,6 +15,7 @@ import { App } from './App'
 import { ChangeOwnPasswordPanel } from './components/ChangeOwnPasswordPanel'
 import { PASSAUTH_TOAST_EVENT } from './components/toastEvents'
 import { safeNextPath } from './routes/loginNextPath'
+import { selectChoice } from './testChoice'
 
 const appStyles = readFileSync(resolve(__dirname, 'styles.css'), 'utf8')
 const sharedShellStyles = readFileSync(resolve(__dirname, '../../../packages/ui/src/styles/shell.css'), 'utf8')
@@ -1052,10 +1053,10 @@ describe('PassAuth UI', () => {
     expect(within(disabledRow).getByRole('checkbox', { name: /为 disabled-user 收回 Stoka/i })).toBeChecked()
     expect(within(table).queryByText(/已开通|未开通/)).not.toBeInTheDocument()
 
-    await user.selectOptions(screen.getByLabelText('模块访问'), 'expenses')
+    selectChoice(screen.getByLabelText('模块访问'), 'expenses')
     expect(getAccountRow('operator')).toBeInTheDocument()
     expect(screen.queryByText('disabled-user')).not.toBeInTheDocument()
-    await user.selectOptions(screen.getByLabelText('模块访问'), 'all')
+    selectChoice(screen.getByLabelText('模块访问'), 'all')
 
     expect(operatorRow).not.toHaveAttribute('tabindex')
     expect(operatorRow).not.toHaveAttribute('aria-selected')
@@ -1304,7 +1305,7 @@ describe('PassAuth UI', () => {
 
     expect(await screen.findByRole('heading', { name: /权限调试/i })).toBeInTheDocument()
     expect(screen.getByText(/仅为当前管理员生成临时调试入口/i)).toBeInTheDocument()
-    expect(screen.getByRole('combobox', { name: /选择调试账号/i })).toHaveValue('auth-user-operator')
+    expect(screen.getByLabelText('选择调试账号')).toHaveValue('auth-user-operator')
     expect(await screen.findByText(/正在查看：运营账号（operator）/i)).toBeInTheDocument()
     expect(screen.getByText('Stoka 共享访问开关未打开')).toBeInTheDocument()
     expect(screen.getByText('Customer A')).toBeInTheDocument()
@@ -1929,7 +1930,7 @@ describe('PassAuth UI', () => {
     expect(screen.queryByRole('checkbox', { name: /平台管理员/i })).not.toBeInTheDocument()
     await user.type(within(createDialog).getByLabelText(/^用户名$/i), 'new-operator')
     await user.type(within(createDialog).getByLabelText(/^显示名$/i), '新运营')
-    await user.selectOptions(within(createDialog).getByRole('combobox', { name: /账户类型/i }), 'platform_admin')
+    selectChoice(within(createDialog).getByLabelText('账户类型'), 'platform_admin')
     await user.click(within(createDialog).getByRole('button', { name: /创建账号/i }))
 
     expect(fetchMock).toHaveBeenCalledWith(
@@ -1968,7 +1969,7 @@ describe('PassAuth UI', () => {
     const dialog = await openAccountDetail(user, 'operator')
     await user.clear(within(dialog).getByLabelText(/^显示名$/i))
     await user.type(within(dialog).getByLabelText(/^显示名$/i), '运营负责人')
-    await user.selectOptions(within(dialog).getByRole('combobox', { name: /账户类型/i }), 'platform_admin')
+    selectChoice(within(dialog).getByLabelText('账户类型'), 'platform_admin')
     await user.type(within(dialog).getByLabelText(/输入 operator 确认账号设置变更/i), 'operator')
     await user.click(within(dialog).getByRole('button', { name: /^确认保存$/i }))
 
@@ -2061,7 +2062,7 @@ describe('PassAuth UI', () => {
 
     await openPermissionManagement(user)
     const dialog = await openAccountDetail(user, 'operator')
-    await user.selectOptions(within(dialog).getByRole('combobox', { name: /^账号状态$/i }), 'disabled')
+    selectChoice(within(dialog).getByLabelText('账号状态'), 'disabled')
     await user.type(within(dialog).getByLabelText(/输入 operator 确认账号设置变更/i), 'operator')
     await user.click(within(dialog).getByRole('button', { name: /^确认保存$/i }))
 
@@ -2139,9 +2140,9 @@ describe('PassAuth UI', () => {
     expect(cssDeclaration(cssBlock(appStyles, '.temporary-password-result pre'), 'overflow-x')).toBe('auto')
     expect(within(operatorRow).getByRole('checkbox', { name: /为 operator 收回 Expenses/i })).toBeChecked()
 
-    await user.selectOptions(screen.getByLabelText('模块访问'), 'expenses')
+    selectChoice(screen.getByLabelText('模块访问'), 'expenses')
     expect(getAccountRow('operator')).toBeInTheDocument()
-    await user.selectOptions(screen.getByLabelText('模块访问'), 'all')
+    selectChoice(screen.getByLabelText('模块访问'), 'all')
 
     await user.click(getAccountSettingsButton('operator'))
     const dialog = await screen.findByRole('dialog', { name: /账号设置.*operator/i })
@@ -2503,7 +2504,7 @@ describe('PassAuth UI', () => {
     expect(screen.getByText('角色：计划员')).toBeInTheDocument()
     expect(screen.getByRole('checkbox', { name: /Customer A/i })).toBeChecked()
     expect(screen.getByRole('checkbox', { name: /Customer B/i })).not.toBeChecked()
-    const stokaRoleSelect = screen.getByRole('combobox', { name: /^修改 Stoka 角色$/i })
+    const stokaRoleSelect = screen.getByLabelText('修改 Stoka 角色')
     expect(stokaRoleSelect).toHaveValue('planner')
     expect(screen.getByRole('heading', { name: /角色权限明细/i })).toBeInTheDocument()
     expect(screen.getByText('需求、分配、缺口处理')).toBeInTheDocument()
@@ -2521,7 +2522,7 @@ describe('PassAuth UI', () => {
       }),
     )
 
-    await user.selectOptions(stokaRoleSelect, 'dashboard_viewer')
+    selectChoice(stokaRoleSelect, 'dashboard_viewer')
     await user.click(screen.getByRole('checkbox', { name: /默认管理客户：正新/i }))
     expect(screen.getByText('Stoka 角色：总览看板')).toBeInTheDocument()
     expect(screen.getByText('总览、缺口、预警')).toBeInTheDocument()
@@ -2558,7 +2559,7 @@ describe('PassAuth UI', () => {
     const stokaModule = within(businessRegion).getByRole('region', { name: /^Stoka 模块$/i })
     const sealModule = within(businessRegion).getByRole('region', { name: /^Seal 模块$/i })
 
-    expect(within(formDeskModule).getByRole('combobox', { name: /^FormDesk 角色$/i })).toHaveValue('user')
+    expect(within(formDeskModule).getByLabelText('FormDesk 角色')).toHaveValue('user')
     expect(within(formDeskModule).getByText(/角色说明：制单员/i)).toBeInTheDocument()
     expect(within(formDeskModule).getByRole('group', { name: /单据 页面权限/i })).toHaveTextContent('角色默认')
     expect(within(formDeskModule).getByText(/有效权限：查看单据、导出单据/i)).toBeInTheDocument()
@@ -2572,7 +2573,7 @@ describe('PassAuth UI', () => {
     expect(within(stokaModule).getByRole('group', { name: /库存 页面权限/i })).toHaveTextContent('库存编辑')
     expect(within(stokaModule).getByText(/有效权限：库存查看、库存编辑/i)).toBeInTheDocument()
 
-    expect(within(sealModule).getByRole('combobox', { name: /^Seal 角色$/i })).toHaveValue('operator')
+    expect(within(sealModule).getByLabelText('Seal 角色')).toHaveValue('operator')
     expect(within(sealModule).getByText(/角色说明：用印员/i)).toBeInTheDocument()
     expect(within(sealModule).getByRole('group', { name: /用印 页面权限/i })).toHaveTextContent('归档用印')
     expect(within(sealModule).getByText(/有效权限：查看用印、归档用印/i)).toBeInTheDocument()

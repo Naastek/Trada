@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FocusEventHandler, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { ChevronDown } from 'lucide-react'
 
 export type ChoiceSelectOption = {
   value: string
   label: string
+  disabled?: boolean
 }
 
 type ChoiceSelectMenuProps = {
@@ -22,8 +23,12 @@ type ChoiceSelectMenuProps = {
 
 type ChoiceSelectControlProps = ChoiceSelectMenuProps & {
   ariaLabel?: string
+  autoFocus?: boolean
   disabled?: boolean
   fieldClassName?: string
+  invalid?: boolean
+  onBlur?: FocusEventHandler<HTMLButtonElement>
+  onOpenChange?: (open: boolean) => void
   required?: boolean
   rootClassName?: string
   triggerClassName?: string
@@ -53,7 +58,13 @@ function visibleChoiceMenuItems(popover: HTMLElement) {
   return Array.from(popover.querySelectorAll<HTMLElement>(
     '.choice-select-menu__all-button, .choice-select-menu__mode-button, [role="option"], input[type="checkbox"]',
   )).filter(
-    (element) => element.tabIndex >= 0 && !element.hidden && element.getAttribute('aria-hidden') !== 'true',
+    (element) => (
+      element.tabIndex >= 0
+      && !element.hidden
+      && element.getAttribute('aria-hidden') !== 'true'
+      && !(element instanceof HTMLButtonElement && element.disabled)
+      && !(element instanceof HTMLInputElement && element.disabled)
+    ),
   )
 }
 
@@ -199,6 +210,7 @@ export function ChoiceSelectMenu({
               <input
                 aria-label={`选择${label} ${option.label}`}
                 checked={selectedValueSet.has(option.value)}
+                disabled={option.disabled}
                 type="checkbox"
                 onChange={() => toggleMultiValue(option.value)}
               />
@@ -212,7 +224,9 @@ export function ChoiceSelectMenu({
             <button
               aria-selected={singleSelectedValue === option.value}
               className={optionClassName(singleSelectedValue === option.value)}
+              data-choice-value={option.value}
               data-table-filter-option
+              disabled={option.disabled}
               key={option.value}
               role="option"
               type="button"
@@ -228,6 +242,7 @@ export function ChoiceSelectMenu({
 }
 
 export function ChoiceSelectField({
+  ariaLabel,
   label,
   selectedValues,
   onSelectedValuesChange,
@@ -236,6 +251,9 @@ export function ChoiceSelectField({
   allowMultiSelect = false,
   disabled = false,
   fieldClassName,
+  invalid = false,
+  onBlur,
+  onOpenChange,
   required = false,
   sortOptions = true,
   wrapOptionLabels = false,
@@ -246,6 +264,7 @@ export function ChoiceSelectField({
     <div className={className}>
       <span>{label}</span>
       <ChoiceSelectControl
+        ariaLabel={ariaLabel}
         label={label}
         selectedValues={selectedValues}
         onSelectedValuesChange={onSelectedValuesChange}
@@ -253,6 +272,9 @@ export function ChoiceSelectField({
         allLabel={allLabel}
         allowMultiSelect={allowMultiSelect}
         disabled={disabled}
+        invalid={invalid}
+        onBlur={onBlur}
+        onOpenChange={onOpenChange}
         required={required}
         sortOptions={sortOptions}
         wrapOptionLabels={wrapOptionLabels}
@@ -269,7 +291,11 @@ export function ChoiceSelectControl({
   allLabel,
   allowMultiSelect = false,
   ariaLabel = `选择${label}`,
+  autoFocus = false,
   disabled = false,
+  invalid = false,
+  onBlur,
+  onOpenChange,
   required = false,
   rootClassName = 'choice-select',
   triggerClassName = 'choice-select-trigger',
@@ -304,19 +330,24 @@ export function ChoiceSelectControl({
   const closePopover = useCallback((restoreTriggerFocus = false) => {
     setOpen(false)
     setPopoverPosition(null)
+    onOpenChange?.(false)
     if (restoreTriggerFocus) {
       triggerRef.current?.focus()
     }
-  }, [])
+  }, [onOpenChange])
+
+  const openPopover = useCallback(() => {
+    updatePopoverPosition()
+    setOpen(true)
+    onOpenChange?.(true)
+  }, [onOpenChange, updatePopoverPosition])
 
   const toggleOpen = () => {
     if (open) {
-      setOpen(false)
-      setPopoverPosition(null)
+      closePopover(false)
       return
     }
-    updatePopoverPosition()
-    setOpen(true)
+    openPopover()
   }
 
   useLayoutEffect(() => {
@@ -333,12 +364,11 @@ export function ChoiceSelectControl({
       const target = event.target as Node
       if (rootRef.current?.contains(target)) return
       if (popoverRef.current?.contains(target)) return
-      setOpen(false)
-      setPopoverPosition(null)
+      closePopover(false)
     }
     document.addEventListener('pointerdown', handlePointerDown)
     return () => document.removeEventListener('pointerdown', handlePointerDown)
-  }, [disabled, open])
+  }, [closePopover, disabled, open])
 
   useEffect(() => {
     if (!open || disabled) return undefined
@@ -354,10 +384,12 @@ export function ChoiceSelectControl({
   useEffect(() => {
     if (!open || disabled || !popoverRef.current) return
     const popover = popoverRef.current
-    const selectedOption = popover.querySelector<HTMLElement>(
+    const selectedCandidate = popover.querySelector<HTMLElement>(
       '[role="option"][aria-selected="true"], .choice-select-menu__all-button[aria-pressed="true"], input[type="checkbox"]:checked',
     )
-    const firstOption = visibleChoiceMenuItems(popover)[0]
+    const focusableOptions = visibleChoiceMenuItems(popover)
+    const selectedOption = selectedCandidate && focusableOptions.includes(selectedCandidate) ? selectedCandidate : null
+    const firstOption = focusableOptions[0]
     ;(selectedOption ?? firstOption)?.focus()
   }, [disabled, open])
 
@@ -474,19 +506,26 @@ export function ChoiceSelectControl({
         aria-controls={open ? listId : undefined}
         aria-expanded={open}
         aria-haspopup="dialog"
-        aria-invalid={validationInvalid || undefined}
+        aria-invalid={invalid || validationInvalid || undefined}
         aria-label={ariaLabel}
         aria-required={required || undefined}
+        autoFocus={autoFocus}
         className={resolvedTriggerClassName}
+        data-choice-value={selectedValues[0] ?? ''}
         disabled={disabled}
         ref={triggerRef}
+        role="combobox"
         type="button"
+        value={selectedValues[0] ?? ''}
+        onBlur={(event) => {
+          if (event.relatedTarget instanceof Node && popoverRef.current?.contains(event.relatedTarget)) return
+          onBlur?.(event)
+        }}
         onClick={toggleOpen}
         onKeyDown={(event) => {
           if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && !open) {
             event.preventDefault()
-            updatePopoverPosition()
-            setOpen(true)
+            openPopover()
           } else if (event.key === 'Escape' && open) {
             event.preventDefault()
             closePopover(true)

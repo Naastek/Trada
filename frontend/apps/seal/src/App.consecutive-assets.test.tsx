@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { selectChoice } from './testChoice'
 
 vi.mock('./components/PdfWorkspace', () => ({
   PdfWorkspace: (props: {
@@ -148,9 +149,7 @@ describe('Seal consecutive seal asset selection', () => {
     expect(layerDetails).toHaveTextContent('asset-version-stamp')
     expect(layerDetails).toHaveTextContent('合同专用章')
 
-    fireEvent.change(screen.getByLabelText('选择素材'), {
-      target: { value: 'asset-version-alt-stamp' },
-    })
+    selectChoice(screen.getByLabelText('选择素材'), 'asset-version-alt-stamp')
 
     await waitFor(() => expect(screen.getByLabelText('选中图层素材')).toHaveTextContent('发货专用章'))
     expect(within(layerDetails).getAllByText(/asset-version-alt-stamp/)).toHaveLength(2)

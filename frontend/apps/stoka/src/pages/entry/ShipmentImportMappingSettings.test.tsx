@@ -76,11 +76,11 @@ describe('ShipmentImportMappingSettings', () => {
     const staleRow = within(dialog).getByRole('row', { name: /SHANGHAI/ })
     expect(within(staleRow).getByText('需更新')).toBeInTheDocument()
 
-    await user.click(within(staleRow).getByRole('button', { name: 'SHANGHAI 映射状态' }))
+    await user.click(within(staleRow).getByRole('combobox', { name: 'SHANGHAI 映射状态' }))
     await user.click(await screen.findByRole('option', { name: '映射到 Stoka' }))
     expect(within(dialog).getByRole('button', { name: '重新检查映射' })).toBeDisabled()
     expect(within(dialog).getByText(/有 1 项映射尚未保存/)).toBeInTheDocument()
-    await user.click(within(staleRow).getByRole('button', { name: 'SHANGHAI Stoka 目标' }))
+    await user.click(within(staleRow).getByRole('combobox', { name: 'SHANGHAI Stoka 目标' }))
     await user.click(await screen.findByRole('option', { name: '上海仓' }))
     await user.click(within(staleRow).getByRole('button', { name: '保存 SHANGHAI 映射' }))
 

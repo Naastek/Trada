@@ -57,8 +57,7 @@ body {
 }
 
 button,
-input,
-select {
+input {
   font: inherit;
 }
 
@@ -102,8 +101,7 @@ h3 {
   letter-spacing: 0;
 }
 
-input,
-select {
+input {
   min-height: 34px;
   border: 1px solid #c9d0cb;
   border-radius: 6px;
@@ -114,10 +112,6 @@ select {
 input {
   width: 100%;
   padding: 7px 9px;
-}
-
-select {
-  padding: 6px 28px 6px 9px;
 }
 
 label {
@@ -1374,7 +1368,7 @@ label {
   font-weight: 750;
 }
 
-.permission-role-field select {
+.permission-role-field .choice-select {
   width: 100%;
 }
 
@@ -1407,7 +1401,7 @@ label {
   width: 100%;
 }
 
-.permission-debug-picker select {
+.permission-debug-picker .choice-select {
   min-width: min(360px, 100%);
 }
 

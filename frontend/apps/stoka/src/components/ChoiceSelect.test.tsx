@@ -28,7 +28,7 @@ describe('ChoiceSelectField', () => {
 
     render(<Host />)
 
-    await user.click(screen.getByRole('button', { name: '选择客户' }))
+    await user.click(screen.getByRole('combobox', { name: '选择客户' }))
 
     const menu = screen.getByRole('group', { name: '客户选项' })
     expect(within(menu).getByRole('button', { name: '全部客户' })).toHaveAttribute('aria-pressed', 'true')
@@ -44,7 +44,7 @@ describe('ChoiceSelectField', () => {
     await user.click(within(menu).getByRole('checkbox', { name: '选择客户 塔斯汀' }))
     await user.click(within(menu).getByRole('checkbox', { name: '选择客户 正新鸡排' }))
 
-    expect(screen.getByRole('button', { name: '选择客户' })).toHaveTextContent('已选 2 项')
+    expect(screen.getByRole('combobox', { name: '选择客户' })).toHaveTextContent('已选 2 项')
   })
 
   it('participates in native required validation and restores validity after selection', async () => {
@@ -70,7 +70,7 @@ describe('ChoiceSelectField', () => {
     render(<Host />)
 
     const form = screen.getByRole('form', { name: '必填选择表单' }) as HTMLFormElement
-    const trigger = screen.getByRole('button', { name: '选择目标仓库' })
+    const trigger = screen.getByRole('combobox', { name: '选择目标仓库' })
     expect(trigger).toHaveAttribute('aria-required', 'true')
     expect(form.checkValidity()).toBe(false)
 
@@ -106,7 +106,7 @@ describe('ChoiceSelectField', () => {
       </div>,
     )
 
-    const trigger = screen.getByRole('button', { name: '选择SKU' })
+    const trigger = screen.getByRole('combobox', { name: '选择SKU' })
     trigger.getBoundingClientRect = () => ({
       bottom: 136,
       height: 36,
@@ -152,7 +152,7 @@ describe('ChoiceSelectField', () => {
       />,
     )
 
-    const trigger = screen.getByRole('button', { name: '选择关联审批' })
+    const trigger = screen.getByRole('combobox', { name: '选择关联审批' })
     expect(trigger.closest('.choice-select')).toHaveClass('choice-select--wrap-labels')
     await user.click(trigger)
 
@@ -163,5 +163,29 @@ describe('ChoiceSelectField', () => {
     ])
     expect(options[0]).toHaveClass('choice-select-option')
     expect(screen.getByRole('group', { name: '关联审批选项' })).toHaveClass('choice-select-menu--wrap-labels')
+  })
+
+  it('skips a disabled selected option when assigning initial keyboard focus', async () => {
+    const user = userEvent.setup()
+
+    render(
+      <ChoiceSelectField
+        label="Trada 用户"
+        selectedValues={['disabled-user']}
+        onSelectedValuesChange={() => undefined}
+        options={[
+          { value: 'disabled-user', label: '已停用用户', disabled: true },
+          { value: 'active-user', label: '可用用户' },
+        ]}
+        sortOptions={false}
+      />,
+    )
+
+    await user.click(screen.getByRole('combobox', { name: '选择Trada 用户' }))
+
+    expect(screen.getByRole('option', { name: '已停用用户' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '全部' })).toHaveFocus()
+    await user.keyboard('{ArrowDown}')
+    expect(screen.getByRole('option', { name: '可用用户' })).toHaveFocus()
   })
 })

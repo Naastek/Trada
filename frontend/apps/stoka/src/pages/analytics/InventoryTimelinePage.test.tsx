@@ -271,7 +271,7 @@ describe('InventoryTimelinePage', () => {
 
     const filterLabels = Array.from(document.querySelectorAll('.form-grid > .field > span')).map((node) => node.textContent)
     expect(filterLabels).toEqual(['客户', 'SKU', '港口大仓', '开始日期', '结束日期'])
-    expect(screen.getByRole('button', { name: '选择客户' })).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: '选择客户' })).toBeInTheDocument()
   })
 
   it('defaults to a today-centered 61 day window and marks today on the chart', async () => {

@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { FeishuIntegrationPage } from './FeishuIntegrationPage'
 import type { FeishuConnection, FeishuIdentity } from '../api/client'
+import { selectChoice } from '../testChoice'
 
 const api = vi.hoisted(() => ({
   deleteFeishuConnectionDraft: vi.fn(), fetchFeishuStatus: vi.fn(), fetchFeishuOptions: vi.fn(), readFeishuDefinition: vi.fn(), saveDefaultFeishuConnection: vi.fn(), saveFeishuConnection: vi.fn(), saveFeishuConnectionDraft: vi.fn(), subscribeFeishuApprovalEvents: vi.fn(), verifyFeishuConnection: vi.fn(), feishuAuthorizeUrl: vi.fn(() => '/oauth'),
@@ -267,7 +268,7 @@ describe('FeishuIntegrationPage', () => {
     expect(screen.queryByRole('button', { name: /匹配飞书账号/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '保存收款账户' })).not.toBeInTheDocument()
     expect(api.fetchFeishuOptions).not.toHaveBeenCalled()
-    fireEvent.change(screen.getByLabelText('连接状态'), { target: { value: 'enabled' } })
+    selectChoice(screen.getByLabelText('连接状态'), 'enabled')
     fireEvent.click(screen.getByRole('button', { name: '保存加密配置' }))
     await waitFor(() => expect(api.saveFeishuConnection).toHaveBeenCalledWith(expect.objectContaining({ enabled: true, appId: 'cli_test' })))
   })

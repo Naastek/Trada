@@ -35,7 +35,7 @@
 
 * { box-sizing: border-box; }
 html, body, #root { min-height: 100%; margin: 0; }
-button, input, select, textarea { font: inherit; }
+button, input, textarea { font: inherit; }
 button { cursor: pointer; }
 .loading-screen { min-height: 100vh; display: grid; place-items: center; background: var(--color-app-bg); }
 .sidebar-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
@@ -254,7 +254,7 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
 .workbench-exception--unrecognized .workbench-exception__actions { border-top-color: rgba(184, 47, 39, .18); }
 .workbench-exception__actions { position: relative; z-index: 1; display: flex; grid-column: 1 / -1; align-items: end; flex-wrap: wrap; gap: 8px; padding-top: 8px; border-top: 1px solid rgba(101, 74, 23, .11); }
 .workbench-exception__actions > label:not(.workbench-checkbox) { display: grid; gap: 4px; color: var(--color-text-secondary); font-size: 12px; }
-.workbench-exception select { min-height: 32px; max-width: 220px; border: 1px solid var(--color-border-medium); border-radius: 6px; background: var(--color-surface); color: var(--color-text); }
+.workbench-exception .choice-select-trigger { min-height: 32px; max-width: 220px; border: 1px solid var(--color-border-medium); border-radius: 6px; background: var(--color-surface); color: var(--color-text); }
 .workbench-exception__delete { position: relative; z-index: 1; grid-column: 2; grid-row: 1; width: 34px; height: 34px; color: var(--color-danger, #a23b32); }
 .workbench-exception--itinerary { min-height: 58px; }
 .workbench-itinerary-upload__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--color-text-secondary); font-size: 12px; }
@@ -269,7 +269,7 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
 .submission-review__attachments ul { display: grid; gap: 3px; margin: 0; padding-left: 18px; }
 .workbench-checkbox { display: flex; align-items: center; gap: 5px; min-height: 32px; color: var(--color-text-secondary); font-size: 12px; white-space: nowrap; }
 .workbench-item-type-select { display: grid; gap: 4px; color: var(--color-text-secondary); font-size: 12px; }
-.workbench-item-type-select select { max-width: 190px; }
+.workbench-item-type-select .choice-select-trigger { max-width: 190px; }
 .workbench-board { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; overflow-x: auto; }
 .workbench-category { display: flex; flex-direction: column; min-width: 230px; min-height: 158px; border: 1px solid var(--color-border-medium); border-radius: 8px; background: var(--color-surface-subtle); transition: border-color .15s, box-shadow .15s; }
 .workbench-category--over { border-color: var(--color-brand); box-shadow: inset 0 0 0 1px var(--color-brand); }
@@ -362,7 +362,7 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
 .workbench-queue-file-input > span { font-size: 10px; font-weight: 700; }
 .workbench-upload-category { min-width: 0; }
 .workbench-upload-category .field > span { font-size: 10px; font-weight: 700; }
-.workbench-upload-category select { width: 100%; }
+.workbench-upload-category .choice-select, .workbench-upload-category .choice-select-trigger { width: 100%; }
 .workbench-queue-file-input .file-input-control, .workbench-queue-import__actions .button { justify-content: center; width: 100%; }
 .workbench-itinerary-upload__actions .button { justify-content: center; width: 100%; }
 .workbench-queue-import .workbench-upload-progress { min-width: 0; font-size: 9px; }
@@ -397,7 +397,8 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
 .workbench-export-settings__checks label { display: flex; min-width: 0; align-items: center; gap: 4px; color: var(--color-text-secondary); font-size: 9px; }
 .workbench-export-settings__checks input { margin: 0; accent-color: var(--color-brand); }
 .workbench-export-settings__separator { display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: center; gap: 5px; margin-top: 8px; color: var(--color-text-muted); font-size: 9px; }
-.workbench-export-settings__separator select { min-width: 0; min-height: 28px; padding: 4px 5px; border: 1px solid var(--color-border-medium); border-radius: 6px; background: var(--color-surface); color: var(--color-text); font-size: 10px; }
+.workbench-export-settings__separator .choice-select, .workbench-export-settings__separator .choice-select-trigger { min-width: 0; }
+.workbench-export-settings__separator .choice-select-trigger { min-height: 28px; padding: 4px 5px; border: 1px solid var(--color-border-medium); border-radius: 6px; background: var(--color-surface); color: var(--color-text); font-size: 10px; }
 .workbench-review__actions { display: flex; align-items: center; gap: 8px; }
 .workbench-review__actions > strong { color: var(--color-brand); font-size: 11px; white-space: nowrap; }
 .workbench-classified-results { margin-top: 10px; border-top: 1px solid var(--color-divider); }
@@ -497,7 +498,7 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
 .workbench-recognition-ok { background: var(--color-brand-soft); color: var(--color-brand); }
 .workbench-detail__form, .rule-inspector__form { display: grid; gap: 10px; }
 .workbench-detail__form label, .rule-inspector__form > label:not(.checkbox-field) { display: grid; gap: 4px; color: var(--color-text-secondary); font-size: 11px; }
-.workbench-detail__form input, .workbench-detail__form select, .workbench-detail__form textarea, .rule-inspector input:not([type="checkbox"]), .rule-inspector select, .rule-inspector textarea { width: 100%; min-height: 34px; padding: 7px 8px; border: 1px solid var(--color-border-medium); border-radius: 6px; background: var(--color-surface); color: var(--color-text); font-size: 12px; }
+.workbench-detail__form input, .workbench-detail__form .choice-select-trigger, .workbench-detail__form textarea, .rule-inspector input:not([type="checkbox"]), .rule-inspector .choice-select-trigger, .rule-inspector textarea { width: 100%; min-height: 34px; padding: 7px 8px; border: 1px solid var(--color-border-medium); border-radius: 6px; background: var(--color-surface); color: var(--color-text); font-size: 12px; }
 .workbench-detail__form textarea, .rule-inspector textarea { resize: vertical; }
 .workbench-detail__form small, .rule-inspector__form small { color: var(--color-text-muted); font-size: 10px; }
 .workbench-detail__actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--color-divider); }
@@ -547,7 +548,7 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
 .audit-log { display: grid; gap: 12px; }
 .audit-filters { display: flex; align-items: end; flex-wrap: wrap; gap: 10px; }
 .audit-filters label { display: grid; gap: 4px; min-width: 170px; color: var(--color-text-secondary); font-size: 11px; }
-.audit-filters input, .audit-filters select { min-height: 34px; padding: 7px 9px; border: 1px solid var(--color-border-medium); border-radius: 6px; background: var(--color-surface); color: var(--color-text); font: inherit; font-size: 12px; }
+.audit-filters input, .audit-filters .choice-select-trigger { min-height: 34px; padding: 7px 9px; border: 1px solid var(--color-border-medium); border-radius: 6px; background: var(--color-surface); color: var(--color-text); font: inherit; font-size: 12px; }
 .audit-category-link { padding: 0; border: 0; background: transparent; color: var(--color-brand); font: inherit; font-weight: 700; cursor: pointer; }
 .audit-category-link:hover { text-decoration: underline; }
 .audit-log td:last-child { max-width: 440px; overflow-wrap: anywhere; }
@@ -575,7 +576,7 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
   .workbench-exception { align-items: center; }
   .workbench-exception__actions { align-items: stretch; }
   .workbench-exception__actions > label:not(.workbench-checkbox) { flex: 1 1 180px; }
-  .workbench-exception__actions > label:not(.workbench-checkbox) select { max-width: none; width: 100%; }
+  .workbench-exception__actions > label:not(.workbench-checkbox) .choice-select-trigger { max-width: none; width: 100%; }
   .workbench-exception__delete { width: 42px; height: 42px; }
   .workbench-duplicate-pair > div { grid-template-columns: 1fr; }
   .workbench-board { grid-template-columns: minmax(230px, 1fr); }
@@ -754,7 +755,7 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
 .submission-review__recognize-action .icon-button { border-color: rgba(255, 255, 255, .82); background: rgba(255, 255, 255, .92); box-shadow: 0 3px 12px rgba(20, 31, 26, .14); }
 .submission-review__module-picker { position: absolute; top: 54px; left: 12px; display: grid; width: min(340px, calc(100% - 24px)); gap: 9px; padding: 12px; border: 1px solid var(--color-border-medium); border-radius: 8px; background: rgba(255, 255, 255, .97); box-shadow: 0 12px 34px rgba(20, 31, 26, .18); }
 .submission-review__module-picker label { display: grid; gap: 5px; color: var(--color-text-secondary); font-size: 10px; font-weight: 650; }
-.submission-review__module-picker select, .submission-review__metadata-grid select, .submission-review__metadata-grid input, .submission-review__connect-fields select { width: 100%; min-height: 34px; padding: 6px 8px; border: 1px solid var(--color-border-medium); border-radius: 6px; background: var(--color-surface); color: var(--color-text); font: inherit; font-size: 11px; }
+.submission-review__module-picker .choice-select-trigger, .submission-review__metadata-grid .choice-select-trigger, .submission-review__metadata-grid input, .submission-review__connect-fields .choice-select-trigger { width: 100%; min-height: 34px; padding: 6px 8px; border: 1px solid var(--color-border-medium); border-radius: 6px; background: var(--color-surface); color: var(--color-text); font: inherit; font-size: 11px; }
 .submission-review__module-picker .field, .submission-review__metadata-grid .field, .submission-review__connect-fields .field { gap: 4px; font-size: 10px; }
 .submission-review__module-picker .button { justify-self: start; }
 .submission-review__metadata { padding: 12px; border: 1px solid var(--color-border-panel); border-radius: 8px; background: var(--color-surface-subtle); }

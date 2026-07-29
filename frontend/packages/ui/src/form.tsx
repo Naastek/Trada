@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent as ReactClipboardEvent, type CSSProperties, type DragEvent as ReactDragEvent, type FormHTMLAttributes, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { ChevronLeft, ChevronRight, Search, Upload } from 'lucide-react'
-import { ChoiceSelectField } from './choiceSelect'
+import { ChoiceSelectField, type ChoiceSelectOption } from './choiceSelect'
 
 export type FieldHighlight = false | 'required' | 'optional'
 
@@ -718,6 +718,7 @@ export function Field({
 }
 
 export function SelectField({
+  ariaLabel,
   label,
   value,
   onChange,
@@ -726,77 +727,44 @@ export function SelectField({
   disabled = false,
   emptyLabel = '请选择',
   fieldClassName,
+  highlight = false,
   sortOptions = true,
   wrapOptionLabels = false,
 }: {
+  ariaLabel?: string
   label: string
   value: string
   onChange: (value: string) => void
-  options: Array<{ value: string; label: string }>
+  options: ChoiceSelectOption[]
   required?: boolean
   disabled?: boolean
   emptyLabel?: string
   fieldClassName?: string
+  highlight?: boolean | FieldHighlight
   sortOptions?: boolean
   wrapOptionLabels?: boolean
 }) {
+  const isRequiredHighlight = highlight === true || highlight === 'required'
+  const resolvedFieldClassName = [
+    fieldClassName,
+    isRequiredHighlight ? 'field--missing' : '',
+    highlight === 'optional' ? 'field--optional' : '',
+  ].filter(Boolean).join(' ')
   return (
     <ChoiceSelectField
+      ariaLabel={ariaLabel}
       label={label}
       selectedValues={value ? [value] : []}
       onSelectedValuesChange={(values) => onChange(values[0] ?? '')}
       options={options}
       allLabel={emptyLabel}
       disabled={disabled}
-      fieldClassName={fieldClassName}
+      fieldClassName={resolvedFieldClassName}
+      invalid={isRequiredHighlight}
       required={required}
       sortOptions={sortOptions}
       wrapOptionLabels={wrapOptionLabels}
     />
-  )
-}
-
-// Native <select> field — preserves native select semantics (NOT the ChoiceSelect
-// popover that `SelectField` renders). Use this when migrating raw native selects so
-// keyboard / form-submit / option behavior stays identical.
-export function NativeSelectField({
-  label,
-  value,
-  onChange,
-  children,
-  options,
-  highlight = false,
-  disabled = false,
-  required = false,
-  name,
-  id,
-}: {
-  label?: ReactNode
-  value: string
-  onChange: (value: string) => void
-  children?: ReactNode
-  options?: Array<{ value: string; label: string }>
-  highlight?: boolean | FieldHighlight
-  disabled?: boolean
-  required?: boolean
-  name?: string
-  id?: string
-}) {
-  const isRequiredHighlight = highlight === true || highlight === 'required'
-  return (
-    <FieldFrame label={label} highlight={highlight}>
-      <select
-        aria-invalid={isRequiredHighlight || undefined}
-        disabled={disabled}
-        id={id}
-        name={name}
-        required={required}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-      >
-        {options ? options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>) : children}
-      </select>
-    </FieldFrame>
   )
 }
 

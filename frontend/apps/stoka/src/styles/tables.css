@@ -542,7 +542,6 @@
   }
 }
 
-.table-header-filter select,
 .table-header-filter input {
   width: 100%;
   min-width: 150px;
@@ -598,7 +597,6 @@
   color: var(--color-brand-strong);
 }
 
-.table-header-filter--active select,
 .table-header-filter--active input {
   border-color: var(--color-brand);
   box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-brand) 12%, transparent);

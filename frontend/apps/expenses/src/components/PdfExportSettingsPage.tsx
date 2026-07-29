@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Button } from '@trada/ui/controls'
+import { SelectField } from '@trada/ui/form'
 import { Panel } from '@trada/ui/surfaces'
 import { ErrorState, LoadingState } from '@trada/ui/states'
 import { fetchPdfExportSettings, savePdfExportSettings, type PdfCornerSeparator, type PdfExportField, type PdfExportSettings } from '../api/client'
@@ -53,7 +54,7 @@ export function PdfExportSettingsPage({ onDirtyChange }: { onDirtyChange?: (dirt
   }
   return <div className="pdf-export-settings-page"><Panel title="四角导出设置" hint="统一设置导出 PDF 票面外留白中的信息。">
     {loading ? <LoadingState message="正在加载导出设置..." /> : loadError ? <ErrorState message={loadError} action={<Button onClick={() => void load()}>重试</Button>} /> : <>
-      <div className="pdf-export-settings__toolbar"><label className="workbench-export-settings__separator"><span>统一分隔符</span><select aria-label="统一分隔符" disabled={saving} value={draft.separator} onChange={(event) => { setSuccess(''); setSaveError(''); setDraft((current) => ({ ...current, separator: event.target.value as PdfCornerSeparator })) }}><option value="/">斜杠 /</option><option value="-">横杠 -</option></select></label><p>每个角最多选择 3 项；未选择的字段不会写入导出 PDF。</p></div>
+      <div className="pdf-export-settings__toolbar"><SelectField ariaLabel="统一分隔符" disabled={saving} fieldClassName="workbench-export-settings__separator" label="统一分隔符" options={[{ value: '/', label: '斜杠 /' }, { value: '-', label: '横杠 -' }]} sortOptions={false} value={draft.separator} onChange={(separator) => { setSuccess(''); setSaveError(''); setDraft((current) => ({ ...current, separator: separator as PdfCornerSeparator })) }} /><p>每个角最多选择 3 项；未选择的字段不会写入导出 PDF。</p></div>
       <div className="pdf-export-settings__corners">
         {CORNERS.map(([key, label]) => <fieldset data-corner={key} key={key}><legend>{label}<span>{draft[key].fields.length} / 3</span></legend><div className="workbench-export-settings__checks">{OPTIONS.map((option) => { const checked = draft[key].fields.includes(option.value); return <label key={option.value}><input aria-label={`${label} ${option.label}`} checked={checked} disabled={saving || (!checked && draft[key].fields.length >= 3)} type="checkbox" onChange={() => toggle(key, option.value)} /><span>{option.label}</span></label> })}</div></fieldset>)}
       </div>

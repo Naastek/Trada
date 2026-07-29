@@ -3,6 +3,7 @@ import { useEffect } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { SubmissionReviewModal } from './SubmissionReviewModal'
 import type { BatchItem, FeishuPreview } from '../api/client'
+import { selectChoice } from '../testChoice'
 
 const api = vi.hoisted(() => ({
   batchItemFileUrl: vi.fn((_batchId: string, itemId: string) => `/files/${itemId}`),
@@ -119,7 +120,7 @@ describe('SubmissionReviewModal', () => {
     renderModal({ items: [firstItem], nativeAccountInstanceCode: '', onNativeAccountChange, preview: nativeAccountPreview })
 
     expect(screen.getByRole('status', { name: '提交条件' })).toHaveTextContent('选择收款账户（公司员工）')
-    fireEvent.click(screen.getByRole('button', { name: '选择收款账户（公司员工）' }))
+    fireEvent.click(screen.getByRole('combobox', { name: '选择收款账户（公司员工）' }))
     fireEvent.click(screen.getByRole('option', { name: '户名：张三 ｜ 账号：6222000000001234 ｜ 账户类型：个人 ｜ 地区：中国、上海市 ｜ 银行：中国工商银行 ｜ 支行：中国工商银行上海徐汇支行 ｜ 审批 #202607280003' }))
 
     expect(onNativeAccountChange).toHaveBeenCalledWith('latest-account-instance')
@@ -211,7 +212,7 @@ describe('SubmissionReviewModal', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '确认本张无误' }))
     expect(screen.getByRole('button', { name: '确认并提交' })).toBeDisabled()
-    fireEvent.click(screen.getByRole('button', { name: '选择所属公司' }))
+    fireEvent.click(screen.getByRole('combobox', { name: '选择所属公司' }))
     fireEvent.click(screen.getByRole('option', { name: '上海实创食品科技有限公司' }))
 
     expect(onCompanyOptionChange).toHaveBeenCalledWith('company-2')
@@ -234,11 +235,11 @@ describe('SubmissionReviewModal', () => {
 
     expect(screen.getByText('广荟食品审批信息')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '请先核对全部 1 张发票' })).toBeDisabled()
-    fireEvent.click(screen.getByRole('button', { name: '选择公司名称' }))
+    fireEvent.click(screen.getByRole('combobox', { name: '选择公司名称' }))
     fireEvent.click(screen.getByRole('option', { name: '广荟食品' }))
     expect(onWorkflowValueChange).toHaveBeenCalledWith('company', 'guanghui')
-    expect(screen.getByRole('button', { name: '选择业务类型' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '选择报销方式' })).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: '选择业务类型' })).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: '选择报销方式' })).toBeInTheDocument()
     expect(screen.queryByLabelText('交通费 · 税额')).not.toBeInTheDocument()
 
     rerender(<SubmissionReviewModal {...props} workflowValues={{ company: 'guanghui', 'business-type': 'daily-expense', 'reimbursement-method': 'employee', 'vat:transport': 'yes' }} />)
@@ -389,15 +390,15 @@ describe('SubmissionReviewModal', () => {
     fireEvent.change(screen.getByLabelText('修改金额'), { target: { value: '52.30' } })
     fireEvent.click(screen.getByRole('button', { name: '保存本张修改' }))
 
-    expect(screen.getByRole('button', { name: '选择本次飞书主体' })).toBeDisabled()
+    expect(screen.getByRole('combobox', { name: '选择本次飞书主体' })).toBeDisabled()
     resolveSave?.({ ...firstItem, amount_cents: 5230 })
-    await waitFor(() => expect(screen.getByRole('button', { name: '选择本次飞书主体' })).toBeEnabled())
+    await waitFor(() => expect(screen.getByRole('combobox', { name: '选择本次飞书主体' })).toBeEnabled())
   })
 
   it('disables modal mutations while a replacement connection preview is loading', () => {
     renderModal({ connections: [{ id: 'connection-1', name: '飞书费用报销', enabled: true, submitMode: 'review' }, { id: 'connection-2', name: '备用飞书', enabled: true, submitMode: 'review' }], loadingConnection: true })
 
-    expect(screen.getByRole('button', { name: '选择本次飞书主体' })).toBeDisabled()
+    expect(screen.getByRole('combobox', { name: '选择本次飞书主体' })).toBeDisabled()
     expect(screen.getByRole('button', { name: '¥48.00' })).toBeDisabled()
     expect(screen.getByRole('button', { name: '选择新的识别模块' })).toBeDisabled()
     expect(screen.getByRole('button', { name: '确认本张并查看下一张' })).toBeDisabled()
@@ -408,7 +409,7 @@ describe('SubmissionReviewModal', () => {
     renderModal({ onRerecognize })
 
     fireEvent.click(screen.getByRole('button', { name: '选择新的识别模块' }))
-    fireEvent.change(screen.getByLabelText('识别模块（报销类目）'), { target: { value: '招待费' } })
+    selectChoice(screen.getByLabelText('识别模块（报销类目）'), '招待费')
     fireEvent.click(screen.getByRole('button', { name: '按此模块重新识别并修改' }))
 
     await waitFor(() => expect(onRerecognize).toHaveBeenCalledWith(firstItem, '招待费'))

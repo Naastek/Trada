@@ -35,7 +35,7 @@ describe('shared portal control keyboard behavior', () => {
 
     render(<Host />)
 
-    const trigger = screen.getByRole('button', { name: '选择客户' })
+    const trigger = screen.getByRole('combobox', { name: '选择客户' })
     expect(trigger).toHaveAttribute('aria-haspopup', 'dialog')
     expect(trigger).toHaveAttribute('aria-expanded', 'false')
     await user.click(trigger)
@@ -91,7 +91,7 @@ describe('shared portal control keyboard behavior', () => {
     render(<Host />)
 
     const dialog = screen.getByRole('dialog', { name: '多选模态框' })
-    const trigger = within(dialog).getByRole('button', { name: '选择客户' })
+    const trigger = within(dialog).getByRole('combobox', { name: '选择客户' })
     trigger.focus()
     await user.keyboard('{ArrowDown}')
     const popup = screen.getByRole('dialog', { name: '客户选择器' })
@@ -226,7 +226,7 @@ describe('shared portal control keyboard behavior', () => {
 
     const choiceRender = render(<ChoiceModalHost />)
     const choiceDialog = screen.getByRole('dialog', { name: '下拉模态框' })
-    await user.click(within(choiceDialog).getByRole('button', { name: '选择模态客户' }))
+    await user.click(within(choiceDialog).getByRole('combobox', { name: '选择模态客户' }))
     await waitFor(() => expect(screen.getByRole('option', { name: 'Alpha' })).toHaveFocus())
     await user.tab()
 

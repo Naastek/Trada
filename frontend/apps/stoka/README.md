@@ -55,3 +55,7 @@ npm --workspace ./frontend/apps/stoka run test:run
 npm --workspace ./frontend/apps/stoka run lint
 npm --workspace ./frontend/apps/stoka run build
 ```
+
+## 前端 UI 约束
+
+统一界面规范见 `../../../docs/ui/trada-ui-design-system.md`。业务选择字段使用共享 `SelectField`；表格筛选等紧凑场景使用共享 `ChoiceSelectControl`，不得直接渲染原生 `<select>` 或建立本地兼容包装。Stoka 的本地采用护栏继续作为全库 UI 护栏的补充。

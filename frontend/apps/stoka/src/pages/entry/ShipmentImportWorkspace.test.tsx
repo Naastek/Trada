@@ -13,7 +13,7 @@ const warehouses = [{
 }]
 
 async function chooseMappingResolution(user: ReturnType<typeof userEvent.setup>, sourceValue: string, optionLabel: string) {
-  await user.click(screen.getByRole('button', { name: `${sourceValue} 映射状态` }))
+  await user.click(screen.getByRole('combobox', { name: `${sourceValue} 映射状态` }))
   await user.click(await screen.findByRole('option', { name: optionLabel }))
 }
 

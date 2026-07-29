@@ -221,7 +221,7 @@ Stoka 标准业务表格统一使用 `frontend/apps/stoka/src/components/TableSy
 
 - **上移到 `@trada/ui`（业务无关）**：
   - `@trada/ui/controls`：`Button`（`variant: primary | secondary | danger | black`，默认 `type="button"`，图标走 `icon` 属性）、`IconButton`（必填 `label`，自动补 `aria-label`/`title`）、`TextAction`（表格内文字按钮动作，`danger` 表示删除类）、`TextActionLink`（表格内文字链接动作）、`ButtonLink`（按钮外观的导航链接）。
-  - `@trada/ui/form`：`Field` / `SelectField` / `NativeSelectField` / `DateInput`、`FormGrid`（`variant: default | compact | filters`）、`FilterGrid`、`FormSummary`（`tone: plain | stats | errors`）、`FormActions`（`inline`）。普通业务选择优先使用 Trada `SelectField`；需要保留浏览器表单提交、原生键盘或系统 `<option>` 语义时才使用 `NativeSelectField`。业务顺序不能重排时设置 `sortOptions={false}`，审批摘要等长选项设置 `wrapOptionLabels`，完整内容不得用省略号隐藏。
+  - `@trada/ui/form`：`Field` / `SelectField` / `DateInput`、`FormGrid`（`variant: default | compact | filters`）、`FilterGrid`、`FormSummary`（`tone: plain | stats | errors`）、`FormActions`（`inline`）。单选业务选项必须使用 Trada `SelectField`；表格单元格、工具条和无可见字段标签的紧凑场景使用 `@trada/ui/choiceSelect` `ChoiceSelectControl`。业务应用禁止直接渲染原生 `<select>`，共享库不提供 native select 兼容组件，也不得通过导入别名绕过。业务顺序不能重排时设置 `sortOptions={false}`，审批摘要等长选项设置 `wrapOptionLabels`，完整内容不得用省略号隐藏。
   - `@trada/ui/layout`：`Stack`（`compact`）、`PageActions`、`RowActions`、`TableActions`、`ChipList` / `Chip`。
   - `@trada/ui/surfaces`：`Page`（**所有应用页头的唯一来源**，见下「页头单一来源与显示规则」）、`Section`（>=2 个相关面板的外部分组标题唯一模式）、`Panel` / `CollapsiblePanel`、`Modal` / `ModalActions` / `ConfirmDialog` / `useConfirmDialog`（通用确认/编辑弹窗一律走共享 Modal，禁止手写 dialog 或调用 `window.confirm`；只有浏览器同步离页/`beforeunload` 契约允许保留原生确认）。共享 Modal 负责初始聚焦、Tab 焦点约束、允许时 Escape 关闭和关闭后恢复触发点；业务专用抽屉如 Seal PDF 工作区除外。
   - `@trada/ui/shell`：`AppSwitchMenu`（软件切换菜单）、`SidebarCollapseButton`（统一侧栏折叠按钮）、`PermissionDebugFloatingNotice`（模拟账号提示条）。
@@ -231,7 +231,7 @@ Stoka 标准业务表格统一使用 `frontend/apps/stoka/src/components/TableSy
   - 基础 CSS：`@trada/ui/styles.css`（聚合 `styles/foundation.css` 松石绿设计 token/控件/字段/登录、`styles/components.css` 面板/表单/弹窗/文字动作、`styles/shell.css` 侧栏/导航/软件切换/移动菜单/模拟提示）。各应用入口先引入 `@trada/ui/motion.css`，再 `@import '@trada/ui/styles.css'`，最后叠加本应用样式。
 - **保留各应用本地（业务相关）**：Stoka 的 `TableSystem`/`DataTable`、覆盖率组件、`ImportFlow`、状态色与表格/工作台 CSS、业务页面；FormDesk 的 `DraftWorkbench`、`DocumentPreview`、签章系统、制单/设置业务 CSS。各应用的侧栏折叠修饰类与导航分组结构因导航模型不同而各自保留（Stoka 按业务域 `nav-group`，FormDesk 主导航+账号导航 `nav-separator`），但软件切换菜单、品牌折叠、底部用户区、移动菜单、模拟提示这些一致的壳层 chrome 走共享组件。
 
-页面层不在自己代码里手写 `primary-button`、`form-grid`、`row-actions` 等控件 class，统一用上述共享组件（Stoka 的 `ControlSystemUsage` 测试锁定该约定，`ChoiceSelectUsage` 测试锁定不使用原生 `select`）。Stoka 通过 `frontend/apps/stoka/src/components/Primitives.ts` 统一 re-export 共享基元；FormDesk 直接从 `@trada/ui/*` 取用。
+页面层不在自己代码里手写 `primary-button`、`form-grid`、`row-actions` 等控件 class，统一用上述共享组件。全库 `ui-unification-guards.test.mjs` 动态扫描五个应用并锁定不使用原生 `select` 或已退役的 native select 兼容组件；Stoka 的 `ControlSystemUsage`、`ChoiceSelectUsage` 继续覆盖应用内采用。Stoka 通过 `frontend/apps/stoka/src/components/Primitives.ts` 统一 re-export 共享基元；其余应用直接从 `@trada/ui/*` 取用。
 
 ### 页头单一来源与显示规则（硬规则）
 

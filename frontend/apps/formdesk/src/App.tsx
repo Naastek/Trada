@@ -25,7 +25,7 @@ import { ContentRefreshTransition } from '@trada/ui/motion'
 import { Button, IconButton } from '@trada/ui/controls'
 import { Modal, ModalActions, Page, useConfirmDialog } from '@trada/ui/surfaces'
 import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
-import { CheckboxField, Field as TextField, FileInput, NativeSelectField as SelectField } from '@trada/ui/form'
+import { CheckboxField, Field as TextField, FileInput, SelectField } from '@trada/ui/form'
 import { AppShell, MobileMenuLogoutAction, PermissionDebugFloatingNotice as PermissionDebugNotice } from '@trada/ui/shell'
 import {
   AccessDeniedScreen as SharedAccessDeniedScreen,
@@ -1491,36 +1491,20 @@ function DraftWorkbench({
     })
   }
 
-  function renderContractOptions(contracts: ContractRecord[], currentValue: string) {
+  function contractOptions(contracts: ContractRecord[], currentValue: string) {
     const hasCurrent = currentValue && contracts.some((contract) => contract.contractNumber === currentValue)
 
-    return (
-      <>
-        <option value="">请选择</option>
-        {hasCurrent ? null : currentValue ? <option value={currentValue}>{currentValue}</option> : null}
-        {contracts.map((contract) => (
-          <option key={contract.id} value={contract.contractNumber}>
-            {formatContractOptionLabel(contract)}
-          </option>
-        ))}
-      </>
-    )
+    return [
+      ...(!hasCurrent && currentValue ? [{ value: currentValue, label: currentValue }] : []),
+      ...contracts.map((contract) => ({ value: contract.contractNumber, label: formatContractOptionLabel(contract) })),
+    ]
   }
 
-  function renderUpstreamCompanyOptions() {
-    return (
-      <>
-        <option value="">请选择</option>
-        {upstreamCompanySelectValue === '__current__' ? (
-          <option value="__current__">{draft.upstreamCompanyName}</option>
-        ) : null}
-        {bootstrap.masterData.upstreamCompanies.map((company) => (
-          <option key={company.id} value={company.name}>
-            {formatUpstreamCompanyName(company)}
-          </option>
-        ))}
-      </>
-    )
+  function upstreamCompanyOptions() {
+    return [
+      ...(upstreamCompanySelectValue === '__current__' ? [{ value: '__current__', label: draft.upstreamCompanyName }] : []),
+      ...bootstrap.masterData.upstreamCompanies.map((company) => ({ value: company.name, label: formatUpstreamCompanyName(company) })),
+    ]
   }
 
   async function syncPreviewContractToMasterData(field: PreviewEditableField, value: string) {
@@ -1919,7 +1903,7 @@ function DraftWorkbench({
 
     const controls = Array.from(
       document.querySelectorAll<HTMLElement>(
-        '.draft-info-panel input, .draft-info-panel select, .draft-info-panel textarea, .draft-lines-panel input, .draft-lines-panel select, .draft-lines-panel textarea',
+        '.draft-info-panel input, .draft-info-panel textarea, .draft-info-panel .choice-select-trigger, .draft-lines-panel input, .draft-lines-panel textarea, .draft-lines-panel .choice-select-trigger',
       ),
     )
     const target = controls.find((control) => {
@@ -1930,7 +1914,7 @@ function DraftWorkbench({
         return true
       }
 
-      const fieldLabel = control.closest('label')
+      const fieldLabel = control.closest('.field')
       const fieldLabelText = fieldLabel
         ? Array.from(fieldLabel.children)
             .find((child) => child.tagName === 'SPAN')
@@ -1959,14 +1943,7 @@ function DraftWorkbench({
           <h2>产品和运输信息</h2>
         </div>
         <div className="line-items__global-controls">
-          <SelectField disabled={isReadOnly} label="产品" value={draft.productId} onChange={(value) => updateDraft('productId', value)} highlight={hasMissingField('产品')}>
-            <option value="">请选择</option>
-            {bootstrap.masterData.products.map((product) => (
-              <option key={product.id} value={product.id}>
-                {getProductInternalName(product)}
-              </option>
-            ))}
-          </SelectField>
+          <SelectField ariaLabel="产品" disabled={isReadOnly} label="产品" options={bootstrap.masterData.products.map((product) => ({ value: product.id, label: getProductInternalName(product) }))} sortOptions={false} value={draft.productId} onChange={(value) => updateDraft('productId', value)} highlight={hasMissingField('产品')} />
         </div>
         <div className="line-items">
           {visibleLineItems.map((item, index) => {
@@ -2170,20 +2147,9 @@ function DraftWorkbench({
                 ) : null}
               </div>
               <div className="form-grid form-grid--dense form-grid--document">
-                <SelectField disabled={isReadOnly} label="提货抬头" value={draft.pickupServiceCompanyId || draft.serviceCompanyId} onChange={(value) => updateDraft('pickupServiceCompanyId', value)} highlight={hasMissingField('提货抬头')}>
-                  <option value="">请选择</option>
-                  {bootstrap.masterData.serviceCompanies.map((company) => (
-                    <option key={company.id} value={company.id}>
-                      {company.shortName || company.name}
-                    </option>
-                  ))}
-                </SelectField>
-                <SelectField disabled={isReadOnly} label="上游公司" value={upstreamCompanySelectValue} onChange={applyUpstreamCompany} highlight={hasMissingField('上游公司')}>
-                  {renderUpstreamCompanyOptions()}
-                </SelectField>
-                <SelectField disabled={isReadOnly} label={contractRequired ? '合同编号' : '合同编号（选填）'} value={draft.upstreamContractNumber} onChange={(value) => updateDraft('upstreamContractNumber', value)} highlight={hasMissingField('合同编号')}>
-                  {renderContractOptions(upstreamContracts, draft.upstreamContractNumber)}
-                </SelectField>
+                <SelectField ariaLabel="提货抬头" disabled={isReadOnly} label="提货抬头" options={bootstrap.masterData.serviceCompanies.map((company) => ({ value: company.id, label: company.shortName || company.name }))} sortOptions={false} value={draft.pickupServiceCompanyId || draft.serviceCompanyId} onChange={(value) => updateDraft('pickupServiceCompanyId', value)} highlight={hasMissingField('提货抬头')} />
+                <SelectField ariaLabel="上游公司" disabled={isReadOnly} label="上游公司" options={upstreamCompanyOptions()} sortOptions={false} value={upstreamCompanySelectValue} onChange={applyUpstreamCompany} highlight={hasMissingField('上游公司')} />
+                <SelectField ariaLabel={contractRequired ? '合同编号' : '合同编号（选填）'} disabled={isReadOnly} label={contractRequired ? '合同编号' : '合同编号（选填）'} options={contractOptions(upstreamContracts, draft.upstreamContractNumber)} sortOptions={false} value={draft.upstreamContractNumber} onChange={(value) => updateDraft('upstreamContractNumber', value)} highlight={hasMissingField('合同编号')} />
                 <TextField label="提货仓" value={draft.pickupWarehouseName} onChange={(value) => updateDraft('pickupWarehouseName', value)} highlight={hasMissingField('提货仓')} readOnly={isReadOnly} />
                 <TextField label="提货日期" type="date" value={draft.pickupDate} onChange={(value) => updateDraft('pickupDate', value)} highlight={hasMissingField('提货日期')} readOnly={isReadOnly} />
                 <TextField label="填表日期" type="date" value={draft.fillDate} onChange={(value) => updateDraft('fillDate', value)} highlight={hasMissingField('填表日期')} readOnly={isReadOnly} />
@@ -2197,25 +2163,9 @@ function DraftWorkbench({
                 <h2>送货单信息</h2>
               </div>
               <div className="form-grid form-grid--dense form-grid--document">
-                <SelectField disabled={isReadOnly} label="送货抬头" value={draft.deliveryServiceCompanyId || draft.serviceCompanyId} onChange={(value) => updateDraft('deliveryServiceCompanyId', value)} highlight={hasMissingField('送货抬头')}>
-                  <option value="">请选择</option>
-                  {bootstrap.masterData.serviceCompanies.map((company) => (
-                    <option key={company.id} value={company.id}>
-                      {company.shortName || company.name}
-                    </option>
-                  ))}
-                </SelectField>
-                <SelectField disabled={isReadOnly} label="客户" value={draft.customerId} onChange={(value) => updateDraft('customerId', value)} highlight={hasMissingField('客户')}>
-                  <option value="">请选择</option>
-                  {bootstrap.masterData.customers.map((customer) => (
-                    <option key={customer.id} value={customer.id}>
-                      {formatCustomerName(customer)}
-                    </option>
-                  ))}
-                </SelectField>
-                <SelectField disabled={isReadOnly} label="下游销售合同编号" value={draft.downstreamContractNumber} onChange={(value) => updateDraft('downstreamContractNumber', value)}>
-                  {renderContractOptions(downstreamContracts, draft.downstreamContractNumber)}
-                </SelectField>
+                <SelectField ariaLabel="送货抬头" disabled={isReadOnly} label="送货抬头" options={bootstrap.masterData.serviceCompanies.map((company) => ({ value: company.id, label: company.shortName || company.name }))} sortOptions={false} value={draft.deliveryServiceCompanyId || draft.serviceCompanyId} onChange={(value) => updateDraft('deliveryServiceCompanyId', value)} highlight={hasMissingField('送货抬头')} />
+                <SelectField ariaLabel="客户" disabled={isReadOnly} label="客户" options={bootstrap.masterData.customers.map((customer) => ({ value: customer.id, label: formatCustomerName(customer) }))} sortOptions={false} value={draft.customerId} onChange={(value) => updateDraft('customerId', value)} highlight={hasMissingField('客户')} />
+                <SelectField ariaLabel="下游销售合同编号" disabled={isReadOnly} label="下游销售合同编号" options={contractOptions(downstreamContracts, draft.downstreamContractNumber)} sortOptions={false} value={draft.downstreamContractNumber} onChange={(value) => updateDraft('downstreamContractNumber', value)} />
                 <TextField label="发货日期" type="date" value={draft.shippingDate} onChange={(value) => updateDraft('shippingDate', value)} highlight={hasMissingField('提货日期')} readOnly={isReadOnly} />
                 <TextField label="收货仓" value={draft.destinationName} onChange={(value) => updateDraft('destinationName', value)} highlight={hasMissingField('收货仓')} readOnly={isReadOnly} />
                 <TextField label="接收人" value={draft.receiverName} onChange={(value) => updateDraft('receiverName', value)} highlight={hasMissingField('接收人')} readOnly={isReadOnly} />
@@ -2262,39 +2212,29 @@ function DraftWorkbench({
           {!isReadOnly ? (
             <div className="signing-composer">
               <SelectField
+                ariaLabel="目标单据"
                 label="目标单据"
+                options={[{ value: 'pickup', label: '提货单' }, { value: 'delivery', label: '送货单' }]}
+                sortOptions={false}
                 value={signingTargetSide}
                 onChange={(value) => setSigningTargetSide(value as DocumentSide)}
-              >
-                <option value="pickup">提货单</option>
-                <option value="delivery">送货单</option>
-              </SelectField>
+              />
               <div className="signing-add-group">
                 <SelectField
+                  ariaLabel="签名素材"
+                  emptyLabel={signaturePresets.length ? '请选择' : '暂无签名'}
                   label="签名素材"
+                  options={signaturePresets.map((preset) => ({ value: preset.id, label: preset.isDefault ? `${preset.name}（默认）` : preset.name }))}
+                  sortOptions={false}
                   value={selectedSignaturePresetId}
                   onChange={setSelectedSignaturePresetId}
-                >
-                  <option value="">{signaturePresets.length ? '请选择' : '暂无签名'}</option>
-                  {signaturePresets.map((preset) => (
-                    <option key={preset.id} value={preset.id}>
-                      {preset.isDefault ? `${preset.name}（默认）` : preset.name}
-                    </option>
-                  ))}
-                </SelectField>
+                />
                 <Button onClick={() => addSignatureLayer('signature')}>
                   加入签名
                 </Button>
               </div>
               <div className="signing-add-group">
-                <SelectField label="图章素材" value={selectedStampPresetId} onChange={setSelectedStampPresetId}>
-                  <option value="">{stampPresets.length ? '请选择' : '当前主体未绑定图章'}</option>
-                  {stampPresets.map((preset) => (
-                    <option key={preset.id} value={preset.id}>
-                      {preset.isDefault ? `${preset.name}（默认）` : preset.name}
-                    </option>
-                  ))}
-                </SelectField>
+                <SelectField ariaLabel="图章素材" emptyLabel={stampPresets.length ? '请选择' : '当前主体未绑定图章'} label="图章素材" options={stampPresets.map((preset) => ({ value: preset.id, label: preset.isDefault ? `${preset.name}（默认）` : preset.name }))} sortOptions={false} value={selectedStampPresetId} onChange={setSelectedStampPresetId} />
                 <Button onClick={() => addSignatureLayer('stamp')}>
                   加入图章
                 </Button>
@@ -2777,29 +2717,23 @@ function SettingsWorkspace({
           <TextField label="客户全称" value={customerForm.name} onChange={(value) => setCustomerForm((current) => ({ ...current, name: value }))} />
           <TextField label="客户简称" value={customerForm.shortName} onChange={(value) => setCustomerForm((current) => ({ ...current, shortName: value }))} />
           <SelectField
+            ariaLabel="默认提货抬头"
+            emptyLabel="不指定"
             label="默认提货抬头"
+            options={bootstrap.masterData.serviceCompanies.map((company) => ({ value: company.id, label: company.shortName || company.name }))}
+            sortOptions={false}
             value={customerForm.pickupServiceCompanyId ?? ''}
             onChange={(value) => setCustomerForm((current) => ({ ...current, pickupServiceCompanyId: value }))}
-          >
-            <option value="">不指定</option>
-            {bootstrap.masterData.serviceCompanies.map((company) => (
-              <option key={company.id} value={company.id}>
-                {company.shortName || company.name}
-              </option>
-            ))}
-          </SelectField>
+          />
           <SelectField
+            ariaLabel="默认送货抬头"
+            emptyLabel="不指定"
             label="默认送货抬头"
+            options={bootstrap.masterData.serviceCompanies.map((company) => ({ value: company.id, label: company.shortName || company.name }))}
+            sortOptions={false}
             value={customerForm.deliveryServiceCompanyId ?? ''}
             onChange={(value) => setCustomerForm((current) => ({ ...current, deliveryServiceCompanyId: value }))}
-          >
-            <option value="">不指定</option>
-            {bootstrap.masterData.serviceCompanies.map((company) => (
-              <option key={company.id} value={company.id}>
-                {company.shortName || company.name}
-              </option>
-            ))}
-          </SelectField>
+          />
         </div>
       )
     }
@@ -2874,17 +2808,14 @@ function SettingsWorkspace({
       return (
         <div className="form-grid form-grid--warehouse settings-inline-grid">
           <SelectField
+            ariaLabel="绑定客户"
+            emptyLabel="请选择"
             label="绑定客户"
+            options={bootstrap.masterData.customers.map((customer) => ({ value: customer.id, label: formatCustomerName(customer) }))}
+            sortOptions={false}
             value={warehouseForm.customerId}
             onChange={(value) => setWarehouseForm((current) => ({ ...current, customerId: value }))}
-          >
-            <option value="">请选择</option>
-            {bootstrap.masterData.customers.map((customer) => (
-              <option key={customer.id} value={customer.id}>
-                {formatCustomerName(customer)}
-              </option>
-            ))}
-          </SelectField>
+          />
           <TextField
             label="到货仓/目的地"
             value={warehouseForm.destinationName}
@@ -2918,20 +2849,20 @@ function SettingsWorkspace({
     return (
       <div className="form-grid settings-inline-grid">
         <SelectField
+          ariaLabel="绑定客户"
+          emptyLabel="请选择"
           label="绑定客户"
+          options={bootstrap.masterData.customers.map((customer) => ({ value: customer.id, label: formatCustomerName(customer) }))}
+          sortOptions={false}
           value={contractForm.customerId}
           onChange={(value) => setContractForm((current) => ({ ...current, customerId: value }))}
-        >
-          <option value="">请选择</option>
-          {bootstrap.masterData.customers.map((customer) => (
-            <option key={customer.id} value={customer.id}>
-              {formatCustomerName(customer)}
-            </option>
-          ))}
-        </SelectField>
+        />
         <TextField label="合同编号" value={contractForm.contractNumber} onChange={(value) => setContractForm((current) => ({ ...current, contractNumber: value }))} />
         <SelectField
+          ariaLabel="合同类型"
           label="合同类型"
+          options={[{ value: 'upstream', label: '上游采购' }, { value: 'downstream', label: '下游销售' }, { value: 'general', label: '通用' }]}
+          sortOptions={false}
           value={contractForm.contractType}
           onChange={(value) =>
             setContractForm((current) => ({
@@ -2939,11 +2870,7 @@ function SettingsWorkspace({
               contractType: value as CreateRecordInputMap['contracts']['contractType'],
             }))
           }
-        >
-          <option value="upstream">上游采购</option>
-          <option value="downstream">下游销售</option>
-          <option value="general">通用</option>
-        </SelectField>
+        />
         <TextField
           label="添加日期"
           type="date"
@@ -3534,14 +3461,7 @@ function SettingsWorkspace({
         <section className="panel settings-table-panel">
           {activePanel === 'warehouses' ? (
             <div className="form-grid form-grid--dense form-grid--filter">
-              <SelectField label="筛选客户" value={warehouseCustomerFilter} onChange={setWarehouseCustomerFilter}>
-                <option value="">全部客户</option>
-                {bootstrap.masterData.customers.map((customer) => (
-                  <option key={customer.id} value={customer.id}>
-                    {formatCustomerName(customer)}
-                  </option>
-                ))}
-              </SelectField>
+              <SelectField ariaLabel="筛选客户" emptyLabel="全部客户" label="筛选客户" options={bootstrap.masterData.customers.map((customer) => ({ value: customer.id, label: formatCustomerName(customer) }))} sortOptions={false} value={warehouseCustomerFilter} onChange={setWarehouseCustomerFilter} />
             </div>
           ) : null}
           {activePanel === 'signingPresets' ? (
@@ -3573,7 +3493,10 @@ function SettingsWorkspace({
           </div>
           <div className="form-grid signing-preset-form">
               <SelectField
+                ariaLabel="素材类型"
                 label="素材类型"
+                options={[{ value: 'signature', label: '签名' }, { value: 'stamp', label: '图章', disabled: !isAdminUser(bootstrap.currentUser) }]}
+                sortOptions={false}
                 value={signingPresetForm.kind}
                 onChange={(value) =>
                   setSigningPresetForm((current) => ({
@@ -3585,10 +3508,7 @@ function SettingsWorkspace({
                     defaultLayers: getSigningPresetDefaultLayers({ kind: value as SigningPresetKind }),
                   }))
                 }
-              >
-                <option value="signature">签名</option>
-                <option disabled={!isAdminUser(bootstrap.currentUser)} value="stamp">图章</option>
-              </SelectField>
+              />
               <TextField
                 label="素材名称"
                 value={signingPresetForm.name}
@@ -3596,30 +3516,24 @@ function SettingsWorkspace({
               />
               {signingPresetForm.kind === 'signature' ? (
                 <SelectField
+                  ariaLabel="关联用户"
                   disabled
                   label="关联用户"
+                  options={signingOwnerOptions.map((user) => ({ value: user.id, label: user.name || user.username }))}
+                  sortOptions={false}
                   value={signingPresetForm.userId || bootstrap.currentUser.id}
                   onChange={(value) => setSigningPresetForm((current) => ({ ...current, userId: value }))}
-                >
-                  {signingOwnerOptions.map((user) => (
-                    <option key={user.id} value={user.id}>
-                      {user.name || user.username}
-                    </option>
-                  ))}
-                </SelectField>
+                />
               ) : (
                 <SelectField
+                  ariaLabel="关联抬头"
+                  emptyLabel="不联动"
                   label="关联抬头"
+                  options={bootstrap.masterData.serviceCompanies.map((company) => ({ value: company.id, label: company.shortName || company.name }))}
+                  sortOptions={false}
                   value={signingPresetForm.serviceCompanyId ?? ''}
                   onChange={(value) => setSigningPresetForm((current) => ({ ...current, serviceCompanyId: value }))}
-                >
-                  <option value="">不联动</option>
-                  {bootstrap.masterData.serviceCompanies.map((company) => (
-                    <option key={company.id} value={company.id}>
-                      {company.shortName || company.name}
-                    </option>
-                  ))}
-                </SelectField>
+                />
               )}
               <FileInput
                 accept="image/*"

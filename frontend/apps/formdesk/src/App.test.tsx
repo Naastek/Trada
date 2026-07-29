@@ -11,6 +11,7 @@ import { createBlankDraftValues, todayInputValue } from '../shared/draftModel'
 import { resolveDocument } from '../shared/documentResolver'
 import { applyAutomaticSigningLayers } from '../shared/signingLayers'
 import type { BootstrapPayload, SignatureLayer, SignatureLayerState } from '../shared/types'
+import { selectChoice } from './testChoice'
 
 const appStyles = readFileSync(resolve(__dirname, 'App.css'), 'utf8')
 const appSource = readFileSync(resolve(__dirname, 'App.tsx'), 'utf8')
@@ -1350,7 +1351,7 @@ describe('App', () => {
     )
     expect(screen.queryByRole('button', { name: '新增抬头' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '新增产品' })).not.toBeInTheDocument()
-    expect(screen.getByLabelText('上游公司')).toHaveDisplayValue('星双耀')
+    expect(screen.getByLabelText('上游公司')).toHaveTextContent('星双耀')
     expect(screen.getByLabelText('合同编号')).toBeInTheDocument()
     expect(screen.getByLabelText('合同编号').closest('.field')).toHaveClass('field--missing')
     expect(screen.queryByLabelText('上游采购合同编号')).not.toBeInTheDocument()
@@ -1538,17 +1539,17 @@ describe('App', () => {
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
 
-    expect(screen.getByLabelText('提货抬头')).toHaveDisplayValue('南京恒伟')
-    expect(screen.getByLabelText('送货抬头')).toHaveDisplayValue('恒伟实创')
-    expect(screen.getByLabelText('客户')).toHaveDisplayValue('正新（正新集团）')
+    expect(screen.getByLabelText('提货抬头')).toHaveTextContent('南京恒伟')
+    expect(screen.getByLabelText('送货抬头')).toHaveTextContent('恒伟实创')
+    expect(screen.getByLabelText('客户')).toHaveTextContent('正新（正新集团）')
 
-    await userEvent.selectOptions(screen.getByLabelText('提货抬头'), 'service-giverny')
-    await userEvent.selectOptions(screen.getByLabelText('送货抬头'), 'service-giverny')
-    await userEvent.selectOptions(screen.getByLabelText('客户'), 'customer-tastient')
+    selectChoice(screen.getByLabelText('提货抬头'), 'service-giverny')
+    selectChoice(screen.getByLabelText('送货抬头'), 'service-giverny')
+    selectChoice(screen.getByLabelText('客户'), 'customer-tastient')
 
-    expect(screen.getByLabelText('提货抬头')).toHaveDisplayValue('吉维尼')
-    expect(screen.getByLabelText('送货抬头')).toHaveDisplayValue('吉维尼')
-    expect(screen.getByLabelText('客户')).toHaveDisplayValue('塔斯汀（塔斯汀餐饮管理有限公司）')
+    expect(screen.getByLabelText('提货抬头')).toHaveTextContent('吉维尼')
+    expect(screen.getByLabelText('送货抬头')).toHaveTextContent('吉维尼')
+    expect(screen.getByLabelText('客户')).toHaveTextContent('塔斯汀（塔斯汀餐饮管理有限公司）')
   })
 
   it('renders the original formal document preview with editable paper hints', async () => {
@@ -1654,7 +1655,7 @@ describe('App', () => {
     const lineEditor = container.querySelector('.draft-lines-panel') as HTMLElement
     const lineEditorScope = within(lineEditor)
 
-    await userEvent.selectOptions(lineEditorScope.getByLabelText('产品'), 'product-butter')
+    selectChoice(lineEditorScope.getByLabelText('产品'), 'product-butter')
     await userEvent.clear(lineEditorScope.getAllByPlaceholderText('提货件数')[0])
     await userEvent.type(lineEditorScope.getAllByPlaceholderText('提货件数')[0], '1875')
     await userEvent.clear(lineEditorScope.getAllByPlaceholderText('送货件数')[0])
@@ -1842,6 +1843,16 @@ describe('App', () => {
         if (sheetIndex !== current.sheetIndex) {
           expect(within(sheet as HTMLElement).queryByLabelText(current.editor)).not.toBeInTheDocument()
         }
+      }
+
+      if (current.editor === '快速选择-客户') {
+        await user.click(selectedEditor)
+        await screen.findByRole('option', { name: '塔斯汀餐饮管理有限公司' })
+        await user.tab()
+        await waitFor(() => {
+          expect(within(deliverySheets[current.sheetIndex] as HTMLElement).queryByLabelText(current.editor)).not.toBeInTheDocument()
+        })
+        continue
       }
 
       fireEvent.blur(selectedEditor)
@@ -2192,7 +2203,7 @@ describe('App', () => {
     expect(screen.getAllByText('吉维尼业务章 · 提货单')).toHaveLength(2)
     expect(screen.getAllByRole('img', { name: '吉维尼业务章' })).toHaveLength(3)
 
-    await userEvent.selectOptions(screen.getByLabelText('目标单据'), 'delivery')
+    selectChoice(screen.getByLabelText('目标单据'), 'delivery')
     await userEvent.click(screen.getByRole('button', { name: '加入签名' }))
 
     expect(screen.getByText('默认签名 · 送货单')).toBeInTheDocument()
@@ -2312,8 +2323,10 @@ describe('App', () => {
     expect(screen.getByText('吉维尼业务章 · 提货单')).toBeInTheDocument()
     expect(screen.getByText('吉维尼业务章 · 送货单')).toBeInTheDocument()
     expect(screen.getAllByRole('img', { name: '吉维尼业务章' })).toHaveLength(2)
-    await waitFor(() => expect(screen.getByLabelText('图章素材')).toHaveDisplayValue('吉维尼业务章'))
-    expect(within(screen.getByLabelText('图章素材')).queryByRole('option', { name: '默认图章（默认）' })).not.toBeInTheDocument()
+    const stampTrigger = screen.getByLabelText('图章素材')
+    await waitFor(() => expect(stampTrigger).toHaveTextContent('吉维尼业务章'))
+    fireEvent.click(stampTrigger)
+    expect(screen.queryByRole('option', { name: '默认图章（默认）' })).not.toBeInTheDocument()
   })
 
   it('keeps one-time stamp choices in the workbench instead of subject settings', async () => {
@@ -2617,7 +2630,7 @@ describe('App', () => {
     expect(screen.getByText('徐州')).toBeInTheDocument()
     expect(screen.getByText('上海')).toBeInTheDocument()
 
-    await userEvent.selectOptions(screen.getByLabelText('筛选客户'), 'customer-tastient')
+    selectChoice(screen.getByLabelText('筛选客户'), 'customer-tastient')
 
     expect(screen.getByText('徐州')).toBeInTheDocument()
     expect(screen.queryByText('上海')).not.toBeInTheDocument()
@@ -2715,7 +2728,7 @@ describe('App', () => {
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
 
-    await userEvent.selectOptions(screen.getByLabelText('客户'), 'customer-tastient')
+    selectChoice(screen.getByLabelText('客户'), 'customer-tastient')
     await userEvent.type(screen.getByLabelText('收货仓'), '徐州')
 
     expect(screen.getByLabelText('收货仓')).toHaveValue('徐州')
@@ -2729,13 +2742,13 @@ describe('App', () => {
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
 
-    expect(
-      within(screen.getByLabelText('合同编号')).getByRole('option', {
-        name: 'UP-2026-001（采购合同） - 2026/04/28',
-      }),
-    ).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('combobox', { name: '合同编号' }))
+    expect(screen.getByRole('option', {
+      name: 'UP-2026-001（采购合同） - 2026/04/28',
+    })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('combobox', { name: '合同编号' }))
 
-    await userEvent.selectOptions(screen.getByLabelText('客户'), 'customer-tastient')
+    selectChoice(screen.getByLabelText('客户'), 'customer-tastient')
     await userEvent.click(screen.getByRole('button', { name: '上游采购合同编号：/' }))
     const contractInput = screen.getByLabelText('快速填写-上游采购合同编号')
     await userEvent.type(contractInput, 'UP-2026-NEW')
@@ -2916,7 +2929,7 @@ describe('App', () => {
 
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
-    await userEvent.selectOptions(screen.getByLabelText('产品'), 'product-butter')
+    selectChoice(screen.getByLabelText('产品'), 'product-butter')
     await userEvent.type(
       screen.getByLabelText('原文识别'),
       `客户：塔斯汀
@@ -2940,7 +2953,7 @@ describe('App', () => {
   it('clears draft fields and raw input after a successful document export', async () => {
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
-    await userEvent.selectOptions(screen.getByLabelText('产品'), 'product-butter')
+    selectChoice(screen.getByLabelText('产品'), 'product-butter')
 
     await userEvent.type(
       screen.getByLabelText('原文识别'),
@@ -3003,9 +3016,9 @@ describe('App', () => {
     await screen.findByRole('heading', { name: '制单台' })
 
     await userEvent.click(screen.getByRole('button', { name: '多车模式' }))
-    await userEvent.selectOptions(screen.getByLabelText('客户'), 'customer-tastient')
-    await userEvent.selectOptions(screen.getByLabelText('产品'), 'product-butter')
-    await userEvent.selectOptions(screen.getByLabelText('合同编号'), 'UP-2026-001')
+    selectChoice(screen.getByLabelText('客户'), 'customer-tastient')
+    selectChoice(screen.getByLabelText('产品'), 'product-butter')
+    selectChoice(screen.getByLabelText('合同编号'), 'UP-2026-001')
     await userEvent.clear(screen.getByLabelText('提货仓'))
     await userEvent.type(screen.getByLabelText('提货仓'), '天津')
     expect(screen.queryByRole('button', { name: '选择第1车产品' })).not.toBeInTheDocument()
@@ -3172,9 +3185,9 @@ describe('App', () => {
     await screen.findByRole('heading', { name: '制单台' })
 
     await userEvent.click(screen.getByRole('button', { name: '多车模式' }))
-    await userEvent.selectOptions(screen.getByLabelText('客户'), 'customer-tastient')
-    await userEvent.selectOptions(screen.getByLabelText('产品'), 'product-butter')
-    await userEvent.selectOptions(screen.getByLabelText('合同编号'), 'UP-2026-001')
+    selectChoice(screen.getByLabelText('客户'), 'customer-tastient')
+    selectChoice(screen.getByLabelText('产品'), 'product-butter')
+    selectChoice(screen.getByLabelText('合同编号'), 'UP-2026-001')
     await userEvent.clear(screen.getByLabelText('提货仓'))
     await userEvent.type(screen.getByLabelText('提货仓'), '天津')
 
@@ -3258,9 +3271,9 @@ describe('App', () => {
     await screen.findByRole('heading', { name: '制单台' })
 
     await userEvent.click(screen.getByRole('button', { name: '多车模式' }))
-    await userEvent.selectOptions(screen.getByLabelText('客户'), 'customer-tastient')
-    await userEvent.selectOptions(screen.getByLabelText('产品'), 'product-butter')
-    await userEvent.selectOptions(screen.getByLabelText('合同编号'), 'UP-2026-001')
+    selectChoice(screen.getByLabelText('客户'), 'customer-tastient')
+    selectChoice(screen.getByLabelText('产品'), 'product-butter')
+    selectChoice(screen.getByLabelText('合同编号'), 'UP-2026-001')
     await userEvent.clear(screen.getByLabelText('提货仓'))
     await userEvent.type(screen.getByLabelText('提货仓'), '重庆')
     await userEvent.clear(screen.getByLabelText('收货仓'))
@@ -3450,7 +3463,7 @@ describe('App', () => {
   it('recognizes actual loaded packages as pickup values and keeps shipment quantity for delivery', async () => {
     const { container } = render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
-    await userEvent.selectOptions(screen.getByLabelText('产品'), 'product-butter')
+    selectChoice(screen.getByLabelText('产品'), 'product-butter')
 
     await userEvent.type(
       screen.getByLabelText('原文识别'),
@@ -3495,7 +3508,7 @@ describe('App', () => {
     const { container } = render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
 
-    await userEvent.selectOptions(screen.getByLabelText('产品'), 'product-butter')
+    selectChoice(screen.getByLabelText('产品'), 'product-butter')
     await userEvent.clear(screen.getAllByPlaceholderText('提货件数')[0])
     await userEvent.type(screen.getAllByPlaceholderText('提货件数')[0], '1875')
 

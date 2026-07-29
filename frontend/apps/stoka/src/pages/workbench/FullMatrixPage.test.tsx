@@ -436,7 +436,7 @@ describe('FullMatrixPage', () => {
 
     expect(screen.queryByLabelText('指标')).not.toBeInTheDocument()
     expect(screen.queryByRole('option', { name: '库存缺口' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '选择客户' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: '选择客户' })).not.toBeInTheDocument()
     expect(screen.queryByText('全部客户')).not.toBeInTheDocument()
     expect(within(table).queryByText('SKU-001')).not.toBeInTheDocument()
     expect(within(table).getByRole('columnheader', { name: '大仓 · 产品' })).toBeInTheDocument()
@@ -736,17 +736,17 @@ describe('FullMatrixPage', () => {
     expect(screen.queryByRole('combobox', { name: '搜索客户' })).not.toBeInTheDocument()
     expect(screen.queryByRole('combobox', { name: '搜索产品' })).not.toBeInTheDocument()
     expect(screen.queryByRole('combobox', { name: '搜索大仓' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '选择客户' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: '选择客户' })).not.toBeInTheDocument()
     expect(screen.queryByRole('group', { name: '客户选项' })).not.toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: '选择产品' }))
+    await user.click(screen.getByRole('combobox', { name: '选择产品' }))
     await user.click(screen.getByRole('button', { name: '启用产品多选' }))
     await user.click(screen.getByRole('checkbox', { name: '选择产品 起酥油' }))
-    expect(screen.getByRole('button', { name: '选择产品' })).toHaveTextContent('起酥油')
+    expect(screen.getByRole('combobox', { name: '选择产品' })).toHaveTextContent('起酥油')
 
-    await user.click(screen.getByRole('button', { name: '选择大仓' }))
+    await user.click(screen.getByRole('combobox', { name: '选择大仓' }))
     await user.click(screen.getByRole('option', { name: '南沙仓' }))
-    expect(screen.getByRole('button', { name: '选择大仓' })).toHaveTextContent('南沙仓')
+    expect(screen.getByRole('combobox', { name: '选择大仓' })).toHaveTextContent('南沙仓')
 
     await waitFor(() => {
       expect(fetchMock.mock.calls.some(([input]) => String(input).includes('productIds=SKU-001'))).toBe(true)
@@ -779,11 +779,11 @@ describe('FullMatrixPage', () => {
     expect(within(filterGrid as HTMLElement).getByLabelText('结束')).toBeInTheDocument()
     expect(within(filterGrid as HTMLElement).getByRole('group', { name: '颗粒度' })).toBeInTheDocument()
     expect(within(filterGrid as HTMLElement).getByRole('checkbox', { name: '只看风险' })).toBeInTheDocument()
-    expect(within(filterGrid as HTMLElement).queryByRole('button', { name: '选择客户' })).not.toBeInTheDocument()
-    expect(within(filterGrid as HTMLElement).getByRole('button', { name: '选择产品' })).toBeInTheDocument()
-    expect(within(filterGrid as HTMLElement).getByRole('button', { name: '选择大仓' })).toBeInTheDocument()
+    expect(within(filterGrid as HTMLElement).queryByRole('combobox', { name: '选择客户' })).not.toBeInTheDocument()
+    expect(within(filterGrid as HTMLElement).getByRole('combobox', { name: '选择产品' })).toBeInTheDocument()
+    expect(within(filterGrid as HTMLElement).getByRole('combobox', { name: '选择大仓' })).toBeInTheDocument()
 
-    await user.click(within(filterGrid as HTMLElement).getByRole('button', { name: '选择产品' }))
+    await user.click(within(filterGrid as HTMLElement).getByRole('combobox', { name: '选择产品' }))
 
     const menu = screen.getByRole('group', { name: '产品选项' })
     expect(within(menu).getByRole('button', { name: '全部产品' })).toHaveAttribute('aria-pressed', 'true')

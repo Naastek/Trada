@@ -47,7 +47,6 @@ body,
 
 button,
 input,
-select,
 textarea {
   font: inherit;
 }
@@ -294,7 +293,6 @@ button {
 }
 
 input,
-select,
 textarea {
   width: 100%;
   min-height: 34px;
@@ -1370,7 +1368,7 @@ textarea {
 }
 
 .feishu-mapping-table input,
-.feishu-mapping-table select {
+.feishu-mapping-table .choice-select {
   min-width: 150px;
 }
 
@@ -1710,7 +1708,7 @@ textarea {
 }
 
 .asset-edit-form input,
-.asset-edit-form select {
+.asset-edit-form .choice-select-trigger {
   min-height: 34px;
   width: 100%;
   padding: 0 10px;
@@ -1720,6 +1718,10 @@ textarea {
   color: var(--color-text);
   font: inherit;
   font-size: 12px;
+}
+
+.asset-edit-form .choice-select {
+  width: 100%;
 }
 
 .asset-list-empty {

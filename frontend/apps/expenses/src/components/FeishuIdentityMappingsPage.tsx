@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Pencil, Plus, Save } from 'lucide-react'
 import { Button } from '@trada/ui/controls'
-import { Field, FormGrid, NativeSelectField } from '@trada/ui/form'
+import { Field, FormGrid, SelectField } from '@trada/ui/form'
 import { Modal, ModalActions, Panel } from '@trada/ui/surfaces'
 import { EmptyState, ErrorState, LoadingState, SuccessState } from '@trada/ui/states'
 
@@ -72,7 +72,7 @@ export function FeishuIdentityMappingsPage({ preferredConnectionId = '', onConne
     {error ? <ErrorState message={error} action={<Button onClick={() => setError('')}>关闭</Button>} /> : null}
     {notice ? <SuccessState message={notice} /> : null}
     <Panel title="账号绑定管理" hint="账号绑定按飞书主体隔离，同一 Trada 用户可在不同飞书集成中分别绑定对应租户的飞书账号">
-      <NativeSelectField id="feishu-mapping-connection" label="飞书主体 / 集成" options={connections.map((connection) => ({ value: connection.id, label: connection.name }))} value={connectionId} onChange={(nextConnectionId) => { setConnectionId(nextConnectionId); onConnectionChange?.(nextConnectionId) }} />
+      <SelectField ariaLabel="飞书主体 / 集成" label="飞书主体 / 集成" options={connections.map((connection) => ({ value: connection.id, label: connection.name }))} sortOptions={false} value={connectionId} onChange={(nextConnectionId) => { setConnectionId(nextConnectionId); onConnectionChange?.(nextConnectionId) }} />
       <div className="feishu-mappings__toolbar"><p>当前只显示并修改所选飞书主体的账号绑定，不会影响其他主体。</p><Button icon={<Plus size={15} />} variant="primary" onClick={add}>新增账号绑定</Button></div>
       {links.length ? <div className="table-wrap table-viewport"><table>
         <thead><tr><th>Expenses 用户</th><th>飞书用户</th><th>收款账户</th><th>更新时间</th><th>操作</th></tr></thead>
@@ -86,10 +86,10 @@ export function FeishuIdentityMappingsPage({ preferredConnectionId = '', onConne
     <Modal className="feishu-mapping-modal" open={editorOpen} title={draft.authUserId && links.some((link) => link.authUserId === draft.authUserId) ? '编辑账号绑定' : '新增账号绑定'} onClose={() => { if (!saving) { setDraft(emptyDraft); setEditorOpen(false) } }}>
       <p className="feishu-mapping-modal__hint">飞书 user_id 必须来自当前企业自建应用所在租户，且一个飞书用户只能匹配一个 Trada 用户。</p>
       <FormGrid variant="default">
-        <NativeSelectField id="feishu-mapping-trada-user" label="Trada 登录用户" options={[{ value: '', label: '请选择已开通 Expenses 的用户' }, ...eligibleAccounts.map((account) => ({ value: account.id, label: accountLabel(account) }))]} value={draft.authUserId} onChange={(authUserId) => setDraft((current) => ({ ...current, authUserId }))} />
+        <SelectField ariaLabel="Trada 登录用户" emptyLabel="请选择已开通 Expenses 的用户" label="Trada 登录用户" options={eligibleAccounts.map((account) => ({ value: account.id, label: accountLabel(account) }))} sortOptions={false} value={draft.authUserId} onChange={(authUserId) => setDraft((current) => ({ ...current, authUserId }))} />
         <Field id="feishu-mapping-user-id" label="飞书 user_id" value={draft.feishuUserId} onChange={(feishuUserId) => setDraft((current) => ({ ...current, feishuUserId }))} />
         <Field id="feishu-mapping-user-name" label="飞书用户名称（便于识别）" value={draft.feishuUserName} onChange={(feishuUserName) => setDraft((current) => ({ ...current, feishuUserName }))} />
-        {['textarea', 'input'].includes(accountWidgetType) ? <p>报销款收款账户由该用户在 Expenses 报销工作台右上角自行维护。</p> : accountWidgetType === 'account' ? <p>原生收款账户从该用户已经提交的飞书审批同步。</p> : <NativeSelectField id="feishu-mapping-account" label="飞书收款账户" options={[{ value: '', label: '请选择飞书收款账户' }, ...accountOptions]} value={draft.accountOptionId} onChange={(accountOptionId) => setDraft((current) => ({ ...current, accountOptionId }))} />}
+        {['textarea', 'input'].includes(accountWidgetType) ? <p>报销款收款账户由该用户在 Expenses 报销工作台右上角自行维护。</p> : accountWidgetType === 'account' ? <p>飞书收款账户从该用户已经提交的飞书审批同步。</p> : <SelectField ariaLabel="飞书收款账户" emptyLabel="请选择飞书收款账户" label="飞书收款账户" options={accountOptions} sortOptions={false} value={draft.accountOptionId} onChange={(accountOptionId) => setDraft((current) => ({ ...current, accountOptionId }))} />}
       </FormGrid>
       <ModalActions align="end"><Button disabled={saving || !draft.authUserId || !draft.feishuUserId.trim() || (!accountManagedByUser && !draft.accountOptionId)} icon={<Save size={15} />} variant="primary" onClick={() => void save()}>{saving ? '正在保存…' : '保存账号绑定'}</Button><Button disabled={saving} onClick={() => { setDraft(emptyDraft); setEditorOpen(false) }}>取消</Button></ModalActions>
     </Modal>

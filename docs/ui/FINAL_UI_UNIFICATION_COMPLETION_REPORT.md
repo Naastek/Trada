@@ -3,6 +3,8 @@
 > 归属：UI 治理 / Phase 6（CX3-CX10 收尾 + 表单基元 + AppShell 抽取）  
 > 最后更新：2026-07-01  
 > 配套：[FINAL_UI_UNIFICATION_EXECUTION_LEDGER.md](FINAL_UI_UNIFICATION_EXECUTION_LEDGER.md)、[POST_CX_UI_VISUAL_VERIFICATION.md](POST_CX_UI_VISUAL_VERIFICATION.md)、[APPSHELL_EXTRACTION_REPORT.md](APPSHELL_EXTRACTION_REPORT.md)、[UI_UNIFICATION_STRATEGY.md](UI_UNIFICATION_STRATEGY.md)
+>
+> 历史状态说明：本文主体记录 2026-07-01 的交付快照。2026-07-29 起，`NativeSelectField` 已从共享 API 删除，五个应用的业务选择统一使用 `SelectField` / `ChoiceSelectControl`；当前约束以 [trada-ui-design-system.md](trada-ui-design-system.md) 与 [UI_UNIFICATION_STRATEGY.md](UI_UNIFICATION_STRATEGY.md) 为准。
 
 ## Executive Summary
 
@@ -72,8 +74,8 @@ Phase H did not rerun build/test by instruction scope; this run only read files/
 
 ## Form Primitives Migration
 
-- Shared primitive surface verified in `frontend/packages/ui/src/form.tsx`: `FieldFrame`, `DateInput`, `Field`, `SelectField`, `NativeSelectField`, `TextAreaField`, `FormGrid`, `FilterGrid`, `FormActions`, `FormSummary`.
-- FormDesk migrated its local `TextField` / `SelectField` wrappers to `Field as TextField` and `NativeSelectField as SelectField` from `@trada/ui/form`.
+- Current shared primitive surface in `frontend/packages/ui/src/form.tsx`: `FieldFrame`, `DateInput`, `Field`, `SelectField`, `TextAreaField`, `FormGrid`, `FilterGrid`, `FormActions`, `FormSummary`; native select compatibility has been retired.
+- FormDesk now imports `Field as TextField` and the custom `SelectField` directly from `@trada/ui/form`.
 - Stoka already re-exports `@trada/ui/form` through `frontend/apps/stoka/src/components/Primitives.ts`; `ImportFlow` imports shared form layout primitives directly.
 - Deferred: Platform auth/admin controls, Seal PDF/workbench/search/asset controls, FormDesk compact line-item grid and `DocumentPreview`, Stoka table-inline/import/checkbox/business-specific controls.
 

@@ -267,7 +267,7 @@ describe('DemandPage template workflow UI', () => {
     render(<DemandPage data={data} reload={vi.fn(async () => undefined)} />)
     await userEvent.click(screen.getByRole('button', { name: '新增计划' }))
 
-    const skuTrigger = screen.getByRole('button', { name: '选择需求首选 SKU' })
+    const skuTrigger = screen.getByRole('combobox', { name: '选择需求首选 SKU' })
 
     expect(skuTrigger).toHaveTextContent('土维艺起酥油 / SKU-001 / 10kg/箱')
     expect(skuTrigger.closest('.field')).toHaveClass('field--wide')
@@ -496,7 +496,7 @@ describe('DemandPage template workflow UI', () => {
     await user.click(screen.getByRole('button', { name: '新增计划' }))
     await user.type(screen.getByLabelText('计划总量吨'), '10')
     expect(screen.queryByRole('combobox', { name: '分摊模板' })).not.toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: '选择分摊模板' }))
+    await user.click(screen.getByRole('combobox', { name: '选择分摊模板' }))
     await user.click(await screen.findByRole('option', { name: '默认模板' }))
     const splitPanel = screen.getByText('大仓拆分').closest('section') as HTMLElement
 
@@ -553,7 +553,7 @@ describe('DemandPage template workflow UI', () => {
     render(<DemandPage data={fractionalBoxData} reload={vi.fn(async () => undefined)} />)
 
     await user.click(screen.getByRole('button', { name: '新增计划' }))
-    await user.click(screen.getByRole('button', { name: '选择分摊模板' }))
+    await user.click(screen.getByRole('combobox', { name: '选择分摊模板' }))
     await user.click(await screen.findByRole('option', { name: '默认模板' }))
     await user.type(screen.getByLabelText('计划总量吨'), '10')
     const splitPanel = screen.getByText('大仓拆分').closest('section') as HTMLElement
@@ -571,7 +571,7 @@ describe('DemandPage template workflow UI', () => {
 
     await user.click(screen.getByRole('button', { name: '新增计划' }))
     await user.type(screen.getByLabelText('计划总量吨'), '0.175')
-    await user.click(screen.getByRole('button', { name: '选择分摊模板' }))
+    await user.click(screen.getByRole('combobox', { name: '选择分摊模板' }))
     await user.click(await screen.findByRole('option', { name: '默认模板' }))
     const splitPanel = screen.getByText('大仓拆分').closest('section') as HTMLElement
 
@@ -604,7 +604,7 @@ describe('DemandPage template workflow UI', () => {
 
       await user.click(screen.getByRole('button', { name: '新增计划' }))
       await user.type(screen.getByLabelText('计划总量吨'), '300')
-      await user.click(screen.getByRole('button', { name: '选择分摊模板' }))
+      await user.click(screen.getByRole('combobox', { name: '选择分摊模板' }))
       await user.click(await screen.findByRole('option', { name: '默认模板' }))
 
       await waitFor(() => expect(toastMessages).toContain('分摊模板比例合计必须等于 100%，请重新导入模板'))

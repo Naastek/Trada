@@ -1286,7 +1286,7 @@ describe('App account management', () => {
 
     expect(await screen.findByRole('heading', { name: '系统设置' })).toBeInTheDocument()
 
-    await userEvent.click(screen.getByRole('button', { name: '默认客户' }))
+    await userEvent.click(screen.getByRole('combobox', { name: '默认客户' }))
     await userEvent.click(await screen.findByRole('option', { name: '正新鸡排' }))
     await userEvent.click(screen.getByRole('button', { name: '保存默认客户' }))
     await waitFor(() => {
@@ -3324,18 +3324,18 @@ describe('App account management', () => {
     expect(await screen.findByRole('heading', { level: 1, name: '计划录入' })).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: '新增计划' }))
     expect(screen.getByRole('dialog', { name: '新增计划' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '选择需求首选 SKU' })).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: '选择需求首选 SKU' })).toBeInTheDocument()
     expect(screen.getByText(/当前客户供应优先级：主要产品 土维艺起酥油，备选产品 紫维艺起酥油/)).toBeInTheDocument()
     expect(screen.getByText(/不足时按该顺序使用备选产品库存/)).toBeInTheDocument()
     expect(screen.queryByText(/当前客户供应优先级：.*同系列不可替代起酥油/)).not.toBeInTheDocument()
 
-    await userEvent.click(screen.getByRole('button', { name: '选择需求首选 SKU' }))
+    await userEvent.click(screen.getByRole('combobox', { name: '选择需求首选 SKU' }))
     await userEvent.click(await screen.findByRole('option', { name: /紫维艺起酥油 \/ SKU-002/ }))
     expect(screen.getByText('当前客户未为此主要产品指定备选产品，计算只使用主要产品库存。')).toBeInTheDocument()
 
     await userEvent.click(screen.getByLabelText('编辑计划'))
     expect(screen.getByRole('dialog', { name: '编辑计划' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '编辑需求首选 SKU' })).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: '编辑需求首选 SKU' })).toBeInTheDocument()
   })
 
   it('uses the customer list as the selector and removes legacy demand mode labels', async () => {

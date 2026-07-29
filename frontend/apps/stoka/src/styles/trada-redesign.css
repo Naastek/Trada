@@ -180,7 +180,6 @@
 body,
 button,
 input,
-select,
 textarea {
   font-family: var(--font-body);
 }
@@ -263,7 +262,6 @@ textarea {
 .mini-button,
 .choice-select-trigger,
 .field input,
-.field select,
 .field textarea,
 .table-input,
 .header-select,
@@ -288,7 +286,6 @@ textarea {
 .table-input,
 .header-select,
 .field input,
-.field select,
 .field textarea,
 .choice-select-trigger {
   border-color: var(--color-border-medium);

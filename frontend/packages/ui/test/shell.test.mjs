@@ -23,7 +23,8 @@ test('PassAuth redirect treats the Expenses development origin like every active
 
   assert.match(source, /import type \{ ModuleKey \} from '@trada\/shared\/moduleAccess'/)
   assert.doesNotMatch(source, /export type TradaModule/)
-  assert.match(source, /\['5174', '5175', '5177', '5178', '5179'\]/)
+  assert.match(source, /\['5174', '5175', '5177', '5179'\]/)
+  assert.doesNotMatch(source, /5178/)
 })
 
 test('every current app consumes the shared mobile logout chrome without sharing logout policy', async () => {

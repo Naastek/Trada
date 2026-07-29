@@ -1,7 +1,7 @@
 import { AlertTriangle, Check, CheckCircle2, ChevronDown, ChevronUp, Pencil, Save } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Button, IconButton } from '@trada/ui/controls'
-import { Field, NativeSelectField, SelectField, TextAreaField } from '@trada/ui/form'
+import { Field, SelectField, TextAreaField } from '@trada/ui/form'
 import { Modal } from '@trada/ui/surfaces'
 import { ErrorState, LoadingState } from '@trada/ui/states'
 import { batchItemFileUrl, batchItemReadablePreviewUrl, type BatchItem, type FeishuConnection, type FeishuConnectField, type FeishuPreview, type PdfExportField, type PdfExportSettings } from '../api/client'
@@ -303,7 +303,7 @@ export function SubmissionReviewModal({
     return <Modal className="submission-review-modal" open title="提交前核对发票" onClose={onClose}>
       <div className="submission-review">
         <section className="submission-review__connection" aria-label="本次飞书主体">
-          {connections.length > 1 ? <SelectField disabled={mutationsDisabled} emptyLabel="请选择本次飞书主体" label="本次飞书主体" options={connections.map((connection) => ({ value: connection.id, label: connection.name }))} required value={connectionId} onChange={onConnectionChange} /> : null}
+          {connections.length > 1 ? <SelectField disabled={mutationsDisabled} emptyLabel="请选择本次飞书主体" label="本次飞书主体" options={connections.map((connection) => ({ value: connection.id, label: connection.name }))} required sortOptions={false} value={connectionId} onChange={onConnectionChange} /> : null}
           <small role="status">当前选择：{selectedConnectionName}。正在读取对应审批流程。</small>
         </section>
         {error
@@ -316,7 +316,7 @@ export function SubmissionReviewModal({
   return <Modal className="submission-review-modal" open={open && Boolean(preview)} title="提交前核对发票" onClose={onClose}>
     {preview && currentItem ? <div className="submission-review">
       <section className="submission-review__connection" aria-label="本次飞书主体">
-        {connections.length > 1 ? <SelectField disabled={mutationsDisabled} emptyLabel="请选择本次飞书主体" label="本次飞书主体" options={connections.map((connection) => ({ value: connection.id, label: connection.name }))} required value={connectionId} onChange={onConnectionChange} /> : null}
+        {connections.length > 1 ? <SelectField disabled={mutationsDisabled} emptyLabel="请选择本次飞书主体" label="本次飞书主体" options={connections.map((connection) => ({ value: connection.id, label: connection.name }))} required sortOptions={false} value={connectionId} onChange={onConnectionChange} /> : null}
         {loadingConnection ? <small role="status">正在加载所选飞书主体…</small> : <div className="submission-review__connection-summary"><span>飞书主体：{preview.connectionName}</span><span>申请人：{preview.feishuUserName || '飞书账号名称未配置'}</span></div>}
       </section>
       <header className="submission-review__toolbar">
@@ -344,7 +344,7 @@ export function SubmissionReviewModal({
           <IconButton disabled={mutationsDisabled} icon={<Pencil aria-hidden="true" size={15} />} label="选择新的识别模块" onClick={() => setModulePickerOpen((value) => !value)} />
         </div>
         {modulePickerOpen ? <div className="submission-review__module-picker">
-          <NativeSelectField disabled={mutationsDisabled} label="识别模块（报销类目）" options={categories.map((category) => ({ label: category, value: category }))} value={moduleCategory} onChange={setModuleCategory} />
+          <SelectField ariaLabel="识别模块（报销类目）" disabled={mutationsDisabled} label="识别模块（报销类目）" options={categories.map((category) => ({ label: category, value: category }))} sortOptions={false} value={moduleCategory} onChange={setModuleCategory} />
           <Button disabled={mutationsDisabled || !moduleCategory} icon={<Pencil size={14} />} onClick={() => void applyRecognitionModule()}>{saving ? '正在重新应用…' : '按此模块重新识别并修改'}</Button>
         </div> : null}
       </section>
@@ -356,7 +356,7 @@ export function SubmissionReviewModal({
           <div><span>发票名称</span><strong>{currentItem.original_filename}</strong></div>
           <div>
             <span>类别</span>
-            {editingField === 'category' ? <NativeSelectField disabled={mutationsDisabled} label="修改类别" options={categories.map((category) => ({ label: category, value: category }))} value={draft.category} onChange={(value) => setDraft((current) => ({ ...current, category: value }))} /> : <button disabled={mutationsDisabled} type="button" onClick={() => setEditingField('category')}>{draft.category || '待确认'}</button>}
+            {editingField === 'category' ? <SelectField ariaLabel="修改类别" disabled={mutationsDisabled} label="修改类别" options={categories.map((category) => ({ label: category, value: category }))} sortOptions={false} value={draft.category} onChange={(value) => setDraft((current) => ({ ...current, category: value }))} /> : <button disabled={mutationsDisabled} type="button" onClick={() => setEditingField('category')}>{draft.category || '待确认'}</button>}
           </div>
           <div>
             <span>金额</span>
@@ -364,7 +364,7 @@ export function SubmissionReviewModal({
           </div>
           <div>
             <span>发票类型</span>
-            {editingField === 'invoiceType' ? <NativeSelectField disabled={mutationsDisabled} label="修改发票类型" options={[{ label: '普通发票', value: '普通发票' }, { label: '增值税专用发票', value: '增值税专用发票' }]} value={draft.invoiceType} onChange={(value) => setDraft((current) => ({ ...current, invoiceType: value as ReviewDraft['invoiceType'], taxAmount: value === '普通发票' ? '' : current.taxAmount }))} /> : <button disabled={mutationsDisabled} type="button" onClick={() => setEditingField('invoiceType')}>{draft.invoiceType}</button>}
+            {editingField === 'invoiceType' ? <SelectField ariaLabel="修改发票类型" disabled={mutationsDisabled} label="修改发票类型" options={[{ label: '普通发票', value: '普通发票' }, { label: '增值税专用发票', value: '增值税专用发票' }]} sortOptions={false} value={draft.invoiceType} onChange={(value) => setDraft((current) => ({ ...current, invoiceType: value as ReviewDraft['invoiceType'], taxAmount: value === '普通发票' ? '' : current.taxAmount }))} /> : <button disabled={mutationsDisabled} type="button" onClick={() => setEditingField('invoiceType')}>{draft.invoiceType}</button>}
           </div>
           <div>
             <span>税额</span>

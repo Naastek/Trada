@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Workbench } from './Workbench'
 import { applyReclassificationResponse, persistBatchItemReclassification } from './workbenchMove'
 import type { Batch, BatchItem, Exception } from '../api/client'
+import { selectChoice } from '../testChoice'
 
 const api = vi.hoisted(() => ({ batchAttachmentFileUrl: vi.fn(() => '/itinerary.pdf'), batchItemFileUrl: vi.fn(() => '/preview.pdf'), batchItemReadablePreviewUrl: vi.fn(() => '/readable-preview.png'), createBatch: vi.fn(), deleteBatch: vi.fn(), deleteBatchAttachment: vi.fn(), deleteBatchItem: vi.fn(), downloadBatchExport: vi.fn(), fetchBatch: vi.fn(), fetchBatches: vi.fn(), fetchFeishuStatus: vi.fn(), fetchReceiptAccountSetting: vi.fn(), isRuleWritePartialFailure: vi.fn((value: unknown) => typeof value === 'object' && value !== null && 'status' in value && value.status === 503), previewFeishuSubmission: vi.fn(), recognizeMissingBatchItems: vi.fn(), reclassifyItem: vi.fn(), reclassifyItems: vi.fn(), reorderItems: vi.fn(), rerecognizeBatchItem: vi.fn(), resolveException: vi.fn(), saveReceiptAccountSetting: vi.fn(), submitFeishuApproval: vi.fn(), updateBatchItem: vi.fn(), uploadBatchAttachments: vi.fn(), uploadBatchItems: vi.fn() }))
 vi.mock('../api/client', () => api)
@@ -198,7 +199,7 @@ describe('Workbench', () => {
     renderLoaded({ batch, items: [autoItem], exceptions: [] }, { categories: ['交通费', '招待费'] })
     const firstFile = new File(['hospitality'], '招待发票.pdf', { type: 'application/pdf' })
     fireEvent.change(uploadInput(), { target: { files: [firstFile] } })
-    fireEvent.change(screen.getByLabelText('本次文件分类'), { target: { value: '招待费' } })
+    selectChoice(screen.getByLabelText('本次文件分类'), '招待费')
     fireEvent.click(screen.getByRole('button', { name: /创建批次/ }))
 
     await waitFor(() => expect(api.uploadBatchItems).toHaveBeenCalledWith('batch-1', [firstFile], '招待费'))
@@ -228,7 +229,7 @@ describe('Workbench', () => {
     loadReviewPreview()
     fireEvent.click(screen.getByRole('button', { name: '确认本张无误' }))
     expect(screen.getByRole('button', { name: '确认并提交' })).toBeDisabled()
-    fireEvent.click(screen.getByRole('button', { name: '选择所属公司' }))
+    fireEvent.click(screen.getByRole('combobox', { name: '选择所属公司' }))
     fireEvent.click(screen.getByRole('option', { name: '上海实创食品科技有限公司' }))
     fireEvent.click(screen.getByRole('button', { name: '确认并提交' }))
     await waitFor(() => expect(api.submitFeishuApproval).toHaveBeenCalledWith(batch.id, { ...preview, connectionId: 'primary', companyOptionId: 'company-shanghai', reviewedItemIds: [autoItem.id] }))
@@ -271,7 +272,7 @@ describe('Workbench', () => {
     await screen.findByRole('heading', { name: '提交前核对发票' })
     loadReviewPreview()
     fireEvent.click(screen.getByRole('button', { name: '确认本张无误' }))
-    fireEvent.click(screen.getByRole('button', { name: '选择收款账户（公司员工）' }))
+    fireEvent.click(screen.getByRole('combobox', { name: '选择收款账户（公司员工）' }))
     fireEvent.click(screen.getByRole('option', { name: '审批 #202607280003 中的收款账户' }))
     fireEvent.click(screen.getByRole('button', { name: '确认并提交' }))
 
@@ -332,7 +333,7 @@ describe('Workbench', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '提交飞书费用报销' }))
     await screen.findByRole('heading', { name: '提交前核对发票' })
-    fireEvent.click(screen.getByRole('button', { name: '选择本次飞书主体' }))
+    fireEvent.click(screen.getByRole('combobox', { name: '选择本次飞书主体' }))
     fireEvent.click(screen.getByRole('option', { name: '备用飞书' }))
     await waitFor(() => expect(api.previewFeishuSubmission).toHaveBeenLastCalledWith(batch.id, 'backup'))
     expect(await screen.findByText('飞书主体：广荟食品')).toBeInTheDocument()
@@ -388,12 +389,12 @@ describe('Workbench', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '提交飞书费用报销' }))
     await screen.findByRole('heading', { name: '提交前核对发票' })
-    fireEvent.click(screen.getByRole('button', { name: '选择本次飞书主体' }))
+    fireEvent.click(screen.getByRole('combobox', { name: '选择本次飞书主体' }))
     fireEvent.click(screen.getByRole('option', { name: '备用飞书' }))
 
     expect(await screen.findByText('审批预览与所选飞书主体不一致，请重新选择主体后重试。')).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '提交前核对发票' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '选择本次飞书主体' })).toBeEnabled()
+    expect(screen.getByRole('combobox', { name: '选择本次飞书主体' })).toBeEnabled()
     expect(screen.queryByText('飞书主体：上海实创')).not.toBeInTheDocument()
     expect(screen.queryByText('所属公司')).not.toBeInTheDocument()
   })
@@ -410,7 +411,7 @@ describe('Workbench', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '提交飞书费用报销' }))
     await screen.findByRole('heading', { name: '提交前核对发票' })
-    fireEvent.click(screen.getByRole('button', { name: '选择本次飞书主体' }))
+    fireEvent.click(screen.getByRole('combobox', { name: '选择本次飞书主体' }))
     fireEvent.click(screen.getByRole('option', { name: '广荟食品' }))
 
     expect(await screen.findByText('尚未同步飞书原生收款账户。请填写本人已通过的费用报销审批编号完成同步。')).toBeInTheDocument()
@@ -527,15 +528,15 @@ describe('Workbench', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '提交飞书费用报销' }))
     expect(await screen.findByRole('heading', { name: '提交前核对发票' })).toBeInTheDocument()
-    const travelSelect = screen.getByRole('button', { name: '选择差旅费 → 出差申请' })
+    const travelSelect = screen.getByRole('combobox', { name: '选择差旅费 → 出差申请' })
     fireEvent.click(travelSelect)
     expect(screen.getByRole('option', { name: /出差事由：客户项目现场沟通 · 出差行程：上海、深圳、2026-07-25/u })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('option', { name: /出差事由：客户项目现场沟通/u }))
-    const entertainmentSelect = screen.getByRole('button', { name: '选择招待费 → 活动经费申请' })
+    const entertainmentSelect = screen.getByRole('combobox', { name: '选择招待费 → 活动经费申请' })
     fireEvent.click(entertainmentSelect)
     expect(screen.getByRole('option', { name: /活动经费类型：招待费 · 活动说明：客户晚宴/u })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('option', { name: /活动经费类型：招待费/u }))
-    const teamBuildingSelect = screen.getByRole('button', { name: '选择团建费 → 活动经费申请' })
+    const teamBuildingSelect = screen.getByRole('combobox', { name: '选择团建费 → 活动经费申请' })
     fireEvent.click(teamBuildingSelect)
     expect(screen.getByRole('option', { name: /活动经费类型：团建费 · 活动说明：研发团队拓展/u })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('option', { name: /活动经费类型：团建费/u }))
@@ -566,7 +567,7 @@ describe('Workbench', () => {
     fireEvent.click(screen.getByRole('button', { name: '提交飞书费用报销' }))
 
     expect(await screen.findByRole('heading', { name: '提交前核对发票' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '选择出差申请' })).toHaveTextContent('暂无已通过的出差申请')
+    expect(screen.getByRole('combobox', { name: '选择出差申请' })).toHaveTextContent('暂无已通过的出差申请')
     expect(screen.getByText(/请先在飞书提交并通过对应审批/)).toBeInTheDocument()
     loadReviewPreview()
     fireEvent.click(screen.getByRole('button', { name: '确认本张无误' }))
@@ -1383,7 +1384,7 @@ describe('Workbench', () => {
     await uploadFile()
     expect(screen.getByRole('button', { name: '同时导出 Excel 和 PDF' })).toBeDisabled()
     expect(screen.getByRole('button', { name: '解决异常' })).toBeDisabled()
-    fireEvent.change(screen.getByLabelText(`处理异常 ${exceptionItem.original_filename}`), { target: { value: '交通费' } })
+    selectChoice(screen.getByLabelText(`处理异常 ${exceptionItem.original_filename}`), '交通费')
     fireEvent.click(screen.getByLabelText('设为以后默认'))
     fireEvent.click(screen.getByRole('button', { name: '解决异常' }))
     await waitFor(() => expect(api.resolveException).toHaveBeenCalledWith(batch.id, exception.id, { category: '交通费', applyAsDefault: true, itemTypeKey: '交通服务' }))
@@ -1396,7 +1397,7 @@ describe('Workbench', () => {
     const onRefresh = vi.fn(async () => {})
     renderLoaded(undefined, { onRefresh })
     await uploadFile()
-    fireEvent.change(screen.getByLabelText(`处理异常 ${exceptionItem.original_filename}`), { target: { value: '交通费' } })
+    selectChoice(screen.getByLabelText(`处理异常 ${exceptionItem.original_filename}`), '交通费')
     fireEvent.click(screen.getByLabelText('设为以后默认'))
     fireEvent.click(screen.getByRole('button', { name: '解决异常' }))
 
@@ -1414,10 +1415,10 @@ describe('Workbench', () => {
     await uploadFile()
 
     fireEvent.click(screen.getByLabelText('设为以后默认'))
-    fireEvent.change(screen.getByLabelText(`处理异常 ${exceptionItem.original_filename}`), { target: { value: '交通费' } })
+    selectChoice(screen.getByLabelText(`处理异常 ${exceptionItem.original_filename}`), '交通费')
     const itemTypeSelect = screen.getByLabelText('为以后默认选择开票项目')
     expect(itemTypeSelect).toHaveValue('餐饮服务')
-    fireEvent.change(itemTypeSelect, { target: { value: '住宿服务' } })
+    selectChoice(itemTypeSelect, '住宿服务')
     fireEvent.click(screen.getByRole('button', { name: '解决异常' }))
 
     await waitFor(() => expect(api.resolveException).toHaveBeenCalledWith(batch.id, multiCandidateException.id, { category: '交通费', applyAsDefault: true, itemTypeKey: '住宿服务' }))

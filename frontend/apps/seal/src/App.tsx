@@ -29,6 +29,7 @@ import {
   Upload,
 } from 'lucide-react'
 import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
+import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
 import { readAllowedSearchParam, replaceSearchParams } from '@trada/shared/navigationState'
 import {
@@ -37,7 +38,7 @@ import {
   SessionExpiredDialog,
 } from '@trada/ui/authScreens'
 import { Button, ButtonLink, IconButton, TextAction, TextActionLink } from '@trada/ui/controls'
-import { CheckboxField, FileInput, SearchField } from '@trada/ui/form'
+import { CheckboxField, FileInput, SearchField, SelectField } from '@trada/ui/form'
 import { Modal, ModalActions, Page, Panel, useConfirmDialog } from '@trada/ui/surfaces'
 import { EmptyState, LoadingState } from '@trada/ui/states'
 import { ErrorState } from '@trada/ui/states'
@@ -2372,21 +2373,8 @@ export default function App() {
                   </div>
                 ) : (
                 <div className="tool-section">
-                  <label>
-                    素材类型
-                    <select value={assetKind} onChange={(event) => setAssetKind(event.target.value as SealAssetVersion['kind'])}>
-                      <option value="stamp">印章</option>
-                      <option value="signature">签名</option>
-                    </select>
-                  </label>
-                  <label>
-                    选择素材
-                    <select value={selectedAssetId} onChange={(event) => selectAssetForTool(event.target.value)}>
-                      {enabledAssets.filter((asset) => asset.kind === assetKind).map((asset) => (
-                        <option key={asset.id} value={asset.id}>{asset.name}</option>
-                      ))}
-                    </select>
-                  </label>
+                  <SelectField ariaLabel="素材类型" label="素材类型" options={[{ value: 'stamp', label: '印章' }, { value: 'signature', label: '签名' }]} sortOptions={false} value={assetKind} onChange={(value) => setAssetKind(value as SealAssetVersion['kind'])} />
+                  <SelectField ariaLabel="选择素材" label="选择素材" options={enabledAssets.filter((asset) => asset.kind === assetKind).map((asset) => ({ value: asset.id, label: asset.name }))} sortOptions={false} value={selectedAssetId} onChange={selectAssetForTool} />
                   <div className="button-grid">
                     <Button
                       draggable
@@ -2684,10 +2672,7 @@ export default function App() {
                               setFeishuStampRows((current) => current.map((item) => item.companyOptionId === previous ? { ...item, companyOptionId: next } : item))
                             }} /></td>
                             <td><input aria-label="公司名称" value={row.companyName} onChange={(event) => setFeishuCompanyRows((current) => current.map((item) => item.rowId === row.rowId ? { ...item, companyName: event.target.value } : item))} /></td>
-                            <td><select aria-label="Seal 公司文件夹" value={row.folderId} onChange={(event) => setFeishuCompanyRows((current) => current.map((item) => item.rowId === row.rowId ? { ...item, folderId: event.target.value } : item))}>
-                              <option value="">请选择</option>
-                              {assetFolders.map((folder) => <option key={folder.id} value={folder.id}>{folder.name}</option>)}
-                            </select></td>
+                            <td><ChoiceSelectControl ariaLabel="Seal 公司文件夹" label="Seal 公司文件夹" selectedValues={row.folderId ? [row.folderId] : []} onSelectedValuesChange={(values) => setFeishuCompanyRows((current) => current.map((item) => item.rowId === row.rowId ? { ...item, folderId: values[0] ?? '' } : item))} options={assetFolders.map((folder) => ({ value: folder.id, label: folder.name }))} allLabel="请选择" sortOptions={false} /></td>
                             <td><TextAction disabled={isSaving} onClick={() => {
                               setFeishuCompanyRows((current) => current.filter((item) => item.rowId !== row.rowId))
                               setFeishuStampRows((current) => current.filter((item) => item.companyOptionId !== row.optionId))
@@ -2709,16 +2694,10 @@ export default function App() {
                           const company = feishuCompanyRows.find((item) => item.optionId === row.companyOptionId)
                           const availableStamps = stampLibraryAssets.filter((asset) => asset.enabled && asset.folderId === company?.folderId)
                           return <tr key={row.rowId}>
-                            <td><select aria-label="印章所属公司" value={row.companyOptionId} onChange={(event) => setFeishuStampRows((current) => current.map((item) => item.rowId === row.rowId ? { ...item, companyOptionId: event.target.value, assetId: '' } : item))}>
-                              <option value="">请选择</option>
-                              {feishuCompanyRows.filter((item) => item.optionId.trim()).map((item) => <option key={item.rowId} value={item.optionId}>{item.companyName || item.optionId}</option>)}
-                            </select></td>
+                            <td><ChoiceSelectControl ariaLabel="印章所属公司" label="印章所属公司" selectedValues={row.companyOptionId ? [row.companyOptionId] : []} onSelectedValuesChange={(values) => setFeishuStampRows((current) => current.map((item) => item.rowId === row.rowId ? { ...item, companyOptionId: values[0] ?? '', assetId: '' } : item))} options={feishuCompanyRows.filter((item) => item.optionId.trim()).map((item) => ({ value: item.optionId, label: item.companyName || item.optionId }))} allLabel="请选择" sortOptions={false} /></td>
                             <td><input aria-label="飞书印章选项 ID" value={row.optionId} onChange={(event) => setFeishuStampRows((current) => current.map((item) => item.rowId === row.rowId ? { ...item, optionId: event.target.value } : item))} /></td>
                             <td><input aria-label="印章名称" value={row.stampName} onChange={(event) => setFeishuStampRows((current) => current.map((item) => item.rowId === row.rowId ? { ...item, stampName: event.target.value } : item))} /></td>
-                            <td><select aria-label="Seal 印章" value={row.assetId} onChange={(event) => setFeishuStampRows((current) => current.map((item) => item.rowId === row.rowId ? { ...item, assetId: event.target.value } : item))}>
-                              <option value="">请选择</option>
-                              {availableStamps.map((asset) => <option key={asset.id} value={asset.assetId}>{asset.name}</option>)}
-                            </select></td>
+                            <td><ChoiceSelectControl ariaLabel="Seal 印章" label="Seal 印章" selectedValues={row.assetId ? [row.assetId] : []} onSelectedValuesChange={(values) => setFeishuStampRows((current) => current.map((item) => item.rowId === row.rowId ? { ...item, assetId: values[0] ?? '' } : item))} options={availableStamps.map((asset) => ({ value: asset.assetId, label: asset.name }))} allLabel="请选择" sortOptions={false} /></td>
                             <td><TextAction disabled={isSaving} onClick={() => setFeishuStampRows((current) => current.filter((item) => item.rowId !== row.rowId))}>删除</TextAction></td>
                           </tr>
                         })}
@@ -2752,7 +2731,7 @@ export default function App() {
                     <label>当前飞书连接<input disabled value={selectedFeishuConnection?.name ?? selectedFeishuConnectionId} /></label>
                     <label>飞书用户 ID<input value={feishuIdentityForm.feishuUserId} onChange={(event) => setFeishuIdentityForm((current) => ({ ...current, feishuUserId: event.target.value }))} /></label>
                     <label>飞书用户名称<input value={feishuIdentityForm.feishuUserName} onChange={(event) => setFeishuIdentityForm((current) => ({ ...current, feishuUserName: event.target.value }))} /></label>
-                    <label>Trada 用户<select value={feishuIdentityForm.authUserId} onChange={(event) => setFeishuIdentityForm((current) => ({ ...current, authUserId: event.target.value }))}><option value="">请选择</option>{feishuAdmin.profiles.map((profile) => <option disabled={!profile.feishuCaseEligible} key={profile.authUserId} value={profile.authUserId}>{profile.displayName}（{profile.username}）{profile.status !== 'active' ? ' · 已停用' : !profile.feishuCaseEligible ? ' · 缺少用印权限' : ''}</option>)}</select></label>
+                    <SelectField ariaLabel="Trada 用户" emptyLabel="请选择" label="Trada 用户" options={feishuAdmin.profiles.map((profile) => ({ value: profile.authUserId, label: `${profile.displayName}（${profile.username}）${profile.status !== 'active' ? ' · 已停用' : !profile.feishuCaseEligible ? ' · 缺少用印权限' : ''}`, disabled: !profile.feishuCaseEligible }))} sortOptions={false} value={feishuIdentityForm.authUserId} onChange={(authUserId) => setFeishuIdentityForm((current) => ({ ...current, authUserId }))} />
                     <Button disabled={isSaving || !feishuIdentityForm.connectionId || !feishuIdentityForm.feishuUserId || !feishuAdmin.profiles.some((profile) => profile.authUserId === feishuIdentityForm.authUserId && profile.feishuCaseEligible)} icon={<Link2 size={14} />} variant="primary" onClick={() => void saveCurrentFeishuIdentity()}>保存用户匹配</Button>
                   </div>
                 </Panel>
@@ -2897,19 +2876,7 @@ export default function App() {
                             />
                           </label>
                           {asset.kind === 'stamp' ? (
-                            <label>
-                              文件夹
-                              <select
-                                aria-label={`移动 ${asset.name} 到文件夹`}
-                                value={editingAssetFolderId}
-                                onChange={(event) => setEditingAssetFolderId(event.target.value)}
-                              >
-                                <option value="">未分类</option>
-                                {assetFolders.map((folder) => (
-                                  <option key={folder.id} value={folder.id}>{folder.name}</option>
-                                ))}
-                              </select>
-                            </label>
+                            <SelectField ariaLabel={`移动 ${asset.name} 到文件夹`} emptyLabel="未分类" label="文件夹" options={assetFolders.map((folder) => ({ value: folder.id, label: folder.name }))} sortOptions={false} value={editingAssetFolderId} onChange={setEditingAssetFolderId} />
                           ) : null}
                           <Button disabled={isSaving} icon={<Save size={13} />} type="submit">保存</Button>
                           <Button
@@ -3052,19 +3019,7 @@ export default function App() {
                     onChange={(event) => setNewStampName(event.target.value)}
                   />
                 </label>
-                <label>
-                  所属文件夹
-                  <select
-                    aria-label="所属文件夹"
-                    value={newStampFolderId}
-                    onChange={(event) => setNewStampFolderId(event.target.value)}
-                  >
-                    <option value="">未分类</option>
-                    {assetFolders.map((folder) => (
-                      <option key={folder.id} value={folder.id}>{folder.name}</option>
-                    ))}
-                  </select>
-                </label>
+                <SelectField ariaLabel="所属文件夹" emptyLabel="未分类" label="所属文件夹" options={assetFolders.map((folder) => ({ value: folder.id, label: folder.name }))} sortOptions={false} value={newStampFolderId} onChange={setNewStampFolderId} />
                 <FileInput
                   accept="image/png,image/jpeg"
                   disabled={isSaving}

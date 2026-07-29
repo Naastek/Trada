@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Button } from '@trada/ui/controls'
+import { SelectField } from '@trada/ui/form'
 import { EmptyState } from '@trada/ui/states'
 import type { AuditEntry } from '../api/client'
 import { formatDisplayDateTime } from '../formatDisplayDateTime'
@@ -61,8 +62,8 @@ export function AuditLog({ entries, onOpenCategory }: { entries: AuditEntry[]; o
   return <div className="audit-log">
     <div className="audit-filters">
       <label><span>搜索</span><input aria-label="搜索变更记录" placeholder="操作人、分类、项目或摘要" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
-      <label><span>动作</span><select aria-label="筛选动作" value={action} onChange={(event) => setAction(event.target.value)}><option value="">全部动作</option>{actions.map((value) => <option key={value} value={value}>{actionLabel(value)}</option>)}</select></label>
-      <label><span>分类或项目</span><select aria-label="筛选分类或项目" value={category} onChange={(event) => setCategory(event.target.value)}><option value="">全部分类和项目</option>{categories.map((value) => <option key={value} value={value}>{value}</option>)}</select></label>
+      <SelectField ariaLabel="筛选动作" emptyLabel="全部动作" label="动作" options={actions.map((value) => ({ value, label: actionLabel(value) }))} sortOptions={false} value={action} onChange={setAction} />
+      <SelectField ariaLabel="筛选分类或项目" emptyLabel="全部分类和项目" label="分类或项目" options={categories.map((value) => ({ value, label: value }))} sortOptions={false} value={category} onChange={setCategory} />
       <label><span>开始日期</span><input aria-label="筛选开始日期" type="date" value={startDate} onChange={(event) => setStartDate(event.target.value)} /></label>
       <label><span>结束日期</span><input aria-label="筛选结束日期" type="date" value={endDate} onChange={(event) => setEndDate(event.target.value)} /></label>
       {(query || action || category || startDate || endDate) ? <Button onClick={() => { setQuery(''); setAction(''); setCategory(''); setStartDate(''); setEndDate('') }}>清除筛选</Button> : null}

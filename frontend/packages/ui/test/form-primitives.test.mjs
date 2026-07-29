@@ -25,7 +25,6 @@ test('@trada/ui/form is exported and exposes the shared primitive set', () => {
     'DateInput',
     'Field',
     'SelectField',
-    'NativeSelectField',
     'TextAreaField',
     'FileInput',
     'FormGrid',
@@ -104,13 +103,10 @@ test('FieldFrame owns the .field wrapper + missing/optional state classes', () =
   assert.match(source, /<label className=\{fieldStateClassName/)
 })
 
-test('NativeSelectField renders a native <select> (NOT the ChoiceSelect popover)', () => {
-  // SelectField delegates to the custom ChoiceSelect; NativeSelectField must stay native
-  // so migrated native selects keep keyboard / form-submit / option semantics.
+test('SelectField renders the shared ChoiceSelect popover instead of a native select', () => {
   assert.match(source, /export function SelectField[\s\S]*?ChoiceSelectField/)
-  const nativeBlock = source.slice(source.indexOf('export function NativeSelectField'))
-  assert.match(nativeBlock, /<select/)
-  assert.ok(!nativeBlock.slice(0, nativeBlock.indexOf('export function TextAreaField')).includes('ChoiceSelectField'))
+  const selectBlock = source.slice(source.indexOf('export function SelectField'), source.indexOf('export function TextAreaField'))
+  assert.doesNotMatch(selectBlock, /<select/)
 })
 
 test('ChoiceSelect owns shared option styling and supports long ordered form choices', () => {

@@ -3,6 +3,8 @@
 > 归属：UI 治理 / Phase 6（CX3–CX10 收尾 + 表单基元 + AppShell 抽取）
 > 角色：Claude Code = Orchestrator；代码改动由 Codex Agent 执行，编排者负责验证 / commit / deploy。
 > 关联：[UI_UNIFICATION_STRATEGY.md](UI_UNIFICATION_STRATEGY.md)、[UI_AUDIT_REPORT.md](UI_AUDIT_REPORT.md)、[trada-ui-design-system.md](trada-ui-design-system.md)
+>
+> 历史状态说明：本文逐项保留当时的实现和部署记录，其中关于 `NativeSelectField` 的内容仅用于解释历史 commit。该 API 已于 2026-07-29 退役，当前五个应用禁止原生 `<select>`，统一使用 `SelectField` / `ChoiceSelectControl`；当前规则以设计系统和统一化策略为准。
 
 本 ledger 逐项记录：任务 / 负责 Agent / 改动文件 / 测试 / commit / deploy / smoke / 风险 / rollback。
 **部署硬事实：本仓库 `.git/hooks/post-commit` 在每次 commit 后自动执行 `scripts/ops/deploy-production.sh`，即 commit == 立即部署到腾讯云生产。** 部署会 rsync 源码到远端、远端构建、rsync `dist/` 到 web root，并 **`systemctl restart passauth/formdesk/seal` + `nginx -s reload`**（即每次提交都会重启三个生产后端服务）。用 `TRADA_SKIP_DEPLOY=1` 可 commit 而不部署。

@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import * as api from '../api/client'
+import { selectChoice } from '../testChoice'
 import { FeishuIdentityMappingsPage } from './FeishuIdentityMappingsPage'
 
 vi.mock('../api/client', async () => {
@@ -53,6 +54,7 @@ describe('FeishuIdentityMappingsPage', () => {
     render(<FeishuIdentityMappingsPage />)
     await screen.findByText('尚未配置飞书集成')
     fireEvent.click(screen.getByRole('button', { name: '新增账号绑定' }))
+    fireEvent.click(screen.getByLabelText('Trada 登录用户'))
 
     expect(await screen.findByRole('option', { name: '张三（zhangsan）' })).toBeInTheDocument()
   })
@@ -98,9 +100,9 @@ describe('FeishuIdentityMappingsPage', () => {
     render(<FeishuIdentityMappingsPage />)
     await screen.findByText('主主体用户')
 
-    fireEvent.change(screen.getByLabelText('飞书主体 / 集成'), { target: { value: 'slow' } })
+    selectChoice(screen.getByLabelText('飞书主体 / 集成'), 'slow')
     await waitFor(() => expect(api.fetchFeishuIdentityLinks).toHaveBeenCalledWith('slow'))
-    fireEvent.change(screen.getByLabelText('飞书主体 / 集成'), { target: { value: 'fast' } })
+    selectChoice(screen.getByLabelText('飞书主体 / 集成'), 'fast')
     expect(await screen.findByText('目标主体用户')).toBeInTheDocument()
 
     await act(async () => {

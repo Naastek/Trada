@@ -1,7 +1,7 @@
 import { ChevronRight, GripVertical, Pencil, Plus, Save, Search, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { Button, TextAction } from '@trada/ui/controls'
-import { CheckboxField } from '@trada/ui/form'
+import { CheckboxField, SelectField } from '@trada/ui/form'
 import { useConfirmDialog } from '@trada/ui/surfaces'
 import { EmptyState, ErrorState } from '@trada/ui/states'
 import { deleteItemType, isRuleWritePartialFailure, saveItemType, type ItemType, type RuleCategory } from '../api/client'
@@ -239,7 +239,7 @@ export function RuleWorkspace({ categories, itemTypes, onRefresh, onEditCategory
       <header><p>规则详情</p><h2>{draft?.originalKey ? '编辑开票条目' : draft ? '新建开票条目' : '选择一个条目'}</h2></header>
       {!draft ? <EmptyState message="从中间选择一个开票条目查看规则。" /> : <div className="rule-inspector__form">
         <label><span>开票项目名称 *</span><input readOnly={Boolean(draft.originalKey && !selectedItem?.is_custom)} value={draft.key} onChange={(event) => { setDraft({ ...draft, key: event.target.value }); setSaveMessage('') }} /></label>
-        <label><span>默认报销类目 *</span><select value={draft.defaultCategory} onChange={(event) => { setDraft({ ...draft, defaultCategory: event.target.value }); setSaveMessage('') }}>{categories.map((category) => <option key={category.name} value={category.name}>{category.name}</option>)}</select></label>
+        <SelectField ariaLabel="默认报销类目" required label="默认报销类目" options={categories.map((category) => ({ value: category.name, label: category.name }))} sortOptions={false} value={draft.defaultCategory} onChange={(defaultCategory) => { setDraft({ ...draft, defaultCategory }); setSaveMessage('') }} />
         <label><span>识别关键词</span><textarea rows={8} placeholder="每行一个关键词" value={draft.keywords} onChange={(event) => { setDraft({ ...draft, keywords: event.target.value }); setSaveMessage('') }} /><small>支持换行、逗号或顿号分隔</small></label>
         <CheckboxField
           checked={draft.contextSensitive}

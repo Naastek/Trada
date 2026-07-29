@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { PdfExportSettingsPage } from './PdfExportSettingsPage'
+import { selectChoice } from '../testChoice'
 
 const api = vi.hoisted(() => ({ fetchPdfExportSettings: vi.fn(), savePdfExportSettings: vi.fn() }))
 vi.mock('../api/client', () => api)
@@ -17,7 +18,7 @@ describe('PdfExportSettingsPage', () => {
     render(<PdfExportSettingsPage />)
     fireEvent.click(await screen.findByRole('checkbox', { name: '左上角 报销日期' }))
     expect(screen.getAllByRole('combobox', { name: '统一分隔符' })).toHaveLength(1)
-    fireEvent.change(screen.getByRole('combobox', { name: '统一分隔符' }), { target: { value: '-' } })
+    selectChoice(screen.getByLabelText('统一分隔符'), '-')
     fireEvent.click(screen.getByRole('button', { name: '保存导出设置' }))
     await waitFor(() => expect(api.savePdfExportSettings).toHaveBeenCalledWith({
       separator: '-',

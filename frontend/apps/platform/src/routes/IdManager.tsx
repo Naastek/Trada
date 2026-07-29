@@ -3,7 +3,7 @@ import { ServerCog, ShieldCheck, SlidersHorizontal, UserPlus, X } from 'lucide-r
 import { getTradaApp } from '@trada/shared/appManifest'
 import { MODULE_KEYS, type ModuleGrant, type ModuleKey } from '@trada/shared/moduleAccess'
 import { Button, IconButton } from '@trada/ui/controls'
-import { SearchField } from '@trada/ui/form'
+import { SearchField, SelectField } from '@trada/ui/form'
 import { Modal, ModalActions, Page, Section, useConfirmDialog } from '@trada/ui/surfaces'
 import { EmptyState, ErrorState, LoadingState, SuccessState } from '@trada/ui/states'
 
@@ -918,25 +918,8 @@ export function IdManager({ currentAccount, onCurrentAccountChange }: IdManagerP
           value={usernameFilter}
           onValueChange={setUsernameFilter}
         />
-        <label>
-          状态
-          <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as StatusFilter)}>
-            <option value="all">全部状态</option>
-            <option value="active">启用</option>
-            <option value="disabled">停用</option>
-          </select>
-        </label>
-        <label>
-          模块访问
-          <select value={moduleFilter} onChange={(event) => setModuleFilter(event.target.value as ModuleFilter)}>
-            <option value="all">全部模块</option>
-            {MODULE_OPTIONS.map((module) => (
-              <option key={module.key} value={module.key}>
-                已开通 {module.label}
-              </option>
-            ))}
-          </select>
-        </label>
+        <SelectField ariaLabel="状态" label="状态" options={[{ value: 'all', label: '全部状态' }, { value: 'active', label: '启用' }, { value: 'disabled', label: '停用' }]} sortOptions={false} value={statusFilter} onChange={(value) => setStatusFilter(value as StatusFilter)} />
+        <SelectField ariaLabel="模块访问" label="模块访问" options={[{ value: 'all', label: '全部模块' }, ...MODULE_OPTIONS.map((module) => ({ value: module.key, label: `已开通 ${module.label}` }))]} sortOptions={false} value={moduleFilter} onChange={(value) => setModuleFilter(value as ModuleFilter)} />
       </section>
 
       {error ? <ErrorState message={error} /> : null}
@@ -1053,13 +1036,7 @@ export function IdManager({ currentAccount, onCurrentAccountChange }: IdManagerP
                     onChange={(event) => setNewDisplayName(event.target.value)}
                   />
                 </label>
-                <label>
-                  账户类型
-                  <select value={newAccountType} onChange={(event) => setNewAccountType(event.target.value as AccountType)}>
-                    <option value="standard">普通账号</option>
-                    <option value="platform_admin">平台管理员</option>
-                  </select>
-                </label>
+                <SelectField ariaLabel="账户类型" label="账户类型" options={[{ value: 'standard', label: '普通账号' }, { value: 'platform_admin', label: '平台管理员' }]} sortOptions={false} value={newAccountType} onChange={(value) => setNewAccountType(value as AccountType)} />
               </form>
               <ToastMessage value={createMessage} />
             </>
@@ -1657,28 +1634,13 @@ function AccountDetailPanel({
                   onChange={(event) => setDraftDisplayName(event.target.value)}
                 />
               </label>
-              <label>
-                账户类型
-                <select value={draftAccountType} onChange={(event) => setDraftAccountType(event.target.value as AccountType)}>
-                  <option value="standard">普通账号</option>
-                  <option value="platform_admin">平台管理员</option>
-                </select>
-              </label>
+              <SelectField ariaLabel="账户类型" label="账户类型" options={[{ value: 'standard', label: '普通账号' }, { value: 'platform_admin', label: '平台管理员' }]} sortOptions={false} value={draftAccountType} onChange={(value) => setDraftAccountType(value as AccountType)} />
             </div>
 
             {isCurrentAccount ? (
               <p className="summary-copy">账号状态需要由另一位平台管理员处理。</p>
             ) : (
-              <label className="status-edit-field">
-                账号状态
-                <select
-                  value={draftStatus}
-                  onChange={(event) => setDraftStatus(event.target.value as AccountStatus)}
-                >
-                  <option value="active">{accountStatusLabel('active')}</option>
-                  <option value="disabled">{accountStatusLabel('disabled')}</option>
-                </select>
-              </label>
+              <SelectField ariaLabel="账号状态" fieldClassName="status-edit-field" label="账号状态" options={[{ value: 'active', label: accountStatusLabel('active') }, { value: 'disabled', label: accountStatusLabel('disabled') }]} sortOptions={false} value={draftStatus} onChange={(value) => setDraftStatus(value as AccountStatus)} />
             )}
           </section>
 
@@ -2445,21 +2407,7 @@ function BusinessPermissionPanel({
             {formDeskProfile || formDeskPagePermissions ? (
               <>
                 <div className="permission-role-grid">
-                  <label className="permission-role-field">
-                    FormDesk 角色
-                    <select
-                      aria-label="FormDesk 角色"
-                      disabled={formDeskLocked || !formDeskProfile}
-                      value={formDeskRole}
-                      onChange={(event) => setFormDeskRoleDraft(event.target.value as FormDeskRole)}
-                    >
-                      {FORMDESK_ROLE_OPTIONS.map((option) => (
-                        <option key={option.value} value={option.value}>
-                          {option.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                  <SelectField ariaLabel="FormDesk 角色" disabled={formDeskLocked || !formDeskProfile} fieldClassName="permission-role-field" label="FormDesk 角色" options={FORMDESK_ROLE_OPTIONS} sortOptions={false} value={formDeskRole} onChange={(value) => setFormDeskRoleDraft(value as FormDeskRole)} />
                   <p className="role-current-summary">
                     角色说明：{formDeskRoleLabel(formDeskRole)} · {formDeskRoleDescription(formDeskRole)}
                   </p>
@@ -2554,31 +2502,8 @@ function BusinessPermissionPanel({
               <div className="confirm-stack">
                 <p className="role-current-summary">Stoka 角色：{stokaRoleLabel(stokaRole)}</p>
                 <div className="stoka-control-grid">
-                  <label>
-                    修改 Stoka 角色
-                    <select
-                      disabled={stokaLocked || !stokaProfile}
-                      value={stokaRole}
-                      onChange={(event) => setStokaRole(event.target.value as StokaRole)}
-                    >
-                      {STOKA_ROLE_OPTIONS.map((option) => (
-                        <option key={option.value} value={option.value}>
-                          {option.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label>
-                    Stoka 本地状态
-                    <select
-                      disabled={stokaLocked || !stokaProfile}
-                      value={stokaStatus}
-                      onChange={(event) => setStokaStatus(event.target.value as StokaLocalStatus)}
-                    >
-                      <option value="active">{stokaLocalStatusLabel('active')}</option>
-                      <option value="inactive">{stokaLocalStatusLabel('inactive')}</option>
-                    </select>
-                  </label>
+                  <SelectField ariaLabel="修改 Stoka 角色" disabled={stokaLocked || !stokaProfile} label="修改 Stoka 角色" options={STOKA_ROLE_OPTIONS} sortOptions={false} value={stokaRole} onChange={(value) => setStokaRole(value as StokaRole)} />
+                  <SelectField ariaLabel="Stoka 本地状态" disabled={stokaLocked || !stokaProfile} label="Stoka 本地状态" options={[{ value: 'active', label: stokaLocalStatusLabel('active') }, { value: 'inactive', label: stokaLocalStatusLabel('inactive') }]} sortOptions={false} value={stokaStatus} onChange={(value) => setStokaStatus(value as StokaLocalStatus)} />
                 </div>
                 <p className="summary-copy">角色说明：{stokaRoleDescription(stokaRole)}</p>
                 <section className="role-permission-summary" aria-labelledby="stoka-customer-scope-title">
@@ -2703,21 +2628,7 @@ function BusinessPermissionPanel({
             {sealProfile || sealPagePermissions ? (
               <div className="confirm-stack">
                 <div className="permission-role-grid">
-                  <label className="permission-role-field">
-                    Seal 角色
-                    <select
-                      aria-label="Seal 角色"
-                      disabled={sealLocked || !sealProfile}
-                      value={sealRole}
-                      onChange={(event) => setSealRoleDraft(event.target.value)}
-                    >
-                      {SEAL_ROLE_OPTIONS.map((option) => (
-                        <option key={option.value} value={option.value}>
-                          {option.label}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                  <SelectField ariaLabel="Seal 角色" disabled={sealLocked || !sealProfile} fieldClassName="permission-role-field" label="Seal 角色" options={SEAL_ROLE_OPTIONS} sortOptions={false} value={sealRole} onChange={setSealRoleDraft} />
                   <p className="role-current-summary">
                     角色说明：{sealRoleLabel(sealRole)} · {sealRoleDescription(sealRole)}
                   </p>

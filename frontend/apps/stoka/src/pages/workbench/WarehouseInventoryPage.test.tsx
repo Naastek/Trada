@@ -238,7 +238,7 @@ describe('WarehouseInventoryPage', () => {
       expect(requests.some((url) => url.includes('today=2026-06-18'))).toBe(true)
     })
 
-    await user.click(screen.getByRole('button', { name: '选择预测窗口' }))
+    await user.click(screen.getByRole('combobox', { name: '选择预测窗口' }))
     await user.click(within(screen.getByRole('group', { name: '预测窗口选项' })).getByRole('option', { name: '60 天' }))
     await waitFor(() => {
       expect(requests.some((url) => url.includes('horizonDays=60'))).toBe(true)

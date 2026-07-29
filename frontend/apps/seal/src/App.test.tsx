@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { selectChoice } from './testChoice'
 
 vi.mock('./components/PdfWorkspace', () => ({
   PdfWorkspace: (props: {
@@ -1494,7 +1495,7 @@ describe('Seal workspace', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '新增印章' }))
     fireEvent.change(await screen.findByLabelText('印章名称'), { target: { value: '亚太合同章' } })
-    fireEvent.change(screen.getByLabelText('所属文件夹'), { target: { value: 'folder-yatai' } })
+    selectChoice(screen.getByLabelText('所属文件夹'), 'folder-yatai')
     fireEvent.drop(screen.getByRole('button', { name: '印章图片上传区' }), {
       dataTransfer: { files: [new File(['stamp'], 'stamp.png', { type: 'image/png' })] },
     })
@@ -1513,7 +1514,7 @@ describe('Seal workspace', () => {
     fireEvent.click(screen.getByRole('button', { name: '编辑 合同专用章' }))
     expect(screen.queryByLabelText('替换 合同专用章 图片')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '删除 合同专用章' })).not.toBeInTheDocument()
-    fireEvent.change(await screen.findByLabelText('移动 合同专用章 到文件夹'), { target: { value: 'folder-yatai' } })
+    selectChoice(await screen.findByLabelText('移动 合同专用章 到文件夹'), 'folder-yatai')
     fireEvent.click(screen.getByRole('button', { name: '保存' }))
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(

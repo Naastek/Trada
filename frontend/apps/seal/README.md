@@ -35,3 +35,7 @@ npm --workspace ./frontend/apps/seal run test:run
 npm --workspace ./frontend/apps/seal run lint
 npm --workspace ./frontend/apps/seal run build
 ```
+
+## 前端 UI 约束
+
+统一界面规范见 `../../../docs/ui/trada-ui-design-system.md`。业务选择字段使用 `@trada/ui/form` 的 `SelectField`；映射表格等紧凑场景使用 `@trada/ui/choiceSelect` 的 `ChoiceSelectControl`，不得直接渲染原生 `<select>` 或建立本地兼容包装。

@@ -78,7 +78,6 @@ body {
 
 button,
 input,
-select,
 textarea {
   font: inherit;
 }
@@ -162,10 +161,8 @@ button {
 }
 
 .field input,
-.field select,
 .field textarea,
 .line-item input,
-.line-item select,
 .choice-select-trigger,
 .raw-input {
   width: 100%;
@@ -179,9 +176,7 @@ button {
 }
 
 .field input,
-.field select,
 .line-item input,
-.line-item select,
 .choice-select-trigger {
   height: var(--control-height);
   padding: 0 11px;
@@ -200,10 +195,8 @@ button {
 }
 
 .field input:focus,
-.field select:focus,
 .field textarea:focus,
 .line-item input:focus,
-.line-item select:focus,
 .choice-select-trigger:focus,
 .raw-input:focus {
   border-color: color-mix(in srgb, var(--color-brand-strong) 42%, transparent);
@@ -216,7 +209,6 @@ button {
 }
 
 .field--missing input,
-.field--missing select,
 .field--missing .choice-select-trigger,
 .line-item__control--missing {
   border-color: var(--color-danger-border);
@@ -232,7 +224,6 @@ button {
 }
 
 .field--optional input,
-.field--optional select,
 .field--optional .choice-select-trigger {
   border-color: var(--color-optional-border);
   background: var(--color-optional-surface);
@@ -2877,10 +2868,8 @@ button {
   }
 
   .field input,
-  .field select,
   .field textarea,
   .line-item input,
-  .line-item select,
   .choice-select-trigger,
   .raw-input,
   .paper-field-input,

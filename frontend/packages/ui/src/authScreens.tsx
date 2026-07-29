@@ -22,7 +22,7 @@ function devPassAuthOrigin(): string | null {
   }
 
   // Frontend Vite origins are an operational adapter; app-manifest localPort values belong to backend runtimes.
-  if (env.DEV && typeof window !== 'undefined' && ['5174', '5175', '5177', '5178', '5179'].includes(window.location.port)) {
+  if (env.DEV && typeof window !== 'undefined' && ['5174', '5175', '5177', '5179'].includes(window.location.port)) {
     return 'http://127.0.0.1:5173'
   }
 

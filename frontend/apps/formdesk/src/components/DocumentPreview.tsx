@@ -1,5 +1,6 @@
 import { forwardRef, useEffect, useId, useRef, useState } from 'react'
 import { Maximize2 } from 'lucide-react'
+import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import { Button, IconButton } from '@trada/ui/controls'
 import { useDialogFocusLifecycle } from '@trada/ui/surfaces'
 
@@ -192,24 +193,27 @@ function EditablePreviewValue({
     }
 
     return (
-      <select
-        aria-label={`快速选择-${label}`}
-        autoFocus
-        className="paper-field-select"
-        value={resolvedEditorValue}
-        onBlur={() => onActivateField(null)}
-        onChange={(event) => {
-          void onChangeField(field, event.target.value, slot)
-          onActivateField(null)
-        }}
-        onClick={(event) => event.stopPropagation()}
-      >
-        {options.map((option) => (
-          <option key={`${field}-${option.value || 'empty'}`} value={option.value}>
-            {option.label}
-          </option>
-        ))}
-      </select>
+      <div onClick={(event) => event.stopPropagation()}>
+        <ChoiceSelectControl
+          ariaLabel={`快速选择-${label}`}
+          autoFocus
+          label={label}
+          selectedValues={resolvedEditorValue ? [resolvedEditorValue] : []}
+          onSelectedValuesChange={(values) => {
+            void onChangeField(field, values[0] ?? '', slot)
+            onActivateField(null)
+          }}
+          options={options.filter((option) => option.value)}
+          allLabel={options.find((option) => !option.value)?.label ?? '请选择'}
+          rootClassName="choice-select paper-field-select-control"
+          sortOptions={false}
+          triggerClassName="choice-select-trigger paper-field-select"
+          onBlur={() => onActivateField(null)}
+          onOpenChange={(open) => {
+            if (!open) onActivateField(null)
+          }}
+        />
+      </div>
     )
   }
 

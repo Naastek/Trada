@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
+import { selectChoice } from './testChoice'
 
 const state = {
   policy: { name: '费用报销管理办法' },
@@ -106,7 +107,7 @@ describe('Expenses app', () => {
     expect(screen.queryByRole('button', { name: '飞书用户匹配' })).not.toBeInTheDocument()
     expect(await screen.findByLabelText('飞书主体 / 集成')).toHaveValue('secondary')
     expect(window.location.search).toBe('?view=feishu-identities&connection=secondary')
-    fireEvent.change(screen.getByLabelText('飞书主体 / 集成'), { target: { value: 'primary' } })
+    selectChoice(screen.getByLabelText('飞书主体 / 集成'), 'primary')
     await waitFor(() => expect(window.location.search).toBe('?view=feishu-identities&connection=primary'))
 
     unmount()
@@ -402,7 +403,7 @@ describe('Expenses app', () => {
     fireEvent.click(await screen.findByRole('button', { name: '变更记录' }))
     await waitFor(() => expect(screen.getByText('保存规则分类：交通费')).toBeInTheDocument())
     expect(screen.getByText('操作员')).toBeInTheDocument()
-    expect(screen.getAllByText('保存分类')).toHaveLength(2)
+    expect(screen.getAllByText('保存分类')).toHaveLength(1)
     fireEvent.change(screen.getByLabelText('搜索变更记录'), { target: { value: '不存在' } })
     expect(screen.getByText('没有符合筛选条件的变更记录。')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '清除筛选' }))
