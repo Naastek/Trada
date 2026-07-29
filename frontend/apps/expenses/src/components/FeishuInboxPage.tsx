@@ -29,6 +29,18 @@ const STATUS = {
 } satisfies Record<FeishuApprovalRecord['status'], { label: string; icon: typeof Clock3 }>
 function formatAmount(cents: number) { return new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'CNY' }).format(cents / 100) }
 
+function ApprovalTable({ approvals, openingId, showSubmitter, onOpenApproval }: { approvals: FeishuApprovalRecord[]; openingId: string | null; showSubmitter: boolean; onOpenApproval?: (approval: FeishuApprovalRecord) => void | Promise<void> }) {
+  return <div className="table-wrap table-viewport"><table className="feishu-approval-table">
+    <DataTableColumnGroup columns={showSubmitter ? ADMIN_APPROVAL_COLUMNS : APPROVAL_COLUMNS} />
+    <thead><tr>{showSubmitter ? <th>提交人</th> : null}<th>报销金额</th><th>审批状态</th><th>发票</th><th>提交时间</th><th><span className="sr-only">操作</span></th></tr></thead>
+    <tbody>{approvals.map((approval) => {
+      const status = STATUS[approval.status]
+      const StatusIcon = status.icon
+      return <tr key={approval.id}>{showSubmitter ? <td><div className="feishu-approval-amount"><strong>{approval.submittedBy?.displayName || '未知用户'}</strong>{approval.submittedBy?.username ? <small>{approval.submittedBy.username}</small> : null}</div></td> : null}<td><div className="feishu-approval-amount"><strong>{formatAmount(approval.totalAmountCents)}</strong><small>{approval.batchTitle || '报销申请'}</small></div></td><td><span className={`feishu-approval-status feishu-approval-status--${approval.status}`}><StatusIcon aria-hidden="true" size={14} />{status.label}</span></td><td>{approval.invoiceCount} 张</td><td>{formatDisplayDateTime(approval.submittedAt)}</td><td>{approval.canOpenDetail === false ? <span className="muted">{approval.isOwn ? '详情已清理' : '仅查看记录'}</span> : <Button disabled={Boolean(openingId)} icon={<ExternalLink size={14} />} onClick={() => void onOpenApproval?.(approval)}>{openingId === approval.id ? '正在打开' : '查看详情'}</Button>}</td></tr>
+    })}</tbody>
+  </table></div>
+}
+
 export function FeishuInboxPage({ isPlatformAdmin = false, openingId = null, onOpenApproval }: { isPlatformAdmin?: boolean; openingId?: string | null; onOpenApproval?: (approval: FeishuApprovalRecord) => void | Promise<void> }) {
   const [approvals, setApprovals] = useState<FeishuApprovalRecord[]>([])
   const [loading, setLoading] = useState(true)
@@ -41,16 +53,20 @@ export function FeishuInboxPage({ isPlatformAdmin = false, openingId = null, onO
   }, [])
   useEffect(() => { void load() }, [load])
 
-  const hint = isPlatformAdmin ? '管理员可查看所有用户最近保留的流程记录，最多 100 笔。' : '显示最近 3 笔，状态自动同步。'
-  return <Panel title="报销审批" hint={hint} actions={<Button disabled={loading} icon={<RefreshCw size={15} />} onClick={() => void load()}>刷新状态</Button>}>
-    {loading ? <LoadingState message="正在加载审批记录" /> : error ? <ErrorState message={error} action={<Button onClick={() => void load()}>重试</Button>} /> : approvals.length ? <div className="table-wrap table-viewport"><table className="feishu-approval-table">
-      <DataTableColumnGroup columns={isPlatformAdmin ? ADMIN_APPROVAL_COLUMNS : APPROVAL_COLUMNS} />
-      <thead><tr>{isPlatformAdmin ? <th>提交人</th> : null}<th>报销金额</th><th>审批状态</th><th>发票</th><th>提交时间</th><th><span className="sr-only">操作</span></th></tr></thead>
-      <tbody>{approvals.map((approval) => {
-        const status = STATUS[approval.status]
-        const StatusIcon = status.icon
-        return <tr key={approval.id}>{isPlatformAdmin ? <td><div className="feishu-approval-amount"><strong>{approval.submittedBy?.displayName || '未知用户'}</strong>{approval.submittedBy?.username ? <small>{approval.submittedBy.username}</small> : null}</div></td> : null}<td><div className="feishu-approval-amount"><strong>{formatAmount(approval.totalAmountCents)}</strong><small>{approval.batchTitle || '报销申请'}</small></div></td><td><span className={`feishu-approval-status feishu-approval-status--${approval.status}`}><StatusIcon aria-hidden="true" size={14} />{status.label}</span></td><td>{approval.invoiceCount} 张</td><td>{formatDisplayDateTime(approval.submittedAt)}</td><td>{approval.canOpenDetail === false ? <span className="muted">仅查看记录</span> : <Button disabled={Boolean(openingId)} icon={<ExternalLink size={14} />} onClick={() => void onOpenApproval?.(approval)}>{openingId === approval.id ? '正在打开' : '查看详情'}</Button>}</td></tr>
-      })}</tbody>
-    </table></div> : <EmptyState message="暂无报销审批。" />}
-  </Panel>
+  const refresh = <Button disabled={loading} icon={<RefreshCw size={15} />} onClick={() => void load()}>刷新状态</Button>
+  const content = (records: FeishuApprovalRecord[], emptyMessage: string, showSubmitter = false) => loading
+    ? <LoadingState message="正在加载审批记录" />
+    : error
+      ? <ErrorState message={error} action={<Button onClick={() => void load()}>重试</Button>} />
+      : records.length
+        ? <ApprovalTable approvals={records} openingId={openingId} showSubmitter={showSubmitter} onOpenApproval={onOpenApproval} />
+        : <EmptyState message={emptyMessage} />
+
+  if (!isPlatformAdmin) return <Panel title="报销审批" actions={refresh}>{content(approvals, '暂无报销审批。')}</Panel>
+  const ownApprovals = approvals.filter((approval) => approval.isOwn)
+  const otherApprovals = approvals.filter((approval) => !approval.isOwn)
+  return <div className="stack">
+    <Panel title="我的流程" actions={refresh}>{content(ownApprovals, '暂无本人流程记录。')}</Panel>
+    <Panel title="其他用户流程">{content(otherApprovals, '暂无其他用户流程记录。', true)}</Panel>
+  </div>
 }

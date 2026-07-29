@@ -77,6 +77,7 @@ export interface FeishuApprovalRecord {
   batchId: string
   batchTitle: string
   submittedBy: { displayName: string; username: string }
+  isOwn: boolean
   canOpenDetail: boolean
   status: 'pending' | 'approved' | 'rejected' | 'canceled'
   totalAmountCents: number
@@ -671,7 +672,7 @@ interface IdentityRow { connection_id: string; auth_user_id: string; feishu_user
 interface ReceiptAccountRow { auth_user_id: string; encrypted_value: string; updated_at: string }
 interface EventRow { id: string; connection_id: string; instance_code: string; applicant_feishu_user_id: string; event_status: string; status: string; attempts: number; error_message: string; created_at: string; updated_at: string }
 interface SubmissionRow { id: string; batch_id: string; batch_updated_at: string; owner_auth_user_id: string; actor_username: string; actor_display_name: string; batch_title: string; total_amount_cents: number; invoice_count: number; connection_id: string; connection_revision: number; connection_name: string; uuid: string; status: string; instance_code: string; audit_status: string; error_message: string; created_at: string; updated_at: string }
-interface InboxRow { id: string; batch_id: string; owner_auth_user_id: string; actor_username: string; actor_display_name: string; batch_title: string; total_amount_cents: number; invoice_count: number; connection_id: string; connection_name: string; submitted_at: string; event_status: string | null; event_updated_at: string | null }
+interface InboxRow { id: string; batch_id: string; owner_auth_user_id: string; actor_username: string; actor_display_name: string; batch_title: string; total_amount_cents: number; invoice_count: number; connection_id: string; connection_name: string; detail_pruned_at: string; submitted_at: string; event_status: string | null; event_updated_at: string | null }
 
 export class ExpensesFeishuIntegration {
   private readonly db: DatabaseSync
@@ -732,7 +733,7 @@ export class ExpensesFeishuIntegration {
         actor_username text not null default '', actor_display_name text not null default '',
         batch_title text not null default '', total_amount_cents integer not null default 0, invoice_count integer not null default 0,
         uuid text not null unique, status text not null, instance_code text not null default '', error_message text not null default '',
-        audit_status text not null default 'pending',
+        audit_status text not null default 'pending', detail_pruned_at text not null default '',
         created_at text not null, updated_at text not null, unique(batch_id, batch_updated_at, owner_auth_user_id)
       );
       create index if not exists idx_expenses_feishu_submissions_owner on expenses_feishu_submissions(owner_auth_user_id, created_at desc);
@@ -777,6 +778,7 @@ export class ExpensesFeishuIntegration {
     if (!submissionColumns.some((column) => column.name === 'connection_id')) this.db.exec("alter table expenses_feishu_submissions add column connection_id text not null default 'primary'")
     if (!submissionColumns.some((column) => column.name === 'connection_revision')) this.db.exec('alter table expenses_feishu_submissions add column connection_revision integer not null default 1')
     if (!submissionColumns.some((column) => column.name === 'connection_name')) this.db.exec("alter table expenses_feishu_submissions add column connection_name text not null default ''")
+    if (!submissionColumns.some((column) => column.name === 'detail_pruned_at')) this.db.exec("alter table expenses_feishu_submissions add column detail_pruned_at text not null default ''")
     this.db.exec(`
       insert or ignore into expenses_feishu_connection_drafts_v2(
         connection_id,auth_user_id,name,approval_name,app_id,encrypted_app_secret,encrypted_verification_token,tenant_key,
@@ -1317,7 +1319,7 @@ export class ExpensesFeishuIntegration {
   listInbox(actor: ExpensesActor): FeishuApprovalRecord[] {
     const baseQuery = `select s.id,s.batch_id,s.owner_auth_user_id,s.actor_username,s.actor_display_name,
       s.batch_title,s.total_amount_cents,s.invoice_count,
-      s.connection_id,s.connection_name,
+      s.connection_id,s.connection_name,s.detail_pruned_at,
       s.updated_at as submitted_at, e.event_status,e.updated_at as event_updated_at
       from expenses_feishu_submissions s
       left join (
@@ -1331,11 +1333,10 @@ export class ExpensesFeishuIntegration {
         )
       ) e on e.connection_id=s.connection_id and e.instance_code=s.instance_code
       where (?=1 or s.owner_auth_user_id=?) and s.status='submitted' and s.instance_code<>''
-      order by s.updated_at desc, s.id desc limit ?`
+      order by s.updated_at desc, s.id desc`
     const rows = this.db.prepare(baseQuery).all(
       actor.isPlatformAdmin ? 1 : 0,
       actor.authUserId,
-      actor.isPlatformAdmin ? 100 : 3,
     ) as unknown as InboxRow[]
     return rows.map((row) => {
       const legacyDetail = (!row.batch_title || row.invoice_count === 0)
@@ -1352,6 +1353,7 @@ export class ExpensesFeishuIntegration {
           : eventStatus === 'CANCELED' || eventStatus === 'DELETED'
             ? 'canceled'
             : 'pending'
+      const isOwn = row.owner_auth_user_id === actor.authUserId
       return {
         id: row.id,
         connectionId: row.connection_id,
@@ -1362,7 +1364,8 @@ export class ExpensesFeishuIntegration {
           displayName: row.actor_display_name || row.actor_username,
           username: row.actor_username,
         },
-        canOpenDetail: row.owner_auth_user_id === actor.authUserId,
+        isOwn,
+        canOpenDetail: isOwn && !row.detail_pruned_at,
         status,
         totalAmountCents: row.total_amount_cents || legacyInvoices.reduce((sum, item) => sum + (item.amount_cents ?? 0), 0),
         invoiceCount: row.invoice_count || legacyInvoices.length,
@@ -1373,19 +1376,11 @@ export class ExpensesFeishuIntegration {
   }
   listPrunableApprovalBatchIds(actor: ExpensesActor): string[] {
     return (this.db.prepare(`select batch_id from expenses_feishu_submissions
-      where owner_auth_user_id=? and status='submitted' and instance_code<>''
+      where owner_auth_user_id=? and status='submitted' and instance_code<>'' and detail_pruned_at=''
       order by updated_at desc, id desc limit -1 offset 3`).all(actor.authUserId) as Array<{ batch_id: string }>).map((row) => row.batch_id)
   }
-  deleteApprovalHistory(batchId: string, actor: ExpensesActor) {
-    const rows = this.db.prepare('select connection_id,instance_code from expenses_feishu_submissions where batch_id=? and owner_auth_user_id=?').all(batchId, actor.authUserId) as Array<{ connection_id: string; instance_code: string }>
-    const removeSubmission = this.db.prepare('delete from expenses_feishu_submissions where batch_id=? and owner_auth_user_id=?')
-    const removeEvent = this.db.prepare('delete from expenses_feishu_events_v2 where connection_id=? and instance_code=?')
-    this.db.exec('begin immediate')
-    try {
-      removeSubmission.run(batchId, actor.authUserId)
-      for (const row of rows) if (row.instance_code) removeEvent.run(row.connection_id, row.instance_code)
-      this.db.exec('commit')
-    } catch (error) { this.db.exec('rollback'); throw error }
+  markApprovalDetailPruned(batchId: string, actor: ExpensesActor) {
+    this.db.prepare("update expenses_feishu_submissions set detail_pruned_at=? where batch_id=? and owner_auth_user_id=? and detail_pruned_at=''").run(this.timestamp(), batchId, actor.authUserId)
   }
   listIdentityLinks(actor: ExpensesActor, connectionIdInput: unknown = CONNECTION_ID) {
     this.requireAdmin(actor)

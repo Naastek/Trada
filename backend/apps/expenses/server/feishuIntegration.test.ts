@@ -1395,7 +1395,7 @@ describe('Expenses Feishu integration', () => {
     integration.close()
   })
 
-  it('maps rejected approvals and retains only the latest three records per user', async () => {
+  it('maps rejected approvals while retaining every summary and pruning only old file details', async () => {
     const { integration } = await fixture()
     const db = (integration as unknown as { db: DatabaseSync }).db
     const insert = db.prepare(`insert into expenses_feishu_submissions
@@ -1408,9 +1408,14 @@ describe('Expenses Feishu integration', () => {
     db.prepare(`insert into expenses_feishu_events(id,instance_code,applicant_feishu_user_id,event_status,status,attempts,error_message,created_at,updated_at)
       values(?,?,?,?, 'complete',0,'',?,?)`).run('event-3', 'instance-3', 'feishu-user-1', 'REJECTED', '2026-07-23T02:00:00.000Z', '2026-07-23T02:00:00.000Z')
 
-    expect(integration.listInbox(actor)).toHaveLength(3)
+    expect(integration.listInbox(actor)).toHaveLength(4)
     expect(integration.listInbox(actor)[0]).toMatchObject({ batchId: 'b-3', status: 'rejected', totalAmountCents: 40_000 })
     expect(integration.listPrunableApprovalBatchIds(actor)).toEqual(['b-0'])
+    integration.markApprovalDetailPruned('b-0', actor)
+    expect(integration.listPrunableApprovalBatchIds(actor)).toEqual([])
+    expect(integration.listInbox(actor)).toEqual(expect.arrayContaining([
+      expect.objectContaining({ batchId: 'b-0', canOpenDetail: false }),
+    ]))
     integration.close()
   })
 
@@ -1434,11 +1439,13 @@ describe('Expenses Feishu integration', () => {
       expect.objectContaining({
         batchId: 'other-batch',
         submittedBy: { displayName: '李四', username: 'li-si' },
+        isOwn: false,
         canOpenDetail: false,
       }),
       expect.objectContaining({
         batchId: 'own-batch',
         submittedBy: { displayName: '张三', username: 'user' },
+        isOwn: true,
         canOpenDetail: true,
       }),
     ])
