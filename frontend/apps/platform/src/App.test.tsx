@@ -4,12 +4,13 @@ import '@testing-library/jest-dom/vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { useState } from 'react'
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, render as renderWithTestingLibrary, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { TRADA_LOGIN_PATH, TRADA_PUBLIC_ROOT_PATH } from '@trada/shared/runtimeTopology'
 import { Modal, useConfirmDialog } from '@trada/ui/surfaces'
 import { AppShell } from '@trada/ui/shell'
+import { ToastProvider } from '@trada/ui/toast'
 
 import { App } from './App'
 import { ChangeOwnPasswordPanel } from './components/ChangeOwnPasswordPanel'
@@ -26,6 +27,16 @@ const changeOwnPasswordPanelSource = readFileSync(resolve(__dirname, 'components
 const idManagerSource = readFileSync(resolve(__dirname, 'routes/IdManager.tsx'), 'utf8')
 const accountTableSource = readFileSync(resolve(__dirname, 'components/AccountTable.tsx'), 'utf8')
 const permissionDebugSource = readFileSync(resolve(__dirname, 'routes/PermissionDebug.tsx'), 'utf8')
+
+function render(
+  ui: Parameters<typeof renderWithTestingLibrary>[0],
+  options?: Parameters<typeof renderWithTestingLibrary>[1],
+) {
+  return renderWithTestingLibrary(
+    <ToastProvider eventName={PASSAUTH_TOAST_EVENT}>{ui}</ToastProvider>,
+    options,
+  )
+}
 
 function cssBlock(source: string, selector: string) {
   const start = source.indexOf(`${selector} {`)

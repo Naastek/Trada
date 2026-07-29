@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render as renderWithTestingLibrary, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
@@ -7,6 +7,7 @@ import App from './App'
 import { requestJson } from './api/client'
 import { Page } from './components/Primitives'
 import { STOKA_TOAST_EVENT } from './components/toastEvents'
+import { ToastProvider } from '@trada/ui/toast'
 
 function resolveCssImport(fromFile: string, importPath: string): string {
   if (importPath.startsWith('@trada/ui/')) {
@@ -27,6 +28,16 @@ function readCssWithImports(filePath: string, visited = new Set<string>()): stri
 const appStyles = readCssWithImports(resolve(__dirname, 'App.css'))
 const appSource = readFileSync(resolve(__dirname, 'App.tsx'), 'utf8')
 const operationGuideSource = readFileSync(resolve(__dirname, 'pages/system/StokaOperationGuide.tsx'), 'utf8')
+
+function render(
+  ui: Parameters<typeof renderWithTestingLibrary>[0],
+  options?: Parameters<typeof renderWithTestingLibrary>[1],
+) {
+  return renderWithTestingLibrary(
+    <ToastProvider eventName={STOKA_TOAST_EVENT}>{ui}</ToastProvider>,
+    options,
+  )
+}
 
 const adminUser = {
   id: 'USER-ADMIN',

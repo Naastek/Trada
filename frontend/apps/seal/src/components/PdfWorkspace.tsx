@@ -10,7 +10,7 @@ import {
 import { GripVertical, Minus, PanelLeftClose, PanelLeftOpen, Plus, RotateCcw, RotateCw, Trash2 } from 'lucide-react'
 import * as pdfjsLib from 'pdfjs-dist'
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.mjs?url'
-import { EmptyState } from '@trada/ui/states'
+import { EmptyState, ErrorState } from '@trada/ui/states'
 
 import type { SealAssetVersion, SealLayer } from '../../shared/types'
 import { assetImageUrl } from '../api/client'
@@ -1010,7 +1010,7 @@ export function PdfWorkspace({
 
   return (
     <div className={workspaceClassName} style={workspaceStyle}>
-      {error ? <p className="error-banner">{error}</p> : null}
+      {error ? <ErrorState message={error} /> : null}
       {selectedConsecutiveLayers.length > 0 ? (
         <ConsecutiveSealPreview
           collapsed={consecutivePreviewCollapsed}

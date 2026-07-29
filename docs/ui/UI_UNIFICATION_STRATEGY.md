@@ -1,7 +1,7 @@
 # Trada UI 统一化策略
 
 > 归属：UI 治理 / Phase 5
-> 最后更新：2026-07-20
+> 最后更新：2026-07-29
 > 依据：[UI_AUDIT_REPORT.md](UI_AUDIT_REPORT.md)、[STOKA_HEADER_DESCRIPTION_RCA.md](STOKA_HEADER_DESCRIPTION_RCA.md)
 
 ## 1. 核心原则
@@ -22,6 +22,7 @@
 | 侧栏/导航/布局 CSS（`.sidebar`/`.nav-item`/`.mobile-header`/`.workspace`/`.panel`/`.stack`/`.main-content`） | `@trada/ui/styles/*.css` | 是 | 不允许应用重写共享布局选择器；密度差异走 token |
 | Modal/Drawer | `@trada/ui/surfaces` `Modal` | 是 | 业务专用抽屉（如 Seal PDF 工作区）保留 |
 | 状态（Empty/Loading/Error/Success/无权限） | 新增共享状态组件（`@trada/ui` 状态族） | 是 | 业务专用空态文案按页面 |
+| 瞬时通知（info/loading/success/error） | `@trada/ui/toast` `ToastProvider` + App adapter | 是 | 事件名、业务文案和显式 tone 由应用决定；不得自建队列/视口 |
 | 权限表达（显隐/禁用/说明） | 新增共享 `PermissionGate` + 统一「无权限说明」 | 是 | 具体角色判断逻辑按应用 |
 | 表单基元 | `@trada/ui/form` + `@trada/ui/choiceSelect` + `@trada/ui/controls` | 是 | 业务字段组件（ArrivalDateField 等）按应用，但单选选项必须落到共享自定义选择控件，禁止原生 `<select>` |
 | 按钮/IconButton | `@trada/ui/controls` | 是（已达成） | — |
@@ -57,7 +58,7 @@
 
 ## 5. 必须统一 / 允许业务例外（清单）
 
-**必须统一（交 Codex）**：五个应用统一消费页头 SoT；AppShell + 壳层 CSS 上移；Modal 统一；共享状态组件 + 补齐 empty/error；PermissionGate + 无权限说明；表单基元统一（移除 FormDesk 重复包装、Platform/Seal 裸控件）。
+**必须统一（交 Codex）**：五个应用统一消费页头 SoT；AppShell + 壳层 CSS 上移；Modal 统一；共享状态组件 + 补齐 empty/error；瞬时通知统一走共享 Toast Provider；PermissionGate + 无权限说明；表单基元统一（移除 FormDesk 重复包装、Platform/Seal 裸控件）。
 
 **允许业务例外（保留）**：各应用导航项与分组、业务字段/业务表单逻辑、Stoka `TableSystem`/覆盖率组件、Seal PDF 工作区与盖章交互、各应用品牌名与短动作副标题（经统一组件接收 props）。
 
@@ -76,6 +77,8 @@
 - [ ] 业务例外是否用显式 prop 声明并在策略文档登记？
 - [ ] 是否新增了与 `@trada/ui` 重名的本地组件或 CSS？
 - [ ] 是否新增原生 `<select>`、native select 兼容组件或导入别名绕过？（禁止；字段场景用 `SelectField`，紧凑场景用 `ChoiceSelectControl`）
+- [ ] 瞬时通知是否走唯一共享 `ToastProvider` / App adapter，显式选择 tone；持续状态是否仍留在 states/表单内？
+- [ ] loading Toast 是否用同一 id 更新为 success/error 或 dismiss；是否误用 `alert()` / 系统 `Notification` / 本地通知视口？
 
 **Regression Checklist（UI）**：
 - [ ] 跨应用页头一致性测试通过（默认紧凑，标题 `sr-only`）。
@@ -83,6 +86,7 @@
 - [ ] 内容 padding/rhythm 只来自 token + 共享组件；应用未 shadow 共享布局选择器。
 - [ ] 卡片标题、分组标题和 `Page description` 规则符合 §3。
 - [ ] 原生选择控件护栏通过：五个应用不渲染 `<select>`，共享表单不导出 native select 兼容组件。
+- [ ] 五应用入口都挂载共享 `ToastProvider`；无本地 toast CSS/队列、浏览器 alert 或系统 Notification；loading 生命周期有终态测试。
 - [ ] 五应用 build + 各自 `test:run` 通过。
 
 ## 8. 实施顺序（先低风险高价值，逐步深入）
@@ -94,6 +98,7 @@
 5. ✅ PermissionGate + 无权限说明统一（CX7a `4f1ca249`）。
 6. ✅ 表单基元统一完成：五个应用的单选业务选项已迁到 `SelectField` / `ChoiceSelectControl`，原生 `<select>` 与 native select 兼容组件由全库护栏禁止。
 7. ✅ AppShell 组件抽取完成：FormDesk、Stoka、Seal、Expenses 已迁移；Platform/PassAuth 是下方登记的 review-approved exception，**不迁移**。
+8. ✅ 瞬时通知统一：五应用入口挂载共享 `ToastProvider`，FormDesk 本地 Toast 与 Seal/Expenses 分散反馈迁移；共享接口支持 loading 原位更新到 success/error。
 
 > 每一步都是独立任务，逐步验证后合并；**不一次性把高风险大重构盲推到生产**。AppShell（§8.7）已按「设计共享 API → 只读 review → 逐应用迁移 + 逐应用 commit/deploy/smoke」完成 Seal/FormDesk/Stoka 迁移；Platform/PassAuth 例外见下方登记。
 

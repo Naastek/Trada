@@ -1198,14 +1198,6 @@
   background: var(--color-surface-subtle);
 }
 
-.toast-container {
-  --trada-toast-border: var(--color-border-panel);
-  --trada-toast-background: var(--color-surface);
-  --trada-toast-shadow: 0 12px 32px color-mix(in srgb, var(--color-brand-strong) 12%, transparent);
-  --trada-toast-success-color: var(--coverage-covered-fg);
-  --trada-toast-error-color: var(--color-danger);
-}
-
 .confirm-message {
   margin: 0;
   color: var(--color-text-secondary);
@@ -1230,8 +1222,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .drill-drawer__scrim,
-  .drill-drawer__panel,
-  .toast {
+  .drill-drawer__panel {
     animation: none !important;
     transform: none !important;
   }

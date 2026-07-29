@@ -1,10 +1,12 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { ComponentProps } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ToastProvider } from '@trada/ui/toast'
 import { Workbench } from './Workbench'
 import { applyReclassificationResponse, persistBatchItemReclassification } from './workbenchMove'
 import type { Batch, BatchItem, Exception } from '../api/client'
 import { selectChoice } from '../testChoice'
+import { EXPENSES_TOAST_EVENT } from './toastEvents'
 
 const api = vi.hoisted(() => ({ batchAttachmentFileUrl: vi.fn(() => '/itinerary.pdf'), batchItemFileUrl: vi.fn(() => '/preview.pdf'), batchItemReadablePreviewUrl: vi.fn(() => '/readable-preview.png'), createBatch: vi.fn(), deleteBatch: vi.fn(), deleteBatchAttachment: vi.fn(), deleteBatchItem: vi.fn(), downloadBatchExport: vi.fn(), fetchBatch: vi.fn(), fetchBatches: vi.fn(), fetchFeishuStatus: vi.fn(), fetchReceiptAccountSetting: vi.fn(), isRuleWritePartialFailure: vi.fn((value: unknown) => typeof value === 'object' && value !== null && 'status' in value && value.status === 503), previewFeishuSubmission: vi.fn(), recognizeMissingBatchItems: vi.fn(), reclassifyItem: vi.fn(), reclassifyItems: vi.fn(), reorderItems: vi.fn(), rerecognizeBatchItem: vi.fn(), resolveException: vi.fn(), saveReceiptAccountSetting: vi.fn(), submitFeishuApproval: vi.fn(), updateBatchItem: vi.fn(), uploadBatchAttachments: vi.fn(), uploadBatchItems: vi.fn() }))
 vi.mock('../api/client', () => api)
@@ -19,7 +21,7 @@ function renderLoaded(payload = { batch, items: [autoItem, exceptionItem, itiner
   api.createBatch.mockResolvedValue({ batch })
   api.uploadBatchItems.mockResolvedValue({ items: payload.items, exceptions: payload.exceptions })
   api.fetchBatch.mockResolvedValue(payload)
-  return render(<Workbench categories={['交通费', '办公费']} {...props} />)
+  return render(<ToastProvider eventName={EXPENSES_TOAST_EVENT}><Workbench categories={['交通费', '办公费']} {...props} /></ToastProvider>)
 }
 function uploadInput() {
   const input = document.querySelector<HTMLInputElement>('.workbench-queue-import .file-input-native')
@@ -214,7 +216,8 @@ describe('Workbench', () => {
   it('previews and confirms a review-mode Feishu reimbursement submission', async () => {
     const preview = { batchId: batch.id, batchUpdatedAt: batch.updated_at, connectionId: 'primary', connectionName: '主飞书', connectionRevision: 2, reimbursementPerson: 'Operator', totalAmountCents: 4800, invoiceCount: 1, summary: '报销人：Operator\n报销总金额：¥48.00', details: [{ category: '交通费', reimbursementType: '市内交通', amountCents: 4800, invoiceCount: 1 }], submitMode: 'review', accountOptionId: 'bank-option', accountBindingKey: 'account-v1', feishuUserId: 'feishu-operator', feishuUserName: '飞书操作员', attachments: ['报销明细.xlsx', '报销附件.pdf'], itineraryAttachments: [], companyField: { widgetId: 'company', name: '所属公司', required: true, options: [{ value: 'company-shanghai', label: '上海实创食品科技有限公司' }] }, connectFields: [] }
     api.previewFeishuSubmission.mockResolvedValue(preview)
-    api.submitFeishuApproval.mockResolvedValue({ instanceCode: 'instance-1', status: 'submitted', duplicate: false, localAuditPending: false })
+    let resolveSubmission!: (value: { instanceCode: string; status: 'submitted'; duplicate: boolean; localAuditPending: boolean }) => void
+    api.submitFeishuApproval.mockImplementation(() => new Promise((resolve) => { resolveSubmission = resolve }))
     renderLoaded({ batch, items: [autoItem], exceptions: [] })
     await uploadFile()
 
@@ -233,7 +236,13 @@ describe('Workbench', () => {
     fireEvent.click(screen.getByRole('option', { name: '上海实创食品科技有限公司' }))
     fireEvent.click(screen.getByRole('button', { name: '确认并提交' }))
     await waitFor(() => expect(api.submitFeishuApproval).toHaveBeenCalledWith(batch.id, { ...preview, connectionId: 'primary', companyOptionId: 'company-shanghai', reviewedItemIds: [autoItem.id] }))
+    const loadingToast = await screen.findByText('正在提交飞书审批…')
+    const toastId = loadingToast.closest<HTMLElement>('[data-toast-id]')?.dataset.toastId
+    expect(toastId).toBeTruthy()
+    resolveSubmission({ instanceCode: 'instance-1', status: 'submitted', duplicate: false, localAuditPending: false })
     expect(await screen.findByText('已提交飞书审批，工作台已清空。可在“审批进展”查看后续状态。')).toBeInTheDocument()
+    expect(document.querySelector(`[data-toast-id="${toastId}"]`)).toHaveTextContent('已提交飞书审批，工作台已清空。可在“审批进展”查看后续状态。')
+    expect(document.querySelector('.workbench-success')).not.toBeInTheDocument()
   })
 
   it('submits the native receipt account selected in the final review modal', async () => {
@@ -421,7 +430,8 @@ describe('Workbench', () => {
   it('shows an OpenAPI submission failure without claiming success', async () => {
     const preview = { batchId: batch.id, batchUpdatedAt: batch.updated_at, connectionId: 'primary', connectionName: '主飞书', connectionRevision: 2, reimbursementPerson: 'Operator', totalAmountCents: 4800, invoiceCount: 1, summary: '报销人：Operator', details: [{ category: '交通费', reimbursementType: '交通费', amountCents: 4800, invoiceCount: 1 }], submitMode: 'review', accountOptionId: 'bank-option', accountBindingKey: 'account-v1', feishuUserId: 'feishu-operator', feishuUserName: '飞书操作员', attachments: ['报销明细.xlsx', '报销附件.pdf'], connectFields: [] }
     api.previewFeishuSubmission.mockResolvedValue(preview)
-    api.submitFeishuApproval.mockRejectedValue(new Error('飞书附件上传失败'))
+    let rejectSubmission!: (reason?: unknown) => void
+    api.submitFeishuApproval.mockImplementation(() => new Promise((_resolve, reject) => { rejectSubmission = reject }))
     renderLoaded({ batch, items: [autoItem], exceptions: [] })
     await uploadFile()
 
@@ -430,8 +440,15 @@ describe('Workbench', () => {
     loadReviewPreview()
     fireEvent.click(screen.getByRole('button', { name: '确认本张无误' }))
     fireEvent.click(screen.getByRole('button', { name: '确认并提交' }))
+    const loadingToast = await screen.findByText('正在提交飞书审批…')
+    const toastId = loadingToast.closest<HTMLElement>('[data-toast-id]')?.dataset.toastId
+    expect(toastId).toBeTruthy()
+    rejectSubmission(new Error('飞书附件上传失败'))
     const failure = await screen.findByRole('alert')
     expect(failure).toHaveTextContent('飞书附件上传失败')
+    expect(failure).toHaveClass('trada-toast')
+    expect(failure).toHaveAttribute('data-toast-id', toastId)
+    expect(screen.getByRole('heading', { name: '提交前核对发票' }).closest('[role="dialog"]')?.querySelector('.error-message')).toBeNull()
     expect(screen.getByRole('heading', { name: '提交前核对发票' })).toBeInTheDocument()
     expect(screen.queryByText(/已提交飞书审批/)).not.toBeInTheDocument()
   })
@@ -809,7 +826,7 @@ describe('Workbench', () => {
     const onActiveBatchChange = vi.fn()
     api.fetchBatches.mockResolvedValue({ batches: [{ ...batch, item_count: 3 }] })
     api.fetchBatch.mockResolvedValue({ batch, items: [autoItem], exceptions: [] })
-    render(<Workbench activeBatchId={batch.id} categories={['交通费']} onActiveBatchChange={onActiveBatchChange} />)
+    render(<ToastProvider eventName={EXPENSES_TOAST_EVENT}><Workbench activeBatchId={batch.id} categories={['交通费']} onActiveBatchChange={onActiveBatchChange} /></ToastProvider>)
 
     expect(await screen.findByRole('button', { name: '拖动 交通发票.pdf 以调整分类' })).toBeInTheDocument()
     expect(screen.getByText(/当前：未命名批次/)).toBeInTheDocument()
@@ -869,7 +886,7 @@ describe('Workbench', () => {
     api.fetchBatches.mockResolvedValue({ batches: [{ ...batch, item_count: 3 }] })
     api.fetchBatch.mockResolvedValue({ batch, items: [autoItem], exceptions: [] })
     api.deleteBatch.mockResolvedValue({ deleted: batch.id })
-    render(<Workbench activeBatchId={batch.id} categories={['交通费']} onActiveBatchChange={onActiveBatchChange} />)
+    render(<ToastProvider eventName={EXPENSES_TOAST_EVENT}><Workbench activeBatchId={batch.id} categories={['交通费']} onActiveBatchChange={onActiveBatchChange} /></ToastProvider>)
 
     await screen.findByRole('button', { name: '拖动 交通发票.pdf 以调整分类' })
     fireEvent.click(screen.getByRole('button', { name: /删除批次：未命名批次/ }))
@@ -1587,7 +1604,7 @@ describe('Workbench duplicate warnings', () => {
   api.fetchBatches.mockResolvedValue({ batches: [batch] })
   api.fetchBatch.mockResolvedValueOnce(payload).mockResolvedValueOnce({ batch, items: [autoItem], exceptions: [] })
   api.deleteBatchItem.mockResolvedValue({ deleted: duplicate.id })
-  render(<Workbench activeBatchId={batch.id} categories={['交通费']} />)
+  render(<ToastProvider eventName={EXPENSES_TOAST_EVENT}><Workbench activeBatchId={batch.id} categories={['交通费']} /></ToastProvider>)
 
   const pending = await screen.findByRole('region', { name: '待处理 分类' })
   expect(within(pending).getByText('疑似重复票据（1 组）')).toBeInTheDocument()
@@ -1612,7 +1629,7 @@ describe('Workbench duplicate warnings', () => {
   api.fetchBatches.mockResolvedValue({ batches: [batch] })
   api.fetchBatch.mockResolvedValueOnce({ batch, items: [autoItem, later, third], exceptions: [] }).mockResolvedValueOnce({ batch, items: [{ ...later, duplicate_warning: null }], exceptions: [] })
   api.deleteBatchItem.mockResolvedValue({ deleted: 'item' })
-  render(<Workbench activeBatchId={batch.id} categories={['交通费']} />)
+  render(<ToastProvider eventName={EXPENSES_TOAST_EVENT}><Workbench activeBatchId={batch.id} categories={['交通费']} /></ToastProvider>)
 
   expect(await screen.findByText('疑似重复票据（1 组）')).toBeInTheDocument()
   const duplicateReview = screen.getByRole('group', { name: '重复票据只保留一张：交通发票.pdf 与 后上传发票.pdf 与 第三张发票.pdf' })
@@ -1637,7 +1654,7 @@ describe('Workbench duplicate warnings', () => {
   api.fetchBatches.mockResolvedValue({ batches: [batch] })
   api.fetchBatch.mockResolvedValueOnce({ batch, items: [laterOriginal, firstDuplicate, secondOriginal, secondDuplicate], exceptions: [] }).mockResolvedValueOnce({ batch, items: [{ ...firstDuplicate, duplicate_warning: null }, secondOriginal], exceptions: [] })
   api.deleteBatchItem.mockResolvedValue({ deleted: 'item' })
-  render(<Workbench activeBatchId={batch.id} categories={['交通费', '办公费']} />)
+  render(<ToastProvider eventName={EXPENSES_TOAST_EVENT}><Workbench activeBatchId={batch.id} categories={['交通费', '办公费']} /></ToastProvider>)
 
   expect(await screen.findByText('疑似重复票据（2 组）')).toBeInTheDocument()
   openDetail(laterOriginal.original_filename)

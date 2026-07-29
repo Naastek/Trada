@@ -447,6 +447,53 @@ test('Platform and FormDesk reserve native confirmation for FormDesk beforeunloa
   )
 })
 
+test('apps use shared transient notifications instead of browser or system alerts', async () => {
+  const files = await collectAppSrcFiles(
+    (name) => /\.(ts|tsx)$/.test(name) && !/\.(test|spec)\./.test(name) && name !== 'designMode.ts',
+  )
+  const forbiddenPatterns = [
+    { label: 'browser alert()', pattern: /\b(?:window\.)?alert\s*\(/g },
+    { label: 'system Notification constructor', pattern: /\bnew\s+Notification\s*\(/g },
+    { label: 'system Notification permission', pattern: /\bNotification\.requestPermission\s*\(/g },
+  ]
+  const violations = []
+
+  for (const fileUrl of files) {
+    const source = await readFile(fileUrl, 'utf8')
+    for (const { label, pattern } of forbiddenPatterns) {
+      for (const match of source.matchAll(pattern)) {
+        violations.push(`${repoPath(fileUrl)}:${lineNumberAt(source, match.index)} ${label}`)
+      }
+    }
+  }
+
+  assert.deepEqual(
+    violations,
+    [],
+    `Transient feedback must use @trada/ui/toast; browser alerts and operating-system notifications fragment placement and lifecycle:${formatList(violations)}`,
+  )
+})
+
+test('app CSS does not create a second toast or notification viewport', async () => {
+  const cssFiles = await collectAppSrcFiles((name) => name.endsWith('.css'))
+  const localToastSelector = /(^|[\s>+~,#])\.(?:toast(?:[-_][\w-]+)?|notification-(?:toast|viewport))(?:$|[\s>+~,.:[#])/i
+  const violations = []
+
+  for (const fileUrl of cssFiles) {
+    const source = await readFile(fileUrl, 'utf8')
+    for (const rule of collectCssRules(source)) {
+      if (!splitSelectorList(rule.selector).some((selector) => localToastSelector.test(selector))) continue
+      violations.push(`${repoPath(fileUrl)}:${rule.line} ${rule.selector}`)
+    }
+  }
+
+  assert.deepEqual(
+    violations,
+    [],
+    `Toast placement, geometry, palette, and motion belong to @trada/ui/toast.css; apps must not create local toast selectors:${formatList(violations)}`,
+  )
+})
+
 test('FormDesk does not override shared shell or simple Modal root selectors', async () => {
   const formDeskCssUrl = new URL('formdesk/src/App.css', appSourceRoot)
   const source = await readFile(formDeskCssUrl, 'utf8')

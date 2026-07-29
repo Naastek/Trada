@@ -226,12 +226,48 @@ Stoka 标准业务表格统一使用 `frontend/apps/stoka/src/components/TableSy
   - `@trada/ui/surfaces`：`Page`（**所有应用页头的唯一来源**，见下「页头单一来源与显示规则」）、`Section`（>=2 个相关面板的外部分组标题唯一模式）、`Panel` / `CollapsiblePanel`、`Modal` / `ModalActions` / `ConfirmDialog` / `useConfirmDialog`（通用确认/编辑弹窗一律走共享 Modal，禁止手写 dialog 或调用 `window.confirm`；只有浏览器同步离页/`beforeunload` 契约允许保留原生确认）。共享 Modal 负责初始聚焦、Tab 焦点约束、允许时 Escape 关闭和关闭后恢复触发点；业务专用抽屉如 Seal PDF 工作区除外。
   - `@trada/ui/shell`：`AppSwitchMenu`（软件切换菜单）、`SidebarCollapseButton`（统一侧栏折叠按钮）、`PermissionDebugFloatingNotice`（模拟账号提示条）。
   - `@trada/ui/states`：`LoadingState` / `EmptyState` / `ErrorState` / `SuccessState`（加载/空/错误/成功统一状态表达）、`PermissionGate`（`allowed` + `fallback`，统一权限显隐；前端隐藏不替代后端鉴权）。
+  - `@trada/ui/toast`：`ToastProvider` / `createToastDispatcher`（五应用唯一的瞬时通知队列、视口、层级、动效和生命周期实现；调用边界见下「瞬时通知与持久状态」）。
   - `@trada/ui/authScreens`：`PassAuthRedirectScreen` / `AccessDeniedScreen`。
   - `@trada/ui/choiceSelect`、`@trada/ui/motion`、`@trada/ui/appSwitch`：既有共享实现。
   - 基础 CSS：`@trada/ui/styles.css`（聚合 `styles/foundation.css` 松石绿设计 token/控件/字段/登录、`styles/components.css` 面板/表单/弹窗/文字动作、`styles/shell.css` 侧栏/导航/软件切换/移动菜单/模拟提示）。各应用入口先引入 `@trada/ui/motion.css`，再 `@import '@trada/ui/styles.css'`，最后叠加本应用样式。
 - **保留各应用本地（业务相关）**：Stoka 的 `TableSystem`/`DataTable`、覆盖率组件、`ImportFlow`、状态色与表格/工作台 CSS、业务页面；FormDesk 的 `DraftWorkbench`、`DocumentPreview`、签章系统、制单/设置业务 CSS。各应用的侧栏折叠修饰类与导航分组结构因导航模型不同而各自保留（Stoka 按业务域 `nav-group`，FormDesk 主导航+账号导航 `nav-separator`），但软件切换菜单、品牌折叠、底部用户区、移动菜单、模拟提示这些一致的壳层 chrome 走共享组件。
 
 页面层不在自己代码里手写 `primary-button`、`form-grid`、`row-actions` 等控件 class，统一用上述共享组件。全库 `ui-unification-guards.test.mjs` 动态扫描五个应用并锁定不使用原生 `select` 或已退役的 native select 兼容组件；Stoka 的 `ControlSystemUsage`、`ChoiceSelectUsage` 继续覆盖应用内采用。Stoka 通过 `frontend/apps/stoka/src/components/Primitives.ts` 统一 re-export 共享基元；其余应用直接从 `@trada/ui/*` 取用。
+
+### 瞬时通知与持久状态（硬规则）
+
+瞬时通知只有一个 source of truth：`@trada/ui/toast`。PassAuth、FormDesk、Stoka、Seal、Expenses 的 React 入口各挂载一个 `ToastProvider`，应用内只保留一个由 `createToastDispatcher` 创建的事件 adapter；队列、固定右上视口、z-index、动效、可访问性、自动关闭和 loading 生命周期都由共享 module 负责。应用不得自建 toast state/timer/viewport/CSS，不得使用 `alert()`、`window.alert()` 或浏览器/操作系统 `Notification` 代替站内反馈。
+
+调用判断：
+
+- 用户触发的短操作已结束，需要跨当前控件确认结果：使用 Toast，并显式传 `info` / `success` / `error`。
+- 短操作正在后台执行且需要跨弹窗或页面持续可见：先发 `loading` Toast；它默认不自动关闭，必须用同一 id `update` 成 `success` / `error`，或明确 `dismiss`。
+- 页面首次加载、路由懒加载、表格/面板持续加载：使用 `LoadingState` 或控件 busy 状态，不发 Toast。
+- 空数据、权限拒绝、需要用户重试或会阻止后续操作的错误：使用 `EmptyState` / `PermissionGate` / `ErrorState`，保留在发生位置。
+- 字段校验、审批条件缺失、上传预检：显示在字段、表单或业务流程内，不发会自动消失的 Toast。
+- 带下载、确认、修复等下一步动作的成功/失败结果：使用 `Modal` 或带 action 的状态组件；不能把 CTA 塞进 Toast。
+- 飞书审批进展、收件箱消息等可回看的业务事实属于持久业务记录；可以额外提示一次 Toast，但 Toast 不能代替记录本身。
+
+入口与调用示例：
+
+```tsx
+const EXPENSES_TOAST_EVENT = 'expenses:toast'
+const notify = createToastDispatcher(EXPENSES_TOAST_EVENT)
+
+<ToastProvider eventName={EXPENSES_TOAST_EVENT}>
+  <App />
+</ToastProvider>
+
+const toastId = notify('正在提交飞书审批…', 'loading', { durationMs: null })
+try {
+  await submit()
+  if (toastId) notify.update(toastId, '飞书审批已提交。', 'success')
+} catch (error) {
+  if (toastId) notify.update(toastId, errorMessage(error), 'error')
+}
+```
+
+事件名、业务文案、错误翻译和何时触发由应用 adapter / 调用方负责；共享 module 不读取业务数据，也不根据业务对象决定文案。新增调用必须显式选择 tone，不得新增各应用自己的“按文案猜类型”规则。`loading` 分支必须在成功、失败、取消和提前返回路径上终结，防止永久悬挂。
 
 ### 页头单一来源与显示规则（硬规则）
 
@@ -384,8 +420,9 @@ Stoka 用户客户范围属于 Stoka 本地业务权限。它可以显示在 Sto
 7. 账号生命周期统一接入 PassAuth：创建账号、共享状态、密码修改或重置不在新软件内实现。
 8. 新软件只保留本应用 profile 绑定和自助资料；业务权限如需统一管理，提供内部管理 API，由 PassAuth 调用并显示摘要，权限仍由本应用保存。
 9. 提供加载、空状态、错误、无权限、保存成功和危险确认状态。
-10. 写测试锁定 shell token、移动菜单、权限边界和关键业务操作。
-11. 接入前跑该应用测试；跨 platform/auth 或共享切换时跑相关根目录验证。
+10. 在入口挂载共享 `ToastProvider` 并创建唯一 App adapter；瞬时反馈不得另建通知视口。
+11. 写测试锁定 shell token、移动菜单、通知入口、权限边界和关键业务操作。
+12. 接入前跑该应用测试；跨 platform/auth 或共享切换时跑相关根目录验证。
 
 ## 验收清单
 
@@ -402,5 +439,6 @@ Stoka 用户客户范围属于 Stoka 本地业务权限。它可以显示在 Sto
 - 页头标题/描述只走共享 `@trada/ui/surfaces` `Page`，默认紧凑（标题 `sr-only`、无装饰描述），可见标题用 `showTitle` 显式声明并登记。
 - 通用确认/编辑弹窗走共享 `Modal`，未手写 dialog（业务专用抽屉除外）。
 - 加载/空/错误/成功/无权限状态走共享状态组件，五应用一致。
+- 五应用入口各有且只有一个共享 `ToastProvider`；瞬时 `info/loading/success/error` 走共享 dispatcher，loading 会原位结束，不存在本地 toast 或系统通知。
 - 未在 `frontend/apps/*/src` 新增手写壳层/页头/控件 class（护栏测试通过）。
 - 新增后端能力已判断是否需要前端入口；不需要的标注豁免原因（见 [API_TO_UI_COVERAGE_CHECKLIST.md](../checklists/API_TO_UI_COVERAGE_CHECKLIST.md)）。

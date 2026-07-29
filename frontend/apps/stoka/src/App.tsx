@@ -15,9 +15,7 @@ import { useAppData } from './hooks/useAppData'
 import { useSessionGuard } from './hooks/useSessionGuard'
 import { useViewState } from './hooks/useViewState'
 import { PassAuthRedirectPage, AccessDeniedPage } from './pages/auth/AuthPages'
-import { ToastContainer } from './components/Toast'
-import { STOKA_TOAST_EVENT } from './components/toastEvents'
-import { useToast } from './hooks/useToast'
+import { dispatchToast } from './components/toastEvents'
 import { PlanModelSelector } from './components/PlanModelSelector'
 import { ContentRefreshTransition } from './components/ContentRefreshTransition'
 import { Button, Page, SegmentedControl } from './components/Primitives'
@@ -25,7 +23,6 @@ import { IconButton } from '@trada/ui/controls'
 import { SessionExpiredDialog } from '@trada/ui/authScreens'
 import { AppShell, MobileMenuLogoutAction, PermissionDebugFloatingNotice as PermissionDebugNotice } from '@trada/ui/shell'
 import { ErrorState } from '@trada/ui/states'
-import { useToastEventListener } from '@trada/ui/toast'
 import { DEFAULT_PLAN_MODEL, normalizePlanModel, type PlanModel } from './planModel'
 
 const CoverageBoardPage = lazy(() =>
@@ -254,7 +251,6 @@ function StokaWorkspace({
   const [sidebarNavScrolling, setSidebarNavScrolling] = useState(false)
   const sidebarNavScrollTimerRef = useRef<number | null>(null)
   const { data, loading, loadError, reload } = useAppData({ user })
-  const { toasts, pushToast } = useToast()
   const sessionExpired = useSessionGuard(!loggingOut && !restoreReloginRequired)
   const visibleNavGroups = useMemo(
     () =>
@@ -300,8 +296,6 @@ function StokaWorkspace({
   useEffect(() => {
     setMobileMenuOpen(false)
   }, [activeView])
-
-  useToastEventListener(STOKA_TOAST_EVENT, pushToast)
 
   useEffect(() => {
     return () => {
@@ -404,9 +398,9 @@ function StokaWorkspace({
       await requestJson('/api/auth/permission-debug', { method: 'DELETE' })
       removePassAuthDebugQuery()
       await onPermissionDebugExit()
-      pushToast('已回到默认账号。', 'success')
+      dispatchToast('已回到默认账号。', 'success')
     } catch (error) {
-      pushToast(error instanceof Error ? error.message : '退出模拟失败。', 'error')
+      dispatchToast(error instanceof Error ? error.message : '退出模拟失败。', 'error')
     } finally {
       setPermissionDebugExiting(false)
     }
@@ -422,7 +416,7 @@ function StokaWorkspace({
       })
       onUserPreferencesChange(preferences)
     } catch (error) {
-      pushToast(error instanceof Error ? error.message : '计划口径偏好保存失败。', 'error')
+      dispatchToast(error instanceof Error ? error.message : '计划口径偏好保存失败。', 'error')
     } finally {
       setSavingPlanModel(false)
     }
@@ -732,7 +726,6 @@ function StokaWorkspace({
       }}
       overlay={
         <>
-          <ToastContainer toasts={toasts} />
           {logoutError && !sessionExpired ? (
             <ErrorState
               className="logout-error-banner"

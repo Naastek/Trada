@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 
 import { MotionList, MotionSurface } from './motion'
 
-export type ToastTone = 'info' | 'success' | 'error'
+export type ToastTone = 'info' | 'loading' | 'success' | 'error'
 
 export type ToastItem = {
   id: string
@@ -11,11 +11,24 @@ export type ToastItem = {
 }
 
 export type ToastEventDetail = {
-  message: string
+  action?: 'show' | 'update' | 'dismiss'
+  durationMs?: number | null
+  id?: string
+  message?: string
   tone?: ToastTone
 }
 
 export type ToastToneResolver = (message: string) => ToastTone
+
+export type ToastOptions = {
+  durationMs?: number | null
+}
+
+export type ToastDispatcher = {
+  (message: string, tone?: ToastTone, options?: ToastOptions): string | false
+  dismiss: (id: string) => boolean
+  update: (id: string, message: string, tone?: ToastTone, options?: ToastOptions) => boolean
+}
 
 export const DEFAULT_TOAST_DURATION_MS = 3200
 
@@ -29,70 +42,165 @@ function normalizeMessage(message: string) {
   return message.trim()
 }
 
+function nextToastId() {
+  return `toast-${Date.now()}-${++toastSequence}`
+}
+
+function dispatchToastEvent(eventName: string, detail: ToastEventDetail) {
+  if (typeof window === 'undefined') return false
+  window.dispatchEvent(new CustomEvent<ToastEventDetail>(eventName, { detail }))
+  return true
+}
+
 /**
  * Creates an App-local event adapter. Event names and business wording stay at
- * the call site; the shared seam owns only delivery mechanics and toast data.
+ * the call site; the shared seam owns delivery, queue, loading lifecycle,
+ * accessibility, placement, and motion.
  */
-export function createToastDispatcher(eventName: string, resolveTone?: ToastToneResolver) {
-  return (message: string, tone?: ToastTone) => {
+export function createToastDispatcher(eventName: string, resolveTone?: ToastToneResolver): ToastDispatcher {
+  const dispatch = ((message: string, tone?: ToastTone, options: ToastOptions = {}) => {
     const normalizedMessage = normalizeMessage(message)
-    if (typeof window === 'undefined' || !normalizedMessage) return false
+    if (!normalizedMessage) return false
 
-    window.dispatchEvent(new CustomEvent<ToastEventDetail>(eventName, {
-      detail: {
-        message: normalizedMessage,
-        tone: tone ?? resolveTone?.(normalizedMessage) ?? 'info',
-      },
-    }))
-    return true
+    const id = nextToastId()
+    if (!dispatchToastEvent(eventName, {
+      action: 'show',
+      durationMs: options.durationMs,
+      id,
+      message: normalizedMessage,
+      tone: tone ?? resolveTone?.(normalizedMessage) ?? 'info',
+    })) return false
+    return id
+  }) as ToastDispatcher
+
+  dispatch.update = (id: string, message: string, tone?: ToastTone, options: ToastOptions = {}) => {
+    const normalizedId = id.trim()
+    const normalizedMessage = normalizeMessage(message)
+    if (!normalizedId || !normalizedMessage) return false
+    return dispatchToastEvent(eventName, {
+      action: 'update',
+      durationMs: options.durationMs,
+      id: normalizedId,
+      message: normalizedMessage,
+      tone: tone ?? resolveTone?.(normalizedMessage) ?? 'info',
+    })
   }
+
+  dispatch.dismiss = (id: string) => {
+    const normalizedId = id.trim()
+    if (!normalizedId) return false
+    return dispatchToastEvent(eventName, { action: 'dismiss', id: normalizedId })
+  }
+
+  return dispatch
 }
 
 export function useToast({ durationMs = DEFAULT_TOAST_DURATION_MS }: { durationMs?: number } = {}) {
   const [toasts, setToasts] = useState<ToastItem[]>([])
-  const timersRef = useRef(new Set<number>())
+  const timersRef = useRef(new Map<string, number>())
 
-  const removeToast = useCallback((id: string) => {
-    setToasts((rows) => rows.filter((row) => row.id !== id))
+  const clearToastTimer = useCallback((id: string) => {
+    const timer = timersRef.current.get(id)
+    if (timer === undefined) return
+    window.clearTimeout(timer)
+    timersRef.current.delete(id)
   }, [])
 
-  const pushToast = useCallback((message: string, tone: ToastTone = 'info') => {
+  const removeToast = useCallback((id: string) => {
+    clearToastTimer(id)
+    setToasts((rows) => rows.filter((row) => row.id !== id))
+  }, [clearToastTimer])
+
+  const scheduleToastRemoval = useCallback((id: string, tone: ToastTone, requestedDurationMs?: number | null) => {
+    clearToastTimer(id)
+    const resolvedDurationMs = requestedDurationMs === undefined
+      ? tone === 'loading' ? null : durationMs
+      : requestedDurationMs
+    if (resolvedDurationMs === null) return
+
+    const timer = window.setTimeout(() => {
+      timersRef.current.delete(id)
+      setToasts((rows) => rows.filter((row) => row.id !== id))
+    }, Math.max(0, resolvedDurationMs))
+    timersRef.current.set(id, timer)
+  }, [clearToastTimer, durationMs])
+
+  const pushToast = useCallback((message: string, tone: ToastTone = 'info', options: ToastOptions & { id?: string } = {}) => {
     const normalizedMessage = normalizeMessage(message)
     if (!normalizedMessage) return null
 
-    const id = `toast-${Date.now()}-${++toastSequence}`
-    setToasts((rows) => [...rows, { id, message: normalizedMessage, tone }])
-    const timer = window.setTimeout(() => {
-      timersRef.current.delete(timer)
-      removeToast(id)
-    }, durationMs)
-    timersRef.current.add(timer)
+    const id = options.id?.trim() || nextToastId()
+    setToasts((rows) => {
+      const item = { id, message: normalizedMessage, tone }
+      return rows.some((row) => row.id === id)
+        ? rows.map((row) => row.id === id ? item : row)
+        : [...rows, item]
+    })
+    scheduleToastRemoval(id, tone, options.durationMs)
     return id
-  }, [durationMs, removeToast])
+  }, [scheduleToastRemoval])
+
+  const updateToast = useCallback((id: string, message: string, tone: ToastTone = 'info', options: ToastOptions = {}) => {
+    const normalizedId = id.trim()
+    const normalizedMessage = normalizeMessage(message)
+    if (!normalizedId || !normalizedMessage) return false
+
+    setToasts((rows) => {
+      const item = { id: normalizedId, message: normalizedMessage, tone }
+      return rows.some((row) => row.id === normalizedId)
+        ? rows.map((row) => row.id === normalizedId ? item : row)
+        : [...rows, item]
+    })
+    scheduleToastRemoval(normalizedId, tone, options.durationMs)
+    return true
+  }, [scheduleToastRemoval])
 
   useEffect(() => () => {
-    for (const timer of timersRef.current) {
+    for (const timer of timersRef.current.values()) {
       window.clearTimeout(timer)
     }
     timersRef.current.clear()
   }, [])
 
-  return { toasts, pushToast, removeToast }
+  return { toasts, pushToast, updateToast, removeToast }
+}
+
+type ToastController = {
+  pushToast: (message: string, tone?: ToastTone, options?: ToastOptions & { id?: string }) => unknown
+  removeToast: (id: string) => unknown
+  updateToast: (id: string, message: string, tone?: ToastTone, options?: ToastOptions) => unknown
 }
 
 /** Listens to one App-owned event name and removes that listener on unmount. */
-export function useToastEventListener(eventName: string, pushToast: (message: string, tone?: ToastTone) => unknown) {
+export function useToastEventListener(
+  eventName: string,
+  controller: ToastController | ((message: string, tone?: ToastTone) => unknown),
+) {
+  const pushToast = typeof controller === 'function' ? controller : controller.pushToast
+  const updateToast = typeof controller === 'function' ? null : controller.updateToast
+  const removeToast = typeof controller === 'function' ? null : controller.removeToast
+
   useEffect(() => {
     function handleToast(event: Event) {
       const detail = (event as CustomEvent<ToastEventDetail>).detail
+      const id = detail?.id?.trim()
+      if (detail?.action === 'dismiss') {
+        if (id) removeToast?.(id)
+        return
+      }
+
       const message = detail?.message?.trim()
       if (!message) return
-      pushToast(message, detail.tone ?? 'info')
+      if (detail.action === 'update' && id && updateToast) {
+        updateToast(id, message, detail.tone ?? 'info', { durationMs: detail.durationMs })
+        return
+      }
+      pushToast(message, detail.tone ?? 'info', { durationMs: detail.durationMs, id })
     }
 
     window.addEventListener(eventName, handleToast)
     return () => window.removeEventListener(eventName, handleToast)
-  }, [eventName, pushToast])
+  }, [eventName, pushToast, removeToast, updateToast])
 }
 
 export function ToastViewport({
@@ -114,8 +222,10 @@ export function ToastViewport({
             toastClassName,
             toastClassName && `${toastClassName}--${toast.tone}`,
           ])}
+          aria-busy={toast.tone === 'loading' || undefined}
           data-toast-id={toast.id}
           key={toast.id}
+          role={toast.tone === 'error' ? 'alert' : 'status'}
           variant="toast"
         >
           {toast.message}
@@ -144,4 +254,16 @@ export function ToastMessage({
   }, [dispatch, message, tone])
 
   return null
+}
+
+export function ToastProvider({ children, eventName }: { children: ReactNode; eventName: string }) {
+  const controller = useToast()
+  useToastEventListener(eventName, controller)
+
+  return (
+    <>
+      {children}
+      <ToastViewport toasts={controller.toasts} />
+    </>
+  )
 }

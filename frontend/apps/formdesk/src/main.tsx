@@ -1,8 +1,11 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
+import { ToastProvider } from '@trada/ui/toast'
 
 import App from './App'
+import { FORMDESK_TOAST_EVENT } from './components/toastEvents'
 import '@trada/ui/motion.css'
+import '@trada/ui/toast.css'
 import './App.css'
 
 async function renderFormDeskApp() {
@@ -13,7 +16,9 @@ async function renderFormDeskApp() {
 
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
-      <App />
+      <ToastProvider eventName={FORMDESK_TOAST_EVENT}>
+        <App />
+      </ToastProvider>
     </StrictMode>,
   )
 }

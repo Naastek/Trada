@@ -9,6 +9,7 @@ import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
 import { batchAttachmentFileUrl, batchItemFileUrl, batchItemReadablePreviewUrl, createBatch, deleteBatch, deleteBatchAttachment, deleteBatchItem, downloadBatchExport, fetchBatch, fetchBatches, fetchFeishuStatus, fetchReceiptAccountSetting, isRuleWritePartialFailure, previewFeishuSubmission, recognizeMissingBatchItems, reclassifyItems, reorderItems, rerecognizeBatchItem, resolveException, saveReceiptAccountSetting, submitFeishuApproval, updateBatchItem, uploadBatchAttachments, uploadBatchItems, type BatchAttachment, type BatchItem, type BatchSummary, type Exception, type FeishuApprovalRecord, type FeishuConnection, type FeishuPreview } from '../api/client'
 import { isRailwayInvoiceFilename } from '../railwayTicket'
 import { SubmissionReviewModal } from './SubmissionReviewModal'
+import { dispatchExpensesToast } from './toastEvents'
 import { applyReclassificationResponse, persistBatchItemReclassification, type WorkbenchBatchPayload } from './workbenchMove'
 
 type BatchPayload = WorkbenchBatchPayload
@@ -31,7 +32,6 @@ function groupByUpload(items: BatchItem[]) {
 }
 function visibleItems(items: BatchItem[]) { return ordered(items).filter((item) => item.kind === 'invoice') }
 function exportOrder(items: BatchItem[]) { return visibleItems(items).map((item) => item.id) }
-function uploadResultMessage(added: number, attachments = 0) { return attachments ? `已添加 ${added} 个发票文件；识别到 ${attachments} 个行程单，已归入其他附件。` : `已添加 ${added} 个发票文件。` }
 function withSortOrder(items: BatchItem[], order: string[]) { const rank = new Map(order.map((id, index) => [id, index])); return items.map((item) => rank.has(item.id) ? { ...item, sort_order: rank.get(item.id)! } : item) }
 function mergeById<T extends { id: string }>(current: T[], additions: T[]) { const added = new Map(additions.map((entry) => [entry.id, entry])); return [...current.map((entry) => added.get(entry.id) ?? entry), ...additions.filter((entry) => !current.some((currentEntry) => currentEntry.id === entry.id))] }
 function isSelectableCategory(category: string) { return !RESERVED_WORKBENCH_CATEGORY_NAMES.has(category) }
@@ -197,7 +197,6 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
   const [deletingAttachmentId, setDeletingAttachmentId] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-  const [uploadResult, setUploadResult] = useState('')
   const [movingIds, setMovingIds] = useState<Set<string>>(new Set())
   const movingIdsRef = useRef(new Set<string>())
   const [activeDragItemId, setActiveDragItemId] = useState<string | null>(null)
@@ -289,7 +288,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
     setFiles(selectedFiles.filter((file) => !isLikelyItineraryFile(file)))
     if (selectedItineraries.length) {
       setItineraryFiles((current) => mergeFiles(current, selectedItineraries))
-      setUploadResult(`已将 ${selectedItineraries.length} 个行程单移到独立附件区，请单独上传。`)
+      dispatchExpensesToast(`已将 ${selectedItineraries.length} 个行程单移到独立附件区，请单独上传。`, 'info')
     }
   }
   useEffect(() => {
@@ -408,7 +407,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
   function openBatch(batchId: string) {
     if (movingCurrentBatch || deletingItemId || uploading || uploadingItineraries || deletingAttachmentId) return
     discardPendingItinerariesBefore(() => discardDirtyDetailBefore(() => {
-      setError(''); setUploadResult('')
+      setError('')
       if (batchId === activeBatchId && data?.batch.id === batchId) { void refreshBatch(batchId); return }
       activeBatchIdRef.current = batchId
       setTargetBatchId(batchId)
@@ -438,7 +437,6 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
       clearFiles()
       clearItineraryFiles()
       setError('')
-      setUploadResult('')
       setBatchAuthoritative(false)
       setAuthoritativeFetchFailed(false)
       onActiveBatchChange(null)
@@ -457,7 +455,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
       const response = await updateBatchItem(data.batch.id, selectedItem.id, { classification_category: detailDraft.category, amount: parsedAmount, invoice_type: detailDraft.invoiceType, tax_amount: detailDraft.invoiceType === '增值税专用发票' ? parsedTaxAmount : null, note: detailDraft.note, ...(selectedItem.requires_manual_review ? { confirm_information: true as const } : {}) })
       setData((current) => current ? applyReclassificationResponse(current, response) : current)
       setDetailBaseline(detailDraft)
-      setUploadResult(selectedItem.requires_manual_review ? `已确认“${selectedItem.original_filename}”的图片识别信息。` : `已保存“${selectedItem.original_filename}”的信息。`)
+      dispatchExpensesToast(selectedItem.requires_manual_review ? `已确认“${selectedItem.original_filename}”的图片识别信息。` : `已保存“${selectedItem.original_filename}”的信息。`, 'success')
       const next = exportItems.find((item) => item.id !== selectedItem.id && item.requires_manual_review && !item.information_confirmed)
       if (next) {
         const nextDraft = detailDraftFor(next)
@@ -471,7 +469,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
   async function upload() {
     if (files.length === 0 || loading || uploadingItineraries || batchUploadInFlightRef.current || (data && batchMutationsBlocked)) return
     let batch = data?.batch
-    batchUploadInFlightRef.current = true; setUploading(true); setError(''); setUploadResult('')
+    batchUploadInFlightRef.current = true; setUploading(true); setError('')
     try {
       if (!batch) {
         const createdBatch = (await createBatch(defaultBatchTitle())).batch
@@ -491,8 +489,9 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
       setData((current) => current?.batch.id === originatingBatchId ? { ...current, items: mergeById(current.items, response.items), attachments: mergeById(current.attachments ?? [], detectedAttachments), exceptions: mergeById(current.exceptions, response.exceptions) } : current)
       setBatchAuthoritative(false)
       clearFiles()
-      setUploadResult(detectedAttachments.length ? `已添加 ${response.items.length} 个发票文件，识别到的行程单已归入其他附件。` : `已添加 ${response.items.length} 个文件。`)
-      if (await refreshBatch(originatingBatchId)) setUploadResult(detectedAttachments.length ? uploadResultMessage(response.items.length, detectedAttachments.length) : `已添加 ${response.items.length} 个文件。`)
+      const uploadResult = detectedAttachments.length ? `已添加 ${response.items.length} 个发票文件；识别到 ${detectedAttachments.length} 个行程单，已归入其他附件。` : `已添加 ${response.items.length} 个文件。`
+      await refreshBatch(originatingBatchId)
+      dispatchExpensesToast(uploadResult, 'success')
       void loadBatches()
     } catch (cause) { if (!batch || activeBatchIdRef.current === batch.id) setError(errorMessage(cause, '上传文件失败')) }
     finally { batchUploadInFlightRef.current = false; setUploading(false) }
@@ -500,7 +499,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
   async function uploadItineraries() {
     if (itineraryFiles.length === 0 || uploading || uploadingItineraries || batchUploadInFlightRef.current || (data && batchMutationsBlocked)) return
     let batch = data?.batch
-    batchUploadInFlightRef.current = true; setUploadingItineraries(true); setError(''); setUploadResult('')
+    batchUploadInFlightRef.current = true; setUploadingItineraries(true); setError('')
     try {
       if (!batch) {
         const createdBatch = (await createBatch(defaultBatchTitle())).batch
@@ -516,7 +515,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
       if (activeBatchIdRef.current !== batchId) return
       setData((current) => current?.batch.id === batchId ? { ...current, attachments: mergeById(current.attachments ?? [], response.attachments) } : current)
       clearItineraryFiles()
-      setUploadResult(`已添加 ${response.attachments.length} 个其他附件，将随本批次一同提交飞书。`)
+      dispatchExpensesToast(`已添加 ${response.attachments.length} 个其他附件，将随本批次一同提交飞书。`, 'success')
       await refreshBatch(batchId)
       void loadBatches()
     } catch (cause) { if (!batch || activeBatchIdRef.current === batch.id) setError(errorMessage(cause, '上传其他附件失败')) }
@@ -531,7 +530,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
     try {
       await deleteBatchAttachment(batchId, attachment.id)
       setData((current) => current?.batch.id === batchId ? { ...current, attachments: (current.attachments ?? []).filter((entry) => entry.id !== attachment.id) } : current)
-      setUploadResult(`已删除其他附件“${attachment.original_filename}”。`)
+      dispatchExpensesToast(`已删除其他附件“${attachment.original_filename}”。`, 'success')
     } catch (cause) { setError(errorMessage(cause, '删除其他附件失败')) }
     finally { setDeletingAttachmentId('') }
   }
@@ -575,7 +574,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
       if (activeBatchIdRef.current !== batchId) return
       setData(response)
       setSelectedItemIds(new Set())
-      setUploadResult(`已将 ${itemIds.length} 张发票归入“${category}”。`)
+      dispatchExpensesToast(`已将 ${itemIds.length} 张发票归入“${category}”。`, 'success')
       if (focusItemId) requestAnimationFrame(() => [...document.querySelectorAll<HTMLButtonElement>('[data-workbench-item-id]')].find((button) => button.dataset.workbenchItemId === focusItemId)?.focus())
     }).catch((cause) => { if (activeBatchIdRef.current === batchId) setError(errorMessage(cause, '批量调整分类失败')) }).finally(() => {
       itemIds.forEach((id) => movingIdsRef.current.delete(id)); setMovingIds(new Set(movingIdsRef.current))
@@ -612,7 +611,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
     } catch (cause) {
       if (input.applyAsDefault && isRuleWritePartialFailure(cause)) {
         await Promise.allSettled([onRefresh(), refreshBatch(data.batch.id)])
-        setUploadResult('异常处理和规则调整已保存并自动备份；待处理项目自动重算尚未完成，请稍后重试。')
+        dispatchExpensesToast('异常处理和规则调整已保存并自动备份；待处理项目自动重算尚未完成，请稍后重试。', 'info')
       } else setError(errorMessage(cause, '处理异常失败'))
     }
     finally { setResolvingId('') }
@@ -620,7 +619,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
   async function removeBatch(batch: BatchSummary) {
     if (batch.id === data?.batch.id && batchMutationsBlocked) return
     if (!(await confirm({ title: '删除报销批次', message: `确定删除“${batchLabel(batch)}”吗？`, impact: ['将永久删除批次中的全部文件和分类记录，并释放该账号的存储空间。'], confirmLabel: '删除批次' }))) return
-    setDeletingBatchId(batch.id); setError(''); setUploadResult('')
+    setDeletingBatchId(batch.id); setError('')
     try {
       await deleteBatch(batch.id)
       refreshSequence.current += 1
@@ -630,7 +629,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
         setTargetBatchId(null)
         setData(null); clearFiles(); setBatchAuthoritative(false); setAuthoritativeFetchFailed(false); onActiveBatchChange(null)
       }
-      setUploadResult('批次已删除，已释放对应的文件存储空间。')
+      dispatchExpensesToast('批次已删除，已释放对应的文件存储空间。', 'success')
     } catch (cause) { setError(errorMessage(cause, '删除批次失败')) }
     finally { setDeletingBatchId('') }
   }
@@ -639,15 +638,14 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
     const typeLabel = item.kind === 'itinerary' ? '行程单' : '发票'
     if (!(await confirm({ title: `删除${typeLabel}`, message: `确定从当前批次删除“${item.original_filename}”吗？`, impact: ['将永久删除该文件及其分类记录；如有已关联行程单，会转为待重新关联。'], confirmLabel: `删除${typeLabel}` }))) return
     const batchId = data.batch.id
-    setDeletingItemId(item.id); setError(''); setUploadResult('')
+    setDeletingItemId(item.id); setError('')
     try {
       await deleteBatchItem(batchId, item.id)
       setData((current) => current?.batch.id === batchId ? { ...current, items: current.items.filter((entry) => entry.id !== item.id), exceptions: current.exceptions.filter((entry) => entry.batch_item_id !== item.id) } : current)
       setSelectedItemId(null)
       setSelectedItemIds((current) => { const next = new Set(current); next.delete(item.id); return next })
       setBatchAuthoritative(false)
-      setUploadResult(`已删除“${item.original_filename}”，正在刷新批次。`)
-      if (await refreshBatch(batchId)) setUploadResult(`已从当前批次删除“${item.original_filename}”。`)
+      if (await refreshBatch(batchId)) dispatchExpensesToast(`已从当前批次删除“${item.original_filename}”。`, 'success')
       void loadBatches()
     } catch (cause) { setError(errorMessage(cause, `删除${typeLabel}失败`)) }
     finally { setDeletingItemId('') }
@@ -658,7 +656,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
     const batchId = data.batch.id
     const deletedIds = new Set<string>()
     const failedNames: string[] = []
-    setDeletingItemId('duplicates'); setError(''); setUploadResult('')
+    setDeletingItemId('duplicates'); setError('')
     for (const discard of discards) {
       try { await deleteBatchItem(batchId, discard.id); deletedIds.add(discard.id) }
       catch { failedNames.push(discard.original_filename) }
@@ -675,7 +673,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
     const refreshed = await refreshBatch(batchId)
     if (refreshed) {
       if (failedNames.length) setError(`已保留“${keep.original_filename}”，但另有 ${failedNames.length} 张删除失败，请重试：${failedNames.join('、')}`)
-      else setUploadResult(`已只保留“${keep.original_filename}”，本组其余票据已删除。`)
+      else dispatchExpensesToast(`已只保留“${keep.original_filename}”，本组其余票据已删除。`, 'success')
     }
     setDeletingItemId('')
     void loadBatches()
@@ -689,7 +687,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
     const deletedIds = new Set<string>()
     const failedNames: string[] = []
     const keptItemByDiscardId = new Map(plans.flatMap(({ keep, discards }) => discards.map((discard) => [discard.id, keep] as const)))
-    setDeletingItemId('duplicates'); setError(''); setUploadResult('')
+    setDeletingItemId('duplicates'); setError('')
     try {
       for (const { discards } of plans) {
         for (const discard of discards) {
@@ -710,7 +708,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
       const refreshed = await refreshBatch(batchId)
       if (refreshed) {
         if (failedNames.length) setError(`已删除 ${deletedIds.size} 张重复票据；另有 ${failedNames.length} 张删除失败，请重试：${failedNames.join('、')}`)
-        else setUploadResult(`已自动处理 ${plans.length} 组重复票据：每组保留排序最前的一张，共删除 ${deletedIds.size} 张。`)
+        else dispatchExpensesToast(`已自动处理 ${plans.length} 组重复票据：每组保留排序最前的一张，共删除 ${deletedIds.size} 张。`, 'success')
       } else {
         const deletionResult = failedNames.length ? `删除结果：已删除 ${deletedIds.size} 张，另有 ${failedNames.length} 张删除失败（${failedNames.join('、')}）。` : `删除结果：服务器已接受删除 ${deletedIds.size} 张；请重试加载以确认最新批次。`
         setError((current) => `${current} ${deletionResult}`.trim())
@@ -725,7 +723,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
     const batchId = data.batch.id
     const deletedIds = new Set<string>()
     const failedNames: string[] = []
-    setDeletingItemId('selection'); setError(''); setUploadResult('')
+    setDeletingItemId('selection'); setError('')
     for (const item of itemsToDelete) {
       try { await deleteBatchItem(batchId, item.id); deletedIds.add(item.id) }
       catch { failedNames.push(item.original_filename) }
@@ -739,7 +737,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
       const refreshed = await refreshBatch(batchId)
       if (refreshed) {
         if (failedNames.length) setError(`已删除 ${deletedIds.size} 张发票；另有 ${failedNames.length} 张删除失败，请重试：${failedNames.join('、')}`)
-        else setUploadResult(`已从当前批次删除 ${deletedIds.size} 张所选发票。`)
+        else dispatchExpensesToast(`已从当前批次删除 ${deletedIds.size} 张所选发票。`, 'success')
       }
     }
     setDeletingItemId('')
@@ -790,13 +788,14 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
     try {
       if (!navigator.clipboard?.writeText) throw new Error('当前浏览器不支持复制到剪贴板')
       await navigator.clipboard.writeText(reimbursementCopyText(currentUserName, exportItems, categoryNames))
-      setUploadResult('已复制报销信息。')
+      dispatchExpensesToast('已复制报销信息。', 'success')
     } catch (cause) { setError(errorMessage(cause, '复制报销信息失败')) }
     finally { setCopying(false) }
   }
   async function submitToFeishu() {
     if (!data || exportBlocked || feishuSubmitting) return
     const requestSequence = ++feishuPreviewRequestSequence.current
+    const toastId = dispatchExpensesToast('正在加载飞书提交信息…', 'loading', { durationMs: null })
     setFeishuSubmitting(true); setError(''); setFeishuPreviewLoading(true)
     try {
       const status = await fetchFeishuStatus()
@@ -817,8 +816,18 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
       setFeishuWorkflowValues({})
       setFeishuSubmitError('')
       setFeishuPreview(preview)
-    } catch (cause) { if (requestSequence === feishuPreviewRequestSequence.current) setError(errorMessage(cause, '提交飞书审批失败')) }
-    finally { if (requestSequence === feishuPreviewRequestSequence.current) { setFeishuSubmitting(false); setFeishuPreviewLoading(false) } }
+      if (toastId) dispatchExpensesToast.update(toastId, '飞书提交信息已加载，请完成提交前核对。', 'success')
+    } catch (cause) {
+      if (requestSequence === feishuPreviewRequestSequence.current && toastId) dispatchExpensesToast.update(toastId, errorMessage(cause, '提交飞书审批失败'), 'error')
+    }
+    finally {
+      if (requestSequence === feishuPreviewRequestSequence.current) {
+        setFeishuSubmitting(false)
+        setFeishuPreviewLoading(false)
+      } else if (toastId) {
+        dispatchExpensesToast.dismiss(toastId)
+      }
+    }
   }
   async function changeSubmissionConnection(connectionId: string) {
     if (!data || !connectionId || feishuSubmitting) return
@@ -842,7 +851,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
       const result = await saveReceiptAccountSetting(receiptAccountValue)
       setReceiptAccountValue(result.setting.value)
       setReceiptAccountOpen(false)
-      setUploadResult('收款账户设置已保存，提交飞书审批时会自动填写。')
+      dispatchExpensesToast('收款账户设置已保存，提交飞书审批时会自动填写。', 'success')
     } catch (cause) { setReceiptAccountError(errorMessage(cause, '收款账户设置保存失败')) }
     finally { setReceiptAccountSaving(false) }
   }
@@ -889,13 +898,14 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
   async function confirmFeishuSubmission(reviewedItemIds: string[]) {
     if (!data || !feishuPreview || feishuSubmitting) return
     if (feishuPreview.connectionId !== feishuConnectionId) { setFeishuSubmitError('飞书主体已变化，请重新加载提交信息。'); return }
+    const toastId = dispatchExpensesToast('正在提交飞书审批…', 'loading', { durationMs: null })
     setFeishuSubmitting(true); setFeishuSubmitError('')
     try {
       const submission = { ...feishuPreview, connectionId: feishuConnectionId, reviewedItemIds, ...(feishuPreview.companyField ? { companyOptionId: feishuCompanyOptionId } : {}), ...(feishuPreview.nativeAccountField ? { nativeAccountInstanceCode: feishuNativeAccountInstanceCode } : {}), ...(feishuPreview.workflowFields?.length ? { workflowValues: feishuWorkflowValues } : {}), ...(feishuPreview.connectFields.length ? { connectSelections: feishuConnectSelections } : {}) }
       const result = await submitFeishuApproval(data.batch.id, submission)
       const submittedBatchId = data.batch.id
+      const successMessage = feishuSubmissionMessage(result)
       setFeishuPreview(null)
-      setUploadResult(feishuSubmissionMessage(result))
       setBatches((current) => current.filter((batch) => batch.id !== submittedBatchId))
       activeBatchIdRef.current = null
       setTargetBatchId(null)
@@ -905,7 +915,10 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
       clearFiles()
       setBatchAuthoritative(false)
       onActiveBatchChange(null)
-    } catch (cause) { setFeishuSubmitError(errorMessage(cause, '提交飞书审批失败')) }
+      if (toastId) dispatchExpensesToast.update(toastId, successMessage, 'success')
+    } catch (cause) {
+      if (toastId) dispatchExpensesToast.update(toastId, errorMessage(cause, '提交飞书审批失败'), 'error')
+    }
     finally { setFeishuSubmitting(false) }
   }
   const hasPendingWork = duplicateGroups.length > 0 || standaloneOpenExceptions.length > 0
@@ -971,7 +984,6 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
       </div>}
     </section>
     {error ? <ErrorState message={error} action={authoritativeFetchFailed && data ? <Button onClick={() => void refreshBatch(data.batch.id)}>重试加载</Button> : <Button onClick={() => setError('')}>关闭</Button>} /> : null}
-    {uploadResult ? <p className="workbench-success" role="status">{uploadResult}</p> : null}
     {loading ? <LoadingState message="正在加载批次分类结果..." /> : null}
     <div className="workbench-flow">
       <aside className="workbench-queue" aria-label="上传队列" ref={queueRef}>

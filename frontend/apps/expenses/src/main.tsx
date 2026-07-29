@@ -1,8 +1,11 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
+import { ToastProvider } from '@trada/ui/toast'
 
 import App from './App'
+import { EXPENSES_TOAST_EVENT } from './components/toastEvents'
 import '@trada/ui/motion.css'
+import '@trada/ui/toast.css'
 import './App.css'
 
 async function renderExpensesApp() {
@@ -11,7 +14,7 @@ async function renderExpensesApp() {
     setupExpensesDesignMode()
   }
 
-  createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>)
+  createRoot(document.getElementById('root')!).render(<StrictMode><ToastProvider eventName={EXPENSES_TOAST_EVENT}><App /></ToastProvider></StrictMode>)
 }
 
 void renderExpensesApp()

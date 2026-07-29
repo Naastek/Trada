@@ -1926,17 +1926,6 @@ label {
   visibility: hidden;
 }
 
-.toast-container {
-  --trada-toast-border: #d7dfd8;
-  --trada-toast-background: #ffffff;
-  --trada-toast-color: #23302a;
-  --trada-toast-shadow: 0 12px 32px rgba(24, 36, 30, 0.14);
-  --trada-toast-success-border: rgba(34, 117, 76, 0.24);
-  --trada-toast-success-color: #1f5b3d;
-  --trada-toast-error-border: rgba(159, 47, 47, 0.26);
-  --trada-toast-error-color: #8a2c22;
-}
-
 @media (prefers-reduced-motion: no-preference) {
   .sidebar-app-switch[open] .sidebar-app-switch__menu,
   .mobile-menu {
@@ -1955,8 +1944,7 @@ label {
 @media (prefers-reduced-motion: reduce) {
   .passauth-layout,
   .passauth-nav-item,
-  .account-dialog,
-  .toast {
+  .account-dialog {
     animation: none !important;
     transform: none !important;
     transition-duration: 1ms !important;

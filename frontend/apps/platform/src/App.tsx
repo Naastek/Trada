@@ -19,13 +19,9 @@ import { AppSwitchMenu, MobileMenuLogoutAction, SidebarCollapseButton, useMobile
 import { ErrorState, LoadingState } from '@trada/ui/states'
 import { SessionExpiredDialog } from '@trada/ui/authScreens'
 import { useIdleSessionGuard } from '@trada/ui/sessionGuard'
-import { useToastEventListener } from '@trada/ui/toast'
 
 import { getCurrentAccount, logout, SESSION_EXPIRED_EVENT, type CurrentAccount } from './api'
 import { ChangeOwnPasswordPanel } from './components/ChangeOwnPasswordPanel'
-import { ToastContainer } from './components/Toast'
-import { PASSAUTH_TOAST_EVENT } from './components/toastEvents'
-import { useToast } from './hooks/useToast'
 import { IdManager } from './routes/IdManager'
 import { Login } from './routes/Login'
 import { PermissionDebug } from './routes/PermissionDebug'
@@ -261,7 +257,6 @@ function PassAuthWorkspace({
   const [view, setView] = useState<PassAuthView>(initialPassAuthView)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
-  const { toasts, pushToast } = useToast()
   const { headerRef: mobileHeaderRef, menuRef: mobileMenuRef } = useMobileNavigationDisclosure({
     open: mobileMenuOpen,
     onClose: () => setMobileMenuOpen(false),
@@ -279,8 +274,6 @@ function PassAuthWorkspace({
   useEffect(() => {
     setMobileMenuOpen(false)
   }, [view])
-
-  useToastEventListener(PASSAUTH_TOAST_EVENT, pushToast)
 
   function changeView(nextView: PassAuthView) {
     setView(nextView)
@@ -373,7 +366,6 @@ function PassAuthWorkspace({
           )}
         </ContentRefreshTransition>
       </main>
-      <ToastContainer toasts={toasts} />
       {logoutError && !sessionExpired ? (
         <ErrorState
           className="logout-error-banner"

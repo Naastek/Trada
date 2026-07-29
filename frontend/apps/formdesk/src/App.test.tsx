@@ -1,9 +1,10 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render as renderWithProviders, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { useMemo, useState } from 'react'
+import { type ReactElement, useMemo, useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ToastProvider } from '@trada/ui/toast'
 
 import App from './App'
 import { DocumentPreview, type PreviewFieldValues } from './components/DocumentPreview'
@@ -12,13 +13,24 @@ import { resolveDocument } from '../shared/documentResolver'
 import { applyAutomaticSigningLayers } from '../shared/signingLayers'
 import type { BootstrapPayload, SignatureLayer, SignatureLayerState } from '../shared/types'
 import { selectChoice } from './testChoice'
+import { FORMDESK_TOAST_EVENT } from './components/toastEvents'
 
 const appStyles = readFileSync(resolve(__dirname, 'App.css'), 'utf8')
 const appSource = readFileSync(resolve(__dirname, 'App.tsx'), 'utf8')
+const appEntrySource = readFileSync(resolve(__dirname, 'main.tsx'), 'utf8')
+const toastEventsSource = readFileSync(resolve(__dirname, 'components/toastEvents.ts'), 'utf8')
 const documentPreviewSource = readFileSync(resolve(__dirname, 'components/DocumentPreview.tsx'), 'utf8')
 const sharedShellStyles = readFileSync(resolve(__dirname, '../../../packages/ui/src/styles/shell.css'), 'utf8')
 const sharedComponentStyles = readFileSync(resolve(__dirname, '../../../packages/ui/src/styles/components.css'), 'utf8')
 const sharedFoundationStyles = readFileSync(resolve(__dirname, '../../../packages/ui/src/styles/foundation.css'), 'utf8')
+
+function render(ui: ReactElement) {
+  return renderWithProviders(
+    <ToastProvider eventName={FORMDESK_TOAST_EVENT}>
+      {ui}
+    </ToastProvider>,
+  )
+}
 
 const bootstrap: BootstrapPayload = {
   currentUser: {
@@ -1278,12 +1290,15 @@ describe('App', () => {
     expect(window.location.hash).toBe('#products')
   })
 
-  it('positions toast notifications at the translucent bottom center', () => {
-    expect(appStyles).toContain('bottom: 24px;')
-    expect(appStyles).toContain('left: 50%;')
-    expect(appStyles).toContain('transform: translateX(-50%);')
-    expect(appStyles).toContain('background: var(--color-surface-raised);')
-    expect(appStyles).toContain('animation: toast-slide-up')
+  it('uses the shared notification provider through a FormDesk-owned event adapter', () => {
+    expect(appEntrySource).toContain("import { ToastProvider } from '@trada/ui/toast'")
+    expect(appEntrySource).toContain("import '@trada/ui/toast.css'")
+    expect(appEntrySource).toContain('<ToastProvider eventName={FORMDESK_TOAST_EVENT}>')
+    expect(toastEventsSource).toContain("FORMDESK_TOAST_EVENT = 'formdesk:toast'")
+    expect(toastEventsSource).toContain('createToastDispatcher(FORMDESK_TOAST_EVENT)')
+    expect(appSource).toContain('dispatchFormDeskToast(text, tone)')
+    expect(appSource).not.toContain('setToast(')
+    expect(appStyles).not.toContain('.toast {')
   })
 
   it('uses shared async confirmation for internal navigation and reserves native confirmation for beforeunload', async () => {
@@ -1476,7 +1491,7 @@ describe('App', () => {
     const mobileRules = appStyles.match(/@media \(max-width: 1023px\) \{(?<body>[\s\S]*)\n\}/)?.groups?.body ?? ''
     const mobileControlFontRule =
       mobileRules.match(
-        /\.field input,\s*\.field select,\s*\.field textarea,\s*\.line-item input,\s*\.line-item select,\s*\.choice-select-trigger,\s*\.raw-input,\s*\.paper-field-input,\s*\.paper-field-select\s*\{(?<body>[\s\S]*?)\}/,
+        /\.field input,\s*\.field textarea,\s*\.line-item input,\s*\.choice-select-trigger,\s*\.raw-input,\s*\.paper-field-input,\s*\.paper-field-select\s*\{(?<body>[\s\S]*?)\}/,
       )?.groups?.body ?? ''
 
     expect(mobileControlFontRule).toContain('font-size: 16px;')

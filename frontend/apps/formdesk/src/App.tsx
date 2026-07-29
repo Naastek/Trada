@@ -33,6 +33,7 @@ import {
   SessionExpiredDialog,
 } from '@trada/ui/authScreens'
 import { useIdleSessionGuard } from '@trada/ui/sessionGuard'
+import type { ToastTone } from '@trada/ui/toast'
 
 import { recognizeDraftFromRawInput } from '../shared/autoFill'
 import {
@@ -79,6 +80,7 @@ import {
   revokePassAuthSession,
   SESSION_EXPIRED_EVENT,
 } from './api/client'
+import { dispatchFormDeskToast } from './components/toastEvents'
 import type {
   BootstrapPayload,
   ContractRecord,
@@ -113,7 +115,6 @@ type MasterDataSettingsPanel =
 type SettingsPanel = MasterDataSettingsPanel | 'signingPresets'
 type ViewKey = 'draft' | SettingsPanel | 'settings' | 'accounts'
 type DocumentSide = 'pickup' | 'delivery'
-type ToastTone = 'info' | 'success' | 'error'
 type FieldHighlight = false | 'required' | 'optional'
 
 type FormDeskPagePermissionKey =
@@ -172,11 +173,6 @@ const viewKeys: readonly ViewKey[] = [
   'settings',
   'accounts',
 ]
-interface ToastState {
-  text: string
-  tone: ToastTone
-}
-
 const SINGLE_VEHICLE_RAW_INPUT_TEMPLATE = `提货日期：
 起止地：
 车号：
@@ -3900,7 +3896,6 @@ export default function App() {
   const [loading, setLoading] = useState(initialAppState.loading)
   const [needsLogin, setNeedsLogin] = useState(false)
   const [accessDeniedMessage, setAccessDeniedMessage] = useState('')
-  const [toast, setToast] = useState<ToastState | null>(null)
   const [permissionDebugExiting, setPermissionDebugExiting] = useState(false)
   const [loggingOut, setLoggingOut] = useState(false)
   const [logoutError, setLogoutError] = useState('')
@@ -3915,8 +3910,7 @@ export default function App() {
   const sessionExpired = useSessionGuard(Boolean(bootstrap) && !needsLogin && !loggingOut)
 
   function pushToast(text: string, tone: ToastTone = 'info') {
-    setToast({ text, tone })
-    window.setTimeout(() => setToast(null), tone === 'error' ? 5200 : 3200)
+    dispatchFormDeskToast(text, tone)
   }
 
   function replaceBootstrapForActiveUser(payload: BootstrapPayload) {
@@ -4218,11 +4212,6 @@ export default function App() {
       }}
       overlay={
         <>
-          {toast ? (
-            <div className={`toast toast--${toast.tone}`} role={toast.tone === 'error' ? 'alert' : 'status'}>
-              {toast.text}
-            </div>
-          ) : null}
           {logoutError && !sessionExpired ? (
             <ErrorState
               className="logout-error-banner"

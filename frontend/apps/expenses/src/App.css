@@ -190,7 +190,6 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
 .workbench-file-input > span { color: var(--color-text); font-weight: 650; }
 .workbench-file-input input { width: 100%; padding: 8px; border: 1px dashed var(--color-border-medium); border-radius: 7px; background: var(--color-surface-subtle); }
 .workbench-file-input small, .workbench-hint, .workbench-export-note { color: var(--color-text-secondary); font-size: 12px; line-height: 1.5; }
-.workbench-success { margin: 12px 0 0; color: var(--color-brand); font-size: 13px; font-weight: 650; }
 .feishu-approval-table td { vertical-align: middle; }
 .feishu-approval-amount { display: grid; gap: 2px; }
 .feishu-approval-amount strong { color: var(--color-text); font-size: 16px; font-variant-numeric: tabular-nums; }

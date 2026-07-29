@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { selectChoice } from './testChoice'
+import { SEAL_TOAST_EVENT, type ToastEventDetail } from './components/toastEvents'
 
 vi.mock('./components/PdfWorkspace', () => ({
   PdfWorkspace: (props: {
@@ -178,6 +179,18 @@ function jsonResponse(body: unknown, status = 200) {
   })
 }
 
+const toastEventCleanups: Array<() => void> = []
+
+function collectToastEvents() {
+  const events: ToastEventDetail[] = []
+  const listener = (event: Event) => {
+    events.push((event as CustomEvent<ToastEventDetail>).detail)
+  }
+  window.addEventListener(SEAL_TOAST_EVENT, listener)
+  toastEventCleanups.push(() => window.removeEventListener(SEAL_TOAST_EVENT, listener))
+  return events
+}
+
 async function openDraft(title = '客户年度采购协议') {
   fireEvent.click(await screen.findByRole('button', { name: '草稿箱' }))
   fireEvent.click(await screen.findByRole('button', { name: `继续编辑 ${title}` }))
@@ -192,6 +205,7 @@ describe('Seal workspace', () => {
   })
 
   afterEach(() => {
+    toastEventCleanups.splice(0).forEach((cleanup) => cleanup())
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
   })
@@ -199,6 +213,14 @@ describe('Seal workspace', () => {
   it('renders archive download text links through shared controls', () => {
     expect(appSource).toContain('TextActionLink')
     expect(appSource).not.toContain('className="text-action"')
+  })
+
+  it('routes transient Seal feedback through the shared toast seam', () => {
+    expect(appSource).toContain('<ToastMessage dispatch={dispatchToast} message={error} tone="error" />')
+    expect(appSource).not.toContain('feishuSaveSuccess')
+    expect(appSource).not.toContain('className="error-banner"')
+    expect(appStyles).not.toContain('feishu-save-success-modal')
+    expect(appStyles).not.toContain('.error-banner')
   })
 
   it('keeps the current page selected when the app reloads', async () => {
@@ -416,7 +438,7 @@ describe('Seal workspace', () => {
     expect(appSource).toContain("import { EmptyState, LoadingState } from '@trada/ui/states'")
     expect(appSource).toContain('<LoadingState message="Seal 正在加载..." />')
     expect(appSource).toContain('<EmptyState className="asset-list-empty" title={null} message="当前文件夹暂无印章。" />')
-    expect(pdfWorkspaceSource).toContain("import { EmptyState } from '@trada/ui/states'")
+    expect(pdfWorkspaceSource).toContain("import { EmptyState, ErrorState } from '@trada/ui/states'")
     expect(pdfWorkspaceSource).toContain('className="pdf-empty-state"')
   })
 
@@ -909,6 +931,7 @@ describe('Seal workspace', () => {
   })
 
   it('reuses a newly created draft case without discarding non-empty layers when a dependent save is retried', async () => {
+    const toastEvents = collectToastEvents()
     const createdCase = {
       ...bootstrap.cases[0],
       id: 'case-retry',
@@ -953,7 +976,7 @@ describe('Seal workspace', () => {
     const leaveDialog = await screen.findByRole('dialog', { name: '离开前保存草稿？' })
     fireEvent.click(within(leaveDialog).getByRole('button', { name: '保存并离开' }))
 
-    expect(await screen.findByText('图层保存失败')).toBeInTheDocument()
+    await waitFor(() => expect(toastEvents).toContainEqual(expect.objectContaining({ message: '图层保存失败', tone: 'error' })))
     fireEvent.click(within(leaveDialog).getByRole('button', { name: '保存并离开' }))
 
     expect(await screen.findByRole('heading', { name: '草稿箱' })).toBeInTheDocument()
@@ -964,6 +987,7 @@ describe('Seal workspace', () => {
   })
 
   it('promotes a newly created case to a visible draft when a later save fails and the operator leaves', async () => {
+    const toastEvents = collectToastEvents()
     const createdCase = {
       ...bootstrap.cases[0],
       id: 'case-visible-after-failure',
@@ -1000,7 +1024,7 @@ describe('Seal workspace', () => {
     const leaveDialog = await screen.findByRole('dialog', { name: '离开前保存草稿？' })
     fireEvent.click(within(leaveDialog).getByRole('button', { name: '保存并离开' }))
 
-    expect(await screen.findByText('图层保存失败')).toBeInTheDocument()
+    await waitFor(() => expect(toastEvents).toContainEqual(expect.objectContaining({ message: '图层保存失败', tone: 'error' })))
     expect(within(leaveDialog).getByText(/服务器已创建可见草稿/)).toBeInTheDocument()
     fireEvent.click(within(leaveDialog).getByRole('button', { name: '保留已创建草稿并离开' }))
 
@@ -1050,6 +1074,7 @@ describe('Seal workspace', () => {
   })
 
   it('blocks formal archive export when an uploaded draft still has no title', async () => {
+    const toastEvents = collectToastEvents()
     const placeholderCase = {
       ...bootstrap.cases[0],
       id: 'case-placeholder',
@@ -1077,7 +1102,7 @@ describe('Seal workspace', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /正式提交并归档/ }))
 
-    expect(await screen.findByText('请先填写用印标题与事由')).toBeInTheDocument()
+    await waitFor(() => expect(toastEvents).toContainEqual(expect.objectContaining({ message: '请先填写用印标题与事由', tone: 'error' })))
     expect(fetchMock.mock.calls.some((call) => String(call[0]).endsWith('/api/cases/case-placeholder/finalize'))).toBe(false)
     expect(fetchMock.mock.calls.some((call) => String(call[0]).endsWith('/api/cases/case-placeholder/layers'))).toBe(false)
   })
@@ -1846,6 +1871,7 @@ describe('Seal workspace', () => {
   })
 
   it('lets Seal admins configure Feishu fields, company stamp matrices, and Trada user links', async () => {
+    const toastEvents = collectToastEvents()
     const connection = {
       id: 'tenant-a', name: '主体 A 飞书', appId: 'cli-a', appSecretConfigured: true,
       verificationTokenConfigured: true, tenantKey: 'tenant-a', approvalCode: 'approval-1',
@@ -1915,8 +1941,7 @@ describe('Seal workspace', () => {
     fireEvent.change(screen.getByLabelText('飞书用户名称'), { target: { value: '新飞书用户' } })
     fireEvent.click(screen.getByRole('button', { name: '保存用户匹配' }))
     expect(await screen.findByText('新飞书用户')).toBeInTheDocument()
-    expect(screen.getByRole('dialog', { name: '保存成功' })).toHaveTextContent('飞书用户匹配已保存。')
-    fireEvent.click(screen.getByRole('button', { name: '知道了' }))
+    await waitFor(() => expect(toastEvents).toContainEqual(expect.objectContaining({ message: '飞书用户匹配已保存。', tone: 'success' })))
 
     fireEvent.change(screen.getByLabelText('附件控件 ID'), { target: { value: 'new-files-widget' } })
     const saveMappingButton = screen.getByRole('button', { name: '保存字段及印章映射' })
@@ -1925,8 +1950,7 @@ describe('Seal workspace', () => {
       '/trada/seal/api/feishu/admin/connections/tenant-a/mapping',
       expect.objectContaining({ method: 'PUT', body: expect.stringContaining('new-files-widget') }),
     ))
-    expect(await screen.findByRole('dialog', { name: '保存成功' })).toHaveTextContent('飞书审批字段及印章映射已保存。')
-    fireEvent.click(screen.getByRole('button', { name: '知道了' }))
+    await waitFor(() => expect(toastEvents).toContainEqual(expect.objectContaining({ message: '飞书审批字段及印章映射已保存。', tone: 'success' })))
     await waitFor(() => expect(saveMappingButton).toBeEnabled())
 
     fireEvent.change(screen.getByLabelText('App ID'), { target: { value: 'cli-unsaved' } })
@@ -1938,6 +1962,7 @@ describe('Seal workspace', () => {
   })
 
   it('lets Seal admins explicitly add and validate a Feishu connection', async () => {
+    const toastEvents = collectToastEvents()
     const eligibleProfile = {
       authUserId: 'auth-user-operator', username: 'operator', displayName: 'Operator',
       role: 'operator', status: 'active', feishuCaseEligible: true,
@@ -2002,13 +2027,12 @@ describe('Seal workspace', () => {
         body: expect.stringContaining('app-secret-b'),
       }),
     ))
-    expect(await screen.findByRole('dialog', { name: '保存成功' })).toHaveTextContent('飞书连接已验证并保存。')
+    await waitFor(() => expect(toastEvents).toContainEqual(expect.objectContaining({ message: '飞书连接已验证并保存。', tone: 'success' })))
     expect(await screen.findByLabelText('公司主体控件 ID')).toBeInTheDocument()
     expect(screen.getByLabelText('附件控件 ID')).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '5. 飞书用户 ID × Trada 用户' })).toBeInTheDocument()
     expect(screen.getByText(/飞书事件回调地址：.*tenant-b\/events/)).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: '知道了' }))
     fireEvent.change(screen.getByLabelText('飞书用户 ID'), { target: { value: 'user-tenant-b' } })
     fireEvent.change(screen.getByLabelText('飞书用户名称'), { target: { value: '第二企业用户' } })
     const saveIdentityButton = screen.getByRole('button', { name: '保存用户匹配' })

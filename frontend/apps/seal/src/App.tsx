@@ -44,6 +44,7 @@ import { EmptyState, LoadingState } from '@trada/ui/states'
 import { ErrorState } from '@trada/ui/states'
 import { AppShell, MobileMenuLogoutAction } from '@trada/ui/shell'
 import { useIdleSessionGuard } from '@trada/ui/sessionGuard'
+import { ToastMessage } from '@trada/ui/toast'
 
 import {
   caseApprovalProofUrl,
@@ -81,6 +82,7 @@ import {
   type FeishuAdminConfiguration,
 } from './api/client'
 import { PdfWorkspace, type PdfWorkspaceDropInput, type PdfWorkspaceDropTool } from './components/PdfWorkspace'
+import { dispatchToast } from './components/toastEvents'
 import type { FeishuApprovalFieldMapping, SealAssetFolder, SealAssetVersion, SealCaseRecord, SealLayer } from '../shared/types'
 import {
   createConsecutiveSealLayers,
@@ -539,7 +541,6 @@ export default function App() {
   const [feishuConnectionForm, setFeishuConnectionForm] = useState<FeishuConnectionForm>(EMPTY_FEISHU_CONNECTION_FORM)
   const [creatingFeishuConnection, setCreatingFeishuConnection] = useState(false)
   const [feishuConfigModalOpen, setFeishuConfigModalOpen] = useState(false)
-  const [feishuSaveSuccess, setFeishuSaveSuccess] = useState('')
   const [finalizedCase, setFinalizedCase] = useState<SealCaseRecord | null>(null)
   const [feishuDraftSaveStatus, setFeishuDraftSaveStatus] = useState<FeishuDraftSaveStatus>('idle')
   const [feishuDraftSavedAt, setFeishuDraftSavedAt] = useState('')
@@ -1380,7 +1381,7 @@ export default function App() {
         ...current,
         connections: current.connections.map((connection) => connection.id === response.connection.id ? response.connection : connection),
       } : current)
-      setFeishuSaveSuccess('飞书审批字段及印章映射已保存。')
+      dispatchToast('飞书审批字段及印章映射已保存。', 'success')
     } catch (saveError) {
       setError(saveError instanceof Error ? saveError.message : '飞书流程映射保存失败')
     } finally {
@@ -1459,7 +1460,7 @@ export default function App() {
         verificationToken: '',
       }))
       await loadBootstrap()
-      setFeishuSaveSuccess('飞书连接已验证并保存。')
+      dispatchToast('飞书连接已验证并保存。', 'success')
     } catch (saveError) {
       setError(saveError instanceof Error ? saveError.message : '飞书连接验证或保存失败')
     } finally {
@@ -1524,7 +1525,7 @@ export default function App() {
         )), response.link],
       } : current)
       setFeishuIdentityForm((current) => ({ ...current, feishuUserId: '', feishuUserName: '' }))
-      setFeishuSaveSuccess('飞书用户匹配已保存。')
+      dispatchToast('飞书用户匹配已保存。', 'success')
     } catch (saveError) {
       setError(saveError instanceof Error ? saveError.message : '飞书用户匹配保存失败')
     } finally {
@@ -2153,6 +2154,7 @@ export default function App() {
       }}
       overlay={
         <>
+          <ToastMessage dispatch={dispatchToast} message={error} tone="error" />
           {logoutError && !sessionExpired ? (
             <ErrorState
               className="logout-error-banner"
@@ -2199,7 +2201,6 @@ export default function App() {
             </>
           ) : undefined}
         >
-          {error ? <p className="error-banner">{error}</p> : null}
           {!activeViewAccessible ? (
             <EmptyState title="暂无可进入的页面" message="飞书集成和印章库仅 Seal 管理员可以进入。" />
           ) : null}
@@ -2600,7 +2601,6 @@ export default function App() {
                   onClose={isSaving ? () => undefined : () => void closeFeishuConnectionConfig()}
                 >
                   <div className="feishu-config-modal__body">
-                  {error ? <p className="error-banner">{error}</p> : null}
                   <Panel title="1. 基础连接" hint="填写企业自建应用信息并验证。密钥只会加密保存，不会回显。">
                   <form className="feishu-connection-form" onSubmit={(event) => { event.preventDefault(); void saveCurrentFeishuConnection() }}>
                   <div className="feishu-field-grid feishu-connection-fields">
@@ -3064,7 +3064,6 @@ export default function App() {
                     void saveAssetImageSettings()
                   }}
                 >
-                  {error ? <p className="error-banner">{error}</p> : null}
                   <p className="muted">在图片上拖动裁剪框的四个角，明亮区域会被保留。裁剪会生成新版本，历史归档不受影响。</p>
                   <div className="asset-crop-preview-frame">
                     <div
@@ -3198,18 +3197,6 @@ export default function App() {
                 下载 PDF
               </ButtonLink>
             ) : null}
-          </ModalActions>
-        </Modal>
-        <Modal
-          className="feishu-save-success-modal"
-          open={Boolean(feishuSaveSuccess)}
-          title="保存成功"
-          titleIcon={<CheckCircle2 aria-hidden="true" size={18} />}
-          onClose={() => setFeishuSaveSuccess('')}
-        >
-          <p>{feishuSaveSuccess}</p>
-          <ModalActions align="end">
-            <Button variant="primary" onClick={() => setFeishuSaveSuccess('')}>知道了</Button>
           </ModalActions>
         </Modal>
         <Modal

@@ -4,7 +4,7 @@ import '@testing-library/jest-dom/vitest'
 import { StrictMode } from 'react'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ToastMessage, ToastViewport, createToastDispatcher, useToast, useToastEventListener } from '@trada/ui/toast'
+import { ToastMessage, ToastProvider, ToastViewport, createToastDispatcher, useToast, useToastEventListener } from '@trada/ui/toast'
 
 import { dispatchToast } from './toastEvents'
 
@@ -65,8 +65,9 @@ describe('shared toast seam', () => {
     const dispatch = createToastDispatcher(TEST_EVENT)
 
     expect(dispatch('   ', 'error')).toBe(false)
-    expect(dispatch('已保存', 'success')).toBe(true)
-    expect(received).toEqual([{ message: '已保存', tone: 'success' }])
+    expect(dispatch('已保存', 'success')).toEqual(expect.any(String))
+    expect(received).toHaveLength(1)
+    expect(received[0]).toMatchObject({ action: 'show', message: '已保存', tone: 'success' })
     window.removeEventListener(TEST_EVENT, listener)
 
     render(<ToastHarness />)
@@ -95,6 +96,37 @@ describe('shared toast seam', () => {
     fireEvent.click(screen.getByRole('button', { name: '添加通知' }))
     view.unmount()
     expect(clearTimeoutSpy).toHaveBeenCalled()
+  })
+
+  it('keeps one loading notification visible and updates that id to its terminal result', () => {
+    vi.useFakeTimers()
+    const dispatch = createToastDispatcher(TEST_EVENT)
+    render(<ToastProvider eventName={TEST_EVENT}><div>业务页面</div></ToastProvider>)
+
+    let toastId: string | false = false
+    act(() => {
+      toastId = dispatch('正在提交飞书审批…', 'loading', { durationMs: null })
+    })
+    expect(toastId).toEqual(expect.any(String))
+
+    const loadingToast = screen.getByText('正在提交飞书审批…')
+    expect(loadingToast).toHaveClass('trada-toast--loading')
+    expect(loadingToast).toHaveAttribute('aria-busy', 'true')
+    const renderedId = loadingToast.getAttribute('data-toast-id')
+
+    act(() => vi.advanceTimersByTime(10_000))
+    expect(screen.getByText('正在提交飞书审批…')).toBeInTheDocument()
+
+    act(() => {
+      if (toastId) dispatch.update(toastId, '飞书审批已提交。', 'success')
+    })
+    const successToast = screen.getByText('飞书审批已提交。')
+    expect(successToast).toHaveAttribute('data-toast-id', renderedId)
+    expect(successToast).toHaveClass('trada-toast--success')
+    expect(successToast).not.toHaveAttribute('aria-busy')
+
+    act(() => vi.advanceTimersByTime(3200))
+    expect(screen.queryByText('飞书审批已提交。')).not.toBeInTheDocument()
   })
 
   it('cleans up the app event listener and leaves PassAuth message-to-tone policy local', () => {

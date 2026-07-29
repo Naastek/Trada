@@ -1,6 +1,8 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App'
+import { STOKA_TOAST_EVENT } from './components/toastEvents'
+import { ToastProvider } from '@trada/ui/toast'
 import '@trada/ui/motion.css'
 import '@trada/ui/toast.css'
 import './App.css'
@@ -13,7 +15,9 @@ async function renderStokaApp() {
 
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
-      <App />
+      <ToastProvider eventName={STOKA_TOAST_EVENT}>
+        <App />
+      </ToastProvider>
     </StrictMode>,
   )
 }

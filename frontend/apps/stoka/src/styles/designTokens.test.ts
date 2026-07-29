@@ -66,7 +66,7 @@ describe('Stoka design token guardrails', () => {
     expect(cssRule(sharedToastStyles, '.trada-toast-viewport')).toMatch(
       /z-index:\s*var\(--trada-z-popover\)\s*;/,
     )
-    expect(cssRule(workbenchStyles, '.toast-container')).not.toMatch(/position\s*:|z-index\s*:/)
+    expect(workbenchStyles).not.toContain('.toast-container')
     expect(cssRule(tableStyles, '.table-sort-chip-drag-preview')).not.toMatch(/z-index\s*:/)
     expect(redesignStyles).not.toMatch(/--trada-z-(?:top-layer|popover)\s*:/)
     expect(redesignStyles).not.toMatch(

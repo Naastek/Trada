@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { PDFPageProxy } from 'pdfjs-dist'
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
+import { ErrorState, LoadingState } from '@trada/ui/states'
 import { highlightedIndexes } from './invoicePdfHighlight'
 import { nextPdfReviewPageNumber, pdfReviewDisplayScale, pdfReviewFitScale } from './invoicePdfRender'
 
@@ -129,6 +130,6 @@ export function InvoicePdfReview({ amountCents, category, itemTypeKeys, onStatus
   }, [onStatusChange, pages.length, renderedPages])
 
   return <div aria-label={title} className="invoice-pdf-review" ref={containerRef} tabIndex={0}>
-    {error ? <p role="alert">{error}</p> : pages.length ? pages.map((page) => <PdfReviewPage active={page.page.pageNumber === activePageNumber} availableHeight={viewport.height || page.height} availableWidth={viewport.width || page.width} data={page} key={page.page.pageNumber} loaded={renderedPages.has(page.page.pageNumber)} onError={handleRenderError} onRendered={handlePageRendered} readablePreviewUrl={readablePreviewUrl} />) : <p role="status">正在渲染 PDF 票面与识别位置…</p>}
+    {error ? <ErrorState message={error} /> : pages.length ? pages.map((page) => <PdfReviewPage active={page.page.pageNumber === activePageNumber} availableHeight={viewport.height || page.height} availableWidth={viewport.width || page.width} data={page} key={page.page.pageNumber} loaded={renderedPages.has(page.page.pageNumber)} onError={handleRenderError} onRendered={handlePageRendered} readablePreviewUrl={readablePreviewUrl} />) : <LoadingState message="正在渲染 PDF 票面与识别位置…" />}
   </div>
 }

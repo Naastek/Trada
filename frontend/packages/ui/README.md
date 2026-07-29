@@ -13,3 +13,5 @@ Shared UI conventions that are safe to use across Trada apps:
 Do not put app-specific business data, permissions, or production configuration in this package. App-specific pages, components, and styles stay inside each app.
 
 The public entry points are declared in `package.json`; consumers should import those entry points rather than reaching into `src/`. Changes to shared UI require checking all five active apps and running the root architecture gate in addition to UI tests.
+
+Every app mounts one `ToastProvider` at its React entrypoint and creates one App-local dispatcher with `createToastDispatcher`. Callers use an explicit `info`, `loading`, `success`, or `error` tone. A `loading` toast stays visible until the caller updates the same id to a terminal result or dismisses it; page-level loading, field validation, retryable errors, and durable business status remain in `states` or the owning form instead of being moved into an expiring toast.

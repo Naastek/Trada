@@ -3,6 +3,9 @@ import { createRoot } from 'react-dom/client'
 
 import App from './App'
 import '@trada/ui/motion.css'
+import '@trada/ui/toast.css'
+import { ToastProvider } from '@trada/ui/toast'
+import { SEAL_TOAST_EVENT } from './components/toastEvents'
 import './App.css'
 
 async function renderSealApp() {
@@ -13,7 +16,9 @@ async function renderSealApp() {
 
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
-      <App />
+      <ToastProvider eventName={SEAL_TOAST_EVENT}>
+        <App />
+      </ToastProvider>
     </StrictMode>,
   )
 }
