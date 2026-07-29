@@ -301,6 +301,13 @@ describe('Expenses API', () => {
     expect(recognizeInvoiceAmount(`12306 G6102 ${'铁路购票服务说明'.repeat(12)} 20000.50`, '26449123471000331072-电子发票.pdf')).toEqual({ amountCents: null, status: 'missing' })
   })
 
+  it('recognizes invoice totals below one yuan from financial-uppercase jiao and fen', () => {
+    expect(extractInvoiceAmountCents('价税合计（大写）壹角贰分（小写）￥0.12')).toBe(12)
+    expect(extractInvoiceAmountCents('价税合计（大写）贰分（小写）￥0.02')).toBe(2)
+    expect(extractInvoiceAmountCents('价税合计（大写）壹角贰分（小写）￥.12')).toBe(12)
+    expect(extractInvoiceAmountCents('价税合计（大写）壹角贰分（小写）￥0.13')).toBeNull()
+  })
+
   it('recognizes totals when electronic invoice PDFs emit both labels before their values', () => {
     const extractedInPdfObjectOrder = [
       '价税合计（大写）',
@@ -317,6 +324,7 @@ describe('Expenses API', () => {
     expect(extractInvoiceAmountCents(extractedInPdfObjectOrder.replace('¥581.83', '¥581.84'))).toBeNull()
     expect(extractInvoiceAmountCents('价税合计（大写）（小写） 66.73¥513.27¥66.73¥580.00 伍佰捌拾圆整')).toBe(58000)
     expect(extractInvoiceAmountCents('价税合计（大写）（小写） 846.93¥ 捌佰肆拾陆圆玖角叁分 838.54¥')).toBe(84693)
+    expect(extractInvoiceAmountCents('价税合计（大写）（小写） 0.11¥0.01¥ 壹角贰分 0.12¥')).toBe(12)
   })
 
   it('uses the unique uppercase total when toll invoice PDFs omit the lowercase total', () => {

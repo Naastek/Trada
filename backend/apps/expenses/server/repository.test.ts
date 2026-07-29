@@ -197,6 +197,57 @@ describe('Expenses rule repository', () => {
     expect(repository.getBatchDetail(sizeBatch.id, actor.authUserId)?.items[0]).not.toHaveProperty('stored_path')
   })
 
+  it('re-derives a missing special-invoice tax for batches saved by an older release', async () => {
+    directory = await mkdtemp(join(tmpdir(), 'expenses-repository-'))
+    const sqlitePath = join(directory, 'rules.sqlite')
+    repository = createRepository({ sqlitePath })
+    const actor = { authUserId: 'operator-1', displayName: 'Operator' }
+    const batch = repository.createBatch('历史专票', actor)
+    const extractedText = [
+      '电子发票（增值税专用发票）',
+      '合计',
+      '价税合计（大写）（小写）',
+      '服务费 项 1 283.02 283.02 6% 16.98',
+      '283.02 ¥ 16.98 ¥',
+      '叁佰元整 ¥300.00',
+    ].join('\n')
+
+    repository.addBatchItems(batch.id, actor.authUserId, [{
+      id: 'legacy-special',
+      kind: 'invoice',
+      originalFilename: '小程序认证.pdf',
+      storedPath: '/tmp/special.pdf',
+      storedSizeBytes: 1,
+      mediaType: 'application/pdf',
+      contentSha256: 'legacy-special',
+      invoiceIdentity: null,
+      extractedText,
+      extractedTextExcerpt: extractedText,
+      classificationCategory: '通讯费',
+      classificationStatus: 'confirmed',
+      amountCents: 30_000,
+      amountVerificationStatus: 'verified',
+      invoiceType: '增值税专用发票',
+      taxAmountCents: null,
+      reimbursementPerson: actor.displayName,
+    }], actor)
+    repository.close()
+    repository = undefined
+    const legacy = new DatabaseSync(sqlitePath)
+    legacy.prepare("update expenses_batch_items set invoice_type = '增值税专用发票', tax_amount_cents = null where id = 'legacy-special'").run()
+    legacy.close()
+    repository = createRepository({ sqlitePath })
+
+    expect(repository.getBatchDetail(batch.id, actor.authUserId)?.items[0]).toMatchObject({
+      invoice_type: '增值税专用发票',
+      tax_amount_cents: 1_698,
+    })
+    expect(repository.getBatchExportDetail(batch.id, actor.authUserId)?.items[0]).toMatchObject({
+      invoice_type: '增值税专用发票',
+      tax_amount_cents: 1_698,
+    })
+  })
+
   it('assigns one stable sequence to each upload request without reusing deleted sequences', async () => {
     directory = await mkdtemp(join(tmpdir(), 'expenses-repository-'))
     repository = createRepository({ sqlitePath: join(directory, 'rules.sqlite') })

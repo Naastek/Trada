@@ -250,7 +250,9 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
   const rowToBatchItem = (row: BatchItemRow): BatchItem => {
     const item = { ...row }
     const matchedItemTypeKeys = stringList(JSON.parse(item.matched_item_type_keys_json))
-    const recognizedTax = item.invoice_type ? null : recognizeInvoiceTax(item.extracted_text, item.amount_cents)
+    const recognizedTax = !item.invoice_type || (item.invoice_type === '增值税专用发票' && item.tax_amount_cents === null)
+      ? recognizeInvoiceTax(item.extracted_text, item.amount_cents)
+      : null
     const invoiceType = item.invoice_type ?? recognizedTax!.invoiceType
     const taxAmountCents = invoiceType === '增值税专用发票' ? item.tax_amount_cents ?? recognizedTax?.taxAmountCents ?? null : null
     Reflect.deleteProperty(item, 'stored_path')
@@ -274,7 +276,9 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
   const withDuplicateWarningsForExport = (rows: BatchItemRow[]): BatchItemForExport[] => {
     const warningById = new Map(withDuplicateWarnings(rows).map((item) => [item.id, item.duplicate_warning]))
     return rows.map((row) => {
-      const recognizedTax = row.invoice_type ? null : recognizeInvoiceTax(row.extracted_text, row.amount_cents)
+      const recognizedTax = !row.invoice_type || (row.invoice_type === '增值税专用发票' && row.tax_amount_cents === null)
+        ? recognizeInvoiceTax(row.extracted_text, row.amount_cents)
+        : null
       const invoiceType = row.invoice_type ?? recognizedTax!.invoiceType
       return { ...row, invoice_type: invoiceType, tax_amount_cents: invoiceType === '增值税专用发票' ? row.tax_amount_cents ?? recognizedTax?.taxAmountCents ?? null : null, matched_item_type_keys: stringList(JSON.parse(row.matched_item_type_keys_json)), information_confirmed: Boolean(row.information_confirmed), requires_manual_review: row.recognition_method !== 'pdf_text', duplicate_warning: warningById.get(row.id) ?? null }
     })
@@ -498,7 +502,9 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
         for (const [offset, item] of uploadItems.entries()) {
           const recognitionMethod = item.recognitionMethod ?? (item.mediaType === 'application/pdf' ? 'pdf_text' : 'ocr')
           const extractedText = item.extractedText ?? item.extractedTextExcerpt
-          const recognizedTax = item.invoiceType ? null : recognizeInvoiceTax(extractedText, item.amountCents ?? null)
+          const recognizedTax = !item.invoiceType || (item.invoiceType === '增值税专用发票' && item.taxAmountCents == null)
+            ? recognizeInvoiceTax(extractedText, item.amountCents ?? null)
+            : null
           const invoiceType = item.invoiceType ?? recognizedTax!.invoiceType
           const taxAmountCents = invoiceType === '增值税专用发票' ? item.taxAmountCents ?? recognizedTax?.taxAmountCents ?? null : null
           insertItem.run(item.id, batchId, item.kind, item.originalFilename, item.storedPath, item.storedSizeBytes, item.mediaType, recognitionMethod, item.contentSha256, item.invoiceIdentity, extractedText, item.extractedTextExcerpt, JSON.stringify(item.matchedItemTypeKeys ?? []), item.classificationCategory, item.classificationStatus, item.amountCents ?? null, item.amountVerificationStatus ?? 'missing', invoiceType, taxAmountCents, recognitionMethod === 'pdf_text' ? 1 : 0, item.reimbursementPerson?.trim() || actor.displayName, '', null, existingItems.length + offset, uploadSequence, createdAt, createdAt)

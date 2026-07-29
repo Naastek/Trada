@@ -183,7 +183,12 @@ function parseFinancialInteger(text: string) {
 function parseFinancialAmountCents(text: string) {
   const normalized = text.normalize('NFKC').replace(/\s+/gu, '')
   const unitIndex = normalized.search(/[元圆圓]/u)
-  if (unitIndex < 0) return null
+  if (unitIndex < 0) {
+    const fractional = normalized.match(/([零〇壹一贰貳二叁參三肆四伍五陆陸六柒七捌八玖九])角(?:([零〇壹一贰貳二叁參三肆四伍五陆陸六柒七捌八玖九])分)?/u)
+    if (fractional) return FINANCIAL_DIGITS[fractional[1]!]! * 10 + (fractional[2] ? FINANCIAL_DIGITS[fractional[2]!]! : 0)
+    const fenOnly = normalized.match(/([零〇壹一贰貳二叁參三肆四伍五陆陸六柒七捌八玖九])分/u)
+    return fenOnly ? FINANCIAL_DIGITS[fenOnly[1]!]! : null
+  }
   const integer = parseFinancialInteger(normalized.slice(0, unitIndex))
   if (integer === null) return null
   const remainder = normalized.slice(unitIndex + 1)
@@ -192,7 +197,7 @@ function parseFinancialAmountCents(text: string) {
   return integer * 100 + (jiao ? FINANCIAL_DIGITS[jiao[1]!]! * 10 : 0) + (fen ? FINANCIAL_DIGITS[fen[1]!]! : 0)
 }
 const MAX_INVOICE_AMOUNT_CENTS = 100_000_000 * 100
-const uppercaseAmountPattern = /([零〇壹一贰貳二叁參三肆四伍五陆陸六柒七捌八玖九拾十佰百仟千万萬亿億]+[元圆圓](?:[零〇壹一贰貳二叁參三肆四伍五陆陸六柒七捌八玖九]*(?:角|分)|整|正)*)/gu
+const uppercaseAmountPattern = /([零〇壹一贰貳二叁參三肆四伍五陆陸六柒七捌八玖九拾十佰百仟千万萬亿億]+[元圆圓](?:[零〇壹一贰貳二叁參三肆四伍五陆陸六柒七捌八玖九]*(?:角|分)|整|正)*|[零〇壹一贰貳二叁參三肆四伍五陆陸六柒七捌八玖九]角(?:[零〇壹一贰貳二叁參三肆四伍五陆陸六柒七捌八玖九]分)?(?:整|正)?|[零〇壹一贰貳二叁參三肆四伍五陆陸六柒七捌八玖九]分(?:整|正)?)/gu
 function uppercaseAmountCandidates(text: string) {
   return [...text.matchAll(uppercaseAmountPattern)]
     .map((match) => parseFinancialAmountCents(match[1]!))
@@ -200,8 +205,8 @@ function uppercaseAmountCandidates(text: string) {
 }
 function recognizeCrossCheckedCurrencyAmount(text: string): InvoiceAmountRecognition {
   const lowercaseCandidates = [
-    ...text.matchAll(/[¥￥](\d+(?:\.\d{1,2})?)/gu),
-    ...text.matchAll(/(\d+(?:\.\d{1,2})?)[¥￥]/gu),
+    ...text.matchAll(/[¥￥](\d+(?:\.\d{1,2})?|\.\d{1,2})/gu),
+    ...text.matchAll(/(\d+(?:\.\d{1,2})?|\.\d{1,2})[¥￥]/gu),
   ]
     .map((candidate) => Number(candidate[1]))
     .filter((value) => Number.isFinite(value) && value >= 0 && value <= 100_000_000)
@@ -223,7 +228,7 @@ export function recognizeInvoiceAmount(text: string, filename = ''): InvoiceAmou
   if (uppercaseLabel < 0 || lowercaseLabel < 0 || lowercaseLabel <= uppercaseLabel) return { amountCents: null, status: 'missing' }
   const uppercaseText = totalLine.slice(uppercaseLabel + 2, lowercaseLabel)
   const uppercaseCents = parseFinancialAmountCents(uppercaseText)
-  const lowercaseMatch = totalLine.slice(lowercaseLabel + 2).match(/[¥￥]?(\d+(?:\.\d{1,2})?)/u)
+  const lowercaseMatch = totalLine.slice(lowercaseLabel + 2).match(/[¥￥]?(\d+(?:\.\d{1,2})?|\.\d{1,2})/u)
   const lowercaseValue = lowercaseMatch ? Number(lowercaseMatch[1]) : Number.NaN
   if (uppercaseCents !== null && Number.isFinite(lowercaseValue) && lowercaseValue >= 0 && lowercaseValue <= 100_000_000) {
     const lowercaseCents = Math.round(lowercaseValue * 100)
