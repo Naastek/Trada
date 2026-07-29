@@ -574,11 +574,14 @@ describe('Expenses API', () => {
     const itemId = uploaded.body.items[0].id as string
 
     const preview = await api.get(`/api/batches/${batchId}/items/${itemId}/readable-preview`).expect(200)
+    await api.get(`/api/batches/${batchId}/items/${itemId}/readable-preview?page=2`).expect(200)
+    await api.get(`/api/batches/${batchId}/items/${itemId}/readable-preview?page=0`).expect(400)
 
     expect(preview.headers['content-type']).toMatch(/^image\/png/u)
     expect(preview.headers['cache-control']).toBe('private, max-age=3600')
-    expect(renderPdfPreview).toHaveBeenCalledOnce()
-    expect(renderPdfPreview).toHaveBeenCalledWith(expect.stringContaining(itemId))
+    expect(renderPdfPreview).toHaveBeenCalledTimes(2)
+    expect(renderPdfPreview).toHaveBeenNthCalledWith(1, expect.stringContaining(itemId), 1)
+    expect(renderPdfPreview).toHaveBeenNthCalledWith(2, expect.stringContaining(itemId), 2)
   })
 
   it('retains automatically detected itineraries as separate batch attachments', async () => {

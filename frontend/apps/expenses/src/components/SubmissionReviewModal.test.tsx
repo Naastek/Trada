@@ -9,9 +9,9 @@ const api = vi.hoisted(() => ({
   batchItemReadablePreviewUrl: vi.fn((_batchId: string, itemId: string) => `/previews/${itemId}.png`),
 }))
 vi.mock('../api/client', async (importOriginal) => ({ ...await importOriginal<typeof import('../api/client')>(), ...api }))
-vi.mock('./InvoicePdfReview', () => ({ InvoicePdfReview: ({ onStatusChange, title }: { onStatusChange: (status: 'ready') => void; title: string }) => {
+vi.mock('./InvoicePdfReview', () => ({ InvoicePdfReview: ({ onStatusChange, readablePreviewUrl, title }: { onStatusChange: (status: 'ready') => void; readablePreviewUrl: (pageNumber: number) => string; title: string }) => {
   useEffect(() => onStatusChange('ready'), [onStatusChange])
-  return <div aria-label={title} tabIndex={0} title={title} />
+  return <div aria-label={title} data-readable-preview-url={readablePreviewUrl(1)} tabIndex={0} title={title} />
 } }))
 
 const firstItem: BatchItem = {
@@ -132,6 +132,13 @@ describe('SubmissionReviewModal', () => {
     expect(screen.getByText('飞书主体：飞书费用报销')).toBeInTheDocument()
     expect(screen.getByText('申请人：飞书用户')).toBeInTheDocument()
     expect(screen.queryByText('feishu-1')).not.toBeInTheDocument()
+  })
+
+  it('uses the server-rendered readable page as the PDF review base', () => {
+    renderModal({ items: [firstItem] })
+
+    expect(screen.getByTitle('发票预览：交通费.pdf')).toHaveAttribute('data-readable-preview-url', '/previews/invoice-1.png')
+    expect(api.batchItemReadablePreviewUrl).toHaveBeenCalledWith('batch-1', 'invoice-1', 1)
   })
 
   it('shows recognized values over the original and requires every invoice to be reviewed', () => {

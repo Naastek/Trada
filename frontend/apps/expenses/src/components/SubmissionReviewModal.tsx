@@ -322,7 +322,7 @@ export function SubmissionReviewModal({
       <section className="submission-review__document" aria-label={`发票预览：${currentItem.original_filename}`}>
         {currentItem.media_type.startsWith('image/') || (currentItem.media_type === 'application/pdf' && isRailwayInvoiceFilename(currentItem.original_filename))
           ? <img alt={`发票预览：${currentItem.original_filename}`} onError={() => handlePreviewStatus('error')} onLoad={() => handlePreviewStatus('ready')} src={currentItem.media_type === 'application/pdf' ? batchItemReadablePreviewUrl(batchId, currentItem.id) : batchItemFileUrl(batchId, currentItem.id)} />
-          : <InvoicePdfReview amountCents={currentItem.amount_cents} category={currentItem.classification_category} itemTypeKeys={currentItem.matched_item_type_keys ?? []} onStatusChange={handlePreviewStatus} title={`发票预览：${currentItem.original_filename}`} url={batchItemFileUrl(batchId, currentItem.id)} />}
+          : <InvoicePdfReview amountCents={currentItem.amount_cents} category={currentItem.classification_category} itemTypeKeys={currentItem.matched_item_type_keys ?? []} onStatusChange={handlePreviewStatus} readablePreviewUrl={(pageNumber) => batchItemReadablePreviewUrl(batchId, currentItem.id, pageNumber)} title={`发票预览：${currentItem.original_filename}`} url={batchItemFileUrl(batchId, currentItem.id)} />}
         <div className="submission-review__highlight-layer" aria-label="识别内容高亮">
           {recognizedLabels.map((entry) => <mark key={entry.label}><span>{entry.label}</span><strong>{entry.value}</strong></mark>)}
         </div>

@@ -1,4 +1,4 @@
-import { act, render, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { InvoicePdfReview } from './InvoicePdfReview'
 
@@ -7,10 +7,9 @@ const pdf = vi.hoisted(() => {
     pageNumber: 1,
     getTextContent: vi.fn(async () => ({ items: [] })),
     getViewport: vi.fn(() => ({ height: 920, scale: 1.55, transform: [1, 0, 0, 1, 0, 0], width: 1_480 })),
-    render: vi.fn(() => ({ cancel: vi.fn(), promise: Promise.resolve() })),
   }
   return {
-    document: { getPage: vi.fn(async () => page), numPages: 1 },
+    document: { getPage: vi.fn(async (pageNumber: number) => ({ ...page, pageNumber })), numPages: 1 },
     page,
   }
 })
@@ -27,6 +26,9 @@ describe('InvoicePdfReview responsive page fit', () => {
   let notifyResize: (() => void) | undefined
 
   beforeEach(() => {
+    pdf.document.numPages = 1
+    pdf.document.getPage.mockClear()
+    pdf.page.getTextContent.mockReset().mockResolvedValue({ items: [] })
     vi.stubGlobal('fetch', vi.fn(async () => ({ arrayBuffer: async () => new ArrayBuffer(1), ok: true })))
     vi.stubGlobal('ResizeObserver', class {
       constructor(callback: () => void) {
@@ -48,7 +50,6 @@ describe('InvoicePdfReview responsive page fit', () => {
       paddingRight: '14px',
       paddingTop: '14px',
     } as CSSStyleDeclaration)
-    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({} as CanvasRenderingContext2D)
   })
 
   afterEach(() => {
@@ -58,13 +59,16 @@ describe('InvoicePdfReview responsive page fit', () => {
   })
 
   it('keeps the PDF page and coordinate layer fitted together after a narrow-screen resize', async () => {
-    const { container } = render(<InvoicePdfReview amountCents={4_800} category="交通费" itemTypeKeys={['出租车']} onStatusChange={vi.fn()} title="发票预览" url="/invoice.pdf" />)
+    const { container } = render(<InvoicePdfReview amountCents={4_800} category="交通费" itemTypeKeys={['出租车']} onStatusChange={vi.fn()} readablePreviewUrl={(pageNumber) => `/readable-preview.png?page=${pageNumber}`} title="发票预览" url="/invoice.pdf" />)
 
     const page = await waitFor(() => {
       const element = container.querySelector<HTMLElement>('.invoice-pdf-review__page')
       expect(element).not.toBeNull()
       return element!
     })
+    const readablePreview = page.querySelector<HTMLImageElement>('img')
+    expect(readablePreview).not.toBeNull()
+    expect(readablePreview).toHaveAttribute('src', '/readable-preview.png?page=1')
     const textLayer = container.querySelector<HTMLElement>('.invoice-pdf-review__text-layer')!
     expect(Number.parseFloat(page.style.width)).toBeLessThanOrEqual(1_020)
     expect(Number.parseFloat(page.style.height)).toBeLessThanOrEqual(590)
@@ -79,5 +83,47 @@ describe('InvoicePdfReview responsive page fit', () => {
       expect(Number.parseFloat(page.style.height)).toBeLessThanOrEqual(440)
       expect(textLayer.style.transform).toBe(`scale(${700 / 1_480})`)
     })
+  })
+
+  it('loads server-rendered PDF pages sequentially before marking the review ready', async () => {
+    pdf.document.numPages = 2
+    const onStatusChange = vi.fn()
+    const { container } = render(<InvoicePdfReview amountCents={4_800} category="交通费" itemTypeKeys={['出租车']} onStatusChange={onStatusChange} readablePreviewUrl={(pageNumber) => `/readable-preview.png?page=${pageNumber}`} title="发票预览" url="/invoice.pdf" />)
+
+    const firstPage = await waitFor(() => {
+      const images = container.querySelectorAll<HTMLImageElement>('.invoice-pdf-review__page > img')
+      expect(images).toHaveLength(1)
+      return images[0]!
+    })
+    expect(firstPage).toHaveAttribute('src', '/readable-preview.png?page=1')
+    expect(onStatusChange).not.toHaveBeenCalledWith('ready')
+
+    fireEvent.load(firstPage)
+    const secondPage = await waitFor(() => {
+      const images = container.querySelectorAll<HTMLImageElement>('.invoice-pdf-review__page > img')
+      expect(images).toHaveLength(2)
+      return images[1]!
+    })
+    expect(secondPage).toHaveAttribute('src', '/readable-preview.png?page=2')
+    expect(onStatusChange).not.toHaveBeenCalledWith('ready')
+
+    fireEvent.load(secondPage)
+    await waitFor(() => expect(onStatusChange).toHaveBeenCalledWith('ready'))
+  })
+
+  it('still shows the server-rendered page when PDF text extraction fails', async () => {
+    pdf.page.getTextContent.mockRejectedValueOnce(new Error('missing embedded font'))
+    const onStatusChange = vi.fn()
+    const { container } = render(<InvoicePdfReview amountCents={4_800} category="交通费" itemTypeKeys={['出租车']} onStatusChange={onStatusChange} readablePreviewUrl={() => '/readable-preview.png'} title="发票预览" url="/invoice.pdf" />)
+
+    const readablePreview = await waitFor(() => {
+      const image = container.querySelector<HTMLImageElement>('.invoice-pdf-review__page > img')
+      expect(image).not.toBeNull()
+      return image!
+    })
+    fireEvent.load(readablePreview)
+
+    await waitFor(() => expect(onStatusChange).toHaveBeenCalledWith('ready'))
+    expect(container.querySelector('[role="alert"]')).toBeNull()
   })
 })

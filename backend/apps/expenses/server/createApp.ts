@@ -17,12 +17,12 @@ import { attachActor, requireActor, type AuthOptions, type AuthenticatedRequest 
 import { HttpError } from './httpError.js'
 import type { ExpensesFeishuIntegration } from './feishuIntegration.js'
 import { extractImageText, extractPdfText, InvalidPdfError, PdfOcrError, type OcrPage } from './pdfTextExtractor.js'
-import { PdfPreviewError, renderPdfFirstPage } from './pdfPreviewRenderer.js'
+import { PdfPreviewError, renderPdfPageWithPoppler } from './pdfPreviewRenderer.js'
 import { extractRailwayTicketFareCents, isRailwayElectronicTicketText } from './railwayTicket.js'
 import { builtInItemTypeSet, builtInRuleSet, classify, LEGACY_CATEGORY_MAP, MAX_CLASSIFICATION_TEXT_CHARS, REVIEW_DIR, UNREADABLE_DIR, type ClassificationResult } from './ruleEngine.js'
 import { DELETED_ITEM_TYPE_NOTE, type AmountVerificationStatus, type AuditActor, type BatchException, type BatchItem, type BatchItemForExport, type PdfExportField, type PdfExportSettings, type Repository, type UploadBatchAttachment, type UploadBatchItem } from './repository.js'
 
-export interface CreateAppOptions extends AuthOptions { feishuIntegration?: ExpensesFeishuIntegration; validateFeishuMappingTarget?: (authUserId: string) => Promise<void>; internalPlatformToken?: string; storageDir?: string; pdfFontPath?: string; removeStoredBatchFiles?: (paths: string[], storageDir: string) => Promise<void>; readPdfFile?: (path: string) => Promise<Buffer>; renderPdfPreview?: (path: string) => Promise<Buffer>; ocrPage?: OcrPage; now?: () => Date }
+export interface CreateAppOptions extends AuthOptions { feishuIntegration?: ExpensesFeishuIntegration; validateFeishuMappingTarget?: (authUserId: string) => Promise<void>; internalPlatformToken?: string; storageDir?: string; pdfFontPath?: string; removeStoredBatchFiles?: (paths: string[], storageDir: string) => Promise<void>; readPdfFile?: (path: string) => Promise<Buffer>; renderPdfPreview?: (path: string, pageNumber: number) => Promise<Buffer>; ocrPage?: OcrPage; now?: () => Date }
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 1024 * 1024 } })
 /** Keep below the deployed 50m proxy limit, including multipart framing. */
 export const MAX_REQUEST_UPLOAD_BYTES = 48 * 1024 * 1024
@@ -414,7 +414,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   const ruleTestUpload = multer({ dest: join(storageDir, '.rule-tests'), limits: { fileSize: 15 * 1024 * 1024, files: 1 } })
   const deleteStoredBatchFiles = options.removeStoredBatchFiles ?? removeStoredBatchFiles
   const readPdfFile = options.readPdfFile ?? readFile
-  const renderPdfPreview = options.renderPdfPreview ?? renderPdfFirstPage
+  const renderPdfPreview = options.renderPdfPreview ?? renderPdfPageWithPoppler
   const readablePreviewCache = new Map<string, Promise<Buffer>>()
   async function pruneApprovalHistory(actor: ReturnType<typeof requireActor>) {
     if (!options.feishuIntegration) return
@@ -1033,11 +1033,14 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       const item = detail?.items.find((entry) => entry.id === stringParam(request, 'itemId'))
       if (!item) throw new HttpError(404, '未找到该发票文件')
       if (item.media_type !== 'application/pdf') throw new HttpError(400, '该文件不是 PDF，无法生成高清预览')
-      let previewPromise = readablePreviewCache.get(item.id)
+      const rawPageNumber = typeof request.query.page === 'string' ? Number(request.query.page) : 1
+      if (!Number.isInteger(rawPageNumber) || rawPageNumber < 1 || rawPageNumber > 20) throw new HttpError(400, 'PDF 预览页码必须是 1 到 20 的整数')
+      const cacheKey = `${item.id}:${rawPageNumber}`
+      let previewPromise = readablePreviewCache.get(cacheKey)
       if (!previewPromise) {
-        previewPromise = renderPdfPreview(resolve(item.stored_path))
-        readablePreviewCache.set(item.id, previewPromise)
-        previewPromise.catch(() => { if (readablePreviewCache.get(item.id) === previewPromise) readablePreviewCache.delete(item.id) })
+        previewPromise = renderPdfPreview(resolve(item.stored_path), rawPageNumber)
+        readablePreviewCache.set(cacheKey, previewPromise)
+        previewPromise.catch(() => { if (readablePreviewCache.get(cacheKey) === previewPromise) readablePreviewCache.delete(cacheKey) })
         if (readablePreviewCache.size > 4) readablePreviewCache.delete(readablePreviewCache.keys().next().value!)
       }
       const preview = await previewPromise
