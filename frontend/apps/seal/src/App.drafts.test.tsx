@@ -146,6 +146,123 @@ describe('Seal draft workflow', () => {
       '/trada/seal/api/cases/case-1',
       expect.objectContaining({ method: 'DELETE' }),
     ))
+    await waitFor(() => expect(within(inbox).queryByRole('article', { name: '待办 6.8批次，鹰嘴豆奶(1)' })).not.toBeInTheDocument())
+  })
+
+  it('lets an operator choose another active Seal user and transfer the inbox task', async () => {
+    const feishuTask = {
+      ...draftCase,
+      status: 'ready' as const,
+      source: 'feishu' as const,
+      sourceFileName: '采购合同.pdf',
+    }
+    const operatorBootstrap: BootstrapPayload = {
+      ...bootstrap,
+      currentUser: {
+        authUserId: 'auth-user-1',
+        username: 'junyu',
+        displayName: 'Junyu',
+        role: 'operator',
+      },
+      manualCaseCreationEnabled: false,
+      sealUsers: [
+        { authUserId: 'auth-user-1', displayName: 'Junyu' },
+        { authUserId: 'auth-user-2', displayName: '同事小王' },
+      ],
+      cases: [feishuTask],
+    }
+    const transferredTask = {
+      ...feishuTask,
+      operatorAuthUserId: 'auth-user-2',
+      operatorUsername: 'colleague',
+      operatorDisplayName: '同事小王',
+    }
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input)
+      if (path.endsWith('/api/bootstrap')) return jsonResponse(operatorBootstrap)
+      if (path.endsWith('/api/cases/case-1/assignee') && init?.method === 'PATCH') {
+        return jsonResponse({ case: transferredTask })
+      }
+      return jsonResponse({ message: 'unexpected request' }, 500)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    render(<App />)
+
+    const inbox = await screen.findByRole('region', { name: '收件箱' })
+    fireEvent.click(within(inbox).getByRole('combobox', { name: '选择 6.8批次，鹰嘴豆奶(1) 的转交同事' }))
+    fireEvent.click(await screen.findByRole('option', { name: '同事小王' }))
+    fireEvent.click(within(inbox).getByRole('button', { name: '转交待办 6.8批次，鹰嘴豆奶(1)' }))
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      '/trada/seal/api/cases/case-1/assignee',
+      expect.objectContaining({
+        method: 'PATCH',
+        body: JSON.stringify({ authUserId: 'auth-user-2' }),
+      }),
+    ))
     expect(await within(inbox).findByText('暂无待办用印任务')).toBeInTheDocument()
+  })
+
+  it('shows every inbox to an admin and reassigns a task by dragging it to a colleague', async () => {
+    const feishuTask = {
+      ...draftCase,
+      status: 'ready' as const,
+      source: 'feishu' as const,
+      sourceFileName: '采购合同.pdf',
+    }
+    const adminBootstrap: BootstrapPayload = {
+      ...bootstrap,
+      currentUser: {
+        ...bootstrap.currentUser,
+        effectivePermissionKeys: ['page.workbench', 'page.drafts', 'case.update'],
+      },
+      manualCaseCreationEnabled: false,
+      sealUsers: [
+        { authUserId: 'auth-user-1', displayName: 'Junyu' },
+        { authUserId: 'auth-user-2', displayName: '同事小王' },
+      ],
+      cases: [feishuTask],
+    }
+    const transferredTask = {
+      ...feishuTask,
+      operatorAuthUserId: 'auth-user-2',
+      operatorUsername: 'colleague',
+      operatorDisplayName: '同事小王',
+    }
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input)
+      if (path.endsWith('/api/bootstrap')) return jsonResponse(adminBootstrap)
+      if (path.endsWith('/api/cases/case-1/assignee') && init?.method === 'PATCH') {
+        return jsonResponse({ case: transferredTask })
+      }
+      return jsonResponse({ message: 'unexpected request' }, 500)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    render(<App />)
+
+    const board = await screen.findByRole('region', { name: '全员收件箱' })
+    const sourceInbox = within(board).getByRole('region', { name: 'Junyu的收件箱' })
+    const targetInbox = within(board).getByRole('region', { name: '同事小王的收件箱' })
+    const task = within(sourceInbox).getByRole('article', { name: '待办 6.8批次，鹰嘴豆奶(1)' })
+    const transferredData = new Map<string, string>()
+    const dataTransfer = {
+      dropEffect: 'none',
+      effectAllowed: 'none',
+      getData: (type: string) => transferredData.get(type) ?? '',
+      setData: (type: string, value: string) => transferredData.set(type, value),
+    }
+
+    fireEvent.dragStart(task, { dataTransfer })
+    fireEvent.dragOver(targetInbox, { dataTransfer })
+    fireEvent.drop(targetInbox, { dataTransfer })
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      '/trada/seal/api/cases/case-1/assignee',
+      expect.objectContaining({
+        method: 'PATCH',
+        body: JSON.stringify({ authUserId: 'auth-user-2' }),
+      }),
+    ))
+    expect(await within(targetInbox).findByRole('article', { name: '待办 6.8批次，鹰嘴豆奶(1)' })).toBeInTheDocument()
   })
 })

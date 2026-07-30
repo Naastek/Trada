@@ -6,6 +6,7 @@ import { ensureRuntimeDirectories, loadRuntimeConfig } from './runtimeConfig.js'
 import { createFeishuApiClient, FeishuApprovalImporter } from './feishuIntegration.js'
 import { createFeishuStore } from './feishuStore.js'
 import { createRasterPreviewPdfRenderer } from './previewPdf.js'
+import { fetchPassAuthSealUsers } from './passauthUsers.js'
 
 const config = loadRuntimeConfig()
 ensureRuntimeDirectories(config)
@@ -40,6 +41,12 @@ const app = createApp(repository, {
   platformAuthMode: config.platformAuthMode,
   platformAuthVerifyUrl: config.platformAuthVerifyUrl,
   platformSessionCookieName: config.platformSessionCookieName,
+  listTransferUsers: config.platformAuthVerifyUrl
+    ? () => fetchPassAuthSealUsers({
+        internalToken: config.internalPlatformToken,
+        platformAuthVerifyUrl: config.platformAuthVerifyUrl!,
+      })
+    : undefined,
 })
 
 const server = app.listen(config.port, config.host, () => {

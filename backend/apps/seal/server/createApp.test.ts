@@ -374,6 +374,12 @@ describe('Seal API', () => {
         moduleKey: 'seal',
         isPlatformAdmin: true,
       }),
+      listTransferUsers: async () => [
+        {
+          authUserId: 'auth-user-1',
+          displayName: 'Operator',
+        },
+      ],
     })
 
     const response = await request(app)

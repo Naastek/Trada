@@ -136,3 +136,8 @@ export interface SealProfileSummary {
   status: 'active' | 'inactive'
   feishuCaseEligible: boolean
 }
+
+export interface SealUserSummary {
+  authUserId: string
+  displayName: string
+}

@@ -214,6 +214,94 @@ describe('Feishu approval imports', () => {
     expect(repository.getCase(archivedId)?.status).toBe('archived')
   })
 
+  it('lets the current owner transfer an inbox task and lets an admin reassign any inbox', async () => {
+    const companyFolder = repository.createAssetFolder({ name: '转交公司' }, admin)
+    const requestedStamp = await repository.createAsset({
+      buffer: pngBytes,
+      originalName: 'transfer-stamp.png',
+      mimeType: 'image/png',
+      kind: 'stamp',
+      name: '转交测试章',
+      folderId: companyFolder.id,
+    }, admin)
+    repository.provisionPlatformUserProfile('operator-2', { username: 'colleague', displayName: '同事' })
+    store.upsertIdentityLink({
+      connectionId: 'tenant-a',
+      feishuUserId: 'user-a',
+      feishuUserName: '飞书经办人',
+      authUserId: 'operator-1',
+    }, admin)
+    const pdf = await PDFDocument.create()
+    pdf.addPage([595, 842])
+    const imported = await store.importApproval({
+      connectionId: 'tenant-a',
+      approvalCode: 'approval-seal',
+      instanceCode: 'instance-transfer',
+      applicantFeishuUserId: 'user-a',
+      companyName: '转交公司',
+      companyFolderId: companyFolder.id,
+      title: '待转交合同',
+      sealReason: '交给同事继续处理',
+      allowedStampAssetIds: [requestedStamp.assetId],
+      attachments: [{ buffer: Buffer.from(await pdf.save()), originalName: '待转交.pdf', mimeType: 'application/pdf' }],
+      pdfConverter: async (buffer) => buffer,
+      previewPdfRenderer: async () => Buffer.from('%PDF-1.4 raster-preview'),
+    })
+    const caseId = imported.cases[0].id
+    const ownerApp = createApp(repository, { allowManualCases: false, authOverride: operator })
+    const colleague: SealActor = { authUserId: 'operator-2', username: 'colleague', displayName: '同事' }
+    const colleagueApp = createApp(repository, { allowManualCases: false, authOverride: colleague })
+    const eligibleUsers = [
+      { authUserId: 'operator-1', displayName: '经办人' },
+      { authUserId: 'operator-2', displayName: '同事' },
+      { authUserId: 'admin-1', displayName: '管理员' },
+    ]
+    const adminApp = createApp(repository, {
+      allowManualCases: false,
+      authOverride: admin,
+      listTransferUsers: async () => eligibleUsers,
+    })
+
+    const revokedGrantApp = createApp(repository, {
+      allowManualCases: false,
+      authOverride: operator,
+      listTransferUsers: async () => eligibleUsers.filter((user) => user.authUserId !== 'operator-2'),
+    })
+    await request(revokedGrantApp)
+      .patch(`/api/cases/${caseId}/assignee`)
+      .send({ authUserId: 'operator-2' })
+      .expect(409, { message: '目标用户未开通或已停用 Seal' })
+
+    const transferred = await request(ownerApp)
+      .patch(`/api/cases/${caseId}/assignee`)
+      .send({ authUserId: 'operator-2' })
+      .expect(200)
+    expect(transferred.body.case).toEqual(expect.objectContaining({
+      id: caseId,
+      operatorAuthUserId: 'operator-2',
+      operatorDisplayName: '同事',
+    }))
+    expect((await request(ownerApp).get('/api/bootstrap').expect(200)).body.cases).toEqual([])
+    expect((await request(colleagueApp).get('/api/bootstrap').expect(200)).body.cases).toEqual([
+      expect.objectContaining({ id: caseId, operatorAuthUserId: 'operator-2' }),
+    ])
+    expect((await request(adminApp).get('/api/bootstrap').expect(200)).body.sealUsers).toEqual(eligibleUsers)
+
+    await request(ownerApp)
+      .patch(`/api/cases/${caseId}/assignee`)
+      .send({ authUserId: 'operator-1' })
+      .expect(403, { message: '只有待办当前负责人或 Seal 管理员可以转交' })
+    await request(adminApp)
+      .patch(`/api/cases/${caseId}/assignee`)
+      .send({ authUserId: 'operator-1' })
+      .expect(200)
+    expect(repository.getCase(caseId)).toEqual(expect.objectContaining({ operatorAuthUserId: 'operator-1' }))
+    expect(repository.listAuditLogs()).toEqual(expect.arrayContaining([
+      expect.objectContaining({ caseId, action: 'case_transferred', actorAuthUserId: 'operator-1' }),
+      expect.objectContaining({ caseId, action: 'case_transferred', actorAuthUserId: 'admin-1' }),
+    ]))
+  })
+
   it('does not expose imported archived cases to unrelated operators', async () => {
     repository.provisionPlatformUserProfile('operator-2', { username: 'other', displayName: '其他人' })
     const other: SealActor = { authUserId: 'operator-2', username: 'other', displayName: '其他人' }

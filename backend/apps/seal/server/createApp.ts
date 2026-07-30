@@ -14,6 +14,7 @@ import { createPdfConverter, isPdfFile, isWordFile, type PdfConverter } from './
 import { HttpError } from './httpError.js'
 import { roleFromPayload, normalizePermissionOverrides, type SealPermissionKey } from './permissions.js'
 import { isCurrentRasterPreview, type PreviewPdfRenderer } from './previewPdf.js'
+import type { PassAuthSealUser } from './passauthUsers.js'
 import { saveNormalizedPdf, type PermissionAuditActor, type Repository } from './repository.js'
 import { renderSealedPdf } from './sealPdf.js'
 import type {
@@ -33,6 +34,7 @@ export interface CreateAppOptions extends AuthOptions {
   previewPdfRenderer?: PreviewPdfRenderer
   feishuImporter?: FeishuApprovalImporter
   allowManualCases?: boolean
+  listTransferUsers?: () => Promise<PassAuthSealUser[]>
 }
 
 const upload = multer({
@@ -238,7 +240,32 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   const pdfConverter = options.pdfConverter ?? createPdfConverter()
   const pdfRenderer = options.pdfRenderer ?? renderSealedPdf
   const internalToken = options.internalPlatformToken ?? 'dev-internal-token'
+  const listTransferUsers = options.listTransferUsers ?? (
+    options.authOverride
+      ? async () => repository.listProfiles()
+          .filter((profile) => profile.status === 'active')
+          .map((profile) => ({ authUserId: profile.authUserId, displayName: profile.displayName }))
+      : undefined
+  )
   const previewRefreshes = new Map<string, Promise<Buffer>>()
+
+  async function eligibleTransferUsers() {
+    if (!listTransferUsers) {
+      throw new HttpError(503, 'Seal 转交用户列表未配置')
+    }
+    const localProfiles = new Map(repository.listProfiles().map((profile) => [profile.authUserId, profile]))
+    const users = await listTransferUsers()
+    const eligible = new Map<string, PassAuthSealUser>()
+    for (const user of users) {
+      const profile = localProfiles.get(user.authUserId)
+      if (!profile || profile.status !== 'active') continue
+      eligible.set(user.authUserId, {
+        authUserId: user.authUserId,
+        displayName: user.displayName.trim() || profile.displayName,
+      })
+    }
+    return Array.from(eligible.values())
+  }
 
   async function refreshFeishuPreview(record: SealCaseRecord) {
     if (!options.previewPdfRenderer || record.source !== 'feishu' || !record.normalizedPdfPath || !record.previewPdfPath) return null
@@ -385,14 +412,18 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     }
   })
 
-  app.get('/api/bootstrap', (request, response) => {
+  app.get('/api/bootstrap', async (request, response) => {
     const actor = actorWithAnyPermission(request, repository, ['page.workbench', 'page.drafts', 'page.archive', 'page.assets', 'page.feishu.manage'])
+    const canTransferCases = repository.hasPermission(actor, 'page.drafts') && repository.hasPermission(actor, 'case.update')
     response.json({
       currentUser: actor,
       assetFolders: repository.hasPermission(actor, 'asset.read') ? repository.listAssetFolders(actor) : [],
       assets: repository.hasPermission(actor, 'asset.read') ? repository.listAssets(actor).map(publicAsset) : [],
       cases: repository.hasPermission(actor, 'case.read')
         ? repository.listCases({}, actor)
+        : [],
+      sealUsers: canTransferCases
+        ? await eligibleTransferUsers()
         : [],
       feishuConnections: options.feishuImporter?.publicConnections() ?? [],
       feishuIdentityLinks: options.feishuImporter ? options.feishuImporter.listIdentityLinks(actor) : [],
@@ -535,6 +566,26 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       throw new HttpError(409, '只能从收件箱开始待办用印任务')
     }
     response.json({ case: repository.updateCaseInfo(stringParam(request, 'id'), request.body, actor) })
+  })
+
+  app.patch('/api/cases/:id/assignee', async (request, response) => {
+    const actor = actorWithPermission(request, repository, 'case.update')
+    repository.requirePermission(actor, 'page.drafts')
+    const body = isPlainObject(request.body) ? request.body : {}
+    const targetAuthUserId = trimmedString(body.authUserId)
+    if (!targetAuthUserId) {
+      throw new HttpError(400, '请选择要转交的 Seal 用户')
+    }
+    if (!(await eligibleTransferUsers()).some((user) => user.authUserId === targetAuthUserId)) {
+      throw new HttpError(409, '目标用户未开通或已停用 Seal')
+    }
+    response.json({
+      case: repository.transferInboxCase(
+        stringParam(request, 'id'),
+        targetAuthUserId,
+        actor,
+      ),
+    })
   })
 
   app.delete('/api/cases/:id', (request, response) => {

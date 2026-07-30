@@ -11,6 +11,7 @@ import type {
   SealCaseRecord,
   SealLayer,
   SealProfileSummary,
+  SealUserSummary,
 } from '../../shared/types'
 import { sealDesignApprovalProofUrl, sealDesignAssetImageUrl, sealDesignPdfUrl } from '../designModeUrls'
 
@@ -73,6 +74,7 @@ export interface BootstrapPayload {
   assetFolders: SealAssetFolder[]
   assets: SealAssetVersion[]
   cases: SealCaseRecord[]
+  sealUsers?: SealUserSummary[]
   currentUser: {
     authUserId: string
     username: string
@@ -250,6 +252,13 @@ export function updateCaseInfo(caseId: string, input: { title: string; sealReaso
 export function deleteCase(caseId: string) {
   return requestJson<{ deletedCaseId: string }>(`/api/cases/${encodeURIComponent(caseId)}`, {
     method: 'DELETE',
+  })
+}
+
+export function transferInboxCase(caseId: string, authUserId: string) {
+  return requestJson<{ case: SealCaseRecord }>(`/api/cases/${encodeURIComponent(caseId)}/assignee`, {
+    method: 'PATCH',
+    body: JSON.stringify({ authUserId }),
   })
 }
 

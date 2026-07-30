@@ -98,6 +98,13 @@ describe('PassAuth shared-tool session identity', () => {
       { id: enabled.id, username: 'operator', displayName: 'Operator' },
     ])
     expect(response.body.accounts).not.toContainEqual(expect.objectContaining({ id: ungranted.id }))
+    const includingAdmins = await request(app())
+      .get('/internal/passauth/module-users/seal?includePlatformAdmins=true')
+      .set('x-trada-internal-token', 'shared-tool-test-token')
+      .expect(200)
+    expect(includingAdmins.body.accounts).toEqual([
+      { id: admin.id, username: 'platform-admin', displayName: 'Admin' },
+    ])
     await request(app()).get('/internal/passauth/module-users/formdesk').expect(401)
   })
 })
