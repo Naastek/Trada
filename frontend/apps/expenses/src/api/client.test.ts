@@ -144,10 +144,7 @@ describe('Expenses API client', () => {
     const { fetchPdfExportSettings, savePdfExportSettings } = await import('./client')
     const config = {
       separator: '-',
-      top_left: { fields: ['sequence', 'reimbursement_date'] },
-      top_right: { fields: ['filename'] },
-      bottom_left: { fields: [] },
-      bottom_right: { fields: ['amount'] },
+      fields: ['sequence', 'reimbursement_date', 'filename', 'amount'],
     } satisfies import('./client').PdfExportSettings
 
     await fetchPdfExportSettings()

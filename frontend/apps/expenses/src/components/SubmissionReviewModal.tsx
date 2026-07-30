@@ -12,12 +12,8 @@ type EditableField = 'category' | 'amount' | 'invoiceType' | 'taxAmount' | 'note
 type ReviewDraft = { category: string; amount: string; invoiceType: '普通发票' | '增值税专用发票'; taxAmount: string; note: string }
 const DEFAULT_PDF_EXPORT_SETTINGS: PdfExportSettings = {
   separator: '/',
-  top_left: { fields: ['sequence'] },
-  top_right: { fields: ['filename'] },
-  bottom_left: { fields: ['category'] },
-  bottom_right: { fields: ['amount'] },
+  fields: ['sequence', 'filename', 'category', 'amount'],
 }
-const PDF_CORNERS = [['top_left', '左上角'], ['top_right', '右上角'], ['bottom_left', '左下角'], ['bottom_right', '右下角']] as const
 
 function formatAmount(cents?: number | null) {
   return cents == null ? '待补充' : new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'CNY' }).format(cents / 100)
@@ -130,7 +126,16 @@ export function SubmissionReviewModal({
   const [previewState, setPreviewState] = useState<{ itemId: string; status: 'loading' | 'ready' | 'error' }>({ itemId: '', status: 'loading' })
   const [localError, setLocalError] = useState('')
   const previewConnectionId = preview?.connectionId ?? ''
-  const currentItem = items[currentIndex] ?? null
+  const orderedItems = useMemo(() => items.map((item, originalIndex) => ({ item, originalIndex })).sort((left, right) => {
+    const leftDate = left.item.invoice_date
+    const rightDate = right.item.invoice_date
+    if (leftDate && rightDate && leftDate !== rightDate) return leftDate.localeCompare(rightDate)
+    if (leftDate !== rightDate) return leftDate ? -1 : 1
+    return left.item.sort_order - right.item.sort_order
+      || (left.item.upload_sequence ?? 0) - (right.item.upload_sequence ?? 0)
+      || left.originalIndex - right.originalIndex
+  }).map(({ item }) => item), [items])
+  const currentItem = orderedItems[currentIndex] ?? null
   const previewStatus = previewState.itemId === currentItem?.id ? previewState.status : 'loading'
   const currentTaxMissing = currentItem?.invoice_type === '增值税专用发票' && currentItem.tax_amount_cents == null
   const handlePreviewStatus = useCallback((status: 'loading' | 'ready' | 'error') => {
@@ -138,7 +143,7 @@ export function SubmissionReviewModal({
   }, [currentItem])
   const dirty = !isDraftEqual(draft, baseline)
   const mutationsDisabled = saving || loadingConnection || submitting
-  const allReviewed = items.length > 0 && reviewedIds.size === items.length
+  const allReviewed = orderedItems.length > 0 && reviewedIds.size === orderedItems.length
   const requiredCompanyMissing = Boolean(preview?.companyField?.required && !companyOptionId)
   const requiredNativeAccountMissing = Boolean(preview?.nativeAccountField?.required && !nativeAccountInstanceCode)
   const visibleWorkflowFields = preview?.workflowFields?.filter((field) => !field.visibleWhen || field.visibleWhen.values.includes(workflowValues[field.visibleWhen.selectionKey] ?? '')) ?? []
@@ -148,7 +153,7 @@ export function SubmissionReviewModal({
   const requiredConnectMissing = missingRequiredConnectFields.length > 0
   const canSelectLatestConnectFields = missingRequiredConnectFields.length > 0 && missingRequiredConnectFields.every((field) => field.options.length > 0)
   const submitRequirements = [
-    items.length - reviewedIds.size > 0 ? `核对剩余 ${items.length - reviewedIds.size} 张发票` : '',
+    orderedItems.length - reviewedIds.size > 0 ? `核对剩余 ${orderedItems.length - reviewedIds.size} 张发票` : '',
     loadingConnection ? '等待所选飞书主体加载完成' : '',
     !connectionId ? '选择本次飞书主体' : '',
     requiredCompanyMissing ? `选择${preview?.companyField?.name ?? '所属公司'}` : '',
@@ -196,18 +201,18 @@ export function SubmissionReviewModal({
       if (isTypingTarget(event.target) || dirty || saving) return
       if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
       event.preventDefault()
-      setCurrentIndex((index) => event.key === 'ArrowUp' ? Math.max(0, index - 1) : Math.min(items.length - 1, index + 1))
+      setCurrentIndex((index) => event.key === 'ArrowUp' ? Math.max(0, index - 1) : Math.min(orderedItems.length - 1, index + 1))
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [dirty, items.length, open, saving])
+  }, [dirty, open, orderedItems.length, saving])
 
   function move(direction: -1 | 1) {
     if (dirty) {
       setLocalError('请先保存或撤销当前字段修改，再切换发票。')
       return
     }
-    setCurrentIndex((index) => Math.max(0, Math.min(items.length - 1, index + direction)))
+    setCurrentIndex((index) => Math.max(0, Math.min(orderedItems.length - 1, index + direction)))
   }
 
   async function saveDraft(input = draft) {
@@ -288,7 +293,7 @@ export function SubmissionReviewModal({
       return
     }
     setReviewedIds((current) => new Set(current).add(currentItem.id))
-    if (currentIndex < items.length - 1) setCurrentIndex((index) => index + 1)
+    if (currentIndex < orderedItems.length - 1) setCurrentIndex((index) => index + 1)
   }
 
   function selectLatestConnectFields() {
@@ -322,13 +327,13 @@ export function SubmissionReviewModal({
       </section>
       <header className="submission-review__toolbar">
         <div>
-          <strong>{currentIndex + 1} / {items.length}</strong>
+          <strong>{currentIndex + 1} / {orderedItems.length}</strong>
           <span>{reviewedIds.size} 张已核对</span>
           <small>使用键盘 ↑ / ↓ 切换发票</small>
         </div>
         <div>
           <IconButton disabled={currentIndex === 0 || dirty || saving} icon={<ChevronUp aria-hidden="true" size={16} />} label="上一张发票" onClick={() => move(-1)} />
-          <IconButton disabled={currentIndex === items.length - 1 || dirty || saving} icon={<ChevronDown aria-hidden="true" size={16} />} label="下一张发票" onClick={() => move(1)} />
+          <IconButton disabled={currentIndex === orderedItems.length - 1 || dirty || saving} icon={<ChevronDown aria-hidden="true" size={16} />} label="下一张发票" onClick={() => move(1)} />
         </div>
       </header>
 
@@ -350,7 +355,7 @@ export function SubmissionReviewModal({
         </div> : null}
       </section>
 
-      <section className="submission-review__metadata" aria-label="Excel 明细与 PDF 四角信息">
+      <section className="submission-review__metadata" aria-label="Excel 明细与 PDF 信息栏">
         <header><div><strong>Excel 明细</strong><span>字段与“报销明细.xlsx”完全一致；点击类别、金额、发票类型、税额或备注可修改</span></div><b>{currentItem.original_filename}</b></header>
         <div className="submission-review__metadata-grid">
           <div><span>序号</span><strong>{currentIndex + 1}</strong></div>
@@ -380,9 +385,9 @@ export function SubmissionReviewModal({
             {editingField === 'note' ? <Field disabled={mutationsDisabled} label="修改备注" maxLength={500} value={draft.note} onChange={(value) => setDraft((current) => ({ ...current, note: value }))} /> : <button disabled={mutationsDisabled} type="button" onClick={() => setEditingField('note')}>{draft.note || '无备注'}</button>}
           </div>
         </div>
-        <div className="submission-review__pdf-corners" aria-label="PDF 四角信息">
-          <strong>PDF 四角信息</strong>
-          <div>{PDF_CORNERS.map(([corner, label]) => <section data-corner={corner} key={corner}><span>{label}</span><b>{pdfExportSettings[corner].fields.map((field) => pdfFieldText(field, currentItem, currentIndex, exportDate)).join(` ${pdfExportSettings.separator} `) || '不写入'}</b></section>)}</div>
+        <div className="submission-review__pdf-info" aria-label="PDF 下方信息栏">
+          <strong>PDF 下方信息栏</strong>
+          <div>{pdfExportSettings.fields.map((field) => pdfFieldText(field, currentItem, currentIndex, exportDate)).join(` ${pdfExportSettings.separator} `) || '不写入'}</div>
         </div>
         {dirty || editingField ? <div className="submission-review__edit-actions"><Button disabled={mutationsDisabled || !dirty} icon={<Save size={14} />} variant="primary" onClick={() => void saveDraft()}>{saving ? '正在保存…' : '保存本张修改'}</Button><Button disabled={mutationsDisabled} onClick={() => { setDraft(baseline); setEditingField(null); setLocalError('') }}>撤销</Button></div> : null}
       </section>
@@ -419,10 +424,10 @@ export function SubmissionReviewModal({
       </section>
 
       <footer className="submission-review__footer">
-        <div className="submission-review__invoice-dots" aria-label="发票复核进度">{items.map((item, index) => <button aria-label={`查看第 ${index + 1} 张发票：${item.original_filename}`} className={index === currentIndex ? 'is-current' : reviewedIds.has(item.id) ? 'is-reviewed' : ''} key={item.id} type="button" onClick={() => { if (!dirty) setCurrentIndex(index); else setLocalError('请先保存或撤销当前字段修改，再切换发票。') }}>{reviewedIds.has(item.id) ? <Check aria-hidden="true" size={12} /> : index + 1}</button>)}</div>
+        <div className="submission-review__invoice-dots" aria-label="发票复核进度">{orderedItems.map((item, index) => <button aria-label={`查看第 ${index + 1} 张发票：${item.original_filename}`} className={index === currentIndex ? 'is-current' : reviewedIds.has(item.id) ? 'is-reviewed' : ''} key={item.id} type="button" onClick={() => { if (!dirty) setCurrentIndex(index); else setLocalError('请先保存或撤销当前字段修改，再切换发票。') }}>{reviewedIds.has(item.id) ? <Check aria-hidden="true" size={12} /> : index + 1}</button>)}</div>
         <div>
-          <Button disabled={dirty || mutationsDisabled || previewStatus !== 'ready' || currentTaxMissing || reviewedIds.has(currentItem.id)} icon={<Check size={14} />} onClick={confirmCurrent}>{reviewedIds.has(currentItem.id) ? '本张已核对' : currentTaxMissing ? '请先补充税额' : previewStatus === 'loading' ? '正在加载票面…' : previewStatus === 'error' ? '票面预览失败' : currentIndex === items.length - 1 ? '确认本张无误' : '确认本张并查看下一张'}</Button>
-          <Button disabled={!allReviewed || requiredCompanyMissing || requiredNativeAccountMissing || requiredWorkflowMissing || requiredConnectMissing || submitting || dirty || saving || Boolean(error) || loadingConnection || !connectionId} variant="primary" onClick={() => onSubmit([...reviewedIds])}>{submitting ? '正在提交…' : loadingConnection ? '正在切换飞书主体…' : allReviewed ? '确认并提交' : `请先核对全部 ${items.length} 张发票`}</Button>
+          <Button disabled={dirty || mutationsDisabled || previewStatus !== 'ready' || currentTaxMissing || reviewedIds.has(currentItem.id)} icon={<Check size={14} />} onClick={confirmCurrent}>{reviewedIds.has(currentItem.id) ? '本张已核对' : currentTaxMissing ? '请先补充税额' : previewStatus === 'loading' ? '正在加载票面…' : previewStatus === 'error' ? '票面预览失败' : currentIndex === orderedItems.length - 1 ? '确认本张无误' : '确认本张并查看下一张'}</Button>
+          <Button disabled={!allReviewed || requiredCompanyMissing || requiredNativeAccountMissing || requiredWorkflowMissing || requiredConnectMissing || submitting || dirty || saving || Boolean(error) || loadingConnection || !connectionId} variant="primary" onClick={() => onSubmit([...reviewedIds])}>{submitting ? '正在提交…' : loadingConnection ? '正在切换飞书主体…' : allReviewed ? '确认并提交' : `请先核对全部 ${orderedItems.length} 张发票`}</Button>
         </div>
       </footer>
     </div> : null}

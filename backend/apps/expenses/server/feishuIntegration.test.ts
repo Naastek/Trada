@@ -215,7 +215,7 @@ async function fixture(
   const repository = {
     getBatchExportDetail: vi.fn(() => detail), beginBatchExport: vi.fn(() => detail), releaseBatchExport: vi.fn(), markBatchSubmitted: vi.fn(),
     effectiveRules: vi.fn(() => ({ categories: [{ name: '差旅费' }, { name: '交通费' }] })),
-    getPdfExportSettings: vi.fn(() => ({ separator: '/', top_left: { fields: ['sequence'] }, top_right: { fields: ['filename'] }, bottom_left: { fields: ['category'] }, bottom_right: { fields: ['amount'] } })),
+    getPdfExportSettings: vi.fn(() => ({ separator: '/', fields: ['sequence', 'filename', 'category', 'amount'] })),
     recordBatchExport: vi.fn(), recordBatchFeishuSubmission: vi.fn(),
   } as unknown as Repository
   const f = config().fields

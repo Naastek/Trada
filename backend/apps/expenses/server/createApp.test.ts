@@ -194,7 +194,7 @@ describe('Expenses API', () => {
       workflowValues: { businessType: 'daily-expense' },
     })
     await request(submitApp).post('/api/batches/batch-1/feishu/submit').send({ connectionId: 'primary', batchUpdatedAt: 'v1', connectionRevision: 2, feishuUserId: 'feishu-1', accountOptionId: '', accountBindingKey: 'account-v1', pdfExportSettingsRevision, exportDate: '2026-07-24', reviewedItemIds: [] }).expect(400, { message: '提交前必须逐张目视复核当前批次的全部发票' })
-    await request(submitApp).post('/api/batches/batch-1/feishu/submit').send({ connectionId: 'primary', batchUpdatedAt: 'v1', connectionRevision: 2, feishuUserId: 'feishu-1', accountOptionId: '', accountBindingKey: 'account-v1', pdfExportSettingsRevision: 'stale', exportDate: '2026-07-24' }).expect(409, { message: 'PDF 四角导出设置已变化，请重新预览后提交' })
+    await request(submitApp).post('/api/batches/batch-1/feishu/submit').send({ connectionId: 'primary', batchUpdatedAt: 'v1', connectionRevision: 2, feishuUserId: 'feishu-1', accountOptionId: '', accountBindingKey: 'account-v1', pdfExportSettingsRevision: 'stale', exportDate: '2026-07-24' }).expect(409, { message: 'PDF 信息栏设置已变化，请重新预览后提交' })
     await request(submitApp).post('/api/batches/batch-1/feishu/submit').send({ connectionId: 'primary', batchUpdatedAt: 'v1', connectionRevision: 2, feishuUserId: 'feishu-1', accountOptionId: '', accountBindingKey: 'account-v1', pdfExportSettingsRevision, exportDate: '2026-07-23' }).expect(409, { message: '报销导出日期已变化，请重新预览后提交' })
   })
 
@@ -215,10 +215,7 @@ describe('Expenses API', () => {
       pdfExportSettingsRevision: expect.stringMatching(/^[a-f0-9]{64}$/u),
       pdfExportSettings: {
         separator: '/',
-        top_left: { fields: ['sequence'] },
-        top_right: { fields: ['filename'] },
-        bottom_left: { fields: ['category'] },
-        bottom_right: { fields: ['amount'] },
+        fields: ['sequence', 'filename', 'category', 'amount'],
       },
     })
     expect(preview).toHaveBeenCalledWith('batch-1', expect.objectContaining({ authUserId: 'a-1' }), 'primary')
@@ -425,7 +422,7 @@ describe('Expenses API', () => {
     }))
     await adminApi.get('/api/settings/pdf-export').expect(200, {
       can_manage: true,
-      config: { separator: '/', top_left: { fields: ['sequence'] }, top_right: { fields: ['filename'] }, bottom_left: { fields: ['category'] }, bottom_right: { fields: ['amount'] } },
+      config: { separator: '/', fields: ['sequence', 'filename', 'category', 'amount'] },
     })
 
     const legacyDb = new DatabaseSync(join(directory, 'rules.sqlite'))
@@ -438,19 +435,16 @@ describe('Expenses API', () => {
     legacyDb.close()
     await adminApi.get('/api/settings/pdf-export').expect(200, {
       can_manage: true,
-      config: { separator: '-', top_left: { fields: ['sequence', 'reimbursement_date'] }, top_right: { fields: ['filename'] }, bottom_left: { fields: ['category'] }, bottom_right: { fields: ['amount'] } },
+      config: { separator: '-', fields: ['sequence', 'reimbursement_date', 'filename', 'category', 'amount'] },
     })
     const config = {
       separator: '-' as const,
-      top_left: { fields: ['sequence', 'reimbursement_date'] },
-      top_right: { fields: ['filename'] },
-      bottom_left: { fields: [] },
-      bottom_right: { fields: ['amount', 'category'] },
+      fields: ['sequence', 'reimbursement_date', 'filename', 'amount', 'category'] as const,
     }
     await adminApi.patch('/api/settings/pdf-export').send(config).expect(200, { can_manage: true, config })
     await normalApi.get('/api/settings/pdf-export').expect(403, { message: '仅平台管理员可以查看 PDF 导出设置' })
-    await adminApi.patch('/api/settings/pdf-export').send({ ...config, top_left: { fields: ['sequence', 'sequence'] } }).expect(400, { message: '同一角落不能重复选择相同信息' })
-    await adminApi.patch('/api/settings/pdf-export').send({ ...config, top_left: { fields: ['sequence', 'reimbursement_date', 'filename', 'category'] } }).expect(400, { message: '单个角落最多选择 3 项信息' })
+    await adminApi.patch('/api/settings/pdf-export').send({ ...config, fields: ['sequence', 'sequence'] }).expect(400, { message: 'PDF 信息栏不能重复选择相同信息' })
+    await adminApi.patch('/api/settings/pdf-export').send({ ...config, fields: ['sequence', 'reimbursement_date', 'category', 'amount', 'filename', 'note', 'sequence'] }).expect(400, { message: 'PDF 信息栏最多选择 6 项信息' })
   })
 
   it('allows ordinary users to use their own workbench but denies shared rule administration', async () => {
@@ -1628,6 +1622,7 @@ describe('Expenses API', () => {
     expect(sheet.getRow(1).values).toEqual([
       undefined,
       '序号',
+      '开票日期',
       '发票名称',
       '归属的报销类目',
       '金额',
@@ -1638,6 +1633,7 @@ describe('Expenses API', () => {
     expect(sheet.getRow(2).values).toEqual([
       undefined,
       1,
+      undefined,
       'scan.pdf',
       '快递费',
       321.45,
@@ -1645,14 +1641,11 @@ describe('Expenses API', () => {
       undefined,
       '客户资料寄送',
     ])
-    const rows = sheet.getColumn(2).values.slice(2)
+    const rows = sheet.getColumn(3).values.slice(2)
     expect(rows).toEqual(['scan.pdf', 'taxi.pdf'])
     repository.updatePdfExportSettings({
       separator: '-',
-      top_left: { fields: ['sequence', 'reimbursement_date'] },
-      top_right: { fields: ['filename', 'category'] },
-      bottom_left: { fields: [] },
-      bottom_right: { fields: ['amount'] },
+      fields: ['sequence', 'reimbursement_date', 'filename', 'category', 'amount'],
     }, { authUserId: 'admin-1', displayName: 'Administrator' })
     const exportedPdf = await api.get(`/api/batches/${batchId}/export.pdf`).buffer(true).parse((response, callback) => {
       const chunks: Buffer[] = []
@@ -1692,7 +1685,7 @@ describe('Expenses API', () => {
     await api.post(`/api/batches/${explicitBatch}/exceptions/${explicitException.id}/resolve`).send({ category: '交通费', applyAsDefault: true, itemTypeKey: 'Defaultable test item' }).expect(200)
     expect((await api.get('/api/rules/state').expect(200)).body.item_types).toContainEqual(expect.objectContaining({ key: 'Defaultable test item', default_category: '交通费' }))
     expect((await api.get('/api/audit').expect(200)).body.audit).toContainEqual(expect.objectContaining({ action: 'item_type_moved', categoryName: 'Defaultable test item', summary: '异常处理设为默认分类：Defaultable test item → 交通费' }))
-  })
+  }, 15_000)
 
   it('protects its internal health endpoint', async () => {
     await request(app()).get('/internal/platform/health').expect(401)

@@ -314,7 +314,7 @@ describe('Workbench', () => {
       attachments: ['报销明细.xlsx'],
       itineraryAttachments: [],
       connectFields: [],
-      pdfExportSettings: { separator: '/', top_left: { fields: ['sequence' as const] }, top_right: { fields: ['filename' as const] }, bottom_left: { fields: ['category' as const] }, bottom_right: { fields: ['amount' as const] } },
+      pdfExportSettings: { separator: '/', fields: ['sequence' as const, 'filename' as const, 'category' as const, 'amount' as const] },
       pdfExportSettingsRevision: 'pdf-v1',
       exportDate: '2026-07-25',
     }

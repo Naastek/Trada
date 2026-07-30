@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
 
 import { HttpError } from './httpError.js'
+import { extractInvoiceDate } from './invoiceDate.js'
 import { recognizeInvoiceTax, type InvoiceType } from './invoiceTax.js'
 import { INITIAL_EXPENSES_ITEM_TYPE_OVERRIDES } from './data/initialRuleSnapshot.js'
 import { isRailwayElectronicTicketText } from './railwayTicket.js'
@@ -16,14 +17,10 @@ export interface PdfCornerConfig { top_left: PdfCornerField; top_right: PdfCorne
 export const DEFAULT_PDF_CORNER_CONFIG: PdfCornerConfig = { top_left: 'sequence', top_right: 'reimbursement_person', bottom_left: 'category', bottom_right: 'amount' }
 export type PdfExportField = Exclude<PdfCornerField, 'none' | 'reimbursement_person'> | 'reimbursement_date'
 export type PdfCornerSeparator = '/' | '-'
-export interface PdfCornerSelection { fields: PdfExportField[] }
-export interface PdfExportSettings { separator: PdfCornerSeparator; top_left: PdfCornerSelection; top_right: PdfCornerSelection; bottom_left: PdfCornerSelection; bottom_right: PdfCornerSelection }
+export interface PdfExportSettings { separator: PdfCornerSeparator; fields: PdfExportField[] }
 export const DEFAULT_PDF_EXPORT_SETTINGS: PdfExportSettings = {
   separator: '/',
-  top_left: { fields: ['sequence'] },
-  top_right: { fields: ['filename'] },
-  bottom_left: { fields: ['category'] },
-  bottom_right: { fields: ['amount'] },
+  fields: ['sequence', 'filename', 'category', 'amount'],
 }
 export interface Batch { id: string; owner_auth_user_id: string; title: string; status: string; pdf_corner_config: PdfCornerConfig; created_at: string; updated_at: string }
 export interface BatchSummary extends Batch { item_count: number; attachment_count: number }
@@ -33,7 +30,7 @@ export interface BatchItemDeletion { storedPaths: string[] }
 export interface DuplicateWarning { duplicate_of_item_id: string; reason: '文件内容完全相同' | '发票代码和号码相同' }
 export type AmountVerificationStatus = 'verified' | 'uppercase_verified' | 'missing' | 'mismatch' | 'manual'
 export type RecognitionMethod = 'pdf_text' | 'ocr' | 'none'
-export interface BatchItem { id: string; batch_id: string; kind: 'invoice' | 'itinerary'; original_filename: string; stored_size_bytes: number; extracted_text_excerpt: string; matched_item_type_keys: string[]; classification_category: string | null; classification_status: 'auto' | 'confirmed' | 'exception' | 'deleting'; amount_cents: number | null; amount_verification_status: AmountVerificationStatus; invoice_type: InvoiceType; tax_amount_cents: number | null; information_confirmed: boolean; media_type: 'application/pdf' | 'image/jpeg' | 'image/png'; recognition_method: RecognitionMethod; requires_manual_review: boolean; reimbursement_person: string; note: string; paired_item_id: string | null; sort_order: number; upload_sequence: number; duplicate_warning: DuplicateWarning | null; created_at: string; updated_at: string }
+export interface BatchItem { id: string; batch_id: string; kind: 'invoice' | 'itinerary'; original_filename: string; stored_size_bytes: number; extracted_text_excerpt: string; matched_item_type_keys: string[]; classification_category: string | null; classification_status: 'auto' | 'confirmed' | 'exception' | 'deleting'; amount_cents: number | null; amount_verification_status: AmountVerificationStatus; invoice_type: InvoiceType; invoice_date?: string | null; tax_amount_cents: number | null; information_confirmed: boolean; media_type: 'application/pdf' | 'image/jpeg' | 'image/png'; recognition_method: RecognitionMethod; requires_manual_review: boolean; reimbursement_person: string; note: string; paired_item_id: string | null; sort_order: number; upload_sequence: number; duplicate_warning: DuplicateWarning | null; created_at: string; updated_at: string }
 /** Internal-only item shape for reading stored PDFs during server-side export. */
 export interface BatchItemForExport extends BatchItem { stored_path: string; media_type: 'application/pdf' | 'image/jpeg' | 'image/png' }
 export interface BatchAttachment { id: string; batch_id: string; kind: 'itinerary'; original_filename: string; stored_size_bytes: number; media_type: 'application/pdf' | 'image/jpeg' | 'image/png'; content_sha256: string; status: 'active' | 'deleting'; created_at: string; updated_at: string }
@@ -260,7 +257,7 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
     Reflect.deleteProperty(item, 'matched_item_type_keys_json')
     Reflect.deleteProperty(item, 'content_sha256')
     Reflect.deleteProperty(item, 'invoice_identity')
-    return { ...item, invoice_type: invoiceType, tax_amount_cents: taxAmountCents, matched_item_type_keys: matchedItemTypeKeys, information_confirmed: Boolean(item.information_confirmed), requires_manual_review: item.recognition_method !== 'pdf_text', duplicate_warning: null } as BatchItem
+    return { ...item, invoice_type: invoiceType, invoice_date: extractInvoiceDate(row.extracted_text), tax_amount_cents: taxAmountCents, matched_item_type_keys: matchedItemTypeKeys, information_confirmed: Boolean(item.information_confirmed), requires_manual_review: item.recognition_method !== 'pdf_text', duplicate_warning: null } as BatchItem
   }
   const withDuplicateWarnings = (rows: BatchItemRow[]): BatchItem[] => {
     const hashes = new Map<string, string>(); const identities = new Map<string, string>()
@@ -280,7 +277,7 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
         ? recognizeInvoiceTax(row.extracted_text, row.amount_cents)
         : null
       const invoiceType = row.invoice_type ?? recognizedTax!.invoiceType
-      return { ...row, invoice_type: invoiceType, tax_amount_cents: invoiceType === '增值税专用发票' ? row.tax_amount_cents ?? recognizedTax?.taxAmountCents ?? null : null, matched_item_type_keys: stringList(JSON.parse(row.matched_item_type_keys_json)), information_confirmed: Boolean(row.information_confirmed), requires_manual_review: row.recognition_method !== 'pdf_text', duplicate_warning: warningById.get(row.id) ?? null }
+      return { ...row, invoice_type: invoiceType, invoice_date: extractInvoiceDate(row.extracted_text), tax_amount_cents: invoiceType === '增值税专用发票' ? row.tax_amount_cents ?? recognizedTax?.taxAmountCents ?? null : null, matched_item_type_keys: stringList(JSON.parse(row.matched_item_type_keys_json)), information_confirmed: Boolean(row.information_confirmed), requires_manual_review: row.recognition_method !== 'pdf_text', duplicate_warning: warningById.get(row.id) ?? null }
     })
   }
   const matchedItemTypeCandidates = (item: BatchItemRow) => {
@@ -423,19 +420,19 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
     const legacySeparator = plainObject(input.top_left) ? input.top_left.separator : undefined
     const separator = input.separator ?? legacySeparator
     if (separator !== '/' && separator !== '-') throw new HttpError(400, 'PDF 导出设置必须提供统一分隔符')
-    const result = { separator } as PdfExportSettings
-    for (const key of ['top_left', 'top_right', 'bottom_left', 'bottom_right'] as const) {
+    const legacyFields = ['top_left', 'top_right', 'bottom_left', 'bottom_right'].flatMap((key) => {
       const selection = input[key]
-      if (!plainObject(selection) || !Array.isArray(selection.fields)) throw new HttpError(400, '每个角落必须提供信息项')
-      if (selection.fields.length > 3) throw new HttpError(400, '单个角落最多选择 3 项信息')
-      const fields = selection.fields.map((field) => {
-        if (typeof field !== 'string' || !allowed.has(field as PdfExportField)) throw new HttpError(400, 'PDF 四角信息只能选择序号、报销日期、类目、金额、文件名或备注')
-        return field as PdfExportField
-      })
-      if (new Set(fields).size !== fields.length) throw new HttpError(400, '同一角落不能重复选择相同信息')
-      result[key] = { fields }
-    }
-    return result
+      return plainObject(selection) && Array.isArray(selection.fields) ? selection.fields : []
+    })
+    const rawFields = Array.isArray(input.fields) ? input.fields : legacyFields
+    if (rawFields.length > allowed.size) throw new HttpError(400, 'PDF 信息栏最多选择 6 项信息')
+    const fields = rawFields.map((field) => {
+      if (typeof field !== 'string' || !allowed.has(field as PdfExportField)) throw new HttpError(400, 'PDF 信息栏只能选择序号、报销日期、类目、金额、文件名或备注')
+      return field as PdfExportField
+    })
+    const uniqueFields = [...new Set(fields)]
+    if (uniqueFields.length !== fields.length && Array.isArray(input.fields)) throw new HttpError(400, 'PDF 信息栏不能重复选择相同信息')
+    return { separator, fields: uniqueFields }
   }
   function requireOwnedBatch(batchId: string, ownerAuthUserId: string): BatchRow {
     const batch = readBatch(batchId, ownerAuthUserId)

@@ -36,7 +36,7 @@ describe('Expenses app', () => {
     if (url.includes('/rules/state')) return response(state)
     if (url.endsWith('/rules/backups')) return response({ backups: [{ id: 'backup-1', reason: '保存开票项目：出租车', actorAuthUserId: 'u-1', actorDisplayName: '王小明', createdAt: '2026-07-17T03:00:00.000Z' }] })
     if (url.includes('/audit')) return response(audit)
-    if (url.includes('/settings/pdf-export')) return response({ can_manage: true, config: { separator: '/', top_left: { fields: ['sequence'] }, top_right: { fields: ['filename'] }, bottom_left: { fields: ['category'] }, bottom_right: { fields: ['amount'] } } })
+    if (url.includes('/settings/pdf-export')) return response({ can_manage: true, config: { separator: '/', fields: ['sequence', 'filename', 'category', 'amount'] } })
     if (url.includes('/feishu/inbox')) return response({ approvals: [{ id: 's1', batchId: 'batch-1', batchTitle: '七月报销', status: 'pending', totalAmountCents: 123450, invoiceCount: 2, submittedAt: '2026-07-22T01:00:00.000Z', statusUpdatedAt: '2026-07-22T01:00:00.000Z' }] })
     if (url.includes('/rules/test') && init?.method === 'POST') return response({ result: { category: '接待费', status: '已分类', confidence: '中', matched_keywords: ['餐饮服务'], candidates: ['接待费'], reason: '命中开票项目默认规则' }, extraction: { method: 'pdf_text', text_chars: 24, pages_processed: 1, pages_total: 1, truncated: false }, extracted_text_preview: '项目名称 餐饮服务' })
     if (url.includes('/rules/categories') && init?.method === 'PUT') return response({ message: '请填写分类名称。' }, 400)
@@ -75,7 +75,7 @@ describe('Expenses app', () => {
     expect(screen.getByRole('button', { name: '交通费' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '规则测试' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '变更记录' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '四角导出设置' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'PDF 信息栏设置' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '飞书用户匹配' })).not.toBeInTheDocument()
   })
 
@@ -169,14 +169,14 @@ describe('Expenses app', () => {
     render(<App />)
     expect(await screen.findByRole('heading', { name: '上传发票与其他附件' })).toBeInTheDocument()
     expect(screen.getAllByText('普通用户').length).toBeGreaterThan(0)
-    expect(screen.queryByRole('button', { name: '四角导出设置' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'PDF 信息栏设置' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '飞书用户匹配' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '规则维护' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '规则测试' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '变更记录' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '我的飞书' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '打开手机菜单' }))
-    expect(within(screen.getByRole('navigation', { name: '手机导航' })).queryByRole('button', { name: '四角导出设置' })).not.toBeInTheDocument()
+    expect(within(screen.getByRole('navigation', { name: '手机导航' })).queryByRole('button', { name: 'PDF 信息栏设置' })).not.toBeInTheDocument()
   })
 
   it('falls back from an inaccessible refreshed page without losing other URL state', async () => {
@@ -192,18 +192,18 @@ describe('Expenses app', () => {
 
   it('opens the admin settings page and protects an unsaved system setting', async () => {
     render(<App />)
-    fireEvent.click(await screen.findByRole('button', { name: '四角导出设置' }))
-    const reimbursementDate = await screen.findByRole('checkbox', { name: '左上角 报销日期' })
+    fireEvent.click(await screen.findByRole('button', { name: 'PDF 信息栏设置' }))
+    const reimbursementDate = await screen.findByRole('checkbox', { name: '信息栏 报销日期' })
     fireEvent.click(reimbursementDate)
 
     fireEvent.click(screen.getByRole('button', { name: '规则维护' }))
     const dialog = await screen.findByRole('dialog', { name: '放弃未保存的导出设置？' })
     fireEvent.click(within(dialog).getByRole('button', { name: '取消' }))
-    expect(screen.getByRole('checkbox', { name: '左上角 报销日期' })).toBeChecked()
-    expect(screen.getByRole('button', { name: '四角导出设置' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByRole('checkbox', { name: '信息栏 报销日期' })).toBeChecked()
+    expect(screen.getByRole('button', { name: 'PDF 信息栏设置' })).toHaveAttribute('aria-current', 'page')
 
     fireEvent.click(screen.getByRole('button', { name: '打开手机菜单' }))
-    expect(within(screen.getByRole('navigation', { name: '手机导航' })).getByRole('button', { name: '四角导出设置' })).toHaveAttribute('aria-current', 'page')
+    expect(within(screen.getByRole('navigation', { name: '手机导航' })).getByRole('button', { name: 'PDF 信息栏设置' })).toHaveAttribute('aria-current', 'page')
   })
 
   it('keeps a reopened batch selected across view switches and reloads', async () => {

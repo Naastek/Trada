@@ -60,10 +60,7 @@ const preview: FeishuPreview = {
   exportDate: '2026-07-24',
   pdfExportSettings: {
     separator: '/',
-    top_left: { fields: ['sequence', 'reimbursement_date'] },
-    top_right: { fields: ['filename'] },
-    bottom_left: { fields: ['category'] },
-    bottom_right: { fields: ['amount', 'note'] },
+    fields: ['sequence', 'reimbursement_date', 'filename', 'category', 'amount', 'note'],
   },
   pdfExportSettingsRevision: 'pdf-settings-v1',
 }
@@ -142,6 +139,19 @@ describe('SubmissionReviewModal', () => {
     expect(api.batchItemReadablePreviewUrl).toHaveBeenCalledWith('batch-1', 'invoice-1', 1)
   })
 
+  it('reviews invoices in the same ascending issue-date order as the exports', () => {
+    renderModal({
+      items: [
+        { ...firstItem, invoice_date: '2026-07-24' },
+        { ...secondItem, invoice_date: '2026-07-03' },
+      ],
+    })
+
+    expect(screen.getAllByText('招待费.jpg').length).toBeGreaterThan(0)
+    expect(screen.getByRole('button', { name: '查看第 1 张发票：招待费.jpg' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '查看第 2 张发票：交通费.pdf' })).toBeInTheDocument()
+  })
+
   it('shows recognized values over the original and requires every invoice to be reviewed', () => {
     const { props } = renderModal()
 
@@ -151,8 +161,8 @@ describe('SubmissionReviewModal', () => {
     expect(highlights).toHaveTextContent('类别')
     expect(highlights).toHaveTextContent('交通费')
     expect(highlights).toHaveTextContent('交通服务')
-    expect(screen.getByLabelText('PDF 四角信息')).toHaveTextContent('报销日期 2026-07-24')
-    expect(screen.getByLabelText('PDF 四角信息')).toHaveTextContent('备注 客户拜访')
+    expect(screen.getByLabelText('PDF 下方信息栏')).toHaveTextContent('报销日期 2026-07-24')
+    expect(screen.getByLabelText('PDF 下方信息栏')).toHaveTextContent('备注 客户拜访')
     expect(screen.getByRole('button', { name: '请先核对全部 2 张发票' })).toBeDisabled()
 
     fireEvent.click(screen.getByRole('button', { name: '确认本张并查看下一张' }))
@@ -181,7 +191,7 @@ describe('SubmissionReviewModal', () => {
 
     expect(screen.getByLabelText('识别内容高亮')).toHaveTextContent('增值税专用发票')
     expect(screen.getByRole('button', { name: '请先补充税额' })).toBeDisabled()
-    fireEvent.click(within(screen.getByLabelText('Excel 明细与 PDF 四角信息')).getByRole('button', { name: '待补充' }))
+    fireEvent.click(within(screen.getByLabelText('Excel 明细与 PDF 信息栏')).getByRole('button', { name: '待补充' }))
     fireEvent.change(screen.getByLabelText('修改税额'), { target: { value: '16.98' } })
     fireEvent.click(screen.getByRole('button', { name: '保存本张修改' }))
 
@@ -370,7 +380,7 @@ describe('SubmissionReviewModal', () => {
     const onSaveItem = vi.fn(async (item: BatchItem, input: { classification_category: string; amount: number; invoice_type: '普通发票' | '增值税专用发票'; tax_amount: number | null; note: string }) => ({ ...item, amount_cents: Math.round(input.amount * 100), classification_category: input.classification_category, invoice_type: input.invoice_type, tax_amount_cents: input.tax_amount === null ? null : Math.round(input.tax_amount * 100), note: input.note }))
     renderModal({ onSaveItem })
 
-    const metadata = screen.getByLabelText('Excel 明细与 PDF 四角信息')
+    const metadata = screen.getByLabelText('Excel 明细与 PDF 信息栏')
     fireEvent.click(within(metadata).getByRole('button', { name: '¥48.00' }))
     fireEvent.change(screen.getByLabelText('修改金额'), { target: { value: '52.30' } })
     fireEvent.click(screen.getByRole('button', { name: '保存本张修改' }))
@@ -385,7 +395,7 @@ describe('SubmissionReviewModal', () => {
     const onSaveItem = vi.fn(() => new Promise<BatchItem>((resolve) => { resolveSave = resolve }))
     renderModal({ connections: [{ id: 'connection-1', name: '飞书费用报销', enabled: true, submitMode: 'review' }, { id: 'connection-2', name: '备用飞书', enabled: true, submitMode: 'review' }], onSaveItem })
 
-    const metadata = screen.getByLabelText('Excel 明细与 PDF 四角信息')
+    const metadata = screen.getByLabelText('Excel 明细与 PDF 信息栏')
     fireEvent.click(within(metadata).getByRole('button', { name: '¥48.00' }))
     fireEvent.change(screen.getByLabelText('修改金额'), { target: { value: '52.30' } })
     fireEvent.click(screen.getByRole('button', { name: '保存本张修改' }))

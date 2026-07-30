@@ -326,9 +326,9 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
 .pdf-export-settings__toolbar { display: flex; align-items: end; justify-content: space-between; gap: 18px; margin-bottom: 18px; padding: 12px 14px; border-radius: 7px; background: var(--color-surface-subtle); }
 .pdf-export-settings__toolbar p { margin: 0; color: var(--color-text-secondary); font-size: 11px; line-height: 1.5; }
 .pdf-export-settings-page .workbench-export-settings__separator { flex: 0 0 280px; max-width: 280px; margin: 0; grid-template-columns: 88px minmax(0, 1fr); font-size: 12px; }
-.pdf-export-settings__corners { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 0 0 16px; }
-.pdf-export-settings__corners legend { width: calc(100% - 8px); }
-.pdf-export-settings__corners legend span { float: right; color: var(--color-text-muted); font-size: 9px; font-weight: 650; }
+.pdf-export-settings__fields { margin: 0 0 16px; }
+.pdf-export-settings__fields legend { width: calc(100% - 8px); }
+.pdf-export-settings__fields legend span { float: right; color: var(--color-text-muted); font-size: 9px; font-weight: 650; }
 .pdf-export-settings-page .workbench-export-settings__checks label { font-size: 11px; }
 .pdf-export-settings__footer { display: flex; min-height: 36px; align-items: center; justify-content: space-between; gap: 16px; padding-top: 14px; border-top: 1px solid var(--color-divider); }
 .pdf-export-settings__footer > div { min-width: 0; color: var(--color-text-muted); font-size: 11px; }
@@ -389,8 +389,8 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
 .workbench-export-settings__notice { padding: 8px 9px; border: 1px solid var(--color-divider); border-radius: 6px; background: var(--color-surface); color: var(--color-text-secondary); font-size: 10px; line-height: 1.45; }
 .workbench-export-settings__notice--admin { border-color: color-mix(in srgb, var(--color-brand) 22%, var(--color-divider)); background: var(--color-brand-soft); color: var(--color-brand); }
 .workbench-export-settings__corners { display: grid; gap: 8px; margin: 10px 0; }
-.workbench-export-settings fieldset, .pdf-export-settings__corners fieldset { min-width: 0; margin: 0; padding: 9px; border: 1px solid var(--color-divider); border-radius: 7px; background: var(--color-surface); }
-.workbench-export-settings legend, .pdf-export-settings__corners legend { padding: 0 4px; color: var(--color-heading); font-size: 10px; font-weight: 750; }
+.workbench-export-settings fieldset, .pdf-export-settings__fields { min-width: 0; padding: 9px; border: 1px solid var(--color-divider); border-radius: 7px; background: var(--color-surface); }
+.workbench-export-settings legend, .pdf-export-settings__fields legend { padding: 0 4px; color: var(--color-heading); font-size: 10px; font-weight: 750; }
 .workbench-export-settings fieldset > p { color: var(--color-text-secondary); font-size: 10px; line-height: 1.5; overflow-wrap: anywhere; }
 .workbench-export-settings__checks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px 6px; }
 .workbench-export-settings__checks label { display: flex; min-width: 0; align-items: center; gap: 4px; color: var(--color-text-secondary); font-size: 9px; }
@@ -557,7 +557,6 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
   .pdf-export-settings__toolbar, .pdf-export-settings__footer { align-items: stretch; flex-direction: column; }
   .pdf-export-settings-page .workbench-export-settings__separator { flex-basis: auto; max-width: none; }
   .workbench-duplicate-warnings__heading { align-items: stretch; flex-direction: column; }
-  .pdf-export-settings__corners { grid-template-columns: 1fr; }
   .rule-toolbar { justify-content: flex-start; }
   .result-grid { grid-template-columns: 1fr; }
   .result-grid div { border-right: 0; }
@@ -769,14 +768,9 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
 .submission-review__metadata-grid strong, .submission-review__metadata-grid button { overflow: hidden; color: var(--color-text); font: inherit; font-size: 11px; font-weight: 650; line-height: 1.4; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
 .submission-review__metadata-grid button { width: 100%; padding: 0; border: 0; border-bottom: 1px dashed var(--color-brand); background: transparent; cursor: text; }
 .submission-review__metadata-note { grid-column: 1 / -1; }
-.submission-review__pdf-corners { display: grid; gap: 7px; margin-top: 10px; }
-.submission-review__pdf-corners > strong { color: var(--color-heading); font-size: 11px; }
-.submission-review__pdf-corners > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); overflow: hidden; border: 1px solid var(--color-divider); border-radius: 7px; background: var(--color-surface); }
-.submission-review__pdf-corners section { display: grid; min-width: 0; gap: 3px; padding: 8px 10px; }
-.submission-review__pdf-corners section:nth-child(odd) { border-right: 1px solid var(--color-divider); }
-.submission-review__pdf-corners section:nth-child(-n + 2) { border-bottom: 1px solid var(--color-divider); }
-.submission-review__pdf-corners span { color: var(--color-text-muted); font-size: 9px; }
-.submission-review__pdf-corners b { overflow: hidden; color: var(--color-text); font-size: 10px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
+.submission-review__pdf-info { display: grid; gap: 7px; margin-top: 10px; }
+.submission-review__pdf-info > strong { color: var(--color-heading); font-size: 11px; }
+.submission-review__pdf-info > div { padding: 9px 10px; border: 1px solid var(--color-divider); border-radius: 7px; background: var(--color-surface); color: var(--color-text); font-size: 10px; font-weight: 650; line-height: 1.5; }
 .submission-review__edit-actions { display: flex; gap: 8px; margin-top: 9px; }
 .submission-review__batch-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .submission-review__batch-summary > div { display: grid; min-width: 0; gap: 3px; padding: 9px 11px; border-radius: 7px; background: var(--color-brand-soft); }
