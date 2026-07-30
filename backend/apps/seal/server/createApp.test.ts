@@ -378,6 +378,7 @@ describe('Seal API', () => {
         {
           authUserId: 'auth-user-1',
           displayName: 'Operator',
+          isPlatformAdmin: true,
         },
       ],
     })

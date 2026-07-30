@@ -225,6 +225,10 @@ describe('Feishu approval imports', () => {
       folderId: companyFolder.id,
     }, admin)
     repository.provisionPlatformUserProfile('operator-2', { username: 'colleague', displayName: '同事' })
+    repository.provisionPlatformUserProfile('platform-admin-1', {
+      username: 'platform-admin',
+      displayName: '平台管理员',
+    })
     store.upsertIdentityLink({
       connectionId: 'tenant-a',
       feishuUserId: 'user-a',
@@ -248,14 +252,19 @@ describe('Feishu approval imports', () => {
       previewPdfRenderer: async () => Buffer.from('%PDF-1.4 raster-preview'),
     })
     const caseId = imported.cases[0].id
-    const ownerApp = createApp(repository, { allowManualCases: false, authOverride: operator })
     const colleague: SealActor = { authUserId: 'operator-2', username: 'colleague', displayName: '同事' }
     const colleagueApp = createApp(repository, { allowManualCases: false, authOverride: colleague })
     const eligibleUsers = [
-      { authUserId: 'operator-1', displayName: '经办人' },
-      { authUserId: 'operator-2', displayName: '同事' },
-      { authUserId: 'admin-1', displayName: '管理员' },
+      { authUserId: 'operator-1', displayName: '经办人', isPlatformAdmin: false },
+      { authUserId: 'operator-2', displayName: '同事', isPlatformAdmin: false },
+      { authUserId: 'admin-1', displayName: '管理员', isPlatformAdmin: false },
+      { authUserId: 'platform-admin-1', displayName: '平台管理员', isPlatformAdmin: true },
     ]
+    const ownerApp = createApp(repository, {
+      allowManualCases: false,
+      authOverride: operator,
+      listTransferUsers: async () => eligibleUsers,
+    })
     const adminApp = createApp(repository, {
       allowManualCases: false,
       authOverride: admin,
@@ -272,6 +281,27 @@ describe('Feishu approval imports', () => {
       .send({ authUserId: 'operator-2' })
       .expect(409, { message: '目标用户未开通或已停用 Seal' })
 
+    const ownerBootstrap = await request(ownerApp).get('/api/bootstrap').expect(200)
+    expect(ownerBootstrap.body.sealUsers).toHaveLength(2)
+    expect(ownerBootstrap.body.sealUsers).toEqual(expect.arrayContaining([
+      { authUserId: 'operator-1', displayName: '经办人' },
+      { authUserId: 'operator-2', displayName: '同事' },
+    ]))
+    expect(ownerBootstrap.body.sealUsers).not.toContainEqual(
+      expect.objectContaining({ authUserId: 'admin-1' }),
+    )
+    expect(ownerBootstrap.body.sealUsers).not.toContainEqual(
+      expect.objectContaining({ authUserId: 'platform-admin-1' }),
+    )
+    await request(ownerApp)
+      .patch(`/api/cases/${caseId}/assignee`)
+      .send({ authUserId: 'admin-1' })
+      .expect(403, { message: '普通用户不能将待办转交给 Seal 管理员' })
+    await request(ownerApp)
+      .patch(`/api/cases/${caseId}/assignee`)
+      .send({ authUserId: 'platform-admin-1' })
+      .expect(403, { message: '普通用户不能将待办转交给 Seal 管理员' })
+
     const transferred = await request(ownerApp)
       .patch(`/api/cases/${caseId}/assignee`)
       .send({ authUserId: 'operator-2' })
@@ -285,7 +315,9 @@ describe('Feishu approval imports', () => {
     expect((await request(colleagueApp).get('/api/bootstrap').expect(200)).body.cases).toEqual([
       expect.objectContaining({ id: caseId, operatorAuthUserId: 'operator-2' }),
     ])
-    expect((await request(adminApp).get('/api/bootstrap').expect(200)).body.sealUsers).toEqual(eligibleUsers)
+    expect((await request(adminApp).get('/api/bootstrap').expect(200)).body.sealUsers).toEqual(
+      eligibleUsers.map(({ authUserId, displayName }) => ({ authUserId, displayName })),
+    )
 
     await request(ownerApp)
       .patch(`/api/cases/${caseId}/assignee`)
@@ -296,6 +328,11 @@ describe('Feishu approval imports', () => {
       .send({ authUserId: 'operator-1' })
       .expect(200)
     expect(repository.getCase(caseId)).toEqual(expect.objectContaining({ operatorAuthUserId: 'operator-1' }))
+    await request(adminApp)
+      .patch(`/api/cases/${caseId}/assignee`)
+      .send({ authUserId: 'platform-admin-1' })
+      .expect(200)
+    expect(repository.getCase(caseId)).toEqual(expect.objectContaining({ operatorAuthUserId: 'platform-admin-1' }))
     expect(repository.listAuditLogs()).toEqual(expect.arrayContaining([
       expect.objectContaining({ caseId, action: 'case_transferred', actorAuthUserId: 'operator-1' }),
       expect.objectContaining({ caseId, action: 'case_transferred', actorAuthUserId: 'admin-1' }),

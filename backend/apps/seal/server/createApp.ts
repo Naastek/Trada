@@ -15,7 +15,7 @@ import { HttpError } from './httpError.js'
 import { roleFromPayload, normalizePermissionOverrides, type SealPermissionKey } from './permissions.js'
 import { isCurrentRasterPreview, type PreviewPdfRenderer } from './previewPdf.js'
 import type { PassAuthSealUser } from './passauthUsers.js'
-import { saveNormalizedPdf, type PermissionAuditActor, type Repository } from './repository.js'
+import { saveNormalizedPdf, type PermissionAuditActor, type Repository, type SealActor } from './repository.js'
 import { renderSealedPdf } from './sealPdf.js'
 import type {
   FeishuApprovalFieldMapping,
@@ -244,10 +244,18 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     options.authOverride
       ? async () => repository.listProfiles()
           .filter((profile) => profile.status === 'active')
-          .map((profile) => ({ authUserId: profile.authUserId, displayName: profile.displayName }))
+          .map((profile) => ({
+            authUserId: profile.authUserId,
+            displayName: profile.displayName,
+            isPlatformAdmin: false,
+          }))
       : undefined
   )
   const previewRefreshes = new Map<string, Promise<Buffer>>()
+
+  function isSealAdmin(actor: SealActor) {
+    return actor.isPlatformAdmin === true || repository.getProfileByAuthUserId(actor.authUserId)?.role === 'admin'
+  }
 
   async function eligibleTransferUsers() {
     if (!listTransferUsers) {
@@ -255,13 +263,15 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     }
     const localProfiles = new Map(repository.listProfiles().map((profile) => [profile.authUserId, profile]))
     const users = await listTransferUsers()
-    const eligible = new Map<string, PassAuthSealUser>()
+    const eligible = new Map<string, PassAuthSealUser & { isAdmin: boolean }>()
     for (const user of users) {
       const profile = localProfiles.get(user.authUserId)
       if (!profile || profile.status !== 'active') continue
       eligible.set(user.authUserId, {
         authUserId: user.authUserId,
         displayName: user.displayName.trim() || profile.displayName,
+        isPlatformAdmin: user.isPlatformAdmin,
+        isAdmin: user.isPlatformAdmin || profile.role === 'admin',
       })
     }
     return Array.from(eligible.values())
@@ -423,7 +433,9 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
         ? repository.listCases({}, actor)
         : [],
       sealUsers: canTransferCases
-        ? await eligibleTransferUsers()
+        ? (await eligibleTransferUsers())
+            .filter((user) => isSealAdmin(actor) || !user.isAdmin)
+            .map((user) => ({ authUserId: user.authUserId, displayName: user.displayName }))
         : [],
       feishuConnections: options.feishuImporter?.publicConnections() ?? [],
       feishuIdentityLinks: options.feishuImporter ? options.feishuImporter.listIdentityLinks(actor) : [],
@@ -576,8 +588,12 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     if (!targetAuthUserId) {
       throw new HttpError(400, '请选择要转交的 Seal 用户')
     }
-    if (!(await eligibleTransferUsers()).some((user) => user.authUserId === targetAuthUserId)) {
+    const target = (await eligibleTransferUsers()).find((user) => user.authUserId === targetAuthUserId)
+    if (!target) {
       throw new HttpError(409, '目标用户未开通或已停用 Seal')
+    }
+    if (target.isAdmin && !isSealAdmin(actor)) {
+      throw new HttpError(403, '普通用户不能将待办转交给 Seal 管理员')
     }
     response.json({
       case: repository.transferInboxCase(

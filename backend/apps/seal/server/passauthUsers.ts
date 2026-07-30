@@ -5,12 +5,14 @@ import { HttpError } from './httpError.js'
 export interface PassAuthSealUser {
   authUserId: string
   displayName: string
+  isPlatformAdmin: boolean
 }
 
 interface PassAuthAccountPayload {
   id?: unknown
   username?: unknown
   displayName?: unknown
+  isPlatformAdmin?: unknown
 }
 
 export async function fetchPassAuthSealUsers(input: {
@@ -44,12 +46,18 @@ export async function fetchPassAuthSealUsers(input: {
   }
 
   return body.accounts.map((account) => {
-    if (typeof account.id !== 'string' || typeof account.username !== 'string' || typeof account.displayName !== 'string') {
+    if (
+      typeof account.id !== 'string' ||
+      typeof account.username !== 'string' ||
+      typeof account.displayName !== 'string' ||
+      typeof account.isPlatformAdmin !== 'boolean'
+    ) {
       throw new HttpError(503, 'PassAuth 的 Seal 用户列表响应格式不正确')
     }
     return {
       authUserId: account.id,
       displayName: account.displayName.trim() || account.username,
+      isPlatformAdmin: account.isPlatformAdmin,
     }
   })
 }

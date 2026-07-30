@@ -103,7 +103,7 @@ describe('PassAuth shared-tool session identity', () => {
       .set('x-trada-internal-token', 'shared-tool-test-token')
       .expect(200)
     expect(includingAdmins.body.accounts).toEqual([
-      { id: admin.id, username: 'platform-admin', displayName: 'Admin' },
+      { id: admin.id, username: 'platform-admin', displayName: 'Admin', isPlatformAdmin: true },
     ])
     await request(app()).get('/internal/passauth/module-users/formdesk').expect(401)
   })

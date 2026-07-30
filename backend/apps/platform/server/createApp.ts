@@ -2489,6 +2489,7 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
         id: account.id,
         username: account.username,
         displayName: account.displayName.trim() || account.username,
+        ...(includePlatformAdmins ? { isPlatformAdmin: account.isPlatformAdmin } : {}),
       }))
 
     response.json({ accounts })
