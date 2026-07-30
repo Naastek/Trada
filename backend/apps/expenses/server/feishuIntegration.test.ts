@@ -100,7 +100,7 @@ function mixedExpenseConnectDefinition() {
     { value: 'team-building-option', text: '团建费' },
   ]
   details.children.push(
-    { id: 'travel-connect', name: '出差申请', type: 'connect', required: true, option: { definitionIds: ['travel-definition'] }, display_condition: { expressions: [{ source_widget: { id: config().fields.detailType }, compare_type: 'is', standard_value: 'travel-option' }] } },
+    { id: 'travel-connect', name: '出差申请', type: 'connect', required: true, option: { definitionIds: ['travel-definition', 'travel-application-definition'] }, display_condition: { expressions: [{ source_widget: { id: config().fields.detailType }, compare_type: 'is', standard_value: 'travel-option' }] } },
     { id: 'activity-connect', name: '关联审批', type: 'connect', required: true, option: { definitionIds: ['activity-definition'] }, display_condition: { expressions: [{ source_widget: { id: config().fields.detailType }, compare_type: 'is', standard_value: ['entertainment-option', 'team-building-option'] }] } },
   )
   return definition
@@ -139,16 +139,16 @@ function activityInstance(activityType: string, description: string) {
   }
 }
 
-function travelInstance(reason: string) {
+function travelInstance(reason: string, applicationName = '出差') {
   return {
     approval_code: 'travel-approval',
     user_id: 'feishu-user-1',
     status: 'APPROVED',
     form: JSON.stringify([
-      { id: 'travel-reason', name: '出差事由', type: 'textarea', value: reason },
+      { id: 'travel-reason', name: `${applicationName}事由`, type: 'textarea', value: reason },
       {
         id: 'travel-itinerary',
-        name: '出差行程',
+        name: `${applicationName}行程`,
         type: 'fieldList',
         value: [[
           { id: 'departure', name: '出发地', type: 'input', value: '上海' },
@@ -890,6 +890,7 @@ describe('Expenses Feishu integration', () => {
     api.getApprovalDefinition.mockResolvedValue(mixedExpenseConnectDefinition())
     api.queryApprovalInstances.mockResolvedValue([
       { approval: { approval_id: 'travel-definition', code: 'travel-approval', name: '出差申请' }, instance: { code: 'travel-instance', user_id: 'feishu-user-1', status: 'approved', title: '上海出差', serial_id: '202607230001', start_time: '1784764800000' } },
+      { approval: { approval_id: 'travel-application-definition', code: 'travel-application-approval', name: '差旅申请' }, instance: { code: 'travel-application-instance', user_id: 'feishu-user-1', status: 'approved', title: '深圳差旅', serial_id: '202607230006', start_time: '1784764800002' } },
       { approval: { approval_id: 'travel-definition', code: 'travel-approval', name: '出差申请' }, instance: { code: 'travel-unavailable-instance', user_id: 'feishu-user-1', status: 'approved', title: '北京出差', serial_id: '202607230005', start_time: '1784764800001' } },
       { approval: { approval_id: 'activity-definition', code: 'activity-approval', name: '活动经费申请' }, instance: { code: 'entertainment-instance', user_id: 'feishu-user-1', status: 'approved', serial_id: '202607230002', start_time: '1784851200000' } },
       { approval: { approval_id: 'activity-definition', code: 'activity-approval', name: '活动经费申请' }, instance: { code: 'team-building-instance', user_id: 'feishu-user-1', status: 'approved', serial_id: '202607230003', start_time: '1784937600000' } },
@@ -899,11 +900,12 @@ describe('Expenses Feishu integration', () => {
         instance: { code: `activity-overflow-${index}`, user_id: 'feishu-user-1', status: 'approved', serial_id: `overflow-${index}`, start_time: String(1_784_800_000_000 + index) },
       })),
     ])
-    let entertainmentType = '招待费'
+    let entertainmentType = '交际应酬'
     api.getApprovalInstance.mockImplementation(async (_connection, instanceCode) => {
       if (instanceCode === 'temporarily-unavailable-instance' || instanceCode === 'travel-unavailable-instance') throw new Error('飞书详情暂时不可用')
       if (instanceCode === 'entertainment-instance') return activityInstance(entertainmentType, '客户晚宴')
       if (instanceCode === 'team-building-instance') return activityInstance('团建费', '研发团队拓展')
+      if (instanceCode === 'travel-application-instance') return { ...travelInstance('供应商现场沟通', '差旅'), approval_code: 'travel-application-approval' }
       if (instanceCode.startsWith('activity-overflow-')) return activityInstance('', '')
       return travelInstance('客户项目现场沟通')
     })
@@ -915,24 +917,29 @@ describe('Expenses Feishu integration', () => {
     expect(preview.connectFields).toEqual([
       expect.objectContaining({
         selectionKey: 'travel-connect:travel-option',
-        name: '差旅费 → 出差申请',
+        name: '差旅费 → 差旅申请 / 出差申请',
         categories: ['差旅费'],
         options: expect.arrayContaining([expect.objectContaining({
           instanceCode: 'travel-instance',
           travelReason: '客户项目现场沟通',
           travelItinerary: '上海、深圳、2026-07-25',
         }), expect.objectContaining({
+          instanceCode: 'travel-application-instance',
+          approvalName: '差旅申请',
+          travelReason: '供应商现场沟通',
+          travelItinerary: '上海、深圳、2026-07-25',
+        }), expect.objectContaining({
           instanceCode: 'travel-unavailable-instance',
           travelReason: '',
           travelItinerary: '',
         })]),
-        loadWarning: '有 1 条出差申请详情暂时无法读取，已保留审批编号；请稍后重新打开本窗口。',
+        loadWarning: '有 1 条差旅/出差申请详情暂时无法读取，已保留审批编号；请稍后重新打开本窗口。',
       }),
       expect.objectContaining({
         selectionKey: 'activity-connect:entertainment-option',
         name: '招待费 → 活动经费申请',
         categories: ['招待费'],
-        options: [expect.objectContaining({ instanceCode: 'entertainment-instance', activityType: '招待费', activityDescription: '客户晚宴' })],
+        options: [expect.objectContaining({ instanceCode: 'entertainment-instance', activityType: '交际应酬', activityDescription: '客户晚宴' })],
         loadWarning: '有 1 条活动经费申请暂时无法读取，已隐藏；请稍后重新打开本窗口。',
       }),
       expect.objectContaining({
@@ -954,7 +961,7 @@ describe('Expenses Feishu integration', () => {
       },
     })).rejects.toThrow('招待费 → 活动经费申请的活动经费类型与费用明细不匹配')
 
-    entertainmentType = '招待费'
+    entertainmentType = '交际应酬'
     await integration.submit('batch-1', actor, {
       ...preview,
       connectSelections: {
@@ -992,7 +999,7 @@ describe('Expenses Feishu integration', () => {
     expect(preview.connectFields).toContainEqual(expect.objectContaining({
       selectionKey: 'travel-connect:travel-option',
       options: [expect.objectContaining({ instanceCode: 'slow-travel-instance', travelReason: '', travelItinerary: '' })],
-      loadWarning: '有 1 条出差申请详情暂时无法读取，已保留审批编号；请稍后重新打开本窗口。',
+      loadWarning: '有 1 条差旅/出差申请详情暂时无法读取，已保留审批编号；请稍后重新打开本窗口。',
     }))
     integration.close()
   })

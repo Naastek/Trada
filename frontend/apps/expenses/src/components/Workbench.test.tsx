@@ -547,7 +547,7 @@ describe('Workbench', () => {
     expect(await screen.findByRole('heading', { name: '提交前核对发票' })).toBeInTheDocument()
     const travelSelect = screen.getByRole('combobox', { name: '选择差旅费 → 出差申请' })
     fireEvent.click(travelSelect)
-    expect(screen.getByRole('option', { name: /出差事由：客户项目现场沟通 · 出差行程：上海、深圳、2026-07-25/u })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: /出差申请 · 出差事由：客户项目现场沟通 · 出差行程：上海、深圳、2026-07-25/u })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('option', { name: /出差事由：客户项目现场沟通/u }))
     const entertainmentSelect = screen.getByRole('combobox', { name: '选择招待费 → 活动经费申请' })
     fireEvent.click(entertainmentSelect)

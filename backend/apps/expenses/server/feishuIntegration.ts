@@ -516,15 +516,15 @@ function activityMetadata(instance: Record<string, unknown>) {
   return {
     activityType: instanceNamedFieldValue(instance, '活动经费类型'),
     activityDescription: instanceNamedFieldValue(instance, '活动说明'),
-    travelReason: instanceNamedFieldValue(instance, '出差事由') || tripGroup.travelReason,
-    travelItinerary: instanceNamedFieldValue(instance, '出差行程') || tripGroup.travelItinerary,
+    travelReason: instanceNamedFieldValue(instance, '出差事由') || instanceNamedFieldValue(instance, '差旅事由') || tripGroup.travelReason,
+    travelItinerary: instanceNamedFieldValue(instance, '出差行程') || instanceNamedFieldValue(instance, '差旅行程') || tripGroup.travelItinerary,
   }
 }
 
 function activityTypeCategory(value: string) {
   const normalized = value.replace(/\s+/g, '')
   if (normalized.includes('团建') || normalized.includes('团队建设') || normalized.includes('团队活动') || normalized.includes('员工活动')) return '团建费'
-  if (normalized.includes('招待') || normalized.includes('接待')) return '招待费'
+  if (normalized.includes('招待') || normalized.includes('接待') || normalized.includes('交际') || normalized.includes('应酬')) return '招待费'
   return normalized
 }
 
@@ -1571,12 +1571,12 @@ export class ExpensesFeishuIntegration {
       const loadWarning = activityRequirement && metadataLoadFailures
         ? `有 ${metadataLoadFailures} 条活动经费申请暂时无法读取，已隐藏；请稍后重新打开本窗口。`
         : travelRequirement && metadataLoadFailures
-          ? `有 ${metadataLoadFailures} 条出差申请详情暂时无法读取，已保留审批编号；请稍后重新打开本窗口。`
+          ? `有 ${metadataLoadFailures} 条差旅/出差申请详情暂时无法读取，已保留审批编号；请稍后重新打开本窗口。`
           : ''
       if (requirement.placement === 'topLevel') return [{ widgetId: requirement.widgetId, selectionKey: requirement.widgetId, name: requirement.name, required: requirement.required, placement: requirement.placement, categories, options, loadWarning }]
       return categories.map((category) => {
         const categoryOptions = optionsFor(category)
-        const approvalName = categoryOptions[0]?.approvalName || requirement.name
+        const approvalName = [...new Set(categoryOptions.map((option) => option.approvalName).filter(Boolean))].sort((left, right) => left.localeCompare(right, 'zh-CN')).join(' / ') || requirement.name
         return { widgetId: requirement.widgetId, selectionKey: `${requirement.widgetId}:${connection.categoryOptions[category]}`, name: `${category} → ${approvalName}`, required: requirement.required, placement: requirement.placement, categories: [category], options: categoryOptions, loadWarning }
       })
     })

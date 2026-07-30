@@ -45,6 +45,7 @@ function connectOptionLabel(option: FeishuConnectField['options'][number]) {
   const timestamp = option.startTime ? Number(option.startTime) : Number.NaN
   const startDate = Number.isFinite(timestamp) && !Number.isNaN(new Date(timestamp).getTime()) ? new Date(timestamp).toLocaleDateString('zh-CN') : ''
   return [
+    option.approvalName,
     option.travelReason ? `出差事由：${option.travelReason}` : '',
     option.travelItinerary ? `出差行程：${option.travelItinerary}` : '',
     option.activityType ? `活动经费类型：${option.activityType}` : '',
