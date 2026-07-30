@@ -242,6 +242,25 @@ const SQLITE_DATA_MUTATION_ALLOWLIST = Object.freeze([
       ]),
     }),
   }),
+  Object.freeze({
+    database: 'seal',
+    relativePath: 'backend/apps/seal/server/repository.ts',
+    statement: 'update seal_cases set operator_auth_user_id = ?, operator_username = ?, operator_display_name = ?, updated_at = ? where id = ?',
+    reason: 'Transfer one validated Seal inbox task to an active eligible Seal user through the scoped runtime repository method',
+    maxReleaseOccurrences: 1,
+    requiredContext: Object.freeze({
+      functionName: 'transferInboxCase',
+      objectVariableName: 'repositoryApi',
+      enclosingFunctionName: 'createRepository',
+      runArguments: Object.freeze([
+        'target.authUserId',
+        'target.username',
+        'target.displayName',
+        'timestamp',
+        'record.id',
+      ]),
+    }),
+  }),
 ])
 
 const SQLITE_EXISTING_TABLE_UNIQUE_INDEX_ALLOWLIST = new Set([
@@ -1340,6 +1359,7 @@ function allowlistedMutationCalls(analysis, statement, entry) {
       return false
     }
 
+    let owningFunctionOrMethod = null
     if (entry.requiredContext.functionName) {
       let ancestor = runCall.parent
       while (
@@ -1347,11 +1367,34 @@ function allowlistedMutationCalls(analysis, statement, entry) {
         !ts.isFunctionDeclaration(ancestor) &&
         !ts.isMethodDeclaration(ancestor)
       ) ancestor = ancestor.parent
+      owningFunctionOrMethod = ancestor
       if (!(
         ancestor &&
         (ts.isFunctionDeclaration(ancestor) || ts.isMethodDeclaration(ancestor)) &&
         ancestor.name?.text === entry.requiredContext.functionName
       )) return false
+    }
+
+    if (entry.requiredContext.objectVariableName) {
+      if (!owningFunctionOrMethod || !ts.isMethodDeclaration(owningFunctionOrMethod)) return false
+      const objectLiteral = owningFunctionOrMethod.parent
+      const variableDeclaration = ts.isObjectLiteralExpression(objectLiteral) && ts.isVariableDeclaration(objectLiteral.parent)
+        ? objectLiteral.parent
+        : null
+      if (
+        !variableDeclaration ||
+        !ts.isIdentifier(variableDeclaration.name) ||
+        variableDeclaration.name.text !== entry.requiredContext.objectVariableName
+      ) return false
+    }
+
+    if (entry.requiredContext.enclosingFunctionName) {
+      let ancestor = owningFunctionOrMethod?.parent ?? runCall.parent
+      while (ancestor && !ts.isFunctionDeclaration(ancestor)) ancestor = ancestor.parent
+      if (
+        !ancestor ||
+        ancestor.name?.text !== entry.requiredContext.enclosingFunctionName
+      ) return false
     }
 
     if (entry.requiredContext.guardIdentifier) {
@@ -1362,7 +1405,12 @@ function allowlistedMutationCalls(analysis, statement, entry) {
       )) return false
     }
 
-    if (entry.requiredContext.functionName || entry.requiredContext.guardIdentifier) {
+    if (
+      entry.requiredContext.functionName ||
+      entry.requiredContext.objectVariableName ||
+      entry.requiredContext.enclosingFunctionName ||
+      entry.requiredContext.guardIdentifier
+    ) {
       return true
     }
 
