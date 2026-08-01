@@ -50,6 +50,28 @@ describe('invoice classification engine', () => {
     )).not.toMatchObject({ matched_keywords: ['铁路电子客票'] })
   })
 
+  it('classifies a sparse 12306 text layer as travel without a descriptive filename', () => {
+    const sparseRailwayText = '12306 95306 :26319166100009690312 Shanghaihongqiao G1822 Shangqiu 2026 07 18 15:32 16 05C :373.00 5001021995****4073 :6610074086071995850862026 :91310112MACXFTQ993 :2026 07 25'
+
+    expect(testClassify(sparseRailwayText, '26319166100009690312.pdf')).toMatchObject({
+      category: '差旅费',
+      status: '已分类',
+      matched_keywords: ['铁路电子客票'],
+    })
+  })
+
+  it.each([
+    ['26000000000000000001.pdf', '12306 95306 :26000000000000000001 Shanghaihongqiao G1822 Shangqiu 16 05C :373.00 :6600000000000000000000001'],
+    ['26000000000000000002.pdf', '12306 95306 :26000000000000000002 Shangqiu G861 Zhengzhoudong 03 09C :89.00 :6600000000000000000000002'],
+    ['26000000000000000003.pdf', '12306 95306 :26000000000000000003 Changshanan G232 Nanchangxi 03 03C :37.50 :6600000000000000000000003'],
+    ['26000000000000000004.pdf', '电子发票（铁路电子客票） 发票号码26000000000000000004 汉口 G1042 长沙南 06车16C号 二等座 票价: 电子客票号6600000000000000000000004 买票请到12306 发货请到95306 212.00'],
+    ['26000000000000000005.pdf', '电子发票（铁路电子客票） 发票号码26000000000000000005 郑州东 G317 长沙南 16车12B号 二等座 票价: 电子客票号6600000000000000000000005 买票请到12306 发货请到95306 448.00'],
+    ['26000000000000000006 2.pdf', '电子发票（铁路电子客票） 发票号码26000000000000000006 长沙南 G1370 上海虹桥 15车08D号 二等座 票价: 电子客票号6600000000000000000000006 买票请到12306 发货请到95306 570.00'],
+    ['26000000000000000007.pdf', '电子发票（铁路电子客票） 发票号码26000000000000000007 长沙南 G1156 汉口 14车16D号 二等座 票价: 电子客票号6600000000000000000000007 买票请到12306 发货请到95306 202.00'],
+  ])('classifies downloaded railway variant %s as travel', (filename, text) => {
+    expect(testClassify(text, filename)).toMatchObject({ category: '差旅费', status: '已分类', matched_keywords: ['铁路电子客票'] })
+  })
+
   it('classifies a non-context-sensitive item type to its default category', () => {
     const result = testClassify('快递服务')
     expect(result).toMatchObject({ category: '快递费', status: '已分类', confidence: '中', matched_keywords: ['快递服务'], candidates: ['快递费'], reason: '命中开票项目默认规则' })

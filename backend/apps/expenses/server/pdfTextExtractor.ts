@@ -4,7 +4,7 @@ import { Worker as NodeWorker } from 'node:worker_threads'
 import sharp from 'sharp'
 import { createWorker, type Worker as TesseractWorker } from 'tesseract.js'
 import { renderPdfPageWithPoppler } from './pdfPreviewRenderer.js'
-import { shouldOcrRailwayInvoiceText } from './railwayTicket.js'
+import { isLikelyRailwayInvoiceFilename, shouldOcrRailwayInvoiceText } from './railwayTicket.js'
 
 export type PdfTextMethod = 'pdf_text' | 'ocr' | 'none'
 export interface PdfTextExtraction { text: string; method: PdfTextMethod; pagesProcessed: number; pagesTotal: number; truncated: boolean }
@@ -149,12 +149,32 @@ function directUtf16Be(bytes) {
   const meaningful = decoded.match(/[\p{Script=Han}\p{L}\p{N}¥￥*]/gu)?.length ?? 0
   return meaningful >= Math.max(1, Math.ceil(decoded.length * 0.5)) ? decoded : ''
 }
+function directGbk(bytes) {
+  if (!bytes.length) return ''
+  let decoded = ''
+  try { decoded = new TextDecoder('gbk', { fatal: true }).decode(bytes).trim() } catch { return '' }
+  if (!decoded || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffd]/u.test(decoded)) return ''
+  const meaningful = decoded.match(/[\u3400-\u9fff\p{L}\p{N}¥￥*]/gu)?.length ?? 0
+  return meaningful >= Math.max(1, Math.ceil(decoded.length * 0.5)) ? decoded : ''
+}
 ;(async () => {
   try {
     const pdfLib = await import('pdf-lib')
     const document = await pdfLib.PDFDocument.load(Buffer.from(workerData.data))
     const recovered = []; let recoveredChars = 0; let decodedBytes = 0; let streamCount = 0
     outer: for (const page of document.getPages().slice(0, LIMITS.pages)) {
+      const resources = page.node.Resources()
+      const fontResources = resources ? document.context.lookup(resources.get(pdfLib.PDFName.of('Font'))) : undefined
+      const declaredFonts = new Set(); const gbkFonts = new Set()
+      if (fontResources instanceof pdfLib.PDFDict) {
+        for (const key of fontResources.keys()) {
+          const font = document.context.lookup(fontResources.get(key))
+          if (!(font instanceof pdfLib.PDFDict)) continue
+          const name = key.decodeText(); declaredFonts.add(name)
+          const encoding = font.get(pdfLib.PDFName.of('Encoding'))
+          if (encoding instanceof pdfLib.PDFName && encoding.decodeText() === 'GBK-EUC-H') gbkFonts.add(name)
+        }
+      }
       const contents = page.node.Contents()
       const entries = contents instanceof pdfLib.PDFArray ? Array.from({ length: contents.size() }, (_, index) => contents.get(index)) : contents ? [contents] : []
       for (const entry of entries) {
@@ -167,10 +187,23 @@ function directUtf16Be(bytes) {
         const decodedStream = Buffer.from(pdfLib.decodePDFRawStream(stream).getBytes(remainingDecoded + 1))
         if (decodedStream.length > remainingDecoded) break outer
         decodedBytes += decodedStream.length
-        for (const match of decodedStream.toString('latin1').matchAll(/\(((?:\\[\s\S]|[^\\()])*)\)\s*Tj\b/gu)) {
-          const decoded = directUtf16Be(literalBytes(match[1] ?? '').subarray(0, Math.max(0, (LIMITS.textChars - recoveredChars) * 2)))
-          if (decoded) { recovered.push(decoded); recoveredChars += decoded.length }
-          if (recoveredChars >= LIMITS.textChars) break outer
+        for (const textBlock of decodedStream.toString('latin1').matchAll(/\bBT\b([\s\S]*?)\bET\b/gu)) {
+          let currentFont = ''; let renderMode = 0
+          const operations = (textBlock[1] ?? '').matchAll(/\/([^\s()[\]<>\/%]+)\s+[-+]?(?:\d+\.?\d*|\.\d+)\s+Tf\b|([-+]?\d+)\s+Tr\b|\[((?:\((?:\\[\s\S]|[^\\()])*\)|[^()[\]]+)*)\]\s*TJ\b|\(((?:\\[\s\S]|[^\\()])*)\)\s*Tj\b/gu)
+          for (const operation of operations) {
+            if (operation[1]) { currentFont = operation[1]; continue }
+            if (operation[2]) { renderMode = Number(operation[2]); continue }
+            if (!declaredFonts.has(currentFont) || renderMode === 3 || renderMode === 7) continue
+            const operands = operation[3]
+              ? [...operation[3].matchAll(/\(((?:\\[\s\S]|[^\\()])*)\)/gu)].map((match) => match[1] ?? '')
+              : [operation[4] ?? '']
+            for (const operand of operands) {
+              const bytes = literalBytes(operand).subarray(0, Math.max(0, (LIMITS.textChars - recoveredChars) * 2))
+              const decoded = directUtf16Be(bytes) || (gbkFonts.has(currentFont) ? directGbk(bytes) : '')
+              if (decoded) { recovered.push(decoded); recoveredChars += decoded.length }
+              if (recoveredChars >= LIMITS.textChars) break outer
+            }
+          }
         }
       }
     }
@@ -278,7 +311,7 @@ export async function extractPdfText(input: Buffer | string, ocrPage: OcrPage = 
       const forceRailwayOcrFromEmbedded = shouldOcrRailwayInvoiceText(embedded, filename)
       if (!forceRailwayOcrFromEmbedded && hasUsablePdfText(embedded)) return { text: embedded, method: 'pdf_text', pagesProcessed: pagesTotal, pagesTotal, truncated: false }
       const embeddedSignalCount = INVOICE_TEXT_SIGNALS.filter((signal) => embedded.includes(signal)).length
-      const recoveredOverlay = embeddedSignalCount >= 2 ? await extractDirectUnicodeOverlayText(data) : ''
+      const recoveredOverlay = embeddedSignalCount >= 2 || isLikelyRailwayInvoiceFilename(filename) ? await extractDirectUnicodeOverlayText(data) : ''
       const embeddedWithOverlay = [embedded, recoveredOverlay].filter(Boolean).join('\n')
       const forceRailwayOcr = shouldOcrRailwayInvoiceText(embeddedWithOverlay, filename)
       if (!forceRailwayOcr && hasUsablePdfText(embeddedWithOverlay)) return { text: embeddedWithOverlay, method: 'pdf_text', pagesProcessed: pagesTotal, pagesTotal, truncated: false }
