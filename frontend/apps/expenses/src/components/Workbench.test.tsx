@@ -627,7 +627,7 @@ describe('Workbench', () => {
 
     expect(await screen.findByRole('complementary', { name: '发票详情' })).toHaveTextContent('交通发票.pdf')
     expect(screen.getByRole('button', { name: '同时导出 Excel 和 PDF' })).toBeDisabled()
-    fireEvent.click(screen.getByRole('button', { name: '确认图片识别信息正确' }))
+    fireEvent.click(screen.getByRole('button', { name: '保存本章发票的信息' }))
 
     await waitFor(() => expect(api.updateBatchItem).toHaveBeenCalledWith(batch.id, autoItem.id, expect.objectContaining({ amount: 48, confirm_information: true })))
     await waitFor(() => expect(screen.getByRole('complementary', { name: '发票详情' })).toHaveTextContent('第二张发票.pdf'))
@@ -637,7 +637,7 @@ describe('Workbench', () => {
     api.fetchBatch.mockResolvedValueOnce({ batch, items: [{ ...exceptionItem, classification_category: '交通费', classification_status: 'auto', information_confirmed: false }], exceptions: [] })
     render(<Workbench activeBatchId={batch.id} categories={['交通费']} />)
     expect(await screen.findByText('未识别到经大写金额核对的“价税合计（小写）”，请手动填写金额。')).toBeInTheDocument()
-    fireEvent.click(screen.getAllByRole('button', { name: '确认图片识别信息正确' }).at(-1)!)
+    fireEvent.click(screen.getAllByRole('button', { name: '保存本章发票的信息' }).at(-1)!)
     expect(await screen.findByText('请填写发票金额。')).toBeInTheDocument()
   })
 
@@ -992,7 +992,7 @@ describe('Workbench', () => {
     expect(uploadInput()).toBeDisabled()
     expect(screen.getByRole('button', { name: '正在处理…' })).toBeDisabled()
     openDetail(exceptionItem.original_filename)
-    expect(screen.getByRole('button', { name: '确认图片识别信息正确' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '保存本章发票的信息' })).toBeDisabled()
     fireEvent.click(screen.getByRole('button', { name: '追加并自动分类' }))
     expect(api.uploadBatchItems).not.toHaveBeenCalled()
   })
@@ -1006,7 +1006,7 @@ describe('Workbench', () => {
 
     expect((await screen.findAllByText('删除待重试')).length).toBeGreaterThan(0)
     openDetail(deletingItem.original_filename)
-    expect(screen.getByRole('button', { name: '确认图片识别信息正确' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '保存本章发票的信息' })).toBeDisabled()
     expect(screen.getByLabelText('报销类目 *')).toBeDisabled()
     fireEvent.click(screen.getByRole('button', { name: `删除文件：${deletingItem.original_filename}` }))
     fireEvent.click(await screen.findByRole('button', { name: '删除发票' }))
@@ -1391,7 +1391,7 @@ describe('Workbench', () => {
     expect(screen.getByRole('button', { name: '追加并自动分类' })).toBeDisabled()
     expect(screen.getByRole('button', { name: '正在处理…' })).toBeDisabled()
     openDetail(autoItem.original_filename)
-    expect(screen.getByRole('button', { name: '确认图片识别信息正确' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '保存本章发票的信息' })).toBeDisabled()
   })
 
   it('resolves a single-candidate exception by sending its item type with the default setting', async () => {
@@ -1515,7 +1515,7 @@ describe('Workbench', () => {
     expect(screen.getByText('还不能提交飞书审批')).toBeInTheDocument()
     expect(screen.getByText(/等待当前保存、上传或导出操作完成/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '追加并自动分类' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: '确认图片识别信息正确' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '保存本章发票的信息' })).toBeDisabled()
     expect(screen.getByRole('button', { name: `删除文件：${autoItem.original_filename}` })).toBeDisabled()
 
     finishDownload(new Blob(['export']))
