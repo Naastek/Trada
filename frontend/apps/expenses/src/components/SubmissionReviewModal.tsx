@@ -167,6 +167,9 @@ export function SubmissionReviewModal({
   ].filter(Boolean)
   const pdfExportSettings = preview?.pdfExportSettings ?? DEFAULT_PDF_EXPORT_SETTINGS
   const exportDate = preview?.exportDate ?? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai' }).format(new Date())
+  const pdfInfoText = currentItem
+    ? pdfExportSettings.fields.map((field) => pdfFieldText(field, currentItem, currentIndex, exportDate)).join(` ${pdfExportSettings.separator} `) || '未配置信息项'
+    : ''
   const recognizedLabels = useMemo(() => currentItem ? [
     { label: '金额', value: formatAmount(currentItem.amount_cents) },
     { label: '发票类型', value: currentItem.invoice_type ?? '普通发票' },
@@ -341,8 +344,8 @@ export function SubmissionReviewModal({
 
       <section className="submission-review__document" aria-label={`发票预览：${currentItem.original_filename}`}>
         {currentItem.media_type.startsWith('image/') || (currentItem.media_type === 'application/pdf' && isRailwayInvoiceFilename(currentItem.original_filename))
-          ? <img alt={`发票预览：${currentItem.original_filename}`} onError={() => handlePreviewStatus('error')} onLoad={() => handlePreviewStatus('ready')} src={currentItem.media_type === 'application/pdf' ? batchItemReadablePreviewUrl(batchId, currentItem.id) : batchItemFileUrl(batchId, currentItem.id)} />
-          : <InvoicePdfReview amountCents={currentItem.amount_cents} category={currentItem.classification_category} itemTypeKeys={currentItem.matched_item_type_keys ?? []} onStatusChange={handlePreviewStatus} readablePreviewUrl={(pageNumber) => batchItemReadablePreviewUrl(batchId, currentItem.id, pageNumber)} taxAmountCents={currentItem.tax_amount_cents} title={`发票预览：${currentItem.original_filename}`} url={batchItemFileUrl(batchId, currentItem.id)} />}
+          ? <div className="submission-review__image-review"><img alt={`发票预览：${currentItem.original_filename}`} onError={() => handlePreviewStatus('error')} onLoad={() => handlePreviewStatus('ready')} src={currentItem.media_type === 'application/pdf' ? batchItemReadablePreviewUrl(batchId, currentItem.id) : batchItemFileUrl(batchId, currentItem.id)} /><div aria-label="PDF 下方信息栏" className="invoice-pdf-review__info-band"><strong>发票信息</strong><span>{pdfInfoText}</span></div></div>
+          : <InvoicePdfReview amountCents={currentItem.amount_cents} category={currentItem.classification_category} infoBandText={pdfInfoText} itemTypeKeys={currentItem.matched_item_type_keys ?? []} onStatusChange={handlePreviewStatus} readablePreviewUrl={(pageNumber) => batchItemReadablePreviewUrl(batchId, currentItem.id, pageNumber)} taxAmountCents={currentItem.tax_amount_cents} title={`发票预览：${currentItem.original_filename}`} url={batchItemFileUrl(batchId, currentItem.id)} />}
         <div className="submission-review__highlight-layer" aria-label="识别内容高亮">
           {recognizedLabels.map((entry) => <mark key={entry.label}><span>{entry.label}</span><strong>{entry.value}</strong></mark>)}
         </div>
@@ -355,7 +358,7 @@ export function SubmissionReviewModal({
         </div> : null}
       </section>
 
-      <section className="submission-review__metadata" aria-label="Excel 明细与 PDF 信息栏">
+      <section className="submission-review__metadata" aria-label="Excel 明细">
         <header><div><strong>Excel 明细</strong><span>字段与“报销明细.xlsx”完全一致；点击类别、金额、发票类型、税额或备注可修改</span></div><b>{currentItem.original_filename}</b></header>
         <div className="submission-review__metadata-grid">
           <div><span>序号</span><strong>{currentIndex + 1}</strong></div>
@@ -384,10 +387,6 @@ export function SubmissionReviewModal({
             <span>备注</span>
             {editingField === 'note' ? <Field disabled={mutationsDisabled} label="修改备注" maxLength={500} value={draft.note} onChange={(value) => setDraft((current) => ({ ...current, note: value }))} /> : <button disabled={mutationsDisabled} type="button" onClick={() => setEditingField('note')}>{draft.note || '无备注'}</button>}
           </div>
-        </div>
-        <div className="submission-review__pdf-info" aria-label="PDF 下方信息栏">
-          <strong>PDF 下方信息栏</strong>
-          <div>{pdfExportSettings.fields.map((field) => pdfFieldText(field, currentItem, currentIndex, exportDate)).join(` ${pdfExportSettings.separator} `) || '不写入'}</div>
         </div>
         {dirty || editingField ? <div className="submission-review__edit-actions"><Button disabled={mutationsDisabled || !dirty} icon={<Save size={14} />} variant="primary" onClick={() => void saveDraft()}>{saving ? '正在保存…' : '保存本张修改'}</Button><Button disabled={mutationsDisabled} onClick={() => { setDraft(baseline); setEditingField(null); setLocalError('') }}>撤销</Button></div> : null}
       </section>

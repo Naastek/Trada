@@ -47,22 +47,25 @@ async function preparePage(page: PDFPageProxy, terms: string[], amountTerms: str
   return { height: viewport.height, page, positionedText, width: viewport.width }
 }
 
-function PdfReviewPage({ active, availableHeight, availableWidth, data, loaded, onError, onRendered, readablePreviewUrl }: { active: boolean; availableHeight: number; availableWidth: number; data: RenderPage; loaded: boolean; onError: () => void; onRendered: (pageNumber: number) => void; readablePreviewUrl: (pageNumber: number) => string }) {
+function PdfReviewPage({ active, availableHeight, availableWidth, data, infoBandText, loaded, onError, onRendered, readablePreviewUrl }: { active: boolean; availableHeight: number; availableWidth: number; data: RenderPage; infoBandText: string; loaded: boolean; onError: () => void; onRendered: (pageNumber: number) => void; readablePreviewUrl: (pageNumber: number) => string }) {
   const fitScale = pdfReviewFitScale(data.width, data.height, availableWidth, availableHeight)
-  return <div className="invoice-pdf-review__page" style={{ height: data.height * fitScale, width: data.width * fitScale }}>
-    {active || loaded ? <img alt="" aria-hidden="true" src={readablePreviewUrl(data.page.pageNumber)} onError={onError} onLoad={() => onRendered(data.page.pageNumber)} /> : null}
-    <div className="invoice-pdf-review__text-layer" aria-label={`第 ${data.page.pageNumber} 页票面文字高亮`} style={{ height: data.height, transform: `scale(${fitScale})`, width: data.width }}>
-      {data.positionedText.map((item, index) => <span
-        aria-label={item.highlighted ? `识别位置：${item.text}` : undefined}
-        className={item.highlighted ? 'is-highlighted' : ''}
-        key={`${index}-${item.text}`}
-        style={{ height: item.height, left: item.left, top: item.top, width: item.width }}
-      >{item.text}</span>)}
+  return <div className="invoice-pdf-review__sheet" style={{ width: data.width * fitScale }}>
+    <div className="invoice-pdf-review__page" style={{ height: data.height * fitScale, width: data.width * fitScale }}>
+      {active || loaded ? <img alt="" aria-hidden="true" src={readablePreviewUrl(data.page.pageNumber)} style={{ objectFit: 'contain' }} onError={onError} onLoad={() => onRendered(data.page.pageNumber)} /> : null}
+      <div className="invoice-pdf-review__text-layer" aria-label={`第 ${data.page.pageNumber} 页票面文字高亮`} style={{ height: data.height, transform: `scale(${fitScale})`, width: data.width }}>
+        {data.positionedText.map((item, index) => <span
+          aria-label={item.highlighted ? `识别位置：${item.text}` : undefined}
+          className={item.highlighted ? 'is-highlighted' : ''}
+          key={`${index}-${item.text}`}
+          style={{ height: item.height, left: item.left, top: item.top, width: item.width }}
+        >{item.text}</span>)}
+      </div>
     </div>
+    <div aria-label="PDF 下方信息栏" className="invoice-pdf-review__info-band"><strong>发票信息</strong><span>{infoBandText}</span></div>
   </div>
 }
 
-export function InvoicePdfReview({ amountCents, category, itemTypeKeys, onStatusChange, readablePreviewUrl, taxAmountCents, title, url }: { amountCents: number | null | undefined; category: string | null; itemTypeKeys: string[]; onStatusChange: (status: 'loading' | 'ready' | 'error') => void; readablePreviewUrl: (pageNumber: number) => string; taxAmountCents?: number | null; title: string; url: string }) {
+export function InvoicePdfReview({ amountCents, category, infoBandText = '', itemTypeKeys, onStatusChange, readablePreviewUrl, taxAmountCents, title, url }: { amountCents: number | null | undefined; category: string | null; infoBandText?: string; itemTypeKeys: string[]; onStatusChange: (status: 'loading' | 'ready' | 'error') => void; readablePreviewUrl: (pageNumber: number) => string; taxAmountCents?: number | null; title: string; url: string }) {
   const containerRef = useRef<HTMLDivElement>(null)
   const [pageSet, setPageSet] = useState<{ sourceUrl: string; pages: RenderPage[] }>({ sourceUrl: '', pages: [] })
   const [renderedPages, setRenderedPages] = useState<Set<number>>(new Set())
@@ -143,6 +146,6 @@ export function InvoicePdfReview({ amountCents, category, itemTypeKeys, onStatus
   }, [onStatusChange, pages.length, renderedPages])
 
   return <div aria-label={title} className="invoice-pdf-review" ref={containerRef} tabIndex={0}>
-    {error ? <ErrorState action={<Button onClick={handleRetry}>重新加载票面</Button>} message={error} /> : pages.length ? pages.map((page) => <PdfReviewPage active={page.page.pageNumber === activePageNumber} availableHeight={viewport.height || page.height} availableWidth={viewport.width || page.width} data={page} key={page.page.pageNumber} loaded={renderedPages.has(page.page.pageNumber)} onError={handleRenderError} onRendered={handlePageRendered} readablePreviewUrl={(pageNumber) => withRetryToken(readablePreviewUrl(pageNumber), retryRevision)} />) : <LoadingState message="正在渲染 PDF 票面与识别位置…" />}
+    {error ? <ErrorState action={<Button onClick={handleRetry}>重新加载票面</Button>} message={error} /> : pages.length ? pages.map((page) => <PdfReviewPage active={page.page.pageNumber === activePageNumber} availableHeight={viewport.height || page.height} availableWidth={viewport.width || page.width} data={page} infoBandText={infoBandText} key={page.page.pageNumber} loaded={renderedPages.has(page.page.pageNumber)} onError={handleRenderError} onRendered={handlePageRendered} readablePreviewUrl={(pageNumber) => withRetryToken(readablePreviewUrl(pageNumber), retryRevision)} />) : <LoadingState message="正在渲染 PDF 票面与识别位置…" />}
   </div>
 }

@@ -60,7 +60,7 @@ describe('InvoicePdfReview responsive page fit', () => {
     vi.unstubAllGlobals()
   })
 
-  it('keeps the PDF page and coordinate layer fitted together after a narrow-screen resize', async () => {
+  it('keeps the PDF page and coordinate layer width-fitted together after a narrow-screen resize', async () => {
     const { container } = render(<InvoicePdfReview amountCents={4_800} category="交通费" itemTypeKeys={['出租车']} onStatusChange={vi.fn()} readablePreviewUrl={(pageNumber) => `/readable-preview.png?page=${pageNumber}`} title="发票预览" url="/invoice.pdf" />)
 
     const page = await waitFor(() => {
@@ -71,10 +71,11 @@ describe('InvoicePdfReview responsive page fit', () => {
     const readablePreview = page.querySelector<HTMLImageElement>('img')
     expect(readablePreview).not.toBeNull()
     expect(readablePreview).toHaveAttribute('src', '/readable-preview.png?page=1')
+    expect(readablePreview?.style.objectFit).toBe('contain')
     const textLayer = container.querySelector<HTMLElement>('.invoice-pdf-review__text-layer')!
     expect(Number.parseFloat(page.style.width)).toBeLessThanOrEqual(1_020)
-    expect(Number.parseFloat(page.style.height)).toBeLessThanOrEqual(590)
-    expect(textLayer.style.transform).toBe(`scale(${590 / 920})`)
+    expect(Number.parseFloat(page.style.height)).toBeGreaterThan(590)
+    expect(textLayer.style.transform).toBe(`scale(${1_020 / 1_480})`)
 
     clientWidth = 728
     clientHeight = 468
