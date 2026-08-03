@@ -829,6 +829,7 @@ export function FileInput({
   accept,
   buttonLabel,
   instruction = '选择、拖拽或粘贴文件',
+  description,
   multiple = false,
   disabled = false,
   className,
@@ -843,12 +844,14 @@ export function FileInput({
   accept?: string
   buttonLabel?: string
   instruction?: string
+  description?: ReactNode
   multiple?: boolean
   disabled?: boolean
   className?: string
 }) {
   const inputRef = useRef<HTMLInputElement | null>(null)
   const statusId = useId()
+  const descriptionId = useId()
   const [dragging, setDragging] = useState(false)
   const [localError, setLocalError] = useState('')
   const selectedFiles = files ?? (file ? [file] : [])
@@ -944,7 +947,7 @@ export function FileInput({
       <span>{label}</span>
       <div
         aria-disabled={disabled || undefined}
-        aria-describedby={statusId}
+        aria-describedby={[description ? descriptionId : '', statusId].filter(Boolean).join(' ')}
         aria-label={`${typeof label === 'string' ? label : '文件'}上传区`}
         className={[
           'file-input-control',
@@ -973,6 +976,7 @@ export function FileInput({
           <Upload size={14} aria-hidden="true" />
           {actionText}
         </span>
+        {description ? <small className="file-input-description" id={descriptionId}>{description}</small> : null}
         {selectedText ? <span aria-live="polite" className="file-input-name" id={statusId}>{selectedText}</span> : null}
       </div>
       <input

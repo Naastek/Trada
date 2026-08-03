@@ -379,6 +379,17 @@ button {
   color: var(--color-text-muted);
 }
 
+.file-input-description {
+  min-width: 0;
+  flex-basis: 100%;
+  color: var(--color-text-muted);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
 .file-input-name,
 .file-input-placeholder {
   min-width: 0;
