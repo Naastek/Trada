@@ -380,10 +380,10 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
 .workbench-queue__row--review-required:hover, .workbench-queue__row--review-required.workbench-queue__row--active { border-color: #bd7417; background: #ffedc5; }
 .workbench-queue__row--unrecognized { border-color: #d45b52; background: #fff0ef; color: #7f231c; box-shadow: inset 3px 0 0 #c83f36; }
 .workbench-queue__row--unrecognized:hover, .workbench-queue__row--unrecognized.workbench-queue__row--active, .workbench-queue__row--unrecognized.workbench-queue__row--checked { border-color: #b82f27; background: #ffe4e1; box-shadow: inset 4px 0 0 #b82f27, 0 0 0 1px rgba(184, 47, 39, .12); }
-.workbench-queue__row--unrecognized .workbench-queue__item > svg { color: #b82f27; }
-.workbench-queue__item { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; align-items: center; gap: 6px; width: 100%; min-width: 0; padding: 9px 4px 9px 8px; border: 0; background: transparent; color: var(--color-text-secondary); text-align: left; }
-.workbench-queue__item svg { color: #3d8b65; }
-.workbench-queue__item span { font-size: 10px; }
+.workbench-queue__item { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: 6px; width: 100%; min-width: 0; padding: 9px 4px 9px 8px; border: 0; background: transparent; color: var(--color-text-secondary); text-align: left; }
+.workbench-queue__index { display: inline-flex; min-width: 0; align-items: center; gap: 3px; font-size: 10px; }
+.workbench-queue__index--attention { color: #9b6417; }
+.workbench-queue__row--unrecognized .workbench-queue__index--attention { color: #b82f27; }
 .workbench-queue__item strong { display: -webkit-box; overflow: hidden; font-size: 11px; line-height: 1.25; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .workbench-queue__item b { color: var(--color-heading); font-size: 11px; white-space: nowrap; }
 .workbench-queue__check { display: grid; height: 100%; place-items: center; }
@@ -406,10 +406,20 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
 .workbench-classified-results { margin-top: 10px; border-top: 1px solid var(--color-divider); }
 .workbench-classified-results > summary { padding: 12px 2px 4px; color: var(--color-brand); font-size: 11px; font-weight: 700; cursor: pointer; }
 .workbench-classified-results[open] > summary { margin-bottom: 8px; }
+.workbench-category-focus { display: grid; min-width: 0; gap: 9px; }
+.workbench-category-tabs { display: flex; min-width: 0; gap: 7px; overflow-x: auto; padding: 1px 1px 4px; scrollbar-gutter: stable; }
+.workbench-category-tab { display: grid; min-width: 118px; max-width: 180px; flex: 1 0 118px; gap: 3px; padding: 9px 10px; border: 1px solid var(--color-border-medium); border-radius: 7px; background: var(--color-surface); color: var(--color-text-secondary); font: inherit; text-align: left; transition: border-color .15s, background-color .15s, box-shadow .15s; }
+.workbench-category-tab:hover, .workbench-category-tab:focus-visible { border-color: color-mix(in srgb, var(--color-brand) 55%, var(--color-border-medium)); outline: none; }
+.workbench-category-tab strong { overflow: hidden; color: var(--color-heading); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.workbench-category-tab small { color: var(--color-text-muted); font-size: 9px; white-space: nowrap; }
+.workbench-category-tab--active { border-color: var(--color-brand); background: var(--color-brand-soft); box-shadow: inset 0 -2px 0 var(--color-brand); }
+.workbench-category-tab--active strong, .workbench-category-tab--active small { color: var(--color-brand); }
+.workbench-category-tab--over { border-color: var(--color-brand); box-shadow: inset 0 0 0 1px var(--color-brand); }
+.workbench-category-tab--empty { border-style: dashed; }
 .workbench-board { display: grid; grid-template-columns: 1fr; gap: 9px; padding-right: 4px; }
 .workbench-category { min-width: 0; min-height: 84px; border-radius: 7px; }
 .workbench-category > header { padding: 8px 10px; }
-.workbench-category__items { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); min-height: 46px; padding: 7px; }
+.workbench-category__items { grid-template-columns: 1fr; min-height: 46px; padding: 7px; }
 .workbench-item { position: relative; overflow: hidden; }
 .workbench-item--review-required { border-color: #d89a36; background: #fff4dd; box-shadow: inset 3px 0 0 #d89a36; }
 .workbench-item--review-required:hover { border-color: #bd7417; background: #ffedc5; }
