@@ -665,7 +665,7 @@ describe('Workbench', () => {
     expect(screen.getByText('上传后自动识别、查重并分类。')).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '发票' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '其他附件' })).toBeInTheDocument()
-    expect(screen.getByText('行程单、支付记录等，随批次提交')).toBeInTheDocument()
+    expect(screen.getByText('行程单、支付记录等，随批次提交。飞书流程最多上传 28 个附件，多余的附件请手动在飞书流程评论区上传。')).toBeInTheDocument()
     expect(screen.queryByText('尚未添加报销文件。')).not.toBeInTheDocument()
     expect(screen.getByText('上传后将在这里显示分类结果。')).toBeInTheDocument()
     expect(screen.getByText('选择一张发票查看和修改详情。')).toBeInTheDocument()

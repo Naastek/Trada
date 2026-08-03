@@ -180,6 +180,7 @@ test('Expenses routes proxy the independent API and serve the independent static
 
   const api = locationBlock('/trada/expenses/api/')
   assert.match(api, /client_max_body_size\s+82m;/)
+  assert.match(api, /proxy_read_timeout\s+180s;/)
   assert.match(api, /proxy_pass\s+http:\/\/127\.0\.0\.1:8794\/api\//)
   assert.ok(api.indexOf('proxy_cookie_path /expenses /trada/expenses;') < api.indexOf('proxy_cookie_path / /trada/expenses;'))
 
