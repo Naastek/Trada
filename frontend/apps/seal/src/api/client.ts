@@ -5,6 +5,7 @@ import type {
   FeishuApprovalFieldMapping,
   FeishuCompanyOptionMapping,
   FeishuIdentityLink,
+  FeishuImportFailure,
   FeishuStampOptionMapping,
   SealAssetFolder,
   SealAssetVersion,
@@ -86,6 +87,7 @@ export interface BootstrapPayload {
   }
   feishuConnections?: Array<{ id: string; name: string }>
   feishuIdentityLinks?: FeishuIdentityLink[]
+  feishuImportFailures?: FeishuImportFailure[]
   manualCaseCreationEnabled?: boolean
 }
 
@@ -181,6 +183,13 @@ export function deleteFeishuIdentityLink(id: string) {
 
 export function fetchBootstrap(signal?: AbortSignal) {
   return requestJson<BootstrapPayload>('/api/bootstrap', { signal })
+}
+
+export function acknowledgeFeishuImportFailure(batchId: string) {
+  return requestJson<{ acknowledgedFailureId: string }>(
+    `/api/feishu/import-failures/${encodeURIComponent(batchId)}/acknowledge`,
+    { method: 'POST' },
+  )
 }
 
 export async function revokePassAuthSession(): Promise<void> {

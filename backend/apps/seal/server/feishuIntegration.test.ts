@@ -4,8 +4,11 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 
 import { PDFDocument } from 'pdf-lib'
+import request from 'supertest'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { createApp } from './createApp.js'
+import { createPdfConverter } from './documentConverter.js'
 import { createFeishuApiClient, FeishuApprovalImporter, type FeishuApiClient, type FeishuConnectionConfig } from './feishuIntegration.js'
 import { createRepository, type Repository, type SealActor } from './repository.js'
 import { createFeishuStore, type FeishuStore } from './feishuStore.js'
@@ -284,6 +287,135 @@ describe('Feishu approval importer', () => {
     ])
   })
 
+  it('keeps a repairable approval form error retryable', async () => {
+    const connection = {
+      id: 'tenant-a', name: '租户 A', appId: 'cli-test', appSecret: 'secret', verificationToken: 'correct-token',
+      approvalCode: 'approval-1', oauthRedirectUrl: 'https://seal.test/callback',
+      fields: { company: 'company', stampTypes: 'stamps', reason: 'reason', attachments: 'files' },
+      companyOptions: {}, stampOptions: {},
+    } satisfies FeishuConnectionConfig
+    const api = {
+      subscribeApproval: vi.fn(),
+      getApprovalInstance: vi.fn(async () => ({
+        approval_code: 'approval-1', instance_code: 'instance-bad-form', user_id: 'u-1', status: 'APPROVED',
+        form: '{not-json',
+      })),
+    } as unknown as FeishuApiClient
+    const importer = new FeishuApprovalImporter(repository, store, [connection], api, async (buffer) => buffer, async (buffer) => buffer)
+
+    await expect(importer.importEvent('tenant-a', {
+      header: { token: 'correct-token' },
+      event: { status: 'APPROVED', approval_code: 'approval-1', instance_code: 'instance-bad-form' },
+    })).rejects.toThrow('飞书审批表单 JSON 无法解析')
+
+    expect(store.listRetryableEvents()).toEqual([
+      expect.objectContaining({ instanceCode: 'instance-bad-form', status: 'failed', attempts: 1 }),
+    ])
+  })
+
+  it('stops retrying an unsupported attachment and exposes the failure only to its operator', async () => {
+    const folder = repository.createAssetFolder({ name: '甲公司' }, admin)
+    const stamp = await repository.createAsset({
+      buffer: pngBytes,
+      originalName: 'stamp.png',
+      mimeType: 'image/png',
+      kind: 'stamp',
+      name: '合同专用章',
+      folderId: folder.id,
+    }, admin)
+    store.upsertIdentityLink({ connectionId: 'tenant-a', feishuUserId: 'u-1', authUserId: 'operator-1' }, admin)
+    repository.provisionPlatformUserProfile('operator-2', { username: 'other', displayName: '其他人' })
+    const connection = {
+      id: 'tenant-a', name: '租户 A', appId: 'cli-test', appSecret: 'secret', verificationToken: 'correct-token',
+      approvalCode: 'approval-1', oauthRedirectUrl: 'https://seal.test/callback',
+      fields: { company: 'company', stampTypes: 'stamps', reason: 'reason', attachments: 'files' },
+      companyOptions: { company_a: { companyName: '甲公司', folderId: folder.id } },
+      stampMappings: { company_a: { contract: { assetId: stamp.assetId, stampName: '合同专用章' } } },
+    } satisfies FeishuConnectionConfig
+    const api = {
+      subscribeApproval: vi.fn(),
+      getApprovalInstance: vi.fn(async () => ({
+        approval_code: 'approval-1', instance_code: 'instance-xlsx', user_id: 'u-1', status: 'APPROVED',
+        form: JSON.stringify([
+          { id: 'company', value: 'company_a' },
+          { id: 'stamps', value: ['contract'] },
+          { id: 'reason', value: '月度对账函盖章' },
+          { id: 'files', type: 'attachmentV2', ext: '202607 BRF对账函.xlsx', value: ['file-token'] },
+        ]),
+      })),
+      downloadAttachment: vi.fn(async () => ({
+        buffer: Buffer.from('xlsx'),
+        originalName: '202607 BRF对账函.xlsx',
+        mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      })),
+    } as unknown as FeishuApiClient
+    const importer = new FeishuApprovalImporter(
+      repository,
+      store,
+      [connection],
+      api,
+      createPdfConverter(),
+      async (buffer) => buffer,
+    )
+
+    await expect(importer.importEvent('tenant-a', {
+      header: { token: 'correct-token' },
+      event: { status: 'APPROVED', approval_code: 'approval-1', instance_code: 'instance-xlsx' },
+    })).rejects.toThrow('附件“202607 BRF对账函.xlsx”格式不支持；仅支持 PDF、Word 文档')
+
+    expect(store.listRetryableEvents()).toEqual([])
+    const ownerFailures = store.listTerminalImportFailures({
+      authUserId: 'operator-1', username: 'operator', displayName: '经办人',
+    })
+    expect(ownerFailures).toEqual([
+      expect.objectContaining({
+        instanceCode: 'instance-xlsx',
+        operatorAuthUserId: 'operator-1',
+        errorMessage: '附件“202607 BRF对账函.xlsx”格式不支持；仅支持 PDF、Word 文档',
+      }),
+    ])
+    expect(store.listTerminalImportFailures({
+      authUserId: 'operator-2', username: 'other', displayName: '其他人',
+    })).toEqual([])
+
+    const ownerApp = createApp(repository, {
+      allowManualCases: false,
+      authOverride: { authUserId: 'operator-1', username: 'operator', displayName: '经办人' },
+      feishuImporter: importer,
+    })
+    const otherApp = createApp(repository, {
+      allowManualCases: false,
+      authOverride: { authUserId: 'operator-2', username: 'other', displayName: '其他人' },
+      feishuImporter: importer,
+    })
+    expect((await request(ownerApp).get('/api/bootstrap').expect(200)).body.feishuImportFailures).toEqual([
+      expect.objectContaining({ instanceCode: 'instance-xlsx', operatorAuthUserId: 'operator-1' }),
+    ])
+    expect((await request(otherApp).get('/api/bootstrap').expect(200)).body.feishuImportFailures).toEqual([])
+
+    const failureId = ownerFailures[0]!.id
+    await request(otherApp)
+      .post(`/api/feishu/import-failures/${failureId}/acknowledge`)
+      .expect(404, { message: '未找到可确认的飞书导入失败通知' })
+    await request(ownerApp)
+      .post(`/api/feishu/import-failures/${failureId}/acknowledge`)
+      .expect(200, { acknowledgedFailureId: failureId })
+    expect((await request(ownerApp).get('/api/bootstrap').expect(200)).body.feishuImportFailures).toEqual([])
+
+    const reopenedStore = createFeishuStore(join(runtimeDir, 'seal.sqlite'), repository)
+    expect(reopenedStore.listTerminalImportFailures({
+      authUserId: 'operator-1', username: 'operator', displayName: '经办人',
+    })).toEqual([])
+    reopenedStore.close()
+
+    await importer.resumeQueuedEvents()
+    await expect(importer.importEvent('tenant-a', {
+      header: { token: 'correct-token' },
+      event: { status: 'APPROVED', approval_code: 'approval-1', instance_code: 'instance-xlsx' },
+    })).resolves.toBeNull()
+    expect(api.getApprovalInstance).toHaveBeenCalledTimes(1)
+  })
+
   it('does not reopen an event that is already processing when Feishu repeats the callback', () => {
     const input = {
       connectionId: 'tenant-a', approvalCode: 'approval-1', instanceCode: 'instance-processing',
@@ -294,6 +426,36 @@ describe('Feishu approval importer', () => {
 
     const duplicate = store.queueEvent(input)
     expect(duplicate.status).toBe('processing')
+    expect(store.claimEvent(duplicate.id)).toBe(false)
+  })
+
+  it('does not retry or reopen the legacy unsupported-format failure', () => {
+    const input = {
+      connectionId: 'tenant-a', approvalCode: 'approval-1', instanceCode: 'instance-legacy-xlsx',
+      applicantFeishuUserId: 'u-1',
+    }
+    const queued = store.queueEvent(input)
+    expect(store.claimEvent(queued.id)).toBe(true)
+    store.markEventResult(queued.id, new Error('合同文件仅支持 PDF、Word 文档'))
+
+    const database = new DatabaseSync(join(runtimeDir, 'seal.sqlite'))
+    database.prepare(
+      `insert into seal_feishu_approval_batches(
+         id, connection_id, approval_code, instance_code, applicant_feishu_user_id,
+         operator_auth_user_id, company_name, seal_reason, status, error_message, created_at, updated_at
+       ) values('batch-legacy-xlsx', 'tenant-a', 'approval-1', 'instance-legacy-xlsx', 'u-1',
+         'operator-1', '甲公司', '旧版 Excel 附件', 'failed', '合同文件仅支持 PDF、Word 文档', ?, ?)`,
+    ).run(new Date().toISOString(), new Date().toISOString())
+    database.close()
+
+    expect(store.listRetryableEvents()).toEqual([])
+    expect(store.listTerminalImportFailures({
+      authUserId: 'operator-1', username: 'operator', displayName: '经办人',
+    })).toEqual([
+      expect.objectContaining({ instanceCode: 'instance-legacy-xlsx', errorMessage: '合同文件仅支持 PDF、Word 文档' }),
+    ])
+    const duplicate = store.queueEvent(input)
+    expect(duplicate.status).toBe('failed')
     expect(store.claimEvent(duplicate.id)).toBe(false)
   })
 

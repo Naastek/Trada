@@ -128,6 +128,16 @@ export interface FeishuAdminConnection {
   connectionUpdatedAt: string
 }
 
+export interface FeishuImportFailure {
+  id: string
+  instanceCode: string
+  operatorAuthUserId: string
+  companyName: string
+  sealReason: string
+  errorMessage: string
+  updatedAt: string
+}
+
 export interface SealProfileSummary {
   authUserId: string
   username: string

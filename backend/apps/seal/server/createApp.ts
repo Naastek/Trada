@@ -439,6 +439,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
         : [],
       feishuConnections: options.feishuImporter?.publicConnections() ?? [],
       feishuIdentityLinks: options.feishuImporter ? options.feishuImporter.listIdentityLinks(actor) : [],
+      feishuImportFailures: options.feishuImporter ? options.feishuImporter.listTerminalImportFailures(actor) : [],
       manualCaseCreationEnabled: options.allowManualCases !== false,
     })
   })
@@ -447,6 +448,12 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     const actor = requireActor(request as AuthenticatedRequest)
     if (!options.feishuImporter) throw new HttpError(404, '飞书集成未配置')
     response.json({ authorizeUrl: options.feishuImporter.authorizeUrl(stringParam(request, 'connectionId'), actor) })
+  })
+
+  app.post('/api/feishu/import-failures/:batchId/acknowledge', (request, response) => {
+    const actor = actorWithAnyPermission(request, repository, ['page.workbench', 'page.drafts', 'page.archive', 'page.assets', 'page.feishu.manage'])
+    if (!options.feishuImporter) throw new HttpError(404, '飞书集成未配置')
+    response.json(options.feishuImporter.acknowledgeImportFailure(stringParam(request, 'batchId'), actor))
   })
 
   app.put('/api/feishu/identity-links', (request, response) => {

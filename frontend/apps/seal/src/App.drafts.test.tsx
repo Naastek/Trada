@@ -149,6 +149,67 @@ describe('Seal draft workflow', () => {
     await waitFor(() => expect(within(inbox).queryByRole('article', { name: '待办 6.8批次，鹰嘴豆奶(1)' })).not.toBeInTheDocument())
   })
 
+  it('requires the ordinary user to acknowledge an unsupported Feishu attachment failure', async () => {
+    let acknowledgeAttempts = 0
+    const operatorBootstrap: BootstrapPayload = {
+      ...bootstrap,
+      currentUser: {
+        authUserId: 'auth-user-1',
+        username: 'junyu',
+        displayName: 'Junyu',
+        role: 'operator',
+        effectivePermissionKeys: ['page.drafts', 'case.read'],
+      },
+      manualCaseCreationEnabled: false,
+      cases: [],
+      feishuImportFailures: [{
+        id: 'feishu-batch-xlsx',
+        instanceCode: '8CF9FDE3-011F-46D2-A2CF-2DF2CA7AEB3F',
+        operatorAuthUserId: 'auth-user-1',
+        companyName: '恒伟实创（上海）食品科技有限公司',
+        sealReason: '202607 BRF 对账函盖章',
+        errorMessage: '附件“202607 BRF对账函.xlsx”格式不支持；仅支持 PDF、Word 文档',
+        updatedAt: '2026-08-03T04:30:05.372Z',
+      }],
+    }
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input)
+      if (path.endsWith('/api/bootstrap')) return jsonResponse(operatorBootstrap)
+      if (path.endsWith('/api/feishu/import-failures/feishu-batch-xlsx/acknowledge') && init?.method === 'POST') {
+        acknowledgeAttempts += 1
+        if (acknowledgeAttempts === 1) return jsonResponse({ message: '确认通知失败，请稍后重试' }, 500)
+        return jsonResponse({ acknowledgedFailureId: 'feishu-batch-xlsx' })
+      }
+      return jsonResponse({})
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    render(<App />)
+
+    const dialog = await screen.findByRole('dialog', { name: '飞书审批导入失败' })
+    expect(within(dialog).queryByRole('button', { name: '关闭弹窗' })).not.toBeInTheDocument()
+    expect(within(dialog).getByText(/202607 BRF对账函\.xlsx/)).toBeInTheDocument()
+    expect(within(dialog).getByText(/请转换格式后重新发起审批/)).toBeInTheDocument()
+
+    fireEvent.keyDown(dialog, { key: 'Escape' })
+    expect(screen.getByRole('dialog', { name: '飞书审批导入失败' })).toBeInTheDocument()
+    const backdrop = document.querySelector('.modal-backdrop')
+    expect(backdrop).not.toBeNull()
+    fireEvent.click(backdrop!)
+    expect(screen.getByRole('dialog', { name: '飞书审批导入失败' })).toBeInTheDocument()
+
+    fireEvent.click(within(dialog).getByRole('button', { name: '知道了' }))
+    expect(await within(dialog).findByText('未能设为已读')).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: '飞书审批导入失败' })).toBeInTheDocument()
+
+    fireEvent.click(within(dialog).getByRole('button', { name: '知道了' }))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      '/trada/seal/api/feishu/import-failures/feishu-batch-xlsx/acknowledge',
+      expect.objectContaining({ method: 'POST' }),
+    ))
+    expect(acknowledgeAttempts).toBe(2)
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '飞书审批导入失败' })).not.toBeInTheDocument())
+  })
+
   it('lets an operator choose another active Seal user and transfer the inbox task', async () => {
     const feishuTask = {
       ...draftCase,

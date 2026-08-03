@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
 
-import type { PdfConverter } from './documentConverter.js'
+import { UnsupportedContractFormatError, type PdfConverter } from './documentConverter.js'
 import { HttpError } from './httpError.js'
 import type { Repository, SealActor, StoredFileInput } from './repository.js'
 import type { FeishuStore, QueuedFeishuEvent } from './feishuStore.js'
@@ -392,6 +392,14 @@ export class FeishuApprovalImporter {
     }
   }
 
+  listTerminalImportFailures(actor: SealActor) {
+    return this.store.listTerminalImportFailures(actor)
+  }
+
+  acknowledgeImportFailure(batchId: string, actor: SealActor) {
+    return this.store.acknowledgeImportFailure(batchId, actor)
+  }
+
   listIdentityLinks(actor: SealActor) {
     return this.store.listIdentityLinks(actor)
   }
@@ -637,7 +645,8 @@ export class FeishuApprovalImporter {
       this.store.markEventResult(event.id)
       return result
     } catch (error) {
-      this.store.markEventResult(event.id, error)
+      const terminal = error instanceof UnsupportedContractFormatError
+      this.store.markEventResult(event.id, error, { retryable: !terminal })
       throw error
     }
   }

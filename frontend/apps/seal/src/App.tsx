@@ -10,6 +10,7 @@ import {
 } from 'react'
 import {
   Archive,
+  CircleAlert,
   CheckCircle2,
   Crop,
   FileSignature,
@@ -47,6 +48,7 @@ import { useIdleSessionGuard } from '@trada/ui/sessionGuard'
 import { ToastMessage } from '@trada/ui/toast'
 
 import {
+  acknowledgeFeishuImportFailure,
   caseApprovalProofUrl,
   assetImageUrl,
   casePdfUrl,
@@ -560,6 +562,8 @@ export default function App() {
   const [editingImageDefaultRotation, setEditingImageDefaultRotation] = useState(0)
   const [editingFolderId, setEditingFolderId] = useState('')
   const [error, setError] = useState('')
+  const [failureAcknowledgeError, setFailureAcknowledgeError] = useState('')
+  const [acknowledgingImportFailure, setAcknowledgingImportFailure] = useState(false)
   const [isLoading, setIsLoading] = useState(true)
   const [needsLogin, setNeedsLogin] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
@@ -604,6 +608,8 @@ export default function App() {
   const currentAuthUserId = bootstrap?.currentUser.authUserId ?? ''
   const isSealAdmin = bootstrap?.currentUser.isPlatformAdmin === true || bootstrap?.currentUser.role === 'admin'
   const sealUsers = useMemo(() => bootstrap?.sealUsers ?? [], [bootstrap?.sealUsers])
+  const feishuImportFailures = bootstrap?.feishuImportFailures ?? []
+  const activeFeishuImportFailure = feishuImportFailures[0]
   const activeSealUsers = useMemo(
     () => sealUsers.slice()
       .sort((left, right) => left.displayName.localeCompare(right.displayName, 'zh-Hans-CN')),
@@ -1011,6 +1017,27 @@ export default function App() {
     setLayers([])
     setPageSizes([])
     setSelectedLayerId(null)
+  }
+
+  async function acknowledgeActiveImportFailure() {
+    if (!activeFeishuImportFailure || acknowledgingImportFailure) return
+    setAcknowledgingImportFailure(true)
+    setFailureAcknowledgeError('')
+    try {
+      await acknowledgeFeishuImportFailure(activeFeishuImportFailure.id)
+      setBootstrap((current) => current ? {
+        ...current,
+        feishuImportFailures: (current.feishuImportFailures ?? []).filter(
+          (failure) => failure.id !== activeFeishuImportFailure.id,
+        ),
+      } : current)
+    } catch (acknowledgeError) {
+      setFailureAcknowledgeError(
+        acknowledgeError instanceof Error ? acknowledgeError.message : '确认通知失败，请稍后重试',
+      )
+    } finally {
+      setAcknowledgingImportFailure(false)
+    }
   }
 
   function restorePersistedWorkbenchState() {
@@ -3342,6 +3369,42 @@ export default function App() {
             </Modal>
           </section>
         ) : null}
+        <Modal
+          className="feishu-import-failure-modal"
+          closeOnEscape={false}
+          hideCloseButton
+          open={Boolean(activeFeishuImportFailure)}
+          title="飞书审批导入失败"
+          titleIcon={<CircleAlert aria-hidden="true" size={18} />}
+          onClose={() => {}}
+        >
+          {activeFeishuImportFailure ? (
+            <div className="feishu-import-failure-modal__body">
+              <ErrorState
+                className="feishu-import-failure-modal__error"
+                title="附件格式不支持"
+                message={`${activeFeishuImportFailure.errorMessage}。请转换格式后重新发起审批。`}
+              />
+              <dl className="feishu-import-failure-modal__details">
+                <div><dt>公司主体</dt><dd>{activeFeishuImportFailure.companyName || '未识别'}</dd></div>
+                <div><dt>用印事由</dt><dd>{activeFeishuImportFailure.sealReason || '未填写'}</dd></div>
+                <div><dt>失败时间</dt><dd>{formatSealDateTime(activeFeishuImportFailure.updatedAt)}</dd></div>
+              </dl>
+              {failureAcknowledgeError ? (
+                <ErrorState className="feishu-import-failure-modal__error" title="未能设为已读" message={failureAcknowledgeError} />
+              ) : null}
+              <ModalActions align="end">
+                <Button
+                  disabled={acknowledgingImportFailure}
+                  onClick={() => void acknowledgeActiveImportFailure()}
+                  variant="primary"
+                >
+                  {acknowledgingImportFailure ? '正在确认…' : '知道了'}
+                </Button>
+              </ModalActions>
+            </div>
+          ) : null}
+        </Modal>
         <Modal
           open={Boolean(finalizedCase)}
           title="正式提交成功"

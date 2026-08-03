@@ -11,6 +11,12 @@ const WORD_EXTENSIONS = new Set(['.doc', '.docx'])
 
 export type PdfConverter = (input: Buffer, fileName: string) => Promise<Buffer>
 
+export class UnsupportedContractFormatError extends HttpError {
+  constructor(fileName: string) {
+    super(400, `附件“${fileName}”格式不支持；仅支持 PDF、Word 文档`)
+  }
+}
+
 export function isPdfFile(fileName: string, mimeType = ''): boolean {
   return extname(fileName).toLowerCase() === '.pdf' || mimeType === 'application/pdf'
 }
@@ -26,7 +32,7 @@ export function createPdfConverter(libreOfficeBin = process.env.LIBREOFFICE_BIN?
     }
 
     if (!isWordFile(fileName)) {
-      throw new HttpError(400, '合同文件仅支持 PDF、Word 文档')
+      throw new UnsupportedContractFormatError(fileName)
     }
 
     const tempDir = await mkdtemp(join(tmpdir(), 'seal-convert-'))

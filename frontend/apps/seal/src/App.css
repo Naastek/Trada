@@ -1187,6 +1187,37 @@ textarea {
   min-width: 124px;
 }
 
+.feishu-import-failure-modal__body {
+  display: grid;
+  gap: 16px;
+}
+
+.feishu-import-failure-modal__error {
+  display: grid;
+  gap: 6px;
+}
+
+.feishu-import-failure-modal__details {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+}
+
+.feishu-import-failure-modal__details > div {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  gap: 12px;
+}
+
+.feishu-import-failure-modal__details dt {
+  color: var(--color-text-muted);
+}
+
+.feishu-import-failure-modal__details dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
 .inbox-board {
   display: grid;
   grid-auto-columns: minmax(280px, 1fr);

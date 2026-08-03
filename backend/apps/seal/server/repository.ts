@@ -452,6 +452,13 @@ function ensureSchema(db: DatabaseSync) {
 
     create index if not exists seal_feishu_events_retry_idx
       on seal_feishu_events(status, updated_at);
+
+    create table if not exists seal_feishu_import_failure_acknowledgements (
+      batch_id text not null,
+      auth_user_id text not null,
+      acknowledged_at text not null,
+      primary key(batch_id, auth_user_id)
+    );
   `)
 
   ensureColumn(db, 'seal_profiles', 'role', `alter table seal_profiles add column role text not null default 'operator'`)
