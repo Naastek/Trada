@@ -29,6 +29,7 @@ async function renderPdfPage(source: Buffer | string, pageNumber: number) {
       '-l', String(pageNumber),
       '-singlefile',
       '-png',
+      '-cropbox',
       '-scale-to', '2400',
       sourcePath,
       outputRoot,
