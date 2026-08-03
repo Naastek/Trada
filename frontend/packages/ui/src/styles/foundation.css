@@ -390,6 +390,40 @@ button {
   text-align: center;
 }
 
+.file-input-formats {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--color-border-subtle);
+}
+
+.file-input-formats > small {
+  color: var(--color-text-muted);
+  font-size: 9px;
+  font-weight: 650;
+  line-height: 1;
+}
+
+.file-input-formats > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.file-input-format {
+  padding: 3px 6px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 4px;
+  background: var(--color-surface);
+  color: var(--color-text-secondary);
+  font-size: 9px;
+  font-weight: 800;
+  line-height: 1;
+}
+
 .file-input-name,
 .file-input-placeholder {
   min-width: 0;

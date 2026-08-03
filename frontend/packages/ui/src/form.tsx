@@ -830,6 +830,7 @@ export function FileInput({
   buttonLabel,
   instruction = '选择、拖拽或粘贴文件',
   description,
+  formats,
   multiple = false,
   disabled = false,
   className,
@@ -845,6 +846,7 @@ export function FileInput({
   buttonLabel?: string
   instruction?: string
   description?: ReactNode
+  formats?: readonly string[]
   multiple?: boolean
   disabled?: boolean
   className?: string
@@ -852,12 +854,14 @@ export function FileInput({
   const inputRef = useRef<HTMLInputElement | null>(null)
   const statusId = useId()
   const descriptionId = useId()
+  const formatsId = useId()
   const [dragging, setDragging] = useState(false)
   const [localError, setLocalError] = useState('')
   const selectedFiles = files ?? (file ? [file] : [])
   const selectedText = selectedFiles.length > 1
     ? `已选择 ${selectedFiles.length} 个文件`
     : selectedFiles[0]?.name ?? ''
+  const visibleFormats = selectedText ? [] : (formats ?? []).filter(Boolean)
   const actionText = buttonLabel ?? instruction
 
   function namePastedFile(candidate: File) {
@@ -947,7 +951,7 @@ export function FileInput({
       <span>{label}</span>
       <div
         aria-disabled={disabled || undefined}
-        aria-describedby={[description ? descriptionId : '', statusId].filter(Boolean).join(' ')}
+        aria-describedby={[description ? descriptionId : '', visibleFormats.length ? formatsId : '', statusId].filter(Boolean).join(' ')}
         aria-label={`${typeof label === 'string' ? label : '文件'}上传区`}
         className={[
           'file-input-control',
@@ -977,6 +981,7 @@ export function FileInput({
           {actionText}
         </span>
         {description ? <small className="file-input-description" id={descriptionId}>{description}</small> : null}
+        {visibleFormats.length ? <span className="file-input-formats" id={formatsId}><small>支持格式</small><span>{visibleFormats.map((format) => <b className="file-input-format" key={format}>{format}</b>)}</span></span> : null}
         {selectedText ? <span aria-live="polite" className="file-input-name" id={statusId}>{selectedText}</span> : null}
       </div>
       <input
