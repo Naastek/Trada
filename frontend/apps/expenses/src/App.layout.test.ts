@@ -25,9 +25,22 @@ describe('Expenses workbench desktop layout', () => {
   })
 
   it('keeps the desktop detail column in the base workbench grid', () => {
-    expect(css).toMatch(/\.workbench-flow \{[^}]*grid-template-columns: 240px minmax\(320px, 1fr\) 320px;/)
+    expect(css).toMatch(/\.workbench-flow \{[^}]*grid-template-columns: clamp\(240px, 21vw, 272px\) minmax\(320px, 1fr\) 320px;/)
     expect(css).toMatch(/\.workbench-overview \{[^}]*grid-template-columns: minmax\(260px, 1fr\) auto auto;/)
     expect(css).not.toContain('workbench-flow--detail-open')
+  })
+
+  it('keeps compact file rows aligned without empty leading gutters', () => {
+    expect(css).toMatch(/\.workbench-queue__row \{[^}]*grid-template-columns: 22px minmax\(0, 1fr\) 26px;[^}]*column-gap: 3px;/)
+    expect(css).toMatch(/\.workbench-queue__item \{[^}]*grid-template-columns: 22px minmax\(0, 1fr\) auto;[^}]*gap: 5px;[^}]*padding: 8px 2px;/)
+    expect(css).toMatch(/\.workbench-queue__index \{[^}]*width: 22px;[^}]*justify-content: center;[^}]*background: var\(--color-surface-alt\);/)
+    expect(css).toMatch(/\.workbench-itinerary-list li \{[^}]*grid-template-columns: minmax\(0, 1fr\) auto auto;/)
+  })
+
+  it('keeps the review toolbar and category tabs inside narrow workspaces', () => {
+    expect(css).toMatch(/@media \(max-width: 720px\) \{[\s\S]*?\.workbench-review > header \{[^}]*flex-direction: column;/)
+    expect(css).toMatch(/@media \(max-width: 720px\) \{[\s\S]*?\.workbench-category-tabs \{[^}]*grid-template-columns: repeat\(auto-fit, minmax\(82px, 1fr\)\);[^}]*overflow: visible;/)
+    expect(css).toMatch(/@media \(max-width: 720px\) \{[\s\S]*?\.workbench-category-tab \{[^}]*min-width: 0;[^}]*max-width: none;/)
   })
 
   it('gives task-specific pages a readable centered content measure', () => {
