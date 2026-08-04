@@ -173,7 +173,10 @@ export interface FeishuApprovalBatch {
 export interface FeishuImportFailure {
   id: string
   instanceCode: string
+  applicantFeishuUserId: string
   operatorAuthUserId: string
+  tradaUsername: string
+  feishuUserName: string
   companyName: string
   sealReason: string
   attempts: number

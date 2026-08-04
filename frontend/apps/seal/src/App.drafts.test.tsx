@@ -165,7 +165,10 @@ describe('Seal draft workflow', () => {
       feishuImportFailures: [{
         id: 'feishu-batch-xlsx',
         instanceCode: '8CF9FDE3-011F-46D2-A2CF-2DF2CA7AEB3F',
+        applicantFeishuUserId: 'feishu-user-1',
         operatorAuthUserId: 'auth-user-1',
+        tradaUsername: 'junyu',
+        feishuUserName: 'Junyu 飞书',
         companyName: '恒伟实创（上海）食品科技有限公司',
         sealReason: '202607 BRF 对账函盖章',
         attempts: 1,
@@ -190,6 +193,7 @@ describe('Seal draft workflow', () => {
     const inbox = await screen.findByRole('region', { name: '收件箱' })
     expect(within(inbox).getByText('失败推送（1）')).toBeInTheDocument()
     expect(within(inbox).getByText(/202607 BRF对账函\.xlsx/)).toBeInTheDocument()
+    expect(within(inbox).queryByText('Trada：junyu；飞书：Junyu 飞书')).not.toBeInTheDocument()
     expect(within(inbox).getByText('1 次')).toBeInTheDocument()
 
     fireEvent.click(within(inbox).getByRole('button', { name: '已知道，隐藏提醒' }))
@@ -203,6 +207,48 @@ describe('Seal draft workflow', () => {
     ))
     expect(acknowledgeAttempts).toBe(2)
     await waitFor(() => expect(within(inbox).queryByText('失败推送（1）')).not.toBeInTheDocument())
+  })
+
+  it('shows the Trada username before the Feishu username and falls back to the Feishu user ID', async () => {
+    const adminBootstrap: BootstrapPayload = {
+      ...bootstrap,
+      manualCaseCreationEnabled: false,
+      cases: [],
+      feishuImportFailures: [
+        {
+          id: 'bound-failure',
+          instanceCode: 'BOUND-INSTANCE',
+          applicantFeishuUserId: 'bound-feishu-id',
+          operatorAuthUserId: 'auth-user-2',
+          tradaUsername: 'toby',
+          feishuUserName: 'Toby 飞书',
+          companyName: '甲公司',
+          sealReason: '已绑定用户的历史记录',
+          attempts: 1,
+          errorMessage: '历史文字记录',
+          updatedAt: '2026-08-04T12:00:00.000Z',
+        },
+        {
+          id: 'unbound-failure',
+          instanceCode: 'UNBOUND-INSTANCE',
+          applicantFeishuUserId: 'unbound-feishu-id',
+          operatorAuthUserId: '',
+          tradaUsername: '',
+          feishuUserName: '',
+          companyName: '乙公司',
+          sealReason: '尚未绑定用户的历史记录',
+          attempts: 1,
+          errorMessage: '飞书申请人尚未绑定 Trada 用户；未接收附件，仅保留审批文字记录',
+          updatedAt: '2026-08-04T12:01:00.000Z',
+        },
+      ],
+    }
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse(adminBootstrap)))
+    render(<App />)
+
+    const inbox = await screen.findByRole('region', { name: '收件箱' })
+    expect(within(inbox).getByText('Trada：toby；飞书：Toby 飞书')).toBeInTheDocument()
+    expect(within(inbox).getByText('飞书 ID：unbound-feishu-id')).toBeInTheDocument()
   })
 
   it('lets an operator choose another active Seal user and transfer the inbox task', async () => {

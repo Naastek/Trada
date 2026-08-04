@@ -85,6 +85,15 @@ export interface ImportFeishuApprovalInput {
   previewPdfRenderer: (pdfBytes: Buffer) => Promise<Buffer>
 }
 
+export interface RecordUnboundFeishuApprovalInput {
+  connectionId: string
+  approvalCode: string
+  instanceCode: string
+  applicantFeishuUserId: string
+  companyName: string
+  sealReason: string
+}
+
 export interface FeishuStore {
   close(): void
   listConnectionConfigs(): StoredFeishuConnection[]
@@ -106,6 +115,7 @@ export interface FeishuStore {
     companyOptions: Record<string, FeishuCompanyOptionMapping>
     stampMappings: Record<string, Record<string, FeishuStampOptionMapping>>
   }, actor: SealActor): FeishuConnectionMapping
+  recordUnboundApprovalIfNeeded(input: RecordUnboundFeishuApprovalInput): boolean
   importApproval(input: ImportFeishuApprovalInput): Promise<{ batch: FeishuApprovalBatch; cases: SealCaseRecord[] }>
   listTerminalImportFailures(actor: SealActor): FeishuImportFailure[]
   acknowledgeImportFailure(batchId: string, actor: SealActor): { acknowledgedFailureId: string }
@@ -113,7 +123,6 @@ export interface FeishuStore {
   listRetryableEvents(): QueuedFeishuEvent[]
   claimEvent(id: string): boolean
   markEventResult(id: string, error?: unknown, options?: { retryable?: boolean }): void
-  recoverLegacyUnboundApplicantEvents(): Promise<void>
 }
 
 export interface QueueFeishuEventInput {
@@ -173,7 +182,10 @@ interface EventRow {
 interface ImportFailureRow {
   failure_id: string
   instance_code: string
+  applicant_feishu_user_id: string
   operator_auth_user_id: string
+  trada_username: string
+  feishu_user_name: string
   company_name: string
   seal_reason: string
   attempts: number
@@ -294,19 +306,10 @@ function mapEvent(row: EventRow): QueuedFeishuEvent {
   }
 }
 
-export interface CreateFeishuStoreOptions {
-  fallbackAuthUserId?: string
-  listEligibleUsers?: () => Promise<Array<{
-    authUserId: string
-    isPlatformAdmin: boolean
-  }>>
-}
-
 export function createFeishuStore(
   sqlitePath: string,
   repository: Repository,
   encryptionSecret = 'seal-feishu-local-development-key',
-  options: CreateFeishuStoreOptions = {},
 ): FeishuStore {
   const db = new DatabaseSync(sqlitePath)
   const encryptionKey = createHash('sha256').update(encryptionSecret).digest()
@@ -342,50 +345,13 @@ export function createFeishuStore(
     return isAdmin(actor) || repository.hasPermission(actor, 'page.feishu.manage')
   }
 
-  function canReceiveFeishuCases(authUserId: string, isPlatformAdmin = false) {
+  function canReceiveFeishuCases(authUserId: string) {
     const required = [
       'page.workbench', 'page.drafts', 'case.read', 'case.layers.manage', 'case.finalize',
       'case.download_pdf', 'asset.read', 'asset.stamp.use',
     ] as const
-    const effective = new Set(repository.getPermissionState(authUserId, { isPlatformAdmin }).effectivePermissions)
+    const effective = new Set(repository.getPermissionState(authUserId).effectivePermissions)
     return required.every((permission) => effective.has(permission))
-  }
-
-  async function fallbackAdministratorProfile() {
-    const externalUsers = options.listEligibleUsers ? await options.listEligibleUsers() : null
-    const externalByAuthUserId = externalUsers
-      ? new Map(externalUsers.map((user) => [user.authUserId, user]))
-      : null
-    const isEligibleAdministrator = (profile: ReturnType<Repository['getProfileByAuthUserId']>) => {
-      if (!profile || profile.status !== 'active') return false
-      const external = externalByAuthUserId?.get(profile.authUserId)
-      if (externalByAuthUserId && !external) return false
-      if (!canReceiveFeishuCases(profile.authUserId, external?.isPlatformAdmin === true)) return false
-      return profile.role === 'admin' || external?.isPlatformAdmin === true
-    }
-    const configuredAuthUserId = options.fallbackAuthUserId?.trim()
-    if (configuredAuthUserId) {
-      const configured = repository.getProfileByAuthUserId(configuredAuthUserId)
-      if (!isEligibleAdministrator(configured)) {
-        throw new HttpError(409, '飞书申请人尚未绑定，配置的 Seal 兜底管理员不可用')
-      }
-      return {
-        profile: configured!,
-        isPlatformAdmin: externalByAuthUserId?.get(configuredAuthUserId)?.isPlatformAdmin === true,
-      }
-    }
-
-    const eligible = repository.listProfiles().filter(isEligibleAdministrator)
-    if (eligible.length === 1) {
-      return {
-        profile: eligible[0],
-        isPlatformAdmin: externalByAuthUserId?.get(eligible[0].authUserId)?.isPlatformAdmin === true,
-      }
-    }
-    if (eligible.length === 0) {
-      throw new HttpError(409, '飞书申请人尚未绑定，且没有可用的 Seal 管理员兜底账户')
-    }
-    throw new HttpError(409, '飞书申请人尚未绑定，且存在多个 Seal 管理员；请配置唯一兜底账户')
   }
 
   function findLink(connectionId: string, feishuUserId: string) {
@@ -812,7 +778,14 @@ export function createFeishuStore(
         `select
            coalesce(batches.id, events.id) as failure_id,
            events.instance_code,
-           coalesce(nullif(batches.operator_auth_user_id, ''), links.auth_user_id, '') as operator_auth_user_id,
+           coalesce(nullif(batches.applicant_feishu_user_id, ''), events.applicant_feishu_user_id, '') as applicant_feishu_user_id,
+           case
+             when coalesce(nullif(batches.applicant_feishu_user_id, ''), events.applicant_feishu_user_id, '') <> ''
+               then coalesce(links.auth_user_id, '')
+             else coalesce(nullif(batches.operator_auth_user_id, ''), '')
+           end as operator_auth_user_id,
+           coalesce(profiles.username, '') as trada_username,
+           coalesce(links.feishu_user_name, '') as feishu_user_name,
            coalesce(batches.company_name, '') as company_name,
            coalesce(batches.seal_reason, '') as seal_reason,
            events.attempts,
@@ -824,12 +797,21 @@ export function createFeishuStore(
           and batches.instance_code = events.instance_code
          left join seal_feishu_identity_links links
            on links.connection_id = events.connection_id
-          and links.feishu_user_id = events.applicant_feishu_user_id
+          and links.feishu_user_id = coalesce(nullif(batches.applicant_feishu_user_id, ''), events.applicant_feishu_user_id, '')
+         left join seal_profiles profiles
+           on profiles.auth_user_id = links.auth_user_id
          where (
              events.status = 'terminal'
              or (events.status = 'failed' and events.error_message = '合同文件仅支持 PDF、Word 文档')
            )
-           and (? = 1 or coalesce(nullif(batches.operator_auth_user_id, ''), links.auth_user_id, '') = ?)
+           and (
+             ? = 1
+             or case
+               when coalesce(nullif(batches.applicant_feishu_user_id, ''), events.applicant_feishu_user_id, '') <> ''
+                 then coalesce(links.auth_user_id, '')
+               else coalesce(nullif(batches.operator_auth_user_id, ''), '')
+             end = ?
+           )
            and not exists (
              select 1 from seal_feishu_import_failure_acknowledgements acknowledgements
              where acknowledgements.batch_id = coalesce(batches.id, events.id)
@@ -840,7 +822,10 @@ export function createFeishuStore(
       return rows.map((row): FeishuImportFailure => ({
         id: row.failure_id,
         instanceCode: row.instance_code,
+        applicantFeishuUserId: row.applicant_feishu_user_id,
         operatorAuthUserId: row.operator_auth_user_id,
+        tradaUsername: row.trada_username,
+        feishuUserName: row.feishu_user_name,
         companyName: row.company_name,
         sealReason: row.seal_reason,
         attempts: row.attempts,
@@ -858,13 +843,20 @@ export function createFeishuStore(
           and batches.instance_code = events.instance_code
          left join seal_feishu_identity_links links
            on links.connection_id = events.connection_id
-          and links.feishu_user_id = events.applicant_feishu_user_id
+          and links.feishu_user_id = coalesce(nullif(batches.applicant_feishu_user_id, ''), events.applicant_feishu_user_id, '')
          where coalesce(batches.id, events.id) = ?
            and (
              events.status = 'terminal'
              or (events.status = 'failed' and events.error_message = '合同文件仅支持 PDF、Word 文档')
            )
-           and (? = 1 or coalesce(nullif(batches.operator_auth_user_id, ''), links.auth_user_id, '') = ?)`,
+           and (
+             ? = 1
+             or case
+               when coalesce(nullif(batches.applicant_feishu_user_id, ''), events.applicant_feishu_user_id, '') <> ''
+                 then coalesce(links.auth_user_id, '')
+               else coalesce(nullif(batches.operator_auth_user_id, ''), '')
+             end = ?
+           )`,
       ).get(failureId, admin, actor.authUserId) as { id: string } | undefined
       if (!failure) throw new HttpError(404, '未找到可确认的飞书导入失败通知')
 
@@ -907,44 +899,50 @@ export function createFeishuStore(
         id,
       )
     },
-    async recoverLegacyUnboundApplicantEvents() {
-      let fallbackAdministratorAvailable = false
-      try {
-        await fallbackAdministratorProfile()
-        fallbackAdministratorAvailable = true
-      } catch {
-        // A newly created identity link can still make a specific legacy event recoverable.
-      }
-      const fallbackAvailable = fallbackAdministratorAvailable ? 1 : 0
-      const recoverableSql = `
-        select events.id
-        from seal_feishu_events events
-        where events.status = 'terminal'
-          and events.error_message = '飞书申请人尚未绑定 Seal 用户'
-          and (
-            ? = 1
-            or exists (
-              select 1 from seal_feishu_identity_links links
-              where links.connection_id = events.connection_id
-                and links.feishu_user_id = events.applicant_feishu_user_id
-            )
-          )`
-      const recoverable = db.prepare(recoverableSql).all(fallbackAvailable) as Array<{ id: string }>
-      if (recoverable.length === 0) return
-
+    recordUnboundApprovalIfNeeded(input) {
+      const applicantFeishuUserId = input.applicantFeishuUserId.trim()
+      if (applicantFeishuUserId && findLink(input.connectionId, applicantFeishuUserId)) return false
+      const errorMessage = '飞书申请人尚未绑定 Trada 用户；未接收附件，仅保留审批文字记录'
+      const timestamp = nowIso()
       db.exec('begin immediate')
       try {
-        db.prepare(
-          `delete from seal_feishu_import_failure_acknowledgements
-           where batch_id in (${recoverable.map(() => '?').join(', ')})`,
-        ).run(...recoverable.map((row) => row.id))
+        if (applicantFeishuUserId && findLink(input.connectionId, applicantFeishuUserId)) {
+          db.exec('commit')
+          return false
+        }
+        const current = findBatch(input.connectionId, input.instanceCode)
+        if (!current || current.status !== 'imported') {
+          if (current) {
+            db.prepare(
+              `update seal_feishu_approval_batches
+               set applicant_feishu_user_id = ?, operator_auth_user_id = '', company_name = ?, seal_reason = ?,
+                   status = 'failed', error_message = ?, updated_at = ?
+               where id = ?`,
+            ).run(
+              applicantFeishuUserId, input.companyName.trim(), input.sealReason.trim(),
+              errorMessage, timestamp, current.id,
+            )
+          } else {
+            db.prepare(
+              `insert into seal_feishu_approval_batches(
+                 id, connection_id, approval_code, instance_code, applicant_feishu_user_id,
+                 operator_auth_user_id, company_name, seal_reason, status, error_message, created_at, updated_at
+               ) values(?, ?, ?, ?, ?, '', ?, ?, 'failed', ?, ?, ?)`,
+            ).run(
+              createId('feishu-batch'), input.connectionId, input.approvalCode, input.instanceCode,
+              applicantFeishuUserId, input.companyName.trim(), input.sealReason.trim(), errorMessage,
+              timestamp, timestamp,
+            )
+          }
+        }
         db.prepare(
           `update seal_feishu_events
-           set status = 'failed', attempts = 0,
-               error_message = 'Seal 接收用户已可用，等待重试', updated_at = ?
-           where id in (${recoverable.map(() => '?').join(', ')})`,
-        ).run(nowIso(), ...recoverable.map((row) => row.id))
+           set applicant_feishu_user_id = case when ? <> '' then ? else applicant_feishu_user_id end,
+               updated_at = ?
+           where connection_id = ? and instance_code = ?`,
+        ).run(applicantFeishuUserId, applicantFeishuUserId, timestamp, input.connectionId, input.instanceCode)
         db.exec('commit')
+        return true
       } catch (error) {
         db.exec('rollback')
         throw error
@@ -962,13 +960,10 @@ export function createFeishuStore(
         return { batch: existingBatch, cases }
       }
       const link = findLink(input.connectionId, input.applicantFeishuUserId)
-      const usedFallbackAdministrator = !link
-      const fallbackAdministrator = link ? null : await fallbackAdministratorProfile()
-      const profile = link
-        ? repository.getProfileByAuthUserId(link.authUserId)
-        : fallbackAdministrator!.profile
+      if (!link) throw new HttpError(409, '飞书申请人尚未绑定 Trada 用户')
+      const profile = repository.getProfileByAuthUserId(link.authUserId)
       if (!profile || profile.status !== 'active') throw new HttpError(409, '飞书申请人对应的 Seal 用户已停用')
-      if (!canReceiveFeishuCases(profile.authUserId, fallbackAdministrator?.isPlatformAdmin === true)) {
+      if (!canReceiveFeishuCases(profile.authUserId)) {
         throw new HttpError(409, '飞书申请人对应的 Seal 用户已缺少接收或执行用印任务所需的权限')
       }
       if (input.attachments.length === 0) throw new HttpError(400, '飞书审批没有可导入的附件')
@@ -1082,7 +1077,7 @@ export function createFeishuStore(
             recordAudit(item.caseId, profile, 'feishu_case_imported', {
               connectionId: input.connectionId, instanceCode: input.instanceCode,
               companyName: input.companyName, allowedStampAssetIds: allowedAssetIds,
-              assignment: usedFallbackAdministrator ? 'fallback_administrator' : 'identity_link',
+              assignment: 'identity_link',
               applicantFeishuUserId: input.applicantFeishuUserId,
             })
           }

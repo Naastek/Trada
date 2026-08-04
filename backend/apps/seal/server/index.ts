@@ -22,10 +22,6 @@ const feishuStore = createFeishuStore(
   config.sqlitePath,
   repository,
   config.feishuConfigEncryptionKey,
-  {
-    fallbackAuthUserId: config.feishuFallbackAuthUserId,
-    listEligibleUsers: listEligibleSealUsers,
-  },
 )
 await ensureDefaultSealAssets(repository, config.seedDemoAssets)
 const pdfConverter = createPdfConverter(config.libreOfficeBin)

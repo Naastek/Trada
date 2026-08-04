@@ -213,7 +213,10 @@ const designInboxFailureBootstrap: BootstrapPayload = {
   feishuImportFailures: [{
     id: 'DESIGN-FEISHU-FAILURE-XLSX',
     instanceCode: '8CF9FDE3-011F-46D2-A2CF-2DF2CA7AEB3F',
+    applicantFeishuUserId: 'DESIGN-FEISHU-USER',
     operatorAuthUserId: 'DESIGN-SEAL-USER',
+    tradaUsername: 'jessie',
+    feishuUserName: 'Jessie 飞书',
     companyName: '恒伟实创（上海）食品科技有限公司',
     sealReason: '202607 BRF 对账函盖章',
     attempts: 1,

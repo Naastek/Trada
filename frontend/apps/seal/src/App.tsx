@@ -88,7 +88,7 @@ import {
 } from './api/client'
 import { PdfWorkspace, type PdfWorkspaceDropInput, type PdfWorkspaceDropTool } from './components/PdfWorkspace'
 import { dispatchToast } from './components/toastEvents'
-import type { FeishuApprovalFieldMapping, FeishuApprovalOptionControl, SealAssetFolder, SealAssetVersion, SealCaseRecord, SealLayer } from '../shared/types'
+import type { FeishuApprovalFieldMapping, FeishuApprovalOptionControl, FeishuImportFailure, SealAssetFolder, SealAssetVersion, SealCaseRecord, SealLayer } from '../shared/types'
 import {
   createConsecutiveSealLayers,
   createDateLayer,
@@ -271,6 +271,17 @@ function formatSealDateTime(value: string | null | undefined) {
   if (!value) return '-'
   const date = new Date(value)
   return Number.isNaN(date.getTime()) ? '-' : SEAL_DATE_TIME_FORMATTER.format(date)
+}
+
+function formatFeishuFailureIdentity(failure: FeishuImportFailure) {
+  const identities: string[] = []
+  if (failure.tradaUsername) identities.push(`Trada：${failure.tradaUsername}`)
+  if (failure.feishuUserName) {
+    identities.push(`飞书：${failure.feishuUserName}`)
+  } else if (failure.applicantFeishuUserId) {
+    identities.push(`飞书 ID：${failure.applicantFeishuUserId}`)
+  }
+  return identities.join('；') || '未识别飞书用户'
 }
 
 function formatDraftSavedTime(value: string) {
@@ -2652,7 +2663,6 @@ export default function App() {
                 >
                 <div className="feishu-import-failure-list">
                   {feishuImportFailures.map((failure) => {
-                    const owner = sealUsers.find((user) => user.authUserId === failure.operatorAuthUserId)
                     const acknowledging = acknowledgingImportFailureId === failure.id
                     return (
                       <article className="feishu-import-failure-card" key={failure.id}>
@@ -2665,7 +2675,7 @@ export default function App() {
                         </div>
                         <p>{failure.errorMessage}</p>
                         <dl className="feishu-import-failure-details">
-                          {isSealAdmin ? <div><dt>对应用户</dt><dd>{owner?.displayName || failure.operatorAuthUserId || '未匹配用户'}</dd></div> : null}
+                          {isSealAdmin ? <div><dt>对应用户</dt><dd>{formatFeishuFailureIdentity(failure)}</dd></div> : null}
                           <div><dt>公司主体</dt><dd>{failure.companyName || '未识别'}</dd></div>
                           <div><dt>用印事由</dt><dd>{failure.sealReason || '未读取'}</dd></div>
                           <div><dt>尝试次数</dt><dd>{failure.attempts || 1} 次</dd></div>

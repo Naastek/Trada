@@ -19,13 +19,6 @@ describe('loadRuntimeConfig', () => {
     expect(loadRuntimeConfig({}, '/tmp/seal').seedDemoAssets).toBe(false)
   })
 
-  it('normalizes the optional Feishu fallback administrator identity', () => {
-    expect(loadRuntimeConfig({}, '/tmp/seal').feishuFallbackAuthUserId).toBeUndefined()
-    expect(loadRuntimeConfig({
-      SEAL_FEISHU_FALLBACK_AUTH_USER_ID: '  auth-seal-admin  ',
-    }, '/tmp/seal').feishuFallbackAuthUserId).toBe('auth-seal-admin')
-  })
-
   it('parses multiple Feishu tenant connections and rejects incomplete mappings', () => {
     const connection = {
       id: 'tenant-a', name: '租户 A', appId: 'cli-test', appSecret: 'test-app-secret',

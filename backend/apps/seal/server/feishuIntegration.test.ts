@@ -586,6 +586,100 @@ describe('Feishu approval importer', () => {
     expect(api.getApprovalInstance).toHaveBeenCalledTimes(1)
   })
 
+  it('does not download attachments for an unbound applicant and reveals only the stored text after binding', async () => {
+    const folder = repository.createAssetFolder({ name: '甲公司' }, admin)
+    const stamp = await repository.createAsset({
+      buffer: pngBytes,
+      originalName: 'stamp.png',
+      mimeType: 'image/png',
+      kind: 'stamp',
+      name: '合同专用章',
+      folderId: folder.id,
+    }, admin)
+    repository.provisionPlatformUserProfile('operator-2', { username: 'other', displayName: '其他人' })
+    const connection = {
+      id: 'tenant-a', name: '租户 A', appId: 'cli-test', appSecret: 'secret', verificationToken: 'correct-token',
+      approvalCode: 'approval-1', oauthRedirectUrl: 'https://seal.test/callback',
+      fields: { company: 'company', stampTypes: 'stamps', reason: 'reason', attachments: 'files', title: 'title' },
+      companyOptions: { company_a: { companyName: '甲公司', folderId: folder.id } },
+      stampMappings: { company_a: { contract: { assetId: stamp.assetId, stampName: '合同专用章' } } },
+    } satisfies FeishuConnectionConfig
+    const api = {
+      subscribeApproval: vi.fn(),
+      getApprovalInstance: vi.fn(async () => ({
+        approval_code: 'approval-1', instance_code: 'instance-unbound-history', user_id: 'unbound-user-id', status: 'APPROVED',
+        form: JSON.stringify([
+          { id: 'company', value: 'company_a' },
+          { id: 'stamps', value: ['contract'] },
+          { id: 'reason', value: '未绑定申请人的用印事由' },
+          { id: 'title', value: '未绑定申请人的审批标题' },
+          { id: 'files', type: 'attachmentV2', ext: '不应下载.pdf', value: ['file-token'] },
+        ]),
+      })),
+      downloadAttachment: vi.fn(async () => ({
+        buffer: Buffer.from('%PDF-1.4 should-not-download'),
+        originalName: '不应下载.pdf',
+        mimeType: 'application/pdf',
+      })),
+    } as unknown as FeishuApiClient
+    const importer = new FeishuApprovalImporter(
+      repository,
+      store,
+      [connection],
+      api,
+      async (buffer) => buffer,
+      async (buffer) => buffer,
+    )
+
+    await expect(importer.importEvent('tenant-a', {
+      header: { token: 'correct-token' },
+      event: { status: 'APPROVED', approval_code: 'approval-1', instance_code: 'instance-unbound-history' },
+    })).rejects.toThrow('飞书申请人尚未绑定 Trada 用户')
+
+    expect(api.downloadAttachment).not.toHaveBeenCalled()
+    expect(repository.listCases({}, admin)).toEqual([])
+    expect(store.listRetryableEvents()).toEqual([])
+    expect(store.listTerminalImportFailures({
+      authUserId: 'operator-2', username: 'other', displayName: '其他人',
+    })).toEqual([])
+    expect(store.listTerminalImportFailures(admin)).toEqual([
+      expect.objectContaining({
+        instanceCode: 'instance-unbound-history',
+        applicantFeishuUserId: 'unbound-user-id',
+        operatorAuthUserId: '',
+        tradaUsername: '',
+        feishuUserName: '',
+        companyName: '甲公司',
+        sealReason: '未绑定申请人的用印事由',
+      }),
+    ])
+
+    store.upsertIdentityLink({
+      connectionId: 'tenant-a',
+      feishuUserId: 'unbound-user-id',
+      feishuUserName: '飞书经办人',
+      authUserId: 'operator-2',
+    }, admin)
+
+    expect(store.listTerminalImportFailures({
+      authUserId: 'operator-2', username: 'other', displayName: '其他人',
+    })).toEqual([
+      expect.objectContaining({
+        instanceCode: 'instance-unbound-history',
+        applicantFeishuUserId: 'unbound-user-id',
+        operatorAuthUserId: 'operator-2',
+        tradaUsername: 'other',
+        feishuUserName: '飞书经办人',
+        companyName: '甲公司',
+        sealReason: '未绑定申请人的用印事由',
+      }),
+    ])
+    expect(repository.listCases({}, {
+      authUserId: 'operator-2', username: 'other', displayName: '其他人',
+    })).toEqual([])
+    expect(store.listRetryableEvents()).toEqual([])
+  })
+
   it('does not reopen an event that is already processing when Feishu repeats the callback', () => {
     const input = {
       connectionId: 'tenant-a', approvalCode: 'approval-1', instanceCode: 'instance-processing',
@@ -600,6 +694,9 @@ describe('Feishu approval importer', () => {
   })
 
   it('does not retry or reopen the legacy unsupported-format failure', () => {
+    store.upsertIdentityLink({
+      connectionId: 'tenant-a', feishuUserId: 'u-1', feishuUserName: '经办人', authUserId: 'operator-1',
+    }, admin)
     const input = {
       connectionId: 'tenant-a', approvalCode: 'approval-1', instanceCode: 'instance-legacy-xlsx',
       applicantFeishuUserId: 'u-1',

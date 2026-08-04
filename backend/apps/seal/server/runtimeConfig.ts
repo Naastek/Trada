@@ -27,7 +27,6 @@ export interface RuntimeConfig {
   storageDir: string
   feishuConnections: FeishuConnectionConfig[]
   feishuConfigEncryptionKey: string
-  feishuFallbackAuthUserId?: string
 }
 
 function parseFeishuConnections(value: string | undefined): FeishuConnectionConfig[] {
@@ -160,7 +159,6 @@ export function loadRuntimeConfig(env: NodeJS.ProcessEnv = process.env, cwd = pr
     storageDir: resolveRuntimePath(cwd, env.SEAL_STORAGE_DIR?.trim() || 'data/files'),
     feishuConnections,
     feishuConfigEncryptionKey,
-    feishuFallbackAuthUserId: env.SEAL_FEISHU_FALLBACK_AUTH_USER_ID?.trim() || undefined,
   }
 }
 

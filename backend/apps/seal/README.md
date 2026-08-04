@@ -39,11 +39,6 @@ Use `.env.example` as a placeholder-only template:
   requires strong values and HTTPS OAuth callbacks.
 - `SEAL_FEISHU_CONFIG_ENCRYPTION_KEY`: strong server-only key used to encrypt
   App Secrets and Verification Tokens saved from the Seal administration UI.
-- `SEAL_FEISHU_FALLBACK_AUTH_USER_ID`: optional stable PassAuth `authUserId`
-  of the active Seal administrator that receives approved tasks whose Feishu
-  applicant is not yet bound. If omitted, automatic fallback is allowed only
-  when exactly one active Seal administrator has all required task permissions.
-
 Seal administrators select approval widgets, company folders, and the
 per-company stamp matrix from the left-side `飞书集成` page. Ordinary users
 bind each tenant through that tenant's Feishu OAuth page. Seal persists a
@@ -86,21 +81,25 @@ previous explicit rotation and image version.
    and option IDs rather than display text.
    Use `stampMappings` for the company × stamp matrix so the same Feishu stamp
    option can resolve to different physical Seal assets for different companies.
-5. When an `APPROVED` event arrives, Seal fetches the instance and attachments,
-   maps the applicant through the tenant-specific identity link, and creates
-   one idempotent batch with one case per attachment. If the applicant is not
-   bound, Seal assigns only that batch to the configured fallback administrator,
-   or to the sole eligible active Seal administrator when no fallback is
-   configured. It does not create an identity link for the unknown applicant.
+5. When an `APPROVED` event arrives, Seal fetches the instance, maps the
+   applicant through the tenant-specific identity link, and only then downloads
+   attachments and creates one idempotent batch with one case per attachment.
+   If the applicant is not bound, Seal does not download attachments or create
+   an inbox case. It stores only the approval text and a failure notification
+   keyed by the Feishu user ID. If that ID is bound later, the corresponding
+   Trada user sees the historical text notification without receiving the old
+   attachment or inbox task.
 6. Imported cases cannot replace attachments or change application data. The
    server accepts only stamp assets allowed by the flow and belonging to the
    mapped company folder. Normal repeated stamps and consecutive stamp groups
    are supported. The final PDF endpoint is available only after archive.
 
 Retryable import errors are attempted at most 10 times. The tenth failure is
-persisted as terminal and is removed from the retry queue. The assigned user
-sees the failure in their inbox, while Seal administrators see terminal
-failures across users. Each viewer acknowledges the alert independently.
+persisted as terminal and is removed from the retry queue. The currently bound
+user sees the failure in their inbox, while Seal administrators see terminal
+failures across users. Failure ownership is resolved from the current Feishu-ID
+binding, so an unbound notification follows that ID when it is bound later.
+Each viewer acknowledges the alert independently.
 
 The production entry point disables manual case creation. Only the current
 user's non-archived Feishu tasks appear in 收件箱 and may enter the workbench.

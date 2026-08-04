@@ -148,7 +148,7 @@ describe('Feishu approval imports', () => {
     expect(repository.listCases({}, operator).filter((item) => item.feishuInstanceCode === 'instance-002')).toHaveLength(2)
   })
 
-  it('falls back an unbound Feishu applicant to the only eligible Seal administrator without creating an identity link', async () => {
+  it('refuses to create cases for an unbound Feishu applicant', async () => {
     const companyFolder = repository.createAssetFolder({ name: '兜底公司' }, admin)
     const requestedStamp = await repository.createAsset({
       buffer: pngBytes,
@@ -161,7 +161,7 @@ describe('Feishu approval imports', () => {
     const pdf = await PDFDocument.create()
     pdf.addPage([595, 842])
 
-    const imported = await store.importApproval({
+    await expect(store.importApproval({
       connectionId: 'tenant-a',
       approvalCode: 'approval-seal',
       instanceCode: 'instance-unbound-applicant',
@@ -178,32 +178,14 @@ describe('Feishu approval imports', () => {
       }],
       pdfConverter: async (buffer) => buffer,
       previewPdfRenderer: async () => Buffer.from('%PDF-1.4 raster-preview'),
-    })
+    })).rejects.toThrow('飞书申请人尚未绑定 Trada 用户')
 
-    expect(imported.batch.operatorAuthUserId).toBe('admin-1')
-    expect(imported.cases).toEqual([
-      expect.objectContaining({
-        operatorAuthUserId: 'admin-1',
-        operatorDisplayName: '管理员',
-      }),
-    ])
-    expect(repository.listCases({}, admin)).toEqual([
-      expect.objectContaining({ id: imported.cases[0].id }),
-    ])
+    expect(repository.listCases({}, admin)).toEqual([])
     expect(store.listIdentityLinks(admin)).toEqual([])
-    expect(repository.listAuditLogs()).toEqual(expect.arrayContaining([
-      expect.objectContaining({
-        caseId: imported.cases[0].id,
-        action: 'feishu_case_imported',
-        detail: expect.objectContaining({
-          assignment: 'fallback_administrator',
-          applicantFeishuUserId: 'unbound-feishu-user',
-        }),
-      }),
-    ]))
+    expect(repository.listAuditLogs().filter((entry) => entry.action === 'feishu_case_imported')).toEqual([])
   })
 
-  it('does not choose an arbitrary fallback when multiple eligible Seal administrators exist', async () => {
+  it('does not assign an unbound applicant even when multiple administrators exist', async () => {
     repository.provisionPlatformUserProfile('admin-2', { username: 'admin-2', displayName: '另一位管理员' })
     repository.setSealRole('admin-2', { actor: admin, role: 'admin' })
 
@@ -220,136 +202,42 @@ describe('Feishu approval imports', () => {
       attachments: [],
       pdfConverter: async (buffer) => buffer,
       previewPdfRenderer: async () => Buffer.from('%PDF-1.4 raster-preview'),
-    })).rejects.toThrow('存在多个 Seal 管理员；请配置唯一兜底账户')
-
-    store.close()
-    store = createFeishuStore(
-      join(runtimeDir, 'seal.sqlite'),
-      repository,
-      'seal-feishu-local-development-key',
-      { fallbackAuthUserId: 'admin-1' },
-    )
-    await expect(store.importApproval({
-      connectionId: 'tenant-a',
-      approvalCode: 'approval-seal',
-      instanceCode: 'instance-configured-fallback',
-      applicantFeishuUserId: 'unbound-feishu-user',
-      companyName: '兜底公司',
-      companyFolderId: 'unused-folder',
-      title: '未绑定申请人的合同',
-      sealReason: '配置指定管理员',
-      allowedStampAssetIds: [],
-      attachments: [],
-      pdfConverter: async (buffer) => buffer,
-      previewPdfRenderer: async () => Buffer.from('%PDF-1.4 raster-preview'),
-    })).rejects.toThrow('飞书审批没有可导入的附件')
+    })).rejects.toThrow('飞书申请人尚未绑定 Trada 用户')
+    expect(repository.listCases({}, admin)).toEqual([])
   })
 
-  it('uses current PassAuth eligibility and platform-admin status for fallback selection', async () => {
+  it('requires the bound Seal user to retain all task permissions', async () => {
     repository.provisionPlatformUserProfile('platform-admin-1', {
       username: 'platform-admin',
       displayName: '平台管理员',
     })
+    store.upsertIdentityLink({
+      connectionId: 'tenant-a',
+      feishuUserId: 'platform-feishu-user',
+      feishuUserName: '平台管理员飞书',
+      authUserId: 'platform-admin-1',
+    }, admin)
     repository.setPermissionOverrides('platform-admin-1', {
       overrides: [{ key: 'case.finalize', effect: 'deny' }],
       actor: admin,
     })
-    const input = {
+    await expect(store.importApproval({
       connectionId: 'tenant-a',
       approvalCode: 'approval-seal',
-      instanceCode: 'instance-platform-fallback',
-      applicantFeishuUserId: 'unbound-feishu-user',
-      companyName: '兜底公司',
+      instanceCode: 'instance-bound-permission-denied',
+      applicantFeishuUserId: 'platform-feishu-user',
+      companyName: '权限公司',
       companyFolderId: 'unused-folder',
-      title: '未绑定申请人的合同',
-      sealReason: '平台管理员兜底',
+      title: '权限不足的合同',
+      sealReason: '验证绑定用户权限',
       allowedStampAssetIds: [],
       attachments: [],
       pdfConverter: async (buffer: Buffer) => buffer,
       previewPdfRenderer: async () => Buffer.from('%PDF-1.4 raster-preview'),
-    }
-
-    store.close()
-    store = createFeishuStore(
-      join(runtimeDir, 'seal.sqlite'),
-      repository,
-      'seal-feishu-local-development-key',
-      {
-        listEligibleUsers: async () => [{ authUserId: 'platform-admin-1', isPlatformAdmin: true }],
-      },
-    )
-    await expect(store.importApproval(input)).rejects.toThrow('飞书审批没有可导入的附件')
-
-    store.close()
-    store = createFeishuStore(
-      join(runtimeDir, 'seal.sqlite'),
-      repository,
-      'seal-feishu-local-development-key',
-      {
-        fallbackAuthUserId: 'admin-1',
-        listEligibleUsers: async () => [{ authUserId: 'platform-admin-1', isPlatformAdmin: true }],
-      },
-    )
-    await expect(store.importApproval({ ...input, instanceCode: 'instance-revoked-fallback' }))
-      .rejects.toThrow('配置的 Seal 兜底管理员不可用')
+    })).rejects.toThrow('缺少接收或执行用印任务所需的权限')
   })
 
-  it('keeps the batch and created cases on the same fallback administrator when a failed import is retried', async () => {
-    repository.provisionPlatformUserProfile('admin-2', { username: 'admin-2', displayName: '另一位管理员' })
-    repository.setSealRole('admin-2', { actor: admin, role: 'admin' })
-    const companyFolder = repository.createAssetFolder({ name: '重试公司' }, admin)
-    const requestedStamp = await repository.createAsset({
-      buffer: pngBytes,
-      originalName: 'retry-stamp.png',
-      mimeType: 'image/png',
-      kind: 'stamp',
-      name: '重试测试章',
-      folderId: companyFolder.id,
-    }, admin)
-    const pdf = await PDFDocument.create()
-    pdf.addPage([595, 842])
-    const input = {
-      connectionId: 'tenant-a',
-      approvalCode: 'approval-seal',
-      instanceCode: 'instance-fallback-retry',
-      applicantFeishuUserId: 'unbound-feishu-user',
-      companyName: '重试公司',
-      companyFolderId: companyFolder.id,
-      title: '兜底重试合同',
-      sealReason: '验证负责人一致性',
-      allowedStampAssetIds: [requestedStamp.assetId],
-      attachments: [{
-        buffer: Buffer.from(await pdf.save()),
-        originalName: '兜底重试合同.pdf',
-        mimeType: 'application/pdf',
-      }],
-      previewPdfRenderer: async () => Buffer.from('%PDF-1.4 raster-preview'),
-    }
-
-    store.close()
-    store = createFeishuStore(
-      join(runtimeDir, 'seal.sqlite'), repository, 'seal-feishu-local-development-key',
-      { fallbackAuthUserId: 'admin-1' },
-    )
-    await expect(store.importApproval({
-      ...input,
-      pdfConverter: async () => { throw new Error('模拟首次转换失败') },
-    })).rejects.toThrow('模拟首次转换失败')
-
-    store.close()
-    store = createFeishuStore(
-      join(runtimeDir, 'seal.sqlite'), repository, 'seal-feishu-local-development-key',
-      { fallbackAuthUserId: 'admin-2' },
-    )
-    const retried = await store.importApproval({ ...input, pdfConverter: async (buffer) => buffer })
-
-    expect(retried.batch.operatorAuthUserId).toBe('admin-2')
-    expect(retried.cases).toEqual([
-      expect.objectContaining({ operatorAuthUserId: 'admin-2', operatorDisplayName: '另一位管理员' }),
-    ])
-  })
-
-  it('requeues a legacy terminal unbound-applicant event and clears its stale acknowledgement', async () => {
+  it('keeps a legacy unbound failure terminal and lets its history follow a later identity binding', async () => {
     const event = store.queueEvent({
       connectionId: 'tenant-a',
       approvalCode: 'approval-seal',
@@ -364,26 +252,23 @@ describe('Feishu approval imports', () => {
     expect(store.listTerminalImportFailures(admin)).toEqual([
       expect.objectContaining({ id: event.id }),
     ])
-    store.acknowledgeImportFailure(event.id, admin)
-    expect(store.listTerminalImportFailures(admin)).toEqual([])
-
-    store.close()
-    store = createFeishuStore(join(runtimeDir, 'seal.sqlite'), repository)
-    await store.recoverLegacyUnboundApplicantEvents()
-
-    expect(store.listRetryableEvents()).toEqual([
+    expect(store.listRetryableEvents()).toEqual([])
+    expect(store.listTerminalImportFailures(operator)).toEqual([])
+    store.upsertIdentityLink({
+      connectionId: 'tenant-a',
+      feishuUserId: 'unbound-feishu-user',
+      feishuUserName: '后来绑定的飞书用户',
+      authUserId: 'operator-1',
+    }, admin)
+    expect(store.listTerminalImportFailures(operator)).toEqual([
       expect.objectContaining({
         id: event.id,
-        attempts: 0,
-        status: 'failed',
+        applicantFeishuUserId: 'unbound-feishu-user',
+        operatorAuthUserId: 'operator-1',
+        tradaUsername: 'operator',
+        feishuUserName: '后来绑定的飞书用户',
+        errorMessage: '飞书申请人尚未绑定 Seal 用户',
       }),
-    ])
-    for (let attempt = 0; attempt < 10; attempt += 1) {
-      expect(store.claimEvent(event.id)).toBe(true)
-      store.markEventResult(event.id, new Error('仍然无法导入'))
-    }
-    expect(store.listTerminalImportFailures(admin)).toEqual([
-      expect.objectContaining({ id: event.id, errorMessage: '仍然无法导入' }),
     ])
   })
 

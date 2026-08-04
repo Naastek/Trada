@@ -62,6 +62,12 @@ interface FeishuUserInfo {
   tenant_key?: string
 }
 
+class UnboundFeishuApplicantError extends HttpError {
+  constructor() {
+    super(409, '飞书申请人尚未绑定 Trada 用户；未接收附件，仅保留审批文字记录')
+  }
+}
+
 export interface FeishuApiClient {
   subscribeApproval(connection: FeishuConnectionConfig): Promise<void>
   getApprovalDefinitionOptions(connection: FeishuConnectionConfig): Promise<FeishuApprovalOptionControl[]>
@@ -434,7 +440,6 @@ export class FeishuApprovalImporter {
   }
 
   async resumeQueuedEvents() {
-    await this.store.recoverLegacyUnboundApplicantEvents()
     for (const event of this.store.listRetryableEvents()) {
       try {
         await this.processQueuedEvent(event)
@@ -745,7 +750,7 @@ export class FeishuApprovalImporter {
       this.store.markEventResult(event.id)
       return result
     } catch (error) {
-      const terminal = error instanceof UnsupportedContractFormatError
+      const terminal = error instanceof UnsupportedContractFormatError || error instanceof UnboundFeishuApplicantError
       this.store.markEventResult(event.id, error, { retryable: !terminal })
       throw error
     }
@@ -755,10 +760,22 @@ export class FeishuApprovalImporter {
     const instance = await this.api.getApprovalInstance(connection, instanceCode)
     if (textValue(instance.status).toUpperCase() !== 'APPROVED') throw new HttpError(409, '飞书审批尚未通过')
     if (instance.approval_code && instance.approval_code !== connection.approvalCode) throw new HttpError(409, '飞书审批定义不匹配')
+    const applicantFeishuUserId = textValue(instance.user_id || instance.open_id) || fallbackApplicant
     const widgets = formWidgets(instance)
     const companyOptionIds = optionIds(widgetValue(widgets, connection.fields.company))
     if (companyOptionIds.length !== 1) throw new HttpError(409, '每个飞书用印审批必须且只能选择一个公司主体')
     const resolvedCompany = namedMapping(connection.companyOptions, companyOptionIds[0], (mapping) => mapping.companyName)
+    const sealReason = textValue(widgetValue(widgets, connection.fields.reason)) || '飞书用印审批已通过'
+    if (this.store.recordUnboundApprovalIfNeeded({
+      connectionId: connection.id,
+      approvalCode: connection.approvalCode,
+      instanceCode,
+      applicantFeishuUserId,
+      companyName: resolvedCompany?.mapping.companyName ?? '',
+      sealReason,
+    })) {
+      throw new UnboundFeishuApplicantError()
+    }
     if (!resolvedCompany) throw new HttpError(409, '飞书审批中的公司主体尚未配置映射')
     const { optionId: companyOption, mapping: company } = resolvedCompany
     const stampOptionIds = optionIds(widgetValue(widgets, connection.fields.stampTypes))
@@ -779,11 +796,11 @@ export class FeishuApprovalImporter {
       connectionId: connection.id,
       approvalCode: connection.approvalCode,
       instanceCode,
-      applicantFeishuUserId: textValue(instance.user_id || instance.open_id) || fallbackApplicant,
+      applicantFeishuUserId,
       companyName: company.companyName,
       companyFolderId: company.folderId ?? '',
       title: connection.fields.title ? textValue(widgetValue(widgets, connection.fields.title)) : `飞书用印审批 ${instanceCode}`,
-      sealReason: textValue(widgetValue(widgets, connection.fields.reason)) || '飞书用印审批已通过',
+      sealReason,
       allowedStampAssetIds,
       attachments: attachmentInputs,
       pdfConverter: this.pdfConverter,
