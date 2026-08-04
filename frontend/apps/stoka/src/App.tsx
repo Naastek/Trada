@@ -248,8 +248,6 @@ function StokaWorkspace({
   const logoutProgressRef = useRef({ passAuthRevoked: false, localRevoked: false })
   const logoutInFlightRef = useRef(false)
   const restoreHardGateStartedRef = useRef(Boolean(initialRestoreReloginMarker))
-  const [sidebarNavScrolling, setSidebarNavScrolling] = useState(false)
-  const sidebarNavScrollTimerRef = useRef<number | null>(null)
   const { data, loading, loadError, reload } = useAppData({ user })
   const sessionExpired = useSessionGuard(!loggingOut && !restoreReloginRequired)
   const visibleNavGroups = useMemo(
@@ -296,27 +294,6 @@ function StokaWorkspace({
   useEffect(() => {
     setMobileMenuOpen(false)
   }, [activeView])
-
-  useEffect(() => {
-    return () => {
-      if (sidebarNavScrollTimerRef.current) {
-        window.clearTimeout(sidebarNavScrollTimerRef.current)
-      }
-    }
-  }, [])
-
-  const handleSidebarNavScroll = useCallback(() => {
-    setSidebarNavScrolling(true)
-
-    if (sidebarNavScrollTimerRef.current) {
-      window.clearTimeout(sidebarNavScrollTimerRef.current)
-    }
-
-    sidebarNavScrollTimerRef.current = window.setTimeout(() => {
-      setSidebarNavScrolling(false)
-      sidebarNavScrollTimerRef.current = null
-    }, 700)
-  }, [])
 
   const completeOrderedLogout = useCallback(async (context: 'normal' | 'restore') => {
     if (logoutInFlightRef.current) return
@@ -647,11 +624,7 @@ function StokaWorkspace({
       brandRowClassName="brand-row"
       mainClassName="main-area"
       nav={
-        <nav
-          className={sidebarNavScrolling ? 'nav-list nav-list--scrolling' : 'nav-list'}
-          aria-label="主导航"
-          onScroll={handleSidebarNavScroll}
-        >
+        <nav className="nav-list" aria-label="主导航">
           {visibleNavGroups.map((group) => (
             <section className="nav-group" key={group.label} aria-label={group.label}>
               <div className="nav-group-title">{group.label}</div>

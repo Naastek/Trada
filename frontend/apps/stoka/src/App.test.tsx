@@ -1453,47 +1453,6 @@ describe('App account management', () => {
     expect(appStyles).toContain('place-self: center;')
   })
 
-  it('keeps the desktop sidebar navigation scrollbar hidden until the user scrolls', () => {
-    expect(appStyles).toContain('scrollbar-width: none;')
-    expect(appStyles).toContain('scrollbar-color: transparent transparent;')
-    expect(appStyles).toContain('.nav-list.nav-list--scrolling')
-    expect(appStyles).toContain('scrollbar-width: thin;')
-    expect(appStyles).toContain('scrollbar-color: color-mix(in srgb, var(--color-sidebar-text) 28%, transparent) transparent;')
-    expect(appStyles).toContain('.nav-list::-webkit-scrollbar')
-    expect(appStyles).toContain('width: 0;')
-    expect(appStyles).toContain('.nav-list.nav-list--scrolling::-webkit-scrollbar')
-    expect(appStyles).toContain('width: 6px;')
-    expect(appStyles).toContain('.nav-list::-webkit-scrollbar-track')
-    expect(appStyles).toContain('background: transparent;')
-    expect(appStyles).toContain('.nav-list.nav-list--scrolling::-webkit-scrollbar-thumb')
-    expect(appStyles).toContain('background: color-mix(in srgb, var(--color-sidebar-text) 28%, transparent);')
-  })
-
-  it('only shows the desktop sidebar navigation scrollbar while scrolling', async () => {
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
-      const url = String(input)
-
-      if (url === '/api/me') {
-        return jsonResponse({ user: adminUser })
-      }
-
-      return rowsResponse()
-    })
-
-    const { container } = render(<App />)
-
-    expect(await screen.findByRole('heading', { name: '全盘透视' })).toBeInTheDocument()
-
-    const navList = container.querySelector('.nav-list')
-    expect(navList).not.toBeNull()
-    expect(navList).not.toHaveClass('nav-list--scrolling')
-
-    fireEvent.scroll(navList as HTMLElement)
-    expect(navList).toHaveClass('nav-list--scrolling')
-
-    await waitFor(() => expect(navList).not.toHaveClass('nav-list--scrolling'), { interval: 50, timeout: 1000 })
-  })
-
   it('falls back to full matrix when an old localStorage view is saved', async () => {
     window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'alerts')
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {

@@ -188,7 +188,7 @@ test('app sidebars expose a C-mode app switch menu above the account footer', ()
   assert.match(stokaApp, /mainClassName="main-area"/)
   assert.match(
     stokaApp,
-    /nav=\{[\s\S]*className=\{sidebarNavScrolling \? 'nav-list nav-list--scrolling' : 'nav-list'\}[\s\S]*onScroll=\{handleSidebarNavScroll\}[\s\S]*visibleNavGroups\.map\(\(group\) => \([\s\S]*className="nav-group"[\s\S]*className="nav-group-title"[\s\S]*className="nav-group-items"/,
+    /nav=\{[\s\S]*className="nav-list"[\s\S]*visibleNavGroups\.map\(\(group\) => \([\s\S]*className="nav-group"[\s\S]*className="nav-group-title"[\s\S]*className="nav-group-items"/,
   )
   assert.match(stokaNavigation, /const APP_SWITCH_OPTIONS = appSwitchOptionsFor\('stoka'\)/)
   const desktopSwitchOptions = appSwitchOptionsFor('stoka')

@@ -319,13 +319,6 @@ button {
   color: var(--color-brand-strong);
 }
 
-.choice-select-menu__options {
-  display: grid;
-  gap: 2px;
-  max-height: 190px;
-  overflow: auto;
-}
-
 .choice-select-check-option {
   min-height: 30px;
   display: grid;

@@ -294,6 +294,14 @@ try {
 - 已实现更复杂多行冻结逻辑的矩阵表可显式使用 `trada-table-own-sticky-header`，避免与默认整组表头冻结叠加；该例外仍必须保证自己的表头冻结且背景不透明。
 - FormDesk 提货单/送货单等纸张或 PDF 预览内的表格属于文档排版，不属于交互数据表格：它们保持纸张画布的固定几何，由外层文档预览视口负责缩放和滚动。
 
+### 定制滚动条（硬规则）
+
+- Trada 所有横向、纵向和双向滚动面，包括 `html/body` 根页面滚动、AppShell 主内容与侧栏、`.table-viewport`、Modal、选择菜单、代码块、列表、抽屉、PDF/图片/文档预览，都统一使用 `@trada/ui/styles/foundation.css` 提供的项目定制滚动条视觉。业务应用不得显示未定制的浏览器原生滚动条。
+- 滚动条尺寸、轨道、滑块、悬停态和角落颜色只由 `--trada-scrollbar-*` token 与共享 foundation 规则维护。共享 package 的其它样式文件和五个业务应用均不得声明 `scrollbar-width`、`scrollbar-color` 或 `::-webkit-scrollbar`，不得局部隐藏、变细、换色或复制一套滚动条 CSS。
+- 业务组件继续按自身布局需要声明 `overflow-x`、`overflow-y`、`overflow: auto/scroll`、最大高度、overscroll 和 `scrollbar-gutter`；这些只决定滚动行为，不取得滚动条视觉所有权。无需为普通滚动容器复制 class 或伪元素规则，导入共享 foundation 后会自动覆盖显式容器和移动端隐式根滚动。
+- 不得用 `scrollbar-width: none`、零宽 `::-webkit-scrollbar` 或透明滑块隐藏可滚动事实。PDF 画布、横向工具条和触控区域也必须保留可见的项目滚动条；拖拽、触摸和滚轮是附加操作方式，不能替代滚动位置提示。
+- Firefox 通过标准 `scrollbar-width` / `scrollbar-color`，Chromium 与 Safari 通过共享 `::-webkit-scrollbar*` 规则获得一致视觉。任何新增滚动面都必须通过 `scrollbar-theme.test.mjs`，该门禁会阻止共享 foundation 之外重新接管滚动条外观。
+
 ### z-index 叠放阶梯（硬规则）
 
 叠放层级 token 唯一定义在 `@trada/ui/styles/foundation.css`，任何应用不得另立硬编码：

@@ -55,6 +55,10 @@
   --panel-padding: 18px;
   --sidebar-width: 184px;
   --sidebar-collapsed-width: 72px;
+  --trada-scrollbar-size: 10px;
+  --trada-scrollbar-track: color-mix(in srgb, var(--color-text-muted) 18%, transparent);
+  --trada-scrollbar-thumb: color-mix(in srgb, var(--color-brand) 42%, var(--color-surface-muted));
+  --trada-scrollbar-thumb-hover: color-mix(in srgb, var(--color-brand) 68%, var(--color-surface-muted));
   /* Stacking layers. Normal modal content stays below body-ported popovers;
      the non-dismissible expired-session gate is the only layer above them. */
   --trada-z-table-header: 5;
@@ -76,6 +80,49 @@
 
 * {
   box-sizing: border-box;
+}
+
+/* Scrollbar chrome is a project-wide invariant. Keep native scrolling behavior
+   and accessibility, but never expose an unstyled browser scrollbar. */
+html,
+*,
+*::before,
+*::after {
+  scrollbar-width: thin;
+  scrollbar-color: var(--trada-scrollbar-thumb) var(--trada-scrollbar-track);
+}
+
+*::-webkit-scrollbar {
+  width: var(--trada-scrollbar-size);
+  height: var(--trada-scrollbar-size);
+}
+
+*::-webkit-scrollbar-track {
+  background: var(--trada-scrollbar-track);
+}
+
+*::-webkit-scrollbar-thumb {
+  min-width: 28px;
+  min-height: 28px;
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background: var(--trada-scrollbar-thumb);
+  background-clip: padding-box;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: var(--trada-scrollbar-thumb-hover);
+  background-clip: padding-box;
+}
+
+*::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+*::-webkit-scrollbar-corner {
+  background: var(--trada-scrollbar-track);
 }
 
 .sr-only {

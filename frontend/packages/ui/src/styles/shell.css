@@ -54,38 +54,6 @@
   gap: 14px;
   overflow-y: auto;
   padding-right: 2px;
-  scrollbar-width: none;
-  scrollbar-color: transparent transparent;
-}
-
-.nav-list.nav-list--scrolling {
-  scrollbar-width: thin;
-  scrollbar-color: color-mix(in srgb, var(--color-sidebar-text) 28%, transparent) transparent;
-}
-
-.nav-list::-webkit-scrollbar {
-  width: 0;
-}
-
-.nav-list.nav-list--scrolling::-webkit-scrollbar {
-  width: 6px;
-}
-
-.nav-list::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.nav-list::-webkit-scrollbar-thumb {
-  border-radius: 999px;
-  background: transparent;
-}
-
-.nav-list.nav-list--scrolling::-webkit-scrollbar-thumb {
-  background: color-mix(in srgb, var(--color-sidebar-text) 28%, transparent);
-}
-
-.nav-list.nav-list--scrolling::-webkit-scrollbar-thumb:hover {
-  background: color-mix(in srgb, var(--color-sidebar-text) 42%, transparent);
 }
 
 .nav-item {

@@ -451,11 +451,6 @@ textarea {
   background: color-mix(in srgb, var(--color-surface) 94%, white);
   box-shadow: 0 14px 26px rgba(24, 31, 28, 0.16);
   backdrop-filter: blur(10px);
-  scrollbar-width: none;
-}
-
-.pdf-workspace-toolbar::-webkit-scrollbar {
-  display: none;
 }
 
 .pdf-workspace-toolbar__group {
@@ -790,14 +785,6 @@ textarea {
   background: color-mix(in srgb, var(--color-surface) 72%, transparent);
   box-shadow: 0 14px 26px rgba(30, 28, 24, 0.12);
   backdrop-filter: blur(8px);
-  scrollbar-color: transparent transparent;
-  scrollbar-width: none;
-}
-
-.pdf-page-thumbnails::-webkit-scrollbar,
-.pdf-page-scroll::-webkit-scrollbar {
-  width: 0;
-  height: 0;
 }
 
 .pdf-page-thumbnails__controls {
@@ -926,8 +913,6 @@ textarea {
   touch-action: none;
   padding: 10px 16px;
   scroll-padding: 10px 16px;
-  scrollbar-color: transparent transparent;
-  scrollbar-width: none;
 }
 
 .pdf-page-scroll--panning,
@@ -1657,7 +1642,6 @@ textarea {
   gap: 8px;
   overflow-x: auto;
   padding: 12px;
-  scrollbar-width: thin;
 }
 
 .asset-folder-control {

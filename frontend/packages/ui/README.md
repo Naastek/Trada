@@ -8,6 +8,7 @@ Shared UI conventions that are safe to use across Trada apps:
 - `states` and `toast`: shared loading, empty, error, success, permission, and transient feedback UI.
 - `authScreens` and `sessionGuard`: shared authentication/session-expiry presentation and client behavior.
 - `styles.css` and `styles/*`: shared design tokens, z-index ladder, shell styles, and component foundations.
+- Project scrollbar chrome is owned globally by `styles/foundation.css`, covering root, horizontal, vertical, and nested scroll surfaces in every app; no other shared or app stylesheet may override or hide it.
 - `motion` and `motion.css`: shared motion tokens, React helpers, and reduced-motion safeguards.
 
 Do not put app-specific business data, permissions, or production configuration in this package. App-specific pages, components, and styles stay inside each app.
