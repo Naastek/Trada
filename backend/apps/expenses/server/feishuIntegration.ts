@@ -4,7 +4,7 @@ import { resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 
 import type { ExpensesActor } from './auth.js'
-import { assertBatchInformationConfirmed, assertNoDuplicateInvoices, assertNoOpenBatchExceptions, buildExpensePdf, buildExpenseWorkbook, exportRows, reimbursementDate } from './createApp.js'
+import { assertBatchInformationConfirmed, assertNoDuplicateInvoices, assertNoOpenBatchExceptions, buildExpenseWorkbook, buildFeishuExpensePdf, exportRows, reimbursementDate } from './createApp.js'
 import { HttpError } from './httpError.js'
 import type { BatchItemForExport, PdfExportSettings, Repository } from './repository.js'
 
@@ -677,16 +677,21 @@ export function createExpensesFeishuApi(fetchImpl: typeof fetch = fetch, options
     },
     async uploadFile(connection, name, content, mimeType) {
       if (content.byteLength > MAX_ATTACHMENT_BYTES) throw new HttpError(413, `附件 ${name} 超过飞书 50 MB 限制`)
-      const token = await tenantToken(connection)
-      const form = new FormData()
-      form.append('name', name)
-      form.append('type', 'attachment')
-      form.append('content', new Blob([content], { type: mimeType }), name)
-      const response = await fetchImpl('https://www.feishu.cn/approval/openapi/v2/file/upload', { method: 'POST', signal: AbortSignal.timeout(60_000), headers: { authorization: `Bearer ${token}` }, body: form })
-      const body = await responseJson(response, `上传飞书附件 ${name} 失败`)
-      const code = object(body.data) ? text(body.data.code) : ''
-      if (!code) throw new HttpError(502, `飞书未返回附件 ${name} 的 code`)
-      return code
+      try {
+        const token = await tenantToken(connection)
+        const form = new FormData()
+        form.append('name', name)
+        form.append('type', 'attachment')
+        form.append('content', new Blob([content], { type: mimeType }), name)
+        const response = await fetchImpl('https://www.feishu.cn/approval/openapi/v2/file/upload', { method: 'POST', signal: AbortSignal.timeout(60_000), headers: { authorization: `Bearer ${token}` }, body: form })
+        const body = await responseJson(response, `上传飞书附件 ${name} 失败`)
+        const code = object(body.data) ? text(body.data.code) : ''
+        if (!code) throw new HttpError(502, `飞书未返回附件 ${name} 的 code`)
+        return code
+      } catch (error) {
+        if (timeoutError(error) || (error instanceof HttpError && error.status === 504)) throw new HttpError(504, '飞书附件上传超时，请稍后重试')
+        throw error
+      }
     },
     async createInstance(connection, input) {
       const token = await tenantToken(connection)
@@ -1710,7 +1715,7 @@ export class ExpensesFeishuIntegration {
     try {
       if (detail.batch.updated_at !== preview.batchUpdatedAt) throw new HttpError(409, '报销批次已变化，请重新预览后提交')
       const exportDate = expected.exportDate
-      const [xlsx, pdf] = await Promise.all([buildExpenseWorkbook(detail), buildExpensePdf(detail, { exportDate, pdfExportSettings: expected.pdfExportSettings ?? this.repository.getPdfExportSettings(), pdfFontPath: this.options.pdfFontPath ?? resolve(process.cwd(), 'server/assets/NotoSansCJKsc-Regular.otf'), readPdfFile: this.options.readPdfFile ?? readFile })])
+      const [xlsx, pdf] = await Promise.all([buildExpenseWorkbook(detail), buildFeishuExpensePdf(detail, { exportDate, pdfExportSettings: expected.pdfExportSettings ?? this.repository.getPdfExportSettings(), pdfFontPath: this.options.pdfFontPath ?? resolve(process.cwd(), 'server/assets/NotoSansCJKsc-Regular.otf'), readPdfFile: this.options.readPdfFile ?? readFile })])
       const [xlsxCode, pdfCode, ...itineraryCodes] = await Promise.all([
         this.api.uploadFile(connection, '报销明细.xlsx', xlsx, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'),
         this.api.uploadFile(connection, '报销附件.pdf', pdf, 'application/pdf'),

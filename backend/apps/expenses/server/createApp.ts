@@ -28,6 +28,13 @@ export interface CreateAppOptions extends AuthOptions { feishuIntegration?: Expe
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 1024 * 1024 } })
 /** Keep below the deployed 50m proxy limit, including multipart framing. */
 export const MAX_REQUEST_UPLOAD_BYTES = 48 * 1024 * 1024
+export const FEISHU_PDF_IMAGE_COMPRESSION = { maxDimension: 2000, jpegQuality: 78 } as const
+export const FEISHU_PDF_TARGET_BYTES = 24 * 1024 * 1024
+const FEISHU_PDF_COMPRESSION_PROFILES = [
+  FEISHU_PDF_IMAGE_COMPRESSION,
+  { maxDimension: 1600, jpegQuality: 68 },
+  { maxDimension: 1200, jpegQuality: 58 },
+] as const
 const sharedAuditActions = new Set([
   'category_saved',
   'category_deleted',
@@ -380,12 +387,15 @@ export async function buildExpenseWorkbook(detail: { items: BatchItemForExport[]
   return Buffer.from(await workbook.xlsx.writeBuffer())
 }
 
-export async function buildExpensePdf(detail: { items: BatchItemForExport[] }, options: {
+interface ExpensePdfBuildOptions {
   exportDate: string
   pdfExportSettings: PdfExportSettings
   pdfFontPath: string
   readPdfFile: (path: string) => Promise<Buffer>
-}) {
+  imageCompression?: { maxDimension: number; jpegQuality: number }
+}
+
+export async function buildExpensePdf(detail: { items: BatchItemForExport[] }, options: ExpensePdfBuildOptions) {
   const output = await PDFDocument.create()
   output.registerFontkit(fontkit)
   let annotationFont: PDFFont
@@ -416,10 +426,19 @@ export async function buildExpensePdf(detail: { items: BatchItemForExport[] }, o
           pages.push({ page, infoHeight: info.height, infoLines: info.lines })
         }
       } else {
-        const normalizedImage = source.media_type === 'image/png'
-          ? await sharp(sourceData, { limitInputPixels: 40_000_000 }).rotate().png().toBuffer()
-          : await sharp(sourceData, { limitInputPixels: 40_000_000 }).rotate().jpeg({ quality: 92 }).toBuffer()
-        const image = source.media_type === 'image/png' ? await output.embedPng(normalizedImage) : await output.embedJpg(normalizedImage)
+        const imagePipeline = sharp(sourceData, { limitInputPixels: 40_000_000 }).rotate()
+        const normalizedImage = options.imageCompression
+          ? await imagePipeline
+              .resize({ width: options.imageCompression.maxDimension, height: options.imageCompression.maxDimension, fit: 'inside', withoutEnlargement: true })
+              .flatten({ background: '#ffffff' })
+              .jpeg({ quality: options.imageCompression.jpegQuality, mozjpeg: true })
+              .toBuffer()
+          : source.media_type === 'image/png'
+            ? await imagePipeline.png().toBuffer()
+            : await imagePipeline.jpeg({ quality: 92 }).toBuffer()
+        const image = options.imageCompression || source.media_type === 'image/jpeg'
+          ? await output.embedJpg(normalizedImage)
+          : await output.embedPng(normalizedImage)
         const maxWidth = 595.28; const maxHeight = 841.89
         const scale = Math.min(maxWidth / image.width, maxHeight / image.height)
         const contentWidth = image.width * scale; const contentHeight = image.height * scale
@@ -432,6 +451,16 @@ export async function buildExpensePdf(detail: { items: BatchItemForExport[] }, o
     }
   }
   return Buffer.from(await output.save())
+}
+
+export async function buildFeishuExpensePdf(detail: { items: BatchItemForExport[] }, options: Omit<ExpensePdfBuildOptions, 'imageCompression'>) {
+  const hasCompressibleImages = detail.items.some((item) => item.media_type !== 'application/pdf')
+  for (const imageCompression of FEISHU_PDF_COMPRESSION_PROFILES) {
+    const pdf = await buildExpensePdf(detail, { ...options, imageCompression })
+    if (pdf.byteLength <= FEISHU_PDF_TARGET_BYTES) return pdf
+    if (!hasCompressibleImages) break
+  }
+  throw new HttpError(413, '报销附件压缩后仍然过大，请拆分报销批次或压缩原图后重试')
 }
 
 export function createApp(repository: Repository, options: CreateAppOptions = {}) {

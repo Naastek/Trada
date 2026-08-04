@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 
 import { PDFDocument } from 'pdf-lib'
+import sharp from 'sharp'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { ExpensesActor } from './auth.js'
@@ -1621,6 +1622,36 @@ describe('Expenses Feishu integration', () => {
     integration.close()
   })
 
+  it('uploads a size-optimized PDF when the reimbursement contains a large scanned image', async () => {
+    const { api, integration, repository } = await fixture()
+    integration.saveConnection(config(), admin)
+    ;(integration as unknown as { db: { prepare(sql: string): { run(...args: unknown[]): void } } }).db.prepare('insert into expenses_feishu_identity_links(connection_id,auth_user_id,feishu_user_id,feishu_user_name,account_option_id,updated_at) values(?,?,?,?,?,?)').run('primary', actor.authUserId, 'feishu-user-1', '张三', 'bank-option-1', '2026-07-19')
+    const width = 2800
+    const height = 3600
+    const pixels = Buffer.alloc(width * height * 3)
+    for (let offset = 0; offset < pixels.length; offset += 3) {
+      const pixel = offset / 3
+      const x = pixel % width
+      const y = Math.floor(pixel / width)
+      pixels[offset] = (x * 17 + y * 13) % 256
+      pixels[offset + 1] = (x * 7 + y * 29) % 256
+      pixels[offset + 2] = (x * 31 + y * 5) % 256
+    }
+    const sourcePath = join(directories.at(-1)!, 'large-scan.jpg')
+    await writeFile(sourcePath, await sharp(pixels, { raw: { width, height, channels: 3 } }).jpeg({ quality: 96 }).toBuffer())
+    const baseDetail = repository.getBatchExportDetail('batch-1', actor.authUserId)!
+    const detail = { ...baseDetail, items: [{ ...baseDetail.items[0]!, original_filename: '高清扫描发票.jpg', stored_path: sourcePath, media_type: 'image/jpeg' as const }] }
+    vi.mocked(repository.getBatchExportDetail).mockReturnValue(detail)
+    vi.mocked(repository.beginBatchExport).mockReturnValue(detail)
+
+    const preview = await integration.preview('batch-1', actor)
+    await integration.submit('batch-1', actor, preview)
+    const pdfUpload = api.uploadFile.mock.calls.find(([, name]) => name === '报销附件.pdf')
+
+    expect(pdfUpload?.[2].byteLength).toBeLessThan(18 * 1024 * 1024)
+    integration.close()
+  })
+
   it('rejects a concurrent second submission while the first request owns the batch snapshot', async () => {
     const { api, integration } = await fixture()
     integration.saveConnection(config(), admin)
@@ -1747,6 +1778,32 @@ describe('Feishu API client', () => {
     expect(JSON.parse(String(create?.[1]?.body))).toMatchObject({ user_id: 'u1', uuid: 'uuid-1', form: '[]' })
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/approval/v4/instances/manual-instance?user_id_type=user_id'))).toBe(true)
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/approval/v4/approvals/approval-1/subscribe'))).toBe(true)
+  })
+
+  it('returns an actionable gateway timeout when a Feishu attachment upload times out', async () => {
+    const fetchMock = vi.fn(async (...args: [url: string | URL | Request, init?: RequestInit]) => {
+      const [url] = args
+      if (String(url).includes('tenant_access_token')) return new Response(JSON.stringify({ code: 0, tenant_access_token: 'tenant-token', expire: 3600 }), { status: 200 })
+      throw Object.assign(new Error('The operation was aborted due to timeout'), { name: 'TimeoutError' })
+    })
+    const api = createExpensesFeishuApi(fetchMock as typeof fetch)
+    const connection = { id: 'primary', ...config(), appSecret: 'app-secret', hasAppSecret: true, revision: 1, updatedAt: 'now' } satisfies FeishuConnection
+
+    await expect(api.uploadFile(connection, '报销附件.pdf', Buffer.from('pdf'), 'application/pdf'))
+      .rejects.toMatchObject({ status: 504, message: '飞书附件上传超时，请稍后重试' })
+  })
+
+  it('returns the same actionable timeout when the Feishu upload gateway responds with HTTP 504', async () => {
+    const fetchMock = vi.fn(async (...args: [url: string | URL | Request, init?: RequestInit]) => {
+      const [url] = args
+      if (String(url).includes('tenant_access_token')) return new Response(JSON.stringify({ code: 0, tenant_access_token: 'tenant-token', expire: 3600 }), { status: 200 })
+      return new Response('Gateway Timeout', { status: 504, headers: { 'content-type': 'text/plain' } })
+    })
+    const api = createExpensesFeishuApi(fetchMock as typeof fetch)
+    const connection = { id: 'primary', ...config(), appSecret: 'app-secret', hasAppSecret: true, revision: 1, updatedAt: 'now' } satisfies FeishuConnection
+
+    await expect(api.uploadFile(connection, '报销附件.pdf', Buffer.from('pdf'), 'application/pdf'))
+      .rejects.toMatchObject({ status: 504, message: '飞书附件上传超时，请稍后重试' })
   })
 
   it('recovers an already-created approval by listing real instance codes after Feishu reports an idempotency conflict', async () => {

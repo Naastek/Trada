@@ -4,8 +4,9 @@ import { resolve } from 'node:path'
 import ExcelJS from 'exceljs'
 import { PDFDocument, StandardFonts } from 'pdf-lib'
 import { PDFParse } from 'pdf-parse'
+import sharp from 'sharp'
 import { describe, expect, it } from 'vitest'
-import { assertBatchInformationConfirmed, buildExpensePdf, buildExpenseWorkbook } from './createApp.js'
+import { assertBatchInformationConfirmed, buildExpensePdf, buildExpenseWorkbook, buildFeishuExpensePdf, FEISHU_PDF_IMAGE_COMPRESSION, FEISHU_PDF_TARGET_BYTES } from './createApp.js'
 import { createRepository, type AuditActor, type BatchItemForExport, type UploadBatchItem } from './repository.js'
 
 function item(overrides: Partial<BatchItemForExport> = {}): BatchItemForExport {
@@ -89,6 +90,75 @@ describe('invoice type and tax export', () => {
     await parser.destroy()
     expect(text.indexOf('older.pdf')).toBeLessThan(text.indexOf('newer.pdf'))
     expect(text).toContain('发票信息')
+  })
+
+  it('builds a smaller Feishu attachment PDF from large scanned invoice images without changing the page layout', async () => {
+    const width = 2800
+    const height = 3600
+    const pixels = Buffer.alloc(width * height * 3)
+    for (let offset = 0; offset < pixels.length; offset += 3) {
+      const pixel = offset / 3
+      const x = pixel % width
+      const y = Math.floor(pixel / width)
+      pixels[offset] = (x * 17 + y * 13) % 256
+      pixels[offset + 1] = (x * 7 + y * 29) % 256
+      pixels[offset + 2] = (x * 31 + y * 5) % 256
+    }
+    const sourceImage = await sharp(pixels, { raw: { width, height, channels: 3 } }).jpeg({ quality: 96 }).toBuffer()
+    const fontPath = resolve(process.cwd(), 'server/assets/NotoSansCJKsc-Regular.otf')
+    const build = (imageCompression?: typeof FEISHU_PDF_IMAGE_COMPRESSION) => buildExpensePdf({
+      items: [item({ original_filename: '高清扫描发票.jpg', stored_path: 'scan', media_type: 'image/jpeg' })],
+    }, {
+      exportDate: '2026-08-04',
+      pdfExportSettings: { separator: '/', fields: ['sequence', 'filename'] },
+      pdfFontPath: fontPath,
+      readPdfFile: async (path) => path === fontPath ? readFile(path) : sourceImage,
+      imageCompression,
+    })
+
+    const original = await build()
+    const optimized = await build(FEISHU_PDF_IMAGE_COMPRESSION)
+    const originalDocument = await PDFDocument.load(original)
+    const optimizedDocument = await PDFDocument.load(optimized)
+
+    expect(optimized.byteLength).toBeLessThan(original.byteLength * 0.75)
+    expect(optimized.byteLength).toBeLessThan(16 * 1024 * 1024)
+    expect(optimizedDocument.getPageCount()).toBe(1)
+    expect(optimizedDocument.getPage(0).getWidth()).toBe(originalDocument.getPage(0).getWidth())
+    expect(optimizedDocument.getPage(0).getHeight()).toBeCloseTo(originalDocument.getPage(0).getHeight(), 0)
+  })
+
+  it('keeps a Toby-shaped 17-scan Feishu attachment within the aggregate upload budget', async () => {
+    const width = 800
+    const height = 1100
+    const pixels = Buffer.alloc(width * height * 3)
+    for (let offset = 0; offset < pixels.length; offset += 3) {
+      const pixel = offset / 3
+      const x = pixel % width
+      const y = Math.floor(pixel / width)
+      pixels[offset] = (x * 17 + y * 13) % 256
+      pixels[offset + 1] = (x * 7 + y * 29) % 256
+      pixels[offset + 2] = (x * 31 + y * 5) % 256
+    }
+    const sourceImage = await sharp(pixels, { raw: { width, height, channels: 3 } }).jpeg({ quality: 96 }).toBuffer()
+    const fontPath = resolve(process.cwd(), 'server/assets/NotoSansCJKsc-Regular.otf')
+    const items = Array.from({ length: 17 }, (_, index) => item({
+      id: `scan-${index + 1}`,
+      original_filename: `高清扫描发票-${index + 1}.jpg`,
+      stored_path: `scan-${index + 1}`,
+      media_type: 'image/jpeg',
+    }))
+
+    const pdf = await buildFeishuExpensePdf({ items }, {
+      exportDate: '2026-08-04',
+      pdfExportSettings: { separator: '/', fields: ['sequence', 'filename'] },
+      pdfFontPath: fontPath,
+      readPdfFile: async (path) => path === fontPath ? readFile(path) : sourceImage,
+    })
+    const document = await PDFDocument.load(pdf)
+
+    expect(pdf.byteLength).toBeLessThanOrEqual(FEISHU_PDF_TARGET_BYTES)
+    expect(document.getPageCount()).toBe(17)
   })
 
   it('carries recognized issue dates through the repository export boundary', async () => {

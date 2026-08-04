@@ -950,7 +950,9 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
       onActiveBatchChange(null)
       if (toastId) dispatchExpensesToast.update(toastId, successMessage, 'success')
     } catch (cause) {
-      if (toastId) dispatchExpensesToast.update(toastId, errorMessage(cause, '提交飞书审批失败'), 'error')
+      const message = errorMessage(cause, '提交飞书审批失败')
+      setFeishuSubmitError(message)
+      if (toastId) dispatchExpensesToast.update(toastId, message, 'error')
     }
     finally { setFeishuSubmitting(false) }
   }
