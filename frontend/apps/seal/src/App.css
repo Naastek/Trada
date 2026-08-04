@@ -1180,7 +1180,12 @@ textarea {
 .inbox-transfer-controls {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--color-border-medium);
+  border-radius: 7px;
+  background: var(--color-surface-subtle);
+  white-space: nowrap;
 }
 
 .inbox-transfer-controls .choice-select {
@@ -1302,13 +1307,14 @@ textarea {
 }
 
 .inbox-column__header > div,
-.inbox-task-card {
+.inbox-task-card__content {
   display: grid;
   gap: 4px;
+  min-width: 0;
 }
 
 .inbox-column__header span,
-.inbox-task-card > span,
+.inbox-task-card__content > span,
 .inbox-column__empty {
   color: var(--color-text-muted);
   font-size: 12px;
@@ -1332,12 +1338,21 @@ textarea {
 }
 
 .inbox-task-card {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
   padding: 10px;
   border: 1px solid var(--color-border-panel);
   border-radius: 8px;
   background: var(--color-surface);
   box-shadow: 0 4px 12px rgba(24, 31, 28, 0.06);
   cursor: grab;
+}
+
+.inbox-task-card__content {
+  flex: 1 1 140px;
 }
 
 .inbox-task-card:active {
@@ -1349,7 +1364,9 @@ textarea {
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
-  padding-top: 4px;
+  flex: 0 1 auto;
+  justify-content: flex-end;
+  margin-left: auto;
 }
 
 .inbox-column__empty {

@@ -245,9 +245,10 @@ describe('Seal draft workflow', () => {
     render(<App />)
 
     const inbox = await screen.findByRole('region', { name: '收件箱' })
-    fireEvent.click(within(inbox).getByRole('combobox', { name: '选择 6.8批次，鹰嘴豆奶(1) 的转交同事' }))
+    const transferGroup = within(inbox).getByRole('group', { name: '转交待办 6.8批次，鹰嘴豆奶(1)' })
+    fireEvent.click(within(transferGroup).getByRole('combobox', { name: '选择 6.8批次，鹰嘴豆奶(1) 的转交同事' }))
     fireEvent.click(await screen.findByRole('option', { name: '同事小王' }))
-    fireEvent.click(within(inbox).getByRole('button', { name: '转交待办 6.8批次，鹰嘴豆奶(1)' }))
+    fireEvent.click(within(transferGroup).getByRole('button', { name: '转交待办 6.8批次，鹰嘴豆奶(1)' }))
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
       '/trada/seal/api/cases/case-1/assignee',

@@ -1468,7 +1468,11 @@ export default function App() {
     const selected = transferTargets[record.id] ?? ''
 
     return (
-      <span className="inbox-transfer-controls">
+      <span
+        aria-label={`转交待办 ${caseDisplayTitle(record)}`}
+        className="inbox-transfer-controls"
+        role="group"
+      >
         <ChoiceSelectControl
           allLabel="选择同事"
           ariaLabel={`选择 ${caseDisplayTitle(record)} 的转交同事`}
@@ -2747,9 +2751,11 @@ export default function App() {
                               event.dataTransfer.setData('text/plain', record.id)
                             }}
                           >
-                            <strong>{caseDisplayTitle(record)}</strong>
-                            <span>{caseDisplayReason(record)}</span>
-                            <span>{record.sourceFileName || '无附件名'} · {formatSealDateTime(record.updatedAt)}</span>
+                            <div className="inbox-task-card__content">
+                              <strong>{caseDisplayTitle(record)}</strong>
+                              <span>{caseDisplayReason(record)}</span>
+                              <span>{record.sourceFileName || '无附件名'} · {formatSealDateTime(record.updatedAt)}</span>
+                            </div>
                             <div className="inbox-task-card__actions">
                               {record.operatorAuthUserId === currentAuthUserId ? (
                                 <TextAction aria-label={`开始用印 ${caseDisplayTitle(record)}`} disabled={isSaving} onClick={() => openCaseInWorkbench(record)}>开始用印</TextAction>
