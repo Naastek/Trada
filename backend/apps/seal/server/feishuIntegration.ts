@@ -98,14 +98,15 @@ function approvalDefinitionOptionControls(definition: FeishuApprovalDefinition):
       const label = textValue(option.text ?? option.name ?? option.label)
       return id && label ? [{ id, label }] : []
     })
-    if (options.length === 0) return []
+    const id = textValue(widget.id ?? widget.custom_id)
+    if (!id) return []
     return [{
-      id: textValue(widget.id ?? widget.custom_id),
+      id,
       name: textValue(widget.name),
       type: textValue(widget.type),
       options,
     }]
-  }).filter((control) => control.id)
+  })
 }
 
 function requireSuccessfulResponse(payload: unknown, fallbackMessage: string): Record<string, unknown> {
@@ -605,19 +606,39 @@ export class FeishuApprovalImporter {
       throw new HttpError(400, '公司、印章类型、用印事由和附件控件 ID 不能为空')
     }
     const approvalControls = await this.api.getApprovalDefinitionOptions(connection)
-    const stampControl = approvalControls.find((control) => control.id === fields.stampTypes)
-    if (!stampControl) {
-      throw new HttpError(409, '飞书审批定义中已找不到当前印章类型控件，请重新选择控件')
+    const controlById = new Map(approvalControls.map((control) => [control.id, control]))
+    const requiredFields = [
+      ['company', '公司主体'],
+      ['stampTypes', '印章类型'],
+      ['reason', '用印事由'],
+      ['attachments', '附件'],
+    ] as const
+    for (const [field, label] of requiredFields) {
+      if (!controlById.has(fields[field])) {
+        throw new HttpError(409, `飞书审批定义中已找不到当前${label}控件，请重新选择控件`)
+      }
     }
-    const liveStampOptions = new Map(stampControl.options.map((option) => [option.id, option.label]))
+    if (fields.title && !controlById.has(fields.title)) {
+      throw new HttpError(409, '飞书审批定义中已找不到当前用印标题控件，请重新选择控件')
+    }
+    const companyControl = controlById.get(fields.company)!
+    const liveCompanyOptions = new Map(companyControl.options.map((option) => [option.id, option.label]))
+    if (liveCompanyOptions.size === 0) {
+      throw new HttpError(409, '当前公司主体控件没有可用飞书选项，请重新选择控件')
+    }
+    const stampControl = approvalControls.find((control) => control.id === fields.stampTypes)
+    const liveStampOptions = new Map(stampControl!.options.map((option) => [option.id, option.label]))
+    if (liveStampOptions.size === 0) {
+      throw new HttpError(409, '当前印章类型控件没有可用飞书选项，请重新选择控件')
+    }
     const folders = new Map(this.repository.listAssetFolders(actor).map((folder) => [folder.id, folder]))
     const assets = this.repository.listAssets(actor)
     const companyOptions: Record<string, FeishuCompanyOptionMapping> = {}
     for (const [rawOptionId, rawMapping] of Object.entries(input.companyOptions ?? {})) {
       const optionId = rawOptionId.trim()
-      const companyName = textValue(rawMapping?.companyName)
+      const companyName = liveCompanyOptions.get(optionId)
       const folderId = textValue(rawMapping?.folderId)
-      if (!optionId || !companyName || !folders.has(folderId)) throw new HttpError(400, '公司选项必须填写飞书选项 ID、公司名称并选择有效的 Seal 文件夹')
+      if (!optionId || !companyName || !folders.has(folderId)) throw new HttpError(400, '公司主体映射必须选择当前飞书选项和有效的 Seal 文件夹')
       companyOptions[optionId] = { companyName, folderId }
     }
     if (Object.keys(companyOptions).length === 0) throw new HttpError(400, '至少配置一个公司主体映射')

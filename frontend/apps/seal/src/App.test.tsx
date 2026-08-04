@@ -1905,15 +1905,22 @@ describe('Seal workspace', () => {
         })
       }
       if (path.includes('/api/feishu/admin/connections/tenant-a/approval-options')) {
-        return jsonResponse({ controls: [{
-          id: 'stamp-widget',
-          name: '印章类型',
-          type: 'checkboxV2',
-          options: [
-            { id: 'contract', label: '合同专用章' },
-            { id: 'company', label: '公章' },
-          ],
-        }] })
+        return jsonResponse({ controls: [
+          { id: 'company-widget', name: '公司主体', type: 'radioV2', options: [{ id: 'company_a', label: '万汇公司' }] },
+          {
+            id: 'stamp-widget',
+            name: '印章类型',
+            type: 'checkboxV2',
+            options: [
+              { id: 'contract', label: '合同专用章' },
+              { id: 'company', label: '公章' },
+            ],
+          },
+          { id: 'reason-widget', name: '用印事由', type: 'textarea', options: [] },
+          { id: 'files-widget', name: '附件', type: 'attachmentV2', options: [] },
+          { id: 'title-widget', name: '用印标题', type: 'input', options: [] },
+          { id: 'new-files-widget', name: '新版附件', type: 'attachmentV2', options: [] },
+        ] })
       }
       if (path.includes('/api/feishu/admin/connections/tenant-a/mapping') && init?.method === 'PUT') {
         const body = JSON.parse(String(init.body)) as { fields: typeof connection.fields }
@@ -1941,8 +1948,10 @@ describe('Seal workspace', () => {
     expect(await screen.findByLabelText('已配置 2 个飞书连接')).toBeInTheDocument()
     fireEvent.click(screen.getAllByRole('button', { name: '配置' })[0])
     expect(await screen.findByRole('dialog', { name: '配置飞书连接 · 主体 A 飞书' })).toBeInTheDocument()
-    await waitFor(() => expect(screen.getByLabelText('公司主体控件 ID')).toHaveValue('company-widget'))
-    expect(screen.getByLabelText('飞书公司选项 ID')).toHaveValue('company_a')
+    await waitFor(() => expect(screen.getByLabelText('公司主体控件')).toHaveTextContent('公司主体'))
+    expect(screen.getByLabelText('飞书公司主体')).toHaveTextContent('万汇公司')
+    expect(screen.queryByLabelText('飞书公司选项 ID')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('公司名称')).not.toBeInTheDocument()
     expect(await screen.findByText('已读取“印章类型”的 2 个选项')).toBeInTheDocument()
     expect(screen.queryByLabelText('飞书印章选项 ID')).not.toBeInTheDocument()
     expect(screen.getByLabelText('飞书印章选项')).toHaveValue('contract')
@@ -1957,7 +1966,8 @@ describe('Seal workspace', () => {
     expect(await screen.findByText('新飞书用户')).toBeInTheDocument()
     await waitFor(() => expect(toastEvents).toContainEqual(expect.objectContaining({ message: '飞书用户匹配已保存。', tone: 'success' })))
 
-    fireEvent.change(screen.getByLabelText('附件控件 ID'), { target: { value: 'new-files-widget' } })
+    fireEvent.click(screen.getByLabelText('附件控件'))
+    fireEvent.click(await screen.findByRole('option', { name: '新版附件' }))
     const saveMappingButton = screen.getByRole('button', { name: '保存字段及印章映射' })
     fireEvent.click(saveMappingButton)
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
@@ -2042,8 +2052,8 @@ describe('Seal workspace', () => {
       }),
     ))
     await waitFor(() => expect(toastEvents).toContainEqual(expect.objectContaining({ message: '飞书连接已验证并保存。', tone: 'success' })))
-    expect(await screen.findByLabelText('公司主体控件 ID')).toBeInTheDocument()
-    expect(screen.getByLabelText('附件控件 ID')).toBeInTheDocument()
+    expect(await screen.findByLabelText('公司主体控件')).toBeInTheDocument()
+    expect(screen.getByLabelText('附件控件')).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '5. 飞书用户 ID × Trada 用户' })).toBeInTheDocument()
     expect(screen.getByText(/飞书事件回调地址：.*tenant-b\/events/)).toBeInTheDocument()
 

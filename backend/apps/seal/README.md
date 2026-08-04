@@ -40,14 +40,15 @@ Use `.env.example` as a placeholder-only template:
 - `SEAL_FEISHU_CONFIG_ENCRYPTION_KEY`: strong server-only key used to encrypt
   App Secrets and Verification Tokens saved from the Seal administration UI.
 
-Seal administrators maintain widget IDs, company folders, the per-company
+Seal administrators select approval widgets, company folders, the per-company
 stamp matrix, and Feishu-to-Trada user links from the left-side `飞书集成`
 page. These mappings remain in Seal SQLite and are never copied into
 PassAuth. Administrators explicitly create each tenant connection there,
 validate the Feishu app credentials, and maintain the approval code, callback,
-field mapping and user mapping. Stamp options in the company-by-stamp matrix
-are loaded from the current Feishu approval definition and are validated again
-by the backend when saving; arbitrary or removed option IDs are rejected. App
+field mapping and user mapping. Approval widgets, company options, and stamp
+options are loaded from the current Feishu approval definition and are validated
+again by the backend when saving; company labels are persisted from Feishu, and
+arbitrary or removed widget or option IDs are rejected. App
 Secrets and Verification Tokens are
 encrypted at rest and are never returned by the API; leaving an existing
 secret input blank preserves its current value.

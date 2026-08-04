@@ -61,6 +61,12 @@ it('loads current option ids and labels from the Feishu approval definition', as
       data: {
         form: JSON.stringify([
           {
+            id: 'company',
+            name: '公司主体',
+            type: 'radioV2',
+            option: [{ key: 'company_a', text: '万汇公司' }],
+          },
+          {
             id: 'stamps',
             name: '印章类型',
             type: 'checkboxV2',
@@ -69,6 +75,8 @@ it('loads current option ids and labels from the Feishu approval definition', as
               { key: 'company', text: '公章' },
             ],
           },
+          { id: 'reason', name: '用印事由', type: 'textarea' },
+          { id: 'files', name: '附件', type: 'attachmentV2' },
         ]),
       },
     }), {
@@ -89,15 +97,25 @@ it('loads current option ids and labels from the Feishu approval definition', as
     'https://open.feishu.cn/open-apis/approval/v4/approvals/approval%2Fcode?locale=zh-CN&user_id_type=user_id',
     expect.objectContaining({ headers: expect.objectContaining({ authorization: 'Bearer tenant-token' }) }),
   )
-  expect(controls).toEqual([{
-    id: 'stamps',
-    name: '印章类型',
-    type: 'checkboxV2',
-    options: [
-      { id: 'contract', label: '合同专用章' },
-      { id: 'company', label: '公章' },
-    ],
-  }])
+  expect(controls).toEqual([
+    {
+      id: 'company',
+      name: '公司主体',
+      type: 'radioV2',
+      options: [{ id: 'company_a', label: '万汇公司' }],
+    },
+    {
+      id: 'stamps',
+      name: '印章类型',
+      type: 'checkboxV2',
+      options: [
+        { id: 'contract', label: '合同专用章' },
+        { id: 'company', label: '公章' },
+      ],
+    },
+    { id: 'reason', name: '用印事由', type: 'textarea', options: [] },
+    { id: 'files', name: '附件', type: 'attachmentV2', options: [] },
+  ])
 })
 
 it('uses the Feishu download response filename when attachment metadata omits it', async () => {
@@ -616,12 +634,15 @@ describe('Feishu approval importer', () => {
     }
     const api = {
       subscribeApproval: vi.fn(),
-      getApprovalDefinitionOptions: vi.fn(async () => [{
-        id: 'stamp-widget',
-        name: '印章类型',
-        type: 'checkboxV2',
-        options: [{ id: 'contract', label: '合同专用章' }],
-      }]),
+      getApprovalDefinitionOptions: vi.fn(async () => [
+        { id: 'company-widget', name: '公司主体', type: 'radioV2', options: [
+          { id: 'company_a', label: '飞书甲公司' },
+          { id: 'company_b', label: '飞书乙公司' },
+        ] },
+        { id: 'stamp-widget', name: '印章类型', type: 'checkboxV2', options: [{ id: 'contract', label: '合同专用章' }] },
+        { id: 'reason-widget', name: '用印事由', type: 'textarea', options: [] },
+        { id: 'files-widget', name: '附件', type: 'attachmentV2', options: [] },
+      ]),
       getApprovalInstance: vi.fn(async () => ({
         approval_code: 'approval-1', instance_code: 'instance-company-b', user_id: 'u-company-b', status: 'APPROVED',
         form: JSON.stringify([
@@ -648,6 +669,10 @@ describe('Feishu approval importer', () => {
       },
     }, admin)
     const savedMapping = importer.adminConnections()[0]
+    expect(savedMapping.companyOptions).toEqual({
+      company_a: { companyName: '飞书甲公司', folderId: folderA.id },
+      company_b: { companyName: '飞书乙公司', folderId: folderB.id },
+    })
     await expect(importer.updateConnectionMapping('tenant-a', {
       expectedUpdatedAt: '',
       fields: savedMapping.fields,
@@ -662,7 +687,7 @@ describe('Feishu approval importer', () => {
     }))
     const result = await restored.importInstance(restored.connection('tenant-a'), 'instance-company-b')
     expect(result.cases[0]).toEqual(expect.objectContaining({
-      companyName: '乙公司', companyFolderId: folderB.id, allowedStampAssetIds: [stampB.assetId],
+      companyName: '飞书乙公司', companyFolderId: folderB.id, allowedStampAssetIds: [stampB.assetId],
     }))
   })
 

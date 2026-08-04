@@ -653,6 +653,8 @@ export default function App() {
     return counts
   }, [stampLibraryAssets])
   const selectedFeishuConnection = feishuAdmin?.connections.find((item) => item.id === selectedFeishuConnectionId)
+  const feishuCompanyControl = feishuApprovalControls.find((control) => control.id === feishuFields.company)
+  const feishuCompanyOptions = feishuCompanyControl?.options ?? []
   const feishuStampControl = feishuApprovalControls.find((control) => control.id === feishuFields.stampTypes)
   const feishuStampOptions = feishuStampControl?.options ?? []
   const feishuConnectionDirty = useMemo(() => {
@@ -1511,7 +1513,8 @@ export default function App() {
       return
     }
     const companyOptions = Object.fromEntries(feishuCompanyRows.map((row) => [row.optionId.trim(), {
-      companyName: row.companyName.trim(), folderId: row.folderId,
+      companyName: feishuCompanyOptions.find((option) => option.id === row.optionId.trim())?.label ?? row.companyName.trim(),
+      folderId: row.folderId,
     }]))
     const stampMappings: Record<string, Record<string, { assetId: string; stampName?: string }>> = {}
     for (const row of feishuStampRows) {
@@ -2910,48 +2913,72 @@ export default function App() {
                 </Panel>
 
                 {selectedFeishuConnection ? <>
-                <Panel title="2. 审批字段匹配" hint="填写飞书审批定义中各控件的 widget ID，包括附件字段；不使用显示名称匹配。">
+                <Panel title="2. 审批字段匹配" hint="从当前飞书审批定义中选择控件，流程调整后可刷新并重新匹配。">
+                  <div className="feishu-option-source">
+                    <span>{feishuApprovalOptionsLoading
+                      ? '正在从飞书读取审批定义…'
+                      : `已从飞书读取 ${feishuApprovalControls.length} 个审批控件`}</span>
+                    <Button disabled={feishuApprovalOptionsLoading || isSaving} onClick={() => void loadFeishuApprovalOptions(selectedFeishuConnectionId)}>
+                      刷新飞书选项
+                    </Button>
+                  </div>
                   <div className="feishu-field-grid">
                     {([
-                      ['company', '公司主体控件 ID'],
-                      ['stampTypes', '印章类型控件 ID'],
-                      ['reason', '用印事由控件 ID'],
-                      ['attachments', '附件控件 ID'],
-                      ['title', '用印标题控件 ID（可选）'],
+                      ['company', '公司主体控件'],
+                      ['stampTypes', '印章类型控件'],
+                      ['reason', '用印事由控件'],
+                      ['attachments', '附件控件'],
+                      ['title', '用印标题控件（可选）'],
                     ] as const).map(([key, label]) => (
-                      <label key={key}>
-                        {label}
-                        <input value={feishuFields[key] ?? ''} onChange={(event) => setFeishuFields((current) => ({ ...current, [key]: event.target.value }))} />
-                      </label>
+                      <SelectField
+                        ariaLabel={label}
+                        emptyLabel={key === 'title' ? '不匹配用印标题' : '请选择飞书控件'}
+                        key={key}
+                        label={label}
+                        options={feishuApprovalControls.map((control) => ({ value: control.id, label: control.name || control.id }))}
+                        sortOptions={false}
+                        value={feishuFields[key] ?? ''}
+                        onChange={(value) => setFeishuFields((current) => ({ ...current, [key]: value }))}
+                      />
                     ))}
                   </div>
                 </Panel>
 
-                <Panel title="3. 公司主体匹配" hint="飞书公司选项 ID → 公司名称 → Seal 印章文件夹。一个审批只能选择一个公司主体。">
+                <Panel title="3. 公司主体匹配" hint="飞书公司主体选项 → Seal 印章文件夹；名称直接采用飞书选项，不再重复填写。">
+                  <p className="muted">{feishuCompanyControl
+                    ? `已读取“${feishuCompanyControl.name || feishuCompanyControl.id}”的 ${feishuCompanyOptions.length} 个公司主体选项`
+                    : '当前公司主体控件没有可用飞书选项，请先在第 2 步选择控件。'}</p>
                   <div className="archive-table-wrap table-viewport">
                     <table className="archive-table feishu-mapping-table">
-                      <thead><tr><th>飞书公司选项 ID</th><th>公司名称</th><th>Seal 公司文件夹</th><th>操作</th></tr></thead>
+                      <thead><tr><th>飞书公司主体</th><th>Seal 公司文件夹</th><th>操作</th></tr></thead>
                       <tbody>
-                        {feishuCompanyRows.map((row) => (
-                          <tr key={row.rowId}>
-                            <td><input aria-label="飞书公司选项 ID" value={row.optionId} onChange={(event) => {
+                        {feishuCompanyRows.map((row) => {
+                          const currentOption = feishuCompanyOptions.find((option) => option.id === row.optionId)
+                          const optionChoices = currentOption || !row.optionId
+                            ? feishuCompanyOptions
+                            : [...feishuCompanyOptions, { id: row.optionId, label: `${row.companyName || row.optionId}（飞书已移除）` }]
+                          return <tr key={row.rowId}>
+                            <td><ChoiceSelectControl ariaLabel="飞书公司主体" label="飞书公司主体" selectedValues={row.optionId ? [row.optionId] : []} onSelectedValuesChange={(values) => {
                               const previous = row.optionId
-                              const next = event.target.value
-                              setFeishuCompanyRows((current) => current.map((item) => item.rowId === row.rowId ? { ...item, optionId: next } : item))
+                              const next = values[0] ?? ''
+                              const companyName = feishuCompanyOptions.find((option) => option.id === next)?.label ?? ''
                               setFeishuStampRows((current) => current.map((item) => item.companyOptionId === previous ? { ...item, companyOptionId: next } : item))
-                            }} /></td>
-                            <td><input aria-label="公司名称" value={row.companyName} onChange={(event) => setFeishuCompanyRows((current) => current.map((item) => item.rowId === row.rowId ? { ...item, companyName: event.target.value } : item))} /></td>
+                              setFeishuCompanyRows((current) => current.map((item) => item.rowId === row.rowId ? { ...item, optionId: next, companyName } : item))
+                            }} options={optionChoices.map((option) => ({ value: option.id, label: option.label }))} allLabel="请选择" sortOptions={false} /></td>
                             <td><ChoiceSelectControl ariaLabel="Seal 公司文件夹" label="Seal 公司文件夹" selectedValues={row.folderId ? [row.folderId] : []} onSelectedValuesChange={(values) => setFeishuCompanyRows((current) => current.map((item) => item.rowId === row.rowId ? { ...item, folderId: values[0] ?? '' } : item))} options={assetFolders.map((folder) => ({ value: folder.id, label: folder.name }))} allLabel="请选择" sortOptions={false} /></td>
                             <td><TextAction disabled={isSaving} onClick={() => {
                               setFeishuCompanyRows((current) => current.filter((item) => item.rowId !== row.rowId))
                               setFeishuStampRows((current) => current.filter((item) => item.companyOptionId !== row.optionId))
                             }}>删除</TextAction></td>
                           </tr>
-                        ))}
+                        })}
                       </tbody>
                     </table>
                   </div>
-                  <Button disabled={isSaving} icon={<Plus size={14} />} onClick={() => setFeishuCompanyRows((current) => [...current, { rowId: mappingRowId(), optionId: '', companyName: '', folderId: assetFolders[0]?.id ?? '' }])}>添加公司主体</Button>
+                  <Button disabled={isSaving || feishuCompanyOptions.length === 0} icon={<Plus size={14} />} onClick={() => setFeishuCompanyRows((current) => {
+                    const option = feishuCompanyOptions.find((candidate) => !current.some((row) => row.optionId === candidate.id)) ?? feishuCompanyOptions[0]
+                    return [...current, { rowId: mappingRowId(), optionId: option?.id ?? '', companyName: option?.label ?? '', folderId: assetFolders[0]?.id ?? '' }]
+                  })}>添加公司主体</Button>
                 </Panel>
 
                 <Panel title="4. 公司 × 印章匹配" hint="飞书印章选项从当前审批定义实时读取，不再手填选项 ID。">
@@ -2961,9 +2988,6 @@ export default function App() {
                       : feishuStampControl
                         ? `已读取“${feishuStampControl.name || feishuStampControl.id}”的 ${feishuStampOptions.length} 个选项`
                         : '当前印章类型控件没有可用飞书选项，请先检查第 2 步的控件 ID。'}</span>
-                    <Button disabled={feishuApprovalOptionsLoading || isSaving} onClick={() => void loadFeishuApprovalOptions(selectedFeishuConnectionId)}>
-                      刷新飞书选项
-                    </Button>
                   </div>
                   <div className="archive-table-wrap table-viewport">
                     <table className="archive-table feishu-mapping-table">

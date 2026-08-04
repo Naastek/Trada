@@ -367,15 +367,21 @@ export function createSealDesignModeFetch(): typeof fetch {
     }
 
     if (pathname.includes('/api/feishu/admin/connections/') && pathname.endsWith('/approval-options')) {
-      return jsonResponse({ controls: [{
-        id: 'widget-stamps',
-        name: '印章类型',
-        type: 'checkboxV2',
-        options: [
-          { id: 'contract', label: '合同专用章' },
-          { id: 'company', label: '公章' },
-        ],
-      }] })
+      return jsonResponse({ controls: [
+        { id: 'widget-company', name: '公司主体', type: 'radioV2', options: [{ id: 'company_design', label: '设计模式公司' }] },
+        {
+          id: 'widget-stamps',
+          name: '印章类型',
+          type: 'checkboxV2',
+          options: [
+            { id: 'contract', label: '合同专用章' },
+            { id: 'company', label: '公章' },
+          ],
+        },
+        { id: 'widget-reason', name: '用印事由', type: 'textarea', options: [] },
+        { id: 'widget-files', name: '附件', type: 'attachmentV2', options: [] },
+        { id: 'widget-title', name: '用印标题', type: 'input', options: [] },
+      ] })
     }
 
     if (pathname.includes('/api/feishu/admin/connections/') && pathname.endsWith('/mapping') && method === 'PUT') {
