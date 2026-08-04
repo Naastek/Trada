@@ -132,11 +132,6 @@ then restart `passauth`; `PLATFORM_INITIAL_ADMIN_USERNAME` may remain configured
 by itself and bootstrap stays disabled. Configuring a non-empty password with a
 missing or blank username is invalid in every production-like environment.
 
-Production-like PassAuth also requires every platform administrator to enroll
-TOTP MFA. Until enrollment completes, the administrator can only inspect the
-current session, sign out, change a temporary password, or finish MFA setup.
-Recovery codes are shown once at enrollment and must be stored offline.
-
 `NODE_ENV` follows one fail-closed rule across PassAuth, FormDesk, Stoka, Seal,
 and Expenses: an empty value, `development`, and `test` are non-production; every other
 non-empty value is production-like, including `production`, `staging`, and

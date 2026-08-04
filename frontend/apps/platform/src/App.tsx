@@ -22,7 +22,6 @@ import { useIdleSessionGuard } from '@trada/ui/sessionGuard'
 
 import { getCurrentAccount, logout, SESSION_EXPIRED_EVENT, type CurrentAccount } from './api'
 import { ChangeOwnPasswordPanel } from './components/ChangeOwnPasswordPanel'
-import { MfaEnrollment } from './components/MfaEnrollment'
 import { IdManager } from './routes/IdManager'
 import { Login } from './routes/Login'
 import { PermissionDebug } from './routes/PermissionDebug'
@@ -477,16 +476,6 @@ export function App() {
 
   if (account.mustChangePassword) {
     return <RequiredPasswordChange account={account} onPasswordChanged={() => setAccount(null)} />
-  }
-
-  if (account.mfaRequired && account.isPlatformAdmin && !account.mfaEnabled) {
-    return (
-      <MfaEnrollment
-        username={account.username}
-        onComplete={() => setAccount(null)}
-        onLogout={() => void handleLogout()}
-      />
-    )
   }
 
   return (

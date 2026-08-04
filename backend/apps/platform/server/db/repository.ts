@@ -1,4 +1,4 @@
-import { createHash, randomUUID, timingSafeEqual } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
 
 import { hashPasswordAsync, verifyPassword } from '../auth/password.js'
@@ -23,8 +23,6 @@ import {
 export type PlatformAccountStatus = 'active' | 'disabled'
 export const PLATFORM_SESSION_IDLE_TIMEOUT_MS = 1000 * 60 * 60
 export const PLATFORM_SESSION_ABSOLUTE_TIMEOUT_MS = 1000 * 60 * 60 * 8
-export const PLATFORM_MFA_CHALLENGE_TIMEOUT_MS = 1000 * 60 * 5
-const PLATFORM_MFA_CHALLENGE_MAX_FAILURES = 5
 
 export interface PlatformAccount {
   id: string
@@ -35,10 +33,6 @@ export interface PlatformAccount {
   status: PlatformAccountStatus
   isPlatformAdmin: boolean
   mustChangePassword: boolean
-  mfaSecretCiphertext: string | null
-  mfaEnabledAt: string | null
-  mfaLastTotpCounter: number | null
-  mfaRecoveryCodeHashes: string[]
   createdAt: string
   updatedAt: string
 }
@@ -100,7 +94,6 @@ export interface PublicPlatformAccount {
   status: PlatformAccountStatus
   isPlatformAdmin: boolean
   mustChangePassword: boolean
-  mfaEnabled: boolean
   createdAt: string
   updatedAt: string
 }
@@ -204,20 +197,6 @@ export interface PlatformRepository {
   recordAuditLog(input: AuditLogInput): PlatformAuditLog
   revokeSessionsForAccount(accountId: string): void
   revokeSessionToken(token: string): void
-  beginMfaEnrollment(accountId: string, secretCiphertext: string): PlatformAccount
-  completeMfaEnrollmentWithAudit(
-    accountId: string,
-    input: { expectedSecretCiphertext: string; totpCounter: number; recoveryCodeHashes: string[] },
-    audit: AuditLogInput,
-  ): PlatformAccount
-  createMfaLoginChallenge(accountId: string): { challengeToken: string; expiresAt: string }
-  getMfaLoginChallenge(challengeToken: string): { id: string; accountId: string } | null
-  recordMfaLoginChallengeFailure(challengeToken: string): void
-  completeMfaLoginChallengeWithAudit(
-    challengeToken: string,
-    input: { accountId: string; totpCounter?: number; recoveryCodeHash?: string },
-    audit: AuditLogInput,
-  ): string | null
   checkLoginThrottle(scope: string, key: string): { allowed: true } | { allowed: false; retryAfterSeconds: number }
   recordLoginThrottleFailure(scope: string, key: string): void
   resetLoginThrottle(scope: string, key: string): void
@@ -270,10 +249,6 @@ interface AccountRow {
   status: PlatformAccountStatus
   is_platform_admin: 0 | 1
   must_change_password: 0 | 1
-  mfa_secret_ciphertext: string | null
-  mfa_enabled_at: string | null
-  mfa_last_totp_counter: number | null
-  mfa_recovery_code_hashes_json: string | null
   created_at: string
   updated_at: string
 }
@@ -310,11 +285,6 @@ interface PermissionDebugSessionRow {
   revoked_at: string | null
 }
 
-interface MfaLoginChallengeRow {
-  id: string
-  account_id: string
-}
-
 function nowIso(): string {
   return new Date().toISOString()
 }
@@ -347,15 +317,6 @@ function normalizeRoleLabel(value: string | undefined): string {
   return value?.trim() ?? ''
 }
 
-function parseStringArray(value: string | null | undefined): string[] {
-  try {
-    const parsed = JSON.parse(value || '[]') as unknown
-    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : []
-  } catch {
-    return []
-  }
-}
-
 function toAccount(row: AccountRow): PlatformAccount {
   return {
     id: row.id,
@@ -366,10 +327,6 @@ function toAccount(row: AccountRow): PlatformAccount {
     status: row.status,
     isPlatformAdmin: row.is_platform_admin === 1,
     mustChangePassword: row.must_change_password === 1,
-    mfaSecretCiphertext: row.mfa_secret_ciphertext ?? null,
-    mfaEnabledAt: row.mfa_enabled_at ?? null,
-    mfaLastTotpCounter: row.mfa_last_totp_counter ?? null,
-    mfaRecoveryCodeHashes: parseStringArray(row.mfa_recovery_code_hashes_json),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   }
@@ -480,7 +437,6 @@ export function toPublicAccount(account: PlatformAccount): PublicPlatformAccount
     status: account.status,
     isPlatformAdmin: account.isPlatformAdmin,
     mustChangePassword: account.mustChangePassword,
-    mfaEnabled: account.mfaEnabledAt !== null,
     createdAt: account.createdAt,
     updatedAt: account.updatedAt,
   }
@@ -612,10 +568,6 @@ export function createRepository(options: CreateRepositoryOptions): PlatformRepo
       status: input.status ?? 'active',
       isPlatformAdmin: input.isPlatformAdmin ?? false,
       mustChangePassword: input.mustChangePassword ?? false,
-      mfaSecretCiphertext: null,
-      mfaEnabledAt: null,
-      mfaLastTotpCounter: null,
-      mfaRecoveryCodeHashes: [],
       createdAt,
       updatedAt: createdAt,
     }
@@ -1109,145 +1061,6 @@ export function createRepository(options: CreateRepositoryOptions): PlatformRepo
          set revoked_at = ?
          where token_hash = ? and revoked_at is null`,
       ).run(nowIso(), hashSessionToken(token))
-    },
-
-    beginMfaEnrollment(accountId, secretCiphertext) {
-      const updatedAt = nowIso()
-      const result = db.prepare(
-        `update shared_accounts
-         set mfa_secret_ciphertext = ?,
-             mfa_enabled_at = null,
-             mfa_last_totp_counter = null,
-             mfa_recovery_code_hashes_json = '[]',
-             updated_at = ?
-         where id = ? and mfa_enabled_at is null`,
-      ).run(secretCiphertext, updatedAt, accountId)
-      if (result.changes !== 1) throw new Error('MFA enrollment cannot be started')
-      const account = getAccountById(accountId)
-      if (!account) throw new Error('Platform account not found')
-      return account
-    },
-
-    completeMfaEnrollmentWithAudit(accountId, input, audit) {
-      return runImmediateTransaction(() => {
-        const enabledAt = nowIso()
-        const result = db.prepare(
-          `update shared_accounts
-           set mfa_enabled_at = ?,
-               mfa_last_totp_counter = ?,
-               mfa_recovery_code_hashes_json = ?,
-               updated_at = ?
-           where id = ?
-             and mfa_enabled_at is null
-             and mfa_secret_ciphertext = ?`,
-        ).run(
-          enabledAt,
-          input.totpCounter,
-          JSON.stringify(input.recoveryCodeHashes),
-          enabledAt,
-          accountId,
-          input.expectedSecretCiphertext,
-        )
-        if (result.changes !== 1) throw new AccountMutationConflictError()
-        revokeAccountSessions(accountId)
-        insertAuditLog(audit)
-        const account = getAccountById(accountId)
-        if (!account) throw new Error('Platform account not found')
-        return account
-      })
-    },
-
-    createMfaLoginChallenge(accountId) {
-      const challengeToken = createSessionToken()
-      const createdAt = nowIso()
-      const expiresAt = new Date(Date.now() + PLATFORM_MFA_CHALLENGE_TIMEOUT_MS).toISOString()
-      runImmediateTransaction(() => {
-        db.prepare(
-          'delete from platform_mfa_login_challenges where account_id = ?',
-        ).run(accountId)
-        db.prepare(
-          `insert into platform_mfa_login_challenges (
-             id, account_id, token_hash, created_at, expires_at, failed_attempts, consumed_at
-           ) values (?, ?, ?, ?, ?, 0, null)`,
-        ).run(createId('mfa-challenge'), accountId, hashSessionToken(challengeToken), createdAt, expiresAt)
-      })
-      return { challengeToken, expiresAt }
-    },
-
-    getMfaLoginChallenge(challengeToken) {
-      if (!challengeToken) return null
-      const row = db.prepare(
-        `select id, account_id
-         from platform_mfa_login_challenges
-         where token_hash = ?
-           and consumed_at is null
-           and expires_at > ?
-           and failed_attempts < ?`,
-      ).get(
-        hashSessionToken(challengeToken),
-        nowIso(),
-        PLATFORM_MFA_CHALLENGE_MAX_FAILURES,
-      ) as MfaLoginChallengeRow | undefined
-      return row ? { id: row.id, accountId: row.account_id } : null
-    },
-
-    recordMfaLoginChallengeFailure(challengeToken) {
-      if (!challengeToken) return
-      const failedAt = nowIso()
-      db.prepare(
-        `update platform_mfa_login_challenges
-         set failed_attempts = failed_attempts + 1,
-             consumed_at = case
-               when failed_attempts + 1 >= ? then ?
-               else consumed_at
-             end
-         where token_hash = ? and consumed_at is null`,
-      ).run(PLATFORM_MFA_CHALLENGE_MAX_FAILURES, failedAt, hashSessionToken(challengeToken))
-    },
-
-    completeMfaLoginChallengeWithAudit(challengeToken, input, audit) {
-      return runImmediateTransaction(() => {
-        const challenge = this.getMfaLoginChallenge(challengeToken)
-        if (!challenge || challenge.accountId !== input.accountId) return null
-        const account = getAccountById(input.accountId)
-        if (!account || account.status !== 'active' || !account.mfaEnabledAt) return null
-
-        if (input.totpCounter !== undefined) {
-          const update = db.prepare(
-            `update shared_accounts
-             set mfa_last_totp_counter = ?, updated_at = ?
-             where id = ?
-               and mfa_enabled_at is not null
-               and (mfa_last_totp_counter is null or mfa_last_totp_counter < ?)`,
-          ).run(input.totpCounter, nowIso(), account.id, input.totpCounter)
-          if (update.changes !== 1) return null
-        } else if (input.recoveryCodeHash) {
-          const recoveryIndex = account.mfaRecoveryCodeHashes.findIndex((hash) => {
-            const expected = Buffer.from(hash, 'hex')
-            const submitted = Buffer.from(input.recoveryCodeHash as string, 'hex')
-            return expected.length === submitted.length && timingSafeEqual(expected, submitted)
-          })
-          if (recoveryIndex < 0) return null
-          const remainingHashes = account.mfaRecoveryCodeHashes.filter((_, index) => index !== recoveryIndex)
-          db.prepare(
-            `update shared_accounts
-             set mfa_recovery_code_hashes_json = ?, updated_at = ?
-             where id = ?`,
-          ).run(JSON.stringify(remainingHashes), nowIso(), account.id)
-        } else {
-          return null
-        }
-
-        const consumed = db.prepare(
-          `update platform_mfa_login_challenges
-           set consumed_at = ?
-           where id = ? and consumed_at is null`,
-        ).run(nowIso(), challenge.id)
-        if (consumed.changes !== 1) return null
-        const token = insertSession(account.id)
-        insertAuditLog(audit)
-        return token
-      })
     },
 
     checkLoginThrottle(scope, key) {

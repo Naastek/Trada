@@ -2960,7 +2960,7 @@ describe('PassAuth UI', () => {
   })
 
   it('includes username context in PassAuth password-change forms for browser password managers', () => {
-    expect(appSource.match(/username=\{account\.username\}/g)).toHaveLength(3)
+    expect(appSource.match(/username=\{account\.username\}/g)).toHaveLength(2)
 
     const { container } = render(<ChangeOwnPasswordPanel username="juny" />)
     expect(container.querySelector('input[autocomplete="username"][name="username"][readonly]')).toHaveValue('juny')

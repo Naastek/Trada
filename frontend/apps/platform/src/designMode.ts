@@ -39,8 +39,6 @@ const adminAccount: CurrentAccount = {
   status: 'active',
   isPlatformAdmin: true,
   mustChangePassword: false,
-  mfaEnabled: true,
-  mfaRequired: true,
   createdAt: now,
   updatedAt: now,
   grants: moduleKeys.map((moduleKey) => ({
@@ -59,8 +57,6 @@ const plannerAccount: AccountWithGrants = {
   status: 'active',
   isPlatformAdmin: false,
   mustChangePassword: false,
-  mfaEnabled: false,
-  mfaRequired: false,
   createdAt: now,
   updatedAt: now,
   grants: moduleKeys.map((moduleKey) => {

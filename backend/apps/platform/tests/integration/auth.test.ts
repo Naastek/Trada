@@ -16,7 +16,6 @@ import {
   type PlatformRepository,
 } from '../../server/db/repository'
 import { hashPassword, hashPasswordAsync, verifyPassword } from '../../server/auth/password'
-import { encryptMfaSecret, generateTotpSecret, totpCode } from '../../server/auth/mfa'
 
 let tempDir = ''
 let repository: PlatformRepository
@@ -88,120 +87,20 @@ describe('PassAuth platform auth API', () => {
     expect(cookieHeader(response)).toMatch(/Max-Age=3600/)
   })
 
-  it('requires platform admins to enroll and verify TOTP before production administration', async () => {
-    vi.useFakeTimers()
-    vi.setSystemTime(new Date('2026-05-01T00:00:00.000Z'))
-    await createAccount('mfa-admin', 'AdminPassword123', { isPlatformAdmin: true })
-    const app = createApp(repository, {
-      mfaMasterSecret: strongPlatformSessionSecret,
-      requireAdminMfa: true,
-      sessionCookieName: 'passauth_test',
-    })
-    const enrollmentAgent = request.agent(app)
+  it('logs platform admins in directly without exposing MFA state or routes', async () => {
+    await createAccount('platform-admin', 'AdminPassword123', { isPlatformAdmin: true })
+    const app = createApp(repository, { sessionCookieName: 'passauth_test' })
 
-    const initialLogin = await enrollmentAgent
+    const response = await request(app)
       .post('/api/auth/login')
-      .send({ username: 'mfa-admin', password: 'AdminPassword123' })
-      .expect(200)
-    expect(initialLogin.body.account).toMatchObject({ mfaEnabled: false, mfaRequired: true })
-    await enrollmentAgent.get('/api/passauth/accounts').expect(403)
-
-    const enrollment = await enrollmentAgent
-      .post('/api/auth/mfa/enrollment/start')
-      .send({ currentPassword: 'AdminPassword123' })
-      .expect(200)
-    expect(enrollment.body.secret).toMatch(/^[A-Z2-7]+$/)
-    expect(enrollment.body.otpauthUri).toMatch(/^otpauth:\/\/totp\//)
-
-    const completed = await enrollmentAgent
-      .post('/api/auth/mfa/enrollment/complete')
-      .send({ code: totpCode(enrollment.body.secret) })
-      .expect(200)
-    expect(completed.body.recoveryCodes).toHaveLength(8)
-    await enrollmentAgent.get('/api/auth/me').expect(200, { account: null })
-
-    vi.setSystemTime(new Date('2026-05-01T00:01:00.000Z'))
-    const challenge = await request(app)
-      .post('/api/auth/login')
-      .send({ username: 'mfa-admin', password: 'AdminPassword123' })
-      .expect(202)
-    expect(challenge.body).toMatchObject({ mfaRequired: true })
-    expect(challenge.body.challengeToken).toEqual(expect.any(String))
-
-    const authenticated = await request(app)
-      .post('/api/auth/mfa/verify')
-      .send({
-        challengeToken: challenge.body.challengeToken,
-        code: totpCode(enrollment.body.secret),
-      })
-      .expect(200)
-    expect(authenticated.body.account).toMatchObject({ username: 'mfa-admin', mfaEnabled: true })
-    expect(cookieHeader(authenticated)).toMatch(/passauth_test=.*HttpOnly/)
-
-    const recoveryChallenge = await request(app)
-      .post('/api/auth/login')
-      .send({ username: 'mfa-admin', password: 'AdminPassword123' })
-      .expect(202)
-    await request(app)
-      .post('/api/auth/mfa/verify')
-      .send({ challengeToken: recoveryChallenge.body.challengeToken, code: completed.body.recoveryCodes[0] })
+      .send({ username: 'platform-admin', password: 'AdminPassword123' })
       .expect(200)
 
-    const replayChallenge = await request(app)
-      .post('/api/auth/login')
-      .send({ username: 'mfa-admin', password: 'AdminPassword123' })
-      .expect(202)
-    await request(app)
-      .post('/api/auth/mfa/verify')
-      .send({ challengeToken: replayChallenge.body.challengeToken, code: completed.body.recoveryCodes[0] })
-      .expect(401)
-  })
-
-  it('applies the persistent account throttle to MFA failures and blocked verification', async () => {
-    const account = await createAccount('limited-admin', 'AdminPassword123', { isPlatformAdmin: true })
-    const secret = generateTotpSecret()
-    const encryptedSecret = encryptMfaSecret(secret, strongPlatformSessionSecret)
-    repository.beginMfaEnrollment(account.id, encryptedSecret)
-    repository.completeMfaEnrollmentWithAudit(account.id, {
-      expectedSecretCiphertext: encryptedSecret,
-      recoveryCodeHashes: [],
-      totpCounter: -1,
-    }, {
-      actorAccountId: account.id,
-      targetAccountId: account.id,
-      action: 'enable_platform_admin_mfa',
-      detail: {},
-    })
-    let blocked = false
-    const accountLimiter = {
-      check: vi.fn(() => blocked
-        ? { allowed: false as const, retryAfterSeconds: 120 }
-        : { allowed: true as const }),
-      recordFailure: vi.fn(),
-      reset: vi.fn(),
-    }
-    const app = createApp(repository, {
-      loginAccountRateLimiter: accountLimiter,
-      mfaMasterSecret: strongPlatformSessionSecret,
-      requireAdminMfa: true,
-    })
-    const challenge = await request(app)
-      .post('/api/auth/login')
-      .send({ username: 'limited-admin', password: 'AdminPassword123' })
-      .expect(202)
-
-    await request(app)
-      .post('/api/auth/mfa/verify')
-      .send({ challengeToken: challenge.body.challengeToken, code: 'invalid-code' })
-      .expect(401)
-    expect(accountLimiter.recordFailure).toHaveBeenCalledWith('limited-admin')
-
-    blocked = true
-    const blockedResponse = await request(app)
-      .post('/api/auth/mfa/verify')
-      .send({ challengeToken: challenge.body.challengeToken, code: totpCode(secret) })
-      .expect(429)
-    expect(blockedResponse.headers['retry-after']).toBe('120')
+    expect(response.body.account).toMatchObject({ username: 'platform-admin', isPlatformAdmin: true })
+    expect(response.body.account).not.toHaveProperty('mfaEnabled')
+    expect(response.body.account).not.toHaveProperty('mfaRequired')
+    expect(cookieHeader(response)).toMatch(/passauth_test=.*HttpOnly/)
+    await request(app).post('/api/auth/mfa/verify').send({ code: '123456' }).expect(404)
   })
 
   it('expires the current login after 1 hour without activity', async () => {
@@ -562,7 +461,6 @@ describe('PassAuth platform auth API', () => {
     expect(loadPlatformConfig(productionEnv, tempDir)).toMatchObject({
       initialAdminUsername: 'admin',
       initialAdminPassword: null,
-      requireAdminMfa: true,
     })
     expect(loadPlatformConfig({
       ...productionEnv,
@@ -666,7 +564,6 @@ describe('PassAuth platform auth API', () => {
       expect(loadPlatformConfig(hardenedEnv, tempDir)).toMatchObject({
         secureSessionCookie: true,
         trustProxy: 1,
-        requireAdminMfa: true,
       })
       expect(() => loadPlatformConfig({
         ...hardenedEnv,

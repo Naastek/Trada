@@ -350,49 +350,6 @@ label {
   color: #8f2e24;
 }
 
-.mfa-enrollment-panel {
-  width: min(560px, calc(100vw - 32px));
-}
-
-.mfa-setup-form,
-.mfa-recovery-result {
-  display: grid;
-  gap: 12px;
-}
-
-.mfa-secret-block {
-  display: grid;
-  gap: 5px;
-  border: 1px solid #cfd8d2;
-  border-radius: 8px;
-  background: #f7faf8;
-  padding: 12px;
-}
-
-.mfa-secret-block code,
-.mfa-uri,
-.mfa-recovery-result li {
-  overflow-wrap: anywhere;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-}
-
-.mfa-recovery-result ul {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.mfa-recovery-result li {
-  border: 1px solid #cfd8d2;
-  border-radius: 6px;
-  background: #f7faf8;
-  padding: 8px;
-  text-align: center;
-}
-
 .module-launcher-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
