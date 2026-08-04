@@ -434,6 +434,7 @@ export class FeishuApprovalImporter {
   }
 
   async resumeQueuedEvents() {
+    await this.store.recoverLegacyUnboundApplicantEvents()
     for (const event of this.store.listRetryableEvents()) {
       try {
         await this.processQueuedEvent(event)

@@ -39,6 +39,10 @@ Use `.env.example` as a placeholder-only template:
   requires strong values and HTTPS OAuth callbacks.
 - `SEAL_FEISHU_CONFIG_ENCRYPTION_KEY`: strong server-only key used to encrypt
   App Secrets and Verification Tokens saved from the Seal administration UI.
+- `SEAL_FEISHU_FALLBACK_AUTH_USER_ID`: optional stable PassAuth `authUserId`
+  of the active Seal administrator that receives approved tasks whose Feishu
+  applicant is not yet bound. If omitted, automatic fallback is allowed only
+  when exactly one active Seal administrator has all required task permissions.
 
 Seal administrators select approval widgets, company folders, and the
 per-company stamp matrix from the left-side `飞书集成` page. Ordinary users
@@ -84,7 +88,10 @@ previous explicit rotation and image version.
    option can resolve to different physical Seal assets for different companies.
 5. When an `APPROVED` event arrives, Seal fetches the instance and attachments,
    maps the applicant through the tenant-specific identity link, and creates
-   one idempotent batch with one case per attachment.
+   one idempotent batch with one case per attachment. If the applicant is not
+   bound, Seal assigns only that batch to the configured fallback administrator,
+   or to the sole eligible active Seal administrator when no fallback is
+   configured. It does not create an identity link for the unknown applicant.
 6. Imported cases cannot replace attachments or change application data. The
    server accepts only stamp assets allowed by the flow and belonging to the
    mapped company folder. Normal repeated stamps and consecutive stamp groups

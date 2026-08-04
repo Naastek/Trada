@@ -12,7 +12,21 @@ const config = loadRuntimeConfig()
 ensureRuntimeDirectories(config)
 
 const repository = createRepository({ sqlitePath: config.sqlitePath, storageDir: config.storageDir })
-const feishuStore = createFeishuStore(config.sqlitePath, repository, config.feishuConfigEncryptionKey)
+const listEligibleSealUsers = config.platformAuthVerifyUrl
+  ? () => fetchPassAuthSealUsers({
+      internalToken: config.internalPlatformToken,
+      platformAuthVerifyUrl: config.platformAuthVerifyUrl!,
+    })
+  : undefined
+const feishuStore = createFeishuStore(
+  config.sqlitePath,
+  repository,
+  config.feishuConfigEncryptionKey,
+  {
+    fallbackAuthUserId: config.feishuFallbackAuthUserId,
+    listEligibleUsers: listEligibleSealUsers,
+  },
+)
 await ensureDefaultSealAssets(repository, config.seedDemoAssets)
 const pdfConverter = createPdfConverter(config.libreOfficeBin)
 const previewPdfRenderer = createRasterPreviewPdfRenderer(config.pdftoppmBin)
@@ -41,12 +55,7 @@ const app = createApp(repository, {
   platformAuthMode: config.platformAuthMode,
   platformAuthVerifyUrl: config.platformAuthVerifyUrl,
   platformSessionCookieName: config.platformSessionCookieName,
-  listTransferUsers: config.platformAuthVerifyUrl
-    ? () => fetchPassAuthSealUsers({
-        internalToken: config.internalPlatformToken,
-        platformAuthVerifyUrl: config.platformAuthVerifyUrl!,
-      })
-    : undefined,
+  listTransferUsers: listEligibleSealUsers,
 })
 
 const server = app.listen(config.port, config.host, () => {

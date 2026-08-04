@@ -113,6 +113,7 @@ export interface FeishuStore {
   listRetryableEvents(): QueuedFeishuEvent[]
   claimEvent(id: string): boolean
   markEventResult(id: string, error?: unknown, options?: { retryable?: boolean }): void
+  recoverLegacyUnboundApplicantEvents(): Promise<void>
 }
 
 export interface QueueFeishuEventInput {
@@ -293,7 +294,20 @@ function mapEvent(row: EventRow): QueuedFeishuEvent {
   }
 }
 
-export function createFeishuStore(sqlitePath: string, repository: Repository, encryptionSecret = 'seal-feishu-local-development-key'): FeishuStore {
+export interface CreateFeishuStoreOptions {
+  fallbackAuthUserId?: string
+  listEligibleUsers?: () => Promise<Array<{
+    authUserId: string
+    isPlatformAdmin: boolean
+  }>>
+}
+
+export function createFeishuStore(
+  sqlitePath: string,
+  repository: Repository,
+  encryptionSecret = 'seal-feishu-local-development-key',
+  options: CreateFeishuStoreOptions = {},
+): FeishuStore {
   const db = new DatabaseSync(sqlitePath)
   const encryptionKey = createHash('sha256').update(encryptionSecret).digest()
   const recoveryTimestamp = nowIso()
@@ -328,13 +342,50 @@ export function createFeishuStore(sqlitePath: string, repository: Repository, en
     return isAdmin(actor) || repository.hasPermission(actor, 'page.feishu.manage')
   }
 
-  function canReceiveFeishuCases(authUserId: string) {
+  function canReceiveFeishuCases(authUserId: string, isPlatformAdmin = false) {
     const required = [
       'page.workbench', 'page.drafts', 'case.read', 'case.layers.manage', 'case.finalize',
       'case.download_pdf', 'asset.read', 'asset.stamp.use',
     ] as const
-    const effective = new Set(repository.getPermissionState(authUserId).effectivePermissions)
+    const effective = new Set(repository.getPermissionState(authUserId, { isPlatformAdmin }).effectivePermissions)
     return required.every((permission) => effective.has(permission))
+  }
+
+  async function fallbackAdministratorProfile() {
+    const externalUsers = options.listEligibleUsers ? await options.listEligibleUsers() : null
+    const externalByAuthUserId = externalUsers
+      ? new Map(externalUsers.map((user) => [user.authUserId, user]))
+      : null
+    const isEligibleAdministrator = (profile: ReturnType<Repository['getProfileByAuthUserId']>) => {
+      if (!profile || profile.status !== 'active') return false
+      const external = externalByAuthUserId?.get(profile.authUserId)
+      if (externalByAuthUserId && !external) return false
+      if (!canReceiveFeishuCases(profile.authUserId, external?.isPlatformAdmin === true)) return false
+      return profile.role === 'admin' || external?.isPlatformAdmin === true
+    }
+    const configuredAuthUserId = options.fallbackAuthUserId?.trim()
+    if (configuredAuthUserId) {
+      const configured = repository.getProfileByAuthUserId(configuredAuthUserId)
+      if (!isEligibleAdministrator(configured)) {
+        throw new HttpError(409, '飞书申请人尚未绑定，配置的 Seal 兜底管理员不可用')
+      }
+      return {
+        profile: configured!,
+        isPlatformAdmin: externalByAuthUserId?.get(configuredAuthUserId)?.isPlatformAdmin === true,
+      }
+    }
+
+    const eligible = repository.listProfiles().filter(isEligibleAdministrator)
+    if (eligible.length === 1) {
+      return {
+        profile: eligible[0],
+        isPlatformAdmin: externalByAuthUserId?.get(eligible[0].authUserId)?.isPlatformAdmin === true,
+      }
+    }
+    if (eligible.length === 0) {
+      throw new HttpError(409, '飞书申请人尚未绑定，且没有可用的 Seal 管理员兜底账户')
+    }
+    throw new HttpError(409, '飞书申请人尚未绑定，且存在多个 Seal 管理员；请配置唯一兜底账户')
   }
 
   function findLink(connectionId: string, feishuUserId: string) {
@@ -856,6 +907,49 @@ export function createFeishuStore(sqlitePath: string, repository: Repository, en
         id,
       )
     },
+    async recoverLegacyUnboundApplicantEvents() {
+      let fallbackAdministratorAvailable = false
+      try {
+        await fallbackAdministratorProfile()
+        fallbackAdministratorAvailable = true
+      } catch {
+        // A newly created identity link can still make a specific legacy event recoverable.
+      }
+      const fallbackAvailable = fallbackAdministratorAvailable ? 1 : 0
+      const recoverableSql = `
+        select events.id
+        from seal_feishu_events events
+        where events.status = 'terminal'
+          and events.error_message = '飞书申请人尚未绑定 Seal 用户'
+          and (
+            ? = 1
+            or exists (
+              select 1 from seal_feishu_identity_links links
+              where links.connection_id = events.connection_id
+                and links.feishu_user_id = events.applicant_feishu_user_id
+            )
+          )`
+      const recoverable = db.prepare(recoverableSql).all(fallbackAvailable) as Array<{ id: string }>
+      if (recoverable.length === 0) return
+
+      db.exec('begin immediate')
+      try {
+        db.prepare(
+          `delete from seal_feishu_import_failure_acknowledgements
+           where batch_id in (${recoverable.map(() => '?').join(', ')})`,
+        ).run(...recoverable.map((row) => row.id))
+        db.prepare(
+          `update seal_feishu_events
+           set status = 'failed', attempts = 0,
+               error_message = 'Seal 接收用户已可用，等待重试', updated_at = ?
+           where id in (${recoverable.map(() => '?').join(', ')})`,
+        ).run(nowIso(), ...recoverable.map((row) => row.id))
+        db.exec('commit')
+      } catch (error) {
+        db.exec('rollback')
+        throw error
+      }
+    },
     async importApproval(input) {
       const existingBatch = findBatch(input.connectionId, input.instanceCode)
       if (existingBatch?.status === 'imported') {
@@ -868,10 +962,13 @@ export function createFeishuStore(sqlitePath: string, repository: Repository, en
         return { batch: existingBatch, cases }
       }
       const link = findLink(input.connectionId, input.applicantFeishuUserId)
-      if (!link) throw new HttpError(409, '飞书申请人尚未绑定 Seal 用户')
-      const profile = repository.getProfileByAuthUserId(link.authUserId)
+      const usedFallbackAdministrator = !link
+      const fallbackAdministrator = link ? null : await fallbackAdministratorProfile()
+      const profile = link
+        ? repository.getProfileByAuthUserId(link.authUserId)
+        : fallbackAdministrator!.profile
       if (!profile || profile.status !== 'active') throw new HttpError(409, '飞书申请人对应的 Seal 用户已停用')
-      if (!canReceiveFeishuCases(link.authUserId)) {
+      if (!canReceiveFeishuCases(profile.authUserId, fallbackAdministrator?.isPlatformAdmin === true)) {
         throw new HttpError(409, '飞书申请人对应的 Seal 用户已缺少接收或执行用印任务所需的权限')
       }
       if (input.attachments.length === 0) throw new HttpError(400, '飞书审批没有可导入的附件')
@@ -911,9 +1008,9 @@ export function createFeishuStore(sqlitePath: string, repository: Repository, en
           batchId = current.id
           db.prepare(
             `update seal_feishu_approval_batches
-             set status = 'processing', error_message = '', updated_at = ?
+             set operator_auth_user_id = ?, status = 'processing', error_message = '', updated_at = ?
              where id = ?`,
-          ).run(timestamp, current.id)
+          ).run(profile.authUserId, timestamp, current.id)
         } else {
           db.prepare(
             `insert into seal_feishu_approval_batches(
@@ -985,6 +1082,8 @@ export function createFeishuStore(sqlitePath: string, repository: Repository, en
             recordAudit(item.caseId, profile, 'feishu_case_imported', {
               connectionId: input.connectionId, instanceCode: input.instanceCode,
               companyName: input.companyName, allowedStampAssetIds: allowedAssetIds,
+              assignment: usedFallbackAdministrator ? 'fallback_administrator' : 'identity_link',
+              applicantFeishuUserId: input.applicantFeishuUserId,
             })
           }
           db.prepare(
