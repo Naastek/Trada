@@ -123,13 +123,19 @@ Expenses has its own SQLite, uploads, grant, Feishu App, encryption key, and
 approval workflow. Do not reuse Seal connection/token/secret or mapping state.
 
 All production secrets and tokens must be at least 32 UTF-8 bytes and must not
-use repository placeholder values. The production steady state is `required`. `bridge` is allowed only as an explicit,
-time-bounded migration mode after dry-run and verified backups; production must
-never fall back to it because the variable was omitted. After the first admin
+use repository placeholder values. Every production-like deployment requires
+the explicit `required` authentication mode; `bridge` and `off` are local
+migration or development modes and are rejected in production-like environments.
+After the first admin
 account exists, remove `PLATFORM_INITIAL_ADMIN_PASSWORD` from the runtime env,
 then restart `passauth`; `PLATFORM_INITIAL_ADMIN_USERNAME` may remain configured
 by itself and bootstrap stays disabled. Configuring a non-empty password with a
 missing or blank username is invalid in every production-like environment.
+
+Production-like PassAuth also requires every platform administrator to enroll
+TOTP MFA. Until enrollment completes, the administrator can only inspect the
+current session, sign out, change a temporary password, or finish MFA setup.
+Recovery codes are shown once at enrollment and must be stored offline.
 
 `NODE_ENV` follows one fail-closed rule across PassAuth, FormDesk, Stoka, Seal,
 and Expenses: an empty value, `development`, and `test` are non-production; every other

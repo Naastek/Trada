@@ -1,9 +1,9 @@
-// In-memory brute-force throttle for the PassAuth login endpoint. PassAuth is
-// the single internet-facing authentication surface for the whole platform, so
-// repeated failed attempts against a username/IP pair must be slowed down and
-// eventually locked for a short cooldown. The limiter is intentionally
-// dependency-free and per-process: one instance is created per app so tests stay
-// isolated and a single production process keeps one shared counter.
+// Brute-force throttles for the PassAuth login endpoint. Production uses the
+// repository-backed implementation so counters survive restarts and are shared
+// across processes. The in-memory implementation remains available for focused
+// unit tests and callers without a repository.
+
+import type { PlatformRepository } from '../db/repository.js'
 
 export const LOGIN_MAX_ATTEMPTS = 10
 export const LOGIN_ATTEMPT_WINDOW_MS = 5 * 60 * 1000
@@ -19,6 +19,23 @@ export interface LoginRateLimiter {
   check(key: string): { allowed: true } | { allowed: false; retryAfterSeconds: number }
   recordFailure(key: string): void
   reset(key: string): void
+}
+
+export function createRepositoryLoginRateLimiter(
+  repository: PlatformRepository,
+  scope: 'account' | 'ip' | 'ip-account',
+): LoginRateLimiter {
+  return {
+    check(key) {
+      return repository.checkLoginThrottle(scope, key)
+    },
+    recordFailure(key) {
+      repository.recordLoginThrottleFailure(scope, key)
+    },
+    reset(key) {
+      repository.resetLoginThrottle(scope, key)
+    },
+  }
 }
 
 export function createLoginRateLimiter(now: () => number = () => Date.now()): LoginRateLimiter {

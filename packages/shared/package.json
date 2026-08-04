@@ -26,6 +26,10 @@
       "types": "./dist/navigationState.d.ts",
       "default": "./dist/navigationState.js"
     },
+    "./passwordPolicy": {
+      "types": "./dist/passwordPolicy.d.ts",
+      "default": "./dist/passwordPolicy.js"
+    },
     "./httpNavigation": {
       "types": "./dist/httpNavigation.d.ts",
       "default": "./dist/httpNavigation.js"

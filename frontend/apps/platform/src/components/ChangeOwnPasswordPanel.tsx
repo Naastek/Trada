@@ -1,8 +1,10 @@
 import { useState, type FormEvent } from 'react'
 import { Button } from '@trada/ui/controls'
+import { evaluatePassword } from '@trada/shared/passwordPolicy'
 
 import { changeOwnPassword } from '../api'
 import { ToastMessage } from './Toast'
+import { PasswordStrength } from './PasswordStrength'
 
 interface ChangeOwnPasswordPanelProps {
   title?: string
@@ -21,7 +23,7 @@ export function ChangeOwnPasswordPanel({
   const [newPassword, setNewPassword] = useState('')
   const [message, setMessage] = useState('')
   const [isSaving, setIsSaving] = useState(false)
-  const canSubmit = currentPassword.length > 0 && newPassword.trim().length >= 8 && !isSaving
+  const canSubmit = currentPassword.length > 0 && evaluatePassword(newPassword).accepted && !isSaving
 
   async function submitPasswordChange(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -29,7 +31,7 @@ export function ChangeOwnPasswordPanel({
     setIsSaving(true)
 
     try {
-      await changeOwnPassword(currentPassword, newPassword.trim())
+      await changeOwnPassword(currentPassword, newPassword)
       setCurrentPassword('')
       setNewPassword('')
       setMessage('密码修改成功，请重新登录')
@@ -75,6 +77,7 @@ export function ChangeOwnPasswordPanel({
             onChange={(event) => setNewPassword(event.target.value)}
           />
         </label>
+        <PasswordStrength password={newPassword} />
         <Button disabled={!canSubmit} type="submit">
           修改密码
         </Button>

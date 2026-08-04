@@ -296,6 +296,103 @@ label {
   container-type: inline-size;
 }
 
+.password-strength {
+  display: grid;
+  gap: 7px;
+  color: #48564f;
+  font-size: 12px;
+}
+
+.password-strength-heading {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-weight: 700;
+}
+
+.password-strength-meter {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #e4e9e6;
+}
+
+.password-strength-meter > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: #a63f32;
+  transition: width 120ms ease, background-color 120ms ease;
+}
+
+.password-strength-meter--3 > span {
+  background: #b57b1d;
+}
+
+.password-strength-meter--4 > span {
+  background: #23724e;
+}
+
+.password-requirement-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.password-requirement-list .is-met {
+  color: #23724e;
+}
+
+.password-requirement-list .is-missing {
+  color: #8f2e24;
+}
+
+.mfa-enrollment-panel {
+  width: min(560px, calc(100vw - 32px));
+}
+
+.mfa-setup-form,
+.mfa-recovery-result {
+  display: grid;
+  gap: 12px;
+}
+
+.mfa-secret-block {
+  display: grid;
+  gap: 5px;
+  border: 1px solid #cfd8d2;
+  border-radius: 8px;
+  background: #f7faf8;
+  padding: 12px;
+}
+
+.mfa-secret-block code,
+.mfa-uri,
+.mfa-recovery-result li {
+  overflow-wrap: anywhere;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.mfa-recovery-result ul {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mfa-recovery-result li {
+  border: 1px solid #cfd8d2;
+  border-radius: 6px;
+  background: #f7faf8;
+  padding: 8px;
+  text-align: center;
+}
+
 .module-launcher-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

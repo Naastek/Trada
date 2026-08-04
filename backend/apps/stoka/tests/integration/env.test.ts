@@ -219,7 +219,7 @@ describe('env', () => {
     expect((await import('../../server/env')).env.SESSION_SECRET).toBe('密'.repeat(11))
   })
 
-  it('requires an explicit platform auth mode in production while allowing an intentional bridge migration', async () => {
+  it('requires PassAuth required mode in production', async () => {
     process.env.NODE_ENV = 'production'
     process.env.SESSION_SECRET = strongSessionSecret
     process.env.AUTH_BRIDGE_SECRET = strongBridgeSecret
@@ -233,7 +233,21 @@ describe('env', () => {
     vi.resetModules()
     process.env.PLATFORM_AUTH_MODE = 'bridge'
 
-    expect((await import('../../server/env')).env.PLATFORM_AUTH_MODE).toBe('bridge')
+    await expect(import('../../server/env')).rejects.toThrow(/required/)
+  })
+
+  it.each(['bridge', 'off'] as const)('rejects production %s mode', async (platformAuthMode) => {
+    process.env.NODE_ENV = 'production'
+    process.env.SESSION_SECRET = strongSessionSecret
+    process.env.AUTH_BRIDGE_SECRET = strongBridgeSecret
+    process.env.TRADA_INTERNAL_TOKEN = strongInternalToken
+    process.env.SESSION_COOKIE_SECURE = 'true'
+    process.env.TRUST_PROXY = 'true'
+    process.env.PLATFORM_AUTH_MODE = platformAuthMode
+    process.env.PLATFORM_AUTH_VERIFY_URL = platformAuthVerifyUrl
+    vi.resetModules()
+
+    await expect(import('../../server/env')).rejects.toThrow(/required/)
   })
 
   it.each(['development', 'test', 'production'])(
@@ -274,8 +288,6 @@ describe('env', () => {
   it.each([
     ['development', 'bridge'],
     ['development', 'off'],
-    ['production', 'bridge'],
-    ['production', 'off'],
   ] as const)(
     'allows %s %s mode without a verifier URL but validates an explicitly configured URL',
     async (nodeEnv, platformAuthMode) => {

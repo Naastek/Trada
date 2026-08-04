@@ -26,6 +26,8 @@ const app = createApp(repository, {
   sessionCookiePath: config.sessionCookiePath,
   secureSessionCookie: config.secureSessionCookie,
   trustProxy: config.trustProxy,
+  requireAdminMfa: config.requireAdminMfa,
+  mfaMasterSecret: config.sessionSecret,
   moduleAdminClient: createHttpModuleAdminClient({
     formdeskBaseUrl: config.formdeskInternalBaseUrl,
     stokaBaseUrl: config.stokaInternalBaseUrl,

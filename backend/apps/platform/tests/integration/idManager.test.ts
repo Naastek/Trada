@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import request from 'supertest'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { MODULE_KEYS } from '@trada/shared/moduleAccess'
+import { evaluatePassword } from '@trada/shared/passwordPolicy'
 
 import { hashPassword } from '../../server/auth/password'
 import { createApp } from '../../server/createApp'
@@ -688,18 +689,18 @@ describe('PassAuth account administration API', () => {
 
     await admin
       .post(`/api/passauth/accounts/${operator.id}/password-reset`)
-      .send({ newPassword: 'new-password', confirmation: 'wrong-name' })
+      .send({ newPassword: 'NewPassword123', confirmation: 'wrong-name' })
       .expect(400)
     await admin
       .post(`/api/passauth/accounts/${operator.id}/password-reset`)
-      .send({ newPassword: 'new-password', confirmation: 'operator', mustChangePassword: 'false' })
+      .send({ newPassword: 'NewPassword123', confirmation: 'operator', mustChangePassword: 'false' })
       .expect(400, { message: '密码修改要求必须是布尔值' })
 
     await request(app).post('/api/auth/login').send({ username: 'operator', password: 'old-password' }).expect(200)
 
     const resetResponse = await admin
       .post(`/api/passauth/accounts/${operator.id}/password-reset`)
-      .send({ newPassword: 'new-password', confirmation: 'operator' })
+      .send({ newPassword: 'NewPassword123', confirmation: 'operator' })
       .expect(200)
     expect(resetResponse.body).toEqual(expect.objectContaining({
       ok: true,
@@ -707,7 +708,7 @@ describe('PassAuth account administration API', () => {
     }))
 
     await request(app).post('/api/auth/login').send({ username: 'operator', password: 'old-password' }).expect(401)
-    await request(app).post('/api/auth/login').send({ username: 'operator', password: 'new-password' }).expect(200)
+    await request(app).post('/api/auth/login').send({ username: 'operator', password: 'NewPassword123' }).expect(200)
 
     const auditLog = repository.listAuditLogs().find((log) => log.action === 'reset_shared_account_password')
     expect(auditLog).toEqual(
@@ -731,26 +732,26 @@ describe('PassAuth account administration API', () => {
     await login(admin, 'admin')
     await admin
       .post(`/api/passauth/accounts/${operator.id}/password-reset`)
-      .send({ newPassword: 'temporary-password', confirmation: 'operator' })
+      .send({ newPassword: 'TemporaryPass123', confirmation: 'operator' })
       .expect(200)
 
     const temporaryLogin = await request(app)
       .post('/api/auth/login')
-      .send({ username: 'operator', password: 'temporary-password' })
+      .send({ username: 'operator', password: 'TemporaryPass123' })
       .expect(200)
 
     expect(temporaryLogin.body.account).toEqual(expect.objectContaining({ mustChangePassword: true }))
 
     const operatorAgent = request.agent(app)
-    await operatorAgent.post('/api/auth/login').send({ username: 'operator', password: 'temporary-password' }).expect(200)
+    await operatorAgent.post('/api/auth/login').send({ username: 'operator', password: 'TemporaryPass123' }).expect(200)
     await operatorAgent
       .post('/api/auth/password')
-      .send({ currentPassword: 'temporary-password', newPassword: 'permanent-password' })
+      .send({ currentPassword: 'TemporaryPass123', newPassword: 'PermanentPass123' })
       .expect(200)
 
     const permanentLogin = await request(app)
       .post('/api/auth/login')
-      .send({ username: 'operator', password: 'permanent-password' })
+      .send({ username: 'operator', password: 'PermanentPass123' })
       .expect(200)
 
     expect(permanentLogin.body.account).toEqual(expect.objectContaining({ mustChangePassword: false }))
@@ -790,7 +791,7 @@ describe('PassAuth account administration API', () => {
 
     const activeResponse = await admin
       .post(`/api/passauth/accounts/${activeTarget.id}/password-reset`)
-      .send({ newPassword: 'new-permanent-password', mustChangePassword: false, confirmation: 'liangpan' })
+      .send({ newPassword: 'NewPermanent123', mustChangePassword: false, confirmation: 'liangpan' })
       .expect(200)
     expect(activeResponse.body.account).toEqual(expect.objectContaining({
       id: activeTarget.id,
@@ -799,7 +800,7 @@ describe('PassAuth account administration API', () => {
 
     const disabledResponse = await admin
       .post(`/api/passauth/accounts/${disabledTarget.id}/password-reset`)
-      .send({ newPassword: 'new-permanent-password', mustChangePassword: false, confirmation: 'disabled-operator' })
+      .send({ newPassword: 'NewPermanent123', mustChangePassword: false, confirmation: 'disabled-operator' })
       .expect(200)
     expect(disabledResponse.body.account).toEqual(expect.objectContaining({
       id: disabledTarget.id,
@@ -808,7 +809,7 @@ describe('PassAuth account administration API', () => {
     }))
 
     const target = request.agent(app)
-    await login(target, 'liangpan', 'new-permanent-password')
+    await login(target, 'liangpan', 'NewPermanent123')
     await target
       .get('/internal/passauth/session-identity')
       .set('x-trada-internal-token', 'shared-tool-test-token')
@@ -823,7 +824,7 @@ describe('PassAuth account administration API', () => {
 
     await request(app)
       .post('/api/auth/login')
-      .send({ username: 'disabled-operator', password: 'new-permanent-password' })
+      .send({ username: 'disabled-operator', password: 'NewPermanent123' })
       .expect(401)
   })
 
@@ -848,7 +849,7 @@ describe('PassAuth account administration API', () => {
         password: expect.any(String),
       },
     })
-    expect(response.body.credential.password).toHaveLength(22)
+    expect(evaluatePassword(response.body.credential.password).accepted).toBe(true)
     expect(response.body.account).not.toHaveProperty('passwordHash')
     expect(response.body.account).not.toHaveProperty('password_hash')
 
@@ -883,11 +884,11 @@ describe('PassAuth account administration API', () => {
 
     await admin
       .post(`/api/passauth/accounts/${currentAdmin.id}/password-reset`)
-      .send({ newPassword: 'new-password', confirmation: 'admin' })
+      .send({ newPassword: 'NewPassword123', confirmation: 'admin' })
       .expect(400)
 
     await request(app).post('/api/auth/login').send({ username: 'admin', password: 'old-password' }).expect(200)
-    await request(app).post('/api/auth/login').send({ username: 'admin', password: 'new-password' }).expect(401)
+    await request(app).post('/api/auth/login').send({ username: 'admin', password: 'NewPassword123' }).expect(401)
   })
 
   it('rejects generated temporary password reset targeting the current admin account', async () => {

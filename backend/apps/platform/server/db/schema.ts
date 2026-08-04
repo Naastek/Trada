@@ -10,6 +10,10 @@ create table if not exists shared_accounts (
   status text not null check (status in ('active', 'disabled')),
   is_platform_admin integer not null default 0,
   must_change_password integer not null default 0,
+  mfa_secret_ciphertext text,
+  mfa_enabled_at text,
+  mfa_last_totp_counter integer,
+  mfa_recovery_code_hashes_json text not null default '[]',
   created_at text not null,
   updated_at text not null
 );
@@ -60,6 +64,32 @@ create table if not exists platform_bootstrap_markers (
   outcome text not null,
   completed_at text not null
 );
+
+create table if not exists login_throttle_buckets (
+  scope text not null,
+  key_hash text not null,
+  failure_count integer not null,
+  window_started_at text not null,
+  locked_until text,
+  updated_at text not null,
+  primary key (scope, key_hash)
+);
+
+create index if not exists idx_login_throttle_buckets_updated_at
+  on login_throttle_buckets(updated_at);
+
+create table if not exists platform_mfa_login_challenges (
+  id text primary key,
+  account_id text not null references shared_accounts(id) on delete cascade,
+  token_hash text not null unique,
+  created_at text not null,
+  expires_at text not null,
+  failed_attempts integer not null default 0,
+  consumed_at text
+);
+
+create index if not exists idx_platform_mfa_challenges_account
+  on platform_mfa_login_challenges(account_id, expires_at);
 
 create index if not exists idx_permission_debug_sessions_actor_module
   on permission_debug_sessions(actor_account_id, module_key);

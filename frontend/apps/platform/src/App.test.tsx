@@ -2096,7 +2096,7 @@ describe('PassAuth UI', () => {
     await openPermissionManagement(user)
     const dialog = await openAccountDetail(user, 'operator')
     await user.click(within(dialog).getByRole('button', { name: /重置密码/i }))
-    await user.type(within(dialog).getByLabelText(/新密码/i), 'new-password')
+    await user.type(within(dialog).getByLabelText(/新密码/i), 'NewPassword123')
 
     expect(within(dialog).getByRole('button', { name: /确认重置/i })).toBeDisabled()
     expect(fetchMock).not.toHaveBeenCalledWith(
@@ -2112,7 +2112,7 @@ describe('PassAuth UI', () => {
       expect.objectContaining({
         method: 'POST',
         body: JSON.stringify({
-          newPassword: 'new-password',
+          newPassword: 'NewPassword123',
           confirmation: 'operator',
           mustChangePassword: true,
         }),
@@ -2193,7 +2193,7 @@ describe('PassAuth UI', () => {
     expect(within(getAccountRow('operator')).getByRole('checkbox', { name: /为 operator 收回 Expenses/i })).toBeChecked()
     expect(dialog).toHaveTextContent('需用户修改密码')
     await user.click(within(dialog).getByRole('button', { name: /重置密码/i }))
-    await user.type(within(dialog).getByLabelText(/新密码/i), 'new-permanent-password')
+    await user.type(within(dialog).getByLabelText(/新密码/i), 'NewPermanent123')
     const requirePasswordChange = within(dialog).getByRole('checkbox', { name: /要求用户下次登录修改密码/i })
     expect(requirePasswordChange).toBeChecked()
     await user.click(requirePasswordChange)
@@ -2205,7 +2205,7 @@ describe('PassAuth UI', () => {
       expect.objectContaining({
         method: 'POST',
         body: JSON.stringify({
-          newPassword: 'new-permanent-password',
+          newPassword: 'NewPermanent123',
           confirmation: 'operator',
           mustChangePassword: false,
         }),
@@ -2405,14 +2405,14 @@ describe('PassAuth UI', () => {
 
     await screen.findByRole('heading', { name: /我的账号/i })
     await user.type(screen.getByLabelText(/当前密码/i), 'old-password')
-    await user.type(screen.getByLabelText(/^新密码$/i), 'new-password')
+    await user.type(screen.getByLabelText(/^新密码$/i), 'NewPassword123')
     await user.click(screen.getByRole('button', { name: /修改密码/i }))
 
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/auth/password',
       expect.objectContaining({
         method: 'POST',
-        body: JSON.stringify({ currentPassword: 'old-password', newPassword: 'new-password' }),
+        body: JSON.stringify({ currentPassword: 'old-password', newPassword: 'NewPassword123' }),
       }),
     )
     expect(await screen.findByRole('heading', { name: /^登录$/i })).toBeInTheDocument()
@@ -2960,7 +2960,7 @@ describe('PassAuth UI', () => {
   })
 
   it('includes username context in PassAuth password-change forms for browser password managers', () => {
-    expect(appSource.match(/username=\{account\.username\}/g)).toHaveLength(2)
+    expect(appSource.match(/username=\{account\.username\}/g)).toHaveLength(3)
 
     const { container } = render(<ChangeOwnPasswordPanel username="juny" />)
     expect(container.querySelector('input[autocomplete="username"][name="username"][readonly]')).toHaveValue('juny')

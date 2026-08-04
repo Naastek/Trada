@@ -496,6 +496,8 @@ server {
       assert.match(body, /add_header X-Frame-Options "SAMEORIGIN" always;/)
       assert.match(body, /add_header Referrer-Policy "strict-origin-when-cross-origin" always;/)
       assert.match(body, /add_header Strict-Transport-Security "max-age=31536000" always;/)
+      assert.match(body, /add_header Content-Security-Policy "default-src 'self';/)
+      assert.match(body, /add_header Permissions-Policy "camera=\(\), microphone=\(\), geolocation=\(\), payment=\(\), usb=\(\)" always;/)
     }
     for (const preserved of [
       'location /.well-known/acme-challenge/ { root /var/www/acme; }',

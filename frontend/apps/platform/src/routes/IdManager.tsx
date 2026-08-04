@@ -2,6 +2,7 @@ import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } fro
 import { ServerCog, ShieldCheck, SlidersHorizontal, UserPlus, X } from 'lucide-react'
 import { getTradaApp } from '@trada/shared/appManifest'
 import { MODULE_KEYS, type ModuleGrant, type ModuleKey } from '@trada/shared/moduleAccess'
+import { evaluatePassword } from '@trada/shared/passwordPolicy'
 import { Button, IconButton } from '@trada/ui/controls'
 import { SearchField, SelectField } from '@trada/ui/form'
 import { Modal, ModalActions, Page, Section, useConfirmDialog } from '@trada/ui/surfaces'
@@ -52,6 +53,7 @@ import {
 import { AccountTable } from '../components/AccountTable'
 import type { TemporaryPasswordRowState } from '../components/AccountTable'
 import { ToastMessage } from '../components/Toast'
+import { PasswordStrength } from '../components/PasswordStrength'
 
 interface IdManagerProps {
   currentAccount: PublicAccount
@@ -1541,7 +1543,7 @@ function AccountDetailPanel({
 
   const activeAccount = account
   const activeAccountDisplayName = accountDisplayName(activeAccount)
-  const canReset = temporaryPassword.trim().length >= 8 && resetConfirmation === activeAccount.username && !isResetting
+  const canReset = evaluatePassword(temporaryPassword).accepted && resetConfirmation === activeAccount.username && !isResetting
   const canSaveAny =
     (hasSharedChanges || businessPermissionDirty) &&
     !isSavingShared &&
@@ -1554,7 +1556,7 @@ function AccountDetailPanel({
     try {
       await onPasswordReset(
         activeAccount.id,
-        temporaryPassword.trim(),
+        temporaryPassword,
         resetConfirmation,
         requirePasswordChange,
       )
@@ -1696,6 +1698,7 @@ function AccountDetailPanel({
                       onChange={(event) => setTemporaryPassword(event.target.value)}
                     />
                   </label>
+                  <PasswordStrength password={temporaryPassword} />
                   <label className="checkbox-row">
                     <input
                       checked={requirePasswordChange}

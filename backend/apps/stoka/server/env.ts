@@ -88,6 +88,9 @@ if (isProductionLikeEnvironment(parsedEnv.NODE_ENV)) {
   if (!platformAuthMode) {
     throw new Error('PLATFORM_AUTH_MODE must be set explicitly in a production-like environment')
   }
+  if (platformAuthMode !== 'required') {
+    throw new Error('PLATFORM_AUTH_MODE must be required in a production-like environment')
+  }
   if (!parsedEnv.SESSION_COOKIE_SECURE) {
     throw new Error('SESSION_COOKIE_SECURE must be true in a production-like environment')
   }

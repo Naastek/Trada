@@ -1,8 +1,13 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 
 const config = await readFile(new URL('./nginx-trada-dual-app.conf', import.meta.url), 'utf8')
+const selectorHtml = await readFile(new URL('../../frontend/apps/platform/static/index.html', import.meta.url), 'utf8')
+const selectorInlineScript = selectorHtml.match(/<script>([\s\S]*?)<\/script>/)?.[1]
+assert.ok(selectorInlineScript, 'expected selector inline script')
+const selectorScriptHash = `sha256-${createHash('sha256').update(selectorInlineScript).digest('base64')}`
 
 function locationBlock(path) {
   const escapedPath = path.replaceAll('/', '\\/')
@@ -199,6 +204,9 @@ test('baseline security headers are present at server scope and on HTML shells',
   assert.match(config, /add_header\s+X-Frame-Options\s+"SAMEORIGIN"\s+always;/)
   assert.match(config, /add_header\s+Referrer-Policy\s+"strict-origin-when-cross-origin"\s+always;/)
   assert.match(config, /add_header\s+Strict-Transport-Security\s+"max-age=31536000"\s+always;/)
+  assert.match(config, /add_header\s+Content-Security-Policy\s+"default-src 'self';[^\n]+object-src 'none';[^\n]+frame-ancestors 'self';[^\n]+"\s+always;/)
+  assert.match(config, /add_header\s+Permissions-Policy\s+"camera=\(\), microphone=\(\), geolocation=\(\), payment=\(\), usb=\(\)"\s+always;/)
+  assert.match(config, new RegExp(`script-src 'self' '${selectorScriptHash.replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&')}';`))
 
   // Nginx does not merge add_header across levels, so HTML shells that set their
   // own Cache-Control header must also repeat the clickjacking/sniffing headers.
@@ -206,6 +214,8 @@ test('baseline security headers are present at server scope and on HTML shells',
     const block = locationBlock(shell)
     assert.match(block, /add_header\s+X-Frame-Options\s+"SAMEORIGIN"\s+always;/, `expected X-Frame-Options in ${shell}`)
     assert.match(block, /add_header\s+X-Content-Type-Options\s+"nosniff"\s+always;/, `expected nosniff in ${shell}`)
+    assert.match(block, /add_header\s+Content-Security-Policy\s+/, `expected CSP in ${shell}`)
+    assert.match(block, /add_header\s+Permissions-Policy\s+/, `expected Permissions-Policy in ${shell}`)
   }
 })
 
@@ -220,6 +230,8 @@ test('every location with add_header repeats the complete security baseline', ()
     assert.match(block, /add_header\s+X-Frame-Options\s+"SAMEORIGIN"\s+always;/, `expected frame protection in ${label}`)
     assert.match(block, /add_header\s+Referrer-Policy\s+"strict-origin-when-cross-origin"\s+always;/, `expected referrer policy in ${label}`)
     assert.match(block, /add_header\s+Strict-Transport-Security\s+"max-age=31536000"\s+always;/, `expected HSTS in ${label}`)
+    assert.match(block, /add_header\s+Content-Security-Policy\s+/, `expected CSP in ${label}`)
+    assert.match(block, /add_header\s+Permissions-Policy\s+/, `expected Permissions-Policy in ${label}`)
   }
 })
 

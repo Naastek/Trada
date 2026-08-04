@@ -10,8 +10,13 @@ import { createApp } from '../../server/createApp'
 import { LOGIN_MAX_ATTEMPTS } from '../../server/auth/loginRateLimiter'
 import { loadPlatformConfig } from '../../server/env'
 import { PLATFORM_SCHEMA_SQL } from '../../server/db/schema'
-import { createRepository, type PlatformRepository } from '../../server/db/repository'
+import {
+  PLATFORM_SESSION_ABSOLUTE_TIMEOUT_MS,
+  createRepository,
+  type PlatformRepository,
+} from '../../server/db/repository'
 import { hashPassword, hashPasswordAsync, verifyPassword } from '../../server/auth/password'
+import { encryptMfaSecret, generateTotpSecret, totpCode } from '../../server/auth/mfa'
 
 let tempDir = ''
 let repository: PlatformRepository
@@ -83,6 +88,122 @@ describe('PassAuth platform auth API', () => {
     expect(cookieHeader(response)).toMatch(/Max-Age=3600/)
   })
 
+  it('requires platform admins to enroll and verify TOTP before production administration', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-05-01T00:00:00.000Z'))
+    await createAccount('mfa-admin', 'AdminPassword123', { isPlatformAdmin: true })
+    const app = createApp(repository, {
+      mfaMasterSecret: strongPlatformSessionSecret,
+      requireAdminMfa: true,
+      sessionCookieName: 'passauth_test',
+    })
+    const enrollmentAgent = request.agent(app)
+
+    const initialLogin = await enrollmentAgent
+      .post('/api/auth/login')
+      .send({ username: 'mfa-admin', password: 'AdminPassword123' })
+      .expect(200)
+    expect(initialLogin.body.account).toMatchObject({ mfaEnabled: false, mfaRequired: true })
+    await enrollmentAgent.get('/api/passauth/accounts').expect(403)
+
+    const enrollment = await enrollmentAgent
+      .post('/api/auth/mfa/enrollment/start')
+      .send({ currentPassword: 'AdminPassword123' })
+      .expect(200)
+    expect(enrollment.body.secret).toMatch(/^[A-Z2-7]+$/)
+    expect(enrollment.body.otpauthUri).toMatch(/^otpauth:\/\/totp\//)
+
+    const completed = await enrollmentAgent
+      .post('/api/auth/mfa/enrollment/complete')
+      .send({ code: totpCode(enrollment.body.secret) })
+      .expect(200)
+    expect(completed.body.recoveryCodes).toHaveLength(8)
+    await enrollmentAgent.get('/api/auth/me').expect(200, { account: null })
+
+    vi.setSystemTime(new Date('2026-05-01T00:01:00.000Z'))
+    const challenge = await request(app)
+      .post('/api/auth/login')
+      .send({ username: 'mfa-admin', password: 'AdminPassword123' })
+      .expect(202)
+    expect(challenge.body).toMatchObject({ mfaRequired: true })
+    expect(challenge.body.challengeToken).toEqual(expect.any(String))
+
+    const authenticated = await request(app)
+      .post('/api/auth/mfa/verify')
+      .send({
+        challengeToken: challenge.body.challengeToken,
+        code: totpCode(enrollment.body.secret),
+      })
+      .expect(200)
+    expect(authenticated.body.account).toMatchObject({ username: 'mfa-admin', mfaEnabled: true })
+    expect(cookieHeader(authenticated)).toMatch(/passauth_test=.*HttpOnly/)
+
+    const recoveryChallenge = await request(app)
+      .post('/api/auth/login')
+      .send({ username: 'mfa-admin', password: 'AdminPassword123' })
+      .expect(202)
+    await request(app)
+      .post('/api/auth/mfa/verify')
+      .send({ challengeToken: recoveryChallenge.body.challengeToken, code: completed.body.recoveryCodes[0] })
+      .expect(200)
+
+    const replayChallenge = await request(app)
+      .post('/api/auth/login')
+      .send({ username: 'mfa-admin', password: 'AdminPassword123' })
+      .expect(202)
+    await request(app)
+      .post('/api/auth/mfa/verify')
+      .send({ challengeToken: replayChallenge.body.challengeToken, code: completed.body.recoveryCodes[0] })
+      .expect(401)
+  })
+
+  it('applies the persistent account throttle to MFA failures and blocked verification', async () => {
+    const account = await createAccount('limited-admin', 'AdminPassword123', { isPlatformAdmin: true })
+    const secret = generateTotpSecret()
+    const encryptedSecret = encryptMfaSecret(secret, strongPlatformSessionSecret)
+    repository.beginMfaEnrollment(account.id, encryptedSecret)
+    repository.completeMfaEnrollmentWithAudit(account.id, {
+      expectedSecretCiphertext: encryptedSecret,
+      recoveryCodeHashes: [],
+      totpCounter: -1,
+    }, {
+      actorAccountId: account.id,
+      targetAccountId: account.id,
+      action: 'enable_platform_admin_mfa',
+      detail: {},
+    })
+    let blocked = false
+    const accountLimiter = {
+      check: vi.fn(() => blocked
+        ? { allowed: false as const, retryAfterSeconds: 120 }
+        : { allowed: true as const }),
+      recordFailure: vi.fn(),
+      reset: vi.fn(),
+    }
+    const app = createApp(repository, {
+      loginAccountRateLimiter: accountLimiter,
+      mfaMasterSecret: strongPlatformSessionSecret,
+      requireAdminMfa: true,
+    })
+    const challenge = await request(app)
+      .post('/api/auth/login')
+      .send({ username: 'limited-admin', password: 'AdminPassword123' })
+      .expect(202)
+
+    await request(app)
+      .post('/api/auth/mfa/verify')
+      .send({ challengeToken: challenge.body.challengeToken, code: 'invalid-code' })
+      .expect(401)
+    expect(accountLimiter.recordFailure).toHaveBeenCalledWith('limited-admin')
+
+    blocked = true
+    const blockedResponse = await request(app)
+      .post('/api/auth/mfa/verify')
+      .send({ challengeToken: challenge.body.challengeToken, code: totpCode(secret) })
+      .expect(429)
+    expect(blockedResponse.headers['retry-after']).toBe('120')
+  })
+
   it('expires the current login after 1 hour without activity', async () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-05-01T00:00:00.000Z'))
@@ -113,6 +234,25 @@ describe('PassAuth platform auth API', () => {
     expect(activeResponse.body.account).toMatchObject({ username: 'active-user' })
 
     vi.setSystemTime(new Date('2026-05-01T02:58:01.000Z'))
+    await agent.get('/api/auth/me').expect(200, { account: null })
+  })
+
+  it('expires an active login at the absolute session lifetime', async () => {
+    vi.useFakeTimers()
+    const startedAt = new Date('2026-05-01T00:00:00.000Z')
+    vi.setSystemTime(startedAt)
+    await createAccount('absolute-timeout-user', 'correct-password')
+    const app = createApp(repository, { sessionCookieName: 'passauth_test' })
+    const agent = request.agent(app)
+
+    await agent.post('/api/auth/login').send({ username: 'absolute-timeout-user', password: 'correct-password' }).expect(200)
+
+    for (let elapsed = 30 * 60 * 1000; elapsed < PLATFORM_SESSION_ABSOLUTE_TIMEOUT_MS; elapsed += 30 * 60 * 1000) {
+      vi.setSystemTime(new Date(startedAt.getTime() + elapsed))
+      await agent.get('/api/auth/me').expect(200)
+    }
+
+    vi.setSystemTime(new Date(startedAt.getTime() + PLATFORM_SESSION_ABSOLUTE_TIMEOUT_MS + 1))
     await agent.get('/api/auth/me').expect(200, { account: null })
   })
 
@@ -313,16 +453,16 @@ describe('PassAuth platform auth API', () => {
     await agent.post('/api/auth/login').send({ username: 'password-user', password: 'old-password' }).expect(200)
     await agent
       .post('/api/auth/password')
-      .send({ currentPassword: 'wrong-password', newPassword: 'new-password' })
+      .send({ currentPassword: 'wrong-password', newPassword: 'NewPassword123' })
       .expect(400)
     await agent
       .post('/api/auth/password')
-      .send({ currentPassword: 'legacy-stoka-password', newPassword: 'new-password' })
+      .send({ currentPassword: 'legacy-stoka-password', newPassword: 'NewPassword123' })
       .expect(400)
 
     await agent
       .post('/api/auth/password')
-      .send({ currentPassword: 'old-password', newPassword: 'new-password' })
+      .send({ currentPassword: 'old-password', newPassword: 'NewPassword123' })
       .expect(200)
 
     await request(app).post('/api/auth/login').send({ username: 'password-user', password: 'old-password' }).expect(401)
@@ -330,7 +470,19 @@ describe('PassAuth platform auth API', () => {
       .post('/api/auth/login')
       .send({ username: 'password-user', password: 'legacy-stoka-password' })
       .expect(401)
-    await request(app).post('/api/auth/login').send({ username: 'password-user', password: 'new-password' }).expect(200)
+    await request(app).post('/api/auth/login').send({ username: 'password-user', password: 'NewPassword123' }).expect(200)
+  })
+
+  it('password change rejects each missing password requirement', async () => {
+    await createAccount('password-policy-user', 'old-password')
+    const app = createApp(repository)
+    const agent = request.agent(app)
+
+    await agent.post('/api/auth/login').send({ username: 'password-policy-user', password: 'old-password' }).expect(200)
+    await agent.post('/api/auth/password').send({ currentPassword: 'old-password', newPassword: 'short' }).expect(400)
+    await agent.post('/api/auth/password').send({ currentPassword: 'old-password', newPassword: 'alllowercase123' }).expect(400)
+    await agent.post('/api/auth/password').send({ currentPassword: 'old-password', newPassword: 'ALLUPPERCASE123' }).expect(400)
+    await agent.post('/api/auth/password').send({ currentPassword: 'old-password', newPassword: 'NoNumbersHere' }).expect(400)
   })
 
   it('password change rejects missing or null JSON bodies without a server error', async () => {
@@ -354,12 +506,12 @@ describe('PassAuth platform auth API', () => {
 
     await firstAgent
       .post('/api/auth/password')
-      .send({ currentPassword: 'old-password', newPassword: 'new-password' })
+      .send({ currentPassword: 'old-password', newPassword: 'NewPassword123' })
       .expect(200)
 
     await firstAgent.get('/api/auth/me').expect(200, { account: null })
     await secondAgent.get('/api/auth/me').expect(200, { account: null })
-    await request(app).post('/api/auth/login').send({ username: 'session-user', password: 'new-password' }).expect(200)
+    await request(app).post('/api/auth/login').send({ username: 'session-user', password: 'NewPassword123' }).expect(200)
   })
 
   it('production env refuses missing or default PLATFORM_SESSION_SECRET', () => {
@@ -410,6 +562,7 @@ describe('PassAuth platform auth API', () => {
     expect(loadPlatformConfig(productionEnv, tempDir)).toMatchObject({
       initialAdminUsername: 'admin',
       initialAdminPassword: null,
+      requireAdminMfa: true,
     })
     expect(loadPlatformConfig({
       ...productionEnv,
@@ -513,6 +666,7 @@ describe('PassAuth platform auth API', () => {
       expect(loadPlatformConfig(hardenedEnv, tempDir)).toMatchObject({
         secureSessionCookie: true,
         trustProxy: 1,
+        requireAdminMfa: true,
       })
       expect(() => loadPlatformConfig({
         ...hardenedEnv,
@@ -599,6 +753,33 @@ describe('PassAuth platform auth API', () => {
       .set('X-Forwarded-For', '203.0.113.11')
       .send({ username: 'different-ip-target', password: 'wrong-password' })
       .expect(401)
+  })
+
+  it('shares an account throttle across processes and changing client IPs', async () => {
+    await createAccount('distributed-target', 'correct-password')
+    const secondRepository = createRepository({ sqlitePath: join(tempDir, 'platform.sqlite') })
+    const firstApp = createApp(repository, { trustProxy: 1 })
+    const secondApp = createApp(secondRepository, { trustProxy: 1 })
+
+    try {
+      for (let attempt = 0; attempt < LOGIN_MAX_ATTEMPTS; attempt += 1) {
+        const app = attempt % 2 === 0 ? firstApp : secondApp
+        await request(app)
+          .post('/api/auth/login')
+          .set('X-Forwarded-For', `203.0.113.${attempt + 1}`)
+          .send({ username: 'distributed-target', password: 'wrong-password' })
+          .expect(401)
+      }
+
+      const locked = await request(secondApp)
+        .post('/api/auth/login')
+        .set('X-Forwarded-For', '198.51.100.25')
+        .send({ username: 'distributed-target', password: 'correct-password' })
+        .expect(429)
+      expect(locked.headers['retry-after']).toBeDefined()
+    } finally {
+      secondRepository.close()
+    }
   })
 
   it('uses the one-hop client IP for login throttling when X-Forwarded-For contains spoofed entries', async () => {

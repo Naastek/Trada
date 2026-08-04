@@ -125,13 +125,13 @@ describe('PassAuth atomic writes', () => {
 
     const ownPasswordRequest = operator
       .post('/api/auth/password')
-      .send({ currentPassword: 'old-password', newPassword: 'operator-password' })
+      .send({ currentPassword: 'old-password', newPassword: 'OperatorPass123' })
       .then((response) => response)
     await authenticationStarted.promise
     let resetSettled = false
     const resetRequest = admin
       .post(`/api/passauth/accounts/${target.id}/password-reset`)
-      .send({ newPassword: 'admin-reset-password', confirmation: 'operator' })
+      .send({ newPassword: 'AdminReset123', confirmation: 'operator' })
       .then((response) => {
         resetSettled = true
         return response
@@ -144,8 +144,8 @@ describe('PassAuth atomic writes', () => {
     expect(ownResponse.status).toBe(409)
     expect(ownResponse.body).toEqual({ message: '账号凭据或状态已发生变化，请刷新后重试' })
     expect(resetResponse.status).toBe(200)
-    expect(await verifyPassword('admin-reset-password', repository.getAccountById(target.id)?.passwordHash ?? '')).toBe(true)
-    expect(await verifyPassword('operator-password', repository.getAccountById(target.id)?.passwordHash ?? '')).toBe(false)
+    expect(await verifyPassword('AdminReset123', repository.getAccountById(target.id)?.passwordHash ?? '')).toBe(true)
+    expect(await verifyPassword('OperatorPass123', repository.getAccountById(target.id)?.passwordHash ?? '')).toBe(false)
   })
 
   it('rejects a stale own-password CAS across independent repository connections', async () => {
@@ -183,20 +183,20 @@ describe('PassAuth atomic writes', () => {
 
       const ownPasswordRequest = operator
         .post('/api/auth/password')
-        .send({ currentPassword: 'old-password', newPassword: 'operator-password' })
+        .send({ currentPassword: 'old-password', newPassword: 'OperatorPass123' })
         .then((response) => response)
       await authenticationStarted.promise
       await admin
         .post(`/api/passauth/accounts/${target.id}/password-reset`)
-        .send({ newPassword: 'admin-reset-password', confirmation: 'operator' })
+        .send({ newPassword: 'AdminReset123', confirmation: 'operator' })
         .expect(200)
       releaseAuthentication.resolve()
 
       const ownResponse = await ownPasswordRequest
       expect(ownResponse.status).toBe(409)
       expect(ownResponse.body).toEqual({ message: '账号凭据或状态已发生变化，请刷新后重试' })
-      expect(await verifyPassword('admin-reset-password', repository.getAccountById(target.id)?.passwordHash ?? '')).toBe(true)
-      expect(await verifyPassword('operator-password', repository.getAccountById(target.id)?.passwordHash ?? '')).toBe(false)
+      expect(await verifyPassword('AdminReset123', repository.getAccountById(target.id)?.passwordHash ?? '')).toBe(true)
+      expect(await verifyPassword('OperatorPass123', repository.getAccountById(target.id)?.passwordHash ?? '')).toBe(false)
     } finally {
       independentRepository.close()
     }
@@ -240,14 +240,14 @@ describe('PassAuth atomic writes', () => {
       await authenticationStarted.promise
       await admin
         .post(`/api/passauth/accounts/${target.id}/password-reset`)
-        .send({ newPassword: 'admin-reset-password', confirmation: 'operator' })
+        .send({ newPassword: 'AdminReset123', confirmation: 'operator' })
         .expect(200)
       releaseAuthentication.resolve()
 
       const response = await staleLogin
       expect(response.status).toBe(409)
       expect(response.headers['set-cookie']).toBeUndefined()
-      expect(await verifyPassword('admin-reset-password', repository.getAccountById(target.id)?.passwordHash ?? '')).toBe(true)
+      expect(await verifyPassword('AdminReset123', repository.getAccountById(target.id)?.passwordHash ?? '')).toBe(true)
     } finally {
       independentRepository.close()
     }
@@ -293,11 +293,11 @@ describe('PassAuth atomic writes', () => {
 
     await operator
       .post('/api/auth/password')
-      .send({ currentPassword: 'old-password', newPassword: 'new-password' })
+      .send({ currentPassword: 'old-password', newPassword: 'NewPassword123' })
       .expect(500)
 
     expect(await verifyPassword('old-password', repository.getAccountById(account.id)?.passwordHash ?? '')).toBe(true)
-    expect(await verifyPassword('new-password', repository.getAccountById(account.id)?.passwordHash ?? '')).toBe(false)
+    expect(await verifyPassword('NewPassword123', repository.getAccountById(account.id)?.passwordHash ?? '')).toBe(false)
     expect(countRows('shared_sessions')).toBe(sessionCount)
     await operator.get('/api/auth/me').expect(200)
   })
@@ -318,7 +318,7 @@ describe('PassAuth atomic writes', () => {
 
     const mutation = admin.post(`/api/passauth/accounts/${target.id}/${route}`)
     if (route === 'password-reset') {
-      mutation.send({ newPassword: 'new-password', confirmation: 'operator' })
+      mutation.send({ newPassword: 'NewPassword123', confirmation: 'operator' })
     } else {
       mutation.send({})
     }

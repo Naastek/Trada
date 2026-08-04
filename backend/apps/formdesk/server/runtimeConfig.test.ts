@@ -76,19 +76,19 @@ describe('loadRuntimeConfig', () => {
     }, '/tmp/formdesk').authBridgeSecret).toBe('密'.repeat(11))
   })
 
-  it('requires an explicit platform auth mode in production while allowing an intentional bridge migration', () => {
+  it('requires PassAuth required mode in production', () => {
     expect(() => loadRuntimeConfig({
       AUTH_BRIDGE_SECRET: strongBridgeSecret,
       NODE_ENV: 'production',
       TRADA_INTERNAL_TOKEN: strongInternalToken,
     }, '/tmp/formdesk')).toThrow(/PLATFORM_AUTH_MODE/)
 
-    expect(loadRuntimeConfig({
+    expect(() => loadRuntimeConfig({
       AUTH_BRIDGE_SECRET: strongBridgeSecret,
       NODE_ENV: 'production',
       PLATFORM_AUTH_MODE: 'bridge',
       TRADA_INTERNAL_TOKEN: strongInternalToken,
-    }, '/tmp/formdesk').platformAuthMode).toBe('bridge')
+    }, '/tmp/formdesk')).toThrow(/required/)
   })
 
   it.each(['development', 'test', 'production'])(
@@ -144,7 +144,7 @@ describe('loadRuntimeConfig', () => {
   )
 
   it.each(['bridge', 'off'] as const)(
-    'keeps production %s mode compatible with a missing verifier URL',
+    'rejects production %s mode even when a verifier URL is configured',
     (platformAuthMode) => {
       const baseEnv = {
         AUTH_BRIDGE_SECRET: strongBridgeSecret,
@@ -154,15 +154,11 @@ describe('loadRuntimeConfig', () => {
         TRADA_INTERNAL_TOKEN: strongInternalToken,
       }
 
-      expect(loadRuntimeConfig(baseEnv, '/tmp/formdesk').platformAuthVerifyUrl).toBeUndefined()
+      expect(() => loadRuntimeConfig(baseEnv, '/tmp/formdesk')).toThrow(/required/)
       expect(() => loadRuntimeConfig({
         ...baseEnv,
-        PLATFORM_AUTH_VERIFY_URL: 'not a URL',
-      }, '/tmp/formdesk')).toThrow(/PLATFORM_AUTH_VERIFY_URL/)
-      expect(loadRuntimeConfig({
-        ...baseEnv,
         PLATFORM_AUTH_VERIFY_URL: platformAuthVerifyUrl,
-      }, '/tmp/formdesk').platformAuthVerifyUrl).toBe(platformAuthVerifyUrl)
+      }, '/tmp/formdesk')).toThrow(/required/)
     },
   )
 

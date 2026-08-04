@@ -18,6 +18,7 @@ export interface PlatformConfig {
   sealInternalBaseUrl: string
   initialAdminUsername: string
   initialAdminPassword: string | null
+  requireAdminMfa: boolean
 }
 
 const DEFAULT_SESSION_SECRET = 'dev-session-secret'
@@ -111,6 +112,7 @@ export function loadPlatformConfig(env: NodeJS.ProcessEnv = process.env, cwd = p
     sealInternalBaseUrl: env.SEAL_INTERNAL_BASE_URL?.trim() || defaultModuleInternalBaseUrl('seal'),
     initialAdminUsername,
     initialAdminPassword,
+    requireAdminMfa: isProductionLike,
   }
 }
 

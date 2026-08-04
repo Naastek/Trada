@@ -48,6 +48,9 @@ export function loadRuntimeConfig(env: NodeJS.ProcessEnv = process.env, cwd = pr
     if (!platformAuthModeValue) {
       throw new Error('生产类环境（含 staging/qa）必须显式设置 PLATFORM_AUTH_MODE')
     }
+    if (platformAuthModeValue !== 'required') {
+      throw new Error('生产类环境（含 staging/qa）PLATFORM_AUTH_MODE 必须为 required')
+    }
 
     if (!secureSessionCookie) {
       throw new Error('生产类环境（含 staging/qa）SESSION_COOKIE_SECURE 必须启用')

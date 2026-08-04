@@ -12,12 +12,14 @@ export interface PublicAccount {
   status: AccountStatus
   isPlatformAdmin: boolean
   mustChangePassword: boolean
+  mfaEnabled: boolean
   createdAt: string
   updatedAt: string
 }
 
 export interface CurrentAccount extends PublicAccount {
   grants: ModuleGrant[]
+  mfaRequired: boolean
 }
 
 export type AccountWithGrants = CurrentAccount
@@ -263,10 +265,35 @@ export async function getCurrentAccount() {
   return requestJson<{ account: CurrentAccount | null }>('/api/auth/me')
 }
 
+export type LoginResponse =
+  | { account: CurrentAccount }
+  | { mfaRequired: true; challengeToken: string; expiresAt: string }
+
 export async function login(username: string, password: string) {
-  return requestJson<{ account: CurrentAccount }>('/api/auth/login', {
+  return requestJson<LoginResponse>('/api/auth/login', {
     method: 'POST',
     body: JSON.stringify({ username, password }),
+  })
+}
+
+export async function verifyMfaLogin(challengeToken: string, code: string) {
+  return requestJson<{ account: CurrentAccount }>('/api/auth/mfa/verify', {
+    method: 'POST',
+    body: JSON.stringify({ challengeToken, code }),
+  })
+}
+
+export async function startMfaEnrollment(currentPassword: string) {
+  return requestJson<{ secret: string; otpauthUri: string }>('/api/auth/mfa/enrollment/start', {
+    method: 'POST',
+    body: JSON.stringify({ currentPassword }),
+  })
+}
+
+export async function completeMfaEnrollment(code: string) {
+  return requestJson<{ recoveryCodes: string[] }>('/api/auth/mfa/enrollment/complete', {
+    method: 'POST',
+    body: JSON.stringify({ code }),
   })
 }
 

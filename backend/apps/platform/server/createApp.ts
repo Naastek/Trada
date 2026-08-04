@@ -7,6 +7,7 @@ import { getTradaApp } from '@trada/shared/appManifest'
 import { isBrowserHtmlNavigationRequest } from '@trada/shared/httpNavigation'
 import { MODULE_KEYS, PLATFORM_INTERNAL_AUTH_REJECTED_HEADER, parseModuleKey, permissionDebugCookieName, type ModuleKey } from '@trada/shared/moduleAccess'
 import { TRADA_DEPLOY_BASE_PATHS, tradaAuthRecoveryPath, withoutTrailingSlash } from '@trada/shared/runtimeTopology'
+import { evaluatePassword } from '@trada/shared/passwordPolicy'
 import {
   AccountMutationConflictError,
   DuplicatePlatformUsernameError,
@@ -28,7 +29,19 @@ import {
   type StokaRole,
 } from './moduleAdminClient.js'
 import { hashPasswordAsync } from './auth/password.js'
-import { createLoginRateLimiter, type LoginRateLimiter } from './auth/loginRateLimiter.js'
+import {
+  buildTotpUri,
+  decryptMfaSecret,
+  encryptMfaSecret,
+  generateRecoveryCodes,
+  generateTotpSecret,
+  hashRecoveryCode,
+  verifyTotpCode,
+} from './auth/mfa.js'
+import {
+  createRepositoryLoginRateLimiter,
+  type LoginRateLimiter,
+} from './auth/loginRateLimiter.js'
 import {
   PlatformAdminOperationLockReleaseError,
   PlatformAdminOperationLockTimeoutError,
@@ -52,8 +65,11 @@ export interface CreateAppOptions {
   moduleConnectionDiagnostics?: ModuleConnectionDiagnosticsProvider
   loginRateLimiter?: LoginRateLimiter
   loginIpRateLimiter?: LoginRateLimiter
+  loginAccountRateLimiter?: LoginRateLimiter
   trustProxy?: TrustProxyConfig
   allowedMutationOrigins?: string[]
+  requireAdminMfa?: boolean
+  mfaMasterSecret?: string
 }
 
 class HttpError extends Error {
@@ -158,6 +174,8 @@ const PASSWORD_CHANGE_ALLOWED_PATHS = new Set([
   '/api/auth/logout',
   '/api/auth/me',
   '/api/auth/password',
+  '/api/auth/mfa/enrollment/start',
+  '/api/auth/mfa/enrollment/complete',
 ])
 
 function normalizeOrigin(value: string): string | null {
@@ -531,7 +549,18 @@ function shouldRecoverBrowserAuthNavigation(request: express.Request, status: nu
 }
 
 function generateTemporaryPassword() {
-  return randomBytes(16).toString('base64url')
+  return `Aa1-${randomBytes(16).toString('base64url')}`
+}
+
+function requireStrongPassword(password: string) {
+  const evaluation = evaluatePassword(password)
+  if (!evaluation.accepted) {
+    const missing = evaluation.requirements
+      .filter((requirement) => !requirement.met)
+      .map((requirement) => requirement.label)
+      .join('、')
+    throw new HttpError(400, `密码还缺少：${missing}`)
+  }
 }
 
 async function modulePermissionResult<T>(request: () => Promise<T>): Promise<ModulePermissionResult<T>> {
@@ -1302,6 +1331,7 @@ async function toCurrentAccount(
   repository: PlatformRepository,
   moduleAdminClient: ModuleAdminClient | null,
   account: ReturnType<PlatformRepository['getAccountById']>,
+  requireAdminMfa = false,
 ) {
   if (!account) {
     return null
@@ -1311,6 +1341,7 @@ async function toCurrentAccount(
     ...toPublicAccount(account),
     displayName: await accountDisplayName(moduleAdminClient, account),
     grants: repository.listModuleGrants(account.id),
+    mfaRequired: requireAdminMfa && account.isPlatformAdmin,
   }
 }
 
@@ -1321,9 +1352,12 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
   const secureSessionCookie = options.secureSessionCookie ?? false
   const internalToken = options.internalToken ?? 'dev-internal-token'
   const moduleAdminClient = options.moduleAdminClient ?? null
+  const requireAdminMfa = options.requireAdminMfa ?? false
+  const mfaMasterSecret = options.mfaMasterSecret ?? 'dev-mfa-master-secret'
   const accountMutationQueues = new Map<string, Promise<void>>()
-  const loginRateLimiter = options.loginRateLimiter ?? createLoginRateLimiter()
-  const loginIpRateLimiter = options.loginIpRateLimiter ?? createLoginRateLimiter()
+  const loginRateLimiter = options.loginRateLimiter ?? createRepositoryLoginRateLimiter(repository, 'ip-account')
+  const loginIpRateLimiter = options.loginIpRateLimiter ?? createRepositoryLoginRateLimiter(repository, 'ip')
+  const loginAccountRateLimiter = options.loginAccountRateLimiter ?? createRepositoryLoginRateLimiter(repository, 'account')
   const allowedMutationOrigins = (options.allowedMutationOrigins ?? []).map((origin) => {
     const normalizedOrigin = normalizeOrigin(origin)
 
@@ -1462,6 +1496,15 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
       next(new HttpError(401, '请先在 PassAuth 修改临时密码'))
       return
     }
+    if (
+      currentAccount?.isPlatformAdmin &&
+      requireAdminMfa &&
+      !currentAccount.mfaEnabledAt &&
+      !PASSWORD_CHANGE_ALLOWED_PATHS.has(request.path)
+    ) {
+      next(new HttpError(403, '请先设置管理员双重验证'))
+      return
+    }
 
     next()
   })
@@ -1492,11 +1535,19 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
     const clientIp = request.ip ?? request.socket.remoteAddress ?? ''
     const rateLimitKey = `${clientIp}\n${username.trim().toLowerCase()}`
     const ipRateLimitKey = clientIp
+    const accountRateLimitKey = username.trim().toLowerCase()
 
     const verdict = loginRateLimiter.check(rateLimitKey)
     const ipVerdict = loginIpRateLimiter.check(ipRateLimitKey)
+    const accountVerdict = loginAccountRateLimiter.check(accountRateLimitKey)
 
-    const blockedVerdict = !ipVerdict.allowed ? ipVerdict : !verdict.allowed ? verdict : null
+    const blockedVerdict = !ipVerdict.allowed
+      ? ipVerdict
+      : !accountVerdict.allowed
+        ? accountVerdict
+        : !verdict.allowed
+          ? verdict
+          : null
 
     if (blockedVerdict) {
       response.setHeader('Retry-After', String(blockedVerdict.retryAfterSeconds))
@@ -1507,6 +1558,10 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
     const login = async () => {
       const account = await repository.authenticateAccount(username, password)
       if (!account) return null
+
+      if (requireAdminMfa && account.isPlatformAdmin && account.mfaEnabledAt) {
+        return { account, mfaChallenge: repository.createMfaLoginChallenge(account.id), token: null }
+      }
 
       const token = repository.createSessionWithAudit(account.id, {
         passwordHash: account.passwordHash,
@@ -1520,17 +1575,18 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
           userAgent: request.get('user-agent') ?? '',
         },
       })
-      return { account, token }
+      return { account, token, mfaChallenge: null }
     }
     const authenticatedLogin = knownAccountBeforeAuthentication
       ? await serializeAccountMutation(knownAccountBeforeAuthentication.id, login)
       : await login()
 
     if (!authenticatedLogin) {
-      loginRateLimiter.recordFailure(rateLimitKey)
       loginIpRateLimiter.recordFailure(ipRateLimitKey)
       const knownAccount = repository.getAccountByUsername(username)
       if (knownAccount) {
+        loginRateLimiter.recordFailure(rateLimitKey)
+        loginAccountRateLimiter.recordFailure(accountRateLimitKey)
         repository.recordAuditLog({
           actorAccountId: knownAccount.id,
           targetAccountId: knownAccount.id,
@@ -1544,9 +1600,70 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
       throw new HttpError(401, '用户名或密码错误')
     }
 
+    if (authenticatedLogin.mfaChallenge) {
+      loginRateLimiter.reset(rateLimitKey)
+      response.status(202).json({
+        mfaRequired: true,
+        challengeToken: authenticatedLogin.mfaChallenge.challengeToken,
+        expiresAt: authenticatedLogin.mfaChallenge.expiresAt,
+      })
+      return
+    }
     loginRateLimiter.reset(rateLimitKey)
+    loginAccountRateLimiter.reset(accountRateLimitKey)
+    if (!authenticatedLogin.token) throw new HttpError(500, '登录会话创建失败')
     setSessionCookie(response, authenticatedLogin.token)
-    response.json({ account: await toCurrentAccount(repository, moduleAdminClient, authenticatedLogin.account) })
+    response.json({
+      account: await toCurrentAccount(repository, moduleAdminClient, authenticatedLogin.account, requireAdminMfa),
+    })
+  })
+
+  app.post('/api/auth/mfa/verify', async (request, response) => {
+    const payload = isPlainObject(request.body) ? request.body : {}
+    const challengeToken = stringField(payload, 'challengeToken')
+    const code = stringField(payload, 'code')
+    const challenge = repository.getMfaLoginChallenge(challengeToken)
+    const account = challenge ? repository.getAccountById(challenge.accountId) : null
+    if (!challenge || !account?.mfaSecretCiphertext || !account.mfaEnabledAt) {
+      throw new HttpError(401, '双重验证码无效或已过期')
+    }
+
+    const clientIp = request.ip ?? request.socket.remoteAddress ?? ''
+    const accountRateLimitKey = account.username.trim().toLowerCase()
+    const ipVerdict = loginIpRateLimiter.check(clientIp)
+    const accountVerdict = loginAccountRateLimiter.check(accountRateLimitKey)
+    const blockedVerdict = !ipVerdict.allowed ? ipVerdict : !accountVerdict.allowed ? accountVerdict : null
+    if (blockedVerdict) {
+      response.setHeader('Retry-After', String(blockedVerdict.retryAfterSeconds))
+      throw new HttpError(429, '验证尝试过于频繁，请稍后再试')
+    }
+
+    const secret = decryptMfaSecret(account.mfaSecretCiphertext, mfaMasterSecret)
+    const totpCounter = verifyTotpCode(secret, code, Date.now(), account.mfaLastTotpCounter ?? -1)
+    const recoveryCodeHash = totpCounter === null ? hashRecoveryCode(code, mfaMasterSecret) : undefined
+    const token = repository.completeMfaLoginChallengeWithAudit(challengeToken, {
+      accountId: account.id,
+      ...(totpCounter === null ? { recoveryCodeHash } : { totpCounter }),
+    }, {
+      actorAccountId: account.id,
+      targetAccountId: account.id,
+      action: totpCounter === null ? 'login_success_recovery_code' : 'login_success_mfa',
+      detail: {
+        username: account.username,
+        displayName: account.displayName.trim() || account.username,
+        userAgent: request.get('user-agent') ?? '',
+      },
+    })
+    if (!token) {
+      repository.recordMfaLoginChallengeFailure(challengeToken)
+      loginIpRateLimiter.recordFailure(clientIp)
+      loginAccountRateLimiter.recordFailure(accountRateLimitKey)
+      throw new HttpError(401, '双重验证码无效或已过期')
+    }
+
+    loginAccountRateLimiter.reset(accountRateLimitKey)
+    setSessionCookie(response, token)
+    response.json({ account: await toCurrentAccount(repository, moduleAdminClient, account, requireAdminMfa) })
   })
 
   app.post('/api/auth/logout', (request, response) => {
@@ -1563,7 +1680,53 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
 
   app.get('/api/auth/me', async (request, response) => {
     const account = (request as AuthenticatedRequest).currentAccount
-    response.json({ account: await toCurrentAccount(repository, moduleAdminClient, account ?? null) })
+    response.json({ account: await toCurrentAccount(repository, moduleAdminClient, account ?? null, requireAdminMfa) })
+  })
+
+  app.post('/api/auth/mfa/enrollment/start', async (request, response) => {
+    const account = requireAccount(request as AuthenticatedRequest)
+    if (!account.isPlatformAdmin) throw new HttpError(403, '只有平台管理员需要设置双重验证')
+    if (account.mfaEnabledAt) throw new HttpError(409, '双重验证已经启用')
+    const payload = isPlainObject(request.body) ? request.body : {}
+    const currentPassword = stringField(payload, 'currentPassword')
+    const authenticatedAccount = await repository.authenticateAccount(account.username, currentPassword)
+    if (authenticatedAccount?.id !== account.id) throw new HttpError(400, '当前密码错误')
+
+    const secret = generateTotpSecret()
+    repository.beginMfaEnrollment(account.id, encryptMfaSecret(secret, mfaMasterSecret))
+    response.json({ secret, otpauthUri: buildTotpUri(account.username, secret) })
+  })
+
+  app.post('/api/auth/mfa/enrollment/complete', (request, response) => {
+    const account = requireAccount(request as AuthenticatedRequest)
+    if (!account.isPlatformAdmin) throw new HttpError(403, '只有平台管理员需要设置双重验证')
+    const freshAccount = repository.getAccountById(account.id)
+    if (!freshAccount?.mfaSecretCiphertext || freshAccount.mfaEnabledAt) {
+      throw new HttpError(409, '请先开始双重验证设置')
+    }
+    const payload = isPlainObject(request.body) ? request.body : {}
+    const code = stringField(payload, 'code')
+    const secret = decryptMfaSecret(freshAccount.mfaSecretCiphertext, mfaMasterSecret)
+    const totpCounter = verifyTotpCode(secret, code)
+    if (totpCounter === null) throw new HttpError(400, '验证码不正确')
+    const recoveryCodes = generateRecoveryCodes()
+    repository.completeMfaEnrollmentWithAudit(account.id, {
+      expectedSecretCiphertext: freshAccount.mfaSecretCiphertext,
+      totpCounter,
+      recoveryCodeHashes: recoveryCodes.map((recoveryCode) => hashRecoveryCode(recoveryCode, mfaMasterSecret)),
+    }, {
+      actorAccountId: account.id,
+      targetAccountId: account.id,
+      action: 'enable_platform_admin_mfa',
+      detail: { username: account.username, recoveryCodeCount: recoveryCodes.length },
+    })
+    response.clearCookie(sessionCookieName, {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: secureSessionCookie,
+      path: sessionCookiePath,
+    })
+    response.json({ recoveryCodes })
   })
 
   app.post('/api/auth/password', async (request, response) => {
@@ -1575,11 +1738,8 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
     }
 
     const currentPassword = stringField(payload, 'currentPassword')
-    const newPassword = stringField(payload, 'newPassword').trim()
-
-    if (newPassword.length < 8) {
-      throw new HttpError(400, '新密码至少需要 8 个字符')
-    }
+    const newPassword = stringField(payload, 'newPassword')
+    requireStrongPassword(newPassword)
 
     await serializeAccountMutation(account.id, async () => {
       const currentAccount = repository.getAccountById(account.id)
@@ -1926,7 +2086,7 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
   app.post('/api/passauth/accounts/:id/password-reset', async (request, response) => {
     const requestActor = requirePlatformAdmin(request as AuthenticatedRequest)
     const payload = isPlainObject(request.body) ? request.body : {}
-    const newPassword = stringField(payload, 'newPassword').trim()
+    const newPassword = stringField(payload, 'newPassword')
     if ('mustChangePassword' in payload && typeof payload.mustChangePassword !== 'boolean') {
       throw new HttpError(400, '密码修改要求必须是布尔值')
     }
@@ -1934,9 +2094,7 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
       ? payload.mustChangePassword
       : true
 
-    if (newPassword.length < 8) {
-      throw new HttpError(400, '新密码至少需要 8 个字符')
-    }
+    requireStrongPassword(newPassword)
 
     const updatedAccount = await serializeExistingAdminAccountMutation(requestActor.id, request.params.id, async (account, actor) => {
       if (account.id === actor.id) throw new HttpError(400, '当前管理员不能重置自己的共享密码')
