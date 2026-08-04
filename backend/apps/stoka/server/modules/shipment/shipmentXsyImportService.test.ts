@@ -23,7 +23,7 @@ async function workbookWithXsyRow(options: { quantityResult?: unknown; includeDi
   sheet.addRow(headers)
   const sourceRow = [
     'XSY', 'SC-1', 1000, 'External product', 'External product base', 'VESSEL 1', 'JKT', 2026,
-    new Date('2026-07-01T00:00:00Z'), '', 'SHANGHAI', options.eta ?? new Date('2026-08-01T00:00:00Z'), '', 'Carrier', 2,
+    new Date('2026-07-01T00:00:00Z'), '', 'SHANGHAI', options.eta ?? new Date('2099-08-01T00:00:00Z'), '', 'Carrier', 2,
     options.plainBlankQuantity ? '' : { formula: '=broken()', result: options.quantityResult ?? '#N/A' }, 'BC-100', 'BL-1', 'INV-1', 'PLAN', '', '', '', '', "20'GP",
   ]
   for (let index = 0; index < (options.rows ?? 1); index += 1) sheet.addRow(sourceRow)
@@ -56,7 +56,7 @@ describe('XSY shipment workbook import', () => {
     const response = await previewXsyShipmentImportResponse(pool, await workbookWithXsyRow())
 
     expect(response.source).toMatchObject({ kind: 'xsy', sheetName: 'XSY 2026', businessDate: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), formula: { recalculatedRows: 1, validRows: 1, missingRows: 0 } })
-    expect(response.rows[0]).toMatchObject({ sourceRow: 2, disposition: 'blocked', reason: 'row_validation_failed', bookingNo: 'BC-100', productValue: 'External product', product2Value: 'External product base', portOfDischarge: 'SHANGHAI', quantityTon: '40.000', etd: '2026-07-01', eta: '2026-08-01' })
+    expect(response.rows[0]).toMatchObject({ sourceRow: 2, disposition: 'blocked', reason: 'row_validation_failed', bookingNo: 'BC-100', productValue: 'External product', product2Value: 'External product base', portOfDischarge: 'SHANGHAI', quantityTon: '40.000', etd: '2026-07-01', eta: '2099-08-01' })
     expect(response.rows[0]).not.toHaveProperty('shipmentCode')
     expect(response.errors.map((issue) => issue.code)).toEqual(['XSY_PRODUCT_UNMAPPED', 'XSY_PORT_UNMAPPED'])
   })
