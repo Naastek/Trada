@@ -337,6 +337,55 @@ describe('Feishu approval importer', () => {
     )).rejects.toThrow('与当前 Seal 登录用户不匹配')
   })
 
+  it('tracks each user binding decision independently for every enabled Feishu connection', async () => {
+    const actor = { authUserId: 'operator-1', username: 'operator', displayName: '经办人' }
+    const connections = [
+      {
+        id: 'tenant-a', name: '租户 A', appId: 'cli-a', appSecret: 'secret-a', verificationToken: 'token-a',
+        approvalCode: 'approval-a', oauthRedirectUrl: 'https://seal.test/a/callback',
+        fields: { company: 'company', stampTypes: 'stamps', reason: 'reason', attachments: 'files' },
+        companyOptions: {}, stampOptions: {},
+      },
+      {
+        id: 'tenant-b', name: '租户 B', appId: 'cli-b', appSecret: 'secret-a', verificationToken: 'token-b',
+        approvalCode: 'approval-b', oauthRedirectUrl: 'https://seal.test/b/callback',
+        fields: { company: 'company', stampTypes: 'stamps', reason: 'reason', attachments: 'files' },
+        companyOptions: {}, stampOptions: {},
+      },
+    ] satisfies FeishuConnectionConfig[]
+    const api = {
+      exchangeOauthCode: vi.fn(async () => 'user-access-token'),
+      getUserInfo: vi.fn(async () => ({ user_id: 'feishu-a', name: '飞书经办人' })),
+    } as unknown as FeishuApiClient
+    const importer = new FeishuApprovalImporter(repository, store, connections, api, async (buffer) => buffer, async (buffer) => buffer)
+
+    expect(importer.bindingStatuses(actor)).toEqual([
+      expect.objectContaining({ connectionId: 'tenant-a', status: 'pending' }),
+      expect.objectContaining({ connectionId: 'tenant-b', status: 'pending' }),
+    ])
+
+    importer.skipIdentityBinding('tenant-b', actor)
+    const authorizeUrl = new URL(importer.authorizeUrl('tenant-a', actor))
+    await expect(importer.completeBinding(
+      'tenant-b', 'wrong-connection-code', authorizeUrl.searchParams.get('state') ?? '', actor,
+    )).rejects.toThrow('当前主体不匹配')
+    await importer.completeBinding('tenant-a', 'oauth-code', authorizeUrl.searchParams.get('state') ?? '', actor)
+
+    expect(importer.bindingStatuses(actor)).toEqual([
+      expect.objectContaining({ connectionId: 'tenant-a', status: 'bound', feishuUserName: '飞书经办人' }),
+      expect.objectContaining({ connectionId: 'tenant-b', status: 'skipped' }),
+    ])
+    expect(importer.bindingStatuses(admin)).toEqual([
+      expect.objectContaining({ connectionId: 'tenant-a', status: 'pending' }),
+      expect.objectContaining({ connectionId: 'tenant-b', status: 'pending' }),
+    ])
+    const adminAuthorizeUrl = new URL(importer.authorizeUrl('tenant-a', admin))
+    await expect(importer.completeBinding(
+      'tenant-a', 'admin-oauth-code', adminAuthorizeUrl.searchParams.get('state') ?? '', admin,
+    )).rejects.toThrow('已经绑定其他 Seal 用户')
+    expect(() => importer.skipIdentityBinding('tenant-a', actor)).toThrow('已经绑定')
+  })
+
   it('keeps an acknowledged approval event retryable when Feishu fetching fails', async () => {
     const connection = {
       id: 'tenant-a', name: '租户 A', appId: 'cli-test', appSecret: 'secret', verificationToken: 'correct-token',

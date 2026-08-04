@@ -338,6 +338,13 @@ export function sealDesignApprovalProofUrl(caseId: string, env: DesignModeEnv = 
 
 export function createSealDesignModeFetch(): typeof fetch {
   let inboxFailureAcknowledged = false
+  let feishuBindings: NonNullable<BootstrapPayload['feishuBindings']> = (designBootstrap.feishuConnections ?? []).map((connection) => ({
+    connectionId: connection.id,
+    connectionName: connection.name,
+    status: 'pending',
+    feishuUserName: '',
+    updatedAt: '',
+  }))
   return async (input, init) => {
     const method = (init?.method ?? 'GET').toUpperCase()
     const path = requestPath(input)
@@ -345,7 +352,19 @@ export function createSealDesignModeFetch(): typeof fetch {
 
     if (pathname === '/api/bootstrap') {
       const inboxFailurePreview = window.location.search.includes('design=inbox-error')
-      return jsonResponse(inboxFailurePreview && !inboxFailureAcknowledged ? designInboxFailureBootstrap : designBootstrap)
+      const selectedBootstrap = inboxFailurePreview && !inboxFailureAcknowledged ? designInboxFailureBootstrap : designBootstrap
+      return jsonResponse({ ...selectedBootstrap, feishuBindings })
+    }
+
+    const skipBindingMatch = pathname.match(/^\/api\/feishu\/connections\/([^/]+)\/skip-binding$/)
+    if (skipBindingMatch && method === 'POST') {
+      const connectionId = decodeURIComponent(skipBindingMatch[1])
+      feishuBindings = feishuBindings.map((binding) => binding.connectionId === connectionId ? {
+        ...binding,
+        status: 'skipped',
+        updatedAt: now,
+      } : binding)
+      return jsonResponse({ binding: feishuBindings.find((binding) => binding.connectionId === connectionId) })
     }
 
     if (pathname.endsWith('/api/feishu/import-failures/DESIGN-FEISHU-FAILURE-XLSX/acknowledge') && method === 'POST') {

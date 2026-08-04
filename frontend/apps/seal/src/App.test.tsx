@@ -223,6 +223,74 @@ describe('Seal workspace', () => {
     expect(appStyles).not.toContain('.error-banner')
   })
 
+  it('requires a first-login decision for every Feishu connection and keeps a later binding window', async () => {
+    const bindingBootstrap: BootstrapPayload = {
+      ...bootstrap,
+      feishuConnections: [
+        { id: 'tenant-a', name: '主体 A 飞书' },
+        { id: 'tenant-b', name: '主体 B 飞书' },
+      ],
+      feishuBindings: [
+        { connectionId: 'tenant-a', connectionName: '主体 A 飞书', status: 'pending', feishuUserName: '', updatedAt: '' },
+        { connectionId: 'tenant-b', connectionName: '主体 B 飞书', status: 'pending', feishuUserName: '', updatedAt: '' },
+      ],
+    }
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input)
+      if (path.includes('/api/feishu/connections/tenant-a/skip-binding')) {
+        return jsonResponse({ binding: { ...bindingBootstrap.feishuBindings![0], status: 'skipped', updatedAt: '2026-08-04T01:00:00.000Z' } })
+      }
+      if (path.includes('/api/feishu/connections/tenant-b/skip-binding')) {
+        return jsonResponse({ binding: { ...bindingBootstrap.feishuBindings![1], status: 'skipped', updatedAt: '2026-08-04T01:01:00.000Z' } })
+      }
+      return jsonResponse(bindingBootstrap)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    render(<App />)
+
+    const dialog = await screen.findByRole('dialog', { name: '绑定飞书账号' })
+    expect(within(dialog).queryByRole('button', { name: '关闭' })).not.toBeInTheDocument()
+    const tenantA = within(dialog).getByText('主体 A 飞书').closest('article')
+    const tenantB = within(dialog).getByText('主体 B 飞书').closest('article')
+    expect(tenantA).not.toBeNull()
+    expect(tenantB).not.toBeNull()
+
+    fireEvent.click(within(tenantA!).getByRole('button', { name: '不绑定' }))
+    await waitFor(() => expect(within(tenantA!).getByText('已选择不绑定')).toBeInTheDocument())
+    expect(screen.getByRole('dialog', { name: '绑定飞书账号' })).toBeInTheDocument()
+
+    fireEvent.click(within(tenantB!).getByRole('button', { name: '不绑定' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+    fireEvent.click(screen.getByRole('button', { name: '飞书账号' }))
+    const laterDialog = await screen.findByRole('dialog', { name: '飞书账号' })
+    expect(within(laterDialog).getAllByRole('button', { name: '继续绑定' })).toHaveLength(2)
+    expect(within(laterDialog).getByRole('button', { name: '关闭' })).toBeInTheDocument()
+  })
+
+  it.each([
+    ['pending', false],
+    ['bound', true],
+  ] as const)('only confirms an OAuth callback when bootstrap reports the connection as %s', async (status, shouldConfirm) => {
+    const toastEvents = collectToastEvents()
+    window.history.replaceState(null, '', '/trada/seal/?feishuBound=tenant-a')
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse({
+      ...bootstrap,
+      feishuConnections: [{ id: 'tenant-a', name: '主体 A 飞书' }],
+      feishuBindings: [{
+        connectionId: 'tenant-a', connectionName: '主体 A 飞书', status,
+        feishuUserName: status === 'bound' ? '飞书经办人' : '', updatedAt: '',
+      }],
+    })))
+
+    render(<App />)
+    await screen.findByRole('navigation', { name: 'Seal 导航' })
+    await waitFor(() => expect(new URLSearchParams(window.location.search).has('feishuBound')).toBe(false))
+
+    const success = toastEvents.some((event) => event.message === '飞书账号已绑定。' && event.tone === 'success')
+    expect(success).toBe(shouldConfirm)
+  })
+
   it('keeps the current page selected when the app reloads', async () => {
     window.history.replaceState(null, '', '/trada/seal/?view=archive&filter=mine#latest')
 
@@ -2054,7 +2122,7 @@ describe('Seal workspace', () => {
     await waitFor(() => expect(toastEvents).toContainEqual(expect.objectContaining({ message: '飞书连接已验证并保存。', tone: 'success' })))
     expect(await screen.findByLabelText('公司主体控件')).toBeInTheDocument()
     expect(screen.getByLabelText('附件控件')).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: '5. 飞书用户 ID × Trada 用户' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '5. 账号绑定纠错（管理员）' })).toBeInTheDocument()
     expect(screen.getByText(/飞书事件回调地址：.*tenant-b\/events/)).toBeInTheDocument()
 
     fireEvent.change(screen.getByLabelText('飞书用户 ID'), { target: { value: 'user-tenant-b' } })

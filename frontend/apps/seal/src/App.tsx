@@ -59,6 +59,7 @@ import {
   deleteCaseFile,
   fetchBootstrap,
   fetchFeishuBindUrl,
+  skipFeishuBinding,
   fetchFeishuAdminConfiguration,
   fetchFeishuApprovalOptions,
   finalizeCase,
@@ -548,6 +549,7 @@ export default function App() {
   const [feishuConnectionForm, setFeishuConnectionForm] = useState<FeishuConnectionForm>(EMPTY_FEISHU_CONNECTION_FORM)
   const [creatingFeishuConnection, setCreatingFeishuConnection] = useState(false)
   const [feishuConfigModalOpen, setFeishuConfigModalOpen] = useState(false)
+  const [feishuBindingModalOpen, setFeishuBindingModalOpen] = useState(false)
   const [finalizedCase, setFinalizedCase] = useState<SealCaseRecord | null>(null)
   const [feishuDraftSaveStatus, setFeishuDraftSaveStatus] = useState<FeishuDraftSaveStatus>('idle')
   const [feishuDraftSavedAt, setFeishuDraftSavedAt] = useState('')
@@ -612,6 +614,24 @@ export default function App() {
   const isSealAdmin = bootstrap?.currentUser.isPlatformAdmin === true || bootstrap?.currentUser.role === 'admin'
   const sealUsers = useMemo(() => bootstrap?.sealUsers ?? [], [bootstrap?.sealUsers])
   const feishuImportFailures = bootstrap?.feishuImportFailures ?? []
+  const feishuBindings = useMemo(() => {
+    if (!bootstrap) return []
+    if (bootstrap.feishuBindings) return bootstrap.feishuBindings
+    return (bootstrap.feishuConnections ?? []).map((connection) => {
+      const link = bootstrap.feishuIdentityLinks?.find((item) => item.connectionId === connection.id)
+      return {
+        connectionId: connection.id,
+        connectionName: connection.name,
+        status: link ? 'bound' as const : 'pending' as const,
+        feishuUserName: link?.feishuUserName ?? '',
+        updatedAt: link?.updatedAt ?? '',
+      }
+    })
+  }, [bootstrap])
+  const pendingFeishuBindings = useMemo(
+    () => feishuBindings.filter((binding) => binding.status === 'pending'),
+    [feishuBindings],
+  )
   const activeSealUsers = useMemo(
     () => sealUsers.slice()
       .sort((left, right) => left.displayName.localeCompare(right.displayName, 'zh-Hans-CN')),
@@ -799,6 +819,23 @@ export default function App() {
   useEffect(() => {
     void loadBootstrap()
   }, [loadBootstrap])
+
+  useEffect(() => {
+    if (pendingFeishuBindings.length > 0) setFeishuBindingModalOpen(true)
+  }, [pendingFeishuBindings])
+
+  useEffect(() => {
+    if (!bootstrap) return
+    const searchParams = new URLSearchParams(window.location.search)
+    const connectionId = searchParams.get('feishuBound')
+    if (!connectionId) return
+    if (feishuBindings.some((binding) => binding.connectionId === connectionId && binding.status === 'bound')) {
+      dispatchToast('飞书账号已绑定。', 'success')
+    }
+    searchParams.delete('feishuBound')
+    const search = searchParams.toString()
+    window.history.replaceState(window.history.state, '', `${window.location.pathname}${search ? `?${search}` : ''}${window.location.hash}`)
+  }, [bootstrap, feishuBindings])
 
   const loadFeishuAdmin = useCallback(async () => {
     setIsSaving(true)
@@ -1500,6 +1537,25 @@ export default function App() {
       window.location.assign(response.authorizeUrl)
     } catch (bindError) {
       setError(bindError instanceof Error ? bindError.message : '飞书账号绑定失败')
+      setIsSaving(false)
+    }
+  }
+
+  async function skipCurrentFeishuBinding(connectionId: string) {
+    setIsSaving(true)
+    setError('')
+    try {
+      const response = await skipFeishuBinding(connectionId)
+      setBootstrap((current) => current ? {
+        ...current,
+        feishuBindings: (current.feishuBindings ?? feishuBindings).map((binding) => (
+          binding.connectionId === connectionId ? response.binding : binding
+        )),
+      } : current)
+      if (pendingFeishuBindings.length <= 1) setFeishuBindingModalOpen(false)
+    } catch (skipError) {
+      setError(skipError instanceof Error ? skipError.message : '保存飞书绑定选择失败')
+    } finally {
       setIsSaving(false)
     }
   }
@@ -2260,6 +2316,9 @@ export default function App() {
             <strong>{bootstrap.currentUser.displayName || bootstrap.currentUser.username}</strong>
             <span>{permissionSummary(bootstrap.currentUser)}</span>
           </div>
+          {feishuBindings.length > 0 ? (
+            <IconButton disabled={loggingOut} label="飞书账号" icon={<Link2 size={15} />} light={false} onClick={() => setFeishuBindingModalOpen(true)} />
+          ) : null}
           <IconButton disabled={loggingOut} label="退出到登录页" icon={<LogOut size={15} />} light={false} onClick={logoutToLogin} />
         </>
       }
@@ -2300,6 +2359,19 @@ export default function App() {
                 <strong>{option.description}</strong>
               </a>
             ))}
+            {feishuBindings.length > 0 ? (
+              <button
+                className="mobile-menu__item"
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false)
+                  setFeishuBindingModalOpen(true)
+                }}
+              >
+                <Link2 aria-hidden="true" size={16} />
+                <span>飞书账号</span>
+              </button>
+            ) : null}
             <MobileMenuLogoutAction
               disabled={loggingOut}
               onLogout={logoutToLogin}
@@ -3023,7 +3095,7 @@ export default function App() {
                   })}>添加公司印章</Button>
                 </Panel>
 
-                <Panel title="5. 飞书用户 ID × Trada 用户" hint="当前飞书租户分别匹配；同一个 Trada 用户可以在多个飞书租户各绑定一次。">
+                <Panel title="5. 账号绑定纠错（管理员）" hint="用户默认通过飞书授权页面自助绑定；这里只用于管理员纠错或特殊情况兜底。">
                   <div className="archive-table-wrap table-viewport">
                     <table className="archive-table feishu-mapping-table">
                       <thead><tr><th>飞书连接</th><th>飞书用户</th><th>飞书用户 ID</th><th>Trada 用户</th><th>操作</th></tr></thead>
@@ -3037,7 +3109,7 @@ export default function App() {
                             <td><TextAction onClick={() => setFeishuIdentityForm({ connectionId: link.connectionId, feishuUserId: link.feishuUserId, feishuUserName: link.feishuUserName, authUserId: link.authUserId })}>编辑</TextAction><TextAction disabled={isSaving} onClick={() => void removeFeishuIdentity(link.id)}>解除</TextAction></td>
                           </tr>
                         })}
-                        {feishuAdmin.identityLinks.filter((link) => link.connectionId === selectedFeishuConnectionId).length === 0 ? <tr><td colSpan={5}>当前连接暂无匹配，请在下方填写飞书用户 ID 并选择对应的 Trada 用户。</td></tr> : null}
+                        {feishuAdmin.identityLinks.filter((link) => link.connectionId === selectedFeishuConnectionId).length === 0 ? <tr><td colSpan={5}>当前连接暂无绑定。请优先让用户从 Seal 的“飞书账号”窗口自助绑定；特殊情况可在下方手动纠错。</td></tr> : null}
                       </tbody>
                     </table>
                   </div>
@@ -3067,26 +3139,6 @@ export default function App() {
 
         {activeView === 'assets' && activeViewAccessible ? (
           <section className="assets-view">
-            {(bootstrap.feishuConnections?.length ?? 0) > 0 ? (
-              <section className="asset-list-panel" aria-label="飞书账号绑定">
-                <Panel title="飞书账号绑定" hint="每个飞书租户需要分别绑定一次，审批通过后会汇总到同一个 Seal 收件箱。">
-                  <div className="asset-list">
-                    {bootstrap.feishuConnections?.map((connection) => {
-                      const link = bootstrap.feishuIdentityLinks?.find((item) => item.connectionId === connection.id)
-                      return (
-                        <div className="upload-strip" key={connection.id}>
-                          <strong>{connection.name}</strong>
-                          <span className="muted">{link ? `已绑定：${link.feishuUserName || link.feishuUserId}` : '尚未绑定'}</span>
-                          <Button disabled={isSaving} onClick={() => void bindFeishuConnection(connection.id)}>
-                            {link ? '重新绑定' : '绑定飞书'}
-                          </Button>
-                        </div>
-                      )
-                    })}
-                  </div>
-                </Panel>
-              </section>
-            ) : null}
             <section className="asset-folder-panel" aria-label="印章文件夹">
               <Panel title="印章文件夹">
                 {!canMaintainStampLibrary ? (
@@ -3487,6 +3539,48 @@ export default function App() {
             </Modal>
           </section>
         ) : null}
+        <Modal
+          className="feishu-binding-modal"
+          closeOnEscape={pendingFeishuBindings.length === 0 && !isSaving}
+          hideCloseButton={pendingFeishuBindings.length > 0 || isSaving}
+          open={feishuBindingModalOpen}
+          title={pendingFeishuBindings.length > 0 ? '绑定飞书账号' : '飞书账号'}
+          titleIcon={<Link2 aria-hidden="true" size={18} />}
+          onClose={pendingFeishuBindings.length > 0 || isSaving ? () => undefined : () => setFeishuBindingModalOpen(false)}
+        >
+          <p className="muted">
+            每个飞书主体独立绑定。你可以只绑定自己使用的主体；选择不绑定后，仍可从这里继续绑定。
+          </p>
+          <div className="feishu-binding-list">
+            {feishuBindings.map((binding) => (
+              <article className="feishu-binding-card" key={binding.connectionId}>
+                <div>
+                  <strong>{binding.connectionName}</strong>
+                  <span className={`feishu-binding-status feishu-binding-status--${binding.status}`}>
+                    {binding.status === 'bound'
+                      ? `已绑定：${binding.feishuUserName || '飞书账号'}`
+                      : binding.status === 'skipped'
+                        ? '已选择不绑定'
+                        : '请选择是否绑定'}
+                  </span>
+                </div>
+                <div className="feishu-binding-actions">
+                  {binding.status === 'pending' ? (
+                    <Button disabled={isSaving} onClick={() => void skipCurrentFeishuBinding(binding.connectionId)}>不绑定</Button>
+                  ) : null}
+                  <Button disabled={isSaving} variant={binding.status === 'pending' ? 'primary' : 'secondary'} onClick={() => void bindFeishuConnection(binding.connectionId)}>
+                    {binding.status === 'bound' ? '重新绑定' : binding.status === 'skipped' ? '继续绑定' : '绑定飞书'}
+                  </Button>
+                </div>
+              </article>
+            ))}
+          </div>
+          {pendingFeishuBindings.length === 0 ? (
+            <ModalActions align="end">
+              <Button disabled={isSaving} onClick={() => setFeishuBindingModalOpen(false)}>关闭</Button>
+            </ModalActions>
+          ) : null}
+        </Modal>
         <Modal
           open={Boolean(finalizedCase)}
           title="正式提交成功"

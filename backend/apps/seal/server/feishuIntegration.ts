@@ -463,6 +463,19 @@ export class FeishuApprovalImporter {
     return this.store.listIdentityLinks(actor)
   }
 
+  bindingStatuses(actor: SealActor) {
+    return this.store.listBindingStatuses(this.publicConnections(), actor)
+  }
+
+  skipIdentityBinding(connectionId: string, actor: SealActor) {
+    const connection = this.connection(connectionId)
+    if (connection.enabled === false) throw new HttpError(409, '飞书连接已停用')
+    return {
+      ...this.store.skipIdentityBinding(connection.id, actor),
+      connectionName: connection.name,
+    }
+  }
+
   upsertIdentityLink(input: Parameters<FeishuStore['upsertIdentityLink']>[0], actor: SealActor) {
     return this.store.upsertIdentityLink(input, actor)
   }
@@ -779,7 +792,12 @@ export class FeishuApprovalImporter {
 
   authorizeUrl(connectionId: string, actor: SealActor) {
     const connection = this.connection(connectionId)
-    const statePayload = Buffer.from(JSON.stringify({ authUserId: actor.authUserId, exp: Date.now() + 10 * 60_000 })).toString('base64url')
+    if (connection.enabled === false) throw new HttpError(409, '飞书连接已停用')
+    const statePayload = Buffer.from(JSON.stringify({
+      authUserId: actor.authUserId,
+      connectionId: connection.id,
+      exp: Date.now() + 10 * 60_000,
+    })).toString('base64url')
     const signature = createHmac('sha256', connection.appSecret).update(statePayload).digest('base64url')
     const url = new URL('https://accounts.feishu.cn/open-apis/authen/v1/authorize')
     url.searchParams.set('client_id', connection.appId)
@@ -790,12 +808,14 @@ export class FeishuApprovalImporter {
 
   async completeBinding(connectionId: string, code: string, state: string, currentActor: SealActor) {
     const connection = this.connection(connectionId)
+    if (connection.enabled === false) throw new HttpError(409, '飞书连接已停用')
     const [payload, signature] = state.split('.')
     const expected = createHmac('sha256', connection.appSecret).update(payload ?? '').digest('base64url')
     if (!payload || !signature || !safeEqual(signature, expected)) throw new HttpError(401, '飞书绑定状态校验失败')
-    const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as { authUserId?: unknown; exp?: unknown }
+    const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as { authUserId?: unknown; connectionId?: unknown; exp?: unknown }
     const authUserId = textValue(parsed.authUserId)
     if (!authUserId || typeof parsed.exp !== 'number' || parsed.exp < Date.now()) throw new HttpError(401, '飞书绑定已过期')
+    if (textValue(parsed.connectionId) !== connection.id) throw new HttpError(401, '飞书绑定状态与当前主体不匹配')
     if (authUserId !== currentActor.authUserId) throw new HttpError(403, '飞书绑定状态与当前 Seal 登录用户不匹配')
     const profile = this.repository.getProfileByAuthUserId(authUserId)
     if (!profile || profile.status !== 'active') throw new HttpError(403, 'Seal 用户不存在或已停用')
@@ -809,7 +829,7 @@ export class FeishuApprovalImporter {
       feishuUserId,
       feishuUserName: textValue(user.name),
       authUserId,
-    }, { authUserId, username: profile.username, displayName: profile.displayName })
+    }, { authUserId, username: profile.username, displayName: profile.displayName }, { selfService: true })
   }
 }
 

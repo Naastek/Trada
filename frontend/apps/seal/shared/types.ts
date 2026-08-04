@@ -93,6 +93,14 @@ export interface FeishuIdentityLink {
   updatedAt: string
 }
 
+export interface FeishuBindingStatus {
+  connectionId: string
+  connectionName: string
+  status: 'bound' | 'skipped' | 'pending'
+  feishuUserName: string
+  updatedAt: string
+}
+
 export interface FeishuApprovalFieldMapping {
   company: string
   stampTypes: string

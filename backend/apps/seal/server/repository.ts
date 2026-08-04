@@ -382,6 +382,17 @@ function ensureSchema(db: DatabaseSync) {
     create index if not exists seal_feishu_identity_links_auth_user_idx
       on seal_feishu_identity_links(auth_user_id, connection_id);
 
+    create table if not exists seal_feishu_binding_preferences (
+      connection_id text not null,
+      auth_user_id text not null,
+      choice text not null check(choice in ('skipped')),
+      updated_at text not null,
+      primary key(connection_id, auth_user_id)
+    );
+
+    create index if not exists seal_feishu_binding_preferences_auth_user_idx
+      on seal_feishu_binding_preferences(auth_user_id, connection_id);
+
     create table if not exists seal_feishu_connections (
       id text primary key,
       name text not null,

@@ -341,6 +341,39 @@ describe('Seal API', () => {
     }
   })
 
+  it('exposes and persists the current user binding choice per Feishu connection', async () => {
+    const actor = { authUserId: 'auth-user-1', username: 'operator', displayName: 'Operator' }
+    const store = createFeishuStore(join(runtimeDir, 'seal.sqlite'), repository)
+    const connection = {
+      id: 'tenant-a', name: '主体 A 飞书', appId: 'cli-test', appSecret: 'secret', verificationToken: 'token',
+      approvalCode: 'approval-1', oauthRedirectUrl: 'https://seal.test/callback',
+      fields: { company: 'company', stampTypes: 'stamps', reason: 'reason', attachments: 'files' },
+      companyOptions: {}, stampOptions: {},
+    } satisfies FeishuConnectionConfig
+    const importer = new FeishuApprovalImporter(
+      repository, store, [connection], {} as FeishuApiClient,
+      async (buffer) => buffer, async (buffer) => buffer,
+    )
+    const app = createApp(repository, { authOverride: actor, feishuImporter: importer })
+    try {
+      const initial = await request(app).get('/api/bootstrap').expect(200)
+      expect(initial.body.feishuBindings).toEqual([
+        expect.objectContaining({ connectionId: 'tenant-a', connectionName: '主体 A 飞书', status: 'pending' }),
+      ])
+
+      const choice = await request(app).post('/api/feishu/connections/tenant-a/skip-binding').expect(200)
+      expect(choice.body.binding).toEqual(expect.objectContaining({
+        connectionId: 'tenant-a', connectionName: '主体 A 飞书', status: 'skipped',
+      }))
+      const skipped = await request(app).get('/api/bootstrap').expect(200)
+      expect(skipped.body.feishuBindings).toEqual([
+        expect.objectContaining({ connectionId: 'tenant-a', status: 'skipped' }),
+      ])
+    } finally {
+      store.close()
+    }
+  })
+
   it.each(['bridge', 'off'] as const)(
     'fails closed when Seal is constructed with unsupported %s authentication',
     async (platformAuthMode) => {

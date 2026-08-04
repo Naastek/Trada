@@ -348,7 +348,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       await attachActor(request as AuthenticatedRequest, repository, options)
       const actor = requireActor(request as AuthenticatedRequest)
       await options.feishuImporter.completeBinding(stringParam(request, 'connectionId'), code, state, actor)
-      response.redirect('/trada/seal/?feishuBound=1')
+      response.redirect(`/trada/seal/?feishuBound=${encodeURIComponent(stringParam(request, 'connectionId'))}`)
     } catch (error) {
       next(error)
     }
@@ -439,6 +439,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
         : [],
       feishuConnections: options.feishuImporter?.publicConnections() ?? [],
       feishuIdentityLinks: options.feishuImporter ? options.feishuImporter.listIdentityLinks(actor) : [],
+      feishuBindings: options.feishuImporter ? options.feishuImporter.bindingStatuses(actor) : [],
       feishuImportFailures: options.feishuImporter ? options.feishuImporter.listTerminalImportFailures(actor) : [],
       manualCaseCreationEnabled: options.allowManualCases !== false,
     })
@@ -448,6 +449,14 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     const actor = requireActor(request as AuthenticatedRequest)
     if (!options.feishuImporter) throw new HttpError(404, '飞书集成未配置')
     response.json({ authorizeUrl: options.feishuImporter.authorizeUrl(stringParam(request, 'connectionId'), actor) })
+  })
+
+  app.post('/api/feishu/connections/:connectionId/skip-binding', (request, response) => {
+    const actor = requireActor(request as AuthenticatedRequest)
+    if (!options.feishuImporter) throw new HttpError(404, '飞书集成未配置')
+    response.json({
+      binding: options.feishuImporter.skipIdentityBinding(stringParam(request, 'connectionId'), actor),
+    })
   })
 
   app.post('/api/feishu/import-failures/:batchId/acknowledge', (request, response) => {

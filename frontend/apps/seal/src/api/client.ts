@@ -2,6 +2,7 @@ import { TRADA_API_BASE_PATHS } from '@trada/shared/runtimeTopology'
 import { createBrowserTransport, requestErrorStatus as browserRequestErrorStatus } from '@trada/shared/browserTransport'
 import type {
   FeishuAdminConnection,
+  FeishuBindingStatus,
   FeishuApprovalOptionControl,
   FeishuApprovalFieldMapping,
   FeishuCompanyOptionMapping,
@@ -88,12 +89,19 @@ export interface BootstrapPayload {
   }
   feishuConnections?: Array<{ id: string; name: string }>
   feishuIdentityLinks?: FeishuIdentityLink[]
+  feishuBindings?: FeishuBindingStatus[]
   feishuImportFailures?: FeishuImportFailure[]
   manualCaseCreationEnabled?: boolean
 }
 
 export function fetchFeishuBindUrl(connectionId: string) {
   return requestJson<{ authorizeUrl: string }>(`/api/feishu/connections/${encodeURIComponent(connectionId)}/bind`)
+}
+
+export function skipFeishuBinding(connectionId: string) {
+  return requestJson<{ binding: FeishuBindingStatus }>(`/api/feishu/connections/${encodeURIComponent(connectionId)}/skip-binding`, {
+    method: 'POST',
+  })
 }
 
 export interface FeishuAdminConfiguration {

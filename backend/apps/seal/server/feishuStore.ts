@@ -5,6 +5,7 @@ import { DatabaseSync } from 'node:sqlite'
 
 import type {
   FeishuApprovalBatch,
+  FeishuBindingStatus,
   FeishuApprovalFieldMapping,
   FeishuCompanyOptionMapping,
   FeishuConnectionMapping,
@@ -92,8 +93,10 @@ export interface FeishuStore {
   getConnectionDraft(actor: SealActor): StoredFeishuConnectionDraft | null
   saveConnectionDraft(input: FeishuConnectionDraftInput, actor: SealActor): StoredFeishuConnectionDraft
   deleteConnectionDraft(actor: SealActor): void
-  upsertIdentityLink(input: UpsertFeishuIdentityLinkInput, actor: SealActor): FeishuIdentityLink
+  upsertIdentityLink(input: UpsertFeishuIdentityLinkInput, actor: SealActor, options?: { selfService?: boolean }): FeishuIdentityLink
   listIdentityLinks(actor: SealActor): FeishuIdentityLink[]
+  listBindingStatuses(connections: Array<{ id: string; name: string }>, actor: SealActor): FeishuBindingStatus[]
+  skipIdentityBinding(connectionId: string, actor: SealActor): FeishuBindingStatus
   deleteIdentityLink(id: string, actor: SealActor): { deletedLinkId: string }
   getConnectionMapping(connectionId: string): FeishuConnectionMapping | null
   saveConnectionMapping(input: {
@@ -526,7 +529,7 @@ export function createFeishuStore(sqlitePath: string, repository: Repository, en
       }
       return getConnectionConfig(id)!
     },
-    upsertIdentityLink(input, actor) {
+    upsertIdentityLink(input, actor, options) {
       const connectionId = input.connectionId.trim()
       const feishuUserId = input.feishuUserId.trim()
       const authUserId = input.authUserId.trim()
@@ -537,13 +540,14 @@ export function createFeishuStore(sqlitePath: string, repository: Repository, en
       if (profile.status !== 'active') throw new HttpError(409, '不能绑定已停用的 Seal 用户')
       if (!canReceiveFeishuCases(authUserId)) throw new HttpError(409, '该 Seal 用户缺少接收和执行飞书用印任务所需的权限')
       const timestamp = nowIso()
-      const existing = findLink(connectionId, feishuUserId)
-      const existingForAuthUser = findLinkByAuthUser(connectionId, authUserId)
-      if (existing && existing.authUserId !== authUserId && !canManageFeishu(actor)) {
-        throw new HttpError(409, '该飞书用户已经绑定其他 Seal 用户，请联系管理员处理')
-      }
+      let savedLink: FeishuIdentityLink | null = null
+      db.exec('begin immediate')
       try {
-        db.exec('begin immediate')
+        const existing = findLink(connectionId, feishuUserId)
+        const existingForAuthUser = findLinkByAuthUser(connectionId, authUserId)
+        if (existing && existing.authUserId !== authUserId && (options?.selfService || !canManageFeishu(actor))) {
+          throw new HttpError(409, '该飞书用户已经绑定其他 Seal 用户，请联系管理员处理')
+        }
         if (existingForAuthUser && existingForAuthUser.id !== existing?.id) {
           db.prepare('delete from seal_feishu_identity_links where id = ?').run(existingForAuthUser.id)
         }
@@ -559,13 +563,18 @@ export function createFeishuStore(sqlitePath: string, repository: Repository, en
           existing?.id ?? createId('feishu-link'), connectionId, feishuUserId,
           input.feishuUserName?.trim() ?? '', authUserId, existing?.createdAt ?? timestamp, timestamp,
         )
+        db.prepare(
+          'delete from seal_feishu_binding_preferences where connection_id = ? and auth_user_id = ?',
+        ).run(connectionId, authUserId)
         recordAudit('', actor, 'feishu_identity_link_updated', { connectionId, feishuUserId, authUserId })
+        savedLink = findLink(connectionId, feishuUserId)
         db.exec('commit')
-      } catch {
+      } catch (error) {
         try { db.exec('rollback') } catch { /* Transaction may not have started. */ }
+        if (error instanceof HttpError) throw error
         throw new HttpError(409, '该飞书租户下的 Seal 用户或飞书用户已绑定')
       }
-      return findLink(connectionId, feishuUserId)!
+      return savedLink!
     },
     listIdentityLinks(actor) {
       const rows = canManageFeishu(actor)
@@ -574,6 +583,65 @@ export function createFeishuStore(sqlitePath: string, repository: Repository, en
       const result: FeishuIdentityLink[] = []
       for (const row of rows as unknown as LinkRow[]) result.push(mapLink(row))
       return result
+    },
+    listBindingStatuses(connections, actor) {
+      const linkRows = db.prepare(
+        'select * from seal_feishu_identity_links where auth_user_id = ? order by connection_id',
+      ).all(actor.authUserId) as unknown as LinkRow[]
+      const links = new Map(linkRows.map((row) => {
+        const link = mapLink(row)
+        return [link.connectionId, link]
+      }))
+      const skippedRows = db.prepare(
+        `select connection_id, updated_at from seal_feishu_binding_preferences
+         where auth_user_id = ? and choice = 'skipped'`,
+      ).all(actor.authUserId) as unknown as Array<{ connection_id: string; updated_at: string }>
+      const skipped = new Map(skippedRows.map((row) => [row.connection_id, row.updated_at]))
+      return connections.map((connection) => {
+        const link = links.get(connection.id)
+        if (link) return {
+          connectionId: connection.id,
+          connectionName: connection.name,
+          status: 'bound' as const,
+          feishuUserName: link.feishuUserName,
+          updatedAt: link.updatedAt,
+        }
+        const skippedAt = skipped.get(connection.id)
+        return {
+          connectionId: connection.id,
+          connectionName: connection.name,
+          status: skippedAt ? 'skipped' as const : 'pending' as const,
+          feishuUserName: '',
+          updatedAt: skippedAt ?? '',
+        }
+      })
+    },
+    skipIdentityBinding(connectionId, actor) {
+      const normalizedConnectionId = connectionId.trim()
+      const timestamp = nowIso()
+      db.exec('begin immediate')
+      try {
+        if (findLinkByAuthUser(normalizedConnectionId, actor.authUserId)) {
+          throw new HttpError(409, '当前飞书主体已经绑定，无需选择不绑定')
+        }
+        db.prepare(
+          `insert into seal_feishu_binding_preferences(connection_id, auth_user_id, choice, updated_at)
+           values(?, ?, 'skipped', ?)
+           on conflict(connection_id, auth_user_id) do update set choice = 'skipped', updated_at = excluded.updated_at`,
+        ).run(normalizedConnectionId, actor.authUserId, timestamp)
+        recordAudit('', actor, 'feishu_identity_binding_skipped', { connectionId: normalizedConnectionId })
+        db.exec('commit')
+      } catch (error) {
+        db.exec('rollback')
+        throw error
+      }
+      return {
+        connectionId: normalizedConnectionId,
+        connectionName: '',
+        status: 'skipped',
+        feishuUserName: '',
+        updatedAt: timestamp,
+      }
     },
     deleteIdentityLink(id, actor) {
       if (!canManageFeishu(actor)) throw new HttpError(403, '无权删除飞书用户绑定')
