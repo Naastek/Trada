@@ -1,7 +1,9 @@
 import { readFile } from 'node:fs/promises'
 import fontkit from '@pdf-lib/fontkit'
+import sharp from 'sharp'
 import { describe, expect, it, vi } from 'vitest'
-import { PDFDocument, StandardFonts } from 'pdf-lib'
+import { PDFDict, PDFDocument, PDFName, PDFString, StandardFonts } from 'pdf-lib'
+import { renderPdfPageWithPoppler } from './pdfPreviewRenderer.js'
 import { extractDirectUnicodeOverlayText, extractPdfText, hasUsablePdfText, normalizeOcrText, PdfOcrError } from './pdfTextExtractor.js'
 
 async function pdf(text = '') {
@@ -12,14 +14,39 @@ async function pdf(text = '') {
 }
 
 async function directOverlayPdf(text: string) {
-  const document = await PDFDocument.create()
-  document.registerFontkit(fontkit)
-  const page = document.addPage()
-  const font = await document.embedFont(await readFile(new URL('./assets/NotoSansCJKsc-Regular.otf', import.meta.url)), { subset: true })
-  page.drawText('电子发票 项目名称 规格型号 单位 数量 单价 金额 税率/征收率 税额', { x: 30, y: 700, font })
+  const source = await PDFDocument.create()
+  source.registerFontkit(fontkit)
+  const sourcePage = source.addPage()
+  const font = await source.embedFont(await readFile(new URL('./assets/NotoSansCJKsc-Regular.otf', import.meta.url)), { subset: true })
+  sourcePage.drawText('电子发票 项目名称 规格型号 单位 数量 单价 金额 税率/征收率 税额', { x: 30, y: 700, font })
+  const document = await PDFDocument.load(await source.save())
+  const page = document.getPages()[0]!
+  const fonts = document.context.lookup(page.node.Resources().get(PDFName.of('Font')), PDFDict)
+  const fontName = fonts.keys()[0]!.decodeText()
   const utf16 = Buffer.alloc(text.length * 2)
   Array.from(text).forEach((character, index) => utf16.writeUInt16BE(character.charCodeAt(0), index * 2))
-  const stream = document.context.flateStream(Buffer.concat([Buffer.from('BT ('), utf16, Buffer.from(') Tj ET')]))
+  const stream = document.context.flateStream(Buffer.concat([Buffer.from(`BT /${fontName} 10 Tf (`), utf16, Buffer.from(') Tj ET')]))
+  page.node.addContentStream(document.context.register(stream))
+  return Buffer.from(await document.save())
+}
+
+async function gbkRailwayOverlayPdf(renderMode = 0) {
+  const document = await PDFDocument.create()
+  const page = document.addPage([595, 397])
+  const descriptor = document.context.register(document.context.obj({ Type: PDFName.of('FontDescriptor'), FontName: PDFName.of('SimSun'), Flags: 4, FontBBox: [0, -200, 1000, 900], ItalicAngle: 0, Ascent: 859, Descent: -141, CapHeight: 859, StemV: 80 }))
+  const cidSystemInfo = document.context.obj({ Registry: PDFString.of('Adobe'), Ordering: PDFString.of('GB1'), Supplement: 5 })
+  const descendant = document.context.register(document.context.obj({ Type: PDFName.of('Font'), Subtype: PDFName.of('CIDFontType2'), BaseFont: PDFName.of('SimSun'), CIDSystemInfo: cidSystemInfo, FontDescriptor: descriptor, DW: 1000 }))
+  const font = document.context.register(document.context.obj({ Type: PDFName.of('Font'), Subtype: PDFName.of('Type0'), BaseFont: PDFName.of('SimSun'), Encoding: PDFName.of('GBK-EUC-H'), DescendantFonts: [descendant] }))
+  page.node.set(PDFName.of('Resources'), document.context.obj({ Font: document.context.obj({ FoxitGbk: font }) }))
+  const lines = [
+    [350, 'b5e7d7d3b7a2c6b1a3a8ccfac2b7b5e7d7d3bfcdc6b1a3a9'],
+    [320, 'b7a2c6b1bac5c2eb3a3236343239313231303530303033343532333735'],
+    [280, 'bababfda20473130343220b3a4c9b3c4cf203036b3b5313643bac520b6feb5c8d7f9'],
+    [240, 'c6b1bcdb3a3231322e3030'],
+    [180, 'b5e7d7d3bfcdc6b1bac53a32313035303734303836303732343932343735303932303236'],
+    [120, 'c2f2c6b1c7ebb5bd313233303620b7a2bbf5c7ebb5bd3935333036'],
+  ] as const
+  const stream = document.context.flateStream(Buffer.concat(lines.flatMap(([y, hex]) => [Buffer.from(`BT /FoxitGbk 14 Tf ${renderMode} Tr 1 0 0 1 30 ${y} Tm [`), Buffer.from('('), Buffer.from(hex, 'hex'), Buffer.from(')] TJ ET\n')])) )
   page.node.addContentStream(document.context.register(stream))
   return Buffer.from(await document.save())
 }
@@ -35,7 +62,7 @@ describe('PDF text extraction', () => {
     expect(extracted.text).toContain('餐饮服务')
   })
 
-  it('runs OCR for railway invoices whose long embedded layer omits the visible Chinese labels', async () => {
+  it('keeps a strong sparse railway text layer when its unique fare is already recoverable', async () => {
     const embedded = [
       '12306 95306',
       ':26449123471000331072',
@@ -55,9 +82,10 @@ describe('PDF text extraction', () => {
       '26449123471000331072-电子发票.pdf',
     )
 
-    expect(ocrPage).toHaveBeenCalledOnce()
-    expect(extracted).toMatchObject({ method: 'ocr', pagesProcessed: 1, pagesTotal: 1, truncated: false })
-    expect(extracted.text).toContain('票价 ¥261.00')
+    expect(ocrPage).not.toHaveBeenCalled()
+    expect(extracted).toMatchObject({ method: 'pdf_text', pagesProcessed: 1, pagesTotal: 1, truncated: false })
+    expect(extracted.text).toContain('G6102')
+    expect(extracted.text).toContain('261.00')
   })
 
   it('keeps a railway invoice in manual OCR review when forced OCR returns no text', async () => {
@@ -121,6 +149,26 @@ describe('PDF text extraction', () => {
     expect(ocrPage).not.toHaveBeenCalled()
     expect(extracted).toMatchObject({ method: 'pdf_text', pagesProcessed: 1, pagesTotal: 1, truncated: false })
     expect(extracted.text).toContain('*餐饮服务*餐费')
+  })
+
+  it('recovers a Foxit GBK railway invoice overlay without relying on its downloaded filename', async () => {
+    const ocrPage = vi.fn(async () => 'OCR should not run')
+    const extracted = await extractPdfText(await gbkRailwayOverlayPdf(), ocrPage, '26429121050003452375.pdf')
+
+    expect(ocrPage).not.toHaveBeenCalled()
+    expect(extracted).toMatchObject({ method: 'pdf_text', pagesProcessed: 1, pagesTotal: 1, truncated: false })
+    expect(extracted.text).toContain('电子发票（铁路电子客票）')
+    expect(extracted.text).toContain('票价:212.00')
+  })
+
+  it('does not recover an invisible Foxit GBK text layer', async () => {
+    await expect(extractDirectUnicodeOverlayText(await gbkRailwayOverlayPdf(3))).resolves.toBe('')
+  })
+
+  it('renders the accepted Foxit GBK fixture as visible page content', async () => {
+    const preview = await renderPdfPageWithPoppler(await gbkRailwayOverlayPdf())
+    const { data } = await sharp(preview).grayscale().raw().toBuffer({ resolveWithObject: true })
+    expect([...data].filter((value) => value < 180).length).toBeGreaterThan(1_000)
   })
 
   it('bounds recovered overlay text from highly compressible content streams', async () => {

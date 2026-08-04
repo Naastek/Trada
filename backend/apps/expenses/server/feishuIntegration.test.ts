@@ -215,7 +215,7 @@ async function fixture(
   const repository = {
     getBatchExportDetail: vi.fn(() => detail), beginBatchExport: vi.fn(() => detail), releaseBatchExport: vi.fn(), markBatchSubmitted: vi.fn(),
     effectiveRules: vi.fn(() => ({ categories: [{ name: '差旅费' }, { name: '交通费' }] })),
-    getPdfExportSettings: vi.fn(() => ({ separator: '/', top_left: { fields: ['sequence'] }, top_right: { fields: ['filename'] }, bottom_left: { fields: ['category'] }, bottom_right: { fields: ['amount'] } })),
+    getPdfExportSettings: vi.fn(() => ({ separator: '/', fields: ['sequence', 'filename', 'category', 'amount'] })),
     recordBatchExport: vi.fn(), recordBatchFeishuSubmission: vi.fn(),
   } as unknown as Repository
   const f = config().fields
@@ -1749,16 +1749,38 @@ describe('Feishu API client', () => {
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/approval/v4/approvals/approval-1/subscribe'))).toBe(true)
   })
 
-  it('recovers an already-created approval by uuid after Feishu reports an idempotency conflict', async () => {
+  it('recovers an already-created approval by listing real instance codes after Feishu reports an idempotency conflict', async () => {
     const fetchMock = vi.fn(async (...args: [url: string | URL | Request, init?: RequestInit]) => {
       const [url, init] = args; const target = String(url)
       if (target.includes('tenant_access_token')) return new Response(JSON.stringify({ code: 0, tenant_access_token: 'tenant-token', expire: 3600 }), { status: 200 })
+      if (target.includes('/instances/query')) return new Response(JSON.stringify({ code: 0, data: { instance_list: [{ approval: { code: 'approval-1' }, instance: { code: 'real-instance-code', start_time: '1784509200000', user_id: 'u1' } }], has_more: false } }), { status: 200 })
       if (init?.method === 'POST') return new Response(JSON.stringify({ code: 60012, msg: 'uuid conflict' }), { status: 200 })
-      return new Response(JSON.stringify({ code: 0, data: { instance_code: 'recovered-instance' } }), { status: 200 })
+      if (target.includes('/instances/real-instance-code?')) return new Response(JSON.stringify({ code: 0, data: { instance_code: 'real-instance-code', uuid: 'uuid-1' } }), { status: 200 })
+      return new Response(JSON.stringify({ code: 1390003, msg: 'instance code not found' }), { status: 400 })
     })
     const api = createExpensesFeishuApi(fetchMock as typeof fetch)
     const connection = { id: 'primary', ...config(), appSecret: 'app-secret', hasAppSecret: true, revision: 1, updatedAt: 'now' } satisfies FeishuConnection
-    await expect(api.createInstance(connection, { userId: 'u1', uuid: 'uuid-1', form: [] })).resolves.toBe('recovered-instance')
-    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/instances/uuid-1?user_id_type=user_id'))).toBe(true)
+    await expect(api.createInstance(connection, { userId: 'u1', uuid: 'uuid-1', createdAt: '2026-07-19T01:00:00.000Z', form: [] })).resolves.toBe('real-instance-code')
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/instances/query'))).toBe(true)
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/instances/real-instance-code?user_id_type=user_id'))).toBe(true)
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/instances/uuid-1?user_id_type=user_id'))).toBe(false)
+  })
+
+  it('returns an actionable gateway timeout when Feishu neither completes creation nor exposes a matching uuid', async () => {
+    const fetchMock = vi.fn(async (...args: [url: string | URL | Request, init?: RequestInit]) => {
+      const [url, init] = args; const target = String(url)
+      if (target.includes('tenant_access_token')) return new Response(JSON.stringify({ code: 0, tenant_access_token: 'tenant-token', expire: 3600 }), { status: 200 })
+      if (target.includes('/instances/query')) return new Response(JSON.stringify({ code: 0, data: { instance_list: [{ approval: { code: 'approval-1' }, instance: { code: 'stalled-instance', start_time: '1784422800000', user_id: 'u1' } }], has_more: false } }), { status: 200 })
+      if (target.includes('/instances/stalled-instance?')) return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(init.signal?.reason), { once: true })
+      })
+      if (init?.method === 'POST') throw Object.assign(new Error('The operation was aborted due to timeout'), { name: 'TimeoutError' })
+      throw new Error(`unexpected Feishu request: ${target}`)
+    })
+    const api = createExpensesFeishuApi(fetchMock as typeof fetch, { instanceRecoveryBudgetMs: 25 })
+    const connection = { id: 'primary', ...config(), appSecret: 'app-secret', hasAppSecret: true, revision: 1, updatedAt: 'now' } satisfies FeishuConnection
+
+    await expect(api.createInstance(connection, { userId: 'u1', uuid: 'uuid-timeout', createdAt: '2026-07-19T01:00:00.000Z', form: [] }))
+      .rejects.toMatchObject({ status: 504, message: '飞书创建审批超时，未发现已创建的审批，请稍后重试' })
   })
 })

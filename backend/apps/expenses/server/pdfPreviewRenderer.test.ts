@@ -29,4 +29,20 @@ describe('PDF preview renderer', () => {
     expect([firstMetadata.width, firstMetadata.height]).toEqual([2_400, 1_600])
     expect([secondMetadata.width, secondMetadata.height]).toEqual([1_600, 2_400])
   })
+
+  it('renders the visible CropBox when it is smaller than the MediaBox', async () => {
+    const document = await PDFDocument.create()
+    const page = document.addPage([300, 600])
+    page.setCropBox(0, 300, 300, 300)
+    page.drawText('Visible invoice area', {
+      x: 20,
+      y: 450,
+      font: await document.embedFont(StandardFonts.Helvetica),
+    })
+
+    const preview = await renderPdfPageWithPoppler(Buffer.from(await document.save()))
+    const metadata = await sharp(preview).metadata()
+
+    expect([metadata.width, metadata.height]).toEqual([2_400, 2_400])
+  })
 })

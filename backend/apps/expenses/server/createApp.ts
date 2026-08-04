@@ -15,6 +15,7 @@ import { hasValidInternalPlatformToken, INTERNAL_PLATFORM_TOKEN_HEADER } from '@
 
 import { attachActor, requireActor, type AuthOptions, type AuthenticatedRequest } from './auth.js'
 import { HttpError } from './httpError.js'
+import { sortInvoicesByIssueDate } from './invoiceDate.js'
 import { recognizeInvoiceTax } from './invoiceTax.js'
 import type { ExpensesFeishuIntegration } from './feishuIntegration.js'
 import { extractImageText, extractPdfText, InvalidPdfError, PdfOcrError, type OcrPage } from './pdfTextExtractor.js'
@@ -304,18 +305,20 @@ export function assertBatchInformationConfirmed(items: BatchItem[]) {
   if (missingTaxAmounts.length) throw new HttpError(400, `还有 ${missingTaxAmounts.length} 张增值税专用发票未填写税额，请核对后再导出。`)
 }
 function compactLabel(value: string, max = 28) { const clean = value.replace(/\s+/g, ' ').trim(); return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean }
-const PDF_ANNOTATION_BAND_HEIGHT = 28
-function drawCornerLabel(page: PDFPage, font: PDFFont, text: string, corner: 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right') {
-  const margin = 12
-  const maxWidth = page.getWidth() / 2 - margin * 2
-  let fontSize = 8
-  let clean = text.replace(/\s+/g, ' ').trim()
-  while (fontSize > 5 && font.widthOfTextAtSize(clean, fontSize) > maxWidth) fontSize -= 0.5
-  while (clean.length > 1 && font.widthOfTextAtSize(clean, fontSize) > maxWidth) clean = `${clean.slice(0, -2)}…`
-  const width = font.widthOfTextAtSize(clean, fontSize)
-  const x = corner.endsWith('right') ? page.getWidth() - margin - width : margin
-  const y = corner.startsWith('top') ? page.getHeight() - PDF_ANNOTATION_BAND_HEIGHT + 10 : 10
-  page.drawText(clean, { x, y, size: fontSize, font, color: rgb(0.08, 0.16, 0.13) })
+function wrapPdfText(font: PDFFont, text: string, fontSize: number, maxWidth: number) {
+  const lines: string[] = []
+  let current = ''
+  for (const character of text.replace(/\s+/g, ' ').trim()) {
+    const candidate = `${current}${character}`
+    if (current && font.widthOfTextAtSize(candidate, fontSize) > maxWidth) {
+      lines.push(current.trim())
+      current = character
+    } else {
+      current = candidate
+    }
+  }
+  if (current.trim()) lines.push(current.trim())
+  return lines
 }
 export function reimbursementDate(now: Date) {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now)
@@ -334,12 +337,18 @@ function cornerText(field: PdfExportField, item: BatchItem, exportDate: string, 
   }
   return values[field]
 }
-function drawConfiguredCorners(page: PDFPage, font: PDFFont, config: PdfExportSettings, exportDate: string, item: BatchItem, index: number) {
-  for (const [key, corner] of [['top_left', 'top-left'], ['top_right', 'top-right'], ['bottom_left', 'bottom-left'], ['bottom_right', 'bottom-right']] as const) {
-    const selection = config[key]
-    const text = selection.fields.map((field) => cornerText(field, item, exportDate, index)).join(` ${config.separator} `)
-    if (text) drawCornerLabel(page, font, text, corner)
-  }
+function pdfInfoLayout(font: PDFFont, config: PdfExportSettings, exportDate: string, item: BatchItem, index: number, pageWidth: number) {
+  const margin = 14
+  const text = config.fields.map((field) => cornerText(field, item, exportDate, index)).join(` ${config.separator} `)
+  const lines = text ? wrapPdfText(font, text, 8, Math.max(40, pageWidth - margin * 2)) : ['未配置信息项']
+  return { height: Math.max(64, 38 + lines.length * 11), lines }
+}
+function drawPdfInfoBand(page: PDFPage, font: PDFFont, height: number, lines: string[]) {
+  const margin = 14
+  page.drawRectangle({ x: 0, y: 0, width: page.getWidth(), height, color: rgb(0.965, 0.976, 0.972) })
+  page.drawLine({ start: { x: 0, y: height }, end: { x: page.getWidth(), y: height }, thickness: 0.7, color: rgb(0.72, 0.78, 0.75) })
+  page.drawText('发票信息', { x: margin, y: height - 18, size: 8, font, color: rgb(0.18, 0.34, 0.28) })
+  lines.forEach((line, lineIndex) => page.drawText(line, { x: margin, y: height - 34 - lineIndex * 11, size: 8, font, color: rgb(0.08, 0.16, 0.13) }))
 }
 
 export async function buildExpenseWorkbook(detail: { items: BatchItemForExport[] }) {
@@ -347,6 +356,7 @@ export async function buildExpenseWorkbook(detail: { items: BatchItemForExport[]
   const sheet = workbook.addWorksheet('报销台账')
   sheet.columns = [
     { header: '序号', key: 'number', width: 10 },
+    { header: '开票日期', key: 'invoiceDate', width: 14, style: { numFmt: 'yyyy-mm-dd' } },
     { header: '发票名称', key: 'filename', width: 42 },
     { header: '归属的报销类目', key: 'category', width: 24 },
     { header: '金额', key: 'amount', width: 16, style: { numFmt: '¥#,##0.00' } },
@@ -354,8 +364,9 @@ export async function buildExpenseWorkbook(detail: { items: BatchItemForExport[]
     { header: '税额', key: 'taxAmount', width: 16, style: { numFmt: '¥#,##0.00' } },
     { header: '备注', key: 'note', width: 42 },
   ]
-  exportRows(detail.items).forEach((item, index) => sheet.addRow({
+  sortInvoicesByIssueDate(exportRows(detail.items)).forEach((item, index) => sheet.addRow({
     number: index + 1,
+    invoiceDate: item.invoice_date ? new Date(`${item.invoice_date}T00:00:00.000Z`) : null,
     filename: item.original_filename,
     category: item.classification_category ?? '',
     amount: item.amount_cents === null ? null : item.amount_cents / 100,
@@ -365,7 +376,7 @@ export async function buildExpenseWorkbook(detail: { items: BatchItemForExport[]
   }))
   sheet.getRow(1).font = { bold: true }
   sheet.views = [{ state: 'frozen', ySplit: 1 }]
-  sheet.autoFilter = { from: 'A1', to: 'G1' }
+  sheet.autoFilter = { from: 'A1', to: 'H1' }
   return Buffer.from(await workbook.xlsx.writeBuffer())
 }
 
@@ -386,22 +397,23 @@ export async function buildExpensePdf(detail: { items: BatchItemForExport[] }, o
     entries.push(itinerary)
     pairedItineraries.set(itinerary.paired_item_id!, entries)
   }
-  for (const [index, item] of exportRows(detail.items).entries()) {
+  for (const [index, item] of sortInvoicesByIssueDate(exportRows(detail.items)).entries()) {
     for (const source of [item, ...(pairedItineraries.get(item.id) ?? [])]) {
       const sourceData = await options.readPdfFile(source.stored_path)
-      let pages: PDFPage[]
+      let pages: Array<{ page: PDFPage; infoHeight: number; infoLines: string[] }>
       if (source.media_type === 'application/pdf') {
         let sourcePdf: PDFDocument
         try { sourcePdf = await PDFDocument.load(sourceData) } catch { throw new HttpError(400, `文件不是有效 PDF：${source.original_filename}`) }
         pages = []
         for (const sourcePage of sourcePdf.getPages()) {
           const { width, height } = sourcePage.getSize()
-          const page = output.addPage([width, height + PDF_ANNOTATION_BAND_HEIGHT * 2])
+          const info = pdfInfoLayout(annotationFont, options.pdfExportSettings, options.exportDate, item, index, width)
+          const page = output.addPage([width, height + info.height])
           if (sourcePage.node.Contents()) {
             const embeddedPage = await output.embedPage(sourcePage)
-            page.drawPage(embeddedPage, { x: 0, y: PDF_ANNOTATION_BAND_HEIGHT, width, height })
+            page.drawPage(embeddedPage, { x: 0, y: info.height, width, height })
           }
-          pages.push(page)
+          pages.push({ page, infoHeight: info.height, infoLines: info.lines })
         }
       } else {
         const normalizedImage = source.media_type === 'image/png'
@@ -411,11 +423,12 @@ export async function buildExpensePdf(detail: { items: BatchItemForExport[] }, o
         const maxWidth = 595.28; const maxHeight = 841.89
         const scale = Math.min(maxWidth / image.width, maxHeight / image.height)
         const contentWidth = image.width * scale; const contentHeight = image.height * scale
-        const page = output.addPage([contentWidth, contentHeight + PDF_ANNOTATION_BAND_HEIGHT * 2])
-        page.drawImage(image, { x: 0, y: PDF_ANNOTATION_BAND_HEIGHT, width: contentWidth, height: contentHeight })
-        pages = [page]
+        const info = pdfInfoLayout(annotationFont, options.pdfExportSettings, options.exportDate, item, index, contentWidth)
+        const page = output.addPage([contentWidth, contentHeight + info.height])
+        page.drawImage(image, { x: 0, y: info.height, width: contentWidth, height: contentHeight })
+        pages = [{ page, infoHeight: info.height, infoLines: info.lines }]
       }
-      for (const page of pages) drawConfiguredCorners(page, annotationFont, options.pdfExportSettings, options.exportDate, item, index)
+      for (const { page, infoHeight, infoLines } of pages) drawPdfInfoBand(page, annotationFont, infoHeight, infoLines)
     }
   }
   return Buffer.from(await output.save())
@@ -622,7 +635,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       const rawWorkflowValues = isPlainObject(payload.workflowValues) ? payload.workflowValues : {}
       const pdfExportSettings = repository.getPdfExportSettings()
       if (typeof payload.pdfExportSettingsRevision !== 'string' || payload.pdfExportSettingsRevision !== pdfExportSettingsRevision(pdfExportSettings)) {
-        throw new HttpError(409, 'PDF 四角导出设置已变化，请重新预览后提交')
+        throw new HttpError(409, 'PDF 信息栏设置已变化，请重新预览后提交')
       }
       const exportDate = typeof payload.exportDate === 'string' ? payload.exportDate : ''
       if (exportDate !== reimbursementDate(now())) throw new HttpError(409, '报销导出日期已变化，请重新预览后提交')
@@ -768,7 +781,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
   })
   app.patch('/api/batches/:id/pdf-corners', (request, response) => {
     requireActor(request as AuthenticatedRequest)
-    response.status(410).json({ message: 'PDF 四角信息已改为系统级导出设置' })
+    response.status(410).json({ message: 'PDF 信息栏已改为系统级导出设置' })
   })
   app.get('/api/batches', (request, response) => {
     const actor = requireActor(request as AuthenticatedRequest)

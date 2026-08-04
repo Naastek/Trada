@@ -10,6 +10,7 @@ import {
 } from 'react'
 import {
   Archive,
+  CircleAlert,
   CheckCircle2,
   Crop,
   FileSignature,
@@ -47,6 +48,7 @@ import { useIdleSessionGuard } from '@trada/ui/sessionGuard'
 import { ToastMessage } from '@trada/ui/toast'
 
 import {
+  acknowledgeFeishuImportFailure,
   caseApprovalProofUrl,
   assetImageUrl,
   casePdfUrl,
@@ -72,6 +74,7 @@ import {
   saveFeishuIdentityLink,
   deleteFeishuIdentityLink,
   SESSION_EXPIRED_EVENT,
+  transferInboxCase,
   updateCaseInfo,
   updateAssetFolder,
   updateAsset,
@@ -100,6 +103,7 @@ type SealPermissionKey =
   | 'page.assets'
   | 'page.feishu.manage'
   | 'case.create'
+  | 'case.update'
   | 'case.delete_draft'
   | 'case.finalize'
   | 'case.download_pdf'
@@ -470,8 +474,8 @@ function caseAssetUsage(record: SealCaseRecord) {
 }
 
 const SEAL_ROLE_PERMISSION_FALLBACKS: Record<NonNullable<BootstrapPayload['currentUser']['role']>, SealPermissionKey[]> = {
-  admin: ['page.workbench', 'page.drafts', 'page.archive', 'page.assets', 'page.feishu.manage', 'case.create', 'case.finalize', 'case.download_pdf', 'asset.read', 'asset.stamp.manage', 'asset.folder.manage', 'asset.signature.manage'],
-  operator: ['page.workbench', 'page.drafts', 'page.archive', 'page.assets', 'case.create', 'case.finalize', 'case.download_pdf', 'asset.read', 'asset.signature.manage'],
+  admin: ['page.workbench', 'page.drafts', 'page.archive', 'page.assets', 'page.feishu.manage', 'case.create', 'case.update', 'case.finalize', 'case.download_pdf', 'asset.read', 'asset.stamp.manage', 'asset.folder.manage', 'asset.signature.manage'],
+  operator: ['page.workbench', 'page.drafts', 'page.archive', 'page.assets', 'case.create', 'case.update', 'case.finalize', 'case.download_pdf', 'asset.read', 'asset.signature.manage'],
 }
 
 function hasSealPermission(currentUser: BootstrapPayload['currentUser'], permissionKey: SealPermissionKey) {
@@ -558,6 +562,8 @@ export default function App() {
   const [editingImageDefaultRotation, setEditingImageDefaultRotation] = useState(0)
   const [editingFolderId, setEditingFolderId] = useState('')
   const [error, setError] = useState('')
+  const [failureAcknowledgeError, setFailureAcknowledgeError] = useState('')
+  const [acknowledgingImportFailure, setAcknowledgingImportFailure] = useState(false)
   const [isLoading, setIsLoading] = useState(true)
   const [needsLogin, setNeedsLogin] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
@@ -573,6 +579,8 @@ export default function App() {
   const [hasPendingCreatedCase, setHasPendingCreatedCase] = useState(false)
   const [pendingLeaveIntent, setPendingLeaveIntent] = useState<LeaveIntent | null>(null)
   const [query, setQuery] = useState('')
+  const [draggedInboxCaseId, setDraggedInboxCaseId] = useState('')
+  const [transferTargets, setTransferTargets] = useState<Record<string, string>>({})
   const [selectedAssetId, setSelectedAssetId] = useState('')
   const [selectedLibraryAssetId, setSelectedLibraryAssetId] = useState('')
   const [selectedStampFolderId, setSelectedStampFolderId] = useState(ALL_STAMP_FOLDER_ID)
@@ -598,10 +606,21 @@ export default function App() {
   const cases = useMemo(() => bootstrap?.cases ?? [], [bootstrap?.cases])
   const manualCaseCreationEnabled = bootstrap?.manualCaseCreationEnabled !== false
   const currentAuthUserId = bootstrap?.currentUser.authUserId ?? ''
+  const isSealAdmin = bootstrap?.currentUser.isPlatformAdmin === true || bootstrap?.currentUser.role === 'admin'
+  const sealUsers = useMemo(() => bootstrap?.sealUsers ?? [], [bootstrap?.sealUsers])
+  const feishuImportFailures = bootstrap?.feishuImportFailures ?? []
+  const activeFeishuImportFailure = feishuImportFailures[0]
+  const activeSealUsers = useMemo(
+    () => sealUsers.slice()
+      .sort((left, right) => left.displayName.localeCompare(right.displayName, 'zh-Hans-CN')),
+    [sealUsers],
+  )
   const inboxCases = useMemo(() => cases.filter((record) => manualCaseCreationEnabled
     ? record.status !== 'archived'
-    : record.source === 'feishu' && record.status !== 'archived' && record.operatorAuthUserId === currentAuthUserId,
-  ), [cases, currentAuthUserId, manualCaseCreationEnabled])
+    : record.source === 'feishu'
+      && record.status !== 'archived'
+      && (isSealAdmin || record.operatorAuthUserId === currentAuthUserId),
+  ), [cases, currentAuthUserId, isSealAdmin, manualCaseCreationEnabled])
   const archivedCases = useMemo(() => cases.filter((record) => manualCaseCreationEnabled
     ? record.status === 'archived'
     : record.status === 'archived' || record.source !== 'feishu',
@@ -705,6 +724,24 @@ export default function App() {
     return value.includes(query.trim().toLowerCase())
   }, [query])
   const filteredDraftCases = inboxCases.filter(recordMatchesQuery)
+  const adminInboxGroups = useMemo(() => {
+    if (!isSealAdmin || manualCaseCreationEnabled) return []
+    const ownerIds = new Set(filteredDraftCases.map((record) => record.operatorAuthUserId))
+    const owners = [
+      ...activeSealUsers.map((user) => ({ ...user, eligible: true })),
+      ...Array.from(ownerIds)
+        .filter((authUserId) => !activeSealUsers.some((user) => user.authUserId === authUserId))
+        .map((authUserId) => ({
+          authUserId,
+          displayName: filteredDraftCases.find((record) => record.operatorAuthUserId === authUserId)?.operatorDisplayName || '未知用户',
+          eligible: false,
+        })),
+    ]
+    return owners.map((user) => ({
+      user,
+      cases: filteredDraftCases.filter((record) => record.operatorAuthUserId === user.authUserId),
+    }))
+  }, [activeSealUsers, filteredDraftCases, isSealAdmin, manualCaseCreationEnabled])
   const filteredArchivedCases = archivedCases.filter(recordMatchesQuery)
   const visibleNavItems = useMemo(() => {
     const visible = bootstrap
@@ -728,6 +765,9 @@ export default function App() {
     : false
   const canDeleteCases = bootstrap
     ? hasSealPermission(bootstrap.currentUser, 'case.delete_draft')
+    : false
+  const canTransferCases = bootstrap
+    ? hasSealPermission(bootstrap.currentUser, 'case.update')
     : false
   const canDownloadArchivedPdfs = bootstrap
     ? hasSealPermission(bootstrap.currentUser, 'case.download_pdf')
@@ -977,6 +1017,27 @@ export default function App() {
     setLayers([])
     setPageSizes([])
     setSelectedLayerId(null)
+  }
+
+  async function acknowledgeActiveImportFailure() {
+    if (!activeFeishuImportFailure || acknowledgingImportFailure) return
+    setAcknowledgingImportFailure(true)
+    setFailureAcknowledgeError('')
+    try {
+      await acknowledgeFeishuImportFailure(activeFeishuImportFailure.id)
+      setBootstrap((current) => current ? {
+        ...current,
+        feishuImportFailures: (current.feishuImportFailures ?? []).filter(
+          (failure) => failure.id !== activeFeishuImportFailure.id,
+        ),
+      } : current)
+    } catch (acknowledgeError) {
+      setFailureAcknowledgeError(
+        acknowledgeError instanceof Error ? acknowledgeError.message : '确认通知失败，请稍后重试',
+      )
+    } finally {
+      setAcknowledgingImportFailure(false)
+    }
   }
 
   function restorePersistedWorkbenchState() {
@@ -1301,6 +1362,66 @@ export default function App() {
     } finally {
       setIsSaving(false)
     }
+  }
+
+  async function transferCase(record: SealCaseRecord, targetAuthUserId?: string) {
+    const nextAuthUserId = targetAuthUserId || transferTargets[record.id] || ''
+    const target = activeSealUsers.find((user) => user.authUserId === nextAuthUserId)
+    if (!target || nextAuthUserId === record.operatorAuthUserId) {
+      setError('请选择另一位已开通 Seal 的同事')
+      return
+    }
+
+    setIsSaving(true)
+    setError('')
+    try {
+      const response = await transferInboxCase(record.id, target.authUserId)
+      setBootstrap((current) => current ? {
+        ...current,
+        cases: current.cases.map((item) => item.id === response.case.id ? response.case : item),
+      } : current)
+      setTransferTargets((current) => {
+        const next = { ...current }
+        delete next[record.id]
+        return next
+      })
+      dispatchToast(`待办已转交给${target.displayName}。`, 'success')
+    } catch (transferError) {
+      setError(transferError instanceof Error ? transferError.message : '待办转交失败')
+    } finally {
+      setDraggedInboxCaseId('')
+      setIsSaving(false)
+    }
+  }
+
+  function transferControls(record: SealCaseRecord) {
+    if (!canTransferCases) return null
+    const options = activeSealUsers
+      .filter((user) => user.authUserId !== record.operatorAuthUserId)
+      .map((user) => ({ value: user.authUserId, label: user.displayName }))
+    const selected = transferTargets[record.id] ?? ''
+
+    return (
+      <span className="inbox-transfer-controls">
+        <ChoiceSelectControl
+          allLabel="选择同事"
+          ariaLabel={`选择 ${caseDisplayTitle(record)} 的转交同事`}
+          disabled={isSaving || options.length === 0}
+          label="转交同事"
+          options={options}
+          selectedValues={selected ? [selected] : []}
+          sortOptions={false}
+          onSelectedValuesChange={(values) => setTransferTargets((current) => ({ ...current, [record.id]: values[0] ?? '' }))}
+        />
+        <TextAction
+          aria-label={`转交待办 ${caseDisplayTitle(record)}`}
+          disabled={isSaving || !selected}
+          onClick={() => void transferCase(record)}
+        >
+          转交
+        </TextAction>
+      </span>
+    )
   }
 
   async function finalizeCurrentCase() {
@@ -2413,7 +2534,10 @@ export default function App() {
 
         {activeView === 'drafts' && activeViewAccessible ? (
           <section className="archive-view" aria-label={feishuOnly ? '收件箱' : '草稿箱'}>
-            <Panel title={feishuOnly ? '待办用印任务' : '草稿列表'}>
+            <Panel
+              title={feishuOnly ? '待办用印任务' : '草稿列表'}
+              hint={feishuOnly && isSealAdmin ? '拖动待办卡片到同事列，即可调整实际收件箱归属。' : undefined}
+            >
               <div className="archive-toolbar archive-toolbar--split">
                 <SearchField
                   ariaLabel={feishuOnly ? '搜索待办标题、事由、操作人、文件名' : '搜索草稿标题、事由、操作人、文件名'}
@@ -2422,8 +2546,78 @@ export default function App() {
                   value={query}
                   onValueChange={setQuery}
                 />
-                <span className="muted">{feishuOnly ? '只显示飞书审批通过后推送给当前用户的待办任务；可开始用印或彻底删除不再需要的待办。' : '只有点击保存并离开的用印单会保留在草稿箱；删除草稿会彻底删除记录和文件。'}</span>
+                <span className="muted">{feishuOnly
+                  ? isSealAdmin
+                    ? '管理员可查看所有人的收件箱；下拉转交和拖动调配都会立即修改待办归属。'
+                    : '只显示飞书审批通过后推送给当前用户的待办任务；可转交给其他已开通 Seal 的同事。'
+                  : '只有点击保存并离开的用印单会保留在草稿箱；删除草稿会彻底删除记录和文件。'}</span>
               </div>
+              {feishuOnly && isSealAdmin ? (
+                <div className="inbox-board" aria-label="全员收件箱" role="region">
+                  {adminInboxGroups.map(({ user, cases: userCases }) => (
+                    <section
+                      aria-label={`${user.displayName}的收件箱`}
+                      className={[
+                        'inbox-column',
+                        draggedInboxCaseId && user.eligible ? 'inbox-column--drop-ready' : '',
+                        !user.eligible ? 'inbox-column--inactive' : '',
+                      ].filter(Boolean).join(' ')}
+                      key={user.authUserId}
+                      onDragOver={(event) => {
+                        if (!user.eligible) return
+                        event.preventDefault()
+                        event.dataTransfer.dropEffect = 'move'
+                      }}
+                      onDrop={(event) => {
+                        if (!user.eligible) return
+                        event.preventDefault()
+                        const caseId = event.dataTransfer.getData('text/plain') || draggedInboxCaseId
+                        const record = inboxCases.find((item) => item.id === caseId)
+                        if (record && record.operatorAuthUserId !== user.authUserId) {
+                          void transferCase(record, user.authUserId)
+                        }
+                      }}
+                    >
+                      <header className="inbox-column__header">
+                        <div>
+                          <strong>{user.displayName}</strong>
+                          <span>{user.eligible ? 'Seal 已开通' : '当前不可接收'}</span>
+                        </div>
+                        <b>{userCases.length}</b>
+                      </header>
+                      <div className="inbox-column__cases">
+                        {userCases.length > 0 ? userCases.map((record) => (
+                          <article
+                            aria-label={`待办 ${caseDisplayTitle(record)}`}
+                            className="inbox-task-card"
+                            draggable={!isSaving}
+                            key={record.id}
+                            onDragEnd={() => setDraggedInboxCaseId('')}
+                            onDragStart={(event) => {
+                              setDraggedInboxCaseId(record.id)
+                              event.dataTransfer.effectAllowed = 'move'
+                              event.dataTransfer.setData('text/plain', record.id)
+                            }}
+                          >
+                            <strong>{caseDisplayTitle(record)}</strong>
+                            <span>{caseDisplayReason(record)}</span>
+                            <span>{record.sourceFileName || '无附件名'} · {formatSealDateTime(record.updatedAt)}</span>
+                            <div className="inbox-task-card__actions">
+                              {record.operatorAuthUserId === currentAuthUserId ? (
+                                <TextAction aria-label={`开始用印 ${caseDisplayTitle(record)}`} disabled={isSaving} onClick={() => openCaseInWorkbench(record)}>开始用印</TextAction>
+                              ) : null}
+                              {transferControls(record)}
+                              {canDeleteCases && record.operatorAuthUserId === currentAuthUserId ? (
+                                <TextAction aria-label={`删除待办 ${caseDisplayTitle(record)}`} danger disabled={isSaving} icon={<Trash2 size={12} />} onClick={() => void deleteDraftCase(record)}>删除</TextAction>
+                              ) : null}
+                            </div>
+                          </article>
+                        )) : <span className="inbox-column__empty">暂无待办</span>}
+                      </div>
+                    </section>
+                  ))}
+                </div>
+              ) : (
               <div className="archive-table-wrap table-viewport">
                 <table className="archive-table">
                   <thead>
@@ -2452,6 +2646,7 @@ export default function App() {
                               <TextAction aria-label={`${feishuOnly || record.source === 'feishu' ? '开始用印' : '继续编辑'} ${caseDisplayTitle(record)}`} disabled={isSaving} onClick={() => openCaseInWorkbench(record)}>
                                 {feishuOnly || record.source === 'feishu' ? '开始用印' : '继续编辑'}
                               </TextAction>
+                              {record.source === 'feishu' ? transferControls(record) : null}
                               {canDeleteCases ? <TextAction aria-label={`删除${record.source === 'feishu' ? '待办' : '草稿'} ${caseDisplayTitle(record)}`} danger disabled={isSaving} icon={<Trash2 size={12} />} onClick={() => void deleteDraftCase(record)}>删除</TextAction> : null}
                             </span>
                           </td>
@@ -2465,6 +2660,7 @@ export default function App() {
                   </tbody>
                 </table>
               </div>
+              )}
             </Panel>
           </section>
         ) : null}
@@ -3173,6 +3369,42 @@ export default function App() {
             </Modal>
           </section>
         ) : null}
+        <Modal
+          className="feishu-import-failure-modal"
+          closeOnEscape={false}
+          hideCloseButton
+          open={Boolean(activeFeishuImportFailure)}
+          title="飞书审批导入失败"
+          titleIcon={<CircleAlert aria-hidden="true" size={18} />}
+          onClose={() => {}}
+        >
+          {activeFeishuImportFailure ? (
+            <div className="feishu-import-failure-modal__body">
+              <ErrorState
+                className="feishu-import-failure-modal__error"
+                title="附件格式不支持"
+                message={`${activeFeishuImportFailure.errorMessage}。请转换格式后重新发起审批。`}
+              />
+              <dl className="feishu-import-failure-modal__details">
+                <div><dt>公司主体</dt><dd>{activeFeishuImportFailure.companyName || '未识别'}</dd></div>
+                <div><dt>用印事由</dt><dd>{activeFeishuImportFailure.sealReason || '未填写'}</dd></div>
+                <div><dt>失败时间</dt><dd>{formatSealDateTime(activeFeishuImportFailure.updatedAt)}</dd></div>
+              </dl>
+              {failureAcknowledgeError ? (
+                <ErrorState className="feishu-import-failure-modal__error" title="未能设为已读" message={failureAcknowledgeError} />
+              ) : null}
+              <ModalActions align="end">
+                <Button
+                  disabled={acknowledgingImportFailure}
+                  onClick={() => void acknowledgeActiveImportFailure()}
+                  variant="primary"
+                >
+                  {acknowledgingImportFailure ? '正在确认…' : '知道了'}
+                </Button>
+              </ModalActions>
+            </div>
+          ) : null}
+        </Modal>
         <Modal
           open={Boolean(finalizedCase)}
           title="正式提交成功"

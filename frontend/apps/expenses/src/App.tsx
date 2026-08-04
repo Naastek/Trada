@@ -31,7 +31,7 @@ const NAV = [
   { view: 'rules' as const, label: '规则维护', icon: FileJson, group: '规则与设置' as const, adminOnly: true },
   { view: 'test' as const, label: '规则测试', icon: FileSearch, group: '规则与设置' as const, adminOnly: true },
   { view: 'audit' as const, label: '变更记录', icon: History, group: '规则与设置' as const, adminOnly: true },
-  { view: 'pdf-export-settings' as const, label: '四角导出设置', icon: Settings2, group: '规则与设置' as const, adminOnly: true },
+  { view: 'pdf-export-settings' as const, label: 'PDF 信息栏设置', icon: Settings2, group: '规则与设置' as const, adminOnly: true },
 ]
 const FORM_OPTIONS = ['费用报销', '费用报销单', '付款申请', '自定义'].map((value) => ({ value, label: value }))
 const ACTIVE_BATCH_STORAGE_KEY = 'expenses:active-batch-id'
@@ -260,7 +260,7 @@ export default function App() {
   function confirmCurrentDraftDiscard() {
     return confirm({
       title: view === 'workbench' ? '放弃未保存的发票信息？' : view === 'pdf-export-settings' ? '放弃未保存的导出设置？' : '放弃未保存的规则修改？',
-      message: view === 'workbench' ? '当前发票的报销类目、金额、报销人或备注还有未保存修改。' : view === 'pdf-export-settings' ? '当前四角信息或统一分隔符还有未保存修改。' : '当前规则还有未保存的修改，继续后这些内容会丢失。',
+      message: view === 'workbench' ? '当前发票的报销类目、金额、报销人或备注还有未保存修改。' : view === 'pdf-export-settings' ? '当前 PDF 信息栏或统一分隔符还有未保存修改。' : '当前规则还有未保存的修改，继续后这些内容会丢失。',
       confirmLabel: '放弃并继续',
     })
   }

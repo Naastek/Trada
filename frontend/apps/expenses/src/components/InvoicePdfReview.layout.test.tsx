@@ -10,12 +10,13 @@ const pdf = vi.hoisted(() => {
   }
   return {
     document: { getPage: vi.fn(async (pageNumber: number) => ({ ...page, pageNumber })), numPages: 1 },
+    getDocument: vi.fn(),
     page,
   }
 })
 
 vi.mock('pdfjs-dist', () => ({
-  getDocument: vi.fn(() => ({ destroy: vi.fn(async () => undefined), promise: Promise.resolve(pdf.document) })),
+  getDocument: pdf.getDocument,
   GlobalWorkerOptions: { workerSrc: '' },
   Util: { transform: vi.fn() },
 }))
@@ -28,6 +29,7 @@ describe('InvoicePdfReview responsive page fit', () => {
   beforeEach(() => {
     pdf.document.numPages = 1
     pdf.document.getPage.mockClear()
+    pdf.getDocument.mockReset().mockImplementation(() => ({ destroy: vi.fn(async () => undefined), promise: Promise.resolve(pdf.document) }))
     pdf.page.getTextContent.mockReset().mockResolvedValue({ items: [] })
     vi.stubGlobal('fetch', vi.fn(async () => ({ arrayBuffer: async () => new ArrayBuffer(1), ok: true })))
     vi.stubGlobal('ResizeObserver', class {
@@ -58,7 +60,7 @@ describe('InvoicePdfReview responsive page fit', () => {
     vi.unstubAllGlobals()
   })
 
-  it('keeps the PDF page and coordinate layer fitted together after a narrow-screen resize', async () => {
+  it('keeps the PDF page and coordinate layer width-fitted together after a narrow-screen resize', async () => {
     const { container } = render(<InvoicePdfReview amountCents={4_800} category="交通费" itemTypeKeys={['出租车']} onStatusChange={vi.fn()} readablePreviewUrl={(pageNumber) => `/readable-preview.png?page=${pageNumber}`} title="发票预览" url="/invoice.pdf" />)
 
     const page = await waitFor(() => {
@@ -69,10 +71,11 @@ describe('InvoicePdfReview responsive page fit', () => {
     const readablePreview = page.querySelector<HTMLImageElement>('img')
     expect(readablePreview).not.toBeNull()
     expect(readablePreview).toHaveAttribute('src', '/readable-preview.png?page=1')
+    expect(readablePreview?.style.objectFit).toBe('contain')
     const textLayer = container.querySelector<HTMLElement>('.invoice-pdf-review__text-layer')!
     expect(Number.parseFloat(page.style.width)).toBeLessThanOrEqual(1_020)
-    expect(Number.parseFloat(page.style.height)).toBeLessThanOrEqual(590)
-    expect(textLayer.style.transform).toBe(`scale(${590 / 920})`)
+    expect(Number.parseFloat(page.style.height)).toBeGreaterThan(590)
+    expect(textLayer.style.transform).toBe(`scale(${1_020 / 1_480})`)
 
     clientWidth = 728
     clientHeight = 468
@@ -125,5 +128,56 @@ describe('InvoicePdfReview responsive page fit', () => {
 
     await waitFor(() => expect(onStatusChange).toHaveBeenCalledWith('ready'))
     expect(container.querySelector('[role="alert"]')).toBeNull()
+  })
+
+  it('does not request a new invoice preview with stale pages while its PDF is still loading', async () => {
+    pdf.document.numPages = 2
+    const firstPreviewUrl = vi.fn((pageNumber: number) => `/first-preview.png?page=${pageNumber}`)
+    const secondPreviewUrl = vi.fn((pageNumber: number) => `/second-preview.png?page=${pageNumber}`)
+    const view = render(<InvoicePdfReview amountCents={4_800} category="交通费" itemTypeKeys={['出租车']} onStatusChange={vi.fn()} readablePreviewUrl={firstPreviewUrl} title="第一张发票" url="/first.pdf" />)
+
+    const firstPage = await waitFor(() => {
+      const image = view.container.querySelector<HTMLImageElement>('.invoice-pdf-review__page > img')
+      expect(image).not.toBeNull()
+      return image!
+    })
+    fireEvent.load(firstPage)
+    const secondPage = await waitFor(() => {
+      const images = view.container.querySelectorAll<HTMLImageElement>('.invoice-pdf-review__page > img')
+      expect(images).toHaveLength(2)
+      return images[1]!
+    })
+    fireEvent.load(secondPage)
+    await waitFor(() => expect(firstPreviewUrl).toHaveBeenCalledWith(2))
+
+    pdf.getDocument.mockImplementationOnce(() => ({ destroy: vi.fn(async () => undefined), promise: new Promise(() => undefined) }))
+    view.rerender(<InvoicePdfReview amountCents={9_900} category="招待费" itemTypeKeys={['餐饮']} onStatusChange={vi.fn()} readablePreviewUrl={secondPreviewUrl} title="第二张发票" url="/second.pdf" />)
+
+    expect(secondPreviewUrl).not.toHaveBeenCalled()
+    expect(view.container.querySelectorAll('.invoice-pdf-review__page')).toHaveLength(0)
+  })
+
+  it('retries a failed rendered page in place without closing the review', async () => {
+    const onStatusChange = vi.fn()
+    const { container } = render(<InvoicePdfReview amountCents={4_800} category="交通费" itemTypeKeys={['出租车']} onStatusChange={onStatusChange} readablePreviewUrl={(pageNumber) => `/readable-preview.png?page=${pageNumber}`} title="发票预览" url="/invoice.pdf" />)
+    const failedPage = await waitFor(() => {
+      const image = container.querySelector<HTMLImageElement>('.invoice-pdf-review__page > img')
+      expect(image).not.toBeNull()
+      return image!
+    })
+
+    fireEvent.error(failedPage)
+    expect(onStatusChange).toHaveBeenCalledWith('error')
+    const retryButton = container.querySelector<HTMLButtonElement>('button')
+    expect(retryButton).toHaveTextContent('重新加载票面')
+    fireEvent.click(retryButton!)
+
+    const retriedPage = await waitFor(() => {
+      const image = container.querySelector<HTMLImageElement>('.invoice-pdf-review__page > img')
+      expect(image).toHaveAttribute('src', '/readable-preview.png?page=1&retry=1')
+      return image!
+    })
+    fireEvent.load(retriedPage)
+    await waitFor(() => expect(onStatusChange).toHaveBeenLastCalledWith('ready'))
   })
 })

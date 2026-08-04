@@ -49,10 +49,7 @@ const designState: StatePayload = {
 
 const designPdfSettings: PdfExportSettings = {
   separator: '/',
-  top_left: { fields: ['sequence'] },
-  top_right: { fields: ['filename'] },
-  bottom_left: { fields: ['category'] },
-  bottom_right: { fields: ['amount'] },
+  fields: ['sequence', 'filename', 'category', 'amount'],
 }
 
 const designBatch: BatchSummary = {

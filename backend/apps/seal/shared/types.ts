@@ -155,6 +155,16 @@ export interface FeishuApprovalBatch {
   updatedAt: string
 }
 
+export interface FeishuImportFailure {
+  id: string
+  instanceCode: string
+  operatorAuthUserId: string
+  companyName: string
+  sealReason: string
+  errorMessage: string
+  updatedAt: string
+}
+
 export interface SealAuditLog {
   id: string
   caseId: string

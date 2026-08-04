@@ -146,6 +146,184 @@ describe('Seal draft workflow', () => {
       '/trada/seal/api/cases/case-1',
       expect.objectContaining({ method: 'DELETE' }),
     ))
+    await waitFor(() => expect(within(inbox).queryByRole('article', { name: '待办 6.8批次，鹰嘴豆奶(1)' })).not.toBeInTheDocument())
+  })
+
+  it('requires the ordinary user to acknowledge an unsupported Feishu attachment failure', async () => {
+    let acknowledgeAttempts = 0
+    const operatorBootstrap: BootstrapPayload = {
+      ...bootstrap,
+      currentUser: {
+        authUserId: 'auth-user-1',
+        username: 'junyu',
+        displayName: 'Junyu',
+        role: 'operator',
+        effectivePermissionKeys: ['page.drafts', 'case.read'],
+      },
+      manualCaseCreationEnabled: false,
+      cases: [],
+      feishuImportFailures: [{
+        id: 'feishu-batch-xlsx',
+        instanceCode: '8CF9FDE3-011F-46D2-A2CF-2DF2CA7AEB3F',
+        operatorAuthUserId: 'auth-user-1',
+        companyName: '恒伟实创（上海）食品科技有限公司',
+        sealReason: '202607 BRF 对账函盖章',
+        errorMessage: '附件“202607 BRF对账函.xlsx”格式不支持；仅支持 PDF、Word 文档',
+        updatedAt: '2026-08-03T04:30:05.372Z',
+      }],
+    }
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input)
+      if (path.endsWith('/api/bootstrap')) return jsonResponse(operatorBootstrap)
+      if (path.endsWith('/api/feishu/import-failures/feishu-batch-xlsx/acknowledge') && init?.method === 'POST') {
+        acknowledgeAttempts += 1
+        if (acknowledgeAttempts === 1) return jsonResponse({ message: '确认通知失败，请稍后重试' }, 500)
+        return jsonResponse({ acknowledgedFailureId: 'feishu-batch-xlsx' })
+      }
+      return jsonResponse({})
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    render(<App />)
+
+    const dialog = await screen.findByRole('dialog', { name: '飞书审批导入失败' })
+    expect(within(dialog).queryByRole('button', { name: '关闭弹窗' })).not.toBeInTheDocument()
+    expect(within(dialog).getByText(/202607 BRF对账函\.xlsx/)).toBeInTheDocument()
+    expect(within(dialog).getByText(/请转换格式后重新发起审批/)).toBeInTheDocument()
+
+    fireEvent.keyDown(dialog, { key: 'Escape' })
+    expect(screen.getByRole('dialog', { name: '飞书审批导入失败' })).toBeInTheDocument()
+    const backdrop = document.querySelector('.modal-backdrop')
+    expect(backdrop).not.toBeNull()
+    fireEvent.click(backdrop!)
+    expect(screen.getByRole('dialog', { name: '飞书审批导入失败' })).toBeInTheDocument()
+
+    fireEvent.click(within(dialog).getByRole('button', { name: '知道了' }))
+    expect(await within(dialog).findByText('未能设为已读')).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: '飞书审批导入失败' })).toBeInTheDocument()
+
+    fireEvent.click(within(dialog).getByRole('button', { name: '知道了' }))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      '/trada/seal/api/feishu/import-failures/feishu-batch-xlsx/acknowledge',
+      expect.objectContaining({ method: 'POST' }),
+    ))
+    expect(acknowledgeAttempts).toBe(2)
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '飞书审批导入失败' })).not.toBeInTheDocument())
+  })
+
+  it('lets an operator choose another active Seal user and transfer the inbox task', async () => {
+    const feishuTask = {
+      ...draftCase,
+      status: 'ready' as const,
+      source: 'feishu' as const,
+      sourceFileName: '采购合同.pdf',
+    }
+    const operatorBootstrap: BootstrapPayload = {
+      ...bootstrap,
+      currentUser: {
+        authUserId: 'auth-user-1',
+        username: 'junyu',
+        displayName: 'Junyu',
+        role: 'operator',
+      },
+      manualCaseCreationEnabled: false,
+      sealUsers: [
+        { authUserId: 'auth-user-1', displayName: 'Junyu' },
+        { authUserId: 'auth-user-2', displayName: '同事小王' },
+      ],
+      cases: [feishuTask],
+    }
+    const transferredTask = {
+      ...feishuTask,
+      operatorAuthUserId: 'auth-user-2',
+      operatorUsername: 'colleague',
+      operatorDisplayName: '同事小王',
+    }
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input)
+      if (path.endsWith('/api/bootstrap')) return jsonResponse(operatorBootstrap)
+      if (path.endsWith('/api/cases/case-1/assignee') && init?.method === 'PATCH') {
+        return jsonResponse({ case: transferredTask })
+      }
+      return jsonResponse({ message: 'unexpected request' }, 500)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    render(<App />)
+
+    const inbox = await screen.findByRole('region', { name: '收件箱' })
+    fireEvent.click(within(inbox).getByRole('combobox', { name: '选择 6.8批次，鹰嘴豆奶(1) 的转交同事' }))
+    fireEvent.click(await screen.findByRole('option', { name: '同事小王' }))
+    fireEvent.click(within(inbox).getByRole('button', { name: '转交待办 6.8批次，鹰嘴豆奶(1)' }))
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      '/trada/seal/api/cases/case-1/assignee',
+      expect.objectContaining({
+        method: 'PATCH',
+        body: JSON.stringify({ authUserId: 'auth-user-2' }),
+      }),
+    ))
     expect(await within(inbox).findByText('暂无待办用印任务')).toBeInTheDocument()
+  })
+
+  it('shows every inbox to an admin and reassigns a task by dragging it to a colleague', async () => {
+    const feishuTask = {
+      ...draftCase,
+      status: 'ready' as const,
+      source: 'feishu' as const,
+      sourceFileName: '采购合同.pdf',
+    }
+    const adminBootstrap: BootstrapPayload = {
+      ...bootstrap,
+      currentUser: {
+        ...bootstrap.currentUser,
+        effectivePermissionKeys: ['page.workbench', 'page.drafts', 'case.update'],
+      },
+      manualCaseCreationEnabled: false,
+      sealUsers: [
+        { authUserId: 'auth-user-1', displayName: 'Junyu' },
+        { authUserId: 'auth-user-2', displayName: '同事小王' },
+      ],
+      cases: [feishuTask],
+    }
+    const transferredTask = {
+      ...feishuTask,
+      operatorAuthUserId: 'auth-user-2',
+      operatorUsername: 'colleague',
+      operatorDisplayName: '同事小王',
+    }
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input)
+      if (path.endsWith('/api/bootstrap')) return jsonResponse(adminBootstrap)
+      if (path.endsWith('/api/cases/case-1/assignee') && init?.method === 'PATCH') {
+        return jsonResponse({ case: transferredTask })
+      }
+      return jsonResponse({ message: 'unexpected request' }, 500)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    render(<App />)
+
+    const board = await screen.findByRole('region', { name: '全员收件箱' })
+    const sourceInbox = within(board).getByRole('region', { name: 'Junyu的收件箱' })
+    const targetInbox = within(board).getByRole('region', { name: '同事小王的收件箱' })
+    const task = within(sourceInbox).getByRole('article', { name: '待办 6.8批次，鹰嘴豆奶(1)' })
+    const transferredData = new Map<string, string>()
+    const dataTransfer = {
+      dropEffect: 'none',
+      effectAllowed: 'none',
+      getData: (type: string) => transferredData.get(type) ?? '',
+      setData: (type: string, value: string) => transferredData.set(type, value),
+    }
+
+    fireEvent.dragStart(task, { dataTransfer })
+    fireEvent.dragOver(targetInbox, { dataTransfer })
+    fireEvent.drop(targetInbox, { dataTransfer })
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      '/trada/seal/api/cases/case-1/assignee',
+      expect.objectContaining({
+        method: 'PATCH',
+        body: JSON.stringify({ authUserId: 'auth-user-2' }),
+      }),
+    ))
+    expect(await within(targetInbox).findByRole('article', { name: '待办 6.8批次，鹰嘴豆奶(1)' })).toBeInTheDocument()
   })
 })

@@ -6,13 +6,11 @@ import { ErrorState, LoadingState } from '@trada/ui/states'
 import { fetchPdfExportSettings, savePdfExportSettings, type PdfCornerSeparator, type PdfExportField, type PdfExportSettings } from '../api/client'
 import { dispatchExpensesToast } from './toastEvents'
 
-const DEFAULT_SETTINGS: PdfExportSettings = { separator: '/', top_left: { fields: ['sequence'] }, top_right: { fields: ['filename'] }, bottom_left: { fields: ['category'] }, bottom_right: { fields: ['amount'] } }
-const CORNERS = [['top_left', '左上角'], ['top_right', '右上角'], ['bottom_left', '左下角'], ['bottom_right', '右下角']] as const
+const DEFAULT_SETTINGS: PdfExportSettings = { separator: '/', fields: ['sequence', 'filename', 'category', 'amount'] }
 const OPTIONS: Array<{ value: PdfExportField; label: string }> = [
   { value: 'sequence', label: '序号' }, { value: 'reimbursement_date', label: '报销日期' }, { value: 'category', label: '报销类目' },
   { value: 'amount', label: '金额' }, { value: 'filename', label: '文件名' }, { value: 'note', label: '备注' },
 ]
-type CornerKey = typeof CORNERS[number][0]
 function sameSettings(left: PdfExportSettings, right: PdfExportSettings) { return JSON.stringify(left) === JSON.stringify(right) }
 function message(value: unknown, fallback: string) { return value instanceof Error ? value.message : fallback }
 
@@ -34,11 +32,12 @@ export function PdfExportSettingsPage({ onDirtyChange }: { onDirtyChange?: (dirt
   }, [])
   useEffect(() => { void load() }, [load])
   useEffect(() => { onDirtyChange?.(dirty) }, [dirty, onDirtyChange])
-  function toggle(key: CornerKey, field: PdfExportField) {
+  function toggle(field: PdfExportField) {
     setDraft((current) => {
-      const selected = current[key].fields
-      const fields = selected.includes(field) ? selected.filter((entry) => entry !== field) : selected.length >= 3 ? selected : OPTIONS.map((option) => option.value).filter((entry) => entry === field || selected.includes(entry))
-      return { ...current, [key]: { fields } }
+      const fields = current.fields.includes(field)
+        ? current.fields.filter((entry) => entry !== field)
+        : OPTIONS.map((option) => option.value).filter((entry) => entry === field || current.fields.includes(entry))
+      return { ...current, fields }
     })
   }
   async function save() {
@@ -48,15 +47,13 @@ export function PdfExportSettingsPage({ onDirtyChange }: { onDirtyChange?: (dirt
       const response = await savePdfExportSettings(draft)
       setDraft(response.config); setBaseline(response.config)
       dispatchExpensesToast('系统导出设置已保存，所有用户后续导出都会使用该配置。', 'success')
-    } catch (cause) { dispatchExpensesToast(message(cause, '保存 PDF 四角信息失败'), 'error') }
+    } catch (cause) { dispatchExpensesToast(message(cause, '保存 PDF 信息栏失败'), 'error') }
     finally { setSaving(false) }
   }
-  return <div className="pdf-export-settings-page"><Panel title="四角导出设置" hint="统一设置导出 PDF 票面外留白中的信息。">
+  return <div className="pdf-export-settings-page"><Panel title="PDF 信息栏设置" hint="统一设置发票下方信息栏中显示的内容。">
     {loading ? <LoadingState message="正在加载导出设置..." /> : loadError ? <ErrorState message={loadError} action={<Button onClick={() => void load()}>重试</Button>} /> : <>
-      <div className="pdf-export-settings__toolbar"><SelectField ariaLabel="统一分隔符" disabled={saving} fieldClassName="workbench-export-settings__separator" label="统一分隔符" options={[{ value: '/', label: '斜杠 /' }, { value: '-', label: '横杠 -' }]} sortOptions={false} value={draft.separator} onChange={(separator) => setDraft((current) => ({ ...current, separator: separator as PdfCornerSeparator }))} /><p>每个角最多选择 3 项；未选择的字段不会写入导出 PDF。</p></div>
-      <div className="pdf-export-settings__corners">
-        {CORNERS.map(([key, label]) => <fieldset data-corner={key} key={key}><legend>{label}<span>{draft[key].fields.length} / 3</span></legend><div className="workbench-export-settings__checks">{OPTIONS.map((option) => { const checked = draft[key].fields.includes(option.value); return <label key={option.value}><input aria-label={`${label} ${option.label}`} checked={checked} disabled={saving || (!checked && draft[key].fields.length >= 3)} type="checkbox" onChange={() => toggle(key, option.value)} /><span>{option.label}</span></label> })}</div></fieldset>)}
-      </div>
+      <div className="pdf-export-settings__toolbar"><SelectField ariaLabel="统一分隔符" disabled={saving} fieldClassName="workbench-export-settings__separator" label="统一分隔符" options={[{ value: '/', label: '斜杠 /' }, { value: '-', label: '横杠 -' }]} sortOptions={false} value={draft.separator} onChange={(separator) => setDraft((current) => ({ ...current, separator: separator as PdfCornerSeparator }))} /><p>所选信息会按界面顺序统一写在每张发票下方，不再分散到四个角落。</p></div>
+      <fieldset className="pdf-export-settings__fields"><legend>信息栏内容<span>{draft.fields.length} / {OPTIONS.length}</span></legend><div className="workbench-export-settings__checks">{OPTIONS.map((option) => { const checked = draft.fields.includes(option.value); return <label key={option.value}><input aria-label={`信息栏 ${option.label}`} checked={checked} disabled={saving} type="checkbox" onChange={() => toggle(option.value)} /><span>{option.label}</span></label> })}</div></fieldset>
       <div className="pdf-export-settings__footer"><div>{dirty ? <span>有未保存修改</span> : null}</div><Button disabled={saving || !dirty} variant="primary" onClick={() => void save()}>{saving ? '正在保存…' : '保存导出设置'}</Button></div>
     </>}
   </Panel></div>

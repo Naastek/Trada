@@ -10,6 +10,9 @@ import type { BatchItemForExport, PdfExportSettings, Repository } from './reposi
 
 const MAX_ATTACHMENT_BYTES = 50 * 1024 * 1024
 const MAX_INSTANCE_QUERY_CACHE_ENTRIES = 100
+const FEISHU_INSTANCE_CREATE_TIMEOUT_MS = 120_000
+const FEISHU_INSTANCE_RECOVERY_BUDGET_MS = 30_000
+const MAX_INSTANCE_RECOVERY_CANDIDATES = 500
 const CONNECTION_ID = 'primary'
 export const RECEIPT_ACCOUNT_TEMPLATE = '户名：\n收款人账号：\n收款人账号开户行：'
 
@@ -106,7 +109,7 @@ interface FeishuApi {
   exchangeOauthCode(connection: FeishuConnection, code: string): Promise<string>
   getUserInfo(accessToken: string): Promise<Record<string, unknown>>
   uploadFile(connection: FeishuConnection, name: string, content: Buffer, mimeType: string): Promise<string>
-  createInstance(connection: FeishuConnection, input: { userId: string; uuid: string; form: unknown[] }): Promise<string>
+  createInstance(connection: FeishuConnection, input: { userId: string; uuid: string; createdAt?: string; form: unknown[] }): Promise<string>
 }
 
 export interface FeishuStateRefreshSource {
@@ -170,6 +173,7 @@ function connectionDraftInput(value: unknown): FeishuConnectionInput {
 }
 function safeEqual(left: string, right: string) { const a = Buffer.from(left); const b = Buffer.from(right); return a.length === b.length && timingSafeEqual(a, b) }
 function errorText(error: unknown) { return error instanceof Error ? error.message.slice(0, 500) : '飞书请求失败' }
+function timeoutError(error: unknown) { return error instanceof Error && (error.name === 'TimeoutError' || /aborted due to timeout|timed out/iu.test(error.message)) }
 function definitionObjects(value: unknown): Record<string, unknown>[] {
   if (typeof value === 'string') { try { return definitionObjects(JSON.parse(value) as unknown) } catch { return [] } }
   if (Array.isArray(value)) return value.flatMap(definitionObjects)
@@ -541,9 +545,10 @@ async function responseJson(response: Response, fallback: string) {
   return body
 }
 
-export function createExpensesFeishuApi(fetchImpl: typeof fetch = fetch): FeishuApi {
+export function createExpensesFeishuApi(fetchImpl: typeof fetch = fetch, options: { instanceRecoveryBudgetMs?: number } = {}): FeishuApi {
   const tokens = new Map<string, { token: string; expiresAt: number; hash: string }>()
   const instanceQueries = new Map<string, { instances: Record<string, unknown>[]; expiresAt: number }>()
+  const instanceRecoveryBudgetMs = Math.max(1, Math.min(options.instanceRecoveryBudgetMs ?? FEISHU_INSTANCE_RECOVERY_BUDGET_MS, FEISHU_INSTANCE_RECOVERY_BUDGET_MS))
   async function tenantToken(connection: FeishuConnection) {
     const hash = createHmac('sha256', connection.appSecret).update(connection.appId).digest('base64url')
     const cached = tokens.get(connection.id)
@@ -556,6 +561,49 @@ export function createExpensesFeishuApi(fetchImpl: typeof fetch = fetch): Feishu
     if (!token) throw new HttpError(502, '飞书未返回 tenant_access_token')
     tokens.set(connection.id, { token, expiresAt: Date.now() + (typeof body.expire === 'number' ? body.expire : 3600) * 1000, hash })
     return token
+  }
+  async function recoverInstanceCode(connection: FeishuConnection, token: string, input: { userId: string; uuid: string; createdAt?: string }) {
+    const createdAt = Date.parse(input.createdAt ?? '')
+    const deadline = Date.now() + instanceRecoveryBudgetMs
+    const remainingTimeout = (maximum: number) => Math.max(1, Math.min(maximum, deadline - Date.now()))
+    let pageToken = ''
+    let candidateCount = 0
+    do {
+      if (Date.now() >= deadline) return ''
+      const url = new URL('https://open.feishu.cn/open-apis/approval/v4/instances/query')
+      url.searchParams.set('page_size', '100')
+      url.searchParams.set('user_id_type', 'user_id')
+      if (pageToken) url.searchParams.set('page_token', pageToken)
+      const response = await fetchImpl(url, {
+        method: 'POST', signal: AbortSignal.timeout(remainingTimeout(10_000)), headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json; charset=utf-8' },
+        body: JSON.stringify({ user_id: input.userId, approval_code: connection.approvalCode, locale: 'zh-CN' }),
+      })
+      const body = await responseJson(response, '查询飞书审批实例以恢复提交回执失败')
+      const data = object(body.data) ? body.data : {}
+      const instances = Array.isArray(data.instance_list) ? data.instance_list.filter(object) : []
+      candidateCount += instances.length
+      const candidates = instances.map(queryInstanceCandidate)
+        .filter((candidate) => candidate.instanceCode && (!candidate.userId || candidate.userId === input.userId))
+        .sort((left, right) => {
+          if (!Number.isFinite(createdAt)) return 0
+          const leftTime = Number.parseInt(left.startTime, 10)
+          const rightTime = Number.parseInt(right.startTime, 10)
+          const leftDistance = Number.isFinite(leftTime) ? Math.abs(leftTime - createdAt) : Number.POSITIVE_INFINITY
+          const rightDistance = Number.isFinite(rightTime) ? Math.abs(rightTime - createdAt) : Number.POSITIVE_INFINITY
+          return leftDistance - rightDistance
+        })
+      for (const candidate of candidates) {
+        if (Date.now() >= deadline) return ''
+        try {
+          const detailResponse = await fetchImpl(`https://open.feishu.cn/open-apis/approval/v4/instances/${encodeURIComponent(candidate.instanceCode)}?user_id_type=user_id`, { signal: AbortSignal.timeout(remainingTimeout(10_000)), headers: { authorization: `Bearer ${token}` } })
+          const detailBody = await responseJson(detailResponse, '读取飞书审批实例以恢复提交回执失败')
+          const detail = object(detailBody.data) ? detailBody.data : {}
+          if (text(detail.uuid) === input.uuid) return text(detail.instance_code) || candidate.instanceCode
+        } catch { /* A stale candidate must not hide a later matching instance. */ }
+      }
+      pageToken = data.has_more === true ? text(data.page_token) : ''
+    } while (pageToken && candidateCount < MAX_INSTANCE_RECOVERY_CANDIDATES)
+    return ''
   }
   return {
     async getApprovalDefinition(connection) {
@@ -642,24 +690,19 @@ export function createExpensesFeishuApi(fetchImpl: typeof fetch = fetch): Feishu
     },
     async createInstance(connection, input) {
       const token = await tenantToken(connection)
-      const lookup = async () => {
-        const response = await fetchImpl(`https://open.feishu.cn/open-apis/approval/v4/instances/${encodeURIComponent(input.uuid)}?user_id_type=user_id`, { signal: AbortSignal.timeout(15_000), headers: { authorization: `Bearer ${token}` } })
-        const body = await responseJson(response, '按 uuid 查询飞书审批实例失败')
-        return object(body.data) ? text(body.data.instance_code || body.data.code) : ''
-      }
       try {
         const response = await fetchImpl('https://open.feishu.cn/open-apis/approval/v4/instances?user_id_type=user_id', {
-          method: 'POST', signal: AbortSignal.timeout(60_000), headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json; charset=utf-8' },
+          method: 'POST', signal: AbortSignal.timeout(FEISHU_INSTANCE_CREATE_TIMEOUT_MS), headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json; charset=utf-8' },
           body: JSON.stringify({ approval_code: connection.approvalCode, user_id: input.userId, uuid: input.uuid, form: JSON.stringify(input.form) }),
         })
         const raw = await response.json().catch(() => null) as Record<string, unknown> | null
-        if (raw?.code === 60012) { const recovered = await lookup(); if (recovered) return recovered }
         if (!response.ok || !raw || (typeof raw.code === 'number' && raw.code !== 0)) throw new HttpError(response.status >= 400 ? response.status : 502, text(raw?.msg) || '创建飞书审批实例失败')
         const instanceCode = object(raw.data) ? text(raw.data.instance_code) : ''
         if (!instanceCode) throw new HttpError(502, '飞书未返回审批 instance_code')
         return instanceCode
       } catch (error) {
-        try { const recovered = await lookup(); if (recovered) return recovered } catch { /* Preserve the original creation error. */ }
+        try { const recovered = await recoverInstanceCode(connection, token, input); if (recovered) return recovered } catch { /* Preserve the original creation error. */ }
+        if (timeoutError(error)) throw new HttpError(504, '飞书创建审批超时，未发现已创建的审批，请稍后重试')
         throw error
       }
     },
@@ -1693,7 +1736,7 @@ export class ExpensesFeishuIntegration {
         { id: f.attachments, type: preview.widgetTypes.attachments, value: [xlsxCode, pdfCode, ...itineraryCodes] },
         ...selectedConnectFields.filter((field) => field.placement === 'topLevel').map(({ widgetId, instanceCode }) => ({ id: widgetId, type: 'connect', value: [instanceCode] })),
       ]
-      const instanceCode = await this.api.createInstance(connection, { userId: identity.feishuUserId, uuid: submission.uuid, form })
+      const instanceCode = await this.api.createInstance(connection, { userId: identity.feishuUserId, uuid: submission.uuid, createdAt: submission.created_at, form })
       this.db.prepare("update expenses_feishu_submissions set status='submitted', instance_code=?, batch_title=?, total_amount_cents=?, invoice_count=?, error_message='', updated_at=? where id=?").run(instanceCode, detail.batch.title, preview.totalAmountCents, preview.invoiceCount, this.timestamp(), submission.id)
       submission.status = 'submitted'; submission.instance_code = instanceCode
       try { this.repository.markBatchSubmitted(batchId, actor.authUserId) }

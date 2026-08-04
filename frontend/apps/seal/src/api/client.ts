@@ -5,12 +5,14 @@ import type {
   FeishuApprovalFieldMapping,
   FeishuCompanyOptionMapping,
   FeishuIdentityLink,
+  FeishuImportFailure,
   FeishuStampOptionMapping,
   SealAssetFolder,
   SealAssetVersion,
   SealCaseRecord,
   SealLayer,
   SealProfileSummary,
+  SealUserSummary,
 } from '../../shared/types'
 import { sealDesignApprovalProofUrl, sealDesignAssetImageUrl, sealDesignPdfUrl } from '../designModeUrls'
 
@@ -73,6 +75,7 @@ export interface BootstrapPayload {
   assetFolders: SealAssetFolder[]
   assets: SealAssetVersion[]
   cases: SealCaseRecord[]
+  sealUsers?: SealUserSummary[]
   currentUser: {
     authUserId: string
     username: string
@@ -84,6 +87,7 @@ export interface BootstrapPayload {
   }
   feishuConnections?: Array<{ id: string; name: string }>
   feishuIdentityLinks?: FeishuIdentityLink[]
+  feishuImportFailures?: FeishuImportFailure[]
   manualCaseCreationEnabled?: boolean
 }
 
@@ -181,6 +185,13 @@ export function fetchBootstrap(signal?: AbortSignal) {
   return requestJson<BootstrapPayload>('/api/bootstrap', { signal })
 }
 
+export function acknowledgeFeishuImportFailure(batchId: string) {
+  return requestJson<{ acknowledgedFailureId: string }>(
+    `/api/feishu/import-failures/${encodeURIComponent(batchId)}/acknowledge`,
+    { method: 'POST' },
+  )
+}
+
 export async function revokePassAuthSession(): Promise<void> {
   const response = await fetch(`${TRADA_API_BASE_PATHS.passauth}/auth/logout`, {
     method: 'POST',
@@ -250,6 +261,13 @@ export function updateCaseInfo(caseId: string, input: { title: string; sealReaso
 export function deleteCase(caseId: string) {
   return requestJson<{ deletedCaseId: string }>(`/api/cases/${encodeURIComponent(caseId)}`, {
     method: 'DELETE',
+  })
+}
+
+export function transferInboxCase(caseId: string, authUserId: string) {
+  return requestJson<{ case: SealCaseRecord }>(`/api/cases/${encodeURIComponent(caseId)}/assignee`, {
+    method: 'PATCH',
+    body: JSON.stringify({ authUserId }),
   })
 }
 

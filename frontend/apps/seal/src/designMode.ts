@@ -197,6 +197,30 @@ const designBootstrap: BootstrapPayload = {
   feishuIdentityLinks: [],
 }
 
+const designInboxFailureBootstrap: BootstrapPayload = {
+  ...designBootstrap,
+  cases: [],
+  currentUser: {
+    authUserId: 'DESIGN-SEAL-USER',
+    username: 'jessie',
+    displayName: 'Jessie',
+    isPlatformAdmin: false,
+    role: 'operator',
+    effectivePermissionKeys: ['page.drafts', 'case.read'],
+    roleLabel: '用印员',
+  },
+  manualCaseCreationEnabled: false,
+  feishuImportFailures: [{
+    id: 'DESIGN-FEISHU-FAILURE-XLSX',
+    instanceCode: '8CF9FDE3-011F-46D2-A2CF-2DF2CA7AEB3F',
+    operatorAuthUserId: 'DESIGN-SEAL-USER',
+    companyName: '恒伟实创（上海）食品科技有限公司',
+    sealReason: '202607 BRF 对账函盖章',
+    errorMessage: '附件“202607 BRF对账函.xlsx”格式不支持；仅支持 PDF、Word 文档',
+    updatedAt: '2026-08-03T12:30:05.372+08:00',
+  }],
+}
+
 const designFeishuConnection = {
   id: 'DESIGN-FEISHU-A',
   name: '设计租户 A',
@@ -312,13 +336,20 @@ export function sealDesignApprovalProofUrl(caseId: string, env: DesignModeEnv = 
 }
 
 export function createSealDesignModeFetch(): typeof fetch {
+  let inboxFailureAcknowledged = false
   return async (input, init) => {
     const method = (init?.method ?? 'GET').toUpperCase()
     const path = requestPath(input)
     const { pathname } = new URL(path, 'http://127.0.0.1')
 
     if (pathname === '/api/bootstrap') {
-      return jsonResponse(designBootstrap)
+      const inboxFailurePreview = window.location.search.includes('design=inbox-error')
+      return jsonResponse(inboxFailurePreview && !inboxFailureAcknowledged ? designInboxFailureBootstrap : designBootstrap)
+    }
+
+    if (pathname.endsWith('/api/feishu/import-failures/DESIGN-FEISHU-FAILURE-XLSX/acknowledge') && method === 'POST') {
+      inboxFailureAcknowledged = true
+      return jsonResponse({ acknowledgedFailureId: 'DESIGN-FEISHU-FAILURE-XLSX' })
     }
 
     if (pathname === '/api/feishu/admin/configuration') {

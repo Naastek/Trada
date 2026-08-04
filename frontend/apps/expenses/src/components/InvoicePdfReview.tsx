@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { PDFPageProxy } from 'pdfjs-dist'
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
+import { Button } from '@trada/ui/controls'
 import { ErrorState, LoadingState } from '@trada/ui/states'
 import { highlightedIndexes } from './invoicePdfHighlight'
 import { nextPdfReviewPageNumber, pdfReviewDisplayScale, pdfReviewFitScale } from './invoicePdfRender'
@@ -22,6 +23,10 @@ type RenderPage = {
 }
 const MAX_VISUAL_REVIEW_PAGES = 20
 
+function withRetryToken(url: string, retryRevision: number) {
+  return retryRevision > 0 ? `${url}${url.includes('?') ? '&' : '?'}retry=${retryRevision}` : url
+}
+
 async function preparePage(page: PDFPageProxy, terms: string[], amountTerms: string[], util: typeof import('pdfjs-dist').Util): Promise<RenderPage> {
   const viewport = page.getViewport({ scale: pdfReviewDisplayScale() })
   const content = await page.getTextContent().catch(() => null)
@@ -42,30 +47,40 @@ async function preparePage(page: PDFPageProxy, terms: string[], amountTerms: str
   return { height: viewport.height, page, positionedText, width: viewport.width }
 }
 
-function PdfReviewPage({ active, availableHeight, availableWidth, data, loaded, onError, onRendered, readablePreviewUrl }: { active: boolean; availableHeight: number; availableWidth: number; data: RenderPage; loaded: boolean; onError: () => void; onRendered: (pageNumber: number) => void; readablePreviewUrl: (pageNumber: number) => string }) {
+function PdfReviewPage({ active, availableHeight, availableWidth, data, infoBandText, loaded, onError, onRendered, readablePreviewUrl }: { active: boolean; availableHeight: number; availableWidth: number; data: RenderPage; infoBandText: string; loaded: boolean; onError: () => void; onRendered: (pageNumber: number) => void; readablePreviewUrl: (pageNumber: number) => string }) {
   const fitScale = pdfReviewFitScale(data.width, data.height, availableWidth, availableHeight)
-  return <div className="invoice-pdf-review__page" style={{ height: data.height * fitScale, width: data.width * fitScale }}>
-    {active || loaded ? <img alt="" aria-hidden="true" src={readablePreviewUrl(data.page.pageNumber)} onError={onError} onLoad={() => onRendered(data.page.pageNumber)} /> : null}
-    <div className="invoice-pdf-review__text-layer" aria-label={`第 ${data.page.pageNumber} 页票面文字高亮`} style={{ height: data.height, transform: `scale(${fitScale})`, width: data.width }}>
-      {data.positionedText.map((item, index) => <span
-        aria-label={item.highlighted ? `识别位置：${item.text}` : undefined}
-        className={item.highlighted ? 'is-highlighted' : ''}
-        key={`${index}-${item.text}`}
-        style={{ height: item.height, left: item.left, top: item.top, width: item.width }}
-      >{item.text}</span>)}
+  return <div className="invoice-pdf-review__sheet" style={{ width: data.width * fitScale }}>
+    <div className="invoice-pdf-review__page" style={{ height: data.height * fitScale, width: data.width * fitScale }}>
+      {active || loaded ? <img alt="" aria-hidden="true" src={readablePreviewUrl(data.page.pageNumber)} style={{ objectFit: 'contain' }} onError={onError} onLoad={() => onRendered(data.page.pageNumber)} /> : null}
+      <div className="invoice-pdf-review__text-layer" aria-label={`第 ${data.page.pageNumber} 页票面文字高亮`} style={{ height: data.height, transform: `scale(${fitScale})`, width: data.width }}>
+        {data.positionedText.map((item, index) => <span
+          aria-label={item.highlighted ? `识别位置：${item.text}` : undefined}
+          className={item.highlighted ? 'is-highlighted' : ''}
+          key={`${index}-${item.text}`}
+          style={{ height: item.height, left: item.left, top: item.top, width: item.width }}
+        >{item.text}</span>)}
+      </div>
     </div>
+    <div aria-label="PDF 下方信息栏" className="invoice-pdf-review__info-band"><strong>发票信息</strong><span>{infoBandText}</span></div>
   </div>
 }
 
-export function InvoicePdfReview({ amountCents, category, itemTypeKeys, onStatusChange, readablePreviewUrl, taxAmountCents, title, url }: { amountCents: number | null | undefined; category: string | null; itemTypeKeys: string[]; onStatusChange: (status: 'loading' | 'ready' | 'error') => void; readablePreviewUrl: (pageNumber: number) => string; taxAmountCents?: number | null; title: string; url: string }) {
+export function InvoicePdfReview({ amountCents, category, infoBandText = '', itemTypeKeys, onStatusChange, readablePreviewUrl, taxAmountCents, title, url }: { amountCents: number | null | undefined; category: string | null; infoBandText?: string; itemTypeKeys: string[]; onStatusChange: (status: 'loading' | 'ready' | 'error') => void; readablePreviewUrl: (pageNumber: number) => string; taxAmountCents?: number | null; title: string; url: string }) {
   const containerRef = useRef<HTMLDivElement>(null)
-  const [pages, setPages] = useState<RenderPage[]>([])
+  const [pageSet, setPageSet] = useState<{ sourceUrl: string; pages: RenderPage[] }>({ sourceUrl: '', pages: [] })
   const [renderedPages, setRenderedPages] = useState<Set<number>>(new Set())
   const [viewport, setViewport] = useState({ height: 0, width: 0 })
   const [error, setError] = useState('')
+  const [retryRevision, setRetryRevision] = useState(0)
   const handleRenderError = useCallback(() => {
-    setError('PDF 票面渲染失败，请关闭窗口后重试。')
+    setError('PDF 票面加载中断，请重新加载票面。')
     onStatusChange('error')
+  }, [onStatusChange])
+  const handleRetry = useCallback(() => {
+    setError('')
+    setRenderedPages(new Set())
+    setRetryRevision((current) => current + 1)
+    onStatusChange('loading')
   }, [onStatusChange])
   const handlePageRendered = useCallback((pageNumber: number) => {
     setRenderedPages((current) => new Set(current).add(pageNumber))
@@ -75,6 +90,7 @@ export function InvoicePdfReview({ amountCents, category, itemTypeKeys, onStatus
     ...itemTypeKeys,
   ], [category, itemTypeKeys])
   const amountTerms = useMemo(() => [amountCents, taxAmountCents].flatMap((cents) => cents == null ? [] : [(cents / 100).toFixed(2), String(cents / 100)]), [amountCents, taxAmountCents])
+  const pages = pageSet.sourceUrl === url ? pageSet.pages : []
   const activePageNumber = nextPdfReviewPageNumber(pages, renderedPages)
 
   useEffect(() => {
@@ -98,7 +114,7 @@ export function InvoicePdfReview({ amountCents, category, itemTypeKeys, onStatus
   useEffect(() => {
     let cancelled = false
     let loadingTask: ReturnType<(typeof import('pdfjs-dist'))['getDocument']> | undefined
-    setPages([])
+    setPageSet({ sourceUrl: url, pages: [] })
     setRenderedPages(new Set())
     setError('')
     onStatusChange('loading')
@@ -112,10 +128,10 @@ export function InvoicePdfReview({ amountCents, category, itemTypeKeys, onStatus
       if (nextDocument.numPages > MAX_VISUAL_REVIEW_PAGES) throw new Error(`PDF 超过 ${MAX_VISUAL_REVIEW_PAGES} 页，请拆分后重新上传再提交。`)
       const prepared: RenderPage[] = []
       for (let pageNumber = 1; pageNumber <= nextDocument.numPages; pageNumber += 1) prepared.push(await preparePage(await nextDocument.getPage(pageNumber), terms, amountTerms, Util))
-      if (!cancelled) setPages(prepared)
+      if (!cancelled) setPageSet({ sourceUrl: url, pages: prepared })
     }).catch((cause: unknown) => {
       if (!cancelled) {
-        setError(cause instanceof Error && cause.message.startsWith('PDF 超过') ? cause.message : 'PDF 票面渲染失败，请关闭窗口后重试。')
+        setError(cause instanceof Error && cause.message.startsWith('PDF 超过') ? cause.message : 'PDF 票面加载中断，请重新加载票面。')
         onStatusChange('error')
       }
     })
@@ -123,13 +139,13 @@ export function InvoicePdfReview({ amountCents, category, itemTypeKeys, onStatus
       cancelled = true
       void loadingTask?.destroy()
     }
-  }, [amountTerms, onStatusChange, terms, url])
+  }, [amountTerms, onStatusChange, retryRevision, terms, url])
 
   useEffect(() => {
     if (pages.length > 0 && renderedPages.size === pages.length) onStatusChange('ready')
   }, [onStatusChange, pages.length, renderedPages])
 
   return <div aria-label={title} className="invoice-pdf-review" ref={containerRef} tabIndex={0}>
-    {error ? <ErrorState message={error} /> : pages.length ? pages.map((page) => <PdfReviewPage active={page.page.pageNumber === activePageNumber} availableHeight={viewport.height || page.height} availableWidth={viewport.width || page.width} data={page} key={page.page.pageNumber} loaded={renderedPages.has(page.page.pageNumber)} onError={handleRenderError} onRendered={handlePageRendered} readablePreviewUrl={readablePreviewUrl} />) : <LoadingState message="正在渲染 PDF 票面与识别位置…" />}
+    {error ? <ErrorState action={<Button onClick={handleRetry}>重新加载票面</Button>} message={error} /> : pages.length ? pages.map((page) => <PdfReviewPage active={page.page.pageNumber === activePageNumber} availableHeight={viewport.height || page.height} availableWidth={viewport.width || page.width} data={page} infoBandText={infoBandText} key={page.page.pageNumber} loaded={renderedPages.has(page.page.pageNumber)} onError={handleRenderError} onRendered={handlePageRendered} readablePreviewUrl={(pageNumber) => withRetryToken(readablePreviewUrl(pageNumber), retryRevision)} />) : <LoadingState message="正在渲染 PDF 票面与识别位置…" />}
   </div>
 }

@@ -45,6 +45,7 @@ export interface Repository {
   requireAnyPermission(actor: SealActor, keys: SealPermissionKey[]): void
   createCase(input: SealCaseInput, actor: SealActor): SealCaseRecord
   updateCaseInfo(caseId: string, input: SealCaseInput, actor: SealActor): SealCaseRecord
+  transferInboxCase(caseId: string, targetAuthUserId: string, actor: SealActor): SealCaseRecord
   deleteCase(caseId: string, actor: SealActor): { deletedCaseId: string }
   listCases(input?: { query?: string; status?: string }, actor?: SealActor): SealCaseRecord[]
   getCase(caseId: string): SealCaseRecord | null
@@ -451,6 +452,13 @@ function ensureSchema(db: DatabaseSync) {
 
     create index if not exists seal_feishu_events_retry_idx
       on seal_feishu_events(status, updated_at);
+
+    create table if not exists seal_feishu_import_failure_acknowledgements (
+      batch_id text not null,
+      auth_user_id text not null,
+      acknowledged_at text not null,
+      primary key(batch_id, auth_user_id)
+    );
   `)
 
   ensureColumn(db, 'seal_profiles', 'role', `alter table seal_profiles add column role text not null default 'operator'`)
@@ -1468,6 +1476,54 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
       recordAuditLog(record.id, actor, 'case_info_updated', { title: updated.title })
 
       return updated
+    },
+    transferInboxCase(caseId, targetAuthUserId, actor) {
+      const record = requireCase(caseId)
+      const canTransfer = record.operatorAuthUserId === actor.authUserId || hasGlobalCaseReadAccess(actor)
+      if (!canTransfer) {
+        throw new HttpError(403, '只有待办当前负责人或 Seal 管理员可以转交')
+      }
+      if (record.source !== 'feishu' || record.status === 'archived') {
+        throw new HttpError(409, '只有收件箱内未归档的飞书待办可以转交')
+      }
+
+      const target = findProfileByAuthUserId(targetAuthUserId)
+      if (target.status !== 'active') {
+        throw new HttpError(409, '目标用户未开通或已停用 Seal')
+      }
+      if (target.authUserId === record.operatorAuthUserId) {
+        throw new HttpError(409, '待办已在该用户的收件箱内')
+      }
+
+      const timestamp = nowIso()
+      db.exec('begin immediate')
+      try {
+        db.prepare(
+          `update seal_cases
+           set operator_auth_user_id = ?,
+               operator_username = ?,
+               operator_display_name = ?,
+               updated_at = ?
+           where id = ?`,
+        ).run(
+          target.authUserId,
+          target.username,
+          target.displayName,
+          timestamp,
+          record.id,
+        )
+        const updated = requireCase(record.id)
+        indexCase(db, updated)
+        recordAuditLog(record.id, actor, 'case_transferred', {
+          previousAuthUserId: record.operatorAuthUserId,
+          targetAuthUserId: target.authUserId,
+        })
+        db.exec('commit')
+        return updated
+      } catch (error) {
+        db.exec('rollback')
+        throw error
+      }
     },
     deleteCase(caseId, actor) {
       const record = requireCaseForActor(caseId, actor, 'delete')

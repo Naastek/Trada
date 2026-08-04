@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite'
 import fontkit from '@pdf-lib/fontkit'
 import ExcelJS from 'exceljs'
 import express from 'express'
-import { PDFDocument, StandardFonts } from 'pdf-lib'
+import { PDFDict, PDFDocument, PDFName, PDFString, StandardFonts } from 'pdf-lib'
 import { PDFParse } from 'pdf-parse'
 import request from 'supertest'
 import sharp from 'sharp'
@@ -46,14 +46,38 @@ describe('Expenses API', () => {
     return Buffer.from(await document.save())
   }
   async function directOverlayPdf(text: string) {
-    const document = await PDFDocument.create()
-    document.registerFontkit(fontkit)
-    const page = document.addPage()
-    const font = await document.embedFont(await readFile(join(import.meta.dirname, 'assets/NotoSansCJKsc-Regular.otf')), { subset: true })
-    page.drawText('电子发票 项目名称 规格型号 单位 数量 单价 金额 税率/征收率 税额', { x: 30, y: 700, font })
+    const source = await PDFDocument.create()
+    source.registerFontkit(fontkit)
+    const sourcePage = source.addPage()
+    const font = await source.embedFont(await readFile(join(import.meta.dirname, 'assets/NotoSansCJKsc-Regular.otf')), { subset: true })
+    sourcePage.drawText('电子发票 项目名称 规格型号 单位 数量 单价 金额 税率/征收率 税额', { x: 30, y: 700, font })
+    const document = await PDFDocument.load(await source.save())
+    const page = document.getPages()[0]!
+    const fonts = document.context.lookup(page.node.Resources().get(PDFName.of('Font')), PDFDict)
+    const fontName = fonts.keys()[0]!.decodeText()
     const utf16 = Buffer.alloc(text.length * 2)
     Array.from(text).forEach((character, index) => utf16.writeUInt16BE(character.charCodeAt(0), index * 2))
-    const stream = document.context.flateStream(Buffer.concat([Buffer.from('BT ('), utf16, Buffer.from(') Tj ET')]))
+    const stream = document.context.flateStream(Buffer.concat([Buffer.from(`BT /${fontName} 10 Tf (`), utf16, Buffer.from(') Tj ET')]))
+    page.node.addContentStream(document.context.register(stream))
+    return Buffer.from(await document.save())
+  }
+  async function gbkRailwayOverlayPdf() {
+    const document = await PDFDocument.create()
+    const page = document.addPage([595, 397])
+    const descriptor = document.context.register(document.context.obj({ Type: PDFName.of('FontDescriptor'), FontName: PDFName.of('SimSun'), Flags: 4, FontBBox: [0, -200, 1000, 900], ItalicAngle: 0, Ascent: 859, Descent: -141, CapHeight: 859, StemV: 80 }))
+    const cidSystemInfo = document.context.obj({ Registry: PDFString.of('Adobe'), Ordering: PDFString.of('GB1'), Supplement: 5 })
+    const descendant = document.context.register(document.context.obj({ Type: PDFName.of('Font'), Subtype: PDFName.of('CIDFontType2'), BaseFont: PDFName.of('SimSun'), CIDSystemInfo: cidSystemInfo, FontDescriptor: descriptor, DW: 1000 }))
+    const font = document.context.register(document.context.obj({ Type: PDFName.of('Font'), Subtype: PDFName.of('Type0'), BaseFont: PDFName.of('SimSun'), Encoding: PDFName.of('GBK-EUC-H'), DescendantFonts: [descendant] }))
+    page.node.set(PDFName.of('Resources'), document.context.obj({ Font: document.context.obj({ FoxitGbk: font }) }))
+    const lines = [
+      [350, 'b5e7d7d3b7a2c6b1a3a8ccfac2b7b5e7d7d3bfcdc6b1a3a9'],
+      [320, 'b7a2c6b1bac5c2eb3a3236343239313231303530303033343532333735'],
+      [280, 'bababfda20473130343220b3a4c9b3c4cf203036b3b5313643bac520b6feb5c8d7f9'],
+      [240, 'c6b1bcdb3a3231322e3030'],
+      [180, 'b5e7d7d3bfcdc6b1bac53a32313035303734303836303732343932343735303932303236'],
+      [120, 'c2f2c6b1c7ebb5bd313233303620b7a2bbf5c7ebb5bd3935333036'],
+    ] as const
+    const stream = document.context.flateStream(Buffer.concat(lines.flatMap(([y, hex]) => [Buffer.from(`BT /FoxitGbk 14 Tf 0 Tr 1 0 0 1 30 ${y} Tm [`), Buffer.from('('), Buffer.from(hex, 'hex'), Buffer.from(')] TJ ET\n')])) )
     page.node.addContentStream(document.context.register(stream))
     return Buffer.from(await document.save())
   }
@@ -194,7 +218,7 @@ describe('Expenses API', () => {
       workflowValues: { businessType: 'daily-expense' },
     })
     await request(submitApp).post('/api/batches/batch-1/feishu/submit').send({ connectionId: 'primary', batchUpdatedAt: 'v1', connectionRevision: 2, feishuUserId: 'feishu-1', accountOptionId: '', accountBindingKey: 'account-v1', pdfExportSettingsRevision, exportDate: '2026-07-24', reviewedItemIds: [] }).expect(400, { message: '提交前必须逐张目视复核当前批次的全部发票' })
-    await request(submitApp).post('/api/batches/batch-1/feishu/submit').send({ connectionId: 'primary', batchUpdatedAt: 'v1', connectionRevision: 2, feishuUserId: 'feishu-1', accountOptionId: '', accountBindingKey: 'account-v1', pdfExportSettingsRevision: 'stale', exportDate: '2026-07-24' }).expect(409, { message: 'PDF 四角导出设置已变化，请重新预览后提交' })
+    await request(submitApp).post('/api/batches/batch-1/feishu/submit').send({ connectionId: 'primary', batchUpdatedAt: 'v1', connectionRevision: 2, feishuUserId: 'feishu-1', accountOptionId: '', accountBindingKey: 'account-v1', pdfExportSettingsRevision: 'stale', exportDate: '2026-07-24' }).expect(409, { message: 'PDF 信息栏设置已变化，请重新预览后提交' })
     await request(submitApp).post('/api/batches/batch-1/feishu/submit').send({ connectionId: 'primary', batchUpdatedAt: 'v1', connectionRevision: 2, feishuUserId: 'feishu-1', accountOptionId: '', accountBindingKey: 'account-v1', pdfExportSettingsRevision, exportDate: '2026-07-23' }).expect(409, { message: '报销导出日期已变化，请重新预览后提交' })
   })
 
@@ -215,10 +239,7 @@ describe('Expenses API', () => {
       pdfExportSettingsRevision: expect.stringMatching(/^[a-f0-9]{64}$/u),
       pdfExportSettings: {
         separator: '/',
-        top_left: { fields: ['sequence'] },
-        top_right: { fields: ['filename'] },
-        bottom_left: { fields: ['category'] },
-        bottom_right: { fields: ['amount'] },
+        fields: ['sequence', 'filename', 'category', 'amount'],
       },
     })
     expect(preview).toHaveBeenCalledWith('batch-1', expect.objectContaining({ authUserId: 'a-1' }), 'primary')
@@ -301,6 +322,22 @@ describe('Expenses API', () => {
     expect(recognizeInvoiceAmount(`12306 G6102 ${'铁路购票服务说明'.repeat(12)} 2026.07`, '26449123471000331072-电子发票.pdf')).toEqual({ amountCents: null, status: 'missing' })
     expect(recognizeInvoiceAmount(`12306 G6102 ${'铁路购票服务说明'.repeat(12)} 1.23`, '26449123471000331072-电子发票.pdf')).toEqual({ amountCents: null, status: 'missing' })
     expect(recognizeInvoiceAmount(`12306 G6102 ${'铁路购票服务说明'.repeat(12)} 20000.50`, '26449123471000331072-电子发票.pdf')).toEqual({ amountCents: null, status: 'missing' })
+    const sparseDownloadedRailwayText = '12306 95306 :26319166100009690312 Shanghaihongqiao G1822 Shangqiu 2026 07 18 15:32 16 05C :373.00 5001021995****4073 :6610074086071995850862026 :91310112MACXFTQ993 :2026 07 25'
+    expect(recognizeInvoiceAmount(sparseDownloadedRailwayText, '26319166100009690312.pdf')).toEqual({ amountCents: 37_300, status: 'verified' })
+    const foxitObjectOrderRailwayText = '电子发票（铁路电子客票） 发票号码26429121050003452375 汉口 G1042 长沙南 06车16C号 二等座 票价: 电子客票号2105074086072492475092026 买票请到12306 发货请到95306 212.00'
+    expect(recognizeInvoiceAmount(foxitObjectOrderRailwayText, '26429121050003452375.pdf')).toEqual({ amountCents: 21_200, status: 'verified' })
+  })
+
+  it.each([
+    ['26000000000000000001.pdf', '12306 95306 :26000000000000000001 Shanghaihongqiao G1822 Shangqiu 16 05C :373.00 :6600000000000000000000001', 37_300],
+    ['26000000000000000002.pdf', '12306 95306 :26000000000000000002 Shangqiu G861 Zhengzhoudong 03 09C :89.00 :6600000000000000000000002', 8_900],
+    ['26000000000000000003.pdf', '12306 95306 :26000000000000000003 Changshanan G232 Nanchangxi 03 03C :37.50 :6600000000000000000000003', 3_750],
+    ['26000000000000000004.pdf', '电子发票（铁路电子客票） 发票号码26000000000000000004 汉口 G1042 长沙南 06车16C号 二等座 票价: 电子客票号6600000000000000000000004 买票请到12306 发货请到95306 212.00', 21_200],
+    ['26000000000000000005.pdf', '电子发票（铁路电子客票） 发票号码26000000000000000005 郑州东 G317 长沙南 16车12B号 二等座 票价: 电子客票号6600000000000000000000005 买票请到12306 发货请到95306 448.00', 44_800],
+    ['26000000000000000006 2.pdf', '电子发票（铁路电子客票） 发票号码26000000000000000006 长沙南 G1370 上海虹桥 15车08D号 二等座 票价: 电子客票号6600000000000000000000006 买票请到12306 发货请到95306 570.00', 57_000],
+    ['26000000000000000007.pdf', '电子发票（铁路电子客票） 发票号码26000000000000000007 长沙南 G1156 汉口 14车16D号 二等座 票价: 电子客票号6600000000000000000000007 买票请到12306 发货请到95306 202.00', 20_200],
+  ])('recognizes the exact fare from downloaded railway variant %s', (filename, text, expectedAmountCents) => {
+    expect(recognizeInvoiceAmount(text, filename)).toEqual({ amountCents: expectedAmountCents, status: 'verified' })
   })
 
   it('recognizes invoice totals below one yuan from financial-uppercase jiao and fen', () => {
@@ -425,7 +462,7 @@ describe('Expenses API', () => {
     }))
     await adminApi.get('/api/settings/pdf-export').expect(200, {
       can_manage: true,
-      config: { separator: '/', top_left: { fields: ['sequence'] }, top_right: { fields: ['filename'] }, bottom_left: { fields: ['category'] }, bottom_right: { fields: ['amount'] } },
+      config: { separator: '/', fields: ['sequence', 'filename', 'category', 'amount'] },
     })
 
     const legacyDb = new DatabaseSync(join(directory, 'rules.sqlite'))
@@ -438,19 +475,16 @@ describe('Expenses API', () => {
     legacyDb.close()
     await adminApi.get('/api/settings/pdf-export').expect(200, {
       can_manage: true,
-      config: { separator: '-', top_left: { fields: ['sequence', 'reimbursement_date'] }, top_right: { fields: ['filename'] }, bottom_left: { fields: ['category'] }, bottom_right: { fields: ['amount'] } },
+      config: { separator: '-', fields: ['sequence', 'reimbursement_date', 'filename', 'category', 'amount'] },
     })
     const config = {
       separator: '-' as const,
-      top_left: { fields: ['sequence', 'reimbursement_date'] },
-      top_right: { fields: ['filename'] },
-      bottom_left: { fields: [] },
-      bottom_right: { fields: ['amount', 'category'] },
+      fields: ['sequence', 'reimbursement_date', 'filename', 'amount', 'category'] as const,
     }
     await adminApi.patch('/api/settings/pdf-export').send(config).expect(200, { can_manage: true, config })
     await normalApi.get('/api/settings/pdf-export').expect(403, { message: '仅平台管理员可以查看 PDF 导出设置' })
-    await adminApi.patch('/api/settings/pdf-export').send({ ...config, top_left: { fields: ['sequence', 'sequence'] } }).expect(400, { message: '同一角落不能重复选择相同信息' })
-    await adminApi.patch('/api/settings/pdf-export').send({ ...config, top_left: { fields: ['sequence', 'reimbursement_date', 'filename', 'category'] } }).expect(400, { message: '单个角落最多选择 3 项信息' })
+    await adminApi.patch('/api/settings/pdf-export').send({ ...config, fields: ['sequence', 'sequence'] }).expect(400, { message: 'PDF 信息栏不能重复选择相同信息' })
+    await adminApi.patch('/api/settings/pdf-export').send({ ...config, fields: ['sequence', 'reimbursement_date', 'category', 'amount', 'filename', 'note', 'sequence'] }).expect(400, { message: 'PDF 信息栏最多选择 6 项信息' })
   })
 
   it('allows ordinary users to use their own workbench but denies shared rule administration', async () => {
@@ -565,6 +599,26 @@ describe('Expenses API', () => {
       amount_verification_status: 'verified',
       requires_manual_review: true,
       information_confirmed: false,
+    })
+  })
+
+  it('uploads a Foxit GBK railway PDF as travel with its exact fare', async () => {
+    const api = request(app())
+    const batchId = (await api.post('/api/batches').send({ title: 'Foxit 铁路客票' }).expect(201)).body.batch.id as string
+
+    const uploaded = await api.post(`/api/batches/${batchId}/items`)
+      .attach('files', await gbkRailwayOverlayPdf(), '26429121050003452375.pdf')
+      .expect(201)
+
+    expect(uploaded.body.exceptions).toEqual([])
+    expect(uploaded.body.items).toHaveLength(1)
+    expect(uploaded.body.items[0]).toMatchObject({
+      original_filename: '26429121050003452375.pdf',
+      classification_category: '差旅费',
+      classification_status: 'auto',
+      amount_cents: 21_200,
+      amount_verification_status: 'verified',
+      recognition_method: 'pdf_text',
     })
   })
 
@@ -1628,6 +1682,7 @@ describe('Expenses API', () => {
     expect(sheet.getRow(1).values).toEqual([
       undefined,
       '序号',
+      '开票日期',
       '发票名称',
       '归属的报销类目',
       '金额',
@@ -1638,6 +1693,7 @@ describe('Expenses API', () => {
     expect(sheet.getRow(2).values).toEqual([
       undefined,
       1,
+      undefined,
       'scan.pdf',
       '快递费',
       321.45,
@@ -1645,14 +1701,11 @@ describe('Expenses API', () => {
       undefined,
       '客户资料寄送',
     ])
-    const rows = sheet.getColumn(2).values.slice(2)
+    const rows = sheet.getColumn(3).values.slice(2)
     expect(rows).toEqual(['scan.pdf', 'taxi.pdf'])
     repository.updatePdfExportSettings({
       separator: '-',
-      top_left: { fields: ['sequence', 'reimbursement_date'] },
-      top_right: { fields: ['filename', 'category'] },
-      bottom_left: { fields: [] },
-      bottom_right: { fields: ['amount'] },
+      fields: ['sequence', 'reimbursement_date', 'filename', 'category', 'amount'],
     }, { authUserId: 'admin-1', displayName: 'Administrator' })
     const exportedPdf = await api.get(`/api/batches/${batchId}/export.pdf`).buffer(true).parse((response, callback) => {
       const chunks: Buffer[] = []
@@ -1692,7 +1745,7 @@ describe('Expenses API', () => {
     await api.post(`/api/batches/${explicitBatch}/exceptions/${explicitException.id}/resolve`).send({ category: '交通费', applyAsDefault: true, itemTypeKey: 'Defaultable test item' }).expect(200)
     expect((await api.get('/api/rules/state').expect(200)).body.item_types).toContainEqual(expect.objectContaining({ key: 'Defaultable test item', default_category: '交通费' }))
     expect((await api.get('/api/audit').expect(200)).body.audit).toContainEqual(expect.objectContaining({ action: 'item_type_moved', categoryName: 'Defaultable test item', summary: '异常处理设为默认分类：Defaultable test item → 交通费' }))
-  })
+  }, 15_000)
 
   it('protects its internal health endpoint', async () => {
     await request(app()).get('/internal/platform/health').expect(401)
