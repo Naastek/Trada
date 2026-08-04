@@ -6,6 +6,7 @@ import type { Repository, SealActor, StoredFileInput } from './repository.js'
 import type { FeishuStore, QueuedFeishuEvent } from './feishuStore.js'
 import type { PreviewPdfRenderer } from './previewPdf.js'
 import type {
+  FeishuApprovalOptionControl,
   FeishuApprovalFieldMapping,
   FeishuCompanyOptionMapping,
   FeishuStampOptionMapping,
@@ -50,6 +51,10 @@ interface FeishuApprovalInstance {
   form?: string | FeishuFormWidget[]
 }
 
+interface FeishuApprovalDefinition {
+  form?: unknown
+}
+
 interface FeishuUserInfo {
   user_id?: string
   open_id?: string
@@ -59,10 +64,48 @@ interface FeishuUserInfo {
 
 export interface FeishuApiClient {
   subscribeApproval(connection: FeishuConnectionConfig): Promise<void>
+  getApprovalDefinitionOptions(connection: FeishuConnectionConfig): Promise<FeishuApprovalOptionControl[]>
   getApprovalInstance(connection: FeishuConnectionConfig, instanceCode: string): Promise<FeishuApprovalInstance>
   exchangeOauthCode(connection: FeishuConnectionConfig, code: string): Promise<string>
   getUserInfo(userAccessToken: string): Promise<FeishuUserInfo>
   downloadAttachment(connection: FeishuConnectionConfig, value: unknown): Promise<StoredFileInput>
+}
+
+function approvalDefinitionWidgets(value: unknown): Array<Record<string, unknown>> {
+  let candidate = value
+  if (candidate && typeof candidate === 'object' && !Array.isArray(candidate)) {
+    candidate = (candidate as Record<string, unknown>).form_content
+  }
+  if (typeof candidate === 'string') {
+    try {
+      candidate = JSON.parse(candidate) as unknown
+    } catch {
+      throw new Error('飞书审批定义表单 JSON 无法解析')
+    }
+  }
+  return Array.isArray(candidate)
+    ? candidate.filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object' && !Array.isArray(item))
+    : []
+}
+
+function approvalDefinitionOptionControls(definition: FeishuApprovalDefinition): FeishuApprovalOptionControl[] {
+  return approvalDefinitionWidgets(definition.form).flatMap((widget) => {
+    const optionsValue = Array.isArray(widget.option) ? widget.option : Array.isArray(widget.value) ? widget.value : []
+    const options = optionsValue.flatMap((rawOption) => {
+      if (!rawOption || typeof rawOption !== 'object' || Array.isArray(rawOption)) return []
+      const option = rawOption as Record<string, unknown>
+      const id = textValue(option.key ?? option.value ?? option.id)
+      const label = textValue(option.text ?? option.name ?? option.label)
+      return id && label ? [{ id, label }] : []
+    })
+    if (options.length === 0) return []
+    return [{
+      id: textValue(widget.id ?? widget.custom_id),
+      name: textValue(widget.name),
+      type: textValue(widget.type),
+      options,
+    }]
+  }).filter((control) => control.id)
 }
 
 function requireSuccessfulResponse(payload: unknown, fallbackMessage: string): Record<string, unknown> {
@@ -177,6 +220,17 @@ export function createFeishuApiClient(fetchImpl: typeof fetch = fetch): FeishuAp
         body: '{}',
       })
       await responseJson(response, '订阅飞书审批事件失败')
+    },
+    async getApprovalDefinitionOptions(connection) {
+      const token = await tenantToken(connection)
+      const response = await fetchImpl(
+        `https://open.feishu.cn/open-apis/approval/v4/approvals/${encodeURIComponent(connection.approvalCode)}?locale=zh-CN&user_id_type=user_id`,
+        { headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json; charset=utf-8' } },
+      )
+      const body = await responseJson(response, '获取飞书审批定义失败')
+      const data = body.data
+      if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('飞书审批定义响应缺少 data')
+      return approvalDefinitionOptionControls(data as FeishuApprovalDefinition)
     },
     async getApprovalInstance(connection, instanceCode) {
       const token = await tenantToken(connection)
@@ -396,6 +450,10 @@ export class FeishuApprovalImporter {
     return this.store.listTerminalImportFailures(actor)
   }
 
+  approvalDefinitionOptions(connectionId: string) {
+    return this.api.getApprovalDefinitionOptions(this.connection(connectionId))
+  }
+
   acknowledgeImportFailure(batchId: string, actor: SealActor) {
     return this.store.acknowledgeImportFailure(batchId, actor)
   }
@@ -529,7 +587,7 @@ export class FeishuApprovalImporter {
     return this.adminConnections().find((connection) => connection.id === id)!
   }
 
-  updateConnectionMapping(connectionId: string, input: {
+  async updateConnectionMapping(connectionId: string, input: {
     expectedUpdatedAt: string
     fields: FeishuApprovalFieldMapping
     companyOptions: Record<string, FeishuCompanyOptionMapping>
@@ -546,6 +604,12 @@ export class FeishuApprovalImporter {
     if (!fields.company || !fields.stampTypes || !fields.reason || !fields.attachments) {
       throw new HttpError(400, '公司、印章类型、用印事由和附件控件 ID 不能为空')
     }
+    const approvalControls = await this.api.getApprovalDefinitionOptions(connection)
+    const stampControl = approvalControls.find((control) => control.id === fields.stampTypes)
+    if (!stampControl) {
+      throw new HttpError(409, '飞书审批定义中已找不到当前印章类型控件，请重新选择控件')
+    }
+    const liveStampOptions = new Map(stampControl.options.map((option) => [option.id, option.label]))
     const folders = new Map(this.repository.listAssetFolders(actor).map((folder) => [folder.id, folder]))
     const assets = this.repository.listAssets(actor)
     const companyOptions: Record<string, FeishuCompanyOptionMapping> = {}
@@ -565,13 +629,14 @@ export class FeishuApprovalImporter {
       for (const [rawStampOptionId, rawMapping] of Object.entries(mappings)) {
         const stampOptionId = rawStampOptionId.trim()
         const assetId = textValue(rawMapping?.assetId)
+        const liveStampName = liveStampOptions.get(stampOptionId)
         const matchingAsset = assets.find((asset) =>
           asset.kind === 'stamp' && asset.enabled && asset.assetId === assetId && asset.folderId === company.folderId,
         )
-        if (!stampOptionId || !matchingAsset) {
+        if (!stampOptionId || !liveStampName || !matchingAsset) {
           throw new HttpError(400, `公司 ${company.companyName} 的印章映射必须选择该公司文件夹内启用的印章`)
         }
-        normalized[stampOptionId] = { assetId, stampName: textValue(rawMapping?.stampName) || matchingAsset.name }
+        normalized[stampOptionId] = { assetId, stampName: liveStampName }
       }
       if (Object.keys(normalized).length === 0) throw new HttpError(400, `公司 ${company.companyName} 至少配置一个印章映射`)
       stampMappings[companyOptionId] = normalized

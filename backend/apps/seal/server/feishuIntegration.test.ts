@@ -47,6 +47,59 @@ it('subscribes to the Feishu approval definition endpoint', async () => {
   )
 })
 
+it('loads current option ids and labels from the Feishu approval definition', async () => {
+  const fetchMock = vi.fn(async (input: string | URL | Request) => {
+    if (String(input).endsWith('/auth/v3/tenant_access_token/internal')) {
+      return new Response(JSON.stringify({ code: 0, tenant_access_token: 'tenant-token', expire: 3600 }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      })
+    }
+    return new Response(JSON.stringify({
+      code: 0,
+      msg: 'success',
+      data: {
+        form: JSON.stringify([
+          {
+            id: 'stamps',
+            name: '印章类型',
+            type: 'checkboxV2',
+            value: [
+              { key: 'contract', text: '合同专用章' },
+              { key: 'company', text: '公章' },
+            ],
+          },
+        ]),
+      },
+    }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    })
+  })
+  const connection = {
+    id: 'tenant-a', name: '租户 A', appId: 'cli-test', appSecret: 'secret', verificationToken: 'token',
+    approvalCode: 'approval/code', oauthRedirectUrl: 'https://seal.test/callback',
+    fields: { company: 'company', stampTypes: 'stamps', reason: 'reason', attachments: 'files' },
+    companyOptions: {}, stampOptions: {},
+  } satisfies FeishuConnectionConfig
+
+  const controls = await createFeishuApiClient(fetchMock as typeof fetch).getApprovalDefinitionOptions(connection)
+
+  expect(fetchMock).toHaveBeenLastCalledWith(
+    'https://open.feishu.cn/open-apis/approval/v4/approvals/approval%2Fcode?locale=zh-CN&user_id_type=user_id',
+    expect.objectContaining({ headers: expect.objectContaining({ authorization: 'Bearer tenant-token' }) }),
+  )
+  expect(controls).toEqual([{
+    id: 'stamps',
+    name: '印章类型',
+    type: 'checkboxV2',
+    options: [
+      { id: 'contract', label: '合同专用章' },
+      { id: 'company', label: '公章' },
+    ],
+  }])
+})
+
 it('uses the Feishu download response filename when attachment metadata omits it', async () => {
   const fetchMock = vi.fn(async (input: string | URL | Request) => {
     if (String(input).endsWith('/auth/v3/tenant_access_token/internal')) {
@@ -125,6 +178,7 @@ describe('Feishu approval importer', () => {
     }
     const api: FeishuApiClient = {
       subscribeApproval: vi.fn(),
+      getApprovalDefinitionOptions: vi.fn(async () => []),
       getApprovalInstance: vi.fn(async () => ({
         approval_code: 'approval-1',
         instance_code: 'instance-1',
@@ -196,6 +250,7 @@ describe('Feishu approval importer', () => {
     }
     const api: FeishuApiClient = {
       subscribeApproval: vi.fn(),
+      getApprovalDefinitionOptions: vi.fn(async () => []),
       getApprovalInstance: vi.fn(async () => ({
         approval_code: 'approval-1',
         instance_code: 'instance-display-text',
@@ -296,6 +351,12 @@ describe('Feishu approval importer', () => {
     } satisfies FeishuConnectionConfig
     const api = {
       subscribeApproval: vi.fn(),
+      getApprovalDefinitionOptions: vi.fn(async () => [{
+        id: 'stamp-widget',
+        name: '印章类型',
+        type: 'checkboxV2',
+        options: [{ id: 'contract', label: '合同专用章' }],
+      }]),
       getApprovalInstance: vi.fn(async () => ({
         approval_code: 'approval-1', instance_code: 'instance-bad-form', user_id: 'u-1', status: 'APPROVED',
         form: '{not-json',
@@ -311,6 +372,48 @@ describe('Feishu approval importer', () => {
     expect(store.listRetryableEvents()).toEqual([
       expect.objectContaining({ instanceCode: 'instance-bad-form', status: 'failed', attempts: 1 }),
     ])
+  })
+
+  it('stops a repairable failure after ten attempts and exposes it to the owner and an administrator', () => {
+    store.upsertIdentityLink({
+      connectionId: 'tenant-a',
+      feishuUserId: 'u-1',
+      feishuUserName: '经办人',
+      authUserId: 'operator-1',
+    }, admin)
+    const event = store.queueEvent({
+      connectionId: 'tenant-a',
+      approvalCode: 'approval-1',
+      instanceCode: 'instance-retry-limit',
+      applicantFeishuUserId: 'u-1',
+    })
+
+    for (let attempt = 1; attempt <= 10; attempt += 1) {
+      expect(store.claimEvent(event.id)).toBe(true)
+      store.markEventResult(event.id, new Error('飞书审批中的印章类型尚未完整配置映射'))
+    }
+
+    expect(store.listRetryableEvents()).toEqual([])
+    const ownerFailure = store.listTerminalImportFailures({
+      authUserId: 'operator-1', username: 'operator', displayName: '经办人',
+    })
+    const adminFailure = store.listTerminalImportFailures(admin)
+    expect(ownerFailure).toEqual([
+      expect.objectContaining({
+        id: event.id,
+        instanceCode: 'instance-retry-limit',
+        operatorAuthUserId: 'operator-1',
+        attempts: 10,
+        errorMessage: '飞书审批中的印章类型尚未完整配置映射',
+      }),
+    ])
+    expect(adminFailure).toEqual(ownerFailure)
+
+    expect(store.acknowledgeImportFailure(event.id, admin)).toEqual({ acknowledgedFailureId: event.id })
+    expect(store.listTerminalImportFailures(admin)).toEqual([])
+    expect(store.listTerminalImportFailures({
+      authUserId: 'operator-1', username: 'operator', displayName: '经办人',
+    })).toEqual(ownerFailure)
   })
 
   it('stops retrying an unsupported attachment and exposes the failure only to its operator', async () => {
@@ -513,6 +616,12 @@ describe('Feishu approval importer', () => {
     }
     const api = {
       subscribeApproval: vi.fn(),
+      getApprovalDefinitionOptions: vi.fn(async () => [{
+        id: 'stamp-widget',
+        name: '印章类型',
+        type: 'checkboxV2',
+        options: [{ id: 'contract', label: '合同专用章' }],
+      }]),
       getApprovalInstance: vi.fn(async () => ({
         approval_code: 'approval-1', instance_code: 'instance-company-b', user_id: 'u-company-b', status: 'APPROVED',
         form: JSON.stringify([
@@ -526,7 +635,7 @@ describe('Feishu approval importer', () => {
     } as unknown as FeishuApiClient
     const importer = new FeishuApprovalImporter(repository, store, [connection], api, async (buffer) => buffer, async (buffer) => buffer)
 
-    importer.updateConnectionMapping('tenant-a', {
+    await importer.updateConnectionMapping('tenant-a', {
       expectedUpdatedAt: '',
       fields: { company: 'company-widget', stampTypes: 'stamp-widget', reason: 'reason-widget', attachments: 'files-widget' },
       companyOptions: {
@@ -539,12 +648,12 @@ describe('Feishu approval importer', () => {
       },
     }, admin)
     const savedMapping = importer.adminConnections()[0]
-    expect(() => importer.updateConnectionMapping('tenant-a', {
+    await expect(importer.updateConnectionMapping('tenant-a', {
       expectedUpdatedAt: '',
       fields: savedMapping.fields,
       companyOptions: savedMapping.companyOptions as Record<string, { companyName: string; folderId: string }>,
       stampMappings: savedMapping.stampMappings,
-    }, admin)).toThrow('已被其他管理员更新')
+    }, admin)).rejects.toThrow('已被其他管理员更新')
 
     const restored = new FeishuApprovalImporter(repository, store, [connection], api, async (buffer) => buffer, async (buffer) => buffer)
     expect(restored.adminConnections()[0]).toEqual(expect.objectContaining({

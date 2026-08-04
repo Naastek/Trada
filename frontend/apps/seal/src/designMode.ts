@@ -216,6 +216,7 @@ const designInboxFailureBootstrap: BootstrapPayload = {
     operatorAuthUserId: 'DESIGN-SEAL-USER',
     companyName: '恒伟实创（上海）食品科技有限公司',
     sealReason: '202607 BRF 对账函盖章',
+    attempts: 1,
     errorMessage: '附件“202607 BRF对账函.xlsx”格式不支持；仅支持 PDF、Word 文档',
     updatedAt: '2026-08-03T12:30:05.372+08:00',
   }],
@@ -363,6 +364,18 @@ export function createSealDesignModeFetch(): typeof fetch {
           authUserId: 'DESIGN-SEAL-USER', username: 'design.seal', displayName: '设计模式用印员', role: 'admin', status: 'active', feishuCaseEligible: true,
         }],
       })
+    }
+
+    if (pathname.includes('/api/feishu/admin/connections/') && pathname.endsWith('/approval-options')) {
+      return jsonResponse({ controls: [{
+        id: 'widget-stamps',
+        name: '印章类型',
+        type: 'checkboxV2',
+        options: [
+          { id: 'contract', label: '合同专用章' },
+          { id: 'company', label: '公章' },
+        ],
+      }] })
     }
 
     if (pathname.includes('/api/feishu/admin/connections/') && pathname.endsWith('/mapping') && method === 'PUT') {

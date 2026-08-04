@@ -2,6 +2,7 @@ import { TRADA_API_BASE_PATHS } from '@trada/shared/runtimeTopology'
 import { createBrowserTransport, requestErrorStatus as browserRequestErrorStatus } from '@trada/shared/browserTransport'
 import type {
   FeishuAdminConnection,
+  FeishuApprovalOptionControl,
   FeishuApprovalFieldMapping,
   FeishuCompanyOptionMapping,
   FeishuIdentityLink,
@@ -117,6 +118,12 @@ export interface FeishuConnectionDraft {
 
 export function fetchFeishuAdminConfiguration() {
   return requestJson<FeishuAdminConfiguration>('/api/feishu/admin/configuration')
+}
+
+export function fetchFeishuApprovalOptions(connectionId: string) {
+  return requestJson<{ controls: FeishuApprovalOptionControl[] }>(
+    `/api/feishu/admin/connections/${encodeURIComponent(connectionId)}/approval-options`,
+  )
 }
 
 export function saveFeishuConnection(connectionId: string, input: {

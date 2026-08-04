@@ -45,7 +45,10 @@ stamp matrix, and Feishu-to-Trada user links from the left-side `飞书集成`
 page. These mappings remain in Seal SQLite and are never copied into
 PassAuth. Administrators explicitly create each tenant connection there,
 validate the Feishu app credentials, and maintain the approval code, callback,
-field mapping and user mapping. App Secrets and Verification Tokens are
+field mapping and user mapping. Stamp options in the company-by-stamp matrix
+are loaded from the current Feishu approval definition and are validated again
+by the backend when saving; arbitrary or removed option IDs are rejected. App
+Secrets and Verification Tokens are
 encrypted at rest and are never returned by the API; leaving an existing
 secret input blank preserves its current value.
 Incomplete new-connection forms are auto-saved as per-admin server drafts every
@@ -81,6 +84,11 @@ previous explicit rotation and image version.
    server accepts only stamp assets allowed by the flow and belonging to the
    mapped company folder. Normal repeated stamps and consecutive stamp groups
    are supported. The final PDF endpoint is available only after archive.
+
+Retryable import errors are attempted at most 10 times. The tenth failure is
+persisted as terminal and is removed from the retry queue. The assigned user
+sees the failure in their inbox, while Seal administrators see terminal
+failures across users. Each viewer acknowledges the alert independently.
 
 The production entry point disables manual case creation. Only the current
 user's non-archived Feishu tasks appear in 收件箱 and may enter the workbench.

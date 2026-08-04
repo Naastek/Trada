@@ -166,6 +166,17 @@ interface EventRow {
   updated_at: string
 }
 
+interface ImportFailureRow {
+  failure_id: string
+  instance_code: string
+  operator_auth_user_id: string
+  company_name: string
+  seal_reason: string
+  attempts: number
+  error_message: string
+  updated_at: string
+}
+
 interface ConnectionMappingRow {
   connection_id: string
   fields_json: string
@@ -294,6 +305,11 @@ export function createFeishuStore(sqlitePath: string, repository: Repository, en
       `update seal_feishu_approval_batches
        set status = 'failed', error_message = '上次导入被进程中断，等待重试', updated_at = ?
        where status = 'processing'`,
+    ).run(recoveryTimestamp)
+    db.prepare(
+      `update seal_feishu_events
+       set status = 'terminal', updated_at = ?
+       where status = 'failed' and attempts >= 10`,
     ).run(recoveryTimestamp)
     db.exec('commit')
   } catch (error) {
@@ -663,6 +679,7 @@ export function createFeishuStore(sqlitePath: string, repository: Repository, en
       const rows = db.prepare(
         `select * from seal_feishu_events
          where status in ('pending', 'failed')
+           and attempts < 10
            and not (status = 'failed' and error_message = '合同文件仅支持 PDF、Word 文档')
          order by updated_at asc`,
       ).all() as unknown as EventRow[]
@@ -671,58 +688,73 @@ export function createFeishuStore(sqlitePath: string, repository: Repository, en
       return events
     },
     listTerminalImportFailures(actor) {
+      const admin = isAdmin(actor) ? 1 : 0
       const rows = db.prepare(
-        `select batches.*
-         from seal_feishu_approval_batches batches
-         inner join seal_feishu_events events
-           on events.connection_id = batches.connection_id
-          and events.instance_code = batches.instance_code
-         where batches.operator_auth_user_id = ?
-           and batches.status = 'failed'
-           and not exists (
-             select 1 from seal_feishu_import_failure_acknowledgements acknowledgements
-             where acknowledgements.batch_id = batches.id
-               and acknowledgements.auth_user_id = ?
-           )
-           and (
+        `select
+           coalesce(batches.id, events.id) as failure_id,
+           events.instance_code,
+           coalesce(nullif(batches.operator_auth_user_id, ''), links.auth_user_id, '') as operator_auth_user_id,
+           coalesce(batches.company_name, '') as company_name,
+           coalesce(batches.seal_reason, '') as seal_reason,
+           events.attempts,
+           coalesce(nullif(events.error_message, ''), batches.error_message, '未知导入错误') as error_message,
+           events.updated_at
+         from seal_feishu_events events
+         left join seal_feishu_approval_batches batches
+           on batches.connection_id = events.connection_id
+          and batches.instance_code = events.instance_code
+         left join seal_feishu_identity_links links
+           on links.connection_id = events.connection_id
+          and links.feishu_user_id = events.applicant_feishu_user_id
+         where (
              events.status = 'terminal'
              or (events.status = 'failed' and events.error_message = '合同文件仅支持 PDF、Word 文档')
            )
-         order by batches.updated_at desc`,
-      ).all(actor.authUserId, actor.authUserId) as unknown as BatchRow[]
+           and (? = 1 or coalesce(nullif(batches.operator_auth_user_id, ''), links.auth_user_id, '') = ?)
+           and not exists (
+             select 1 from seal_feishu_import_failure_acknowledgements acknowledgements
+             where acknowledgements.batch_id = coalesce(batches.id, events.id)
+               and acknowledgements.auth_user_id = ?
+           )
+         order by events.updated_at desc`,
+      ).all(admin, actor.authUserId, actor.authUserId) as unknown as ImportFailureRow[]
       return rows.map((row): FeishuImportFailure => ({
-        id: row.id,
+        id: row.failure_id,
         instanceCode: row.instance_code,
         operatorAuthUserId: row.operator_auth_user_id,
         companyName: row.company_name,
         sealReason: row.seal_reason,
+        attempts: row.attempts,
         errorMessage: row.error_message,
         updatedAt: row.updated_at,
       }))
     },
-    acknowledgeImportFailure(batchId, actor) {
+    acknowledgeImportFailure(failureId, actor) {
+      const admin = isAdmin(actor) ? 1 : 0
       const failure = db.prepare(
-        `select batches.id
-         from seal_feishu_approval_batches batches
-         inner join seal_feishu_events events
-           on events.connection_id = batches.connection_id
-          and events.instance_code = batches.instance_code
-         where batches.id = ?
-           and batches.operator_auth_user_id = ?
-           and batches.status = 'failed'
+        `select coalesce(batches.id, events.id) as id
+         from seal_feishu_events events
+         left join seal_feishu_approval_batches batches
+           on batches.connection_id = events.connection_id
+          and batches.instance_code = events.instance_code
+         left join seal_feishu_identity_links links
+           on links.connection_id = events.connection_id
+          and links.feishu_user_id = events.applicant_feishu_user_id
+         where coalesce(batches.id, events.id) = ?
            and (
              events.status = 'terminal'
              or (events.status = 'failed' and events.error_message = '合同文件仅支持 PDF、Word 文档')
-           )`,
-      ).get(batchId, actor.authUserId) as { id: string } | undefined
+           )
+           and (? = 1 or coalesce(nullif(batches.operator_auth_user_id, ''), links.auth_user_id, '') = ?)`,
+      ).get(failureId, admin, actor.authUserId) as { id: string } | undefined
       if (!failure) throw new HttpError(404, '未找到可确认的飞书导入失败通知')
 
       db.prepare(
         `insert into seal_feishu_import_failure_acknowledgements(batch_id, auth_user_id, acknowledged_at)
          values(?, ?, ?)
          on conflict(batch_id, auth_user_id) do nothing`,
-      ).run(batchId, actor.authUserId, nowIso())
-      return { acknowledgedFailureId: batchId }
+      ).run(failureId, actor.authUserId, nowIso())
+      return { acknowledgedFailureId: failureId }
     },
     claimEvent(id) {
       const result = db.prepare(
@@ -730,6 +762,7 @@ export function createFeishuStore(sqlitePath: string, repository: Repository, en
          set status = 'processing', attempts = attempts + 1, updated_at = ?
          where id = ?
            and status in ('pending', 'failed')
+           and attempts < 10
            and not (status = 'failed' and error_message = '合同文件仅支持 PDF、Word 文档')`,
       ).run(nowIso(), id)
       return result.changes === 1
@@ -745,10 +778,11 @@ export function createFeishuStore(sqlitePath: string, repository: Repository, en
       }
       db.prepare(
         `update seal_feishu_events
-         set status = ?, error_message = ?, updated_at = ?
+         set status = case when ? = 0 or attempts >= 10 then 'terminal' else 'failed' end,
+             error_message = ?, updated_at = ?
          where id = ?`,
       ).run(
-        options?.retryable === false ? 'terminal' : 'failed',
+        options?.retryable === false ? 0 : 1,
         error instanceof Error ? error.message.slice(0, 500) : '未知导入错误',
         nowIso(),
         id,

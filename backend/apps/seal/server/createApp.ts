@@ -538,19 +538,34 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     }
   })
 
-  app.put('/api/feishu/admin/connections/:connectionId/mapping', (request, response) => {
-    const actor = actorWithAdminRole(request, repository)
-    repository.requirePermission(actor, 'page.feishu.manage')
-    if (!options.feishuImporter) throw new HttpError(404, '飞书集成未配置')
-    const body = isPlainObject(request.body) ? request.body : {}
-    response.json({
-      connection: options.feishuImporter.updateConnectionMapping(stringParam(request, 'connectionId'), {
-        expectedUpdatedAt: trimmedString(body.expectedUpdatedAt),
-        fields: (isPlainObject(body.fields) ? body.fields : {}) as unknown as FeishuApprovalFieldMapping,
-        companyOptions: (isPlainObject(body.companyOptions) ? body.companyOptions : {}) as Record<string, FeishuCompanyOptionMapping>,
-        stampMappings: (isPlainObject(body.stampMappings) ? body.stampMappings : {}) as Record<string, Record<string, FeishuStampOptionMapping>>,
-      }, actor),
-    })
+  app.get('/api/feishu/admin/connections/:connectionId/approval-options', async (request, response, next) => {
+    try {
+      const actor = actorWithAdminRole(request, repository)
+      repository.requirePermission(actor, 'page.feishu.manage')
+      if (!options.feishuImporter) throw new HttpError(503, '飞书集成服务未启用')
+      response.json({ controls: await options.feishuImporter.approvalDefinitionOptions(stringParam(request, 'connectionId')) })
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  app.put('/api/feishu/admin/connections/:connectionId/mapping', async (request, response, next) => {
+    try {
+      const actor = actorWithAdminRole(request, repository)
+      repository.requirePermission(actor, 'page.feishu.manage')
+      if (!options.feishuImporter) throw new HttpError(404, '飞书集成未配置')
+      const body = isPlainObject(request.body) ? request.body : {}
+      response.json({
+        connection: await options.feishuImporter.updateConnectionMapping(stringParam(request, 'connectionId'), {
+          expectedUpdatedAt: trimmedString(body.expectedUpdatedAt),
+          fields: (isPlainObject(body.fields) ? body.fields : {}) as unknown as FeishuApprovalFieldMapping,
+          companyOptions: (isPlainObject(body.companyOptions) ? body.companyOptions : {}) as Record<string, FeishuCompanyOptionMapping>,
+          stampMappings: (isPlainObject(body.stampMappings) ? body.stampMappings : {}) as Record<string, Record<string, FeishuStampOptionMapping>>,
+        }, actor),
+      })
+    } catch (error) {
+      next(error)
+    }
   })
 
   app.get('/api/cases', (request, response) => {

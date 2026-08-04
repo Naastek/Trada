@@ -1904,6 +1904,17 @@ describe('Seal workspace', () => {
           ],
         })
       }
+      if (path.includes('/api/feishu/admin/connections/tenant-a/approval-options')) {
+        return jsonResponse({ controls: [{
+          id: 'stamp-widget',
+          name: '印章类型',
+          type: 'checkboxV2',
+          options: [
+            { id: 'contract', label: '合同专用章' },
+            { id: 'company', label: '公章' },
+          ],
+        }] })
+      }
       if (path.includes('/api/feishu/admin/connections/tenant-a/mapping') && init?.method === 'PUT') {
         const body = JSON.parse(String(init.body)) as { fields: typeof connection.fields }
         return jsonResponse({ connection: { ...connection, fields: body.fields, updatedAt: '2026-07-18T00:00:00.000Z' } })
@@ -1932,6 +1943,9 @@ describe('Seal workspace', () => {
     expect(await screen.findByRole('dialog', { name: '配置飞书连接 · 主体 A 飞书' })).toBeInTheDocument()
     await waitFor(() => expect(screen.getByLabelText('公司主体控件 ID')).toHaveValue('company-widget'))
     expect(screen.getByLabelText('飞书公司选项 ID')).toHaveValue('company_a')
+    expect(await screen.findByText('已读取“印章类型”的 2 个选项')).toBeInTheDocument()
+    expect(screen.queryByLabelText('飞书印章选项 ID')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('飞书印章选项')).toHaveValue('contract')
     expect(screen.getByLabelText('Seal 印章')).toHaveValue('asset-stamp')
     expect(screen.getByText('飞书经办人')).toBeInTheDocument()
     expect(screen.queryByText('第二租户用户')).not.toBeInTheDocument()

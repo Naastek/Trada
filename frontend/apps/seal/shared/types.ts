@@ -111,6 +111,13 @@ export interface FeishuStampOptionMapping {
   stampName?: string
 }
 
+export interface FeishuApprovalOptionControl {
+  id: string
+  name: string
+  type: string
+  options: Array<{ id: string; label: string }>
+}
+
 export interface FeishuAdminConnection {
   id: string
   name: string
@@ -134,6 +141,7 @@ export interface FeishuImportFailure {
   operatorAuthUserId: string
   companyName: string
   sealReason: string
+  attempts: number
   errorMessage: string
   updatedAt: string
 }

@@ -60,6 +60,7 @@ import {
   fetchBootstrap,
   fetchFeishuBindUrl,
   fetchFeishuAdminConfiguration,
+  fetchFeishuApprovalOptions,
   finalizeCase,
   previewContractPdf,
   refreshPassAuthSession,
@@ -86,7 +87,7 @@ import {
 } from './api/client'
 import { PdfWorkspace, type PdfWorkspaceDropInput, type PdfWorkspaceDropTool } from './components/PdfWorkspace'
 import { dispatchToast } from './components/toastEvents'
-import type { FeishuApprovalFieldMapping, SealAssetFolder, SealAssetVersion, SealCaseRecord, SealLayer } from '../shared/types'
+import type { FeishuApprovalFieldMapping, FeishuApprovalOptionControl, SealAssetFolder, SealAssetVersion, SealCaseRecord, SealLayer } from '../shared/types'
 import {
   createConsecutiveSealLayers,
   createDateLayer,
@@ -540,6 +541,8 @@ export default function App() {
   const [feishuFields, setFeishuFields] = useState<FeishuApprovalFieldMapping>(EMPTY_FEISHU_FIELDS)
   const [feishuCompanyRows, setFeishuCompanyRows] = useState<FeishuCompanyRow[]>([])
   const [feishuStampRows, setFeishuStampRows] = useState<FeishuStampRow[]>([])
+  const [feishuApprovalControls, setFeishuApprovalControls] = useState<FeishuApprovalOptionControl[]>([])
+  const [feishuApprovalOptionsLoading, setFeishuApprovalOptionsLoading] = useState(false)
   const [selectedFeishuConnectionId, setSelectedFeishuConnectionId] = useState('')
   const [feishuIdentityForm, setFeishuIdentityForm] = useState({ connectionId: '', feishuUserId: '', feishuUserName: '', authUserId: '' })
   const [feishuConnectionForm, setFeishuConnectionForm] = useState<FeishuConnectionForm>(EMPTY_FEISHU_CONNECTION_FORM)
@@ -563,7 +566,7 @@ export default function App() {
   const [editingFolderId, setEditingFolderId] = useState('')
   const [error, setError] = useState('')
   const [failureAcknowledgeError, setFailureAcknowledgeError] = useState('')
-  const [acknowledgingImportFailure, setAcknowledgingImportFailure] = useState(false)
+  const [acknowledgingImportFailureId, setAcknowledgingImportFailureId] = useState('')
   const [isLoading, setIsLoading] = useState(true)
   const [needsLogin, setNeedsLogin] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
@@ -609,7 +612,6 @@ export default function App() {
   const isSealAdmin = bootstrap?.currentUser.isPlatformAdmin === true || bootstrap?.currentUser.role === 'admin'
   const sealUsers = useMemo(() => bootstrap?.sealUsers ?? [], [bootstrap?.sealUsers])
   const feishuImportFailures = bootstrap?.feishuImportFailures ?? []
-  const activeFeishuImportFailure = feishuImportFailures[0]
   const activeSealUsers = useMemo(
     () => sealUsers.slice()
       .sort((left, right) => left.displayName.localeCompare(right.displayName, 'zh-Hans-CN')),
@@ -651,6 +653,8 @@ export default function App() {
     return counts
   }, [stampLibraryAssets])
   const selectedFeishuConnection = feishuAdmin?.connections.find((item) => item.id === selectedFeishuConnectionId)
+  const feishuStampControl = feishuApprovalControls.find((control) => control.id === feishuFields.stampTypes)
+  const feishuStampOptions = feishuStampControl?.options ?? []
   const feishuConnectionDirty = useMemo(() => {
     if (creatingFeishuConnection) {
       return hasFeishuConnectionDraftContent(feishuConnectionForm)
@@ -817,6 +821,29 @@ export default function App() {
     if (activeView !== 'feishu' || feishuAdmin) return
     void loadFeishuAdmin()
   }, [activeView, feishuAdmin, loadFeishuAdmin])
+
+  const loadFeishuApprovalOptions = useCallback(async (connectionId: string) => {
+    if (!connectionId) {
+      setFeishuApprovalControls([])
+      return
+    }
+    setFeishuApprovalOptionsLoading(true)
+    setError('')
+    try {
+      const response = await fetchFeishuApprovalOptions(connectionId)
+      setFeishuApprovalControls(Array.isArray(response.controls) ? response.controls : [])
+    } catch (loadError) {
+      setFeishuApprovalControls([])
+      setError(loadError instanceof Error ? loadError.message : '获取飞书审批选项失败')
+    } finally {
+      setFeishuApprovalOptionsLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!feishuConfigModalOpen || !selectedFeishuConnectionId) return
+    void loadFeishuApprovalOptions(selectedFeishuConnectionId)
+  }, [feishuConfigModalOpen, loadFeishuApprovalOptions, selectedFeishuConnectionId])
 
   const resetFeishuEditor = useCallback((connection?: FeishuAdminConfiguration['connections'][number]) => {
     if (!connection) {
@@ -1019,16 +1046,16 @@ export default function App() {
     setSelectedLayerId(null)
   }
 
-  async function acknowledgeActiveImportFailure() {
-    if (!activeFeishuImportFailure || acknowledgingImportFailure) return
-    setAcknowledgingImportFailure(true)
+  async function acknowledgeImportFailure(failureId: string) {
+    if (!failureId || acknowledgingImportFailureId) return
+    setAcknowledgingImportFailureId(failureId)
     setFailureAcknowledgeError('')
     try {
-      await acknowledgeFeishuImportFailure(activeFeishuImportFailure.id)
+      await acknowledgeFeishuImportFailure(failureId)
       setBootstrap((current) => current ? {
         ...current,
         feishuImportFailures: (current.feishuImportFailures ?? []).filter(
-          (failure) => failure.id !== activeFeishuImportFailure.id,
+          (failure) => failure.id !== failureId,
         ),
       } : current)
     } catch (acknowledgeError) {
@@ -1036,7 +1063,7 @@ export default function App() {
         acknowledgeError instanceof Error ? acknowledgeError.message : '确认通知失败，请稍后重试',
       )
     } finally {
-      setAcknowledgingImportFailure(false)
+      setAcknowledgingImportFailureId('')
     }
   }
 
@@ -1547,6 +1574,7 @@ export default function App() {
     setFeishuFields({ ...EMPTY_FEISHU_FIELDS })
     setFeishuCompanyRows([])
     setFeishuStampRows([])
+    setFeishuApprovalControls([])
     setFeishuIdentityForm((current) => ({ ...current, connectionId: '', feishuUserId: '', feishuUserName: '' }))
     setFeishuConfigModalOpen(true)
   }
@@ -1580,6 +1608,9 @@ export default function App() {
         appSecret: '',
         verificationToken: '',
       }))
+      if (response.connection.id === selectedFeishuConnectionId) {
+        await loadFeishuApprovalOptions(response.connection.id)
+      }
       await loadBootstrap()
       dispatchToast('飞书连接已验证并保存。', 'success')
     } catch (saveError) {
@@ -2534,6 +2565,48 @@ export default function App() {
 
         {activeView === 'drafts' && activeViewAccessible ? (
           <section className="archive-view" aria-label={feishuOnly ? '收件箱' : '草稿箱'}>
+            {feishuOnly && feishuImportFailures.length > 0 ? (
+              <div className="feishu-import-failures">
+                <Panel
+                  title={`失败推送（${feishuImportFailures.length}）`}
+                  hint={isSealAdmin ? '管理员可查看全员终止导入任务；确认只会隐藏你自己的这条提醒。' : '这些飞书审批在连续导入失败后已停止重试。'}
+                >
+                <div className="feishu-import-failure-list">
+                  {feishuImportFailures.map((failure) => {
+                    const owner = sealUsers.find((user) => user.authUserId === failure.operatorAuthUserId)
+                    const acknowledging = acknowledgingImportFailureId === failure.id
+                    return (
+                      <article className="feishu-import-failure-card" key={failure.id}>
+                        <div className="feishu-import-failure-card__heading">
+                          <span><CircleAlert aria-hidden="true" size={17} /></span>
+                          <div>
+                            <strong>飞书审批导入失败</strong>
+                            <small>审批编号 {failure.instanceCode}</small>
+                          </div>
+                        </div>
+                        <p>{failure.errorMessage}</p>
+                        <dl className="feishu-import-failure-details">
+                          {isSealAdmin ? <div><dt>对应用户</dt><dd>{owner?.displayName || failure.operatorAuthUserId || '未匹配用户'}</dd></div> : null}
+                          <div><dt>公司主体</dt><dd>{failure.companyName || '未识别'}</dd></div>
+                          <div><dt>用印事由</dt><dd>{failure.sealReason || '未读取'}</dd></div>
+                          <div><dt>尝试次数</dt><dd>{failure.attempts || 1} 次</dd></div>
+                          <div><dt>失败时间</dt><dd>{formatSealDateTime(failure.updatedAt)}</dd></div>
+                        </dl>
+                        <div className="feishu-import-failure-card__actions">
+                          <Button disabled={Boolean(acknowledgingImportFailureId)} onClick={() => void acknowledgeImportFailure(failure.id)}>
+                            {acknowledging ? '正在确认…' : '已知道，隐藏提醒'}
+                          </Button>
+                        </div>
+                      </article>
+                    )
+                  })}
+                </div>
+                {failureAcknowledgeError ? (
+                  <ErrorState title="未能隐藏失败提醒" message={failureAcknowledgeError} />
+                ) : null}
+                </Panel>
+              </div>
+            ) : null}
             <Panel
               title={feishuOnly ? '待办用印任务' : '草稿列表'}
               hint={feishuOnly && isSealAdmin ? '拖动待办卡片到同事列，即可调整实际收件箱归属。' : undefined}
@@ -2881,18 +2954,35 @@ export default function App() {
                   <Button disabled={isSaving} icon={<Plus size={14} />} onClick={() => setFeishuCompanyRows((current) => [...current, { rowId: mappingRowId(), optionId: '', companyName: '', folderId: assetFolders[0]?.id ?? '' }])}>添加公司主体</Button>
                 </Panel>
 
-                <Panel title="4. 公司 × 印章匹配" hint="同一个飞书印章选项可以按公司映射到不同的 Seal 印章。">
+                <Panel title="4. 公司 × 印章匹配" hint="飞书印章选项从当前审批定义实时读取，不再手填选项 ID。">
+                  <div className="feishu-option-source">
+                    <span>{feishuApprovalOptionsLoading
+                      ? '正在从飞书读取审批选项…'
+                      : feishuStampControl
+                        ? `已读取“${feishuStampControl.name || feishuStampControl.id}”的 ${feishuStampOptions.length} 个选项`
+                        : '当前印章类型控件没有可用飞书选项，请先检查第 2 步的控件 ID。'}</span>
+                    <Button disabled={feishuApprovalOptionsLoading || isSaving} onClick={() => void loadFeishuApprovalOptions(selectedFeishuConnectionId)}>
+                      刷新飞书选项
+                    </Button>
+                  </div>
                   <div className="archive-table-wrap table-viewport">
                     <table className="archive-table feishu-mapping-table">
-                      <thead><tr><th>公司主体</th><th>飞书印章选项 ID</th><th>印章名称</th><th>Seal 印章</th><th>操作</th></tr></thead>
+                      <thead><tr><th>公司主体</th><th>飞书印章选项</th><th>Seal 印章</th><th>操作</th></tr></thead>
                       <tbody>
                         {feishuStampRows.map((row) => {
                           const company = feishuCompanyRows.find((item) => item.optionId === row.companyOptionId)
                           const availableStamps = stampLibraryAssets.filter((asset) => asset.enabled && asset.folderId === company?.folderId)
+                          const currentOption = feishuStampOptions.find((option) => option.id === row.optionId)
+                          const optionChoices = currentOption || !row.optionId
+                            ? feishuStampOptions
+                            : [...feishuStampOptions, { id: row.optionId, label: `${row.stampName || row.optionId}（飞书已移除）` }]
                           return <tr key={row.rowId}>
                             <td><ChoiceSelectControl ariaLabel="印章所属公司" label="印章所属公司" selectedValues={row.companyOptionId ? [row.companyOptionId] : []} onSelectedValuesChange={(values) => setFeishuStampRows((current) => current.map((item) => item.rowId === row.rowId ? { ...item, companyOptionId: values[0] ?? '', assetId: '' } : item))} options={feishuCompanyRows.filter((item) => item.optionId.trim()).map((item) => ({ value: item.optionId, label: item.companyName || item.optionId }))} allLabel="请选择" sortOptions={false} /></td>
-                            <td><input aria-label="飞书印章选项 ID" value={row.optionId} onChange={(event) => setFeishuStampRows((current) => current.map((item) => item.rowId === row.rowId ? { ...item, optionId: event.target.value } : item))} /></td>
-                            <td><input aria-label="印章名称" value={row.stampName} onChange={(event) => setFeishuStampRows((current) => current.map((item) => item.rowId === row.rowId ? { ...item, stampName: event.target.value } : item))} /></td>
+                            <td><ChoiceSelectControl ariaLabel="飞书印章选项" label="飞书印章选项" selectedValues={row.optionId ? [row.optionId] : []} onSelectedValuesChange={(values) => {
+                              const optionId = values[0] ?? ''
+                              const stampName = feishuStampOptions.find((option) => option.id === optionId)?.label ?? ''
+                              setFeishuStampRows((current) => current.map((item) => item.rowId === row.rowId ? { ...item, optionId, stampName } : item))
+                            }} options={optionChoices.map((option) => ({ value: option.id, label: option.label }))} allLabel="请选择" sortOptions={false} /></td>
                             <td><ChoiceSelectControl ariaLabel="Seal 印章" label="Seal 印章" selectedValues={row.assetId ? [row.assetId] : []} onSelectedValuesChange={(values) => setFeishuStampRows((current) => current.map((item) => item.rowId === row.rowId ? { ...item, assetId: values[0] ?? '' } : item))} options={availableStamps.map((asset) => ({ value: asset.assetId, label: asset.name }))} allLabel="请选择" sortOptions={false} /></td>
                             <td><TextAction disabled={isSaving} onClick={() => setFeishuStampRows((current) => current.filter((item) => item.rowId !== row.rowId))}>删除</TextAction></td>
                           </tr>
@@ -2900,9 +2990,13 @@ export default function App() {
                       </tbody>
                     </table>
                   </div>
-                  <Button disabled={isSaving || feishuCompanyRows.length === 0} icon={<Plus size={14} />} onClick={() => setFeishuStampRows((current) => [...current, {
-                    rowId: mappingRowId(), companyOptionId: feishuCompanyRows[0]?.optionId ?? '', optionId: '', stampName: '', assetId: '',
-                  }])}>添加公司印章</Button>
+                  <Button disabled={isSaving || feishuCompanyRows.length === 0 || feishuStampOptions.length === 0} icon={<Plus size={14} />} onClick={() => setFeishuStampRows((current) => {
+                    const companyOptionId = feishuCompanyRows[0]?.optionId ?? ''
+                    const option = feishuStampOptions.find((candidate) => !current.some((item) => item.companyOptionId === companyOptionId && item.optionId === candidate.id)) ?? feishuStampOptions[0]
+                    return [...current, {
+                      rowId: mappingRowId(), companyOptionId, optionId: option?.id ?? '', stampName: option?.label ?? '', assetId: '',
+                    }]
+                  })}>添加公司印章</Button>
                 </Panel>
 
                 <Panel title="5. 飞书用户 ID × Trada 用户" hint="当前飞书租户分别匹配；同一个 Trada 用户可以在多个飞书租户各绑定一次。">
@@ -3369,42 +3463,6 @@ export default function App() {
             </Modal>
           </section>
         ) : null}
-        <Modal
-          className="feishu-import-failure-modal"
-          closeOnEscape={false}
-          hideCloseButton
-          open={Boolean(activeFeishuImportFailure)}
-          title="飞书审批导入失败"
-          titleIcon={<CircleAlert aria-hidden="true" size={18} />}
-          onClose={() => {}}
-        >
-          {activeFeishuImportFailure ? (
-            <div className="feishu-import-failure-modal__body">
-              <ErrorState
-                className="feishu-import-failure-modal__error"
-                title="附件格式不支持"
-                message={`${activeFeishuImportFailure.errorMessage}。请转换格式后重新发起审批。`}
-              />
-              <dl className="feishu-import-failure-modal__details">
-                <div><dt>公司主体</dt><dd>{activeFeishuImportFailure.companyName || '未识别'}</dd></div>
-                <div><dt>用印事由</dt><dd>{activeFeishuImportFailure.sealReason || '未填写'}</dd></div>
-                <div><dt>失败时间</dt><dd>{formatSealDateTime(activeFeishuImportFailure.updatedAt)}</dd></div>
-              </dl>
-              {failureAcknowledgeError ? (
-                <ErrorState className="feishu-import-failure-modal__error" title="未能设为已读" message={failureAcknowledgeError} />
-              ) : null}
-              <ModalActions align="end">
-                <Button
-                  disabled={acknowledgingImportFailure}
-                  onClick={() => void acknowledgeActiveImportFailure()}
-                  variant="primary"
-                >
-                  {acknowledgingImportFailure ? '正在确认…' : '知道了'}
-                </Button>
-              </ModalActions>
-            </div>
-          ) : null}
-        </Modal>
         <Modal
           open={Boolean(finalizedCase)}
           title="正式提交成功"
