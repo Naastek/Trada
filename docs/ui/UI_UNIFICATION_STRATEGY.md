@@ -1,8 +1,10 @@
-# Trada UI 统一化策略
+# Trada UI 统一化策略（历史记录）
 
 > 归属：UI 治理 / Phase 5
 > 最后更新：2026-07-29
 > 依据：[UI_AUDIT_REPORT.md](UI_AUDIT_REPORT.md)、[STOKA_HEADER_DESCRIPTION_RCA.md](STOKA_HEADER_DESCRIPTION_RCA.md)
+>
+> **状态：Historical / Superseded。** 本文记录 2026-06 至 2026-07 的统一化路径和当时决策，不再定义当前 UI 规则、例外或 checklist。当前唯一规范见 [trada-ui-design-system.md](trada-ui-design-system.md)，文档分层见 [README.md](README.md)。下文中的“现状”“新增”“待迁移”“交 Codex”和应用数量均只代表当时执行上下文。
 
 ## 1. 核心原则
 
@@ -38,8 +40,8 @@
 - 卡片标题：单个面板标题必须在卡片内部，通过共享 `Panel` 的 `title` 渲染到 `.panel-heading`。
 - 分组标题：`Section` 是唯一允许的卡片外 heading，用于给 >=2 个相关 `Panel` 的组命名。侧栏标识页面，`Section` 标识页面内部子分组。
 
-### 例外登记（exceptions）
-> 新增可见页头标题/描述的页面在此登记（含理由）。默认页面均为紧凑页头；只有无侧栏标签的全屏状态页或未命名详情页可登记 `showTitle`。
+### 当时的例外登记（已迁移到当前主规范）
+> 当时要求新增可见页头标题/描述的页面在此登记。当前例外只在 [trada-ui-design-system.md](trada-ui-design-system.md) 登记。
 
 | 页面 | 当前显式声明 | 理由 |
 |---|---|---|
@@ -64,9 +66,9 @@
 
 ## 6. 新应用如何继承
 
-新应用按 [trada-ui-design-system.md](trada-ui-design-system.md) 的「新软件接入规则」落地，且**默认从 `@trada/ui` 取用 AppShell / Page / Modal / 状态 / 权限 / 表单 / 控件**，不得复制壳层 JSX 或同名 CSS。业务例外用显式 prop + 本文件登记。
+当时方案要求新应用默认从 `@trada/ui` 取用 AppShell / Page / Modal / 状态 / 权限 / 表单 / 控件，不复制壳层 JSX 或同名 CSS。当前接入与例外规则以 [trada-ui-design-system.md](trada-ui-design-system.md) 为准。
 
-## 7. Review / Regression Checklist（防回归）
+## 7. 当时的 Review / Regression Checklist（已由当前 checklist 取代）
 
 **PR Review Checklist（UI）**：
 - [ ] 涉及页头/标题/描述/AppShell/侧栏/移动菜单/Modal/状态/权限 的改动，是否检查了全部 6 个应用并保持一致？

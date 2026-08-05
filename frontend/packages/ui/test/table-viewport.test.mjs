@@ -54,7 +54,7 @@ test('all interactive table implementations consume the shared viewport', async 
   assert.equal(count(seal, /className="archive-table-wrap table-viewport"/g), 5)
   assert.match(expenses, /className="reference-tables table-viewport"/)
   assert.match(expensesAudit, /className="table-wrap table-viewport"/)
-  assert.match(richer, /<ScrollArea className="richer-table-scroll"/)
+  assert.match(richer, /<ScrollArea\s+[^>]*className="richer-table-scroll"/s)
 })
 
 test('document preview tables remain an explicit fixed-layout exception', async () => {

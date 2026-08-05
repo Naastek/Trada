@@ -2,6 +2,8 @@
 
 本文档约束 Trada 平台下已有 UI 软件和未来新增软件。当前适用范围包括 PassAuth、FormDesk、Stoka、Seal、Expenses、Richer，以及未来平行于 `frontend/apps/*` 和 `backend/apps/*` 的新应用。
 
+> **规范状态：Current / Normative。** 本文是 Trada UI 的唯一规则来源。`frontend/packages/ui/README.md` 说明共享包公开接口，`docs/checklists/` 负责执行检查；`UI_UNIFICATION_STRATEGY.md`、审计报告、执行台账和 release handoff 只保留历史决策与证据。规则变更必须先更新本文与实现/护栏，再同步 checklist，不能只改历史报告。
+
 > 当前 Stoka 工作台默认进入全盘透视主驾驶舱；总览和仓库产品池是全盘透视内的二级视角；SKU 时间线保留库存走势图表能力，作为矩阵、补货队列和仓库产品池的下钻视角；补货队列是每日待办和处置清单，相关 token 与组件规范以本文为准。
 
 ## 设计目标
@@ -232,7 +234,7 @@ Stoka 标准业务表格统一使用 `frontend/apps/stoka/src/components/TableSy
 
 ### 共享组件库 `@trada/ui`
 
-平台 UI 基元统一收口到 `@trada/ui`，**PassAuth、FormDesk、Stoka、Seal、Expenses、Richer 六个应用都必须共用同一份实现**，未来新软件也从这里取用，不在各应用内重复造同名组件或同名 CSS。（历史上仅 FormDesk 和 Stoka 较完整采用，PassAuth/Seal 存在大量手写壳层、页头、弹窗、状态、权限 UI，属待收敛的技术债，见 [UI_AUDIT_REPORT.md](UI_AUDIT_REPORT.md) 与 [UI_UNIFICATION_STRATEGY.md](UI_UNIFICATION_STRATEGY.md)。）
+平台 UI 基元统一收口到 `@trada/ui`，**PassAuth、FormDesk、Stoka、Seal、Expenses、Richer 六个应用都必须共用同一份实现**，未来新软件也从这里取用，不在各应用内重复造同名组件或同名 CSS。当前采用情况和允许例外以本节及下方「例外治理」为准；历史分叉见 [UI 文档索引](README.md)，不得据此恢复旧实现。
 
 边界：
 
@@ -250,6 +252,19 @@ Stoka 标准业务表格统一使用 `frontend/apps/stoka/src/components/TableSy
 - **保留各应用本地（业务相关）**：Stoka 的 `TableSystem`/`DataTable`、覆盖率组件、`ImportFlow`、状态色与表格/工作台 CSS、业务页面；FormDesk 的 `DraftWorkbench`、`DocumentPreview`、签章系统、制单/设置业务 CSS。各应用的侧栏折叠修饰类与导航分组结构因导航模型不同而各自保留（Stoka 按业务域 `nav-group`，FormDesk 主导航+账号导航 `nav-separator`），但软件切换菜单、品牌折叠、底部用户区、移动菜单、模拟提示这些一致的壳层 chrome 走共享组件。
 
 页面层不在自己代码里手写 `primary-button`、`form-grid`、`row-actions` 等控件 class，统一用上述共享组件。全库 `ui-unification-guards.test.mjs` 动态扫描六个应用并锁定不使用原生 `select` 或已退役的 native select 兼容组件；Stoka 的 `ControlSystemUsage`、`ChoiceSelectUsage` 继续覆盖应用内采用。Stoka 通过 `frontend/apps/stoka/src/components/Primitives.ts` 统一 re-export 共享基元；其余应用直接从 `@trada/ui/*` 取用。
+
+### 例外治理
+
+例外必须同时满足：显式 API/prop、明确 owner、可验证的理由和退出条件。禁止用本地同名组件、复制 CSS 或宽泛 allowlist 制造隐性分叉。新增例外只登记在本表；历史策略文档不再作为例外来源。
+
+| 范围 | 当前例外 | Owner | 理由 | 退出条件 |
+|---|---|---|---|---|
+| Platform / PassAuth 壳层 | 保留 `passauth-layout` / `passauth-sidebar` / `passauth-main`，暂不使用共享 `AppShell` | Platform | 认证关键面包含多套整页状态，直接替换类钩子会扩大视觉和会话回归面；其余共享 Page、Modal、状态、表单、Toast 规则仍适用 | Platform 壳层可仅靠共享 token/slots 表达，且具备登录、强制改密、不可用状态和窄屏视觉回归覆盖 |
+| PassAuth forced-password 全屏状态页 | `Page showTitle` + `eyebrow` | Platform | 页面脱离侧栏，必须明确当前强制改密状态 | 该状态进入带可识别导航标题的统一壳层 |
+| PassAuth unavailable 全屏状态页 | `Page showTitle` | Platform | 页面脱离侧栏，必须明确加载失败状态 | 该状态进入带可识别导航标题的统一壳层 |
+| Seal PDF 工作区 / FormDesk 文档预览 | 保留业务专用预览 surface，不迁移为通用 `Modal` | 各应用 | 需要专用画布、缩放、拖拽或固定文档版式，不是通用确认/编辑弹窗 | 只有出现至少两个长期消费者且共享不变量稳定后才重新评估 |
+
+例外只豁免表中写明的 seam，不豁免可访问性、权限后端校验、z-index、滚动条、状态反馈或响应式要求。
 
 ### 瞬时通知与持久状态（硬规则）
 
@@ -447,7 +462,7 @@ Stoka 用户客户范围属于 Stoka 本地业务权限。它可以显示在 Sto
 9. 提供加载、空状态、错误、无权限、保存成功和危险确认状态。
 10. 在入口挂载共享 `ToastProvider` 并创建唯一 App adapter；瞬时反馈不得另建通知视口。
 11. 写测试锁定 shell token、移动菜单、通知入口、权限边界和关键业务操作。
-12. 接入前跑该应用测试；跨 platform/auth 或共享切换时跑相关根目录验证。
+12. 接入前跑该应用测试；跨 platform/auth 或共享切换时跑相关根目录验证。完整工作流和验证矩阵见 [开发规范](../development.md)。
 
 ## 验收清单
 

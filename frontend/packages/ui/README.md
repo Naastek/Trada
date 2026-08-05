@@ -1,18 +1,45 @@
 # @trada/ui
 
-Shared UI conventions that are safe to use across Trada apps:
+`@trada/ui` owns business-agnostic UI primitives and visual invariants shared by every runtime-enabled Trada frontend. The normative product rules and exception registry live in [`docs/ui/trada-ui-design-system.md`](../../../docs/ui/trada-ui-design-system.md); this file documents the package contract.
+
+## Public entry points
 
 - `appSwitch`: manifest-backed switch entries for all runtime-enabled apps, with explicit presentation metadata and ordering.
 - `shell`, `layout`, and `surfaces`: shared AppShell, navigation, page, card, and modal primitives.
-- `form`, `controls`, `choiceSelect`, and `table`: generic inputs, buttons, selectors, and data-table behavior.
+- `form`, `controls`, `choiceSelect`, and `table`: generic inputs, buttons, custom selectors, and table geometry/viewport behavior.
+- `scrollArea`: interactive shared scroll surface; scrollbar visual tokens remain owned by `styles/foundation.css`.
 - `states` and `toast`: shared loading, empty, error, success, permission, and transient feedback UI.
 - `authScreens` and `sessionGuard`: shared authentication/session-expiry presentation and client behavior.
 - `styles.css` and `styles/*`: shared design tokens, z-index ladder, shell styles, and component foundations.
-- Project scrollbar chrome is owned globally by `styles/foundation.css`, covering root, horizontal, vertical, and nested scroll surfaces in every app; no other shared or app stylesheet may override or hide it.
 - `motion` and `motion.css`: shared motion tokens, React helpers, and reduced-motion safeguards.
 
-Do not put app-specific business data, permissions, or production configuration in this package. App-specific pages, components, and styles stay inside each app.
+Consumers import declared package entry points; deep imports from `src/` are not part of the contract.
 
-The public entry points are declared in `package.json`; consumers should import those entry points rather than reaching into `src/`. Changes to shared UI require checking all six active apps and running the root architecture gate in addition to UI tests.
+## Ownership boundary
 
-Every app mounts one `ToastProvider` at its React entrypoint and creates one App-local dispatcher with `createToastDispatcher`. Callers use an explicit `info`, `loading`, `success`, or `error` tone. A `loading` toast stays visible until the caller updates the same id to a terminal result or dismisses it; page-level loading, field validation, retryable errors, and durable business status remain in `states` or the owning form instead of being moved into an expiring toast.
+Add a primitive here only when at least two long-lived consumers share the same business-agnostic invariant. Keep app pages, domain state, business permissions, workflow rules, API clients, business-specific tables/drawers, and production configuration in the owning app. Similar markup alone is not a shared contract.
+
+Changes to an existing shared primitive require explicit scope confirmation, review of all six runtime-enabled frontends, and focused regression coverage. Prefer extending a narrow semantic prop or slot over exposing app CSS/class internals.
+
+## Non-negotiable invariants
+
+- `Page` is the only page-header implementation; visible-title exceptions are registered in the design-system document.
+- Business choices use `SelectField` or `ChoiceSelectControl`, never a native `<select>` in app code.
+- Uploads use `FileInput`; app code does not render native file inputs.
+- Generic dialogs use `Modal`; durable states use `states`; transient feedback uses the single app-level `ToastProvider`.
+- Scrollbar chrome and the z-index ladder are owned by shared styles. Apps may own overflow geometry, not duplicate or hide the visual treatment.
+- Session tokens, app-specific permissions, domain data, and production configuration never enter this package.
+
+## Verification
+
+From the repository root:
+
+```bash
+npm --workspace ./frontend/packages/ui test
+npm --workspace ./frontend/packages/ui run lint
+npm run lint:web
+npm run build:web
+npm run verify:architecture
+```
+
+Start with focused UI tests while iterating. Shared behavior changes also need the affected app tests and, where behavior is visual or interactive, representative desktop/narrow-screen verification. The full change-to-verification matrix is in [`docs/development.md`](../../../docs/development.md).

@@ -6,7 +6,7 @@
 
 Trada 是 FormDesk（制单台）、Stoka（进销存/调度）、Seal（用印归档）、Expenses（报销）、Richer（管理会计）和 PassAuth（共享登录壳层）共用 platform/auth host 的统一工作区，npm workspaces monorepo。业务应用之间必须保持数据和权限边界清晰。Fapiao 已退役，源码和运行时入口均已删除；历史数据仅按保留与账号擦除要求处理。
 
-技术栈：Node >= 22.16.0、TypeScript ~5.9、React 19 + Vite 8（前端）、Express + Drizzle ORM（后端）、Vitest 4（测试）、lucide-react（图标）。数据库：Stoka 用 Postgres，FormDesk / Seal / Expenses / PassAuth 用 SQLite。
+技术栈：Node >= 22.16.0、TypeScript ~5.9、React 19 + Vite 8（前端）、Express + Drizzle ORM（后端）、Vitest 4（测试）、lucide-react（图标）。数据库：Stoka / Richer 用 Postgres，FormDesk / Seal / Expenses / PassAuth 用 SQLite。
 
 ## 边界分级
 
@@ -38,6 +38,7 @@ Trada 是 FormDesk（制单台）、Stoka（进销存/调度）、Seal（用印�
 开始改动前先查看：
 
 - 根目录 `README.md`
+- 日常工作流、验证范围和完成标准：`docs/development.md`
 - 当前应用自己的 README，例如 `frontend/apps/formdesk/README.md` 或 `backend/apps/formdesk/README.md`
 - 根目录和目标应用的 `package.json`
 - 认证、边界或账号相关任务：`docs/architecture/auth-boundaries.md`
@@ -53,13 +54,13 @@ Trada 是 FormDesk（制单台）、Stoka（进销存/调度）、Seal（用印�
 - `frontend/apps/stoka/`、`backend/apps/stoka/`：Stoka 进销存/调度应用，拥有自己的服务、Postgres 数据、操作日志、备份和业务规则。
 - `frontend/apps/seal/`、`backend/apps/seal/`：Seal 用印归档系统，拥有自己的服务、SQLite 数据、上传原件、OA 截图、规范 PDF、归档 PDF、印章/签名资产版本、搜索索引、审计日志和用印权限。
 - `frontend/apps/expenses/`、`backend/apps/expenses/`：Expenses 独立报销工具，拥有独立 SQLite、上传目录、路由和 `module_grants` 授权；发票规则、报销工作台和飞书费用流程均只在此模块演进。
-- `frontend/apps/richer/`、`backend/apps/richer/`：Richer 管理会计应用，拥有自己的采销业务、执行、运费、结算、利润证据、SQLite 数据和审计边界。
+- `frontend/apps/richer/`、`backend/apps/richer/`：Richer 管理会计应用，拥有自己的采销业务、执行、运费、结算、利润证据、PostgreSQL 数据和审计边界。
 - `frontend/apps/platform/`、`backend/apps/platform/`：PassAuth 共享登录、会话加载、模块切换和账号中心壳层。
 - `packages/shared/`：仅放跨应用安全共享的代码（模块授权模型、运行时端口拓扑等）。
 - `packages/contracts/`：跨包共享且已经稳定下来的 TypeScript 请求/响应 DTO 与 schema，不放组件、路由、数据库客户端或业务运行时逻辑。
 - `packages/backend-kit/`：只放通过共享准入的后端传输不变量；当前包括 PassAuth 校验请求和内部 token 校验，不放 actor、业务权限、工作流、数据库或飞书实现。
 - `packages/formdesk-domain/`：FormDesk 前后端 adapter 共用的纯原文解析领域逻辑；它属于 FormDesk，不是跨 App 共享层，不放 React、Express、认证、权限、数据库、PDF 或 I/O。
-- `frontend/packages/ui/`：跨应用共享的 UI 约定（应用切换入口、主题模式定义），同样不能放业务数据或权限逻辑。
+- `frontend/packages/ui/`：跨应用共享的 AppShell、布局、表单、表格、状态、弹窗、会话保护、主题和设计 token，同样不能放业务数据或权限逻辑。
 - `docs/`：迁移、运维、设计和执行计划文档。
 - `scripts/ops/`：生产部署脚本、PassAuth required 模式切换工具和兼容退役门禁检查。
 - `.codex-local/`、`.private/`：本地私有目录，不进入版本控制；服务器访问、SSH、生产 env 和共享服务器资源清单统一放在仓库外共享目录。
@@ -117,7 +118,6 @@ npm run db:seed       # 必须幂等：容器每次启动都会重跑 migrate + 
 
 - 当前 Trada 共享路由统一位于 `/trada/` 前缀下：`/trada/`、`/trada/login`、`/trada/formdesk`、`/trada/stoka`、`/trada/seal`、`/trada/expenses`、`/trada/richer`、`/trada/account-center`、`/trada/passauth/api/auth/*`、`/trada/passauth/api/passauth/*`、`/trada/formdesk/api/*`、`/trada/stoka/api/*`、`/trada/seal/api/*`、`/trada/expenses/api/*`、`/trada/richer/api/*`。已退役的 `/trada/fapiao/*` 与 `/trada/fapiaorule/*` 必须返回 404，不得重定向到 Expenses。
 - 共享服务器上的非 Trada 项目、保留公网前缀、本机端口、部署目录、证书路径和 SSH 信息只记录在 `/Users/junyu/DevProjects/SC Server Info/tencent cloud 1/server-access.md` 及同目录相关文件中。Trada 代码、部署脚本、Nginx 改动和新模块规划必须先读取该目录，不得复用、删除或改写其中标记为其它项目占用的资源。
-- 根 `/api/*` 兼容路由已退役，不能作为兼容入口、新模块或新接口默认入口；旧写法 `/api/auth/*`、`/api/formdesk/*`、`/api/stoka/*`、`/api/seal/*` 不是当前部署事实。旧的站点根 Trada 路由 `/login`、`/formdesk`、`/stoka`、`/seal`、`/account-center`、`/passauth/api/*`、`/formdesk/api/*`、`/stoka/api/*`、`/seal/api/*` 也不是当前部署事实，避免和同服务器其它项目冲突。
 - 账号中心直接管理共享账号用户名、显示名、账号类型、账号状态、密码修改或重置、模块访问授权，以及必要的创建/更新时间。
 - 账号中心可以通过模块内部 API 管理 FormDesk 客户权限和 Stoka 角色/业务权限，但不能管理 FormDesk 电话、签章，不能管理 Seal 印章库、签名库、用印记录或归档，也不能把 Stoka/Seal 备份权限、操作日志权限或业务权限持久化到 platform/auth。
 - Expenses 是共享工具：验证有效 PassAuth 会话和显式 module grant；新账号和新 App 默认不开通，由账号中心逐账号管理。Expenses 不创建模块本地 profile 或业务角色，也不把规则或审计记录写入 platform/auth。
@@ -163,10 +163,10 @@ npm run db:seed       # 必须幂等：容器每次启动都会重跑 migrate + 
 
 ## UI 一致性与前端入口覆盖（硬约束）
 
-同类 UI 必须优先走共享 `@trada/ui` / Layout / Config，禁止各应用重复造同名组件或同名 CSS。详见 `docs/ui/trada-ui-design-system.md`、`docs/ui/UI_UNIFICATION_STRATEGY.md`、`docs/product/BACKEND_FRONTEND_COVERAGE_STRATEGY.md`，PR 与回归勾选 `docs/checklists/`。
+同类 UI 必须优先走共享 `@trada/ui` / Layout / Config，禁止各应用重复造同名组件或同名 CSS。当前 UI 规则只以 `docs/ui/trada-ui-design-system.md` 为 source of truth；`docs/ui/UI_UNIFICATION_STRATEGY.md` 等审计/实施文档只作历史证据。后端入口覆盖见 `docs/product/BACKEND_FRONTEND_COVERAGE_STRATEGY.md`，PR 与回归勾选 `docs/checklists/`。
 
 1. **页头单一来源**：标题/描述只走 `@trada/ui/surfaces` `Page`，默认紧凑（标题 `sr-only`、无装饰描述）；禁止手写 `className="workspace-header"` + `<h1>` 或本地覆盖共享 `Page`。
-2. **AppHeader/PageHeader 标题和描述必须有统一 source of truth**；业务例外用显式 prop 声明并在 `UI_UNIFICATION_STRATEGY.md` 例外登记。
+2. **AppHeader/PageHeader 标题和描述必须有统一 source of truth**；业务例外用显式 prop 声明并在 `trada-ui-design-system.md` 的例外登记表中登记。
 3. **涉及统一 UI（页头/AppShell/侧栏/移动菜单/Modal/状态/通知/权限/上传）的修改必须检查全部 6 个应用**；改共享组件时同步迁移所有调用方并补测试。
    - 通用确认/编辑弹窗一律走 `@trada/ui/surfaces` `Modal`（业务专用抽屉如 Seal PDF 工作区、FormDesk 文档预览除外，不得误迁移）。加载/空/错误/成功/无权限走 `@trada/ui/states`（`LoadingState`/`EmptyState`/`ErrorState`/`SuccessState`/`PermissionGate`；前端显隐不替代后端鉴权）。
    - 瞬时 `info/loading/success/error` 通知一律走 `@trada/ui/toast`：六应用入口各挂载一个共享 `ToastProvider`，应用只保留自己的事件 adapter 和业务文案，不得自建队列、定时器、视口或通知 CSS，不得使用浏览器 `alert` 或系统 `Notification`。loading Toast 必须用同一 id 更新为终态或 dismiss；页面加载、字段校验、可重试错误和持久业务状态仍留在 `@trada/ui/states` / 表单 / 业务页面。完整调用边界见 `docs/ui/trada-ui-design-system.md`。

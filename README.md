@@ -18,17 +18,17 @@ Trada 是 FormDesk、Stoka、Seal、Expenses、Richer 和 PassAuth 共享 platfo
 
 `packages/shared/src/app-manifest.json` 是当前 App 技术键、生命周期、工作区、端口、公开路径和 grantability 的机器可读单一来源。新增、退役或调整 App 时必须同步生成产物并通过架构验证。
 
-## 目录说明
+## 规范与文档入口
 
-- `docs/`：迁移记录、运维文档、设计文档和执行计划。
+- `docs/development.md`：日常开发流程、规范层级、验证矩阵和完成标准。
+- `AGENTS.md`：coding agent 的仓库硬约束、数据安全、授权与交付规则。
 - `docs/architecture/auth-boundaries.md`：统一认证、账号中心、账号迁移和跨模块身份边界。
 - `docs/architecture/current-repo-map.md`：当前工作区、运行时和共享包职责地图。
 - `docs/architecture/app-manifest-governance.md`：App manifest、生命周期和新 App 接入治理。
 - `docs/domain/stoka-rules.md`：Stoka 业务、计算、权限、备份和 UI 规则。
 - `docs/user/stoka-user-guide.md`：Stoka 面向使用者的操作说明书。
-- `docs/ui/trada-ui-design-system.md`：PassAuth、FormDesk、Stoka、Seal、Expenses 和未来新软件的统一 UI 设计规范与接入规范。
-- `docs/ui/UI_AUDIT_REPORT.md`、`docs/ui/STOKA_HEADER_DESCRIPTION_RCA.md`、`docs/ui/UI_UNIFICATION_STRATEGY.md`：UI 一致性审计、页头单一来源 RCA 与统一化策略。
-- `docs/ui/POST_CX_UI_VISUAL_VERIFICATION.md`、`docs/ui/FINAL_UI_UNIFICATION_EXECUTION_LEDGER.md`：CX2–CX10 上线后核验与本轮 UI 统一执行记录（任务/commit/部署/风险/回滚）。
+- `docs/ui/trada-ui-design-system.md`：六应用及未来新软件的 UI 唯一规范与例外登记。
+- `docs/ui/README.md`：UI 当前规范、checklist 与历史证据的分层索引。
 - `docs/product/BACKEND_FRONTEND_COVERAGE_AUDIT.md`、`docs/product/BACKEND_FRONTEND_COVERAGE_STRATEGY.md`：后端能力→前端入口覆盖审计与治理策略。
 - `docs/checklists/`：PR Review、Regression、API→UI Coverage 检查清单。
 - `docs/codex/CODEX_UI_AND_FRONTEND_COVERAGE_AGENT_TASKS.md`：UI 统一化与覆盖类工程任务的 Codex 分发任务包。
@@ -36,7 +36,7 @@ Trada 是 FormDesk、Stoka、Seal、Expenses、Richer 和 PassAuth 共享 platfo
 - `scripts/ops/`：生产部署脚本、PassAuth required 模式切换工具和兼容退役门禁检查。
 - `.codex-local/`：本地 Codex 备份和会话记录，不进入版本控制。
 - `.private/`：本地临时私有目录，不进入版本控制；服务器访问、SSH、生产 env 和共享服务器资源清单统一放在仓库外的共享服务器信息目录。
-- `AGENTS.md`：给 coding agent 使用的中文工作指南。
+审计报告、实施计划、执行台账和 release handoff 记录各自时点的历史证据，不定义当前开发规则。发生冲突时按 `docs/development.md` 的规范层级处理。
 
 ## 快速开始
 

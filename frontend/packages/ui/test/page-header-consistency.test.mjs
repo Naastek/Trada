@@ -51,7 +51,7 @@ test('all app page-header entry points import and render shared Page', async () 
 
   for (const path of entryPoints) {
     const source = await readRepoFile(path)
-    assert.match(source, /from '@trada\/ui\/surfaces'/, `${path} must import shared Page`)
+    assert.match(source, /from ["']@trada\/ui\/surfaces["']/, `${path} must import shared Page`)
     assert.match(source, /<Page[\s>]/, `${path} must render shared Page`)
   }
 })
