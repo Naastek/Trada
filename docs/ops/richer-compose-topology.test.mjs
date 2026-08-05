@@ -5,6 +5,7 @@ import test from 'node:test'
 const compose = await readFile(new URL('../../backend/apps/richer/docker-compose.yml', import.meta.url), 'utf8')
 const dockerfile = await readFile(new URL('../../backend/apps/richer/Dockerfile', import.meta.url), 'utf8')
 const stokaDockerfile = await readFile(new URL('../../backend/apps/stoka/Dockerfile', import.meta.url), 'utf8')
+const migrationEntrypoint = await readFile(new URL('../../backend/apps/richer/server/db/migrate.ts', import.meta.url), 'utf8')
 const backup = await readFile(new URL('../../backend/apps/richer/scripts/backup-production.sh', import.meta.url), 'utf8')
 const restore = await readFile(new URL('../../backend/apps/richer/scripts/restore-production.sh', import.meta.url), 'utf8')
 
@@ -35,6 +36,8 @@ test('Richer container verifies PassAuth through the host gateway in required mo
 test('Richer image runs generated migrations before the compiled server', () => {
   assert.match(dockerfile, /npm run db:migrate:server && npm run start/)
   assert.match(dockerfile, /COPY --from=build \/app\/backend\/apps\/richer\/drizzle/)
+  assert.match(migrationEntrypoint, /path\.resolve\(process\.cwd\(\), 'drizzle'\)/)
+  assert.doesNotMatch(migrationEntrypoint, /import\.meta\.url/)
   assert.doesNotMatch(dockerfile, /tsx\s/)
 })
 
