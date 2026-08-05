@@ -10,6 +10,7 @@ import {
 import { GripVertical, Minus, PanelLeftClose, PanelLeftOpen, Plus, RotateCcw, RotateCw, Trash2 } from 'lucide-react'
 import * as pdfjsLib from 'pdfjs-dist'
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.mjs?url'
+import { ScrollArea } from '@trada/ui/scrollArea'
 import { EmptyState, ErrorState } from '@trada/ui/states'
 
 import type { SealAssetVersion, SealLayer } from '../../shared/types'
@@ -1070,15 +1071,19 @@ export function PdfWorkspace({
             </button>
           </div>
         ) : null}
-        <div
-          aria-label="PDF 页面画布，可拖动平移或使用触摸板缩放"
-          className={panning ? 'pdf-page-scroll pdf-page-scroll--panning' : 'pdf-page-scroll'}
+        <ScrollArea
+          autoHideDelay={800}
+          className="pdf-page-scroll-shell"
           ref={scrollAreaRef}
-          role="region"
-          tabIndex={0}
-          title="按住页面拖动平移；触摸板双指捏合缩放"
-          onScroll={updateActivePageFromScroll}
-          onPointerDown={startPagePan}
+          viewportClassName={panning ? 'pdf-page-scroll pdf-page-scroll--panning' : 'pdf-page-scroll'}
+          viewportProps={{
+            'aria-label': 'PDF 页面画布，可拖动平移或使用触摸板缩放',
+            onPointerDown: startPagePan,
+            onScroll: updateActivePageFromScroll,
+            role: 'region',
+            tabIndex: 0,
+            title: '按住页面拖动平移；触摸板双指捏合缩放',
+          }}
         >
           <div className="pdf-page-stage" ref={stageRef}>
             <div className="pdf-page-stage__content" ref={stageContentRef}>
@@ -1113,7 +1118,7 @@ export function PdfWorkspace({
               </div>
             </div>
           </div>
-        </div>
+        </ScrollArea>
       </div>
       <div className="pdf-workspace-toolbar" aria-label="PDF 右侧工具栏">
         <div className="pdf-workspace-toolbar__group" role="group" aria-label="PDF 预览缩放">

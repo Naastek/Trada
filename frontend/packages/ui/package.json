@@ -61,6 +61,10 @@
       "types": "./src/shell.tsx",
       "default": "./src/shell.tsx"
     },
+    "./scrollArea": {
+      "types": "./src/scrollArea.tsx",
+      "default": "./src/scrollArea.tsx"
+    },
     "./authScreens": {
       "types": "./src/authScreens.tsx",
       "default": "./src/authScreens.tsx"

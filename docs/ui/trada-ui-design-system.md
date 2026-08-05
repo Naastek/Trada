@@ -296,11 +296,11 @@ try {
 
 ### 定制滚动条（硬规则）
 
-- Trada 所有横向、纵向和双向滚动面，包括 `html/body` 根页面滚动、AppShell 主内容与侧栏、`.table-viewport`、Modal、选择菜单、代码块、列表、抽屉、PDF/图片/文档预览，都统一使用 `@trada/ui/styles/foundation.css` 提供的项目定制滚动条视觉。业务应用不得显示未定制的浏览器原生滚动条。
-- 滚动条尺寸、轨道、滑块、悬停态和角落颜色只由 `--trada-scrollbar-*` token 与共享 foundation 规则维护。共享 package 的其它样式文件和五个业务应用均不得声明 `scrollbar-width`、`scrollbar-color` 或 `::-webkit-scrollbar`，不得局部隐藏、变细、换色或复制一套滚动条 CSS。
-- 业务组件继续按自身布局需要声明 `overflow-x`、`overflow-y`、`overflow: auto/scroll`、最大高度、overscroll 和 `scrollbar-gutter`；这些只决定滚动行为，不取得滚动条视觉所有权。无需为普通滚动容器复制 class 或伪元素规则，导入共享 foundation 后会自动覆盖显式容器和移动端隐式根滚动。
-- 不得用 `scrollbar-width: none`、零宽 `::-webkit-scrollbar` 或透明滑块隐藏可滚动事实。PDF 画布、横向工具条和触控区域也必须保留可见的项目滚动条；拖拽、触摸和滚轮是附加操作方式，不能替代滚动位置提示。
-- Firefox 通过标准 `scrollbar-width` / `scrollbar-color`，Chromium 与 Safari 通过共享 `::-webkit-scrollbar*` 规则获得一致视觉。任何新增滚动面都必须通过 `scrollbar-theme.test.mjs`，该门禁会阻止共享 foundation 之外重新接管滚动条外观。
+- 需要自动隐藏、拖动滑块或双向位置提示的主要交互滚动面统一使用 `@trada/ui/scrollArea` 的 `ScrollArea`。内容继续使用浏览器可靠的滚动机制，但可见轨道、滑块、角落、拖动与键盘交互全部由 Trada 控件绘制；业务应用不得自行复制滚动条 JSX、监听器或计时器。Seal PDF 页面画布是首个强制接入面。
+- `ScrollArea` 在滚动、指针移动、键盘聚焦或拖动时显示控件；停止交互 800ms 后自动淡出。拖动滑块、点击轨道、方向键、Page Up/Down、Home/End 均须可用；`prefers-reduced-motion` 下取消可感知的淡入淡出。
+- 控件内部隐藏原生滚动条的规则只允许位于 `@trada/ui/styles/foundation.css`，可见控件样式只允许位于共享 `components.css`。滚动条尺寸、轨道、滑块、悬停态和角落颜色继续只由 `--trada-scrollbar-*` token 维护。五个业务应用不得声明 `scrollbar-width`、`scrollbar-color` 或 `::-webkit-scrollbar`，不得局部隐藏、变细、换色或另造滚动条。
+- 尚未迁移到 `ScrollArea` 的普通滚动容器继续消费 foundation 提供的项目主题原生滚动条作为兼容回退；不得为了自动隐藏而使用透明滑块、零宽滚动条或页面本地 JavaScript。迁移必须逐个验证布局、粘性表头、滚动定位、缩放和 Modal 层级，不能只替换 CSS。
+- 业务组件继续按自身布局需要声明 `overflow-x`、`overflow-y`、`overflow: auto/scroll`、最大高度、overscroll 和 `scrollbar-gutter`；这些只决定滚动行为，不取得滚动条视觉所有权。任何新增或迁移滚动面都必须通过 `scrollbar-theme.test.mjs` 与 `scroll-area.test.mjs`。
 
 ### z-index 叠放阶梯（硬规则）
 

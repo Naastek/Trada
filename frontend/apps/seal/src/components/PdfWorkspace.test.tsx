@@ -677,6 +677,28 @@ describe('PdfWorkspace editor interactions', () => {
     expect(screen.getByRole('button', { name: '第 2 页缩略图' })).toHaveAttribute('aria-current', 'page')
   })
 
+  it('uses project-owned scrollbar controls and hides them after scrolling becomes idle', async () => {
+    const { container } = renderWorkspace()
+    const viewport = await screen.findByRole('region', { name: 'PDF 页面画布，可拖动平移或使用触摸板缩放' })
+    const root = viewport.closest('.trada-scroll-area')
+
+    expect(root).toBeInTheDocument()
+    expect(within(root as HTMLElement).getByRole('scrollbar', { name: '纵向滚动' })).toBeInTheDocument()
+    expect(within(root as HTMLElement).getByRole('scrollbar', { name: '横向滚动' })).toBeInTheDocument()
+    expect(container.querySelector('.pdf-page-scroll-shell')).toBe(root)
+
+    vi.useFakeTimers()
+    try {
+      fireEvent.scroll(viewport)
+      expect(root).toHaveAttribute('data-scrollbars-visible', 'true')
+
+      vi.advanceTimersByTime(801)
+      expect(root).toHaveAttribute('data-scrollbars-visible', 'false')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('moves an overflowing layer to the geometrically targeted page under the drag pointer', async () => {
     const { onChangeLayer } = renderWorkspace()
     const firstPage = await screen.findByLabelText('第 1 页')
