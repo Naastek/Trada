@@ -4,6 +4,7 @@ import test from 'node:test'
 
 const compose = await readFile(new URL('../../backend/apps/richer/docker-compose.yml', import.meta.url), 'utf8')
 const dockerfile = await readFile(new URL('../../backend/apps/richer/Dockerfile', import.meta.url), 'utf8')
+const stokaDockerfile = await readFile(new URL('../../backend/apps/stoka/Dockerfile', import.meta.url), 'utf8')
 const backup = await readFile(new URL('../../backend/apps/richer/scripts/backup-production.sh', import.meta.url), 'utf8')
 const restore = await readFile(new URL('../../backend/apps/richer/scripts/restore-production.sh', import.meta.url), 'utf8')
 
@@ -38,7 +39,7 @@ test('Richer image runs generated migrations before the compiled server', () => 
 })
 
 test('Richer image builds and ships the backend-kit contracts dependency closure', () => {
-  assert.match(dockerfile, /apt-get install -y --no-install-recommends python3/)
+  assert.match(dockerfile, /^FROM node:24-bookworm AS build/m)
   assert.match(dockerfile, /COPY packages\/contracts\/package\.json \.\/packages\/contracts\/package\.json/)
   assert.match(dockerfile, /RUN npm ci[^\n]*--workspace \.\/packages\/contracts/)
   assert.match(dockerfile, /COPY packages\/contracts \.\/packages\/contracts/)
@@ -49,6 +50,14 @@ test('Richer image builds and ships the backend-kit contracts dependency closure
   assert.match(runtimeStage, /COPY packages\/contracts\/package\.json \.\/packages\/contracts\/package\.json/)
   assert.match(runtimeStage, /RUN npm ci[^\n]*--workspace \.\/packages\/contracts/)
   assert.match(runtimeStage, /COPY --from=build \/app\/packages\/contracts\/dist \.\/packages\/contracts\/dist/)
+})
+
+test('Richer and Stoka build without runtime apt network dependencies', () => {
+  for (const candidate of [dockerfile, stokaDockerfile]) {
+    assert.match(candidate, /^FROM node:24-bookworm AS build/m)
+    assert.doesNotMatch(candidate, /apt-get|deb\.debian\.org|mirrors\.aliyun\.com/)
+    assert.match(candidate, /FROM node:24-slim AS runtime/)
+  }
 })
 
 test('Richer backup uses a verified consistent PostgreSQL snapshot and stable attachment inventory', () => {
