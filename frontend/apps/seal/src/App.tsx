@@ -2802,7 +2802,7 @@ export default function App() {
                                 <TextAction aria-label={`开始用印 ${caseDisplayTitle(record)}`} disabled={isSaving} onClick={() => openCaseInWorkbench(record)}>开始用印</TextAction>
                               ) : null}
                               {transferControls(record)}
-                              {canDeleteCases && record.operatorAuthUserId === currentAuthUserId ? (
+                              {canDeleteCases && (isSealAdmin || record.operatorAuthUserId === currentAuthUserId) ? (
                                 <TextAction aria-label={`关闭待办 ${caseDisplayTitle(record)}`} disabled={isSaving} icon={<CircleX size={12} />} onClick={() => void closeFeishuTask(record)}>关闭</TextAction>
                               ) : null}
                             </div>
@@ -2842,7 +2842,7 @@ export default function App() {
                                 {feishuOnly || record.source === 'feishu' ? '开始用印' : '继续编辑'}
                               </TextAction>
                               {record.source === 'feishu' ? transferControls(record) : null}
-                              {canDeleteCases && record.source === 'feishu' && record.operatorAuthUserId === currentAuthUserId ? <TextAction aria-label={`关闭待办 ${caseDisplayTitle(record)}`} disabled={isSaving} icon={<CircleX size={12} />} onClick={() => void closeFeishuTask(record)}>关闭</TextAction> : null}
+                              {canDeleteCases && record.source === 'feishu' && (isSealAdmin || record.operatorAuthUserId === currentAuthUserId) ? <TextAction aria-label={`关闭待办 ${caseDisplayTitle(record)}`} disabled={isSaving} icon={<CircleX size={12} />} onClick={() => void closeFeishuTask(record)}>关闭</TextAction> : null}
                               {canDeleteCases && record.source !== 'feishu' ? <TextAction aria-label={`删除草稿 ${caseDisplayTitle(record)}`} danger disabled={isSaving} icon={<Trash2 size={12} />} onClick={() => void deleteDraftCase(record)}>删除</TextAction> : null}
                             </span>
                           </td>

@@ -80,6 +80,7 @@ export interface Repository {
 export interface CreateRepositoryOptions {
   sqlitePath: string
   storageDir: string
+  busyTimeoutMs?: number
 }
 
 export interface SealActor {
@@ -868,10 +869,10 @@ function indexCase(db: DatabaseSync, record: SealCaseRecord) {
   )
 }
 
-export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOptions): Repository {
+export function createRepository({ sqlitePath, storageDir, busyTimeoutMs = 0 }: CreateRepositoryOptions): Repository {
   mkdirSync(dirname(sqlitePath), { recursive: true })
   mkdirSync(storageDir, { recursive: true })
-  const db = new DatabaseSync(sqlitePath)
+  const db = new DatabaseSync(sqlitePath, { timeout: busyTimeoutMs })
   ensureSchema(db)
 
   function storagePath(...parts: string[]) {
@@ -1502,17 +1503,24 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
         throw new HttpError(409, '只有收件箱内未归档的飞书待办可以转交')
       }
 
-      const target = findProfileByAuthUserId(targetAuthUserId)
-      if (target.status !== 'active') {
-        throw new HttpError(409, '目标用户未开通或已停用 Seal')
-      }
-      if (target.authUserId === record.operatorAuthUserId) {
-        throw new HttpError(409, '待办已在该用户的收件箱内')
-      }
-
       const timestamp = nowIso()
       db.exec('begin immediate')
       try {
+        const current = requireCase(record.id)
+        const canStillTransfer = current.operatorAuthUserId === actor.authUserId || hasGlobalCaseReadAccess(actor)
+        if (!canStillTransfer) {
+          throw new HttpError(409, '待办负责人已变更，请刷新收件箱后重试')
+        }
+        if (current.source !== 'feishu' || current.status === 'archived' || current.status === 'closed') {
+          throw new HttpError(409, '待办状态已变更，请刷新收件箱后重试')
+        }
+        const target = findProfileByAuthUserId(targetAuthUserId)
+        if (target.status !== 'active') {
+          throw new HttpError(409, '目标用户未开通或已停用 Seal')
+        }
+        if (target.authUserId === current.operatorAuthUserId) {
+          throw new HttpError(409, '待办已在该用户的收件箱内')
+        }
         db.prepare(
           `update seal_cases
            set operator_auth_user_id = ?,
@@ -1525,12 +1533,12 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
           target.username,
           target.displayName,
           timestamp,
-          record.id,
+          current.id,
         )
-        const updated = requireCase(record.id)
+        const updated = requireCase(current.id)
         indexCase(db, updated)
-        recordAuditLog(record.id, actor, 'case_transferred', {
-          previousAuthUserId: record.operatorAuthUserId,
+        recordAuditLog(current.id, actor, 'case_transferred', {
+          previousAuthUserId: current.operatorAuthUserId,
           targetAuthUserId: target.authUserId,
         })
         db.exec('commit')
@@ -1542,8 +1550,9 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
     },
     closeInboxCase(caseId, actor) {
       const record = requireCase(caseId)
-      if (record.operatorAuthUserId !== actor.authUserId) {
-        throw new HttpError(403, '只有待办当前负责人可以关闭该用印任务')
+      const canClose = record.operatorAuthUserId === actor.authUserId || hasGlobalCaseReadAccess(actor)
+      if (!canClose) {
+        throw new HttpError(403, '只有待办当前负责人或 Seal 管理员可以关闭该用印任务')
       }
       if (record.source !== 'feishu' || record.status === 'archived' || record.status === 'closed') {
         throw new HttpError(409, '只有收件箱内未归档的飞书待办可以关闭')
@@ -1561,7 +1570,8 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
         db.exec('begin immediate')
         transactionStarted = true
         const current = requireCase(record.id)
-        if (current.operatorAuthUserId !== actor.authUserId) {
+        const canStillClose = current.operatorAuthUserId === actor.authUserId || hasGlobalCaseReadAccess(actor)
+        if (!canStillClose) {
           throw new HttpError(409, '待办负责人已变更，请刷新收件箱后重试')
         }
         if (current.source !== 'feishu' || current.status === 'archived' || current.status === 'closed') {

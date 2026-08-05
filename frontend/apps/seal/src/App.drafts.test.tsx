@@ -442,4 +442,37 @@ describe('Seal draft workflow', () => {
     ))
     expect(await within(targetInbox).findByRole('article', { name: '待办 6.8批次，鹰嘴豆奶(1)' })).toBeInTheDocument()
   })
+
+  it('shows the close action to an admin for another users inbox task', async () => {
+    const colleagueTask = {
+      ...draftCase,
+      status: 'ready' as const,
+      source: 'feishu' as const,
+      sourceFileName: '采购合同.pdf',
+      operatorAuthUserId: 'auth-user-2',
+      operatorUsername: 'colleague',
+      operatorDisplayName: '同事小王',
+    }
+    const adminBootstrap: BootstrapPayload = {
+      ...bootstrap,
+      currentUser: {
+        ...bootstrap.currentUser,
+        effectivePermissionKeys: ['page.workbench', 'page.drafts', 'case.delete_draft'],
+      },
+      manualCaseCreationEnabled: false,
+      sealUsers: [
+        { authUserId: 'auth-user-1', displayName: 'Junyu' },
+        { authUserId: 'auth-user-2', displayName: '同事小王' },
+      ],
+      cases: [colleagueTask],
+    }
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse(adminBootstrap)))
+    render(<App />)
+
+    const board = await screen.findByRole('region', { name: '全员收件箱' })
+    const colleagueInbox = within(board).getByRole('region', { name: '同事小王的收件箱' })
+    expect(within(colleagueInbox).getByRole('button', {
+      name: '关闭待办 6.8批次，鹰嘴豆奶(1)',
+    })).toBeInTheDocument()
+  })
 })
