@@ -290,6 +290,7 @@ test('AppShell-adopting apps use the shared shell skeleton via slots', async () 
     'seal',
     'expenses',
     'stoka',
+    'richer',
     // Platform/PassAuth is excluded by docs/ui/UI_UNIFICATION_STRATEGY.md "AppShell 采用与例外登记".
   ]
   const violations = []
@@ -356,7 +357,7 @@ test('app CSS does not re-own shared AppShell and sidebar structure', async () =
   assert.deepEqual(
     violations,
     [],
-    `Shared shell.css owns AppShell/sidebar layout, scrolling and spacing across all four apps:${formatList(violations)}`,
+    `Shared shell.css owns AppShell/sidebar layout, scrolling and spacing across all five AppShell adopters:${formatList(violations)}`,
   )
 })
 
@@ -377,6 +378,8 @@ test('mobile navigation keeps native nav, link, and button semantics instead of 
     new URL('formdesk/src/App.tsx', appSourceRoot),
     new URL('stoka/src/App.tsx', appSourceRoot),
     new URL('seal/src/App.tsx', appSourceRoot),
+    new URL('expenses/src/App.tsx', appSourceRoot),
+    new URL('richer/src/App.tsx', appSourceRoot),
   ]
   const violations = []
 

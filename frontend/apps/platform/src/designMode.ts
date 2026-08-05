@@ -233,7 +233,7 @@ const connections: ModuleConnectionDiagnostic[] = [
   },
   {
     moduleKey: 'richer',
-    label: '管理会计',
+    label: 'Richer',
     configured: true,
     baseUrl: { origin: 'http://127.0.0.1:8795', path: '/internal/platform' },
     status: 'ok',

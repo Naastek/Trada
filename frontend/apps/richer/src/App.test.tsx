@@ -32,8 +32,11 @@ describe('Richer management accounting workspace', () => {
   it('loads every real Richer read envelope and shows global scope', async () => {
     const fetch = mockApi(); render(<App />)
     expect(await screen.findByText('预估贡献毛利')).toBeInTheDocument()
+    const brand = screen.getAllByText('Richer', { selector: 'strong' })[0].parentElement
+    expect(brand).toHaveTextContent('Richer')
+    expect(brand).toHaveTextContent('管理会计')
     for (const path of Object.keys(responses)) expect(fetch).toHaveBeenCalledWith(path, expect.any(Object))
-    expect(screen.getByText('全局业务')).toBeInTheDocument()
+    expect(screen.getAllByText(/全局范围/).length).toBeGreaterThan(0)
   })
   it('contains oversized decimal metrics and renders PostgreSQL execution timestamps as business dates', async () => {
     const huge = '11999999999980014.48'
@@ -45,22 +48,42 @@ describe('Richer management accounting workspace', () => {
     mockApi(); render(<App />); await screen.findByText('预估贡献毛利'); fireEvent.click(screen.getByRole('button', { name: '打开手机菜单' }))
     const drawer = screen.getByRole('navigation', { name: '手机导航' }); expect(drawer).toHaveClass('mobile-menu')
     const content = drawer.querySelector('.richer-mobile-menu-content'); expect(content).not.toBeNull(); expect(content?.querySelector('nav')).toBeNull()
-    expect(content?.querySelector('.richer-mobile-menu__nav')).not.toBeNull(); expect(content?.textContent).toContain('总览'); expect(content?.textContent).toContain('林可'); expect(screen.getByRole('button', { name: '退出登录' })).toBeInTheDocument()
+    expect(content?.querySelector('.richer-mobile-menu__nav')).not.toBeNull(); expect(content?.textContent).toContain('工作台'); expect(content?.textContent).toContain('林可'); expect(screen.getByRole('button', { name: '退出登录' })).toBeInTheDocument()
   })
   it('keeps backend write failures visible instead of reporting success', async () => {
     const fetch = mockApi({}, 409); render(<App />)
-    await screen.findByText('预估贡献毛利'); fireEvent.click(screen.getByText('往来单位')); fireEvent.click(screen.getByRole('button', { name: '新增' })); fireEvent.change(screen.getByLabelText('单位名称'), { target: { value: '重复单位' } }); fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    await screen.findByText('预估贡献毛利'); fireEvent.click(screen.getByRole('button', { name: '基础资料' })); fireEvent.click(screen.getByRole('button', { name: '新增往来单位' })); fireEvent.change(screen.getByLabelText('单位名称'), { target: { value: '重复单位' } }); fireEvent.click(screen.getByRole('button', { name: '保存' }))
     await waitFor(() => expect(fetch).toHaveBeenCalledWith(`${API}/parties`, expect.objectContaining({ method: 'POST' })))
     expect(await screen.findByText('往来单位名称或税号已存在')).toBeInTheDocument()
   })
   it('lists legal contracts and opens a procurement or sales contract form from its deal', async () => {
-    mockApi(); render(<App />); await screen.findByText('预估贡献毛利'); fireEvent.click(screen.getByRole('button', { name: '采销业务' }))
+    mockApi(); render(<App />); await screen.findByText('预估贡献毛利'); fireEvent.click(screen.getByRole('button', { name: '业务管理' }))
     expect(await screen.findByText('PO-001')).toBeInTheDocument(); expect(screen.getByText('采购合同')).toBeInTheDocument(); expect(screen.getByText('上海供应商')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '新增合同' })); expect(await screen.findByRole('heading', { name: '新增采购或销售合同' })).toBeInTheDocument(); expect(screen.getByText('合同方向')).toBeInTheDocument(); expect(screen.getByLabelText('合同编号')).toBeInTheDocument()
   })
   it('renders a 401 as a PassAuth redirect and 403 as a durable access denial', async () => {
     vi.stubGlobal('fetch', vi.fn(() => json({ message: '请先登录 PassAuth' }, 401))); const first = render(<App />); expect(await screen.findByRole('heading', { name: 'PassAuth 登录' })).toBeInTheDocument(); first.unmount()
     vi.stubGlobal('fetch', vi.fn(() => json({ message: 'Richer 本地账号不存在或已停用' }, 403))); render(<App />); expect(await screen.findByText('暂无 Richer 访问权限')).toBeInTheDocument()
+  })
+  it('organizes Richer around the PRD business loop instead of separate object pages', async () => {
+    mockApi(); render(<App />); await screen.findByText('业务闭环')
+    expect(screen.getByRole('button', { name: '工作台' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '业务管理' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '执行与成本' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '经营分析' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '执行单' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '运费分析' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '执行与成本' }))
+    expect(screen.getByRole('button', { name: '登记执行' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '录入运费' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '运费与成本分摊' })).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: '快照预估毛利' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '经营分析' }))
+    expect(screen.getByText('预估收入')).toBeInTheDocument()
+    expect(screen.getByText('预估采购成本')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '对账结算' }))
+    expect(screen.getByRole('heading', { name: '结算规则' })).toBeInTheDocument()
+    expect(screen.getByText('确认会锁定整个期间并生成不可覆盖的修订；纠错必须重开并保留历史证据。').closest('.state-block')).toBeNull()
   })
   it('confirms every execution inside a period and never includes an out-of-period execution', async () => {
     const insideExecution = { ...execution, id: 'e-2', executionDate: '2026-08-03', reference: 'EX-002', profitSnapshot: { ...execution.profitSnapshot, id: 'ps-2', executionId: 'e-2' } }
@@ -73,7 +96,7 @@ describe('Richer management accounting workspace', () => {
       return json(body ?? { message: 'not found' }, body ? 200 : 404)
     })
     vi.stubGlobal('fetch', fetch); render(<App />)
-    await screen.findByText('预估贡献毛利'); fireEvent.click(screen.getByText('对账结算')); fireEvent.click(screen.getByRole('button', { name: '确认' }))
+    await screen.findByText('预估贡献毛利'); fireEvent.click(screen.getByRole('button', { name: '对账结算' })); fireEvent.click(screen.getByRole('button', { name: '确认' }))
     expect(await screen.findByText('确认会锁定整个结算期间并生成新的不可覆盖修订版本；请逐行核对本期间所有执行记录。')).toBeInTheDocument()
     expect(screen.getByText('EX-001')).toBeInTheDocument(); expect(screen.getByText('EX-002')).toBeInTheDocument(); expect(screen.queryByText('EX-OUT')).not.toBeInTheDocument()
     const firstAmount = screen.getByLabelText('执行记录 EX-001 确认金额'); const secondAmount = screen.getByLabelText('执行记录 EX-002 确认金额'); expect(firstAmount).toHaveAttribute('required'); expect(secondAmount).toHaveAttribute('required'); fireEvent.change(firstAmount, { target: { value: '1300.00' } }); fireEvent.click(screen.getByRole('button', { name: '保存' }))

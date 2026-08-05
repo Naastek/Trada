@@ -140,7 +140,7 @@ export const RAW_TRADA_APP_MANIFEST = {
         {
             "key": "richer",
             "technicalKey": "richer",
-            "label": "管理会计",
+            "label": "Richer",
             "kind": "business-app",
             "lifecycle": "active",
             "runtimeEnabled": true,

@@ -14,4 +14,12 @@ describe('Richer mobile drawer styles', () => {
     expect(drawer).toContain('height: calc(100dvh - 64px)')
     expect(drawer).not.toContain('position: fixed')
   })
+
+  it('uses shared Trada semantic tokens for business metrics and table chrome', () => {
+    expect(styles).toContain('var(--color-ok)')
+    expect(styles).toContain('var(--color-warning)')
+    expect(styles).toContain('var(--trada-z-table-header)')
+    expect(styles).not.toContain('#176946')
+    expect(styles).not.toContain('#8a5b12')
+  })
 })

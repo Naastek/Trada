@@ -164,4 +164,4 @@ npm run verify:architecture
 npm run check:boundaries
 ```
 
-Cross-App or shared UI changes additionally require the relevant five-App regression guards. Activation and production changes require their dedicated ops suites and live verification; a successful scaffold is not activation evidence.
+Cross-App or shared UI changes additionally require the relevant six-App regression guards. Activation and production changes require their dedicated ops suites and live verification; a successful scaffold is not activation evidence.

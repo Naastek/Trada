@@ -135,7 +135,7 @@ export declare const TRADA_APP_MANIFEST: readonly [{
 }, {
     readonly key: "richer";
     readonly technicalKey: "richer";
-    readonly label: "管理会计";
+    readonly label: "Richer";
     readonly kind: "business-app";
     readonly lifecycle: "active";
     readonly runtimeEnabled: true;

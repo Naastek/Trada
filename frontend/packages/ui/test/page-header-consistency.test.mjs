@@ -43,6 +43,7 @@ test('all app page-header entry points import and render shared Page', async () 
     'frontend/apps/formdesk/src/App.tsx',
     'frontend/apps/seal/src/App.tsx',
     'frontend/apps/expenses/src/App.tsx',
+    'frontend/apps/richer/src/App.tsx',
     'frontend/apps/platform/src/App.tsx',
     'frontend/apps/platform/src/routes/IdManager.tsx',
     'frontend/apps/platform/src/routes/PermissionDebug.tsx',
