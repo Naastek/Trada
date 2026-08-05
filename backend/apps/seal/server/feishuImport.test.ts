@@ -1,12 +1,14 @@
 import { access, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 
 import { PDFDocument } from 'pdf-lib'
 import request from 'supertest'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import { createApp } from './createApp.js'
+import { createPdfConverter } from './documentConverter.js'
 import { createRepository, type Repository, type SealActor } from './repository.js'
 import { createFeishuStore, type FeishuStore } from './feishuStore.js'
 
@@ -146,6 +148,47 @@ describe('Feishu approval imports', () => {
     }
     await Promise.all([store.importApproval(concurrentInput), store.importApproval(concurrentInput)])
     expect(repository.listCases({}, operator).filter((item) => item.feishuInstanceCode === 'instance-002')).toHaveLength(2)
+  })
+
+  it('imports a PNG approval attachment as a normalized single-page PDF', async () => {
+    const companyFolder = repository.createAssetFolder({ name: '甲公司' }, admin)
+    const requestedStamp = await repository.createAsset({
+      buffer: pngBytes,
+      originalName: 'contract-stamp.png',
+      mimeType: 'image/png',
+      kind: 'stamp',
+      name: '合同专用章',
+      folderId: companyFolder.id,
+    }, admin)
+    store.upsertIdentityLink({
+      connectionId: 'tenant-a',
+      feishuUserId: 'user-a',
+      authUserId: 'operator-1',
+    }, admin)
+
+    const imported = await store.importApproval({
+      connectionId: 'tenant-a',
+      approvalCode: 'approval-seal',
+      instanceCode: 'instance-image-001',
+      applicantFeishuUserId: 'user-a',
+      companyName: '甲公司',
+      companyFolderId: companyFolder.id,
+      title: '扫描合同用印',
+      sealReason: '手机扫描件已审批',
+      allowedStampAssetIds: [requestedStamp.assetId],
+      attachments: [{ buffer: pngBytes, originalName: '扫描合同.png', mimeType: 'image/png' }],
+      pdfConverter: createPdfConverter(),
+      previewPdfRenderer: async (buffer) => buffer,
+    })
+
+    expect(imported.cases).toHaveLength(1)
+    expect(imported.cases[0]).toEqual(expect.objectContaining({
+      sourceFileName: '扫描合同.png',
+      pageCount: 1,
+      status: 'ready',
+    }))
+    const normalized = await repository.casePdfBytes(imported.cases[0].id, operator)
+    expect((await PDFDocument.load(normalized)).getPageCount()).toBe(1)
   })
 
   it('refuses to create cases for an unbound Feishu applicant', async () => {
@@ -336,6 +379,87 @@ describe('Feishu approval imports', () => {
     repository.finalizeCase(archivedId, repository.storagePath('archive', `${archivedId}.pdf`), operator)
     await request(ownerApp).delete(`/api/cases/${archivedId}`).expect(403, { message: '无权访问该用印记录' })
     expect(repository.getCase(archivedId)?.status).toBe('archived')
+  })
+
+  it('lets only the assigned operator close an inbox task as a text-only record', async () => {
+    const companyFolder = repository.createAssetFolder({ name: '关闭测试公司' }, admin)
+    const requestedStamp = await repository.createAsset({
+      buffer: pngBytes,
+      originalName: 'close-stamp.png',
+      mimeType: 'image/png',
+      kind: 'stamp',
+      name: '关闭测试章',
+      folderId: companyFolder.id,
+    }, admin)
+    store.upsertIdentityLink({
+      connectionId: 'tenant-a',
+      feishuUserId: 'close-user',
+      feishuUserName: '待关闭经办人',
+      authUserId: 'operator-1',
+    }, admin)
+    const pdf = await PDFDocument.create()
+    pdf.addPage([595, 842])
+    const imported = await store.importApproval({
+      connectionId: 'tenant-a',
+      approvalCode: 'approval-seal',
+      instanceCode: 'instance-close',
+      applicantFeishuUserId: 'close-user',
+      companyName: '关闭测试公司',
+      companyFolderId: companyFolder.id,
+      title: '仅保留文字的审批',
+      sealReason: '附件无需继续存档',
+      allowedStampAssetIds: [requestedStamp.assetId],
+      attachments: [{ buffer: Buffer.from(await pdf.save()), originalName: '关闭后删除.pdf', mimeType: 'application/pdf' }],
+      pdfConverter: async (buffer) => buffer,
+      previewPdfRenderer: async () => Buffer.from('%PDF-1.4 raster-preview'),
+    })
+    const record = imported.cases[0]
+    repository.provisionPlatformUserProfile('operator-2', { username: 'collaborator', displayName: '协作者' })
+    const collaborator: SealActor = { authUserId: 'operator-2', username: 'collaborator', displayName: '协作者' }
+    const grantDb = new DatabaseSync(join(runtimeDir, 'seal.sqlite'))
+    grantDb.prepare(
+      `insert into seal_case_grants(id, case_id, grantee_auth_user_id, can_read, can_write, created_at)
+       values(?, ?, ?, 1, 0, ?)`,
+    ).run('grant-close-test', record.id, collaborator.authUserId, new Date().toISOString())
+    grantDb.close()
+    expect(repository.listCases({}, collaborator)).toEqual([expect.objectContaining({ id: record.id })])
+    await expect(access(record.sourceFilePath)).resolves.toBeUndefined()
+    await expect(access(record.normalizedPdfPath)).resolves.toBeUndefined()
+    await expect(access(record.previewPdfPath)).resolves.toBeUndefined()
+
+    const adminApp = createApp(repository, { allowManualCases: false, authOverride: admin })
+    await request(adminApp).post(`/api/cases/${record.id}/close`).expect(403, {
+      message: '只有待办当前负责人可以关闭该用印任务',
+    })
+
+    const ownerApp = createApp(repository, { allowManualCases: false, authOverride: operator })
+    const response = await request(ownerApp).post(`/api/cases/${record.id}/close`).expect(200)
+    expect(response.body.case).toEqual(expect.objectContaining({
+      id: record.id,
+      status: 'closed',
+      title: '仅保留文字的审批',
+      sealReason: '附件无需继续存档',
+      companyName: '关闭测试公司',
+      feishuInstanceCode: 'instance-close',
+      sourceFileName: '',
+      sourceFilePath: '',
+      normalizedPdfPath: '',
+      previewPdfPath: '',
+      pageCount: 0,
+      layers: [],
+      allowedStampAssetIds: [],
+    }))
+    await expect(access(record.sourceFilePath)).rejects.toMatchObject({ code: 'ENOENT' })
+    await expect(access(record.normalizedPdfPath)).rejects.toMatchObject({ code: 'ENOENT' })
+    await expect(access(record.previewPdfPath)).rejects.toMatchObject({ code: 'ENOENT' })
+    expect(repository.listCases({}, operator)).toEqual(expect.arrayContaining([expect.objectContaining({ id: record.id, status: 'closed' })]))
+    expect(repository.listCases({}, admin)).toEqual(expect.arrayContaining([expect.objectContaining({ id: record.id, status: 'closed' })]))
+    expect(repository.listCases({}, collaborator)).toEqual([])
+    expect(repository.listCases({ query: '仅保留文字' }, collaborator)).toEqual([])
+    expect(() => repository.setLayers(record.id, [], operator)).toThrow('无权访问该用印记录')
+    expect(repository.listAuditLogs()).toEqual(expect.arrayContaining([
+      expect.objectContaining({ caseId: record.id, action: 'case_closed_text_only', actorAuthUserId: 'operator-1' }),
+    ]))
   })
 
   it('lets the current owner transfer an inbox task and lets an admin reassign any inbox', async () => {

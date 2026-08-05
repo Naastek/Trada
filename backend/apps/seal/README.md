@@ -2,6 +2,8 @@
 
 Seal owns contract sealing, OA approval proof archives, stamp/signature assets, audit logs, search indexes, uploaded files, generated PDFs, and Seal-local profiles.
 
+Contract sources support PDF, Word, PNG, JPG, and JPEG. Image sources are decoded and normalized to a single A4 PDF page before the existing preview, layer, and archive pipeline runs. The original image remains stored as the source file, and one Feishu attachment still creates one Seal case.
+
 ## Local Run
 
 ```bash
@@ -103,6 +105,10 @@ Each viewer acknowledges the alert independently.
 
 The production entry point disables manual case creation. Only the current
 user's non-archived Feishu tasks appear in 收件箱 and may enter the workbench.
+The assigned user may close an inbox task after explicit confirmation. Closing
+removes every stored attachment, normalized/preview PDF and placed layer while
+retaining the approval title, reason, company, instance code and owner as a
+read-only text record in 操作日志.
 The assigned user may permanently delete an unfinished inbox task after explicit
 confirmation; Seal removes its stored contract and preview files and records a
 `case_deleted` audit entry. Archived cases and other users' tasks remain protected.

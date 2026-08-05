@@ -1469,7 +1469,12 @@ describe('Seal workspace', () => {
     render(<App />)
 
     await openDraft()
-    expect(screen.getByRole('button', { name: '合同文件上传区' })).toHaveAttribute('title', 'contract.pdf')
+    const contractUpload = screen.getByRole('button', { name: '合同文件上传区' })
+    expect(contractUpload).toHaveAttribute('title', 'contract.pdf')
+    expect(contractUpload.parentElement?.querySelector('input[type="file"]')).toHaveAttribute(
+      'accept',
+      expect.stringContaining('.png,.jpg,.jpeg'),
+    )
     fireEvent.click(screen.getByRole('button', { name: '删除当前合同' }))
 
     await waitFor(() => expect(screen.getByRole('button', { name: '合同文件上传区' })).toHaveAttribute('title', '尚未选择合同文件'))

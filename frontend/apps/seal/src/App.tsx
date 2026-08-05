@@ -11,6 +11,7 @@ import {
 import {
   Archive,
   CircleAlert,
+  CircleX,
   CheckCircle2,
   Crop,
   FileSignature,
@@ -52,6 +53,7 @@ import {
   caseApprovalProofUrl,
   assetImageUrl,
   casePdfUrl,
+  closeInboxCase,
   createCase,
   createAssetFolder,
   deleteCase,
@@ -316,6 +318,7 @@ function todayText() {
 
 function statusLabel(status: SealCaseRecord['status']) {
   if (status === 'archived') return '已归档'
+  if (status === 'closed') return '已关闭（仅文字）'
   if (status === 'ready') return '待盖章'
   return '草稿'
 }
@@ -649,14 +652,15 @@ export default function App() {
     [sealUsers],
   )
   const inboxCases = useMemo(() => cases.filter((record) => manualCaseCreationEnabled
-    ? record.status !== 'archived'
+    ? record.status !== 'archived' && record.status !== 'closed'
     : record.source === 'feishu'
       && record.status !== 'archived'
+      && record.status !== 'closed'
       && (isSealAdmin || record.operatorAuthUserId === currentAuthUserId),
   ), [cases, currentAuthUserId, isSealAdmin, manualCaseCreationEnabled])
   const archivedCases = useMemo(() => cases.filter((record) => manualCaseCreationEnabled
-    ? record.status === 'archived'
-    : record.status === 'archived' || record.source !== 'feishu',
+    ? record.status === 'archived' || record.status === 'closed'
+    : record.status === 'archived' || record.status === 'closed' || record.source !== 'feishu',
   ), [cases, manualCaseCreationEnabled])
   const assets = useMemo(() => bootstrap?.assets ?? [], [bootstrap?.assets])
   const assetFolders = useMemo(
@@ -1436,6 +1440,33 @@ export default function App() {
       removeCase(response.deletedCaseId)
     } catch (deleteError) {
       setError(deleteError instanceof Error ? deleteError.message : `${itemLabel}删除失败`)
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  async function closeFeishuTask(record: SealCaseRecord) {
+    const confirmed = await confirm({
+      title: '关闭待办并仅保留文字',
+      message: `确认关闭待办「${caseDisplayTitle(record)}」？`,
+      impact: [
+        '该待办会从收件箱移除，原附件、PDF 预览和已放置的用印图层都会被删除。',
+        '标题、用印事由、公司主体、审批编号和负责人会作为文字记录保留在操作日志中。',
+      ],
+      confirmLabel: '关闭待办',
+    })
+    if (!confirmed) return
+    setIsSaving(true)
+    setError('')
+    try {
+      const response = await closeInboxCase(record.id)
+      setBootstrap((current) => current ? {
+        ...current,
+        cases: current.cases.map((item) => item.id === response.case.id ? response.case : item),
+      } : current)
+      dispatchToast('待办已关闭，仅保留审批文字记录。', 'success')
+    } catch (closeError) {
+      setError(closeError instanceof Error ? closeError.message : '待办关闭失败')
     } finally {
       setIsSaving(false)
     }
@@ -2465,7 +2496,7 @@ export default function App() {
               ) : canCreateCases ? (
               <div className="upload-strip">
                 <FileInput
-                  accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                  accept=".pdf,.doc,.docx,.png,.jpg,.jpeg,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,image/png,image/jpeg"
                   className="source-file-input"
                   disabled={isSaving}
                   file={localDraftFiles.sourceFile}
@@ -2772,6 +2803,9 @@ export default function App() {
                               ) : null}
                               {transferControls(record)}
                               {canDeleteCases && record.operatorAuthUserId === currentAuthUserId ? (
+                                <TextAction aria-label={`关闭待办 ${caseDisplayTitle(record)}`} disabled={isSaving} icon={<CircleX size={12} />} onClick={() => void closeFeishuTask(record)}>关闭</TextAction>
+                              ) : null}
+                              {canDeleteCases && record.operatorAuthUserId === currentAuthUserId ? (
                                 <TextAction aria-label={`删除待办 ${caseDisplayTitle(record)}`} danger disabled={isSaving} icon={<Trash2 size={12} />} onClick={() => void deleteDraftCase(record)}>删除</TextAction>
                               ) : null}
                             </div>
@@ -2811,6 +2845,7 @@ export default function App() {
                                 {feishuOnly || record.source === 'feishu' ? '开始用印' : '继续编辑'}
                               </TextAction>
                               {record.source === 'feishu' ? transferControls(record) : null}
+                              {canDeleteCases && record.source === 'feishu' && record.operatorAuthUserId === currentAuthUserId ? <TextAction aria-label={`关闭待办 ${caseDisplayTitle(record)}`} disabled={isSaving} icon={<CircleX size={12} />} onClick={() => void closeFeishuTask(record)}>关闭</TextAction> : null}
                               {canDeleteCases ? <TextAction aria-label={`删除${record.source === 'feishu' ? '待办' : '草稿'} ${caseDisplayTitle(record)}`} danger disabled={isSaving} icon={<Trash2 size={12} />} onClick={() => void deleteDraftCase(record)}>删除</TextAction> : null}
                             </span>
                           </td>
@@ -2859,8 +2894,16 @@ export default function App() {
                     {filteredArchivedCases.length > 0 ? (
                       filteredArchivedCases.map((record) => (
                         <tr key={record.id}>
-                          <td>{caseDisplayReason(record)}</td>
-                          {feishuOnly ? <td>{record.status === 'archived' ? '已归档' : '历史记录（只读）'}</td> : null}
+                          <td>
+                            {record.status === 'closed' ? (
+                              <div className="archive-record-summary">
+                                <strong>{caseDisplayTitle(record)}</strong>
+                                <span>{caseDisplayReason(record)}</span>
+                                <small>{record.companyName || '未记录公司主体'} · 审批编号 {record.feishuInstanceCode || '-'}</small>
+                              </div>
+                            ) : caseDisplayReason(record)}
+                          </td>
+                          {feishuOnly ? <td>{statusLabel(record.status)}</td> : null}
                           <td>{record.operatorDisplayName}</td>
                           <td>
                             {caseAssetUsage(record).length > 0 ? (
@@ -2894,7 +2937,7 @@ export default function App() {
                           <td>
                             {record.status === 'archived' && canDownloadArchivedPdfs
                               ? <TextActionLink href={sealedPdfUrl(record.id)}>下载 PDF</TextActionLink>
-                              : <span className="muted">{record.status === 'archived' ? '无下载权限' : '仅供查阅'}</span>}
+                              : <span className="muted">{record.status === 'archived' ? '无下载权限' : record.status === 'closed' ? '仅文字记录' : '仅供查阅'}</span>}
                           </td>
                         </tr>
                       ))

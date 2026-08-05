@@ -1162,6 +1162,16 @@ textarea {
   font-size: 12px;
 }
 
+.archive-record-summary {
+  display: grid;
+  gap: 3px;
+}
+
+.archive-record-summary span,
+.archive-record-summary small {
+  color: var(--color-text-muted);
+}
+
 .inbox-transfer-controls {
   display: inline-flex;
   align-items: center;

@@ -46,6 +46,7 @@ export interface Repository {
   createCase(input: SealCaseInput, actor: SealActor): SealCaseRecord
   updateCaseInfo(caseId: string, input: SealCaseInput, actor: SealActor): SealCaseRecord
   transferInboxCase(caseId: string, targetAuthUserId: string, actor: SealActor): SealCaseRecord
+  closeInboxCase(caseId: string, actor: SealActor): SealCaseRecord
   deleteCase(caseId: string, actor: SealActor): { deletedCaseId: string }
   listCases(input?: { query?: string; status?: string }, actor?: SealActor): SealCaseRecord[]
   getCase(caseId: string): SealCaseRecord | null
@@ -533,7 +534,7 @@ function mapCase(row: CaseRow): SealCaseRecord {
     id: row.id,
     title: row.title,
     sealReason: row.seal_reason,
-    status: row.status === 'archived' ? 'archived' : row.status === 'ready' ? 'ready' : 'draft',
+    status: row.status === 'archived' ? 'archived' : row.status === 'closed' ? 'closed' : row.status === 'ready' ? 'ready' : 'draft',
     operatorAuthUserId: row.operator_auth_user_id,
     operatorUsername: row.operator_username,
     operatorDisplayName: row.operator_display_name,
@@ -644,8 +645,8 @@ function mapProfile(row: Omit<SealProfile, 'role' | 'status'> & { role: string; 
 }
 
 function assertDraft(record: SealCaseRecord) {
-  if (record.status === 'archived') {
-    throw new HttpError(409, '正式归档后不能修改')
+  if (record.status === 'archived' || record.status === 'closed') {
+    throw new HttpError(409, record.status === 'closed' ? '已关闭的文字记录不能修改' : '正式归档后不能修改')
   }
 }
 
@@ -1017,7 +1018,7 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
   }
 
   function canAccessCase(record: SealCaseRecord, actor: SealActor, action: SealCaseAction) {
-    if (record.status === 'archived') {
+    if (record.status === 'archived' || record.status === 'closed') {
       return (action === 'read' || action === 'download') && (
         hasGlobalCaseReadAccess(actor) ||
         record.operatorAuthUserId === actor.authUserId
@@ -1154,7 +1155,7 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
     rmSync(path, { force: true })
   }
 
-  function quarantineStoredPaths(paths: string[], caseId: string) {
+  function quarantineStoredPaths(paths: string[], caseId: string, committedStatus = '') {
     const quarantineRoot = join(storageDir, '.deletion-quarantine')
     const quarantineDir = join(quarantineRoot, `${caseId}-${randomUUID()}`)
     const moved = Array.from(new Set(paths))
@@ -1164,7 +1165,7 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
       return { purge() {}, restore() {} }
     }
     mkdirSync(quarantineDir, { recursive: true })
-    writeFileSync(join(quarantineDir, 'manifest.json'), JSON.stringify({ caseId, moved }))
+    writeFileSync(join(quarantineDir, 'manifest.json'), JSON.stringify({ caseId, committedStatus, moved }))
 
     try {
       for (const item of moved) renameSync(item.source, item.target)
@@ -1194,11 +1195,14 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
       try {
         const manifest = JSON.parse(readFileSync(join(quarantineDir, 'manifest.json'), 'utf8')) as {
           caseId?: string
+          committedStatus?: string
           moved?: Array<{ source?: string; target?: string }>
         }
         const moved = Array.isArray(manifest.moved) ? manifest.moved : []
         if (!manifest.caseId || moved.length === 0) continue
-        if (getCase(manifest.caseId)) {
+        const record = getCase(manifest.caseId)
+        const committed = Boolean(manifest.committedStatus && record?.status === manifest.committedStatus)
+        if (record && !committed) {
           for (const item of [...moved].reverse()) {
             if (!item.source?.startsWith(storageDir) || !item.target?.startsWith(quarantineDir) || !existsSync(item.target)) continue
             mkdirSync(dirname(item.source), { recursive: true })
@@ -1494,7 +1498,7 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
       if (!canTransfer) {
         throw new HttpError(403, '只有待办当前负责人或 Seal 管理员可以转交')
       }
-      if (record.source !== 'feishu' || record.status === 'archived') {
+      if (record.source !== 'feishu' || record.status === 'archived' || record.status === 'closed') {
         throw new HttpError(409, '只有收件箱内未归档的飞书待办可以转交')
       }
 
@@ -1535,6 +1539,69 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
         db.exec('rollback')
         throw error
       }
+    },
+    closeInboxCase(caseId, actor) {
+      const record = requireCase(caseId)
+      if (record.operatorAuthUserId !== actor.authUserId) {
+        throw new HttpError(403, '只有待办当前负责人可以关闭该用印任务')
+      }
+      if (record.source !== 'feishu' || record.status === 'archived' || record.status === 'closed') {
+        throw new HttpError(409, '只有收件箱内未归档的飞书待办可以关闭')
+      }
+
+      const quarantined = quarantineStoredPaths([
+        record.approvalProofPath,
+        record.sourceFilePath,
+        record.normalizedPdfPath,
+        record.previewPdfPath,
+        record.archivedPdfPath,
+      ], record.id, 'closed')
+      let transactionStarted = false
+      try {
+        db.exec('begin immediate')
+        transactionStarted = true
+        const current = requireCase(record.id)
+        if (current.operatorAuthUserId !== actor.authUserId) {
+          throw new HttpError(409, '待办负责人已变更，请刷新收件箱后重试')
+        }
+        if (current.source !== 'feishu' || current.status === 'archived' || current.status === 'closed') {
+          throw new HttpError(409, '待办状态已变更，请刷新收件箱后重试')
+        }
+        db.prepare(
+          `update seal_cases
+           set status = 'closed',
+               approval_proof_path = '',
+               approval_proof_file_name = '',
+               source_file_path = '',
+               source_file_name = '',
+               normalized_pdf_path = '',
+               preview_pdf_path = '',
+               archived_pdf_path = '',
+               page_count = 0,
+               layers_json = '[]',
+               allowed_stamp_asset_ids_json = '[]',
+               updated_at = ?
+           where id = ?`,
+        ).run(nowIso(), record.id)
+        const updated = requireCase(record.id)
+        indexCase(db, updated)
+        recordAuditLog(record.id, actor, 'case_closed_text_only', {
+          feishuInstanceCode: record.feishuInstanceCode,
+          previousStatus: record.status,
+        })
+        db.exec('commit')
+      } catch (error) {
+        if (transactionStarted) db.exec('rollback')
+        quarantined.restore()
+        throw error
+      }
+      try {
+        quarantined.purge()
+      } catch {
+        // The manifest remains on disk and startup cleanup will retry.
+      }
+
+      return requireCase(record.id)
     },
     deleteCase(caseId, actor) {
       const record = requireCaseForActor(caseId, actor, 'delete')
@@ -1607,7 +1674,7 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
                and (? = '' or seal_cases.status = ?)
                and (
                  seal_cases.operator_auth_user_id = ?
-                 or (seal_cases.status <> 'archived' and exists (
+                 or (seal_cases.status not in ('archived', 'closed') and exists (
                    select 1
                    from seal_case_grants
                    where seal_case_grants.case_id = seal_cases.id
@@ -1642,7 +1709,7 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
            where (? = '' or status = ?)
              and (
                operator_auth_user_id = ?
-               or (status <> 'archived' and exists (
+               or (status not in ('archived', 'closed') and exists (
                  select 1
                  from seal_case_grants
                  where seal_case_grants.case_id = seal_cases.id

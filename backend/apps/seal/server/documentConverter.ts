@@ -4,30 +4,115 @@ import { tmpdir } from 'node:os'
 import { basename, extname, join } from 'node:path'
 import { promisify } from 'node:util'
 
+import { PDFDocument } from 'pdf-lib'
+import sharp from 'sharp'
+
 import { HttpError } from './httpError.js'
 
 const execFileAsync = promisify(execFile)
 const WORD_EXTENSIONS = new Set(['.doc', '.docx'])
+const IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg'])
+const IMAGE_MIME_TYPES = new Set(['image/png', 'image/jpeg'])
+const MAX_IMAGE_PIXELS = 50_000_000
+const A4_PORTRAIT = { width: 595.28, height: 841.89 }
+const A4_300_DPI = { width: 2480, height: 3508 }
 
-export type PdfConverter = (input: Buffer, fileName: string) => Promise<Buffer>
+export type PdfConverter = (input: Buffer, fileName: string, mimeType?: string) => Promise<Buffer>
 
 export class UnsupportedContractFormatError extends HttpError {
-  constructor(fileName: string) {
-    super(400, `附件“${fileName}”格式不支持；仅支持 PDF、Word 文档`)
+  constructor(fileName: string, message = `附件“${fileName}”格式不支持；仅支持 PDF、Word 或 PNG/JPEG 图片`) {
+    super(400, message)
   }
 }
 
+class InvalidContractImageError extends UnsupportedContractFormatError {
+  constructor(fileName: string) {
+    super(fileName, `图片“${fileName}”无法读取，请确认文件未损坏且为 PNG 或 JPEG 格式`)
+  }
+}
+
+function normalizedMimeType(mimeType: string): string {
+  return mimeType.split(';', 1)[0]?.trim().toLowerCase() ?? ''
+}
+
 export function isPdfFile(fileName: string, mimeType = ''): boolean {
-  return extname(fileName).toLowerCase() === '.pdf' || mimeType === 'application/pdf'
+  return extname(fileName).toLowerCase() === '.pdf' || normalizedMimeType(mimeType) === 'application/pdf'
 }
 
 export function isWordFile(fileName: string): boolean {
   return WORD_EXTENSIONS.has(extname(fileName).toLowerCase())
 }
 
+export function isImageFile(fileName: string, mimeType = ''): boolean {
+  return IMAGE_EXTENSIONS.has(extname(fileName).toLowerCase()) || IMAGE_MIME_TYPES.has(normalizedMimeType(mimeType))
+}
+
+export function isSupportedContractFile(fileName: string, mimeType = ''): boolean {
+  return isPdfFile(fileName, mimeType) || isWordFile(fileName) || isImageFile(fileName, mimeType)
+}
+
+async function imageToPdf(input: Buffer, fileName: string): Promise<Buffer> {
+  try {
+    const source = sharp(input, { limitInputPixels: MAX_IMAGE_PIXELS, sequentialRead: true })
+    const metadata = await source.metadata()
+    if (metadata.format !== 'png' && metadata.format !== 'jpeg') {
+      throw new UnsupportedContractFormatError(fileName)
+    }
+    if (!metadata.width || !metadata.height) {
+      throw new Error('无法读取图片尺寸')
+    }
+
+    const swapsDimensions = [5, 6, 7, 8].includes(metadata.orientation ?? 1)
+    const orientedWidth = swapsDimensions ? metadata.height : metadata.width
+    const orientedHeight = swapsDimensions ? metadata.width : metadata.height
+    const targetPixels = orientedWidth > orientedHeight
+      ? { width: A4_300_DPI.height, height: A4_300_DPI.width }
+      : A4_300_DPI
+    const normalized = source
+      .rotate()
+      .flatten({ background: '#ffffff' })
+      .resize({ ...targetPixels, fit: 'inside', withoutEnlargement: true })
+    const converted = metadata.format === 'png'
+      ? await normalized.png().toBuffer({ resolveWithObject: true })
+      : await normalized.jpeg({ quality: 95, chromaSubsampling: '4:4:4' }).toBuffer({ resolveWithObject: true })
+    const { width, height } = converted.info
+    if (!width || !height) {
+      throw new Error('无法读取图片尺寸')
+    }
+
+    const pdf = await PDFDocument.create()
+    const pageSize = width > height
+      ? { width: A4_PORTRAIT.height, height: A4_PORTRAIT.width }
+      : A4_PORTRAIT
+    const page = pdf.addPage([pageSize.width, pageSize.height])
+    const embedded = metadata.format === 'png'
+      ? await pdf.embedPng(converted.data)
+      : await pdf.embedJpg(converted.data)
+    const scale = Math.min(pageSize.width / width, pageSize.height / height)
+    const renderedWidth = width * scale
+    const renderedHeight = height * scale
+
+    page.drawImage(embedded, {
+      x: (pageSize.width - renderedWidth) / 2,
+      y: (pageSize.height - renderedHeight) / 2,
+      width: renderedWidth,
+      height: renderedHeight,
+    })
+
+    return Buffer.from(await pdf.save())
+  } catch (error) {
+    if (error instanceof HttpError) throw error
+    throw new InvalidContractImageError(fileName)
+  }
+}
+
 export function createPdfConverter(libreOfficeBin = process.env.LIBREOFFICE_BIN?.trim() || 'soffice'): PdfConverter {
-  return async (input, fileName) => {
-    if (isPdfFile(fileName)) {
+  return async (input, fileName, mimeType = '') => {
+    if (isImageFile(fileName, mimeType)) {
+      return imageToPdf(input, fileName)
+    }
+
+    if (isPdfFile(fileName, mimeType)) {
       return input
     }
 

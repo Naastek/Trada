@@ -279,6 +279,12 @@ export function deleteCase(caseId: string) {
   })
 }
 
+export function closeInboxCase(caseId: string) {
+  return requestJson<{ case: SealCaseRecord }>(`/api/cases/${encodeURIComponent(caseId)}/close`, {
+    method: 'POST',
+  })
+}
+
 export function transferInboxCase(caseId: string, authUserId: string) {
   return requestJson<{ case: SealCaseRecord }>(`/api/cases/${encodeURIComponent(caseId)}/assignee`, {
     method: 'PATCH',

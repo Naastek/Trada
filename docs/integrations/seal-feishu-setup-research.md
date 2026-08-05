@@ -83,7 +83,7 @@ Seal 的附件下载有两条路径：
 | 公司主体 | 单选 `radio/radioV2` | 必须且只能选一个；租户与公司主体无绑定关系 |
 | 印章类型 | 多选 `checkbox/checkboxV2`（单选也可） | 至少一个；支持多个普通印章，骑缝章仍由 Seal 盖章界面添加并受允许印章集合约束 |
 | 用印事由 | 单行或多行文本 | 建议必填 |
-| 附件 | 原生附件 `attachmentV2` | 建议限制为 PDF；一个附件会生成一个 Seal 用印任务 |
+| 附件 | 原生附件 `attachmentV2` | 支持 PDF、Word、PNG、JPG、JPEG；图片会规范化为单页 PDF，一个附件会生成一个 Seal 用印任务 |
 | 标题 | 单行文本，可选 | 未配置时 Seal 使用“飞书用印审批 + instance code” |
 
 审批流程要正常发布并启用，审批结束状态必须为 `APPROVED`。Seal 会忽略 PENDING、REJECTED、CANCELED 等事件，并在导入前再次读取实例确认状态。

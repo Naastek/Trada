@@ -81,7 +81,7 @@ export interface ImportFeishuApprovalInput {
   sealReason: string
   allowedStampAssetIds: string[]
   attachments: StoredFileInput[]
-  pdfConverter: (buffer: Buffer, fileName: string) => Promise<Buffer>
+  pdfConverter: (buffer: Buffer, fileName: string, mimeType?: string) => Promise<Buffer>
   previewPdfRenderer: (pdfBytes: Buffer) => Promise<Buffer>
 }
 
@@ -1034,7 +1034,7 @@ export function createFeishuStore(
           await writeFile(originalPath, file.buffer)
           const pending = { caseId, file, originalPath, normalizedPath: '', previewPath: '', pageCount: 0 }
           prepared.push(pending)
-          const pdfBytes = await input.pdfConverter(file.buffer, file.originalName)
+          const pdfBytes = await input.pdfConverter(file.buffer, file.originalName, file.mimeType)
           const normalized = await saveNormalizedPdf({
             repository,
             caseId,

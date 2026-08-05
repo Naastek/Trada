@@ -10,7 +10,7 @@ import { TRADA_INTERNAL_PLATFORM_PATH, tradaAuthRecoveryPath } from '@trada/shar
 import { hasValidInternalPlatformToken, INTERNAL_PLATFORM_TOKEN_HEADER } from '@trada/backend-kit/internalToken'
 
 import { attachActor, requireActor, type AuthOptions, type AuthenticatedRequest } from './auth.js'
-import { createPdfConverter, isPdfFile, isWordFile, type PdfConverter } from './documentConverter.js'
+import { createPdfConverter, isSupportedContractFile, type PdfConverter } from './documentConverter.js'
 import { HttpError } from './httpError.js'
 import { roleFromPayload, normalizePermissionOverrides, type SealPermissionKey } from './permissions.js'
 import { isCurrentRasterPreview, type PreviewPdfRenderer } from './previewPdf.js'
@@ -635,6 +635,11 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     })
   })
 
+  app.post('/api/cases/:id/close', (request, response) => {
+    const actor = actorWithPermission(request, repository, 'case.delete_draft')
+    response.json({ case: repository.closeInboxCase(stringParam(request, 'id'), actor) })
+  })
+
   app.delete('/api/cases/:id', (request, response) => {
     const actor = actorWithPermission(request, repository, 'case.delete_draft')
     const record = repository.requireCaseForActor(stringParam(request, 'id'), actor, 'delete')
@@ -674,11 +679,11 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       actorWithPermission(request, repository, 'case.source_file.manage')
       const file = fileFromRequest(request)
 
-      if (!isPdfFile(file.originalName, file.mimeType) && !isWordFile(file.originalName)) {
-        throw new HttpError(400, '合同文件仅支持 PDF、Word 文档')
+      if (!isSupportedContractFile(file.originalName, file.mimeType)) {
+        throw new HttpError(400, '合同文件仅支持 PDF、Word 或 PNG/JPEG 图片')
       }
 
-      const pdfBytes = await pdfConverter(file.buffer, file.originalName)
+      const pdfBytes = await pdfConverter(file.buffer, file.originalName, file.mimeType)
       response.setHeader('content-type', 'application/pdf')
       response.send(pdfBytes)
     } catch (error) {
@@ -697,11 +702,11 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
         throw new HttpError(409, '正式归档后不能修改')
       }
 
-      if (!isPdfFile(file.originalName, file.mimeType) && !isWordFile(file.originalName)) {
-        throw new HttpError(400, '合同文件仅支持 PDF、Word 文档')
+      if (!isSupportedContractFile(file.originalName, file.mimeType)) {
+        throw new HttpError(400, '合同文件仅支持 PDF、Word 或 PNG/JPEG 图片')
       }
 
-      const pdfBytes = await pdfConverter(file.buffer, file.originalName)
+      const pdfBytes = await pdfConverter(file.buffer, file.originalName, file.mimeType)
       const { pageCount, path } = await saveNormalizedPdf({
         repository,
         caseId,

@@ -584,6 +584,34 @@ describe('Seal API', () => {
     expect(repository.listCases()).toEqual([])
   })
 
+  it('previews and stores a PNG contract through the manual multipart routes', async () => {
+    const app = createApp(repository, {
+      authOverride: { authUserId: 'auth-user-1', username: 'operator', displayName: 'Operator' },
+    })
+    const agent = request.agent(app)
+
+    const preview = await agent
+      .post('/api/pdf-preview')
+      .attach('file', pngBytes, { contentType: 'image/png', filename: '扫描合同.png' })
+      .expect('content-type', /application\/pdf/)
+      .expect(200)
+    expect((await PDFDocument.load(Buffer.from(preview.body))).getPageCount()).toBe(1)
+    expect(repository.listCases()).toEqual([])
+
+    const created = await agent
+      .post('/api/cases')
+      .send({ title: '扫描合同用印', sealReason: '图片合同已审批' })
+      .expect(201)
+    const uploaded = await agent
+      .post(`/api/cases/${created.body.case.id}/source-file`)
+      .attach('file', pngBytes, { contentType: 'image/png', filename: '扫描合同.png' })
+      .expect(200)
+
+    expect(uploaded.body.case).toEqual(expect.objectContaining({ sourceFileName: '扫描合同.png', pageCount: 1 }))
+    await expect(access(join(runtimeDir, 'files', 'source', `${created.body.case.id}-扫描合同.png`))).resolves.toBeUndefined()
+    await expect(access(join(runtimeDir, 'files', 'normalized', `${created.body.case.id}.pdf`))).resolves.toBeUndefined()
+  })
+
   it('updates draft case title and reason before archive', async () => {
     const app = createApp(repository, {
       authOverride: { authUserId: 'auth-user-1', username: 'operator', displayName: 'Operator' },

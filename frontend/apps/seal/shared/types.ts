@@ -1,4 +1,4 @@
-export type SealCaseStatus = 'draft' | 'ready' | 'archived'
+export type SealCaseStatus = 'draft' | 'ready' | 'closed' | 'archived'
 export type SealAssetKind = 'stamp' | 'signature'
 export type SealLayerType = 'stamp' | 'signature' | 'date'
 export type SealLayerPlacement = 'normal' | 'consecutive' | 'final-page'

@@ -531,7 +531,7 @@ describe('Feishu approval importer', () => {
     await expect(importer.importEvent('tenant-a', {
       header: { token: 'correct-token' },
       event: { status: 'APPROVED', approval_code: 'approval-1', instance_code: 'instance-xlsx' },
-    })).rejects.toThrow('附件“202607 BRF对账函.xlsx”格式不支持；仅支持 PDF、Word 文档')
+    })).rejects.toThrow('附件“202607 BRF对账函.xlsx”格式不支持；仅支持 PDF、Word 或 PNG/JPEG 图片')
 
     expect(store.listRetryableEvents()).toEqual([])
     const ownerFailures = store.listTerminalImportFailures({
@@ -541,7 +541,7 @@ describe('Feishu approval importer', () => {
       expect.objectContaining({
         instanceCode: 'instance-xlsx',
         operatorAuthUserId: 'operator-1',
-        errorMessage: '附件“202607 BRF对账函.xlsx”格式不支持；仅支持 PDF、Word 文档',
+        errorMessage: '附件“202607 BRF对账函.xlsx”格式不支持；仅支持 PDF、Word 或 PNG/JPEG 图片',
       }),
     ])
     expect(store.listTerminalImportFailures({

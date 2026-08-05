@@ -149,6 +149,87 @@ describe('Seal draft workflow', () => {
     await waitFor(() => expect(within(inbox).queryByRole('article', { name: '待办 6.8批次，鹰嘴豆奶(1)' })).not.toBeInTheDocument())
   })
 
+  it('closes an imported Feishu task and keeps only its text in the operation log', async () => {
+    const feishuTask = {
+      ...draftCase,
+      status: 'ready' as const,
+      source: 'feishu' as const,
+      sourceFileName: '采购合同.pdf',
+      companyName: '上海测试公司',
+      feishuInstanceCode: 'instance-close',
+    }
+    const feishuBootstrap: BootstrapPayload = {
+      ...bootstrap,
+      manualCaseCreationEnabled: false,
+      cases: [feishuTask],
+    }
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input)
+      if (path.endsWith('/api/bootstrap')) return jsonResponse(feishuBootstrap)
+      if (path.endsWith('/api/cases/case-1/close') && init?.method === 'POST') {
+        return jsonResponse({
+          case: {
+            ...feishuTask,
+            status: 'closed',
+            sourceFileName: '',
+            pageCount: 0,
+            layers: [],
+            updatedAt: '2026-08-05T10:00:00.000Z',
+          },
+        })
+      }
+      return jsonResponse({ message: 'unexpected request' }, 500)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    render(<App />)
+
+    const inbox = await screen.findByRole('region', { name: '收件箱' })
+    fireEvent.click(within(inbox).getByRole('button', { name: '关闭待办 6.8批次，鹰嘴豆奶(1)' }))
+    const closeDialog = await screen.findByRole('dialog', { name: '关闭待办并仅保留文字' })
+    expect(within(closeDialog).getByText(/原附件、PDF 预览和已放置的用印图层都会被删除/)).toBeInTheDocument()
+    expect(within(closeDialog).getByText(/标题、用印事由、公司主体、审批编号和负责人会作为文字记录保留/)).toBeInTheDocument()
+    fireEvent.click(within(closeDialog).getByRole('button', { name: '关闭待办' }))
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      '/trada/seal/api/cases/case-1/close',
+      expect.objectContaining({ method: 'POST' }),
+    ))
+    await waitFor(() => expect(within(inbox).queryByRole('article', { name: '待办 6.8批次，鹰嘴豆奶(1)' })).not.toBeInTheDocument())
+
+    fireEvent.click(screen.getByRole('button', { name: '操作日志' }))
+    const operationLog = await screen.findByRole('region', { name: '操作日志' })
+    expect(within(operationLog).getByText('6.8批次，鹰嘴豆奶(1)')).toBeInTheDocument()
+    expect(within(operationLog).getByText('客户审批完成后用印')).toBeInTheDocument()
+    expect(within(operationLog).getByText('上海测试公司 · 审批编号 instance-close')).toBeInTheDocument()
+    expect(within(operationLog).getByText('已关闭（仅文字）')).toBeInTheDocument()
+    expect(within(operationLog).getByText('仅文字记录')).toBeInTheDocument()
+  })
+
+  it('hides the close action without delete permission', async () => {
+    const feishuBootstrap: BootstrapPayload = {
+      ...bootstrap,
+      currentUser: {
+        ...bootstrap.currentUser,
+        isPlatformAdmin: false,
+        role: 'operator',
+        effectivePermissionKeys: ['page.drafts', 'page.archive', 'case.read'],
+      },
+      manualCaseCreationEnabled: false,
+      cases: [{
+        ...draftCase,
+        status: 'ready',
+        source: 'feishu',
+        sourceFileName: '采购合同.pdf',
+      }],
+    }
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse(feishuBootstrap)))
+    render(<App />)
+
+    fireEvent.click(await screen.findByRole('button', { name: '收件箱' }))
+    const inbox = await screen.findByRole('region', { name: '收件箱' })
+    expect(within(inbox).queryByRole('button', { name: '关闭待办 6.8批次，鹰嘴豆奶(1)' })).not.toBeInTheDocument()
+  })
+
   it('keeps an import failure in the ordinary user inbox until it is acknowledged', async () => {
     let acknowledgeAttempts = 0
     const operatorBootstrap: BootstrapPayload = {
@@ -172,7 +253,7 @@ describe('Seal draft workflow', () => {
         companyName: '恒伟实创（上海）食品科技有限公司',
         sealReason: '202607 BRF 对账函盖章',
         attempts: 1,
-        errorMessage: '附件“202607 BRF对账函.xlsx”格式不支持；仅支持 PDF、Word 文档',
+        errorMessage: '附件“202607 BRF对账函.xlsx”格式不支持；仅支持 PDF、Word 或 PNG/JPEG 图片',
         updatedAt: '2026-08-03T04:30:05.372Z',
       }],
     }

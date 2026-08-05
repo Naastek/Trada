@@ -220,7 +220,7 @@ const designInboxFailureBootstrap: BootstrapPayload = {
     companyName: '恒伟实创（上海）食品科技有限公司',
     sealReason: '202607 BRF 对账函盖章',
     attempts: 1,
-    errorMessage: '附件“202607 BRF对账函.xlsx”格式不支持；仅支持 PDF、Word 文档',
+    errorMessage: '附件“202607 BRF对账函.xlsx”格式不支持；仅支持 PDF、Word 或 PNG/JPEG 图片',
     updatedAt: '2026-08-03T12:30:05.372+08:00',
   }],
 }
