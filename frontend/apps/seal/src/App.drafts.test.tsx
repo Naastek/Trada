@@ -113,7 +113,7 @@ describe('Seal draft workflow', () => {
     expect(await within(draftBox).findByText('暂无草稿')).toBeInTheDocument()
   })
 
-  it('allows deleting an imported Feishu task from the inbox', async () => {
+  it('does not show the delete action for an imported Feishu task', async () => {
     const feishuTask = {
       ...draftCase,
       status: 'ready' as const,
@@ -125,28 +125,21 @@ describe('Seal draft workflow', () => {
       manualCaseCreationEnabled: false,
       cases: [feishuTask],
     }
-    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const path = String(input)
       if (path.endsWith('/api/bootstrap')) return jsonResponse(feishuBootstrap)
-      if (path.endsWith('/api/cases/case-1') && init?.method === 'DELETE') {
-        return jsonResponse({ deletedCaseId: 'case-1' })
-      }
       return jsonResponse({ message: 'unexpected request' }, 500)
     })
     vi.stubGlobal('fetch', fetchMock)
     render(<App />)
 
     const inbox = await screen.findByRole('region', { name: '收件箱' })
-    fireEvent.click(within(inbox).getByRole('button', { name: '删除待办 6.8批次，鹰嘴豆奶(1)' }))
-    const deleteDialog = await screen.findByRole('dialog', { name: '彻底删除待办' })
-    expect(within(deleteDialog).getByText(/飞书待办记录、合同文件和已放置的用印图层都会被清除/)).toBeInTheDocument()
-    fireEvent.click(within(deleteDialog).getByRole('button', { name: '删除待办' }))
-
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+    expect(within(inbox).queryByRole('button', { name: '删除待办 6.8批次，鹰嘴豆奶(1)' })).not.toBeInTheDocument()
+    expect(within(inbox).getByRole('button', { name: '关闭待办 6.8批次，鹰嘴豆奶(1)' })).toBeInTheDocument()
+    expect(fetchMock).not.toHaveBeenCalledWith(
       '/trada/seal/api/cases/case-1',
       expect.objectContaining({ method: 'DELETE' }),
-    ))
-    await waitFor(() => expect(within(inbox).queryByRole('article', { name: '待办 6.8批次，鹰嘴豆奶(1)' })).not.toBeInTheDocument())
+    )
   })
 
   it('closes an imported Feishu task and keeps only its text in the operation log', async () => {

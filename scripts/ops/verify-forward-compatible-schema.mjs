@@ -261,6 +261,22 @@ const SQLITE_DATA_MUTATION_ALLOWLIST = Object.freeze([
       ]),
     }),
   }),
+  Object.freeze({
+    database: 'seal',
+    relativePath: 'backend/apps/seal/server/repository.ts',
+    statement: "update seal_cases set status = 'closed', approval_proof_path = '', approval_proof_file_name = '', source_file_path = '', source_file_name = '', normalized_pdf_path = '', preview_pdf_path = '', archived_pdf_path = '', page_count = 0, layers_json = '[]', allowed_stamp_asset_ids_json = '[]', updated_at = ? where id = ?",
+    reason: 'Close one owner-authorized Seal inbox task while retaining its text record and removing attachment references',
+    maxReleaseOccurrences: 1,
+    requiredContext: Object.freeze({
+      functionName: 'closeInboxCase',
+      objectVariableName: 'repositoryApi',
+      enclosingFunctionName: 'createRepository',
+      runArguments: Object.freeze([
+        'nowIso()',
+        'record.id',
+      ]),
+    }),
+  }),
 ])
 
 const SQLITE_EXISTING_TABLE_UNIQUE_INDEX_ALLOWLIST = new Set([

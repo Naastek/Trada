@@ -315,7 +315,7 @@ describe('Feishu approval imports', () => {
     ])
   })
 
-  it('allows only the assigned operator to delete an unfinished imported task through the API', async () => {
+  it('rejects permanently deleting an imported task through the API', async () => {
     const companyFolder = repository.createAssetFolder({ name: '甲公司' }, admin)
     const requestedStamp = await repository.createAsset({
       buffer: pngBytes,
@@ -362,13 +362,15 @@ describe('Feishu approval imports', () => {
     const otherApp = createApp(repository, { allowManualCases: false, authOverride: other })
     await request(otherApp).delete(`/api/cases/${caseId}`).expect(403, { message: '无权访问该用印记录' })
     const ownerApp = createApp(repository, { allowManualCases: false, authOverride: operator })
-    await request(ownerApp).delete(`/api/cases/${caseId}`).expect(200, { deletedCaseId: caseId })
-    expect(repository.getCase(caseId)).toBeNull()
-    await expect(access(importedRecord!.sourceFilePath)).rejects.toMatchObject({ code: 'ENOENT' })
-    await expect(access(importedRecord!.normalizedPdfPath)).rejects.toMatchObject({ code: 'ENOENT' })
-    await expect(access(importedRecord!.previewPdfPath)).rejects.toMatchObject({ code: 'ENOENT' })
-    expect(repository.listAuditLogs()).toEqual(expect.arrayContaining([
-      expect.objectContaining({ caseId, action: 'case_deleted', actorAuthUserId: 'operator-1' }),
+    await request(ownerApp).delete(`/api/cases/${caseId}`).expect(409, {
+      message: '飞书待办不能彻底删除，请使用关闭并保留文字记录',
+    })
+    expect(repository.getCase(caseId)).not.toBeNull()
+    await expect(access(importedRecord!.sourceFilePath)).resolves.toBeUndefined()
+    await expect(access(importedRecord!.normalizedPdfPath)).resolves.toBeUndefined()
+    await expect(access(importedRecord!.previewPdfPath)).resolves.toBeUndefined()
+    expect(repository.listAuditLogs()).not.toEqual(expect.arrayContaining([
+      expect.objectContaining({ caseId, action: 'case_deleted' }),
     ]))
 
     const archivedId = imported.cases[1].id

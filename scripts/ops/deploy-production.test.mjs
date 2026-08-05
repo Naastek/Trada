@@ -1855,6 +1855,78 @@ test('forward-only schema gate allows only the exact scoped Seal repository inbo
   }
 })
 
+test('forward-only schema gate allows only the exact scoped Seal text-only inbox closure', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'trada-forward-schema-seal-inbox-close-'))
+  const previous = path.join(root, 'previous')
+  const release = path.join(root, 'release')
+  const statement = `update seal_cases
+    set status = 'closed',
+        approval_proof_path = '',
+        approval_proof_file_name = '',
+        source_file_path = '',
+        source_file_name = '',
+        normalized_pdf_path = '',
+        preview_pdf_path = '',
+        archived_pdf_path = '',
+        page_count = 0,
+        layers_json = '[]',
+        allowed_stamp_asset_ids_json = '[]',
+        updated_at = ?
+    where id = ?`
+  const source = (
+    functionName = 'closeInboxCase',
+    finalArgument = 'record.id',
+    objectVariableName = 'repositoryApi',
+    factoryName = 'createRepository',
+  ) => [
+    'db.exec(`create table if not exists seal_cases (id text primary key);`)',
+    `export function ${factoryName}() {`,
+    `  const ${objectVariableName} = {`,
+    `    ${functionName}(record) {`,
+    `      db.prepare(${JSON.stringify(statement)}).run(`,
+    '        nowIso(),',
+    `        ${finalArgument},`,
+    '      )',
+    '    },',
+    '  }',
+    `  return ${objectVariableName}`,
+    '}',
+    ...(factoryName === 'createRepository'
+      ? []
+      : [`export function createRepository() { return ${factoryName}() }`]),
+    '',
+  ].join('\n')
+  try {
+    await writeSchemaFixture(previous)
+    await writeSchemaFixture(release)
+    const sealSource = path.join(release, 'backend/apps/seal/server/repository.ts')
+    await writeFile(sealSource, source())
+
+    const accepted = spawnSync(process.execPath, [forwardSchemaScript, previous, release], {
+      cwd: process.cwd(),
+      encoding: 'utf8',
+    })
+    assert.equal(accepted.status, 0, accepted.stderr)
+
+    for (const unsafeSource of [
+      source('discardInboxCase'),
+      source('closeInboxCase', 'record.operatorAuthUserId'),
+      source('closeInboxCase', 'record.id', 'unrelatedApi'),
+      source('closeInboxCase', 'record.id', 'repositoryApi', 'buildRepository'),
+    ]) {
+      await writeFile(sealSource, unsafeSource)
+      const rejected = spawnSync(process.execPath, [forwardSchemaScript, previous, release], {
+        cwd: process.cwd(),
+        encoding: 'utf8',
+      })
+      assert.notEqual(rejected.status, 0)
+      assert.match(rejected.stderr, /context|mutation|unsafe|forward/i)
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
 test('forward-only schema gate rejects a comment-forged allowlist guard around an unguarded backfill', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'trada-forward-schema-sqlite-allowlist-comment-'))
   const previous = path.join(root, 'previous')

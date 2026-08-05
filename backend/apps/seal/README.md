@@ -104,14 +104,14 @@ binding, so an unbound notification follows that ID when it is bound later.
 Each viewer acknowledges the alert independently.
 
 The production entry point disables manual case creation. Only the current
-user's non-archived Feishu tasks appear in 收件箱 and may enter the workbench.
+user's unarchived and unclosed Feishu tasks appear in 收件箱 and may enter the workbench.
 The assigned user may close an inbox task after explicit confirmation. Closing
 removes every stored attachment, normalized/preview PDF and placed layer while
 retaining the approval title, reason, company, instance code and owner as a
 read-only text record in 操作日志.
-The assigned user may permanently delete an unfinished inbox task after explicit
-confirmation; Seal removes its stored contract and preview files and records a
-`case_deleted` audit entry. Archived cases and other users' tasks remain protected.
+Feishu inbox tasks cannot be permanently deleted. The close action is their only
+removal path from 收件箱; manual drafts retain their separate delete behavior.
+Archived cases and other users' tasks remain protected.
 Existing manual records and completed records remain read-only in 操作日志;
 they are not migrated or deleted. Each operator can list and download only their
 own archived records there, while Seal administrators retain global read access.

@@ -1605,8 +1605,8 @@ export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOpt
     },
     deleteCase(caseId, actor) {
       const record = requireCaseForActor(caseId, actor, 'delete')
-      if (record.source === 'feishu' && record.operatorAuthUserId !== actor.authUserId) {
-        throw new HttpError(403, '只有待办指派人可以删除该用印任务')
+      if (record.source === 'feishu') {
+        throw new HttpError(409, '飞书待办不能彻底删除，请使用关闭并保留文字记录')
       }
       if (record.status === 'archived') {
         throw new HttpError(409, '正式归档记录不能删除')

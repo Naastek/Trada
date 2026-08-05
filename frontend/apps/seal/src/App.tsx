@@ -2805,9 +2805,6 @@ export default function App() {
                               {canDeleteCases && record.operatorAuthUserId === currentAuthUserId ? (
                                 <TextAction aria-label={`关闭待办 ${caseDisplayTitle(record)}`} disabled={isSaving} icon={<CircleX size={12} />} onClick={() => void closeFeishuTask(record)}>关闭</TextAction>
                               ) : null}
-                              {canDeleteCases && record.operatorAuthUserId === currentAuthUserId ? (
-                                <TextAction aria-label={`删除待办 ${caseDisplayTitle(record)}`} danger disabled={isSaving} icon={<Trash2 size={12} />} onClick={() => void deleteDraftCase(record)}>删除</TextAction>
-                              ) : null}
                             </div>
                           </article>
                         )) : <span className="inbox-column__empty">暂无待办</span>}
@@ -2846,7 +2843,7 @@ export default function App() {
                               </TextAction>
                               {record.source === 'feishu' ? transferControls(record) : null}
                               {canDeleteCases && record.source === 'feishu' && record.operatorAuthUserId === currentAuthUserId ? <TextAction aria-label={`关闭待办 ${caseDisplayTitle(record)}`} disabled={isSaving} icon={<CircleX size={12} />} onClick={() => void closeFeishuTask(record)}>关闭</TextAction> : null}
-                              {canDeleteCases ? <TextAction aria-label={`删除${record.source === 'feishu' ? '待办' : '草稿'} ${caseDisplayTitle(record)}`} danger disabled={isSaving} icon={<Trash2 size={12} />} onClick={() => void deleteDraftCase(record)}>删除</TextAction> : null}
+                              {canDeleteCases && record.source !== 'feishu' ? <TextAction aria-label={`删除草稿 ${caseDisplayTitle(record)}`} danger disabled={isSaving} icon={<Trash2 size={12} />} onClick={() => void deleteDraftCase(record)}>删除</TextAction> : null}
                             </span>
                           </td>
                         </tr>
