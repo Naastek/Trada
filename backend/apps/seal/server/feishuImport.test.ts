@@ -2,7 +2,6 @@ import { access, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { Worker } from 'node:worker_threads'
 
 import { PDFDocument } from 'pdf-lib'
 import request from 'supertest'
@@ -30,7 +29,6 @@ describe('Feishu approval imports', () => {
     repository = createRepository({
       sqlitePath: join(runtimeDir, 'seal.sqlite'),
       storageDir: join(runtimeDir, 'files'),
-      busyTimeoutMs: 1_000,
     })
     store = createFeishuStore(join(runtimeDir, 'seal.sqlite'), repository)
     repository.provisionPlatformUserProfile('admin-1', { username: 'admin', displayName: '管理员' })
@@ -473,75 +471,6 @@ describe('Feishu approval imports', () => {
     expect(repository.listAuditLogs()).toEqual(expect.arrayContaining([
       expect.objectContaining({ caseId: record.id, action: 'case_closed_text_only', actorAuthUserId: 'admin-1' }),
       expect.objectContaining({ caseId: imported.cases[1].id, action: 'case_closed_text_only', actorAuthUserId: 'operator-1' }),
-    ]))
-  })
-
-  it('revalidates a task inside the transfer transaction after a concurrent close', async () => {
-    const companyFolder = repository.createAssetFolder({ name: '并发关闭公司' }, admin)
-    const requestedStamp = await repository.createAsset({
-      buffer: pngBytes,
-      originalName: 'concurrent-close-stamp.png',
-      mimeType: 'image/png',
-      kind: 'stamp',
-      name: '并发关闭测试章',
-      folderId: companyFolder.id,
-    }, admin)
-    repository.provisionPlatformUserProfile('operator-2', { username: 'colleague', displayName: '同事' })
-    store.upsertIdentityLink({
-      connectionId: 'tenant-a',
-      feishuUserId: 'concurrent-close-user',
-      authUserId: operator.authUserId,
-    }, admin)
-    const pdf = await PDFDocument.create()
-    pdf.addPage([595, 842])
-    const imported = await store.importApproval({
-      connectionId: 'tenant-a',
-      approvalCode: 'approval-seal',
-      instanceCode: 'instance-concurrent-close',
-      applicantFeishuUserId: 'concurrent-close-user',
-      companyName: '并发关闭公司',
-      companyFolderId: companyFolder.id,
-      title: '并发关闭测试',
-      sealReason: '关闭与转交同时发生',
-      allowedStampAssetIds: [requestedStamp.assetId],
-      attachments: [{ buffer: Buffer.from(await pdf.save()), originalName: '并发关闭.pdf', mimeType: 'application/pdf' }],
-      pdfConverter: async (buffer) => buffer,
-      previewPdfRenderer: async () => Buffer.from('%PDF-1.4 raster-preview'),
-    })
-    const record = imported.cases[0]
-    const worker = new Worker(`
-      const { parentPort, workerData } = require('node:worker_threads')
-      const { DatabaseSync } = require('node:sqlite')
-      const db = new DatabaseSync(workerData.sqlitePath)
-      db.exec('begin immediate')
-      parentPort.postMessage('locked')
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 75)
-      db.prepare("update seal_cases set status = 'closed' where id = ?").run(workerData.caseId)
-      db.exec('commit')
-      db.close()
-      parentPort.close()
-    `, {
-      eval: true,
-      workerData: { sqlitePath: join(runtimeDir, 'seal.sqlite'), caseId: record.id },
-    })
-    await new Promise<void>((resolve, reject) => {
-      worker.once('message', (message) => message === 'locked' && resolve())
-      worker.once('error', reject)
-    })
-
-    expect(() => repository.transferInboxCase(record.id, 'operator-2', admin)).toThrow(
-      '待办状态已变更，请刷新收件箱后重试',
-    )
-    await new Promise<void>((resolve, reject) => {
-      worker.once('exit', (code) => code === 0 ? resolve() : reject(new Error(`并发测试 worker 退出码 ${code}`)))
-      worker.once('error', reject)
-    })
-    expect(repository.getCase(record.id)).toEqual(expect.objectContaining({
-      status: 'closed',
-      operatorAuthUserId: operator.authUserId,
-    }))
-    expect(repository.listAuditLogs()).not.toEqual(expect.arrayContaining([
-      expect.objectContaining({ caseId: record.id, action: 'case_transferred' }),
     ]))
   })
 

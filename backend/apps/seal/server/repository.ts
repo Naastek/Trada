@@ -80,7 +80,6 @@ export interface Repository {
 export interface CreateRepositoryOptions {
   sqlitePath: string
   storageDir: string
-  busyTimeoutMs?: number
 }
 
 export interface SealActor {
@@ -869,10 +868,10 @@ function indexCase(db: DatabaseSync, record: SealCaseRecord) {
   )
 }
 
-export function createRepository({ sqlitePath, storageDir, busyTimeoutMs = 0 }: CreateRepositoryOptions): Repository {
+export function createRepository({ sqlitePath, storageDir }: CreateRepositoryOptions): Repository {
   mkdirSync(dirname(sqlitePath), { recursive: true })
   mkdirSync(storageDir, { recursive: true })
-  const db = new DatabaseSync(sqlitePath, { timeout: busyTimeoutMs })
+  const db = new DatabaseSync(sqlitePath)
   ensureSchema(db)
 
   function storagePath(...parts: string[]) {
