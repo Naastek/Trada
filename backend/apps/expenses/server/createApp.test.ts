@@ -317,15 +317,15 @@ describe('Expenses API', () => {
     expect(recognizeInvoiceAmount('12306 客服提醒 票价 261.00')).toEqual({ amountCents: null, status: 'missing' })
     expect(recognizeInvoiceAmount('12306 出行提醒 G6102 票价 261.00')).toEqual({ amountCents: null, status: 'missing' })
     const sparseRailwayText = `12306 G6102 ${'铁路购票服务说明'.repeat(12)} 261.00`
-    expect(recognizeInvoiceAmount(sparseRailwayText, '26449123471000331072-电子发票.pdf')).toEqual({ amountCents: 26_100, status: 'verified' })
-    expect(recognizeInvoiceAmount(`${sparseRailwayText} 48.00`, '26449123471000331072-电子发票.pdf')).toEqual({ amountCents: null, status: 'missing' })
-    expect(recognizeInvoiceAmount(`12306 G6102 ${'铁路购票服务说明'.repeat(12)} 2026.07`, '26449123471000331072-电子发票.pdf')).toEqual({ amountCents: null, status: 'missing' })
-    expect(recognizeInvoiceAmount(`12306 G6102 ${'铁路购票服务说明'.repeat(12)} 1.23`, '26449123471000331072-电子发票.pdf')).toEqual({ amountCents: null, status: 'missing' })
-    expect(recognizeInvoiceAmount(`12306 G6102 ${'铁路购票服务说明'.repeat(12)} 20000.50`, '26449123471000331072-电子发票.pdf')).toEqual({ amountCents: null, status: 'missing' })
+    expect(recognizeInvoiceAmount(sparseRailwayText)).toEqual({ amountCents: null, status: 'missing' })
+    expect(recognizeInvoiceAmount(`${sparseRailwayText} 48.00`)).toEqual({ amountCents: null, status: 'missing' })
+    expect(recognizeInvoiceAmount(`12306 G6102 ${'铁路购票服务说明'.repeat(12)} 2026.07`)).toEqual({ amountCents: null, status: 'missing' })
+    expect(recognizeInvoiceAmount(`12306 G6102 ${'铁路购票服务说明'.repeat(12)} 1.23`)).toEqual({ amountCents: null, status: 'missing' })
+    expect(recognizeInvoiceAmount(`12306 G6102 ${'铁路购票服务说明'.repeat(12)} 20000.50`)).toEqual({ amountCents: null, status: 'missing' })
     const sparseDownloadedRailwayText = '12306 95306 :26319166100009690312 Shanghaihongqiao G1822 Shangqiu 2026 07 18 15:32 16 05C :373.00 5001021995****4073 :6610074086071995850862026 :91310112MACXFTQ993 :2026 07 25'
-    expect(recognizeInvoiceAmount(sparseDownloadedRailwayText, '26319166100009690312.pdf')).toEqual({ amountCents: 37_300, status: 'verified' })
+    expect(recognizeInvoiceAmount(sparseDownloadedRailwayText)).toEqual({ amountCents: 37_300, status: 'verified' })
     const foxitObjectOrderRailwayText = '电子发票（铁路电子客票） 发票号码26429121050003452375 汉口 G1042 长沙南 06车16C号 二等座 票价: 电子客票号2105074086072492475092026 买票请到12306 发货请到95306 212.00'
-    expect(recognizeInvoiceAmount(foxitObjectOrderRailwayText, '26429121050003452375.pdf')).toEqual({ amountCents: 21_200, status: 'verified' })
+    expect(recognizeInvoiceAmount(foxitObjectOrderRailwayText)).toEqual({ amountCents: 21_200, status: 'verified' })
   })
 
   it.each([
@@ -336,8 +336,8 @@ describe('Expenses API', () => {
     ['26000000000000000005.pdf', '电子发票（铁路电子客票） 发票号码26000000000000000005 郑州东 G317 长沙南 16车12B号 二等座 票价: 电子客票号6600000000000000000000005 买票请到12306 发货请到95306 448.00', 44_800],
     ['26000000000000000006 2.pdf', '电子发票（铁路电子客票） 发票号码26000000000000000006 长沙南 G1370 上海虹桥 15车08D号 二等座 票价: 电子客票号6600000000000000000000006 买票请到12306 发货请到95306 570.00', 57_000],
     ['26000000000000000007.pdf', '电子发票（铁路电子客票） 发票号码26000000000000000007 长沙南 G1156 汉口 14车16D号 二等座 票价: 电子客票号6600000000000000000000007 买票请到12306 发货请到95306 202.00', 20_200],
-  ])('recognizes the exact fare from downloaded railway variant %s', (filename, text, expectedAmountCents) => {
-    expect(recognizeInvoiceAmount(text, filename)).toEqual({ amountCents: expectedAmountCents, status: 'verified' })
+  ])('recognizes the exact fare from downloaded railway variant %s', (_filename, text, expectedAmountCents) => {
+    expect(recognizeInvoiceAmount(text)).toEqual({ amountCents: expectedAmountCents, status: 'verified' })
   })
 
   it('recognizes invoice totals below one yuan from financial-uppercase jiao and fen', () => {
@@ -685,16 +685,26 @@ describe('Expenses API', () => {
       .attach('files', await chinesePdf('电子发票 发票号码26449123471000331072 铁路行程信息提示 行程单 电子客票号2347173086071697756502026 12306 G6102 02车04D号 一等座 票价261.00'), '26449123471000331072-电子发票-铁路行程单.pdf')
       .expect(201)
 
-    expect(railwayItinerary.body).toMatchObject({ items: [], exceptions: [], excluded_itineraries: [], attachments: [{ original_filename: '26449123471000331072-电子发票-铁路行程单.pdf' }] })
+    expect(railwayItinerary.body).toMatchObject({
+      items: [expect.objectContaining({ original_filename: '26449123471000331072-电子发票-铁路行程单.pdf', classification_status: 'exception' })],
+      exceptions: [expect.objectContaining({ reason: '未命中任何开票项目关键词' })],
+      excluded_itineraries: [],
+      attachments: [],
+    })
 
     const unreadableItinerary = await api.post(`/api/batches/${batchId}/items`)
       .attach('files', await pdf(), '扫描件-行 程 单.pdf')
       .expect(201)
 
-    expect(unreadableItinerary.body).toMatchObject({ items: [], exceptions: [], excluded_itineraries: [], attachments: [{ original_filename: '扫描件-行 程 单.pdf' }] })
+    expect(unreadableItinerary.body).toMatchObject({
+      items: [expect.objectContaining({ original_filename: '扫描件-行 程 单.pdf', classification_status: 'exception' })],
+      exceptions: [expect.objectContaining({ reason: expect.stringContaining('无法按票面内容自动分类') })],
+      excluded_itineraries: [],
+      attachments: [],
+    })
     const detail = (await api.get(`/api/batches/${batchId}`).expect(200)).body
-    expect(detail.items).toHaveLength(1)
-    expect(detail.attachments).toHaveLength(4)
+    expect(detail.items).toHaveLength(3)
+    expect(detail.attachments).toHaveLength(2)
     expect((await readdir(join(storageDir, batchId))).filter((name) => name !== '.incoming')).toHaveLength(5)
   })
 

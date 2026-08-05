@@ -5,7 +5,6 @@ import { Field, SelectField, TextAreaField } from '@trada/ui/form'
 import { Modal } from '@trada/ui/surfaces'
 import { ErrorState, LoadingState } from '@trada/ui/states'
 import { batchItemFileUrl, batchItemReadablePreviewUrl, type BatchItem, type FeishuConnection, type FeishuConnectField, type FeishuPreview, type PdfExportField, type PdfExportSettings } from '../api/client'
-import { isRailwayInvoiceFilename } from '../railwayTicket'
 import { InvoicePdfReview } from './InvoicePdfReview'
 
 type EditableField = 'category' | 'amount' | 'invoiceType' | 'taxAmount' | 'note' | null
@@ -343,7 +342,7 @@ export function SubmissionReviewModal({
       {error || localError ? <ErrorState message={localError || error} action={<Button onClick={() => { setLocalError(''); onClearError() }}>关闭提示</Button>} /> : null}
 
       <section className="submission-review__document" aria-label={`发票预览：${currentItem.original_filename}`}>
-        {currentItem.media_type.startsWith('image/') || (currentItem.media_type === 'application/pdf' && isRailwayInvoiceFilename(currentItem.original_filename))
+        {currentItem.media_type.startsWith('image/') || (currentItem.media_type === 'application/pdf' && currentItem.matched_item_type_keys?.includes('铁路电子客票'))
           ? <div className="submission-review__image-review"><img alt={`发票预览：${currentItem.original_filename}`} onError={() => handlePreviewStatus('error')} onLoad={() => handlePreviewStatus('ready')} src={currentItem.media_type === 'application/pdf' ? batchItemReadablePreviewUrl(batchId, currentItem.id) : batchItemFileUrl(batchId, currentItem.id)} /><div aria-label="PDF 下方信息栏" className="invoice-pdf-review__info-band"><strong>发票信息</strong><span>{pdfInfoText}</span></div></div>
           : <InvoicePdfReview amountCents={currentItem.amount_cents} category={currentItem.classification_category} infoBandText={pdfInfoText} itemTypeKeys={currentItem.matched_item_type_keys ?? []} onStatusChange={handlePreviewStatus} readablePreviewUrl={(pageNumber) => batchItemReadablePreviewUrl(batchId, currentItem.id, pageNumber)} taxAmountCents={currentItem.tax_amount_cents} title={`发票预览：${currentItem.original_filename}`} url={batchItemFileUrl(batchId, currentItem.id)} />}
         <div className="submission-review__highlight-layer" aria-label="识别内容高亮">

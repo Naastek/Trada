@@ -42,7 +42,7 @@ export interface UploadBatchAttachment { id: string; kind: 'itinerary'; original
 export interface Repository {
   close(): void; checkHealth(): void; checkMutableBatch(batchId: string, ownerAuthUserId: string): void; customCategories(): CustomCategory[]; itemTypes(): CustomItemType[]; effectiveRules(): RuleSet; effectiveItemTypes(): RuleSet['item_types']; saveCategory(input: unknown, actor: AuditActor): CustomCategory; deleteCategory(name: string, actor: AuditActor): void; replaceCustomRules(input: unknown, actor: AuditActor): { categories: CustomCategory[]; item_types: CustomItemType[] }; saveItemType(input: unknown, actor: AuditActor): CustomItemType; moveItemTypeCategory(key: string, defaultCategory: string, actor: AuditActor): CustomItemType; deleteItemType(key: string, actor: AuditActor): void; listRuleBackups(): RuleBackupSummary[]; getRuleBackup(id: string): RuleBackup | undefined; listAudit(actions?: ReadonlySet<string>): AuditEntry[]
   reclassifyRuleAffectedInvoices(actor: AuditActor, trigger?: 'rule-change' | 'startup'): number
-  recalculateOpenBatchAmounts(recognize: (text: string, filename?: string) => { amountCents: number | null; status: Exclude<AmountVerificationStatus, 'manual'> }, actor: AuditActor): number
+  recalculateOpenBatchAmounts(recognize: (text: string) => { amountCents: number | null; status: Exclude<AmountVerificationStatus, 'manual'> }, actor: AuditActor): number
   getPdfExportSettings(): PdfExportSettings; updatePdfExportSettings(input: unknown, actor: AuditActor): PdfExportSettings
   refreshBatchItemRecognition(batchId: string, itemId: string, input: { recognitionMethod: RecognitionMethod; extractedText: string; amountCents: number | null; amountVerificationStatus: Exclude<AmountVerificationStatus, 'manual'>; invoiceType: InvoiceType; taxAmountCents: number | null }, actor: AuditActor): void
   rerecognizeBatchItem(batchId: string, itemId: string, input: { recognitionMethod: RecognitionMethod; extractedText: string; matchedItemTypeKeys: string[]; classificationCategory: string; amountCents: number | null; amountVerificationStatus: Exclude<AmountVerificationStatus, 'manual'>; invoiceType: InvoiceType; taxAmountCents: number | null }, actor: AuditActor): BatchItem
@@ -1355,16 +1355,16 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
       db.exec('begin immediate')
       try {
         const items = db.prepare(`
-          select i.id, i.batch_id, i.original_filename, i.recognition_method, i.extracted_text from expenses_batch_items i
+          select i.id, i.batch_id, i.recognition_method, i.extracted_text from expenses_batch_items i
           join expenses_batches b on b.id = i.batch_id
           where i.kind = 'invoice' and i.recognition_method in ('pdf_text', 'ocr') and b.status = 'draft' and i.amount_cents is null
             and i.amount_verification_status in ('missing', 'mismatch') and length(i.extracted_text) > 0
-        `).all() as Array<{ id: string; batch_id: string; original_filename: string; recognition_method: RecognitionMethod; extracted_text: string }>
+        `).all() as Array<{ id: string; batch_id: string; recognition_method: RecognitionMethod; extracted_text: string }>
         const updateItem = db.prepare("update expenses_batch_items set amount_cents = ?, amount_verification_status = ?, updated_at = ? where id = ? and amount_cents is null and amount_verification_status in ('missing', 'mismatch')")
         const touchedBatches = new Set<string>()
         for (const item of items) {
-          if (item.recognition_method === 'ocr' && !isRailwayElectronicTicketText(item.extracted_text, item.original_filename)) continue
-          const result = recognize(item.extracted_text, item.original_filename)
+          if (item.recognition_method === 'ocr' && !isRailwayElectronicTicketText(item.extracted_text)) continue
+          const result = recognize(item.extracted_text)
           if (!['verified', 'uppercase_verified'].includes(result.status) || result.amountCents === null) continue
           if (updateItem.run(result.amountCents, result.status, now(), item.id).changes) { recognized += 1; touchedBatches.add(item.batch_id) }
         }

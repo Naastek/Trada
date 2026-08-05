@@ -35,11 +35,7 @@ describe('invoice classification engine', () => {
     expect(testClassify(
       `12306 G6102 ${'铁路购票服务说明'.repeat(12)}`,
       '26449123471000331072-电子发票.pdf',
-    )).toMatchObject({
-      category: '差旅费',
-      status: '已分类',
-      matched_keywords: ['铁路电子客票'],
-    })
+    )).not.toMatchObject({ matched_keywords: ['铁路电子客票'] })
     expect(testClassify(
       '12306 G6102 02车04D号 票价261.00',
       '电子发票.pdf',
@@ -117,17 +113,17 @@ describe('invoice classification engine', () => {
     expect(classify('餐补', 'invoice.pdf', 'test', customRules)).toMatchObject({ category: '差旅费', status: '已分类', reason: '餐补字样优先确定分类：差旅费' })
   })
 
-  it('classifies a meal allowance filename as travel expenses even when invoice text is ambiguous', () => {
-    expect(classify('餐饮服务 物流辅助服务', '餐补2.pdf', '餐补2.pdf', rules)).toMatchObject({
-      category: '差旅费',
-      status: '已分类',
-      matched_keywords: ['餐补'],
-      reason: '文件名餐补字样已确定分类：差旅费',
-    })
-    const renamedRules = effectiveRules([{ original_name: '差旅费', name: '员工差旅', form: '费用报销', required_attachments: [] }])
-    expect(classify('餐饮服务 物流辅助服务', '餐补2.pdf', '餐补2.pdf', renamedRules)).toMatchObject({
-      category: '员工差旅',
-      reason: '文件名餐补字样已确定分类：员工差旅',
+  it('produces the same classification for identical content regardless of filename', () => {
+    const text = '餐饮服务 物流辅助服务'
+    const misleadingName = classify(text, '餐补2.pdf', 'test', rules)
+    const neutralName = classify(text, '普通发票.pdf', 'test', rules)
+    expect(misleadingName).toMatchObject({
+      category: neutralName.category,
+      status: neutralName.status,
+      confidence: neutralName.confidence,
+      matched_keywords: neutralName.matched_keywords,
+      candidates: neutralName.candidates,
+      reason: neutralName.reason,
     })
   })
 
@@ -332,6 +328,6 @@ describe('invoice classification engine', () => {
   })
 
   it('keeps the unreadable empty-text branch unchanged', () => {
-    expect(testClassify('')).toMatchObject({ category: UNREADABLE_DIR, status: '待确认', confidence: '无', matched_keywords: [], candidates: [], reason: '未提取到票面文本（扫描件/OFD 需 OCR 或转换）；文件名线索不足以自动分类' })
+    expect(testClassify('')).toMatchObject({ category: UNREADABLE_DIR, status: '待确认', confidence: '无', matched_keywords: [], candidates: [], reason: '未提取到票面文本（扫描件/OFD 需 OCR 或转换），无法按票面内容自动分类' })
   })
 })

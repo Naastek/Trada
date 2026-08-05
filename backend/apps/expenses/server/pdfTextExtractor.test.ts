@@ -88,7 +88,7 @@ describe('PDF text extraction', () => {
     expect(extracted.text).toContain('261.00')
   })
 
-  it('keeps a railway invoice in manual OCR review when forced OCR returns no text', async () => {
+  it('does not force railway OCR from a filename when content evidence is incomplete', async () => {
     const embedded = '12306 26449123471000331072 Guangzhoubei G6102 Chenzhouxi 2026 07 21 11:41 02 04D 261.00 2347173086071697756502026 91310112MACXFTQ993'
 
     const extracted = await extractPdfText(
@@ -97,7 +97,7 @@ describe('PDF text extraction', () => {
       '26449123471000331072-电子发票.pdf',
     )
 
-    expect(extracted.method).toBe('ocr')
+    expect(extracted.method).toBe('pdf_text')
     expect(extracted.text).toContain('G6102')
   })
 

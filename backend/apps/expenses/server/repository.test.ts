@@ -436,7 +436,7 @@ describe('Expenses rule repository', () => {
     })
   })
 
-  it('reclassifies an existing ambiguous invoice when its filename contains meal allowance wording', async () => {
+  it('does not reclassify an existing ambiguous invoice from meal allowance wording in its filename', async () => {
     directory = await mkdtemp(join(tmpdir(), 'expenses-repository-'))
     repository = createRepository({ sqlitePath: join(directory, 'rules.sqlite') })
     const actor = { authUserId: 'operator-1', displayName: 'Operator' }
@@ -457,27 +457,23 @@ describe('Expenses rule repository', () => {
       exception: { reason: '多个费用类别得分相同，需要结合业务用途确认', candidates: ['快递费', '招待费'], matchedKeywords: ['物流', '餐饮服务'] },
     }], actor)
 
-    expect(repository.reclassifyRuleAffectedInvoices({ authUserId: 'expenses-system', displayName: 'Expenses System' }, 'startup')).toBe(1)
+    expect(repository.reclassifyRuleAffectedInvoices({ authUserId: 'expenses-system', displayName: 'Expenses System' }, 'startup')).toBe(0)
     expect(repository.getBatchDetail(batch.id, actor.authUserId)).toMatchObject({
-      items: [expect.objectContaining({ id: 'meal-allowance-item', classification_category: '差旅费', classification_status: 'auto' })],
-      exceptions: [],
-    })
-    expect(repository.listAudit().find((entry) => entry.action === 'pending_items_reclassified')).toMatchObject({
-      actorAuthUserId: 'expenses-system',
-      summary: '服务启动后自动重新分类 1 个项目',
+      items: [expect.objectContaining({ id: 'meal-allowance-item', classification_category: '待人工确认', classification_status: 'exception' })],
+      exceptions: [expect.objectContaining({ batch_item_id: 'meal-allowance-item', status: 'open' })],
     })
   })
 
-  it('reclassifies an existing railway invoice from its explicit invoice filename and sparse PDF text', async () => {
+  it('reclassifies an existing railway invoice from strong PDF text regardless of filename', async () => {
     directory = await mkdtemp(join(tmpdir(), 'expenses-repository-'))
     repository = createRepository({ sqlitePath: join(directory, 'rules.sqlite') })
     const actor = { authUserId: 'operator-1', displayName: 'Operator' }
     const batch = repository.createBatch('铁路客票重算', actor)
-    const sparseRailwayText = `12306 G6102 ${'铁路购票服务说明'.repeat(12)}`
+    const sparseRailwayText = '12306 95306 :26319166100009690312 Shanghaihongqiao G1822 Shangqiu 2026 07 18 15:32 16 05C :373.00 :6610074086071995850862026'
     repository.addBatchItems(batch.id, actor.authUserId, [{
       id: 'railway-pdf-item',
       kind: 'invoice',
-      originalFilename: '26449123471000331072-电子发票.pdf',
+      originalFilename: '普通文件.pdf',
       storedPath: '/tmp/railway-pdf-item.pdf',
       storedSizeBytes: 1,
       mediaType: 'application/pdf',
@@ -493,15 +489,15 @@ describe('Expenses rule repository', () => {
     }], actor)
 
     expect(repository.reclassifyRuleAffectedInvoices({ authUserId: 'expenses-system', displayName: 'Expenses System' }, 'startup')).toBe(1)
-    expect(repository.recalculateOpenBatchAmounts((_text, filename) => filename === '26449123471000331072-电子发票.pdf'
-      ? { amountCents: 26_100, status: 'verified' }
+    expect(repository.recalculateOpenBatchAmounts((text) => text.includes('26319166100009690312')
+      ? { amountCents: 37_300, status: 'verified' }
       : { amountCents: null, status: 'missing' }, { authUserId: 'expenses-system', displayName: 'Expenses System' })).toBe(1)
     expect(repository.getBatchDetail(batch.id, actor.authUserId)).toMatchObject({
       items: [expect.objectContaining({
         id: 'railway-pdf-item',
         classification_category: '差旅费',
         classification_status: 'auto',
-        amount_cents: 26_100,
+        amount_cents: 37_300,
         amount_verification_status: 'verified',
       })],
       exceptions: [],

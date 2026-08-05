@@ -120,9 +120,9 @@ async function removeStoredBatchFiles(paths: string[], storageDir: string) {
   }))
   await Promise.all(files.flatMap((file) => file && (file.info.isFile() || file.info.isSymbolicLink()) ? [rm(file.target, { force: true })] : []))
 }
-function isItineraryResult(result: { matched_keywords: string[] }, filename = '', text = '') {
-  const evidence = `${filename}\n${text}`.normalize('NFKC').replace(/\s+/gu, '')
-  if (isRailwayElectronicTicketText(text, filename)) return false
+function isItineraryResult(result: { matched_keywords: string[] }, text = '') {
+  const evidence = text.normalize('NFKC').replace(/\s+/gu, '')
+  if (isRailwayElectronicTicketText(text)) return false
   return result.matched_keywords.includes('行程单') || evidence.includes('行程单')
 }
 export function assertBatchUploadTotalSize(files: ReadonlyArray<{ size: number }>) {
@@ -224,9 +224,9 @@ function recognizeCrossCheckedCurrencyAmount(text: string): InvoiceAmountRecogni
   if (verifiedCandidates.length === 1) return { amountCents: verifiedCandidates[0]!, status: 'verified' }
   return { amountCents: null, status: uppercaseCandidates.length > 0 && lowercaseCandidates.length > 0 ? 'mismatch' : 'missing' }
 }
-export function recognizeInvoiceAmount(text: string, filename = ''): InvoiceAmountRecognition {
+export function recognizeInvoiceAmount(text: string): InvoiceAmountRecognition {
   const normalized = text.normalize('NFKC').replace(/[，,]/gu, '').replace(/\s+/gu, '')
-  const railwayFareCents = extractRailwayTicketFareCents(text, filename)
+  const railwayFareCents = extractRailwayTicketFareCents(text)
   if (railwayFareCents !== null) return { amountCents: railwayFareCents, status: 'verified' }
   const totalIndex = normalized.indexOf('价税合计')
   if (totalIndex < 0) return normalized.includes('chinatax.gov.cn/') ? recognizeCrossCheckedCurrencyAmount(normalized) : { amountCents: null, status: 'missing' }
@@ -873,7 +873,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
         const text = extraction.text
         const classified = classify(text, originalFilename, originalFilename, effectiveRules, categoryFolders)
         const result = requireReviewForTruncatedScan(classified, extraction)
-        if (isItineraryResult(result, originalFilename, text)) {
+        if (isItineraryResult(result, text)) {
           preparedAttachments.push({
             id,
             kind: 'itinerary',
@@ -888,7 +888,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
         const classificationCategory = requestedCategory || result.category
         const isException = !requestedCategory && (result.category === REVIEW_DIR || result.category === UNREADABLE_DIR)
         const matchedItemTypeKeys = repository.effectiveItemTypes().filter((itemType) => itemType.keywords.some((keyword) => result.matched_keywords.includes(keyword))).map((itemType) => itemType.key)
-        const amount = recognizeInvoiceAmount(text, originalFilename)
+        const amount = recognizeInvoiceAmount(text)
         const tax = recognizeInvoiceTax(text, amount.amountCents)
         prepared.push({
           id,
@@ -1005,7 +1005,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       for (const item of detail.items.filter((entry) => entry.media_type === 'application/pdf' && entry.recognition_method === 'none')) {
         const data = await readPdfFile(item.stored_path)
         const extraction = await extractPdfText(data, options.ocrPage, item.original_filename)
-        const amount = recognizeInvoiceAmount(extraction.text, item.original_filename)
+        const amount = recognizeInvoiceAmount(extraction.text)
         const tax = recognizeInvoiceTax(extraction.text, amount.amountCents)
         repository.refreshBatchItemRecognition(batchId, item.id, {
           recognitionMethod: extraction.method,
@@ -1042,7 +1042,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       const matchedItemTypeKeys = repository.effectiveItemTypes()
         .filter((itemType) => itemType.keywords.some((keyword) => classified.matched_keywords.includes(keyword)))
         .map((itemType) => itemType.key)
-      const amount = recognizeInvoiceAmount(extraction.text, item.original_filename)
+      const amount = recognizeInvoiceAmount(extraction.text)
       const tax = recognizeInvoiceTax(extraction.text, amount.amountCents)
       response.json({ item: repository.rerecognizeBatchItem(batchId, itemId, {
         recognitionMethod: extraction.method,

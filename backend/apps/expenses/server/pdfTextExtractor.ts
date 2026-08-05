@@ -4,7 +4,7 @@ import { Worker as NodeWorker } from 'node:worker_threads'
 import sharp from 'sharp'
 import { createWorker, type Worker as TesseractWorker } from 'tesseract.js'
 import { renderPdfPageWithPoppler } from './pdfPreviewRenderer.js'
-import { isLikelyRailwayInvoiceFilename, shouldOcrRailwayInvoiceText } from './railwayTicket.js'
+import { shouldOcrRailwayInvoiceText } from './railwayTicket.js'
 
 export type PdfTextMethod = 'pdf_text' | 'ocr' | 'none'
 export interface PdfTextExtraction { text: string; method: PdfTextMethod; pagesProcessed: number; pagesTotal: number; truncated: boolean }
@@ -308,12 +308,11 @@ export async function extractPdfText(input: Buffer | string, ocrPage: OcrPage = 
     try {
       const data = typeof input === 'string' ? await readFile(input) : input
       const { text: embedded, pagesTotal } = await extractEmbeddedText(data, filename)
-      const forceRailwayOcrFromEmbedded = shouldOcrRailwayInvoiceText(embedded, filename)
+      const forceRailwayOcrFromEmbedded = shouldOcrRailwayInvoiceText(embedded)
       if (!forceRailwayOcrFromEmbedded && hasUsablePdfText(embedded)) return { text: embedded, method: 'pdf_text', pagesProcessed: pagesTotal, pagesTotal, truncated: false }
-      const embeddedSignalCount = INVOICE_TEXT_SIGNALS.filter((signal) => embedded.includes(signal)).length
-      const recoveredOverlay = embeddedSignalCount >= 2 || isLikelyRailwayInvoiceFilename(filename) ? await extractDirectUnicodeOverlayText(data) : ''
+      const recoveredOverlay = await extractDirectUnicodeOverlayText(data)
       const embeddedWithOverlay = [embedded, recoveredOverlay].filter(Boolean).join('\n')
-      const forceRailwayOcr = shouldOcrRailwayInvoiceText(embeddedWithOverlay, filename)
+      const forceRailwayOcr = shouldOcrRailwayInvoiceText(embeddedWithOverlay)
       if (!forceRailwayOcr && hasUsablePdfText(embeddedWithOverlay)) return { text: embeddedWithOverlay, method: 'pdf_text', pagesProcessed: pagesTotal, pagesTotal, truncated: false }
 
       const ocr = await extractWithOcr(data, pagesTotal, ocrPage, forceRailwayOcr ? renderPdfPageWithPoppler : renderPdfPage)

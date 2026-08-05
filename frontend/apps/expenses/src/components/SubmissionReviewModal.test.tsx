@@ -334,6 +334,7 @@ describe('SubmissionReviewModal', () => {
     const railwayItem = {
       ...firstItem,
       original_filename: '26449123471000331072-电子发票.pdf',
+      matched_item_type_keys: ['铁路电子客票'],
     }
     renderModal({ items: [railwayItem] })
 
@@ -342,15 +343,16 @@ describe('SubmissionReviewModal', () => {
     expect(api.batchItemReadablePreviewUrl).toHaveBeenCalledWith('batch-1', 'invoice-1')
   })
 
-  it('uses the readable preview when a railway invoice filename contains full-width digits', () => {
+  it('does not infer railway preview behavior from a filename', () => {
     const railwayItem = {
       ...firstItem,
       original_filename: '２６４４９１２３４７１０００３３１０７２-电子发票.pdf',
+      matched_item_type_keys: ['交通服务'],
     }
     renderModal({ items: [railwayItem] })
 
-    expect(screen.getByRole('img', { name: `发票预览：${railwayItem.original_filename}` }))
-      .toHaveAttribute('src', '/previews/invoice-1.png')
+    expect(screen.queryByRole('img', { name: `发票预览：${railwayItem.original_filename}` })).not.toBeInTheDocument()
+    expect(screen.getByTitle(`发票预览：${railwayItem.original_filename}`)).toBeInTheDocument()
   })
 
   it('switches invoices with the up and down arrow keys outside editable controls', () => {

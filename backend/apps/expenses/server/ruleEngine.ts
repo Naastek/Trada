@@ -169,17 +169,15 @@ export function classify(text: string, filename: string, source: string, rules: 
   const normalizedText = normalizeText(classificationText)
   const compactJoined = normalizedText.replace(/\s+/gu, '')
   const tollInvoiceStructure = ['车牌号', '车辆类型', '通行日期起', '通行日期止'].every((marker) => compactJoined.includes(marker))
-  const railwayTicketStructure = isRailwayElectronicTicketText(classificationText, filename)
+  const railwayTicketStructure = isRailwayElectronicTicketText(classificationText)
   let joined = normalizedText
   if (tollInvoiceStructure && rules.item_types.some((itemType) => itemType.keywords.includes('通行费')) && !compactJoined.includes('通行费')) joined += ' 通行费'
   if (railwayTicketStructure && rules.item_types.some((itemType) => itemType.keywords.includes('铁路电子客票')) && !compactJoined.includes('铁路电子客票')) joined += ' 铁路电子客票'
-  const compactFilename = filename.normalize('NFKC').replace(/\s+/gu, '')
   const result = (category: string, status: string, confidence: string, matched_keywords: string[], candidates: string[], reason: string): ClassificationResult => ({ source, filename, category, status, confidence, matched_keywords, candidates, reason, text_chars: text.length })
   const mealAllowanceResolver = rules.context_resolvers.find((resolver) => resolver.keywords.includes('餐补'))
-  if (mealAllowanceResolver && compactFilename.includes('餐补')) return result(mealAllowanceResolver.category, '已分类', '高', ['餐补'], [mealAllowanceResolver.category], `文件名餐补字样已确定分类：${mealAllowanceResolver.category}`)
   if (mealAllowanceResolver && compactJoined.includes('餐补')) return result(mealAllowanceResolver.category, '已分类', '高', ['餐补'], [mealAllowanceResolver.category], `餐补字样优先确定分类：${mealAllowanceResolver.category}`)
   if (!railwayTicketStructure && joined.includes('行程单')) return result(REVIEW_DIR, '待确认', '低', ['行程单'], ['差旅费'], '新制度未规定行程单一律不上传；请确认它是有效航空运输凭证还是仅作佐证')
-  if (!text) return result(UNREADABLE_DIR, '待确认', '无', [], [], '未提取到票面文本（扫描件/OFD 需 OCR 或转换）；文件名线索不足以自动分类')
+  if (!text) return result(UNREADABLE_DIR, '待确认', '无', [], [], '未提取到票面文本（扫描件/OFD 需 OCR 或转换），无法按票面内容自动分类')
   const folderNames = sortedFolderNames(userCategoryFolders).filter((name) => !RESERVED_CATEGORY_NAMES.has(name))
   const normalizedJoined = normalizeFolderSignal(joined)
   const matchingFolders = folderNames.filter((name) => folderNameMatches(name, joined, normalizedJoined))

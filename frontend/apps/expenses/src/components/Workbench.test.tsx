@@ -1079,6 +1079,7 @@ describe('Workbench', () => {
       recognition_method: 'pdf_text' as const,
       requires_manual_review: false,
       classification_category: '差旅费',
+      matched_item_type_keys: ['铁路电子客票'],
       amount_cents: null,
       amount_verification_status: 'missing' as const,
     }
@@ -1102,6 +1103,7 @@ describe('Workbench', () => {
       recognition_method: 'pdf_text' as const,
       requires_manual_review: false,
       classification_category: '差旅费',
+      matched_item_type_keys: ['铁路电子客票'],
       amount_cents: 26_100,
       amount_verification_status: 'verified' as const,
     }
