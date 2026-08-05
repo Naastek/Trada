@@ -1124,7 +1124,25 @@ if [[ -L "$current_release_link" ]]; then
 fi
 [[ -d "$previous_active_release" ]] || { echo "Previous active release is unavailable" >&2; exit 1; }
 [[ -r "$stoka_env_file" ]] || { echo "Stoka production env is not readable" >&2; exit 1; }
-[[ -r "$richer_env_file" && ! -L "$richer_env_file" ]] || { echo "Richer production env is not a readable regular file" >&2; exit 1; }
+
+verify_private_richer_env() {
+  sudo bash -c 'set -euo pipefail
+env_file="$1"
+env_dir="$(dirname -- "$env_file")"
+[[ -r "$env_file" && -f "$env_file" && ! -L "$env_file" ]]
+[[ "$(stat -c %u -- "$env_file")" == 0 ]]
+[[ "$(stat -c %a -- "$env_file")" == 600 ]]
+[[ -d "$env_dir" && ! -L "$env_dir" ]]
+[[ "$(stat -c %u -- "$env_dir")" == 0 ]]
+env_dir_mode="$(stat -c %a -- "$env_dir")"
+(( (8#$env_dir_mode & 0022) == 0 ))
+' bash "$richer_env_file" || {
+    echo "Richer production env must be a root-owned 0600 regular file in a root-owned non-writable directory" >&2
+    return 1
+  }
+}
+
+verify_private_richer_env
 
 cd "$release_root"
 npm ci
@@ -1165,6 +1183,7 @@ node scripts/ops/expenses-production-preflight.mjs
 }
 
 preflight_richer_production_env() {
+  verify_private_richer_env
   sudo bash -c 'set -euo pipefail
 env_file="$1"
 storage_dir="$2"
