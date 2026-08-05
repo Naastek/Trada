@@ -87,6 +87,45 @@ Richer access check
 
 Richer uses the shared `AppShell`, `Page`, `Panel`, `Modal`, `ToastProvider`, states, `SelectField`, `FileInput`, table viewport, and `ScrollArea`. It does not copy Stoka-private table modules or create local versions of shared controls.
 
+## Role journeys and ownership
+
+### Sales (`sales`)
+
+```text
+My workbench
+  -> create an owned Trade Deal and versioned terms
+  -> attach purchase/sale contracts and documents
+  -> record Executions
+  -> allocate one Freight Order across one or more owned Executions
+  -> inspect owner-scoped estimated Profit evidence
+  -> observe read-only settlement progress and hand off to Finance
+```
+
+Sales never receives settlement write actions or global reporting. “My work” remains the backend-enforced Deal Owner scope, not a second copy of business data.
+
+### Finance (`finance`)
+
+```text
+Settlement workbench
+  -> maintain Parties and create a Deal for a selected Sales owner
+  -> inspect global execution, freight, contract, and document evidence
+  -> create receivable/payable Settlement Periods
+  -> submit an open or reopened period for review
+  -> confirm every in-period Execution into an immutable revision
+  -> reopen, adjust, review again, and create a new revision when correcting
+  -> rebuild and inspect global estimated reporting
+```
+
+### Administrator (`admin`)
+
+Administrators have the Finance journey plus global governance and audit. Richer shows who performed each action and the affected object without logging financial values. Identity, grant, Richer role, and profile status management remain in PassAuth Account Center; Richer links to that owner instead of duplicating account administration.
+
+### Current coverage decisions
+
+- Deal-owner assignment, purchase/sale payment days, multiple direct-cost lines, multi-Execution freight allocation, owner-scoped Sales analysis, settlement review status, line-level settlement evidence, and readable audit are required workflow coverage.
+- Party editing/deactivation, Deal close transitions, cash receipts/payments, and true overdue aging are not inferred from the current model. They require accepted lifecycle and cash-settlement decisions before implementation; estimated due dates must not be presented as actual outstanding cash aging.
+- Reporting labels must keep estimated Profit Snapshots separate from confirmed Settlement Revisions. Neither is described as actual cash balance.
+
 ## Agreed public test seams
 
 Tests observe behavior only through these interfaces:

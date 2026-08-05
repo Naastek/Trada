@@ -71,6 +71,7 @@ export interface RicherBusinessRepository {
   createLegalContract(input: CreateLegalContractInput, actor: RicherActor): Promise<LegalContract>
   listSettlementPeriods(actor: RicherActor): Promise<SettlementPeriod[]>
   createSettlementPeriod(input: CreateSettlementPeriodInput, actor: RicherActor): Promise<SettlementPeriod>
+  markSettlementUnderReview(periodId: string, actor: RicherActor): Promise<SettlementPeriod>
   confirmSettlement(periodId: string, input: ConfirmSettlementInput, actor: RicherActor): Promise<SettlementPeriod>
   reopenSettlement(periodId: string, reason: string, actor: RicherActor): Promise<SettlementPeriod>
   addAdjustment(periodId: string, input: { executionId: string; amount: string; reason: string }, actor: RicherActor): Promise<SettlementPeriod>
@@ -370,6 +371,16 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
     return period
   }
 
+  async markSettlementUnderReview(periodId: string, actor: RicherActor) {
+    const period = this.settlements.get(periodId)
+    if (!period || !this.visibleDeal(this.deals.get(period.dealId)!, actor)) throw new HttpError(404, '结算期间不存在')
+    if (period.status !== 'open' && period.status !== 'reopened') throw new HttpError(409, '仅待核对或已重开的结算期间可以提交核对')
+    period.status = 'under_review'
+    period.updatedAt = new Date().toISOString()
+    this.auditEvent('settlement_period.review_started', 'settlement_period', period.id, actor)
+    return period
+  }
+
   async confirmSettlement(periodId: string, input: ConfirmSettlementInput, actor: RicherActor) {
     const period = this.settlements.get(periodId)
     if (!period || !this.visibleDeal(this.deals.get(period.dealId)!, actor)) throw new HttpError(404, '结算期间不存在')
@@ -379,7 +390,7 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
     const fingerprint = this.requestFingerprint({ periodId, lines: [...(input.lines ?? [])].sort((left, right) => left.executionId.localeCompare(right.executionId)) })
     const prior = this.replay(`settlement:${periodId}`, key, actor, fingerprint)
     if (prior) return period
-    if (period.status === 'confirmed') throw new HttpError(409, '结算期间已确认；请先重开再创建新修订')
+    if (period.status !== 'under_review') throw new HttpError(409, '结算期间必须先提交核对再确认')
     const executions = [...this.executions.values()].filter((row) => row.dealId === period.dealId && row.executionDate >= period.periodStart && row.executionDate <= period.periodEnd)
     if (executions.length === 0) throw new HttpError(409, '结算期间没有可确认的执行记录')
     const supplied = new Map((input.lines ?? []).map((line) => [line.executionId, decimal(line.confirmedAmount, '确认金额', false, 2).toString(2)]))

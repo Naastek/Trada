@@ -74,6 +74,7 @@ describe.skipIf(!enabled)('Richer PostgreSQL restart persistence', () => {
     const settlementDeal = await createDeal('SETTLE', '2.000')
     await repository.createExecution({ dealId: settlementDeal.id, executionDate: '2026-08-05', quantity: '1.000', idempotencyKey: `settle-first-${suffix}` }, actor)
     const period = await repository.createSettlementPeriod({ dealId: settlementDeal.id, direction: 'receivable', periodStart: '2026-08-01', periodEnd: '2026-08-15' }, actor)
+    await repository.markSettlementUnderReview(period.id, actor)
     const race = await Promise.allSettled([
       repository.confirmSettlement(period.id, { idempotencyKey: `confirm-${suffix}` }, actor),
       repository.createExecution({ dealId: settlementDeal.id, executionDate: '2026-08-06', quantity: '1.000', idempotencyKey: `settle-second-${suffix}` }, actor),
@@ -104,6 +105,7 @@ describe.skipIf(!enabled)('Richer PostgreSQL restart persistence', () => {
     await repository.createExecution({ dealId: totalDeal.id, executionDate: '2026-08-11', quantity: '10000', idempotencyKey: `overflow-total-1-${suffix}` }, actor)
     await repository.createExecution({ dealId: totalDeal.id, executionDate: '2026-08-12', quantity: '10000', idempotencyKey: `overflow-total-2-${suffix}` }, actor)
     const overflowPeriod = await repository.createSettlementPeriod({ dealId: totalDeal.id, direction: 'receivable', periodStart: '2026-08-01', periodEnd: '2026-08-15' }, actor)
+    await repository.markSettlementUnderReview(overflowPeriod.id, actor)
     await expect(repository.confirmSettlement(overflowPeriod.id, { idempotencyKey: `overflow-total-${suffix}` }, actor)).rejects.toMatchObject({ status: 400 })
   })
 })

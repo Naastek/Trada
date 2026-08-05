@@ -8,7 +8,8 @@ const deal = { id: 'd-1', code: 'TD-001', category: '铜精矿', ownerAuthUserId
 const execution = { id: 'e-1', dealId: 'd-1', termsVersion: 1, executionDate: '2026-08-02', quantity: '10.000', reference: 'EX-001', status: 'posted' as const, createdByAuthUserId: 'u-1', createdAt: '2026-08-02T00:00:00Z', profitSnapshot: { id: 'ps-1', executionId: 'e-1', dealId: 'd-1', termsVersion: 1, revision: 1, policyVersion: 'richer-contribution-v1', taxBasis: 'tax_inclusive' as const, quantity: '10.000', revenueAmount: '1300.00', purchaseCostAmount: '1000.00', freightCostAmount: '0.00', allocatedDirectCostAmount: '0.00', contributionMarginAmount: '300.00', contributionMarginRate: '23.08', inputHash: 'hash', createdAt: '2026-08-02T00:00:00Z' } }
 const legalContract = { id: 'lc-1', dealId: 'd-1', direction: 'purchase' as const, partyId: 'p-s', contractNumber: 'PO-001', signedDate: '2026-08-01', createdAt: '2026-08-01T00:00:00Z' }
 const responses: Record<string, unknown> = {
-  [`${API}/bootstrap`]: { actor, capabilities: { manageMasterData: true, settle: true, globalReporting: true }, currency: 'CNY', taxBasisRequired: true },
+  [`${API}/bootstrap`]: { actor, capabilities: { manageMasterData: true, createDeals: true, assignDealOwners: true, recordExecutions: true, recordFreight: true, manageContracts: true, uploadDocuments: true, settle: true, rebuildReporting: true, viewAudit: true, globalReporting: true }, currency: 'CNY', taxBasisRequired: true },
+  [`${API}/profiles`]: { profiles: [{ authUserId: 'u-sales', displayName: '销售甲', role: 'sales' }] },
   [`${API}/parties`]: { parties: [{ id: 'p-s', name: '上海供应商', taxId: null, roles: ['supplier'], contactName: null, contactPhone: null, status: 'active', createdAt: '', updatedAt: '' }, { id: 'p-c', name: '广州客户', taxId: null, roles: ['customer'], contactName: null, contactPhone: null, status: 'active', createdAt: '', updatedAt: '' }, { id: 'p-t', name: '物流商', taxId: null, roles: ['carrier'], contactName: null, contactPhone: null, status: 'active', createdAt: '', updatedAt: '' }] },
   [`${API}/trade-deals`]: { tradeDeals: [deal] }, [`${API}/legal-contracts`]: { legalContracts: [legalContract] }, [`${API}/executions`]: { executions: [execution] }, [`${API}/freight-orders`]: { freightOrders: [] }, [`${API}/settlement-periods`]: { settlementPeriods: [] }, [`${API}/documents`]: { documents: [] },
   [`${API}/reporting/summary`]: { summary: { scope: 'global', estimatedRevenueAmount: '1300.00', estimatedPurchaseCostAmount: '1000.00', estimatedFreightCostAmount: '0.00', estimatedDirectCostAmount: '0.00', estimatedContributionMarginAmount: '300.00', estimatedNetReceivablePosition: '1300.00', executionCount: 1, generatedAt: '2026-08-02T00:00:00Z' } },
@@ -83,12 +84,33 @@ describe('Richer management accounting workspace', () => {
     expect(screen.getByText('预估采购成本')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '对账结算' }))
     expect(screen.getByRole('heading', { name: '结算规则' })).toBeInTheDocument()
-    expect(screen.getByText('确认会锁定整个期间并生成不可覆盖的修订；纠错必须重开并保留历史证据。').closest('.state-block')).toBeNull()
+    expect(screen.getByText('待核对先提交核对，再逐行确认；确认会锁定整个期间并生成不可覆盖的修订，纠错必须重开。').closest('.state-block')).toBeNull()
+  })
+  it('gives sales an owner-scoped journey without settlement writes', async () => {
+    const salesActor = { ...actor, authUserId: 'u-sales', displayName: '销售甲', role: 'sales' as const }
+    const salesCapabilities = { manageMasterData: false, createDeals: true, assignDealOwners: false, recordExecutions: true, recordFreight: true, manageContracts: true, uploadDocuments: true, settle: false, rebuildReporting: false, viewAudit: false, globalReporting: false }
+    mockApi({
+      [`${API}/bootstrap`]: { actor: salesActor, capabilities: salesCapabilities, currency: 'CNY', taxBasisRequired: true },
+      [`${API}/reporting/summary`]: { summary: { scope: 'owner', estimatedRevenueAmount: '1300.00', estimatedPurchaseCostAmount: '1000.00', estimatedFreightCostAmount: '0.00', estimatedDirectCostAmount: '0.00', estimatedContributionMarginAmount: '300.00', estimatedNetReceivablePosition: '1300.00', executionCount: 1, generatedAt: '2026-08-02T00:00:00Z' } },
+      [`${API}/settlement-periods`]: { settlementPeriods: [{ id: 's-sales', dealId: 'd-1', partyId: 'p-c', direction: 'receivable', periodStart: '2026-08-01', periodEnd: '2026-08-31', status: 'open', currentRevision: 0, revisions: [], adjustments: [], createdAt: '', updatedAt: '' }] },
+    })
+    render(<App />); expect(await screen.findByRole('heading', { name: '我的业务工作台' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '经营分析' })).toBeInTheDocument(); expect(screen.queryByRole('button', { name: '权限审计' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '执行与成本' })); expect(screen.getByRole('button', { name: '录入运费' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '对账结算' })); expect(screen.getByText(/销售只能查看本人业务/)).toBeInTheDocument(); expect(screen.queryByRole('button', { name: '提交核对' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '经营分析' })); expect(screen.getByRole('heading', { name: '我的利润与资金头寸' })).toBeInTheDocument(); expect(screen.queryByRole('button', { name: '重建快照' })).not.toBeInTheDocument()
+  })
+  it('hides every write entry point when its capability is disabled', async () => {
+    const noWrites = { manageMasterData: false, createDeals: false, assignDealOwners: false, recordExecutions: false, recordFreight: false, manageContracts: false, uploadDocuments: false, settle: false, rebuildReporting: false, viewAudit: false, globalReporting: true }
+    mockApi({ [`${API}/bootstrap`]: { actor, capabilities: noWrites, currency: 'CNY', taxBasisRequired: true } }); render(<App />)
+    await screen.findByText('预估贡献毛利'); fireEvent.click(screen.getByRole('button', { name: '业务管理' })); expect(screen.queryByRole('button', { name: '新增业务' })).not.toBeInTheDocument(); expect(screen.queryByRole('button', { name: '新增条款版本' })).not.toBeInTheDocument(); expect(screen.queryByRole('button', { name: '新增合同' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '执行与成本' })); expect(screen.queryByRole('button', { name: '登记执行' })).not.toBeInTheDocument(); expect(screen.queryByRole('button', { name: '录入运费' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '基础资料' })); expect(screen.queryByRole('button', { name: '新增往来单位' })).not.toBeInTheDocument(); expect(screen.queryByRole('button', { name: '上传资料' })).not.toBeInTheDocument()
   })
   it('confirms every execution inside a period and never includes an out-of-period execution', async () => {
     const insideExecution = { ...execution, id: 'e-2', executionDate: '2026-08-03', reference: 'EX-002', profitSnapshot: { ...execution.profitSnapshot, id: 'ps-2', executionId: 'e-2' } }
     const outsideExecution = { ...execution, id: 'e-out', executionDate: '2026-09-01', reference: 'EX-OUT', profitSnapshot: { ...execution.profitSnapshot, id: 'ps-out', executionId: 'e-out' } }
-    const period = { id: 's-1', dealId: 'd-1', partyId: 'p-c', direction: 'receivable' as const, periodStart: '2026-08-01', periodEnd: '2026-08-31', status: 'open' as const, currentRevision: 0, revisions: [], adjustments: [], createdAt: '', updatedAt: '' }
+    const period = { id: 's-1', dealId: 'd-1', partyId: 'p-c', direction: 'receivable' as const, periodStart: '2026-08-01', periodEnd: '2026-08-31', status: 'under_review' as const, currentRevision: 0, revisions: [], adjustments: [], createdAt: '', updatedAt: '' }
     const fetch = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input)
       if (init?.method === 'POST' && url.endsWith('/confirm')) return json({ settlementPeriod: period })

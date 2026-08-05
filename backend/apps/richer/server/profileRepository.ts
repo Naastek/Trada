@@ -20,6 +20,7 @@ export type ProfileAuditEvent = {
 
 export interface ProfileRepository {
   getByAuthUserId(authUserId: string): Promise<RicherProfile | null>
+  listActive(): Promise<RicherProfile[]>
   provision(input: {
     authUserId: string
     displayName: string
@@ -43,6 +44,12 @@ export class MemoryProfileRepository implements ProfileRepository {
 
   async getByAuthUserId(authUserId: string) {
     return this.profiles.get(authUserId) ?? null
+  }
+
+  async listActive() {
+    return [...this.profiles.values()]
+      .filter((profile) => profile.status === 'active')
+      .sort((left, right) => left.displayName.localeCompare(right.displayName, 'zh-CN'))
   }
 
   async provision(input: {
@@ -148,6 +155,13 @@ export class PostgresProfileRepository implements ProfileRepository {
       [authUserId],
     )
     return result.rows[0] ? profileFromRow(result.rows[0]) : null
+  }
+
+  async listActive() {
+    const result = await this.pool.query<ProfileRow>(
+      "select * from richer_profiles where status = 'active' order by display_name, auth_user_id",
+    )
+    return result.rows.map(profileFromRow)
   }
 
   async provision(input: {

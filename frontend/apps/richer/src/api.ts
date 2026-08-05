@@ -5,7 +5,8 @@ export type PartyRole = 'customer' | 'supplier' | 'carrier'
 export type LinkedType = 'party' | 'trade_deal' | 'execution' | 'settlement_period' | 'legal_contract'
 
 export type Actor = { authUserId: string; username: string; displayName: string; role: RicherRole; isPlatformAdmin: boolean }
-export type Capabilities = { manageMasterData: boolean; settle: boolean; globalReporting: boolean }
+export type Capabilities = { manageMasterData: boolean; createDeals: boolean; assignDealOwners: boolean; recordExecutions: boolean; recordFreight: boolean; manageContracts: boolean; uploadDocuments: boolean; settle: boolean; rebuildReporting: boolean; viewAudit: boolean; globalReporting: boolean }
+export type OwnerProfile = { authUserId: string; displayName: string; role: RicherRole }
 export type Party = { id: string; name: string; taxId: string | null; roles: PartyRole[]; contactName: string | null; contactPhone: string | null; status: 'active' | 'inactive'; createdAt: string; updatedAt: string }
 export type DealTerms = { version: number; taxBasis: 'tax_inclusive' | 'tax_exclusive'; purchasePartyId: string; salePartyId: string; purchaseUnitPrice: string; saleUnitPrice: string; purchasePriceBasis: 'delivered' | 'ex_works'; salePriceBasis: 'delivered' | 'ex_works'; purchasePaymentDays: number; salePaymentDays: number; directCosts: Array<{ id: string; label: string; amount: string; allocationPolicy: 'quantity' }>; createdAt: string }
 export type TradeDeal = { id: string; code: string; category: string; ownerAuthUserId: string; committedQuantity: string; executionStartDate: string; executionEndDate: string; currency: 'CNY'; status: 'draft' | 'active' | 'closed'; currentTermsVersion: number; terms: DealTerms[]; createdAt: string; updatedAt: string }
@@ -20,7 +21,7 @@ export type ReportingSummary = { scope: 'global' | 'owner'; estimatedRevenueAmou
 export type AuditEvent = { id: string; action: string; actorAuthUserId: string; targetType: string; targetId: string; reason: string; createdAt: string }
 export type DealTermsInput = { taxBasis: 'tax_inclusive' | 'tax_exclusive'; purchasePartyId: string; salePartyId: string; purchaseUnitPrice: string; saleUnitPrice: string; purchasePriceBasis: 'delivered' | 'ex_works'; salePriceBasis: 'delivered' | 'ex_works'; purchasePaymentDays?: number; salePaymentDays?: number; directCosts?: Array<{ label: string; amount: string }> }
 
-export type Bootstrap = { actor: Actor; capabilities: Capabilities; currency: 'CNY'; taxBasisRequired: true; parties: Party[]; deals: TradeDeal[]; legalContracts: LegalContract[]; executions: Execution[]; freightOrders: FreightOrder[]; settlementPeriods: SettlementPeriod[]; documents: BusinessDocument[]; reporting: ReportingSummary; audit: AuditEvent[] }
+export type Bootstrap = { actor: Actor; capabilities: Capabilities; currency: 'CNY'; taxBasisRequired: true; profiles: OwnerProfile[]; parties: Party[]; deals: TradeDeal[]; legalContracts: LegalContract[]; executions: Execution[]; freightOrders: FreightOrder[]; settlementPeriods: SettlementPeriod[]; documents: BusinessDocument[]; reporting: ReportingSummary; audit: AuditEvent[] }
 
 export class ApiError extends Error {
   constructor(message: string, readonly status: number) { super(message); this.name = 'ApiError' }
@@ -64,19 +65,21 @@ export const richerApi = {
   async bootstrap(): Promise<Bootstrap> {
     const raw = requiredRecord(await request<unknown>('/bootstrap'), 'bootstrap')
     const actor = requiredValue<Actor>(raw.actor, 'actor')
-    const [parties, deals, legalContracts, executions, freightOrders, settlementPeriods, documents, reporting, audit] = await Promise.all([
-      this.parties(), this.deals(), this.legalContracts(), this.executions(), this.freightOrders(), this.settlementPeriods(), this.documents(), this.reporting(),
+    const capabilities = requiredValue<Capabilities>(raw.capabilities, 'capabilities')
+    const [profiles, parties, deals, legalContracts, executions, freightOrders, settlementPeriods, documents, reporting, audit] = await Promise.all([
+      capabilities.assignDealOwners ? this.profiles() : Promise.resolve([]), this.parties(), this.deals(), this.legalContracts(), this.executions(), this.freightOrders(), this.settlementPeriods(), this.documents(), this.reporting(),
       this.audit().catch((error: unknown) => {
         if (actor.role !== 'admin' && error instanceof ApiError && error.status === 403) return []
         throw error
       }),
     ])
-    return { actor, capabilities: requiredValue<Capabilities>(raw.capabilities, 'capabilities'), currency: requiredValue<'CNY'>(raw.currency, 'currency'), taxBasisRequired: requiredValue<true>(raw.taxBasisRequired, 'taxBasisRequired'), parties, deals, legalContracts, executions, freightOrders, settlementPeriods, documents, reporting, audit }
+    return { actor, capabilities, currency: requiredValue<'CNY'>(raw.currency, 'currency'), taxBasisRequired: requiredValue<true>(raw.taxBasisRequired, 'taxBasisRequired'), profiles, parties, deals, legalContracts, executions, freightOrders, settlementPeriods, documents, reporting, audit }
   },
+  profiles: async () => listEnvelope<OwnerProfile>(await request<unknown>('/profiles'), 'profiles'),
   parties: async () => listEnvelope<Party>(await request<unknown>('/parties'), 'parties'),
   createParty: async (payload: { name: string; taxId?: string; roles: PartyRole[]; contactName?: string; contactPhone?: string }) => unwrap<Party>(await request<unknown>('/parties', { method: 'POST', body: JSON.stringify(payload) }), 'party'),
   deals: async () => listEnvelope<TradeDeal>(await request<unknown>('/trade-deals'), 'tradeDeals'),
-  createDeal: async (payload: { code: string; category: string; committedQuantity: string; executionStartDate: string; executionEndDate: string; terms: DealTermsInput }) => unwrap<TradeDeal>(await request<unknown>('/trade-deals', { method: 'POST', body: JSON.stringify(payload) }), 'tradeDeal'),
+  createDeal: async (payload: { code: string; category: string; ownerAuthUserId?: string; committedQuantity: string; executionStartDate: string; executionEndDate: string; terms: DealTermsInput }) => unwrap<TradeDeal>(await request<unknown>('/trade-deals', { method: 'POST', body: JSON.stringify(payload) }), 'tradeDeal'),
   addDealTerms: async (dealId: string, payload: DealTermsInput) => unwrap<TradeDeal>(await request<unknown>(`/trade-deals/${encodeURIComponent(dealId)}/terms`, { method: 'POST', body: JSON.stringify(payload) }), 'tradeDeal'),
   legalContracts: async () => listEnvelope<LegalContract>(await request<unknown>('/legal-contracts'), 'legalContracts'),
   createLegalContract: async (payload: { dealId: string; direction: 'purchase' | 'sale'; contractNumber: string; signedDate?: string }) => unwrap<LegalContract>(await request<unknown>('/legal-contracts', { method: 'POST', body: JSON.stringify(payload) }), 'legalContract'),
@@ -86,6 +89,7 @@ export const richerApi = {
   createFreightOrder: async (payload: { carrierPartyId: string; reference: string; amount: string; borneBy?: 'company' | 'supplier' | 'customer'; executionIds: string[] }, idempotencyKey?: string) => unwrap<FreightOrder>(await request<unknown>('/freight-orders', { method: 'POST', ...idempotent(payload, idempotencyKey) }), 'freightOrder'),
   settlementPeriods: async () => listEnvelope<SettlementPeriod>(await request<unknown>('/settlement-periods'), 'settlementPeriods'),
   createSettlementPeriod: async (payload: { dealId: string; direction: 'receivable' | 'payable'; periodStart: string; periodEnd: string }) => unwrap<SettlementPeriod>(await request<unknown>('/settlement-periods', { method: 'POST', body: JSON.stringify(payload) }), 'settlementPeriod'),
+  markSettlementUnderReview: async (periodId: string) => unwrap<SettlementPeriod>(await request<unknown>(`/settlement-periods/${encodeURIComponent(periodId)}/review`, { method: 'POST' }), 'settlementPeriod'),
   confirmSettlement: async (periodId: string, lines: Array<{ executionId: string; confirmedAmount: string }>, idempotencyKey?: string) => unwrap<SettlementPeriod>(await request<unknown>(`/settlement-periods/${encodeURIComponent(periodId)}/confirm`, { method: 'POST', ...idempotent({ lines }, idempotencyKey) }), 'settlementPeriod'),
   reopenSettlement: async (periodId: string, reason: string) => unwrap<SettlementPeriod>(await request<unknown>(`/settlement-periods/${encodeURIComponent(periodId)}/reopen`, { method: 'POST', body: JSON.stringify({ reason }) }), 'settlementPeriod'),
   addAdjustment: async (periodId: string, payload: { executionId: string; amount: string; reason: string }) => unwrap<SettlementPeriod>(await request<unknown>(`/settlement-periods/${encodeURIComponent(periodId)}/adjustments`, { method: 'POST', body: JSON.stringify(payload) }), 'settlementPeriod'),

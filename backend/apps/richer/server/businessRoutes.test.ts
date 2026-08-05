@@ -15,9 +15,10 @@ const otherSales: RicherActor = { authUserId: 'sales-2', username: 'sales2', dis
 describe('Richer first vertical business slice', () => {
   let repository: MemoryRicherBusinessRepository
   let storage: MemoryDocumentStorage
-  const appFor = (actor: RicherActor) => createApp({ profileRepository: new MemoryProfileRepository(), businessRepository: repository, documentStorage: storage, auth: { authOverride: actor } })
+  let profiles: MemoryProfileRepository
+  const appFor = (actor: RicherActor) => createApp({ profileRepository: profiles, businessRepository: repository, documentStorage: storage, auth: { authOverride: actor } })
 
-  beforeEach(() => { repository = new MemoryRicherBusinessRepository(); storage = new MemoryDocumentStorage() })
+  beforeEach(async () => { repository = new MemoryRicherBusinessRepository(); storage = new MemoryDocumentStorage(); profiles = new MemoryProfileRepository(); await profiles.provision({ authUserId: sales.authUserId, displayName: sales.displayName, defaultRole: 'sales', targetIsPlatformAdmin: false, actor: admin }) })
 
   async function createDeal() {
     const app = appFor(admin)
@@ -60,15 +61,24 @@ describe('Richer first vertical business slice', () => {
     expect((await request(appFor(finance)).get('/api/trade-deals').expect(200)).body.tradeDeals).toHaveLength(1)
   })
 
+  it('exposes audit only to administrators', async () => {
+    const adminResponse = await request(appFor(admin)).get('/api/audit').expect(200)
+    expect(adminResponse.body.auditEvents).toEqual([])
+    await request(appFor(finance)).get('/api/audit').expect(403)
+    await request(appFor(sales)).get('/api/audit').expect(403)
+  })
+
   it('preserves confirmed settlement revisions through reopen and correction', async () => {
     const { deal } = await createDeal()
     const execution = (await request(appFor(sales)).post('/api/executions').set('Idempotency-Key', 'settle-exec').send({ dealId: deal.id, executionDate: '2026-08-05', quantity: '10' }).expect(201)).body.execution
     const period = (await request(appFor(finance)).post('/api/settlement-periods').send({ dealId: deal.id, direction: 'receivable', periodStart: '2026-08-01', periodEnd: '2026-08-15' }).expect(201)).body.settlementPeriod
+    await request(appFor(finance)).post(`/api/settlement-periods/${period.id}/review`).expect(200)
     const confirmed = (await request(appFor(finance)).post(`/api/settlement-periods/${period.id}/confirm`).set('Idempotency-Key', 'confirm-1').send({}).expect(200)).body.settlementPeriod
     expect(confirmed.revisions).toHaveLength(1); expect(confirmed.revisions[0].totalConfirmedAmount).toBe('1000.00')
     await request(appFor(finance)).post(`/api/settlement-periods/${period.id}/confirm`).set('Idempotency-Key', 'confirm-2').send({}).expect(409)
     await request(appFor(finance)).post(`/api/settlement-periods/${period.id}/reopen`).send({ reason: '客户对账修正 999999.99' }).expect(200)
     await request(appFor(finance)).post(`/api/settlement-periods/${period.id}/adjustments`).send({ executionId: execution.id, amount: '-10.00', reason: '尾差' }).expect(201)
+    await request(appFor(finance)).post(`/api/settlement-periods/${period.id}/review`).expect(200)
     const revised = (await request(appFor(finance)).post(`/api/settlement-periods/${period.id}/confirm`).set('Idempotency-Key', 'confirm-2').send({}).expect(200)).body.settlementPeriod
     expect(revised.revisions).toHaveLength(2); expect(revised.revisions[0].totalConfirmedAmount).toBe('1000.00'); expect(revised.revisions[1].totalConfirmedAmount).toBe('990.00')
     expect(JSON.stringify(repository.audit)).not.toContain('999999.99')

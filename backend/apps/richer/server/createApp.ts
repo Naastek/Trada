@@ -56,7 +56,7 @@ export function createApp(options: CreateAppOptions = {}) {
       try { await attachRicherActor(request, options.profileRepository!, options.auth ?? {}); next() }
       catch (error) { next(error) }
     })
-    app.use('/api', createBusinessRouter(options.businessRepository, options.documentStorage))
+    app.use('/api', createBusinessRouter(options.businessRepository, options.documentStorage, options.profileRepository))
   }
 
   if (options.profileRepository && options.internalPlatformToken) {

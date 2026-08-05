@@ -17,6 +17,7 @@ import { canManageMasterData, canSettle } from './domain.js'
 import type { PartyRole } from './domain.js'
 import type { DocumentStorage } from './documentStorage.js'
 import { HttpError } from './httpError.js'
+import type { ProfileRepository } from './profileRepository.js'
 import { dateString, decimalString, enumValue, integerValue, objectValue, stringArray, stringValue } from './validation.js'
 
 function idempotencyKey(request: express.Request, body: Record<string, unknown>) {
@@ -84,17 +85,33 @@ function parseConfirm(request: express.Request): ConfirmSettlementInput {
   return { idempotencyKey: idempotencyKey(request, body), lines }
 }
 
-export function createBusinessRouter(repository: RicherBusinessRepository, storage: DocumentStorage) {
+export function createBusinessRouter(repository: RicherBusinessRepository, storage: DocumentStorage, profiles?: ProfileRepository) {
   const router = express.Router()
   router.get('/bootstrap', async (request: RicherAuthenticatedRequest, response) => {
     const actor = requireRicherActor(request)
-    response.json({ actor, capabilities: { manageMasterData: canManageMasterData(actor), settle: canSettle(actor), globalReporting: actor.role !== 'sales' }, currency: 'CNY', taxBasisRequired: true })
+    const manageMasterData = canManageMasterData(actor)
+    const settle = canSettle(actor)
+    response.json({ actor, capabilities: { manageMasterData, createDeals: true, assignDealOwners: manageMasterData, recordExecutions: true, recordFreight: true, manageContracts: true, uploadDocuments: true, settle, rebuildReporting: settle, viewAudit: actor.role === 'admin', globalReporting: actor.role !== 'sales' }, currency: 'CNY', taxBasisRequired: true })
+  })
+  router.get('/profiles', async (request: RicherAuthenticatedRequest, response) => {
+    const actor = requireRicherActor(request); requireMasterData(actor)
+    if (!profiles) throw new HttpError(503, 'Richer 负责人目录暂不可用')
+    response.json({ profiles: (await profiles.listActive()).filter(({ role }) => role === 'sales').map(({ authUserId, displayName, role }) => ({ authUserId, displayName, role })) })
   })
   router.get('/parties', async (request: RicherAuthenticatedRequest, response) => response.json({ parties: await repository.listParties(requireRicherActor(request)) }))
   router.post('/parties', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireMasterData(actor); response.status(201).json({ party: await repository.createParty(parseParty(request.body), actor) }) })
   router.get('/trade-deals', async (request: RicherAuthenticatedRequest, response) => response.json({ tradeDeals: await repository.listDeals(requireRicherActor(request)) }))
   router.get('/trade-deals/:id', async (request: RicherAuthenticatedRequest, response) => { const deal = await repository.getDeal(requiredString(request.params.id, 'id'), requireRicherActor(request)); if (!deal) throw new HttpError(404, '采销业务不存在'); response.json({ tradeDeal: deal }) })
-  router.post('/trade-deals', async (request: RicherAuthenticatedRequest, response) => response.status(201).json({ tradeDeal: await repository.createDeal(parseDeal(request.body), requireRicherActor(request)) }))
+  router.post('/trade-deals', async (request: RicherAuthenticatedRequest, response) => {
+    const actor = requireRicherActor(request); const input = parseDeal(request.body)
+    if (actor.role !== 'sales') {
+      if (!input.ownerAuthUserId) throw new HttpError(400, '管理员或财务创建业务时必须指定业务负责人')
+      if (!profiles) throw new HttpError(503, 'Richer 负责人目录暂不可用')
+      const owner = await profiles.getByAuthUserId(input.ownerAuthUserId)
+      if (!owner || owner.status !== 'active' || owner.role !== 'sales') throw new HttpError(400, '业务负责人必须是启用的 Richer 业务员')
+    }
+    response.status(201).json({ tradeDeal: await repository.createDeal(input, actor) })
+  })
   router.post('/trade-deals/:id/terms', async (request: RicherAuthenticatedRequest, response) => response.status(201).json({ tradeDeal: await repository.addDealTerms(requiredString(request.params.id, 'id'), parseTerms(request.body), requireRicherActor(request)) }))
   router.get('/executions', async (request: RicherAuthenticatedRequest, response) => response.json({ executions: await repository.listExecutions(requireRicherActor(request), typeof request.query.dealId === 'string' ? request.query.dealId : undefined) }))
   router.post('/executions', async (request: RicherAuthenticatedRequest, response) => response.status(201).json({ execution: await repository.createExecution(parseExecution(request), requireRicherActor(request)) }))
@@ -104,6 +121,7 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
   router.post('/legal-contracts', async (request: RicherAuthenticatedRequest, response) => response.status(201).json({ legalContract: await repository.createLegalContract(parseLegalContract(request.body), requireRicherActor(request)) }))
   router.get('/settlement-periods', async (request: RicherAuthenticatedRequest, response) => response.json({ settlementPeriods: await repository.listSettlementPeriods(requireRicherActor(request)) }))
   router.post('/settlement-periods', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireSettlement(actor); response.status(201).json({ settlementPeriod: await repository.createSettlementPeriod(parseSettlementPeriod(request.body), actor) }) })
+  router.post('/settlement-periods/:id/review', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireSettlement(actor); response.json({ settlementPeriod: await repository.markSettlementUnderReview(requiredString(request.params.id, 'id'), actor) }) })
   router.post('/settlement-periods/:id/confirm', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireSettlement(actor); response.json({ settlementPeriod: await repository.confirmSettlement(requiredString(request.params.id, 'id'), parseConfirm(request), actor) }) })
   router.post('/settlement-periods/:id/reopen', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireSettlement(actor); const body = objectValue(request.body); response.json({ settlementPeriod: await repository.reopenSettlement(requiredString(request.params.id, 'id'), stringValue(body.reason, 'reason', { max: 500 })!, actor) }) })
   router.post('/settlement-periods/:id/adjustments', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireSettlement(actor); const body = objectValue(request.body); response.status(201).json({ settlementPeriod: await repository.addAdjustment(requiredString(request.params.id, 'id'), { executionId: stringValue(body.executionId, 'executionId')!, amount: decimalString(body.amount, 'amount', 2), reason: stringValue(body.reason, 'reason', { max: 500 })! }, actor) }) })

@@ -294,6 +294,18 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       await audit(client, actor, 'settlement_period.created', 'settlement_period', id); return (await this.loadSettlementPeriods(client, actor, id))[0]!
     })
   }
+  async markSettlementUnderReview(periodId: string, actor: RicherActor) {
+    return withTransaction(this.pool, async (client) => {
+      const params = actor.role === 'sales' ? [periodId, actor.authUserId] : [periodId]
+      const candidate = (await client.query<{ deal_id: string }>(`select sp.deal_id from settlement_periods sp join trade_deals td on td.id=sp.deal_id where sp.id=$1${visibleSql(actor)}`, params)).rows[0]
+      if (!candidate) throw new HttpError(404, '结算期间不存在')
+      await client.query('select id from trade_deals where id=$1 for update', [candidate.deal_id])
+      const result = await client.query("update settlement_periods set status='under_review',updated_at=now() where id=$1 and status in ('open','reopened') returning id", [periodId])
+      if (!result.rowCount) throw new HttpError(409, '仅待核对或已重开的结算期间可以提交核对')
+      await audit(client, actor, 'settlement_period.review_started', 'settlement_period', periodId)
+      return (await this.loadSettlementPeriods(client, actor, periodId))[0]!
+    })
+  }
   async confirmSettlement(periodId: string, input: ConfirmSettlementInput, actor: RicherActor) {
     return withTransaction(this.pool, async (client) => {
       if (input.lines !== undefined && !Array.isArray(input.lines)) throw new HttpError(400, 'lines 必须是数组')
@@ -306,7 +318,7 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       const period = (await client.query<QueryResultRow & { id: string; deal_id: string; direction: 'receivable' | 'payable'; period_start: string; period_end: string; status: string; current_revision: number }>('select * from settlement_periods where id=$1 for update', [periodId])).rows[0]!
       const replayId = await idempotencyReplay(client, `settlement:${periodId}`, key, actor, fingerprint)
       if (replayId) return (await this.loadSettlementPeriods(client, actor, periodId))[0]!
-      if (period.status === 'confirmed') throw new HttpError(409, '结算期间已确认；请先重开再创建新修订')
+      if (period.status !== 'under_review') throw new HttpError(409, '结算期间必须先提交核对再确认')
       await client.query('select id from executions where deal_id=$1 and execution_date between $2 and $3 order by id for update', [period.deal_id, period.period_start, period.period_end])
       const executions = (await loadExecutions(client, { ...actor, role: 'admin' }, period.deal_id)).filter((row) => row.executionDate >= period.period_start && row.executionDate <= period.period_end); if (!executions.length) throw new HttpError(409, '结算期间没有可确认的执行记录')
       const supplied = new Map((input.lines ?? []).map((line) => [line.executionId, dec(line.confirmedAmount, '确认金额', false, 2).toString(2)])); if ([...supplied.keys()].some((id) => !executions.some((row) => row.id === id))) throw new HttpError(400, '确认明细包含期间外执行记录')
