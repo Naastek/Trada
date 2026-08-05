@@ -20,6 +20,7 @@ describe('runtime topology defaults', () => {
       stoka: 3000,
       seal: 8792,
       expenses: 8794,
+      richer: 8795,
       passauth: 5176,
     })
     expect(TRADA_PUBLIC_ROOT_PATH).toBe('/trada')
@@ -30,6 +31,7 @@ describe('runtime topology defaults', () => {
       stoka: '/trada/stoka/',
       seal: '/trada/seal/',
       expenses: '/trada/expenses/',
+      richer: '/trada/richer/',
       passauth: '/trada/passauth/',
     })
     expect(TRADA_API_BASE_PATHS).toEqual({
@@ -37,16 +39,19 @@ describe('runtime topology defaults', () => {
       stoka: '/trada/stoka/api',
       seal: '/trada/seal/api',
       expenses: '/trada/expenses/api',
+      richer: '/trada/richer/api',
       passauth: '/trada/passauth/api',
     })
     expect(defaultViteApiProxyTarget('formdesk')).toBe('http://127.0.0.1:8791')
     expect(defaultViteApiProxyTarget('stoka')).toBe('http://127.0.0.1:3000')
     expect(defaultViteApiProxyTarget('seal')).toBe('http://127.0.0.1:8792')
     expect(defaultViteApiProxyTarget('expenses')).toBe('http://127.0.0.1:8794')
+    expect(defaultViteApiProxyTarget('richer')).toBe('http://127.0.0.1:8795')
     expect(defaultViteApiProxyTarget('passauth')).toBe('http://127.0.0.1:5176')
     expect(defaultModuleInternalBaseUrl('formdesk')).toBe('http://127.0.0.1:8791/internal/platform')
     expect(defaultModuleInternalBaseUrl('stoka')).toBe('http://127.0.0.1:3000/internal/platform')
     expect(defaultModuleInternalBaseUrl('seal')).toBe('http://127.0.0.1:8792/internal/platform')
+    expect(defaultModuleInternalBaseUrl('richer')).toBe('http://127.0.0.1:8795/internal/platform')
   })
 
   it('uses shared topology defaults for PassAuth module internal URLs', () => {
@@ -56,5 +61,6 @@ describe('runtime topology defaults', () => {
     expect(config.formdeskInternalBaseUrl).toBe(defaultModuleInternalBaseUrl('formdesk'))
     expect(config.stokaInternalBaseUrl).toBe(defaultModuleInternalBaseUrl('stoka'))
     expect(config.sealInternalBaseUrl).toBe(defaultModuleInternalBaseUrl('seal'))
+    expect(config.richerInternalBaseUrl).toBe(defaultModuleInternalBaseUrl('richer'))
   })
 })

@@ -1,0 +1,132 @@
+import express from 'express'
+
+import type { RicherAuthenticatedRequest } from './auth.js'
+import { requireRicherActor } from './auth.js'
+import type {
+  ConfirmSettlementInput,
+  CreateExecutionInput,
+  CreateFreightInput,
+  CreateLegalContractInput,
+  CreatePartyInput,
+  CreateSettlementPeriodInput,
+  CreateTradeDealInput,
+  DealTermsInput,
+  RicherBusinessRepository,
+} from './businessRepository.js'
+import { canManageMasterData, canSettle } from './domain.js'
+import type { PartyRole } from './domain.js'
+import type { DocumentStorage } from './documentStorage.js'
+import { HttpError } from './httpError.js'
+import { dateString, decimalString, enumValue, integerValue, objectValue, stringArray, stringValue } from './validation.js'
+
+function idempotencyKey(request: express.Request, body: Record<string, unknown>) {
+  return request.get('Idempotency-Key')?.trim() || stringValue(body.idempotencyKey, 'idempotencyKey', { required: false, max: 160 }) || ''
+}
+function requireMasterData(actor: ReturnType<typeof requireRicherActor>) { if (!canManageMasterData(actor)) throw new HttpError(403, '需要 Richer 管理员或财务角色') }
+function requireSettlement(actor: ReturnType<typeof requireRicherActor>) { if (!canSettle(actor)) throw new HttpError(403, '需要 Richer 管理员或财务角色') }
+function requiredString(value: unknown, field: string) { if (typeof value !== 'string' || !value.trim()) throw new HttpError(400, `${field} 不能为空`); return value.trim() }
+
+function parseParty(value: unknown): CreatePartyInput {
+  const body = objectValue(value)
+  const roles = stringArray(body.roles, 'roles').map((role) => enumValue(role, 'roles', ['customer', 'supplier', 'carrier'] as const)) as PartyRole[]
+  return { name: stringValue(body.name, 'name')!, taxId: stringValue(body.taxId, 'taxId', { required: false }), roles, contactName: stringValue(body.contactName, 'contactName', { required: false }), contactPhone: stringValue(body.contactPhone, 'contactPhone', { required: false }) }
+}
+
+function parseTerms(value: unknown): DealTermsInput {
+  const body = objectValue(value, 'terms')
+  const directCosts = body.directCosts === undefined ? undefined : (() => {
+    if (!Array.isArray(body.directCosts)) throw new HttpError(400, 'directCosts 必须是数组')
+    return body.directCosts.map((entry) => { const cost = objectValue(entry, 'directCosts[]'); return { label: stringValue(cost.label, 'directCosts.label', { max: 80 })!, amount: decimalString(cost.amount, 'directCosts.amount', 2, { nonNegative: true }) } })
+  })()
+  return {
+    taxBasis: enumValue(body.taxBasis, 'taxBasis', ['tax_inclusive', 'tax_exclusive'] as const),
+    purchasePartyId: stringValue(body.purchasePartyId, 'purchasePartyId')!, salePartyId: stringValue(body.salePartyId, 'salePartyId')!,
+    purchaseUnitPrice: decimalString(body.purchaseUnitPrice, 'purchaseUnitPrice', 6, { nonNegative: true }), saleUnitPrice: decimalString(body.saleUnitPrice, 'saleUnitPrice', 6, { nonNegative: true }),
+    purchasePriceBasis: enumValue(body.purchasePriceBasis, 'purchasePriceBasis', ['delivered', 'ex_works'] as const), salePriceBasis: enumValue(body.salePriceBasis, 'salePriceBasis', ['delivered', 'ex_works'] as const),
+    purchasePaymentDays: body.purchasePaymentDays === undefined ? undefined : integerValue(body.purchasePaymentDays, 'purchasePaymentDays', 0, 3650),
+    salePaymentDays: body.salePaymentDays === undefined ? undefined : integerValue(body.salePaymentDays, 'salePaymentDays', 0, 3650), directCosts,
+  }
+}
+
+function parseDeal(value: unknown): CreateTradeDealInput {
+  const body = objectValue(value)
+  return { code: stringValue(body.code, 'code', { max: 80 })!, category: stringValue(body.category, 'category', { max: 120 })!, ownerAuthUserId: stringValue(body.ownerAuthUserId, 'ownerAuthUserId', { required: false }), committedQuantity: decimalString(body.committedQuantity, 'committedQuantity', 3, { positive: true }), executionStartDate: dateString(body.executionStartDate, 'executionStartDate'), executionEndDate: dateString(body.executionEndDate, 'executionEndDate'), terms: parseTerms(body.terms) }
+}
+
+function parseExecution(request: express.Request): CreateExecutionInput {
+  const body = objectValue(request.body)
+  return { dealId: stringValue(body.dealId, 'dealId')!, executionDate: dateString(body.executionDate, 'executionDate'), quantity: decimalString(body.quantity, 'quantity', 3, { positive: true }), reference: stringValue(body.reference, 'reference', { required: false, max: 200 }), idempotencyKey: idempotencyKey(request, body) }
+}
+
+function parseFreight(request: express.Request): CreateFreightInput {
+  const body = objectValue(request.body)
+  return { carrierPartyId: stringValue(body.carrierPartyId, 'carrierPartyId')!, reference: stringValue(body.reference, 'reference', { max: 120 })!, amount: decimalString(body.amount, 'amount', 2, { positive: true }), borneBy: body.borneBy === undefined ? undefined : enumValue(body.borneBy, 'borneBy', ['company', 'supplier', 'customer'] as const), executionIds: stringArray(body.executionIds, 'executionIds'), idempotencyKey: idempotencyKey(request, body) }
+}
+
+function parseSettlementPeriod(value: unknown): CreateSettlementPeriodInput {
+  const body = objectValue(value)
+  return { dealId: stringValue(body.dealId, 'dealId')!, direction: enumValue(body.direction, 'direction', ['receivable', 'payable'] as const), periodStart: dateString(body.periodStart, 'periodStart'), periodEnd: dateString(body.periodEnd, 'periodEnd') }
+}
+
+function parseLegalContract(value: unknown): CreateLegalContractInput {
+  const body = objectValue(value)
+  return { dealId: stringValue(body.dealId, 'dealId')!, direction: enumValue(body.direction, 'direction', ['purchase', 'sale'] as const), contractNumber: stringValue(body.contractNumber, 'contractNumber', { max: 120 })!, signedDate: body.signedDate === undefined || body.signedDate === null || body.signedDate === '' ? undefined : dateString(body.signedDate, 'signedDate') }
+}
+
+function parseConfirm(request: express.Request): ConfirmSettlementInput {
+  const body = objectValue(request.body)
+  let lines: ConfirmSettlementInput['lines']
+  if (body.lines !== undefined) {
+    if (!Array.isArray(body.lines)) throw new HttpError(400, 'lines 必须是数组')
+    lines = body.lines.map((entry) => { const line = objectValue(entry, 'lines[]'); return { executionId: stringValue(line.executionId, 'lines.executionId')!, confirmedAmount: decimalString(line.confirmedAmount, 'lines.confirmedAmount', 2, { nonNegative: true }) } })
+    if (new Set(lines.map((line) => line.executionId)).size !== lines.length) throw new HttpError(400, 'lines 不能包含重复执行记录')
+  }
+  return { idempotencyKey: idempotencyKey(request, body), lines }
+}
+
+export function createBusinessRouter(repository: RicherBusinessRepository, storage: DocumentStorage) {
+  const router = express.Router()
+  router.get('/bootstrap', async (request: RicherAuthenticatedRequest, response) => {
+    const actor = requireRicherActor(request)
+    response.json({ actor, capabilities: { manageMasterData: canManageMasterData(actor), settle: canSettle(actor), globalReporting: actor.role !== 'sales' }, currency: 'CNY', taxBasisRequired: true })
+  })
+  router.get('/parties', async (request: RicherAuthenticatedRequest, response) => response.json({ parties: await repository.listParties(requireRicherActor(request)) }))
+  router.post('/parties', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireMasterData(actor); response.status(201).json({ party: await repository.createParty(parseParty(request.body), actor) }) })
+  router.get('/trade-deals', async (request: RicherAuthenticatedRequest, response) => response.json({ tradeDeals: await repository.listDeals(requireRicherActor(request)) }))
+  router.get('/trade-deals/:id', async (request: RicherAuthenticatedRequest, response) => { const deal = await repository.getDeal(requiredString(request.params.id, 'id'), requireRicherActor(request)); if (!deal) throw new HttpError(404, '采销业务不存在'); response.json({ tradeDeal: deal }) })
+  router.post('/trade-deals', async (request: RicherAuthenticatedRequest, response) => response.status(201).json({ tradeDeal: await repository.createDeal(parseDeal(request.body), requireRicherActor(request)) }))
+  router.post('/trade-deals/:id/terms', async (request: RicherAuthenticatedRequest, response) => response.status(201).json({ tradeDeal: await repository.addDealTerms(requiredString(request.params.id, 'id'), parseTerms(request.body), requireRicherActor(request)) }))
+  router.get('/executions', async (request: RicherAuthenticatedRequest, response) => response.json({ executions: await repository.listExecutions(requireRicherActor(request), typeof request.query.dealId === 'string' ? request.query.dealId : undefined) }))
+  router.post('/executions', async (request: RicherAuthenticatedRequest, response) => response.status(201).json({ execution: await repository.createExecution(parseExecution(request), requireRicherActor(request)) }))
+  router.get('/freight-orders', async (request: RicherAuthenticatedRequest, response) => response.json({ freightOrders: await repository.listFreight(requireRicherActor(request)) }))
+  router.post('/freight-orders', async (request: RicherAuthenticatedRequest, response) => response.status(201).json({ freightOrder: await repository.createFreight(parseFreight(request), requireRicherActor(request)) }))
+  router.get('/legal-contracts', async (request: RicherAuthenticatedRequest, response) => response.json({ legalContracts: await repository.listLegalContracts(requireRicherActor(request), typeof request.query.dealId === 'string' ? request.query.dealId : undefined) }))
+  router.post('/legal-contracts', async (request: RicherAuthenticatedRequest, response) => response.status(201).json({ legalContract: await repository.createLegalContract(parseLegalContract(request.body), requireRicherActor(request)) }))
+  router.get('/settlement-periods', async (request: RicherAuthenticatedRequest, response) => response.json({ settlementPeriods: await repository.listSettlementPeriods(requireRicherActor(request)) }))
+  router.post('/settlement-periods', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireSettlement(actor); response.status(201).json({ settlementPeriod: await repository.createSettlementPeriod(parseSettlementPeriod(request.body), actor) }) })
+  router.post('/settlement-periods/:id/confirm', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireSettlement(actor); response.json({ settlementPeriod: await repository.confirmSettlement(requiredString(request.params.id, 'id'), parseConfirm(request), actor) }) })
+  router.post('/settlement-periods/:id/reopen', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireSettlement(actor); const body = objectValue(request.body); response.json({ settlementPeriod: await repository.reopenSettlement(requiredString(request.params.id, 'id'), stringValue(body.reason, 'reason', { max: 500 })!, actor) }) })
+  router.post('/settlement-periods/:id/adjustments', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireSettlement(actor); const body = objectValue(request.body); response.status(201).json({ settlementPeriod: await repository.addAdjustment(requiredString(request.params.id, 'id'), { executionId: stringValue(body.executionId, 'executionId')!, amount: decimalString(body.amount, 'amount', 2), reason: stringValue(body.reason, 'reason', { max: 500 })! }, actor) }) })
+  router.get('/documents', async (request: RicherAuthenticatedRequest, response) => response.json({ documents: await repository.listDocuments(requireRicherActor(request)) }))
+  router.post('/documents', async (request: RicherAuthenticatedRequest, response) => {
+    const actor = requireRicherActor(request); const body = objectValue(request.body)
+    const fileName = stringValue(body.fileName, 'fileName', { max: 255 })!; const mimeType = enumValue(body.mimeType, 'mimeType', ['application/pdf', 'image/png', 'image/jpeg'] as const); const base64 = stringValue(body.base64, 'base64', { max: 14_000_000 })!; const linkedType = enumValue(body.linkedType, 'linkedType', ['party', 'trade_deal', 'execution', 'settlement_period', 'legal_contract'] as const); const linkedId = stringValue(body.linkedId, 'linkedId')!
+    await repository.assertDocumentTarget(linkedType, linkedId, actor)
+    const stored = await storage.save({ base64, mimeType })
+    try {
+      const document = await repository.insertDocument({ fileName, mimeType, linkedType, linkedId, ownerAuthUserId: actor.authUserId, ...stored }, actor)
+      response.status(201).json({ document })
+    } catch (error) {
+      await storage.remove(stored.storageKey).catch(() => undefined)
+      throw error
+    }
+  })
+  router.get('/documents/:id/download', async (request: RicherAuthenticatedRequest, response) => {
+    const document = await repository.getDocument(requiredString(request.params.id, 'id'), requireRicherActor(request)); if (!document) throw new HttpError(404, '文件不存在或无权访问')
+    const file = await storage.read(document.storageKey); response.type(document.mimeType); response.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(document.fileName)}`); response.send(file)
+  })
+  router.get('/reporting/summary', async (request: RicherAuthenticatedRequest, response) => response.json({ summary: await repository.reportingSummary(requireRicherActor(request)) }))
+  router.post('/reporting/rebuild', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireSettlement(actor); response.json({ summary: await repository.rebuildReporting(actor) }) })
+  router.get('/audit', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); if (actor.role !== 'admin') throw new HttpError(403, '只有 Richer 管理员可以查看审计'); response.json({ auditEvents: await repository.listAudit(actor) }) })
+  return router
+}

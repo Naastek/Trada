@@ -5,13 +5,13 @@ type SharedToolAppEntry = Extract<(typeof TRADA_APP_MANIFEST)[number], {
 export type SharedToolKey = SharedToolAppEntry['key'];
 export declare const SHARED_TOOL_KEYS: readonly SharedToolKey[];
 export type RuntimeAppKey = AppKey;
-export declare const TRADA_LOCAL_PORTS: Readonly<Record<"passauth" | "formdesk" | "stoka" | "seal" | "expenses", 5176 | 8791 | 3000 | 8792 | 8794>>;
+export declare const TRADA_LOCAL_PORTS: Readonly<Record<"passauth" | "formdesk" | "stoka" | "seal" | "expenses" | "richer", 5176 | 8791 | 3000 | 8792 | 8794 | 8795>>;
 export declare const TRADA_PUBLIC_ROOT_PATH = "/trada";
 export declare const TRADA_PUBLIC_ROOT_WITH_SLASH = "/trada/";
 export declare const TRADA_LOGIN_PATH = "/trada/login";
 export declare const TRADA_ACCOUNT_CENTER_PATH = "/trada/account-center";
-export declare const TRADA_DEPLOY_BASE_PATHS: Readonly<Record<"passauth" | "formdesk" | "stoka" | "seal" | "expenses", "/trada/passauth/" | "/trada/formdesk/" | "/trada/stoka/" | "/trada/seal/" | "/trada/expenses/">>;
-export declare const TRADA_API_BASE_PATHS: Readonly<Record<"passauth" | "formdesk" | "stoka" | "seal" | "expenses", "/trada/passauth/api" | "/trada/formdesk/api" | "/trada/stoka/api" | "/trada/seal/api" | "/trada/expenses/api">>;
+export declare const TRADA_DEPLOY_BASE_PATHS: Readonly<Record<"passauth" | "formdesk" | "stoka" | "seal" | "expenses" | "richer", "/trada/passauth/" | "/trada/formdesk/" | "/trada/stoka/" | "/trada/seal/" | "/trada/expenses/" | "/trada/richer/">>;
+export declare const TRADA_API_BASE_PATHS: Readonly<Record<"passauth" | "formdesk" | "stoka" | "seal" | "expenses" | "richer", "/trada/passauth/api" | "/trada/formdesk/api" | "/trada/stoka/api" | "/trada/seal/api" | "/trada/expenses/api" | "/trada/richer/api">>;
 export declare function withoutTrailingSlash(path: string): string;
 export declare function tradaLoginRedirectPath(nextPath?: string): string;
 export declare function tradaAuthRecoveryPath(appKey: RuntimeAppKey, status: number): string;

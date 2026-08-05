@@ -1,0 +1,43 @@
+{
+  "name": "@trada/richer-api",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.16.0"
+  },
+  "scripts": {
+    "dev": "tsx watch server/index.ts",
+    "start": "node dist-server/server/index.js",
+    "build": "npm --prefix ../../../packages/shared run build && npm --prefix ../../../packages/backend-kit run build && tsc -p tsconfig.json",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "tsx server/db/migrate.ts",
+    "db:migrate:server": "node dist-server/server/db/migrate.js",
+    "test": "vitest",
+    "test:run": "vitest run --fileParallelism=false",
+    "test:ops": "node --test scripts/backup-manifest.node-test.mjs",
+    "lint": "eslint ."
+  },
+  "dependencies": {
+    "@trada/backend-kit": "file:../../../packages/backend-kit",
+    "@trada/shared": "file:../../../packages/shared",
+    "drizzle-orm": "^0.45.2",
+    "express": "^5.2.1",
+    "pg": "^8.16.3"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.4",
+    "@types/express": "^5.0.6",
+    "@types/node": "^24.12.0",
+    "@types/pg": "^8.15.6",
+    "@types/supertest": "^7.2.0",
+    "drizzle-kit": "^0.31.10",
+    "eslint": "^9.39.4",
+    "globals": "^17.4.0",
+    "supertest": "^7.2.2",
+    "tsx": "^4.21.0",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8.57.0",
+    "vitest": "^4.1.2"
+  }
+}

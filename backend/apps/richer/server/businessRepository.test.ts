@@ -1,0 +1,79 @@
+import { describe, expect, it } from 'vitest'
+
+import { MemoryRicherBusinessRepository } from './businessRepository.js'
+import type { RicherActor } from './domain.js'
+
+const admin: RicherActor = { authUserId: 'admin', username: 'admin', displayName: '管理员', role: 'admin', isPlatformAdmin: true }
+const salesA: RicherActor = { authUserId: 'sales-a', username: 'a', displayName: 'A', role: 'sales', isPlatformAdmin: false }
+const salesB: RicherActor = { authUserId: 'sales-b', username: 'b', displayName: 'B', role: 'sales', isPlatformAdmin: false }
+
+async function fixture(committedQuantity = '3.000', directCost = '0.01') {
+  const repository = new MemoryRicherBusinessRepository()
+  const supplier = await repository.createParty({ name: '上游', roles: ['supplier'] }, admin)
+  const customer = await repository.createParty({ name: '下游', roles: ['customer'] }, admin)
+  const carrier = await repository.createParty({ name: '承运商', roles: ['carrier'] }, admin)
+  const createDeal = (code: string, ownerAuthUserId: string) => repository.createDeal({ code, category: '品类', ownerAuthUserId, committedQuantity, executionStartDate: '2026-08-01', executionEndDate: '2026-08-31', terms: { taxBasis: 'tax_inclusive', purchasePartyId: supplier.id, salePartyId: customer.id, purchaseUnitPrice: '1', saleUnitPrice: '2', purchasePriceBasis: 'ex_works', salePriceBasis: 'delivered', directCosts: [{ label: '直接费用', amount: directCost }] } }, admin)
+  return { repository, carrier, createDeal }
+}
+
+describe('Richer business invariants', () => {
+  it('rejects cross-owner freight and scopes legacy order amount with its visible allocations', async () => {
+    const { repository, carrier, createDeal } = await fixture('2.000', '0')
+    const dealA = await createDeal('A', salesA.authUserId); const dealB = await createDeal('B', salesB.authUserId)
+    const executionA = await repository.createExecution({ dealId: dealA.id, executionDate: '2026-08-01', quantity: '1', idempotencyKey: 'a' }, salesA)
+    const executionB = await repository.createExecution({ dealId: dealB.id, executionDate: '2026-08-01', quantity: '1', idempotencyKey: 'b' }, salesB)
+    await expect(repository.createFreight({ carrierPartyId: carrier.id, reference: 'SHARED', amount: '10', executionIds: [executionA.id, executionB.id], idempotencyKey: 'shared' }, admin)).rejects.toMatchObject({ status: 400 })
+    repository.freight.set('legacy-shared', { id: 'legacy-shared', carrierPartyId: carrier.id, reference: 'LEGACY', amount: '10.00', borneBy: 'company', status: 'allocated', createdAt: new Date().toISOString(), allocations: [{ id: 'a', executionId: executionA.id, amount: '5.00', basis: 'quantity' }, { id: 'b', executionId: executionB.id, amount: '5.00', basis: 'quantity' }] })
+    expect((await repository.listFreight(salesA))[0]).toMatchObject({ amount: '5.00', allocations: [expect.objectContaining({ executionId: executionA.id, amount: '5.00' })] })
+  })
+
+  it('conserves a one-fen direct cost when three executions fill the commitment', async () => {
+    const { repository, createDeal } = await fixture()
+    const deal = await createDeal('DIRECT', salesA.authUserId)
+    for (const key of ['a', 'b', 'c']) await repository.createExecution({ dealId: deal.id, executionDate: '2026-08-01', quantity: '1', idempotencyKey: key }, salesA)
+    const amounts = (await repository.listExecutions(salesA, deal.id)).map((row) => row.profitSnapshot.allocatedDirectCostAmount)
+    expect(amounts.sort()).toEqual(['0.00', '0.00', '0.01'])
+  })
+
+  it('accrues direct cost only from executions on the same terms version', async () => {
+    const { repository, createDeal } = await fixture('3.000', '3.00'); const deal = await createDeal('VERSIONED', salesA.authUserId)
+    const first = await repository.createExecution({ dealId: deal.id, executionDate: '2026-08-01', quantity: '1', idempotencyKey: 'v1' }, salesA)
+    const current = deal.terms[0]!
+    await repository.addDealTerms(deal.id, { taxBasis: current.taxBasis, purchasePartyId: current.purchasePartyId, salePartyId: current.salePartyId, purchaseUnitPrice: current.purchaseUnitPrice, saleUnitPrice: current.saleUnitPrice, purchasePriceBasis: current.purchasePriceBasis, salePriceBasis: current.salePriceBasis, directCosts: [{ label: 'v2', amount: '6.00' }] }, salesA)
+    const second = await repository.createExecution({ dealId: deal.id, executionDate: '2026-08-02', quantity: '1', idempotencyKey: 'v2' }, salesA)
+    expect(first.profitSnapshot.allocatedDirectCostAmount).toBe('1.00')
+    expect(second.profitSnapshot.allocatedDirectCostAmount).toBe('2.00')
+  })
+
+  it('returns stable 400 errors for derived-profit and settlement-total numeric overflow', async () => {
+    const { repository, createDeal } = await fixture('100000.000', '0'); const overflowDeal = await createDeal('OVERFLOW-PROFIT', salesA.authUserId)
+    const terms = overflowDeal.terms[0]!; await repository.addDealTerms(overflowDeal.id, { taxBasis: terms.taxBasis, purchasePartyId: terms.purchasePartyId, salePartyId: terms.salePartyId, purchaseUnitPrice: '1', saleUnitPrice: '999999999999', purchasePriceBasis: terms.purchasePriceBasis, salePriceBasis: terms.salePriceBasis }, salesA)
+    await expect(repository.createExecution({ dealId: overflowDeal.id, executionDate: '2026-08-01', quantity: '100000', idempotencyKey: 'overflow-profit' }, salesA)).rejects.toMatchObject({ status: 400 })
+
+    const totalDeal = await repository.createDeal({ code: 'OVERFLOW-TOTAL', category: '品类', ownerAuthUserId: salesA.authUserId, committedQuantity: '20000', executionStartDate: '2026-08-01', executionEndDate: '2026-08-31', terms: { taxBasis: terms.taxBasis, purchasePartyId: terms.purchasePartyId, salePartyId: terms.salePartyId, purchaseUnitPrice: '1', saleUnitPrice: '600000000000', purchasePriceBasis: terms.purchasePriceBasis, salePriceBasis: terms.salePriceBasis } }, admin)
+    await repository.createExecution({ dealId: totalDeal.id, executionDate: '2026-08-01', quantity: '10000', idempotencyKey: 'total-1' }, salesA)
+    await repository.createExecution({ dealId: totalDeal.id, executionDate: '2026-08-02', quantity: '10000', idempotencyKey: 'total-2' }, salesA)
+    const period = await repository.createSettlementPeriod({ dealId: totalDeal.id, direction: 'receivable', periodStart: '2026-08-01', periodEnd: '2026-08-15' }, admin)
+    await expect(repository.confirmSettlement(period.id, { idempotencyKey: 'overflow-total' }, admin)).rejects.toMatchObject({ status: 400 })
+  })
+
+  it('binds an idempotency key to actor and request fingerprint', async () => {
+    const { repository, createDeal } = await fixture()
+    const deal = await createDeal('IDEMPOTENT', salesA.authUserId)
+    const input = { dealId: deal.id, executionDate: '2026-08-01', quantity: '1', idempotencyKey: 'same-key' }
+    const first = await repository.createExecution(input, salesA)
+    expect((await repository.createExecution(input, salesA)).id).toBe(first.id)
+    await expect(repository.createExecution({ ...input, quantity: '2' }, salesA)).rejects.toMatchObject({ status: 409 })
+    await expect(repository.createExecution(input, admin)).rejects.toMatchObject({ status: 409 })
+  })
+
+  it('prevents later writes that would change confirmed-period evidence', async () => {
+    const { repository, createDeal } = await fixture()
+    const deal = await createDeal('LOCKED', salesA.authUserId)
+    const execution = await repository.createExecution({ dealId: deal.id, executionDate: '2026-08-01', quantity: '1', idempotencyKey: 'locked-1' }, salesA)
+    const period = await repository.createSettlementPeriod({ dealId: deal.id, direction: 'receivable', periodStart: '2026-08-01', periodEnd: '2026-08-15' }, admin)
+    await repository.confirmSettlement(period.id, { idempotencyKey: 'confirm' }, admin)
+    await expect(repository.createExecution({ dealId: deal.id, executionDate: '2026-08-20', quantity: '1', idempotencyKey: 'locked-2' }, salesA)).rejects.toMatchObject({ status: 409 })
+    await expect(repository.createFreight({ carrierPartyId: (await repository.listParties(admin)).find((row) => row.roles.includes('carrier'))!.id, reference: 'LOCKED', amount: '1', executionIds: [execution.id], idempotencyKey: 'locked-freight' }, admin)).rejects.toMatchObject({ status: 409 })
+  })
+})

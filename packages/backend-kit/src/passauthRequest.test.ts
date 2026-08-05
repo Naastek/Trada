@@ -69,4 +69,30 @@ describe('PassAuth module-access request seam', () => {
       appLabel: 'Expenses',
     })).rejects.toMatchObject({ status: 504, message: 'PassAuth 模块访问校验超时' })
   })
+
+  it('forwards Richer through the same PassAuth verification seam', async () => {
+    const verifyPlatformAccess = vi.fn(async () => ({
+      accountId: 'auth-user-3',
+      username: 'finance',
+      displayName: '财务',
+      isPlatformAdmin: false,
+      moduleKey: 'richer' as const,
+    }))
+
+    const access = await authenticatePassAuthModuleRequest({
+      cookieHeader: 'passauth_session=session-richer',
+      moduleKey: 'richer',
+      platformAuthMode: 'required',
+      verifyPlatformAccess,
+      createHttpError: (status, message) => new HttpError(status, message),
+      appLabel: 'Richer',
+    })
+
+    expect(access).toMatchObject({ accountId: 'auth-user-3', moduleKey: 'richer' })
+    expect(verifyPlatformAccess).toHaveBeenCalledWith({
+      moduleKey: 'richer',
+      sessionToken: 'session-richer',
+      debugToken: undefined,
+    })
+  })
 })

@@ -1,0 +1,14 @@
+import react from '@vitejs/plugin-react'
+import { defineConfig } from 'vitest/config'
+import { defaultViteApiProxyTarget } from '@trada/shared/runtimeTopology'
+import { createTradaApiProxy } from '../../../tooling/config-presets/vite'
+
+const apiProxyTarget = process.env.RICHER_DEV_SERVER_URL?.trim() || defaultViteApiProxyTarget("richer")
+const passAuthApiProxyTarget = process.env.PASSAUTH_DEV_SERVER_URL?.trim() || defaultViteApiProxyTarget('passauth')
+
+export default defineConfig({
+  base: './',
+  plugins: [react()],
+  server: { proxy: createTradaApiProxy({ application: "richer", apiProxyTarget, passAuthApiProxyTarget }) },
+  test: { environment: 'jsdom', setupFiles: './src/test/setup.ts', globals: true },
+})

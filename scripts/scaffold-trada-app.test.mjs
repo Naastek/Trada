@@ -18,7 +18,7 @@ const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url))
 const validInput = {
   key: 'ledger',
   label: 'Ledger',
-  port: 8795,
+  port: 9795,
   publicBasePath: '/trada/ledger/',
   apiBasePath: '/trada/ledger/api',
 }
@@ -308,7 +308,7 @@ test('write creates disabled split workspaces, shared shell primitives, merged s
       lifecycle: 'active',
       runtimeEnabled: false,
       grantable: false,
-      localPort: 8795,
+      localPort: 9795,
       publicBasePath: '/trada/ledger/',
       apiBasePath: '/trada/ledger/api',
       frontend: {

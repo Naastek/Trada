@@ -1,0 +1,349 @@
+import { createHash, randomUUID } from 'node:crypto'
+import type { Pool, PoolClient, QueryResultRow } from 'pg'
+
+import type {
+  ConfirmSettlementInput, CreateExecutionInput, CreateFreightInput, CreateLegalContractInput, CreatePartyInput,
+  CreateSettlementPeriodInput, CreateTradeDealInput, DealTermsInput, RicherBusinessRepository,
+} from './businessRepository.js'
+import type {
+  AuditEvent, Execution, FreightOrder, LegalContract, Party, ReportingSummary, RicherActor, RicherDocument,
+  SettlementPeriod, TradeDeal,
+} from './domain.js'
+import { allocateMoneyByWeights, DecimalValue, sumDecimals } from './decimal.js'
+import { HttpError } from './httpError.js'
+import { calculateProfitSnapshot, type ProfitSnapshot, type ProfitSnapshotInput } from './profit.js'
+import { decimalString } from './validation.js'
+
+type Queryable = Pick<Pool, 'query'> | Pick<PoolClient, 'query'>
+const nowIso = (value: Date | string) => value instanceof Date ? value.toISOString() : new Date(value).toISOString()
+const required = (value: string, field: string, max = 200) => { const result = value?.trim(); if (!result) throw new HttpError(400, `${field} 不能为空`); if (result.length > max) throw new HttpError(400, `${field} 过长`); return result }
+const validDate = (value: string, field: string) => { const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value); if (!match) throw new HttpError(400, `${field} 必须是有效日期`); const parsed = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]))); if (parsed.getUTCFullYear() !== Number(match[1]) || parsed.getUTCMonth() !== Number(match[2]) - 1 || parsed.getUTCDate() !== Number(match[3])) throw new HttpError(400, `${field} 必须是有效日期`); return value }
+const dec = (value: string, field: string, positive = false, scale = 6) => { try { return DecimalValue.parse(decimalString(value, field, scale, { positive, nonNegative: !positive }), { field, positive, nonNegative: !positive }) } catch (error) { if (error instanceof HttpError) throw error; throw new HttpError(400, error instanceof Error ? error.message : `${field} 无效`) } }
+const visibleSql = (actor: RicherActor, alias = 'td') => actor.role === 'sales' ? ` and ${alias}.owner_auth_user_id = $2` : ''
+const auditReason = 'Richer business operation'
+
+function businessProfitSnapshot(input: ProfitSnapshotInput) {
+  try { return calculateProfitSnapshot(input) }
+  catch (error) { if (error instanceof HttpError) throw error; throw new HttpError(400, error instanceof Error ? error.message : '利润计算输入无效') }
+}
+
+function requestFingerprint(value: unknown) {
+  const canonical = (input: unknown): unknown => Array.isArray(input) ? input.map(canonical) : input && typeof input === 'object'
+    ? Object.fromEntries(Object.entries(input as Record<string, unknown>).sort(([left], [right]) => left.localeCompare(right)).map(([key, entry]) => [key, canonical(entry)])) : input
+  return createHash('sha256').update(JSON.stringify(canonical(value))).digest('hex')
+}
+
+async function idempotencyReplay(client: PoolClient, operation: string, key: string, actor: RicherActor, fingerprint: string) {
+  await client.query('select pg_advisory_xact_lock(hashtextextended($1,0))', [`richer:${operation}:${key}`])
+  const row = (await client.query<{ actor_auth_user_id: string; request_fingerprint: string; resource_id: string }>('select actor_auth_user_id,request_fingerprint,resource_id from idempotency_requests where operation=$1 and idempotency_key=$2', [operation, key])).rows[0]
+  if (!row) return null
+  if (row.actor_auth_user_id !== actor.authUserId || row.request_fingerprint !== fingerprint) throw new HttpError(409, 'Idempotency-Key 已用于不同请求')
+  return row.resource_id
+}
+
+async function recordIdempotency(client: PoolClient, operation: string, key: string, actor: RicherActor, fingerprint: string, resourceId: string) {
+  await client.query('insert into idempotency_requests(id,operation,idempotency_key,actor_auth_user_id,request_fingerprint,resource_id) values($1,$2,$3,$4,$5,$6)', [randomUUID(), operation, key, actor.authUserId, fingerprint, resourceId])
+}
+
+async function audit(client: Queryable, actor: RicherActor, action: string, targetType: string, targetId: string) {
+  await client.query('insert into audit_events(id,action,actor_auth_user_id,target_type,target_id,reason) values($1,$2,$3,$4,$5,$6)', [randomUUID(), action, actor.authUserId, targetType, targetId, auditReason])
+}
+
+type PartyRow = QueryResultRow & { id: string; name: string; tax_id: string | null; status: 'active' | 'inactive'; created_at: Date; updated_at: Date; roles: string[]; contact_name: string | null; contact_phone: string | null }
+const partyFrom = (row: PartyRow): Party => ({ id: row.id, name: row.name, taxId: row.tax_id, roles: row.roles as Party['roles'], contactName: row.contact_name, contactPhone: row.contact_phone, status: row.status, createdAt: nowIso(row.created_at), updatedAt: nowIso(row.updated_at) })
+const partyQuery = `select p.*, coalesce((select array_agg(pr.role order by pr.role) from party_roles pr where pr.party_id=p.id), '{}') roles,
+  (select pc.name from party_contacts pc where pc.party_id=p.id order by pc.is_primary desc,pc.created_at limit 1) contact_name,
+  (select pc.phone from party_contacts pc where pc.party_id=p.id order by pc.is_primary desc,pc.created_at limit 1) contact_phone from parties p`
+
+type DealRow = QueryResultRow & { id: string; code: string; category: string; owner_auth_user_id: string; committed_quantity: string; execution_start_date: string; execution_end_date: string; currency: 'CNY'; status: TradeDeal['status']; current_terms_version: number; created_at: Date; updated_at: Date }
+type TermsRow = QueryResultRow & { id: string; deal_id: string; version: number; tax_basis: 'tax_inclusive' | 'tax_exclusive'; created_at: Date }
+type LegRow = QueryResultRow & { terms_version_id: string; direction: 'purchase' | 'sale'; party_id: string; unit_price: string; price_basis: 'delivered' | 'ex_works'; payment_days: number }
+type CostRow = QueryResultRow & { id: string; terms_version_id: string; label: string; amount: string }
+
+async function loadDeals(queryable: Queryable, actor: RicherActor, id?: string) {
+  const params: unknown[] = id ? [id] : []
+  let where = id ? ' where td.id=$1' : ' where true'
+  if (actor.role === 'sales') { params.push(actor.authUserId); where += ` and td.owner_auth_user_id=$${params.length}` }
+  const deals = (await queryable.query<DealRow>(`select td.*,c.name category from trade_deals td join categories c on c.id=td.category_id${where} order by td.created_at desc`, params)).rows
+  if (deals.length === 0) return []
+  const ids = deals.map((deal) => deal.id)
+  const terms = (await queryable.query<TermsRow>('select * from deal_terms_versions where deal_id=any($1::text[]) order by deal_id,version', [ids])).rows
+  const termIds = terms.map((term) => term.id)
+  const legs = termIds.length ? (await queryable.query<LegRow>('select * from deal_leg_terms where terms_version_id=any($1::text[]) order by direction', [termIds])).rows : []
+  const costs = termIds.length ? (await queryable.query<CostRow>('select * from direct_costs where terms_version_id=any($1::text[]) order by created_at,id', [termIds])).rows : []
+  return deals.map((deal): TradeDeal => ({
+    id: deal.id, code: deal.code, category: deal.category, ownerAuthUserId: deal.owner_auth_user_id, committedQuantity: deal.committed_quantity,
+    executionStartDate: deal.execution_start_date, executionEndDate: deal.execution_end_date, currency: deal.currency, status: deal.status,
+    currentTermsVersion: deal.current_terms_version, createdAt: nowIso(deal.created_at), updatedAt: nowIso(deal.updated_at),
+    terms: terms.filter((term) => term.deal_id === deal.id).map((term) => {
+      const purchase = legs.find((leg) => leg.terms_version_id === term.id && leg.direction === 'purchase')!
+      const sale = legs.find((leg) => leg.terms_version_id === term.id && leg.direction === 'sale')!
+      return { version: term.version, taxBasis: term.tax_basis, purchasePartyId: purchase.party_id, salePartyId: sale.party_id, purchaseUnitPrice: purchase.unit_price, saleUnitPrice: sale.unit_price, purchasePriceBasis: purchase.price_basis, salePriceBasis: sale.price_basis, purchasePaymentDays: purchase.payment_days, salePaymentDays: sale.payment_days, directCosts: costs.filter((cost) => cost.terms_version_id === term.id).map((cost) => ({ id: cost.id, label: cost.label, amount: cost.amount, allocationPolicy: 'quantity' as const })), createdAt: nowIso(term.created_at) }
+    }),
+  }))
+}
+
+type ExecutionRow = QueryResultRow & { id: string; deal_id: string; terms_version: number; execution_date: string; quantity: string; reference: string; status: 'posted'; created_by_auth_user_id: string; created_at: Date; snapshot: ProfitSnapshot }
+async function loadExecutions(queryable: Queryable, actor: RicherActor, dealId?: string) {
+  const params: unknown[] = []
+  let where = 'where true'
+  if (dealId) { params.push(dealId); where += ` and e.deal_id=$${params.length}` }
+  if (actor.role === 'sales') { params.push(actor.authUserId); where += ` and td.owner_auth_user_id=$${params.length}` }
+  const rows = (await queryable.query<ExecutionRow>(`select e.*,dtv.version terms_version,
+    jsonb_build_object('id',ps.id,'executionId',e.id,'dealId',e.deal_id,'termsVersion',ps.terms_version,'revision',ps.revision,'policyVersion',ps.policy_version,'taxBasis',ps.tax_basis,'quantity',ps.quantity::text,'revenueAmount',ps.revenue_amount::text,'purchaseCostAmount',ps.purchase_cost_amount::text,'freightCostAmount',ps.freight_cost_amount::text,'allocatedDirectCostAmount',ps.allocated_direct_cost_amount::text,'contributionMarginAmount',ps.contribution_margin_amount::text,'contributionMarginRate',ps.contribution_margin_rate::text,'inputHash',ps.input_hash,'createdAt',ps.created_at) snapshot
+    from executions e join trade_deals td on td.id=e.deal_id join deal_terms_versions dtv on dtv.id=e.terms_version_id
+    join lateral (select * from profit_snapshots p where p.execution_id=e.id order by revision desc limit 1) ps on true ${where} order by e.execution_date desc,e.created_at desc`, params)).rows
+  return rows.map((row): Execution => ({ id: row.id, dealId: row.deal_id, termsVersion: row.terms_version, executionDate: row.execution_date, quantity: row.quantity, reference: row.reference, status: row.status, createdByAuthUserId: row.created_by_auth_user_id, createdAt: nowIso(row.created_at), profitSnapshot: { ...row.snapshot, createdAt: nowIso(row.snapshot.createdAt) } }))
+}
+
+async function insertSnapshot(client: Queryable, snapshot: ProfitSnapshot) {
+  await client.query(`insert into profit_snapshots(id,execution_id,revision,policy_version,terms_version,tax_basis,quantity,revenue_amount,purchase_cost_amount,freight_cost_amount,allocated_direct_cost_amount,contribution_margin_amount,contribution_margin_rate,input_hash,created_at)
+    values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`, [snapshot.id, snapshot.executionId, snapshot.revision, snapshot.policyVersion, snapshot.termsVersion, snapshot.taxBasis, snapshot.quantity, snapshot.revenueAmount, snapshot.purchaseCostAmount, snapshot.freightCostAmount, snapshot.allocatedDirectCostAmount, snapshot.contributionMarginAmount, snapshot.contributionMarginRate, snapshot.inputHash, snapshot.createdAt])
+}
+
+async function withTransaction<T>(pool: Pool, operation: (client: PoolClient) => Promise<T>) {
+  const client = await pool.connect()
+  try { await client.query('begin'); await client.query("set local statement_timeout='10s'"); const result = await operation(client); await client.query('commit'); return result }
+  catch (error) { await client.query('rollback'); throw error }
+  finally { client.release() }
+}
+
+export class PostgresRicherBusinessRepository implements RicherBusinessRepository {
+  constructor(private readonly pool: Pool) {}
+  async listParties() { return (await this.pool.query<PartyRow>(`${partyQuery} order by p.name`)).rows.map(partyFrom) }
+  async createParty(input: CreatePartyInput, actor: RicherActor) {
+    return withTransaction(this.pool, async (client) => {
+      if (!Array.isArray(input.roles)) throw new HttpError(400, 'roles 必须是数组')
+      const roles = [...new Set(input.roles)]
+      if (!roles.length || roles.some((role) => !['customer', 'supplier', 'carrier'].includes(role))) throw new HttpError(400, '至少选择一个有效往来单位角色')
+      const id = randomUUID(); const name = required(input.name, '往来单位名称')
+      try { await client.query('insert into parties(id,name,tax_id) values($1,$2,$3)', [id, name, input.taxId?.trim() || null]) }
+      catch (error) { if ((error as { code?: string }).code === '23505') throw new HttpError(409, '往来单位名称或税号已存在'); throw error }
+      for (const role of roles) await client.query('insert into party_roles(id,party_id,role) values($1,$2,$3)', [randomUUID(), id, role])
+      if (input.contactName?.trim() || input.contactPhone?.trim()) await client.query('insert into party_contacts(id,party_id,name,phone) values($1,$2,$3,$4)', [randomUUID(), id, input.contactName?.trim() || '', input.contactPhone?.trim() || ''])
+      await audit(client, actor, 'party.created', 'party', id)
+      return partyFrom((await client.query<PartyRow>(`${partyQuery} where p.id=$1`, [id])).rows[0]!)
+    })
+  }
+  async listDeals(actor: RicherActor) { return loadDeals(this.pool, actor) }
+  async getDeal(id: string, actor: RicherActor) { return (await loadDeals(this.pool, actor, id))[0] ?? null }
+
+  private async requirePartyRole(client: Queryable, partyId: string, role: string) {
+    if (!(await client.query('select 1 from parties p join party_roles pr on pr.party_id=p.id where p.id=$1 and p.status=\'active\' and pr.role=$2', [partyId, role])).rowCount) throw new HttpError(400, `所选往来单位不具备 ${role} 角色`)
+  }
+  private validateTerms(input: DealTermsInput) {
+    if (!['tax_inclusive', 'tax_exclusive'].includes(input.taxBasis)) throw new HttpError(400, 'taxBasis 无效')
+    if (!['delivered', 'ex_works'].includes(input.purchasePriceBasis) || !['delivered', 'ex_works'].includes(input.salePriceBasis)) throw new HttpError(400, 'priceBasis 无效')
+    dec(input.purchaseUnitPrice, '采购单价'); dec(input.saleUnitPrice, '销售单价')
+    if ([input.purchasePaymentDays ?? 0, input.salePaymentDays ?? 0].some((days) => !Number.isInteger(days) || days < 0 || days > 3650)) throw new HttpError(400, '账期天数无效')
+    for (const cost of input.directCosts ?? []) { required(cost.label, '直接费用名称', 80); dec(cost.amount, '直接费用', false, 2) }
+  }
+  private async insertTerms(client: PoolClient, dealId: string, version: number, input: DealTermsInput, actor: RicherActor) {
+    this.validateTerms(input); await this.requirePartyRole(client, input.purchasePartyId, 'supplier'); await this.requirePartyRole(client, input.salePartyId, 'customer')
+    const termsId = randomUUID()
+    await client.query('insert into deal_terms_versions(id,deal_id,version,tax_basis,created_by_auth_user_id) values($1,$2,$3,$4,$5)', [termsId, dealId, version, input.taxBasis, actor.authUserId])
+    await client.query(`insert into deal_leg_terms(id,terms_version_id,direction,party_id,unit_price,price_basis,payment_days) values
+      ($1,$2,'purchase',$3,$4,$5,$6),($7,$2,'sale',$8,$9,$10,$11)`, [randomUUID(), termsId, input.purchasePartyId, dec(input.purchaseUnitPrice, '采购单价').toString(6), input.purchasePriceBasis, input.purchasePaymentDays ?? 0, randomUUID(), input.salePartyId, dec(input.saleUnitPrice, '销售单价').toString(6), input.salePriceBasis, input.salePaymentDays ?? 0])
+    for (const cost of input.directCosts ?? []) await client.query('insert into direct_costs(id,terms_version_id,label,amount) values($1,$2,$3,$4)', [randomUUID(), termsId, required(cost.label, '费用名称', 80), dec(cost.amount, '直接费用', false, 2).toString(2)])
+    return termsId
+  }
+  async createDeal(input: CreateTradeDealInput, actor: RicherActor) {
+    return withTransaction(this.pool, async (client) => {
+      const start = validDate(input.executionStartDate, '执行开始日期'); const end = validDate(input.executionEndDate, '执行结束日期'); if (start > end) throw new HttpError(400, '执行结束日期不能早于开始日期')
+      const owner = actor.role === 'sales' ? actor.authUserId : required(input.ownerAuthUserId ?? actor.authUserId, '负责人')
+      const category = required(input.category, '品类', 120); let categoryId = (await client.query<{ id: string }>('select id from categories where name=$1', [category])).rows[0]?.id
+      if (!categoryId) { categoryId = randomUUID(); await client.query('insert into categories(id,name) values($1,$2) on conflict(name) do nothing', [categoryId, category]); categoryId = (await client.query<{ id: string }>('select id from categories where name=$1', [category])).rows[0]!.id }
+      const id = randomUUID()
+      try { await client.query('insert into trade_deals(id,code,category_id,owner_auth_user_id,committed_quantity,execution_start_date,execution_end_date) values($1,$2,$3,$4,$5,$6,$7)', [id, required(input.code, '业务编号', 80), categoryId, owner, dec(input.committedQuantity, '承诺数量', true, 3).toString(3), start, end]) }
+      catch (error) { if ((error as { code?: string }).code === '23505') throw new HttpError(409, '业务编号已存在'); throw error }
+      await this.insertTerms(client, id, 1, input.terms, actor); await audit(client, actor, 'trade_deal.created', 'trade_deal', id)
+      return (await loadDeals(client, actor, id))[0]!
+    })
+  }
+  async addDealTerms(dealId: string, input: DealTermsInput, actor: RicherActor) {
+    return withTransaction(this.pool, async (client) => {
+      const params = actor.role === 'sales' ? [dealId, actor.authUserId] : [dealId]
+      const deal = (await client.query<{ current_terms_version: number; status: string }>(`select current_terms_version,status from trade_deals td where id=$1${visibleSql(actor)} for update`, params)).rows[0]
+      if (!deal) throw new HttpError(404, '采销业务不存在'); if (deal.status === 'closed') throw new HttpError(409, '已关闭业务不能新增条款版本')
+      if ((await client.query('select 1 from settlement_periods where deal_id=$1 and current_revision>0 limit 1', [dealId])).rowCount) throw new HttpError(409, '已确认过结算的业务不能直接修改条款')
+      const version = deal.current_terms_version + 1; await this.insertTerms(client, dealId, version, input, actor)
+      await client.query('update trade_deals set current_terms_version=$2,updated_at=now() where id=$1', [dealId, version]); await audit(client, actor, 'trade_deal.terms_versioned', 'trade_deal', dealId)
+      return (await loadDeals(client, actor, dealId))[0]!
+    })
+  }
+  async listExecutions(actor: RicherActor, dealId?: string) { return loadExecutions(this.pool, actor, dealId) }
+  async createExecution(input: CreateExecutionInput, actor: RicherActor) {
+    return withTransaction(this.pool, async (client) => {
+      const key = required(input.idempotencyKey, 'Idempotency-Key', 160)
+      const fingerprint = requestFingerprint({ dealId: input.dealId, executionDate: input.executionDate, quantity: input.quantity, reference: input.reference?.trim() || '' })
+      const params = actor.role === 'sales' ? [input.dealId, actor.authUserId] : [input.dealId]
+      const deal = (await client.query<QueryResultRow & { id: string; committed_quantity: string; execution_start_date: string; execution_end_date: string; current_terms_version: number; status: string }>(`select td.* from trade_deals td where td.id=$1${visibleSql(actor)} for update`, params)).rows[0]
+      if (!deal) throw new HttpError(404, '采销业务不存在')
+      const replayId = await idempotencyReplay(client, 'execution', key, actor, fingerprint)
+      if (replayId) return (await loadExecutions(client, actor)).find((row) => row.id === replayId) ?? (() => { throw new HttpError(409, '幂等请求资源已不可见') })()
+      if (deal.status !== 'active') throw new HttpError(409, '仅进行中的业务可以录入执行')
+      const date = validDate(input.executionDate, '执行日期'); if (date < deal.execution_start_date || date > deal.execution_end_date) throw new HttpError(400, '执行日期不在业务执行区间')
+      if ((await client.query('select 1 from settlement_periods where deal_id=$1 and current_revision>0 limit 1', [deal.id])).rowCount) throw new HttpError(409, '已确认过结算的业务不能新增执行')
+      const quantity = dec(input.quantity, '执行数量', true, 3); const consumed = DecimalValue.parse((await client.query<{ total: string }>('select coalesce(sum(quantity),0)::text total from executions where deal_id=$1', [deal.id])).rows[0]!.total)
+      if (consumed.add(quantity).isGreaterThan(DecimalValue.parse(deal.committed_quantity))) throw new HttpError(409, '执行数量超过业务剩余数量')
+      const terms = (await loadDeals(client, { ...actor, role: 'admin' }, deal.id))[0]!.terms.find((term) => term.version === deal.current_terms_version)!
+      const termsId = (await client.query<{ id: string }>('select id from deal_terms_versions where deal_id=$1 and version=$2', [deal.id, deal.current_terms_version])).rows[0]!.id
+      const previous = (await loadExecutions(client, { ...actor, role: 'admin' }, deal.id)).filter((row) => row.termsVersion === terms.version)
+      const directCostTotal = sumDecimals(terms.directCosts.map((cost) => DecimalValue.parse(cost.amount)))
+      const sameTermsConsumed = sumDecimals(previous.map((row) => DecimalValue.parse(row.quantity)))
+      const accrued = directCostTotal.multiply(sameTermsConsumed.add(quantity)).divide(DecimalValue.parse(deal.committed_quantity))
+      const id = randomUUID(); const allocations = allocateMoneyByWeights(accrued, [...previous.map((row) => ({ key: row.id, weight: DecimalValue.parse(row.quantity) })), { key: id, weight: quantity }])
+      try { await client.query('insert into executions(id,deal_id,terms_version_id,execution_date,quantity,reference,created_by_auth_user_id,idempotency_key) values($1,$2,$3,$4,$5,$6,$7,$8)', [id, deal.id, termsId, date, quantity.toString(3), input.reference?.trim() || '', actor.authUserId, key]) }
+      catch (error) { if ((error as { code?: string }).code === '23505') throw new HttpError(409, 'Idempotency-Key 已被占用'); throw error }
+      await insertSnapshot(client, businessProfitSnapshot({ executionId: id, dealId: deal.id, termsVersion: terms.version, taxBasis: terms.taxBasis, quantity: quantity.toString(3), committedQuantity: deal.committed_quantity, purchaseUnitPrice: terms.purchaseUnitPrice, saleUnitPrice: terms.saleUnitPrice, purchasePriceBasis: terms.purchasePriceBasis, salePriceBasis: terms.salePriceBasis, directCosts: terms.directCosts, allocatedDirectCostAmount: allocations.get(id) }))
+      for (const row of previous) if (row.profitSnapshot.allocatedDirectCostAmount !== allocations.get(row.id)) await this.refreshSnapshot(client, row.id, actor, allocations.get(row.id))
+      await recordIdempotency(client, 'execution', key, actor, fingerprint, id)
+      await audit(client, actor, 'execution.posted', 'execution', id); return (await loadExecutions(client, actor)).find((row) => row.id === id)!
+    })
+  }
+  async listFreight(actor: RicherActor) {
+    const params = actor.role === 'sales' ? [actor.authUserId] : []
+    const rows = (await this.pool.query<QueryResultRow & { id: string; carrier_party_id: string; reference: string; amount: string; borne_by: FreightOrder['borneBy']; status: 'allocated'; created_at: Date }>(`select distinct fo.* from freight_orders fo join freight_allocations fa on fa.freight_order_id=fo.id join executions e on e.id=fa.execution_id join trade_deals td on td.id=e.deal_id where true${actor.role === 'sales' ? ' and td.owner_auth_user_id=$1' : ''} order by fo.created_at desc`, params)).rows
+    if (!rows.length) return []
+    const allocationParams: unknown[] = [rows.map((row) => row.id)]
+    const allocationScope = actor.role === 'sales' ? (allocationParams.push(actor.authUserId), ' and td.owner_auth_user_id=$2') : ''
+    const allocations = (await this.pool.query<QueryResultRow & { id: string; freight_order_id: string; execution_id: string; amount: string }>(`select fa.* from freight_allocations fa join executions e on e.id=fa.execution_id join trade_deals td on td.id=e.deal_id where fa.freight_order_id=any($1::text[])${allocationScope} order by fa.execution_id`, allocationParams)).rows
+    return rows.map((row): FreightOrder => { const visibleAllocations = allocations.filter((allocation) => allocation.freight_order_id === row.id); return { id: row.id, carrierPartyId: row.carrier_party_id, reference: row.reference, amount: actor.role === 'sales' ? sumDecimals(visibleAllocations.map((allocation) => DecimalValue.parse(allocation.amount))).toString(2) : row.amount, borneBy: row.borne_by, status: row.status, createdAt: nowIso(row.created_at), allocations: visibleAllocations.map((allocation) => ({ id: allocation.id, executionId: allocation.execution_id, amount: allocation.amount, basis: 'quantity' })) } })
+  }
+  async createFreight(input: CreateFreightInput, actor: RicherActor) {
+    return withTransaction(this.pool, async (client) => {
+      if (!Array.isArray(input.executionIds)) throw new HttpError(400, 'executionIds 必须是数组')
+      const key = required(input.idempotencyKey, 'Idempotency-Key', 160); const ids = [...new Set(input.executionIds)].sort(); if (!ids.length) throw new HttpError(400, '至少选择一条执行记录')
+      const borneBy = input.borneBy ?? 'company'; if (!['company', 'supplier', 'customer'].includes(borneBy)) throw new HttpError(400, 'borneBy 无效')
+      const fingerprint = requestFingerprint({ carrierPartyId: input.carrierPartyId, reference: input.reference.trim(), amount: input.amount, borneBy, executionIds: ids })
+      const total = dec(input.amount, '运费金额', true, 2)
+      const params: unknown[] = [ids]; let scope = ''; if (actor.role === 'sales') { params.push(actor.authUserId); scope = ' and td.owner_auth_user_id=$2' }
+      const candidates = (await client.query<QueryResultRow & { id: string; deal_id: string; quantity: string; owner_auth_user_id: string }>(`select e.id,e.deal_id,e.quantity,td.owner_auth_user_id from executions e join trade_deals td on td.id=e.deal_id where e.id=any($1::text[])${scope} order by e.id`, params)).rows
+      if (candidates.length !== ids.length) throw new HttpError(404, '执行记录不存在')
+      if (new Set(candidates.map((row) => row.owner_auth_user_id)).size !== 1) throw new HttpError(400, '一张运费单不能跨业务负责人分摊')
+      const dealIds = [...new Set(candidates.map((row) => row.deal_id))].sort(); await client.query('select id from trade_deals where id=any($1::text[]) order by id for update', [dealIds])
+      const replayId = await idempotencyReplay(client, 'freight', key, actor, fingerprint)
+      if (replayId) return (await this.loadFreight(client, actor, replayId))[0] ?? (() => { throw new HttpError(409, '幂等请求资源已不可见') })()
+      await this.requirePartyRole(client, input.carrierPartyId, 'carrier')
+      const executionRows = (await client.query<QueryResultRow & { id: string; deal_id: string; quantity: string }>(`select e.id,e.deal_id,e.quantity from executions e join trade_deals td on td.id=e.deal_id where e.id=any($1::text[])${scope} order by e.id for update of e`, params)).rows
+      if (executionRows.length !== ids.length) throw new HttpError(404, '执行记录不存在')
+      if ((await client.query('select 1 from settlement_periods sp join executions e on e.deal_id=sp.deal_id and e.execution_date between sp.period_start and sp.period_end where e.id=any($1::text[]) and sp.current_revision>0 limit 1', [ids])).rowCount) throw new HttpError(409, '已确认过的结算期间禁止新增运费分摊')
+      const shares = allocateMoneyByWeights(total, executionRows.map((row) => ({ key: row.id, weight: DecimalValue.parse(row.quantity) }))); const orderId = randomUUID()
+      try { await client.query('insert into freight_orders(id,carrier_party_id,reference,amount,borne_by,idempotency_key) values($1,$2,$3,$4,$5,$6)', [orderId, input.carrierPartyId, required(input.reference, '运费单号', 120), total.toString(2), borneBy, key]) } catch (error) { if ((error as { code?: string }).code === '23505') throw new HttpError(409, 'Idempotency-Key 已被占用'); throw error }
+      for (const row of executionRows) await client.query('insert into freight_allocations(id,freight_order_id,execution_id,amount) values($1,$2,$3,$4)', [randomUUID(), orderId, row.id, shares.get(row.id)])
+      if (borneBy === 'company') for (const row of executionRows) await this.refreshSnapshot(client, row.id, actor)
+      await recordIdempotency(client, 'freight', key, actor, fingerprint, orderId)
+      await audit(client, actor, 'freight.allocated', 'freight_order', orderId)
+      const allocations = (await client.query<QueryResultRow & { id: string; execution_id: string; amount: string }>('select * from freight_allocations where freight_order_id=$1 order by execution_id', [orderId])).rows
+      return { id: orderId, carrierPartyId: input.carrierPartyId, reference: input.reference.trim(), amount: total.toString(2), borneBy, status: 'allocated' as const, createdAt: new Date().toISOString(), allocations: allocations.map((row) => ({ id: row.id, executionId: row.execution_id, amount: row.amount, basis: 'quantity' as const })) }
+    })
+  }
+  private async loadFreight(queryable: Queryable, actor: RicherActor, id?: string) {
+    const params: unknown[] = []; let where = 'where true'; if (id) { params.push(id); where += ` and fo.id=$${params.length}` } if (actor.role === 'sales') { params.push(actor.authUserId); where += ` and td.owner_auth_user_id=$${params.length}` }
+    const rows = (await queryable.query<QueryResultRow & { id: string; carrier_party_id: string; reference: string; amount: string; borne_by: FreightOrder['borneBy']; status: 'allocated'; created_at: Date }>(`select distinct fo.* from freight_orders fo join freight_allocations fa on fa.freight_order_id=fo.id join executions e on e.id=fa.execution_id join trade_deals td on td.id=e.deal_id ${where} order by fo.created_at desc`, params)).rows
+    if (!rows.length) return []
+    const allocationParams: unknown[] = [rows.map((row) => row.id)]; const scope = actor.role === 'sales' ? (allocationParams.push(actor.authUserId), ' and td.owner_auth_user_id=$2') : ''
+    const allocations = (await queryable.query<QueryResultRow & { id: string; freight_order_id: string; execution_id: string; amount: string }>(`select fa.* from freight_allocations fa join executions e on e.id=fa.execution_id join trade_deals td on td.id=e.deal_id where fa.freight_order_id=any($1::text[])${scope} order by fa.execution_id`, allocationParams)).rows
+    return rows.map((row): FreightOrder => { const visibleAllocations = allocations.filter((allocation) => allocation.freight_order_id === row.id); return { id: row.id, carrierPartyId: row.carrier_party_id, reference: row.reference, amount: actor.role === 'sales' ? sumDecimals(visibleAllocations.map((allocation) => DecimalValue.parse(allocation.amount))).toString(2) : row.amount, borneBy: row.borne_by, status: row.status, createdAt: nowIso(row.created_at), allocations: visibleAllocations.map((allocation) => ({ id: allocation.id, executionId: allocation.execution_id, amount: allocation.amount, basis: 'quantity' })) } })
+  }
+  private async refreshSnapshot(client: PoolClient, executionId: string, actor: RicherActor, allocatedDirectCostAmount?: string) {
+    const execution = (await loadExecutions(client, { ...actor, role: 'admin' })).find((row) => row.id === executionId)!; const deal = (await loadDeals(client, { ...actor, role: 'admin' }, execution.dealId))[0]!; const terms = deal.terms.find((term) => term.version === execution.termsVersion)!
+    const freight = (await client.query<{ amount: string }>("select fa.amount from freight_allocations fa join freight_orders fo on fo.id=fa.freight_order_id where fa.execution_id=$1 and fo.borne_by='company'", [executionId])).rows.map((row) => row.amount)
+    await insertSnapshot(client, businessProfitSnapshot({ executionId, dealId: deal.id, termsVersion: terms.version, taxBasis: terms.taxBasis, quantity: execution.quantity, committedQuantity: deal.committedQuantity, purchaseUnitPrice: terms.purchaseUnitPrice, saleUnitPrice: terms.saleUnitPrice, purchasePriceBasis: terms.purchasePriceBasis, salePriceBasis: terms.salePriceBasis, directCosts: terms.directCosts, allocatedDirectCostAmount: allocatedDirectCostAmount ?? execution.profitSnapshot.allocatedDirectCostAmount, companyFreightAmounts: freight, revision: execution.profitSnapshot.revision + 1 }))
+  }
+
+  async listLegalContracts(actor: RicherActor, dealId?: string) {
+    const params: unknown[] = []; let where = 'where true'; if (dealId) { params.push(dealId); where += ` and lc.deal_id=$${params.length}` } if (actor.role === 'sales') { params.push(actor.authUserId); where += ` and td.owner_auth_user_id=$${params.length}` }
+    const rows = (await this.pool.query<QueryResultRow & { id: string; deal_id: string; direction: 'purchase' | 'sale'; party_id: string; contract_number: string; signed_date: string | null; created_at: Date }>(`select lc.* from legal_contracts lc join trade_deals td on td.id=lc.deal_id ${where} order by lc.created_at desc`, params)).rows
+    return rows.map((row): LegalContract => ({ id: row.id, dealId: row.deal_id, direction: row.direction, partyId: row.party_id, contractNumber: row.contract_number, signedDate: row.signed_date, createdAt: nowIso(row.created_at) }))
+  }
+
+  async createLegalContract(input: CreateLegalContractInput, actor: RicherActor) {
+    return withTransaction(this.pool, async (client) => {
+      if (input.direction !== 'purchase' && input.direction !== 'sale') throw new HttpError(400, '合同方向无效')
+      const params = actor.role === 'sales' ? [input.dealId, actor.authUserId] : [input.dealId]
+      if (!(await client.query(`select td.id from trade_deals td where td.id=$1${visibleSql(actor)} for update`, params)).rowCount) throw new HttpError(404, '采销业务不存在')
+      const deal = (await loadDeals(client, actor, input.dealId))[0]!; const terms = deal.terms.find((row) => row.version === deal.currentTermsVersion)!
+      const id = randomUUID(); const partyId = input.direction === 'purchase' ? terms.purchasePartyId : terms.salePartyId; const contractNumber = required(input.contractNumber, '合同编号', 120); const signedDate = input.signedDate ? validDate(input.signedDate, '签署日期') : null
+      try { await client.query('insert into legal_contracts(id,deal_id,direction,party_id,contract_number,signed_date) values($1,$2,$3,$4,$5,$6)', [id, deal.id, input.direction, partyId, contractNumber, signedDate]) } catch (error) { if ((error as { code?: string }).code === '23505') throw new HttpError(409, '法律合同已存在'); throw error }
+      await audit(client, actor, 'legal_contract.created', 'legal_contract', id)
+      return { id, dealId: deal.id, direction: input.direction, partyId, contractNumber, signedDate, createdAt: new Date().toISOString() } satisfies LegalContract
+    })
+  }
+
+  async listSettlementPeriods(actor: RicherActor) { return this.loadSettlementPeriods(this.pool, actor) }
+  private async loadSettlementPeriods(queryable: Queryable, actor: RicherActor, id?: string) {
+    const params: unknown[] = []; let where = 'where true'; if (id) { params.push(id); where += ` and sp.id=$${params.length}` } if (actor.role === 'sales') { params.push(actor.authUserId); where += ` and td.owner_auth_user_id=$${params.length}` }
+    const periods = (await queryable.query<QueryResultRow & { id: string; deal_id: string; party_id: string; direction: 'receivable' | 'payable'; period_start: string; period_end: string; status: SettlementPeriod['status']; current_revision: number; created_at: Date; updated_at: Date }>(`select sp.* from settlement_periods sp join trade_deals td on td.id=sp.deal_id ${where} order by sp.period_start desc`, params)).rows
+    if (!periods.length) return []
+    const ids = periods.map((row) => row.id)
+    const revisions = (await queryable.query<QueryResultRow & { id: string; period_id: string; revision_number: number; total_confirmed_amount: string; confirmed_by_auth_user_id: string; confirmed_at: Date }>('select * from settlement_revisions where period_id=any($1::text[]) order by revision_number', [ids])).rows
+    const revisionIds = revisions.map((row) => row.id)
+    const lines = revisionIds.length ? (await queryable.query<QueryResultRow & { id: string; revision_id: string; execution_id: string; estimated_amount: string; confirmed_amount: string; adjustment_amount: string }>('select * from settlement_lines where revision_id=any($1::text[]) order by execution_id', [revisionIds])).rows : []
+    const adjustments = (await queryable.query<QueryResultRow & { id: string; period_id: string; execution_id: string; amount: string; reason: string; created_at: Date }>('select * from adjustments where period_id=any($1::text[]) order by created_at', [ids])).rows
+    return periods.map((period): SettlementPeriod => ({ id: period.id, dealId: period.deal_id, partyId: period.party_id, direction: period.direction, periodStart: period.period_start, periodEnd: period.period_end, status: period.status, currentRevision: period.current_revision, createdAt: nowIso(period.created_at), updatedAt: nowIso(period.updated_at), revisions: revisions.filter((revision) => revision.period_id === period.id).map((revision) => ({ id: revision.id, periodId: period.id, revisionNumber: revision.revision_number, status: 'confirmed', totalConfirmedAmount: revision.total_confirmed_amount, confirmedByAuthUserId: revision.confirmed_by_auth_user_id, confirmedAt: nowIso(revision.confirmed_at), lines: lines.filter((line) => line.revision_id === revision.id).map((line) => ({ id: line.id, revisionId: revision.id, executionId: line.execution_id, estimatedAmount: line.estimated_amount, confirmedAmount: line.confirmed_amount, adjustmentAmount: line.adjustment_amount })) })), adjustments: adjustments.filter((adjustment) => adjustment.period_id === period.id).map((adjustment) => ({ id: adjustment.id, executionId: adjustment.execution_id, amount: adjustment.amount, reason: adjustment.reason, createdAt: nowIso(adjustment.created_at) })) }))
+  }
+  async createSettlementPeriod(input: CreateSettlementPeriodInput, actor: RicherActor) {
+    return withTransaction(this.pool, async (client) => {
+      if (!['receivable', 'payable'].includes(input.direction)) throw new HttpError(400, '结算方向无效')
+      const lockParams = actor.role === 'sales' ? [input.dealId, actor.authUserId] : [input.dealId]
+      if (!(await client.query(`select td.id from trade_deals td where td.id=$1${visibleSql(actor)} for update`, lockParams)).rowCount) throw new HttpError(404, '采销业务不存在')
+      const deal = (await loadDeals(client, actor, input.dealId))[0]!
+      const start = validDate(input.periodStart, '期间开始日期'); const end = validDate(input.periodEnd, '期间结束日期'); if (start > end) throw new HttpError(400, '期间结束日期不能早于开始日期')
+      const terms = deal.terms.at(-1)!; const id = randomUUID(); try { await client.query('insert into settlement_periods(id,deal_id,party_id,direction,period_start,period_end) values($1,$2,$3,$4,$5,$6)', [id, deal.id, input.direction === 'receivable' ? terms.salePartyId : terms.purchasePartyId, input.direction, start, end]) } catch (error) { if ((error as { code?: string }).code === '23505') throw new HttpError(409, '相同结算期间已存在'); throw error }
+      await audit(client, actor, 'settlement_period.created', 'settlement_period', id); return (await this.loadSettlementPeriods(client, actor, id))[0]!
+    })
+  }
+  async confirmSettlement(periodId: string, input: ConfirmSettlementInput, actor: RicherActor) {
+    return withTransaction(this.pool, async (client) => {
+      if (input.lines !== undefined && !Array.isArray(input.lines)) throw new HttpError(400, 'lines 必须是数组')
+      if (input.lines && new Set(input.lines.map((line) => line.executionId)).size !== input.lines.length) throw new HttpError(400, '确认明细不能重复')
+      const key = required(input.idempotencyKey, 'Idempotency-Key', 160); const fingerprint = requestFingerprint({ periodId, lines: [...(input.lines ?? [])].sort((left, right) => left.executionId.localeCompare(right.executionId)) })
+      const visibilityParams = actor.role === 'sales' ? [periodId, actor.authUserId] : [periodId]
+      const candidate = (await client.query<{ deal_id: string }>(`select sp.deal_id from settlement_periods sp join trade_deals td on td.id=sp.deal_id where sp.id=$1${visibleSql(actor)}`, visibilityParams)).rows[0]
+      if (!candidate) throw new HttpError(404, '结算期间不存在')
+      await client.query('select id from trade_deals where id=$1 for update', [candidate.deal_id])
+      const period = (await client.query<QueryResultRow & { id: string; deal_id: string; direction: 'receivable' | 'payable'; period_start: string; period_end: string; status: string; current_revision: number }>('select * from settlement_periods where id=$1 for update', [periodId])).rows[0]!
+      const replayId = await idempotencyReplay(client, `settlement:${periodId}`, key, actor, fingerprint)
+      if (replayId) return (await this.loadSettlementPeriods(client, actor, periodId))[0]!
+      if (period.status === 'confirmed') throw new HttpError(409, '结算期间已确认；请先重开再创建新修订')
+      await client.query('select id from executions where deal_id=$1 and execution_date between $2 and $3 order by id for update', [period.deal_id, period.period_start, period.period_end])
+      const executions = (await loadExecutions(client, { ...actor, role: 'admin' }, period.deal_id)).filter((row) => row.executionDate >= period.period_start && row.executionDate <= period.period_end); if (!executions.length) throw new HttpError(409, '结算期间没有可确认的执行记录')
+      const supplied = new Map((input.lines ?? []).map((line) => [line.executionId, dec(line.confirmedAmount, '确认金额', false, 2).toString(2)])); if ([...supplied.keys()].some((id) => !executions.some((row) => row.id === id))) throw new HttpError(400, '确认明细包含期间外执行记录')
+      const adjustmentRows = (await client.query<{ execution_id: string; amount: string }>('select execution_id,amount from adjustments where period_id=$1', [periodId])).rows; const revisionId = randomUUID(); const lines = executions.map((execution) => { const estimated = period.direction === 'receivable' ? execution.profitSnapshot.revenueAmount : execution.profitSnapshot.purchaseCostAmount; const adjustment = sumDecimals(adjustmentRows.filter((row) => row.execution_id === execution.id).map((row) => DecimalValue.parse(row.amount))).toString(2); const confirmed = decimalString(supplied.get(execution.id) ?? DecimalValue.parse(estimated).add(DecimalValue.parse(adjustment)).toString(2), '确认金额', 2, { nonNegative: true }); return { execution, estimated, adjustment, confirmed } }); const total = decimalString(sumDecimals(lines.map((line) => DecimalValue.parse(line.confirmed))).toString(2), '确认合计', 2, { nonNegative: true }); const revision = period.current_revision + 1
+      try { await client.query('insert into settlement_revisions(id,period_id,revision_number,total_confirmed_amount,confirmed_by_auth_user_id,idempotency_key) values($1,$2,$3,$4,$5,$6)', [revisionId, periodId, revision, total, actor.authUserId, key]) } catch (error) { if ((error as { code?: string }).code === '23505') throw new HttpError(409, '结算修订冲突'); throw error }
+      for (const line of lines) await client.query('insert into settlement_lines(id,revision_id,execution_id,estimated_amount,confirmed_amount,adjustment_amount) values($1,$2,$3,$4,$5,$6)', [randomUUID(), revisionId, line.execution.id, line.estimated, line.confirmed, line.adjustment]); await client.query("update settlement_periods set status='confirmed',current_revision=$2,updated_at=now() where id=$1", [periodId, revision]); await recordIdempotency(client, `settlement:${periodId}`, key, actor, fingerprint, revisionId); await audit(client, actor, 'settlement.confirmed', 'settlement_period', periodId); return (await this.loadSettlementPeriods(client, actor, periodId))[0]!
+    })
+  }
+  async reopenSettlement(periodId: string, reason: string, actor: RicherActor) {
+    return withTransaction(this.pool, async (client) => { required(reason, '重开原因', 500); const params = actor.role === 'sales' ? [periodId, actor.authUserId] : [periodId]; const candidate = (await client.query<{ deal_id: string }>(`select sp.deal_id from settlement_periods sp join trade_deals td on td.id=sp.deal_id where sp.id=$1${visibleSql(actor)}`, params)).rows[0]; if (!candidate) throw new HttpError(404, '结算期间不存在'); await client.query('select id from trade_deals where id=$1 for update', [candidate.deal_id]); const result = await client.query("update settlement_periods set status='reopened',updated_at=now() where id=$1 and status='confirmed' returning id", [periodId]); if (!result.rowCount) throw new HttpError(409, '只有已确认期间可以重开'); await audit(client, actor, 'settlement.reopened', 'settlement_period', periodId); return (await this.loadSettlementPeriods(client, actor, periodId))[0]! })
+  }
+  async addAdjustment(periodId: string, input: { executionId: string; amount: string; reason: string }, actor: RicherActor) {
+    return withTransaction(this.pool, async (client) => { const params = actor.role === 'sales' ? [periodId, actor.authUserId] : [periodId]; const candidate = (await client.query<{ deal_id: string }>(`select sp.deal_id from settlement_periods sp join trade_deals td on td.id=sp.deal_id where sp.id=$1${visibleSql(actor)}`, params)).rows[0]; if (!candidate) throw new HttpError(404, '结算期间不存在'); await client.query('select id from trade_deals where id=$1 for update', [candidate.deal_id]); const period = (await client.query<QueryResultRow & { deal_id: string; period_start: string; period_end: string; status: string }>('select * from settlement_periods where id=$1 for update', [periodId])).rows[0]!; if (period.status !== 'reopened') throw new HttpError(409, '只有重开的期间可以增加调整'); if (!(await client.query('select 1 from executions where id=$1 and deal_id=$2 and execution_date between $3 and $4 for update', [input.executionId, period.deal_id, period.period_start, period.period_end])).rowCount) throw new HttpError(400, '调整执行记录不属于该期间'); await client.query('insert into adjustments(id,period_id,execution_id,amount,reason,created_by_auth_user_id) values($1,$2,$3,$4,$5,$6)', [randomUUID(), periodId, input.executionId, dec(input.amount, '调整金额', false, 2).toString(2), required(input.reason, '调整原因', 500), actor.authUserId]); await audit(client, actor, 'settlement.adjustment_added', 'settlement_period', periodId); return (await this.loadSettlementPeriods(client, actor, periodId))[0]! })
+  }
+
+  async insertDocument(input: Omit<RicherDocument, 'id' | 'createdAt'>, actor: RicherActor) {
+    return withTransaction(this.pool, async (client) => { await this.assertDocumentTargetWith(client, input.linkedType, input.linkedId, actor); const id = randomUUID(); await client.query('insert into documents(id,file_name,mime_type,byte_size,sha256,storage_key,owner_auth_user_id) values($1,$2,$3,$4,$5,$6,$7)', [id, required(input.fileName, '文件名', 255), input.mimeType, input.byteSize, input.sha256, input.storageKey, actor.authUserId]); await client.query('insert into document_links(id,document_id,linked_type,linked_id) values($1,$2,$3,$4)', [randomUUID(), id, input.linkedType, input.linkedId]); await audit(client, actor, 'document.created', 'document', id); return { ...input, id, createdAt: new Date().toISOString() } })
+  }
+  private async assertDocumentTargetWith(queryable: Queryable, linkedType: RicherDocument['linkedType'], linkedId: string, actor: RicherActor) {
+    if (linkedType === 'party') { if (!(await queryable.query('select 1 from parties where id=$1', [linkedId])).rowCount) throw new HttpError(404, '文件关联对象不存在'); return }
+    const visible = linkedType === 'trade_deal' ? await loadDeals(queryable, actor, linkedId) : linkedType === 'execution' ? (await loadExecutions(queryable, actor)).filter((row) => row.id === linkedId) : linkedType === 'settlement_period' ? (await this.loadSettlementPeriods(queryable, actor, linkedId)) : (await queryable.query(`select lc.id from legal_contracts lc join trade_deals td on td.id=lc.deal_id where lc.id=$1${actor.role === 'sales' ? ' and td.owner_auth_user_id=$2' : ''}`, actor.role === 'sales' ? [linkedId, actor.authUserId] : [linkedId])).rows
+    if (!visible.length) throw new HttpError(404, '文件关联对象不存在')
+  }
+  async assertDocumentTarget(linkedType: RicherDocument['linkedType'], linkedId: string, actor: RicherActor) { await this.assertDocumentTargetWith(this.pool, linkedType, linkedId, actor) }
+  private async loadDocuments(actor: RicherActor, id?: string) {
+    const params: unknown[] = []; let filter = ''; if (id) { params.push(id); filter = ` and d.id=$${params.length}` } if (actor.role === 'sales') { params.push(actor.authUserId); filter += ` and (d.owner_auth_user_id=$${params.length} or (dl.linked_type='trade_deal' and exists(select 1 from trade_deals td where td.id=dl.linked_id and td.owner_auth_user_id=$${params.length})) or (dl.linked_type='execution' and exists(select 1 from executions e join trade_deals td on td.id=e.deal_id where e.id=dl.linked_id and td.owner_auth_user_id=$${params.length})) or (dl.linked_type='settlement_period' and exists(select 1 from settlement_periods sp join trade_deals td on td.id=sp.deal_id where sp.id=dl.linked_id and td.owner_auth_user_id=$${params.length})) or (dl.linked_type='legal_contract' and exists(select 1 from legal_contracts lc join trade_deals td on td.id=lc.deal_id where lc.id=dl.linked_id and td.owner_auth_user_id=$${params.length})))` }
+    const rows = (await this.pool.query<QueryResultRow & { id: string; file_name: string; mime_type: string; byte_size: number; sha256: string; storage_key: string; owner_auth_user_id: string; created_at: Date; linked_type: RicherDocument['linkedType']; linked_id: string }>(`select d.*,dl.linked_type,dl.linked_id from documents d join document_links dl on dl.document_id=d.id where true${filter} order by d.created_at desc`, params)).rows
+    return rows.map((row): RicherDocument => ({ id: row.id, fileName: row.file_name, mimeType: row.mime_type, byteSize: row.byte_size, sha256: row.sha256, storageKey: row.storage_key, linkedType: row.linked_type, linkedId: row.linked_id, ownerAuthUserId: row.owner_auth_user_id, createdAt: nowIso(row.created_at) }))
+  }
+  async listDocuments(actor: RicherActor) { return this.loadDocuments(actor) }
+  async getDocument(id: string, actor: RicherActor) { return (await this.loadDocuments(actor, id))[0] ?? null }
+  async reportingSummary(actor: RicherActor): Promise<ReportingSummary> {
+    const owner = actor.role === 'sales' ? actor.authUserId : null
+    const amounts = (await this.pool.query<{ revenue: string; purchase: string; freight: string; direct: string; margin: string; count: number }>(`with latest as (select distinct on(ps.execution_id) ps.* from profit_snapshots ps order by ps.execution_id,ps.revision desc) select coalesce(sum(revenue_amount),0)::text revenue,coalesce(sum(purchase_cost_amount),0)::text purchase,coalesce(sum(freight_cost_amount),0)::text freight,coalesce(sum(allocated_direct_cost_amount),0)::text direct,coalesce(sum(contribution_margin_amount),0)::text margin,count(*)::int count from latest l join executions e on e.id=l.execution_id join trade_deals td on td.id=e.deal_id where ($1::text is null or td.owner_auth_user_id=$1)`, [owner])).rows[0]!
+    const positions = (await this.pool.query<{ receivable: string; payable: string }>(`with latest_revision as (select distinct on(sr.period_id) sr.* from settlement_revisions sr order by sr.period_id,sr.revision_number desc) select coalesce(sum(lr.total_confirmed_amount) filter(where sp.direction='receivable'),0)::text receivable,coalesce(sum(lr.total_confirmed_amount) filter(where sp.direction='payable'),0)::text payable from latest_revision lr join settlement_periods sp on sp.id=lr.period_id join trade_deals td on td.id=sp.deal_id where sp.status='confirmed' and ($1::text is null or td.owner_auth_user_id=$1)`, [owner])).rows[0]!
+    return { scope: owner ? 'owner' : 'global', estimatedRevenueAmount: DecimalValue.parse(amounts.revenue).toString(2), estimatedPurchaseCostAmount: DecimalValue.parse(amounts.purchase).toString(2), estimatedFreightCostAmount: DecimalValue.parse(amounts.freight).toString(2), estimatedDirectCostAmount: DecimalValue.parse(amounts.direct).toString(2), estimatedContributionMarginAmount: DecimalValue.parse(amounts.margin).toString(2), estimatedNetReceivablePosition: DecimalValue.parse(positions.receivable).subtract(DecimalValue.parse(positions.payable)).toString(2), executionCount: amounts.count, generatedAt: new Date().toISOString() }
+  }
+  async rebuildReporting(actor: RicherActor) { const summary = await this.reportingSummary(actor); await withTransaction(this.pool, async (client) => { const owner = actor.role === 'sales' ? actor.authUserId : '__global__'; await client.query('insert into reporting_projections(id,owner_auth_user_id,projection_type,payload) values($1,$2,\'summary\',$3::jsonb) on conflict(owner_auth_user_id,projection_type) do update set payload=excluded.payload,rebuilt_at=now()', [randomUUID(), owner, JSON.stringify(summary)]); await audit(client, actor, 'reporting.rebuilt', 'reporting_projection', owner) }); return summary }
+  async listAudit() { const rows = (await this.pool.query<QueryResultRow & { id: string; action: string; actor_auth_user_id: string; target_type: string; target_id: string; reason: string; created_at: Date }>('select * from audit_events order by created_at desc limit 500')).rows; return rows.map((row): AuditEvent => ({ id: row.id, action: row.action, actorAuthUserId: row.actor_auth_user_id, targetType: row.target_type, targetId: row.target_id, reason: row.reason, createdAt: nowIso(row.created_at) })) }
+}

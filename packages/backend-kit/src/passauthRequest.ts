@@ -12,7 +12,7 @@ export type CreateHttpError = (status: number, message: string) => Error
 
 export interface AuthenticatePassAuthModuleRequestOptions {
   cookieHeader: string | undefined
-  moduleKey: Extract<TradaModuleKeyDto, 'seal' | 'expenses'>
+  moduleKey: Extract<TradaModuleKeyDto, 'seal' | 'expenses' | 'richer'>
   appLabel: string
   platformAuthMode?: PlatformAuthMode
   platformAuthVerifyUrl?: string

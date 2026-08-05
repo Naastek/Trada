@@ -126,6 +126,29 @@ function createProvisioningModuleAdminClient(provisionedModules: ModuleKey[] = [
         updatedAt: '2026-05-01T00:00:00.000Z',
       }
     },
+    async provisionRicherProfile(authUserId, input) {
+      provisionedModules.push('richer')
+      return {
+        authUserId,
+        id: `richer-${authUserId}`,
+        displayName: input.displayName,
+        role: input.targetIsPlatformAdmin ? 'admin' : input.defaultRole,
+        status: 'active',
+        createdAt: '2026-05-01T00:00:00.000Z',
+        updatedAt: '2026-05-01T00:00:00.000Z',
+      }
+    },
+    async getRicherProfile(authUserId) {
+      return {
+        authUserId,
+        id: `richer-${authUserId}`,
+        displayName: `User ${authUserId}`,
+        role: 'sales',
+        status: 'active',
+        createdAt: '2026-05-01T00:00:00.000Z',
+        updatedAt: '2026-05-01T00:00:00.000Z',
+      }
+    },
   }
 }
 
@@ -169,7 +192,7 @@ describe('PassAuth module grants', () => {
       })
     }
 
-    expect(provisionedModules).toEqual(['formdesk', 'stoka', 'seal'])
+    expect(provisionedModules).toEqual(['formdesk', 'stoka', 'seal', 'richer'])
   })
 
   it('allows a platform admin to grant FormDesk access', async () => {
@@ -197,6 +220,7 @@ describe('PassAuth module grants', () => {
       { accountId: target.id, moduleKey: 'stoka', enabled: false },
       { accountId: target.id, moduleKey: 'seal', enabled: false },
       { accountId: target.id, moduleKey: 'expenses', enabled: false },
+      { accountId: target.id, moduleKey: 'richer', enabled: false },
     ])
 
     const auditLog = repository.listAuditLogs().find((log) => log.action === 'update_module_grant')

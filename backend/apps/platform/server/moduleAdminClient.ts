@@ -22,6 +22,8 @@ export interface FormDeskPermissionProfile {
 export type FormDeskRole = 'admin' | 'user'
 export type StokaRole = 'admin' | 'planner' | 'sales_assistant' | 'key_account' | 'upstream_china' | 'upstream_singapore' | 'dashboard_viewer'
 export type StokaLocalStatus = 'active' | 'inactive'
+export type RicherRole = 'admin' | 'finance' | 'sales'
+export type RicherLocalStatus = 'active' | 'inactive'
 
 export interface StokaCustomerPermissionOption {
   id: string
@@ -77,6 +79,16 @@ export interface SealPermissionProfile {
   updatedAt: unknown
 }
 
+export interface RicherPermissionProfile {
+  authUserId: string
+  id: string
+  displayName: string
+  role: RicherRole
+  status: RicherLocalStatus
+  createdAt: unknown
+  updatedAt: unknown
+}
+
 export interface ModulePermissionContext {
   targetIsPlatformAdmin: boolean
 }
@@ -122,6 +134,10 @@ export interface ModuleBusinessPermissions {
     profile: SealPermissionProfile | null
     pagePermissions?: ModulePagePermissionState
     note?: string
+  }
+  richer: {
+    profile: RicherPermissionProfile | null
+    effectiveRole?: RicherRole
   }
 }
 
@@ -203,6 +219,11 @@ export interface StokaProfileProvisionInput extends ModuleProfileProvisionInput 
   defaultRole: StokaRole
 }
 
+export interface RicherProfileProvisionInput extends ModuleProfileProvisionInput {
+  defaultRole: RicherRole
+  targetIsPlatformAdmin: boolean
+}
+
 export interface ModuleAdminClient {
   getAccountDisplayName?(authUserId: string): Promise<string | null>
   getFormDeskProfile?(authUserId: string): Promise<FormDeskPermissionProfile | null>
@@ -272,12 +293,31 @@ export interface ModuleAdminClient {
     authUserId: string,
     input: PagePermissionOverrideUpdateInput,
   ): Promise<{ pagePermissions: ModulePagePermissionState }>
+  getRicherProfile?(authUserId: string, context?: ModulePermissionContext): Promise<RicherPermissionProfile | null>
+  provisionRicherProfile?(
+    authUserId: string,
+    input: RicherProfileProvisionInput,
+  ): Promise<RicherPermissionProfile>
+  getRicherPermissions?(authUserId: string, context?: ModulePermissionContext): Promise<ModuleBusinessPermissions['richer']>
+  setRicherRole?(
+    authUserId: string,
+    input: {
+      role: RicherRole
+      status: RicherLocalStatus
+      reason: string
+      actorAuthUserId: string
+      actorUsername?: string
+      actorDisplayName?: string
+      targetIsPlatformAdmin: boolean
+    },
+  ): Promise<{ profile: RicherPermissionProfile; effectiveRole: RicherRole }>
 }
 
 interface CreateHttpModuleAdminClientOptions {
   formdeskBaseUrl?: string
   stokaBaseUrl?: string
   sealBaseUrl?: string
+  richerBaseUrl?: string
   internalToken?: string
   requestTimeoutMs?: number
 }
@@ -443,6 +483,12 @@ function roleLabel(moduleKey: ModuleKey, role: string, payload: Record<string, u
     if (role === 'admin') return 'Seal 管理员'
     if (role === 'operator') return '用印员'
     if (role === 'viewer') return '查阅员'
+  }
+
+  if (moduleKey === 'richer') {
+    if (role === 'admin') return '管理员'
+    if (role === 'finance') return '财务'
+    if (role === 'sales') return '业务员'
   }
 
   return role
@@ -665,12 +711,14 @@ export function createModuleConnectionDiagnostics({
   formdeskBaseUrl,
   stokaBaseUrl,
   sealBaseUrl,
+  richerBaseUrl,
   internalToken,
   requestTimeoutMs,
 }: CreateHttpModuleAdminClientOptions): ModuleConnectionDiagnosticsProvider {
   const normalizedFormDeskBaseUrl = normalizeBaseUrl(formdeskBaseUrl)
   const normalizedStokaBaseUrl = normalizeBaseUrl(stokaBaseUrl)
   const normalizedSealBaseUrl = normalizeBaseUrl(sealBaseUrl)
+  const normalizedRicherBaseUrl = normalizeBaseUrl(richerBaseUrl)
   const normalizedInternalToken = internalToken?.trim()
   const timeoutMs = requestTimeout(requestTimeoutMs)
 
@@ -753,6 +801,7 @@ export function createModuleConnectionDiagnostics({
     checkModule('formdesk', normalizedFormDeskBaseUrl),
     checkModule('stoka', normalizedStokaBaseUrl),
     checkModule('seal', normalizedSealBaseUrl),
+    checkModule('richer', normalizedRicherBaseUrl),
   ])
 }
 
@@ -760,12 +809,14 @@ export function createHttpModuleAdminClient({
   formdeskBaseUrl,
   stokaBaseUrl,
   sealBaseUrl,
+  richerBaseUrl,
   internalToken,
   requestTimeoutMs,
 }: CreateHttpModuleAdminClientOptions): ModuleAdminClient | null {
   const normalizedFormDeskBaseUrl = normalizeBaseUrl(formdeskBaseUrl)
   const normalizedStokaBaseUrl = normalizeBaseUrl(stokaBaseUrl)
   const normalizedSealBaseUrl = normalizeBaseUrl(sealBaseUrl)
+  const normalizedRicherBaseUrl = normalizeBaseUrl(richerBaseUrl)
   const normalizedInternalToken = internalToken?.trim()
   const timeoutMs = requestTimeout(requestTimeoutMs)
 
@@ -773,7 +824,7 @@ export function createHttpModuleAdminClient({
     return null
   }
 
-  if (!normalizedFormDeskBaseUrl && !normalizedStokaBaseUrl && !normalizedSealBaseUrl) {
+  if (!normalizedFormDeskBaseUrl && !normalizedStokaBaseUrl && !normalizedSealBaseUrl && !normalizedRicherBaseUrl) {
     return null
   }
 
@@ -808,6 +859,14 @@ export function createHttpModuleAdminClient({
     return normalizedSealBaseUrl
   }
 
+  function requireRicherBaseUrl() {
+    if (!normalizedRicherBaseUrl) {
+      throw new ModuleAdminHttpError(503, '管理会计模块权限管理未配置')
+    }
+
+    return normalizedRicherBaseUrl
+  }
+
   const getFormDeskProfileResponse = (authUserId: string) =>
     nullableRequest(() =>
       requestJson<{ profile: FormDeskPermissionProfile }>(
@@ -835,19 +894,30 @@ export function createHttpModuleAdminClient({
       ),
     )
 
+  const getRicherProfileResponse = (authUserId: string, context?: ModulePermissionContext) =>
+    nullableRequest(() =>
+      requestJson<{ profile: RicherPermissionProfile; effectiveRole?: RicherRole }>(
+        requireRicherBaseUrl(),
+        normalizedInternalToken,
+        `/users/${encodeURIComponent(authUserId)}/profile${targetPlatformAdminQuery(context)}`,
+      ),
+    )
+
   return {
     async getAccountDisplayName(authUserId) {
-      const [formDeskResult, stokaResult, sealResult] = await Promise.allSettled([
+      const [formDeskResult, stokaResult, sealResult, richerResult] = await Promise.allSettled([
         getFormDeskProfileResponse(authUserId),
         getStokaProfileResponse(authUserId),
         getSealProfileResponse(authUserId),
+        getRicherProfileResponse(authUserId),
       ])
       const formDeskDisplayName =
         formDeskResult.status === 'fulfilled' ? formDeskResult.value?.profile.displayName.trim() : ''
       const stokaDisplayName = stokaResult.status === 'fulfilled' ? stokaResult.value?.profile.displayName.trim() : ''
       const sealDisplayName = sealResult.status === 'fulfilled' ? sealResult.value?.profile.displayName.trim() : ''
+      const richerDisplayName = richerResult.status === 'fulfilled' ? richerResult.value?.profile.displayName.trim() : ''
 
-      return formDeskDisplayName || stokaDisplayName || sealDisplayName || null
+      return formDeskDisplayName || stokaDisplayName || sealDisplayName || richerDisplayName || null
     },
 
     async getFormDeskProfile(authUserId) {
@@ -1138,6 +1208,43 @@ export function createHttpModuleAdminClient({
       return {
         pagePermissions: normalizeSealPermissions(response).pagePermissions as ModulePagePermissionState,
       }
+    },
+
+    async getRicherProfile(authUserId, context) {
+      return (await getRicherProfileResponse(authUserId, context))?.profile ?? null
+    },
+
+    async provisionRicherProfile(authUserId, input) {
+      const response = await requestJson<{ profile: RicherPermissionProfile }>(
+        requireRicherBaseUrl(),
+        normalizedInternalToken,
+        `/users/${encodeURIComponent(authUserId)}/profile`,
+        {
+          method: 'PUT',
+          body: JSON.stringify(input),
+        },
+      )
+      return response.profile
+    },
+
+    async getRicherPermissions(authUserId, context) {
+      const response = await getRicherProfileResponse(authUserId, context)
+      return {
+        profile: response?.profile ?? null,
+        ...(response?.effectiveRole ? { effectiveRole: response.effectiveRole } : {}),
+      }
+    },
+
+    async setRicherRole(authUserId, input) {
+      return requestJson<{ profile: RicherPermissionProfile; effectiveRole: RicherRole }>(
+        requireRicherBaseUrl(),
+        normalizedInternalToken,
+        `/users/${encodeURIComponent(authUserId)}/role`,
+        {
+          method: 'PUT',
+          body: JSON.stringify(input),
+        },
+      )
     },
   }
 }

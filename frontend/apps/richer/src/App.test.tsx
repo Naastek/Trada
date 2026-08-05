@@ -1,0 +1,86 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import App from './App'
+
+const actor = { authUserId: 'u-1', username: 'lin', displayName: '林可', role: 'admin' as const, isPlatformAdmin: false }
+const API = '/trada/richer/api'
+const deal = { id: 'd-1', code: 'TD-001', category: '铜精矿', ownerAuthUserId: 'u-1', committedQuantity: '100.000', executionStartDate: '2026-08-01', executionEndDate: '2026-08-31', currency: 'CNY' as const, status: 'active' as const, currentTermsVersion: 1, terms: [{ version: 1, taxBasis: 'tax_inclusive' as const, purchasePartyId: 'p-s', salePartyId: 'p-c', purchaseUnitPrice: '100', saleUnitPrice: '130', purchasePriceBasis: 'delivered' as const, salePriceBasis: 'delivered' as const, purchasePaymentDays: 0, salePaymentDays: 0, directCosts: [], createdAt: '2026-08-01T00:00:00Z' }], createdAt: '2026-08-01T00:00:00Z', updatedAt: '2026-08-01T00:00:00Z' }
+const execution = { id: 'e-1', dealId: 'd-1', termsVersion: 1, executionDate: '2026-08-02', quantity: '10.000', reference: 'EX-001', status: 'posted' as const, createdByAuthUserId: 'u-1', createdAt: '2026-08-02T00:00:00Z', profitSnapshot: { id: 'ps-1', executionId: 'e-1', dealId: 'd-1', termsVersion: 1, revision: 1, policyVersion: 'richer-contribution-v1', taxBasis: 'tax_inclusive' as const, quantity: '10.000', revenueAmount: '1300.00', purchaseCostAmount: '1000.00', freightCostAmount: '0.00', allocatedDirectCostAmount: '0.00', contributionMarginAmount: '300.00', contributionMarginRate: '23.08', inputHash: 'hash', createdAt: '2026-08-02T00:00:00Z' } }
+const legalContract = { id: 'lc-1', dealId: 'd-1', direction: 'purchase' as const, partyId: 'p-s', contractNumber: 'PO-001', signedDate: '2026-08-01', createdAt: '2026-08-01T00:00:00Z' }
+const responses: Record<string, unknown> = {
+  [`${API}/bootstrap`]: { actor, capabilities: { manageMasterData: true, settle: true, globalReporting: true }, currency: 'CNY', taxBasisRequired: true },
+  [`${API}/parties`]: { parties: [{ id: 'p-s', name: '上海供应商', taxId: null, roles: ['supplier'], contactName: null, contactPhone: null, status: 'active', createdAt: '', updatedAt: '' }, { id: 'p-c', name: '广州客户', taxId: null, roles: ['customer'], contactName: null, contactPhone: null, status: 'active', createdAt: '', updatedAt: '' }, { id: 'p-t', name: '物流商', taxId: null, roles: ['carrier'], contactName: null, contactPhone: null, status: 'active', createdAt: '', updatedAt: '' }] },
+  [`${API}/trade-deals`]: { tradeDeals: [deal] }, [`${API}/legal-contracts`]: { legalContracts: [legalContract] }, [`${API}/executions`]: { executions: [execution] }, [`${API}/freight-orders`]: { freightOrders: [] }, [`${API}/settlement-periods`]: { settlementPeriods: [] }, [`${API}/documents`]: { documents: [] },
+  [`${API}/reporting/summary`]: { summary: { scope: 'global', estimatedRevenueAmount: '1300.00', estimatedPurchaseCostAmount: '1000.00', estimatedFreightCostAmount: '0.00', estimatedDirectCostAmount: '0.00', estimatedContributionMarginAmount: '300.00', estimatedNetReceivablePosition: '1300.00', executionCount: 1, generatedAt: '2026-08-02T00:00:00Z' } },
+  [`${API}/audit`]: { auditEvents: [{ id: 'a-1', action: 'execution.posted', actorAuthUserId: 'u-1', targetType: 'execution', targetId: 'e-1', reason: 'Richer business operation', createdAt: '2026-08-02T00:00:00Z' }] },
+}
+function json(body: unknown, status = 200) { return Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })) }
+function mockApi(overrides: Record<string, unknown> = {}, postStatus = 201) {
+  const fetch = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input); const body = { ...responses, ...overrides }[url]
+    if (init?.method === 'POST') {
+      if (url.endsWith('/auth/logout')) return json({ ok: true })
+      return json({ message: '往来单位名称或税号已存在' }, postStatus)
+    }
+    return json(body ?? { message: 'not found' }, body ? 200 : 404)
+  })
+  vi.stubGlobal('fetch', fetch); return fetch
+}
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
+
+describe('Richer management accounting workspace', () => {
+  it('loads every real Richer read envelope and shows global scope', async () => {
+    const fetch = mockApi(); render(<App />)
+    expect(await screen.findByText('预估贡献毛利')).toBeInTheDocument()
+    for (const path of Object.keys(responses)) expect(fetch).toHaveBeenCalledWith(path, expect.any(Object))
+    expect(screen.getByText('全局业务')).toBeInTheDocument()
+  })
+  it('contains oversized decimal metrics and renders PostgreSQL execution timestamps as business dates', async () => {
+    const huge = '11999999999980014.48'
+    mockApi({ [`${API}/executions`]: { executions: [{ ...execution, executionDate: '2026-08-02T16:00:00.000Z' }] }, [`${API}/reporting/summary`]: { summary: { scope: 'global', estimatedRevenueAmount: huge, estimatedPurchaseCostAmount: '0.00', estimatedFreightCostAmount: '0.00', estimatedDirectCostAmount: '0.00', estimatedContributionMarginAmount: huge, estimatedNetReceivablePosition: huge, executionCount: 1, generatedAt: '2026-08-02T00:00:00Z' } } })
+    render(<App />); expect((await screen.findAllByTitle(huge))[0].closest('.richer-metric')).toHaveClass('richer-metric--positive')
+    expect(screen.getByText('2026-08-02')).toBeInTheDocument(); expect(screen.queryByText('2026-08-02T16:00:00.000Z')).not.toBeInTheDocument()
+  })
+  it('opens a single-column, accessible mobile drawer with compact account actions', async () => {
+    mockApi(); render(<App />); await screen.findByText('预估贡献毛利'); fireEvent.click(screen.getByRole('button', { name: '打开手机菜单' }))
+    const drawer = screen.getByRole('navigation', { name: '手机导航' }); expect(drawer).toHaveClass('mobile-menu')
+    const content = drawer.querySelector('.richer-mobile-menu-content'); expect(content).not.toBeNull(); expect(content?.querySelector('nav')).toBeNull()
+    expect(content?.querySelector('.richer-mobile-menu__nav')).not.toBeNull(); expect(content?.textContent).toContain('总览'); expect(content?.textContent).toContain('林可'); expect(screen.getByRole('button', { name: '退出登录' })).toBeInTheDocument()
+  })
+  it('keeps backend write failures visible instead of reporting success', async () => {
+    const fetch = mockApi({}, 409); render(<App />)
+    await screen.findByText('预估贡献毛利'); fireEvent.click(screen.getByText('往来单位')); fireEvent.click(screen.getByRole('button', { name: '新增' })); fireEvent.change(screen.getByLabelText('单位名称'), { target: { value: '重复单位' } }); fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith(`${API}/parties`, expect.objectContaining({ method: 'POST' })))
+    expect(await screen.findByText('往来单位名称或税号已存在')).toBeInTheDocument()
+  })
+  it('lists legal contracts and opens a procurement or sales contract form from its deal', async () => {
+    mockApi(); render(<App />); await screen.findByText('预估贡献毛利'); fireEvent.click(screen.getByRole('button', { name: '采销业务' }))
+    expect(await screen.findByText('PO-001')).toBeInTheDocument(); expect(screen.getByText('采购合同')).toBeInTheDocument(); expect(screen.getByText('上海供应商')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '新增合同' })); expect(await screen.findByRole('heading', { name: '新增采购或销售合同' })).toBeInTheDocument(); expect(screen.getByText('合同方向')).toBeInTheDocument(); expect(screen.getByLabelText('合同编号')).toBeInTheDocument()
+  })
+  it('renders a 401 as a PassAuth redirect and 403 as a durable access denial', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => json({ message: '请先登录 PassAuth' }, 401))); const first = render(<App />); expect(await screen.findByRole('heading', { name: 'PassAuth 登录' })).toBeInTheDocument(); first.unmount()
+    vi.stubGlobal('fetch', vi.fn(() => json({ message: 'Richer 本地账号不存在或已停用' }, 403))); render(<App />); expect(await screen.findByText('暂无 Richer 访问权限')).toBeInTheDocument()
+  })
+  it('confirms every execution inside a period and never includes an out-of-period execution', async () => {
+    const insideExecution = { ...execution, id: 'e-2', executionDate: '2026-08-03', reference: 'EX-002', profitSnapshot: { ...execution.profitSnapshot, id: 'ps-2', executionId: 'e-2' } }
+    const outsideExecution = { ...execution, id: 'e-out', executionDate: '2026-09-01', reference: 'EX-OUT', profitSnapshot: { ...execution.profitSnapshot, id: 'ps-out', executionId: 'e-out' } }
+    const period = { id: 's-1', dealId: 'd-1', partyId: 'p-c', direction: 'receivable' as const, periodStart: '2026-08-01', periodEnd: '2026-08-31', status: 'open' as const, currentRevision: 0, revisions: [], adjustments: [], createdAt: '', updatedAt: '' }
+    const fetch = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (init?.method === 'POST' && url.endsWith('/confirm')) return json({ settlementPeriod: period })
+      const body = { ...responses, [`${API}/executions`]: { executions: [execution, insideExecution, outsideExecution] }, [`${API}/settlement-periods`]: { settlementPeriods: [period] } }[url]
+      return json(body ?? { message: 'not found' }, body ? 200 : 404)
+    })
+    vi.stubGlobal('fetch', fetch); render(<App />)
+    await screen.findByText('预估贡献毛利'); fireEvent.click(screen.getByText('对账结算')); fireEvent.click(screen.getByRole('button', { name: '确认' }))
+    expect(await screen.findByText('确认会锁定整个结算期间并生成新的不可覆盖修订版本；请逐行核对本期间所有执行记录。')).toBeInTheDocument()
+    expect(screen.getByText('EX-001')).toBeInTheDocument(); expect(screen.getByText('EX-002')).toBeInTheDocument(); expect(screen.queryByText('EX-OUT')).not.toBeInTheDocument()
+    const firstAmount = screen.getByLabelText('执行记录 EX-001 确认金额'); const secondAmount = screen.getByLabelText('执行记录 EX-002 确认金额'); expect(firstAmount).toHaveAttribute('required'); expect(secondAmount).toHaveAttribute('required'); fireEvent.change(firstAmount, { target: { value: '1300.00' } }); fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    expect(await screen.findByText('请逐行填写本期间全部执行记录的确认金额。')).toBeInTheDocument(); expect(fetch.mock.calls.some(([url]) => String(url).endsWith('/confirm'))).toBe(false)
+    fireEvent.change(secondAmount, { target: { value: '650.00' } }); fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith(`${API}/settlement-periods/s-1/confirm`, expect.any(Object)))
+    const request = fetch.mock.calls.find(([url]) => String(url).endsWith('/confirm')) as unknown as [RequestInfo | URL, RequestInit]
+    expect(JSON.parse(request[1].body as string).lines).toEqual([{ executionId: 'e-1', confirmedAmount: '1300.00' }, { executionId: 'e-2', confirmedAmount: '650.00' }])
+  })
+})

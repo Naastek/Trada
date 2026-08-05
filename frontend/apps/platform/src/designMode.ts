@@ -160,6 +160,21 @@ const businessPermissions: BusinessPermissions = {
       note: 'Seal 的印章、签名、用印记录和归档权限仍由 Seal 应用维护。',
     },
   },
+  richer: {
+    ok: true,
+    data: {
+      profile: {
+        authUserId: adminAccount.id,
+        id: 'DESIGN-RICHER-PROFILE',
+        displayName: adminAccount.displayName,
+        role: 'admin',
+        status: 'active',
+        createdAt: now,
+        updatedAt: now,
+      },
+      effectiveRole: 'admin',
+    },
+  },
 }
 
 function moduleAccessStatusForAccount(account: AccountWithGrants): ModuleAccessStatusResponse {
@@ -211,6 +226,16 @@ const connections: ModuleConnectionDiagnostic[] = [
     label: 'Seal',
     configured: true,
     baseUrl: { origin: 'http://127.0.0.1:5177', path: '/seal/api' },
+    status: 'ok',
+    errorCategory: null,
+    message: 'Design Mode fixture',
+    checkedAt: now,
+  },
+  {
+    moduleKey: 'richer',
+    label: '管理会计',
+    configured: true,
+    baseUrl: { origin: 'http://127.0.0.1:8795', path: '/internal/platform' },
     status: 'ok',
     errorCategory: null,
     message: 'Design Mode fixture',
@@ -362,6 +387,13 @@ export function createPlatformDesignModeFetch(): typeof fetch {
 
     if (pathname.includes('/business-permissions/stoka/default-managed-customers')) {
       return jsonResponse({ profile: businessPermissions.stoka.ok ? businessPermissions.stoka.data.profile : null })
+    }
+
+    if (pathname.includes('/business-permissions/richer/role')) {
+      return jsonResponse({
+        profile: businessPermissions.richer.ok ? businessPermissions.richer.data.profile : null,
+        effectiveRole: businessPermissions.richer.ok ? businessPermissions.richer.data.effectiveRole : undefined,
+      })
     }
 
     if (pathname.includes('/module-grants/')) {

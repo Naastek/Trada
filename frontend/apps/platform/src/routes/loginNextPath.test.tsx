@@ -22,6 +22,7 @@ describe('login destination paths', () => {
       'stoka',
       'seal',
       'expenses',
+      'richer',
       'passauth',
     ])
     expect([...TRADA_APP_SWITCH_OPTIONS.map((option) => option.key)].sort()).toEqual(
@@ -67,5 +68,14 @@ describe('login destination paths', () => {
 
     expect(selectedDestination).toBe('/trada/expenses/?view=rules')
     expect(loginDestinationLaunchUrl(selectedDestination!)).toBe('http://127.0.0.1:5179/?view=rules')
+  })
+
+  it('launches a selected Richer destination through its configured dev origin', () => {
+    vi.stubEnv('VITE_RICHER_WEB_ORIGIN', 'http://127.0.0.1:5180/')
+
+    const selectedDestination = safeNextPath('/trada/richer/?view=deals')
+
+    expect(selectedDestination).toBe('/trada/richer/?view=deals')
+    expect(loginDestinationLaunchUrl(selectedDestination!)).toBe('http://127.0.0.1:5180/?view=deals')
   })
 })

@@ -25,6 +25,8 @@ import {
   type ModuleAdminClient,
   type ModuleConnectionDiagnosticsProvider,
   type FormDeskRole,
+  type RicherLocalStatus,
+  type RicherRole,
   type StokaLocalStatus,
   type StokaRole,
 } from './moduleAdminClient.js'
@@ -684,7 +686,23 @@ async function ensureSealProfile(
   return moduleAdminClient.provisionSealProfile(account.id, moduleProfileProvisionInput(account, actor))
 }
 
-type ModuleProfileStrategy = 'formdesk' | 'stoka' | 'seal' | 'profileless'
+async function ensureRicherProfile(
+  moduleAdminClient: ModuleAdminClient,
+  account: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
+  actor: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
+) {
+  if (!moduleAdminClient.provisionRicherProfile) {
+    throw new ModuleAdminHttpError(503, '管理会计 profile 初始化接口未配置')
+  }
+
+  return moduleAdminClient.provisionRicherProfile(account.id, {
+    ...moduleProfileProvisionInput(account, actor),
+    defaultRole: 'sales',
+    targetIsPlatformAdmin: account.isPlatformAdmin,
+  })
+}
+
+type ModuleProfileStrategy = 'formdesk' | 'stoka' | 'seal' | 'richer' | 'profileless'
 
 // This is intentionally an exhaustive business adapter, not manifest metadata.
 // A newly grantable App must choose its own profile boundary before Platform compiles.
@@ -693,6 +711,7 @@ const MODULE_PROFILE_STRATEGIES = {
   stoka: 'stoka',
   seal: 'seal',
   expenses: 'profileless',
+  richer: 'richer',
 } as const satisfies Record<ModuleKey, ModuleProfileStrategy>
 
 async function ensureModuleProfile(
@@ -717,6 +736,11 @@ async function ensureModuleProfile(
 
   if (strategy === 'seal') {
     await ensureSealProfile(moduleAdminClient, account, actor)
+    return
+  }
+
+  if (strategy === 'richer') {
+    await ensureRicherProfile(moduleAdminClient, account, actor)
     return
   }
 
@@ -1269,6 +1293,73 @@ async function sealAccessStatus(
   })
 }
 
+async function richerAccessStatus(
+  repository: PlatformRepository,
+  moduleAdminClient: ModuleAdminClient | null,
+  account: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
+  actor: NonNullable<ReturnType<PlatformRepository['getAccountById']>>,
+) {
+  let currentAccount = account
+  let grantEnabled = (account.status === 'active' && account.isPlatformAdmin) || repository.getModuleGrant(account.id, 'richer').enabled
+
+  if (!moduleAdminClient) {
+    return moduleAccessStatus({
+      accountStatus: account.status,
+      moduleKey: 'richer',
+      grantEnabled,
+      profileLinked: false,
+      localStatus: null,
+      moduleErrorMessage: '管理会计模块权限管理未配置',
+    })
+  }
+
+  if (account.status === 'active' && grantEnabled && moduleAdminClient.provisionRicherProfile) {
+    const provisionResult = await modulePermissionResult(() =>
+      provisionModuleProfileForRead(repository, moduleAdminClient, 'richer', account.id, actor),
+    )
+    if (!provisionResult.ok) {
+      return moduleAccessStatus({
+        accountStatus: account.status,
+        moduleKey: 'richer',
+        grantEnabled,
+        profileLinked: false,
+        localStatus: null,
+        moduleErrorMessage: provisionResult.error.message,
+      })
+    }
+    currentAccount = provisionResult.data
+    grantEnabled = (currentAccount.status === 'active' && currentAccount.isPlatformAdmin) || repository.getModuleGrant(currentAccount.id, 'richer').enabled
+  }
+
+  const result = await modulePermissionResult(() =>
+    moduleAdminClient.getRicherProfile
+      ? moduleAdminClient.getRicherProfile(currentAccount.id, modulePermissionContext(currentAccount))
+      : moduleAdminClient.getRicherPermissions
+        ? moduleAdminClient.getRicherPermissions(currentAccount.id, modulePermissionContext(currentAccount)).then((permissions) => permissions.profile)
+        : Promise.reject(new ModuleAdminHttpError(503, '管理会计 profile 查询接口未配置')),
+  )
+
+  if (!result.ok) {
+    return moduleAccessStatus({
+      accountStatus: currentAccount.status,
+      moduleKey: 'richer',
+      grantEnabled,
+      profileLinked: false,
+      localStatus: null,
+      moduleErrorMessage: result.error.message,
+    })
+  }
+
+  const status = result.data?.status === 'inactive' ? 'inactive' : result.data ? 'active' : null
+  return moduleAccessStatus({
+    accountStatus: currentAccount.status,
+    moduleKey: 'richer',
+    grantEnabled,
+    profileLinked: Boolean(result.data),
+    localStatus: status,
+  })
+}
+
 function moduleAccessStatusForModule(
   moduleKey: ModuleKey,
   repository: PlatformRepository,
@@ -1292,6 +1383,7 @@ function moduleAccessStatusForModule(
     formdesk: () => formDeskAccessStatus(repository, moduleAdminClient, account, actor),
     stoka: () => stokaAccessStatus(repository, moduleAdminClient, account, actor),
     seal: () => sealAccessStatus(repository, moduleAdminClient, account, actor),
+    richer: () => richerAccessStatus(repository, moduleAdminClient, account, actor),
   }
   return profileAdapters[strategy]()
 }
@@ -2045,7 +2137,7 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
   app.get('/api/passauth/accounts/:id/business-permissions', async (request, response) => {
     const requestActor = requirePlatformAdmin(request as AuthenticatedRequest)
     response.json(await serializeExistingAdminAccountMutation(requestActor.id, request.params.id, async (account, actor) => {
-      const [formdesk, stoka, seal] = await Promise.all([
+      const [formdesk, stoka, seal, richer] = await Promise.all([
         moduleAdminClient
           ? modulePermissionResult(async () => {
               let currentAccount = account
@@ -2109,8 +2201,29 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
               ok: false as const,
               error: { status: 503, message: 'Seal 模块权限管理未配置', category: 'unconfigured' },
             }),
+        moduleAdminClient?.getRicherPermissions
+          ? modulePermissionResult(async () => {
+              let currentAccount = account
+              if (
+                (account.isPlatformAdmin || repository.getModuleGrant(account.id, 'richer').enabled) &&
+                moduleAdminClient.provisionRicherProfile
+              ) {
+                currentAccount = await provisionModuleProfileForRead(
+                  repository,
+                  moduleAdminClient,
+                  'richer',
+                  account.id,
+                  actor,
+                )
+              }
+              return moduleAdminClient.getRicherPermissions?.(account.id, modulePermissionContext(currentAccount)) ?? Promise.reject(new ModuleAdminHttpError(503, '管理会计权限接口未配置'))
+            })
+          : Promise.resolve({
+              ok: false as const,
+              error: { status: 503, message: '管理会计模块权限管理未配置', category: 'unconfigured' },
+            }),
       ])
-      return { formdesk, stoka, seal }
+      return { formdesk, stoka, seal, richer }
     }))
   })
 
@@ -2281,6 +2394,29 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
         denyKeys: permissionKeyArrayField(payload, 'denyKeys'),
       })
     }))
+  })
+
+  app.put('/api/passauth/accounts/:id/business-permissions/richer/role', async (request, response) => {
+    const requestActor = requirePlatformAdmin(request as AuthenticatedRequest)
+    const payload = isPlainObject(request.body) ? request.body : {}
+    const result = await serializeExistingAdminAccountMutation(requestActor.id, request.params.id, async (account, actor) => {
+      assertModulePermissionsEditable(account, '管理会计')
+      if (!moduleAdminClient?.setRicherRole) throw new HttpError(503, '管理会计角色权限接口未配置')
+      if (stringField(payload, 'confirmation') !== account.username) {
+        throw new HttpError(400, '请确认目标账号用户名')
+      }
+      const role = stringField(payload, 'role') as RicherRole
+      const status = stringField(payload, 'status') as RicherLocalStatus
+      if (!(['admin', 'finance', 'sales'] as const).includes(role)) throw new HttpError(400, '管理会计角色无效')
+      if (!(['active', 'inactive'] as const).includes(status)) throw new HttpError(400, '管理会计本地状态无效')
+      return moduleAdminClient.setRicherRole(account.id, {
+        ...moduleMutationActorInput(actor, account),
+        role,
+        status,
+        reason: 'PassAuth 账号中心调整管理会计角色',
+      })
+    })
+    response.json(result)
   })
 
   app.post('/api/passauth/accounts/:id/permission-debug/:moduleKey', async (request, response) => {

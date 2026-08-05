@@ -30,6 +30,7 @@ import {
   setStokaPagePermissions,
   setSealPagePermissions,
   setSealRole,
+  setRicherRole,
   type AppPagePermissionState,
   type BusinessPermissionCatalogItem,
   type BusinessPermissionOverride,
@@ -44,6 +45,9 @@ import {
   type ModuleAccessStatusResponse,
   type ModuleConnectionDiagnostic,
   type PublicAccount,
+  type RicherBusinessPermissions,
+  type RicherLocalStatus,
+  type RicherRole,
   type SealBusinessPermissions,
   type StokaBusinessPermissions,
   type StokaLocalStatus,
@@ -81,6 +85,12 @@ const FORMDESK_ROLE_OPTIONS: Array<{ value: FormDeskRole; label: string; descrip
 const SEAL_ROLE_OPTIONS: Array<{ value: string; label: string; description: string }> = [
   { value: 'admin', label: '管理员', description: '可维护用印资料和公共资产' },
   { value: 'operator', label: '用印员', description: '可处理日常用印和归档流程' },
+]
+
+const RICHER_ROLE_OPTIONS: Array<{ value: RicherRole; label: string; description: string }> = [
+  { value: 'admin', label: '管理员', description: '可管理管理会计基础资料、业务和权限' },
+  { value: 'finance', label: '财务', description: '可管理对账、结算和全局经营数据' },
+  { value: 'sales', label: '业务员', description: '仅处理本人负责的采销业务' },
 ]
 
 const MODULE_OPTIONS: Array<{ key: ModuleKey; label: string }> = MODULE_KEYS.map((key) => ({
@@ -126,6 +136,14 @@ function accountTypeFromAccount(account: PublicAccount): AccountType {
 
 function stokaLocalStatusLabel(status: StokaLocalStatus) {
   return status === 'active' ? '启用' : '停用'
+}
+
+function richerLocalStatusLabel(status: RicherLocalStatus) {
+  return status === 'active' ? '启用' : '停用'
+}
+
+function richerRoleLabel(role: RicherRole) {
+  return RICHER_ROLE_OPTIONS.find((option) => option.value === role)?.label ?? role
 }
 
 function stokaRoleLabel(role: StokaRole) {
@@ -1884,10 +1902,17 @@ function BusinessPermissionPanel({
   const [savedSealPageOverride, setSavedSealPageOverride] = useState<BusinessPermissionOverride>(() => emptyPermissionOverride())
   const [sealConfirmation, setSealConfirmation] = useState('')
   const [sealMessage, setSealMessage] = useState('')
+  const [richerRole, setRicherRoleDraft] = useState<RicherRole>('sales')
+  const [savedRicherRole, setSavedRicherRole] = useState<RicherRole>('sales')
+  const [richerStatus, setRicherStatus] = useState<RicherLocalStatus>('active')
+  const [savedRicherStatus, setSavedRicherStatus] = useState<RicherLocalStatus>('active')
+  const [richerConfirmation, setRicherConfirmation] = useState('')
+  const [richerMessage, setRicherMessage] = useState('')
   const [isLoading, setIsLoading] = useState(false)
   const [isSavingFormDesk, setIsSavingFormDesk] = useState(false)
   const [isSavingStoka, setIsSavingStoka] = useState(false)
   const [isSavingSeal, setIsSavingSeal] = useState(false)
+  const [isSavingRicher, setIsSavingRicher] = useState(false)
   const moduleGrantFingerprint = useMemo(
     () => account.grants.map((grant) => `${grant.moduleKey}:${grant.enabled}`).sort().join('|'),
     [account.grants],
@@ -1900,6 +1925,7 @@ function BusinessPermissionPanel({
     const formdesk = moduleData<FormDeskBusinessPermissions>(response.formdesk)
     const stoka = moduleData<StokaBusinessPermissions>(response.stoka)
     const seal = moduleData<SealBusinessPermissions>(response.seal)
+    const richer = moduleData<RicherBusinessPermissions>(response.richer)
 
     const nextCustomerIds = formdesk?.profile?.customerIds ?? []
     const nextFormDeskRole = (formdesk?.pagePermissions?.role ?? formdesk?.profile?.role ?? 'user') as FormDeskRole
@@ -1911,6 +1937,8 @@ function BusinessPermissionPanel({
     const nextStokaPageOverride = normalizeOverride(stoka?.pagePermissions?.overrides ?? stoka?.profile?.modulePermissions.overrides)
     const nextSealRole = seal?.pagePermissions?.role ?? seal?.profile?.role ?? 'operator'
     const nextSealPageOverride = normalizeOverride(seal?.pagePermissions?.overrides)
+    const nextRicherRole = richer?.profile?.role ?? 'sales'
+    const nextRicherStatus = richer?.profile?.status === 'inactive' ? 'inactive' : 'active'
 
     onStokaRoleSnapshot(account.id, stoka?.profile?.role ?? null, moduleErrorMessage(response.stoka) || 'Stoka 角色未初始化')
 
@@ -1934,6 +1962,10 @@ function BusinessPermissionPanel({
     setSavedSealRole(nextSealRole)
     setSealPageOverride(nextSealPageOverride)
     setSavedSealPageOverride(nextSealPageOverride)
+    setRicherRoleDraft(nextRicherRole)
+    setSavedRicherRole(nextRicherRole)
+    setRicherStatus(nextRicherStatus)
+    setSavedRicherStatus(nextRicherStatus)
   }, [account.id, onStokaRoleSnapshot])
 
   const refreshPermissionSnapshot = useCallback(async () => {
@@ -1962,6 +1994,8 @@ function BusinessPermissionPanel({
       setStokaMessage('')
       setSealConfirmation('')
       setSealMessage('')
+      setRicherConfirmation('')
+      setRicherMessage('')
       setSelectedStokaDefaultManagedCustomerIds([])
       setSavedStokaDefaultManagedCustomerIds([])
       setSelectedStokaCustomerScopeIds([])
@@ -2228,12 +2262,52 @@ function BusinessPermissionPanel({
     sealRole,
   ])
 
+  const saveRicherBusinessPermissions = useCallback(async () => {
+    if (richerConfirmation !== account.username) {
+      setRicherMessage(`请输入 ${account.username} 确认`)
+      return false
+    }
+
+    setIsSavingRicher(true)
+    setRicherMessage('')
+
+    try {
+      if (richerRole === savedRicherRole && richerStatus === savedRicherStatus) {
+        setRicherConfirmation('')
+        setRicherMessage('管理会计权限没有变化')
+        return true
+      }
+
+      await setRicherRole(account.id, richerRole, richerStatus, richerConfirmation)
+      await refreshPermissionSnapshot()
+      setRicherConfirmation('')
+      setRicherMessage('管理会计权限已保存')
+      return true
+    } catch (error) {
+      setRicherMessage(error instanceof Error ? error.message : '管理会计权限更新失败')
+      return false
+    } finally {
+      setIsSavingRicher(false)
+    }
+  }, [
+    account.id,
+    account.username,
+    refreshPermissionSnapshot,
+    richerConfirmation,
+    richerRole,
+    richerStatus,
+    savedRicherRole,
+    savedRicherStatus,
+  ])
+
   const formDeskPermissions = moduleData<FormDeskBusinessPermissions>(permissions?.formdesk)
   const stokaPermissions = moduleData<StokaBusinessPermissions>(permissions?.stoka)
   const sealPermissions = moduleData<SealBusinessPermissions>(permissions?.seal)
+  const richerPermissions = moduleData<RicherBusinessPermissions>(permissions?.richer)
   const formDeskProfile = formDeskPermissions?.profile ?? null
   const stokaProfile = stokaPermissions?.profile ?? null
   const sealProfile = sealPermissions?.profile ?? null
+  const richerProfile = richerPermissions?.profile ?? null
   const formDeskPagePermissions = formDeskPermissions?.pagePermissions ?? null
   const stokaPagePermissions = stokaPermissions?.pagePermissions ?? null
   const sealPagePermissions = sealPermissions?.pagePermissions ?? null
@@ -2241,6 +2315,7 @@ function BusinessPermissionPanel({
   const formDeskLocked = formDeskPagePermissions?.locked === true
   const stokaLocked = stokaPagePermissions?.locked === true || stokaCustomerScope?.locked === true
   const sealLocked = sealPagePermissions?.locked === true
+  const richerLocked = account.isPlatformAdmin
   const stokaRolePermissionDetails = rolePermissionDetails(stokaPermissions, stokaRole)
   const formDeskDirty = !formDeskLocked && Boolean(formDeskProfile || formDeskPagePermissions) && (
     (Boolean(formDeskProfile) && (formDeskRole !== savedFormDeskRole || !sameStringSet(selectedCustomerIds, savedCustomerIds))) ||
@@ -2259,9 +2334,13 @@ function BusinessPermissionPanel({
     (Boolean(sealProfile) && sealRole !== savedSealRole) ||
     (Boolean(sealPagePermissions) && !samePermissionOverride(sealPageOverride, savedSealPageOverride))
   )
+  const richerDirty = !richerLocked && Boolean(richerProfile) && (
+    richerRole !== savedRicherRole || richerStatus !== savedRicherStatus
+  )
   const formDeskAccessStatus = moduleAccessStatus?.formdesk
   const stokaAccessStatus = moduleAccessStatus?.stoka
   const sealAccessStatus = moduleAccessStatus?.seal
+  const richerAccessStatus = moduleAccessStatus?.richer
   const openModuleCount = moduleAccessStatus
     ? MODULE_OPTIONS.filter((module) => moduleAccessStatus[module.key]?.canOpen).length
     : null
@@ -2276,10 +2355,11 @@ function BusinessPermissionPanel({
     ? `${selectedStokaDefaultManagedCustomerIds.length}/${stokaCustomerTotal}`
     : '未初始化'
   const sealSummary = sealProfile ? `${sealRoleLabel(sealRole)} · ${sealProfile.status === 'inactive' ? '本地停用' : '启用'}` : '未初始化'
+  const richerSummary = richerProfile ? `${richerRoleLabel(richerRole)} · ${richerLocalStatusLabel(richerStatus)}` : '未初始化'
 
   useEffect(() => {
-    onDirtyChange(formDeskDirty || stokaDirty || sealDirty)
-  }, [formDeskDirty, onDirtyChange, sealDirty, stokaDirty])
+    onDirtyChange(formDeskDirty || stokaDirty || sealDirty || richerDirty)
+  }, [formDeskDirty, onDirtyChange, richerDirty, sealDirty, stokaDirty])
 
   useEffect(() => {
     onRegisterSaveHandler(async () => {
@@ -2297,6 +2377,10 @@ function BusinessPermissionPanel({
         saved = (await saveSealBusinessPermissions()) && saved
       }
 
+      if (richerDirty) {
+        saved = (await saveRicherBusinessPermissions()) && saved
+      }
+
       return saved
     })
 
@@ -2306,9 +2390,11 @@ function BusinessPermissionPanel({
     onRegisterSaveHandler,
     saveFormDeskCustomerAccess,
     saveSealBusinessPermissions,
+    saveRicherBusinessPermissions,
     saveStokaBusinessPermissions,
     sealDirty,
     stokaDirty,
+    richerDirty,
   ])
 
   return (
@@ -2343,6 +2429,11 @@ function BusinessPermissionPanel({
             <span>Seal</span>
             <strong>{sealSummary}</strong>
             <small>用印权限由 Seal 管理</small>
+          </div>
+          <div className="permission-overview-item">
+            <span>管理会计</span>
+            <strong>{richerSummary}</strong>
+            <small>业务权限由管理会计管理</small>
           </div>
         </div>
 
@@ -2671,6 +2762,86 @@ function BusinessPermissionPanel({
             )}
             <InlineModuleMessage value={sealMessage} />
             <ToastMessage value={sealMessage} />
+          </section>
+        </section>
+
+        <section className="permission-module-card" aria-labelledby="richer-module-title">
+          <div className="permission-module-card-header">
+            <h4 id="richer-module-title">管理会计模块</h4>
+            <span className={moduleAccessPillClass(richerAccessStatus)}>
+              {moduleAccessPillLabel(richerAccessStatus)}
+            </span>
+          </div>
+          <dl className="permission-module-meta">
+            <div>
+              <dt>进入</dt>
+              <dd>{moduleAccessReason(richerAccessStatus)}</dd>
+            </div>
+            <div>
+              <dt>角色</dt>
+              <dd>{richerProfile ? richerRoleLabel(richerRole) : '未初始化'}</dd>
+            </div>
+            <div>
+              <dt>本地状态</dt>
+              <dd>{richerProfile ? richerLocalStatusLabel(richerStatus) : '未初始化'}</dd>
+            </div>
+          </dl>
+          <section className="permission-section permission-module-section" aria-labelledby="richer-permission-title">
+            <h3 id="richer-permission-title">管理会计角色与状态</h3>
+            {richerProfile ? (
+              <div className="confirm-stack">
+                <div className="stoka-control-grid">
+                  <SelectField
+                    ariaLabel="管理会计角色"
+                    disabled={richerLocked || isSavingRicher}
+                    label="管理会计角色"
+                    options={RICHER_ROLE_OPTIONS}
+                    sortOptions={false}
+                    value={richerRole}
+                    onChange={(value) => setRicherRoleDraft(value as RicherRole)}
+                  />
+                  <SelectField
+                    ariaLabel="管理会计本地状态"
+                    disabled={richerLocked || isSavingRicher}
+                    label="管理会计本地状态"
+                    options={[
+                      { value: 'active', label: richerLocalStatusLabel('active') },
+                      { value: 'inactive', label: richerLocalStatusLabel('inactive') },
+                    ]}
+                    sortOptions={false}
+                    value={richerStatus}
+                    onChange={(value) => setRicherStatus(value as RicherLocalStatus)}
+                  />
+                </div>
+                <p className="summary-copy">
+                  {richerLocked
+                    ? '平台管理员在管理会计中始终是管理员，不能在此降级或停用。'
+                    : RICHER_ROLE_OPTIONS.find((option) => option.value === richerRole)?.description}
+                </p>
+                <div className="permission-save-row">
+                  <input
+                    aria-label={`输入 ${account.username} 确认管理会计`}
+                    disabled={richerLocked || isSavingRicher}
+                    placeholder={`输入 ${account.username} 确认`}
+                    value={richerConfirmation}
+                    onChange={(event) => setRicherConfirmation(event.target.value)}
+                  />
+                  <Button
+                    disabled={richerLocked || richerConfirmation !== account.username || isSavingRicher}
+                    onClick={() => void saveRicherBusinessPermissions()}
+                  >
+                    保存管理会计
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <ModuleUnavailableState
+                error={moduleErrorMessage(permissions?.richer)}
+                message="这个账号的管理会计模块资料正在初始化或未返回。"
+              />
+            )}
+            <InlineModuleMessage value={richerMessage} />
+            <ToastMessage value={richerMessage} />
           </section>
         </section>
       </div>

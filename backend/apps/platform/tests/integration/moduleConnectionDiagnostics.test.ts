@@ -147,6 +147,46 @@ describe('HTTP module admin client', () => {
     })
   })
 
+  it('uses Richer profile provisioning, lookup, and role endpoints without persisting the role in PassAuth', async () => {
+    const profile = {
+      authUserId: 'auth user 1',
+      id: 'richer-profile-1',
+      displayName: '业务员甲',
+      role: 'sales' as const,
+      status: 'active' as const,
+      createdAt: '2026-08-05T00:00:00.000Z',
+      updatedAt: '2026-08-05T00:00:00.000Z',
+    }
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ profile, effectiveRole: profile.role }), { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    const client = createHttpModuleAdminClient({
+      richerBaseUrl: 'http://127.0.0.1:8795/internal/platform',
+      internalToken: 'internal-secret',
+    })
+
+    await client?.provisionRicherProfile?.('auth user 1', {
+      username: 'operator',
+      displayName: '业务员甲',
+      defaultRole: 'sales',
+      targetIsPlatformAdmin: false,
+      actorAuthUserId: 'admin-1',
+    })
+    await client?.getRicherProfile?.('auth user 1', { targetIsPlatformAdmin: false })
+    await client?.setRicherRole?.('auth user 1', {
+      role: 'finance',
+      status: 'active',
+      reason: 'PassAuth 账号中心调整管理会计角色',
+      targetIsPlatformAdmin: false,
+      actorAuthUserId: 'admin-1',
+    })
+
+    expect(fetchMock.mock.calls.map(([url, options]) => [url, options?.method ?? 'GET'])).toEqual([
+      ['http://127.0.0.1:8795/internal/platform/users/auth%20user%201/profile', 'PUT'],
+      ['http://127.0.0.1:8795/internal/platform/users/auth%20user%201/profile?targetIsPlatformAdmin=false', 'GET'],
+      ['http://127.0.0.1:8795/internal/platform/users/auth%20user%201/role', 'PUT'],
+    ])
+  })
+
   it('uses Stoka business-permissions as the primary path and keeps the 404 fallback safe', async () => {
     const pagePermissions = {
       catalog: [{ key: 'entry.inventory.write', label: '库存录入：编辑', group: '数据录入' }],

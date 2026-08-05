@@ -1,0 +1,149 @@
+import request from 'supertest'
+import { beforeEach, describe, expect, it } from 'vitest'
+
+import { MemoryRicherBusinessRepository } from './businessRepository.js'
+import { createApp } from './createApp.js'
+import { MemoryDocumentStorage } from './documentStorage.js'
+import type { RicherActor } from './domain.js'
+import { MemoryProfileRepository } from './profileRepository.js'
+
+const admin: RicherActor = { authUserId: 'admin-1', username: 'admin', displayName: '管理员', role: 'admin', isPlatformAdmin: true }
+const finance: RicherActor = { authUserId: 'finance-1', username: 'finance', displayName: '财务', role: 'finance', isPlatformAdmin: false }
+const sales: RicherActor = { authUserId: 'sales-1', username: 'sales', displayName: '业务员', role: 'sales', isPlatformAdmin: false }
+const otherSales: RicherActor = { authUserId: 'sales-2', username: 'sales2', displayName: '其他业务员', role: 'sales', isPlatformAdmin: false }
+
+describe('Richer first vertical business slice', () => {
+  let repository: MemoryRicherBusinessRepository
+  let storage: MemoryDocumentStorage
+  const appFor = (actor: RicherActor) => createApp({ profileRepository: new MemoryProfileRepository(), businessRepository: repository, documentStorage: storage, auth: { authOverride: actor } })
+
+  beforeEach(() => { repository = new MemoryRicherBusinessRepository(); storage = new MemoryDocumentStorage() })
+
+  async function createDeal() {
+    const app = appFor(admin)
+    const supplier = (await request(app).post('/api/parties').send({ name: '上游公司', taxId: 'SUP-1', roles: ['supplier'] }).expect(201)).body.party
+    const customer = (await request(app).post('/api/parties').send({ name: '下游公司', taxId: 'CUS-1', roles: ['customer'] }).expect(201)).body.party
+    const carrier = (await request(app).post('/api/parties').send({ name: '物流公司', taxId: 'CAR-1', roles: ['carrier'] }).expect(201)).body.party
+    const deal = (await request(app).post('/api/trade-deals').send({
+      code: 'TD-2026-001', category: '工业原料', ownerAuthUserId: sales.authUserId,
+      committedQuantity: '100.000', executionStartDate: '2026-08-01', executionEndDate: '2026-08-31',
+      terms: { taxBasis: 'tax_inclusive', purchasePartyId: supplier.id, salePartyId: customer.id, purchaseUnitPrice: '80', saleUnitPrice: '100', purchasePriceBasis: 'ex_works', salePriceBasis: 'delivered', directCosts: [{ label: '仓储费', amount: '200' }] },
+    }).expect(201)).body.tradeDeal
+    return { deal, carrier }
+  }
+
+  it('creates a Party → Deal → Execution → explainable Profit Snapshot workflow', async () => {
+    const { deal } = await createDeal()
+    const executionResponse = await request(appFor(sales)).post('/api/executions').set('Idempotency-Key', 'exec-1').send({ dealId: deal.id, executionDate: '2026-08-05', quantity: '25', reference: 'DEL-1' }).expect(201)
+    expect(executionResponse.body.execution.profitSnapshot).toMatchObject({ revenueAmount: '2500.00', purchaseCostAmount: '2000.00', allocatedDirectCostAmount: '50.00', contributionMarginAmount: '450.00' })
+    const replay = await request(appFor(sales)).post('/api/executions').set('Idempotency-Key', 'exec-1').send({ dealId: deal.id, executionDate: '2026-08-05', quantity: '25', reference: 'DEL-1' }).expect(201)
+    expect(replay.body.execution.id).toBe(executionResponse.body.execution.id)
+    await request(appFor(sales)).post('/api/executions').set('Idempotency-Key', 'exec-1').send({ dealId: deal.id, executionDate: '2026-08-05', quantity: '99' }).expect(409)
+    await request(appFor(sales)).post('/api/executions').set('Idempotency-Key', 'exec-over').send({ dealId: deal.id, executionDate: '2026-08-06', quantity: '80' }).expect(409, { message: '执行数量超过业务剩余数量' })
+  })
+
+  it('allocates freight exactly by quantity and creates a new immutable profit evidence revision', async () => {
+    const { deal, carrier } = await createDeal(); const app = appFor(sales)
+    const first = (await request(app).post('/api/executions').set('Idempotency-Key', 'exec-a').send({ dealId: deal.id, executionDate: '2026-08-05', quantity: '1' }).expect(201)).body.execution
+    const second = (await request(app).post('/api/executions').set('Idempotency-Key', 'exec-b').send({ dealId: deal.id, executionDate: '2026-08-06', quantity: '2' }).expect(201)).body.execution
+    const freight = (await request(app).post('/api/freight-orders').set('Idempotency-Key', 'freight-a').send({ carrierPartyId: carrier.id, reference: 'FR-1', amount: '100.00', executionIds: [first.id, second.id] }).expect(201)).body.freightOrder
+    expect(Object.fromEntries(freight.allocations.map((row: { executionId: string; amount: string }) => [row.executionId, row.amount]))).toEqual({ [first.id]: '33.33', [second.id]: '66.67' })
+    const executions = (await request(app).get('/api/executions').expect(200)).body.executions
+    expect(executions.find((row: { id: string }) => row.id === first.id).profitSnapshot).toMatchObject({ revision: 2, freightCostAmount: '33.33' })
+  })
+
+  it('enforces owner-only sales scope and blocks IDOR reads and writes', async () => {
+    const { deal } = await createDeal()
+    await request(appFor(otherSales)).get(`/api/trade-deals/${deal.id}`).expect(404)
+    await request(appFor(otherSales)).post('/api/executions').set('Idempotency-Key', 'idor').send({ dealId: deal.id, executionDate: '2026-08-05', quantity: '1' }).expect(404)
+    expect((await request(appFor(otherSales)).get('/api/trade-deals').expect(200)).body.tradeDeals).toEqual([])
+    expect((await request(appFor(finance)).get('/api/trade-deals').expect(200)).body.tradeDeals).toHaveLength(1)
+  })
+
+  it('preserves confirmed settlement revisions through reopen and correction', async () => {
+    const { deal } = await createDeal()
+    const execution = (await request(appFor(sales)).post('/api/executions').set('Idempotency-Key', 'settle-exec').send({ dealId: deal.id, executionDate: '2026-08-05', quantity: '10' }).expect(201)).body.execution
+    const period = (await request(appFor(finance)).post('/api/settlement-periods').send({ dealId: deal.id, direction: 'receivable', periodStart: '2026-08-01', periodEnd: '2026-08-15' }).expect(201)).body.settlementPeriod
+    const confirmed = (await request(appFor(finance)).post(`/api/settlement-periods/${period.id}/confirm`).set('Idempotency-Key', 'confirm-1').send({}).expect(200)).body.settlementPeriod
+    expect(confirmed.revisions).toHaveLength(1); expect(confirmed.revisions[0].totalConfirmedAmount).toBe('1000.00')
+    await request(appFor(finance)).post(`/api/settlement-periods/${period.id}/confirm`).set('Idempotency-Key', 'confirm-2').send({}).expect(409)
+    await request(appFor(finance)).post(`/api/settlement-periods/${period.id}/reopen`).send({ reason: '客户对账修正 999999.99' }).expect(200)
+    await request(appFor(finance)).post(`/api/settlement-periods/${period.id}/adjustments`).send({ executionId: execution.id, amount: '-10.00', reason: '尾差' }).expect(201)
+    const revised = (await request(appFor(finance)).post(`/api/settlement-periods/${period.id}/confirm`).set('Idempotency-Key', 'confirm-2').send({}).expect(200)).body.settlementPeriod
+    expect(revised.revisions).toHaveLength(2); expect(revised.revisions[0].totalConfirmedAmount).toBe('1000.00'); expect(revised.revisions[1].totalConfirmedAmount).toBe('990.00')
+    expect(JSON.stringify(repository.audit)).not.toContain('999999.99')
+  })
+
+  it('authorizes document upload/download and reports estimated positions', async () => {
+    const { deal } = await createDeal()
+    const app = appFor(sales)
+    await request(app).post('/api/executions').set('Idempotency-Key', 'report-exec').send({ dealId: deal.id, executionDate: '2026-08-05', quantity: '10' }).expect(201)
+    const document = (await request(app).post('/api/documents').send({ fileName: '合同.pdf', mimeType: 'application/pdf', base64: Buffer.from('%PDF-test').toString('base64'), linkedType: 'trade_deal', linkedId: deal.id }).expect(201)).body.document
+    await request(app).get(`/api/documents/${document.id}/download`).expect(200).expect('Content-Type', /application\/pdf/)
+    await request(appFor(otherSales)).get(`/api/documents/${document.id}/download`).expect(404)
+    expect((await request(app).get('/api/reporting/summary').expect(200)).body.summary).toMatchObject({ scope: 'owner', executionCount: 1, estimatedContributionMarginAmount: '180.00' })
+  })
+
+  it('rejects malformed bodies, impossible dates, excessive precision, and mismatched file signatures', async () => {
+    const app = appFor(admin)
+    await request(app).post('/api/freight-orders').send({}).expect(400)
+    await request(app).post('/api/trade-deals').send({ code: 'BAD-DATE', category: '品类', committedQuantity: '1.000', executionStartDate: '2026-02-31', executionEndDate: '2026-03-01', terms: { taxBasis: 'tax_inclusive', purchasePartyId: 'supplier', salePartyId: 'customer', purchaseUnitPrice: '1', saleUnitPrice: '2', purchasePriceBasis: 'ex_works', salePriceBasis: 'delivered' } }).expect(400)
+    await request(app).post('/api/executions').set('Idempotency-Key', 'precision').send({ dealId: 'deal', executionDate: '2026-08-01', quantity: '1.0001' }).expect(400)
+    const { deal } = await createDeal()
+    await request(app).post('/api/documents').send({ fileName: 'fake.pdf', mimeType: 'application/pdf', base64: Buffer.from('not a pdf').toString('base64'), linkedType: 'trade_deal', linkedId: deal.id }).expect(400)
+    expect(storage.files.size).toBe(0)
+    await request(app).post('/api/documents').send({ fileName: 'orphan.pdf', mimeType: 'application/pdf', base64: Buffer.from('%PDF-valid').toString('base64'), linkedType: 'trade_deal', linkedId: 'missing' }).expect(404)
+    expect(storage.files.size).toBe(0)
+  })
+
+  it('keeps purchase and sale legal contracts separate and owner scoped', async () => {
+    const { deal } = await createDeal(); const app = appFor(sales)
+    const contract = (await request(app).post('/api/legal-contracts').send({ dealId: deal.id, direction: 'purchase', contractNumber: 'PO-001', signedDate: '2026-08-01' }).expect(201)).body.legalContract
+    expect(contract).toMatchObject({ dealId: deal.id, direction: 'purchase', contractNumber: 'PO-001' })
+    expect((await request(app).get(`/api/legal-contracts?dealId=${deal.id}`).expect(200)).body.legalContracts).toHaveLength(1)
+    await request(appFor(otherSales)).get(`/api/legal-contracts?dealId=${deal.id}`).expect(200, { legalContracts: [] })
+    const document = (await request(app).post('/api/documents').send({ fileName: '采购合同.pdf', mimeType: 'application/pdf', base64: Buffer.from('%PDF-contract').toString('base64'), linkedType: 'legal_contract', linkedId: contract.id }).expect(201)).body.document
+    expect(document.linkedType).toBe('legal_contract')
+    await request(appFor(otherSales)).get(`/api/documents/${document.id}/download`).expect(404)
+  })
+
+  it('requires PassAuth for every public business route', async () => {
+    const app = createApp({ profileRepository: new MemoryProfileRepository(), businessRepository: repository, documentStorage: storage, auth: { platformAuthMode: 'required' } })
+    await request(app).get('/api/bootstrap').expect(401, { message: '请先登录 PassAuth' })
+    await request(app).get('/api/health').expect(200)
+  })
+
+  it('resolves a verified PassAuth session to the active Richer local profile', async () => {
+    const profiles = new MemoryProfileRepository()
+    await profiles.provision({ authUserId: 'sales-auth', displayName: '业务员', defaultRole: 'sales', targetIsPlatformAdmin: false, actor: { authUserId: 'platform-admin' } })
+    const app = createApp({
+      profileRepository: profiles, businessRepository: repository, documentStorage: storage,
+      auth: { platformAuthMode: 'required', verifyPlatformAccess: async () => ({ accountId: 'sales-auth', username: 'sales', displayName: '业务员', isPlatformAdmin: false, moduleKey: 'richer' }) },
+    })
+    const response = await request(app).get('/api/bootstrap').set('Cookie', 'passauth_session=session-value').expect(200)
+    expect(response.body.actor).toMatchObject({ authUserId: 'sales-auth', role: 'sales', isPlatformAdmin: false })
+  })
+
+  it('auto-provisions a verified platform administrator and prevents local downgrade', async () => {
+    const profiles = new MemoryProfileRepository()
+    const app = createApp({
+      profileRepository: profiles, businessRepository: repository, documentStorage: storage,
+      auth: { platformAuthMode: 'required', verifyPlatformAccess: async () => ({ accountId: 'platform-admin', username: 'admin', displayName: '平台管理员', isPlatformAdmin: true, moduleKey: 'richer' }) },
+    })
+    const response = await request(app).get('/api/bootstrap').set('Cookie', 'passauth_session=session-value').expect(200)
+    expect(response.body.actor).toMatchObject({ authUserId: 'platform-admin', role: 'admin', isPlatformAdmin: true })
+    expect((await profiles.getByAuthUserId('platform-admin'))?.role).toBe('admin')
+  })
+
+  it('does not let an inactive local profile reduce a platform administrator', async () => {
+    const profiles = new MemoryProfileRepository()
+    await profiles.provision({ authUserId: 'platform-admin', displayName: '平台管理员', defaultRole: 'sales', targetIsPlatformAdmin: false, actor: { authUserId: 'older-admin' } })
+    await profiles.updateRole({ authUserId: 'platform-admin', role: 'sales', status: 'inactive', targetIsPlatformAdmin: false, actor: { authUserId: 'older-admin' }, reason: 'legacy state' })
+    const app = createApp({
+      profileRepository: profiles, businessRepository: repository, documentStorage: storage,
+      auth: { platformAuthMode: 'required', verifyPlatformAccess: async () => ({ accountId: 'platform-admin', username: 'admin', isPlatformAdmin: true, moduleKey: 'richer' }) },
+    })
+    const response = await request(app).get('/api/bootstrap').set('Cookie', 'passauth_session=session-value').expect(200)
+    expect(response.body.actor.role).toBe('admin')
+  })
+})
