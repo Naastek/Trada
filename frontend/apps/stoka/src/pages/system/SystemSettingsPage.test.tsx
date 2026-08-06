@@ -7,6 +7,7 @@ import { emptyData, type AppData, type User } from '../../types'
 import { SystemSettingsPage } from './SystemSettingsPage'
 
 const settingsStyles = readFileSync(resolve(__dirname, '../../styles/status-config.css'), 'utf8')
+const settingsResponsiveStyles = readFileSync(resolve(__dirname, '../../styles/settings-responsive.css'), 'utf8')
 const settingsSource = readFileSync(resolve(__dirname, 'SystemSettingsPage.tsx'), 'utf8')
 
 const user: User = {
@@ -122,6 +123,16 @@ describe('SystemSettingsPage', () => {
     expect(settingsSource).toContain('<Section className="settings-dashboard-group" title="个人偏好">')
     expect(settingsSource).toContain('<Section className="settings-dashboard-group" title="管理员维护">')
     expect(settingsStyles).toMatch(/\.app-settings-layout--dashboard\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\);/s)
+  })
+
+  it('stacks preference panels before their controls become cramped on common desktop and mobile widths', () => {
+    expect(settingsResponsiveStyles).toMatch(/@media \(max-width: 1365px\)\s*\{\s*\.settings-dashboard-group__body--split\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\);/s)
+    expect(settingsResponsiveStyles).toMatch(/\.settings-section--customer \.setting-row:not\(\.setting-row--stacked\)\s*\{[^}]*flex-direction:\s*column;/s)
+    expect(settingsResponsiveStyles).toMatch(/\.settings-customer-preference-control\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\) auto;/s)
+    expect(settingsResponsiveStyles).toMatch(/\.settings-customer-preference-control \.secondary-button\s*\{[^}]*white-space:\s*nowrap;/s)
+    expect(settingsResponsiveStyles).toMatch(/\.settings-customer-filter-control\s*\{[^}]*flex-direction:\s*column;/s)
+    expect(settingsResponsiveStyles).toMatch(/\.settings-customer-filter-option\s*\{[^}]*min-width:\s*0;[^}]*max-width:\s*100%;[^}]*white-space:\s*normal;/s)
+    expect(settingsResponsiveStyles).toMatch(/\.plan-model-floating > \.plan-model-floating__trigger\s*\{[^}]*height:\s*42px;[^}]*min-height:\s*42px;/s)
   })
 
   it('wraps admin-only display sections in the shared PermissionGate without changing predicates', () => {

@@ -1537,21 +1537,62 @@ textarea {
 .plan-model-floating__trigger {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 5px;
-  min-height: 32px;
+  width: 34px;
+  min-width: 34px;
+  height: 34px;
+  min-height: 34px;
+  overflow: hidden;
   border: 0;
   border-radius: 999px;
   background: var(--color-brand-strong);
   color: color-mix(in srgb, var(--color-brand-contrast) 72%, transparent);
-  padding: 0 9px;
+  padding: 0;
   box-shadow: 0 10px 24px color-mix(in srgb, var(--color-brand-strong) 18%, transparent);
   font-size: 11px;
   font-weight: 700;
+  transition:
+    width var(--trada-motion-duration-fast) var(--trada-motion-ease-standard),
+    padding var(--trada-motion-duration-fast) var(--trada-motion-ease-standard);
+}
+
+.plan-model-floating__trigger strong,
+.plan-model-floating__trigger svg:last-child {
+  flex: 0 0 auto;
+  max-width: 0;
+  overflow: hidden;
+  opacity: 0;
+  transition:
+    max-width var(--trada-motion-duration-fast) var(--trada-motion-ease-standard),
+    opacity var(--trada-motion-duration-micro) var(--trada-motion-ease-standard);
+}
+
+.plan-model-floating__trigger:hover,
+.plan-model-floating__trigger:focus-visible,
+.plan-model-floating__trigger[aria-expanded='true'] {
+  width: auto;
+  padding: 0 9px;
+}
+
+.plan-model-floating__trigger:hover strong,
+.plan-model-floating__trigger:focus-visible strong,
+.plan-model-floating__trigger[aria-expanded='true'] strong {
+  max-width: 84px;
+  opacity: 1;
+}
+
+.plan-model-floating__trigger:hover svg:last-child,
+.plan-model-floating__trigger:focus-visible svg:last-child,
+.plan-model-floating__trigger[aria-expanded='true'] svg:last-child {
+  max-width: 13px;
+  opacity: 1;
 }
 
 .plan-model-floating__trigger strong {
   color: var(--color-brand-contrast);
   font-size: 12px;
+  white-space: nowrap;
 }
 
 .plan-model-popover {

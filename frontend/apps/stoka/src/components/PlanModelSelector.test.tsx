@@ -64,6 +64,10 @@ describe('PlanModelSelector', () => {
     expect(css).toContain('width: min(148px, calc(100vw - 24px));')
     expect(css).toContain('padding: 6px;')
     expect(css).toContain('text-align: center;')
+    expect(css).toMatch(/\.plan-model-floating__trigger\s*\{[^}]*width:\s*34px;[^}]*height:\s*34px;[^}]*overflow:\s*hidden;/s)
+    expect(css).toMatch(/\.plan-model-floating__trigger:hover,\s*\.plan-model-floating__trigger:focus-visible,\s*\.plan-model-floating__trigger\[aria-expanded='true'\]\s*\{[^}]*width:\s*auto;/s)
+    expect(css).toMatch(/\.plan-model-floating__trigger\[aria-expanded='true'\] strong\s*\{[^}]*max-width:\s*84px;[^}]*opacity:\s*1;/s)
+    expect(css).toMatch(/\.plan-model-floating__trigger strong\s*\{[^}]*white-space:\s*nowrap;/s)
   })
 
   it('dismisses the popover on outside click and Escape', async () => {
