@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
 
@@ -6,7 +6,7 @@ const actor = { authUserId: 'u-1', username: 'lin', displayName: '林可', role:
 const API = '/trada/richer/api'
 const deal = { id: 'd-1', code: 'TD-001', category: '铜精矿', ownerAuthUserId: 'u-1', committedQuantity: '100.000', executionStartDate: '2026-08-01', executionEndDate: '2026-08-31', currency: 'CNY' as const, status: 'active' as const, currentTermsVersion: 1, terms: [{ version: 1, taxBasis: 'tax_inclusive' as const, purchasePartyId: 'p-s', salePartyId: 'p-c', purchaseUnitPrice: '100', saleUnitPrice: '130', purchasePriceBasis: 'delivered' as const, salePriceBasis: 'delivered' as const, purchasePaymentDays: 0, salePaymentDays: 0, directCosts: [], createdAt: '2026-08-01T00:00:00Z' }], createdAt: '2026-08-01T00:00:00Z', updatedAt: '2026-08-01T00:00:00Z' }
 const execution = { id: 'e-1', dealId: 'd-1', termsVersion: 1, executionDate: '2026-08-02', quantity: '10.000', reference: 'EX-001', status: 'posted' as const, createdByAuthUserId: 'u-1', createdAt: '2026-08-02T00:00:00Z', profitSnapshot: { id: 'ps-1', executionId: 'e-1', dealId: 'd-1', termsVersion: 1, revision: 1, policyVersion: 'richer-contribution-v1', taxBasis: 'tax_inclusive' as const, quantity: '10.000', revenueAmount: '1300.00', purchaseCostAmount: '1000.00', freightCostAmount: '0.00', allocatedDirectCostAmount: '0.00', contributionMarginAmount: '300.00', contributionMarginRate: '23.08', inputHash: 'hash', createdAt: '2026-08-02T00:00:00Z' } }
-const legalContract = { id: 'lc-1', dealId: 'd-1', direction: 'purchase' as const, partyId: 'p-s', contractNumber: 'PO-001', signedDate: '2026-08-01', createdAt: '2026-08-01T00:00:00Z' }
+const legalContract = { id: 'lc-1', dealId: 'd-1', direction: 'purchase' as const, partyId: 'p-s', contractNumber: 'PO-001', signedDate: '2026-08-01', effectiveDate: '2026-08-02', expiryDate: '2027-08-01', status: 'draft' as const, currentRevision: 1, revisions: [{ id: 'lcr-1', contractId: 'lc-1', revisionNumber: 1, amendmentType: 'initial' as const, changeReason: '初始版本', contractNumber: 'PO-001', signedDate: '2026-08-01', effectiveDate: '2026-08-02', expiryDate: '2027-08-01', status: 'draft' as const, createdByAuthUserId: 'u-1', createdAt: '2026-08-01T00:00:00Z' }], createdAt: '2026-08-01T00:00:00Z', updatedAt: '2026-08-01T00:00:00Z' }
 const responses: Record<string, unknown> = {
   [`${API}/bootstrap`]: { actor, capabilities: { manageMasterData: true, createDeals: true, assignDealOwners: true, recordExecutions: true, recordFreight: true, manageContracts: true, uploadDocuments: true, settle: true, rebuildReporting: true, viewAudit: true, globalReporting: true }, currency: 'CNY', taxBasisRequired: true },
   [`${API}/profiles`]: { profiles: [{ authUserId: 'u-sales', displayName: '销售甲', role: 'sales' }] },
@@ -92,6 +92,24 @@ describe('Richer management accounting workspace', () => {
     mockApi(); render(<App />); await screen.findByText('预估贡献毛利'); fireEvent.click(screen.getByRole('button', { name: '业务管理' }))
     expect(await screen.findByText('PO-001')).toBeInTheDocument(); expect(screen.getByText('采购合同')).toBeInTheDocument(); expect(screen.getByText('上海供应商')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '新增合同' })); expect(await screen.findByRole('heading', { name: '新增采购或销售合同' })).toBeInTheDocument(); expect(screen.getByText('合同方向')).toBeInTheDocument(); expect(screen.getByLabelText('合同编号')).toBeInTheDocument()
+  })
+  it('provides a contract-center loop and multi-role Party editing', async () => {
+    mockApi(); render(<App />); await screen.findByText('预估贡献毛利')
+    fireEvent.click(screen.getByRole('button', { name: '合同中心' }))
+    expect(await screen.findByRole('heading', { name: '合同台账' })).toBeInTheDocument()
+    expect(screen.getByText('合同 v1 · 文件 0 版')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '新增修订' }))
+    expect(await screen.findByRole('heading', { name: '新增合同修订' })).toBeInTheDocument()
+    expect(screen.getByLabelText('合同编号')).toHaveValue('PO-001')
+    fireEvent.click(screen.getByRole('button', { name: '关闭弹窗' }))
+    fireEvent.click(screen.getByRole('button', { name: '基础资料' }))
+    const supplierRow = screen.getByRole('row', { name: /上海供应商/ })
+    expect(within(supplierRow).getAllByRole('cell').map((cell) => cell.textContent)).toEqual(['上海供应商', '供应商', '—', '启用', '编辑'])
+    fireEvent.click(screen.getAllByRole('button', { name: '编辑' })[0]!)
+    expect(await screen.findByRole('heading', { name: '编辑往来单位' })).toBeInTheDocument()
+    expect(screen.getByRole('checkbox', { name: '供应商' })).toBeChecked()
+    fireEvent.click(screen.getByRole('checkbox', { name: '客户' }))
+    expect(screen.getByRole('checkbox', { name: '客户' })).toBeChecked()
   })
   it('renders a 401 as a PassAuth redirect and 403 as a durable access denial', async () => {
     vi.stubGlobal('fetch', vi.fn(() => json({ message: '请先登录 PassAuth' }, 401))); const first = render(<App />); expect(await screen.findByRole('heading', { name: 'PassAuth 登录' })).toBeInTheDocument(); first.unmount()

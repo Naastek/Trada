@@ -117,6 +117,27 @@ describe('Richer first vertical business slice', () => {
     await request(appFor(otherSales)).get(`/api/documents/${document.id}/download`).expect(404)
   })
 
+  it('closes the Party and contract lifecycle through guarded routes', async () => {
+    const { deal } = await createDeal(); const salesApp = appFor(sales)
+    const customer = (await repository.listParties(admin)).find((row) => row.roles.includes('customer'))!
+    const updated = (await request(appFor(finance)).patch(`/api/parties/${customer.id}`).send({ name: customer.name, roles: ['customer', 'supplier'], status: 'active', contactName: '采购联系人' }).expect(200)).body.party
+    expect(updated.roles).toEqual(expect.arrayContaining(['customer', 'supplier']))
+    const contract = (await request(salesApp).post('/api/legal-contracts').send({ dealId: deal.id, direction: 'sale', contractNumber: 'SO-LIFE', effectiveDate: '2026-08-01', expiryDate: '2027-08-01' }).expect(201)).body.legalContract
+    await request(appFor(finance)).post(`/api/legal-contracts/${contract.id}/activate`).expect(409, { message: '启用前必须上传合同主件' })
+    const first = (await request(salesApp).post('/api/documents').send({ fileName: '销售合同-v1.pdf', mimeType: 'application/pdf', base64: Buffer.from('%PDF-contract-v1').toString('base64'), linkedType: 'legal_contract', linkedId: contract.id, documentKind: 'main_contract' }).expect(201)).body.document
+    await request(appFor(finance)).post(`/api/legal-contracts/${contract.id}/activate`).expect(200)
+    await request(salesApp).post(`/api/legal-contracts/${contract.id}/revisions`).send({ amendmentType: 'content_update', changeReason: '调整交付约定', contractNumber: 'SO-LIFE' }).expect(400, { message: '内容变更必须上传新版合同主件' })
+    const revised = (await request(salesApp).post(`/api/legal-contracts/${contract.id}/revisions`).send({ amendmentType: 'content_update', changeReason: '调整交付约定', contractNumber: 'SO-LIFE', effectiveDate: '2026-08-02', expiryDate: '2027-08-01', fileName: '销售合同-v2.pdf', mimeType: 'application/pdf', base64: Buffer.from('%PDF-contract-v2').toString('base64') }).expect(201)).body.legalContract
+    expect(revised).toMatchObject({ status: 'effective', currentRevision: 2 })
+    const second = (await request(salesApp).get('/api/documents').expect(200)).body.documents.find((document: { fileName: string }) => document.fileName === '销售合同-v2.pdf')
+    expect(second).toMatchObject({ rootDocumentId: first.id, version: 2, isCurrent: true })
+    const storedCount = storage.files.size
+    await request(salesApp).post('/api/legal-contracts/missing/revisions').send({ amendmentType: 'content_update', changeReason: '无效目标', contractNumber: 'MISSING', fileName: 'orphan.pdf', mimeType: 'application/pdf', base64: Buffer.from('%PDF-orphan').toString('base64') }).expect(404)
+    expect(storage.files.size).toBe(storedCount)
+    await request(salesApp).post('/api/documents').send({ fileName: '销售合同-v3.pdf', mimeType: 'application/pdf', base64: Buffer.from('%PDF-contract-v3').toString('base64'), linkedType: 'legal_contract', linkedId: contract.id, documentKind: 'main_contract', replacesDocumentId: second.id, changeReason: '绕过修订' }).expect(409, { message: '合同主件更新必须通过合同修订完成' })
+    expect(storage.files.size).toBe(2)
+  })
+
   it('requires PassAuth for every public business route', async () => {
     const app = createApp({ profileRepository: new MemoryProfileRepository(), businessRepository: repository, documentStorage: storage, auth: { platformAuthMode: 'required' } })
     await request(app).get('/api/bootstrap').expect(401, { message: '请先登录 PassAuth' })

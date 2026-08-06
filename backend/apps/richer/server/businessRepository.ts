@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import type {
   Adjustment,
   AuditEvent,
+  ContractAmendmentType,
   Execution,
   FreightOrder,
   LegalContract,
@@ -22,6 +23,7 @@ import { calculateProfitSnapshot, type PriceBasis, type ProfitSnapshotInput, typ
 import { decimalString } from './validation.js'
 
 export type CreatePartyInput = { name: string; taxId?: string; roles: PartyRole[]; contactName?: string; contactPhone?: string }
+export type UpdatePartyInput = CreatePartyInput & { status: Party['status'] }
 export type DealTermsInput = {
   taxBasis: TaxBasis
   purchasePartyId: string
@@ -54,11 +56,15 @@ export type CreateFreightInput = {
 }
 export type CreateSettlementPeriodInput = { dealId: string; direction: SettlementDirection; periodStart: string; periodEnd: string }
 export type ConfirmSettlementInput = { idempotencyKey: string; lines?: Array<{ executionId: string; confirmedAmount: string }> }
-export type CreateLegalContractInput = { dealId: string; direction: 'purchase' | 'sale'; contractNumber: string; signedDate?: string }
+export type CreateLegalContractInput = { dealId: string; direction: 'purchase' | 'sale'; contractNumber: string; signedDate?: string; effectiveDate?: string; expiryDate?: string }
+export type ReviseLegalContractInput = { amendmentType: Exclude<ContractAmendmentType, 'initial'>; changeReason: string; contractNumber: string; signedDate?: string; effectiveDate?: string; expiryDate?: string }
+export type ContractMainDocumentInput = { fileName: string; mimeType: string; byteSize: number; sha256: string; storageKey: string }
+export type InsertDocumentInput = Omit<RicherDocument, 'id' | 'createdAt' | 'rootDocumentId' | 'version' | 'isCurrent' | 'documentKind' | 'changeReason'> & { replacesDocumentId?: string; documentKind?: RicherDocument['documentKind']; changeReason?: string }
 
 export interface RicherBusinessRepository {
   listParties(actor: RicherActor): Promise<Party[]>
   createParty(input: CreatePartyInput, actor: RicherActor): Promise<Party>
+  updateParty(id: string, input: UpdatePartyInput, actor: RicherActor): Promise<Party>
   listDeals(actor: RicherActor): Promise<TradeDeal[]>
   getDeal(id: string, actor: RicherActor): Promise<TradeDeal | null>
   createDeal(input: CreateTradeDealInput, actor: RicherActor): Promise<TradeDeal>
@@ -69,6 +75,8 @@ export interface RicherBusinessRepository {
   createFreight(input: CreateFreightInput, actor: RicherActor): Promise<FreightOrder>
   listLegalContracts(actor: RicherActor, dealId?: string): Promise<LegalContract[]>
   createLegalContract(input: CreateLegalContractInput, actor: RicherActor): Promise<LegalContract>
+  reviseLegalContract(id: string, input: ReviseLegalContractInput, actor: RicherActor, document?: ContractMainDocumentInput): Promise<LegalContract>
+  activateLegalContract(id: string, actor: RicherActor): Promise<LegalContract>
   listSettlementPeriods(actor: RicherActor): Promise<SettlementPeriod[]>
   createSettlementPeriod(input: CreateSettlementPeriodInput, actor: RicherActor): Promise<SettlementPeriod>
   markSettlementUnderReview(periodId: string, actor: RicherActor): Promise<SettlementPeriod>
@@ -76,7 +84,7 @@ export interface RicherBusinessRepository {
   reopenSettlement(periodId: string, reason: string, actor: RicherActor): Promise<SettlementPeriod>
   addAdjustment(periodId: string, input: { executionId: string; amount: string; reason: string }, actor: RicherActor): Promise<SettlementPeriod>
   assertDocumentTarget(linkedType: RicherDocument['linkedType'], linkedId: string, actor: RicherActor): Promise<void>
-  insertDocument(input: Omit<RicherDocument, 'id' | 'createdAt'>, actor: RicherActor): Promise<RicherDocument>
+  insertDocument(input: InsertDocumentInput, actor: RicherActor): Promise<RicherDocument>
   listDocuments(actor: RicherActor): Promise<RicherDocument[]>
   getDocument(id: string, actor: RicherActor): Promise<RicherDocument | null>
   reportingSummary(actor: RicherActor): Promise<ReportingSummary>
@@ -190,6 +198,27 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
     }
     this.parties.set(party.id, party)
     this.auditEvent('party.created', 'party', party.id, actor)
+    return party
+  }
+
+  async updateParty(id: string, input: UpdatePartyInput, actor: RicherActor) {
+    const party = this.parties.get(id)
+    if (!party) throw new HttpError(404, '往来单位不存在')
+    const name = cleanText(input.name, '往来单位名称')
+    const roles = [...new Set(input.roles)]
+    if (!roles.length || roles.some((role) => !['customer', 'supplier', 'carrier'].includes(role))) throw new HttpError(400, '至少选择一个有效往来单位角色')
+    if (input.status !== 'active' && input.status !== 'inactive') throw new HttpError(400, '往来单位状态无效')
+    if ([...this.parties.values()].some((row) => row.id !== id && (row.name === name || (input.taxId?.trim() && row.taxId === input.taxId.trim())))) throw new HttpError(409, '往来单位名称或税号已存在')
+    const referencedRoles = new Set<PartyRole>()
+    for (const deal of this.deals.values()) for (const terms of deal.terms) {
+      if (terms.purchasePartyId === id) referencedRoles.add('supplier')
+      if (terms.salePartyId === id) referencedRoles.add('customer')
+    }
+    if ([...this.freight.values()].some((row) => row.carrierPartyId === id)) referencedRoles.add('carrier')
+    if ([...referencedRoles].some((role) => !roles.includes(role))) throw new HttpError(409, '已被业务引用的单位角色不能移除')
+    if (input.status === 'inactive' && ([...this.deals.values()].some((deal) => deal.status === 'active' && deal.terms.some((terms) => terms.purchasePartyId === id || terms.salePartyId === id)) || [...this.legalContracts.values()].some((contract) => contract.partyId === id && contract.status === 'effective'))) throw new HttpError(409, '存在进行中业务或生效合同，不能停用该单位')
+    Object.assign(party, { name, taxId: input.taxId?.trim() || null, roles, contactName: input.contactName?.trim() || null, contactPhone: input.contactPhone?.trim() || null, status: input.status, updatedAt: new Date().toISOString() })
+    this.auditEvent('party.updated', 'party', party.id, actor)
     return party
   }
 
@@ -351,8 +380,46 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
     const deal = this.requiredDeal(input.dealId, actor); if (input.direction !== 'purchase' && input.direction !== 'sale') throw new HttpError(400, '合同方向无效')
     const terms = deal.terms.find((row) => row.version === deal.currentTermsVersion)!; const contractNumber = cleanText(input.contractNumber, '合同编号', 120)
     if ([...this.legalContracts.values()].some((row) => row.dealId === deal.id && row.direction === input.direction && row.contractNumber === contractNumber)) throw new HttpError(409, '法律合同已存在')
-    const contract: LegalContract = { id: randomUUID(), dealId: deal.id, direction: input.direction, partyId: input.direction === 'purchase' ? terms.purchasePartyId : terms.salePartyId, contractNumber, signedDate: input.signedDate ? dateValue(input.signedDate, '签署日期') : null, createdAt: new Date().toISOString() }
+    const effectiveDate = input.effectiveDate ? dateValue(input.effectiveDate, '生效日期') : null
+    const expiryDate = input.expiryDate ? dateValue(input.expiryDate, '到期日期') : null
+    if (effectiveDate && expiryDate && expiryDate < effectiveDate) throw new HttpError(400, '到期日期不能早于生效日期')
+    const now = new Date().toISOString(); const id = randomUUID(); const signedDate = input.signedDate ? dateValue(input.signedDate, '签署日期') : null
+    const revision = { id: randomUUID(), contractId: id, revisionNumber: 1, amendmentType: 'initial' as const, changeReason: '初始版本', contractNumber, signedDate, effectiveDate, expiryDate, status: 'draft' as const, createdByAuthUserId: actor.authUserId, createdAt: now }
+    const contract: LegalContract = { id, dealId: deal.id, direction: input.direction, partyId: input.direction === 'purchase' ? terms.purchasePartyId : terms.salePartyId, contractNumber, signedDate, effectiveDate, expiryDate, status: 'draft', currentRevision: 1, revisions: [revision], createdAt: now, updatedAt: now }
     this.legalContracts.set(contract.id, contract); this.auditEvent('legal_contract.created', 'legal_contract', contract.id, actor); return contract
+  }
+
+  async reviseLegalContract(id: string, input: ReviseLegalContractInput, actor: RicherActor, documentInput?: ContractMainDocumentInput) {
+    const contract = this.legalContracts.get(id)
+    if (!contract || !this.visibleDeal(this.deals.get(contract.dealId)!, actor)) throw new HttpError(404, '法律合同不存在')
+    if (contract.status === 'archived' || contract.status === 'terminated') throw new HttpError(409, '已终止或归档合同不能继续修订')
+    if (!['administrative', 'content_update', 'renewal', 'termination'].includes(input.amendmentType)) throw new HttpError(400, '修订类型无效')
+    if (input.amendmentType === 'content_update' && !documentInput) throw new HttpError(400, '内容变更必须上传新版合同主件')
+    if (documentInput) cleanText(documentInput.fileName, '文件名', 255)
+    const changeReason = cleanText(input.changeReason, '修订原因', 500); const contractNumber = cleanText(input.contractNumber, '合同编号', 120)
+    const signedDate = input.signedDate ? dateValue(input.signedDate, '签署日期') : null; const effectiveDate = input.effectiveDate ? dateValue(input.effectiveDate, '生效日期') : null; const expiryDate = input.expiryDate ? dateValue(input.expiryDate, '到期日期') : null
+    if (effectiveDate && expiryDate && expiryDate < effectiveDate) throw new HttpError(400, '到期日期不能早于生效日期')
+    const status = input.amendmentType === 'termination' ? 'terminated' : contract.status; const now = new Date().toISOString(); const revisionNumber = contract.currentRevision + 1
+    const currentMain = [...this.documents.values()].find((document) => document.linkedType === 'legal_contract' && document.linkedId === id && document.documentKind === 'main_contract' && document.isCurrent)
+    contract.revisions.push({ id: randomUUID(), contractId: id, revisionNumber, amendmentType: input.amendmentType, changeReason, contractNumber, signedDate, effectiveDate, expiryDate, status, createdByAuthUserId: actor.authUserId, createdAt: now })
+    Object.assign(contract, { contractNumber, signedDate, effectiveDate, expiryDate, status, currentRevision: revisionNumber, updatedAt: now })
+    if (documentInput) {
+      if (currentMain) currentMain.isCurrent = false
+      const documentId = randomUUID(); const document: RicherDocument = { ...documentInput, id: documentId, linkedType: 'legal_contract', linkedId: id, ownerAuthUserId: actor.authUserId, rootDocumentId: currentMain?.rootDocumentId ?? documentId, version: currentMain ? currentMain.version + 1 : 1, isCurrent: true, documentKind: 'main_contract', changeReason, createdAt: now }
+      this.documents.set(document.id, document); this.auditEvent(currentMain ? 'document.versioned' : 'document.created', 'document', document.id, actor)
+    }
+    this.auditEvent(input.amendmentType === 'termination' ? 'legal_contract.terminated' : 'legal_contract.revised', 'legal_contract', id, actor)
+    return contract
+  }
+
+  async activateLegalContract(id: string, actor: RicherActor) {
+    const contract = this.legalContracts.get(id)
+    if (!contract || !this.visibleDeal(this.deals.get(contract.dealId)!, actor)) throw new HttpError(404, '法律合同不存在')
+    if (contract.status !== 'draft') throw new HttpError(409, '只有草稿合同可以启用')
+    if (![...this.documents.values()].some((document) => document.linkedType === 'legal_contract' && document.linkedId === id && document.documentKind === 'main_contract' && document.isCurrent)) throw new HttpError(409, '启用前必须上传合同主件')
+    contract.status = 'effective'; contract.updatedAt = new Date().toISOString()
+    this.auditEvent('legal_contract.activated', 'legal_contract', id, actor)
+    return contract
   }
 
   async listSettlementPeriods(actor: RicherActor) { return [...this.settlements.values()].filter((period) => this.visibleDeal(this.deals.get(period.dealId)!, actor)) }
@@ -437,11 +504,19 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
   private async isDealLocked(dealId: string) { return [...this.settlements.values()].some((period) => period.dealId === dealId && period.currentRevision > 0) }
   private isExecutionLocked(execution: Execution) { return [...this.settlements.values()].some((period) => period.dealId === execution.dealId && period.currentRevision > 0 && execution.executionDate >= period.periodStart && execution.executionDate <= period.periodEnd) }
 
-  async insertDocument(input: Omit<RicherDocument, 'id' | 'createdAt'>, actor: RicherActor) {
+  async insertDocument(input: InsertDocumentInput, actor: RicherActor) {
     await this.assertDocumentTarget(input.linkedType, input.linkedId, actor)
-    const document: RicherDocument = { ...input, id: randomUUID(), createdAt: new Date().toISOString() }
+    const prior = input.replacesDocumentId ? this.documents.get(input.replacesDocumentId) : undefined
+    if (input.replacesDocumentId && (!prior || prior.linkedType !== input.linkedType || prior.linkedId !== input.linkedId || !prior.isCurrent)) throw new HttpError(409, '被替换的文件版本无效')
+    const documentKind = input.documentKind ?? 'supporting'
+    if (prior && input.linkedType === 'legal_contract' && documentKind === 'main_contract') throw new HttpError(409, '合同主件更新必须通过合同修订完成')
+    if (!prior && input.linkedType === 'legal_contract' && documentKind === 'main_contract' && [...this.documents.values()].some((document) => document.linkedType === 'legal_contract' && document.linkedId === input.linkedId && document.documentKind === 'main_contract' && document.isCurrent)) throw new HttpError(409, '合同已存在当前主件，请使用更新版本')
+    if (prior && prior.documentKind !== documentKind) throw new HttpError(400, '新版本必须保持相同资料类型')
+    if (prior && !input.changeReason?.trim()) throw new HttpError(400, '上传新版本必须填写变更原因')
+    if (prior) prior.isCurrent = false
+    const id = randomUUID(); const document: RicherDocument = { fileName: input.fileName, mimeType: input.mimeType, byteSize: input.byteSize, sha256: input.sha256, storageKey: input.storageKey, linkedType: input.linkedType, linkedId: input.linkedId, ownerAuthUserId: actor.authUserId, id, rootDocumentId: prior?.rootDocumentId ?? id, version: prior ? prior.version + 1 : 1, isCurrent: true, documentKind, changeReason: input.changeReason?.trim() || '', createdAt: new Date().toISOString() }
     this.documents.set(document.id, document)
-    this.auditEvent('document.created', 'document', document.id, actor)
+    this.auditEvent(prior ? 'document.versioned' : 'document.created', 'document', document.id, actor)
     return document
   }
 

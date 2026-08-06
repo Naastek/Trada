@@ -11,7 +11,9 @@ import type {
   CreateSettlementPeriodInput,
   CreateTradeDealInput,
   DealTermsInput,
+  ReviseLegalContractInput,
   RicherBusinessRepository,
+  UpdatePartyInput,
 } from './businessRepository.js'
 import { canManageMasterData, canSettle } from './domain.js'
 import type { PartyRole } from './domain.js'
@@ -31,6 +33,11 @@ function parseParty(value: unknown): CreatePartyInput {
   const body = objectValue(value)
   const roles = stringArray(body.roles, 'roles').map((role) => enumValue(role, 'roles', ['customer', 'supplier', 'carrier'] as const)) as PartyRole[]
   return { name: stringValue(body.name, 'name')!, taxId: stringValue(body.taxId, 'taxId', { required: false }), roles, contactName: stringValue(body.contactName, 'contactName', { required: false }), contactPhone: stringValue(body.contactPhone, 'contactPhone', { required: false }) }
+}
+
+function parsePartyUpdate(value: unknown): UpdatePartyInput {
+  const body = objectValue(value)
+  return { ...parseParty(body), status: enumValue(body.status, 'status', ['active', 'inactive'] as const) }
 }
 
 function parseTerms(value: unknown): DealTermsInput {
@@ -71,7 +78,12 @@ function parseSettlementPeriod(value: unknown): CreateSettlementPeriodInput {
 
 function parseLegalContract(value: unknown): CreateLegalContractInput {
   const body = objectValue(value)
-  return { dealId: stringValue(body.dealId, 'dealId')!, direction: enumValue(body.direction, 'direction', ['purchase', 'sale'] as const), contractNumber: stringValue(body.contractNumber, 'contractNumber', { max: 120 })!, signedDate: body.signedDate === undefined || body.signedDate === null || body.signedDate === '' ? undefined : dateString(body.signedDate, 'signedDate') }
+  return { dealId: stringValue(body.dealId, 'dealId')!, direction: enumValue(body.direction, 'direction', ['purchase', 'sale'] as const), contractNumber: stringValue(body.contractNumber, 'contractNumber', { max: 120 })!, signedDate: body.signedDate === undefined || body.signedDate === null || body.signedDate === '' ? undefined : dateString(body.signedDate, 'signedDate'), effectiveDate: body.effectiveDate === undefined || body.effectiveDate === null || body.effectiveDate === '' ? undefined : dateString(body.effectiveDate, 'effectiveDate'), expiryDate: body.expiryDate === undefined || body.expiryDate === null || body.expiryDate === '' ? undefined : dateString(body.expiryDate, 'expiryDate') }
+}
+
+function parseContractRevision(value: unknown): ReviseLegalContractInput {
+  const body = objectValue(value)
+  return { amendmentType: enumValue(body.amendmentType, 'amendmentType', ['administrative', 'content_update', 'renewal', 'termination'] as const), changeReason: stringValue(body.changeReason, 'changeReason', { max: 500 })!, contractNumber: stringValue(body.contractNumber, 'contractNumber', { max: 120 })!, signedDate: body.signedDate ? dateString(body.signedDate, 'signedDate') : undefined, effectiveDate: body.effectiveDate ? dateString(body.effectiveDate, 'effectiveDate') : undefined, expiryDate: body.expiryDate ? dateString(body.expiryDate, 'expiryDate') : undefined }
 }
 
 function parseConfirm(request: express.Request): ConfirmSettlementInput {
@@ -100,6 +112,7 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
   })
   router.get('/parties', async (request: RicherAuthenticatedRequest, response) => response.json({ parties: await repository.listParties(requireRicherActor(request)) }))
   router.post('/parties', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireMasterData(actor); response.status(201).json({ party: await repository.createParty(parseParty(request.body), actor) }) })
+  router.patch('/parties/:id', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireMasterData(actor); response.json({ party: await repository.updateParty(requiredString(request.params.id, 'id'), parsePartyUpdate(request.body), actor) }) })
   router.get('/trade-deals', async (request: RicherAuthenticatedRequest, response) => response.json({ tradeDeals: await repository.listDeals(requireRicherActor(request)) }))
   router.get('/trade-deals/:id', async (request: RicherAuthenticatedRequest, response) => { const deal = await repository.getDeal(requiredString(request.params.id, 'id'), requireRicherActor(request)); if (!deal) throw new HttpError(404, '采销业务不存在'); response.json({ tradeDeal: deal }) })
   router.post('/trade-deals', async (request: RicherAuthenticatedRequest, response) => {
@@ -119,6 +132,21 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
   router.post('/freight-orders', async (request: RicherAuthenticatedRequest, response) => response.status(201).json({ freightOrder: await repository.createFreight(parseFreight(request), requireRicherActor(request)) }))
   router.get('/legal-contracts', async (request: RicherAuthenticatedRequest, response) => response.json({ legalContracts: await repository.listLegalContracts(requireRicherActor(request), typeof request.query.dealId === 'string' ? request.query.dealId : undefined) }))
   router.post('/legal-contracts', async (request: RicherAuthenticatedRequest, response) => response.status(201).json({ legalContract: await repository.createLegalContract(parseLegalContract(request.body), requireRicherActor(request)) }))
+  router.post('/legal-contracts/:id/revisions', async (request: RicherAuthenticatedRequest, response) => {
+    const actor = requireRicherActor(request); const body = objectValue(request.body); const input = parseContractRevision(body); if (input.amendmentType === 'termination') requireSettlement(actor)
+    const base64 = stringValue(body.base64, 'base64', { required: false, max: 14_000_000 })
+    if (input.amendmentType === 'content_update' && !base64) throw new HttpError(400, '内容变更必须上传新版合同主件')
+    if (!base64) { response.status(201).json({ legalContract: await repository.reviseLegalContract(requiredString(request.params.id, 'id'), input, actor) }); return }
+    const fileName = stringValue(body.fileName, 'fileName', { max: 255 })!; const mimeType = enumValue(body.mimeType, 'mimeType', ['application/pdf', 'image/png', 'image/jpeg'] as const)
+    const stored = await storage.save({ base64, mimeType })
+    try {
+      response.status(201).json({ legalContract: await repository.reviseLegalContract(requiredString(request.params.id, 'id'), input, actor, { fileName, mimeType, ...stored }) })
+    } catch (error) {
+      await storage.remove(stored.storageKey).catch(() => undefined)
+      throw error
+    }
+  })
+  router.post('/legal-contracts/:id/activate', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireSettlement(actor); response.json({ legalContract: await repository.activateLegalContract(requiredString(request.params.id, 'id'), actor) }) })
   router.get('/settlement-periods', async (request: RicherAuthenticatedRequest, response) => response.json({ settlementPeriods: await repository.listSettlementPeriods(requireRicherActor(request)) }))
   router.post('/settlement-periods', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireSettlement(actor); response.status(201).json({ settlementPeriod: await repository.createSettlementPeriod(parseSettlementPeriod(request.body), actor) }) })
   router.post('/settlement-periods/:id/review', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireSettlement(actor); response.json({ settlementPeriod: await repository.markSettlementUnderReview(requiredString(request.params.id, 'id'), actor) }) })
@@ -128,11 +156,11 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
   router.get('/documents', async (request: RicherAuthenticatedRequest, response) => response.json({ documents: await repository.listDocuments(requireRicherActor(request)) }))
   router.post('/documents', async (request: RicherAuthenticatedRequest, response) => {
     const actor = requireRicherActor(request); const body = objectValue(request.body)
-    const fileName = stringValue(body.fileName, 'fileName', { max: 255 })!; const mimeType = enumValue(body.mimeType, 'mimeType', ['application/pdf', 'image/png', 'image/jpeg'] as const); const base64 = stringValue(body.base64, 'base64', { max: 14_000_000 })!; const linkedType = enumValue(body.linkedType, 'linkedType', ['party', 'trade_deal', 'execution', 'settlement_period', 'legal_contract'] as const); const linkedId = stringValue(body.linkedId, 'linkedId')!
+    const fileName = stringValue(body.fileName, 'fileName', { max: 255 })!; const mimeType = enumValue(body.mimeType, 'mimeType', ['application/pdf', 'image/png', 'image/jpeg'] as const); const base64 = stringValue(body.base64, 'base64', { max: 14_000_000 })!; const linkedType = enumValue(body.linkedType, 'linkedType', ['party', 'trade_deal', 'execution', 'settlement_period', 'legal_contract'] as const); const linkedId = stringValue(body.linkedId, 'linkedId')!; const documentKind = body.documentKind === undefined ? undefined : enumValue(body.documentKind, 'documentKind', ['main_contract', 'addendum', 'supporting'] as const); const replacesDocumentId = stringValue(body.replacesDocumentId, 'replacesDocumentId', { required: false }); const changeReason = stringValue(body.changeReason, 'changeReason', { required: false, max: 500 })
     await repository.assertDocumentTarget(linkedType, linkedId, actor)
     const stored = await storage.save({ base64, mimeType })
     try {
-      const document = await repository.insertDocument({ fileName, mimeType, linkedType, linkedId, ownerAuthUserId: actor.authUserId, ...stored }, actor)
+      const document = await repository.insertDocument({ fileName, mimeType, linkedType, linkedId, ownerAuthUserId: actor.authUserId, documentKind, replacesDocumentId, changeReason, ...stored }, actor)
       response.status(201).json({ document })
     } catch (error) {
       await storage.remove(stored.storageKey).catch(() => undefined)

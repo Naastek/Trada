@@ -14,7 +14,15 @@ The internal purchase-to-sale business that Richer evaluates as one commercial l
 
 ## Legal Contract
 
-A document signed with one Party. A Trade Deal may reference separate purchase and sale Legal Contracts; a Legal Contract is not itself the Richer profit aggregate.
+A document signed with one Party. A Trade Deal may reference separate purchase and sale Legal Contracts; a Legal Contract is not itself the Richer profit aggregate. It moves from Draft to Effective only after a current Main Contract document exists. Termination is explicit and Finance/Admin controlled.
+
+## Legal Contract Revision
+
+An immutable metadata snapshot for a Legal Contract. Information corrections, content updates, renewals, and termination append a revision with a required reason. A revision never rewrites Deal Terms, posted Execution profit evidence, or confirmed Settlement Revisions.
+
+## Contract Document Version
+
+One immutable physical-file version linked to a Legal Contract. Main Contract, Addendum, and Supporting files have independent version roots; uploading a replacement marks the prior file historical instead of deleting it. A contract content revision and its Main Contract version are committed atomically, and each contract has one authoritative current Main Contract pointer.
 
 ## Deal Terms
 

@@ -60,6 +60,28 @@ export type LegalContract = {
   partyId: string
   contractNumber: string
   signedDate: string | null
+  effectiveDate: string | null
+  expiryDate: string | null
+  status: 'draft' | 'effective' | 'terminated' | 'expired' | 'archived'
+  currentRevision: number
+  updatedAt: string
+  revisions: LegalContractRevision[]
+  createdAt: string
+}
+
+export type ContractAmendmentType = 'initial' | 'administrative' | 'content_update' | 'renewal' | 'termination'
+export type LegalContractRevision = {
+  id: string
+  contractId: string
+  revisionNumber: number
+  amendmentType: ContractAmendmentType
+  changeReason: string
+  contractNumber: string
+  signedDate: string | null
+  effectiveDate: string | null
+  expiryDate: string | null
+  status: LegalContract['status']
+  createdByAuthUserId: string
   createdAt: string
 }
 
@@ -133,6 +155,11 @@ export type RicherDocument = {
   linkedType: 'party' | 'trade_deal' | 'execution' | 'settlement_period' | 'legal_contract'
   linkedId: string
   ownerAuthUserId: string
+  rootDocumentId: string
+  version: number
+  isCurrent: boolean
+  documentKind: 'main_contract' | 'addendum' | 'supporting'
+  changeReason: string
   createdAt: string
 }
 

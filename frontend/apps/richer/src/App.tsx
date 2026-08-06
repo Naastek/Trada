@@ -54,6 +54,7 @@ import {
   type LegalContract,
   type LinkedType,
   type Party,
+  type PartyRole,
   type ReportingSummary,
   type SettlementPeriod,
   type TradeDeal,
@@ -63,6 +64,7 @@ import { notify } from "./toast";
 type View =
   | "overview"
   | "business"
+  | "contracts"
   | "operations"
   | "settlements"
   | "analysis"
@@ -70,9 +72,12 @@ type View =
   | "access";
 type ModalKind =
   | "party"
+  | "partyEdit"
   | "deal"
   | "terms"
   | "legalContract"
+  | "contractRevision"
+  | "contractFile"
   | "execution"
   | "freight"
   | "settlement"
@@ -85,6 +90,9 @@ type Selection = {
   kind: ModalKind;
   period?: SettlementPeriod;
   deal?: TradeDeal;
+  party?: Party;
+  contract?: LegalContract;
+  document?: BusinessDocument;
 };
 const NAV: Array<{
   view: View;
@@ -94,6 +102,7 @@ const NAV: Array<{
 }> = [
   { view: "overview", label: "工作台", icon: LayoutDashboard },
   { view: "business", label: "业务管理", icon: BookOpenCheck },
+  { view: "contracts", label: "合同中心", icon: FileText },
   { view: "operations", label: "执行与成本", icon: Activity },
   { view: "settlements", label: "对账结算", icon: ReceiptText },
   { view: "analysis", label: "经营分析", icon: BarChart3 },
@@ -190,6 +199,19 @@ function errorMessage(cause: unknown) {
 }
 function apiStatus(cause: unknown) {
   return cause instanceof ApiError ? cause.status : 0;
+}
+async function downloadDocument(row: BusinessDocument) {
+  try {
+    const blob = await richerApi.downloadDocument(row.id);
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = row.fileName;
+    anchor.click();
+    URL.revokeObjectURL(url);
+  } catch (cause) {
+    notify(errorMessage(cause), "error");
+  }
 }
 
 export default function App() {
@@ -388,6 +410,12 @@ function actionsFor(
         新增业务
       </Button>
     );
+  if (view === "contracts" && boot.capabilities.manageContracts)
+    return (
+      <Button icon={<Plus size={15} />} variant="primary" onClick={() => onOpen("legalContract")}>
+        新增合同
+      </Button>
+    );
   if (view === "operations")
     return (
       <>
@@ -500,6 +528,7 @@ function ViewContent({
   if (view === "overview")
     return <OverviewView boot={boot} onNavigate={onNavigate} />;
   if (view === "business") return <DealsView boot={boot} onOpen={onOpen} />;
+  if (view === "contracts") return <ContractsView boot={boot} onOpen={onOpen} onReload={onReload} />;
   if (view === "operations") return <OperationsView boot={boot} />;
   if (view === "settlements")
     return <SettlementsView boot={boot} onOpen={onOpen} onReload={onReload} />;
@@ -522,7 +551,7 @@ function ViewContent({
         <ProfitEvidence executions={boot.executions} />
       </Stack>
     );
-  if (view === "masterData") return <MasterDataView boot={boot} />;
+  if (view === "masterData") return <MasterDataView boot={boot} onOpen={onOpen} />;
   return <AccessView boot={boot} />;
 }
 
@@ -551,6 +580,12 @@ function OverviewView({
       value: `${activeDeals} 笔进行中`,
       ready: boot.deals.length > 0,
       view: "business" as View,
+    },
+    {
+      label: "合同证据",
+      value: `${boot.legalContracts.filter((row) => row.status === "effective").length} 份已生效`,
+      ready: boot.legalContracts.some((row) => row.status === "effective"),
+      view: "contracts" as View,
     },
     {
       label: "执行记录",
@@ -750,14 +785,24 @@ function FreightTable({ boot }: { boot: Bootstrap }) {
   );
 }
 
-function MasterDataView({ boot }: { boot: Bootstrap }) {
+function MasterDataView({ boot, onOpen }: { boot: Bootstrap; onOpen: (selection: Selection) => void }) {
+  const [query, setQuery] = useState("");
+  const [role, setRole] = useState("all");
+  const [status, setStatus] = useState("all");
+  const deferred = useDeferredValue(query.trim().toLowerCase());
+  const rows = boot.parties.filter((row) => (!deferred || `${row.name} ${row.taxId ?? ""} ${row.contactName ?? ""}`.toLowerCase().includes(deferred)) && (role === "all" || row.roles.includes(role as PartyRole)) && (status === "all" || row.status === status));
   return (
     <Stack>
       <Panel
         title="往来单位"
         hint="一个单位可以同时承担客户、供应商或物流商角色"
       >
-        {boot.parties.length ? (
+        <div className="richer-filters">
+          <SearchField ariaLabel="搜索往来单位" placeholder="搜索名称、税号或联系人" value={query} onValueChange={setQuery} />
+          <SelectField label="角色" options={[{ value: "all", label: "全部角色" }, ...PARTY_ROLES]} value={role} onChange={setRole} sortOptions={false} />
+          <SelectField label="状态" options={[{ value: "all", label: "全部状态" }, { value: "active", label: "启用" }, { value: "inactive", label: "停用" }]} value={status} onChange={setStatus} sortOptions={false} />
+        </div>
+        {rows.length ? (
           <Table label="往来单位">
             <thead>
               <tr>
@@ -765,10 +810,11 @@ function MasterDataView({ boot }: { boot: Bootstrap }) {
                 <th>角色</th>
                 <th>联系人</th>
                 <th>状态</th>
+                <th>操作</th>
               </tr>
             </thead>
             <tbody>
-              {boot.parties.map((row) => (
+              {rows.map((row) => (
                 <tr key={row.id}>
                   <td>{row.name}</td>
                   <td>
@@ -784,14 +830,15 @@ function MasterDataView({ boot }: { boot: Bootstrap }) {
                       {row.status === "active" ? "启用" : "停用"}
                     </Status>
                   </td>
+                  <td>{boot.capabilities.manageMasterData ? <TextAction onClick={() => onOpen({ kind: "partyEdit", party: row })}>编辑</TextAction> : <span className="richer-cell-muted">只读</span>}</td>
                 </tr>
               ))}
             </tbody>
           </Table>
         ) : (
           <EmptyState
-            title="还没有往来单位"
-            message="管理员或财务可先建立客户、供应商或物流商档案。"
+            title={boot.parties.length ? "没有匹配的往来单位" : "还没有往来单位"}
+            message={boot.parties.length ? "请调整搜索或筛选条件。" : "管理员或财务可先建立客户、供应商或物流商档案。"}
           />
         )}
       </Panel>
@@ -799,19 +846,7 @@ function MasterDataView({ boot }: { boot: Bootstrap }) {
         documents={boot.documents}
         legalContracts={boot.legalContracts}
         parties={boot.parties}
-        onDownload={async (row) => {
-          try {
-            const blob = await richerApi.downloadDocument(row.id);
-            const url = URL.createObjectURL(blob);
-            const anchor = document.createElement("a");
-            anchor.href = url;
-            anchor.download = row.fileName;
-            anchor.click();
-            URL.revokeObjectURL(url);
-          } catch (cause) {
-            notify(errorMessage(cause), "error");
-          }
-        }}
+        onDownload={downloadDocument}
       />
     </Stack>
   );
@@ -829,6 +864,13 @@ function AccessView({ boot }: { boot: Bootstrap }) {
     "settlement.reopened": "重开结算",
     "settlement.adjustment_added": "新增结算调整",
     "document.created": "上传资料",
+    "document.versioned": "更新资料版本",
+    "party.created": "创建往来单位",
+    "party.updated": "更新往来单位",
+    "legal_contract.created": "创建合同草稿",
+    "legal_contract.revised": "新增合同修订",
+    "legal_contract.activated": "启用合同",
+    "legal_contract.terminated": "终止合同",
   };
   const targetLabels: Record<string, string> = {
     trade_deal: "采销业务",
@@ -1159,6 +1201,49 @@ function LegalContractsPanel({
     </Panel>
   );
 }
+
+function ContractsView({ boot, onOpen, onReload }: { boot: Bootstrap; onOpen: (selection: Selection) => void; onReload: () => void }) {
+  const [query, setQuery] = useState("");
+  const [status, setStatus] = useState("all");
+  const [direction, setDirection] = useState("all");
+  const deferred = useDeferredValue(query.trim().toLowerCase());
+  const rows = boot.legalContracts.filter((row) => (!deferred || `${row.contractNumber} ${labelOfDeal(boot.deals, row.dealId)} ${labelOfParty(boot.parties, row.partyId)}`.toLowerCase().includes(deferred)) && (status === "all" || row.status === status) && (direction === "all" || row.direction === direction));
+  const statusLabel: Record<LegalContract["status"], string> = { draft: "草稿", effective: "生效", terminated: "已终止", expired: "已到期", archived: "已归档" };
+  return (
+    <Stack>
+      <Panel title="合同台账" hint="合同主件、元数据修订和附件版本均保留历史；生效前必须有合同主件">
+        <div className="richer-filters">
+          <SearchField ariaLabel="搜索合同" placeholder="搜索合同编号、业务或相对方" value={query} onValueChange={setQuery} />
+          <SelectField label="状态" options={[{ value: "all", label: "全部状态" }, { value: "draft", label: "草稿" }, { value: "effective", label: "生效" }, { value: "terminated", label: "已终止" }, { value: "expired", label: "已到期" }, { value: "archived", label: "已归档" }]} value={status} onChange={setStatus} sortOptions={false} />
+          <SelectField label="方向" options={[{ value: "all", label: "全部方向" }, { value: "purchase", label: "采购合同" }, { value: "sale", label: "销售合同" }]} value={direction} onChange={setDirection} sortOptions={false} />
+        </div>
+        <Table label="合同台账">
+          <thead><tr><th>合同编号</th><th>业务 / 相对方</th><th>方向</th><th>有效期</th><th>状态</th><th>版本证据</th><th>操作</th></tr></thead>
+          <tbody>{rows.map((row) => {
+            const documents = boot.documents.filter((item) => item.linkedType === "legal_contract" && item.linkedId === row.id);
+            const currentMain = documents.find((item) => item.documentKind === "main_contract" && item.isCurrent);
+            return <tr key={row.id}>
+              <td><strong>{row.contractNumber}</strong><br /><span className="richer-cell-muted">更新于 {formatBusinessDate(row.updatedAt)}</span></td>
+              <td>{labelOfDeal(boot.deals, row.dealId)}<br /><span className="richer-cell-muted">{labelOfParty(boot.parties, row.partyId)}</span></td>
+              <td>{row.direction === "purchase" ? "采购合同" : "销售合同"}</td>
+              <td>{row.effectiveDate || "—"} 至 {row.expiryDate || "—"}</td>
+              <td><Status tone={row.status === "effective" ? "positive" : row.status === "draft" ? "warning" : "neutral"}>{statusLabel[row.status]}</Status></td>
+              <td><details><summary>合同 v{row.currentRevision} · 文件 {documents.length} 版</summary><ul className="richer-evidence-list">{row.revisions.map((revision) => <li key={revision.id}>v{revision.revisionNumber} · {revision.changeReason} · {formatBusinessDate(revision.createdAt)}</li>)}{documents.map((document) => <li key={document.id}><button className="richer-link-button" type="button" onClick={() => void downloadDocument(document)}>{document.documentKind === "main_contract" ? "主件" : document.documentKind === "addendum" ? "补充协议" : "附件"} v{document.version} · {document.fileName}{document.isCurrent ? "（当前）" : ""}</button></li>)}</ul></details></td>
+              <td><div className="richer-inline-actions">
+                {boot.capabilities.manageContracts ? <TextAction onClick={() => onOpen({ kind: "contractRevision", contract: row })}>新增修订</TextAction> : null}
+                {boot.capabilities.uploadDocuments ? <TextAction onClick={() => onOpen(currentMain ? { kind: "contractRevision", contract: row } : { kind: "contractFile", contract: row })}>{currentMain ? "更新主件" : "上传主件"}</TextAction> : null}
+                {boot.capabilities.settle && row.status === "draft" ? <TextAction onClick={async () => { try { await richerApi.activateLegalContract(row.id); notify("合同已启用", "success"); onReload(); } catch (cause) { notify(errorMessage(cause), "error"); } }}>启用</TextAction> : null}
+                {!boot.capabilities.manageContracts && !boot.capabilities.uploadDocuments && !boot.capabilities.settle ? <span className="richer-cell-muted">只读</span> : null}
+              </div></td>
+            </tr>;
+          })}</tbody>
+        </Table>
+        {rows.length === 0 ? <EmptyState title={boot.legalContracts.length ? "没有匹配的合同" : "暂无合同"} message={boot.legalContracts.length ? "请调整搜索或筛选条件。" : "先创建合同草稿并上传主件，再由财务启用。"} /> : null}
+      </Panel>
+      <SuccessState message="合同修订不会回写既有业务条款、执行利润快照或已确认结算；财务证据继续按原版本保留。" />
+    </Stack>
+  );
+}
 function SettlementsView({
   boot,
   onOpen,
@@ -1335,6 +1420,7 @@ function DocumentsView({
             <th>文件</th>
             <th>关联对象</th>
             <th>大小</th>
+            <th>类型 / 版本</th>
             <th>上传时间</th>
             <th>操作</th>
           </tr>
@@ -1345,6 +1431,7 @@ function DocumentsView({
               <td>{row.fileName}</td>
               <td>{linkedLabel(row)}</td>
               <td>{formatQuantity(String(row.byteSize), 0)} B</td>
+              <td>{row.documentKind === "main_contract" ? "合同主件" : row.documentKind === "addendum" ? "补充协议" : "附件"} v{row.version}{row.isCurrent ? " · 当前" : " · 历史"}</td>
               <td>{row.createdAt}</td>
               <td>
                 <TextAction onClick={() => void onDownload(row)}>
@@ -1417,6 +1504,8 @@ function emptyWorkflowForm(): Record<string, string> {
     roles: "customer",
     contactName: "",
     contactPhone: "",
+    taxId: "",
+    partyStatus: "active",
     code: "",
     category: "",
     ownerAuthUserId: "",
@@ -1446,6 +1535,10 @@ function emptyWorkflowForm(): Record<string, string> {
     contractDirection: "purchase",
     contractNumber: "",
     signedDate: "",
+    effectiveDate: "",
+    expiryDate: "",
+    amendmentType: "content_update",
+    changeReason: "",
     linkedType: "trade_deal",
     linkedId: "",
     reason: "",
@@ -1473,13 +1566,18 @@ function WorkflowModal({
   const [selectedExecutionIds, setSelectedExecutionIds] = useState<string[]>(
     [],
   );
+  const [selectedPartyRoles, setSelectedPartyRoles] = useState<PartyRole[]>(["customer"]);
   useEffect(() => {
     setError("");
     setFile(null);
-    setForm(emptyWorkflowForm());
+    const next = emptyWorkflowForm();
+    if (selection.party) Object.assign(next, { name: selection.party.name, taxId: selection.party.taxId ?? "", contactName: selection.party.contactName ?? "", contactPhone: selection.party.contactPhone ?? "", partyStatus: selection.party.status });
+    if (selection.contract) Object.assign(next, { contractNumber: selection.contract.contractNumber, signedDate: selection.contract.signedDate ?? "", effectiveDate: selection.contract.effectiveDate ?? "", expiryDate: selection.contract.expiryDate ?? "", dealId: selection.contract.dealId });
+    setForm(next);
+    setSelectedPartyRoles(selection.party?.roles ?? ["customer"]);
     setConfirmedAmounts({});
     setSelectedExecutionIds([]);
-  }, [selection.kind, selection.period?.id, selection.deal?.id]);
+  }, [selection.kind, selection.period?.id, selection.deal?.id, selection.party, selection.contract]);
   if (!selection.kind) return null;
   const set = (name: string) => (value: string) =>
     setForm((current) => ({ ...current, [name]: value }));
@@ -1490,13 +1588,13 @@ function WorkflowModal({
     label: `${row.name}（${row.roles.join("、")}）`,
   }));
   const supplierOptions = boot.parties
-    .filter((row) => row.roles.includes("supplier"))
+    .filter((row) => row.status === "active" && row.roles.includes("supplier"))
     .map((row) => ({ value: row.id, label: row.name }));
   const customerOptions = boot.parties
-    .filter((row) => row.roles.includes("customer"))
+    .filter((row) => row.status === "active" && row.roles.includes("customer"))
     .map((row) => ({ value: row.id, label: row.name }));
   const carrierOptions = boot.parties
-    .filter((row) => row.roles.includes("carrier"))
+    .filter((row) => row.status === "active" && row.roles.includes("carrier"))
     .map((row) => ({ value: row.id, label: row.name }));
   const dealOptions = boot.deals.map((row) => ({
     value: row.id,
@@ -1570,14 +1668,18 @@ function WorkflowModal({
     setError("");
     try {
       setSaving(true);
-      if (selection.kind === "party") {
+      if (selection.kind === "party" || selection.kind === "partyEdit") {
         if (!required("name")) throw new ApiError("请填写单位名称。", 400);
-        await richerApi.createParty({
+        if (selectedPartyRoles.length === 0) throw new ApiError("请至少选择一个单位角色。", 400);
+        const payload = {
           name: form.name,
-          roles: [form.roles as "customer" | "supplier" | "carrier"],
+          taxId: form.taxId || undefined,
+          roles: selectedPartyRoles,
           contactName: form.contactName || undefined,
           contactPhone: form.contactPhone || undefined,
-        });
+        };
+        if (selection.kind === "partyEdit" && selection.party) await richerApi.updateParty(selection.party.id, { ...payload, status: form.partyStatus as Party["status"] });
+        else await richerApi.createParty(payload);
       }
       if (selection.kind === "deal") {
         if (
@@ -1621,14 +1723,26 @@ function WorkflowModal({
         await richerApi.addDealTerms(selection.deal.id, termsPayload());
       }
       if (selection.kind === "legalContract") {
-        if (!selection.deal || !required("contractNumber"))
-          throw new ApiError("请填写合同编号。", 400);
+        const dealId = selection.deal?.id || form.dealId;
+        if (!dealId || !required("contractNumber")) throw new ApiError("请选择业务并填写合同编号。", 400);
         await richerApi.createLegalContract({
-          dealId: selection.deal.id,
+          dealId,
           direction: form.contractDirection as "purchase" | "sale",
           contractNumber: form.contractNumber,
           signedDate: form.signedDate || undefined,
+          effectiveDate: form.effectiveDate || undefined,
+          expiryDate: form.expiryDate || undefined,
         });
+      }
+      if (selection.kind === "contractRevision") {
+        if (!selection.contract || !required("contractNumber", "changeReason")) throw new ApiError("请完整填写修订内容和原因。", 400);
+        if (form.amendmentType === "content_update" && !file) throw new ApiError("内容变更必须选择新版合同主件。", 400);
+        await richerApi.reviseLegalContract(selection.contract.id, { amendmentType: form.amendmentType as "administrative" | "content_update" | "renewal" | "termination", changeReason: form.changeReason, contractNumber: form.contractNumber, signedDate: form.signedDate || undefined, effectiveDate: form.effectiveDate || undefined, expiryDate: form.expiryDate || undefined, ...(file ? { fileName: file.name, mimeType: file.type || "application/octet-stream", base64: await fileToBase64(file) } : {}) });
+      }
+      if (selection.kind === "contractFile") {
+        if (!selection.contract || !file) throw new ApiError("请选择合同主件。", 400);
+        if (selection.document && !required("changeReason")) throw new ApiError("更新主件必须填写变更原因。", 400);
+        await richerApi.uploadDocument({ fileName: file.name, mimeType: file.type || "application/octet-stream", base64: await fileToBase64(file), linkedType: "legal_contract", linkedId: selection.contract.id, documentKind: "main_contract", replacesDocumentId: selection.document?.id, changeReason: form.changeReason || undefined });
       }
       if (selection.kind === "execution") {
         if (!required("dealId", "executionDate", "quantity"))
@@ -1713,9 +1827,12 @@ function WorkflowModal({
   };
   const title: Record<Exclude<ModalKind, null>, string> = {
     party: "新增往来单位",
+    partyEdit: "编辑往来单位",
     deal: "新增采销业务",
     terms: "新增条款版本",
     legalContract: "新增采购或销售合同",
+    contractRevision: "新增合同修订",
+    contractFile: "上传合同主件",
     execution: "登记执行单",
     freight: "录入运费单",
     settlement: "创建结算周期",
@@ -1727,7 +1844,8 @@ function WorkflowModal({
   return (
     <Modal open title={title[selection.kind]} onClose={onClose}>
       <Stack compact>
-        {selection.kind === "party" ? (
+        {selection.kind === "party" || selection.kind === "partyEdit" ? (
+          <Stack compact>
           <FormGrid>
             <Field
               label="单位名称"
@@ -1735,13 +1853,7 @@ function WorkflowModal({
               value={form.name}
               onChange={set("name")}
             />
-            <SelectField
-              label="单位角色"
-              options={PARTY_ROLES}
-              value={form.roles}
-              onChange={set("roles")}
-              sortOptions={false}
-            />
+            <Field label="统一社会信用代码 / 税号" value={form.taxId} onChange={set("taxId")} />
             <Field
               label="联系人"
               value={form.contactName}
@@ -1752,7 +1864,12 @@ function WorkflowModal({
               value={form.contactPhone}
               onChange={set("contactPhone")}
             />
+            {selection.kind === "partyEdit" ? <SelectField label="状态" options={[{ value: "active", label: "启用" }, { value: "inactive", label: "停用" }]} value={form.partyStatus} onChange={set("partyStatus")} sortOptions={false} /> : null}
           </FormGrid>
+          <div className="richer-checkbox-grid" role="group" aria-label="单位角色">
+            {PARTY_ROLES.map((role) => <CheckboxField key={role.value} label={role.label} checked={selectedPartyRoles.includes(role.value as PartyRole)} onCheckedChange={(checked) => setSelectedPartyRoles((current) => checked ? [...new Set([...current, role.value as PartyRole])] : current.filter((item) => item !== role.value))} />)}
+          </div>
+          </Stack>
         ) : null}
         {selection.kind === "deal" || selection.kind === "terms" ? (
           <Stack compact>
@@ -1883,8 +2000,8 @@ function WorkflowModal({
           </Stack>
         ) : null}
         {selection.kind === "legalContract" ? (
-          <FormGrid>
-            <Field
+          <Stack compact><FormGrid>
+            {selection.deal ? <Field
               label="关联采销业务"
               value={
                 selection.deal
@@ -1893,7 +2010,7 @@ function WorkflowModal({
               }
               onChange={() => undefined}
               disabled
-            />
+            /> : <SelectField label="关联采销业务" required options={dealOptions} value={form.dealId} onChange={set("dealId")} />}
             <SelectField
               label="合同方向"
               options={[
@@ -1916,7 +2033,21 @@ function WorkflowModal({
               value={form.signedDate}
               onChange={set("signedDate")}
             />
-          </FormGrid>
+            <Field label="生效日期" type="date" value={form.effectiveDate} onChange={set("effectiveDate")} />
+            <Field label="到期日期" type="date" value={form.expiryDate} onChange={set("expiryDate")} />
+          </FormGrid><p className="richer-guidance">创建后进入合同中心上传主件；主件齐备后由财务启用。</p></Stack>
+        ) : null}
+        {selection.kind === "contractRevision" ? (
+          <Stack compact><FormGrid>
+            <SelectField label="修订类型" options={[{ value: "administrative", label: "信息更正" }, { value: "content_update", label: "内容变更" }, { value: "renewal", label: "续签" }, ...(boot.capabilities.settle ? [{ value: "termination", label: "终止" }] : [])]} value={form.amendmentType} onChange={set("amendmentType")} sortOptions={false} />
+            <Field label="合同编号" required value={form.contractNumber} onChange={set("contractNumber")} />
+            <Field label="签署日期" type="date" value={form.signedDate} onChange={set("signedDate")} />
+            <Field label="生效日期" type="date" value={form.effectiveDate} onChange={set("effectiveDate")} />
+            <Field label="到期日期" type="date" value={form.expiryDate} onChange={set("expiryDate")} />
+          </FormGrid><TextAreaField label="修订原因" required value={form.changeReason} onChange={set("changeReason")} /><FileInput label={form.amendmentType === "content_update" ? "新版合同主件（必填）" : "同步更新合同主件（可选）"} accept="application/pdf,image/png,image/jpeg" file={file} placeholder="选择新版合同主件" onFileSelect={setFile} /></Stack>
+        ) : null}
+        {selection.kind === "contractFile" ? (
+          <Stack compact><FileInput label={selection.document ? "选择新版合同主件" : "选择合同主件"} accept="application/pdf,image/png,image/jpeg" file={file} placeholder="选择 PDF、PNG 或 JPEG 合同主件" onFileSelect={setFile} />{selection.document ? <TextAreaField label="变更原因" required value={form.changeReason} onChange={set("changeReason")} /> : null}</Stack>
         ) : null}
         {selection.kind === "execution" ? (
           <FormGrid>

@@ -46,7 +46,7 @@ No Profit Snapshot may be presented as confirmed until the first five decisions 
 | Freight | Assign one Freight Order across Executions | exact decimal allocation, remainder handling, immutable allocation snapshots |
 | Settlements | Estimate, reconcile, confirm, reopen, and revise one period | transaction locks, revision numbering, line snapshots, adjustment rules |
 | Profit | Produce an explainable Profit Snapshot from explicit inputs | decimal arithmetic, explicit freight-bearing rules, allocation rules, policy versioning; price basis remains evidence metadata in Phase 1 |
-| Documents | Store and authorize business documents | MIME/size checks, hashes, object ownership, download authorization |
+| Documents | Store and authorize business documents | MIME/size checks, hashes, object ownership, download authorization, contract main-file version heads |
 | Reporting | Query rebuildable projections and drill-down evidence | incremental projection refresh, deterministic rebuild, ranking and aging buckets |
 | Audit | Record who performed which action on which object and why | redaction; monetary values and secrets are excluded from log text |
 
@@ -55,12 +55,12 @@ No Profit Snapshot may be presented as confirmed until the first five decisions 
 - `richer_profiles`
 - `parties`, `party_roles`, `party_contacts`
 - `categories`
-- `trade_deals`, `deal_terms_versions`, `deal_leg_terms`, `legal_contracts`, `direct_costs`
+- `trade_deals`, `deal_terms_versions`, `deal_leg_terms`, `legal_contracts`, `legal_contract_revisions`, `direct_costs`
 - `executions`
 - `freight_orders`, `freight_allocations`
 - `settlement_periods`, `settlement_revisions`, `settlement_lines`, `adjustments`
 - `profit_snapshots`, `reporting_projections`
-- `documents`, `document_links`
+- `documents`, `document_links`, `contract_document_heads`
 - `audit_events`
 
 Every financial write uses backend validation and a database transaction. Trade Deal quantity checks and settlement confirmation lock the relevant rows. Idempotency keys protect retryable create/confirm operations.
@@ -123,7 +123,7 @@ Administrators have the Finance journey plus global governance and audit. Richer
 ### Current coverage decisions
 
 - Deal-owner assignment, purchase/sale payment days, multiple direct-cost lines, multi-Execution freight allocation, owner-scoped Sales analysis, settlement review status, line-level settlement evidence, and readable audit are required workflow coverage.
-- Party editing/deactivation, Deal close transitions, cash receipts/payments, and true overdue aging are not inferred from the current model. They require accepted lifecycle and cash-settlement decisions before implementation; estimated due dates must not be presented as actual outstanding cash aging.
+- Party editing/deactivation and Contract lifecycle are implemented: Party roles are multi-select and guarded by references; contracts use Draft/Effective/Terminated states, immutable metadata revisions, and versioned Main Contract files. A content revision and its new Main Contract version commit in one database transaction, while `contract_document_heads` is the authoritative single current-file pointer. Deal close transitions, cash receipts/payments, and true overdue aging remain future decisions; estimated due dates must not be presented as actual outstanding cash aging.
 - Reporting labels must keep estimated Profit Snapshots separate from confirmed Settlement Revisions. Neither is described as actual cash balance.
 
 ## Agreed public test seams

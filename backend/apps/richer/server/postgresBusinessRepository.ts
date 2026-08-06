@@ -2,8 +2,9 @@ import { createHash, randomUUID } from 'node:crypto'
 import type { Pool, PoolClient, QueryResultRow } from 'pg'
 
 import type {
-  ConfirmSettlementInput, CreateExecutionInput, CreateFreightInput, CreateLegalContractInput, CreatePartyInput,
-  CreateSettlementPeriodInput, CreateTradeDealInput, DealTermsInput, RicherBusinessRepository,
+  ConfirmSettlementInput, ContractMainDocumentInput, CreateExecutionInput, CreateFreightInput, CreateLegalContractInput, CreatePartyInput,
+  CreateSettlementPeriodInput, CreateTradeDealInput, DealTermsInput, InsertDocumentInput, ReviseLegalContractInput,
+  RicherBusinessRepository, UpdatePartyInput,
 } from './businessRepository.js'
 import type {
   AuditEvent, Execution, FreightOrder, LegalContract, Party, ReportingSummary, RicherActor, RicherDocument,
@@ -54,6 +55,20 @@ const partyFrom = (row: PartyRow): Party => ({ id: row.id, name: row.name, taxId
 const partyQuery = `select p.*, coalesce((select array_agg(pr.role order by pr.role) from party_roles pr where pr.party_id=p.id), '{}') roles,
   (select pc.name from party_contacts pc where pc.party_id=p.id order by pc.is_primary desc,pc.created_at limit 1) contact_name,
   (select pc.phone from party_contacts pc where pc.party_id=p.id order by pc.is_primary desc,pc.created_at limit 1) contact_phone from parties p`
+
+type ContractRow = QueryResultRow & { id: string; deal_id: string; direction: 'purchase' | 'sale'; party_id: string; contract_number: string; signed_date: string | null; effective_date: string | null; expiry_date: string | null; status: LegalContract['status']; current_revision: number; created_at: Date; updated_at: Date }
+type ContractRevisionRow = QueryResultRow & { id: string; contract_id: string; revision_number: number; amendment_type: LegalContract['revisions'][number]['amendmentType']; change_reason: string; contract_number: string; signed_date: string | null; effective_date: string | null; expiry_date: string | null; status: LegalContract['status']; created_by_auth_user_id: string; created_at: Date }
+
+async function loadContracts(queryable: Queryable, actor: RicherActor, id?: string, dealId?: string) {
+  const params: unknown[] = []; let where = 'where true'
+  if (id) { params.push(id); where += ` and lc.id=$${params.length}` }
+  if (dealId) { params.push(dealId); where += ` and lc.deal_id=$${params.length}` }
+  if (actor.role === 'sales') { params.push(actor.authUserId); where += ` and td.owner_auth_user_id=$${params.length}` }
+  const rows = (await queryable.query<ContractRow>(`select lc.* from legal_contracts lc join trade_deals td on td.id=lc.deal_id ${where} order by lc.updated_at desc,lc.created_at desc`, params)).rows
+  if (!rows.length) return []
+  const revisions = (await queryable.query<ContractRevisionRow>('select * from legal_contract_revisions where contract_id=any($1::text[]) order by contract_id,revision_number', [rows.map((row) => row.id)])).rows
+  return rows.map((row): LegalContract => ({ id: row.id, dealId: row.deal_id, direction: row.direction, partyId: row.party_id, contractNumber: row.contract_number, signedDate: row.signed_date, effectiveDate: row.effective_date, expiryDate: row.expiry_date, status: row.status, currentRevision: row.current_revision, createdAt: nowIso(row.created_at), updatedAt: nowIso(row.updated_at), revisions: revisions.filter((revision) => revision.contract_id === row.id).map((revision) => ({ id: revision.id, contractId: row.id, revisionNumber: revision.revision_number, amendmentType: revision.amendment_type, changeReason: revision.change_reason, contractNumber: revision.contract_number, signedDate: revision.signed_date, effectiveDate: revision.effective_date, expiryDate: revision.expiry_date, status: revision.status, createdByAuthUserId: revision.created_by_auth_user_id, createdAt: nowIso(revision.created_at) })) }))
+}
 
 type DealRow = QueryResultRow & { id: string; code: string; category: string; owner_auth_user_id: string; committed_quantity: string; execution_start_date: string; execution_end_date: string; currency: 'CNY'; status: TradeDeal['status']; current_terms_version: number; created_at: Date; updated_at: Date }
 type TermsRow = QueryResultRow & { id: string; deal_id: string; version: number; tax_basis: 'tax_inclusive' | 'tax_exclusive'; created_at: Date }
@@ -122,6 +137,30 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       for (const role of roles) await client.query('insert into party_roles(id,party_id,role) values($1,$2,$3)', [randomUUID(), id, role])
       if (input.contactName?.trim() || input.contactPhone?.trim()) await client.query('insert into party_contacts(id,party_id,name,phone) values($1,$2,$3,$4)', [randomUUID(), id, input.contactName?.trim() || '', input.contactPhone?.trim() || ''])
       await audit(client, actor, 'party.created', 'party', id)
+      return partyFrom((await client.query<PartyRow>(`${partyQuery} where p.id=$1`, [id])).rows[0]!)
+    })
+  }
+  async updateParty(id: string, input: UpdatePartyInput, actor: RicherActor) {
+    return withTransaction(this.pool, async (client) => {
+      const current = (await client.query<PartyRow>(`${partyQuery} where p.id=$1 for update`, [id])).rows[0]
+      if (!current) throw new HttpError(404, '往来单位不存在')
+      const roles = [...new Set(input.roles)]
+      if (!roles.length || roles.some((role) => !['customer', 'supplier', 'carrier'].includes(role))) throw new HttpError(400, '至少选择一个有效往来单位角色')
+      if (!['active', 'inactive'].includes(input.status)) throw new HttpError(400, '往来单位状态无效')
+      const referenced = (await client.query<{ role: Party['roles'][number] }>(`select distinct case when dlt.direction='purchase' then 'supplier' else 'customer' end role from deal_leg_terms dlt where dlt.party_id=$1 union select 'carrier' role from freight_orders where carrier_party_id=$1`, [id])).rows.map((row) => row.role)
+      if (referenced.some((role) => !roles.includes(role))) throw new HttpError(409, '已被业务引用的单位角色不能移除')
+      if (input.status === 'inactive') {
+        const active = await client.query(`select 1 from trade_deals td join deal_terms_versions dtv on dtv.deal_id=td.id join deal_leg_terms dlt on dlt.terms_version_id=dtv.id where dlt.party_id=$1 and td.status='active' union all select 1 from legal_contracts where party_id=$1 and status='effective' limit 1`, [id])
+        if (active.rowCount) throw new HttpError(409, '存在进行中业务或生效合同，不能停用该单位')
+      }
+      try { await client.query('update parties set name=$2,tax_id=$3,status=$4,updated_at=now() where id=$1', [id, required(input.name, '往来单位名称'), input.taxId?.trim() || null, input.status]) }
+      catch (error) { if ((error as { code?: string }).code === '23505') throw new HttpError(409, '往来单位名称或税号已存在'); throw error }
+      await client.query('delete from party_roles where party_id=$1 and not(role=any($2::text[]))', [id, roles])
+      for (const role of roles) await client.query('insert into party_roles(id,party_id,role) values($1,$2,$3) on conflict(party_id,role) do nothing', [randomUUID(), id, role])
+      const contact = await client.query<{ id: string }>('select id from party_contacts where party_id=$1 order by is_primary desc,created_at limit 1 for update', [id])
+      if (contact.rows[0]) await client.query('update party_contacts set name=$2,phone=$3 where id=$1', [contact.rows[0].id, input.contactName?.trim() || '', input.contactPhone?.trim() || ''])
+      else if (input.contactName?.trim() || input.contactPhone?.trim()) await client.query('insert into party_contacts(id,party_id,name,phone,is_primary) values($1,$2,$3,$4,1)', [randomUUID(), id, input.contactName?.trim() || '', input.contactPhone?.trim() || ''])
+      await audit(client, actor, 'party.updated', 'party', id)
       return partyFrom((await client.query<PartyRow>(`${partyQuery} where p.id=$1`, [id])).rows[0]!)
     })
   }
@@ -253,9 +292,7 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
   }
 
   async listLegalContracts(actor: RicherActor, dealId?: string) {
-    const params: unknown[] = []; let where = 'where true'; if (dealId) { params.push(dealId); where += ` and lc.deal_id=$${params.length}` } if (actor.role === 'sales') { params.push(actor.authUserId); where += ` and td.owner_auth_user_id=$${params.length}` }
-    const rows = (await this.pool.query<QueryResultRow & { id: string; deal_id: string; direction: 'purchase' | 'sale'; party_id: string; contract_number: string; signed_date: string | null; created_at: Date }>(`select lc.* from legal_contracts lc join trade_deals td on td.id=lc.deal_id ${where} order by lc.created_at desc`, params)).rows
-    return rows.map((row): LegalContract => ({ id: row.id, dealId: row.deal_id, direction: row.direction, partyId: row.party_id, contractNumber: row.contract_number, signedDate: row.signed_date, createdAt: nowIso(row.created_at) }))
+    return loadContracts(this.pool, actor, undefined, dealId)
   }
 
   async createLegalContract(input: CreateLegalContractInput, actor: RicherActor) {
@@ -264,10 +301,48 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       const params = actor.role === 'sales' ? [input.dealId, actor.authUserId] : [input.dealId]
       if (!(await client.query(`select td.id from trade_deals td where td.id=$1${visibleSql(actor)} for update`, params)).rowCount) throw new HttpError(404, '采销业务不存在')
       const deal = (await loadDeals(client, actor, input.dealId))[0]!; const terms = deal.terms.find((row) => row.version === deal.currentTermsVersion)!
-      const id = randomUUID(); const partyId = input.direction === 'purchase' ? terms.purchasePartyId : terms.salePartyId; const contractNumber = required(input.contractNumber, '合同编号', 120); const signedDate = input.signedDate ? validDate(input.signedDate, '签署日期') : null
-      try { await client.query('insert into legal_contracts(id,deal_id,direction,party_id,contract_number,signed_date) values($1,$2,$3,$4,$5,$6)', [id, deal.id, input.direction, partyId, contractNumber, signedDate]) } catch (error) { if ((error as { code?: string }).code === '23505') throw new HttpError(409, '法律合同已存在'); throw error }
+      const id = randomUUID(); const partyId = input.direction === 'purchase' ? terms.purchasePartyId : terms.salePartyId; const contractNumber = required(input.contractNumber, '合同编号', 120); const signedDate = input.signedDate ? validDate(input.signedDate, '签署日期') : null; const effectiveDate = input.effectiveDate ? validDate(input.effectiveDate, '生效日期') : null; const expiryDate = input.expiryDate ? validDate(input.expiryDate, '到期日期') : null
+      if (effectiveDate && expiryDate && expiryDate < effectiveDate) throw new HttpError(400, '到期日期不能早于生效日期')
+      try { await client.query('insert into legal_contracts(id,deal_id,direction,party_id,contract_number,signed_date,effective_date,expiry_date,owner_auth_user_id) values($1,$2,$3,$4,$5,$6,$7,$8,$9)', [id, deal.id, input.direction, partyId, contractNumber, signedDate, effectiveDate, expiryDate, actor.authUserId]); await client.query("insert into legal_contract_revisions(id,contract_id,revision_number,amendment_type,change_reason,contract_number,signed_date,effective_date,expiry_date,status,created_by_auth_user_id) values($1,$2,1,'initial','初始版本',$3,$4,$5,$6,'draft',$7)", [randomUUID(), id, contractNumber, signedDate, effectiveDate, expiryDate, actor.authUserId]) } catch (error) { if ((error as { code?: string }).code === '23505') throw new HttpError(409, '法律合同已存在'); throw error }
       await audit(client, actor, 'legal_contract.created', 'legal_contract', id)
-      return { id, dealId: deal.id, direction: input.direction, partyId, contractNumber, signedDate, createdAt: new Date().toISOString() } satisfies LegalContract
+      return (await loadContracts(client, actor, id))[0]!
+    })
+  }
+
+  async reviseLegalContract(id: string, input: ReviseLegalContractInput, actor: RicherActor, documentInput?: ContractMainDocumentInput) {
+    return withTransaction(this.pool, async (client) => {
+      const visible = await loadContracts(client, actor, id); if (!visible[0]) throw new HttpError(404, '法律合同不存在')
+      const row = (await client.query<ContractRow>('select * from legal_contracts where id=$1 for update', [id])).rows[0]!
+      if (row.status === 'archived' || row.status === 'terminated') throw new HttpError(409, '已终止或归档合同不能继续修订')
+      if (!['administrative', 'content_update', 'renewal', 'termination'].includes(input.amendmentType)) throw new HttpError(400, '修订类型无效')
+      if (input.amendmentType === 'content_update' && !documentInput) throw new HttpError(400, '内容变更必须上传新版合同主件')
+      const reason = required(input.changeReason, '修订原因', 500); const contractNumber = required(input.contractNumber, '合同编号', 120); const signedDate = input.signedDate ? validDate(input.signedDate, '签署日期') : null; const effectiveDate = input.effectiveDate ? validDate(input.effectiveDate, '生效日期') : null; const expiryDate = input.expiryDate ? validDate(input.expiryDate, '到期日期') : null
+      if (effectiveDate && expiryDate && expiryDate < effectiveDate) throw new HttpError(400, '到期日期不能早于生效日期')
+      const revision = row.current_revision + 1; const status = input.amendmentType === 'termination' ? 'terminated' : row.status
+      try { await client.query('update legal_contracts set contract_number=$2,signed_date=$3,effective_date=$4,expiry_date=$5,status=$6,current_revision=$7,updated_at=now() where id=$1', [id, contractNumber, signedDate, effectiveDate, expiryDate, status, revision]); await client.query('insert into legal_contract_revisions(id,contract_id,revision_number,amendment_type,change_reason,contract_number,signed_date,effective_date,expiry_date,status,created_by_auth_user_id) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)', [randomUUID(), id, revision, input.amendmentType, reason, contractNumber, signedDate, effectiveDate, expiryDate, status, actor.authUserId]) }
+      catch (error) { if ((error as { code?: string }).code === '23505') throw new HttpError(409, '合同编号或修订版本冲突'); throw error }
+      if (documentInput) {
+        const current = (await client.query<QueryResultRow & { id: string; root_document_id: string | null; version: number }>('select d.id,d.root_document_id,d.version from contract_document_heads h join documents d on d.id=h.document_id where h.contract_id=$1 for update', [id])).rows[0]
+        if (current) await client.query('update documents set is_current=0 where id=$1', [current.id])
+        const documentId = randomUUID(); const rootDocumentId = current?.root_document_id ?? documentId; const version = current ? current.version + 1 : 1
+        await client.query("insert into documents(id,file_name,mime_type,byte_size,sha256,storage_key,owner_auth_user_id,root_document_id,version,is_current,document_kind,change_reason) values($1,$2,$3,$4,$5,$6,$7,$8,$9,1,'main_contract',$10)", [documentId, required(documentInput.fileName, '文件名', 255), documentInput.mimeType, documentInput.byteSize, documentInput.sha256, documentInput.storageKey, actor.authUserId, rootDocumentId, version, reason])
+        await client.query("insert into document_links(id,document_id,linked_type,linked_id) values($1,$2,'legal_contract',$3)", [randomUUID(), documentId, id])
+        await client.query('insert into contract_document_heads(contract_id,document_id,updated_at) values($1,$2,now()) on conflict(contract_id) do update set document_id=excluded.document_id,updated_at=excluded.updated_at', [id, documentId])
+        await audit(client, actor, current ? 'document.versioned' : 'document.created', 'document', documentId)
+      }
+      await audit(client, actor, input.amendmentType === 'termination' ? 'legal_contract.terminated' : 'legal_contract.revised', 'legal_contract', id)
+      return (await loadContracts(client, actor, id))[0]!
+    })
+  }
+
+  async activateLegalContract(id: string, actor: RicherActor) {
+    return withTransaction(this.pool, async (client) => {
+      if (!(await loadContracts(client, actor, id))[0]) throw new HttpError(404, '法律合同不存在')
+      const row = (await client.query<ContractRow>('select * from legal_contracts where id=$1 for update', [id])).rows[0]!
+      if (row.status !== 'draft') throw new HttpError(409, '只有草稿合同可以启用')
+      if (!(await client.query('select 1 from contract_document_heads where contract_id=$1', [id])).rowCount) throw new HttpError(409, '启用前必须上传合同主件')
+      await client.query("update legal_contracts set status='effective',updated_at=now() where id=$1", [id]); await audit(client, actor, 'legal_contract.activated', 'legal_contract', id)
+      return (await loadContracts(client, actor, id))[0]!
     })
   }
 
@@ -334,8 +409,26 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
     return withTransaction(this.pool, async (client) => { const params = actor.role === 'sales' ? [periodId, actor.authUserId] : [periodId]; const candidate = (await client.query<{ deal_id: string }>(`select sp.deal_id from settlement_periods sp join trade_deals td on td.id=sp.deal_id where sp.id=$1${visibleSql(actor)}`, params)).rows[0]; if (!candidate) throw new HttpError(404, '结算期间不存在'); await client.query('select id from trade_deals where id=$1 for update', [candidate.deal_id]); const period = (await client.query<QueryResultRow & { deal_id: string; period_start: string; period_end: string; status: string }>('select * from settlement_periods where id=$1 for update', [periodId])).rows[0]!; if (period.status !== 'reopened') throw new HttpError(409, '只有重开的期间可以增加调整'); if (!(await client.query('select 1 from executions where id=$1 and deal_id=$2 and execution_date between $3 and $4 for update', [input.executionId, period.deal_id, period.period_start, period.period_end])).rowCount) throw new HttpError(400, '调整执行记录不属于该期间'); await client.query('insert into adjustments(id,period_id,execution_id,amount,reason,created_by_auth_user_id) values($1,$2,$3,$4,$5,$6)', [randomUUID(), periodId, input.executionId, dec(input.amount, '调整金额', false, 2).toString(2), required(input.reason, '调整原因', 500), actor.authUserId]); await audit(client, actor, 'settlement.adjustment_added', 'settlement_period', periodId); return (await this.loadSettlementPeriods(client, actor, periodId))[0]! })
   }
 
-  async insertDocument(input: Omit<RicherDocument, 'id' | 'createdAt'>, actor: RicherActor) {
-    return withTransaction(this.pool, async (client) => { await this.assertDocumentTargetWith(client, input.linkedType, input.linkedId, actor); const id = randomUUID(); await client.query('insert into documents(id,file_name,mime_type,byte_size,sha256,storage_key,owner_auth_user_id) values($1,$2,$3,$4,$5,$6,$7)', [id, required(input.fileName, '文件名', 255), input.mimeType, input.byteSize, input.sha256, input.storageKey, actor.authUserId]); await client.query('insert into document_links(id,document_id,linked_type,linked_id) values($1,$2,$3,$4)', [randomUUID(), id, input.linkedType, input.linkedId]); await audit(client, actor, 'document.created', 'document', id); return { ...input, id, createdAt: new Date().toISOString() } })
+  async insertDocument(input: InsertDocumentInput, actor: RicherActor) {
+    return withTransaction(this.pool, async (client) => {
+      await this.assertDocumentTargetWith(client, input.linkedType, input.linkedId, actor)
+      const prior = input.replacesDocumentId ? (await client.query<QueryResultRow & { id: string; root_document_id: string | null; version: number; is_current: number; document_kind: RicherDocument['documentKind']; linked_type: RicherDocument['linkedType']; linked_id: string }>('select d.*,dl.linked_type,dl.linked_id from documents d join document_links dl on dl.document_id=d.id where d.id=$1 for update', [input.replacesDocumentId])).rows[0] : undefined
+      if (input.replacesDocumentId && (!prior || prior.linked_type !== input.linkedType || prior.linked_id !== input.linkedId || prior.is_current !== 1)) throw new HttpError(409, '被替换的文件版本无效')
+      const documentKind = input.documentKind ?? 'supporting'; if (!['main_contract', 'addendum', 'supporting'].includes(documentKind)) throw new HttpError(400, '资料类型无效')
+      if (input.linkedType === 'legal_contract' && documentKind === 'main_contract') {
+        await client.query('select id from legal_contracts where id=$1 for update', [input.linkedId])
+        if (prior) throw new HttpError(409, '合同主件更新必须通过合同修订完成')
+        if ((await client.query('select 1 from contract_document_heads where contract_id=$1', [input.linkedId])).rowCount) throw new HttpError(409, '合同已存在当前主件，请通过合同修订更新')
+      }
+      if (prior && prior.document_kind !== documentKind) throw new HttpError(400, '新版本必须保持相同资料类型')
+      const changeReason = input.changeReason?.trim() || ''; if (prior && !changeReason) throw new HttpError(400, '上传新版本必须填写变更原因')
+      if (prior) await client.query('update documents set is_current=0 where id=$1', [prior.id])
+      const id = randomUUID(); const rootDocumentId = prior?.root_document_id ?? id; const version = prior ? prior.version + 1 : 1
+      await client.query('insert into documents(id,file_name,mime_type,byte_size,sha256,storage_key,owner_auth_user_id,root_document_id,version,is_current,document_kind,change_reason) values($1,$2,$3,$4,$5,$6,$7,$8,$9,1,$10,$11)', [id, required(input.fileName, '文件名', 255), input.mimeType, input.byteSize, input.sha256, input.storageKey, actor.authUserId, rootDocumentId, version, documentKind, changeReason]); await client.query('insert into document_links(id,document_id,linked_type,linked_id) values($1,$2,$3,$4)', [randomUUID(), id, input.linkedType, input.linkedId])
+      if (input.linkedType === 'legal_contract' && documentKind === 'main_contract') await client.query('insert into contract_document_heads(contract_id,document_id,updated_at) values($1,$2,now())', [input.linkedId, id])
+      await audit(client, actor, prior ? 'document.versioned' : 'document.created', 'document', id)
+      return { fileName: input.fileName, mimeType: input.mimeType, byteSize: input.byteSize, sha256: input.sha256, storageKey: input.storageKey, linkedType: input.linkedType, linkedId: input.linkedId, ownerAuthUserId: actor.authUserId, id, rootDocumentId, version, isCurrent: true, documentKind, changeReason, createdAt: new Date().toISOString() }
+    })
   }
   private async assertDocumentTargetWith(queryable: Queryable, linkedType: RicherDocument['linkedType'], linkedId: string, actor: RicherActor) {
     if (linkedType === 'party') { if (!(await queryable.query('select 1 from parties where id=$1', [linkedId])).rowCount) throw new HttpError(404, '文件关联对象不存在'); return }
@@ -345,8 +438,8 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
   async assertDocumentTarget(linkedType: RicherDocument['linkedType'], linkedId: string, actor: RicherActor) { await this.assertDocumentTargetWith(this.pool, linkedType, linkedId, actor) }
   private async loadDocuments(actor: RicherActor, id?: string) {
     const params: unknown[] = []; let filter = ''; if (id) { params.push(id); filter = ` and d.id=$${params.length}` } if (actor.role === 'sales') { params.push(actor.authUserId); filter += ` and (d.owner_auth_user_id=$${params.length} or (dl.linked_type='trade_deal' and exists(select 1 from trade_deals td where td.id=dl.linked_id and td.owner_auth_user_id=$${params.length})) or (dl.linked_type='execution' and exists(select 1 from executions e join trade_deals td on td.id=e.deal_id where e.id=dl.linked_id and td.owner_auth_user_id=$${params.length})) or (dl.linked_type='settlement_period' and exists(select 1 from settlement_periods sp join trade_deals td on td.id=sp.deal_id where sp.id=dl.linked_id and td.owner_auth_user_id=$${params.length})) or (dl.linked_type='legal_contract' and exists(select 1 from legal_contracts lc join trade_deals td on td.id=lc.deal_id where lc.id=dl.linked_id and td.owner_auth_user_id=$${params.length})))` }
-    const rows = (await this.pool.query<QueryResultRow & { id: string; file_name: string; mime_type: string; byte_size: number; sha256: string; storage_key: string; owner_auth_user_id: string; created_at: Date; linked_type: RicherDocument['linkedType']; linked_id: string }>(`select d.*,dl.linked_type,dl.linked_id from documents d join document_links dl on dl.document_id=d.id where true${filter} order by d.created_at desc`, params)).rows
-    return rows.map((row): RicherDocument => ({ id: row.id, fileName: row.file_name, mimeType: row.mime_type, byteSize: row.byte_size, sha256: row.sha256, storageKey: row.storage_key, linkedType: row.linked_type, linkedId: row.linked_id, ownerAuthUserId: row.owner_auth_user_id, createdAt: nowIso(row.created_at) }))
+    const rows = (await this.pool.query<QueryResultRow & { id: string; file_name: string; mime_type: string; byte_size: number; sha256: string; storage_key: string; owner_auth_user_id: string; root_document_id: string | null; version: number; is_current: number; document_kind: RicherDocument['documentKind']; change_reason: string; created_at: Date; linked_type: RicherDocument['linkedType']; linked_id: string; current_contract_document_id: string | null }>(`select d.*,dl.linked_type,dl.linked_id,cdh.document_id current_contract_document_id from documents d join document_links dl on dl.document_id=d.id left join contract_document_heads cdh on dl.linked_type='legal_contract' and cdh.contract_id=dl.linked_id where true${filter} order by d.created_at desc`, params)).rows
+    return rows.map((row): RicherDocument => ({ id: row.id, fileName: row.file_name, mimeType: row.mime_type, byteSize: row.byte_size, sha256: row.sha256, storageKey: row.storage_key, linkedType: row.linked_type, linkedId: row.linked_id, ownerAuthUserId: row.owner_auth_user_id, rootDocumentId: row.root_document_id ?? row.id, version: row.version, isCurrent: row.linked_type === 'legal_contract' && row.document_kind === 'main_contract' ? row.current_contract_document_id === row.id : row.is_current === 1, documentKind: row.document_kind, changeReason: row.change_reason, createdAt: nowIso(row.created_at) }))
   }
   async listDocuments(actor: RicherActor) { return this.loadDocuments(actor) }
   async getDocument(id: string, actor: RicherActor) { return (await this.loadDocuments(actor, id))[0] ?? null }

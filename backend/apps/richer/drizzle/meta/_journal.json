@@ -29,6 +29,20 @@
       "when": 1785928080636,
       "tag": "0003_vengeful_squadron_supreme",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1785977403356,
+      "tag": "0004_silly_dust",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1785978196662,
+      "tag": "0005_little_talisman",
+      "breakpoints": true
     }
   ]
 }

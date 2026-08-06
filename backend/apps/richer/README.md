@@ -28,13 +28,17 @@ All amounts and quantities are decimal strings. `CNY` is the only supported curr
 | `GET /api/health` | Public process health | public |
 | `GET /api/bootstrap` | Effective actor, role capabilities, accounting defaults | authenticated |
 | `GET/POST /api/parties` | Party search/create | read all; write admin/finance |
+| `PATCH /api/parties/:id` | Update Party identity, roles, contacts, or status | admin/finance |
 | `GET/POST /api/trade-deals` | Owner-scoped Deal list/create | authenticated |
 | `GET /api/trade-deals/:id` | Deal and all immutable Terms versions | visible owner/admin/finance |
 | `POST /api/trade-deals/:id/terms` | Add a new Terms version | visible owner/admin/finance |
 | `GET/POST /api/executions` | List/post quantity-consuming executions | visible owner/admin/finance |
 | `GET/POST /api/freight-orders` | Exact quantity-based freight allocation | visible owner/admin/finance |
 | `GET/POST /api/legal-contracts` | Separate purchase/sale legal contracts bound to a visible Deal | visible owner/admin/finance |
+| `POST /api/legal-contracts/:id/revisions` | Append metadata revision; content changes atomically add a new main file | visible owner/admin/finance; termination admin/finance |
+| `POST /api/legal-contracts/:id/activate` | Activate a draft contract after its current main file exists | admin/finance |
 | `GET/POST /api/settlement-periods` | Settlement periods | read visible; write admin/finance |
+| `POST /api/settlement-periods/:id/review` | Move an open or reopened period into review | admin/finance |
 | `POST /api/settlement-periods/:id/confirm` | Create immutable revision and lines | admin/finance |
 | `POST /api/settlement-periods/:id/reopen` | Reopen confirmed period without overwriting evidence | admin/finance |
 | `POST /api/settlement-periods/:id/adjustments` | Add a correction for the next revision | admin/finance |

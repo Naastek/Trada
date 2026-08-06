@@ -13,7 +13,7 @@ async function fixture(committedQuantity = '3.000', directCost = '0.01') {
   const customer = await repository.createParty({ name: '下游', roles: ['customer'] }, admin)
   const carrier = await repository.createParty({ name: '承运商', roles: ['carrier'] }, admin)
   const createDeal = (code: string, ownerAuthUserId: string) => repository.createDeal({ code, category: '品类', ownerAuthUserId, committedQuantity, executionStartDate: '2026-08-01', executionEndDate: '2026-08-31', terms: { taxBasis: 'tax_inclusive', purchasePartyId: supplier.id, salePartyId: customer.id, purchaseUnitPrice: '1', saleUnitPrice: '2', purchasePriceBasis: 'ex_works', salePriceBasis: 'delivered', directCosts: [{ label: '直接费用', amount: directCost }] } }, admin)
-  return { repository, carrier, createDeal }
+  return { repository, supplier, customer, carrier, createDeal }
 }
 
 describe('Richer business invariants', () => {
@@ -77,5 +77,33 @@ describe('Richer business invariants', () => {
     await repository.confirmSettlement(period.id, { idempotencyKey: 'confirm' }, admin)
     await expect(repository.createExecution({ dealId: deal.id, executionDate: '2026-08-20', quantity: '1', idempotencyKey: 'locked-2' }, salesA)).rejects.toMatchObject({ status: 409 })
     await expect(repository.createFreight({ carrierPartyId: (await repository.listParties(admin)).find((row) => row.roles.includes('carrier'))!.id, reference: 'LOCKED', amount: '1', executionIds: [execution.id], idempotencyKey: 'locked-freight' }, admin)).rejects.toMatchObject({ status: 409 })
+  })
+
+  it('updates one Party across multiple roles without breaking referenced history', async () => {
+    const { repository, customer, createDeal } = await fixture()
+    await repository.updateParty(customer.id, { name: customer.name, roles: ['customer', 'supplier'], status: 'active', contactName: '新联系人', contactPhone: '13800000000' }, admin)
+    expect(await repository.listParties(admin)).toContainEqual(expect.objectContaining({ id: customer.id, roles: ['customer', 'supplier'], contactName: '新联系人' }))
+    await createDeal('PARTY-REF', salesA.authUserId)
+    await expect(repository.updateParty(customer.id, { name: customer.name, roles: ['supplier'], status: 'active' }, admin)).rejects.toMatchObject({ status: 409 })
+    await expect(repository.updateParty(customer.id, { name: customer.name, roles: ['customer', 'supplier'], status: 'inactive' }, admin)).rejects.toMatchObject({ status: 409 })
+  })
+
+  it('keeps contract metadata and main-file revisions immutable and requires a main file before activation', async () => {
+    const { repository, createDeal } = await fixture(); const deal = await createDeal('CONTRACT', salesA.authUserId)
+    const contract = await repository.createLegalContract({ dealId: deal.id, direction: 'sale', contractNumber: 'SO-1', signedDate: '2026-08-01', effectiveDate: '2026-08-02', expiryDate: '2027-08-01' }, salesA)
+    expect(contract).toMatchObject({ status: 'draft', currentRevision: 1, revisions: [expect.objectContaining({ amendmentType: 'initial' })] })
+    await expect(repository.activateLegalContract(contract.id, admin)).rejects.toMatchObject({ status: 409 })
+    const first = await repository.insertDocument({ fileName: 'contract-v1.pdf', mimeType: 'application/pdf', byteSize: 10, sha256: 'a', storageKey: 'one', linkedType: 'legal_contract', linkedId: contract.id, ownerAuthUserId: salesA.authUserId, documentKind: 'main_contract' }, salesA)
+    await repository.activateLegalContract(contract.id, admin)
+    expect(contract.revisions[0]!.status).toBe('draft')
+    await expect(repository.insertDocument({ fileName: 'duplicate.pdf', mimeType: 'application/pdf', byteSize: 10, sha256: 'duplicate', storageKey: 'duplicate', linkedType: 'legal_contract', linkedId: contract.id, ownerAuthUserId: salesA.authUserId, documentKind: 'main_contract' }, salesA)).rejects.toMatchObject({ status: 409 })
+    await expect(repository.reviseLegalContract(contract.id, { amendmentType: 'content_update', changeReason: '调整交付约定', contractNumber: 'SO-1' }, salesA)).rejects.toMatchObject({ status: 400 })
+    const revised = await repository.reviseLegalContract(contract.id, { amendmentType: 'content_update', changeReason: '调整交付约定', contractNumber: 'SO-1', signedDate: '2026-08-03', effectiveDate: '2026-08-04', expiryDate: '2027-08-01' }, salesA, { fileName: 'contract-v2.pdf', mimeType: 'application/pdf', byteSize: 12, sha256: 'b', storageKey: 'two' })
+    const second = (await repository.listDocuments(salesA)).find((document) => document.storageKey === 'two')!
+    expect(revised).toMatchObject({ status: 'effective', currentRevision: 2 })
+    expect(revised.revisions.map((row) => row.revisionNumber)).toEqual([1, 2])
+    expect(first.isCurrent).toBe(false)
+    expect(second).toMatchObject({ rootDocumentId: first.id, version: 2, isCurrent: true })
+    await expect(repository.insertDocument({ fileName: 'contract-v3.pdf', mimeType: 'application/pdf', byteSize: 13, sha256: 'c', storageKey: 'three', linkedType: 'legal_contract', linkedId: contract.id, ownerAuthUserId: salesA.authUserId, documentKind: 'main_contract', replacesDocumentId: second.id, changeReason: '绕过修订' }, salesA)).rejects.toMatchObject({ status: 409 })
   })
 })
