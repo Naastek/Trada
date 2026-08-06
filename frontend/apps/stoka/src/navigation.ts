@@ -1,4 +1,4 @@
-import { ClipboardList, Cog, FileClock, Home, Package, Search, Ship, Table2, Truck, Users, Warehouse } from 'lucide-react'
+import { Boxes, ClipboardList, Cog, FileClock, Home, Package, Search, Ship, Table2, Truck, Users, Warehouse } from 'lucide-react'
 import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
 import { readAllowedSearchParam } from '@trada/shared/navigationState'
 import { User } from './types'
@@ -37,7 +37,8 @@ export const navGroups: NavGroup[] = [
     label: '配置系统',
     items: [
       { id: 'customer_workbench', label: '客户管理', icon: Users, roles: ['admin', 'planner'], permissionKey: 'config.customer_workbench.read' },
-      { id: 'master', label: '产品与仓库', icon: Package, roles: ['admin', 'planner'], permissionKey: 'config.master_data.read' },
+      { id: 'products', label: '产品管理', icon: Package, roles: ['admin', 'planner'], permissionKey: 'config.master_data.read' },
+      { id: 'warehouses', label: '仓库管理', icon: Boxes, roles: ['admin', 'planner'], permissionKey: 'config.master_data.read' },
       { id: 'settings', label: '系统设置', icon: Cog, roles: ['admin', 'planner', 'sales_assistant', 'key_account', 'dashboard_viewer', 'upstream_china', 'upstream_singapore'], permissionKey: 'system.settings.read' },
       { id: 'logs', label: '操作日志', icon: FileClock, roles: ['admin', 'planner'], permissionKey: 'system.operation_logs.read' },
     ],
@@ -53,9 +54,11 @@ export function defaultActiveViewForRole(role: string) {
 export const APP_SWITCH_OPTIONS = appSwitchOptionsFor('stoka')
 export const activeViewStoragePrefix = 'stoka:active-view:'
 const legacyWorkbenchViews = new Set(['coverage_board', 'warehouse_inventory'])
+const legacyViewReplacements = new Map([['master', 'products']])
 const urlViewIds = [
   ...navGroups.flatMap((group) => group.items.map((item) => item.id)),
   'sku_trend',
+  ...legacyViewReplacements.keys(),
   ...legacyWorkbenchViews,
 ] as const
 type NavigationOptions = {
@@ -125,7 +128,8 @@ export function readStoredActiveView(user: User, options?: NavigationOptions) {
     }
     const urlView = readAllowedSearchParam('view', urlViewIds)
     const requestedView = urlView || localStorage.getItem(activeViewStorageKey(user))
-    const storedView = requestedView && legacyWorkbenchViews.has(requestedView) ? defaultActiveView : requestedView
+    const replacedView = requestedView ? legacyViewReplacements.get(requestedView) ?? requestedView : requestedView
+    const storedView = replacedView && legacyWorkbenchViews.has(replacedView) ? defaultActiveView : replacedView
     if (storedView === 'sku_trend' && canAccessView('full_matrix', user, options)) return storedView
     return storedView && canAccessView(storedView, user, options) ? storedView : defaultActiveViewForUser(user)
   } catch {

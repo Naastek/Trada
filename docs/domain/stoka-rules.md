@@ -148,7 +148,7 @@ MVP 默认规则：
 
 - `products` 只表示我方可经营的 SKU。
 - `customers` 只表示客户主体。
-- 产品是否仍在供应，在“产品与仓库”模块中维护。
+- 产品是否仍在供应，在“产品管理”页面中维护。
 - `product_customer_bindings` 表示当前正在供应给某个客户、可录入计划的主要产品。
 - `product_customer_substitutions` 表示该客户内某个主要产品库存不足时允许使用哪些同系列 active SKU 作为备选产品，以及拖动后的使用顺序；旧的 `products.is_substitutable`、`product_customer_bindings.is_substitutable` 和 `product_customer_bindings.substitution_priority` 已退役，不再作为 schema、API 或 UI 兼容层保留。
 - 需求录入时，选择客户后，产品下拉框只显示该客户当前正在供应且产品本身仍在供应的产品。

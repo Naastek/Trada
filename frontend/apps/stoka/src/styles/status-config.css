@@ -412,7 +412,7 @@ code {
 
 .customer-center-layout {
   display: grid;
-  grid-template-columns: minmax(320px, 360px) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--panel-gap);
   align-content: start;
   align-items: start;
@@ -759,12 +759,6 @@ code {
 
 .substitution-order-item--primary:active {
   cursor: default;
-}
-
-@media (max-width: 1120px) {
-  .customer-center-layout {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 
 .customer-config-header {

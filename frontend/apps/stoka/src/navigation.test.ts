@@ -77,6 +77,14 @@ describe('Stoka navigation', () => {
     expect(readStoredActiveView(adminUser)).toBe('sku_trend')
   })
 
+  it('opens the product page for legacy master-data bookmarks', () => {
+    window.localStorage.setItem(activeViewStorageKey(adminUser), 'master')
+    expect(readStoredActiveView(adminUser)).toBe('products')
+
+    window.history.replaceState(null, '', '/trada/stoka/?view=master')
+    expect(readStoredActiveView(adminUser)).toBe('products')
+  })
+
   it('restores a valid full-matrix subview from the URL', () => {
     window.history.replaceState(null, '', '/trada/stoka/?view=full_matrix&subview=warehouse_pool')
     expect(readWorkbenchSubview()).toBe('warehouse_pool')
@@ -140,10 +148,14 @@ describe('Stoka navigation', () => {
 
     expect(configGroup?.items.map((item) => item.label)).toEqual([
       '客户管理',
-      '产品与仓库',
+      '产品管理',
+      '仓库管理',
       '系统设置',
       '操作日志',
     ])
+    expect(canAccessView('products', 'planner')).toBe(true)
+    expect(canAccessView('warehouses', 'planner')).toBe(true)
+    expect(canAccessView('master', 'admin')).toBe(false)
     expect(canAccessView('parameters', 'admin')).toBe(false)
     expect(canAccessView('settings', 'dashboard_viewer')).toBe(true)
     expect(canAccessView('settings', 'upstream_china')).toBe(true)

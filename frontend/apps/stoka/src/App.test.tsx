@@ -3434,7 +3434,7 @@ describe('App account management', () => {
   })
 
   it('uses the normal product delete action for permanent SKU deletion', async () => {
-    window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'master')
+    window.localStorage.setItem('stoka:active-view:USER-ADMIN', 'products')
     const requests: Array<{ url: string; init?: RequestInit }> = []
 
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
@@ -3475,7 +3475,7 @@ describe('App account management', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('heading', { name: '产品与仓库' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '产品管理' })).toBeInTheDocument()
     const productRow = screen.getByRole('row', { name: /待彻底删除产品/ })
 
     expect(within(productRow).getByText('62.5')).toBeInTheDocument()

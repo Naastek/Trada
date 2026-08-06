@@ -23,12 +23,16 @@ import {
 import { Badge, SupplyBadge } from '../../components/Badge'
 import { useConfirmDialog } from '@trada/ui/surfaces'
 import { parseNumeric12Scale3Text, parseOptionalPositiveInt32Text } from '../../businessInputValidation'
-export function MasterDataPage({
+type MasterDataSection = 'products' | 'warehouses'
+
+function MasterDataPage({
   data,
   reload,
+  section,
 }: {
   data: AppData
   reload: () => Promise<void>
+  section: MasterDataSection
 }) {
   type ProductForm = {
     id: string
@@ -215,12 +219,10 @@ export function MasterDataPage({
   }
 
   return (
-    <Page
-      title="产品与仓库"
-    >
+    <Page title={section === 'products' ? '产品管理' : '仓库管理'}>
       <Stack>
         <Message value={message} />
-        <Modal title={editingProductId ? '编辑产品规格' : '新增产品规格'} open={showProductModal} onClose={() => setShowProductModal(false)}>
+        {section === 'products' ? <Modal title={editingProductId ? '编辑产品规格' : '新增产品规格'} open={showProductModal} onClose={() => setShowProductModal(false)}>
           <FormGrid variant="compact" onSubmit={(event) => void saveProduct(event)}>
               <Field label="产品名称" required value={product.productName} onChange={(productName) => setProduct({ ...product, productName })} />
               <Field label="产品系列" value={product.productFamily} onChange={(productFamily) => setProduct({ ...product, productFamily })} />
@@ -240,8 +242,8 @@ export function MasterDataPage({
                 <Button onClick={() => setShowProductModal(false)}>取消</Button>
               </FormActions>
             </FormGrid>
-        </Modal>
-        <Modal title={editingWarehouseId ? '编辑仓库 / 港口' : '新增仓库 / 港口'} open={showWarehouseModal} onClose={() => setShowWarehouseModal(false)}>
+        </Modal> : null}
+        {section === 'warehouses' ? <Modal title={editingWarehouseId ? '编辑仓库 / 港口' : '新增仓库 / 港口'} open={showWarehouseModal} onClose={() => setShowWarehouseModal(false)}>
           <FormGrid variant="compact" onSubmit={(event) => void saveWarehouse(event)}>
               <label className="field">
                 <span>仓库名称</span>
@@ -258,9 +260,9 @@ export function MasterDataPage({
                 <Button onClick={() => setShowWarehouseModal(false)}>取消</Button>
               </FormActions>
             </FormGrid>
-        </Modal>
+        </Modal> : null}
         {confirmDialog}
-        <Panel
+        {section === 'products' ? <Panel
           title="产品规格列表"
           hint="箱数换算由单箱重量自动计算"
           actions={<Button icon={<Plus size={15} />} variant="primary" onClick={() => openProduct()}>新增产品</Button>}
@@ -305,8 +307,8 @@ export function MasterDataPage({
               </TableActions>
             ) },
           ]} />
-        </Panel>
-        <Panel
+        </Panel> : null}
+        {section === 'warehouses' ? <Panel
           title="我方仓库 / 港口列表"
           actions={<Button icon={<Plus size={15} />} onClick={() => openWarehouse()}>新增仓库</Button>}
         >
@@ -339,8 +341,21 @@ export function MasterDataPage({
                   </TableActions>
                 ) },
             ]} />
-        </Panel>
+        </Panel> : null}
       </Stack>
     </Page>
   )
+}
+
+type MasterDataPageProps = {
+  data: AppData
+  reload: () => Promise<void>
+}
+
+export function ProductPage(props: MasterDataPageProps) {
+  return <MasterDataPage {...props} section="products" />
+}
+
+export function WarehousePage(props: MasterDataPageProps) {
+  return <MasterDataPage {...props} section="warehouses" />
 }

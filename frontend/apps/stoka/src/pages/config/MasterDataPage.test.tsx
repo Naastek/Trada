@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { emptyData, type AppData } from '../../types'
-import { MasterDataPage } from './MasterDataPage'
+import { ProductPage, WarehousePage } from './MasterDataPage'
 
 vi.mock('../../api/client', () => ({
   deleteJson: vi.fn(),
@@ -39,11 +39,25 @@ describe('MasterDataPage', () => {
 
   it('does not expose substitutable controls on the product screen', async () => {
     const user = userEvent.setup()
-    render(<MasterDataPage data={masterData} reload={vi.fn(async () => undefined)} />)
+    render(<ProductPage data={masterData} reload={vi.fn(async () => undefined)} />)
 
     await user.click(screen.getByRole('button', { name: /新增产品/ }))
 
     expect(screen.queryByText('同类替代')).not.toBeInTheDocument()
     expect(screen.queryByText('可替代')).not.toBeInTheDocument()
+  })
+
+  it('keeps product and warehouse management on separate pages', () => {
+    const { rerender } = render(<ProductPage data={masterData} reload={vi.fn(async () => undefined)} />)
+
+    expect(screen.getByRole('heading', { name: '产品管理' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '产品规格列表' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '我方仓库 / 港口列表' })).not.toBeInTheDocument()
+
+    rerender(<WarehousePage data={masterData} reload={vi.fn(async () => undefined)} />)
+
+    expect(screen.getByRole('heading', { name: '仓库管理' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '我方仓库 / 港口列表' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '产品规格列表' })).not.toBeInTheDocument()
   })
 })

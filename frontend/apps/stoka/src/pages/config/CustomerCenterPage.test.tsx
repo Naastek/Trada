@@ -1,6 +1,8 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { postJson, putJson } from '../../api/client'
 import { emptyData, type AppData } from '../../types'
 import { CustomerCenterPage } from './CustomerCenterPage'
@@ -80,9 +82,18 @@ const customerCenterData: AppData = {
   ],
 }
 
+const statusConfigStyles = readFileSync(resolve(__dirname, '../../styles/status-config.css'), 'utf8')
+
 describe('CustomerCenterPage', () => {
   afterEach(() => {
     vi.clearAllMocks()
+  })
+
+  it('stacks customer selection above customer details at every viewport', () => {
+    const layoutRule = statusConfigStyles.match(/\.customer-center-layout\s*\{([^}]*)\}/)?.[1] ?? ''
+
+    expect(layoutRule).toContain('grid-template-columns: minmax(0, 1fr)')
+    expect(layoutRule).not.toContain('360px')
   })
 
   it('uses the backend generated customer code when adding a guided customer', async () => {

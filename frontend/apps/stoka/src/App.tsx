@@ -55,8 +55,11 @@ const ShipmentPage = lazy(() =>
 const OutboundRegistrationPage = lazy(() =>
   import('./pages/entry/OutboundRegistrationPage').then((module) => ({ default: module.OutboundRegistrationPage })),
 )
-const MasterDataPage = lazy(() =>
-  import('./pages/config/MasterDataPage').then((module) => ({ default: module.MasterDataPage })),
+const ProductPage = lazy(() =>
+  import('./pages/config/MasterDataPage').then((module) => ({ default: module.ProductPage })),
+)
+const WarehousePage = lazy(() =>
+  import('./pages/config/MasterDataPage').then((module) => ({ default: module.WarehousePage })),
 )
 const CustomerWorkbenchPage = lazy(() =>
   import('./pages/config/CustomerWorkbenchPage').then((module) => ({ default: module.CustomerWorkbenchPage })),
@@ -581,8 +584,10 @@ function StokaWorkspace({
             canManageParameters={hasStokaPermission(user, 'system.parameters.manage')}
           />
         )
-      case 'master':
-        return <MasterDataPage data={data} reload={reload} />
+      case 'products':
+        return <ProductPage data={data} reload={reload} />
+      case 'warehouses':
+        return <WarehousePage data={data} reload={reload} />
       case 'customer_workbench':
         return <CustomerWorkbenchPage data={data} reload={reload} />
       case 'logs':
