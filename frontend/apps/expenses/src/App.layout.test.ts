@@ -8,7 +8,7 @@ const html = readFileSync(resolve(process.cwd(), 'index.html'), 'utf8')
 
 describe('Expenses workbench desktop layout', () => {
   it('uses Expenses reimbursement branding in the browser title', () => {
-    expect(html).toContain('<title>Expenses 费用报销</title>')
+    expect(html).toContain('<title>Expenses · 报销</title>')
     expect(html).not.toContain('Expenses 发票')
   })
 

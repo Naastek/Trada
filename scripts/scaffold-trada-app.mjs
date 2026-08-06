@@ -1251,6 +1251,14 @@ export default function App() {
 `
 }
 
+function renderScaffoldFavicon() {
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <rect width="32" height="32" rx="7" fill="#15241f"/>
+  <path d="M8 8h16v4h-6v13h-4V12H8z" fill="#f1f5ec"/>
+</svg>
+`
+}
+
 function renderFiles(entry) {
   const { key, label, localPort } = entry
   const routeSlug = entry.publicBasePath.slice('/trada/'.length, -1)
@@ -1349,11 +1357,13 @@ Add \`@trada/contracts\` only for a real cross-package DTO, and \`@trada/backend
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <title>${htmlText(label)}</title>
   </head>
   <body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body>
 </html>
 `],
+    [`frontend/apps/${key}/public/favicon.svg`, renderScaffoldFavicon()],
     [`frontend/apps/${key}/eslint.config.js`, "import { tradaReactEslintConfig } from '../../../tooling/config-presets/eslint.js'\n\nexport default tradaReactEslintConfig()\n"],
     [`frontend/apps/${key}/tsconfig.json`, json({ files: [], references: [{ path: './tsconfig.app.json' }] })],
     [`frontend/apps/${key}/tsconfig.app.json`, json({

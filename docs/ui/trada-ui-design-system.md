@@ -212,6 +212,15 @@ Trada 统一只使用松石绿主题。颜色由共享 `:root` 设计 token 提�
 - 侧栏折叠、退出、搜索、保存、删除、设置、菜单等通用动作必须用图标表达。
 - 图标按钮必须有 `aria-label` 或 `title`。
 
+### 浏览器标签与应用标识（硬规则）
+
+- 浏览器标签是 App 壳层的一部分，不是各应用可省略的装饰。所有 `runtimeEnabled` 前端和 `/trada/` 静态应用切换器必须在 HTML `<head>` 中显式声明一个 SVG favicon 和一个非空 `<title>`；不得依赖浏览器隐式请求 `/favicon.ico`。
+- 六个运行中 App 的入口统一使用 `<link rel="icon" type="image/svg+xml" href="./favicon.svg" />`，资源位于各自 `public/favicon.svg`。应用切换器使用同一相对路径契约，资源位于 `frontend/apps/platform/static/favicon.svg`。不使用内联 data URI，确保标识可检查、可缓存且构建/部署遗漏能被测试发现。
+- favicon 视觉语法统一为 `32 × 32` SVG、`7px` 圆角、`#15241f` 背景和 `#f1f5ec` 主图形；每个运行中 App 使用可区分的无字体路径图形，不得用 `<text>` 依赖本机字体。业务图形可以不同，但不能另建配色、画布或圆角体系。
+- App 标签标题与软件切换器共用身份来源，格式为 `<软件名称> · <短动作>`，例如 `Richer · 管理会计`。名称取自 App manifest，短动作取自共享 App switch presentation；不得在 HTML 中另造不同的软件名或业务口径。根应用切换器固定为 `Trada · 应用切换器`。
+- 新 App 脚手架先生成符合画布和配色的 Trada 占位图标；申请 `runtimeEnabled=true` 前必须替换为可区分的 App 图形、补齐共享 App switch presentation，并通过浏览器身份护栏。
+- 防回归清单必须从 `packages/shared/src/app-manifest.json` 的 `runtimeEnabled` 项派生，禁止手写固定数量的应用数组。护栏位于 `frontend/packages/ui/test/app-entrypoints.test.mjs`；静态切换器另由 `frontend/apps/platform/static/index.test.mjs` 覆盖。
+
 ### 文件上传与文案（硬规则）
 
 - 所有应用的文件、图片和附件上传统一使用 `@trada/ui/form` 的 `FileInput`。业务应用不得直接渲染原生 `<input type="file">`，原生控件只允许封装在共享组件内部并保持视觉隐藏。
@@ -456,7 +465,7 @@ Stoka 用户客户范围属于 Stoka 本地业务权限。它可以显示在 Sto
 1. 在 `frontend/apps/<app-name>/` 和 `backend/apps/<app-name>/` 创建应用，保持自己的服务、数据、日志、备份和业务权限边界。
 2. 共享身份只接收 `authUserId`，不要把业务权限写入 platform/auth。
 3. 路由接入平台软件切换入口，新增 `<AppName> / <短动作>`。
-4. 使用本文档唯一的松石绿 token、侧栏宽度、移动端顶部菜单、圆角和控件密度。
+4. 使用本文档唯一的松石绿 token、侧栏宽度、移动端顶部菜单、圆角和控件密度，并按「浏览器标签与应用标识」生成 favicon 与标签标题。
 5. 首屏直接进入业务工作台，不做 landing page。
 6. 导航按业务域分组，避免重复入口；设置统一进入系统设置。
 7. 账号生命周期统一接入 PassAuth：创建账号、共享状态、密码修改或重置不在新软件内实现。
@@ -471,6 +480,7 @@ Stoka 用户客户范围属于 Stoka 本地业务权限。它可以显示在 Sto
 - 桌面默认侧栏是 `184px`，折叠是 `72px`，且有可访问的折叠/展开按钮。
 - 小屏 `1023px` 以下隐藏桌面侧栏，并显示顶部移动菜单。
 - 小屏移动菜单中仍可切换 `FormDesk / 制单`、`Stoka / 计划`、`Seal / 用印`、`Expenses / 报销`、`Richer / 管理会计`、`PassAuth / 账号`。
+- 六个运行中 App 和 Trada 应用切换器都有显式 SVG favicon 与规范标题；六 App 图形可区分，颜色、画布和圆角一致，覆盖清单从 manifest 自动派生。
 - 页面没有重复入口、主题切换或无必要页脚控件。
 - 所有应用只使用共享松石绿主题，不存在 `data-theme` 分支或账号级主题存储。
 - 圆角符合 `8px` 面板、`6px` 控件的规则。

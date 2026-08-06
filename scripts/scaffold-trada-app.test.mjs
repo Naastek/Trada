@@ -154,6 +154,7 @@ test('dry-run returns a complete plan without writing files', async () => {
     assert.equal(result.entry.runtimeEnabled, false)
     assert.equal(result.entry.grantable, false)
     assert.ok(result.files.includes('frontend/apps/ledger/src/App.tsx'))
+    assert.ok(result.files.includes('frontend/apps/ledger/public/favicon.svg'))
     assert.ok(result.files.includes('backend/apps/ledger/server/createApp.ts'))
     assert.equal(await readFile(path.join(root, 'packages/shared/src/app-manifest.json'), 'utf8'), beforeManifest)
     assert.equal(await readFile(path.join(root, 'package.json'), 'utf8'), beforePackage)
@@ -171,6 +172,8 @@ test('dry-run returns a complete plan without writing files', async () => {
     })
     assert.match(escaped.files.get('frontend/apps/escaped-label/src/App.tsx'), /const APP_LABEL = "Ledger's \\"\$\{draft\}\\" <safe>"/)
     assert.match(escaped.files.get('frontend/apps/escaped-label/index.html'), /Ledger&#39;s &quot;\$\{draft\}&quot; &lt;safe&gt;/)
+    assert.match(escaped.files.get('frontend/apps/escaped-label/index.html'), /<link rel="icon" type="image\/svg\+xml" href="\.\/favicon\.svg" \/>/)
+    assert.match(escaped.files.get('frontend/apps/escaped-label/public/favicon.svg'), /viewBox="0 0 32 32"/)
 
     const routeAlias = await planTradaAppScaffold({
       root,
@@ -338,6 +341,12 @@ test('write creates disabled split workspaces, shared shell primitives, merged s
     assert.ok(mainSource.indexOf("@trada/ui/styles.css") < mainSource.indexOf("./styles.css"))
     const stylesSource = await readFile(path.join(root, 'frontend/apps/ledger/src/styles.css'), 'utf8')
     assert.doesNotMatch(stylesSource, /:root|--color-brand\s*:|--color-app-bg\s*:/)
+    const indexSource = await readFile(path.join(root, 'frontend/apps/ledger/index.html'), 'utf8')
+    const faviconSource = await readFile(path.join(root, 'frontend/apps/ledger/public/favicon.svg'), 'utf8')
+    assert.match(indexSource, /<link rel="icon" type="image\/svg\+xml" href="\.\/favicon\.svg" \/>/)
+    assert.match(faviconSource, /<rect\b[^>]*rx="7"[^>]*fill="#15241f"/)
+    assert.match(faviconSource, /fill="#f1f5ec"/)
+    assert.doesNotMatch(faviconSource, /<text\b/)
 
     const createAppSource = await readFile(path.join(root, 'backend/apps/ledger/server/createApp.ts'), 'utf8')
     assert.match(createAppSource, /\/api\/health/)
