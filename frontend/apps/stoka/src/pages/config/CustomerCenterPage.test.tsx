@@ -89,11 +89,12 @@ describe('CustomerCenterPage', () => {
     vi.clearAllMocks()
   })
 
-  it('stacks customer selection above customer details at every viewport', () => {
+  it('uses a desktop master-detail workspace and stacks below the desktop breakpoint', () => {
     const layoutRule = statusConfigStyles.match(/\.customer-center-layout\s*\{([^}]*)\}/)?.[1] ?? ''
+    const desktopRule = statusConfigStyles.match(/@media \(min-width: 1200px\)\s*\{\s*\.customer-center-layout\s*\{([^}]*)\}/)?.[1] ?? ''
 
     expect(layoutRule).toContain('grid-template-columns: minmax(0, 1fr)')
-    expect(layoutRule).not.toContain('360px')
+    expect(desktopRule).toContain('grid-template-columns: minmax(360px, 420px) minmax(0, 1fr)')
   })
 
   it('keeps desktop customer rows compact with selection and actions on one line', () => {

@@ -418,6 +418,12 @@ code {
   align-items: start;
 }
 
+@media (min-width: 1200px) {
+  .customer-center-layout {
+    grid-template-columns: minmax(360px, 420px) minmax(0, 1fr);
+  }
+}
+
 .customer-center-detail,
 .customer-selector-stack,
 .customer-product-family-stack {
