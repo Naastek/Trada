@@ -24,7 +24,7 @@ import {
   AccessDeniedScreen,
   PassAuthRedirectScreen,
 } from "@trada/ui/authScreens";
-import { Button, TextAction } from "@trada/ui/controls";
+import { Button, IconButton, TextAction } from "@trada/ui/controls";
 import {
   CheckboxField,
   Field,
@@ -277,7 +277,7 @@ export default function App() {
     </button>
   ));
   const navigation = (
-    <nav aria-label="Richer 主导航" className="richer-nav">
+    <nav aria-label="Richer 主导航" className="nav-list richer-nav">
       {navigationItems}
     </nav>
   );
@@ -294,18 +294,19 @@ export default function App() {
       brand={{ title: "Richer", subtitle: "管理会计" }}
       collapsed={collapsed}
       footer={
-        <div className="richer-user">
-          <strong>{boot.actor.displayName}</strong>
-          <span>{roleLabel}</span>
-          {logoutError ? <span role="alert">{logoutError}</span> : null}
-          <TextAction
-            icon={<LogOut size={14} />}
+        <>
+          <div>
+            <strong>{boot.actor.displayName}</strong>
+            <span>{roleLabel}</span>
+          </div>
+          <IconButton
+            icon={<LogOut aria-hidden="true" size={16} />}
             disabled={loggingOut}
+            label={loggingOut ? "正在退出" : "退出"}
+            light={false}
             onClick={() => void logout()}
-          >
-            {loggingOut ? "正在退出…" : "退出"}
-          </TextAction>
-        </div>
+          />
+        </>
       }
       mobile={{
         menuOpen,
@@ -318,11 +319,6 @@ export default function App() {
                 <strong>{boot.actor.displayName}</strong>
                 <span>{roleLabel}</span>
               </div>
-              {logoutError ? (
-                <div className="richer-mobile-logout-error" role="alert">
-                  {logoutError}
-                </div>
-              ) : null}
               <MobileMenuLogoutAction
                 disabled={loggingOut}
                 label={loggingOut ? "正在退出…" : "退出登录"}
@@ -334,6 +330,15 @@ export default function App() {
       }}
       nav={navigation}
       onToggleCollapsed={() => setCollapsed((value) => !value)}
+      overlay={
+        logoutError ? (
+          <ErrorState
+            action={<Button disabled={loggingOut} onClick={() => void logout()}>重试退出</Button>}
+            className="logout-error-banner"
+            message={logoutError}
+          />
+        ) : null
+      }
     >
       <Page
         title={title}

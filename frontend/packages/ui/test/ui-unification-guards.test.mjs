@@ -371,6 +371,20 @@ test('AppShell chooses the visible mobile toggle contrast without changing IconB
   )
 })
 
+test('Richer leaves shared desktop navigation and footer chrome intact', async () => {
+  const appSourceUrl = new URL('richer/src/App.tsx', appSourceRoot)
+  const appStylesUrl = new URL('richer/src/styles.css', appSourceRoot)
+  const [appSource, appStyles] = await Promise.all([
+    readFile(appSourceUrl, 'utf8'),
+    readFile(appStylesUrl, 'utf8'),
+  ])
+
+  assert.match(appSource, /className="nav-list richer-nav"/)
+  assert.doesNotMatch(appSource, /footer=\{\s*<div className="richer-user">/s)
+  assert.doesNotMatch(appStyles, /\.richer-nav\s+\.nav-item\s*\{[^}]*background\s*:/s)
+  assert.doesNotMatch(appStyles, /\.richer-user\b/)
+})
+
 test('mobile navigation keeps native nav, link, and button semantics instead of incomplete ARIA menu roles', async () => {
   const checkedFiles = [
     sharedShellSourceUrl,

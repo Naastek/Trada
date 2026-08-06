@@ -149,6 +149,8 @@ Richer 是管理会计工作台，把采销业务事实、执行与成本、对�
 - 折叠时只保留图标和必要的图标按钮；文字、软件切换详情和用户详情隐藏。
 - 桌面端侧栏固定在左侧，内容区使用 `grid-template-columns: var(--sidebar-width) minmax(0, 1fr)`。
 - 侧栏导航 active 状态必须使用共享 `.nav-item--active`（或兼容的 `.nav-item.active` / `.nav-item.is-active`）视觉；左侧高亮条、active 背景和文字色由 `@trada/ui/styles/shell.css` 统一控制，各应用不要本地重写。
+- `AppShell` 的桌面 `nav` slot 根节点必须带共享 `nav-list`，以统一占满剩余高度、滚动和底部区定位；应用只可附加业务分组 class，不得用父级高特异性选择器重写 `.nav-item` 的背景、文字色或 active 状态。
+- `AppShell` 的桌面 `footer` slot 使用统一的“用户信息 `div` + `IconButton` 动作”结构：姓名/角色留在左侧，退出等通用动作只显示共享图标按钮；错误与重试放在内容区状态或 overlay，不得把文字退出按钮和错误信息塞进用户信息列。折叠时由共享 shell 隐藏用户详情并保留必要图标按钮。
 - `AppSwitchMenu` 的 summary、浮层菜单、菜单选项、当前项样式由 `@trada/ui/styles/shell.css` 统一控制；各应用只允许用本地样式调整它在侧栏里的布局位置，例如 `margin-top: auto`，不要复制 `.sidebar-app-switch__menu` 等内部视觉规则。
 - 小屏断点统一使用 `1023px`。小屏隐藏桌面侧栏，使用顶部移动菜单。
 - 移动菜单为顶部 sticky header，不把完整侧栏改成页面顶部全宽列表。

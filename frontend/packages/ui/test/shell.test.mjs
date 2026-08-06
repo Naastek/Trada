@@ -41,3 +41,20 @@ test('shared mobile menu styles make disabled actions visibly non-interactive', 
 
   assert.match(source, /\.mobile-menu__item:disabled\s*\{[^}]*cursor:\s*not-allowed;[^}]*opacity:/s)
 })
+
+test('shared shell owns the default desktop brand row and collapsed alignment', async () => {
+  const source = await readFile(shellCssUrl, 'utf8')
+
+  assert.match(
+    source,
+    /\.sidebar-top\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\) auto;[^}]*align-items:\s*center;/s,
+  )
+  assert.match(
+    source,
+    /\.app-shell--sidebar-collapsed \.sidebar-top\s*\{[^}]*grid-template-columns:\s*1fr;[^}]*justify-items:\s*center;/s,
+  )
+  assert.match(
+    source,
+    /\.app-shell--sidebar-collapsed \.brand-block,\s*\.app-shell--sidebar-collapsed \.sidebar-footer div\s*\{[^}]*display:\s*none;/s,
+  )
+})

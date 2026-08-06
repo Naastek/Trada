@@ -16,11 +16,11 @@ const responses: Record<string, unknown> = {
   [`${API}/audit`]: { auditEvents: [{ id: 'a-1', action: 'execution.posted', actorAuthUserId: 'u-1', targetType: 'execution', targetId: 'e-1', reason: 'Richer business operation', createdAt: '2026-08-02T00:00:00Z' }] },
 }
 function json(body: unknown, status = 200) { return Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })) }
-function mockApi(overrides: Record<string, unknown> = {}, postStatus = 201) {
+function mockApi(overrides: Record<string, unknown> = {}, postStatus = 201, logoutStatus = 200) {
   const fetch = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input); const body = { ...responses, ...overrides }[url]
     if (init?.method === 'POST') {
-      if (url.endsWith('/auth/logout')) return json({ ok: true })
+      if (url.endsWith('/auth/logout')) return json(logoutStatus === 200 ? { ok: true } : { message: '退出失败，请重试' }, logoutStatus)
       return json({ message: '往来单位名称或税号已存在' }, postStatus)
     }
     return json(body ?? { message: 'not found' }, body ? 200 : 404)
@@ -38,6 +38,37 @@ describe('Richer management accounting workspace', () => {
     expect(brand).toHaveTextContent('管理会计')
     for (const path of Object.keys(responses)) expect(fetch).toHaveBeenCalledWith(path, expect.any(Object))
     expect(screen.getAllByText(/全局范围/).length).toBeGreaterThan(0)
+  })
+  it('uses the shared desktop sidebar layout and footer chrome', async () => {
+    mockApi(); const { container } = render(<App />)
+    await screen.findByText('预估贡献毛利')
+
+    const navigation = screen.getByRole('navigation', { name: 'Richer 主导航' })
+    expect(navigation).toHaveClass('nav-list')
+    expect(navigation).toHaveClass('richer-nav')
+    const footer = container.querySelector('.sidebar-footer')
+    expect(footer?.children).toHaveLength(2)
+    expect(footer?.querySelector('strong')).toHaveTextContent('林可')
+    expect(footer?.querySelector('span')).toHaveTextContent('管理员 · 全局范围')
+    expect(screen.getByRole('button', { name: '退出' })).toHaveClass('icon-button')
+
+    fireEvent.click(screen.getByRole('button', { name: '收起导航' }))
+    expect(container.querySelector('.app-shell')).toHaveClass('app-shell--sidebar-collapsed')
+    expect(screen.getByRole('button', { name: '展开导航' })).toHaveClass('sidebar-collapse-button')
+    expect(footer?.querySelector('strong')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '退出' })).toBeInTheDocument()
+  })
+  it('shows one shared logout error with a retry action on mobile', async () => {
+    const fetch = mockApi({}, 201, 503); render(<App />)
+    await screen.findByText('预估贡献毛利')
+    fireEvent.click(screen.getByRole('button', { name: '打开手机菜单' }))
+    fireEvent.click(screen.getByRole('button', { name: '退出登录' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('退出失败，请重试')
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+    fireEvent.click(screen.getByRole('button', { name: '重试退出' }))
+    await waitFor(() => expect(fetch.mock.calls.filter(([input]) => String(input).endsWith('/auth/logout'))).toHaveLength(2))
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
   })
   it('contains oversized decimal metrics and renders PostgreSQL execution timestamps as business dates', async () => {
     const huge = '11999999999980014.48'
