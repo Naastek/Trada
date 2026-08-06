@@ -80,6 +80,7 @@ describe('PassAuth platform auth API', () => {
         { accountId: account.id, moduleKey: 'stoka', enabled: true },
         { accountId: account.id, moduleKey: 'seal', enabled: false },
         { accountId: account.id, moduleKey: 'expenses', enabled: false },
+        { accountId: account.id, moduleKey: 'richer', enabled: false },
       ],
     })
     expect(response.body.account).not.toHaveProperty('passwordHash')
@@ -315,6 +316,7 @@ describe('PassAuth platform auth API', () => {
         { accountId: account.id, moduleKey: 'stoka', enabled: false },
         { accountId: account.id, moduleKey: 'seal', enabled: false },
         { accountId: account.id, moduleKey: 'expenses', enabled: false },
+        { accountId: account.id, moduleKey: 'richer', enabled: false },
       ],
     })
     expect(response.body.account).not.toHaveProperty('passwordHash')

@@ -1,0 +1,57 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+function json(body: unknown, status = 200) { return Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })) }
+afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.resetModules() })
+
+describe('Richer API adapter', () => {
+  it('uses the shared production API root when no local override exists', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => json({ parties: [] }))); const { richerApi, RICHER_API_ROOT } = await import('./api')
+    expect(RICHER_API_ROOT).toBe('/trada/richer/api'); await richerApi.parties()
+  })
+  it('uses the production build API root and exact execution payload/header', async () => {
+    vi.stubEnv('VITE_API_BASE_PATH', '/trada/richer/api'); const fetch = vi.fn(() => json({ execution: { id: 'e-1' } }, 201)); vi.stubGlobal('fetch', fetch)
+    const { richerApi, RICHER_API_ROOT } = await import('./api'); expect(RICHER_API_ROOT).toBe('/trada/richer/api')
+    await richerApi.createExecution({ dealId: 'd-1', executionDate: '2026-08-01', quantity: '1.000', reference: 'EX-1' }, 'idem-execution')
+    expect(fetch).toHaveBeenCalledWith('/trada/richer/api/executions', expect.objectContaining({ method: 'POST', headers: expect.any(Headers), body: JSON.stringify({ dealId: 'd-1', executionDate: '2026-08-01', quantity: '1.000', reference: 'EX-1', idempotencyKey: 'idem-execution' }) }))
+    const executionRequest = fetch.mock.calls[0] as unknown as [RequestInfo | URL, RequestInit]
+    expect(executionRequest[1].headers).toBeInstanceOf(Headers)
+    expect((executionRequest[1].headers as Headers).get('Idempotency-Key')).toBe('idem-execution')
+  })
+  it('uses the legal-contract envelope and purchase/sale contract payload', async () => {
+    const fetch = vi.fn((_input: RequestInfo | URL, init?: RequestInit) => init?.method === 'POST'
+      ? json({ legalContract: { id: 'lc-1' } }, 201)
+      : json({ legalContracts: [{ id: 'lc-1', dealId: 'd-1', direction: 'purchase', partyId: 'p-s', contractNumber: 'PO-001', signedDate: null, createdAt: '2026-08-01T00:00:00Z' }] }))
+    vi.stubGlobal('fetch', fetch); const { richerApi } = await import('./api')
+    await expect(richerApi.legalContracts()).resolves.toHaveLength(1)
+    await richerApi.createLegalContract({ dealId: 'd-1', direction: 'sale', contractNumber: 'SO-001', signedDate: '2026-08-02' })
+    expect(fetch).toHaveBeenNthCalledWith(1, '/trada/richer/api/legal-contracts', expect.any(Object))
+    expect(fetch).toHaveBeenNthCalledWith(2, '/trada/richer/api/legal-contracts', expect.objectContaining({ method: 'POST', body: JSON.stringify({ dealId: 'd-1', direction: 'sale', contractNumber: 'SO-001', signedDate: '2026-08-02' }) }))
+  })
+  it('uses the exact freight, settlement and base64 document contracts', async () => {
+    const fetch = vi.fn((input: RequestInfo | URL) => {
+      if (String(input).endsWith('/freight-orders')) return json({ freightOrder: { id: 'f-1' } }, 201)
+      if (String(input).includes('/confirm')) return json({ settlementPeriod: { id: 's-1' } })
+      if (String(input).includes('/reopen')) return json({ settlementPeriod: { id: 's-1', status: 'reopened' } })
+      if (String(input).includes('/adjustments')) return json({ settlementPeriod: { id: 's-1', adjustments: [] } }, 201)
+      return json({ document: { id: 'doc-1' } }, 201)
+    }); vi.stubGlobal('fetch', fetch); const { richerApi } = await import('./api')
+    await richerApi.createFreightOrder({ carrierPartyId: 'p-t', reference: 'F-1', amount: '20.00', executionIds: ['e-1'] }, 'idem-freight')
+    await richerApi.confirmSettlement('s-1', [{ executionId: 'e-1', confirmedAmount: '100.00' }], 'idem-settlement')
+    await richerApi.reopenSettlement('s-1', '补充对账单')
+    await richerApi.addAdjustment('s-1', { executionId: 'e-1', amount: '5.00', reason: '尾差' })
+    await richerApi.uploadDocument({ fileName: 'contract.pdf', mimeType: 'application/pdf', base64: 'YWJj', linkedType: 'trade_deal', linkedId: 'd-1' })
+    expect(fetch).toHaveBeenNthCalledWith(1, '/trada/richer/api/freight-orders', expect.objectContaining({ headers: expect.any(Headers), body: JSON.stringify({ carrierPartyId: 'p-t', reference: 'F-1', amount: '20.00', executionIds: ['e-1'], idempotencyKey: 'idem-freight' }) }))
+    expect(fetch).toHaveBeenNthCalledWith(2, '/trada/richer/api/settlement-periods/s-1/confirm', expect.objectContaining({ headers: expect.any(Headers), body: JSON.stringify({ lines: [{ executionId: 'e-1', confirmedAmount: '100.00' }], idempotencyKey: 'idem-settlement' }) }))
+    expect(fetch).toHaveBeenNthCalledWith(3, '/trada/richer/api/settlement-periods/s-1/reopen', expect.objectContaining({ body: JSON.stringify({ reason: '补充对账单' }) }))
+    expect(fetch).toHaveBeenNthCalledWith(4, '/trada/richer/api/settlement-periods/s-1/adjustments', expect.objectContaining({ body: JSON.stringify({ executionId: 'e-1', amount: '5.00', reason: '尾差' }) }))
+    expect(fetch).toHaveBeenNthCalledWith(5, '/trada/richer/api/documents', expect.objectContaining({ body: JSON.stringify({ fileName: 'contract.pdf', mimeType: 'application/pdf', base64: 'YWJj', linkedType: 'trade_deal', linkedId: 'd-1' }) }))
+    const freightRequest = fetch.mock.calls[0] as unknown as [RequestInfo | URL, RequestInit]
+    const settlementRequest = fetch.mock.calls[1] as unknown as [RequestInfo | URL, RequestInit]
+    expect((freightRequest[1].headers as Headers).get('Idempotency-Key')).toBe('idem-freight')
+    expect((settlementRequest[1].headers as Headers).get('Idempotency-Key')).toBe('idem-settlement')
+  })
+  it('fails closed when an envelope is invalid', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => json({ parties: {} }))); const { richerApi, ApiError } = await import('./api')
+    await expect(richerApi.parties()).rejects.toBeInstanceOf(ApiError)
+  })
+})

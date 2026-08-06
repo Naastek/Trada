@@ -16,6 +16,7 @@ export interface PlatformConfig {
   formdeskInternalBaseUrl: string
   stokaInternalBaseUrl: string
   sealInternalBaseUrl: string
+  richerInternalBaseUrl: string
   initialAdminUsername: string
   initialAdminPassword: string | null
 }
@@ -109,6 +110,7 @@ export function loadPlatformConfig(env: NodeJS.ProcessEnv = process.env, cwd = p
     formdeskInternalBaseUrl: env.FORMDESK_INTERNAL_BASE_URL?.trim() || defaultModuleInternalBaseUrl('formdesk'),
     stokaInternalBaseUrl: env.STOKA_INTERNAL_BASE_URL?.trim() || defaultModuleInternalBaseUrl('stoka'),
     sealInternalBaseUrl: env.SEAL_INTERNAL_BASE_URL?.trim() || defaultModuleInternalBaseUrl('seal'),
+    richerInternalBaseUrl: env.RICHER_INTERNAL_BASE_URL?.trim() || defaultModuleInternalBaseUrl('richer'),
     initialAdminUsername,
     initialAdminPassword,
   }

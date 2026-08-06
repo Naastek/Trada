@@ -22,7 +22,8 @@ const APP_SWITCH_PRESENTATION = {
   stoka: { description: '计划', order: 20 },
   seal: { description: '用印', order: 30 },
   expenses: { description: '报销', order: 40 },
-  passauth: { description: '账号', order: 50 },
+  richer: { description: '管理会计', order: 50 },
+  passauth: { description: '账号', order: 60 },
 } satisfies Record<RuntimeEnabledAppKey, AppSwitchPresentation>
 
 type AppSwitchManifestEntry = {

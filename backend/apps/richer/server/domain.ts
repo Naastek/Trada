@@ -1,0 +1,190 @@
+import type { PriceBasis, ProfitSnapshot, TaxBasis } from './profit.js'
+import type { RicherRole } from './profile.js'
+
+export type RicherActor = {
+  authUserId: string
+  username: string
+  displayName: string
+  role: RicherRole
+  isPlatformAdmin: boolean
+}
+
+export type PartyRole = 'customer' | 'supplier' | 'carrier'
+export type Party = {
+  id: string
+  name: string
+  taxId: string | null
+  roles: PartyRole[]
+  contactName: string | null
+  contactPhone: string | null
+  status: 'active' | 'inactive'
+  createdAt: string
+  updatedAt: string
+}
+
+export type DirectCost = { id: string; label: string; amount: string; allocationPolicy: 'quantity' }
+export type DealTerms = {
+  version: number
+  taxBasis: TaxBasis
+  purchasePartyId: string
+  salePartyId: string
+  purchaseUnitPrice: string
+  saleUnitPrice: string
+  purchasePriceBasis: PriceBasis
+  salePriceBasis: PriceBasis
+  purchasePaymentDays: number
+  salePaymentDays: number
+  directCosts: DirectCost[]
+  createdAt: string
+}
+export type TradeDeal = {
+  id: string
+  code: string
+  category: string
+  ownerAuthUserId: string
+  committedQuantity: string
+  executionStartDate: string
+  executionEndDate: string
+  currency: 'CNY'
+  status: 'draft' | 'active' | 'closed'
+  currentTermsVersion: number
+  terms: DealTerms[]
+  createdAt: string
+  updatedAt: string
+}
+
+export type LegalContract = {
+  id: string
+  dealId: string
+  direction: 'purchase' | 'sale'
+  partyId: string
+  contractNumber: string
+  signedDate: string | null
+  effectiveDate: string | null
+  expiryDate: string | null
+  status: 'draft' | 'effective' | 'terminated' | 'expired' | 'archived'
+  currentRevision: number
+  updatedAt: string
+  revisions: LegalContractRevision[]
+  createdAt: string
+}
+
+export type ContractAmendmentType = 'initial' | 'administrative' | 'content_update' | 'renewal' | 'termination'
+export type LegalContractRevision = {
+  id: string
+  contractId: string
+  revisionNumber: number
+  amendmentType: ContractAmendmentType
+  changeReason: string
+  contractNumber: string
+  signedDate: string | null
+  effectiveDate: string | null
+  expiryDate: string | null
+  status: LegalContract['status']
+  createdByAuthUserId: string
+  createdAt: string
+}
+
+export type Execution = {
+  id: string
+  dealId: string
+  termsVersion: number
+  executionDate: string
+  quantity: string
+  reference: string
+  status: 'posted'
+  createdByAuthUserId: string
+  createdAt: string
+  profitSnapshot: ProfitSnapshot
+}
+
+export type FreightAllocation = { id: string; executionId: string; amount: string; basis: 'quantity' }
+export type FreightOrder = {
+  id: string
+  carrierPartyId: string
+  reference: string
+  amount: string
+  borneBy: 'company' | 'supplier' | 'customer'
+  allocations: FreightAllocation[]
+  status: 'allocated'
+  createdAt: string
+}
+
+export type SettlementDirection = 'receivable' | 'payable'
+export type SettlementLine = {
+  id: string
+  revisionId: string
+  executionId: string
+  estimatedAmount: string
+  confirmedAmount: string
+  adjustmentAmount: string
+}
+export type SettlementRevision = {
+  id: string
+  periodId: string
+  revisionNumber: number
+  status: 'confirmed'
+  totalConfirmedAmount: string
+  confirmedByAuthUserId: string
+  confirmedAt: string
+  lines: SettlementLine[]
+}
+export type Adjustment = { id: string; executionId: string; amount: string; reason: string; createdAt: string }
+export type SettlementPeriod = {
+  id: string
+  dealId: string
+  partyId: string
+  direction: SettlementDirection
+  periodStart: string
+  periodEnd: string
+  status: 'open' | 'under_review' | 'confirmed' | 'reopened'
+  currentRevision: number
+  revisions: SettlementRevision[]
+  adjustments: Adjustment[]
+  createdAt: string
+  updatedAt: string
+}
+
+export type RicherDocument = {
+  id: string
+  fileName: string
+  mimeType: string
+  byteSize: number
+  sha256: string
+  storageKey: string
+  linkedType: 'party' | 'trade_deal' | 'execution' | 'settlement_period' | 'legal_contract'
+  linkedId: string
+  ownerAuthUserId: string
+  rootDocumentId: string
+  version: number
+  isCurrent: boolean
+  documentKind: 'main_contract' | 'addendum' | 'supporting'
+  changeReason: string
+  createdAt: string
+}
+
+export type AuditEvent = {
+  id: string
+  action: string
+  actorAuthUserId: string
+  targetType: string
+  targetId: string
+  reason: string
+  createdAt: string
+}
+
+export type ReportingSummary = {
+  scope: 'global' | 'owner'
+  estimatedRevenueAmount: string
+  estimatedPurchaseCostAmount: string
+  estimatedFreightCostAmount: string
+  estimatedDirectCostAmount: string
+  estimatedContributionMarginAmount: string
+  estimatedNetReceivablePosition: string
+  executionCount: number
+  generatedAt: string
+}
+
+export function canManageMasterData(actor: RicherActor) { return actor.role === 'admin' || actor.role === 'finance' }
+export function canSettle(actor: RicherActor) { return actor.role === 'admin' || actor.role === 'finance' }
+export function isGlobalReader(actor: RicherActor) { return actor.role === 'admin' || actor.role === 'finance' }

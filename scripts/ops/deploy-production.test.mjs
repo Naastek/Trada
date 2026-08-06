@@ -2079,7 +2079,7 @@ async function deployFixture({ legacyFapiao = true } = {}) {
   const bin = path.join(root, 'bin')
   const state = path.join(root, 'state')
   const units = path.join(root, 'units')
-  const web = Object.fromEntries(['passauth', 'selector', 'formdesk', 'seal', 'expenses'].map((name) => [name, path.join(root, 'web', name)]))
+  const web = Object.fromEntries(['passauth', 'selector', 'formdesk', 'seal', 'expenses', 'richer'].map((name) => [name, path.join(root, 'web', name)]))
   const fapiaoruleWeb = path.join(root, 'web', 'fapiaorule')
   const fapiaoruleSqlite = path.join(root, 'fapiaorule-data', 'fapiaorule.sqlite')
   const fapiaoruleStorage = path.join(root, 'fapiaorule-data', 'uploads')
@@ -2089,18 +2089,23 @@ async function deployFixture({ legacyFapiao = true } = {}) {
   const formdeskBridge = path.join(root, 'formdesk-bridge.env')
   const sealBridge = path.join(root, 'seal-bridge.env')
   const expensesEnv = path.join(root, 'expenses.env')
+  const richerEnv = path.join(root, 'richer.env')
   const paths = [
     incoming, bin, state, units,
     path.join(remoteRoot, 'backend/apps/stoka'),
+    path.join(remoteRoot, 'backend/apps/richer'),
     path.join(incoming, 'frontend/apps/platform/dist'),
     path.join(incoming, 'frontend/apps/platform/static'),
     path.join(incoming, 'frontend/apps/formdesk/dist'),
     path.join(incoming, 'frontend/apps/seal/dist'),
     path.join(incoming, 'frontend/apps/expenses/dist'),
+    path.join(incoming, 'frontend/apps/richer/dist'),
     path.join(incoming, 'backend/apps/stoka'),
+    path.join(incoming, 'backend/apps/richer/scripts'),
     path.join(incoming, 'scripts/ops'),
     path.join(incoming, 'docs/ops'),
     path.join(root, 'passauth-data'), path.join(root, 'formdesk-data'), path.join(root, 'seal-data'), path.join(root, 'expenses-data'),
+    path.join(root, 'richer-data', 'storage'), path.join(root, 'richer-data', 'backups'),
     ...Object.values(web),
     ...(legacyFapiao ? [fapiaoruleWeb, path.join(fapiaoruleStorage, 'nested')] : []),
   ]
@@ -2115,12 +2120,15 @@ async function deployFixture({ legacyFapiao = true } = {}) {
   }
   for (const target of [
     'frontend/apps/platform/dist', 'frontend/apps/platform/static',
-    'frontend/apps/formdesk/dist', 'frontend/apps/seal/dist', 'frontend/apps/expenses/dist',
+    'frontend/apps/formdesk/dist', 'frontend/apps/seal/dist', 'frontend/apps/expenses/dist', 'frontend/apps/richer/dist',
   ]) {
     await writeFile(path.join(incoming, target, 'index.txt'), `new-${target}\n`)
   }
   await writeFile(path.join(remoteRoot, 'backend/apps/stoka/docker-compose.yml'), 'services: {}\n')
   await writeFile(path.join(incoming, 'backend/apps/stoka/docker-compose.yml'), 'services: {}\n')
+  await writeFile(path.join(remoteRoot, 'backend/apps/richer/docker-compose.yml'), 'services: {}\n')
+  await writeFile(path.join(incoming, 'backend/apps/richer/docker-compose.yml'), 'services: {}\n')
+  await writeFile(path.join(incoming, 'backend/apps/richer/Dockerfile'), 'FROM scratch\n')
   await writeFile(path.join(remoteRoot, 'backend/apps/stoka/.env'), [
     'STOKA_POSTGRES_PASSWORD=test-only',
     'STOKA_SESSION_SECRET=test-only',
@@ -2147,6 +2155,17 @@ async function deployFixture({ legacyFapiao = true } = {}) {
     'EXPENSES_FEISHU_SECRET_KEY=test-only-expenses-feishu-secret-with-32-bytes',
     '',
   ].join('\n'))
+  await writeFile(richerEnv, [
+    'RICHER_DATABASE_NAME=richer',
+    'RICHER_DATABASE_USER=richer_app',
+    'RICHER_POSTGRES_PASSWORD=test-only-richer-password-32-bytes',
+    'TRADA_INTERNAL_TOKEN=test-only-richer-internal-token-with-32-bytes',
+    `RICHER_STORAGE_DIR=${path.join(root, 'richer-data/storage')}`,
+    `RICHER_BACKUP_DIR=${path.join(root, 'richer-data/backups')}`,
+    'RICHER_COMPOSE_PROJECT=richer',
+    '',
+  ].join('\n'))
+  await chmod(richerEnv, 0o600)
   await writeFile(nginx, 'old nginx\n')
   await writeFile(path.join(incoming, 'docs/ops/nginx-trada-dual-app.conf'), 'new nginx\n')
   await executable(path.join(incoming, 'scripts/ops/install-nginx-config.sh'), `#!/usr/bin/env bash
@@ -2172,6 +2191,12 @@ else
 fi
 `)
   await writeFile(path.join(incoming, 'scripts/ops/passauth-production-preflight.mjs'), '')
+  await executable(path.join(incoming, 'backend/apps/richer/scripts/backup-production.sh'), `#!/usr/bin/env bash
+set -euo pipefail
+destination="$2"
+install -d -m 700 "$destination"
+printf '{"schemaVersion":1,"application":"richer"}\n' > "$destination/backup-manifest.json"
+`)
   for (const service of ['passauth', 'formdesk', 'seal', 'expenses', ...(legacyFapiao ? ['fapiaorule'] : [])]) {
     await writeFile(path.join(units, `${service}.service`), `old-${service}-unit\n`)
     await writeFile(path.join(state, `active-${service}`), 'active\n')
@@ -2191,6 +2216,20 @@ if [[ "\${1:-}" == -u ]]; then
   shift 2
 fi
 exec "$@"
+`)
+  await executable(path.join(bin, 'stat'), `#!/usr/bin/env bash
+set -euo pipefail
+if [[ "\${1:-}" == -c && "\${2:-}" == %u && "\${3:-}" == -- ]]; then
+  printf '0\n'
+  exit 0
+fi
+if [[ "\${1:-}" == -c && "\${2:-}" == %a && "\${3:-}" == -- ]]; then
+  if /usr/bin/stat -c %a -- "$4" >/dev/null 2>&1; then
+    exec /usr/bin/stat -c %a -- "$4"
+  fi
+  exec /usr/bin/stat -f %Lp "$4"
+fi
+exec /usr/bin/stat "$@"
 `)
   await executable(path.join(bin, 'install'), `#!/usr/bin/env bash
 printf 'install:%s\n' "$*" >> "$TRADA_TEST_STATE/log"
@@ -2320,13 +2359,14 @@ if [[ "$1" == compose ]]; then
   for ((index=1; index<=$#; index+=1)); do
     value="\${!index}"
     [[ "$value" == -f ]] && { next=$((index + 1)); compose_file="\${!next}"; }
-    case "$value" in ps|config|build|up|exec) action="$value"; break ;; esac
+    case "$value" in ps|config|build|up|stop|exec) action="$value"; break ;; esac
   done
   case "$action" in
     ps) printf old-container ;;
     config) ;;
     build) printf new-image > "$state/docker-tag" ;;
     up) cat "$state/docker-tag" > "$state/docker-image" ;;
+    stop) ;;
     exec)
       if [[ "$*" == *pg_dump* ]]; then
         printf '%s\n' '-- PostgreSQL database dump' '-- PostgreSQL database dump complete'
@@ -2425,11 +2465,12 @@ exec /bin/rm "$@"
     nginx, nginxBak, '1', token, 'https://public.example.invalid',
     web.expenses, path.join(root, 'expenses-data/expenses.sqlite'), path.join(root, 'expenses-data/uploads'), expensesEnv,
     ...(legacyFapiao ? [fapiaoruleWeb, fapiaoruleSqlite, fapiaoruleStorage] : ['', '', '']),
+    web.richer, richerEnv, path.join(root, 'richer-data/storage'), path.join(root, 'richer-data/backups'),
   ]
   const args = values.map((value) => Buffer.from(value).toString('base64'))
   return {
     root, remoteRoot, bin, state, units, web, nginx, formdeskBridge, args,
-    fapiaoruleWeb, fapiaoruleSqlite, fapiaoruleStorage,
+    fapiaoruleWeb, fapiaoruleSqlite, fapiaoruleStorage, richerEnv,
   }
 }
 
@@ -2538,6 +2579,16 @@ test('deployment uploads into an isolated incoming tree and validates the full r
   assert.match(remote, /fapiaorule_web_root="\$\(decode_arg "\$\{23\}"\)"/)
   assert.match(remote, /fapiaorule_sqlite_path="\$\(decode_arg "\$\{24\}"\)"/)
   assert.match(remote, /fapiaorule_storage_dir="\$\(decode_arg "\$\{25\}"\)"/)
+  assert.match(remote, /richer_web_root="\$\(decode_arg "\$\{26\}"\)"/)
+  assert.match(remote, /richer_env_file="\$\(decode_arg "\$\{27\}"\)"/)
+  assert.match(remote, /richer_storage_dir="\$\(decode_arg "\$\{28\}"\)"/)
+  assert.match(remote, /richer_backup_dir="\$\(decode_arg "\$\{29\}"\)"/)
+  assert.match(remote, /verify_private_richer_env\(\)/)
+  assert.match(remote, /stat -c %u -- "\$env_file"\)" == 0/)
+  assert.match(remote, /stat -c %a -- "\$env_file"\)" == 600/)
+  assert.match(remote, /stat -c %u -- "\$env_dir"\)" == 0/)
+  assert.match(remote, /8#\$env_dir_mode & 0022/)
+  assert.match(remote, /preflight_richer_production_env\(\) \{\s+verify_private_richer_env/)
   assert.match(remote, /flock -n 9/)
   assert.match(remote, /sudo cat -- "\$rollback_root\/nginx\.site" > "\$nginx_readable_snapshot"/)
   assert.match(remote, /create-trada-maintenance-nginx\.mjs" \\\n+    "\$nginx_readable_snapshot"/)
@@ -2636,6 +2687,10 @@ exit 0
         TRADA_EXPENSES_SQLITE_PATH: '/srv/trada-data/expenses/expenses.sqlite',
         TRADA_EXPENSES_WEB_ROOT: '/srv/www/expenses',
         TRADA_EXPENSES_ENV_FILE: '/srv/secrets/expenses.env',
+        TRADA_RICHER_WEB_ROOT: '/srv/www/richer',
+        TRADA_RICHER_ENV_FILE: '/srv/secrets/richer.env',
+        TRADA_RICHER_STORAGE_DIR: '/srv/trada-data/richer/storage',
+        TRADA_RICHER_BACKUP_DIR: '/srv/trada-data/richer/backups',
         TRADA_NGINX_SITE: '/etc/nginx/sites-enabled/trada.conf',
         TRADA_PASSAUTH_DATA_DIR: '/srv/trada-data/passauth',
         TRADA_PASSAUTH_ENV_FILE: '/srv/secrets/passauth.env',
@@ -2722,6 +2777,10 @@ exit 0
         TRADA_EXPENSES_STORAGE_DIR: '/srv/trada-data/expenses/custom-uploads',
         TRADA_EXPENSES_WEB_ROOT: '/srv/www/expenses',
         TRADA_EXPENSES_ENV_FILE: '/srv/secrets/expenses.env',
+        TRADA_RICHER_WEB_ROOT: '/srv/www/richer',
+        TRADA_RICHER_ENV_FILE: '/srv/secrets/richer.env',
+        TRADA_RICHER_STORAGE_DIR: '/srv/trada-data/richer/storage',
+        TRADA_RICHER_BACKUP_DIR: '/srv/trada-data/richer/backups',
         TRADA_NGINX_SITE: '/etc/nginx/sites-enabled/trada.conf',
         TRADA_PASSAUTH_DATA_DIR: '/srv/trada-data/passauth',
         TRADA_PASSAUTH_ENV_FILE: '/srv/secrets/passauth.env',
@@ -2761,15 +2820,23 @@ test('deployment keeps only Trada behind maintenance until every new API is heal
     const firstWebSwap = log.search(/mv:.*\/web\/(?:passauth|selector|formdesk|seal|expenses)/)
     const serviceRestart = log.indexOf('systemctl:restart passauth formdesk seal expenses')
     const candidateTag = log.indexOf('docker:image tag trada-stoka-candidate:test-release stoka-app:latest')
-    const stokaSwitch = log.search(/docker:.*\bup\b.*--no-build/)
+    const richerCandidateBuild = log.search(/docker:build .*\btrada-richer-candidate:test-release\b/)
+    const richerBackup = log.indexOf('richer-data/backups/deploy-test-release')
+    const richerCandidateTag = log.indexOf('docker:image tag trada-richer-candidate:test-release trada-richer-app:latest')
+    const richerSwitch = log.search(/docker:compose -p richer .*\bup\b.*--no-build/)
+    const stokaSwitch = log.search(/docker:compose -p stoka .*\bup\b.*--no-build/)
     const finalNginx = log.indexOf('nginx-install:final')
 
     assert.ok(candidateBuild >= 0 && candidateBuild < maintenance, log)
+    assert.ok(richerCandidateBuild >= 0 && richerCandidateBuild < maintenance, log)
     assert.ok(maintenance >= 0, log)
+    assert.ok(richerBackup > maintenance && richerBackup < firstWebSwap, log)
     assert.ok(firstWebSwap > maintenance, log)
     assert.ok(serviceRestart > maintenance && serviceRestart < finalNginx, log)
     assert.ok(candidateTag > maintenance && candidateTag < stokaSwitch, log)
     assert.ok(stokaSwitch > candidateTag && stokaSwitch < finalNginx, log)
+    assert.ok(richerCandidateTag > maintenance && richerCandidateTag < richerSwitch, log)
+    assert.ok(richerSwitch > richerCandidateTag && richerSwitch < finalNginx, log)
     assert.ok(finalNginx > maintenance, log)
     assert.doesNotMatch(log, /docker:compose .*\bbuild\b.*\bapp\b/)
     await assert.rejects(readFile(path.join(fixture.state, 'maintenance-active')), /ENOENT/)
@@ -3255,7 +3322,9 @@ test('an early restore failure is accumulated even when later rollback checks su
     await readFile(path.join(fixture.remoteRoot, '.trada-deploy/releases/test-release/backend/apps/stoka/docker-compose.yml'), 'utf8')
     const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
     assert.match(log, /systemctl:is-active --quiet seal/)
-    assert.equal([...log.matchAll(/docker:.*\bup\b/g)].length, 1)
+    assert.equal([...log.matchAll(/docker:.*\bup\b/g)].length, 3)
+    assert.equal([...log.matchAll(/docker:compose -p richer .*\bup\b/g)].length, 2)
+    assert.equal([...log.matchAll(/docker:compose -p stoka .*\bup\b/g)].length, 1)
     assert.doesNotMatch(log, /systemctl:reload nginx/)
     await readFile(path.join(fixture.state, 'maintenance-active'), 'utf8')
   } finally {

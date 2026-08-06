@@ -1,0 +1,3 @@
+ALTER TABLE "document_links" DROP CONSTRAINT "chk_document_links_type";--> statement-breakpoint
+CREATE UNIQUE INDEX "uq_legal_contracts_identity" ON "legal_contracts" USING btree ("deal_id","direction","contract_number");--> statement-breakpoint
+ALTER TABLE "document_links" ADD CONSTRAINT "chk_document_links_type" CHECK ("document_links"."linked_type" in ('party', 'trade_deal', 'execution', 'settlement_period', 'legal_contract'));

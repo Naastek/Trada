@@ -42,20 +42,21 @@ test('toast viewport geometry is shared while apps can retain palette variables'
   assert.match(source, /\.trada-toast--error/)
 })
 
-test('all five active apps mount one shared toast provider with an App-owned event adapter', async () => {
+test('all active apps mount one shared toast provider with an App-owned event adapter', async () => {
   const apps = [
-    'platform',
-    'formdesk',
-    'stoka',
-    'seal',
-    'expenses',
+    { name: 'platform', eventAdapter: 'components/toastEvents.ts' },
+    { name: 'formdesk', eventAdapter: 'components/toastEvents.ts' },
+    { name: 'stoka', eventAdapter: 'components/toastEvents.ts' },
+    { name: 'seal', eventAdapter: 'components/toastEvents.ts' },
+    { name: 'expenses', eventAdapter: 'components/toastEvents.ts' },
+    { name: 'richer', eventAdapter: 'toast.ts' },
   ]
   const eventNames = []
 
   for (const app of apps) {
-    const adapter = `frontend/apps/${app}/src`
+    const adapter = `frontend/apps/${app.name}/src`
     const main = await readFile(new URL(`${adapter}/main.tsx`, repoRoot), 'utf8')
-    const events = await readFile(new URL(`${adapter}/components/toastEvents.ts`, repoRoot), 'utf8')
+    const events = await readFile(new URL(`${adapter}/${app.eventAdapter}`, repoRoot), 'utf8')
     const eventName = events.match(/_TOAST_EVENT\s*=\s*'([^']+)'/)?.[1]
 
     assert.match(main, /ToastProvider/)
@@ -63,7 +64,7 @@ test('all five active apps mount one shared toast provider with an App-owned eve
     assert.match(main, /@trada\/ui\/toast\.css/)
     assert.doesNotMatch(main, /useToast|ToastViewport/)
     assert.match(events, /createToastDispatcher/)
-    assert.ok(eventName, `${app} must declare an App-owned toast event name`)
+    assert.ok(eventName, `${app.name} must declare an App-owned toast event name`)
     eventNames.push(eventName)
   }
 

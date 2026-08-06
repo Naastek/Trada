@@ -606,6 +606,7 @@ function deployTestEnv({ binDir, keyPath, nginxPath, tmpdir, overrides = {} }) {
     TRADA_SEAL_WEB_ROOT: '/var/www/seal',
     TRADA_FAPIAORULE_WEB_ROOT: '/var/www/fapiaorule',
     TRADA_EXPENSES_WEB_ROOT: '/var/www/expenses',
+    TRADA_RICHER_WEB_ROOT: '/var/www/richer',
     TRADA_PASSAUTH_ENV_FILE: '/etc/passauth/passauth.env',
     TRADA_PASSAUTH_DATA_DIR: '/var/lib/passauth',
     TRADA_FORMDESK_SQLITE_PATH: '/var/lib/formdesk/formdesk.sqlite',
@@ -618,6 +619,9 @@ function deployTestEnv({ binDir, keyPath, nginxPath, tmpdir, overrides = {} }) {
     TRADA_EXPENSES_SQLITE_PATH: '/var/lib/expenses/expenses.sqlite',
     TRADA_EXPENSES_STORAGE_DIR: '/var/lib/expenses/uploads',
     TRADA_EXPENSES_ENV_FILE: '/etc/expenses/expenses.env',
+    TRADA_RICHER_ENV_FILE: '/etc/richer/richer.env',
+    TRADA_RICHER_STORAGE_DIR: '/var/lib/richer/storage',
+    TRADA_RICHER_BACKUP_DIR: '/var/lib/richer/backups',
     TRADA_NGINX_SITE: '/etc/nginx/sites-available/trada',
     TRADA_PUBLIC_ORIGIN: 'https://public.example.invalid',
     TRADA_HEALTH_ATTEMPTS: '1',
@@ -7188,6 +7192,12 @@ test('deploy uses real rsync for special-character paths accepted by the systemd
     "/var/lib/Expenses O'Hare/uploads",
     "/etc/Expenses-O'Hare/expenses.env",
   ]
+  const richerValues = [
+    "/var/www/Richer O'Hare",
+    "/etc/Richer-O'Hare/richer.env",
+    "/var/lib/Richer O'Hare/storage",
+    "/var/lib/Richer O'Hare/backups",
+  ]
   const activeRemoteValues = [
     ...remoteValues.slice(0, 5),
     ...remoteValues.slice(6, 14),
@@ -7297,6 +7307,10 @@ exec ${shellSingleQuote(process.execPath)} ${shellSingleQuote(rsyncRelayPath)} $
           TRADA_EXPENSES_SQLITE_PATH: expensesValues[1],
           TRADA_EXPENSES_STORAGE_DIR: expensesValues[2],
           TRADA_EXPENSES_ENV_FILE: expensesValues[3],
+          TRADA_RICHER_WEB_ROOT: richerValues[0],
+          TRADA_RICHER_ENV_FILE: richerValues[1],
+          TRADA_RICHER_STORAGE_DIR: richerValues[2],
+          TRADA_RICHER_BACKUP_DIR: richerValues[3],
         },
       }),
     })
@@ -7307,12 +7321,13 @@ exec ${shellSingleQuote(process.execPath)} ${shellSingleQuote(rsyncRelayPath)} $
     const remoteCommand = sshArgs.at(-1) ?? ''
     const encodedArgs = remoteCommand.match(/deploy-production-remote\.sh" ([A-Za-z0-9+/= ]+)$/)?.[1].split(' ') ?? []
     const decodedArgs = encodedArgs.map((value) => Buffer.from(value, 'base64').toString('utf8'))
-    assert.equal(decodedArgs.length, 25)
+    assert.equal(decodedArgs.length, 29)
     assert.deepEqual(decodedArgs.slice(0, 16), activeRemoteValues)
     assert.match(decodedArgs[16], /^[a-f0-9]+-[0-9]{8}T[0-9]{6}Z-[0-9]+$/)
     assert.equal(decodedArgs[17], 'https://public.example.invalid')
     assert.deepEqual(decodedArgs.slice(18, 22), expensesValues)
-    assert.deepEqual(decodedArgs.slice(22), [remoteValues[5], remoteValues[14], remoteValues[15]])
+    assert.deepEqual(decodedArgs.slice(22, 25), [remoteValues[5], remoteValues[14], remoteValues[15]])
+    assert.deepEqual(decodedArgs.slice(25), richerValues)
 
     const rsyncSshArgs = (await readFile(rsyncSshCapturePath)).toString('utf8').split('\0').filter(Boolean)
     assert.deepEqual(rsyncSshArgs.slice(0, 5), ['-i', keyPath, '-p', '2222', 'deploy@example.invalid'])

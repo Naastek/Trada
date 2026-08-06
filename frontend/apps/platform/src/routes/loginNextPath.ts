@@ -147,6 +147,12 @@ function devModuleOrigin(nextPath: string): string | null {
     return configuredOrigin || (window.location.port === '5173' ? 'http://127.0.0.1:5179' : null)
   }
 
+  if (pathMatchesPrefix(nextPath, withoutTrailingSlash(TRADA_DEPLOY_BASE_PATHS.richer))) {
+    const configuredOrigin = import.meta.env.VITE_RICHER_WEB_ORIGIN?.trim().replace(/\/$/, '')
+
+    return configuredOrigin || null
+  }
+
   return null
 }
 

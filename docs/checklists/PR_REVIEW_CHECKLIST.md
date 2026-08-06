@@ -1,6 +1,6 @@
 # PR Review Checklist（Trada）
 
-> 适用于所有改动。UI / 覆盖 / 数据安全分区勾选。
+> 适用于所有改动。本清单只检查 [开发规范](../development.md) 与 [UI 设计系统](../ui/trada-ui-design-system.md)，不在此定义新规则。
 
 ## 通用
 - [ ] 改动小而聚焦，未顺手重构无关代码。
@@ -14,9 +14,9 @@
 - [ ] AppHeader/PageHeader 的标题和描述有统一 source of truth；默认紧凑（标题 `sr-only`、无可见 H1、无描述）；未传入没有 `showTitle` 的 `description`。
 - [ ] 内容 padding/rhythm 只来自 foundation token + 共享 `.workspace` / `.panel` / `.stack`；应用未重写 `.workspace`/`.workspace-header`/`.panel`/`.panel-heading`/`.stack`/`.main-content`/`.main-area`，密度差异只改应用 `:root` token。
 - [ ] 卡片标题在共享 `Panel` 内部；卡片外分组标题只走共享 `Section`，且仅用于 >=2 个相关 panel。
-- [ ] 业务例外用显式 prop 声明，并在 [UI_UNIFICATION_STRATEGY.md](../ui/UI_UNIFICATION_STRATEGY.md) 例外登记。
-- [ ] 涉及统一 UI 的修改**检查了全部 5 个应用**（PassAuth/FormDesk/Stoka/Seal/Expenses），保持一致；改共享组件时同步迁移所有调用方。
-- [ ] 瞬时 `info/loading/success/error` 反馈走共享 `@trada/ui/toast`；五应用入口只有一个 `ToastProvider`，没有本地队列/视口/CSS、浏览器 alert 或系统 Notification。
+- [ ] 业务例外用显式 prop 声明，并在 [UI 设计系统](../ui/trada-ui-design-system.md) 的例外登记表记录 owner、理由和退出条件。
+- [ ] 涉及统一 UI 的修改**检查了全部 6 个应用**（PassAuth/FormDesk/Stoka/Seal/Expenses/Richer），保持一致；改共享组件时同步迁移所有调用方。
+- [ ] 瞬时 `info/loading/success/error` 反馈走共享 `@trada/ui/toast`；六应用入口各只有一个 `ToastProvider`，没有本地队列/视口/CSS、浏览器 alert 或系统 Notification。
 - [ ] loading Toast 用同一 id 更新为 success/error 或 dismiss；页面加载、字段校验、可重试错误和持久业务状态仍在共享 states / 表单 / 业务页面内。
 - [ ] 上传统一走共享 `FileInput`：整框点击选择、聚焦后粘贴、拖拽和键盘操作均可用；业务应用没有原生 `<input type="file">`。
 - [ ] 上传操作文案是一条完整短句，不换行、不重复说明，不使用 `...` / `…` 或 CSS ellipsis；长文件名完整显示或显示明确数量。

@@ -29,6 +29,7 @@ trada_selector_root="${TRADA_SELECTOR_WEB_ROOT:-}"
 formdesk_web_root="${TRADA_FORMDESK_WEB_ROOT:-}"
 seal_web_root="${TRADA_SEAL_WEB_ROOT:-}"
 expenses_web_root="${TRADA_EXPENSES_WEB_ROOT:-}"
+richer_web_root="${TRADA_RICHER_WEB_ROOT:-}"
 fapiaorule_web_root="${TRADA_FAPIAORULE_WEB_ROOT:-}"
 passauth_env_file="${TRADA_PASSAUTH_ENV_FILE:-}"
 passauth_data_dir="${TRADA_PASSAUTH_DATA_DIR:-}"
@@ -41,6 +42,9 @@ seal_auth_bridge_env_file="${TRADA_SEAL_AUTH_BRIDGE_ENV_FILE:-}"
 expenses_sqlite_path="${TRADA_EXPENSES_SQLITE_PATH:-}"
 expenses_storage_dir="${TRADA_EXPENSES_STORAGE_DIR:-$(dirname "$expenses_sqlite_path")/uploads}"
 expenses_env_file="${TRADA_EXPENSES_ENV_FILE:-}"
+richer_env_file="${TRADA_RICHER_ENV_FILE:-}"
+richer_storage_dir="${TRADA_RICHER_STORAGE_DIR:-}"
+richer_backup_dir="${TRADA_RICHER_BACKUP_DIR:-}"
 fapiaorule_sqlite_path="${TRADA_FAPIAORULE_SQLITE_PATH:-}"
 fapiaorule_storage_dir="${TRADA_FAPIAORULE_STORAGE_DIR:-}"
 if [[ -z "$fapiaorule_storage_dir" && -n "$fapiaorule_sqlite_path" ]]; then
@@ -136,6 +140,7 @@ require_value TRADA_SELECTOR_WEB_ROOT "$trada_selector_root"
 require_value TRADA_FORMDESK_WEB_ROOT "$formdesk_web_root"
 require_value TRADA_SEAL_WEB_ROOT "$seal_web_root"
 require_value TRADA_EXPENSES_WEB_ROOT "$expenses_web_root"
+require_value TRADA_RICHER_WEB_ROOT "$richer_web_root"
 require_value TRADA_PASSAUTH_ENV_FILE "$passauth_env_file"
 require_value TRADA_PASSAUTH_DATA_DIR "$passauth_data_dir"
 require_value TRADA_FORMDESK_SQLITE_PATH "$formdesk_sqlite_path"
@@ -146,6 +151,9 @@ require_value TRADA_SEAL_STORAGE_DIR "$seal_storage_dir"
 require_value TRADA_SEAL_AUTH_BRIDGE_ENV_FILE "$seal_auth_bridge_env_file"
 require_value TRADA_EXPENSES_SQLITE_PATH "$expenses_sqlite_path"
 require_value TRADA_EXPENSES_ENV_FILE "$expenses_env_file"
+require_value TRADA_RICHER_ENV_FILE "$richer_env_file"
+require_value TRADA_RICHER_STORAGE_DIR "$richer_storage_dir"
+require_value TRADA_RICHER_BACKUP_DIR "$richer_backup_dir"
 require_value TRADA_NGINX_SITE "$nginx_site"
 require_value TRADA_PUBLIC_ORIGIN "$public_origin"
 
@@ -161,6 +169,7 @@ for remote_path_entry in \
   "TRADA_FORMDESK_WEB_ROOT:$formdesk_web_root" \
   "TRADA_SEAL_WEB_ROOT:$seal_web_root" \
   "TRADA_EXPENSES_WEB_ROOT:$expenses_web_root" \
+  "TRADA_RICHER_WEB_ROOT:$richer_web_root" \
   "TRADA_PASSAUTH_ENV_FILE:$passauth_env_file" \
   "TRADA_PASSAUTH_DATA_DIR:$passauth_data_dir" \
   "TRADA_FORMDESK_SQLITE_PATH:$formdesk_sqlite_path" \
@@ -172,6 +181,9 @@ for remote_path_entry in \
   "TRADA_EXPENSES_SQLITE_PATH:$expenses_sqlite_path" \
   "TRADA_EXPENSES_STORAGE_DIR:$expenses_storage_dir" \
   "TRADA_EXPENSES_ENV_FILE:$expenses_env_file" \
+  "TRADA_RICHER_ENV_FILE:$richer_env_file" \
+  "TRADA_RICHER_STORAGE_DIR:$richer_storage_dir" \
+  "TRADA_RICHER_BACKUP_DIR:$richer_backup_dir" \
   "TRADA_NGINX_SITE:$nginx_site"; do
   require_absolute_remote_path "${remote_path_entry%%:*}" "${remote_path_entry#*:}"
 done
@@ -352,6 +364,10 @@ remote_values=(
   "$fapiaorule_web_root"
   "$fapiaorule_sqlite_path"
   "$fapiaorule_storage_dir"
+  "$richer_web_root"
+  "$richer_env_file"
+  "$richer_storage_dir"
+  "$richer_backup_dir"
 )
 encoded_remote_values=()
 for value in "${remote_values[@]}"; do
@@ -373,3 +389,4 @@ wait_for_public_status public-formdesk "$public_origin/trada/formdesk/"
 wait_for_public_status public-stoka "$public_origin/trada/stoka/"
 wait_for_public_status public-seal "$public_origin/trada/seal/"
 wait_for_public_status public-expenses "$public_origin/trada/expenses/"
+wait_for_public_status public-richer "$public_origin/trada/richer/"

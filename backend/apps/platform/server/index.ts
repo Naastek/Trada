@@ -30,12 +30,14 @@ const app = createApp(repository, {
     formdeskBaseUrl: config.formdeskInternalBaseUrl,
     stokaBaseUrl: config.stokaInternalBaseUrl,
     sealBaseUrl: config.sealInternalBaseUrl,
+    richerBaseUrl: config.richerInternalBaseUrl,
     internalToken: config.internalToken,
   }),
   moduleConnectionDiagnostics: createModuleConnectionDiagnostics({
     formdeskBaseUrl: config.formdeskInternalBaseUrl,
     stokaBaseUrl: config.stokaInternalBaseUrl,
     sealBaseUrl: config.sealInternalBaseUrl,
+    richerBaseUrl: config.richerInternalBaseUrl,
     internalToken: config.internalToken,
   }),
 })

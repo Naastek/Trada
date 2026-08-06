@@ -86,6 +86,7 @@ describe('PassAuth account administration API', () => {
           { accountId: operator.id, moduleKey: 'stoka', enabled: false },
           { accountId: operator.id, moduleKey: 'seal', enabled: false },
           { accountId: operator.id, moduleKey: 'expenses', enabled: false },
+          { accountId: operator.id, moduleKey: 'richer', enabled: false },
         ],
       }),
       expect.objectContaining({
@@ -258,6 +259,7 @@ describe('PassAuth account administration API', () => {
           expect.objectContaining({ moduleKey: 'stoka', enabled: false }),
           expect.objectContaining({ moduleKey: 'seal', enabled: false }),
           expect.objectContaining({ moduleKey: 'expenses', enabled: false }),
+          expect.objectContaining({ moduleKey: 'richer', enabled: false }),
         ],
       }),
     )
@@ -1073,6 +1075,10 @@ describe('PassAuth account administration API', () => {
         ok: false,
         error: { status: 503, message: 'Seal 模块权限管理未配置', category: 'unconfigured' },
       },
+      richer: {
+        ok: false,
+        error: { status: 503, message: '管理会计模块权限管理未配置', category: 'unconfigured' },
+      },
     })
   })
 
@@ -1135,6 +1141,14 @@ describe('PassAuth account administration API', () => {
             pagePermissions: permissionState(),
           }
         },
+        provisionRicherProfile: async () => {
+          provisionedModules.push('richer')
+          return {} as never
+        },
+        getRicherPermissions: async (authUserId: string, context?: { targetIsPlatformAdmin?: boolean }) => {
+          contexts.push({ moduleKey: 'richer', authUserId, context })
+          return { profile: null, effectiveRole: 'admin' }
+        },
       } as never,
     })
     const admin = request.agent(app)
@@ -1146,8 +1160,9 @@ describe('PassAuth account administration API', () => {
       { moduleKey: 'formdesk', authUserId: targetAdmin.id, context: { targetIsPlatformAdmin: true } },
       { moduleKey: 'stoka', authUserId: targetAdmin.id, context: { targetIsPlatformAdmin: true } },
       { moduleKey: 'seal', authUserId: targetAdmin.id, context: { targetIsPlatformAdmin: true } },
+      { moduleKey: 'richer', authUserId: targetAdmin.id, context: { targetIsPlatformAdmin: true } },
     ])
-    expect(provisionedModules).toEqual(['formdesk', 'stoka', 'seal'])
+    expect(provisionedModules).toEqual(['formdesk', 'stoka', 'seal', 'richer'])
     expect(response.body.formdesk.data.pagePermissions.locked).toBe(true)
     expect(response.body.stoka.data.pagePermissions.locked).toBe(true)
     expect(response.body.stoka.data.customerScope.locked).toBe(true)
@@ -1214,6 +1229,10 @@ describe('PassAuth account administration API', () => {
           calls.push({ authUserId, input, operation: 'seal.page-permissions' })
           return { pagePermissions }
         },
+        setRicherRole: async (authUserId: string, input: unknown) => {
+          calls.push({ authUserId, input, operation: 'richer.role' })
+          return { profile: { authUserId, role: 'sales', status: 'active' }, effectiveRole: 'sales' }
+        },
       } as never,
     })
     const admin = request.agent(app)
@@ -1256,6 +1275,10 @@ describe('PassAuth account administration API', () => {
       {
         path: `/api/passauth/accounts/${targetAdmin.id}/business-permissions/seal/page-permissions`,
         body: { allowKeys: ['cases.read'], denyKeys: [], confirmation: 'admin-target' },
+      },
+      {
+        path: `/api/passauth/accounts/${targetAdmin.id}/business-permissions/richer/role`,
+        body: { role: 'sales', status: 'active', confirmation: 'admin-target' },
       },
     ]
 
@@ -1309,6 +1332,10 @@ describe('PassAuth account administration API', () => {
       ok: false,
       error: { status: 503, message: 'Seal 模块权限管理未配置', category: 'unconfigured' },
     })
+    expect(response.body.richer).toEqual({
+      ok: false,
+      error: { status: 503, message: '管理会计模块权限管理未配置', category: 'unconfigured' },
+    })
     expect(JSON.stringify(response.body)).not.toContain('credential=secret')
   })
 
@@ -1333,6 +1360,10 @@ describe('PassAuth account administration API', () => {
       seal: {
         ok: false,
         error: { status: 503, message: 'Seal 模块权限管理未配置', category: 'unconfigured' },
+      },
+      richer: {
+        ok: false,
+        error: { status: 503, message: '管理会计模块权限管理未配置', category: 'unconfigured' },
       },
     })
   })
@@ -1541,6 +1572,14 @@ describe('PassAuth account administration API', () => {
         canOpen: false,
         blockingReason: 'Expenses 共享访问开关未打开',
       },
+      richer: {
+        moduleKey: 'richer',
+        grantEnabled: false,
+        profileLinked: false,
+        localStatus: null,
+        canOpen: false,
+        blockingReason: 'Richer 共享访问开关未打开',
+      },
     })
   })
 
@@ -1734,6 +1773,14 @@ describe('PassAuth account administration API', () => {
         localStatus: 'active',
         canOpen: false,
         blockingReason: 'Expenses 共享访问开关未打开',
+      },
+      richer: {
+        moduleKey: 'richer',
+        grantEnabled: false,
+        profileLinked: false,
+        localStatus: null,
+        canOpen: false,
+        blockingReason: 'Richer 共享访问开关未打开',
       },
     })
   })
@@ -2007,6 +2054,10 @@ describe('PassAuth account administration API', () => {
           calls.push({ moduleKey: 'seal', operation: 'page-permissions', authUserId, input })
           return { pagePermissions: { ...pagePermissions, role: 'operator', roleLabel: '用印员' } }
         },
+        setRicherRole: async (authUserId: string, input: unknown) => {
+          calls.push({ moduleKey: 'richer', operation: 'role', authUserId, input })
+          return { profile: { authUserId, role: 'finance', status: 'active' }, effectiveRole: 'finance' }
+        },
       } as never,
     })
     const admin = request.agent(app)
@@ -2044,6 +2095,10 @@ describe('PassAuth account administration API', () => {
     await admin
       .put(`/api/passauth/accounts/${operator.id}/business-permissions/seal/page-permissions`)
       .send({ allowKeys: ['cases.archive'], denyKeys: ['assets.manage'], confirmation: 'operator' })
+      .expect(200)
+    await admin
+      .put(`/api/passauth/accounts/${operator.id}/business-permissions/richer/role`)
+      .send({ role: 'finance', status: 'active', confirmation: 'operator' })
       .expect(200)
 
     const actor = {
@@ -2087,6 +2142,18 @@ describe('PassAuth account administration API', () => {
         operation: 'page-permissions',
         authUserId: operator.id,
         input: { ...actor, allowKeys: ['cases.archive'], denyKeys: ['assets.manage'], targetIsPlatformAdmin: false },
+      },
+      {
+        moduleKey: 'richer',
+        operation: 'role',
+        authUserId: operator.id,
+        input: {
+          ...actor,
+          role: 'finance',
+          status: 'active',
+          reason: 'PassAuth 账号中心调整管理会计角色',
+          targetIsPlatformAdmin: false,
+        },
       },
     ])
   })

@@ -1,0 +1,54 @@
+import type express from 'express'
+import { authenticatePassAuthModuleRequest } from '@trada/backend-kit/passauthRequest'
+import type { PlatformAuthMode, VerifyPlatformModuleAccess } from '@trada/shared/moduleAccess'
+
+import type { RicherActor } from './domain.js'
+import { HttpError } from './httpError.js'
+import { effectiveRicherRole } from './profile.js'
+import type { ProfileRepository } from './profileRepository.js'
+
+export interface RicherAuthenticatedRequest extends express.Request { actor?: RicherActor }
+export type RicherAuthOptions = {
+  authOverride?: RicherActor
+  platformAuthMode?: PlatformAuthMode
+  platformAuthVerifyUrl?: string
+  platformSessionCookieName?: string
+  verifyPlatformAccess?: VerifyPlatformModuleAccess
+}
+
+export async function attachRicherActor(request: RicherAuthenticatedRequest, profiles: ProfileRepository, options: RicherAuthOptions) {
+  if (options.authOverride) { request.actor = options.authOverride; return }
+  const access = await authenticatePassAuthModuleRequest({
+    cookieHeader: request.headers.cookie,
+    moduleKey: 'richer',
+    appLabel: 'Richer',
+    platformAuthMode: options.platformAuthMode,
+    platformAuthVerifyUrl: options.platformAuthVerifyUrl,
+    platformSessionCookieName: options.platformSessionCookieName,
+    verifyPlatformAccess: options.verifyPlatformAccess,
+    createHttpError: (status, message) => new HttpError(status, message),
+  })
+  const isPlatformAdmin = access.isPlatformAdmin === true
+  let profile = await profiles.getByAuthUserId(access.accountId)
+  if (!profile && isPlatformAdmin) {
+    profile = await profiles.provision({
+      authUserId: access.accountId,
+      displayName: access.displayName?.trim() || access.username,
+      defaultRole: 'admin', targetIsPlatformAdmin: true,
+      actor: { authUserId: access.accountId, displayName: access.displayName },
+    })
+  }
+  if (!profile || (!isPlatformAdmin && profile.status !== 'active')) throw new HttpError(403, 'Richer 本地账号不存在或已停用')
+  request.actor = {
+    authUserId: profile.authUserId,
+    username: access.username,
+    displayName: access.displayName?.trim() || profile.displayName,
+    role: effectiveRicherRole(profile, isPlatformAdmin),
+    isPlatformAdmin,
+  }
+}
+
+export function requireRicherActor(request: RicherAuthenticatedRequest) {
+  if (!request.actor) throw new HttpError(401, '请先登录 PassAuth')
+  return request.actor
+}

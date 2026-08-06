@@ -42,6 +42,8 @@ export interface FormDeskPermissionProfile {
 export type FormDeskRole = 'admin' | 'user'
 export type StokaRole = 'admin' | 'planner' | 'sales_assistant' | 'key_account' | 'upstream_china' | 'upstream_singapore' | 'dashboard_viewer'
 export type StokaLocalStatus = 'active' | 'inactive'
+export type RicherRole = 'admin' | 'finance' | 'sales'
+export type RicherLocalStatus = 'active' | 'inactive'
 
 export interface StokaCustomerPermissionOption {
   id: string
@@ -141,6 +143,21 @@ export interface SealBusinessPermissions {
   note: string
 }
 
+export interface RicherPermissionProfile {
+  authUserId: string
+  id: string
+  displayName: string
+  role: RicherRole
+  status: RicherLocalStatus
+  createdAt: string
+  updatedAt: string
+}
+
+export interface RicherBusinessPermissions {
+  profile: RicherPermissionProfile | null
+  effectiveRole?: RicherRole
+}
+
 export interface ModuleAccessStatus {
   moduleKey: ModuleKey
   grantEnabled: boolean
@@ -201,6 +218,7 @@ export interface BusinessPermissions {
   formdesk: ModulePermissionResult<FormDeskBusinessPermissions>
   stoka: ModulePermissionResult<StokaBusinessPermissions>
   seal: ModulePermissionResult<SealBusinessPermissions>
+  richer: ModulePermissionResult<RicherBusinessPermissions>
 }
 
 interface ApiErrorBody {
@@ -485,6 +503,21 @@ export async function setSealPagePermissions(
     {
       method: 'PUT',
       body: JSON.stringify({ allowKeys, denyKeys, confirmation }),
+    },
+  )
+}
+
+export async function setRicherRole(
+  accountId: string,
+  role: RicherRole,
+  status: RicherLocalStatus,
+  confirmation: string,
+) {
+  return requestJson<{ profile: RicherPermissionProfile; effectiveRole: RicherRole }>(
+    `/api/passauth/accounts/${accountId}/business-permissions/richer/role`,
+    {
+      method: 'PUT',
+      body: JSON.stringify({ role, status, confirmation }),
     },
   )
 }

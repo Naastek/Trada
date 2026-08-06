@@ -2,7 +2,7 @@
 
 ## 1. Monorepo Overview
 
-Trada is an npm workspaces monorepo with five active frontend/backend application pairs. The machine-readable source of truth is `packages/shared/src/app-manifest.json`.
+Trada is an npm workspaces monorepo with six runtime-enabled frontend/backend application pairs. The machine-readable source of truth is `packages/shared/src/app-manifest.json`.
 
 | App | Frontend | Backend | Persistence / primary ownership |
 | --- | --- | --- | --- |
@@ -11,6 +11,7 @@ Trada is an npm workspaces monorepo with five active frontend/backend applicatio
 | Stoka | `frontend/apps/stoka` | `backend/apps/stoka` | PostgreSQL/Drizzle; supply-chain planning, inventory, shipments, roles, operation logs, backup/restore |
 | Seal | `frontend/apps/seal` | `backend/apps/seal` | SQLite and app-local files; Feishu approval intake, sealing assets, PDF workspace, archives, audit/search |
 | Expenses | `frontend/apps/expenses` | `backend/apps/expenses` | SQLite and app-local files; invoice review, rules, reimbursement batches, Feishu expense approval, exports |
+| Richer | `frontend/apps/richer` | `backend/apps/richer` | Independent PostgreSQL and app-local files; Trade Deals, executions, freight, settlement evidence, profit projections, Richer profiles and audit |
 
 Fapiao is retired. It is not a workspace, manifest entry, technical key, grantable App, runtime service, or public route. Historical references are limited to retirement guards, rollback compatibility, and explicitly documented legacy data-erasure handling.
 
@@ -48,6 +49,13 @@ Root scripts group the workspaces through `build:web`, `build:api`, `lint:web`, 
 - Owns: invoice/reimbursement workflow UI, pre-submit review, rule and export settings, approval progress, and user/admin Feishu mapping presentation.
 - Must not own invoice files, OCR/PDF runtime, encrypted connection data, reimbursement persistence, or server-side authorization.
 
+### `frontend/apps/richer`
+
+- Entry points: `src/main.tsx`, `src/App.tsx`, and `src/api.ts`.
+- Owns: Richer access states, Parties, Trade Deals, Executions, reconciliation, freight, documents, reporting, and Richer permission presentation.
+- Must not calculate financial results in the browser or own PostgreSQL, uploads, backups, audit persistence, or authorization enforcement.
+- Is exposed through the runtime App switch for accounts with an explicit Richer grant; platform administrators retain global access.
+
 All browser code reads only public `VITE_*` variables and reaches its backend through the app-local API adapter. App-specific pages and business components remain inside the owning workspace.
 
 ## 3. Backend Apps
@@ -81,6 +89,13 @@ All browser code reads only public `VITE_*` variables and reaches its backend th
 - Entry points: `server/index.ts`, `server/createApp.ts`, `server/repository.ts`, rule/OCR/PDF modules, and Feishu integration modules.
 - Runtime data: Expenses SQLite, uploads, previews, rule backups, reimbursement batches, exports, receipt accounts, Feishu connections/mappings, approval state, and audit logs.
 - Expenses has no module-local user profile or role table; effective administrator/user status derives from PassAuth, while business data remains Expenses-owned.
+
+### `backend/apps/richer`
+
+- Entry points: `server/createApp.ts`, `server/index.ts`, `server/postgresBusinessRepository.ts`, `server/db/*`, and app-local backup helpers.
+- Runtime data: an independent PostgreSQL database, Parties, Trade Deals and versioned terms, Executions, freight allocations, Settlement Revisions, profit projections, documents, Richer Profiles, audit, and backups.
+- Richer business roles and owner scope remain Richer-owned. PassAuth supplies identity and App grants only.
+- Richer must not share Stoka database tables, volumes, backup roots, or business modules.
 
 ## 4. Shared and Domain Packages
 

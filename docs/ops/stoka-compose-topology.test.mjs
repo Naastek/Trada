@@ -20,7 +20,8 @@ test('Stoka production web build uses the canonical lowercase API prefix', () =>
 })
 
 test('Stoka production image includes every local backend-kit workspace dependency', () => {
-  assert.match(dockerfile, /apt-get install -y --no-install-recommends python3/)
+  assert.match(dockerfile, /^FROM node:24-bookworm AS build/m)
+  assert.doesNotMatch(dockerfile, /apt-get|deb\.debian\.org|mirrors\.aliyun\.com/)
   assert.match(dockerfile, /^COPY tooling\/config-presets \.\/tooling\/config-presets$/m)
 
   for (const packageName of ['contracts', 'shared', 'backend-kit']) {

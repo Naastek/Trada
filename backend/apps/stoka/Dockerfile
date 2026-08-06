@@ -1,11 +1,7 @@
-FROM node:24-slim AS build
+FROM node:24-bookworm AS build
 WORKDIR /app
 ARG VITE_API_BASE_PATH=/trada/stoka/api
 ENV VITE_API_BASE_PATH=$VITE_API_BASE_PATH
-
-RUN apt-get update \
-  && apt-get install -y --no-install-recommends python3 \
-  && rm -rf /var/lib/apt/lists/*
 
 COPY package.json package-lock.json ./
 COPY packages/contracts/package.json ./packages/contracts/package.json

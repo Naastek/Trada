@@ -1,6 +1,6 @@
 # Trada
 
-Trada 是 FormDesk、Stoka、Seal、Expenses 和 PassAuth 共享 platform/auth host 的统一工作区。仓库是 npm workspaces monorepo，要求 Node.js `>=22.16.0`。Fapiao 已退役，其源码、授权、路由和部署单元已从当前系统移除。
+Trada 是 FormDesk、Stoka、Seal、Expenses、Richer 和 PassAuth 共享 platform/auth host 的统一工作区。Richer（管理会计）是独立的管理会计前后端应用，使用独立 PostgreSQL、文件和备份边界，并通过 PassAuth 会话、App grant 与 Richer 本地角色控制访问。仓库是 npm workspaces monorepo，要求 Node.js `>=22.16.0`。Fapiao 已退役，其源码、授权、路由和部署单元已从当前系统移除。
 
 ## 应用组成
 
@@ -8,6 +8,7 @@ Trada 是 FormDesk、Stoka、Seal、Expenses 和 PassAuth 共享 platform/auth h
 - `frontend/apps/stoka/`、`backend/apps/stoka/`：Stoka 供应链需求与库存匹配应用。工作台默认进入全盘透视主驾驶舱，内部二级视角包含总览、矩阵和仓库产品池；SKU 时间线保留库存走势图表能力，作为矩阵、补货队列和仓库产品池的下钻视角；补货队列承载每日待办和处置清单；数据录入覆盖库存录入、计划录入、订单录入和船期安排；配置系统包含客户管理（含同系列备选产品链）、产品与仓库、系统设置（原参数页已并入）和操作日志；另有角色权限、备份和恢复。
 - `frontend/apps/seal/`、`backend/apps/seal/`：Seal 用印归档系统。负责 OA 审批截图留档、PDF/Word/PNG/JPEG 合同上传、PDF 预览内盖章/签名/日期/骑缝章编辑、正式归档、搜索和 PDF 导出。图片合同会先规范化为单页 PDF。
 - `frontend/apps/expenses/`、`backend/apps/expenses/`：独立的 Expenses 报销工具，拥有自己的规则、工作台、SQLite、上传目录、路由和 App grant；后续发票与报销业务只在这里演进。
+- `frontend/apps/richer/`、`backend/apps/richer/`：Richer 管理会计 App。独立拥有采销业务、执行、运费、结算、利润投影、PostgreSQL、文件、权限、审计和备份，并通过统一软件切换器进入。
 - `frontend/apps/platform/`、`backend/apps/platform/`：PassAuth 共享登录、会话加载、模块切换和账号中心壳层。
 - `packages/shared/`：App manifest、模块授权模型、运行时端口拓扑、浏览器导航与传输等跨应用安全共享代码。
 - `packages/contracts/`：跨包稳定的纯 TypeScript 请求/响应 DTO 与 schema。
@@ -17,17 +18,17 @@ Trada 是 FormDesk、Stoka、Seal、Expenses 和 PassAuth 共享 platform/auth h
 
 `packages/shared/src/app-manifest.json` 是当前 App 技术键、生命周期、工作区、端口、公开路径和 grantability 的机器可读单一来源。新增、退役或调整 App 时必须同步生成产物并通过架构验证。
 
-## 目录说明
+## 规范与文档入口
 
-- `docs/`：迁移记录、运维文档、设计文档和执行计划。
+- `docs/development.md`：日常开发流程、规范层级、验证矩阵和完成标准。
+- `AGENTS.md`：coding agent 的仓库硬约束、数据安全、授权与交付规则。
 - `docs/architecture/auth-boundaries.md`：统一认证、账号中心、账号迁移和跨模块身份边界。
 - `docs/architecture/current-repo-map.md`：当前工作区、运行时和共享包职责地图。
 - `docs/architecture/app-manifest-governance.md`：App manifest、生命周期和新 App 接入治理。
 - `docs/domain/stoka-rules.md`：Stoka 业务、计算、权限、备份和 UI 规则。
 - `docs/user/stoka-user-guide.md`：Stoka 面向使用者的操作说明书。
-- `docs/ui/trada-ui-design-system.md`：PassAuth、FormDesk、Stoka、Seal、Expenses 和未来新软件的统一 UI 设计规范与接入规范。
-- `docs/ui/UI_AUDIT_REPORT.md`、`docs/ui/STOKA_HEADER_DESCRIPTION_RCA.md`、`docs/ui/UI_UNIFICATION_STRATEGY.md`：UI 一致性审计、页头单一来源 RCA 与统一化策略。
-- `docs/ui/POST_CX_UI_VISUAL_VERIFICATION.md`、`docs/ui/FINAL_UI_UNIFICATION_EXECUTION_LEDGER.md`：CX2–CX10 上线后核验与本轮 UI 统一执行记录（任务/commit/部署/风险/回滚）。
+- `docs/ui/trada-ui-design-system.md`：六应用及未来新软件的 UI 唯一规范与例外登记。
+- `docs/ui/README.md`：UI 当前规范、checklist 与历史证据的分层索引。
 - `docs/product/BACKEND_FRONTEND_COVERAGE_AUDIT.md`、`docs/product/BACKEND_FRONTEND_COVERAGE_STRATEGY.md`：后端能力→前端入口覆盖审计与治理策略。
 - `docs/checklists/`：PR Review、Regression、API→UI Coverage 检查清单。
 - `docs/codex/CODEX_UI_AND_FRONTEND_COVERAGE_AGENT_TASKS.md`：UI 统一化与覆盖类工程任务的 Codex 分发任务包。
@@ -35,7 +36,7 @@ Trada 是 FormDesk、Stoka、Seal、Expenses 和 PassAuth 共享 platform/auth h
 - `scripts/ops/`：生产部署脚本、PassAuth required 模式切换工具和兼容退役门禁检查。
 - `.codex-local/`：本地 Codex 备份和会话记录，不进入版本控制。
 - `.private/`：本地临时私有目录，不进入版本控制；服务器访问、SSH、生产 env 和共享服务器资源清单统一放在仓库外的共享服务器信息目录。
-- `AGENTS.md`：给 coding agent 使用的中文工作指南。
+审计报告、实施计划、执行台账和 release handoff 记录各自时点的历史证据，不定义当前开发规则。发生冲突时按 `docs/development.md` 的规范层级处理。
 
 ## 快速开始
 
@@ -90,7 +91,7 @@ npm run dev:expenses
 - 前端：http://127.0.0.1:5179
 - 后端：http://127.0.0.1:8794
 
-`frontend/apps/platform/static/` 保留线上 `/trada/` 应用切换器；它会检查 PassAuth 会话，已登录时展示 FormDesk、Stoka、Seal、Expenses 和 PassAuth 入口，未登录时进入统一登录页。普通账号的所有 App 都通过 PassAuth `module_grants` 显式开通；新普通账号和新接入 App 默认不开通，由平台管理员逐账号勾选。平台管理员始终可访问全部 App，并在每个 App 内按管理员生效，不受单个 App grant、模块本地普通角色或权限覆盖影响。Expenses 不创建模块本地 profile，角色直接由 PassAuth 派生为管理员或普通用户。普通用户实际进入时仍需持有有效会话和对应 App grant；使用一次性重置密码登录时，PassAuth 必须先显示强制修改密码页面，并在修改完成、重新登录前阻止访问全部现有和未来 Trada 软件。PassAuth 登录、账号中心和模块授权管理分别位于 `frontend/apps/platform/src/` 与 `backend/apps/platform/server/`。
+`frontend/apps/platform/static/` 保留线上 `/trada/` 应用切换器；它会检查 PassAuth 会话，已登录时展示 FormDesk、Stoka、Seal、Expenses、Richer 和 PassAuth 入口，未登录时进入统一登录页。普通账号的所有 App 都通过 PassAuth `module_grants` 显式开通；新普通账号和新接入 App 默认不开通，由平台管理员逐账号勾选。平台管理员始终可访问全部 App，并在每个 App 内按管理员生效，不受单个 App grant、模块本地普通角色或权限覆盖影响。Expenses 不创建模块本地 profile，角色直接由 PassAuth 派生为管理员或普通用户；Richer 的业务角色和启停状态由 Richer 本地 profile 管理。普通用户实际进入时仍需持有有效会话和对应 App grant；使用一次性重置密码登录时，PassAuth 必须先显示强制修改密码页面，并在修改完成、重新登录前阻止访问全部现有和未来 Trada 软件。PassAuth 登录、账号中心和模块授权管理分别位于 `frontend/apps/platform/src/` 与 `backend/apps/platform/server/`。
 
 ## 常用命令
 
@@ -125,7 +126,7 @@ npm run db:seed
 
 ## 边界规则
 
-FormDesk、Stoka、Seal 和 Expenses 的业务数据必须隔离。客户、产品、仓库、单据、库存、发运、操作日志、签章、用印记录、合同文件、印章库、签名库、归档 PDF、发票与审计记录、备份和应用内权限都属于各自应用，不能混进共享 platform 或 `packages/shared/`。
+FormDesk、Stoka、Seal、Expenses 和 Richer 的业务数据必须隔离。客户、产品、仓库、单据、库存、发运、操作日志、签章、用印记录、合同文件、印章库、签名库、归档 PDF、发票、采销业务、执行、结算、利润、审计记录、备份和应用内权限都属于各自应用，不能混进共享 platform 或 `packages/shared/`。
 
 共享 platform/auth 只能持久化账号用户名、显示名、密码哈希、账号状态、平台管理员标记、模块访问授权和登录会话状态。账号创建、显示名、账号类型、账号状态、密码修改或重置统一在 PassAuth 完成。PassAuth 可以作为管理员统一入口调用 FormDesk/Stoka/Seal 的内部管理 API 来查询和初始化模块 profile；FormDesk/Stoka 的业务权限转发仍由各自应用存储、校验和审计，Seal 的用印权限、资产、归档和搜索也只属于 Seal。
 

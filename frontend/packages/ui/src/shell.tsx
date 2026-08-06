@@ -182,7 +182,10 @@ export interface AppShellMobileConfig {
  * and the scrollable `main-content`. App-specific structure stays in the caller's
  * slots — `nav` (flat list / nav groups / multiple navs), `footer` (session/user
  * display), `mobile.menu` (mobile nav content) and `children` (page content). The
- * component holds NO business / routing / permission / API logic.
+ * desktop `nav` root consumes `nav-list`; the `footer` uses a user-detail `div`
+ * followed by shared `IconButton` actions so the shell can keep bottom alignment,
+ * collapsed behavior and action geometry consistent. The component holds NO
+ * business / routing / permission / API logic.
  *
  * Main content region contract: AppShell owns scrolling only and adds no padding.
  * Page content spacing is owned by `Page`'s `.workspace` via foundation tokens

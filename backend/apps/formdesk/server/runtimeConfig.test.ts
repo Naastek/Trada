@@ -23,7 +23,7 @@ describe('loadRuntimeConfig', () => {
         {
           AUTH_BRIDGE_SECRET: strongBridgeSecret,
           NODE_ENV: 'production',
-          PLATFORM_AUTH_MODE: 'bridge',
+          PLATFORM_AUTH_MODE: 'required',
           PLATFORM_AUTH_VERIFY_URL: platformAuthVerifyUrl,
           TRADA_INTERNAL_TOKEN: strongInternalToken,
         },

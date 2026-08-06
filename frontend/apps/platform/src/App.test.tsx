@@ -495,6 +495,14 @@ function mockFetchForAdmin() {
           canOpen: true,
           blockingReason: null,
         },
+        richer: {
+          moduleKey: 'richer',
+          grantEnabled: false,
+          profileLinked: true,
+          localStatus: 'active',
+          canOpen: false,
+          blockingReason: '管理会计共享访问开关未打开',
+        },
       })
     }
 
@@ -526,6 +534,14 @@ function mockFetchForAdmin() {
         },
         expenses: {
           moduleKey: 'expenses',
+          grantEnabled: true,
+          profileLinked: true,
+          localStatus: 'active',
+          canOpen: true,
+          blockingReason: null,
+        },
+        richer: {
+          moduleKey: 'richer',
           grantEnabled: true,
           profileLinked: true,
           localStatus: 'active',
@@ -634,6 +650,21 @@ function mockFetchForAdmin() {
             note: 'Seal 的用印权限、印章库、签名库和审计记录由 Seal 模块独立管理。',
           },
         },
+        richer: {
+          ok: true,
+          data: {
+            profile: {
+              authUserId: 'auth-user-operator',
+              id: 'richer-operator',
+              displayName: '运营账号',
+              role: 'sales',
+              status: 'active',
+              createdAt: '2026-05-01T00:00:00.000Z',
+              updatedAt: '2026-05-01T00:00:00.000Z',
+            },
+            effectiveRole: 'sales',
+          },
+        },
       })
     }
 
@@ -707,6 +738,21 @@ function mockFetchForAdmin() {
             note: 'Seal 的用印权限、印章库、签名库和审计记录由 Seal 模块独立管理。',
           },
         },
+        richer: {
+          ok: true,
+          data: {
+            profile: {
+              authUserId: 'auth-user-admin',
+              id: 'richer-admin',
+              displayName: '管理员',
+              role: 'admin',
+              status: 'active',
+              createdAt: '2026-05-01T00:00:00.000Z',
+              updatedAt: '2026-05-01T00:00:00.000Z',
+            },
+            effectiveRole: 'admin',
+          },
+        },
       })
     }
 
@@ -741,6 +787,10 @@ function mockFetchForAdmin() {
           },
         },
         seal: {
+          ok: false,
+          error: { status: 404, message: '未初始化', category: 'not_found' },
+        },
+        richer: {
           ok: false,
           error: { status: 404, message: '未初始化', category: 'not_found' },
         },
@@ -1000,15 +1050,15 @@ describe('PassAuth UI', () => {
     const operatorRow = getAccountRow('operator')
 
     expect(table).toHaveClass('trada-data-table')
-    expect(columns).toHaveLength(11)
+    expect(columns).toHaveLength(12)
     expect(columns[0]).toHaveClass('trada-data-table__column--identity')
     expect(columns[2]).toHaveClass('trada-data-table__column--status')
-    expect([...columns].filter((column) => column.classList.contains('trada-data-table__column--compact-control'))).toHaveLength(4)
-    expect(columns[8]).toHaveClass('trada-data-table__column--date')
-    expect(columns[9]).toHaveClass('trada-data-table__column--actions')
-    expect(columns[10]).toHaveClass('trada-data-table__column--wide-actions')
+    expect([...columns].filter((column) => column.classList.contains('trada-data-table__column--compact-control'))).toHaveLength(5)
+    expect(columns[9]).toHaveClass('trada-data-table__column--date')
+    expect(columns[10]).toHaveClass('trada-data-table__column--actions')
+    expect(columns[11]).toHaveClass('trada-data-table__column--wide-actions')
     expect(table).toHaveStyle({ '--trada-data-table-min-width': '84rem' })
-    expect(within(operatorRow).getAllByRole('checkbox')).toHaveLength(4)
+    expect(within(operatorRow).getAllByRole('checkbox')).toHaveLength(5)
     expect(within(operatorRow).getByRole('button', { name: /重置 operator 密码/i })).toBeInTheDocument()
     expect(within(operatorRow).getByRole('button', { name: /编辑账号设置.*operator/i })).toBeInTheDocument()
     expect(within(table).getByRole('columnheader', { name: '账号设置' })).toBeInTheDocument()
@@ -1254,12 +1304,13 @@ describe('PassAuth UI', () => {
 
     expect(stokaOption).toBeChecked()
     expect(stokaOption).toHaveAttribute('value', '/trada/stoka/?view=inventory')
-    expect(within(destinationGroup).getAllByRole('radio')).toHaveLength(4)
+    expect(within(destinationGroup).getAllByRole('radio')).toHaveLength(5)
     expect(within(destinationGroup).queryByRole('radio', { name: /Trada 平台.*总入口/i })).not.toBeInTheDocument()
     expect(within(destinationGroup).getByRole('radio', { name: /FormDesk.*制单/i })).toBeInTheDocument()
     expect(within(destinationGroup).getByRole('radio', { name: /Stoka.*计划/i })).toBeInTheDocument()
     expect(within(destinationGroup).getByRole('radio', { name: /Seal.*用印/i })).toBeInTheDocument()
     expect(within(destinationGroup).getByRole('radio', { name: /Expenses.*报销/i })).toBeInTheDocument()
+    expect(within(destinationGroup).getByRole('radio', { name: /管理会计/i })).toBeInTheDocument()
     expect(within(destinationGroup).queryByRole('radio', { name: /PassAuth.*账号/i })).not.toBeInTheDocument()
     expect(within(destinationGroup).queryByText(/默认优先回到登录前页面/i)).not.toBeInTheDocument()
   })
@@ -1280,8 +1331,9 @@ describe('PassAuth UI', () => {
     const destinationGroup = await screen.findByRole('radiogroup', { name: /登录后打开/i })
 
     expect(within(destinationGroup).getByRole('radio', { name: /FormDesk.*制单/i })).toBeChecked()
-    expect(within(destinationGroup).getAllByRole('radio')).toHaveLength(4)
+    expect(within(destinationGroup).getAllByRole('radio')).toHaveLength(5)
     expect(within(destinationGroup).getByRole('radio', { name: /Expenses.*报销/i })).toBeInTheDocument()
+    expect(within(destinationGroup).getByRole('radio', { name: /管理会计/i })).toBeInTheDocument()
   })
 
   it('uses the matching software shortcut directly instead of a duplicate return option', async () => {
@@ -2685,7 +2737,7 @@ describe('PassAuth UI', () => {
     expect(within(businessRegion).getByText(/有效权限：查看用印、归档用印/i)).toBeInTheDocument()
   })
 
-  it('organizes account business permissions as a summary followed by FormDesk, Stoka, and Seal modules', async () => {
+  it('organizes account business permissions as a summary followed by all profile-backed modules', async () => {
     const user = userEvent.setup()
     mockFetchForAdmin()
 
@@ -2698,17 +2750,21 @@ describe('PassAuth UI', () => {
     const formDeskModule = within(businessRegion).getByRole('region', { name: /^FormDesk 模块$/i })
     const stokaModule = within(businessRegion).getByRole('region', { name: /^Stoka 模块$/i })
     const sealModule = within(businessRegion).getByRole('region', { name: /^Seal 模块$/i })
+    const richerModule = within(businessRegion).getByRole('region', { name: /^管理会计模块$/i })
 
-    expect(summaryRegion).toHaveTextContent('可进入模块2/4')
+    expect(summaryRegion).toHaveTextContent('可进入模块2/5')
     expect(summaryRegion).toHaveTextContent('FormDesk 客户1/2')
     expect(summaryRegion).toHaveTextContent('Stoka计划员 · 启用')
     expect(summaryRegion).toHaveTextContent('Seal用印员 · 启用')
+    expect(summaryRegion).toHaveTextContent('管理会计业务员 · 启用')
     expect(summaryRegion.compareDocumentPosition(formDeskModule) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(formDeskModule.compareDocumentPosition(stokaModule) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(stokaModule.compareDocumentPosition(sealModule) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(sealModule.compareDocumentPosition(richerModule) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(within(formDeskModule).getByRole('heading', { name: /^FormDesk 客户权限$/i })).toBeInTheDocument()
     expect(within(stokaModule).getByRole('heading', { name: /^Stoka 角色权限$/i })).toBeInTheDocument()
     expect(within(sealModule).getByRole('heading', { name: /^Seal 角色与页面权限$/i })).toBeInTheDocument()
+    expect(within(richerModule).getByRole('heading', { name: /^管理会计角色与状态$/i })).toBeInTheDocument()
   })
 
   it('keeps account business permission drawer copy and save controls compact', async () => {
@@ -2722,10 +2778,11 @@ describe('PassAuth UI', () => {
     const businessRegion = await within(dialog).findByRole('region', { name: /^业务权限$/i })
     const saveRows = businessRegion.querySelectorAll('.permission-save-row')
 
-    expect(saveRows).toHaveLength(3)
+    expect(saveRows).toHaveLength(4)
     expect(within(businessRegion).getByRole('button', { name: /^保存 FormDesk$/i })).toBeInTheDocument()
     expect(within(businessRegion).getByRole('button', { name: /^保存 Stoka$/i })).toBeInTheDocument()
     expect(within(businessRegion).getByRole('button', { name: /^保存 Seal$/i })).toBeInTheDocument()
+    expect(within(businessRegion).getByRole('button', { name: /^保存管理会计$/i })).toBeInTheDocument()
     expect(screen.queryByText(/先看共享入口和模块资料状态/i)).not.toBeInTheDocument()
     expect(screen.queryByText(/共享开关、模块资料和本地状态同时满足/i)).not.toBeInTheDocument()
     expect(screen.queryByText(/输入 operator 确认 Stoka 权限变更/i)).not.toBeInTheDocument()

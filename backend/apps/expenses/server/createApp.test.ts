@@ -747,7 +747,7 @@ describe('Expenses API', () => {
     const assigned = await api.post(`/api/batches/${batchId}/items`)
       .field('category', '招待费')
       .attach('files', await pdf('UPLOAD-CATEGORY-TEST hospitality'), '招待发票.pdf')
-      .attach('files', await pdf(''), '客户拜访-行程单.pdf')
+      .attach('files', await chinesePdf('客户拜访 行程单'), '客户拜访-行程单.pdf')
       .expect(201)
 
     expect(assigned.body.excluded_itineraries).toEqual([])

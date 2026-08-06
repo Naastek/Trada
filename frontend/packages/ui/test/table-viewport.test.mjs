@@ -32,7 +32,7 @@ test('shared table viewport preserves intrinsic table geometry and scrolls both 
 })
 
 test('all interactive table implementations consume the shared viewport', async () => {
-  const [stoka, accountTable, idManager, formdesk, formdeskCss, seal, expenses, expensesAudit] = await Promise.all([
+  const [stoka, accountTable, idManager, formdesk, formdeskCss, seal, expenses, expensesAudit, richer] = await Promise.all([
     source('frontend/apps/stoka/src/components/TableSystem.tsx'),
     source('frontend/apps/platform/src/components/AccountTable.tsx'),
     source('frontend/apps/platform/src/routes/IdManager.tsx'),
@@ -41,6 +41,7 @@ test('all interactive table implementations consume the shared viewport', async 
     source('frontend/apps/seal/src/App.tsx'),
     source('frontend/apps/expenses/src/App.tsx'),
     source('frontend/apps/expenses/src/components/AuditLog.tsx'),
+    source('frontend/apps/richer/src/App.tsx'),
   ])
 
   assert.match(stoka, /className="table-wrap table-viewport"/)
@@ -53,6 +54,7 @@ test('all interactive table implementations consume the shared viewport', async 
   assert.equal(count(seal, /className="archive-table-wrap table-viewport"/g), 5)
   assert.match(expenses, /className="reference-tables table-viewport"/)
   assert.match(expensesAudit, /className="table-wrap table-viewport"/)
+  assert.match(richer, /<ScrollArea\s+[^>]*className="richer-table-scroll"/s)
 })
 
 test('document preview tables remain an explicit fixed-layout exception', async () => {

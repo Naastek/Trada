@@ -1,0 +1,113 @@
+import { sql } from 'drizzle-orm'
+import { check, date, index, integer, jsonb, numeric, pgTable, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core'
+
+const timestamps = {
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+}
+
+export const richerProfiles = pgTable('richer_profiles', {
+  id: text('id').primaryKey(), authUserId: text('auth_user_id').notNull().unique(), displayName: text('display_name').notNull(),
+  role: text('role').notNull(), status: text('status').notNull().default('active'), ...timestamps,
+}, (table) => [check('chk_richer_profiles_role', sql`${table.role} in ('admin', 'finance', 'sales')`), check('chk_richer_profiles_status', sql`${table.status} in ('active', 'inactive')`)])
+
+export const parties = pgTable('parties', {
+  id: text('id').primaryKey(), name: text('name').notNull(), taxId: text('tax_id'), status: text('status').notNull().default('active'), ...timestamps,
+}, (table) => [uniqueIndex('uq_parties_name').on(table.name), uniqueIndex('uq_parties_tax_id').on(table.taxId).where(sql`${table.taxId} is not null`), check('chk_parties_status', sql`${table.status} in ('active', 'inactive')`)])
+
+export const partyRoles = pgTable('party_roles', {
+  id: text('id').primaryKey(), partyId: text('party_id').notNull().references(() => parties.id), role: text('role').notNull(), createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [uniqueIndex('uq_party_roles_party_role').on(table.partyId, table.role), index('idx_party_roles_party_id').on(table.partyId), check('chk_party_roles_role', sql`${table.role} in ('customer', 'supplier', 'carrier')`)])
+
+export const partyContacts = pgTable('party_contacts', {
+  id: text('id').primaryKey(), partyId: text('party_id').notNull().references(() => parties.id), name: text('name').notNull().default(''), phone: text('phone').notNull().default(''), isPrimary: integer('is_primary').notNull().default(1), createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [index('idx_party_contacts_party_id').on(table.partyId)])
+
+export const categories = pgTable('categories', {
+  id: text('id').primaryKey(), name: text('name').notNull().unique(), status: text('status').notNull().default('active'), ...timestamps,
+})
+
+export const tradeDeals = pgTable('trade_deals', {
+  id: text('id').primaryKey(), code: text('code').notNull().unique(), categoryId: text('category_id').notNull().references(() => categories.id), ownerAuthUserId: text('owner_auth_user_id').notNull(),
+  committedQuantity: numeric('committed_quantity', { precision: 18, scale: 3 }).notNull(), executionStartDate: date('execution_start_date').notNull(), executionEndDate: date('execution_end_date').notNull(),
+  currency: text('currency').notNull().default('CNY'), status: text('status').notNull().default('active'), currentTermsVersion: integer('current_terms_version').notNull().default(1), ...timestamps,
+}, (table) => [index('idx_trade_deals_owner').on(table.ownerAuthUserId), index('idx_trade_deals_category').on(table.categoryId), check('chk_trade_deals_quantity', sql`${table.committedQuantity} > 0`), check('chk_trade_deals_dates', sql`${table.executionEndDate} >= ${table.executionStartDate}`), check('chk_trade_deals_currency', sql`${table.currency} = 'CNY'`), check('chk_trade_deals_status', sql`${table.status} in ('draft', 'active', 'closed')`)])
+
+export const dealTermsVersions = pgTable('deal_terms_versions', {
+  id: text('id').primaryKey(), dealId: text('deal_id').notNull().references(() => tradeDeals.id), version: integer('version').notNull(), taxBasis: text('tax_basis').notNull(), createdByAuthUserId: text('created_by_auth_user_id').notNull(), createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [uniqueIndex('uq_deal_terms_deal_version').on(table.dealId, table.version), index('idx_deal_terms_deal').on(table.dealId), check('chk_deal_terms_tax_basis', sql`${table.taxBasis} in ('tax_inclusive', 'tax_exclusive')`)])
+
+export const dealLegTerms = pgTable('deal_leg_terms', {
+  id: text('id').primaryKey(), termsVersionId: text('terms_version_id').notNull().references(() => dealTermsVersions.id), direction: text('direction').notNull(), partyId: text('party_id').notNull().references(() => parties.id),
+  unitPrice: numeric('unit_price', { precision: 18, scale: 6 }).notNull(), priceBasis: text('price_basis').notNull(), paymentDays: integer('payment_days').notNull().default(0),
+}, (table) => [uniqueIndex('uq_deal_leg_terms_direction').on(table.termsVersionId, table.direction), index('idx_deal_leg_terms_terms').on(table.termsVersionId), index('idx_deal_leg_terms_party').on(table.partyId), check('chk_deal_leg_direction', sql`${table.direction} in ('purchase', 'sale')`), check('chk_deal_leg_price', sql`${table.unitPrice} >= 0`), check('chk_deal_leg_price_basis', sql`${table.priceBasis} in ('delivered', 'ex_works')`), check('chk_deal_leg_payment_days', sql`${table.paymentDays} between 0 and 3650`)])
+
+export const legalContracts = pgTable('legal_contracts', {
+  id: text('id').primaryKey(), dealId: text('deal_id').notNull().references(() => tradeDeals.id), direction: text('direction').notNull(), partyId: text('party_id').notNull().references(() => parties.id), contractNumber: text('contract_number').notNull(), signedDate: date('signed_date'), effectiveDate: date('effective_date'), expiryDate: date('expiry_date'), status: text('status').notNull().default('draft'), currentRevision: integer('current_revision').notNull().default(1), ownerAuthUserId: text('owner_auth_user_id').notNull().default('system'), ...timestamps,
+}, (table) => [uniqueIndex('uq_legal_contracts_identity').on(table.dealId, table.direction, table.contractNumber), index('idx_legal_contracts_deal').on(table.dealId), index('idx_legal_contracts_party').on(table.partyId), index('idx_legal_contracts_status').on(table.status), check('chk_legal_contracts_direction', sql`${table.direction} in ('purchase', 'sale')`), check('chk_legal_contracts_status', sql`${table.status} in ('draft', 'effective', 'terminated', 'expired', 'archived')`), check('chk_legal_contracts_dates', sql`${table.expiryDate} is null or ${table.effectiveDate} is null or ${table.expiryDate} >= ${table.effectiveDate}`)])
+
+export const legalContractRevisions = pgTable('legal_contract_revisions', {
+  id: text('id').primaryKey(), contractId: text('contract_id').notNull().references(() => legalContracts.id), revisionNumber: integer('revision_number').notNull(), amendmentType: text('amendment_type').notNull(), changeReason: text('change_reason').notNull().default(''), contractNumber: text('contract_number').notNull(), signedDate: date('signed_date'), effectiveDate: date('effective_date'), expiryDate: date('expiry_date'), status: text('status').notNull(), createdByAuthUserId: text('created_by_auth_user_id').notNull(), createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [uniqueIndex('uq_legal_contract_revisions_number').on(table.contractId, table.revisionNumber), index('idx_legal_contract_revisions_contract').on(table.contractId), check('chk_legal_contract_revisions_type', sql`${table.amendmentType} in ('initial', 'administrative', 'content_update', 'renewal', 'termination')`), check('chk_legal_contract_revisions_status', sql`${table.status} in ('draft', 'effective', 'terminated', 'expired', 'archived')`)])
+
+export const directCosts = pgTable('direct_costs', {
+  id: text('id').primaryKey(), termsVersionId: text('terms_version_id').notNull().references(() => dealTermsVersions.id), label: text('label').notNull(), amount: numeric('amount', { precision: 18, scale: 2 }).notNull(), allocationPolicy: text('allocation_policy').notNull().default('quantity'), createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [index('idx_direct_costs_terms').on(table.termsVersionId), check('chk_direct_costs_amount', sql`${table.amount} >= 0`), check('chk_direct_costs_policy', sql`${table.allocationPolicy} = 'quantity'`)])
+
+export const executions = pgTable('executions', {
+  id: text('id').primaryKey(), dealId: text('deal_id').notNull().references(() => tradeDeals.id), termsVersionId: text('terms_version_id').notNull().references(() => dealTermsVersions.id), executionDate: date('execution_date').notNull(), quantity: numeric('quantity', { precision: 18, scale: 3 }).notNull(), reference: text('reference').notNull().default(''), status: text('status').notNull().default('posted'), createdByAuthUserId: text('created_by_auth_user_id').notNull(), idempotencyKey: text('idempotency_key').notNull().unique(), createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [index('idx_executions_deal_date').on(table.dealId, table.executionDate), index('idx_executions_terms').on(table.termsVersionId), check('chk_executions_quantity', sql`${table.quantity} > 0`), check('chk_executions_status', sql`${table.status} = 'posted'`)])
+
+export const freightOrders = pgTable('freight_orders', {
+  id: text('id').primaryKey(), carrierPartyId: text('carrier_party_id').notNull().references(() => parties.id), reference: text('reference').notNull(), amount: numeric('amount', { precision: 18, scale: 2 }).notNull(), borneBy: text('borne_by').notNull().default('company'), status: text('status').notNull().default('allocated'), idempotencyKey: text('idempotency_key').notNull().unique(), createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [index('idx_freight_orders_carrier').on(table.carrierPartyId), check('chk_freight_orders_amount', sql`${table.amount} > 0`), check('chk_freight_orders_borne_by', sql`${table.borneBy} in ('company', 'supplier', 'customer')`)])
+
+export const freightAllocations = pgTable('freight_allocations', {
+  id: text('id').primaryKey(), freightOrderId: text('freight_order_id').notNull().references(() => freightOrders.id), executionId: text('execution_id').notNull().references(() => executions.id), amount: numeric('amount', { precision: 18, scale: 2 }).notNull(), basis: text('basis').notNull().default('quantity'), createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [uniqueIndex('uq_freight_allocations_order_execution').on(table.freightOrderId, table.executionId), index('idx_freight_allocations_order').on(table.freightOrderId), index('idx_freight_allocations_execution').on(table.executionId), check('chk_freight_allocations_amount', sql`${table.amount} >= 0`), check('chk_freight_allocations_basis', sql`${table.basis} = 'quantity'`)])
+
+export const profitSnapshots = pgTable('profit_snapshots', {
+  id: text('id').primaryKey(), executionId: text('execution_id').notNull().references(() => executions.id), revision: integer('revision').notNull(), policyVersion: text('policy_version').notNull(), termsVersion: integer('terms_version').notNull(), taxBasis: text('tax_basis').notNull(), quantity: numeric('quantity', { precision: 18, scale: 3 }).notNull(), revenueAmount: numeric('revenue_amount', { precision: 18, scale: 2 }).notNull(), purchaseCostAmount: numeric('purchase_cost_amount', { precision: 18, scale: 2 }).notNull(), freightCostAmount: numeric('freight_cost_amount', { precision: 18, scale: 2 }).notNull(), allocatedDirectCostAmount: numeric('allocated_direct_cost_amount', { precision: 18, scale: 2 }).notNull(), contributionMarginAmount: numeric('contribution_margin_amount', { precision: 18, scale: 2 }).notNull(), contributionMarginRate: numeric('contribution_margin_rate', { precision: 12, scale: 2 }).notNull(), inputHash: text('input_hash').notNull(), createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [uniqueIndex('uq_profit_snapshots_execution_revision').on(table.executionId, table.revision), index('idx_profit_snapshots_execution').on(table.executionId)])
+
+export const settlementPeriods = pgTable('settlement_periods', {
+  id: text('id').primaryKey(), dealId: text('deal_id').notNull().references(() => tradeDeals.id), partyId: text('party_id').notNull().references(() => parties.id), direction: text('direction').notNull(), periodStart: date('period_start').notNull(), periodEnd: date('period_end').notNull(), status: text('status').notNull().default('open'), currentRevision: integer('current_revision').notNull().default(0), ...timestamps,
+}, (table) => [uniqueIndex('uq_settlement_period_identity').on(table.dealId, table.direction, table.periodStart, table.periodEnd), index('idx_settlement_periods_deal').on(table.dealId), index('idx_settlement_periods_party').on(table.partyId), check('chk_settlement_periods_direction', sql`${table.direction} in ('receivable', 'payable')`), check('chk_settlement_periods_dates', sql`${table.periodEnd} >= ${table.periodStart}`), check('chk_settlement_periods_status', sql`${table.status} in ('open', 'under_review', 'confirmed', 'reopened')`)])
+
+export const settlementRevisions = pgTable('settlement_revisions', {
+  id: text('id').primaryKey(), periodId: text('period_id').notNull().references(() => settlementPeriods.id), revisionNumber: integer('revision_number').notNull(), totalConfirmedAmount: numeric('total_confirmed_amount', { precision: 18, scale: 2 }).notNull(), confirmedByAuthUserId: text('confirmed_by_auth_user_id').notNull(), idempotencyKey: text('idempotency_key').notNull(), confirmedAt: timestamp('confirmed_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [uniqueIndex('uq_settlement_revisions_number').on(table.periodId, table.revisionNumber), uniqueIndex('uq_settlement_revisions_idempotency').on(table.periodId, table.idempotencyKey), index('idx_settlement_revisions_period').on(table.periodId)])
+
+export const settlementLines = pgTable('settlement_lines', {
+  id: text('id').primaryKey(), revisionId: text('revision_id').notNull().references(() => settlementRevisions.id), executionId: text('execution_id').notNull().references(() => executions.id), estimatedAmount: numeric('estimated_amount', { precision: 18, scale: 2 }).notNull(), confirmedAmount: numeric('confirmed_amount', { precision: 18, scale: 2 }).notNull(), adjustmentAmount: numeric('adjustment_amount', { precision: 18, scale: 2 }).notNull().default('0'),
+}, (table) => [uniqueIndex('uq_settlement_lines_revision_execution').on(table.revisionId, table.executionId), index('idx_settlement_lines_revision').on(table.revisionId), index('idx_settlement_lines_execution').on(table.executionId)])
+
+export const adjustments = pgTable('adjustments', {
+  id: text('id').primaryKey(), periodId: text('period_id').notNull().references(() => settlementPeriods.id), executionId: text('execution_id').notNull().references(() => executions.id), amount: numeric('amount', { precision: 18, scale: 2 }).notNull(), reason: text('reason').notNull(), createdByAuthUserId: text('created_by_auth_user_id').notNull(), createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [index('idx_adjustments_period').on(table.periodId), index('idx_adjustments_execution').on(table.executionId)])
+
+export const reportingProjections = pgTable('reporting_projections', {
+  id: text('id').primaryKey(), ownerAuthUserId: text('owner_auth_user_id').notNull(), projectionType: text('projection_type').notNull(), payload: jsonb('payload').notNull(), rebuiltAt: timestamp('rebuilt_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [uniqueIndex('uq_reporting_projection_owner_type').on(table.ownerAuthUserId, table.projectionType), index('idx_reporting_projection_owner').on(table.ownerAuthUserId)])
+
+export const idempotencyRequests = pgTable('idempotency_requests', {
+  id: text('id').primaryKey(), operation: text('operation').notNull(), idempotencyKey: text('idempotency_key').notNull(),
+  actorAuthUserId: text('actor_auth_user_id').notNull(), requestFingerprint: text('request_fingerprint').notNull(), resourceId: text('resource_id').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [uniqueIndex('uq_idempotency_requests_operation_key').on(table.operation, table.idempotencyKey), index('idx_idempotency_requests_actor').on(table.actorAuthUserId, table.createdAt)])
+
+export const documents = pgTable('documents', {
+  id: text('id').primaryKey(), fileName: text('file_name').notNull(), mimeType: text('mime_type').notNull(), byteSize: integer('byte_size').notNull(), sha256: text('sha256').notNull(), storageKey: text('storage_key').notNull().unique(), ownerAuthUserId: text('owner_auth_user_id').notNull(), rootDocumentId: text('root_document_id'), version: integer('version').notNull().default(1), isCurrent: integer('is_current').notNull().default(1), documentKind: text('document_kind').notNull().default('supporting'), changeReason: text('change_reason').notNull().default(''), createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [index('idx_documents_owner').on(table.ownerAuthUserId), index('idx_documents_root_version').on(table.rootDocumentId, table.version), check('chk_documents_size', sql`${table.byteSize} > 0`), check('chk_documents_version', sql`${table.version} > 0`), check('chk_documents_current', sql`${table.isCurrent} in (0, 1)`), check('chk_documents_kind', sql`${table.documentKind} in ('main_contract', 'addendum', 'supporting')`)])
+
+export const documentLinks = pgTable('document_links', {
+  id: text('id').primaryKey(), documentId: text('document_id').notNull().references(() => documents.id), linkedType: text('linked_type').notNull(), linkedId: text('linked_id').notNull(), createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [uniqueIndex('uq_document_links_identity').on(table.documentId, table.linkedType, table.linkedId), index('idx_document_links_document').on(table.documentId), index('idx_document_links_target').on(table.linkedType, table.linkedId), check('chk_document_links_type', sql`${table.linkedType} in ('party', 'trade_deal', 'execution', 'settlement_period', 'legal_contract')`)])
+
+export const contractDocumentHeads = pgTable('contract_document_heads', {
+  contractId: text('contract_id').primaryKey().references(() => legalContracts.id), documentId: text('document_id').notNull().unique().references(() => documents.id), updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+})
+
+export const auditEvents = pgTable('audit_events', {
+  id: text('id').primaryKey(), action: text('action').notNull(), actorAuthUserId: text('actor_auth_user_id').notNull(), targetType: text('target_type').notNull(), targetId: text('target_id').notNull(), reason: text('reason').notNull().default(''), createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [index('idx_audit_events_actor_created').on(table.actorAuthUserId, table.createdAt), index('idx_audit_events_target').on(table.targetType, table.targetId)])

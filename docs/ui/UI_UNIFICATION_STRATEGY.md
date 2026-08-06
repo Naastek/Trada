@@ -1,15 +1,17 @@
-# Trada UI 统一化策略
+# Trada UI 统一化策略（历史记录）
 
 > 归属：UI 治理 / Phase 5
 > 最后更新：2026-07-29
 > 依据：[UI_AUDIT_REPORT.md](UI_AUDIT_REPORT.md)、[STOKA_HEADER_DESCRIPTION_RCA.md](STOKA_HEADER_DESCRIPTION_RCA.md)
+>
+> **状态：Historical / Superseded。** 本文记录 2026-06 至 2026-07 的统一化路径和当时决策，不再定义当前 UI 规则、例外或 checklist。当前唯一规范见 [trada-ui-design-system.md](trada-ui-design-system.md)，文档分层见 [README.md](README.md)。下文中的“现状”“新增”“待迁移”“交 Codex”和应用数量均只代表当时执行上下文。
 
 ## 1. 核心原则
 
 1. **同类 UI 优先走共享 `@trada/ui` / Layout / Config**，禁止各应用重复造同名组件或同名 CSS。
 2. **每一类壳层 chrome（AppShell、页头、侧栏、移动菜单、Modal、状态、权限表达）必须有唯一 source of truth。**
 3. **业务例外必须显式声明**（用组件 prop + 文档登记），不能用各写 JSX 的方式制造隐性分叉。
-4. **改统一 UI 必须检查全部 5 个应用**（PassAuth、FormDesk、Stoka、Seal、Expenses），并由护栏测试防止再分叉。
+4. **改统一 UI 必须检查全部 6 个应用**（PassAuth、FormDesk、Stoka、Seal、Expenses、Richer），并由护栏测试防止再分叉。
 
 ## 2. 各维度 Source of Truth 定义
 
@@ -38,8 +40,8 @@
 - 卡片标题：单个面板标题必须在卡片内部，通过共享 `Panel` 的 `title` 渲染到 `.panel-heading`。
 - 分组标题：`Section` 是唯一允许的卡片外 heading，用于给 >=2 个相关 `Panel` 的组命名。侧栏标识页面，`Section` 标识页面内部子分组。
 
-### 例外登记（exceptions）
-> 新增可见页头标题/描述的页面在此登记（含理由）。默认页面均为紧凑页头；只有无侧栏标签的全屏状态页或未命名详情页可登记 `showTitle`。
+### 当时的例外登记（已迁移到当前主规范）
+> 当时要求新增可见页头标题/描述的页面在此登记。当前例外只在 [trada-ui-design-system.md](trada-ui-design-system.md) 登记。
 
 | 页面 | 当前显式声明 | 理由 |
 |---|---|---|
@@ -58,18 +60,18 @@
 
 ## 5. 必须统一 / 允许业务例外（清单）
 
-**必须统一（交 Codex）**：五个应用统一消费页头 SoT；AppShell + 壳层 CSS 上移；Modal 统一；共享状态组件 + 补齐 empty/error；瞬时通知统一走共享 Toast Provider；PermissionGate + 无权限说明；表单基元统一（移除 FormDesk 重复包装、Platform/Seal 裸控件）。
+**必须统一（交 Codex）**：六个应用统一消费页头 SoT；AppShell + 壳层 CSS 上移；Modal 统一；共享状态组件 + 补齐 empty/error；瞬时通知统一走共享 Toast Provider；PermissionGate + 无权限说明；表单基元统一（移除 FormDesk 重复包装、Platform/Seal 裸控件）。
 
 **允许业务例外（保留）**：各应用导航项与分组、业务字段/业务表单逻辑、Stoka `TableSystem`/覆盖率组件、Seal PDF 工作区与盖章交互、各应用品牌名与短动作副标题（经统一组件接收 props）。
 
 ## 6. 新应用如何继承
 
-新应用按 [trada-ui-design-system.md](trada-ui-design-system.md) 的「新软件接入规则」落地，且**默认从 `@trada/ui` 取用 AppShell / Page / Modal / 状态 / 权限 / 表单 / 控件**，不得复制壳层 JSX 或同名 CSS。业务例外用显式 prop + 本文件登记。
+当时方案要求新应用默认从 `@trada/ui` 取用 AppShell / Page / Modal / 状态 / 权限 / 表单 / 控件，不复制壳层 JSX 或同名 CSS。当前接入与例外规则以 [trada-ui-design-system.md](trada-ui-design-system.md) 为准。
 
-## 7. Review / Regression Checklist（防回归）
+## 7. 当时的 Review / Regression Checklist（已由当前 checklist 取代）
 
 **PR Review Checklist（UI）**：
-- [ ] 涉及页头/标题/描述/AppShell/侧栏/移动菜单/Modal/状态/权限 的改动，是否检查了全部 5 个应用并保持一致？
+- [ ] 涉及页头/标题/描述/AppShell/侧栏/移动菜单/Modal/状态/权限 的改动，是否检查了全部 6 个应用并保持一致？
 - [ ] 是否新增了页面层手写的 `workspace-header`/`.sidebar`/`.nav-item`/`primary-button`/`form-grid` 等壳层或控件 class？（应改用共享组件）
 - [ ] 是否在应用 CSS 重写了 `.workspace`/`.workspace-header`/`.panel`/`.panel-heading`/`.stack`/`.main-content`/`.main-area`？（禁止；密度差异走 token）
 - [ ] 卡片标题是否在共享 `Panel` 内部？卡片外分组标题是否走共享 `Section`？
@@ -85,9 +87,9 @@
 - [ ] 护栏测试：`frontend/apps/*/src` 内不新增手写壳层/页头 class（boundary/lint 或快照断言）。
 - [ ] 内容 padding/rhythm 只来自 token + 共享组件；应用未 shadow 共享布局选择器。
 - [ ] 卡片标题、分组标题和 `Page description` 规则符合 §3。
-- [ ] 原生选择控件护栏通过：五个应用不渲染 `<select>`，共享表单不导出 native select 兼容组件。
-- [ ] 五应用入口都挂载共享 `ToastProvider`；无本地 toast CSS/队列、浏览器 alert 或系统 Notification；loading 生命周期有终态测试。
-- [ ] 五应用 build + 各自 `test:run` 通过。
+- [ ] 原生选择控件护栏通过：六个应用不渲染 `<select>`，共享表单不导出 native select 兼容组件。
+- [ ] 六应用入口都挂载共享 `ToastProvider`；无本地 toast CSS/队列、浏览器 alert 或系统 Notification；loading 生命周期有终态测试。
+- [ ] 六应用 build + 各自 `test:run` 通过。
 
 ## 8. 实施顺序（先低风险高价值，逐步深入）
 
@@ -96,15 +98,15 @@
 3. ✅ Modal 统一（FormDesk/Seal/Platform 迁移到共享 `Modal`，CX4 `c65e6efa`）。
 4. ✅ 共享状态组件 + 补齐 empty/error（CX7a `4f1ca249`）。
 5. ✅ PermissionGate + 无权限说明统一（CX7a `4f1ca249`）。
-6. ✅ 表单基元统一完成：五个应用的单选业务选项已迁到 `SelectField` / `ChoiceSelectControl`，原生 `<select>` 与 native select 兼容组件由全库护栏禁止。
-7. ✅ AppShell 组件抽取完成：FormDesk、Stoka、Seal、Expenses 已迁移；Platform/PassAuth 是下方登记的 review-approved exception，**不迁移**。
-8. ✅ 瞬时通知统一：五应用入口挂载共享 `ToastProvider`，FormDesk 本地 Toast 与 Seal/Expenses 分散反馈迁移；共享接口支持 loading 原位更新到 success/error。
+6. ✅ 表单基元统一完成：六个应用的单选业务选项已迁到 `SelectField` / `ChoiceSelectControl`，原生 `<select>` 与 native select 兼容组件由全库护栏禁止。
+7. ✅ AppShell 组件抽取完成：FormDesk、Stoka、Seal、Expenses、Richer 已迁移；Platform/PassAuth 是下方登记的 review-approved exception，**不迁移**。
+8. ✅ 瞬时通知统一：六应用入口挂载共享 `ToastProvider`，FormDesk 本地 Toast 与 Seal/Expenses 分散反馈迁移；共享接口支持 loading 原位更新到 success/error。
 
 > 每一步都是独立任务，逐步验证后合并；**不一次性把高风险大重构盲推到生产**。AppShell（§8.7）已按「设计共享 API → 只读 review → 逐应用迁移 + 逐应用 commit/deploy/smoke」完成 Seal/FormDesk/Stoka 迁移；Platform/PassAuth 例外见下方登记。
 
 ### AppShell 采用与例外登记
 
-共享 `AppShell`（`@trada/ui/shell`）抽取完成。**FormDesk、Stoka、Seal、Expenses 已迁移**：各自渲染 `<AppShell>`，导航/页脚/移动菜单/内容作 slot 透传，历史差异经 props 保留（`collapsedModifier`/`mainClassName`/`brandRowClassName`/`brandHiddenWhenCollapsed`/`collapseLabel`/`expandLabel`/`mobile.light`/`sidebarLabel`）。
+共享 `AppShell`（`@trada/ui/shell`）抽取完成。**FormDesk、Stoka、Seal、Expenses、Richer 已迁移**：各自渲染 `<AppShell>`，导航/页脚/移动菜单/内容作 slot 透传，历史差异经 props 保留（`collapsedModifier`/`mainClassName`/`brandRowClassName`/`brandHiddenWhenCollapsed`/`collapseLabel`/`expandLabel`/`mobile.light`/`sidebarLabel`）。
 
 **例外（review-approved defer）**：
 - **Platform / PassAuth**：保留自有 `passauth-layout`/`passauth-sidebar`/`passauth-main` 壳层，暂不迁移 `AppShell`。理由：auth 关键面，壳层 CSS 全 `passauth-*`、无 `.app-shell` 栅格、含多套整页状态；行为等价迁移需替换类钩子（视觉回归风险）或加宽 single-consumer override（膨胀且共享零 CSS）。经独立 read-only review 批准。翻转条件：Platform 壳层 CSS 对齐共享 token/类、或出现多消费者 `classNames` API + 视觉回归覆盖、或产品接受 Platform chrome 视觉变化。（记录日期 2026-06-30；详见 [FINAL_UI_UNIFICATION_EXECUTION_LEDGER.md](FINAL_UI_UNIFICATION_EXECUTION_LEDGER.md) E.3c。）

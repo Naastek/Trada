@@ -1,0 +1,558 @@
+import { createHash, randomUUID } from 'node:crypto'
+
+import type {
+  Adjustment,
+  AuditEvent,
+  ContractAmendmentType,
+  Execution,
+  FreightOrder,
+  LegalContract,
+  Party,
+  PartyRole,
+  ReportingSummary,
+  RicherActor,
+  RicherDocument,
+  SettlementDirection,
+  SettlementPeriod,
+  TradeDeal,
+} from './domain.js'
+import { isGlobalReader } from './domain.js'
+import { allocateMoneyByWeights, DecimalValue, sumDecimals } from './decimal.js'
+import { HttpError } from './httpError.js'
+import { calculateProfitSnapshot, type PriceBasis, type ProfitSnapshotInput, type TaxBasis } from './profit.js'
+import { decimalString } from './validation.js'
+
+export type CreatePartyInput = { name: string; taxId?: string; roles: PartyRole[]; contactName?: string; contactPhone?: string }
+export type UpdatePartyInput = CreatePartyInput & { status: Party['status'] }
+export type DealTermsInput = {
+  taxBasis: TaxBasis
+  purchasePartyId: string
+  salePartyId: string
+  purchaseUnitPrice: string
+  saleUnitPrice: string
+  purchasePriceBasis: PriceBasis
+  salePriceBasis: PriceBasis
+  purchasePaymentDays?: number
+  salePaymentDays?: number
+  directCosts?: Array<{ label: string; amount: string }>
+}
+export type CreateTradeDealInput = {
+  code: string
+  category: string
+  ownerAuthUserId?: string
+  committedQuantity: string
+  executionStartDate: string
+  executionEndDate: string
+  terms: DealTermsInput
+}
+export type CreateExecutionInput = { dealId: string; executionDate: string; quantity: string; reference?: string; idempotencyKey: string }
+export type CreateFreightInput = {
+  carrierPartyId: string
+  reference: string
+  amount: string
+  borneBy?: 'company' | 'supplier' | 'customer'
+  executionIds: string[]
+  idempotencyKey: string
+}
+export type CreateSettlementPeriodInput = { dealId: string; direction: SettlementDirection; periodStart: string; periodEnd: string }
+export type ConfirmSettlementInput = { idempotencyKey: string; lines?: Array<{ executionId: string; confirmedAmount: string }> }
+export type CreateLegalContractInput = { dealId: string; direction: 'purchase' | 'sale'; contractNumber: string; signedDate?: string; effectiveDate?: string; expiryDate?: string }
+export type ReviseLegalContractInput = { amendmentType: Exclude<ContractAmendmentType, 'initial'>; changeReason: string; contractNumber: string; signedDate?: string; effectiveDate?: string; expiryDate?: string }
+export type ContractMainDocumentInput = { fileName: string; mimeType: string; byteSize: number; sha256: string; storageKey: string }
+export type InsertDocumentInput = Omit<RicherDocument, 'id' | 'createdAt' | 'rootDocumentId' | 'version' | 'isCurrent' | 'documentKind' | 'changeReason'> & { replacesDocumentId?: string; documentKind?: RicherDocument['documentKind']; changeReason?: string }
+
+export interface RicherBusinessRepository {
+  listParties(actor: RicherActor): Promise<Party[]>
+  createParty(input: CreatePartyInput, actor: RicherActor): Promise<Party>
+  updateParty(id: string, input: UpdatePartyInput, actor: RicherActor): Promise<Party>
+  listDeals(actor: RicherActor): Promise<TradeDeal[]>
+  getDeal(id: string, actor: RicherActor): Promise<TradeDeal | null>
+  createDeal(input: CreateTradeDealInput, actor: RicherActor): Promise<TradeDeal>
+  addDealTerms(dealId: string, input: DealTermsInput, actor: RicherActor): Promise<TradeDeal>
+  listExecutions(actor: RicherActor, dealId?: string): Promise<Execution[]>
+  createExecution(input: CreateExecutionInput, actor: RicherActor): Promise<Execution>
+  listFreight(actor: RicherActor): Promise<FreightOrder[]>
+  createFreight(input: CreateFreightInput, actor: RicherActor): Promise<FreightOrder>
+  listLegalContracts(actor: RicherActor, dealId?: string): Promise<LegalContract[]>
+  createLegalContract(input: CreateLegalContractInput, actor: RicherActor): Promise<LegalContract>
+  reviseLegalContract(id: string, input: ReviseLegalContractInput, actor: RicherActor, document?: ContractMainDocumentInput): Promise<LegalContract>
+  activateLegalContract(id: string, actor: RicherActor): Promise<LegalContract>
+  listSettlementPeriods(actor: RicherActor): Promise<SettlementPeriod[]>
+  createSettlementPeriod(input: CreateSettlementPeriodInput, actor: RicherActor): Promise<SettlementPeriod>
+  markSettlementUnderReview(periodId: string, actor: RicherActor): Promise<SettlementPeriod>
+  confirmSettlement(periodId: string, input: ConfirmSettlementInput, actor: RicherActor): Promise<SettlementPeriod>
+  reopenSettlement(periodId: string, reason: string, actor: RicherActor): Promise<SettlementPeriod>
+  addAdjustment(periodId: string, input: { executionId: string; amount: string; reason: string }, actor: RicherActor): Promise<SettlementPeriod>
+  assertDocumentTarget(linkedType: RicherDocument['linkedType'], linkedId: string, actor: RicherActor): Promise<void>
+  insertDocument(input: InsertDocumentInput, actor: RicherActor): Promise<RicherDocument>
+  listDocuments(actor: RicherActor): Promise<RicherDocument[]>
+  getDocument(id: string, actor: RicherActor): Promise<RicherDocument | null>
+  reportingSummary(actor: RicherActor): Promise<ReportingSummary>
+  rebuildReporting(actor: RicherActor): Promise<ReportingSummary>
+  listAudit(actor: RicherActor): Promise<AuditEvent[]>
+}
+
+function cleanText(value: string, field: string, max = 200) {
+  const normalized = value.trim()
+  if (!normalized) throw new HttpError(400, `${field} 不能为空`)
+  if (normalized.length > max) throw new HttpError(400, `${field} 过长`)
+  return normalized
+}
+
+function dateValue(value: string, field: string) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value)
+  if (!match) throw new HttpError(400, `${field} 必须是有效日期`)
+  const parsed = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])))
+  if (parsed.getUTCFullYear() !== Number(match[1]) || parsed.getUTCMonth() !== Number(match[2]) - 1 || parsed.getUTCDate() !== Number(match[3])) throw new HttpError(400, `${field} 必须是有效日期`)
+  return value
+}
+
+function decimal(value: string, field: string, positive = false, scale = 6) {
+  try { return DecimalValue.parse(decimalString(value, field, scale, { positive, nonNegative: !positive }), { field, positive, nonNegative: !positive }) }
+  catch (error) { throw new HttpError(400, error instanceof Error ? error.message : `${field} 无效`) }
+}
+
+function redactReason() {
+  return 'Richer business operation'
+}
+
+function businessProfitSnapshot(input: ProfitSnapshotInput) {
+  try { return calculateProfitSnapshot(input) }
+  catch (error) { if (error instanceof HttpError) throw error; throw new HttpError(400, error instanceof Error ? error.message : '利润计算输入无效') }
+}
+
+export class MemoryRicherBusinessRepository implements RicherBusinessRepository {
+  readonly parties = new Map<string, Party>()
+  readonly deals = new Map<string, TradeDeal>()
+  readonly executions = new Map<string, Execution>()
+  readonly freight = new Map<string, FreightOrder>()
+  readonly legalContracts = new Map<string, LegalContract>()
+  readonly settlements = new Map<string, SettlementPeriod>()
+  readonly documents = new Map<string, RicherDocument>()
+  readonly audit: AuditEvent[] = []
+  private readonly idempotency = new Map<string, { type: string; id: string; actorAuthUserId: string; fingerprint: string }>()
+
+  private requestFingerprint(value: unknown) {
+    const canonical = (input: unknown): unknown => Array.isArray(input)
+      ? input.map(canonical)
+      : input && typeof input === 'object'
+        ? Object.fromEntries(Object.entries(input as Record<string, unknown>).sort(([left], [right]) => left.localeCompare(right)).map(([key, entry]) => [key, canonical(entry)]))
+        : input
+    return createHash('sha256').update(JSON.stringify(canonical(value))).digest('hex')
+  }
+
+  private replay(type: string, key: string, actor: RicherActor, fingerprint: string) {
+    const prior = this.idempotency.get(`${type}:${key}`)
+    if (!prior) return null
+    if (prior.actorAuthUserId !== actor.authUserId || prior.fingerprint !== fingerprint) throw new HttpError(409, 'Idempotency-Key 已用于不同请求')
+    return prior
+  }
+
+  private auditEvent(action: string, targetType: string, targetId: string, actor: RicherActor, reason = '') {
+    void reason
+    this.audit.push({ id: randomUUID(), action, actorAuthUserId: actor.authUserId, targetType, targetId, reason: redactReason(), createdAt: new Date().toISOString() })
+  }
+
+  private visibleDeal(deal: TradeDeal, actor: RicherActor) {
+    return isGlobalReader(actor) || deal.ownerAuthUserId === actor.authUserId
+  }
+
+  private requiredDeal(id: string, actor: RicherActor) {
+    const deal = this.deals.get(id)
+    if (!deal || !this.visibleDeal(deal, actor)) throw new HttpError(404, '采销业务不存在')
+    return deal
+  }
+
+  private requiredPartyRole(id: string, role: PartyRole) {
+    const party = this.parties.get(id)
+    if (!party || party.status !== 'active' || !party.roles.includes(role)) throw new HttpError(400, `所选往来单位不具备 ${role} 角色`)
+    return party
+  }
+
+  private validateTerms(input: DealTermsInput) {
+    if (input.taxBasis !== 'tax_inclusive' && input.taxBasis !== 'tax_exclusive') throw new HttpError(400, 'taxBasis 无效')
+    if (!['delivered', 'ex_works'].includes(input.purchasePriceBasis) || !['delivered', 'ex_works'].includes(input.salePriceBasis)) throw new HttpError(400, 'priceBasis 无效')
+    this.requiredPartyRole(input.purchasePartyId, 'supplier')
+    this.requiredPartyRole(input.salePartyId, 'customer')
+    decimal(input.purchaseUnitPrice, '采购单价')
+    decimal(input.saleUnitPrice, '销售单价')
+    const paymentDays = [input.purchasePaymentDays ?? 0, input.salePaymentDays ?? 0]
+    if (paymentDays.some((days) => !Number.isInteger(days) || days < 0 || days > 3650)) throw new HttpError(400, '账期天数无效')
+    for (const cost of input.directCosts ?? []) {
+      cleanText(cost.label, '直接费用名称', 80)
+      decimal(cost.amount, '直接费用', false, 2)
+    }
+  }
+
+  async listParties() { return [...this.parties.values()] }
+
+  async createParty(input: CreatePartyInput, actor: RicherActor) {
+    const name = cleanText(input.name, '往来单位名称')
+    if (!Array.isArray(input.roles) || input.roles.length === 0 || input.roles.some((role) => !['customer', 'supplier', 'carrier'].includes(role))) throw new HttpError(400, '至少选择一个有效往来单位角色')
+    if ([...this.parties.values()].some((party) => party.name === name || (input.taxId && party.taxId === input.taxId.trim()))) throw new HttpError(409, '往来单位名称或税号已存在')
+    const now = new Date().toISOString()
+    const party: Party = {
+      id: randomUUID(), name, taxId: input.taxId?.trim() || null, roles: [...new Set(input.roles)],
+      contactName: input.contactName?.trim() || null, contactPhone: input.contactPhone?.trim() || null,
+      status: 'active', createdAt: now, updatedAt: now,
+    }
+    this.parties.set(party.id, party)
+    this.auditEvent('party.created', 'party', party.id, actor)
+    return party
+  }
+
+  async updateParty(id: string, input: UpdatePartyInput, actor: RicherActor) {
+    const party = this.parties.get(id)
+    if (!party) throw new HttpError(404, '往来单位不存在')
+    const name = cleanText(input.name, '往来单位名称')
+    const roles = [...new Set(input.roles)]
+    if (!roles.length || roles.some((role) => !['customer', 'supplier', 'carrier'].includes(role))) throw new HttpError(400, '至少选择一个有效往来单位角色')
+    if (input.status !== 'active' && input.status !== 'inactive') throw new HttpError(400, '往来单位状态无效')
+    if ([...this.parties.values()].some((row) => row.id !== id && (row.name === name || (input.taxId?.trim() && row.taxId === input.taxId.trim())))) throw new HttpError(409, '往来单位名称或税号已存在')
+    const referencedRoles = new Set<PartyRole>()
+    for (const deal of this.deals.values()) for (const terms of deal.terms) {
+      if (terms.purchasePartyId === id) referencedRoles.add('supplier')
+      if (terms.salePartyId === id) referencedRoles.add('customer')
+    }
+    if ([...this.freight.values()].some((row) => row.carrierPartyId === id)) referencedRoles.add('carrier')
+    if ([...referencedRoles].some((role) => !roles.includes(role))) throw new HttpError(409, '已被业务引用的单位角色不能移除')
+    if (input.status === 'inactive' && ([...this.deals.values()].some((deal) => deal.status === 'active' && deal.terms.some((terms) => terms.purchasePartyId === id || terms.salePartyId === id)) || [...this.legalContracts.values()].some((contract) => contract.partyId === id && contract.status === 'effective'))) throw new HttpError(409, '存在进行中业务或生效合同，不能停用该单位')
+    Object.assign(party, { name, taxId: input.taxId?.trim() || null, roles, contactName: input.contactName?.trim() || null, contactPhone: input.contactPhone?.trim() || null, status: input.status, updatedAt: new Date().toISOString() })
+    this.auditEvent('party.updated', 'party', party.id, actor)
+    return party
+  }
+
+  async listDeals(actor: RicherActor) { return [...this.deals.values()].filter((deal) => this.visibleDeal(deal, actor)) }
+  async getDeal(id: string, actor: RicherActor) { const deal = this.deals.get(id); return deal && this.visibleDeal(deal, actor) ? deal : null }
+
+  async createDeal(input: CreateTradeDealInput, actor: RicherActor) {
+    const code = cleanText(input.code, '业务编号', 80)
+    if ([...this.deals.values()].some((deal) => deal.code === code)) throw new HttpError(409, '业务编号已存在')
+    const committed = decimal(input.committedQuantity, '承诺数量', true, 3)
+    const start = dateValue(input.executionStartDate, '执行开始日期')
+    const end = dateValue(input.executionEndDate, '执行结束日期')
+    if (start > end) throw new HttpError(400, '执行结束日期不能早于开始日期')
+    this.validateTerms(input.terms)
+    const ownerAuthUserId = actor.role === 'sales' ? actor.authUserId : cleanText(input.ownerAuthUserId ?? actor.authUserId, '负责人')
+    const now = new Date().toISOString()
+    const deal: TradeDeal = {
+      id: randomUUID(), code, category: cleanText(input.category, '品类', 120), ownerAuthUserId,
+      committedQuantity: committed.toString(3), executionStartDate: start, executionEndDate: end,
+      currency: 'CNY', status: 'active', currentTermsVersion: 1,
+      terms: [{
+        version: 1, taxBasis: input.terms.taxBasis, purchasePartyId: input.terms.purchasePartyId,
+        salePartyId: input.terms.salePartyId, purchaseUnitPrice: decimal(input.terms.purchaseUnitPrice, '采购单价').toString(6),
+        saleUnitPrice: decimal(input.terms.saleUnitPrice, '销售单价').toString(6), purchasePriceBasis: input.terms.purchasePriceBasis,
+        salePriceBasis: input.terms.salePriceBasis, purchasePaymentDays: input.terms.purchasePaymentDays ?? 0,
+        salePaymentDays: input.terms.salePaymentDays ?? 0,
+        directCosts: (input.terms.directCosts ?? []).map((cost) => ({ id: randomUUID(), label: cleanText(cost.label, '费用名称', 80), amount: decimal(cost.amount, '直接费用', false, 2).toString(2), allocationPolicy: 'quantity' })),
+        createdAt: now,
+      }],
+      createdAt: now, updatedAt: now,
+    }
+    this.deals.set(deal.id, deal)
+    this.auditEvent('trade_deal.created', 'trade_deal', deal.id, actor)
+    return deal
+  }
+
+  async addDealTerms(dealId: string, input: DealTermsInput, actor: RicherActor) {
+    const deal = this.requiredDeal(dealId, actor)
+    if (deal.status === 'closed') throw new HttpError(409, '已关闭业务不能新增条款版本')
+    if (await this.isDealLocked(deal.id)) throw new HttpError(409, '已确认结算期间的业务不能直接修改条款')
+    this.validateTerms(input)
+    const now = new Date().toISOString()
+    const version = deal.currentTermsVersion + 1
+    deal.terms.push({
+      version, taxBasis: input.taxBasis, purchasePartyId: input.purchasePartyId, salePartyId: input.salePartyId,
+      purchaseUnitPrice: decimal(input.purchaseUnitPrice, '采购单价').toString(6), saleUnitPrice: decimal(input.saleUnitPrice, '销售单价').toString(6),
+      purchasePriceBasis: input.purchasePriceBasis, salePriceBasis: input.salePriceBasis,
+      purchasePaymentDays: input.purchasePaymentDays ?? 0, salePaymentDays: input.salePaymentDays ?? 0,
+      directCosts: (input.directCosts ?? []).map((cost) => ({ id: randomUUID(), label: cleanText(cost.label, '费用名称', 80), amount: decimal(cost.amount, '直接费用', false, 2).toString(2), allocationPolicy: 'quantity' })),
+      createdAt: now,
+    })
+    deal.currentTermsVersion = version
+    deal.updatedAt = now
+    this.auditEvent('trade_deal.terms_versioned', 'trade_deal', deal.id, actor)
+    return deal
+  }
+
+  async listExecutions(actor: RicherActor, dealId?: string) {
+    return [...this.executions.values()].filter((execution) => (!dealId || execution.dealId === dealId) && this.visibleDeal(this.deals.get(execution.dealId)!, actor))
+  }
+
+  async createExecution(input: CreateExecutionInput, actor: RicherActor) {
+    const key = cleanText(input.idempotencyKey, 'Idempotency-Key', 160)
+    const fingerprint = this.requestFingerprint({ ...input, idempotencyKey: undefined })
+    const prior = this.replay('execution', key, actor, fingerprint)
+    if (prior) return this.executions.get(prior.id)!
+    const deal = this.requiredDeal(input.dealId, actor)
+    if (deal.status !== 'active') throw new HttpError(409, '仅进行中的业务可以录入执行')
+    if (await this.isDealLocked(deal.id)) throw new HttpError(409, '已确认结算期间的业务不能新增执行')
+    const date = dateValue(input.executionDate, '执行日期')
+    if (date < deal.executionStartDate || date > deal.executionEndDate) throw new HttpError(400, '执行日期不在业务执行区间')
+    const quantity = decimal(input.quantity, '执行数量', true, 3)
+    const consumed = sumDecimals([...this.executions.values()].filter((row) => row.dealId === deal.id).map((row) => DecimalValue.parse(row.quantity)))
+    if (consumed.add(quantity).isGreaterThan(DecimalValue.parse(deal.committedQuantity))) throw new HttpError(409, '执行数量超过业务剩余数量')
+    const terms = deal.terms.find((row) => row.version === deal.currentTermsVersion)!
+    const id = randomUUID()
+    const sameTermsExecutions = [...this.executions.values()].filter((row) => row.dealId === deal.id && row.termsVersion === terms.version)
+    const directCostTotal = sumDecimals(terms.directCosts.map((cost) => DecimalValue.parse(cost.amount)))
+    const accruedDirectCost = directCostTotal.multiply(sumDecimals([...sameTermsExecutions.map((row) => DecimalValue.parse(row.quantity)), quantity])).divide(DecimalValue.parse(deal.committedQuantity))
+    const directAllocations = allocateMoneyByWeights(accruedDirectCost, [
+      ...sameTermsExecutions.map((row) => ({ key: row.id, weight: DecimalValue.parse(row.quantity) })),
+      { key: id, weight: quantity },
+    ])
+    const snapshot = businessProfitSnapshot({
+      executionId: id, dealId: deal.id, termsVersion: terms.version, taxBasis: terms.taxBasis,
+      quantity: quantity.toString(3), committedQuantity: deal.committedQuantity,
+      purchaseUnitPrice: terms.purchaseUnitPrice, saleUnitPrice: terms.saleUnitPrice,
+      purchasePriceBasis: terms.purchasePriceBasis, salePriceBasis: terms.salePriceBasis, directCosts: terms.directCosts,
+      allocatedDirectCostAmount: directAllocations.get(id),
+    })
+    const execution: Execution = { id, dealId: deal.id, termsVersion: terms.version, executionDate: date, quantity: quantity.toString(3), reference: input.reference?.trim() || '', status: 'posted', createdByAuthUserId: actor.authUserId, createdAt: new Date().toISOString(), profitSnapshot: snapshot }
+    this.executions.set(id, execution)
+    for (const previous of sameTermsExecutions) {
+      const allocated = directAllocations.get(previous.id)!
+      if (previous.profitSnapshot.allocatedDirectCostAmount !== allocated) this.refreshSnapshot(previous, allocated)
+    }
+    this.idempotency.set(`execution:${key}`, { type: 'execution', id, actorAuthUserId: actor.authUserId, fingerprint })
+    this.auditEvent('execution.posted', 'execution', id, actor)
+    return execution
+  }
+
+  async listFreight(actor: RicherActor) {
+    return [...this.freight.values()].flatMap((order) => {
+      const allocations = order.allocations.filter((allocation) => {
+        const execution = this.executions.get(allocation.executionId)
+        return execution && this.visibleDeal(this.deals.get(execution.dealId)!, actor)
+      })
+      const amount = isGlobalReader(actor) ? order.amount : sumDecimals(allocations.map((allocation) => DecimalValue.parse(allocation.amount))).toString(2)
+      return allocations.length ? [{ ...order, amount, allocations }] : []
+    })
+  }
+
+  async createFreight(input: CreateFreightInput, actor: RicherActor) {
+    const key = cleanText(input.idempotencyKey, 'Idempotency-Key', 160)
+    if (!Array.isArray(input.executionIds)) throw new HttpError(400, 'executionIds 必须是数组')
+    if (input.borneBy !== undefined && !['company', 'supplier', 'customer'].includes(input.borneBy)) throw new HttpError(400, 'borneBy 无效')
+    const fingerprint = this.requestFingerprint({ ...input, executionIds: [...new Set(input.executionIds)].sort(), idempotencyKey: undefined })
+    const prior = this.replay('freight', key, actor, fingerprint)
+    if (prior) return this.freight.get(prior.id)!
+    this.requiredPartyRole(input.carrierPartyId, 'carrier')
+    const total = decimal(input.amount, '运费金额', true, 2)
+    const ids = [...new Set(input.executionIds)].sort()
+    if (ids.length === 0) throw new HttpError(400, '至少选择一条执行记录')
+    const executions = ids.map((id) => {
+      const execution = this.executions.get(id)
+      if (!execution) throw new HttpError(404, '执行记录不存在')
+      this.requiredDeal(execution.dealId, actor)
+      return execution
+    })
+    if (new Set(executions.map((execution) => this.deals.get(execution.dealId)!.ownerAuthUserId)).size !== 1) throw new HttpError(400, '一张运费单不能跨业务负责人分摊')
+    if (executions.some((execution) => this.isExecutionLocked(execution))) throw new HttpError(409, '已确认结算期间禁止新增运费分摊')
+    const shares = allocateMoneyByWeights(total, executions.map((execution) => ({ key: execution.id, weight: DecimalValue.parse(execution.quantity) })))
+    const allocations = executions.map((execution) => ({ id: randomUUID(), executionId: execution.id, amount: shares.get(execution.id)!, basis: 'quantity' as const }))
+    const order: FreightOrder = { id: randomUUID(), carrierPartyId: input.carrierPartyId, reference: cleanText(input.reference, '运费单号', 120), amount: total.toString(2), borneBy: input.borneBy ?? 'company', allocations, status: 'allocated', createdAt: new Date().toISOString() }
+    this.freight.set(order.id, order)
+    if (order.borneBy === 'company') {
+      for (const execution of executions) this.refreshSnapshot(execution)
+    }
+    this.idempotency.set(`freight:${key}`, { type: 'freight', id: order.id, actorAuthUserId: actor.authUserId, fingerprint })
+    this.auditEvent('freight.allocated', 'freight_order', order.id, actor)
+    return order
+  }
+
+  private refreshSnapshot(execution: Execution, allocatedDirectCostAmount = execution.profitSnapshot.allocatedDirectCostAmount) {
+    const deal = this.deals.get(execution.dealId)!
+    const terms = deal.terms.find((row) => row.version === execution.termsVersion)!
+    const amounts = [...this.freight.values()].filter((order) => order.borneBy === 'company').flatMap((order) => order.allocations.filter((allocation) => allocation.executionId === execution.id).map((allocation) => allocation.amount))
+    execution.profitSnapshot = businessProfitSnapshot({
+      executionId: execution.id, dealId: deal.id, termsVersion: terms.version, taxBasis: terms.taxBasis,
+      quantity: execution.quantity, committedQuantity: deal.committedQuantity, purchaseUnitPrice: terms.purchaseUnitPrice,
+      saleUnitPrice: terms.saleUnitPrice, purchasePriceBasis: terms.purchasePriceBasis, salePriceBasis: terms.salePriceBasis,
+      companyFreightAmounts: amounts, directCosts: terms.directCosts, allocatedDirectCostAmount, revision: execution.profitSnapshot.revision + 1,
+    })
+  }
+
+  async listLegalContracts(actor: RicherActor, dealId?: string) { return [...this.legalContracts.values()].filter((contract) => (!dealId || contract.dealId === dealId) && this.visibleDeal(this.deals.get(contract.dealId)!, actor)) }
+
+  async createLegalContract(input: CreateLegalContractInput, actor: RicherActor) {
+    const deal = this.requiredDeal(input.dealId, actor); if (input.direction !== 'purchase' && input.direction !== 'sale') throw new HttpError(400, '合同方向无效')
+    const terms = deal.terms.find((row) => row.version === deal.currentTermsVersion)!; const contractNumber = cleanText(input.contractNumber, '合同编号', 120)
+    if ([...this.legalContracts.values()].some((row) => row.dealId === deal.id && row.direction === input.direction && row.contractNumber === contractNumber)) throw new HttpError(409, '法律合同已存在')
+    const effectiveDate = input.effectiveDate ? dateValue(input.effectiveDate, '生效日期') : null
+    const expiryDate = input.expiryDate ? dateValue(input.expiryDate, '到期日期') : null
+    if (effectiveDate && expiryDate && expiryDate < effectiveDate) throw new HttpError(400, '到期日期不能早于生效日期')
+    const now = new Date().toISOString(); const id = randomUUID(); const signedDate = input.signedDate ? dateValue(input.signedDate, '签署日期') : null
+    const revision = { id: randomUUID(), contractId: id, revisionNumber: 1, amendmentType: 'initial' as const, changeReason: '初始版本', contractNumber, signedDate, effectiveDate, expiryDate, status: 'draft' as const, createdByAuthUserId: actor.authUserId, createdAt: now }
+    const contract: LegalContract = { id, dealId: deal.id, direction: input.direction, partyId: input.direction === 'purchase' ? terms.purchasePartyId : terms.salePartyId, contractNumber, signedDate, effectiveDate, expiryDate, status: 'draft', currentRevision: 1, revisions: [revision], createdAt: now, updatedAt: now }
+    this.legalContracts.set(contract.id, contract); this.auditEvent('legal_contract.created', 'legal_contract', contract.id, actor); return contract
+  }
+
+  async reviseLegalContract(id: string, input: ReviseLegalContractInput, actor: RicherActor, documentInput?: ContractMainDocumentInput) {
+    const contract = this.legalContracts.get(id)
+    if (!contract || !this.visibleDeal(this.deals.get(contract.dealId)!, actor)) throw new HttpError(404, '法律合同不存在')
+    if (contract.status === 'archived' || contract.status === 'terminated') throw new HttpError(409, '已终止或归档合同不能继续修订')
+    if (!['administrative', 'content_update', 'renewal', 'termination'].includes(input.amendmentType)) throw new HttpError(400, '修订类型无效')
+    if (input.amendmentType === 'content_update' && !documentInput) throw new HttpError(400, '内容变更必须上传新版合同主件')
+    if (documentInput) cleanText(documentInput.fileName, '文件名', 255)
+    const changeReason = cleanText(input.changeReason, '修订原因', 500); const contractNumber = cleanText(input.contractNumber, '合同编号', 120)
+    const signedDate = input.signedDate ? dateValue(input.signedDate, '签署日期') : null; const effectiveDate = input.effectiveDate ? dateValue(input.effectiveDate, '生效日期') : null; const expiryDate = input.expiryDate ? dateValue(input.expiryDate, '到期日期') : null
+    if (effectiveDate && expiryDate && expiryDate < effectiveDate) throw new HttpError(400, '到期日期不能早于生效日期')
+    const status = input.amendmentType === 'termination' ? 'terminated' : contract.status; const now = new Date().toISOString(); const revisionNumber = contract.currentRevision + 1
+    const currentMain = [...this.documents.values()].find((document) => document.linkedType === 'legal_contract' && document.linkedId === id && document.documentKind === 'main_contract' && document.isCurrent)
+    contract.revisions.push({ id: randomUUID(), contractId: id, revisionNumber, amendmentType: input.amendmentType, changeReason, contractNumber, signedDate, effectiveDate, expiryDate, status, createdByAuthUserId: actor.authUserId, createdAt: now })
+    Object.assign(contract, { contractNumber, signedDate, effectiveDate, expiryDate, status, currentRevision: revisionNumber, updatedAt: now })
+    if (documentInput) {
+      if (currentMain) currentMain.isCurrent = false
+      const documentId = randomUUID(); const document: RicherDocument = { ...documentInput, id: documentId, linkedType: 'legal_contract', linkedId: id, ownerAuthUserId: actor.authUserId, rootDocumentId: currentMain?.rootDocumentId ?? documentId, version: currentMain ? currentMain.version + 1 : 1, isCurrent: true, documentKind: 'main_contract', changeReason, createdAt: now }
+      this.documents.set(document.id, document); this.auditEvent(currentMain ? 'document.versioned' : 'document.created', 'document', document.id, actor)
+    }
+    this.auditEvent(input.amendmentType === 'termination' ? 'legal_contract.terminated' : 'legal_contract.revised', 'legal_contract', id, actor)
+    return contract
+  }
+
+  async activateLegalContract(id: string, actor: RicherActor) {
+    const contract = this.legalContracts.get(id)
+    if (!contract || !this.visibleDeal(this.deals.get(contract.dealId)!, actor)) throw new HttpError(404, '法律合同不存在')
+    if (contract.status !== 'draft') throw new HttpError(409, '只有草稿合同可以启用')
+    if (![...this.documents.values()].some((document) => document.linkedType === 'legal_contract' && document.linkedId === id && document.documentKind === 'main_contract' && document.isCurrent)) throw new HttpError(409, '启用前必须上传合同主件')
+    contract.status = 'effective'; contract.updatedAt = new Date().toISOString()
+    this.auditEvent('legal_contract.activated', 'legal_contract', id, actor)
+    return contract
+  }
+
+  async listSettlementPeriods(actor: RicherActor) { return [...this.settlements.values()].filter((period) => this.visibleDeal(this.deals.get(period.dealId)!, actor)) }
+
+  async createSettlementPeriod(input: CreateSettlementPeriodInput, actor: RicherActor) {
+    const deal = this.requiredDeal(input.dealId, actor)
+    if (input.direction !== 'receivable' && input.direction !== 'payable') throw new HttpError(400, '结算方向无效')
+    const start = dateValue(input.periodStart, '期间开始日期'); const end = dateValue(input.periodEnd, '期间结束日期')
+    if (start > end) throw new HttpError(400, '期间结束日期不能早于开始日期')
+    if ([...this.settlements.values()].some((row) => row.dealId === deal.id && row.direction === input.direction && row.periodStart === start && row.periodEnd === end)) throw new HttpError(409, '相同结算期间已存在')
+    const terms = deal.terms.at(-1)!
+    const now = new Date().toISOString()
+    const period: SettlementPeriod = { id: randomUUID(), dealId: deal.id, partyId: input.direction === 'receivable' ? terms.salePartyId : terms.purchasePartyId, direction: input.direction, periodStart: start, periodEnd: end, status: 'open', currentRevision: 0, revisions: [], adjustments: [], createdAt: now, updatedAt: now }
+    this.settlements.set(period.id, period)
+    this.auditEvent('settlement_period.created', 'settlement_period', period.id, actor)
+    return period
+  }
+
+  async markSettlementUnderReview(periodId: string, actor: RicherActor) {
+    const period = this.settlements.get(periodId)
+    if (!period || !this.visibleDeal(this.deals.get(period.dealId)!, actor)) throw new HttpError(404, '结算期间不存在')
+    if (period.status !== 'open' && period.status !== 'reopened') throw new HttpError(409, '仅待核对或已重开的结算期间可以提交核对')
+    period.status = 'under_review'
+    period.updatedAt = new Date().toISOString()
+    this.auditEvent('settlement_period.review_started', 'settlement_period', period.id, actor)
+    return period
+  }
+
+  async confirmSettlement(periodId: string, input: ConfirmSettlementInput, actor: RicherActor) {
+    const period = this.settlements.get(periodId)
+    if (!period || !this.visibleDeal(this.deals.get(period.dealId)!, actor)) throw new HttpError(404, '结算期间不存在')
+    const key = cleanText(input.idempotencyKey, 'Idempotency-Key', 160)
+    if (input.lines !== undefined && !Array.isArray(input.lines)) throw new HttpError(400, 'lines 必须是数组')
+    if (input.lines && new Set(input.lines.map((line) => line.executionId)).size !== input.lines.length) throw new HttpError(400, '确认明细不能重复')
+    const fingerprint = this.requestFingerprint({ periodId, lines: [...(input.lines ?? [])].sort((left, right) => left.executionId.localeCompare(right.executionId)) })
+    const prior = this.replay(`settlement:${periodId}`, key, actor, fingerprint)
+    if (prior) return period
+    if (period.status !== 'under_review') throw new HttpError(409, '结算期间必须先提交核对再确认')
+    const executions = [...this.executions.values()].filter((row) => row.dealId === period.dealId && row.executionDate >= period.periodStart && row.executionDate <= period.periodEnd)
+    if (executions.length === 0) throw new HttpError(409, '结算期间没有可确认的执行记录')
+    const supplied = new Map((input.lines ?? []).map((line) => [line.executionId, decimal(line.confirmedAmount, '确认金额', false, 2).toString(2)]))
+    if ([...supplied.keys()].some((id) => !executions.some((execution) => execution.id === id))) throw new HttpError(400, '确认明细包含期间外执行记录')
+    const revisionId = randomUUID()
+    const lines = executions.map((execution) => {
+      const estimated = period.direction === 'receivable' ? execution.profitSnapshot.revenueAmount : execution.profitSnapshot.purchaseCostAmount
+      const adjustments = period.adjustments.filter((row) => row.executionId === execution.id)
+      const adjustment = sumDecimals(adjustments.map((row) => DecimalValue.parse(row.amount))).toString(2)
+      const confirmedAmount = decimalString(supplied.get(execution.id) ?? DecimalValue.parse(estimated).add(DecimalValue.parse(adjustment)).toString(2), '确认金额', 2, { nonNegative: true })
+      return { id: randomUUID(), revisionId, executionId: execution.id, estimatedAmount: estimated, confirmedAmount, adjustmentAmount: adjustment }
+    })
+    const total = decimalString(sumDecimals(lines.map((line) => DecimalValue.parse(line.confirmedAmount))).toString(2), '确认合计', 2, { nonNegative: true })
+    period.currentRevision += 1
+    period.revisions.push({ id: revisionId, periodId, revisionNumber: period.currentRevision, status: 'confirmed', totalConfirmedAmount: total, confirmedByAuthUserId: actor.authUserId, confirmedAt: new Date().toISOString(), lines })
+    period.status = 'confirmed'; period.updatedAt = new Date().toISOString()
+    this.idempotency.set(`settlement:${periodId}:${key}`, { type: 'settlement_revision', id: revisionId, actorAuthUserId: actor.authUserId, fingerprint })
+    this.auditEvent('settlement.confirmed', 'settlement_period', period.id, actor)
+    return period
+  }
+
+  async reopenSettlement(periodId: string, reason: string, actor: RicherActor) {
+    const period = this.settlements.get(periodId)
+    if (!period || !this.visibleDeal(this.deals.get(period.dealId)!, actor)) throw new HttpError(404, '结算期间不存在')
+    if (period.status !== 'confirmed') throw new HttpError(409, '只有已确认期间可以重开')
+    cleanText(reason, '重开原因', 500)
+    period.status = 'reopened'; period.updatedAt = new Date().toISOString()
+    this.auditEvent('settlement.reopened', 'settlement_period', period.id, actor, reason)
+    return period
+  }
+
+  async addAdjustment(periodId: string, input: { executionId: string; amount: string; reason: string }, actor: RicherActor) {
+    const period = this.settlements.get(periodId)
+    if (!period || !this.visibleDeal(this.deals.get(period.dealId)!, actor)) throw new HttpError(404, '结算期间不存在')
+    if (period.status !== 'reopened') throw new HttpError(409, '只有重开的期间可以增加调整')
+    const execution = this.executions.get(input.executionId)
+    if (!execution || execution.dealId !== period.dealId || execution.executionDate < period.periodStart || execution.executionDate > period.periodEnd) throw new HttpError(400, '调整执行记录不属于该期间')
+    const adjustment: Adjustment = { id: randomUUID(), executionId: execution.id, amount: DecimalValue.parse(decimalString(input.amount, '调整金额', 2), { field: '调整金额' }).toString(2), reason: cleanText(input.reason, '调整原因', 500), createdAt: new Date().toISOString() }
+    period.adjustments.push(adjustment); period.updatedAt = new Date().toISOString()
+    this.auditEvent('settlement.adjustment_added', 'settlement_period', period.id, actor, input.reason)
+    return period
+  }
+
+  private async isDealLocked(dealId: string) { return [...this.settlements.values()].some((period) => period.dealId === dealId && period.currentRevision > 0) }
+  private isExecutionLocked(execution: Execution) { return [...this.settlements.values()].some((period) => period.dealId === execution.dealId && period.currentRevision > 0 && execution.executionDate >= period.periodStart && execution.executionDate <= period.periodEnd) }
+
+  async insertDocument(input: InsertDocumentInput, actor: RicherActor) {
+    await this.assertDocumentTarget(input.linkedType, input.linkedId, actor)
+    const prior = input.replacesDocumentId ? this.documents.get(input.replacesDocumentId) : undefined
+    if (input.replacesDocumentId && (!prior || prior.linkedType !== input.linkedType || prior.linkedId !== input.linkedId || !prior.isCurrent)) throw new HttpError(409, '被替换的文件版本无效')
+    const documentKind = input.documentKind ?? 'supporting'
+    if (prior && input.linkedType === 'legal_contract' && documentKind === 'main_contract') throw new HttpError(409, '合同主件更新必须通过合同修订完成')
+    if (!prior && input.linkedType === 'legal_contract' && documentKind === 'main_contract' && [...this.documents.values()].some((document) => document.linkedType === 'legal_contract' && document.linkedId === input.linkedId && document.documentKind === 'main_contract' && document.isCurrent)) throw new HttpError(409, '合同已存在当前主件，请使用更新版本')
+    if (prior && prior.documentKind !== documentKind) throw new HttpError(400, '新版本必须保持相同资料类型')
+    if (prior && !input.changeReason?.trim()) throw new HttpError(400, '上传新版本必须填写变更原因')
+    if (prior) prior.isCurrent = false
+    const id = randomUUID(); const document: RicherDocument = { fileName: input.fileName, mimeType: input.mimeType, byteSize: input.byteSize, sha256: input.sha256, storageKey: input.storageKey, linkedType: input.linkedType, linkedId: input.linkedId, ownerAuthUserId: actor.authUserId, id, rootDocumentId: prior?.rootDocumentId ?? id, version: prior ? prior.version + 1 : 1, isCurrent: true, documentKind, changeReason: input.changeReason?.trim() || '', createdAt: new Date().toISOString() }
+    this.documents.set(document.id, document)
+    this.auditEvent(prior ? 'document.versioned' : 'document.created', 'document', document.id, actor)
+    return document
+  }
+
+  async assertDocumentTarget(linkedType: RicherDocument['linkedType'], linkedId: string, actor: RicherActor) {
+    if (linkedType === 'party') {
+      if (!this.parties.has(linkedId)) throw new HttpError(404, '文件关联对象不存在')
+      return
+    }
+    const dealId = linkedType === 'trade_deal' ? linkedId : linkedType === 'execution' ? this.executions.get(linkedId)?.dealId : linkedType === 'settlement_period' ? this.settlements.get(linkedId)?.dealId : this.legalContracts.get(linkedId)?.dealId
+    if (!dealId) throw new HttpError(404, '文件关联对象不存在')
+    this.requiredDeal(dealId, actor)
+  }
+
+  async listDocuments(actor: RicherActor) { const visible = await Promise.all([...this.documents.values()].map(async (document) => await this.getDocument(document.id, actor))); return visible.filter((document): document is RicherDocument => Boolean(document)) }
+  async getDocument(id: string, actor: RicherActor) {
+    const document = this.documents.get(id)
+    if (!document) return null
+    if (isGlobalReader(actor) || document.ownerAuthUserId === actor.authUserId) return document
+    const dealId = document.linkedType === 'trade_deal' ? document.linkedId : document.linkedType === 'execution' ? this.executions.get(document.linkedId)?.dealId : document.linkedType === 'settlement_period' ? this.settlements.get(document.linkedId)?.dealId : document.linkedType === 'legal_contract' ? this.legalContracts.get(document.linkedId)?.dealId : undefined
+    return dealId && this.deals.get(dealId)?.ownerAuthUserId === actor.authUserId ? document : null
+  }
+
+  async reportingSummary(actor: RicherActor) {
+    const executions = await this.listExecutions(actor)
+    const sum = (selector: (execution: Execution) => string) => sumDecimals(executions.map((execution) => DecimalValue.parse(selector(execution)))).toString(2)
+    const confirmedReceivable = [...this.settlements.values()].filter((period) => period.direction === 'receivable' && period.status === 'confirmed' && this.visibleDeal(this.deals.get(period.dealId)!, actor)).map((period) => period.revisions.at(-1)!.totalConfirmedAmount)
+    const confirmedPayable = [...this.settlements.values()].filter((period) => period.direction === 'payable' && period.status === 'confirmed' && this.visibleDeal(this.deals.get(period.dealId)!, actor)).map((period) => period.revisions.at(-1)!.totalConfirmedAmount)
+    return {
+      scope: isGlobalReader(actor) ? 'global' : 'owner', estimatedRevenueAmount: sum((row) => row.profitSnapshot.revenueAmount), estimatedPurchaseCostAmount: sum((row) => row.profitSnapshot.purchaseCostAmount),
+      estimatedFreightCostAmount: sum((row) => row.profitSnapshot.freightCostAmount), estimatedDirectCostAmount: sum((row) => row.profitSnapshot.allocatedDirectCostAmount), estimatedContributionMarginAmount: sum((row) => row.profitSnapshot.contributionMarginAmount),
+      estimatedNetReceivablePosition: sumDecimals(confirmedReceivable.map((value) => DecimalValue.parse(value)).concat(confirmedPayable.map((value) => DecimalValue.parse(value).multiply(DecimalValue.parse('-1'))))).toString(2),
+      executionCount: executions.length, generatedAt: new Date().toISOString(),
+    } satisfies ReportingSummary
+  }
+  async rebuildReporting(actor: RicherActor) { this.auditEvent('reporting.rebuilt', 'reporting_projection', 'all', actor); return this.reportingSummary(actor) }
+  async listAudit() { return [...this.audit].reverse() }
+}
+
+export function sha256Buffer(buffer: Buffer) { return createHash('sha256').update(buffer).digest('hex') }

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-if [[ "$#" -ne 25 ]]; then
-  echo "deploy-production-remote.sh expected 25 encoded arguments, received $#" >&2
+if [[ "$#" -ne 29 ]]; then
+  echo "deploy-production-remote.sh expected 29 encoded arguments, received $#" >&2
   exit 2
 fi
 
@@ -41,6 +41,10 @@ expenses_env_file="$(decode_arg "${22}")"
 fapiaorule_web_root="$(decode_arg "${23}")"
 fapiaorule_sqlite_path="$(decode_arg "${24}")"
 fapiaorule_storage_dir="$(decode_arg "${25}")"
+richer_web_root="$(decode_arg "${26}")"
+richer_env_file="$(decode_arg "${27}")"
+richer_storage_dir="$(decode_arg "${28}")"
+richer_backup_dir="$(decode_arg "${29}")"
 if [[ -z "$fapiaorule_storage_dir" && -n "$fapiaorule_sqlite_path" ]]; then
   fapiaorule_storage_dir="$(dirname "$fapiaorule_sqlite_path")/uploads"
 fi
@@ -70,6 +74,11 @@ require_systemd_unquoted_path TRADA_PASSAUTH_ENV_FILE "$passauth_env_file"
 require_systemd_unquoted_path TRADA_FORMDESK_AUTH_BRIDGE_ENV_FILE "$formdesk_auth_bridge_env_file"
 require_systemd_unquoted_path TRADA_SEAL_AUTH_BRIDGE_ENV_FILE "$seal_auth_bridge_env_file"
 require_systemd_unquoted_path TRADA_EXPENSES_ENV_FILE "$expenses_env_file"
+
+richer_project="${TRADA_RICHER_COMPOSE_PROJECT:-richer}"
+richer_candidate_image="trada-richer-candidate:$release_id"
+richer_stable_image="${TRADA_RICHER_STABLE_IMAGE:-trada-richer-app:latest}"
+richer_rollback_image="trada-richer-rollback:$release_id"
 
 stoka_env_file="$remote_root/backend/apps/stoka/.env"
 stoka_project="${TRADA_STOKA_COMPOSE_PROJECT:-stoka}"
@@ -124,6 +133,7 @@ selector_swapped=0
 formdesk_swapped=0
 seal_swapped=0
 expenses_swapped=0
+richer_swapped=0
 passauth_unit_swapped=0
 formdesk_unit_swapped=0
 seal_unit_swapped=0
@@ -138,6 +148,15 @@ stoka_env_had_legacy=0
 stoka_sanitized_env=""
 expenses_data_dir_created=0
 expenses_storage_dir_created=0
+richer_candidate_image_built=0
+richer_stable_tag_mutated=0
+richer_rollback_tag_created=0
+richer_container_switch_attempted=0
+richer_app_stopped=0
+previous_richer_container=""
+previous_richer_image=""
+previous_richer_running=0
+richer_backup_path=""
 maintenance_candidate="$rollback_root/nginx.trada-maintenance.conf"
 nginx_readable_snapshot="$rollback_root/nginx.site.readable"
 maintenance_live_backup="$rollback_root/nginx.maintenance-live"
@@ -749,6 +768,7 @@ restore_web_roots() {
   [[ "$formdesk_swapped" != 1 ]] || restore_one_web_root "$formdesk_web_root" "$formdesk_old" "${formdesk_live_present:-1}" || status=1
   [[ "$seal_swapped" != 1 ]] || restore_one_web_root "$seal_web_root" "$seal_old" "${seal_live_present:-1}" || status=1
   [[ "$expenses_swapped" != 1 ]] || restore_one_web_root "$expenses_web_root" "$expenses_old" "${expenses_live_present:-1}" || status=1
+  [[ "$richer_swapped" != 1 ]] || restore_one_web_root "$richer_web_root" "$richer_old" "${richer_live_present:-1}" || status=1
   [[ "$fapiaorule_static_retired" != 1 ]] || restore_fapiaorule_static_root || status=1
   return "$status"
 }
@@ -811,6 +831,25 @@ restore_stoka_container() {
     --env-file "$stoka_env_file" \
     -f "$previous_active_release/backend/apps/stoka/docker-compose.yml" \
     up -d --no-build
+}
+
+restore_richer_container() {
+  if [[ "$previous_richer_running" == 1 ]]; then
+    [[ -n "$previous_richer_image" ]] || return 1
+    if [[ "$richer_stable_tag_mutated" == 1 ]]; then
+      sudo docker image tag "$previous_richer_image" "$richer_stable_image" || return 1
+    fi
+    [[ "$richer_container_switch_attempted" == 1 || "$richer_app_stopped" == 1 ]] || return 0
+    sudo env RICHER_APP_IMAGE="${previous_richer_image}" docker compose -p "$richer_project" \
+      --env-file "$richer_env_file" \
+      -f "$previous_active_release/backend/apps/richer/docker-compose.yml" \
+      up -d --no-build || return 1
+  elif [[ "$richer_container_switch_attempted" == 1 ]]; then
+    sudo env RICHER_APP_IMAGE="$richer_stable_image" docker compose -p "$richer_project" \
+      --env-file "$richer_env_file" \
+      -f "$release_root/backend/apps/richer/docker-compose.yml" \
+      stop app postgres || return 1
+  fi
 }
 
 restore_nginx() {
@@ -887,6 +926,9 @@ verify_previous_services() {
   if [[ "$(sed -n '2p' "$rollback_root/expenses.state")" == active ]]; then
     wait_for_expenses_health rollback-expenses http://127.0.0.1:8794/internal/platform/health || status=1
   fi
+  if [[ "$previous_richer_running" == 1 ]]; then
+    wait_for_http_status rollback-richer http://127.0.0.1:8795/api/health '200' || status=1
+  fi
   return "$status"
 }
 
@@ -906,6 +948,7 @@ rollback_deployment() {
   fi
   restore_stoka_environment || rollback_status=1
   restore_stoka_container || rollback_status=1
+  restore_richer_container || rollback_status=1
   restore_web_roots || rollback_status=1
   restore_systemd_units || rollback_status=1
   verify_previous_services || rollback_status=1
@@ -929,7 +972,7 @@ rollback_deployment() {
 cleanup_failed_release() {
   local cleanup_status=0 path
   for path in \
-    "${passauth_stage:-}" "${selector_stage:-}" "${formdesk_stage:-}" "${seal_stage:-}" "${expenses_stage:-}" \
+    "${passauth_stage:-}" "${selector_stage:-}" "${formdesk_stage:-}" "${seal_stage:-}" "${expenses_stage:-}" "${richer_stage:-}" \
     "${passauth_unit_stage:-}" "${formdesk_unit_stage:-}" "${seal_unit_stage:-}" "${expenses_unit_stage:-}" \
     "${stoka_sanitized_env:-}"; do
     [[ -z "$path" ]] && continue
@@ -950,12 +993,22 @@ cleanup_failed_release() {
     echo "Rollback image cleanup failed: $stoka_rollback_image" >&2
     cleanup_status=1
   fi
+  if [[ "$richer_candidate_image_built" == 1 ]] &&
+    ! sudo docker image rm "$richer_candidate_image" >/dev/null 2>&1; then
+    echo "Candidate image cleanup failed: $richer_candidate_image" >&2
+    cleanup_status=1
+  fi
+  if [[ "$richer_rollback_tag_created" == 1 ]] &&
+    ! sudo docker image rm "$richer_rollback_image" >/dev/null 2>&1; then
+    echo "Rollback image cleanup failed: $richer_rollback_image" >&2
+    cleanup_status=1
+  fi
   return "$cleanup_status"
 }
 
 cleanup_success_artifacts() {
   local cleanup_status=0 path
-  for path in "$passauth_old" "$selector_old" "$formdesk_old" "$seal_old" "$expenses_old" \
+  for path in "$passauth_old" "$selector_old" "$formdesk_old" "$seal_old" "$expenses_old" "$richer_old" \
     "$systemd_unit_dir/.passauth.service.trada-old-$release_id" \
     "$systemd_unit_dir/.formdesk.service.trada-old-$release_id" \
     "$systemd_unit_dir/.seal.service.trada-old-$release_id" \
@@ -979,6 +1032,8 @@ cleanup_success_artifacts() {
   rm -rf -- "$rollback_root" || cleanup_status=1
   sudo docker image rm "$stoka_candidate_image" >/dev/null 2>&1 || cleanup_status=1
   [[ "$stoka_rollback_tag_created" != 1 ]] || sudo docker image rm "$stoka_rollback_image" >/dev/null 2>&1 || cleanup_status=1
+  sudo docker image rm "$richer_candidate_image" >/dev/null 2>&1 || cleanup_status=1
+  [[ "$richer_rollback_tag_created" != 1 ]] || sudo docker image rm "$richer_rollback_image" >/dev/null 2>&1 || cleanup_status=1
 
   local kept=0 candidate candidates
   if candidates="$(find "$releases_root" -mindepth 1 -maxdepth 1 -type d -print | sort -r)"; then
@@ -1070,6 +1125,25 @@ fi
 [[ -d "$previous_active_release" ]] || { echo "Previous active release is unavailable" >&2; exit 1; }
 [[ -r "$stoka_env_file" ]] || { echo "Stoka production env is not readable" >&2; exit 1; }
 
+verify_private_richer_env() {
+  sudo bash -c 'set -euo pipefail
+env_file="$1"
+env_dir="$(dirname -- "$env_file")"
+[[ -r "$env_file" && -f "$env_file" && ! -L "$env_file" ]]
+[[ "$(stat -c %u -- "$env_file")" == 0 ]]
+[[ "$(stat -c %a -- "$env_file")" == 600 ]]
+[[ -d "$env_dir" && ! -L "$env_dir" ]]
+[[ "$(stat -c %u -- "$env_dir")" == 0 ]]
+env_dir_mode="$(stat -c %a -- "$env_dir")"
+(( (8#$env_dir_mode & 0022) == 0 ))
+' bash "$richer_env_file" || {
+    echo "Richer production env must be a root-owned 0600 regular file in a root-owned non-writable directory" >&2
+    return 1
+  }
+}
+
+verify_private_richer_env
+
 cd "$release_root"
 npm ci
 checkpoint build
@@ -1106,6 +1180,26 @@ command -v pdftoppm >/dev/null || { echo "Expenses PDF preview dependency is mis
 cd "$release_root"
 node scripts/ops/expenses-production-preflight.mjs
 ' bash "$expenses_env_file" "$release_root" "$expenses_sqlite_path" "$expenses_storage_dir"
+}
+
+preflight_richer_production_env() {
+  verify_private_richer_env
+  sudo bash -c 'set -euo pipefail
+env_file="$1"
+storage_dir="$2"
+backup_dir="$3"
+expected_project="$4"
+[[ -r "$env_file" && ! -L "$env_file" ]] || { echo "Richer production env file is not readable" >&2; exit 1; }
+set -a; source "$env_file"; set +a
+[[ "${RICHER_DATABASE_NAME:-richer}" == *richer* ]] || { echo "Richer database name must identify Richer" >&2; exit 1; }
+[[ "${RICHER_DATABASE_USER:-richer_app}" == *richer* ]] || { echo "Richer database user must identify Richer" >&2; exit 1; }
+[[ "${RICHER_POSTGRES_PASSWORD:-}" =~ ^[A-Za-z0-9_-]{32,}$ ]] || { echo "RICHER_POSTGRES_PASSWORD must be a URL-safe secret of at least 32 characters" >&2; exit 1; }
+[[ "${RICHER_STORAGE_DIR:-}" == "$storage_dir" ]] || { echo "RICHER_STORAGE_DIR does not match the deploy reservation" >&2; exit 1; }
+[[ "${RICHER_BACKUP_DIR:-}" == "$backup_dir" ]] || { echo "RICHER_BACKUP_DIR does not match the deploy reservation" >&2; exit 1; }
+[[ "${RICHER_COMPOSE_PROJECT:-richer}" == "$expected_project" ]] || { echo "Richer compose project does not match the deploy reservation" >&2; exit 1; }
+[[ -d "$storage_dir" && ! -L "$storage_dir" ]] || { echo "Richer storage directory must be provisioned as a real directory" >&2; exit 1; }
+[[ -d "$backup_dir" && ! -L "$backup_dir" ]] || { echo "Richer backup directory must be provisioned as a real directory" >&2; exit 1; }
+' bash "$richer_env_file" "$richer_storage_dir" "$richer_backup_dir" "$richer_project"
 }
 
 read_passauth_sqlite_path() {
@@ -1201,8 +1295,24 @@ NODE
   echo "Verified deployment database backup retained at $deployment_backup_root"
 }
 
+create_richer_deployment_backup() {
+  [[ "$previous_richer_running" == 1 ]] || return 0
+  richer_backup_path="$richer_backup_dir/deploy-$release_id"
+  [[ ! -e "$richer_backup_path" && ! -L "$richer_backup_path" ]] || {
+    echo "Richer deployment backup already exists: $richer_backup_path" >&2
+    return 1
+  }
+  sudo bash "$release_root/backend/apps/richer/scripts/backup-production.sh" \
+    "$richer_env_file" "$richer_backup_path"
+  sudo test -s "$richer_backup_path/backup-manifest.json" || {
+    echo 'Verified Richer deployment backup manifest is missing.' >&2
+    return 1
+  }
+}
+
 preflight_passauth_production_env
 preflight_expenses_production_env
+preflight_richer_production_env
 command -v soffice >/dev/null 2>&1 || { echo 'LibreOffice soffice is required before deployment' >&2; exit 1; }
 sudo test -s "$formdesk_auth_bridge_env_file" || { echo 'FormDesk auth bridge env must exist before deployment' >&2; exit 1; }
 sudo test -s "$seal_auth_bridge_env_file" || { echo 'Seal auth bridge env must exist before deployment' >&2; exit 1; }
@@ -1212,6 +1322,7 @@ stage_web_root "$release_root/frontend/apps/platform/static" "$trada_selector_ro
 stage_web_root "$release_root/frontend/apps/formdesk/dist" "$formdesk_web_root" formdesk
 stage_web_root "$release_root/frontend/apps/seal/dist" "$seal_web_root" seal
 stage_web_root "$release_root/frontend/apps/expenses/dist" "$expenses_web_root" expenses
+stage_web_root "$release_root/frontend/apps/richer/dist" "$richer_web_root" richer
 
 release_root_unit="$(systemd_escape "$release_root")"
 passauth_env_file_unit="$(systemd_escape "$passauth_env_file")"
@@ -1369,6 +1480,20 @@ previous_stoka_container="$(sudo docker compose -p "$stoka_project" --env-file "
 previous_stoka_image="$(sudo docker inspect --format '{{.Image}}' "$previous_stoka_container")"
 [[ -n "$previous_stoka_image" ]] || { echo 'Running Stoka app image was not found' >&2; exit 1; }
 
+sudo env RICHER_APP_IMAGE="$richer_stable_image" docker compose -p "$richer_project" \
+  --env-file "$richer_env_file" \
+  -f "$release_root/backend/apps/richer/docker-compose.yml" \
+  config --quiet
+previous_richer_container="$(sudo env RICHER_APP_IMAGE="$richer_stable_image" docker compose -p "$richer_project" \
+  --env-file "$richer_env_file" \
+  -f "$release_root/backend/apps/richer/docker-compose.yml" \
+  ps -q app)"
+if [[ -n "$previous_richer_container" ]]; then
+  previous_richer_running=1
+  previous_richer_image="$(sudo docker inspect --format '{{.Image}}' "$previous_richer_container")"
+  [[ -n "$previous_richer_image" ]] || { echo 'Running Richer app image was not found' >&2; exit 1; }
+fi
+
 stoka_sanitized_env="$stoka_env_file.trada-sanitized-$release_id"
 sudo install -m 600 /dev/null "$stoka_sanitized_env"
 sudo awk '!/^STOKA_INITIAL_ADMIN_PASSWORD=/' "$stoka_env_file" | sudo tee "$stoka_sanitized_env" >/dev/null
@@ -1393,6 +1518,9 @@ elif sudo test -e "$systemd_unit_dir/expenses.service"; then
   exit 1
 fi
 wait_for_http_status baseline-stoka http://127.0.0.1:3000/api/health '200'
+if [[ "$previous_richer_running" == 1 ]]; then
+  wait_for_http_status baseline-richer http://127.0.0.1:8795/api/health '200'
+fi
 
 sudo docker compose -p "$stoka_project" --env-file "$stoka_sanitized_env" -f "$release_root/backend/apps/stoka/docker-compose.yml" config --quiet
 sudo docker build \
@@ -1401,6 +1529,12 @@ sudo docker build \
   --tag "$stoka_candidate_image" \
   "$release_root"
 stoka_candidate_image_built=1
+sudo docker build \
+  --build-arg VITE_API_BASE_PATH=/trada/richer/api \
+  --file "$release_root/backend/apps/richer/Dockerfile" \
+  --tag "$richer_candidate_image" \
+  "$release_root"
+richer_candidate_image_built=1
 node "$release_root/scripts/ops/verify-forward-compatible-schema.mjs" "$previous_active_release" "$release_root"
 passauth_sqlite_path="$(read_passauth_sqlite_path)"
 acquire_stoka_deploy_locks
@@ -1438,6 +1572,15 @@ if ! run_with_stoka_lock_watchdog activate_trada_maintenance "$nginx_site_bak"; 
 fi
 maintenance_active=1
 checkpoint maintenance-active
+if [[ "$previous_richer_running" == 1 ]]; then
+  richer_app_stopped=1
+  sudo env RICHER_APP_IMAGE="$previous_richer_image" docker compose -p "$richer_project" \
+    --env-file "$richer_env_file" \
+    -f "$release_root/backend/apps/richer/docker-compose.yml" \
+    stop app
+  run_with_stoka_lock_watchdog create_richer_deployment_backup
+fi
+checkpoint after-richer-backup
 if [[ "$fapiaorule_retirement_needed" == 1 ]]; then
   if [[ "$fapiaorule_unit_present" == 1 ]]; then
     run_with_stoka_lock_watchdog sudo systemctl stop fapiaorule
@@ -1466,6 +1609,8 @@ swap_web_root "$seal_web_root" "$seal_stage" "$seal_old" seal_swapped
 checkpoint after-seal-swap
 swap_web_root "$expenses_web_root" "$expenses_stage" "$expenses_old" expenses_swapped
 checkpoint after-expenses-swap
+swap_web_root "$richer_web_root" "$richer_stage" "$richer_old" richer_swapped
+checkpoint after-richer-swap
 
 for service in passauth formdesk seal expenses; do
   live="$systemd_unit_dir/$service.service"
@@ -1510,6 +1655,20 @@ fi
 echo 'Deploy risk: FormDesk login smoke test required after Secure cookie cutover behind Nginx TLS.'
 assert_stoka_deploy_locks_held
 
+if [[ "$previous_richer_running" == 1 ]]; then
+  richer_rollback_tag_created=1
+  run_with_stoka_lock_watchdog sudo docker image tag "$previous_richer_image" "$richer_rollback_image"
+fi
+richer_stable_tag_mutated=1
+run_with_stoka_lock_watchdog sudo docker image tag "$richer_candidate_image" "$richer_stable_image"
+richer_container_switch_attempted=1
+run_with_stoka_lock_watchdog sudo env RICHER_APP_IMAGE="$richer_stable_image" docker compose -p "$richer_project" \
+  --env-file "$richer_env_file" \
+  -f "$release_root/backend/apps/richer/docker-compose.yml" \
+  up -d --no-build
+run_with_stoka_lock_watchdog wait_for_http_status richer http://127.0.0.1:8795/api/health '200'
+assert_stoka_deploy_locks_held
+
 run_with_stoka_lock_watchdog sudo docker compose -p "$stoka_project" --env-file "$stoka_env_file" -f "$release_root/backend/apps/stoka/docker-compose.yml" config --quiet
 stoka_rollback_tag_created=1
 run_with_stoka_lock_watchdog sudo docker image tag "$previous_stoka_image" "$stoka_rollback_image"
@@ -1531,12 +1690,14 @@ run_with_stoka_lock_watchdog wait_for_http_status formdesk-edge https://127.0.0.
 run_with_stoka_lock_watchdog wait_for_http_status stoka-edge https://127.0.0.1/trada/stoka/ '200' insecure
 run_with_stoka_lock_watchdog wait_for_http_status seal-edge https://127.0.0.1/trada/seal/ '200' insecure
 run_with_stoka_lock_watchdog wait_for_http_status expenses-edge https://127.0.0.1/trada/expenses/ '200' insecure
+run_with_stoka_lock_watchdog wait_for_http_status richer-edge https://127.0.0.1/trada/richer/ '200' insecure
 run_with_stoka_lock_watchdog wait_for_http_status public-trada-selector "$public_origin/trada/" '200'
 run_with_stoka_lock_watchdog wait_for_http_status public-passauth "$public_origin/trada/passauth/" '200'
 run_with_stoka_lock_watchdog wait_for_http_status public-formdesk "$public_origin/trada/formdesk/" '200'
 run_with_stoka_lock_watchdog wait_for_http_status public-stoka "$public_origin/trada/stoka/" '200'
 run_with_stoka_lock_watchdog wait_for_http_status public-seal "$public_origin/trada/seal/" '200'
 run_with_stoka_lock_watchdog wait_for_http_status public-expenses "$public_origin/trada/expenses/" '200'
+run_with_stoka_lock_watchdog wait_for_http_status public-richer "$public_origin/trada/richer/" '200'
 run_with_stoka_lock_watchdog wait_for_http_status public-fapiao-retired "$public_origin/trada/fapiao/" '404'
 run_with_stoka_lock_watchdog wait_for_http_status public-fapiaorule-retired "$public_origin/trada/fapiaorule/" '404'
 assert_stoka_deploy_locks_held

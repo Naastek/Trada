@@ -1,0 +1,55 @@
+# Trada 开发规范
+
+本文是开发者与 coding agent 共用的日常工作入口。它只定义工作流和完成标准，不复制领域规则、UI 细节或生产 runbook。
+
+## 规范层级
+
+发生表述冲突时，按以下顺序判断：
+
+1. `AGENTS.md`：仓库硬约束、数据安全、权限边界、提交与部署授权。
+2. 目标应用 README 与领域文档：应用行为和领域不变量。
+3. `docs/ui/trada-ui-design-system.md`：所有当前和未来 Trada 前端的 UI 唯一规范。
+4. `frontend/packages/ui/README.md`：`@trada/ui` 的包边界、公开入口和维护方式。
+5. `docs/checklists/`：Review 与回归执行清单，不定义新规则。
+
+审计报告、实施计划、执行台账和 release handoff 只记录历史证据，不能覆盖上述当前规范。
+
+## 标准工作流
+
+1. **Grounding**：读取根 README、目标应用 README/package.json、相关领域文档、测试和当前实现；用 `git status --short` 保留用户已有改动。
+2. **Scope**：明确目标应用、共享层、数据边界、权限边界以及是否需要前端入口。不要因文件相似就上移共享模块。
+3. **Implement**：保持改动小而聚焦；复用现有目录、命名、错误处理和测试方式。共享 UI 变更先确认授权，并检查全部 runtime-enabled 前端。
+4. **Verify**：先跑聚焦测试，再按影响范围跑 lint、build、架构与边界门禁。环境限制与产品回归要分开记录。
+5. **Deliver**：报告变更范围、验证证据、未覆盖风险。提交、push、部署是三个不同授权动作；Trada 的 commit 会触发生产部署，未经确认不得提交。
+
+## 变更范围与最小验证
+
+| 变更范围 | 最小验证 |
+|---|---|
+| 纯文档 | 链接/路径检查、`git diff --check`；规范类文档再跑相关治理测试 |
+| 单应用 | 目标应用聚焦测试 + `lint` 或 `build`，按风险补齐另一项 |
+| `@trada/ui` 或跨应用 UI | `npm --workspace ./frontend/packages/ui test`、`npm run lint:web`、`npm run build:web`、`npm run verify:architecture` |
+| 跨应用/共享 package/架构 | `npm run verify:architecture`、`npm run check:boundaries`，再运行受影响的 test/lint/build |
+| 数据迁移、seed、财务、库存、权限、认证 | 对应回归测试 + 服务端校验/事务/越权检查；严格遵守 `AGENTS.md` 的数据安全硬约束 |
+| 部署或生产配置 | 对应 ops 测试、备份/回滚准备、部署后独立健康与受保护路由验证 |
+
+命令通过只证明已覆盖的契约，不替代必要的登录态、权限、窄屏、焦点或真实业务流程验收。
+
+## Definition of Done
+
+- 行为、接口、权限、数据和 UI 边界与现有架构一致。
+- Medium 及以上修复有可重复回归测试；新增行为有对应测试或明确验证证据。
+- 新增后端能力已判断 required field、workflow action、permission、error code、async job 是否需要前端入口；无需入口时记录明确豁免原因。
+- 没有提交密钥、生产环境、数据库、备份、上传文件或本地会话产物。
+- 文档描述当前事实；计划和历史结论有明确状态，不与当前规范并列冒充 source of truth。
+- 最终交付列出已运行和未运行的验证；未获授权时不 commit、不 push、不部署。
+
+## 快速入口
+
+- UI 规范与例外：[Trada UI 设计系统](ui/trada-ui-design-system.md)
+- UI 文档地图：[UI 文档索引](ui/README.md)
+- 架构边界：[Dependency Boundaries](architecture/dependency-boundaries.md)
+- 认证边界：[Auth Boundaries](architecture/auth-boundaries.md)
+- Stoka 规则：[Stoka Rules](domain/stoka-rules.md)
+- PR Review：[PR Review Checklist](checklists/PR_REVIEW_CHECKLIST.md)
+- 回归：[Regression Checklist](checklists/REGRESSION_CHECKLIST.md)

@@ -136,6 +136,32 @@ export const RAW_TRADA_APP_MANIFEST = {
                     "server"
                 ]
             }
+        },
+        {
+            "key": "richer",
+            "technicalKey": "richer",
+            "label": "Richer",
+            "kind": "business-app",
+            "lifecycle": "active",
+            "runtimeEnabled": true,
+            "grantable": true,
+            "localPort": 8795,
+            "publicBasePath": "/trada/richer/",
+            "apiBasePath": "/trada/richer/api",
+            "frontend": {
+                "workspace": "frontend/apps/richer",
+                "packageName": "@trada/richer-web",
+                "sourceRoots": [
+                    "src"
+                ]
+            },
+            "backend": {
+                "workspace": "backend/apps/richer",
+                "packageName": "@trada/richer-api",
+                "sourceRoots": [
+                    "server"
+                ]
+            }
         }
     ]
 };

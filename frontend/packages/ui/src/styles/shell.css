@@ -1,7 +1,7 @@
 /* Shared app shell chrome: sidebar base, nav items, software-switch menu, footer,
    mobile header/menu and the permission-debug notice. Used by Trada web apps.
-   Each app keeps its own sidebar-collapse modifier and nav grouping locally because
-   those genuinely diverge (Stoka groups by domain; FormDesk splits main/account). */
+   Each app keeps only its nav grouping locally because those genuinely diverge
+   (Stoka groups by domain; FormDesk splits main/account). */
 
 .app-shell {
   display: grid;
@@ -27,6 +27,49 @@
   padding: 18px 14px;
   background: var(--color-sidebar-bg);
   color: var(--color-sidebar-text);
+}
+
+.sidebar-top {
+  width: 100%;
+  min-height: 34px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.sidebar-top > .sidebar-collapse-button {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.app-shell--sidebar-collapsed .sidebar {
+  align-items: center;
+  padding-inline: 12px;
+}
+
+.app-shell--sidebar-collapsed .sidebar-top {
+  grid-template-columns: 1fr;
+  justify-items: center;
+}
+
+.app-shell--sidebar-collapsed .sidebar-collapse-button {
+  grid-column: 1;
+  place-self: center;
+}
+
+.app-shell--sidebar-collapsed .brand-block,
+.app-shell--sidebar-collapsed .sidebar-footer div {
+  display: none;
+}
+
+.app-shell--sidebar-collapsed .nav-item span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }
 
 .brand-block {
