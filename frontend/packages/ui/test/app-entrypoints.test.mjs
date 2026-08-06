@@ -34,16 +34,16 @@ test('runtime-enabled app icons use the inspectable shared browser-identity asse
   for (const app of runtimeEnabledApps) {
     const source = appIndexes.get(app.key)
     const option = appSwitchOptions.get(app.key)
-    const iconUrl = new URL(`${app.frontend.workspace}/public/favicon.svg`, repoRoot)
+    const iconUrl = new URL(`${app.frontend.workspace}/public/assets/favicon.svg`, repoRoot)
     assert.match(
       source,
-      /<link\s+rel="icon"\s+type="image\/svg\+xml"\s+href="\.\/favicon\.svg"\s*\/?>/,
-      `${app.key} must use its public/favicon.svg browser identity asset`,
+      /<link\s+rel="icon"\s+type="image\/svg\+xml"\s+href="\.\/assets\/favicon\.svg"\s*\/?>/,
+      `${app.key} must use its routed public/assets/favicon.svg browser identity asset`,
     )
     assert.equal(
       existsSync(iconUrl),
       true,
-      `${app.key} must provide public/favicon.svg`,
+      `${app.key} must provide public/assets/favicon.svg`,
     )
     assert.ok(option, `${app.key} must have shared App switch presentation metadata`)
     assert.match(

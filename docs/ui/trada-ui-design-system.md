@@ -215,11 +215,11 @@ Trada 统一只使用松石绿主题。颜色由共享 `:root` 设计 token 提�
 ### 浏览器标签与应用标识（硬规则）
 
 - 浏览器标签是 App 壳层的一部分，不是各应用可省略的装饰。所有 `runtimeEnabled` 前端和 `/trada/` 静态应用切换器必须在 HTML `<head>` 中显式声明一个 SVG favicon 和一个非空 `<title>`；不得依赖浏览器隐式请求 `/favicon.ico`。
-- 六个运行中 App 的入口统一使用 `<link rel="icon" type="image/svg+xml" href="./favicon.svg" />`，资源位于各自 `public/favicon.svg`。应用切换器使用同一相对路径契约，资源位于 `frontend/apps/platform/static/favicon.svg`。不使用内联 data URI，确保标识可检查、可缓存且构建/部署遗漏能被测试发现。
+- 六个运行中 App 的入口统一使用 `<link rel="icon" type="image/svg+xml" href="./assets/favicon.svg" />`，资源位于各自 `public/assets/favicon.svg`。应用切换器使用 `<link rel="icon" type="image/svg+xml" href="./assets/trada-favicon.svg" />`，资源位于 `frontend/apps/platform/public/assets/trada-favicon.svg`。浏览器身份资源必须落在部署配置显式提供的 `/assets/` 静态资源路由内，禁止放在会被 SPA fallback 接管的入口根路径；不使用内联 data URI，确保标识可检查、可缓存且构建/部署遗漏能被测试发现。
 - favicon 视觉语法统一为 `32 × 32` SVG、`7px` 圆角、`#15241f` 背景和 `#f1f5ec` 主图形；每个运行中 App 使用可区分的无字体路径图形，不得用 `<text>` 依赖本机字体。业务图形可以不同，但不能另建配色、画布或圆角体系。
 - App 标签标题与软件切换器共用身份来源，格式为 `<软件名称> · <短动作>`，例如 `Richer · 管理会计`。名称取自 App manifest，短动作取自共享 App switch presentation；不得在 HTML 中另造不同的软件名或业务口径。根应用切换器固定为 `Trada · 应用切换器`。
 - 新 App 脚手架先生成符合画布和配色的 Trada 占位图标；申请 `runtimeEnabled=true` 前必须替换为可区分的 App 图形、补齐共享 App switch presentation，并通过浏览器身份护栏。
-- 防回归清单必须从 `packages/shared/src/app-manifest.json` 的 `runtimeEnabled` 项派生，禁止手写固定数量的应用数组。护栏位于 `frontend/packages/ui/test/app-entrypoints.test.mjs`；静态切换器另由 `frontend/apps/platform/static/index.test.mjs` 覆盖。
+- 防回归清单必须从 `packages/shared/src/app-manifest.json` 的 `runtimeEnabled` 项派生，禁止手写固定数量的应用数组。护栏位于 `frontend/packages/ui/test/app-entrypoints.test.mjs`；静态切换器另由 `frontend/apps/platform/static/index.test.mjs` 覆盖；入口引用与 Nginx 静态资源路由的契约由 `docs/ops/nginx-trada-dual-app.test.mjs` 覆盖。
 
 ### 文件上传与文案（硬规则）
 

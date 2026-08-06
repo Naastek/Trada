@@ -5,6 +5,18 @@ import test from 'node:test'
 
 const config = await readFile(new URL('./nginx-trada-dual-app.conf', import.meta.url), 'utf8')
 const selectorHtml = await readFile(new URL('../../frontend/apps/platform/static/index.html', import.meta.url), 'utf8')
+const appManifest = JSON.parse(
+  await readFile(new URL('../../packages/shared/src/app-manifest.json', import.meta.url), 'utf8'),
+)
+const runtimeEnabledApps = appManifest.apps.filter((app) => app.runtimeEnabled)
+const appEntryHtml = Object.fromEntries(
+  await Promise.all(
+    runtimeEnabledApps.map(async (app) => [
+      app.key,
+      await readFile(new URL(`../../${app.frontend.workspace}/index.html`, import.meta.url), 'utf8'),
+    ]),
+  ),
+)
 const selectorInlineScript = selectorHtml.match(/<script>([\s\S]*?)<\/script>/)?.[1]
 assert.ok(selectorInlineScript, 'expected selector inline script')
 const selectorScriptHash = `sha256-${createHash('sha256').update(selectorInlineScript).digest('base64')}`
@@ -147,6 +159,20 @@ test('PassAuth hashed assets are cacheable from both login and /passauth shells'
   assert.match(locationBlock('/trada/assets/'), /Cache-Control\s+"public, max-age=31536000, immutable";/)
   assert.match(locationBlock('/trada/passauth/assets/'), /root\s+\/path\/to\/trada-web-roots;/)
   assert.match(locationBlock('/trada/passauth/assets/'), /Cache-Control\s+"public, max-age=31536000, immutable";/)
+})
+
+test('browser identity assets use routes that Nginx serves as files', () => {
+  assert.match(selectorHtml, /<link rel="icon" type="image\/svg\+xml" href="\.\/assets\/trada-favicon\.svg" \/>/)
+  assert.match(locationBlock('/trada/assets/'), /try_files\s+\$uri\s+=404;/)
+
+  for (const [appKey, html] of Object.entries(appEntryHtml)) {
+    assert.match(
+      html,
+      /<link rel="icon" type="image\/svg\+xml" href="\.\/assets\/favicon\.svg" \/>/,
+      `expected ${appKey} favicon to use its routed assets directory`,
+    )
+    assert.ok(locationBlock(`/trada/${appKey}/assets/`), `expected ${appKey} assets route`)
+  }
 })
 
 test('Seal hashed assets use immutable caching from /path/to/trada-web-roots', () => {

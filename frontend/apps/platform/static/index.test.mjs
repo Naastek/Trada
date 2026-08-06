@@ -11,7 +11,7 @@ import {
 } from '../../../packages/ui/test/css-test-utils.mjs'
 
 const html = await readFile(new URL('./index.html', import.meta.url), 'utf8')
-const favicon = await readFile(new URL('./favicon.svg', import.meta.url), 'utf8')
+const favicon = await readFile(new URL('../public/assets/trada-favicon.svg', import.meta.url), 'utf8')
 const formDeskApp = await readFile(new URL('../../formdesk/src/App.tsx', import.meta.url), 'utf8')
 const formDeskStyles = await readFile(new URL('../../formdesk/src/App.css', import.meta.url), 'utf8')
 const sealApp = await readFile(new URL('../../seal/src/App.tsx', import.meta.url), 'utf8')
@@ -104,7 +104,7 @@ test('root page shows an authenticated app switcher and keeps the login fallback
 })
 
 test('root page exposes the same explicit browser identity contract as runtime Apps', () => {
-  assert.match(html, /<link rel="icon" type="image\/svg\+xml" href="\.\/favicon\.svg" \/>/)
+  assert.match(html, /<link rel="icon" type="image\/svg\+xml" href="\.\/assets\/trada-favicon\.svg" \/>/)
   assert.match(html, /<title>Trada · 应用切换器<\/title>/)
   assert.match(favicon, /viewBox="0 0 32 32"/)
   assert.match(favicon, /<rect\b[^>]*rx="7"[^>]*fill="#15241f"/)

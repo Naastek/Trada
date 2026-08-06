@@ -1357,13 +1357,13 @@ Add \`@trada/contracts\` only for a real cross-package DTO, and \`@trada/backend
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg" />
     <title>${htmlText(label)}</title>
   </head>
   <body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body>
 </html>
 `],
-    [`frontend/apps/${key}/public/favicon.svg`, renderScaffoldFavicon()],
+    [`frontend/apps/${key}/public/assets/favicon.svg`, renderScaffoldFavicon()],
     [`frontend/apps/${key}/eslint.config.js`, "import { tradaReactEslintConfig } from '../../../tooling/config-presets/eslint.js'\n\nexport default tradaReactEslintConfig()\n"],
     [`frontend/apps/${key}/tsconfig.json`, json({ files: [], references: [{ path: './tsconfig.app.json' }] })],
     [`frontend/apps/${key}/tsconfig.app.json`, json({
