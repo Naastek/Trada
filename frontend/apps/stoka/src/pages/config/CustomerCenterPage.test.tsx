@@ -96,6 +96,16 @@ describe('CustomerCenterPage', () => {
     expect(layoutRule).not.toContain('360px')
   })
 
+  it('keeps desktop customer rows compact with selection and actions on one line', () => {
+    const rowRule = statusConfigStyles.match(/\.customer-list-row\s*\{([^}]*)\}/)?.[1] ?? ''
+    const actionRule = statusConfigStyles.match(/\.customer-list-row \.table-actions\s*\{([^}]*)\}/)?.[1] ?? ''
+    const activeRules = [...statusConfigStyles.matchAll(/\.customer-list-row--active\s*\{([^}]*)\}/g)].map((match) => match[1])
+
+    expect(rowRule).toContain('grid-template-columns: minmax(0, 1fr) auto')
+    expect(actionRule).not.toContain('padding: 0 9px 7px')
+    expect(activeRules.some((rule) => rule.includes('inset 3px 0 0 var(--color-brand)'))).toBe(true)
+  })
+
   it('uses the backend generated customer code when adding a guided customer', async () => {
     const user = userEvent.setup()
     const reload = vi.fn(async () => undefined)
@@ -140,6 +150,7 @@ describe('CustomerCenterPage', () => {
 
     const activeCustomer = screen.getByRole('button', { name: /塔斯汀 1 SKU/ })
     expect(activeCustomer.closest('.customer-list-row')).toHaveClass('customer-list-row--active')
+    expect(activeCustomer).toHaveAttribute('aria-current', 'true')
     expect(within(activeCustomer).getByText('塔')).toHaveClass('customer-list-row__avatar')
     expect(within(activeCustomer).getByText('1 SKU')).toHaveClass('customer-list-row__sku-count')
     expect(within(activeCustomer).queryByText('CUST-001')).not.toBeInTheDocument()
@@ -149,6 +160,7 @@ describe('CustomerCenterPage', () => {
     expect(within(customerList).queryByRole('button', { name: /塔斯汀/ })).not.toBeInTheDocument()
     await user.click(within(customerList).getByRole('button', { name: /正新鸡排 1 SKU/ }))
     expect(within(customerList).getByRole('button', { name: /正新鸡排 1 SKU/ }).closest('.customer-list-row')).toHaveClass('customer-list-row--active')
+    expect(within(customerList).getByRole('button', { name: /正新鸡排 1 SKU/ })).toHaveAttribute('aria-current', 'true')
     expect(screen.queryByText('CUST-002')).not.toBeInTheDocument()
   })
 

@@ -414,6 +414,7 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
                   return (
                     <div className={active ? 'customer-list-row customer-list-row--active' : 'customer-list-row'} key={row.id} role="listitem">
                       <button
+                        aria-current={active ? 'true' : undefined}
                         aria-label={`${row.customer_name} ${skuCount} SKU`}
                         className="customer-list-row__main"
                         type="button"

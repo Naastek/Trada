@@ -460,9 +460,9 @@ code {
 
 .customer-list-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: 4px;
+  gap: 8px;
   border: 1px solid transparent;
   border-radius: var(--radius);
   background: transparent;
@@ -473,6 +473,10 @@ code {
 .customer-list-row--active {
   border-color: var(--color-border-panel);
   background: var(--color-surface-active);
+}
+
+.customer-list-row--active {
+  box-shadow: inset 3px 0 0 var(--color-brand);
 }
 
 .customer-list-row__main {
@@ -537,7 +541,18 @@ code {
 
 .customer-list-row .table-actions {
   justify-content: flex-end;
-  padding: 0 9px 7px;
+  padding-right: 8px;
+}
+
+@media (max-width: 640px) {
+  .customer-list-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+
+  .customer-list-row .table-actions {
+    padding: 0 8px 8px;
+  }
 }
 
 .customer-product-family {
