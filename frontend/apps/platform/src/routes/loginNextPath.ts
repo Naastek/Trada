@@ -22,7 +22,6 @@ export type LoginDestinationOption = {
 }
 
 export const LOGIN_APP_DESTINATIONS: readonly LoginDestinationOption[] = TRADA_APP_SWITCH_OPTIONS
-  .filter((option) => option.key !== 'passauth')
   .map((option) => ({
     id: option.key,
     label: option.label,

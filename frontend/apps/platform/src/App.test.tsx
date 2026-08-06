@@ -1304,14 +1304,14 @@ describe('PassAuth UI', () => {
 
     expect(stokaOption).toBeChecked()
     expect(stokaOption).toHaveAttribute('value', '/trada/stoka/?view=inventory')
-    expect(within(destinationGroup).getAllByRole('radio')).toHaveLength(5)
+    expect(within(destinationGroup).getAllByRole('radio')).toHaveLength(6)
     expect(within(destinationGroup).queryByRole('radio', { name: /Trada 平台.*总入口/i })).not.toBeInTheDocument()
     expect(within(destinationGroup).getByRole('radio', { name: /FormDesk.*制单/i })).toBeInTheDocument()
     expect(within(destinationGroup).getByRole('radio', { name: /Stoka.*计划/i })).toBeInTheDocument()
     expect(within(destinationGroup).getByRole('radio', { name: /Seal.*用印/i })).toBeInTheDocument()
     expect(within(destinationGroup).getByRole('radio', { name: /Expenses.*报销/i })).toBeInTheDocument()
     expect(within(destinationGroup).getByRole('radio', { name: /管理会计/i })).toBeInTheDocument()
-    expect(within(destinationGroup).queryByRole('radio', { name: /PassAuth.*账号/i })).not.toBeInTheDocument()
+    expect(within(destinationGroup).getByRole('radio', { name: /PassAuth.*账号/i })).toBeInTheDocument()
     expect(within(destinationGroup).queryByText(/默认优先回到登录前页面/i)).not.toBeInTheDocument()
   })
 
@@ -1331,9 +1331,33 @@ describe('PassAuth UI', () => {
     const destinationGroup = await screen.findByRole('radiogroup', { name: /登录后打开/i })
 
     expect(within(destinationGroup).getByRole('radio', { name: /FormDesk.*制单/i })).toBeChecked()
-    expect(within(destinationGroup).getAllByRole('radio')).toHaveLength(5)
+    expect(within(destinationGroup).getAllByRole('radio')).toHaveLength(6)
     expect(within(destinationGroup).getByRole('radio', { name: /Expenses.*报销/i })).toBeInTheDocument()
     expect(within(destinationGroup).getByRole('radio', { name: /管理会计/i })).toBeInTheDocument()
+  })
+
+  it('keeps every App available when the login entry comes from PassAuth', async () => {
+    window.history.replaceState(null, '', '/trada/login?next=/trada/passauth/')
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input) === '/trada/passauth/api/auth/me') {
+        return jsonResponse({ account: null })
+      }
+
+      throw new Error(`Unexpected request: ${String(input)}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    render(<App />)
+
+    const destinationGroup = await screen.findByRole('radiogroup', { name: /登录后打开/i })
+
+    expect(within(destinationGroup).getAllByRole('radio')).toHaveLength(6)
+    expect(within(destinationGroup).getByRole('radio', { name: /PassAuth.*账号/i })).toBeChecked()
+    expect(within(destinationGroup).getByRole('radio', { name: /FormDesk.*制单/i })).toBeInTheDocument()
+    expect(within(destinationGroup).getByRole('radio', { name: /Stoka.*计划/i })).toBeInTheDocument()
+    expect(within(destinationGroup).getByRole('radio', { name: /Seal.*用印/i })).toBeInTheDocument()
+    expect(within(destinationGroup).getByRole('radio', { name: /Expenses.*报销/i })).toBeInTheDocument()
+    expect(within(destinationGroup).getByRole('radio', { name: /Richer.*管理会计/i })).toBeInTheDocument()
   })
 
   it('uses the matching software shortcut directly instead of a duplicate return option', async () => {
@@ -1354,7 +1378,7 @@ describe('PassAuth UI', () => {
     expect(within(destinationGroup).getAllByRole('radio', { checked: true })).toHaveLength(1)
     expect(within(destinationGroup).queryByRole('radio', { name: /回到登录前页面.*Stoka/i })).not.toBeInTheDocument()
     expect(within(destinationGroup).getByRole('radio', { name: /Stoka.*计划/i })).toBeChecked()
-    expect(within(destinationGroup).queryByRole('radio', { name: /PassAuth.*账号/i })).not.toBeInTheDocument()
+    expect(within(destinationGroup).getByRole('radio', { name: /PassAuth.*账号/i })).toBeInTheDocument()
   })
 
   it('admin can inspect another account permission debug view without impersonating it', async () => {
@@ -1558,7 +1582,8 @@ describe('PassAuth UI', () => {
 
     const loginButton = screen.getByRole('button', { name: /^登录$/i })
     expect(loginButton).toBeEnabled()
-    expect(screen.queryByRole('radiogroup', { name: /登录后打开/i })).not.toBeInTheDocument()
+    const destinationGroup = screen.getByRole('radiogroup', { name: /登录后打开/i })
+    expect(within(destinationGroup).getByRole('radio', { name: /PassAuth.*账号/i })).toBeChecked()
     await user.click(loginButton)
 
     expect(await screen.findByRole('heading', { name: /我的账号/i })).toBeInTheDocument()
