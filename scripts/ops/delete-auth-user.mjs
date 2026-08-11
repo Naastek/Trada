@@ -5785,6 +5785,9 @@ function backupFapiaoErasureAdapter({
   paths,
   afterFapiaoMetadataSnapshot,
 }) {
+  if (inspectFapiaoRetirementState(options).retired) {
+    return { fapiaorule: null, fapiaoruleFiles: null }
+  }
   if (!options.authUserId) {
     return {
       fapiaorule: {
@@ -5815,6 +5818,36 @@ function backupFapiaoErasureAdapter({
       databaseIdentity: 'fapiaorule-files', format: 'sqlite3', schemaIdentity: 'fapiaorule_deleted_batch_files', source: 'fapiaorule-storage',
     },
   }
+}
+
+export function inspectFapiaoRetirementState(options) {
+  const sqlitePresent = pathEntryExistsNoFollow(options.fapiaoruleSqlite)
+  const sqliteSidecarPresent = ['-wal', '-shm', '-journal']
+    .some((suffix) => pathEntryExistsNoFollow(`${options.fapiaoruleSqlite}${suffix}`))
+  const storagePresent = typeof options.fapiaoruleStorageDir === 'string' &&
+    pathEntryExistsNoFollow(options.fapiaoruleStorageDir)
+  if (!sqlitePresent && (sqliteSidecarPresent || storagePresent)) {
+    throw new Error(
+      'Retired Fapiao data is incomplete: SQLite sidecars or upload storage remain after the database was removed',
+    )
+  }
+  return {
+    retired: !sqlitePresent,
+    skipped: !sqlitePresent,
+  }
+}
+
+function purgeFapiaoErasureAdapter({ options, apply, backups }) {
+  const retirement = inspectFapiaoRetirementState(options)
+  if (retirement.retired) return retirement
+  return purgeFapiaoSqlite({
+    sqlitePath: options.fapiaoruleSqlite,
+    storageDir: options.fapiaoruleStorageDir,
+    authUserId: options.authUserId,
+    apply,
+    metadataBackupPath: backups?.artifacts.fapiaorule?.path ?? null,
+    fileBackupPath: backups?.artifacts.fapiaoruleFiles?.path ?? null,
+  })
 }
 
 function backupExpensesErasureAdapter({ options, paths }) {
@@ -5852,14 +5885,7 @@ const ACCOUNT_ERASURE_ADAPTERS = Object.freeze([
   {
     key: 'fapiaorule',
     backup: backupFapiaoErasureAdapter,
-    purge: ({ options, apply, backups }) => purgeFapiaoSqlite({
-      sqlitePath: options.fapiaoruleSqlite,
-      storageDir: options.fapiaoruleStorageDir,
-      authUserId: options.authUserId,
-      apply,
-      metadataBackupPath: backups?.artifacts.fapiaorule?.path ?? null,
-      fileBackupPath: backups?.artifacts.fapiaoruleFiles?.path ?? null,
-    }),
+    purge: purgeFapiaoErasureAdapter,
   },
   {
     key: 'expenses',
@@ -7395,7 +7421,7 @@ function assertAccountErasureCheckpoint(checkpoint, options) {
     if (!/^[a-f0-9]{64}$/.test(checkpoint.backupManifestDigest ?? '')) {
       throw new Error('Account erasure checkpoint backup manifest digest is invalid')
     }
-    if (!Array.isArray(checkpoint.artifactKeys) || checkpoint.artifactKeys.length < 5) {
+    if (!Array.isArray(checkpoint.artifactKeys) || checkpoint.artifactKeys.length < 4) {
       throw new Error('Account erasure checkpoint artifact keys are invalid')
     }
     exactObjectKeys(
@@ -7408,7 +7434,11 @@ function assertAccountErasureCheckpoint(checkpoint, options) {
       ['platform', 'formdesk', 'seal', 'fapiaorule', 'expenses', 'stoka'],
       'Account erasure initial summaries',
     )
+    const fapiaoRetired = inspectFapiaoRetirementState(options).retired
     for (const key of ['platform', 'formdesk', 'seal', 'fapiaorule', 'expenses']) {
+      if (key === 'fapiaorule' && fapiaoRetired && checkpoint.targetFingerprints[key] === null) {
+        continue
+      }
       if (!/^[a-f0-9]{64}$/.test(checkpoint.targetFingerprints[key] ?? '')) {
         throw new Error(`Account erasure checkpoint target fingerprint is invalid for ${key}`)
       }
@@ -7472,7 +7502,8 @@ function validateAccountErasureBackupSet(options) {
   if (manifest?.schemaVersion !== 2 || manifest?.operation !== 'delete-auth-user') {
     throw new Error('Account erasure backup manifest identity is invalid')
   }
-  const requiredKeys = ['platform', 'formdesk', 'seal', 'fapiaorule', 'expenses']
+  const requiredKeys = ['platform', 'formdesk', 'seal', 'expenses']
+  if (!inspectFapiaoRetirementState(options).retired) requiredKeys.push('fapiaorule')
   if (options.stokaMode === 'docker') requiredKeys.push('stoka')
   for (const key of requiredKeys) {
     if (!manifest.artifacts?.[key]) throw new Error(`Account erasure backup manifest is missing ${key}`)
@@ -7539,10 +7570,12 @@ function sqliteBackupTargetIdentity(backups, options) {
     ['platform', PLATFORM_ERASURE_SCHEMA, platformTargetSnapshot, 'passauth-target-v1', platformSummaryFromSnapshot],
     ['formdesk', FORMDESK_ERASURE_SCHEMA, formdeskTargetSnapshot, 'formdesk-target-v1', formdeskSummaryFromSnapshot],
     ['seal', SEAL_ERASURE_SCHEMA, sealTargetSnapshot, 'seal-target-v1', sealSummaryFromSnapshot],
-    ['fapiaorule', FAPIAO_ERASURE_SCHEMA, fapiaoTargetSnapshot, 'fapiao-target-v1', (snapshot) => (
-      fapiaoSummaryFromSnapshot(snapshot, options.fapiaoruleStorageDir)
-    )],
   ]
+  if (backups.artifacts.fapiaorule) {
+    readers.push(['fapiaorule', FAPIAO_ERASURE_SCHEMA, fapiaoTargetSnapshot, 'fapiao-target-v1', (snapshot) => (
+      fapiaoSummaryFromSnapshot(snapshot, options.fapiaoruleStorageDir)
+    )])
+  }
   const targetFingerprints = {}
   const initialSummaries = {}
   for (const [key, schema, snapshotReader, namespace, summaryReader] of readers) {
@@ -7558,6 +7591,10 @@ function sqliteBackupTargetIdentity(backups, options) {
     } finally {
       db.close()
     }
+  }
+  if (!backups.artifacts.fapiaorule) {
+    targetFingerprints.fapiaorule = null
+    initialSummaries.fapiaorule = { retired: true, skipped: true }
   }
   const expenses = openExpensesSqlite(backups.artifacts.expenses.path, { readOnly: true })
   try {
@@ -7597,12 +7634,7 @@ function inspectAccountErasureTargets(options) {
     seal: purgeSealSqlite({
       sqlitePath: options.sealSqlite, authUserId: options.authUserId, apply: false,
     }),
-    fapiaorule: purgeFapiaoSqlite({
-      sqlitePath: options.fapiaoruleSqlite,
-      storageDir: options.fapiaoruleStorageDir,
-      authUserId: options.authUserId,
-      apply: false,
-    }),
+    fapiaorule: purgeFapiaoErasureAdapter({ options, apply: false }),
     expenses: purgeExpensesSqlite({
       allowTestPathFallback: options.allowExpensesTestPathFallback ?? false,
       beforeStorageMutation: options.beforeExpensesStorageMutation,
@@ -7629,26 +7661,28 @@ function inspectAccountErasureTargets(options) {
     }
   }
   if (options.mode === 'apply') {
-    const fapiao = openSqlite(options.fapiaoruleSqlite, {
-      databaseIdentity: 'Fapiao preflight',
-      readOnly: true,
-      schema: FAPIAO_ERASURE_SCHEMA,
-    })
-    try {
-      const deletion = inspectFapiaoDeletion(fapiao, options.fapiaoruleStorageDir, options.authUserId)
-      assertFapiaoStoragePathsSafe(
-        options.fapiaoruleStorageDir,
-        deletion.batchStoredPaths,
-        deletion.fileStatuses,
-      )
-      const symlinkPaths = deletion.batchStoredPaths.filter(
-        (_storedPath, index) => deletion.fileStatuses[index] === 'removable-symlink',
-      )
-      if (symlinkPaths.length) {
-        throw new Error('Refusing Fapiao deletion: a referenced batch file is a symbolic link')
+    if (!inspectFapiaoRetirementState(options).retired) {
+      const fapiao = openSqlite(options.fapiaoruleSqlite, {
+        databaseIdentity: 'Fapiao preflight',
+        readOnly: true,
+        schema: FAPIAO_ERASURE_SCHEMA,
+      })
+      try {
+        const deletion = inspectFapiaoDeletion(fapiao, options.fapiaoruleStorageDir, options.authUserId)
+        assertFapiaoStoragePathsSafe(
+          options.fapiaoruleStorageDir,
+          deletion.batchStoredPaths,
+          deletion.fileStatuses,
+        )
+        const symlinkPaths = deletion.batchStoredPaths.filter(
+          (_storedPath, index) => deletion.fileStatuses[index] === 'removable-symlink',
+        )
+        if (symlinkPaths.length) {
+          throw new Error('Refusing Fapiao deletion: a referenced batch file is a symbolic link')
+        }
+      } finally {
+        fapiao.close()
       }
-    } finally {
-      fapiao.close()
     }
     if (result.expenses.pendingQuarantines === 0) {
       const expenses = openExpensesSqlite(options.expensesSqlite, { readOnly: true })

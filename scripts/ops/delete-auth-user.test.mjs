@@ -22,6 +22,7 @@ import {
   buildStokaTargetSnapshotSql,
   expensesTargetFingerprint,
   freezePlatformAccountForDeletion,
+  inspectFapiaoRetirementState,
   parseArgs,
   pseudonymizedAuthUserId,
   purgeFormdeskSqlite,
@@ -1256,6 +1257,113 @@ test('Expenses dry-run refuses a missing database without creating an empty SQLi
       /Expenses database.*exist|missing.*Expenses database|ENOENT/i,
     )
     await assert.rejects(stat(sqlitePath), /ENOENT/)
+  } finally {
+    await rm(tmpdir, { recursive: true, force: true })
+  }
+})
+
+test('treats fully removed Fapiao data as retired and rejects partial remnants', async () => {
+  const tmpdir = await mkdtemp(path.join(os.tmpdir(), 'trada-retired-fapiao-'))
+  const sqlitePath = path.join(tmpdir, 'fapiaorule.sqlite')
+  const storageDir = path.join(tmpdir, 'uploads')
+  const options = { fapiaoruleSqlite: sqlitePath, fapiaoruleStorageDir: storageDir }
+
+  try {
+    assert.deepEqual(inspectFapiaoRetirementState(options), { retired: true, skipped: true })
+
+    const db = new DatabaseSync(sqlitePath)
+    db.close()
+    assert.deepEqual(inspectFapiaoRetirementState(options), { retired: false, skipped: false })
+
+    await rm(sqlitePath)
+    await mkdir(storageDir)
+    assert.throws(() => inspectFapiaoRetirementState(options), /data is incomplete/i)
+
+    await rm(storageDir, { recursive: true })
+    for (const suffix of ['-wal', '-shm', '-journal']) {
+      await writeFile(`${sqlitePath}${suffix}`, 'retired invoice residue')
+      assert.throws(() => inspectFapiaoRetirementState(options), /data is incomplete/i)
+      await rm(`${sqlitePath}${suffix}`)
+    }
+  } finally {
+    await rm(tmpdir, { recursive: true, force: true })
+  }
+})
+
+test('account deletion dry-run and apply remain available after Fapiao data is permanently retired', async () => {
+  const tmpdir = await mkdtemp(path.join(os.tmpdir(), 'trada-retired-fapiao-cli-'))
+  const paths = Object.fromEntries(['platform', 'formdesk', 'seal', 'expenses'].map((key) => [
+    key,
+    path.join(tmpdir, `${key}.sqlite`),
+  ]))
+  const expensesStorageDir = path.join(tmpdir, 'expenses-uploads')
+
+  try {
+    const platform = new DatabaseSync(paths.platform)
+    const formdesk = new DatabaseSync(paths.formdesk)
+    const seal = new DatabaseSync(paths.seal)
+    const expenses = new DatabaseSync(paths.expenses)
+    try {
+      createPlatformErasureSchema(platform)
+      createFormdeskErasureSchema(formdesk)
+      createSealErasureSchema(seal)
+      createExpensesCoreSchema(expenses)
+      platform.prepare(`insert into shared_accounts (
+        id, username, display_name, password_hash, status, updated_at
+      ) values (?, 'retired-fapiao-target', 'Retired Fapiao Target', 'hash', 'active', 'before-freeze')`).run(targetAuthUserId)
+    } finally {
+      platform.close()
+      formdesk.close()
+      seal.close()
+      expenses.close()
+    }
+    await mkdir(expensesStorageDir)
+
+    const result = runCli({
+      mode: 'dry-run',
+      authUserId: targetAuthUserId,
+      allowExpensesTestPathFallback: true,
+      platformSqlite: paths.platform,
+      formdeskSqlite: paths.formdesk,
+      sealSqlite: paths.seal,
+      fapiaoruleSqlite: path.join(tmpdir, 'missing-fapiaorule.sqlite'),
+      fapiaoruleStorageDir: path.join(tmpdir, 'missing-fapiaorule-uploads'),
+      expensesSqlite: paths.expenses,
+      expensesStorageDir,
+      backupDir: path.join(tmpdir, 'backups'),
+      stokaMode: 'none',
+    })
+
+    assert.deepEqual(result.fapiaorule, { retired: true, skipped: true })
+    assert.equal(result.expenses.batches, 0)
+
+    const applied = runCli({
+      mode: 'apply',
+      authUserId: targetAuthUserId,
+      confirmation: '完全删除',
+      allowExpensesTestPathFallback: true,
+      platformSqlite: paths.platform,
+      formdeskSqlite: paths.formdesk,
+      sealSqlite: paths.seal,
+      fapiaoruleSqlite: path.join(tmpdir, 'missing-fapiaorule.sqlite'),
+      fapiaoruleStorageDir: path.join(tmpdir, 'missing-fapiaorule-uploads'),
+      expensesSqlite: paths.expenses,
+      expensesStorageDir,
+      backupDir: path.join(tmpdir, 'backups'),
+      stokaMode: 'none',
+    })
+    assert.deepEqual(applied.fapiaorule, { retired: true, skipped: true })
+    assert.equal(applied.backups.artifacts.fapiaorule, undefined)
+    assert.equal(applied.backups.artifacts.fapiaoruleFiles, null)
+    assert.doesNotMatch(await readFile(applied.backups.manifestPath, 'utf8'), /fapiaorule/)
+    assert.equal(applied.expenses.batches, 0)
+    const checkpoint = JSON.parse(await readFile(
+      path.join(tmpdir, 'backups', 'delete-auth-user-checkpoint.json'),
+      'utf8',
+    ))
+    assert.equal(checkpoint.targetFingerprints.fapiaorule, null)
+    assert.equal(checkpoint.phases.fapiaorule, true)
+    assert.deepEqual(checkpoint.results.fapiaorule, { retired: true, skipped: true })
   } finally {
     await rm(tmpdir, { recursive: true, force: true })
   }
