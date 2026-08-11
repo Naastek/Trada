@@ -77,7 +77,7 @@ async function loadContracts(queryable: Queryable, actor: RicherActor, id?: stri
   return rows.map((row): LegalContract => ({ id: row.id, dealId: row.deal_id, direction: row.direction, partyId: row.party_id, contractNumber: row.contract_number, signedDate: row.signed_date, effectiveDate: row.effective_date, expiryDate: row.expiry_date, status: row.status, currentRevision: row.current_revision, createdAt: nowIso(row.created_at), updatedAt: nowIso(row.updated_at), revisions: revisions.filter((revision) => revision.contract_id === row.id).map((revision) => ({ id: revision.id, contractId: row.id, revisionNumber: revision.revision_number, amendmentType: revision.amendment_type, changeReason: revision.change_reason, contractNumber: revision.contract_number, signedDate: revision.signed_date, effectiveDate: revision.effective_date, expiryDate: revision.expiry_date, status: revision.status, createdByAuthUserId: revision.created_by_auth_user_id, createdAt: nowIso(revision.created_at) })) }))
 }
 
-type DealRow = QueryResultRow & { id: string; code: string; category: string; owner_auth_user_id: string; committed_quantity: string; execution_start_date: string; execution_end_date: string; currency: Currency; status: TradeDeal['status']; current_terms_version: number; created_at: Date; updated_at: Date }
+type DealRow = QueryResultRow & { id: string; code: string; product_id: string | null; product_name: string | null; category: string; owner_auth_user_id: string; committed_quantity: string; execution_start_date: string; execution_end_date: string; currency: Currency; status: TradeDeal['status']; current_terms_version: number; created_at: Date; updated_at: Date }
 type TermsRow = QueryResultRow & { id: string; deal_id: string; version: number; tax_basis: 'tax_inclusive' | 'tax_exclusive'; created_at: Date }
 type LegRow = QueryResultRow & { terms_version_id: string; direction: 'purchase' | 'sale'; party_id: string; unit_price: string; price_basis: 'delivered' | 'ex_works'; payment_days: number }
 type CostRow = QueryResultRow & { id: string; terms_version_id: string; label: string; amount: string }
@@ -86,7 +86,7 @@ async function loadDeals(queryable: Queryable, actor: RicherActor, id?: string) 
   const params: unknown[] = id ? [id] : []
   let where = id ? ' where td.id=$1' : ' where true'
   if (actor.role === 'sales') { params.push(actor.authUserId); where += ` and td.owner_auth_user_id=$${params.length}` }
-  const deals = (await queryable.query<DealRow>(`select td.*,c.name category from trade_deals td join categories c on c.id=td.category_id${where} order by td.created_at desc`, params)).rows
+  const deals = (await queryable.query<DealRow>(`select td.*,c.name category,p.name product_name from trade_deals td join categories c on c.id=td.category_id left join products p on p.id=td.product_id${where} order by td.created_at desc`, params)).rows
   if (deals.length === 0) return []
   const ids = deals.map((deal) => deal.id)
   const terms = (await queryable.query<TermsRow>('select * from deal_terms_versions where deal_id=any($1::text[]) order by deal_id,version', [ids])).rows
@@ -94,7 +94,7 @@ async function loadDeals(queryable: Queryable, actor: RicherActor, id?: string) 
   const legs = termIds.length ? (await queryable.query<LegRow>('select * from deal_leg_terms where terms_version_id=any($1::text[]) order by direction', [termIds])).rows : []
   const costs = termIds.length ? (await queryable.query<CostRow>('select * from direct_costs where terms_version_id=any($1::text[]) order by created_at,id', [termIds])).rows : []
   return deals.map((deal): TradeDeal => ({
-    id: deal.id, code: deal.code, category: deal.category, ownerAuthUserId: deal.owner_auth_user_id, committedQuantity: deal.committed_quantity,
+    id: deal.id, code: deal.code, productId: deal.product_id, productName: deal.product_name, category: deal.category, ownerAuthUserId: deal.owner_auth_user_id, committedQuantity: deal.committed_quantity,
     executionStartDate: deal.execution_start_date, executionEndDate: deal.execution_end_date, currency: deal.currency, status: deal.status,
     currentTermsVersion: deal.current_terms_version, createdAt: nowIso(deal.created_at), updatedAt: nowIso(deal.updated_at),
     terms: terms.filter((term) => term.deal_id === deal.id).map((term) => {
@@ -203,7 +203,7 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
     return withTransaction(this.pool, async (client) => {
       await requireActiveCategory(client, input.categoryId)
       const id = randomUUID()
-      try { await client.query('insert into products(id,code,name,category_id,specification,unit) values($1,$2,$3,$4,$5,$6)', [id, required(input.code, '产品编码', 80), required(input.name, '产品名称'), input.categoryId, input.specification?.trim() || null, required(input.unit, '计量单位', 40)]) }
+      try { await client.query('insert into products(id,code,name,category_id,specification,unit) values($1,$2,$3,$4,$5,$6)', [id, required(input.code, '产品编码', 80), required(input.name, '品名'), input.categoryId, input.specification?.trim() || null, required(input.unit, '计量单位', 40)]) }
       catch (error) { if ((error as { code?: string }).code === '23505') throw new HttpError(409, '产品编码已存在'); throw error }
       await audit(client, actor, 'product.created', 'product', id)
       return productFrom((await client.query<MasterDataRow>('select * from products where id=$1', [id])).rows[0]!)
@@ -214,7 +214,7 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       if (!['active', 'inactive'].includes(input.status)) throw new HttpError(400, '产品状态无效')
       await requireActiveCategory(client, input.categoryId)
       try {
-        const result = await client.query('update products set code=$2,name=$3,category_id=$4,specification=$5,unit=$6,status=$7,updated_at=now() where id=$1 returning id', [id, required(input.code, '产品编码', 80), required(input.name, '产品名称'), input.categoryId, input.specification?.trim() || null, required(input.unit, '计量单位', 40), input.status])
+        const result = await client.query('update products set code=$2,name=$3,category_id=$4,specification=$5,unit=$6,status=$7,updated_at=now() where id=$1 returning id', [id, required(input.code, '产品编码', 80), required(input.name, '品名'), input.categoryId, input.specification?.trim() || null, required(input.unit, '计量单位', 40), input.status])
         if (!result.rowCount) throw new HttpError(404, '产品不存在')
       } catch (error) { if ((error as { code?: string }).code === '23505') throw new HttpError(409, '产品编码已存在'); throw error }
       await audit(client, actor, 'product.updated', 'product', id)
@@ -254,17 +254,10 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       const prefix = dealCodePrefix(new Date(), customer.name)
       await client.query('select pg_advisory_xact_lock(hashtextextended($1,0))', [`richer:deal-code:${prefix}`])
       const code = nextDealCode(prefix, (await client.query<{ code: string }>('select code from trade_deals where code like $1', [`${prefix}-%`])).rows.map((row) => row.code))
-      const category = required(input.category, '品类', 120); const existingCategory = (await client.query<{ id: string; status: Category['status'] }>('select id,status from categories where name=$1 for update', [category])).rows[0]; let categoryId = existingCategory?.id
-      if (existingCategory?.status === 'inactive') throw new HttpError(400, '请选择启用的品类')
-      if (!categoryId) {
-        if (actor.role === 'sales') throw new HttpError(400, '请选择有效品类')
-        const candidateId = randomUUID(); await client.query('insert into categories(id,name) values($1,$2) on conflict(name) do nothing', [candidateId, category])
-        const resolvedCategory = (await client.query<{ id: string; status: Category['status'] }>('select id,status from categories where name=$1', [category])).rows[0]!
-        if (resolvedCategory.status !== 'active') throw new HttpError(400, '请选择启用的品类')
-        categoryId = resolvedCategory.id
-      }
+      const product = (await client.query<{ id: string; category_id: string }>("select p.id,p.category_id from products p join categories c on c.id=p.category_id where p.id=$1 and p.status='active' and c.status='active' for update of p,c", [input.productId])).rows[0]
+      if (!product) throw new HttpError(400, '请选择归入启用品类的启用品名')
       const id = randomUUID()
-      try { await client.query('insert into trade_deals(id,code,category_id,owner_auth_user_id,committed_quantity,execution_start_date,execution_end_date,currency) values($1,$2,$3,$4,$5,$6,$7,$8)', [id, code, categoryId, owner, dec(input.committedQuantity, '承诺数量', true, 3).toString(3), start, end, currency]) }
+      try { await client.query('insert into trade_deals(id,code,category_id,product_id,owner_auth_user_id,committed_quantity,execution_start_date,execution_end_date,currency) values($1,$2,$3,$4,$5,$6,$7,$8,$9)', [id, code, product.category_id, product.id, owner, dec(input.committedQuantity, '承诺数量', true, 3).toString(3), start, end, currency]) }
       catch (error) { if ((error as { code?: string }).code === '23505') throw new HttpError(409, '业务编号已存在'); throw error }
       await this.insertTerms(client, id, 1, input.terms, actor); await audit(client, actor, 'trade_deal.created', 'trade_deal', id)
       return (await loadDeals(client, actor, id))[0]!
@@ -274,7 +267,7 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
     return withTransaction(this.pool, async (client) => {
       const params = actor.role === 'sales' ? [dealId, actor.authUserId] : [dealId]
       const deal = (await client.query<{ current_terms_version: number; status: string }>(`select current_terms_version,status from trade_deals td where id=$1${visibleSql(actor)} for update`, params)).rows[0]
-      if (!deal) throw new HttpError(404, '采销业务不存在'); if (deal.status === 'closed') throw new HttpError(409, '已关闭业务不能新增条款版本')
+      if (!deal) throw new HttpError(404, '业务不存在'); if (deal.status === 'closed') throw new HttpError(409, '已关闭业务不能新增条款版本')
       if ((await client.query('select 1 from settlement_periods where deal_id=$1 and current_revision>0 limit 1', [dealId])).rowCount) throw new HttpError(409, '已确认过结算的业务不能直接修改条款')
       const version = deal.current_terms_version + 1; await this.insertTerms(client, dealId, version, input, actor)
       await client.query('update trade_deals set current_terms_version=$2,updated_at=now() where id=$1', [dealId, version]); await audit(client, actor, 'trade_deal.terms_versioned', 'trade_deal', dealId)
@@ -288,7 +281,7 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       const fingerprint = requestFingerprint({ dealId: input.dealId, executionDate: input.executionDate, quantity: input.quantity, reference: input.reference?.trim() || '' })
       const params = actor.role === 'sales' ? [input.dealId, actor.authUserId] : [input.dealId]
       const deal = (await client.query<QueryResultRow & { id: string; committed_quantity: string; execution_start_date: string; execution_end_date: string; current_terms_version: number; status: string }>(`select td.* from trade_deals td where td.id=$1${visibleSql(actor)} for update`, params)).rows[0]
-      if (!deal) throw new HttpError(404, '采销业务不存在')
+      if (!deal) throw new HttpError(404, '业务不存在')
       const replayId = await idempotencyReplay(client, 'execution', key, actor, fingerprint)
       if (replayId) return (await loadExecutions(client, actor)).find((row) => row.id === replayId) ?? (() => { throw new HttpError(409, '幂等请求资源已不可见') })()
       if (deal.status !== 'active') throw new HttpError(409, '仅进行中的业务可以录入执行')
@@ -371,7 +364,7 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
     return withTransaction(this.pool, async (client) => {
       if (input.direction !== 'purchase' && input.direction !== 'sale') throw new HttpError(400, '合同方向无效')
       const params = actor.role === 'sales' ? [input.dealId, actor.authUserId] : [input.dealId]
-      if (!(await client.query(`select td.id from trade_deals td where td.id=$1${visibleSql(actor)} for update`, params)).rowCount) throw new HttpError(404, '采销业务不存在')
+      if (!(await client.query(`select td.id from trade_deals td where td.id=$1${visibleSql(actor)} for update`, params)).rowCount) throw new HttpError(404, '业务不存在')
       const deal = (await loadDeals(client, actor, input.dealId))[0]!; const terms = deal.terms.find((row) => row.version === deal.currentTermsVersion)!
       const id = randomUUID(); const partyId = input.direction === 'purchase' ? terms.purchasePartyId : terms.salePartyId; const contractNumber = required(input.contractNumber, '合同编号', 120); const signedDate = input.signedDate ? validDate(input.signedDate, '签署日期') : null; const effectiveDate = input.effectiveDate ? validDate(input.effectiveDate, '生效日期') : null; const expiryDate = input.expiryDate ? validDate(input.expiryDate, '到期日期') : null
       if (effectiveDate && expiryDate && expiryDate < effectiveDate) throw new HttpError(400, '到期日期不能早于生效日期')
@@ -434,7 +427,7 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
     return withTransaction(this.pool, async (client) => {
       if (!['receivable', 'payable'].includes(input.direction)) throw new HttpError(400, '结算方向无效')
       const lockParams = actor.role === 'sales' ? [input.dealId, actor.authUserId] : [input.dealId]
-      if (!(await client.query(`select td.id from trade_deals td where td.id=$1${visibleSql(actor)} for update`, lockParams)).rowCount) throw new HttpError(404, '采销业务不存在')
+      if (!(await client.query(`select td.id from trade_deals td where td.id=$1${visibleSql(actor)} for update`, lockParams)).rowCount) throw new HttpError(404, '业务不存在')
       const deal = (await loadDeals(client, actor, input.dealId))[0]!
       const start = validDate(input.periodStart, '期间开始日期'); const end = validDate(input.periodEnd, '期间结束日期'); if (start > end) throw new HttpError(400, '期间结束日期不能早于开始日期')
       const contract = (await client.query<{ id: string; party_id: string; direction: 'purchase' | 'sale'; status: LegalContract['status']; effective_date: string | null; expiry_date: string | null; current_document_id: string | null }>('select lc.id,lc.party_id,lc.direction,lc.status,lc.effective_date,lc.expiry_date,cdh.document_id current_document_id from legal_contracts lc left join contract_document_heads cdh on cdh.contract_id=lc.id where lc.id=$1 and lc.deal_id=$2 for update of lc', [input.contractId, deal.id])).rows[0]

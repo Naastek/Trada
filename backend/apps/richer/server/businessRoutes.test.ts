@@ -16,9 +16,10 @@ describe('Richer first vertical business slice', () => {
   let repository: MemoryRicherBusinessRepository
   let storage: MemoryDocumentStorage
   let profiles: MemoryProfileRepository
+  let productId: string
   const appFor = (actor: RicherActor) => createApp({ profileRepository: profiles, businessRepository: repository, documentStorage: storage, auth: { authOverride: actor } })
 
-  beforeEach(async () => { repository = new MemoryRicherBusinessRepository(); storage = new MemoryDocumentStorage(); profiles = new MemoryProfileRepository(); await profiles.provision({ authUserId: sales.authUserId, displayName: sales.displayName, defaultRole: 'sales', targetIsPlatformAdmin: false, actor: admin }) })
+  beforeEach(async () => { repository = new MemoryRicherBusinessRepository(); storage = new MemoryDocumentStorage(); profiles = new MemoryProfileRepository(); await profiles.provision({ authUserId: sales.authUserId, displayName: sales.displayName, defaultRole: 'sales', targetIsPlatformAdmin: false, actor: admin }); const category = await repository.createCategory('工业原料', admin); productId = (await repository.createProduct({ code: 'ROUTE-PRODUCT', name: '标准原料', categoryId: category.id, unit: '吨' }, admin)).id; repository.audit.length = 0 })
 
   async function createDeal() {
     const app = appFor(admin)
@@ -26,7 +27,7 @@ describe('Richer first vertical business slice', () => {
     const customer = (await request(app).post('/api/parties').send({ name: '下游公司', taxId: 'CUS-1', roles: ['customer'] }).expect(201)).body.party
     const carrier = (await request(app).post('/api/parties').send({ name: '物流公司', taxId: 'CAR-1', roles: ['carrier'] }).expect(201)).body.party
     const deal = (await request(app).post('/api/trade-deals').send({
-      code: 'TD-2026-001', category: '工业原料', ownerAuthUserId: sales.authUserId,
+      code: 'TD-2026-001', productId, ownerAuthUserId: sales.authUserId,
       committedQuantity: '100.000', executionStartDate: '2026-08-01', executionEndDate: '2026-08-31',
       terms: { taxBasis: 'tax_inclusive', purchasePartyId: supplier.id, salePartyId: customer.id, purchaseUnitPrice: '80', saleUnitPrice: '100', purchasePriceBasis: 'ex_works', salePriceBasis: 'delivered', directCosts: [{ label: '仓储费', amount: '200' }] },
     }).expect(201)).body.tradeDeal
@@ -102,7 +103,7 @@ describe('Richer first vertical business slice', () => {
   it('rejects malformed bodies, impossible dates, excessive precision, and mismatched file signatures', async () => {
     const app = appFor(admin)
     await request(app).post('/api/freight-orders').send({}).expect(400)
-    await request(app).post('/api/trade-deals').send({ code: 'BAD-DATE', category: '品类', committedQuantity: '1.000', executionStartDate: '2026-02-31', executionEndDate: '2026-03-01', terms: { taxBasis: 'tax_inclusive', purchasePartyId: 'supplier', salePartyId: 'customer', purchaseUnitPrice: '1', saleUnitPrice: '2', purchasePriceBasis: 'ex_works', salePriceBasis: 'delivered' } }).expect(400)
+    await request(app).post('/api/trade-deals').send({ code: 'BAD-DATE', productId, committedQuantity: '1.000', executionStartDate: '2026-02-31', executionEndDate: '2026-03-01', terms: { taxBasis: 'tax_inclusive', purchasePartyId: 'supplier', salePartyId: 'customer', purchaseUnitPrice: '1', saleUnitPrice: '2', purchasePriceBasis: 'ex_works', salePriceBasis: 'delivered' } }).expect(400)
     await request(app).post('/api/executions').set('Idempotency-Key', 'precision').send({ dealId: 'deal', executionDate: '2026-08-01', quantity: '1.0001' }).expect(400)
     const { deal } = await createDeal()
     await request(app).post('/api/documents').send({ fileName: 'fake.pdf', mimeType: 'application/pdf', base64: Buffer.from('not a pdf').toString('base64'), linkedType: 'trade_deal', linkedId: deal.id }).expect(400)
@@ -149,7 +150,7 @@ describe('Richer first vertical business slice', () => {
     const entity = (await request(app).post('/api/own-entities').send({ name: '上海自有贸易有限公司', shortName: '上海自营', taxId: '91310000TEST' }).expect(201)).body.ownEntity
     const product = (await request(app).post('/api/products').send({ code: 'CU-001', name: '标准铜精矿', categoryId: category.id, specification: 'Cu 25%', unit: '吨' }).expect(201)).body.product
     expect((await request(app).get('/api/own-entities').expect(200)).body.ownEntities).toEqual([expect.objectContaining({ id: entity.id, shortName: '上海自营' })])
-    expect((await request(app).get('/api/products').expect(200)).body.products).toEqual([expect.objectContaining({ id: product.id, categoryId: category.id, unit: '吨' })])
+    expect((await request(app).get('/api/products').expect(200)).body.products).toEqual(expect.arrayContaining([expect.objectContaining({ id: product.id, categoryId: category.id, unit: '吨' })]))
     await request(app).patch(`/api/products/${product.id}`).send({ code: 'CU-001', name: '标准铜精矿', categoryId: category.id, specification: 'Cu 26%', unit: '吨', status: 'active' }).expect(200)
     await request(app).patch(`/api/own-entities/${entity.id}`).send({ name: '上海自有贸易有限公司', shortName: '上海主体', taxId: '91310000TEST', status: 'inactive' }).expect(200)
     await request(appFor(sales)).post('/api/products').send({ code: 'NO-AUTH', name: '无权限产品', categoryId: category.id, unit: '吨' }).expect(403)

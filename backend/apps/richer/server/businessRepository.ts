@@ -43,7 +43,7 @@ export type DealTermsInput = {
 }
 export type CreateTradeDealInput = {
   code?: string
-  category: string
+  productId: string
   currency?: Currency
   ownerAuthUserId?: string
   committedQuantity: string
@@ -177,7 +177,7 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
 
   private requiredDeal(id: string, actor: RicherActor) {
     const deal = this.deals.get(id)
-    if (!deal || !this.visibleDeal(deal, actor)) throw new HttpError(404, '采销业务不存在')
+    if (!deal || !this.visibleDeal(deal, actor)) throw new HttpError(404, '业务不存在')
     return deal
   }
 
@@ -255,7 +255,9 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
     if (!current) throw new HttpError(404, '产品不存在')
     const product = this.buildProduct(id, input, current.createdAt)
     if ([...this.products.values()].some((row) => row.id !== id && row.code === product.code)) throw new HttpError(409, '产品编码已存在')
-    this.products.set(id, product); this.auditEvent('product.updated', 'product', id, actor)
+    this.products.set(id, product)
+    for (const [dealId, deal] of this.deals) if (deal.productId === id) this.deals.set(dealId, { ...deal, productName: product.name, updatedAt: new Date().toISOString() })
+    this.auditEvent('product.updated', 'product', id, actor)
     return product
   }
   private buildProduct(id: string, input: ProductInput, createdAt = new Date().toISOString()): Product {
@@ -263,7 +265,7 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
     if (!category || category.status !== 'active') throw new HttpError(400, '请选择有效品类')
     const status = input.status ?? 'active'
     if (!['active', 'inactive'].includes(status)) throw new HttpError(400, '产品状态无效')
-    return { id, code: cleanText(input.code, '产品编码', 80), name: cleanText(input.name, '产品名称'), categoryId: category.id, specification: input.specification?.trim() || null, unit: cleanText(input.unit, '计量单位', 40), status, createdAt, updatedAt: new Date().toISOString() }
+    return { id, code: cleanText(input.code, '产品编码', 80), name: cleanText(input.name, '品名'), categoryId: category.id, specification: input.specification?.trim() || null, unit: cleanText(input.unit, '计量单位', 40), status, createdAt, updatedAt: new Date().toISOString() }
   }
 
   async createParty(input: CreatePartyInput, actor: RicherActor) {
@@ -316,17 +318,14 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
     const customer = this.parties.get(input.terms.salePartyId)
     if (!customer?.roles.includes('customer')) throw new HttpError(400, '所选下游单位不是有效客户')
     const code = nextDealCode(dealCodePrefix(new Date(), customer.name), [...this.deals.values()].map((deal) => deal.code))
-    const categoryName = cleanText(input.category, '品类', 120)
-    let category = [...this.categories.values()].find((row) => row.name === categoryName)
-    if (category?.status === 'inactive') throw new HttpError(400, '请选择启用的品类')
-    if (!category) {
-      if (actor.role === 'sales') throw new HttpError(400, '请选择有效品类')
-      category = await this.createCategory(categoryName, actor)
-    }
+    const product = this.products.get(cleanText(input.productId, '品名', 120))
+    if (!product || product.status !== 'active') throw new HttpError(400, '请选择启用的品名')
+    const category = this.categories.get(product.categoryId)
+    if (!category || category.status !== 'active') throw new HttpError(400, '所选品名未归入启用的品类')
     const ownerAuthUserId = actor.role === 'sales' ? actor.authUserId : cleanText(input.ownerAuthUserId ?? actor.authUserId, '负责人')
     const now = new Date().toISOString()
     const deal: TradeDeal = {
-      id: randomUUID(), code, category: category.name, ownerAuthUserId,
+      id: randomUUID(), code, productId: product.id, productName: product.name, category: category.name, ownerAuthUserId,
       committedQuantity: committed.toString(3), executionStartDate: start, executionEndDate: end,
       currency, status: 'active', currentTermsVersion: 1,
       terms: [{

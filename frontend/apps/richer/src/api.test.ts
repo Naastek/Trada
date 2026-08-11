@@ -17,6 +17,13 @@ describe('Richer API adapter', () => {
     expect(executionRequest[1].headers).toBeInstanceOf(Headers)
     expect((executionRequest[1].headers as Headers).get('Idempotency-Key')).toBe('idem-execution')
   })
+  it('creates a business with a product id instead of a client-supplied category', async () => {
+    const fetch = vi.fn(() => json({ tradeDeal: { id: 'd-1' } }, 201)); vi.stubGlobal('fetch', fetch)
+    const { richerApi } = await import('./api')
+    await richerApi.createDeal({ productId: 'prod-1', currency: 'CNY', committedQuantity: '10.000', executionStartDate: '2026-08-01', executionEndDate: '2026-08-31', terms: { taxBasis: 'tax_inclusive', purchasePartyId: 'supplier', salePartyId: 'customer', purchaseUnitPrice: '8', saleUnitPrice: '10', purchasePriceBasis: 'ex_works', salePriceBasis: 'delivered' } })
+    expect(fetch).toHaveBeenCalledWith('/trada/richer/api/trade-deals', expect.objectContaining({ method: 'POST', body: expect.stringContaining('"productId":"prod-1"') }))
+    expect((fetch.mock.calls[0] as unknown as [RequestInfo | URL, RequestInit])[1].body).not.toContain('"category"')
+  })
   it('uses the legal-contract envelope and purchase/sale contract payload', async () => {
     const fetch = vi.fn((_input: RequestInfo | URL, init?: RequestInit) => init?.method === 'POST'
       ? json({ legalContract: { id: 'lc-1' } }, 201)

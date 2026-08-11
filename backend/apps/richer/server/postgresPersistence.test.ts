@@ -9,6 +9,7 @@ describe('Richer PostgreSQL persistence contract', () => {
   const contractMigration = readFileSync(fileURLToPath(new URL('../drizzle/0003_vengeful_squadron_supreme.sql', import.meta.url)), 'utf8').toLowerCase()
   const contractLifecycleMigration = readFileSync(fileURLToPath(new URL('../drizzle/0004_silly_dust.sql', import.meta.url)), 'utf8').toLowerCase()
   const contractDocumentHeadMigration = readFileSync(fileURLToPath(new URL('../drizzle/0005_little_talisman.sql', import.meta.url)), 'utf8').toLowerCase()
+  const dealProductMigration = readFileSync(fileURLToPath(new URL('../drizzle/0008_known_iron_patriot.sql', import.meta.url)), 'utf8').toLowerCase()
   const repository = readFileSync(fileURLToPath(new URL('./postgresBusinessRepository.ts', import.meta.url)), 'utf8').toLowerCase()
 
   it('uses exact numeric columns, immutable evidence tables, and indexed foreign keys', () => {
@@ -33,6 +34,10 @@ describe('Richer PostgreSQL persistence contract', () => {
     expect(contractDocumentHeadMigration).toContain('"contract_id" text primary key not null')
     expect(contractDocumentHeadMigration).toContain('unique("document_id")')
     expect(contractDocumentHeadMigration).not.toMatch(/drop table|drop column|truncate /)
+    expect(dealProductMigration).toContain('add column "product_id" text')
+    expect(dealProductMigration).toContain('trade_deals_product_id_products_id_fk')
+    expect(dealProductMigration).toContain('idx_trade_deals_product')
+    expect(dealProductMigration).not.toMatch(/not null|drop table|drop column|truncate /)
   })
 
   it('locks aggregate rows and keeps multi-table financial writes transactional', () => {

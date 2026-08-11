@@ -68,7 +68,7 @@ function parseTerms(value: unknown): DealTermsInput {
 
 function parseDeal(value: unknown): CreateTradeDealInput {
   const body = objectValue(value)
-  return { category: stringValue(body.category, 'category', { max: 120 })!, currency: body.currency === undefined ? 'CNY' : enumValue(body.currency, 'currency', ['CNY', 'USD', 'HKD', 'EUR'] as const) as Currency, ownerAuthUserId: stringValue(body.ownerAuthUserId, 'ownerAuthUserId', { required: false }), committedQuantity: decimalString(body.committedQuantity, 'committedQuantity', 3, { positive: true }), executionStartDate: dateString(body.executionStartDate, 'executionStartDate'), executionEndDate: dateString(body.executionEndDate, 'executionEndDate'), terms: parseTerms(body.terms) }
+  return { productId: stringValue(body.productId, 'productId', { max: 120 })!, currency: body.currency === undefined ? 'CNY' : enumValue(body.currency, 'currency', ['CNY', 'USD', 'HKD', 'EUR'] as const) as Currency, ownerAuthUserId: stringValue(body.ownerAuthUserId, 'ownerAuthUserId', { required: false }), committedQuantity: decimalString(body.committedQuantity, 'committedQuantity', 3, { positive: true }), executionStartDate: dateString(body.executionStartDate, 'executionStartDate'), executionEndDate: dateString(body.executionEndDate, 'executionEndDate'), terms: parseTerms(body.terms) }
 }
 
 function parseExecution(request: express.Request): CreateExecutionInput {
@@ -133,7 +133,7 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
   router.post('/products', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireMasterData(actor); response.status(201).json({ product: await repository.createProduct(parseProduct(request.body), actor) }) })
   router.patch('/products/:id', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireMasterData(actor); response.json({ product: await repository.updateProduct(requiredString(request.params.id, 'id'), parseProduct(request.body, true) as ReturnType<typeof parseProduct> & { status: 'active' | 'inactive' }, actor) }) })
   router.get('/trade-deals', async (request: RicherAuthenticatedRequest, response) => response.json({ tradeDeals: await repository.listDeals(requireRicherActor(request)) }))
-  router.get('/trade-deals/:id', async (request: RicherAuthenticatedRequest, response) => { const deal = await repository.getDeal(requiredString(request.params.id, 'id'), requireRicherActor(request)); if (!deal) throw new HttpError(404, '采销业务不存在'); response.json({ tradeDeal: deal }) })
+  router.get('/trade-deals/:id', async (request: RicherAuthenticatedRequest, response) => { const deal = await repository.getDeal(requiredString(request.params.id, 'id'), requireRicherActor(request)); if (!deal) throw new HttpError(404, '业务不存在'); response.json({ tradeDeal: deal }) })
   router.post('/trade-deals', async (request: RicherAuthenticatedRequest, response) => {
     const actor = requireRicherActor(request); const input = parseDeal(request.body)
     if (actor.role !== 'sales') {

@@ -57,6 +57,13 @@
       "when": 1786432859828,
       "tag": "0007_tough_bloodaxe",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1786434542562,
+      "tag": "0008_known_iron_patriot",
+      "breakpoints": true
     }
   ]
 }

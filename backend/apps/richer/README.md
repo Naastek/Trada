@@ -58,7 +58,7 @@ Example Deal create payload:
 
 ```json
 {
-  "category": "工业原料",
+  "productId": "product-id",
   "currency": "CNY",
   "ownerAuthUserId": "auth-user-id",
   "committedQuantity": "100.000",
@@ -76,6 +76,8 @@ Example Deal create payload:
   }
 }
 ```
+
+新建业务必须提交启用中的 `productId`。服务端根据产品主数据写入对应品类，拒绝客户端直接指定或伪造品类；迁移前的历史业务允许暂时没有产品关联，并继续按原品类展示。
 
 ## Financial invariants
 

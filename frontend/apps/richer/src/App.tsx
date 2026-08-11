@@ -108,6 +108,8 @@ type Selection = {
   contract?: LegalContract;
   document?: BusinessDocument;
 };
+const CREATE_PRODUCT_OPTION = "__create_product__";
+const CREATE_CATEGORY_OPTION = "__create_category__";
 const NAV: Array<{
   view: View;
   label: string;
@@ -116,7 +118,7 @@ const NAV: Array<{
   gated?: "audit";
 }> = [
   { view: "overview", label: "工作台", icon: LayoutDashboard, group: "业务闭环" },
-  { view: "business", label: "采销业务", icon: BookOpenCheck, group: "业务闭环" },
+  { view: "business", label: "业务中心", icon: BookOpenCheck, group: "业务闭环" },
   { view: "contracts", label: "合同台账", icon: FileText, group: "业务闭环" },
   { view: "operations", label: "执行与成本", icon: Activity, group: "业务闭环" },
   { view: "settlements", label: "对账单", icon: ReceiptText, group: "业务闭环" },
@@ -575,7 +577,7 @@ function OverviewView({
       view: "masterData" as View,
     },
     {
-      label: "采销业务",
+      label: "业务中心",
       value: `${activeDeals} 笔进行中`,
       ready: boot.deals.length > 0,
       view: "business" as View,
@@ -842,7 +844,7 @@ function MasterDataView({ boot, onOpen }: { boot: Bootstrap; onOpen: (selection:
 
 function MasterDealsTable({ boot, rows }: { boot: Bootstrap; rows: TradeDeal[] }) {
   if (!rows.length) return <EmptyState title="暂无匹配业务" message="业务创建后会自动汇总到这里。" />;
-  return <Table label="业务清单"><thead><tr><th>业务编号</th><th>品类</th><th>负责人</th><th>承诺数量</th><th>执行区间</th><th>状态</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td><strong>{row.code}</strong></td><td>{row.category}</td><td>{labelOfOwner(boot, row.ownerAuthUserId)}</td><td>{formatQuantity(row.committedQuantity)}</td><td>{row.executionStartDate} 至 {row.executionEndDate}</td><td><Status tone={row.status === "active" ? "positive" : row.status === "draft" ? "warning" : "neutral"}>{row.status === "active" ? "进行中" : row.status === "draft" ? "草稿" : "已关闭"}</Status></td></tr>)}</tbody></Table>;
+  return <Table label="业务清单"><thead><tr><th>业务编号</th><th>品名</th><th>品类</th><th>负责人</th><th>承诺数量</th><th>执行区间</th><th>状态</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td><strong>{row.code}</strong></td><td>{row.productName ?? "—"}</td><td>{row.category}</td><td>{labelOfOwner(boot, row.ownerAuthUserId)}</td><td>{formatQuantity(row.committedQuantity)}</td><td>{row.executionStartDate} 至 {row.executionEndDate}</td><td><Status tone={row.status === "active" ? "positive" : row.status === "draft" ? "warning" : "neutral"}>{row.status === "active" ? "进行中" : row.status === "draft" ? "草稿" : "已关闭"}</Status></td></tr>)}</tbody></Table>;
 }
 function OwnEntitiesTable({ boot, rows, onOpen }: { boot: Bootstrap; rows: OwnEntity[]; onOpen: (selection: Selection) => void }) {
   if (!rows.length) return <EmptyState title="暂无自有主体" message="建立集团内参与采购、销售或结算的公司主体。" />;
@@ -858,12 +860,12 @@ function CategoriesTable({ boot, rows, onOpen }: { boot: Bootstrap; rows: Catego
 }
 function ProductsTable({ boot, rows, onOpen }: { boot: Bootstrap; rows: Product[]; onOpen: (selection: Selection) => void }) {
   if (!rows.length) return <EmptyState title="暂无产品信息" message="产品按品类归档，统一维护编码、规格和计量单位。" />;
-  return <Table label="产品信息"><thead><tr><th>产品编码</th><th>产品名称</th><th>品类</th><th>规格</th><th>单位</th><th>状态</th><th>操作</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td><strong>{row.code}</strong></td><td>{row.name}</td><td>{boot.categories.find((category) => category.id === row.categoryId)?.name ?? "—"}</td><td>{row.specification || "—"}</td><td>{row.unit}</td><td><Status tone={row.status === "active" ? "positive" : "neutral"}>{row.status === "active" ? "启用" : "停用"}</Status></td><td>{boot.capabilities.manageMasterData ? <TextAction onClick={() => onOpen({ kind: "productEdit", product: row })}>编辑</TextAction> : <span className="richer-cell-muted">只读</span>}</td></tr>)}</tbody></Table>;
+  return <Table label="产品信息"><thead><tr><th>产品编码</th><th>品名</th><th>品类</th><th>规格</th><th>单位</th><th>状态</th><th>操作</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td><strong>{row.code}</strong></td><td>{row.name}</td><td>{boot.categories.find((category) => category.id === row.categoryId)?.name ?? "—"}</td><td>{row.specification || "—"}</td><td>{row.unit}</td><td><Status tone={row.status === "active" ? "positive" : "neutral"}>{row.status === "active" ? "启用" : "停用"}</Status></td><td>{boot.capabilities.manageMasterData ? <TextAction onClick={() => onOpen({ kind: "productEdit", product: row })}>编辑</TextAction> : <span className="richer-cell-muted">只读</span>}</td></tr>)}</tbody></Table>;
 }
 
 function AccessView({ boot }: { boot: Bootstrap }) {
   const actionLabels: Record<string, string> = {
-    "trade_deal.created": "创建采销业务",
+    "trade_deal.created": "创建业务",
     "trade_deal.terms_versioned": "新增条款版本",
     "execution.posted": "登记执行",
     "freight.allocated": "分摊运费",
@@ -888,7 +890,7 @@ function AccessView({ boot }: { boot: Bootstrap }) {
     "legal_contract.terminated": "终止合同",
   };
   const targetLabels: Record<string, string> = {
-    trade_deal: "采销业务",
+    trade_deal: "业务",
     execution: "执行记录",
     freight_order: "运费单",
     settlement_period: "结算周期",
@@ -975,7 +977,7 @@ function ExecutionTable({
       <thead>
         <tr>
           <th>执行日期</th>
-          <th>采销业务</th>
+          <th>业务</th>
           <th>条款版本</th>
           <th>数量</th>
           <th>快照预估毛利</th>
@@ -1052,25 +1054,25 @@ function DealsView({
   const rows = boot.deals.filter(
     (row) =>
       !deferredQuery ||
-      `${row.code} ${row.category} ${labelOfOwner(boot, row.ownerAuthUserId)}`
+      `${row.code} ${row.productName ?? ""} ${row.category} ${labelOfOwner(boot, row.ownerAuthUserId)}`
         .toLowerCase()
         .includes(deferredQuery),
   );
   return (
     <Stack>
       <Panel
-        title={boot.actor.role === "sales" ? "我的采销业务" : "采销业务"}
+        title={boot.actor.role === "sales" ? "我的业务" : "业务中心"}
         hint="一笔业务同时保存采购腿、销售腿、负责人、统一税基和历史条款版本"
         actions={
           <SearchField
-            ariaLabel="搜索采销业务"
-            placeholder="搜索编号、品类或负责人"
+            ariaLabel="搜索业务中心"
+            placeholder="搜索编号、品名、品类或负责人"
             value={query}
             onValueChange={setQuery}
           />
         }
       >
-        <Table label="采销业务">
+        <Table label="业务中心">
           <thead>
             <tr>
               <th>业务</th>
@@ -1094,7 +1096,7 @@ function DealsView({
                   <td>
                     <strong>{row.code}</strong>
                     <br />
-                    <span className="richer-cell-muted">{row.category} · {row.currency}</span>
+                    <span className="richer-cell-muted">{row.productName ?? "历史业务未关联品名"} · {row.category} · {row.currency}</span>
                   </td>
                   <td>{labelOfOwner(boot, row.ownerAuthUserId)}</td>
                   <td>
@@ -1160,7 +1162,7 @@ function DealsView({
         </Table>
         {rows.length === 0 ? (
           <EmptyState
-            title={query ? "没有匹配的业务" : "尚未创建采销业务"}
+            title={query ? "没有匹配的业务" : "业务中心暂无记录"}
             message={
               query
                 ? "请调整搜索条件。"
@@ -1216,7 +1218,7 @@ function LegalContractsPanel({
       {contracts.length === 0 ? (
         <EmptyState
           title="暂无合同"
-          message="在采销业务中分别建立采购合同或销售合同。"
+          message="在业务中心分别建立采购合同或销售合同。"
         />
       ) : null}
     </Panel>
@@ -1479,6 +1481,7 @@ function emptyWorkflowForm(): Record<string, string> {
     masterStatus: "active",
     productCode: "",
     productName: "",
+    productId: "",
     productCategoryId: "",
     specification: "",
     unit: "",
@@ -1535,6 +1538,7 @@ function WorkflowModal({
   onSaved: (message: string) => void;
 }) {
   const [saving, setSaving] = useState(false);
+  const [inlineSaving, setInlineSaving] = useState(false);
   const [error, setError] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [form, setForm] = useState<Record<string, string>>(emptyWorkflowForm);
@@ -1546,6 +1550,8 @@ function WorkflowModal({
   );
   const [selectedPartyRoles, setSelectedPartyRoles] = useState<PartyRole[]>(["customer"]);
   const [categories, setCategories] = useState<Category[]>(boot.categories);
+  const [products, setProducts] = useState<Product[]>(boot.products);
+  const [addingProduct, setAddingProduct] = useState(false);
   const [addingCategory, setAddingCategory] = useState(false);
   const [newCategory, setNewCategory] = useState("");
   useEffect(() => {
@@ -1564,7 +1570,12 @@ function WorkflowModal({
     setSelectedPartyRoles(selection.party?.roles ?? ["customer"]);
     setConfirmedAmounts({});
     setSelectedExecutionIds([]);
-  }, [selection.kind, selection.period, selection.deal, selection.party, selection.ownEntity, selection.category, selection.product, selection.contract]);
+    setProducts(boot.products);
+    setCategories(boot.categories);
+    setAddingProduct(false);
+    setAddingCategory(false);
+    setNewCategory("");
+  }, [boot.categories, boot.products, selection.kind, selection.period, selection.deal, selection.party, selection.ownEntity, selection.category, selection.product, selection.contract]);
   if (!selection.kind) return null;
   const set = (name: string) => (value: string) =>
     setForm((current) => ({ ...current, [name]: value }));
@@ -1600,6 +1611,17 @@ function WorkflowModal({
       value: profile.authUserId,
       label: profile.displayName,
     }));
+  const activeProducts = products.filter((product) => product.status === "active");
+  const selectedProduct = activeProducts.find((product) => product.id === form.productId);
+  const selectedProductCategory = categories.find((category) => category.id === selectedProduct?.categoryId);
+  const productOptions = [
+    ...activeProducts.map((product) => ({ value: product.id, label: product.name })),
+    ...(boot.capabilities.manageMasterData ? [{ value: CREATE_PRODUCT_OPTION, label: "＋ 新增产品" }] : []),
+  ];
+  const productCategoryOptions = [
+    ...categories.filter((category) => category.status === "active").map((category) => ({ value: category.id, label: category.name })),
+    ...(boot.capabilities.manageMasterData ? [{ value: CREATE_CATEGORY_OPTION, label: "＋ 新增品类" }] : []),
+  ];
   const periodExecutions = selection.period
     ? boot.executions.filter(
         (row) =>
@@ -1651,6 +1673,53 @@ function WorkflowModal({
         };
       }),
   });
+  const createInlineCategory = async () => {
+    setError("");
+    try {
+      setInlineSaving(true);
+      const category = await richerApi.createCategory(newCategory);
+      setCategories((current) => [...current, category]);
+      set("productCategoryId")(category.id);
+      setNewCategory("");
+      setAddingCategory(false);
+      notify("品类已新建", "success");
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      setInlineSaving(false);
+    }
+  };
+  const createInlineProduct = async () => {
+    setError("");
+    try {
+      setInlineSaving(true);
+      if (!required("productCode", "productName", "productCategoryId", "unit")) throw new ApiError("请完整填写产品编码、品名、品类和计量单位。", 400);
+      const product = await richerApi.createProduct({
+        code: form.productCode,
+        name: form.productName,
+        categoryId: form.productCategoryId,
+        specification: form.specification || undefined,
+        unit: form.unit,
+      });
+      setProducts((current) => [...current, product]);
+      setForm((current) => ({
+        ...current,
+        productId: product.id,
+        productCode: "",
+        productName: "",
+        productCategoryId: "",
+        specification: "",
+        unit: "",
+      }));
+      setAddingProduct(false);
+      setAddingCategory(false);
+      notify("产品已新建并选中", "success");
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      setInlineSaving(false);
+    }
+  };
   const save = async () => {
     setError("");
     try {
@@ -1680,7 +1749,7 @@ function WorkflowModal({
         else await richerApi.createCategory(form.category);
       }
       if (selection.kind === "product" || selection.kind === "productEdit") {
-        if (!required("productCode", "productName", "productCategoryId", "unit")) throw new ApiError("请完整填写产品编码、名称、品类和计量单位。", 400);
+        if (!required("productCode", "productName", "productCategoryId", "unit")) throw new ApiError("请完整填写产品编码、品名、品类和计量单位。", 400);
         const payload = { code: form.productCode, name: form.productName, categoryId: form.productCategoryId, specification: form.specification || undefined, unit: form.unit };
         if (selection.kind === "productEdit" && selection.product) await richerApi.updateProduct(selection.product.id, { ...payload, status: form.masterStatus as Product["status"] });
         else await richerApi.createProduct(payload);
@@ -1688,7 +1757,7 @@ function WorkflowModal({
       if (selection.kind === "deal") {
         if (
           !required(
-            "category",
+            "productId",
             "quantity",
             "start",
             "end",
@@ -1701,7 +1770,7 @@ function WorkflowModal({
         )
           throw new ApiError("请完整填写业务、负责人、条款和执行区间。", 400);
         await richerApi.createDeal({
-          category: form.category,
+          productId: form.productId,
           currency: form.currency as Currency,
           ownerAuthUserId: boot.capabilities.assignDealOwners
             ? form.ownerAuthUserId
@@ -1839,7 +1908,7 @@ function WorkflowModal({
     categoryEdit: "编辑品类",
     product: "新增产品",
     productEdit: "编辑产品",
-    deal: "新增采销业务",
+    deal: "新增业务",
     terms: "新增条款版本",
     legalContract: "新增采购或销售合同",
     contractRevision: "新增合同修订",
@@ -1884,17 +1953,16 @@ function WorkflowModal({
         ) : null}
         {selection.kind === "ownEntity" || selection.kind === "ownEntityEdit" ? <FormGrid><Field label="主体名称" required value={form.name} onChange={set("name")} /><Field label="主体简称" value={form.shortName} onChange={set("shortName")} /><Field label="统一社会信用代码 / 税号" value={form.taxId} onChange={set("taxId")} />{selection.kind === "ownEntityEdit" ? <SelectField label="状态" options={[{ value: "active", label: "启用" }, { value: "inactive", label: "停用" }]} value={form.masterStatus} onChange={set("masterStatus")} sortOptions={false} /> : null}</FormGrid> : null}
         {selection.kind === "category" || selection.kind === "categoryEdit" ? <FormGrid><Field label="品类名称" required value={form.category} onChange={set("category")} />{selection.kind === "categoryEdit" ? <SelectField label="状态" options={[{ value: "active", label: "启用" }, { value: "inactive", label: "停用" }]} value={form.masterStatus} onChange={set("masterStatus")} sortOptions={false} /> : null}</FormGrid> : null}
-        {selection.kind === "product" || selection.kind === "productEdit" ? <FormGrid><Field label="产品编码" required value={form.productCode} onChange={set("productCode")} /><Field label="产品名称" required value={form.productName} onChange={set("productName")} /><SelectField label="所属品类" required options={boot.categories.filter((row) => row.status === "active").map((row) => ({ value: row.id, label: row.name }))} value={form.productCategoryId} onChange={set("productCategoryId")} /><Field label="规格型号" value={form.specification} onChange={set("specification")} /><Field label="计量单位" required value={form.unit} onChange={set("unit")} />{selection.kind === "productEdit" ? <SelectField label="状态" options={[{ value: "active", label: "启用" }, { value: "inactive", label: "停用" }]} value={form.masterStatus} onChange={set("masterStatus")} sortOptions={false} /> : null}</FormGrid> : null}
+        {selection.kind === "product" || selection.kind === "productEdit" ? <FormGrid><Field label="产品编码" required value={form.productCode} onChange={set("productCode")} /><Field label="品名" required value={form.productName} onChange={set("productName")} /><SelectField label="所属品类" required options={productCategoryOptions} value={form.productCategoryId} onChange={(value) => { if (value === CREATE_CATEGORY_OPTION) { setAddingCategory(true); return; } set("productCategoryId")(value); setAddingCategory(false); }} sortOptions={false} /><Field label="规格型号" value={form.specification} onChange={set("specification")} /><Field label="计量单位" required value={form.unit} onChange={set("unit")} />{selection.kind === "productEdit" ? <SelectField label="状态" options={[{ value: "active", label: "启用" }, { value: "inactive", label: "停用" }]} value={form.masterStatus} onChange={set("masterStatus")} sortOptions={false} /> : null}</FormGrid> : null}
+        {(selection.kind === "product" || selection.kind === "productEdit") && addingCategory ? <div className="richer-inline-create"><Field label="新品类名称" required value={newCategory} onChange={setNewCategory} /><Button disabled={!newCategory.trim() || inlineSaving} onClick={() => void createInlineCategory()}>{inlineSaving ? "正在保存…" : "保存品类"}</Button></div> : null}
         {selection.kind === "deal" || selection.kind === "terms" ? (
           <Stack compact>
             <FormGrid>
               {selection.kind === "deal" ? (
                 <>
                   <Field label="业务编号" value="保存后按日期和下游客户首字母自动生成" onChange={() => undefined} disabled />
-                  <div className="richer-category-field">
-                    <SelectField label="品类" required options={categories.filter((row) => row.status === "active").map((row) => ({ value: row.name, label: row.name }))} value={form.category} onChange={set("category")} />
-                    {boot.capabilities.manageMasterData ? <IconButton icon={<Plus size={15} />} label="新建品类" onClick={() => setAddingCategory((value) => !value)} /> : null}
-                  </div>
+                  <SelectField label="品名" required options={productOptions} value={form.productId} onChange={(value) => { if (value === CREATE_PRODUCT_OPTION) { setAddingProduct(true); return; } set("productId")(value); setAddingProduct(false); }} sortOptions={false} />
+                  <Field label="品类" value={selectedProductCategory?.name ?? "选择品名后自动带出"} onChange={() => undefined} disabled />
                   <SelectField label="币种" required options={boot.currencies.map((value) => ({ value, label: value }))} value={form.currency} onChange={set("currency")} sortOptions={false} />
                   {boot.capabilities.assignDealOwners ? (
                     <SelectField
@@ -1999,7 +2067,7 @@ function WorkflowModal({
                 onChange={set("salePaymentDays")}
               />
             </FormGrid>
-            {selection.kind === "deal" && addingCategory ? <div className="richer-inline-create"><Field label="新品类名称" required value={newCategory} onChange={setNewCategory} /><Button disabled={!newCategory.trim()} onClick={async () => { try { const category = await richerApi.createCategory(newCategory); setCategories((current) => [...current, category]); set("category")(category.name); setNewCategory(""); setAddingCategory(false); notify("品类已新建", "success"); } catch (cause) { setError(errorMessage(cause)); } }}>保存品类</Button></div> : null}
+            {selection.kind === "deal" && addingProduct ? <div className="richer-inline-create richer-inline-create--stacked"><strong>新增产品</strong><FormGrid><Field label="产品编码" required value={form.productCode} onChange={set("productCode")} /><Field label="品名" required value={form.productName} onChange={set("productName")} /><SelectField label="所属品类" required options={productCategoryOptions} value={form.productCategoryId} onChange={(value) => { if (value === CREATE_CATEGORY_OPTION) { setAddingCategory(true); return; } set("productCategoryId")(value); setAddingCategory(false); }} sortOptions={false} /><Field label="规格型号" value={form.specification} onChange={set("specification")} /><Field label="计量单位" required value={form.unit} onChange={set("unit")} /></FormGrid>{addingCategory ? <div className="richer-inline-create"><Field label="新品类名称" required value={newCategory} onChange={setNewCategory} /><Button disabled={!newCategory.trim() || inlineSaving} onClick={() => void createInlineCategory()}>{inlineSaving ? "正在保存…" : "保存品类"}</Button></div> : null}<div className="richer-inline-actions"><Button disabled={inlineSaving} onClick={() => { setAddingProduct(false); setAddingCategory(false); }}>取消</Button><Button disabled={inlineSaving} variant="primary" onClick={() => void createInlineProduct()}>{inlineSaving ? "正在保存…" : "保存产品"}</Button></div></div> : null}
             <TextAreaField
               label="直接费用"
               placeholder="每行一项，例如：仓储费=1200.00"
@@ -2011,7 +2079,7 @@ function WorkflowModal({
         {selection.kind === "legalContract" ? (
           <Stack compact><FormGrid>
             {selection.deal ? <Field
-              label="关联采销业务"
+              label="关联业务"
               value={
                 selection.deal
                   ? `${selection.deal.code} · ${selection.deal.category}`
@@ -2019,7 +2087,7 @@ function WorkflowModal({
               }
               onChange={() => undefined}
               disabled
-            /> : <SelectField label="关联采销业务" required options={dealOptions} value={form.dealId} onChange={set("dealId")} />}
+            /> : <SelectField label="关联业务" required options={dealOptions} value={form.dealId} onChange={set("dealId")} />}
             <SelectField
               label="合同方向"
               options={[
@@ -2061,7 +2129,7 @@ function WorkflowModal({
         {selection.kind === "execution" ? (
           <FormGrid>
             <SelectField
-              label="采销业务"
+              label="业务"
               required
               options={dealOptions}
               value={form.dealId}
@@ -2159,7 +2227,7 @@ function WorkflowModal({
               }}
             />
             <SelectField
-              label="采销业务"
+              label="业务"
               required
               options={dealOptions}
               value={form.dealId}
@@ -2278,7 +2346,7 @@ function WorkflowModal({
               label="关联类型"
               options={[
                 { value: "party", label: "往来单位" },
-                { value: "trade_deal", label: "采销业务" },
+                { value: "trade_deal", label: "业务" },
                 { value: "execution", label: "执行记录" },
                 { value: "settlement_period", label: "结算期间" },
                 { value: "legal_contract", label: "采购或销售合同" },
@@ -2311,13 +2379,13 @@ function WorkflowModal({
         {error ? <ErrorState message={error} /> : null}
         <ModalActions align="end">
           <Button
-            disabled={saving}
+            disabled={saving || inlineSaving || (selection.kind === "deal" && addingProduct)}
             variant="primary"
             onClick={() => void save()}
           >
             {saving ? "正在保存…" : "保存"}
           </Button>
-          <Button disabled={saving} onClick={onClose}>
+          <Button disabled={saving || inlineSaving} onClick={onClose}>
             取消
           </Button>
         </ModalActions>

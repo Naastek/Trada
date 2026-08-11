@@ -44,6 +44,8 @@ export type DealTerms = {
 export type TradeDeal = {
   id: string
   code: string
+  productId: string | null
+  productName: string | null
   category: string
   ownerAuthUserId: string
   committedQuantity: string
