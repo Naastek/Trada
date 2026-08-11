@@ -60,6 +60,7 @@ function parseTerms(value: unknown): DealTermsInput {
     taxBasis: enumValue(body.taxBasis, 'taxBasis', ['tax_inclusive', 'tax_exclusive'] as const),
     purchasePartyId: stringValue(body.purchasePartyId, 'purchasePartyId')!, salePartyId: stringValue(body.salePartyId, 'salePartyId')!,
     purchaseUnitPrice: decimalString(body.purchaseUnitPrice, 'purchaseUnitPrice', 6, { nonNegative: true }), saleUnitPrice: decimalString(body.saleUnitPrice, 'saleUnitPrice', 6, { nonNegative: true }),
+    purchaseTaxRate: decimalString(body.purchaseTaxRate, 'purchaseTaxRate', 2, { nonNegative: true }), saleTaxRate: decimalString(body.saleTaxRate, 'saleTaxRate', 2, { nonNegative: true }),
     purchasePriceBasis: enumValue(body.purchasePriceBasis, 'purchasePriceBasis', ['delivered', 'ex_works'] as const), salePriceBasis: enumValue(body.salePriceBasis, 'salePriceBasis', ['delivered', 'ex_works'] as const),
     purchasePaymentDays: body.purchasePaymentDays === undefined ? undefined : integerValue(body.purchasePaymentDays, 'purchasePaymentDays', 0, 3650),
     salePaymentDays: body.salePaymentDays === undefined ? undefined : integerValue(body.salePaymentDays, 'salePaymentDays', 0, 3650), directCosts,

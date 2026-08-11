@@ -29,13 +29,14 @@ describe('Richer first vertical business slice', () => {
     const deal = (await request(app).post('/api/trade-deals').send({
       code: 'TD-2026-001', productId, ownerAuthUserId: sales.authUserId,
       committedQuantity: '100.000', executionStartDate: '2026-08-01', executionEndDate: '2026-08-31',
-      terms: { taxBasis: 'tax_inclusive', purchasePartyId: supplier.id, salePartyId: customer.id, purchaseUnitPrice: '80', saleUnitPrice: '100', purchasePriceBasis: 'ex_works', salePriceBasis: 'delivered', directCosts: [{ label: '仓储费', amount: '200' }] },
+      terms: { taxBasis: 'tax_inclusive', purchasePartyId: supplier.id, salePartyId: customer.id, purchaseUnitPrice: '80', saleUnitPrice: '100', purchaseTaxRate: '9', saleTaxRate: '13', purchasePriceBasis: 'ex_works', salePriceBasis: 'delivered', directCosts: [{ label: '仓储费', amount: '200' }] },
     }).expect(201)).body.tradeDeal
     return { deal, carrier }
   }
 
   it('creates a Party → Deal → Execution → explainable Profit Snapshot workflow', async () => {
     const { deal } = await createDeal()
+    expect(deal.terms[0]).toMatchObject({ purchaseTaxRate: '9.00', saleTaxRate: '13.00' })
     const executionResponse = await request(appFor(sales)).post('/api/executions').set('Idempotency-Key', 'exec-1').send({ dealId: deal.id, executionDate: '2026-08-05', quantity: '25', reference: 'DEL-1' }).expect(201)
     expect(executionResponse.body.execution.profitSnapshot).toMatchObject({ revenueAmount: '2500.00', purchaseCostAmount: '2000.00', allocatedDirectCostAmount: '50.00', contributionMarginAmount: '450.00' })
     const replay = await request(appFor(sales)).post('/api/executions').set('Idempotency-Key', 'exec-1').send({ dealId: deal.id, executionDate: '2026-08-05', quantity: '25', reference: 'DEL-1' }).expect(201)
@@ -103,7 +104,9 @@ describe('Richer first vertical business slice', () => {
   it('rejects malformed bodies, impossible dates, excessive precision, and mismatched file signatures', async () => {
     const app = appFor(admin)
     await request(app).post('/api/freight-orders').send({}).expect(400)
-    await request(app).post('/api/trade-deals').send({ code: 'BAD-DATE', productId, committedQuantity: '1.000', executionStartDate: '2026-02-31', executionEndDate: '2026-03-01', terms: { taxBasis: 'tax_inclusive', purchasePartyId: 'supplier', salePartyId: 'customer', purchaseUnitPrice: '1', saleUnitPrice: '2', purchasePriceBasis: 'ex_works', salePriceBasis: 'delivered' } }).expect(400)
+    await request(app).post('/api/trade-deals').send({ code: 'BAD-DATE', productId, committedQuantity: '1.000', executionStartDate: '2026-02-31', executionEndDate: '2026-03-01', terms: { taxBasis: 'tax_inclusive', purchasePartyId: 'supplier', salePartyId: 'customer', purchaseUnitPrice: '1', saleUnitPrice: '2', purchaseTaxRate: '13', saleTaxRate: '13', purchasePriceBasis: 'ex_works', salePriceBasis: 'delivered' } }).expect(400)
+    await request(app).post('/api/trade-deals').send({ code: 'MISSING-TAX-RATE', productId, committedQuantity: '1.000', executionStartDate: '2026-08-01', executionEndDate: '2026-08-31', terms: { taxBasis: 'tax_inclusive', purchasePartyId: 'supplier', salePartyId: 'customer', purchaseUnitPrice: '1', saleUnitPrice: '2', saleTaxRate: '13', purchasePriceBasis: 'ex_works', salePriceBasis: 'delivered' } }).expect(400)
+    await request(app).post('/api/trade-deals').send({ code: 'BAD-TAX-RATE', productId, committedQuantity: '1.000', executionStartDate: '2026-08-01', executionEndDate: '2026-08-31', terms: { taxBasis: 'tax_inclusive', purchasePartyId: 'supplier', salePartyId: 'customer', purchaseUnitPrice: '1', saleUnitPrice: '2', purchaseTaxRate: '100.01', saleTaxRate: '13', purchasePriceBasis: 'ex_works', salePriceBasis: 'delivered' } }).expect(400)
     await request(app).post('/api/executions').set('Idempotency-Key', 'precision').send({ dealId: 'deal', executionDate: '2026-08-01', quantity: '1.0001' }).expect(400)
     const { deal } = await createDeal()
     await request(app).post('/api/documents').send({ fileName: 'fake.pdf', mimeType: 'application/pdf', base64: Buffer.from('not a pdf').toString('base64'), linkedType: 'trade_deal', linkedId: deal.id }).expect(400)

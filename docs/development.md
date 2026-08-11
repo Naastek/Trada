@@ -28,12 +28,25 @@
 |---|---|
 | 纯文档 | 链接/路径检查、`git diff --check`；规范类文档再跑相关治理测试 |
 | 单应用 | 目标应用聚焦测试 + `lint` 或 `build`，按风险补齐另一项 |
-| `@trada/ui` 或跨应用 UI | `npm --workspace ./frontend/packages/ui test`、`npm run lint:web`、`npm run build:web`、`npm run verify:architecture` |
+| `@trada/ui` 或跨应用 UI | `npm run test:web`、`npm run lint:web`、`npm run build:web`、`npm run verify:architecture` |
 | 跨应用/共享 package/架构 | `npm run verify:architecture`、`npm run check:boundaries`，再运行受影响的 test/lint/build |
 | 数据迁移、seed、财务、库存、权限、认证 | 对应回归测试 + 服务端校验/事务/越权检查；严格遵守 `AGENTS.md` 的数据安全硬约束 |
 | 部署或生产配置 | 对应 ops 测试、备份/回滚准备、部署后独立健康与受保护路由验证 |
 
 命令通过只证明已覆盖的契约，不替代必要的登录态、权限、窄屏、焦点或真实业务流程验收。
+
+验证半径跟随依赖和风险，而不是跟随仓库规模。单 App 的高风险改动应加强该 App 内部的迁移、事务、权限和回归验证，不因风险高而自动运行无关 App 的业务测试。低成本的全局静态门禁（例如目录边界与敏感文件检查）可以保留；扫描全仓不等于测试或构建全部 App。
+
+使用标准入口避免误跑根级全仓命令：
+
+```bash
+npm run verify:app -- richer        # 明确验证单个 App 的前后端
+npm run verify:affected             # 根据当前 Git diff 自动选择最小安全范围
+npm run verify:affected -- --dry-run # 只查看判定结果和计划命令
+npm run verify:full                 # 显式运行完整 test + lint + build
+```
+
+`verify:affected` 以 App manifest 的 workspace 归属为依据：单 App 或多个独立 App 只验证命中的 App；`@trada/ui` 扩大到全部前端；FormDesk domain 只扩大到 FormDesk；共享 package、Platform/PassAuth、根依赖与工具链、部署设施及未知路径 fail closed 到全仓。显式 `verify:app` 只证明指定 App 已验证，不能覆盖同一工作区内其它未提交改动的交付结论。
 
 ## Definition of Done
 

@@ -35,6 +35,8 @@ export type DealTermsInput = {
   salePartyId: string
   purchaseUnitPrice: string
   saleUnitPrice: string
+  purchaseTaxRate: string
+  saleTaxRate: string
   purchasePriceBasis: PriceBasis
   salePriceBasis: PriceBasis
   purchasePaymentDays?: number
@@ -127,6 +129,12 @@ function decimal(value: string, field: string, positive = false, scale = 6) {
   catch (error) { throw new HttpError(400, error instanceof Error ? error.message : `${field} 无效`) }
 }
 
+function taxRate(value: string, field: string) {
+  const rate = decimal(value, field, false, 2)
+  if (rate.isGreaterThan(DecimalValue.parse('100'))) throw new HttpError(400, `${field} 不能超过 100%`)
+  return rate.toString(2)
+}
+
 function redactReason() {
   return 'Richer business operation'
 }
@@ -194,6 +202,8 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
     this.requiredPartyRole(input.salePartyId, 'customer')
     decimal(input.purchaseUnitPrice, '采购单价')
     decimal(input.saleUnitPrice, '销售单价')
+    taxRate(input.purchaseTaxRate, '采购税点')
+    taxRate(input.saleTaxRate, '销售税点')
     const paymentDays = [input.purchasePaymentDays ?? 0, input.salePaymentDays ?? 0]
     if (paymentDays.some((days) => !Number.isInteger(days) || days < 0 || days > 3650)) throw new HttpError(400, '账期天数无效')
     for (const cost of input.directCosts ?? []) {
@@ -331,7 +341,8 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
       terms: [{
         version: 1, taxBasis: input.terms.taxBasis, purchasePartyId: input.terms.purchasePartyId,
         salePartyId: input.terms.salePartyId, purchaseUnitPrice: decimal(input.terms.purchaseUnitPrice, '采购单价').toString(6),
-        saleUnitPrice: decimal(input.terms.saleUnitPrice, '销售单价').toString(6), purchasePriceBasis: input.terms.purchasePriceBasis,
+        saleUnitPrice: decimal(input.terms.saleUnitPrice, '销售单价').toString(6), purchaseTaxRate: taxRate(input.terms.purchaseTaxRate, '采购税点'),
+        saleTaxRate: taxRate(input.terms.saleTaxRate, '销售税点'), purchasePriceBasis: input.terms.purchasePriceBasis,
         salePriceBasis: input.terms.salePriceBasis, purchasePaymentDays: input.terms.purchasePaymentDays ?? 0,
         salePaymentDays: input.terms.salePaymentDays ?? 0,
         directCosts: (input.terms.directCosts ?? []).map((cost) => ({ id: randomUUID(), label: cleanText(cost.label, '费用名称', 80), amount: decimal(cost.amount, '直接费用', false, 2).toString(2), allocationPolicy: 'quantity' })),
@@ -354,6 +365,7 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
     deal.terms.push({
       version, taxBasis: input.taxBasis, purchasePartyId: input.purchasePartyId, salePartyId: input.salePartyId,
       purchaseUnitPrice: decimal(input.purchaseUnitPrice, '采购单价').toString(6), saleUnitPrice: decimal(input.saleUnitPrice, '销售单价').toString(6),
+      purchaseTaxRate: taxRate(input.purchaseTaxRate, '采购税点'), saleTaxRate: taxRate(input.saleTaxRate, '销售税点'),
       purchasePriceBasis: input.purchasePriceBasis, salePriceBasis: input.salePriceBasis,
       purchasePaymentDays: input.purchasePaymentDays ?? 0, salePaymentDays: input.salePaymentDays ?? 0,
       directCosts: (input.directCosts ?? []).map((cost) => ({ id: randomUUID(), label: cleanText(cost.label, '费用名称', 80), amount: decimal(cost.amount, '直接费用', false, 2).toString(2), allocationPolicy: 'quantity' })),

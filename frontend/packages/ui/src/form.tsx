@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent as ReactClipboardEvent, type CSSProperties, type DragEvent as ReactDragEvent, type FormHTMLAttributes, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { ChevronLeft, ChevronRight, Search, Upload } from 'lucide-react'
-import { ChoiceSelectField, type ChoiceSelectOption } from './choiceSelect'
+import { ChoiceSelectField, type ChoiceSelectCreateAction, type ChoiceSelectOption } from './choiceSelect'
 
 export type FieldHighlight = false | 'required' | 'optional'
 
@@ -730,6 +730,7 @@ export function SelectField({
   highlight = false,
   sortOptions = true,
   wrapOptionLabels = false,
+  createAction,
 }: {
   ariaLabel?: string
   label: string
@@ -743,6 +744,7 @@ export function SelectField({
   highlight?: boolean | FieldHighlight
   sortOptions?: boolean
   wrapOptionLabels?: boolean
+  createAction?: ChoiceSelectCreateAction
 }) {
   const isRequiredHighlight = highlight === true || highlight === 'required'
   const resolvedFieldClassName = [
@@ -764,6 +766,7 @@ export function SelectField({
       required={required}
       sortOptions={sortOptions}
       wrapOptionLabels={wrapOptionLabels}
+      createAction={createAction}
     />
   )
 }

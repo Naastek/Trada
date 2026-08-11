@@ -10,6 +10,7 @@ describe('Richer PostgreSQL persistence contract', () => {
   const contractLifecycleMigration = readFileSync(fileURLToPath(new URL('../drizzle/0004_silly_dust.sql', import.meta.url)), 'utf8').toLowerCase()
   const contractDocumentHeadMigration = readFileSync(fileURLToPath(new URL('../drizzle/0005_little_talisman.sql', import.meta.url)), 'utf8').toLowerCase()
   const dealProductMigration = readFileSync(fileURLToPath(new URL('../drizzle/0008_known_iron_patriot.sql', import.meta.url)), 'utf8').toLowerCase()
+  const dealTaxRateMigration = readFileSync(fileURLToPath(new URL('../drizzle/0009_certain_shiva.sql', import.meta.url)), 'utf8').toLowerCase()
   const repository = readFileSync(fileURLToPath(new URL('./postgresBusinessRepository.ts', import.meta.url)), 'utf8').toLowerCase()
 
   it('uses exact numeric columns, immutable evidence tables, and indexed foreign keys', () => {
@@ -38,6 +39,10 @@ describe('Richer PostgreSQL persistence contract', () => {
     expect(dealProductMigration).toContain('trade_deals_product_id_products_id_fk')
     expect(dealProductMigration).toContain('idx_trade_deals_product')
     expect(dealProductMigration).not.toMatch(/not null|drop table|drop column|truncate /)
+    expect(dealTaxRateMigration).toContain('add column "tax_rate" numeric(5, 2)')
+    expect(dealTaxRateMigration).toContain('chk_deal_leg_tax_rate')
+    expect(dealTaxRateMigration).toContain('between 0 and 100')
+    expect(dealTaxRateMigration).not.toMatch(/not null|drop table|drop column|truncate /)
   })
 
   it('locks aggregate rows and keeps multi-table financial writes transactional', () => {

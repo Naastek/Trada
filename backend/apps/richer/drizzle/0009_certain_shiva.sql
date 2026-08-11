@@ -1,0 +1,2 @@
+ALTER TABLE "deal_leg_terms" ADD COLUMN "tax_rate" numeric(5, 2);--> statement-breakpoint
+ALTER TABLE "deal_leg_terms" ADD CONSTRAINT "chk_deal_leg_tax_rate" CHECK ("deal_leg_terms"."tax_rate" is null or "deal_leg_terms"."tax_rate" between 0 and 100);

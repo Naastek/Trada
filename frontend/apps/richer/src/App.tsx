@@ -108,8 +108,6 @@ type Selection = {
   contract?: LegalContract;
   document?: BusinessDocument;
 };
-const CREATE_PRODUCT_OPTION = "__create_product__";
-const CREATE_CATEGORY_OPTION = "__create_category__";
 const NAV: Array<{
   view: View;
   label: string;
@@ -135,6 +133,10 @@ const TAX_OPTIONS = [
   { value: "tax_inclusive", label: "含税" },
   { value: "tax_exclusive", label: "不含税" },
 ];
+const STANDARD_TAX_RATE_OPTIONS = ["0", "1", "3", "6", "9", "13"].map((value) => ({
+  value,
+  label: `${value}%`,
+}));
 const PRICE_OPTIONS = [
   { value: "delivered", label: "到货价" },
   { value: "ex_works", label: "出厂价" },
@@ -1062,7 +1064,7 @@ function DealsView({
     <Stack>
       <Panel
         title={boot.actor.role === "sales" ? "我的业务" : "业务中心"}
-        hint="一笔业务同时保存采购腿、销售腿、负责人、统一税基和历史条款版本"
+        hint="一笔业务按基础、采购和销售信息保存负责人、税基、税点及历史条款版本"
         actions={
           <SearchField
             ariaLabel="搜索业务中心"
@@ -1106,6 +1108,8 @@ function DealsView({
                           terms.purchasePartyId,
                         )} → ${labelOfParty(boot.parties, terms.salePartyId)}`
                       : "条款待完善"}
+                    <br />
+                    <span className="richer-cell-muted">采购税点 {terms?.purchaseTaxRate ? `${terms.purchaseTaxRate}%` : "历史未记录"} · 销售税点 {terms?.saleTaxRate ? `${terms.saleTaxRate}%` : "历史未记录"}</span>
                     <br />
                     <span className="richer-cell-muted">上游合同 {boot.legalContracts.filter((contract) => contract.dealId === row.id && contract.direction === "purchase").length} 份 · 下游合同 {boot.legalContracts.filter((contract) => contract.dealId === row.id && contract.direction === "sale").length} 份</span>
                   </td>
@@ -1497,6 +1501,8 @@ function emptyWorkflowForm(): Record<string, string> {
     taxBasis: "tax_inclusive",
     purchaseUnitPrice: "",
     saleUnitPrice: "",
+    purchaseTaxRate: "13",
+    saleTaxRate: "13",
     purchasePaymentDays: "0",
     salePaymentDays: "0",
     purchasePriceBasis: "delivered",
@@ -1551,9 +1557,14 @@ function WorkflowModal({
   const [selectedPartyRoles, setSelectedPartyRoles] = useState<PartyRole[]>(["customer"]);
   const [categories, setCategories] = useState<Category[]>(boot.categories);
   const [products, setProducts] = useState<Product[]>(boot.products);
+  const [parties, setParties] = useState<Party[]>(boot.parties);
   const [addingProduct, setAddingProduct] = useState(false);
   const [addingCategory, setAddingCategory] = useState(false);
+  const [addingPartyRole, setAddingPartyRole] = useState<PartyRole | null>(null);
+  const [addingTaxRate, setAddingTaxRate] = useState<"purchase" | "sale" | null>(null);
   const [newCategory, setNewCategory] = useState("");
+  const [newTaxRate, setNewTaxRate] = useState("");
+  const [newParty, setNewParty] = useState({ name: "", taxId: "", contactName: "", contactPhone: "" });
   useEffect(() => {
     setError("");
     setFile(null);
@@ -1572,26 +1583,31 @@ function WorkflowModal({
     setSelectedExecutionIds([]);
     setProducts(boot.products);
     setCategories(boot.categories);
+    setParties(boot.parties);
     setAddingProduct(false);
     setAddingCategory(false);
+    setAddingPartyRole(null);
+    setAddingTaxRate(null);
     setNewCategory("");
-  }, [boot.categories, boot.products, selection.kind, selection.period, selection.deal, selection.party, selection.ownEntity, selection.category, selection.product, selection.contract]);
+    setNewTaxRate("");
+    setNewParty({ name: "", taxId: "", contactName: "", contactPhone: "" });
+  }, [boot.categories, boot.parties, boot.products, selection.kind, selection.period, selection.deal, selection.party, selection.ownEntity, selection.category, selection.product, selection.contract]);
   if (!selection.kind) return null;
   const set = (name: string) => (value: string) =>
     setForm((current) => ({ ...current, [name]: value }));
   const required = (...keys: string[]) =>
     keys.every((key) => form[key]?.trim());
-  const partyOptions = boot.parties.map((row) => ({
+  const partyOptions = parties.map((row) => ({
     value: row.id,
     label: `${row.name}（${row.roles.join("、")}）`,
   }));
-  const supplierOptions = boot.parties
+  const supplierOptions = parties
     .filter((row) => row.status === "active" && row.roles.includes("supplier"))
     .map((row) => ({ value: row.id, label: row.name }));
-  const customerOptions = boot.parties
+  const customerOptions = parties
     .filter((row) => row.status === "active" && row.roles.includes("customer"))
     .map((row) => ({ value: row.id, label: row.name }));
-  const carrierOptions = boot.parties
+  const carrierOptions = parties
     .filter((row) => row.status === "active" && row.roles.includes("carrier"))
     .map((row) => ({ value: row.id, label: row.name }));
   const dealOptions = boot.deals.map((row) => ({
@@ -1614,14 +1630,11 @@ function WorkflowModal({
   const activeProducts = products.filter((product) => product.status === "active");
   const selectedProduct = activeProducts.find((product) => product.id === form.productId);
   const selectedProductCategory = categories.find((category) => category.id === selectedProduct?.categoryId);
-  const productOptions = [
-    ...activeProducts.map((product) => ({ value: product.id, label: product.name })),
-    ...(boot.capabilities.manageMasterData ? [{ value: CREATE_PRODUCT_OPTION, label: "＋ 新增产品" }] : []),
-  ];
-  const productCategoryOptions = [
-    ...categories.filter((category) => category.status === "active").map((category) => ({ value: category.id, label: category.name })),
-    ...(boot.capabilities.manageMasterData ? [{ value: CREATE_CATEGORY_OPTION, label: "＋ 新增品类" }] : []),
-  ];
+  const productOptions = activeProducts.map((product) => ({ value: product.id, label: product.name }));
+  const productCategoryOptions = categories.filter((category) => category.status === "active").map((category) => ({ value: category.id, label: category.name }));
+  const taxRateOptions = (selected: string) => STANDARD_TAX_RATE_OPTIONS.some((option) => option.value === selected) || !selected
+    ? STANDARD_TAX_RATE_OPTIONS
+    : [...STANDARD_TAX_RATE_OPTIONS, { value: selected, label: `${selected}%` }];
   const periodExecutions = selection.period
     ? boot.executions.filter(
         (row) =>
@@ -1655,6 +1668,8 @@ function WorkflowModal({
     salePartyId: form.customerId,
     purchaseUnitPrice: form.purchaseUnitPrice,
     saleUnitPrice: form.saleUnitPrice,
+    purchaseTaxRate: form.purchaseTaxRate,
+    saleTaxRate: form.saleTaxRate,
     purchasePriceBasis: form.purchasePriceBasis as "delivered" | "ex_works",
     salePriceBasis: form.salePriceBasis as "delivered" | "ex_works",
     purchasePaymentDays: Number(form.purchasePaymentDays || 0),
@@ -1720,6 +1735,63 @@ function WorkflowModal({
       setInlineSaving(false);
     }
   };
+  const createInlineParty = async () => {
+    if (!addingPartyRole) return;
+    setError("");
+    try {
+      setInlineSaving(true);
+      if (!newParty.name.trim()) throw new ApiError("请填写往来单位名称。", 400);
+      const party = await richerApi.createParty({
+        name: newParty.name,
+        taxId: newParty.taxId || undefined,
+        contactName: newParty.contactName || undefined,
+        contactPhone: newParty.contactPhone || undefined,
+        roles: [addingPartyRole],
+      });
+      setParties((current) => [...current, party]);
+      const targetField = addingPartyRole === "supplier" ? "supplierId" : addingPartyRole === "customer" ? "customerId" : "carrierPartyId";
+      set(targetField)(party.id);
+      setNewParty({ name: "", taxId: "", contactName: "", contactPhone: "" });
+      setAddingPartyRole(null);
+      notify(`${PARTY_ROLE_LABELS[addingPartyRole]}已新建并选中`, "success");
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      setInlineSaving(false);
+    }
+  };
+  const saveInlineTaxRate = () => {
+    const value = newTaxRate.trim();
+    if (!/^\d{1,3}(?:\.\d{1,2})?$/.test(value) || Number(value) > 100) {
+      setError("税点请输入 0 至 100 之间、最多两位小数的百分比。");
+      return;
+    }
+    set(addingTaxRate === "purchase" ? "purchaseTaxRate" : "saleTaxRate")(String(Number(value)));
+    setAddingTaxRate(null);
+    setNewTaxRate("");
+    setError("");
+  };
+  const inlinePartyEditor = addingPartyRole ? (
+    <div className="richer-inline-create richer-inline-create--stacked">
+      <strong>新增{PARTY_ROLE_LABELS[addingPartyRole]}</strong>
+      <FormGrid>
+        <Field label="单位名称" required value={newParty.name} onChange={(name) => setNewParty((current) => ({ ...current, name }))} />
+        <Field label="统一社会信用代码 / 税号" value={newParty.taxId} onChange={(taxId) => setNewParty((current) => ({ ...current, taxId }))} />
+        <Field label="联系人" value={newParty.contactName} onChange={(contactName) => setNewParty((current) => ({ ...current, contactName }))} />
+        <Field label="联系电话" value={newParty.contactPhone} onChange={(contactPhone) => setNewParty((current) => ({ ...current, contactPhone }))} />
+      </FormGrid>
+      <div className="richer-inline-actions">
+        <Button disabled={inlineSaving} onClick={() => setAddingPartyRole(null)}>取消</Button>
+        <Button disabled={inlineSaving || !newParty.name.trim()} variant="primary" onClick={() => void createInlineParty()}>{inlineSaving ? "正在保存…" : `保存${PARTY_ROLE_LABELS[addingPartyRole]}`}</Button>
+      </div>
+    </div>
+  ) : null;
+  const inlineTaxRateEditor = addingTaxRate ? (
+    <div className="richer-inline-create">
+      <Field label={`新增${addingTaxRate === "purchase" ? "采购" : "销售"}税点（%）`} required inputMode="decimal" value={newTaxRate} onChange={setNewTaxRate} />
+      <Button disabled={!newTaxRate.trim()} onClick={saveInlineTaxRate}>添加税点</Button>
+    </div>
+  ) : null;
   const save = async () => {
     setError("");
     try {
@@ -1765,6 +1837,8 @@ function WorkflowModal({
             "customerId",
             "purchaseUnitPrice",
             "saleUnitPrice",
+            "purchaseTaxRate",
+            "saleTaxRate",
           ) ||
           (boot.capabilities.assignDealOwners && !required("ownerAuthUserId"))
         )
@@ -1789,6 +1863,8 @@ function WorkflowModal({
             "customerId",
             "purchaseUnitPrice",
             "saleUnitPrice",
+            "purchaseTaxRate",
+            "saleTaxRate",
           )
         )
           throw new ApiError("请完整填写新条款版本。", 400);
@@ -1953,128 +2029,57 @@ function WorkflowModal({
         ) : null}
         {selection.kind === "ownEntity" || selection.kind === "ownEntityEdit" ? <FormGrid><Field label="主体名称" required value={form.name} onChange={set("name")} /><Field label="主体简称" value={form.shortName} onChange={set("shortName")} /><Field label="统一社会信用代码 / 税号" value={form.taxId} onChange={set("taxId")} />{selection.kind === "ownEntityEdit" ? <SelectField label="状态" options={[{ value: "active", label: "启用" }, { value: "inactive", label: "停用" }]} value={form.masterStatus} onChange={set("masterStatus")} sortOptions={false} /> : null}</FormGrid> : null}
         {selection.kind === "category" || selection.kind === "categoryEdit" ? <FormGrid><Field label="品类名称" required value={form.category} onChange={set("category")} />{selection.kind === "categoryEdit" ? <SelectField label="状态" options={[{ value: "active", label: "启用" }, { value: "inactive", label: "停用" }]} value={form.masterStatus} onChange={set("masterStatus")} sortOptions={false} /> : null}</FormGrid> : null}
-        {selection.kind === "product" || selection.kind === "productEdit" ? <FormGrid><Field label="产品编码" required value={form.productCode} onChange={set("productCode")} /><Field label="品名" required value={form.productName} onChange={set("productName")} /><SelectField label="所属品类" required options={productCategoryOptions} value={form.productCategoryId} onChange={(value) => { if (value === CREATE_CATEGORY_OPTION) { setAddingCategory(true); return; } set("productCategoryId")(value); setAddingCategory(false); }} sortOptions={false} /><Field label="规格型号" value={form.specification} onChange={set("specification")} /><Field label="计量单位" required value={form.unit} onChange={set("unit")} />{selection.kind === "productEdit" ? <SelectField label="状态" options={[{ value: "active", label: "启用" }, { value: "inactive", label: "停用" }]} value={form.masterStatus} onChange={set("masterStatus")} sortOptions={false} /> : null}</FormGrid> : null}
+        {selection.kind === "product" || selection.kind === "productEdit" ? <FormGrid><Field label="产品编码" required value={form.productCode} onChange={set("productCode")} /><Field label="品名" required value={form.productName} onChange={set("productName")} /><SelectField label="所属品类" required options={productCategoryOptions} value={form.productCategoryId} onChange={(value) => { set("productCategoryId")(value); setAddingCategory(false); }} sortOptions={false} createAction={boot.capabilities.manageMasterData ? { label: "新增品类", onSelect: () => setAddingCategory(true) } : undefined} /><Field label="规格型号" value={form.specification} onChange={set("specification")} /><Field label="计量单位" required value={form.unit} onChange={set("unit")} />{selection.kind === "productEdit" ? <SelectField label="状态" options={[{ value: "active", label: "启用" }, { value: "inactive", label: "停用" }]} value={form.masterStatus} onChange={set("masterStatus")} sortOptions={false} /> : null}</FormGrid> : null}
         {(selection.kind === "product" || selection.kind === "productEdit") && addingCategory ? <div className="richer-inline-create"><Field label="新品类名称" required value={newCategory} onChange={setNewCategory} /><Button disabled={!newCategory.trim() || inlineSaving} onClick={() => void createInlineCategory()}>{inlineSaving ? "正在保存…" : "保存品类"}</Button></div> : null}
         {selection.kind === "deal" || selection.kind === "terms" ? (
-          <Stack compact>
-            <FormGrid>
-              {selection.kind === "deal" ? (
-                <>
-                  <Field label="业务编号" value="保存后按日期和下游客户首字母自动生成" onChange={() => undefined} disabled />
-                  <SelectField label="品名" required options={productOptions} value={form.productId} onChange={(value) => { if (value === CREATE_PRODUCT_OPTION) { setAddingProduct(true); return; } set("productId")(value); setAddingProduct(false); }} sortOptions={false} />
-                  <Field label="品类" value={selectedProductCategory?.name ?? "选择品名后自动带出"} onChange={() => undefined} disabled />
-                  <SelectField label="币种" required options={boot.currencies.map((value) => ({ value, label: value }))} value={form.currency} onChange={set("currency")} sortOptions={false} />
-                  {boot.capabilities.assignDealOwners ? (
-                    <SelectField
-                      label="业务负责人"
-                      required
-                      options={ownerOptions}
-                      value={form.ownerAuthUserId}
-                      onChange={set("ownerAuthUserId")}
-                    />
-                  ) : (
-                    <Field
-                      label="业务负责人"
-                      value={`${boot.actor.displayName}（本人）`}
-                      onChange={() => undefined}
-                      disabled
-                    />
-                  )}
-                  <Field
-                    label="承诺数量"
-                    required
-                    inputMode="decimal"
-                    value={form.quantity}
-                    onChange={set("quantity")}
-                  />
-                  <Field
-                    label="执行开始日期"
-                    required
-                    type="date"
-                    value={form.start}
-                    onChange={set("start")}
-                  />
-                  <Field
-                    label="执行结束日期"
-                    required
-                    type="date"
-                    value={form.end}
-                    onChange={set("end")}
-                  />
-                </>
-              ) : null}
-              <SelectField
-                label="供应商"
-                required
-                options={supplierOptions}
-                value={form.supplierId}
-                onChange={set("supplierId")}
-              />
-              <SelectField
-                label="客户"
-                required
-                options={customerOptions}
-                value={form.customerId}
-                onChange={set("customerId")}
-              />
-              <SelectField
-                label="统一税基"
-                options={TAX_OPTIONS}
-                value={form.taxBasis}
-                onChange={set("taxBasis")}
-                sortOptions={false}
-              />
-              <Field
-                label="采购单价"
-                required
-                inputMode="decimal"
-                value={form.purchaseUnitPrice}
-                onChange={set("purchaseUnitPrice")}
-              />
-              <SelectField
-                label="采购价格基准"
-                options={PRICE_OPTIONS}
-                value={form.purchasePriceBasis}
-                onChange={set("purchasePriceBasis")}
-                sortOptions={false}
-              />
-              <Field
-                label="采购账期（天）"
-                required
-                inputMode="numeric"
-                value={form.purchasePaymentDays}
-                onChange={set("purchasePaymentDays")}
-              />
-              <Field
-                label="销售单价"
-                required
-                inputMode="decimal"
-                value={form.saleUnitPrice}
-                onChange={set("saleUnitPrice")}
-              />
-              <SelectField
-                label="销售价格基准"
-                options={PRICE_OPTIONS}
-                value={form.salePriceBasis}
-                onChange={set("salePriceBasis")}
-                sortOptions={false}
-              />
-              <Field
-                label="销售账期（天）"
-                required
-                inputMode="numeric"
-                value={form.salePaymentDays}
-                onChange={set("salePaymentDays")}
-              />
-            </FormGrid>
-            {selection.kind === "deal" && addingProduct ? <div className="richer-inline-create richer-inline-create--stacked"><strong>新增产品</strong><FormGrid><Field label="产品编码" required value={form.productCode} onChange={set("productCode")} /><Field label="品名" required value={form.productName} onChange={set("productName")} /><SelectField label="所属品类" required options={productCategoryOptions} value={form.productCategoryId} onChange={(value) => { if (value === CREATE_CATEGORY_OPTION) { setAddingCategory(true); return; } set("productCategoryId")(value); setAddingCategory(false); }} sortOptions={false} /><Field label="规格型号" value={form.specification} onChange={set("specification")} /><Field label="计量单位" required value={form.unit} onChange={set("unit")} /></FormGrid>{addingCategory ? <div className="richer-inline-create"><Field label="新品类名称" required value={newCategory} onChange={setNewCategory} /><Button disabled={!newCategory.trim() || inlineSaving} onClick={() => void createInlineCategory()}>{inlineSaving ? "正在保存…" : "保存品类"}</Button></div> : null}<div className="richer-inline-actions"><Button disabled={inlineSaving} onClick={() => { setAddingProduct(false); setAddingCategory(false); }}>取消</Button><Button disabled={inlineSaving} variant="primary" onClick={() => void createInlineProduct()}>{inlineSaving ? "正在保存…" : "保存产品"}</Button></div></div> : null}
-            <TextAreaField
-              label="直接费用"
-              placeholder="每行一项，例如：仓储费=1200.00"
-              value={form.directCosts}
-              onChange={set("directCosts")}
-            />
-          </Stack>
+          <div className="richer-deal-form-sections">
+            <fieldset className="richer-form-section">
+              <legend>基础信息</legend>
+              <FormGrid>
+                {selection.kind === "deal" ? (
+                  <>
+                    <Field label="业务编号" value="保存后按日期和下游客户首字母自动生成" onChange={() => undefined} disabled />
+                    <SelectField label="品名" required options={productOptions} value={form.productId} onChange={(value) => { set("productId")(value); setAddingProduct(false); }} sortOptions={false} createAction={boot.capabilities.manageMasterData ? { label: "新增产品", onSelect: () => setAddingProduct(true) } : undefined} />
+                    <Field label="品类" value={selectedProductCategory?.name ?? "选择品名后自动带出"} onChange={() => undefined} disabled />
+                    <SelectField label="币种" required options={boot.currencies.map((value) => ({ value, label: value }))} value={form.currency} onChange={set("currency")} sortOptions={false} />
+                    {boot.capabilities.assignDealOwners ? <SelectField label="业务负责人" required options={ownerOptions} value={form.ownerAuthUserId} onChange={set("ownerAuthUserId")} /> : <Field label="业务负责人" value={`${boot.actor.displayName}（本人）`} onChange={() => undefined} disabled />}
+                    <Field label="承诺数量" required inputMode="decimal" value={form.quantity} onChange={set("quantity")} />
+                    <Field label="执行开始日期" required type="date" value={form.start} onChange={set("start")} />
+                    <Field label="执行结束日期" required type="date" value={form.end} onChange={set("end")} />
+                  </>
+                ) : null}
+                <SelectField label="统一计价税基" options={TAX_OPTIONS} value={form.taxBasis} onChange={set("taxBasis")} sortOptions={false} />
+              </FormGrid>
+              {selection.kind === "deal" && addingProduct ? <div className="richer-inline-create richer-inline-create--stacked"><strong>新增产品</strong><FormGrid><Field label="产品编码" required value={form.productCode} onChange={set("productCode")} /><Field label="品名" required value={form.productName} onChange={set("productName")} /><SelectField label="所属品类" required options={productCategoryOptions} value={form.productCategoryId} onChange={(value) => { set("productCategoryId")(value); setAddingCategory(false); }} sortOptions={false} createAction={boot.capabilities.manageMasterData ? { label: "新增品类", onSelect: () => setAddingCategory(true) } : undefined} /><Field label="规格型号" value={form.specification} onChange={set("specification")} /><Field label="计量单位" required value={form.unit} onChange={set("unit")} /></FormGrid>{addingCategory ? <div className="richer-inline-create"><Field label="新品类名称" required value={newCategory} onChange={setNewCategory} /><Button disabled={!newCategory.trim() || inlineSaving} onClick={() => void createInlineCategory()}>{inlineSaving ? "正在保存…" : "保存品类"}</Button></div> : null}<div className="richer-inline-actions"><Button disabled={inlineSaving} onClick={() => { setAddingProduct(false); setAddingCategory(false); }}>取消</Button><Button disabled={inlineSaving} variant="primary" onClick={() => void createInlineProduct()}>{inlineSaving ? "正在保存…" : "保存产品"}</Button></div></div> : null}
+              <TextAreaField label="业务直接费用" placeholder="每行一项，例如：仓储费=1200.00" value={form.directCosts} onChange={set("directCosts")} />
+            </fieldset>
+
+            <fieldset className="richer-form-section">
+              <legend>采购信息</legend>
+              <FormGrid>
+                <SelectField label="供应商" required options={supplierOptions} value={form.supplierId} onChange={set("supplierId")} createAction={boot.capabilities.manageMasterData ? { label: "新增供应商", onSelect: () => setAddingPartyRole("supplier") } : undefined} />
+                <Field label="采购单价" required inputMode="decimal" value={form.purchaseUnitPrice} onChange={set("purchaseUnitPrice")} />
+                <SelectField label="采购税点" required options={taxRateOptions(form.purchaseTaxRate)} value={form.purchaseTaxRate} onChange={set("purchaseTaxRate")} sortOptions={false} createAction={{ label: "新增采购税点", onSelect: () => setAddingTaxRate("purchase") }} />
+                <SelectField label="采购价格基准" options={PRICE_OPTIONS} value={form.purchasePriceBasis} onChange={set("purchasePriceBasis")} sortOptions={false} />
+                <Field label="采购账期（天）" required inputMode="numeric" value={form.purchasePaymentDays} onChange={set("purchasePaymentDays")} />
+              </FormGrid>
+              {addingPartyRole === "supplier" ? inlinePartyEditor : null}
+              {addingTaxRate === "purchase" ? inlineTaxRateEditor : null}
+            </fieldset>
+
+            <fieldset className="richer-form-section">
+              <legend>销售信息</legend>
+              <FormGrid>
+                <SelectField label="客户" required options={customerOptions} value={form.customerId} onChange={set("customerId")} createAction={boot.capabilities.manageMasterData ? { label: "新增客户", onSelect: () => setAddingPartyRole("customer") } : undefined} />
+                <Field label="销售单价" required inputMode="decimal" value={form.saleUnitPrice} onChange={set("saleUnitPrice")} />
+                <SelectField label="销售税点" required options={taxRateOptions(form.saleTaxRate)} value={form.saleTaxRate} onChange={set("saleTaxRate")} sortOptions={false} createAction={{ label: "新增销售税点", onSelect: () => setAddingTaxRate("sale") }} />
+                <SelectField label="销售价格基准" options={PRICE_OPTIONS} value={form.salePriceBasis} onChange={set("salePriceBasis")} sortOptions={false} />
+                <Field label="销售账期（天）" required inputMode="numeric" value={form.salePaymentDays} onChange={set("salePaymentDays")} />
+              </FormGrid>
+              {addingPartyRole === "customer" ? inlinePartyEditor : null}
+              {addingTaxRate === "sale" ? inlineTaxRateEditor : null}
+            </fieldset>
+          </div>
         ) : null}
         {selection.kind === "legalContract" ? (
           <Stack compact><FormGrid>
@@ -2165,6 +2170,7 @@ function WorkflowModal({
                 options={carrierOptions}
                 value={form.carrierPartyId}
                 onChange={set("carrierPartyId")}
+                createAction={boot.capabilities.manageMasterData ? { label: "新增物流商", onSelect: () => setAddingPartyRole("carrier") } : undefined}
               />
               <Field
                 label="运费单号"
@@ -2187,6 +2193,7 @@ function WorkflowModal({
                 sortOptions={false}
               />
             </FormGrid>
+            {addingPartyRole === "carrier" ? inlinePartyEditor : null}
             <Panel
               title="关联执行记录"
               hint="可选多条；服务端按执行数量分摊，同一张运费单不能跨业务负责人"
@@ -2379,7 +2386,7 @@ function WorkflowModal({
         {error ? <ErrorState message={error} /> : null}
         <ModalActions align="end">
           <Button
-            disabled={saving || inlineSaving || (selection.kind === "deal" && addingProduct)}
+            disabled={saving || inlineSaving || addingProduct || Boolean(addingPartyRole) || Boolean(addingTaxRate)}
             variant="primary"
             onClick={() => void save()}
           >

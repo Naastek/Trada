@@ -219,7 +219,7 @@ npm run db:seed       # 必须幂等：容器每次启动都会重跑 migrate + 
 
 ### 验证与回归
 
-- 每次改动按范围运行项目规定的 typecheck/test/build/lint（单应用在应用目录，跨应用在根目录）。
+- 验证范围必须依据实际变更和依赖关系确定。单 App 内部改动默认只验证目标 App；共享包、认证、根依赖、架构、部署或未知范围改动自动扩大验证。高风险的 App 内部改动应加强该 App 的专项回归，不因风险高而无条件运行无关 App 的业务测试。标准入口和范围矩阵见 `docs/development.md`。
 - Critical / High / Medium 级别的修复必须带可重复的回归测试，证明问题被锁定。
 
 ## 安全和私密信息
@@ -247,7 +247,7 @@ npm run db:seed       # 必须幂等：容器每次启动都会重跑 migrate + 
 根据改动范围运行最小但有效的验证：
 
 - 文档改动：检查链接、命令和路径是否真实存在。
-- 单应用改动：运行该应用的测试、lint 或 build。
+- 单应用改动：运行 `npm run verify:app -- <app-key>`，或运行该应用的聚焦测试及必要 lint/build。
 - 跨应用/共享改动：运行根目录 `npm run test`、`npm run lint`、`npm run build` 中相关命令。
 - 认证或账号中心改动：额外检查共享 auth 没有持久化 FormDesk/Stoka 业务字段。
 - 重要前端流程改动：用浏览器或 Playwright 验证登录、切换模块、普通用户权限和退出流程。

@@ -8,6 +8,9 @@
 .richer-inline-create--stacked { grid-template-columns: minmax(0, 1fr); align-items: stretch; }
 .richer-inline-create--stacked > .richer-inline-create { padding: 8px; background: var(--color-surface); }
 .richer-inline-create--stacked > .richer-inline-actions { justify-content: flex-end; }
+.richer-deal-form-sections { display: grid; gap: 12px; }
+.richer-form-section { min-width: 0; display: grid; gap: 10px; margin: 0; padding: 12px; border: 1px solid var(--color-border-panel); border-radius: 8px; background: var(--color-surface); }
+.richer-form-section > legend { padding: 0 6px; color: var(--color-heading); font-size: 13px; font-weight: 750; }
 .richer-master-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 14px; }
 .richer-master-tabs { display: flex; gap: 4px; overflow-x: auto; padding: 3px; border: 1px solid var(--color-divider); border-radius: 8px; background: var(--color-surface-subtle); }
 .richer-master-tabs button { display: inline-flex; min-height: 40px; align-items: center; justify-content: center; gap: 7px; border: 0; border-radius: 6px; background: transparent; color: var(--color-text-secondary); padding: 7px 12px; font: inherit; font-size: 13px; font-weight: 650; white-space: nowrap; cursor: pointer; }

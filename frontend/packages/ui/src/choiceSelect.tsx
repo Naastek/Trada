@@ -1,10 +1,16 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FocusEventHandler, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
-import { ChevronDown } from 'lucide-react'
+import { ChevronDown, Plus } from 'lucide-react'
 
 export type ChoiceSelectOption = {
   value: string
   label: string
+  disabled?: boolean
+}
+
+export type ChoiceSelectCreateAction = {
+  label: string
+  onSelect: () => void
   disabled?: boolean
 }
 
@@ -19,6 +25,7 @@ type ChoiceSelectMenuProps = {
   onRequestClose?: () => void
   sortOptions?: boolean
   wrapOptionLabels?: boolean
+  createAction?: ChoiceSelectCreateAction
 }
 
 type ChoiceSelectControlProps = ChoiceSelectMenuProps & {
@@ -56,7 +63,7 @@ const DOCUMENT_FOCUSABLE_SELECTOR = [
 
 function visibleChoiceMenuItems(popover: HTMLElement) {
   return Array.from(popover.querySelectorAll<HTMLElement>(
-    '.choice-select-menu__all-button, .choice-select-menu__mode-button, [role="option"], input[type="checkbox"]',
+    '.choice-select-menu__all-button, .choice-select-menu__mode-button, .choice-select-menu__create-button, [role="option"], input[type="checkbox"]',
   )).filter(
     (element) => (
       element.tabIndex >= 0
@@ -156,6 +163,7 @@ export function ChoiceSelectMenu({
   onRequestClose,
   sortOptions = true,
   wrapOptionLabels = false,
+  createAction,
 }: ChoiceSelectMenuProps) {
   const [multiSelect, setMultiSelect] = useState(defaultMultiSelect)
   const visibleOptions = useMemo(
@@ -237,6 +245,21 @@ export function ChoiceSelectMenu({
           ))}
         </div>
       )}
+
+      {createAction ? (
+        <button
+          className="choice-select-menu__create-button"
+          disabled={createAction.disabled}
+          type="button"
+          onClick={() => {
+            onRequestClose?.()
+            createAction.onSelect()
+          }}
+        >
+          <Plus aria-hidden="true" size={14} />
+          <span>{createAction.label}</span>
+        </button>
+      ) : null}
     </div>
   )
 }
@@ -257,6 +280,7 @@ export function ChoiceSelectField({
   required = false,
   sortOptions = true,
   wrapOptionLabels = false,
+  createAction,
 }: ChoiceSelectControlProps) {
   const className = ['field', 'choice-select-field', fieldClassName].filter(Boolean).join(' ')
 
@@ -278,6 +302,7 @@ export function ChoiceSelectField({
         required={required}
         sortOptions={sortOptions}
         wrapOptionLabels={wrapOptionLabels}
+        createAction={createAction}
       />
     </div>
   )
@@ -301,6 +326,7 @@ export function ChoiceSelectControl({
   triggerClassName = 'choice-select-trigger',
   sortOptions = true,
   wrapOptionLabels = false,
+  createAction,
 }: ChoiceSelectControlProps) {
   const listId = useId()
   const popoverRef = useRef<HTMLDivElement | null>(null)
@@ -478,6 +504,7 @@ export function ChoiceSelectControl({
           onRequestClose={() => closePopover(true)}
           sortOptions={sortOptions}
           wrapOptionLabels={wrapOptionLabels}
+          createAction={createAction}
         />
       </div>,
       document.body,

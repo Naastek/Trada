@@ -23,6 +23,10 @@ test('design-system documentation has one current source of truth', async () => 
   assert.match(designSystem, /### 例外治理/)
   assert.match(historicalStrategy, /状态：Historical \/ Superseded/)
   assert.match(packageReadme, /documents the package contract/)
+  assert.match(designSystem, /下拉内新增/)
+  assert.match(designSystem, /createAction/)
+  assert.match(designSystem, /禁止把新增编码成伪选项值/)
+  assert.match(packageReadme, /user-maintainable option source[\s\S]*createAction/)
 })
 
 test('current UI governance follows the runtime-enabled app manifest', async () => {

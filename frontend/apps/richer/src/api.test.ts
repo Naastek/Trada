@@ -20,7 +20,7 @@ describe('Richer API adapter', () => {
   it('creates a business with a product id instead of a client-supplied category', async () => {
     const fetch = vi.fn(() => json({ tradeDeal: { id: 'd-1' } }, 201)); vi.stubGlobal('fetch', fetch)
     const { richerApi } = await import('./api')
-    await richerApi.createDeal({ productId: 'prod-1', currency: 'CNY', committedQuantity: '10.000', executionStartDate: '2026-08-01', executionEndDate: '2026-08-31', terms: { taxBasis: 'tax_inclusive', purchasePartyId: 'supplier', salePartyId: 'customer', purchaseUnitPrice: '8', saleUnitPrice: '10', purchasePriceBasis: 'ex_works', salePriceBasis: 'delivered' } })
+    await richerApi.createDeal({ productId: 'prod-1', currency: 'CNY', committedQuantity: '10.000', executionStartDate: '2026-08-01', executionEndDate: '2026-08-31', terms: { taxBasis: 'tax_inclusive', purchasePartyId: 'supplier', salePartyId: 'customer', purchaseUnitPrice: '8', saleUnitPrice: '10', purchaseTaxRate: '9', saleTaxRate: '13', purchasePriceBasis: 'ex_works', salePriceBasis: 'delivered' } })
     expect(fetch).toHaveBeenCalledWith('/trada/richer/api/trade-deals', expect.objectContaining({ method: 'POST', body: expect.stringContaining('"productId":"prod-1"') }))
     expect((fetch.mock.calls[0] as unknown as [RequestInfo | URL, RequestInit])[1].body).not.toContain('"category"')
   })

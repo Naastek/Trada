@@ -4,7 +4,7 @@ import App from './App'
 
 const actor = { authUserId: 'u-1', username: 'lin', displayName: '林可', role: 'admin' as const, isPlatformAdmin: false }
 const API = '/trada/richer/api'
-const deal = { id: 'd-1', code: 'TD-001', productId: 'prod-1', productName: '标准铜精矿', category: '铜精矿', ownerAuthUserId: 'u-1', committedQuantity: '100.000', executionStartDate: '2026-08-01', executionEndDate: '2026-08-31', currency: 'CNY' as const, status: 'active' as const, currentTermsVersion: 1, terms: [{ version: 1, taxBasis: 'tax_inclusive' as const, purchasePartyId: 'p-s', salePartyId: 'p-c', purchaseUnitPrice: '100', saleUnitPrice: '130', purchasePriceBasis: 'delivered' as const, salePriceBasis: 'delivered' as const, purchasePaymentDays: 0, salePaymentDays: 0, directCosts: [], createdAt: '2026-08-01T00:00:00Z' }], createdAt: '2026-08-01T00:00:00Z', updatedAt: '2026-08-01T00:00:00Z' }
+const deal = { id: 'd-1', code: 'TD-001', productId: 'prod-1', productName: '标准铜精矿', category: '铜精矿', ownerAuthUserId: 'u-1', committedQuantity: '100.000', executionStartDate: '2026-08-01', executionEndDate: '2026-08-31', currency: 'CNY' as const, status: 'active' as const, currentTermsVersion: 1, terms: [{ version: 1, taxBasis: 'tax_inclusive' as const, purchasePartyId: 'p-s', salePartyId: 'p-c', purchaseUnitPrice: '100', saleUnitPrice: '130', purchaseTaxRate: '9', saleTaxRate: '13', purchasePriceBasis: 'delivered' as const, salePriceBasis: 'delivered' as const, purchasePaymentDays: 0, salePaymentDays: 0, directCosts: [], createdAt: '2026-08-01T00:00:00Z' }], createdAt: '2026-08-01T00:00:00Z', updatedAt: '2026-08-01T00:00:00Z' }
 const execution = { id: 'e-1', dealId: 'd-1', termsVersion: 1, executionDate: '2026-08-02', quantity: '10.000', reference: 'EX-001', status: 'posted' as const, createdByAuthUserId: 'u-1', createdAt: '2026-08-02T00:00:00Z', profitSnapshot: { id: 'ps-1', executionId: 'e-1', dealId: 'd-1', termsVersion: 1, revision: 1, policyVersion: 'richer-contribution-v1', taxBasis: 'tax_inclusive' as const, quantity: '10.000', revenueAmount: '1300.00', purchaseCostAmount: '1000.00', freightCostAmount: '0.00', allocatedDirectCostAmount: '0.00', contributionMarginAmount: '300.00', contributionMarginRate: '23.08', inputHash: 'hash', createdAt: '2026-08-02T00:00:00Z' } }
 const legalContract = { id: 'lc-1', dealId: 'd-1', direction: 'purchase' as const, partyId: 'p-s', contractNumber: 'PO-001', signedDate: '2026-08-01', effectiveDate: '2026-08-02', expiryDate: '2027-08-01', status: 'draft' as const, currentRevision: 1, revisions: [{ id: 'lcr-1', contractId: 'lc-1', revisionNumber: 1, amendmentType: 'initial' as const, changeReason: '初始版本', contractNumber: 'PO-001', signedDate: '2026-08-01', effectiveDate: '2026-08-02', expiryDate: '2027-08-01', status: 'draft' as const, createdByAuthUserId: 'u-1', createdAt: '2026-08-01T00:00:00Z' }], createdAt: '2026-08-01T00:00:00Z', updatedAt: '2026-08-01T00:00:00Z' }
 const responses: Record<string, unknown> = {
@@ -101,20 +101,30 @@ describe('Richer management accounting workspace', () => {
   })
   it('derives the category from the selected product and keeps create actions inside dropdowns', async () => {
     mockApi(); render(<App />); await screen.findByText('预估贡献毛利'); fireEvent.click(screen.getByRole('button', { name: '业务中心' })); fireEvent.click(screen.getByRole('button', { name: '新增业务' }))
+    expect(screen.getByRole('group', { name: '基础信息' })).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: '采购信息' })).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: '销售信息' })).toBeInTheDocument()
     expect(screen.getByLabelText('业务编号')).toHaveValue('保存后按日期和下游客户首字母自动生成')
     expect(screen.getByLabelText('业务编号')).toBeDisabled()
     expect(screen.getByText('币种')).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: '选择采购税点' })).toHaveTextContent('13%')
+    expect(screen.getByRole('combobox', { name: '选择销售税点' })).toHaveTextContent('13%')
     expect(screen.queryByRole('button', { name: '新建品类' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('combobox', { name: '选择品名' }))
     fireEvent.click(screen.getByRole('option', { name: '标准铜精矿' }))
     expect(screen.getByLabelText('品类')).toHaveValue('铜精矿')
     expect(screen.getByLabelText('品类')).toBeDisabled()
     fireEvent.click(screen.getByRole('combobox', { name: '选择品名' }))
-    fireEvent.click(screen.getByRole('option', { name: '＋ 新增产品' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增产品' }))
     expect(screen.getByText('新增产品', { selector: 'strong' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('combobox', { name: '选择所属品类' }))
-    fireEvent.click(screen.getByRole('option', { name: '＋ 新增品类' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增品类' }))
     expect(screen.getByLabelText('新品类名称')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('combobox', { name: '选择采购税点' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增采购税点' }))
+    fireEvent.change(screen.getByLabelText('新增采购税点（%）'), { target: { value: '5.5' } })
+    fireEvent.click(screen.getByRole('button', { name: '添加税点' }))
+    expect(screen.getByRole('combobox', { name: '选择采购税点' })).toHaveTextContent('5.5%')
   })
   it('provides a contract-center loop and multi-role Party editing', async () => {
     mockApi(); render(<App />); await screen.findByText('预估贡献毛利')

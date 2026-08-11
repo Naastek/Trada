@@ -120,6 +120,15 @@ test('ChoiceSelect owns shared option styling and supports long ordered form cho
   assert.match(foundationCss, /\.choice-select--wrap-labels \.choice-select-trigger span,/)
 })
 
+test('ChoiceSelect exposes an accessible in-menu create action', () => {
+  const choiceSource = readFileSync(new URL('../src/choiceSelect.tsx', import.meta.url), 'utf8')
+  assert.match(choiceSource, /export type ChoiceSelectCreateAction/)
+  assert.match(choiceSource, /choice-select-menu__create-button/)
+  assert.match(choiceSource, /<Plus aria-hidden="true" size=\{14\} \/>/)
+  assert.match(foundationCss, /\.choice-select-menu__create-button\s*\{/)
+  assert.match(foundationCss, /\.choice-select-menu__create-button:disabled\s*\{/)
+})
+
 test('inputs support readOnly + invalid + native passthrough props', () => {
   // DateInput honors readOnly (so migrated read-only date fields stay read-only)
   // but renders an app-owned text trigger + calendar popover, not the browser date picker.

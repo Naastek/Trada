@@ -21,7 +21,7 @@ npm run db:migrate
 
 ## HTTP contract
 
-All amounts and quantities are decimal strings. Trade Deals support `CNY`, `USD`, `HKD`, and `EUR`; reporting never adds unlike currencies and returns a mixed-currency state instead. Every Deal Terms version declares `taxBasis`, and both legs declare `priceBasis`. Retryable financial creates require `Idempotency-Key`.
+All amounts, quantities, and tax rates are decimal strings. Trade Deals support `CNY`, `USD`, `HKD`, and `EUR`; reporting never adds unlike currencies and returns a mixed-currency state instead. Every Deal Terms version declares `taxBasis`, and both legs declare `priceBasis` plus a tax rate from `0` through `100` with at most two decimal places. Retryable financial creates require `Idempotency-Key`.
 
 | Method and path | Purpose | Roles |
 | --- | --- | --- |
@@ -70,6 +70,8 @@ Example Deal create payload:
     "salePartyId": "customer-party-id",
     "purchaseUnitPrice": "80.000000",
     "saleUnitPrice": "100.000000",
+    "purchaseTaxRate": "9",
+    "saleTaxRate": "13",
     "purchasePriceBasis": "ex_works",
     "salePriceBasis": "delivered",
     "directCosts": [{ "label": "仓储费", "amount": "200.00" }]
@@ -78,6 +80,8 @@ Example Deal create payload:
 ```
 
 新建业务必须提交启用中的 `productId`。服务端根据产品主数据写入对应品类，拒绝客户端直接指定或伪造品类；迁移前的历史业务允许暂时没有产品关联，并继续按原品类展示。
+
+采购税点与销售税点随条款版本不可变保存；迁移前历史条款允许为空。当前 `richer-contribution-v1` 仍按已提交的含税或未税单价计算，不根据税点静默改写利润公式；未来若引入价税拆分，必须发布新的计算策略版本并保留旧快照。
 
 ## Financial invariants
 

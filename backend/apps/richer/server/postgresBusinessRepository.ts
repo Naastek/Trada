@@ -79,7 +79,7 @@ async function loadContracts(queryable: Queryable, actor: RicherActor, id?: stri
 
 type DealRow = QueryResultRow & { id: string; code: string; product_id: string | null; product_name: string | null; category: string; owner_auth_user_id: string; committed_quantity: string; execution_start_date: string; execution_end_date: string; currency: Currency; status: TradeDeal['status']; current_terms_version: number; created_at: Date; updated_at: Date }
 type TermsRow = QueryResultRow & { id: string; deal_id: string; version: number; tax_basis: 'tax_inclusive' | 'tax_exclusive'; created_at: Date }
-type LegRow = QueryResultRow & { terms_version_id: string; direction: 'purchase' | 'sale'; party_id: string; unit_price: string; price_basis: 'delivered' | 'ex_works'; payment_days: number }
+type LegRow = QueryResultRow & { terms_version_id: string; direction: 'purchase' | 'sale'; party_id: string; unit_price: string; tax_rate: string | null; price_basis: 'delivered' | 'ex_works'; payment_days: number }
 type CostRow = QueryResultRow & { id: string; terms_version_id: string; label: string; amount: string }
 
 async function loadDeals(queryable: Queryable, actor: RicherActor, id?: string) {
@@ -100,7 +100,7 @@ async function loadDeals(queryable: Queryable, actor: RicherActor, id?: string) 
     terms: terms.filter((term) => term.deal_id === deal.id).map((term) => {
       const purchase = legs.find((leg) => leg.terms_version_id === term.id && leg.direction === 'purchase')!
       const sale = legs.find((leg) => leg.terms_version_id === term.id && leg.direction === 'sale')!
-      return { version: term.version, taxBasis: term.tax_basis, purchasePartyId: purchase.party_id, salePartyId: sale.party_id, purchaseUnitPrice: purchase.unit_price, saleUnitPrice: sale.unit_price, purchasePriceBasis: purchase.price_basis, salePriceBasis: sale.price_basis, purchasePaymentDays: purchase.payment_days, salePaymentDays: sale.payment_days, directCosts: costs.filter((cost) => cost.terms_version_id === term.id).map((cost) => ({ id: cost.id, label: cost.label, amount: cost.amount, allocationPolicy: 'quantity' as const })), createdAt: nowIso(term.created_at) }
+      return { version: term.version, taxBasis: term.tax_basis, purchasePartyId: purchase.party_id, salePartyId: sale.party_id, purchaseUnitPrice: purchase.unit_price, saleUnitPrice: sale.unit_price, purchaseTaxRate: purchase.tax_rate, saleTaxRate: sale.tax_rate, purchasePriceBasis: purchase.price_basis, salePriceBasis: sale.price_basis, purchasePaymentDays: purchase.payment_days, salePaymentDays: sale.payment_days, directCosts: costs.filter((cost) => cost.terms_version_id === term.id).map((cost) => ({ id: cost.id, label: cost.label, amount: cost.amount, allocationPolicy: 'quantity' as const })), createdAt: nowIso(term.created_at) }
     }),
   }))
 }
@@ -231,6 +231,8 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
     if (!['tax_inclusive', 'tax_exclusive'].includes(input.taxBasis)) throw new HttpError(400, 'taxBasis 无效')
     if (!['delivered', 'ex_works'].includes(input.purchasePriceBasis) || !['delivered', 'ex_works'].includes(input.salePriceBasis)) throw new HttpError(400, 'priceBasis 无效')
     dec(input.purchaseUnitPrice, '采购单价'); dec(input.saleUnitPrice, '销售单价')
+    const purchaseTaxRate = dec(input.purchaseTaxRate, '采购税点', false, 2); const saleTaxRate = dec(input.saleTaxRate, '销售税点', false, 2)
+    if (purchaseTaxRate.isGreaterThan(DecimalValue.parse('100')) || saleTaxRate.isGreaterThan(DecimalValue.parse('100'))) throw new HttpError(400, '税点不能超过 100%')
     if ([input.purchasePaymentDays ?? 0, input.salePaymentDays ?? 0].some((days) => !Number.isInteger(days) || days < 0 || days > 3650)) throw new HttpError(400, '账期天数无效')
     for (const cost of input.directCosts ?? []) { required(cost.label, '直接费用名称', 80); dec(cost.amount, '直接费用', false, 2) }
   }
@@ -238,8 +240,8 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
     this.validateTerms(input); await this.requirePartyRole(client, input.purchasePartyId, 'supplier'); await this.requirePartyRole(client, input.salePartyId, 'customer')
     const termsId = randomUUID()
     await client.query('insert into deal_terms_versions(id,deal_id,version,tax_basis,created_by_auth_user_id) values($1,$2,$3,$4,$5)', [termsId, dealId, version, input.taxBasis, actor.authUserId])
-    await client.query(`insert into deal_leg_terms(id,terms_version_id,direction,party_id,unit_price,price_basis,payment_days) values
-      ($1,$2,'purchase',$3,$4,$5,$6),($7,$2,'sale',$8,$9,$10,$11)`, [randomUUID(), termsId, input.purchasePartyId, dec(input.purchaseUnitPrice, '采购单价').toString(6), input.purchasePriceBasis, input.purchasePaymentDays ?? 0, randomUUID(), input.salePartyId, dec(input.saleUnitPrice, '销售单价').toString(6), input.salePriceBasis, input.salePaymentDays ?? 0])
+    await client.query(`insert into deal_leg_terms(id,terms_version_id,direction,party_id,unit_price,tax_rate,price_basis,payment_days) values
+      ($1,$2,'purchase',$3,$4,$5,$6,$7),($8,$2,'sale',$9,$10,$11,$12,$13)`, [randomUUID(), termsId, input.purchasePartyId, dec(input.purchaseUnitPrice, '采购单价').toString(6), dec(input.purchaseTaxRate, '采购税点', false, 2).toString(2), input.purchasePriceBasis, input.purchasePaymentDays ?? 0, randomUUID(), input.salePartyId, dec(input.saleUnitPrice, '销售单价').toString(6), dec(input.saleTaxRate, '销售税点', false, 2).toString(2), input.salePriceBasis, input.salePaymentDays ?? 0])
     for (const cost of input.directCosts ?? []) await client.query('insert into direct_costs(id,terms_version_id,label,amount) values($1,$2,$3,$4)', [randomUUID(), termsId, required(cost.label, '费用名称', 80), dec(cost.amount, '直接费用', false, 2).toString(2)])
     return termsId
   }

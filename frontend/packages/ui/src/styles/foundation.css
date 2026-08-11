@@ -666,6 +666,33 @@ button {
   color: var(--color-brand-strong);
 }
 
+.choice-select-menu__create-button {
+  min-height: 32px;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  border: 0;
+  border-top: 1px solid var(--color-divider);
+  background: transparent;
+  color: var(--color-brand-strong);
+  cursor: pointer;
+  padding: 7px 8px 0;
+  text-align: left;
+  font-size: 12px;
+  font-weight: 750;
+}
+
+.choice-select-menu__create-button:hover,
+.choice-select-menu__create-button:focus-visible {
+  color: var(--color-brand);
+}
+
+.choice-select-menu__create-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
 .choice-select--wrap-labels .choice-select-trigger {
   min-height: 36px;
   height: auto;

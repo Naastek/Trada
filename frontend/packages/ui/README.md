@@ -24,7 +24,7 @@ Changes to an existing shared primitive require explicit scope confirmation, rev
 ## Non-negotiable invariants
 
 - `Page` is the only page-header implementation; visible-title exceptions are registered in the design-system document.
-- Business choices use `SelectField` or `ChoiceSelectControl`, never a native `<select>` in app code.
+- Business choices use `SelectField` or `ChoiceSelectControl`, never a native `<select>` in app code. For a user-maintainable option source, pass `createAction` so the dropdown ends with a real `＋ 新增…` action; do not place a sibling plus button beside the field or encode creation as a fake option value. Fixed enums, filters, permissions, external synchronized directories, and historical references do not expose create actions.
 - Uploads use `FileInput`; app code does not render native file inputs.
 - Generic dialogs use `Modal`; durable states use `states`; transient feedback uses the single app-level `ToastProvider`.
 - Scrollbar chrome and the z-index ladder are owned by shared styles. Apps may own overflow geometry, not duplicate or hide the visual treatment.

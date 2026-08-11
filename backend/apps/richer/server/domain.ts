@@ -34,6 +34,8 @@ export type DealTerms = {
   salePartyId: string
   purchaseUnitPrice: string
   saleUnitPrice: string
+  purchaseTaxRate: string | null
+  saleTaxRate: string | null
   purchasePriceBasis: PriceBasis
   salePriceBasis: PriceBasis
   purchasePaymentDays: number
