@@ -11,6 +11,10 @@ describe('Richer PostgreSQL persistence contract', () => {
   const contractDocumentHeadMigration = readFileSync(fileURLToPath(new URL('../drizzle/0005_little_talisman.sql', import.meta.url)), 'utf8').toLowerCase()
   const dealProductMigration = readFileSync(fileURLToPath(new URL('../drizzle/0008_known_iron_patriot.sql', import.meta.url)), 'utf8').toLowerCase()
   const dealTaxRateMigration = readFileSync(fileURLToPath(new URL('../drizzle/0009_certain_shiva.sql', import.meta.url)), 'utf8').toLowerCase()
+  const contractCommercialMigration = readFileSync(fileURLToPath(new URL('../drizzle/0010_certain_omega_red.sql', import.meta.url)), 'utf8').toLowerCase()
+  const executionContractMigration = readFileSync(fileURLToPath(new URL('../drizzle/0011_free_sally_floyd.sql', import.meta.url)), 'utf8').toLowerCase()
+  const executionEvidenceMigration = readFileSync(fileURLToPath(new URL('../drizzle/0012_gigantic_kat_farrell.sql', import.meta.url)), 'utf8').toLowerCase()
+  const snapshotSourceMigration = readFileSync(fileURLToPath(new URL('../drizzle/0013_swift_ken_ellis.sql', import.meta.url)), 'utf8').toLowerCase()
   const repository = readFileSync(fileURLToPath(new URL('./postgresBusinessRepository.ts', import.meta.url)), 'utf8').toLowerCase()
 
   it('uses exact numeric columns, immutable evidence tables, and indexed foreign keys', () => {
@@ -43,6 +47,14 @@ describe('Richer PostgreSQL persistence contract', () => {
     expect(dealTaxRateMigration).toContain('chk_deal_leg_tax_rate')
     expect(dealTaxRateMigration).toContain('between 0 and 100')
     expect(dealTaxRateMigration).not.toMatch(/not null|drop table|drop column|truncate /)
+    expect(contractCommercialMigration).toContain('add column "own_entity_id" text')
+    expect(contractCommercialMigration).toContain('contract_revision_id')
+    expect(executionContractMigration).toContain('purchase_contract_revision_id')
+    expect(executionContractMigration).toContain('chk_executions_source')
+    expect(executionEvidenceMigration).toContain('fk_executions_purchase_contract_deal')
+    expect(executionEvidenceMigration).toContain('fk_executions_sale_revision_contract')
+    expect(snapshotSourceMigration).toContain('profit_snapshots" alter column "terms_version" drop not null')
+    expect([contractCommercialMigration, executionContractMigration, executionEvidenceMigration, snapshotSourceMigration].join('\n')).not.toMatch(/drop table|drop column|truncate /)
   })
 
   it('locks aggregate rows and keeps multi-table financial writes transactional', () => {
@@ -58,5 +70,8 @@ describe('Richer PostgreSQL persistence contract', () => {
     expect(repository).toContain("'revenueamount',ps.revenue_amount::text")
     expect(repository).toContain('select d.id,d.root_document_id,d.version from contract_document_heads h join documents d on d.id=h.document_id where h.contract_id=$1 for update')
     expect(repository).toContain('insert into contract_document_heads(contract_id,document_id,updated_at)')
+    expect(repository).toContain('const settlements = await this.loadsettlementperiods(this.pool, actor)')
+    expect(repository).toContain('derivecashbasedates(execution, settlements)')
+    expect(repository).toContain('where legal_contract_id=$1 and direction=$2 and period_start<=$3 and period_end>=$4')
   })
 })

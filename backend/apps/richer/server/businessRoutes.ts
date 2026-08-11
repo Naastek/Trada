@@ -10,7 +10,6 @@ import type {
   CreatePartyInput,
   CreateSettlementPeriodInput,
   CreateTradeDealInput,
-  DealTermsInput,
   ReviseLegalContractInput,
   RicherBusinessRepository,
   UpdatePartyInput,
@@ -50,31 +49,14 @@ function parseProduct(value: unknown, requireStatus = false) {
   return { code: stringValue(body.code, 'code', { max: 80 })!, name: stringValue(body.name, 'name', { max: 200 })!, categoryId: stringValue(body.categoryId, 'categoryId', { max: 120 })!, specification: stringValue(body.specification, 'specification', { required: false, max: 200 }), unit: stringValue(body.unit, 'unit', { max: 40 })!, ...(requireStatus ? { status: enumValue(body.status, 'status', ['active', 'inactive'] as const) } : {}) }
 }
 
-function parseTerms(value: unknown): DealTermsInput {
-  const body = objectValue(value, 'terms')
-  const directCosts = body.directCosts === undefined ? undefined : (() => {
-    if (!Array.isArray(body.directCosts)) throw new HttpError(400, 'directCosts 必须是数组')
-    return body.directCosts.map((entry) => { const cost = objectValue(entry, 'directCosts[]'); return { label: stringValue(cost.label, 'directCosts.label', { max: 80 })!, amount: decimalString(cost.amount, 'directCosts.amount', 2, { nonNegative: true }) } })
-  })()
-  return {
-    taxBasis: enumValue(body.taxBasis, 'taxBasis', ['tax_inclusive', 'tax_exclusive'] as const),
-    purchasePartyId: stringValue(body.purchasePartyId, 'purchasePartyId')!, salePartyId: stringValue(body.salePartyId, 'salePartyId')!,
-    purchaseUnitPrice: decimalString(body.purchaseUnitPrice, 'purchaseUnitPrice', 6, { nonNegative: true }), saleUnitPrice: decimalString(body.saleUnitPrice, 'saleUnitPrice', 6, { nonNegative: true }),
-    purchaseTaxRate: decimalString(body.purchaseTaxRate, 'purchaseTaxRate', 2, { nonNegative: true }), saleTaxRate: decimalString(body.saleTaxRate, 'saleTaxRate', 2, { nonNegative: true }),
-    purchasePriceBasis: enumValue(body.purchasePriceBasis, 'purchasePriceBasis', ['delivered', 'ex_works'] as const), salePriceBasis: enumValue(body.salePriceBasis, 'salePriceBasis', ['delivered', 'ex_works'] as const),
-    purchasePaymentDays: body.purchasePaymentDays === undefined ? undefined : integerValue(body.purchasePaymentDays, 'purchasePaymentDays', 0, 3650),
-    salePaymentDays: body.salePaymentDays === undefined ? undefined : integerValue(body.salePaymentDays, 'salePaymentDays', 0, 3650), directCosts,
-  }
-}
-
 function parseDeal(value: unknown): CreateTradeDealInput {
   const body = objectValue(value)
-  return { productId: stringValue(body.productId, 'productId', { max: 120 })!, currency: body.currency === undefined ? 'CNY' : enumValue(body.currency, 'currency', ['CNY', 'USD', 'HKD', 'EUR'] as const) as Currency, ownerAuthUserId: stringValue(body.ownerAuthUserId, 'ownerAuthUserId', { required: false }), committedQuantity: decimalString(body.committedQuantity, 'committedQuantity', 3, { positive: true }), executionStartDate: dateString(body.executionStartDate, 'executionStartDate'), executionEndDate: dateString(body.executionEndDate, 'executionEndDate'), terms: parseTerms(body.terms) }
+  return { productId: stringValue(body.productId, 'productId', { max: 120 })!, ownerAuthUserId: stringValue(body.ownerAuthUserId, 'ownerAuthUserId', { required: false }) }
 }
 
 function parseExecution(request: express.Request): CreateExecutionInput {
   const body = objectValue(request.body)
-  return { dealId: stringValue(body.dealId, 'dealId')!, executionDate: dateString(body.executionDate, 'executionDate'), quantity: decimalString(body.quantity, 'quantity', 3, { positive: true }), reference: stringValue(body.reference, 'reference', { required: false, max: 200 }), idempotencyKey: idempotencyKey(request, body) }
+  return { dealId: stringValue(body.dealId, 'dealId')!, purchaseContractId: stringValue(body.purchaseContractId, 'purchaseContractId')!, saleContractId: stringValue(body.saleContractId, 'saleContractId')!, executionDate: dateString(body.executionDate, 'executionDate'), quantity: decimalString(body.quantity, 'quantity', 3, { positive: true }), reference: stringValue(body.reference, 'reference', { required: false, max: 200 }), idempotencyKey: idempotencyKey(request, body) }
 }
 
 function parseFreight(request: express.Request): CreateFreightInput {
@@ -89,12 +71,36 @@ function parseSettlementPeriod(value: unknown): CreateSettlementPeriodInput {
 
 function parseLegalContract(value: unknown): CreateLegalContractInput {
   const body = objectValue(value)
-  return { dealId: stringValue(body.dealId, 'dealId')!, direction: enumValue(body.direction, 'direction', ['purchase', 'sale'] as const), contractNumber: stringValue(body.contractNumber, 'contractNumber', { max: 120 })!, signedDate: body.signedDate === undefined || body.signedDate === null || body.signedDate === '' ? undefined : dateString(body.signedDate, 'signedDate'), effectiveDate: body.effectiveDate === undefined || body.effectiveDate === null || body.effectiveDate === '' ? undefined : dateString(body.effectiveDate, 'effectiveDate'), expiryDate: body.expiryDate === undefined || body.expiryDate === null || body.expiryDate === '' ? undefined : dateString(body.expiryDate, 'expiryDate') }
+  return { dealId: stringValue(body.dealId, 'dealId')!, direction: enumValue(body.direction, 'direction', ['purchase', 'sale'] as const), contractNumber: stringValue(body.contractNumber, 'contractNumber', { max: 120 })!, ...parseContractCommercial(body, true), signedDate: body.signedDate === undefined || body.signedDate === null || body.signedDate === '' ? undefined : dateString(body.signedDate, 'signedDate'), effectiveDate: body.effectiveDate === undefined || body.effectiveDate === null || body.effectiveDate === '' ? undefined : dateString(body.effectiveDate, 'effectiveDate'), expiryDate: body.expiryDate === undefined || body.expiryDate === null || body.expiryDate === '' ? undefined : dateString(body.expiryDate, 'expiryDate') }
 }
 
 function parseContractRevision(value: unknown): ReviseLegalContractInput {
   const body = objectValue(value)
-  return { amendmentType: enumValue(body.amendmentType, 'amendmentType', ['administrative', 'content_update', 'renewal', 'termination'] as const), changeReason: stringValue(body.changeReason, 'changeReason', { max: 500 })!, contractNumber: stringValue(body.contractNumber, 'contractNumber', { max: 120 })!, signedDate: body.signedDate ? dateString(body.signedDate, 'signedDate') : undefined, effectiveDate: body.effectiveDate ? dateString(body.effectiveDate, 'effectiveDate') : undefined, expiryDate: body.expiryDate ? dateString(body.expiryDate, 'expiryDate') : undefined }
+  return { amendmentType: enumValue(body.amendmentType, 'amendmentType', ['administrative', 'content_update', 'renewal', 'termination'] as const), changeReason: stringValue(body.changeReason, 'changeReason', { max: 500 })!, contractNumber: stringValue(body.contractNumber, 'contractNumber', { max: 120 })!, ...parseContractCommercial(body, false), signedDate: body.signedDate ? dateString(body.signedDate, 'signedDate') : undefined, effectiveDate: body.effectiveDate ? dateString(body.effectiveDate, 'effectiveDate') : undefined, expiryDate: body.expiryDate ? dateString(body.expiryDate, 'expiryDate') : undefined }
+}
+
+function parseContractCommercial(body: Record<string, unknown>, requiredFields: true): Pick<CreateLegalContractInput, 'ownEntityId' | 'partyId' | 'currency' | 'quantity' | 'unitPrice' | 'taxBasis' | 'taxRate' | 'priceBasis' | 'paymentDays' | 'executionStartDate' | 'executionEndDate' | 'directCosts'>
+function parseContractCommercial(body: Record<string, unknown>, requiredFields: false): Partial<Pick<CreateLegalContractInput, 'ownEntityId' | 'partyId' | 'currency' | 'quantity' | 'unitPrice' | 'taxBasis' | 'taxRate' | 'priceBasis' | 'paymentDays' | 'executionStartDate' | 'executionEndDate' | 'directCosts'>>
+function parseContractCommercial(body: Record<string, unknown>, requiredFields: boolean) {
+  const missing = (value: unknown) => value === undefined || value === null || value === ''
+  const directCosts = missing(body.directCosts) ? undefined : (() => {
+    if (!Array.isArray(body.directCosts)) throw new HttpError(400, 'directCosts 必须是数组')
+    return body.directCosts.map((entry) => { const cost = objectValue(entry, 'directCosts[]'); return { label: stringValue(cost.label, 'directCosts.label', { max: 80 })!, amount: decimalString(cost.amount, 'directCosts.amount', 2, { nonNegative: true }) } })
+  })()
+  const result: Record<string, unknown> = {}
+  if (requiredFields || !missing(body.ownEntityId)) result.ownEntityId = stringValue(body.ownEntityId, 'ownEntityId')!
+  if (requiredFields || !missing(body.partyId)) result.partyId = stringValue(body.partyId, 'partyId')!
+  if (requiredFields || !missing(body.currency)) result.currency = enumValue(body.currency, 'currency', ['CNY', 'USD', 'HKD', 'EUR'] as const) as Currency
+  if (requiredFields || !missing(body.quantity)) result.quantity = decimalString(body.quantity, 'quantity', 3, { positive: true })
+  if (requiredFields || !missing(body.unitPrice)) result.unitPrice = decimalString(body.unitPrice, 'unitPrice', 6, { nonNegative: true })
+  if (requiredFields || !missing(body.taxBasis)) result.taxBasis = enumValue(body.taxBasis, 'taxBasis', ['tax_inclusive', 'tax_exclusive'] as const)
+  if (requiredFields || !missing(body.taxRate)) result.taxRate = decimalString(body.taxRate, 'taxRate', 2, { nonNegative: true })
+  if (requiredFields || !missing(body.priceBasis)) result.priceBasis = enumValue(body.priceBasis, 'priceBasis', ['delivered', 'ex_works'] as const)
+  if (requiredFields || !missing(body.paymentDays)) result.paymentDays = integerValue(body.paymentDays, 'paymentDays', 0, 3650)
+  if (requiredFields || !missing(body.executionStartDate)) result.executionStartDate = dateString(body.executionStartDate, 'executionStartDate')
+  if (requiredFields || !missing(body.executionEndDate)) result.executionEndDate = dateString(body.executionEndDate, 'executionEndDate')
+  if (directCosts !== undefined) result.directCosts = directCosts
+  return result
 }
 
 function parseConfirm(request: express.Request): ConfirmSettlementInput {
@@ -145,7 +151,6 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
     }
     response.status(201).json({ tradeDeal: await repository.createDeal(input, actor) })
   })
-  router.post('/trade-deals/:id/terms', async (request: RicherAuthenticatedRequest, response) => response.status(201).json({ tradeDeal: await repository.addDealTerms(requiredString(request.params.id, 'id'), parseTerms(request.body), requireRicherActor(request)) }))
   router.get('/executions', async (request: RicherAuthenticatedRequest, response) => response.json({ executions: await repository.listExecutions(requireRicherActor(request), typeof request.query.dealId === 'string' ? request.query.dealId : undefined) }))
   router.post('/executions', async (request: RicherAuthenticatedRequest, response) => response.status(201).json({ execution: await repository.createExecution(parseExecution(request), requireRicherActor(request)) }))
   router.get('/freight-orders', async (request: RicherAuthenticatedRequest, response) => response.json({ freightOrders: await repository.listFreight(requireRicherActor(request)) }))

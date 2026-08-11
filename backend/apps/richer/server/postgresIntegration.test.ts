@@ -35,15 +35,46 @@ describe.skipIf(!enabled)('Richer PostgreSQL restart persistence', () => {
     const customer = (await request(app).post('/api/parties').send({ name: `集成下游-${suffix}`, roles: ['customer'] }).expect(201)).body.party
     const category = (await request(app).post('/api/categories').send({ name: `集成品类-${suffix}` }).expect(201)).body.category
     const product = (await request(app).post('/api/products').send({ code: `INT-PRODUCT-${suffix}`, name: '集成品名', categoryId: category.id, unit: '吨' }).expect(201)).body.product
-    const dealResponse = await request(app).post('/api/trade-deals').send({ code: `INT-${suffix}`, productId: product.id, ownerAuthUserId, committedQuantity: '10.000', executionStartDate: '2026-08-01', executionEndDate: '2026-08-31', terms: { taxBasis: 'tax_inclusive', purchasePartyId: supplier.id, salePartyId: customer.id, purchaseUnitPrice: '8', saleUnitPrice: '10', purchaseTaxRate: '9', saleTaxRate: '13', purchasePriceBasis: 'ex_works', salePriceBasis: 'delivered' } })
+    const ownEntity = (await request(app).post('/api/own-entities').send({ name: `集成集团主体-${suffix}`, taxId: `INT-ENTITY-${suffix}` }).expect(201)).body.ownEntity
+    const dealResponse = await request(app).post('/api/trade-deals').send({ productId: product.id, ownerAuthUserId })
     expect(dealResponse.status, dealResponse.body?.message).toBe(201)
     const deal = dealResponse.body.tradeDeal
-    const execution = (await request(app).post('/api/executions').set('Idempotency-Key', `execution-${suffix}`).send({ dealId: deal.id, executionDate: '2026-08-05', quantity: '2' }).expect(201)).body.execution
+    const common = { dealId: deal.id, ownEntityId: ownEntity.id, currency: 'CNY', quantity: '10.000', taxBasis: 'tax_inclusive', taxRate: '13', paymentDays: 30, executionStartDate: '2026-08-01', executionEndDate: '2026-08-31', effectiveDate: '2026-08-01', expiryDate: '2026-08-31' }
+    const purchase = (await request(app).post('/api/legal-contracts').send({ ...common, direction: 'purchase', partyId: supplier.id, contractNumber: `PO-${suffix}`, unitPrice: '8', priceBasis: 'ex_works' }).expect(201)).body.legalContract
+    const sale = (await request(app).post('/api/legal-contracts').send({ ...common, direction: 'sale', partyId: customer.id, contractNumber: `SO-${suffix}`, unitPrice: '10', priceBasis: 'delivered' }).expect(201)).body.legalContract
+    for (const contract of [purchase, sale]) {
+      await request(app).post('/api/documents').send({ fileName: `${contract.contractNumber}.pdf`, mimeType: 'application/pdf', base64: Buffer.from('%PDF-integration').toString('base64'), linkedType: 'legal_contract', linkedId: contract.id, documentKind: 'main_contract' }).expect(201)
+      await request(app).post(`/api/legal-contracts/${contract.id}/activate`).expect(200)
+    }
+    const execution = (await request(app).post('/api/executions').set('Idempotency-Key', `execution-${suffix}`).send({ dealId: deal.id, purchaseContractId: purchase.id, saleContractId: sale.id, executionDate: '2026-08-05', quantity: '2' }).expect(201)).body.execution
+    const revisedPurchase = await firstRepository.reviseLegalContract(purchase.id, { amendmentType: 'administrative', changeReason: '补充内部备注', contractNumber: purchase.contractNumber }, actor)
+    const revisedSale = await firstRepository.reviseLegalContract(sale.id, { amendmentType: 'administrative', changeReason: '补充内部备注', contractNumber: sale.contractNumber }, actor)
+    expect(revisedPurchase).toMatchObject({ executionStartDate: '2026-08-01', executionEndDate: '2026-08-31', effectiveDate: '2026-08-01', expiryDate: '2026-08-31' })
+    expect(revisedSale).toMatchObject({ executionStartDate: '2026-08-01', executionEndDate: '2026-08-31', effectiveDate: '2026-08-01', expiryDate: '2026-08-31' })
+    await expect(firstRepository.createExecution({ dealId: deal.id, purchaseContractId: purchase.id, saleContractId: sale.id, executionDate: '2026-08-06', quantity: '9', idempotencyKey: `revision-cap-${suffix}` }, actor)).rejects.toMatchObject({ status: 409 })
+    const payable = await firstRepository.createSettlementPeriod({ dealId: deal.id, contractId: purchase.id, direction: 'payable', periodStart: '2026-08-01', periodEnd: '2026-08-10' }, actor)
+    for (const [periodStart, periodEnd] of [['2026-08-01', '2026-08-10'], ['2026-08-05', '2026-08-15'], ['2026-08-02', '2026-08-08'], ['2026-08-01', '2026-08-31']]) {
+      await expect(firstRepository.createSettlementPeriod({ dealId: deal.id, contractId: purchase.id, direction: 'payable', periodStart, periodEnd }, actor)).rejects.toMatchObject({ status: 409, message: '同一合同同方向的对账期间不能重叠' })
+    }
+    await expect(firstRepository.createSettlementPeriod({ dealId: deal.id, contractId: purchase.id, direction: 'payable', periodStart: '2026-08-11', periodEnd: '2026-08-31' }, actor)).resolves.toMatchObject({ contractId: purchase.id, periodStart: '2026-08-11' })
+    await firstRepository.markSettlementUnderReview(payable.id, actor)
+    await firstRepository.confirmSettlement(payable.id, { idempotencyKey: `payable-${suffix}` }, actor)
+    const receivable = await firstRepository.createSettlementPeriod({ dealId: deal.id, contractId: sale.id, direction: 'receivable', periodStart: '2026-08-01', periodEnd: '2026-08-15' }, actor)
+    await firstRepository.markSettlementUnderReview(receivable.id, actor)
 
     const restartedRepository = new PostgresRicherBusinessRepository(pool)
     expect(await restartedRepository.getDeal(deal.id, actor)).toMatchObject({ id: deal.id })
     expect(deal.code).toMatch(/^\d{8}-[A-Z0-9]+-\d{3}$/)
-    expect((await restartedRepository.listExecutions(actor, deal.id))[0]).toMatchObject({ id: execution.id, profitSnapshot: { contributionMarginAmount: '4.00' } })
+    expect((await restartedRepository.listExecutions(actor, deal.id))[0]).toMatchObject({ id: execution.id, purchaseContractId: purchase.id, saleContractId: sale.id, profitSnapshot: { contributionMarginAmount: '4.00' } })
+    expect(await restartedRepository.reportingSummary({ ...actor, authUserId: ownerAuthUserId, role: 'sales' })).toMatchObject({
+      estimatedContributionMarginRate: '20.00',
+      portfolio: [expect.objectContaining({ dealId: deal.id, marginRate: '20.00' })],
+      estimatedPeakCashOccupation: {
+        currency: 'CNY', timezone: 'Asia/Shanghai', dateConvention: 'confirmed_settlement_period_end_else_execution_date_then_payment_days_calendar_day_end_netting', coverage: 'partial', peakAmount: '0.00', peakDate: null, observationStartDate: '2026-09-04', observationEndDate: '2026-09-09', peakComponents: [],
+        timeline: [{ date: '2026-09-04', netFlowAmount: '20.00', cumulativePosition: '20.00' }, { date: '2026-09-09', netFlowAmount: '-16.00', cumulativePosition: '4.00' }],
+        includedComponents: ['purchase_cost', 'sales_receipt'], excludedComponents: [{ component: 'special_compensation', amount: null, reason: '当前阶段尚无结构化特殊单现金事件' }], warnings: ['当前阶段尚无结构化特殊单现金事件，无法确认特殊赔付现金流是否完整'],
+      },
+    })
   })
 
   it('serializes idempotent writes and settlement confirmation without losing evidence', async () => {

@@ -43,6 +43,7 @@ Trada 是 FormDesk（制单台）、Stoka（进销存/调度）、Seal（用印�
 - 根目录和目标应用的 `package.json`
 - 认证、边界或账号相关任务：`docs/architecture/auth-boundaries.md`
 - Stoka 业务规则相关任务：`docs/domain/stoka-rules.md`
+- Richer 财务、利润、现金占用、合同、对账或特殊单相关任务：`docs/domain/richer-rules.md`
 - UI、壳层、权限展示或新软件接入任务：`docs/ui/trada-ui-design-system.md`
 - 与任务相关的 `docs/`、测试和已有实现
 

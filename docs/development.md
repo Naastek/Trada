@@ -64,5 +64,6 @@ npm run verify:full                 # 显式运行完整 test + lint + build
 - 架构边界：[Dependency Boundaries](architecture/dependency-boundaries.md)
 - 认证边界：[Auth Boundaries](architecture/auth-boundaries.md)
 - Stoka 规则：[Stoka Rules](domain/stoka-rules.md)
+- Richer 规则：[Richer Rules](domain/richer-rules.md)
 - PR Review：[PR Review Checklist](checklists/PR_REVIEW_CHECKLIST.md)
 - 回归：[Regression Checklist](checklists/REGRESSION_CHECKLIST.md)

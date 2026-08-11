@@ -50,10 +50,10 @@ export type TradeDeal = {
   productName: string | null
   category: string
   ownerAuthUserId: string
-  committedQuantity: string
-  executionStartDate: string
-  executionEndDate: string
-  currency: Currency
+  committedQuantity: string | null
+  executionStartDate: string | null
+  executionEndDate: string | null
+  currency: Currency | null
   status: 'draft' | 'active' | 'closed'
   currentTermsVersion: number
   terms: DealTerms[]
@@ -65,8 +65,19 @@ export type LegalContract = {
   id: string
   dealId: string
   direction: 'purchase' | 'sale'
+  ownEntityId: string | null
   partyId: string
   contractNumber: string
+  currency: Currency | null
+  quantity: string | null
+  unitPrice: string | null
+  taxBasis: TaxBasis | null
+  taxRate: string | null
+  priceBasis: PriceBasis | null
+  paymentDays: number | null
+  executionStartDate: string | null
+  executionEndDate: string | null
+  directCosts: DirectCost[]
   signedDate: string | null
   effectiveDate: string | null
   expiryDate: string | null
@@ -85,6 +96,18 @@ export type LegalContractRevision = {
   amendmentType: ContractAmendmentType
   changeReason: string
   contractNumber: string
+  ownEntityId: string | null
+  partyId: string
+  currency: Currency | null
+  quantity: string | null
+  unitPrice: string | null
+  taxBasis: TaxBasis | null
+  taxRate: string | null
+  priceBasis: PriceBasis | null
+  paymentDays: number | null
+  executionStartDate: string | null
+  executionEndDate: string | null
+  directCosts: DirectCost[]
   signedDate: string | null
   effectiveDate: string | null
   expiryDate: string | null
@@ -96,7 +119,11 @@ export type LegalContractRevision = {
 export type Execution = {
   id: string
   dealId: string
-  termsVersion: number
+  termsVersion: number | null
+  purchaseContractId: string | null
+  saleContractId: string | null
+  purchaseContractRevisionId: string | null
+  saleContractRevisionId: string | null
   executionDate: string
   quantity: string
   reference: string
@@ -190,9 +217,78 @@ export type ReportingSummary = {
   estimatedFreightCostAmount: string | null
   estimatedDirectCostAmount: string | null
   estimatedContributionMarginAmount: string | null
+  estimatedContributionMarginRate: string | null
   estimatedNetReceivablePosition: string | null
   executionCount: number
+  portfolio: PortfolioHealthRow[]
+  marginTrend: MarginTrendPoint[]
+  estimatedPeakCashOccupation: EstimatedPeakCashOccupation
   generatedAt: string
+}
+
+export type BusinessHealth = 'loss' | 'thin' | 'healthy'
+
+export type PortfolioHealthRow = {
+  dealId: string
+  code: string
+  category: string
+  ownerAuthUserId: string
+  currency: Currency
+  quantity: string
+  revenueAmount: string
+  purchaseCostAmount: string
+  freightCostAmount: string
+  directCostAmount: string
+  contributionMarginAmount: string
+  marginRate: string
+  unitMargin: string
+  health: BusinessHealth
+}
+
+export type MarginTrendPoint = {
+  date: string
+  currency: Currency
+  quantity: string
+  contributionMarginAmount: string
+  unitMargin: string
+}
+
+export type CashTimelinePoint = {
+  date: string
+  netFlowAmount: string
+  cumulativePosition: string
+}
+
+export type CashExcludedComponent = {
+  component: 'purchase_cost' | 'sales_receipt' | 'freight' | 'direct_cost' | 'special_compensation' | 'non_cny'
+  amount: string | null
+  reason: string
+}
+
+export type CashPeakComponent = {
+  executionId: string
+  dealId: string
+  component: 'purchase_cost' | 'sales_receipt'
+  date: string
+  amount: string
+  direction: 'outflow' | 'inflow'
+  status: 'estimated'
+}
+
+export type EstimatedPeakCashOccupation = {
+  currency: 'CNY'
+  timezone: 'Asia/Shanghai'
+  dateConvention: 'confirmed_settlement_period_end_else_execution_date_then_payment_days_calendar_day_end_netting'
+  coverage: 'complete' | 'partial'
+  peakAmount: string
+  peakDate: string | null
+  observationStartDate: string | null
+  observationEndDate: string | null
+  timeline: CashTimelinePoint[]
+  peakComponents: CashPeakComponent[]
+  includedComponents: Array<'purchase_cost' | 'sales_receipt'>
+  excludedComponents: CashExcludedComponent[]
+  warnings: string[]
 }
 
 export function canManageMasterData(actor: RicherActor) { return actor.role === 'admin' || actor.role === 'finance' }

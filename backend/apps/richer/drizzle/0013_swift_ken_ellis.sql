@@ -1,0 +1,1 @@
+ALTER TABLE "profit_snapshots" ALTER COLUMN "terms_version" DROP NOT NULL;

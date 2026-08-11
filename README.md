@@ -26,6 +26,7 @@ Trada 是 FormDesk、Stoka、Seal、Expenses、Richer 和 PassAuth 共享 platfo
 - `docs/architecture/current-repo-map.md`：当前工作区、运行时和共享包职责地图。
 - `docs/architecture/app-manifest-governance.md`：App manifest、生命周期和新 App 接入治理。
 - `docs/domain/stoka-rules.md`：Stoka 业务、计算、权限、备份和 UI 规则。
+- `docs/domain/richer-rules.md`：Richer 管理会计的经营毛利、最大现金占用、合同/对账、特殊单和试点规则。
 - `docs/user/stoka-user-guide.md`：Stoka 面向使用者的操作说明书。
 - `docs/ui/trada-ui-design-system.md`：六应用及未来新软件的 UI 唯一规范与例外登记。
 - `docs/ui/README.md`：UI 当前规范、checklist 与历史证据的分层索引。
@@ -137,6 +138,8 @@ FormDesk 不提供本地账号创建、密码修改或客户权限管理页面�
 更完整的认证和账号迁移规则见 `docs/architecture/auth-boundaries.md`。
 
 Stoka 的 SKU 独立计算、产品客户绑定、港口大仓直拆、分摊模板、操作日志和备份恢复规则见 `docs/domain/stoka-rules.md`。
+
+Richer 的经营毛利、最大现金占用、合同/对账和特殊单规则见 `docs/domain/richer-rules.md`。
 
 ## 验证
 

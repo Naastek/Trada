@@ -1,0 +1,12 @@
+ALTER TABLE "executions" ALTER COLUMN "terms_version_id" DROP NOT NULL;--> statement-breakpoint
+ALTER TABLE "executions" ADD COLUMN "purchase_contract_id" text;--> statement-breakpoint
+ALTER TABLE "executions" ADD COLUMN "sale_contract_id" text;--> statement-breakpoint
+ALTER TABLE "executions" ADD COLUMN "purchase_contract_revision_id" text;--> statement-breakpoint
+ALTER TABLE "executions" ADD COLUMN "sale_contract_revision_id" text;--> statement-breakpoint
+ALTER TABLE "executions" ADD CONSTRAINT "executions_purchase_contract_id_legal_contracts_id_fk" FOREIGN KEY ("purchase_contract_id") REFERENCES "public"."legal_contracts"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "executions" ADD CONSTRAINT "executions_sale_contract_id_legal_contracts_id_fk" FOREIGN KEY ("sale_contract_id") REFERENCES "public"."legal_contracts"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "executions" ADD CONSTRAINT "executions_purchase_contract_revision_id_legal_contract_revisions_id_fk" FOREIGN KEY ("purchase_contract_revision_id") REFERENCES "public"."legal_contract_revisions"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "executions" ADD CONSTRAINT "executions_sale_contract_revision_id_legal_contract_revisions_id_fk" FOREIGN KEY ("sale_contract_revision_id") REFERENCES "public"."legal_contract_revisions"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+CREATE INDEX "idx_executions_purchase_contract" ON "executions" USING btree ("purchase_contract_id");--> statement-breakpoint
+CREATE INDEX "idx_executions_sale_contract" ON "executions" USING btree ("sale_contract_id");--> statement-breakpoint
+ALTER TABLE "executions" ADD CONSTRAINT "chk_executions_source" CHECK (("executions"."terms_version_id" is not null and "executions"."purchase_contract_id" is null and "executions"."sale_contract_id" is null and "executions"."purchase_contract_revision_id" is null and "executions"."sale_contract_revision_id" is null) or ("executions"."terms_version_id" is null and "executions"."purchase_contract_id" is not null and "executions"."sale_contract_id" is not null and "executions"."purchase_contract_revision_id" is not null and "executions"."sale_contract_revision_id" is not null));

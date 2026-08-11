@@ -1,5 +1,7 @@
 # Richer Unified Implementation Plan
 
+> **文档状态：Historical implementation plan。** 本文保留 Richer 的实施历史、架构决策与交付阶段；当前经营毛利、最大现金占用、合同/对账和特殊单业务规则以 [Richer 业务规则](../domain/richer-rules.md) 为准。
+
 Status: Phase 1 implemented; runtime and grants are enabled after authentication, persistence, UI, deployment, backup, and rollback gates were added.
 
 ## Objective

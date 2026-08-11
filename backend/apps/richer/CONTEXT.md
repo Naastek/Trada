@@ -10,15 +10,19 @@ The capacity in which a Party participates in a transaction: Customer, Supplier,
 
 ## Trade Deal
 
-The internal purchase-to-sale business that Richer evaluates as one commercial loop. A Trade Deal fixes the Category, Owner, quantity commitment, execution window, and the relationship between one Purchase Leg and one Sale Leg.
+The internal business folder that groups related purchase and sale Legal Contracts. A Trade Deal owns an automatically generated identifier, Product, Category, Owner, and lifecycle status. It does not own quantity, price, tax, payment, delivery-price basis, execution dates, or Direct Costs; those commercial facts belong to Legal Contracts.
 
 ## Legal Contract
 
-A document signed with one Party. A Trade Deal may reference separate purchase and sale Legal Contracts; a Legal Contract is not itself the Richer profit aggregate. It moves from Draft to Effective only after a current Main Contract document exists. Termination is explicit and Finance/Admin controlled.
+A purchase or sale agreement signed between one Own Entity and one Party under a Trade Deal. The Legal Contract owns its quantity, currency, unit price, tax basis and rate, payment terms, delivery-price basis, execution window, and Direct Costs. It moves from Draft to Effective only after a current Main Contract document exists. Termination is explicit and Finance/Admin controlled.
+
+## Own Entity
+
+A group company legal entity used as the signing and invoicing title on a Legal Contract. Different Legal Contracts under the same Trade Deal may use different Own Entities.
 
 ## Legal Contract Revision
 
-An immutable metadata snapshot for a Legal Contract. Information corrections, content updates, renewals, and termination append a revision with a required reason. A revision never rewrites Deal Terms, posted Execution profit evidence, or confirmed Settlement Revisions.
+An immutable metadata snapshot for a Legal Contract. Information corrections, content updates, renewals, and termination append a revision with a required reason. Commercial changes require a new Main Contract document and are allowed only before the contract has Executions; after execution begins, a changed commercial agreement is represented by a new Legal Contract. A revision never rewrites Deal Terms, posted Execution profit evidence, or confirmed Settlement Revisions.
 
 ## Contract Document Version
 
@@ -26,15 +30,29 @@ One immutable physical-file version linked to a Legal Contract. Main Contract, A
 
 ## Deal Terms
 
-The versioned commercial facts used to evaluate Executions, including the Purchase Leg and Sale Leg prices, tax bases, freight bases, payment terms, and settlement cadence. A posted Execution always refers to the Deal Terms that governed it and is not silently recalculated from later changes.
+Read-only compatibility evidence retained for Executions created before contract attribution. New writes never create or edit Deal Terms; their calculation inputs come from the explicitly selected Legal Contract Revisions.
 
 ## Purchase Leg
 
-The Supplier-facing side of a Trade Deal, including its Party, price, Price Basis, tax basis, payment terms, and settlement cadence.
+The Supplier-facing Legal Contract side of a Trade Deal.
 
 ## Sale Leg
 
-The Customer-facing side of a Trade Deal, including its Party, price, Price Basis, tax basis, payment terms, and settlement cadence.
+The Customer-facing Legal Contract side of a Trade Deal.
+
+## Direct Cost
+
+A non-freight cost owned by one Legal Contract revision and allocated to Executions for profit evidence. A Direct Cost never belongs directly to a Trade Deal.
+
+## Operating Gross Margin
+
+Sales revenue minus purchase cost, company-borne Freight, Direct Costs, and uncompensated Special Losses for one explicit scope and currency. It excludes labor, office, rent, and other indirect costs.
+_Avoid_: Contribution Margin in user-facing copy, Book Profit, Net Profit
+
+## Price Interval
+
+A non-overlapping purchase or sale price fact that becomes applicable from an explicit execution-date or cumulative-quantity boundary and remains traceable to one Legal Contract version.
+_Avoid_: Overwriting the current price
 
 ## Price Basis
 
@@ -46,7 +64,7 @@ The Richer user accountable for a Trade Deal. A Sales user can access only Trade
 
 ## Execution
 
-One actual pickup or delivery performed under a Trade Deal, with an execution date and quantity. An Execution consumes part of the Trade Deal quantity commitment.
+One actual pickup or delivery performed under a Trade Deal, with an execution date and quantity. A new Execution explicitly selects one Effective purchase Legal Contract and one Effective sale Legal Contract, freezes both current revision identifiers, and consumes that one-to-one contract pair's quantity. A contract already used in one pair cannot be silently reused with another counterpart.
 
 ## Freight Order
 
@@ -66,7 +84,7 @@ An immutable version of the reconciled facts for a Settlement Period. Correcting
 
 ## Estimated Amount
 
-An amount calculated from current Deal Terms, Executions, Freight Allocations, and allocated Direct Costs before reconciliation is confirmed.
+An amount calculated from frozen Legal Contract Revisions, Executions, Freight Allocations, and allocated Direct Costs before reconciliation is confirmed. Legacy Deal Terms may remain as read-only evidence for historical Executions.
 
 ## Confirmed Amount
 
@@ -74,7 +92,24 @@ An amount accepted through a Settlement Revision. It is historical financial evi
 
 ## Profit Snapshot
 
-The explainable result of applying one calculation-policy version to explicit Deal Terms, Executions, Freight Allocations, Direct Costs, and settlement state. A snapshot identifies its inputs and policy version.
+The explainable result of applying one calculation-policy version to frozen Legal Contract Revisions or legacy Deal Terms, an Execution, Freight Allocations, Direct Costs, and settlement state. A snapshot identifies its inputs and policy version.
+
+## Business Health
+
+An owner-scoped or global reporting classification derived from immutable Profit Snapshots. A business is Loss when its operating gross margin is negative, Thin when its operating gross margin rate is below the current explicit threshold, and Healthy otherwise. The classification is a decision aid, not a replacement for its amount, rate, and evidence.
+
+## Estimated Peak Cash Occupation
+
+The largest absolute negative cumulative CNY position produced by dated expected purchase payments and sales receipts for the visible reporting scope. Same-day events are netted at `Asia/Shanghai` day end; its observation period and contributing Cash Events are part of the result. Missing freight, Direct Cost, compensation, or payment timing is excluded and disclosed, so the result is not a bank balance or a complete cash-flow statement.
+
+## Cash Event
+
+One expected, confirmed, or actual dated inflow or outflow attributable to a Trade Deal and its evidence. An undated amount is a coverage gap, not a Cash Event that may be silently scheduled.
+
+## Special Loss Case
+
+A traceable shortage, damage, customer deduction, or responsible-party compensation case linked to an Execution or Settlement Period. Customer deductions and compensation are separate facts and must not be counted twice in Operating Gross Margin or cash projections.
+_Avoid_: Generic Adjustment for transport damage or compensation
 
 ## Locked Period
 

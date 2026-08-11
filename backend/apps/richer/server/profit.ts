@@ -10,7 +10,7 @@ export type PriceBasis = 'delivered' | 'ex_works'
 export type ProfitSnapshotInput = {
   executionId: string
   dealId: string
-  termsVersion: number
+  termsVersion: number | null
   taxBasis: TaxBasis
   quantity: string
   committedQuantity: string
@@ -28,7 +28,7 @@ export type ProfitSnapshot = {
   id: string
   executionId: string
   dealId: string
-  termsVersion: number
+  termsVersion: number | null
   revision: number
   policyVersion: string
   taxBasis: TaxBasis
@@ -66,7 +66,7 @@ function numericValue(value: DecimalValue, precision: number, scale: number, fie
 /** The single deterministic financial calculation seam used by writes, reports, and rebuilds. */
 export function calculateProfitSnapshot(input: ProfitSnapshotInput): ProfitSnapshot {
   if (!input.executionId.trim() || !input.dealId.trim()) throw new Error('executionId 和 dealId 不能为空')
-  if (!Number.isInteger(input.termsVersion) || input.termsVersion < 1) throw new Error('termsVersion 无效')
+  if (input.termsVersion !== null && (!Number.isInteger(input.termsVersion) || input.termsVersion < 1)) throw new Error('termsVersion 无效')
   validateEnum(input.taxBasis, ['tax_inclusive', 'tax_exclusive'] as const, 'taxBasis')
   validateEnum(input.purchasePriceBasis, ['delivered', 'ex_works'] as const, 'purchasePriceBasis')
   validateEnum(input.salePriceBasis, ['delivered', 'ex_works'] as const, 'salePriceBasis')

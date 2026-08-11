@@ -1,0 +1,6 @@
+CREATE UNIQUE INDEX "uq_legal_contract_revisions_contract_id_id" ON "legal_contract_revisions" USING btree ("contract_id","id");--> statement-breakpoint
+CREATE UNIQUE INDEX "uq_legal_contracts_deal_id_id" ON "legal_contracts" USING btree ("deal_id","id");--> statement-breakpoint
+ALTER TABLE "executions" ADD CONSTRAINT "fk_executions_purchase_contract_deal" FOREIGN KEY ("deal_id","purchase_contract_id") REFERENCES "public"."legal_contracts"("deal_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "executions" ADD CONSTRAINT "fk_executions_sale_contract_deal" FOREIGN KEY ("deal_id","sale_contract_id") REFERENCES "public"."legal_contracts"("deal_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "executions" ADD CONSTRAINT "fk_executions_purchase_revision_contract" FOREIGN KEY ("purchase_contract_id","purchase_contract_revision_id") REFERENCES "public"."legal_contract_revisions"("contract_id","id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "executions" ADD CONSTRAINT "fk_executions_sale_revision_contract" FOREIGN KEY ("sale_contract_id","sale_contract_revision_id") REFERENCES "public"."legal_contract_revisions"("contract_id","id") ON DELETE no action ON UPDATE no action;
