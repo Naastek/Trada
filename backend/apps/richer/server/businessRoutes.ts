@@ -16,7 +16,7 @@ import type {
   UpdatePartyInput,
 } from './businessRepository.js'
 import { canManageMasterData, canSettle } from './domain.js'
-import type { PartyRole } from './domain.js'
+import type { Currency, PartyRole } from './domain.js'
 import type { DocumentStorage } from './documentStorage.js'
 import { HttpError } from './httpError.js'
 import type { ProfileRepository } from './profileRepository.js'
@@ -40,6 +40,16 @@ function parsePartyUpdate(value: unknown): UpdatePartyInput {
   return { ...parseParty(body), status: enumValue(body.status, 'status', ['active', 'inactive'] as const) }
 }
 
+function parseOwnEntity(value: unknown, requireStatus = false) {
+  const body = objectValue(value)
+  return { name: stringValue(body.name, 'name', { max: 200 })!, shortName: stringValue(body.shortName, 'shortName', { required: false, max: 120 }), taxId: stringValue(body.taxId, 'taxId', { required: false, max: 120 }), ...(requireStatus ? { status: enumValue(body.status, 'status', ['active', 'inactive'] as const) } : {}) }
+}
+
+function parseProduct(value: unknown, requireStatus = false) {
+  const body = objectValue(value)
+  return { code: stringValue(body.code, 'code', { max: 80 })!, name: stringValue(body.name, 'name', { max: 200 })!, categoryId: stringValue(body.categoryId, 'categoryId', { max: 120 })!, specification: stringValue(body.specification, 'specification', { required: false, max: 200 }), unit: stringValue(body.unit, 'unit', { max: 40 })!, ...(requireStatus ? { status: enumValue(body.status, 'status', ['active', 'inactive'] as const) } : {}) }
+}
+
 function parseTerms(value: unknown): DealTermsInput {
   const body = objectValue(value, 'terms')
   const directCosts = body.directCosts === undefined ? undefined : (() => {
@@ -58,7 +68,7 @@ function parseTerms(value: unknown): DealTermsInput {
 
 function parseDeal(value: unknown): CreateTradeDealInput {
   const body = objectValue(value)
-  return { code: stringValue(body.code, 'code', { max: 80 })!, category: stringValue(body.category, 'category', { max: 120 })!, ownerAuthUserId: stringValue(body.ownerAuthUserId, 'ownerAuthUserId', { required: false }), committedQuantity: decimalString(body.committedQuantity, 'committedQuantity', 3, { positive: true }), executionStartDate: dateString(body.executionStartDate, 'executionStartDate'), executionEndDate: dateString(body.executionEndDate, 'executionEndDate'), terms: parseTerms(body.terms) }
+  return { category: stringValue(body.category, 'category', { max: 120 })!, currency: body.currency === undefined ? 'CNY' : enumValue(body.currency, 'currency', ['CNY', 'USD', 'HKD', 'EUR'] as const) as Currency, ownerAuthUserId: stringValue(body.ownerAuthUserId, 'ownerAuthUserId', { required: false }), committedQuantity: decimalString(body.committedQuantity, 'committedQuantity', 3, { positive: true }), executionStartDate: dateString(body.executionStartDate, 'executionStartDate'), executionEndDate: dateString(body.executionEndDate, 'executionEndDate'), terms: parseTerms(body.terms) }
 }
 
 function parseExecution(request: express.Request): CreateExecutionInput {
@@ -73,7 +83,7 @@ function parseFreight(request: express.Request): CreateFreightInput {
 
 function parseSettlementPeriod(value: unknown): CreateSettlementPeriodInput {
   const body = objectValue(value)
-  return { dealId: stringValue(body.dealId, 'dealId')!, direction: enumValue(body.direction, 'direction', ['receivable', 'payable'] as const), periodStart: dateString(body.periodStart, 'periodStart'), periodEnd: dateString(body.periodEnd, 'periodEnd') }
+  return { dealId: stringValue(body.dealId, 'dealId')!, contractId: stringValue(body.contractId, 'contractId')!, direction: enumValue(body.direction, 'direction', ['receivable', 'payable'] as const), periodStart: dateString(body.periodStart, 'periodStart'), periodEnd: dateString(body.periodEnd, 'periodEnd') }
 }
 
 function parseLegalContract(value: unknown): CreateLegalContractInput {
@@ -103,7 +113,7 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
     const actor = requireRicherActor(request)
     const manageMasterData = canManageMasterData(actor)
     const settle = canSettle(actor)
-    response.json({ actor, capabilities: { manageMasterData, createDeals: true, assignDealOwners: manageMasterData, recordExecutions: true, recordFreight: true, manageContracts: true, uploadDocuments: true, settle, rebuildReporting: settle, viewAudit: actor.role === 'admin', globalReporting: actor.role !== 'sales' }, currency: 'CNY', taxBasisRequired: true })
+    response.json({ actor, capabilities: { manageMasterData, createDeals: true, assignDealOwners: manageMasterData, recordExecutions: true, recordFreight: true, manageContracts: true, uploadDocuments: true, settle, rebuildReporting: settle, viewAudit: actor.role === 'admin', globalReporting: actor.role !== 'sales' }, currencies: ['CNY', 'USD', 'HKD', 'EUR'], taxBasisRequired: true })
   })
   router.get('/profiles', async (request: RicherAuthenticatedRequest, response) => {
     const actor = requireRicherActor(request); requireMasterData(actor)
@@ -113,6 +123,15 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
   router.get('/parties', async (request: RicherAuthenticatedRequest, response) => response.json({ parties: await repository.listParties(requireRicherActor(request)) }))
   router.post('/parties', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireMasterData(actor); response.status(201).json({ party: await repository.createParty(parseParty(request.body), actor) }) })
   router.patch('/parties/:id', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireMasterData(actor); response.json({ party: await repository.updateParty(requiredString(request.params.id, 'id'), parsePartyUpdate(request.body), actor) }) })
+  router.get('/categories', async (request: RicherAuthenticatedRequest, response) => response.json({ categories: await repository.listCategories(requireRicherActor(request)) }))
+  router.post('/categories', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireMasterData(actor); const body = objectValue(request.body); response.status(201).json({ category: await repository.createCategory(stringValue(body.name, 'name', { max: 120 })!, actor) }) })
+  router.patch('/categories/:id', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireMasterData(actor); const body = objectValue(request.body); response.json({ category: await repository.updateCategory(requiredString(request.params.id, 'id'), stringValue(body.name, 'name', { max: 120 })!, enumValue(body.status, 'status', ['active', 'inactive'] as const), actor) }) })
+  router.get('/own-entities', async (request: RicherAuthenticatedRequest, response) => response.json({ ownEntities: await repository.listOwnEntities(requireRicherActor(request)) }))
+  router.post('/own-entities', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireMasterData(actor); response.status(201).json({ ownEntity: await repository.createOwnEntity(parseOwnEntity(request.body), actor) }) })
+  router.patch('/own-entities/:id', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireMasterData(actor); response.json({ ownEntity: await repository.updateOwnEntity(requiredString(request.params.id, 'id'), parseOwnEntity(request.body, true) as ReturnType<typeof parseOwnEntity> & { status: 'active' | 'inactive' }, actor) }) })
+  router.get('/products', async (request: RicherAuthenticatedRequest, response) => response.json({ products: await repository.listProducts(requireRicherActor(request)) }))
+  router.post('/products', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireMasterData(actor); response.status(201).json({ product: await repository.createProduct(parseProduct(request.body), actor) }) })
+  router.patch('/products/:id', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireMasterData(actor); response.json({ product: await repository.updateProduct(requiredString(request.params.id, 'id'), parseProduct(request.body, true) as ReturnType<typeof parseProduct> & { status: 'active' | 'inactive' }, actor) }) })
   router.get('/trade-deals', async (request: RicherAuthenticatedRequest, response) => response.json({ tradeDeals: await repository.listDeals(requireRicherActor(request)) }))
   router.get('/trade-deals/:id', async (request: RicherAuthenticatedRequest, response) => { const deal = await repository.getDeal(requiredString(request.params.id, 'id'), requireRicherActor(request)); if (!deal) throw new HttpError(404, '采销业务不存在'); response.json({ tradeDeal: deal }) })
   router.post('/trade-deals', async (request: RicherAuthenticatedRequest, response) => {
@@ -156,7 +175,7 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
   router.get('/documents', async (request: RicherAuthenticatedRequest, response) => response.json({ documents: await repository.listDocuments(requireRicherActor(request)) }))
   router.post('/documents', async (request: RicherAuthenticatedRequest, response) => {
     const actor = requireRicherActor(request); const body = objectValue(request.body)
-    const fileName = stringValue(body.fileName, 'fileName', { max: 255 })!; const mimeType = enumValue(body.mimeType, 'mimeType', ['application/pdf', 'image/png', 'image/jpeg'] as const); const base64 = stringValue(body.base64, 'base64', { max: 14_000_000 })!; const linkedType = enumValue(body.linkedType, 'linkedType', ['party', 'trade_deal', 'execution', 'settlement_period', 'legal_contract'] as const); const linkedId = stringValue(body.linkedId, 'linkedId')!; const documentKind = body.documentKind === undefined ? undefined : enumValue(body.documentKind, 'documentKind', ['main_contract', 'addendum', 'supporting'] as const); const replacesDocumentId = stringValue(body.replacesDocumentId, 'replacesDocumentId', { required: false }); const changeReason = stringValue(body.changeReason, 'changeReason', { required: false, max: 500 })
+    const fileName = stringValue(body.fileName, 'fileName', { max: 255 })!; const mimeType = enumValue(body.mimeType, 'mimeType', ['application/pdf', 'image/png', 'image/jpeg'] as const); const base64 = stringValue(body.base64, 'base64', { max: 14_000_000 })!; const linkedType = enumValue(body.linkedType, 'linkedType', ['party', 'trade_deal', 'execution', 'settlement_period', 'legal_contract'] as const); const linkedId = stringValue(body.linkedId, 'linkedId')!; const documentKind = body.documentKind === undefined ? undefined : enumValue(body.documentKind, 'documentKind', ['main_contract', 'addendum', 'supporting', 'reconciliation_statement'] as const); const replacesDocumentId = stringValue(body.replacesDocumentId, 'replacesDocumentId', { required: false }); const changeReason = stringValue(body.changeReason, 'changeReason', { required: false, max: 500 })
     await repository.assertDocumentTarget(linkedType, linkedId, actor)
     const stored = await storage.save({ base64, mimeType })
     try {

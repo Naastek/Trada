@@ -12,8 +12,13 @@ async function fixture(committedQuantity = '3.000', directCost = '0.01') {
   const supplier = await repository.createParty({ name: '上游', roles: ['supplier'] }, admin)
   const customer = await repository.createParty({ name: '下游', roles: ['customer'] }, admin)
   const carrier = await repository.createParty({ name: '承运商', roles: ['carrier'] }, admin)
-  const createDeal = (code: string, ownerAuthUserId: string) => repository.createDeal({ code, category: '品类', ownerAuthUserId, committedQuantity, executionStartDate: '2026-08-01', executionEndDate: '2026-08-31', terms: { taxBasis: 'tax_inclusive', purchasePartyId: supplier.id, salePartyId: customer.id, purchaseUnitPrice: '1', saleUnitPrice: '2', purchasePriceBasis: 'ex_works', salePriceBasis: 'delivered', directCosts: [{ label: '直接费用', amount: directCost }] } }, admin)
-  return { repository, supplier, customer, carrier, createDeal }
+  const createDeal = (code: string, ownerAuthUserId: string, currency: 'CNY' | 'USD' = 'CNY') => repository.createDeal({ code, category: '品类', currency, ownerAuthUserId, committedQuantity, executionStartDate: '2026-08-01', executionEndDate: '2026-08-31', terms: { taxBasis: 'tax_inclusive', purchasePartyId: supplier.id, salePartyId: customer.id, purchaseUnitPrice: '1', saleUnitPrice: '2', purchasePriceBasis: 'ex_works', salePriceBasis: 'delivered', directCosts: [{ label: '直接费用', amount: directCost }] } }, admin)
+  const createEffectiveContract = async (dealId: string, number: string, direction: 'purchase' | 'sale' = 'sale') => {
+    const contract = await repository.createLegalContract({ dealId, direction, contractNumber: number, effectiveDate: '2026-08-01', expiryDate: '2026-08-31' }, admin)
+    await repository.insertDocument({ fileName: `${number}.pdf`, mimeType: 'application/pdf', byteSize: 10, sha256: number, storageKey: `contract-${contract.id}`, linkedType: 'legal_contract', linkedId: contract.id, ownerAuthUserId: admin.authUserId, documentKind: 'main_contract' }, admin)
+    await repository.activateLegalContract(contract.id, admin); return contract
+  }
+  return { repository, supplier, customer, carrier, createDeal, createEffectiveContract }
 }
 
 describe('Richer business invariants', () => {
@@ -25,6 +30,26 @@ describe('Richer business invariants', () => {
     await expect(repository.createFreight({ carrierPartyId: carrier.id, reference: 'SHARED', amount: '10', executionIds: [executionA.id, executionB.id], idempotencyKey: 'shared' }, admin)).rejects.toMatchObject({ status: 400 })
     repository.freight.set('legacy-shared', { id: 'legacy-shared', carrierPartyId: carrier.id, reference: 'LEGACY', amount: '10.00', borneBy: 'company', status: 'allocated', createdAt: new Date().toISOString(), allocations: [{ id: 'a', executionId: executionA.id, amount: '5.00', basis: 'quantity' }, { id: 'b', executionId: executionB.id, amount: '5.00', basis: 'quantity' }] })
     expect((await repository.listFreight(salesA))[0]).toMatchObject({ amount: '5.00', allocations: [expect.objectContaining({ executionId: executionA.id, amount: '5.00' })] })
+  })
+
+  it('rejects one freight order spanning different business currencies', async () => {
+    const { repository, carrier, createDeal } = await fixture('2.000', '0')
+    const cnyDeal = await createDeal('CNY', salesA.authUserId, 'CNY'); const usdDeal = await createDeal('USD', salesA.authUserId, 'USD')
+    const cnyExecution = await repository.createExecution({ dealId: cnyDeal.id, executionDate: '2026-08-01', quantity: '1', idempotencyKey: 'currency-cny' }, salesA)
+    const usdExecution = await repository.createExecution({ dealId: usdDeal.id, executionDate: '2026-08-01', quantity: '1', idempotencyKey: 'currency-usd' }, salesA)
+    await expect(repository.createFreight({ carrierPartyId: carrier.id, reference: 'MIXED', amount: '10', executionIds: [cnyExecution.id, usdExecution.id], idempotencyKey: 'currency-mixed' }, admin)).rejects.toMatchObject({ status: 400, message: '一张运费单不能跨币种分摊' })
+  })
+
+  it('links many statement periods to their contract and keeps them inside the contract term', async () => {
+    const { repository, createDeal, createEffectiveContract } = await fixture(); const deal = await createDeal('CONTRACT-STATEMENTS', salesA.authUserId)
+    const contract = await createEffectiveContract(deal.id, 'SO-STATEMENTS')
+    const first = await repository.createSettlementPeriod({ dealId: deal.id, contractId: contract.id, direction: 'receivable', periodStart: '2026-08-01', periodEnd: '2026-08-15' }, admin)
+    const second = await repository.createSettlementPeriod({ dealId: deal.id, contractId: contract.id, direction: 'receivable', periodStart: '2026-08-16', periodEnd: '2026-08-31' }, admin)
+    expect([first, second]).toEqual([expect.objectContaining({ contractId: contract.id }), expect.objectContaining({ contractId: contract.id })])
+    await expect(repository.insertDocument({ fileName: 'statement.pdf', mimeType: 'application/pdf', byteSize: 10, sha256: 'statement', storageKey: 'statement', linkedType: 'settlement_period', linkedId: first.id, ownerAuthUserId: admin.authUserId, documentKind: 'reconciliation_statement' }, admin)).resolves.toMatchObject({ documentKind: 'reconciliation_statement', linkedId: first.id })
+    await expect(repository.insertDocument({ fileName: 'wrong.pdf', mimeType: 'application/pdf', byteSize: 10, sha256: 'wrong', storageKey: 'wrong', linkedType: 'legal_contract', linkedId: contract.id, ownerAuthUserId: admin.authUserId, documentKind: 'reconciliation_statement' }, admin)).rejects.toMatchObject({ status: 400 })
+    await expect(repository.createSettlementPeriod({ dealId: deal.id, contractId: contract.id, direction: 'receivable', periodStart: '2026-07-31', periodEnd: '2026-08-01' }, admin)).rejects.toMatchObject({ status: 400, message: '对账期间必须位于所选合同有效期内' })
+    await expect(repository.createSettlementPeriod({ dealId: deal.id, contractId: contract.id, direction: 'payable', periodStart: '2026-08-01', periodEnd: '2026-08-15' }, admin)).rejects.toMatchObject({ status: 400 })
   })
 
   it('conserves a one-fen direct cost when three executions fill the commitment', async () => {
@@ -46,14 +71,15 @@ describe('Richer business invariants', () => {
   })
 
   it('returns stable 400 errors for derived-profit and settlement-total numeric overflow', async () => {
-    const { repository, createDeal } = await fixture('100000.000', '0'); const overflowDeal = await createDeal('OVERFLOW-PROFIT', salesA.authUserId)
+    const { repository, createDeal, createEffectiveContract } = await fixture('100000.000', '0'); const overflowDeal = await createDeal('OVERFLOW-PROFIT', salesA.authUserId)
     const terms = overflowDeal.terms[0]!; await repository.addDealTerms(overflowDeal.id, { taxBasis: terms.taxBasis, purchasePartyId: terms.purchasePartyId, salePartyId: terms.salePartyId, purchaseUnitPrice: '1', saleUnitPrice: '999999999999', purchasePriceBasis: terms.purchasePriceBasis, salePriceBasis: terms.salePriceBasis }, salesA)
     await expect(repository.createExecution({ dealId: overflowDeal.id, executionDate: '2026-08-01', quantity: '100000', idempotencyKey: 'overflow-profit' }, salesA)).rejects.toMatchObject({ status: 400 })
 
     const totalDeal = await repository.createDeal({ code: 'OVERFLOW-TOTAL', category: '品类', ownerAuthUserId: salesA.authUserId, committedQuantity: '20000', executionStartDate: '2026-08-01', executionEndDate: '2026-08-31', terms: { taxBasis: terms.taxBasis, purchasePartyId: terms.purchasePartyId, salePartyId: terms.salePartyId, purchaseUnitPrice: '1', saleUnitPrice: '600000000000', purchasePriceBasis: terms.purchasePriceBasis, salePriceBasis: terms.salePriceBasis } }, admin)
     await repository.createExecution({ dealId: totalDeal.id, executionDate: '2026-08-01', quantity: '10000', idempotencyKey: 'total-1' }, salesA)
     await repository.createExecution({ dealId: totalDeal.id, executionDate: '2026-08-02', quantity: '10000', idempotencyKey: 'total-2' }, salesA)
-    const period = await repository.createSettlementPeriod({ dealId: totalDeal.id, direction: 'receivable', periodStart: '2026-08-01', periodEnd: '2026-08-15' }, admin)
+    const contract = await createEffectiveContract(totalDeal.id, 'SO-OVERFLOW')
+    const period = await repository.createSettlementPeriod({ dealId: totalDeal.id, contractId: contract.id, direction: 'receivable', periodStart: '2026-08-01', periodEnd: '2026-08-15' }, admin)
     await repository.markSettlementUnderReview(period.id, admin)
     await expect(repository.confirmSettlement(period.id, { idempotencyKey: 'overflow-total' }, admin)).rejects.toMatchObject({ status: 400 })
   })
@@ -69,10 +95,11 @@ describe('Richer business invariants', () => {
   })
 
   it('prevents later writes that would change confirmed-period evidence', async () => {
-    const { repository, createDeal } = await fixture()
+    const { repository, createDeal, createEffectiveContract } = await fixture()
     const deal = await createDeal('LOCKED', salesA.authUserId)
     const execution = await repository.createExecution({ dealId: deal.id, executionDate: '2026-08-01', quantity: '1', idempotencyKey: 'locked-1' }, salesA)
-    const period = await repository.createSettlementPeriod({ dealId: deal.id, direction: 'receivable', periodStart: '2026-08-01', periodEnd: '2026-08-15' }, admin)
+    const contract = await createEffectiveContract(deal.id, 'SO-LOCKED')
+    const period = await repository.createSettlementPeriod({ dealId: deal.id, contractId: contract.id, direction: 'receivable', periodStart: '2026-08-01', periodEnd: '2026-08-15' }, admin)
     await repository.markSettlementUnderReview(period.id, admin)
     await repository.confirmSettlement(period.id, { idempotencyKey: 'confirm' }, admin)
     await expect(repository.createExecution({ dealId: deal.id, executionDate: '2026-08-20', quantity: '1', idempotencyKey: 'locked-2' }, salesA)).rejects.toMatchObject({ status: 409 })

@@ -71,7 +71,12 @@ describe('Richer first vertical business slice', () => {
   it('preserves confirmed settlement revisions through reopen and correction', async () => {
     const { deal } = await createDeal()
     const execution = (await request(appFor(sales)).post('/api/executions').set('Idempotency-Key', 'settle-exec').send({ dealId: deal.id, executionDate: '2026-08-05', quantity: '10' }).expect(201)).body.execution
-    const period = (await request(appFor(finance)).post('/api/settlement-periods').send({ dealId: deal.id, direction: 'receivable', periodStart: '2026-08-01', periodEnd: '2026-08-15' }).expect(201)).body.settlementPeriod
+    await request(appFor(finance)).post('/api/settlement-periods').send({ dealId: deal.id, direction: 'receivable', periodStart: '2026-08-01', periodEnd: '2026-08-15' }).expect(400)
+    const contract = await repository.createLegalContract({ dealId: deal.id, direction: 'sale', contractNumber: 'SO-SETTLE', effectiveDate: '2026-08-01', expiryDate: '2026-08-31' }, sales)
+    await request(appFor(finance)).post('/api/settlement-periods').send({ dealId: deal.id, contractId: contract.id, direction: 'receivable', periodStart: '2026-08-01', periodEnd: '2026-08-15' }).expect(409)
+    await repository.insertDocument({ fileName: 'settle.pdf', mimeType: 'application/pdf', byteSize: 10, sha256: 'settle', storageKey: 'settle-main', linkedType: 'legal_contract', linkedId: contract.id, ownerAuthUserId: sales.authUserId, documentKind: 'main_contract' }, sales)
+    await repository.activateLegalContract(contract.id, finance)
+    const period = (await request(appFor(finance)).post('/api/settlement-periods').send({ dealId: deal.id, contractId: contract.id, direction: 'receivable', periodStart: '2026-08-01', periodEnd: '2026-08-15' }).expect(201)).body.settlementPeriod
     await request(appFor(finance)).post(`/api/settlement-periods/${period.id}/review`).expect(200)
     const confirmed = (await request(appFor(finance)).post(`/api/settlement-periods/${period.id}/confirm`).set('Idempotency-Key', 'confirm-1').send({}).expect(200)).body.settlementPeriod
     expect(confirmed.revisions).toHaveLength(1); expect(confirmed.revisions[0].totalConfirmedAmount).toBe('1000.00')
@@ -136,6 +141,18 @@ describe('Richer first vertical business slice', () => {
     expect(storage.files.size).toBe(storedCount)
     await request(salesApp).post('/api/documents').send({ fileName: '销售合同-v3.pdf', mimeType: 'application/pdf', base64: Buffer.from('%PDF-contract-v3').toString('base64'), linkedType: 'legal_contract', linkedId: contract.id, documentKind: 'main_contract', replacesDocumentId: second.id, changeReason: '绕过修订' }).expect(409, { message: '合同主件更新必须通过合同修订完成' })
     expect(storage.files.size).toBe(2)
+  })
+
+  it('manages own entities, categories, and products through guarded master-data routes', async () => {
+    const app = appFor(finance)
+    const category = (await request(app).post('/api/categories').send({ name: '精矿' }).expect(201)).body.category
+    const entity = (await request(app).post('/api/own-entities').send({ name: '上海自有贸易有限公司', shortName: '上海自营', taxId: '91310000TEST' }).expect(201)).body.ownEntity
+    const product = (await request(app).post('/api/products').send({ code: 'CU-001', name: '标准铜精矿', categoryId: category.id, specification: 'Cu 25%', unit: '吨' }).expect(201)).body.product
+    expect((await request(app).get('/api/own-entities').expect(200)).body.ownEntities).toEqual([expect.objectContaining({ id: entity.id, shortName: '上海自营' })])
+    expect((await request(app).get('/api/products').expect(200)).body.products).toEqual([expect.objectContaining({ id: product.id, categoryId: category.id, unit: '吨' })])
+    await request(app).patch(`/api/products/${product.id}`).send({ code: 'CU-001', name: '标准铜精矿', categoryId: category.id, specification: 'Cu 26%', unit: '吨', status: 'active' }).expect(200)
+    await request(app).patch(`/api/own-entities/${entity.id}`).send({ name: '上海自有贸易有限公司', shortName: '上海主体', taxId: '91310000TEST', status: 'inactive' }).expect(200)
+    await request(appFor(sales)).post('/api/products').send({ code: 'NO-AUTH', name: '无权限产品', categoryId: category.id, unit: '吨' }).expect(403)
   })
 
   it('requires PassAuth for every public business route', async () => {

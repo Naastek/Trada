@@ -39,7 +39,8 @@ describe.skipIf(!enabled)('Richer PostgreSQL restart persistence', () => {
     const execution = (await request(app).post('/api/executions').set('Idempotency-Key', `execution-${suffix}`).send({ dealId: deal.id, executionDate: '2026-08-05', quantity: '2' }).expect(201)).body.execution
 
     const restartedRepository = new PostgresRicherBusinessRepository(pool)
-    expect(await restartedRepository.getDeal(deal.id, actor)).toMatchObject({ id: deal.id, code: `INT-${suffix}` })
+    expect(await restartedRepository.getDeal(deal.id, actor)).toMatchObject({ id: deal.id })
+    expect(deal.code).toMatch(/^\d{8}-[A-Z0-9]+-\d{3}$/)
     expect((await restartedRepository.listExecutions(actor, deal.id))[0]).toMatchObject({ id: execution.id, profitSnapshot: { contributionMarginAmount: '4.00' } })
   })
 
@@ -49,6 +50,7 @@ describe.skipIf(!enabled)('Richer PostgreSQL restart persistence', () => {
     const supplier = await repository.createParty({ name: `并发上游-${suffix}`, roles: ['supplier'] }, actor)
     const customer = await repository.createParty({ name: `并发下游-${suffix}`, roles: ['customer'] }, actor)
     const createDeal = (code: string, committedQuantity: string, directCost = '0') => repository.createDeal({ code: `${code}-${suffix}`, category: '并发品类', ownerAuthUserId: actor.authUserId, committedQuantity, executionStartDate: '2026-08-01', executionEndDate: '2026-08-31', terms: { taxBasis: 'tax_inclusive', purchasePartyId: supplier.id, salePartyId: customer.id, purchaseUnitPrice: '1', saleUnitPrice: '2', purchasePriceBasis: 'ex_works', salePriceBasis: 'delivered', directCosts: [{ label: '直接费用', amount: directCost }] } }, actor)
+    const createEffectiveContract = async (dealId: string, number: string) => { const contract = await repository.createLegalContract({ dealId, direction: 'sale', contractNumber: number, effectiveDate: '2026-08-01', expiryDate: '2026-08-31' }, actor); await repository.insertDocument({ fileName: `${number}.pdf`, mimeType: 'application/pdf', byteSize: 10, sha256: number, storageKey: `contract-${number}-${suffix}`, linkedType: 'legal_contract', linkedId: contract.id, ownerAuthUserId: actor.authUserId, documentKind: 'main_contract' }, actor); await repository.activateLegalContract(contract.id, actor); return contract }
 
     const quantityDeal = await createDeal('QTY', '1.000')
     const competing = await Promise.allSettled([
@@ -77,7 +79,8 @@ describe.skipIf(!enabled)('Richer PostgreSQL restart persistence', () => {
 
     const settlementDeal = await createDeal('SETTLE', '2.000')
     await repository.createExecution({ dealId: settlementDeal.id, executionDate: '2026-08-05', quantity: '1.000', idempotencyKey: `settle-first-${suffix}` }, actor)
-    const period = await repository.createSettlementPeriod({ dealId: settlementDeal.id, direction: 'receivable', periodStart: '2026-08-01', periodEnd: '2026-08-15' }, actor)
+    const settlementContract = await createEffectiveContract(settlementDeal.id, `SO-SETTLE-${suffix}`)
+    const period = await repository.createSettlementPeriod({ dealId: settlementDeal.id, contractId: settlementContract.id, direction: 'receivable', periodStart: '2026-08-01', periodEnd: '2026-08-15' }, actor)
     await repository.markSettlementUnderReview(period.id, actor)
     const race = await Promise.allSettled([
       repository.confirmSettlement(period.id, { idempotencyKey: `confirm-${suffix}` }, actor),
@@ -108,8 +111,19 @@ describe.skipIf(!enabled)('Richer PostgreSQL restart persistence', () => {
     const totalDeal = await repository.createDeal({ code: `OVERFLOW-TOTAL-${suffix}`, category: '溢出品类', ownerAuthUserId: actor.authUserId, committedQuantity: '20000', executionStartDate: '2026-08-01', executionEndDate: '2026-08-31', terms: { taxBasis: 'tax_inclusive', purchasePartyId: supplier.id, salePartyId: customer.id, purchaseUnitPrice: '1', saleUnitPrice: '600000000000', purchasePriceBasis: 'ex_works', salePriceBasis: 'delivered' } }, actor)
     await repository.createExecution({ dealId: totalDeal.id, executionDate: '2026-08-11', quantity: '10000', idempotencyKey: `overflow-total-1-${suffix}` }, actor)
     await repository.createExecution({ dealId: totalDeal.id, executionDate: '2026-08-12', quantity: '10000', idempotencyKey: `overflow-total-2-${suffix}` }, actor)
-    const overflowPeriod = await repository.createSettlementPeriod({ dealId: totalDeal.id, direction: 'receivable', periodStart: '2026-08-01', periodEnd: '2026-08-15' }, actor)
+    const overflowContract = await createEffectiveContract(totalDeal.id, `SO-OVERFLOW-${suffix}`)
+    const overflowPeriod = await repository.createSettlementPeriod({ dealId: totalDeal.id, contractId: overflowContract.id, direction: 'receivable', periodStart: '2026-08-01', periodEnd: '2026-08-15' }, actor)
     await repository.markSettlementUnderReview(overflowPeriod.id, actor)
     await expect(repository.confirmSettlement(overflowPeriod.id, { idempotencyKey: `overflow-total-${suffix}` }, actor)).rejects.toMatchObject({ status: 400 })
+
+    const guardedCategory = await repository.createCategory(`并发停用品类-${suffix}`, actor)
+    const categoryRace = await Promise.allSettled([
+      repository.updateCategory(guardedCategory.id, guardedCategory.name, 'inactive', actor),
+      repository.createProduct({ code: `RACE-${suffix}`, name: '并发产品', categoryId: guardedCategory.id, unit: '吨' }, actor),
+    ])
+    expect(categoryRace.some((result) => result.status === 'rejected')).toBe(true)
+    const finalCategory = (await repository.listCategories()).find((row) => row.id === guardedCategory.id)!
+    const activeProduct = (await repository.listProducts()).find((row) => row.categoryId === guardedCategory.id && row.status === 'active')
+    expect(finalCategory.status === 'inactive' && Boolean(activeProduct)).toBe(false)
   })
 })

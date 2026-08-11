@@ -1,0 +1,2 @@
+ALTER TABLE "trade_deals" DROP CONSTRAINT "chk_trade_deals_currency";--> statement-breakpoint
+ALTER TABLE "trade_deals" ADD CONSTRAINT "chk_trade_deals_currency" CHECK ("trade_deals"."currency" in ('CNY', 'USD', 'HKD', 'EUR'));

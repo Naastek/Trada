@@ -21,7 +21,7 @@ npm run db:migrate
 
 ## HTTP contract
 
-All amounts and quantities are decimal strings. `CNY` is the only supported currency. Every Deal Terms version declares `taxBasis`, and both legs declare `priceBasis`. Retryable financial creates require `Idempotency-Key`.
+All amounts and quantities are decimal strings. Trade Deals support `CNY`, `USD`, `HKD`, and `EUR`; reporting never adds unlike currencies and returns a mixed-currency state instead. Every Deal Terms version declares `taxBasis`, and both legs declare `priceBasis`. Retryable financial creates require `Idempotency-Key`.
 
 | Method and path | Purpose | Roles |
 | --- | --- | --- |
@@ -29,6 +29,12 @@ All amounts and quantities are decimal strings. `CNY` is the only supported curr
 | `GET /api/bootstrap` | Effective actor, role capabilities, accounting defaults | authenticated |
 | `GET/POST /api/parties` | Party search/create | read all; write admin/finance |
 | `PATCH /api/parties/:id` | Update Party identity, roles, contacts, or status | admin/finance |
+| `GET/POST /api/own-entities` | List/create company-owned legal entities | read all; write admin/finance |
+| `PATCH /api/own-entities/:id` | Update an owned entity or its status | admin/finance |
+| `GET/POST /api/categories` | List/create business categories | read all; write admin/finance |
+| `PATCH /api/categories/:id` | Update a category or its status | admin/finance |
+| `GET/POST /api/products` | List/create categorized product master data | read all; write admin/finance |
+| `PATCH /api/products/:id` | Update a product or its status | admin/finance |
 | `GET/POST /api/trade-deals` | Owner-scoped Deal list/create | authenticated |
 | `GET /api/trade-deals/:id` | Deal and all immutable Terms versions | visible owner/admin/finance |
 | `POST /api/trade-deals/:id/terms` | Add a new Terms version | visible owner/admin/finance |
@@ -52,8 +58,8 @@ Example Deal create payload:
 
 ```json
 {
-  "code": "TD-2026-001",
   "category": "工业原料",
+  "currency": "CNY",
   "ownerAuthUserId": "auth-user-id",
   "committedQuantity": "100.000",
   "executionStartDate": "2026-08-01",

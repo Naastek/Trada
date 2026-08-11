@@ -58,7 +58,7 @@ The immutable amount and allocation basis assigned from a Freight Order to an Ex
 
 ## Settlement Period
 
-A Party-, direction-, and Trade-Deal-specific half-month or calendar-month interval that groups Executions for reconciliation. Receivable and payable periods are separate. A Settlement Period can be open, under review, confirmed, or reopened for revision.
+A Legal-Contract-, Party-, direction-, and Trade-Deal-specific interval that groups Executions for reconciliation. One upstream or downstream contract may own many Settlement Periods and statement-document backups. Receivable and payable periods are separate. Legacy periods without a contract link remain readable. A Settlement Period can be open, under review, confirmed, or reopened for revision.
 
 ## Settlement Revision
 

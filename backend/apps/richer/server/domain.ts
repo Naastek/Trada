@@ -10,6 +10,10 @@ export type RicherActor = {
 }
 
 export type PartyRole = 'customer' | 'supplier' | 'carrier'
+export type Currency = 'CNY' | 'USD' | 'HKD' | 'EUR'
+export type Category = { id: string; name: string; status: 'active' | 'inactive' }
+export type OwnEntity = { id: string; name: string; shortName: string | null; taxId: string | null; status: 'active' | 'inactive'; createdAt: string; updatedAt: string }
+export type Product = { id: string; code: string; name: string; categoryId: string; specification: string | null; unit: string; status: 'active' | 'inactive'; createdAt: string; updatedAt: string }
 export type Party = {
   id: string
   name: string
@@ -45,7 +49,7 @@ export type TradeDeal = {
   committedQuantity: string
   executionStartDate: string
   executionEndDate: string
-  currency: 'CNY'
+  currency: Currency
   status: 'draft' | 'active' | 'closed'
   currentTermsVersion: number
   terms: DealTerms[]
@@ -133,6 +137,7 @@ export type Adjustment = { id: string; executionId: string; amount: string; reas
 export type SettlementPeriod = {
   id: string
   dealId: string
+  contractId: string | null
   partyId: string
   direction: SettlementDirection
   periodStart: string
@@ -158,7 +163,7 @@ export type RicherDocument = {
   rootDocumentId: string
   version: number
   isCurrent: boolean
-  documentKind: 'main_contract' | 'addendum' | 'supporting'
+  documentKind: 'main_contract' | 'addendum' | 'supporting' | 'reconciliation_statement'
   changeReason: string
   createdAt: string
 }
@@ -175,12 +180,13 @@ export type AuditEvent = {
 
 export type ReportingSummary = {
   scope: 'global' | 'owner'
-  estimatedRevenueAmount: string
-  estimatedPurchaseCostAmount: string
-  estimatedFreightCostAmount: string
-  estimatedDirectCostAmount: string
-  estimatedContributionMarginAmount: string
-  estimatedNetReceivablePosition: string
+  currency: Currency | 'MIXED'
+  estimatedRevenueAmount: string | null
+  estimatedPurchaseCostAmount: string | null
+  estimatedFreightCostAmount: string | null
+  estimatedDirectCostAmount: string | null
+  estimatedContributionMarginAmount: string | null
+  estimatedNetReceivablePosition: string | null
   executionCount: number
   generatedAt: string
 }
