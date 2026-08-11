@@ -13,6 +13,7 @@ import type {
   ReviseLegalContractInput,
   RicherBusinessRepository,
   UpdatePartyInput,
+  UpdateTradeDealInput,
 } from './businessRepository.js'
 import { canManageMasterData, canSettle } from './domain.js'
 import type { Currency, PartyRole } from './domain.js'
@@ -51,7 +52,17 @@ function parseProduct(value: unknown, requireStatus = false) {
 
 function parseDeal(value: unknown): CreateTradeDealInput {
   const body = objectValue(value)
-  return { productId: stringValue(body.productId, 'productId', { max: 120 })!, ownerAuthUserId: stringValue(body.ownerAuthUserId, 'ownerAuthUserId', { required: false }) }
+  return { productId: stringValue(body.productId, 'productId', { max: 120 })!, customerPartyId: stringValue(body.customerPartyId, 'customerPartyId', { max: 120 })!, ownerAuthUserId: stringValue(body.ownerAuthUserId, 'ownerAuthUserId', { required: false }) }
+}
+
+function parseDealUpdate(value: unknown): UpdateTradeDealInput {
+  const body = objectValue(value)
+  const result: UpdateTradeDealInput = {}
+  if (body.customerPartyId !== undefined) result.customerPartyId = stringValue(body.customerPartyId, 'customerPartyId', { max: 120 })!
+  if (body.productId !== undefined) result.productId = stringValue(body.productId, 'productId', { max: 120 })!
+  if (body.ownerAuthUserId !== undefined) result.ownerAuthUserId = stringValue(body.ownerAuthUserId, 'ownerAuthUserId')!
+  if (Object.keys(result).length === 0) throw new HttpError(400, '至少提供一个可编辑字段')
+  return result
 }
 
 function parseExecution(request: express.Request): CreateExecutionInput {
@@ -151,6 +162,16 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
     }
     response.status(201).json({ tradeDeal: await repository.createDeal(input, actor) })
   })
+  router.patch('/trade-deals/:id', async (request: RicherAuthenticatedRequest, response) => {
+    const actor = requireRicherActor(request); const input = parseDealUpdate(request.body)
+    if (input.ownerAuthUserId !== undefined) {
+      if (!canManageMasterData(actor)) throw new HttpError(403, '需要 Richer 管理员或财务角色才能更换业务负责人')
+      if (!profiles) throw new HttpError(503, 'Richer 负责人目录暂不可用')
+      const owner = await profiles.getByAuthUserId(input.ownerAuthUserId)
+      if (!owner || owner.status !== 'active' || owner.role !== 'sales') throw new HttpError(400, '业务负责人必须是启用的 Richer 业务员')
+    }
+    response.json({ tradeDeal: await repository.updateDeal(requiredString(request.params.id, 'id'), input, actor) })
+  })
   router.get('/executions', async (request: RicherAuthenticatedRequest, response) => response.json({ executions: await repository.listExecutions(requireRicherActor(request), typeof request.query.dealId === 'string' ? request.query.dealId : undefined) }))
   router.post('/executions', async (request: RicherAuthenticatedRequest, response) => response.status(201).json({ execution: await repository.createExecution(parseExecution(request), requireRicherActor(request)) }))
   router.get('/freight-orders', async (request: RicherAuthenticatedRequest, response) => response.json({ freightOrders: await repository.listFreight(requireRicherActor(request)) }))
@@ -196,7 +217,14 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
     const document = await repository.getDocument(requiredString(request.params.id, 'id'), requireRicherActor(request)); if (!document) throw new HttpError(404, '文件不存在或无权访问')
     const file = await storage.read(document.storageKey); response.type(document.mimeType); response.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(document.fileName)}`); response.send(file)
   })
-  router.get('/reporting/summary', async (request: RicherAuthenticatedRequest, response) => response.json({ summary: await repository.reportingSummary(requireRicherActor(request)) }))
+  router.get('/reporting/summary', async (request: RicherAuthenticatedRequest, response) => {
+    const filters = {
+      customerPartyId: typeof request.query.customerPartyId === 'string' ? request.query.customerPartyId : undefined,
+      productId: typeof request.query.productId === 'string' ? request.query.productId : undefined,
+      month: typeof request.query.month === 'string' ? request.query.month : undefined,
+    }
+    response.json({ summary: await repository.reportingSummary(requireRicherActor(request), filters) })
+  })
   router.post('/reporting/rebuild', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireSettlement(actor); response.json({ summary: await repository.rebuildReporting(actor) }) })
   router.get('/audit', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); if (actor.role !== 'admin') throw new HttpError(403, '只有 Richer 管理员可以查看审计'); response.json({ auditEvents: await repository.listAudit(actor) }) })
   return router

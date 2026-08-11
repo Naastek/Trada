@@ -2,8 +2,7 @@ import type { CSSProperties } from 'react'
 import { getTradaApp } from '@trada/shared/appManifest'
 import { MODULE_KEYS, type ModuleKey } from '@trada/shared/moduleAccess'
 import { Button } from '@trada/ui/controls'
-import { EmptyState } from '@trada/ui/states'
-import { DataTableColumnGroup, type DataTableColumnSpec } from '@trada/ui/table'
+import { DataTableColumnGroup, TableEmptyState, type DataTableColumnSpec } from '@trada/ui/table'
 
 import type { AccountWithGrants, TemporaryPasswordCredential } from '../api'
 
@@ -133,7 +132,13 @@ export function AccountTable({
           </tr>
         </thead>
         <tbody>
-          {accounts.map((account) => {
+          {accounts.length === 0 ? (
+            <TableEmptyState
+              colSpan={ACCOUNT_TABLE_COLUMNS.length}
+              message="没有符合当前筛选条件的账号。"
+              title="暂无匹配账号"
+            />
+          ) : accounts.map((account) => {
             const temporaryPassword = temporaryPasswords[account.id]
             const isCurrentAccount = account.id === currentAccountId
             const isResetting = resettingAccountId === account.id
@@ -206,9 +211,6 @@ export function AccountTable({
           })}
         </tbody>
       </table>
-      {accounts.length === 0 ? (
-        <EmptyState title={null} message="没有符合当前筛选条件的账号。" />
-      ) : null}
     </div>
   )
 }

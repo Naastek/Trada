@@ -3076,7 +3076,6 @@ describe('PassAuth UI', () => {
       ['App.tsx', appSource],
       ['routes/IdManager.tsx', idManagerSource],
       ['routes/PermissionDebug.tsx', permissionDebugSource],
-      ['components/AccountTable.tsx', accountTableSource],
     ] as const
 
     for (const [file, source] of platformStateSources) {
@@ -3086,7 +3085,15 @@ describe('PassAuth UI', () => {
 
     expect(appSource).toContain('<LoadingState message="正在加载 PassAuth..." />')
     expect(appSource).toContain('<ErrorState message={error} />')
-    expect(accountTableSource).toContain('message="没有符合当前筛选条件的账号。"')
+    expect(accountTableSource).toMatch(/from '@trada\/ui\/table'/)
+    expect(accountTableSource).toContain('<TableEmptyState')
+    expect(accountTableSource).toContain('colSpan={ACCOUNT_TABLE_COLUMNS.length}')
+    expect(accountTableSource).not.toContain('<EmptyState')
+
+    const roleLabelMatrixSource = idManagerSource.slice(idManagerSource.indexOf('function ModuleRoleLabelMatrix'))
+    expect(roleLabelMatrixSource).toContain('<TableEmptyState')
+    expect(roleLabelMatrixSource).toContain('colSpan={1 + ROLE_LABEL_PROJECTS.length}')
+    expect(roleLabelMatrixSource).not.toContain('<EmptyState title={null} message="暂无账号可编辑。" />')
   })
 
   it('uses theme surface tokens for the desktop software switch menu', async () => {

@@ -49,6 +49,8 @@ export type TradeDeal = {
   productId: string | null
   productName: string | null
   category: string
+  customerPartyId: string | null
+  customerName: string | null
   ownerAuthUserId: string
   committedQuantity: string | null
   executionStartDate: string | null
@@ -226,12 +228,22 @@ export type ReportingSummary = {
   generatedAt: string
 }
 
+export type ReportingFilters = {
+  customerPartyId?: string
+  productId?: string
+  month?: string
+}
+
 export type BusinessHealth = 'loss' | 'thin' | 'healthy'
 
 export type PortfolioHealthRow = {
   dealId: string
   code: string
   category: string
+  productId: string | null
+  productName: string | null
+  customerPartyId: string | null
+  customerName: string | null
   ownerAuthUserId: string
   currency: Currency
   quantity: string

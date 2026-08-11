@@ -7,6 +7,7 @@ import { Button, IconButton } from '@trada/ui/controls'
 import { SearchField, SelectField } from '@trada/ui/form'
 import { Modal, ModalActions, Page, Section, useConfirmDialog } from '@trada/ui/surfaces'
 import { EmptyState, ErrorState, LoadingState, SuccessState } from '@trada/ui/states'
+import { TableEmptyState } from '@trada/ui/table'
 
 import {
   createAccount,
@@ -1302,7 +1303,13 @@ function ModuleRoleLabelMatrix({
             </tr>
           </thead>
           <tbody>
-            {accounts.map((account) => (
+            {accounts.length === 0 ? (
+              <TableEmptyState
+                colSpan={1 + ROLE_LABEL_PROJECTS.length}
+                message="暂无账号可编辑。"
+                title="暂无账号"
+              />
+            ) : accounts.map((account) => (
               <tr key={account.id}>
                 <th scope="row">
                   <span className="account-display-name">{accountDisplayName(account)}</span>
@@ -1336,7 +1343,6 @@ function ModuleRoleLabelMatrix({
           </tbody>
         </table>
       </div>
-      {accounts.length === 0 ? <EmptyState title={null} message="暂无账号可编辑。" /> : null}
       {message ? <p className="module-role-label-message" role="status">{message}</p> : null}
       <ToastMessage value={message} />
     </section>

@@ -75,6 +75,28 @@ describe('DataTable column controls', () => {
     expect(columns[3]).toHaveClass('trada-data-table__column--date')
   })
 
+  it('keeps headers and renders an empty dataset in the shared table empty state', () => {
+    render(
+      <DataTable
+        ariaLabel="空库存表"
+        empty="暂无库存记录"
+        rows={[]}
+        columns={[
+          { key: 'warehouse', title: '仓库', width: 'identity', render: (row) => String(row.warehouse) },
+          { key: 'quantity', title: '数量', width: 'quantity', render: (row) => String(row.quantity) },
+        ]}
+      />,
+    )
+
+    const table = screen.getByRole('table', { name: '空库存表' })
+    expect(within(table).getByRole('columnheader', { name: '仓库' })).toBeInTheDocument()
+    expect(within(table).getByRole('columnheader', { name: '数量' })).toBeInTheDocument()
+    const emptyCell = within(table).getByRole('cell', { name: '暂无库存记录' })
+    expect(emptyCell).toHaveAttribute('colspan', '2')
+    expect(emptyCell).toHaveClass('trada-table-empty-state__cell')
+    expect(emptyCell.closest('tr')).toHaveClass('trada-table-empty-state')
+  })
+
   it('rejects unsafe partial semantic geometry instead of silently falling back to content width', () => {
     const unsafeColumns = [
       { key: 'warehouse', title: '仓库', width: 'identity', render: (row: Record<string, unknown>) => String(row.warehouse) },

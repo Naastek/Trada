@@ -1,8 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto'
 import pg, { type Pool, type PoolClient, type QueryResultRow } from 'pg'
 
-import type { ConfirmSettlementInput, ContractMainDocumentInput, CreateExecutionInput, CreateFreightInput, CreateLegalContractInput, CreatePartyInput, CreateSettlementPeriodInput, CreateTradeDealInput, DealTermsInput, InsertDocumentInput, OwnEntityInput, ProductInput, ReviseLegalContractInput, RicherBusinessRepository, UpdatePartyInput } from './businessRepository.js'
-import type { AuditEvent, Category, Currency, Execution, FreightOrder, LegalContract, OwnEntity, Party, Product, ReportingSummary, RicherActor, RicherDocument, SettlementPeriod, TradeDeal } from './domain.js'
+import type { ConfirmSettlementInput, ContractMainDocumentInput, CreateExecutionInput, CreateFreightInput, CreateLegalContractInput, CreatePartyInput, CreateSettlementPeriodInput, CreateTradeDealInput, DealTermsInput, InsertDocumentInput, OwnEntityInput, ProductInput, ReviseLegalContractInput, RicherBusinessRepository, UpdatePartyInput, UpdateTradeDealInput } from './businessRepository.js'
+import type { AuditEvent, Category, Currency, Execution, FreightOrder, LegalContract, OwnEntity, Party, Product, ReportingFilters, ReportingSummary, RicherActor, RicherDocument, SettlementDirection, SettlementPeriod, TradeDeal } from './domain.js'
 import { allocateMoneyByWeights, DecimalValue, sumDecimals } from './decimal.js'
 import { HttpError } from './httpError.js'
 import { calculateProfitSnapshot, type ProfitSnapshot, type ProfitSnapshotInput } from './profit.js'
@@ -42,6 +42,13 @@ const validDate = (value: string, field: string) => {
   const parsed = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])))
   if (parsed.getUTCFullYear() !== Number(match[1]) || parsed.getUTCMonth() !== Number(match[2]) - 1 || parsed.getUTCDate() !== Number(match[3])) throw new HttpError(400, `${field} 必须是有效日期`)
   return value
+}
+const normalizedReportingFilters = (filters: ReportingFilters = {}) => {
+  const customerPartyId = filters.customerPartyId?.trim() || undefined
+  const productId = filters.productId?.trim() || undefined
+  const month = filters.month?.trim() || undefined
+  if (month && !/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new HttpError(400, 'month 必须是 YYYY-MM')
+  return { customerPartyId, productId, month }
 }
 const dec = (value: string, field: string, positive = false, scale = 6) => {
   try {
@@ -287,6 +294,8 @@ type DealRow = QueryResultRow & {
   product_id: string | null
   product_name: string | null
   category: string
+  customer_party_id: string | null
+  customer_name: string | null
   owner_auth_user_id: string
   committed_quantity: string | null
   execution_start_date: string | null
@@ -327,7 +336,7 @@ async function loadDeals(queryable: Queryable, actor: RicherActor, id?: string) 
     params.push(actor.authUserId)
     where += ` and td.owner_auth_user_id=$${params.length}`
   }
-  const deals = (await queryable.query<DealRow>(`select td.*,c.name category,p.name product_name from trade_deals td join categories c on c.id=td.category_id left join products p on p.id=td.product_id${where} order by td.created_at desc`, params)).rows
+  const deals = (await queryable.query<DealRow>(`select td.*,c.name category,p.name product_name,customer.name customer_name from trade_deals td join categories c on c.id=td.category_id left join products p on p.id=td.product_id left join parties customer on customer.id=td.customer_party_id${where} order by td.created_at desc`, params)).rows
   if (deals.length === 0) return []
   const ids = deals.map(deal => deal.id)
   const terms = (await queryable.query<TermsRow>('select * from deal_terms_versions where deal_id=any($1::text[]) order by deal_id,version', [ids])).rows
@@ -341,6 +350,8 @@ async function loadDeals(queryable: Queryable, actor: RicherActor, id?: string) 
       productId: deal.product_id,
       productName: deal.product_name,
       category: deal.category,
+      customerPartyId: deal.customer_party_id,
+      customerName: deal.customer_name,
       ownerAuthUserId: deal.owner_auth_user_id,
       committedQuantity: deal.committed_quantity,
       executionStartDate: deal.execution_start_date,
@@ -497,10 +508,10 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       const roles = [...new Set(input.roles)]
       if (!roles.length || roles.some(role => !['customer', 'supplier', 'carrier'].includes(role))) throw new HttpError(400, '至少选择一个有效往来单位角色')
       if (!['active', 'inactive'].includes(input.status)) throw new HttpError(400, '往来单位状态无效')
-      const referenced = (await client.query<{ role: Party['roles'][number] }>(`select distinct case when dlt.direction='purchase' then 'supplier' else 'customer' end role from deal_leg_terms dlt where dlt.party_id=$1 union select 'carrier' role from freight_orders where carrier_party_id=$1`, [id])).rows.map(row => row.role)
+      const referenced = (await client.query<{ role: Party['roles'][number] }>(`select distinct case when dlt.direction='purchase' then 'supplier' else 'customer' end role from deal_leg_terms dlt where dlt.party_id=$1 union select 'customer' role from trade_deals where customer_party_id=$1 union select 'carrier' role from freight_orders where carrier_party_id=$1`, [id])).rows.map(row => row.role)
       if (referenced.some(role => !roles.includes(role))) throw new HttpError(409, '已被业务引用的单位角色不能移除')
       if (input.status === 'inactive') {
-        const active = await client.query(`select 1 from trade_deals td join deal_terms_versions dtv on dtv.deal_id=td.id join deal_leg_terms dlt on dlt.terms_version_id=dtv.id where dlt.party_id=$1 and td.status='active' union all select 1 from legal_contracts where party_id=$1 and status='effective' limit 1`, [id])
+        const active = await client.query(`select 1 from trade_deals td where td.customer_party_id=$1 and td.status='active' union all select 1 from trade_deals td join deal_terms_versions dtv on dtv.deal_id=td.id join deal_leg_terms dlt on dlt.terms_version_id=dtv.id where dlt.party_id=$1 and td.status='active' union all select 1 from legal_contracts where party_id=$1 and status='effective' limit 1`, [id])
         if (active.rowCount) throw new HttpError(409, '存在进行中业务或生效合同，不能停用该单位')
       }
       try {
@@ -591,7 +602,9 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
   }
 
   private async requirePartyRole(client: Queryable, partyId: string, role: string) {
-    if (!(await client.query("select 1 from parties p join party_roles pr on pr.party_id=p.id where p.id=$1 and p.status='active' and pr.role=$2", [partyId, role])).rowCount) throw new HttpError(400, `所选往来单位不具备 ${role} 角色`)
+    const party = (await client.query<{ id: string; name: string }>("select p.id,p.name from parties p join party_roles pr on pr.party_id=p.id where p.id=$1 and p.status='active' and pr.role=$2 for update of p", [partyId, role])).rows[0]
+    if (!party) throw new HttpError(400, `所选往来单位不具备 ${role} 角色`)
+    return party
   }
   private async contractCommercial(client: Queryable, input: Partial<CreateLegalContractInput>, direction: 'purchase' | 'sale', current?: LegalContract) {
     const ownEntityId = input.ownEntityId ?? current?.ownEntityId ?? null
@@ -650,6 +663,10 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
     this.validateTerms(input)
     await this.requirePartyRole(client, input.purchasePartyId, 'supplier')
     await this.requirePartyRole(client, input.salePartyId, 'customer')
+    const header = (await client.query<{ customer_party_id: string | null }>('select customer_party_id from trade_deals where id=$1 for update', [dealId])).rows[0]
+    if (!header) throw new HttpError(404, '业务不存在')
+    if (!header.customer_party_id) throw new HttpError(409, '历史业务必须先补绑客户，才能新增销售条款')
+    if (input.salePartyId !== header.customer_party_id) throw new HttpError(400, '销售条款客户必须与业务客户一致')
     const termsId = randomUUID()
     await client.query('insert into deal_terms_versions(id,deal_id,version,tax_basis,created_by_auth_user_id) values($1,$2,$3,$4,$5)', [termsId, dealId, version, input.taxBasis, actor.authUserId])
     await client.query(
@@ -663,7 +680,8 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
   async createDeal(input: CreateTradeDealInput, actor: RicherActor) {
     return withTransaction(this.pool, async client => {
       const owner = actor.role === 'sales' ? actor.authUserId : required(input.ownerAuthUserId ?? actor.authUserId, '负责人')
-      const prefix = dealCodePrefix(new Date())
+      const customer = await this.requirePartyRole(client, required(input.customerPartyId, '客户'), 'customer')
+      const prefix = dealCodePrefix(new Date(), customer.name)
       await client.query('select pg_advisory_xact_lock(hashtextextended($1,0))', [`richer:deal-code:${prefix}`])
       const code = nextDealCode(
         prefix,
@@ -685,13 +703,54 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       if (legacy && legacy.start > legacy.end) throw new HttpError(400, '执行结束日期不能早于开始日期')
       if (legacy && !['CNY', 'USD', 'HKD', 'EUR'].includes(legacy.currency)) throw new HttpError(400, '币种无效')
       try {
-        await client.query('insert into trade_deals(id,code,category_id,product_id,owner_auth_user_id,committed_quantity,execution_start_date,execution_end_date,currency,current_terms_version) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)', [id, code, product.category_id, product.id, owner, legacy?.quantity ?? null, legacy?.start ?? null, legacy?.end ?? null, legacy?.currency ?? null, legacy ? 1 : 0])
+        await client.query('insert into trade_deals(id,code,category_id,product_id,customer_party_id,owner_auth_user_id,committed_quantity,execution_start_date,execution_end_date,currency,current_terms_version) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)', [id, code, product.category_id, product.id, customer.id, owner, legacy?.quantity ?? null, legacy?.start ?? null, legacy?.end ?? null, legacy?.currency ?? null, legacy ? 1 : 0])
       } catch (error) {
         if ((error as { code?: string }).code === '23505') throw new HttpError(409, '业务编号已存在')
         throw error
       }
       if (legacy) await this.insertTerms(client, id, 1, legacy.terms, actor)
       await audit(client, actor, 'trade_deal.created', 'trade_deal', id)
+      return (await loadDeals(client, actor, id))[0]!
+    })
+  }
+  async updateDeal(id: string, input: UpdateTradeDealInput, actor: RicherActor) {
+    return withTransaction(this.pool, async client => {
+      const params = actor.role === 'sales' ? [id, actor.authUserId] : [id]
+      const deal = (await client.query<DealRow>(`select td.*,c.name category,p.name product_name,customer.name customer_name from trade_deals td join categories c on c.id=td.category_id left join products p on p.id=td.product_id left join parties customer on customer.id=td.customer_party_id where td.id=$1${visibleSql(actor)} for update of td`, params)).rows[0]
+      if (!deal) throw new HttpError(404, '业务不存在')
+      if (deal.status !== 'active') throw new HttpError(409, '只有进行中的业务可以编辑')
+      let customerPartyId = deal.customer_party_id
+      if (input.customerPartyId !== undefined) {
+        const requestedCustomerPartyId = required(input.customerPartyId, '客户', 120)
+        if (customerPartyId && requestedCustomerPartyId !== customerPartyId) throw new HttpError(409, '客户绑定业务编码后不能更换')
+        if (!customerPartyId) {
+          if (actor.role !== 'admin' && actor.role !== 'finance') throw new HttpError(403, '只有管理员或财务可以为历史业务补绑客户')
+          const customer = await this.requirePartyRole(client, requestedCustomerPartyId, 'customer')
+          const conflict = await client.query(
+            `select party_id from legal_contracts where deal_id=$1 and direction='sale' and party_id<>$2
+             union all
+             select lcr.party_id from legal_contract_revisions lcr join legal_contracts lc on lc.id=lcr.contract_id where lc.deal_id=$1 and lc.direction='sale' and lcr.party_id<>$2
+             union all
+             select dlt.party_id from deal_terms_versions dtv join deal_leg_terms dlt on dlt.terms_version_id=dtv.id where dtv.deal_id=$1 and dlt.direction='sale' and dlt.party_id<>$2
+             limit 1`,
+            [id, customer.id]
+          )
+          if (conflict.rowCount) throw new HttpError(409, '所选客户与历史销售条款或合同不一致，不能补绑')
+          customerPartyId = customer.id
+        }
+      }
+      if (input.ownerAuthUserId !== undefined && actor.role === 'sales') throw new HttpError(403, '业务员不能更换业务负责人')
+      let productId = deal.product_id
+      let categoryId = deal.category_id
+      if (input.productId !== undefined && input.productId !== deal.product_id) {
+        if ((await client.query('select 1 from legal_contracts where deal_id=$1 union all select 1 from executions where deal_id=$1 union all select 1 from settlement_periods where deal_id=$1 limit 1', [id])).rowCount) throw new HttpError(409, '已有合同、执行或结算证据的业务不能更换品名')
+        const product = (await client.query<{ id: string; category_id: string }>("select p.id,p.category_id from products p join categories c on c.id=p.category_id where p.id=$1 and p.status='active' and c.status='active' for update of p,c", [required(input.productId, '品名', 120)])).rows[0]
+        if (!product) throw new HttpError(400, '请选择归入启用品类的启用品名')
+        productId = product.id
+        categoryId = product.category_id
+      }
+      await client.query('update trade_deals set customer_party_id=$2,product_id=$3,category_id=$4,owner_auth_user_id=$5,updated_at=now() where id=$1', [id, customerPartyId, productId, categoryId, input.ownerAuthUserId === undefined ? deal.owner_auth_user_id : required(input.ownerAuthUserId, '负责人')])
+      await audit(client, actor, 'trade_deal.updated', 'trade_deal', id)
       return (await loadDeals(client, actor, id))[0]!
     })
   }
@@ -732,6 +791,7 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
             execution_start_date: string | null
             execution_end_date: string | null
             current_terms_version: number
+            customer_party_id: string | null
             status: string
           }
         >(`select td.* from trade_deals td where td.id=$1${visibleSql(actor)} for update`, params)
@@ -746,6 +806,7 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
           })()
         )
       if (deal.status !== 'active') throw new HttpError(409, '仅进行中的业务可以录入执行')
+      if (!deal.customer_party_id) throw new HttpError(409, '历史业务必须先补绑客户，才能登记订单')
       if (input.purchaseContractId || input.saleContractId) {
         if (!input.purchaseContractId || !input.saleContractId) throw new HttpError(400, '必须同时选择采购合同和销售合同')
         await client.query('select id from legal_contracts where id=any($1::text[]) order by id for update', [[input.purchaseContractId, input.saleContractId]])
@@ -753,6 +814,7 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
         const purchase = contracts.find(contract => contract.id === input.purchaseContractId)
         const sale = contracts.find(contract => contract.id === input.saleContractId)
         if (!purchase || !sale || purchase.direction !== 'purchase' || sale.direction !== 'sale') throw new HttpError(400, '所选采购合同或销售合同与业务不匹配')
+        if (sale.partyId !== deal.customer_party_id) throw new HttpError(400, '销售合同客户必须与业务客户一致')
         const documentRows = await client.query<{ contract_id: string }>('select contract_id from contract_document_heads where contract_id=any($1::text[])', [[purchase.id, sale.id]])
         if (purchase.status !== 'effective' || sale.status !== 'effective' || documentRows.rowCount !== 2) throw new HttpError(409, '执行只能关联已生效且主件齐备的采购合同和销售合同')
         if (!purchase.quantity || !sale.quantity || purchase.quantity !== sale.quantity || !purchase.currency || purchase.currency !== sale.currency || !purchase.unitPrice || !sale.unitPrice || !purchase.taxBasis || !sale.taxBasis || !purchase.priceBasis || !sale.priceBasis || !purchase.executionStartDate || !purchase.executionEndDate || !sale.executionStartDate || !sale.executionEndDate) throw new HttpError(409, '所选合同条款不完整，或采购与销售合同的币种、数量不一致')
@@ -1126,6 +1188,8 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
               directCosts: []
             }
           })()
+      if (input.direction === 'sale' && !deal.customerPartyId) throw new HttpError(409, '历史业务必须先补绑客户，才能新增销售合同')
+      if (input.direction === 'sale' && commercial.partyId !== deal.customerPartyId) throw new HttpError(400, '销售合同客户必须与业务客户一致')
       const id = randomUUID()
       const revisionId = randomUUID()
       const contractNumber = required(input.contractNumber, '合同编号', 120)
@@ -1163,6 +1227,9 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       const expiryDate = input.expiryDate === undefined ? currentContract.expiryDate : validDate(input.expiryDate, '到期日期')
       if (effectiveDate && expiryDate && expiryDate < effectiveDate) throw new HttpError(400, '到期日期不能早于生效日期')
       const commercial = await this.contractCommercial(client, input, row.direction, currentContract)
+      const deal = (await loadDeals(client, actor, currentContract.dealId))[0]!
+      if (row.direction === 'sale' && !deal.customerPartyId) throw new HttpError(409, '历史业务必须先补绑客户，才能修订销售合同')
+      if (row.direction === 'sale' && commercial.partyId !== deal.customerPartyId) throw new HttpError(400, '销售合同客户必须与业务客户一致')
       const comparable = (value: typeof commercial | LegalContract) =>
         JSON.stringify({
           ownEntityId: value.ownEntityId,
@@ -1222,9 +1289,15 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
 
   async activateLegalContract(id: string, actor: RicherActor) {
     return withTransaction(this.pool, async client => {
-      if (!(await loadContracts(client, actor, id))[0]) throw new HttpError(404, '法律合同不存在')
+      const visibleContract = (await loadContracts(client, actor, id))[0]
+      if (!visibleContract) throw new HttpError(404, '法律合同不存在')
+      const dealParams = actor.role === 'sales' ? [visibleContract.dealId, actor.authUserId] : [visibleContract.dealId]
+      const deal = (await client.query<{ customer_party_id: string | null }>(`select td.customer_party_id from trade_deals td where td.id=$1${visibleSql(actor)} for update`, dealParams)).rows[0]
+      if (!deal) throw new HttpError(404, '法律合同不存在')
       const row = (await client.query<ContractRow>('select * from legal_contracts where id=$1 for update', [id])).rows[0]!
       if (row.status !== 'draft') throw new HttpError(409, '只有草稿合同可以启用')
+      if (row.direction === 'sale' && !deal.customer_party_id) throw new HttpError(409, '历史业务必须先补绑客户，才能启用销售合同')
+      if (row.direction === 'sale' && row.party_id !== deal.customer_party_id) throw new HttpError(400, '销售合同客户必须与业务客户一致')
       if (!(await client.query('select 1 from contract_document_heads where contract_id=$1', [id])).rowCount) throw new HttpError(409, '启用前必须上传合同主件')
       await client.query("update legal_contracts set status='effective',updated_at=now() where id=$1", [id])
       await audit(client, actor, 'legal_contract.activated', 'legal_contract', id)
@@ -1371,6 +1444,8 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
         }>('select lc.id,lc.party_id,lc.direction,lc.status,lc.effective_date,lc.expiry_date,cdh.document_id current_document_id from legal_contracts lc left join contract_document_heads cdh on cdh.contract_id=lc.id where lc.id=$1 and lc.deal_id=$2 for update of lc', [input.contractId, deal.id])
       ).rows[0]
       if (!contract || (input.direction === 'receivable' ? contract.direction !== 'sale' : contract.direction !== 'purchase')) throw new HttpError(400, '所选合同与业务或对账方向不匹配')
+      if (input.direction === 'receivable' && !deal.customerPartyId) throw new HttpError(409, '历史业务必须先补绑客户，才能创建应收结算')
+      if (input.direction === 'receivable' && contract.party_id !== deal.customerPartyId) throw new HttpError(400, '销售合同客户必须与业务客户一致')
       if (contract.status !== 'effective' || !contract.current_document_id) throw new HttpError(409, '只能为已生效且主件齐备的合同创建对账周期')
       if ((contract?.effective_date && start < contract.effective_date) || (contract?.expiry_date && end > contract.expiry_date)) throw new HttpError(400, '对账期间必须位于所选合同有效期内')
       const hasLegacyExecutions = deal.currentTermsVersion > 0 && (await client.query('select 1 from executions where deal_id=$1 and purchase_contract_id is null and sale_contract_id is null and execution_date between $2 and $3 limit 1', [deal.id, start, end])).rowCount
@@ -1632,12 +1707,13 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
   async getDocument(id: string, actor: RicherActor) {
     return (await this.loadDocuments(actor, id))[0] ?? null
   }
-  async reportingSummary(actor: RicherActor): Promise<ReportingSummary> {
-    const owner = actor.role === 'sales' ? actor.authUserId : null
-    const executions = await loadExecutions(this.pool, actor)
-    const deals = await loadDeals(this.pool, actor)
+  async reportingSummary(actor: RicherActor, filters: ReportingFilters = {}): Promise<ReportingSummary> {
+    const { customerPartyId, productId, month } = normalizedReportingFilters(filters)
+    const deals = (await loadDeals(this.pool, actor)).filter(deal => (!customerPartyId || deal.customerPartyId === customerPartyId) && (!productId || deal.productId === productId))
+    const dealIds = new Set(deals.map(deal => deal.id))
+    const executions = (await loadExecutions(this.pool, actor)).filter(execution => dealIds.has(execution.dealId) && (!month || execution.executionDate.startsWith(`${month}-`)))
     const contracts = await loadContracts(this.pool, actor)
-    const settlements = await this.loadSettlementPeriods(this.pool, actor)
+    const settlements = (await this.loadSettlementPeriods(this.pool, actor)).filter(period => dealIds.has(period.dealId))
     const contexts = executions.map(execution => {
       const deal = deals.find(row => row.id === execution.dealId)!
       const cashBaseDates = deriveCashBaseDates(execution, settlements)
@@ -1652,34 +1728,26 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       if (!deal.currency || !terms) throw new HttpError(409, '历史执行记录缺少冻结的条款证据')
       return { execution, deal, currency: deal.currency, purchasePaymentDays: terms.purchasePaymentDays, salePaymentDays: terms.salePaymentDays, ...cashBaseDates }
     })
-    const amounts = (
-      await this.pool.query<{
-        revenue: string
-        purchase: string
-        freight: string
-        direct: string
-        margin: string
-        count: number
-        currencies: Currency[]
-      }>(`with latest as (select distinct on(ps.execution_id) ps.* from profit_snapshots ps order by ps.execution_id,ps.revision desc), active_currencies as (select coalesce(sc.currency,td.currency) currency from executions e join trade_deals td on td.id=e.deal_id left join legal_contracts sc on sc.id=e.sale_contract_id where ($1::text is null or td.owner_auth_user_id=$1) union select coalesce(lc.currency,td.currency) currency from settlement_periods sp join trade_deals td on td.id=sp.deal_id left join legal_contracts lc on lc.id=sp.legal_contract_id where sp.status='confirmed' and ($1::text is null or td.owner_auth_user_id=$1)) select coalesce(sum(revenue_amount),0)::text revenue,coalesce(sum(purchase_cost_amount),0)::text purchase,coalesce(sum(freight_cost_amount),0)::text freight,coalesce(sum(allocated_direct_cost_amount),0)::text direct,coalesce(sum(contribution_margin_amount),0)::text margin,count(*)::int count,coalesce((select array_agg(distinct currency) filter(where currency is not null) from active_currencies),'{}'::text[]) currencies from latest l join executions e on e.id=l.execution_id join trade_deals td on td.id=e.deal_id where ($1::text is null or td.owner_auth_user_id=$1)`, [owner])
-    ).rows[0]!
-    const positions = (await this.pool.query<{ receivable: string; payable: string }>(`with latest_revision as (select distinct on(sr.period_id) sr.* from settlement_revisions sr order by sr.period_id,sr.revision_number desc) select coalesce(sum(lr.total_confirmed_amount) filter(where sp.direction='receivable'),0)::text receivable,coalesce(sum(lr.total_confirmed_amount) filter(where sp.direction='payable'),0)::text payable from latest_revision lr join settlement_periods sp on sp.id=lr.period_id join trade_deals td on td.id=sp.deal_id where sp.status='confirmed' and ($1::text is null or td.owner_auth_user_id=$1)`, [owner])).rows[0]!
-    const currency = amounts.currencies.length > 1 ? 'MIXED' : amounts.currencies[0] ?? 'CNY'
+    const executionIds = new Set(executions.map(execution => execution.id))
+    const currencySet = new Set(contexts.map(context => context.currency))
+    const currency = currencySet.size > 1 ? 'MIXED' : currencySet.values().next().value ?? 'CNY'
     const mixed = currency === 'MIXED'
-    const estimatedRevenueAmount = mixed ? null : DecimalValue.parse(amounts.revenue).toString(2)
-    const estimatedContributionMarginAmount = mixed ? null : DecimalValue.parse(amounts.margin).toString(2)
+    const sum = (selector: (execution: Execution) => string) => sumDecimals(executions.map(execution => DecimalValue.parse(selector(execution)))).toString(2)
+    const confirmedAmounts = (direction: SettlementDirection) => settlements.filter(period => period.status === 'confirmed' && period.direction === direction).flatMap(period => (period.revisions.find(revision => revision.revisionNumber === period.currentRevision)?.lines ?? []).filter(line => executionIds.has(line.executionId)).map(line => line.confirmedAmount))
+    const estimatedRevenueAmount = mixed ? null : sum(execution => execution.profitSnapshot.revenueAmount)
+    const estimatedContributionMarginAmount = mixed ? null : sum(execution => execution.profitSnapshot.contributionMarginAmount)
     const estimatedContributionMarginRate = calculateContributionMarginRate(estimatedRevenueAmount, estimatedContributionMarginAmount)
     return {
-      scope: owner ? 'owner' : 'global',
+      scope: actor.role === 'sales' ? 'owner' : 'global',
       currency,
       estimatedRevenueAmount,
-      estimatedPurchaseCostAmount: mixed ? null : DecimalValue.parse(amounts.purchase).toString(2),
-      estimatedFreightCostAmount: mixed ? null : DecimalValue.parse(amounts.freight).toString(2),
-      estimatedDirectCostAmount: mixed ? null : DecimalValue.parse(amounts.direct).toString(2),
+      estimatedPurchaseCostAmount: mixed ? null : sum(execution => execution.profitSnapshot.purchaseCostAmount),
+      estimatedFreightCostAmount: mixed ? null : sum(execution => execution.profitSnapshot.freightCostAmount),
+      estimatedDirectCostAmount: mixed ? null : sum(execution => execution.profitSnapshot.allocatedDirectCostAmount),
       estimatedContributionMarginAmount,
       estimatedContributionMarginRate,
-      estimatedNetReceivablePosition: mixed ? null : DecimalValue.parse(positions.receivable).subtract(DecimalValue.parse(positions.payable)).toString(2),
-      executionCount: amounts.count,
+      estimatedNetReceivablePosition: mixed ? null : sumDecimals(confirmedAmounts('receivable').map(value => DecimalValue.parse(value)).concat(confirmedAmounts('payable').map(value => DecimalValue.parse(value).multiply(DecimalValue.parse('-1'))))).toString(2),
+      executionCount: executions.length,
       ...buildReportingAnalytics(contexts),
       generatedAt: new Date().toISOString()
     }

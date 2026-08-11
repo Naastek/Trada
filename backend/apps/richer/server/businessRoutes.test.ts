@@ -27,7 +27,7 @@ describe('Richer first vertical business slice', () => {
     const supplier = (await request(app).post('/api/parties').send({ name: '上游公司', taxId: 'SUP-1', roles: ['supplier'] }).expect(201)).body.party
     const customer = (await request(app).post('/api/parties').send({ name: '下游公司', taxId: 'CUS-1', roles: ['customer'] }).expect(201)).body.party
     const carrier = (await request(app).post('/api/parties').send({ name: '物流公司', taxId: 'CAR-1', roles: ['carrier'] }).expect(201)).body.party
-    const deal = (await request(app).post('/api/trade-deals').send({ productId, ownerAuthUserId: sales.authUserId }).expect(201)).body.tradeDeal
+    const deal = (await request(app).post('/api/trade-deals').send({ productId, customerPartyId: customer.id, ownerAuthUserId: sales.authUserId }).expect(201)).body.tradeDeal
     const common = { dealId: deal.id, ownEntityId, currency: 'CNY', quantity: '100.000', taxBasis: 'tax_inclusive', paymentDays: 30, executionStartDate: '2026-08-01', executionEndDate: '2026-08-31' }
     const purchaseContract = (await request(appFor(sales)).post('/api/legal-contracts').send({ ...common, direction: 'purchase', partyId: supplier.id, contractNumber: 'PO-BASE', unitPrice: '80', taxRate: '9', priceBasis: 'ex_works', directCosts: [{ label: '仓储费', amount: '200' }] }).expect(201)).body.legalContract
     const saleContract = (await request(appFor(sales)).post('/api/legal-contracts').send({ ...common, direction: 'sale', partyId: customer.id, contractNumber: 'SO-BASE', unitPrice: '100', taxRate: '13', priceBasis: 'delivered', directCosts: [] }).expect(201)).body.legalContract
@@ -67,6 +67,37 @@ describe('Richer first vertical business slice', () => {
     await request(appFor(otherSales)).post('/api/executions').set('Idempotency-Key', 'idor').send({ dealId: deal.id, ...executionPair, executionDate: '2026-08-05', quantity: '1' }).expect(404)
     expect((await request(appFor(otherSales)).get('/api/trade-deals').expect(200)).body.tradeDeals).toEqual([])
     expect((await request(appFor(finance)).get('/api/trade-deals').expect(200)).body.tradeDeals).toHaveLength(1)
+  })
+
+  it('blocks order and receivable routes while a historical business has no bound customer', async () => {
+    const { deal, executionPair, saleContract } = await createDeal()
+    const storedDeal = repository.deals.get(deal.id)!
+    storedDeal.customerPartyId = null
+    storedDeal.customerName = null
+    await request(appFor(sales)).post('/api/executions').set('Idempotency-Key', 'route-unbound-order').send({ dealId: deal.id, ...executionPair, executionDate: '2026-08-05', quantity: '1' }).expect(409, { message: '历史业务必须先补绑客户，才能登记订单' })
+    await request(appFor(finance)).post('/api/settlement-periods').send({ dealId: deal.id, contractId: saleContract.id, direction: 'receivable', periodStart: '2026-08-01', periodEnd: '2026-08-15' }).expect(409, { message: '历史业务必须先补绑客户，才能创建应收结算' })
+  })
+
+  it('exposes guarded active-business editing and preserves the customer-bound contract identity', async () => {
+    const { deal, customer, common } = await createDeal()
+    const otherCustomer = (await request(appFor(admin)).post('/api/parties').send({ name: '其他客户', roles: ['customer'] }).expect(201)).body.party
+    await request(appFor(sales)).patch(`/api/trade-deals/${deal.id}`).send({ customerPartyId: otherCustomer.id }).expect(409)
+    await request(appFor(sales)).patch(`/api/trade-deals/${deal.id}`).send({ ownerAuthUserId: otherSales.authUserId }).expect(403)
+    await request(appFor(sales)).post('/api/legal-contracts').send({ ...common, direction: 'sale', partyId: otherCustomer.id, contractNumber: 'SO-WRONG', unitPrice: '100', taxRate: '13', priceBasis: 'delivered' }).expect(400, { message: '销售合同客户必须与业务客户一致' })
+    const salesContract = (await request(appFor(sales)).post('/api/legal-contracts').send({ ...common, direction: 'sale', partyId: customer.id, contractNumber: 'SO-EDIT', unitPrice: '100', taxRate: '13', priceBasis: 'delivered' }).expect(201)).body.legalContract
+    await request(appFor(sales)).post(`/api/legal-contracts/${salesContract.id}/revisions`).send({ amendmentType: 'content_update', changeReason: '错误客户', contractNumber: salesContract.contractNumber, partyId: otherCustomer.id, fileName: 'wrong-customer.pdf', mimeType: 'application/pdf', base64: Buffer.from('%PDF-wrong').toString('base64') }).expect(400, { message: '销售合同客户必须与业务客户一致' })
+    await request(appFor(finance)).patch(`/api/trade-deals/${deal.id}`).send({ ownerAuthUserId: otherSales.authUserId }).expect(400)
+    await profiles.provision({ authUserId: otherSales.authUserId, displayName: otherSales.displayName, defaultRole: 'sales', targetIsPlatformAdmin: false, actor: admin })
+    const reassigned = await request(appFor(finance)).patch(`/api/trade-deals/${deal.id}`).send({ ownerAuthUserId: otherSales.authUserId }).expect(200)
+    expect(reassigned.body.tradeDeal).toMatchObject({ ownerAuthUserId: otherSales.authUserId })
+
+    const legacy = await repository.createDeal({ productId, customerPartyId: customer.id, ownerAuthUserId: sales.authUserId }, admin)
+    legacy.customerPartyId = null
+    legacy.customerName = null
+    await request(appFor(sales)).post('/api/legal-contracts').send({ ...common, dealId: legacy.id, direction: 'sale', partyId: customer.id, contractNumber: 'SO-UNBOUND', unitPrice: '100', taxRate: '13', priceBasis: 'delivered' }).expect(409, { message: '历史业务必须先补绑客户，才能新增销售合同' })
+    await request(appFor(sales)).patch(`/api/trade-deals/${legacy.id}`).send({ customerPartyId: customer.id }).expect(403)
+    const bound = await request(appFor(finance)).patch(`/api/trade-deals/${legacy.id}`).send({ customerPartyId: customer.id }).expect(200)
+    expect(bound.body.tradeDeal).toMatchObject({ customerPartyId: customer.id, customerName: customer.name })
   })
 
   it('exposes audit only to administrators', async () => {
@@ -127,12 +158,13 @@ describe('Richer first vertical business slice', () => {
 
   it('rejects malformed bodies, impossible dates, excessive precision, and mismatched file signatures', async () => {
     const app = appFor(admin)
+    const { deal, supplier, common, executionPair } = await createDeal()
     await request(app).post('/api/freight-orders').send({}).expect(400)
-    await request(app).post('/api/trade-deals').send({ code: 'BAD-DATE', productId, committedQuantity: '1.000', executionStartDate: '2026-02-31', executionEndDate: '2026-03-01', terms: { taxBasis: 'tax_inclusive', purchasePartyId: 'supplier', salePartyId: 'customer', purchaseUnitPrice: '1', saleUnitPrice: '2', purchaseTaxRate: '13', saleTaxRate: '13', purchasePriceBasis: 'ex_works', salePriceBasis: 'delivered' } }).expect(400)
-    await request(app).post('/api/trade-deals').send({ code: 'MISSING-TAX-RATE', productId, committedQuantity: '1.000', executionStartDate: '2026-08-01', executionEndDate: '2026-08-31', terms: { taxBasis: 'tax_inclusive', purchasePartyId: 'supplier', salePartyId: 'customer', purchaseUnitPrice: '1', saleUnitPrice: '2', saleTaxRate: '13', purchasePriceBasis: 'ex_works', salePriceBasis: 'delivered' } }).expect(400)
-    await request(app).post('/api/trade-deals').send({ code: 'BAD-TAX-RATE', productId, committedQuantity: '1.000', executionStartDate: '2026-08-01', executionEndDate: '2026-08-31', terms: { taxBasis: 'tax_inclusive', purchasePartyId: 'supplier', salePartyId: 'customer', purchaseUnitPrice: '1', saleUnitPrice: '2', purchaseTaxRate: '100.01', saleTaxRate: '13', purchasePriceBasis: 'ex_works', salePriceBasis: 'delivered' } }).expect(400)
-    await request(app).post('/api/executions').set('Idempotency-Key', 'precision').send({ dealId: 'deal', executionDate: '2026-08-01', quantity: '1.0001' }).expect(400)
-    const { deal } = await createDeal()
+    await request(app).post('/api/trade-deals').send({ productId }).expect(400)
+    await request(app).post('/api/legal-contracts').send({ ...common, direction: 'purchase', partyId: supplier.id, contractNumber: 'BAD-DATE', unitPrice: '1', taxRate: '13', priceBasis: 'ex_works', executionStartDate: '2026-02-31' }).expect(400)
+    await request(app).post('/api/legal-contracts').send({ ...common, direction: 'purchase', partyId: supplier.id, contractNumber: 'MISSING-TAX-RATE', unitPrice: '1', taxRate: undefined, priceBasis: 'ex_works' }).expect(400)
+    await request(app).post('/api/legal-contracts').send({ ...common, direction: 'purchase', partyId: supplier.id, contractNumber: 'BAD-TAX-RATE', unitPrice: '1', taxRate: '100.01', priceBasis: 'ex_works' }).expect(400)
+    await request(app).post('/api/executions').set('Idempotency-Key', 'precision').send({ dealId: deal.id, ...executionPair, executionDate: '2026-08-01', quantity: '1.0001' }).expect(400)
     await request(app).post('/api/documents').send({ fileName: 'fake.pdf', mimeType: 'application/pdf', base64: Buffer.from('not a pdf').toString('base64'), linkedType: 'trade_deal', linkedId: deal.id }).expect(400)
     expect(storage.files.size).toBe(0)
     await request(app).post('/api/documents').send({ fileName: 'orphan.pdf', mimeType: 'application/pdf', base64: Buffer.from('%PDF-valid').toString('base64'), linkedType: 'trade_deal', linkedId: 'missing' }).expect(404)

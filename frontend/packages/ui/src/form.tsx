@@ -47,6 +47,41 @@ export function FieldFrame({
 }
 
 /**
+ * A compact, non-editable label/value pair for a value derived from another
+ * form choice or supplied by the surrounding context. It deliberately does
+ * not expose input, disabled, readOnly, or change-handler props: callers must
+ * not present a non-editable reference as a disabled text field.
+ */
+export function DisplayField({
+  label,
+  value,
+  emptyText = '—',
+  hint,
+  description,
+  className,
+}: {
+  label: ReactNode
+  value?: ReactNode
+  emptyText?: ReactNode
+  hint?: ReactNode
+  description?: ReactNode
+  className?: string
+}) {
+  const labelId = useId()
+  const displayValue = value === undefined || value === null || value === '' ? emptyText : value
+  return (
+    <div className={['field', 'field--display', className].filter(Boolean).join(' ')}>
+      <span id={labelId}>{label}</span>
+      <output aria-labelledby={labelId} className="display-field__value">
+        {displayValue}
+      </output>
+      {description ? <small className="field__description">{description}</small> : null}
+      {hint ? <small className="field__hint">{hint}</small> : null}
+    </div>
+  )
+}
+
+/**
  * A compact, controlled native search input for operational filtering.
  *
  * The component owns only the accessible input anatomy and shared interaction

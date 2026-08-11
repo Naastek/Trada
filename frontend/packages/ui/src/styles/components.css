@@ -13,6 +13,7 @@
   min-width: 0;
   min-height: 0;
   overflow: auto;
+  container-type: inline-size;
 }
 
 .trada-scroll-area__track {
@@ -187,6 +188,7 @@
   overflow: auto;
   overscroll-behavior: auto;
   scrollbar-gutter: stable;
+  container-type: inline-size;
 }
 
 .table-viewport > table {
@@ -200,6 +202,46 @@
   position: sticky;
   z-index: var(--trada-z-table-header);
   top: 0;
+}
+
+/* Keep an empty dataset inside its table geometry instead of attaching a
+   generic state directly below the header. The stronger hover selector keeps
+   app-owned row hover rules from turning this durable state into an action. */
+.trada-table-empty-state > .trada-table-empty-state__cell,
+.trada-table-empty-state:hover > .trada-table-empty-state__cell {
+  padding: 0;
+  border-bottom: 1px solid var(--color-divider);
+  background: var(--color-surface-alt);
+  color: var(--color-text-secondary);
+  text-align: center;
+  vertical-align: middle;
+}
+
+.trada-table-empty-state__content {
+  position: sticky;
+  left: 0;
+  width: 100cqi;
+  max-width: 100%;
+  min-height: var(--trada-table-empty-state-min-height);
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 6px;
+  padding: 24px;
+  text-align: center;
+}
+
+.trada-table-empty-state__content > strong {
+  color: var(--color-heading);
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.trada-table-empty-state__content > span {
+  max-width: 48rem;
+  color: var(--color-text-secondary);
+  font-size: 13px;
+  line-height: 1.55;
 }
 
 /* Ordinary operational tables opt into a small, semantic column vocabulary.

@@ -17,12 +17,24 @@ describe('Richer API adapter', () => {
     expect(executionRequest[1].headers).toBeInstanceOf(Headers)
     expect((executionRequest[1].headers as Headers).get('Idempotency-Key')).toBe('idem-execution')
   })
-  it('creates a business with a product id instead of a client-supplied category', async () => {
+  it('creates a customer-bound business with a product id instead of a client-supplied category', async () => {
     const fetch = vi.fn(() => json({ tradeDeal: { id: 'd-1' } }, 201)); vi.stubGlobal('fetch', fetch)
     const { richerApi } = await import('./api')
-    await richerApi.createDeal({ productId: 'prod-1' })
+    await richerApi.createDeal({ customerPartyId: 'customer-1', productId: 'prod-1' })
     expect(fetch).toHaveBeenCalledWith('/trada/richer/api/trade-deals', expect.objectContaining({ method: 'POST', body: expect.stringContaining('"productId":"prod-1"') }))
     expect((fetch.mock.calls[0] as unknown as [RequestInfo | URL, RequestInit])[1].body).not.toContain('"category"')
+  })
+  it('serializes customer, product and month reporting filters', async () => {
+    const fetch = vi.fn(() => json({ summary: { scope: 'global' } })); vi.stubGlobal('fetch', fetch)
+    const { richerApi } = await import('./api')
+    await richerApi.reporting({ customerPartyId: 'customer-1', productId: 'prod-1', month: '2026-08' })
+    expect(fetch).toHaveBeenCalledWith('/trada/richer/api/reporting/summary?customerPartyId=customer-1&productId=prod-1&month=2026-08', expect.any(Object))
+  })
+  it('updates only the editable active-business fields', async () => {
+    const fetch = vi.fn(() => json({ tradeDeal: { id: 'd-1' } })); vi.stubGlobal('fetch', fetch)
+    const { richerApi } = await import('./api')
+    await richerApi.updateDeal('d-1', { productId: 'prod-2', ownerAuthUserId: 'u-sales' })
+    expect(fetch).toHaveBeenCalledWith('/trada/richer/api/trade-deals/d-1', expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ productId: 'prod-2', ownerAuthUserId: 'u-sales' }) }))
   })
   it('uses the legal-contract envelope and purchase/sale contract payload', async () => {
     const fetch = vi.fn((_input: RequestInfo | URL, init?: RequestInit) => init?.method === 'POST'

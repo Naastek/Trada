@@ -27,6 +27,9 @@ test('design-system documentation has one current source of truth', async () => 
   assert.match(designSystem, /createAction/)
   assert.match(designSystem, /禁止把新增编码成伪选项值/)
   assert.match(packageReadme, /user-maintainable option source[\s\S]*createAction/)
+  assert.match(designSystem, /保留表头时使用表内空状态/)
+  assert.match(designSystem, /@trada\/ui\/table.*TableEmptyState/)
+  assert.match(packageReadme, /renders `TableEmptyState` inside `tbody`/)
 })
 
 test('current UI governance follows the runtime-enabled app manifest', async () => {

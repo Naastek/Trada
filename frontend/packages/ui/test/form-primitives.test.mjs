@@ -20,6 +20,7 @@ test('@trada/ui/form is exported and exposes the shared primitive set', () => {
 
   for (const symbol of [
     'FieldFrame',
+    'DisplayField',
     'SearchField',
     'CheckboxField',
     'DateInput',
@@ -101,6 +102,24 @@ test('FieldFrame owns the .field wrapper + missing/optional state classes', () =
   assert.match(source, /field--optional/)
   // Historical DOM preserved: label.field > span(label) > control
   assert.match(source, /<label className=\{fieldStateClassName/)
+})
+
+test('DisplayField expresses derived or preselected values without impersonating an input', () => {
+  const block = source.slice(source.indexOf('export function DisplayField'), source.indexOf('/**\n * A compact, controlled native search input'))
+  assert.match(block, /label: ReactNode/)
+  assert.match(block, /value\?: ReactNode/)
+  assert.match(block, /emptyText = '—'/)
+  assert.match(block, /<output aria-labelledby=\{labelId\} className="display-field__value">/)
+  assert.match(block, /value === undefined \|\| value === null \|\| value === '' \? emptyText : value/)
+  assert.doesNotMatch(block, /<input|<textarea|<select|onChange|readOnly/)
+  assert.doesNotMatch(block, /\bdisabled\??\s*:/)
+
+  const displayRule = cssRule(foundationCss, '.display-field__value')
+  assert.match(displayRule, /min-height:\s*36px/)
+  assert.match(displayRule, /background:\s*var\(--color-surface-subtle\)/)
+  assert.match(displayRule, /overflow-wrap:\s*anywhere/)
+  assert.match(displayRule, /white-space:\s*pre-wrap/)
+  assert.doesNotMatch(displayRule, /:disabled|opacity:\s*0\./)
 })
 
 test('SelectField renders the shared ChoiceSelect popover instead of a native select', () => {

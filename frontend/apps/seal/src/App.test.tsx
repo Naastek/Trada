@@ -215,6 +215,15 @@ describe('Seal workspace', () => {
     expect(appSource).not.toContain('className="text-action"')
   })
 
+  it('uses the shared table empty state for every empty Seal data table', () => {
+    expect(appSource).toContain("import { TableEmptyState } from '@trada/ui/table'")
+    expect((appSource.match(/<TableEmptyState/g) ?? [])).toHaveLength(3)
+    expect(appSource).toContain("<TableEmptyState colSpan={7} title={feishuOnly ? '暂无待办用印任务' : '暂无草稿'} />")
+    expect(appSource).toContain('<TableEmptyState colSpan={feishuOnly ? 8 : 7} title="暂无历史用印记录" />')
+    expect(appSource).toContain('colSpan={5}')
+    expect(appSource).toContain('title="当前连接暂无绑定"')
+  })
+
   it('routes transient Seal feedback through the shared toast seam', () => {
     expect(appSource).toContain('<ToastMessage dispatch={dispatchToast} message={error} tone="error" />')
     expect(appSource).not.toContain('feishuSaveSuccess')
@@ -1141,6 +1150,9 @@ describe('Seal workspace', () => {
 
     const draftBox = await screen.findByRole('region', { name: '草稿箱' })
     expect(within(draftBox).getByText('暂无草稿')).toBeInTheDocument()
+    const emptyCell = within(draftBox).getByText('暂无草稿').closest('td')
+    expect(emptyCell).toHaveClass('trada-table-empty-state__cell')
+    expect(emptyCell).toHaveAttribute('colspan', '7')
     expect(fetchMock.mock.calls.some((call) => String(call[0]).endsWith('/api/cases') && call[1]?.method === 'POST')).toBe(false)
   })
 

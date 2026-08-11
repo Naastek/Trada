@@ -3,7 +3,7 @@ import { useCallback, useEffect, useId, useRef, useState, type DragEvent, type K
 import { createPortal } from 'react-dom'
 import { GripVertical, ListFilter, X } from 'lucide-react'
 import { ChoiceSelectMenu, type ChoiceSelectOption } from '@trada/ui/choiceSelect'
-import { DataTableColumnGroup, type DataTableColumnSpec, type DataTableColumnWidth } from '@trada/ui/table'
+import { DataTableColumnGroup, TableEmptyState, type DataTableColumnSpec, type DataTableColumnWidth } from '@trada/ui/table'
 import { FormulaValue } from './FormulaValue'
 import { Button } from './Primitives'
 
@@ -417,9 +417,7 @@ export function DataTable({
           </thead>
           <tbody>
             {rows.length === 0 ? (
-              <tr>
-                <td colSpan={columns.length} className="empty-cell">{empty}</td>
-              </tr>
+              <TableEmptyState colSpan={columns.length} title={empty} />
             ) : (
               rows.map((row, index) => {
                 const className = [rowClassName?.(row), onRowClick ? 'data-table-row--clickable' : undefined]

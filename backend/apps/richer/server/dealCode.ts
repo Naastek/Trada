@@ -21,10 +21,10 @@ export function customerInitials(name: string) {
   return (initials || 'KH').slice(0, 12)
 }
 
-export function dealCodePrefix(date: Date) {
+export function dealCodePrefix(date: Date, customerName: string) {
   const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(date)
   const value = Object.fromEntries(parts.map((part) => [part.type, part.value]))
-  return `${value.year}${value.month}${value.day}-YW`
+  return `${value.year}${value.month}${value.day}-${customerInitials(customerName)}`
 }
 
 export function nextDealCode(prefix: string, existingCodes: Iterable<string>) {

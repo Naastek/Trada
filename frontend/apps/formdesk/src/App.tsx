@@ -27,6 +27,7 @@ import { Modal, ModalActions, Page, useConfirmDialog } from '@trada/ui/surfaces'
 import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
 import { CheckboxField, Field as TextField, FileInput, SelectField } from '@trada/ui/form'
 import { AppShell, MobileMenuLogoutAction, PermissionDebugFloatingNotice as PermissionDebugNotice } from '@trada/ui/shell'
+import { TableEmptyState } from '@trada/ui/table'
 import {
   AccessDeniedScreen as SharedAccessDeniedScreen,
   PassAuthRedirectScreen as SharedPassAuthRedirectScreen,
@@ -785,6 +786,15 @@ const settingsTableColumns: Record<MasterDataSettingsPanel, DataTableColumn[]> =
     { label: '接收地址', kind: 'address' },
     { label: '操作', kind: 'actions', nowrap: true },
   ],
+}
+
+const settingsTableEmptyCopy: Record<MasterDataSettingsPanel, { title: string; message: string }> = {
+  customers: { title: '暂无客户', message: '新增客户后会显示在这里。' },
+  serviceCompanies: { title: '暂无主体', message: '新增主体后会显示在这里。' },
+  upstreamCompanies: { title: '暂无上游公司', message: '新增上游公司后会显示在这里。' },
+  products: { title: '暂无产品', message: '新增产品后会显示在这里。' },
+  contracts: { title: '暂无合同', message: '新增合同后会显示在这里。' },
+  warehouses: { title: '暂无仓库', message: '新增仓库后会显示在这里。' },
 }
 
 const settingsNavItems: NavItem[] = [
@@ -2459,6 +2469,19 @@ function SettingsWorkspace({
     activePanel === 'warehouses' && warehouseCustomerFilter
       ? bootstrap.masterData.warehouses.filter((record) => record.customerId === warehouseCustomerFilter)
       : bootstrap.masterData.warehouses
+  const activeMasterDataRecords =
+    activePanel === 'signingPresets'
+      ? null
+      : activePanel === 'warehouses'
+        ? filteredWarehouses
+        : bootstrap.masterData[activePanel]
+  const activeRecordCount = activeMasterDataRecords?.length ?? 0
+  const activeTableEmptyCopy =
+    activePanel === 'signingPresets'
+      ? null
+      : activePanel === 'warehouses' && warehouseCustomerFilter && bootstrap.masterData.warehouses.length > 0
+        ? { title: '该客户暂无仓库', message: '切换其他客户或新增仓库。' }
+        : settingsTableEmptyCopy[activePanel]
 
   const resetForms = useCallback(() => {
     setCustomerForm({ name: '', shortName: '', pickupServiceCompanyId: '', deliveryServiceCompanyId: '' })
@@ -3477,7 +3500,11 @@ function SettingsWorkspace({
                     ))}
                   </tr>
                 </thead>
-                <tbody>{renderRecords()}</tbody>
+                <tbody>
+                  {activeRecordCount === 0 && activeTableEmptyCopy ? (
+                    <TableEmptyState colSpan={settingsTableColumns[activePanel].length} {...activeTableEmptyCopy} />
+                  ) : renderRecords()}
+                </tbody>
               </table>
             </div>
           )}

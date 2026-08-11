@@ -4,7 +4,7 @@ import type { Execution, SettlementPeriod, TradeDeal } from './domain.js'
 import { buildReportingAnalytics, calculateContributionMarginRate, calculateEstimatedPeakCashOccupation, classifyBusinessHealth, deriveCashBaseDates, HEALTHY_MARGIN_RATE_THRESHOLD_PERCENT } from './reporting.js'
 
 const deal: TradeDeal = {
-  id: 'deal-1', code: '20260811-YW-001', productId: 'product-1', productName: '薯条', category: '冻品', ownerAuthUserId: 'sales-1',
+  id: 'deal-1', code: '20260811-KH-001', productId: 'product-1', productName: '薯条', category: '冻品', customerPartyId: 'customer-1', customerName: '客户甲', ownerAuthUserId: 'sales-1',
   committedQuantity: null, executionStartDate: null, executionEndDate: null, currency: null, status: 'active', currentTermsVersion: 0, terms: [],
   createdAt: '2026-08-01T00:00:00.000Z', updatedAt: '2026-08-01T00:00:00.000Z',
 }

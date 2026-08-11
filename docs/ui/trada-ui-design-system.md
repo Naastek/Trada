@@ -235,6 +235,12 @@ Trada 统一只使用松石绿主题。颜色由共享 `:root` 设计 token 提�
 
 ### 表格系统
 
+所有 App 的普通数据表共用以下空数据规则：
+
+- **保留表头时使用表内空状态**：列名仍能帮助用户理解当前范围时，表格继续渲染 `thead`，并在 `tbody` 内使用 `@trada/ui/table` 的 `TableEmptyState`。调用方只传与实际列数一致的 `colSpan`、业务标题、说明和可选动作；共享模块统一跨列、在当前可见表格视口内水平/垂直居中、最小高度、浅底色、文字层级和 hover 行为。
+- **禁止表头与空状态脱节**：不得保留空 `tbody` 后在表格或滚动容器外紧接通用 `EmptyState`，不得手写只有一行文字的 `td colSpan`，也不得在各 App 复制空表布局或底色 CSS。筛选为空时应明确写“没有匹配结果”并提示调整筛选；初始数据为空时说明如何建立第一条记录。
+- **不保留表头时使用普通空状态**：如果当前场景没有必要展示列结构，可以不渲染整张表，并在原位置使用 `@trada/ui/states` 的 `EmptyState`。单个单元格缺值继续使用 `—` 或明确的业务缺失文案，不使用 `TableEmptyState`；固定打印单据、PDF 文档排版表和非数据矩阵不迁移为空表状态。
+
 Stoka 标准业务表格统一使用 `frontend/apps/stoka/src/components/TableSystem.tsx` 暴露的表格系统，并通过 `components/Primitives` 调用：
 
 - 标准列表使用 `DataTable`，不要在页面内手写 `data-table`、排序按钮、筛选按钮和筛选浮层。
@@ -254,10 +260,12 @@ Stoka 标准业务表格统一使用 `frontend/apps/stoka/src/components/TableSy
 
 - **上移到 `@trada/ui`（业务无关）**：
   - `@trada/ui/controls`：`Button`（`variant: primary | secondary | danger | black`，默认 `type="button"`，图标走 `icon` 属性）、`IconButton`（必填 `label`，自动补 `aria-label`/`title`）、`TextAction`（表格内文字按钮动作，`danger` 表示删除类）、`TextActionLink`（表格内文字链接动作）、`ButtonLink`（按钮外观的导航链接）。
-  - `@trada/ui/form`：`Field` / `SelectField` / `DateInput`、`FormGrid`（`variant: default | compact | filters`）、`FilterGrid`、`FormSummary`（`tone: plain | stats | errors`）、`FormActions`（`inline`）。单选业务选项必须使用 Trada `SelectField`；表格单元格、工具条和无可见字段标签的紧凑场景使用 `@trada/ui/choiceSelect` `ChoiceSelectControl`。业务应用禁止直接渲染原生 `<select>`，共享库不提供 native select 兼容组件，也不得通过导入别名绕过。业务顺序不能重排时设置 `sortOptions={false}`，审批摘要等长选项设置 `wrapOptionLabels`，完整内容不得用省略号隐藏。
+  - `@trada/ui/form`：`Field` / `DisplayField` / `SelectField` / `DateInput`、`FormGrid`（`variant: default | compact | filters`）、`FilterGrid`、`FormSummary`（`tone: plain | stats | errors`）、`FormActions`（`inline`）。单选业务选项必须使用 Trada `SelectField`；表格单元格、工具条和无可见字段标签的紧凑场景使用 `@trada/ui/choiceSelect` `ChoiceSelectControl`。业务应用禁止直接渲染原生 `<select>`，共享库不提供 native select 兼容组件，也不得通过导入别名绕过。业务顺序不能重排时设置 `sortOptions={false}`，审批摘要等长选项设置 `wrapOptionLabels`，完整内容不得用省略号隐藏。
+    - **派生与预选引用**：由已选项目自动带出、或由当前页面上下文预选且不可在此处改写的值，必须使用 `DisplayField` 展示标签和值；它不是禁用输入框，不能使用 `Field` + 空 `onChange` + `disabled` 伪装。值尚可由用户选择或重选时，继续使用 `SelectField`；`DisplayField` 不承载业务对象、权限或计算规则，只接收调用方提供的展示值。
     - **下拉内新增**：凡选项来自当前 App 可由用户维护的业务资料（例如客户、供应商、物流商、品名、品类、报销分类），下拉弹层底部必须通过共享 `createAction` 显示完整短句 `＋ 新增…`，并打开真实、可保存且有权限校验的新增流程。禁止把新增编码成伪选项值，禁止在字段外侧并排放置“＋”，保存成功后应刷新选项并自动选中新记录。
     - **不提供新增的边界**：固定枚举（状态、方向、币种、含税/不含税、系统角色）、筛选器、只读历史引用、权限目录、外部系统同步选项，以及当前用户无创建权限的数据源，不显示装饰性或不可用的“＋”。如果新增动作属于另一个 App，使用明确的导航动作，不在当前表单伪造本地新增。
   - `@trada/ui/layout`：`Stack`（`compact`）、`PageActions`、`RowActions`、`TableActions`、`ChipList` / `Chip`。
+  - `@trada/ui/table`：`TableEmptyState`（保留表头时唯一的空数据表体表达）与 `DataTableColumnGroup`（普通运营表的列宽几何）；不承载业务行、查询、筛选、排序或权限。
   - `@trada/ui/surfaces`：`Page`（**所有应用页头的唯一来源**，见下「页头单一来源与显示规则」）、`Section`（>=2 个相关面板的外部分组标题唯一模式）、`Panel` / `CollapsiblePanel`、`Modal` / `ModalActions` / `ConfirmDialog` / `useConfirmDialog`（通用确认/编辑弹窗一律走共享 Modal，禁止手写 dialog 或调用 `window.confirm`；只有浏览器同步离页/`beforeunload` 契约允许保留原生确认）。共享 Modal 负责初始聚焦、Tab 焦点约束、允许时 Escape 关闭和关闭后恢复触发点；业务专用抽屉如 Seal PDF 工作区除外。
   - `@trada/ui/shell`：`AppSwitchMenu`（软件切换菜单）、`SidebarCollapseButton`（统一侧栏折叠按钮）、`PermissionDebugFloatingNotice`（模拟账号提示条）。
   - `@trada/ui/states`：`LoadingState` / `EmptyState` / `ErrorState` / `SuccessState`（加载/空/错误/成功统一状态表达）、`PermissionGate`（`allowed` + `fallback`，统一权限显隐；前端隐藏不替代后端鉴权）。

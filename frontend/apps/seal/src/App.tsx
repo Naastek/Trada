@@ -43,6 +43,7 @@ import { Button, ButtonLink, IconButton, TextAction, TextActionLink } from '@tra
 import { CheckboxField, FileInput, SearchField, SelectField } from '@trada/ui/form'
 import { Modal, ModalActions, Page, Panel, useConfirmDialog } from '@trada/ui/surfaces'
 import { EmptyState, LoadingState } from '@trada/ui/states'
+import { TableEmptyState } from '@trada/ui/table'
 import { ErrorState } from '@trada/ui/states'
 import { AppShell, MobileMenuLogoutAction } from '@trada/ui/shell'
 import { useIdleSessionGuard } from '@trada/ui/sessionGuard'
@@ -2868,9 +2869,7 @@ export default function App() {
                         </tr>
                       ))
                     ) : (
-                      <tr>
-                        <td colSpan={7}>{feishuOnly ? '暂无待办用印任务' : '暂无草稿'}</td>
-                      </tr>
+                      <TableEmptyState colSpan={7} title={feishuOnly ? '暂无待办用印任务' : '暂无草稿'} />
                     )}
                   </tbody>
                 </table>
@@ -2958,9 +2957,7 @@ export default function App() {
                         </tr>
                       ))
                     ) : (
-                      <tr>
-                        <td colSpan={feishuOnly ? 8 : 7}>暂无历史用印记录</td>
-                      </tr>
+                      <TableEmptyState colSpan={feishuOnly ? 8 : 7} title="暂无历史用印记录" />
                     )}
                   </tbody>
                 </table>
@@ -3184,7 +3181,13 @@ export default function App() {
                             <td><TextAction onClick={() => setFeishuIdentityForm({ connectionId: link.connectionId, feishuUserId: link.feishuUserId, feishuUserName: link.feishuUserName, authUserId: link.authUserId })}>编辑</TextAction><TextAction disabled={isSaving} onClick={() => void removeFeishuIdentity(link.id)}>解除</TextAction></td>
                           </tr>
                         })}
-                        {feishuAdmin.identityLinks.filter((link) => link.connectionId === selectedFeishuConnectionId).length === 0 ? <tr><td colSpan={5}>当前连接暂无绑定。请优先让用户从 Seal 的“飞书账号”窗口自助绑定；特殊情况可在下方手动纠错。</td></tr> : null}
+                        {feishuAdmin.identityLinks.filter((link) => link.connectionId === selectedFeishuConnectionId).length === 0 ? (
+                          <TableEmptyState
+                            colSpan={5}
+                            message="请优先让用户从 Seal 的“飞书账号”窗口自助绑定；特殊情况可在下方手动纠错。"
+                            title="当前连接暂无绑定"
+                          />
+                        ) : null}
                       </tbody>
                     </table>
                   </div>

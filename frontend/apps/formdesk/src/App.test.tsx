@@ -2635,6 +2635,62 @@ describe('App', () => {
     expect(screen.getByRole('img', { name: 'Jessie签名' })).toBeInTheDocument()
   })
 
+  it('keeps master-data headers and renders the shared table empty state for an empty dataset', async () => {
+    const emptyMasterDataBootstrap: BootstrapPayload = {
+      ...bootstrap,
+      masterData: {
+        customers: [],
+        upstreamCompanies: [],
+        serviceCompanies: [],
+        products: [],
+        contracts: [],
+        warehouses: [],
+      },
+    }
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL) => {
+      if (String(input).endsWith('/api/bootstrap')) {
+        return new Response(JSON.stringify(emptyMasterDataBootstrap), { status: 200 })
+      }
+
+      return new Response('{}', { status: 200 })
+    })
+
+    const { container } = render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+    await userEvent.click(screen.getByRole('button', { name: '客户' }))
+
+    expect(screen.getByRole('columnheader', { name: '客户全称' })).toBeInTheDocument()
+    const emptyCell = container.querySelector('.trada-table-empty-state__cell')
+    expect(emptyCell).toHaveAttribute('colspan', '6')
+    expect(emptyCell).toHaveTextContent('暂无客户')
+    expect(emptyCell).toHaveTextContent('新增客户后会显示在这里。')
+  })
+
+  it('distinguishes empty warehouse filters from an empty warehouse dataset', async () => {
+    const warehouseBootstrap: BootstrapPayload = {
+      ...bootstrap,
+      masterData: {
+        ...bootstrap.masterData,
+        warehouses: [bootstrap.masterData.warehouses[0]],
+      },
+    }
+    vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL) => {
+      if (String(input).endsWith('/api/bootstrap')) {
+        return new Response(JSON.stringify(warehouseBootstrap), { status: 200 })
+      }
+
+      return new Response('{}', { status: 200 })
+    })
+
+    render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+    await userEvent.click(screen.getByRole('button', { name: '仓库' }))
+    selectChoice(screen.getByLabelText('筛选客户'), 'customer-fresh')
+
+    expect(screen.getByText('该客户暂无仓库')).toBeInTheDocument()
+    expect(screen.getByText('切换其他客户或新增仓库。')).toBeInTheDocument()
+  })
+
   it('filters warehouses by customer and edits remembered records', async () => {
     const fetchMock = vi.mocked(fetch)
     render(<App />)
