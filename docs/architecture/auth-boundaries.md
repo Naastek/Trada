@@ -22,7 +22,7 @@ FormDesk、Stoka、Seal、Expenses、Richer 和 platform host 共用一套登录
 - 模块访问授权，例如账号是否可以打开 FormDesk、Stoka、Seal、Expenses 或 Richer
 - 登录失败限流桶；键只保存不可逆摘要，不保存用户提交的密码
 
-`authUserId` 是 FormDesk、Stoka、Seal、Expenses 和 Richer 之间唯一稳定的身份桥。Fapiao 生产历史数据已获永久擦除授权；执行后不再参与账号擦除，工具只保留“主库、SQLite sidecar 与上传路径全部不存在即已退役”的兼容判断。
+`authUserId` 是 FormDesk、Stoka、Seal、Expenses 和 Richer 之间唯一稳定的身份桥。Fapiao 生产历史数据已于 2026-08-12 永久擦除，不再参与账号擦除；工具只保留“主库、SQLite sidecar 与上传路径全部不存在即已退役”的兼容判断。
 
 ## 共享 Auth 禁止拥有的数据
 
@@ -33,7 +33,7 @@ FormDesk、Stoka、Seal、Expenses、Richer 和 platform host 共用一套登录
 - Seal 用印记录、OA 审批截图、上传原件、规范 PDF、归档 PDF、印章/签名资产版本、全文搜索索引、OCR/摘要结果、Seal 审计日志和用印权限。
 - Expenses 自定义规则覆盖、报销批次、上传文件和审计记录。
 - Richer 往来单位、采销业务、合同、执行、运费、结算、利润快照、文件、审计、备份和本地角色。
-- 已退役 Fapiao 的业务内容或数据路径；共享 Auth 不得访问 Fapiao 数据，永久擦除完成后生产不再保留这些数据。
+- 已退役 Fapiao 的业务内容或数据路径；共享 Auth 不得访问 Fapiao 数据，生产已不再保留这些数据。
 - 跨模块业务权限的持久化副本。PassAuth 可以转发管理员操作给模块内部 API，但不能在共享 auth 表中保存这些业务权限。
 - 跨模块业务操作日志。
 

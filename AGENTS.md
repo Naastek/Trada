@@ -4,7 +4,7 @@
 
 ## 项目概览
 
-Trada 是 FormDesk（制单台）、Stoka（进销存/调度）、Seal（用印归档）、Expenses（报销）、Richer（管理会计）和 PassAuth（共享登录壳层）共用 platform/auth host 的统一工作区，npm workspaces monorepo。业务应用之间必须保持数据和权限边界清晰。Fapiao 已退役，源码和运行时入口均已删除；历史数据永久擦除完成后只保留旧 URL 的 404 门禁、必要审计和负向回归边界。
+Trada 是 FormDesk（制单台）、Stoka（进销存/调度）、Seal（用印归档）、Expenses（报销）、Richer（管理会计）和 PassAuth（共享登录壳层）共用 platform/auth host 的统一工作区，npm workspaces monorepo。业务应用之间必须保持数据和权限边界清晰。Fapiao 已退役，源码、运行时入口和生产历史业务数据均已删除；只保留旧 URL 的 404 门禁、必要审计和负向回归边界。
 
 技术栈：Node >= 22.16.0、TypeScript ~5.9、React 19 + Vite 8（前端）、Express + Drizzle ORM（后端）、Vitest 4（测试）、lucide-react（图标）。数据库：Stoka / Richer 用 Postgres，FormDesk / Seal / Expenses / PassAuth 用 SQLite。
 
