@@ -290,6 +290,19 @@ describe('Seal draft workflow', () => {
       cases: [],
       feishuImportFailures: [
         {
+          id: 'own-failure',
+          instanceCode: 'OWN-INSTANCE',
+          applicantFeishuUserId: 'own-feishu-id',
+          operatorAuthUserId: 'auth-user-1',
+          tradaUsername: 'junyu',
+          feishuUserName: 'Junyu 飞书',
+          companyName: '本公司',
+          sealReason: '我的失败记录',
+          attempts: 1,
+          errorMessage: '我的历史文字记录',
+          updatedAt: '2026-08-04T11:59:00.000Z',
+        },
+        {
           id: 'bound-failure',
           instanceCode: 'BOUND-INSTANCE',
           applicantFeishuUserId: 'bound-feishu-id',
@@ -321,8 +334,18 @@ describe('Seal draft workflow', () => {
     render(<App />)
 
     const inbox = await screen.findByRole('region', { name: '收件箱' })
+    expect(within(inbox).getByText('我的失败记录')).toBeInTheDocument()
+    expect(within(inbox).queryByText('Trada：toby；飞书：Toby 飞书')).not.toBeInTheDocument()
+    expect(within(inbox).queryByText('飞书 ID：unbound-feishu-id')).not.toBeInTheDocument()
+    fireEvent.click(within(inbox).getByRole('button', { name: '查看其他人的收件箱' }))
+    expect(within(inbox).getByText('我的失败记录')).toBeInTheDocument()
     expect(within(inbox).getByText('Trada：toby；飞书：Toby 飞书')).toBeInTheDocument()
     expect(within(inbox).getByText('飞书 ID：unbound-feishu-id')).toBeInTheDocument()
+
+    fireEvent.click(within(inbox).getByRole('button', { name: '返回我的收件箱' }))
+    expect(within(inbox).getByText('我的失败记录')).toBeInTheDocument()
+    expect(within(inbox).queryByText('Trada：toby；飞书：Toby 飞书')).not.toBeInTheDocument()
+    expect(within(inbox).queryByText('飞书 ID：unbound-feishu-id')).not.toBeInTheDocument()
   })
 
   it('lets an operator choose another active Seal user and transfer the inbox task', async () => {
@@ -380,12 +403,20 @@ describe('Seal draft workflow', () => {
     expect(await within(inbox).findByText('暂无待办用印任务')).toBeInTheDocument()
   })
 
-  it('shows every inbox to an admin and reassigns a task by dragging it to a colleague', async () => {
-    const feishuTask = {
+  it('shows an admin only their own inbox until they explicitly open every inbox', async () => {
+    const ownTask = {
       ...draftCase,
       status: 'ready' as const,
       source: 'feishu' as const,
       sourceFileName: '采购合同.pdf',
+    }
+    const colleagueTask = {
+      ...ownTask,
+      id: 'case-2',
+      title: '同事的采购合同',
+      operatorAuthUserId: 'auth-user-2',
+      operatorUsername: 'colleague',
+      operatorDisplayName: '同事小王',
     }
     const adminBootstrap: BootstrapPayload = {
       ...bootstrap,
@@ -398,10 +429,10 @@ describe('Seal draft workflow', () => {
         { authUserId: 'auth-user-1', displayName: 'Junyu' },
         { authUserId: 'auth-user-2', displayName: '同事小王' },
       ],
-      cases: [feishuTask],
+      cases: [ownTask, colleagueTask],
     }
     const transferredTask = {
-      ...feishuTask,
+      ...ownTask,
       operatorAuthUserId: 'auth-user-2',
       operatorUsername: 'colleague',
       operatorDisplayName: '同事小王',
@@ -416,6 +447,13 @@ describe('Seal draft workflow', () => {
     })
     vi.stubGlobal('fetch', fetchMock)
     render(<App />)
+
+    const inbox = await screen.findByRole('region', { name: '收件箱' })
+    expect(within(inbox).getByText('6.8批次，鹰嘴豆奶(1)')).toBeInTheDocument()
+    expect(within(inbox).queryByText('同事的采购合同')).not.toBeInTheDocument()
+    expect(within(inbox).queryByRole('region', { name: '全员收件箱' })).not.toBeInTheDocument()
+
+    fireEvent.click(within(inbox).getByRole('button', { name: '查看其他人的收件箱' }))
 
     const board = await screen.findByRole('region', { name: '全员收件箱' })
     const sourceInbox = within(board).getByRole('region', { name: 'Junyu的收件箱' })
@@ -441,6 +479,10 @@ describe('Seal draft workflow', () => {
       }),
     ))
     expect(await within(targetInbox).findByRole('article', { name: '待办 6.8批次，鹰嘴豆奶(1)' })).toBeInTheDocument()
+
+    fireEvent.click(within(inbox).getByRole('button', { name: '返回我的收件箱' }))
+    expect(within(inbox).queryByRole('region', { name: '全员收件箱' })).not.toBeInTheDocument()
+    expect(within(inbox).queryByText('同事的采购合同')).not.toBeInTheDocument()
   })
 
   it('shows the close action to an admin for another users inbox task', async () => {
@@ -469,6 +511,7 @@ describe('Seal draft workflow', () => {
     vi.stubGlobal('fetch', vi.fn(async () => jsonResponse(adminBootstrap)))
     render(<App />)
 
+    fireEvent.click(await screen.findByRole('button', { name: '查看其他人的收件箱' }))
     const board = await screen.findByRole('region', { name: '全员收件箱' })
     const colleagueInbox = within(board).getByRole('region', { name: '同事小王的收件箱' })
     expect(within(colleagueInbox).getByRole('button', {

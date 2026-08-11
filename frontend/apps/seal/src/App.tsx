@@ -598,6 +598,7 @@ export default function App() {
   const [hasPendingCreatedCase, setHasPendingCreatedCase] = useState(false)
   const [pendingLeaveIntent, setPendingLeaveIntent] = useState<LeaveIntent | null>(null)
   const [query, setQuery] = useState('')
+  const [showAllAdminInboxes, setShowAllAdminInboxes] = useState(false)
   const [draggedInboxCaseId, setDraggedInboxCaseId] = useState('')
   const [transferTargets, setTransferTargets] = useState<Record<string, string>>({})
   const [selectedAssetId, setSelectedAssetId] = useState('')
@@ -765,6 +766,12 @@ export default function App() {
     return value.includes(query.trim().toLowerCase())
   }, [query])
   const filteredDraftCases = inboxCases.filter(recordMatchesQuery)
+  const visibleDraftCases = isSealAdmin && !showAllAdminInboxes
+    ? filteredDraftCases.filter((record) => record.operatorAuthUserId === currentAuthUserId)
+    : filteredDraftCases
+  const visibleFeishuImportFailures = isSealAdmin && !showAllAdminInboxes
+    ? feishuImportFailures.filter((failure) => failure.operatorAuthUserId === currentAuthUserId)
+    : feishuImportFailures
   const adminInboxGroups = useMemo(() => {
     if (!isSealAdmin || manualCaseCreationEnabled) return []
     const ownerIds = new Set(filteredDraftCases.map((record) => record.operatorAuthUserId))
@@ -2686,14 +2693,24 @@ export default function App() {
 
         {activeView === 'drafts' && activeViewAccessible ? (
           <section className="archive-view" aria-label={feishuOnly ? '收件箱' : '草稿箱'}>
-            {feishuOnly && feishuImportFailures.length > 0 ? (
+            {feishuOnly && isSealAdmin ? (
+              <div className="inbox-scope-toolbar">
+                <span className="muted">
+                  {showAllAdminInboxes ? '当前显示所有人的收件箱。' : '当前只显示你自己的收件箱。'}
+                </span>
+                <Button onClick={() => setShowAllAdminInboxes((current) => !current)}>
+                  {showAllAdminInboxes ? '返回我的收件箱' : '查看其他人的收件箱'}
+                </Button>
+              </div>
+            ) : null}
+            {feishuOnly && visibleFeishuImportFailures.length > 0 ? (
               <div className="feishu-import-failures">
                 <Panel
-                  title={`失败推送（${feishuImportFailures.length}）`}
-                  hint={isSealAdmin ? '管理员可查看全员终止导入任务；确认只会隐藏你自己的这条提醒。' : '这些飞书审批在连续导入失败后已停止重试。'}
+                  title={`失败推送（${visibleFeishuImportFailures.length}）`}
+                  hint={isSealAdmin && showAllAdminInboxes ? '当前显示全员终止导入任务；确认只会隐藏你自己的这条提醒。' : '这些飞书审批在连续导入失败后已停止重试。'}
                 >
                 <div className="feishu-import-failure-list">
-                  {feishuImportFailures.map((failure) => {
+                  {visibleFeishuImportFailures.map((failure) => {
                     const acknowledging = acknowledgingImportFailureId === failure.id
                     return (
                       <article className="feishu-import-failure-card" key={failure.id}>
@@ -2729,7 +2746,7 @@ export default function App() {
             ) : null}
             <Panel
               title={feishuOnly ? '待办用印任务' : '草稿列表'}
-              hint={feishuOnly && isSealAdmin ? '拖动待办卡片到同事列，即可调整实际收件箱归属。' : undefined}
+              hint={feishuOnly && isSealAdmin && showAllAdminInboxes ? '拖动待办卡片到同事列，即可调整实际收件箱归属。' : undefined}
             >
               <div className="archive-toolbar archive-toolbar--split">
                 <SearchField
@@ -2741,11 +2758,13 @@ export default function App() {
                 />
                 <span className="muted">{feishuOnly
                   ? isSealAdmin
-                    ? '管理员可查看所有人的收件箱；下拉转交和拖动调配都会立即修改待办归属。'
+                    ? showAllAdminInboxes
+                      ? '当前显示所有人的收件箱；下拉转交和拖动调配都会立即修改待办归属。'
+                      : '只显示你自己的待办任务；需要时可查看其他人的收件箱。'
                     : '只显示飞书审批通过后推送给当前用户的待办任务；可转交给其他已开通 Seal 的同事。'
                   : '只有点击保存并离开的用印单会保留在草稿箱；删除草稿会彻底删除记录和文件。'}</span>
               </div>
-              {feishuOnly && isSealAdmin ? (
+              {feishuOnly && isSealAdmin && showAllAdminInboxes ? (
                 <div className="inbox-board" aria-label="全员收件箱" role="region">
                   {adminInboxGroups.map(({ user, cases: userCases }) => (
                     <section
@@ -2827,8 +2846,8 @@ export default function App() {
                     </tr>
                   </thead>
                   <tbody>
-                    {filteredDraftCases.length > 0 ? (
-                      filteredDraftCases.map((record) => (
+                    {visibleDraftCases.length > 0 ? (
+                      visibleDraftCases.map((record) => (
                         <tr key={record.id}>
                           <td>{caseDisplayTitle(record)}</td>
                           <td>{statusLabel(record.status)}</td>
