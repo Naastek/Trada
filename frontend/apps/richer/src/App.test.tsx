@@ -216,15 +216,75 @@ describe('Richer management accounting workspace', () => {
     expect(await screen.findByText('识别完成，发现 15 个可回填字段')).toBeInTheDocument()
     expect(screen.getByText('合同编号：PO-AI-001')).toBeInTheDocument()
     expect(screen.getByText('到期日期未在原文中明确约定。')).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: '选择我方签约/开票抬头' })).toHaveValue('')
+    expect(screen.getByRole('combobox', { name: '选择供应商' })).toHaveValue('')
+    expect(screen.getByRole('button', { name: '确认使用我方主体' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '确认使用供应商' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '应用识别结果' }))
 
     expect(screen.getByLabelText('合同编号')).toHaveValue('PO-AI-001')
     expect(screen.getByLabelText('合同数量')).toHaveValue('120.000')
     expect(screen.getByLabelText('合同单价')).toHaveValue('88.50')
+    expect(screen.getByRole('combobox', { name: '选择我方签约/开票抬头' })).toHaveValue('')
+    expect(screen.getByRole('combobox', { name: '选择供应商' })).toHaveValue('')
+    fireEvent.click(screen.getByRole('button', { name: '确认使用我方主体' }))
+    fireEvent.click(screen.getByRole('button', { name: '确认使用供应商' }))
     expect(screen.getByRole('combobox', { name: '选择我方签约/开票抬头' })).toHaveValue('oe-1')
     expect(screen.getByRole('combobox', { name: '选择供应商' })).toHaveValue('p-s')
     expect(screen.getByLabelText('费用项目 1')).toHaveValue('仓储费')
     expect(screen.getByLabelText('成本金额 1')).toHaveValue('600.00')
+  })
+
+  it('prefills editable master-data forms for unmatched recognized contract parties and selects saved records', async () => {
+    const field = (value: string | null, sourceText: string | null = value) => ({ value, sourceText, confidence: value ? 'high' as const : 'low' as const })
+    const recognition = {
+      dealId: deal.id,
+      direction: 'purchase' as const,
+      fields: {
+        contractNumber: field(null), ownEntityName: field('识别我方主体'), ownEntityTaxId: field('91310000AI'),
+        counterpartyName: field('识别供应商'), counterpartyTaxId: field('91320000AI'), signedDate: field(null), effectiveDate: field(null), expiryDate: field(null),
+        currency: field(null), quantity: field(null), unitPrice: field(null), taxBasis: field(null), taxRate: field(null), priceBasis: field(null), paymentDays: field(null), executionStartDate: field(null), executionEndDate: field(null),
+      },
+      directCosts: [], warnings: [], provider: 'deepseek' as const, model: 'deepseek-v4-flash',
+      matches: { ownEntityId: null, partyId: null, partyMatchStatus: 'unresolved' as const },
+    }
+    const createdOwnEntity = { id: 'oe-ai', name: '人工核对后的我方主体', shortName: 'AI 主体', taxId: '91310000EDIT', status: 'active', createdAt: '', updatedAt: '' }
+    const createdParty = { id: 'p-ai', name: '人工核对后的供应商', taxId: '91320000EDIT', customerGroupId: null, customerGroupName: null, roles: ['supplier'], contactName: '王经理', contactPhone: '13800000000', status: 'active', createdAt: '', updatedAt: '' }
+    const fetch = mockApi({
+      [`POST ${API}/contract-recognitions`]: { recognition },
+      [`POST ${API}/own-entities`]: { ownEntity: createdOwnEntity },
+      [`POST ${API}/parties`]: { party: createdParty },
+    })
+    render(<App />)
+    await screen.findByText('预估经营毛利'); fireEvent.click(screen.getByRole('button', { name: '业务中心' })); fireEvent.click(screen.getByRole('button', { name: '新增合同' })); fireEvent.click(screen.getByRole('button', { name: 'AI 识别合同' }))
+    fireEvent.change(screen.getByLabelText('合同内容'), { target: { value: '买方：识别我方主体，统一社会信用代码 91310000AI；卖方：识别供应商，统一社会信用代码 91320000AI。' } }); fireEvent.click(screen.getByRole('button', { name: '开始识别' }))
+
+    expect(await screen.findByRole('button', { name: '确认新增我方主体' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '确认新增我方主体' }))
+    const ownEditor = screen.getByText('新增主体', { selector: 'strong' }).closest('.richer-inline-create') as HTMLElement
+    expect(within(ownEditor).getByLabelText('主体名称')).toHaveValue('识别我方主体')
+    expect(within(ownEditor).getByLabelText('统一社会信用代码')).toHaveValue('91310000AI')
+    fireEvent.change(within(ownEditor).getByLabelText('主体名称'), { target: { value: createdOwnEntity.name } })
+    fireEvent.change(within(ownEditor).getByLabelText('主体简称'), { target: { value: createdOwnEntity.shortName } })
+    fireEvent.change(within(ownEditor).getByLabelText('统一社会信用代码'), { target: { value: createdOwnEntity.taxId } })
+    fireEvent.click(within(ownEditor).getByRole('button', { name: '保存并选中' }))
+    await waitFor(() => expect(screen.getByRole('combobox', { name: '选择我方签约/开票抬头' })).toHaveValue(createdOwnEntity.id))
+
+    fireEvent.click(screen.getByRole('button', { name: '确认新增供应商' }))
+    const partyEditor = screen.getByText('新增往来单位', { selector: 'strong' }).closest('.richer-inline-create') as HTMLElement
+    expect(within(partyEditor).getByLabelText('单位名称')).toHaveValue('识别供应商')
+    expect(within(partyEditor).getByText('供应商')).toBeInTheDocument()
+    fireEvent.change(within(partyEditor).getByLabelText('单位名称'), { target: { value: createdParty.name } })
+    fireEvent.change(within(partyEditor).getByLabelText('统一社会信用代码'), { target: { value: createdParty.taxId } })
+    fireEvent.change(within(partyEditor).getByLabelText('联系人'), { target: { value: createdParty.contactName } })
+    fireEvent.change(within(partyEditor).getByLabelText('联系电话'), { target: { value: createdParty.contactPhone } })
+    fireEvent.click(within(partyEditor).getByRole('button', { name: '保存并选中' }))
+    await waitFor(() => expect(screen.getByRole('combobox', { name: '选择供应商' })).toHaveValue(createdParty.id))
+
+    const ownRequest = fetch.mock.calls.find(([input, init]) => String(input) === `${API}/own-entities` && init?.method === 'POST')![1]!
+    expect(JSON.parse(String(ownRequest.body))).toEqual({ name: createdOwnEntity.name, shortName: createdOwnEntity.shortName, taxId: createdOwnEntity.taxId })
+    const partyRequest = fetch.mock.calls.find(([input, init]) => String(input) === `${API}/parties` && init?.method === 'POST')![1]!
+    expect(JSON.parse(String(partyRequest.body))).toEqual({ name: createdParty.name, taxId: createdParty.taxId, contactName: createdParty.contactName, contactPhone: createdParty.contactPhone, roles: ['supplier'] })
   })
 
   it('shows an administrator-facing configuration status without exposing a key field', async () => {

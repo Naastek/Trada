@@ -61,6 +61,64 @@ describe('DeepSeek contract recognition', () => {
     await expect(recognizeWith(new Response('{}', { status: 429 }))).rejects.toMatchObject({ status: 503 })
   })
 
+  it('retries an invalid successful HTTP response without logging its body or contract content', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const fetchImpl = vi.fn()
+      .mockResolvedValueOnce(new Response('<html>gateway-body</html>', { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: responseContent() } }] }), { status: 200, headers: { 'content-type': 'application/json' } }))
+    const recognizer = createDeepSeekContractRecognizer({ apiKey: 'secret-key', baseUrl: 'https://api.deepseek.com', model: 'deepseek-v4-flash', timeoutMs: 5_000, fetchImpl })
+
+    await expect(recognizer.recognize({ direction: 'purchase', contractText })).resolves.toMatchObject({
+      fields: { contractNumber: { value: 'PO-2026-001' } },
+    })
+    expect(fetchImpl).toHaveBeenCalledTimes(2)
+    expect(warn).toHaveBeenCalledWith('[richer-contract-recognition]', {
+      event: 'invalid_provider_response',
+      attempt: 1,
+      status: 200,
+      contentType: 'text/html',
+      bodyLength: 25,
+      kind: 'html',
+    })
+    expect(JSON.stringify(warn.mock.calls)).not.toContain('gateway-body')
+    expect(JSON.stringify(warn.mock.calls)).not.toContain(contractText)
+    expect(JSON.stringify(warn.mock.calls)).not.toContain('secret-key')
+    warn.mockRestore()
+  })
+
+  it('stops after one retry when successful HTTP responses remain invalid', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const fetchImpl = vi.fn()
+      .mockResolvedValueOnce(new Response('', { status: 200, headers: { 'content-type': 'application/json' } }))
+      .mockResolvedValueOnce(new Response('{"choices":', { status: 200, headers: { 'content-type': 'application/json' } }))
+    const recognizer = createDeepSeekContractRecognizer({ apiKey: 'key', baseUrl: 'https://api.deepseek.com', model: 'deepseek-v4-flash', timeoutMs: 5_000, fetchImpl })
+
+    await expect(recognizer.recognize({ direction: 'purchase', contractText })).rejects.toMatchObject({
+      status: 502,
+      message: 'DeepSeek 连续返回了无法解析的响应，请稍后重试',
+    })
+    expect(fetchImpl).toHaveBeenCalledTimes(2)
+    expect(warn).toHaveBeenCalledTimes(2)
+    expect(warn.mock.calls.map((call) => call[1])).toEqual([
+      expect.objectContaining({ attempt: 1, kind: 'empty', bodyLength: 0 }),
+      expect.objectContaining({ attempt: 2, kind: 'invalid_json', bodyLength: 11 }),
+    ])
+    warn.mockRestore()
+  })
+
+  it('reports the overall timeout when reading a successful response body is aborted', async () => {
+    const response = new Response('', { status: 200, headers: { 'content-type': 'application/json' } })
+    vi.spyOn(response, 'text').mockRejectedValue(Object.assign(new Error('The operation was aborted'), { name: 'AbortError' }))
+    const fetchImpl = vi.fn(async () => response)
+    const recognizer = createDeepSeekContractRecognizer({ apiKey: 'key', baseUrl: 'https://api.deepseek.com', model: 'deepseek-v4-flash', timeoutMs: 5_000, fetchImpl })
+
+    await expect(recognizer.recognize({ direction: 'purchase', contractText })).rejects.toMatchObject({
+      status: 504,
+      message: 'DeepSeek 合同识别超时，请稍后重试',
+    })
+    expect(fetchImpl).toHaveBeenCalledOnce()
+  })
+
   it('reserves the supported output budget for a complete structured contract result', async () => {
     const fetchImpl = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
       const body = JSON.parse(String(init?.body)) as { max_tokens?: number }

@@ -177,13 +177,26 @@ function isTimeout(error: unknown) {
   return error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError' || /timeout|timed out/iu.test(error.message))
 }
 
+type InvalidProviderResponseKind = 'empty' | 'html' | 'invalid_json' | 'read_error'
+
+function invalidProviderResponseKind(body: string, contentType: string): InvalidProviderResponseKind {
+  if (!body.trim()) return 'empty'
+  if (contentType === 'text/html' || /^\s*<(?:!doctype\s+html|html)\b/iu.test(body)) return 'html'
+  return 'invalid_json'
+}
+
+function logInvalidProviderResponse(input: { attempt: number; status: number; contentType: string; bodyLength: number; kind: InvalidProviderResponseKind }) {
+  console.warn('[richer-contract-recognition]', { event: 'invalid_provider_response', ...input })
+}
+
 export function createDeepSeekContractRecognizer(options: DeepSeekContractRecognizerOptions): ContractRecognizer {
   const endpoint = new URL('chat/completions', options.baseUrl.endsWith('/') ? options.baseUrl : `${options.baseUrl}/`)
   return {
     async recognize({ direction, contractText }) {
       const baseUserPrompt = `请将以下${direction === 'purchase' ? '采购' : '销售'}合同内容提取为上述 JSON。采购合同时我方是买方，销售合同时我方是卖方。\n<contract>\n${contractText}\n</contract>`
       const recognitionSignal = AbortSignal.timeout(options.timeoutMs)
-      for (const compactRetry of [false, true]) {
+      let retryReason: 'truncated' | 'invalid_response' | null = null
+      for (const attempt of [1, 2]) {
         let response: Response
         try {
           response = await (options.fetchImpl ?? fetch)(endpoint, {
@@ -195,7 +208,7 @@ export function createDeepSeekContractRecognizer(options: DeepSeekContractRecogn
               messages: [
                 { role: 'system', content: systemPrompt },
                 { role: 'user', content: baseUserPrompt },
-                ...(compactRetry ? [{ role: 'user', content: '上一次输出被截断。请重新提取，只输出紧凑 JSON；严格使用最短 sourceText，不复述合同，不添加解释。' }] : []),
+                ...(attempt === 2 ? [{ role: 'user', content: retryReason === 'truncated' ? '上一次输出被截断。请重新提取，只输出紧凑 JSON；严格使用最短 sourceText，不复述合同，不添加解释。' : '上一次响应无法解析。请重新提取，只输出一个完整、紧凑的 JSON 对象；严格使用最短 sourceText，不复述合同，不添加解释。' }] : []),
               ],
               response_format: { type: 'json_object' },
               temperature: 0,
@@ -211,13 +224,40 @@ export function createDeepSeekContractRecognizer(options: DeepSeekContractRecogn
           if (response.status === 429) throw new HttpError(503, 'DeepSeek 请求过于频繁，请稍后重试')
           throw new HttpError(502, 'DeepSeek 合同识别服务暂不可用，请稍后重试')
         }
+        const rawContentType = response.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase() || ''
+        const contentType = /^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/u.test(rawContentType) ? rawContentType.slice(0, 64) : 'missing'
+        let responseBody: string
+        try {
+          responseBody = await response.text()
+        } catch (error) {
+          if (isTimeout(error)) throw new HttpError(504, 'DeepSeek 合同识别超时，请稍后重试')
+          logInvalidProviderResponse({ attempt, status: response.status, contentType, bodyLength: 0, kind: 'read_error' })
+          if (attempt === 1) {
+            retryReason = 'invalid_response'
+            continue
+          }
+          throw new HttpError(502, 'DeepSeek 连续返回了无法解析的响应，请稍后重试')
+        }
         let payload: unknown
-        try { payload = await response.json() } catch { throw new HttpError(502, 'DeepSeek 返回了无法解析的响应，请重试') }
+        try {
+          payload = JSON.parse(responseBody)
+        } catch {
+          const kind = invalidProviderResponseKind(responseBody, contentType)
+          logInvalidProviderResponse({ attempt, status: response.status, contentType, bodyLength: responseBody.length, kind })
+          if (attempt === 1) {
+            retryReason = 'invalid_response'
+            continue
+          }
+          throw new HttpError(502, 'DeepSeek 连续返回了无法解析的响应，请稍后重试')
+        }
         const root = objectValue(payload)
         const choices = Array.isArray(root?.choices) ? root.choices : []
         const choice = objectValue(choices[0])
         if (choice?.finish_reason === 'length') {
-          if (!compactRetry) continue
+          if (attempt === 1) {
+            retryReason = 'truncated'
+            continue
+          }
           throw new HttpError(502, 'DeepSeek 合同识别结果连续被截断，请稍后重试')
         }
         const message = objectValue(choice?.message)
