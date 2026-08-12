@@ -296,9 +296,6 @@ function allowed(boot: Bootstrap, item: (typeof NAV)[number]) {
     (item.gated === "audit" && boot.capabilities.viewAudit) ||
     (item.gated === "apiSettings" && boot.capabilities.manageApiSettings);
 }
-function canCreateLegalContracts(boot: Bootstrap) {
-  return boot.capabilities.manageContracts;
-}
 function labelOfOwner(boot: Bootstrap, authUserId: string) {
   if (authUserId === boot.actor.authUserId) return boot.actor.displayName;
   return (
@@ -1543,10 +1540,14 @@ function DealsView({
         .toLowerCase()
         .includes(deferredQuery),
   );
+  const healthByDeal = businessHealthByDeal(boot.reporting.portfolio);
   return (
     <Stack>
+      <BusinessSituationSummary boot={boot} deals={rows} />
+      <BusinessAnalysisPanel boot={boot} deals={rows} />
       <Panel
-        title={boot.actor.role === "sales" ? "我的业务" : "业务中心"}
+        title={boot.actor.role === "sales" ? "我的业务列表" : "业务列表"}
+        hint="集中查看业务归属、产品、负责人、业务状态和当前经营判断"
         actions={
           <div className="richer-header-tools">
             <SearchField
@@ -1558,16 +1559,16 @@ function DealsView({
           </div>
         }
       >
-        <Table label="业务中心">
+        <Table label="业务列表">
           <thead>
             <tr>
-              <th>业务</th>
+              <th>业务编号</th>
               <th>客户</th>
-              <th>供应商</th>
+              <th>品名</th>
+              <th>品类</th>
               <th>负责人</th>
-              <th>采购合同</th>
-              <th>销售合同</th>
-              <th>状态</th>
+              <th>业务状态</th>
+              <th>经营情况</th>
               <th>操作</th>
             </tr>
           </thead>
@@ -1576,26 +1577,19 @@ function DealsView({
               <TableEmptyState
                 colSpan={8}
                 title={query ? "没有匹配的业务" : "业务中心暂无记录"}
-                message={query ? "请调整搜索条件。" : "先新建业务目录，再分别录入采购合同和销售合同。"}
+                message={query ? "请调整搜索条件。" : "先新建业务，业务形成订单后会自动进入经营分析。"}
               />
             ) : rows.map((row) => {
-              const suppliers = [...new Set(boot.legalContracts
-                .filter((contract) => contract.dealId === row.id && contract.direction === "purchase")
-                .map((contract) => labelOfParty(boot.parties, contract.partyId)))];
-              const purchases = boot.legalContracts.filter((contract) => contract.dealId === row.id && contract.direction === "purchase");
-              const sales = boot.legalContracts.filter((contract) => contract.dealId === row.id && contract.direction === "sale");
+              const health = healthByDeal.get(row.id) ?? null;
               return (
                 <tr key={row.id}>
                   <td>
-                    <strong>{dealDisplayName(row)}</strong>
-                    <br />
-                    <span className="richer-cell-muted">{row.code}</span>
+                    <strong>{row.code}</strong>
                   </td>
                   <td>{row.customerGroupName ?? row.customerName ?? "历史业务未绑定客户集团"}</td>
-                  <td>{suppliers.length ? suppliers.join("、") : "待补采购合同"}</td>
+                  <td>{row.productName ?? "—"}</td>
+                  <td>{row.category}</td>
                   <td>{labelOfOwner(boot, row.ownerAuthUserId)}</td>
-                  <td>{purchases.length ? `${purchases.length} 份` : "待补"}</td>
-                  <td>{sales.length ? `${sales.length} 份` : "待补"}</td>
                   <td>
                     <Status
                       tone={
@@ -1614,17 +1608,18 @@ function DealsView({
                     </Status>
                   </td>
                   <td>
+                    {health === "loss" ? (
+                      <Status tone="critical">亏损</Status>
+                    ) : health === "thin" ? (
+                      <Status tone="warning">薄利</Status>
+                    ) : health === "healthy" ? (
+                      <Status tone="positive">健康</Status>
+                    ) : (
+                      <Status tone="neutral">待登记订单</Status>
+                    )}
+                  </td>
+                  <td>
                     <div className="richer-inline-actions">
-                      {canCreateLegalContracts(boot) ? (
-                        <TextAction
-                          disabled={row.status === "closed"}
-                          onClick={() =>
-                            onOpen({ kind: "legalContract", deal: row })
-                          }
-                        >
-                          新增合同
-                        </TextAction>
-                      ) : null}
                       {row.status === "active" && boot.capabilities.createDeals ? (
                         <TextAction onClick={() => onOpen({ kind: "dealEdit", deal: row })}>编辑业务</TextAction>
                       ) : null}
@@ -1636,13 +1631,38 @@ function DealsView({
           </tbody>
         </Table>
       </Panel>
-      <BusinessAnalysisPanel boot={boot} deals={rows} />
-      <LegalContractsPanel
-        contracts={boot.legalContracts}
-        deals={boot.deals}
-        parties={boot.parties}
-      />
     </Stack>
+  );
+}
+function businessHealthByDeal(portfolio: PortfolioHealthRow[]) {
+  const severity: Record<BusinessHealth, number> = { healthy: 0, thin: 1, loss: 2 };
+  const healthByDeal = new Map<string, BusinessHealth>();
+  for (const item of portfolio) {
+    const current = healthByDeal.get(item.dealId);
+    if (!current || severity[item.health] > severity[current]) healthByDeal.set(item.dealId, item.health);
+  }
+  return healthByDeal;
+}
+function BusinessSituationSummary({ boot, deals }: { boot: Bootstrap; deals: TradeDeal[] }) {
+  const dealIds = new Set(deals.map((deal) => deal.id));
+  const healthByDeal = businessHealthByDeal(boot.reporting.portfolio.filter((item) => dealIds.has(item.dealId)));
+  const healthValues = [...healthByDeal.values()];
+  const healthy = healthValues.filter((health) => health === "healthy").length;
+  const thin = healthValues.filter((health) => health === "thin").length;
+  const loss = healthValues.filter((health) => health === "loss").length;
+  const pending = deals.length - healthByDeal.size;
+  return (
+    <Panel
+      title="业务情况概览"
+      hint={`当前范围共 ${deals.length} 笔业务；经营判断来自已登记订单的不可覆盖利润快照`}
+    >
+      <div className="richer-metrics" role="region" aria-label="业务情况分布">
+        <Metric label="经营健康" value={`${healthy} 笔`} tone="positive" note="毛利率达到健康阈值" />
+        <Metric label="薄利业务" value={`${thin} 笔`} tone={thin ? "warning" : undefined} note="毛利为正但低于健康阈值" />
+        <Metric label="亏损业务" value={`${loss} 笔`} tone={loss ? "critical" : undefined} note="预估经营毛利小于零" />
+        <Metric label="待分析" value={`${pending} 笔`} note="尚未登记订单，暂不预估利润" />
+      </div>
+    </Panel>
   );
 }
 function BusinessAnalysisPanel({ boot, deals }: { boot: Bootstrap; deals: TradeDeal[] }) {
@@ -1693,51 +1713,6 @@ function BusinessAnalysisPanel({ boot, deals }: { boot: Bootstrap; deals: TradeD
               </tr>
             );
           })}
-        </tbody>
-      </Table>
-    </Panel>
-  );
-}
-function LegalContractsPanel({
-  contracts,
-  deals,
-  parties,
-}: {
-  contracts: LegalContract[];
-  deals: TradeDeal[];
-  parties: Party[];
-}) {
-  return (
-    <Panel
-      title="采购与销售合同"
-      hint="合同主体、相对方与商业条款均以当前合同修订为准"
-    >
-      <Table label="采购与销售合同">
-        <thead>
-          <tr>
-            <th>合同编号</th>
-            <th>业务</th>
-            <th>方向</th>
-            <th>合同相对方</th>
-            <th>签署日期</th>
-          </tr>
-        </thead>
-        <tbody>
-          {contracts.length === 0 ? (
-            <TableEmptyState
-              colSpan={5}
-              title="暂无合同"
-              message="在业务中心分别建立采购合同或销售合同。"
-            />
-          ) : contracts.map((row) => (
-              <tr key={row.id}>
-                <td>{row.contractNumber}</td>
-                <td>{labelOfDeal(deals, row.dealId)}</td>
-                <td>{row.direction === "purchase" ? "上游合同" : "下游合同"}</td>
-                <td>{labelOfParty(parties, row.partyId)}</td>
-                <td>{row.signedDate || "—"}</td>
-              </tr>
-            ))}
         </tbody>
       </Table>
     </Panel>
