@@ -45,6 +45,7 @@ import { TableEmptyState } from "@trada/ui/table";
 import {
   EmptyState,
   ErrorState,
+  FullscreenState,
   LoadingState,
   SuccessState,
 } from "@trada/ui/states";
@@ -309,7 +310,7 @@ export default function App() {
     }
   };
   if (loading)
-    return <LoadingState message="正在核验 Richer 权限与业务数据…" />;
+    return <FullscreenState loading><LoadingState message="正在核验 Richer 权限与业务数据…" /></FullscreenState>;
   if (failure) {
     const status = apiStatus(failure);
     if (status === 401)
@@ -325,11 +326,13 @@ export default function App() {
         />
       );
     return (
-      <ErrorState
-        title="Richer 未能加载"
-        message={errorMessage(failure)}
-        action={<Button onClick={() => void load()}>重新加载</Button>}
-      />
+      <FullscreenState>
+        <ErrorState
+          title="Richer 未能加载"
+          message={errorMessage(failure)}
+          action={<Button onClick={() => void load()}>重新加载</Button>}
+        />
+      </FullscreenState>
     );
   }
   if (!boot) return null;
@@ -1920,7 +1923,7 @@ function WorkflowModal({
   const [addingTaxRate, setAddingTaxRate] = useState<"purchase" | "sale" | null>(null);
   const [newCategory, setNewCategory] = useState("");
   const [newTaxRate, setNewTaxRate] = useState("");
-  const [newParty, setNewParty] = useState({ name: "", taxId: "", contactName: "", contactPhone: "" });
+  const [newPartyName, setNewPartyName] = useState("");
   const { confirm, confirmDialog } = useConfirmDialog();
   useEffect(() => {
     setError("");
@@ -1952,7 +1955,7 @@ function WorkflowModal({
     setAddingTaxRate(null);
     setNewCategory("");
     setNewTaxRate("");
-    setNewParty({ name: "", taxId: "", contactName: "", contactPhone: "" });
+    setNewPartyName("");
   }, [boot.categories, boot.parties, boot.products, selection.kind, selection.period, selection.deal, selection.party, selection.ownEntity, selection.category, selection.product, selection.contract]);
   if (!selection.kind) return null;
   const set = (name: string) => (value: string) =>
@@ -2163,20 +2166,18 @@ function WorkflowModal({
     setError("");
     try {
       setInlineSaving(true);
-      if (!newParty.name.trim()) throw new ApiError("请填写往来单位名称。", 400);
+      const name = newPartyName.trim();
+      if (!name) throw new ApiError("请填写往来单位名称。", 400);
       const party = await richerApi.createParty({
-        name: newParty.name,
-        taxId: newParty.taxId || undefined,
-        contactName: newParty.contactName || undefined,
-        contactPhone: newParty.contactPhone || undefined,
+        name,
         roles: [addingPartyRole],
       });
       setParties((current) => [...current, party]);
-      const targetField = (selection.kind === "legalContract" || selection.kind === "contractRevision") ? "contractPartyId" : selection.kind === "deal" && addingPartyRole === "customer" ? "customerPartyId" : addingPartyRole === "supplier" ? "supplierId" : addingPartyRole === "customer" ? "customerId" : "carrierPartyId";
+      const targetField = (selection.kind === "legalContract" || selection.kind === "contractRevision") ? "contractPartyId" : (selection.kind === "deal" || selection.kind === "dealEdit") && addingPartyRole === "customer" ? "customerPartyId" : addingPartyRole === "supplier" ? "supplierId" : addingPartyRole === "customer" ? "customerId" : "carrierPartyId";
       set(targetField)(party.id);
-      setNewParty({ name: "", taxId: "", contactName: "", contactPhone: "" });
+      setNewPartyName("");
       setAddingPartyRole(null);
-      notify(`${PARTY_ROLE_LABELS[addingPartyRole]}已新建并选中`, "success");
+      notify("往来单位已新建并选中", "success");
     } catch (cause) {
       setError(errorMessage(cause));
     } finally {
@@ -2216,16 +2217,13 @@ function WorkflowModal({
   };
   const inlinePartyEditor = addingPartyRole ? (
     <div className="richer-inline-create richer-inline-create--stacked">
-      <strong>新增{PARTY_ROLE_LABELS[addingPartyRole]}</strong>
+      <strong>新增往来单位</strong>
       <FormGrid>
-        <Field label="单位名称" required value={newParty.name} onChange={(name) => setNewParty((current) => ({ ...current, name }))} />
-        <Field label="统一社会信用代码 / 税号" value={newParty.taxId} onChange={(taxId) => setNewParty((current) => ({ ...current, taxId }))} />
-        <Field label="联系人" value={newParty.contactName} onChange={(contactName) => setNewParty((current) => ({ ...current, contactName }))} />
-        <Field label="联系电话" value={newParty.contactPhone} onChange={(contactPhone) => setNewParty((current) => ({ ...current, contactPhone }))} />
+        <Field label="单位名称" required value={newPartyName} onChange={setNewPartyName} />
       </FormGrid>
       <div className="richer-inline-actions">
-        <Button disabled={inlineSaving} onClick={() => setAddingPartyRole(null)}>取消</Button>
-        <Button disabled={inlineSaving || !newParty.name.trim()} variant="primary" onClick={() => void createInlineParty()}>{inlineSaving ? "正在保存…" : `保存${PARTY_ROLE_LABELS[addingPartyRole]}`}</Button>
+        <Button disabled={inlineSaving} onClick={() => { setNewPartyName(""); setAddingPartyRole(null); }}>取消</Button>
+        <Button disabled={inlineSaving || !newPartyName.trim()} variant="primary" onClick={() => void createInlineParty()}>{inlineSaving ? "正在保存…" : "保存往来单位"}</Button>
       </div>
     </div>
   ) : null;
@@ -2481,11 +2479,12 @@ function WorkflowModal({
               <legend>基础信息</legend>
               <p className="richer-guidance">{selection.kind === "dealEdit" ? selection.deal?.customerPartyId ? "客户决定业务编码，进行中业务不可修改客户；品名和负责人会按后端证据约束校验。" : "该历史业务尚未绑定客户。管理员或财务可一次性补绑与既有销售证据一致的客户；原业务编码保持不变。" : "业务编号将在保存后按客户自动生成，无需录入。数量、价格、税率、账期、价格基准、履行日期和直接费用请在具体采购或销售合同中维护。"}</p>
               <FormGrid>
-                {selection.kind === "dealEdit" && selection.deal?.customerPartyId ? <DisplayField label="客户" value={selection.deal.customerName ?? "已绑定客户"} hint="客户决定业务编码，创建后不可修改" /> : selection.kind === "dealEdit" && !boot.capabilities.manageMasterData ? <DisplayField label="客户" value="历史业务未绑定客户" hint="请联系管理员或财务完成一次性客户补绑" /> : <SelectField label="客户" required options={customerOptions} value={form.customerPartyId} onChange={(value) => { set("customerPartyId")(value); setAddingPartyRole(null); }} createAction={boot.capabilities.manageMasterData ? { label: "新增客户", onSelect: () => setAddingPartyRole("customer") } : undefined} />}
-                <SelectField label="品名" required options={productOptions} value={form.productId} onChange={(value) => { set("productId")(value); setAddingProduct(false); }} sortOptions={false} createAction={boot.capabilities.manageMasterData ? { label: "新增产品", onSelect: () => setAddingProduct(true) } : undefined} />
+                {selection.kind === "dealEdit" && selection.deal?.customerPartyId ? <DisplayField label="客户" value={selection.deal.customerName ?? "已绑定客户"} hint="客户决定业务编码，创建后不可修改" /> : selection.kind === "dealEdit" && !boot.capabilities.manageMasterData ? <DisplayField label="客户" value="历史业务未绑定客户" hint="请联系管理员或财务完成一次性客户补绑" /> : <SelectField label="客户" required options={customerOptions} value={form.customerPartyId} onChange={(value) => { set("customerPartyId")(value); setAddingPartyRole(null); }} createAction={boot.capabilities.manageMasterData ? { label: "新增往来单位", onSelect: () => { setAddingProduct(false); setAddingPartyRole("customer"); } } : undefined} />}
+                <SelectField label="品名" required options={productOptions} value={form.productId} onChange={(value) => { set("productId")(value); setAddingProduct(false); }} sortOptions={false} createAction={boot.capabilities.manageMasterData ? { label: "新增产品", onSelect: () => { setAddingPartyRole(null); setAddingProduct(true); } } : undefined} />
                 <DisplayField label="品类" value={selectedProductCategory?.name ?? "选择品名后自动带出"} />
                 {boot.capabilities.assignDealOwners ? <SelectField label="业务负责人" required options={ownerOptions} value={form.ownerAuthUserId} onChange={set("ownerAuthUserId")} /> : <DisplayField label="业务负责人" value={`${boot.actor.displayName}（本人）`} />}
               </FormGrid>
+              {addingPartyRole === "customer" ? inlinePartyEditor : null}
               {addingProduct ? <div className="richer-inline-create richer-inline-create--stacked"><strong>新增产品</strong><FormGrid><Field label="产品编码" required value={form.productCode} onChange={set("productCode")} /><Field label="品名" required value={form.productName} onChange={set("productName")} /><SelectField label="所属品类" required options={productCategoryOptions} value={form.productCategoryId} onChange={(value) => { set("productCategoryId")(value); setAddingCategory(false); }} sortOptions={false} createAction={boot.capabilities.manageMasterData ? { label: "新增品类", onSelect: () => setAddingCategory(true) } : undefined} /><Field label="规格型号" value={form.specification} onChange={set("specification")} /><Field label="计量单位" required value={form.unit} onChange={set("unit")} /></FormGrid>{addingCategory ? <div className="richer-inline-create"><Field label="新品类名称" required value={newCategory} onChange={setNewCategory} /><Button disabled={!newCategory.trim() || inlineSaving} onClick={() => void createInlineCategory()}>{inlineSaving ? "正在保存…" : "保存品类"}</Button></div> : null}<div className="richer-inline-actions"><Button disabled={inlineSaving} onClick={() => { setAddingProduct(false); setAddingCategory(false); }}>取消</Button><Button disabled={inlineSaving} variant="primary" onClick={() => void createInlineProduct()}>{inlineSaving ? "正在保存…" : "保存产品"}</Button></div></div> : null}
             </fieldset>
           </div>

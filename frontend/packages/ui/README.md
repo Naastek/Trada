@@ -30,6 +30,8 @@ Changes to an existing shared primitive require explicit scope confirmation, rev
 - Uploads use `FileInput`; app code does not render native file inputs.
 - A table that keeps useful column headers renders `TableEmptyState` inside `tbody`; do not leave an empty `tbody`, hand-write a plain `colSpan` message, or append generic `EmptyState` after the table. If the entire table is intentionally omitted, use standalone `EmptyState` instead.
 - Generic dialogs use `Modal`; durable states use `states`; transient feedback uses the single app-level `ToastProvider`.
+- `LoadingState` and `ErrorState` own status content and semantics, not full-viewport placement. Root bootstrap and blocking-failure branches use `FullscreenState`; shared authorization screens use the same full-screen shell. The shell centers the complete indicator/title/message/action group on both axes and uses shared motion for the loading cue and state transition; apps never return a bare state primitive or raw status text at the root.
+- Text buttons preserve their complete short action label and do not shrink inside flex toolbars. When a panel action row runs out of room, wrap or stack whole controls; never solve the collision by breaking a Chinese action label character by character.
 - Scrollbar chrome and the z-index ladder are owned by shared styles. Apps may own overflow geometry, not duplicate or hide the visual treatment.
 - Session tokens, app-specific permissions, domain data, and production configuration never enter this package.
 

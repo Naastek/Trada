@@ -4,6 +4,31 @@ function classNames(values: Array<string | false | null | undefined>) {
   return values.filter(Boolean).join(' ')
 }
 
+export interface FullscreenStateProps {
+  children: ReactNode
+  className?: string
+  loading?: boolean
+}
+
+export function FullscreenState({
+  children,
+  className,
+  loading = false,
+}: FullscreenStateProps) {
+  return (
+    <main
+      className={classNames([
+        'loading-screen',
+        'trada-fullscreen-state',
+        loading && 'trada-fullscreen-state--loading',
+        className,
+      ])}
+    >
+      <div className="trada-fullscreen-state__content">{children}</div>
+    </main>
+  )
+}
+
 export interface LoadingStateProps {
   message?: ReactNode
   className?: string

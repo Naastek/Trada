@@ -663,10 +663,36 @@ describe('App account management', () => {
 
   it('animates the lazy page loading fallback used during sidebar switches', () => {
     expect(appSource).toContain('function PageLoadingFallback')
-    expect(appSource).toContain('className="loading-screen page-loading-fallback trada-route-loading"')
+    expect(appSource).toContain('className="page-loading-fallback trada-route-loading"')
+    expect(appSource).toContain('<PageLoadingFallback>读取数据中</PageLoadingFallback>')
+    expect(appSource).toContain('<div className="page-loading-fallback">')
     expect(appSource).toContain('<Suspense fallback={<PageLoadingFallback />}>')
     expect(appStyles).toContain('.page-loading-fallback {')
     expect(appStyles).toContain('min-height: min(420px, calc(100vh - 80px));')
+  })
+
+  it('keeps data-load failures inside the workspace and retries them explicitly', async () => {
+    let initialFailurePending = true
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      if (String(input) === '/api/me') return jsonResponse({ user: adminUser })
+      if (initialFailurePending) {
+        initialFailurePending = false
+        return jsonResponse({ message: '测试数据加载失败' }, 500)
+      }
+      return rowsResponse()
+    })
+
+    render(<App />)
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('数据加载失败')
+    expect(alert).toHaveTextContent('测试数据加载失败')
+    expect(document.querySelector('.app-shell')).not.toBeNull()
+    expect(document.querySelector('.trada-fullscreen-state')).toBeNull()
+
+    await userEvent.click(within(alert).getByRole('button', { name: '重试' }))
+
+    expect(await screen.findByRole('heading', { name: '全盘透视' })).toBeInTheDocument()
   })
 
   it('uses the unified segmented control for workbench subview tabs', () => {

@@ -9,7 +9,7 @@ import { Field, FileInput, FormGrid, SelectField } from '@trada/ui/form'
 import { AppShell, MobileMenuLogoutAction } from '@trada/ui/shell'
 import { useIdleSessionGuard } from '@trada/ui/sessionGuard'
 import { Modal, ModalActions, Page, Panel, useConfirmDialog } from '@trada/ui/surfaces'
-import { EmptyState, ErrorState, LoadingState, SuccessState } from '@trada/ui/states'
+import { EmptyState, ErrorState, FullscreenState, LoadingState, SuccessState } from '@trada/ui/states'
 import { clearWorkbench, deleteCategory, downloadCurrentRules, downloadRuleBackup, fetchAudit, fetchBatches, fetchExpensesSetupStatus, fetchPassAuthAccount, fetchRuleBackups, fetchState, importRules, isRuleWritePartialFailure, refreshPassAuthSession, revokePassAuthSession, saveCategory, SESSION_EXPIRED_EVENT, testRules, type AuditEntry, type ExpensesSetupStatus, type FeishuApprovalRecord, type RuleBackupSummary, type RuleCategory, type RuleTestResponse, type StatePayload } from './api/client'
 import { AuditLog } from './components/AuditLog'
 import { PdfExportSettingsPage } from './components/PdfExportSettingsPage'
@@ -315,8 +315,8 @@ export default function App() {
   }
 
   if (needsLogin) return <PassAuthRedirectScreen eyebrow="费用报销" module="expenses" />
-  if (loading) return <main className="loading-screen"><LoadingState message="Expenses 正在加载" /></main>
-  if (!state) return <main className="loading-screen"><ErrorState message={error || 'Expenses 加载失败'} action={<Button onClick={() => void loadBootstrap()}>重试</Button>} /></main>
+  if (loading) return <FullscreenState loading><LoadingState message="Expenses 正在加载" /></FullscreenState>
+  if (!state) return <FullscreenState><ErrorState message={error || 'Expenses 加载失败'} action={<Button onClick={() => void loadBootstrap()}>重试</Button>} /></FullscreenState>
   const setupGateOpen = !setupStatus?.ready && view === 'workbench'
   const repairedConnectionName = setupStatus?.defaultConnectionResolution === 'auto_repaired'
     ? setupStatus.eligibleConnections?.find((connection) => connection.id === setupStatus.defaultConnectionId)?.name

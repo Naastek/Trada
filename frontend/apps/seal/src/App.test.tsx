@@ -512,7 +512,7 @@ describe('Seal workspace', () => {
   })
 
   it('uses shared state components for compact Seal loading and empty displays', () => {
-    expect(appSource).toContain("import { EmptyState, LoadingState } from '@trada/ui/states'")
+    expect(appSource).toContain("import { EmptyState, FullscreenState, LoadingState } from '@trada/ui/states'")
     expect(appSource).toContain('<LoadingState message="Seal 正在加载..." />')
     expect(appSource).toContain('<EmptyState className="asset-list-empty" title={null} message="当前文件夹暂无印章。" />')
     expect(pdfWorkspaceSource).toContain("import { EmptyState, ErrorState } from '@trada/ui/states'")

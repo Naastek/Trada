@@ -23,3 +23,10 @@ describe('Richer mobile drawer styles', () => {
     expect(styles).not.toContain('#8a5b12')
   })
 })
+
+describe('Richer master-data action layout', () => {
+  it('wraps whole controls instead of shrinking the add action into broken characters', () => {
+    expect(styles).toMatch(/\.richer-master-actions\s*\{[^}]*max-width:\s*100%;[^}]*flex-wrap:\s*wrap;[^}]*justify-content:\s*flex-end;/s)
+    expect(styles).toMatch(/\.richer-master-actions \.trada-search-field\s*\{[^}]*flex:\s*1\s+1\s+260px;/s)
+  })
+})

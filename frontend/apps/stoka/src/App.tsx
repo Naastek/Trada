@@ -22,7 +22,7 @@ import { Button, Page, SegmentedControl } from './components/Primitives'
 import { IconButton } from '@trada/ui/controls'
 import { SessionExpiredDialog } from '@trada/ui/authScreens'
 import { AppShell, MobileMenuLogoutAction, PermissionDebugFloatingNotice as PermissionDebugNotice } from '@trada/ui/shell'
-import { ErrorState } from '@trada/ui/states'
+import { ErrorState, FullscreenState, LoadingState } from '@trada/ui/states'
 import { DEFAULT_PLAN_MODEL, normalizePlanModel, type PlanModel } from './planModel'
 
 const CoverageBoardPage = lazy(() =>
@@ -166,11 +166,7 @@ function clearStoredRestoreReloginMarker(userId: string) {
 }
 
 function PageLoadingFallback({ children = '读取页面中' }: { children?: string }) {
-  return (
-    <main className="loading-screen page-loading-fallback trada-route-loading" aria-live="polite">
-      <span>{children}</span>
-    </main>
-  )
+  return <div className="page-loading-fallback trada-route-loading"><LoadingState message={children} /></div>
 }
 
 function PermissionDebugFloatingNotice({
@@ -494,9 +490,13 @@ function StokaWorkspace({
     if (loading) return <PageLoadingFallback>读取数据中</PageLoadingFallback>
     if (loadError) {
       return (
-        <main className="loading-screen">
-          <ErrorState title="数据加载失败" message={loadError} />
-        </main>
+        <div className="page-loading-fallback">
+          <ErrorState
+            title="数据加载失败"
+            message={loadError}
+            action={<Button onClick={() => void reload()}>重试</Button>}
+          />
+        </div>
       )
     }
 
@@ -781,7 +781,7 @@ export function App() {
   }
 
   if (!ready) {
-    return <main className="loading-screen">Stoka</main>
+    return <FullscreenState loading><LoadingState message="Stoka 正在加载" /></FullscreenState>
   }
 
   if (accessDeniedMessage) {

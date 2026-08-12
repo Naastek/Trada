@@ -542,7 +542,7 @@ describe('App', () => {
   })
 
   it('uses shared state components for compact FormDesk loading and empty displays', () => {
-    expect(appSource).toContain("import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'")
+    expect(appSource).toContain("import { EmptyState, ErrorState, FullscreenState, LoadingState } from '@trada/ui/states'")
     expect(appSource).toContain('<LoadingState message="正在准备制单台。" />')
     expect(appSource).toContain('<EmptyState className="muted signing-empty-state" title={null} message="暂无签章图层。" />')
     expect(appSource).toContain('<EmptyState className="muted account-signature-empty" title={null} message="未配置签名图片。" />')

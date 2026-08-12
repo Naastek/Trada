@@ -24,7 +24,7 @@ import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtime
 import { ContentRefreshTransition } from '@trada/ui/motion'
 import { Button, IconButton } from '@trada/ui/controls'
 import { Modal, ModalActions, Page, useConfirmDialog } from '@trada/ui/surfaces'
-import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
+import { EmptyState, ErrorState, FullscreenState, LoadingState } from '@trada/ui/states'
 import { CheckboxField, Field as TextField, FileInput, SelectField } from '@trada/ui/form'
 import { AppShell, MobileMenuLogoutAction, PermissionDebugFloatingNotice as PermissionDebugNotice } from '@trada/ui/shell'
 import { TableEmptyState } from '@trada/ui/table'
@@ -4181,7 +4181,7 @@ export default function App() {
   }
 
   if (loading) {
-    return <main className="loading-screen"><LoadingState message="正在准备制单台。" /></main>
+    return <FullscreenState loading><LoadingState message="正在准备制单台。" /></FullscreenState>
   }
 
   if (accessDeniedMessage) {

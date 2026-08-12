@@ -37,7 +37,6 @@
 html, body, #root { min-height: 100%; margin: 0; }
 button, input, textarea { font: inherit; }
 button { cursor: pointer; }
-.loading-screen { min-height: 100vh; display: grid; place-items: center; background: var(--color-app-bg); }
 .sidebar-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
 .nav-list { display: grid; gap: 14px; }
 .nav-group { display: grid; gap: 4px; }

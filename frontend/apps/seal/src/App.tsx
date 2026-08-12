@@ -42,7 +42,7 @@ import {
 import { Button, ButtonLink, IconButton, TextAction, TextActionLink } from '@trada/ui/controls'
 import { CheckboxField, FileInput, SearchField, SelectField } from '@trada/ui/form'
 import { Modal, ModalActions, Page, Panel, useConfirmDialog } from '@trada/ui/surfaces'
-import { EmptyState, LoadingState } from '@trada/ui/states'
+import { EmptyState, FullscreenState, LoadingState } from '@trada/ui/states'
 import { TableEmptyState } from '@trada/ui/table'
 import { ErrorState } from '@trada/ui/states'
 import { AppShell, MobileMenuLogoutAction } from '@trada/ui/shell'
@@ -2306,7 +2306,7 @@ export default function App() {
   }, [pageSizes, selectedLayer])
 
   if (isLoading) {
-    return <main className="loading-screen"><LoadingState message="Seal 正在加载..." /></main>
+    return <FullscreenState loading><LoadingState message="Seal 正在加载..." /></FullscreenState>
   }
 
   if (needsLogin) {

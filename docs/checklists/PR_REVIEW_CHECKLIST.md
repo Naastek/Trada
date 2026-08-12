@@ -19,6 +19,8 @@
 - [ ] 浏览器标签身份完整：运行中 App 有 `public/assets/favicon.svg` 和 `<软件名称> · <短动作>` 标题，入口引用落在 Nginx 显式提供的 `/assets/` 路由，图标遵循共享画布/配色且彼此可区分；覆盖清单从 App manifest 派生，没有手写应用数组。
 - [ ] 瞬时 `info/loading/success/error` 反馈走共享 `@trada/ui/toast`；六应用入口各只有一个 `ToastProvider`，没有本地队列/视口/CSS、浏览器 alert 或系统 Notification。
 - [ ] loading Toast 用同一 id 更新为 success/error 或 dismiss；页面加载、字段校验、可重试错误和持久业务状态仍在共享 states / 表单 / 业务页面内。
+- [ ] 根级冷启动、权限核验、加载失败/重试状态使用共享整页状态壳层；整组内容在动态视口水平/垂直居中，没有裸 `LoadingState` / `ErrorState` / 状态文字，也没有左上角闪现。
+- [ ] 首次 loading 有共享动态指示，`loading -> error/access denied/AppShell` 使用 160–240ms 共享过渡；`prefers-reduced-motion` 下可停用动态但仍保持居中、层级与可达性。
 - [ ] 上传统一走共享 `FileInput`：整框点击选择、聚焦后粘贴、拖拽和键盘操作均可用；业务应用没有原生 `<input type="file">`。
 - [ ] 上传操作文案是一条完整短句，不换行、不重复说明，不使用 `...` / `…` 或 CSS ellipsis；长文件名完整显示或显示明确数量。
 - [ ] 通用弹窗走共享 `Modal`；加载/空/错误/成功/无权限走共享状态组件。

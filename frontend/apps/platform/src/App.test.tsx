@@ -3084,7 +3084,8 @@ describe('PassAuth UI', () => {
     }
 
     expect(appSource).toContain('<LoadingState message="正在加载 PassAuth..." />')
-    expect(appSource).toContain('<ErrorState message={error} />')
+    expect(appSource).toContain('<ErrorState title="PassAuth 暂不可用" message={error} />')
+    expect(appSource).toContain('<FullscreenState loading>')
     expect(accountTableSource).toMatch(/from '@trada\/ui\/table'/)
     expect(accountTableSource).toContain('<TableEmptyState')
     expect(accountTableSource).toContain('colSpan={ACCOUNT_TABLE_COLUMNS.length}')

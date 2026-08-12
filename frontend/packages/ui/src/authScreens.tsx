@@ -53,7 +53,7 @@ export function PassAuthRedirectScreen({
   }, [loginUrl])
 
   return (
-    <main className="login-shell">
+    <main className="login-shell trada-fullscreen-state trada-fullscreen-state--loading">
       <section className="login-panel" aria-labelledby="passauth-login-title">
         <div>
           <p className="eyebrow">{eyebrow}</p>
@@ -79,7 +79,7 @@ export function AccessDeniedScreen({
   message: string
 }) {
   return (
-    <main className="login-shell">
+    <main className="login-shell trada-fullscreen-state">
       <section className="login-panel" aria-labelledby="access-denied-title">
         <div>
           <p className="eyebrow">{eyebrow}</p>

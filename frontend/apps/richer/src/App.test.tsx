@@ -177,6 +177,27 @@ describe('Richer management accounting workspace', () => {
     expect(screen.getByText(/一次性补绑与既有销售证据一致的客户/)).toBeInTheDocument(); expect(screen.getByRole('combobox', { name: '选择客户' })).toBeInTheDocument()
   })
 
+  it('creates and selects a name-only party from an unbound business', async () => {
+    const createdParty = { id: 'p-new', name: '杭州新客户', taxId: null, roles: ['customer'], contactName: null, contactPhone: null, status: 'active', createdAt: '', updatedAt: '' }
+    const fetch = mockApi({
+      [`${API}/trade-deals`]: { tradeDeals: [{ ...deal, customerPartyId: null, customerName: null }] },
+      [`POST ${API}/parties`]: { party: createdParty },
+    }); render(<App />)
+    await screen.findByText('预估经营毛利'); fireEvent.click(screen.getByRole('button', { name: '业务中心' })); fireEvent.click(screen.getByRole('button', { name: '编辑业务' }))
+    fireEvent.click(screen.getByRole('combobox', { name: '选择客户' })); fireEvent.click(screen.getByRole('button', { name: '新增往来单位' }))
+
+    const inlineEditor = screen.getByText('新增往来单位', { selector: 'strong' }).closest('.richer-inline-create') as HTMLElement
+    expect(within(inlineEditor).getByLabelText('单位名称')).toBeRequired()
+    for (const label of ['统一社会信用代码 / 税号', '联系人', '联系电话']) expect(within(inlineEditor).queryByLabelText(label)).not.toBeInTheDocument()
+    fireEvent.change(within(inlineEditor).getByLabelText('单位名称'), { target: { value: createdParty.name } })
+    fireEvent.click(within(inlineEditor).getByRole('button', { name: '保存往来单位' }))
+
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith(`${API}/parties`, expect.objectContaining({ method: 'POST' })))
+    const request = fetch.mock.calls.find(([input, init]) => String(input) === `${API}/parties` && init?.method === 'POST')![1]!
+    expect(JSON.parse(String(request.body))).toEqual({ name: createdParty.name, roles: ['customer'] })
+    await waitFor(() => expect(screen.getByRole('combobox', { name: '选择客户' })).toHaveValue(createdParty.id))
+  })
+
   it('deletes an empty business from the edit modal after an explicit confirmation', async () => {
     const emptyDeal = { ...deal, currentTermsVersion: 0, terms: [] }
     const fetch = mockApi({

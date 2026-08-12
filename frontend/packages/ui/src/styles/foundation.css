@@ -169,8 +169,44 @@ button {
 .loading-screen,
 .login-shell {
   min-height: 100vh;
+  min-height: 100dvh;
   display: grid;
   place-items: center;
+  padding: clamp(20px, 4vw, 48px);
+}
+
+.trada-fullscreen-state {
+  align-content: center;
+  justify-items: center;
+  gap: 14px;
+  color: var(--color-text);
+  background: var(--color-app-bg);
+  text-align: center;
+}
+
+.trada-fullscreen-state::before {
+  content: none;
+}
+
+.trada-fullscreen-state--loading::before {
+  content: '';
+  width: 30px;
+  height: 3px;
+  border-radius: 999px;
+  background: var(--color-brand);
+  opacity: 0.42;
+}
+
+.trada-fullscreen-state__content {
+  width: min(100%, 520px);
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+}
+
+.trada-fullscreen-state__content > * {
+  max-width: 100%;
+  margin-block: 0;
 }
 
 .page-loading-fallback {
@@ -857,6 +893,14 @@ button {
   border: 1px solid transparent;
   border-radius: 6px;
   transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.primary-button,
+.secondary-button,
+.danger-button,
+.black-button {
+  flex: 0 0 auto;
+  white-space: nowrap;
 }
 
 .primary-button {

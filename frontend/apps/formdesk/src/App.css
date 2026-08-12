@@ -86,14 +86,6 @@ button {
   cursor: pointer;
 }
 
-.loading-screen,
-.login-shell {
-  min-height: 100vh;
-  display: grid;
-  place-items: center;
-  background: var(--color-app-bg);
-}
-
 .login-panel {
   width: 360px;
   display: grid;

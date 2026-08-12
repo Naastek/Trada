@@ -16,7 +16,7 @@ import { Button, IconButton } from '@trada/ui/controls'
 import { ContentRefreshTransition } from '@trada/ui/motion'
 import { Page, Panel } from '@trada/ui/surfaces'
 import { AppSwitchMenu, MobileMenuLogoutAction, SidebarCollapseButton, useMobileNavigationDisclosure } from '@trada/ui/shell'
-import { ErrorState, LoadingState } from '@trada/ui/states'
+import { ErrorState, FullscreenState, LoadingState } from '@trada/ui/states'
 import { SessionExpiredDialog } from '@trada/ui/authScreens'
 import { useIdleSessionGuard } from '@trada/ui/sessionGuard'
 
@@ -280,7 +280,7 @@ function PassAuthWorkspace({
   }
 
   return (
-    <div className={sidebarCollapsed ? 'passauth-layout passauth-layout--sidebar-collapsed' : 'passauth-layout'}>
+    <div className={sidebarCollapsed ? 'passauth-layout passauth-layout--sidebar-collapsed trada-root-ready' : 'passauth-layout trada-root-ready'}>
       <header className="mobile-header passauth-mobile-header" ref={mobileHeaderRef}>
         <div className="mobile-header__brand">
           <strong>PassAuth</strong>
@@ -446,27 +446,25 @@ export function App() {
 
   if (isLoading) {
     return (
-      <main className="admin-shell">
+      <FullscreenState loading>
         <LoadingState message="正在加载 PassAuth..." />
-      </main>
+      </FullscreenState>
     )
   }
 
   if (isRedirecting) {
     return (
-      <main className="admin-shell">
+      <FullscreenState loading>
         <LoadingState message="正在打开登录目标..." />
-      </main>
+      </FullscreenState>
     )
   }
 
   if (error) {
     return (
-      <main className="admin-shell">
-        <Page title="PassAuth 暂不可用" showTitle>
-          <ErrorState message={error} />
-        </Page>
-      </main>
+      <FullscreenState>
+        <ErrorState title="PassAuth 暂不可用" message={error} />
+      </FullscreenState>
     )
   }
 

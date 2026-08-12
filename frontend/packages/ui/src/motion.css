@@ -35,6 +35,20 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  .app-shell,
+  .trada-root-ready {
+    animation: trada-motion-view-enter var(--trada-motion-duration-panel) var(--trada-motion-ease-enter) both;
+  }
+
+  .trada-fullscreen-state > * {
+    animation: trada-motion-view-content-enter var(--trada-motion-duration-panel) var(--trada-motion-ease-enter) both;
+  }
+
+  .trada-fullscreen-state--loading::before {
+    animation: trada-motion-route-loading-pulse 840ms var(--trada-motion-ease-standard) infinite alternate;
+    transform-origin: center;
+  }
+
   .trada-content-transition--animating {
     animation: trada-motion-view-enter var(--trada-motion-duration-page) var(--trada-motion-ease-enter) both;
   }
@@ -116,6 +130,14 @@
   .trada-motion-backdrop,
   .trada-motion-surface,
   .trada-motion-list > * {
+    animation: none !important;
+    transform: none !important;
+  }
+
+  .app-shell,
+  .trada-root-ready,
+  .trada-fullscreen-state > *,
+  .trada-fullscreen-state--loading::before {
     animation: none !important;
     transform: none !important;
   }

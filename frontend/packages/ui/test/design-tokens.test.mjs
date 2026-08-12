@@ -78,3 +78,18 @@ test('shared text actions support links without local class wiring', async () =>
   assert.match(source, /export function TextActionLink/)
   assert.match(source, /className=\{\['text-action'/)
 })
+
+test('shared text buttons preserve complete action labels in flex toolbars', async () => {
+  const foundation = stripComments(await readFile(new URL('../src/styles/foundation.css', import.meta.url), 'utf8'))
+  const components = stripComments(await readFile(new URL('../src/styles/components.css', import.meta.url), 'utf8'))
+  const textButtonRule = foundation.match(
+    /\.primary-button,\s*\.secondary-button,\s*\.danger-button,\s*\.black-button\s*\{([^}]*)\}/s,
+  )?.[1] ?? ''
+  const panelHeadingRule = components.match(/\.panel-heading\s*\{([^}]*)\}/s)?.[1] ?? ''
+  const panelToolsRule = components.match(/\.panel-tools\s*\{([^}]*)\}/s)?.[1] ?? ''
+
+  assert.match(textButtonRule, /flex:\s*0\s+0\s+auto;/)
+  assert.match(textButtonRule, /white-space:\s*nowrap;/)
+  assert.match(panelHeadingRule, /flex-wrap:\s*wrap;/)
+  assert.match(panelToolsRule, /max-width:\s*100%;/)
+})

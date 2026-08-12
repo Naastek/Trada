@@ -30,6 +30,11 @@ test('design-system documentation has one current source of truth', async () => 
   assert.match(designSystem, /保留表头时使用表内空状态/)
   assert.match(designSystem, /@trada\/ui\/table.*TableEmptyState/)
   assert.match(packageReadme, /renders `TableEmptyState` inside `tbody`/)
+  assert.match(designSystem, /整页启动与阻断状态（硬规则）/)
+  assert.match(designSystem, /根级状态禁止裸返回/)
+  assert.match(designSystem, /同时水平、垂直居中/)
+  assert.match(designSystem, /loading -> error\/access denied/)
+  assert.match(packageReadme, /apps never return a bare state primitive or raw status text at the root/)
 })
 
 test('current UI governance follows the runtime-enabled app manifest', async () => {
@@ -48,4 +53,39 @@ test('current UI governance follows the runtime-enabled app manifest', async () 
   assert.doesNotMatch(currentDocs, /五应用|五个应用|全部 5 个应用|5 个应用/)
   assert.match(reviewChecklist, /全部 6 个应用/)
   assert.match(regressionChecklist, /六应用/)
+})
+
+test('runtime app roots use the shared fullscreen state contract', async () => {
+  const appKeys = [
+    'platform',
+    'formdesk',
+    'stoka',
+    'seal',
+    'expenses',
+    'richer',
+  ]
+  const appSources = await Promise.all(appKeys.map((app) => readRepoFile(`frontend/apps/${app}/src/App.tsx`)))
+  const appStyles = await Promise.all([
+    readRepoFile('frontend/apps/platform/src/styles.css'),
+    readRepoFile('frontend/apps/formdesk/src/App.css'),
+    readRepoFile('frontend/apps/stoka/src/App.css'),
+    readRepoFile('frontend/apps/seal/src/App.css'),
+    readRepoFile('frontend/apps/expenses/src/App.css'),
+    readRepoFile('frontend/apps/richer/src/styles.css'),
+  ])
+  const [statesSource, authScreensSource, foundation, motion] = await Promise.all([
+    readRepoFile('frontend/packages/ui/src/states.tsx'),
+    readRepoFile('frontend/packages/ui/src/authScreens.tsx'),
+    readRepoFile('frontend/packages/ui/src/styles/foundation.css'),
+    readRepoFile('frontend/packages/ui/src/motion.css'),
+  ])
+
+  for (const source of appSources) assert.match(source, /FullscreenState/)
+  for (const css of appStyles) assert.doesNotMatch(css, /(?:^|\n)\s*\.loading-screen\s*[,\{]/)
+  assert.match(statesSource, /export function FullscreenState/)
+  assert.match(authScreensSource, /login-shell trada-fullscreen-state/)
+  assert.match(foundation, /min-height: 100dvh;/)
+  assert.match(foundation, /\.trada-fullscreen-state--loading::before/)
+  assert.match(motion, /trada-fullscreen-state--loading::before/)
+  assert.match(motion, /prefers-reduced-motion: reduce/)
 })
