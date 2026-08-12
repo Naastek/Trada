@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ToastProvider } from '@trada/ui/toast'
 import App from './App'
@@ -157,6 +157,7 @@ describe('Richer management accounting workspace', () => {
     mockApi(); render(<App />); await screen.findByText('预估经营毛利'); fireEvent.click(screen.getByRole('button', { name: '业务中心' }))
     expect(screen.queryByText('业务绑定客户并归集采购、销售合同；按客户、品类、品名、负责人或编码定位')).not.toBeInTheDocument()
     expect(await screen.findByText('PO-001')).toBeInTheDocument(); expect(screen.getByText('上游合同')).toBeInTheDocument(); expect(screen.getAllByText('上海供应商').length).toBeGreaterThan(0)
+    const analysis = screen.getByRole('table', { name: '业务经营分析' }); expect(within(analysis).getByText('¥300.00')).toBeInTheDocument(); expect(within(analysis).getByText('¥30.00 / 吨')).toBeInTheDocument(); expect(within(analysis).getByText('健康')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '新增合同' })); expect(await screen.findByRole('heading', { name: '新增采购或销售合同' })).toBeInTheDocument(); expect(screen.getByRole('tab', { name: /采购合同/ })).toBeInTheDocument(); expect(screen.getByRole('tab', { name: /销售合同/ })).toBeInTheDocument(); expect(screen.getByLabelText('合同编号')).toBeInTheDocument()
     expect(screen.getByRole('combobox', { name: '选择我方签约/开票抬头' })).toBeInTheDocument()
     expect(screen.getByLabelText('合同数量')).toBeInTheDocument(); expect(screen.getByLabelText('合同单价')).toBeInTheDocument(); expect(screen.getByRole('table', { name: '合同直接费用' })).toBeInTheDocument()
@@ -203,12 +204,13 @@ describe('Richer management accounting workspace', () => {
 
     expect(screen.getByText('DeepSeek 已配置')).toBeInTheDocument()
     expect(screen.getByText('本机 OCR 已启用')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'AI 识别合同' }))
     const recognitionSource = new File([new Uint8Array([0x25, 0x50, 0x44, 0x46])], 'recognition-source.pdf', { type: 'application/pdf' })
-    fireEvent.change(screen.getByLabelText('合同文件'), { target: { files: [recognitionSource] } })
-    expect(screen.getByText('当前识别来源为上传文件；该文件也会在保存合同草稿后作为双方盖章主件归档。如需改用粘贴文字，请先移除文件。')).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('合同附件（可选）'), { target: { files: [recognitionSource] } })
+    expect(screen.getAllByLabelText('合同附件（可选）')).toHaveLength(1)
+    fireEvent.click(screen.getByRole('button', { name: 'AI 识别合同' }))
+    expect(screen.getByText('识别使用上方已选附件；保存时仍只归档这一份文件。')).toBeInTheDocument()
     expect(screen.getByLabelText('合同内容')).toBeDisabled()
-    expect(screen.getByLabelText('双方盖章合同主件（可选）').closest('.file-input-field')).toHaveTextContent('recognition-source.pdf')
+    expect(screen.getByLabelText('合同附件（可选）').closest('.file-input-field')).toHaveTextContent('recognition-source.pdf')
     fireEvent.click(screen.getByRole('button', { name: '开始识别' }))
 
     await waitFor(() => expect(fetch).toHaveBeenCalledWith(`${API}/contract-recognitions`, expect.objectContaining({ method: 'POST' })))
@@ -227,14 +229,15 @@ describe('Richer management accounting workspace', () => {
     expect(screen.getByRole('combobox', { name: '选择我方签约/开票抬头' })).toHaveValue('')
     expect(screen.getByRole('combobox', { name: '选择供应商' })).toHaveValue('')
     fireEvent.click(screen.getByRole('button', { name: '确认将上海自有贸易有限公司填入我方主体' }))
-    fireEvent.click(screen.getByRole('button', { name: '确认将上海供应商填入供应商' }))
+    fireEvent.click(screen.getByRole('button', { name: '确认将上海供应商填入往来单位' }))
     expect(screen.getByRole('combobox', { name: '选择我方签约/开票抬头' })).toHaveValue('oe-1')
     expect(screen.getByRole('combobox', { name: '选择供应商' })).toHaveValue('p-s')
     expect(screen.getByLabelText('费用项目 1')).toHaveValue('仓储费')
     expect(screen.getByLabelText('成本金额 1')).toHaveValue('600.00')
-    fireEvent.click(screen.getByRole('button', { name: '改用粘贴文字并移除文件' }))
+    fireEvent.click(screen.getByRole('combobox', { name: '选择识别来源' }))
+    fireEvent.click(screen.getByRole('option', { name: '粘贴合同文字' }))
     expect(screen.getByLabelText('合同内容')).toBeEnabled()
-    expect(screen.getByText('当前识别来源为粘贴文字；文字只用于本次字段提取，不会作为合同主件归档。')).toBeInTheDocument()
+    expect(screen.getByText('识别仅使用粘贴文字；上方附件仍会作为合同主件保存。')).toBeInTheDocument()
   })
 
   it('lets the reviewer remap reversed recognized companies before choosing matching master data', async () => {
@@ -257,14 +260,14 @@ describe('Richer management accounting workspace', () => {
 
     const firstTarget = await screen.findByRole('combobox', { name: '选择上海供应商 填入位置' })
     expect(firstTarget).toHaveValue('ownEntity')
-    fireEvent.click(firstTarget); fireEvent.click(screen.getByRole('option', { name: '供应商' }))
+    fireEvent.click(firstTarget); fireEvent.click(screen.getByRole('option', { name: '往来单位' }))
     expect(screen.getByRole('combobox', { name: '选择上海自有贸易有限公司 填入位置' })).toHaveValue('ownEntity')
 
-    const firstRecord = screen.getByRole('combobox', { name: '选择上海供应商 对应供应商资料' })
+    const firstRecord = screen.getByRole('combobox', { name: '选择上海供应商 对应往来单位资料' })
     fireEvent.click(firstRecord); fireEvent.click(screen.getByRole('option', { name: '上海供应商' }))
     const secondRecord = screen.getByRole('combobox', { name: '选择上海自有贸易有限公司 对应我方主体资料' })
     fireEvent.click(secondRecord); fireEvent.click(screen.getByRole('option', { name: /上海自营/ }))
-    fireEvent.click(screen.getByRole('button', { name: '确认将上海供应商填入供应商' }))
+    fireEvent.click(screen.getByRole('button', { name: '确认将上海供应商填入往来单位' }))
     fireEvent.click(screen.getByRole('button', { name: '确认将上海自有贸易有限公司填入我方主体' }))
 
     expect(screen.getByRole('combobox', { name: '选择我方签约/开票抬头' })).toHaveValue('oe-1')
@@ -295,8 +298,8 @@ describe('Richer management accounting workspace', () => {
     await screen.findByText('预估经营毛利'); fireEvent.click(screen.getByRole('button', { name: '业务中心' })); fireEvent.click(screen.getByRole('button', { name: '新增合同' })); fireEvent.click(screen.getByRole('button', { name: 'AI 识别合同' }))
     fireEvent.change(screen.getByLabelText('合同内容'), { target: { value: '买方：识别我方主体，统一社会信用代码 91310000AI；卖方：识别供应商，统一社会信用代码 91320000AI。' } }); fireEvent.click(screen.getByRole('button', { name: '开始识别' }))
 
-    expect(await screen.findByRole('button', { name: '确认新增我方主体' })).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '确认新增我方主体' }))
+    expect(await screen.findByRole('button', { name: '新建我方主体' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '新建我方主体' }))
     const ownEditor = screen.getByText('新增主体', { selector: 'strong' }).closest('.richer-inline-create') as HTMLElement
     expect(within(ownEditor).getByLabelText('主体名称')).toHaveValue('识别我方主体')
     expect(within(ownEditor).getByLabelText('统一社会信用代码')).toHaveValue('91310000AI')
@@ -308,7 +311,7 @@ describe('Richer management accounting workspace', () => {
     expect(screen.getByRole('combobox', { name: '选择识别我方主体 对应我方主体资料' })).toHaveValue(createdOwnEntity.id)
     expect(screen.getByRole('button', { name: '确认将识别我方主体填入我方主体' })).toBeDisabled()
 
-    fireEvent.click(screen.getByRole('button', { name: '确认新增供应商' }))
+    fireEvent.click(screen.getByRole('button', { name: '新建往来单位' }))
     const partyEditor = screen.getByText('新增往来单位', { selector: 'strong' }).closest('.richer-inline-create') as HTMLElement
     expect(within(partyEditor).getByLabelText('单位名称')).toHaveValue('识别供应商')
     expect(within(partyEditor).getByText('供应商')).toBeInTheDocument()
@@ -316,15 +319,66 @@ describe('Richer management accounting workspace', () => {
     fireEvent.change(within(partyEditor).getByLabelText('统一社会信用代码'), { target: { value: createdParty.taxId } })
     fireEvent.change(within(partyEditor).getByLabelText('联系人'), { target: { value: createdParty.contactName } })
     fireEvent.change(within(partyEditor).getByLabelText('联系电话'), { target: { value: createdParty.contactPhone } })
-    fireEvent.click(within(partyEditor).getByRole('button', { name: '保存并选中' }))
+    fireEvent.click(within(partyEditor).getByRole('button', { name: '保存往来单位' }))
     await waitFor(() => expect(screen.getByRole('combobox', { name: '选择供应商' })).toHaveValue(createdParty.id))
-    expect(screen.getByRole('combobox', { name: '选择识别供应商 对应供应商资料' })).toHaveValue(createdParty.id)
-    expect(screen.getByRole('button', { name: '确认将识别供应商填入供应商' })).toBeDisabled()
+    expect(screen.getByRole('combobox', { name: '选择识别供应商 对应往来单位资料' })).toHaveValue(createdParty.id)
+    expect(screen.getByRole('button', { name: '确认将识别供应商填入往来单位' })).toBeDisabled()
 
     const ownRequest = fetch.mock.calls.find(([input, init]) => String(input) === `${API}/own-entities` && init?.method === 'POST')![1]!
     expect(JSON.parse(String(ownRequest.body))).toEqual({ name: createdOwnEntity.name, shortName: createdOwnEntity.shortName, taxId: createdOwnEntity.taxId })
     const partyRequest = fetch.mock.calls.find(([input, init]) => String(input) === `${API}/parties` && init?.method === 'POST')![1]!
     expect(JSON.parse(String(partyRequest.body))).toEqual({ name: createdParty.name, taxId: createdParty.taxId, contactName: createdParty.contactName, contactPhone: createdParty.contactPhone, roles: ['supplier'] })
+  })
+
+  it('reviews every recognized value and creates a counterparty under an explicitly selected customer group', async () => {
+    const field = (value: string | null, sourceText: string | null = value) => ({ value, sourceText, confidence: value ? 'high' as const : 'low' as const })
+    const currentGroup = { id: 'cg-1', name: '广州客户集团', status: 'active' as const, createdAt: '', updatedAt: '' }
+    const otherGroup = { id: 'cg-2', name: '华东客户集团', status: 'active' as const, createdAt: '', updatedAt: '' }
+    const recognition = {
+      dealId: deal.id,
+      direction: 'sale' as const,
+      fields: {
+        contractNumber: field('SO-AI-WRONG', '合同编号：SO-AI-WRONG'), ownEntityName: field('上海自有贸易有限公司'), ownEntityTaxId: field('91310000TEST'),
+        counterpartyName: field('识别客户公司'), counterpartyTaxId: field('91320000CUSTOMER'), signedDate: field(null), effectiveDate: field(null), expiryDate: field(null),
+        currency: field('CNY'), quantity: field('10.000'), unitPrice: field('100.00'), taxBasis: field('tax_inclusive'), taxRate: field('13'), priceBasis: field('delivered'), paymentDays: field('30'), executionStartDate: field('2026-08-01'), executionEndDate: field('2026-08-31'),
+      },
+      directCosts: [{ label: field('识别费用'), amount: field('10.00') }], warnings: [], provider: 'deepseek' as const, model: 'deepseek-v4-flash',
+      matches: { ownEntityId: 'oe-1', partyId: null, partyMatchStatus: 'unresolved' as const },
+    }
+    const createdParty = { id: 'p-ai-customer', name: '人工修正客户公司', taxId: '91320000EDIT', customerGroupId: otherGroup.id, customerGroupName: otherGroup.name, roles: ['customer'], contactName: null, contactPhone: null, status: 'active' as const, createdAt: '', updatedAt: '' }
+    const fetch = mockApi({
+      [`${API}/customer-groups`]: { customerGroups: [currentGroup, otherGroup] },
+      [`POST ${API}/contract-recognitions`]: { recognition },
+      [`POST ${API}/parties`]: { party: createdParty },
+    })
+    render(<App />); await screen.findByText('预估经营毛利'); fireEvent.click(screen.getByRole('button', { name: '业务中心' })); fireEvent.click(screen.getByRole('button', { name: '新增合同' })); fireEvent.click(screen.getByRole('tab', { name: /销售合同/ })); fireEvent.click(screen.getByRole('button', { name: 'AI 识别合同' }))
+    fireEvent.change(screen.getByLabelText('合同内容'), { target: { value: '甲方：上海自有贸易有限公司；乙方：识别客户公司；合同编号 SO-AI-WRONG。' } }); fireEvent.click(screen.getByRole('button', { name: '开始识别' }))
+
+    expect(await screen.findByLabelText('识别文字：合同编号')).toHaveValue('SO-AI-WRONG')
+    fireEvent.change(screen.getByLabelText('识别文字：合同编号'), { target: { value: 'SO-AI-EDITED' } })
+    fireEvent.change(screen.getByLabelText('识别文字：合同数量'), { target: { value: '12.500' } })
+    fireEvent.change(screen.getByLabelText('识别文字：直接费用 1 费用项目'), { target: { value: '人工修正费用' } })
+    fireEvent.change(screen.getByLabelText('识别文字：直接费用 1 金额'), { target: { value: '25.00' } })
+    fireEvent.click(screen.getByRole('button', { name: '应用识别结果' }))
+    expect(screen.getByLabelText('合同编号')).toHaveValue('SO-AI-EDITED')
+    expect(screen.getByLabelText('合同数量')).toHaveValue('12.500')
+    expect(screen.getByLabelText('费用项目 1')).toHaveValue('人工修正费用')
+    expect(screen.getByLabelText('成本金额 1')).toHaveValue('25.00')
+
+    const counterpartyTarget = screen.getByRole('combobox', { name: '选择识别客户公司 填入位置' })
+    fireEvent.click(counterpartyTarget)
+    expect(screen.getByRole('option', { name: '往来单位' })).toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: '客户' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('option', { name: '往来单位' }))
+    fireEvent.click(screen.getByRole('button', { name: '新建往来单位' }))
+    const partyEditor = screen.getByText('新增往来单位', { selector: 'strong' }).closest('.richer-inline-create') as HTMLElement
+    fireEvent.change(within(partyEditor).getByLabelText('单位名称'), { target: { value: createdParty.name } })
+    fireEvent.change(within(partyEditor).getByLabelText('统一社会信用代码'), { target: { value: createdParty.taxId } })
+    fireEvent.click(within(partyEditor).getByRole('combobox', { name: '选择所属客户集团' })); fireEvent.click(screen.getByRole('option', { name: otherGroup.name }))
+    fireEvent.click(within(partyEditor).getByRole('button', { name: '保存往来单位' }))
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith(`${API}/parties`, expect.objectContaining({ method: 'POST' })))
+    const partyRequest = fetch.mock.calls.find(([input, init]) => String(input) === `${API}/parties` && init?.method === 'POST')![1]!
+    expect(JSON.parse(String(partyRequest.body))).toMatchObject({ name: createdParty.name, roles: ['customer'], customerGroupId: otherGroup.id })
   })
 
   it('shows an administrator-facing configuration status without exposing a key field', async () => {
@@ -378,9 +432,8 @@ describe('Richer management accounting workspace', () => {
     const choose = (label: string, option: RegExp) => { fireEvent.click(screen.getByRole('combobox', { name: label })); fireEvent.click(screen.getByRole('option', { name: option })) }
     choose('选择我方签约/开票抬头', /上海自营/); choose('选择供应商', /上海供应商/)
     fireEvent.change(screen.getByLabelText('合同编号'), { target: { value: 'PO-NEW' } }); fireEvent.change(screen.getByLabelText('合同数量'), { target: { value: '20' } }); fireEvent.change(screen.getByLabelText('合同单价'), { target: { value: '80' } }); fireEvent.change(screen.getByLabelText('履行开始日期'), { target: { value: '2026-08-01' } }); fireEvent.change(screen.getByLabelText('履行结束日期'), { target: { value: '2026-08-31' } })
-    fireEvent.click(screen.getByRole('button', { name: 'AI 识别合同' }))
-    fireEvent.change(screen.getByLabelText('合同文件'), { target: { files: [new File(['shared contract'], uploaded.fileName, { type: uploaded.mimeType })] } })
-    expect(screen.getByLabelText('双方盖章合同主件（可选）').closest('.file-input-field')).toHaveTextContent(uploaded.fileName)
+    fireEvent.change(screen.getByLabelText('合同附件（可选）'), { target: { files: [new File(['shared contract'], uploaded.fileName, { type: uploaded.mimeType })] } })
+    expect(screen.getByLabelText('合同附件（可选）').closest('.file-input-field')).toHaveTextContent(uploaded.fileName)
     fireEvent.click(screen.getByRole('button', { name: '保存采购合同草稿' }))
     await waitFor(() => expect(fetch).toHaveBeenCalledWith(`${API}/legal-contracts`, expect.objectContaining({ method: 'POST' })))
     await waitFor(() => expect(fetch).toHaveBeenCalledWith(`${API}/documents`, expect.objectContaining({ method: 'POST' })))
@@ -560,6 +613,36 @@ describe('Richer management accounting workspace', () => {
     mockApi({ [`${API}/trade-deals`]: { tradeDeals: [deal, secondDeal] }, [`POST ${API}/contract-recognitions`]: { recognition } }); render(<App />); await screen.findByText('预估经营毛利'); fireEvent.click(screen.getByRole('button', { name: '合同台账' })); fireEvent.click(screen.getByRole('button', { name: '新增合同' }))
     fireEvent.click(screen.getByRole('combobox', { name: '选择关联业务' })); fireEvent.click(screen.getByRole('option', { name: /标准铜精矿/ })); fireEvent.click(screen.getByRole('button', { name: 'AI 识别合同' })); fireEvent.change(screen.getByLabelText('合同内容'), { target: { value: '合同编号 PO-AI-STALE，关联广州客户标准铜精矿业务，合同内容用于切换业务回归测试。' } }); fireEvent.click(screen.getByRole('button', { name: '开始识别' })); expect(await screen.findByText(/识别完成，发现 1 个可回填字段/)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('combobox', { name: '选择关联业务' })); fireEvent.click(screen.getByRole('option', { name: /精铜/ })); expect(screen.queryByText(/识别完成，发现/)).not.toBeInTheDocument(); expect(screen.queryByRole('button', { name: '应用识别结果' })).not.toBeInTheDocument()
+  })
+  it('ignores an in-flight recognition result after switching contract direction', async () => {
+    const recognized = (value: string | null) => ({ value, sourceText: value, confidence: value ? 'high' as const : 'low' as const })
+    const recognition = { dealId: deal.id, direction: 'purchase' as const, fields: { contractNumber: recognized('PO-LATE'), ownEntityName: recognized(null), ownEntityTaxId: recognized(null), counterpartyName: recognized(null), counterpartyTaxId: recognized(null), signedDate: recognized(null), effectiveDate: recognized(null), expiryDate: recognized(null), currency: recognized(null), quantity: recognized(null), unitPrice: recognized(null), taxBasis: recognized(null), taxRate: recognized(null), priceBasis: recognized(null), paymentDays: recognized(null), executionStartDate: recognized(null), executionEndDate: recognized(null) }, directCosts: [], warnings: [], provider: 'deepseek' as const, model: 'deepseek-v4-flash', matches: { ownEntityId: null, partyId: null, partyMatchStatus: 'unresolved' as const } }
+    let resolveRecognition!: (response: Response) => void
+    const pendingRecognition = new Promise<Response>((resolve) => { resolveRecognition = resolve })
+    mockApi({ [`POST ${API}/contract-recognitions`]: () => pendingRecognition }); render(<App />)
+    await screen.findByText('预估经营毛利'); fireEvent.click(screen.getByRole('button', { name: '业务中心' })); fireEvent.click(screen.getByRole('button', { name: '新增合同' })); fireEvent.click(screen.getByRole('button', { name: 'AI 识别合同' }))
+    fireEvent.change(screen.getByLabelText('合同内容'), { target: { value: '采购合同识别请求正在进行中，此时切换到销售合同不应回写采购结果。' } }); fireEvent.click(screen.getByRole('button', { name: '开始识别' }))
+    fireEvent.click(screen.getByRole('tab', { name: /销售合同/ }))
+    resolveRecognition(new Response(JSON.stringify({ recognition }), { status: 200, headers: { 'content-type': 'application/json' } }))
+    await waitFor(() => expect(screen.getByRole('tab', { name: /销售合同/ })).toHaveAttribute('aria-selected', 'true'))
+    fireEvent.click(screen.getByRole('tab', { name: /采购合同/ }))
+    expect(screen.queryByText(/识别完成，发现/)).not.toBeInTheDocument(); expect(screen.queryByRole('button', { name: '应用识别结果' })).not.toBeInTheDocument()
+  })
+  it('ignores an in-flight recognition result after closing and reopening the contract workflow', async () => {
+    const recognized = (value: string | null) => ({ value, sourceText: value, confidence: value ? 'high' as const : 'low' as const })
+    const recognition = { dealId: deal.id, direction: 'purchase' as const, fields: { contractNumber: recognized('PO-CLOSED'), ownEntityName: recognized(null), ownEntityTaxId: recognized(null), counterpartyName: recognized(null), counterpartyTaxId: recognized(null), signedDate: recognized(null), effectiveDate: recognized(null), expiryDate: recognized(null), currency: recognized(null), quantity: recognized(null), unitPrice: recognized(null), taxBasis: recognized(null), taxRate: recognized(null), priceBasis: recognized(null), paymentDays: recognized(null), executionStartDate: recognized(null), executionEndDate: recognized(null) }, directCosts: [], warnings: [], provider: 'deepseek' as const, model: 'deepseek-v4-flash', matches: { ownEntityId: null, partyId: null, partyMatchStatus: 'unresolved' as const } }
+    let resolveRecognition!: (response: Response) => void
+    const pendingRecognition = new Promise<Response>((resolve) => { resolveRecognition = resolve })
+    mockApi({ [`POST ${API}/contract-recognitions`]: () => pendingRecognition }); render(<App />)
+    await screen.findByText('预估经营毛利'); fireEvent.click(screen.getByRole('button', { name: '业务中心' })); fireEvent.click(screen.getByRole('button', { name: '新增合同' })); fireEvent.click(screen.getByRole('button', { name: 'AI 识别合同' }))
+    fireEvent.change(screen.getByLabelText('合同内容'), { target: { value: '合同识别请求尚未完成，现在关闭弹窗后不应污染下一次合同录入会话。' } }); fireEvent.click(screen.getByRole('button', { name: '开始识别' })); fireEvent.click(screen.getByRole('button', { name: '关闭弹窗' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增合同' }))
+    await screen.findByRole('heading', { name: '新增采购或销售合同' })
+    await act(async () => {
+      resolveRecognition(new Response(JSON.stringify({ recognition }), { status: 200, headers: { 'content-type': 'application/json' } }))
+      await pendingRecognition
+    })
+    expect(screen.queryByText(/识别完成，发现/)).not.toBeInTheDocument(); expect(screen.queryByRole('button', { name: '应用识别结果' })).not.toBeInTheDocument()
   })
   it('renders a 401 as a PassAuth redirect and 403 as a durable access denial', async () => {
     vi.stubGlobal('fetch', vi.fn(() => json({ message: '请先登录 PassAuth' }, 401))); const first = render(<App />); expect(await screen.findByRole('heading', { name: 'PassAuth 登录' })).toBeInTheDocument(); first.unmount()
