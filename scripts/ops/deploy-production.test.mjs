@@ -3361,6 +3361,34 @@ test('mocked successful deployment commits current release and removes only the 
   }
 })
 
+test('successful deployment retains only the current and previous releases regardless of SHA ordering', async () => {
+  const fixture = await deployFixture()
+  const releases = path.join(fixture.remoteRoot, '.trada-deploy', 'releases')
+  const previousRelease = path.join(releases, 'zz-previous-release')
+  const staleReleases = [
+    path.join(releases, 'zzz-stale-release'),
+    path.join(releases, 'yyy-stale-release'),
+  ]
+  try {
+    await Promise.all([
+      mkdir(path.join(previousRelease, 'backend/apps/stoka'), { recursive: true }),
+      mkdir(path.join(previousRelease, 'backend/apps/richer'), { recursive: true }),
+      ...staleReleases.map((directory) => mkdir(directory, { recursive: true })),
+    ])
+    await writeFile(path.join(previousRelease, 'backend/apps/stoka/docker-compose.yml'), 'services: {}\n')
+    await writeFile(path.join(previousRelease, 'backend/apps/richer/docker-compose.yml'), 'services: {}\n')
+    await rm(path.join(fixture.remoteRoot, '.trada-deploy', 'current'))
+    await symlink(previousRelease, path.join(fixture.remoteRoot, '.trada-deploy', 'current'))
+
+    const result = runRemote(fixture)
+
+    assert.equal(result.status, 0, result.stderr)
+    assert.deepEqual((await readdir(releases)).sort(), ['test-release', 'zz-previous-release'])
+  } finally {
+    await rm(fixture.root, { recursive: true, force: true })
+  }
+})
+
 test('successful release reports cleanup failure with a warning and nonzero status without rollback', async () => {
   const fixture = await deployFixture()
   try {

@@ -1035,12 +1035,11 @@ cleanup_success_artifacts() {
   sudo docker image rm "$richer_candidate_image" >/dev/null 2>&1 || cleanup_status=1
   [[ "$richer_rollback_tag_created" != 1 ]] || sudo docker image rm "$richer_rollback_image" >/dev/null 2>&1 || cleanup_status=1
 
-  local kept=0 candidate candidates
-  if candidates="$(find "$releases_root" -mindepth 1 -maxdepth 1 -type d -print | sort -r)"; then
+  local candidate candidates
+  if candidates="$(find "$releases_root" -mindepth 1 -maxdepth 1 -type d -print)"; then
     while IFS= read -r candidate; do
       [[ -z "$candidate" ]] && continue
-      if [[ "$candidate" == "$release_root" || "$candidate" == "$previous_active_release" || "$kept" -lt 2 ]]; then
-        kept=$((kept + 1))
+      if [[ "$candidate" -ef "$release_root" || "$candidate" -ef "$previous_active_release" ]]; then
         continue
       fi
       rm -rf -- "$candidate" || cleanup_status=1
