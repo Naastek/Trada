@@ -126,6 +126,7 @@ describe('Richer management accounting workspace', () => {
   })
   it('lists legal contracts and opens a procurement or sales contract form from its deal', async () => {
     mockApi(); render(<App />); await screen.findByText('预估经营毛利'); fireEvent.click(screen.getByRole('button', { name: '业务中心' }))
+    expect(screen.queryByText('业务绑定客户并归集采购、销售合同；按客户、品类、品名、负责人或编码定位')).not.toBeInTheDocument()
     expect(await screen.findByText('PO-001')).toBeInTheDocument(); expect(screen.getByText('上游合同')).toBeInTheDocument(); expect(screen.getAllByText('上海供应商').length).toBeGreaterThan(0)
     fireEvent.click(screen.getByRole('button', { name: '新增合同' })); expect(await screen.findByRole('heading', { name: '新增采购或销售合同' })).toBeInTheDocument(); expect(screen.getByRole('tab', { name: /采购合同/ })).toBeInTheDocument(); expect(screen.getByRole('tab', { name: /销售合同/ })).toBeInTheDocument(); expect(screen.getByLabelText('合同编号')).toBeInTheDocument()
     expect(screen.getByRole('combobox', { name: '选择我方签约/开票抬头' })).toBeInTheDocument()
@@ -134,6 +135,28 @@ describe('Richer management accounting workspace', () => {
     expect(purchaseTab).toHaveAttribute('tabindex', '0'); expect(saleTab).toHaveAttribute('tabindex', '-1')
     fireEvent.keyDown(purchaseTab, { key: 'ArrowRight' })
     expect(saleTab).toHaveAttribute('aria-selected', 'true'); expect(saleTab).toHaveAttribute('tabindex', '0'); expect(saleTab).toHaveFocus()
+  })
+
+  it('creates and selects a name-only own entity from the contract heading selector', async () => {
+    const createdOwnEntity = { id: 'oe-new', name: '杭州贸易主体有限公司', shortName: null, taxId: null, status: 'active', createdAt: '', updatedAt: '' }
+    const fetch = mockApi({ [`POST ${API}/own-entities`]: { ownEntity: createdOwnEntity } }); render(<App />)
+    await screen.findByText('预估经营毛利'); fireEvent.click(screen.getByRole('button', { name: '业务中心' })); fireEvent.click(screen.getByRole('button', { name: '新增合同' }))
+    fireEvent.click(screen.getByRole('combobox', { name: '选择我方签约/开票抬头' })); fireEvent.click(screen.getByRole('button', { name: '新增主体' }))
+
+    const inlineEditor = screen.getByText('新增主体', { selector: 'strong' }).closest('.richer-inline-create') as HTMLElement
+    expect(screen.getByRole('button', { name: '保存采购合同草稿' })).toBeDisabled()
+    expect(within(inlineEditor).getByLabelText('主体名称')).toBeRequired()
+    expect(within(inlineEditor).getByText('主体简称和统一社会信用代码可在资料中心补充。')).toBeInTheDocument()
+    fireEvent.change(within(inlineEditor).getByLabelText('主体名称'), { target: { value: createdOwnEntity.name } })
+    fireEvent.click(within(inlineEditor).getByRole('button', { name: '保存主体' }))
+
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith(`${API}/own-entities`, expect.objectContaining({ method: 'POST' })))
+    const request = fetch.mock.calls.find(([input, init]) => String(input) === `${API}/own-entities` && init?.method === 'POST')![1]!
+    expect(JSON.parse(String(request.body))).toEqual({ name: createdOwnEntity.name })
+    await waitFor(() => expect(screen.getByRole('combobox', { name: '选择我方签约/开票抬头' })).toHaveValue(createdOwnEntity.id))
+    fireEvent.click(screen.getByRole('button', { name: '取消' }))
+    fireEvent.click(screen.getByRole('button', { name: '资料中心' })); fireEvent.click(screen.getByRole('tab', { name: /自有主体/ }))
+    expect(screen.getByText(createdOwnEntity.name)).toBeInTheDocument()
   })
 
   it('saves one contract side without forcing the back-to-back peer and refreshes on completion', async () => {
@@ -304,7 +327,7 @@ describe('Richer management accounting workspace', () => {
     expect(screen.getByText('TD-001')).toBeInTheDocument()
     fireEvent.keyDown(screen.getByRole('tab', { name: /业务清单/ }), { key: 'ArrowRight' })
     expect(screen.getByRole('tab', { name: /自有主体/ })).toHaveAttribute('tabindex', '0')
-    fireEvent.click(screen.getByRole('tab', { name: /自有主体/ })); expect(screen.getByText('上海自有贸易有限公司')).toBeInTheDocument(); expect(screen.getByRole('button', { name: '新增自有主体' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('tab', { name: /自有主体/ })); expect(screen.getByText('上海自有贸易有限公司')).toBeInTheDocument(); expect(screen.getByRole('button', { name: '新增主体' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('tab', { name: /品类/ })); expect(screen.getByText('铜精矿')).toBeInTheDocument(); expect(screen.getAllByText('1', { selector: 'td' }).length).toBeGreaterThan(0)
     fireEvent.click(screen.getByRole('tab', { name: /产品信息/ })); expect(screen.getByText('CU-001')).toBeInTheDocument(); expect(screen.getByText('Cu 25%')).toBeInTheDocument()
   })
