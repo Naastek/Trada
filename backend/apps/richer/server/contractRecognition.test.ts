@@ -60,4 +60,19 @@ describe('DeepSeek contract recognition', () => {
     await expect(recognizeWith(new Response(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: 'not-json' } }] }), { status: 200 }))).rejects.toMatchObject({ status: 502 })
     await expect(recognizeWith(new Response('{}', { status: 429 }))).rejects.toMatchObject({ status: 503 })
   })
+
+  it('reserves the supported output budget for a complete structured contract result', async () => {
+    const fetchImpl = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as { max_tokens?: number }
+      return body.max_tokens === 8_192
+        ? new Response(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: responseContent() } }] }), { status: 200 })
+        : new Response(JSON.stringify({ choices: [{ finish_reason: 'length', message: { content: '{"fields":{' } }] }), { status: 200 })
+    })
+    const recognizer = createDeepSeekContractRecognizer({ apiKey: 'key', baseUrl: 'https://api.deepseek.com', model: 'deepseek-v4-flash', timeoutMs: 5_000, fetchImpl })
+
+    await expect(recognizer.recognize({ direction: 'purchase', contractText })).resolves.toMatchObject({
+      fields: { contractNumber: { value: 'PO-2026-001' } },
+    })
+    expect(fetchImpl).toHaveBeenCalledOnce()
+  })
 })
