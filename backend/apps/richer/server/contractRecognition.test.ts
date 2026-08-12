@@ -134,6 +134,24 @@ describe('DeepSeek contract recognition', () => {
     expect(fetchImpl).toHaveBeenCalledOnce()
   })
 
+  it('disables DeepSeek thinking mode so deterministic extraction does not exhaust the request deadline', async () => {
+    const fetchImpl = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as { thinking?: { type?: string } }
+      if (body.thinking?.type === 'disabled') {
+        return new Response(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: responseContent() } }] }), { status: 200 })
+      }
+      return await new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(Object.assign(new Error('The operation was aborted'), { name: 'AbortError' })), { once: true })
+      })
+    })
+    const recognizer = createDeepSeekContractRecognizer({ apiKey: 'key', baseUrl: 'https://api.deepseek.com', model: 'deepseek-v4-flash', timeoutMs: 20, fetchImpl })
+
+    await expect(recognizer.recognize({ direction: 'purchase', contractText })).resolves.toMatchObject({
+      fields: { contractNumber: { value: 'PO-2026-001' } },
+    })
+    expect(fetchImpl).toHaveBeenCalledOnce()
+  })
+
   it('retries one truncated response with stricter compact-output instructions', async () => {
     const requestBodies: Array<{ messages: Array<{ role: string; content: string }>; max_tokens: number }> = []
     const requestSignals: Array<AbortSignal | null | undefined> = []

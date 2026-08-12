@@ -211,6 +211,7 @@ export function createDeepSeekContractRecognizer(options: DeepSeekContractRecogn
                 ...(attempt === 2 ? [{ role: 'user', content: retryReason === 'truncated' ? '上一次输出被截断。请重新提取，只输出紧凑 JSON；严格使用最短 sourceText，不复述合同，不添加解释。' : '上一次响应无法解析。请重新提取，只输出一个完整、紧凑的 JSON 对象；严格使用最短 sourceText，不复述合同，不添加解释。' }] : []),
               ],
               response_format: { type: 'json_object' },
+              thinking: { type: 'disabled' },
               temperature: 0,
               max_tokens: 8_192,
             }),
