@@ -36,6 +36,10 @@ services:
       PLATFORM_SESSION_COOKIE_NAME: passauth_session
       RICHER_STORAGE_DIR: /app/storage
       RICHER_BACKUP_DIR: /app/backups
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      DEEPSEEK_BASE_URL: ${DEEPSEEK_BASE_URL:-https://api.deepseek.com}
+      DEEPSEEK_MODEL: ${DEEPSEEK_MODEL:-deepseek-v4-flash}
+      DEEPSEEK_TIMEOUT_MS: ${DEEPSEEK_TIMEOUT_MS:-45000}
     ports:
       - "127.0.0.1:${RICHER_PORT:-8795}:8795"
     volumes:

@@ -9,7 +9,7 @@ export type Product = { id: string; code: string; name: string; categoryId: stri
 export type LinkedType = 'party' | 'trade_deal' | 'execution' | 'settlement_period' | 'legal_contract'
 
 export type Actor = { authUserId: string; username: string; displayName: string; role: RicherRole; isPlatformAdmin: boolean }
-export type Capabilities = { manageMasterData: boolean; createDeals: boolean; assignDealOwners: boolean; recordExecutions: boolean; recordFreight: boolean; manageContracts: boolean; uploadDocuments: boolean; settle: boolean; rebuildReporting: boolean; viewAudit: boolean; globalReporting: boolean }
+export type Capabilities = { manageMasterData: boolean; createDeals: boolean; assignDealOwners: boolean; recordExecutions: boolean; recordFreight: boolean; manageContracts: boolean; recognizeContracts?: boolean; uploadDocuments: boolean; settle: boolean; rebuildReporting: boolean; viewAudit: boolean; globalReporting: boolean }
 export type OwnerProfile = { authUserId: string; displayName: string; role: RicherRole }
 export type Party = { id: string; name: string; taxId: string | null; roles: PartyRole[]; contactName: string | null; contactPhone: string | null; status: 'active' | 'inactive'; createdAt: string; updatedAt: string }
 export type DealTerms = { version: number; taxBasis: 'tax_inclusive' | 'tax_exclusive'; purchasePartyId: string; salePartyId: string; purchaseUnitPrice: string; saleUnitPrice: string; purchaseTaxRate: string | null; saleTaxRate: string | null; purchasePriceBasis: 'delivered' | 'ex_works'; salePriceBasis: 'delivered' | 'ex_works'; purchasePaymentDays: number; salePaymentDays: number; directCosts: Array<{ id: string; label: string; amount: string; allocationPolicy: 'quantity' }>; createdAt: string }
@@ -17,6 +17,17 @@ export type TradeDeal = { id: string; code: string; customerPartyId: string | nu
 export type ContractStatus = 'draft' | 'effective' | 'terminated' | 'expired' | 'archived'
 export type ContractAmendmentType = 'initial' | 'administrative' | 'content_update' | 'renewal' | 'termination'
 export type ContractDirectCost = { id: string; label: string; amount: string; allocationPolicy: 'quantity' }
+export type RecognizedContractField = { value: string | null; sourceText: string | null; confidence: 'high' | 'medium' | 'low' }
+export type ContractRecognition = {
+  dealId: string
+  direction: 'purchase' | 'sale'
+  fields: Record<'contractNumber' | 'ownEntityName' | 'ownEntityTaxId' | 'counterpartyName' | 'counterpartyTaxId' | 'signedDate' | 'effectiveDate' | 'expiryDate' | 'currency' | 'quantity' | 'unitPrice' | 'taxBasis' | 'taxRate' | 'priceBasis' | 'paymentDays' | 'executionStartDate' | 'executionEndDate', RecognizedContractField>
+  directCosts: Array<{ label: RecognizedContractField; amount: RecognizedContractField }>
+  warnings: string[]
+  provider: 'deepseek'
+  model: string
+  matches: { ownEntityId: string | null; partyId: string | null; partyMatchStatus: 'matched' | 'mismatch' | 'unresolved' }
+}
 export type ContractCommercial = { ownEntityId: string | null; partyId: string; currency: Currency | null; quantity: string | null; unitPrice: string | null; taxBasis: 'tax_inclusive' | 'tax_exclusive' | null; taxRate: string | null; priceBasis: 'delivered' | 'ex_works' | null; paymentDays: number | null; executionStartDate: string | null; executionEndDate: string | null; directCosts: ContractDirectCost[] }
 export type LegalContractRevision = ContractCommercial & { id: string; contractId: string; revisionNumber: number; amendmentType: ContractAmendmentType; changeReason: string; contractNumber: string; signedDate: string | null; effectiveDate: string | null; expiryDate: string | null; status: ContractStatus; createdByAuthUserId: string; createdAt: string }
 export type LegalContract = ContractCommercial & { id: string; dealId: string; direction: 'purchase' | 'sale'; contractNumber: string; signedDate: string | null; effectiveDate: string | null; expiryDate: string | null; status: ContractStatus; currentRevision: number; revisions: LegalContractRevision[]; createdAt: string; updatedAt: string }
@@ -111,6 +122,7 @@ export const richerApi = {
   updateDeal: async (id: string, payload: { customerPartyId?: string; productId?: string; ownerAuthUserId?: string }) => unwrap<TradeDeal>(await request<unknown>(`/trade-deals/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(payload) }), 'tradeDeal'),
   deleteDeal: async (id: string) => request<void>(`/trade-deals/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   legalContracts: async () => listEnvelope<LegalContract>(await request<unknown>('/legal-contracts'), 'legalContracts'),
+  recognizeContract: async (payload: { dealId: string; direction: 'purchase' | 'sale'; contractText: string }) => unwrap<ContractRecognition>(await request<unknown>('/contract-recognitions', { method: 'POST', body: JSON.stringify(payload) }), 'recognition'),
   createLegalContract: async (payload: ContractCommercialInput & { dealId: string; direction: 'purchase' | 'sale'; contractNumber: string; signedDate?: string; effectiveDate?: string; expiryDate?: string }) => unwrap<LegalContract>(await request<unknown>('/legal-contracts', { method: 'POST', body: JSON.stringify(payload) }), 'legalContract'),
   reviseLegalContract: async (id: string, payload: Partial<ContractCommercialInput> & { amendmentType: Exclude<ContractAmendmentType, 'initial'>; changeReason: string; contractNumber: string; signedDate?: string; effectiveDate?: string; expiryDate?: string; fileName?: string; mimeType?: string; base64?: string }) => unwrap<LegalContract>(await request<unknown>(`/legal-contracts/${encodeURIComponent(id)}/revisions`, { method: 'POST', body: JSON.stringify(payload) }), 'legalContract'),
   activateLegalContract: async (id: string) => unwrap<LegalContract>(await request<unknown>(`/legal-contracts/${encodeURIComponent(id)}/activate`, { method: 'POST' }), 'legalContract'),

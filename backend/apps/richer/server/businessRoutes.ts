@@ -21,6 +21,8 @@ import type { DocumentStorage } from './documentStorage.js'
 import { HttpError } from './httpError.js'
 import type { ProfileRepository } from './profileRepository.js'
 import { dateString, decimalString, enumValue, integerValue, objectValue, stringArray, stringValue } from './validation.js'
+import type { ContractRecognizer, RecognizedField } from './contractRecognition.js'
+import type { OwnEntity, Party, TradeDeal } from './domain.js'
 
 function idempotencyKey(request: express.Request, body: Record<string, unknown>) {
   return request.get('Idempotency-Key')?.trim() || stringValue(body.idempotencyKey, 'idempotencyKey', { required: false, max: 160 }) || ''
@@ -28,6 +30,54 @@ function idempotencyKey(request: express.Request, body: Record<string, unknown>)
 function requireMasterData(actor: ReturnType<typeof requireRicherActor>) { if (!canManageMasterData(actor)) throw new HttpError(403, '需要 Richer 管理员或财务角色') }
 function requireSettlement(actor: ReturnType<typeof requireRicherActor>) { if (!canSettle(actor)) throw new HttpError(403, '需要 Richer 管理员或财务角色') }
 function requiredString(value: unknown, field: string) { if (typeof value !== 'string' || !value.trim()) throw new HttpError(400, `${field} 不能为空`); return value.trim() }
+
+function normalizedIdentity(value: string | null | undefined) {
+  return value?.normalize('NFKC').replace(/[\s·•]/gu, '').toUpperCase() || ''
+}
+
+function exactIdentityMatch<T extends { id: string; name: string; taxId: string | null }>(name: RecognizedField, taxId: RecognizedField, candidates: T[]) {
+  const recognizedTaxId = normalizedIdentity(taxId.value)
+  const recognizedName = normalizedIdentity(name.value)
+  const matches = candidates.filter((candidate) =>
+    (recognizedTaxId && normalizedIdentity(candidate.taxId) === recognizedTaxId)
+    || (recognizedName && normalizedIdentity(candidate.name) === recognizedName),
+  )
+  return matches.length === 1 ? matches[0] : null
+}
+
+function recognitionMatchesForDeal(
+  direction: 'purchase' | 'sale',
+  deal: TradeDeal,
+  fields: Awaited<ReturnType<ContractRecognizer['recognize']>>['fields'],
+  ownEntities: OwnEntity[],
+  parties: Party[],
+) {
+  const warnings: string[] = []
+  const ownEntity = exactIdentityMatch(fields.ownEntityName, fields.ownEntityTaxId, ownEntities.filter((row) => row.status === 'active'))
+  if ((fields.ownEntityName.value || fields.ownEntityTaxId.value) && !ownEntity) warnings.push('识别到的我方主体未能唯一匹配启用中的自有主体，请人工选择')
+  if (direction === 'sale') {
+    const expectedCustomer = parties.find((row) => row.id === deal.customerPartyId) ?? null
+    const hasRecognizedCounterparty = Boolean(fields.counterpartyName.value || fields.counterpartyTaxId.value)
+    const matchesExpected = expectedCustomer
+      ? exactIdentityMatch(fields.counterpartyName, fields.counterpartyTaxId, [expectedCustomer]) !== null
+      : false
+    if (hasRecognizedCounterparty && !matchesExpected) warnings.push('销售合同相对方与关联业务客户不一致，请核对合同和业务')
+    return {
+      ownEntityId: ownEntity?.id ?? null,
+      partyId: deal.customerPartyId,
+      partyMatchStatus: !hasRecognizedCounterparty ? 'unresolved' as const : matchesExpected ? 'matched' as const : 'mismatch' as const,
+      warnings,
+    }
+  }
+  const supplier = exactIdentityMatch(fields.counterpartyName, fields.counterpartyTaxId, parties.filter((row) => row.status === 'active' && row.roles.includes('supplier')))
+  if ((fields.counterpartyName.value || fields.counterpartyTaxId.value) && !supplier) warnings.push('识别到的供应商未能唯一匹配启用中的供应商，请人工选择或新增往来单位')
+  return {
+    ownEntityId: ownEntity?.id ?? null,
+    partyId: supplier?.id ?? null,
+    partyMatchStatus: supplier ? 'matched' as const : 'unresolved' as const,
+    warnings,
+  }
+}
 
 function parseParty(value: unknown): CreatePartyInput {
   const body = objectValue(value)
@@ -125,13 +175,13 @@ function parseConfirm(request: express.Request): ConfirmSettlementInput {
   return { idempotencyKey: idempotencyKey(request, body), lines }
 }
 
-export function createBusinessRouter(repository: RicherBusinessRepository, storage: DocumentStorage, profiles?: ProfileRepository) {
+export function createBusinessRouter(repository: RicherBusinessRepository, storage: DocumentStorage, profiles?: ProfileRepository, contractRecognizer?: ContractRecognizer) {
   const router = express.Router()
   router.get('/bootstrap', async (request: RicherAuthenticatedRequest, response) => {
     const actor = requireRicherActor(request)
     const manageMasterData = canManageMasterData(actor)
     const settle = canSettle(actor)
-    response.json({ actor, capabilities: { manageMasterData, createDeals: true, assignDealOwners: manageMasterData, recordExecutions: true, recordFreight: true, manageContracts: true, uploadDocuments: true, settle, rebuildReporting: settle, viewAudit: actor.role === 'admin', globalReporting: actor.role !== 'sales' }, currencies: ['CNY', 'USD', 'HKD', 'EUR'], taxBasisRequired: true })
+    response.json({ actor, capabilities: { manageMasterData, createDeals: true, assignDealOwners: manageMasterData, recordExecutions: true, recordFreight: true, manageContracts: true, recognizeContracts: Boolean(contractRecognizer), uploadDocuments: true, settle, rebuildReporting: settle, viewAudit: actor.role === 'admin', globalReporting: actor.role !== 'sales' }, currencies: ['CNY', 'USD', 'HKD', 'EUR'], taxBasisRequired: true })
   })
   router.get('/profiles', async (request: RicherAuthenticatedRequest, response) => {
     const actor = requireRicherActor(request); requireMasterData(actor)
@@ -181,6 +231,21 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
   router.get('/freight-orders', async (request: RicherAuthenticatedRequest, response) => response.json({ freightOrders: await repository.listFreight(requireRicherActor(request)) }))
   router.post('/freight-orders', async (request: RicherAuthenticatedRequest, response) => response.status(201).json({ freightOrder: await repository.createFreight(parseFreight(request), requireRicherActor(request)) }))
   router.get('/legal-contracts', async (request: RicherAuthenticatedRequest, response) => response.json({ legalContracts: await repository.listLegalContracts(requireRicherActor(request), typeof request.query.dealId === 'string' ? request.query.dealId : undefined) }))
+  router.post('/contract-recognitions', async (request: RicherAuthenticatedRequest, response) => {
+    const actor = requireRicherActor(request)
+    if (!contractRecognizer) throw new HttpError(503, 'DeepSeek 合同识别尚未配置')
+    const body = objectValue(request.body)
+    const dealId = stringValue(body.dealId, 'dealId', { max: 120 })!
+    const direction = enumValue(body.direction, 'direction', ['purchase', 'sale'] as const)
+    const contractText = stringValue(body.contractText, 'contractText', { max: 60_000 })!
+    const deal = await repository.getDeal(dealId, actor)
+    if (!deal) throw new HttpError(404, '业务不存在')
+    if (direction === 'sale' && !deal.customerPartyId) throw new HttpError(409, '历史业务必须先补绑客户，才能识别销售合同')
+    const recognition = await contractRecognizer.recognize({ direction, contractText })
+    const [ownEntities, parties] = await Promise.all([repository.listOwnEntities(actor), repository.listParties(actor)])
+    const matches = recognitionMatchesForDeal(direction, deal, recognition.fields, ownEntities, parties)
+    response.json({ recognition: { ...recognition, dealId, direction, matches: { ownEntityId: matches.ownEntityId, partyId: matches.partyId, partyMatchStatus: matches.partyMatchStatus }, warnings: [...new Set([...recognition.warnings, ...matches.warnings])] } })
+  })
   router.post('/legal-contracts', async (request: RicherAuthenticatedRequest, response) => response.status(201).json({ legalContract: await repository.createLegalContract(parseLegalContract(request.body), requireRicherActor(request)) }))
   router.post('/legal-contracts/:id/revisions', async (request: RicherAuthenticatedRequest, response) => {
     const actor = requireRicherActor(request); const body = objectValue(request.body); const input = parseContractRevision(body); if (input.amendmentType === 'termination') requireSettlement(actor)

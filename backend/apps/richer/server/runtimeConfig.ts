@@ -16,6 +16,12 @@ export type RicherRuntimeConfig = {
   platformSessionCookieName: string
   storageDir: string
   backupDir: string
+  deepSeek: {
+    apiKey: string
+    baseUrl: string
+    model: string
+    timeoutMs: number
+  } | null
 }
 
 export function loadRuntimeConfig(env: NodeJS.ProcessEnv = process.env): RicherRuntimeConfig {
@@ -57,6 +63,21 @@ export function loadRuntimeConfig(env: NodeJS.ProcessEnv = process.env): RicherR
   const backupDir = path.resolve(env.RICHER_BACKUP_DIR?.trim() || './data/richer/backups')
   if (storageDir === backupDir || storageDir.startsWith(`${backupDir}${path.sep}`) || backupDir.startsWith(`${storageDir}${path.sep}`)) throw new Error('Richer 上传目录和备份目录必须隔离')
   const isProductionLike = isProductionLikeEnvironment(env.NODE_ENV?.trim().toLowerCase() || 'development')
+  const deepSeekApiKey = env.DEEPSEEK_API_KEY?.trim()
+  let deepSeek: RicherRuntimeConfig['deepSeek'] = null
+  if (deepSeekApiKey) {
+    const baseUrlValue = env.DEEPSEEK_BASE_URL?.trim() || 'https://api.deepseek.com'
+    let baseUrl: URL
+    try { baseUrl = new URL(baseUrlValue) } catch { throw new Error('DEEPSEEK_BASE_URL 必须是有效 URL') }
+    if (baseUrl.username || baseUrl.password || baseUrl.search || baseUrl.hash) throw new Error('DEEPSEEK_BASE_URL 不能包含认证信息、查询参数或片段')
+    if (isProductionLike && baseUrl.protocol !== 'https:') throw new Error('DEEPSEEK_BASE_URL 在生产环境必须使用 HTTPS')
+    const model = env.DEEPSEEK_MODEL?.trim() || 'deepseek-v4-flash'
+    if (!/^[a-zA-Z0-9._-]{1,100}$/.test(model)) throw new Error('DEEPSEEK_MODEL 无效')
+    const timeoutMs = Number.parseInt(env.DEEPSEEK_TIMEOUT_MS?.trim() || '45000', 10)
+    if (!Number.isInteger(timeoutMs) || timeoutMs < 1_000 || timeoutMs > 120_000) throw new Error('DEEPSEEK_TIMEOUT_MS 必须在 1000 到 120000 之间')
+    if (isProductionLike) assertStrongProductionSecret('DEEPSEEK_API_KEY', deepSeekApiKey)
+    deepSeek = { apiKey: deepSeekApiKey, baseUrl: baseUrl.toString(), model, timeoutMs }
+  }
   if (isProductionLike) {
     assertStrongProductionSecret('TRADA_INTERNAL_TOKEN', internalPlatformToken)
     assertStrongProductionSecret('RICHER_DATABASE_URL password', decodeURIComponent(parsedDatabaseUrl.password))
@@ -74,6 +95,7 @@ export function loadRuntimeConfig(env: NodeJS.ProcessEnv = process.env): RicherR
     platformSessionCookieName: env.PLATFORM_SESSION_COOKIE_NAME?.trim() || 'passauth_session',
     storageDir,
     backupDir,
+    deepSeek,
   }
 }
 

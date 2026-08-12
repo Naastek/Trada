@@ -57,4 +57,12 @@ describe('Richer runtime config', () => {
   it('fails closed without the PassAuth module-access endpoint', () => {
     expect(() => loadRuntimeConfig({ RICHER_DATABASE_URL: 'postgresql://richer:secret@127.0.0.1:5432/richer', RICHER_DATABASE_NAME: 'richer', RICHER_DATABASE_USER: 'richer' })).toThrow('PLATFORM_AUTH_VERIFY_URL')
   })
+
+  it('keeps DeepSeek optional and validates configured provider settings', () => {
+    const base = { RICHER_DATABASE_URL: 'postgresql://richer:secret@127.0.0.1:5432/richer', RICHER_DATABASE_NAME: 'richer', RICHER_DATABASE_USER: 'richer', PLATFORM_AUTH_VERIFY_URL: 'http://127.0.0.1:5176/internal/passauth/module-access' }
+    expect(loadRuntimeConfig(base).deepSeek).toBeNull()
+    expect(loadRuntimeConfig({ ...base, DEEPSEEK_API_KEY: 'development-key' }).deepSeek).toMatchObject({ baseUrl: 'https://api.deepseek.com/', model: 'deepseek-v4-flash', timeoutMs: 45_000 })
+    expect(() => loadRuntimeConfig({ ...base, DEEPSEEK_API_KEY: 'development-key', DEEPSEEK_TIMEOUT_MS: '999' })).toThrow('DEEPSEEK_TIMEOUT_MS')
+    expect(() => loadRuntimeConfig({ ...base, NODE_ENV: 'production', RICHER_DATABASE_URL: `postgresql://richer:${'D'.repeat(40)}@127.0.0.1:5432/richer`, TRADA_INTERNAL_TOKEN: 'T'.repeat(40), RICHER_STORAGE_DIR: '/var/lib/richer/storage', RICHER_BACKUP_DIR: '/var/backups/richer', DEEPSEEK_API_KEY: 'K'.repeat(40), DEEPSEEK_BASE_URL: 'http://api.deepseek.com' })).toThrow('HTTPS')
+  })
 })

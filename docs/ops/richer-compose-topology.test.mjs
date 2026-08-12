@@ -33,6 +33,12 @@ test('Richer container verifies PassAuth through the host gateway in required mo
   assert.doesNotMatch(compose, /PLATFORM_AUTH_VERIFY_URL:\s+http:\/\/127\.0\.0\.1/)
 })
 
+test('Richer injects DeepSeek configuration without embedding a secret', () => {
+  assert.match(compose, /DEEPSEEK_API_KEY:\s+\$\{DEEPSEEK_API_KEY:-\}/)
+  assert.match(compose, /DEEPSEEK_BASE_URL:\s+\$\{DEEPSEEK_BASE_URL:-https:\/\/api\.deepseek\.com\}/)
+  assert.doesNotMatch(compose, /DEEPSEEK_API_KEY:\s+(?:sk-|[A-Za-z0-9_-]{24,})/)
+})
+
 test('Richer image runs generated migrations before the compiled server', () => {
   assert.match(dockerfile, /npm run db:migrate:server && npm run start/)
   assert.match(dockerfile, /COPY --from=build \/app\/backend\/apps\/richer\/drizzle/)
