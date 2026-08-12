@@ -24,6 +24,69 @@ describe.skipIf(!enabled)('Richer PostgreSQL restart persistence', () => {
   })
   afterAll(async () => { await pool.end() })
 
+  it('deletes only empty businesses without losing the deletion audit trail', async () => {
+    const repository = new PostgresRicherBusinessRepository(pool)
+    const suffix = `${Date.now()}-${Math.random().toString(16).slice(2)}`
+    const customer = await repository.createParty({ name: `删除测试客户-${suffix}`, roles: ['customer'] }, actor)
+    const category = await repository.createCategory(`删除测试品类-${suffix}`, actor)
+    const product = await repository.createProduct({ code: `DELETE-${suffix}`, name: '删除测试品名', categoryId: category.id, unit: '吨' }, actor)
+    const empty = await repository.createDeal({ productId: product.id, customerPartyId: customer.id, ownerAuthUserId: actor.authUserId }, actor)
+
+    await expect(repository.deleteDeal(empty.id, actor)).resolves.toBeUndefined()
+    await expect(repository.getDeal(empty.id, actor)).resolves.toBeNull()
+    expect(await repository.listAudit(actor)).toContainEqual(expect.objectContaining({ action: 'trade_deal.deleted', targetId: empty.id }))
+
+    const documented = await repository.createDeal({ productId: product.id, customerPartyId: customer.id, ownerAuthUserId: actor.authUserId }, actor)
+    await repository.insertDocument({ fileName: 'business.pdf', mimeType: 'application/pdf', byteSize: 10, sha256: `delete-${suffix}`, storageKey: `delete-${suffix}`, linkedType: 'trade_deal', linkedId: documented.id, ownerAuthUserId: actor.authUserId }, actor)
+    await expect(repository.deleteDeal(documented.id, actor)).rejects.toMatchObject({ status: 409, message: '业务已有合同、订单、对账或文件，不能删除' })
+  })
+
+  it('serializes business deletion against direct document insertion without orphaning links', async () => {
+    const deleteRepository = new PostgresRicherBusinessRepository(pool)
+    const documentRepository = new PostgresRicherBusinessRepository(pool)
+    const suffix = `${Date.now()}-${Math.random().toString(16).slice(2)}`
+    const customer = await deleteRepository.createParty({ name: `并发删除客户-${suffix}`, roles: ['customer'] }, actor)
+    const category = await deleteRepository.createCategory(`并发删除品类-${suffix}`, actor)
+    const product = await deleteRepository.createProduct({ code: `DELETE-RACE-${suffix}`, name: '并发删除品名', categoryId: category.id, unit: '吨' }, actor)
+    const deal = await deleteRepository.createDeal({ productId: product.id, customerPartyId: customer.id, ownerAuthUserId: actor.authUserId }, actor)
+    const storageKey = `delete-race-${suffix}`
+    const blocker = await pool.connect()
+    let blockerCommitted = false
+
+    try {
+      await blocker.query('begin')
+      await blocker.query('select id from trade_deals where id=$1 for update', [deal.id])
+      const deletion = deleteRepository.deleteDeal(deal.id, actor)
+      const insertion = documentRepository.insertDocument({ fileName: 'race.pdf', mimeType: 'application/pdf', byteSize: 10, sha256: storageKey, storageKey, linkedType: 'trade_deal', linkedId: deal.id, ownerAuthUserId: actor.authUserId }, actor)
+
+      let blockedWriters = 0
+      for (let attempt = 0; attempt < 100 && blockedWriters < 2; attempt += 1) {
+        blockedWriters = Number((await pool.query<{ count: string }>("select count(*)::text count from pg_stat_activity where datname=current_database() and pid<>pg_backend_pid() and wait_event_type='Lock' and query like '%trade_deals td where%'")).rows[0]!.count)
+        if (blockedWriters < 2) await new Promise((resolve) => setTimeout(resolve, 10))
+      }
+      await blocker.query('commit')
+      blockerCommitted = true
+
+      const results = await Promise.allSettled([deletion, insertion])
+      expect(blockedWriters).toBeGreaterThanOrEqual(2)
+      expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1)
+      const dealCount = Number((await pool.query<{ count: string }>('select count(*)::text count from trade_deals where id=$1', [deal.id])).rows[0]!.count)
+      const linkCount = Number((await pool.query<{ count: string }>("select count(*)::text count from document_links where linked_type='trade_deal' and linked_id=$1", [deal.id])).rows[0]!.count)
+      const documentCount = Number((await pool.query<{ count: string }>('select count(*)::text count from documents where storage_key=$1', [storageKey])).rows[0]!.count)
+
+      if (results[0].status === 'fulfilled') {
+        expect(results[1]).toMatchObject({ status: 'rejected', reason: expect.objectContaining({ status: 404 }) })
+        expect({ dealCount, linkCount, documentCount }).toEqual({ dealCount: 0, linkCount: 0, documentCount: 0 })
+      } else {
+        expect(results[0]).toMatchObject({ status: 'rejected', reason: expect.objectContaining({ status: 409 }) })
+        expect({ dealCount, linkCount, documentCount }).toEqual({ dealCount: 1, linkCount: 1, documentCount: 1 })
+      }
+    } finally {
+      if (!blockerCommitted) await blocker.query('rollback').catch(() => undefined)
+      blocker.release()
+    }
+  })
+
   it('persists the complete first slice across repository instances', async () => {
     const profiles = new PostgresProfileRepository(pool)
     const firstRepository = new PostgresRicherBusinessRepository(pool)

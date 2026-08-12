@@ -177,6 +177,49 @@ describe('Richer management accounting workspace', () => {
     expect(screen.getByText(/一次性补绑与既有销售证据一致的客户/)).toBeInTheDocument(); expect(screen.getByRole('combobox', { name: '选择客户' })).toBeInTheDocument()
   })
 
+  it('deletes an empty business from the edit modal after an explicit confirmation', async () => {
+    const emptyDeal = { ...deal, currentTermsVersion: 0, terms: [] }
+    const fetch = mockApi({
+      [`${API}/trade-deals`]: { tradeDeals: [emptyDeal] },
+      [`DELETE ${API}/trade-deals/${emptyDeal.id}`]: { ok: true },
+      [`${API}/legal-contracts`]: { legalContracts: [] },
+      [`${API}/executions`]: { executions: [] },
+      [`${API}/settlement-periods`]: { settlementPeriods: [] },
+      [`${API}/documents`]: { documents: [] },
+    })
+    render(<App />)
+
+    await screen.findByText('预估经营毛利')
+    fireEvent.click(screen.getByRole('button', { name: '业务中心' }))
+    fireEvent.click(screen.getByRole('button', { name: '编辑业务' }))
+    fireEvent.click(screen.getByRole('button', { name: '删除业务' }))
+
+    const confirmDialog = await screen.findByRole('dialog', { name: '确认删除业务' })
+    expect(within(confirmDialog).getByText(/已有合同、订单、对账或文件时，系统会拒绝删除/)).toBeInTheDocument()
+    fireEvent.click(within(confirmDialog).getByRole('button', { name: '确认删除' }))
+
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith(`${API}/trade-deals/${emptyDeal.id}`, expect.objectContaining({ method: 'DELETE' })))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '编辑业务' })).not.toBeInTheDocument())
+    expect(fetch.mock.calls.filter(([input, init]) => String(input) === `${API}/trade-deals` && !init?.method)).toHaveLength(2)
+  })
+
+  it('keeps the business editor open when evidence prevents deletion', async () => {
+    const fetch = mockApi({
+      [`DELETE ${API}/trade-deals/${deal.id}`]: new Response(JSON.stringify({ message: '业务已有合同、订单、对账或文件，不能删除' }), { status: 409, headers: { 'content-type': 'application/json' } }),
+    })
+    render(<App />)
+
+    await screen.findByText('预估经营毛利')
+    fireEvent.click(screen.getByRole('button', { name: '业务中心' }))
+    fireEvent.click(screen.getByRole('button', { name: '编辑业务' }))
+    fireEvent.click(screen.getByRole('button', { name: '删除业务' }))
+    fireEvent.click(within(await screen.findByRole('dialog', { name: '确认删除业务' })).getByRole('button', { name: '确认删除' }))
+
+    expect(await screen.findByText('业务已有合同、订单、对账或文件，不能删除')).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: '编辑业务' })).toBeInTheDocument()
+    expect(fetch).toHaveBeenCalledWith(`${API}/trade-deals/${deal.id}`, expect.objectContaining({ method: 'DELETE' }))
+  })
+
   it('hides stale analysis results when a new filter request fails and keeps retry explicit', async () => {
     const filteredUrl = `${API}/reporting/summary?customerPartyId=p-c`
     const fetch = mockApi({ [filteredUrl]: new Response(JSON.stringify({ message: '分析服务暂不可用' }), { status: 503, headers: { 'content-type': 'application/json' } }) }); render(<App />)

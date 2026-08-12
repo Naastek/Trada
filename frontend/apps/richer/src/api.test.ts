@@ -36,6 +36,12 @@ describe('Richer API adapter', () => {
     await richerApi.updateDeal('d-1', { productId: 'prod-2', ownerAuthUserId: 'u-sales' })
     expect(fetch).toHaveBeenCalledWith('/trada/richer/api/trade-deals/d-1', expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ productId: 'prod-2', ownerAuthUserId: 'u-sales' }) }))
   })
+  it('deletes a business through the dedicated endpoint', async () => {
+    const fetch = vi.fn(() => Promise.resolve(new Response(null, { status: 204 }))); vi.stubGlobal('fetch', fetch)
+    const { richerApi } = await import('./api')
+    await expect(richerApi.deleteDeal('d-1')).resolves.toBeUndefined()
+    expect(fetch).toHaveBeenCalledWith('/trada/richer/api/trade-deals/d-1', expect.objectContaining({ method: 'DELETE' }))
+  })
   it('uses the legal-contract envelope and purchase/sale contract payload', async () => {
     const fetch = vi.fn((_input: RequestInfo | URL, init?: RequestInit) => init?.method === 'POST'
       ? json({ legalContract: { id: 'lc-1' } }, 201)

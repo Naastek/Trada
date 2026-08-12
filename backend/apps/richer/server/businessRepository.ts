@@ -104,6 +104,7 @@ export interface RicherBusinessRepository {
   getDeal(id: string, actor: RicherActor): Promise<TradeDeal | null>
   createDeal(input: CreateTradeDealInput, actor: RicherActor): Promise<TradeDeal>
   updateDeal(id: string, input: UpdateTradeDealInput, actor: RicherActor): Promise<TradeDeal>
+  deleteDeal(id: string, actor: RicherActor): Promise<void>
   addDealTerms(dealId: string, input: DealTermsInput, actor: RicherActor): Promise<TradeDeal>
   listExecutions(actor: RicherActor, dealId?: string): Promise<Execution[]>
   createExecution(input: CreateExecutionInput, actor: RicherActor): Promise<Execution>
@@ -442,6 +443,20 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
     Object.assign(deal, { customerPartyId, customerName, ownerAuthUserId, productId, productName, category, updatedAt: new Date().toISOString() })
     this.auditEvent('trade_deal.updated', 'trade_deal', deal.id, actor)
     return deal
+  }
+
+  async deleteDeal(id: string, actor: RicherActor) {
+    const deal = this.requiredDeal(id, actor)
+    if (deal.status !== 'active') throw new HttpError(409, '只有进行中的空业务可以删除')
+    const hasEvidence = deal.currentTermsVersion > 0
+      || deal.terms.length > 0
+      || [...this.legalContracts.values()].some((contract) => contract.dealId === id)
+      || [...this.executions.values()].some((execution) => execution.dealId === id)
+      || [...this.settlements.values()].some((period) => period.dealId === id)
+      || [...this.documents.values()].some((document) => document.linkedType === 'trade_deal' && document.linkedId === id)
+    if (hasEvidence) throw new HttpError(409, '业务已有合同、订单、对账或文件，不能删除')
+    this.deals.delete(id)
+    this.auditEvent('trade_deal.deleted', 'trade_deal', id, actor)
   }
 
   async addDealTerms(dealId: string, input: DealTermsInput, actor: RicherActor) {

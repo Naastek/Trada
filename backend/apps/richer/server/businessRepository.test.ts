@@ -32,6 +32,27 @@ describe('Richer business invariants', () => {
     await expect(createDeal('INACTIVE-PRODUCT', salesA.authUserId)).rejects.toMatchObject({ status: 400, message: '请选择启用的品名' })
   })
 
+  it('deletes only an owner-visible empty business and preserves linked business evidence', async () => {
+    const { repository, supplier, customer, ownEntity, product, createDeal } = await fixture()
+    const empty = await repository.createDeal({ productId: product.id, customerPartyId: customer.id, ownerAuthUserId: salesA.authUserId }, admin)
+
+    await expect(repository.deleteDeal(empty.id, salesB)).rejects.toMatchObject({ status: 404 })
+    await expect(repository.deleteDeal(empty.id, salesA)).resolves.toBeUndefined()
+    expect(await repository.getDeal(empty.id, admin)).toBeNull()
+    expect(repository.audit).toContainEqual(expect.objectContaining({ action: 'trade_deal.deleted', targetType: 'trade_deal', targetId: empty.id, actorAuthUserId: salesA.authUserId }))
+
+    const withTerms = await createDeal('DELETE-TERMS', salesA.authUserId)
+    await expect(repository.deleteDeal(withTerms.id, salesA)).rejects.toMatchObject({ status: 409, message: '业务已有合同、订单、对账或文件，不能删除' })
+
+    const withContract = await repository.createDeal({ productId: product.id, customerPartyId: customer.id, ownerAuthUserId: salesA.authUserId }, admin)
+    await repository.createLegalContract({ dealId: withContract.id, direction: 'purchase', ownEntityId: ownEntity.id, partyId: supplier.id, contractNumber: 'PO-DELETE-BLOCKED', currency: 'CNY', quantity: '1.000', unitPrice: '1', taxBasis: 'tax_inclusive', taxRate: '13', priceBasis: 'ex_works', executionStartDate: '2026-08-01', executionEndDate: '2026-08-31' }, salesA)
+    await expect(repository.deleteDeal(withContract.id, salesA)).rejects.toMatchObject({ status: 409 })
+
+    const withDocument = await repository.createDeal({ productId: product.id, customerPartyId: customer.id, ownerAuthUserId: salesA.authUserId }, admin)
+    await repository.insertDocument({ fileName: 'deal.pdf', mimeType: 'application/pdf', byteSize: 10, sha256: 'delete-deal-document', storageKey: 'delete-deal-document', linkedType: 'trade_deal', linkedId: withDocument.id, ownerAuthUserId: salesA.authUserId }, salesA)
+    await expect(repository.deleteDeal(withDocument.id, salesA)).rejects.toMatchObject({ status: 409 })
+  })
+
   it('locks the customer-derived identity, permits only safe active-business edits, and keeps sale contracts on that customer', async () => {
     const { repository, supplier, customer, ownEntity, product } = await fixture()
     const replacementCustomer = await repository.createParty({ name: '另一客户', roles: ['customer'] }, admin)

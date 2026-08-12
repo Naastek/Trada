@@ -100,6 +100,18 @@ describe('Richer first vertical business slice', () => {
     expect(bound.body.tradeDeal).toMatchObject({ customerPartyId: customer.id, customerName: customer.name })
   })
 
+  it('deletes an empty owner-visible business and rejects deletion after evidence exists', async () => {
+    const customer = await repository.createParty({ name: '待删除客户', roles: ['customer'] }, admin)
+    const empty = await repository.createDeal({ productId, customerPartyId: customer.id, ownerAuthUserId: sales.authUserId }, admin)
+
+    await request(appFor(otherSales)).delete(`/api/trade-deals/${empty.id}`).expect(404)
+    await request(appFor(sales)).delete(`/api/trade-deals/${empty.id}`).expect(204)
+    await request(appFor(admin)).get(`/api/trade-deals/${empty.id}`).expect(404)
+
+    const { deal } = await createDeal()
+    await request(appFor(sales)).delete(`/api/trade-deals/${deal.id}`).expect(409, { message: '业务已有合同、订单、对账或文件，不能删除' })
+  })
+
   it('exposes audit only to administrators', async () => {
     const adminResponse = await request(appFor(admin)).get('/api/audit').expect(200)
     expect(adminResponse.body.auditEvents).toEqual([])

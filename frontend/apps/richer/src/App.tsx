@@ -19,6 +19,7 @@ import {
   ReceiptText,
   RefreshCw,
   ShieldCheck,
+  Trash2,
 } from "lucide-react";
 import { appSwitchOptionsFor } from "@trada/ui/appSwitch";
 import {
@@ -39,7 +40,7 @@ import {
 import { PageActions, Stack } from "@trada/ui/layout";
 import { ScrollArea } from "@trada/ui/scrollArea";
 import { AppShell, MobileMenuLogoutAction } from "@trada/ui/shell";
-import { Modal, ModalActions, Page, Panel } from "@trada/ui/surfaces";
+import { Modal, ModalActions, Page, Panel, useConfirmDialog } from "@trada/ui/surfaces";
 import { TableEmptyState } from "@trada/ui/table";
 import {
   EmptyState,
@@ -1920,6 +1921,7 @@ function WorkflowModal({
   const [newCategory, setNewCategory] = useState("");
   const [newTaxRate, setNewTaxRate] = useState("");
   const [newParty, setNewParty] = useState({ name: "", taxId: "", contactName: "", contactPhone: "" });
+  const { confirm, confirmDialog } = useConfirmDialog();
   useEffect(() => {
     setError("");
     setFile(null);
@@ -2192,6 +2194,26 @@ function WorkflowModal({
     setNewTaxRate("");
     setError("");
   };
+  const removeDeal = async () => {
+    if (!selection.deal) return;
+    const confirmed = await confirm({
+      title: "确认删除业务",
+      message: `确定删除业务“${selection.deal.code}”吗？`,
+      impact: ["已有合同、订单、对账或文件时，系统会拒绝删除。删除空业务后不可恢复。"],
+      confirmLabel: "确认删除",
+    });
+    if (!confirmed) return;
+    setError("");
+    try {
+      setSaving(true);
+      await richerApi.deleteDeal(selection.deal.id);
+      onSaved("业务已删除。");
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      setSaving(false);
+    }
+  };
   const inlinePartyEditor = addingPartyRole ? (
     <div className="richer-inline-create richer-inline-create--stacked">
       <strong>新增{PARTY_ROLE_LABELS[addingPartyRole]}</strong>
@@ -2419,6 +2441,7 @@ function WorkflowModal({
     document.getElementById(`contract-tab-${next}`)?.focus();
   };
   return (
+    <>
     <Modal open closeOnEscape={!saving && !inlineSaving} hideCloseButton={saving || inlineSaving} title={title[selection.kind]} onClose={closeWorkflow}>
       <Stack compact>
         {selection.kind === "party" || selection.kind === "partyEdit" ? (
@@ -2750,6 +2773,11 @@ function WorkflowModal({
         ) : null}
         {error ? <ErrorState message={error} /> : null}
         <ModalActions align="end">
+          {selection.kind === "dealEdit" ? (
+            <Button disabled={saving || inlineSaving} icon={<Trash2 size={15} />} variant="danger" onClick={() => void removeDeal()}>
+              删除业务
+            </Button>
+          ) : null}
           <Button
             disabled={saving || inlineSaving || addingProduct || Boolean(addingPartyRole) || Boolean(addingTaxRate) || (selection.kind === "legalContract" && (contractSaveStatus[form.contractDirection as "purchase" | "sale"] === "saved" || contractSaveStatus[form.contractDirection as "purchase" | "sale"] === "saved_missing_attachment"))}
             variant="primary"
@@ -2763,5 +2791,7 @@ function WorkflowModal({
         </ModalActions>
       </Stack>
     </Modal>
+    {confirmDialog}
+    </>
   );
 }
