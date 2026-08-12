@@ -5,8 +5,8 @@ import { PostgresProfileRepository } from './profileRepository.js'
 import { ensureRuntimeDirectories, loadRuntimeConfig } from './runtimeConfig.js'
 import { PostgresRicherBusinessRepository } from './postgresBusinessRepository.js'
 import { FileDocumentStorage } from './documentStorage.js'
-import { createDeepSeekContractRecognizer } from './contractRecognition.js'
 import { createContractTextExtractor } from './contractTextExtraction.js'
+import { EncryptedFileApiSettingsStore, SettingsBackedContractRecognizer } from './apiSettings.js'
 
 const config = loadRuntimeConfig()
 ensureRuntimeDirectories(config)
@@ -14,7 +14,12 @@ const pool = new pg.Pool({ connectionString: config.databaseUrl })
 const profileRepository = new PostgresProfileRepository(pool)
 const businessRepository = new PostgresRicherBusinessRepository(pool)
 const documentStorage = new FileDocumentStorage(config.storageDir)
-const contractRecognizer = config.deepSeek ? createDeepSeekContractRecognizer(config.deepSeek) : undefined
+const apiSettingsStore = new EncryptedFileApiSettingsStore(
+  config.apiSettingsFile,
+  config.apiSettingsEncryptionKey,
+  config.deepSeek ? { ...config.deepSeek, enabled: true } : null,
+)
+const contractRecognizer = new SettingsBackedContractRecognizer(apiSettingsStore)
 const contractTextExtractor = createContractTextExtractor()
 
 const server = createApp({
@@ -24,6 +29,7 @@ const server = createApp({
   documentStorage,
   contractRecognizer,
   contractTextExtractor,
+  apiSettingsStore,
   auth: {
     platformAuthMode: config.platformAuthMode,
     platformAuthVerifyUrl: config.platformAuthVerifyUrl,

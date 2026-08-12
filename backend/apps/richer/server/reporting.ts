@@ -196,6 +196,8 @@ export function buildReportingAnalytics(contexts: ReportingExecutionContext[]) {
       productName: first.deal.productName,
       customerPartyId: first.deal.customerPartyId,
       customerName: first.deal.customerName,
+      customerGroupId: first.deal.customerGroupId,
+      customerGroupName: first.deal.customerGroupName,
       ownerAuthUserId: first.deal.ownerAuthUserId,
       currency: first.currency,
       quantity: quantity.toString(3),

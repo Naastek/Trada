@@ -22,7 +22,7 @@ This record covers the Richer navigation, business center, back-to-back contract
 
 - Navigation keeps the shared `AppShell` visual language and the three stable groups `经营决策`, `业务作业`, and `资料与治理`; no navigation group is named `健康`.
 - `执行与成本` is now `订单`, while the route and permission boundary remain unchanged.
-- Business identity is visually led by the bold `客户名称 · 品类 · 产品名称` name; customer, supplier, code, and contract state remain independently scannable.
+- Business identity is visually led by the bold `客户集团 · 品类 · 产品名称` name; customer counterparties, suppliers, code, and contract state remain independently scannable.
 - Purchase and sale contracts have equal visual weight. Their shared business context persists across tabs, and either side can be saved without completing the other.
 - Derived or preselected values use `DisplayField`, while user-selectable references continue to use `SelectField`.
 - Table headers remain visible for empty operational datasets, with the shared `TableEmptyState` centered inside the table body.

@@ -20,7 +20,7 @@ describe('Richer API adapter', () => {
   it('creates a customer-bound business with a product id instead of a client-supplied category', async () => {
     const fetch = vi.fn(() => json({ tradeDeal: { id: 'd-1' } }, 201)); vi.stubGlobal('fetch', fetch)
     const { richerApi } = await import('./api')
-    await richerApi.createDeal({ customerPartyId: 'customer-1', productId: 'prod-1' })
+    await richerApi.createDeal({ customerGroupId: 'group-1', productId: 'prod-1' })
     expect(fetch).toHaveBeenCalledWith('/trada/richer/api/trade-deals', expect.objectContaining({ method: 'POST', body: expect.stringContaining('"productId":"prod-1"') }))
     expect((fetch.mock.calls[0] as unknown as [RequestInfo | URL, RequestInit])[1].body).not.toContain('"category"')
   })
@@ -42,6 +42,23 @@ describe('Richer API adapter', () => {
     await expect(richerApi.deleteDeal('d-1')).resolves.toBeUndefined()
     expect(fetch).toHaveBeenCalledWith('/trada/richer/api/trade-deals/d-1', expect.objectContaining({ method: 'DELETE' }))
   })
+  it('reads, tests, and updates DeepSeek settings without inventing a client-side secret response', async () => {
+    const fetch = vi.fn((input: RequestInfo | URL, init?: RequestInit) => String(input).endsWith('/test')
+      ? json({ connection: { ok: true, provider: 'deepseek', model: 'deepseek-v4-flash', checkedAt: '2026-08-12T00:00:00.000Z' } })
+      : init?.method === 'PATCH'
+        ? json({ apiSettings: { provider: 'deepseek', configured: true, enabled: true, baseUrl: 'https://api.deepseek.com', model: 'deepseek-v4-flash', timeoutMs: 45000, source: 'system_settings', updatedAt: '2026-08-12T00:00:00.000Z' } })
+        : json({ apiSettings: { provider: 'deepseek', configured: false, enabled: false, baseUrl: 'https://api.deepseek.com', model: 'deepseek-v4-flash', timeoutMs: 45000, source: 'none', updatedAt: null } }))
+    vi.stubGlobal('fetch', fetch)
+    const { richerApi } = await import('./api')
+    const payload = { enabled: true, apiKey: 'draft-secret-value', baseUrl: 'https://api.deepseek.com', model: 'deepseek-v4-flash', timeoutMs: 45_000 }
+    await expect(richerApi.apiSettings()).resolves.toMatchObject({ configured: false })
+    await expect(richerApi.testDeepSeekSettings(payload)).resolves.toMatchObject({ ok: true })
+    const updated = await richerApi.updateDeepSeekSettings(payload)
+    expect(updated).not.toHaveProperty('apiKey')
+    expect(fetch).toHaveBeenNthCalledWith(1, '/trada/richer/api/settings/api', expect.any(Object))
+    expect(fetch).toHaveBeenNthCalledWith(2, '/trada/richer/api/settings/api/deepseek/test', expect.objectContaining({ method: 'POST', body: JSON.stringify(payload) }))
+    expect(fetch).toHaveBeenNthCalledWith(3, '/trada/richer/api/settings/api/deepseek', expect.objectContaining({ method: 'PATCH', body: JSON.stringify(payload) }))
+  })
   it('uses the legal-contract envelope and purchase/sale contract payload', async () => {
     const fetch = vi.fn((input: RequestInfo | URL, init?: RequestInit) => String(input).endsWith('/contract-recognitions')
       ? json({ recognition: { dealId: 'd-1', direction: 'purchase', fields: {}, directCosts: [], warnings: [], provider: 'deepseek', model: 'deepseek-v4-flash', matches: { ownEntityId: null, partyId: null, partyMatchStatus: 'unresolved' } } })
@@ -60,11 +77,11 @@ describe('Richer API adapter', () => {
     await richerApi.recognizeContract({ dealId: 'd-1', direction: 'purchase', file: contractFile })
     expect(fetch).toHaveBeenNthCalledWith(4, '/trada/richer/api/contract-recognitions', expect.objectContaining({ method: 'POST', body: expect.stringContaining('"mimeType":"application/pdf"') }))
   })
-  it('creates customer titles under a customer instead of a separate customer record', async () => {
-    const fetch = vi.fn(() => json({ customerTitle: { id: 'title-1', customerPartyId: 'customer-1' } }, 201)); vi.stubGlobal('fetch', fetch)
+  it('creates customer groups as the business rollup identity', async () => {
+    const fetch = vi.fn(() => json({ customerGroup: { id: 'group-1', name: '华东客户集团' } }, 201)); vi.stubGlobal('fetch', fetch)
     const { richerApi } = await import('./api')
-    await richerApi.createCustomerTitle({ customerPartyId: 'customer-1', name: '客户上海抬头', taxId: '91310000TITLE' })
-    expect(fetch).toHaveBeenCalledWith('/trada/richer/api/customer-titles', expect.objectContaining({ method: 'POST', body: JSON.stringify({ customerPartyId: 'customer-1', name: '客户上海抬头', taxId: '91310000TITLE' }) }))
+    await richerApi.createCustomerGroup({ name: '华东客户集团' })
+    expect(fetch).toHaveBeenCalledWith('/trada/richer/api/customer-groups', expect.objectContaining({ method: 'POST', body: JSON.stringify({ name: '华东客户集团' }) }))
   })
   it('uses the exact freight, settlement and base64 document contracts', async () => {
     const fetch = vi.fn((input: RequestInfo | URL) => {

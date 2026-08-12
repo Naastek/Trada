@@ -6,6 +6,7 @@ import { createApp } from './createApp.js'
 import { MemoryDocumentStorage } from './documentStorage.js'
 import type { RicherActor } from './domain.js'
 import { MemoryProfileRepository } from './profileRepository.js'
+import type { ApiSettingsStore } from './apiSettings.js'
 
 const admin: RicherActor = { authUserId: 'admin-1', username: 'admin', displayName: '管理员', role: 'admin', isPlatformAdmin: true }
 const finance: RicherActor = { authUserId: 'finance-1', username: 'finance', displayName: '财务', role: 'finance', isPlatformAdmin: false }
@@ -18,18 +19,18 @@ describe('Richer first vertical business slice', () => {
   let profiles: MemoryProfileRepository
   let productId: string
   let ownEntityId: string
-  const appFor = (actor: RicherActor) => createApp({ profileRepository: profiles, businessRepository: repository, documentStorage: storage, auth: { authOverride: actor } })
+  const appFor = (actor: RicherActor, apiSettingsStore?: ApiSettingsStore) => createApp({ profileRepository: profiles, businessRepository: repository, documentStorage: storage, apiSettingsStore, auth: { authOverride: actor } })
 
   beforeEach(async () => { repository = new MemoryRicherBusinessRepository(); storage = new MemoryDocumentStorage(); profiles = new MemoryProfileRepository(); await profiles.provision({ authUserId: sales.authUserId, displayName: sales.displayName, defaultRole: 'sales', targetIsPlatformAdmin: false, actor: admin }); const category = await repository.createCategory('工业原料', admin); productId = (await repository.createProduct({ code: 'ROUTE-PRODUCT', name: '标准原料', categoryId: category.id, unit: '吨' }, admin)).id; ownEntityId = (await repository.createOwnEntity({ name: '集团交易主体', taxId: 'ENTITY-1' }, admin)).id; repository.audit.length = 0 })
 
   async function createDeal() {
     const app = appFor(admin)
     const supplier = (await request(app).post('/api/parties').send({ name: '上游公司', taxId: 'SUP-1', roles: ['supplier'] }).expect(201)).body.party
-    const customer = (await request(app).post('/api/parties').send({ name: '下游公司', taxId: 'CUS-1', roles: ['customer'] }).expect(201)).body.party
-    const customerTitle = (await request(app).post('/api/customer-titles').send({ customerPartyId: customer.id, name: '下游公司上海抬头', taxId: 'CUS-TITLE-1' }).expect(201)).body.customerTitle
+    const customerGroup = (await request(app).post('/api/customer-groups').send({ name: '下游集团' }).expect(201)).body.customerGroup
+    const customer = (await request(app).post('/api/parties').send({ name: '下游公司', taxId: 'CUS-1', customerGroupId: customerGroup.id, roles: ['customer'] }).expect(201)).body.party
     const carrier = (await request(app).post('/api/parties').send({ name: '物流公司', taxId: 'CAR-1', roles: ['carrier'] }).expect(201)).body.party
-    const deal = (await request(app).post('/api/trade-deals').send({ productId, customerPartyId: customer.id, ownerAuthUserId: sales.authUserId }).expect(201)).body.tradeDeal
-    const common = { dealId: deal.id, ownEntityId, customerTitleId: customerTitle.id, currency: 'CNY', quantity: '100.000', taxBasis: 'tax_inclusive', paymentDays: 30, executionStartDate: '2026-08-01', executionEndDate: '2026-08-31' }
+    const deal = (await request(app).post('/api/trade-deals').send({ productId, customerGroupId: customerGroup.id, ownerAuthUserId: sales.authUserId }).expect(201)).body.tradeDeal
+    const common = { dealId: deal.id, ownEntityId, currency: 'CNY', quantity: '100.000', taxBasis: 'tax_inclusive', paymentDays: 30, executionStartDate: '2026-08-01', executionEndDate: '2026-08-31' }
     const purchaseContract = (await request(appFor(sales)).post('/api/legal-contracts').send({ ...common, direction: 'purchase', partyId: supplier.id, contractNumber: 'PO-BASE', unitPrice: '80', taxRate: '9', priceBasis: 'ex_works', directCosts: [{ label: '仓储费', amount: '200' }] }).expect(201)).body.legalContract
     const saleContract = (await request(appFor(sales)).post('/api/legal-contracts').send({ ...common, direction: 'sale', partyId: customer.id, contractNumber: 'SO-BASE', unitPrice: '100', taxRate: '13', priceBasis: 'delivered', directCosts: [] }).expect(201)).body.legalContract
     for (const contract of [purchaseContract, saleContract]) {
@@ -37,7 +38,7 @@ describe('Richer first vertical business slice', () => {
       await repository.activateLegalContract(contract.id, admin)
     }
     const projected = (await request(app).get(`/api/trade-deals/${deal.id}`).expect(200)).body.tradeDeal
-    return { deal: projected, carrier, supplier, customer, customerTitle, common, executionPair: { purchaseContractId: purchaseContract.id, saleContractId: saleContract.id }, purchaseContract, saleContract }
+    return { deal: projected, customerGroup, carrier, supplier, customer, common, executionPair: { purchaseContractId: purchaseContract.id, saleContractId: saleContract.id }, purchaseContract, saleContract }
   }
 
   it('creates a Party → Deal → Execution → explainable Profit Snapshot workflow', async () => {
@@ -73,33 +74,33 @@ describe('Richer first vertical business slice', () => {
   it('blocks order and receivable routes while a historical business has no bound customer', async () => {
     const { deal, executionPair, saleContract } = await createDeal()
     const storedDeal = repository.deals.get(deal.id)!
-    storedDeal.customerPartyId = null
-    storedDeal.customerName = null
-    await request(appFor(sales)).post('/api/executions').set('Idempotency-Key', 'route-unbound-order').send({ dealId: deal.id, ...executionPair, executionDate: '2026-08-05', quantity: '1' }).expect(409, { message: '历史业务必须先补绑客户，才能登记订单' })
-    await request(appFor(finance)).post('/api/settlement-periods').send({ dealId: deal.id, contractId: saleContract.id, direction: 'receivable', periodStart: '2026-08-01', periodEnd: '2026-08-15' }).expect(409, { message: '历史业务必须先补绑客户，才能创建应收结算' })
+    storedDeal.customerGroupId = null
+    storedDeal.customerGroupName = null
+    await request(appFor(sales)).post('/api/executions').set('Idempotency-Key', 'route-unbound-order').send({ dealId: deal.id, ...executionPair, executionDate: '2026-08-05', quantity: '1' }).expect(409, { message: '历史业务必须先补绑客户集团，才能登记订单' })
+    await request(appFor(finance)).post('/api/settlement-periods').send({ dealId: deal.id, contractId: saleContract.id, direction: 'receivable', periodStart: '2026-08-01', periodEnd: '2026-08-15' }).expect(409, { message: '历史业务必须先补绑客户集团，才能创建应收结算' })
   })
 
   it('exposes guarded active-business editing and preserves the customer-bound contract identity', async () => {
     const { deal, customer, common } = await createDeal()
-    const otherCustomer = (await request(appFor(admin)).post('/api/parties').send({ name: '其他客户', roles: ['customer'] }).expect(201)).body.party
-    const otherCustomerTitle = (await request(appFor(admin)).post('/api/customer-titles').send({ customerPartyId: otherCustomer.id, name: '其他客户抬头' }).expect(201)).body.customerTitle
-    await request(appFor(sales)).patch(`/api/trade-deals/${deal.id}`).send({ customerPartyId: otherCustomer.id }).expect(409)
+    const otherGroup = (await request(appFor(admin)).post('/api/customer-groups').send({ name: '其他集团' }).expect(201)).body.customerGroup
+    const otherCustomer = (await request(appFor(admin)).post('/api/parties').send({ name: '其他客户', customerGroupId: otherGroup.id, roles: ['customer'] }).expect(201)).body.party
+    await request(appFor(sales)).patch(`/api/trade-deals/${deal.id}`).send({ customerGroupId: otherGroup.id }).expect(409)
     await request(appFor(sales)).patch(`/api/trade-deals/${deal.id}`).send({ ownerAuthUserId: otherSales.authUserId }).expect(403)
-    await request(appFor(sales)).post('/api/legal-contracts').send({ ...common, direction: 'sale', partyId: otherCustomer.id, customerTitleId: otherCustomerTitle.id, contractNumber: 'SO-WRONG', unitPrice: '100', taxRate: '13', priceBasis: 'delivered' }).expect(400, { message: '销售合同客户必须与业务客户一致' })
+    await request(appFor(sales)).post('/api/legal-contracts').send({ ...common, direction: 'sale', partyId: otherCustomer.id, contractNumber: 'SO-WRONG', unitPrice: '100', taxRate: '13', priceBasis: 'delivered' }).expect(400, { message: '销售合同往来单位必须属于业务客户集团' })
     const salesContract = (await request(appFor(sales)).post('/api/legal-contracts').send({ ...common, direction: 'sale', partyId: customer.id, contractNumber: 'SO-EDIT', unitPrice: '100', taxRate: '13', priceBasis: 'delivered' }).expect(201)).body.legalContract
-    await request(appFor(sales)).post(`/api/legal-contracts/${salesContract.id}/revisions`).send({ amendmentType: 'content_update', changeReason: '错误客户', contractNumber: salesContract.contractNumber, partyId: otherCustomer.id, customerTitleId: otherCustomerTitle.id, fileName: 'wrong-customer.pdf', mimeType: 'application/pdf', base64: Buffer.from('%PDF-wrong').toString('base64') }).expect(400, { message: '销售合同客户必须与业务客户一致' })
+    await request(appFor(sales)).post(`/api/legal-contracts/${salesContract.id}/revisions`).send({ amendmentType: 'content_update', changeReason: '错误客户', contractNumber: salesContract.contractNumber, partyId: otherCustomer.id, fileName: 'wrong-customer.pdf', mimeType: 'application/pdf', base64: Buffer.from('%PDF-wrong').toString('base64') }).expect(400, { message: '销售合同往来单位必须属于业务客户集团' })
     await request(appFor(finance)).patch(`/api/trade-deals/${deal.id}`).send({ ownerAuthUserId: otherSales.authUserId }).expect(400)
     await profiles.provision({ authUserId: otherSales.authUserId, displayName: otherSales.displayName, defaultRole: 'sales', targetIsPlatformAdmin: false, actor: admin })
     const reassigned = await request(appFor(finance)).patch(`/api/trade-deals/${deal.id}`).send({ ownerAuthUserId: otherSales.authUserId }).expect(200)
     expect(reassigned.body.tradeDeal).toMatchObject({ ownerAuthUserId: otherSales.authUserId })
 
     const legacy = await repository.createDeal({ productId, customerPartyId: customer.id, ownerAuthUserId: sales.authUserId }, admin)
-    legacy.customerPartyId = null
-    legacy.customerName = null
-    await request(appFor(sales)).post('/api/legal-contracts').send({ ...common, dealId: legacy.id, direction: 'sale', partyId: customer.id, contractNumber: 'SO-UNBOUND', unitPrice: '100', taxRate: '13', priceBasis: 'delivered' }).expect(409, { message: '历史业务必须先补绑客户，才能新增销售合同' })
-    await request(appFor(sales)).patch(`/api/trade-deals/${legacy.id}`).send({ customerPartyId: customer.id }).expect(403)
-    const bound = await request(appFor(finance)).patch(`/api/trade-deals/${legacy.id}`).send({ customerPartyId: customer.id }).expect(200)
-    expect(bound.body.tradeDeal).toMatchObject({ customerPartyId: customer.id, customerName: customer.name })
+    legacy.customerGroupId = null
+    legacy.customerGroupName = null
+    await request(appFor(sales)).post('/api/legal-contracts').send({ ...common, dealId: legacy.id, direction: 'sale', partyId: customer.id, contractNumber: 'SO-UNBOUND', unitPrice: '100', taxRate: '13', priceBasis: 'delivered' }).expect(409, { message: '历史业务必须先补绑客户集团，才能新增销售合同' })
+    await request(appFor(sales)).patch(`/api/trade-deals/${legacy.id}`).send({ customerGroupId: customer.customerGroupId }).expect(403)
+    const bound = await request(appFor(finance)).patch(`/api/trade-deals/${legacy.id}`).send({ customerGroupId: customer.customerGroupId }).expect(200)
+    expect(bound.body.tradeDeal).toMatchObject({ customerGroupId: customer.customerGroupId })
   })
 
   it('deletes an empty owner-visible business and rejects deletion after evidence exists', async () => {
@@ -119,6 +120,27 @@ describe('Richer first vertical business slice', () => {
     expect(adminResponse.body.auditEvents).toEqual([])
     await request(appFor(finance)).get('/api/audit').expect(403)
     await request(appFor(sales)).get('/api/audit').expect(403)
+  })
+
+  it('keeps API settings admin-only, never returns the key, and audits successful updates', async () => {
+    const status = { provider: 'deepseek' as const, configured: false, enabled: false, baseUrl: 'https://api.deepseek.com', model: 'deepseek-v4-flash', timeoutMs: 45_000, source: 'none' as const, updatedAt: null }
+    const received: unknown[] = []
+    const apiSettingsStore: ApiSettingsStore = {
+      getStatus: async () => status,
+      getEffectiveDeepSeek: async () => null,
+      updateDeepSeek: async (input) => { received.push(input); return { ...status, configured: true, enabled: true, source: 'system_settings', updatedAt: '2026-08-12T00:00:00.000Z' } },
+      testDeepSeek: async (input) => { received.push(input); return { ok: true, provider: 'deepseek', model: input.model, checkedAt: '2026-08-12T00:00:01.000Z' } },
+    }
+    await request(appFor(finance, apiSettingsStore)).get('/api/settings/api').expect(403)
+    await request(appFor(sales, apiSettingsStore)).patch('/api/settings/api/deepseek').send({ enabled: true, apiKey: 'secret-key-value-1234', baseUrl: 'https://api.deepseek.com', model: 'deepseek-v4-flash', timeoutMs: 45_000 }).expect(403)
+    const read = await request(appFor(admin, apiSettingsStore)).get('/api/settings/api').expect(200)
+    expect(read.body.apiSettings).toEqual(status)
+    const updated = await request(appFor(admin, apiSettingsStore)).patch('/api/settings/api/deepseek').send({ enabled: true, apiKey: 'secret-key-value-1234', baseUrl: 'https://api.deepseek.com', model: 'deepseek-v4-flash', timeoutMs: 45_000 }).expect(200)
+    expect(JSON.stringify(updated.body)).not.toContain('secret-key-value-1234')
+    const tested = await request(appFor(admin, apiSettingsStore)).post('/api/settings/api/deepseek/test').send({ enabled: true, apiKey: '', baseUrl: 'https://api.deepseek.com', model: 'deepseek-v4-flash', timeoutMs: 45_000 }).expect(200)
+    expect(tested.body.connection).toMatchObject({ ok: true, provider: 'deepseek', model: 'deepseek-v4-flash' })
+    expect(received).toHaveLength(2)
+    expect(repository.audit).toEqual(expect.arrayContaining([expect.objectContaining({ action: 'api_settings.updated', actorAuthUserId: admin.authUserId, targetType: 'system_setting', targetId: 'deepseek', reason: 'Richer business operation' })]))
   })
 
   it('preserves confirmed settlement revisions through reopen and correction', async () => {
@@ -198,7 +220,7 @@ describe('Richer first vertical business slice', () => {
 
   it('closes the Party and contract lifecycle through guarded routes', async () => {
     const { customer, common } = await createDeal(); const salesApp = appFor(sales)
-    const updated = (await request(appFor(finance)).patch(`/api/parties/${customer.id}`).send({ name: customer.name, roles: ['customer', 'supplier'], status: 'active', contactName: '采购联系人' }).expect(200)).body.party
+    const updated = (await request(appFor(finance)).patch(`/api/parties/${customer.id}`).send({ name: customer.name, customerGroupId: customer.customerGroupId, roles: ['customer', 'supplier'], status: 'active', contactName: '采购联系人' }).expect(200)).body.party
     expect(updated.roles).toEqual(expect.arrayContaining(['customer', 'supplier']))
     const contract = (await request(salesApp).post('/api/legal-contracts').send({ ...common, direction: 'sale', partyId: customer.id, contractNumber: 'SO-LIFE', unitPrice: '100', taxRate: '13', priceBasis: 'delivered', effectiveDate: '2026-08-01', expiryDate: '2027-08-01' }).expect(201)).body.legalContract
     await request(appFor(finance)).post(`/api/legal-contracts/${contract.id}/activate`).expect(409, { message: '启用前必须上传合同主件' })
@@ -216,12 +238,13 @@ describe('Richer first vertical business slice', () => {
     expect(storage.files.size).toBe(2)
   })
 
-  it('manages own entities, customer titles, categories, and products through guarded master-data routes', async () => {
+  it('manages customer groups, customer parties, own entities, categories, and products through guarded master-data routes', async () => {
     const app = appFor(finance)
-    const customer = (await request(app).post('/api/parties').send({ name: '抬头测试客户', roles: ['customer'] }).expect(201)).body.party
-    const title = (await request(app).post('/api/customer-titles').send({ customerPartyId: customer.id, name: '抬头测试客户上海公司', taxId: 'TITLE-ROUTE-1' }).expect(201)).body.customerTitle
-    expect((await request(app).get('/api/customer-titles').expect(200)).body.customerTitles).toContainEqual(expect.objectContaining({ id: title.id, customerPartyId: customer.id }))
-    await request(app).patch(`/api/customer-titles/${title.id}`).send({ customerPartyId: customer.id, name: '抬头测试客户华东公司', taxId: 'TITLE-ROUTE-1', status: 'active' }).expect(200)
+    const group = (await request(app).post('/api/customer-groups').send({ name: '抬头测试客户集团' }).expect(201)).body.customerGroup
+    const customer = (await request(app).post('/api/parties').send({ name: '抬头测试客户上海公司', taxId: 'TITLE-ROUTE-1', customerGroupId: group.id, roles: ['customer'] }).expect(201)).body.party
+    expect((await request(app).get('/api/customer-groups').expect(200)).body.customerGroups).toContainEqual(expect.objectContaining({ id: group.id }))
+    expect((await request(app).get('/api/parties').expect(200)).body.parties).toContainEqual(expect.objectContaining({ id: customer.id, customerGroupId: group.id }))
+    await request(app).patch(`/api/parties/${customer.id}`).send({ name: '抬头测试客户华东公司', taxId: 'TITLE-ROUTE-1', customerGroupId: group.id, roles: ['customer'], status: 'active' }).expect(200)
     const category = (await request(app).post('/api/categories').send({ name: '精矿' }).expect(201)).body.category
     const entity = (await request(app).post('/api/own-entities').send({ name: '上海自有贸易有限公司', shortName: '上海自营', taxId: '91310000TEST' }).expect(201)).body.ownEntity
     const product = (await request(app).post('/api/products').send({ code: 'CU-001', name: '标准铜精矿', categoryId: category.id, specification: 'Cu 25%', unit: '吨' }).expect(201)).body.product

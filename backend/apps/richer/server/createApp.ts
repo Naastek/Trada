@@ -11,6 +11,7 @@ import { createBusinessRouter } from './businessRoutes.js'
 import type { DocumentStorage } from './documentStorage.js'
 import type { ContractRecognizer } from './contractRecognition.js'
 import type { ContractTextExtractor } from './contractTextExtraction.js'
+import type { ApiSettingsStore } from './apiSettings.js'
 
 const appDefinition = getTradaApp("richer")
 
@@ -21,6 +22,7 @@ export type CreateAppOptions = {
   documentStorage?: DocumentStorage
   contractRecognizer?: ContractRecognizer
   contractTextExtractor?: ContractTextExtractor
+  apiSettingsStore?: ApiSettingsStore
   auth?: RicherAuthOptions
 }
 
@@ -60,7 +62,7 @@ export function createApp(options: CreateAppOptions = {}) {
       try { await attachRicherActor(request, options.profileRepository!, options.auth ?? {}); next() }
       catch (error) { next(error) }
     })
-    app.use('/api', createBusinessRouter(options.businessRepository, options.documentStorage, options.profileRepository, options.contractRecognizer, options.contractTextExtractor))
+    app.use('/api', createBusinessRouter(options.businessRepository, options.documentStorage, options.profileRepository, options.contractRecognizer, options.contractTextExtractor, options.apiSettingsStore))
   }
 
   if (options.profileRepository && options.internalPlatformToken) {

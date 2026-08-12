@@ -1,8 +1,12 @@
 # Richer Domain Language
 
+## Customer Group
+
+A management rollup that groups related Customer Parties for ownership, business aggregation, and reporting. A Customer Group is not a legal counterparty, has no tax identity, and never signs a Legal Contract.
+
 ## Party
 
-A legal or commercial counterparty that participates in Richer business. A Party may hold one or more Party Roles.
+A legal or commercial counterparty that participates in Richer business. A Party may hold one or more Party Roles. A Party with the Customer role may belong to one Customer Group and remains the actual signing, invoicing, payment, and receipt counterparty.
 
 ## Party Role
 
@@ -10,11 +14,11 @@ The capacity in which a Party participates in a transaction: Customer, Supplier,
 
 ## Trade Deal
 
-The internal business folder that groups related purchase and sale Legal Contracts. A Trade Deal owns an automatically generated identifier, Product, Category, Owner, and lifecycle status. It does not own quantity, price, tax, payment, delivery-price basis, execution dates, or Direct Costs; those commercial facts belong to Legal Contracts.
+The internal business folder that groups related purchase and sale Legal Contracts. A Trade Deal belongs to one Customer Group and owns an automatically generated identifier, Product, Category, Owner, and lifecycle status. It does not own quantity, price, tax, payment, delivery-price basis, execution dates, or Direct Costs; those commercial facts belong to Legal Contracts.
 
 ## Legal Contract
 
-A purchase or sale agreement signed between one Own Entity and one Party under a Trade Deal. The Legal Contract owns its quantity, currency, unit price, tax basis and rate, payment terms, delivery-price basis, execution window, and Direct Costs. It moves from Draft to Effective only after a current Main Contract document exists. Termination is explicit and Finance/Admin controlled.
+A purchase or sale agreement signed between one Own Entity and one Party under a Trade Deal. A sale Legal Contract must select a Customer Party belonging to the Trade Deal's Customer Group. The Legal Contract owns its quantity, currency, unit price, tax basis and rate, payment terms, delivery-price basis, execution window, and Direct Costs. It moves from Draft to Effective only after a current Main Contract document exists. Termination is explicit and Finance/Admin controlled.
 
 ## Own Entity
 

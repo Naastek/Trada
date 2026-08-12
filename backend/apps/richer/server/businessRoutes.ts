@@ -10,7 +10,7 @@ import type {
   CreatePartyInput,
   CreateSettlementPeriodInput,
   CreateTradeDealInput,
-  CustomerTitleInput,
+  CustomerGroupInput,
   ReviseLegalContractInput,
   RicherBusinessRepository,
   UpdatePartyInput,
@@ -25,6 +25,7 @@ import { dateString, decimalString, enumValue, integerValue, objectValue, string
 import type { ContractRecognizer, RecognizedField } from './contractRecognition.js'
 import type { ContractTextExtractor } from './contractTextExtraction.js'
 import type { OwnEntity, Party, TradeDeal } from './domain.js'
+import type { ApiSettingsStore } from './apiSettings.js'
 
 function idempotencyKey(request: express.Request, body: Record<string, unknown>) {
   return request.get('Idempotency-Key')?.trim() || stringValue(body.idempotencyKey, 'idempotencyKey', { required: false, max: 160 }) || ''
@@ -58,15 +59,16 @@ function recognitionMatchesForDeal(
   const ownEntity = exactIdentityMatch(fields.ownEntityName, fields.ownEntityTaxId, ownEntities.filter((row) => row.status === 'active'))
   if ((fields.ownEntityName.value || fields.ownEntityTaxId.value) && !ownEntity) warnings.push('识别到的我方主体未能唯一匹配启用中的自有主体，请人工选择')
   if (direction === 'sale') {
-    const expectedCustomer = parties.find((row) => row.id === deal.customerPartyId) ?? null
+    const groupCustomers = deal.customerGroupId
+      ? parties.filter((row) => row.customerGroupId === deal.customerGroupId && row.status === 'active' && row.roles.includes('customer'))
+      : parties.filter((row) => row.id === deal.customerPartyId)
     const hasRecognizedCounterparty = Boolean(fields.counterpartyName.value || fields.counterpartyTaxId.value)
-    const matchesExpected = expectedCustomer
-      ? exactIdentityMatch(fields.counterpartyName, fields.counterpartyTaxId, [expectedCustomer]) !== null
-      : false
+    const expectedCustomer = exactIdentityMatch(fields.counterpartyName, fields.counterpartyTaxId, groupCustomers)
+    const matchesExpected = expectedCustomer !== null
     if (hasRecognizedCounterparty && !matchesExpected) warnings.push('销售合同相对方与关联业务客户不一致，请核对合同和业务')
     return {
       ownEntityId: ownEntity?.id ?? null,
-      partyId: deal.customerPartyId,
+      partyId: expectedCustomer?.id ?? null,
       partyMatchStatus: !hasRecognizedCounterparty ? 'unresolved' as const : matchesExpected ? 'matched' as const : 'mismatch' as const,
       warnings,
     }
@@ -84,17 +86,17 @@ function recognitionMatchesForDeal(
 function parseParty(value: unknown): CreatePartyInput {
   const body = objectValue(value)
   const roles = stringArray(body.roles, 'roles').map((role) => enumValue(role, 'roles', ['customer', 'supplier', 'carrier'] as const)) as PartyRole[]
-  return { name: stringValue(body.name, 'name')!, taxId: stringValue(body.taxId, 'taxId', { required: false }), roles, contactName: stringValue(body.contactName, 'contactName', { required: false }), contactPhone: stringValue(body.contactPhone, 'contactPhone', { required: false }) }
+  return { name: stringValue(body.name, 'name')!, taxId: stringValue(body.taxId, 'taxId', { required: false }), customerGroupId: stringValue(body.customerGroupId, 'customerGroupId', { required: false, max: 120 }), roles, contactName: stringValue(body.contactName, 'contactName', { required: false }), contactPhone: stringValue(body.contactPhone, 'contactPhone', { required: false }) }
+}
+
+function parseCustomerGroup(value: unknown, requireStatus = false): CustomerGroupInput & { status?: 'active' | 'inactive' } {
+  const body = objectValue(value)
+  return { name: stringValue(body.name, 'name', { max: 200 })!, ...(requireStatus ? { status: enumValue(body.status, 'status', ['active', 'inactive'] as const) } : {}) }
 }
 
 function parsePartyUpdate(value: unknown): UpdatePartyInput {
   const body = objectValue(value)
   return { ...parseParty(body), status: enumValue(body.status, 'status', ['active', 'inactive'] as const) }
-}
-
-function parseCustomerTitle(value: unknown, requireStatus = false): CustomerTitleInput & { status?: 'active' | 'inactive' } {
-  const body = objectValue(value)
-  return { customerPartyId: stringValue(body.customerPartyId, 'customerPartyId', { max: 120 })!, name: stringValue(body.name, 'name', { max: 200 })!, taxId: stringValue(body.taxId, 'taxId', { required: false, max: 120 }), ...(requireStatus ? { status: enumValue(body.status, 'status', ['active', 'inactive'] as const) } : {}) }
 }
 
 function parseOwnEntity(value: unknown, requireStatus = false) {
@@ -109,12 +111,16 @@ function parseProduct(value: unknown, requireStatus = false) {
 
 function parseDeal(value: unknown): CreateTradeDealInput {
   const body = objectValue(value)
-  return { productId: stringValue(body.productId, 'productId', { max: 120 })!, customerPartyId: stringValue(body.customerPartyId, 'customerPartyId', { max: 120 })!, ownerAuthUserId: stringValue(body.ownerAuthUserId, 'ownerAuthUserId', { required: false }) }
+  const customerGroupId = stringValue(body.customerGroupId, 'customerGroupId', { required: false, max: 120 })
+  const customerPartyId = stringValue(body.customerPartyId, 'customerPartyId', { required: false, max: 120 })
+  if (!customerGroupId && !customerPartyId) throw new HttpError(400, 'customerGroupId 不能为空')
+  return { productId: stringValue(body.productId, 'productId', { max: 120 })!, customerGroupId, customerPartyId, ownerAuthUserId: stringValue(body.ownerAuthUserId, 'ownerAuthUserId', { required: false }) }
 }
 
 function parseDealUpdate(value: unknown): UpdateTradeDealInput {
   const body = objectValue(value)
   const result: UpdateTradeDealInput = {}
+  if (body.customerGroupId !== undefined) result.customerGroupId = stringValue(body.customerGroupId, 'customerGroupId', { max: 120 })!
   if (body.customerPartyId !== undefined) result.customerPartyId = stringValue(body.customerPartyId, 'customerPartyId', { max: 120 })!
   if (body.productId !== undefined) result.productId = stringValue(body.productId, 'productId', { max: 120 })!
   if (body.ownerAuthUserId !== undefined) result.ownerAuthUserId = stringValue(body.ownerAuthUserId, 'ownerAuthUserId')!
@@ -183,13 +189,53 @@ function parseConfirm(request: express.Request): ConfirmSettlementInput {
   return { idempotencyKey: idempotencyKey(request, body), lines }
 }
 
-export function createBusinessRouter(repository: RicherBusinessRepository, storage: DocumentStorage, profiles?: ProfileRepository, contractRecognizer?: ContractRecognizer, contractTextExtractor?: ContractTextExtractor) {
+function parseApiSettingsUpdate(value: unknown) {
+  const body = objectValue(value)
+  if (typeof body.enabled !== 'boolean') throw new HttpError(400, 'enabled 必须是布尔值')
+  return {
+    enabled: body.enabled,
+    apiKey: stringValue(body.apiKey, 'apiKey', { required: false, max: 500 }),
+    baseUrl: stringValue(body.baseUrl, 'baseUrl', { max: 500 })!,
+    model: stringValue(body.model, 'model', { max: 100 })!,
+    timeoutMs: integerValue(body.timeoutMs, 'timeoutMs', 1_000, 120_000),
+  }
+}
+
+type ConfigurableContractRecognizer = ContractRecognizer & { isConfigured?: () => Promise<boolean> }
+
+async function recognitionIsConfigured(contractRecognizer?: ConfigurableContractRecognizer) {
+  if (!contractRecognizer) return false
+  return contractRecognizer.isConfigured ? contractRecognizer.isConfigured() : true
+}
+
+export function createBusinessRouter(repository: RicherBusinessRepository, storage: DocumentStorage, profiles?: ProfileRepository, contractRecognizer?: ConfigurableContractRecognizer, contractTextExtractor?: ContractTextExtractor, apiSettingsStore?: ApiSettingsStore) {
   const router = express.Router()
   router.get('/bootstrap', async (request: RicherAuthenticatedRequest, response) => {
     const actor = requireRicherActor(request)
     const manageMasterData = canManageMasterData(actor)
     const settle = canSettle(actor)
-    response.json({ actor, capabilities: { manageMasterData, createDeals: true, assignDealOwners: manageMasterData, recordExecutions: true, recordFreight: true, manageContracts: true, recognizeContracts: Boolean(contractRecognizer), recognizeContractFiles: Boolean(contractRecognizer && contractTextExtractor), uploadDocuments: true, settle, rebuildReporting: settle, viewAudit: actor.role === 'admin', globalReporting: actor.role !== 'sales' }, currencies: ['CNY', 'USD', 'HKD', 'EUR'], taxBasisRequired: true })
+    const recognizeContracts = await recognitionIsConfigured(contractRecognizer)
+    response.json({ actor, capabilities: { manageMasterData, createDeals: true, assignDealOwners: manageMasterData, recordExecutions: true, recordFreight: true, manageContracts: true, manageApiSettings: actor.role === 'admin', contractTextExtraction: Boolean(contractTextExtractor), contractOcr: Boolean(contractTextExtractor), recognizeContracts, recognizeContractFiles: Boolean(recognizeContracts && contractTextExtractor), uploadDocuments: true, settle, rebuildReporting: settle, viewAudit: actor.role === 'admin', globalReporting: actor.role !== 'sales' }, currencies: ['CNY', 'USD', 'HKD', 'EUR'], taxBasisRequired: true })
+  })
+  router.get('/settings/api', async (request: RicherAuthenticatedRequest, response) => {
+    const actor = requireRicherActor(request)
+    if (actor.role !== 'admin') throw new HttpError(403, '只有 Richer 管理员可以查看 API 设置')
+    if (!apiSettingsStore) throw new HttpError(503, 'Richer API 设置暂不可用')
+    response.json({ apiSettings: await apiSettingsStore.getStatus() })
+  })
+  router.patch('/settings/api/deepseek', async (request: RicherAuthenticatedRequest, response) => {
+    const actor = requireRicherActor(request)
+    if (actor.role !== 'admin') throw new HttpError(403, '只有 Richer 管理员可以修改 API 设置')
+    if (!apiSettingsStore) throw new HttpError(503, 'Richer API 设置暂不可用')
+    const apiSettings = await apiSettingsStore.updateDeepSeek(parseApiSettingsUpdate(request.body), actor.authUserId)
+    await repository.recordAudit('api_settings.updated', 'system_setting', 'deepseek', actor)
+    response.json({ apiSettings })
+  })
+  router.post('/settings/api/deepseek/test', async (request: RicherAuthenticatedRequest, response) => {
+    const actor = requireRicherActor(request)
+    if (actor.role !== 'admin') throw new HttpError(403, '只有 Richer 管理员可以测试 API 设置')
+    if (!apiSettingsStore) throw new HttpError(503, 'Richer API 设置暂不可用')
+    response.json({ connection: await apiSettingsStore.testDeepSeek(parseApiSettingsUpdate(request.body)) })
   })
   router.get('/profiles', async (request: RicherAuthenticatedRequest, response) => {
     const actor = requireRicherActor(request); requireMasterData(actor)
@@ -199,9 +245,9 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
   router.get('/parties', async (request: RicherAuthenticatedRequest, response) => response.json({ parties: await repository.listParties(requireRicherActor(request)) }))
   router.post('/parties', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireMasterData(actor); response.status(201).json({ party: await repository.createParty(parseParty(request.body), actor) }) })
   router.patch('/parties/:id', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireMasterData(actor); response.json({ party: await repository.updateParty(requiredString(request.params.id, 'id'), parsePartyUpdate(request.body), actor) }) })
-  router.get('/customer-titles', async (request: RicherAuthenticatedRequest, response) => response.json({ customerTitles: await repository.listCustomerTitles(requireRicherActor(request), typeof request.query.customerPartyId === 'string' ? request.query.customerPartyId : undefined) }))
-  router.post('/customer-titles', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireMasterData(actor); response.status(201).json({ customerTitle: await repository.createCustomerTitle(parseCustomerTitle(request.body), actor) }) })
-  router.patch('/customer-titles/:id', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireMasterData(actor); response.json({ customerTitle: await repository.updateCustomerTitle(requiredString(request.params.id, 'id'), parseCustomerTitle(request.body, true) as CustomerTitleInput & { status: 'active' | 'inactive' }, actor) }) })
+  router.get('/customer-groups', async (request: RicherAuthenticatedRequest, response) => response.json({ customerGroups: await repository.listCustomerGroups(requireRicherActor(request)) }))
+  router.post('/customer-groups', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireMasterData(actor); response.status(201).json({ customerGroup: await repository.createCustomerGroup(parseCustomerGroup(request.body), actor) }) })
+  router.patch('/customer-groups/:id', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireMasterData(actor); response.json({ customerGroup: await repository.updateCustomerGroup(requiredString(request.params.id, 'id'), parseCustomerGroup(request.body, true) as CustomerGroupInput & { status: 'active' | 'inactive' }, actor) }) })
   router.get('/categories', async (request: RicherAuthenticatedRequest, response) => response.json({ categories: await repository.listCategories(requireRicherActor(request)) }))
   router.post('/categories', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireMasterData(actor); const body = objectValue(request.body); response.status(201).json({ category: await repository.createCategory(stringValue(body.name, 'name', { max: 120 })!, actor) }) })
   router.patch('/categories/:id', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireMasterData(actor); const body = objectValue(request.body); response.json({ category: await repository.updateCategory(requiredString(request.params.id, 'id'), stringValue(body.name, 'name', { max: 120 })!, enumValue(body.status, 'status', ['active', 'inactive'] as const), actor) }) })
@@ -244,6 +290,7 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
   router.get('/legal-contracts', async (request: RicherAuthenticatedRequest, response) => response.json({ legalContracts: await repository.listLegalContracts(requireRicherActor(request), typeof request.query.dealId === 'string' ? request.query.dealId : undefined) }))
   router.post('/contract-recognitions', async (request: RicherAuthenticatedRequest, response) => {
     const actor = requireRicherActor(request)
+    if (!await recognitionIsConfigured(contractRecognizer)) throw new HttpError(503, 'DeepSeek 合同识别尚未配置')
     if (!contractRecognizer) throw new HttpError(503, 'DeepSeek 合同识别尚未配置')
     const body = objectValue(request.body)
     const dealId = stringValue(body.dealId, 'dealId', { max: 120 })!
@@ -253,7 +300,7 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
     if (Boolean(providedText) === Boolean(base64)) throw new HttpError(400, '请上传一个合同文件，或粘贴合同文字')
     const deal = await repository.getDeal(dealId, actor)
     if (!deal) throw new HttpError(404, '业务不存在')
-    if (direction === 'sale' && !deal.customerPartyId) throw new HttpError(409, '历史业务必须先补绑客户，才能识别销售合同')
+    if (direction === 'sale' && !deal.customerGroupId && !deal.customerPartyId) throw new HttpError(409, '历史业务必须先补绑客户集团，才能识别销售合同')
     if (providedText && providedText.length < 20) throw new HttpError(400, 'contractText 至少需要 20 个字符')
     let contractText = providedText ?? ''
     let extraction: { method: 'provided_text' | 'pdf_text' | 'ocr' | 'none'; pagesProcessed: number; pagesTotal: number; truncated: boolean } = { method: 'provided_text', pagesProcessed: 0, pagesTotal: 0, truncated: false }
@@ -313,6 +360,7 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
   })
   router.get('/reporting/summary', async (request: RicherAuthenticatedRequest, response) => {
     const filters = {
+      customerGroupId: typeof request.query.customerGroupId === 'string' ? request.query.customerGroupId : undefined,
       customerPartyId: typeof request.query.customerPartyId === 'string' ? request.query.customerPartyId : undefined,
       productId: typeof request.query.productId === 'string' ? request.query.productId : undefined,
       month: typeof request.query.month === 'string' ? request.query.month : undefined,

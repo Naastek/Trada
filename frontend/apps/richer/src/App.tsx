@@ -18,8 +18,11 @@ import {
   Plus,
   ReceiptText,
   RefreshCw,
+  Settings,
   ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
+  LockKeyhole,
   Trash2,
 } from "lucide-react";
 import { appSwitchOptionsFor } from "@trada/ui/appSwitch";
@@ -55,12 +58,13 @@ import {
   fileToBase64,
   richerApi,
   type Bootstrap,
+  type ApiSettingsStatus,
   type BusinessDocument,
   type BusinessHealth,
   type Category,
   type ContractRecognition,
   type Currency,
-  type CustomerTitle,
+  type CustomerGroup,
   type Execution,
   type LegalContract,
   type LinkedType,
@@ -84,12 +88,13 @@ type View =
   | "settlements"
   | "analysis"
   | "masterData"
-  | "access";
+  | "access"
+  | "settings";
 type ModalKind =
   | "party"
   | "partyEdit"
-  | "customerTitle"
-  | "customerTitleEdit"
+  | "customerGroup"
+  | "customerGroupEdit"
   | "ownEntity"
   | "ownEntityEdit"
   | "category"
@@ -114,7 +119,7 @@ type Selection = {
   period?: SettlementPeriod;
   deal?: TradeDeal;
   party?: Party;
-  customerTitle?: CustomerTitle;
+  customerGroup?: CustomerGroup;
   ownEntity?: OwnEntity;
   category?: Category;
   product?: Product;
@@ -128,7 +133,7 @@ const NAV: Array<{
   label: string;
   icon: typeof LayoutDashboard;
   group: NavGroup;
-  gated?: "audit";
+  gated?: "audit" | "apiSettings";
 }> = [
   { view: "overview", label: "工作台", icon: LayoutDashboard, group: "经营决策" },
   { view: "analysis", label: "经营分析", icon: BarChart3, group: "经营决策" },
@@ -138,6 +143,7 @@ const NAV: Array<{
   { view: "settlements", label: "对账单", icon: ReceiptText, group: "业务作业" },
   { view: "masterData", label: "资料中心", icon: Building2, group: "资料与治理" },
   { view: "access", label: "权限与审计", icon: ShieldCheck, group: "资料与治理", gated: "audit" },
+  { view: "settings", label: "系统设置", icon: Settings, group: "资料与治理", gated: "apiSettings" },
 ];
 const PARTY_ROLES = [
   { value: "customer", label: "客户" },
@@ -268,10 +274,10 @@ function labelOfOwnEntity(entities: OwnEntity[], id: string | null) {
 }
 function labelOfDeal(deals: TradeDeal[], id: string) {
   const row = deals.find((deal) => deal.id === id);
-  return row ? `${row.customerName ?? "历史业务未绑定客户"} · ${row.category} · ${row.productName ?? "历史品名"}` : "—";
+  return row ? `${row.customerGroupName ?? row.customerName ?? "历史业务未绑定客户集团"} · ${row.category} · ${row.productName ?? "历史品名"}` : "—";
 }
 function dealDisplayName(row: TradeDeal) {
-  return `${row.customerName ?? "历史业务未绑定客户"} · ${row.category} · ${row.productName ?? "历史业务未关联品名"}`;
+  return `${row.customerGroupName ?? row.customerName ?? "历史业务未绑定客户集团"} · ${row.category} · ${row.productName ?? "历史业务未关联品名"}`;
 }
 function labelOfRole(role: Bootstrap["actor"]["role"]) {
   return role === "sales" ? "业务经理" : role === "finance" ? "业务助理" : "管理员";
@@ -288,7 +294,9 @@ const HEALTH_TONES: Record<BusinessHealth, "critical" | "warning" | "positive"> 
   healthy: "positive",
 };
 function allowed(boot: Bootstrap, item: (typeof NAV)[number]) {
-  return !item.gated || (item.gated === "audit" && boot.capabilities.viewAudit);
+  return !item.gated ||
+    (item.gated === "audit" && boot.capabilities.viewAudit) ||
+    (item.gated === "apiSettings" && boot.capabilities.manageApiSettings);
 }
 function canCreateLegalContracts(boot: Bootstrap) {
   return boot.capabilities.manageContracts;
@@ -476,14 +484,14 @@ export default function App() {
     >
       <Page
         title={title}
-        action={
+        action={view === "settings" ? undefined : (
           <PageActions>
             {actionsFor(view, boot, (kind) => setSelection({ kind }))}
             <Button icon={<RefreshCw size={15} />} onClick={() => void load()}>
               刷新
             </Button>
           </PageActions>
-        }
+        )}
       >
         <ViewContent
           boot={boot}
@@ -497,10 +505,6 @@ export default function App() {
         boot={boot}
         selection={selection}
         onClose={() => setSelection({ kind: null })}
-        onCustomerTitleCreated={(customerTitle) => setBoot((current) => current ? {
-          ...current,
-          customerTitles: [...current.customerTitles.filter((item) => item.id !== customerTitle.id), customerTitle],
-        } : current)}
         onOwnEntityCreated={(ownEntity) => setBoot((current) => current ? {
           ...current,
           ownEntities: [...current.ownEntities.filter((item) => item.id !== ownEntity.id), ownEntity],
@@ -843,6 +847,7 @@ function ViewContent({
       </Stack>
     );
   if (view === "masterData") return <MasterDataView boot={boot} onOpen={onOpen} />;
+  if (view === "settings") return <SettingsView boot={boot} onReload={onReload} />;
   return <AccessView boot={boot} />;
 }
 
@@ -1109,12 +1114,12 @@ function FreightTable({ boot }: { boot: Bootstrap }) {
   );
 }
 
-type MasterDataSection = "deals" | "entities" | "parties" | "customerTitles" | "categories" | "products";
+type MasterDataSection = "deals" | "entities" | "customerGroups" | "parties" | "categories" | "products";
 const MASTER_DATA_SECTIONS: Array<{ value: MasterDataSection; label: string }> = [
   { value: "deals", label: "业务清单" },
   { value: "entities", label: "自有主体" },
+  { value: "customerGroups", label: "客户集团" },
   { value: "parties", label: "往来单位" },
-  { value: "customerTitles", label: "客户抬头" },
   { value: "categories", label: "品类" },
   { value: "products", label: "产品信息" },
 ];
@@ -1124,17 +1129,15 @@ function MasterDataView({ boot, onOpen }: { boot: Bootstrap; onOpen: (selection:
   const [query, setQuery] = useState("");
   const deferred = useDeferredValue(query.trim().toLowerCase());
   const includes = (...values: Array<string | null | undefined>) => !deferred || values.join(" ").toLowerCase().includes(deferred);
-  const counts: Record<MasterDataSection, number> = { deals: boot.deals.length, entities: boot.ownEntities.length, parties: boot.parties.length, customerTitles: boot.customerTitles.length, categories: boot.categories.length, products: boot.products.length };
+  const counts: Record<MasterDataSection, number> = { deals: boot.deals.length, entities: boot.ownEntities.length, customerGroups: boot.customerGroups.length, parties: boot.parties.length, categories: boot.categories.length, products: boot.products.length };
   const actions: Partial<Record<MasterDataSection, { label: string; selection: Selection }>> = {
     entities: { label: "新增主体", selection: { kind: "ownEntity" } },
+    customerGroups: { label: "新增客户集团", selection: { kind: "customerGroup" } },
     parties: { label: "新增往来单位", selection: { kind: "party" } },
-    customerTitles: { label: "新增客户抬头", selection: { kind: "customerTitle" } },
     categories: { label: "新增品类", selection: { kind: "category" } },
     products: { label: "新增产品", selection: { kind: "product" } },
   };
   const action = actions[section];
-  const activeCustomerTitleCount = boot.customerTitles.filter((row) => row.status === "active").length;
-  const customerTitleCustomerCount = new Set(boot.customerTitles.map((row) => row.customerPartyId)).size;
   const sectionLabel = MASTER_DATA_SECTIONS.find((item) => item.value === section)!.label;
   const selectSection = (value: MasterDataSection) => { setSection(value); setQuery(""); };
   const onTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, value: MasterDataSection) => {
@@ -1160,13 +1163,13 @@ function MasterDataView({ boot, onOpen }: { boot: Bootstrap; onOpen: (selection:
       <div id={`richer-master-panel-${section}`} role="tabpanel" aria-labelledby={`richer-master-tab-${section}`}>
       <Panel
         title={sectionLabel}
-        hint={section === "customerTitles" ? `${customerTitleCustomerCount} 个客户 · ${boot.customerTitles.length} 个抬头 · ${activeCustomerTitleCount} 个启用` : undefined}
-        actions={<div className="richer-master-actions"><SearchField ariaLabel={`搜索${sectionLabel}`} placeholder={section === "customerTitles" ? "搜索客户、抬头或税号" : "搜索当前清单"} value={query} onValueChange={setQuery} />{boot.capabilities.manageMasterData && action ? <Button icon={<Plus size={15} />} variant="primary" onClick={() => onOpen(action.selection)}>{action.label}</Button> : null}</div>}
+        hint={section === "customerGroups" ? "集团用于归总业务；签约、开票和收付款主体请在往来单位维护" : undefined}
+        actions={<div className="richer-master-actions"><SearchField ariaLabel={`搜索${sectionLabel}`} placeholder="搜索当前清单" value={query} onValueChange={setQuery} />{boot.capabilities.manageMasterData && action ? <Button icon={<Plus size={15} />} variant="primary" onClick={() => onOpen(action.selection)}>{action.label}</Button> : null}</div>}
       >
         {section === "deals" ? <MasterDealsTable boot={boot} rows={boot.deals.filter((row) => includes(row.code, row.category, labelOfOwner(boot, row.ownerAuthUserId)))} /> : null}
         {section === "entities" ? <OwnEntitiesTable boot={boot} rows={boot.ownEntities.filter((row) => includes(row.name, row.shortName, row.taxId))} onOpen={onOpen} /> : null}
-        {section === "parties" ? <PartiesTable boot={boot} rows={boot.parties.filter((row) => includes(row.name, row.taxId, row.contactName))} onOpen={onOpen} /> : null}
-        {section === "customerTitles" ? <CustomerTitlesTable boot={boot} rows={boot.customerTitles.filter((row) => includes(row.name, row.taxId, labelOfParty(boot.parties, row.customerPartyId)))} searching={Boolean(deferred)} onOpen={onOpen} /> : null}
+        {section === "customerGroups" ? <CustomerGroupsTable boot={boot} rows={boot.customerGroups.filter((row) => includes(row.name))} onOpen={onOpen} /> : null}
+        {section === "parties" ? <PartiesTable boot={boot} rows={boot.parties.filter((row) => includes(row.name, row.taxId, row.contactName, row.customerGroupName))} onOpen={onOpen} /> : null}
         {section === "categories" ? <CategoriesTable boot={boot} rows={boot.categories.filter((row) => includes(row.name))} onOpen={onOpen} /> : null}
         {section === "products" ? <ProductsTable boot={boot} rows={boot.products.filter((row) => includes(row.code, row.name, row.specification, boot.categories.find((category) => category.id === row.categoryId)?.name))} onOpen={onOpen} /> : null}
       </Panel>
@@ -1183,40 +1186,13 @@ function OwnEntitiesTable({ boot, rows, onOpen }: { boot: Bootstrap; rows: OwnEn
   if (!rows.length) return <EmptyState title="暂无自有主体" message="建立集团内参与采购、销售或结算的公司主体。" />;
   return <Table label="自有主体"><thead><tr><th>主体名称</th><th>简称</th><th>税号</th><th>状态</th><th>操作</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td><strong>{row.name}</strong></td><td>{row.shortName || "—"}</td><td>{row.taxId || "—"}</td><td><Status tone={row.status === "active" ? "positive" : "neutral"}>{row.status === "active" ? "启用" : "停用"}</Status></td><td>{boot.capabilities.manageMasterData ? <TextAction onClick={() => onOpen({ kind: "ownEntityEdit", ownEntity: row })}>编辑</TextAction> : <span className="richer-cell-muted">只读</span>}</td></tr>)}</tbody></Table>;
 }
+function CustomerGroupsTable({ boot, rows, onOpen }: { boot: Bootstrap; rows: CustomerGroup[]; onOpen: (selection: Selection) => void }) {
+  if (!rows.length) return <EmptyState title="暂无客户集团" message="先建立客户集团，再将实际签约、开票的客户往来单位归入集团。" />;
+  return <Table label="客户集团"><thead><tr><th>集团名称</th><th>往来单位</th><th>进行中业务</th><th>状态</th><th>操作</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td><strong>{row.name}</strong></td><td>{boot.parties.filter((party) => party.customerGroupId === row.id).length} 个</td><td>{boot.deals.filter((deal) => deal.customerGroupId === row.id && deal.status === "active").length} 笔</td><td><Status tone={row.status === "active" ? "positive" : "neutral"}>{row.status === "active" ? "启用" : "停用"}</Status></td><td>{boot.capabilities.manageMasterData ? <TextAction onClick={() => onOpen({ kind: "customerGroupEdit", customerGroup: row })}>编辑</TextAction> : <span className="richer-cell-muted">只读</span>}</td></tr>)}</tbody></Table>;
+}
 function PartiesTable({ boot, rows, onOpen }: { boot: Bootstrap; rows: Party[]; onOpen: (selection: Selection) => void }) {
   if (!rows.length) return <EmptyState title="暂无往来单位" message="建立客户、供应商或物流商档案。" />;
-  return <Table label="往来单位"><thead><tr><th>名称</th><th>角色</th><th>联系人</th><th>状态</th><th>操作</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td>{row.name}</td><td>{row.roles.map((role) => PARTY_ROLE_LABELS[role]).join("、")}</td><td>{row.contactName || "—"}</td><td><Status tone={row.status === "active" ? "positive" : "neutral"}>{row.status === "active" ? "启用" : "停用"}</Status></td><td>{boot.capabilities.manageMasterData ? <TextAction onClick={() => onOpen({ kind: "partyEdit", party: row })}>编辑</TextAction> : <span className="richer-cell-muted">只读</span>}</td></tr>)}</tbody></Table>;
-}
-function CustomerTitlesTable({ boot, rows, searching, onOpen }: { boot: Bootstrap; rows: CustomerTitle[]; searching: boolean; onOpen: (selection: Selection) => void }) {
-  if (!rows.length) return <EmptyState title={searching ? "没有匹配的客户抬头" : "暂无客户抬头"} message={searching ? "可以换一个客户名称、抬头名称或税号继续搜索。" : "为客户维护实际签约或开票使用的不同抬头。"} />;
-  const groups = Array.from(rows.reduce((result, row) => {
-    const group = result.get(row.customerPartyId) ?? [];
-    group.push(row);
-    result.set(row.customerPartyId, group);
-    return result;
-  }, new Map<string, CustomerTitle[]>())).map(([customerPartyId, titles]) => ({
-    customerPartyId,
-    customerName: labelOfParty(boot.parties, customerPartyId),
-    titles: [...titles].sort((left, right) => left.name.localeCompare(right.name, "zh-CN")),
-  })).sort((left, right) => left.customerName.localeCompare(right.customerName, "zh-CN"));
-  return (
-    <Table label="按客户归组的客户抬头">
-      <thead><tr><th>抬头名称</th><th>统一社会信用代码 / 税号</th><th>状态</th><th>操作</th></tr></thead>
-      {groups.map((group) => {
-          const activeCount = group.titles.filter((row) => row.status === "active").length;
-          return (
-            <tbody className="richer-customer-title-group-body" key={group.customerPartyId}>
-              <tr className="richer-customer-title-group">
-                <th colSpan={4} scope="rowgroup">
-                  <span className="richer-customer-title-group__identity"><Building2 aria-hidden="true" size={16} /><span><strong>{group.customerName}</strong><small>{group.titles.length} 个抬头 · {activeCount} 个启用</small></span></span>
-                </th>
-              </tr>
-              {group.titles.map((row) => <tr className="richer-customer-title-row" key={row.id}><td><strong>{row.name}</strong></td><td className="richer-customer-title-tax-id">{row.taxId || "未填写"}</td><td><Status tone={row.status === "active" ? "positive" : "neutral"}>{row.status === "active" ? "启用" : "停用"}</Status></td><td>{boot.capabilities.manageMasterData ? <TextAction onClick={() => onOpen({ kind: "customerTitleEdit", customerTitle: row })}>编辑</TextAction> : <span className="richer-cell-muted">只读</span>}</td></tr>)}
-            </tbody>
-          );
-        })}
-    </Table>
-  );
+  return <Table label="往来单位"><thead><tr><th>名称 / 税号</th><th>角色</th><th>客户集团</th><th>联系人</th><th>状态</th><th>操作</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td><strong>{row.name}</strong><br/><span className="richer-cell-muted">{row.taxId || "未填写税号"}</span></td><td>{row.roles.map((role) => PARTY_ROLE_LABELS[role]).join("、")}</td><td>{row.roles.includes("customer") ? row.customerGroupName || "未归组" : "—"}</td><td>{row.contactName || "—"}</td><td><Status tone={row.status === "active" ? "positive" : "neutral"}>{row.status === "active" ? "启用" : "停用"}</Status></td><td>{boot.capabilities.manageMasterData ? <TextAction onClick={() => onOpen({ kind: "partyEdit", party: row })}>编辑</TextAction> : <span className="richer-cell-muted">只读</span>}</td></tr>)}</tbody></Table>;
 }
 function CategoriesTable({ boot, rows, onOpen }: { boot: Bootstrap; rows: Category[]; onOpen: (selection: Selection) => void }) {
   if (!rows.length) return <EmptyState title="暂无品类" message="先建立品类，再为品类维护产品。" />;
@@ -1225,6 +1201,136 @@ function CategoriesTable({ boot, rows, onOpen }: { boot: Bootstrap; rows: Catego
 function ProductsTable({ boot, rows, onOpen }: { boot: Bootstrap; rows: Product[]; onOpen: (selection: Selection) => void }) {
   if (!rows.length) return <EmptyState title="暂无产品信息" message="产品按品类归档，统一维护编码、规格和计量单位。" />;
   return <Table label="产品信息"><thead><tr><th>产品编码</th><th>品名</th><th>品类</th><th>规格</th><th>单位</th><th>状态</th><th>操作</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td><strong>{row.code}</strong></td><td>{row.name}</td><td>{boot.categories.find((category) => category.id === row.categoryId)?.name ?? "—"}</td><td>{row.specification || "—"}</td><td>{row.unit}</td><td><Status tone={row.status === "active" ? "positive" : "neutral"}>{row.status === "active" ? "启用" : "停用"}</Status></td><td>{boot.capabilities.manageMasterData ? <TextAction onClick={() => onOpen({ kind: "productEdit", product: row })}>编辑</TextAction> : <span className="richer-cell-muted">只读</span>}</td></tr>)}</tbody></Table>;
+}
+
+const DEEPSEEK_MODEL_OPTIONS = [
+  { value: "deepseek-v4-flash", label: "DeepSeek V4 Flash" },
+  { value: "deepseek-v4-pro", label: "DeepSeek V4 Pro" },
+];
+
+function SettingsView({ boot, onReload }: { boot: Bootstrap; onReload: () => void }) {
+  const [status, setStatus] = useState<ApiSettingsStatus | null>(null);
+  const [baseUrl, setBaseUrl] = useState("https://api.deepseek.com");
+  const [model, setModel] = useState("deepseek-v4-flash");
+  const [apiKey, setApiKey] = useState("");
+  const [timeoutMs, setTimeoutMs] = useState(45_000);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [error, setError] = useState("");
+
+  const loadSettings = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const next = await richerApi.apiSettings();
+      setStatus(next);
+      setBaseUrl(next.baseUrl);
+      setModel(next.model);
+      setTimeoutMs(next.timeoutMs);
+      setApiKey("");
+    } catch (cause) {
+      setError(errorMessage(cause));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => { void loadSettings(); }, [loadSettings]);
+
+  const payload = () => ({ enabled: true, apiKey, baseUrl, model, timeoutMs });
+  const testConnection = async () => {
+    setTesting(true);
+    setError("");
+    try {
+      const result = await richerApi.testDeepSeekSettings(payload());
+      notify(`${result.model} 连接测试通过`, "success");
+    } catch (cause) {
+      setError(errorMessage(cause));
+      notify(errorMessage(cause), "error");
+    } finally {
+      setTesting(false);
+    }
+  };
+  const save = async () => {
+    setSaving(true);
+    setError("");
+    try {
+      const next = await richerApi.updateDeepSeekSettings(payload());
+      setStatus(next);
+      setApiKey("");
+      notify("DeepSeek API 配置已保存并启用", "success");
+      onReload();
+    } catch (cause) {
+      setError(errorMessage(cause));
+      notify(errorMessage(cause), "error");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (loading) return <LoadingState message="正在读取 Richer 系统设置…" />;
+  if (!status) return <ErrorState title="系统设置未能加载" message={error || "Richer API 设置暂不可用"} action={<Button onClick={() => void loadSettings()}>重新加载</Button>} />;
+
+  const settingState = status.enabled ? "已配置" : status.configured ? "已停用" : "未配置";
+  const settingTone = status.enabled ? "positive" : "warning";
+  return (
+    <div className="richer-settings-layout">
+      <aside aria-label="系统设置分类" className="richer-settings-categories" role="tablist" aria-orientation="vertical">
+        <button aria-controls="richer-settings-ai-panel" aria-selected="true" className="is-active" id="richer-settings-ai-tab" role="tab" type="button">
+          <Sparkles aria-hidden="true" size={17} />
+          <span>AI 与文档</span>
+        </button>
+        <button aria-disabled="true" disabled role="tab" type="button">
+          <SlidersHorizontal aria-hidden="true" size={17} />
+          <span>运行参数</span>
+          <Status>待启用</Status>
+        </button>
+      </aside>
+      <div className="richer-settings-detail">
+      <Panel title="DeepSeek 合同识别" hint="配置 DeepSeek API，以启用合同商业字段的结构化识别。">
+        <div aria-labelledby="richer-settings-ai-tab" id="richer-settings-ai-panel" role="tabpanel">
+          <div className="richer-settings-readiness">
+            <div className="richer-settings-readiness__headline">
+              <Status tone={settingTone}>{settingState}</Status>
+              <strong>{status.enabled ? "合同识别可用" : "合同识别当前不可用"}</strong>
+            </div>
+            <div className="richer-settings-dependencies" aria-label="合同识别依赖能力">
+              <span>文字提取 <strong className={boot.capabilities.contractTextExtraction ? "is-ready" : "is-pending"}>{boot.capabilities.contractTextExtraction ? "可用" : "不可用"}</strong></span>
+              <span aria-hidden="true">/</span>
+              <span>本机 OCR <strong className={boot.capabilities.contractOcr ? "is-ready" : "is-pending"}>{boot.capabilities.contractOcr ? "可用" : "不可用"}</strong></span>
+              <span aria-hidden="true">/</span>
+              <span>结构化识别 <strong className={status.enabled ? "is-ready" : "is-pending"}>{status.enabled ? "可用" : "待配置"}</strong></span>
+            </div>
+          </div>
+          <div className="richer-settings-form">
+            <div className="richer-settings-form__intro">
+              <strong>配置</strong>
+              <span>使用 DeepSeek 官方 API；保存后配置立即用于新的合同识别请求。</span>
+            </div>
+            <Field label="API 地址" required value={baseUrl} onChange={setBaseUrl} placeholder="https://api.deepseek.com" autoComplete="url" />
+            <SelectField label="模型" required options={DEEPSEEK_MODEL_OPTIONS} value={model} onChange={setModel} sortOptions={false} />
+            <div className="richer-settings-secret">
+              <Field label="API Key" required={!status.configured} type="password" value={apiKey} onChange={setApiKey} placeholder={status.configured ? "留空以保留当前密钥" : "输入 DeepSeek API Key"} autoComplete="new-password" maxLength={500} />
+              <span>保存后不再回显；{status.configured ? "留空表示保留当前密钥" : "当前尚未保存密钥"}</span>
+            </div>
+            <div className="richer-settings-security">
+              <LockKeyhole aria-hidden="true" size={17} />
+              <span>仅 Richer 管理员可修改；配置由服务端加密保存，财务与销售无法查看密钥。</span>
+            </div>
+            {status.source === "environment" ? <p className="richer-settings-source-note">当前使用服务端环境配置；保存后将切换为系统设置中的加密配置。</p> : null}
+            {status.updatedAt ? <p className="richer-settings-source-note">最近更新：{formatBusinessDate(status.updatedAt)}</p> : null}
+            {error ? <ErrorState message={error} /> : null}
+            <div className="richer-settings-actions">
+              <Button disabled={saving || testing} onClick={() => void testConnection()}>{testing ? "正在测试…" : "测试连接"}</Button>
+              <Button disabled={saving || testing} variant="primary" onClick={() => void save()}>{saving ? "正在保存…" : "保存配置"}</Button>
+            </div>
+          </div>
+        </div>
+      </Panel>
+      </div>
+    </div>
+  );
 }
 
 function AccessView({ boot }: { boot: Bootstrap }) {
@@ -1252,6 +1358,7 @@ function AccessView({ boot }: { boot: Bootstrap }) {
     "legal_contract.revised": "新增合同修订",
     "legal_contract.activated": "启用合同",
     "legal_contract.terminated": "终止合同",
+    "api_settings.updated": "更新 API 设置",
   };
   const targetLabels: Record<string, string> = {
     trade_deal: "业务",
@@ -1264,6 +1371,7 @@ function AccessView({ boot }: { boot: Bootstrap }) {
     own_entity: "自有主体",
     category: "品类",
     product: "产品",
+    system_setting: "系统设置",
     richer_profile: "Richer 用户资料",
   };
   const reasonLabel = (reason: string) =>
@@ -1433,7 +1541,7 @@ function DealsView({
   const rows = boot.deals.filter(
     (row) =>
       !deferredQuery ||
-      `${row.code} ${row.customerName ?? "历史业务未绑定客户"} ${row.productName ?? ""} ${row.category} ${labelOfOwner(boot, row.ownerAuthUserId)}`
+      `${row.code} ${row.customerGroupName ?? row.customerName ?? "历史业务未绑定客户集团"} ${row.productName ?? ""} ${row.category} ${labelOfOwner(boot, row.ownerAuthUserId)}`
         .toLowerCase()
         .includes(deferredQuery),
   );
@@ -1485,7 +1593,7 @@ function DealsView({
                     <br />
                     <span className="richer-cell-muted">{row.code}</span>
                   </td>
-                  <td>{row.customerName ?? "历史业务未绑定客户"}</td>
+                  <td>{row.customerGroupName ?? row.customerName ?? "历史业务未绑定客户集团"}</td>
                   <td>{suppliers.length ? suppliers.join("、") : "待补采购合同"}</td>
                   <td>{labelOfOwner(boot, row.ownerAuthUserId)}</td>
                   <td>{purchases.length ? `${purchases.length} 份` : "待补"}</td>
@@ -1608,7 +1716,7 @@ function ContractsView({ boot, onOpen, onReload }: { boot: Bootstrap; onOpen: (s
             return <tr key={row.id}>
               <td><strong>{row.contractNumber}</strong><br /><span className="richer-cell-muted">更新于 {formatBusinessDate(row.updatedAt)}</span></td>
               <td>{labelOfDeal(boot.deals, row.dealId)}</td>
-              <td>{labelOfOwnEntity(boot.ownEntities, row.ownEntityId)}<br /><span className="richer-cell-muted">{row.customerTitleId ? boot.customerTitles.find((title) => title.id === row.customerTitleId)?.name ?? labelOfParty(boot.parties, row.partyId) : labelOfParty(boot.parties, row.partyId)}</span></td>
+              <td>{labelOfOwnEntity(boot.ownEntities, row.ownEntityId)}<br /><span className="richer-cell-muted">{labelOfParty(boot.parties, row.partyId)}</span></td>
               <td>{row.direction === "purchase" ? "采购合同" : "销售合同"}</td>
               <td>{row.quantity ? `${formatQuantity(row.quantity)} × ${formatAmount(row.unitPrice, row.currency ?? "CNY")}` : "历史合同未记录"}<br /><span className="richer-cell-muted">税点 {row.taxRate ? `${row.taxRate}%` : "—"} · 账期 {row.paymentDays ?? "—"} 天 · {row.priceBasis === "delivered" ? "到货价" : row.priceBasis === "ex_works" ? "出厂价" : "—"}</span></td>
               <td>{row.executionStartDate || "—"} 至 {row.executionEndDate || "—"}<br /><span className="richer-cell-muted">{paired ? "上下游周期已配对" : row.direction === "purchase" ? "待补下游合同" : "待补上游合同"}</span></td>
@@ -1792,15 +1900,15 @@ function Reports({
   canRebuild: boolean;
   onRebuild: () => void;
 }) {
-  const [filters, setFilters] = useState({ customerPartyId: "", productId: "", month: "" });
+  const [filters, setFilters] = useState({ customerGroupId: "", productId: "", month: "" });
   const [reporting, setReporting] = useState(boot.reporting);
   const [loading, setLoading] = useState(false);
   const [appliedFilterKey, setAppliedFilterKey] = useState("");
   const [loadFailure, setLoadFailure] = useState<{ filterKey: string; message: string } | null>(null);
   const [retryNonce, setRetryNonce] = useState(0);
-  const filterKey = filters.customerPartyId || filters.productId || filters.month ? [filters.customerPartyId, filters.productId, filters.month].join("|") : "";
+  const filterKey = filters.customerGroupId || filters.productId || filters.month ? [filters.customerGroupId, filters.productId, filters.month].join("|") : "";
   useEffect(() => {
-    if (!filters.customerPartyId && !filters.productId && !filters.month) {
+    if (!filters.customerGroupId && !filters.productId && !filters.month) {
       setReporting(boot.reporting);
       setAppliedFilterKey("");
       setLoading(false);
@@ -1808,8 +1916,8 @@ function Reports({
       return;
     }
     let cancelled = false;
-    const requestFilters = { customerPartyId: filters.customerPartyId, productId: filters.productId, month: filters.month };
-    const requestFilterKey = [requestFilters.customerPartyId, requestFilters.productId, requestFilters.month].join("|");
+    const requestFilters = { customerGroupId: filters.customerGroupId, productId: filters.productId, month: filters.month };
+    const requestFilterKey = [requestFilters.customerGroupId, requestFilters.productId, requestFilters.month].join("|");
     setLoading(true);
     setLoadFailure(null);
     void richerApi.reporting(requestFilters).then((next) => {
@@ -1823,11 +1931,11 @@ function Reports({
       if (!cancelled) setLoading(false);
     });
     return () => { cancelled = true; };
-  }, [boot.reporting, filters.customerPartyId, filters.productId, filters.month, retryNonce]);
-  const customerOptions = [...new Map(boot.deals.filter((deal) => deal.customerPartyId && deal.customerName).map((deal) => [deal.customerPartyId!, deal.customerName!])).entries()].map(([value, label]) => ({ value, label }));
+  }, [boot.reporting, filters.customerGroupId, filters.productId, filters.month, retryNonce]);
+  const customerOptions = [...new Map(boot.deals.filter((deal) => deal.customerGroupId && deal.customerGroupName).map((deal) => [deal.customerGroupId!, deal.customerGroupName!])).entries()].map(([value, label]) => ({ value, label }));
   const productOptions = [...new Map(boot.deals.filter((deal) => deal.productId && deal.productName).map((deal) => [deal.productId!, `${deal.category} · ${deal.productName!}`])).entries()].map(([value, label]) => ({ value, label }));
   const monthOptions = [...new Set(boot.executions.map((execution) => formatBusinessDate(execution.executionDate).slice(0, 7)).filter(Boolean))].sort().reverse().map((value) => ({ value, label: value }));
-  const activeFilterLabels = [filters.customerPartyId ? customerOptions.find((option) => option.value === filters.customerPartyId)?.label : "", filters.productId ? productOptions.find((option) => option.value === filters.productId)?.label : "", filters.month].filter(Boolean);
+  const activeFilterLabels = [filters.customerGroupId ? customerOptions.find((option) => option.value === filters.customerGroupId)?.label : "", filters.productId ? productOptions.find((option) => option.value === filters.productId)?.label : "", filters.month].filter(Boolean);
   const loadError = loadFailure?.filterKey === filterKey ? loadFailure.message : "";
   const pending = loading || (!loadError && appliedFilterKey !== filterKey);
   const resultsReady = analysisResultsAreCurrent({ loading: pending, loadError, appliedFilterKey, filterKey });
@@ -1844,7 +1952,7 @@ function Reports({
     <Stack>
       <Panel
         title={reporting.scope === "owner" ? "我的经营结果与现金占用" : "经营结果与现金占用"}
-        actions={<div className="richer-analysis-tools"><SelectField emptyLabel="全部客户" label="客户" options={customerOptions} value={filters.customerPartyId} onChange={(customerPartyId) => setFilters((current) => ({ ...current, customerPartyId }))} sortOptions={false} /><SelectField emptyLabel="全部月份" label="月份" options={monthOptions} value={filters.month} onChange={(month) => setFilters((current) => ({ ...current, month }))} sortOptions={false} /><SelectField emptyLabel="全部产品" label="产品" options={productOptions} value={filters.productId} onChange={(productId) => setFilters((current) => ({ ...current, productId }))} sortOptions={false} />{activeFilterLabels.length ? <TextAction onClick={() => setFilters({ customerPartyId: "", productId: "", month: "" })}>重置筛选</TextAction> : null}{canRebuild ? <Button onClick={onRebuild}>重建快照</Button> : null}</div>}
+        actions={<div className="richer-analysis-tools"><SelectField emptyLabel="全部客户集团" label="客户集团" options={customerOptions} value={filters.customerGroupId} onChange={(customerGroupId) => setFilters((current) => ({ ...current, customerGroupId }))} sortOptions={false} /><SelectField emptyLabel="全部月份" label="月份" options={monthOptions} value={filters.month} onChange={(month) => setFilters((current) => ({ ...current, month }))} sortOptions={false} /><SelectField emptyLabel="全部产品" label="产品" options={productOptions} value={filters.productId} onChange={(productId) => setFilters((current) => ({ ...current, productId }))} sortOptions={false} />{activeFilterLabels.length ? <TextAction onClick={() => setFilters({ customerGroupId: "", productId: "", month: "" })}>重置筛选</TextAction> : null}{canRebuild ? <Button onClick={onRebuild}>重建快照</Button> : null}</div>}
       >
         <p className="richer-guidance">经营毛利来自不可覆盖的订单快照；现金占用按合同账期和日终净额计算，并单独披露未覆盖项目。</p>
         {pending ? <LoadingState message="正在更新经营分析…" /> : null}
@@ -1934,8 +2042,8 @@ function emptyWorkflowForm(): Record<string, string> {
     productCode: "",
     productName: "",
     productId: "",
+    customerGroupId: "",
     customerPartyId: "",
-    customerTitleId: "",
     productCategoryId: "",
     specification: "",
     unit: "",
@@ -1994,14 +2102,12 @@ function WorkflowModal({
   boot,
   selection,
   onClose,
-  onCustomerTitleCreated,
   onOwnEntityCreated,
   onSaved,
 }: {
   boot: Bootstrap;
   selection: Selection;
   onClose: () => void;
-  onCustomerTitleCreated: (customerTitle: CustomerTitle) => void;
   onOwnEntityCreated: (ownEntity: OwnEntity) => void;
   onSaved: (message: string) => void;
 }) {
@@ -2033,26 +2139,19 @@ function WorkflowModal({
   const [products, setProducts] = useState<Product[]>(boot.products);
   const [parties, setParties] = useState<Party[]>(boot.parties);
   const [ownEntities, setOwnEntities] = useState<OwnEntity[]>(boot.ownEntities);
-  const [customerTitles, setCustomerTitles] = useState<CustomerTitle[]>(boot.customerTitles);
   const [addingProduct, setAddingProduct] = useState(false);
   const [addingCategory, setAddingCategory] = useState(false);
   const [addingPartyRole, setAddingPartyRole] = useState<PartyRole | null>(null);
   const [addingOwnEntity, setAddingOwnEntity] = useState(false);
-  const [addingCustomerTitle, setAddingCustomerTitle] = useState(false);
   const [addingTaxRate, setAddingTaxRate] = useState<"purchase" | "sale" | null>(null);
   const [newCategory, setNewCategory] = useState("");
   const [newTaxRate, setNewTaxRate] = useState("");
   const [newPartyName, setNewPartyName] = useState("");
   const [newOwnEntityName, setNewOwnEntityName] = useState("");
-  const [newCustomerTitleName, setNewCustomerTitleName] = useState("");
-  const [newCustomerTitleTaxId, setNewCustomerTitleTaxId] = useState("");
   const { confirm, confirmDialog } = useConfirmDialog();
   useEffect(() => {
     setOwnEntities(boot.ownEntities);
   }, [boot.ownEntities]);
-  useEffect(() => {
-    setCustomerTitles(boot.customerTitles);
-  }, [boot.customerTitles]);
   useEffect(() => {
     setError("");
     setFile(null);
@@ -2067,13 +2166,13 @@ function WorkflowModal({
     setContractRecognition(null);
     setRecognitionApplied(false);
     const next = emptyWorkflowForm();
-    if (selection.party) Object.assign(next, { name: selection.party.name, taxId: selection.party.taxId ?? "", contactName: selection.party.contactName ?? "", contactPhone: selection.party.contactPhone ?? "", partyStatus: selection.party.status });
-    if (selection.customerTitle) Object.assign(next, { customerPartyId: selection.customerTitle.customerPartyId, name: selection.customerTitle.name, taxId: selection.customerTitle.taxId ?? "", masterStatus: selection.customerTitle.status });
-    if (selection.deal) Object.assign(next, { dealId: selection.deal.id, customerPartyId: selection.deal.customerPartyId ?? "", productId: selection.deal.productId ?? "", ownerAuthUserId: selection.deal.ownerAuthUserId });
+    if (selection.party) Object.assign(next, { name: selection.party.name, taxId: selection.party.taxId ?? "", customerGroupId: selection.party.customerGroupId ?? "", contactName: selection.party.contactName ?? "", contactPhone: selection.party.contactPhone ?? "", partyStatus: selection.party.status });
+    if (selection.customerGroup) Object.assign(next, { name: selection.customerGroup.name, masterStatus: selection.customerGroup.status });
+    if (selection.deal) Object.assign(next, { dealId: selection.deal.id, customerGroupId: selection.deal.customerGroupId ?? "", productId: selection.deal.productId ?? "", ownerAuthUserId: selection.deal.ownerAuthUserId });
     if (selection.ownEntity) Object.assign(next, { name: selection.ownEntity.name, shortName: selection.ownEntity.shortName ?? "", taxId: selection.ownEntity.taxId ?? "", masterStatus: selection.ownEntity.status });
     if (selection.category) Object.assign(next, { category: selection.category.name, masterStatus: selection.category.status });
     if (selection.product) Object.assign(next, { productCode: selection.product.code, productName: selection.product.name, productCategoryId: selection.product.categoryId, specification: selection.product.specification ?? "", unit: selection.product.unit, masterStatus: selection.product.status });
-    if (selection.contract) Object.assign(next, { contractNumber: selection.contract.contractNumber, ownEntityId: selection.contract.ownEntityId ?? "", contractPartyId: selection.contract.partyId, customerTitleId: selection.contract.customerTitleId ?? "", currency: selection.contract.currency ?? "CNY", quantity: selection.contract.quantity ?? "", unitPrice: selection.contract.unitPrice ?? "", taxBasis: selection.contract.taxBasis ?? "tax_inclusive", taxRate: selection.contract.taxRate ?? "13", priceBasis: selection.contract.priceBasis ?? "delivered", paymentDays: String(selection.contract.paymentDays ?? 0), start: selection.contract.executionStartDate ?? "", end: selection.contract.executionEndDate ?? "", directCosts: (selection.contract.directCosts ?? []).map((cost) => `${cost.label}=${cost.amount}`).join("\n"), contractDirection: selection.contract.direction, signedDate: selection.contract.signedDate ?? "", effectiveDate: selection.contract.effectiveDate ?? "", expiryDate: selection.contract.expiryDate ?? "", dealId: selection.contract.dealId });
+    if (selection.contract) Object.assign(next, { contractNumber: selection.contract.contractNumber, ownEntityId: selection.contract.ownEntityId ?? "", contractPartyId: selection.contract.partyId, currency: selection.contract.currency ?? "CNY", quantity: selection.contract.quantity ?? "", unitPrice: selection.contract.unitPrice ?? "", taxBasis: selection.contract.taxBasis ?? "tax_inclusive", taxRate: selection.contract.taxRate ?? "13", priceBasis: selection.contract.priceBasis ?? "delivered", paymentDays: String(selection.contract.paymentDays ?? 0), start: selection.contract.executionStartDate ?? "", end: selection.contract.executionEndDate ?? "", directCosts: (selection.contract.directCosts ?? []).map((cost) => `${cost.label}=${cost.amount}`).join("\n"), contractDirection: selection.contract.direction, signedDate: selection.contract.signedDate ?? "", effectiveDate: selection.contract.effectiveDate ?? "", expiryDate: selection.contract.expiryDate ?? "", dealId: selection.contract.dealId });
     if (selection.kind === "document" && selection.contract) Object.assign(next, { linkedType: "legal_contract", linkedId: selection.contract.id });
     if (selection.kind === "document" && selection.period) Object.assign(next, { linkedType: "settlement_period", linkedId: selection.period.id });
     setForm(next);
@@ -2089,15 +2188,12 @@ function WorkflowModal({
     setAddingCategory(false);
     setAddingPartyRole(null);
     setAddingOwnEntity(false);
-    setAddingCustomerTitle(false);
     setAddingTaxRate(null);
     setNewCategory("");
     setNewTaxRate("");
     setNewPartyName("");
     setNewOwnEntityName("");
-    setNewCustomerTitleName("");
-    setNewCustomerTitleTaxId("");
-  }, [boot.categories, boot.parties, boot.products, selection.kind, selection.period, selection.deal, selection.party, selection.customerTitle, selection.ownEntity, selection.category, selection.product, selection.contract]);
+  }, [boot.categories, boot.parties, boot.products, selection.kind, selection.period, selection.deal, selection.party, selection.customerGroup, selection.ownEntity, selection.category, selection.product, selection.contract]);
   if (!selection.kind) return null;
   const set = (name: string) => (value: string) =>
     setForm((current) => ({ ...current, [name]: value }));
@@ -2110,9 +2206,7 @@ function WorkflowModal({
   const supplierOptions = parties
     .filter((row) => row.status === "active" && row.roles.includes("supplier"))
     .map((row) => ({ value: row.id, label: row.name }));
-  const customerOptions = parties
-    .filter((row) => row.status === "active" && row.roles.includes("customer"))
-    .map((row) => ({ value: row.id, label: row.name }));
+  const customerGroupOptions = boot.customerGroups.filter((row) => row.status === "active" || row.id === selection.customerGroup?.id).map((row) => ({ value: row.id, label: row.name }));
   const carrierOptions = parties
     .filter((row) => row.status === "active" && row.roles.includes("carrier"))
     .map((row) => ({ value: row.id, label: row.name }));
@@ -2182,7 +2276,6 @@ function WorkflowModal({
   const contractCommercialPayload = () => ({
     ownEntityId: form.ownEntityId,
     partyId: form.contractPartyId,
-    ...(form.contractDirection === "sale" ? { customerTitleId: form.customerTitleId } : {}),
     currency: form.currency as Currency,
     quantity: form.quantity,
     unitPrice: form.unitPrice,
@@ -2195,19 +2288,15 @@ function WorkflowModal({
     directCosts: parsedDirectCosts(),
   });
   const selectedContractDeal = selection.deal ?? boot.deals.find((deal) => deal.id === (sharedContractDealId || selection.contract?.dealId || form.dealId));
-  const customerTitleOptions = customerTitles
-    .filter((row) => row.customerPartyId === selectedContractDeal?.customerPartyId && (row.status === "active" || row.id === selection.contract?.customerTitleId))
+  const customerPartyOptions = parties
+    .filter((row) => row.customerGroupId === selectedContractDeal?.customerGroupId && row.roles.includes("customer") && (row.status === "active" || row.id === selection.contract?.partyId))
     .map((row) => ({ value: row.id, label: row.taxId ? `${row.name} · ${row.taxId}` : row.name }));
   const switchContractDirection = (direction: "purchase" | "sale") => {
     setContractDrafts((current) => ({ ...current, [form.contractDirection as "purchase" | "sale"]: form }));
     const next = contractDrafts[direction];
-    const customerPartyId = selectedContractDeal?.customerPartyId ?? "";
-    setForm({ ...next, dealId: sharedContractDealId, contractDirection: direction, contractPartyId: direction === "sale" ? customerPartyId : next.contractPartyId, customerTitleId: direction === "sale" ? next.customerTitleId : "" });
+    setForm({ ...next, dealId: sharedContractDealId, contractDirection: direction, contractPartyId: direction === "sale" ? next.contractPartyId : next.contractPartyId });
     setAddingPartyRole(null);
     setAddingOwnEntity(false);
-    setAddingCustomerTitle(false);
-    setNewCustomerTitleName("");
-    setNewCustomerTitleTaxId("");
     setRecognitionOpen(false);
     setRecognitionText("");
     setRecognitionFile(null);
@@ -2260,12 +2349,13 @@ function WorkflowModal({
     }
     const counterpartyName = normalizedContractIdentity(contractRecognition.fields.counterpartyName.value);
     const counterpartyTaxId = normalizedContractIdentity(contractRecognition.fields.counterpartyTaxId.value);
-    const matchingCustomerTitles = direction === "sale"
-      ? customerTitles.filter((title) =>
-          title.status === "active"
-          && title.customerPartyId === selectedContractDeal?.customerPartyId
-          && ((counterpartyTaxId && normalizedContractIdentity(title.taxId) === counterpartyTaxId)
-            || (counterpartyName && normalizedContractIdentity(title.name) === counterpartyName)),
+    const matchingCustomerParties = direction === "sale"
+      ? parties.filter((party) =>
+          party.status === "active"
+          && party.roles.includes("customer")
+          && party.customerGroupId === selectedContractDeal?.customerGroupId
+          && ((counterpartyTaxId && normalizedContractIdentity(party.taxId) === counterpartyTaxId)
+            || (counterpartyName && normalizedContractIdentity(party.name) === counterpartyName)),
         )
       : [];
     setForm((current) => {
@@ -2276,8 +2366,7 @@ function WorkflowModal({
       }
       if (contractRecognition.matches.ownEntityId) next.ownEntityId = contractRecognition.matches.ownEntityId;
       if (direction === "purchase" && contractRecognition.matches.partyId) next.contractPartyId = contractRecognition.matches.partyId;
-      if (direction === "sale" && selectedContractDeal?.customerPartyId) next.contractPartyId = selectedContractDeal.customerPartyId;
-      if (direction === "sale" && matchingCustomerTitles.length === 1) next.customerTitleId = matchingCustomerTitles[0].id;
+      if (direction === "sale" && matchingCustomerParties.length === 1) next.contractPartyId = matchingCustomerParties[0].id;
       return next;
     });
     const recognizedCosts = contractRecognition.directCosts.flatMap((cost) =>
@@ -2300,7 +2389,7 @@ function WorkflowModal({
     const dealId = selectedContractDeal?.id || form.dealId;
     setError("");
     try {
-      if (!dealId || !required("contractNumber", "ownEntityId", "contractPartyId", "currency", "quantity", "unitPrice", "taxRate", "start", "end") || (direction === "sale" && !required("customerTitleId"))) throw new ApiError("请完整填写合同主体、客户抬头、相对方和商业条款。", 400);
+      if (!dealId || !required("contractNumber", "ownEntityId", "contractPartyId", "currency", "quantity", "unitPrice", "taxRate", "start", "end")) throw new ApiError("请完整填写合同主体、相对方和商业条款。", 400);
       setSaving(true);
       setContractSaveStatus((current) => ({ ...current, [direction]: "saving" }));
       const contract = await richerApi.createLegalContract({
@@ -2309,7 +2398,6 @@ function WorkflowModal({
         contractNumber: form.contractNumber,
         ownEntityId: form.ownEntityId,
         partyId: form.contractPartyId,
-        ...(direction === "sale" ? { customerTitleId: form.customerTitleId } : {}),
         currency: form.currency as Currency,
         quantity: form.quantity,
         unitPrice: form.unitPrice,
@@ -2401,9 +2489,10 @@ function WorkflowModal({
       const party = await richerApi.createParty({
         name,
         roles: [addingPartyRole],
+        ...(addingPartyRole === "customer" && selectedContractDeal?.customerGroupId ? { customerGroupId: selectedContractDeal.customerGroupId } : {}),
       });
       setParties((current) => [...current, party]);
-      const targetField = (selection.kind === "legalContract" || selection.kind === "contractRevision") ? "contractPartyId" : (selection.kind === "deal" || selection.kind === "dealEdit") && addingPartyRole === "customer" ? "customerPartyId" : addingPartyRole === "supplier" ? "supplierId" : addingPartyRole === "customer" ? "customerId" : "carrierPartyId";
+      const targetField = (selection.kind === "legalContract" || selection.kind === "contractRevision") ? "contractPartyId" : addingPartyRole === "supplier" ? "supplierId" : addingPartyRole === "customer" ? "customerId" : "carrierPartyId";
       set(targetField)(party.id);
       setNewPartyName("");
       setAddingPartyRole(null);
@@ -2427,28 +2516,6 @@ function WorkflowModal({
       setNewOwnEntityName("");
       setAddingOwnEntity(false);
       notify("主体已新建并选中", "success");
-    } catch (cause) {
-      setError(errorMessage(cause));
-    } finally {
-      setInlineSaving(false);
-    }
-  };
-  const createInlineCustomerTitle = async () => {
-    setError("");
-    try {
-      setInlineSaving(true);
-      const customerPartyId = selectedContractDeal?.customerPartyId;
-      const name = newCustomerTitleName.trim();
-      if (!customerPartyId) throw new ApiError("请先选择已绑定客户的业务。", 400);
-      if (!name) throw new ApiError("请填写客户抬头名称。", 400);
-      const customerTitle = await richerApi.createCustomerTitle({ customerPartyId, name, taxId: newCustomerTitleTaxId.trim() || undefined });
-      setCustomerTitles((current) => [...current, customerTitle]);
-      onCustomerTitleCreated(customerTitle);
-      set("customerTitleId")(customerTitle.id);
-      setNewCustomerTitleName("");
-      setNewCustomerTitleTaxId("");
-      setAddingCustomerTitle(false);
-      notify("客户抬头已新建并选中", "success");
     } catch (cause) {
       setError(errorMessage(cause));
     } finally {
@@ -2511,19 +2578,6 @@ function WorkflowModal({
       </div>
     </div>
   ) : null;
-  const inlineCustomerTitleEditor = addingCustomerTitle && selectedContractDeal?.customerPartyId ? (
-    <div className="richer-inline-create richer-inline-create--stacked richer-inline-customer-title">
-      <div className="richer-inline-customer-title__heading"><strong>为“{selectedContractDeal.customerName}”新增抬头</strong><span>保存后会自动选入当前销售合同</span></div>
-      <FormGrid>
-        <Field label="抬头名称" required value={newCustomerTitleName} onChange={setNewCustomerTitleName} />
-        <Field label="统一社会信用代码 / 税号" value={newCustomerTitleTaxId} onChange={setNewCustomerTitleTaxId} />
-      </FormGrid>
-      <div className="richer-inline-actions">
-        <Button disabled={inlineSaving} onClick={() => { setNewCustomerTitleName(""); setNewCustomerTitleTaxId(""); setAddingCustomerTitle(false); }}>取消新增</Button>
-        <Button disabled={inlineSaving || !newCustomerTitleName.trim()} variant="primary" onClick={() => void createInlineCustomerTitle()}>{inlineSaving ? "正在保存…" : "保存并选中"}</Button>
-      </div>
-    </div>
-  ) : null;
   const inlineTaxRateEditor = addingTaxRate ? (
     <div className="richer-inline-create">
       <Field label={`新增${selection.kind === "legalContract" || selection.kind === "contractRevision" ? "合同" : addingTaxRate === "purchase" ? "采购" : "销售"}税点（%）`} required inputMode="decimal" value={newTaxRate} onChange={setNewTaxRate} />
@@ -2540,6 +2594,7 @@ function WorkflowModal({
         const payload = {
           name: form.name,
           taxId: form.taxId || undefined,
+          customerGroupId: selectedPartyRoles.includes("customer") ? form.customerGroupId || undefined : undefined,
           roles: selectedPartyRoles,
           contactName: form.contactName || undefined,
           contactPhone: form.contactPhone || undefined,
@@ -2547,11 +2602,10 @@ function WorkflowModal({
         if (selection.kind === "partyEdit" && selection.party) await richerApi.updateParty(selection.party.id, { ...payload, status: form.partyStatus as Party["status"] });
         else await richerApi.createParty(payload);
       }
-      if (selection.kind === "customerTitle" || selection.kind === "customerTitleEdit") {
-        if (!required("customerPartyId", "name")) throw new ApiError("请选择归属客户并填写抬头名称。", 400);
-        const payload = { customerPartyId: form.customerPartyId, name: form.name, taxId: form.taxId || undefined };
-        if (selection.kind === "customerTitleEdit" && selection.customerTitle) await richerApi.updateCustomerTitle(selection.customerTitle.id, { ...payload, status: form.masterStatus as CustomerTitle["status"] });
-        else await richerApi.createCustomerTitle(payload);
+      if (selection.kind === "customerGroup" || selection.kind === "customerGroupEdit") {
+        if (!required("name")) throw new ApiError("请填写客户集团名称。", 400);
+        if (selection.kind === "customerGroupEdit" && selection.customerGroup) await richerApi.updateCustomerGroup(selection.customerGroup.id, { name: form.name, status: form.masterStatus as CustomerGroup["status"] });
+        else await richerApi.createCustomerGroup({ name: form.name });
       }
       if (selection.kind === "ownEntity" || selection.kind === "ownEntityEdit") {
         if (!required("name")) throw new ApiError("请填写主体名称。", 400);
@@ -2571,10 +2625,10 @@ function WorkflowModal({
         else await richerApi.createProduct(payload);
       }
       if (selection.kind === "deal") {
-        if (!required("customerPartyId", "productId") || (boot.capabilities.assignDealOwners && !required("ownerAuthUserId")))
-          throw new ApiError("请选择客户、品名和业务负责人。", 400);
+        if (!required("customerGroupId", "productId") || (boot.capabilities.assignDealOwners && !required("ownerAuthUserId")))
+          throw new ApiError("请选择客户集团、品名和业务负责人。", 400);
         await richerApi.createDeal({
-          customerPartyId: form.customerPartyId,
+          customerGroupId: form.customerGroupId,
           productId: form.productId,
           ownerAuthUserId: boot.capabilities.assignDealOwners
             ? form.ownerAuthUserId
@@ -2582,18 +2636,18 @@ function WorkflowModal({
         });
       }
       if (selection.kind === "dealEdit") {
-        const needsCustomerBinding = Boolean(selection.deal && !selection.deal.customerPartyId && boot.capabilities.manageMasterData);
-        if (!selection.deal || !required("productId") || (needsCustomerBinding && !required("customerPartyId")) || (boot.capabilities.assignDealOwners && !required("ownerAuthUserId")))
+        const needsCustomerBinding = Boolean(selection.deal && !selection.deal.customerGroupId && boot.capabilities.manageMasterData);
+        if (!selection.deal || !required("productId") || (needsCustomerBinding && !required("customerGroupId")) || (boot.capabilities.assignDealOwners && !required("ownerAuthUserId")))
           throw new ApiError("请完整填写可编辑的业务信息。", 400);
         await richerApi.updateDeal(selection.deal.id, {
-          ...(needsCustomerBinding ? { customerPartyId: form.customerPartyId } : {}),
+          ...(needsCustomerBinding ? { customerGroupId: form.customerGroupId } : {}),
           productId: form.productId,
           ...(boot.capabilities.assignDealOwners ? { ownerAuthUserId: form.ownerAuthUserId } : {}),
         });
       }
       if (selection.kind === "legalContract") {
         const dealId = selection.deal?.id || form.dealId;
-        if (!dealId || !required("contractNumber", "ownEntityId", "contractPartyId", "currency", "quantity", "unitPrice", "taxRate", "start", "end") || (form.contractDirection === "sale" && !required("customerTitleId"))) throw new ApiError("请完整填写合同主体、客户抬头、相对方和商业条款。", 400);
+        if (!dealId || !required("contractNumber", "ownEntityId", "contractPartyId", "currency", "quantity", "unitPrice", "taxRate", "start", "end")) throw new ApiError("请完整填写合同主体、相对方和商业条款。", 400);
         await richerApi.createLegalContract({
           dealId,
           direction: form.contractDirection as "purchase" | "sale",
@@ -2605,7 +2659,7 @@ function WorkflowModal({
         });
       }
       if (selection.kind === "contractRevision") {
-        if (!selection.contract || !required("contractNumber", "changeReason", "ownEntityId", "contractPartyId", "currency", "quantity", "unitPrice", "taxRate", "start", "end") || (form.contractDirection === "sale" && Boolean(selection.contract.customerTitleId) && !required("customerTitleId"))) throw new ApiError("请完整填写合同修订内容、客户抬头和原因。", 400);
+        if (!selection.contract || !required("contractNumber", "changeReason", "ownEntityId", "contractPartyId", "currency", "quantity", "unitPrice", "taxRate", "start", "end")) throw new ApiError("请完整填写合同修订内容、相对方和原因。", 400);
         if ((form.amendmentType === "content_update" || form.amendmentType === "renewal") && !file) throw new ApiError("内容变更或续签必须选择新版合同主件。", 400);
         await richerApi.reviseLegalContract(selection.contract.id, { amendmentType: form.amendmentType as "administrative" | "content_update" | "renewal" | "termination", changeReason: form.changeReason, contractNumber: form.contractNumber, ...contractCommercialPayload(), signedDate: form.signedDate || undefined, effectiveDate: form.effectiveDate || undefined, expiryDate: form.expiryDate || undefined, ...(file ? { fileName: file.name, mimeType: file.type || "application/octet-stream", base64: await fileToBase64(file) } : {}) });
       }
@@ -2702,8 +2756,8 @@ function WorkflowModal({
   const title: Record<Exclude<ModalKind, null>, string> = {
     party: "新增往来单位",
     partyEdit: "编辑往来单位",
-    customerTitle: "新增客户抬头",
-    customerTitleEdit: "编辑客户抬头",
+    customerGroup: "新增客户集团",
+    customerGroupEdit: "编辑客户集团",
     ownEntity: "新增主体",
     ownEntityEdit: "编辑主体",
     category: "新增品类",
@@ -2757,6 +2811,7 @@ function WorkflowModal({
               onChange={set("name")}
             />
             <Field label="统一社会信用代码 / 税号" value={form.taxId} onChange={set("taxId")} />
+            {selectedPartyRoles.includes("customer") ? <SelectField label="归属客户集团" required options={customerGroupOptions} value={form.customerGroupId} onChange={set("customerGroupId")} /> : null}
             <Field
               label="联系人"
               value={form.contactName}
@@ -2774,14 +2829,12 @@ function WorkflowModal({
           </div>
           </Stack>
         ) : null}
-        {selection.kind === "customerTitle" || selection.kind === "customerTitleEdit" ? (
+        {selection.kind === "customerGroup" || selection.kind === "customerGroupEdit" ? (
           <Stack compact>
-            <div className="richer-customer-title-note"><ShieldCheck aria-hidden="true" size={18} /><div><strong>{selection.kind === "customerTitleEdit" ? "客户归属已锁定" : "一个客户可以维护多个抬头"}</strong><span>{selection.kind === "customerTitleEdit" ? "合同引用后，抬头名称与税号将作为历史依据保留；需要新抬头时请新增记录。" : "抬头用于销售合同签约与开票，建议填写与证照一致的完整名称和税号。"}</span></div></div>
+            <div className="richer-customer-title-note"><ShieldCheck aria-hidden="true" size={18} /><div><strong>客户集团只负责归总</strong><span>实际签约、开票、收付款的主体请作为客户往来单位维护，并归入该集团。</span></div></div>
             <FormGrid>
-              {selection.kind === "customerTitleEdit" ? <DisplayField label="归属客户" value={labelOfParty(parties, form.customerPartyId)} hint="已建立的抬头不能改归其他客户" /> : <SelectField label="归属客户" required options={customerOptions} value={form.customerPartyId} onChange={set("customerPartyId")} />}
-              <Field label="抬头名称" required value={form.name} onChange={set("name")} />
-              <Field label="统一社会信用代码 / 税号" value={form.taxId} onChange={set("taxId")} />
-              {selection.kind === "customerTitleEdit" ? <SelectField label="状态" options={[{ value: "active", label: "启用" }, { value: "inactive", label: "停用" }]} value={form.masterStatus} onChange={set("masterStatus")} sortOptions={false} /> : null}
+              <Field label="客户集团名称" required value={form.name} onChange={set("name")} />
+              {selection.kind === "customerGroupEdit" ? <SelectField label="状态" options={[{ value: "active", label: "启用" }, { value: "inactive", label: "停用" }]} value={form.masterStatus} onChange={set("masterStatus")} sortOptions={false} /> : null}
             </FormGrid>
           </Stack>
         ) : null}
@@ -2793,14 +2846,13 @@ function WorkflowModal({
           <div className="richer-deal-form-sections">
             <fieldset className="richer-form-section">
               <legend>基础信息</legend>
-              <p className="richer-guidance">{selection.kind === "dealEdit" ? selection.deal?.customerPartyId ? "客户决定业务编码，进行中业务不可修改客户；品名和负责人会按后端证据约束校验。" : "该历史业务尚未绑定客户。管理员或财务可一次性补绑与既有销售证据一致的客户；原业务编码保持不变。" : "业务编号将在保存后按客户自动生成，无需录入。数量、价格、税率、账期、价格基准、履行日期和直接费用请在具体采购或销售合同中维护。"}</p>
+              <p className="richer-guidance">{selection.kind === "dealEdit" ? selection.deal?.customerGroupId ? "客户集团决定业务归总和编码，进行中业务不可更换集团；销售合同可选择集团下不同往来单位。" : "该历史业务尚未绑定客户集团。管理员或财务可一次性补绑与既有销售证据一致的集团；原业务编码保持不变。" : "业务编号将在保存后按客户集团自动生成；具体签约、开票主体在销售合同中从集团下往来单位选择。"}</p>
               <FormGrid>
-                {selection.kind === "dealEdit" && selection.deal?.customerPartyId ? <DisplayField label="客户" value={selection.deal.customerName ?? "已绑定客户"} hint="客户决定业务编码，创建后不可修改" /> : selection.kind === "dealEdit" && !boot.capabilities.manageMasterData ? <DisplayField label="客户" value="历史业务未绑定客户" hint="请联系管理员或财务完成一次性客户补绑" /> : <SelectField label="客户" required options={customerOptions} value={form.customerPartyId} onChange={(value) => { set("customerPartyId")(value); setAddingPartyRole(null); }} createAction={boot.capabilities.manageMasterData ? { label: "新增往来单位", onSelect: () => { setAddingProduct(false); setAddingPartyRole("customer"); } } : undefined} />}
+                {selection.kind === "dealEdit" && selection.deal?.customerGroupId ? <DisplayField label="客户集团" value={selection.deal.customerGroupName ?? "已绑定客户集团"} hint="客户集团决定业务编码，创建后不可修改" /> : selection.kind === "dealEdit" && !boot.capabilities.manageMasterData ? <DisplayField label="客户集团" value="历史业务未绑定客户集团" hint="请联系管理员或财务完成一次性补绑" /> : <SelectField label="客户集团" required options={customerGroupOptions} value={form.customerGroupId} onChange={set("customerGroupId")} />}
                 <SelectField label="品名" required options={productOptions} value={form.productId} onChange={(value) => { set("productId")(value); setAddingProduct(false); }} sortOptions={false} createAction={boot.capabilities.manageMasterData ? { label: "新增产品", onSelect: () => { setAddingPartyRole(null); setAddingProduct(true); } } : undefined} />
                 <DisplayField label="品类" value={selectedProductCategory?.name ?? "选择品名后自动带出"} />
                 {boot.capabilities.assignDealOwners ? <SelectField label="业务负责人" required options={ownerOptions} value={form.ownerAuthUserId} onChange={set("ownerAuthUserId")} /> : <DisplayField label="业务负责人" value={`${boot.actor.displayName}（本人）`} />}
               </FormGrid>
-              {addingPartyRole === "customer" ? inlinePartyEditor : null}
               {addingProduct ? <div className="richer-inline-create richer-inline-create--stacked"><strong>新增产品</strong><FormGrid><Field label="产品编码" required value={form.productCode} onChange={set("productCode")} /><Field label="品名" required value={form.productName} onChange={set("productName")} /><SelectField label="所属品类" required options={productCategoryOptions} value={form.productCategoryId} onChange={(value) => { set("productCategoryId")(value); setAddingCategory(false); }} sortOptions={false} createAction={boot.capabilities.manageMasterData ? { label: "新增品类", onSelect: () => setAddingCategory(true) } : undefined} /><Field label="规格型号" value={form.specification} onChange={set("specification")} /><Field label="计量单位" required value={form.unit} onChange={set("unit")} /></FormGrid>{addingCategory ? <div className="richer-inline-create"><Field label="新品类名称" required value={newCategory} onChange={setNewCategory} /><Button disabled={!newCategory.trim() || inlineSaving} onClick={() => void createInlineCategory()}>{inlineSaving ? "正在保存…" : "保存品类"}</Button></div> : null}<div className="richer-inline-actions"><Button disabled={inlineSaving} onClick={() => { setAddingProduct(false); setAddingCategory(false); }}>取消</Button><Button disabled={inlineSaving} variant="primary" onClick={() => void createInlineProduct()}>{inlineSaving ? "正在保存…" : "保存产品"}</Button></div></div> : null}
             </fieldset>
           </div>
@@ -2811,8 +2863,8 @@ function WorkflowModal({
               {(["purchase", "sale"] as const).map((direction) => <button key={direction} id={`contract-tab-${direction}`} type="button" role="tab" aria-controls={`contract-panel-${direction}`} aria-selected={form.contractDirection === direction} tabIndex={form.contractDirection === direction ? 0 : -1} className={form.contractDirection === direction ? "is-active" : ""} onClick={() => switchContractDirection(direction)} onKeyDown={(event) => onContractTabKeyDown(event, direction)}>{direction === "purchase" ? "采购合同" : "销售合同"}<span>{contractSaveStatus[direction] === "saved" ? "已保存" : contractSaveStatus[direction] === "saved_missing_attachment" ? "附件待补" : "待填写"}</span></button>)}
             </div>
             <p className="sr-only" aria-live="polite">采购合同：{contractSaveStatus.purchase === "saved" ? "已保存" : contractSaveStatus.purchase === "saved_missing_attachment" ? "已保存，附件待补" : "待填写"}；销售合同：{contractSaveStatus.sale === "saved" ? "已保存" : contractSaveStatus.sale === "saved_missing_attachment" ? "已保存，附件待补" : "待填写"}</p>
-            <div id={`contract-panel-${form.contractDirection}`} role="tabpanel" aria-labelledby={`contract-tab-${form.contractDirection}`}><Stack compact>{selection.deal ? <DisplayField label="关联业务" value={dealDisplayName(selection.deal)} hint="从业务中心发起，关联业务不可修改" /> : <SelectField label="关联业务" required options={dealOptions} value={sharedContractDealId} onChange={(value) => { const deal = boot.deals.find((row) => row.id === value); setSharedContractDealId(value); setAddingCustomerTitle(false); setNewCustomerTitleName(""); setNewCustomerTitleTaxId(""); setRecognitionOpen(false); setRecognitionText(""); setRecognitionError(""); setContractRecognition(null); setRecognitionApplied(false); setContractDrafts((current) => ({ purchase: { ...current.purchase, dealId: value }, sale: { ...current.sale, dealId: value, contractPartyId: deal?.customerPartyId ?? "", customerTitleId: "" } })); setForm((current) => ({ ...current, dealId: value, contractPartyId: current.contractDirection === "sale" ? deal?.customerPartyId ?? "" : current.contractPartyId, customerTitleId: current.contractDirection === "sale" ? "" : current.customerTitleId })); }} />}
-            {selectedContractDeal ? <DisplayField label="业务客户" value={selectedContractDeal.customerName ?? "历史业务未绑定客户"} /> : null}
+            <div id={`contract-panel-${form.contractDirection}`} role="tabpanel" aria-labelledby={`contract-tab-${form.contractDirection}`}><Stack compact>{selection.deal ? <DisplayField label="关联业务" value={dealDisplayName(selection.deal)} hint="从业务中心发起，关联业务不可修改" /> : <SelectField label="关联业务" required options={dealOptions} value={sharedContractDealId} onChange={(value) => { setSharedContractDealId(value); setRecognitionOpen(false); setRecognitionText(""); setRecognitionError(""); setContractRecognition(null); setRecognitionApplied(false); setContractDrafts((current) => ({ purchase: { ...current.purchase, dealId: value }, sale: { ...current.sale, dealId: value, contractPartyId: "" } })); setForm((current) => ({ ...current, dealId: value, contractPartyId: current.contractDirection === "sale" ? "" : current.contractPartyId })); }} />}
+            {selectedContractDeal ? <DisplayField label="客户集团" value={selectedContractDeal.customerGroupName ?? selectedContractDeal.customerName ?? "历史业务未绑定客户集团"} /> : null}
             <section className={`richer-ai-recognition${recognitionOpen ? " is-open" : ""}`} aria-labelledby="richer-ai-recognition-title">
               <div className="richer-ai-recognition__header">
                 <div className="richer-ai-recognition__title">
@@ -2850,8 +2902,7 @@ function WorkflowModal({
                 </div>
               ) : null}
             </section>
-            <fieldset className="richer-form-section"><legend>签约双方</legend><FormGrid><SelectField label="我方签约/开票抬头" required options={ownEntityOptions} value={form.ownEntityId} onChange={(value) => { set("ownEntityId")(value); setAddingOwnEntity(false); }} createAction={boot.capabilities.manageMasterData ? { label: "新增主体", onSelect: () => { setAddingPartyRole(null); setAddingOwnEntity(true); } } : undefined} />{form.contractDirection === "purchase" ? <SelectField label="供应商" required options={supplierOptions} value={form.contractPartyId} onChange={set("contractPartyId")} createAction={boot.capabilities.manageMasterData ? { label: "新增供应商", onSelect: () => { setAddingOwnEntity(false); setAddingPartyRole("supplier"); } } : undefined} /> : <><DisplayField label="客户" value={selectedContractDeal?.customerName ?? "请先选择已绑定客户的业务"} hint={selectedContractDeal ? `销售合同客户由关联业务锁定 · 当前有 ${customerTitleOptions.length} 个可用抬头` : "请先选择已绑定客户的业务"} /><SelectField label="客户签约/开票抬头" required emptyLabel={customerTitleOptions.length ? "请选择客户抬头" : "暂无可用抬头"} options={customerTitleOptions} value={form.customerTitleId} onChange={(value) => { set("customerTitleId")(value); setAddingCustomerTitle(false); }} wrapOptionLabels createAction={boot.capabilities.manageMasterData && selectedContractDeal?.customerPartyId ? { label: "为当前客户新增抬头", onSelect: () => { setAddingOwnEntity(false); setAddingCustomerTitle(true); } } : undefined} /></>}</FormGrid>{form.contractDirection === "sale" && selectedContractDeal && customerTitleOptions.length === 0 && !addingCustomerTitle ? <p className="richer-guidance richer-guidance--action">当前客户还没有可用抬头。请直接从上方选择器新增，保存后会自动选中。</p> : null}</fieldset>
-            {inlineCustomerTitleEditor}
+            <fieldset className="richer-form-section"><legend>签约双方</legend><FormGrid><SelectField label="我方签约/开票抬头" required options={ownEntityOptions} value={form.ownEntityId} onChange={(value) => { set("ownEntityId")(value); setAddingOwnEntity(false); }} createAction={boot.capabilities.manageMasterData ? { label: "新增主体", onSelect: () => { setAddingPartyRole(null); setAddingOwnEntity(true); } } : undefined} />{form.contractDirection === "purchase" ? <SelectField label="供应商" required options={supplierOptions} value={form.contractPartyId} onChange={set("contractPartyId")} createAction={boot.capabilities.manageMasterData ? { label: "新增供应商", onSelect: () => { setAddingOwnEntity(false); setAddingPartyRole("supplier"); } } : undefined} /> : <SelectField label="客户签约 / 开票往来单位" required emptyLabel={customerPartyOptions.length ? "请选择集团下往来单位" : "集团下暂无可用往来单位"} options={customerPartyOptions} value={form.contractPartyId} onChange={set("contractPartyId")} wrapOptionLabels createAction={boot.capabilities.manageMasterData && selectedContractDeal?.customerGroupId ? { label: "为当前集团新增客户往来单位", onSelect: () => { setAddingOwnEntity(false); setAddingPartyRole("customer"); } } : undefined} />}</FormGrid>{form.contractDirection === "sale" && selectedContractDeal && customerPartyOptions.length === 0 ? <p className="richer-guidance richer-guidance--action">当前客户集团还没有启用的客户往来单位，请先新增实际签约或开票主体。</p> : null}</fieldset>
             {addingOwnEntity ? inlineOwnEntityEditor : null}
             <fieldset className="richer-form-section"><legend>合同信息</legend><FormGrid><Field label="合同编号" required value={form.contractNumber} onChange={set("contractNumber")} /><Field label="签署日期" type="date" value={form.signedDate} onChange={set("signedDate")} /><Field label="生效日期" type="date" value={form.effectiveDate} onChange={set("effectiveDate")} /><Field label="到期日期" type="date" value={form.expiryDate} onChange={set("expiryDate")} /></FormGrid></fieldset>
             <fieldset className="richer-form-section"><legend>商业条款</legend><FormGrid><SelectField label="币种" required options={boot.currencies.map((value) => ({ value, label: value }))} value={form.currency} onChange={set("currency")} sortOptions={false} /><Field label="合同数量" required inputMode="decimal" value={form.quantity} onChange={set("quantity")} /><Field label="合同单价" required inputMode="decimal" value={form.unitPrice} onChange={set("unitPrice")} /><SelectField label="计价税基" options={TAX_OPTIONS} value={form.taxBasis} onChange={set("taxBasis")} sortOptions={false} /><SelectField label="税点" required options={taxRateOptions(form.taxRate)} value={form.taxRate} onChange={set("taxRate")} sortOptions={false} createAction={{ label: "新增税点", onSelect: () => setAddingTaxRate(form.contractDirection as "purchase" | "sale") }} /><SelectField label="价格基准" options={PRICE_OPTIONS} value={form.priceBasis} onChange={set("priceBasis")} sortOptions={false} /></FormGrid></fieldset>
@@ -2866,7 +2917,7 @@ function WorkflowModal({
             <SelectField label="修订类型" options={[{ value: "administrative", label: "信息更正" }, { value: "content_update", label: "内容变更" }, { value: "renewal", label: "续签" }, ...(boot.capabilities.settle ? [{ value: "termination", label: "终止" }] : [])]} value={form.amendmentType} onChange={set("amendmentType")} sortOptions={false} />
             <DisplayField label="合同方向" value={selection.contract?.direction === "purchase" ? "采购合同" : "销售合同"} />
             <SelectField label="我方签约/开票抬头" required options={ownEntityOptions} value={form.ownEntityId} onChange={(value) => { set("ownEntityId")(value); setAddingOwnEntity(false); }} createAction={boot.capabilities.manageMasterData ? { label: "新增主体", onSelect: () => { setAddingPartyRole(null); setAddingOwnEntity(true); } } : undefined} />
-            {form.contractDirection === "purchase" ? <SelectField label="供应商" required options={supplierOptions} value={form.contractPartyId} onChange={set("contractPartyId")} createAction={boot.capabilities.manageMasterData ? { label: "新增供应商", onSelect: () => { setAddingOwnEntity(false); setAddingPartyRole("supplier"); } } : undefined} /> : <><DisplayField label="客户" value={boot.deals.find((deal) => deal.id === selection.contract?.dealId)?.customerName ?? "历史业务未绑定客户"} hint="销售合同客户由关联业务锁定" />{selection.contract?.customerTitleId ? <SelectField label="客户签约/开票抬头" required options={customerTitleOptions} value={form.customerTitleId} onChange={set("customerTitleId")} /> : <DisplayField label="客户签约/开票抬头" value="历史合同未记录" hint="可继续信息更正；如需变更签约主体，请新建销售合同并选择抬头" />}</>}
+            {form.contractDirection === "purchase" ? <SelectField label="供应商" required options={supplierOptions} value={form.contractPartyId} onChange={set("contractPartyId")} createAction={boot.capabilities.manageMasterData ? { label: "新增供应商", onSelect: () => { setAddingOwnEntity(false); setAddingPartyRole("supplier"); } } : undefined} /> : <><DisplayField label="客户集团" value={boot.deals.find((deal) => deal.id === selection.contract?.dealId)?.customerGroupName ?? "历史业务未绑定客户集团"} hint="销售合同相对方必须属于该集团" /><SelectField label="客户签约 / 开票往来单位" required options={customerPartyOptions} value={form.contractPartyId} onChange={set("contractPartyId")} /></>}
             <Field label="合同编号" required value={form.contractNumber} onChange={set("contractNumber")} />
             <Field label="签署日期" type="date" value={form.signedDate} onChange={set("signedDate")} />
             <Field label="生效日期" type="date" value={form.effectiveDate} onChange={set("effectiveDate")} />
@@ -3133,7 +3184,7 @@ function WorkflowModal({
             </Button>
           ) : null}
           <Button
-            disabled={saving || inlineSaving || addingProduct || addingOwnEntity || addingCustomerTitle || Boolean(addingPartyRole) || Boolean(addingTaxRate) || (selection.kind === "legalContract" && form.contractDirection === "sale" && !form.customerTitleId) || (selection.kind === "legalContract" && (contractSaveStatus[form.contractDirection as "purchase" | "sale"] === "saved" || contractSaveStatus[form.contractDirection as "purchase" | "sale"] === "saved_missing_attachment"))}
+            disabled={saving || inlineSaving || addingProduct || addingOwnEntity || Boolean(addingPartyRole) || Boolean(addingTaxRate) || (selection.kind === "legalContract" && (contractSaveStatus[form.contractDirection as "purchase" | "sale"] === "saved" || contractSaveStatus[form.contractDirection as "purchase" | "sale"] === "saved_missing_attachment"))}
             variant="primary"
             onClick={() => void (selection.kind === "legalContract" ? saveContractSide() : save())}
           >

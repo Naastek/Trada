@@ -24,6 +24,18 @@ describe.skipIf(!enabled)('Richer PostgreSQL restart persistence', () => {
   })
   afterAll(async () => { await pool.end() })
 
+  it('rejects implicit customer assignment when a same-name customer group is inactive', async () => {
+    const repository = new PostgresRicherBusinessRepository(pool)
+    const name = `停用客户集团-${Date.now()}-${Math.random().toString(16).slice(2)}`
+    const group = await repository.createCustomerGroup({ name }, actor)
+    await repository.updateCustomerGroup(group.id, { name, status: 'inactive' }, actor)
+
+    await expect(repository.createParty({ name, roles: ['customer'] }, actor)).rejects.toMatchObject({
+      status: 400,
+      message: '客户往来单位必须归属启用的客户集团',
+    })
+  })
+
   it('deletes only empty businesses without losing the deletion audit trail', async () => {
     const repository = new PostgresRicherBusinessRepository(pool)
     const suffix = `${Date.now()}-${Math.random().toString(16).slice(2)}`

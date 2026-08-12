@@ -4,6 +4,8 @@ import { getTradaApp } from '@trada/shared/appManifest'
 import { chmodSync, lstatSync, mkdirSync } from 'node:fs'
 import path from 'node:path'
 
+import { normalizeDeepSeekBaseUrl } from './apiSettings.js'
+
 const definition = getTradaApp('richer')
 
 export type RicherRuntimeConfig = {
@@ -16,6 +18,8 @@ export type RicherRuntimeConfig = {
   platformSessionCookieName: string
   storageDir: string
   backupDir: string
+  apiSettingsFile: string
+  apiSettingsEncryptionKey: string
   deepSeek: {
     apiKey: string
     baseUrl: string
@@ -61,22 +65,20 @@ export function loadRuntimeConfig(env: NodeJS.ProcessEnv = process.env): RicherR
   const platformAuthVerifyUrl = parsePlatformAuthVerifyUrl(env.PLATFORM_AUTH_VERIFY_URL, platformAuthMode)!
   const storageDir = path.resolve(env.RICHER_STORAGE_DIR?.trim() || './data/richer/uploads')
   const backupDir = path.resolve(env.RICHER_BACKUP_DIR?.trim() || './data/richer/backups')
+  const apiSettingsFile = path.resolve(env.RICHER_API_SETTINGS_FILE?.trim() || path.join(storageDir, '.api-settings.enc.json'))
   if (storageDir === backupDir || storageDir.startsWith(`${backupDir}${path.sep}`) || backupDir.startsWith(`${storageDir}${path.sep}`)) throw new Error('Richer 上传目录和备份目录必须隔离')
   const isProductionLike = isProductionLikeEnvironment(env.NODE_ENV?.trim().toLowerCase() || 'development')
   const deepSeekApiKey = env.DEEPSEEK_API_KEY?.trim()
   let deepSeek: RicherRuntimeConfig['deepSeek'] = null
   if (deepSeekApiKey) {
     const baseUrlValue = env.DEEPSEEK_BASE_URL?.trim() || 'https://api.deepseek.com'
-    let baseUrl: URL
-    try { baseUrl = new URL(baseUrlValue) } catch { throw new Error('DEEPSEEK_BASE_URL 必须是有效 URL') }
-    if (baseUrl.username || baseUrl.password || baseUrl.search || baseUrl.hash) throw new Error('DEEPSEEK_BASE_URL 不能包含认证信息、查询参数或片段')
-    if (isProductionLike && baseUrl.protocol !== 'https:') throw new Error('DEEPSEEK_BASE_URL 在生产环境必须使用 HTTPS')
+    const baseUrl = normalizeDeepSeekBaseUrl(baseUrlValue)
     const model = env.DEEPSEEK_MODEL?.trim() || 'deepseek-v4-flash'
     if (!/^[a-zA-Z0-9._-]{1,100}$/.test(model)) throw new Error('DEEPSEEK_MODEL 无效')
     const timeoutMs = Number.parseInt(env.DEEPSEEK_TIMEOUT_MS?.trim() || '45000', 10)
     if (!Number.isInteger(timeoutMs) || timeoutMs < 1_000 || timeoutMs > 120_000) throw new Error('DEEPSEEK_TIMEOUT_MS 必须在 1000 到 120000 之间')
     if (isProductionLike) assertStrongProductionSecret('DEEPSEEK_API_KEY', deepSeekApiKey)
-    deepSeek = { apiKey: deepSeekApiKey, baseUrl: baseUrl.toString(), model, timeoutMs }
+    deepSeek = { apiKey: deepSeekApiKey, baseUrl, model, timeoutMs }
   }
   if (isProductionLike) {
     assertStrongProductionSecret('TRADA_INTERNAL_TOKEN', internalPlatformToken)
@@ -84,6 +86,10 @@ export function loadRuntimeConfig(env: NodeJS.ProcessEnv = process.env): RicherR
     if (!env.RICHER_STORAGE_DIR?.trim() || !path.isAbsolute(env.RICHER_STORAGE_DIR.trim())) throw new Error('RICHER_STORAGE_DIR 在生产环境必须是显式绝对路径')
     if (!env.RICHER_BACKUP_DIR?.trim() || !path.isAbsolute(env.RICHER_BACKUP_DIR.trim())) throw new Error('RICHER_BACKUP_DIR 在生产环境必须是显式绝对路径')
   }
+  const explicitApiSettingsEncryptionKey = env.RICHER_API_SETTINGS_ENCRYPTION_KEY?.trim()
+  if (isProductionLike && !explicitApiSettingsEncryptionKey) throw new Error('RICHER_API_SETTINGS_ENCRYPTION_KEY 在生产环境必须显式配置')
+  const apiSettingsEncryptionKey = explicitApiSettingsEncryptionKey || internalPlatformToken || 'dev-internal-token'
+  if (isProductionLike) assertStrongProductionSecret('RICHER_API_SETTINGS_ENCRYPTION_KEY', apiSettingsEncryptionKey)
 
   return {
     host: env.HOST?.trim() || '127.0.0.1',
@@ -95,6 +101,8 @@ export function loadRuntimeConfig(env: NodeJS.ProcessEnv = process.env): RicherR
     platformSessionCookieName: env.PLATFORM_SESSION_COOKIE_NAME?.trim() || 'passauth_session',
     storageDir,
     backupDir,
+    apiSettingsFile,
+    apiSettingsEncryptionKey,
     deepSeek,
   }
 }

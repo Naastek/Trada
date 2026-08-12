@@ -4,6 +4,7 @@ import type {
   Adjustment, Category, Currency,
   AuditEvent,
   ContractAmendmentType,
+  CustomerGroup,
   CustomerTitle,
   Execution,
   FreightOrder,
@@ -28,8 +29,9 @@ import { decimalString } from './validation.js'
 import { dealCodePrefix, nextDealCode } from './dealCode.js'
 import { buildReportingAnalytics, calculateContributionMarginRate, deriveCashBaseDates } from './reporting.js'
 
-export type CreatePartyInput = { name: string; taxId?: string; roles: PartyRole[]; contactName?: string; contactPhone?: string }
+export type CreatePartyInput = { name: string; taxId?: string; customerGroupId?: string; roles: PartyRole[]; contactName?: string; contactPhone?: string }
 export type UpdatePartyInput = CreatePartyInput & { status: Party['status'] }
+export type CustomerGroupInput = { name: string; status?: CustomerGroup['status'] }
 export type CustomerTitleInput = { customerPartyId: string; name: string; taxId?: string; status?: CustomerTitle['status'] }
 export type OwnEntityInput = { name: string; shortName?: string; taxId?: string; status?: OwnEntity['status'] }
 export type ProductInput = { code: string; name: string; categoryId: string; specification?: string; unit: string; status?: Product['status'] }
@@ -50,7 +52,8 @@ export type DealTermsInput = {
 export type CreateTradeDealInput = {
   code?: string
   productId: string
-  customerPartyId: string
+  customerGroupId?: string
+  customerPartyId?: string
   currency?: Currency
   ownerAuthUserId?: string
   committedQuantity?: string
@@ -58,7 +61,7 @@ export type CreateTradeDealInput = {
   executionEndDate?: string
   terms?: DealTermsInput
 }
-export type UpdateTradeDealInput = { customerPartyId?: string; productId?: string; ownerAuthUserId?: string }
+export type UpdateTradeDealInput = { customerGroupId?: string; customerPartyId?: string; productId?: string; ownerAuthUserId?: string }
 export type CreateExecutionInput = { dealId: string; purchaseContractId?: string; saleContractId?: string; executionDate: string; quantity: string; reference?: string; idempotencyKey: string }
 export type CreateFreightInput = {
   carrierPartyId: string
@@ -103,6 +106,9 @@ export interface RicherBusinessRepository {
   listParties(actor: RicherActor): Promise<Party[]>
   createParty(input: CreatePartyInput, actor: RicherActor): Promise<Party>
   updateParty(id: string, input: UpdatePartyInput, actor: RicherActor): Promise<Party>
+  listCustomerGroups(actor: RicherActor): Promise<CustomerGroup[]>
+  createCustomerGroup(input: CustomerGroupInput, actor: RicherActor): Promise<CustomerGroup>
+  updateCustomerGroup(id: string, input: CustomerGroupInput & { status: CustomerGroup['status'] }, actor: RicherActor): Promise<CustomerGroup>
   listCustomerTitles(actor: RicherActor, customerPartyId?: string): Promise<CustomerTitle[]>
   createCustomerTitle(input: CustomerTitleInput, actor: RicherActor): Promise<CustomerTitle>
   updateCustomerTitle(id: string, input: CustomerTitleInput & { status: CustomerTitle['status'] }, actor: RicherActor): Promise<CustomerTitle>
@@ -132,6 +138,7 @@ export interface RicherBusinessRepository {
   getDocument(id: string, actor: RicherActor): Promise<RicherDocument | null>
   reportingSummary(actor: RicherActor, filters?: ReportingFilters): Promise<ReportingSummary>
   rebuildReporting(actor: RicherActor): Promise<ReportingSummary>
+  recordAudit(action: string, targetType: string, targetId: string, actor: RicherActor): Promise<void>
   listAudit(actor: RicherActor): Promise<AuditEvent[]>
 }
 
@@ -151,11 +158,12 @@ function dateValue(value: string, field: string) {
 }
 
 function normalizedReportingFilters(filters: ReportingFilters = {}) {
+  const customerGroupId = filters.customerGroupId?.trim() || undefined
   const customerPartyId = filters.customerPartyId?.trim() || undefined
   const productId = filters.productId?.trim() || undefined
   const month = filters.month?.trim() || undefined
   if (month && !/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new HttpError(400, 'month 必须是 YYYY-MM')
-  return { customerPartyId, productId, month }
+  return { customerGroupId, customerPartyId, productId, month }
 }
 
 function decimal(value: string, field: string, positive = false, scale = 6) {
@@ -183,6 +191,7 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
   readonly ownEntities = new Map<string, OwnEntity>()
   readonly products = new Map<string, Product>()
   readonly parties = new Map<string, Party>()
+  readonly customerGroups = new Map<string, CustomerGroup>()
   readonly customerTitles = new Map<string, CustomerTitle>()
   readonly deals = new Map<string, TradeDeal>()
   readonly executions = new Map<string, Execution>()
@@ -253,12 +262,8 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
     if ((!ownEntityId && !current) || (ownEntityId && (!ownEntity || (ownEntity.status !== 'active' && ownEntityId !== current?.ownEntityId)))) throw new HttpError(400, '请选择启用的合同抬头')
     const partyId = input.partyId ?? current?.partyId ?? ''
     this.requiredPartyRole(partyId, direction === 'purchase' ? 'supplier' : 'customer')
-    const customerTitleId = direction === 'sale' ? input.customerTitleId ?? current?.customerTitleId ?? null : null
-    // Historical sale contracts predate customer-title management. Keep them revisable without inventing a title.
-    if (direction === 'sale' && !(current && !customerTitleId)) {
-      const title = customerTitleId ? this.customerTitles.get(customerTitleId) : undefined
-      if (!title || title.customerPartyId !== partyId || (title.status !== 'active' && customerTitleId !== current?.customerTitleId)) throw new HttpError(400, '请选择该客户名下的启用抬头')
-    }
+    // customer_title_id is retained only as a historical compatibility field.
+    const customerTitleId = current?.customerTitleId ?? null
     const currency = input.currency ?? current?.currency
     if (!currency || !['CNY', 'USD', 'HKD', 'EUR'].includes(currency)) throw new HttpError(400, '合同币种无效')
     const quantity = decimal(input.quantity ?? current?.quantity ?? '', '合同数量', true, 3).toString(3)
@@ -278,6 +283,29 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
   }
 
   async listParties() { return [...this.parties.values()] }
+  async listCustomerGroups() { return [...this.customerGroups.values()].sort((a, b) => a.name.localeCompare(b.name, 'zh-CN')) }
+  async createCustomerGroup(input: CustomerGroupInput, actor: RicherActor) {
+    const name = cleanText(input.name, '客户集团名称')
+    if ([...this.customerGroups.values()].some((row) => row.name === name)) throw new HttpError(409, '客户集团名称已存在')
+    const now = new Date().toISOString()
+    const group: CustomerGroup = { id: randomUUID(), name, status: 'active', createdAt: now, updatedAt: now }
+    this.customerGroups.set(group.id, group); this.auditEvent('customer_group.created', 'customer_group', group.id, actor)
+    return group
+  }
+  async updateCustomerGroup(id: string, input: CustomerGroupInput & { status: CustomerGroup['status'] }, actor: RicherActor) {
+    const current = this.customerGroups.get(id)
+    if (!current) throw new HttpError(404, '客户集团不存在')
+    const name = cleanText(input.name, '客户集团名称')
+    if (!['active', 'inactive'].includes(input.status)) throw new HttpError(400, '客户集团状态无效')
+    if ([...this.customerGroups.values()].some((row) => row.id !== id && row.name === name)) throw new HttpError(409, '客户集团名称已存在')
+    if (input.status === 'inactive' && ([...this.parties.values()].some((row) => row.customerGroupId === id && row.status === 'active') || [...this.deals.values()].some((row) => row.customerGroupId === id && row.status === 'active'))) throw new HttpError(409, '客户集团仍有关联的启用往来单位或进行中业务，不能停用')
+    const group = { ...current, name, status: input.status, updatedAt: new Date().toISOString() }
+    this.customerGroups.set(id, group)
+    for (const [partyId, party] of this.parties) if (party.customerGroupId === id) this.parties.set(partyId, { ...party, customerGroupName: name, updatedAt: group.updatedAt })
+    for (const [dealId, deal] of this.deals) if (deal.customerGroupId === id) this.deals.set(dealId, { ...deal, customerGroupName: name, updatedAt: group.updatedAt })
+    this.auditEvent('customer_group.updated', 'customer_group', id, actor)
+    return group
+  }
   async listCategories() { return [...this.categories.values()].sort((a, b) => a.name.localeCompare(b.name, 'zh-CN')) }
   async createCategory(value: string, actor: RicherActor) {
     const name = cleanText(value, '品类名称', 120)
@@ -348,9 +376,20 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
     const name = cleanText(input.name, '往来单位名称')
     if (!Array.isArray(input.roles) || input.roles.length === 0 || input.roles.some((role) => !['customer', 'supplier', 'carrier'].includes(role))) throw new HttpError(400, '至少选择一个有效往来单位角色')
     if ([...this.parties.values()].some((party) => party.name === name || (input.taxId && party.taxId === input.taxId.trim()))) throw new HttpError(409, '往来单位名称或税号已存在')
+    let customerGroup = input.customerGroupId ? this.customerGroups.get(input.customerGroupId) : undefined
+    if (input.roles.includes('customer') && !input.customerGroupId) {
+      customerGroup = [...this.customerGroups.values()].find((row) => row.name === name)
+      if (!customerGroup) {
+        const now = new Date().toISOString()
+        customerGroup = { id: randomUUID(), name, status: 'active', createdAt: now, updatedAt: now }
+        this.customerGroups.set(customerGroup.id, customerGroup)
+      }
+    }
+    if (input.roles.includes('customer') && (!customerGroup || customerGroup.status !== 'active')) throw new HttpError(400, '客户往来单位必须归属启用的客户集团')
+    if (!input.roles.includes('customer') && input.customerGroupId) throw new HttpError(400, '只有客户往来单位可以归属客户集团')
     const now = new Date().toISOString()
     const party: Party = {
-      id: randomUUID(), name, taxId: input.taxId?.trim() || null, roles: [...new Set(input.roles)],
+      id: randomUUID(), name, taxId: input.taxId?.trim() || null, customerGroupId: customerGroup?.id ?? null, customerGroupName: customerGroup?.name ?? null, roles: [...new Set(input.roles)],
       contactName: input.contactName?.trim() || null, contactPhone: input.contactPhone?.trim() || null,
       status: 'active', createdAt: now, updatedAt: now,
     }
@@ -367,6 +406,10 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
     if (!roles.length || roles.some((role) => !['customer', 'supplier', 'carrier'].includes(role))) throw new HttpError(400, '至少选择一个有效往来单位角色')
     if (input.status !== 'active' && input.status !== 'inactive') throw new HttpError(400, '往来单位状态无效')
     if ([...this.parties.values()].some((row) => row.id !== id && (row.name === name || (input.taxId?.trim() && row.taxId === input.taxId.trim())))) throw new HttpError(409, '往来单位名称或税号已存在')
+    const customerGroup = input.customerGroupId ? this.customerGroups.get(input.customerGroupId) : undefined
+    if (roles.includes('customer') && (!customerGroup || customerGroup.status !== 'active')) throw new HttpError(400, '客户往来单位必须归属启用的客户集团')
+    if (!roles.includes('customer') && input.customerGroupId) throw new HttpError(400, '只有客户往来单位可以归属客户集团')
+    if (party.customerGroupId && party.customerGroupId !== customerGroup?.id && [...this.legalContracts.values()].some((contract) => contract.direction === 'sale' && contract.partyId === id)) throw new HttpError(409, '该往来单位已有销售合同，不能更换客户集团')
     const referencedRoles = new Set<PartyRole>()
     for (const deal of this.deals.values()) for (const terms of deal.terms) {
       if (terms.purchasePartyId === id) referencedRoles.add('supplier')
@@ -377,7 +420,7 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
     if ([...this.freight.values()].some((row) => row.carrierPartyId === id)) referencedRoles.add('carrier')
     if ([...referencedRoles].some((role) => !roles.includes(role))) throw new HttpError(409, '已被业务引用的单位角色不能移除')
     if (input.status === 'inactive' && ([...this.deals.values()].some((deal) => deal.status === 'active' && (deal.customerPartyId === id || deal.terms.some((terms) => terms.purchasePartyId === id || terms.salePartyId === id))) || [...this.legalContracts.values()].some((contract) => contract.partyId === id && contract.status === 'effective'))) throw new HttpError(409, '存在进行中业务或生效合同，不能停用该单位')
-    Object.assign(party, { name, taxId: input.taxId?.trim() || null, roles, contactName: input.contactName?.trim() || null, contactPhone: input.contactPhone?.trim() || null, status: input.status, updatedAt: new Date().toISOString() })
+    Object.assign(party, { name, taxId: input.taxId?.trim() || null, customerGroupId: customerGroup?.id ?? null, customerGroupName: customerGroup?.name ?? null, roles, contactName: input.contactName?.trim() || null, contactPhone: input.contactPhone?.trim() || null, status: input.status, updatedAt: new Date().toISOString() })
     this.auditEvent('party.updated', 'party', party.id, actor)
     return party
   }
@@ -419,8 +462,11 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
   async getDeal(id: string, actor: RicherActor) { const deal = this.deals.get(id); return deal && this.visibleDeal(deal, actor) ? deal : null }
 
   async createDeal(input: CreateTradeDealInput, actor: RicherActor) {
-    const customer = this.requiredPartyRole(cleanText(input.customerPartyId, '客户', 120), 'customer')
-    const prefix = dealCodePrefix(new Date(), customer.name)
+    const legacyCustomer = input.customerPartyId ? this.requiredPartyRole(input.customerPartyId, 'customer') : undefined
+    const requestedGroupId = input.customerGroupId ?? legacyCustomer?.customerGroupId ?? ''
+    const customerGroup = this.customerGroups.get(cleanText(requestedGroupId, '客户集团', 120))
+    if (!customerGroup || customerGroup.status !== 'active') throw new HttpError(400, '请选择启用的客户集团')
+    const prefix = dealCodePrefix(new Date(), customerGroup.name)
     const code = nextDealCode(prefix, [...this.deals.values()].map((deal) => deal.code))
     const product = this.products.get(cleanText(input.productId, '品名', 120))
     if (!product || product.status !== 'active') throw new HttpError(400, '请选择启用的品名')
@@ -433,12 +479,13 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
       const start = dateValue(input.executionStartDate!, '执行开始日期'); const end = dateValue(input.executionEndDate!, '执行结束日期')
       if (start > end) throw new HttpError(400, '执行结束日期不能早于开始日期')
       this.validateTerms(input.terms!)
-      if (input.terms!.salePartyId !== customer.id) throw new HttpError(400, '销售条款客户必须与业务客户一致')
+      const saleParty = this.requiredPartyRole(input.terms!.salePartyId, 'customer')
+      if (saleParty.customerGroupId !== customerGroup.id) throw new HttpError(400, '销售条款往来单位必须属于业务客户集团')
       const currency = input.currency ?? 'CNY'; if (!['CNY', 'USD', 'HKD', 'EUR'].includes(currency)) throw new HttpError(400, '币种无效')
       return { committedQuantity: committed.toString(3), executionStartDate: start, executionEndDate: end, currency, currentTermsVersion: 1, terms: [{ version: 1, taxBasis: input.terms!.taxBasis, purchasePartyId: input.terms!.purchasePartyId, salePartyId: input.terms!.salePartyId, purchaseUnitPrice: decimal(input.terms!.purchaseUnitPrice, '采购单价').toString(6), saleUnitPrice: decimal(input.terms!.saleUnitPrice, '销售单价').toString(6), purchaseTaxRate: taxRate(input.terms!.purchaseTaxRate, '采购税点'), saleTaxRate: taxRate(input.terms!.saleTaxRate, '销售税点'), purchasePriceBasis: input.terms!.purchasePriceBasis, salePriceBasis: input.terms!.salePriceBasis, purchasePaymentDays: input.terms!.purchasePaymentDays ?? 0, salePaymentDays: input.terms!.salePaymentDays ?? 0, directCosts: (input.terms!.directCosts ?? []).map((cost) => ({ id: randomUUID(), label: cleanText(cost.label, '费用名称', 80), amount: decimal(cost.amount, '直接费用', false, 2).toString(2), allocationPolicy: 'quantity' as const })), createdAt: now }] } as const
     })() : null
     const deal: TradeDeal = {
-      id: randomUUID(), code, productId: product.id, productName: product.name, category: category.name, customerPartyId: customer.id, customerName: customer.name, ownerAuthUserId,
+      id: randomUUID(), code, productId: product.id, productName: product.name, category: category.name, customerGroupId: customerGroup.id, customerGroupName: customerGroup.name, customerPartyId: null, customerName: null, ownerAuthUserId,
       committedQuantity: legacy?.committedQuantity ?? null, executionStartDate: legacy?.executionStartDate ?? null, executionEndDate: legacy?.executionEndDate ?? null,
       currency: legacy?.currency ?? null, status: 'active', currentTermsVersion: legacy?.currentTermsVersion ?? 0, terms: legacy ? [...legacy.terms] : [],
       createdAt: now, updatedAt: now,
@@ -451,26 +498,29 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
   async updateDeal(id: string, input: UpdateTradeDealInput, actor: RicherActor) {
     const deal = this.requiredDeal(id, actor)
     if (deal.status !== 'active') throw new HttpError(409, '只有进行中的业务可以编辑')
-    let customerPartyId = deal.customerPartyId
-    let customerName = deal.customerName
+    let customerGroupId = deal.customerGroupId
+    let customerGroupName = deal.customerGroupName
     let ownerAuthUserId = deal.ownerAuthUserId
     let productId = deal.productId
     let productName = deal.productName
     let category = deal.category
-    if (input.customerPartyId !== undefined) {
-      const requestedCustomerPartyId = cleanText(input.customerPartyId, '客户', 120)
-      if (deal.customerPartyId && requestedCustomerPartyId !== deal.customerPartyId) throw new HttpError(409, '客户绑定业务编码后不能更换')
-      if (!deal.customerPartyId) {
-        if (!canManageMasterData(actor)) throw new HttpError(403, '只有管理员或财务可以为历史业务补绑客户')
-        const customer = this.requiredPartyRole(requestedCustomerPartyId, 'customer')
+    if (input.customerGroupId !== undefined || input.customerPartyId !== undefined) {
+      const requestedGroupId = input.customerGroupId ?? this.requiredPartyRole(input.customerPartyId!, 'customer').customerGroupId ?? ''
+      cleanText(requestedGroupId, '客户集团', 120)
+      if (deal.customerGroupId && requestedGroupId !== deal.customerGroupId) throw new HttpError(409, '客户集团绑定业务编码后不能更换')
+      if (!deal.customerGroupId) {
+        if (!canManageMasterData(actor)) throw new HttpError(403, '只有管理员或财务可以为历史业务补绑客户集团')
+        const group = this.customerGroups.get(requestedGroupId)
+        if (!group || group.status !== 'active') throw new HttpError(400, '请选择启用的客户集团')
         const saleContracts = [...this.legalContracts.values()].filter(contract => contract.dealId === deal.id && contract.direction === 'sale')
         const historicalSalePartyIds = [
+          ...(deal.customerPartyId ? [deal.customerPartyId] : []),
           ...deal.terms.map(terms => terms.salePartyId),
           ...saleContracts.flatMap(contract => [contract.partyId, ...contract.revisions.map(revision => revision.partyId)]),
         ]
-        if (historicalSalePartyIds.some(partyId => partyId !== customer.id)) throw new HttpError(409, '所选客户与历史销售条款或合同不一致，不能补绑')
-        customerPartyId = customer.id
-        customerName = customer.name
+        if (historicalSalePartyIds.some(partyId => this.parties.get(partyId)?.customerGroupId !== group.id)) throw new HttpError(409, '所选客户集团与历史销售往来单位不一致，不能补绑')
+        customerGroupId = group.id
+        customerGroupName = group.name
       }
     }
     if (input.ownerAuthUserId !== undefined) {
@@ -487,7 +537,7 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
       productName = product.name
       category = productCategory.name
     }
-    Object.assign(deal, { customerPartyId, customerName, ownerAuthUserId, productId, productName, category, updatedAt: new Date().toISOString() })
+    Object.assign(deal, { customerGroupId, customerGroupName, ownerAuthUserId, productId, productName, category, updatedAt: new Date().toISOString() })
     this.auditEvent('trade_deal.updated', 'trade_deal', deal.id, actor)
     return deal
   }
@@ -511,8 +561,9 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
     if (deal.status === 'closed') throw new HttpError(409, '已关闭业务不能新增条款版本')
     if (await this.isDealLocked(deal.id)) throw new HttpError(409, '已确认结算期间的业务不能直接修改条款')
     this.validateTerms(input)
-    if (!deal.customerPartyId) throw new HttpError(409, '历史业务必须先补绑客户，才能新增销售条款')
-    if (input.salePartyId !== deal.customerPartyId) throw new HttpError(400, '销售条款客户必须与业务客户一致')
+    if (deal.customerGroupId) {
+      if (this.parties.get(input.salePartyId)?.customerGroupId !== deal.customerGroupId) throw new HttpError(400, '销售条款往来单位必须属于业务客户集团')
+    } else throw new HttpError(409, '历史业务必须先补绑客户集团，才能新增销售条款')
     const now = new Date().toISOString()
     const version = deal.currentTermsVersion + 1
     deal.terms.push({
@@ -541,12 +592,12 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
     if (prior) return this.executions.get(prior.id)!
     const deal = this.requiredDeal(input.dealId, actor)
     if (deal.status !== 'active') throw new HttpError(409, '仅进行中的业务可以录入执行')
-    if (!deal.customerPartyId) throw new HttpError(409, '历史业务必须先补绑客户，才能登记订单')
+    if (!deal.customerGroupId) throw new HttpError(409, '历史业务必须先补绑客户集团，才能登记订单')
     if (input.purchaseContractId || input.saleContractId) {
       if (!input.purchaseContractId || !input.saleContractId) throw new HttpError(400, '必须同时选择采购合同和销售合同')
       const purchase = this.legalContracts.get(input.purchaseContractId); const sale = this.legalContracts.get(input.saleContractId)
       if (!purchase || !sale || purchase.dealId !== deal.id || sale.dealId !== deal.id || purchase.direction !== 'purchase' || sale.direction !== 'sale') throw new HttpError(400, '所选采购合同或销售合同与业务不匹配')
-      if (sale.partyId !== deal.customerPartyId) throw new HttpError(400, '销售合同客户必须与业务客户一致')
+      if (deal.customerGroupId ? this.parties.get(sale.partyId)?.customerGroupId !== deal.customerGroupId : sale.partyId !== deal.customerPartyId) throw new HttpError(400, '销售合同往来单位必须属于业务客户集团')
       const hasMain = (contractId: string) => [...this.documents.values()].some((document) => document.linkedType === 'legal_contract' && document.linkedId === contractId && document.documentKind === 'main_contract' && document.isCurrent)
       if (purchase.status !== 'effective' || sale.status !== 'effective' || !hasMain(purchase.id) || !hasMain(sale.id)) throw new HttpError(409, '执行只能关联已生效且主件齐备的采购合同和销售合同')
       if (!purchase.quantity || !sale.quantity || purchase.quantity !== sale.quantity || !purchase.currency || purchase.currency !== sale.currency || !purchase.unitPrice || !sale.unitPrice || !purchase.taxBasis || !sale.taxBasis || !purchase.priceBasis || !sale.priceBasis || !purchase.executionStartDate || !purchase.executionEndDate || !sale.executionStartDate || !sale.executionEndDate) throw new HttpError(409, '所选合同条款不完整，或采购与销售合同的币种、数量不一致')
@@ -680,8 +731,10 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
       if (!legacyTerms || !deal.currency || !deal.committedQuantity || !deal.executionStartDate || !deal.executionEndDate) throw new HttpError(400, '请选择合同抬头并完整填写合同条款')
       return { ownEntityId: null, partyId: input.direction === 'purchase' ? legacyTerms.purchasePartyId : legacyTerms.salePartyId, customerTitleId: null, currency: deal.currency, quantity: deal.committedQuantity, unitPrice: input.direction === 'purchase' ? legacyTerms.purchaseUnitPrice : legacyTerms.saleUnitPrice, taxBasis: legacyTerms.taxBasis, taxRate: (input.direction === 'purchase' ? legacyTerms.purchaseTaxRate : legacyTerms.saleTaxRate) ?? '0.00', priceBasis: input.direction === 'purchase' ? legacyTerms.purchasePriceBasis : legacyTerms.salePriceBasis, paymentDays: input.direction === 'purchase' ? legacyTerms.purchasePaymentDays : legacyTerms.salePaymentDays, executionStartDate: deal.executionStartDate, executionEndDate: deal.executionEndDate, directCosts: [] }
     })()
-    if (input.direction === 'sale' && !deal.customerPartyId) throw new HttpError(409, '历史业务必须先补绑客户，才能新增销售合同')
-    if (input.direction === 'sale' && commercial.partyId !== deal.customerPartyId) throw new HttpError(400, '销售合同客户必须与业务客户一致')
+    if (input.direction === 'sale' && deal.customerGroupId) {
+      const customer = this.requiredPartyRole(commercial.partyId, 'customer')
+      if (customer.customerGroupId !== deal.customerGroupId) throw new HttpError(400, '销售合同往来单位必须属于业务客户集团')
+    } else if (input.direction === 'sale') throw new HttpError(409, '历史业务必须先补绑客户集团，才能新增销售合同')
     const now = new Date().toISOString(); const id = randomUUID(); const signedDate = input.signedDate ? dateValue(input.signedDate, '签署日期') : null
     const revision = { id: randomUUID(), contractId: id, revisionNumber: 1, amendmentType: 'initial' as const, changeReason: '初始版本', contractNumber, ...commercial, signedDate, effectiveDate, expiryDate, status: 'draft' as const, createdByAuthUserId: actor.authUserId, createdAt: now }
     const contract: LegalContract = { id, dealId: deal.id, direction: input.direction, ...commercial, contractNumber, signedDate, effectiveDate, expiryDate, status: 'draft', currentRevision: 1, revisions: [revision], createdAt: now, updatedAt: now }
@@ -702,8 +755,10 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
     if (effectiveDate && expiryDate && expiryDate < effectiveDate) throw new HttpError(400, '到期日期不能早于生效日期')
     const commercial = this.contractCommercial(input, contract.direction, contract)
     const deal = this.deals.get(contract.dealId)!
-    if (contract.direction === 'sale' && !deal.customerPartyId) throw new HttpError(409, '历史业务必须先补绑客户，才能修订销售合同')
-    if (contract.direction === 'sale' && commercial.partyId !== deal.customerPartyId) throw new HttpError(400, '销售合同客户必须与业务客户一致')
+    if (contract.direction === 'sale' && deal.customerGroupId) {
+      const customer = this.requiredPartyRole(commercial.partyId, 'customer')
+      if (customer.customerGroupId !== deal.customerGroupId) throw new HttpError(400, '销售合同往来单位必须属于业务客户集团')
+    } else if (contract.direction === 'sale') throw new HttpError(409, '历史业务必须先补绑客户集团，才能修订销售合同')
     const comparable = (value: typeof commercial | LegalContract) => JSON.stringify({ ownEntityId: value.ownEntityId, partyId: value.partyId, customerTitleId: value.customerTitleId, currency: value.currency, quantity: value.quantity, unitPrice: value.unitPrice, taxBasis: value.taxBasis, taxRate: value.taxRate, priceBasis: value.priceBasis, paymentDays: value.paymentDays, executionStartDate: value.executionStartDate, executionEndDate: value.executionEndDate, directCosts: value.directCosts.map(({ label, amount }) => ({ label, amount })) })
     const contentChanged = comparable(commercial) !== comparable(contract) || contractNumber !== contract.contractNumber || signedDate !== contract.signedDate || effectiveDate !== contract.effectiveDate || expiryDate !== contract.expiryDate
     if (contentChanged && input.amendmentType !== 'content_update' && input.amendmentType !== 'renewal') throw new HttpError(400, '商业内容变更必须选择内容变更或续签，并上传新版合同主件')
@@ -726,8 +781,8 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
     if (!contract || !this.visibleDeal(this.deals.get(contract.dealId)!, actor)) throw new HttpError(404, '法律合同不存在')
     if (contract.status !== 'draft') throw new HttpError(409, '只有草稿合同可以启用')
     const deal = this.deals.get(contract.dealId)!
-    if (contract.direction === 'sale' && !deal.customerPartyId) throw new HttpError(409, '历史业务必须先补绑客户，才能启用销售合同')
-    if (contract.direction === 'sale' && contract.partyId !== deal.customerPartyId) throw new HttpError(400, '销售合同客户必须与业务客户一致')
+    if (contract.direction === 'sale' && !deal.customerGroupId) throw new HttpError(409, '历史业务必须先补绑客户集团，才能启用销售合同')
+    if (contract.direction === 'sale' && this.parties.get(contract.partyId)?.customerGroupId !== deal.customerGroupId) throw new HttpError(400, '销售合同往来单位必须属于业务客户集团')
     if (contract.direction === 'sale' && contract.customerTitleId && this.customerTitles.get(contract.customerTitleId)?.status !== 'active') throw new HttpError(409, '销售合同的客户抬头已停用，不能启用合同')
     if (![...this.documents.values()].some((document) => document.linkedType === 'legal_contract' && document.linkedId === id && document.documentKind === 'main_contract' && document.isCurrent)) throw new HttpError(409, '启用前必须上传合同主件')
     contract.status = 'effective'; contract.updatedAt = new Date().toISOString()
@@ -744,8 +799,8 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
     if (start > end) throw new HttpError(400, '期间结束日期不能早于开始日期')
     const contract = this.legalContracts.get(input.contractId)
     if (!contract || contract.dealId !== deal.id || (input.direction === 'receivable' ? contract.direction !== 'sale' : contract.direction !== 'purchase')) throw new HttpError(400, '所选合同与业务或对账方向不匹配')
-    if (input.direction === 'receivable' && !deal.customerPartyId) throw new HttpError(409, '历史业务必须先补绑客户，才能创建应收结算')
-    if (input.direction === 'receivable' && contract.partyId !== deal.customerPartyId) throw new HttpError(400, '销售合同客户必须与业务客户一致')
+    if (input.direction === 'receivable' && !deal.customerGroupId) throw new HttpError(409, '历史业务必须先补绑客户集团，才能创建应收结算')
+    if (input.direction === 'receivable' && this.parties.get(contract.partyId)?.customerGroupId !== deal.customerGroupId) throw new HttpError(400, '销售合同往来单位必须属于业务客户集团')
     if (contract.status !== 'effective' || ![...this.documents.values()].some((document) => document.linkedType === 'legal_contract' && document.linkedId === contract.id && document.documentKind === 'main_contract' && document.isCurrent)) throw new HttpError(409, '只能为已生效且主件齐备的合同创建对账周期')
     if ((contract?.effectiveDate && start < contract.effectiveDate) || (contract?.expiryDate && end > contract.expiryDate)) throw new HttpError(400, '对账期间必须位于所选合同有效期内')
     const hasLegacyExecutions = deal.currentTermsVersion > 0 && [...this.executions.values()].some((execution) => execution.dealId === deal.id && !execution.purchaseContractId && !execution.saleContractId && execution.executionDate >= start && execution.executionDate <= end)
@@ -865,8 +920,8 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
   }
 
   async reportingSummary(actor: RicherActor, filters: ReportingFilters = {}) {
-    const { customerPartyId, productId, month } = normalizedReportingFilters(filters)
-    const deals = (await this.listDeals(actor)).filter(deal => (!customerPartyId || deal.customerPartyId === customerPartyId) && (!productId || deal.productId === productId))
+    const { customerGroupId, customerPartyId, productId, month } = normalizedReportingFilters(filters)
+    const deals = (await this.listDeals(actor)).filter(deal => (!customerGroupId || deal.customerGroupId === customerGroupId) && (!customerPartyId || deal.customerPartyId === customerPartyId) && (!productId || deal.productId === productId))
     const dealIds = new Set(deals.map(deal => deal.id))
     const executions = (await this.listExecutions(actor)).filter(execution => dealIds.has(execution.dealId) && (!month || execution.executionDate.startsWith(`${month}-`)))
     const settlements = (await this.listSettlementPeriods(actor)).filter(period => dealIds.has(period.dealId))
@@ -904,6 +959,7 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
     } satisfies ReportingSummary
   }
   async rebuildReporting(actor: RicherActor) { this.auditEvent('reporting.rebuilt', 'reporting_projection', 'all', actor); return this.reportingSummary(actor) }
+  async recordAudit(action: string, targetType: string, targetId: string, actor: RicherActor) { this.auditEvent(action, targetType, targetId, actor) }
   async listAudit() { return [...this.audit].reverse() }
 }
 

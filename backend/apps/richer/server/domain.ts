@@ -14,10 +14,13 @@ export type Currency = 'CNY' | 'USD' | 'HKD' | 'EUR'
 export type Category = { id: string; name: string; status: 'active' | 'inactive' }
 export type OwnEntity = { id: string; name: string; shortName: string | null; taxId: string | null; status: 'active' | 'inactive'; createdAt: string; updatedAt: string }
 export type Product = { id: string; code: string; name: string; categoryId: string; specification: string | null; unit: string; status: 'active' | 'inactive'; createdAt: string; updatedAt: string }
+export type CustomerGroup = { id: string; name: string; status: 'active' | 'inactive'; createdAt: string; updatedAt: string }
 export type Party = {
   id: string
   name: string
   taxId: string | null
+  customerGroupId: string | null
+  customerGroupName: string | null
   roles: PartyRole[]
   contactName: string | null
   contactPhone: string | null
@@ -58,6 +61,8 @@ export type TradeDeal = {
   productId: string | null
   productName: string | null
   category: string
+  customerGroupId: string | null
+  customerGroupName: string | null
   customerPartyId: string | null
   customerName: string | null
   ownerAuthUserId: string
@@ -240,6 +245,7 @@ export type ReportingSummary = {
 }
 
 export type ReportingFilters = {
+  customerGroupId?: string
   customerPartyId?: string
   productId?: string
   month?: string
@@ -253,6 +259,8 @@ export type PortfolioHealthRow = {
   category: string
   productId: string | null
   productName: string | null
+  customerGroupId: string | null
+  customerGroupName: string | null
   customerPartyId: string | null
   customerName: string | null
   ownerAuthUserId: string
