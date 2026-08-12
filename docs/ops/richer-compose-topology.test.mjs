@@ -47,18 +47,26 @@ test('Richer image runs generated migrations before the compiled server', () => 
   assert.doesNotMatch(dockerfile, /tsx\s/)
 })
 
-test('Richer image builds and ships the backend-kit contracts dependency closure', () => {
+test('Richer image builds and ships the backend-kit, contracts, and document-text dependency closure', () => {
   assert.match(dockerfile, /^FROM node:24-bookworm AS build/m)
   assert.match(dockerfile, /COPY packages\/contracts\/package\.json \.\/packages\/contracts\/package\.json/)
   assert.match(dockerfile, /RUN npm ci[^\n]*--workspace \.\/packages\/contracts/)
   assert.match(dockerfile, /COPY packages\/contracts \.\/packages\/contracts/)
   assert.match(dockerfile, /RUN npm --workspace \.\/packages\/contracts run build/)
   assert.match(dockerfile, /COPY --from=build \/app\/packages\/contracts\/dist \.\/packages\/contracts\/dist/)
+  assert.match(dockerfile, /COPY packages\/document-text\/package\.json \.\/packages\/document-text\/package\.json/)
+  assert.match(dockerfile, /RUN npm ci[^\n]*--workspace \.\/packages\/document-text/)
+  assert.match(dockerfile, /COPY packages\/document-text \.\/packages\/document-text/)
+  assert.match(dockerfile, /RUN npm --workspace \.\/packages\/document-text run build/)
+  assert.match(dockerfile, /COPY --from=build \/app\/packages\/document-text\/dist \.\/packages\/document-text\/dist/)
 
   const runtimeStage = dockerfile.split('FROM node:24-slim AS runtime')[1] ?? ''
   assert.match(runtimeStage, /COPY packages\/contracts\/package\.json \.\/packages\/contracts\/package\.json/)
   assert.match(runtimeStage, /RUN npm ci[^\n]*--workspace \.\/packages\/contracts/)
   assert.match(runtimeStage, /COPY --from=build \/app\/packages\/contracts\/dist \.\/packages\/contracts\/dist/)
+  assert.match(runtimeStage, /COPY packages\/document-text\/package\.json \.\/packages\/document-text\/package\.json/)
+  assert.match(runtimeStage, /RUN npm ci[^\n]*--workspace \.\/packages\/document-text/)
+  assert.match(runtimeStage, /COPY --from=build \/app\/packages\/document-text\/dist \.\/packages\/document-text\/dist/)
 })
 
 test('Richer and Stoka build without runtime apt network dependencies', () => {

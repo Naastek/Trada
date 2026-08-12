@@ -6,6 +6,7 @@ const appManifestRelativePath = 'packages/shared/src/app-manifest.json'
 const sharedSourceDescriptors = [
   { sourceRoot: 'packages/contracts/src', role: 'contracts' },
   { sourceRoot: 'packages/backend-kit/src', role: 'backend-shared' },
+  { sourceRoot: 'packages/document-text/src', role: 'backend-shared' },
   { sourceRoot: 'frontend/packages/ui/src', role: 'frontend-ui' },
   { sourceRoot: 'packages/shared/src', role: 'shared' },
 ]
@@ -187,6 +188,7 @@ const backendAppPackageRoot = 'backend/apps'
 const sharedPackageManifestPaths = [
   'frontend/packages/ui/package.json',
   'packages/backend-kit/package.json',
+  'packages/document-text/package.json',
   'packages/contracts/package.json',
   'packages/shared/package.json',
 ]
@@ -333,12 +335,12 @@ const rules = [
   },
   {
     id: 'backend-shared-no-app-source-imports',
-    appliesTo: (file) => file.startsWith('packages/backend-kit/src/'),
+    appliesTo: (file) => file.startsWith('packages/backend-kit/src/') || file.startsWith('packages/document-text/src/'),
     matches: (specifier) => /(^|\/)(?:frontend|backend)\/apps\//.test(specifier),
   },
   {
     id: 'backend-shared-no-frontend-runtime-imports',
-    appliesTo: (file) => file.startsWith('packages/backend-kit/src/'),
+    appliesTo: (file) => file.startsWith('packages/backend-kit/src/') || file.startsWith('packages/document-text/src/'),
     matches: (specifier) =>
       isFrontendRuntimeDependency(specifier) ||
       /\.css($|\?)/.test(specifier),
@@ -610,6 +612,9 @@ function classifyPackageManifest(file) {
     return 'frontend-ui'
   }
   if (file === 'packages/backend-kit/package.json') {
+    return 'backend-shared'
+  }
+  if (file === 'packages/document-text/package.json') {
     return 'backend-shared'
   }
   if (/^backend\/apps\/[^/]+\/package\.json$/.test(file)) {

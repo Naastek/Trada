@@ -115,6 +115,10 @@ Owns stable wire DTOs and schema-level types for selected Platform, PassAuth, Fo
 
 Owns only proven backend transport invariants with at least two long-lived adapters. Current seams cover PassAuth verification requests and internal platform-token validation. App permissions, profiles, workflows, Feishu integrations, persistence, and audit policy remain app-local.
 
+### `packages/document-text`
+
+Owns the business-neutral server-side seam for Chinese OCR and generic PDF/image text extraction. Expenses and Richer are its two long-lived adapters. It accepts document bytes, MIME type, and processing limits and returns text plus extraction evidence; invoice classification, railway-ticket recovery, contract fields, permissions, persistence, and provider credentials remain app-local.
+
 ### `packages/formdesk-domain`
 
 Owns pure FormDesk raw-input parsing used by the FormDesk frontend and backend adapters. It is FormDesk-specific, excludes I/O and framework/runtime code, and is not a cross-App package.
@@ -128,12 +132,14 @@ frontend/apps/* -> packages/contracts (only established wire contracts)
 frontend/apps/formdesk -> packages/formdesk-domain
 
 backend/apps/* -> packages/backend-kit (only admitted transport seams)
+backend/apps/expenses + backend/apps/richer -> packages/document-text
 backend/apps/* -> packages/shared
 backend/apps/* -> packages/contracts (only established wire contracts)
 backend/apps/formdesk -> packages/formdesk-domain
 
 frontend/packages/ui -> React, CSS, and pure shared metadata only
 packages/backend-kit -> packages/shared + packages/contracts + narrow backend transport libraries
+packages/document-text -> PDF/image parsing and local OCR runtime libraries only
 packages/contracts -> schema/type-only dependencies
 packages/shared -> pure TypeScript utilities only
 packages/formdesk-domain -> pure FormDesk domain logic only

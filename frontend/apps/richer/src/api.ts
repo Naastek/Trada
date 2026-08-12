@@ -9,9 +9,10 @@ export type Product = { id: string; code: string; name: string; categoryId: stri
 export type LinkedType = 'party' | 'trade_deal' | 'execution' | 'settlement_period' | 'legal_contract'
 
 export type Actor = { authUserId: string; username: string; displayName: string; role: RicherRole; isPlatformAdmin: boolean }
-export type Capabilities = { manageMasterData: boolean; createDeals: boolean; assignDealOwners: boolean; recordExecutions: boolean; recordFreight: boolean; manageContracts: boolean; recognizeContracts?: boolean; uploadDocuments: boolean; settle: boolean; rebuildReporting: boolean; viewAudit: boolean; globalReporting: boolean }
+export type Capabilities = { manageMasterData: boolean; createDeals: boolean; assignDealOwners: boolean; recordExecutions: boolean; recordFreight: boolean; manageContracts: boolean; recognizeContracts?: boolean; recognizeContractFiles?: boolean; uploadDocuments: boolean; settle: boolean; rebuildReporting: boolean; viewAudit: boolean; globalReporting: boolean }
 export type OwnerProfile = { authUserId: string; displayName: string; role: RicherRole }
 export type Party = { id: string; name: string; taxId: string | null; roles: PartyRole[]; contactName: string | null; contactPhone: string | null; status: 'active' | 'inactive'; createdAt: string; updatedAt: string }
+export type CustomerTitle = { id: string; customerPartyId: string; name: string; taxId: string | null; status: 'active' | 'inactive'; createdAt: string; updatedAt: string }
 export type DealTerms = { version: number; taxBasis: 'tax_inclusive' | 'tax_exclusive'; purchasePartyId: string; salePartyId: string; purchaseUnitPrice: string; saleUnitPrice: string; purchaseTaxRate: string | null; saleTaxRate: string | null; purchasePriceBasis: 'delivered' | 'ex_works'; salePriceBasis: 'delivered' | 'ex_works'; purchasePaymentDays: number; salePaymentDays: number; directCosts: Array<{ id: string; label: string; amount: string; allocationPolicy: 'quantity' }>; createdAt: string }
 export type TradeDeal = { id: string; code: string; customerPartyId: string | null; customerName: string | null; productId: string | null; productName: string | null; category: string; ownerAuthUserId: string; committedQuantity: string | null; executionStartDate: string | null; executionEndDate: string | null; currency: Currency | null; status: 'draft' | 'active' | 'closed'; currentTermsVersion: number; terms: DealTerms[]; createdAt: string; updatedAt: string }
 export type ContractStatus = 'draft' | 'effective' | 'terminated' | 'expired' | 'archived'
@@ -26,9 +27,10 @@ export type ContractRecognition = {
   warnings: string[]
   provider: 'deepseek'
   model: string
+  extraction?: { method: 'provided_text' | 'pdf_text' | 'ocr' | 'none'; pagesProcessed: number; pagesTotal: number; truncated: boolean }
   matches: { ownEntityId: string | null; partyId: string | null; partyMatchStatus: 'matched' | 'mismatch' | 'unresolved' }
 }
-export type ContractCommercial = { ownEntityId: string | null; partyId: string; currency: Currency | null; quantity: string | null; unitPrice: string | null; taxBasis: 'tax_inclusive' | 'tax_exclusive' | null; taxRate: string | null; priceBasis: 'delivered' | 'ex_works' | null; paymentDays: number | null; executionStartDate: string | null; executionEndDate: string | null; directCosts: ContractDirectCost[] }
+export type ContractCommercial = { ownEntityId: string | null; partyId: string; customerTitleId: string | null; currency: Currency | null; quantity: string | null; unitPrice: string | null; taxBasis: 'tax_inclusive' | 'tax_exclusive' | null; taxRate: string | null; priceBasis: 'delivered' | 'ex_works' | null; paymentDays: number | null; executionStartDate: string | null; executionEndDate: string | null; directCosts: ContractDirectCost[] }
 export type LegalContractRevision = ContractCommercial & { id: string; contractId: string; revisionNumber: number; amendmentType: ContractAmendmentType; changeReason: string; contractNumber: string; signedDate: string | null; effectiveDate: string | null; expiryDate: string | null; status: ContractStatus; createdByAuthUserId: string; createdAt: string }
 export type LegalContract = ContractCommercial & { id: string; dealId: string; direction: 'purchase' | 'sale'; contractNumber: string; signedDate: string | null; effectiveDate: string | null; expiryDate: string | null; status: ContractStatus; currentRevision: number; revisions: LegalContractRevision[]; createdAt: string; updatedAt: string }
 export type ProfitSnapshot = { id: string; executionId: string; dealId: string; termsVersion: number | null; revision: number; policyVersion: string; taxBasis: 'tax_inclusive' | 'tax_exclusive'; quantity: string; revenueAmount: string; purchaseCostAmount: string; freightCostAmount: string; allocatedDirectCostAmount: string; contributionMarginAmount: string; contributionMarginRate: string; inputHash: string; createdAt: string }
@@ -48,9 +50,9 @@ export type EstimatedPeakCashOccupation = { currency: 'CNY'; timezone: 'Asia/Sha
 export type ReportingSummary = { scope: 'global' | 'owner'; currency: Currency | 'MIXED'; estimatedRevenueAmount: string | null; estimatedPurchaseCostAmount: string | null; estimatedFreightCostAmount: string | null; estimatedDirectCostAmount: string | null; estimatedContributionMarginAmount: string | null; estimatedContributionMarginRate: string | null; estimatedNetReceivablePosition: string | null; executionCount: number; generatedAt: string; portfolio: PortfolioHealthRow[]; marginTrend: MarginTrendPoint[]; estimatedPeakCashOccupation: EstimatedPeakCashOccupation }
 export type AuditEvent = { id: string; action: string; actorAuthUserId: string; targetType: string; targetId: string; reason: string; createdAt: string }
 export type DealTermsInput = { taxBasis: 'tax_inclusive' | 'tax_exclusive'; purchasePartyId: string; salePartyId: string; purchaseUnitPrice: string; saleUnitPrice: string; purchaseTaxRate: string; saleTaxRate: string; purchasePriceBasis: 'delivered' | 'ex_works'; salePriceBasis: 'delivered' | 'ex_works'; purchasePaymentDays?: number; salePaymentDays?: number; directCosts?: Array<{ label: string; amount: string }> }
-export type ContractCommercialInput = { ownEntityId: string; partyId: string; currency: Currency; quantity: string; unitPrice: string; taxBasis: 'tax_inclusive' | 'tax_exclusive'; taxRate: string; priceBasis: 'delivered' | 'ex_works'; paymentDays?: number; executionStartDate: string; executionEndDate: string; directCosts?: Array<{ label: string; amount: string }> }
+export type ContractCommercialInput = { ownEntityId: string; partyId: string; customerTitleId?: string; currency: Currency; quantity: string; unitPrice: string; taxBasis: 'tax_inclusive' | 'tax_exclusive'; taxRate: string; priceBasis: 'delivered' | 'ex_works'; paymentDays?: number; executionStartDate: string; executionEndDate: string; directCosts?: Array<{ label: string; amount: string }> }
 
-export type Bootstrap = { actor: Actor; capabilities: Capabilities; currencies: Currency[]; taxBasisRequired: true; profiles: OwnerProfile[]; parties: Party[]; categories: Category[]; ownEntities: OwnEntity[]; products: Product[]; deals: TradeDeal[]; legalContracts: LegalContract[]; executions: Execution[]; freightOrders: FreightOrder[]; settlementPeriods: SettlementPeriod[]; documents: BusinessDocument[]; reporting: ReportingSummary; audit: AuditEvent[] }
+export type Bootstrap = { actor: Actor; capabilities: Capabilities; currencies: Currency[]; taxBasisRequired: true; profiles: OwnerProfile[]; parties: Party[]; customerTitles: CustomerTitle[]; categories: Category[]; ownEntities: OwnEntity[]; products: Product[]; deals: TradeDeal[]; legalContracts: LegalContract[]; executions: Execution[]; freightOrders: FreightOrder[]; settlementPeriods: SettlementPeriod[]; documents: BusinessDocument[]; reporting: ReportingSummary; audit: AuditEvent[] }
 
 export class ApiError extends Error {
   constructor(message: string, readonly status: number) { super(message); this.name = 'ApiError' }
@@ -95,17 +97,18 @@ export const richerApi = {
     const raw = requiredRecord(await request<unknown>('/bootstrap'), 'bootstrap')
     const actor = requiredValue<Actor>(raw.actor, 'actor')
     const capabilities = requiredValue<Capabilities>(raw.capabilities, 'capabilities')
-    const [profiles, parties, categories, ownEntities, products, deals, legalContracts, executions, freightOrders, settlementPeriods, documents, reporting, audit] = await Promise.all([
-      capabilities.assignDealOwners ? this.profiles() : Promise.resolve([]), this.parties(), this.categories(), this.ownEntities(), this.products(), this.deals(), this.legalContracts(), this.executions(), this.freightOrders(), this.settlementPeriods(), this.documents(), this.reporting(),
+    const [profiles, parties, customerTitles, categories, ownEntities, products, deals, legalContracts, executions, freightOrders, settlementPeriods, documents, reporting, audit] = await Promise.all([
+      capabilities.assignDealOwners ? this.profiles() : Promise.resolve([]), this.parties(), this.customerTitles(), this.categories(), this.ownEntities(), this.products(), this.deals(), this.legalContracts(), this.executions(), this.freightOrders(), this.settlementPeriods(), this.documents(), this.reporting(),
       this.audit().catch((error: unknown) => {
         if (actor.role !== 'admin' && error instanceof ApiError && error.status === 403) return []
         throw error
       }),
     ])
-    return { actor, capabilities, currencies: requiredArray<Currency>(raw.currencies, 'currencies'), taxBasisRequired: requiredValue<true>(raw.taxBasisRequired, 'taxBasisRequired'), profiles, parties, categories, ownEntities, products, deals, legalContracts, executions, freightOrders, settlementPeriods, documents, reporting, audit }
+    return { actor, capabilities, currencies: requiredArray<Currency>(raw.currencies, 'currencies'), taxBasisRequired: requiredValue<true>(raw.taxBasisRequired, 'taxBasisRequired'), profiles, parties, customerTitles, categories, ownEntities, products, deals, legalContracts, executions, freightOrders, settlementPeriods, documents, reporting, audit }
   },
   profiles: async () => listEnvelope<OwnerProfile>(await request<unknown>('/profiles'), 'profiles'),
   parties: async () => listEnvelope<Party>(await request<unknown>('/parties'), 'parties'),
+  customerTitles: async () => listEnvelope<CustomerTitle>(await request<unknown>('/customer-titles'), 'customerTitles'),
   categories: async () => listEnvelope<Category>(await request<unknown>('/categories'), 'categories'),
   createCategory: async (name: string) => unwrap<Category>(await request<unknown>('/categories', { method: 'POST', body: JSON.stringify({ name }) }), 'category'),
   updateCategory: async (id: string, payload: { name: string; status: Category['status'] }) => unwrap<Category>(await request<unknown>(`/categories/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(payload) }), 'category'),
@@ -117,12 +120,20 @@ export const richerApi = {
   updateProduct: async (id: string, payload: { code: string; name: string; categoryId: string; specification?: string; unit: string; status: Product['status'] }) => unwrap<Product>(await request<unknown>(`/products/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(payload) }), 'product'),
   createParty: async (payload: { name: string; taxId?: string; roles: PartyRole[]; contactName?: string; contactPhone?: string }) => unwrap<Party>(await request<unknown>('/parties', { method: 'POST', body: JSON.stringify(payload) }), 'party'),
   updateParty: async (id: string, payload: { name: string; taxId?: string; roles: PartyRole[]; contactName?: string; contactPhone?: string; status: Party['status'] }) => unwrap<Party>(await request<unknown>(`/parties/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(payload) }), 'party'),
+  createCustomerTitle: async (payload: { customerPartyId: string; name: string; taxId?: string }) => unwrap<CustomerTitle>(await request<unknown>('/customer-titles', { method: 'POST', body: JSON.stringify(payload) }), 'customerTitle'),
+  updateCustomerTitle: async (id: string, payload: { customerPartyId: string; name: string; taxId?: string; status: CustomerTitle['status'] }) => unwrap<CustomerTitle>(await request<unknown>(`/customer-titles/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(payload) }), 'customerTitle'),
   deals: async () => listEnvelope<TradeDeal>(await request<unknown>('/trade-deals'), 'tradeDeals'),
   createDeal: async (payload: { customerPartyId: string; productId: string; ownerAuthUserId?: string }) => unwrap<TradeDeal>(await request<unknown>('/trade-deals', { method: 'POST', body: JSON.stringify(payload) }), 'tradeDeal'),
   updateDeal: async (id: string, payload: { customerPartyId?: string; productId?: string; ownerAuthUserId?: string }) => unwrap<TradeDeal>(await request<unknown>(`/trade-deals/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(payload) }), 'tradeDeal'),
   deleteDeal: async (id: string) => request<void>(`/trade-deals/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   legalContracts: async () => listEnvelope<LegalContract>(await request<unknown>('/legal-contracts'), 'legalContracts'),
-  recognizeContract: async (payload: { dealId: string; direction: 'purchase' | 'sale'; contractText: string }) => unwrap<ContractRecognition>(await request<unknown>('/contract-recognitions', { method: 'POST', body: JSON.stringify(payload) }), 'recognition'),
+  recognizeContract: async (payload: { dealId: string; direction: 'purchase' | 'sale'; contractText?: string; file?: File }) => {
+    const inferredMimeType = payload.file?.type || (payload.file?.name.toLowerCase().endsWith('.pdf') ? 'application/pdf' : payload.file?.name.toLowerCase().endsWith('.png') ? 'image/png' : 'image/jpeg')
+    const body = payload.file
+      ? { dealId: payload.dealId, direction: payload.direction, fileName: payload.file.name, mimeType: inferredMimeType, base64: await fileToBase64(payload.file, 10 * 1024 * 1024) }
+      : { dealId: payload.dealId, direction: payload.direction, contractText: payload.contractText }
+    return unwrap<ContractRecognition>(await request<unknown>('/contract-recognitions', { method: 'POST', body: JSON.stringify(body) }), 'recognition')
+  },
   createLegalContract: async (payload: ContractCommercialInput & { dealId: string; direction: 'purchase' | 'sale'; contractNumber: string; signedDate?: string; effectiveDate?: string; expiryDate?: string }) => unwrap<LegalContract>(await request<unknown>('/legal-contracts', { method: 'POST', body: JSON.stringify(payload) }), 'legalContract'),
   reviseLegalContract: async (id: string, payload: Partial<ContractCommercialInput> & { amendmentType: Exclude<ContractAmendmentType, 'initial'>; changeReason: string; contractNumber: string; signedDate?: string; effectiveDate?: string; expiryDate?: string; fileName?: string; mimeType?: string; base64?: string }) => unwrap<LegalContract>(await request<unknown>(`/legal-contracts/${encodeURIComponent(id)}/revisions`, { method: 'POST', body: JSON.stringify(payload) }), 'legalContract'),
   activateLegalContract: async (id: string) => unwrap<LegalContract>(await request<unknown>(`/legal-contracts/${encodeURIComponent(id)}/activate`, { method: 'POST' }), 'legalContract'),

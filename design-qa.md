@@ -32,3 +32,13 @@ This record covers the Richer navigation, business center, back-to-back contract
 ## Outcome
 
 No unresolved P0, P1, or P2 UI/UX findings remain for this release. The behavior above is covered by automated component and application regressions.
+
+## AI contract recognition configuration
+
+- Compared against the supplied add-contract screenshot and the current Trada form, modal, token, and responsive conventions.
+- Verified the configured and unconfigured DeepSeek states, explicit AI labelling, paste-text guidance, in-progress feedback, recoverable errors, evidence and confidence display, and one-click application into the active purchase or sale contract draft.
+- Verified the complete recognition journey in the local browser at desktop width and at 375 × 812. The mobile layout has no horizontal overflow, the evidence list collapses to one column, and primary actions remain reachable.
+- Verified that applying recognition populates contract number, dates, quantity, unit price, tax rate, settlement dates, and direct costs without silently saving the contract.
+- Verified the contract source switch between paste text and file upload. PDF, PNG, and JPEG uploads expose extraction progress and provenance; unsupported, unreadable, oversized, or over-page-limit files return recoverable guidance without silently calling recognition or saving a contract.
+
+Final result: passed. No unresolved P0, P1, or P2 findings remain for the AI contract recognition configuration.

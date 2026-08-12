@@ -12,6 +12,7 @@ const fullVerificationRoots = [
   'backend/apps/platform/',
   'docs/ops/',
   'packages/backend-kit/',
+  'packages/document-text/',
   'packages/contracts/',
   'packages/shared/',
   'scripts/ops/',

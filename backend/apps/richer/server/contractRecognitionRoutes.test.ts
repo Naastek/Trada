@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { MemoryRicherBusinessRepository } from './businessRepository.js'
 import type { ContractRecognitionResult, ContractRecognizer, RecognizedField } from './contractRecognition.js'
+import type { ContractTextExtractor } from './contractTextExtraction.js'
 import { createApp } from './createApp.js'
 import { MemoryDocumentStorage } from './documentStorage.js'
 import type { RicherActor } from './domain.js'
@@ -56,8 +57,8 @@ describe('Richer contract recognition route', () => {
     dealId = (await repository.createDeal({ productId: product.id, customerPartyId: customer.id, ownerAuthUserId: sales.authUserId }, admin)).id
   })
 
-  function appFor(actor: RicherActor, contractRecognizer?: ContractRecognizer) {
-    return createApp({ profileRepository: profiles, businessRepository: repository, documentStorage: storage, contractRecognizer, auth: { authOverride: actor } })
+  function appFor(actor: RicherActor, contractRecognizer?: ContractRecognizer, contractTextExtractor?: ContractTextExtractor) {
+    return createApp({ profileRepository: profiles, businessRepository: repository, documentStorage: storage, contractRecognizer, contractTextExtractor, auth: { authOverride: actor } })
   }
 
   it('recognizes a visible contract and resolves exact Richer master-data identities without writing a contract', async () => {
@@ -71,10 +72,38 @@ describe('Richer contract recognition route', () => {
     expect(await repository.listLegalContracts(sales)).toEqual([])
   })
 
+  it('extracts a contract file through the shared OCR adapter before DeepSeek and exposes both capabilities', async () => {
+    const recognize = vi.fn(async () => recognitionResult())
+    const extract = vi.fn(async () => ({ text: '合同编号 PO-001 买方 集团交易主体 卖方 上游公司 人民币采购合同条款', method: 'ocr' as const, pagesProcessed: 2, pagesTotal: 2, truncated: false }))
+    const app = appFor(sales, { recognize }, { extract })
+
+    const bootstrap = await request(app).get('/api/bootstrap').expect(200)
+    expect(bootstrap.body.capabilities).toMatchObject({ recognizeContracts: true, recognizeContractFiles: true })
+    const response = await request(app).post('/api/contract-recognitions').send({
+      dealId,
+      direction: 'purchase',
+      fileName: '采购合同.pdf',
+      mimeType: 'application/pdf',
+      base64: Buffer.from('%PDF-contract').toString('base64'),
+    }).expect(200)
+
+    expect(extract).toHaveBeenCalledWith(expect.objectContaining({ mimeType: 'application/pdf', fileName: '采购合同.pdf' }))
+    expect(recognize).toHaveBeenCalledWith(expect.objectContaining({ contractText: expect.stringContaining('PO-001') }))
+    expect(response.body.recognition.extraction).toEqual({ method: 'ocr', pagesProcessed: 2, pagesTotal: 2, truncated: false })
+  })
+
   it('fails closed when DeepSeek is unconfigured and prevents cross-owner recognition', async () => {
     await request(appFor(sales)).post('/api/contract-recognitions').send({ dealId, direction: 'purchase', contractText: '合同原文' }).expect(503, { message: 'DeepSeek 合同识别尚未配置' })
     const recognize = vi.fn(async () => recognitionResult())
     await request(appFor(otherSales, { recognize })).post('/api/contract-recognitions').send({ dealId, direction: 'purchase', contractText: '合同原文' }).expect(404, { message: '业务不存在' })
+    expect(recognize).not.toHaveBeenCalled()
+  })
+
+  it('rejects ambiguous recognition sources and file OCR when its adapter is unavailable', async () => {
+    const recognize = vi.fn(async () => recognitionResult())
+    const app = appFor(sales, { recognize })
+    await request(app).post('/api/contract-recognitions').send({ dealId, direction: 'purchase', contractText: '合同原文超过二十个字用于测试输入来源', base64: Buffer.from('%PDF-test').toString('base64') }).expect(400)
+    await request(app).post('/api/contract-recognitions').send({ dealId, direction: 'purchase', fileName: '合同.pdf', mimeType: 'application/pdf', base64: Buffer.from('%PDF-test').toString('base64') }).expect(503, { message: '合同 PDF/图片 OCR 尚未配置' })
     expect(recognize).not.toHaveBeenCalled()
   })
 })

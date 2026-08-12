@@ -1,8 +1,7 @@
-import { createRequire } from 'node:module'
 import { readFile } from 'node:fs/promises'
 import { Worker as NodeWorker } from 'node:worker_threads'
+import { recognizeChinesePage, terminateChineseOcrWorker } from '@trada/document-text'
 import sharp from 'sharp'
-import { createWorker, type Worker as TesseractWorker } from 'tesseract.js'
 import { renderPdfPageWithPoppler } from './pdfPreviewRenderer.js'
 import { shouldOcrRailwayInvoiceText } from './railwayTicket.js'
 
@@ -18,8 +17,6 @@ export class InvalidPdfError extends Error {
   constructor(filename = '') { super(`文件不是有效 PDF${filename ? `：${filename}` : ''}`); this.name = 'InvalidPdfError' }
 }
 
-const require = createRequire(import.meta.url)
-const chineseLanguage = require('@tesseract.js-data/chi_sim') as { code: string; gzip: boolean; langPath: string }
 const MAX_OCR_PAGES = 3
 const MAX_PENDING_OCR_JOBS = 2
 const OCR_JOB_TIMEOUT_MS = 90_000
@@ -27,7 +24,6 @@ const OCR_PAGE_TIMEOUT_MS = 45_000
 const PDF_TEXT_TIMEOUT_MS = 20_000
 const PDF_RENDER_TIMEOUT_MS = 30_000
 const INVOICE_TEXT_SIGNALS = ['发票', '项目名称', '购买方', '销售方', '价税合计', '开票日期', '统一社会信用代码', '行程单']
-let workerPromise: Promise<TesseractWorker> | undefined
 let extractionQueue: Promise<void> = Promise.resolve()
 let pendingExtractionJobs = 0
 
@@ -68,21 +64,7 @@ export function normalizeOcrText(text: string) {
 }
 
 async function resetWorker() {
-  const currentWorker = workerPromise
-  workerPromise = undefined
-  if (currentWorker) await currentWorker.then((worker) => worker.terminate()).catch(() => undefined)
-}
-
-async function getWorker() {
-  workerPromise ??= createWorker(chineseLanguage.code, undefined, {
-    langPath: chineseLanguage.langPath,
-    cacheMethod: 'none',
-    gzip: chineseLanguage.gzip,
-  }).catch((error) => {
-    workerPromise = undefined
-    throw error
-  })
-  return workerPromise
+  await terminateChineseOcrWorker()
 }
 
 const PDF_WORKER_SOURCE = String.raw`
@@ -259,8 +241,7 @@ function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
 
 export async function recognizeChineseInvoicePage(image: Buffer): Promise<string> {
   try {
-    const worker = await getWorker()
-    return (await withTimeout(worker.recognize(image), OCR_PAGE_TIMEOUT_MS)).data.text
+    return await withTimeout(recognizeChinesePage(image), OCR_PAGE_TIMEOUT_MS)
   } catch (error) {
     await resetWorker()
     if (error instanceof PdfOcrError) throw error

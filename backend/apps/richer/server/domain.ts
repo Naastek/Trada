@@ -25,6 +25,15 @@ export type Party = {
   createdAt: string
   updatedAt: string
 }
+export type CustomerTitle = {
+  id: string
+  customerPartyId: string
+  name: string
+  taxId: string | null
+  status: 'active' | 'inactive'
+  createdAt: string
+  updatedAt: string
+}
 
 export type DirectCost = { id: string; label: string; amount: string; allocationPolicy: 'quantity' }
 export type DealTerms = {
@@ -69,6 +78,7 @@ export type LegalContract = {
   direction: 'purchase' | 'sale'
   ownEntityId: string | null
   partyId: string
+  customerTitleId: string | null
   contractNumber: string
   currency: Currency | null
   quantity: string | null
@@ -100,6 +110,7 @@ export type LegalContractRevision = {
   contractNumber: string
   ownEntityId: string | null
   partyId: string
+  customerTitleId: string | null
   currency: Currency | null
   quantity: string | null
   unitPrice: string | null

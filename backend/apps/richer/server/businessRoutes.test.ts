@@ -26,9 +26,10 @@ describe('Richer first vertical business slice', () => {
     const app = appFor(admin)
     const supplier = (await request(app).post('/api/parties').send({ name: '上游公司', taxId: 'SUP-1', roles: ['supplier'] }).expect(201)).body.party
     const customer = (await request(app).post('/api/parties').send({ name: '下游公司', taxId: 'CUS-1', roles: ['customer'] }).expect(201)).body.party
+    const customerTitle = (await request(app).post('/api/customer-titles').send({ customerPartyId: customer.id, name: '下游公司上海抬头', taxId: 'CUS-TITLE-1' }).expect(201)).body.customerTitle
     const carrier = (await request(app).post('/api/parties').send({ name: '物流公司', taxId: 'CAR-1', roles: ['carrier'] }).expect(201)).body.party
     const deal = (await request(app).post('/api/trade-deals').send({ productId, customerPartyId: customer.id, ownerAuthUserId: sales.authUserId }).expect(201)).body.tradeDeal
-    const common = { dealId: deal.id, ownEntityId, currency: 'CNY', quantity: '100.000', taxBasis: 'tax_inclusive', paymentDays: 30, executionStartDate: '2026-08-01', executionEndDate: '2026-08-31' }
+    const common = { dealId: deal.id, ownEntityId, customerTitleId: customerTitle.id, currency: 'CNY', quantity: '100.000', taxBasis: 'tax_inclusive', paymentDays: 30, executionStartDate: '2026-08-01', executionEndDate: '2026-08-31' }
     const purchaseContract = (await request(appFor(sales)).post('/api/legal-contracts').send({ ...common, direction: 'purchase', partyId: supplier.id, contractNumber: 'PO-BASE', unitPrice: '80', taxRate: '9', priceBasis: 'ex_works', directCosts: [{ label: '仓储费', amount: '200' }] }).expect(201)).body.legalContract
     const saleContract = (await request(appFor(sales)).post('/api/legal-contracts').send({ ...common, direction: 'sale', partyId: customer.id, contractNumber: 'SO-BASE', unitPrice: '100', taxRate: '13', priceBasis: 'delivered', directCosts: [] }).expect(201)).body.legalContract
     for (const contract of [purchaseContract, saleContract]) {
@@ -36,7 +37,7 @@ describe('Richer first vertical business slice', () => {
       await repository.activateLegalContract(contract.id, admin)
     }
     const projected = (await request(app).get(`/api/trade-deals/${deal.id}`).expect(200)).body.tradeDeal
-    return { deal: projected, carrier, supplier, customer, common, executionPair: { purchaseContractId: purchaseContract.id, saleContractId: saleContract.id }, purchaseContract, saleContract }
+    return { deal: projected, carrier, supplier, customer, customerTitle, common, executionPair: { purchaseContractId: purchaseContract.id, saleContractId: saleContract.id }, purchaseContract, saleContract }
   }
 
   it('creates a Party → Deal → Execution → explainable Profit Snapshot workflow', async () => {
@@ -81,11 +82,12 @@ describe('Richer first vertical business slice', () => {
   it('exposes guarded active-business editing and preserves the customer-bound contract identity', async () => {
     const { deal, customer, common } = await createDeal()
     const otherCustomer = (await request(appFor(admin)).post('/api/parties').send({ name: '其他客户', roles: ['customer'] }).expect(201)).body.party
+    const otherCustomerTitle = (await request(appFor(admin)).post('/api/customer-titles').send({ customerPartyId: otherCustomer.id, name: '其他客户抬头' }).expect(201)).body.customerTitle
     await request(appFor(sales)).patch(`/api/trade-deals/${deal.id}`).send({ customerPartyId: otherCustomer.id }).expect(409)
     await request(appFor(sales)).patch(`/api/trade-deals/${deal.id}`).send({ ownerAuthUserId: otherSales.authUserId }).expect(403)
-    await request(appFor(sales)).post('/api/legal-contracts').send({ ...common, direction: 'sale', partyId: otherCustomer.id, contractNumber: 'SO-WRONG', unitPrice: '100', taxRate: '13', priceBasis: 'delivered' }).expect(400, { message: '销售合同客户必须与业务客户一致' })
+    await request(appFor(sales)).post('/api/legal-contracts').send({ ...common, direction: 'sale', partyId: otherCustomer.id, customerTitleId: otherCustomerTitle.id, contractNumber: 'SO-WRONG', unitPrice: '100', taxRate: '13', priceBasis: 'delivered' }).expect(400, { message: '销售合同客户必须与业务客户一致' })
     const salesContract = (await request(appFor(sales)).post('/api/legal-contracts').send({ ...common, direction: 'sale', partyId: customer.id, contractNumber: 'SO-EDIT', unitPrice: '100', taxRate: '13', priceBasis: 'delivered' }).expect(201)).body.legalContract
-    await request(appFor(sales)).post(`/api/legal-contracts/${salesContract.id}/revisions`).send({ amendmentType: 'content_update', changeReason: '错误客户', contractNumber: salesContract.contractNumber, partyId: otherCustomer.id, fileName: 'wrong-customer.pdf', mimeType: 'application/pdf', base64: Buffer.from('%PDF-wrong').toString('base64') }).expect(400, { message: '销售合同客户必须与业务客户一致' })
+    await request(appFor(sales)).post(`/api/legal-contracts/${salesContract.id}/revisions`).send({ amendmentType: 'content_update', changeReason: '错误客户', contractNumber: salesContract.contractNumber, partyId: otherCustomer.id, customerTitleId: otherCustomerTitle.id, fileName: 'wrong-customer.pdf', mimeType: 'application/pdf', base64: Buffer.from('%PDF-wrong').toString('base64') }).expect(400, { message: '销售合同客户必须与业务客户一致' })
     await request(appFor(finance)).patch(`/api/trade-deals/${deal.id}`).send({ ownerAuthUserId: otherSales.authUserId }).expect(400)
     await profiles.provision({ authUserId: otherSales.authUserId, displayName: otherSales.displayName, defaultRole: 'sales', targetIsPlatformAdmin: false, actor: admin })
     const reassigned = await request(appFor(finance)).patch(`/api/trade-deals/${deal.id}`).send({ ownerAuthUserId: otherSales.authUserId }).expect(200)
@@ -214,8 +216,12 @@ describe('Richer first vertical business slice', () => {
     expect(storage.files.size).toBe(2)
   })
 
-  it('manages own entities, categories, and products through guarded master-data routes', async () => {
+  it('manages own entities, customer titles, categories, and products through guarded master-data routes', async () => {
     const app = appFor(finance)
+    const customer = (await request(app).post('/api/parties').send({ name: '抬头测试客户', roles: ['customer'] }).expect(201)).body.party
+    const title = (await request(app).post('/api/customer-titles').send({ customerPartyId: customer.id, name: '抬头测试客户上海公司', taxId: 'TITLE-ROUTE-1' }).expect(201)).body.customerTitle
+    expect((await request(app).get('/api/customer-titles').expect(200)).body.customerTitles).toContainEqual(expect.objectContaining({ id: title.id, customerPartyId: customer.id }))
+    await request(app).patch(`/api/customer-titles/${title.id}`).send({ customerPartyId: customer.id, name: '抬头测试客户华东公司', taxId: 'TITLE-ROUTE-1', status: 'active' }).expect(200)
     const category = (await request(app).post('/api/categories').send({ name: '精矿' }).expect(201)).body.category
     const entity = (await request(app).post('/api/own-entities').send({ name: '上海自有贸易有限公司', shortName: '上海自营', taxId: '91310000TEST' }).expect(201)).body.ownEntity
     const product = (await request(app).post('/api/products').send({ code: 'CU-001', name: '标准铜精矿', categoryId: category.id, specification: 'Cu 25%', unit: '吨' }).expect(201)).body.product

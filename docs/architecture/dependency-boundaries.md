@@ -11,6 +11,7 @@ frontend/apps/*
 
 backend/apps/*
   -> packages/backend-kit proven backend transport invariants
+  -> packages/document-text for business-neutral PDF/image text extraction where needed
   -> packages/shared pure utilities
   -> packages/contracts, if present
   -> app-local shared/contracts
@@ -22,6 +23,11 @@ packages/backend-kit
   -> no frontend/apps/* or backend/apps/* source/package dependency
   -> no React, @trada/ui, Vite, CSS, or other frontend runtime dependency
   -> no App-owned permissions, data, workflow, credentials, or Feishu implementation
+
+packages/document-text
+  -> PDF/image parsing, preprocessing, and local OCR runtime libraries only
+  -> no frontend/apps/* or backend/apps/* source/package dependency
+  -> no invoice classification, contract fields, App permissions, persistence, provider credentials, or workflow policy
 
 frontend/packages/ui
   -> no frontend/apps/* or backend/apps/*
@@ -111,7 +117,7 @@ packages/contracts
 
 ### packages/backend-kit forbidden
 
-`packages/backend-kit/**` must not import or declare a runtime/development dependency on:
+`packages/backend-kit/**` and `packages/document-text/**` must not import or declare a runtime/development dependency on:
 
 - `frontend/apps/*` or `backend/apps/*` source
 - any frontend or backend App package registered in `packages/shared/src/app-manifest.json`
@@ -131,7 +137,7 @@ Use staged enforcement:
 
 Current script behavior:
 
-- Dynamically discovers registered frontend/backend App source roots from `packages/shared/src/app-manifest.json`, then scans `frontend/packages/ui/src`, `packages/contracts/src`, `packages/shared/src`, and `packages/backend-kit/src` under explicit roles.
+- Dynamically discovers registered frontend/backend App source roots from `packages/shared/src/app-manifest.json`, then scans `frontend/packages/ui/src`, `packages/contracts/src`, `packages/shared/src`, `packages/backend-kit/src`, and `packages/document-text/src` under explicit roles.
 - Rejects missing manifest workspaces, unregistered App directories, and same-layer imports from one App into another App.
 - Scans split package manifests for forbidden frontend/backend runtime dependencies. The backend-shared role additionally scans `devDependencies` and rejects every manifest-registered App package plus frontend runtimes such as React, `@trada/ui`, and Vite, while allowing its current `@trada/contracts`, `@trada/shared`, Node/Express transport, test, and type-tool dependencies.
 - Ignores generated/private/local directories including `node_modules`, `dist`, `dist-server`, generated coverage roots, `output`, `outputs`, `.private`, `.codex-local`, `.playwright-cli`, `data`, `backups`, and `uploads`.

@@ -28,7 +28,7 @@ function matchesMagic(buffer: Buffer, mimeType: string) {
   return false
 }
 
-function validatedDocument(input: { base64: string; mimeType: string }) {
+export function validatedDocument(input: { base64: string; mimeType: string }) {
   if (!ALLOWED_MIME.has(input.mimeType)) throw new HttpError(400, '仅支持 PDF、PNG 和 JPEG')
   const buffer = decodeDocument(input.base64)
   if (!matchesMagic(buffer, input.mimeType)) throw new HttpError(400, '文件内容与 MIME 类型不匹配')

@@ -13,6 +13,7 @@ Trada 是 FormDesk、Stoka、Seal、Expenses、Richer 和 PassAuth 共享 platfo
 - `packages/shared/`：App manifest、模块授权模型、运行时端口拓扑、浏览器导航与传输等跨应用安全共享代码。
 - `packages/contracts/`：跨包稳定的纯 TypeScript 请求/响应 DTO 与 schema。
 - `packages/backend-kit/`：经共享准入验证的后端传输不变量，例如 PassAuth 校验请求和内部 token 校验；不承载 App 业务。
+- `packages/document-text/`：Expenses 与 Richer 共用的服务器端中文 OCR 和通用 PDF/图片文字提取实现；不包含发票分类、合同字段或任何 App 业务规则。
 - `packages/formdesk-domain/`：FormDesk 前后端共同使用的纯原文解析领域逻辑，不是跨 App 共享包。
 - `frontend/packages/ui/`：跨应用共享的 AppShell、布局、表单、表格、状态、弹窗、会话保护、主题和设计 token。
 
@@ -133,7 +134,7 @@ FormDesk、Stoka、Seal、Expenses 和 Richer 的业务数据必须隔离。客�
 
 FormDesk 不提供本地账号创建、密码修改或客户权限管理页面，只保留当前账号的签名维护、角色和客户权限查看。Stoka 不提供本地账号管理页面；Stoka 角色、状态和权限修改通过 PassAuth 转发到 Stoka 内部管理 API。
 
-`packages/shared/`、`packages/contracts/`、`packages/backend-kit/` 和 `frontend/packages/ui/` 只放各自边界允许的共享不变量，不能放应用专属业务资料、业务权限、数据库凭据或生产配置。FormDesk 专属的纯领域解析只放在 `packages/formdesk-domain/`，不能因此被误认为跨 App 共享规则。
+`packages/shared/`、`packages/contracts/`、`packages/backend-kit/`、`packages/document-text/` 和 `frontend/packages/ui/` 只放各自边界允许的共享不变量，不能放应用专属业务资料、业务权限、数据库凭据或生产配置。`packages/document-text/` 只接受字节、MIME 和页数限制并返回文字与提取证据；Expenses 的发票完整性/铁路票据规则和 Richer 的合同字段/权限规则必须留在各自 adapter。FormDesk 专属的纯领域解析只放在 `packages/formdesk-domain/`，不能因此被误认为跨 App 共享规则。
 
 更完整的认证和账号迁移规则见 `docs/architecture/auth-boundaries.md`。
 

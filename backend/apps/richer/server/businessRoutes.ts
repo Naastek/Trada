@@ -10,6 +10,7 @@ import type {
   CreatePartyInput,
   CreateSettlementPeriodInput,
   CreateTradeDealInput,
+  CustomerTitleInput,
   ReviseLegalContractInput,
   RicherBusinessRepository,
   UpdatePartyInput,
@@ -17,11 +18,12 @@ import type {
 } from './businessRepository.js'
 import { canManageMasterData, canSettle } from './domain.js'
 import type { Currency, PartyRole } from './domain.js'
-import type { DocumentStorage } from './documentStorage.js'
+import { validatedDocument, type DocumentStorage } from './documentStorage.js'
 import { HttpError } from './httpError.js'
 import type { ProfileRepository } from './profileRepository.js'
 import { dateString, decimalString, enumValue, integerValue, objectValue, stringArray, stringValue } from './validation.js'
 import type { ContractRecognizer, RecognizedField } from './contractRecognition.js'
+import type { ContractTextExtractor } from './contractTextExtraction.js'
 import type { OwnEntity, Party, TradeDeal } from './domain.js'
 
 function idempotencyKey(request: express.Request, body: Record<string, unknown>) {
@@ -90,6 +92,11 @@ function parsePartyUpdate(value: unknown): UpdatePartyInput {
   return { ...parseParty(body), status: enumValue(body.status, 'status', ['active', 'inactive'] as const) }
 }
 
+function parseCustomerTitle(value: unknown, requireStatus = false): CustomerTitleInput & { status?: 'active' | 'inactive' } {
+  const body = objectValue(value)
+  return { customerPartyId: stringValue(body.customerPartyId, 'customerPartyId', { max: 120 })!, name: stringValue(body.name, 'name', { max: 200 })!, taxId: stringValue(body.taxId, 'taxId', { required: false, max: 120 }), ...(requireStatus ? { status: enumValue(body.status, 'status', ['active', 'inactive'] as const) } : {}) }
+}
+
 function parseOwnEntity(value: unknown, requireStatus = false) {
   const body = objectValue(value)
   return { name: stringValue(body.name, 'name', { max: 200 })!, shortName: stringValue(body.shortName, 'shortName', { required: false, max: 120 }), taxId: stringValue(body.taxId, 'taxId', { required: false, max: 120 }), ...(requireStatus ? { status: enumValue(body.status, 'status', ['active', 'inactive'] as const) } : {}) }
@@ -140,8 +147,8 @@ function parseContractRevision(value: unknown): ReviseLegalContractInput {
   return { amendmentType: enumValue(body.amendmentType, 'amendmentType', ['administrative', 'content_update', 'renewal', 'termination'] as const), changeReason: stringValue(body.changeReason, 'changeReason', { max: 500 })!, contractNumber: stringValue(body.contractNumber, 'contractNumber', { max: 120 })!, ...parseContractCommercial(body, false), signedDate: body.signedDate ? dateString(body.signedDate, 'signedDate') : undefined, effectiveDate: body.effectiveDate ? dateString(body.effectiveDate, 'effectiveDate') : undefined, expiryDate: body.expiryDate ? dateString(body.expiryDate, 'expiryDate') : undefined }
 }
 
-function parseContractCommercial(body: Record<string, unknown>, requiredFields: true): Pick<CreateLegalContractInput, 'ownEntityId' | 'partyId' | 'currency' | 'quantity' | 'unitPrice' | 'taxBasis' | 'taxRate' | 'priceBasis' | 'paymentDays' | 'executionStartDate' | 'executionEndDate' | 'directCosts'>
-function parseContractCommercial(body: Record<string, unknown>, requiredFields: false): Partial<Pick<CreateLegalContractInput, 'ownEntityId' | 'partyId' | 'currency' | 'quantity' | 'unitPrice' | 'taxBasis' | 'taxRate' | 'priceBasis' | 'paymentDays' | 'executionStartDate' | 'executionEndDate' | 'directCosts'>>
+function parseContractCommercial(body: Record<string, unknown>, requiredFields: true): Pick<CreateLegalContractInput, 'ownEntityId' | 'partyId' | 'currency' | 'quantity' | 'unitPrice' | 'taxBasis' | 'taxRate' | 'priceBasis' | 'paymentDays' | 'executionStartDate' | 'executionEndDate' | 'directCosts'> & Pick<CreateLegalContractInput, 'customerTitleId'>
+function parseContractCommercial(body: Record<string, unknown>, requiredFields: false): Partial<Pick<CreateLegalContractInput, 'ownEntityId' | 'partyId' | 'customerTitleId' | 'currency' | 'quantity' | 'unitPrice' | 'taxBasis' | 'taxRate' | 'priceBasis' | 'paymentDays' | 'executionStartDate' | 'executionEndDate' | 'directCosts'>>
 function parseContractCommercial(body: Record<string, unknown>, requiredFields: boolean) {
   const missing = (value: unknown) => value === undefined || value === null || value === ''
   const directCosts = missing(body.directCosts) ? undefined : (() => {
@@ -151,6 +158,7 @@ function parseContractCommercial(body: Record<string, unknown>, requiredFields: 
   const result: Record<string, unknown> = {}
   if (requiredFields || !missing(body.ownEntityId)) result.ownEntityId = stringValue(body.ownEntityId, 'ownEntityId')!
   if (requiredFields || !missing(body.partyId)) result.partyId = stringValue(body.partyId, 'partyId')!
+  if (!missing(body.customerTitleId)) result.customerTitleId = stringValue(body.customerTitleId, 'customerTitleId')!
   if (requiredFields || !missing(body.currency)) result.currency = enumValue(body.currency, 'currency', ['CNY', 'USD', 'HKD', 'EUR'] as const) as Currency
   if (requiredFields || !missing(body.quantity)) result.quantity = decimalString(body.quantity, 'quantity', 3, { positive: true })
   if (requiredFields || !missing(body.unitPrice)) result.unitPrice = decimalString(body.unitPrice, 'unitPrice', 6, { nonNegative: true })
@@ -175,13 +183,13 @@ function parseConfirm(request: express.Request): ConfirmSettlementInput {
   return { idempotencyKey: idempotencyKey(request, body), lines }
 }
 
-export function createBusinessRouter(repository: RicherBusinessRepository, storage: DocumentStorage, profiles?: ProfileRepository, contractRecognizer?: ContractRecognizer) {
+export function createBusinessRouter(repository: RicherBusinessRepository, storage: DocumentStorage, profiles?: ProfileRepository, contractRecognizer?: ContractRecognizer, contractTextExtractor?: ContractTextExtractor) {
   const router = express.Router()
   router.get('/bootstrap', async (request: RicherAuthenticatedRequest, response) => {
     const actor = requireRicherActor(request)
     const manageMasterData = canManageMasterData(actor)
     const settle = canSettle(actor)
-    response.json({ actor, capabilities: { manageMasterData, createDeals: true, assignDealOwners: manageMasterData, recordExecutions: true, recordFreight: true, manageContracts: true, recognizeContracts: Boolean(contractRecognizer), uploadDocuments: true, settle, rebuildReporting: settle, viewAudit: actor.role === 'admin', globalReporting: actor.role !== 'sales' }, currencies: ['CNY', 'USD', 'HKD', 'EUR'], taxBasisRequired: true })
+    response.json({ actor, capabilities: { manageMasterData, createDeals: true, assignDealOwners: manageMasterData, recordExecutions: true, recordFreight: true, manageContracts: true, recognizeContracts: Boolean(contractRecognizer), recognizeContractFiles: Boolean(contractRecognizer && contractTextExtractor), uploadDocuments: true, settle, rebuildReporting: settle, viewAudit: actor.role === 'admin', globalReporting: actor.role !== 'sales' }, currencies: ['CNY', 'USD', 'HKD', 'EUR'], taxBasisRequired: true })
   })
   router.get('/profiles', async (request: RicherAuthenticatedRequest, response) => {
     const actor = requireRicherActor(request); requireMasterData(actor)
@@ -191,6 +199,9 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
   router.get('/parties', async (request: RicherAuthenticatedRequest, response) => response.json({ parties: await repository.listParties(requireRicherActor(request)) }))
   router.post('/parties', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireMasterData(actor); response.status(201).json({ party: await repository.createParty(parseParty(request.body), actor) }) })
   router.patch('/parties/:id', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireMasterData(actor); response.json({ party: await repository.updateParty(requiredString(request.params.id, 'id'), parsePartyUpdate(request.body), actor) }) })
+  router.get('/customer-titles', async (request: RicherAuthenticatedRequest, response) => response.json({ customerTitles: await repository.listCustomerTitles(requireRicherActor(request), typeof request.query.customerPartyId === 'string' ? request.query.customerPartyId : undefined) }))
+  router.post('/customer-titles', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireMasterData(actor); response.status(201).json({ customerTitle: await repository.createCustomerTitle(parseCustomerTitle(request.body), actor) }) })
+  router.patch('/customer-titles/:id', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireMasterData(actor); response.json({ customerTitle: await repository.updateCustomerTitle(requiredString(request.params.id, 'id'), parseCustomerTitle(request.body, true) as CustomerTitleInput & { status: 'active' | 'inactive' }, actor) }) })
   router.get('/categories', async (request: RicherAuthenticatedRequest, response) => response.json({ categories: await repository.listCategories(requireRicherActor(request)) }))
   router.post('/categories', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireMasterData(actor); const body = objectValue(request.body); response.status(201).json({ category: await repository.createCategory(stringValue(body.name, 'name', { max: 120 })!, actor) }) })
   router.patch('/categories/:id', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireMasterData(actor); const body = objectValue(request.body); response.json({ category: await repository.updateCategory(requiredString(request.params.id, 'id'), stringValue(body.name, 'name', { max: 120 })!, enumValue(body.status, 'status', ['active', 'inactive'] as const), actor) }) })
@@ -237,14 +248,28 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
     const body = objectValue(request.body)
     const dealId = stringValue(body.dealId, 'dealId', { max: 120 })!
     const direction = enumValue(body.direction, 'direction', ['purchase', 'sale'] as const)
-    const contractText = stringValue(body.contractText, 'contractText', { max: 60_000 })!
+    const providedText = stringValue(body.contractText, 'contractText', { required: false, max: 60_000 })
+    const base64 = stringValue(body.base64, 'base64', { required: false, max: 14_000_000 })
+    if (Boolean(providedText) === Boolean(base64)) throw new HttpError(400, '请上传一个合同文件，或粘贴合同文字')
     const deal = await repository.getDeal(dealId, actor)
     if (!deal) throw new HttpError(404, '业务不存在')
     if (direction === 'sale' && !deal.customerPartyId) throw new HttpError(409, '历史业务必须先补绑客户，才能识别销售合同')
+    if (providedText && providedText.length < 20) throw new HttpError(400, 'contractText 至少需要 20 个字符')
+    let contractText = providedText ?? ''
+    let extraction: { method: 'provided_text' | 'pdf_text' | 'ocr' | 'none'; pagesProcessed: number; pagesTotal: number; truncated: boolean } = { method: 'provided_text', pagesProcessed: 0, pagesTotal: 0, truncated: false }
+    if (base64) {
+      if (!contractTextExtractor) throw new HttpError(503, '合同 PDF/图片 OCR 尚未配置')
+      const fileName = stringValue(body.fileName, 'fileName', { max: 255 })!
+      const mimeType = enumValue(body.mimeType, 'mimeType', ['application/pdf', 'image/png', 'image/jpeg'] as const)
+      const file = validatedDocument({ base64, mimeType })
+      const extracted = await contractTextExtractor.extract({ data: file, mimeType, fileName })
+      contractText = extracted.text
+      extraction = { method: extracted.method, pagesProcessed: extracted.pagesProcessed, pagesTotal: extracted.pagesTotal, truncated: extracted.truncated }
+    }
     const recognition = await contractRecognizer.recognize({ direction, contractText })
     const [ownEntities, parties] = await Promise.all([repository.listOwnEntities(actor), repository.listParties(actor)])
     const matches = recognitionMatchesForDeal(direction, deal, recognition.fields, ownEntities, parties)
-    response.json({ recognition: { ...recognition, dealId, direction, matches: { ownEntityId: matches.ownEntityId, partyId: matches.partyId, partyMatchStatus: matches.partyMatchStatus }, warnings: [...new Set([...recognition.warnings, ...matches.warnings])] } })
+    response.json({ recognition: { ...recognition, dealId, direction, extraction, matches: { ownEntityId: matches.ownEntityId, partyId: matches.partyId, partyMatchStatus: matches.partyMatchStatus }, warnings: [...new Set([...recognition.warnings, ...matches.warnings])] } })
   })
   router.post('/legal-contracts', async (request: RicherAuthenticatedRequest, response) => response.status(201).json({ legalContract: await repository.createLegalContract(parseLegalContract(request.body), requireRicherActor(request)) }))
   router.post('/legal-contracts/:id/revisions', async (request: RicherAuthenticatedRequest, response) => {

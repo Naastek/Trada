@@ -6,6 +6,7 @@ import { ensureRuntimeDirectories, loadRuntimeConfig } from './runtimeConfig.js'
 import { PostgresRicherBusinessRepository } from './postgresBusinessRepository.js'
 import { FileDocumentStorage } from './documentStorage.js'
 import { createDeepSeekContractRecognizer } from './contractRecognition.js'
+import { createContractTextExtractor } from './contractTextExtraction.js'
 
 const config = loadRuntimeConfig()
 ensureRuntimeDirectories(config)
@@ -14,6 +15,7 @@ const profileRepository = new PostgresProfileRepository(pool)
 const businessRepository = new PostgresRicherBusinessRepository(pool)
 const documentStorage = new FileDocumentStorage(config.storageDir)
 const contractRecognizer = config.deepSeek ? createDeepSeekContractRecognizer(config.deepSeek) : undefined
+const contractTextExtractor = createContractTextExtractor()
 
 const server = createApp({
   internalPlatformToken: config.internalPlatformToken,
@@ -21,6 +23,7 @@ const server = createApp({
   businessRepository,
   documentStorage,
   contractRecognizer,
+  contractTextExtractor,
   auth: {
     platformAuthMode: config.platformAuthMode,
     platformAuthVerifyUrl: config.platformAuthVerifyUrl,
