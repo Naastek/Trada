@@ -2332,7 +2332,7 @@ function WorkflowModal({
       notify("合同内容识别完成，请核对后应用", "success");
     } catch (cause) {
       setContractRecognition(null);
-      setRecognitionError(`${errorMessage(cause)} 请检查合同内容或稍后重试。`);
+      setRecognitionError(errorMessage(cause));
     } finally {
       setRecognizing(false);
     }

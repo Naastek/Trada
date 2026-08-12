@@ -239,6 +239,15 @@ describe('Richer management accounting workspace', () => {
     expect(screen.queryByLabelText(/API Key/i)).not.toBeInTheDocument()
   })
 
+  it('shows the contract-recognition API error without appending a duplicate retry suffix', async () => {
+    const message = 'DeepSeek 合同识别结果连续被截断，请稍后重试'
+    mockApi({ [`POST ${API}/contract-recognitions`]: new Response(JSON.stringify({ message }), { status: 502, headers: { 'content-type': 'application/json' } }) }); render(<App />)
+    await screen.findByText('预估经营毛利'); fireEvent.click(screen.getByRole('button', { name: '业务中心' })); fireEvent.click(screen.getByRole('button', { name: '新增合同' })); fireEvent.click(screen.getByRole('button', { name: 'AI 识别合同' })); fireEvent.change(screen.getByLabelText('合同内容'), { target: { value: '合同编号 PO-RETRY，合同内容足够长，用于识别截断错误文案回归测试。' } }); fireEvent.click(screen.getByRole('button', { name: '开始识别' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(message)
+    expect(screen.getByRole('alert')).not.toHaveTextContent('请检查合同内容或稍后重试')
+  })
+
   it('creates and selects a name-only own entity from the contract heading selector', async () => {
     const createdOwnEntity = { id: 'oe-new', name: '杭州贸易主体有限公司', shortName: null, taxId: null, status: 'active', createdAt: '', updatedAt: '' }
     const fetch = mockApi({ [`POST ${API}/own-entities`]: { ownEntity: createdOwnEntity } }); render(<App />)

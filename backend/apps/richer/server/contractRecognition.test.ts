@@ -75,4 +75,65 @@ describe('DeepSeek contract recognition', () => {
     })
     expect(fetchImpl).toHaveBeenCalledOnce()
   })
+
+  it('retries one truncated response with stricter compact-output instructions', async () => {
+    const requestBodies: Array<{ messages: Array<{ role: string; content: string }>; max_tokens: number }> = []
+    const requestSignals: Array<AbortSignal | null | undefined> = []
+    const fetchImpl = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+      requestBodies.push(JSON.parse(String(init?.body)))
+      requestSignals.push(init?.signal)
+      return requestBodies.length === 1
+        ? new Response(JSON.stringify({ choices: [{ finish_reason: 'length', message: { content: '{"fields":{' } }] }), { status: 200 })
+        : new Response(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: responseContent() } }] }), { status: 200 })
+    })
+    const recognizer = createDeepSeekContractRecognizer({ apiKey: 'key', baseUrl: 'https://api.deepseek.com', model: 'deepseek-v4-flash', timeoutMs: 5_000, fetchImpl })
+
+    await expect(recognizer.recognize({ direction: 'purchase', contractText })).resolves.toMatchObject({
+      fields: { contractNumber: { value: 'PO-2026-001' } },
+    })
+    expect(fetchImpl).toHaveBeenCalledTimes(2)
+    expect(requestBodies[0]?.messages[0]?.content).toContain('sourceText 不得超过 120 个字符')
+    expect(requestBodies[1]?.messages.at(-1)?.content).toContain('上一次输出被截断')
+    expect(requestBodies.every((body) => body.max_tokens === 8_192)).toBe(true)
+    expect(requestSignals[0]).toBe(requestSignals[1])
+  })
+
+  it('stops after one compact retry when DeepSeek keeps truncating', async () => {
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ choices: [{ finish_reason: 'length', message: { content: '{"fields":{' } }] }), { status: 200 }))
+    const recognizer = createDeepSeekContractRecognizer({ apiKey: 'key', baseUrl: 'https://api.deepseek.com', model: 'deepseek-v4-flash', timeoutMs: 5_000, fetchImpl })
+
+    await expect(recognizer.recognize({ direction: 'sale', contractText })).rejects.toMatchObject({
+      status: 502,
+      message: 'DeepSeek 合同识别结果连续被截断，请稍后重试',
+    })
+    expect(fetchImpl).toHaveBeenCalledTimes(2)
+  })
+
+  it('rejects overlong source evidence even when it exists in the contract', async () => {
+    const overlongSource = `合同编号：PO-2026-001${'，补充协议原文'.repeat(20)}`
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify({
+      choices: [{ finish_reason: 'stop', message: { content: responseContent({ contractNumber: field('PO-2026-001', overlongSource) }) } }],
+    }), { status: 200 }))
+    const recognizer = createDeepSeekContractRecognizer({ apiKey: 'key', baseUrl: 'https://api.deepseek.com', model: 'deepseek-v4-flash', timeoutMs: 5_000, fetchImpl })
+
+    const result = await recognizer.recognize({ direction: 'purchase', contractText: overlongSource })
+
+    expect(result.fields.contractNumber).toEqual({ value: null, sourceText: null, confidence: 'low' })
+    expect(result.warnings).toContain('contractNumber 的原文证据过长，已留空')
+  })
+
+  it('caps the final warning list after server-side field validation', async () => {
+    const invalidFields = Object.fromEntries([
+      'contractNumber', 'ownEntityName', 'ownEntityTaxId', 'counterpartyName', 'counterpartyTaxId',
+      'signedDate', 'effectiveDate', 'expiryDate', 'currency', 'quantity', 'unitPrice', 'taxBasis',
+      'taxRate', 'priceBasis', 'paymentDays', 'executionStartDate', 'executionEndDate',
+    ].map((name) => [name, field(`invalid-${name}`, `不存在的证据-${name}`)]))
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: responseContent(invalidFields) } }] }), { status: 200 }))
+    const recognizer = createDeepSeekContractRecognizer({ apiKey: 'key', baseUrl: 'https://api.deepseek.com', model: 'deepseek-v4-flash', timeoutMs: 5_000, fetchImpl })
+
+    const result = await recognizer.recognize({ direction: 'purchase', contractText })
+
+    expect(result.warnings).toHaveLength(10)
+    expect(new Set(result.warnings).size).toBe(10)
+  })
 })
