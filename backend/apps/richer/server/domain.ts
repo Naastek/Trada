@@ -209,6 +209,7 @@ export type RicherDocument = {
   linkedType: 'party' | 'trade_deal' | 'execution' | 'settlement_period' | 'legal_contract'
   linkedId: string
   ownerAuthUserId: string
+  contractRevisionId: string | null
   rootDocumentId: string
   version: number
   isCurrent: boolean

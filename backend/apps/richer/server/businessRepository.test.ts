@@ -181,6 +181,11 @@ describe('Richer business invariants', () => {
     }
     const execution = await repository.createExecution({ dealId: deal.id, purchaseContractId: purchase.id, saleContractId: sale.id, executionDate: '2026-08-10', quantity: '5', idempotencyKey: 'contract-pair' }, salesA)
     expect(execution).toMatchObject({ purchaseContractId: purchase.id, saleContractId: sale.id, purchaseContractRevisionId: purchase.revisions[0]!.id, saleContractRevisionId: sale.revisions[0]!.id, profitSnapshot: { allocatedDirectCostAmount: '20.00' } })
+    const frozenPurchaseRevisionId = execution.purchaseContractRevisionId
+    const frozenProfitSnapshot = structuredClone(execution.profitSnapshot)
+    const repricedPurchase = await repository.reviseLegalContract(purchase.id, { amendmentType: 'content_update', changeReason: '新报价单调价', contractNumber: purchase.contractNumber, unitPrice: '90' }, salesA, { fileName: '采购报价单-v2.pdf', mimeType: 'application/pdf', byteSize: 10, sha256: 'purchase-quote-v2', storageKey: 'purchase-quote-v2', documentKind: 'addendum' })
+    expect(repricedPurchase).toMatchObject({ currentRevision: 2, unitPrice: '90.000000' })
+    expect(execution).toMatchObject({ purchaseContractRevisionId: frozenPurchaseRevisionId, profitSnapshot: frozenProfitSnapshot })
     expect(await repository.reportingSummary(salesA)).toMatchObject({ currency: 'CNY', executionCount: 1 })
     await expect(repository.reviseLegalContract(sale.id, { amendmentType: 'administrative', changeReason: '试图更改价格', contractNumber: sale.contractNumber, unitPrice: '120' }, salesA)).rejects.toMatchObject({ status: 400, message: '商业内容变更必须选择内容变更或续签，并上传新版合同主件' })
     await repository.reviseLegalContract(purchase.id, { amendmentType: 'administrative', changeReason: '仅补充内部备注', contractNumber: purchase.contractNumber }, salesA)
@@ -188,6 +193,27 @@ describe('Richer business invariants', () => {
     await expect(repository.createExecution({ dealId: deal.id, purchaseContractId: purchase.id, saleContractId: sale.id, executionDate: '2026-08-11', quantity: '16', idempotencyKey: 'revision-cap-bypass' }, salesA)).rejects.toMatchObject({ status: 409, message: '执行数量超过所选合同组合的剩余数量' })
     await repository.reviseLegalContract(sale.id, { amendmentType: 'termination', changeReason: '合同终止', contractNumber: sale.contractNumber }, salesA)
     await expect(repository.createExecution({ dealId: deal.id, purchaseContractId: purchase.id, saleContractId: sale.id, executionDate: '2026-08-11', quantity: '1', idempotencyKey: 'terminated-pair' }, salesA)).rejects.toMatchObject({ status: 409 })
+  })
+
+  it('keeps framework contracts price-empty until a quotation revision completes the commercial terms', async () => {
+    const { repository, supplier, customer, ownEntity, product } = await fixture()
+    const deal = await repository.createDeal({ productId: product.id, customerPartyId: customer.id, ownerAuthUserId: salesA.authUserId }, admin)
+    const framework = await repository.createLegalContract({ dealId: deal.id, direction: 'purchase', ownEntityId: ownEntity.id, partyId: supplier.id, contractNumber: 'PO-FRAMEWORK' }, salesA)
+    expect(framework).toMatchObject({ currency: null, quantity: null, unitPrice: null, taxBasis: null, taxRate: null, priceBasis: null, paymentDays: null, executionStartDate: null, executionEndDate: null, status: 'draft' })
+    await repository.insertDocument({ fileName: 'framework.pdf', mimeType: 'application/pdf', byteSize: 10, sha256: 'framework', storageKey: 'framework', linkedType: 'legal_contract', linkedId: framework.id, ownerAuthUserId: salesA.authUserId, documentKind: 'main_contract' }, salesA)
+    await expect(repository.activateLegalContract(framework.id, admin)).rejects.toMatchObject({ status: 409, message: '合同商业条款尚未完整，补充报价或价格条款后才能启用' })
+
+    const revised = await repository.reviseLegalContract(framework.id, { amendmentType: 'content_update', changeReason: '补充首份报价单', contractNumber: framework.contractNumber, currency: 'CNY', quantity: '20', unitPrice: '80', taxBasis: 'tax_inclusive', taxRate: '13', priceBasis: 'ex_works', paymentDays: 30, executionStartDate: '2026-08-01', executionEndDate: '2026-08-31' }, salesA, { fileName: 'quotation-001.pdf', mimeType: 'application/pdf', byteSize: 10, sha256: 'quotation-001', storageKey: 'quotation-001', documentKind: 'addendum' })
+    expect(revised).toMatchObject({ currentRevision: 2, unitPrice: '80.000000', quantity: '20.000' })
+    const firstQuotationRevisionId = revised.revisions.at(-1)!.id
+    const repriced = await repository.reviseLegalContract(framework.id, { amendmentType: 'content_update', changeReason: '第二份报价单调价', contractNumber: framework.contractNumber, unitPrice: '85' }, salesA, { fileName: 'quotation-002.pdf', mimeType: 'application/pdf', byteSize: 10, sha256: 'quotation-002', storageKey: 'quotation-002', documentKind: 'addendum' })
+    const secondQuotationRevisionId = repriced.revisions.at(-1)!.id
+    expect(secondQuotationRevisionId).not.toBe(firstQuotationRevisionId)
+    const documents = await repository.listDocuments(salesA)
+    expect(documents.find(document => document.storageKey === 'framework')).toMatchObject({ documentKind: 'main_contract', contractRevisionId: framework.revisions[0]!.id, isCurrent: true })
+    expect(documents.find(document => document.storageKey === 'quotation-001')).toMatchObject({ documentKind: 'addendum', contractRevisionId: firstQuotationRevisionId, isCurrent: true })
+    expect(documents.find(document => document.storageKey === 'quotation-002')).toMatchObject({ documentKind: 'addendum', contractRevisionId: secondQuotationRevisionId, isCurrent: true })
+    await expect(repository.activateLegalContract(framework.id, admin)).resolves.toMatchObject({ status: 'effective' })
   })
 
   it('rejects cross-owner freight and scopes legacy order amount with its visible allocations', async () => {

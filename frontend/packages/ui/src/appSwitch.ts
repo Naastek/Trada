@@ -1,5 +1,6 @@
 import {
   RUNTIME_ENABLED_APPS,
+  type AppKey,
   type RuntimeEnabledAppKey,
 } from '@trada/shared/appManifest'
 
@@ -58,7 +59,7 @@ export function buildTradaAppSwitchOptions(
 
 export const TRADA_APP_SWITCH_OPTIONS = buildTradaAppSwitchOptions()
 
-export function appSwitchOptionsFor(currentApp: TradaAppKey) {
+export function appSwitchOptionsFor(currentApp: AppKey) {
   return TRADA_APP_SWITCH_OPTIONS.map((option) => ({
     ...option,
     current: option.key === currentApp,

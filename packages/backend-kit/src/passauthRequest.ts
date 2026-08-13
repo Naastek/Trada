@@ -1,18 +1,20 @@
 import {
   createPlatformModuleAccessVerifier,
   normalizePlatformModuleAccessError,
+  parseModuleKey,
   parsePlatformAuthMode,
   permissionDebugCookieName,
   type PlatformAuthMode,
   type VerifyPlatformModuleAccess,
 } from '@trada/shared/moduleAccess'
-import type { PlatformModuleAccessDto, TradaModuleKeyDto } from '@trada/contracts/passauth'
+import type { AppKey } from '@trada/shared/appManifest'
+import type { PlatformModuleAccessDto } from '@trada/contracts/passauth'
 
 export type CreateHttpError = (status: number, message: string) => Error
 
 export interface AuthenticatePassAuthModuleRequestOptions {
   cookieHeader: string | undefined
-  moduleKey: Extract<TradaModuleKeyDto, 'seal' | 'expenses' | 'richer'>
+  moduleKey: Extract<AppKey, 'seal' | 'expenses' | 'richer' | 'calculator'>
   appLabel: string
   platformAuthMode?: PlatformAuthMode
   platformAuthVerifyUrl?: string
@@ -56,6 +58,10 @@ export async function authenticatePassAuthModuleRequest({
   if (parsePlatformAuthMode(platformAuthMode, 'required') !== 'required') {
     throw createHttpError(503, `${appLabel} 仅支持 PassAuth required 模式`)
   }
+  const grantableModuleKey = parseModuleKey(moduleKey)
+  if (!grantableModuleKey) {
+    throw createHttpError(503, `${appLabel} 尚未开放模块授权`)
+  }
 
   const sessionCookieName = platformSessionCookieName ?? 'passauth_session'
   const cookies = parseRequestCookies(cookieHeader)
@@ -73,9 +79,9 @@ export async function authenticatePassAuthModuleRequest({
 
   try {
     return await verify({
-      moduleKey,
+      moduleKey: grantableModuleKey,
       sessionToken,
-      debugToken: cookies[permissionDebugCookieName(moduleKey)] ?? undefined,
+      debugToken: cookies[permissionDebugCookieName(grantableModuleKey)] ?? undefined,
     })
   } catch (error) {
     const normalized = normalizePlatformModuleAccessError(error)

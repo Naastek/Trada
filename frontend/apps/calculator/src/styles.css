@@ -1,0 +1,20 @@
+.calculator-new { width: 100%; }
+.calculator-nav-empty { padding: 8px 10px; color: var(--color-sidebar-muted); font-size: 12px; }
+.calculator-two-column { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--panel-gap); }
+.cost-list { display: grid; gap: 10px; }
+.cost-row { display: grid; grid-template-columns: 150px minmax(130px, 1fr) 170px minmax(130px, 1fr) 120px 110px 36px; gap: 8px; align-items: end; padding: 12px; border: 1px solid var(--color-border-panel); border-radius: var(--radius); background: var(--color-surface-subtle); }
+.result-layout { display: grid; gap: 14px; }
+.result-overview { display: grid; grid-template-columns: repeat(3, minmax(180px, 1fr)); gap: 10px; }
+.result-primary { display: grid; gap: 5px; padding: 14px; border: 1px solid var(--color-border-medium); border-radius: var(--radius); background: var(--color-brand-soft); }
+.result-primary span, .result-line span, .result-cost-total span { color: var(--color-text-secondary); font-size: 12px; }
+.result-primary strong { color: var(--color-brand-strong); font-size: 23px; font-variant-numeric: tabular-nums; }
+.result-breakdown { display: grid; grid-template-columns: repeat(4, minmax(180px, 1fr)); gap: 10px; align-items: start; }
+.result-category { min-width: 0; display: grid; gap: 8px; padding: 12px; border: 1px solid var(--color-border-panel); border-radius: var(--radius); background: var(--color-surface-subtle); }
+.result-category h3 { margin: 0 0 2px; color: var(--color-heading); font-size: 14px; }
+.result-line { min-width: 0; display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.result-line strong, .result-cost-total strong { color: var(--color-heading); font-size: 14px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.result-line--total { margin-top: 2px; padding-top: 8px; border-top: 1px solid var(--color-divider); }
+.result-cost-total { display: flex; align-items: baseline; justify-content: flex-end; gap: 14px; padding: 10px 12px; border-radius: var(--radius); background: var(--color-surface-subtle); }
+.result-cost-total strong { font-size: 17px; }
+@media (max-width: 1180px) { .cost-row { grid-template-columns: repeat(3, minmax(0, 1fr)); } .result-breakdown { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 720px) { .calculator-two-column, .cost-row, .result-overview, .result-breakdown { grid-template-columns: 1fr; } .result-cost-total { justify-content: space-between; } }

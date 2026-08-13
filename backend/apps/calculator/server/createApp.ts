@@ -1,0 +1,48 @@
+import express from 'express'
+import { getTradaApp } from '@trada/shared/appManifest'
+
+import { attachActor, requireActor, type AuthOptions, type AuthenticatedRequest } from './auth.js'
+import { calculateProfit, type CalculationInput } from './calculation.js'
+import { HttpError } from './httpError.js'
+import type { Repository } from './repository.js'
+
+const appDefinition = getTradaApp('calculator')
+
+export function createApp(repository: Repository, options: AuthOptions = {}) {
+  const app = express()
+  app.disable('x-powered-by')
+  app.use(express.json({ limit: '256kb' }))
+  app.get('/api/health', (_request, response) => response.json({ status: 'ok', app: appDefinition.key, runtimeEnabled: appDefinition.runtimeEnabled }))
+  app.use('/api', async (request, _response, next) => {
+    try { await attachActor(request as AuthenticatedRequest, options); next() } catch (error) { next(error) }
+  })
+  app.get('/api/bootstrap', (request, response) => {
+    const actor = requireActor(request as AuthenticatedRequest)
+    response.json({ actor, calculations: repository.list(actor.authUserId) })
+  })
+  app.post('/api/calculate', (request, response, next) => {
+    try { requireActor(request as AuthenticatedRequest); response.json({ result: calculateProfit(request.body as CalculationInput) }) } catch (error) { next(error) }
+  })
+  app.post('/api/calculations', (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest); const input = request.body?.input as CalculationInput; const result = calculateProfit(input)
+      response.status(201).json({ calculation: repository.create(actor.authUserId, request.body?.name, input, result) })
+    } catch (error) { next(error) }
+  })
+  app.put('/api/calculations/:id', (request, response, next) => {
+    try {
+      const actor = requireActor(request as AuthenticatedRequest); const input = request.body?.input as CalculationInput; const result = calculateProfit(input)
+      response.json({ calculation: repository.update(actor.authUserId, String(request.params.id), request.body?.name, input, result) })
+    } catch (error) { next(error) }
+  })
+  app.delete('/api/calculations/:id', (request, response, next) => {
+    try { const actor = requireActor(request as AuthenticatedRequest); repository.remove(actor.authUserId, String(request.params.id)); response.status(204).end() } catch (error) { next(error) }
+  })
+  app.use((error: unknown, _request: express.Request, response: express.Response, _next: express.NextFunction) => {
+    void _next
+    const status = error instanceof HttpError ? error.status : 500
+    if (status === 500) console.error('calculator.request_failed', error)
+    response.status(status).json({ message: error instanceof Error && status < 500 ? error.message : 'Calculator 服务暂时不可用' })
+  })
+  return app
+}

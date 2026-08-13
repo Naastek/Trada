@@ -153,6 +153,27 @@ export declare const TRADA_APP_MANIFEST: readonly [{
         readonly packageName: "@trada/richer-api";
         readonly sourceRoots: readonly ["server"];
     };
+}, {
+    readonly key: "calculator";
+    readonly technicalKey: "calculator";
+    readonly label: "Calculator";
+    readonly kind: "business-app";
+    readonly lifecycle: "active";
+    readonly runtimeEnabled: false;
+    readonly grantable: false;
+    readonly localPort: 8796;
+    readonly publicBasePath: "/trada/calculator/";
+    readonly apiBasePath: "/trada/calculator/api";
+    readonly frontend: {
+        readonly workspace: "frontend/apps/calculator";
+        readonly packageName: "@trada/calculator-web";
+        readonly sourceRoots: readonly ["src"];
+    };
+    readonly backend: {
+        readonly workspace: "backend/apps/calculator";
+        readonly packageName: "@trada/calculator-api";
+        readonly sourceRoots: readonly ["server"];
+    };
 }];
 export type TradaAppEntry = (typeof TRADA_APP_MANIFEST)[number];
 export type AppKey = TradaAppEntry['key'];

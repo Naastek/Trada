@@ -99,6 +99,26 @@ describe.skipIf(!enabled)('Richer PostgreSQL restart persistence', () => {
     }
   })
 
+  it('persists a framework contract and binds each quotation to its commercial revision', async () => {
+    const repository = new PostgresRicherBusinessRepository(pool)
+    const suffix = `${Date.now()}-${Math.random().toString(16).slice(2)}`
+    const supplier = await repository.createParty({ name: `框架供应商-${suffix}`, roles: ['supplier'] }, actor)
+    const customer = await repository.createParty({ name: `框架客户-${suffix}`, roles: ['customer'] }, actor)
+    const category = await repository.createCategory(`框架品类-${suffix}`, actor)
+    const product = await repository.createProduct({ code: `FRAMEWORK-${suffix}`, name: '框架合同品名', categoryId: category.id, unit: '吨' }, actor)
+    const ownEntity = await repository.createOwnEntity({ name: `框架主体-${suffix}` }, actor)
+    const deal = await repository.createDeal({ productId: product.id, customerPartyId: customer.id, ownerAuthUserId: actor.authUserId }, actor)
+    const framework = await repository.createLegalContract({ dealId: deal.id, direction: 'purchase', ownEntityId: ownEntity.id, partyId: supplier.id, contractNumber: `PO-FRAMEWORK-${suffix}` }, actor)
+    const main = await repository.insertDocument({ fileName: 'framework.pdf', mimeType: 'application/pdf', byteSize: 10, sha256: `framework-${suffix}`, storageKey: `framework-${suffix}`, linkedType: 'legal_contract', linkedId: framework.id, ownerAuthUserId: actor.authUserId, documentKind: 'main_contract' }, actor)
+    await expect(repository.activateLegalContract(framework.id, actor)).rejects.toMatchObject({ status: 409 })
+    const revised = await repository.reviseLegalContract(framework.id, { amendmentType: 'content_update', changeReason: '补充报价', contractNumber: framework.contractNumber, currency: 'CNY', quantity: '20', unitPrice: '80', taxBasis: 'tax_inclusive', taxRate: '13', priceBasis: 'ex_works', paymentDays: 30, executionStartDate: '2026-08-01', executionEndDate: '2026-08-31' }, actor, { fileName: 'quotation.pdf', mimeType: 'application/pdf', byteSize: 10, sha256: `quotation-${suffix}`, storageKey: `quotation-${suffix}`, documentKind: 'addendum' })
+    const restarted = new PostgresRicherBusinessRepository(pool)
+    const documents = await restarted.listDocuments(actor)
+    expect(main.contractRevisionId).toBe(framework.revisions[0]!.id)
+    expect(documents.find(document => document.storageKey === `quotation-${suffix}`)).toMatchObject({ contractRevisionId: revised.revisions.at(-1)!.id, documentKind: 'addendum' })
+    await expect(restarted.activateLegalContract(framework.id, actor)).resolves.toMatchObject({ status: 'effective', unitPrice: '80.000000' })
+  })
+
   it('persists the complete first slice across repository instances', async () => {
     const profiles = new PostgresProfileRepository(pool)
     const firstRepository = new PostgresRicherBusinessRepository(pool)
@@ -118,24 +138,24 @@ describe.skipIf(!enabled)('Richer PostgreSQL restart persistence', () => {
       firstRepository.createDeal({ productId: product.id, customerPartyId: customer.id, ownerAuthUserId }, actor),
       firstRepository.createDeal({ productId: product.id, customerPartyId: customer.id, ownerAuthUserId }, actor),
     ])
-    expect(new Set([deal.code, ...concurrentDeals.map(row => row.code)])).toHaveSize(3)
+    expect(new Set([deal.code, ...concurrentDeals.map(row => row.code)]).size).toBe(3)
     const common = { dealId: deal.id, ownEntityId: ownEntity.id, currency: 'CNY', quantity: '10.000', taxBasis: 'tax_inclusive', taxRate: '13', paymentDays: 30, executionStartDate: '2026-08-01', executionEndDate: '2026-08-31', effectiveDate: '2026-08-01', expiryDate: '2026-08-31' }
     const purchase = (await request(app).post('/api/legal-contracts').send({ ...common, direction: 'purchase', partyId: supplier.id, contractNumber: `PO-${suffix}`, unitPrice: '8', priceBasis: 'ex_works' }).expect(201)).body.legalContract
     const sale = (await request(app).post('/api/legal-contracts').send({ ...common, direction: 'sale', partyId: customer.id, contractNumber: `SO-${suffix}`, unitPrice: '10', priceBasis: 'delivered' }).expect(201)).body.legalContract
     const activationSale = (await request(app).post('/api/legal-contracts').send({ ...common, direction: 'sale', partyId: customer.id, contractNumber: `SO-ACTIVATE-${suffix}`, unitPrice: '10', priceBasis: 'delivered' }).expect(201)).body.legalContract
     await request(app).post('/api/documents').send({ fileName: `${activationSale.contractNumber}.pdf`, mimeType: 'application/pdf', base64: Buffer.from('%PDF-activation').toString('base64'), linkedType: 'legal_contract', linkedId: activationSale.id, documentKind: 'main_contract' }).expect(201)
     const otherCustomer = await firstRepository.createParty({ name: `集成其他客户-${suffix}`, roles: ['customer'] }, actor)
-    await pool.query('update trade_deals set customer_party_id=null where id=$1', [deal.id])
+    await pool.query('update trade_deals set customer_party_id=null,customer_group_id=null where id=$1', [deal.id])
     await expect(firstRepository.createLegalContract({ ...common, direction: 'sale', partyId: customer.id, contractNumber: `SO-UNBOUND-${suffix}`, unitPrice: '10', priceBasis: 'delivered' }, actor)).rejects.toMatchObject({ status: 409 })
     await expect(firstRepository.reviseLegalContract(sale.id, { amendmentType: 'administrative', changeReason: '历史客户未补绑', contractNumber: sale.contractNumber }, actor)).rejects.toMatchObject({ status: 409 })
-    await request(app).post(`/api/legal-contracts/${activationSale.id}/activate`).expect(409, { message: '历史业务必须先补绑客户，才能启用销售合同' })
+    await request(app).post(`/api/legal-contracts/${activationSale.id}/activate`).expect(409, { message: '历史业务必须先补绑客户集团，才能启用销售合同' })
     await expect(firstRepository.updateDeal(deal.id, { customerPartyId: otherCustomer.id }, actor)).rejects.toMatchObject({ status: 409 })
     await pool.query('update legal_contract_revisions set party_id=$2 where contract_id=$1 and revision_number=1', [sale.id, otherCustomer.id])
     await expect(firstRepository.updateDeal(deal.id, { customerPartyId: customer.id }, actor)).rejects.toMatchObject({ status: 409 })
     await pool.query('update legal_contract_revisions set party_id=$2 where contract_id=$1 and revision_number=1', [sale.id, customer.id])
-    await expect(firstRepository.updateDeal(deal.id, { customerPartyId: customer.id }, actor)).resolves.toMatchObject({ customerPartyId: customer.id })
+    await expect(firstRepository.updateDeal(deal.id, { customerPartyId: customer.id }, actor)).resolves.toMatchObject({ customerGroupId: customer.customerGroupId })
     await pool.query('update legal_contracts set party_id=$2 where id=$1', [activationSale.id, otherCustomer.id])
-    await request(app).post(`/api/legal-contracts/${activationSale.id}/activate`).expect(400, { message: '销售合同客户必须与业务客户一致' })
+    await request(app).post(`/api/legal-contracts/${activationSale.id}/activate`).expect(400, { message: '销售合同往来单位必须属于业务客户集团' })
     await pool.query('update legal_contracts set party_id=$2 where id=$1', [activationSale.id, customer.id])
     const ownerActor: RicherActor = { ...actor, authUserId: ownerAuthUserId, role: 'sales', isPlatformAdmin: false }
     await expect(firstRepository.updateDeal(deal.id, { productId: product.id }, ownerActor)).resolves.toMatchObject({ id: deal.id })
@@ -144,16 +164,19 @@ describe.skipIf(!enabled)('Richer PostgreSQL restart persistence', () => {
       await request(app).post('/api/documents').send({ fileName: `${contract.contractNumber}.pdf`, mimeType: 'application/pdf', base64: Buffer.from('%PDF-integration').toString('base64'), linkedType: 'legal_contract', linkedId: contract.id, documentKind: 'main_contract' }).expect(201)
       await request(app).post(`/api/legal-contracts/${contract.id}/activate`).expect(200)
     }
-    await pool.query('update trade_deals set customer_party_id=null where id=$1', [deal.id])
+    await pool.query('update trade_deals set customer_party_id=null,customer_group_id=null where id=$1', [deal.id])
     await expect(firstRepository.createExecution({ dealId: deal.id, purchaseContractId: purchase.id, saleContractId: sale.id, executionDate: '2026-08-05', quantity: '1', idempotencyKey: `unbound-order-${suffix}` }, actor)).rejects.toMatchObject({ status: 409 })
     await expect(firstRepository.createSettlementPeriod({ dealId: deal.id, contractId: sale.id, direction: 'receivable', periodStart: '2026-08-01', periodEnd: '2026-08-15' }, actor)).rejects.toMatchObject({ status: 409 })
-    await expect(firstRepository.updateDeal(deal.id, { customerPartyId: customer.id }, actor)).resolves.toMatchObject({ customerPartyId: customer.id })
+    await expect(firstRepository.updateDeal(deal.id, { customerPartyId: customer.id }, actor)).resolves.toMatchObject({ customerGroupId: customer.customerGroupId })
     await pool.query('update legal_contracts set party_id=$2 where id=$1', [sale.id, otherCustomer.id])
     await expect(firstRepository.createExecution({ dealId: deal.id, purchaseContractId: purchase.id, saleContractId: sale.id, executionDate: '2026-08-05', quantity: '1', idempotencyKey: `mismatch-order-${suffix}` }, actor)).rejects.toMatchObject({ status: 400 })
     await expect(firstRepository.createSettlementPeriod({ dealId: deal.id, contractId: sale.id, direction: 'receivable', periodStart: '2026-08-01', periodEnd: '2026-08-15' }, actor)).rejects.toMatchObject({ status: 400 })
     await pool.query('update legal_contracts set party_id=$2 where id=$1', [sale.id, customer.id])
     const execution = (await request(app).post('/api/executions').set('Idempotency-Key', `execution-${suffix}`).send({ dealId: deal.id, purchaseContractId: purchase.id, saleContractId: sale.id, executionDate: '2026-08-05', quantity: '2' }).expect(201)).body.execution
-    await expect(firstRepository.reportingSummary(ownerActor, { customerPartyId: customer.id, productId: product.id, month: '2026-08' })).resolves.toMatchObject({ scope: 'owner', executionCount: 1, portfolio: [expect.objectContaining({ dealId: deal.id })] })
+    const frozenPurchaseRevisionId = execution.purchaseContractRevisionId
+    const repricedPurchase = await firstRepository.reviseLegalContract(purchase.id, { amendmentType: 'content_update', changeReason: '新报价调价', contractNumber: purchase.contractNumber, unitPrice: '9' }, actor, { fileName: `purchase-quotation-${suffix}.pdf`, mimeType: 'application/pdf', byteSize: 10, sha256: `purchase-quotation-${suffix}`, storageKey: `purchase-quotation-${suffix}`, documentKind: 'addendum' })
+    expect(repricedPurchase.revisions.at(-1)!.id).not.toBe(frozenPurchaseRevisionId)
+    await expect(firstRepository.reportingSummary(ownerActor, { customerGroupId: customer.customerGroupId, productId: product.id, month: '2026-08' })).resolves.toMatchObject({ scope: 'owner', executionCount: 1, portfolio: [expect.objectContaining({ dealId: deal.id })] })
     await expect(firstRepository.reportingSummary(ownerActor, { month: '2026-09' })).resolves.toMatchObject({ executionCount: 0, portfolio: [] })
     const revisedPurchase = await firstRepository.reviseLegalContract(purchase.id, { amendmentType: 'administrative', changeReason: '补充内部备注', contractNumber: purchase.contractNumber }, actor)
     const revisedSale = await firstRepository.reviseLegalContract(sale.id, { amendmentType: 'administrative', changeReason: '补充内部备注', contractNumber: sale.contractNumber }, actor)
@@ -173,7 +196,7 @@ describe.skipIf(!enabled)('Richer PostgreSQL restart persistence', () => {
     const restartedRepository = new PostgresRicherBusinessRepository(pool)
     expect(await restartedRepository.getDeal(deal.id, actor)).toMatchObject({ id: deal.id })
     expect(deal.code).toMatch(/^\d{8}-[A-Z0-9]+-\d{3}$/)
-    expect((await restartedRepository.listExecutions(actor, deal.id))[0]).toMatchObject({ id: execution.id, purchaseContractId: purchase.id, saleContractId: sale.id, profitSnapshot: { contributionMarginAmount: '4.00' } })
+    expect((await restartedRepository.listExecutions(actor, deal.id))[0]).toMatchObject({ id: execution.id, purchaseContractId: purchase.id, saleContractId: sale.id, purchaseContractRevisionId: frozenPurchaseRevisionId, profitSnapshot: { contributionMarginAmount: '4.00' } })
     expect(await restartedRepository.reportingSummary({ ...actor, authUserId: ownerAuthUserId, role: 'sales' })).toMatchObject({
       estimatedContributionMarginRate: '20.00',
       portfolio: [expect.objectContaining({ dealId: deal.id, marginRate: '20.00' })],

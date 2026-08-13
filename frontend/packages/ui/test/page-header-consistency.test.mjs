@@ -29,6 +29,17 @@ test('shared Page owns the compact default title and description behavior', asyn
   assert.match(source, /showTitle\s*=\s*false/)
   assert.match(source, /<h1 className="sr-only">\{title\}<\/h1>/)
   assert.match(source, /showTitle && description \? <p className="workspace-header__description">\{description\}<\/p> : null/)
+  assert.match(source, /<div className="workspace-content">\{children\}<\/div>/)
+})
+
+test('shared Page enforces one vertical rhythm for all page children', async () => {
+  const [foundation, components] = await Promise.all([
+    readRepoFile('frontend/packages/ui/src/styles/foundation.css'),
+    readRepoFile('frontend/packages/ui/src/styles/components.css'),
+  ])
+
+  assert.match(foundation, /--page-content-gap:\s*var\(--panel-gap\);/)
+  assert.match(components, /\.workspace-content\s*\{[^}]*display:\s*grid;[^}]*gap:\s*var\(--page-content-gap\);/s)
 })
 
 test('Stoka re-exports the shared Page instead of shadowing it locally', async () => {

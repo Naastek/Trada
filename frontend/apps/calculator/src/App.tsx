@@ -1,0 +1,128 @@
+import { useEffect, useState } from 'react'
+import { Calculator, FilePlus2, LogOut, Plus, Save, Trash2 } from 'lucide-react'
+import { TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
+import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
+import { AccessDeniedScreen, PassAuthRedirectScreen } from '@trada/ui/authScreens'
+import { Button, IconButton } from '@trada/ui/controls'
+import { Field, FormGrid, SelectField } from '@trada/ui/form'
+import { AppShell, MobileMenuLogoutAction } from '@trada/ui/shell'
+import { Page, Panel } from '@trada/ui/surfaces'
+import { EmptyState, ErrorState, FullscreenState, LoadingState, SuccessState } from '@trada/ui/states'
+
+import { ApiError, calculatorApi, type AdditionalCost, type CalculationInput, type CalculationResult, type SavedCalculation, type Unit } from './api'
+
+const UNIT_OPTIONS = [{ value: 'kg', label: '每 KG' }, { value: 'ton', label: '每吨' }, { value: 'piece', label: '每件' }, { value: 'carton', label: '每箱' }]
+const CURRENCY_OPTIONS = ['CNY', 'USD', 'EUR', 'HKD'].map((value) => ({ value, label: value }))
+const PREPAYMENT_OPTIONS = [{ value: '0', label: '交货时付款（不提前）' }, { value: '15', label: '提前 15 天付款' }, { value: '30', label: '提前 30 天付款' }, { value: '45', label: '提前 45 天付款' }, { value: '60', label: '提前 60 天付款' }, { value: '90', label: '提前 90 天付款' }, { value: 'custom', label: '自定义提前天数' }]
+const RECEIVABLE_OPTIONS = [{ value: '0', label: '现款（0 天）' }, { value: '15', label: '账期 15 天' }, { value: '30', label: '账期 30 天' }, { value: '45', label: '账期 45 天' }, { value: '60', label: '账期 60 天' }, { value: '90', label: '账期 90 天' }, { value: 'custom', label: '自定义账期' }]
+const COST_TYPES = [{ value: 'freight', label: '运费' }, { value: 'warehouse', label: '仓储费' }, { value: 'insurance', label: '保险费' }, { value: 'handling', label: '装卸费' }, { value: 'tax', label: '税费' }, { value: 'other', label: '其他成本' }]
+const METHOD_OPTIONS = [{ value: 'per_unit', label: '按计价单位' }, { value: 'fixed', label: '整份合同固定金额' }, { value: 'per_vehicle', label: '按车计费' }]
+const APP_SWITCH_OPTIONS = appSwitchOptionsFor('calculator')
+const unitLabel: Record<Unit, string> = { kg: 'KG', ton: '吨', piece: '件', carton: '箱' }
+const id = () => globalThis.crypto?.randomUUID?.() ?? `cost-${Date.now()}-${Math.random()}`
+const defaultCosts = (): AdditionalCost[] => [
+  { id: id(), type: 'freight', name: '运费', method: 'per_vehicle', amount: '0', vehicleLoad: '30', vehicleLoadUnit: 'ton' },
+  { id: id(), type: 'warehouse', name: '仓储费', method: 'per_unit', amount: '0' },
+]
+const emptyInput = (): CalculationInput => ({ currency: 'CNY', unit: 'ton', quantity: '1', purchasePrice: '0', purchaseTerms: { prepaymentDays: 0, annualRate: '6' }, salePrice: '0', saleTerms: { days: 0, annualRate: '6' }, costs: defaultCosts() })
+const standardDays = [0, 15, 30, 45, 60, 90]
+function amount(value: number, currency: string) { return new Intl.NumberFormat('zh-CN', { style: 'currency', currency, maximumFractionDigits: 2 }).format(value) }
+function normalizeSavedInput(value: CalculationInput): CalculationInput {
+  const legacyPurchaseTerms = value.purchaseTerms as CalculationInput['purchaseTerms'] & { days?: number }
+  return { ...value, purchaseTerms: { prepaymentDays: legacyPurchaseTerms.prepaymentDays ?? 0, annualRate: legacyPurchaseTerms.annualRate ?? '6' } }
+}
+
+export default function App() {
+  const [input, setInput] = useState<CalculationInput>(emptyInput)
+  const [records, setRecords] = useState<SavedCalculation[]>([]); const [selectedId, setSelectedId] = useState<string | null>(null); const [name, setName] = useState('')
+  const [actorName, setActorName] = useState(''); const [admin, setAdmin] = useState(false); const [collapsed, setCollapsed] = useState(false); const [menuOpen, setMenuOpen] = useState(false)
+  const [loading, setLoading] = useState(true); const [authStatus, setAuthStatus] = useState<number | null>(null); const [error, setError] = useState(''); const [success, setSuccess] = useState(''); const [saving, setSaving] = useState(false)
+  const [result, setResult] = useState<CalculationResult | null>(null); const [calculationError, setCalculationError] = useState('')
+  useEffect(() => { void calculatorApi.bootstrap().then((data) => { setRecords(data.calculations); setActorName(data.actor.displayName); setAdmin(data.actor.isPlatformAdmin) }).catch((cause: unknown) => { if (cause instanceof ApiError && (cause.status === 401 || cause.status === 403)) setAuthStatus(cause.status); else setError(cause instanceof Error ? cause.message : 'Calculator 加载失败') }).finally(() => setLoading(false)) }, [])
+  useEffect(() => {
+    let active = true
+    const timer = window.setTimeout(() => { void calculatorApi.calculate(input).then(({ result: next }) => { if (active) { setResult(next); setCalculationError('') } }).catch((cause: unknown) => { if (active) { setResult(null); setCalculationError(cause instanceof Error ? cause.message : '计算失败') } }) }, 180)
+    return () => { active = false; window.clearTimeout(timer) }
+  }, [input])
+  function update<K extends keyof CalculationInput>(key: K, value: CalculationInput[K]) { setInput((current) => ({ ...current, [key]: value })); setSuccess('') }
+  function updateCost(costId: string, patch: Partial<AdditionalCost>) { update('costs', input.costs.map((cost) => cost.id === costId ? { ...cost, ...patch } : cost)) }
+  function chooseRecord(record: SavedCalculation) { setSelectedId(record.id); setName(record.name); setInput(normalizeSavedInput(record.input)); setResult(record.result); setMenuOpen(false); setSuccess('') }
+  function newCalculation() { setSelectedId(null); setName(''); setInput(emptyInput()); setResult(null); setSuccess(''); setMenuOpen(false) }
+  async function save() { setSaving(true); setError(''); try { const payload = selectedId ? await calculatorApi.update(selectedId, name, input) : await calculatorApi.create(name, input); setRecords((current) => [payload.calculation, ...current.filter((record) => record.id !== payload.calculation.id)]); setSelectedId(payload.calculation.id); setResult(payload.calculation.result); setSuccess('计算记录已保存') } catch (cause) { setError(cause instanceof Error ? cause.message : '保存失败') } finally { setSaving(false) } }
+  async function removeRecord() { if (!selectedId) return; setSaving(true); setError(''); try { await calculatorApi.remove(selectedId); setRecords((current) => current.filter((record) => record.id !== selectedId)); newCalculation() } catch (cause) { setError(cause instanceof Error ? cause.message : '删除失败') } finally { setSaving(false) } }
+  const recordNav = <><Button className="calculator-new" icon={<FilePlus2 size={15} />} onClick={newCalculation}>新建计算</Button>{records.length ? records.map((record) => <button aria-current={record.id === selectedId ? 'page' : undefined} className={record.id === selectedId ? 'nav-item nav-item--active' : 'nav-item'} key={record.id} type="button" onClick={() => chooseRecord(record)}><Calculator size={15} /><span className="nav-item__label">{record.name}</span></button>) : <span className="calculator-nav-empty">尚无保存记录</span>}</>
+  if (loading) return <FullscreenState loading><LoadingState message="Calculator 正在加载" /></FullscreenState>
+  if (authStatus === 401) return <PassAuthRedirectScreen eyebrow="盈利计算" module="calculator" />
+  if (authStatus === 403) return <AccessDeniedScreen eyebrow="盈利计算" heading="尚未开通 Calculator" message="请联系平台管理员在账号中心开通 Calculator 访问权限。" />
+  if (!actorName) return <FullscreenState><ErrorState message={error || 'Calculator 加载失败'} action={<Button onClick={() => window.location.reload()}>重试</Button>} /></FullscreenState>
+  return <AppShell collapsed={collapsed} onToggleCollapsed={() => setCollapsed((value) => !value)} brand={{ title: 'Calculator', subtitle: '盈利测算' }} appSwitchOptions={APP_SWITCH_OPTIONS}
+    nav={<nav aria-label="Calculator 保存记录" className="nav-list calculator-records">{recordNav}</nav>}
+    footer={<><div><strong>{actorName}</strong><span>{admin ? '平台管理员' : '普通用户'}</span></div><IconButton icon={<LogOut size={15} />} label="退出到登录页" light={false} onClick={() => window.location.assign(TRADA_LOGIN_PATH)} /></>}
+    mobile={{ menuOpen, onToggleMenu: () => setMenuOpen((value) => !value), subtitle: selectedId ? name : '新建计算', menu: <>{recordNav}{APP_SWITCH_OPTIONS.map((option) => <a className="mobile-menu__item" href={option.href} key={option.key}>{option.label}<strong>{option.description}</strong></a>)}<MobileMenuLogoutAction onLogout={() => window.location.assign(TRADA_LOGIN_PATH)} /></> }}>
+    <Page title="盈利测算" action={<><Button disabled={saving || !name.trim() || !result} icon={<Save size={15} />} variant="primary" onClick={() => void save()}>{selectedId ? '更新记录' : '保存记录'}</Button>{selectedId ? <Button disabled={saving} icon={<Trash2 size={15} />} variant="danger" onClick={() => void removeRecord()}>删除记录</Button> : null}</>}>
+      {error ? <ErrorState message={error} action={<Button onClick={() => setError('')}>关闭</Button>} /> : null}{success ? <SuccessState message={success} /> : null}
+      <Panel title="计算设置" hint="资金成本 = 占用金额 × 年利率 × 天数 ÷ 365">
+        <FormGrid onSubmit={(event) => event.preventDefault()}>
+          <Field label="记录名称" value={name} onChange={setName} placeholder="例如：华东客户 8 月订单" required />
+          <SelectField label="币种" value={input.currency} onChange={(value) => update('currency', value as CalculationInput['currency'])} options={CURRENCY_OPTIONS} sortOptions={false} />
+          <SelectField label="计价单位" value={input.unit} onChange={(value) => update('unit', value as Unit)} options={UNIT_OPTIONS} sortOptions={false} />
+          <Field label={`合同数量（${unitLabel[input.unit]}）`} inputMode="decimal" value={input.quantity} onChange={(value) => update('quantity', value)} />
+        </FormGrid>
+      </Panel>
+      <div className="calculator-two-column">
+        <Panel title="买入条件" hint="只有提前付款才产生资金成本">
+          <FormGrid onSubmit={(event) => event.preventDefault()}>
+            <Field label={`买入单价（${input.currency} / ${unitLabel[input.unit]}）`} inputMode="decimal" value={input.purchasePrice} onChange={(value) => update('purchasePrice', value)} />
+            <SelectField label="采购付款时间" value={standardDays.includes(input.purchaseTerms.prepaymentDays) ? String(input.purchaseTerms.prepaymentDays) : 'custom'} onChange={(value) => setInput((current) => ({ ...current, purchaseTerms: { ...current.purchaseTerms, prepaymentDays: value === 'custom' ? current.purchaseTerms.prepaymentDays : Number(value) } }))} options={PREPAYMENT_OPTIONS} sortOptions={false} />
+            {!standardDays.includes(input.purchaseTerms.prepaymentDays) ? <Field label="提前付款天数" inputMode="numeric" value={String(input.purchaseTerms.prepaymentDays)} onChange={(value) => setInput((current) => ({ ...current, purchaseTerms: { ...current.purchaseTerms, prepaymentDays: Number(value) } }))} /> : null}
+            {input.purchaseTerms.prepaymentDays > 0 ? <Field label="预付款资金年利率（%）" inputMode="decimal" value={input.purchaseTerms.annualRate} onChange={(value) => setInput((current) => ({ ...current, purchaseTerms: { ...current.purchaseTerms, annualRate: value } }))} /> : null}
+          </FormGrid>
+        </Panel>
+        <Panel title="卖出条件" hint="回款账期占用资金时计算成本">
+          <FormGrid onSubmit={(event) => event.preventDefault()}>
+            <Field label={`卖出单价（${input.currency} / ${unitLabel[input.unit]}）`} inputMode="decimal" value={input.salePrice} onChange={(value) => update('salePrice', value)} />
+            <SelectField label="销售回款时间" value={standardDays.includes(input.saleTerms.days) ? String(input.saleTerms.days) : 'custom'} onChange={(value) => setInput((current) => ({ ...current, saleTerms: { ...current.saleTerms, days: value === 'custom' ? current.saleTerms.days : Number(value) } }))} options={RECEIVABLE_OPTIONS} sortOptions={false} />
+            {!standardDays.includes(input.saleTerms.days) ? <Field label="回款账期（天）" inputMode="numeric" value={String(input.saleTerms.days)} onChange={(value) => setInput((current) => ({ ...current, saleTerms: { ...current.saleTerms, days: Number(value) } }))} /> : null}
+            {input.saleTerms.days > 0 ? <Field label="回款资金年利率（%）" inputMode="decimal" value={input.saleTerms.annualRate} onChange={(value) => setInput((current) => ({ ...current, saleTerms: { ...current.saleTerms, annualRate: value } }))} /> : null}
+          </FormGrid>
+        </Panel>
+      </div>
+      <Panel title="其他成本" actions={<Button icon={<Plus size={15} />} onClick={() => update('costs', [...input.costs, { id: id(), type: 'other', name: '其他成本', method: 'per_unit', amount: '0' }])}>增加成本项目</Button>}>
+        <div className="cost-list">{input.costs.map((cost) => <div className="cost-row" key={cost.id}><SelectField label="成本项目" value={cost.type} onChange={(value) => { const label = COST_TYPES.find((option) => option.value === value)?.label || '其他成本'; updateCost(cost.id, { type: value, name: label, ...(value === 'freight' ? { method: 'per_vehicle' } : {}) }) }} options={COST_TYPES} sortOptions={false} /><Field label="项目名称" value={cost.name} onChange={(value) => updateCost(cost.id, { name: value })} /><SelectField label="计费方式" value={cost.method} onChange={(value) => updateCost(cost.id, { method: value as AdditionalCost['method'] })} options={METHOD_OPTIONS} sortOptions={false} /><Field label={cost.method === 'per_vehicle' ? `每车费用（${input.currency}）` : `成本金额（${input.currency}）`} inputMode="decimal" value={cost.amount} onChange={(value) => updateCost(cost.id, { amount: value })} />{cost.method === 'per_vehicle' ? <><Field label="单车载重" inputMode="decimal" value={cost.vehicleLoad || ''} onChange={(value) => updateCost(cost.id, { vehicleLoad: value })} /><SelectField label="载重单位" value={cost.vehicleLoadUnit || 'ton'} onChange={(value) => updateCost(cost.id, { vehicleLoadUnit: value as 'kg' | 'ton' })} options={[{ value: 'kg', label: 'KG' }, { value: 'ton', label: '吨' }]} sortOptions={false} /></> : null}<IconButton icon={<Trash2 size={15} />} label={`删除${cost.name}`} onClick={() => update('costs', input.costs.filter((item) => item.id !== cost.id))} /></div>)}</div>
+      </Panel>
+      <Panel title="盈利结果" hint={`按 ${input.quantity || 0} ${unitLabel[input.unit]}计算`}>
+        {calculationError ? <ErrorState message={calculationError} /> : null}
+        {result ? (
+        <div className="result-layout">
+          <div className="result-overview">
+            <div className="result-primary"><span>总合同盈利</span><strong>{amount(Number(result.contractProfit), input.currency)}</strong></div>
+            <div className="result-primary"><span>单位盈利</span><strong>{amount(Number(result.profitPerUnit), input.currency)} / {unitLabel[input.unit]}</strong></div>
+            <div className="result-primary"><span>销售利润率</span><strong>{Number(result.marginRate).toFixed(2)}%</strong></div>
+          </div>
+          <div className="result-breakdown">
+            <article className="result-category">
+              <h3>收入</h3>
+              <div className="result-line"><span>销售收入</span><strong>{amount(Number(result.revenueAmount), input.currency)}</strong></div>
+            </article>
+            <article className="result-category">
+              <h3>商品成本</h3>
+              <div className="result-line"><span>采购金额</span><strong>{amount(Number(result.purchaseAmount), input.currency)}</strong></div>
+            </article>
+            <article className="result-category">
+              <h3>资金成本</h3>
+              <div className="result-line"><span>采购预付款资金成本</span><strong>{amount(Number(result.purchasePrepaymentFinancingCost), input.currency)}</strong></div>
+              <div className="result-line"><span>销售回款资金成本</span><strong>{amount(Number(result.saleFinancingCost), input.currency)}</strong></div>
+              <div className="result-line result-line--total"><span>资金成本小计</span><strong>{amount(Number(result.purchasePrepaymentFinancingCost) + Number(result.saleFinancingCost), input.currency)}</strong></div>
+            </article>
+            <article className="result-category">
+              <h3>其他成本</h3>
+              {result.costBreakdown.length ? result.costBreakdown.map((cost) => <div className="result-line" key={cost.id}><span>{cost.name}</span><strong>{amount(Number(cost.amount), input.currency)}</strong></div>) : <EmptyState title="没有其他成本" message="当前没有运费、仓储费或其他附加成本。" />}
+              <div className="result-line result-line--total"><span>其他成本小计</span><strong>{amount(Number(result.additionalCostAmount), input.currency)}</strong></div>
+            </article>
+          </div>
+          <div className="result-cost-total"><span>全部成本合计</span><strong>{amount(Number(result.totalCostAmount), input.currency)}</strong></div>
+        </div>) : calculationError ? null : <LoadingState message="正在计算盈利结果" />}
+      </Panel>
+    </Page>
+  </AppShell>
+}

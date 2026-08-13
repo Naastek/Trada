@@ -18,12 +18,12 @@ test('shared shell owns the consistent mobile logout action while apps own the l
   assert.match(source, /<span>\{label\}<\/span>/)
 })
 
-test('PassAuth redirect treats the Expenses development origin like every active app', async () => {
+test('PassAuth redirect supports manifest apps while keeping development origins explicit', async () => {
   const source = await readFile(authScreensUrl, 'utf8')
 
-  assert.match(source, /import type \{ ModuleKey \} from '@trada\/shared\/moduleAccess'/)
+  assert.match(source, /import type \{ AppKey \} from '@trada\/shared\/appManifest'/)
   assert.doesNotMatch(source, /export type TradaModule/)
-  assert.match(source, /\['5174', '5175', '5177', '5179'\]/)
+  assert.match(source, /\['5174', '5175', '5177', '5179', '5181'\]/)
   assert.doesNotMatch(source, /5178/)
 })
 

@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import type { ModuleKey } from '@trada/shared/moduleAccess'
+import type { AppKey } from '@trada/shared/appManifest'
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
 import { ButtonLink } from './controls'
 import { Modal, ModalActions } from './surfaces'
@@ -22,14 +22,14 @@ function devPassAuthOrigin(): string | null {
   }
 
   // Frontend Vite origins are an operational adapter; app-manifest localPort values belong to backend runtimes.
-  if (env.DEV && typeof window !== 'undefined' && ['5174', '5175', '5177', '5179'].includes(window.location.port)) {
+  if (env.DEV && typeof window !== 'undefined' && ['5174', '5175', '5177', '5179', '5181'].includes(window.location.port)) {
     return 'http://127.0.0.1:5173'
   }
 
   return null
 }
 
-function passAuthLoginUrl(module: ModuleKey): string {
+function passAuthLoginUrl(module: AppKey): string {
   const loginPath = `${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS[module]}`
   const origin = devPassAuthOrigin()
 
@@ -44,7 +44,7 @@ export function PassAuthRedirectScreen({
   module,
 }: {
   eyebrow: string
-  module: ModuleKey
+  module: AppKey
 }) {
   const loginUrl = passAuthLoginUrl(module)
 

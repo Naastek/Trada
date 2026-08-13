@@ -3,7 +3,7 @@
 > 防止「只改一个应用 / 只改调用处 / 浅读误判」造成的回归。本清单不定义新规则，规则以 [UI 设计系统](../ui/trada-ui-design-system.md) 为准。
 
 ## UI 统一化回归
-- [ ] 跨应用页头一致性测试通过：六应用页头均由共享 `Page` 渲染，默认标题 `sr-only`、无装饰描述。
+- [ ] 跨应用页头一致性测试通过：七应用页头均由共享 `Page` 渲染，默认标题 `sr-only`、无装饰描述。
 - [ ] 页头 props 符合 compact policy：没有无 `showTitle` 的 `description`；可见标题只用于已登记的侧栏未命名下钻/详情页。
 - [ ] 内容 padding/rhythm 只来自 foundation token + 共享 `.workspace` / `.panel` / `.stack`；应用未 shadow `.workspace`/`.workspace-header`/`.panel`/`.panel-heading`/`.stack`/`.main-content`/`.main-area`。
 - [ ] 卡片标题在共享 `Panel` 内部；>=2 个相关 panel 的卡片外分组标题走共享 `Section`。
@@ -18,14 +18,14 @@
 - [ ] 保留表头的空数据表在 `tbody` 内使用共享 `TableEmptyState`，跨列数与实际列数一致，内容在浅底色表体中水平/垂直居中；没有空 `tbody`、手写空态 `td colSpan` 或表格后的 sibling `EmptyState`。
 - [ ] 横向、纵向、双向及移动端根滚动均呈现 `@trada/ui` 定制滚动条；应用 CSS 没有 `scrollbar-width`、`scrollbar-color`、`::-webkit-scrollbar` 或隐藏滚动条例外。
 - [ ] 通用弹窗和异步确认走共享 `Modal` / `useConfirmDialog`，焦点进入、Tab 约束、Escape 和焦点恢复有测试；只有同步离页/`beforeunload` 保留原生确认。加载/空/错误/成功/无权限走 `@trada/ui/states`（含 `PermissionGate`，前端显隐不替代后端鉴权）。
-- [ ] 六应用入口都挂载共享 `ToastProvider`，瞬时反馈使用 App adapter + 显式 tone；无本地 toast 队列/视口/CSS、浏览器 alert 或系统 Notification。
+- [ ] 七应用入口都挂载共享 `ToastProvider`，瞬时反馈使用 App adapter + 显式 tone；无本地 toast 队列/视口/CSS、浏览器 alert 或系统 Notification。
 - [ ] loading Toast 以同一 id 更新为 success/error 或 dismiss；最终提交等关键路径覆盖 loading → 终态，且持久/可重试状态没有被误迁成自动消失的 Toast。
-- [ ] 六应用根级冷启动、权限核验、非 401/403 失败与重试状态均套共享整页状态壳层；桌面和 375px 窄屏下整组内容水平/垂直居中，不存在裸状态组件、裸文字或左上角闪现。
+- [ ] 七应用根级冷启动、权限核验、非 401/403 失败与重试状态均套共享整页状态壳层；桌面和 375px 窄屏下整组内容水平/垂直居中，不存在裸状态组件、裸文字或左上角闪现。
 - [ ] 冷启动 loading 有共享动态指示，`loading -> error/access denied/AppShell` 使用 160–240ms 共享过渡；减少动态模式关闭位移/循环后仍保留正确几何、文案、动作与焦点。
 - [ ] 迁移弹窗根类（`unrecognized-info-dialog`/`draft-leave-dialog`/`role-label-dialog`/`create-account-dialog`）只挂共享 `<Modal>`；Seal PDF 工作区、FormDesk 文档预览等业务专用面板未被误迁移。
 - [ ] 业务专用预览弹窗在桌面端居中，标题栏/控件/预览主体位于同一连续弹窗表面内；长内容在主体内部滚动，不把弹窗顶出可用区域。
-- [ ] 改共享组件（`@trada/ui/*`）后，所有调用方应用展示/交互/权限一致（手动或快照核对六应用）。
-- [ ] 六应用 `build` + 各自 `test:run` 通过。
+- [ ] 改共享组件（`@trada/ui/*`）后，所有调用方应用展示/交互/权限一致（手动或快照核对七应用）。
+- [ ] 七应用 `build` + 各自 `test:run` 通过。
 
 ## API → UI 覆盖回归
 - [ ] 关键路径前后端贯通测试：required field 校验、workflow action CTA、permission 显隐、error 提示、状态反馈。

@@ -1,0 +1,3 @@
+ALTER TABLE "documents" ADD COLUMN "contract_revision_id" text;--> statement-breakpoint
+ALTER TABLE "documents" ADD CONSTRAINT "documents_contract_revision_id_legal_contract_revisions_id_fk" FOREIGN KEY ("contract_revision_id") REFERENCES "public"."legal_contract_revisions"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+CREATE INDEX "idx_documents_contract_revision" ON "documents" USING btree ("contract_revision_id");

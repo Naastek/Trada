@@ -120,6 +120,13 @@
       "when": 1786511082941,
       "tag": "0016_yielding_revanche",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1786607529296,
+      "tag": "0017_melted_sunspot",
+      "breakpoints": true
     }
   ]
 }

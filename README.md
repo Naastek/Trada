@@ -1,6 +1,6 @@
 # Trada
 
-Trada 是 FormDesk、Stoka、Seal、Expenses、Richer 和 PassAuth 共享 platform/auth host 的统一工作区。Richer（管理会计）是独立的管理会计前后端应用，使用独立 PostgreSQL、文件和备份边界，并通过 PassAuth 会话、App grant 与 Richer 本地角色控制访问。仓库是 npm workspaces monorepo，要求 Node.js `>=22.16.0`。Fapiao 已退役，其源码、授权、路由和部署单元已从当前系统移除。
+Trada 是 FormDesk、Stoka、Seal、Expenses、Richer、Calculator 和 PassAuth 共享 platform/auth host 的统一工作区。Richer（管理会计）是独立的管理会计前后端应用；Calculator 是按用户隔离保存的盈利测算工具。仓库是 npm workspaces monorepo，要求 Node.js `>=22.16.0`。Fapiao 已退役，其源码、授权、路由和部署单元已从当前系统移除。
 
 ## 应用组成
 
@@ -9,6 +9,7 @@ Trada 是 FormDesk、Stoka、Seal、Expenses、Richer 和 PassAuth 共享 platfo
 - `frontend/apps/seal/`、`backend/apps/seal/`：Seal 用印归档系统。负责 OA 审批截图留档、PDF/Word/PNG/JPEG 合同上传、PDF 预览内盖章/签名/日期/骑缝章编辑、正式归档、搜索和 PDF 导出。图片合同会先规范化为单页 PDF。
 - `frontend/apps/expenses/`、`backend/apps/expenses/`：独立的 Expenses 报销工具，拥有自己的规则、工作台、SQLite、上传目录、路由和 App grant；后续发票与报销业务只在这里演进。
 - `frontend/apps/richer/`、`backend/apps/richer/`：Richer 管理会计 App。独立拥有业务中心、采购与销售条款、执行、运费、结算、利润投影、PostgreSQL、文件、权限、审计和备份，并通过统一软件切换器进入。
+- `frontend/apps/calculator/`、`backend/apps/calculator/`：Calculator 盈利测算 App。按明确计价单位计算采购、销售、采购预付款资金成本、销售回款资金成本、运费、仓储费和其他成本，并用独立 SQLite 按 PassAuth 用户保存命名记录。
 - `frontend/apps/platform/`、`backend/apps/platform/`：PassAuth 共享登录、会话加载、模块切换和账号中心壳层。
 - `packages/shared/`：App manifest、模块授权模型、运行时端口拓扑、浏览器导航与传输等跨应用安全共享代码。
 - `packages/contracts/`：跨包稳定的纯 TypeScript 请求/响应 DTO 与 schema。
@@ -92,6 +93,15 @@ npm run dev:expenses
 
 - 前端：http://127.0.0.1:5179
 - 后端：http://127.0.0.1:8794
+
+运行 Calculator：
+
+```bash
+npm run dev:calculator
+```
+
+- 前端：http://127.0.0.1:5181
+- 后端：http://127.0.0.1:8796
 
 `frontend/apps/platform/static/` 保留线上 `/trada/` 应用切换器；它会检查 PassAuth 会话，已登录时展示 FormDesk、Stoka、Seal、Expenses、Richer 和 PassAuth 入口，未登录时进入统一登录页。普通账号的所有 App 都通过 PassAuth `module_grants` 显式开通；新普通账号和新接入 App 默认不开通，由平台管理员逐账号勾选。平台管理员始终可访问全部 App，并在每个 App 内按管理员生效，不受单个 App grant、模块本地普通角色或权限覆盖影响。Expenses 不创建模块本地 profile，角色直接由 PassAuth 派生为管理员或普通用户；Richer 的业务角色和启停状态由 Richer 本地 profile 管理。普通用户实际进入时仍需持有有效会话和对应 App grant；使用一次性重置密码登录时，PassAuth 必须先显示强制修改密码页面，并在修改完成、重新登录前阻止访问全部现有和未来 Trada 软件。PassAuth 登录、账号中心和模块授权管理分别位于 `frontend/apps/platform/src/` 与 `backend/apps/platform/server/`。
 

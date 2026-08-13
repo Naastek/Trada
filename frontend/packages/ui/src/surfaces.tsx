@@ -47,7 +47,7 @@ export function Page({
   return (
     <section className={classNames(['workspace', 'stoka-page', className])}>
       {header}
-      {children}
+      <div className="workspace-content">{children}</div>
     </section>
   )
 }

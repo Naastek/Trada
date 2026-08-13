@@ -77,21 +77,21 @@ export type ContractCommercialInput = {
   ownEntityId: string
   partyId: string
   customerTitleId?: string
-  currency: Currency
-  quantity: string
-  unitPrice: string
-  taxBasis: TaxBasis
-  taxRate: string
-  priceBasis: PriceBasis
+  currency?: Currency
+  quantity?: string
+  unitPrice?: string
+  taxBasis?: TaxBasis
+  taxRate?: string
+  priceBasis?: PriceBasis
   paymentDays?: number
-  executionStartDate: string
-  executionEndDate: string
+  executionStartDate?: string
+  executionEndDate?: string
   directCosts?: Array<{ label: string; amount: string }>
 }
 export type CreateLegalContractInput = ContractCommercialInput & { dealId: string; direction: 'purchase' | 'sale'; contractNumber: string; signedDate?: string; effectiveDate?: string; expiryDate?: string }
 export type ReviseLegalContractInput = Partial<ContractCommercialInput> & { amendmentType: Exclude<ContractAmendmentType, 'initial'>; changeReason: string; contractNumber: string; signedDate?: string; effectiveDate?: string; expiryDate?: string }
-export type ContractMainDocumentInput = { fileName: string; mimeType: string; byteSize: number; sha256: string; storageKey: string }
-export type InsertDocumentInput = Omit<RicherDocument, 'id' | 'createdAt' | 'rootDocumentId' | 'version' | 'isCurrent' | 'documentKind' | 'changeReason'> & { replacesDocumentId?: string; documentKind?: RicherDocument['documentKind']; changeReason?: string }
+export type ContractMainDocumentInput = { fileName: string; mimeType: string; byteSize: number; sha256: string; storageKey: string; documentKind?: 'main_contract' | 'addendum' }
+export type InsertDocumentInput = Omit<RicherDocument, 'id' | 'createdAt' | 'contractRevisionId' | 'rootDocumentId' | 'version' | 'isCurrent' | 'documentKind' | 'changeReason'> & { replacesDocumentId?: string; documentKind?: RicherDocument['documentKind']; changeReason?: string }
 
 export interface RicherBusinessRepository {
   listCategories(actor: RicherActor): Promise<Category[]>
@@ -264,20 +264,25 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
     this.requiredPartyRole(partyId, direction === 'purchase' ? 'supplier' : 'customer')
     // customer_title_id is retained only as a historical compatibility field.
     const customerTitleId = current?.customerTitleId ?? null
-    const currency = input.currency ?? current?.currency
-    if (!currency || !['CNY', 'USD', 'HKD', 'EUR'].includes(currency)) throw new HttpError(400, '合同币种无效')
-    const quantity = decimal(input.quantity ?? current?.quantity ?? '', '合同数量', true, 3).toString(3)
-    const unitPrice = decimal(input.unitPrice ?? current?.unitPrice ?? '', '合同单价').toString(6)
-    const contractTaxBasis = input.taxBasis ?? current?.taxBasis
-    if (!contractTaxBasis || !['tax_inclusive', 'tax_exclusive'].includes(contractTaxBasis)) throw new HttpError(400, '合同计价税基无效')
-    const contractTaxRate = taxRate(input.taxRate ?? current?.taxRate ?? '', '合同税点')
-    const priceBasis = input.priceBasis ?? current?.priceBasis
-    if (!priceBasis || !['delivered', 'ex_works'].includes(priceBasis)) throw new HttpError(400, '合同价格基准无效')
-    const paymentDays = input.paymentDays ?? current?.paymentDays ?? 0
-    if (!Number.isInteger(paymentDays) || paymentDays < 0 || paymentDays > 3650) throw new HttpError(400, '合同账期天数无效')
-    const executionStartDate = dateValue(input.executionStartDate ?? current?.executionStartDate ?? '', '合同履行开始日期')
-    const executionEndDate = dateValue(input.executionEndDate ?? current?.executionEndDate ?? '', '合同履行结束日期')
-    if (executionEndDate < executionStartDate) throw new HttpError(400, '合同履行结束日期不能早于开始日期')
+    const currency = input.currency ?? current?.currency ?? null
+    if (currency && !['CNY', 'USD', 'HKD', 'EUR'].includes(currency)) throw new HttpError(400, '合同币种无效')
+    const quantitySource = input.quantity ?? current?.quantity
+    const quantity = quantitySource ? decimal(quantitySource, '合同数量', true, 3).toString(3) : null
+    const unitPriceSource = input.unitPrice ?? current?.unitPrice
+    const unitPrice = unitPriceSource ? decimal(unitPriceSource, '合同单价').toString(6) : null
+    const contractTaxBasis = input.taxBasis ?? current?.taxBasis ?? null
+    if (contractTaxBasis && !['tax_inclusive', 'tax_exclusive'].includes(contractTaxBasis)) throw new HttpError(400, '合同计价税基无效')
+    const taxRateSource = input.taxRate ?? current?.taxRate
+    const contractTaxRate = taxRateSource ? taxRate(taxRateSource, '合同税点') : null
+    const priceBasis = input.priceBasis ?? current?.priceBasis ?? null
+    if (priceBasis && !['delivered', 'ex_works'].includes(priceBasis)) throw new HttpError(400, '合同价格基准无效')
+    const paymentDays = input.paymentDays ?? current?.paymentDays ?? null
+    if (paymentDays !== null && (!Number.isInteger(paymentDays) || paymentDays < 0 || paymentDays > 3650)) throw new HttpError(400, '合同账期天数无效')
+    const executionStartSource = input.executionStartDate ?? current?.executionStartDate
+    const executionEndSource = input.executionEndDate ?? current?.executionEndDate
+    const executionStartDate = executionStartSource ? dateValue(executionStartSource, '合同履行开始日期') : null
+    const executionEndDate = executionEndSource ? dateValue(executionEndSource, '合同履行结束日期') : null
+    if (executionStartDate && executionEndDate && executionEndDate < executionStartDate) throw new HttpError(400, '合同履行结束日期不能早于开始日期')
     const directCosts = (input.directCosts ?? current?.directCosts ?? []).map((cost) => ({ id: randomUUID(), label: cleanText(cost.label, '合同直接费用名称', 80), amount: decimal(cost.amount, '合同直接费用', false, 2).toString(2), allocationPolicy: 'quantity' as const }))
     return { ownEntityId, partyId, customerTitleId, currency, quantity, unitPrice, taxBasis: contractTaxBasis, taxRate: contractTaxRate, priceBasis, paymentDays, executionStartDate, executionEndDate, directCosts }
   }
@@ -746,7 +751,7 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
     if (!contract || !this.visibleDeal(this.deals.get(contract.dealId)!, actor)) throw new HttpError(404, '法律合同不存在')
     if (contract.status === 'archived' || contract.status === 'terminated') throw new HttpError(409, '已终止或归档合同不能继续修订')
     if (!['administrative', 'content_update', 'renewal', 'termination'].includes(input.amendmentType)) throw new HttpError(400, '修订类型无效')
-    if ((input.amendmentType === 'content_update' || input.amendmentType === 'renewal') && !documentInput) throw new HttpError(400, '内容变更或续签必须上传新版合同主件')
+    if ((input.amendmentType === 'content_update' || input.amendmentType === 'renewal') && !documentInput) throw new HttpError(400, '内容变更或续签必须上传报价单、补充协议或新版合同主件')
     if (documentInput) cleanText(documentInput.fileName, '文件名', 255)
     const changeReason = cleanText(input.changeReason, '修订原因', 500); const contractNumber = cleanText(input.contractNumber, '合同编号', 120)
     const signedDate = input.signedDate === undefined ? contract.signedDate : dateValue(input.signedDate, '签署日期')
@@ -762,15 +767,16 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
     const comparable = (value: typeof commercial | LegalContract) => JSON.stringify({ ownEntityId: value.ownEntityId, partyId: value.partyId, customerTitleId: value.customerTitleId, currency: value.currency, quantity: value.quantity, unitPrice: value.unitPrice, taxBasis: value.taxBasis, taxRate: value.taxRate, priceBasis: value.priceBasis, paymentDays: value.paymentDays, executionStartDate: value.executionStartDate, executionEndDate: value.executionEndDate, directCosts: value.directCosts.map(({ label, amount }) => ({ label, amount })) })
     const contentChanged = comparable(commercial) !== comparable(contract) || contractNumber !== contract.contractNumber || signedDate !== contract.signedDate || effectiveDate !== contract.effectiveDate || expiryDate !== contract.expiryDate
     if (contentChanged && input.amendmentType !== 'content_update' && input.amendmentType !== 'renewal') throw new HttpError(400, '商业内容变更必须选择内容变更或续签，并上传新版合同主件')
-    if (contentChanged && [...this.executions.values()].some((execution) => execution.purchaseContractId === id || execution.saleContractId === id)) throw new HttpError(409, '合同已有执行记录，商业内容变更或续签请新建合同，避免改写执行口径')
     const status = input.amendmentType === 'termination' ? 'terminated' : contract.status; const now = new Date().toISOString(); const revisionNumber = contract.currentRevision + 1
     const currentMain = [...this.documents.values()].find((document) => document.linkedType === 'legal_contract' && document.linkedId === id && document.documentKind === 'main_contract' && document.isCurrent)
-    contract.revisions.push({ id: randomUUID(), contractId: id, revisionNumber, amendmentType: input.amendmentType, changeReason, contractNumber, ...commercial, signedDate, effectiveDate, expiryDate, status, createdByAuthUserId: actor.authUserId, createdAt: now })
+    const revisionId = randomUUID()
+    contract.revisions.push({ id: revisionId, contractId: id, revisionNumber, amendmentType: input.amendmentType, changeReason, contractNumber, ...commercial, signedDate, effectiveDate, expiryDate, status, createdByAuthUserId: actor.authUserId, createdAt: now })
     Object.assign(contract, { ...commercial, contractNumber, signedDate, effectiveDate, expiryDate, status, currentRevision: revisionNumber, updatedAt: now })
     if (documentInput) {
-      if (currentMain) currentMain.isCurrent = false
-      const documentId = randomUUID(); const document: RicherDocument = { ...documentInput, id: documentId, linkedType: 'legal_contract', linkedId: id, ownerAuthUserId: actor.authUserId, rootDocumentId: currentMain?.rootDocumentId ?? documentId, version: currentMain ? currentMain.version + 1 : 1, isCurrent: true, documentKind: 'main_contract', changeReason, createdAt: now }
-      this.documents.set(document.id, document); this.auditEvent(currentMain ? 'document.versioned' : 'document.created', 'document', document.id, actor)
+      const documentKind = documentInput.documentKind ?? 'main_contract'
+      if (documentKind === 'main_contract' && currentMain) currentMain.isCurrent = false
+      const documentId = randomUUID(); const document: RicherDocument = { ...documentInput, id: documentId, linkedType: 'legal_contract', linkedId: id, ownerAuthUserId: actor.authUserId, contractRevisionId: revisionId, rootDocumentId: documentKind === 'main_contract' ? currentMain?.rootDocumentId ?? documentId : documentId, version: documentKind === 'main_contract' && currentMain ? currentMain.version + 1 : 1, isCurrent: true, documentKind, changeReason, createdAt: now }
+      this.documents.set(document.id, document); this.auditEvent(documentKind === 'main_contract' && currentMain ? 'document.versioned' : 'document.created', 'document', document.id, actor)
     }
     this.auditEvent(input.amendmentType === 'termination' ? 'legal_contract.terminated' : 'legal_contract.revised', 'legal_contract', id, actor)
     return contract
@@ -784,6 +790,7 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
     if (contract.direction === 'sale' && !deal.customerGroupId) throw new HttpError(409, '历史业务必须先补绑客户集团，才能启用销售合同')
     if (contract.direction === 'sale' && this.parties.get(contract.partyId)?.customerGroupId !== deal.customerGroupId) throw new HttpError(400, '销售合同往来单位必须属于业务客户集团')
     if (contract.direction === 'sale' && contract.customerTitleId && this.customerTitles.get(contract.customerTitleId)?.status !== 'active') throw new HttpError(409, '销售合同的客户抬头已停用，不能启用合同')
+    if (!contract.currency || !contract.quantity || contract.unitPrice === null || !contract.taxBasis || contract.taxRate === null || !contract.priceBasis || contract.paymentDays === null || !contract.executionStartDate || !contract.executionEndDate) throw new HttpError(409, '合同商业条款尚未完整，补充报价或价格条款后才能启用')
     if (![...this.documents.values()].some((document) => document.linkedType === 'legal_contract' && document.linkedId === id && document.documentKind === 'main_contract' && document.isCurrent)) throw new HttpError(409, '启用前必须上传合同主件')
     contract.status = 'effective'; contract.updatedAt = new Date().toISOString()
     this.auditEvent('legal_contract.activated', 'legal_contract', id, actor)
@@ -894,7 +901,8 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
     if (prior && prior.documentKind !== documentKind) throw new HttpError(400, '新版本必须保持相同资料类型')
     if (prior && !input.changeReason?.trim()) throw new HttpError(400, '上传新版本必须填写变更原因')
     if (prior) prior.isCurrent = false
-    const id = randomUUID(); const document: RicherDocument = { fileName: input.fileName, mimeType: input.mimeType, byteSize: input.byteSize, sha256: input.sha256, storageKey: input.storageKey, linkedType: input.linkedType, linkedId: input.linkedId, ownerAuthUserId: actor.authUserId, id, rootDocumentId: prior?.rootDocumentId ?? id, version: prior ? prior.version + 1 : 1, isCurrent: true, documentKind, changeReason: input.changeReason?.trim() || '', createdAt: new Date().toISOString() }
+    const contractRevisionId = input.linkedType === 'legal_contract' ? this.legalContracts.get(input.linkedId)?.revisions.at(-1)?.id ?? null : null
+    const id = randomUUID(); const document: RicherDocument = { fileName: input.fileName, mimeType: input.mimeType, byteSize: input.byteSize, sha256: input.sha256, storageKey: input.storageKey, linkedType: input.linkedType, linkedId: input.linkedId, ownerAuthUserId: actor.authUserId, contractRevisionId, id, rootDocumentId: prior?.rootDocumentId ?? id, version: prior ? prior.version + 1 : 1, isCurrent: true, documentKind, changeReason: input.changeReason?.trim() || '', createdAt: new Date().toISOString() }
     this.documents.set(document.id, document)
     this.auditEvent(prior ? 'document.versioned' : 'document.created', 'document', document.id, actor)
     return document

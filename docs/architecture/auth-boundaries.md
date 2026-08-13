@@ -4,7 +4,7 @@
 
 ## 目标
 
-FormDesk、Stoka、Seal、Expenses、Richer 和 platform host 共用一套登录入口，同时保持业务数据、业务权限、操作日志、备份和模块配置隔离。Fapiao 已退役，不再参与登录、授权或运行时路由。
+FormDesk、Stoka、Seal、Expenses、Richer、Calculator 和 platform host 共用一套登录入口，同时保持业务数据、业务权限、操作日志、备份和模块配置隔离。Fapiao 已退役，不再参与登录、授权或运行时路由。
 
 共享认证解决“这个人是谁、账号是否可用、是否已经登录”，并以平台管理员标记声明跨 App 的全局管理员身份。各业务模块仍决定普通用户在本模块能做什么，并在自己的边界内保存、校验和审计业务权限；平台管理员进入任一 App 时必须按该 App 管理员生效，不能被模块本地普通角色或权限覆盖降级。PassAuth 可以作为管理员统一入口，通过模块内部管理 API 查询和设置普通用户的模块业务权限。
 
@@ -19,7 +19,7 @@ FormDesk、Stoka、Seal、Expenses、Richer 和 platform host 共用一套登录
 - 登录 session 状态
 - 平台管理员标记，也就是账号类型
 - 必要的账号创建/更新时间
-- 模块访问授权，例如账号是否可以打开 FormDesk、Stoka、Seal、Expenses 或 Richer
+- 模块访问授权，例如账号是否可以打开 FormDesk、Stoka、Seal、Expenses 或 Richer；Calculator 在运行时激活前不可授权
 - 登录失败限流桶；键只保存不可逆摘要，不保存用户提交的密码
 
 `authUserId` 是 FormDesk、Stoka、Seal、Expenses 和 Richer 之间唯一稳定的身份桥。Fapiao 生产历史数据已于 2026-08-12 永久擦除，不再参与账号擦除；工具只保留“主库、SQLite sidecar 与上传路径全部不存在即已退役”的兼容判断。
@@ -33,6 +33,7 @@ FormDesk、Stoka、Seal、Expenses、Richer 和 platform host 共用一套登录
 - Seal 用印记录、OA 审批截图、上传原件、规范 PDF、归档 PDF、印章/签名资产版本、全文搜索索引、OCR/摘要结果、Seal 审计日志和用印权限。
 - Expenses 自定义规则覆盖、报销批次、上传文件和审计记录。
 - Richer 往来单位、采销业务、合同、执行、运费、结算、利润快照、文件、审计、备份和本地角色。
+- Calculator 保存的输入、成本项目、计算结果和记录名称。
 - 已退役 Fapiao 的业务内容或数据路径；共享 Auth 不得访问 Fapiao 数据，生产已不再保留这些数据。
 - 跨模块业务权限的持久化副本。PassAuth 可以转发管理员操作给模块内部 API，但不能在共享 auth 表中保存这些业务权限。
 - 跨模块业务操作日志。
@@ -87,6 +88,7 @@ Expenses 不创建模块本地 profile 或角色表；有效角色直接由 Pass
 - `/trada/seal`：Seal 用印归档模块。
 - `/trada/expenses`：Expenses 独立报销工具。
 - `/trada/richer`：Richer 管理会计工具。
+- `/trada/calculator`：Calculator 盈利测算工具的预留路径；运行时激活前不提供生产入口。
 - `/trada/account-center`：共享账号中心。
 - `/trada/passauth/api/auth/*`：共享登录、退出、当前账号、密码和账号状态 API。
 - `/trada/passauth/api/passauth/*`：PassAuth 账号中心和模块授权 API。
@@ -95,6 +97,7 @@ Expenses 不创建模块本地 profile 或角色表；有效角色直接由 Pass
 - `/trada/seal/api/*`：Seal API。
 - `/trada/expenses/api/*`：Expenses API。
 - `/trada/richer/api/*`：Richer API。
+- `/trada/calculator/api/*`：Calculator API 的预留路径；运行时激活前不提供生产入口。
 
 已退役的 `/trada/fapiao/*` 与 `/trada/fapiaorule/*` 返回 404，不提供兼容重定向或 API。
 
@@ -107,6 +110,8 @@ Expenses 不创建模块本地 profile 或角色表；有效角色直接由 Pass
 普通账号的所有 App 都必须在 PassAuth `module_grants` 中逐账号显式开通。新普通账号的全部 App grant 默认关闭；新 App 加入授权键集合后，既有普通账号因不存在 enabled grant 也默认未开通，不能按账号 active 状态自动放行。平台管理员始终具有全部当前及未来 App 的共享入口访问权，并在每个 App 内按管理员生效，不受单个 App grant、模块本地普通角色或权限覆盖影响；账号停用、会话失效和临时密码强制修改门禁仍然生效。平台管理员可在账号中心为普通账号勾选开通或收回访问权限。
 
 Expenses 不需要模块本地 profile 或角色表，必须通过 PassAuth 对应的 module-access 接口校验有效会话；普通账号还必须具有 enabled grant，平台管理员免 App grant。Expenses 只展示由 PassAuth 派生的“管理员/普通用户”角色。禁用账号、失效会话和临时密码会话始终必须被拒绝；普通账号未开通 grant 也必须被拒绝。账号中心应把“App 开通”和“需用户修改密码”分开展示。
+
+Calculator 同样不创建模块本地 profile 或角色表。当前保持 `runtimeEnabled=false`、`grantable=false`，完成独立生产路由、服务、存储、备份和冒烟验证前不得在账号中心开通。激活后普通账号必须具有 enabled Calculator grant，平台管理员免 App grant；保存记录始终按当前已验证的 `authUserId` 隔离，平台管理员也不能浏览或修改其他用户的记录。
 
 Richer 需要独立的模块本地 profile。普通账号必须同时具有 enabled grant、active Richer profile 和本地业务角色；平台管理员按 Richer `admin` 生效，但仍需通过账号、会话和密码门禁。PassAuth 只负责开通和转发 profile/角色管理，不持久化 Richer 业务权限或财务数据。
 

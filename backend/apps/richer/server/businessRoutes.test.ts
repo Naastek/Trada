@@ -226,7 +226,7 @@ describe('Richer first vertical business slice', () => {
     await request(appFor(finance)).post(`/api/legal-contracts/${contract.id}/activate`).expect(409, { message: '启用前必须上传合同主件' })
     const first = (await request(salesApp).post('/api/documents').send({ fileName: '销售合同-v1.pdf', mimeType: 'application/pdf', base64: Buffer.from('%PDF-contract-v1').toString('base64'), linkedType: 'legal_contract', linkedId: contract.id, documentKind: 'main_contract' }).expect(201)).body.document
     await request(appFor(finance)).post(`/api/legal-contracts/${contract.id}/activate`).expect(200)
-    await request(salesApp).post(`/api/legal-contracts/${contract.id}/revisions`).send({ amendmentType: 'content_update', changeReason: '调整交付约定', contractNumber: 'SO-LIFE' }).expect(400, { message: '内容变更必须上传新版合同主件' })
+    await request(salesApp).post(`/api/legal-contracts/${contract.id}/revisions`).send({ amendmentType: 'content_update', changeReason: '调整交付约定', contractNumber: 'SO-LIFE' }).expect(400, { message: '内容变更必须上传报价单、补充协议或新版合同主件' })
     const revised = (await request(salesApp).post(`/api/legal-contracts/${contract.id}/revisions`).send({ amendmentType: 'content_update', changeReason: '调整交付约定', contractNumber: 'SO-LIFE', effectiveDate: '2026-08-02', expiryDate: '2027-08-01', fileName: '销售合同-v2.pdf', mimeType: 'application/pdf', base64: Buffer.from('%PDF-contract-v2').toString('base64') }).expect(201)).body.legalContract
     expect(revised).toMatchObject({ status: 'effective', currentRevision: 2 })
     const second = (await request(salesApp).get('/api/documents').expect(200)).body.documents.find((document: { fileName: string }) => document.fileName === '销售合同-v2.pdf')

@@ -41,6 +41,7 @@ describe('DeepSeek contract recognition', () => {
       expect(init?.headers).toMatchObject({ authorization: 'Bearer secret-key', 'content-type': 'application/json' })
       const body = JSON.parse(String(init?.body)) as { messages: Array<{ content: string }> } & Record<string, unknown>
       expect(body).toMatchObject({ model: 'deepseek-v4-flash', response_format: { type: 'json_object' }, temperature: 0 })
+      expect(body.messages[0]?.content).toContain('报价单、价格表、附件和附表')
       expect(body.messages[1]?.content).toContain(contractText)
       return new Response(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: responseContent() } }] }), { status: 200, headers: { 'content-type': 'application/json' } })
     })

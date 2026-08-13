@@ -153,10 +153,16 @@ function parseContractRevision(value: unknown): ReviseLegalContractInput {
   return { amendmentType: enumValue(body.amendmentType, 'amendmentType', ['administrative', 'content_update', 'renewal', 'termination'] as const), changeReason: stringValue(body.changeReason, 'changeReason', { max: 500 })!, contractNumber: stringValue(body.contractNumber, 'contractNumber', { max: 120 })!, ...parseContractCommercial(body, false), signedDate: body.signedDate ? dateString(body.signedDate, 'signedDate') : undefined, effectiveDate: body.effectiveDate ? dateString(body.effectiveDate, 'effectiveDate') : undefined, expiryDate: body.expiryDate ? dateString(body.expiryDate, 'expiryDate') : undefined }
 }
 
-function parseContractCommercial(body: Record<string, unknown>, requiredFields: true): Pick<CreateLegalContractInput, 'ownEntityId' | 'partyId' | 'currency' | 'quantity' | 'unitPrice' | 'taxBasis' | 'taxRate' | 'priceBasis' | 'paymentDays' | 'executionStartDate' | 'executionEndDate' | 'directCosts'> & Pick<CreateLegalContractInput, 'customerTitleId'>
+function parseContractCommercial(body: Record<string, unknown>, requiredFields: true): Pick<CreateLegalContractInput, 'ownEntityId' | 'partyId'> & Partial<Pick<CreateLegalContractInput, 'customerTitleId' | 'currency' | 'quantity' | 'unitPrice' | 'taxBasis' | 'taxRate' | 'priceBasis' | 'paymentDays' | 'executionStartDate' | 'executionEndDate' | 'directCosts'>>
 function parseContractCommercial(body: Record<string, unknown>, requiredFields: false): Partial<Pick<CreateLegalContractInput, 'ownEntityId' | 'partyId' | 'customerTitleId' | 'currency' | 'quantity' | 'unitPrice' | 'taxBasis' | 'taxRate' | 'priceBasis' | 'paymentDays' | 'executionStartDate' | 'executionEndDate' | 'directCosts'>>
 function parseContractCommercial(body: Record<string, unknown>, requiredFields: boolean) {
   const missing = (value: unknown) => value === undefined || value === null || value === ''
+  const commercialFieldNames = ['currency', 'quantity', 'unitPrice', 'taxBasis', 'taxRate', 'priceBasis', 'paymentDays', 'executionStartDate', 'executionEndDate'] as const
+  const hasCommercialTerms = commercialFieldNames.some((field) => !missing(body[field]))
+  if (requiredFields && hasCommercialTerms) {
+    const missingField = commercialFieldNames.find((field) => missing(body[field]))
+    if (missingField) throw new HttpError(400, `${missingField} 不能为空`)
+  }
   const directCosts = missing(body.directCosts) ? undefined : (() => {
     if (!Array.isArray(body.directCosts)) throw new HttpError(400, 'directCosts 必须是数组')
     return body.directCosts.map((entry) => { const cost = objectValue(entry, 'directCosts[]'); return { label: stringValue(cost.label, 'directCosts.label', { max: 80 })!, amount: decimalString(cost.amount, 'directCosts.amount', 2, { nonNegative: true }) } })
@@ -165,15 +171,15 @@ function parseContractCommercial(body: Record<string, unknown>, requiredFields: 
   if (requiredFields || !missing(body.ownEntityId)) result.ownEntityId = stringValue(body.ownEntityId, 'ownEntityId')!
   if (requiredFields || !missing(body.partyId)) result.partyId = stringValue(body.partyId, 'partyId')!
   if (!missing(body.customerTitleId)) result.customerTitleId = stringValue(body.customerTitleId, 'customerTitleId')!
-  if (requiredFields || !missing(body.currency)) result.currency = enumValue(body.currency, 'currency', ['CNY', 'USD', 'HKD', 'EUR'] as const) as Currency
-  if (requiredFields || !missing(body.quantity)) result.quantity = decimalString(body.quantity, 'quantity', 3, { positive: true })
-  if (requiredFields || !missing(body.unitPrice)) result.unitPrice = decimalString(body.unitPrice, 'unitPrice', 6, { nonNegative: true })
-  if (requiredFields || !missing(body.taxBasis)) result.taxBasis = enumValue(body.taxBasis, 'taxBasis', ['tax_inclusive', 'tax_exclusive'] as const)
-  if (requiredFields || !missing(body.taxRate)) result.taxRate = decimalString(body.taxRate, 'taxRate', 2, { nonNegative: true })
-  if (requiredFields || !missing(body.priceBasis)) result.priceBasis = enumValue(body.priceBasis, 'priceBasis', ['delivered', 'ex_works'] as const)
-  if (requiredFields || !missing(body.paymentDays)) result.paymentDays = integerValue(body.paymentDays, 'paymentDays', 0, 3650)
-  if (requiredFields || !missing(body.executionStartDate)) result.executionStartDate = dateString(body.executionStartDate, 'executionStartDate')
-  if (requiredFields || !missing(body.executionEndDate)) result.executionEndDate = dateString(body.executionEndDate, 'executionEndDate')
+  if (!missing(body.currency)) result.currency = enumValue(body.currency, 'currency', ['CNY', 'USD', 'HKD', 'EUR'] as const) as Currency
+  if (!missing(body.quantity)) result.quantity = decimalString(body.quantity, 'quantity', 3, { positive: true })
+  if (!missing(body.unitPrice)) result.unitPrice = decimalString(body.unitPrice, 'unitPrice', 6, { nonNegative: true })
+  if (!missing(body.taxBasis)) result.taxBasis = enumValue(body.taxBasis, 'taxBasis', ['tax_inclusive', 'tax_exclusive'] as const)
+  if (!missing(body.taxRate)) result.taxRate = decimalString(body.taxRate, 'taxRate', 2, { nonNegative: true })
+  if (!missing(body.priceBasis)) result.priceBasis = enumValue(body.priceBasis, 'priceBasis', ['delivered', 'ex_works'] as const)
+  if (!missing(body.paymentDays)) result.paymentDays = integerValue(body.paymentDays, 'paymentDays', 0, 3650)
+  if (!missing(body.executionStartDate)) result.executionStartDate = dateString(body.executionStartDate, 'executionStartDate')
+  if (!missing(body.executionEndDate)) result.executionEndDate = dateString(body.executionEndDate, 'executionEndDate')
   if (directCosts !== undefined) result.directCosts = directCosts
   return result
 }
@@ -322,12 +328,13 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
   router.post('/legal-contracts/:id/revisions', async (request: RicherAuthenticatedRequest, response) => {
     const actor = requireRicherActor(request); const body = objectValue(request.body); const input = parseContractRevision(body); if (input.amendmentType === 'termination') requireSettlement(actor)
     const base64 = stringValue(body.base64, 'base64', { required: false, max: 14_000_000 })
-    if (input.amendmentType === 'content_update' && !base64) throw new HttpError(400, '内容变更必须上传新版合同主件')
+    const documentKind = body.documentKind === undefined ? 'main_contract' : enumValue(body.documentKind, 'documentKind', ['main_contract', 'addendum'] as const)
+    if (input.amendmentType === 'content_update' && !base64) throw new HttpError(400, '内容变更必须上传报价单、补充协议或新版合同主件')
     if (!base64) { response.status(201).json({ legalContract: await repository.reviseLegalContract(requiredString(request.params.id, 'id'), input, actor) }); return }
     const fileName = stringValue(body.fileName, 'fileName', { max: 255 })!; const mimeType = enumValue(body.mimeType, 'mimeType', ['application/pdf', 'image/png', 'image/jpeg'] as const)
     const stored = await storage.save({ base64, mimeType })
     try {
-      response.status(201).json({ legalContract: await repository.reviseLegalContract(requiredString(request.params.id, 'id'), input, actor, { fileName, mimeType, ...stored }) })
+      response.status(201).json({ legalContract: await repository.reviseLegalContract(requiredString(request.params.id, 'id'), input, actor, { fileName, mimeType, documentKind, ...stored }) })
     } catch (error) {
       await storage.remove(stored.storageKey).catch(() => undefined)
       throw error

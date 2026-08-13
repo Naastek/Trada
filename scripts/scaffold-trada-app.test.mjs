@@ -165,7 +165,7 @@ test('dry-run returns a complete plan without writing files', async () => {
       input: {
         key: 'escaped-label',
         label: 'Ledger\'s "${draft}" <safe>',
-        port: 8796,
+        port: 9796,
         publicBasePath: '/trada/escaped-label/',
         apiBasePath: '/trada/escaped-label/api',
       },
@@ -583,7 +583,7 @@ test('retained CAS evidence does not share an inode with later legitimate manife
       input: {
         key: 'reports',
         label: 'Reports',
-        port: 8796,
+        port: 9796,
         publicBasePath: '/trada/reports/',
         apiBasePath: '/trada/reports/api',
       },

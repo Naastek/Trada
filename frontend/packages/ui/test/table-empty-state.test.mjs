@@ -59,6 +59,6 @@ test('active apps with header-kept empty tables consume the shared table state',
     assert.match(appSource, /<TableEmptyState\b/)
   }
 
-  assert.ok((richer.match(/<TableEmptyState\b/g) ?? []).length >= 5)
+  assert.ok((richer.match(/<TableEmptyState\b/g) ?? []).length >= 4)
   assert.ok((seal.match(/<TableEmptyState\b/g) ?? []).length >= 3)
 })

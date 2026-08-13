@@ -705,21 +705,26 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
     await this.requirePartyRole(client, partyId, direction === 'purchase' ? 'supplier' : 'customer')
     // customer_title_id is retained only as historical compatibility data.
     const customerTitleId = current?.customerTitleId ?? null
-    const currency = input.currency ?? current?.currency
-    if (!currency || !['CNY', 'USD', 'HKD', 'EUR'].includes(currency)) throw new HttpError(400, '合同币种无效')
-    const quantity = dec(input.quantity ?? current?.quantity ?? '', '合同数量', true, 3).toString(3)
-    const unitPrice = dec(input.unitPrice ?? current?.unitPrice ?? '', '合同单价').toString(6)
-    const taxBasis = input.taxBasis ?? current?.taxBasis
-    if (!taxBasis || !['tax_inclusive', 'tax_exclusive'].includes(taxBasis)) throw new HttpError(400, '合同计价税基无效')
-    const taxRateValue = dec(input.taxRate ?? current?.taxRate ?? '', '合同税点', false, 2)
-    if (taxRateValue.isGreaterThan(DecimalValue.parse('100'))) throw new HttpError(400, '合同税点不能超过 100%')
-    const priceBasis = input.priceBasis ?? current?.priceBasis
-    if (!priceBasis || !['delivered', 'ex_works'].includes(priceBasis)) throw new HttpError(400, '合同价格基准无效')
-    const paymentDays = input.paymentDays ?? current?.paymentDays ?? 0
-    if (!Number.isInteger(paymentDays) || paymentDays < 0 || paymentDays > 3650) throw new HttpError(400, '合同账期天数无效')
-    const executionStartDate = validDate(input.executionStartDate ?? current?.executionStartDate ?? '', '合同履行开始日期')
-    const executionEndDate = validDate(input.executionEndDate ?? current?.executionEndDate ?? '', '合同履行结束日期')
-    if (executionEndDate < executionStartDate) throw new HttpError(400, '合同履行结束日期不能早于开始日期')
+    const currency = input.currency ?? current?.currency ?? null
+    if (currency && !['CNY', 'USD', 'HKD', 'EUR'].includes(currency)) throw new HttpError(400, '合同币种无效')
+    const quantitySource = input.quantity ?? current?.quantity
+    const quantity = quantitySource ? dec(quantitySource, '合同数量', true, 3).toString(3) : null
+    const unitPriceSource = input.unitPrice ?? current?.unitPrice
+    const unitPrice = unitPriceSource ? dec(unitPriceSource, '合同单价').toString(6) : null
+    const taxBasis = input.taxBasis ?? current?.taxBasis ?? null
+    if (taxBasis && !['tax_inclusive', 'tax_exclusive'].includes(taxBasis)) throw new HttpError(400, '合同计价税基无效')
+    const taxRateSource = input.taxRate ?? current?.taxRate
+    const taxRateValue = taxRateSource ? dec(taxRateSource, '合同税点', false, 2) : null
+    if (taxRateValue?.isGreaterThan(DecimalValue.parse('100'))) throw new HttpError(400, '合同税点不能超过 100%')
+    const priceBasis = input.priceBasis ?? current?.priceBasis ?? null
+    if (priceBasis && !['delivered', 'ex_works'].includes(priceBasis)) throw new HttpError(400, '合同价格基准无效')
+    const paymentDays = input.paymentDays ?? current?.paymentDays ?? null
+    if (paymentDays !== null && (!Number.isInteger(paymentDays) || paymentDays < 0 || paymentDays > 3650)) throw new HttpError(400, '合同账期天数无效')
+    const executionStartSource = input.executionStartDate ?? current?.executionStartDate
+    const executionEndSource = input.executionEndDate ?? current?.executionEndDate
+    const executionStartDate = executionStartSource ? validDate(executionStartSource, '合同履行开始日期') : null
+    const executionEndDate = executionEndSource ? validDate(executionEndSource, '合同履行结束日期') : null
+    if (executionStartDate && executionEndDate && executionEndDate < executionStartDate) throw new HttpError(400, '合同履行结束日期不能早于开始日期')
     const directCosts = (input.directCosts ?? current?.directCosts ?? []).map(cost => ({
       label: required(cost.label, '合同直接费用名称', 80),
       amount: dec(cost.amount, '合同直接费用', false, 2).toString(2)
@@ -732,7 +737,7 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       quantity,
       unitPrice,
       taxBasis,
-      taxRate: taxRateValue.toString(2),
+      taxRate: taxRateValue?.toString(2) ?? null,
       priceBasis,
       paymentDays,
       executionStartDate,
@@ -1343,7 +1348,7 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       const row = (await client.query<ContractRow>('select * from legal_contracts where id=$1 for update', [id])).rows[0]!
       if (row.status === 'archived' || row.status === 'terminated') throw new HttpError(409, '已终止或归档合同不能继续修订')
       if (!['administrative', 'content_update', 'renewal', 'termination'].includes(input.amendmentType)) throw new HttpError(400, '修订类型无效')
-      if ((input.amendmentType === 'content_update' || input.amendmentType === 'renewal') && !documentInput) throw new HttpError(400, '内容变更或续签必须上传新版合同主件')
+      if ((input.amendmentType === 'content_update' || input.amendmentType === 'renewal') && !documentInput) throw new HttpError(400, '内容变更或续签必须上传报价单、补充协议或新版合同主件')
       const reason = required(input.changeReason, '修订原因', 500)
       const contractNumber = required(input.contractNumber, '合同编号', 120)
       const signedDate = input.signedDate === undefined ? currentContract.signedDate : validDate(input.signedDate, '签署日期')
@@ -1376,7 +1381,6 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
         })
       const contentChanged = comparable(commercial) !== comparable(currentContract) || contractNumber !== currentContract.contractNumber || signedDate !== currentContract.signedDate || effectiveDate !== currentContract.effectiveDate || expiryDate !== currentContract.expiryDate
       if (contentChanged && input.amendmentType !== 'content_update' && input.amendmentType !== 'renewal') throw new HttpError(400, '商业内容变更必须选择内容变更或续签，并上传新版合同主件')
-      if (contentChanged && (await client.query('select 1 from executions where purchase_contract_id=$1 or sale_contract_id=$1 limit 1', [id])).rowCount) throw new HttpError(409, '合同已有执行记录，商业内容变更或续签请新建合同，避免改写执行口径')
       const revision = row.current_revision + 1
       const revisionId = randomUUID()
       const status = input.amendmentType === 'termination' ? 'terminated' : row.status
@@ -1390,7 +1394,8 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
         throw error
       }
       if (documentInput) {
-        const current = (
+        const documentKind = documentInput.documentKind ?? 'main_contract'
+        const current = documentKind === 'main_contract' ? (
           await client.query<
             QueryResultRow & {
               id: string
@@ -1398,14 +1403,14 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
               version: number
             }
           >('select d.id,d.root_document_id,d.version from contract_document_heads h join documents d on d.id=h.document_id where h.contract_id=$1 for update', [id])
-        ).rows[0]
+        ).rows[0] : undefined
         if (current) await client.query('update documents set is_current=0 where id=$1', [current.id])
         const documentId = randomUUID()
         const rootDocumentId = current?.root_document_id ?? documentId
         const version = current ? current.version + 1 : 1
-        await client.query("insert into documents(id,file_name,mime_type,byte_size,sha256,storage_key,owner_auth_user_id,root_document_id,version,is_current,document_kind,change_reason) values($1,$2,$3,$4,$5,$6,$7,$8,$9,1,'main_contract',$10)", [documentId, required(documentInput.fileName, '文件名', 255), documentInput.mimeType, documentInput.byteSize, documentInput.sha256, documentInput.storageKey, actor.authUserId, rootDocumentId, version, reason])
+        await client.query('insert into documents(id,file_name,mime_type,byte_size,sha256,storage_key,owner_auth_user_id,root_document_id,version,is_current,document_kind,change_reason,contract_revision_id) values($1,$2,$3,$4,$5,$6,$7,$8,$9,1,$10,$11,$12)', [documentId, required(documentInput.fileName, '文件名', 255), documentInput.mimeType, documentInput.byteSize, documentInput.sha256, documentInput.storageKey, actor.authUserId, rootDocumentId, version, documentKind, reason, revisionId])
         await client.query("insert into document_links(id,document_id,linked_type,linked_id) values($1,$2,'legal_contract',$3)", [randomUUID(), documentId, id])
-        await client.query('insert into contract_document_heads(contract_id,document_id,updated_at) values($1,$2,now()) on conflict(contract_id) do update set document_id=excluded.document_id,updated_at=excluded.updated_at', [id, documentId])
+        if (documentKind === 'main_contract') await client.query('insert into contract_document_heads(contract_id,document_id,updated_at) values($1,$2,now()) on conflict(contract_id) do update set document_id=excluded.document_id,updated_at=excluded.updated_at', [id, documentId])
         await audit(client, actor, current ? 'document.versioned' : 'document.created', 'document', documentId)
       }
       await audit(client, actor, input.amendmentType === 'termination' ? 'legal_contract.terminated' : 'legal_contract.revised', 'legal_contract', id)
@@ -1424,6 +1429,7 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       if (row.status !== 'draft') throw new HttpError(409, '只有草稿合同可以启用')
       if (row.direction === 'sale' && !deal.customer_group_id) throw new HttpError(409, '历史业务必须先补绑客户集团，才能启用销售合同')
       if (row.direction === 'sale' && deal.customer_group_id && !(await client.query("select 1 from parties p join party_roles pr on pr.party_id=p.id where p.id=$1 and p.customer_group_id=$2 and p.status='active' and pr.role='customer'", [row.party_id, deal.customer_group_id])).rowCount) throw new HttpError(400, '销售合同往来单位必须属于业务客户集团')
+      if (!row.currency || !row.quantity || row.unit_price === null || !row.tax_basis || row.tax_rate === null || !row.price_basis || row.payment_days === null || !row.execution_start_date || !row.execution_end_date) throw new HttpError(409, '合同商业条款尚未完整，补充报价或价格条款后才能启用')
       if (!(await client.query('select 1 from contract_document_heads where contract_id=$1', [id])).rowCount) throw new HttpError(409, '启用前必须上传合同主件')
       await client.query("update legal_contracts set status='effective',updated_at=now() where id=$1", [id])
       await audit(client, actor, 'legal_contract.activated', 'legal_contract', id)
@@ -1740,7 +1746,8 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       const id = randomUUID()
       const rootDocumentId = prior?.root_document_id ?? id
       const version = prior ? prior.version + 1 : 1
-      await client.query('insert into documents(id,file_name,mime_type,byte_size,sha256,storage_key,owner_auth_user_id,root_document_id,version,is_current,document_kind,change_reason) values($1,$2,$3,$4,$5,$6,$7,$8,$9,1,$10,$11)', [id, required(input.fileName, '文件名', 255), input.mimeType, input.byteSize, input.sha256, input.storageKey, actor.authUserId, rootDocumentId, version, documentKind, changeReason])
+      const contractRevisionId = input.linkedType === 'legal_contract' ? (await client.query<{ id: string }>('select lcr.id from legal_contracts lc join legal_contract_revisions lcr on lcr.contract_id=lc.id and lcr.revision_number=lc.current_revision where lc.id=$1', [input.linkedId])).rows[0]?.id ?? null : null
+      await client.query('insert into documents(id,file_name,mime_type,byte_size,sha256,storage_key,owner_auth_user_id,root_document_id,version,is_current,document_kind,change_reason,contract_revision_id) values($1,$2,$3,$4,$5,$6,$7,$8,$9,1,$10,$11,$12)', [id, required(input.fileName, '文件名', 255), input.mimeType, input.byteSize, input.sha256, input.storageKey, actor.authUserId, rootDocumentId, version, documentKind, changeReason, contractRevisionId])
       await client.query('insert into document_links(id,document_id,linked_type,linked_id) values($1,$2,$3,$4)', [randomUUID(), id, input.linkedType, input.linkedId])
       if (input.linkedType === 'legal_contract' && documentKind === 'main_contract') await client.query('insert into contract_document_heads(contract_id,document_id,updated_at) values($1,$2,now())', [input.linkedId, id])
       await audit(client, actor, prior ? 'document.versioned' : 'document.created', 'document', id)
@@ -1753,6 +1760,7 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
         linkedType: input.linkedType,
         linkedId: input.linkedId,
         ownerAuthUserId: actor.authUserId,
+        contractRevisionId,
         id,
         rootDocumentId,
         version,
@@ -1800,6 +1808,7 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
           sha256: string
           storage_key: string
           owner_auth_user_id: string
+          contract_revision_id: string | null
           root_document_id: string | null
           version: number
           is_current: number
@@ -1823,6 +1832,7 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
         linkedType: row.linked_type,
         linkedId: row.linked_id,
         ownerAuthUserId: row.owner_auth_user_id,
+        contractRevisionId: row.contract_revision_id,
         rootDocumentId: row.root_document_id ?? row.id,
         version: row.version,
         isCurrent: row.linked_type === 'legal_contract' && row.document_kind === 'main_contract' ? row.current_contract_document_id === row.id : row.is_current === 1,

@@ -21,6 +21,7 @@ describe('runtime topology defaults', () => {
       seal: 8792,
       expenses: 8794,
       richer: 8795,
+      calculator: 8796,
       passauth: 5176,
     })
     expect(TRADA_PUBLIC_ROOT_PATH).toBe('/trada')
@@ -32,6 +33,7 @@ describe('runtime topology defaults', () => {
       seal: '/trada/seal/',
       expenses: '/trada/expenses/',
       richer: '/trada/richer/',
+      calculator: '/trada/calculator/',
       passauth: '/trada/passauth/',
     })
     expect(TRADA_API_BASE_PATHS).toEqual({
@@ -40,6 +42,7 @@ describe('runtime topology defaults', () => {
       seal: '/trada/seal/api',
       expenses: '/trada/expenses/api',
       richer: '/trada/richer/api',
+      calculator: '/trada/calculator/api',
       passauth: '/trada/passauth/api',
     })
     expect(defaultViteApiProxyTarget('formdesk')).toBe('http://127.0.0.1:8791')
@@ -47,6 +50,7 @@ describe('runtime topology defaults', () => {
     expect(defaultViteApiProxyTarget('seal')).toBe('http://127.0.0.1:8792')
     expect(defaultViteApiProxyTarget('expenses')).toBe('http://127.0.0.1:8794')
     expect(defaultViteApiProxyTarget('richer')).toBe('http://127.0.0.1:8795')
+    expect(defaultViteApiProxyTarget('calculator')).toBe('http://127.0.0.1:8796')
     expect(defaultViteApiProxyTarget('passauth')).toBe('http://127.0.0.1:5176')
     expect(defaultModuleInternalBaseUrl('formdesk')).toBe('http://127.0.0.1:8791/internal/platform')
     expect(defaultModuleInternalBaseUrl('stoka')).toBe('http://127.0.0.1:3000/internal/platform')

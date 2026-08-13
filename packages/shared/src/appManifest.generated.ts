@@ -162,6 +162,32 @@ export const RAW_TRADA_APP_MANIFEST = {
           "server"
         ]
       }
+    },
+    {
+      "key": "calculator",
+      "technicalKey": "calculator",
+      "label": "Calculator",
+      "kind": "business-app",
+      "lifecycle": "active",
+      "runtimeEnabled": false,
+      "grantable": false,
+      "localPort": 8796,
+      "publicBasePath": "/trada/calculator/",
+      "apiBasePath": "/trada/calculator/api",
+      "frontend": {
+        "workspace": "frontend/apps/calculator",
+        "packageName": "@trada/calculator-web",
+        "sourceRoots": [
+          "src"
+        ]
+      },
+      "backend": {
+        "workspace": "backend/apps/calculator",
+        "packageName": "@trada/calculator-api",
+        "sourceRoots": [
+          "server"
+        ]
+      }
     }
   ]
 } as const
