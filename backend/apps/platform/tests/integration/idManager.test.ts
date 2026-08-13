@@ -87,6 +87,7 @@ describe('PassAuth account administration API', () => {
           { accountId: operator.id, moduleKey: 'seal', enabled: false },
           { accountId: operator.id, moduleKey: 'expenses', enabled: false },
           { accountId: operator.id, moduleKey: 'richer', enabled: false },
+          { accountId: operator.id, moduleKey: 'calculator', enabled: false },
         ],
       }),
       expect.objectContaining({
@@ -260,6 +261,7 @@ describe('PassAuth account administration API', () => {
           expect.objectContaining({ moduleKey: 'seal', enabled: false }),
           expect.objectContaining({ moduleKey: 'expenses', enabled: false }),
           expect.objectContaining({ moduleKey: 'richer', enabled: false }),
+          expect.objectContaining({ moduleKey: 'calculator', enabled: false }),
         ],
       }),
     )
@@ -1580,6 +1582,14 @@ describe('PassAuth account administration API', () => {
         canOpen: false,
         blockingReason: 'Richer 共享访问开关未打开',
       },
+      calculator: {
+        moduleKey: 'calculator',
+        grantEnabled: false,
+        profileLinked: true,
+        localStatus: 'active',
+        canOpen: false,
+        blockingReason: 'Calculator 共享访问开关未打开',
+      },
     })
   })
 
@@ -1781,6 +1791,14 @@ describe('PassAuth account administration API', () => {
         localStatus: null,
         canOpen: false,
         blockingReason: 'Richer 共享访问开关未打开',
+      },
+      calculator: {
+        moduleKey: 'calculator',
+        grantEnabled: false,
+        profileLinked: true,
+        localStatus: 'active',
+        canOpen: false,
+        blockingReason: 'Calculator 共享访问开关未打开',
       },
     })
   })

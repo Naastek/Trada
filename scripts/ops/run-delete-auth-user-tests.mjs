@@ -23,7 +23,7 @@ const expensesCrashPhases = [
 const groups = [
   {
     name: 'core erasure',
-    pattern: /^(?:purges |freezes |apply freezes |accepts |treats |non-Expenses |delete-auth |account deletion |refuses |aborts |keeps |Fapiao |retries |handles |every |cross-App |checkpoint |Stoka |backs up |account-erasure |terminal marker |SQLite |shared Stoka |private |stable )/,
+    pattern: /^(?:purges |freezes |apply freezes |accepts |treats |non-Expenses |delete-auth |account deletion |refuses |aborts |keeps |Fapiao |Calculator |retries |handles |every |cross-App |checkpoint |Stoka |backs up |account-erasure |terminal marker |SQLite |shared Stoka |private |stable )/,
   },
   {
     name: 'Expenses base recovery',

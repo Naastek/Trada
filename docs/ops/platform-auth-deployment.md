@@ -40,6 +40,8 @@ The detailed production deployment note that used to live here has been moved to
 /trada/seal/api/*
 /trada/expenses/
 /trada/expenses/api/*
+/trada/calculator/
+/trada/calculator/api/*
 ```
 
 These module-prefixed API routes are the current Trada deployment contract. Root
@@ -159,8 +161,8 @@ non-retryable and reports `committed: true`.
 3. Build shared code and apps.
 4. Copy frontend build outputs to the host paths recorded in the shared server
    information directory.
-5. Install or update service units for PassAuth, FormDesk, Seal, and Expenses; stop and disable any legacy Fapiao unit.
-6. Restart PassAuth, FormDesk, Seal, Expenses, and the Stoka compose service.
+5. Install or update service units for PassAuth, FormDesk, Seal, Expenses, and Calculator; stop and disable any legacy Fapiao unit.
+6. Restart PassAuth, FormDesk, Seal, Expenses, Calculator, and the Stoka compose service.
 7. Install the production Nginx config from the shared server information
    directory, run `nginx -t`, and reload Nginx only after the test succeeds.
 8. Require `TRADA_PUBLIC_ORIGIN=<https-origin>` in the private deployment env;
@@ -283,6 +285,12 @@ The current ownership coverage is deliberately App-local:
   marker at the App-local source path, which the next apply recognizes against
   the already-committed metadata state and captures idempotently.
 - Expenses follows the separate durable upload/quarantine rules below.
+- Calculator deletes saved profitability calculations by `owner_auth_user_id`.
+  Production account deletion must pass `--calculator-sqlite` explicitly or
+  load `TRADA_CALCULATOR_SQLITE_PATH` from the private deploy env. Once
+  Calculator is active, a missing production database path is an operator
+  error; do not accept a `skipped` Calculator inspection before deleting the
+  PassAuth account.
 - Stoka covers the local profile, scopes, permission overrides, preferences,
   default managed customers, all current nullable creator/operator/trigger/
   adjustment/backup/restore references, inventory snapshot/entry references,
@@ -304,6 +312,9 @@ before and after `pg_dump`; the two values must match, and the exact snapshot is
 checked again inside the Stoka deletion transaction. A target row added or
 changed after backup is a hard stop and is never absorbed into a new backup or
 silently deleted.
+If Calculator already committed its local transaction before the PassAuth phase
+checkpoint was published, a retry recognizes the zero-row live postcondition
+as completed and continues with the same verified backup set.
 
 The legacy Fapiao adapter and Expenses metadata/file snapshot pairing use a new private UUID
 artifact basename for every attempt. An unstable or interrupted attempt is

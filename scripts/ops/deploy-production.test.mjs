@@ -388,6 +388,7 @@ test('deployment backup manifest verifies all database identities and keeps ever
       ['formdesk', 'users'],
       ['seal', 'seal_cases'],
       ['expenses', 'custom_rule_categories'],
+      ['calculator', 'calculator_saved_calculations'],
     ]
     for (const [identity, table] of specs) {
       const source = path.join(sourceRoot, `${identity}.sqlite`)
@@ -418,14 +419,14 @@ test('deployment backup manifest verifies all database identities and keeps ever
     const manifest = JSON.parse(await readFile(manifestPath, 'utf8'))
     assert.equal(manifest.schemaVersion, 2)
     assert.equal(manifest.operation, 'production-deploy:test-release')
-    assert.deepEqual(Object.keys(manifest.artifacts).sort(), ['expenses', 'formdesk', 'passauth', 'seal', 'stoka'])
+    assert.deepEqual(Object.keys(manifest.artifacts).sort(), ['calculator', 'expenses', 'formdesk', 'passauth', 'seal', 'stoka'])
     assert.equal((await stat(backupRoot)).mode & 0o777, 0o700)
-    for (const file of ['passauth.sqlite', 'formdesk.sqlite', 'seal.sqlite', 'expenses.sqlite', 'stoka.sql', 'backup-manifest.json']) {
+    for (const file of ['passauth.sqlite', 'formdesk.sqlite', 'seal.sqlite', 'expenses.sqlite', 'calculator.sqlite', 'stoka.sql', 'backup-manifest.json']) {
       assert.equal((await stat(path.join(backupRoot, file))).mode & 0o777, 0o600, file)
     }
     assert.deepEqual(
       (await readdir(backupRoot)).sort(),
-      ['backup-manifest.json', 'expenses.sqlite', 'formdesk.sqlite', 'passauth.sqlite', 'seal.sqlite', 'stoka.sql'],
+      ['backup-manifest.json', 'calculator.sqlite', 'expenses.sqlite', 'formdesk.sqlite', 'passauth.sqlite', 'seal.sqlite', 'stoka.sql'],
     )
     const directorySync = spawnSync(process.execPath, [
       deployBackupScript,
@@ -449,8 +450,8 @@ test('deployment backup manifest verifies all database identities and keeps ever
   }
 })
 
-test('deployment backup manifest omits only an explicitly optional uninitialized Expenses database', async () => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'trada-deploy-first-expenses-manifest-'))
+test('deployment backup manifest omits only explicitly optional uninitialized app databases', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'trada-deploy-first-app-manifest-'))
   const sourceRoot = path.join(root, 'sources')
   const backupRoot = path.join(root, 'backups')
   await mkdir(sourceRoot, { recursive: true })
@@ -481,8 +482,8 @@ test('deployment backup manifest omits only an explicitly optional uninitialized
       deployBackupScript,
       'manifest',
       '--directory', backupRoot,
-      '--operation', 'production-deploy:first-expenses',
-      '--optional-database-identities', 'expenses',
+      '--operation', 'production-deploy:first-apps',
+      '--optional-database-identities', 'expenses,calculator',
     ], { cwd: process.cwd(), encoding: 'utf8' })
 
     assert.equal(manifest.status, 0, manifest.stderr)
@@ -2079,7 +2080,7 @@ async function deployFixture({ legacyFapiao = true } = {}) {
   const bin = path.join(root, 'bin')
   const state = path.join(root, 'state')
   const units = path.join(root, 'units')
-  const web = Object.fromEntries(['passauth', 'selector', 'formdesk', 'seal', 'expenses', 'richer'].map((name) => [name, path.join(root, 'web', name)]))
+  const web = Object.fromEntries(['passauth', 'selector', 'formdesk', 'seal', 'expenses', 'richer', 'calculator'].map((name) => [name, path.join(root, 'web', name)]))
   const fapiaoruleWeb = path.join(root, 'web', 'fapiaorule')
   const fapiaoruleSqlite = path.join(root, 'fapiaorule-data', 'fapiaorule.sqlite')
   const fapiaoruleStorage = path.join(root, 'fapiaorule-data', 'uploads')
@@ -2100,11 +2101,12 @@ async function deployFixture({ legacyFapiao = true } = {}) {
     path.join(incoming, 'frontend/apps/seal/dist'),
     path.join(incoming, 'frontend/apps/expenses/dist'),
     path.join(incoming, 'frontend/apps/richer/dist'),
+    path.join(incoming, 'frontend/apps/calculator/dist'),
     path.join(incoming, 'backend/apps/stoka'),
     path.join(incoming, 'backend/apps/richer/scripts'),
     path.join(incoming, 'scripts/ops'),
     path.join(incoming, 'docs/ops'),
-    path.join(root, 'passauth-data'), path.join(root, 'formdesk-data'), path.join(root, 'seal-data'), path.join(root, 'expenses-data'),
+    path.join(root, 'passauth-data'), path.join(root, 'formdesk-data'), path.join(root, 'seal-data'), path.join(root, 'expenses-data'), path.join(root, 'calculator-data'),
     path.join(root, 'richer-data', 'storage'), path.join(root, 'richer-data', 'backups'),
     ...Object.values(web),
     ...(legacyFapiao ? [fapiaoruleWeb, path.join(fapiaoruleStorage, 'nested')] : []),
@@ -2120,7 +2122,7 @@ async function deployFixture({ legacyFapiao = true } = {}) {
   }
   for (const target of [
     'frontend/apps/platform/dist', 'frontend/apps/platform/static',
-    'frontend/apps/formdesk/dist', 'frontend/apps/seal/dist', 'frontend/apps/expenses/dist', 'frontend/apps/richer/dist',
+    'frontend/apps/formdesk/dist', 'frontend/apps/seal/dist', 'frontend/apps/expenses/dist', 'frontend/apps/richer/dist', 'frontend/apps/calculator/dist',
   ]) {
     await writeFile(path.join(incoming, target, 'index.txt'), `new-${target}\n`)
   }
@@ -2294,9 +2296,10 @@ exit 0
   await executable(path.join(bin, 'curl'), `#!/usr/bin/env bash
 url="\${!#}"
 case "$url" in
+  *\/trada\/calculator\/api\/*) if [[ -e "$TRADA_TEST_STATE/maintenance-active" ]]; then printf 503; else printf 401; fi ;;
   *\/trada\/fapiao\/*|*\/trada\/fapiaorule\/*) if [[ -e "$TRADA_TEST_STATE/maintenance-active" ]]; then printf 503; else printf '%s' "\${TRADA_TEST_RETIRED_ROUTE_STATUS:-404}"; fi ;;
   *\/trada\/*) if [[ -e "$TRADA_TEST_STATE/maintenance-active" ]]; then printf 503; else printf 200; fi ;;
-  *127.0.0.1:8791*|*127.0.0.1:8792*) printf 401 ;;
+  *127.0.0.1:8791*|*127.0.0.1:8792*|*127.0.0.1:8796*) printf 401 ;;
   *) printf 200 ;;
 esac
 `)
@@ -2315,8 +2318,12 @@ case "$command" in
     stop_now=0
     for service in "$@"; do
       [[ "$service" != --now ]] || { stop_now=1; continue; }
-      printf disabled > "$state/enabled-\${service%.service}"
-      [[ "$stop_now" != 1 ]] || rm -f "$state/active-\${service%.service}"
+      service_name="\${service%.service}"
+      printf disabled > "$state/enabled-$service_name"
+      if [[ ! -e ${JSON.stringify(units)}/$service_name.service ]]; then
+        rm -f "$state/enabled-$service_name"
+      fi
+      [[ "$stop_now" != 1 ]] || rm -f "$state/active-$service_name"
     done
     ;;
   mask) for service in "$@"; do printf masked > "$state/enabled-\${service%.service}"; done ;;
@@ -2454,6 +2461,9 @@ if [[ "\${TRADA_TEST_FAIL_SUCCESS_CLEANUP:-}" == 1 && "$*" == *'/rollbacks/test-
   printf 'rm:injected-success-cleanup-failure\n' >> "$TRADA_TEST_STATE/log"
   exit 86
 fi
+if [[ "$*" == *${JSON.stringify(path.join(units, 'calculator.service'))}* ]]; then
+  /bin/rm -f "$TRADA_TEST_STATE/enabled-calculator"
+fi
 exec /bin/rm "$@"
 `)
 
@@ -2466,6 +2476,7 @@ exec /bin/rm "$@"
     web.expenses, path.join(root, 'expenses-data/expenses.sqlite'), path.join(root, 'expenses-data/uploads'), expensesEnv,
     ...(legacyFapiao ? [fapiaoruleWeb, fapiaoruleSqlite, fapiaoruleStorage] : ['', '', '']),
     web.richer, richerEnv, path.join(root, 'richer-data/storage'), path.join(root, 'richer-data/backups'),
+    web.calculator, path.join(root, 'calculator-data/calculator.sqlite'),
   ]
   const args = values.map((value) => Buffer.from(value).toString('base64'))
   return {
@@ -2538,7 +2549,10 @@ async function liveSnapshot(fixture) {
     .catch((error) => error?.code === 'ENOENT' ? null : Promise.reject(error))
   return {
     web: await Promise.all(Object.values(fixture.web).map((directory) => readFile(path.join(directory, 'index.txt'), 'utf8'))),
-    units: await Promise.all(['passauth', 'formdesk', 'seal', 'expenses'].map((service) => readFile(path.join(fixture.units, `${service}.service`), 'utf8'))),
+    units: await Promise.all(['passauth', 'formdesk', 'seal', 'expenses', 'calculator'].map((service) => (
+      readFile(path.join(fixture.units, `${service}.service`), 'utf8')
+        .catch((error) => error?.code === 'ENOENT' ? null : Promise.reject(error))
+    ))),
     fapiaoruleUnit,
     fapiaoruleActive,
     fapiaoruleStatic,
@@ -2549,6 +2563,9 @@ async function liveSnapshot(fixture) {
       .then((value) => value.trim())
       .catch((error) => error?.code === 'ENOENT' ? 'not-found' : Promise.reject(error)),
     expensesEnabled: (await readFile(path.join(fixture.state, 'enabled-expenses'), 'utf8')).trim(),
+    calculatorEnabled: await readFile(path.join(fixture.state, 'enabled-calculator'), 'utf8')
+      .then((value) => value.trim())
+      .catch((error) => error?.code === 'ENOENT' ? 'not-found' : Promise.reject(error)),
     dockerImage: (await readFile(path.join(fixture.state, 'docker-image'), 'utf8')).trim(),
   }
 }
@@ -2583,6 +2600,8 @@ test('deployment uploads into an isolated incoming tree and validates the full r
   assert.match(remote, /richer_env_file="\$\(decode_arg "\$\{27\}"\)"/)
   assert.match(remote, /richer_storage_dir="\$\(decode_arg "\$\{28\}"\)"/)
   assert.match(remote, /richer_backup_dir="\$\(decode_arg "\$\{29\}"\)"/)
+  assert.match(remote, /calculator_web_root="\$\(decode_arg "\$\{30\}"\)"/)
+  assert.match(remote, /calculator_sqlite_path="\$\(decode_arg "\$\{31\}"\)"/)
   assert.match(remote, /verify_private_richer_env\(\)/)
   assert.match(remote, /stat -c %u -- "\$env_file"\)" == 0/)
   assert.match(remote, /stat -c %a -- "\$env_file"\)" == 600/)
@@ -2817,8 +2836,8 @@ test('deployment keeps only Trada behind maintenance until every new API is heal
     const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
     const candidateBuild = log.search(/docker:build .*\btrada-stoka-candidate:test-release\b/)
     const maintenance = log.indexOf('nginx-install:maintenance')
-    const firstWebSwap = log.search(/mv:.*\/web\/(?:passauth|selector|formdesk|seal|expenses)/)
-    const serviceRestart = log.indexOf('systemctl:restart passauth formdesk seal expenses')
+    const firstWebSwap = log.search(/mv:.*\/web\/(?:passauth|selector|formdesk|seal|expenses|calculator)/)
+    const serviceRestart = log.indexOf('systemctl:restart passauth formdesk seal expenses calculator')
     const candidateTag = log.indexOf('docker:image tag trada-stoka-candidate:test-release stoka-app:latest')
     const richerCandidateBuild = log.search(/docker:build .*\btrada-richer-candidate:test-release\b/)
     const richerBackup = log.indexOf('richer-data/backups/deploy-test-release')
@@ -2855,7 +2874,7 @@ test('maintenance activation failure stops before any application stack mutation
     assert.deepEqual(await liveSnapshot(fixture), before)
     const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
     assert.match(log, /nginx-install:maintenance-attempt:1/)
-    assert.doesNotMatch(log, /mv:.*\/web\/(?:passauth|selector|formdesk|seal|expenses)/)
+    assert.doesNotMatch(log, /mv:.*\/web\/(?:passauth|selector|formdesk|seal|expenses|calculator)/)
     assert.doesNotMatch(log, /systemctl:(restart|enable|disable|daemon-reload)/)
     assert.doesNotMatch(log, /docker:.*\bup\b/)
     await readFile(
@@ -3016,6 +3035,7 @@ test('remote deployment captures and rolls back every live surface on late failu
   assert.match(remote, /previous_stoka_image/)
   assert.match(remote, /previous_seal_enabled_state/)
   assert.match(remote, /previous_expenses_enabled_state/)
+  assert.match(remote, /previous_calculator_enabled_state/)
   assert.match(remote, /fapiaorule_unit_retired/)
   assert.match(remote, /fapiaorule_static_retired/)
   assert.match(remote, /create_fapiaorule_retirement_evidence/)
@@ -3049,6 +3069,7 @@ test('success commits the release only after internal, edge and normal-TLS check
   assert.match(remote, /systemctl enable seal/)
   assert.match(remote, /systemctl disable --now fapiaorule/)
   assert.match(remote, /systemctl enable expenses/)
+  assert.match(remote, /systemctl enable calculator/)
   assert.match(remote, /install-nginx-config\.sh[\s\S]*--allow-managed-location-additions/)
   assert.match(remote, /systemd-analyze verify[\s\S]*passauth_unit_stage[\s\S]*seal_unit_stage[\s\S]*expenses_unit_stage/)
   assert.doesNotMatch(remote, /fapiaorule_unit_stage/)
@@ -3065,6 +3086,7 @@ test('success commits the release only after internal, edge and normal-TLS check
   assert.match(expensesUnit, /ReadWritePaths=.*"\$expenses_storage_dir_unit"/)
   assert.doesNotMatch(expensesUnit, /SESSION_COOKIE_PATH/)
   assert.ok(remote.lastIndexOf('public-expenses') < commitRelease)
+  assert.ok(remote.lastIndexOf('public-calculator') < commitRelease)
 })
 
 test('first Fapiao retirement blocks traffic, stops the service, persists evidence, then retires static and unit surfaces', async () => {
@@ -3282,7 +3304,7 @@ test('rollback stops before restoring the old stack when the maintenance gate ca
     const log = await readFile(path.join(fixture.state, 'log'), 'utf8')
     assert.match(log, /nginx-install:maintenance-attempt:2/)
     assert.doesNotMatch(log, /docker:image tag old-image stoka-app:latest/)
-    assert.doesNotMatch(log, /mv:.*\.trada-old-test-release .*\/web\/(?:passauth|selector|formdesk|seal|expenses)/)
+    assert.doesNotMatch(log, /mv:.*\.trada-old-test-release .*\/web\/(?:passauth|selector|formdesk|seal|expenses|calculator)/)
     await readFile(path.join(fixture.remoteRoot, '.trada-deploy/rollbacks/test-release/stoka.env'), 'utf8')
     await readFile(
       path.join(fixture.remoteRoot, '.trada-deploy/releases/test-release/backend/apps/stoka/docker-compose.yml'),
@@ -3295,8 +3317,8 @@ test('rollback stops before restoring the old stack when the maintenance gate ca
 
 test('every staged web and unit swap midpoint restores untouched live surfaces', async () => {
   for (const failAt of [
-    'after-passauth-swap', 'after-selector-swap', 'after-formdesk-swap', 'after-seal-swap', 'after-expenses-swap',
-    'after-passauth-unit-swap', 'after-formdesk-unit-swap', 'after-seal-unit-swap', 'after-expenses-unit-swap',
+    'after-passauth-swap', 'after-selector-swap', 'after-formdesk-swap', 'after-seal-swap', 'after-expenses-swap', 'after-calculator-swap',
+    'after-passauth-unit-swap', 'after-formdesk-unit-swap', 'after-seal-unit-swap', 'after-expenses-unit-swap', 'after-calculator-unit-swap',
     'after-fapiaorule-retirement',
   ]) {
     const fixture = await deployFixture()
@@ -3339,13 +3361,14 @@ test('mocked successful deployment commits current release and removes only the 
     assert.equal(result.status, 0, result.stderr)
     const after = await liveSnapshot(fixture)
     assert.ok(after.web.every((value) => value.startsWith('new-')))
-    assert.ok(after.units.every((value) => value.includes('/.trada-deploy/releases/test-release')))
+    assert.ok(after.units.every((value) => value?.includes('/.trada-deploy/releases/test-release')))
     assert.doesNotMatch(after.units[2], /SESSION_COOKIE_PATH/)
     assert.doesNotMatch(after.env, /^STOKA_INITIAL_ADMIN_PASSWORD=/m)
     assert.match(after.env, /^STOKA_POSTGRES_PASSWORD=test-only$/m)
     assert.equal((await stat(path.join(fixture.remoteRoot, 'backend/apps/stoka/.env'))).mode & 0o777, 0o600)
     assert.equal(after.sealEnabled, 'enabled')
     assert.equal(after.expensesEnabled, 'enabled')
+    assert.equal(after.calculatorEnabled, 'enabled')
     assert.equal(after.fapiaoruleEnabled, 'disabled')
     assert.equal(after.fapiaoruleUnit, null)
     assert.equal(after.fapiaoruleActive, false)

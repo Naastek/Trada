@@ -29,6 +29,7 @@ import {
   purgeExpensesSqlite as purgeExpensesSqliteWithDirfd,
   purgeFapiaoSqlite,
   purgePlatformSqlite,
+  purgeCalculatorSqlite,
   purgeSealSqlite,
   readExpensesQuarantineJournal,
   runCli,
@@ -1245,6 +1246,55 @@ test('accepts a dedicated Fapiao SQLite path for account-deletion dry runs', () 
   ])
   assert.equal(expenses.expensesSqlite, '/private/expenses.sqlite')
   assert.equal(expenses.expensesStorageDir, '/private/uploads')
+
+  const calculator = parseArgs([
+    'dry-run',
+    '--auth-user-id', targetAuthUserId,
+    '--calculator-sqlite', '/private/calculator.sqlite',
+    '--skip-stoka',
+  ])
+  assert.equal(calculator.calculatorSqlite, '/private/calculator.sqlite')
+})
+
+test('Calculator account erasure deletes only the target owner after a verified backup', async () => {
+  const tmpdir = await mkdtemp(path.join(os.tmpdir(), 'trada-delete-auth-calculator-'))
+  const sqlitePath = path.join(tmpdir, 'calculator.sqlite')
+  const backupPath = path.join(tmpdir, 'calculator-backup.sqlite')
+  const db = new DatabaseSync(sqlitePath)
+  try {
+    db.exec(`create table calculator_saved_calculations (
+      id text primary key, owner_auth_user_id text not null, name text not null,
+      input_json text not null, result_json text not null, created_at text not null, updated_at text not null
+    )`)
+    const insert = db.prepare('insert into calculator_saved_calculations values (?, ?, ?, ?, ?, ?, ?)')
+    insert.run('target', targetAuthUserId, 'Target', '{}', '{}', 'now', 'now')
+    insert.run('keep', 'auth-user-keep', 'Keep', '{}', '{}', 'now', 'now')
+    db.close()
+
+    backupSqliteDatabase(sqlitePath, backupPath, {
+      databaseIdentity: 'calculator', requiredTable: 'calculator_saved_calculations',
+    })
+    assert.deepEqual(
+      purgeCalculatorSqlite({ sqlitePath, authUserId: targetAuthUserId, apply: true, metadataBackupPath: backupPath }),
+      { skipped: false, savedCalculations: 1 },
+    )
+    const verified = new DatabaseSync(sqlitePath, { readOnly: true })
+    try {
+      assert.deepEqual(
+        verified.prepare('select id, owner_auth_user_id from calculator_saved_calculations order by id').all().map((row) => ({ ...row })),
+        [{ id: 'keep', owner_auth_user_id: 'auth-user-keep' }],
+      )
+    } finally {
+      verified.close()
+    }
+    assert.deepEqual(
+      purgeCalculatorSqlite({ sqlitePath, authUserId: targetAuthUserId, apply: true, metadataBackupPath: backupPath }),
+      { skipped: false, savedCalculations: 0 },
+    )
+  } finally {
+    try { db.close() } catch { /* already closed */ }
+    await rm(tmpdir, { recursive: true, force: true })
+  }
 })
 
 test('Expenses dry-run refuses a missing database without creating an empty SQLite file', async () => {
@@ -7306,6 +7356,10 @@ test('deploy uses real rsync for special-character paths accepted by the systemd
     "/var/lib/Richer O'Hare/storage",
     "/var/lib/Richer O'Hare/backups",
   ]
+  const calculatorValues = [
+    "/var/www/Calculator O'Hare",
+    "/var/lib/Calculator O'Hare/calculator.sqlite",
+  ]
   const activeRemoteValues = [
     ...remoteValues.slice(0, 5),
     ...remoteValues.slice(6, 14),
@@ -7419,6 +7473,8 @@ exec ${shellSingleQuote(process.execPath)} ${shellSingleQuote(rsyncRelayPath)} $
           TRADA_RICHER_ENV_FILE: richerValues[1],
           TRADA_RICHER_STORAGE_DIR: richerValues[2],
           TRADA_RICHER_BACKUP_DIR: richerValues[3],
+          TRADA_CALCULATOR_WEB_ROOT: calculatorValues[0],
+          TRADA_CALCULATOR_SQLITE_PATH: calculatorValues[1],
         },
       }),
     })
@@ -7429,13 +7485,14 @@ exec ${shellSingleQuote(process.execPath)} ${shellSingleQuote(rsyncRelayPath)} $
     const remoteCommand = sshArgs.at(-1) ?? ''
     const encodedArgs = remoteCommand.match(/deploy-production-remote\.sh" ([A-Za-z0-9+/= ]+)$/)?.[1].split(' ') ?? []
     const decodedArgs = encodedArgs.map((value) => Buffer.from(value, 'base64').toString('utf8'))
-    assert.equal(decodedArgs.length, 29)
+    assert.equal(decodedArgs.length, 31)
     assert.deepEqual(decodedArgs.slice(0, 16), activeRemoteValues)
     assert.match(decodedArgs[16], /^[a-f0-9]+-[0-9]{8}T[0-9]{6}Z-[0-9]+$/)
     assert.equal(decodedArgs[17], 'https://public.example.invalid')
     assert.deepEqual(decodedArgs.slice(18, 22), expensesValues)
     assert.deepEqual(decodedArgs.slice(22, 25), [remoteValues[5], remoteValues[14], remoteValues[15]])
-    assert.deepEqual(decodedArgs.slice(25), richerValues)
+    assert.deepEqual(decodedArgs.slice(25, 29), richerValues)
+    assert.deepEqual(decodedArgs.slice(29), calculatorValues)
 
     const rsyncSshArgs = (await readFile(rsyncSshCapturePath)).toString('utf8').split('\0').filter(Boolean)
     assert.deepEqual(rsyncSshArgs.slice(0, 5), ['-i', keyPath, '-p', '2222', 'deploy@example.invalid'])

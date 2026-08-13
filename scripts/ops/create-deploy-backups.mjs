@@ -31,6 +31,7 @@ const SQLITE_SPECS = Object.freeze({
   formdesk: Object.freeze({ filename: 'formdesk.sqlite', requiredTable: 'users', source: 'formdesk-sqlite' }),
   seal: Object.freeze({ filename: 'seal.sqlite', requiredTable: 'seal_cases', source: 'seal-sqlite' }),
   expenses: Object.freeze({ filename: 'expenses.sqlite', requiredTable: 'custom_rule_categories', source: 'expenses-sqlite' }),
+  calculator: Object.freeze({ filename: 'calculator.sqlite', requiredTable: 'calculator_saved_calculations', source: 'calculator-sqlite' }),
 })
 
 function secureDirectory(directory) {

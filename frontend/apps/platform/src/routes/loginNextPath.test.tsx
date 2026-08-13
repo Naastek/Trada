@@ -23,6 +23,7 @@ describe('login destination paths', () => {
       'seal',
       'expenses',
       'richer',
+      'calculator',
       'passauth',
     ])
     expect([...TRADA_APP_SWITCH_OPTIONS.map((option) => option.key)].sort()).toEqual(

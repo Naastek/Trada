@@ -159,8 +159,8 @@ export declare const TRADA_APP_MANIFEST: readonly [{
     readonly label: "Calculator";
     readonly kind: "business-app";
     readonly lifecycle: "active";
-    readonly runtimeEnabled: false;
-    readonly grantable: false;
+    readonly runtimeEnabled: true;
+    readonly grantable: true;
     readonly localPort: 8796;
     readonly publicBasePath: "/trada/calculator/";
     readonly apiBasePath: "/trada/calculator/api";

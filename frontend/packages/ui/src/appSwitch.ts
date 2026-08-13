@@ -24,7 +24,8 @@ const APP_SWITCH_PRESENTATION = {
   seal: { description: '用印', order: 30 },
   expenses: { description: '报销', order: 40 },
   richer: { description: '管理会计', order: 50 },
-  passauth: { description: '账号', order: 60 },
+  calculator: { description: '盈利计算', order: 60 },
+  passauth: { description: '账号', order: 70 },
 } satisfies Record<RuntimeEnabledAppKey, AppSwitchPresentation>
 
 type AppSwitchManifestEntry = {

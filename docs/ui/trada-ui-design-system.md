@@ -219,7 +219,7 @@ Trada 统一只使用松石绿主题。颜色由共享 `:root` 设计 token 提�
 ### 浏览器标签与应用标识（硬规则）
 
 - 浏览器标签是 App 壳层的一部分，不是各应用可省略的装饰。所有 `runtimeEnabled` 前端和 `/trada/` 静态应用切换器必须在 HTML `<head>` 中显式声明一个 SVG favicon 和一个非空 `<title>`；不得依赖浏览器隐式请求 `/favicon.ico`。
-- 六个运行中 App 的入口统一使用 `<link rel="icon" type="image/svg+xml" href="./assets/favicon.svg" />`，资源位于各自 `public/assets/favicon.svg`。应用切换器使用 `<link rel="icon" type="image/svg+xml" href="./assets/trada-favicon.svg" />`，资源位于 `frontend/apps/platform/public/assets/trada-favicon.svg`。浏览器身份资源必须落在部署配置显式提供的 `/assets/` 静态资源路由内，禁止放在会被 SPA fallback 接管的入口根路径；不使用内联 data URI，确保标识可检查、可缓存且构建/部署遗漏能被测试发现。
+- 七个运行中 App 的入口统一使用 `<link rel="icon" type="image/svg+xml" href="./assets/favicon.svg" />`，资源位于各自 `public/assets/favicon.svg`。应用切换器使用 `<link rel="icon" type="image/svg+xml" href="./assets/trada-favicon.svg" />`，资源位于 `frontend/apps/platform/public/assets/trada-favicon.svg`。浏览器身份资源必须落在部署配置显式提供的 `/assets/` 静态资源路由内，禁止放在会被 SPA fallback 接管的入口根路径；不使用内联 data URI，确保标识可检查、可缓存且构建/部署遗漏能被测试发现。
 - favicon 视觉语法统一为 `32 × 32` SVG、`7px` 圆角、`#15241f` 背景和 `#f1f5ec` 主图形；每个运行中 App 使用可区分的无字体路径图形，不得用 `<text>` 依赖本机字体。业务图形可以不同，但不能另建配色、画布或圆角体系。
 - App 标签标题与软件切换器共用身份来源，格式为 `<软件名称> · <短动作>`，例如 `Richer · 管理会计`。名称取自 App manifest，短动作取自共享 App switch presentation；不得在 HTML 中另造不同的软件名或业务口径。根应用切换器固定为 `Trada · 应用切换器`。
 - 新 App 脚手架先生成符合画布和配色的 Trada 占位图标；申请 `runtimeEnabled=true` 前必须替换为可区分的 App 图形、补齐共享 App switch presentation，并通过浏览器身份护栏。
@@ -276,7 +276,7 @@ Stoka 标准业务表格统一使用 `frontend/apps/stoka/src/components/TableSy
   - 基础 CSS：`@trada/ui/styles.css`（聚合 `styles/foundation.css` 松石绿设计 token/控件/字段/登录、`styles/components.css` 面板/表单/弹窗/文字动作、`styles/shell.css` 侧栏/导航/软件切换/移动菜单/模拟提示）。各应用入口先引入 `@trada/ui/motion.css`，再 `@import '@trada/ui/styles.css'`，最后叠加本应用样式。
 - **保留各应用本地（业务相关）**：Stoka 的 `TableSystem`/`DataTable`、覆盖率组件、`ImportFlow`、状态色与表格/工作台 CSS、业务页面；FormDesk 的 `DraftWorkbench`、`DocumentPreview`、签章系统、制单/设置业务 CSS。各应用的侧栏折叠修饰类与导航分组结构因导航模型不同而各自保留（Stoka 按业务域 `nav-group`，FormDesk 主导航+账号导航 `nav-separator`），但软件切换菜单、品牌折叠、底部用户区、移动菜单、模拟提示这些一致的壳层 chrome 走共享组件。
 
-页面层不在自己代码里手写 `primary-button`、`form-grid`、`row-actions` 等控件 class，统一用上述共享组件。全库 `ui-unification-guards.test.mjs` 动态扫描六个应用并锁定不使用原生 `select` 或已退役的 native select 兼容组件；Stoka 的 `ControlSystemUsage`、`ChoiceSelectUsage` 继续覆盖应用内采用。Stoka 通过 `frontend/apps/stoka/src/components/Primitives.ts` 统一 re-export 共享基元；其余应用直接从 `@trada/ui/*` 取用。
+页面层不在自己代码里手写 `primary-button`、`form-grid`、`row-actions` 等控件 class，统一用上述共享组件。全库 `ui-unification-guards.test.mjs` 动态扫描七个应用并锁定不使用原生 `select` 或已退役的 native select 兼容组件；Stoka 的 `ControlSystemUsage`、`ChoiceSelectUsage` 继续覆盖应用内采用。Stoka 通过 `frontend/apps/stoka/src/components/Primitives.ts` 统一 re-export 共享基元；其余应用直接从 `@trada/ui/*` 取用。
 
 ### 例外治理
 
@@ -507,7 +507,7 @@ Stoka 用户客户范围属于 Stoka 本地业务权限。它可以显示在 Sto
 - 桌面默认侧栏是 `184px`，折叠是 `72px`，且有可访问的折叠/展开按钮。
 - 小屏 `1023px` 以下隐藏桌面侧栏，并显示顶部移动菜单。
 - 小屏移动菜单中仍可切换 `FormDesk / 制单`、`Stoka / 计划`、`Seal / 用印`、`Expenses / 报销`、`Richer / 管理会计`、`PassAuth / 账号`。
-- 六个运行中 App 和 Trada 应用切换器都有显式 SVG favicon 与规范标题；六 App 图形可区分，颜色、画布和圆角一致，覆盖清单从 manifest 自动派生。
+- 七个运行中 App 和 Trada 应用切换器都有显式 SVG favicon 与规范标题；七 App 图形可区分，颜色、画布和圆角一致，覆盖清单从 manifest 自动派生。
 - 页面没有重复入口、主题切换或无必要页脚控件。
 - 所有应用只使用共享松石绿主题，不存在 `data-theme` 分支或账号级主题存储。
 - 圆角符合 `8px` 面板、`6px` 控件的规则。

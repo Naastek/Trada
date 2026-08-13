@@ -20,7 +20,7 @@ Consumers import declared package entry points; deep imports from `src/` are not
 
 Add a primitive here only when at least two long-lived consumers share the same business-agnostic invariant. Keep app pages, domain state, business permissions, workflow rules, API clients, business-specific tables/drawers, and production configuration in the owning app. Similar markup alone is not a shared contract.
 
-Changes to an existing shared primitive require explicit scope confirmation, review of all six runtime-enabled frontends, and focused regression coverage. Prefer extending a narrow semantic prop or slot over exposing app CSS/class internals.
+Changes to an existing shared primitive require explicit scope confirmation, review of all seven runtime-enabled frontends, and focused regression coverage. Prefer extending a narrow semantic prop or slot over exposing app CSS/class internals.
 
 ## Non-negotiable invariants
 

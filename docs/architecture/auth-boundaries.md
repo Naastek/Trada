@@ -19,7 +19,7 @@ FormDesk、Stoka、Seal、Expenses、Richer、Calculator 和 platform host 共�
 - 登录 session 状态
 - 平台管理员标记，也就是账号类型
 - 必要的账号创建/更新时间
-- 模块访问授权，例如账号是否可以打开 FormDesk、Stoka、Seal、Expenses 或 Richer；Calculator 在运行时激活前不可授权
+- 模块访问授权，例如账号是否可以打开 FormDesk、Stoka、Seal、Expenses、Richer 或 Calculator
 - 登录失败限流桶；键只保存不可逆摘要，不保存用户提交的密码
 
 `authUserId` 是 FormDesk、Stoka、Seal、Expenses 和 Richer 之间唯一稳定的身份桥。Fapiao 生产历史数据已于 2026-08-12 永久擦除，不再参与账号擦除；工具只保留“主库、SQLite sidecar 与上传路径全部不存在即已退役”的兼容判断。
@@ -88,7 +88,7 @@ Expenses 不创建模块本地 profile 或角色表；有效角色直接由 Pass
 - `/trada/seal`：Seal 用印归档模块。
 - `/trada/expenses`：Expenses 独立报销工具。
 - `/trada/richer`：Richer 管理会计工具。
-- `/trada/calculator`：Calculator 盈利测算工具的预留路径；运行时激活前不提供生产入口。
+- `/trada/calculator`：Calculator 盈利测算工具入口。
 - `/trada/account-center`：共享账号中心。
 - `/trada/passauth/api/auth/*`：共享登录、退出、当前账号、密码和账号状态 API。
 - `/trada/passauth/api/passauth/*`：PassAuth 账号中心和模块授权 API。
@@ -97,7 +97,7 @@ Expenses 不创建模块本地 profile 或角色表；有效角色直接由 Pass
 - `/trada/seal/api/*`：Seal API。
 - `/trada/expenses/api/*`：Expenses API。
 - `/trada/richer/api/*`：Richer API。
-- `/trada/calculator/api/*`：Calculator API 的预留路径；运行时激活前不提供生产入口。
+- `/trada/calculator/api/*`：Calculator API。
 
 已退役的 `/trada/fapiao/*` 与 `/trada/fapiaorule/*` 返回 404，不提供兼容重定向或 API。
 
@@ -111,7 +111,7 @@ Expenses 不创建模块本地 profile 或角色表；有效角色直接由 Pass
 
 Expenses 不需要模块本地 profile 或角色表，必须通过 PassAuth 对应的 module-access 接口校验有效会话；普通账号还必须具有 enabled grant，平台管理员免 App grant。Expenses 只展示由 PassAuth 派生的“管理员/普通用户”角色。禁用账号、失效会话和临时密码会话始终必须被拒绝；普通账号未开通 grant 也必须被拒绝。账号中心应把“App 开通”和“需用户修改密码”分开展示。
 
-Calculator 同样不创建模块本地 profile 或角色表。当前保持 `runtimeEnabled=false`、`grantable=false`，完成独立生产路由、服务、存储、备份和冒烟验证前不得在账号中心开通。激活后普通账号必须具有 enabled Calculator grant，平台管理员免 App grant；保存记录始终按当前已验证的 `authUserId` 隔离，平台管理员也不能浏览或修改其他用户的记录。
+Calculator 同样不创建模块本地 profile 或角色表，使用独立生产路由、服务、SQLite 存储和在线部署备份。普通账号必须具有 enabled Calculator grant，平台管理员免 App grant；保存记录始终按当前已验证的 `authUserId` 隔离，平台管理员也不能浏览或修改其他用户的记录。
 
 Richer 需要独立的模块本地 profile。普通账号必须同时具有 enabled grant、active Richer profile 和本地业务角色；平台管理员按 Richer `admin` 生效，但仍需通过账号、会话和密码门禁。PassAuth 只负责开通和转发 profile/角色管理，不持久化 Richer 业务权限或财务数据。
 

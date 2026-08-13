@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-if [[ "$#" -ne 29 ]]; then
-  echo "deploy-production-remote.sh expected 29 encoded arguments, received $#" >&2
+if [[ "$#" -ne 31 ]]; then
+  echo "deploy-production-remote.sh expected 31 encoded arguments, received $#" >&2
   exit 2
 fi
 
@@ -45,6 +45,9 @@ richer_web_root="$(decode_arg "${26}")"
 richer_env_file="$(decode_arg "${27}")"
 richer_storage_dir="$(decode_arg "${28}")"
 richer_backup_dir="$(decode_arg "${29}")"
+calculator_web_root="$(decode_arg "${30}")"
+calculator_sqlite_path="$(decode_arg "${31}")"
+calculator_data_dir="$(dirname "$calculator_sqlite_path")"
 if [[ -z "$fapiaorule_storage_dir" && -n "$fapiaorule_sqlite_path" ]]; then
   fapiaorule_storage_dir="$(dirname "$fapiaorule_sqlite_path")/uploads"
 fi
@@ -74,6 +77,7 @@ require_systemd_unquoted_path TRADA_PASSAUTH_ENV_FILE "$passauth_env_file"
 require_systemd_unquoted_path TRADA_FORMDESK_AUTH_BRIDGE_ENV_FILE "$formdesk_auth_bridge_env_file"
 require_systemd_unquoted_path TRADA_SEAL_AUTH_BRIDGE_ENV_FILE "$seal_auth_bridge_env_file"
 require_systemd_unquoted_path TRADA_EXPENSES_ENV_FILE "$expenses_env_file"
+require_systemd_unquoted_path TRADA_CALCULATOR_SQLITE_PATH "$calculator_sqlite_path"
 
 richer_project="${TRADA_RICHER_COMPOSE_PROJECT:-richer}"
 richer_candidate_image="trada-richer-candidate:$release_id"
@@ -128,12 +132,14 @@ previous_current_link_present=0
 previous_nginx_present=0
 previous_seal_enabled_state="disabled"
 previous_expenses_enabled_state="disabled"
+previous_calculator_enabled_state="disabled"
 passauth_swapped=0
 selector_swapped=0
 formdesk_swapped=0
 seal_swapped=0
 expenses_swapped=0
 richer_swapped=0
+calculator_swapped=0
 passauth_unit_swapped=0
 formdesk_unit_swapped=0
 seal_unit_swapped=0
@@ -144,10 +150,12 @@ fapiaorule_unit_present=0
 fapiaorule_static_present=0
 fapiaorule_retired_static_path=""
 expenses_unit_swapped=0
+calculator_unit_swapped=0
 stoka_env_had_legacy=0
 stoka_sanitized_env=""
 expenses_data_dir_created=0
 expenses_storage_dir_created=0
+calculator_data_dir_created=0
 richer_candidate_image_built=0
 richer_stable_tag_mutated=0
 richer_rollback_tag_created=0
@@ -662,7 +670,7 @@ validate_fapiaorule_retirement_static_root() {
   }
   for protected in \
     "$remote_root" "$deploy_root" \
-    "$passauth_web_root" "$trada_selector_root" "$formdesk_web_root" "$seal_web_root" "$expenses_web_root" \
+    "$passauth_web_root" "$trada_selector_root" "$formdesk_web_root" "$seal_web_root" "$expenses_web_root" "$calculator_web_root" \
     "$fapiaorule_sqlite_path" "$(dirname -- "$fapiaorule_sqlite_path")" "$fapiaorule_storage_dir"; do
     [[ -n "$protected" ]] || continue
     if paths_overlap "$value" "$protected"; then
@@ -769,6 +777,7 @@ restore_web_roots() {
   [[ "$seal_swapped" != 1 ]] || restore_one_web_root "$seal_web_root" "$seal_old" "${seal_live_present:-1}" || status=1
   [[ "$expenses_swapped" != 1 ]] || restore_one_web_root "$expenses_web_root" "$expenses_old" "${expenses_live_present:-1}" || status=1
   [[ "$richer_swapped" != 1 ]] || restore_one_web_root "$richer_web_root" "$richer_old" "${richer_live_present:-1}" || status=1
+  [[ "$calculator_swapped" != 1 ]] || restore_one_web_root "$calculator_web_root" "$calculator_old" "${calculator_live_present:-1}" || status=1
   [[ "$fapiaorule_static_retired" != 1 ]] || restore_fapiaorule_static_root || status=1
   return "$status"
 }
@@ -776,7 +785,7 @@ restore_web_roots() {
 restore_systemd_units() {
   local service live old live_was_present_variable live_was_present
   local status=0
-  for service in passauth formdesk seal expenses; do
+  for service in passauth formdesk seal expenses calculator; do
     local flag="${service}_unit_swapped"
     [[ "${!flag}" == 1 ]] || continue
     live="$systemd_unit_dir/$service.service"
@@ -787,6 +796,7 @@ restore_systemd_units() {
       sudo rm -f -- "$live" || status=1
       sudo mv -- "$old" "$live" || status=1
     elif [[ "$live_was_present" != 1 ]]; then
+      sudo systemctl disable --now "$service" >/dev/null 2>&1 || status=1
       sudo rm -f -- "$live" || status=1
     fi
   done
@@ -811,6 +821,9 @@ restore_systemd_units() {
     restore_service_state fapiaorule || status=1
   fi
   restore_service_state expenses || status=1
+  if [[ "$(sed -n '1p' "$rollback_root/calculator.state")" != not-found ]]; then
+    restore_service_state calculator || status=1
+  fi
   return "$status"
 }
 
@@ -910,7 +923,7 @@ install_final_nginx() {
 verify_previous_services() {
   local service active
   local status=0
-  for service in passauth formdesk seal fapiaorule expenses; do
+  for service in passauth formdesk seal fapiaorule expenses calculator; do
     active="$(sed -n '2p' "$rollback_root/$service.state")"
     if [[ "$active" == active ]]; then sudo systemctl is-active --quiet "$service" || status=1; fi
   done
@@ -925,6 +938,9 @@ verify_previous_services() {
   fi
   if [[ "$(sed -n '2p' "$rollback_root/expenses.state")" == active ]]; then
     wait_for_expenses_health rollback-expenses http://127.0.0.1:8794/internal/platform/health || status=1
+  fi
+  if [[ "$(sed -n '2p' "$rollback_root/calculator.state")" == active ]]; then
+    wait_for_http_status rollback-calculator http://127.0.0.1:8796/api/bootstrap '401' || status=1
   fi
   if [[ "$previous_richer_running" == 1 ]]; then
     wait_for_http_status rollback-richer http://127.0.0.1:8795/api/health '200' || status=1
@@ -972,8 +988,8 @@ rollback_deployment() {
 cleanup_failed_release() {
   local cleanup_status=0 path
   for path in \
-    "${passauth_stage:-}" "${selector_stage:-}" "${formdesk_stage:-}" "${seal_stage:-}" "${expenses_stage:-}" "${richer_stage:-}" \
-    "${passauth_unit_stage:-}" "${formdesk_unit_stage:-}" "${seal_unit_stage:-}" "${expenses_unit_stage:-}" \
+    "${passauth_stage:-}" "${selector_stage:-}" "${formdesk_stage:-}" "${seal_stage:-}" "${expenses_stage:-}" "${richer_stage:-}" "${calculator_stage:-}" \
+    "${passauth_unit_stage:-}" "${formdesk_unit_stage:-}" "${seal_unit_stage:-}" "${expenses_unit_stage:-}" "${calculator_unit_stage:-}" \
     "${stoka_sanitized_env:-}"; do
     [[ -z "$path" ]] && continue
     sudo rm -rf -- "$path" || cleanup_status=1
@@ -982,6 +998,7 @@ cleanup_failed_release() {
   rm -rf -- "$deployment_backup_stage" || cleanup_status=1
   [[ "$expenses_storage_dir_created" == 1 ]] && sudo rmdir -- "$expenses_storage_dir" 2>/dev/null || true
   [[ "$expenses_data_dir_created" == 1 ]] && sudo rmdir -- "$expenses_data_dir" 2>/dev/null || true
+  [[ "$calculator_data_dir_created" == 1 ]] && sudo rmdir -- "$calculator_data_dir" 2>/dev/null || true
   rm -rf -- "$incoming_release" "$release_root" "$rollback_root" || cleanup_status=1
   if [[ "$stoka_candidate_image_built" == 1 ]] &&
     ! sudo docker image rm "$stoka_candidate_image" >/dev/null 2>&1; then
@@ -1008,12 +1025,13 @@ cleanup_failed_release() {
 
 cleanup_success_artifacts() {
   local cleanup_status=0 path
-  for path in "$passauth_old" "$selector_old" "$formdesk_old" "$seal_old" "$expenses_old" "$richer_old" \
+  for path in "$passauth_old" "$selector_old" "$formdesk_old" "$seal_old" "$expenses_old" "$richer_old" "$calculator_old" \
     "$systemd_unit_dir/.passauth.service.trada-old-$release_id" \
     "$systemd_unit_dir/.formdesk.service.trada-old-$release_id" \
     "$systemd_unit_dir/.seal.service.trada-old-$release_id" \
     "$systemd_unit_dir/.fapiaorule.service.trada-retired-$release_id" \
-    "$systemd_unit_dir/.expenses.service.trada-old-$release_id"; do
+    "$systemd_unit_dir/.expenses.service.trada-old-$release_id" \
+    "$systemd_unit_dir/.calculator.service.trada-old-$release_id"; do
     sudo rm -rf -- "$path" || cleanup_status=1
   done
   if [[ "$fapiaorule_static_retired" == 1 ]]; then
@@ -1216,6 +1234,7 @@ printf "%s" "$sqlite_path"
 create_deployment_backups() {
   local passauth_sqlite_path="$1"
   local expenses_backup_created=1
+  local calculator_backup_created=1
   [[ ! -e "$deployment_backup_root" ]] || { echo "Deployment backup already exists: $deployment_backup_root" >&2; return 1; }
   rm -rf -- "$deployment_backup_stage"
   install -d -m 700 -- "$deployment_backups_root" "$deployment_backup_stage"
@@ -1268,6 +1287,17 @@ NODE
     fi
   fi
 
+  if [[ ! -e "$calculator_sqlite_path" ]]; then
+    echo "Skipping Calculator deployment backup: database is not initialized yet ($calculator_sqlite_path)"
+    calculator_backup_created=0
+  else
+    node "$release_root/scripts/ops/create-deploy-backups.mjs" sqlite \
+      --source "$calculator_sqlite_path" \
+      --destination "$deployment_backup_stage/calculator.sqlite" \
+      --database-identity calculator \
+      --required-table calculator_saved_calculations
+  fi
+
   if ! (
     umask 077
     sudo docker compose -p "$stoka_project" \
@@ -1285,6 +1315,9 @@ NODE
   local manifest_args=(manifest --directory "$deployment_backup_stage" --operation "production-deploy:$release_id")
   if [[ "$expenses_backup_created" -eq 0 ]]; then
     manifest_args+=(--optional-database-identities expenses)
+  fi
+  if [[ "$calculator_backup_created" -eq 0 ]]; then
+    manifest_args+=(--optional-database-identities calculator)
   fi
   node "$release_root/scripts/ops/create-deploy-backups.mjs" "${manifest_args[@]}"
   [[ -s "$deployment_backup_stage/backup-manifest.json" ]] || { echo 'Deployment backup manifest is missing' >&2; return 1; }
@@ -1322,6 +1355,7 @@ stage_web_root "$release_root/frontend/apps/formdesk/dist" "$formdesk_web_root" 
 stage_web_root "$release_root/frontend/apps/seal/dist" "$seal_web_root" seal
 stage_web_root "$release_root/frontend/apps/expenses/dist" "$expenses_web_root" expenses
 stage_web_root "$release_root/frontend/apps/richer/dist" "$richer_web_root" richer
+stage_web_root "$release_root/frontend/apps/calculator/dist" "$calculator_web_root" calculator
 
 release_root_unit="$(systemd_escape "$release_root")"
 passauth_env_file_unit="$(systemd_escape "$passauth_env_file")"
@@ -1335,6 +1369,7 @@ seal_auth_bridge_env_file_unit="$(systemd_escape "$seal_auth_bridge_env_file")"
 expenses_sqlite_path_unit="$(systemd_escape "$expenses_sqlite_path")"
 expenses_storage_dir_unit="$(systemd_escape "$expenses_storage_dir")"
 expenses_env_file_unit="$(systemd_escape "$expenses_env_file")"
+calculator_sqlite_path_unit="$(systemd_escape "$calculator_sqlite_path")"
 sudo install -d -- "$systemd_unit_dir"
 systemd_unit_stage_dir="$systemd_unit_dir/.trada-stage-$release_id"
 sudo install -d -m 700 -- "$systemd_unit_stage_dir"
@@ -1342,6 +1377,7 @@ passauth_unit_stage="$systemd_unit_stage_dir/passauth.service"
 formdesk_unit_stage="$systemd_unit_stage_dir/formdesk.service"
 seal_unit_stage="$systemd_unit_stage_dir/seal.service"
 expenses_unit_stage="$systemd_unit_stage_dir/expenses.service"
+calculator_unit_stage="$systemd_unit_stage_dir/calculator.service"
 
 # Final atomic target: sudo tee /etc/systemd/system/passauth.service
 sudo tee "$passauth_unit_stage" >/dev/null <<PASSAUTH_UNIT
@@ -1462,12 +1498,44 @@ WantedBy=multi-user.target
 EXPENSES_UNIT
 # EXPENSES_UNIT_CONTENT_END
 
-sudo systemd-analyze verify \
-  "$passauth_unit_stage" "$formdesk_unit_stage" "$seal_unit_stage" "$expenses_unit_stage"
+# CALCULATOR_UNIT_CONTENT
+sudo tee "$calculator_unit_stage" >/dev/null <<CALCULATOR_UNIT
+[Unit]
+Description=Calculator API
+After=network.target passauth.service
+Wants=passauth.service
+[Service]
+Type=simple
+User=ubuntu
+Group=ubuntu
+UMask=0077
+WorkingDirectory=$release_root_unit
+Environment=NODE_ENV=production
+Environment=HOST=127.0.0.1
+Environment=PORT=8796
+Environment="SQLITE_PATH=$calculator_sqlite_path_unit"
+Environment=PLATFORM_AUTH_MODE=required
+Environment=PLATFORM_AUTH_VERIFY_URL=http://127.0.0.1:5176
+Environment=PLATFORM_SESSION_COOKIE_NAME=passauth_session
+ExecStart=/usr/bin/npm --workspace ./backend/apps/calculator run start
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ReadWritePaths="$(systemd_escape "$calculator_data_dir")" /tmp
+[Install]
+WantedBy=multi-user.target
+CALCULATOR_UNIT
+# CALCULATOR_UNIT_CONTENT_END
 
-for service in passauth formdesk seal fapiaorule expenses; do capture_service_state "$service"; done
+sudo systemd-analyze verify \
+  "$passauth_unit_stage" "$formdesk_unit_stage" "$seal_unit_stage" "$expenses_unit_stage" "$calculator_unit_stage"
+
+for service in passauth formdesk seal fapiaorule expenses calculator; do capture_service_state "$service"; done
 previous_seal_enabled_state="$(sed -n '1p' "$rollback_root/seal.state")"
 previous_expenses_enabled_state="$(sed -n '1p' "$rollback_root/expenses.state")"
+previous_calculator_enabled_state="$(sed -n '1p' "$rollback_root/calculator.state")"
 preflight_fapiaorule_retirement
 if sudo test -e "$nginx_site"; then
   sudo cp -p -- "$nginx_site" "$rollback_root/nginx.site"
@@ -1516,6 +1584,12 @@ elif sudo test -e "$systemd_unit_dir/expenses.service"; then
   echo 'Existing Expenses unit is inactive; refusing deployment.' >&2
   exit 1
 fi
+if sudo systemctl is-active --quiet calculator; then
+  wait_for_http_status baseline-calculator http://127.0.0.1:8796/api/bootstrap '401'
+elif sudo test -e "$systemd_unit_dir/calculator.service"; then
+  echo 'Existing Calculator unit is inactive; refusing deployment.' >&2
+  exit 1
+fi
 wait_for_http_status baseline-stoka http://127.0.0.1:3000/api/health '200'
 if [[ "$previous_richer_running" == 1 ]]; then
   wait_for_http_status baseline-richer http://127.0.0.1:8795/api/health '200'
@@ -1555,6 +1629,20 @@ if ! sudo test -d "$expenses_storage_dir"; then
 fi
 sudo -u ubuntu test -w "$expenses_storage_dir" || {
   echo "Expenses storage directory must be writable by ubuntu: $expenses_storage_dir" >&2
+  exit 1
+}
+
+[[ "$calculator_data_dir" == /* ]] || { echo "Calculator data directory must be absolute: $calculator_data_dir" >&2; exit 2; }
+if sudo test -L "$calculator_data_dir"; then
+  echo "Calculator data directory must not be a symbolic link: $calculator_data_dir" >&2
+  exit 1
+fi
+if ! sudo test -d "$calculator_data_dir"; then
+  calculator_data_dir_created=1
+  sudo install -d -o ubuntu -g ubuntu -m 700 -- "$calculator_data_dir"
+fi
+sudo -u ubuntu test -w "$calculator_data_dir" || {
+  echo "Calculator data directory must be writable by ubuntu: $calculator_data_dir" >&2
   exit 1
 }
 
@@ -1610,8 +1698,10 @@ swap_web_root "$expenses_web_root" "$expenses_stage" "$expenses_old" expenses_sw
 checkpoint after-expenses-swap
 swap_web_root "$richer_web_root" "$richer_stage" "$richer_old" richer_swapped
 checkpoint after-richer-swap
+swap_web_root "$calculator_web_root" "$calculator_stage" "$calculator_old" calculator_swapped
+checkpoint after-calculator-swap
 
-for service in passauth formdesk seal expenses; do
+for service in passauth formdesk seal expenses calculator; do
   live="$systemd_unit_dir/$service.service"
   stage_variable="${service}_unit_stage"
   old="$systemd_unit_dir/.$service.service.trada-old-$release_id"
@@ -1638,15 +1728,18 @@ remove_legacy_stoka_initial_admin_password
 run_with_stoka_lock_watchdog sudo systemctl daemon-reload
 run_with_stoka_lock_watchdog sudo systemctl enable seal >/dev/null
 run_with_stoka_lock_watchdog sudo systemctl enable expenses >/dev/null
-run_with_stoka_lock_watchdog sudo systemctl restart passauth formdesk seal expenses
+run_with_stoka_lock_watchdog sudo systemctl enable calculator >/dev/null
+run_with_stoka_lock_watchdog sudo systemctl restart passauth formdesk seal expenses calculator
 run_with_stoka_lock_watchdog wait_for_systemd passauth
 run_with_stoka_lock_watchdog wait_for_systemd formdesk
 run_with_stoka_lock_watchdog wait_for_systemd seal
 run_with_stoka_lock_watchdog wait_for_systemd expenses
+run_with_stoka_lock_watchdog wait_for_systemd calculator
 run_with_stoka_lock_watchdog wait_for_http_status passauth http://127.0.0.1:5176/api/auth/me '200'
 run_with_stoka_lock_watchdog wait_for_http_status formdesk http://127.0.0.1:8791/api/bootstrap '401'
 run_with_stoka_lock_watchdog wait_for_http_status seal http://127.0.0.1:8792/api/bootstrap '401'
 run_with_stoka_lock_watchdog wait_for_expenses_health expenses http://127.0.0.1:8794/internal/platform/health
+run_with_stoka_lock_watchdog wait_for_http_status calculator http://127.0.0.1:8796/api/bootstrap '401'
 if sudo systemctl is-active --quiet fapiaorule; then
   echo 'Retired Fapiao service is still active after unit removal.' >&2
   exit 1
@@ -1690,6 +1783,8 @@ run_with_stoka_lock_watchdog wait_for_http_status stoka-edge https://127.0.0.1/t
 run_with_stoka_lock_watchdog wait_for_http_status seal-edge https://127.0.0.1/trada/seal/ '200' insecure
 run_with_stoka_lock_watchdog wait_for_http_status expenses-edge https://127.0.0.1/trada/expenses/ '200' insecure
 run_with_stoka_lock_watchdog wait_for_http_status richer-edge https://127.0.0.1/trada/richer/ '200' insecure
+run_with_stoka_lock_watchdog wait_for_http_status calculator-edge https://127.0.0.1/trada/calculator/ '200' insecure
+run_with_stoka_lock_watchdog wait_for_http_status calculator-api-edge https://127.0.0.1/trada/calculator/api/bootstrap '401' insecure
 run_with_stoka_lock_watchdog wait_for_http_status public-trada-selector "$public_origin/trada/" '200'
 run_with_stoka_lock_watchdog wait_for_http_status public-passauth "$public_origin/trada/passauth/" '200'
 run_with_stoka_lock_watchdog wait_for_http_status public-formdesk "$public_origin/trada/formdesk/" '200'
@@ -1697,6 +1792,8 @@ run_with_stoka_lock_watchdog wait_for_http_status public-stoka "$public_origin/t
 run_with_stoka_lock_watchdog wait_for_http_status public-seal "$public_origin/trada/seal/" '200'
 run_with_stoka_lock_watchdog wait_for_http_status public-expenses "$public_origin/trada/expenses/" '200'
 run_with_stoka_lock_watchdog wait_for_http_status public-richer "$public_origin/trada/richer/" '200'
+run_with_stoka_lock_watchdog wait_for_http_status public-calculator "$public_origin/trada/calculator/" '200'
+run_with_stoka_lock_watchdog wait_for_http_status public-calculator-api "$public_origin/trada/calculator/api/bootstrap" '401'
 run_with_stoka_lock_watchdog wait_for_http_status public-fapiao-retired "$public_origin/trada/fapiao/" '404'
 run_with_stoka_lock_watchdog wait_for_http_status public-fapiaorule-retired "$public_origin/trada/fapiaorule/" '404'
 assert_stoka_deploy_locks_held

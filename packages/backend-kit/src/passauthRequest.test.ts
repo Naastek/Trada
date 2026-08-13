@@ -96,12 +96,13 @@ describe('PassAuth module-access request seam', () => {
     })
   })
 
-  it('fails closed for Calculator until its manifest grant is activated', async () => {
-    const verifyPlatformAccess = vi.fn()
-    await expect(authenticatePassAuthModuleRequest({
+  it('verifies Calculator through the activated manifest grant', async () => {
+    const verifyPlatformAccess = vi.fn(async () => ({ accountId: 'auth-user-4', moduleKey: 'calculator' as const }))
+    const access = await authenticatePassAuthModuleRequest({
       cookieHeader: 'passauth_session=session-calculator', moduleKey: 'calculator', platformAuthMode: 'required', verifyPlatformAccess,
       createHttpError: (status, message) => new HttpError(status, message), appLabel: 'Calculator 计算',
-    })).rejects.toMatchObject({ status: 503, message: 'Calculator 计算 尚未开放模块授权' })
-    expect(verifyPlatformAccess).not.toHaveBeenCalled()
+    })
+    expect(access).toMatchObject({ accountId: 'auth-user-4', moduleKey: 'calculator' })
+    expect(verifyPlatformAccess).toHaveBeenCalledWith({ moduleKey: 'calculator', sessionToken: 'session-calculator', debugToken: undefined })
   })
 })

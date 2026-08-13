@@ -53,10 +53,10 @@ test('current UI governance follows the runtime-enabled app manifest', async () 
   const activeLabels = manifest.apps.filter((app) => app.runtimeEnabled && app.frontend).map((app) => app.label)
   const currentDocs = [designSystem, reviewChecklist, regressionChecklist].join('\n')
 
-  assert.equal(activeLabels.length, 6)
+  assert.equal(activeLabels.length, 7)
   for (const label of activeLabels) assert.match(designSystem, new RegExp(`\\b${label}\\b`))
   assert.doesNotMatch(currentDocs, /五应用|五个应用|全部 5 个应用|5 个应用/)
-  assert.match(reviewChecklist, /全部 6 个运行中应用/)
+  assert.match(reviewChecklist, /全部 7 个运行中应用/)
   assert.match(regressionChecklist, /七应用/)
 })
 

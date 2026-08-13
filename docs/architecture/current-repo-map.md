@@ -2,7 +2,7 @@
 
 ## 1. Monorepo Overview
 
-Trada is an npm workspaces monorepo with six runtime-enabled frontend/backend application pairs. The machine-readable source of truth is `packages/shared/src/app-manifest.json`.
+Trada is an npm workspaces monorepo with seven runtime-enabled frontend/backend application pairs. The machine-readable source of truth is `packages/shared/src/app-manifest.json`.
 
 | App | Frontend | Backend | Persistence / primary ownership |
 | --- | --- | --- | --- |

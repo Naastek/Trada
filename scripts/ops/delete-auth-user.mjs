@@ -5780,6 +5780,87 @@ function recoverExpensesQuarantineBeforeBackup({
   }
 }
 
+function calculatorTargetRows(db, authUserId) {
+  return db.prepare(
+    'select * from calculator_saved_calculations where owner_auth_user_id = ? order by id',
+  ).all(normalizeAuthUserId(authUserId))
+}
+
+function calculatorTargetFingerprint(db, authUserId) {
+  return targetSnapshotFingerprint('calculator-target-v1', calculatorTargetRows(db, authUserId))
+}
+
+function inspectCalculatorDeletion(sqlitePath, authUserId, { required = false } = {}) {
+  if (typeof sqlitePath !== 'string' || sqlitePath.length === 0 || !pathEntryExistsNoFollow(sqlitePath)) {
+    if (required) throw new Error(`Calculator database does not exist: ${sqlitePath || '<unset>'}`)
+    return { skipped: true, savedCalculations: 0 }
+  }
+  const db = openSqlite(sqlitePath, {
+    databaseIdentity: 'Calculator account erasure',
+    readOnly: true,
+  })
+  try {
+    if (!sqliteTableExists(db, 'calculator_saved_calculations')) {
+      throw new Error('Calculator account erasure schema identity is missing calculator_saved_calculations')
+    }
+    return { skipped: false, savedCalculations: calculatorTargetRows(db, authUserId).length }
+  } finally {
+    db.close()
+  }
+}
+
+function backupCalculatorErasureAdapter({ options, paths }) {
+  if (
+    typeof options.calculatorSqlite !== 'string'
+    || options.calculatorSqlite.length === 0
+    || !pathEntryExistsNoFollow(options.calculatorSqlite)
+  ) return { calculator: null }
+  return {
+    calculator: {
+      ...backupSqliteDatabase(options.calculatorSqlite, paths.calculator, {
+        databaseIdentity: 'calculator',
+        requiredTable: 'calculator_saved_calculations',
+      }),
+      databaseIdentity: 'calculator',
+      format: 'sqlite3',
+      schemaIdentity: 'calculator_saved_calculations',
+      source: 'calculator-sqlite',
+    },
+  }
+}
+
+export function purgeCalculatorSqlite({ sqlitePath, authUserId, apply, metadataBackupPath }) {
+  const inspection = inspectCalculatorDeletion(sqlitePath, authUserId)
+  if (inspection.skipped || !apply) return inspection
+  if (!metadataBackupPath) throw new Error('Calculator deletion requires its verified SQLite backup')
+  const backup = openSqlite(metadataBackupPath, {
+    databaseIdentity: 'Calculator account erasure backup',
+    readOnly: true,
+  })
+  const db = openSqlite(sqlitePath, { databaseIdentity: 'Calculator account erasure' })
+  try {
+    const expectedFingerprint = calculatorTargetFingerprint(backup, authUserId)
+    return runTransaction(db, () => {
+      const currentRows = calculatorTargetRows(db, authUserId)
+      if (currentRows.length === 0) {
+        return { skipped: false, savedCalculations: 0 }
+      }
+      if (targetSnapshotFingerprint('calculator-target-v1', currentRows) !== expectedFingerprint) {
+        throw new Error('Calculator target changed after its deletion backup was captured')
+      }
+      db.prepare('delete from calculator_saved_calculations where owner_auth_user_id = ?')
+        .run(normalizeAuthUserId(authUserId))
+      if (calculatorTargetRows(db, authUserId).length !== 0) {
+        throw new Error('Calculator account erasure postcondition failed')
+      }
+      return inspection
+    })
+  } finally {
+    db.close()
+    backup.close()
+  }
+}
+
 function backupFapiaoErasureAdapter({
   options,
   paths,
@@ -5882,6 +5963,10 @@ function backupExpensesErasureAdapter({ options, paths }) {
 // The orchestrator owns only deletion invariants. Each App adapter owns its local
 // tables, files, and retention semantics; no App business code is shared here.
 const ACCOUNT_ERASURE_ADAPTERS = Object.freeze([
+  {
+    key: 'calculator',
+    backup: backupCalculatorErasureAdapter,
+  },
   {
     key: 'fapiaorule',
     backup: backupFapiaoErasureAdapter,
@@ -6729,7 +6814,7 @@ export function backupSqliteDatabase(sqlitePath, backupPath, identity = undefine
 export function parseArgs(argv) {
   const [mode, ...rest] = argv
   if (!['dry-run', 'apply'].includes(mode)) {
-    throw new Error('Usage: node scripts/ops/delete-auth-user.mjs <dry-run|apply> --auth-user-id <auth-user-id> [--platform-sqlite path] [--formdesk-sqlite path] [--seal-sqlite path] [--fapiaorule-sqlite path] [--fapiaorule-storage-dir path] [--expenses-sqlite path] [--expenses-storage-dir path]')
+    throw new Error('Usage: node scripts/ops/delete-auth-user.mjs <dry-run|apply> --auth-user-id <auth-user-id> [--platform-sqlite path] [--formdesk-sqlite path] [--seal-sqlite path] [--fapiaorule-sqlite path] [--fapiaorule-storage-dir path] [--expenses-sqlite path] [--expenses-storage-dir path] [--calculator-sqlite path]')
   }
 
   const defaultFapiaoruleSqlite = defaultSqlitePath(
@@ -6761,6 +6846,10 @@ export function parseArgs(argv) {
       'uploads',
     ),
     expensesSqlite: defaultExpensesSqlite,
+    calculatorSqlite: process.env.CALCULATOR_SQLITE_PATH
+      || process.env.TRADA_CALCULATOR_SQLITE_PATH
+      || path.join(repoRoot, 'backend/apps/calculator/data/calculator.sqlite'),
+    calculatorRequired: Boolean(process.env.CALCULATOR_SQLITE_PATH || process.env.TRADA_CALCULATOR_SQLITE_PATH),
     expensesStorageDir: process.env.EXPENSES_STORAGE_DIR || path.join(
       path.dirname(defaultExpensesSqlite),
       'uploads',
@@ -6803,6 +6892,9 @@ export function parseArgs(argv) {
     } else if (arg === '--expenses-storage-dir') {
       options.expensesStorageDir = next()
       expensesStorageDirFlag = true
+    } else if (arg === '--calculator-sqlite') {
+      options.calculatorSqlite = next()
+      options.calculatorRequired = true
     } else if (arg === '--backup-dir') options.backupDir = next()
     else if (arg === '--skip-stoka') options.stokaMode = 'none'
     else if (arg === '--stoka-compose-dir') options.stokaComposeDir = next()
@@ -6911,6 +7003,7 @@ export function backupBeforeApply(
     fapiaoruleFiles: path.join(options.backupDir, `fapiaorule-batch-files-${stamp}.sqlite`),
     expenses: path.join(options.backupDir, `expenses-${stamp}.sqlite`),
     expensesFiles: path.join(options.backupDir, `expenses-batch-files-${stamp}.sqlite`),
+    calculator: path.join(options.backupDir, `calculator-${stamp}.sqlite`),
     stoka: options.stokaMode === 'docker' ? path.join(options.backupDir, `stoka-${stamp}.sql`) : null,
   }
 
@@ -6949,6 +7042,7 @@ export function backupBeforeApply(
     fapiaoruleFiles: null,
     expenses: null,
     expensesFiles: null,
+    calculator: null,
     stoka: null,
   }
   for (const adapter of ACCOUNT_ERASURE_ADAPTERS) {
@@ -7006,6 +7100,7 @@ const ACCOUNT_ERASURE_ARTIFACT_IDENTITIES = Object.freeze({
   fapiaoruleFiles: ['fapiaorule-files', 'sqlite3', 'fapiaorule_deleted_batch_files', 'fapiaorule-storage'],
   expenses: ['expenses', 'sqlite3', 'expenses_audit_logs', 'expenses-sqlite'],
   expensesFiles: ['expenses-files', 'sqlite3', 'expenses_deleted_batch_files', 'expenses-storage'],
+  calculator: ['calculator', 'sqlite3', 'calculator_saved_calculations', 'calculator-sqlite'],
   stoka: ['stoka', 'postgresql-plain', 'stoka-critical-v1', 'stoka-postgres'],
 })
 
@@ -7503,12 +7598,17 @@ function validateAccountErasureBackupSet(options) {
     throw new Error('Account erasure backup manifest identity is invalid')
   }
   const requiredKeys = ['platform', 'formdesk', 'seal', 'expenses']
+  if (
+    typeof options.calculatorSqlite === 'string'
+    && options.calculatorSqlite.length > 0
+    && pathEntryExistsNoFollow(options.calculatorSqlite)
+  ) requiredKeys.push('calculator')
   if (!inspectFapiaoRetirementState(options).retired) requiredKeys.push('fapiaorule')
   if (options.stokaMode === 'docker') requiredKeys.push('stoka')
   for (const key of requiredKeys) {
     if (!manifest.artifacts?.[key]) throw new Error(`Account erasure backup manifest is missing ${key}`)
   }
-  const allowedKeys = new Set([...requiredKeys, 'fapiaoruleFiles', 'expensesFiles'])
+  const allowedKeys = new Set([...requiredKeys, 'fapiaoruleFiles', 'expensesFiles', 'calculator'])
   for (const key of Object.keys(manifest.artifacts ?? {})) {
     if (!allowedKeys.has(key)) throw new Error(`Account erasure backup manifest has an unknown artifact: ${key}`)
   }
@@ -7553,7 +7653,7 @@ function validateAccountErasureBackupSet(options) {
     }
     artifacts[key] = { ...entry, path: artifactPath }
   }
-  for (const optionalKey of ['fapiaoruleFiles', 'expensesFiles', 'stoka']) {
+  for (const optionalKey of ['fapiaoruleFiles', 'expensesFiles', 'calculator', 'stoka']) {
     if (!Object.hasOwn(artifacts, optionalKey)) artifacts[optionalKey] = null
   }
   return {
@@ -7642,6 +7742,9 @@ function inspectAccountErasureTargets(options) {
       storageDir: options.expensesStorageDir,
       authUserId: options.authUserId,
       apply: false,
+    }),
+    calculator: inspectCalculatorDeletion(options.calculatorSqlite, options.authUserId, {
+      required: options.calculatorRequired,
     }),
     stoka: null,
     stokaTargetSnapshot: null,
@@ -7793,6 +7896,12 @@ function runAccountErasurePhase(phase, { backups, checkpoint, options }) {
     return result
   }
   if (phase === 'platform') {
+    purgeCalculatorSqlite({
+      sqlitePath: options.calculatorSqlite,
+      authUserId: options.authUserId,
+      apply: true,
+      metadataBackupPath: backups.artifacts.calculator?.path ?? null,
+    })
     return purgePlatformSqlite({
       sqlitePath: options.platformSqlite,
       authUserId: options.authUserId,
@@ -7945,6 +8054,9 @@ export function runCli(options) {
     seal: checkpoint.results.seal,
     fapiaorule: checkpoint.results.fapiaorule,
     expenses: checkpoint.results.expenses,
+    calculator: inspectCalculatorDeletion(options.calculatorSqlite, options.authUserId, {
+      required: options.calculatorRequired,
+    }),
     stoka: checkpoint.stokaEnabled ? checkpoint.results.stoka : null,
   }
 }

@@ -21,7 +21,7 @@ describe('Calculator service', () => {
   it('reports the manifest runtime state from health', async () => {
     const repository = createRepository(':memory:'); repositories.push(repository)
     const response = await request(createApp(repository, { authOverride: actor })).get('/api/health').expect(200)
-    expect(response.body).toEqual({ status: 'ok', app: 'calculator', runtimeEnabled: false })
+    expect(response.body).toEqual({ status: 'ok', app: 'calculator', runtimeEnabled: true })
   })
 
   it('calculates purchase prepayment, sales receivable, freight and contract profit', () => {
