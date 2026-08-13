@@ -127,7 +127,7 @@ type Selection = {
   contract?: LegalContract;
   document?: BusinessDocument;
 };
-const NAV_GROUPS = ["经营决策", "业务作业", "资料与治理"] as const;
+const NAV_GROUPS = ["经营决策", "业务中心", "资料与治理"] as const;
 type NavGroup = (typeof NAV_GROUPS)[number];
 const NAV: Array<{
   view: View;
@@ -138,10 +138,10 @@ const NAV: Array<{
 }> = [
   { view: "overview", label: "工作台", icon: LayoutDashboard, group: "经营决策" },
   { view: "analysis", label: "经营分析", icon: BarChart3, group: "经营决策" },
-  { view: "business", label: "业务中心", icon: BookOpenCheck, group: "业务作业" },
-  { view: "contracts", label: "合同台账", icon: FileText, group: "业务作业" },
-  { view: "operations", label: "订单", icon: Activity, group: "业务作业" },
-  { view: "settlements", label: "对账单", icon: ReceiptText, group: "业务作业" },
+  { view: "business", label: "业务台账", icon: BookOpenCheck, group: "业务中心" },
+  { view: "contracts", label: "合同台账", icon: FileText, group: "业务中心" },
+  { view: "operations", label: "订单", icon: Activity, group: "业务中心" },
+  { view: "settlements", label: "对账单", icon: ReceiptText, group: "业务中心" },
   { view: "masterData", label: "资料中心", icon: Building2, group: "资料与治理" },
   { view: "access", label: "权限与审计", icon: ShieldCheck, group: "资料与治理", gated: "audit" },
   { view: "settings", label: "系统设置", icon: Settings, group: "资料与治理", gated: "apiSettings" },
@@ -411,7 +411,10 @@ export default function App() {
   );
   const navigationGroups = NAV_GROUPS.map((group) => {
     const items = nav.filter((item) => item.group === group);
-    return items.length ? <section className="richer-nav-group" key={group} aria-label={group}><span className="richer-nav-group__label">{group}</span>{items.map(navigationItem)}</section> : null;
+    const className = group === "业务中心"
+      ? "richer-nav-group richer-nav-group--business-center"
+      : "richer-nav-group";
+    return items.length ? <section className={className} key={group} aria-label={group}><span className="richer-nav-group__label">{group}</span>{items.map(navigationItem)}</section> : null;
   });
   const navigation = (
     <nav aria-label="Richer 主导航" className="nav-list richer-nav">
@@ -890,7 +893,7 @@ function OverviewView({
       view: "masterData" as View,
     },
     {
-      label: "业务中心",
+      label: "业务台账",
       value: `${activeDeals} 笔进行中`,
       ready: boot.deals.length > 0,
       view: "business" as View,
@@ -1551,7 +1554,7 @@ function DealsView({
         actions={
           <div className="richer-header-tools">
             <SearchField
-              ariaLabel="搜索业务中心"
+              ariaLabel="搜索业务台账"
               placeholder="搜索客户、编码或品名"
               value={query}
               onValueChange={setQuery}
@@ -1576,7 +1579,7 @@ function DealsView({
             {rows.length === 0 ? (
               <TableEmptyState
                 colSpan={8}
-                title={query ? "没有匹配的业务" : "业务中心暂无记录"}
+                title={query ? "没有匹配的业务" : "业务台账暂无记录"}
                 message={query ? "请调整搜索条件。" : "先新建业务，业务形成订单后会自动进入经营分析。"}
               />
             ) : rows.map((row) => {
@@ -3002,7 +3005,7 @@ function WorkflowModal({
               {(["purchase", "sale"] as const).map((direction) => <button key={direction} id={`contract-tab-${direction}`} type="button" role="tab" aria-controls={`contract-panel-${direction}`} aria-selected={form.contractDirection === direction} tabIndex={form.contractDirection === direction ? 0 : -1} className={form.contractDirection === direction ? "is-active" : ""} onClick={() => switchContractDirection(direction)} onKeyDown={(event) => onContractTabKeyDown(event, direction)}>{direction === "purchase" ? "采购合同" : "销售合同"}<span>{contractSaveStatus[direction] === "saved" ? "已保存" : contractSaveStatus[direction] === "saved_missing_attachment" ? "附件待补" : "待填写"}</span></button>)}
             </div>
             <p className="sr-only" aria-live="polite">采购合同：{contractSaveStatus.purchase === "saved" ? "已保存" : contractSaveStatus.purchase === "saved_missing_attachment" ? "已保存，附件待补" : "待填写"}；销售合同：{contractSaveStatus.sale === "saved" ? "已保存" : contractSaveStatus.sale === "saved_missing_attachment" ? "已保存，附件待补" : "待填写"}</p>
-            <div id={`contract-panel-${form.contractDirection}`} role="tabpanel" aria-labelledby={`contract-tab-${form.contractDirection}`}><Stack compact>{selection.deal ? <DisplayField label="关联业务" value={dealDisplayName(selection.deal)} hint="从业务中心发起，关联业务不可修改" /> : <SelectField label="关联业务" required options={dealOptions} value={sharedContractDealId} onChange={(value) => { recognitionRequestId.current += 1; setSharedContractDealId(value); setRecognitionOpen(false); setRecognizing(false); setRecognitionText(""); setRecognitionError(""); setContractRecognition(null); setRecognitionApplied(false); setContractDrafts((current) => ({ purchase: { ...current.purchase, dealId: value }, sale: { ...current.sale, dealId: value, contractPartyId: "" } })); setForm((current) => ({ ...current, dealId: value, contractPartyId: current.contractDirection === "sale" ? "" : current.contractPartyId })); }} />}
+            <div id={`contract-panel-${form.contractDirection}`} role="tabpanel" aria-labelledby={`contract-tab-${form.contractDirection}`}><Stack compact>{selection.deal ? <DisplayField label="关联业务" value={dealDisplayName(selection.deal)} hint="从业务台账发起，关联业务不可修改" /> : <SelectField label="关联业务" required options={dealOptions} value={sharedContractDealId} onChange={(value) => { recognitionRequestId.current += 1; setSharedContractDealId(value); setRecognitionOpen(false); setRecognizing(false); setRecognitionText(""); setRecognitionError(""); setContractRecognition(null); setRecognitionApplied(false); setContractDrafts((current) => ({ purchase: { ...current.purchase, dealId: value }, sale: { ...current.sale, dealId: value, contractPartyId: "" } })); setForm((current) => ({ ...current, dealId: value, contractPartyId: current.contractDirection === "sale" ? "" : current.contractPartyId })); }} />}
             {selectedContractDeal ? <DisplayField label="客户集团" value={selectedContractDeal.customerGroupName ?? selectedContractDeal.customerName ?? "历史业务未绑定客户集团"} /> : null}
             <fieldset className="richer-form-section"><legend>合同附件</legend><FileInput label="合同附件（可选）" accept="application/pdf,image/png,image/jpeg" file={contractFiles[form.contractDirection as "purchase" | "sale"]} placeholder="选择、拖拽或粘贴 PDF、PNG 或 JPEG 合同附件" onFileSelect={(nextFile) => { recognitionRequestId.current += 1; setRecognizing(false); const direction = form.contractDirection as "purchase" | "sale"; setContractFiles((current) => ({ ...current, [direction]: nextFile })); setRecognitionSources((current) => ({ ...current, [direction]: nextFile ? "attachment" : "text" })); setRecognitionError(""); setContractRecognition(null); setRecognitionApplied(false); }} /><p className="richer-guidance">文件只需选择一次；保存合同草稿时将作为合同主件归档，也可直接供下方 AI 识别使用。</p></fieldset>
             <section className={`richer-ai-recognition${recognitionOpen ? " is-open" : ""}`} aria-labelledby="richer-ai-recognition-title">

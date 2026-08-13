@@ -86,9 +86,11 @@ describe('Richer management accounting workspace', () => {
     const navigation = screen.getByRole('navigation', { name: 'Richer 主导航' })
     expect(navigation).toHaveClass('nav-list')
     expect(navigation).toHaveClass('richer-nav')
-    expect(within(navigation).getAllByRole('button').map((button) => button.textContent)).toEqual(['工作台', '经营分析', '业务中心', '合同台账', '订单', '对账单', '资料中心', '权限与审计', '系统设置'])
+    expect(within(navigation).getAllByRole('button').map((button) => button.textContent)).toEqual(['工作台', '经营分析', '业务台账', '合同台账', '订单', '对账单', '资料中心', '权限与审计', '系统设置'])
     expect(within(within(navigation).getByRole('region', { name: '经营决策' })).getAllByRole('button').map((button) => button.textContent)).toEqual(['工作台', '经营分析'])
-    expect(within(within(navigation).getByRole('region', { name: '业务作业' })).getAllByRole('button').map((button) => button.textContent)).toEqual(['业务中心', '合同台账', '订单', '对账单'])
+    const businessCenter = within(navigation).getByRole('region', { name: '业务中心' })
+    expect(businessCenter).toHaveClass('richer-nav-group--business-center')
+    expect(within(businessCenter).getAllByRole('button').map((button) => button.textContent)).toEqual(['业务台账', '合同台账', '订单', '对账单'])
     expect(within(within(navigation).getByRole('region', { name: '资料与治理' })).getAllByRole('button').map((button) => button.textContent)).toEqual(['资料中心', '权限与审计', '系统设置'])
     const footer = container.querySelector('.sidebar-footer')
     expect(footer?.children).toHaveLength(2)
@@ -149,7 +151,7 @@ describe('Richer management accounting workspace', () => {
     mockApi(); render(<App />); await screen.findByText('预估经营毛利'); fireEvent.click(screen.getByRole('button', { name: '打开手机菜单' }))
     const drawer = screen.getByRole('navigation', { name: '手机导航' }); expect(drawer).toHaveClass('mobile-menu')
     const content = drawer.querySelector('.richer-mobile-menu-content'); expect(content).not.toBeNull(); expect(content?.querySelector('nav')).toBeNull()
-    expect(content?.querySelector('.richer-mobile-menu__nav')).not.toBeNull(); expect(content?.textContent).toContain('经营决策'); expect(content?.textContent).toContain('业务作业'); expect(content?.textContent).toContain('资料与治理'); expect(content?.textContent).not.toContain('健康'); expect(content?.textContent).toContain('工作台'); expect(content?.textContent).toContain('林可'); expect(screen.getByRole('button', { name: '退出登录' })).toBeInTheDocument()
+    expect(content?.querySelector('.richer-mobile-menu__nav')).not.toBeNull(); expect(content?.textContent).toContain('经营决策'); expect(content?.textContent).toContain('业务中心'); expect(content?.textContent).toContain('业务台账'); expect(content?.textContent).toContain('资料与治理'); expect(content?.textContent).not.toContain('健康'); expect(content?.textContent).toContain('工作台'); expect(content?.textContent).toContain('林可'); expect(screen.getByRole('button', { name: '退出登录' })).toBeInTheDocument()
   })
   it('keeps backend write failures visible instead of reporting success', async () => {
     const fetch = mockApi({}, 409); render(<App />)
@@ -157,8 +159,8 @@ describe('Richer management accounting workspace', () => {
     await waitFor(() => expect(fetch).toHaveBeenCalledWith(`${API}/parties`, expect.objectContaining({ method: 'POST' })))
     expect(await screen.findByText('往来单位名称或税号已存在')).toBeInTheDocument()
   })
-  it('keeps the business center focused on business situations, analysis, and the business list', async () => {
-    mockApi(); render(<App />); await screen.findByText('预估经营毛利'); fireEvent.click(screen.getByRole('button', { name: '业务中心' }))
+  it('keeps the business ledger focused on business situations, analysis, and the business list', async () => {
+    mockApi(); render(<App />); await screen.findByText('预估经营毛利'); fireEvent.click(screen.getByRole('button', { name: '业务台账' }))
     expect(screen.getByRole('heading', { name: '业务情况概览' })).toBeInTheDocument()
     expect(screen.getByRole('region', { name: '业务情况分布' })).toHaveTextContent('经营健康1 笔')
     expect(screen.getByRole('region', { name: '业务情况分布' })).toHaveTextContent('待分析0 笔')
@@ -197,7 +199,7 @@ describe('Richer management accounting workspace', () => {
     })
     render(<App />)
     await screen.findByText('预估经营毛利')
-    fireEvent.click(screen.getByRole('button', { name: '业务中心' }))
+    fireEvent.click(screen.getByRole('button', { name: '业务台账' }))
 
     const summary = screen.getByRole('region', { name: '业务情况分布' })
     expect(summary).toHaveTextContent('经营健康0 笔')
@@ -504,13 +506,13 @@ describe('Richer management accounting workspace', () => {
   })
   it('offers a controlled customer selector when an administrator edits an unbound historical business', async () => {
     mockApi({ [`${API}/trade-deals`]: { tradeDeals: [{ ...deal, customerGroupId: null, customerGroupName: null, customerPartyId: 'p-c', customerName: '广州客户华南分公司' }] } }); render(<App />)
-    await screen.findByText('预估经营毛利'); fireEvent.click(screen.getByRole('button', { name: '业务中心' })); fireEvent.click(screen.getByRole('button', { name: '编辑业务' }))
+    await screen.findByText('预估经营毛利'); fireEvent.click(screen.getByRole('button', { name: '业务台账' })); fireEvent.click(screen.getByRole('button', { name: '编辑业务' }))
     expect(screen.getByText(/一次性补绑与既有销售证据一致的集团/)).toBeInTheDocument(); expect(screen.getByRole('combobox', { name: '选择客户集团' })).toBeInTheDocument()
   })
 
   it('selects a customer group for an unbound historical business', async () => {
     mockApi({ [`${API}/trade-deals`]: { tradeDeals: [{ ...deal, customerGroupId: null, customerGroupName: null, customerPartyId: 'p-c', customerName: '广州客户华南分公司' }] } }); render(<App />)
-    await screen.findByText('预估经营毛利'); fireEvent.click(screen.getByRole('button', { name: '业务中心' })); fireEvent.click(screen.getByRole('button', { name: '编辑业务' }))
+    await screen.findByText('预估经营毛利'); fireEvent.click(screen.getByRole('button', { name: '业务台账' })); fireEvent.click(screen.getByRole('button', { name: '编辑业务' }))
     fireEvent.click(screen.getByRole('combobox', { name: '选择客户集团' })); fireEvent.click(screen.getByRole('option', { name: '广州客户集团' }))
     expect(screen.getByRole('combobox', { name: '选择客户集团' })).toHaveValue('cg-1')
   })
@@ -528,7 +530,7 @@ describe('Richer management accounting workspace', () => {
     render(<App />)
 
     await screen.findByText('预估经营毛利')
-    fireEvent.click(screen.getByRole('button', { name: '业务中心' }))
+    fireEvent.click(screen.getByRole('button', { name: '业务台账' }))
     fireEvent.click(screen.getByRole('button', { name: '编辑业务' }))
     fireEvent.click(screen.getByRole('button', { name: '删除业务' }))
 
@@ -548,7 +550,7 @@ describe('Richer management accounting workspace', () => {
     render(<App />)
 
     await screen.findByText('预估经营毛利')
-    fireEvent.click(screen.getByRole('button', { name: '业务中心' }))
+    fireEvent.click(screen.getByRole('button', { name: '业务台账' }))
     fireEvent.click(screen.getByRole('button', { name: '编辑业务' }))
     fireEvent.click(screen.getByRole('button', { name: '删除业务' }))
     fireEvent.click(within(await screen.findByRole('dialog', { name: '确认删除业务' })).getByRole('button', { name: '确认删除' }))
@@ -576,7 +578,7 @@ describe('Richer management accounting workspace', () => {
     expect(await screen.findByRole('heading', { name: '业务健康' })).toBeInTheDocument()
   })
   it('keeps the auto-generated number and contract details out of the business header form', async () => {
-    mockApi(); render(<App />); await screen.findByText('预估经营毛利'); fireEvent.click(screen.getByRole('button', { name: '业务中心' })); fireEvent.click(screen.getByRole('button', { name: '新增业务' }))
+    mockApi(); render(<App />); await screen.findByText('预估经营毛利'); fireEvent.click(screen.getByRole('button', { name: '业务台账' })); fireEvent.click(screen.getByRole('button', { name: '新增业务' }))
     expect(screen.getByRole('group', { name: '基础信息' })).toBeInTheDocument()
     expect(screen.getByText(/业务编号将在保存后按客户集团自动生成/)).toBeInTheDocument()
     expect(screen.queryByLabelText('业务编号')).not.toBeInTheDocument()
@@ -688,7 +690,7 @@ describe('Richer management accounting workspace', () => {
   it('organizes Richer around the PRD business loop instead of separate object pages', async () => {
     mockApi(); render(<App />); await screen.findByRole('heading', { name: '经营决策驾驶舱' })
     expect(screen.getByRole('button', { name: '工作台' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '业务中心' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '业务台账' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '合同台账' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '对账单' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '订单' })).toBeInTheDocument()
@@ -756,7 +758,7 @@ describe('Richer management accounting workspace', () => {
   it('hides every write entry point when its capability is disabled', async () => {
     const noWrites = { manageMasterData: false, createDeals: false, assignDealOwners: false, recordExecutions: false, recordFreight: false, manageContracts: false, uploadDocuments: false, settle: false, rebuildReporting: false, viewAudit: false, globalReporting: true }
     mockApi({ [`${API}/bootstrap`]: { actor, capabilities: noWrites, currencies: ['CNY', 'USD', 'HKD', 'EUR'], taxBasisRequired: true } }); render(<App />)
-    await screen.findByText('预估经营毛利'); expect(screen.queryByRole('button', { name: '补齐合同' })).not.toBeInTheDocument(); expect(screen.getByRole('button', { name: '查看合同缺口' })).toBeInTheDocument(); expect(screen.getByRole('button', { name: '查看缺失主件' })).toBeInTheDocument(); fireEvent.click(screen.getByRole('button', { name: '业务中心' })); expect(screen.queryByRole('button', { name: '新增业务' })).not.toBeInTheDocument(); expect(screen.queryByRole('button', { name: '新增条款版本' })).not.toBeInTheDocument(); expect(screen.queryByRole('button', { name: '新增合同' })).not.toBeInTheDocument()
+    await screen.findByText('预估经营毛利'); expect(screen.queryByRole('button', { name: '补齐合同' })).not.toBeInTheDocument(); expect(screen.getByRole('button', { name: '查看合同缺口' })).toBeInTheDocument(); expect(screen.getByRole('button', { name: '查看缺失主件' })).toBeInTheDocument(); fireEvent.click(screen.getByRole('button', { name: '业务台账' })); expect(screen.queryByRole('button', { name: '新增业务' })).not.toBeInTheDocument(); expect(screen.queryByRole('button', { name: '新增条款版本' })).not.toBeInTheDocument(); expect(screen.queryByRole('button', { name: '新增合同' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '订单' })); expect(screen.queryByRole('button', { name: '登记订单' })).not.toBeInTheDocument(); expect(screen.queryByRole('button', { name: '录入运费' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '资料中心' })); expect(screen.queryByRole('button', { name: '新增往来单位' })).not.toBeInTheDocument(); expect(screen.queryByRole('button', { name: '上传资料' })).not.toBeInTheDocument()
   })
