@@ -14,6 +14,7 @@
 - [ ] 选择控件护栏通过：六个应用没有原生 `<select>`、native select 兼容组件或导入别名；字段使用 `SelectField`，紧凑场景使用 `ChoiceSelectControl`。
 - [ ] z-index 阶梯护栏通过：`mobile-header(120) < modal(1000) < popover(2147483000) < session-gate(2147483600)`；`.modal-backdrop` 用 `var(--trada-z-modal)`，不可关闭的会话门禁用 `var(--trada-z-session-gate)`（`ui-unification-guards.test.mjs`）。
 - [ ] 交互数据表格均使用共享 `.table-viewport`；窄屏/低视口下保持列宽和行结构，并由横向、纵向滚动承接溢出；文档/PDF 预览表格按已登记例外验证。
+- [ ] 长表格的标题、表头、数据行、底色和分隔线全部留在所属 `Panel` / 连续表面内；`ScrollArea` 没有只在外壳声明 `max-height`，数据行不会越出到页面背景。
 - [ ] 保留表头的空数据表在 `tbody` 内使用共享 `TableEmptyState`，跨列数与实际列数一致，内容在浅底色表体中水平/垂直居中；没有空 `tbody`、手写空态 `td colSpan` 或表格后的 sibling `EmptyState`。
 - [ ] 横向、纵向、双向及移动端根滚动均呈现 `@trada/ui` 定制滚动条；应用 CSS 没有 `scrollbar-width`、`scrollbar-color`、`::-webkit-scrollbar` 或隐藏滚动条例外。
 - [ ] 通用弹窗和异步确认走共享 `Modal` / `useConfirmDialog`，焦点进入、Tab 约束、Escape 和焦点恢复有测试；只有同步离页/`beforeunload` 保留原生确认。加载/空/错误/成功/无权限走 `@trada/ui/states`（含 `PermissionGate`，前端显隐不替代后端鉴权）。

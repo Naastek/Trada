@@ -357,6 +357,7 @@ try {
 
 - 交互数据表格必须放入共享 `.table-viewport` 容器。页面宽度或高度缩小时，第一响应是保持列宽、表头、行高和操作区的可读版式，让超出部分进入横向/纵向滚动区；禁止优先压缩列宽、强制断词，或在窄屏把同一张表改造成结构不同的卡片列表。
 - `.table-viewport` 的滚动、最大高度、滚动条占位和表格固有宽度由 `@trada/ui/styles/components.css` 统一维护。业务表可以通过 `--trada-table-viewport-max-height` 调整纵向上限，也可以给具体列设置合理的最小宽度，但不得关闭双向溢出。
+- 表格的标题、表头、数据行、底色和分隔线必须始终位于所属 `Panel` / 连续可见表面内；长数据只能在表格 viewport 内滚动，禁止让行内容溢出到页面背景上。使用 `ScrollArea` 承载表格时，必须把共享 `.table-viewport` 放在 `viewportClassName`，并在外壳通过继承的 `--trada-table-viewport-max-height` 调整上限；禁止只给 `ScrollArea` 外壳设置 `max-height`，因为没有确定 `height` 时内部 `height: 100%` 不形成滚动约束，会造成内容越出表面。
 - `.table-viewport` 内直接承载的交互表格默认冻结整个 `thead`，纵向滚动时表头保持在视口顶部；多行表头作为一个整体冻结，业务应用不得重复实现普通表格的粘性表头。文档预览表格继续作为明确例外。
 - Stoka 的 `DataTable`/`MatrixTable`、Platform 账号类表格、FormDesk 资料表、Seal 归档/映射表、Expenses 的审计/规则参考表都必须消费该容器；新增交互表格同样适用。
 - 已实现更复杂多行冻结逻辑的矩阵表可显式使用 `trada-table-own-sticky-header`，避免与默认整组表头冻结叠加；该例外仍必须保证自己的表头冻结且背景不透明。

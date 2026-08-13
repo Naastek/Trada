@@ -595,7 +595,7 @@ function Table({ children, label }: { children: ReactNode; label: string }) {
   return (
     <ScrollArea
       className="richer-table-scroll"
-      viewportClassName="richer-table-viewport"
+      viewportClassName="table-viewport"
     >
       <table className="richer-table">
         <caption className="sr-only">{label}</caption>

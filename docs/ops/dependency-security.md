@@ -1,6 +1,6 @@
 # Dependency security status
 
-Last verified: 2026-07-10.
+Last verified: 2026-08-13.
 
 ## Production dependency gate
 
@@ -29,7 +29,13 @@ mode. The temporary install never reuses or rewrites the main workspace's
 
 ## Compatible security updates
 
-The 2026-07-10 review updated the lockfile within compatible ranges, including Vite 8.1.4, tsx 4.23.0, form-data 4.0.6, Babel 7.29.7, and js-yaml 4.3.0. Use normal `npm update` plus the full build/test gate; never use `npm audit fix --force` on this workspace.
+The 2026-08-13 review updated the lockfile within compatible ranges, including
+`concurrently` 10.0.4, `shell-quote` 1.9.0, `brace-expansion` 1.1.18/2.1.4/5.0.9,
+`js-yaml` 4.3.1, `nanoid` 3.3.18, `postcss` 8.5.26, and `undici` 7.29.0.
+Seal and Expenses now require `pdfjs-dist` 6.2.108 or newer within major 6 so
+user-supplied PDFs do not pass through the vulnerable 5.6.83-6.2.107 range.
+Use normal compatible updates plus the full build/test gate; never use
+`npm audit fix --force` on this workspace.
 
 ### ExcelJS / uuid mitigation
 

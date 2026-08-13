@@ -24,6 +24,7 @@
 - [ ] 上传统一走共享 `FileInput`：整框点击选择、聚焦后粘贴、拖拽和键盘操作均可用；业务应用没有原生 `<input type="file">`。
 - [ ] 上传操作文案是一条完整短句，不换行、不重复说明，不使用 `...` / `…` 或 CSS ellipsis；长文件名完整显示或显示明确数量。
 - [ ] 通用弹窗走共享 `Modal`；加载/空/错误/成功/无权限走共享状态组件。
+- [ ] 交互表格使用共享 `.table-viewport`；`ScrollArea` 表格在 `viewportClassName` 上消费该类，最大高度通过 `--trada-table-viewport-max-height` 传给 viewport，没有只限高外壳导致表格行越出 `Panel` 背景。
 - [ ] 未在 `frontend/apps/*/src` 新增手写壳层/页头/上传控件 class（护栏测试通过）。
 
 ## API → UI 覆盖（涉及后端能力时必填）

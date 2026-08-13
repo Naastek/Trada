@@ -34,6 +34,9 @@ test('design-system documentation has one current source of truth', async () => 
   assert.match(designSystem, /根级状态禁止裸返回/)
   assert.match(designSystem, /同时水平、垂直居中/)
   assert.match(designSystem, /loading -> error\/access denied/)
+  assert.match(designSystem, /数据行、底色和分隔线必须始终位于所属 `Panel`/)
+  assert.match(designSystem, /禁止只给 `ScrollArea` 外壳设置 `max-height`/)
+  assert.match(packageReadme, /table inside `ScrollArea` puts `table-viewport` on `viewportClassName`/)
   assert.match(packageReadme, /apps never return a bare state primitive or raw status text at the root/)
 })
 

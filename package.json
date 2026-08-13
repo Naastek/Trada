@@ -60,7 +60,7 @@
     "dev:richer": "concurrently -k \"npm --workspace ./backend/apps/richer run dev\" \"npm --workspace ./frontend/apps/richer run dev\""
   },
   "devDependencies": {
-    "concurrently": "^10.0.3",
+    "concurrently": "^10.0.4",
     "tsx": "^4.23.0"
   }
 }
