@@ -15,12 +15,12 @@ import {
   BarChart3,
   BookOpenCheck,
   Building2,
+  Check,
   FileText,
   LogOut,
   Plus,
   ReceiptText,
   RefreshCw,
-  ScanText,
   Settings,
   ShieldCheck,
   SlidersHorizontal,
@@ -1621,7 +1621,7 @@ function BusinessAnalysisPanel({
     }
     const rect = anchor.getBoundingClientRect();
     const width = Math.min(248, Math.max(220, window.innerWidth - 16));
-    const estimatedHeight = canCreateContract(deal) && canEditBusiness ? 154 : 112;
+    const estimatedHeight = canCreateContract(deal) && canEditBusiness ? 134 : 92;
     const pointerX = event && event.clientX > 0 ? event.clientX : rect.left;
     const pointerY = event && event.clientY > 0 ? event.clientY : rect.bottom;
     const left = Math.max(8, Math.min(pointerX, window.innerWidth - width - 8));
@@ -1677,7 +1677,6 @@ function BusinessAnalysisPanel({
     >
       <div className="richer-business-row-menu__header">
         <strong>业务操作</strong>
-        <span>{actionMenu.deal.code} · {dealDisplayName(actionMenu.deal)}</span>
       </div>
       <div className="richer-business-row-menu__actions">
         {canCreateContract(actionMenu.deal) ? (
@@ -3098,17 +3097,14 @@ function WorkflowModal({
             {selectedContractDeal ? <DisplayField label="客户集团" value={selectedContractDeal.customerGroupName ?? selectedContractDeal.customerName ?? "历史业务未绑定客户集团"} /> : null}
             <div className="richer-contract-intake">
             <fieldset className="richer-form-section"><legend>合同附件</legend><FileInput label="合同附件（可选）" accept="application/pdf,image/png,image/jpeg" file={contractFiles[form.contractDirection as "purchase" | "sale"]} formats={["PDF", "PNG", "JPG"]} instruction="选择、拖拽或粘贴合同" placeholder="" onFileSelect={(nextFile) => { recognitionRequestId.current += 1; setRecognizing(false); const direction = form.contractDirection as "purchase" | "sale"; setContractFiles((current) => ({ ...current, [direction]: nextFile })); setRecognitionError(""); setContractRecognition(null); setRecognitionApplied(false); }} /></fieldset>
-            <section className={`richer-ai-recognition${contractFiles[form.contractDirection as "purchase" | "sale"] ? " is-ready" : ""}`} aria-labelledby="richer-ai-recognition-title">
+            <fieldset className={`richer-form-section richer-ai-recognition${contractFiles[form.contractDirection as "purchase" | "sale"] ? " is-ready" : ""}`}>
+              <legend>AI 识别</legend>
               <div className="richer-ai-recognition__header">
-                <div className="richer-ai-recognition__title">
-                  <span className="richer-ai-recognition__icon" aria-hidden="true"><Sparkles size={17} /></span>
-                  <strong id="richer-ai-recognition-title">AI 识别</strong>
+                <div className="richer-ai-recognition__capabilities" aria-label="识别能力">
+                  <span className={`richer-ai-capability ${boot.capabilities.recognizeContractFiles ? "is-ready" : ""}`} aria-label={`OCR ${boot.capabilities.recognizeContractFiles ? "可用" : "不可用"}`}><span>OCR</span>{boot.capabilities.recognizeContractFiles ? <Check aria-hidden="true" size={14} strokeWidth={2.5} /> : null}</span>
+                  <span className={`richer-ai-capability ${boot.capabilities.recognizeContracts ? "is-ready" : ""}`} aria-label={`DeepSeek ${boot.capabilities.recognizeContracts ? "可用" : "不可用"}`}><span>DeepSeek</span>{boot.capabilities.recognizeContracts ? <Check aria-hidden="true" size={14} strokeWidth={2.5} /> : null}</span>
                 </div>
-                <div className="richer-ai-recognition__actions">
-                  <span className={`richer-ai-capability ${boot.capabilities.recognizeContracts ? "is-ready" : ""}`} aria-label={`AI ${boot.capabilities.recognizeContracts ? "可用" : "不可用"}`}><Sparkles aria-hidden="true" size={14} /><ShieldCheck aria-hidden="true" size={13} /></span>
-                  <span className={`richer-ai-capability ${boot.capabilities.recognizeContractFiles ? "is-ready" : ""}`} aria-label={`OCR ${boot.capabilities.recognizeContractFiles ? "可用" : "不可用"}`}><ScanText aria-hidden="true" size={14} /><ShieldCheck aria-hidden="true" size={13} /></span>
-                  <Button aria-label="AI 识别合同" disabled={recognizing || !contractFiles[form.contractDirection as "purchase" | "sale"] || !selectedContractDeal || !boot.capabilities.recognizeContracts || !boot.capabilities.recognizeContractFiles} icon={<Sparkles aria-hidden="true" size={15} />} variant="primary" onClick={() => void recognizeContract()}>{recognizing ? "正在识别…" : "识别附件"}</Button>
-                </div>
+                <Button aria-label="AI 识别合同" disabled={recognizing || !contractFiles[form.contractDirection as "purchase" | "sale"] || !selectedContractDeal || !boot.capabilities.recognizeContracts || !boot.capabilities.recognizeContractFiles} icon={<Sparkles aria-hidden="true" size={15} />} variant="primary" onClick={() => void recognizeContract()}>{recognizing ? "正在识别…" : "识别附件"}</Button>
               </div>
               {!boot.capabilities.recognizeContracts || !boot.capabilities.recognizeContractFiles ? <p className="richer-ai-recognition__configuration">识别服务暂不可用</p> : null}
               {recognitionError || contractRecognition ? (
@@ -3150,15 +3146,16 @@ function WorkflowModal({
                   })() : null}
                 </div>
               ) : null}
-            </section>
+            </fieldset>
             </div>
+            <div className="richer-contract-sections">
             <fieldset className="richer-form-section"><legend>签约双方</legend><FormGrid><SelectField label="我方签约/开票抬头" required options={ownEntityOptions} value={form.ownEntityId} onChange={(value) => { set("ownEntityId")(value); setAddingOwnEntity(false); setRecognitionCreateTarget(null); }} createAction={boot.capabilities.manageMasterData ? { label: "新增主体", onSelect: () => { setAddingPartyRole(null); setAddingOwnEntity(true); setRecognitionCreateTarget(null); } } : undefined} />{form.contractDirection === "purchase" ? <SelectField label="供应商" required options={supplierOptions} value={form.contractPartyId} onChange={set("contractPartyId")} createAction={boot.capabilities.manageMasterData ? { label: "新增供应商", onSelect: () => { setAddingOwnEntity(false); setAddingPartyRole("supplier"); setRecognitionCreateTarget(null); } } : undefined} /> : <SelectField label="客户签约 / 开票往来单位" required emptyLabel={customerPartyOptions.length ? "请选择集团下往来单位" : "集团下暂无可用往来单位"} options={customerPartyOptions} value={form.contractPartyId} onChange={set("contractPartyId")} wrapOptionLabels createAction={boot.capabilities.manageMasterData && selectedContractDeal?.customerGroupId ? { label: "为当前集团新增客户往来单位", onSelect: () => { setAddingOwnEntity(false); setAddingPartyRole("customer"); setRecognitionCreateTarget(null); } } : undefined} />}</FormGrid>{form.contractDirection === "sale" && selectedContractDeal && customerPartyOptions.length === 0 ? <p className="richer-guidance richer-guidance--action">当前客户集团还没有启用的客户往来单位，请先新增实际签约或开票主体。</p> : null}</fieldset>
             {addingOwnEntity ? inlineOwnEntityEditor : null}
             <fieldset className="richer-form-section"><legend>合同信息</legend><FormGrid><Field label="合同编号" required value={form.contractNumber} onChange={set("contractNumber")} /><Field label="签署日期" type="date" value={form.signedDate} onChange={set("signedDate")} /><Field label="生效日期" type="date" value={form.effectiveDate} onChange={set("effectiveDate")} /><Field label="到期日期" type="date" value={form.expiryDate} onChange={set("expiryDate")} /></FormGrid></fieldset>
             <fieldset className="richer-form-section"><legend>商业条款</legend><SelectField label="条款状态" options={[{ value: "priced", label: "已有报价或价格条款" }, { value: "framework", label: "框架合同，稍后补充报价" }]} value={form.commercialTermsMode} onChange={set("commercialTermsMode")} sortOptions={false} />{form.commercialTermsMode === "framework" ? <p className="richer-guidance">可先保存空价格合同；补充报价并形成商业修订后才能启用和录入执行。</p> : <FormGrid><SelectField label="币种" required options={boot.currencies.map((value) => ({ value, label: value }))} value={form.currency} onChange={set("currency")} sortOptions={false} /><Field label="合同数量" required inputMode="decimal" value={form.quantity} onChange={set("quantity")} /><Field label="合同单价" required inputMode="decimal" value={form.unitPrice} onChange={set("unitPrice")} /><SelectField label="计价税基" options={TAX_OPTIONS} value={form.taxBasis} onChange={set("taxBasis")} sortOptions={false} /><SelectField label="税点" required options={taxRateOptions(form.taxRate)} value={form.taxRate} onChange={set("taxRate")} sortOptions={false} createAction={{ label: "新增税点", onSelect: () => setAddingTaxRate(form.contractDirection as "purchase" | "sale") }} /><SelectField label="价格基准" options={PRICE_OPTIONS} value={form.priceBasis} onChange={set("priceBasis")} sortOptions={false} /></FormGrid>}</fieldset>
             {form.commercialTermsMode === "priced" ? <><fieldset className="richer-form-section"><legend>履行结算</legend><FormGrid><Field label="账期（天）" required inputMode="numeric" value={form.paymentDays} onChange={set("paymentDays")} /><Field label="履行开始日期" required type="date" value={form.start} onChange={set("start")} /><Field label="履行结束日期" required type="date" value={form.end} onChange={set("end")} /></FormGrid></fieldset>
             <fieldset className="richer-form-section"><legend>直接费用</legend><Table label="合同直接费用"><thead><tr><th>费用项目</th><th>成本金额</th><th>分摊方式</th><th>操作</th></tr></thead><tbody>{directCostRowsByDirection[form.contractDirection as "purchase" | "sale"].map((cost, index) => <tr key={index}><td><Field label={`费用项目 ${index + 1}`} value={cost.label} onChange={(label) => setDirectCostRowsByDirection((current) => ({ ...current, [form.contractDirection as "purchase" | "sale"]: current[form.contractDirection as "purchase" | "sale"].map((row, rowIndex) => rowIndex === index ? { ...row, label } : row) }))} /></td><td><Field label={`成本金额 ${index + 1}`} inputMode="decimal" value={cost.amount} onChange={(amount) => setDirectCostRowsByDirection((current) => ({ ...current, [form.contractDirection as "purchase" | "sale"]: current[form.contractDirection as "purchase" | "sale"].map((row, rowIndex) => rowIndex === index ? { ...row, amount } : row) }))} /></td><td>按数量分摊</td><td><TextAction disabled={directCostRowsByDirection[form.contractDirection as "purchase" | "sale"].length === 1} onClick={() => setDirectCostRowsByDirection((current) => ({ ...current, [form.contractDirection as "purchase" | "sale"]: current[form.contractDirection as "purchase" | "sale"].filter((_, rowIndex) => rowIndex !== index) }))}>删除</TextAction></td></tr>)}</tbody></Table><TextAction onClick={() => setDirectCostRowsByDirection((current) => ({ ...current, [form.contractDirection as "purchase" | "sale"]: [...current[form.contractDirection as "purchase" | "sale"], { label: "", amount: "" }] }))}>新增费用</TextAction></fieldset></> : null}
-            {addingPartyRole ? inlinePartyEditor : null}{addingTaxRate ? inlineTaxRateEditor : null}</Stack></div>
+            {addingPartyRole ? inlinePartyEditor : null}{addingTaxRate ? inlineTaxRateEditor : null}</div></Stack></div>
           </Stack>
         ) : null}
         {selection.kind === "contractRevision" ? (

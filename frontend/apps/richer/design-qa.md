@@ -55,4 +55,14 @@ The focused comparison covers the status strip, API address, model control, secr
 - [x] Verify connection test and save feedback.
 - [x] Verify desktop, tablet, and mobile rendering.
 
+## Contract Modal Follow-up QA
+
+- Source: user-provided contract modal screenshot, 2026-08-13.
+- Viewport checked: `1440 × 1200`, purchase-contract draft state.
+- Attachment and AI recognition panels share the same fieldset geometry, border, radius, title baseline, and initial height.
+- AI recognition uses the light brand surface; capability labels read `OCR` and `DeepSeek`, with the standard success-color check icon when available.
+- Contract parties, contract information, commercial terms, fulfillment settlement, and direct costs render as clearly separated form chapters.
+- Existing upload, recognition, disabled, responsive, and keyboard semantics remain intact.
+- P0/P1/P2 findings: none.
+
 final result: passed

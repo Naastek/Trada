@@ -57,6 +57,10 @@
 .richer-form-section > legend { padding: 0 6px; color: var(--color-heading); font-size: 13px; font-weight: 750; }
 .richer-contract-intake { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(260px, .65fr); gap: 10px; align-items: stretch; }
 .richer-contract-intake > * { min-width: 0; }
+.richer-contract-intake > .richer-form-section { height: 100%; }
+.richer-contract-sections { display: grid; gap: 14px; padding-top: 2px; }
+.richer-contract-sections > .richer-form-section { padding: 16px; border-color: var(--color-border-medium); background: var(--color-surface-subtle); box-shadow: var(--shadow-hairline); }
+.richer-contract-sections > .richer-form-section > legend { padding: 3px 9px; border: 1px solid var(--color-border-panel); border-radius: 6px; background: var(--color-surface); color: var(--color-brand-strong); }
 .richer-master-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 14px; }
 .richer-master-tabs { display: flex; gap: 4px; overflow-x: auto; padding: 3px; border: 1px solid var(--color-divider); border-radius: 8px; background: var(--color-surface-subtle); }
 .richer-master-tabs button { display: inline-flex; min-height: 40px; align-items: center; justify-content: center; gap: 7px; border: 0; border-radius: 6px; background: transparent; color: var(--color-text-secondary); padding: 7px 12px; font: inherit; font-size: 13px; font-weight: 650; white-space: nowrap; cursor: pointer; }
@@ -91,18 +95,17 @@
 .richer-contract-tabs button { display: inline-flex; align-items: center; gap: 8px; min-height: 34px; border: 1px solid var(--color-border-panel); border-radius: 6px; background: var(--color-surface-subtle); color: var(--color-text-secondary); font: inherit; font-weight: 700; padding: 6px 10px; cursor: pointer; }
 .richer-contract-tabs button.is-active { border-color: var(--color-brand); background: var(--color-brand-soft); color: var(--color-brand-strong); }
 .richer-contract-tabs button span { border-radius: 999px; background: var(--color-surface-muted); color: inherit; font-size: 11px; font-weight: 650; padding: 2px 6px; }
-.richer-ai-recognition { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--color-border-panel); border-radius: 8px; background: var(--color-surface-subtle); }
-.richer-ai-recognition.is-ready { border-color: color-mix(in srgb, var(--color-ok) 34%, var(--color-border-panel)); background: var(--color-surface); box-shadow: var(--shadow-hairline); }
+.richer-ai-recognition { background: var(--color-brand-soft); }
+.richer-ai-recognition.is-ready { border-color: color-mix(in srgb, var(--color-brand) 44%, var(--color-border-panel)); background: var(--color-brand-soft); box-shadow: var(--shadow-hairline); }
 .richer-ai-recognition__header, .richer-ai-recognition__actions, .richer-ai-recognition__submit, .richer-ai-recognition__apply, .richer-ai-recognition__summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.richer-ai-recognition__title { display: flex; min-width: 0; align-items: center; gap: 10px; }
-.richer-ai-recognition__title > div, .richer-ai-recognition__summary > div { display: grid; gap: 2px; min-width: 0; }
-.richer-ai-recognition__title strong, .richer-ai-recognition__summary strong { color: var(--color-heading); font-size: 13px; }
-.richer-ai-recognition__title span, .richer-ai-recognition__summary span, .richer-ai-recognition__submit > span, .richer-ai-recognition__apply > span { color: var(--color-text-secondary); font-size: 12px; line-height: 1.45; }
-.richer-ai-recognition__icon { display: grid; width: 32px; height: 32px; flex: 0 0 auto; place-items: center; border-radius: 8px; background: var(--color-brand-soft); color: var(--color-brand-strong); }
+.richer-ai-recognition__summary > div { display: grid; gap: 2px; min-width: 0; }
+.richer-ai-recognition__summary strong { color: var(--color-heading); font-size: 13px; }
+.richer-ai-recognition__summary span, .richer-ai-recognition__submit > span, .richer-ai-recognition__apply > span { color: var(--color-text-secondary); font-size: 12px; line-height: 1.45; }
 .richer-ai-recognition__actions { flex: 0 0 auto; justify-content: flex-end; }
-.richer-ai-capability { position: relative; display: inline-grid; grid-template-columns: auto auto; align-items: center; gap: 2px; color: var(--color-text-secondary); }
-.richer-ai-capability > svg:last-child { color: var(--color-text-secondary); opacity: .45; }
-.richer-ai-capability.is-ready, .richer-ai-capability.is-ready > svg:last-child { color: var(--color-ok); opacity: 1; }
+.richer-ai-recognition__capabilities { display: flex; min-width: 0; align-items: center; flex-wrap: wrap; gap: 7px; }
+.richer-ai-capability { display: inline-flex; min-height: 28px; align-items: center; gap: 4px; border: 1px solid color-mix(in srgb, var(--color-brand) 24%, var(--color-border-panel)); border-radius: 6px; background: var(--color-surface); color: var(--color-text-secondary); padding: 4px 8px; font-family: var(--font-numeric); font-size: 12px; font-weight: 750; letter-spacing: .01em; }
+.richer-ai-capability.is-ready { color: var(--color-heading); }
+.richer-ai-capability.is-ready > svg { color: var(--color-ok); }
 .richer-ai-recognition__configuration { margin: 0; padding-top: 8px; border-top: 1px solid var(--color-divider); color: var(--color-text-secondary); font-size: 12px; line-height: 1.5; }
 .richer-ai-recognition__panel { display: grid; gap: 10px; padding-top: 10px; border-top: 1px solid var(--color-divider); }
 .richer-ai-recognition__panel textarea { min-height: 150px; resize: vertical; }
@@ -350,8 +353,6 @@
 }
 
 .richer-business-row-menu__header {
-  display: grid;
-  gap: 3px;
   padding: 10px 12px;
   border-bottom: 1px solid var(--color-divider);
   background: var(--color-surface-subtle);
@@ -360,13 +361,6 @@
 .richer-business-row-menu__header strong {
   color: var(--color-heading);
   font-size: 13px;
-}
-
-.richer-business-row-menu__header span {
-  color: var(--color-text-secondary);
-  font-size: 12px;
-  line-height: 1.4;
-  overflow-wrap: anywhere;
 }
 
 .richer-business-row-menu__actions {
