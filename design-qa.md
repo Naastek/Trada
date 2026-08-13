@@ -42,3 +42,16 @@ No unresolved P0, P1, or P2 UI/UX findings remain for this release. The behavior
 - Verified the contract source switch between paste text and file upload. PDF, PNG, and JPEG uploads expose extraction progress and provenance; unsupported, unreadable, oversized, or over-page-limit files return recoverable guidance without silently calling recognition or saving a contract.
 
 Final result: passed. No unresolved P0, P1, or P2 findings remain for the AI contract recognition configuration.
+
+## Contract attachment selected state — 2026-08-13
+
+- Source visual truth: `/var/folders/_y/63mhj5m95j1_7zx_dkfws6780000gn/T/codex-clipboard-58134fb9-598a-4a4c-aac3-f6d966087794.png` (1440 × 358 px, cropped desktop state).
+- Browser-rendered implementation: `.codex-local/richer-upload-qa/selected-contract-final.png` (1280 × 720 px at a 1280 × 720 CSS viewport, device scale factor 1).
+- Compared state: the add-contract modal after selecting one PDF attachment. The source is a cropped defect report rather than a target composition, so the comparison is limited to the attachment control's copy, selected-state color, spacing, typography, and icon treatment.
+- Full-view evidence: the selected attachment area uses the existing Trada typography, spacing, radius, and upload icon while changing to the semantic brand-soft background and brand border. No image assets are involved.
+- Focused evidence: a separate crop was unnecessary because the complete control, status copy, and filename are legible in the full 1280 px capture.
+- Browser interaction: opened 合同台账 → 新增合同, selected `/private/tmp/本地验收合同.pdf` through the real file chooser, and inspected the resulting DOM and computed styles. The control rendered `已选择合同` plus the complete filename, did not render `选择、拖拽或粘贴合同`, used `rgb(230, 239, 233)` background, and produced no browser console errors.
+- Comparison history: the supplied source exposed two P1 issues—no persistent selected-state color and simultaneous action/filename copy. The implementation adds the selected class and switches the instruction according to file state; the post-fix browser capture confirms both issues are resolved.
+- Required fidelity surfaces: typography and layout stay on shared Trada primitives; colors use existing brand tokens; copy now reflects the current state; no raster or custom decorative assets are present; the complete filename remains visible without truncation.
+
+Final result: passed

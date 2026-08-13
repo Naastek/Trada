@@ -233,6 +233,25 @@ function recognizedContractEntries(recognition: ContractRecognition) {
   ]>).filter(([, field]) => field.value);
 }
 
+function summarizeContractRecognitionWarnings(warnings: string[]) {
+  const grouped = new Map<string, string[]>();
+  const remaining: string[] = [];
+  for (const warning of warnings) {
+    const match = warning.match(/^([A-Za-z]+) (?:的)?(缺少可核对的原文证据|识别值格式无效|原文证据过长)，已留空$/);
+    const fieldName = match?.[1] as keyof ContractRecognition["fields"] | undefined;
+    if (!match || !fieldName || !CONTRACT_RECOGNITION_FIELD_LABELS[fieldName]) {
+      remaining.push(warning);
+      continue;
+    }
+    const reason = match[2] === "缺少可核对的原文证据" ? "缺少原文证据" : match[2];
+    grouped.set(reason, [...(grouped.get(reason) ?? []), CONTRACT_RECOGNITION_FIELD_LABELS[fieldName]]);
+  }
+  return [
+    ...[...grouped.entries()].map(([reason, fields]) => `${reason}，已留空：${fields.join("、")}`),
+    ...remaining,
+  ];
+}
+
 function formatAmount(value?: string | null, currency: Currency | 'MIXED' | null = 'CNY') {
   if (!value || !/^-?\d+(\.\d+)?$/.test(value)) return "—";
   const negative = value.startsWith("-");
@@ -3094,8 +3113,8 @@ function WorkflowModal({
             <div id={`contract-panel-${form.contractDirection}`} role="tabpanel" aria-labelledby={`contract-tab-${form.contractDirection}`}><Stack compact>{selection.deal ? <DisplayField label="关联业务" value={dealDisplayName(selection.deal)} hint="从业务台账发起，关联业务不可修改" /> : <SelectField label="关联业务" required options={dealOptions} value={sharedContractDealId} onChange={(value) => { recognitionRequestId.current += 1; setSharedContractDealId(value); setRecognizing(false); setRecognitionError(""); setContractRecognition(null); setRecognitionApplied(false); setContractDrafts((current) => ({ purchase: { ...current.purchase, dealId: value }, sale: { ...current.sale, dealId: value, contractPartyId: "" } })); setForm((current) => ({ ...current, dealId: value, contractPartyId: current.contractDirection === "sale" ? "" : current.contractPartyId })); }} />}
             {selectedContractDeal ? <DisplayField label="客户集团" value={selectedContractDeal.customerGroupName ?? selectedContractDeal.customerName ?? "历史业务未绑定客户集团"} /> : null}
             <div className="richer-contract-intake">
-            <fieldset className="richer-form-section"><legend>合同附件</legend><FileInput label="合同附件（可选）" accept="application/pdf,image/png,image/jpeg" file={contractFiles[form.contractDirection as "purchase" | "sale"]} formats={["PDF", "PNG", "JPG"]} instruction="选择、拖拽或粘贴合同" placeholder="" onFileSelect={(nextFile) => { recognitionRequestId.current += 1; setRecognizing(false); const direction = form.contractDirection as "purchase" | "sale"; setContractFiles((current) => ({ ...current, [direction]: nextFile })); setRecognitionError(""); setContractRecognition(null); setRecognitionApplied(false); }} /></fieldset>
-            <fieldset className={`richer-form-section richer-ai-recognition${contractFiles[form.contractDirection as "purchase" | "sale"] ? " is-ready" : ""}`}>
+            <fieldset className="richer-form-section"><legend>合同附件</legend><FileInput label="合同附件（可选）" accept="application/pdf,image/png,image/jpeg" file={contractFiles[form.contractDirection as "purchase" | "sale"]} formats={["PDF", "PNG", "JPG"]} instruction={contractFiles[form.contractDirection as "purchase" | "sale"] ? "已选择合同" : "选择、拖拽或粘贴合同"} placeholder="" className={contractFiles[form.contractDirection as "purchase" | "sale"] ? "richer-contract-file-input--selected" : undefined} onFileSelect={(nextFile) => { recognitionRequestId.current += 1; setRecognizing(false); const direction = form.contractDirection as "purchase" | "sale"; setContractFiles((current) => ({ ...current, [direction]: nextFile })); setRecognitionError(""); setContractRecognition(null); setRecognitionApplied(false); }} /></fieldset>
+            <fieldset className={`richer-form-section richer-ai-recognition${contractFiles[form.contractDirection as "purchase" | "sale"] ? " is-ready" : ""}${recognitionError || contractRecognition ? " has-result" : ""}`}>
               <legend>AI 识别</legend>
               <div className="richer-ai-recognition__header">
                 <div className="richer-ai-recognition__capabilities" aria-label="识别能力">
@@ -3105,15 +3124,16 @@ function WorkflowModal({
                 <Button aria-label="AI 识别合同" disabled={recognizing || !contractFiles[form.contractDirection as "purchase" | "sale"] || !selectedContractDeal || !boot.capabilities.recognizeContracts || !boot.capabilities.recognizeContractFiles} icon={<Sparkles aria-hidden="true" size={15} />} variant="primary" onClick={() => void recognizeContract()}>{recognizing ? "正在识别…" : "识别附件"}</Button>
               </div>
               {!boot.capabilities.recognizeContracts || !boot.capabilities.recognizeContractFiles ? <p className="richer-ai-recognition__configuration">识别服务暂不可用</p> : null}
-              {recognitionError || contractRecognition ? (
-                <div className="richer-ai-recognition__panel" id="richer-ai-recognition-panel">
+            </fieldset>
+            {recognitionError || contractRecognition ? (
+                <div className="richer-ai-recognition__panel" id="richer-ai-recognition-panel" aria-label="AI 识别结果">
                   {recognitionError ? <div className="richer-ai-recognition__error" role="alert"><strong>识别未完成</strong><span>{recognitionError}</span></div> : null}
                   {contractRecognition ? (() => {
                     const recognizedFields = recognizedContractEntries(contractRecognition);
+                    const warnings = summarizeContractRecognitionWarnings(contractRecognition.warnings);
                     return <div className="richer-ai-recognition__result">
-                      <div className="richer-ai-recognition__summary" role="status" aria-live="polite"><div><strong>识别完成，发现 {recognizedFields.length} 个可回填字段</strong><span>{contractRecognition.extraction?.method === "ocr" ? `本机 OCR 识别 ${contractRecognition.extraction.pagesProcessed} 页，再由 ${contractRecognition.model} 提取字段` : contractRecognition.extraction?.method === "pdf_text" ? `读取 PDF 原文 ${contractRecognition.extraction.pagesProcessed} 页，再由 ${contractRecognition.model} 提取字段` : `由 ${contractRecognition.model} 生成，请逐项核对原文证据`}</span></div><span className="richer-status richer-status--positive">待人工确认</span></div>
-                      {contractRecognition.warnings.length > 0 ? <div className="richer-ai-recognition__warnings"><strong>需要注意</strong><ul>{contractRecognition.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul></div> : null}
-                      <div className="richer-ai-recognition__apply"><Button variant="primary" onClick={applyContractRecognition}>应用识别结果</Button><span>{recognitionApplied ? "条款字段已回填；签约双方仍以各自的人工确认结果为准。" : "先回填价格与日期；签约双方仍需在下方确认。"}</span></div>
+                      <div className="richer-ai-recognition__summary" role="status" aria-live="polite"><strong>识别结果 · {recognizedFields.length} 个字段</strong><Button disabled={recognitionApplied} variant="primary" onClick={applyContractRecognition}>{recognitionApplied ? "已应用" : "应用结果"}</Button></div>
+                      {warnings.length > 0 ? <div className="richer-ai-recognition__warnings"><strong>需核对</strong><ul>{warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul></div> : null}
                       <div className="richer-ai-recognition__identities" aria-label="签约双方识别建议">
                         {recognizedIdentitySuggestions.map((suggestion) => {
                           const target = recognitionIdentityTargets[suggestion.key];
@@ -3123,10 +3143,10 @@ function WorkflowModal({
                           const confirmedId = target === "ownEntity" ? form.ownEntityId : form.contractPartyId;
                           const name = suggestion.name ?? "未识别公司";
                           return <div className="richer-ai-recognition__identity" key={suggestion.key}>
-                            <div className="richer-ai-recognition__identity-source"><span>识别原文中的公司</span><strong>{name}</strong><small>{suggestion.sourceText ? `“${suggestion.sourceText}”` : "请根据合同原文判断应填入的位置"}</small></div>
+                            <div className="richer-ai-recognition__identity-source"><strong>{name}</strong>{suggestion.sourceText ? <small>“{suggestion.sourceText}”</small> : null}</div>
                             <div className="richer-ai-recognition__identity-controls">
-                              <SelectField label={`${name} 填入位置`} options={[{ value: "ownEntity", label: "我方主体" }, { value: "party", label: "往来单位" }]} value={target} onChange={(value) => changeRecognitionIdentityTarget(suggestion.key, value as "ownEntity" | "party")} sortOptions={false} />
-                              <SelectField emptyLabel={`请选择${targetLabel}资料`} label={`${name} 对应${targetLabel}资料`} options={recordOptions} value={selectedId} onChange={(value) => setRecognitionIdentitySelections((current) => ({ ...current, [suggestion.key]: value }))} sortOptions={false} wrapOptionLabels />
+                              <SelectField ariaLabel={`选择${name} 填入位置`} label="填入位置" options={[{ value: "ownEntity", label: "我方主体" }, { value: "party", label: "往来单位" }]} value={target} onChange={(value) => changeRecognitionIdentityTarget(suggestion.key, value as "ownEntity" | "party")} sortOptions={false} />
+                              <SelectField ariaLabel={`选择${name} 对应${targetLabel}资料`} emptyLabel={`请选择${targetLabel}资料`} label={`对应${targetLabel}`} options={recordOptions} value={selectedId} onChange={(value) => setRecognitionIdentitySelections((current) => ({ ...current, [suggestion.key]: value }))} sortOptions={false} wrapOptionLabels />
                               <div className="richer-ai-recognition__identity-actions">
                                 <Button aria-label={`确认将${name}填入${targetLabel}`} disabled={!selectedId || confirmedId === selectedId} variant="primary" onClick={() => confirmRecognizedIdentity(suggestion.key)}>{confirmedId === selectedId && selectedId ? "已确认填入" : "确认填入"}</Button>
                                 {boot.capabilities.manageMasterData && suggestion.name ? <Button onClick={() => beginRecognizedIdentityCreate(suggestion.key, suggestion, target)}>{target === "party" ? "新建往来单位" : "新建我方主体"}</Button> : null}
@@ -3135,16 +3155,14 @@ function WorkflowModal({
                           </div>;
                         })}
                       </div>
-                      <details className="richer-ai-recognition__details">
-                        <summary>查看并编辑 {recognizedFields.length} 个识别字段</summary>
-                        <dl className="richer-ai-recognition__evidence">{recognizedFields.map(([name, field]) => <div key={name} className="richer-ai-recognition__evidence-item"><dt><span>{CONTRACT_RECOGNITION_FIELD_LABELS[name]}</span><span className={`richer-ai-recognition__confidence is-${field.confidence}`}>{RECOGNITION_CONFIDENCE_LABELS[field.confidence]}</span></dt><dd><Field label={`识别文字：${CONTRACT_RECOGNITION_FIELD_LABELS[name]}`} value={recognitionFieldValues[name] ?? field.value ?? ""} onChange={(value) => { setRecognitionFieldValues((current) => ({ ...current, [name]: value })); setRecognitionApplied(false); }} />{field.sourceText ? <q>{field.sourceText}</q> : null}</dd></div>)}</dl>
+                      <div className="richer-ai-recognition__details">
+                        <dl className="richer-ai-recognition__evidence">{recognizedFields.map(([name, field]) => <div key={name} className="richer-ai-recognition__evidence-item"><dd><Field label={`${CONTRACT_RECOGNITION_FIELD_LABELS[name]} · ${RECOGNITION_CONFIDENCE_LABELS[field.confidence]}`} value={recognitionFieldValues[name] ?? field.value ?? ""} onChange={(value) => { setRecognitionFieldValues((current) => ({ ...current, [name]: value })); setRecognitionApplied(false); }} />{field.sourceText ? <q>{field.sourceText}</q> : null}</dd></div>)}</dl>
                         {recognitionDirectCosts.length > 0 ? <div className="richer-ai-recognition__costs"><strong>识别到的直接费用</strong><FormGrid>{recognitionDirectCosts.flatMap((cost, index) => [<Field key={`cost-label-${index}`} label={`识别文字：直接费用 ${index + 1} 费用项目`} value={cost.label} onChange={(value) => { setRecognitionDirectCosts((current) => current.map((row, rowIndex) => rowIndex === index ? { ...row, label: value } : row)); setRecognitionApplied(false); }} />, <Field key={`cost-amount-${index}`} label={`识别文字：直接费用 ${index + 1} 金额`} inputMode="decimal" value={cost.amount} onChange={(value) => { setRecognitionDirectCosts((current) => current.map((row, rowIndex) => rowIndex === index ? { ...row, amount: value } : row)); setRecognitionApplied(false); }} />])}</FormGrid><p className="richer-guidance">应用后将替换当前方向的费用建议。</p></div> : null}
-                      </details>
+                      </div>
                     </div>;
                   })() : null}
                 </div>
               ) : null}
-            </fieldset>
             </div>
             <div className="richer-contract-sections">
             <fieldset className="richer-form-section"><legend>签约双方</legend><FormGrid><SelectField label="我方签约/开票抬头" required options={ownEntityOptions} value={form.ownEntityId} onChange={(value) => { set("ownEntityId")(value); setAddingOwnEntity(false); setRecognitionCreateTarget(null); }} createAction={boot.capabilities.manageMasterData ? { label: "新增主体", onSelect: () => { setAddingPartyRole(null); setAddingOwnEntity(true); setRecognitionCreateTarget(null); } } : undefined} />{form.contractDirection === "purchase" ? <SelectField label="供应商" required options={supplierOptions} value={form.contractPartyId} onChange={set("contractPartyId")} createAction={boot.capabilities.manageMasterData ? { label: "新增供应商", onSelect: () => { setAddingOwnEntity(false); setAddingPartyRole("supplier"); setRecognitionCreateTarget(null); } } : undefined} /> : <SelectField label="客户签约 / 开票往来单位" required emptyLabel={customerPartyOptions.length ? "请选择集团下往来单位" : "集团下暂无可用往来单位"} options={customerPartyOptions} value={form.contractPartyId} onChange={set("contractPartyId")} wrapOptionLabels createAction={boot.capabilities.manageMasterData && selectedContractDeal?.customerGroupId ? { label: "为当前集团新增客户往来单位", onSelect: () => { setAddingOwnEntity(false); setAddingPartyRole("customer"); setRecognitionCreateTarget(null); } } : undefined} />}</FormGrid>{form.contractDirection === "sale" && selectedContractDeal && customerPartyOptions.length === 0 ? <p className="richer-guidance richer-guidance--action">当前客户集团还没有启用的客户往来单位，请先新增实际签约或开票主体。</p> : null}</fieldset>
