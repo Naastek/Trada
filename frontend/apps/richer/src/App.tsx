@@ -1529,100 +1529,10 @@ function DealsView({
         .toLowerCase()
         .includes(deferredQuery),
   );
-  const healthByDeal = businessHealthByDeal(boot.reporting.portfolio);
   return (
     <Stack>
       <BusinessSituationSummary boot={boot} deals={rows} />
-      <BusinessAnalysisPanel boot={boot} deals={rows} onOpen={onOpen} />
-      <Panel
-        title={boot.actor.role === "sales" ? "我的业务列表" : "业务列表"}
-        hint="集中查看业务归属、产品、负责人、业务状态和当前经营判断"
-        actions={
-          <div className="richer-header-tools">
-            <SearchField
-              ariaLabel="搜索业务台账"
-              placeholder="搜索客户、编码或品名"
-              value={query}
-              onValueChange={setQuery}
-            />
-          </div>
-        }
-      >
-        <Table label="业务列表">
-          <thead>
-            <tr>
-              <th>业务编号</th>
-              <th>客户</th>
-              <th>品名</th>
-              <th>品类</th>
-              <th>负责人</th>
-              <th>业务状态</th>
-              <th>经营情况</th>
-              <th>操作</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.length === 0 ? (
-              <TableEmptyState
-                colSpan={8}
-                title={query ? "没有匹配的业务" : "业务台账暂无记录"}
-                message={query ? "请调整搜索条件。" : "先新建业务，业务形成订单后会自动进入经营分析。"}
-              />
-            ) : rows.map((row) => {
-              const health = healthByDeal.get(row.id) ?? null;
-              return (
-                <tr key={row.id}>
-                  <td>
-                    <strong>{row.code}</strong>
-                  </td>
-                  <td>{row.customerGroupName ?? row.customerName ?? "历史业务未绑定客户集团"}</td>
-                  <td>{row.productName ?? "—"}</td>
-                  <td>{row.category}</td>
-                  <td>{labelOfOwner(boot, row.ownerAuthUserId)}</td>
-                  <td>
-                    <Status
-                      tone={
-                        row.status === "active"
-                          ? "positive"
-                          : row.status === "draft"
-                          ? "warning"
-                          : "neutral"
-                      }
-                    >
-                      {row.status === "active"
-                        ? "进行中"
-                        : row.status === "draft"
-                        ? "草稿"
-                        : "已关闭"}
-                    </Status>
-                  </td>
-                  <td>
-                    {health === "loss" ? (
-                      <Status tone="critical">亏损</Status>
-                    ) : health === "thin" ? (
-                      <Status tone="warning">薄利</Status>
-                    ) : health === "healthy" ? (
-                      <Status tone="positive">健康</Status>
-                    ) : (
-                      <Status tone="neutral">待登记订单</Status>
-                    )}
-                  </td>
-                  <td>
-                    <div className="richer-inline-actions">
-                      {row.status === "active" && boot.capabilities.manageContracts ? (
-                        <TextAction onClick={() => onOpen({ kind: "legalContract", deal: row })}>新建合同</TextAction>
-                      ) : null}
-                      {row.status === "active" && boot.capabilities.createDeals ? (
-                        <TextAction onClick={() => onOpen({ kind: "dealEdit", deal: row })}>编辑业务</TextAction>
-                      ) : null}
-                    </div>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </Table>
-      </Panel>
+      <BusinessAnalysisPanel boot={boot} deals={rows} query={query} onOpen={onOpen} onQueryChange={setQuery} />
     </Stack>
   );
 }
@@ -1660,15 +1570,19 @@ function BusinessSituationSummary({ boot, deals }: { boot: Bootstrap; deals: Tra
 function BusinessAnalysisPanel({
   boot,
   deals,
+  query,
   onOpen,
+  onQueryChange,
 }: {
   boot: Bootstrap;
   deals: TradeDeal[];
+  query: string;
   onOpen: (selection: Selection) => void;
+  onQueryChange: (value: string) => void;
 }) {
   const [actionMenu, setActionMenu] = useState<{
     deal: TradeDeal;
-    anchor: HTMLTableRowElement;
+    anchor: HTMLElement;
     left: number;
     top: number;
   } | null>(null);
@@ -1690,8 +1604,8 @@ function BusinessAnalysisPanel({
   }, [actionMenu]);
   const openActionMenu = (
     deal: TradeDeal,
-    anchor: HTMLTableRowElement,
-    event?: ReactMouseEvent<HTMLTableRowElement>,
+    anchor: HTMLElement,
+    event?: ReactMouseEvent<HTMLElement>,
   ) => {
     if (!canOpenActions(deal)) return;
     if (actionMenu?.deal.id === deal.id) {
@@ -1777,6 +1691,7 @@ function BusinessAnalysisPanel({
     <Panel
       title="业务经营分析"
       hint="按已登记订单的冻结合同条款和成本快照汇总；尚未登记订单时不预估利润"
+      actions={<div className="richer-header-tools"><SearchField ariaLabel="搜索业务台账" placeholder="搜索客户、编码、品名或负责人" value={query} onValueChange={onQueryChange} /></div>}
     >
       <Table label="业务经营分析">
         <thead>
@@ -1788,42 +1703,30 @@ function BusinessAnalysisPanel({
             <th>单位利差</th>
             <th>预估经营毛利</th>
             <th>毛利率</th>
-            <th>经营判断</th>
           </tr>
         </thead>
         <tbody>
           {rows.length === 0 ? (
             <TableEmptyState
-              colSpan={8}
-              title="暂无可分析的业务"
-              message="新建业务并登记订单后，这里会按业务汇总经营结果。"
+              colSpan={7}
+              title={query ? "没有匹配的业务" : "业务台账暂无记录"}
+              message={query ? "请调整搜索条件。" : "先新建业务，业务形成订单后会自动进入经营分析。"}
             />
           ) : rows.map(({ deal, analysis }) => {
             const unit = boot.products.find((product) => product.id === deal.productId)?.unit;
             return (
               <tr
-                aria-controls={actionMenu?.deal.id === deal.id ? "richer-business-row-menu" : undefined}
-                aria-expanded={canOpenActions(deal) ? actionMenu?.deal.id === deal.id : undefined}
-                aria-haspopup={canOpenActions(deal) ? "dialog" : undefined}
-                className={canOpenActions(deal) ? "richer-business-analysis-row richer-business-analysis-row--interactive" : "richer-business-analysis-row"}
+                className="richer-business-analysis-row"
                 data-menu-open={actionMenu?.deal.id === deal.id ? true : undefined}
                 key={`${deal.id}-${analysis?.currency ?? "pending"}`}
-                tabIndex={canOpenActions(deal) ? 0 : undefined}
-                onClick={(event) => openActionMenu(deal, event.currentTarget, event)}
-                onKeyDown={(event) => {
-                  if (!canOpenActions(deal) || (event.key !== "Enter" && event.key !== " ")) return;
-                  event.preventDefault();
-                  openActionMenu(deal, event.currentTarget);
-                }}
               >
-                <td><strong>{dealDisplayName(deal)}</strong><br /><span className="richer-cell-muted">{deal.code}</span></td>
+                <td><div className="richer-business-cell"><strong>{dealDisplayName(deal)}</strong><span className="richer-cell-muted">{deal.code}</span><div className="richer-business-cell__meta"><Status tone={deal.status === "active" ? "positive" : deal.status === "draft" ? "warning" : "neutral"}>{deal.status === "active" ? "进行中" : deal.status === "draft" ? "草稿" : "已关闭"}</Status>{analysis ? <Status tone={analysis.health === "healthy" ? "positive" : analysis.health === "thin" ? "warning" : "critical"}>{healthLabel[analysis.health]}</Status> : <Status tone="neutral">待登记订单</Status>}<Status tone="neutral">负责人：{labelOfOwner(boot, deal.ownerAuthUserId)}</Status></div>{canOpenActions(deal) ? <TextAction aria-controls={actionMenu?.deal.id === deal.id ? "richer-business-row-menu" : undefined} aria-expanded={actionMenu?.deal.id === deal.id} aria-haspopup="dialog" className="richer-business-cell__action" onClick={(event) => { event.stopPropagation(); openActionMenu(deal, event.currentTarget, event); }}>业务操作</TextAction> : null}</div></td>
                 <td>{analysis ? `${formatQuantity(analysis.quantity)}${unit ? ` ${unit}` : ""}` : "—"}</td>
                 <td>{analysis ? formatAmount(analysis.revenueAmount, analysis.currency) : "—"}</td>
                 <td>{analysis ? <><span>采购 {formatAmount(analysis.purchaseCostAmount, analysis.currency)}</span><br /><span className="richer-cell-muted">运费 {formatAmount(analysis.freightCostAmount, analysis.currency)} · 直接费用 {formatAmount(analysis.directCostAmount, analysis.currency)}</span></> : "—"}</td>
                 <td>{analysis ? `${formatAmount(analysis.unitMargin, analysis.currency)}${unit ? ` / ${unit}` : " / 单位"}` : "—"}</td>
                 <td>{analysis ? <strong>{formatAmount(analysis.contributionMarginAmount, analysis.currency)}</strong> : "—"}</td>
                 <td>{analysis ? formatPercent(analysis.marginRate) : "—"}</td>
-                <td>{analysis ? <Status tone={analysis.health === "healthy" ? "positive" : analysis.health === "thin" ? "warning" : "critical"}>{healthLabel[analysis.health]}</Status> : <Status tone="neutral">待登记订单</Status>}</td>
               </tr>
             );
           })}

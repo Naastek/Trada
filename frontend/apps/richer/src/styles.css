@@ -303,18 +303,13 @@
   border-left: 0;
 }
 
-.richer-business-analysis-row--interactive {
-  cursor: pointer;
-}
+.richer-business-analysis-row > td:first-child { min-width: 280px; }
+.richer-business-cell { display: grid; gap: 4px; }
+.richer-business-cell__meta { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
+.richer-business-cell__action { justify-self: start; margin-top: 2px; }
 
-.richer-business-analysis-row--interactive[data-menu-open],
-.richer-business-analysis-row--interactive:focus-visible {
+.richer-business-analysis-row[data-menu-open] {
   background: var(--color-surface-active);
-}
-
-.richer-business-analysis-row--interactive:focus-visible {
-  outline: 2px solid var(--color-brand);
-  outline-offset: -2px;
 }
 
 .richer-business-row-menu {
