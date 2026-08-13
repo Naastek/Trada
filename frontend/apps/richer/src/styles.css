@@ -331,9 +331,17 @@
   margin-top: 2px;
 }
 
-.richer-business-cell__action {
-  justify-self: start;
-  margin-top: 2px;
+.richer-business-analysis-row[data-actionable] {
+  cursor: pointer;
+}
+
+.richer-business-analysis-row[data-actionable]:hover {
+  background: var(--color-surface-active);
+}
+
+.richer-business-analysis-row[data-actionable]:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: -2px;
 }
 
 .richer-business-analysis-row[data-menu-open] {

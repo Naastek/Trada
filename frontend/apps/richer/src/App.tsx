@@ -1731,9 +1731,21 @@ function BusinessAnalysisPanel({
             const unit = boot.products.find((product) => product.id === deal.productId)?.unit;
             return (
               <tr
+                aria-controls={actionMenu?.deal.id === deal.id ? "richer-business-row-menu" : undefined}
+                aria-expanded={canOpenActions(deal) ? actionMenu?.deal.id === deal.id : undefined}
+                aria-haspopup={canOpenActions(deal) ? "dialog" : undefined}
+                aria-label={canOpenActions(deal) ? `业务 ${deal.code} 操作` : undefined}
                 className="richer-business-analysis-row"
+                data-actionable={canOpenActions(deal) ? true : undefined}
                 data-menu-open={actionMenu?.deal.id === deal.id ? true : undefined}
                 key={`${deal.id}-${analysis?.currency ?? "pending"}`}
+                onClick={canOpenActions(deal) ? (event) => openActionMenu(deal, event.currentTarget, event) : undefined}
+                onKeyDown={canOpenActions(deal) ? (event) => {
+                  if (event.key !== "Enter" && event.key !== " ") return;
+                  event.preventDefault();
+                  openActionMenu(deal, event.currentTarget);
+                } : undefined}
+                tabIndex={canOpenActions(deal) ? 0 : undefined}
               >
                 <td>
                   <div className="richer-business-cell">
@@ -1750,20 +1762,6 @@ function BusinessAnalysisPanel({
                       ) : <Status tone="neutral">待登记订单</Status>}
                       <Status tone="neutral">负责人：{labelOfOwner(boot, deal.ownerAuthUserId)}</Status>
                     </div>
-                    {canOpenActions(deal) ? (
-                      <TextAction
-                        aria-controls={actionMenu?.deal.id === deal.id ? "richer-business-row-menu" : undefined}
-                        aria-expanded={actionMenu?.deal.id === deal.id}
-                        aria-haspopup="dialog"
-                        className="richer-business-cell__action"
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          openActionMenu(deal, event.currentTarget, event);
-                        }}
-                      >
-                        业务操作
-                      </TextAction>
-                    ) : null}
                   </div>
                 </td>
                 <td>{analysis ? `${formatQuantity(analysis.quantity)}${unit ? ` ${unit}` : ""}` : "—"}</td>
