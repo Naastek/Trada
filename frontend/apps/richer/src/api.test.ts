@@ -71,10 +71,10 @@ describe('Richer API adapter', () => {
     await richerApi.createLegalContract({ dealId: 'd-1', direction: 'sale', contractNumber: 'SO-001', signedDate: '2026-08-02', ...commercial })
     expect(fetch).toHaveBeenNthCalledWith(1, '/trada/richer/api/legal-contracts', expect.any(Object))
     expect(fetch).toHaveBeenNthCalledWith(2, '/trada/richer/api/legal-contracts', expect.objectContaining({ method: 'POST', body: JSON.stringify({ dealId: 'd-1', direction: 'sale', contractNumber: 'SO-001', signedDate: '2026-08-02', ...commercial }) }))
-    await expect(richerApi.recognizeContract({ dealId: 'd-1', direction: 'purchase', contractText: '合同原文' })).resolves.toMatchObject({ provider: 'deepseek' })
-    expect(fetch).toHaveBeenNthCalledWith(3, '/trada/richer/api/contract-recognitions', expect.objectContaining({ method: 'POST', body: JSON.stringify({ dealId: 'd-1', direction: 'purchase', contractText: '合同原文' }) }))
+    await expect(richerApi.recognizeContract({ dealId: 'd-1', direction: 'purchase', documentType: 'quotation', contractText: '合同原文' })).resolves.toMatchObject({ provider: 'deepseek' })
+    expect(fetch).toHaveBeenNthCalledWith(3, '/trada/richer/api/contract-recognitions', expect.objectContaining({ method: 'POST', body: JSON.stringify({ dealId: 'd-1', direction: 'purchase', documentType: 'quotation', contractText: '合同原文' }) }))
     const contractFile = new File([new TextEncoder().encode('%PDF-contract')], '采购合同.pdf', { type: 'application/pdf' })
-    await richerApi.recognizeContract({ dealId: 'd-1', direction: 'purchase', file: contractFile })
+    await richerApi.recognizeContract({ dealId: 'd-1', direction: 'purchase', documentType: 'contract', file: contractFile })
     expect(fetch).toHaveBeenNthCalledWith(4, '/trada/richer/api/contract-recognitions', expect.objectContaining({ method: 'POST', body: expect.stringContaining('"mimeType":"application/pdf"') }))
   })
   it('creates customer groups as the business rollup identity', async () => {

@@ -4,7 +4,8 @@ import sharp from 'sharp'
 import { createWorker, type Worker as TesseractWorker } from 'tesseract.js'
 
 export type DocumentMimeType = 'application/pdf' | 'image/png' | 'image/jpeg'
-export type DocumentTextMethod = 'pdf_text' | 'ocr' | 'none'
+export type DocumentTextMethod = 'pdf_text' | 'ocr' | 'hybrid' | 'none'
+export type PdfTextStrategy = 'prefer_text' | 'hybrid'
 export type DocumentTextErrorCode = 'invalid_document' | 'limit_exceeded' | 'timeout' | 'unavailable'
 export type DocumentTextExtraction = {
   text: string
@@ -210,6 +211,7 @@ export async function extractDocumentText(input: {
   mimeType: DocumentMimeType
   maxPages?: number
   maxCharacters?: number
+  pdfTextStrategy?: PdfTextStrategy
 }): Promise<DocumentTextExtraction> {
   return queueJob(async () => runBoundedJob(async (activeWorkers) => {
     const maxPages = Math.max(1, input.maxPages ?? 8)
@@ -223,7 +225,8 @@ export async function extractDocumentText(input: {
     const limits = { maxPages, maxCharacters }
     const embedded = await runPdfWorker<{ text: string; pagesTotal: number }>(input.data, { action: 'text', ...limits }, activeWorkers)
     const embeddedText = normalizeDocumentText(embedded.text)
-    if (hasUsableDocumentText(embeddedText)) {
+    const useHybridPdfText = input.pdfTextStrategy === 'hybrid'
+    if (hasUsableDocumentText(embeddedText) && !useHybridPdfText) {
       return { text: embeddedText, method: 'pdf_text', pagesProcessed: embedded.pagesTotal, pagesTotal: embedded.pagesTotal, truncated: false }
     }
 
@@ -236,6 +239,7 @@ export async function extractDocumentText(input: {
     }
     const ocrText = normalizeDocumentText(pages.join('\n'))
     const text = normalizeDocumentText([embeddedText, ocrText].filter(Boolean).join('\n'))
-    return { text, method: ocrText ? 'ocr' : embeddedText ? 'pdf_text' : 'none', pagesProcessed, pagesTotal: embedded.pagesTotal, truncated: false }
+    if (text.length > maxCharacters) throw new DocumentTextError('PDF 合并提取文字超过本次处理上限。', 'limit_exceeded')
+    return { text, method: embeddedText && ocrText ? 'hybrid' : ocrText ? 'ocr' : embeddedText ? 'pdf_text' : 'none', pagesProcessed, pagesTotal: embedded.pagesTotal, truncated: false }
   }))
 }

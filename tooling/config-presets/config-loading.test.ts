@@ -23,6 +23,23 @@ test('root test and architecture verification execute the tooling preset regress
   assert.match(packageJson.scripts['verify:architecture'], /npm run test:packages/)
 })
 
+test('aggregate verification builds and tests shared packages only once', async () => {
+  const packageJson = JSON.parse(await readFile(resolve(repositoryRoot, 'package.json'), 'utf8'))
+  const scripts = packageJson.scripts as Record<string, string>
+
+  assert.equal(scripts.build, 'npm run verify:architecture && npm run build:workspaces')
+  assert.equal(scripts['build:web'], 'npm run build:packages && npm run build:web:apps')
+  assert.equal(scripts['build:api'], 'npm run build:packages && npm run build:api:apps')
+  assert.equal(scripts['build:workspaces'], 'npm run build:packages && npm run build:web:apps && npm run build:api:apps')
+  assert.doesNotMatch(scripts['build:web:apps'], /build:packages/)
+  assert.doesNotMatch(scripts['build:api:apps'], /build:packages/)
+
+  assert.equal(scripts.test, 'npm run verify:architecture && npm run test:web && npm run test:api && npm run test:ops:core')
+  assert.equal(scripts['test:ops'], 'npm run test:ops:core && npm run test:packages')
+  assert.doesNotMatch(scripts['test:ops:core'], /test:packages/)
+  assert.equal(scripts['verify:full'], 'npm run test && npm run lint && npm run build:workspaces')
+})
+
 test('active React apps load the shared Vite proxy preset without changing their routes', async () => {
   const preset = await importConfig('tooling/config-presets/vite.ts')
 

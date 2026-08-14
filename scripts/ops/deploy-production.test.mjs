@@ -2613,7 +2613,6 @@ test('deployment uploads into an isolated incoming tree and validates the full r
   assert.match(remote, /create-trada-maintenance-nginx\.mjs" \\\n+    "\$nginx_readable_snapshot"/)
 
   const install = remote.indexOf('npm ci')
-  const sharedBuild = remote.indexOf('npm run build:packages')
   const allBuilds = remote.indexOf('npm run build\n')
   const sealGate = remote.indexOf('npm run verify:seal-production-layout')
   const passauthPreflight = remote.indexOf('preflight_passauth_production_env')
@@ -2625,10 +2624,10 @@ test('deployment uploads into an isolated incoming tree and validates the full r
   const createDatabaseBackups = remote.lastIndexOf('create_deployment_backups')
   const mutation = remote.indexOf('mutation_started=1')
 
-  for (const position of [install, sharedBuild, allBuilds, sealGate, passauthPreflight, expensesPreflight, composeConfig, candidateBuild, schemaGate]) {
+  for (const position of [install, allBuilds, sealGate, passauthPreflight, expensesPreflight, composeConfig, candidateBuild, schemaGate]) {
     assert.ok(position >= 0 && position < mutation, 'every build and preflight must finish before mutation')
   }
-  assert.ok(sharedBuild < allBuilds, 'shared packages must build before application builds')
+  assert.doesNotMatch(remote, /npm run build:packages\s+npm run build\n/, 'the aggregate build already builds shared packages')
   assert.match(remote, /node scripts\/ops\/expenses-production-preflight\.mjs/)
   assert.match(remote, /command -v pdftoppm/)
   assert.ok(candidateBuild < acquireDatabaseLocks, 'database locks must start only after release-scoped candidate build')

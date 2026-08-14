@@ -2,6 +2,7 @@ import { TRADA_API_BASE_PATHS } from '@trada/shared/runtimeTopology'
 
 export type RicherRole = 'admin' | 'finance' | 'sales'
 export type PartyRole = 'customer' | 'supplier' | 'carrier'
+export type RecognitionDocumentType = 'contract' | 'quotation' | 'order'
 export type Currency = 'CNY' | 'USD' | 'HKD' | 'EUR'
 export type Category = { id: string; name: string; status: 'active' | 'inactive' }
 export type OwnEntity = { id: string; name: string; shortName: string | null; taxId: string | null; status: 'active' | 'inactive'; createdAt: string; updatedAt: string }
@@ -22,12 +23,13 @@ export type RecognizedContractField = { value: string | null; sourceText: string
 export type ContractRecognition = {
   dealId: string
   direction: 'purchase' | 'sale'
+  documentType?: RecognitionDocumentType
   fields: Record<'contractNumber' | 'ownEntityName' | 'ownEntityTaxId' | 'counterpartyName' | 'counterpartyTaxId' | 'signedDate' | 'effectiveDate' | 'expiryDate' | 'currency' | 'quantity' | 'unitPrice' | 'taxBasis' | 'taxRate' | 'priceBasis' | 'paymentDays' | 'executionStartDate' | 'executionEndDate', RecognizedContractField>
   directCosts: Array<{ label: RecognizedContractField; amount: RecognizedContractField }>
   warnings: string[]
   provider: 'deepseek'
   model: string
-  extraction?: { method: 'provided_text' | 'pdf_text' | 'ocr' | 'none'; pagesProcessed: number; pagesTotal: number; truncated: boolean }
+  extraction?: { method: 'provided_text' | 'pdf_text' | 'ocr' | 'hybrid' | 'none'; pagesProcessed: number; pagesTotal: number; truncated: boolean }
   matches: { ownEntityId: string | null; partyId: string | null; partyMatchStatus: 'matched' | 'mismatch' | 'unresolved' }
 }
 export type ContractCommercial = { ownEntityId: string | null; partyId: string; customerTitleId: string | null; currency: Currency | null; quantity: string | null; unitPrice: string | null; taxBasis: 'tax_inclusive' | 'tax_exclusive' | null; taxRate: string | null; priceBasis: 'delivered' | 'ex_works' | null; paymentDays: number | null; executionStartDate: string | null; executionEndDate: string | null; directCosts: ContractDirectCost[] }
@@ -130,11 +132,11 @@ export const richerApi = {
   updateDeal: async (id: string, payload: { customerGroupId?: string; productId?: string; ownerAuthUserId?: string }) => unwrap<TradeDeal>(await request<unknown>(`/trade-deals/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(payload) }), 'tradeDeal'),
   deleteDeal: async (id: string) => request<void>(`/trade-deals/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   legalContracts: async () => listEnvelope<LegalContract>(await request<unknown>('/legal-contracts'), 'legalContracts'),
-  recognizeContract: async (payload: { dealId: string; direction: 'purchase' | 'sale'; contractText?: string; file?: File }) => {
+  recognizeContract: async (payload: { dealId: string; direction: 'purchase' | 'sale'; documentType: RecognitionDocumentType; contractText?: string; file?: File }) => {
     const inferredMimeType = payload.file?.type || (payload.file?.name.toLowerCase().endsWith('.pdf') ? 'application/pdf' : payload.file?.name.toLowerCase().endsWith('.png') ? 'image/png' : 'image/jpeg')
     const body = payload.file
-      ? { dealId: payload.dealId, direction: payload.direction, fileName: payload.file.name, mimeType: inferredMimeType, base64: await fileToBase64(payload.file, 10 * 1024 * 1024) }
-      : { dealId: payload.dealId, direction: payload.direction, contractText: payload.contractText }
+      ? { dealId: payload.dealId, direction: payload.direction, documentType: payload.documentType, fileName: payload.file.name, mimeType: inferredMimeType, base64: await fileToBase64(payload.file, 10 * 1024 * 1024) }
+      : { dealId: payload.dealId, direction: payload.direction, documentType: payload.documentType, contractText: payload.contractText }
     return unwrap<ContractRecognition>(await request<unknown>('/contract-recognitions', { method: 'POST', body: JSON.stringify(body) }), 'recognition')
   },
   createLegalContract: async (payload: ContractCommercialInput & { dealId: string; direction: 'purchase' | 'sale'; contractNumber: string; signedDate?: string; effectiveDate?: string; expiryDate?: string }) => unwrap<LegalContract>(await request<unknown>('/legal-contracts', { method: 'POST', body: JSON.stringify(payload) }), 'legalContract'),

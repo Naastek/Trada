@@ -194,6 +194,29 @@ test('dry-run returns a complete plan without writing files', async () => {
   }
 })
 
+test('new apps join split build aggregates without changing standalone wrappers', async () => {
+  const root = await createFixture()
+  try {
+    const packagePath = path.join(root, 'package.json')
+    const rootPackage = await readJson(packagePath)
+    rootPackage.scripts['build:web:apps'] = 'keep-build-web-apps'
+    rootPackage.scripts['build:api:apps'] = 'keep-build-api-apps'
+    await writeFile(packagePath, `${JSON.stringify(rootPackage, null, 2)}\n`)
+
+    const plan = await planTradaAppScaffold({ root, input: validInput })
+    const nextRootPackage = JSON.parse(plan.nextRootPackageSource)
+
+    assert.equal(nextRootPackage.scripts['build:web'], 'keep-build-web')
+    assert.equal(nextRootPackage.scripts['build:api'], 'keep-build-api')
+    assert.match(nextRootPackage.scripts['build:web:apps'], /^keep-build-web-apps && /)
+    assert.match(nextRootPackage.scripts['build:web:apps'], /frontend\/apps\/ledger/)
+    assert.match(nextRootPackage.scripts['build:api:apps'], /^keep-build-api-apps && /)
+    assert.match(nextRootPackage.scripts['build:api:apps'], /backend\/apps\/ledger/)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
 test('explicit write fails before any repository mutation when the workspace toolchain is unavailable', async () => {
   const root = await createFixture()
   try {
@@ -1544,7 +1567,8 @@ test('the repository root exposes the safe scaffold command and documents the no
   )
 
   assert.equal(rootPackage.scripts['scaffold:app'], 'node scripts/scaffold-trada-app.mjs')
-  assert.match(rootPackage.scripts['test:ops'], /scripts\/scaffold-trada-app\.test\.mjs/)
+  assert.match(rootPackage.scripts['test:ops'], /npm run test:ops:core/)
+  assert.match(rootPackage.scripts['test:ops:core'], /scripts\/scaffold-trada-app\.test\.mjs/)
   assert.doesNotMatch(await readFile(path.join(repositoryRoot, 'scripts/scaffold-trada-app.mjs'), 'utf8'), /\/usr\/bin\/lockf/)
   assert.match(await readFile(path.join(repositoryRoot, 'scripts/scaffold-trada-app.mjs'), 'utf8'), /fcntl\.flock/)
   assert.match(futureAppGuide, /scaffold:app/)

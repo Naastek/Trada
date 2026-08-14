@@ -61,6 +61,10 @@
 .richer-contract-file-input--selected .file-input-control { border-color: color-mix(in srgb, var(--color-brand) 52%, var(--color-border-medium)); background: var(--color-brand-soft); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-brand) 12%, transparent); }
 .richer-contract-file-input--selected .file-input-button, .richer-contract-file-input--selected .file-input-name { color: var(--color-brand-strong); }
 .richer-contract-file-input--selected .file-input-button svg { color: var(--color-brand); }
+.richer-submodal-backdrop { z-index: calc(var(--trada-z-modal) + 1); background: color-mix(in srgb, var(--color-brand-strong) 48%, transparent); }
+.richer-master-data-submodal { width: min(560px, 100%); }
+.richer-master-data-submodal .richer-inline-create { padding: 0; border: 0; background: transparent; }
+.richer-master-data-submodal .richer-inline-create > strong { display: none; }
 .richer-contract-sections { display: grid; gap: 14px; padding-top: 2px; }
 .richer-contract-sections > .richer-form-section { padding: 16px; border-color: var(--color-border-medium); background: var(--color-surface-subtle); box-shadow: var(--shadow-hairline); }
 .richer-contract-sections > .richer-form-section > legend { padding: 3px 9px; border: 1px solid var(--color-border-panel); border-radius: 6px; background: var(--color-surface); color: var(--color-brand-strong); }
@@ -103,6 +107,8 @@
 .richer-ai-recognition.has-result { margin-bottom: 0; border-bottom-color: transparent; border-bottom-left-radius: 0; border-bottom-right-radius: 0; box-shadow: none; }
 .richer-ai-recognition__header, .richer-ai-recognition__actions, .richer-ai-recognition__submit, .richer-ai-recognition__summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .richer-ai-recognition__summary strong { color: var(--color-heading); font-size: 13px; }
+.richer-ai-recognition__summary > div { display: grid; gap: 3px; }
+.richer-ai-recognition__summary small { color: var(--color-text-secondary); font-size: 12px; }
 .richer-ai-recognition__submit > span { color: var(--color-text-secondary); font-size: 12px; line-height: 1.45; }
 .richer-ai-recognition__actions { flex: 0 0 auto; justify-content: flex-end; }
 .richer-ai-recognition__capabilities { display: flex; min-width: 0; align-items: center; flex-wrap: wrap; gap: 7px; }

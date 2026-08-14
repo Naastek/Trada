@@ -1164,7 +1164,6 @@ verify_private_richer_env
 cd "$release_root"
 npm ci
 checkpoint build
-npm run build:packages
 npm run build
 npm run verify:seal-production-layout
 

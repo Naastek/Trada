@@ -269,14 +269,14 @@ const workspaceVerificationModules = [
   'vitest/config',
 ]
 
-const aggregateScripts = {
-  'build:web': (workspace) => `npm --workspace ./${workspace} run build`,
-  'build:api': (workspace) => `npm --workspace ./${workspace} run build`,
-  'lint:web': (workspace) => `npm --workspace ./${workspace} run lint --if-present`,
-  'lint:api': (workspace) => `npm --workspace ./${workspace} run lint --if-present`,
-  'test:web': (workspace) => `npm --workspace ./${workspace} run test:run --if-present`,
-  'test:api': (workspace) => `npm --workspace ./${workspace} run test:run --if-present`,
-}
+const aggregateScripts = [
+  { names: ['build:web:apps', 'build:web'], layer: 'frontend', commandFor: (workspace) => `npm --workspace ./${workspace} run build` },
+  { names: ['build:api:apps', 'build:api'], layer: 'backend', commandFor: (workspace) => `npm --workspace ./${workspace} run build` },
+  { names: ['lint:web'], layer: 'frontend', commandFor: (workspace) => `npm --workspace ./${workspace} run lint --if-present` },
+  { names: ['lint:api'], layer: 'backend', commandFor: (workspace) => `npm --workspace ./${workspace} run lint --if-present` },
+  { names: ['test:web'], layer: 'frontend', commandFor: (workspace) => `npm --workspace ./${workspace} run test:run --if-present` },
+  { names: ['test:api'], layer: 'backend', commandFor: (workspace) => `npm --workspace ./${workspace} run test:run --if-present` },
+]
 
 const transactionPhaseRank = {
   staged: 0,
@@ -1589,8 +1589,9 @@ export async function planTradaAppScaffold({ root = defaultRepositoryRoot, input
     throw new Error(`Root package script dev:${key} already exists`)
   }
   nextRootPackage.scripts[`dev:${key}`] = `concurrently -k "npm --workspace ./${entry.backend.workspace} run dev" "npm --workspace ./${entry.frontend.workspace} run dev"`
-  for (const [scriptName, commandFor] of Object.entries(aggregateScripts)) {
-    const workspace = scriptName.endsWith(':web') ? entry.frontend.workspace : entry.backend.workspace
+  for (const { names, layer, commandFor } of aggregateScripts) {
+    const scriptName = names.find((name) => Object.hasOwn(nextRootPackage.scripts, name)) ?? names[0]
+    const workspace = layer === 'frontend' ? entry.frontend.workspace : entry.backend.workspace
     appendAggregateScript(nextRootPackage.scripts, scriptName, commandFor(workspace))
   }
 

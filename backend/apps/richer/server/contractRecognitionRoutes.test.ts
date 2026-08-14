@@ -65,11 +65,32 @@ describe('Richer contract recognition route', () => {
     const recognize = vi.fn(async () => recognitionResult())
     const response = await request(appFor(sales, { recognize })).post('/api/contract-recognitions').send({ dealId, direction: 'purchase', contractText: '合同编号 PO-001 买方 集团交易主体 卖方 上游公司 人民币' }).expect(200)
 
-    expect(recognize).toHaveBeenCalledWith({ direction: 'purchase', contractText: '合同编号 PO-001 买方 集团交易主体 卖方 上游公司 人民币' })
+    expect(recognize).toHaveBeenCalledWith(expect.objectContaining({ direction: 'purchase', documentType: 'contract', contractText: '合同编号 PO-001 买方 集团交易主体 卖方 上游公司 人民币', ownEntityCandidates: [expect.objectContaining({ name: '集团交易主体' })] }))
     expect(response.body.recognition).toMatchObject({ dealId, direction: 'purchase', matches: { partyMatchStatus: 'matched' } })
     expect(response.body.recognition.matches.ownEntityId).toBeTruthy()
     expect(response.body.recognition.matches.partyId).toBeTruthy()
     expect(await repository.listLegalContracts(sales)).toEqual([])
+  })
+
+  it('uses own-entity master data to correct counterparty-template wording for a sale document', async () => {
+    const reversed = recognitionResult()
+    reversed.fields.ownEntityName = { value: '下游公司', sourceText: '甲方 下游公司', confidence: 'high' }
+    reversed.fields.counterpartyName = { value: '集团交易主体', sourceText: '乙方 集团交易主体', confidence: 'high' }
+    const recognize = vi.fn(async () => reversed)
+
+    const response = await request(appFor(sales, { recognize })).post('/api/contract-recognitions').send({
+      dealId,
+      direction: 'sale',
+      documentType: 'quotation',
+      contractText: '采购报价单 甲方 下游公司 乙方 集团交易主体 锁定数量 100 件',
+    }).expect(200)
+
+    expect(response.body.recognition).toMatchObject({
+      documentType: 'quotation',
+      fields: { ownEntityName: { value: '集团交易主体' }, counterpartyName: { value: '下游公司' } },
+      matches: { partyMatchStatus: 'matched' },
+    })
+    expect(response.body.recognition.warnings).toContain('已根据自有主体资料校正签约双方')
   })
 
   it('extracts a contract file through the shared OCR adapter before DeepSeek and exposes both capabilities', async () => {

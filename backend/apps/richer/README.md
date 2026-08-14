@@ -42,7 +42,7 @@ All amounts, quantities, and tax rates are decimal strings. Trade Deals support 
 | `GET/POST /api/executions` | List/post quantity-consuming executions | visible owner/admin/finance |
 | `GET/POST /api/freight-orders` | Exact quantity-based freight allocation | visible owner/admin/finance |
 | `GET/POST /api/legal-contracts` | Separate purchase/sale legal contracts bound to a visible Deal | visible owner/admin/finance |
-| `POST /api/contract-recognitions` | Extract a review-only contract draft from pasted text or a PDF/PNG/JPEG contract; files use embedded PDF text first and local OCR as fallback before DeepSeek; never creates or activates a contract | visible owner/admin/finance |
+| `POST /api/contract-recognitions` | Extract a review-only draft from a contract/addendum, quotation, or order; PDFs combine embedded text with page OCR before DeepSeek; never creates or activates a contract | visible owner/admin/finance |
 | `POST /api/legal-contracts/:id/revisions` | Append a complete commercial revision; content changes atomically add a quotation/addendum or a new main file | visible owner/admin/finance; termination admin/finance |
 | `POST /api/legal-contracts/:id/activate` | Activate a draft only after its main file and complete commercial terms exist | admin/finance |
 | `GET/POST /api/settlement-periods` | Settlement periods | read visible; write admin/finance |
@@ -95,7 +95,7 @@ Richer administrators configure DeepSeek from the app's independent “系统设
 
 `DEEPSEEK_API_KEY` remains an optional server-side fallback for first boot and migration. Do not expose it through Vite variables, browser storage, committed env files, logs, or API responses. Optional fallback settings are `DEEPSEEK_BASE_URL` (restricted to the official `https://api.deepseek.com` base, with optional `/v1`), `DEEPSEEK_MODEL` (default `deepseek-v4-flash`), and `DEEPSEEK_TIMEOUT_MS` (default `45000`). If neither the encrypted system setting nor environment fallback contains a key, Richer continues to run and advertises `recognizeContracts: false`; the recognition route returns `503`.
 
-PDF and image recognition does not require a separate cloud OCR key. Richer uses the shared `@trada/document-text` module backed by the same local Chinese Tesseract worker used by the Expenses adapter. Text PDFs are parsed directly; scanned PDFs, PNGs, and JPEGs fall back to OCR. Richer limits a contract recognition job to 8 pages, 10 MB, and 60,000 extracted characters, and rejects truncated or unreadable input instead of sending incomplete text to DeepSeek. Expenses keeps its invoice-specific completeness, railway-ticket, amount, and classification rules inside Expenses.
+PDF and image recognition does not require a separate cloud OCR key. Richer uses the shared `@trada/document-text` module backed by the same local Chinese Tesseract worker used by the Expenses adapter. Richer opts into hybrid PDF extraction so tables, stamps, and scanned overlays can contribute OCR text alongside embedded PDF text; PNGs and JPEGs use OCR. Richer limits a recognition job to 8 pages, 10 MB, and 60,000 extracted characters, and rejects truncated or unreadable input instead of sending incomplete text to DeepSeek. Expenses keeps its invoice-specific completeness, railway-ticket, amount, and classification rules inside Expenses.
 
 The endpoint accepts exactly one source: pasted text, or a Base64-encoded PDF/PNG/JPEG file. Recognition source files are transient input and are not archived as contract evidence; the user must select a formal main contract separately.
 
@@ -117,7 +117,7 @@ The endpoint accepts exactly one source: pasted text, or a Base64-encoded PDF/PN
 }
 ```
 
-It returns extraction provenance plus structured fields with exact source evidence and confidence and deterministic Richer master-data matches. Model output is never trusted as an ID, never writes business data, and never activates a Legal Contract. PDF text extraction/OCR and the user review UI are separate workflow steps.
+The request identifies the upload mode (`contract`, `quotation`, or `order`) and the business direction from the uploader's perspective. Richer supplies active own-entity names to the model, corrects reversed parties when a known own entity is found in the counterparty slot, and deterministically matches the other party as the direction's customer or supplier. It returns extraction provenance plus structured fields with exact source evidence and confidence. Model output is never trusted as an ID, never writes business data, and never activates a Legal Contract. PDF text extraction/OCR and the user review UI are separate workflow steps.
 
 ## Verification
 

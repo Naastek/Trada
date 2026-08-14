@@ -10,7 +10,7 @@ export function createContractTextExtractor(): ContractTextExtractor {
   return {
     async extract({ data, mimeType }) {
       try {
-        const extraction = await extractDocumentText({ data, mimeType, maxPages: 8, maxCharacters: 60_000 })
+        const extraction = await extractDocumentText({ data, mimeType, maxPages: 8, maxCharacters: 60_000, pdfTextStrategy: mimeType === 'application/pdf' ? 'hybrid' : undefined })
         if (extraction.truncated) throw new HttpError(422, `合同共 ${extraction.pagesTotal} 页，当前最多识别前 8 页，请将合同与报价页拆分后重新上传`)
         if (extraction.text.length < 20) throw new HttpError(422, '未能从合同文件中提取足够文字，请上传更清晰的 PDF 或图片')
         if (extraction.text.length > 60_000) throw new HttpError(413, '合同提取文字超过 60,000 字，请拆分文件后重试')

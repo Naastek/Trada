@@ -55,6 +55,59 @@ describe('DeepSeek contract recognition', () => {
     expect(result.warnings).toContain('expiryDate 缺少可核对的原文证据，已留空')
   })
 
+  it('grounds party roles in the uploader perspective and adapts the prompt to quotations', async () => {
+    const fetchImpl = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as { messages: Array<{ content: string }> }
+      expect(body.messages[0]?.content).toContain('不得根据文件标题中的“采购合同”')
+      expect(body.messages[0]?.content).toContain('不得把正文引用的原合同签署日期当作当前文件日期')
+      expect(body.messages[1]?.content).toContain('以下报价单')
+      expect(body.messages[1]?.content).toContain('业务方向是销售')
+      expect(body.messages[1]?.content).toContain('我方贸易有限公司')
+      return new Response(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: responseContent() } }] }), { status: 200 })
+    })
+    const recognizer = createDeepSeekContractRecognizer({ apiKey: 'key', baseUrl: 'https://api.deepseek.com', model: 'deepseek-v4-flash', timeoutMs: 5_000, fetchImpl })
+
+    await recognizer.recognize({
+      direction: 'sale',
+      documentType: 'quotation',
+      contractText,
+      ownEntityCandidates: [{ name: '我方贸易有限公司', taxId: null }],
+    })
+  })
+
+  it('repairs numeric evidence to an exact token from PDF text instead of discarding a valid value', async () => {
+    const tableText = `${contractText}\n含税单价（元） 148.45 供应数量（件） 156,907 件`
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify({
+      choices: [{ finish_reason: 'stop', message: { content: responseContent({
+        quantity: field('156907', '供应数量 156907 件'),
+        unitPrice: field('148.45', '含税单价 148.45 元'),
+      }) } }],
+    }), { status: 200 }))
+    const recognizer = createDeepSeekContractRecognizer({ apiKey: 'key', baseUrl: 'https://api.deepseek.com', model: 'deepseek-v4-flash', timeoutMs: 5_000, fetchImpl })
+
+    const result = await recognizer.recognize({ direction: 'sale', documentType: 'quotation', contractText: tableText })
+
+    expect(result.fields.quantity).toMatchObject({ value: '156907', sourceText: '156,907' })
+    expect(result.fields.unitPrice).toMatchObject({ value: '148.45', sourceText: '148.45' })
+  })
+
+  it('does not reuse a quantity token as evidence for a hallucinated unit price', async () => {
+    const quantityOnlyText = '本订单数量为 100 吨，价格另行协商。'
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify({
+      choices: [{ finish_reason: 'stop', message: { content: responseContent({
+        quantity: field('100', '数量为 100 吨'),
+        unitPrice: field('100', '数量为 100 吨'),
+      }) } }],
+    }), { status: 200 }))
+    const recognizer = createDeepSeekContractRecognizer({ apiKey: 'key', baseUrl: 'https://api.deepseek.com', model: 'deepseek-v4-flash', timeoutMs: 5_000, fetchImpl })
+
+    const result = await recognizer.recognize({ direction: 'purchase', contractText: quantityOnlyText })
+
+    expect(result.fields.quantity).toMatchObject({ value: '100' })
+    expect(result.fields.unitPrice).toEqual({ value: null, sourceText: null, confidence: 'low' })
+    expect(result.warnings).toContain('unitPrice 缺少可核对的原文证据，已留空')
+  })
+
   it('maps empty, malformed, and rate-limited provider responses to actionable errors', async () => {
     const recognizeWith = (response: Response) => createDeepSeekContractRecognizer({ apiKey: 'key', baseUrl: 'https://api.deepseek.com', model: 'deepseek-v4-flash', timeoutMs: 5_000, fetchImpl: async () => response }).recognize({ direction: 'sale', contractText })
     await expect(recognizeWith(new Response(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: '' } }] }), { status: 200 }))).rejects.toMatchObject({ status: 502 })

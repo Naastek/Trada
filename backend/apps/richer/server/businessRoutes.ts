@@ -23,6 +23,7 @@ import { HttpError } from './httpError.js'
 import type { ProfileRepository } from './profileRepository.js'
 import { dateString, decimalString, enumValue, integerValue, objectValue, stringArray, stringValue } from './validation.js'
 import type { ContractRecognizer, RecognizedField } from './contractRecognition.js'
+import type { ContractRecognitionDocumentType } from './contractRecognition.js'
 import type { ContractTextExtractor } from './contractTextExtraction.js'
 import type { OwnEntity, Party, TradeDeal } from './domain.js'
 import type { ApiSettingsStore } from './apiSettings.js'
@@ -80,6 +81,26 @@ function recognitionMatchesForDeal(
     partyId: supplier?.id ?? null,
     partyMatchStatus: supplier ? 'matched' as const : 'unresolved' as const,
     warnings,
+  }
+}
+
+function alignRecognitionWithOwnEntities(
+  fields: Awaited<ReturnType<ContractRecognizer['recognize']>>['fields'],
+  ownEntities: OwnEntity[],
+) {
+  const activeOwnEntities = ownEntities.filter((row) => row.status === 'active')
+  const namedOwnEntity = exactIdentityMatch(fields.ownEntityName, fields.ownEntityTaxId, activeOwnEntities)
+  const namedCounterpartyAsOwn = exactIdentityMatch(fields.counterpartyName, fields.counterpartyTaxId, activeOwnEntities)
+  if (namedOwnEntity || !namedCounterpartyAsOwn) return { fields, corrected: false }
+  return {
+    corrected: true,
+    fields: {
+      ...fields,
+      ownEntityName: fields.counterpartyName,
+      ownEntityTaxId: fields.counterpartyTaxId,
+      counterpartyName: fields.ownEntityName,
+      counterpartyTaxId: fields.ownEntityTaxId,
+    },
   }
 }
 
@@ -301,6 +322,7 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
     const body = objectValue(request.body)
     const dealId = stringValue(body.dealId, 'dealId', { max: 120 })!
     const direction = enumValue(body.direction, 'direction', ['purchase', 'sale'] as const)
+    const documentType = (body.documentType === undefined ? 'contract' : enumValue(body.documentType, 'documentType', ['contract', 'quotation', 'order'] as const)) as ContractRecognitionDocumentType
     const providedText = stringValue(body.contractText, 'contractText', { required: false, max: 60_000 })
     const base64 = stringValue(body.base64, 'base64', { required: false, max: 14_000_000 })
     if (Boolean(providedText) === Boolean(base64)) throw new HttpError(400, '请上传一个合同文件，或粘贴合同文字')
@@ -309,7 +331,7 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
     if (direction === 'sale' && !deal.customerGroupId && !deal.customerPartyId) throw new HttpError(409, '历史业务必须先补绑客户集团，才能识别销售合同')
     if (providedText && providedText.length < 20) throw new HttpError(400, 'contractText 至少需要 20 个字符')
     let contractText = providedText ?? ''
-    let extraction: { method: 'provided_text' | 'pdf_text' | 'ocr' | 'none'; pagesProcessed: number; pagesTotal: number; truncated: boolean } = { method: 'provided_text', pagesProcessed: 0, pagesTotal: 0, truncated: false }
+    let extraction: { method: 'provided_text' | 'pdf_text' | 'ocr' | 'hybrid' | 'none'; pagesProcessed: number; pagesTotal: number; truncated: boolean } = { method: 'provided_text', pagesProcessed: 0, pagesTotal: 0, truncated: false }
     if (base64) {
       if (!contractTextExtractor) throw new HttpError(503, '合同 PDF/图片 OCR 尚未配置')
       const fileName = stringValue(body.fileName, 'fileName', { max: 255 })!
@@ -319,10 +341,16 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
       contractText = extracted.text
       extraction = { method: extracted.method, pagesProcessed: extracted.pagesProcessed, pagesTotal: extracted.pagesTotal, truncated: extracted.truncated }
     }
-    const recognition = await contractRecognizer.recognize({ direction, contractText })
     const [ownEntities, parties] = await Promise.all([repository.listOwnEntities(actor), repository.listParties(actor)])
-    const matches = recognitionMatchesForDeal(direction, deal, recognition.fields, ownEntities, parties)
-    response.json({ recognition: { ...recognition, dealId, direction, extraction, matches: { ownEntityId: matches.ownEntityId, partyId: matches.partyId, partyMatchStatus: matches.partyMatchStatus }, warnings: [...new Set([...recognition.warnings, ...matches.warnings])] } })
+    const recognition = await contractRecognizer.recognize({
+      direction,
+      documentType,
+      contractText,
+      ownEntityCandidates: ownEntities.filter((row) => row.status === 'active').map((row) => ({ name: row.name, taxId: row.taxId })),
+    })
+    const aligned = alignRecognitionWithOwnEntities(recognition.fields, ownEntities)
+    const matches = recognitionMatchesForDeal(direction, deal, aligned.fields, ownEntities, parties)
+    response.json({ recognition: { ...recognition, fields: aligned.fields, dealId, direction, documentType, extraction, matches: { ownEntityId: matches.ownEntityId, partyId: matches.partyId, partyMatchStatus: matches.partyMatchStatus }, warnings: [...new Set([...recognition.warnings, ...(aligned.corrected ? ['已根据自有主体资料校正签约双方'] : []), ...matches.warnings])] } })
   })
   router.post('/legal-contracts', async (request: RicherAuthenticatedRequest, response) => response.status(201).json({ legalContract: await repository.createLegalContract(parseLegalContract(request.body), requireRicherActor(request)) }))
   router.post('/legal-contracts/:id/revisions', async (request: RicherAuthenticatedRequest, response) => {

@@ -55,3 +55,27 @@ Final result: passed. No unresolved P0, P1, or P2 findings remain for the AI con
 - Required fidelity surfaces: typography and layout stay on shared Trada primitives; colors use existing brand tokens; copy now reflects the current state; no raster or custom decorative assets are present; the complete filename remains visible without truncation.
 
 Final result: passed
+
+## Contract recognition result and nested master-data modal — 2026-08-14
+
+- Source visual truth: `/var/folders/_y/63mhj5m95j1_7zx_dkfws6780000gn/T/codex-clipboard-1fcf4778-f611-4563-9d4a-7cd3bb9ed9c6.png` (688 × 2002 px).
+- Browser-rendered implementation: `/Users/junyu/.codex/visualizations/2026/08/13/019ffb7b-306f-7b73-96bc-6ccb8cf17693/richer-contract-recognition-implementation.png` (688 × 1410 px from a 688 × 1970 CSS viewport, device scale factor 1). The browser surface capped the captured content height; comparison therefore uses the complete visible upload and AI result region rather than claiming equal full-page height.
+- Normalized comparison: `/Users/junyu/.codex/visualizations/2026/08/13/019ffb7b-306f-7b73-96bc-6ccb8cf17693/richer-contract-recognition-comparison.png` (source and implementation placed side by side at their native 688 px width; the shorter implementation capture is padded without scaling).
+- State: contract/addendum mode, real four-page user PDF selected, local deterministic recognition response loaded, matched own entity and supplier selected automatically, and recognized fields applied to the underlying draft.
+- Full-view evidence: the result is directly below and visually connected to the AI fieldset, spans the full modal width, and keeps upload, recognition, identity matching, evidence, and the underlying form in one vertical workflow. Compared with the source, warnings are grouped into two short lines and evidence uses a compact two-column grid instead of long explanatory copy and stacked cards.
+- Focused region evidence: the AI result is fully legible in the implementation capture, so no additional crop was needed. The separate nested-modal capture at `/Users/junyu/.codex/visualizations/2026/08/13/019ffb7b-306f-7b73-96bc-6ccb8cf17693/richer-contract-nested-counterparty-modal.png` verifies the requested second-layer supplier creation state.
+- Primary interactions tested: selected contract, quotation, and order modes; uploaded the supplied PDF through the real file chooser; recognized and applied fields; opened and dismissed the nested supplier modal with Escape; confirmed the outer contract modal and recognition state remained; checked 375 × 812 portrait and 844 × 390 landscape without body overflow.
+- Console check: no browser console errors after the final recognition and apply flow.
+
+### Findings
+
+- No actionable P0, P1, or P2 differences remain. The implementation preserves the Trada type scale, shared controls, semantic color tokens, Lucide iconography, compact 8 px rhythm, visible labels, disabled states, and modal focus behavior.
+- P3 accepted: the source and final implementation show different sample company names and field counts because the local fixture is deterministic and not a claim about the live DeepSeek result. This does not alter hierarchy, layout, or interaction fidelity.
+
+### Comparison history
+
+- Initial source findings: the result was visually detached from the AI trigger, warnings repeated one line per missing field, identity cards consumed most of the vertical space, and master-data creation expanded inside the existing modal.
+- Fixes made: moved the result below the AI block as a full-width connected panel, grouped warnings, used a compact evidence grid, automatically selected deterministic master-data matches, and moved creation into a higher-layer shared Modal.
+- Post-fix evidence: the side-by-side normalized comparison shows the connected full-width panel and reduced copy; the nested-modal capture shows the foreground supplier form over the preserved contract workflow.
+
+Final result: passed

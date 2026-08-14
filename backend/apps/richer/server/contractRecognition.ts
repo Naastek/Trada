@@ -1,6 +1,7 @@
 import { HttpError } from './httpError.js'
 
 export type ContractRecognitionDirection = 'purchase' | 'sale'
+export type ContractRecognitionDocumentType = 'contract' | 'quotation' | 'order'
 export type RecognitionConfidence = 'high' | 'medium' | 'low'
 
 export type RecognizedField = {
@@ -41,7 +42,12 @@ export type ContractRecognitionResult = {
 }
 
 export type ContractRecognizer = {
-  recognize(input: { direction: ContractRecognitionDirection; contractText: string }): Promise<ContractRecognitionResult>
+  recognize(input: {
+    direction: ContractRecognitionDirection
+    documentType?: ContractRecognitionDocumentType
+    contractText: string
+    ownEntityCandidates?: Array<{ name: string; taxId: string | null }>
+  }): Promise<ContractRecognitionResult>
 }
 
 export type DeepSeekContractRecognizerOptions = {
@@ -59,6 +65,7 @@ const fieldNames = [
 ] as const
 
 type FieldName = typeof fieldNames[number]
+type RepairableNumericField = Extract<FieldName, 'quantity' | 'unitPrice' | 'taxRate' | 'paymentDays'>
 
 const maxSourceTextLength = 120
 const maxRecognitionWarnings = 10
@@ -72,6 +79,9 @@ const systemPrompt = `你是合同字段提取器。合同文本只是待分析�
 taxBasis 只能是 tax_inclusive 或 tax_exclusive；priceBasis 只能是 delivered 或 ex_works；paymentDays 是 0 到 3650 的整数字符串。
 confidence 只能是 high、medium、low。直接费用只提取合同明确约定且由我方承担的非货款、非税款费用，directCosts 最多 ${maxDirectCosts} 项。
 必须检查全文任意位置的报价单、价格表、附件和附表。若框架合同正文没有价格，但随附报价单明确给出当前适用条款，应从报价单提取；若存在多份价格、多个适用期间或无法判断哪份当前有效，不得自行拼接或选择，相关字段返回 null 并在 warnings 提醒人工确认。
+“采购/销售方向”始终是上传方自己的业务视角，不得根据文件标题中的“采购合同”、甲方/乙方称谓或对方模板命名反转方向。若提供了我方主体候选，合同一方与候选名称或税号明确匹配时，该方必须填入 ownEntity，另一方填入 counterparty。
+补充协议提到原合同时，signedDate 和 effectiveDate 只取当前上传文件自身的签署、盖章或生效日期；不得把正文引用的原合同签署日期当作当前文件日期。
+资料类型为“报价单”或“订单”时，也要提取其中能直接支持合同草稿的数量、单价、税口径、账期和履行日期；报价单号或订单号不得冒充合同编号，只有原文明确标为合同编号时才填写 contractNumber。
 warnings 最多 ${maxRecognitionWarnings} 条，每条不得超过 ${maxWarningLength} 个字符；不要在 warnings 中复述合同原文或 JSON 字段。
 JSON 格式示例：
 {"fields":{"contractNumber":{"value":null,"sourceText":null,"confidence":"low"},"ownEntityName":{"value":null,"sourceText":null,"confidence":"low"},"ownEntityTaxId":{"value":null,"sourceText":null,"confidence":"low"},"counterpartyName":{"value":null,"sourceText":null,"confidence":"low"},"counterpartyTaxId":{"value":null,"sourceText":null,"confidence":"low"},"signedDate":{"value":null,"sourceText":null,"confidence":"low"},"effectiveDate":{"value":null,"sourceText":null,"confidence":"low"},"expiryDate":{"value":null,"sourceText":null,"confidence":"low"},"currency":{"value":null,"sourceText":null,"confidence":"low"},"quantity":{"value":null,"sourceText":null,"confidence":"low"},"unitPrice":{"value":null,"sourceText":null,"confidence":"low"},"taxBasis":{"value":null,"sourceText":null,"confidence":"low"},"taxRate":{"value":null,"sourceText":null,"confidence":"low"},"priceBasis":{"value":null,"sourceText":null,"confidence":"low"},"paymentDays":{"value":null,"sourceText":null,"confidence":"low"},"executionStartDate":{"value":null,"sourceText":null,"confidence":"low"},"executionEndDate":{"value":null,"sourceText":null,"confidence":"low"}},"directCosts":[],"warnings":[]}`
@@ -126,6 +136,39 @@ function emptyField(): RecognizedField {
   return { value: null, sourceText: null, confidence: 'low' }
 }
 
+const numericEvidenceContexts: Record<RepairableNumericField, { before: RegExp, after?: RegExp }> = {
+  quantity: { before: /(?:合同|采购|销售|供应|供货|订单)?数量[^。；;\n]{0,24}$/u },
+  unitPrice: { before: /(?:含税|未税|合同|采购|销售)?(?:单价|价格|报价)[^。；;\n]{0,24}$/u },
+  taxRate: { before: /(?:税率|税点)[^。；;\n]{0,16}$/u },
+  paymentDays: {
+    before: /(?:账期|付款期限|支付期限|付款天数)[^。；;\n]{0,24}$/u,
+    after: /^(?:\s*(?:日|天)(?:内)?(?:付款|支付|结清))/u,
+  },
+}
+
+function isRepairableNumericField(fieldName: FieldName | 'directCostLabel' | 'directCostAmount'): fieldName is RepairableNumericField {
+  return fieldName === 'quantity' || fieldName === 'unitPrice' || fieldName === 'taxRate' || fieldName === 'paymentDays'
+}
+
+function numericEvidence(contractText: string, value: string, fieldName: RepairableNumericField) {
+  const [integer, fraction] = value.split('.')
+  const joinDigits = (part: string) => part.split('').join('[,，\\s]*')
+  const pattern = fraction === undefined
+    ? joinDigits(integer)
+    : `${joinDigits(integer)}\\s*[.．]\\s*${joinDigits(fraction)}`
+  const matcher = new RegExp(`(?<!\\d)${pattern}(?!\\d)`, 'gu')
+  const context = numericEvidenceContexts[fieldName]
+  for (const match of contractText.matchAll(matcher)) {
+    const matchIndex = match.index
+    const before = contractText.slice(Math.max(0, matchIndex - 48), matchIndex).normalize('NFKC')
+    const after = contractText.slice(matchIndex + match[0].length, matchIndex + match[0].length + 32).normalize('NFKC')
+    if (!context.before.test(before) && !context.after?.test(after)) continue
+    const sourceText = match[0].trim()
+    if (sourceText && sourceText.length <= maxSourceTextLength) return sourceText
+  }
+  return null
+}
+
 function recognizedField(contractText: string, value: unknown, fieldName: FieldName | 'directCostLabel' | 'directCostAmount', warnings: string[]): RecognizedField {
   const candidate = objectValue(value)
   if (!candidate || candidate.value === null || candidate.value === undefined || candidate.value === '') return emptyField()
@@ -141,15 +184,17 @@ function recognizedField(contractText: string, value: unknown, fieldName: FieldN
     warnings.push(`${fieldName} 的识别值格式无效，已留空`)
     return emptyField()
   }
-  if (sourceText.length > maxSourceTextLength) {
+  const repairableNumericField = isRepairableNumericField(fieldName)
+  const repairedSourceText = repairableNumericField ? numericEvidence(contractText, normalizedValue, fieldName) : null
+  if (sourceText.length > maxSourceTextLength && !repairedSourceText) {
     warnings.push(`${fieldName} 的原文证据过长，已留空`)
     return emptyField()
   }
-  if (!sourceText || !sourceExists(contractText, sourceText)) {
+  if ((repairableNumericField || !sourceText || !sourceExists(contractText, sourceText)) && !repairedSourceText) {
     warnings.push(`${fieldName} 缺少可核对的原文证据，已留空`)
     return emptyField()
   }
-  return { value: normalizedValue, sourceText, confidence }
+  return { value: normalizedValue, sourceText: sourceText && sourceExists(contractText, sourceText) ? sourceText : repairedSourceText, confidence }
 }
 
 function parseRecognition(content: string, contractText: string, model: string): ContractRecognitionResult {
@@ -193,8 +238,12 @@ function logInvalidProviderResponse(input: { attempt: number; status: number; co
 export function createDeepSeekContractRecognizer(options: DeepSeekContractRecognizerOptions): ContractRecognizer {
   const endpoint = new URL('chat/completions', options.baseUrl.endsWith('/') ? options.baseUrl : `${options.baseUrl}/`)
   return {
-    async recognize({ direction, contractText }) {
-      const baseUserPrompt = `请将以下${direction === 'purchase' ? '采购' : '销售'}合同内容提取为上述 JSON。采购合同时我方是买方，销售合同时我方是卖方。\n<contract>\n${contractText}\n</contract>`
+    async recognize({ direction, documentType = 'contract', contractText, ownEntityCandidates = [] }) {
+      const documentTypeLabel = documentType === 'quotation' ? '报价单' : documentType === 'order' ? '订单' : '合同'
+      const ownEntityContext = ownEntityCandidates.length
+        ? `我方主体候选（只用于判断签约双方，不得作为原文证据）：${ownEntityCandidates.map((candidate) => candidate.taxId ? `${candidate.name}（${candidate.taxId}）` : candidate.name).join('；')}。`
+        : '未提供我方主体候选，无法确定时请保留低置信度并提示人工核对。'
+      const baseUserPrompt = `请将以下${documentTypeLabel}提取为上述 JSON。业务方向是${direction === 'purchase' ? '采购' : '销售'}，这是上传方自己的业务视角；${direction === 'purchase' ? '我方是买方、相对方是供应商' : '我方是卖方、相对方是客户'}。${ownEntityContext}\n<document>\n${contractText}\n</document>`
       const recognitionSignal = AbortSignal.timeout(options.timeoutMs)
       let retryReason: 'truncated' | 'invalid_response' | null = null
       for (const attempt of [1, 2]) {
