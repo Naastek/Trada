@@ -187,6 +187,24 @@ const BORNE_LABELS: Record<"company" | "supplier" | "customer", string> = {
   supplier: "供应商承担",
   customer: "客户承担",
 };
+const CONTRACT_STRUCTURE_OPTIONS = [
+  { value: "priced", label: "完整合同（正文已有商业条款）" },
+  { value: "framework", label: "框架合同（稍后补充报价或协议）" },
+];
+
+function hasCompleteCommercialTerms(contract: LegalContract) {
+  return Boolean(
+    contract.currency &&
+    contract.quantity &&
+    contract.unitPrice !== null &&
+    contract.taxBasis &&
+    contract.taxRate !== null &&
+    contract.priceBasis &&
+    contract.paymentDays !== null &&
+    contract.executionStartDate &&
+    contract.executionEndDate,
+  );
+}
 const CONTRACT_RECOGNITION_FIELD_LABELS: Record<keyof ContractRecognition["fields"], string> = {
   contractNumber: "合同编号",
   ownEntityName: "我方主体",
@@ -462,10 +480,7 @@ export default function App() {
   );
   const navigationGroups = NAV_GROUPS.map((group) => {
     const items = nav.filter((item) => item.group === group);
-    const className = group === "业务中心"
-      ? "richer-nav-group richer-nav-group--business-center"
-      : "richer-nav-group";
-    return items.length ? <section className={className} key={group} aria-label={group}><span className="richer-nav-group__label">{group}</span>{items.map(navigationItem)}</section> : null;
+    return items.length ? <section className="richer-nav-group" key={group} aria-label={group}><span className="richer-nav-group__label">{group}</span>{items.map(navigationItem)}</section> : null;
   });
   const navigation = (
     <nav aria-label="Richer 主导航" className="nav-list richer-nav">
@@ -1844,22 +1859,35 @@ function ContractsView({ boot, onOpen, onReload }: { boot: Bootstrap; onOpen: (s
           <SelectField label="方向" options={[{ value: "all", label: "全部方向" }, { value: "purchase", label: "上游合同" }, { value: "sale", label: "下游合同" }]} value={direction} onChange={setDirection} sortOptions={false} />
         </div>
         <Table label="合同台账">
-          <thead><tr><th>合同编号</th><th>业务</th><th>我方抬头 / 相对方</th><th>方向</th><th>合同条款</th><th>履行区间</th><th>状态</th><th>版本证据</th><th>操作</th></tr></thead>
+          <thead><tr><th>合同编号</th><th>业务</th><th>我方抬头 / 相对方</th><th>方向</th><th>合同条款</th><th>履行区间</th><th>状态</th><th>合同资料链</th><th>操作</th></tr></thead>
           <tbody>{rows.length === 0 ? <TableEmptyState colSpan={9} title={boot.legalContracts.length ? "没有匹配的合同" : "暂无合同"} message={boot.legalContracts.length ? "请调整搜索或筛选条件。" : "先创建合同草稿并上传主件，再由财务启用。"} /> : rows.map((row) => {
             const documents = boot.documents.filter((item) => item.linkedType === "legal_contract" && item.linkedId === row.id);
             const currentMain = documents.find((item) => item.documentKind === "main_contract" && item.isCurrent);
+            const completeCommercialTerms = hasCompleteCommercialTerms(row);
+            const contractStructure = row.contractStructure === "framework" ? "框架合同" : "完整合同";
+            const readiness = row.status !== "draft"
+              ? { label: statusLabel[row.status], tone: row.status === "effective" ? "positive" as const : "neutral" as const }
+              : !currentMain
+                ? { label: "缺合同主件", tone: "critical" as const }
+                : !completeCommercialTerms
+                  ? { label: "待补商业条款", tone: "warning" as const }
+                  : { label: "待财务启用", tone: "warning" as const };
+            const unboundDocuments = documents.filter((document) => !document.contractRevisionId);
             const paired = Boolean(row.effectiveDate && row.expiryDate && boot.legalContracts.some((candidate) => candidate.id !== row.id && candidate.dealId === row.dealId && candidate.direction !== row.direction && candidate.effectiveDate === row.effectiveDate && candidate.expiryDate === row.expiryDate));
             return <tr key={row.id}>
               <td><strong>{row.contractNumber}</strong><br /><span className="richer-cell-muted">更新于 {formatBusinessDate(row.updatedAt)}</span></td>
               <td>{labelOfDeal(boot.deals, row.dealId)}</td>
               <td>{labelOfOwnEntity(boot.ownEntities, row.ownEntityId)}<br /><span className="richer-cell-muted">{labelOfParty(boot.parties, row.partyId)}</span></td>
               <td>{row.direction === "purchase" ? "采购合同" : "销售合同"}</td>
-              <td>{row.quantity ? `${formatQuantity(row.quantity)} × ${formatAmount(row.unitPrice, row.currency ?? "CNY")}` : "价格条款待补"}<br /><span className="richer-cell-muted">{row.quantity ? <>税点 {row.taxRate ? `${row.taxRate}%` : "—"} · 账期 {row.paymentDays ?? "—"} 天 · {row.priceBasis === "delivered" ? "到货价" : row.priceBasis === "ex_works" ? "出厂价" : "—"}</> : "补充报价并修订后可启用"}</span></td>
+              <td><Status tone={row.contractStructure === "framework" ? "warning" : "neutral"}>{contractStructure}</Status><br />{row.quantity ? `${formatQuantity(row.quantity)} × ${formatAmount(row.unitPrice, row.currency ?? "CNY")}` : "价格条款待补"}<br /><span className="richer-cell-muted">{row.quantity ? <>税点 {row.taxRate ? `${row.taxRate}%` : "—"} · 账期 {row.paymentDays ?? "—"} 天 · {row.priceBasis === "delivered" ? "到货价" : row.priceBasis === "ex_works" ? "出厂价" : "—"}</> : "补充报价并修订后可启用"}</span></td>
               <td>{row.executionStartDate || "—"} 至 {row.executionEndDate || "—"}<br /><span className="richer-cell-muted">{paired ? "上下游周期已配对" : row.direction === "purchase" ? "待补下游合同" : "待补上游合同"}</span></td>
-              <td><Status tone={row.status === "effective" ? "positive" : row.status === "draft" ? "warning" : "neutral"}>{statusLabel[row.status]}</Status></td>
-              <td><details><summary>合同 v{row.currentRevision} · 文件 {documents.length} 版</summary><ul className="richer-evidence-list">{row.revisions.map((revision) => <li key={revision.id}>v{revision.revisionNumber} · {revision.changeReason} · {formatBusinessDate(revision.createdAt)}</li>)}{documents.map((document) => { const contractRevisionNumber = row.revisions.find((revision) => revision.id === document.contractRevisionId)?.revisionNumber; return <li key={document.id}><button className="richer-link-button" type="button" onClick={() => void downloadDocument(document)}>{document.documentKind === "main_contract" ? "主件" : document.documentKind === "addendum" ? "报价/补充协议" : "附件"} · {contractRevisionNumber ? `关联合同 v${contractRevisionNumber}` : "未绑定合同修订"} · {document.fileName}{document.isCurrent ? "（当前）" : ""}</button></li>; })}</ul></details></td>
+              <td><Status tone={readiness.tone}>{readiness.label}</Status></td>
+              <td><details><summary>资料链 · 合同 v{row.currentRevision} · {documents.length} 份资料</summary><ol className="richer-evidence-list richer-contract-evidence-chain">{row.revisions.map((revision) => {
+                const revisionDocuments = documents.filter((document) => document.contractRevisionId === revision.id);
+                return <li key={revision.id}><strong>v{revision.revisionNumber} · {revision.changeReason || "合同修订"}</strong><span> · {formatBusinessDate(revision.createdAt)}</span>{revisionDocuments.length ? <ul>{revisionDocuments.map((document) => <li key={document.id}><button className="richer-link-button" type="button" onClick={() => void downloadDocument(document)}>{document.documentKind === "main_contract" ? "主件" : document.documentKind === "addendum" ? "报价/补充协议" : "附件"} · 关联合同 v{revision.revisionNumber} · {document.fileName}{document.isCurrent ? "（当前）" : ""}</button></li>)}</ul> : <div className="richer-cell-muted">本修订暂无关联文件</div>}</li>;
+              })}{unboundDocuments.length ? <li><strong>未绑定修订的历史资料</strong><ul>{unboundDocuments.map((document) => <li key={document.id}><button className="richer-link-button" type="button" onClick={() => void downloadDocument(document)}>{document.documentKind === "main_contract" ? "主件" : document.documentKind === "addendum" ? "报价/补充协议" : "附件"} · 未绑定合同修订 · {document.fileName}{document.isCurrent ? "（当前）" : ""}</button></li>)}</ul></li> : null}</ol></details></td>
               <td><div className="richer-inline-actions">
-                {boot.capabilities.manageContracts ? <TextAction onClick={() => onOpen({ kind: "contractRevision", contract: row })}>新增修订</TextAction> : null}
+                {boot.capabilities.manageContracts ? <TextAction onClick={() => onOpen({ kind: "contractRevision", contract: row })}>{row.contractStructure === "framework" ? "补充报价/协议" : "新增修订"}</TextAction> : null}
                 {boot.capabilities.uploadDocuments ? <TextAction onClick={() => onOpen(currentMain ? { kind: "contractRevision", contract: row } : { kind: "contractFile", contract: row })}>{currentMain ? "更新主件" : "上传主件"}</TextAction> : null}
                 {boot.capabilities.uploadDocuments ? <TextAction onClick={() => onOpen({ kind: "document", contract: row })}>上传订单、对账单及其他附件</TextAction> : null}
                 {boot.capabilities.settle && row.status === "draft" ? <TextAction onClick={async () => { try { await richerApi.activateLegalContract(row.id); notify("合同已启用", "success"); onReload(); } catch (cause) { notify(errorMessage(cause), "error"); } }}>启用</TextAction> : null}
@@ -2641,6 +2669,7 @@ function WorkflowModal({
       const contract = await richerApi.createLegalContract({
         dealId,
         direction,
+        contractStructure: isFrameworkContract ? "framework" : "complete",
         contractNumber: form.contractNumber,
         ownEntityId: form.ownEntityId,
         partyId: form.contractPartyId,
@@ -2960,6 +2989,7 @@ function WorkflowModal({
         await richerApi.createLegalContract({
           dealId,
           direction: form.contractDirection as "purchase" | "sale",
+          contractStructure: isFrameworkContract ? "framework" : "complete",
           contractNumber: form.contractNumber,
           ...(isFrameworkContract ? { ownEntityId: form.ownEntityId, partyId: form.contractPartyId } : contractCommercialPayload()),
           signedDate: form.signedDate || undefined,
@@ -3231,7 +3261,7 @@ function WorkflowModal({
             <fieldset className="richer-form-section"><legend>签约双方</legend><FormGrid><SelectField label="我方签约/开票抬头" required options={ownEntityOptions} value={form.ownEntityId} onChange={(value) => { set("ownEntityId")(value); setAddingOwnEntity(false); setRecognitionCreateTarget(null); }} createAction={boot.capabilities.manageMasterData ? { label: "新增主体", onSelect: () => { setAddingPartyRole(null); setAddingOwnEntity(true); setRecognitionCreateTarget(null); } } : undefined} />{form.contractDirection === "purchase" ? <SelectField label="供应商" required options={supplierOptions} value={form.contractPartyId} onChange={set("contractPartyId")} createAction={boot.capabilities.manageMasterData ? { label: "新增供应商", onSelect: () => { setAddingOwnEntity(false); setAddingPartyRole("supplier"); setRecognitionCreateTarget(null); } } : undefined} /> : <SelectField label="客户签约 / 开票往来单位" required emptyLabel={customerPartyOptions.length ? "请选择集团下往来单位" : "集团下暂无可用往来单位"} options={customerPartyOptions} value={form.contractPartyId} onChange={set("contractPartyId")} wrapOptionLabels createAction={boot.capabilities.manageMasterData && selectedContractDeal?.customerGroupId ? { label: "为当前集团新增客户往来单位", onSelect: () => { setAddingOwnEntity(false); setAddingPartyRole("customer"); setRecognitionCreateTarget(null); } } : undefined} />}</FormGrid>{form.contractDirection === "sale" && selectedContractDeal && customerPartyOptions.length === 0 ? <p className="richer-guidance richer-guidance--action">当前客户集团还没有启用的客户往来单位，请先新增实际签约或开票主体。</p> : null}</fieldset>
             {addingOwnEntity && !nestedMasterDataOpen ? inlineOwnEntityEditor : null}
             <fieldset className="richer-form-section"><legend>合同信息</legend><FormGrid><Field label="合同编号" required value={form.contractNumber} onChange={set("contractNumber")} /><Field label="签署日期" type="date" value={form.signedDate} onChange={set("signedDate")} /><Field label="生效日期" type="date" value={form.effectiveDate} onChange={set("effectiveDate")} /><Field label="到期日期" type="date" value={form.expiryDate} onChange={set("expiryDate")} /></FormGrid></fieldset>
-            <fieldset className="richer-form-section"><legend>商业条款</legend><SelectField label="条款状态" options={[{ value: "priced", label: "已有报价或价格条款" }, { value: "framework", label: "框架合同，稍后补充报价" }]} value={form.commercialTermsMode} onChange={set("commercialTermsMode")} sortOptions={false} />{form.commercialTermsMode === "framework" ? <p className="richer-guidance">可先保存空价格合同；补充报价并形成商业修订后才能启用和录入执行。</p> : <FormGrid><SelectField label="币种" required options={boot.currencies.map((value) => ({ value, label: value }))} value={form.currency} onChange={set("currency")} sortOptions={false} /><Field label="合同数量" required inputMode="decimal" value={form.quantity} onChange={set("quantity")} /><Field label="合同单价" required inputMode="decimal" value={form.unitPrice} onChange={set("unitPrice")} /><SelectField label="计价税基" options={TAX_OPTIONS} value={form.taxBasis} onChange={set("taxBasis")} sortOptions={false} /><SelectField label="税点" required options={taxRateOptions(form.taxRate)} value={form.taxRate} onChange={set("taxRate")} sortOptions={false} createAction={{ label: "新增税点", onSelect: () => setAddingTaxRate(form.contractDirection as "purchase" | "sale") }} /><SelectField label="价格基准" options={PRICE_OPTIONS} value={form.priceBasis} onChange={set("priceBasis")} sortOptions={false} /></FormGrid>}</fieldset>
+            <fieldset className="richer-form-section"><legend>商业条款</legend><SelectField label="合同结构" options={CONTRACT_STRUCTURE_OPTIONS} value={form.commercialTermsMode} onChange={set("commercialTermsMode")} sortOptions={false} wrapOptionLabels />{form.commercialTermsMode === "framework" ? <p className="richer-guidance">先保存框架主合同；合同台账会标记“待补商业条款”，通过“补充报价/协议”形成新修订后才能启用和录入执行。</p> : <><p className="richer-guidance">合同正文已经包含数量、价格、税点、账期和履行期间，保存时一并登记完整商业条款。</p><FormGrid><SelectField label="币种" required options={boot.currencies.map((value) => ({ value, label: value }))} value={form.currency} onChange={set("currency")} sortOptions={false} /><Field label="合同数量" required inputMode="decimal" value={form.quantity} onChange={set("quantity")} /><Field label="合同单价" required inputMode="decimal" value={form.unitPrice} onChange={set("unitPrice")} /><SelectField label="计价税基" options={TAX_OPTIONS} value={form.taxBasis} onChange={set("taxBasis")} sortOptions={false} /><SelectField label="税点" required options={taxRateOptions(form.taxRate)} value={form.taxRate} onChange={set("taxRate")} sortOptions={false} createAction={{ label: "新增税点", onSelect: () => setAddingTaxRate(form.contractDirection as "purchase" | "sale") }} /><SelectField label="价格基准" options={PRICE_OPTIONS} value={form.priceBasis} onChange={set("priceBasis")} sortOptions={false} /></FormGrid></>}</fieldset>
             {form.commercialTermsMode === "priced" ? <><fieldset className="richer-form-section"><legend>履行结算</legend><FormGrid><Field label="账期（天）" required inputMode="numeric" value={form.paymentDays} onChange={set("paymentDays")} /><Field label="履行开始日期" required type="date" value={form.start} onChange={set("start")} /><Field label="履行结束日期" required type="date" value={form.end} onChange={set("end")} /></FormGrid></fieldset>
             <fieldset className="richer-form-section"><legend>直接费用</legend><Table label="合同直接费用"><thead><tr><th>费用项目</th><th>成本金额</th><th>分摊方式</th><th>操作</th></tr></thead><tbody>{directCostRowsByDirection[form.contractDirection as "purchase" | "sale"].map((cost, index) => <tr key={index}><td><Field label={`费用项目 ${index + 1}`} value={cost.label} onChange={(label) => setDirectCostRowsByDirection((current) => ({ ...current, [form.contractDirection as "purchase" | "sale"]: current[form.contractDirection as "purchase" | "sale"].map((row, rowIndex) => rowIndex === index ? { ...row, label } : row) }))} /></td><td><Field label={`成本金额 ${index + 1}`} inputMode="decimal" value={cost.amount} onChange={(amount) => setDirectCostRowsByDirection((current) => ({ ...current, [form.contractDirection as "purchase" | "sale"]: current[form.contractDirection as "purchase" | "sale"].map((row, rowIndex) => rowIndex === index ? { ...row, amount } : row) }))} /></td><td>按数量分摊</td><td><TextAction disabled={directCostRowsByDirection[form.contractDirection as "purchase" | "sale"].length === 1} onClick={() => setDirectCostRowsByDirection((current) => ({ ...current, [form.contractDirection as "purchase" | "sale"]: current[form.contractDirection as "purchase" | "sale"].filter((_, rowIndex) => rowIndex !== index) }))}>删除</TextAction></td></tr>)}</tbody></Table><TextAction onClick={() => setDirectCostRowsByDirection((current) => ({ ...current, [form.contractDirection as "purchase" | "sale"]: [...current[form.contractDirection as "purchase" | "sale"], { label: "", amount: "" }] }))}>新增费用</TextAction></fieldset></> : null}
             {addingPartyRole && !nestedMasterDataOpen ? inlinePartyEditor : null}{addingTaxRate ? inlineTaxRateEditor : null}</div></Stack></div>

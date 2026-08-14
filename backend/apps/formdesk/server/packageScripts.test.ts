@@ -9,7 +9,8 @@ const packageJson = JSON.parse(await readFile(join(process.cwd(), 'package.json'
 
 describe('package scripts', () => {
   it('starts the production server from compiled JavaScript', () => {
-    expect(packageJson.scripts.build).toContain('tsc -p tsconfig.json')
+    expect(packageJson.scripts.build).toContain('npm run build:workspace')
+    expect(packageJson.scripts['build:workspace']).toBe('tsc -p tsconfig.json')
     expect(packageJson.scripts.start).toBe('node dist-server/server/index.js')
   })
 

@@ -171,6 +171,10 @@
 .richer-link-button { border: 0; padding: 0; background: transparent; color: var(--color-link); font: inherit; text-align: left; cursor: pointer; }
 .richer-link-button:hover { text-decoration: underline; }
 .richer-evidence-list { display: grid; gap: 4px; margin: 8px 0 0; padding-left: 18px; color: var(--color-text-secondary); font-size: 12px; line-height: 1.55; }
+.richer-contract-evidence-chain > li { padding: 3px 0; }
+.richer-contract-evidence-chain > li + li { border-top: 1px solid var(--color-divider); }
+.richer-contract-evidence-chain ul { display: grid; gap: 3px; margin: 4px 0 0; padding-left: 16px; }
+.richer-contract-evidence-chain strong { color: var(--color-heading); }
 .richer-table details summary { cursor: pointer; color: var(--color-heading); font-weight: 650; }
 @media (max-width: 1180px) { .richer-workflow { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 1023px) { .richer-metrics, .richer-master-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); } .richer-filters { grid-template-columns: 1fr 1fr; } .richer-filters > :first-child { grid-column: 1 / -1; } .richer-settings-layout { grid-template-columns: 1fr; min-height: 0; } .richer-settings-categories { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
@@ -220,14 +224,6 @@
   .richer-mobile-menu__nav .richer-nav-group__label {
     color: var(--color-text-secondary);
     font-size: 11px;
-  }
-
-  .richer-mobile-menu__nav .richer-nav-group--business-center {
-    border-left-color: var(--color-border-panel);
-  }
-
-  .richer-mobile-menu__nav .richer-nav-group--business-center .richer-nav-group__label {
-    color: var(--color-brand-strong);
   }
 
   .richer-mobile-menu__nav .nav-item {
@@ -296,24 +292,8 @@
   letter-spacing: .08em;
 }
 
-.richer-nav-group--business-center {
-  margin-left: 4px;
-  padding-left: 7px;
-  border-left: 1px solid rgba(225, 235, 222, .28);
-}
-
-.richer-nav-group--business-center .richer-nav-group__label {
-  color: var(--color-sidebar-text);
-}
-
 .app-shell--sidebar-collapsed .richer-nav-group__label {
   display: none;
-}
-
-.app-shell--sidebar-collapsed .richer-nav-group--business-center {
-  margin-left: 0;
-  padding-left: 0;
-  border-left: 0;
 }
 
 .richer-business-analysis-row > td:first-child {

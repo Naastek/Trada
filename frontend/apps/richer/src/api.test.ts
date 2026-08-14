@@ -68,9 +68,9 @@ describe('Richer API adapter', () => {
     vi.stubGlobal('fetch', fetch); const { richerApi } = await import('./api')
     await expect(richerApi.legalContracts()).resolves.toHaveLength(1)
     const commercial = { ownEntityId: 'entity-1', partyId: 'customer-1', customerTitleId: 'title-1', currency: 'CNY' as const, quantity: '10.000', unitPrice: '100.000000', taxBasis: 'tax_inclusive' as const, taxRate: '13', priceBasis: 'delivered' as const, paymentDays: 30, executionStartDate: '2026-08-01', executionEndDate: '2026-08-31', directCosts: [{ label: '仓储费', amount: '100.00' }] }
-    await richerApi.createLegalContract({ dealId: 'd-1', direction: 'sale', contractNumber: 'SO-001', signedDate: '2026-08-02', ...commercial })
+    await richerApi.createLegalContract({ dealId: 'd-1', direction: 'sale', contractStructure: 'complete', contractNumber: 'SO-001', signedDate: '2026-08-02', ...commercial })
     expect(fetch).toHaveBeenNthCalledWith(1, '/trada/richer/api/legal-contracts', expect.any(Object))
-    expect(fetch).toHaveBeenNthCalledWith(2, '/trada/richer/api/legal-contracts', expect.objectContaining({ method: 'POST', body: JSON.stringify({ dealId: 'd-1', direction: 'sale', contractNumber: 'SO-001', signedDate: '2026-08-02', ...commercial }) }))
+    expect(fetch).toHaveBeenNthCalledWith(2, '/trada/richer/api/legal-contracts', expect.objectContaining({ method: 'POST', body: JSON.stringify({ dealId: 'd-1', direction: 'sale', contractStructure: 'complete', contractNumber: 'SO-001', signedDate: '2026-08-02', ...commercial }) }))
     await expect(richerApi.recognizeContract({ dealId: 'd-1', direction: 'purchase', documentType: 'quotation', contractText: '合同原文' })).resolves.toMatchObject({ provider: 'deepseek' })
     expect(fetch).toHaveBeenNthCalledWith(3, '/trada/richer/api/contract-recognitions', expect.objectContaining({ method: 'POST', body: JSON.stringify({ dealId: 'd-1', direction: 'purchase', documentType: 'quotation', contractText: '合同原文' }) }))
     const contractFile = new File([new TextEncoder().encode('%PDF-contract')], '采购合同.pdf', { type: 'application/pdf' })

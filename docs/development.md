@@ -49,6 +49,8 @@ npm run verify:full                 # 显式运行完整 test + lint + build
 
 `verify:affected` 以 App manifest 的 workspace 归属为依据：单 App 或多个独立 App 只验证命中的 App；`@trada/ui` 扩大到全部前端；FormDesk domain 只扩大到 FormDesk；共享 package、Platform/PassAuth、根依赖与工具链、部署设施及未知路径 fail closed 到全仓。显式 `verify:app` 只证明指定 App 已验证，不能覆盖同一工作区内其它未提交改动的交付结论。
 
+App 的 `build` 是可独立调用的完整接口，会先构建自身依赖的共享 package；根级 `build:web`、`build:api` 和 `build:workspaces` 会统一准备共享 package，再通过各 App 的 `build:workspace` 只编译当前 workspace，避免在一次聚合构建中重复编译相同依赖。`build:workspace` 有“共享依赖已经构建”的前置条件，只供根级聚合任务和受控构建工具调用，日常单 App 构建仍使用 `npm run build`。
+
 ## Definition of Done
 
 - 行为、接口、权限、数据和 UI 边界与现有架构一致。

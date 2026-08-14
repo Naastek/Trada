@@ -88,7 +88,7 @@ export type ContractCommercialInput = {
   executionEndDate?: string
   directCosts?: Array<{ label: string; amount: string }>
 }
-export type CreateLegalContractInput = ContractCommercialInput & { dealId: string; direction: 'purchase' | 'sale'; contractNumber: string; signedDate?: string; effectiveDate?: string; expiryDate?: string }
+export type CreateLegalContractInput = ContractCommercialInput & { dealId: string; direction: 'purchase' | 'sale'; contractStructure?: LegalContract['contractStructure']; contractNumber: string; signedDate?: string; effectiveDate?: string; expiryDate?: string }
 export type ReviseLegalContractInput = Partial<ContractCommercialInput> & { amendmentType: Exclude<ContractAmendmentType, 'initial'>; changeReason: string; contractNumber: string; signedDate?: string; effectiveDate?: string; expiryDate?: string }
 export type ContractMainDocumentInput = { fileName: string; mimeType: string; byteSize: number; sha256: string; storageKey: string; documentKind?: 'main_contract' | 'addendum' }
 export type InsertDocumentInput = Omit<RicherDocument, 'id' | 'createdAt' | 'contractRevisionId' | 'rootDocumentId' | 'version' | 'isCurrent' | 'documentKind' | 'changeReason'> & { replacesDocumentId?: string; documentKind?: RicherDocument['documentKind']; changeReason?: string }
@@ -740,9 +740,12 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
       const customer = this.requiredPartyRole(commercial.partyId, 'customer')
       if (customer.customerGroupId !== deal.customerGroupId) throw new HttpError(400, '销售合同往来单位必须属于业务客户集团')
     } else if (input.direction === 'sale') throw new HttpError(409, '历史业务必须先补绑客户集团，才能新增销售合同')
+    const completeCommercialTerms = Boolean(commercial.currency && commercial.quantity && commercial.unitPrice !== null && commercial.taxBasis && commercial.taxRate !== null && commercial.priceBasis && commercial.paymentDays !== null && commercial.executionStartDate && commercial.executionEndDate)
+    const contractStructure = input.contractStructure ?? (completeCommercialTerms ? 'complete' : 'framework')
+    if (contractStructure === 'complete' && !completeCommercialTerms) throw new HttpError(400, '完整合同必须填写完整商业条款；如需后补报价或协议，请选择框架合同')
     const now = new Date().toISOString(); const id = randomUUID(); const signedDate = input.signedDate ? dateValue(input.signedDate, '签署日期') : null
     const revision = { id: randomUUID(), contractId: id, revisionNumber: 1, amendmentType: 'initial' as const, changeReason: '初始版本', contractNumber, ...commercial, signedDate, effectiveDate, expiryDate, status: 'draft' as const, createdByAuthUserId: actor.authUserId, createdAt: now }
-    const contract: LegalContract = { id, dealId: deal.id, direction: input.direction, ...commercial, contractNumber, signedDate, effectiveDate, expiryDate, status: 'draft', currentRevision: 1, revisions: [revision], createdAt: now, updatedAt: now }
+    const contract: LegalContract = { id, dealId: deal.id, direction: input.direction, contractStructure, ...commercial, contractNumber, signedDate, effectiveDate, expiryDate, status: 'draft', currentRevision: 1, revisions: [revision], createdAt: now, updatedAt: now }
     this.legalContracts.set(contract.id, contract); this.auditEvent('legal_contract.created', 'legal_contract', contract.id, actor); return contract
   }
 

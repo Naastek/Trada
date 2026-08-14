@@ -270,8 +270,8 @@ const workspaceVerificationModules = [
 ]
 
 const aggregateScripts = [
-  { names: ['build:web:apps', 'build:web'], layer: 'frontend', commandFor: (workspace) => `npm --workspace ./${workspace} run build` },
-  { names: ['build:api:apps', 'build:api'], layer: 'backend', commandFor: (workspace) => `npm --workspace ./${workspace} run build` },
+  { names: ['build:web:apps', 'build:web'], layer: 'frontend', commandFor: (workspace, scriptName) => `npm --workspace ./${workspace} run ${scriptName.endsWith(':apps') ? 'build:workspace' : 'build'}` },
+  { names: ['build:api:apps', 'build:api'], layer: 'backend', commandFor: (workspace, scriptName) => `npm --workspace ./${workspace} run ${scriptName.endsWith(':apps') ? 'build:workspace' : 'build'}` },
   { names: ['lint:web'], layer: 'frontend', commandFor: (workspace) => `npm --workspace ./${workspace} run lint --if-present` },
   { names: ['lint:api'], layer: 'backend', commandFor: (workspace) => `npm --workspace ./${workspace} run lint --if-present` },
   { names: ['test:web'], layer: 'frontend', commandFor: (workspace) => `npm --workspace ./${workspace} run test:run --if-present` },
@@ -1270,7 +1270,8 @@ function renderFiles(entry) {
     engines: { node: '>=22.16.0' },
     scripts: {
       dev: 'vite --host 127.0.0.1',
-      build: 'npm --prefix ../../../packages/shared run build && tsc -b && vite build',
+      build: 'npm --prefix ../../../packages/shared run build && npm run build:workspace',
+      'build:workspace': 'tsc -b && vite build',
       test: 'vitest',
       'test:run': 'vitest run --fileParallelism=false',
       lint: 'eslint .',
@@ -1310,7 +1311,8 @@ function renderFiles(entry) {
     scripts: {
       dev: 'tsx watch server/index.ts',
       start: 'node dist-server/server/index.js',
-      build: 'npm --prefix ../../../packages/shared run build && tsc -p tsconfig.json',
+      build: 'npm --prefix ../../../packages/shared run build && npm run build:workspace',
+      'build:workspace': 'tsc -p tsconfig.json',
       test: 'vitest',
       'test:run': 'vitest run --fileParallelism=false',
       lint: 'eslint .',
@@ -1592,7 +1594,7 @@ export async function planTradaAppScaffold({ root = defaultRepositoryRoot, input
   for (const { names, layer, commandFor } of aggregateScripts) {
     const scriptName = names.find((name) => Object.hasOwn(nextRootPackage.scripts, name)) ?? names[0]
     const workspace = layer === 'frontend' ? entry.frontend.workspace : entry.backend.workspace
-    appendAggregateScript(nextRootPackage.scripts, scriptName, commandFor(workspace))
+    appendAggregateScript(nextRootPackage.scripts, scriptName, commandFor(workspace, scriptName))
   }
 
   const files = renderFiles(entry)

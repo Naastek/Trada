@@ -209,9 +209,16 @@ test('new apps join split build aggregates without changing standalone wrappers'
     assert.equal(nextRootPackage.scripts['build:web'], 'keep-build-web')
     assert.equal(nextRootPackage.scripts['build:api'], 'keep-build-api')
     assert.match(nextRootPackage.scripts['build:web:apps'], /^keep-build-web-apps && /)
-    assert.match(nextRootPackage.scripts['build:web:apps'], /frontend\/apps\/ledger/)
+    assert.match(nextRootPackage.scripts['build:web:apps'], /frontend\/apps\/ledger run build:workspace/)
     assert.match(nextRootPackage.scripts['build:api:apps'], /^keep-build-api-apps && /)
-    assert.match(nextRootPackage.scripts['build:api:apps'], /backend\/apps\/ledger/)
+    assert.match(nextRootPackage.scripts['build:api:apps'], /backend\/apps\/ledger run build:workspace/)
+
+    const frontendPackage = JSON.parse(plan.files.get('frontend/apps/ledger/package.json'))
+    const backendPackage = JSON.parse(plan.files.get('backend/apps/ledger/package.json'))
+    assert.equal(frontendPackage.scripts.build, 'npm --prefix ../../../packages/shared run build && npm run build:workspace')
+    assert.equal(frontendPackage.scripts['build:workspace'], 'tsc -b && vite build')
+    assert.equal(backendPackage.scripts.build, 'npm --prefix ../../../packages/shared run build && npm run build:workspace')
+    assert.equal(backendPackage.scripts['build:workspace'], 'tsc -p tsconfig.json')
   } finally {
     await rm(root, { recursive: true, force: true })
   }

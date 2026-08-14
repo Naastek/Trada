@@ -10,7 +10,7 @@ const API = '/trada/richer/api'
 const deal = { id: 'd-1', code: 'TD-001', customerGroupId: 'cg-1', customerGroupName: '广州客户集团', customerPartyId: null, customerName: null, productId: 'prod-1', productName: '标准铜精矿', category: '铜精矿', ownerAuthUserId: 'u-1', committedQuantity: '100.000', executionStartDate: '2026-08-01', executionEndDate: '2026-08-31', currency: 'CNY' as const, status: 'active' as const, currentTermsVersion: 1, terms: [{ version: 1, taxBasis: 'tax_inclusive' as const, purchasePartyId: 'p-s', salePartyId: 'p-c', purchaseUnitPrice: '100', saleUnitPrice: '130', purchaseTaxRate: '9', saleTaxRate: '13', purchasePriceBasis: 'delivered' as const, salePriceBasis: 'delivered' as const, purchasePaymentDays: 0, salePaymentDays: 0, directCosts: [], createdAt: '2026-08-01T00:00:00Z' }], createdAt: '2026-08-01T00:00:00Z', updatedAt: '2026-08-01T00:00:00Z' }
 const execution = { id: 'e-1', dealId: 'd-1', termsVersion: null, purchaseContractId: 'lc-1', saleContractId: 'lc-sale', purchaseContractRevisionId: 'lcr-1', saleContractRevisionId: 'lcr-sale', executionDate: '2026-08-02', quantity: '10.000', reference: 'EX-001', status: 'posted' as const, createdByAuthUserId: 'u-1', createdAt: '2026-08-02T00:00:00Z', profitSnapshot: { id: 'ps-1', executionId: 'e-1', dealId: 'd-1', termsVersion: null, revision: 1, policyVersion: 'richer-contribution-v1', taxBasis: 'tax_inclusive' as const, quantity: '10.000', revenueAmount: '1300.00', purchaseCostAmount: '1000.00', freightCostAmount: '0.00', allocatedDirectCostAmount: '0.00', contributionMarginAmount: '300.00', contributionMarginRate: '23.08', inputHash: 'hash', createdAt: '2026-08-02T00:00:00Z' } }
 const contractCommercial = { ownEntityId: 'oe-1', partyId: 'p-s', customerTitleId: null, currency: 'CNY' as const, quantity: '100.000', unitPrice: '100.000000', taxBasis: 'tax_inclusive' as const, taxRate: '9.00', priceBasis: 'delivered' as const, paymentDays: 30, executionStartDate: '2026-08-01', executionEndDate: '2026-08-31', directCosts: [{ id: 'dc-1', label: '仓储费', amount: '100.00', allocationPolicy: 'quantity' as const }] }
-const legalContract = { id: 'lc-1', dealId: 'd-1', direction: 'purchase' as const, ...contractCommercial, contractNumber: 'PO-001', signedDate: '2026-08-01', effectiveDate: '2026-08-02', expiryDate: '2027-08-01', status: 'draft' as const, currentRevision: 1, revisions: [{ id: 'lcr-1', contractId: 'lc-1', revisionNumber: 1, amendmentType: 'initial' as const, changeReason: '初始版本', contractNumber: 'PO-001', ...contractCommercial, signedDate: '2026-08-01', effectiveDate: '2026-08-02', expiryDate: '2027-08-01', status: 'draft' as const, createdByAuthUserId: 'u-1', createdAt: '2026-08-01T00:00:00Z' }], createdAt: '2026-08-01T00:00:00Z', updatedAt: '2026-08-01T00:00:00Z' }
+const legalContract = { id: 'lc-1', dealId: 'd-1', direction: 'purchase' as const, contractStructure: 'complete' as const, ...contractCommercial, contractNumber: 'PO-001', signedDate: '2026-08-01', effectiveDate: '2026-08-02', expiryDate: '2027-08-01', status: 'draft' as const, currentRevision: 1, revisions: [{ id: 'lcr-1', contractId: 'lc-1', revisionNumber: 1, amendmentType: 'initial' as const, changeReason: '初始版本', contractNumber: 'PO-001', ...contractCommercial, signedDate: '2026-08-01', effectiveDate: '2026-08-02', expiryDate: '2027-08-01', status: 'draft' as const, createdByAuthUserId: 'u-1', createdAt: '2026-08-01T00:00:00Z' }], createdAt: '2026-08-01T00:00:00Z', updatedAt: '2026-08-01T00:00:00Z' }
 const saleContract = { ...legalContract, id: 'lc-sale', direction: 'sale' as const, partyId: 'p-c', customerTitleId: null, contractNumber: 'SO-001', revisions: [{ ...legalContract.revisions[0], id: 'lcr-sale', contractId: 'lc-sale', partyId: 'p-c', customerTitleId: null, contractNumber: 'SO-001' }] }
 const reportingSummary = {
   scope: 'global' as const,
@@ -98,7 +98,8 @@ describe('Richer management accounting workspace', () => {
     expect(within(navigation).getAllByRole('button').map((button) => button.textContent)).toEqual(['经营分析', '业务台账', '闭环待办', '合同台账', '订单', '对账单', '资料中心', '权限与审计', '系统设置'])
     expect(within(within(navigation).getByRole('region', { name: '经营决策' })).getAllByRole('button').map((button) => button.textContent)).toEqual(['经营分析'])
     const businessCenter = within(navigation).getByRole('region', { name: '业务中心' })
-    expect(businessCenter).toHaveClass('richer-nav-group--business-center')
+    expect(businessCenter).toHaveClass('richer-nav-group')
+    expect(businessCenter).not.toHaveClass('richer-nav-group--business-center')
     expect(within(businessCenter).getAllByRole('button').map((button) => button.textContent)).toEqual(['业务台账', '闭环待办', '合同台账', '订单', '对账单'])
     expect(within(within(navigation).getByRole('region', { name: '资料与治理' })).getAllByRole('button').map((button) => button.textContent)).toEqual(['资料中心', '权限与审计', '系统设置'])
     const footer = container.querySelector('.sidebar-footer')
@@ -555,7 +556,7 @@ describe('Richer management accounting workspace', () => {
     const fetch = mockApi({ [`POST ${API}/legal-contracts`]: { legalContract: created }, [`POST ${API}/documents`]: { document: uploaded } }); render(<App />)
     await screen.findByText('预估经营毛利'); fireEvent.click(screen.getByRole('button', { name: '合同台账' })); fireEvent.click(screen.getByRole('button', { name: '新增合同' })); selectContractBusiness()
     const choose = (label: string, option: RegExp) => { fireEvent.click(screen.getByRole('combobox', { name: label })); fireEvent.click(screen.getByRole('option', { name: option })) }
-    choose('选择我方签约/开票抬头', /上海自营/); choose('选择供应商', /上海供应商/); choose('选择条款状态', /框架合同/)
+    choose('选择我方签约/开票抬头', /上海自营/); choose('选择供应商', /上海供应商/); choose('选择合同结构', /框架合同/)
     fireEvent.change(screen.getByLabelText('合同编号'), { target: { value: created.contractNumber } })
     fireEvent.change(screen.getByLabelText('上传文件（可选）'), { target: { files: [new File(['supplement'], uploaded.fileName, { type: uploaded.mimeType })] } })
     fireEvent.click(screen.getByRole('button', { name: '保存采购合同草稿' }))
@@ -566,24 +567,28 @@ describe('Richer management accounting workspace', () => {
     expect(screen.getByRole('tab', { name: /采购合同主件待补/ })).toHaveAttribute('aria-selected', 'true')
   })
   it('keeps framework contracts compact and omits incomplete commercial terms', async () => {
-    const created = { ...legalContract, id: 'lc-framework', contractNumber: 'PO-FRAMEWORK', currency: null, quantity: null, unitPrice: null }
+    const created = { ...legalContract, id: 'lc-framework', contractStructure: 'framework' as const, contractNumber: 'PO-FRAMEWORK', currency: null, quantity: null, unitPrice: null }
     const fetch = mockApi({ [`POST ${API}/legal-contracts`]: { legalContract: created } }); render(<App />)
     await screen.findByText('预估经营毛利'); fireEvent.click(screen.getByRole('button', { name: '合同台账' })); fireEvent.click(screen.getByRole('button', { name: '新增合同' })); selectContractBusiness()
     const choose = (label: string, option: RegExp) => { fireEvent.click(screen.getByRole('combobox', { name: label })); fireEvent.click(screen.getByRole('option', { name: option })) }
-    choose('选择我方签约/开票抬头', /上海自营/); choose('选择供应商', /上海供应商/); choose('选择条款状态', /框架合同/)
+    choose('选择我方签约/开票抬头', /上海自营/); choose('选择供应商', /上海供应商/); choose('选择合同结构', /框架合同/)
     fireEvent.change(screen.getByLabelText('合同编号'), { target: { value: 'PO-FRAMEWORK' } })
     expect(screen.queryByLabelText('合同数量')).not.toBeInTheDocument(); expect(screen.queryByLabelText('账期（天）')).not.toBeInTheDocument(); expect(screen.queryByRole('table', { name: '合同直接费用' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '保存采购合同草稿' }))
     await waitFor(() => expect(fetch).toHaveBeenCalledWith(`${API}/legal-contracts`, expect.objectContaining({ method: 'POST' })))
     const request = fetch.mock.calls.find(([input, init]) => String(input) === `${API}/legal-contracts` && init?.method === 'POST')![1]!
-    expect(JSON.parse(String(request.body))).toEqual({ dealId: 'd-1', direction: 'purchase', contractNumber: 'PO-FRAMEWORK', ownEntityId: 'oe-1', partyId: 'p-s' })
+    expect(JSON.parse(String(request.body))).toEqual({ dealId: 'd-1', direction: 'purchase', contractStructure: 'framework', contractNumber: 'PO-FRAMEWORK', ownEntityId: 'oe-1', partyId: 'p-s' })
   })
   it('labels contracts without price terms as awaiting a quotation', async () => {
-    const framework = { ...legalContract, contractNumber: 'PO-FRAMEWORK', currency: null, quantity: null, unitPrice: null, taxRate: null, paymentDays: null, priceBasis: null }
-    mockApi({ [`${API}/legal-contracts`]: { legalContracts: [framework] } }); render(<App />)
+    const framework = { ...legalContract, contractStructure: 'framework' as const, contractNumber: 'PO-FRAMEWORK', currency: null, quantity: null, unitPrice: null, taxRate: null, paymentDays: null, priceBasis: null }
+    const frameworkMain = { id: 'doc-framework-main', fileName: 'framework.pdf', mimeType: 'application/pdf', byteSize: 10, sha256: 'framework', storageKey: 'framework', linkedType: 'legal_contract', linkedId: framework.id, ownerAuthUserId: actor.authUserId, contractRevisionId: framework.revisions[0]!.id, rootDocumentId: 'doc-framework-main', version: 1, isCurrent: true, documentKind: 'main_contract', changeReason: '', createdAt: '2026-08-01T00:00:00Z' }
+    mockApi({ [`${API}/legal-contracts`]: { legalContracts: [framework] }, [`${API}/documents`]: { documents: [frameworkMain] } }); render(<App />)
     await screen.findByText('预估经营毛利'); fireEvent.click(screen.getByRole('button', { name: '合同台账' }))
+    expect(screen.getByText('框架合同')).toBeInTheDocument()
     expect(screen.getByText('价格条款待补')).toBeInTheDocument()
     expect(screen.getByText('补充报价并修订后可启用')).toBeInTheDocument()
+    expect(screen.getByText('待补商业条款')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '补充报价/协议' })).toBeInTheDocument()
   })
   it('keeps an empty contract dataset centered inside the shared table body', async () => {
     mockApi({ [`${API}/legal-contracts`]: { legalContracts: [] } }); render(<App />)
@@ -706,7 +711,9 @@ describe('Richer management accounting workspace', () => {
     mockApi(); render(<App />); await screen.findByText('预估经营毛利')
     fireEvent.click(screen.getByRole('button', { name: '合同台账' }))
     expect(await screen.findByRole('heading', { name: '背靠背合同台账' })).toBeInTheDocument()
-    expect(screen.getByText('合同 v1 · 文件 0 版')).toBeInTheDocument()
+    expect(screen.getByText('完整合同')).toBeInTheDocument()
+    expect(screen.getByText('缺合同主件')).toBeInTheDocument()
+    expect(screen.getByText('资料链 · 合同 v1 · 0 份资料')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '新增修订' }))
     expect(await screen.findByRole('heading', { name: '新增合同修订' })).toBeInTheDocument()
     expect(screen.getByLabelText('合同编号')).toHaveValue('PO-001')
@@ -724,7 +731,8 @@ describe('Richer management accounting workspace', () => {
   it('shows which contract revision each quotation supports', async () => {
     const quotation = { id: 'doc-quote', fileName: 'quotation-v2.pdf', mimeType: 'application/pdf', byteSize: 10, sha256: 'quote', storageKey: 'quote', linkedType: 'legal_contract', linkedId: legalContract.id, ownerAuthUserId: actor.authUserId, contractRevisionId: legalContract.revisions[0]!.id, rootDocumentId: 'doc-quote', version: 1, isCurrent: true, documentKind: 'addendum', changeReason: '报价调整', createdAt: '2026-08-01T00:00:00Z' }
     mockApi({ [`${API}/documents`]: { documents: [quotation] } }); render(<App />); await screen.findByText('预估经营毛利'); fireEvent.click(screen.getByRole('button', { name: '合同台账' }))
-    fireEvent.click(screen.getByText('合同 v1 · 文件 1 版'))
+    fireEvent.click(screen.getByText('资料链 · 合同 v1 · 1 份资料'))
+    expect(screen.getByText(/v1 · 初始/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '报价/补充协议 · 关联合同 v1 · quotation-v2.pdf（当前）' })).toBeInTheDocument()
   })
   it('edits sale contracts with a customer party from the deal customer group', async () => {

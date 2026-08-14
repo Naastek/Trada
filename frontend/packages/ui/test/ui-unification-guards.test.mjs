@@ -381,7 +381,9 @@ test('Richer leaves shared desktop navigation and footer chrome intact', async (
 
   assert.match(appSource, /className="nav-list richer-nav"/)
   assert.doesNotMatch(appSource, /footer=\{\s*<div className="richer-user">/s)
+  assert.doesNotMatch(appSource, /richer-nav-group--business-center/)
   assert.doesNotMatch(appStyles, /\.richer-nav\s+\.nav-item\s*\{[^}]*background\s*:/s)
+  assert.doesNotMatch(appStyles, /richer-nav-group--business-center/)
   assert.doesNotMatch(appStyles, /\.richer-user\b/)
 })
 

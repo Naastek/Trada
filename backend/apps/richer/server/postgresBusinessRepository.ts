@@ -181,6 +181,7 @@ type ContractRow = QueryResultRow &
     id: string
     deal_id: string
     direction: 'purchase' | 'sale'
+    contract_structure: LegalContract['contractStructure']
     party_id: string
     contract_number: string
     signed_date: string | null
@@ -265,6 +266,7 @@ async function loadContracts(queryable: Queryable, actor: RicherActor, id?: stri
       id: row.id,
       dealId: row.deal_id,
       direction: row.direction,
+      contractStructure: row.contract_structure,
       ...commercial(row, currentRevision?.id),
       partyId: row.party_id,
       contractNumber: row.contract_number,
@@ -1319,6 +1321,9 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       if (input.direction === 'sale' && deal.customerGroupId) {
         if (!(await client.query('select 1 from parties where id=$1 and customer_group_id=$2', [commercial.partyId, deal.customerGroupId])).rowCount) throw new HttpError(400, '销售合同往来单位必须属于业务客户集团')
       } else if (input.direction === 'sale') throw new HttpError(409, '历史业务必须先补绑客户集团，才能新增销售合同')
+      const completeCommercialTerms = Boolean(commercial.currency && commercial.quantity && commercial.unitPrice !== null && commercial.taxBasis && commercial.taxRate !== null && commercial.priceBasis && commercial.paymentDays !== null && commercial.executionStartDate && commercial.executionEndDate)
+      const contractStructure = input.contractStructure ?? (completeCommercialTerms ? 'complete' : 'framework')
+      if (contractStructure === 'complete' && !completeCommercialTerms) throw new HttpError(400, '完整合同必须填写完整商业条款；如需后补报价或协议，请选择框架合同')
       const id = randomUUID()
       const revisionId = randomUUID()
       const contractNumber = required(input.contractNumber, '合同编号', 120)
@@ -1328,7 +1333,7 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       if (effectiveDate && expiryDate && expiryDate < effectiveDate) throw new HttpError(400, '到期日期不能早于生效日期')
       const values = [commercial.ownEntityId, commercial.partyId, commercial.customerTitleId, commercial.currency, commercial.quantity, commercial.unitPrice, commercial.taxBasis, commercial.taxRate, commercial.priceBasis, commercial.paymentDays, commercial.executionStartDate, commercial.executionEndDate]
       try {
-        await client.query('insert into legal_contracts(id,deal_id,direction,contract_number,own_entity_id,party_id,customer_title_id,currency,quantity,unit_price,tax_basis,tax_rate,price_basis,payment_days,execution_start_date,execution_end_date,signed_date,effective_date,expiry_date,owner_auth_user_id) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)', [id, deal.id, input.direction, contractNumber, ...values, signedDate, effectiveDate, expiryDate, actor.authUserId])
+        await client.query('insert into legal_contracts(id,deal_id,direction,contract_structure,contract_number,own_entity_id,party_id,customer_title_id,currency,quantity,unit_price,tax_basis,tax_rate,price_basis,payment_days,execution_start_date,execution_end_date,signed_date,effective_date,expiry_date,owner_auth_user_id) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)', [id, deal.id, input.direction, contractStructure, contractNumber, ...values, signedDate, effectiveDate, expiryDate, actor.authUserId])
         await client.query("insert into legal_contract_revisions(id,contract_id,revision_number,amendment_type,change_reason,contract_number,own_entity_id,party_id,customer_title_id,currency,quantity,unit_price,tax_basis,tax_rate,price_basis,payment_days,execution_start_date,execution_end_date,signed_date,effective_date,expiry_date,status,created_by_auth_user_id) values($1,$2,1,'initial','初始版本',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,'draft',$19)", [revisionId, id, contractNumber, ...values, signedDate, effectiveDate, expiryDate, actor.authUserId])
         for (const cost of commercial.directCosts) await client.query('insert into direct_costs(id,contract_revision_id,label,amount) values($1,$2,$3,$4)', [randomUUID(), revisionId, cost.label, cost.amount])
       } catch (error) {

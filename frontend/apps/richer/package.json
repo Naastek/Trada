@@ -8,7 +8,8 @@
   },
   "scripts": {
     "dev": "vite --host 127.0.0.1",
-    "build": "npm --prefix ../../../packages/shared run build && tsc -b && vite build",
+    "build": "npm --prefix ../../../packages/shared run build && npm run build:workspace",
+    "build:workspace": "tsc -b && vite build",
     "test": "vitest",
     "test:run": "vitest run --fileParallelism=false",
     "lint": "eslint ."

@@ -33,11 +33,36 @@ test('aggregate verification builds and tests shared packages only once', async 
   assert.equal(scripts['build:workspaces'], 'npm run build:packages && npm run build:web:apps && npm run build:api:apps')
   assert.doesNotMatch(scripts['build:web:apps'], /build:packages/)
   assert.doesNotMatch(scripts['build:api:apps'], /build:packages/)
+  assert.doesNotMatch(scripts['build:web:apps'], /frontend\/apps\/[^ ]+ run build(?:\s|$)/)
+  assert.doesNotMatch(scripts['build:api:apps'], /backend\/apps\/[^ ]+ run build(?:\s|$)/)
+  assert.equal((scripts['build:web:apps'].match(/run build:workspace/g) ?? []).length, 7)
+  assert.equal((scripts['build:api:apps'].match(/run build:workspace/g) ?? []).length, 7)
 
   assert.equal(scripts.test, 'npm run verify:architecture && npm run test:web && npm run test:api && npm run test:ops:core')
   assert.equal(scripts['test:ops'], 'npm run test:ops:core && npm run test:packages')
   assert.doesNotMatch(scripts['test:ops:core'], /test:packages/)
   assert.equal(scripts['verify:full'], 'npm run test && npm run lint && npm run build:workspaces')
+})
+
+test('App build wrappers preserve standalone dependency preparation while aggregates compile each workspace only', async () => {
+  const manifest = JSON.parse(await readFile(resolve(repositoryRoot, 'packages/shared/src/app-manifest.json'), 'utf8')) as {
+    apps: Array<{ key: string; frontend: { workspace: string }; backend: { workspace: string } }>
+  }
+
+  for (const app of manifest.apps) {
+    for (const [layer, workspace, expectedWorkspaceBuild] of [
+      ['frontend', app.frontend.workspace, 'tsc -b && vite build'],
+      ['backend', app.backend.workspace, 'tsc -p tsconfig.json'],
+    ] as const) {
+      const packageJson = JSON.parse(await readFile(resolve(repositoryRoot, workspace, 'package.json'), 'utf8')) as {
+        scripts: Record<string, string>
+      }
+
+      assert.match(packageJson.scripts.build, /npm run build:workspace$/, `${app.key} ${layer} standalone build lost dependency preparation`)
+      assert.equal(packageJson.scripts['build:workspace'], expectedWorkspaceBuild, `${app.key} ${layer} aggregate build changed`)
+      assert.doesNotMatch(packageJson.scripts['build:workspace'], /npm (?:--prefix|--workspace)/, `${app.key} ${layer} aggregate build repeats dependency preparation`)
+    }
+  }
 })
 
 test('active React apps load the shared Vite proxy preset without changing their routes', async () => {

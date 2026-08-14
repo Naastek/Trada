@@ -9,7 +9,8 @@
   "scripts": {
     "dev": "tsx watch server/index.ts",
     "start": "node dist-server/server/index.js",
-    "build": "npm --prefix ../../../packages/shared run build && npm --prefix ../../../packages/backend-kit run build && npm --prefix ../../../packages/document-text run build && tsc -p tsconfig.json",
+    "build": "npm --prefix ../../../packages/shared run build && npm --prefix ../../../packages/backend-kit run build && npm --prefix ../../../packages/document-text run build && npm run build:workspace",
+    "build:workspace": "tsc -p tsconfig.json",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx server/db/migrate.ts",
     "db:migrate:server": "node dist-server/server/db/migrate.js",

@@ -108,7 +108,7 @@ describe.skipIf(!enabled)('Richer PostgreSQL restart persistence', () => {
     const product = await repository.createProduct({ code: `FRAMEWORK-${suffix}`, name: '框架合同品名', categoryId: category.id, unit: '吨' }, actor)
     const ownEntity = await repository.createOwnEntity({ name: `框架主体-${suffix}` }, actor)
     const deal = await repository.createDeal({ productId: product.id, customerPartyId: customer.id, ownerAuthUserId: actor.authUserId }, actor)
-    const framework = await repository.createLegalContract({ dealId: deal.id, direction: 'purchase', ownEntityId: ownEntity.id, partyId: supplier.id, contractNumber: `PO-FRAMEWORK-${suffix}` }, actor)
+    const framework = await repository.createLegalContract({ dealId: deal.id, direction: 'purchase', contractStructure: 'framework', ownEntityId: ownEntity.id, partyId: supplier.id, contractNumber: `PO-FRAMEWORK-${suffix}` }, actor)
     const main = await repository.insertDocument({ fileName: 'framework.pdf', mimeType: 'application/pdf', byteSize: 10, sha256: `framework-${suffix}`, storageKey: `framework-${suffix}`, linkedType: 'legal_contract', linkedId: framework.id, ownerAuthUserId: actor.authUserId, documentKind: 'main_contract' }, actor)
     await expect(repository.activateLegalContract(framework.id, actor)).rejects.toMatchObject({ status: 409 })
     const revised = await repository.reviseLegalContract(framework.id, { amendmentType: 'content_update', changeReason: '补充报价', contractNumber: framework.contractNumber, currency: 'CNY', quantity: '20', unitPrice: '80', taxBasis: 'tax_inclusive', taxRate: '13', priceBasis: 'ex_works', paymentDays: 30, executionStartDate: '2026-08-01', executionEndDate: '2026-08-31' }, actor, { fileName: 'quotation.pdf', mimeType: 'application/pdf', byteSize: 10, sha256: `quotation-${suffix}`, storageKey: `quotation-${suffix}`, documentKind: 'addendum' })
@@ -116,7 +116,7 @@ describe.skipIf(!enabled)('Richer PostgreSQL restart persistence', () => {
     const documents = await restarted.listDocuments(actor)
     expect(main.contractRevisionId).toBe(framework.revisions[0]!.id)
     expect(documents.find(document => document.storageKey === `quotation-${suffix}`)).toMatchObject({ contractRevisionId: revised.revisions.at(-1)!.id, documentKind: 'addendum' })
-    await expect(restarted.activateLegalContract(framework.id, actor)).resolves.toMatchObject({ status: 'effective', unitPrice: '80.000000' })
+    await expect(restarted.activateLegalContract(framework.id, actor)).resolves.toMatchObject({ status: 'effective', contractStructure: 'framework', unitPrice: '80.000000' })
   })
 
   it('persists the complete first slice across repository instances', async () => {

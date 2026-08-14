@@ -81,6 +81,7 @@ export type LegalContract = {
   id: string
   dealId: string
   direction: 'purchase' | 'sale'
+  contractStructure: 'complete' | 'framework'
   ownEntityId: string | null
   partyId: string
   customerTitleId: string | null
