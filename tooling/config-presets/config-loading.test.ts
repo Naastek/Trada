@@ -27,7 +27,7 @@ test('aggregate verification builds and tests shared packages only once', async 
   const packageJson = JSON.parse(await readFile(resolve(repositoryRoot, 'package.json'), 'utf8'))
   const scripts = packageJson.scripts as Record<string, string>
 
-  assert.equal(scripts.build, 'npm run verify:architecture && npm run build:workspaces')
+  assert.equal(scripts.build, 'npm run build:packages && npm run verify:architecture && npm run build:web:apps && npm run build:api:apps')
   assert.equal(scripts['build:web'], 'npm run build:packages && npm run build:web:apps')
   assert.equal(scripts['build:api'], 'npm run build:packages && npm run build:api:apps')
   assert.equal(scripts['build:workspaces'], 'npm run build:packages && npm run build:web:apps && npm run build:api:apps')

@@ -20,8 +20,9 @@ describe('PassAuth package metadata', () => {
 
   it('keeps root test scripts aligned with the split frontend/backend workspaces', () => {
     expect(rootPackage.scripts?.test).toBe(
-      'npm run verify:architecture && npm run test:web && npm run test:api && npm run test:ops',
+      'npm run verify:architecture && npm run test:web && npm run test:api && npm run test:ops:core',
     )
+    expect(rootPackage.scripts?.['test:ops']).toBe('npm run test:ops:core && npm run test:packages')
     expect(rootPackage.scripts?.['test:platform']).toBe(
       'node frontend/apps/platform/static/index.test.mjs && node docs/ops/nginx-trada-dual-app.test.mjs && node docs/ops/stoka-compose-topology.test.mjs && node --test --test-concurrency=1 scripts/ops/check-compat-retirement-gates.test.mjs && npm run test:delete-auth && npm --workspace ./backend/apps/platform run test:run && npm --workspace ./frontend/apps/platform run test:run',
     )

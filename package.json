@@ -36,7 +36,7 @@
     "build:web": "npm run build:packages && npm run build:web:apps",
     "build:api": "npm run build:packages && npm run build:api:apps",
     "build:workspaces": "npm run build:packages && npm run build:web:apps && npm run build:api:apps",
-    "build": "npm run verify:architecture && npm run build:workspaces",
+    "build": "npm run build:packages && npm run verify:architecture && npm run build:web:apps && npm run build:api:apps",
     "generate:app-manifest": "npm --workspace ./packages/shared run generate:app-manifest",
     "scaffold:app": "node scripts/scaffold-trada-app.mjs",
     "check:boundaries": "node scripts/check-boundaries.mjs --strict",
