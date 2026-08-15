@@ -582,13 +582,22 @@ describe('Richer management accounting workspace', () => {
   it('labels contracts without price terms as awaiting a quotation', async () => {
     const framework = { ...legalContract, contractStructure: 'framework' as const, contractNumber: 'PO-FRAMEWORK', currency: null, quantity: null, unitPrice: null, taxRate: null, paymentDays: null, priceBasis: null }
     const frameworkMain = { id: 'doc-framework-main', fileName: 'framework.pdf', mimeType: 'application/pdf', byteSize: 10, sha256: 'framework', storageKey: 'framework', linkedType: 'legal_contract', linkedId: framework.id, ownerAuthUserId: actor.authUserId, contractRevisionId: framework.revisions[0]!.id, rootDocumentId: 'doc-framework-main', version: 1, isCurrent: true, documentKind: 'main_contract', changeReason: '', createdAt: '2026-08-01T00:00:00Z' }
-    mockApi({ [`${API}/legal-contracts`]: { legalContracts: [framework] }, [`${API}/documents`]: { documents: [frameworkMain] } }); render(<App />)
+    const fetch = mockApi({ [`${API}/legal-contracts`]: { legalContracts: [framework] }, [`${API}/documents`]: { documents: [frameworkMain] }, [`POST ${API}/legal-contracts/${framework.id}/revisions`]: { legalContract: framework } }); render(<App />)
     await screen.findByText('预估经营毛利'); fireEvent.click(screen.getByRole('button', { name: '合同台账' }))
     expect(screen.getByText('框架合同')).toBeInTheDocument()
     expect(screen.getByText('价格条款待补')).toBeInTheDocument()
     expect(screen.getByText('补充报价并修订后可启用')).toBeInTheDocument()
     expect(screen.getByText('待补商业条款')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '补充报价/协议' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '更新主件' }))
+    expect(screen.getByRole('dialog', { name: '更新合同主件' })).toBeInTheDocument()
+    expect(screen.queryByLabelText('合同数量')).not.toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('变更原因'), { target: { value: '替换盖章扫描件' } })
+    fireEvent.change(screen.getByLabelText('选择新版合同主件'), { target: { files: [new File(['framework-v2'], 'framework-v2.pdf', { type: 'application/pdf' })] } })
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith(`${API}/legal-contracts/${framework.id}/revisions`, expect.objectContaining({ method: 'POST' })))
+    const request = fetch.mock.calls.find(([input, init]) => String(input) === `${API}/legal-contracts/${framework.id}/revisions` && init?.method === 'POST')![1]!
+    expect(JSON.parse(String(request.body))).toMatchObject({ amendmentType: 'administrative', changeReason: '替换盖章扫描件', contractNumber: framework.contractNumber, fileName: 'framework-v2.pdf', documentKind: 'main_contract' })
   })
   it('keeps an empty contract dataset centered inside the shared table body', async () => {
     mockApi({ [`${API}/legal-contracts`]: { legalContracts: [] } }); render(<App />)

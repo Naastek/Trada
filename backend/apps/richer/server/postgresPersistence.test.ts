@@ -16,6 +16,7 @@ describe('Richer PostgreSQL persistence contract', () => {
   const executionEvidenceMigration = readFileSync(fileURLToPath(new URL('../drizzle/0012_gigantic_kat_farrell.sql', import.meta.url)), 'utf8').toLowerCase()
   const snapshotSourceMigration = readFileSync(fileURLToPath(new URL('../drizzle/0013_swift_ken_ellis.sql', import.meta.url)), 'utf8').toLowerCase()
   const dealCustomerMigration = readFileSync(fileURLToPath(new URL('../drizzle/0014_bitter_night_thrasher.sql', import.meta.url)), 'utf8').toLowerCase()
+  const frameworkRecoveryMigration = readFileSync(fileURLToPath(new URL('../drizzle/0019_recover-framework-contract-structure.sql', import.meta.url)), 'utf8').toLowerCase()
   const repository = readFileSync(fileURLToPath(new URL('./postgresBusinessRepository.ts', import.meta.url)), 'utf8').toLowerCase()
 
   it('uses exact numeric columns, immutable evidence tables, and indexed foreign keys', () => {
@@ -58,6 +59,10 @@ describe('Richer PostgreSQL persistence contract', () => {
     expect(dealCustomerMigration).toContain('add column "customer_party_id" text')
     expect(dealCustomerMigration).toContain('trade_deals_customer_party_id_parties_id_fk')
     expect(dealCustomerMigration).toContain('idx_trade_deals_customer')
+    expect(frameworkRecoveryMigration).toContain('"initial_revision"."revision_number" = 1')
+    expect(frameworkRecoveryMigration).toContain('"initial_revision"."change_reason" <> \'历史合同迁移\'')
+    expect(frameworkRecoveryMigration).toContain("set \"contract_structure\" = 'framework'")
+    expect(frameworkRecoveryMigration).not.toMatch(/drop table|drop column|truncate |delete from/)
     expect([contractCommercialMigration, executionContractMigration, executionEvidenceMigration, snapshotSourceMigration, dealCustomerMigration].join('\n')).not.toMatch(/drop table|drop column|truncate /)
   })
 

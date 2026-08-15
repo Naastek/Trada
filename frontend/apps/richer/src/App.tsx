@@ -1888,7 +1888,7 @@ function ContractsView({ boot, onOpen, onReload }: { boot: Bootstrap; onOpen: (s
               })}{unboundDocuments.length ? <li><strong>未绑定修订的历史资料</strong><ul>{unboundDocuments.map((document) => <li key={document.id}><button className="richer-link-button" type="button" onClick={() => void downloadDocument(document)}>{document.documentKind === "main_contract" ? "主件" : document.documentKind === "addendum" ? "报价/补充协议" : "附件"} · 未绑定合同修订 · {document.fileName}{document.isCurrent ? "（当前）" : ""}</button></li>)}</ul></li> : null}</ol></details></td>
               <td><div className="richer-inline-actions">
                 {boot.capabilities.manageContracts ? <TextAction onClick={() => onOpen({ kind: "contractRevision", contract: row })}>{row.contractStructure === "framework" ? "补充报价/协议" : "新增修订"}</TextAction> : null}
-                {boot.capabilities.uploadDocuments ? <TextAction onClick={() => onOpen(currentMain ? { kind: "contractRevision", contract: row } : { kind: "contractFile", contract: row })}>{currentMain ? "更新主件" : "上传主件"}</TextAction> : null}
+                {boot.capabilities.uploadDocuments ? <TextAction onClick={() => onOpen(currentMain ? { kind: "contractRevision", contract: row, document: currentMain } : { kind: "contractFile", contract: row })}>{currentMain ? "更新主件" : "上传主件"}</TextAction> : null}
                 {boot.capabilities.uploadDocuments ? <TextAction onClick={() => onOpen({ kind: "document", contract: row })}>上传订单、对账单及其他附件</TextAction> : null}
                 {boot.capabilities.settle && row.status === "draft" ? <TextAction onClick={async () => { try { await richerApi.activateLegalContract(row.id); notify("合同已启用", "success"); onReload(); } catch (cause) { notify(errorMessage(cause), "error"); } }}>启用</TextAction> : null}
                 {!boot.capabilities.manageContracts && !boot.capabilities.uploadDocuments && !boot.capabilities.settle ? <span className="richer-cell-muted">只读</span> : null}
@@ -2998,9 +2998,15 @@ function WorkflowModal({
         });
       }
       if (selection.kind === "contractRevision") {
-        if (!selection.contract || !required("contractNumber", "changeReason", "ownEntityId", "contractPartyId", "currency", "quantity", "unitPrice", "taxRate", "paymentDays", "start", "end")) throw new ApiError("请完整填写合同修订内容、相对方和原因。", 400);
-        if ((form.amendmentType === "content_update" || form.amendmentType === "renewal") && !file) throw new ApiError("内容变更或续签必须选择报价单、补充协议或新版合同主件。", 400);
-        await richerApi.reviseLegalContract(selection.contract.id, { amendmentType: form.amendmentType as "administrative" | "content_update" | "renewal" | "termination", changeReason: form.changeReason, contractNumber: form.contractNumber, ...contractCommercialPayload(), signedDate: form.signedDate || undefined, effectiveDate: form.effectiveDate || undefined, expiryDate: form.expiryDate || undefined, ...(file ? { fileName: file.name, mimeType: file.type || "application/octet-stream", base64: await fileToBase64(file), documentKind: form.revisionDocumentKind as "main_contract" | "addendum" } : {}) });
+        if (!selection.contract || !required("contractNumber", "changeReason")) throw new ApiError("请完整填写合同修订内容和原因。", 400);
+        if (selection.document) {
+          if (!file) throw new ApiError("请选择新版合同主件。", 400);
+          await richerApi.reviseLegalContract(selection.contract.id, { amendmentType: "administrative", changeReason: form.changeReason, contractNumber: form.contractNumber, fileName: file.name, mimeType: file.type || "application/octet-stream", base64: await fileToBase64(file), documentKind: "main_contract" });
+        } else {
+          if (!required("ownEntityId", "contractPartyId", "currency", "quantity", "unitPrice", "taxRate", "paymentDays", "start", "end")) throw new ApiError("请完整填写合同修订内容、相对方和原因。", 400);
+          if ((form.amendmentType === "content_update" || form.amendmentType === "renewal") && !file) throw new ApiError("内容变更或续签必须选择报价单、补充协议或新版合同主件。", 400);
+          await richerApi.reviseLegalContract(selection.contract.id, { amendmentType: form.amendmentType as "administrative" | "content_update" | "renewal" | "termination", changeReason: form.changeReason, contractNumber: form.contractNumber, ...contractCommercialPayload(), signedDate: form.signedDate || undefined, effectiveDate: form.effectiveDate || undefined, expiryDate: form.expiryDate || undefined, ...(file ? { fileName: file.name, mimeType: file.type || "application/octet-stream", base64: await fileToBase64(file), documentKind: form.revisionDocumentKind as "main_contract" | "addendum" } : {}) });
+        }
       }
       if (selection.kind === "contractFile") {
         if (!selection.contract || !file) throw new ApiError("请选择合同主件。", 400);
@@ -3139,7 +3145,7 @@ function WorkflowModal({
   };
   return (
     <>
-    <Modal className={selection.kind === "legalContract" ? "richer-contract-modal" : undefined} open closeOnEscape={!saving && !inlineSaving && !nestedMasterDataOpen} hideCloseButton={saving || inlineSaving || nestedMasterDataOpen} title={title[selection.kind]} onClose={closeWorkflow}>
+    <Modal className={selection.kind === "legalContract" ? "richer-contract-modal" : undefined} open closeOnEscape={!saving && !inlineSaving && !nestedMasterDataOpen} hideCloseButton={saving || inlineSaving || nestedMasterDataOpen} title={selection.kind === "contractRevision" && selection.document ? "更新合同主件" : title[selection.kind]} onClose={closeWorkflow}>
       <Stack compact>
         {selection.kind === "party" || selection.kind === "partyEdit" ? (
           <Stack compact>
@@ -3267,7 +3273,9 @@ function WorkflowModal({
             {addingPartyRole && !nestedMasterDataOpen ? inlinePartyEditor : null}{addingTaxRate ? inlineTaxRateEditor : null}</div></Stack></div>
           </Stack>
         ) : null}
-        {selection.kind === "contractRevision" ? (
+        {selection.kind === "contractRevision" ? selection.document ? (
+          <Stack compact><DisplayField label="合同编号" value={selection.contract?.contractNumber ?? "—"} /><DisplayField label="当前主件" value={selection.document.fileName} hint={`当前版本 v${selection.document.version}`} /><TextAreaField label="变更原因" required value={form.changeReason} onChange={set("changeReason")} /><FileInput label="选择新版合同主件" accept="application/pdf,image/png,image/jpeg" file={file} instruction="选择、拖拽或粘贴新版合同主件" placeholder="选择 PDF、PNG 或 JPEG 合同主件" onFileSelect={setFile} /></Stack>
+        ) : (
           <Stack compact><FormGrid>
             <SelectField label="修订类型" options={[{ value: "administrative", label: "信息更正" }, { value: "content_update", label: "内容变更" }, { value: "renewal", label: "续签" }, ...(boot.capabilities.settle ? [{ value: "termination", label: "终止" }] : [])]} value={form.amendmentType} onChange={set("amendmentType")} sortOptions={false} />
             <DisplayField label="合同方向" value={selection.contract?.direction === "purchase" ? "采购合同" : "销售合同"} />

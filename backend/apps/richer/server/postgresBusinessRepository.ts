@@ -1322,7 +1322,8 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
         if (!(await client.query('select 1 from parties where id=$1 and customer_group_id=$2', [commercial.partyId, deal.customerGroupId])).rowCount) throw new HttpError(400, '销售合同往来单位必须属于业务客户集团')
       } else if (input.direction === 'sale') throw new HttpError(409, '历史业务必须先补绑客户集团，才能新增销售合同')
       const completeCommercialTerms = Boolean(commercial.currency && commercial.quantity && commercial.unitPrice !== null && commercial.taxBasis && commercial.taxRate !== null && commercial.priceBasis && commercial.paymentDays !== null && commercial.executionStartDate && commercial.executionEndDate)
-      const contractStructure = input.contractStructure ?? (completeCommercialTerms ? 'complete' : 'framework')
+      const contractStructure = input.contractStructure
+      if (contractStructure !== 'complete' && contractStructure !== 'framework') throw new HttpError(400, '合同结构无效')
       if (contractStructure === 'complete' && !completeCommercialTerms) throw new HttpError(400, '完整合同必须填写完整商业条款；如需后补报价或协议，请选择框架合同')
       const id = randomUUID()
       const revisionId = randomUUID()

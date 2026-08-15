@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
 import { drizzle } from 'drizzle-orm/node-postgres'
@@ -15,6 +16,7 @@ import { PostgresProfileRepository } from './profileRepository.js'
 const databaseUrl = process.env.RICHER_TEST_DATABASE_URL?.trim()
 const testDatabaseName = databaseUrl ? new URL(databaseUrl).pathname.replace(/^\//, '') : ''
 const enabled = Boolean(databaseUrl && testDatabaseName.toLowerCase().includes('richer_test'))
+const frameworkRecoveryMigration = readFileSync(fileURLToPath(new URL('../drizzle/0019_recover-framework-contract-structure.sql', import.meta.url)), 'utf8')
 
 describe.skipIf(!enabled)('Richer PostgreSQL restart persistence', () => {
   const pool = new pg.Pool({ connectionString: databaseUrl })
@@ -112,11 +114,17 @@ describe.skipIf(!enabled)('Richer PostgreSQL restart persistence', () => {
     const main = await repository.insertDocument({ fileName: 'framework.pdf', mimeType: 'application/pdf', byteSize: 10, sha256: `framework-${suffix}`, storageKey: `framework-${suffix}`, linkedType: 'legal_contract', linkedId: framework.id, ownerAuthUserId: actor.authUserId, documentKind: 'main_contract' }, actor)
     await expect(repository.activateLegalContract(framework.id, actor)).rejects.toMatchObject({ status: 409 })
     const revised = await repository.reviseLegalContract(framework.id, { amendmentType: 'content_update', changeReason: '补充报价', contractNumber: framework.contractNumber, currency: 'CNY', quantity: '20', unitPrice: '80', taxBasis: 'tax_inclusive', taxRate: '13', priceBasis: 'ex_works', paymentDays: 30, executionStartDate: '2026-08-01', executionEndDate: '2026-08-31' }, actor, { fileName: 'quotation.pdf', mimeType: 'application/pdf', byteSize: 10, sha256: `quotation-${suffix}`, storageKey: `quotation-${suffix}`, documentKind: 'addendum' })
+    await pool.query("update legal_contracts set contract_structure='complete' where id=$1", [framework.id])
+    await pool.query(frameworkRecoveryMigration)
     const restarted = new PostgresRicherBusinessRepository(pool)
     const documents = await restarted.listDocuments(actor)
     expect(main.contractRevisionId).toBe(framework.revisions[0]!.id)
     expect(documents.find(document => document.storageKey === `quotation-${suffix}`)).toMatchObject({ contractRevisionId: revised.revisions.at(-1)!.id, documentKind: 'addendum' })
     await expect(restarted.activateLegalContract(framework.id, actor)).resolves.toMatchObject({ status: 'effective', contractStructure: 'framework', unitPrice: '80.000000' })
+    await pool.query("update legal_contract_revisions set change_reason='历史合同迁移' where id=$1", [framework.revisions[0]!.id])
+    await pool.query("update legal_contracts set contract_structure='complete' where id=$1", [framework.id])
+    await pool.query(frameworkRecoveryMigration)
+    expect((await restarted.listLegalContracts(actor)).find(row => row.id === framework.id)?.contractStructure).toBe('complete')
   })
 
   it('persists the complete first slice across repository instances', async () => {
@@ -139,7 +147,7 @@ describe.skipIf(!enabled)('Richer PostgreSQL restart persistence', () => {
       firstRepository.createDeal({ productId: product.id, customerPartyId: customer.id, ownerAuthUserId }, actor),
     ])
     expect(new Set([deal.code, ...concurrentDeals.map(row => row.code)]).size).toBe(3)
-    const common = { dealId: deal.id, ownEntityId: ownEntity.id, currency: 'CNY', quantity: '10.000', taxBasis: 'tax_inclusive', taxRate: '13', paymentDays: 30, executionStartDate: '2026-08-01', executionEndDate: '2026-08-31', effectiveDate: '2026-08-01', expiryDate: '2026-08-31' }
+    const common = { dealId: deal.id, contractStructure: 'complete' as const, ownEntityId: ownEntity.id, currency: 'CNY', quantity: '10.000', taxBasis: 'tax_inclusive', taxRate: '13', paymentDays: 30, executionStartDate: '2026-08-01', executionEndDate: '2026-08-31', effectiveDate: '2026-08-01', expiryDate: '2026-08-31' }
     const purchase = (await request(app).post('/api/legal-contracts').send({ ...common, direction: 'purchase', partyId: supplier.id, contractNumber: `PO-${suffix}`, unitPrice: '8', priceBasis: 'ex_works' }).expect(201)).body.legalContract
     const sale = (await request(app).post('/api/legal-contracts').send({ ...common, direction: 'sale', partyId: customer.id, contractNumber: `SO-${suffix}`, unitPrice: '10', priceBasis: 'delivered' }).expect(201)).body.legalContract
     const activationSale = (await request(app).post('/api/legal-contracts').send({ ...common, direction: 'sale', partyId: customer.id, contractNumber: `SO-ACTIVATE-${suffix}`, unitPrice: '10', priceBasis: 'delivered' }).expect(201)).body.legalContract
@@ -216,7 +224,7 @@ describe.skipIf(!enabled)('Richer PostgreSQL restart persistence', () => {
     const category = await repository.createCategory(`并发品类-${suffix}`, actor)
     const product = await repository.createProduct({ code: `CONCURRENT-PRODUCT-${suffix}`, name: '并发品名', categoryId: category.id, unit: '吨' }, actor)
     const createDeal = (code: string, committedQuantity: string, directCost = '0') => repository.createDeal({ code: `${code}-${suffix}`, productId: product.id, customerPartyId: customer.id, ownerAuthUserId: actor.authUserId, committedQuantity, executionStartDate: '2026-08-01', executionEndDate: '2026-08-31', terms: { taxBasis: 'tax_inclusive', purchasePartyId: supplier.id, salePartyId: customer.id, purchaseUnitPrice: '1', saleUnitPrice: '2', purchaseTaxRate: '13', saleTaxRate: '13', purchasePriceBasis: 'ex_works', salePriceBasis: 'delivered', directCosts: [{ label: '直接费用', amount: directCost }] } }, actor)
-    const createEffectiveContract = async (dealId: string, number: string) => { const contract = await repository.createLegalContract({ dealId, direction: 'sale', contractNumber: number, effectiveDate: '2026-08-01', expiryDate: '2026-08-31' }, actor); await repository.insertDocument({ fileName: `${number}.pdf`, mimeType: 'application/pdf', byteSize: 10, sha256: number, storageKey: `contract-${number}-${suffix}`, linkedType: 'legal_contract', linkedId: contract.id, ownerAuthUserId: actor.authUserId, documentKind: 'main_contract' }, actor); await repository.activateLegalContract(contract.id, actor); return contract }
+    const createEffectiveContract = async (dealId: string, number: string) => { const contract = await repository.createLegalContract({ dealId, direction: 'sale', contractStructure: 'complete', contractNumber: number, effectiveDate: '2026-08-01', expiryDate: '2026-08-31' }, actor); await repository.insertDocument({ fileName: `${number}.pdf`, mimeType: 'application/pdf', byteSize: 10, sha256: number, storageKey: `contract-${number}-${suffix}`, linkedType: 'legal_contract', linkedId: contract.id, ownerAuthUserId: actor.authUserId, documentKind: 'main_contract' }, actor); await repository.activateLegalContract(contract.id, actor); return contract }
 
     const quantityDeal = await createDeal('QTY', '1.000')
     const competing = await Promise.allSettled([

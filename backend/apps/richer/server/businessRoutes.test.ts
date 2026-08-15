@@ -30,7 +30,7 @@ describe('Richer first vertical business slice', () => {
     const customer = (await request(app).post('/api/parties').send({ name: '下游公司', taxId: 'CUS-1', customerGroupId: customerGroup.id, roles: ['customer'] }).expect(201)).body.party
     const carrier = (await request(app).post('/api/parties').send({ name: '物流公司', taxId: 'CAR-1', roles: ['carrier'] }).expect(201)).body.party
     const deal = (await request(app).post('/api/trade-deals').send({ productId, customerGroupId: customerGroup.id, ownerAuthUserId: sales.authUserId }).expect(201)).body.tradeDeal
-    const common = { dealId: deal.id, ownEntityId, currency: 'CNY', quantity: '100.000', taxBasis: 'tax_inclusive', paymentDays: 30, executionStartDate: '2026-08-01', executionEndDate: '2026-08-31' }
+    const common = { dealId: deal.id, contractStructure: 'complete' as const, ownEntityId, currency: 'CNY', quantity: '100.000', taxBasis: 'tax_inclusive', paymentDays: 30, executionStartDate: '2026-08-01', executionEndDate: '2026-08-31' }
     const purchaseContract = (await request(appFor(sales)).post('/api/legal-contracts').send({ ...common, direction: 'purchase', partyId: supplier.id, contractNumber: 'PO-BASE', unitPrice: '80', taxRate: '9', priceBasis: 'ex_works', directCosts: [{ label: '仓储费', amount: '200' }] }).expect(201)).body.legalContract
     const saleContract = (await request(appFor(sales)).post('/api/legal-contracts').send({ ...common, direction: 'sale', partyId: customer.id, contractNumber: 'SO-BASE', unitPrice: '100', taxRate: '13', priceBasis: 'delivered', directCosts: [] }).expect(201)).body.legalContract
     for (const contract of [purchaseContract, saleContract]) {
@@ -198,6 +198,7 @@ describe('Richer first vertical business slice', () => {
     await request(app).post('/api/freight-orders').send({}).expect(400)
     await request(app).post('/api/trade-deals').send({ productId }).expect(400)
     await request(app).post('/api/legal-contracts').send({ ...common, direction: 'purchase', partyId: supplier.id, contractNumber: 'BAD-DATE', unitPrice: '1', taxRate: '13', priceBasis: 'ex_works', executionStartDate: '2026-02-31' }).expect(400)
+    await request(app).post('/api/legal-contracts').send({ ...common, contractStructure: undefined, direction: 'purchase', partyId: supplier.id, contractNumber: 'MISSING-STRUCTURE', unitPrice: '1', taxRate: '13', priceBasis: 'ex_works' }).expect(400, { message: 'contractStructure 无效' })
     await request(app).post('/api/legal-contracts').send({ ...common, direction: 'purchase', partyId: supplier.id, contractNumber: 'MISSING-TAX-RATE', unitPrice: '1', taxRate: undefined, priceBasis: 'ex_works' }).expect(400)
     await request(app).post('/api/legal-contracts').send({ ...common, direction: 'purchase', partyId: supplier.id, contractNumber: 'BAD-TAX-RATE', unitPrice: '1', taxRate: '100.01', priceBasis: 'ex_works' }).expect(400)
     await request(app).post('/api/executions').set('Idempotency-Key', 'precision').send({ dealId: deal.id, ...executionPair, executionDate: '2026-08-01', quantity: '1.0001' }).expect(400)
