@@ -91,6 +91,34 @@ test('online SQLite deployment backups preserve WAL data, identity, integrity an
   }
 })
 
+test('SQLite deployment backup CLI runs when invoked through a release symlink', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'trada-deploy-symlinked-backup-cli-'))
+  const source = path.join(root, 'platform.sqlite')
+  const destination = path.join(root, 'backups', 'passauth.sqlite')
+  const linkedScript = path.join(root, 'current', 'create-deploy-backups.mjs')
+
+  try {
+    createSqlite(source, 'shared_accounts')
+    await mkdir(path.dirname(linkedScript), { recursive: true })
+    await symlink(path.resolve(deployBackupScript), linkedScript)
+
+    const result = spawnSync(process.execPath, [
+      linkedScript,
+      'sqlite',
+      '--source', source,
+      '--destination', destination,
+      '--database-identity', 'passauth',
+      '--required-table', 'shared_accounts',
+    ], { cwd: process.cwd(), encoding: 'utf8' })
+
+    assert.equal(result.status, 0, result.stderr)
+    assert.equal(JSON.parse(result.stdout).quickCheck, 'ok')
+    assert.equal((await stat(destination)).mode & 0o777, 0o600)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
 test('SQLite online backup restores process umask and removes temp artifacts when source open fails', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'trada-deploy-sqlite-failure-'))
   const destination = path.join(root, 'backups', 'passauth.sqlite')
