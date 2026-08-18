@@ -281,6 +281,8 @@ export function recognizeInvoiceAmount(text: string): InvoiceAmountRecognition {
   const tollInvoiceStructure = hasTollInvoiceTable(normalized)
   const uppercaseCandidates = uppercaseAmountCandidates(valuesAfterLabels)
   if (tollInvoiceStructure && uppercaseCandidates.length === 1) return { amountCents: uppercaseCandidates[0]!, status: 'uppercase_verified' }
+  const tollOcrAmountCents = recognizeTollOcrAmountCents(text)
+  if (tollOcrAmountCents !== null) return { amountCents: tollOcrAmountCents, status: 'verified' }
   return crossChecked
 }
 export function extractInvoiceAmountCents(text: string): number | null { return recognizeInvoiceAmount(text).amountCents }
