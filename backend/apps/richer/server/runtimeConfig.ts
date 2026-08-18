@@ -4,7 +4,7 @@ import { getTradaApp } from '@trada/shared/appManifest'
 import { chmodSync, lstatSync, mkdirSync } from 'node:fs'
 import path from 'node:path'
 
-import { normalizeDeepSeekBaseUrl } from './apiSettings.js'
+import { DEFAULT_QWEN_MODEL, normalizeQwenBaseUrl, QWEN_BASE_URL, QWEN_CONTRACT_MODELS } from './apiSettings.js'
 
 const definition = getTradaApp('richer')
 
@@ -20,7 +20,7 @@ export type RicherRuntimeConfig = {
   backupDir: string
   apiSettingsFile: string
   apiSettingsEncryptionKey: string
-  deepSeek: {
+  qwen: {
     apiKey: string
     baseUrl: string
     model: string
@@ -68,17 +68,16 @@ export function loadRuntimeConfig(env: NodeJS.ProcessEnv = process.env): RicherR
   const apiSettingsFile = path.resolve(env.RICHER_API_SETTINGS_FILE?.trim() || path.join(storageDir, '.api-settings.enc.json'))
   if (storageDir === backupDir || storageDir.startsWith(`${backupDir}${path.sep}`) || backupDir.startsWith(`${storageDir}${path.sep}`)) throw new Error('Richer 上传目录和备份目录必须隔离')
   const isProductionLike = isProductionLikeEnvironment(env.NODE_ENV?.trim().toLowerCase() || 'development')
-  const deepSeekApiKey = env.DEEPSEEK_API_KEY?.trim()
-  let deepSeek: RicherRuntimeConfig['deepSeek'] = null
-  if (deepSeekApiKey) {
-    const baseUrlValue = env.DEEPSEEK_BASE_URL?.trim() || 'https://api.deepseek.com'
-    const baseUrl = normalizeDeepSeekBaseUrl(baseUrlValue)
-    const model = env.DEEPSEEK_MODEL?.trim() || 'deepseek-v4-flash'
-    if (!/^[a-zA-Z0-9._-]{1,100}$/.test(model)) throw new Error('DEEPSEEK_MODEL 无效')
-    const timeoutMs = Number.parseInt(env.DEEPSEEK_TIMEOUT_MS?.trim() || '45000', 10)
-    if (!Number.isInteger(timeoutMs) || timeoutMs < 1_000 || timeoutMs > 120_000) throw new Error('DEEPSEEK_TIMEOUT_MS 必须在 1000 到 120000 之间')
-    if (isProductionLike) assertStrongProductionSecret('DEEPSEEK_API_KEY', deepSeekApiKey)
-    deepSeek = { apiKey: deepSeekApiKey, baseUrl, model, timeoutMs }
+  const qwenApiKey = env.QWEN_API_KEY?.trim()
+  let qwen: RicherRuntimeConfig['qwen'] = null
+  if (qwenApiKey) {
+    const baseUrl = normalizeQwenBaseUrl(env.QWEN_BASE_URL?.trim() || QWEN_BASE_URL)
+    const model = env.QWEN_MODEL?.trim() || DEFAULT_QWEN_MODEL
+    if (!QWEN_CONTRACT_MODELS.includes(model)) throw new Error('QWEN_MODEL 无效')
+    const timeoutMs = Number.parseInt(env.QWEN_TIMEOUT_MS?.trim() || '45000', 10)
+    if (!Number.isInteger(timeoutMs) || timeoutMs < 1_000 || timeoutMs > 120_000) throw new Error('QWEN_TIMEOUT_MS 必须在 1000 到 120000 之间')
+    if (isProductionLike) assertStrongProductionSecret('QWEN_API_KEY', qwenApiKey)
+    qwen = { apiKey: qwenApiKey, baseUrl, model, timeoutMs }
   }
   if (isProductionLike) {
     assertStrongProductionSecret('TRADA_INTERNAL_TOKEN', internalPlatformToken)
@@ -103,7 +102,7 @@ export function loadRuntimeConfig(env: NodeJS.ProcessEnv = process.env): RicherR
     backupDir,
     apiSettingsFile,
     apiSettingsEncryptionKey,
-    deepSeek,
+    qwen,
   }
 }
 

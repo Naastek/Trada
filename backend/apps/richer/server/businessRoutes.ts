@@ -24,7 +24,7 @@ import type { ProfileRepository } from './profileRepository.js'
 import { dateString, decimalString, enumValue, integerValue, objectValue, stringArray, stringValue } from './validation.js'
 import type { ContractRecognizer, RecognizedField } from './contractRecognition.js'
 import type { ContractRecognitionDocumentType } from './contractRecognition.js'
-import type { ContractTextExtractor } from './contractTextExtraction.js'
+import type { ContractVisionPreparer } from './contractVision.js'
 import type { OwnEntity, Party, TradeDeal } from './domain.js'
 import type { ApiSettingsStore } from './apiSettings.js'
 
@@ -235,14 +235,14 @@ async function recognitionIsConfigured(contractRecognizer?: ConfigurableContract
   return contractRecognizer.isConfigured ? contractRecognizer.isConfigured() : true
 }
 
-export function createBusinessRouter(repository: RicherBusinessRepository, storage: DocumentStorage, profiles?: ProfileRepository, contractRecognizer?: ConfigurableContractRecognizer, contractTextExtractor?: ContractTextExtractor, apiSettingsStore?: ApiSettingsStore) {
+export function createBusinessRouter(repository: RicherBusinessRepository, storage: DocumentStorage, profiles?: ProfileRepository, contractRecognizer?: ConfigurableContractRecognizer, contractVisionPreparer?: ContractVisionPreparer, apiSettingsStore?: ApiSettingsStore) {
   const router = express.Router()
   router.get('/bootstrap', async (request: RicherAuthenticatedRequest, response) => {
     const actor = requireRicherActor(request)
     const manageMasterData = canManageMasterData(actor)
     const settle = canSettle(actor)
     const recognizeContracts = await recognitionIsConfigured(contractRecognizer)
-    response.json({ actor, capabilities: { manageMasterData, createDeals: true, assignDealOwners: manageMasterData, recordExecutions: true, recordFreight: true, manageContracts: true, manageApiSettings: actor.role === 'admin', contractTextExtraction: Boolean(contractTextExtractor), contractOcr: Boolean(contractTextExtractor), recognizeContracts, recognizeContractFiles: Boolean(recognizeContracts && contractTextExtractor), uploadDocuments: true, settle, rebuildReporting: settle, viewAudit: actor.role === 'admin', globalReporting: actor.role !== 'sales' }, currencies: ['CNY', 'USD', 'HKD', 'EUR'], taxBasisRequired: true })
+    response.json({ actor, capabilities: { manageMasterData, createDeals: true, assignDealOwners: manageMasterData, recordExecutions: true, recordFreight: true, manageContracts: true, manageApiSettings: actor.role === 'admin', contractVisionInput: Boolean(contractVisionPreparer), recognizeContracts, recognizeContractFiles: Boolean(recognizeContracts && contractVisionPreparer), uploadDocuments: true, settle, rebuildReporting: settle, viewAudit: actor.role === 'admin', globalReporting: actor.role !== 'sales' }, currencies: ['CNY', 'USD', 'HKD', 'EUR'], taxBasisRequired: true })
   })
   router.get('/settings/api', async (request: RicherAuthenticatedRequest, response) => {
     const actor = requireRicherActor(request)
@@ -250,19 +250,19 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
     if (!apiSettingsStore) throw new HttpError(503, 'Richer API 设置暂不可用')
     response.json({ apiSettings: await apiSettingsStore.getStatus() })
   })
-  router.patch('/settings/api/deepseek', async (request: RicherAuthenticatedRequest, response) => {
+  router.patch('/settings/api/qwen', async (request: RicherAuthenticatedRequest, response) => {
     const actor = requireRicherActor(request)
     if (actor.role !== 'admin') throw new HttpError(403, '只有 Richer 管理员可以修改 API 设置')
     if (!apiSettingsStore) throw new HttpError(503, 'Richer API 设置暂不可用')
-    const apiSettings = await apiSettingsStore.updateDeepSeek(parseApiSettingsUpdate(request.body), actor.authUserId)
-    await repository.recordAudit('api_settings.updated', 'system_setting', 'deepseek', actor)
+    const apiSettings = await apiSettingsStore.updateQwen(parseApiSettingsUpdate(request.body), actor.authUserId)
+    await repository.recordAudit('api_settings.updated', 'system_setting', 'qwen', actor)
     response.json({ apiSettings })
   })
-  router.post('/settings/api/deepseek/test', async (request: RicherAuthenticatedRequest, response) => {
+  router.post('/settings/api/qwen/test', async (request: RicherAuthenticatedRequest, response) => {
     const actor = requireRicherActor(request)
     if (actor.role !== 'admin') throw new HttpError(403, '只有 Richer 管理员可以测试 API 设置')
     if (!apiSettingsStore) throw new HttpError(503, 'Richer API 设置暂不可用')
-    response.json({ connection: await apiSettingsStore.testDeepSeek(parseApiSettingsUpdate(request.body)) })
+    response.json({ connection: await apiSettingsStore.testQwen(parseApiSettingsUpdate(request.body)) })
   })
   router.get('/profiles', async (request: RicherAuthenticatedRequest, response) => {
     const actor = requireRicherActor(request); requireMasterData(actor)
@@ -317,8 +317,8 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
   router.get('/legal-contracts', async (request: RicherAuthenticatedRequest, response) => response.json({ legalContracts: await repository.listLegalContracts(requireRicherActor(request), typeof request.query.dealId === 'string' ? request.query.dealId : undefined) }))
   router.post('/contract-recognitions', async (request: RicherAuthenticatedRequest, response) => {
     const actor = requireRicherActor(request)
-    if (!await recognitionIsConfigured(contractRecognizer)) throw new HttpError(503, 'DeepSeek 合同识别尚未配置')
-    if (!contractRecognizer) throw new HttpError(503, 'DeepSeek 合同识别尚未配置')
+    if (!await recognitionIsConfigured(contractRecognizer)) throw new HttpError(503, '千问合同识别尚未配置')
+    if (!contractRecognizer) throw new HttpError(503, '千问合同识别尚未配置')
     const body = objectValue(request.body)
     const dealId = stringValue(body.dealId, 'dealId', { max: 120 })!
     const direction = enumValue(body.direction, 'direction', ['purchase', 'sale'] as const)
@@ -330,27 +330,28 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
     if (!deal) throw new HttpError(404, '业务不存在')
     if (direction === 'sale' && !deal.customerGroupId && !deal.customerPartyId) throw new HttpError(409, '历史业务必须先补绑客户集团，才能识别销售合同')
     if (providedText && providedText.length < 20) throw new HttpError(400, 'contractText 至少需要 20 个字符')
-    let contractText = providedText ?? ''
-    let extraction: { method: 'provided_text' | 'pdf_text' | 'ocr' | 'hybrid' | 'none'; pagesProcessed: number; pagesTotal: number; truncated: boolean } = { method: 'provided_text', pagesProcessed: 0, pagesTotal: 0, truncated: false }
+    let documentImages: Awaited<ReturnType<ContractVisionPreparer['prepare']>>['images'] | undefined
+    let input: { method: 'provided_text' | 'qwen_vision'; pagesProcessed: number; pagesTotal: number } = { method: 'provided_text', pagesProcessed: 0, pagesTotal: 0 }
     if (base64) {
-      if (!contractTextExtractor) throw new HttpError(503, '合同 PDF/图片 OCR 尚未配置')
+      if (!contractVisionPreparer) throw new HttpError(503, '合同视觉输入尚未配置')
       const fileName = stringValue(body.fileName, 'fileName', { max: 255 })!
       const mimeType = enumValue(body.mimeType, 'mimeType', ['application/pdf', 'image/png', 'image/jpeg'] as const)
       const file = validatedDocument({ base64, mimeType })
-      const extracted = await contractTextExtractor.extract({ data: file, mimeType, fileName })
-      contractText = extracted.text
-      extraction = { method: extracted.method, pagesProcessed: extracted.pagesProcessed, pagesTotal: extracted.pagesTotal, truncated: extracted.truncated }
+      const visual = await contractVisionPreparer.prepare({ data: file, mimeType, fileName })
+      documentImages = visual.images
+      input = { method: 'qwen_vision', pagesProcessed: visual.pagesProcessed, pagesTotal: visual.pagesTotal }
     }
     const [ownEntities, parties] = await Promise.all([repository.listOwnEntities(actor), repository.listParties(actor)])
     const recognition = await contractRecognizer.recognize({
       direction,
       documentType,
-      contractText,
+      contractText: providedText,
+      documentImages,
       ownEntityCandidates: ownEntities.filter((row) => row.status === 'active').map((row) => ({ name: row.name, taxId: row.taxId })),
     })
     const aligned = alignRecognitionWithOwnEntities(recognition.fields, ownEntities)
     const matches = recognitionMatchesForDeal(direction, deal, aligned.fields, ownEntities, parties)
-    response.json({ recognition: { ...recognition, fields: aligned.fields, dealId, direction, documentType, extraction, matches: { ownEntityId: matches.ownEntityId, partyId: matches.partyId, partyMatchStatus: matches.partyMatchStatus }, warnings: [...new Set([...recognition.warnings, ...(aligned.corrected ? ['已根据自有主体资料校正签约双方'] : []), ...matches.warnings])] } })
+    response.json({ recognition: { ...recognition, fields: aligned.fields, dealId, direction, documentType, input, matches: { ownEntityId: matches.ownEntityId, partyId: matches.partyId, partyMatchStatus: matches.partyMatchStatus }, warnings: [...new Set([...recognition.warnings, ...(documentImages ? ['视觉模型证据来自合同页面，回填前请对照原件核对'] : []), ...(aligned.corrected ? ['已根据自有主体资料校正签约双方'] : []), ...matches.warnings])] } })
   })
   router.post('/legal-contracts', async (request: RicherAuthenticatedRequest, response) => response.status(201).json({ legalContract: await repository.createLegalContract(parseLegalContract(request.body), requireRicherActor(request)) }))
   router.post('/legal-contracts/:id/revisions', async (request: RicherAuthenticatedRequest, response) => {

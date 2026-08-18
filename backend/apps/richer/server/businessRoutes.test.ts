@@ -123,24 +123,24 @@ describe('Richer first vertical business slice', () => {
   })
 
   it('keeps API settings admin-only, never returns the key, and audits successful updates', async () => {
-    const status = { provider: 'deepseek' as const, configured: false, enabled: false, baseUrl: 'https://api.deepseek.com', model: 'deepseek-v4-flash', timeoutMs: 45_000, source: 'none' as const, updatedAt: null }
+    const status = { provider: 'qwen' as const, configured: false, enabled: false, baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen3.8-max', timeoutMs: 45_000, source: 'none' as const, updatedAt: null, models: [{ id: 'qwen3.8-max', label: 'Qwen 3.8 Max', family: 'Qwen 3.8' }] }
     const received: unknown[] = []
     const apiSettingsStore: ApiSettingsStore = {
       getStatus: async () => status,
-      getEffectiveDeepSeek: async () => null,
-      updateDeepSeek: async (input) => { received.push(input); return { ...status, configured: true, enabled: true, source: 'system_settings', updatedAt: '2026-08-12T00:00:00.000Z' } },
-      testDeepSeek: async (input) => { received.push(input); return { ok: true, provider: 'deepseek', model: input.model, checkedAt: '2026-08-12T00:00:01.000Z' } },
+      getEffectiveQwen: async () => null,
+      updateQwen: async (input) => { received.push(input); return { ...status, configured: true, enabled: true, source: 'system_settings', updatedAt: '2026-08-12T00:00:00.000Z' } },
+      testQwen: async (input) => { received.push(input); return { ok: true, provider: 'qwen', model: input.model, checkedAt: '2026-08-12T00:00:01.000Z' } },
     }
     await request(appFor(finance, apiSettingsStore)).get('/api/settings/api').expect(403)
-    await request(appFor(sales, apiSettingsStore)).patch('/api/settings/api/deepseek').send({ enabled: true, apiKey: 'secret-key-value-1234', baseUrl: 'https://api.deepseek.com', model: 'deepseek-v4-flash', timeoutMs: 45_000 }).expect(403)
+    await request(appFor(sales, apiSettingsStore)).patch('/api/settings/api/qwen').send({ enabled: true, apiKey: 'secret-key-value-1234', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen3.7-plus', timeoutMs: 45_000 }).expect(403)
     const read = await request(appFor(admin, apiSettingsStore)).get('/api/settings/api').expect(200)
     expect(read.body.apiSettings).toEqual(status)
-    const updated = await request(appFor(admin, apiSettingsStore)).patch('/api/settings/api/deepseek').send({ enabled: true, apiKey: 'secret-key-value-1234', baseUrl: 'https://api.deepseek.com', model: 'deepseek-v4-flash', timeoutMs: 45_000 }).expect(200)
+    const updated = await request(appFor(admin, apiSettingsStore)).patch('/api/settings/api/qwen').send({ enabled: true, apiKey: 'secret-key-value-1234', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen3.7-plus', timeoutMs: 45_000 }).expect(200)
     expect(JSON.stringify(updated.body)).not.toContain('secret-key-value-1234')
-    const tested = await request(appFor(admin, apiSettingsStore)).post('/api/settings/api/deepseek/test').send({ enabled: true, apiKey: '', baseUrl: 'https://api.deepseek.com', model: 'deepseek-v4-flash', timeoutMs: 45_000 }).expect(200)
-    expect(tested.body.connection).toMatchObject({ ok: true, provider: 'deepseek', model: 'deepseek-v4-flash' })
+    const tested = await request(appFor(admin, apiSettingsStore)).post('/api/settings/api/qwen/test').send({ enabled: true, apiKey: '', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen3.7-plus', timeoutMs: 45_000 }).expect(200)
+    expect(tested.body.connection).toMatchObject({ ok: true, provider: 'qwen', model: 'qwen3.7-plus' })
     expect(received).toHaveLength(2)
-    expect(repository.audit).toEqual(expect.arrayContaining([expect.objectContaining({ action: 'api_settings.updated', actorAuthUserId: admin.authUserId, targetType: 'system_setting', targetId: 'deepseek', reason: 'Richer business operation' })]))
+    expect(repository.audit).toEqual(expect.arrayContaining([expect.objectContaining({ action: 'api_settings.updated', actorAuthUserId: admin.authUserId, targetType: 'system_setting', targetId: 'qwen', reason: 'Richer business operation' })]))
   })
 
   it('preserves confirmed settlement revisions through reopen and correction', async () => {

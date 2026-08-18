@@ -42,26 +42,26 @@ describe('Richer API adapter', () => {
     await expect(richerApi.deleteDeal('d-1')).resolves.toBeUndefined()
     expect(fetch).toHaveBeenCalledWith('/trada/richer/api/trade-deals/d-1', expect.objectContaining({ method: 'DELETE' }))
   })
-  it('reads, tests, and updates DeepSeek settings without inventing a client-side secret response', async () => {
+  it('reads, tests, and updates Qwen settings without inventing a client-side secret response', async () => {
     const fetch = vi.fn((input: RequestInfo | URL, init?: RequestInit) => String(input).endsWith('/test')
-      ? json({ connection: { ok: true, provider: 'deepseek', model: 'deepseek-v4-flash', checkedAt: '2026-08-12T00:00:00.000Z' } })
+      ? json({ connection: { ok: true, provider: 'qwen', model: 'qwen3.7-plus', checkedAt: '2026-08-12T00:00:00.000Z' } })
       : init?.method === 'PATCH'
-        ? json({ apiSettings: { provider: 'deepseek', configured: true, enabled: true, baseUrl: 'https://api.deepseek.com', model: 'deepseek-v4-flash', timeoutMs: 45000, source: 'system_settings', updatedAt: '2026-08-12T00:00:00.000Z' } })
-        : json({ apiSettings: { provider: 'deepseek', configured: false, enabled: false, baseUrl: 'https://api.deepseek.com', model: 'deepseek-v4-flash', timeoutMs: 45000, source: 'none', updatedAt: null } }))
+        ? json({ apiSettings: { provider: 'qwen', configured: true, enabled: true, baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen3.7-plus', timeoutMs: 45000, source: 'system_settings', updatedAt: '2026-08-12T00:00:00.000Z', models: [{ id: 'qwen3-vl-flash', label: 'Qwen3-VL Flash', family: 'Qwen3-VL' }] } })
+        : json({ apiSettings: { provider: 'qwen', configured: false, enabled: false, baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen3.8-max', timeoutMs: 45000, source: 'none', updatedAt: null, models: [{ id: 'qwen3-vl-flash', label: 'Qwen3-VL Flash', family: 'Qwen3-VL' }] } }))
     vi.stubGlobal('fetch', fetch)
     const { richerApi } = await import('./api')
-    const payload = { enabled: true, apiKey: 'draft-secret-value', baseUrl: 'https://api.deepseek.com', model: 'deepseek-v4-flash', timeoutMs: 45_000 }
-    await expect(richerApi.apiSettings()).resolves.toMatchObject({ configured: false })
-    await expect(richerApi.testDeepSeekSettings(payload)).resolves.toMatchObject({ ok: true })
-    const updated = await richerApi.updateDeepSeekSettings(payload)
+    const payload = { enabled: true, apiKey: 'draft-secret-value', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen3.7-plus', timeoutMs: 45_000 }
+    await expect(richerApi.apiSettings()).resolves.toMatchObject({ configured: false, models: [expect.objectContaining({ id: 'qwen3-vl-flash' })] })
+    await expect(richerApi.testQwenSettings(payload)).resolves.toMatchObject({ ok: true })
+    const updated = await richerApi.updateQwenSettings(payload)
     expect(updated).not.toHaveProperty('apiKey')
     expect(fetch).toHaveBeenNthCalledWith(1, '/trada/richer/api/settings/api', expect.any(Object))
-    expect(fetch).toHaveBeenNthCalledWith(2, '/trada/richer/api/settings/api/deepseek/test', expect.objectContaining({ method: 'POST', body: JSON.stringify(payload) }))
-    expect(fetch).toHaveBeenNthCalledWith(3, '/trada/richer/api/settings/api/deepseek', expect.objectContaining({ method: 'PATCH', body: JSON.stringify(payload) }))
+    expect(fetch).toHaveBeenNthCalledWith(2, '/trada/richer/api/settings/api/qwen/test', expect.objectContaining({ method: 'POST', body: JSON.stringify(payload) }))
+    expect(fetch).toHaveBeenNthCalledWith(3, '/trada/richer/api/settings/api/qwen', expect.objectContaining({ method: 'PATCH', body: JSON.stringify(payload) }))
   })
   it('uses the legal-contract envelope and purchase/sale contract payload', async () => {
     const fetch = vi.fn((input: RequestInfo | URL, init?: RequestInit) => String(input).endsWith('/contract-recognitions')
-      ? json({ recognition: { dealId: 'd-1', direction: 'purchase', fields: {}, directCosts: [], warnings: [], provider: 'deepseek', model: 'deepseek-v4-flash', matches: { ownEntityId: null, partyId: null, partyMatchStatus: 'unresolved' } } })
+      ? json({ recognition: { dealId: 'd-1', direction: 'purchase', fields: {}, directCosts: [], warnings: [], provider: 'qwen', model: 'qwen3.7-plus', matches: { ownEntityId: null, partyId: null, partyMatchStatus: 'unresolved' } } })
       : init?.method === 'POST'
         ? json({ legalContract: { id: 'lc-1' } }, 201)
         : json({ legalContracts: [{ id: 'lc-1', dealId: 'd-1', direction: 'purchase', partyId: 'p-s', contractNumber: 'PO-001', signedDate: null, createdAt: '2026-08-01T00:00:00Z' }] }))
@@ -71,7 +71,7 @@ describe('Richer API adapter', () => {
     await richerApi.createLegalContract({ dealId: 'd-1', direction: 'sale', contractStructure: 'complete', contractNumber: 'SO-001', signedDate: '2026-08-02', ...commercial })
     expect(fetch).toHaveBeenNthCalledWith(1, '/trada/richer/api/legal-contracts', expect.any(Object))
     expect(fetch).toHaveBeenNthCalledWith(2, '/trada/richer/api/legal-contracts', expect.objectContaining({ method: 'POST', body: JSON.stringify({ dealId: 'd-1', direction: 'sale', contractStructure: 'complete', contractNumber: 'SO-001', signedDate: '2026-08-02', ...commercial }) }))
-    await expect(richerApi.recognizeContract({ dealId: 'd-1', direction: 'purchase', documentType: 'quotation', contractText: '合同原文' })).resolves.toMatchObject({ provider: 'deepseek' })
+    await expect(richerApi.recognizeContract({ dealId: 'd-1', direction: 'purchase', documentType: 'quotation', contractText: '合同原文' })).resolves.toMatchObject({ provider: 'qwen' })
     expect(fetch).toHaveBeenNthCalledWith(3, '/trada/richer/api/contract-recognitions', expect.objectContaining({ method: 'POST', body: JSON.stringify({ dealId: 'd-1', direction: 'purchase', documentType: 'quotation', contractText: '合同原文' }) }))
     const contractFile = new File([new TextEncoder().encode('%PDF-contract')], '采购合同.pdf', { type: 'application/pdf' })
     await richerApi.recognizeContract({ dealId: 'd-1', direction: 'purchase', documentType: 'contract', file: contractFile })

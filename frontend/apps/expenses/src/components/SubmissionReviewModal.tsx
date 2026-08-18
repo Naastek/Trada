@@ -71,6 +71,7 @@ export function SubmissionReviewModal({
   companyOptionId,
   connectSelections,
   nativeAccountInstanceCode,
+  reimbursementPurpose,
   workflowValues,
   error,
   items,
@@ -81,6 +82,7 @@ export function SubmissionReviewModal({
   onConnectionChange = () => undefined,
   onConnectSelectionChange,
   onNativeAccountChange,
+  onReimbursementPurposeChange,
   onWorkflowValueChange,
   onRerecognize,
   onSaveItem,
@@ -96,6 +98,7 @@ export function SubmissionReviewModal({
   companyOptionId: string
   connectSelections: Record<string, string>
   nativeAccountInstanceCode: string
+  reimbursementPurpose: string
   workflowValues: Record<string, string>
   error: string
   items: BatchItem[]
@@ -106,6 +109,7 @@ export function SubmissionReviewModal({
   onConnectionChange?: (connectionId: string) => void
   onConnectSelectionChange: (selectionKey: string, value: string) => void
   onNativeAccountChange: (value: string) => void
+  onReimbursementPurposeChange: (value: string) => void
   onWorkflowValueChange: (selectionKey: string, value: string) => void
   onRerecognize: (item: BatchItem, category: string) => Promise<BatchItem>
   onSaveItem: (item: BatchItem, input: { classification_category: string; amount: number; invoice_type: '普通发票' | '增值税专用发票'; tax_amount: number | null; note: string }) => Promise<BatchItem>
@@ -397,6 +401,14 @@ export function SubmissionReviewModal({
       </section>
 
       {preview.itineraryAttachments?.length ? <section className="submission-review__attachments" aria-label="随飞书提交的其他附件"><strong>其他附件</strong><ul>{preview.itineraryAttachments.map((attachment) => <li key={attachment.id}>{attachment.original_filename}</li>)}</ul></section> : null}
+
+      <section className="submission-review__connect-fields submission-review__purpose-field">
+        <strong>报销事由补充</strong>
+        <div>
+          <TextAreaField disabled={mutationsDisabled} label="报销用途说明（选填）" maxLength={500} placeholder="例如：用于客户项目现场沟通产生的差旅费用" rows={3} value={reimbursementPurpose} onChange={onReimbursementPurposeChange} />
+          <small>这段文字会显示在飞书“报销事由”的最上方，仅用于说明本次报销的用途。</small>
+        </div>
+      </section>
 
       {preview.companyField ? <section className="submission-review__connect-fields submission-review__company-field"><strong>提交信息</strong><div><SelectField disabled={mutationsDisabled} emptyLabel={preview.companyField.options.length ? `请选择${preview.companyField.name}` : `当前流程没有可选的${preview.companyField.name}`} label={preview.companyField.name} options={preview.companyField.options} required={preview.companyField.required} sortOptions={false} value={companyOptionId} wrapOptionLabels onChange={onCompanyOptionChange} />{preview.companyField.options.length === 0 ? <small>当前飞书主体的审批定义未返回可选公司，请管理员重新读取并检查审批定义。</small> : null}</div></section> : null}
 

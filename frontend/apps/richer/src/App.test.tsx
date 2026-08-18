@@ -28,9 +28,15 @@ const reportingSummary = {
   marginTrend: [{ date: '2026-08-01', currency: 'CNY' as const, quantity: '5.000', contributionMarginAmount: '160.00', unitMargin: '32.00' }, { date: '2026-08-02', currency: 'CNY' as const, quantity: '5.000', contributionMarginAmount: '140.00', unitMargin: '28.00' }],
   estimatedPeakCashOccupation: { currency: 'CNY' as const, timezone: 'Asia/Shanghai' as const, dateConvention: 'confirmed_settlement_period_end_else_execution_date_then_payment_days_calendar_day_end_netting' as const, coverage: 'partial' as const, observationStartDate: '2026-08-02', observationEndDate: '2026-09-01', peakAmount: '1000.00', peakDate: '2026-08-02', timeline: [{ date: '2026-08-02', netFlowAmount: '-1000.00', cumulativePosition: '-1000.00' }, { date: '2026-09-01', netFlowAmount: '1300.00', cumulativePosition: '300.00' }], peakComponents: [{ executionId: 'e-1', dealId: 'd-1', component: 'purchase_cost' as const, date: '2026-08-02', amount: '1000.00', direction: 'outflow' as const, status: 'estimated' as const }], includedComponents: ['purchase_cost' as const, 'sales_receipt' as const], excludedComponents: [{ component: 'freight' as const, amount: '0.00', reason: '运费未记录预计支付日期' }, { component: 'special_compensation' as const, amount: null, reason: '当前阶段尚无结构化特殊单现金事件' }], warnings: ['运费未记录预计支付日期，未进入现金峰值计算。', '当前阶段尚无结构化特殊单现金事件，赔付或追偿未进入现金峰值计算。'] },
 }
-const apiSettingsResponse = { apiSettings: { provider: 'deepseek', configured: false, enabled: false, baseUrl: 'https://api.deepseek.com', model: 'deepseek-v4-flash', timeoutMs: 45000, source: 'none', updatedAt: null } }
+const qwenModelOptions = [
+  { id: 'qwen3.8-max', label: 'Qwen 3.8 Max（旗舰，推荐）', family: 'Qwen 3.8' },
+  { id: 'qwen3.7-flash', label: 'Qwen 3.7 Flash（低成本）', family: 'Qwen 3.7' },
+  { id: 'qwen3-vl-flash', label: 'Qwen3-VL Flash', family: 'Qwen3-VL' },
+  { id: 'qwen2.5-vl-32b-instruct', label: 'Qwen2.5-VL 32B Instruct', family: 'Qwen2.5-VL' },
+]
+const apiSettingsResponse = { apiSettings: { provider: 'qwen', configured: false, enabled: false, baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen3.8-max', timeoutMs: 45000, source: 'none', updatedAt: null, models: qwenModelOptions } }
 const responses: Record<string, unknown> = {
-  [`${API}/bootstrap`]: { actor, capabilities: { manageMasterData: true, createDeals: true, assignDealOwners: true, recordExecutions: true, recordFreight: true, manageContracts: true, manageApiSettings: true, contractTextExtraction: true, contractOcr: true, recognizeContracts: true, recognizeContractFiles: true, uploadDocuments: true, settle: true, rebuildReporting: true, viewAudit: true, globalReporting: true }, currencies: ['CNY', 'USD', 'HKD', 'EUR'], taxBasisRequired: true },
+  [`${API}/bootstrap`]: { actor, capabilities: { manageMasterData: true, createDeals: true, assignDealOwners: true, recordExecutions: true, recordFreight: true, manageContracts: true, manageApiSettings: true, contractVisionInput: true, recognizeContracts: true, recognizeContractFiles: true, uploadDocuments: true, settle: true, rebuildReporting: true, viewAudit: true, globalReporting: true }, currencies: ['CNY', 'USD', 'HKD', 'EUR'], taxBasisRequired: true },
   [`${API}/profiles`]: { profiles: [{ authUserId: 'u-sales', displayName: '销售甲', role: 'sales' }] },
   [`${API}/customer-groups`]: { customerGroups: [{ id: 'cg-1', name: '广州客户集团', status: 'active', createdAt: '', updatedAt: '' }] },
   [`${API}/parties`]: { parties: [{ id: 'p-s', name: '上海供应商', taxId: null, customerGroupId: null, customerGroupName: null, roles: ['supplier'], contactName: null, contactPhone: null, status: 'active', createdAt: '', updatedAt: '' }, { id: 'p-c', name: '广州客户华南分公司', taxId: '91440100TITLE', customerGroupId: 'cg-1', customerGroupName: '广州客户集团', roles: ['customer'], contactName: null, contactPhone: null, status: 'active', createdAt: '', updatedAt: '' }, { id: 'p-t', name: '物流商', taxId: null, customerGroupId: null, customerGroupName: null, roles: ['carrier'], contactName: null, contactPhone: null, status: 'active', createdAt: '', updatedAt: '' }] },
@@ -126,30 +132,36 @@ describe('Richer management accounting workspace', () => {
     await waitFor(() => expect(fetch.mock.calls.filter(([input]) => String(input).endsWith('/auth/logout'))).toHaveLength(2))
     expect(screen.getAllByRole('alert')).toHaveLength(1)
   })
-  it('keeps DeepSeek settings admin-only and preserves the secret after connection testing and save', async () => {
+  it('keeps Qwen settings admin-only and preserves the secret after connection testing and save', async () => {
     const fetch = mockApi({
       [`${API}/settings/api`]: apiSettingsResponse,
-      [`POST ${API}/settings/api/deepseek/test`]: { connection: { ok: true, provider: 'deepseek', model: 'deepseek-v4-flash', checkedAt: '2026-08-12T00:00:00.000Z' } },
-      [`PATCH ${API}/settings/api/deepseek`]: { apiSettings: { provider: 'deepseek', configured: true, enabled: true, baseUrl: 'https://api.deepseek.com', model: 'deepseek-v4-flash', timeoutMs: 45000, source: 'system_settings', updatedAt: '2026-08-12T00:00:00.000Z' } },
+      [`POST ${API}/settings/api/qwen/test`]: { connection: { ok: true, provider: 'qwen', model: 'qwen3-vl-flash', checkedAt: '2026-08-12T00:00:00.000Z' } },
+      [`PATCH ${API}/settings/api/qwen`]: { apiSettings: { provider: 'qwen', configured: true, enabled: true, baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen3-vl-flash', timeoutMs: 45000, source: 'system_settings', updatedAt: '2026-08-12T00:00:00.000Z', models: qwenModelOptions } },
     })
     render(<ToastProvider eventName={RICHER_TOAST_EVENT}><App /></ToastProvider>)
     await screen.findByText('预估经营毛利')
     fireEvent.click(screen.getByRole('button', { name: '系统设置' }))
-    expect(await screen.findByText('DeepSeek 合同识别')).toBeInTheDocument()
+    expect(await screen.findByText('Qwen（千问）合同识别')).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: 'AI 与文档' })).toHaveAttribute('aria-selected', 'true')
     expect(screen.getByText('合同识别当前不可用')).toBeInTheDocument()
-    expect(screen.getByText(/文字提取/)).toHaveTextContent('可用')
+    expect(screen.getByText(/视觉输入/)).toHaveTextContent('可用')
     const apiKey = screen.getByLabelText('API Key')
     expect(apiKey).toHaveAttribute('type', 'password')
     expect(apiKey).toHaveAttribute('autocomplete', 'new-password')
-    fireEvent.change(apiKey, { target: { value: 'deepseek-secret-key-123456' } })
+    fireEvent.change(apiKey, { target: { value: 'qwen-secret-key-123456' } })
+    const modelSelect = screen.getByLabelText('Qwen 模型')
+    expect(modelSelect).toHaveTextContent('Qwen 3.8 Max')
+    fireEvent.click(modelSelect)
+    expect(screen.getAllByRole('option')).toHaveLength(qwenModelOptions.length)
+    fireEvent.click(screen.getByRole('option', { name: /Qwen3-VL Flash$/ }))
+    expect(modelSelect).toHaveTextContent('Qwen3-VL Flash')
     fireEvent.click(screen.getByRole('button', { name: '测试连接' }))
-    await waitFor(() => expect(fetch).toHaveBeenCalledWith(`${API}/settings/api/deepseek/test`, expect.objectContaining({ method: 'POST' })))
-    expect(await screen.findByText('deepseek-v4-flash 连接测试通过')).toBeInTheDocument()
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith(`${API}/settings/api/qwen/test`, expect.objectContaining({ method: 'POST' })))
+    expect(await screen.findByText('qwen3-vl-flash 连接测试通过')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '保存配置' }))
-    await waitFor(() => expect(fetch).toHaveBeenCalledWith(`${API}/settings/api/deepseek`, expect.objectContaining({ method: 'PATCH', body: expect.stringContaining('deepseek-secret-key-123456') })))
-    expect(await screen.findByText('DeepSeek API 配置已保存并启用')).toBeInTheDocument()
-    expect(screen.queryByDisplayValue('deepseek-secret-key-123456')).not.toBeInTheDocument()
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith(`${API}/settings/api/qwen`, expect.objectContaining({ method: 'PATCH', body: expect.stringContaining('qwen-secret-key-123456') })))
+    expect(await screen.findByText('千问 API 配置已保存并启用')).toBeInTheDocument()
+    expect(screen.queryByDisplayValue('qwen-secret-key-123456')).not.toBeInTheDocument()
   })
   it('contains oversized decimal metrics and renders PostgreSQL execution timestamps as business dates', async () => {
     const huge = '11999999999980014.48'
@@ -276,8 +288,8 @@ describe('Richer management accounting workspace', () => {
       },
       directCosts: [{ label: recognized('仓储费', '仓储费'), amount: recognized('600.00', '仓储费600.00元') }],
       warnings: ['counterpartyTaxId 缺少可核对的原文证据，已留空', 'expiryDate 缺少可核对的原文证据，已留空', '到期日期未在原文中明确约定。'],
-      provider: 'deepseek' as const,
-      model: 'deepseek-v4-flash',
+      provider: 'qwen' as const,
+      model: 'qwen3.7-plus',
       matches: { ownEntityId: 'oe-1', partyId: 'p-s', partyMatchStatus: 'matched' as const },
     }
     const fetch = mockApi({ [`POST ${API}/contract-recognitions`]: { recognition } }); render(<App />)
@@ -287,8 +299,8 @@ describe('Richer management accounting workspace', () => {
     const recognitionGroup = screen.getByRole('group', { name: 'AI 识别' })
     expect(attachmentGroup).toHaveClass('richer-form-section')
     expect(recognitionGroup).toHaveClass('richer-form-section', 'richer-ai-recognition')
-    expect(screen.getByLabelText('DeepSeek 可用')).toHaveTextContent('DeepSeek')
-    expect(screen.getByLabelText('OCR 可用')).toBeInTheDocument()
+    expect(screen.getByLabelText('Qwen 可用')).toHaveTextContent('Qwen')
+    expect(screen.getByLabelText('视觉输入 可用')).toBeInTheDocument()
     expect(screen.getByRole('group', { name: '签约双方' }).parentElement).toHaveClass('richer-contract-sections')
     for (const section of ['合同信息', '商业条款', '履行结算', '直接费用']) expect(screen.getByRole('group', { name: section })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'AI 识别上传资料' })).toBeDisabled()
@@ -332,7 +344,7 @@ describe('Richer management accounting workspace', () => {
     const recognition = {
       dealId: deal.id, direction: 'purchase' as const, documentType: 'quotation' as const,
       fields: { contractNumber: recognized(null), ownEntityName: recognized(null), ownEntityTaxId: recognized(null), counterpartyName: recognized(null), counterpartyTaxId: recognized(null), signedDate: recognized(null), effectiveDate: recognized(null), expiryDate: recognized(null), currency: recognized('CNY'), quantity: recognized('156907'), unitPrice: recognized('148.45'), taxBasis: recognized('tax_inclusive'), taxRate: recognized('13'), priceBasis: recognized(null), paymentDays: recognized(null), executionStartDate: recognized('2026-01-01'), executionEndDate: recognized('2026-06-30') },
-      directCosts: [], warnings: [], provider: 'deepseek' as const, model: 'deepseek-v4-flash', matches: { ownEntityId: null, partyId: null, partyMatchStatus: 'unresolved' as const },
+      directCosts: [], warnings: [], provider: 'qwen' as const, model: 'qwen3.7-plus', matches: { ownEntityId: null, partyId: null, partyMatchStatus: 'unresolved' as const },
     }
     const fetch = mockApi({ [`POST ${API}/contract-recognitions`]: { recognition } }); render(<App />)
     await screen.findByText('预估经营毛利'); fireEvent.click(screen.getByRole('button', { name: '合同台账' })); fireEvent.click(screen.getByRole('button', { name: '新增合同' })); selectContractBusiness()
@@ -360,7 +372,7 @@ describe('Richer management accounting workspace', () => {
         counterpartyName: field('上海自有贸易有限公司', '乙方：上海自有贸易有限公司'), counterpartyTaxId: field('91310000TEST'),
         signedDate: field(null), effectiveDate: field(null), expiryDate: field(null), currency: field(null), quantity: field(null), unitPrice: field(null), taxBasis: field(null), taxRate: field(null), priceBasis: field(null), paymentDays: field(null), executionStartDate: field(null), executionEndDate: field(null),
       },
-      directCosts: [], warnings: [], provider: 'deepseek' as const, model: 'deepseek-v4-flash',
+      directCosts: [], warnings: [], provider: 'qwen' as const, model: 'qwen3.7-plus',
       matches: { ownEntityId: null, partyId: null, partyMatchStatus: 'unresolved' as const },
     }
     mockApi({ [`POST ${API}/contract-recognitions`]: { recognition } }); render(<App />)
@@ -392,7 +404,7 @@ describe('Richer management accounting workspace', () => {
         counterpartyName: field('识别供应商'), counterpartyTaxId: field('91320000AI'), signedDate: field(null), effectiveDate: field(null), expiryDate: field(null),
         currency: field(null), quantity: field(null), unitPrice: field(null), taxBasis: field(null), taxRate: field(null), priceBasis: field(null), paymentDays: field(null), executionStartDate: field(null), executionEndDate: field(null),
       },
-      directCosts: [], warnings: [], provider: 'deepseek' as const, model: 'deepseek-v4-flash',
+      directCosts: [], warnings: [], provider: 'qwen' as const, model: 'qwen3.7-plus',
       matches: { ownEntityId: null, partyId: null, partyMatchStatus: 'unresolved' as const },
     }
     const createdOwnEntity = { id: 'oe-ai', name: '人工核对后的我方主体', shortName: 'AI 主体', taxId: '91310000EDIT', status: 'active', createdAt: '', updatedAt: '' }
@@ -449,7 +461,7 @@ describe('Richer management accounting workspace', () => {
         counterpartyName: field('识别客户公司'), counterpartyTaxId: field('91320000CUSTOMER'), signedDate: field(null), effectiveDate: field(null), expiryDate: field(null),
         currency: field('CNY'), quantity: field('10.000'), unitPrice: field('100.00'), taxBasis: field('tax_inclusive'), taxRate: field('13'), priceBasis: field('delivered'), paymentDays: field('30'), executionStartDate: field('2026-08-01'), executionEndDate: field('2026-08-31'),
       },
-      directCosts: [{ label: field('识别费用'), amount: field('10.00') }], warnings: [], provider: 'deepseek' as const, model: 'deepseek-v4-flash',
+      directCosts: [{ label: field('识别费用'), amount: field('10.00') }], warnings: [], provider: 'qwen' as const, model: 'qwen3.7-plus',
       matches: { ownEntityId: 'oe-1', partyId: null, partyMatchStatus: 'unresolved' as const },
     }
     const createdParty = { id: 'p-ai-customer', name: '人工修正客户公司', taxId: '91320000EDIT', customerGroupId: otherGroup.id, customerGroupName: otherGroup.name, roles: ['customer'], contactName: null, contactPhone: null, status: 'active' as const, createdAt: '', updatedAt: '' }
@@ -491,15 +503,15 @@ describe('Richer management accounting workspace', () => {
     mockApi({ [`${API}/bootstrap`]: { ...base, capabilities: { ...base.capabilities, recognizeContracts: false, recognizeContractFiles: false } } }); render(<App />)
     await screen.findByText('预估经营毛利'); fireEvent.click(screen.getByRole('button', { name: '合同台账' })); fireEvent.click(screen.getByRole('button', { name: '新增合同' })); selectContractBusiness()
 
-    expect(screen.getByLabelText('DeepSeek 不可用')).toBeInTheDocument()
-    expect(screen.getByLabelText('OCR 不可用')).toBeInTheDocument()
+    expect(screen.getByLabelText('Qwen 不可用')).toBeInTheDocument()
+    expect(screen.getByLabelText('视觉输入 不可用')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'AI 识别上传资料' })).toBeDisabled()
     expect(screen.getByText('识别服务暂不可用')).toBeInTheDocument()
     expect(screen.queryByLabelText(/API Key/i)).not.toBeInTheDocument()
   })
 
   it('shows the contract-recognition API error without appending a duplicate retry suffix', async () => {
-    const message = 'DeepSeek 合同识别结果连续被截断，请稍后重试'
+    const message = '千问合同识别结果连续被截断，请稍后重试'
     mockApi({ [`POST ${API}/contract-recognitions`]: new Response(JSON.stringify({ message }), { status: 502, headers: { 'content-type': 'application/json' } }) }); render(<App />)
     await screen.findByText('预估经营毛利'); fireEvent.click(screen.getByRole('button', { name: '合同台账' })); fireEvent.click(screen.getByRole('button', { name: '新增合同' })); selectContractBusiness(); uploadContractForRecognition()
 
@@ -777,7 +789,7 @@ describe('Richer management accounting workspace', () => {
   })
   it('clears a recognized contract result when the associated business changes', async () => {
     const recognized = (value: string | null) => ({ value, sourceText: value, confidence: value ? 'high' as const : 'low' as const })
-    const recognition = { dealId: deal.id, direction: 'purchase' as const, fields: { contractNumber: recognized('PO-AI-STALE'), ownEntityName: recognized(null), ownEntityTaxId: recognized(null), counterpartyName: recognized(null), counterpartyTaxId: recognized(null), signedDate: recognized(null), effectiveDate: recognized(null), expiryDate: recognized(null), currency: recognized(null), quantity: recognized(null), unitPrice: recognized(null), taxBasis: recognized(null), taxRate: recognized(null), priceBasis: recognized(null), paymentDays: recognized(null), executionStartDate: recognized(null), executionEndDate: recognized(null) }, directCosts: [], warnings: [], provider: 'deepseek' as const, model: 'deepseek-v4-flash', matches: { ownEntityId: null, partyId: null, partyMatchStatus: 'unresolved' as const } }
+    const recognition = { dealId: deal.id, direction: 'purchase' as const, fields: { contractNumber: recognized('PO-AI-STALE'), ownEntityName: recognized(null), ownEntityTaxId: recognized(null), counterpartyName: recognized(null), counterpartyTaxId: recognized(null), signedDate: recognized(null), effectiveDate: recognized(null), expiryDate: recognized(null), currency: recognized(null), quantity: recognized(null), unitPrice: recognized(null), taxBasis: recognized(null), taxRate: recognized(null), priceBasis: recognized(null), paymentDays: recognized(null), executionStartDate: recognized(null), executionEndDate: recognized(null) }, directCosts: [], warnings: [], provider: 'qwen' as const, model: 'qwen3.7-plus', matches: { ownEntityId: null, partyId: null, partyMatchStatus: 'unresolved' as const } }
     const secondDeal = { ...deal, id: 'd-2', code: 'TD-002', productName: '精铜' }
     mockApi({ [`${API}/trade-deals`]: { tradeDeals: [deal, secondDeal] }, [`POST ${API}/contract-recognitions`]: { recognition } }); render(<App />); await screen.findByText('预估经营毛利'); fireEvent.click(screen.getByRole('button', { name: '合同台账' })); fireEvent.click(screen.getByRole('button', { name: '新增合同' }))
     fireEvent.click(screen.getByRole('combobox', { name: '选择关联业务' })); fireEvent.click(screen.getByRole('option', { name: /标准铜精矿/ })); uploadContractForRecognition(); expect(await screen.findByText(/识别结果 · 1 个字段/)).toBeInTheDocument()
@@ -785,7 +797,7 @@ describe('Richer management accounting workspace', () => {
   })
   it('ignores an in-flight recognition result after switching contract direction', async () => {
     const recognized = (value: string | null) => ({ value, sourceText: value, confidence: value ? 'high' as const : 'low' as const })
-    const recognition = { dealId: deal.id, direction: 'purchase' as const, fields: { contractNumber: recognized('PO-LATE'), ownEntityName: recognized(null), ownEntityTaxId: recognized(null), counterpartyName: recognized(null), counterpartyTaxId: recognized(null), signedDate: recognized(null), effectiveDate: recognized(null), expiryDate: recognized(null), currency: recognized(null), quantity: recognized(null), unitPrice: recognized(null), taxBasis: recognized(null), taxRate: recognized(null), priceBasis: recognized(null), paymentDays: recognized(null), executionStartDate: recognized(null), executionEndDate: recognized(null) }, directCosts: [], warnings: [], provider: 'deepseek' as const, model: 'deepseek-v4-flash', matches: { ownEntityId: null, partyId: null, partyMatchStatus: 'unresolved' as const } }
+    const recognition = { dealId: deal.id, direction: 'purchase' as const, fields: { contractNumber: recognized('PO-LATE'), ownEntityName: recognized(null), ownEntityTaxId: recognized(null), counterpartyName: recognized(null), counterpartyTaxId: recognized(null), signedDate: recognized(null), effectiveDate: recognized(null), expiryDate: recognized(null), currency: recognized(null), quantity: recognized(null), unitPrice: recognized(null), taxBasis: recognized(null), taxRate: recognized(null), priceBasis: recognized(null), paymentDays: recognized(null), executionStartDate: recognized(null), executionEndDate: recognized(null) }, directCosts: [], warnings: [], provider: 'qwen' as const, model: 'qwen3.7-plus', matches: { ownEntityId: null, partyId: null, partyMatchStatus: 'unresolved' as const } }
     let resolveRecognition!: (response: Response) => void
     const pendingRecognition = new Promise<Response>((resolve) => { resolveRecognition = resolve })
     mockApi({ [`POST ${API}/contract-recognitions`]: () => pendingRecognition }); render(<App />)
@@ -798,7 +810,7 @@ describe('Richer management accounting workspace', () => {
   })
   it('ignores an in-flight recognition result after closing and reopening the contract workflow', async () => {
     const recognized = (value: string | null) => ({ value, sourceText: value, confidence: value ? 'high' as const : 'low' as const })
-    const recognition = { dealId: deal.id, direction: 'purchase' as const, fields: { contractNumber: recognized('PO-CLOSED'), ownEntityName: recognized(null), ownEntityTaxId: recognized(null), counterpartyName: recognized(null), counterpartyTaxId: recognized(null), signedDate: recognized(null), effectiveDate: recognized(null), expiryDate: recognized(null), currency: recognized(null), quantity: recognized(null), unitPrice: recognized(null), taxBasis: recognized(null), taxRate: recognized(null), priceBasis: recognized(null), paymentDays: recognized(null), executionStartDate: recognized(null), executionEndDate: recognized(null) }, directCosts: [], warnings: [], provider: 'deepseek' as const, model: 'deepseek-v4-flash', matches: { ownEntityId: null, partyId: null, partyMatchStatus: 'unresolved' as const } }
+    const recognition = { dealId: deal.id, direction: 'purchase' as const, fields: { contractNumber: recognized('PO-CLOSED'), ownEntityName: recognized(null), ownEntityTaxId: recognized(null), counterpartyName: recognized(null), counterpartyTaxId: recognized(null), signedDate: recognized(null), effectiveDate: recognized(null), expiryDate: recognized(null), currency: recognized(null), quantity: recognized(null), unitPrice: recognized(null), taxBasis: recognized(null), taxRate: recognized(null), priceBasis: recognized(null), paymentDays: recognized(null), executionStartDate: recognized(null), executionEndDate: recognized(null) }, directCosts: [], warnings: [], provider: 'qwen' as const, model: 'qwen3.7-plus', matches: { ownEntityId: null, partyId: null, partyMatchStatus: 'unresolved' as const } }
     let resolveRecognition!: (response: Response) => void
     const pendingRecognition = new Promise<Response>((resolve) => { resolveRecognition = resolve })
     mockApi({ [`POST ${API}/contract-recognitions`]: () => pendingRecognition }); render(<App />)

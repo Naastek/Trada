@@ -724,6 +724,8 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
         if (selectionKey.length > 1_000 || typeof value !== 'string' || value.length > 2_000) return []
         return [[selectionKey, value]]
       }))
+      if (typeof payload.reimbursementPurpose === 'string' && payload.reimbursementPurpose.length > 500) throw new HttpError(400, '报销用途说明不能超过 500 字')
+      const reimbursementPurpose = typeof payload.reimbursementPurpose === 'string' ? payload.reimbursementPurpose.trim() : ''
       const result = await options.feishuIntegration.submit(stringParam(request, 'id'), actor, {
         connectionId: typeof payload.connectionId === 'string' ? payload.connectionId : '',
         batchUpdatedAt: typeof payload.batchUpdatedAt === 'string' ? payload.batchUpdatedAt : '',
@@ -735,6 +737,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
         companyOptionId: typeof payload.companyOptionId === 'string' && payload.companyOptionId.length <= 500 ? payload.companyOptionId : '',
         exportDate,
         pdfExportSettings,
+        reimbursementPurpose,
         connectSelections,
         workflowValues,
       })

@@ -215,6 +215,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
   const [feishuCompanyOptionId, setFeishuCompanyOptionId] = useState('')
   const [feishuConnectSelections, setFeishuConnectSelections] = useState<Record<string, string>>({})
   const [feishuNativeAccountInstanceCode, setFeishuNativeAccountInstanceCode] = useState('')
+  const [feishuReimbursementPurpose, setFeishuReimbursementPurpose] = useState('')
   const [feishuWorkflowValues, setFeishuWorkflowValues] = useState<Record<string, string>>({})
   const [feishuSubmitError, setFeishuSubmitError] = useState('')
   const [feishuSubmitting, setFeishuSubmitting] = useState(false)
@@ -847,6 +848,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
       setFeishuCompanyOptionId('')
       setFeishuConnectSelections({})
       setFeishuNativeAccountInstanceCode('')
+      setFeishuReimbursementPurpose('')
       setFeishuWorkflowValues({})
       setFeishuSubmitError('')
       setFeishuPreview(preview)
@@ -935,7 +937,8 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
     const toastId = dispatchExpensesToast('正在提交飞书审批…', 'loading', { durationMs: null })
     setFeishuSubmitting(true); setFeishuSubmitError('')
     try {
-      const submission = { ...feishuPreview, connectionId: feishuConnectionId, reviewedItemIds, ...(feishuPreview.companyField ? { companyOptionId: feishuCompanyOptionId } : {}), ...(feishuPreview.nativeAccountField ? { nativeAccountInstanceCode: feishuNativeAccountInstanceCode } : {}), ...(feishuPreview.workflowFields?.length ? { workflowValues: feishuWorkflowValues } : {}), ...(feishuPreview.connectFields.length ? { connectSelections: feishuConnectSelections } : {}) }
+      const reimbursementPurpose = feishuReimbursementPurpose.trim()
+      const submission = { ...feishuPreview, connectionId: feishuConnectionId, reviewedItemIds, ...(reimbursementPurpose ? { reimbursementPurpose } : {}), ...(feishuPreview.companyField ? { companyOptionId: feishuCompanyOptionId } : {}), ...(feishuPreview.nativeAccountField ? { nativeAccountInstanceCode: feishuNativeAccountInstanceCode } : {}), ...(feishuPreview.workflowFields?.length ? { workflowValues: feishuWorkflowValues } : {}), ...(feishuPreview.connectFields.length ? { connectSelections: feishuConnectSelections } : {}) }
       const result = await submitFeishuApproval(data.batch.id, submission)
       const submittedBatchId = data.batch.id
       const successMessage = feishuSubmissionMessage(result)
@@ -1087,7 +1090,7 @@ export function Workbench({ categories, currentUserName = '', activeBatchId = nu
       {receiptAccountLoading ? <LoadingState message="正在加载收款账户设置..." /> : <TextAreaField id="receipt-account-value" label="报销款收款账户" maxLength={1000} rows={6} value={receiptAccountValue} onChange={setReceiptAccountValue} />}
       <ModalActions align="end"><Button disabled={receiptAccountLoading || receiptAccountSaving} icon={<Save size={15} />} variant="primary" onClick={() => void persistReceiptAccountSettings()}>{receiptAccountSaving ? '正在保存…' : '保存设置'}</Button><Button disabled={receiptAccountSaving} onClick={() => setReceiptAccountOpen(false)}>取消</Button></ModalActions>
     </Modal>
-    <SubmissionReviewModal batchId={data?.batch.id ?? ''} categories={categoryNames} companyOptionId={feishuCompanyOptionId} connectSelections={feishuConnectSelections} nativeAccountInstanceCode={feishuNativeAccountInstanceCode} workflowValues={feishuWorkflowValues} connectionId={feishuConnectionId} connections={feishuConnections} error={feishuSubmitError} items={exportItems} loadingConnection={feishuPreviewLoading} onClearError={() => setFeishuSubmitError('')} onClose={() => { if (!feishuSubmitting) { setFeishuPreview(null); setFeishuSubmitError('') } }} onCompanyOptionChange={setFeishuCompanyOptionId} onConnectionChange={(connectionId) => void changeSubmissionConnection(connectionId)} onConnectSelectionChange={(selectionKey, value) => setFeishuConnectSelections((current) => ({ ...current, [selectionKey]: value }))} onNativeAccountChange={setFeishuNativeAccountInstanceCode} onWorkflowValueChange={(selectionKey, value) => setFeishuWorkflowValues((current) => ({ ...current, [selectionKey]: value }))} onRerecognize={rerecognizeSubmissionReviewItem} onSaveItem={saveSubmissionReviewItem} onSubmit={(reviewedItemIds) => void confirmFeishuSubmission(reviewedItemIds)} open={Boolean(feishuPreview && data)} preview={feishuPreview} submitting={feishuSubmitting} />
+    <SubmissionReviewModal batchId={data?.batch.id ?? ''} categories={categoryNames} companyOptionId={feishuCompanyOptionId} connectSelections={feishuConnectSelections} nativeAccountInstanceCode={feishuNativeAccountInstanceCode} reimbursementPurpose={feishuReimbursementPurpose} workflowValues={feishuWorkflowValues} connectionId={feishuConnectionId} connections={feishuConnections} error={feishuSubmitError} items={exportItems} loadingConnection={feishuPreviewLoading} onClearError={() => setFeishuSubmitError('')} onClose={() => { if (!feishuSubmitting) { setFeishuPreview(null); setFeishuSubmitError(''); setFeishuReimbursementPurpose('') } }} onCompanyOptionChange={setFeishuCompanyOptionId} onConnectionChange={(connectionId) => void changeSubmissionConnection(connectionId)} onConnectSelectionChange={(selectionKey, value) => setFeishuConnectSelections((current) => ({ ...current, [selectionKey]: value }))} onNativeAccountChange={setFeishuNativeAccountInstanceCode} onReimbursementPurposeChange={setFeishuReimbursementPurpose} onWorkflowValueChange={(selectionKey, value) => setFeishuWorkflowValues((current) => ({ ...current, [selectionKey]: value }))} onRerecognize={rerecognizeSubmissionReviewItem} onSaveItem={saveSubmissionReviewItem} onSubmit={(reviewedItemIds) => void confirmFeishuSubmission(reviewedItemIds)} open={Boolean(feishuPreview && data)} preview={feishuPreview} submitting={feishuSubmitting} />
     {confirmDialog}
   </div>
 }

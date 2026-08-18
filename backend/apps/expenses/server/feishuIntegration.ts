@@ -1641,7 +1641,7 @@ export class ExpensesFeishuIntegration {
       : undefined
     return { ...preview, details: normalizedDetails, batchId, batchUpdatedAt: detail.batch.updated_at, connectionId: connection.id, connectionName: connection.name, connectionRevision: connection.revision, submitMode: connection.submitMode, accountOptionId: identity.accountOptionId, accountBindingKey: receiptAccount?.bindingKey ?? nativeAccount?.bindingKey ?? identity.updatedAt, feishuUserId: identity.feishuUserId, feishuUserName: identity.feishuUserName, attachments: ['报销明细.xlsx', '报销附件.pdf', ...itineraryAttachments.map((attachment) => attachment.original_filename)], itineraryAttachments, fields: definition.fields, widgetTypes: definition.widgetTypes, companyField, nativeAccountField, workflowFields: workflowFields(approvalDefinition, definition.fields, normalizedDetails, connection.categoryOptions), connectFields, exportDate: reimbursementDate(this.options.now?.() ?? new Date()) }
   }
-  async submit(batchId: string, actor: ExpensesActor, expected: { connectionId: string; batchUpdatedAt: string; connectionRevision: number; feishuUserId: string; accountOptionId: string; accountBindingKey: string; nativeAccountInstanceCode?: string; companyOptionId?: string; exportDate: string; pdfExportSettings?: PdfExportSettings; connectSelections?: Record<string, string>; workflowValues?: Record<string, string> }) {
+  async submit(batchId: string, actor: ExpensesActor, expected: { connectionId: string; batchUpdatedAt: string; connectionRevision: number; feishuUserId: string; accountOptionId: string; accountBindingKey: string; reimbursementPurpose?: string; nativeAccountInstanceCode?: string; companyOptionId?: string; exportDate: string; pdfExportSettings?: PdfExportSettings; connectSelections?: Record<string, string>; workflowValues?: Record<string, string> }) {
     const connectionId = stableConnectionId(expected.connectionId, false)
     const pinned = expected.batchUpdatedAt
       ? this.db.prepare('select * from expenses_feishu_submissions where batch_id = ? and batch_updated_at = ? and owner_auth_user_id = ?').get(batchId, expected.batchUpdatedAt, actor.authUserId) as unknown as SubmissionRow | undefined
@@ -1725,10 +1725,12 @@ export class ExpensesFeishuIntegration {
         }),
       ])
       const f = preview.fields
+      const reimbursementPurpose = text(expected.reimbursementPurpose)
+      const reimbursementReason = reimbursementPurpose ? `报销用途：${reimbursementPurpose}\n\n${preview.summary}` : preview.summary
       const form = [
         ...(preview.companyField ? [{ id: preview.companyField.widgetId, type: preview.widgetTypes.company, value: companyOptionId }] : []),
         ...selectedWorkflowFields.filter(({ field }) => field.placement === 'topLevel').map(({ field, value }) => ({ id: field.widgetId, type: field.type, value })),
-        { id: f.reason, type: preview.widgetTypes.reason, value: preview.summary },
+        { id: f.reason, type: preview.widgetTypes.reason, value: reimbursementReason },
         { id: f.details, type: 'fieldList', value: preview.details.map((row) => [
           { id: f.detailType, type: preview.widgetTypes.detailType, value: connection.categoryOptions[row.category] },
           { id: f.detailContent, type: preview.widgetTypes.detailContent, value: row.reimbursementType },

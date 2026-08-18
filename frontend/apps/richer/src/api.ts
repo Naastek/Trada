@@ -10,7 +10,7 @@ export type Product = { id: string; code: string; name: string; categoryId: stri
 export type LinkedType = 'party' | 'trade_deal' | 'execution' | 'settlement_period' | 'legal_contract'
 
 export type Actor = { authUserId: string; username: string; displayName: string; role: RicherRole; isPlatformAdmin: boolean }
-export type Capabilities = { manageMasterData: boolean; createDeals: boolean; assignDealOwners: boolean; recordExecutions: boolean; recordFreight: boolean; manageContracts: boolean; manageApiSettings: boolean; contractTextExtraction: boolean; contractOcr: boolean; recognizeContracts?: boolean; recognizeContractFiles?: boolean; uploadDocuments: boolean; settle: boolean; rebuildReporting: boolean; viewAudit: boolean; globalReporting: boolean }
+export type Capabilities = { manageMasterData: boolean; createDeals: boolean; assignDealOwners: boolean; recordExecutions: boolean; recordFreight: boolean; manageContracts: boolean; manageApiSettings: boolean; contractVisionInput: boolean; recognizeContracts?: boolean; recognizeContractFiles?: boolean; uploadDocuments: boolean; settle: boolean; rebuildReporting: boolean; viewAudit: boolean; globalReporting: boolean }
 export type OwnerProfile = { authUserId: string; displayName: string; role: RicherRole }
 export type CustomerGroup = { id: string; name: string; status: 'active' | 'inactive'; createdAt: string; updatedAt: string }
 export type Party = { id: string; name: string; taxId: string | null; customerGroupId: string | null; customerGroupName: string | null; roles: PartyRole[]; contactName: string | null; contactPhone: string | null; status: 'active' | 'inactive'; createdAt: string; updatedAt: string }
@@ -27,9 +27,9 @@ export type ContractRecognition = {
   fields: Record<'contractNumber' | 'ownEntityName' | 'ownEntityTaxId' | 'counterpartyName' | 'counterpartyTaxId' | 'signedDate' | 'effectiveDate' | 'expiryDate' | 'currency' | 'quantity' | 'unitPrice' | 'taxBasis' | 'taxRate' | 'priceBasis' | 'paymentDays' | 'executionStartDate' | 'executionEndDate', RecognizedContractField>
   directCosts: Array<{ label: RecognizedContractField; amount: RecognizedContractField }>
   warnings: string[]
-  provider: 'deepseek'
+  provider: 'qwen'
   model: string
-  extraction?: { method: 'provided_text' | 'pdf_text' | 'ocr' | 'hybrid' | 'none'; pagesProcessed: number; pagesTotal: number; truncated: boolean }
+  input?: { method: 'provided_text' | 'qwen_vision'; pagesProcessed: number; pagesTotal: number }
   matches: { ownEntityId: string | null; partyId: string | null; partyMatchStatus: 'matched' | 'mismatch' | 'unresolved' }
 }
 export type ContractCommercial = { ownEntityId: string | null; partyId: string; customerTitleId: string | null; currency: Currency | null; quantity: string | null; unitPrice: string | null; taxBasis: 'tax_inclusive' | 'tax_exclusive' | null; taxRate: string | null; priceBasis: 'delivered' | 'ex_works' | null; paymentDays: number | null; executionStartDate: string | null; executionEndDate: string | null; directCosts: ContractDirectCost[] }
@@ -51,9 +51,9 @@ export type PeakCashComponent = { executionId: string; dealId: string; component
 export type EstimatedPeakCashOccupation = { currency: 'CNY'; timezone: 'Asia/Shanghai'; dateConvention: 'confirmed_settlement_period_end_else_execution_date_then_payment_days_calendar_day_end_netting'; coverage: 'complete' | 'partial'; observationStartDate: string | null; observationEndDate: string | null; peakAmount: string; peakDate: string | null; timeline: CashTimelinePoint[]; peakComponents: PeakCashComponent[]; includedComponents: Array<'purchase_cost' | 'sales_receipt'>; excludedComponents: CashExcludedComponent[]; warnings: string[] }
 export type ReportingSummary = { scope: 'global' | 'owner'; currency: Currency | 'MIXED'; estimatedRevenueAmount: string | null; estimatedPurchaseCostAmount: string | null; estimatedFreightCostAmount: string | null; estimatedDirectCostAmount: string | null; estimatedContributionMarginAmount: string | null; estimatedContributionMarginRate: string | null; estimatedNetReceivablePosition: string | null; executionCount: number; generatedAt: string; portfolio: PortfolioHealthRow[]; marginTrend: MarginTrendPoint[]; estimatedPeakCashOccupation: EstimatedPeakCashOccupation }
 export type AuditEvent = { id: string; action: string; actorAuthUserId: string; targetType: string; targetId: string; reason: string; createdAt: string }
-export type ApiSettingsStatus = { provider: 'deepseek'; configured: boolean; enabled: boolean; baseUrl: string; model: string; timeoutMs: number; source: 'system_settings' | 'environment' | 'none'; updatedAt: string | null }
+export type ApiSettingsStatus = { provider: 'qwen'; configured: boolean; enabled: boolean; baseUrl: string; model: string; timeoutMs: number; source: 'system_settings' | 'environment' | 'none'; updatedAt: string | null; models: Array<{ id: string; label: string; family: string }> }
 export type ApiSettingsUpdate = { enabled: boolean; apiKey?: string; baseUrl: string; model: string; timeoutMs: number }
-export type ApiSettingsConnection = { ok: true; provider: 'deepseek'; model: string; checkedAt: string }
+export type ApiSettingsConnection = { ok: true; provider: 'qwen'; model: string; checkedAt: string }
 export type DealTermsInput = { taxBasis: 'tax_inclusive' | 'tax_exclusive'; purchasePartyId: string; salePartyId: string; purchaseUnitPrice: string; saleUnitPrice: string; purchaseTaxRate: string; saleTaxRate: string; purchasePriceBasis: 'delivered' | 'ex_works'; salePriceBasis: 'delivered' | 'ex_works'; purchasePaymentDays?: number; salePaymentDays?: number; directCosts?: Array<{ label: string; amount: string }> }
 export type ContractCommercialInput = { ownEntityId: string; partyId: string; customerTitleId?: string; currency?: Currency; quantity?: string; unitPrice?: string; taxBasis?: 'tax_inclusive' | 'tax_exclusive'; taxRate?: string; priceBasis?: 'delivered' | 'ex_works'; paymentDays?: number; executionStartDate?: string; executionEndDate?: string; directCosts?: Array<{ label: string; amount: string }> }
 
@@ -170,8 +170,8 @@ export const richerApi = {
   },
   rebuildReporting: async () => unwrap<ReportingSummary>(await request<unknown>('/reporting/rebuild', { method: 'POST' }), 'summary'),
   apiSettings: async () => unwrap<ApiSettingsStatus>(await request<unknown>('/settings/api'), 'apiSettings'),
-  updateDeepSeekSettings: async (payload: ApiSettingsUpdate) => unwrap<ApiSettingsStatus>(await request<unknown>('/settings/api/deepseek', { method: 'PATCH', body: JSON.stringify(payload) }), 'apiSettings'),
-  testDeepSeekSettings: async (payload: ApiSettingsUpdate) => unwrap<ApiSettingsConnection>(await request<unknown>('/settings/api/deepseek/test', { method: 'POST', body: JSON.stringify(payload) }), 'connection'),
+  updateQwenSettings: async (payload: ApiSettingsUpdate) => unwrap<ApiSettingsStatus>(await request<unknown>('/settings/api/qwen', { method: 'PATCH', body: JSON.stringify(payload) }), 'apiSettings'),
+  testQwenSettings: async (payload: ApiSettingsUpdate) => unwrap<ApiSettingsConnection>(await request<unknown>('/settings/api/qwen/test', { method: 'POST', body: JSON.stringify(payload) }), 'connection'),
   audit: async () => listEnvelope<AuditEvent>(await request<unknown>('/audit'), 'auditEvents'),
   async logout() {
     const response = await fetch(`${TRADA_API_BASE_PATHS.passauth}/auth/logout`, { method: 'POST', credentials: 'include' })

@@ -74,6 +74,7 @@ function renderModal(overrides: Partial<Parameters<typeof SubmissionReviewModal>
     companyOptionId: '',
     connectSelections: {},
     nativeAccountInstanceCode: '',
+    reimbursementPurpose: '',
     workflowValues: {},
     error: '',
     items: [firstItem, secondItem],
@@ -83,6 +84,7 @@ function renderModal(overrides: Partial<Parameters<typeof SubmissionReviewModal>
     onCompanyOptionChange: vi.fn(),
     onConnectSelectionChange: vi.fn(),
     onNativeAccountChange: vi.fn(),
+    onReimbursementPurposeChange: vi.fn(),
     onWorkflowValueChange: vi.fn(),
     onRerecognize: vi.fn(async (item, category) => ({ ...item, classification_category: category })),
     onSaveItem: vi.fn(async (item, input) => ({ ...item, classification_category: input.classification_category, amount_cents: Math.round(input.amount * 100), invoice_type: input.invoice_type, tax_amount_cents: input.tax_amount === null ? null : Math.round(input.tax_amount * 100), note: input.note })),
@@ -130,6 +132,18 @@ describe('SubmissionReviewModal', () => {
     expect(screen.getByText('飞书主体：飞书费用报销')).toBeInTheDocument()
     expect(screen.getByText('申请人：飞书用户')).toBeInTheDocument()
     expect(screen.queryByText('feishu-1')).not.toBeInTheDocument()
+  })
+
+  it('collects an optional purpose description for the top of the reimbursement reason', () => {
+    const onReimbursementPurposeChange = vi.fn()
+    renderModal({ onReimbursementPurposeChange, reimbursementPurpose: '用于客户项目现场沟通' })
+
+    const field = screen.getByLabelText('报销用途说明（选填）')
+    expect(field).toHaveValue('用于客户项目现场沟通')
+    expect(field).toHaveAttribute('maxlength', '500')
+    expect(screen.getByText(/显示在飞书“报销事由”的最上方/)).toBeInTheDocument()
+    fireEvent.change(field, { target: { value: '补充后的用途说明' } })
+    expect(onReimbursementPurposeChange).toHaveBeenCalledWith('补充后的用途说明')
   })
 
   it('uses the server-rendered readable page as the PDF review base', () => {

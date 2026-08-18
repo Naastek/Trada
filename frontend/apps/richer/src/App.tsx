@@ -265,12 +265,9 @@ function recognitionDocumentKind(documentType: RecognitionDocumentType, fileName
   if (documentType === "order") return "supporting";
   return /(?:补充|变更)(?:协议|合同)|补协议/.test(fileName) ? "addendum" : "main_contract";
 }
-const RECOGNITION_EXTRACTION_LABELS: Record<NonNullable<ContractRecognition["extraction"]>["method"], string> = {
+const RECOGNITION_INPUT_LABELS: Record<NonNullable<ContractRecognition["input"]>["method"], string> = {
   provided_text: "文本",
-  pdf_text: "PDF 文本",
-  ocr: "OCR",
-  hybrid: "PDF + OCR",
-  none: "未解析",
+  qwen_vision: "Qwen 视觉识别",
 };
 
 function recognizedContractEntries(recognition: ContractRecognition) {
@@ -1251,15 +1248,10 @@ function ProductsTable({ boot, rows, onOpen }: { boot: Bootstrap; rows: Product[
   return <Table label="产品信息"><thead><tr><th>产品编码</th><th>品名</th><th>品类</th><th>规格</th><th>单位</th><th>状态</th><th>操作</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td><strong>{row.code}</strong></td><td>{row.name}</td><td>{boot.categories.find((category) => category.id === row.categoryId)?.name ?? "—"}</td><td>{row.specification || "—"}</td><td>{row.unit}</td><td><Status tone={row.status === "active" ? "positive" : "neutral"}>{row.status === "active" ? "启用" : "停用"}</Status></td><td>{boot.capabilities.manageMasterData ? <TextAction onClick={() => onOpen({ kind: "productEdit", product: row })}>编辑</TextAction> : <span className="richer-cell-muted">只读</span>}</td></tr>)}</tbody></Table>;
 }
 
-const DEEPSEEK_MODEL_OPTIONS = [
-  { value: "deepseek-v4-flash", label: "DeepSeek V4 Flash" },
-  { value: "deepseek-v4-pro", label: "DeepSeek V4 Pro" },
-];
-
 function SettingsView({ boot, onReload }: { boot: Bootstrap; onReload: () => void }) {
   const [status, setStatus] = useState<ApiSettingsStatus | null>(null);
-  const [baseUrl, setBaseUrl] = useState("https://api.deepseek.com");
-  const [model, setModel] = useState("deepseek-v4-flash");
+  const [baseUrl, setBaseUrl] = useState("https://dashscope.aliyuncs.com/compatible-mode/v1");
+  const [model, setModel] = useState("qwen3.8-max");
   const [apiKey, setApiKey] = useState("");
   const [timeoutMs, setTimeoutMs] = useState(45_000);
   const [loading, setLoading] = useState(true);
@@ -1291,7 +1283,7 @@ function SettingsView({ boot, onReload }: { boot: Bootstrap; onReload: () => voi
     setTesting(true);
     setError("");
     try {
-      const result = await richerApi.testDeepSeekSettings(payload());
+      const result = await richerApi.testQwenSettings(payload());
       notify(`${result.model} 连接测试通过`, "success");
     } catch (cause) {
       setError(errorMessage(cause));
@@ -1304,10 +1296,10 @@ function SettingsView({ boot, onReload }: { boot: Bootstrap; onReload: () => voi
     setSaving(true);
     setError("");
     try {
-      const next = await richerApi.updateDeepSeekSettings(payload());
+      const next = await richerApi.updateQwenSettings(payload());
       setStatus(next);
       setApiKey("");
-      notify("DeepSeek API 配置已保存并启用", "success");
+      notify("千问 API 配置已保存并启用", "success");
       onReload();
     } catch (cause) {
       setError(errorMessage(cause));
@@ -1336,7 +1328,7 @@ function SettingsView({ boot, onReload }: { boot: Bootstrap; onReload: () => voi
         </button>
       </aside>
       <div className="richer-settings-detail">
-      <Panel title="DeepSeek 合同识别" hint="配置 DeepSeek API，以启用合同商业字段的结构化识别。">
+      <Panel title="Qwen（千问）合同识别" hint="合同图片或 PDF 页面直接由你选择的 Qwen 视觉模型识别，不经过本机 OCR。">
         <div aria-labelledby="richer-settings-ai-tab" id="richer-settings-ai-panel" role="tabpanel">
           <div className="richer-settings-readiness">
             <div className="richer-settings-readiness__headline">
@@ -1344,9 +1336,7 @@ function SettingsView({ boot, onReload }: { boot: Bootstrap; onReload: () => voi
               <strong>{status.enabled ? "合同识别可用" : "合同识别当前不可用"}</strong>
             </div>
             <div className="richer-settings-dependencies" aria-label="合同识别依赖能力">
-              <span>文字提取 <strong className={boot.capabilities.contractTextExtraction ? "is-ready" : "is-pending"}>{boot.capabilities.contractTextExtraction ? "可用" : "不可用"}</strong></span>
-              <span aria-hidden="true">/</span>
-              <span>本机 OCR <strong className={boot.capabilities.contractOcr ? "is-ready" : "is-pending"}>{boot.capabilities.contractOcr ? "可用" : "不可用"}</strong></span>
+              <span>视觉输入 <strong className={boot.capabilities.contractVisionInput ? "is-ready" : "is-pending"}>{boot.capabilities.contractVisionInput ? "可用" : "不可用"}</strong></span>
               <span aria-hidden="true">/</span>
               <span>结构化识别 <strong className={status.enabled ? "is-ready" : "is-pending"}>{status.enabled ? "可用" : "待配置"}</strong></span>
             </div>
@@ -1354,12 +1344,12 @@ function SettingsView({ boot, onReload }: { boot: Bootstrap; onReload: () => voi
           <div className="richer-settings-form">
             <div className="richer-settings-form__intro">
               <strong>配置</strong>
-              <span>使用 DeepSeek 官方 API；保存后配置立即用于新的合同识别请求。</span>
+              <span>使用千问官方 OpenAI 兼容 API；保存后配置立即用于新的合同识别请求。</span>
             </div>
-            <Field label="API 地址" required value={baseUrl} onChange={setBaseUrl} placeholder="https://api.deepseek.com" autoComplete="url" />
-            <SelectField label="模型" required options={DEEPSEEK_MODEL_OPTIONS} value={model} onChange={setModel} sortOptions={false} />
+            <Field label="API 地址" required value={baseUrl} onChange={setBaseUrl} placeholder="https://dashscope.aliyuncs.com/compatible-mode/v1" autoComplete="url" />
+            <SelectField ariaLabel="Qwen 模型" label="Qwen 模型" required options={status.models.map((option) => ({ value: option.id, label: `${option.family} · ${option.label}` }))} value={model} onChange={setModel} sortOptions={false} wrapOptionLabels />
             <div className="richer-settings-secret">
-              <Field label="API Key" required={!status.configured} type="password" value={apiKey} onChange={setApiKey} placeholder={status.configured ? "留空以保留当前密钥" : "输入 DeepSeek API Key"} autoComplete="new-password" maxLength={500} />
+              <Field label="API Key" required={!status.configured} type="password" value={apiKey} onChange={setApiKey} placeholder={status.configured ? "留空以保留当前密钥" : "输入千问 API Key"} autoComplete="new-password" maxLength={500} />
               <span>保存后不再回显；{status.configured ? "留空表示保留当前密钥" : "当前尚未保存密钥"}</span>
             </div>
             <div className="richer-settings-security">
@@ -2537,7 +2527,7 @@ function WorkflowModal({
     setRecognitionError("");
     setRecognitionApplied(false);
     if (!boot.capabilities.recognizeContracts) {
-      setRecognitionError("DeepSeek 尚未在 Richer 服务端配置，请联系管理员。");
+      setRecognitionError("千问尚未在 Richer 服务端配置，请联系管理员。");
       return;
     }
     if (!dealId) {
@@ -2549,7 +2539,7 @@ function WorkflowModal({
       return;
     }
     if (contractFile && !boot.capabilities.recognizeContractFiles) {
-      setRecognitionError("合同 PDF/图片 OCR 尚未在 Richer 服务端启用，请联系管理员或稍后重试。");
+      setRecognitionError("合同视觉输入尚未在 Richer 服务端启用，请联系管理员或稍后重试。");
       return;
     }
     const requestId = ++recognitionRequestId.current;
@@ -3217,8 +3207,8 @@ function WorkflowModal({
               <legend>AI 识别</legend>
               <div className="richer-ai-recognition__header">
                 <div className="richer-ai-recognition__capabilities" aria-label="识别能力">
-                  <span className={`richer-ai-capability ${boot.capabilities.recognizeContractFiles ? "is-ready" : ""}`} aria-label={`OCR ${boot.capabilities.recognizeContractFiles ? "可用" : "不可用"}`}><span>OCR</span>{boot.capabilities.recognizeContractFiles ? <Check aria-hidden="true" size={14} strokeWidth={2.5} /> : null}</span>
-                  <span className={`richer-ai-capability ${boot.capabilities.recognizeContracts ? "is-ready" : ""}`} aria-label={`DeepSeek ${boot.capabilities.recognizeContracts ? "可用" : "不可用"}`}><span>DeepSeek</span>{boot.capabilities.recognizeContracts ? <Check aria-hidden="true" size={14} strokeWidth={2.5} /> : null}</span>
+                  <span className={`richer-ai-capability ${boot.capabilities.recognizeContractFiles ? "is-ready" : ""}`} aria-label={`视觉输入 ${boot.capabilities.recognizeContractFiles ? "可用" : "不可用"}`}><span>视觉输入</span>{boot.capabilities.recognizeContractFiles ? <Check aria-hidden="true" size={14} strokeWidth={2.5} /> : null}</span>
+                  <span className={`richer-ai-capability ${boot.capabilities.recognizeContracts ? "is-ready" : ""}`} aria-label={`Qwen ${boot.capabilities.recognizeContracts ? "可用" : "不可用"}`}><span>Qwen</span>{boot.capabilities.recognizeContracts ? <Check aria-hidden="true" size={14} strokeWidth={2.5} /> : null}</span>
                 </div>
                 <Button aria-label="AI 识别上传资料" disabled={recognizing || !contractFiles[form.contractDirection as "purchase" | "sale"] || !selectedContractDeal || !boot.capabilities.recognizeContracts || !boot.capabilities.recognizeContractFiles} icon={<Sparkles aria-hidden="true" size={15} />} variant="primary" onClick={() => void recognizeContract()}>{recognizing ? "正在识别…" : "识别资料"}</Button>
               </div>
@@ -3231,7 +3221,7 @@ function WorkflowModal({
                     const recognizedFields = recognizedContractEntries(contractRecognition);
                     const warnings = summarizeContractRecognitionWarnings(contractRecognition.warnings);
                     return <div className="richer-ai-recognition__result">
-                      <div className="richer-ai-recognition__summary" role="status" aria-live="polite"><div><strong>{RECOGNITION_DOCUMENT_TYPE_LABELS[contractRecognition.documentType ?? contractDocumentTypes[form.contractDirection as "purchase" | "sale"]]}识别结果 · {recognizedFields.length} 个字段</strong>{contractRecognition.extraction ? <small>{RECOGNITION_EXTRACTION_LABELS[contractRecognition.extraction.method]}{contractRecognition.extraction.pagesTotal > 0 ? ` · ${contractRecognition.extraction.pagesProcessed}/${contractRecognition.extraction.pagesTotal} 页` : ""}</small> : null}</div><Button disabled={recognitionApplied} variant="primary" onClick={applyContractRecognition}>{recognitionApplied ? "已回填" : "回填表单"}</Button></div>
+                      <div className="richer-ai-recognition__summary" role="status" aria-live="polite"><div><strong>{RECOGNITION_DOCUMENT_TYPE_LABELS[contractRecognition.documentType ?? contractDocumentTypes[form.contractDirection as "purchase" | "sale"]]}识别结果 · {recognizedFields.length} 个字段</strong>{contractRecognition.input ? <small>{RECOGNITION_INPUT_LABELS[contractRecognition.input.method]}{contractRecognition.input.pagesTotal > 0 ? ` · ${contractRecognition.input.pagesProcessed}/${contractRecognition.input.pagesTotal} 页` : ""}</small> : null}</div><Button disabled={recognitionApplied} variant="primary" onClick={applyContractRecognition}>{recognitionApplied ? "已回填" : "回填表单"}</Button></div>
                       {warnings.length > 0 ? <div className="richer-ai-recognition__warnings"><strong>需核对</strong><ul>{warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul></div> : null}
                       <div className="richer-ai-recognition__identities" aria-label="签约双方识别建议">
                         {recognizedIdentitySuggestions.map((suggestion) => {

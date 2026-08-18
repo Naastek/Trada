@@ -1596,20 +1596,21 @@ describe('Expenses Feishu integration', () => {
     integration.close()
   })
 
-  it('builds the exact reimbursement summary and submits one idempotent approval instance', async () => {
+  it('prepends the submitted purpose to the exact reimbursement summary and submits one idempotent approval instance', async () => {
     const { api, integration } = await fixture()
     integration.saveConnection(config(), admin)
     ;(integration as unknown as { db: { prepare(sql: string): { run(...args: unknown[]): void } } }).db.prepare('insert into expenses_feishu_identity_links(connection_id,auth_user_id,feishu_user_id,feishu_user_name,account_option_id,updated_at) values(?,?,?,?,?,?)').run('primary', actor.authUserId, 'feishu-user-1', '张三', 'bank-option-1', '2026-07-19')
     const preview = await integration.preview('batch-1', actor)
     expect(preview.summary).toBe('报销人：张三\n报销总金额：¥128.45\n\n分类明细：\n差旅费：¥123.45，共 1 张发票\n交通费：¥5.00，共 1 张发票')
-    const first = await integration.submit('batch-1', actor, preview)
-    const second = await integration.submit('batch-1', actor, preview)
+    const expected = { ...preview, reimbursementPurpose: '用于客户项目现场沟通产生的差旅费用' }
+    const first = await integration.submit('batch-1', actor, expected)
+    const second = await integration.submit('batch-1', actor, expected)
     expect(first).toMatchObject({ instanceCode: 'instance-1', duplicate: false })
     expect(second).toMatchObject({ instanceCode: 'instance-1', duplicate: true })
     expect(api.createInstance).toHaveBeenCalledTimes(1)
     expect(api.createInstance.mock.calls[0]?.[1].userId).toBe('feishu-user-1')
     expect(api.createInstance.mock.calls[0]?.[1].form).toEqual(expect.arrayContaining([
-      expect.objectContaining({ id: 'reason', type: 'textarea', value: preview.summary }),
+      expect.objectContaining({ id: 'reason', type: 'textarea', value: `报销用途：用于客户项目现场沟通产生的差旅费用\n\n${preview.summary}` }),
       expect.objectContaining({ id: 'account', value: 'bank-option-1' }),
       expect.objectContaining({ id: 'attachments', value: ['报销明细.xlsx-code', '报销附件.pdf-code'] }),
     ]))

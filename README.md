@@ -14,7 +14,7 @@ Trada 是 FormDesk、Stoka、Seal、Expenses、Richer、Calculator 和 PassAuth 
 - `packages/shared/`：App manifest、模块授权模型、运行时端口拓扑、浏览器导航与传输等跨应用安全共享代码。
 - `packages/contracts/`：跨包稳定的纯 TypeScript 请求/响应 DTO 与 schema。
 - `packages/backend-kit/`：经共享准入验证的后端传输不变量，例如 PassAuth 校验请求和内部 token 校验；不承载 App 业务。
-- `packages/document-text/`：Expenses 与 Richer 共用的服务器端中文 OCR 和通用 PDF/图片文字提取实现；不包含发票分类、合同字段或任何 App 业务规则。
+- `packages/document-text/`：Expenses 使用的服务器端中文 OCR 和通用 PDF/图片文字提取实现；不包含发票分类或任何 App 业务规则。Richer 合同识别不使用该 OCR 包。
 - `packages/formdesk-domain/`：FormDesk 前后端共同使用的纯原文解析领域逻辑，不是跨 App 共享包。
 - `frontend/packages/ui/`：跨应用共享的 AppShell、布局、表单、表格、状态、弹窗、会话保护、主题和设计 token。
 

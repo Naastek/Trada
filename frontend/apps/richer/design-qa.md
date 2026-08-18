@@ -4,7 +4,7 @@
 - viewport: desktop `1536 × 1024` CSS px, tablet `900 × 900`, mobile `390 × 844`
 - source pixels: `1487 × 1058`; normalized to a center-cropped `1536 × 1024` comparison frame
 - implementation pixels: `1536 × 1024`; CSS viewport `1536 × 1024`; device scale factor `1`
-- state: Richer administrator, DeepSeek not configured, light theme, AI and document settings selected
+- state: Richer administrator, Qwen not configured, light theme, AI and document settings selected
 
 ## Findings
 
@@ -60,7 +60,7 @@ The focused comparison covers the status strip, API address, model control, secr
 - Source: user-provided contract modal screenshot, 2026-08-13.
 - Viewport checked: `1440 × 1200`, purchase-contract draft state.
 - Attachment and AI recognition panels share the same fieldset geometry, border, radius, title baseline, and initial height.
-- AI recognition uses the light brand surface; capability labels read `OCR` and `DeepSeek`, with the standard success-color check icon when available.
+- AI recognition uses the light brand surface; capability labels read `视觉输入` and `Qwen`, with the standard success-color check icon when available. No OCR capability or fallback is presented.
 - Contract parties, contract information, commercial terms, fulfillment settlement, and direct costs render as clearly separated form chapters.
 - Existing upload, recognition, disabled, responsive, and keyboard semantics remain intact.
 - P0/P1/P2 findings: none.

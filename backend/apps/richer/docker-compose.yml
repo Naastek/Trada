@@ -37,10 +37,10 @@ services:
       RICHER_STORAGE_DIR: /app/storage
       RICHER_BACKUP_DIR: /app/backups
       RICHER_API_SETTINGS_ENCRYPTION_KEY: ${RICHER_API_SETTINGS_ENCRYPTION_KEY:?RICHER_API_SETTINGS_ENCRYPTION_KEY is required}
-      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
-      DEEPSEEK_BASE_URL: ${DEEPSEEK_BASE_URL:-https://api.deepseek.com}
-      DEEPSEEK_MODEL: ${DEEPSEEK_MODEL:-deepseek-v4-flash}
-      DEEPSEEK_TIMEOUT_MS: ${DEEPSEEK_TIMEOUT_MS:-45000}
+      QWEN_API_KEY: ${QWEN_API_KEY:-}
+      QWEN_BASE_URL: ${QWEN_BASE_URL:-https://dashscope.aliyuncs.com/compatible-mode/v1}
+      QWEN_MODEL: ${QWEN_MODEL:-qwen3.8-max}
+      QWEN_TIMEOUT_MS: ${QWEN_TIMEOUT_MS:-45000}
     ports:
       - "127.0.0.1:${RICHER_PORT:-8795}:8795"
     volumes:

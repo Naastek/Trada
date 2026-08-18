@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { createDeepSeekContractRecognizer } from './contractRecognition.js'
+import { createQwenContractRecognizer } from './contractRecognition.js'
 
 function field(value: string | null, sourceText: string | null = value) {
   return { value, sourceText, confidence: value ? 'high' : 'low' }
@@ -35,17 +35,41 @@ function responseContent(overrides: Record<string, unknown> = {}) {
 
 const contractText = '合同编号：PO-2026-001\n买方：我方贸易有限公司\n卖方：上游供应商有限公司\n签署日期：2026年8月12日\n人民币 含税价 税率13% 出厂价\n数量：100.000吨 单价：80.00元/吨\n收到发票后30日内付款'
 
-describe('DeepSeek contract recognition', () => {
+describe('Qwen contract recognition', () => {
+  it('sends every contract page as a Qwen image input and accepts bounded visual evidence', async () => {
+    const fetchImpl = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as { messages: Array<{ content: unknown }> }
+      const content = body.messages[1]?.content as Array<{ type: string; image_url?: { url: string }; text?: string }>
+      expect(content).toHaveLength(3)
+      expect(content[0]).toEqual({ type: 'image_url', image_url: { url: 'data:image/png;base64,page-one' } })
+      expect(content[1]).toEqual({ type: 'image_url', image_url: { url: 'data:image/jpeg;base64,page-two' } })
+      expect(content[2]?.text).toContain('按页码顺序完整检查')
+      return new Response(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: responseContent() } }] }), { status: 200 })
+    })
+    const recognizer = createQwenContractRecognizer({ apiKey: 'key', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen3-vl-flash', timeoutMs: 5_000, fetchImpl })
+
+    const result = await recognizer.recognize({
+      direction: 'purchase',
+      documentImages: [
+        { mimeType: 'image/png', base64: 'page-one', pageNumber: 1 },
+        { mimeType: 'image/jpeg', base64: 'page-two', pageNumber: 2 },
+      ],
+    })
+
+    expect(result.fields.contractNumber).toEqual({ value: 'PO-2026-001', sourceText: '合同编号：PO-2026-001', confidence: 'high' })
+    expect(result.model).toBe('qwen3-vl-flash')
+  })
+
   it('uses server-side authentication and returns only source-supported structured fields', async () => {
     const fetchImpl = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
       expect(init?.headers).toMatchObject({ authorization: 'Bearer secret-key', 'content-type': 'application/json' })
       const body = JSON.parse(String(init?.body)) as { messages: Array<{ content: string }> } & Record<string, unknown>
-      expect(body).toMatchObject({ model: 'deepseek-v4-flash', response_format: { type: 'json_object' }, temperature: 0 })
+      expect(body).toMatchObject({ model: 'qwen3.7-plus', response_format: { type: 'json_object' }, enable_thinking: false })
       expect(body.messages[0]?.content).toContain('报价单、价格表、附件和附表')
       expect(body.messages[1]?.content).toContain(contractText)
       return new Response(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: responseContent() } }] }), { status: 200, headers: { 'content-type': 'application/json' } })
     })
-    const recognizer = createDeepSeekContractRecognizer({ apiKey: 'secret-key', baseUrl: 'https://api.deepseek.com', model: 'deepseek-v4-flash', timeoutMs: 5_000, fetchImpl })
+    const recognizer = createQwenContractRecognizer({ apiKey: 'secret-key', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen3.7-plus', timeoutMs: 5_000, fetchImpl })
 
     const result = await recognizer.recognize({ direction: 'purchase', contractText })
 
@@ -65,7 +89,7 @@ describe('DeepSeek contract recognition', () => {
       expect(body.messages[1]?.content).toContain('我方贸易有限公司')
       return new Response(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: responseContent() } }] }), { status: 200 })
     })
-    const recognizer = createDeepSeekContractRecognizer({ apiKey: 'key', baseUrl: 'https://api.deepseek.com', model: 'deepseek-v4-flash', timeoutMs: 5_000, fetchImpl })
+    const recognizer = createQwenContractRecognizer({ apiKey: 'key', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen3.7-plus', timeoutMs: 5_000, fetchImpl })
 
     await recognizer.recognize({
       direction: 'sale',
@@ -83,7 +107,7 @@ describe('DeepSeek contract recognition', () => {
         unitPrice: field('148.45', '含税单价 148.45 元'),
       }) } }],
     }), { status: 200 }))
-    const recognizer = createDeepSeekContractRecognizer({ apiKey: 'key', baseUrl: 'https://api.deepseek.com', model: 'deepseek-v4-flash', timeoutMs: 5_000, fetchImpl })
+    const recognizer = createQwenContractRecognizer({ apiKey: 'key', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen3.7-plus', timeoutMs: 5_000, fetchImpl })
 
     const result = await recognizer.recognize({ direction: 'sale', documentType: 'quotation', contractText: tableText })
 
@@ -99,7 +123,7 @@ describe('DeepSeek contract recognition', () => {
         unitPrice: field('100', '数量为 100 吨'),
       }) } }],
     }), { status: 200 }))
-    const recognizer = createDeepSeekContractRecognizer({ apiKey: 'key', baseUrl: 'https://api.deepseek.com', model: 'deepseek-v4-flash', timeoutMs: 5_000, fetchImpl })
+    const recognizer = createQwenContractRecognizer({ apiKey: 'key', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen3.7-plus', timeoutMs: 5_000, fetchImpl })
 
     const result = await recognizer.recognize({ direction: 'purchase', contractText: quantityOnlyText })
 
@@ -109,7 +133,7 @@ describe('DeepSeek contract recognition', () => {
   })
 
   it('maps empty, malformed, and rate-limited provider responses to actionable errors', async () => {
-    const recognizeWith = (response: Response) => createDeepSeekContractRecognizer({ apiKey: 'key', baseUrl: 'https://api.deepseek.com', model: 'deepseek-v4-flash', timeoutMs: 5_000, fetchImpl: async () => response }).recognize({ direction: 'sale', contractText })
+    const recognizeWith = (response: Response) => createQwenContractRecognizer({ apiKey: 'key', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen3.7-plus', timeoutMs: 5_000, fetchImpl: async () => response }).recognize({ direction: 'sale', contractText })
     await expect(recognizeWith(new Response(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: '' } }] }), { status: 200 }))).rejects.toMatchObject({ status: 502 })
     await expect(recognizeWith(new Response(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: 'not-json' } }] }), { status: 200 }))).rejects.toMatchObject({ status: 502 })
     await expect(recognizeWith(new Response('{}', { status: 429 }))).rejects.toMatchObject({ status: 503 })
@@ -120,7 +144,7 @@ describe('DeepSeek contract recognition', () => {
     const fetchImpl = vi.fn()
       .mockResolvedValueOnce(new Response('<html>gateway-body</html>', { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } }))
       .mockResolvedValueOnce(new Response(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: responseContent() } }] }), { status: 200, headers: { 'content-type': 'application/json' } }))
-    const recognizer = createDeepSeekContractRecognizer({ apiKey: 'secret-key', baseUrl: 'https://api.deepseek.com', model: 'deepseek-v4-flash', timeoutMs: 5_000, fetchImpl })
+    const recognizer = createQwenContractRecognizer({ apiKey: 'secret-key', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen3.7-plus', timeoutMs: 5_000, fetchImpl })
 
     await expect(recognizer.recognize({ direction: 'purchase', contractText })).resolves.toMatchObject({
       fields: { contractNumber: { value: 'PO-2026-001' } },
@@ -145,11 +169,11 @@ describe('DeepSeek contract recognition', () => {
     const fetchImpl = vi.fn()
       .mockResolvedValueOnce(new Response('', { status: 200, headers: { 'content-type': 'application/json' } }))
       .mockResolvedValueOnce(new Response('{"choices":', { status: 200, headers: { 'content-type': 'application/json' } }))
-    const recognizer = createDeepSeekContractRecognizer({ apiKey: 'key', baseUrl: 'https://api.deepseek.com', model: 'deepseek-v4-flash', timeoutMs: 5_000, fetchImpl })
+    const recognizer = createQwenContractRecognizer({ apiKey: 'key', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen3.7-plus', timeoutMs: 5_000, fetchImpl })
 
     await expect(recognizer.recognize({ direction: 'purchase', contractText })).rejects.toMatchObject({
       status: 502,
-      message: 'DeepSeek 连续返回了无法解析的响应，请稍后重试',
+      message: '千问连续返回了无法解析的响应，请稍后重试',
     })
     expect(fetchImpl).toHaveBeenCalledTimes(2)
     expect(warn).toHaveBeenCalledTimes(2)
@@ -164,11 +188,11 @@ describe('DeepSeek contract recognition', () => {
     const response = new Response('', { status: 200, headers: { 'content-type': 'application/json' } })
     vi.spyOn(response, 'text').mockRejectedValue(Object.assign(new Error('The operation was aborted'), { name: 'AbortError' }))
     const fetchImpl = vi.fn(async () => response)
-    const recognizer = createDeepSeekContractRecognizer({ apiKey: 'key', baseUrl: 'https://api.deepseek.com', model: 'deepseek-v4-flash', timeoutMs: 5_000, fetchImpl })
+    const recognizer = createQwenContractRecognizer({ apiKey: 'key', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen3.7-plus', timeoutMs: 5_000, fetchImpl })
 
     await expect(recognizer.recognize({ direction: 'purchase', contractText })).rejects.toMatchObject({
       status: 504,
-      message: 'DeepSeek 合同识别超时，请稍后重试',
+      message: '千问合同识别超时，请稍后重试',
     })
     expect(fetchImpl).toHaveBeenCalledOnce()
   })
@@ -180,7 +204,7 @@ describe('DeepSeek contract recognition', () => {
         ? new Response(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: responseContent() } }] }), { status: 200 })
         : new Response(JSON.stringify({ choices: [{ finish_reason: 'length', message: { content: '{"fields":{' } }] }), { status: 200 })
     })
-    const recognizer = createDeepSeekContractRecognizer({ apiKey: 'key', baseUrl: 'https://api.deepseek.com', model: 'deepseek-v4-flash', timeoutMs: 5_000, fetchImpl })
+    const recognizer = createQwenContractRecognizer({ apiKey: 'key', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen3.7-plus', timeoutMs: 5_000, fetchImpl })
 
     await expect(recognizer.recognize({ direction: 'purchase', contractText })).resolves.toMatchObject({
       fields: { contractNumber: { value: 'PO-2026-001' } },
@@ -188,17 +212,17 @@ describe('DeepSeek contract recognition', () => {
     expect(fetchImpl).toHaveBeenCalledOnce()
   })
 
-  it('disables DeepSeek thinking mode so deterministic extraction does not exhaust the request deadline', async () => {
+  it('disables Qwen thinking mode for the recommended deterministic extraction model', async () => {
     const fetchImpl = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
-      const body = JSON.parse(String(init?.body)) as { thinking?: { type?: string } }
-      if (body.thinking?.type === 'disabled') {
+      const body = JSON.parse(String(init?.body)) as { enable_thinking?: boolean }
+      if (body.enable_thinking === false) {
         return new Response(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: responseContent() } }] }), { status: 200 })
       }
       return await new Promise<Response>((_resolve, reject) => {
         init?.signal?.addEventListener('abort', () => reject(Object.assign(new Error('The operation was aborted'), { name: 'AbortError' })), { once: true })
       })
     })
-    const recognizer = createDeepSeekContractRecognizer({ apiKey: 'key', baseUrl: 'https://api.deepseek.com', model: 'deepseek-v4-flash', timeoutMs: 20, fetchImpl })
+    const recognizer = createQwenContractRecognizer({ apiKey: 'key', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen3.7-plus', timeoutMs: 20, fetchImpl })
 
     await expect(recognizer.recognize({ direction: 'purchase', contractText })).resolves.toMatchObject({
       fields: { contractNumber: { value: 'PO-2026-001' } },
@@ -216,7 +240,7 @@ describe('DeepSeek contract recognition', () => {
         ? new Response(JSON.stringify({ choices: [{ finish_reason: 'length', message: { content: '{"fields":{' } }] }), { status: 200 })
         : new Response(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: responseContent() } }] }), { status: 200 })
     })
-    const recognizer = createDeepSeekContractRecognizer({ apiKey: 'key', baseUrl: 'https://api.deepseek.com', model: 'deepseek-v4-flash', timeoutMs: 5_000, fetchImpl })
+    const recognizer = createQwenContractRecognizer({ apiKey: 'key', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen3.7-plus', timeoutMs: 5_000, fetchImpl })
 
     await expect(recognizer.recognize({ direction: 'purchase', contractText })).resolves.toMatchObject({
       fields: { contractNumber: { value: 'PO-2026-001' } },
@@ -225,16 +249,16 @@ describe('DeepSeek contract recognition', () => {
     expect(requestBodies[0]?.messages[0]?.content).toContain('sourceText 不得超过 120 个字符')
     expect(requestBodies[1]?.messages.at(-1)?.content).toContain('上一次输出被截断')
     expect(requestBodies.every((body) => body.max_tokens === 8_192)).toBe(true)
-    expect(requestSignals[0]).toBe(requestSignals[1])
+    expect(requestSignals[0]).not.toBe(requestSignals[1])
   })
 
-  it('stops after one compact retry when DeepSeek keeps truncating', async () => {
+  it('stops after one compact retry when Qwen keeps truncating', async () => {
     const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ choices: [{ finish_reason: 'length', message: { content: '{"fields":{' } }] }), { status: 200 }))
-    const recognizer = createDeepSeekContractRecognizer({ apiKey: 'key', baseUrl: 'https://api.deepseek.com', model: 'deepseek-v4-flash', timeoutMs: 5_000, fetchImpl })
+    const recognizer = createQwenContractRecognizer({ apiKey: 'key', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen3.7-plus', timeoutMs: 5_000, fetchImpl })
 
     await expect(recognizer.recognize({ direction: 'sale', contractText })).rejects.toMatchObject({
       status: 502,
-      message: 'DeepSeek 合同识别结果连续被截断，请稍后重试',
+      message: '千问合同识别结果连续被截断，请稍后重试',
     })
     expect(fetchImpl).toHaveBeenCalledTimes(2)
   })
@@ -244,7 +268,7 @@ describe('DeepSeek contract recognition', () => {
     const fetchImpl = vi.fn(async () => new Response(JSON.stringify({
       choices: [{ finish_reason: 'stop', message: { content: responseContent({ contractNumber: field('PO-2026-001', overlongSource) }) } }],
     }), { status: 200 }))
-    const recognizer = createDeepSeekContractRecognizer({ apiKey: 'key', baseUrl: 'https://api.deepseek.com', model: 'deepseek-v4-flash', timeoutMs: 5_000, fetchImpl })
+    const recognizer = createQwenContractRecognizer({ apiKey: 'key', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen3.7-plus', timeoutMs: 5_000, fetchImpl })
 
     const result = await recognizer.recognize({ direction: 'purchase', contractText: overlongSource })
 
@@ -259,7 +283,7 @@ describe('DeepSeek contract recognition', () => {
       'taxRate', 'priceBasis', 'paymentDays', 'executionStartDate', 'executionEndDate',
     ].map((name) => [name, field(`invalid-${name}`, `不存在的证据-${name}`)]))
     const fetchImpl = vi.fn(async () => new Response(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: responseContent(invalidFields) } }] }), { status: 200 }))
-    const recognizer = createDeepSeekContractRecognizer({ apiKey: 'key', baseUrl: 'https://api.deepseek.com', model: 'deepseek-v4-flash', timeoutMs: 5_000, fetchImpl })
+    const recognizer = createQwenContractRecognizer({ apiKey: 'key', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen3.7-plus', timeoutMs: 5_000, fetchImpl })
 
     const result = await recognizer.recognize({ direction: 'purchase', contractText })
 

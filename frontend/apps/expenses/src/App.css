@@ -811,6 +811,7 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
 .submission-review__connect-fields > div { display: grid; grid-template-columns: minmax(100px, 160px) minmax(240px, 1fr); align-items: center; gap: 8px; color: var(--color-text-secondary); font-size: 10px; }
 .submission-review__connect-fields > div .field { display: contents; }
 .submission-review__connect-fields > div small { grid-column: 2; color: var(--color-danger); }
+.submission-review__purpose-field > div small { color: var(--color-text-muted); }
 .submission-review__requirements { display: flex; align-items: flex-start; gap: 8px; padding: 9px 11px; border: 1px solid color-mix(in srgb, #9b6417 32%, var(--color-divider)); border-radius: 7px; background: color-mix(in srgb, #fff5dc 60%, var(--color-surface)); color: #76500f; }
 .submission-review__requirements > svg { flex: 0 0 auto; margin-top: 1px; }
 .submission-review__requirements > div { display: grid; gap: 4px; min-width: 0; }

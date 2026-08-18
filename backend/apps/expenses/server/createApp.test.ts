@@ -202,7 +202,7 @@ describe('Expenses API', () => {
     })
 
     const pdfExportSettingsRevision = createHash('sha256').update(JSON.stringify(repository.getPdfExportSettings())).digest('hex')
-    await request(submitApp).post('/api/batches/batch-1/feishu/submit').send({ connectionId: 'primary', batchUpdatedAt: 'v1', connectionRevision: 2, feishuUserId: 'feishu-1', accountOptionId: '', accountBindingKey: 'account-v1', nativeAccountInstanceCode: 'account-instance-1', companyOptionId: 'company-1', pdfExportSettingsRevision, exportDate: '2026-07-24', reviewedItemIds: ['item-1'], connectSelections: { connect1: 'instance-approved' }, workflowValues: { businessType: 'daily-expense' } }).expect(200, { status: 'submitted', instanceCode: 'instance-1', duplicate: false, localAuditPending: false })
+    await request(submitApp).post('/api/batches/batch-1/feishu/submit').send({ connectionId: 'primary', batchUpdatedAt: 'v1', connectionRevision: 2, feishuUserId: 'feishu-1', accountOptionId: '', accountBindingKey: 'account-v1', reimbursementPurpose: '  用于客户拜访  ', nativeAccountInstanceCode: 'account-instance-1', companyOptionId: 'company-1', pdfExportSettingsRevision, exportDate: '2026-07-24', reviewedItemIds: ['item-1'], connectSelections: { connect1: 'instance-approved' }, workflowValues: { businessType: 'daily-expense' } }).expect(200, { status: 'submitted', instanceCode: 'instance-1', duplicate: false, localAuditPending: false })
     expect(submit).toHaveBeenCalledWith('batch-1', expect.objectContaining({ authUserId: 'a-1' }), {
       batchUpdatedAt: 'v1',
       connectionId: 'primary',
@@ -210,6 +210,7 @@ describe('Expenses API', () => {
       feishuUserId: 'feishu-1',
       accountOptionId: '',
       accountBindingKey: 'account-v1',
+      reimbursementPurpose: '用于客户拜访',
       nativeAccountInstanceCode: 'account-instance-1',
       companyOptionId: 'company-1',
       exportDate: '2026-07-24',
@@ -217,6 +218,7 @@ describe('Expenses API', () => {
       connectSelections: { connect1: 'instance-approved' },
       workflowValues: { businessType: 'daily-expense' },
     })
+    await request(submitApp).post('/api/batches/batch-1/feishu/submit').send({ connectionId: 'primary', batchUpdatedAt: 'v1', connectionRevision: 2, feishuUserId: 'feishu-1', accountOptionId: '', accountBindingKey: 'account-v1', reimbursementPurpose: '用'.repeat(501), pdfExportSettingsRevision, exportDate: '2026-07-24', reviewedItemIds: ['item-1'] }).expect(400, { message: '报销用途说明不能超过 500 字' })
     await request(submitApp).post('/api/batches/batch-1/feishu/submit').send({ connectionId: 'primary', batchUpdatedAt: 'v1', connectionRevision: 2, feishuUserId: 'feishu-1', accountOptionId: '', accountBindingKey: 'account-v1', pdfExportSettingsRevision, exportDate: '2026-07-24', reviewedItemIds: [] }).expect(400, { message: '提交前必须逐张目视复核当前批次的全部发票' })
     await request(submitApp).post('/api/batches/batch-1/feishu/submit').send({ connectionId: 'primary', batchUpdatedAt: 'v1', connectionRevision: 2, feishuUserId: 'feishu-1', accountOptionId: '', accountBindingKey: 'account-v1', pdfExportSettingsRevision: 'stale', exportDate: '2026-07-24' }).expect(409, { message: 'PDF 信息栏设置已变化，请重新预览后提交' })
     await request(submitApp).post('/api/batches/batch-1/feishu/submit').send({ connectionId: 'primary', batchUpdatedAt: 'v1', connectionRevision: 2, feishuUserId: 'feishu-1', accountOptionId: '', accountBindingKey: 'account-v1', pdfExportSettingsRevision, exportDate: '2026-07-23' }).expect(409, { message: '报销导出日期已变化，请重新预览后提交' })

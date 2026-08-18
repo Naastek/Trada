@@ -236,6 +236,7 @@ describe('Workbench', () => {
     expect(screen.getByText('申请人：飞书操作员')).toBeInTheDocument()
     expect(screen.queryByText('feishu-operator')).not.toBeInTheDocument()
     expect(screen.getByText('报销明细.xlsx、报销附件.pdf')).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('报销用途说明（选填）'), { target: { value: '  用于客户项目现场沟通产生的交通费用  ' } })
     expect(api.submitFeishuApproval).not.toHaveBeenCalled()
     loadReviewPreview()
     fireEvent.click(screen.getByRole('button', { name: '确认本张无误' }))
@@ -243,7 +244,7 @@ describe('Workbench', () => {
     fireEvent.click(screen.getByRole('combobox', { name: '选择所属公司' }))
     fireEvent.click(screen.getByRole('option', { name: '上海实创食品科技有限公司' }))
     fireEvent.click(screen.getByRole('button', { name: '确认并提交' }))
-    await waitFor(() => expect(api.submitFeishuApproval).toHaveBeenCalledWith(batch.id, { ...preview, connectionId: 'primary', companyOptionId: 'company-shanghai', reviewedItemIds: [autoItem.id] }))
+    await waitFor(() => expect(api.submitFeishuApproval).toHaveBeenCalledWith(batch.id, { ...preview, connectionId: 'primary', reimbursementPurpose: '用于客户项目现场沟通产生的交通费用', companyOptionId: 'company-shanghai', reviewedItemIds: [autoItem.id] }))
     const loadingToast = await screen.findByText('正在提交飞书审批…')
     const toastId = loadingToast.closest<HTMLElement>('[data-toast-id]')?.dataset.toastId
     expect(toastId).toBeTruthy()

@@ -5,7 +5,7 @@ import { PostgresProfileRepository } from './profileRepository.js'
 import { ensureRuntimeDirectories, loadRuntimeConfig } from './runtimeConfig.js'
 import { PostgresRicherBusinessRepository } from './postgresBusinessRepository.js'
 import { FileDocumentStorage } from './documentStorage.js'
-import { createContractTextExtractor } from './contractTextExtraction.js'
+import { createContractVisionPreparer } from './contractVision.js'
 import { EncryptedFileApiSettingsStore, SettingsBackedContractRecognizer } from './apiSettings.js'
 
 const config = loadRuntimeConfig()
@@ -17,10 +17,10 @@ const documentStorage = new FileDocumentStorage(config.storageDir)
 const apiSettingsStore = new EncryptedFileApiSettingsStore(
   config.apiSettingsFile,
   config.apiSettingsEncryptionKey,
-  config.deepSeek ? { ...config.deepSeek, enabled: true } : null,
+  config.qwen ? { ...config.qwen, enabled: true } : null,
 )
 const contractRecognizer = new SettingsBackedContractRecognizer(apiSettingsStore)
-const contractTextExtractor = createContractTextExtractor()
+const contractVisionPreparer = createContractVisionPreparer()
 
 const server = createApp({
   internalPlatformToken: config.internalPlatformToken,
@@ -28,7 +28,7 @@ const server = createApp({
   businessRepository,
   documentStorage,
   contractRecognizer,
-  contractTextExtractor,
+  contractVisionPreparer,
   apiSettingsStore,
   auth: {
     platformAuthMode: config.platformAuthMode,

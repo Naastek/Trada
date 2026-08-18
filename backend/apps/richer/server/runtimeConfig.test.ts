@@ -59,12 +59,13 @@ describe('Richer runtime config', () => {
     expect(() => loadRuntimeConfig({ RICHER_DATABASE_URL: 'postgresql://richer:secret@127.0.0.1:5432/richer', RICHER_DATABASE_NAME: 'richer', RICHER_DATABASE_USER: 'richer' })).toThrow('PLATFORM_AUTH_VERIFY_URL')
   })
 
-  it('keeps DeepSeek optional and validates configured provider settings', () => {
+  it('keeps Qwen optional and validates configured provider settings', () => {
     const base = { RICHER_DATABASE_URL: 'postgresql://richer:secret@127.0.0.1:5432/richer', RICHER_DATABASE_NAME: 'richer', RICHER_DATABASE_USER: 'richer', PLATFORM_AUTH_VERIFY_URL: 'http://127.0.0.1:5176/internal/passauth/module-access' }
-    expect(loadRuntimeConfig(base).deepSeek).toBeNull()
-    expect(loadRuntimeConfig({ ...base, DEEPSEEK_API_KEY: 'development-key' }).deepSeek).toMatchObject({ baseUrl: 'https://api.deepseek.com', model: 'deepseek-v4-flash', timeoutMs: 45_000 })
-    expect(() => loadRuntimeConfig({ ...base, DEEPSEEK_API_KEY: 'development-key', DEEPSEEK_TIMEOUT_MS: '999' })).toThrow('DEEPSEEK_TIMEOUT_MS')
-    expect(() => loadRuntimeConfig({ ...base, NODE_ENV: 'production', RICHER_DATABASE_URL: `postgresql://richer:${'D'.repeat(40)}@127.0.0.1:5432/richer`, TRADA_INTERNAL_TOKEN: 'T'.repeat(40), RICHER_STORAGE_DIR: '/var/lib/richer/storage', RICHER_BACKUP_DIR: '/var/backups/richer', DEEPSEEK_API_KEY: 'K'.repeat(40), DEEPSEEK_BASE_URL: 'http://api.deepseek.com', RICHER_API_SETTINGS_ENCRYPTION_KEY: 'E'.repeat(40) })).toThrow('官方 HTTPS')
+    expect(loadRuntimeConfig(base).qwen).toBeNull()
+    expect(loadRuntimeConfig({ ...base, QWEN_API_KEY: 'development-key' }).qwen).toMatchObject({ baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen3.8-max', timeoutMs: 45_000 })
+    expect(loadRuntimeConfig({ ...base, QWEN_API_KEY: 'development-key', QWEN_MODEL: 'qwen3-vl-flash' }).qwen).toMatchObject({ model: 'qwen3-vl-flash' })
+    expect(() => loadRuntimeConfig({ ...base, QWEN_API_KEY: 'development-key', QWEN_TIMEOUT_MS: '999' })).toThrow('QWEN_TIMEOUT_MS')
+    expect(() => loadRuntimeConfig({ ...base, NODE_ENV: 'production', RICHER_DATABASE_URL: `postgresql://richer:${'D'.repeat(40)}@127.0.0.1:5432/richer`, TRADA_INTERNAL_TOKEN: 'T'.repeat(40), RICHER_STORAGE_DIR: '/var/lib/richer/storage', RICHER_BACKUP_DIR: '/var/backups/richer', QWEN_API_KEY: 'K'.repeat(40), QWEN_BASE_URL: 'http://dashscope.aliyuncs.com/compatible-mode/v1', RICHER_API_SETTINGS_ENCRYPTION_KEY: 'E'.repeat(40) })).toThrow('官方 OpenAI 兼容 HTTPS')
     expect(() => loadRuntimeConfig({ ...base, NODE_ENV: 'production', RICHER_DATABASE_URL: `postgresql://richer:${'D'.repeat(40)}@127.0.0.1:5432/richer`, TRADA_INTERNAL_TOKEN: 'T'.repeat(40), RICHER_STORAGE_DIR: '/var/lib/richer/storage', RICHER_BACKUP_DIR: '/var/backups/richer' })).toThrow('RICHER_API_SETTINGS_ENCRYPTION_KEY')
   })
 })
