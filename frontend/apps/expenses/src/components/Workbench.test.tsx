@@ -113,12 +113,27 @@ describe('Workbench', () => {
     if (!input) throw new Error('行程单选择器不存在')
     const file = new File(['taxi trip'], attachment.original_filename, { type: 'application/pdf' })
     fireEvent.change(input, { target: { files: [file] } })
-    fireEvent.click(screen.getByRole('button', { name: '上传其他附件' }))
-
     await waitFor(() => expect(api.uploadBatchAttachments).toHaveBeenCalledWith(batch.id, [file]))
     expect(await within(screen.getByRole('list', { name: '已上传的其他附件' })).findByText(attachment.original_filename)).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '本批次文件 1 张发票 · 1 个其他附件' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: `查看发票：${attachment.original_filename}` })).not.toBeInTheDocument()
+  })
+
+  it('lets the user select the same attachment again after an automatic upload failure', async () => {
+    const payload = { batch, items: [autoItem], attachments: [], exceptions: [] }
+    renderLoaded(payload)
+    api.uploadBatchAttachments.mockRejectedValue(new Error('附件服务暂不可用'))
+    const input = document.querySelector<HTMLInputElement>('.workbench-itinerary-file-input .file-input-native')
+    if (!input) throw new Error('行程单选择器不存在')
+    const file = new File(['payment'], '支付记录.pdf', { type: 'application/pdf' })
+
+    fireEvent.change(input, { target: { files: [file] } })
+    expect(await screen.findByText('附件服务暂不可用')).toBeInTheDocument()
+    await waitFor(() => expect(input.value).toBe(''))
+    await waitFor(() => expect(input).toBeEnabled())
+
+    fireEvent.change(input, { target: { files: [file] } })
+    await waitFor(() => expect(api.uploadBatchAttachments).toHaveBeenCalledTimes(2))
   })
 
   it('routes itinerary files selected from the invoice importer into the standalone attachment queue', async () => {
@@ -149,11 +164,7 @@ describe('Workbench', () => {
 
     expect(screen.getByLabelText('本次待导入发票')).toHaveTextContent('交通发票.pdf')
     expect(screen.getByLabelText('本次待导入发票')).not.toHaveTextContent(attachmentNames[0]!)
-    expect(screen.getByText(/3 个文件：滴滴出行行程报销单A\.pdf/)).toBeInTheDocument()
     expect(screen.getByText('还不能提交飞书审批')).toBeInTheDocument()
-    expect(screen.getByText(/上传 3 个已选择的其他附件/)).toBeInTheDocument()
-
-    fireEvent.click(screen.getByRole('button', { name: '上传其他附件' }))
 
     await waitFor(() => expect(api.uploadBatchAttachments).toHaveBeenCalledWith(batch.id, itineraryFiles))
     expect(api.uploadBatchItems).not.toHaveBeenCalled()
@@ -167,7 +178,6 @@ describe('Workbench', () => {
     const itineraryInput = document.querySelector<HTMLInputElement>('.workbench-itinerary-file-input .file-input-native')
     if (!itineraryInput) throw new Error('行程单选择器不存在')
     fireEvent.change(itineraryInput, { target: { files: [new File(['trip'], '出租车行程单.pdf', { type: 'application/pdf' })] } })
-    fireEvent.click(screen.getByRole('button', { name: '上传其他附件' }))
     await waitFor(() => expect(api.createBatch).toHaveBeenCalledTimes(1))
 
     await waitFor(() => expect(uploadInput()).toBeDisabled())
@@ -182,17 +192,13 @@ describe('Workbench', () => {
     let resolveCreate: ((value: { batch: Batch }) => void) | undefined
     renderLoaded({ batch, items: [], exceptions: [] })
     api.createBatch.mockImplementation(() => new Promise((resolve) => { resolveCreate = resolve }))
-    const itineraryInput = document.querySelector<HTMLInputElement>('.workbench-itinerary-file-input .file-input-native')
-    if (!itineraryInput) throw new Error('行程单选择器不存在')
-    fireEvent.change(itineraryInput, { target: { files: [new File(['trip'], '出租车行程单.pdf', { type: 'application/pdf' })] } })
     fireEvent.change(uploadInput(), { target: { files: [new File(['invoice'], '出租车发票.pdf', { type: 'application/pdf' })] } })
     fireEvent.click(screen.getByRole('button', { name: '创建批次并自动分类' }))
     await waitFor(() => expect(api.createBatch).toHaveBeenCalledTimes(1))
 
+    const itineraryInput = document.querySelector<HTMLInputElement>('.workbench-itinerary-file-input .file-input-native')
+    if (!itineraryInput) throw new Error('行程单选择器不存在')
     expect(itineraryInput).toBeDisabled()
-    const uploadItinerary = screen.getByRole('button', { name: '上传其他附件' })
-    expect(uploadItinerary).toBeDisabled()
-    fireEvent.click(uploadItinerary)
     expect(api.uploadBatchAttachments).not.toHaveBeenCalled()
 
     resolveCreate?.({ batch })
@@ -661,7 +667,7 @@ describe('Workbench', () => {
 
     expect(await screen.findByRole('complementary', { name: '发票详情' })).toHaveTextContent('交通发票.pdf')
     expect(screen.getByRole('button', { name: '同时导出 Excel 和 PDF' })).toBeDisabled()
-    fireEvent.click(screen.getByRole('button', { name: '保存本章发票的信息' }))
+    fireEvent.click(screen.getByRole('button', { name: '确认票面信息' }))
 
     await waitFor(() => expect(api.updateBatchItem).toHaveBeenCalledWith(batch.id, autoItem.id, expect.objectContaining({ amount: 48, confirm_information: true })))
     await waitFor(() => expect(screen.getByRole('complementary', { name: '发票详情' })).toHaveTextContent('第二张发票.pdf'))
@@ -671,7 +677,7 @@ describe('Workbench', () => {
     api.fetchBatch.mockResolvedValueOnce({ batch, items: [{ ...exceptionItem, classification_category: '交通费', classification_status: 'auto', information_confirmed: false }], exceptions: [] })
     render(<Workbench activeBatchId={batch.id} categories={['交通费']} />)
     expect(await screen.findByText('未识别到经大写金额核对的“价税合计（小写）”，请手动填写金额。')).toBeInTheDocument()
-    fireEvent.click(screen.getAllByRole('button', { name: '保存本章发票的信息' }).at(-1)!)
+    fireEvent.click(screen.getAllByRole('button', { name: '确认票面信息' }).at(-1)!)
     expect(await screen.findByText('请填写发票金额。')).toBeInTheDocument()
   })
 
@@ -700,8 +706,8 @@ describe('Workbench', () => {
     expect(screen.getByRole('heading', { name: '发票' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '其他附件' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '发票上传区' })).toHaveTextContent('选择、拖拽或粘贴发票支持格式PDFJPGPNG')
-    expect(screen.getByRole('button', { name: '其他附件上传区' })).toHaveTextContent('选择、拖拽或粘贴附件行程单、支付记录等支持格式PDFJPGPNG')
-    expect(screen.getByText('行程单、支付记录等')).toHaveClass('file-input-description')
+    expect(screen.getByRole('button', { name: '其他附件上传区' })).toHaveTextContent('选择、拖拽或粘贴附件选择后自动上传 · 行程单、支付记录等支持格式PDFJPGPNG')
+    expect(screen.getByText('选择后自动上传 · 行程单、支付记录等')).toHaveClass('file-input-description')
     expect(screen.getAllByText('支持格式')).toHaveLength(2)
     expect(screen.getAllByText('PDF').every((item) => item.classList.contains('file-input-format'))).toBe(true)
     expect(screen.getByText('28')).toHaveClass('workbench-attachment-limit')
@@ -761,20 +767,36 @@ describe('Workbench', () => {
     expect(detail).toHaveTextContent('选择一张发票查看和修改详情。')
   })
 
-  it('places the invoice save action above the preview', async () => {
+  it('automatically saves invoice detail changes without a save button', async () => {
     const pdfItem: BatchItem = { ...autoItem, media_type: 'application/pdf', recognition_method: 'pdf_text', requires_manual_review: false }
+    api.updateBatchItem.mockResolvedValue({ item: { ...pdfItem, note: '自动保存备注' }, resolvedException: null })
     renderLoaded({ batch, items: [pdfItem], exceptions: [] })
     await uploadFile()
     openDetail(pdfItem.original_filename)
 
-    const detail = screen.getByRole('complementary', { name: '发票详情' })
-    const saveButton = screen.getByRole('button', { name: '保存发票信息' })
     const preview = screen.getByRole('img', { name: `发票预览：${pdfItem.original_filename}` })
     expect(preview).toHaveAttribute('src', '/readable-preview.png')
     expect(screen.queryByRole('link', { name: '查看原 PDF（全部页）' })).not.toBeInTheDocument()
-    expect(detail).not.toHaveTextContent('电子 PDF 自动识别')
-    expect(detail).not.toHaveTextContent('全部票据已核对，可以提交或导出')
-    expect(saveButton.compareDocumentPosition(preview) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /保存发票信息/ })).not.toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText(/^备注/), { target: { value: '自动保存备注' } })
+    await waitFor(() => expect(api.updateBatchItem).toHaveBeenCalledWith(batch.id, pdfItem.id, expect.objectContaining({ note: '自动保存备注' })), { timeout: 1500 })
+    expect(await screen.findByText(`已自动保存“${pdfItem.original_filename}”的改动。`)).toBeInTheDocument()
+  })
+
+  it('does not repeatedly retry a failed automatic detail save until the user edits again', async () => {
+    const pdfItem: BatchItem = { ...autoItem, media_type: 'application/pdf', recognition_method: 'pdf_text', requires_manual_review: false }
+    api.updateBatchItem.mockRejectedValue(new Error('保存服务暂不可用'))
+    renderLoaded({ batch, items: [pdfItem], exceptions: [] })
+    await uploadFile()
+    openDetail(pdfItem.original_filename)
+
+    fireEvent.change(screen.getByLabelText(/^备注/), { target: { value: '第一次改动' } })
+    expect(await screen.findByText('保存服务暂不可用', {}, { timeout: 1500 })).toBeInTheDocument()
+    await new Promise((resolve) => setTimeout(resolve, 900))
+    expect(api.updateBatchItem).toHaveBeenCalledTimes(1)
+
+    fireEvent.change(screen.getByLabelText(/^备注/), { target: { value: '第二次改动' } })
+    await waitFor(() => expect(api.updateBatchItem).toHaveBeenCalledTimes(2), { timeout: 1500 })
   })
 
   it('keeps side columns independently scrollable and follows middle-column scroll deltas', async () => {
@@ -809,7 +831,7 @@ describe('Workbench', () => {
     const input = uploadInput()
     fireEvent.change(input, { target: { files: [
       new File(['invoice'], '出租车发票.pdf', { type: 'application/pdf' }),
-      new File(['itinerary'], '出租车行程单.pdf', { type: 'application/pdf' }),
+      new File(['itinerary'], '待服务器识别文件.pdf', { type: 'application/pdf' }),
     ] } })
     fireEvent.click(screen.getByRole('button', { name: '创建批次并自动分类' }))
 
@@ -1036,7 +1058,7 @@ describe('Workbench', () => {
     expect(uploadInput()).toBeDisabled()
     expect(screen.getByRole('button', { name: '正在处理…' })).toBeDisabled()
     openDetail(exceptionItem.original_filename)
-    expect(screen.getByRole('button', { name: '保存本章发票的信息' })).toBeDisabled()
+    expect(screen.getByLabelText('金额（元）*')).toBeDisabled()
     fireEvent.click(screen.getByRole('button', { name: '追加并自动分类' }))
     expect(api.uploadBatchItems).not.toHaveBeenCalled()
   })
@@ -1050,7 +1072,7 @@ describe('Workbench', () => {
 
     expect((await screen.findAllByText('删除待重试')).length).toBeGreaterThan(0)
     openDetail(deletingItem.original_filename)
-    expect(screen.getByRole('button', { name: '保存本章发票的信息' })).toBeDisabled()
+    expect(screen.getByLabelText('金额（元）*')).toBeDisabled()
     expect(screen.getByLabelText('报销类目 *')).toBeDisabled()
     fireEvent.click(screen.getByRole('button', { name: `删除文件：${deletingItem.original_filename}` }))
     fireEvent.click(await screen.findByRole('button', { name: '删除发票' }))
@@ -1209,6 +1231,16 @@ describe('Workbench', () => {
     expect(within(screen.getByRole('dialog')).getByRole('link', { name: '查看原 PDF（全部页）' })).toHaveAttribute('href', '/preview.pdf')
     fireEvent.click(screen.getByRole('button', { name: '关闭弹窗' }))
     expect(screen.queryByRole('dialog', { name: `查看发票：${pdfItem.original_filename}` })).not.toBeInTheDocument()
+  })
+
+  it('opens an unrecognized invoice preview directly from its pending card', async () => {
+    renderLoaded({ batch, items: [exceptionItem], exceptions: [exception] })
+    await uploadFile()
+
+    fireEvent.click(screen.getByRole('button', { name: `放大预览：${exceptionItem.original_filename}` }))
+
+    expect(screen.getByRole('dialog', { name: `查看发票：${exceptionItem.original_filename}` })).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: `放大发票预览：${exceptionItem.original_filename}` })).toHaveAttribute('src', '/preview.pdf')
   })
 
   it('shows a retry and original-PDF fallback when the high-resolution preview fails', async () => {
@@ -1477,7 +1509,7 @@ describe('Workbench', () => {
     expect(screen.getByRole('button', { name: '追加并自动分类' })).toBeDisabled()
     expect(screen.getByRole('button', { name: '正在处理…' })).toBeDisabled()
     openDetail(autoItem.original_filename)
-    expect(screen.getByRole('button', { name: '保存本章发票的信息' })).toBeDisabled()
+    expect(screen.getByLabelText('金额（元）*')).toBeDisabled()
   })
 
   it('resolves a single-candidate exception by sending its item type with the default setting', async () => {
@@ -1601,7 +1633,7 @@ describe('Workbench', () => {
     expect(screen.getByText('还不能提交飞书审批')).toBeInTheDocument()
     expect(screen.getByText(/等待当前保存、上传或导出操作完成/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '追加并自动分类' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: '保存本章发票的信息' })).toBeDisabled()
+    expect(screen.getByLabelText('金额（元）*')).toBeDisabled()
     expect(screen.getByRole('button', { name: `删除文件：${autoItem.original_filename}` })).toBeDisabled()
 
     finishDownload(new Blob(['export']))
