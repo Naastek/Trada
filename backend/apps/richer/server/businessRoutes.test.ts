@@ -133,6 +133,9 @@ describe('Richer first vertical business slice', () => {
     }
     await request(appFor(finance, apiSettingsStore)).get('/api/settings/api').expect(403)
     await request(appFor(sales, apiSettingsStore)).patch('/api/settings/api/qwen').send({ enabled: true, apiKey: 'secret-key-value-1234', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen3.7-plus', timeoutMs: 45_000 }).expect(403)
+    const bootstrap = await request(appFor(sales, apiSettingsStore)).get('/api/bootstrap').expect(200)
+    expect(bootstrap.body.contractRecognition).toEqual({ provider: 'qwen', model: 'qwen3.8-max' })
+    expect(JSON.stringify(bootstrap.body)).not.toContain('apiKey')
     const read = await request(appFor(admin, apiSettingsStore)).get('/api/settings/api').expect(200)
     expect(read.body.apiSettings).toEqual(status)
     const updated = await request(appFor(admin, apiSettingsStore)).patch('/api/settings/api/qwen').send({ enabled: true, apiKey: 'secret-key-value-1234', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen3.7-plus', timeoutMs: 45_000 }).expect(200)

@@ -2,7 +2,7 @@ import { HttpError } from './httpError.js'
 import { qwenThinkingParameter } from './qwenModels.js'
 
 export type ContractRecognitionDirection = 'purchase' | 'sale'
-export type ContractRecognitionDocumentType = 'contract' | 'quotation' | 'order'
+export type ContractRecognitionDocumentType = 'contract' | 'addendum' | 'quotation' | 'order'
 export type RecognitionConfidence = 'high' | 'medium' | 'low'
 
 export type RecognizedField = {
@@ -19,6 +19,7 @@ export type RecognizedDirectCost = {
 export type ContractRecognitionResult = {
   fields: {
     contractNumber: RecognizedField
+    orderReference: RecognizedField
     ownEntityName: RecognizedField
     ownEntityTaxId: RecognizedField
     counterpartyName: RecognizedField
@@ -61,7 +62,7 @@ export type QwenContractRecognizerOptions = {
 }
 
 const fieldNames = [
-  'contractNumber', 'ownEntityName', 'ownEntityTaxId', 'counterpartyName', 'counterpartyTaxId',
+  'contractNumber', 'orderReference', 'ownEntityName', 'ownEntityTaxId', 'counterpartyName', 'counterpartyTaxId',
   'signedDate', 'effectiveDate', 'expiryDate', 'currency', 'quantity', 'unitPrice', 'taxBasis',
   'taxRate', 'priceBasis', 'paymentDays', 'executionStartDate', 'executionEndDate',
 ] as const
@@ -83,10 +84,11 @@ confidence 只能是 high、medium、low。直接费用只提取合同明确约�
 必须检查全文任意位置的报价单、价格表、附件和附表。若框架合同正文没有价格，但随附报价单明确给出当前适用条款，应从报价单提取；若存在多份价格、多个适用期间或无法判断哪份当前有效，不得自行拼接或选择，相关字段返回 null 并在 warnings 提醒人工确认。
 “采购/销售方向”始终是上传方自己的业务视角，不得根据文件标题中的“采购合同”、甲方/乙方称谓或对方模板命名反转方向。若提供了我方主体候选，合同一方与候选名称或税号明确匹配时，该方必须填入 ownEntity，另一方填入 counterparty。
 补充协议提到原合同时，signedDate 和 effectiveDate 只取当前上传文件自身的签署、盖章或生效日期；不得把正文引用的原合同签署日期当作当前文件日期。
-资料类型为“报价单”或“订单”时，也要提取其中能直接支持合同草稿的数量、单价、税口径、账期和履行日期；报价单号或订单号不得冒充合同编号，只有原文明确标为合同编号时才填写 contractNumber。
+资料类型为“报价单”或“订单”时，也要提取其中能直接支持合同草稿的数量、单价、税口径、账期和履行日期。订单号、采购订单号、客户订单号或 PO 号填写 orderReference；订单明确约定的单一交货或履行日期填写 executionStartDate。报价单号或订单号不得冒充合同编号，只有原文明确标为合同编号时才填写 contractNumber。非订单资料的 orderReference 返回 null。
 warnings 最多 ${maxRecognitionWarnings} 条，每条不得超过 ${maxWarningLength} 个字符；不要在 warnings 中复述合同原文或 JSON 字段。
+fields 必须额外包含 orderReference，结构与 contractNumber 相同；订单资料按上述规则填写，其他资料返回 null。
 JSON 格式示例：
-{"fields":{"contractNumber":{"value":null,"sourceText":null,"confidence":"low"},"ownEntityName":{"value":null,"sourceText":null,"confidence":"low"},"ownEntityTaxId":{"value":null,"sourceText":null,"confidence":"low"},"counterpartyName":{"value":null,"sourceText":null,"confidence":"low"},"counterpartyTaxId":{"value":null,"sourceText":null,"confidence":"low"},"signedDate":{"value":null,"sourceText":null,"confidence":"low"},"effectiveDate":{"value":null,"sourceText":null,"confidence":"low"},"expiryDate":{"value":null,"sourceText":null,"confidence":"low"},"currency":{"value":null,"sourceText":null,"confidence":"low"},"quantity":{"value":null,"sourceText":null,"confidence":"low"},"unitPrice":{"value":null,"sourceText":null,"confidence":"low"},"taxBasis":{"value":null,"sourceText":null,"confidence":"low"},"taxRate":{"value":null,"sourceText":null,"confidence":"low"},"priceBasis":{"value":null,"sourceText":null,"confidence":"low"},"paymentDays":{"value":null,"sourceText":null,"confidence":"low"},"executionStartDate":{"value":null,"sourceText":null,"confidence":"low"},"executionEndDate":{"value":null,"sourceText":null,"confidence":"low"}},"directCosts":[],"warnings":[]}`
+{"fields":{"contractNumber":{"value":null,"sourceText":null,"confidence":"low"},"orderReference":{"value":null,"sourceText":null,"confidence":"low"},"ownEntityName":{"value":null,"sourceText":null,"confidence":"low"},"ownEntityTaxId":{"value":null,"sourceText":null,"confidence":"low"},"counterpartyName":{"value":null,"sourceText":null,"confidence":"low"},"counterpartyTaxId":{"value":null,"sourceText":null,"confidence":"low"},"signedDate":{"value":null,"sourceText":null,"confidence":"low"},"effectiveDate":{"value":null,"sourceText":null,"confidence":"low"},"expiryDate":{"value":null,"sourceText":null,"confidence":"low"},"currency":{"value":null,"sourceText":null,"confidence":"low"},"quantity":{"value":null,"sourceText":null,"confidence":"low"},"unitPrice":{"value":null,"sourceText":null,"confidence":"low"},"taxBasis":{"value":null,"sourceText":null,"confidence":"low"},"taxRate":{"value":null,"sourceText":null,"confidence":"low"},"priceBasis":{"value":null,"sourceText":null,"confidence":"low"},"paymentDays":{"value":null,"sourceText":null,"confidence":"low"},"executionStartDate":{"value":null,"sourceText":null,"confidence":"low"},"executionEndDate":{"value":null,"sourceText":null,"confidence":"low"}},"directCosts":[],"warnings":[]}`
 
 function objectValue(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null
@@ -143,8 +145,8 @@ const numericEvidenceContexts: Record<RepairableNumericField, { before: RegExp, 
   unitPrice: { before: /(?:含税|未税|合同|采购|销售)?(?:单价|价格|报价)[^。；;\n]{0,24}$/u },
   taxRate: { before: /(?:税率|税点)[^。；;\n]{0,16}$/u },
   paymentDays: {
-    before: /(?:账期|付款期限|支付期限|付款天数)[^。；;\n]{0,24}$/u,
-    after: /^(?:\s*(?:日|天)(?:内)?(?:付款|支付|结清))/u,
+    before: /(?:账期|付款期限|支付期限|付款天数|收款期限|回款期限|收款天数|回款天数)[^。；;\n]{0,24}$/u,
+    after: /^(?:\s*(?:日|天)(?:内)?(?:付款|支付|收款|回款|结清))/u,
   },
 }
 
@@ -246,7 +248,7 @@ export function createQwenContractRecognizer(options: QwenContractRecognizerOpti
   return {
     async recognize({ direction, documentType = 'contract', contractText, documentImages, ownEntityCandidates = [] }) {
       if (Boolean(contractText) === Boolean(documentImages?.length)) throw new HttpError(400, '请仅提供合同页面图像或粘贴文本')
-      const documentTypeLabel = documentType === 'quotation' ? '报价单' : documentType === 'order' ? '订单' : '合同'
+      const documentTypeLabel = documentType === 'addendum' ? '补充协议' : documentType === 'quotation' ? '报价单' : documentType === 'order' ? '订单' : '正式合同'
       const ownEntityContext = ownEntityCandidates.length
         ? `我方主体候选（只用于判断签约双方，不得作为原文证据）：${ownEntityCandidates.map((candidate) => candidate.taxId ? `${candidate.name}（${candidate.taxId}）` : candidate.name).join('；')}。`
         : '未提供我方主体候选，无法确定时请保留低置信度并提示人工核对。'

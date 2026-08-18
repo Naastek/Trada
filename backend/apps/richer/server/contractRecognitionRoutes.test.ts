@@ -18,6 +18,7 @@ function recognitionResult(): ContractRecognitionResult {
   return {
     fields: {
       contractNumber: { value: 'PO-001', sourceText: '合同编号 PO-001', confidence: 'high' },
+      orderReference: emptyField,
       ownEntityName: { value: '集团交易主体', sourceText: '买方 集团交易主体', confidence: 'high' },
       ownEntityTaxId: emptyField,
       counterpartyName: { value: '上游公司', sourceText: '卖方 上游公司', confidence: 'high' },
@@ -70,6 +71,19 @@ describe('Richer contract recognition route', () => {
     expect(response.body.recognition.matches.ownEntityId).toBeTruthy()
     expect(response.body.recognition.matches.partyId).toBeTruthy()
     expect(await repository.listLegalContracts(sales)).toEqual([])
+  })
+
+  it('accepts an explicit addendum type instead of inferring it from the filename', async () => {
+    const recognize = vi.fn(async () => recognitionResult())
+    const response = await request(appFor(sales, { recognize })).post('/api/contract-recognitions').send({
+      dealId,
+      direction: 'purchase',
+      documentType: 'addendum',
+      contractText: '补充协议：原合同的付款账期调整为 45 天。',
+    }).expect(200)
+
+    expect(recognize).toHaveBeenCalledWith(expect.objectContaining({ documentType: 'addendum' }))
+    expect(response.body.recognition.documentType).toBe('addendum')
   })
 
   it('uses own-entity master data to correct counterparty-template wording for a sale document', async () => {

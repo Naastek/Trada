@@ -10,6 +10,7 @@ function responseContent(overrides: Record<string, unknown> = {}) {
   return JSON.stringify({
     fields: {
       contractNumber: field('PO-2026-001', '合同编号：PO-2026-001'),
+      orderReference: field(null, null),
       ownEntityName: field('我方贸易有限公司', '买方：我方贸易有限公司'),
       ownEntityTaxId: field(null, null),
       counterpartyName: field('上游供应商有限公司', '卖方：上游供应商有限公司'),
@@ -36,6 +37,21 @@ function responseContent(overrides: Record<string, unknown> = {}) {
 const contractText = '合同编号：PO-2026-001\n买方：我方贸易有限公司\n卖方：上游供应商有限公司\n签署日期：2026年8月12日\n人民币 含税价 税率13% 出厂价\n数量：100.000吨 单价：80.00元/吨\n收到发票后30日内付款'
 
 describe('Qwen contract recognition', () => {
+  it('requests and parses an order reference without treating it as a contract number', async () => {
+    const fetchImpl = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+      const requestBody = JSON.parse(String(init?.body)) as { messages: Array<{ content: string }> }
+      expect(requestBody.messages[0]?.content).toContain('"orderReference"')
+      expect(requestBody.messages[1]?.content).toContain('以下订单')
+      return new Response(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: responseContent({ contractNumber: field(null), orderReference: field('CUS-ORDER-001', '客户订单号：CUS-ORDER-001') }) } }] }), { status: 200 })
+    })
+    const recognizer = createQwenContractRecognizer({ apiKey: 'key', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen3.7-plus', timeoutMs: 5_000, fetchImpl })
+
+    const result = await recognizer.recognize({ direction: 'sale', documentType: 'order', contractText: '客户订单号：CUS-ORDER-001' })
+
+    expect(result.fields.contractNumber.value).toBeNull()
+    expect(result.fields.orderReference).toEqual({ value: 'CUS-ORDER-001', sourceText: '客户订单号：CUS-ORDER-001', confidence: 'high' })
+  })
+
   it('sends every contract page as a Qwen image input and accepts bounded visual evidence', async () => {
     const fetchImpl = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
       const body = JSON.parse(String(init?.body)) as { messages: Array<{ content: unknown }> }
@@ -97,6 +113,17 @@ describe('Qwen contract recognition', () => {
       contractText,
       ownEntityCandidates: [{ name: '我方贸易有限公司', taxId: null }],
     })
+  })
+
+  it('names an explicitly selected supplemental agreement in the extraction prompt', async () => {
+    const fetchImpl = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as { messages: Array<{ content: string }> }
+      expect(body.messages[1]?.content).toContain('以下补充协议')
+      return new Response(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: responseContent() } }] }), { status: 200 })
+    })
+    const recognizer = createQwenContractRecognizer({ apiKey: 'key', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen3.7-plus', timeoutMs: 5_000, fetchImpl })
+
+    await recognizer.recognize({ direction: 'purchase', documentType: 'addendum', contractText })
   })
 
   it('repairs numeric evidence to an exact token from PDF text instead of discarding a valid value', async () => {
@@ -278,7 +305,7 @@ describe('Qwen contract recognition', () => {
 
   it('caps the final warning list after server-side field validation', async () => {
     const invalidFields = Object.fromEntries([
-      'contractNumber', 'ownEntityName', 'ownEntityTaxId', 'counterpartyName', 'counterpartyTaxId',
+      'contractNumber', 'orderReference', 'ownEntityName', 'ownEntityTaxId', 'counterpartyName', 'counterpartyTaxId',
       'signedDate', 'effectiveDate', 'expiryDate', 'currency', 'quantity', 'unitPrice', 'taxBasis',
       'taxRate', 'priceBasis', 'paymentDays', 'executionStartDate', 'executionEndDate',
     ].map((name) => [name, field(`invalid-${name}`, `不存在的证据-${name}`)]))
@@ -289,5 +316,17 @@ describe('Qwen contract recognition', () => {
 
     expect(result.warnings).toHaveLength(10)
     expect(new Set(result.warnings).size).toBe(10)
+  })
+
+  it('accepts sales collection wording as evidence for the collection term', async () => {
+    const salesText = '销售合同\n回款期限 30 天\n客户应在30天内回款'
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify({
+      choices: [{ finish_reason: 'stop', message: { content: responseContent({ paymentDays: field('30', '回款期限 30 天') }) } }],
+    }), { status: 200 }))
+    const recognizer = createQwenContractRecognizer({ apiKey: 'key', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen3.7-plus', timeoutMs: 5_000, fetchImpl })
+
+    const result = await recognizer.recognize({ direction: 'sale', contractText: salesText })
+
+    expect(result.fields.paymentDays).toEqual({ value: '30', sourceText: '30', confidence: 'high' })
   })
 })

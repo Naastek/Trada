@@ -2,7 +2,7 @@ import { TRADA_API_BASE_PATHS } from '@trada/shared/runtimeTopology'
 
 export type RicherRole = 'admin' | 'finance' | 'sales'
 export type PartyRole = 'customer' | 'supplier' | 'carrier'
-export type RecognitionDocumentType = 'contract' | 'quotation' | 'order'
+export type RecognitionDocumentType = 'contract' | 'addendum' | 'quotation' | 'order'
 export type Currency = 'CNY' | 'USD' | 'HKD' | 'EUR'
 export type Category = { id: string; name: string; status: 'active' | 'inactive' }
 export type OwnEntity = { id: string; name: string; shortName: string | null; taxId: string | null; status: 'active' | 'inactive'; createdAt: string; updatedAt: string }
@@ -24,7 +24,7 @@ export type ContractRecognition = {
   dealId: string
   direction: 'purchase' | 'sale'
   documentType?: RecognitionDocumentType
-  fields: Record<'contractNumber' | 'ownEntityName' | 'ownEntityTaxId' | 'counterpartyName' | 'counterpartyTaxId' | 'signedDate' | 'effectiveDate' | 'expiryDate' | 'currency' | 'quantity' | 'unitPrice' | 'taxBasis' | 'taxRate' | 'priceBasis' | 'paymentDays' | 'executionStartDate' | 'executionEndDate', RecognizedContractField>
+  fields: Record<'contractNumber' | 'orderReference' | 'ownEntityName' | 'ownEntityTaxId' | 'counterpartyName' | 'counterpartyTaxId' | 'signedDate' | 'effectiveDate' | 'expiryDate' | 'currency' | 'quantity' | 'unitPrice' | 'taxBasis' | 'taxRate' | 'priceBasis' | 'paymentDays' | 'executionStartDate' | 'executionEndDate', RecognizedContractField>
   directCosts: Array<{ label: RecognizedContractField; amount: RecognizedContractField }>
   warnings: string[]
   provider: 'qwen'
@@ -57,7 +57,7 @@ export type ApiSettingsConnection = { ok: true; provider: 'qwen'; model: string;
 export type DealTermsInput = { taxBasis: 'tax_inclusive' | 'tax_exclusive'; purchasePartyId: string; salePartyId: string; purchaseUnitPrice: string; saleUnitPrice: string; purchaseTaxRate: string; saleTaxRate: string; purchasePriceBasis: 'delivered' | 'ex_works'; salePriceBasis: 'delivered' | 'ex_works'; purchasePaymentDays?: number; salePaymentDays?: number; directCosts?: Array<{ label: string; amount: string }> }
 export type ContractCommercialInput = { ownEntityId: string; partyId: string; customerTitleId?: string; currency?: Currency; quantity?: string; unitPrice?: string; taxBasis?: 'tax_inclusive' | 'tax_exclusive'; taxRate?: string; priceBasis?: 'delivered' | 'ex_works'; paymentDays?: number; executionStartDate?: string; executionEndDate?: string; directCosts?: Array<{ label: string; amount: string }> }
 
-export type Bootstrap = { actor: Actor; capabilities: Capabilities; currencies: Currency[]; taxBasisRequired: true; profiles: OwnerProfile[]; customerGroups: CustomerGroup[]; parties: Party[]; categories: Category[]; ownEntities: OwnEntity[]; products: Product[]; deals: TradeDeal[]; legalContracts: LegalContract[]; executions: Execution[]; freightOrders: FreightOrder[]; settlementPeriods: SettlementPeriod[]; documents: BusinessDocument[]; reporting: ReportingSummary; audit: AuditEvent[] }
+export type Bootstrap = { actor: Actor; capabilities: Capabilities; contractRecognition: { provider: 'qwen'; model: string } | null; currencies: Currency[]; taxBasisRequired: true; profiles: OwnerProfile[]; customerGroups: CustomerGroup[]; parties: Party[]; categories: Category[]; ownEntities: OwnEntity[]; products: Product[]; deals: TradeDeal[]; legalContracts: LegalContract[]; executions: Execution[]; freightOrders: FreightOrder[]; settlementPeriods: SettlementPeriod[]; documents: BusinessDocument[]; reporting: ReportingSummary; audit: AuditEvent[] }
 
 export class ApiError extends Error {
   constructor(message: string, readonly status: number) { super(message); this.name = 'ApiError' }
@@ -102,6 +102,10 @@ export const richerApi = {
     const raw = requiredRecord(await request<unknown>('/bootstrap'), 'bootstrap')
     const actor = requiredValue<Actor>(raw.actor, 'actor')
     const capabilities = requiredValue<Capabilities>(raw.capabilities, 'capabilities')
+    const contractRecognitionRaw = raw.contractRecognition == null ? null : requiredRecord(raw.contractRecognition, 'contractRecognition')
+    const contractRecognition = contractRecognitionRaw
+      ? { provider: requiredValue<'qwen'>(contractRecognitionRaw.provider, 'contractRecognition.provider'), model: requiredValue<string>(contractRecognitionRaw.model, 'contractRecognition.model') }
+      : null
     const [profiles, customerGroups, parties, categories, ownEntities, products, deals, legalContracts, executions, freightOrders, settlementPeriods, documents, reporting, audit] = await Promise.all([
       capabilities.assignDealOwners ? this.profiles() : Promise.resolve([]), this.customerGroups(), this.parties(), this.categories(), this.ownEntities(), this.products(), this.deals(), this.legalContracts(), this.executions(), this.freightOrders(), this.settlementPeriods(), this.documents(), this.reporting(),
       this.audit().catch((error: unknown) => {
@@ -109,7 +113,7 @@ export const richerApi = {
         throw error
       }),
     ])
-    return { actor, capabilities, currencies: requiredArray<Currency>(raw.currencies, 'currencies'), taxBasisRequired: requiredValue<true>(raw.taxBasisRequired, 'taxBasisRequired'), profiles, customerGroups, parties, categories, ownEntities, products, deals, legalContracts, executions, freightOrders, settlementPeriods, documents, reporting, audit }
+    return { actor, capabilities, contractRecognition, currencies: requiredArray<Currency>(raw.currencies, 'currencies'), taxBasisRequired: requiredValue<true>(raw.taxBasisRequired, 'taxBasisRequired'), profiles, customerGroups, parties, categories, ownEntities, products, deals, legalContracts, executions, freightOrders, settlementPeriods, documents, reporting, audit }
   },
   profiles: async () => listEnvelope<OwnerProfile>(await request<unknown>('/profiles'), 'profiles'),
   parties: async () => listEnvelope<Party>(await request<unknown>('/parties'), 'parties'),

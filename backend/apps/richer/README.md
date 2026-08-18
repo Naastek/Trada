@@ -97,7 +97,7 @@ Richer administrators configure Qwen from the app's independent “系统设置�
 
 Richer does not run local OCR. PNG and JPEG inputs are orientation-normalized and size-bounded, then sent directly to Qwen as Base64 image inputs. PDFs are bounded to 8 pages and rendered to page images on the Richer server, then every page is sent directly to the selected Qwen model in order. Page rendering does not extract embedded text and does not invoke Tesseract. The upload remains limited to 10 MB; invalid and over-page-limit files are rejected before calling Qwen.
 
-The endpoint accepts exactly one source: pasted text, or a Base64-encoded PDF/PNG/JPEG file. Recognition source files are transient input and are not archived as contract evidence; the user must select a formal main contract separately.
+The endpoint accepts exactly one source: pasted text, or a Base64-encoded PDF/PNG/JPEG file. Recognition itself is review-only. In the contract intake UI, the selected upload is reused for recognition and then archived under the explicitly selected file type when the draft is saved; no second upload is required.
 
 ```json
 {
@@ -117,7 +117,7 @@ The endpoint accepts exactly one source: pasted text, or a Base64-encoded PDF/PN
 }
 ```
 
-The request identifies the upload mode (`contract`, `quotation`, or `order`) and the business direction from the uploader's perspective. Richer supplies active own-entity names to the model, corrects reversed parties when a known own entity is found in the counterparty slot, and deterministically matches the other party as the direction's customer or supplier. It returns visual-input provenance plus structured fields with short source evidence and confidence. Model output is never trusted as an ID, never writes business data, and never activates a Legal Contract; every suggestion remains editable before application.
+The request identifies the upload type (`contract`, `addendum`, `quotation`, or `order`) and the business direction from the uploader's perspective. Formal contracts and addenda are explicit choices and are never inferred from the filename. Order recognition may suggest fields for the current draft, while the archived order remains supporting execution evidence rather than a replacement for a formal contract or price revision. Richer supplies active own-entity names to the model, corrects reversed parties when a known own entity is found in the counterparty slot, and deterministically matches the other party as the direction's customer or supplier. It returns visual-input provenance plus structured fields with short source evidence and confidence. Model output is never trusted as an ID, never writes business data, and never activates a Legal Contract; every suggestion remains editable before application.
 
 ## Verification
 

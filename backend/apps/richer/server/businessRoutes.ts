@@ -241,8 +241,11 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
     const actor = requireRicherActor(request)
     const manageMasterData = canManageMasterData(actor)
     const settle = canSettle(actor)
-    const recognizeContracts = await recognitionIsConfigured(contractRecognizer)
-    response.json({ actor, capabilities: { manageMasterData, createDeals: true, assignDealOwners: manageMasterData, recordExecutions: true, recordFreight: true, manageContracts: true, manageApiSettings: actor.role === 'admin', contractVisionInput: Boolean(contractVisionPreparer), recognizeContracts, recognizeContractFiles: Boolean(recognizeContracts && contractVisionPreparer), uploadDocuments: true, settle, rebuildReporting: settle, viewAudit: actor.role === 'admin', globalReporting: actor.role !== 'sales' }, currencies: ['CNY', 'USD', 'HKD', 'EUR'], taxBasisRequired: true })
+    const [recognizeContracts, recognitionSettings] = await Promise.all([
+      recognitionIsConfigured(contractRecognizer),
+      apiSettingsStore?.getStatus(),
+    ])
+    response.json({ actor, capabilities: { manageMasterData, createDeals: true, assignDealOwners: manageMasterData, recordExecutions: true, recordFreight: true, manageContracts: true, manageApiSettings: actor.role === 'admin', contractVisionInput: Boolean(contractVisionPreparer), recognizeContracts, recognizeContractFiles: Boolean(recognizeContracts && contractVisionPreparer), uploadDocuments: true, settle, rebuildReporting: settle, viewAudit: actor.role === 'admin', globalReporting: actor.role !== 'sales' }, contractRecognition: recognitionSettings ? { provider: recognitionSettings.provider, model: recognitionSettings.model } : null, currencies: ['CNY', 'USD', 'HKD', 'EUR'], taxBasisRequired: true })
   })
   router.get('/settings/api', async (request: RicherAuthenticatedRequest, response) => {
     const actor = requireRicherActor(request)
@@ -322,7 +325,7 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
     const body = objectValue(request.body)
     const dealId = stringValue(body.dealId, 'dealId', { max: 120 })!
     const direction = enumValue(body.direction, 'direction', ['purchase', 'sale'] as const)
-    const documentType = (body.documentType === undefined ? 'contract' : enumValue(body.documentType, 'documentType', ['contract', 'quotation', 'order'] as const)) as ContractRecognitionDocumentType
+    const documentType = (body.documentType === undefined ? 'contract' : enumValue(body.documentType, 'documentType', ['contract', 'addendum', 'quotation', 'order'] as const)) as ContractRecognitionDocumentType
     const providedText = stringValue(body.contractText, 'contractText', { required: false, max: 60_000 })
     const base64 = stringValue(body.base64, 'base64', { required: false, max: 14_000_000 })
     if (Boolean(providedText) === Boolean(base64)) throw new HttpError(400, '请上传一个合同文件，或粘贴合同文字')
