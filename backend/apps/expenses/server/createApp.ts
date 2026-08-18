@@ -239,9 +239,12 @@ function recognizeTollOcrAmountCents(text: string) {
     const candidates = tollOcrDecimalCandidates(taxExemptDetails[0]!)
     return candidates.length === 1 ? candidates[0]! : null
   }
-  const totalLine = lines.find((line) => /合\s*计/u.test(line) && !line.includes('价税合计'))
-  if (!totalLine) return null
-  const candidates = tollOcrDecimalCandidates(totalLine)
+  const totalCandidates = lines
+    .filter((line) => /合\s*计/u.test(line) && !line.includes('价税合计'))
+    .map(tollOcrDecimalCandidates)
+    .filter((candidates) => candidates.length > 0)
+  if (totalCandidates.length !== 1) return null
+  const candidates = totalCandidates[0]!
   if (candidates.length !== 2) return null
   const [subtotal, tax] = candidates
   if (tax! <= 0 || tax! > subtotal! * 0.2 + 1) return null
