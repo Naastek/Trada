@@ -116,7 +116,7 @@
 .richer-ai-recognition__submit > span { color: var(--color-text-secondary); font-size: 12px; line-height: 1.45; }
 .richer-ai-recognition__actions { flex: 0 0 auto; justify-content: flex-end; }
 .richer-ai-recognition__capabilities { display: flex; min-width: 0; align-items: center; flex-wrap: wrap; gap: 7px; }
-.richer-ai-capability { display: inline-flex; min-height: 28px; align-items: center; gap: 4px; border: 1px solid color-mix(in srgb, var(--color-brand) 24%, var(--color-border-panel)); border-radius: 6px; background: var(--color-surface); color: var(--color-text-secondary); padding: 4px 8px; font-family: var(--font-numeric); font-size: 12px; font-weight: 750; letter-spacing: .01em; }
+.richer-ai-capability { display: inline-flex; min-height: 28px; align-items: center; gap: 4px; border: 1px solid color-mix(in srgb, var(--color-brand) 24%, var(--color-border-panel)); border-radius: 6px; background: var(--color-surface); color: var(--color-text-secondary); padding: 4px 8px; font-family: var(--font-numeric); font-size: 12px; font-weight: 750; letter-spacing: .01em; white-space: nowrap; }
 .richer-ai-capability.is-ready { color: var(--color-heading); }
 .richer-ai-capability.is-ready > svg { color: var(--color-ok); }
 .richer-ai-recognition__configuration { margin: 0; padding-top: 8px; border-top: 1px solid var(--color-divider); color: var(--color-text-secondary); font-size: 12px; line-height: 1.5; }

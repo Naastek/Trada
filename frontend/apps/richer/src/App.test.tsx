@@ -299,7 +299,7 @@ describe('Richer management accounting workspace', () => {
     const recognitionGroup = screen.getByRole('group', { name: 'AI 识别' })
     expect(attachmentGroup).toHaveClass('richer-form-section')
     expect(recognitionGroup).toHaveClass('richer-form-section', 'richer-ai-recognition')
-    expect(screen.getByLabelText('Qwen qwen3.8-max 可用')).toHaveTextContent('Qwen · qwen3.8-max')
+    expect(screen.getByLabelText('qwen3.8-max 可用')).toHaveTextContent('qwen3.8-max')
     expect(screen.getByLabelText('视觉输入 可用')).toBeInTheDocument()
     expect(screen.getByRole('group', { name: '签约双方' }).parentElement).toHaveClass('richer-contract-sections')
     for (const section of ['合同信息', '商业条款', '履行期限与账期', '直接费用']) expect(screen.getByRole('group', { name: section })).toBeInTheDocument()
@@ -366,7 +366,7 @@ describe('Richer management accounting workspace', () => {
     expect(screen.getByRole('option', { name: '补充协议' })).toBeInTheDocument()
     expect(screen.getByRole('option', { name: '报价单' })).toBeInTheDocument()
     expect(screen.getByRole('option', { name: '订单' })).toBeInTheDocument()
-    expect(screen.getByLabelText('Qwen qwen3.8-max 可用')).toHaveTextContent('Qwen · qwen3.8-max')
+    expect(screen.getByLabelText('qwen3.8-max 可用')).toHaveTextContent('qwen3.8-max')
     fireEvent.click(screen.getByRole('option', { name: '订单' }))
     uploadContractForRecognition('订单.pdf')
 
@@ -561,7 +561,7 @@ describe('Richer management accounting workspace', () => {
     mockApi({ [`${API}/bootstrap`]: { ...base, capabilities: { ...base.capabilities, recognizeContracts: false, recognizeContractFiles: false } } }); render(<App />)
     await screen.findByText('预估经营毛利'); fireEvent.click(screen.getByRole('button', { name: '合同台账' })); fireEvent.click(screen.getByRole('button', { name: '新增合同' })); selectContractBusiness()
 
-    expect(screen.getByLabelText('Qwen qwen3.8-max 不可用')).toBeInTheDocument()
+    expect(screen.getByLabelText('qwen3.8-max 不可用')).toBeInTheDocument()
     expect(screen.getByLabelText('视觉输入 不可用')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'AI 识别上传文件' })).toBeDisabled()
     expect(screen.getByText('识别服务暂不可用')).toBeInTheDocument()
