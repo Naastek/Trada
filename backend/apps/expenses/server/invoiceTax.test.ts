@@ -35,6 +35,24 @@ describe('invoice tax recognition', () => {
     })
   })
 
+  it('recognizes tax when the standalone subtotal label follows the total label', () => {
+    const text = [
+      '电子发票（增值税专用发票）',
+      '项目名称 金额 税率/征收率 税额',
+      '*生产生活服务*住宿费 501.47 1% 5.01',
+      '价税合计（大写）',
+      '合计',
+      '（小写）',
+      '伍佰零陆圆肆角捌分 ¥506.48',
+      '501.47 ¥ 5.01 ¥',
+    ].join('\n')
+
+    expect(recognizeInvoiceTax(text, 50_648)).toEqual({
+      invoiceType: '增值税专用发票',
+      taxAmountCents: 501,
+    })
+  })
+
   it('recognizes a sub-yuan total and tax without confusing item values', () => {
     const text = [
       '电子发票（增值税专用发票）',
@@ -67,6 +85,11 @@ describe('invoice tax recognition', () => {
     })
     const ambiguousObjectOrder = '电子发票（增值税专用发票） 合计 价税合计（大写）（小写） 283.02¥16.98¥250.00¥50.00¥叁佰元整 300.00¥'
     expect(recognizeInvoiceTax(ambiguousObjectOrder, 30_000)).toEqual({
+      invoiceType: '增值税专用发票',
+      taxAmountCents: null,
+    })
+    const ambiguousReorderedSubtotal = '电子发票（增值税专用发票） 价税合计（大写） 合计 （小写） 叁佰元整 300.00¥ 283.02¥ 16.98¥ 250.00¥ 50.00¥'
+    expect(recognizeInvoiceTax(ambiguousReorderedSubtotal, 30_000)).toEqual({
       invoiceType: '增值税专用发票',
       taxAmountCents: null,
     })

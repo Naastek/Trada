@@ -2367,6 +2367,30 @@ describe('PassAuth UI', () => {
     expect(createButton).toHaveFocus()
   })
 
+  it('closes a shared Modal from its backdrop without treating panel clicks as outside clicks', async () => {
+    const user = userEvent.setup()
+    const onClose = vi.fn()
+    render(<Modal open title="遮罩关闭测试" onClose={onClose}><button type="button">弹窗操作</button></Modal>)
+
+    const dialog = screen.getByRole('dialog', { name: '遮罩关闭测试' })
+    await user.click(within(dialog).getByRole('button', { name: '弹窗操作' }))
+    expect(onClose).not.toHaveBeenCalled()
+
+    await user.click(dialog.parentElement!)
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not close a non-dismissible shared Modal from its backdrop', async () => {
+    const user = userEvent.setup()
+    const onClose = vi.fn()
+    render(<Modal hideCloseButton open title="不可关闭测试" onClose={onClose}><button type="button">继续处理</button></Modal>)
+
+    const dialog = screen.getByRole('dialog', { name: '不可关闭测试' })
+    await user.click(dialog.parentElement!)
+
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
   it('gives overlapping confirmation requests fresh text state, identity, focus, and settlement', async () => {
     const user = userEvent.setup()
     const onSettled = vi.fn()

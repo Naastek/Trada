@@ -383,6 +383,37 @@ describe('Expenses API', () => {
     expect(extractInvoiceAmountCents(tollPdfObjectOrder.replace('叁圆捌角整', '壹亿零壹元整'))).toBeNull()
   })
 
+  it('recovers toll totals from the constrained OCR table when the uppercase total is unreadable', () => {
+    const taxExempt = [
+      '电子发票（普通发票） 通行费',
+      '项目名称 车牌号 车辆类型 通行日期起 通行日期止 金额 税率/征收率 税额',
+      '*生产生活服务*代收通行费 沪ACM6892 客车 20260731 20260731 27. 55 不征税',
+      '合计 妇7.55',
+    ].join('\n')
+    const taxed = [
+      '电子发票（普通发票） 通行费',
+      '项目名称 车牌号 车辆类型 通行日期起 通行日期止 金额 税率/征收率 税额',
+      '*生产生活服务*通行费 沪ACM5892 客车 20260727 20260727 6. 08 3% 0. 18',
+      '合计 6. 08 ¥0. 18',
+    ].join('\n')
+    const taxExemptWithReadableTotal = [
+      '电子发票（普通发票） 通行费',
+      '项目名称 车牌号 车辆类型 通行日期起 通行日期止 金额 税率/征收率 税额',
+      '*生产生活服务*代收通行费 沪ACM6892 客车 20260802 20260803 19.41 不征税',
+      '合计 #19.41',
+    ].join('\n')
+
+    expect(recognizeInvoiceAmount(taxExempt)).toEqual({ amountCents: 2755, status: 'verified' })
+    expect(recognizeInvoiceAmount(taxed)).toEqual({ amountCents: 626, status: 'verified' })
+    expect(recognizeInvoiceAmount(taxExemptWithReadableTotal)).toEqual({ amountCents: 1941, status: 'verified' })
+    expect(extractInvoiceAmountCents(taxExempt.replace('27. 55 不征税', '27. 55 19. 41 不征税'))).toBeNull()
+    expect(extractInvoiceAmountCents(taxExempt.replace('合计 妇7.55', '*生产生活服务*代收通行费 沪ACM6892 客车 20260802 20260803 19.41 不征税\n合计 46.96'))).toBeNull()
+    expect(extractInvoiceAmountCents(taxed.replace('合计 6. 08 ¥0. 18', '合计 6. 08'))).toBeNull()
+    expect(extractInvoiceAmountCents(taxed.replace('合计 6. 08 ¥0. 18', '合计 6. 08 ¥0. 18 ¥9.99'))).toBeNull()
+    expect(extractInvoiceAmountCents(taxed.replace('合计 6. 08 ¥0. 18', '合计 6.08 2026.07'))).toBeNull()
+    expect(extractInvoiceAmountCents(taxed.replace('电子发票', '车辆费用台账'))).toBeNull()
+  })
+
   it('cross-checks a legacy tax PDF whose text layer omits the total labels', () => {
     const legacyTaxPdfText = 'https://shenzhen.chinatax.gov.cn/ 144032609110 12781947 *生产生活服务*餐费 ¥417.92 ¥25.08 ¥443.00 肆佰肆拾叁圆整'
     expect(extractInvoiceAmountCents(legacyTaxPdfText)).toBe(44300)

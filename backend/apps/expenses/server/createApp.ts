@@ -18,7 +18,7 @@ import { HttpError } from './httpError.js'
 import { sortInvoicesByIssueDate } from './invoiceDate.js'
 import { recognizeInvoiceTax } from './invoiceTax.js'
 import type { ExpensesFeishuIntegration } from './feishuIntegration.js'
-import { extractImageText, extractPdfText, InvalidPdfError, PdfOcrError, type OcrPage } from './pdfTextExtractor.js'
+import { extractImageText, extractPdfText, hasTollInvoiceTable, InvalidPdfError, isTollInvoiceText, PdfOcrError, type OcrPage } from './pdfTextExtractor.js'
 import { PdfPreviewError, renderPdfPageWithPoppler } from './pdfPreviewRenderer.js'
 import { extractRailwayTicketFareCents, isRailwayElectronicTicketText } from './railwayTicket.js'
 import { builtInItemTypeSet, builtInRuleSet, classify, LEGACY_CATEGORY_MAP, MAX_CLASSIFICATION_TEXT_CHARS, REVIEW_DIR, UNREADABLE_DIR, type ClassificationResult } from './ruleEngine.js'
@@ -224,12 +224,40 @@ function recognizeCrossCheckedCurrencyAmount(text: string): InvoiceAmountRecogni
   if (verifiedCandidates.length === 1) return { amountCents: verifiedCandidates[0]!, status: 'verified' }
   return { amountCents: null, status: uppercaseCandidates.length > 0 && lowercaseCandidates.length > 0 ? 'mismatch' : 'missing' }
 }
+function tollOcrDecimalCandidates(line: string) {
+  const normalized = line.normalize('NFKC').replace(/(\d)\s*[.．]\s*(\d{1,2})(?!\d)/gu, '$1.$2')
+  return [...new Set([...normalized.matchAll(/(?:^|[^\d])(\d{1,8}\.\d{1,2})(?!\d)/gu)]
+    .map((match) => Math.round(Number(match[1]) * 100))
+    .filter((value) => Number.isSafeInteger(value) && value >= 0 && value <= MAX_INVOICE_AMOUNT_CENTS))]
+}
+function recognizeTollOcrAmountCents(text: string) {
+  if (!isTollInvoiceText(text)) return null
+  const lines = text.split(/\r?\n/gu)
+  const taxExemptDetails = lines.filter((line) => line.includes('通行费') && /不\s*征\s*税/u.test(line) && !line.includes('项目名称'))
+  if (taxExemptDetails.length > 0) {
+    if (taxExemptDetails.length !== 1) return null
+    const candidates = tollOcrDecimalCandidates(taxExemptDetails[0]!)
+    return candidates.length === 1 ? candidates[0]! : null
+  }
+  const totalLine = lines.find((line) => /合\s*计/u.test(line) && !line.includes('价税合计'))
+  if (!totalLine) return null
+  const candidates = tollOcrDecimalCandidates(totalLine)
+  if (candidates.length !== 2) return null
+  const [subtotal, tax] = candidates
+  if (tax! <= 0 || tax! > subtotal! * 0.2 + 1) return null
+  const total = subtotal! + tax!
+  return total <= MAX_INVOICE_AMOUNT_CENTS ? total : null
+}
 export function recognizeInvoiceAmount(text: string): InvoiceAmountRecognition {
   const normalized = text.normalize('NFKC').replace(/[，,]/gu, '').replace(/\s+/gu, '')
   const railwayFareCents = extractRailwayTicketFareCents(text)
   if (railwayFareCents !== null) return { amountCents: railwayFareCents, status: 'verified' }
   const totalIndex = normalized.indexOf('价税合计')
-  if (totalIndex < 0) return normalized.includes('chinatax.gov.cn/') ? recognizeCrossCheckedCurrencyAmount(normalized) : { amountCents: null, status: 'missing' }
+  if (totalIndex < 0) {
+    const tollOcrAmountCents = recognizeTollOcrAmountCents(text)
+    if (tollOcrAmountCents !== null) return { amountCents: tollOcrAmountCents, status: 'verified' }
+    return normalized.includes('chinatax.gov.cn/') ? recognizeCrossCheckedCurrencyAmount(normalized) : { amountCents: null, status: 'missing' }
+  }
   const totalLine = normalized.slice(totalIndex, totalIndex + 600)
   const uppercaseLabel = totalLine.indexOf('大写')
   const lowercaseLabel = totalLine.indexOf('小写', Math.max(uppercaseLabel + 2, 0))
@@ -250,7 +278,7 @@ export function recognizeInvoiceAmount(text: string): InvoiceAmountRecognition {
   const valuesAfterLabels = totalLine.slice(lowercaseLabel + 2)
   const crossChecked = recognizeCrossCheckedCurrencyAmount(valuesAfterLabels)
   if (crossChecked.amountCents !== null || crossChecked.status === 'mismatch') return crossChecked
-  const tollInvoiceStructure = ['车牌号', '车辆类型', '通行日期起', '通行日期止'].every((marker) => normalized.includes(marker))
+  const tollInvoiceStructure = hasTollInvoiceTable(normalized)
   const uppercaseCandidates = uppercaseAmountCandidates(valuesAfterLabels)
   if (tollInvoiceStructure && uppercaseCandidates.length === 1) return { amountCents: uppercaseCandidates[0]!, status: 'uppercase_verified' }
   return crossChecked

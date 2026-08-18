@@ -354,6 +354,24 @@ describe('Expenses rule repository', () => {
     expect(() => repository.createBatch('新工作台批次', actor)).not.toThrow()
   })
 
+  it('keeps automatic amount verification when a full-form save resends the unchanged amount', async () => {
+    directory = await mkdtemp(join(tmpdir(), 'expenses-repository-'))
+    repository = createRepository({ sqlitePath: join(directory, 'rules.sqlite') })
+    const actor = { authUserId: 'operator-1', displayName: 'Operator' }
+    const batch = repository.createBatch('自动金额状态', actor)
+    repository.addBatchItems(batch.id, actor.authUserId, [{
+      id: 'verified-item', kind: 'invoice', originalFilename: 'verified.pdf', storedPath: '/tmp/verified.pdf', storedSizeBytes: 1,
+      mediaType: 'application/pdf', recognitionMethod: 'pdf_text', contentSha256: 'verified-item', invoiceIdentity: null,
+      extractedText: '价税合计（大写）贰拾玖圆陆角捌分（小写）¥29.68', extractedTextExcerpt: '价税合计 ¥29.68',
+      classificationCategory: '其他', classificationStatus: 'auto', amountCents: 2968, amountVerificationStatus: 'verified', reimbursementPerson: actor.displayName,
+    }], actor)
+
+    expect(repository.updateBatchItem(batch.id, 'verified-item', { classification_category: '交通费', amount: 29.68 }, actor).item)
+      .toMatchObject({ classification_category: '交通费', amount_cents: 2968, amount_verification_status: 'verified' })
+    expect(repository.updateBatchItem(batch.id, 'verified-item', { amount: 29.69 }, actor).item)
+      .toMatchObject({ amount_cents: 2969, amount_verification_status: 'manual' })
+  })
+
   it('marks and deletes all workbench drafts together without touching submitted approvals', async () => {
     directory = await mkdtemp(join(tmpdir(), 'expenses-repository-'))
     repository = createRepository({ sqlitePath: join(directory, 'rules.sqlite') })

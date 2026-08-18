@@ -46,19 +46,21 @@ function taxFromTotals(text: string, totalAmountCents: number | null) {
   const totalIndex = normalized.indexOf('价税合计')
   if (totalIndex < 0) return null
   const subtotalIndex = normalized.lastIndexOf('合计', totalIndex - 1)
-  if (subtotalIndex < 0) return null
-  const candidates = decimalAmountCandidates(normalized.slice(subtotalIndex + 2, totalIndex))
-  if (candidates.length >= 2) {
-    const amountBeforeTax = candidates.at(-2)!
-    const taxAmount = candidates.at(-1)!
-    if (amountBeforeTax + taxAmount === totalAmountCents) return taxAmount
+  if (subtotalIndex >= 0) {
+    const candidates = decimalAmountCandidates(normalized.slice(subtotalIndex + 2, totalIndex))
+    if (candidates.length >= 2) {
+      const amountBeforeTax = candidates.at(-2)!
+      const taxAmount = candidates.at(-1)!
+      if (amountBeforeTax + taxAmount === totalAmountCents) return taxAmount
+    }
   }
 
   // Some PDF text layers emit the total labels before the visible summary
-  // values. Currency markers remain attached to the subtotal, tax, and total,
-  // so recover the only subtotal/tax pair that exactly equals the verified total.
+  // values, and may even emit the standalone subtotal label after 价税合计.
+  // Currency markers remain attached to the subtotal, tax, and total, so
+  // recover the only subtotal/tax pair that equals the verified total.
   return uniqueTaxFromTotalParts(
-    currencyAmountCandidates(normalized.slice(subtotalIndex, totalIndex + 1_200)),
+    currencyAmountCandidates(normalized.slice(subtotalIndex >= 0 ? subtotalIndex : totalIndex, totalIndex + 1_200)),
     totalAmountCents,
   )
 }

@@ -59,6 +59,20 @@ export function hasUsablePdfText(text: string) {
   return meaningfulCharacterCount(text) >= 80 || (meaningfulCharacterCount(text) >= 12 && signalCount >= 2)
 }
 
+export function hasTollInvoiceTable(text: string) {
+  const normalized = text.normalize('NFKC').replace(/\s+/gu, '')
+  return ['车牌号', '车辆类型', '通行日期起', '通行日期止'].every((marker) => normalized.includes(marker))
+}
+
+export function isTollInvoiceText(text: string) {
+  const normalized = text.normalize('NFKC').replace(/\s+/gu, '')
+  return hasTollInvoiceTable(normalized) && normalized.includes('电子发票') && normalized.includes('通行费')
+}
+
+export function shouldUsePopplerForInvoiceOcr(text: string) {
+  return shouldOcrRailwayInvoiceText(text) || isTollInvoiceText(text)
+}
+
 export function normalizeOcrText(text: string) {
   return text.replace(/(?<=\p{Script=Han})\s+(?=\p{Script=Han})/gu, '').trim()
 }
@@ -284,7 +298,12 @@ export async function terminatePdfOcrWorker() {
   pendingExtractionJobs = 0
 }
 
-export async function extractPdfText(input: Buffer | string, ocrPage: OcrPage = recognizeChineseInvoicePage, filename = ''): Promise<PdfTextExtraction> {
+export async function extractPdfText(
+  input: Buffer | string,
+  ocrPage: OcrPage = recognizeChineseInvoicePage,
+  filename = '',
+  renderers: { standard?: typeof renderPdfPage; poppler?: typeof renderPdfPageWithPoppler } = {},
+): Promise<PdfTextExtraction> {
   return queueExtractionJob(async () => {
     try {
       const data = typeof input === 'string' ? await readFile(input) : input
@@ -296,7 +315,12 @@ export async function extractPdfText(input: Buffer | string, ocrPage: OcrPage = 
       const forceRailwayOcr = shouldOcrRailwayInvoiceText(embeddedWithOverlay)
       if (!forceRailwayOcr && hasUsablePdfText(embeddedWithOverlay)) return { text: embeddedWithOverlay, method: 'pdf_text', pagesProcessed: pagesTotal, pagesTotal, truncated: false }
 
-      const ocr = await extractWithOcr(data, pagesTotal, ocrPage, forceRailwayOcr ? renderPdfPageWithPoppler : renderPdfPage)
+      const ocr = await extractWithOcr(
+        data,
+        pagesTotal,
+        ocrPage,
+        shouldUsePopplerForInvoiceOcr(embeddedWithOverlay) ? (renderers.poppler ?? renderPdfPageWithPoppler) : (renderers.standard ?? renderPdfPage),
+      )
       const text = [embeddedWithOverlay, ocr.text].filter(Boolean).join('\n')
       return {
         text,

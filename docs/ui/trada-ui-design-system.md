@@ -268,7 +268,7 @@ Stoka 标准业务表格统一使用 `frontend/apps/stoka/src/components/TableSy
     - **不提供新增的边界**：固定枚举（状态、方向、币种、含税/不含税、系统角色）、筛选器、只读历史引用、权限目录、外部系统同步选项，以及当前用户无创建权限的数据源，不显示装饰性或不可用的“＋”。如果新增动作属于另一个 App，使用明确的导航动作，不在当前表单伪造本地新增。
   - `@trada/ui/layout`：`Stack`（`compact`）、`PageActions`、`RowActions`、`TableActions`、`ChipList` / `Chip`。
   - `@trada/ui/table`：`TableEmptyState`（保留表头时唯一的空数据表体表达）与 `DataTableColumnGroup`（普通运营表的列宽几何）；不承载业务行、查询、筛选、排序或权限。
-  - `@trada/ui/surfaces`：`Page`（**所有应用页头和页面纵向节奏的唯一来源**，见下「页头单一来源与显示规则」）、`Section`（>=2 个相关面板的外部分组标题唯一模式）、`Panel` / `CollapsiblePanel`、`Modal` / `ModalActions` / `ConfirmDialog` / `useConfirmDialog`（通用确认/编辑弹窗一律走共享 Modal，禁止手写 dialog 或调用 `window.confirm`；只有浏览器同步离页/`beforeunload` 契约允许保留原生确认）。共享 Modal 负责初始聚焦、Tab 焦点约束、允许时 Escape 关闭和关闭后恢复触发点；业务专用抽屉如 Seal PDF 工作区除外。
+  - `@trada/ui/surfaces`：`Page`（**所有应用页头和页面纵向节奏的唯一来源**，见下「页头单一来源与显示规则」）、`Section`（>=2 个相关面板的外部分组标题唯一模式）、`Panel` / `CollapsiblePanel`、`Modal` / `ModalActions` / `ConfirmDialog` / `useConfirmDialog`（通用确认/编辑弹窗一律走共享 Modal，禁止手写 dialog 或调用 `window.confirm`；只有浏览器同步离页/`beforeunload` 契约允许保留原生确认）。共享 Modal 负责初始聚焦、Tab 焦点约束、允许时 Escape 或点击弹窗外遮罩关闭，以及关闭后恢复触发点；隐藏关闭按钮的不可关闭状态默认同时禁用 Escape 与遮罩关闭。业务专用抽屉如 Seal PDF 工作区除外。
   - `@trada/ui/shell`：`AppSwitchMenu`（软件切换菜单）、`SidebarCollapseButton`（统一侧栏折叠按钮）、`PermissionDebugFloatingNotice`（模拟账号提示条）。
   - `@trada/ui/states`：`LoadingState` / `EmptyState` / `ErrorState` / `SuccessState`（加载/空/错误/成功统一状态表达）、`PermissionGate`（`allowed` + `fallback`，统一权限显隐；前端隐藏不替代后端鉴权）。
   - `@trada/ui/toast`：`ToastProvider` / `createToastDispatcher`（七应用唯一的瞬时通知队列、视口、层级、动效和生命周期实现；调用边界见下「瞬时通知与持久状态」）。

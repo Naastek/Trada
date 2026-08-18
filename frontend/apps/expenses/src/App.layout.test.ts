@@ -37,10 +37,21 @@ describe('Expenses workbench desktop layout', () => {
     expect(css).toMatch(/\.workbench-itinerary-list li \{[^}]*grid-template-columns: minmax\(0, 1fr\) auto auto;/)
   })
 
+  it('preserves special VAT identity together with queue and board selection states', () => {
+    expect(css).toMatch(/\.workbench-queue__row--special-vat\.workbench-queue__row--checked \{[^}]*background: #dcecf6;[^}]*0 0 0 1px var\(--color-brand\);/)
+    expect(css).toMatch(/\.workbench-item--special-vat\.workbench-item--selected, \.workbench-item--special-vat\.workbench-item--checked \{[^}]*background: #dcecf6;[^}]*0 0 0 1px var\(--color-brand\);/)
+  })
+
   it('keeps the review toolbar and category tabs inside narrow workspaces', () => {
+    expect(css).toMatch(/\.workbench-category-tabs \{[^}]*display: grid;[^}]*grid-template-columns: repeat\(auto-fit, minmax\(118px, 1fr\)\);[^}]*overflow: visible;/)
     expect(css).toMatch(/@media \(max-width: 720px\) \{[\s\S]*?\.workbench-review > header \{[^}]*flex-direction: column;/)
     expect(css).toMatch(/@media \(max-width: 720px\) \{[\s\S]*?\.workbench-category-tabs \{[^}]*grid-template-columns: repeat\(auto-fit, minmax\(82px, 1fr\)\);[^}]*overflow: visible;/)
     expect(css).toMatch(/@media \(max-width: 720px\) \{[\s\S]*?\.workbench-category-tab \{[^}]*min-width: 0;[^}]*max-width: none;/)
+  })
+
+  it('lets the drag overlay inherit the measured source-card size', () => {
+    expect(css).toMatch(/\.workbench-item--overlay \{[^}]*width: var\(--workbench-drag-width\);/)
+    expect(css).not.toMatch(/\.workbench-item--overlay \{[^}]*width: min\(330px/)
   })
 
   it('gives task-specific pages a readable centered content measure', () => {

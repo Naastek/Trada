@@ -4,12 +4,21 @@ import sharp from 'sharp'
 import { describe, expect, it, vi } from 'vitest'
 import { PDFDict, PDFDocument, PDFName, PDFString, StandardFonts } from 'pdf-lib'
 import { renderPdfPageWithPoppler } from './pdfPreviewRenderer.js'
-import { extractDirectUnicodeOverlayText, extractPdfText, hasUsablePdfText, normalizeOcrText, PdfOcrError } from './pdfTextExtractor.js'
+import { extractDirectUnicodeOverlayText, extractPdfText, hasUsablePdfText, normalizeOcrText, PdfOcrError, shouldUsePopplerForInvoiceOcr } from './pdfTextExtractor.js'
 
 async function pdf(text = '') {
   const document = await PDFDocument.create()
   const page = document.addPage()
   if (text) page.drawText(text, { x: 30, y: 700, size: 8, font: await document.embedFont(StandardFonts.Helvetica) })
+  return Buffer.from(await document.save())
+}
+
+async function chinesePdf(text: string) {
+  const document = await PDFDocument.create()
+  document.registerFontkit(fontkit)
+  const page = document.addPage()
+  const font = await document.embedFont(await readFile(new URL('./assets/NotoSansCJKsc-Regular.otf', import.meta.url)), { subset: true })
+  page.drawText(text, { x: 30, y: 700, size: 8, lineHeight: 12, font })
   return Buffer.from(await document.save())
 }
 
@@ -130,10 +139,35 @@ describe('PDF text extraction', () => {
       '合计',
       '价税合计（大写）（小写）',
       '91310112MACXFTQ993 91150104328966618J',
+      '通行费',
       '伍拾陆圆整',
     ].join('\n')
 
     expect(hasUsablePdfText(headerOnly)).toBe(false)
+    expect(shouldUsePopplerForInvoiceOcr(headerOnly)).toBe(true)
+    expect(shouldUsePopplerForInvoiceOcr('电子发票 项目名称 餐饮服务')).toBe(false)
+  })
+
+  it('routes incomplete toll PDFs through Poppler while sparse non-toll PDFs use the standard renderer', async () => {
+    const standard = vi.fn(async () => Buffer.from('standard-render'))
+    const poppler = vi.fn(async () => Buffer.from('poppler-render'))
+    const ocrPage = vi.fn(async (image: Buffer) => image.toString())
+    const tollHeader = [
+      '电子发票（普通发票） 通行费',
+      '项目名称 车牌号 车辆类型 通行日期起 通行日期止 金额 税率/征收率 税额',
+      '合计 价税合计（大写）（小写）',
+    ].join('\n')
+
+    const toll = await extractPdfText(await chinesePdf(tollHeader), ocrPage, '', { standard, poppler })
+    expect(toll.text).toContain('poppler-render')
+    expect(poppler).toHaveBeenCalledOnce()
+    expect(standard).not.toHaveBeenCalled()
+
+    standard.mockClear(); poppler.mockClear(); ocrPage.mockClear()
+    const sparse = await extractPdfText(await pdf('SCAN'), ocrPage, '', { standard, poppler })
+    expect(sparse.text).toContain('standard-render')
+    expect(standard).toHaveBeenCalledOnce()
+    expect(poppler).not.toHaveBeenCalled()
   })
 
   it('recovers direct UTF-16BE item text from a PDF overlay stream', async () => {

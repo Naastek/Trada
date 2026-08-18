@@ -1114,9 +1114,10 @@ export function createRepository({ sqlitePath }: { sqlitePath: string }): Reposi
         if (input.amount !== undefined) {
           if (input.amount !== null && (typeof input.amount !== 'number' || !Number.isFinite(input.amount) || input.amount < 0 || input.amount > 100_000_000)) throw new HttpError(400, '金额必须是 0 到 100000000 之间的数字')
           if (input.amount !== null && Math.abs(input.amount * 100 - Math.round(input.amount * 100)) > 1e-8) throw new HttpError(400, '金额最多只能保留两位小数')
+          const amountCents = input.amount === null ? null : Math.round(input.amount * 100)
           changes.push('amount_cents = ?')
-          params.push(input.amount === null ? null : Math.round(input.amount * 100))
-          changes.push("amount_verification_status = 'manual'")
+          params.push(amountCents)
+          if (amountCents !== item.amount_cents) changes.push("amount_verification_status = 'manual'")
         }
         let invoiceType: InvoiceType | undefined
         if (input.invoice_type !== undefined) {

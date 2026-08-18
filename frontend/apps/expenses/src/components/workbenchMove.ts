@@ -1,3 +1,4 @@
+import { closestCenter, pointerWithin, type CollisionDetection } from '@dnd-kit/core'
 import { reclassifyItem, type Batch, type BatchAttachment, type BatchItem, type Exception, type ReclassifyItemResponse } from '../api/client'
 
 type ReclassifyRequest = (batchId: string, itemId: string, category: string) => Promise<ReclassifyItemResponse>
@@ -5,6 +6,14 @@ export type WorkbenchBatchPayload = { batch: Batch; items: BatchItem[]; attachme
 function errorMessage(value: unknown, fallback: string) { return value instanceof Error ? value.message : fallback }
 
 export function movedBatchItems(items: BatchItem[], itemId: string, category: string) { return items.map((item) => item.id === itemId ? { ...item, classification_category: category, classification_status: item.classification_status === 'exception' ? 'confirmed' : item.classification_status } : item) }
+export function dragSelectionItems(items: BatchItem[], selectedItemIds: ReadonlySet<string>, draggedItemId: string) {
+  if (!selectedItemIds.has(draggedItemId)) return items.filter((item) => item.id === draggedItemId)
+  return items.filter((item) => selectedItemIds.has(item.id))
+}
+export const pointerFirstCollisionDetection: CollisionDetection = (args) => {
+  const pointerCollisions = pointerWithin(args)
+  return pointerCollisions.length ? pointerCollisions : closestCenter(args)
+}
 export function applyReclassificationResponse(current: WorkbenchBatchPayload, response: ReclassifyItemResponse): WorkbenchBatchPayload {
   return { ...current, items: current.items.map((item) => item.id === response.item.id ? response.item : item), exceptions: response.resolvedException ? current.exceptions.filter((exception) => exception.id !== response.resolvedException?.id) : current.exceptions }
 }

@@ -302,6 +302,7 @@ export interface ModalProps {
   className?: string
   hideCloseButton?: boolean
   closeOnEscape?: boolean
+  closeOnBackdrop?: boolean
   titleIcon?: ReactNode
   initialFocusRef?: RefObject<HTMLElement | null>
   backdropClassName?: string
@@ -318,6 +319,7 @@ export function Modal({
   className,
   hideCloseButton = false,
   closeOnEscape = !hideCloseButton,
+  closeOnBackdrop = !hideCloseButton,
   titleIcon,
   initialFocusRef,
   backdropClassName,
@@ -337,6 +339,12 @@ export function Modal({
       className={classNames(['modal-backdrop', backdropClassName])}
       ref={backdropRef}
       role="presentation"
+      onClick={(event) => {
+        backdropProps?.onClick?.(event)
+        if (!event.defaultPrevented && closeOnBackdrop && event.target === event.currentTarget) {
+          onClose()
+        }
+      }}
     >
       <MotionSurface
         as="section"

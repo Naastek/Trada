@@ -1,9 +1,10 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { closestCenter, type CollisionDetection } from '@dnd-kit/core'
 import type { ComponentProps } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ToastProvider } from '@trada/ui/toast'
 import { Workbench } from './Workbench'
-import { applyReclassificationResponse, persistBatchItemReclassification } from './workbenchMove'
+import { applyReclassificationResponse, dragSelectionItems, persistBatchItemReclassification, pointerFirstCollisionDetection } from './workbenchMove'
 import type { Batch, BatchItem, Exception } from '../api/client'
 import { selectChoice } from '../testChoice'
 import { EXPENSES_TOAST_EVENT } from './toastEvents'
@@ -604,6 +605,36 @@ describe('Workbench', () => {
     expect(screen.queryByText('自动识别完成')).not.toBeInTheDocument()
   })
 
+  it('visually marks special VAT invoices in the upload queue and classification board', async () => {
+    const specialInvoice = { ...autoItem, invoice_type: '增值税专用发票' as const }
+    renderLoaded({ batch, items: [specialInvoice], exceptions: [] })
+    await uploadFile()
+
+    const queue = screen.getByRole('complementary', { name: '上传队列' })
+    const queueRow = within(queue).getByText(specialInvoice.original_filename).closest('.workbench-queue__row')
+    const board = screen.getByRole('heading', { name: '分类审核看板' }).closest<HTMLElement>('.workbench-review')!
+    const boardCard = within(board).getByText(specialInvoice.original_filename).closest('.workbench-item')
+
+    expect(queueRow).toHaveClass('workbench-queue__row--special-vat')
+    expect(within(queueRow as HTMLElement).getByText('专票')).toBeInTheDocument()
+    expect(boardCard).toHaveClass('workbench-item--special-vat')
+    expect(within(boardCard as HTMLElement).getByText(/专票/u)).toBeInTheDocument()
+
+    fireEvent.click(within(queueRow as HTMLElement).getByRole('checkbox', { name: `选择发票：${specialInvoice.original_filename}` }))
+    expect(queueRow).toHaveClass('workbench-queue__row--special-vat', 'workbench-queue__row--checked')
+    expect(boardCard).toHaveClass('workbench-item--special-vat', 'workbench-item--checked')
+  })
+
+  it('keeps the special VAT marker while an invoice is waiting for manual classification', async () => {
+    const specialExceptionItem = { ...exceptionItem, invoice_type: '增值税专用发票' as const }
+    renderLoaded({ batch, items: [autoItem, specialExceptionItem], exceptions: [exception] })
+    await uploadFile()
+
+    const pendingEntry = screen.getByRole('button', { name: `查看发票：${specialExceptionItem.original_filename}` }).closest('article')!
+    expect(pendingEntry).toHaveClass('workbench-exception--special-vat', 'workbench-exception--unrecognized')
+    expect(within(pendingEntry).getByText('专票')).toBeInTheDocument()
+  })
+
   it('uses the shared upload frame for file choosing, dropping, and pasting', () => {
     renderLoaded()
     const frame = uploadFrame()
@@ -736,10 +767,13 @@ describe('Workbench', () => {
     await uploadFile()
     openDetail(pdfItem.original_filename)
 
+    const detail = screen.getByRole('complementary', { name: '发票详情' })
     const saveButton = screen.getByRole('button', { name: '保存发票信息' })
     const preview = screen.getByRole('img', { name: `发票预览：${pdfItem.original_filename}` })
     expect(preview).toHaveAttribute('src', '/readable-preview.png')
-    expect(screen.getByRole('link', { name: '查看原 PDF（全部页）' })).toHaveAttribute('href', '/preview.pdf')
+    expect(screen.queryByRole('link', { name: '查看原 PDF（全部页）' })).not.toBeInTheDocument()
+    expect(detail).not.toHaveTextContent('电子 PDF 自动识别')
+    expect(detail).not.toHaveTextContent('全部票据已核对，可以提交或导出')
     expect(saveButton.compareDocumentPosition(preview) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
@@ -1203,16 +1237,14 @@ describe('Workbench', () => {
     expect(preview.tagName).toBe('IMG')
   })
 
-  it('opens empty categories as immediate drop targets from the category tabs', async () => {
+  it('shows empty categories as immediate drop targets without hiding them behind another view', async () => {
     renderLoaded({ batch, items: [autoItem], exceptions: [] })
     await uploadFile()
 
-    expect(screen.queryByRole('region', { name: '可直接拖入的空类别（1）' })).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: /其他类别1 个空类别/ }))
-    const emptyCategories = screen.getByRole('region', { name: '可直接拖入的空类别（1）' })
-    expect(within(emptyCategories).getByText('办公费')).toBeInTheDocument()
-    expect(within(emptyCategories).getByText('可直接拖入')).toBeInTheDocument()
-    expect(screen.queryByText(/拖到其他类目/)).not.toBeInTheDocument()
+    const officeTarget = screen.getByRole('button', { name: /办公费0 张/ })
+    expect(officeTarget).toBeVisible()
+    fireEvent.click(officeTarget)
+    expect(screen.getByRole('region', { name: '办公费 分类' })).toHaveTextContent('拖到此处调整分类')
   })
 
   it('shows one occupied category at a time and follows queue selection', async () => {
@@ -1382,9 +1414,30 @@ describe('Workbench', () => {
     renderLoaded({ batch, items: [autoItem], exceptions: [] }, { categories })
     await uploadFile()
 
-    fireEvent.click(screen.getByRole('button', { name: /其他类别200 个空类别/ }))
-    const emptyCategories = screen.getByRole('region', { name: '可直接拖入的空类别（200）' })
-    expect(within(emptyCategories).getByText('自定义类别 200')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /自定义类别 2000 张/ })).toBeVisible()
+  })
+
+  it('moves the whole checked selection when dragging any checked invoice', () => {
+    const second = { ...autoItem, id: 'item-second', original_filename: '第二张发票.pdf' }
+    const third = { ...autoItem, id: 'item-third', original_filename: '第三张发票.pdf' }
+
+    expect(dragSelectionItems([autoItem, second, third], new Set([autoItem.id, second.id]), second.id).map((item) => item.id)).toEqual([autoItem.id, second.id])
+    expect(dragSelectionItems([autoItem, second, third], new Set([autoItem.id, second.id]), third.id).map((item) => item.id)).toEqual([third.id])
+  })
+
+  it('prefers the category directly under the pointer over a closer large drop area', () => {
+    const rect = (x: number, y: number, width: number, height: number) => ({ x, y, width, height, top: y, left: x, right: x + width, bottom: y + height })
+    const origin = { id: 'batch-category:交通费' }
+    const target = { id: 'batch-category-tab:招待费' }
+    const args = {
+      collisionRect: rect(350, 220, 290, 80),
+      droppableContainers: [origin, target],
+      droppableRects: new Map([[origin.id, rect(350, 210, 290, 240)], [target.id, rect(500, 100, 140, 52)]]),
+      pointerCoordinates: { x: 570, y: 125 },
+    } as unknown as Parameters<CollisionDetection>[0]
+
+    expect(closestCenter(args)[0]?.id).toBe(origin.id)
+    expect(pointerFirstCollisionDetection(args)[0]?.id).toBe(target.id)
   })
 
   it('optimistically reclassifies on drag and calls the batch item API', async () => {
