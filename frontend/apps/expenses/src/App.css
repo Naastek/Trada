@@ -754,12 +754,15 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
 .feishu-connect-field > small { color: var(--color-text-muted); font-weight: 400; }
 .submission-review-modal { box-sizing: border-box; width: min(1180px, calc(100vw - 28px)); max-width: calc(100vw - 28px); max-height: calc(100dvh - 24px); overflow: hidden; }
 .submission-review { display: grid; max-height: calc(100dvh - 94px); min-height: 0; overflow-x: hidden; overflow-y: auto; gap: 12px; }
-.submission-review__toolbar, .submission-review__toolbar > div, .submission-review__footer, .submission-review__footer > div { display: flex; align-items: center; gap: 8px; }
+.submission-review__preview-controls { position: sticky; top: 0; z-index: 2; display: grid; gap: 8px; padding: 8px 0 10px; border-bottom: 1px solid var(--color-divider); background: var(--color-surface); }
+.submission-review__toolbar, .submission-review__toolbar > div, .submission-review__actions, .submission-review__actions > div { display: flex; align-items: center; gap: 8px; }
 .submission-review__toolbar { justify-content: space-between; }
 .submission-review__toolbar > div:first-child { min-width: 0; }
 .submission-review__toolbar strong { color: var(--color-heading); font-size: 14px; }
 .submission-review__toolbar span { color: var(--color-brand); font-size: 11px; font-weight: 700; }
 .submission-review__toolbar small { color: var(--color-text-muted); font-size: 10px; }
+.submission-review__actions { justify-content: space-between; }
+.submission-review__actions > div:last-child { justify-content: flex-end; }
 .submission-review__document { position: relative; min-height: 430px; overflow: hidden; border: 1px solid var(--color-border-panel); border-radius: 8px; background: #e9ecea; }
 .submission-review__image-review { display: grid; width: 100%; height: min(55dvh, 640px); min-height: 430px; overflow: auto; justify-items: center; align-content: start; gap: 0; padding: 14px; box-sizing: border-box; }
 .submission-review__image-review > img { display: block; max-width: 100%; height: auto; border: 0; background: #e9ecea; object-fit: contain; object-position: center; }
@@ -819,7 +822,6 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
 .submission-review__requirements ul { display: flex; flex-wrap: wrap; gap: 3px 14px; margin: 0; padding-left: 16px; font-size: 10px; line-height: 1.45; }
 .submission-review__requirements span { color: var(--color-text-secondary); font-size: 10px; }
 .submission-review__requirements--ready { border-color: color-mix(in srgb, var(--color-brand) 28%, var(--color-divider)); background: var(--color-brand-soft); color: var(--color-brand); }
-.submission-review__footer { position: sticky; bottom: -1px; justify-content: space-between; margin: 0 -2px -2px; padding: 10px 2px 2px; border-top: 1px solid var(--color-divider); background: var(--color-surface); }
 .submission-review__invoice-dots { display: flex; max-width: 52%; flex-wrap: wrap; gap: 5px; }
 .submission-review__invoice-dots button { display: grid; width: 25px; height: 25px; padding: 0; place-items: center; border: 1px solid var(--color-border-medium); border-radius: 999px; background: var(--color-surface); color: var(--color-text-secondary); font: inherit; font-size: 9px; }
 .submission-review__invoice-dots button.is-current { border-color: var(--color-brand); box-shadow: 0 0 0 2px var(--color-brand-soft); color: var(--color-brand); }
@@ -844,8 +846,8 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
   .feishu-actions { align-items: stretch; flex-direction: column; }
   .feishu-actions > div { align-items: stretch; flex-direction: column; }
   .submission-review-modal { width: calc(100vw - 16px); }
-  .submission-review__toolbar, .submission-review__footer { align-items: stretch; flex-direction: column; }
-  .submission-review__toolbar > div, .submission-review__footer > div { justify-content: space-between; }
+  .submission-review__toolbar, .submission-review__actions { align-items: stretch; flex-direction: column; }
+  .submission-review__toolbar > div, .submission-review__actions > div { justify-content: space-between; }
   .submission-review__document, .submission-review__document > img, .invoice-pdf-review { min-height: 360px; }
   .submission-review__metadata > header { flex-direction: column; }
   .submission-review__metadata > header b { max-width: 100%; }

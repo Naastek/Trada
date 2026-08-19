@@ -155,6 +155,17 @@ describe('SubmissionReviewModal', () => {
     expect(api.batchItemReadablePreviewUrl).toHaveBeenCalledWith('batch-1', 'invoice-1', 1)
   })
 
+  it('keeps invoice review and final submission actions beside the top preview controls', () => {
+    renderModal({ items: [firstItem] })
+
+    const controls = screen.getByRole('region', { name: '预览与提交操作' })
+    const preview = screen.getByRole('region', { name: '发票预览：交通费.pdf' })
+
+    expect(within(controls).getByRole('button', { name: '确认本张无误' })).toBeInTheDocument()
+    expect(within(controls).getByRole('button', { name: '请先核对全部 1 张发票' })).toBeInTheDocument()
+    expect(controls.compareDocumentPosition(preview) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
   it('reviews invoices in the same ascending issue-date order as the exports', () => {
     renderModal({
       items: [

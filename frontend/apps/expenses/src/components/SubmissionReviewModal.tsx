@@ -331,17 +331,26 @@ export function SubmissionReviewModal({
         {connections.length > 1 ? <SelectField disabled={mutationsDisabled} emptyLabel="请选择本次飞书主体" label="本次飞书主体" options={connections.map((connection) => ({ value: connection.id, label: connection.name }))} required sortOptions={false} value={connectionId} onChange={onConnectionChange} /> : null}
         {loadingConnection ? <small role="status">正在加载所选飞书主体…</small> : <div className="submission-review__connection-summary"><span>飞书主体：{preview.connectionName}</span><span>申请人：{preview.feishuUserName || '飞书账号名称未配置'}</span></div>}
       </section>
-      <header className="submission-review__toolbar">
-        <div>
-          <strong>{currentIndex + 1} / {orderedItems.length}</strong>
-          <span>{reviewedIds.size} 张已核对</span>
-          <small>使用键盘 ↑ / ↓ 切换发票</small>
+      <section aria-label="预览与提交操作" className="submission-review__preview-controls">
+        <header className="submission-review__toolbar">
+          <div>
+            <strong>{currentIndex + 1} / {orderedItems.length}</strong>
+            <span>{reviewedIds.size} 张已核对</span>
+            <small>使用键盘 ↑ / ↓ 切换发票</small>
+          </div>
+          <div>
+            <IconButton disabled={currentIndex === 0 || dirty || saving} icon={<ChevronUp aria-hidden="true" size={16} />} label="上一张发票" onClick={() => move(-1)} />
+            <IconButton disabled={currentIndex === orderedItems.length - 1 || dirty || saving} icon={<ChevronDown aria-hidden="true" size={16} />} label="下一张发票" onClick={() => move(1)} />
+          </div>
+        </header>
+        <div className="submission-review__actions">
+          <div className="submission-review__invoice-dots" aria-label="发票复核进度">{orderedItems.map((item, index) => <button aria-label={`查看第 ${index + 1} 张发票：${item.original_filename}`} className={index === currentIndex ? 'is-current' : reviewedIds.has(item.id) ? 'is-reviewed' : ''} key={item.id} type="button" onClick={() => { if (!dirty) setCurrentIndex(index); else setLocalError('请先保存或撤销当前字段修改，再切换发票。') }}>{reviewedIds.has(item.id) ? <Check aria-hidden="true" size={12} /> : index + 1}</button>)}</div>
+          <div>
+            <Button disabled={dirty || mutationsDisabled || previewStatus !== 'ready' || currentTaxMissing || reviewedIds.has(currentItem.id)} icon={<Check size={14} />} onClick={confirmCurrent}>{reviewedIds.has(currentItem.id) ? '本张已核对' : currentTaxMissing ? '请先补充税额' : previewStatus === 'loading' ? '正在加载票面…' : previewStatus === 'error' ? '票面预览失败' : currentIndex === orderedItems.length - 1 ? '确认本张无误' : '确认本张并查看下一张'}</Button>
+            <Button disabled={!allReviewed || requiredCompanyMissing || requiredNativeAccountMissing || requiredWorkflowMissing || requiredConnectMissing || submitting || dirty || saving || Boolean(error) || loadingConnection || !connectionId} variant="primary" onClick={() => onSubmit([...reviewedIds])}>{submitting ? '正在提交…' : loadingConnection ? '正在切换飞书主体…' : allReviewed ? '确认并提交' : `请先核对全部 ${orderedItems.length} 张发票`}</Button>
+          </div>
         </div>
-        <div>
-          <IconButton disabled={currentIndex === 0 || dirty || saving} icon={<ChevronUp aria-hidden="true" size={16} />} label="上一张发票" onClick={() => move(-1)} />
-          <IconButton disabled={currentIndex === orderedItems.length - 1 || dirty || saving} icon={<ChevronDown aria-hidden="true" size={16} />} label="下一张发票" onClick={() => move(1)} />
-        </div>
-      </header>
+      </section>
 
       {error || localError ? <ErrorState message={localError || error} action={<Button onClick={() => { setLocalError(''); onClearError() }}>关闭提示</Button>} /> : null}
 
@@ -433,13 +442,6 @@ export function SubmissionReviewModal({
         </div>
       </section>
 
-      <footer className="submission-review__footer">
-        <div className="submission-review__invoice-dots" aria-label="发票复核进度">{orderedItems.map((item, index) => <button aria-label={`查看第 ${index + 1} 张发票：${item.original_filename}`} className={index === currentIndex ? 'is-current' : reviewedIds.has(item.id) ? 'is-reviewed' : ''} key={item.id} type="button" onClick={() => { if (!dirty) setCurrentIndex(index); else setLocalError('请先保存或撤销当前字段修改，再切换发票。') }}>{reviewedIds.has(item.id) ? <Check aria-hidden="true" size={12} /> : index + 1}</button>)}</div>
-        <div>
-          <Button disabled={dirty || mutationsDisabled || previewStatus !== 'ready' || currentTaxMissing || reviewedIds.has(currentItem.id)} icon={<Check size={14} />} onClick={confirmCurrent}>{reviewedIds.has(currentItem.id) ? '本张已核对' : currentTaxMissing ? '请先补充税额' : previewStatus === 'loading' ? '正在加载票面…' : previewStatus === 'error' ? '票面预览失败' : currentIndex === orderedItems.length - 1 ? '确认本张无误' : '确认本张并查看下一张'}</Button>
-          <Button disabled={!allReviewed || requiredCompanyMissing || requiredNativeAccountMissing || requiredWorkflowMissing || requiredConnectMissing || submitting || dirty || saving || Boolean(error) || loadingConnection || !connectionId} variant="primary" onClick={() => onSubmit([...reviewedIds])}>{submitting ? '正在提交…' : loadingConnection ? '正在切换飞书主体…' : allReviewed ? '确认并提交' : `请先核对全部 ${orderedItems.length} 张发票`}</Button>
-        </div>
-      </footer>
     </div> : null}
   </Modal>
 }
