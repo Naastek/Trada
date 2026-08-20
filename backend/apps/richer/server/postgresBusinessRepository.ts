@@ -9,7 +9,7 @@ import { calculateProfitSnapshot, type ProfitSnapshot, type ProfitSnapshotInput 
 import { decimalString } from './validation.js'
 import { dealCodePrefix, nextDealCode } from './dealCode.js'
 import { nextProductCode } from './productCode.js'
-import { buildReportingAnalytics, calculateContributionMarginRate, deriveCashBaseDates } from './reporting.js'
+import { buildFullCyclePortfolio, buildReportingAnalytics, calculateContributionMarginRate, deriveCashBaseDates } from './reporting.js'
 
 type Queryable = Pick<Pool, 'query'> | Pick<PoolClient, 'query'>
 
@@ -1052,7 +1052,7 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
         const purchaseReallocates = purchaseRevision.pricingMode === 'total_amount' || purchaseRevision.directCosts.some(cost => DecimalValue.parse(cost.amount).isGreaterThan(DecimalValue.parse('0')))
         const saleReallocates = saleRevision.pricingMode === 'total_amount' || saleRevision.directCosts.some(cost => DecimalValue.parse(cost.amount).isGreaterThan(DecimalValue.parse('0')))
         const affectedExecutionIds = dealExecutions.filter(row => (purchaseReallocates && row.purchaseContractRevisionId === purchaseRevision.id) || (saleReallocates && row.saleContractRevisionId === saleRevision.id)).map(row => row.id)
-        if (affectedExecutionIds.length && (await client.query("select 1 from settlement_revision_lines srl join settlement_revisions sr on sr.id=srl.revision_id where srl.execution_id=any($1::text[]) and sr.status='confirmed' limit 1", [affectedExecutionIds])).rowCount) throw new HttpError(409, '所选合同已有已确认结算的订单，不能新增会重分摊历史金额的订单')
+        if (affectedExecutionIds.length && (await client.query('select 1 from settlement_lines where execution_id=any($1::text[]) limit 1', [affectedExecutionIds])).rowCount) throw new HttpError(409, '所选合同已有已确认结算的订单，不能新增会重分摊历史金额的订单')
         const revision = (revisionId: string) => contracts.flatMap(contract => contract.revisions).find(row => row.id === revisionId)!
         const revisionExecutions = (direction: 'purchase' | 'sale', revisionId: string) => [
           ...dealExecutions.filter(row => direction === 'purchase' ? row.purchaseContractRevisionId === revisionId : row.saleContractRevisionId === revisionId),
@@ -1416,9 +1416,13 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       const purchase = contracts.find((row) => row.id === input.purchaseContractId)
       const sale = contracts.find((row) => row.id === input.saleContractId)
       if (!purchase || !sale) throw new HttpError(404, '合同不存在或无权访问')
-      await client.query('select id from legal_contracts where id=any($1::text[]) order by id for update', [[purchase.id, sale.id]])
       if (purchase.direction !== 'purchase' || sale.direction !== 'sale') throw new HttpError(400, '背靠背关系必须连接采购合同和销售合同')
       if (purchase.dealId !== sale.dealId) throw new HttpError(400, '背靠背合同必须属于同一业务')
+      const dealParams = actor.role === 'sales' ? [purchase.dealId, actor.authUserId] : [purchase.dealId]
+      const deal = (await client.query<{ status: string }>(`select td.status from trade_deals td where td.id=$1${visibleSql(actor)} for update`, dealParams)).rows[0]
+      if (!deal) throw new HttpError(404, '合同不存在或无权访问')
+      if (deal.status !== 'active') throw new HttpError(409, '已归档业务不能维护背靠背关系')
+      await client.query('select id from legal_contracts where id=any($1::text[]) order by id for update', [[purchase.id, sale.id]])
       const id = randomUUID()
       try {
         await client.query('insert into contract_links(id,deal_id,purchase_contract_id,sale_contract_id,created_by_auth_user_id) values($1,$2,$3,$4,$5)', [id, purchase.dealId, purchase.id, sale.id, actor.authUserId])
@@ -1434,8 +1438,12 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
   async deleteContractLink(id: string, actor: RicherActor) {
     await withTransaction(this.pool, async client => {
       const params = actor.role === 'sales' ? [id, actor.authUserId] : [id]
-      const visibleLink = (await client.query<{ purchase_contract_id: string; sale_contract_id: string }>(`select cl.purchase_contract_id,cl.sale_contract_id from contract_links cl join trade_deals td on td.id=cl.deal_id where cl.id=$1${visibleSql(actor)}`, params)).rows[0]
+      const visibleLink = (await client.query<{ deal_id: string; purchase_contract_id: string; sale_contract_id: string }>(`select cl.deal_id,cl.purchase_contract_id,cl.sale_contract_id from contract_links cl join trade_deals td on td.id=cl.deal_id where cl.id=$1${visibleSql(actor)}`, params)).rows[0]
       if (!visibleLink) throw new HttpError(404, '背靠背关系不存在')
+      const dealParams = actor.role === 'sales' ? [visibleLink.deal_id, actor.authUserId] : [visibleLink.deal_id]
+      const deal = (await client.query<{ status: string }>(`select td.status from trade_deals td where td.id=$1${visibleSql(actor)} for update`, dealParams)).rows[0]
+      if (!deal) throw new HttpError(404, '背靠背关系不存在')
+      if (deal.status !== 'active') throw new HttpError(409, '已归档业务不能维护背靠背关系')
       await client.query('select id from legal_contracts where id=any($1::text[]) order by id for update', [[visibleLink.purchase_contract_id, visibleLink.sale_contract_id]])
       const link = (await client.query<{ purchase_contract_id: string; sale_contract_id: string }>(`select cl.purchase_contract_id,cl.sale_contract_id from contract_links cl join trade_deals td on td.id=cl.deal_id where cl.id=$1${visibleSql(actor)} for update of cl`, params)).rows[0]
       if (!link) throw new HttpError(404, '背靠背关系不存在')
@@ -2066,6 +2074,7 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
     const dealIds = new Set(deals.map(deal => deal.id))
     const executions = (await loadExecutions(this.pool, actor)).filter(execution => dealIds.has(execution.dealId) && (!month || execution.executionDate.startsWith(`${month}-`)))
     const contracts = await loadContracts(this.pool, actor)
+    const productUnits = new Map((await this.listProducts()).map(product => [product.id, product.unit]))
     const settlements = (await this.loadSettlementPeriods(this.pool, actor)).filter(period => dealIds.has(period.dealId))
     const contexts = executions.map(execution => {
       const deal = deals.find(row => row.id === execution.dealId)!
@@ -2074,12 +2083,13 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
         const purchase = contracts.find(contract => contract.id === execution.purchaseContractId)?.revisions.find(revision => revision.id === execution.purchaseContractRevisionId)
         const sale = contracts.find(contract => contract.id === execution.saleContractId)?.revisions.find(revision => revision.id === execution.saleContractRevisionId)
         const currency = sale?.currency ?? deal.currency
-        if (!currency) throw new HttpError(409, '执行记录缺少冻结的币种证据')
-        return { execution, deal, currency, purchasePaymentDays: purchase?.paymentDays ?? null, salePaymentDays: sale?.paymentDays ?? null, ...cashBaseDates }
+        const quantityUnit = sale?.quantityUnit ?? purchase?.quantityUnit
+        if (!currency || !quantityUnit) throw new HttpError(409, '执行记录缺少冻结的币种或数量单位证据')
+        return { execution, deal, currency, quantityUnit, purchasePaymentDays: purchase?.paymentDays ?? null, salePaymentDays: sale?.paymentDays ?? null, ...cashBaseDates }
       }
       const terms = deal.terms.find(row => row.version === execution.termsVersion)
       if (!deal.currency || !terms) throw new HttpError(409, '历史执行记录缺少冻结的条款证据')
-      return { execution, deal, currency: deal.currency, purchasePaymentDays: terms.purchasePaymentDays, salePaymentDays: terms.salePaymentDays, ...cashBaseDates }
+      return { execution, deal, currency: deal.currency, quantityUnit: productUnits.get(deal.productId ?? '') ?? '件', purchasePaymentDays: terms.purchasePaymentDays, salePaymentDays: terms.salePaymentDays, ...cashBaseDates }
     })
     const executionIds = new Set(executions.map(execution => execution.id))
     const currencySet = new Set(contexts.map(context => context.currency))
@@ -2101,6 +2111,7 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       estimatedContributionMarginRate,
       estimatedNetReceivablePosition: mixed ? null : sumDecimals(confirmedAmounts('receivable').map(value => DecimalValue.parse(value)).concat(confirmedAmounts('payable').map(value => DecimalValue.parse(value).multiply(DecimalValue.parse('-1'))))).toString(2),
       executionCount: executions.length,
+      fullCyclePortfolio: buildFullCyclePortfolio(deals, contracts),
       ...buildReportingAnalytics(contexts),
       generatedAt: new Date().toISOString()
     }

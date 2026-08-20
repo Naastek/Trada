@@ -4,6 +4,8 @@ import type {
   Currency,
   EstimatedPeakCashOccupation,
   Execution,
+  FullCycleProjectionRow,
+  LegalContract,
   MarginTrendPoint,
   PortfolioHealthRow,
   SettlementPeriod,
@@ -16,6 +18,7 @@ export type ReportingExecutionContext = {
   execution: Execution
   deal: TradeDeal
   currency: Currency
+  quantityUnit: string
   purchasePaymentDays: number | null
   salePaymentDays: number | null
   purchaseCashBaseDate: string
@@ -171,11 +174,14 @@ export function calculateEstimatedPeakCashOccupation(contexts: ReportingExecutio
 
 export function buildReportingAnalytics(contexts: ReportingExecutionContext[]) {
   const portfolioBuckets = new Map<string, ReportingExecutionContext[]>()
+  const cashBuckets = new Map<string, ReportingExecutionContext[]>()
   const trendBuckets = new Map<string, ReportingExecutionContext[]>()
   for (const context of contexts) {
-    const portfolioKey = `${context.deal.id}\u0000${context.currency}`
+    const portfolioKey = `${context.deal.id}\u0000${context.currency}\u0000${context.quantityUnit}`
     portfolioBuckets.set(portfolioKey, [...(portfolioBuckets.get(portfolioKey) ?? []), context])
-    const trendKey = `${context.execution.executionDate}\u0000${context.currency}`
+    const cashKey = `${context.deal.id}\u0000${context.currency}`
+    cashBuckets.set(cashKey, [...(cashBuckets.get(cashKey) ?? []), context])
+    const trendKey = `${context.execution.executionDate}\u0000${context.currency}\u0000${context.quantityUnit}`
     trendBuckets.set(trendKey, [...(trendBuckets.get(trendKey) ?? []), context])
   }
 
@@ -188,6 +194,9 @@ export function buildReportingAnalytics(contexts: ReportingExecutionContext[]) {
     const direct = sum(rows.map(({ execution }) => execution.profitSnapshot.allocatedDirectCostAmount))
     const margin = sum(rows.map(({ execution }) => execution.profitSnapshot.contributionMarginAmount))
     const marginRate = marginRateAmount(margin, revenue)
+    const cashContexts = cashBuckets.get(`${first.deal.id}\u0000${first.currency}`) ?? rows
+    const cash = first.currency === 'CNY' ? calculateEstimatedPeakCashOccupation(cashContexts) : null
+    const missingCoreCashTiming = cash?.excludedComponents.some(component => component.component === 'purchase_cost' || component.component === 'sales_receipt') ?? false
     return {
       dealId: first.deal.id,
       code: first.deal.code,
@@ -200,6 +209,7 @@ export function buildReportingAnalytics(contexts: ReportingExecutionContext[]) {
       customerGroupName: first.deal.customerGroupName,
       ownerAuthUserId: first.deal.ownerAuthUserId,
       currency: first.currency,
+      quantityUnit: first.quantityUnit,
       quantity: quantity.toString(3),
       revenueAmount: revenue.toString(2),
       purchaseCostAmount: purchase.toString(2),
@@ -209,8 +219,27 @@ export function buildReportingAnalytics(contexts: ReportingExecutionContext[]) {
       marginRate,
       unitMargin: ratioAmount(margin, quantity),
       health: classifyBusinessHealth(margin.toString(2), marginRate),
+      cashOccupation: cash && !missingCoreCashTiming ? {
+        currency: first.currency,
+        peakAmount: cash.peakAmount,
+        peakDate: cash.peakDate,
+        coverage: cash.coverage,
+        warnings: cash.warnings,
+      } : cash ? {
+        currency: first.currency,
+        peakAmount: null,
+        peakDate: null,
+        coverage: 'unavailable' as const,
+        warnings: cash.warnings,
+      } : {
+        currency: first.currency,
+        peakAmount: null,
+        peakDate: null,
+        coverage: 'unavailable' as const,
+        warnings: [`${first.currency} 资金占用暂未建立独立现金事件口径`],
+      },
     }
-  }).sort((left, right) => left.code.localeCompare(right.code) || left.currency.localeCompare(right.currency))
+  }).sort((left, right) => left.code.localeCompare(right.code) || left.currency.localeCompare(right.currency) || left.quantityUnit.localeCompare(right.quantityUnit))
 
   const marginTrend: MarginTrendPoint[] = [...trendBuckets.values()].map(rows => {
     const quantity = sum(rows.map(({ execution }) => execution.quantity))
@@ -218,11 +247,79 @@ export function buildReportingAnalytics(contexts: ReportingExecutionContext[]) {
     return {
       date: rows[0]!.execution.executionDate,
       currency: rows[0]!.currency,
+      quantityUnit: rows[0]!.quantityUnit,
       quantity: quantity.toString(3),
       contributionMarginAmount: margin.toString(2),
       unitMargin: ratioAmount(margin, quantity),
     }
-  }).sort((left, right) => left.date.localeCompare(right.date) || left.currency.localeCompare(right.currency))
+  }).sort((left, right) => left.date.localeCompare(right.date) || left.currency.localeCompare(right.currency) || left.quantityUnit.localeCompare(right.quantityUnit))
 
   return { portfolio, marginTrend, estimatedPeakCashOccupation: calculateEstimatedPeakCashOccupation(contexts) }
+}
+
+function contractAmount(contract: LegalContract) {
+  if (!contract.quantity) return null
+  if (contract.pricingMode === 'total_amount') return contract.totalAmount ? DecimalValue.parse(contract.totalAmount) : null
+  return contract.unitPrice ? DecimalValue.parse(contract.quantity).multiply(DecimalValue.parse(contract.unitPrice)) : null
+}
+
+export function buildFullCyclePortfolio(deals: TradeDeal[], contracts: LegalContract[]): FullCycleProjectionRow[] {
+  const visibleDeals = new Map(deals.map(deal => [deal.id, deal]))
+  const buckets = new Map<string, LegalContract[]>()
+  for (const contract of contracts) {
+    if (contract.status !== 'effective' || !visibleDeals.has(contract.dealId) || !contract.currency || !contract.quantityUnit) continue
+    const key = `${contract.dealId}\u0000${contract.currency}\u0000${contract.quantityUnit}`
+    buckets.set(key, [...(buckets.get(key) ?? []), contract])
+  }
+  return [...buckets.values()].map(rows => {
+    const first = rows[0]!
+    const deal = visibleDeals.get(first.dealId)!
+    const purchases = rows.filter(row => row.direction === 'purchase')
+    const sales = rows.filter(row => row.direction === 'sale')
+    const purchaseQuantity = sum(purchases.map(row => row.quantity!))
+    const saleQuantity = sum(sales.map(row => row.quantity!))
+    const purchaseAmounts = purchases.map(contractAmount)
+    const saleAmounts = sales.map(contractAmount)
+    const purchaseCost = purchases.length > 0 && purchaseAmounts.every((amount): amount is DecimalValue => amount !== null) ? sumDecimals(purchaseAmounts) : null
+    const revenue = sales.length > 0 && saleAmounts.every((amount): amount is DecimalValue => amount !== null) ? sumDecimals(saleAmounts) : null
+    const direct = sumDecimals(rows.flatMap(row => row.directCosts.map(cost => DecimalValue.parse(cost.amount))))
+    const margin = revenue && purchaseCost ? revenue.subtract(purchaseCost).subtract(direct) : null
+    const marginRate = margin && revenue ? marginRateAmount(margin, revenue) : null
+    const warnings: string[] = []
+    if (!purchases.length) warnings.push('缺少已生效采购合同')
+    if (!sales.length) warnings.push('缺少已生效销售合同')
+    if (!purchaseQuantity.subtract(saleQuantity).isZero()) warnings.push('采购与销售合同数量不一致')
+    if (purchaseAmounts.some(amount => amount === null) || saleAmounts.some(amount => amount === null)) warnings.push('部分合同金额条款不完整')
+    warnings.push('尚未登记计划运费，合同口径毛利未包含执行运费')
+    warnings.push('缺少分批执行计划，暂不计算全周期最大资金占用')
+    return {
+      dealId: deal.id,
+      code: deal.code,
+      category: deal.category,
+      productId: deal.productId,
+      productName: deal.productName,
+      customerGroupId: deal.customerGroupId,
+      customerGroupName: deal.customerGroupName,
+      ownerAuthUserId: deal.ownerAuthUserId,
+      currency: first.currency!,
+      quantityUnit: first.quantityUnit!,
+      purchaseQuantity: purchaseQuantity.toString(3),
+      saleQuantity: saleQuantity.toString(3),
+      revenueAmount: revenue?.toString(2) ?? null,
+      purchaseCostAmount: purchaseCost?.toString(2) ?? null,
+      directCostAmount: direct.toString(2),
+      contributionMarginAmount: margin?.toString(2) ?? null,
+      marginRate,
+      health: margin && marginRate ? classifyBusinessHealth(margin.toString(2), marginRate) : null,
+      coverage: warnings.length ? 'partial' as const : 'complete' as const,
+      warnings,
+      cashOccupation: {
+        currency: first.currency!,
+        peakAmount: null,
+        peakDate: null,
+        coverage: 'execution_plan_required' as const,
+        warnings: ['缺少分批执行计划，暂不计算全周期最大资金占用'],
+      },
+    }
+  }).sort((left, right) => left.code.localeCompare(right.code) || left.currency.localeCompare(right.currency) || left.quantityUnit.localeCompare(right.quantityUnit))
 }

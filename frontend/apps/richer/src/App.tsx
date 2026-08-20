@@ -17,6 +17,8 @@ import {
   BookOpenCheck,
   Building2,
   Check,
+  ChevronDown,
+  ChevronRight,
   FileText,
   LogOut,
   Plus,
@@ -64,6 +66,7 @@ import {
   type Bootstrap,
   type ApiSettingsStatus,
   type BusinessDocument,
+  type BusinessCashOccupation,
   type BusinessHealth,
   type Category,
   type ContractRecognition,
@@ -71,6 +74,7 @@ import {
   type Currency,
   type CustomerGroup,
   type Execution,
+  type FullCycleProjectionRow,
   type LegalContract,
   type LinkedType,
   type OwnEntity,
@@ -134,6 +138,11 @@ type Selection = {
   contractLink?: ContractLink;
   document?: BusinessDocument;
 };
+type ContractGroupBy = "none" | "customer" | "product" | "ownEntity" | "relationship";
+type ContractLedgerGroup = { key: string; label: string; rows: LegalContract[] };
+type ContractLedgerEntry =
+  | { kind: "group"; group: ContractLedgerGroup }
+  | { kind: "contract"; key: string; contract: LegalContract };
 const NAV_GROUPS = ["经营决策", "业务中心", "资料与治理"] as const;
 type NavGroup = (typeof NAV_GROUPS)[number];
 const NAV: Array<{
@@ -157,6 +166,13 @@ const PARTY_ROLES = [
   { value: "customer", label: "客户" },
   { value: "supplier", label: "供应商" },
   { value: "carrier", label: "物流商" },
+];
+const CONTRACT_GROUP_OPTIONS = [
+  { value: "none", label: "不分组" },
+  { value: "customer", label: "按客户分组" },
+  { value: "product", label: "按产品分组" },
+  { value: "ownEntity", label: "按我方主体分组" },
+  { value: "relationship", label: "按背靠背关系分组" },
 ];
 const TAX_OPTIONS = [
   { value: "tax_inclusive", label: "报价已含税" },
@@ -316,8 +332,8 @@ function paymentTermsLabel(direction: "purchase" | "sale") {
 
 function paymentTermsHelp(direction: "purchase" | "sale") {
   return direction === "purchase"
-    ? "用于预计向供应商付款的日期：未确认对账时从订单履行日起算，已确认对账时从对账期结束日起算。"
-    : "用于预计客户回款日期：未确认对账时从订单履行日起算，已确认对账时从对账期结束日起算。";
+    ? "预计付款日：未确认对账按订单履行日，已确认对账按对账期结束日。"
+    : "预计回款日：未确认对账按订单履行日，已确认对账按对账期结束日。";
 }
 
 function recognizedContractEntries(recognition: ContractRecognition) {
@@ -487,7 +503,7 @@ export default function App() {
     }
   };
   if (loading)
-    return <FullscreenState loading><LoadingState message="正在核验 Richer 权限与业务数据…" /></FullscreenState>;
+    return <FullscreenState loading><LoadingState message="正在加载 Richer…" /></FullscreenState>;
   if (failure) {
     const status = apiStatus(failure);
     if (status === 401)
@@ -783,7 +799,7 @@ function CustomerComparisonChart({ rows }: { rows: PortfolioHealthRow[] }) {
     const absolute = row.margin < 0n ? -row.margin : row.margin;
     return absolute > current ? absolute : current;
   }, 0n);
-  if (!comparisonRows.length) return <EmptyState title="暂无客户经营对比" message="当前筛选范围内没有已登记订单的客户经营数据。" />;
+  if (!comparisonRows.length) return <EmptyState title="暂无客户经营对比" message="暂无已登记订单的数据。" />;
   return (
     <figure className="richer-customer-chart" aria-label="客户经营毛利对比">
       <figcaption className="sr-only">按客户集团和币种比较经营毛利</figcaption>
@@ -882,7 +898,7 @@ function overviewTasks(boot: Bootstrap): OverviewTask[] {
     tasks.push({
       key: "contract-pair",
       title: `${unpairedDeals} 笔业务尚未形成有效合同对`,
-      detail: "采购与销售合同必须成对生效，后续执行才能冻结双方版本。",
+      detail: "补齐并启用采购、销售合同后才能登记订单。",
       count: unpairedDeals,
       view: "contracts",
       action: boot.capabilities.manageContracts ? "补齐合同" : "查看合同缺口",
@@ -892,7 +908,7 @@ function overviewTasks(boot: Bootstrap): OverviewTask[] {
     tasks.push({
       key: "contract-document",
       title: `${contractsMissingMainDocument} 份合同缺少当前主件`,
-      detail: "上传主合同或替换后的当前版本，合同证据才可用于执行。",
+      detail: "补齐当前正式合同文件后才能登记订单。",
       count: contractsMissingMainDocument,
       view: "contracts",
       action: boot.capabilities.uploadDocuments ? "补正式合同文件" : "查看缺失的正式合同文件",
@@ -902,7 +918,7 @@ function overviewTasks(boot: Bootstrap): OverviewTask[] {
     tasks.push({
       key: "draft-contract",
       title: `${draftContracts} 份合同仍为草稿`,
-      detail: "核对主体、数量、价格、账期和履约区间后再启用。",
+      detail: "核对主体与商业条款后启用。",
       count: draftContracts,
       view: "contracts",
       action: boot.capabilities.manageContracts ? "核对合同" : "查看合同状态",
@@ -912,7 +928,7 @@ function overviewTasks(boot: Bootstrap): OverviewTask[] {
     tasks.push({
       key: "settlement",
       title: `${openSettlements} 个结算周期等待闭环`,
-      detail: "提交核对并逐行确认；锁定后只能通过重开与新修订更正。",
+      detail: "逐行确认后锁定；更正需重开。",
       count: openSettlements,
       view: "settlements",
       action: boot.capabilities.settle ? "处理对账" : "查看进度",
@@ -922,7 +938,7 @@ function overviewTasks(boot: Bootstrap): OverviewTask[] {
     tasks.push({
       key: "cash-timing",
       title: `${boot.reporting.estimatedPeakCashOccupation.warnings.length} 项现金日期或范围缺口`,
-      detail: "缺少明确收付日期的费用不会进入峰值计算，当前结果只能作为已覆盖项目的估计。",
+      detail: "无明确收付日期的费用不计入峰值。",
       count: boot.reporting.estimatedPeakCashOccupation.warnings.length,
       view: "analysis",
       action: "查看覆盖说明",
@@ -932,7 +948,7 @@ function overviewTasks(boot: Bootstrap): OverviewTask[] {
     tasks.push({
       key: "missing-settlement",
       title: "已有执行尚未建立结算周期",
-      detail: "按合同、方向和期间建立上下游对账，避免执行长期停留在预估状态。",
+      detail: "按合同和期间建立上下游对账。",
       count: 1,
       view: "settlements",
       action: boot.capabilities.settle ? "建立结算" : "查看结算状态",
@@ -949,7 +965,7 @@ function TaskList({
   onNavigate: (view: View) => void;
 }) {
   if (!tasks.length)
-    return <SuccessState message="当前合同、执行、现金日期与对账链路没有待处理缺口。" />;
+    return <SuccessState message="暂无待办。" />;
   return (
     <ul className="richer-priority-list" aria-label="闭环待办">
       {tasks.map((task) => (
@@ -982,7 +998,7 @@ function PortfolioHealthTable({
     return (
       <EmptyState
         title="暂无可分析业务"
-        message="登记订单并生成版本化利润快照后，这里会按业务展示经营毛利与健康状态。"
+        message="登记订单后显示经营结果。"
       />
     );
   return (
@@ -1000,7 +1016,7 @@ function PortfolioHealthTable({
       </thead>
       <tbody>
         {visibleRows.map((row) => (
-          <tr key={`${row.dealId}-${row.currency}`}>
+          <tr key={`${row.dealId}-${row.currency}-${row.quantityUnit}`}>
             <td>
               <strong>{row.code}</strong>
               <div className="richer-cell-muted">{row.category} · {row.currency}</div>
@@ -1008,9 +1024,9 @@ function PortfolioHealthTable({
             {boot.reporting.scope === "global" ? (
               <td>{labelOfOwner(boot, row.ownerAuthUserId)}</td>
             ) : null}
-            <td>{formatQuantity(row.quantity)}</td>
+            <td>{formatQuantity(row.quantity)} {row.quantityUnit}</td>
             <td>{formatAmount(row.contributionMarginAmount, row.currency)}</td>
-            <td>{formatAmount(row.unitMargin, row.currency)}</td>
+            <td>{formatAmount(row.unitMargin, row.currency)} / {row.quantityUnit}</td>
             <td>{formatPercent(row.marginRate)}</td>
             <td><Status tone={HEALTH_TONES[row.health]}>{HEALTH_LABELS[row.health]}</Status></td>
           </tr>
@@ -1118,19 +1134,18 @@ function TaskCenterView({
     <Stack>
       <Panel
         title="业务闭环待办"
-        hint="集中处理合同、附件、现金日期与对账缺口；经营结果统一在经营分析查看"
       >
         <div className="richer-metrics">
-          <Metric label="待办事项" value={`${tasks.length} 项`} tone={tasks.length ? "warning" : "positive"} note="按缺口类型归并" />
-          <Metric label="合同与附件缺口" value={`${contractTasks} 项`} tone={contractTasks ? "warning" : "positive"} note="合同配对、主件与启用状态" />
-          <Metric label="现金日期缺口" value={`${peakCash.warnings.length} 项`} tone={peakCash.warnings.length ? "critical" : "positive"} note="缺失项不进入峰值计算" />
-          <Metric label="待处理对账" value={`${openSettlements} 个`} tone={openSettlements ? "warning" : "positive"} note="核对中、待确认或已重开" />
+          <Metric label="待办事项" value={`${tasks.length} 项`} tone={tasks.length ? "warning" : "positive"} />
+          <Metric label="合同与附件缺口" value={`${contractTasks} 项`} tone={contractTasks ? "warning" : "positive"} />
+          <Metric label="现金日期缺口" value={`${peakCash.warnings.length} 项`} tone={peakCash.warnings.length ? "critical" : "positive"} />
+          <Metric label="待处理对账" value={`${openSettlements} 个`} tone={openSettlements ? "warning" : "positive"} />
         </div>
       </Panel>
-      <Panel title="待办清单" hint="每项都给出明确下一步；处理后刷新页面核验状态">
+      <Panel title="待办清单">
         <TaskList tasks={tasks} onNavigate={onNavigate} />
       </Panel>
-      <Panel title="业务闭环" hint="按顺序补齐业务事实与版本证据">
+      <Panel title="业务闭环">
         <div className="richer-workflow">
           {workflow.map((step, index) => (
             <button className="richer-workflow__step" key={step.label} type="button" onClick={() => onNavigate(step.view)}>
@@ -1153,13 +1168,12 @@ function OperationsView({ boot }: { boot: Bootstrap }) {
     <Stack>
       <Panel
         title="订单记录"
-        hint="每条执行固定引用当时的条款版本，并生成预估利润快照"
       >
+        <p className="richer-guidance">“已执行数量”来自订单；支持手填或 AI 识别，暂不支持 Excel 导入。</p>
         <ExecutionTable rows={boot.executions} deals={boot.deals} legalContracts={boot.legalContracts} />
       </Panel>
       <Panel
         title="运费与成本分摊"
-        hint="仅本公司承担的运费进入预估经营毛利，分摊结果不可覆盖"
       >
         <FreightTable boot={boot} />
       </Panel>
@@ -1207,7 +1221,7 @@ function FreightTable({ boot }: { boot: Bootstrap }) {
   ) : (
     <EmptyState
       title="暂无运费单"
-      message="登记订单后录入运费，服务端会按订单数量保存分摊快照。"
+      message="登记订单后可录入运费。"
     />
   );
 }
@@ -1246,7 +1260,7 @@ function MasterDataView({ boot, onOpen }: { boot: Bootstrap; onOpen: (selection:
   };
   return (
     <Stack>
-      <Panel title="资料中心" hint="集中查看业务目录，并维护自有主体、往来单位、品类与产品主数据">
+      <Panel title="资料中心">
         <div className="richer-master-summary">
           {MASTER_DATA_SECTIONS.filter((item) => item.value !== "parties").map((item) => <Metric key={item.value} label={item.label} value={`${counts[item.value]} 条`} />)}
         </div>
@@ -1261,7 +1275,7 @@ function MasterDataView({ boot, onOpen }: { boot: Bootstrap; onOpen: (selection:
       <div id={`richer-master-panel-${section}`} role="tabpanel" aria-labelledby={`richer-master-tab-${section}`}>
       <Panel
         title={sectionLabel}
-        hint={section === "customerGroups" ? "集团用于归总业务；签约、开票和收付款主体请在往来单位维护" : undefined}
+        hint={section === "customerGroups" ? "集团仅用于归总；签约主体在往来单位维护" : undefined}
         actions={<div className="richer-master-actions"><SearchField ariaLabel={`搜索${sectionLabel}`} placeholder="搜索当前清单" value={query} onValueChange={setQuery} />{boot.capabilities.manageMasterData && action ? <Button icon={<Plus size={15} />} variant="primary" onClick={() => onOpen(action.selection)}>{action.label}</Button> : null}</div>}
       >
         {section === "deals" ? <MasterDealsTable boot={boot} rows={boot.deals.filter((row) => includes(row.code, row.category, labelOfOwner(boot, row.ownerAuthUserId)))} /> : null}
@@ -1277,27 +1291,27 @@ function MasterDataView({ boot, onOpen }: { boot: Bootstrap; onOpen: (selection:
 }
 
 function MasterDealsTable({ boot, rows }: { boot: Bootstrap; rows: TradeDeal[] }) {
-  if (!rows.length) return <EmptyState title="暂无匹配业务" message="业务创建后会自动汇总到这里。" />;
+  if (!rows.length) return <EmptyState title="暂无匹配业务" message="新增业务后显示在此。" />;
   return <Table label="业务清单"><thead><tr><th>业务编号</th><th>品名</th><th>品类</th><th>负责人</th><th>采购合同</th><th>销售合同</th><th>状态</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td><strong>{row.code}</strong></td><td>{row.productName ?? "—"}</td><td>{row.category}</td><td>{labelOfOwner(boot, row.ownerAuthUserId)}</td><td>{boot.legalContracts.filter((contract) => contract.dealId === row.id && contract.direction === "purchase").length} 份</td><td>{boot.legalContracts.filter((contract) => contract.dealId === row.id && contract.direction === "sale").length} 份</td><td><Status tone={row.status === "active" ? "positive" : row.status === "draft" ? "warning" : "neutral"}>{row.status === "active" ? "进行中" : row.status === "draft" ? "草稿" : "已关闭"}</Status></td></tr>)}</tbody></Table>;
 }
 function OwnEntitiesTable({ boot, rows, onOpen }: { boot: Bootstrap; rows: OwnEntity[]; onOpen: (selection: Selection) => void }) {
-  if (!rows.length) return <EmptyState title="暂无自有主体" message="建立集团内参与采购、销售或结算的公司主体。" />;
+  if (!rows.length) return <EmptyState title="暂无自有主体" message="新增参与采销或结算的我方公司。" />;
   return <Table label="自有主体"><thead><tr><th>主体名称</th><th>简称</th><th>税号</th><th>状态</th><th>操作</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td><strong>{row.name}</strong></td><td>{row.shortName || "—"}</td><td>{row.taxId || "—"}</td><td><Status tone={row.status === "active" ? "positive" : "neutral"}>{row.status === "active" ? "启用" : "停用"}</Status></td><td>{boot.capabilities.manageMasterData ? <TextAction onClick={() => onOpen({ kind: "ownEntityEdit", ownEntity: row })}>编辑</TextAction> : <span className="richer-cell-muted">只读</span>}</td></tr>)}</tbody></Table>;
 }
 function CustomerGroupsTable({ boot, rows, onOpen }: { boot: Bootstrap; rows: CustomerGroup[]; onOpen: (selection: Selection) => void }) {
-  if (!rows.length) return <EmptyState title="暂无客户集团" message="先建立客户集团，再将实际签约、开票的客户往来单位归入集团。" />;
+  if (!rows.length) return <EmptyState title="暂无客户集团" message="先新增集团，再归入客户往来单位。" />;
   return <Table label="客户集团"><thead><tr><th>集团名称</th><th>往来单位</th><th>进行中业务</th><th>状态</th><th>操作</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td><strong>{row.name}</strong></td><td>{boot.parties.filter((party) => party.customerGroupId === row.id).length} 个</td><td>{boot.deals.filter((deal) => deal.customerGroupId === row.id && deal.status === "active").length} 笔</td><td><Status tone={row.status === "active" ? "positive" : "neutral"}>{row.status === "active" ? "启用" : "停用"}</Status></td><td>{boot.capabilities.manageMasterData ? <TextAction onClick={() => onOpen({ kind: "customerGroupEdit", customerGroup: row })}>编辑</TextAction> : <span className="richer-cell-muted">只读</span>}</td></tr>)}</tbody></Table>;
 }
 function PartiesTable({ boot, rows, onOpen }: { boot: Bootstrap; rows: Party[]; onOpen: (selection: Selection) => void }) {
-  if (!rows.length) return <EmptyState title="暂无往来单位" message="建立客户、供应商或物流商档案。" />;
+  if (!rows.length) return <EmptyState title="暂无往来单位" message="新增客户、供应商或物流商。" />;
   return <Table label="往来单位"><thead><tr><th>名称 / 税号</th><th>角色</th><th>客户集团</th><th>联系人</th><th>状态</th><th>操作</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td><strong>{row.name}</strong><br/><span className="richer-cell-muted">{row.taxId || "未填写税号"}</span></td><td>{row.roles.map((role) => PARTY_ROLE_LABELS[role]).join("、")}</td><td>{row.roles.includes("customer") ? row.customerGroupName || "未归组" : "—"}</td><td>{row.contactName || "—"}</td><td><Status tone={row.status === "active" ? "positive" : "neutral"}>{row.status === "active" ? "启用" : "停用"}</Status></td><td>{boot.capabilities.manageMasterData ? <TextAction onClick={() => onOpen({ kind: "partyEdit", party: row })}>编辑</TextAction> : <span className="richer-cell-muted">只读</span>}</td></tr>)}</tbody></Table>;
 }
 function CategoriesTable({ boot, rows, onOpen }: { boot: Bootstrap; rows: Category[]; onOpen: (selection: Selection) => void }) {
-  if (!rows.length) return <EmptyState title="暂无品类" message="先建立品类，再为品类维护产品。" />;
+  if (!rows.length) return <EmptyState title="暂无品类" message="先新增品类，再新增产品。" />;
   return <Table label="品类"><thead><tr><th>品类名称</th><th>产品数量</th><th>业务数量</th><th>状态</th><th>操作</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td><strong>{row.name}</strong></td><td>{boot.products.filter((product) => product.categoryId === row.id).length}</td><td>{boot.deals.filter((deal) => deal.category === row.name).length}</td><td><Status tone={row.status === "active" ? "positive" : "neutral"}>{row.status === "active" ? "启用" : "停用"}</Status></td><td>{boot.capabilities.manageMasterData ? <TextAction onClick={() => onOpen({ kind: "categoryEdit", category: row })}>编辑</TextAction> : <span className="richer-cell-muted">只读</span>}</td></tr>)}</tbody></Table>;
 }
 function ProductsTable({ boot, rows, onOpen }: { boot: Bootstrap; rows: Product[]; onOpen: (selection: Selection) => void }) {
-  if (!rows.length) return <EmptyState title="暂无产品信息" message="产品按品类归档，统一维护编码、规格和计量单位。" />;
+  if (!rows.length) return <EmptyState title="暂无产品信息" message="新增产品并关联品类。" />;
   return <Table label="产品信息"><thead><tr><th>产品编码</th><th>品名</th><th>品类</th><th>规格</th><th>单位</th><th>状态</th><th>操作</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td><strong>{row.code}</strong></td><td>{row.name}</td><td>{boot.categories.find((category) => category.id === row.categoryId)?.name ?? "—"}</td><td>{row.specification || "—"}</td><td>{row.unit}</td><td><Status tone={row.status === "active" ? "positive" : "neutral"}>{row.status === "active" ? "启用" : "停用"}</Status></td><td>{boot.capabilities.manageMasterData ? <TextAction onClick={() => onOpen({ kind: "productEdit", product: row })}>编辑</TextAction> : <span className="richer-cell-muted">只读</span>}</td></tr>)}</tbody></Table>;
 }
 
@@ -1381,7 +1395,7 @@ function SettingsView({ boot, onReload }: { boot: Bootstrap; onReload: () => voi
         </button>
       </aside>
       <div className="richer-settings-detail">
-      <Panel title="Qwen（千问）合同识别" hint="合同图片或 PDF 页面直接由你选择的 Qwen 视觉模型识别，不经过本机 OCR。">
+      <Panel title="Qwen（千问）合同识别" hint="使用 Qwen 视觉模型识别合同和订单文件">
         <div aria-labelledby="richer-settings-ai-tab" id="richer-settings-ai-panel" role="tabpanel">
           <div className="richer-settings-readiness">
             <div className="richer-settings-readiness__headline">
@@ -1397,19 +1411,19 @@ function SettingsView({ boot, onReload }: { boot: Bootstrap; onReload: () => voi
           <div className="richer-settings-form">
             <div className="richer-settings-form__intro">
               <strong>配置</strong>
-              <span>使用千问官方 OpenAI 兼容 API；保存后配置立即用于新的合同识别请求。</span>
+              <span>使用千问兼容 API；保存后立即生效。</span>
             </div>
             <Field label="API 地址" required value={baseUrl} onChange={setBaseUrl} placeholder="https://dashscope.aliyuncs.com/compatible-mode/v1" autoComplete="url" />
             <SelectField ariaLabel="Qwen 模型" label="Qwen 模型" required options={status.models.map((option) => ({ value: option.id, label: `${option.family} · ${option.label}` }))} value={model} onChange={setModel} sortOptions={false} wrapOptionLabels />
             <div className="richer-settings-secret">
               <Field label="API Key" required={!status.configured} type="password" value={apiKey} onChange={setApiKey} placeholder={status.configured ? "留空以保留当前密钥" : "输入千问 API Key"} autoComplete="new-password" maxLength={500} />
-              <span>保存后不再回显；{status.configured ? "留空表示保留当前密钥" : "当前尚未保存密钥"}</span>
+              <span>密钥不回显；{status.configured ? "留空保留当前密钥" : "尚未保存密钥"}</span>
             </div>
             <div className="richer-settings-security">
               <LockKeyhole aria-hidden="true" size={17} />
-              <span>仅 Richer 管理员可修改；配置由服务端加密保存，财务与销售无法查看密钥。</span>
+              <span>仅管理员可修改；服务端加密保存。</span>
             </div>
-            {status.source === "environment" ? <p className="richer-settings-source-note">当前使用服务端环境配置；保存后将切换为系统设置中的加密配置。</p> : null}
+            {status.source === "environment" ? <p className="richer-settings-source-note">环境配置生效中；保存后改用加密配置。</p> : null}
             {status.updatedAt ? <p className="richer-settings-source-note">最近更新：{formatBusinessDate(status.updatedAt)}</p> : null}
             {error ? <ErrorState message={error} /> : null}
             <div className="richer-settings-actions">
@@ -1473,7 +1487,7 @@ function AccessView({ boot }: { boot: Bootstrap }) {
     <Stack>
       <Panel
         title="权限与治理"
-        hint="角色与状态由 PassAuth 账号中心管理；Richer 只执行本地业务权限"
+        hint="账号角色与状态在 PassAuth 管理"
       >
         <div className="richer-profile">
           <span>账号</span>
@@ -1486,12 +1500,12 @@ function AccessView({ boot }: { boot: Bootstrap }) {
           </strong>
         </div>
         <Button onClick={() => window.location.assign("/trada/account-center")}>
-          前往账号中心管理角色
+          管理账号角色
         </Button>
       </Panel>
       <Panel
         title="审计记录"
-        hint="展示谁在何时操作了什么对象；不记录金额、价格、利润或原始敏感文本"
+        hint="仅记录操作人、时间、动作和对象"
       >
         <Table label="审计记录">
           <thead>
@@ -1509,7 +1523,7 @@ function AccessView({ boot }: { boot: Bootstrap }) {
               <TableEmptyState
                 colSpan={6}
                 title="暂无审计记录"
-                message="业务操作发生后会在这里留下可追溯记录。"
+                message="完成业务操作后显示。"
               />
             ) : boot.audit.map((row) => (
               <tr key={row.id}>
@@ -1578,7 +1592,7 @@ function ExecutionTable({
   ) : (
     <EmptyState
       title="暂无订单记录"
-      message="先建立业务，再登记实际执行数量。"
+      message="登记订单后显示明细。"
     />
   );
 }
@@ -1592,7 +1606,7 @@ function ProfitEvidence({ executions, deals }: { executions: Execution[]; deals:
   return (
     <Panel
       title="利润证据下钻"
-      hint={`执行时点预估快照 · ${selected.reference || selected.id}`}
+      hint={`订单快照 · ${selected.reference || selected.id}`}
     >
       <SelectField
         label="订单记录"
@@ -1632,6 +1646,7 @@ function DealsView({
   onReload: () => void;
 }) {
   const [query, setQuery] = useState("");
+  const [ledgerView, setLedgerView] = useState<"current" | "full_cycle">("current");
   const deferredQuery = useDeferredValue(query.trim().toLowerCase());
   const rows = boot.deals.filter(
     (row) =>
@@ -1642,31 +1657,40 @@ function DealsView({
   );
   return (
     <Stack>
-      <BusinessSituationSummary boot={boot} deals={rows} />
+      <BusinessSituationSummary boot={boot} deals={rows} ledgerView={ledgerView} />
       <BusinessAnalysisPanel
         boot={boot}
         deals={rows}
+        ledgerView={ledgerView}
         query={query}
         onNavigate={onNavigate}
         onOpen={onOpen}
         onReload={onReload}
         onQueryChange={setQuery}
+        onLedgerViewChange={setLedgerView}
       />
     </Stack>
   );
 }
-function businessHealthByDeal(portfolio: PortfolioHealthRow[]) {
+function businessHealthByDeal(portfolio: Array<{ dealId: string; health: BusinessHealth | null }>) {
   const severity: Record<BusinessHealth, number> = { healthy: 0, thin: 1, loss: 2 };
   const healthByDeal = new Map<string, BusinessHealth>();
   for (const item of portfolio) {
+    if (!item.health) continue;
     const current = healthByDeal.get(item.dealId);
     if (!current || severity[item.health] > severity[current]) healthByDeal.set(item.dealId, item.health);
   }
   return healthByDeal;
 }
-function BusinessSituationSummary({ boot, deals }: { boot: Bootstrap; deals: TradeDeal[] }) {
+function BusinessCashOccupationCell({ cash, scopeLabel }: { cash: BusinessCashOccupation; scopeLabel?: string }) {
+  if (cash.coverage === "execution_plan_required") return <span title={cash.warnings.join("；")}><Status tone="warning">待补执行计划</Status></span>;
+  if (cash.coverage === "unavailable" || cash.peakAmount === null) return <div title={cash.warnings.join("；")}><Status tone="warning">暂不可计算</Status>{cash.warnings[0] ? <><br /><span className="richer-cell-muted">{scopeLabel ? `${scopeLabel} · ` : ""}{cash.warnings[0]}</span></> : null}</div>;
+  return <div title={cash.warnings.join("；")}><strong>{formatAmount(cash.peakAmount, cash.currency)}</strong><br /><span className="richer-cell-muted">{scopeLabel ? `${scopeLabel} · ` : ""}{cash.coverage === "partial" ? "已覆盖事件峰值" : "口径已覆盖"} · {cash.peakDate ? `峰值 ${formatBusinessDate(cash.peakDate)}` : "当前无资金峰值"}{cash.coverage === "partial" && cash.warnings.length ? ` · 缺失 ${cash.warnings.length} 项` : ""}</span></div>;
+}
+function BusinessSituationSummary({ boot, deals, ledgerView }: { boot: Bootstrap; deals: TradeDeal[]; ledgerView: "current" | "full_cycle" }) {
   const dealIds = new Set(deals.map((deal) => deal.id));
-  const healthByDeal = businessHealthByDeal(boot.reporting.portfolio.filter((item) => dealIds.has(item.dealId)));
+  const portfolio = ledgerView === "current" ? boot.reporting.portfolio : (boot.reporting.fullCyclePortfolio ?? []);
+  const healthByDeal = businessHealthByDeal(portfolio.filter((item) => dealIds.has(item.dealId)));
   const healthValues = [...healthByDeal.values()];
   const healthy = healthValues.filter((health) => health === "healthy").length;
   const thin = healthValues.filter((health) => health === "thin").length;
@@ -1675,13 +1699,13 @@ function BusinessSituationSummary({ boot, deals }: { boot: Bootstrap; deals: Tra
   return (
     <Panel
       title="业务情况概览"
-      hint={`当前范围共 ${deals.length} 笔业务；经营判断来自已登记订单的不可覆盖利润快照`}
+      hint={`${deals.length} 笔业务 · 经营结果来自${ledgerView === "current" ? "订单快照" : "已生效采销合同"}`}
     >
       <div className="richer-metrics" role="region" aria-label="业务情况分布">
         <Metric label="经营健康" value={`${healthy} 笔`} tone="positive" note="毛利率达到健康阈值" />
         <Metric label="薄利业务" value={`${thin} 笔`} tone={thin ? "warning" : undefined} note="毛利为正但低于健康阈值" />
         <Metric label="亏损业务" value={`${loss} 笔`} tone={loss ? "critical" : undefined} note="预估经营毛利小于零" />
-        <Metric label="待分析" value={`${pending} 笔`} note="尚未登记订单，暂不预估利润" />
+        <Metric label="待分析" value={`${pending} 笔`} note={ledgerView === "current" ? "未登记订单" : "待补齐已生效采销合同"} />
       </div>
     </Panel>
   );
@@ -1689,19 +1713,23 @@ function BusinessSituationSummary({ boot, deals }: { boot: Bootstrap; deals: Tra
 function BusinessAnalysisPanel({
   boot,
   deals,
+  ledgerView,
   query,
   onNavigate,
   onOpen,
   onReload,
   onQueryChange,
+  onLedgerViewChange,
 }: {
   boot: Bootstrap;
   deals: TradeDeal[];
+  ledgerView: "current" | "full_cycle";
   query: string;
   onNavigate: (view: View) => void;
   onOpen: (selection: Selection) => void;
   onReload: () => void;
   onQueryChange: (value: string) => void;
+  onLedgerViewChange: (value: "current" | "full_cycle") => void;
 }) {
   const [actionMenu, setActionMenu] = useState<{
     deal: TradeDeal;
@@ -1711,11 +1739,25 @@ function BusinessAnalysisPanel({
   } | null>(null);
   const actionMenuRef = useRef<HTMLDivElement | null>(null);
   const { confirm, confirmDialog } = useConfirmDialog();
-  const rows = deals.flatMap<{ deal: TradeDeal; analysis: PortfolioHealthRow | null }>((deal) => {
-    const analyses = boot.reporting.portfolio.filter((item) => item.dealId === deal.id);
+  const currentByDeal = useMemo(() => {
+    const grouped = new Map<string, PortfolioHealthRow[]>();
+    for (const item of boot.reporting.portfolio) grouped.set(item.dealId, [...(grouped.get(item.dealId) ?? []), item]);
+    return grouped;
+  }, [boot.reporting.portfolio]);
+  const fullCycleByDeal = useMemo(() => {
+    const grouped = new Map<string, FullCycleProjectionRow[]>();
+    for (const item of boot.reporting.fullCyclePortfolio ?? []) grouped.set(item.dealId, [...(grouped.get(item.dealId) ?? []), item]);
+    return grouped;
+  }, [boot.reporting.fullCyclePortfolio]);
+  const currentRows = deals.flatMap<{ deal: TradeDeal; analysis: PortfolioHealthRow | null }>((deal) => {
+    const analyses = currentByDeal.get(deal.id) ?? [];
     return analyses.length > 0
       ? analyses.map((analysis) => ({ deal, analysis }))
       : [{ deal, analysis: null }];
+  });
+  const fullCycleRows = deals.flatMap<{ deal: TradeDeal; analysis: FullCycleProjectionRow | null }>((deal) => {
+    const analyses = fullCycleByDeal.get(deal.id) ?? [];
+    return analyses.length > 0 ? analyses.map((analysis) => ({ deal, analysis })) : [{ deal, analysis: null }];
   });
   const healthLabel = { healthy: "健康", thin: "薄利", loss: "亏损" } as const;
   const canCreateContract = (deal: TradeDeal) => deal.status === "active" && boot.capabilities.manageContracts;
@@ -1880,7 +1922,7 @@ function BusinessAnalysisPanel({
                 <Button icon={<Trash2 size={15} />} variant="danger" onClick={() => void deleteBusiness(actionMenu.deal)}>删除业务</Button>
               </div>
             </>
-          ) : <p>该业务已归档，只能查看历史合同和经营记录。</p>}
+          ) : <p>已归档，只读。</p>}
         </div>
       ) : null}
     </div>,
@@ -1890,9 +1932,13 @@ function BusinessAnalysisPanel({
     <>
     <Panel
       title="业务经营分析"
-      hint="按已登记订单的冻结合同条款和成本快照汇总；尚未登记订单时不预估利润"
+      hint={ledgerView === "current" ? "基于已登记订单快照" : "基于生效采销合同；运费和现金待执行计划"}
       actions={
         <div className="richer-header-tools">
+          <div className="richer-view-switch" role="group" aria-label="业务台账视图">
+            <Button aria-pressed={ledgerView === "current"} variant={ledgerView === "current" ? "primary" : "secondary"} onClick={() => onLedgerViewChange("current")}>当前进度</Button>
+            <Button aria-pressed={ledgerView === "full_cycle"} variant={ledgerView === "full_cycle" ? "primary" : "secondary"} onClick={() => onLedgerViewChange("full_cycle")}>全周期预计</Button>
+          </div>
           <SearchField
             ariaLabel="搜索业务台账"
             placeholder="搜索客户、编码、品名或负责人"
@@ -1902,27 +1948,27 @@ function BusinessAnalysisPanel({
         </div>
       }
     >
-      <Table label="业务经营分析">
+      {ledgerView === "current" ? <Table label="业务当前进度">
         <thead>
           <tr>
             <th>业务</th>
             <th>已执行数量</th>
-            <th>销售收入</th>
-            <th>成本构成</th>
+            <th>已执行预估收入</th>
+            <th>已执行成本构成</th>
             <th>单位利差</th>
-            <th>预估经营毛利</th>
+            <th>当前预估经营毛利</th>
+            <th>当前预计最大资金占用</th>
             <th>毛利率</th>
           </tr>
         </thead>
         <tbody>
-          {rows.length === 0 ? (
+          {currentRows.length === 0 ? (
             <TableEmptyState
-              colSpan={7}
+              colSpan={8}
               title={query ? "没有匹配的业务" : "业务台账暂无记录"}
-              message={query ? "请调整搜索条件。" : "先新建业务，业务形成订单后会自动进入经营分析。"}
+              message={query ? "调整搜索条件。" : "新增业务；登记订单后显示经营结果。"}
             />
-          ) : rows.map(({ deal, analysis }) => {
-            const unit = boot.products.find((product) => product.id === deal.productId)?.unit;
+          ) : currentRows.map(({ deal, analysis }) => {
             return (
               <tr
                 aria-controls={actionMenu?.deal.id === deal.id ? "richer-business-row-menu" : undefined}
@@ -1932,7 +1978,7 @@ function BusinessAnalysisPanel({
                 className="richer-business-analysis-row"
                 data-actionable={canOpenActions(deal) ? true : undefined}
                 data-menu-open={actionMenu?.deal.id === deal.id ? true : undefined}
-                key={`${deal.id}-${analysis?.currency ?? "pending"}`}
+                key={`${deal.id}-${analysis?.currency ?? "pending"}-${analysis?.quantityUnit ?? "pending"}`}
                 onClick={canOpenActions(deal) ? (event) => openActionMenu(deal, event.currentTarget, event) : undefined}
                 onKeyDown={canOpenActions(deal) ? (event) => {
                   if (event.key !== "Enter" && event.key !== " ") return;
@@ -1958,17 +2004,45 @@ function BusinessAnalysisPanel({
                     </div>
                   </div>
                 </td>
-                <td>{analysis ? `${formatQuantity(analysis.quantity)}${unit ? ` ${unit}` : ""}` : "—"}</td>
+                <td>{analysis ? `${formatQuantity(analysis.quantity)} ${analysis.quantityUnit}` : "—"}</td>
                 <td>{analysis ? formatAmount(analysis.revenueAmount, analysis.currency) : "—"}</td>
                 <td>{analysis ? <><span>采购 {formatAmount(analysis.purchaseCostAmount, analysis.currency)}</span><br /><span className="richer-cell-muted">运费 {formatAmount(analysis.freightCostAmount, analysis.currency)} · 直接费用 {formatAmount(analysis.directCostAmount, analysis.currency)}</span></> : "—"}</td>
-                <td>{analysis ? `${formatAmount(analysis.unitMargin, analysis.currency)}${unit ? ` / ${unit}` : " / 单位"}` : "—"}</td>
+                <td>{analysis ? `${formatAmount(analysis.unitMargin, analysis.currency)} / ${analysis.quantityUnit}` : "—"}</td>
                 <td>{analysis ? <strong>{formatAmount(analysis.contributionMarginAmount, analysis.currency)}</strong> : "—"}</td>
+                <td>{analysis ? <BusinessCashOccupationCell cash={analysis.cashOccupation} scopeLabel="整笔业务合并" /> : "—"}</td>
                 <td>{analysis ? formatPercent(analysis.marginRate) : "—"}</td>
               </tr>
             );
           })}
         </tbody>
-      </Table>
+      </Table> : <Table label="业务全周期预计">
+        <thead><tr><th>业务</th><th>采购 / 销售合同数量</th><th>合同预计收入</th><th>合同预计成本</th><th>合同口径预计毛利</th><th>全周期最大资金占用</th><th>口径状态</th></tr></thead>
+        <tbody>
+          {fullCycleRows.length === 0 ? <TableEmptyState colSpan={7} title={query ? "没有匹配的业务" : "业务台账暂无记录"} message={query ? "调整搜索条件。" : "新增业务并建立采销合同。"} /> : fullCycleRows.map(({ deal, analysis }) => (
+            <tr
+              aria-controls={actionMenu?.deal.id === deal.id ? "richer-business-row-menu" : undefined}
+              aria-expanded={canOpenActions(deal) ? actionMenu?.deal.id === deal.id : undefined}
+              aria-haspopup={canOpenActions(deal) ? "dialog" : undefined}
+              aria-label={canOpenActions(deal) ? `业务 ${deal.code} 操作` : undefined}
+              className="richer-business-analysis-row"
+              data-actionable={canOpenActions(deal) ? true : undefined}
+              data-menu-open={actionMenu?.deal.id === deal.id ? true : undefined}
+              key={`${deal.id}-${analysis?.currency ?? "pending"}-${analysis?.quantityUnit ?? "pending"}`}
+              onClick={canOpenActions(deal) ? (event) => openActionMenu(deal, event.currentTarget, event) : undefined}
+              onKeyDown={canOpenActions(deal) ? (event) => { if (event.key !== "Enter" && event.key !== " ") return; event.preventDefault(); openActionMenu(deal, event.currentTarget); } : undefined}
+              tabIndex={canOpenActions(deal) ? 0 : undefined}
+            >
+              <td><div className="richer-business-cell"><strong>{dealDisplayName(deal)}</strong><span className="richer-cell-muted">{deal.code}</span><div className="richer-business-cell__meta"><Status tone={deal.status === "active" ? "positive" : deal.status === "draft" ? "warning" : "neutral"}>{deal.status === "active" ? "进行中" : deal.status === "draft" ? "草稿" : "已关闭"}</Status>{analysis?.health ? <Status tone={analysis.health === "healthy" ? "positive" : analysis.health === "thin" ? "warning" : "critical"}>{healthLabel[analysis.health]}</Status> : <Status tone="neutral">待补合同</Status>}<Status tone="neutral">负责人：{labelOfOwner(boot, deal.ownerAuthUserId)}</Status></div></div></td>
+              <td>{analysis ? <>采购 {formatQuantity(analysis.purchaseQuantity)} {analysis.quantityUnit}<br /><span className="richer-cell-muted">销售 {formatQuantity(analysis.saleQuantity)} {analysis.quantityUnit}</span></> : "—"}</td>
+              <td>{analysis ? formatAmount(analysis.revenueAmount, analysis.currency) : "—"}</td>
+              <td>{analysis ? <>采购 {formatAmount(analysis.purchaseCostAmount, analysis.currency)}<br /><span className="richer-cell-muted">直接费用 {formatAmount(analysis.directCostAmount, analysis.currency)} · 未含计划运费</span></> : "—"}</td>
+              <td>{analysis ? <strong>{formatAmount(analysis.contributionMarginAmount, analysis.currency)}</strong> : "—"}</td>
+              <td>{analysis ? <BusinessCashOccupationCell cash={analysis.cashOccupation} /> : "—"}</td>
+              <td>{analysis ? <span title={analysis.warnings.join("；")}><Status tone={analysis.coverage === "complete" ? "positive" : "warning"}>{analysis.coverage === "complete" ? "口径完整" : "覆盖不完整"}</Status></span> : <Status tone="neutral">待补合同</Status>}</td>
+            </tr>
+          ))}
+        </tbody>
+      </Table>}
       {menu}
     </Panel>
     {confirmDialog}
@@ -1980,11 +2054,60 @@ function ContractsView({ boot, onOpen, onReload }: { boot: Bootstrap; onOpen: (s
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("all");
   const [direction, setDirection] = useState("all");
+  const [groupBy, setGroupBy] = useState<ContractGroupBy>("none");
+  const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => new Set());
   const [actionMenu, setActionMenu] = useState<{ contract: LegalContract; anchor: HTMLElement; left: number; top: number } | null>(null);
   const actionMenuRef = useRef<HTMLDivElement | null>(null);
   const { confirm, confirmDialog } = useConfirmDialog();
   const deferred = useDeferredValue(query.trim().toLowerCase());
-  const rows = boot.legalContracts.filter((row) => (!deferred || `${row.contractNumber} ${labelOfDeal(boot.deals, row.dealId)} ${labelOfParty(boot.parties, row.partyId)} ${labelOfOwnEntity(boot.ownEntities, row.ownEntityId)}`.toLowerCase().includes(deferred)) && (status === "all" || row.status === status) && (direction === "all" || row.direction === direction));
+  const rows = useMemo(() => boot.legalContracts.filter((row) => (!deferred || `${row.contractNumber} ${labelOfDeal(boot.deals, row.dealId)} ${labelOfParty(boot.parties, row.partyId)} ${labelOfOwnEntity(boot.ownEntities, row.ownEntityId)}`.toLowerCase().includes(deferred)) && (status === "all" || row.status === status) && (direction === "all" || row.direction === direction)), [boot.deals, boot.legalContracts, boot.ownEntities, boot.parties, deferred, direction, status]);
+  const groups = useMemo<ContractLedgerGroup[]>(() => {
+    if (groupBy === "none") return [];
+    const dealsById = new Map(boot.deals.map((deal) => [deal.id, deal]));
+    const contractsById = new Map(boot.legalContracts.map((contract) => [contract.id, contract]));
+    const visibleIds = new Set(rows.map((contract) => contract.id));
+    if (groupBy === "relationship") {
+      const linkedIds = new Set<string>();
+      const relationshipGroups = boot.contractLinks.flatMap((link) => {
+        const purchase = contractsById.get(link.purchaseContractId);
+        const sale = contractsById.get(link.saleContractId);
+        if (!purchase || !sale) return [];
+        linkedIds.add(purchase.id);
+        linkedIds.add(sale.id);
+        const groupRows = [purchase, sale].filter((contract) => visibleIds.has(contract.id));
+        return groupRows.length ? [{ key: `relationship:${link.id}`, label: `${purchase.contractNumber} ↔ ${sale.contractNumber}`, rows: groupRows }] : [];
+      });
+      const unboundRows = rows.filter((contract) => !linkedIds.has(contract.id));
+      if (unboundRows.length) relationshipGroups.push({ key: "relationship:unbound", label: "尚未建立背靠背关系", rows: unboundRows });
+      return relationshipGroups;
+    }
+    const grouped = new Map<string, ContractLedgerGroup>();
+    for (const contract of rows) {
+      const deal = dealsById.get(contract.dealId);
+      const identity = groupBy === "customer"
+        ? { key: deal?.customerGroupId ?? deal?.customerPartyId ?? "unbound", label: deal?.customerGroupName ?? deal?.customerName ?? "未绑定客户" }
+        : groupBy === "product"
+          ? { key: deal?.productId ?? deal?.category ?? "unbound", label: deal?.productName ?? deal?.category ?? "未绑定产品" }
+          : { key: contract.ownEntityId, label: labelOfOwnEntity(boot.ownEntities, contract.ownEntityId) };
+      const key = `${groupBy}:${identity.key}`;
+      const current = grouped.get(key);
+      if (current) current.rows.push(contract);
+      else grouped.set(key, { key, label: identity.label, rows: [contract] });
+    }
+    return [...grouped.values()].sort((left, right) => left.label.localeCompare(right.label, "zh-CN"));
+  }, [boot.contractLinks, boot.deals, boot.legalContracts, boot.ownEntities, groupBy, rows]);
+  const ledgerEntries = useMemo<ContractLedgerEntry[]>(() => groupBy === "none"
+    ? rows.map((contract) => ({ kind: "contract" as const, key: contract.id, contract }))
+    : groups.flatMap((group) => [
+      { kind: "group" as const, group },
+      ...(collapsedGroups.has(group.key) ? [] : group.rows.map((contract) => ({ kind: "contract" as const, key: `${group.key}:${contract.id}`, contract }))),
+    ]), [collapsedGroups, groupBy, groups, rows]);
+  const toggleGroup = (key: string) => setCollapsedGroups((current) => {
+    const next = new Set(current);
+    if (next.has(key)) next.delete(key);
+    else next.add(key);
+    return next;
+  });
   const statusLabel: Record<LegalContract["status"], string> = { draft: "草稿", effective: "生效", terminated: "已终止", expired: "已到期", archived: "已停用" };
   const canOpenActions = boot.capabilities.manageContracts || boot.capabilities.uploadDocuments || boot.capabilities.settle;
   const closeActionMenu = useCallback((restoreFocus = true) => {
@@ -2108,11 +2231,11 @@ function ContractsView({ boot, onOpen, onReload }: { boot: Bootstrap; onOpen: (s
       </div> : null}
       <div className="richer-contract-row-menu__lifecycle">
         <strong>合同状态</strong>
-        {lifecycleLocked ? <p>所属业务已归档，合同状态仅可查看，不能再启用或停用。</p> : actionMenuContract.status === "draft" ? <p>草稿可在主件和商业条款完整后启用；误建草稿可以删除。</p> : null}
-        {!lifecycleLocked && actionMenuContract.status === "effective" ? <p>生效合同可用于新订单；停用会保留全部历史，并可再次启用。</p> : null}
-        {!lifecycleLocked && actionMenuContract.status === "archived" ? <p>合同已停用，历史完整保留；重新启用前会再次校验完整性。</p> : null}
-        {!lifecycleLocked && actionMenuContract.status === "terminated" ? <p>合同已通过终止修订结束，不能普通启用或停用。</p> : null}
-        {!lifecycleLocked && actionMenuContract.status === "expired" ? <p>合同已到期，请通过续签修订延续法律关系。</p> : null}
+        {lifecycleLocked ? <p>所属业务已归档，合同只读。</p> : actionMenuContract.status === "draft" ? <p>补齐主件和商业条款后启用；误建草稿可删除。</p> : null}
+        {!lifecycleLocked && actionMenuContract.status === "effective" ? <p>可用于新订单；停用不删除历史。</p> : null}
+        {!lifecycleLocked && actionMenuContract.status === "archived" ? <p>已停用；重新启用时校验完整性。</p> : null}
+        {!lifecycleLocked && actionMenuContract.status === "terminated" ? <p>已终止，不可启停。</p> : null}
+        {!lifecycleLocked && actionMenuContract.status === "expired" ? <p>已到期；续签后恢复。</p> : null}
         {!lifecycleLocked && !boot.capabilities.settle && (actionMenuContract.status === "draft" || actionMenuContract.status === "effective" || actionMenuContract.status === "archived") ? <p>启用和停用合同由财务或管理员操作。</p> : null}
         <div>
           {!lifecycleLocked && boot.capabilities.settle && (actionMenuContract.status === "draft" || actionMenuContract.status === "archived") ? <Button variant="primary" onClick={() => void activateContract(actionMenuContract)}>{actionMenuContract.status === "archived" ? "重新启用合同" : "启用合同"}</Button> : null}
@@ -2125,15 +2248,21 @@ function ContractsView({ boot, onOpen, onReload }: { boot: Bootstrap; onOpen: (s
   ) : null;
   return (
     <Stack>
-      <Panel title="合同台账" hint="点击任一合同查看启用、停用、修订、资料和背靠背关系操作">
+      <Panel title="合同台账" hint="点击合同打开操作菜单">
         <div className="richer-filters">
           <SearchField ariaLabel="搜索合同" placeholder="搜索合同编号、业务或相对方" value={query} onValueChange={setQuery} />
           <SelectField label="状态" options={[{ value: "all", label: "全部状态" }, { value: "draft", label: "草稿" }, { value: "effective", label: "生效" }, { value: "terminated", label: "已终止" }, { value: "expired", label: "已到期" }, { value: "archived", label: "已停用" }]} value={status} onChange={setStatus} sortOptions={false} />
           <SelectField label="方向" options={[{ value: "all", label: "全部方向" }, { value: "purchase", label: "上游合同" }, { value: "sale", label: "下游合同" }]} value={direction} onChange={setDirection} sortOptions={false} />
+          <SelectField label="分组方式" options={CONTRACT_GROUP_OPTIONS} value={groupBy} onChange={(value) => setGroupBy(value as ContractGroupBy)} sortOptions={false} />
         </div>
         <Table label="合同台账">
           <thead><tr><th>合同编号</th><th>业务</th><th>我方抬头 / 相对方</th><th>类型</th><th>背靠背关系</th><th>合同条款</th><th>履行区间</th><th>状态</th><th>合同资料链</th></tr></thead>
-          <tbody>{rows.length === 0 ? <TableEmptyState colSpan={9} title={boot.legalContracts.length ? "没有匹配的合同" : "暂无合同"} message={boot.legalContracts.length ? "请调整搜索或筛选条件。" : "上传合同并选择采购或销售类型，保存后再建立背靠背关系。"} /> : rows.map((row) => {
+          <tbody>{rows.length === 0 ? <TableEmptyState colSpan={9} title={boot.legalContracts.length ? "没有匹配的合同" : "暂无合同"} message={boot.legalContracts.length ? "调整搜索或筛选条件。" : "新增采购或销售合同后，可建立背靠背关系。"} /> : ledgerEntries.map((entry) => {
+            if (entry.kind === "group") {
+              const collapsed = collapsedGroups.has(entry.group.key);
+              return <tr className="richer-contract-group-row" key={entry.group.key}><td colSpan={9}><button aria-expanded={!collapsed} aria-label={`${collapsed ? "展开" : "收起"}${entry.group.label}分组`} type="button" onClick={() => toggleGroup(entry.group.key)}>{collapsed ? <ChevronRight size={16} /> : <ChevronDown size={16} />}<strong>{entry.group.label}</strong><span>{entry.group.rows.length} 份合同</span></button></td></tr>;
+            }
+            const row = entry.contract;
             const documents = boot.documents.filter((item) => item.linkedType === "legal_contract" && item.linkedId === row.id);
             const currentMain = documents.find((item) => item.documentKind === "main_contract" && item.isCurrent);
             const completeCommercialTerms = hasCompleteCommercialTerms(row);
@@ -2155,7 +2284,7 @@ function ContractsView({ boot, onOpen, onReload }: { boot: Bootstrap; onOpen: (s
               className="richer-contract-ledger-row"
               data-actionable={canOpenActions ? true : undefined}
               data-menu-open={actionMenu?.contract.id === row.id ? true : undefined}
-              key={row.id}
+              key={entry.key}
               onClick={canOpenActions ? (event) => {
                 if ((event.target as HTMLElement).closest("button, a, input, summary, details")) return;
                 openActionMenu(row, event.currentTarget, event);
@@ -2188,7 +2317,6 @@ function ContractsView({ boot, onOpen, onReload }: { boot: Bootstrap; onOpen: (s
         </Table>
         {menu}
       </Panel>
-      <SuccessState message="合同修订不会回写既有业务条款、执行利润快照或已确认结算；财务证据继续按原版本保留。" />
       {confirmDialog}
     </Stack>
   );
@@ -2208,13 +2336,13 @@ function SettlementsView({
       <Panel title={writable ? "上下游对账规则" : "上下游对账进度"}>
         <p className="richer-guidance">
           {writable
-            ? "待核对先提交核对，再逐行确认；确认会锁定整个期间并生成不可覆盖的修订，纠错必须重开。"
-            : "销售只能查看本人业务的结算状态与证据；提交核对、确认、重开和调整由财务或管理员完成。"}
+            ? "逐行确认后锁定期间；更正需先重开。"
+            : "仅查看本人业务；操作由财务或管理员完成。"}
         </p>
       </Panel>
       <Panel
         title="对账单周期"
-        hint="下游应收与上游应付分别建期；每个周期可上传多份对账单和附件备份"
+        hint="应收、应付分别建期；每期可附多份资料"
       >
         <Table label="结算周期">
           <thead>
@@ -2232,7 +2360,7 @@ function SettlementsView({
               <TableEmptyState
                 colSpan={6}
                 title="暂无结算周期"
-                message={writable ? "按业务、对方和应收/应付方向建立对账期间。" : "财务尚未为本人业务建立结算周期。"}
+                message={writable ? "按合同和应收/应付方向建立期间。" : "暂无本人业务的结算周期。"}
               />
             ) : boot.settlementPeriods.map((row) => {
               const currency = boot.deals.find((deal) => deal.id === row.dealId)?.currency;
@@ -2410,10 +2538,9 @@ function Reports({
         title={reporting.scope === "owner" ? "我的经营结果与现金占用" : "经营结果与现金占用"}
         actions={<div className="richer-analysis-tools"><SelectField emptyLabel="全部客户集团" label="客户集团" options={customerOptions} value={filters.customerGroupId} onChange={(customerGroupId) => setFilters((current) => ({ ...current, customerGroupId }))} sortOptions={false} /><SelectField emptyLabel="全部月份" label="月份" options={monthOptions} value={filters.month} onChange={(month) => setFilters((current) => ({ ...current, month }))} sortOptions={false} /><SelectField emptyLabel="全部产品" label="产品" options={productOptions} value={filters.productId} onChange={(productId) => setFilters((current) => ({ ...current, productId }))} sortOptions={false} />{activeFilterLabels.length ? <TextAction onClick={() => setFilters({ customerGroupId: "", productId: "", month: "" })}>重置筛选</TextAction> : null}{canRebuild ? <Button onClick={onRebuild}>重建快照</Button> : null}</div>}
       >
-        <p className="richer-guidance">经营毛利来自不可覆盖的订单快照；现金占用按合同账期和日终净额计算，并单独披露未覆盖项目。</p>
+        <p className="richer-guidance">利润和现金基于订单快照；未覆盖项单列。</p>
         {pending ? <LoadingState message="正在更新经营分析…" /> : null}
         {loadError ? <ErrorState message={loadError} action={<Button onClick={() => setRetryNonce((value) => value + 1)}>重试</Button>} /> : null}
-        {activeFilterLabels.length ? <p className="richer-guidance">请求范围：{activeFilterLabels.join(" · ")}</p> : <p className="richer-guidance">筛选范围：全部可见业务</p>}
         {resultsReady ? <><div className="richer-metrics">
           <Metric label="预估经营毛利" value={formatAmount(reporting.estimatedContributionMarginAmount, reporting.currency)} title={reporting.estimatedContributionMarginAmount ?? undefined} tone={marginTone} note="不含人力、办公、租金等间接费用" />
           <Metric label="预估经营毛利率" value={formatPercent(reporting.estimatedContributionMarginRate)} note={reporting.currency === "MIXED" ? "多币种不可合并计算" : `范围：${reporting.scope === "owner" ? "本人业务" : "全局业务"}`} />
@@ -2422,20 +2549,20 @@ function Reports({
         </div>
         <div className={`richer-coverage-note ${peakCash.coverage === "partial" ? "richer-coverage-note--warning" : ""}`} role="status">
           <Status tone={peakCash.coverage === "partial" ? "warning" : "positive"}>{peakCash.coverage === "partial" ? "覆盖不完整" : "口径已覆盖"}</Status>
-          <span>观察期 {formatBusinessDate(peakCash.observationStartDate ?? undefined)} 至 {formatBusinessDate(peakCash.observationEndDate ?? undefined)}；采用 Asia/Shanghai 日终同日净额，已确认对账按期间结束日起算，其他按执行日起算；不代表银行余额。</span>
+          <span>观察期 {formatBusinessDate(peakCash.observationStartDate ?? undefined)} 至 {formatBusinessDate(peakCash.observationEndDate ?? undefined)} · 日终净额（Asia/Shanghai）· 已确认按期间结束日，其他按执行日 · 非银行余额</span>
         </div></> : null}
       </Panel>
 
       {resultsReady ? <>
-      <Panel title="业务健康" hint="先看亏损与低毛利业务，再下钻执行快照核对收入、采购、运费与直接费用">
+      <Panel title="业务健康">
         <PortfolioHealthTable boot={boot} rows={reporting.portfolio} />
       </Panel>
 
-      <Panel title="客户经营对比" hint="按客户集团和币种比较当前筛选范围内的经营毛利；客户集团筛选后可查看单一客户明细">
+      <Panel title="客户经营对比">
         <CustomerComparisonChart rows={reporting.portfolio} />
       </Panel>
 
-      <Panel title="经营构成" hint="同币种范围才可汇总；多币种时总额显示为不可合并">
+      <Panel title="经营构成" hint="多币种不合并">
         <div className="richer-metrics">
           <Metric label="预估收入" value={formatAmount(reporting.estimatedRevenueAmount, reporting.currency)} />
           <Metric label="预估采购成本" value={formatAmount(reporting.estimatedPurchaseCostAmount, reporting.currency)} />
@@ -2444,30 +2571,33 @@ function Reports({
         </div>
       </Panel>
 
-      <Panel title="单位毛利趋势" hint="按执行日期与币种聚合，直接比较单位毛利变化；每行均来自版本化执行快照">
+      <Panel title="单位毛利趋势">
         {reporting.marginTrend.length ? (
           <Stack compact>
             <div className="richer-chart-grid">
-              {[...new Set(reporting.marginTrend.map((point) => point.currency))].map((currency) => (
+              {[...new Set(reporting.marginTrend.map((point) => `${point.currency}\u0000${point.quantityUnit}`))].map((seriesKey) => {
+                const [currency, quantityUnit] = seriesKey.split("\u0000") as [Currency, string];
+                return (
                 <LineChart
-                  key={currency}
-                  title={`${currency} 单位经营毛利`}
-                  points={reporting.marginTrend.filter((point) => point.currency === currency).map((point) => ({ label: point.date, value: Number(point.unitMargin), valueLabel: formatAmount(point.unitMargin, point.currency) }))}
+                  key={seriesKey}
+                  title={`${currency} / ${quantityUnit} 单位经营毛利`}
+                  points={reporting.marginTrend.filter((point) => point.currency === currency && point.quantityUnit === quantityUnit).map((point) => ({ label: point.date, value: Number(point.unitMargin), valueLabel: `${formatAmount(point.unitMargin, point.currency)} / ${point.quantityUnit}` }))}
                 />
-              ))}
+                );
+              })}
             </div>
             <details className="richer-chart-details">
               <summary>查看趋势明细数据</summary>
               <Table label="单位经营毛利趋势明细">
                 <thead><tr><th>执行日期</th><th>币种</th><th>执行数量</th><th>经营毛利</th><th>单位毛利</th></tr></thead>
-                <tbody>{reporting.marginTrend.map((point) => <tr key={`${point.date}-${point.currency}`}><td>{formatBusinessDate(point.date)}</td><td>{point.currency}</td><td>{formatQuantity(point.quantity)}</td><td>{formatAmount(point.contributionMarginAmount, point.currency)}</td><td>{formatAmount(point.unitMargin, point.currency)}</td></tr>)}</tbody>
+                <tbody>{reporting.marginTrend.map((point) => <tr key={`${point.date}-${point.currency}-${point.quantityUnit}`}><td>{formatBusinessDate(point.date)}</td><td>{point.currency}</td><td>{formatQuantity(point.quantity)} {point.quantityUnit}</td><td>{formatAmount(point.contributionMarginAmount, point.currency)}</td><td>{formatAmount(point.unitMargin, point.currency)} / {point.quantityUnit}</td></tr>)}</tbody>
               </Table>
             </details>
           </Stack>
-        ) : <EmptyState title="暂无毛利趋势" message="至少登记一笔执行后，系统才会按日期形成单位经营毛利序列。" />}
+        ) : <EmptyState title="暂无毛利趋势" message="登记订单后显示趋势。" />}
       </Panel>
 
-      <Panel title="现金占用时间线" hint="累计净头寸低于零表示资金被业务占用；峰值取最深负值的绝对值">
+      <Panel title="现金占用时间线" hint="峰值为最深负净头寸的绝对值">
         {peakCash.timeline.length ? (
           <Stack compact>
             <LineChart
@@ -2487,11 +2617,10 @@ function Reports({
               </Table>
             </details>
           </Stack>
-        ) : <EmptyState title="暂无现金时间线" message="合同执行与账期形成明确预计收付日期后，系统才会生成现金占用序列。" />}
+        ) : <EmptyState title="暂无现金时间线" message="预计收付日期完整后显示。" />}
         {peakCash.peakComponents.length ? (
           <section className="richer-evidence-section" aria-labelledby="peak-cash-components-title">
             <h3 id="peak-cash-components-title">峰值构成证据</h3>
-            <p>以下为截至峰值日已纳入累计头寸的预计事件，可继续按业务与执行记录核对。</p>
             <Table label="最大现金占用构成">
               <thead><tr><th>预计日期</th><th>业务</th><th>事件</th><th>方向</th><th>金额</th><th>状态</th></tr></thead>
               <tbody>{peakCash.peakComponents.map((item) => <tr key={`${item.executionId}-${item.component}-${item.date}`}><td>{formatBusinessDate(item.date)}</td><td>{labelOfDeal(boot.deals, item.dealId)}</td><td>{CASH_COMPONENT_LABELS[item.component]}</td><td>{item.direction === "outflow" ? "流出" : "流入"}</td><td>{formatAmount(item.amount, peakCash.currency)}</td><td><Status>预计</Status></td></tr>)}</tbody>
@@ -2512,7 +2641,7 @@ function Reports({
         ) : null}
       </Panel>
 
-      <p className="richer-guidance">当前范围：{reporting.scope === "owner" ? "仅本人负责业务" : "全局业务"}；生成日期：{formatBusinessDate(reporting.generatedAt)}；快照状态：预估。结算确认金额仍在对账单逐期展示。</p></> : null}
+      <p className="richer-guidance">范围：{reporting.scope === "owner" ? "本人业务" : "全局业务"} · 生成：{formatBusinessDate(reporting.generatedAt)} · 预估快照</p></> : null}
     </Stack>
   );
 }
@@ -3307,7 +3436,7 @@ function WorkflowModal({
         <DisplayField label="往来单位角色" value={addingPartyRole === "supplier" ? "供应商" : addingPartyRole === "customer" ? "客户" : "物流商"} hint={recognitionCreateTarget === "party" ? "角色由当前合同方向确定" : "角色由当前入口确定"} />
         {addingPartyRole === "customer" ? <SelectField label="所属客户集团" required options={customerGroupOptions} value={newPartyCustomerGroupId || selectedContractDeal?.customerGroupId || ""} onChange={setNewPartyCustomerGroupId} wrapOptionLabels /> : null}
       </FormGrid>
-      {addingPartyRole === "customer" && selectedContractDeal?.customerGroupId ? <p className="richer-guidance">当前销售合同属于“{selectedContractDeal.customerGroupName}”。选择其他集团可以建立资料，但该单位不会填入当前合同。</p> : null}
+      {addingPartyRole === "customer" && selectedContractDeal?.customerGroupId ? <p className="richer-guidance">当前合同仅可选择“{selectedContractDeal.customerGroupName}”下的往来单位。</p> : null}
       <div className="richer-inline-actions">
         <Button disabled={inlineSaving} onClick={closeInlinePartyEditor}>取消</Button>
         <Button disabled={inlineSaving || !newPartyName.trim() || (addingPartyRole === "customer" && !(newPartyCustomerGroupId || selectedContractDeal?.customerGroupId))} variant="primary" onClick={() => void createInlineParty()}>{inlineSaving ? "正在保存…" : "保存往来单位"}</Button>
@@ -3322,7 +3451,7 @@ function WorkflowModal({
         {recognitionCreateTarget === "ownEntity" ? <Field label="主体简称" value={newOwnEntityShortName} onChange={setNewOwnEntityShortName} /> : null}
         {recognitionCreateTarget === "ownEntity" ? <Field label="统一社会信用代码" value={newOwnEntityTaxId} onChange={setNewOwnEntityTaxId} /> : null}
       </FormGrid>
-      {recognitionCreateTarget === "ownEntity" ? <p className="richer-guidance">请核对识别内容，保存后将立即选中该主体。</p> : <p className="richer-guidance">主体简称和统一社会信用代码可在资料中心补充。</p>}
+      {recognitionCreateTarget === "ownEntity" ? <p className="richer-guidance">核对后保存并选中。</p> : <p className="richer-guidance">简称和税号可在资料中心补充。</p>}
       <div className="richer-inline-actions">
         <Button disabled={inlineSaving} onClick={closeInlineOwnEntityEditor}>取消</Button>
         <Button disabled={inlineSaving || !newOwnEntityName.trim()} variant="primary" onClick={() => void createInlineOwnEntity()}>{inlineSaving ? "正在保存…" : recognitionCreateTarget === "ownEntity" ? "保存并选中" : "保存主体"}</Button>
@@ -3616,7 +3745,7 @@ function WorkflowModal({
         ) : null}
         {selection.kind === "customerGroup" || selection.kind === "customerGroupEdit" ? (
           <Stack compact>
-            <div className="richer-customer-title-note"><ShieldCheck aria-hidden="true" size={18} /><div><strong>客户集团只负责归总</strong><span>实际签约、开票、收付款的主体请作为客户往来单位维护，并归入该集团。</span></div></div>
+            <div className="richer-customer-title-note"><ShieldCheck aria-hidden="true" size={18} /><div><strong>客户集团仅用于归总</strong><span>签约、开票和收付款主体在往来单位维护。</span></div></div>
             <FormGrid>
               <Field label="客户集团名称" required value={form.name} onChange={set("name")} />
               {selection.kind === "customerGroupEdit" ? <SelectField label="状态" options={[{ value: "active", label: "启用" }, { value: "inactive", label: "停用" }]} value={form.masterStatus} onChange={set("masterStatus")} sortOptions={false} /> : null}
@@ -3625,20 +3754,26 @@ function WorkflowModal({
         ) : null}
         {selection.kind === "ownEntity" || selection.kind === "ownEntityEdit" ? <FormGrid><Field label="主体名称" required value={form.name} onChange={set("name")} /><Field label="主体简称" value={form.shortName} onChange={set("shortName")} /><Field label="统一社会信用代码 / 税号" value={form.taxId} onChange={set("taxId")} />{selection.kind === "ownEntityEdit" ? <SelectField label="状态" options={[{ value: "active", label: "启用" }, { value: "inactive", label: "停用" }]} value={form.masterStatus} onChange={set("masterStatus")} sortOptions={false} /> : null}</FormGrid> : null}
         {selection.kind === "category" || selection.kind === "categoryEdit" ? <FormGrid><Field label="品类名称" required value={form.category} onChange={set("category")} />{selection.kind === "categoryEdit" ? <SelectField label="状态" options={[{ value: "active", label: "启用" }, { value: "inactive", label: "停用" }]} value={form.masterStatus} onChange={set("masterStatus")} sortOptions={false} /> : null}</FormGrid> : null}
-        {selection.kind === "product" || selection.kind === "productEdit" ? <Stack compact>{selection.kind === "productEdit" ? <DisplayField label="产品编号" value={form.productCode} hint="系统自动生成，创建后不可修改" /> : <p className="richer-guidance">产品编号将在保存后由系统自动生成。</p>}<FormGrid><Field label="品名" required value={form.productName} onChange={set("productName")} /><SelectField label="所属品类" required options={productCategoryOptions} value={form.productCategoryId} onChange={(value) => { set("productCategoryId")(value); setAddingCategory(false); }} sortOptions={false} createAction={boot.capabilities.manageMasterData ? { label: "新增品类", onSelect: () => setAddingCategory(true) } : undefined} /><Field label="规格型号" value={form.specification} onChange={set("specification")} /><Field label="计量单位" required value={form.unit} onChange={set("unit")} />{selection.kind === "productEdit" ? <SelectField label="状态" options={[{ value: "active", label: "启用" }, { value: "inactive", label: "停用" }]} value={form.masterStatus} onChange={set("masterStatus")} sortOptions={false} /> : null}</FormGrid></Stack> : null}
+        {selection.kind === "product" || selection.kind === "productEdit" ? <Stack compact>{selection.kind === "productEdit" ? <DisplayField label="产品编号" value={form.productCode} hint="自动生成，不可修改" /> : <p className="richer-guidance">保存后生成产品编号。</p>}<FormGrid><Field label="品名" required value={form.productName} onChange={set("productName")} /><SelectField label="所属品类" required options={productCategoryOptions} value={form.productCategoryId} onChange={(value) => { set("productCategoryId")(value); setAddingCategory(false); }} sortOptions={false} createAction={boot.capabilities.manageMasterData ? { label: "新增品类", onSelect: () => setAddingCategory(true) } : undefined} /><Field label="规格型号" value={form.specification} onChange={set("specification")} /><Field label="计量单位" required value={form.unit} onChange={set("unit")} />{selection.kind === "productEdit" ? <SelectField label="状态" options={[{ value: "active", label: "启用" }, { value: "inactive", label: "停用" }]} value={form.masterStatus} onChange={set("masterStatus")} sortOptions={false} /> : null}</FormGrid></Stack> : null}
         {(selection.kind === "product" || selection.kind === "productEdit") && addingCategory ? <div className="richer-inline-create"><Field label="新品类名称" required value={newCategory} onChange={setNewCategory} /><Button disabled={!newCategory.trim() || inlineSaving} onClick={() => void createInlineCategory()}>{inlineSaving ? "正在保存…" : "保存品类"}</Button></div> : null}
         {selection.kind === "deal" || selection.kind === "dealEdit" ? (
           <div className="richer-deal-form-sections">
             <fieldset className="richer-form-section">
-              <legend>基础信息</legend>
-              <p className="richer-guidance">{selection.kind === "dealEdit" ? selection.deal?.customerGroupId ? "客户集团决定业务归总和编码，进行中业务不可更换集团；销售合同可选择集团下不同往来单位。" : "该历史业务尚未绑定客户集团。管理员或财务可一次性补绑与既有销售证据一致的集团；原业务编码保持不变。" : "业务编号将在保存后按客户集团自动生成；具体签约、开票主体在销售合同中从集团下往来单位选择。"}</p>
+              <legend>客户与产品</legend>
+              <p className="richer-guidance">{selection.kind === "dealEdit" ? selection.deal?.customerGroupId ? "客户集团不可更换；销售合同可选择集团内往来单位。" : "历史业务未绑定集团；管理员或财务可补绑，编码不变。" : "保存后生成业务编号；签约主体在销售合同中选择。"}</p>
               <FormGrid>
-                {selection.kind === "dealEdit" && selection.deal?.customerGroupId ? <DisplayField label="客户集团" value={selection.deal.customerGroupName ?? "已绑定客户集团"} hint="客户集团决定业务编码，创建后不可修改" /> : selection.kind === "dealEdit" && !boot.capabilities.manageMasterData ? <DisplayField label="客户集团" value="历史业务未绑定客户集团" hint="请联系管理员或财务完成一次性补绑" /> : <SelectField label="客户集团" required options={customerGroupOptions} value={form.customerGroupId} onChange={set("customerGroupId")} />}
+                {selection.kind === "dealEdit" && selection.deal?.customerGroupId ? <DisplayField label="客户集团" value={selection.deal.customerGroupName ?? "已绑定客户集团"} hint="决定业务编码，不可修改" /> : selection.kind === "dealEdit" && !boot.capabilities.manageMasterData ? <DisplayField label="客户集团" value="历史业务未绑定客户集团" hint="联系管理员或财务补绑" /> : <SelectField label="客户集团" required options={customerGroupOptions} value={form.customerGroupId} onChange={set("customerGroupId")} />}
                 <SelectField label="品名" required options={productOptions} value={form.productId} onChange={(value) => { set("productId")(value); setAddingProduct(false); }} sortOptions={false} createAction={boot.capabilities.manageMasterData ? { label: "新增产品", onSelect: () => { setAddingPartyRole(null); setAddingProduct(true); } } : undefined} />
                 <DisplayField label="品类" value={selectedProductCategory?.name ?? "选择品名后自动带出"} />
+              </FormGrid>
+              {addingProduct ? <div className="richer-inline-create richer-inline-create--stacked"><strong>新增产品</strong><p className="richer-guidance">保存后生成产品编号。</p><FormGrid><Field label="品名" required value={form.productName} onChange={set("productName")} /><SelectField label="所属品类" required options={productCategoryOptions} value={form.productCategoryId} onChange={(value) => { set("productCategoryId")(value); setAddingCategory(false); }} sortOptions={false} createAction={boot.capabilities.manageMasterData ? { label: "新增品类", onSelect: () => setAddingCategory(true) } : undefined} /><Field label="规格型号" value={form.specification} onChange={set("specification")} /><Field label="计量单位" required value={form.unit} onChange={set("unit")} /></FormGrid>{addingCategory ? <div className="richer-inline-create"><Field label="新品类名称" required value={newCategory} onChange={setNewCategory} /><Button disabled={!newCategory.trim() || inlineSaving} onClick={() => void createInlineCategory()}>{inlineSaving ? "正在保存…" : "保存品类"}</Button></div> : null}<div className="richer-inline-actions"><Button disabled={inlineSaving} onClick={() => { setAddingProduct(false); setAddingCategory(false); }}>取消</Button><Button disabled={inlineSaving} variant="primary" onClick={() => void createInlineProduct()}>{inlineSaving ? "正在保存…" : "保存产品"}</Button></div></div> : null}
+            </fieldset>
+            <fieldset className="richer-form-section">
+              <legend>责任归属</legend>
+              <p className="richer-guidance">负责人决定业务范围；管理员和财务可查看全局。</p>
+              <FormGrid>
                 {boot.capabilities.assignDealOwners ? <SelectField label="业务负责人" required options={ownerOptions} value={form.ownerAuthUserId} onChange={set("ownerAuthUserId")} /> : <DisplayField label="业务负责人" value={`${boot.actor.displayName}（本人）`} />}
               </FormGrid>
-              {addingProduct ? <div className="richer-inline-create richer-inline-create--stacked"><strong>新增产品</strong><p className="richer-guidance">产品编号将在保存后由系统自动生成。</p><FormGrid><Field label="品名" required value={form.productName} onChange={set("productName")} /><SelectField label="所属品类" required options={productCategoryOptions} value={form.productCategoryId} onChange={(value) => { set("productCategoryId")(value); setAddingCategory(false); }} sortOptions={false} createAction={boot.capabilities.manageMasterData ? { label: "新增品类", onSelect: () => setAddingCategory(true) } : undefined} /><Field label="规格型号" value={form.specification} onChange={set("specification")} /><Field label="计量单位" required value={form.unit} onChange={set("unit")} /></FormGrid>{addingCategory ? <div className="richer-inline-create"><Field label="新品类名称" required value={newCategory} onChange={setNewCategory} /><Button disabled={!newCategory.trim() || inlineSaving} onClick={() => void createInlineCategory()}>{inlineSaving ? "正在保存…" : "保存品类"}</Button></div> : null}<div className="richer-inline-actions"><Button disabled={inlineSaving} onClick={() => { setAddingProduct(false); setAddingCategory(false); }}>取消</Button><Button disabled={inlineSaving} variant="primary" onClick={() => void createInlineProduct()}>{inlineSaving ? "正在保存…" : "保存产品"}</Button></div></div> : null}
             </fieldset>
           </div>
         ) : null}
@@ -3651,22 +3786,29 @@ function WorkflowModal({
             .map((contract) => ({ value: contract.id, label: `${contract.contractNumber} · ${labelOfParty(boot.parties, contract.partyId)}` }));
           return <Stack compact>
             <DisplayField label="当前合同" value={`${selection.contract.direction === "purchase" ? "采购合同" : "销售合同"} · ${selection.contract.contractNumber}`} hint={labelOfDeal(boot.deals, selection.contract.dealId)} />
-            {options.length ? <SelectField label={selection.contract.direction === "purchase" ? "关联销售合同" : "关联采购合同"} required options={options} value={form.counterpartContractId} onChange={set("counterpartContractId")} /> : <EmptyState title="没有可关联的对向合同" message="请先在同一业务下上传另一类型的合同，或检查现有关系。" />}
-            <p className="richer-guidance">一个合同可以与多份对向合同建立关系；每次保存新增一条明确的背靠背关系。</p>
+            {options.length ? <SelectField label={selection.contract.direction === "purchase" ? "关联销售合同" : "关联采购合同"} required options={options} value={form.counterpartContractId} onChange={set("counterpartContractId")} /> : <EmptyState title="没有可关联的对向合同" message="同一业务暂无可关联的对向合同。" />}
+            <p className="richer-guidance">可关联多份对向合同。</p>
           </Stack>;
         })() : null}
         {selection.kind === "legalContract" ? (
           <Stack compact>
-            <p className="richer-guidance">上传一份合同并选择采购或销售类型；保存后可在合同台账建立多对多的背靠背关系。</p>
             <div className="richer-contract-tabs" role="tablist" aria-label="本次新增合同方向">
               {(["purchase", "sale"] as const).map((direction) => <button key={direction} id={`contract-tab-${direction}`} type="button" role="tab" aria-controls={`contract-panel-${direction}`} aria-selected={form.contractDirection === direction} tabIndex={form.contractDirection === direction ? 0 : -1} className={form.contractDirection === direction ? "is-active" : ""} onClick={() => switchContractDirection(direction)} onKeyDown={(event) => onContractTabKeyDown(event, direction)}>{direction === "purchase" ? "新增采购合同" : "新增销售合同"}</button>)}
             </div>
-            <div id={`contract-panel-${form.contractDirection}`} role="tabpanel" aria-labelledby={`contract-tab-${form.contractDirection}`}><Stack compact>{selection.deal ? <DisplayField label="关联业务" value={dealDisplayName(selection.deal)} hint="从业务台账发起，关联业务不可修改" /> : <SelectField label="关联业务" required options={dealOptions} value={sharedContractDealId} onChange={(value) => { const selectedDeal = boot.deals.find((deal) => deal.id === value); const defaultUnit = boot.products.find((product) => product.id === selectedDeal?.productId)?.unit ?? ""; recognitionRequestId.current += 1; setSharedContractDealId(value); setRecognizing(false); setRecognitionError(""); setContractRecognition(null); setRecognitionApplied(false); setContractDrafts((current) => ({ purchase: { ...current.purchase, dealId: value, quantityUnit: current.purchase.quantityUnit || defaultUnit }, sale: { ...current.sale, dealId: value, quantityUnit: current.sale.quantityUnit || defaultUnit, contractPartyId: "" } })); setForm((current) => ({ ...current, dealId: value, quantityUnit: current.quantityUnit || defaultUnit, contractPartyId: current.contractDirection === "sale" ? "" : current.contractPartyId })); }} />}
-            {selectedContractDeal ? <DisplayField label="客户集团" value={selectedContractDeal.customerGroupName ?? selectedContractDeal.customerName ?? "历史业务未绑定客户集团"} /> : null}
-            <div className="richer-contract-intake">
-            <fieldset className="richer-form-section"><legend>上传文件</legend><FileInput label="合同文件" accept="application/pdf,image/png,image/jpeg" file={contractFiles[form.contractDirection as "purchase" | "sale"]} formats={["PDF", "PNG", "JPG"]} instruction={contractFiles[form.contractDirection as "purchase" | "sale"] ? "已选择合同" : "选择、拖拽或粘贴合同"} placeholder="" className={contractFiles[form.contractDirection as "purchase" | "sale"] ? "richer-contract-file-input--selected" : undefined} onFileSelect={(nextFile) => { recognitionRequestId.current += 1; setRecognizing(false); const direction = form.contractDirection as "purchase" | "sale"; setContractDocumentTypes((current) => ({ ...current, [direction]: "contract" })); setContractRecognition(null); setRecognitionApplied(false); setRecognitionAppliedFields(new Set()); setRecognitionFieldValues({}); setRecognitionDirectCosts([]); if (nextFile && nextFile.size > MAX_CONTRACT_RECOGNITION_FILE_BYTES) { setContractFiles((current) => ({ ...current, [direction]: null })); setRecognitionError("合同识别文件不能超过 10 MB。"); return; } setContractFiles((current) => ({ ...current, [direction]: nextFile })); setRecognitionError(""); }} /><p className="richer-guidance">PDF 最多支持 50 页，文件不超过 10 MB。</p></fieldset>
-            <fieldset className={`richer-form-section richer-ai-recognition${contractFiles[form.contractDirection as "purchase" | "sale"] ? " is-ready" : ""}${recognitionError || contractRecognition ? " has-result" : ""}`}>
-              <legend>AI 识别</legend>
+            <div className="richer-contract-panel" id={`contract-panel-${form.contractDirection}`} role="tabpanel" aria-labelledby={`contract-tab-${form.contractDirection}`}><Stack compact>
+            <fieldset className="richer-form-section">
+              <legend>业务归属</legend>
+              <FormGrid>
+                {selection.deal ? <DisplayField label="关联业务" value={dealDisplayName(selection.deal)} hint="从业务台账发起，关联业务不可修改" /> : <SelectField label="关联业务" required options={dealOptions} value={sharedContractDealId} onChange={(value) => { const selectedDeal = boot.deals.find((deal) => deal.id === value); const defaultUnit = boot.products.find((product) => product.id === selectedDeal?.productId)?.unit ?? ""; recognitionRequestId.current += 1; setSharedContractDealId(value); setRecognizing(false); setRecognitionError(""); setContractRecognition(null); setRecognitionApplied(false); setContractDrafts((current) => ({ purchase: { ...current.purchase, dealId: value, quantityUnit: current.purchase.quantityUnit || defaultUnit }, sale: { ...current.sale, dealId: value, quantityUnit: current.sale.quantityUnit || defaultUnit, contractPartyId: "" } })); setForm((current) => ({ ...current, dealId: value, quantityUnit: current.quantityUnit || defaultUnit, contractPartyId: current.contractDirection === "sale" ? "" : current.contractPartyId })); }} />}
+                {selectedContractDeal ? <DisplayField label="客户集团" value={selectedContractDeal.customerGroupName ?? selectedContractDeal.customerName ?? "历史业务未绑定客户集团"} /> : null}
+              </FormGrid>
+            </fieldset>
+            <fieldset className="richer-form-section richer-contract-document-section">
+              <legend>文件与智能识别</legend>
+              <div className="richer-contract-intake">
+            <div className="richer-contract-subsection"><h3>上传文件</h3><FileInput label="合同文件" accept="application/pdf,image/png,image/jpeg" file={contractFiles[form.contractDirection as "purchase" | "sale"]} formats={["PDF", "PNG", "JPG"]} instruction={contractFiles[form.contractDirection as "purchase" | "sale"] ? "已选择合同" : "选择、拖拽或粘贴合同"} placeholder="" className={contractFiles[form.contractDirection as "purchase" | "sale"] ? "richer-contract-file-input--selected" : undefined} onFileSelect={(nextFile) => { recognitionRequestId.current += 1; setRecognizing(false); const direction = form.contractDirection as "purchase" | "sale"; setContractDocumentTypes((current) => ({ ...current, [direction]: "contract" })); setContractRecognition(null); setRecognitionApplied(false); setRecognitionAppliedFields(new Set()); setRecognitionFieldValues({}); setRecognitionDirectCosts([]); if (nextFile && nextFile.size > MAX_CONTRACT_RECOGNITION_FILE_BYTES) { setContractFiles((current) => ({ ...current, [direction]: null })); setRecognitionError("合同识别文件不能超过 10 MB。"); return; } setContractFiles((current) => ({ ...current, [direction]: nextFile })); setRecognitionError(""); }} /><p className="richer-guidance">PDF 最多支持 50 页，文件不超过 10 MB。</p></div>
+            <div className={`richer-contract-subsection richer-ai-recognition${contractFiles[form.contractDirection as "purchase" | "sale"] ? " is-ready" : ""}${recognitionError || contractRecognition ? " has-result" : ""}`}>
+              <h3>AI 识别</h3>
               <div className="richer-ai-recognition__header">
                 <div className="richer-ai-recognition__capabilities" aria-label="识别能力">
                   <span className={`richer-ai-capability ${boot.capabilities.recognizeContractFiles ? "is-ready" : ""}`} aria-label={`视觉输入 ${boot.capabilities.recognizeContractFiles ? "可用" : "不可用"}`}><span>视觉输入</span>{boot.capabilities.recognizeContractFiles ? <Check aria-hidden="true" size={14} strokeWidth={2.5} /> : null}</span>
@@ -3675,7 +3817,7 @@ function WorkflowModal({
                 <Button aria-label="AI 识别上传文件" disabled={recognizing || !contractFiles[form.contractDirection as "purchase" | "sale"] || !selectedContractDeal || !boot.capabilities.recognizeContracts || !boot.capabilities.recognizeContractFiles} icon={<Sparkles aria-hidden="true" size={15} />} variant="primary" onClick={() => void recognizeContract()}>{recognizing ? "正在识别…" : "识别上传文件"}</Button>
               </div>
               {!boot.capabilities.recognizeContracts || !boot.capabilities.recognizeContractFiles ? <p className="richer-ai-recognition__configuration">识别服务暂不可用</p> : null}
-            </fieldset>
+            </div>
             {recognitionError || contractRecognition ? (
                 <div className="richer-ai-recognition__panel" id="richer-ai-recognition-panel" aria-label="AI 识别结果">
                   {recognitionError ? <div className="richer-ai-recognition__error" role="alert"><strong>识别未完成</strong><span>{recognitionError}</span></div> : null}
@@ -3708,7 +3850,7 @@ function WorkflowModal({
                         })}
                       </div>
                       <div className="richer-ai-recognition__details">
-                        {contractRecognition.fields.orderReference.value ? <p className="richer-guidance">识别到订单参考号“{contractRecognition.fields.orderReference.value}”。它不是合同编号，请前往“订单”页登记并填入。</p> : null}
+                        {contractRecognition.fields.orderReference.value ? <p className="richer-guidance">订单参考号“{contractRecognition.fields.orderReference.value}”不作为合同编号，请在订单页登记。</p> : null}
                         <dl className="richer-ai-recognition__evidence">{recognizedFields.flatMap(([name, field]) => {
                           const formName = CONTRACT_RECOGNITION_FORM_FIELDS[name];
                           if (!formName) return [];
@@ -3720,27 +3862,28 @@ function WorkflowModal({
                             <dd>
                               {name === "taxBasis" ? <SelectField label="识别结果：当前报价是否含税" options={TAX_OPTIONS} value={value} onChange={updateValue} sortOptions={false} /> : <Field label={`识别结果：${contractRecognitionFieldLabel(name, contractRecognition.direction)}`} type={CONTRACT_RECOGNITION_DATE_FIELDS.has(name) ? "date" : "text"} value={value} onChange={updateValue} />}
                               {name === "taxBasis" ? <p className="richer-ai-recognition__field-help">选择这份报价中的单价是否已经包含增值税。“报价已含税”表示税额已在单价内；“报价未含税”表示税额需按增值税率另计。</p> : null}
-                              {name === "priceBasis" ? <p className="richer-ai-recognition__field-help">这里只记录报价是否包含送到约定地点，不会自动生成运费；实际运费在订单中单独登记。</p> : null}
+                              {name === "priceBasis" ? <p className="richer-ai-recognition__field-help">交付方式不生成运费；运费在订单中登记。</p> : null}
                               {name === "paymentDays" ? <p className="richer-ai-recognition__field-help">{paymentTermsHelp(contractRecognition.direction)}</p> : null}
                               {field.sourceText ? <q>{field.sourceText}</q> : null}
                               <Button disabled={!value || applied} onClick={() => applyRecognizedField(name)}>{applied ? "已填入此字段" : "填入此字段"}</Button>
                             </dd>
                           </div>];
                         })}</dl>
-                        {recognitionDirectCosts.length > 0 ? <div className="richer-ai-recognition__costs"><strong>识别到的直接费用</strong><FormGrid>{recognitionDirectCosts.flatMap((cost, index) => [<Field key={`cost-label-${index}`} label={`识别文字：直接费用 ${index + 1} 费用项目`} value={cost.label} onChange={(value) => { setRecognitionDirectCosts((current) => current.map((row, rowIndex) => rowIndex === index ? { ...row, label: value } : row)); setRecognitionApplied(false); }} />, <Field key={`cost-amount-${index}`} label={`识别文字：直接费用 ${index + 1} 金额`} inputMode="decimal" value={cost.amount} onChange={(value) => { setRecognitionDirectCosts((current) => current.map((row, rowIndex) => rowIndex === index ? { ...row, amount: value } : row)); setRecognitionApplied(false); }} />])}</FormGrid><p className="richer-guidance">全部填入后，这些费用将替换当前采购或销售合同中的直接费用。</p></div> : null}
+                        {recognitionDirectCosts.length > 0 ? <div className="richer-ai-recognition__costs"><strong>识别到的直接费用</strong><FormGrid>{recognitionDirectCosts.flatMap((cost, index) => [<Field key={`cost-label-${index}`} label={`识别文字：直接费用 ${index + 1} 费用项目`} value={cost.label} onChange={(value) => { setRecognitionDirectCosts((current) => current.map((row, rowIndex) => rowIndex === index ? { ...row, label: value } : row)); setRecognitionApplied(false); }} />, <Field key={`cost-amount-${index}`} label={`识别文字：直接费用 ${index + 1} 金额`} inputMode="decimal" value={cost.amount} onChange={(value) => { setRecognitionDirectCosts((current) => current.map((row, rowIndex) => rowIndex === index ? { ...row, amount: value } : row)); setRecognitionApplied(false); }} />])}</FormGrid><p className="richer-guidance">填入后替换当前合同的直接费用。</p></div> : null}
                       </div>
                     </div>;
                   })() : null}
                 </div>
               ) : null}
-            </div>
+              </div>
+            </fieldset>
             <div className="richer-contract-sections">
-            <fieldset className="richer-form-section"><legend>签约双方</legend><FormGrid><SelectField label="我方签约主体" required highlight={missingContractField("ownEntityId")} options={ownEntityOptions} value={form.ownEntityId} onChange={(value) => { set("ownEntityId")(value); setAddingOwnEntity(false); setRecognitionCreateTarget(null); }} createAction={boot.capabilities.manageMasterData ? { label: "新增我方签约主体", onSelect: () => { setAddingPartyRole(null); setAddingOwnEntity(true); setRecognitionCreateTarget(null); } } : undefined} />{form.contractDirection === "purchase" ? <SelectField label="供应商往来单位" required highlight={missingContractField("contractPartyId")} options={supplierOptions} value={form.contractPartyId} onChange={set("contractPartyId")} createAction={boot.capabilities.manageMasterData ? { label: "新增供应商往来单位", onSelect: () => { setAddingOwnEntity(false); setAddingPartyRole("supplier"); setRecognitionCreateTarget(null); } } : undefined} /> : <SelectField label="客户往来单位" required highlight={missingContractField("contractPartyId")} emptyLabel={customerPartyOptions.length ? "请选择集团下往来单位" : "集团下暂无可用往来单位"} options={customerPartyOptions} value={form.contractPartyId} onChange={set("contractPartyId")} wrapOptionLabels createAction={boot.capabilities.manageMasterData && selectedContractDeal?.customerGroupId ? { label: "为当前集团新增客户往来单位", onSelect: () => { setAddingOwnEntity(false); setAddingPartyRole("customer"); setRecognitionCreateTarget(null); } } : undefined} />}</FormGrid>{form.contractDirection === "sale" && selectedContractDeal && customerPartyOptions.length === 0 ? <p className="richer-guidance richer-guidance--action">当前客户集团还没有启用的客户往来单位，请先新增实际签约或开票主体。</p> : null}</fieldset>
+            <fieldset className="richer-form-section"><legend>签约信息</legend><div className="richer-contract-subsection"><h3>签约双方</h3><FormGrid><SelectField label="我方签约主体" required highlight={missingContractField("ownEntityId")} options={ownEntityOptions} value={form.ownEntityId} onChange={(value) => { set("ownEntityId")(value); setAddingOwnEntity(false); setRecognitionCreateTarget(null); }} createAction={boot.capabilities.manageMasterData ? { label: "新增我方签约主体", onSelect: () => { setAddingPartyRole(null); setAddingOwnEntity(true); setRecognitionCreateTarget(null); } } : undefined} />{form.contractDirection === "purchase" ? <SelectField label="供应商往来单位" required highlight={missingContractField("contractPartyId")} options={supplierOptions} value={form.contractPartyId} onChange={set("contractPartyId")} createAction={boot.capabilities.manageMasterData ? { label: "新增供应商往来单位", onSelect: () => { setAddingOwnEntity(false); setAddingPartyRole("supplier"); setRecognitionCreateTarget(null); } } : undefined} /> : <SelectField label="客户往来单位" required highlight={missingContractField("contractPartyId")} emptyLabel={customerPartyOptions.length ? "请选择集团下往来单位" : "集团下暂无可用往来单位"} options={customerPartyOptions} value={form.contractPartyId} onChange={set("contractPartyId")} wrapOptionLabels createAction={boot.capabilities.manageMasterData && selectedContractDeal?.customerGroupId ? { label: "为当前集团新增客户往来单位", onSelect: () => { setAddingOwnEntity(false); setAddingPartyRole("customer"); setRecognitionCreateTarget(null); } } : undefined} />}</FormGrid>{form.contractDirection === "sale" && selectedContractDeal && customerPartyOptions.length === 0 ? <p className="richer-guidance richer-guidance--action">请新增集团内客户往来单位。</p> : null}</div>
             {addingOwnEntity && !nestedMasterDataOpen ? inlineOwnEntityEditor : null}
-            <fieldset className="richer-form-section"><legend>合同信息</legend><FormGrid><Field label="合同编号" required highlight={missingContractField("contractNumber")} value={form.contractNumber} onChange={set("contractNumber")} /><Field label="签署日期" type="date" value={form.signedDate} onChange={set("signedDate")} /><Field label="生效日期" type="date" value={form.effectiveDate} onChange={set("effectiveDate")} /><Field label="到期日期" type="date" value={form.expiryDate} onChange={set("expiryDate")} /></FormGrid></fieldset>
-            <fieldset className="richer-form-section"><legend>商业条款</legend><SelectField label="合同结构" options={CONTRACT_STRUCTURE_OPTIONS} value={form.commercialTermsMode} onChange={set("commercialTermsMode")} sortOptions={false} wrapOptionLabels />{form.commercialTermsMode === "framework" ? <p className="richer-guidance">先保存框架合同；合同台账会标记“待补商业条款”，通过“补充报价/协议”形成新修订后才能启用和录入订单。</p> : <><p className="richer-guidance">合同正文已经包含数量、价格、增值税率、账期和履行期间，保存时一并登记完整商业条款。</p><FormGrid><SelectField label="币种" required highlight={missingContractField("currency")} options={boot.currencies.map((value) => ({ value, label: value }))} value={form.currency} onChange={set("currency")} sortOptions={false} /><Field label="合同数量" required highlight={missingContractField("quantity")} inputMode="decimal" value={form.quantity} onChange={set("quantity")} /><SelectField label="数量单位" required highlight={missingContractField("quantityUnit")} options={quantityUnitOptions} value={form.quantityUnit} onChange={set("quantityUnit")} sortOptions={false} createAction={{ label: "新增数量单位", onSelect: () => setAddingQuantityUnit(true) }} /><SelectField label="计价方式" required options={[{ value: "unit_price", label: "按单价计价" }, { value: "total_amount", label: "仅约定合同总价" }]} value={form.pricingMode} onChange={set("pricingMode")} sortOptions={false} />{form.pricingMode === "total_amount" ? <Field label="合同总价" required highlight={missingContractField("totalAmount")} inputMode="decimal" value={form.totalAmount} onChange={set("totalAmount")} /> : <Field label="合同单价" required highlight={missingContractField("unitPrice")} inputMode="decimal" value={form.unitPrice} onChange={set("unitPrice")} />}<SelectField label="当前报价是否含税" required highlight={missingContractField("taxBasis")} options={TAX_OPTIONS} value={form.taxBasis} onChange={set("taxBasis")} sortOptions={false} /><SelectField label="增值税率" required highlight={missingContractField("taxRate")} options={taxRateOptions(form.taxRate)} value={form.taxRate} onChange={set("taxRate")} sortOptions={false} createAction={{ label: "新增增值税率", onSelect: () => setAddingTaxRate(form.contractDirection as "purchase" | "sale") }} /><SelectField label="报价交付方式" required highlight={missingContractField("priceBasis")} options={PRICE_OPTIONS} value={form.priceBasis} onChange={set("priceBasis")} sortOptions={false} /></FormGrid>{inlineQuantityUnitEditor}<p className="richer-guidance">只有总价时按合同数量分摊到实际履行数量；系统不会把反算结果保存成识别出的合同单价。报价交付方式不会自动生成运费。</p></>}</fieldset>
-            {form.commercialTermsMode === "priced" ? <><fieldset className="richer-form-section"><legend>履行期限与账期</legend><FormGrid><Field label={paymentTermsLabel(form.contractDirection as "purchase" | "sale")} required highlight={missingContractField("paymentDays")} inputMode="numeric" value={form.paymentDays} onChange={set("paymentDays")} /><Field label="履行开始日期" required highlight={missingContractField("start")} type="date" value={form.start} onChange={set("start")} /><Field label="履行结束日期" required highlight={missingContractField("end")} type="date" value={form.end} onChange={set("end")} /></FormGrid><p className="richer-guidance">{paymentTermsHelp(form.contractDirection as "purchase" | "sale")}</p></fieldset>
-            <fieldset className="richer-form-section"><legend>直接费用（选填）</legend>{directCostRowsByDirection[form.contractDirection as "purchase" | "sale"].length ? <Table label="合同直接费用"><thead><tr><th>费用项目</th><th>成本金额</th><th>分摊方式</th><th>操作</th></tr></thead><tbody>{directCostRowsByDirection[form.contractDirection as "purchase" | "sale"].map((cost, index) => <tr key={index}><td><Field label={`费用项目 ${index + 1}`} value={cost.label} onChange={(label) => setDirectCostRowsByDirection((current) => ({ ...current, [form.contractDirection as "purchase" | "sale"]: current[form.contractDirection as "purchase" | "sale"].map((row, rowIndex) => rowIndex === index ? { ...row, label } : row) }))} /></td><td><Field label={`成本金额 ${index + 1}`} inputMode="decimal" value={cost.amount} onChange={(amount) => setDirectCostRowsByDirection((current) => ({ ...current, [form.contractDirection as "purchase" | "sale"]: current[form.contractDirection as "purchase" | "sale"].map((row, rowIndex) => rowIndex === index ? { ...row, amount } : row) }))} /></td><td>按数量分摊</td><td><TextAction onClick={() => setDirectCostRowsByDirection((current) => ({ ...current, [form.contractDirection as "purchase" | "sale"]: current[form.contractDirection as "purchase" | "sale"].filter((_, rowIndex) => rowIndex !== index) }))}>删除</TextAction></td></tr>)}</tbody></Table> : null}<TextAction onClick={() => setDirectCostRowsByDirection((current) => ({ ...current, [form.contractDirection as "purchase" | "sale"]: [...current[form.contractDirection as "purchase" | "sale"], { label: "", amount: "" }] }))}>添加直接费用</TextAction></fieldset></> : null}
+            <div className="richer-contract-subsection"><h3>合同基本信息</h3><FormGrid><Field label="合同编号" required highlight={missingContractField("contractNumber")} value={form.contractNumber} onChange={set("contractNumber")} /><Field label="签署日期" type="date" value={form.signedDate} onChange={set("signedDate")} /><Field label="生效日期" type="date" value={form.effectiveDate} onChange={set("effectiveDate")} /><Field label="到期日期" type="date" value={form.expiryDate} onChange={set("expiryDate")} /></FormGrid></div></fieldset>
+            <fieldset className="richer-form-section"><legend>商业条款</legend><SelectField label="合同结构" options={CONTRACT_STRUCTURE_OPTIONS} value={form.commercialTermsMode} onChange={set("commercialTermsMode")} sortOptions={false} wrapOptionLabels />{form.commercialTermsMode === "framework" ? <p className="richer-guidance">补充报价或协议并形成修订后，方可启用和登记订单。</p> : <><FormGrid><SelectField label="币种" required highlight={missingContractField("currency")} options={boot.currencies.map((value) => ({ value, label: value }))} value={form.currency} onChange={set("currency")} sortOptions={false} /><Field label="合同数量" required highlight={missingContractField("quantity")} inputMode="decimal" value={form.quantity} onChange={set("quantity")} /><SelectField label="数量单位" required highlight={missingContractField("quantityUnit")} options={quantityUnitOptions} value={form.quantityUnit} onChange={set("quantityUnit")} sortOptions={false} createAction={{ label: "新增数量单位", onSelect: () => setAddingQuantityUnit(true) }} /><SelectField label="计价方式" required options={[{ value: "unit_price", label: "按单价计价" }, { value: "total_amount", label: "仅约定合同总价" }]} value={form.pricingMode} onChange={set("pricingMode")} sortOptions={false} />{form.pricingMode === "total_amount" ? <Field label="合同总价" required highlight={missingContractField("totalAmount")} inputMode="decimal" value={form.totalAmount} onChange={set("totalAmount")} /> : <Field label="合同单价" required highlight={missingContractField("unitPrice")} inputMode="decimal" value={form.unitPrice} onChange={set("unitPrice")} />}<SelectField label="当前报价是否含税" required highlight={missingContractField("taxBasis")} options={TAX_OPTIONS} value={form.taxBasis} onChange={set("taxBasis")} sortOptions={false} /><SelectField label="增值税率" required highlight={missingContractField("taxRate")} options={taxRateOptions(form.taxRate)} value={form.taxRate} onChange={set("taxRate")} sortOptions={false} createAction={{ label: "新增增值税率", onSelect: () => setAddingTaxRate(form.contractDirection as "purchase" | "sale") }} /><SelectField label="报价交付方式" required highlight={missingContractField("priceBasis")} options={PRICE_OPTIONS} value={form.priceBasis} onChange={set("priceBasis")} sortOptions={false} /></FormGrid>{inlineQuantityUnitEditor}<p className="richer-guidance">总价按履行数量分摊；不反算合同单价。交付方式不生成运费。</p></>}</fieldset>
+            {form.commercialTermsMode === "priced" ? <fieldset className="richer-form-section"><legend>履行与费用</legend><div className="richer-contract-subsection"><h3>履行期限与账期</h3><FormGrid><Field label={paymentTermsLabel(form.contractDirection as "purchase" | "sale")} required highlight={missingContractField("paymentDays")} inputMode="numeric" value={form.paymentDays} onChange={set("paymentDays")} /><Field label="履行开始日期" required highlight={missingContractField("start")} type="date" value={form.start} onChange={set("start")} /><Field label="履行结束日期" required highlight={missingContractField("end")} type="date" value={form.end} onChange={set("end")} /></FormGrid><p className="richer-guidance">{paymentTermsHelp(form.contractDirection as "purchase" | "sale")}</p></div>
+            <div className="richer-contract-subsection"><h3>直接费用（选填）</h3>{directCostRowsByDirection[form.contractDirection as "purchase" | "sale"].length ? <Table label="合同直接费用"><thead><tr><th>费用项目</th><th>成本金额</th><th>分摊方式</th><th>操作</th></tr></thead><tbody>{directCostRowsByDirection[form.contractDirection as "purchase" | "sale"].map((cost, index) => <tr key={index}><td><Field label={`费用项目 ${index + 1}`} value={cost.label} onChange={(label) => setDirectCostRowsByDirection((current) => ({ ...current, [form.contractDirection as "purchase" | "sale"]: current[form.contractDirection as "purchase" | "sale"].map((row, rowIndex) => rowIndex === index ? { ...row, label } : row) }))} /></td><td><Field label={`成本金额 ${index + 1}`} inputMode="decimal" value={cost.amount} onChange={(amount) => setDirectCostRowsByDirection((current) => ({ ...current, [form.contractDirection as "purchase" | "sale"]: current[form.contractDirection as "purchase" | "sale"].map((row, rowIndex) => rowIndex === index ? { ...row, amount } : row) }))} /></td><td>按数量分摊</td><td><TextAction onClick={() => setDirectCostRowsByDirection((current) => ({ ...current, [form.contractDirection as "purchase" | "sale"]: current[form.contractDirection as "purchase" | "sale"].filter((_, rowIndex) => rowIndex !== index) }))}>删除</TextAction></td></tr>)}</tbody></Table> : null}<TextAction onClick={() => setDirectCostRowsByDirection((current) => ({ ...current, [form.contractDirection as "purchase" | "sale"]: [...current[form.contractDirection as "purchase" | "sale"], { label: "", amount: "" }] }))}>添加直接费用</TextAction></div></fieldset> : null}
             {addingPartyRole && !nestedMasterDataOpen ? inlinePartyEditor : null}{addingTaxRate ? inlineTaxRateEditor : null}</div></Stack></div>
           </Stack>
         ) : null}
@@ -3780,7 +3923,7 @@ function WorkflowModal({
                   setRecognitionError("");
                 }} />
               </FormGrid>
-              <p className="richer-guidance">重新识别不会直接覆盖合同；先核对并填入识别结果，再提交一条保留历史的新修订。</p>
+              <p className="richer-guidance">重新识别不覆盖合同；核对后提交新修订。</p>
               <Button disabled={recognizing || !file || !selectedContractDeal || !boot.capabilities.recognizeContracts || !boot.capabilities.recognizeContractFiles} icon={<Sparkles aria-hidden="true" size={15} />} variant="primary" onClick={() => void recognizeContract()}>{recognizing ? "正在重新识别…" : "AI 重新识别"}</Button>
               {recognitionError ? <ErrorState title="合同重新识别失败" message={recognitionError} /> : null}
               {contractRecognition ? <div className="richer-ai-recognition__result" aria-label="现有合同重新识别结果">
@@ -3809,7 +3952,7 @@ function WorkflowModal({
                     </dd>
                   </div>];
                 })}</dl>
-                {recognitionDirectCosts.length > 0 ? <div className="richer-ai-recognition__costs"><strong>识别到的直接费用</strong><FormGrid>{recognitionDirectCosts.flatMap((cost, index) => [<Field key={`revision-cost-label-${index}`} label={`识别文字：直接费用 ${index + 1} 费用项目`} value={cost.label} onChange={(value) => { setRecognitionDirectCosts((current) => current.map((row, rowIndex) => rowIndex === index ? { ...row, label: value } : row)); setRecognitionApplied(false); }} />, <Field key={`revision-cost-amount-${index}`} label={`识别文字：直接费用 ${index + 1} 金额`} inputMode="decimal" value={cost.amount} onChange={(value) => { setRecognitionDirectCosts((current) => current.map((row, rowIndex) => rowIndex === index ? { ...row, amount: value } : row)); setRecognitionApplied(false); }} />])}</FormGrid><p className="richer-guidance">填入识别结果后，这些费用将替换当前合同修订中的直接费用。</p></div> : null}
+                {recognitionDirectCosts.length > 0 ? <div className="richer-ai-recognition__costs"><strong>识别到的直接费用</strong><FormGrid>{recognitionDirectCosts.flatMap((cost, index) => [<Field key={`revision-cost-label-${index}`} label={`识别文字：直接费用 ${index + 1} 费用项目`} value={cost.label} onChange={(value) => { setRecognitionDirectCosts((current) => current.map((row, rowIndex) => rowIndex === index ? { ...row, label: value } : row)); setRecognitionApplied(false); }} />, <Field key={`revision-cost-amount-${index}`} label={`识别文字：直接费用 ${index + 1} 金额`} inputMode="decimal" value={cost.amount} onChange={(value) => { setRecognitionDirectCosts((current) => current.map((row, rowIndex) => rowIndex === index ? { ...row, amount: value } : row)); setRecognitionApplied(false); }} />])}</FormGrid><p className="richer-guidance">填入后替换本次修订的直接费用。</p></div> : null}
               </div> : null}
             </fieldset>
             <FormGrid>
@@ -3832,7 +3975,7 @@ function WorkflowModal({
             <Field label={paymentTermsLabel(form.contractDirection as "purchase" | "sale")} required highlight={missingContractField("paymentDays")} inputMode="numeric" value={form.paymentDays} onChange={set("paymentDays")} />
             <Field label="履行开始日期" required highlight={missingContractField("start")} type="date" value={form.start} onChange={set("start")} />
             <Field label="履行结束日期" required highlight={missingContractField("end")} type="date" value={form.end} onChange={set("end")} />
-          </FormGrid><p className="richer-guidance">只有总价时按合同数量分摊到实际履行数量；报价交付方式不会自动生成运费。{paymentTermsHelp(form.contractDirection as "purchase" | "sale")}</p>{addingOwnEntity ? inlineOwnEntityEditor : null}{addingPartyRole ? inlinePartyEditor : null}{addingTaxRate ? inlineTaxRateEditor : null}{inlineQuantityUnitEditor}{form.directCosts ? <TextAreaField label="合同直接费用（选填）" placeholder="需要时填写，每行一项，例如：仓储费=1200.00" value={form.directCosts} onChange={set("directCosts")} /> : <TextAction onClick={() => set("directCosts")("直接费用=")}>添加直接费用</TextAction>}<TextAreaField label="修订原因" required highlight={missingContractField("changeReason")} value={form.changeReason} onChange={set("changeReason")} />{form.amendmentType === "content_update" || form.amendmentType === "renewal" ? <p className="richer-guidance">内容变更或续签必须在上方重新上传新版合同、报价单或补充协议。</p> : null}</Stack>
+          </FormGrid><p className="richer-guidance">总价按履行数量分摊；交付方式不生成运费。{paymentTermsHelp(form.contractDirection as "purchase" | "sale")}</p>{addingOwnEntity ? inlineOwnEntityEditor : null}{addingPartyRole ? inlinePartyEditor : null}{addingTaxRate ? inlineTaxRateEditor : null}{inlineQuantityUnitEditor}{form.directCosts ? <TextAreaField label="合同直接费用（选填）" placeholder="需要时填写，每行一项，例如：仓储费=1200.00" value={form.directCosts} onChange={set("directCosts")} /> : <TextAction onClick={() => set("directCosts")("直接费用=")}>添加直接费用</TextAction>}<TextAreaField label="修订原因" required highlight={missingContractField("changeReason")} value={form.changeReason} onChange={set("changeReason")} />{form.amendmentType === "content_update" || form.amendmentType === "renewal" ? <p className="richer-guidance">请上传新版合同、报价单或补充协议。</p> : null}</Stack>
         ) : null}
         {selection.kind === "contractFile" ? (
           <Stack compact><FileInput label={selection.document ? "选择新版正式合同文件" : "选择正式合同文件"} accept="application/pdf,image/png,image/jpeg" file={file} placeholder="选择 PDF、PNG 或 JPEG 正式合同文件" onFileSelect={setFile} />{selection.document ? <TextAreaField label="变更原因" required highlight={missingContractField("changeReason")} value={form.changeReason} onChange={set("changeReason")} /> : null}</Stack>
@@ -3844,7 +3987,7 @@ function WorkflowModal({
               <SelectField label="订单业务方向" options={[{ value: "sale", label: "客户订单（销售）" }, { value: "purchase", label: "采购订单（采购）" }]} value={executionOrderDirection} onChange={(value) => { recognitionRequestId.current += 1; setExecutionOrderDirection(value as "purchase" | "sale"); setExecutionOrderRecognition(null); setExecutionOrderAppliedFields(new Set()); setRecognitionError(""); }} sortOptions={false} />
               <FileInput label="上传并识别订单（可选）" accept="application/pdf,image/png,image/jpeg" file={executionOrderFile} formats={["PDF", "PNG", "JPG"]} instruction="选择、拖拽或粘贴订单" placeholder="" onFileSelect={(nextFile) => { recognitionRequestId.current += 1; setExecutionOrderFile(nextFile); setExecutionOrderRecognition(null); setExecutionOrderAppliedFields(new Set()); setRecognitionError(""); }} />
             </FormGrid>
-            <p className="richer-guidance">识别结果可分别或一次性填入订单参考号、执行日期和执行数量，提交前仍可修改；登记成功后，该订单文件会同时归档为履约附件。</p>
+            <p className="richer-guidance">可填入参考号、日期和数量；文件同时归档为履约附件。</p>
             <Button disabled={recognizing || !executionOrderFile || !form.dealId || !boot.capabilities.recognizeContracts || !boot.capabilities.recognizeContractFiles} onClick={recognizeExecutionOrder}>{recognizing ? "正在识别订单" : "AI 识别订单"}</Button>
             {recognitionError ? <ErrorState title="订单识别失败" message={recognitionError} /> : null}
             {executionOrderRecognition ? (() => {
@@ -3871,7 +4014,7 @@ function WorkflowModal({
             />
             <SelectField label="采购合同" required options={boot.legalContracts.filter((row) => row.dealId === form.dealId && row.direction === "purchase" && row.status === "effective" && boot.documents.some((document) => document.linkedType === "legal_contract" && document.linkedId === row.id && document.documentKind === "main_contract" && document.isCurrent)).map((row) => ({ value: row.id, label: row.contractNumber }))} value={form.purchaseContractId} onChange={(value) => setForm((current) => ({ ...current, purchaseContractId: value, saleContractId: "" }))} />
             <SelectField label="销售合同" required options={boot.legalContracts.filter((row) => row.dealId === form.dealId && row.direction === "sale" && row.status === "effective" && boot.contractLinks.some((link) => link.purchaseContractId === form.purchaseContractId && link.saleContractId === row.id) && boot.documents.some((document) => document.linkedType === "legal_contract" && document.linkedId === row.id && document.documentKind === "main_contract" && document.isCurrent)).map((row) => ({ value: row.id, label: row.contractNumber }))} value={form.saleContractId} onChange={set("saleContractId")} />
-            {form.purchaseContractId && !boot.contractLinks.some((link) => link.purchaseContractId === form.purchaseContractId) ? <p className="richer-guidance">该采购合同尚未确认背靠背关系，请先前往合同台账绑定销售合同。</p> : null}
+            {form.purchaseContractId && !boot.contractLinks.some((link) => link.purchaseContractId === form.purchaseContractId) ? <p className="richer-guidance">先在合同台账关联销售合同。</p> : null}
             <Field
               label="执行日期"
               required
@@ -3929,7 +4072,7 @@ function WorkflowModal({
             {addingPartyRole === "carrier" ? inlinePartyEditor : null}
             <Panel
               title="关联执行记录"
-              hint="可选多条；服务端按执行数量分摊，同一张运费单不能跨业务负责人"
+              hint="按执行数量分摊；不可跨负责人"
             >
               {executionOptions.map((option) => (
                 <CheckboxField
@@ -3948,7 +4091,7 @@ function WorkflowModal({
               {executionOptions.length === 0 ? (
                 <EmptyState
                   title="暂无可关联执行"
-                  message="请先登记订单记录。"
+                  message="登记订单后可关联。"
                 />
               ) : null}
             </Panel>
@@ -3988,7 +4131,7 @@ function WorkflowModal({
           <Stack compact>
             <Panel title="确认影响">
               <p className="richer-guidance">
-                确认会锁定整个结算期间并生成新的不可覆盖修订版本；请逐行核对本期间所有执行记录。
+                确认后锁定整个期间；请逐行核对。
               </p>
             </Panel>
             <Table label="本期间逐行确认">

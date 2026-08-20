@@ -29,7 +29,7 @@ import { calculateProfitSnapshot, type PriceBasis, type ProfitSnapshotInput, typ
 import { decimalString } from './validation.js'
 import { dealCodePrefix, nextDealCode } from './dealCode.js'
 import { nextProductCode } from './productCode.js'
-import { buildReportingAnalytics, calculateContributionMarginRate, deriveCashBaseDates } from './reporting.js'
+import { buildFullCyclePortfolio, buildReportingAnalytics, calculateContributionMarginRate, deriveCashBaseDates } from './reporting.js'
 
 export type CreatePartyInput = { name: string; taxId?: string; customerGroupId?: string; roles: PartyRole[]; contactName?: string; contactPhone?: string }
 export type UpdatePartyInput = CreatePartyInput & { status: Party['status'] }
@@ -826,6 +826,7 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
     if (!purchase || !sale || !this.visibleDeal(this.deals.get(purchase.dealId)!, actor) || !this.visibleDeal(this.deals.get(sale.dealId)!, actor)) throw new HttpError(404, '合同不存在或无权访问')
     if (purchase.direction !== 'purchase' || sale.direction !== 'sale') throw new HttpError(400, '背靠背关系必须连接采购合同和销售合同')
     if (purchase.dealId !== sale.dealId) throw new HttpError(400, '背靠背合同必须属于同一业务')
+    if (this.deals.get(purchase.dealId)!.status !== 'active') throw new HttpError(409, '已归档业务不能维护背靠背关系')
     if ([...this.contractLinks.values()].some((row) => row.purchaseContractId === purchase.id && row.saleContractId === sale.id)) throw new HttpError(409, '该背靠背关系已经存在')
     const link: ContractLink = { id: randomUUID(), dealId: purchase.dealId, purchaseContractId: purchase.id, saleContractId: sale.id, createdByAuthUserId: actor.authUserId, createdAt: new Date().toISOString() }
     this.contractLinks.set(link.id, link)
@@ -836,6 +837,7 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
   async deleteContractLink(id: string, actor: RicherActor) {
     const link = this.contractLinks.get(id)
     if (!link || !this.visibleDeal(this.deals.get(link.dealId)!, actor)) throw new HttpError(404, '背靠背关系不存在')
+    if (this.deals.get(link.dealId)!.status !== 'active') throw new HttpError(409, '已归档业务不能维护背靠背关系')
     if ([...this.executions.values()].some((row) => row.purchaseContractId === link.purchaseContractId && row.saleContractId === link.saleContractId)) throw new HttpError(409, '该背靠背关系已有订单执行记录，不能解除')
     this.contractLinks.delete(id)
     this.auditEvent('contract_link.deleted', 'contract_link', id, actor)
@@ -1095,12 +1097,13 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
         const purchase = this.legalContracts.get(execution.purchaseContractId!)?.revisions.find(revision => revision.id === execution.purchaseContractRevisionId)
         const sale = this.legalContracts.get(execution.saleContractId!)?.revisions.find(revision => revision.id === execution.saleContractRevisionId)
         const currency = sale?.currency ?? deal.currency
-        if (!currency) throw new HttpError(409, '执行记录缺少冻结的币种证据')
-        return { execution, deal, currency, purchasePaymentDays: purchase?.paymentDays ?? null, salePaymentDays: sale?.paymentDays ?? null, ...cashBaseDates }
+        const quantityUnit = sale?.quantityUnit ?? purchase?.quantityUnit
+        if (!currency || !quantityUnit) throw new HttpError(409, '执行记录缺少冻结的币种或数量单位证据')
+        return { execution, deal, currency, quantityUnit, purchasePaymentDays: purchase?.paymentDays ?? null, salePaymentDays: sale?.paymentDays ?? null, ...cashBaseDates }
       }
       const terms = deal.terms.find(row => row.version === execution.termsVersion)
       if (!deal.currency || !terms) throw new HttpError(409, '历史执行记录缺少冻结的条款证据')
-      return { execution, deal, currency: deal.currency, purchasePaymentDays: terms.purchasePaymentDays, salePaymentDays: terms.salePaymentDays, ...cashBaseDates }
+      return { execution, deal, currency: deal.currency, quantityUnit: this.products.get(deal.productId ?? '')?.unit ?? '件', purchasePaymentDays: terms.purchasePaymentDays, salePaymentDays: terms.salePaymentDays, ...cashBaseDates }
     })
     const executionIds = new Set(executions.map(execution => execution.id))
     const confirmedPeriods = settlements.filter(period => period.status === 'confirmed')
@@ -1118,7 +1121,7 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
       scope: isGlobalReader(actor) ? 'global' : 'owner', currency, estimatedRevenueAmount, estimatedPurchaseCostAmount: mixed ? null : sum((row) => row.profitSnapshot.purchaseCostAmount),
       estimatedFreightCostAmount: mixed ? null : sum((row) => row.profitSnapshot.freightCostAmount), estimatedDirectCostAmount: mixed ? null : sum((row) => row.profitSnapshot.allocatedDirectCostAmount), estimatedContributionMarginAmount, estimatedContributionMarginRate,
       estimatedNetReceivablePosition: mixed ? null : sumDecimals(confirmedReceivable.map((value) => DecimalValue.parse(value)).concat(confirmedPayable.map((value) => DecimalValue.parse(value).multiply(DecimalValue.parse('-1'))))).toString(2),
-      executionCount: executions.length, ...buildReportingAnalytics(contexts), generatedAt: new Date().toISOString(),
+      executionCount: executions.length, fullCyclePortfolio: buildFullCyclePortfolio(deals, await this.listLegalContracts(actor)), ...buildReportingAnalytics(contexts), generatedAt: new Date().toISOString(),
     } satisfies ReportingSummary
   }
   async rebuildReporting(actor: RicherActor) { this.auditEvent('reporting.rebuilt', 'reporting_projection', 'all', actor); return this.reportingSummary(actor) }

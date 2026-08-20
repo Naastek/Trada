@@ -68,6 +68,13 @@ describe('Richer first vertical business slice', () => {
     await request(appFor(sales)).delete(`/api/contract-links/${recreated.id}`).expect(409, { message: '该背靠背关系已有订单执行记录，不能解除' })
   })
 
+  it('rejects back-to-back relationship writes after the business is archived', async () => {
+    const { deal, executionPair, contractLink } = await createDeal()
+    await request(appFor(sales)).post(`/api/trade-deals/${deal.id}/archive`).expect(200)
+    await request(appFor(sales)).post('/api/contract-links').send(executionPair).expect(409, { message: '已归档业务不能维护背靠背关系' })
+    await request(appFor(sales)).delete(`/api/contract-links/${contractLink.id}`).expect(409, { message: '已归档业务不能维护背靠背关系' })
+  })
+
   it('allocates freight exactly by quantity and creates a new immutable profit evidence revision', async () => {
     const { deal, carrier, executionPair } = await createDeal(); const app = appFor(sales)
     const first = (await request(app).post('/api/executions').set('Idempotency-Key', 'exec-a').send({ dealId: deal.id, ...executionPair, executionDate: '2026-08-05', quantity: '1' }).expect(201)).body.execution
