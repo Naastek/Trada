@@ -137,6 +137,7 @@ export interface RicherBusinessRepository {
   createLegalContract(input: CreateLegalContractInput, actor: RicherActor): Promise<LegalContract>
   reviseLegalContract(id: string, input: ReviseLegalContractInput, actor: RicherActor, document?: ContractMainDocumentInput): Promise<LegalContract>
   activateLegalContract(id: string, actor: RicherActor): Promise<LegalContract>
+  deactivateLegalContract(id: string, actor: RicherActor): Promise<LegalContract>
   deleteLegalContract(id: string, actor: RicherActor): Promise<string[]>
   listPendingDocumentCleanup(): Promise<string[]>
   completeDocumentCleanup(storageKey: string): Promise<void>
@@ -906,15 +907,27 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
   async activateLegalContract(id: string, actor: RicherActor) {
     const contract = this.legalContracts.get(id)
     if (!contract || !this.visibleDeal(this.deals.get(contract.dealId)!, actor)) throw new HttpError(404, '法律合同不存在')
-    if (contract.status !== 'draft') throw new HttpError(409, '只有草稿合同可以启用')
+    if (contract.status !== 'draft' && contract.status !== 'archived') throw new HttpError(409, '只有草稿或已停用合同可以启用')
     const deal = this.deals.get(contract.dealId)!
+    if (deal.status !== 'active') throw new HttpError(409, '已归档业务不能启用合同')
     if (contract.direction === 'sale' && !deal.customerGroupId) throw new HttpError(409, '历史业务必须先补绑客户集团，才能启用销售合同')
     if (contract.direction === 'sale' && this.parties.get(contract.partyId)?.customerGroupId !== deal.customerGroupId) throw new HttpError(400, '销售合同往来单位必须属于业务客户集团')
     if (contract.direction === 'sale' && contract.customerTitleId && this.customerTitles.get(contract.customerTitleId)?.status !== 'active') throw new HttpError(409, '销售合同的客户抬头已停用，不能启用合同')
     if (!contract.currency || !contract.quantity || !contract.quantityUnit || (contract.pricingMode === 'unit_price' ? contract.unitPrice === null : contract.totalAmount === null) || !contract.taxBasis || contract.taxRate === null || !contract.priceBasis || contract.paymentDays === null || !contract.executionStartDate || !contract.executionEndDate) throw new HttpError(409, '合同商业条款尚未完整，补充报价或价格条款后才能启用')
     if (![...this.documents.values()].some((document) => document.linkedType === 'legal_contract' && document.linkedId === id && document.documentKind === 'main_contract' && document.isCurrent)) throw new HttpError(409, '启用前必须上传合同主件')
+    const reactivating = contract.status === 'archived'
     contract.status = 'effective'; contract.updatedAt = new Date().toISOString()
-    this.auditEvent('legal_contract.activated', 'legal_contract', id, actor)
+    this.auditEvent(reactivating ? 'legal_contract.reactivated' : 'legal_contract.activated', 'legal_contract', id, actor)
+    return contract
+  }
+
+  async deactivateLegalContract(id: string, actor: RicherActor) {
+    const contract = this.legalContracts.get(id)
+    if (!contract || !this.visibleDeal(this.deals.get(contract.dealId)!, actor)) throw new HttpError(404, '法律合同不存在')
+    if (contract.status !== 'effective') throw new HttpError(409, '只有生效中的合同可以停用')
+    if (this.deals.get(contract.dealId)!.status !== 'active') throw new HttpError(409, '已归档业务不能停用合同')
+    contract.status = 'archived'; contract.updatedAt = new Date().toISOString()
+    this.auditEvent('legal_contract.deactivated', 'legal_contract', id, actor)
     return contract
   }
 

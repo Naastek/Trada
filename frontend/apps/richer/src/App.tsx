@@ -1980,21 +1980,160 @@ function ContractsView({ boot, onOpen, onReload }: { boot: Bootstrap; onOpen: (s
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("all");
   const [direction, setDirection] = useState("all");
+  const [actionMenu, setActionMenu] = useState<{ contract: LegalContract; anchor: HTMLElement; left: number; top: number } | null>(null);
+  const actionMenuRef = useRef<HTMLDivElement | null>(null);
   const { confirm, confirmDialog } = useConfirmDialog();
   const deferred = useDeferredValue(query.trim().toLowerCase());
   const rows = boot.legalContracts.filter((row) => (!deferred || `${row.contractNumber} ${labelOfDeal(boot.deals, row.dealId)} ${labelOfParty(boot.parties, row.partyId)} ${labelOfOwnEntity(boot.ownEntities, row.ownEntityId)}`.toLowerCase().includes(deferred)) && (status === "all" || row.status === status) && (direction === "all" || row.direction === direction));
-  const statusLabel: Record<LegalContract["status"], string> = { draft: "草稿", effective: "生效", terminated: "已终止", expired: "已到期", archived: "已归档" };
+  const statusLabel: Record<LegalContract["status"], string> = { draft: "草稿", effective: "生效", terminated: "已终止", expired: "已到期", archived: "已停用" };
+  const canOpenActions = boot.capabilities.manageContracts || boot.capabilities.uploadDocuments || boot.capabilities.settle;
+  const closeActionMenu = useCallback((restoreFocus = true) => {
+    const anchor = actionMenu?.anchor ?? null;
+    setActionMenu(null);
+    if (restoreFocus && anchor) window.setTimeout(() => anchor.isConnected && anchor.focus({ preventScroll: true }), 0);
+  }, [actionMenu]);
+  const openActionMenu = (contract: LegalContract, anchor: HTMLElement, event?: ReactMouseEvent<HTMLElement>) => {
+    if (!canOpenActions) return;
+    if (actionMenu?.contract.id === contract.id) { closeActionMenu(); return; }
+    const rect = anchor.getBoundingClientRect();
+    const width = Math.min(400, Math.max(300, window.innerWidth - 16));
+    const estimatedHeight = 460;
+    const pointerX = event && event.clientX > 0 ? event.clientX : rect.left;
+    const pointerY = event && event.clientY > 0 ? event.clientY : rect.bottom;
+    const left = Math.max(8, Math.min(pointerX, window.innerWidth - width - 8));
+    const preferredTop = pointerY + 4;
+    const top = preferredTop + estimatedHeight <= window.innerHeight - 8 ? preferredTop : Math.max(8, rect.top - estimatedHeight - 4);
+    setActionMenu({ contract, anchor, left, top });
+  };
+  useEffect(() => {
+    if (!actionMenu) return;
+    const focusTimer = window.setTimeout(() => actionMenuRef.current?.querySelector<HTMLButtonElement>("button")?.focus(), 0);
+    const onPointerDown = (event: PointerEvent) => {
+      if (event.target instanceof Node && (actionMenuRef.current?.contains(event.target) || actionMenu.anchor.contains(event.target))) return;
+      closeActionMenu(false);
+    };
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      closeActionMenu();
+    };
+    const onViewportChange = () => closeActionMenu(false);
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    window.addEventListener("resize", onViewportChange);
+    window.addEventListener("scroll", onViewportChange, true);
+    return () => {
+      window.clearTimeout(focusTimer);
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("resize", onViewportChange);
+      window.removeEventListener("scroll", onViewportChange, true);
+    };
+  }, [actionMenu, closeActionMenu]);
+  const activateContract = async (contract: LegalContract) => {
+    closeActionMenu(false);
+    const reactivating = contract.status === "archived";
+    const confirmed = await confirm({
+      title: reactivating ? "确认重新启用合同" : "确认启用合同",
+      message: `确定${reactivating ? "重新" : ""}启用合同“${contract.contractNumber}”吗？`,
+      impact: ["启用后可用于新订单执行。", "系统会再次校验合同主件和商业条款是否完整。"],
+      confirmLabel: reactivating ? "确认重新启用" : "确认启用",
+    });
+    if (!confirmed) return;
+    try { await richerApi.activateLegalContract(contract.id); notify(reactivating ? "合同已重新启用" : "合同已启用", "success"); onReload(); } catch (cause) { notify(errorMessage(cause), "error"); }
+  };
+  const deactivateContract = async (contract: LegalContract) => {
+    closeActionMenu(false);
+    const confirmed = await confirm({
+      title: "确认停用合同",
+      message: `确定停用合同“${contract.contractNumber}”吗？`,
+      impact: ["合同、修订、订单和对账历史会完整保留。", "停用后不能用于新订单，之后可以重新启用。"],
+      confirmLabel: "确认停用",
+    });
+    if (!confirmed) return;
+    try { await richerApi.deactivateLegalContract(contract.id); notify("合同已停用", "success"); onReload(); } catch (cause) { notify(errorMessage(cause), "error"); }
+  };
+  const deleteContract = async (contract: LegalContract) => {
+    closeActionMenu(false);
+    const confirmed = await confirm({ title: "确认删除合同", message: `确定删除草稿合同“${contract.contractNumber}”吗？`, impact: ["合同草稿、修订记录和已上传资料会一并删除，且不可恢复。", "已启用或已有订单、对账证据的合同不能删除。"], confirmLabel: "确认删除" });
+    if (!confirmed) return;
+    try { await richerApi.deleteLegalContract(contract.id); notify("合同已删除", "success"); onReload(); } catch (cause) { notify(errorMessage(cause), "error"); }
+  };
+  const actionMenuContract = actionMenu?.contract ?? null;
+  const actionMenuDeal = actionMenuContract ? boot.deals.find((deal) => deal.id === actionMenuContract.dealId) : undefined;
+  const lifecycleLocked = actionMenuDeal?.status !== "active";
+  const actionMenuMainDocument = actionMenuContract ? boot.documents.find((item) => item.linkedType === "legal_contract" && item.linkedId === actionMenuContract.id && item.documentKind === "main_contract" && item.isCurrent) : undefined;
+  const actionMenuLinks = actionMenuContract ? boot.contractLinks.filter((link) => link.purchaseContractId === actionMenuContract.id || link.saleContractId === actionMenuContract.id) : [];
+  const menu = actionMenuContract && actionMenu && typeof document !== "undefined" ? createPortal(
+    <div
+      aria-label={`合同 ${actionMenuContract.contractNumber} 操作`}
+      className="richer-contract-row-menu"
+      id="richer-contract-row-menu"
+      ref={actionMenuRef}
+      role="dialog"
+      style={{ left: actionMenu.left, top: actionMenu.top }}
+      tabIndex={-1}
+      onKeyDown={(event) => {
+        if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+        const buttons = Array.from(actionMenuRef.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? []);
+        if (!buttons.length) return;
+        event.preventDefault();
+        const current = buttons.indexOf(document.activeElement as HTMLButtonElement);
+        const next = event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1 : event.key === "ArrowDown" ? (current + 1) % buttons.length : (current - 1 + buttons.length) % buttons.length;
+        buttons[next]?.focus();
+      }}
+    >
+      <div className="richer-contract-row-menu__header">
+        <strong>合同操作</strong>
+        <span>{actionMenuContract.direction === "purchase" ? "采购合同" : "销售合同"} · {statusLabel[actionMenuContract.status]}</span>
+      </div>
+      <div className="richer-contract-row-menu__actions">
+        {!lifecycleLocked && boot.capabilities.manageContracts ? <Button variant="secondary" onClick={() => { const contract = actionMenuContract; closeActionMenu(false); onOpen({ kind: "contractLink", contract }); }}>建立背靠背关系</Button> : null}
+        {!lifecycleLocked && boot.capabilities.manageContracts && actionMenuContract.status !== "archived" && actionMenuContract.status !== "terminated" ? <Button variant="secondary" onClick={() => { const contract = actionMenuContract; closeActionMenu(false); onOpen({ kind: "contractRevision", contract }); }}>{actionMenuContract.contractStructure === "framework" ? "补充报价/协议并识别" : "重新上传并识别/修订"}</Button> : null}
+        {!lifecycleLocked && boot.capabilities.uploadDocuments && actionMenuContract.status !== "archived" && actionMenuContract.status !== "terminated" ? <Button variant="secondary" onClick={() => { const contract = actionMenuContract; const document = actionMenuMainDocument; closeActionMenu(false); onOpen(document ? { kind: "contractRevision", contract, document } : { kind: "contractFile", contract }); }}>{actionMenuMainDocument ? "更新正式合同文件" : "上传正式合同文件"}</Button> : null}
+        {!lifecycleLocked && boot.capabilities.uploadDocuments ? <Button variant="secondary" onClick={() => { const contract = actionMenuContract; closeActionMenu(false); onOpen({ kind: "document", contract }); }}>上传订单、对账单及其他附件</Button> : null}
+      </div>
+      {actionMenuLinks.length ? <div className="richer-contract-row-menu__links">
+        <strong>背靠背关系</strong>
+        {actionMenuLinks.map((link) => {
+          const counterpartId = actionMenuContract.direction === "purchase" ? link.saleContractId : link.purchaseContractId;
+          const counterpart = boot.legalContracts.find((contract) => contract.id === counterpartId);
+          return <div key={link.id}><span>{counterpart?.contractNumber ?? "对向合同"}</span>{!lifecycleLocked && boot.capabilities.manageContracts ? <Button variant="secondary" onClick={async () => {
+            closeActionMenu(false);
+            const confirmed = await confirm({ title: "解除背靠背关系", message: `确定解除“${actionMenuContract.contractNumber}”与“${counterpart?.contractNumber ?? "对向合同"}”的背靠背关系吗？`, impact: ["合同本身和历史资料不会删除。", "已有订单执行记录的关系不能解除。"], confirmLabel: "确认解除" });
+            if (!confirmed) return;
+            try { await richerApi.deleteContractLink(link.id); notify("背靠背关系已解除", "success"); onReload(); } catch (cause) { notify(errorMessage(cause), "error"); }
+          }}>解除关系</Button> : null}</div>;
+        })}
+      </div> : null}
+      <div className="richer-contract-row-menu__lifecycle">
+        <strong>合同状态</strong>
+        {lifecycleLocked ? <p>所属业务已归档，合同状态仅可查看，不能再启用或停用。</p> : actionMenuContract.status === "draft" ? <p>草稿可在主件和商业条款完整后启用；误建草稿可以删除。</p> : null}
+        {!lifecycleLocked && actionMenuContract.status === "effective" ? <p>生效合同可用于新订单；停用会保留全部历史，并可再次启用。</p> : null}
+        {!lifecycleLocked && actionMenuContract.status === "archived" ? <p>合同已停用，历史完整保留；重新启用前会再次校验完整性。</p> : null}
+        {!lifecycleLocked && actionMenuContract.status === "terminated" ? <p>合同已通过终止修订结束，不能普通启用或停用。</p> : null}
+        {!lifecycleLocked && actionMenuContract.status === "expired" ? <p>合同已到期，请通过续签修订延续法律关系。</p> : null}
+        {!lifecycleLocked && !boot.capabilities.settle && (actionMenuContract.status === "draft" || actionMenuContract.status === "effective" || actionMenuContract.status === "archived") ? <p>启用和停用合同由财务或管理员操作。</p> : null}
+        <div>
+          {!lifecycleLocked && boot.capabilities.settle && (actionMenuContract.status === "draft" || actionMenuContract.status === "archived") ? <Button variant="primary" onClick={() => void activateContract(actionMenuContract)}>{actionMenuContract.status === "archived" ? "重新启用合同" : "启用合同"}</Button> : null}
+          {!lifecycleLocked && boot.capabilities.settle && actionMenuContract.status === "effective" ? <Button icon={<Archive size={15} />} variant="secondary" onClick={() => void deactivateContract(actionMenuContract)}>停用合同</Button> : null}
+          {!lifecycleLocked && boot.capabilities.manageContracts && actionMenuContract.status === "draft" ? <Button icon={<Trash2 size={15} />} variant="danger" onClick={() => void deleteContract(actionMenuContract)}>删除草稿合同</Button> : null}
+        </div>
+      </div>
+    </div>,
+    document.body,
+  ) : null;
   return (
     <Stack>
-      <Panel title="合同台账" hint="先独立上传并归档采购或销售合同，再显式建立可多对多的背靠背关系">
+      <Panel title="合同台账" hint="点击任一合同查看启用、停用、修订、资料和背靠背关系操作">
         <div className="richer-filters">
           <SearchField ariaLabel="搜索合同" placeholder="搜索合同编号、业务或相对方" value={query} onValueChange={setQuery} />
-          <SelectField label="状态" options={[{ value: "all", label: "全部状态" }, { value: "draft", label: "草稿" }, { value: "effective", label: "生效" }, { value: "terminated", label: "已终止" }, { value: "expired", label: "已到期" }, { value: "archived", label: "已归档" }]} value={status} onChange={setStatus} sortOptions={false} />
+          <SelectField label="状态" options={[{ value: "all", label: "全部状态" }, { value: "draft", label: "草稿" }, { value: "effective", label: "生效" }, { value: "terminated", label: "已终止" }, { value: "expired", label: "已到期" }, { value: "archived", label: "已停用" }]} value={status} onChange={setStatus} sortOptions={false} />
           <SelectField label="方向" options={[{ value: "all", label: "全部方向" }, { value: "purchase", label: "上游合同" }, { value: "sale", label: "下游合同" }]} value={direction} onChange={setDirection} sortOptions={false} />
         </div>
         <Table label="合同台账">
-          <thead><tr><th>合同编号</th><th>业务</th><th>我方抬头 / 相对方</th><th>类型</th><th>背靠背关系</th><th>合同条款</th><th>履行区间</th><th>状态</th><th>合同资料链</th><th>操作</th></tr></thead>
-          <tbody>{rows.length === 0 ? <TableEmptyState colSpan={10} title={boot.legalContracts.length ? "没有匹配的合同" : "暂无合同"} message={boot.legalContracts.length ? "请调整搜索或筛选条件。" : "上传合同并选择采购或销售类型，保存后再建立背靠背关系。"} /> : rows.map((row) => {
+          <thead><tr><th>合同编号</th><th>业务</th><th>我方抬头 / 相对方</th><th>类型</th><th>背靠背关系</th><th>合同条款</th><th>履行区间</th><th>状态</th><th>合同资料链</th></tr></thead>
+          <tbody>{rows.length === 0 ? <TableEmptyState colSpan={9} title={boot.legalContracts.length ? "没有匹配的合同" : "暂无合同"} message={boot.legalContracts.length ? "请调整搜索或筛选条件。" : "上传合同并选择采购或销售类型，保存后再建立背靠背关系。"} /> : rows.map((row) => {
             const documents = boot.documents.filter((item) => item.linkedType === "legal_contract" && item.linkedId === row.id);
             const currentMain = documents.find((item) => item.documentKind === "main_contract" && item.isCurrent);
             const completeCommercialTerms = hasCompleteCommercialTerms(row);
@@ -2008,7 +2147,26 @@ function ContractsView({ boot, onOpen, onReload }: { boot: Bootstrap; onOpen: (s
                   : { label: "待财务启用", tone: "warning" as const };
             const unboundDocuments = documents.filter((document) => !document.contractRevisionId);
             const links = boot.contractLinks.filter((link) => link.purchaseContractId === row.id || link.saleContractId === row.id);
-            return <tr key={row.id}>
+            return <tr
+              aria-controls={actionMenu?.contract.id === row.id ? "richer-contract-row-menu" : undefined}
+              aria-expanded={canOpenActions ? actionMenu?.contract.id === row.id : undefined}
+              aria-haspopup={canOpenActions ? "dialog" : undefined}
+              aria-label={canOpenActions ? `合同 ${row.contractNumber} 操作` : undefined}
+              className="richer-contract-ledger-row"
+              data-actionable={canOpenActions ? true : undefined}
+              data-menu-open={actionMenu?.contract.id === row.id ? true : undefined}
+              key={row.id}
+              onClick={canOpenActions ? (event) => {
+                if ((event.target as HTMLElement).closest("button, a, input, summary, details")) return;
+                openActionMenu(row, event.currentTarget, event);
+              } : undefined}
+              onKeyDown={canOpenActions ? (event) => {
+                if (event.target !== event.currentTarget || (event.key !== "Enter" && event.key !== " ")) return;
+                event.preventDefault();
+                openActionMenu(row, event.currentTarget);
+              } : undefined}
+              tabIndex={canOpenActions ? 0 : undefined}
+            >
               <td><strong>{row.contractNumber}</strong><br /><span className="richer-cell-muted">更新于 {formatBusinessDate(row.updatedAt)}</span></td>
               <td>{labelOfDeal(boot.deals, row.dealId)}</td>
               <td>{labelOfOwnEntity(boot.ownEntities, row.ownEntityId)}<br /><span className="richer-cell-muted">{labelOfParty(boot.parties, row.partyId)}</span></td>
@@ -2016,11 +2174,7 @@ function ContractsView({ boot, onOpen, onReload }: { boot: Bootstrap; onOpen: (s
               <td>{links.length ? <ul className="richer-evidence-list">{links.map((link) => {
                 const counterpartId = row.direction === "purchase" ? link.saleContractId : link.purchaseContractId;
                 const counterpart = boot.legalContracts.find((contract) => contract.id === counterpartId);
-                return <li key={link.id}><strong>{counterpart?.contractNumber ?? "合同已不可见"}</strong>{boot.capabilities.manageContracts ? <> · <button className="richer-link-button" type="button" onClick={async () => {
-                  const confirmed = await confirm({ title: "解除背靠背关系", message: `确定解除“${row.contractNumber}”与“${counterpart?.contractNumber ?? "对向合同"}”的背靠背关系吗？`, impact: ["合同本身和历史资料不会删除。", "已有订单执行记录的关系不能解除。"], confirmLabel: "确认解除" });
-                  if (!confirmed) return;
-                  try { await richerApi.deleteContractLink(link.id); notify("背靠背关系已解除", "success"); onReload(); } catch (cause) { notify(errorMessage(cause), "error"); }
-                }}>解除</button></> : null}</li>;
+                return <li key={link.id}><strong>{counterpart?.contractNumber ?? "合同已不可见"}</strong></li>;
               })}</ul> : <span className="richer-cell-muted">尚未关联</span>}</td>
               <td><Status tone={row.contractStructure === "framework" ? "warning" : "neutral"}>{contractStructure}</Status><br />{row.quantity ? row.pricingMode === "total_amount" ? `${formatQuantity(row.quantity)} ${row.quantityUnit ?? ""} · 总价 ${formatAmount(row.totalAmount, row.currency ?? "CNY")}` : `${formatQuantity(row.quantity)} ${row.quantityUnit ?? ""} × ${formatAmount(row.unitPrice, row.currency ?? "CNY")}` : "价格条款待补"}<br /><span className="richer-cell-muted">{row.quantity ? <>增值税率 {row.taxRate ? `${row.taxRate}%` : "—"} · {row.direction === "purchase" ? "付款账期" : "回款账期"} {row.paymentDays ?? "—"} 天 · {row.priceBasis === "delivered" ? "到货价" : row.priceBasis === "ex_works" ? "出厂价" : "—"}</> : "补充报价并修订后可启用"}</span></td>
               <td>{row.executionStartDate || "—"} 至 {row.executionEndDate || "—"}</td>
@@ -2029,23 +2183,10 @@ function ContractsView({ boot, onOpen, onReload }: { boot: Bootstrap; onOpen: (s
                 const revisionDocuments = documents.filter((document) => document.contractRevisionId === revision.id);
                 return <li key={revision.id}><strong>v{revision.revisionNumber} · {revision.changeReason || "合同修订"}</strong><span> · {formatBusinessDate(revision.createdAt)}</span>{revisionDocuments.length ? <ul>{revisionDocuments.map((document) => <li key={document.id}><button className="richer-link-button" type="button" onClick={() => void downloadDocument(document)}>{document.documentKind === "main_contract" ? "主件" : document.documentKind === "addendum" ? "报价/补充协议" : "附件"} · 关联合同 v{revision.revisionNumber} · {document.fileName}{document.isCurrent ? "（当前）" : ""}</button></li>)}</ul> : <div className="richer-cell-muted">本修订暂无关联文件</div>}</li>;
               })}{unboundDocuments.length ? <li><strong>未绑定修订的历史资料</strong><ul>{unboundDocuments.map((document) => <li key={document.id}><button className="richer-link-button" type="button" onClick={() => void downloadDocument(document)}>{document.documentKind === "main_contract" ? "主件" : document.documentKind === "addendum" ? "报价/补充协议" : "附件"} · 未绑定合同修订 · {document.fileName}{document.isCurrent ? "（当前）" : ""}</button></li>)}</ul></li> : null}</ol></details></td>
-              <td><div className="richer-inline-actions">
-                {boot.capabilities.manageContracts ? <TextAction onClick={() => onOpen({ kind: "contractLink", contract: row })}>建立背靠背关系</TextAction> : null}
-                {boot.capabilities.manageContracts ? <TextAction onClick={() => onOpen({ kind: "contractRevision", contract: row })}>{row.contractStructure === "framework" ? "补充报价/协议并识别" : "重新上传并识别/修订"}</TextAction> : null}
-                {boot.capabilities.uploadDocuments ? <TextAction onClick={() => onOpen(currentMain ? { kind: "contractRevision", contract: row, document: currentMain } : { kind: "contractFile", contract: row })}>{currentMain ? "更新正式合同文件" : "上传正式合同文件"}</TextAction> : null}
-                {boot.capabilities.uploadDocuments ? <TextAction onClick={() => onOpen({ kind: "document", contract: row })}>上传订单、对账单及其他附件</TextAction> : null}
-                {boot.capabilities.settle && row.status === "draft" ? <TextAction onClick={async () => { try { await richerApi.activateLegalContract(row.id); notify("合同已启用", "success"); onReload(); } catch (cause) { notify(errorMessage(cause), "error"); } }}>启用</TextAction> : null}
-                {boot.capabilities.manageContracts && row.status === "draft" ? <Button icon={<Trash2 size={15} />} variant="danger" onClick={async () => {
-                  const confirmed = await confirm({ title: "确认删除合同", message: `确定删除草稿合同“${row.contractNumber}”吗？`, impact: ["合同草稿、修订记录和已上传资料会一并删除，且不可恢复。", "已启用或已有订单、对账证据的合同不能删除。"], confirmLabel: "确认删除" });
-                  if (!confirmed) return;
-                  try { await richerApi.deleteLegalContract(row.id); notify("合同已删除", "success"); onReload(); } catch (cause) { notify(errorMessage(cause), "error"); }
-                }}>删除草稿合同</Button> : null}
-                {boot.capabilities.manageContracts && row.status !== "draft" ? <span className="richer-action-explanation">已启用合同不可删除，须保留历史</span> : null}
-                {!boot.capabilities.manageContracts && !boot.capabilities.uploadDocuments && !boot.capabilities.settle ? <span className="richer-cell-muted">只读</span> : null}
-              </div></td>
             </tr>;
           })}</tbody>
         </Table>
+        {menu}
       </Panel>
       <SuccessState message="合同修订不会回写既有业务条款、执行利润快照或已确认结算；财务证据继续按原版本保留。" />
       {confirmDialog}

@@ -396,6 +396,7 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
     }
   })
   router.post('/legal-contracts/:id/activate', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireSettlement(actor); response.json({ legalContract: await repository.activateLegalContract(requiredString(request.params.id, 'id'), actor) }) })
+  router.post('/legal-contracts/:id/deactivate', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireSettlement(actor); response.json({ legalContract: await repository.deactivateLegalContract(requiredString(request.params.id, 'id'), actor) }) })
   router.delete('/legal-contracts/:id', async (request: RicherAuthenticatedRequest, response) => {
     await repository.deleteLegalContract(requiredString(request.params.id, 'id'), requireRicherActor(request))
     await runPendingDocumentCleanup(repository, storage)

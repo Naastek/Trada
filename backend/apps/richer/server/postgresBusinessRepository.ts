@@ -1591,16 +1591,30 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       const visibleContract = (await loadContracts(client, actor, id))[0]
       if (!visibleContract) throw new HttpError(404, '法律合同不存在')
       const dealParams = actor.role === 'sales' ? [visibleContract.dealId, actor.authUserId] : [visibleContract.dealId]
-      const deal = (await client.query<{ customer_group_id: string | null; customer_party_id: string | null }>(`select td.customer_group_id,td.customer_party_id from trade_deals td where td.id=$1${visibleSql(actor)} for update`, dealParams)).rows[0]
+      const deal = (await client.query<{ customer_group_id: string | null; customer_party_id: string | null; status: TradeDeal['status'] }>(`select td.customer_group_id,td.customer_party_id,td.status from trade_deals td where td.id=$1${visibleSql(actor)} for update`, dealParams)).rows[0]
       if (!deal) throw new HttpError(404, '法律合同不存在')
       const row = (await client.query<ContractRow>('select * from legal_contracts where id=$1 for update', [id])).rows[0]!
-      if (row.status !== 'draft') throw new HttpError(409, '只有草稿合同可以启用')
+      if (row.status !== 'draft' && row.status !== 'archived') throw new HttpError(409, '只有草稿或已停用合同可以启用')
+      if (deal.status !== 'active') throw new HttpError(409, '已归档业务不能启用合同')
       if (row.direction === 'sale' && !deal.customer_group_id) throw new HttpError(409, '历史业务必须先补绑客户集团，才能启用销售合同')
       if (row.direction === 'sale' && deal.customer_group_id && !(await client.query("select 1 from parties p join party_roles pr on pr.party_id=p.id where p.id=$1 and p.customer_group_id=$2 and p.status='active' and pr.role='customer'", [row.party_id, deal.customer_group_id])).rowCount) throw new HttpError(400, '销售合同往来单位必须属于业务客户集团')
       if (!row.currency || !row.quantity || !row.quantity_unit || (row.pricing_mode === 'unit_price' ? row.unit_price === null : row.total_amount === null) || !row.tax_basis || row.tax_rate === null || !row.price_basis || row.payment_days === null || !row.execution_start_date || !row.execution_end_date) throw new HttpError(409, '合同商业条款尚未完整，补充报价或价格条款后才能启用')
       if (!(await client.query('select 1 from contract_document_heads where contract_id=$1', [id])).rowCount) throw new HttpError(409, '启用前必须上传合同主件')
       await client.query("update legal_contracts set status='effective',updated_at=now() where id=$1", [id])
-      await audit(client, actor, 'legal_contract.activated', 'legal_contract', id)
+      await audit(client, actor, row.status === 'archived' ? 'legal_contract.reactivated' : 'legal_contract.activated', 'legal_contract', id)
+      return (await loadContracts(client, actor, id))[0]!
+    })
+  }
+
+  async deactivateLegalContract(id: string, actor: RicherActor) {
+    return withTransaction(this.pool, async client => {
+      const params = actor.role === 'sales' ? [id, actor.authUserId] : [id]
+      const contract = (await client.query<{ status: LegalContract['status']; deal_status: TradeDeal['status'] }>(`select lc.status,td.status deal_status from legal_contracts lc join trade_deals td on td.id=lc.deal_id where lc.id=$1${visibleSql(actor)} for update of lc,td`, params)).rows[0]
+      if (!contract) throw new HttpError(404, '法律合同不存在')
+      if (contract.status !== 'effective') throw new HttpError(409, '只有生效中的合同可以停用')
+      if (contract.deal_status !== 'active') throw new HttpError(409, '已归档业务不能停用合同')
+      await client.query("update legal_contracts set status='archived',updated_at=now() where id=$1", [id])
+      await audit(client, actor, 'legal_contract.deactivated', 'legal_contract', id)
       return (await loadContracts(client, actor, id))[0]!
     })
   }

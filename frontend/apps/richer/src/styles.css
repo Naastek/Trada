@@ -326,24 +326,29 @@
   margin-top: 2px;
 }
 
-.richer-business-analysis-row[data-actionable] {
+.richer-business-analysis-row[data-actionable],
+.richer-contract-ledger-row[data-actionable] {
   cursor: pointer;
 }
 
-.richer-business-analysis-row[data-actionable]:hover {
+.richer-business-analysis-row[data-actionable]:hover,
+.richer-contract-ledger-row[data-actionable]:hover {
   background: var(--color-surface-active);
 }
 
-.richer-business-analysis-row[data-actionable]:focus-visible {
+.richer-business-analysis-row[data-actionable]:focus-visible,
+.richer-contract-ledger-row[data-actionable]:focus-visible {
   outline: 2px solid var(--color-brand);
   outline-offset: -2px;
 }
 
-.richer-business-analysis-row[data-menu-open] {
+.richer-business-analysis-row[data-menu-open],
+.richer-contract-ledger-row[data-menu-open] {
   background: var(--color-surface-active);
 }
 
-.richer-business-row-menu {
+.richer-business-row-menu,
+.richer-contract-row-menu {
   position: fixed;
   z-index: var(--trada-z-popover);
   width: min(380px, calc(100vw - 16px));
@@ -356,21 +361,47 @@
   box-shadow: var(--shadow-floating);
 }
 
-.richer-business-row-menu__header {
+.richer-business-row-menu__header,
+.richer-contract-row-menu__header {
   padding: 10px 12px;
   border-bottom: 1px solid var(--color-divider);
   background: var(--color-surface-subtle);
 }
 
-.richer-business-row-menu__header strong {
+.richer-business-row-menu__header strong,
+.richer-contract-row-menu__header strong {
   color: var(--color-heading);
   font-size: 13px;
+}
+
+.richer-contract-row-menu__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.richer-contract-row-menu__header span {
+  color: var(--color-text-secondary);
+  font-size: 12px;
 }
 
 .richer-business-row-menu__actions {
   display: grid;
   gap: 8px;
   padding: 10px;
+}
+
+.richer-contract-row-menu__actions {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+}
+
+.richer-contract-row-menu__actions > button {
+  width: 100%;
+  min-height: 40px;
+  justify-content: flex-start;
 }
 
 .richer-business-row-menu__actions > button {
@@ -430,52 +461,69 @@
   font-weight: 500;
 }
 
-.richer-business-row-menu__lifecycle {
+.richer-business-row-menu__lifecycle,
+.richer-contract-row-menu__links,
+.richer-contract-row-menu__lifecycle {
   display: grid;
   gap: 8px;
   padding: 10px;
   border-top: 1px solid var(--color-divider);
 }
 
-.richer-business-row-menu__lifecycle > strong {
+.richer-business-row-menu__lifecycle > strong,
+.richer-contract-row-menu__links > strong,
+.richer-contract-row-menu__lifecycle > strong {
   color: var(--color-heading);
   font-size: 12px;
 }
 
-.richer-business-row-menu__lifecycle > p {
+.richer-business-row-menu__lifecycle > p,
+.richer-contract-row-menu__lifecycle > p {
   margin: 0;
   color: var(--color-text-secondary);
   font-size: 12px;
   line-height: 1.5;
 }
 
-.richer-business-row-menu__lifecycle > div {
+.richer-business-row-menu__lifecycle > div,
+.richer-contract-row-menu__lifecycle > div {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 8px;
 }
 
-.richer-business-row-menu__lifecycle button {
+.richer-business-row-menu__lifecycle button,
+.richer-contract-row-menu__lifecycle button {
   min-height: 40px;
   justify-content: flex-start;
 }
 
-.richer-action-explanation {
-  max-width: 180px;
+.richer-contract-row-menu__links > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.richer-contract-row-menu__links span {
+  min-width: 0;
+  overflow-wrap: anywhere;
   color: var(--color-text-secondary);
   font-size: 12px;
-  line-height: 1.45;
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .richer-business-row-menu {
+  .richer-business-row-menu,
+  .richer-contract-row-menu {
     animation: trada-motion-popover-enter var(--trada-motion-duration-fast) var(--trada-motion-ease-enter);
   }
 }
 
 @media (max-width: 560px) {
   .richer-business-row-menu__actions > button,
-  .richer-business-row-menu__lifecycle button {
+  .richer-business-row-menu__lifecycle button,
+  .richer-contract-row-menu__actions > button,
+  .richer-contract-row-menu__lifecycle button {
     min-height: 44px;
   }
 }

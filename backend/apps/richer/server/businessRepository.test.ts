@@ -67,12 +67,23 @@ describe('Richer business invariants', () => {
   it('archives an owner-visible business, preserves its evidence, and blocks new activity', async () => {
     const { repository, supplier, ownEntity, product, customer } = await fixture()
     const active = await repository.createDeal({ productId: product.id, customerPartyId: customer.id, ownerAuthUserId: salesA.authUserId }, admin)
+    const createLifecycleContract = async (contractNumber: string) => {
+      const contract = await repository.createLegalContract({ dealId: active.id, direction: 'purchase', contractStructure: 'complete', ownEntityId: ownEntity.id, partyId: supplier.id, contractNumber, currency: 'CNY', quantity: '1.000', quantityUnit: '吨', unitPrice: '1', taxBasis: 'tax_inclusive', taxRate: '13', priceBasis: 'ex_works', paymentDays: 0, executionStartDate: '2026-08-01', executionEndDate: '2026-08-31' }, salesA)
+      await repository.insertDocument({ fileName: `${contractNumber}.pdf`, mimeType: 'application/pdf', byteSize: 10, sha256: contractNumber, storageKey: contractNumber, linkedType: 'legal_contract', linkedId: contract.id, ownerAuthUserId: salesA.authUserId, documentKind: 'main_contract' }, salesA)
+      await repository.activateLegalContract(contract.id, admin)
+      return contract
+    }
+    const effectiveContract = await createLifecycleContract('PO-ARCHIVE-EFFECTIVE')
+    const stoppedContract = await createLifecycleContract('PO-ARCHIVE-STOPPED')
+    await repository.deactivateLegalContract(stoppedContract.id, admin)
 
     await expect(repository.archiveDeal(active.id, salesB)).rejects.toMatchObject({ status: 404 })
     await expect(repository.archiveDeal(active.id, salesA)).resolves.toMatchObject({ status: 'closed' })
     expect(repository.audit).toContainEqual(expect.objectContaining({ action: 'trade_deal.archived', targetType: 'trade_deal', targetId: active.id, actorAuthUserId: salesA.authUserId }))
     await expect(repository.archiveDeal(active.id, salesA)).rejects.toMatchObject({ status: 409, message: '只有进行中的业务可以归档' })
     await expect(repository.deleteDeal(active.id, salesA)).rejects.toMatchObject({ status: 409 })
+    await expect(repository.deactivateLegalContract(effectiveContract.id, admin)).rejects.toMatchObject({ status: 409, message: '已归档业务不能停用合同' })
+    await expect(repository.activateLegalContract(stoppedContract.id, admin)).rejects.toMatchObject({ status: 409, message: '已归档业务不能启用合同' })
     await expect(repository.createLegalContract({
       dealId: active.id,
       direction: 'purchase',
@@ -275,6 +286,10 @@ describe('Richer business invariants', () => {
     const effective = await repository.createLegalContract({ dealId: deal.id, direction: 'purchase', contractStructure: 'framework', ownEntityId: ownEntity.id, partyId: supplier.id, contractNumber: 'PO-EFFECTIVE-KEEP' }, salesA)
     await repository.reviseLegalContract(effective.id, { amendmentType: 'content_update', changeReason: '补齐价格条款', contractNumber: effective.contractNumber, currency: 'CNY', quantity: '1', quantityUnit: '吨', unitPrice: '1', taxBasis: 'tax_inclusive', taxRate: '13', priceBasis: 'ex_works', paymentDays: 0, executionStartDate: '2026-08-01', executionEndDate: '2026-08-31' }, salesA, { fileName: 'effective.pdf', mimeType: 'application/pdf', byteSize: 10, sha256: 'effective-keep', storageKey: 'effective-keep', documentKind: 'main_contract' })
     await repository.activateLegalContract(effective.id, admin)
+    await expect(repository.deactivateLegalContract(effective.id, admin)).resolves.toMatchObject({ status: 'archived' })
+    expect(repository.audit).toContainEqual(expect.objectContaining({ action: 'legal_contract.deactivated', targetType: 'legal_contract', targetId: effective.id }))
+    await expect(repository.activateLegalContract(effective.id, admin)).resolves.toMatchObject({ status: 'effective' })
+    expect(repository.audit).toContainEqual(expect.objectContaining({ action: 'legal_contract.reactivated', targetType: 'legal_contract', targetId: effective.id }))
     await expect(repository.deleteLegalContract(effective.id, salesA)).rejects.toMatchObject({ status: 409, message: '只有未启用的草稿合同可以删除' })
   })
 
