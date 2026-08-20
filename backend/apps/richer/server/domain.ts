@@ -88,7 +88,10 @@ export type LegalContract = {
   contractNumber: string
   currency: Currency | null
   quantity: string | null
+  quantityUnit: string | null
+  pricingMode: 'unit_price' | 'total_amount'
   unitPrice: string | null
+  totalAmount: string | null
   taxBasis: TaxBasis | null
   taxRate: string | null
   priceBasis: PriceBasis | null
@@ -119,7 +122,10 @@ export type LegalContractRevision = {
   customerTitleId: string | null
   currency: Currency | null
   quantity: string | null
+  quantityUnit: string | null
+  pricingMode: 'unit_price' | 'total_amount'
   unitPrice: string | null
+  totalAmount: string | null
   taxBasis: TaxBasis | null
   taxRate: string | null
   priceBasis: PriceBasis | null

@@ -81,7 +81,10 @@ export type ContractCommercialInput = {
   customerTitleId?: string
   currency?: Currency
   quantity?: string
+  quantityUnit?: string
+  pricingMode?: 'unit_price' | 'total_amount'
   unitPrice?: string
+  totalAmount?: string
   taxBasis?: TaxBasis
   taxRate?: string
   priceBasis?: PriceBasis
@@ -188,6 +191,23 @@ function businessProfitSnapshot(input: ProfitSnapshotInput) {
   catch (error) { if (error instanceof HttpError) throw error; throw new HttpError(400, error instanceof Error ? error.message : '利润计算输入无效') }
 }
 
+function effectiveContractUnitPrice(value: Pick<LegalContract, 'pricingMode' | 'unitPrice' | 'totalAmount' | 'quantity'>) {
+  if (value.pricingMode === 'unit_price') return value.unitPrice
+  if (!value.totalAmount || !value.quantity) return null
+  return DecimalValue.parse(value.totalAmount).divide(DecimalValue.parse(value.quantity)).toString(6)
+}
+
+function totalPriceAllocations(
+  contract: Pick<LegalContract, 'pricingMode' | 'totalAmount' | 'quantity'>,
+  previous: Array<Pick<Execution, 'id' | 'quantity'>>,
+  next: { id: string; quantity: DecimalValue },
+) {
+  if (contract.pricingMode !== 'total_amount' || !contract.totalAmount || !contract.quantity) return null
+  const consumed = sumDecimals(previous.map((row) => DecimalValue.parse(row.quantity))).add(next.quantity)
+  const accrued = DecimalValue.parse(contract.totalAmount).multiply(consumed).divide(DecimalValue.parse(contract.quantity))
+  return allocateMoneyByWeights(accrued, [...previous.map((row) => ({ key: row.id, weight: DecimalValue.parse(row.quantity) })), { key: next.id, weight: next.quantity }])
+}
+
 export class MemoryRicherBusinessRepository implements RicherBusinessRepository {
   readonly categories = new Map<string, Category>()
   readonly ownEntities = new Map<string, OwnEntity>()
@@ -270,8 +290,14 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
     if (currency && !['CNY', 'USD', 'HKD', 'EUR'].includes(currency)) throw new HttpError(400, '合同币种无效')
     const quantitySource = input.quantity ?? current?.quantity
     const quantity = quantitySource ? decimal(quantitySource, '合同数量', true, 3).toString(3) : null
-    const unitPriceSource = input.unitPrice ?? current?.unitPrice
+    const quantityUnit = (input.quantityUnit ?? current?.quantityUnit ?? '').trim() || null
+    if (quantityUnit && quantityUnit.length > 40) throw new HttpError(400, '合同数量单位过长')
+    const pricingMode = input.pricingMode ?? current?.pricingMode ?? 'unit_price'
+    if (pricingMode !== 'unit_price' && pricingMode !== 'total_amount') throw new HttpError(400, '合同计价方式无效')
+    const unitPriceSource = pricingMode === 'unit_price' ? input.unitPrice ?? (current?.pricingMode === 'unit_price' ? current.unitPrice : null) : null
+    const totalAmountSource = pricingMode === 'total_amount' ? input.totalAmount ?? (current?.pricingMode === 'total_amount' ? current.totalAmount : null) : null
     const unitPrice = unitPriceSource ? decimal(unitPriceSource, '合同单价').toString(6) : null
+    const totalAmount = totalAmountSource ? decimal(totalAmountSource, '合同总价', false, 2).toString(2) : null
     const contractTaxBasis = input.taxBasis ?? current?.taxBasis ?? null
     if (contractTaxBasis && !['tax_inclusive', 'tax_exclusive'].includes(contractTaxBasis)) throw new HttpError(400, '合同计价税基无效')
     const taxRateSource = input.taxRate ?? current?.taxRate
@@ -286,7 +312,7 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
     const executionEndDate = executionEndSource ? dateValue(executionEndSource, '合同履行结束日期') : null
     if (executionStartDate && executionEndDate && executionEndDate < executionStartDate) throw new HttpError(400, '合同履行结束日期不能早于开始日期')
     const directCosts = (input.directCosts ?? current?.directCosts ?? []).map((cost) => ({ id: randomUUID(), label: cleanText(cost.label, '合同直接费用名称', 80), amount: decimal(cost.amount, '合同直接费用', false, 2).toString(2), allocationPolicy: 'quantity' as const }))
-    return { ownEntityId, partyId, customerTitleId, currency, quantity, unitPrice, taxBasis: contractTaxBasis, taxRate: contractTaxRate, priceBasis, paymentDays, executionStartDate, executionEndDate, directCosts }
+    return { ownEntityId, partyId, customerTitleId, currency, quantity, quantityUnit, pricingMode, unitPrice, totalAmount, taxBasis: contractTaxBasis, taxRate: contractTaxRate, priceBasis, paymentDays, executionStartDate, executionEndDate, directCosts }
   }
 
   async listParties() { return [...this.parties.values()] }
@@ -605,7 +631,9 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
       if (deal.customerGroupId ? this.parties.get(sale.partyId)?.customerGroupId !== deal.customerGroupId : sale.partyId !== deal.customerPartyId) throw new HttpError(400, '销售合同往来单位必须属于业务客户集团')
       const hasMain = (contractId: string) => [...this.documents.values()].some((document) => document.linkedType === 'legal_contract' && document.linkedId === contractId && document.documentKind === 'main_contract' && document.isCurrent)
       if (purchase.status !== 'effective' || sale.status !== 'effective' || !hasMain(purchase.id) || !hasMain(sale.id)) throw new HttpError(409, '执行只能关联已生效且主件齐备的采购合同和销售合同')
-      if (!purchase.quantity || !sale.quantity || purchase.quantity !== sale.quantity || !purchase.currency || purchase.currency !== sale.currency || !purchase.unitPrice || !sale.unitPrice || !purchase.taxBasis || !sale.taxBasis || !purchase.priceBasis || !sale.priceBasis || !purchase.executionStartDate || !purchase.executionEndDate || !sale.executionStartDate || !sale.executionEndDate) throw new HttpError(409, '所选合同条款不完整，或采购与销售合同的币种、数量不一致')
+      const purchaseUnitPrice = effectiveContractUnitPrice(purchase)
+      const saleUnitPrice = effectiveContractUnitPrice(sale)
+      if (!purchase.quantity || !sale.quantity || purchase.quantity !== sale.quantity || !purchase.quantityUnit || purchase.quantityUnit !== sale.quantityUnit || !purchase.currency || purchase.currency !== sale.currency || !purchaseUnitPrice || !saleUnitPrice || !purchase.taxBasis || !sale.taxBasis || !purchase.priceBasis || !sale.priceBasis || !purchase.executionStartDate || !purchase.executionEndDate || !sale.executionStartDate || !sale.executionEndDate) throw new HttpError(409, '所选合同条款不完整，或采购与销售合同的币种、数量单位、数量不一致')
       const date = dateValue(input.executionDate, '执行日期')
       if (date < purchase.executionStartDate || date > purchase.executionEndDate || date < sale.executionStartDate || date > sale.executionEndDate || (purchase.effectiveDate && date < purchase.effectiveDate) || (purchase.expiryDate && date > purchase.expiryDate) || (sale.effectiveDate && date < sale.effectiveDate) || (sale.expiryDate && date > sale.expiryDate)) throw new HttpError(400, '执行日期不在所选合同共同有效及履行区间')
       if ([...this.settlements.values()].some((period) => period.currentRevision > 0 && (period.contractId === purchase.id || period.contractId === sale.id) && date >= period.periodStart && date <= period.periodEnd)) throw new HttpError(409, '所选合同对应期间已确认结算，不能新增执行')
@@ -615,13 +643,25 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
       const consumed = sumDecimals(samePairExecutions.map((row) => DecimalValue.parse(row.quantity)))
       if (consumed.add(quantity).isGreaterThan(DecimalValue.parse(sale.quantity))) throw new HttpError(409, '执行数量超过所选合同组合的剩余数量')
       const id = randomUUID(); const directCosts = [...purchase.directCosts, ...sale.directCosts]
+      const purchaseRevision = purchase.revisions.at(-1)!
+      const saleRevision = sale.revisions.at(-1)!
+      const sameRevisionExecutions = samePairExecutions.filter((row) => row.purchaseContractRevisionId === purchaseRevision.id && row.saleContractRevisionId === saleRevision.id)
+      const purchaseAmounts = totalPriceAllocations(purchaseRevision, sameRevisionExecutions, { id, quantity })
+      const saleAmounts = totalPriceAllocations(saleRevision, sameRevisionExecutions, { id, quantity })
       const directCostTotal = sumDecimals(directCosts.map((cost) => DecimalValue.parse(cost.amount)))
       const accrued = directCostTotal.multiply(consumed.add(quantity)).divide(DecimalValue.parse(sale.quantity))
       const allocations = allocateMoneyByWeights(accrued, [...samePairExecutions.map((row) => ({ key: row.id, weight: DecimalValue.parse(row.quantity) })), { key: id, weight: quantity }])
-      const snapshot = businessProfitSnapshot({ executionId: id, dealId: deal.id, termsVersion: null, taxBasis: sale.taxBasis, quantity: quantity.toString(3), committedQuantity: sale.quantity, purchaseUnitPrice: purchase.unitPrice, saleUnitPrice: sale.unitPrice, purchasePriceBasis: purchase.priceBasis, salePriceBasis: sale.priceBasis, directCosts, allocatedDirectCostAmount: allocations.get(id) })
-      const execution: Execution = { id, dealId: deal.id, termsVersion: null, purchaseContractId: purchase.id, saleContractId: sale.id, purchaseContractRevisionId: purchase.revisions.at(-1)!.id, saleContractRevisionId: sale.revisions.at(-1)!.id, executionDate: date, quantity: quantity.toString(3), reference: input.reference?.trim() || '', status: 'posted', createdByAuthUserId: actor.authUserId, createdAt: new Date().toISOString(), profitSnapshot: snapshot }
+      const snapshot = businessProfitSnapshot({ executionId: id, dealId: deal.id, termsVersion: null, taxBasis: sale.taxBasis, quantity: quantity.toString(3), committedQuantity: sale.quantity, purchaseUnitPrice, saleUnitPrice, purchaseCostAmount: purchaseAmounts?.get(id), revenueAmount: saleAmounts?.get(id), purchasePriceBasis: purchase.priceBasis, salePriceBasis: sale.priceBasis, directCosts, allocatedDirectCostAmount: allocations.get(id) })
+      const execution: Execution = { id, dealId: deal.id, termsVersion: null, purchaseContractId: purchase.id, saleContractId: sale.id, purchaseContractRevisionId: purchaseRevision.id, saleContractRevisionId: saleRevision.id, executionDate: date, quantity: quantity.toString(3), reference: input.reference?.trim() || '', status: 'posted', createdByAuthUserId: actor.authUserId, createdAt: new Date().toISOString(), profitSnapshot: snapshot }
       this.executions.set(id, execution)
-      for (const previous of samePairExecutions) if (previous.profitSnapshot.allocatedDirectCostAmount !== allocations.get(previous.id)) this.refreshSnapshot(previous, allocations.get(previous.id))
+      for (const previous of samePairExecutions) {
+        const nextDirectCost = allocations.get(previous.id)
+        const nextPurchaseCost = purchaseAmounts?.get(previous.id)
+        const nextRevenue = saleAmounts?.get(previous.id)
+        if (previous.profitSnapshot.allocatedDirectCostAmount !== nextDirectCost || (nextPurchaseCost !== undefined && previous.profitSnapshot.purchaseCostAmount !== nextPurchaseCost) || (nextRevenue !== undefined && previous.profitSnapshot.revenueAmount !== nextRevenue)) {
+          this.refreshSnapshot(previous, { allocatedDirectCostAmount: nextDirectCost, purchaseCostAmount: nextPurchaseCost, revenueAmount: nextRevenue })
+        }
+      }
       this.idempotency.set(`execution:${key}`, { type: 'execution', id, actorAuthUserId: actor.authUserId, fingerprint }); this.auditEvent('execution.posted', 'execution', id, actor)
       return execution
     }
@@ -652,7 +692,7 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
     this.executions.set(id, execution)
     for (const previous of sameTermsExecutions) {
       const allocated = directAllocations.get(previous.id)!
-      if (previous.profitSnapshot.allocatedDirectCostAmount !== allocated) this.refreshSnapshot(previous, allocated)
+      if (previous.profitSnapshot.allocatedDirectCostAmount !== allocated) this.refreshSnapshot(previous, { allocatedDirectCostAmount: allocated })
     }
     this.idempotency.set(`execution:${key}`, { type: 'execution', id, actorAuthUserId: actor.authUserId, fingerprint })
     this.auditEvent('execution.posted', 'execution', id, actor)
@@ -702,14 +742,16 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
     return order
   }
 
-  private refreshSnapshot(execution: Execution, allocatedDirectCostAmount = execution.profitSnapshot.allocatedDirectCostAmount) {
+  private refreshSnapshot(execution: Execution, overrides: { allocatedDirectCostAmount?: string; purchaseCostAmount?: string; revenueAmount?: string } = {}) {
     const deal = this.deals.get(execution.dealId)!
     if (execution.purchaseContractId && execution.saleContractId && execution.purchaseContractRevisionId && execution.saleContractRevisionId) {
       const purchase = this.legalContracts.get(execution.purchaseContractId)?.revisions.find((revision) => revision.id === execution.purchaseContractRevisionId)
       const sale = this.legalContracts.get(execution.saleContractId)?.revisions.find((revision) => revision.id === execution.saleContractRevisionId)
-      if (!purchase?.quantity || !purchase.unitPrice || !purchase.priceBasis || !sale?.quantity || !sale.unitPrice || !sale.priceBasis || !sale.taxBasis) throw new HttpError(409, '执行关联的合同修订证据不完整')
+      const purchaseUnitPrice = purchase ? effectiveContractUnitPrice(purchase) : null
+      const saleUnitPrice = sale ? effectiveContractUnitPrice(sale) : null
+      if (!purchase?.quantity || !purchaseUnitPrice || !purchase.priceBasis || !sale?.quantity || !saleUnitPrice || !sale.priceBasis || !sale.taxBasis) throw new HttpError(409, '执行关联的合同修订证据不完整')
       const amounts = [...this.freight.values()].filter((order) => order.borneBy === 'company').flatMap((order) => order.allocations.filter((allocation) => allocation.executionId === execution.id).map((allocation) => allocation.amount))
-      execution.profitSnapshot = businessProfitSnapshot({ executionId: execution.id, dealId: deal.id, termsVersion: null, taxBasis: sale.taxBasis, quantity: execution.quantity, committedQuantity: sale.quantity, purchaseUnitPrice: purchase.unitPrice, saleUnitPrice: sale.unitPrice, purchasePriceBasis: purchase.priceBasis, salePriceBasis: sale.priceBasis, companyFreightAmounts: amounts, directCosts: [...purchase.directCosts, ...sale.directCosts], allocatedDirectCostAmount, revision: execution.profitSnapshot.revision + 1 })
+      execution.profitSnapshot = businessProfitSnapshot({ executionId: execution.id, dealId: deal.id, termsVersion: null, taxBasis: sale.taxBasis, quantity: execution.quantity, committedQuantity: sale.quantity, purchaseUnitPrice, saleUnitPrice, purchaseCostAmount: purchase.pricingMode === 'total_amount' ? overrides.purchaseCostAmount ?? execution.profitSnapshot.purchaseCostAmount : undefined, revenueAmount: sale.pricingMode === 'total_amount' ? overrides.revenueAmount ?? execution.profitSnapshot.revenueAmount : undefined, purchasePriceBasis: purchase.priceBasis, salePriceBasis: sale.priceBasis, companyFreightAmounts: amounts, directCosts: [...purchase.directCosts, ...sale.directCosts], allocatedDirectCostAmount: overrides.allocatedDirectCostAmount ?? execution.profitSnapshot.allocatedDirectCostAmount, revision: execution.profitSnapshot.revision + 1 })
       return
     }
     const terms = deal.terms.find((row) => row.version === execution.termsVersion)!
@@ -718,7 +760,7 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
       executionId: execution.id, dealId: deal.id, termsVersion: terms.version, taxBasis: terms.taxBasis,
       quantity: execution.quantity, committedQuantity: deal.committedQuantity!, purchaseUnitPrice: terms.purchaseUnitPrice,
       saleUnitPrice: terms.saleUnitPrice, purchasePriceBasis: terms.purchasePriceBasis, salePriceBasis: terms.salePriceBasis,
-      companyFreightAmounts: amounts, directCosts: terms.directCosts, allocatedDirectCostAmount, revision: execution.profitSnapshot.revision + 1,
+      companyFreightAmounts: amounts, directCosts: terms.directCosts, allocatedDirectCostAmount: overrides.allocatedDirectCostAmount ?? execution.profitSnapshot.allocatedDirectCostAmount, revision: execution.profitSnapshot.revision + 1,
     })
   }
 
@@ -734,13 +776,13 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
     const legacyTerms = deal.terms.find((row) => row.version === deal.currentTermsVersion)
     const commercial = input.ownEntityId ? this.contractCommercial(input, input.direction) : (() => {
       if (!legacyTerms || !deal.currency || !deal.committedQuantity || !deal.executionStartDate || !deal.executionEndDate) throw new HttpError(400, '请选择合同抬头并完整填写合同条款')
-      return { ownEntityId: null, partyId: input.direction === 'purchase' ? legacyTerms.purchasePartyId : legacyTerms.salePartyId, customerTitleId: null, currency: deal.currency, quantity: deal.committedQuantity, unitPrice: input.direction === 'purchase' ? legacyTerms.purchaseUnitPrice : legacyTerms.saleUnitPrice, taxBasis: legacyTerms.taxBasis, taxRate: (input.direction === 'purchase' ? legacyTerms.purchaseTaxRate : legacyTerms.saleTaxRate) ?? '0.00', priceBasis: input.direction === 'purchase' ? legacyTerms.purchasePriceBasis : legacyTerms.salePriceBasis, paymentDays: input.direction === 'purchase' ? legacyTerms.purchasePaymentDays : legacyTerms.salePaymentDays, executionStartDate: deal.executionStartDate, executionEndDate: deal.executionEndDate, directCosts: [] }
+      return { ownEntityId: null, partyId: input.direction === 'purchase' ? legacyTerms.purchasePartyId : legacyTerms.salePartyId, customerTitleId: null, currency: deal.currency, quantity: deal.committedQuantity, quantityUnit: this.products.get(deal.productId ?? '')?.unit ?? '件', pricingMode: 'unit_price' as const, unitPrice: input.direction === 'purchase' ? legacyTerms.purchaseUnitPrice : legacyTerms.saleUnitPrice, totalAmount: null, taxBasis: legacyTerms.taxBasis, taxRate: (input.direction === 'purchase' ? legacyTerms.purchaseTaxRate : legacyTerms.saleTaxRate) ?? '0.00', priceBasis: input.direction === 'purchase' ? legacyTerms.purchasePriceBasis : legacyTerms.salePriceBasis, paymentDays: input.direction === 'purchase' ? legacyTerms.purchasePaymentDays : legacyTerms.salePaymentDays, executionStartDate: deal.executionStartDate, executionEndDate: deal.executionEndDate, directCosts: [] }
     })()
     if (input.direction === 'sale' && deal.customerGroupId) {
       const customer = this.requiredPartyRole(commercial.partyId, 'customer')
       if (customer.customerGroupId !== deal.customerGroupId) throw new HttpError(400, '销售合同往来单位必须属于业务客户集团')
     } else if (input.direction === 'sale') throw new HttpError(409, '历史业务必须先补绑客户集团，才能新增销售合同')
-    const completeCommercialTerms = Boolean(commercial.currency && commercial.quantity && commercial.unitPrice !== null && commercial.taxBasis && commercial.taxRate !== null && commercial.priceBasis && commercial.paymentDays !== null && commercial.executionStartDate && commercial.executionEndDate)
+    const completeCommercialTerms = Boolean(commercial.currency && commercial.quantity && commercial.quantityUnit && (commercial.pricingMode === 'unit_price' ? commercial.unitPrice !== null : commercial.totalAmount !== null) && commercial.taxBasis && commercial.taxRate !== null && commercial.priceBasis && commercial.paymentDays !== null && commercial.executionStartDate && commercial.executionEndDate)
     const contractStructure = input.contractStructure
     if (contractStructure !== 'complete' && contractStructure !== 'framework') throw new HttpError(400, '合同结构无效')
     if (contractStructure === 'complete' && !completeCommercialTerms) throw new HttpError(400, '完整合同必须填写完整商业条款；如需后补报价或协议，请选择框架合同')
@@ -768,7 +810,7 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
       const customer = this.requiredPartyRole(commercial.partyId, 'customer')
       if (customer.customerGroupId !== deal.customerGroupId) throw new HttpError(400, '销售合同往来单位必须属于业务客户集团')
     } else if (contract.direction === 'sale') throw new HttpError(409, '历史业务必须先补绑客户集团，才能修订销售合同')
-    const comparable = (value: typeof commercial | LegalContract) => JSON.stringify({ ownEntityId: value.ownEntityId, partyId: value.partyId, customerTitleId: value.customerTitleId, currency: value.currency, quantity: value.quantity, unitPrice: value.unitPrice, taxBasis: value.taxBasis, taxRate: value.taxRate, priceBasis: value.priceBasis, paymentDays: value.paymentDays, executionStartDate: value.executionStartDate, executionEndDate: value.executionEndDate, directCosts: value.directCosts.map(({ label, amount }) => ({ label, amount })) })
+    const comparable = (value: typeof commercial | LegalContract) => JSON.stringify({ ownEntityId: value.ownEntityId, partyId: value.partyId, customerTitleId: value.customerTitleId, currency: value.currency, quantity: value.quantity, quantityUnit: value.quantityUnit, pricingMode: value.pricingMode, unitPrice: value.unitPrice, totalAmount: value.totalAmount, taxBasis: value.taxBasis, taxRate: value.taxRate, priceBasis: value.priceBasis, paymentDays: value.paymentDays, executionStartDate: value.executionStartDate, executionEndDate: value.executionEndDate, directCosts: value.directCosts.map(({ label, amount }) => ({ label, amount })) })
     const contentChanged = comparable(commercial) !== comparable(contract) || contractNumber !== contract.contractNumber || signedDate !== contract.signedDate || effectiveDate !== contract.effectiveDate || expiryDate !== contract.expiryDate
     if (contentChanged && input.amendmentType !== 'content_update' && input.amendmentType !== 'renewal') throw new HttpError(400, '商业内容变更必须选择内容变更或续签，并上传新版合同主件')
     const status = input.amendmentType === 'termination' ? 'terminated' : contract.status; const now = new Date().toISOString(); const revisionNumber = contract.currentRevision + 1
@@ -794,7 +836,7 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
     if (contract.direction === 'sale' && !deal.customerGroupId) throw new HttpError(409, '历史业务必须先补绑客户集团，才能启用销售合同')
     if (contract.direction === 'sale' && this.parties.get(contract.partyId)?.customerGroupId !== deal.customerGroupId) throw new HttpError(400, '销售合同往来单位必须属于业务客户集团')
     if (contract.direction === 'sale' && contract.customerTitleId && this.customerTitles.get(contract.customerTitleId)?.status !== 'active') throw new HttpError(409, '销售合同的客户抬头已停用，不能启用合同')
-    if (!contract.currency || !contract.quantity || contract.unitPrice === null || !contract.taxBasis || contract.taxRate === null || !contract.priceBasis || contract.paymentDays === null || !contract.executionStartDate || !contract.executionEndDate) throw new HttpError(409, '合同商业条款尚未完整，补充报价或价格条款后才能启用')
+    if (!contract.currency || !contract.quantity || !contract.quantityUnit || (contract.pricingMode === 'unit_price' ? contract.unitPrice === null : contract.totalAmount === null) || !contract.taxBasis || contract.taxRate === null || !contract.priceBasis || contract.paymentDays === null || !contract.executionStartDate || !contract.executionEndDate) throw new HttpError(409, '合同商业条款尚未完整，补充报价或价格条款后才能启用')
     if (![...this.documents.values()].some((document) => document.linkedType === 'legal_contract' && document.linkedId === id && document.documentKind === 'main_contract' && document.isCurrent)) throw new HttpError(409, '启用前必须上传合同主件')
     contract.status = 'effective'; contract.updatedAt = new Date().toISOString()
     this.auditEvent('legal_contract.activated', 'legal_contract', id, actor)

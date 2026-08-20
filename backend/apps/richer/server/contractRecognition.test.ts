@@ -20,7 +20,9 @@ function responseContent(overrides: Record<string, unknown> = {}) {
       expiryDate: field('2027-08-12', '合同里不存在的证据'),
       currency: field('CNY', '人民币'),
       quantity: field('100.000', '数量：100.000吨'),
+      quantityUnit: field('吨', '100.000吨'),
       unitPrice: field('80.00', '单价：80.00元/吨'),
+      totalAmount: field(null, null),
       taxBasis: field('tax_inclusive', '含税价'),
       taxRate: field('13', '税率13%'),
       priceBasis: field('ex_works', '出厂价'),
@@ -176,6 +178,26 @@ describe('Qwen contract recognition', () => {
     expect(result.fields.quantity).toMatchObject({ value: '100' })
     expect(result.fields.unitPrice).toEqual({ value: null, sourceText: null, confidence: 'low' })
     expect(result.warnings).toContain('unitPrice 缺少可核对的原文证据，已留空')
+  })
+
+  it('keeps an explicit contract total and rejects it as unit-price evidence', async () => {
+    const totalOnlyText = '合同数量 300 箱，价税合计 14040000 元。'
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify({
+      choices: [{ finish_reason: 'stop', message: { content: responseContent({
+        quantity: field('300', '合同数量 300 箱'),
+        quantityUnit: field('箱', '300 箱'),
+        unitPrice: field('46800', '总价 14040000 元'),
+        totalAmount: field('14040000', '总价 14040000 元'),
+      }) } }],
+    }), { status: 200 }))
+    const recognizer = createQwenContractRecognizer({ apiKey: 'key', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen3.7-plus', timeoutMs: 5_000, fetchImpl })
+
+    const result = await recognizer.recognize({ direction: 'purchase', contractText: totalOnlyText })
+
+    expect(result.fields.quantityUnit.value).toBe('箱')
+    expect(result.fields.totalAmount.value).toBe('14040000')
+    expect(result.fields.unitPrice.value).toBeNull()
+    expect(result.warnings).toContain('unitPrice 的证据是总价，已留空并等待人工选择计价方式')
   })
 
   it('maps empty, malformed, and rate-limited provider responses to actionable errors', async () => {

@@ -30,9 +30,10 @@ describe('Richer first vertical business slice', () => {
     const customer = (await request(app).post('/api/parties').send({ name: '下游公司', taxId: 'CUS-1', customerGroupId: customerGroup.id, roles: ['customer'] }).expect(201)).body.party
     const carrier = (await request(app).post('/api/parties').send({ name: '物流公司', taxId: 'CAR-1', roles: ['carrier'] }).expect(201)).body.party
     const deal = (await request(app).post('/api/trade-deals').send({ productId, customerGroupId: customerGroup.id, ownerAuthUserId: sales.authUserId }).expect(201)).body.tradeDeal
-    const common = { dealId: deal.id, contractStructure: 'complete' as const, ownEntityId, currency: 'CNY', quantity: '100.000', taxBasis: 'tax_inclusive', paymentDays: 30, executionStartDate: '2026-08-01', executionEndDate: '2026-08-31' }
+    const common = { dealId: deal.id, contractStructure: 'complete' as const, ownEntityId, currency: 'CNY', quantity: '100.000', quantityUnit: '吨', taxBasis: 'tax_inclusive', paymentDays: 30, executionStartDate: '2026-08-01', executionEndDate: '2026-08-31' }
     const purchaseContract = (await request(appFor(sales)).post('/api/legal-contracts').send({ ...common, direction: 'purchase', partyId: supplier.id, contractNumber: 'PO-BASE', unitPrice: '80', taxRate: '9', priceBasis: 'ex_works', directCosts: [{ label: '仓储费', amount: '200' }] }).expect(201)).body.legalContract
-    const saleContract = (await request(appFor(sales)).post('/api/legal-contracts').send({ ...common, direction: 'sale', partyId: customer.id, contractNumber: 'SO-BASE', unitPrice: '100', taxRate: '13', priceBasis: 'delivered', directCosts: [] }).expect(201)).body.legalContract
+    const saleContract = (await request(appFor(sales)).post('/api/legal-contracts').send({ ...common, direction: 'sale', partyId: customer.id, contractNumber: 'SO-BASE', pricingMode: 'total_amount', totalAmount: '10000', taxRate: '13', priceBasis: 'delivered', directCosts: [] }).expect(201)).body.legalContract
+    expect(saleContract).toMatchObject({ quantityUnit: '吨', pricingMode: 'total_amount', unitPrice: null, totalAmount: '10000.00' })
     for (const contract of [purchaseContract, saleContract]) {
       await repository.insertDocument({ fileName: `${contract.contractNumber}.pdf`, mimeType: 'application/pdf', byteSize: 10, sha256: contract.id, storageKey: contract.id, linkedType: 'legal_contract', linkedId: contract.id, ownerAuthUserId: sales.authUserId, documentKind: 'main_contract' }, sales)
       await repository.activateLegalContract(contract.id, admin)

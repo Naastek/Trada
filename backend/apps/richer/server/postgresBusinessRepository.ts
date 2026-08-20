@@ -95,6 +95,23 @@ function businessProfitSnapshot(input: ProfitSnapshotInput) {
   }
 }
 
+function effectiveContractUnitPrice(value: Pick<LegalContract, 'pricingMode' | 'unitPrice' | 'totalAmount' | 'quantity'>) {
+  if (value.pricingMode === 'unit_price') return value.unitPrice
+  if (!value.totalAmount || !value.quantity) return null
+  return DecimalValue.parse(value.totalAmount).divide(DecimalValue.parse(value.quantity)).toString(6)
+}
+
+function totalPriceAllocations(
+  contract: Pick<LegalContract, 'pricingMode' | 'totalAmount' | 'quantity'>,
+  previous: Array<Pick<Execution, 'id' | 'quantity'>>,
+  next: { id: string; quantity: DecimalValue },
+) {
+  if (contract.pricingMode !== 'total_amount' || !contract.totalAmount || !contract.quantity) return null
+  const consumed = sumDecimals(previous.map(row => DecimalValue.parse(row.quantity))).add(next.quantity)
+  const accrued = DecimalValue.parse(contract.totalAmount).multiply(consumed).divide(DecimalValue.parse(contract.quantity))
+  return allocateMoneyByWeights(accrued, [...previous.map(row => ({ key: row.id, weight: DecimalValue.parse(row.quantity) })), { key: next.id, weight: next.quantity }])
+}
+
 function requestFingerprint(value: unknown) {
   const canonical = (input: unknown): unknown =>
     Array.isArray(input)
@@ -169,7 +186,10 @@ type ContractCommercialRow = {
   customer_title_id: string | null
   currency: Currency | null
   quantity: string | null
+  quantity_unit: string | null
+  pricing_mode: LegalContract['pricingMode']
   unit_price: string | null
+  total_amount: string | null
   tax_basis: LegalContract['taxBasis']
   tax_rate: string | null
   price_basis: LegalContract['priceBasis']
@@ -242,7 +262,10 @@ async function loadContracts(queryable: Queryable, actor: RicherActor, id?: stri
     customerTitleId: value.customer_title_id,
     currency: value.currency,
     quantity: value.quantity,
+    quantityUnit: value.quantity_unit,
+    pricingMode: value.pricing_mode,
     unitPrice: value.unit_price,
+    totalAmount: value.total_amount,
     taxBasis: value.tax_basis,
     taxRate: value.tax_rate,
     priceBasis: value.price_basis,
@@ -714,8 +737,14 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
     if (currency && !['CNY', 'USD', 'HKD', 'EUR'].includes(currency)) throw new HttpError(400, '合同币种无效')
     const quantitySource = input.quantity ?? current?.quantity
     const quantity = quantitySource ? dec(quantitySource, '合同数量', true, 3).toString(3) : null
-    const unitPriceSource = input.unitPrice ?? current?.unitPrice
+    const quantityUnit = (input.quantityUnit ?? current?.quantityUnit ?? '').trim() || null
+    if (quantityUnit && quantityUnit.length > 40) throw new HttpError(400, '合同数量单位过长')
+    const pricingMode = input.pricingMode ?? current?.pricingMode ?? 'unit_price'
+    if (pricingMode !== 'unit_price' && pricingMode !== 'total_amount') throw new HttpError(400, '合同计价方式无效')
+    const unitPriceSource = pricingMode === 'unit_price' ? input.unitPrice ?? (current?.pricingMode === 'unit_price' ? current.unitPrice : null) : null
+    const totalAmountSource = pricingMode === 'total_amount' ? input.totalAmount ?? (current?.pricingMode === 'total_amount' ? current.totalAmount : null) : null
     const unitPrice = unitPriceSource ? dec(unitPriceSource, '合同单价').toString(6) : null
+    const totalAmount = totalAmountSource ? dec(totalAmountSource, '合同总价', false, 2).toString(2) : null
     const taxBasis = input.taxBasis ?? current?.taxBasis ?? null
     if (taxBasis && !['tax_inclusive', 'tax_exclusive'].includes(taxBasis)) throw new HttpError(400, '合同计价税基无效')
     const taxRateSource = input.taxRate ?? current?.taxRate
@@ -740,7 +769,10 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       customerTitleId,
       currency,
       quantity,
+      quantityUnit,
+      pricingMode,
       unitPrice,
+      totalAmount,
       taxBasis,
       taxRate: taxRateValue?.toString(2) ?? null,
       priceBasis,
@@ -949,7 +981,9 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
         if (deal.customer_group_id ? !(await client.query('select 1 from parties where id=$1 and customer_group_id=$2', [sale.partyId, deal.customer_group_id])).rowCount : sale.partyId !== deal.customer_party_id) throw new HttpError(400, '销售合同往来单位必须属于业务客户集团')
         const documentRows = await client.query<{ contract_id: string }>('select contract_id from contract_document_heads where contract_id=any($1::text[])', [[purchase.id, sale.id]])
         if (purchase.status !== 'effective' || sale.status !== 'effective' || documentRows.rowCount !== 2) throw new HttpError(409, '执行只能关联已生效且主件齐备的采购合同和销售合同')
-        if (!purchase.quantity || !sale.quantity || purchase.quantity !== sale.quantity || !purchase.currency || purchase.currency !== sale.currency || !purchase.unitPrice || !sale.unitPrice || !purchase.taxBasis || !sale.taxBasis || !purchase.priceBasis || !sale.priceBasis || !purchase.executionStartDate || !purchase.executionEndDate || !sale.executionStartDate || !sale.executionEndDate) throw new HttpError(409, '所选合同条款不完整，或采购与销售合同的币种、数量不一致')
+        const purchaseUnitPrice = effectiveContractUnitPrice(purchase)
+        const saleUnitPrice = effectiveContractUnitPrice(sale)
+        if (!purchase.quantity || !sale.quantity || purchase.quantity !== sale.quantity || !purchase.quantityUnit || purchase.quantityUnit !== sale.quantityUnit || !purchase.currency || purchase.currency !== sale.currency || !purchaseUnitPrice || !saleUnitPrice || !purchase.taxBasis || !sale.taxBasis || !purchase.priceBasis || !sale.priceBasis || !purchase.executionStartDate || !purchase.executionEndDate || !sale.executionStartDate || !sale.executionEndDate) throw new HttpError(409, '所选合同条款不完整，或采购与销售合同的币种、数量单位、数量不一致')
         const date = validDate(input.executionDate, '执行日期')
         if (date < purchase.executionStartDate || date > purchase.executionEndDate || date < sale.executionStartDate || date > sale.executionEndDate || (purchase.effectiveDate && date < purchase.effectiveDate) || (purchase.expiryDate && date > purchase.expiryDate) || (sale.effectiveDate && date < sale.effectiveDate) || (sale.expiryDate && date > sale.expiryDate)) throw new HttpError(400, '执行日期不在所选合同共同有效及履行区间')
         if ((await client.query('select 1 from settlement_periods where legal_contract_id=any($1::text[]) and current_revision>0 and $2 between period_start and period_end limit 1', [[purchase.id, sale.id], date])).rowCount) throw new HttpError(409, '所选合同对应期间已确认结算，不能新增执行')
@@ -964,6 +998,9 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
         const directCostTotal = sumDecimals(directCosts.map(cost => DecimalValue.parse(cost.amount)))
         const accrued = directCostTotal.multiply(consumed.add(quantity)).divide(DecimalValue.parse(sale.quantity))
         const id = randomUUID()
+        const sameRevisionExecutions = previous.filter(row => row.purchaseContractRevisionId === purchaseRevision.id && row.saleContractRevisionId === saleRevision.id)
+        const purchaseAmounts = totalPriceAllocations(purchaseRevision, sameRevisionExecutions, { id, quantity })
+        const saleAmounts = totalPriceAllocations(saleRevision, sameRevisionExecutions, { id, quantity })
         const allocations = allocateMoneyByWeights(accrued, [
           ...previous.map(row => ({
             key: row.id,
@@ -986,15 +1023,24 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
             taxBasis: sale.taxBasis,
             quantity: quantity.toString(3),
             committedQuantity: sale.quantity,
-            purchaseUnitPrice: purchase.unitPrice,
-            saleUnitPrice: sale.unitPrice,
+            purchaseUnitPrice,
+            saleUnitPrice,
+            purchaseCostAmount: purchaseAmounts?.get(id),
+            revenueAmount: saleAmounts?.get(id),
             purchasePriceBasis: purchase.priceBasis,
             salePriceBasis: sale.priceBasis,
             directCosts,
             allocatedDirectCostAmount: allocations.get(id)
           })
         )
-        for (const row of previous) if (row.profitSnapshot.allocatedDirectCostAmount !== allocations.get(row.id)) await this.refreshSnapshot(client, row.id, actor, allocations.get(row.id))
+        for (const row of previous) {
+          const nextDirectCost = allocations.get(row.id)
+          const nextPurchaseCost = purchaseAmounts?.get(row.id)
+          const nextRevenue = saleAmounts?.get(row.id)
+          if (row.profitSnapshot.allocatedDirectCostAmount !== nextDirectCost || (nextPurchaseCost !== undefined && row.profitSnapshot.purchaseCostAmount !== nextPurchaseCost) || (nextRevenue !== undefined && row.profitSnapshot.revenueAmount !== nextRevenue)) {
+            await this.refreshSnapshot(client, row.id, actor, { allocatedDirectCostAmount: nextDirectCost, purchaseCostAmount: nextPurchaseCost, revenueAmount: nextRevenue })
+          }
+        }
         await recordIdempotency(client, 'execution', key, actor, fingerprint, id)
         await audit(client, actor, 'execution.posted', 'execution', id)
         return (await loadExecutions(client, actor)).find(row => row.id === id)!
@@ -1043,7 +1089,7 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
           allocatedDirectCostAmount: allocations.get(id)
         })
       )
-      for (const row of previous) if (row.profitSnapshot.allocatedDirectCostAmount !== allocations.get(row.id)) await this.refreshSnapshot(client, row.id, actor, allocations.get(row.id))
+      for (const row of previous) if (row.profitSnapshot.allocatedDirectCostAmount !== allocations.get(row.id)) await this.refreshSnapshot(client, row.id, actor, { allocatedDirectCostAmount: allocations.get(row.id) })
       await recordIdempotency(client, 'execution', key, actor, fingerprint, id)
       await audit(client, actor, 'execution.posted', 'execution', id)
       return (await loadExecutions(client, actor)).find(row => row.id === id)!
@@ -1238,7 +1284,7 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       }
     })
   }
-  private async refreshSnapshot(client: PoolClient, executionId: string, actor: RicherActor, allocatedDirectCostAmount?: string) {
+  private async refreshSnapshot(client: PoolClient, executionId: string, actor: RicherActor, overrides: { allocatedDirectCostAmount?: string; purchaseCostAmount?: string; revenueAmount?: string } = {}) {
     const execution = (await loadExecutions(client, { ...actor, role: 'admin' })).find(row => row.id === executionId)!
     const deal = (await loadDeals(client, { ...actor, role: 'admin' }, execution.dealId))[0]!
     const freight = (await client.query<{ amount: string }>("select fa.amount from freight_allocations fa join freight_orders fo on fo.id=fa.freight_order_id where fa.execution_id=$1 and fo.borne_by='company'", [executionId])).rows.map(row => row.amount)
@@ -1246,7 +1292,9 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       const contracts = await loadContracts(client, { ...actor, role: 'admin' }, undefined, execution.dealId)
       const purchase = contracts.find(contract => contract.id === execution.purchaseContractId)?.revisions.find(revision => revision.id === execution.purchaseContractRevisionId)
       const sale = contracts.find(contract => contract.id === execution.saleContractId)?.revisions.find(revision => revision.id === execution.saleContractRevisionId)
-      if (!purchase?.quantity || !purchase.unitPrice || !purchase.priceBasis || !sale?.quantity || !sale.unitPrice || !sale.priceBasis || !sale.taxBasis) throw new HttpError(409, '执行关联的合同修订证据不完整')
+      const purchaseUnitPrice = purchase ? effectiveContractUnitPrice(purchase) : null
+      const saleUnitPrice = sale ? effectiveContractUnitPrice(sale) : null
+      if (!purchase?.quantity || !purchaseUnitPrice || !purchase.priceBasis || !sale?.quantity || !saleUnitPrice || !sale.priceBasis || !sale.taxBasis) throw new HttpError(409, '执行关联的合同修订证据不完整')
       await insertSnapshot(
         client,
         businessProfitSnapshot({
@@ -1256,12 +1304,14 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
           taxBasis: sale.taxBasis,
           quantity: execution.quantity,
           committedQuantity: sale.quantity,
-          purchaseUnitPrice: purchase.unitPrice,
-          saleUnitPrice: sale.unitPrice,
+          purchaseUnitPrice,
+          saleUnitPrice,
+          purchaseCostAmount: purchase.pricingMode === 'total_amount' ? overrides.purchaseCostAmount ?? execution.profitSnapshot.purchaseCostAmount : undefined,
+          revenueAmount: sale.pricingMode === 'total_amount' ? overrides.revenueAmount ?? execution.profitSnapshot.revenueAmount : undefined,
           purchasePriceBasis: purchase.priceBasis,
           salePriceBasis: sale.priceBasis,
           directCosts: [...purchase.directCosts, ...sale.directCosts],
-          allocatedDirectCostAmount: allocatedDirectCostAmount ?? execution.profitSnapshot.allocatedDirectCostAmount,
+          allocatedDirectCostAmount: overrides.allocatedDirectCostAmount ?? execution.profitSnapshot.allocatedDirectCostAmount,
           companyFreightAmounts: freight,
           revision: execution.profitSnapshot.revision + 1
         })
@@ -1283,7 +1333,7 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
         purchasePriceBasis: terms.purchasePriceBasis,
         salePriceBasis: terms.salePriceBasis,
         directCosts: terms.directCosts,
-        allocatedDirectCostAmount: allocatedDirectCostAmount ?? execution.profitSnapshot.allocatedDirectCostAmount,
+        allocatedDirectCostAmount: overrides.allocatedDirectCostAmount ?? execution.profitSnapshot.allocatedDirectCostAmount,
         companyFreightAmounts: freight,
         revision: execution.profitSnapshot.revision + 1
       })
@@ -1301,6 +1351,7 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       if (!(await client.query(`select td.id from trade_deals td where td.id=$1${visibleSql(actor)} for update`, params)).rowCount) throw new HttpError(404, '业务不存在')
       const deal = (await loadDeals(client, actor, input.dealId))[0]!
       const legacyTerms = deal.terms.find(row => row.version === deal.currentTermsVersion)
+      const legacyQuantityUnit = deal.productId ? (await client.query<{ unit: string }>('select unit from products where id=$1', [deal.productId])).rows[0]?.unit ?? '件' : '件'
       const commercial = input.ownEntityId
         ? await this.contractCommercial(client, input, input.direction)
         : (() => {
@@ -1311,7 +1362,10 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
               customerTitleId: null,
               currency: deal.currency,
               quantity: deal.committedQuantity,
+              quantityUnit: legacyQuantityUnit,
+              pricingMode: 'unit_price' as const,
               unitPrice: input.direction === 'purchase' ? legacyTerms.purchaseUnitPrice : legacyTerms.saleUnitPrice,
+              totalAmount: null,
               taxBasis: legacyTerms.taxBasis,
               taxRate: (input.direction === 'purchase' ? legacyTerms.purchaseTaxRate : legacyTerms.saleTaxRate) ?? '0.00',
               priceBasis: input.direction === 'purchase' ? legacyTerms.purchasePriceBasis : legacyTerms.salePriceBasis,
@@ -1324,7 +1378,7 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       if (input.direction === 'sale' && deal.customerGroupId) {
         if (!(await client.query('select 1 from parties where id=$1 and customer_group_id=$2', [commercial.partyId, deal.customerGroupId])).rowCount) throw new HttpError(400, '销售合同往来单位必须属于业务客户集团')
       } else if (input.direction === 'sale') throw new HttpError(409, '历史业务必须先补绑客户集团，才能新增销售合同')
-      const completeCommercialTerms = Boolean(commercial.currency && commercial.quantity && commercial.unitPrice !== null && commercial.taxBasis && commercial.taxRate !== null && commercial.priceBasis && commercial.paymentDays !== null && commercial.executionStartDate && commercial.executionEndDate)
+      const completeCommercialTerms = Boolean(commercial.currency && commercial.quantity && commercial.quantityUnit && (commercial.pricingMode === 'unit_price' ? commercial.unitPrice !== null : commercial.totalAmount !== null) && commercial.taxBasis && commercial.taxRate !== null && commercial.priceBasis && commercial.paymentDays !== null && commercial.executionStartDate && commercial.executionEndDate)
       const contractStructure = input.contractStructure
       if (contractStructure !== 'complete' && contractStructure !== 'framework') throw new HttpError(400, '合同结构无效')
       if (contractStructure === 'complete' && !completeCommercialTerms) throw new HttpError(400, '完整合同必须填写完整商业条款；如需后补报价或协议，请选择框架合同')
@@ -1335,10 +1389,10 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       const effectiveDate = input.effectiveDate ? validDate(input.effectiveDate, '生效日期') : null
       const expiryDate = input.expiryDate ? validDate(input.expiryDate, '到期日期') : null
       if (effectiveDate && expiryDate && expiryDate < effectiveDate) throw new HttpError(400, '到期日期不能早于生效日期')
-      const values = [commercial.ownEntityId, commercial.partyId, commercial.customerTitleId, commercial.currency, commercial.quantity, commercial.unitPrice, commercial.taxBasis, commercial.taxRate, commercial.priceBasis, commercial.paymentDays, commercial.executionStartDate, commercial.executionEndDate]
+      const values = [commercial.ownEntityId, commercial.partyId, commercial.customerTitleId, commercial.currency, commercial.quantity, commercial.quantityUnit, commercial.pricingMode, commercial.unitPrice, commercial.totalAmount, commercial.taxBasis, commercial.taxRate, commercial.priceBasis, commercial.paymentDays, commercial.executionStartDate, commercial.executionEndDate]
       try {
-        await client.query('insert into legal_contracts(id,deal_id,direction,contract_structure,contract_number,own_entity_id,party_id,customer_title_id,currency,quantity,unit_price,tax_basis,tax_rate,price_basis,payment_days,execution_start_date,execution_end_date,signed_date,effective_date,expiry_date,owner_auth_user_id) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)', [id, deal.id, input.direction, contractStructure, contractNumber, ...values, signedDate, effectiveDate, expiryDate, actor.authUserId])
-        await client.query("insert into legal_contract_revisions(id,contract_id,revision_number,amendment_type,change_reason,contract_number,own_entity_id,party_id,customer_title_id,currency,quantity,unit_price,tax_basis,tax_rate,price_basis,payment_days,execution_start_date,execution_end_date,signed_date,effective_date,expiry_date,status,created_by_auth_user_id) values($1,$2,1,'initial','初始版本',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,'draft',$19)", [revisionId, id, contractNumber, ...values, signedDate, effectiveDate, expiryDate, actor.authUserId])
+        await client.query('insert into legal_contracts(id,deal_id,direction,contract_structure,contract_number,own_entity_id,party_id,customer_title_id,currency,quantity,quantity_unit,pricing_mode,unit_price,total_amount,tax_basis,tax_rate,price_basis,payment_days,execution_start_date,execution_end_date,signed_date,effective_date,expiry_date,owner_auth_user_id) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24)', [id, deal.id, input.direction, contractStructure, contractNumber, ...values, signedDate, effectiveDate, expiryDate, actor.authUserId])
+        await client.query("insert into legal_contract_revisions(id,contract_id,revision_number,amendment_type,change_reason,contract_number,own_entity_id,party_id,customer_title_id,currency,quantity,quantity_unit,pricing_mode,unit_price,total_amount,tax_basis,tax_rate,price_basis,payment_days,execution_start_date,execution_end_date,signed_date,effective_date,expiry_date,status,created_by_auth_user_id) values($1,$2,1,'initial','初始版本',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,'draft',$22)", [revisionId, id, contractNumber, ...values, signedDate, effectiveDate, expiryDate, actor.authUserId])
         for (const cost of commercial.directCosts) await client.query('insert into direct_costs(id,contract_revision_id,label,amount) values($1,$2,$3,$4)', [randomUUID(), revisionId, cost.label, cost.amount])
       } catch (error) {
         if ((error as { code?: string }).code === '23505') throw new HttpError(409, '法律合同已存在')
@@ -1376,7 +1430,10 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
           customerTitleId: value.customerTitleId,
           currency: value.currency,
           quantity: value.quantity,
+          quantityUnit: value.quantityUnit,
+          pricingMode: value.pricingMode,
           unitPrice: value.unitPrice,
+          totalAmount: value.totalAmount,
           taxBasis: value.taxBasis,
           taxRate: value.taxRate,
           priceBasis: value.priceBasis,
@@ -1393,10 +1450,10 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       const revision = row.current_revision + 1
       const revisionId = randomUUID()
       const status = input.amendmentType === 'termination' ? 'terminated' : row.status
-      const values = [commercial.ownEntityId, commercial.partyId, commercial.customerTitleId, commercial.currency, commercial.quantity, commercial.unitPrice, commercial.taxBasis, commercial.taxRate, commercial.priceBasis, commercial.paymentDays, commercial.executionStartDate, commercial.executionEndDate]
+      const values = [commercial.ownEntityId, commercial.partyId, commercial.customerTitleId, commercial.currency, commercial.quantity, commercial.quantityUnit, commercial.pricingMode, commercial.unitPrice, commercial.totalAmount, commercial.taxBasis, commercial.taxRate, commercial.priceBasis, commercial.paymentDays, commercial.executionStartDate, commercial.executionEndDate]
       try {
-        await client.query('update legal_contracts set contract_number=$2,own_entity_id=$3,party_id=$4,customer_title_id=$5,currency=$6,quantity=$7,unit_price=$8,tax_basis=$9,tax_rate=$10,price_basis=$11,payment_days=$12,execution_start_date=$13,execution_end_date=$14,signed_date=$15,effective_date=$16,expiry_date=$17,status=$18,current_revision=$19,updated_at=now() where id=$1', [id, contractNumber, ...values, signedDate, effectiveDate, expiryDate, status, revision])
-        await client.query('insert into legal_contract_revisions(id,contract_id,revision_number,amendment_type,change_reason,contract_number,own_entity_id,party_id,customer_title_id,currency,quantity,unit_price,tax_basis,tax_rate,price_basis,payment_days,execution_start_date,execution_end_date,signed_date,effective_date,expiry_date,status,created_by_auth_user_id) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23)', [revisionId, id, revision, input.amendmentType, reason, contractNumber, ...values, signedDate, effectiveDate, expiryDate, status, actor.authUserId])
+        await client.query('update legal_contracts set contract_number=$2,own_entity_id=$3,party_id=$4,customer_title_id=$5,currency=$6,quantity=$7,quantity_unit=$8,pricing_mode=$9,unit_price=$10,total_amount=$11,tax_basis=$12,tax_rate=$13,price_basis=$14,payment_days=$15,execution_start_date=$16,execution_end_date=$17,signed_date=$18,effective_date=$19,expiry_date=$20,status=$21,current_revision=$22,updated_at=now() where id=$1', [id, contractNumber, ...values, signedDate, effectiveDate, expiryDate, status, revision])
+        await client.query('insert into legal_contract_revisions(id,contract_id,revision_number,amendment_type,change_reason,contract_number,own_entity_id,party_id,customer_title_id,currency,quantity,quantity_unit,pricing_mode,unit_price,total_amount,tax_basis,tax_rate,price_basis,payment_days,execution_start_date,execution_end_date,signed_date,effective_date,expiry_date,status,created_by_auth_user_id) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26)', [revisionId, id, revision, input.amendmentType, reason, contractNumber, ...values, signedDate, effectiveDate, expiryDate, status, actor.authUserId])
         for (const cost of commercial.directCosts) await client.query('insert into direct_costs(id,contract_revision_id,label,amount) values($1,$2,$3,$4)', [randomUUID(), revisionId, cost.label, cost.amount])
       } catch (error) {
         if ((error as { code?: string }).code === '23505') throw new HttpError(409, '合同编号或修订版本冲突')
@@ -1438,7 +1495,7 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       if (row.status !== 'draft') throw new HttpError(409, '只有草稿合同可以启用')
       if (row.direction === 'sale' && !deal.customer_group_id) throw new HttpError(409, '历史业务必须先补绑客户集团，才能启用销售合同')
       if (row.direction === 'sale' && deal.customer_group_id && !(await client.query("select 1 from parties p join party_roles pr on pr.party_id=p.id where p.id=$1 and p.customer_group_id=$2 and p.status='active' and pr.role='customer'", [row.party_id, deal.customer_group_id])).rowCount) throw new HttpError(400, '销售合同往来单位必须属于业务客户集团')
-      if (!row.currency || !row.quantity || row.unit_price === null || !row.tax_basis || row.tax_rate === null || !row.price_basis || row.payment_days === null || !row.execution_start_date || !row.execution_end_date) throw new HttpError(409, '合同商业条款尚未完整，补充报价或价格条款后才能启用')
+      if (!row.currency || !row.quantity || !row.quantity_unit || (row.pricing_mode === 'unit_price' ? row.unit_price === null : row.total_amount === null) || !row.tax_basis || row.tax_rate === null || !row.price_basis || row.payment_days === null || !row.execution_start_date || !row.execution_end_date) throw new HttpError(409, '合同商业条款尚未完整，补充报价或价格条款后才能启用')
       if (!(await client.query('select 1 from contract_document_heads where contract_id=$1', [id])).rowCount) throw new HttpError(409, '启用前必须上传合同主件')
       await client.query("update legal_contracts set status='effective',updated_at=now() where id=$1", [id])
       await audit(client, actor, 'legal_contract.activated', 'legal_contract', id)

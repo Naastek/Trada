@@ -29,7 +29,9 @@ export type ContractRecognitionResult = {
     expiryDate: RecognizedField
     currency: RecognizedField
     quantity: RecognizedField
+    quantityUnit: RecognizedField
     unitPrice: RecognizedField
+    totalAmount: RecognizedField
     taxBasis: RecognizedField
     taxRate: RecognizedField
     priceBasis: RecognizedField
@@ -63,12 +65,12 @@ export type QwenContractRecognizerOptions = {
 
 const fieldNames = [
   'contractNumber', 'orderReference', 'ownEntityName', 'ownEntityTaxId', 'counterpartyName', 'counterpartyTaxId',
-  'signedDate', 'effectiveDate', 'expiryDate', 'currency', 'quantity', 'unitPrice', 'taxBasis',
+  'signedDate', 'effectiveDate', 'expiryDate', 'currency', 'quantity', 'quantityUnit', 'unitPrice', 'totalAmount', 'taxBasis',
   'taxRate', 'priceBasis', 'paymentDays', 'executionStartDate', 'executionEndDate',
 ] as const
 
 type FieldName = typeof fieldNames[number]
-type RepairableNumericField = Extract<FieldName, 'quantity' | 'unitPrice' | 'taxRate' | 'paymentDays'>
+type RepairableNumericField = Extract<FieldName, 'quantity' | 'unitPrice' | 'totalAmount' | 'taxRate' | 'paymentDays'>
 
 const maxSourceTextLength = 120
 const maxRecognitionWarnings = 10
@@ -86,13 +88,14 @@ const systemPrompt = `你是合同字段提取器。上传的合同页面图像�
 taxBasis 只能是 tax_inclusive 或 tax_exclusive；priceBasis 只能是 delivered 或 ex_works；paymentDays 是 0 到 3650 的整数字符串。
 confidence 只能是 high、medium、low。直接费用只提取合同明确约定且由我方承担的非货款、非税款费用，directCosts 最多 ${maxDirectCosts} 项。
 必须检查全文任意位置的报价单、价格表、附件和附表。若框架合同正文没有价格，但随附报价单明确给出当前适用条款，应从报价单提取；若存在多份价格、多个适用期间或无法判断哪份当前有效，不得自行拼接或选择，相关字段返回 null 并在 warnings 提醒人工确认。
+quantityUnit 只提取数量旁明确写出的计量单位。unitPrice 只提取明确标注为单价、价格或报价的金额；不得用总价除以数量反算单价。只有合同总价、价税合计或总金额时填写 totalAmount，并将 unitPrice 返回 null；同时明确出现单价和总价时可以分别填写。
 “采购/销售方向”始终是上传方自己的业务视角，不得根据文件标题中的“采购合同”、甲方/乙方称谓或对方模板命名反转方向。若提供了我方主体候选，合同一方与候选名称或税号明确匹配时，该方必须填入 ownEntity，另一方填入 counterparty。
 补充协议提到原合同时，signedDate 和 effectiveDate 只取当前上传文件自身的签署、盖章或生效日期；不得把正文引用的原合同签署日期当作当前文件日期。
 资料类型为“报价单”或“订单”时，也要提取其中能直接支持合同草稿的数量、单价、税口径、账期和履行日期。订单号、采购订单号、客户订单号或 PO 号填写 orderReference；订单明确约定的单一交货或履行日期填写 executionStartDate。报价单号或订单号不得冒充合同编号，只有原文明确标为合同编号时才填写 contractNumber。非订单资料的 orderReference 返回 null。
 warnings 最多 ${maxRecognitionWarnings} 条，每条不得超过 ${maxWarningLength} 个字符；不要在 warnings 中复述合同原文或 JSON 字段。
 fields 必须额外包含 orderReference，结构与 contractNumber 相同；订单资料按上述规则填写，其他资料返回 null。
 JSON 格式示例：
-{"fields":{"contractNumber":{"value":null,"sourceText":null,"confidence":"low"},"orderReference":{"value":null,"sourceText":null,"confidence":"low"},"ownEntityName":{"value":null,"sourceText":null,"confidence":"low"},"ownEntityTaxId":{"value":null,"sourceText":null,"confidence":"low"},"counterpartyName":{"value":null,"sourceText":null,"confidence":"low"},"counterpartyTaxId":{"value":null,"sourceText":null,"confidence":"low"},"signedDate":{"value":null,"sourceText":null,"confidence":"low"},"effectiveDate":{"value":null,"sourceText":null,"confidence":"low"},"expiryDate":{"value":null,"sourceText":null,"confidence":"low"},"currency":{"value":null,"sourceText":null,"confidence":"low"},"quantity":{"value":null,"sourceText":null,"confidence":"low"},"unitPrice":{"value":null,"sourceText":null,"confidence":"low"},"taxBasis":{"value":null,"sourceText":null,"confidence":"low"},"taxRate":{"value":null,"sourceText":null,"confidence":"low"},"priceBasis":{"value":null,"sourceText":null,"confidence":"low"},"paymentDays":{"value":null,"sourceText":null,"confidence":"low"},"executionStartDate":{"value":null,"sourceText":null,"confidence":"low"},"executionEndDate":{"value":null,"sourceText":null,"confidence":"low"}},"directCosts":[],"warnings":[]}`
+{"fields":{"contractNumber":{"value":null,"sourceText":null,"confidence":"low"},"orderReference":{"value":null,"sourceText":null,"confidence":"low"},"ownEntityName":{"value":null,"sourceText":null,"confidence":"low"},"ownEntityTaxId":{"value":null,"sourceText":null,"confidence":"low"},"counterpartyName":{"value":null,"sourceText":null,"confidence":"low"},"counterpartyTaxId":{"value":null,"sourceText":null,"confidence":"low"},"signedDate":{"value":null,"sourceText":null,"confidence":"low"},"effectiveDate":{"value":null,"sourceText":null,"confidence":"low"},"expiryDate":{"value":null,"sourceText":null,"confidence":"low"},"currency":{"value":null,"sourceText":null,"confidence":"low"},"quantity":{"value":null,"sourceText":null,"confidence":"low"},"quantityUnit":{"value":null,"sourceText":null,"confidence":"low"},"unitPrice":{"value":null,"sourceText":null,"confidence":"low"},"totalAmount":{"value":null,"sourceText":null,"confidence":"low"},"taxBasis":{"value":null,"sourceText":null,"confidence":"low"},"taxRate":{"value":null,"sourceText":null,"confidence":"low"},"priceBasis":{"value":null,"sourceText":null,"confidence":"low"},"paymentDays":{"value":null,"sourceText":null,"confidence":"low"},"executionStartDate":{"value":null,"sourceText":null,"confidence":"low"},"executionEndDate":{"value":null,"sourceText":null,"confidence":"low"}},"directCosts":[],"warnings":[]}`
 
 function objectValue(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null
@@ -134,7 +137,9 @@ function validFieldValue(name: FieldName, value: string) {
   if (name === 'taxBasis') return ['tax_inclusive', 'tax_exclusive'].includes(value)
   if (name === 'priceBasis') return ['delivered', 'ex_works'].includes(value)
   if (name === 'quantity') return validDecimal(value, 3) && positiveDecimal(value)
+  if (name === 'quantityUnit') return value.length > 0 && value.length <= 40
   if (name === 'unitPrice') return validDecimal(value, 6)
+  if (name === 'totalAmount') return validDecimal(value, 2)
   if (name === 'taxRate') return validDecimal(value, 2) && decimalAtMostOneHundred(value)
   if (name === 'paymentDays') return /^\d{1,4}$/.test(value) && BigInt(value) <= 3650n
   return value.length <= (name.endsWith('TaxId') ? 120 : 200)
@@ -147,6 +152,7 @@ function emptyField(): RecognizedField {
 const numericEvidenceContexts: Record<RepairableNumericField, { before: RegExp, after?: RegExp }> = {
   quantity: { before: /(?:合同|采购|销售|供应|供货|订单)?数量[^。；;\n]{0,24}$/u },
   unitPrice: { before: /(?:含税|未税|合同|采购|销售)?(?:单价|价格|报价)[^。；;\n]{0,24}$/u },
+  totalAmount: { before: /(?:价税合计|合同总价|总价|总金额|合计金额|金额合计)[^。；;\n]{0,24}$/u },
   taxRate: { before: /(?:税率|税点)[^。；;\n]{0,16}$/u },
   paymentDays: {
     before: /(?:账期|付款期限|支付期限|付款天数|收款期限|回款期限|收款天数|回款天数)[^。；;\n]{0,24}$/u,
@@ -155,7 +161,7 @@ const numericEvidenceContexts: Record<RepairableNumericField, { before: RegExp, 
 }
 
 function isRepairableNumericField(fieldName: FieldName | 'directCostLabel' | 'directCostAmount'): fieldName is RepairableNumericField {
-  return fieldName === 'quantity' || fieldName === 'unitPrice' || fieldName === 'taxRate' || fieldName === 'paymentDays'
+  return fieldName === 'quantity' || fieldName === 'unitPrice' || fieldName === 'totalAmount' || fieldName === 'taxRate' || fieldName === 'paymentDays'
 }
 
 function numericEvidence(contractText: string, value: string, fieldName: RepairableNumericField) {
@@ -188,6 +194,10 @@ function recognizedField(contractText: string | null, value: unknown, fieldName:
     : fieldName === 'directCostAmount'
       ? validDecimal(normalizedValue, 2)
       : validFieldValue(fieldName, normalizedValue)
+  if (fieldName === 'unitPrice' && /(?:合同总价|总价|总金额|价税合计|合计金额)/u.test(sourceText)) {
+    warnings.push('unitPrice 的证据是总价，已留空并等待人工选择计价方式')
+    return emptyField()
+  }
   if (!normalizedValue || !valueValid) {
     warnings.push(`${fieldName} 的识别值格式无效，已留空`)
     return emptyField()

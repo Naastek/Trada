@@ -177,15 +177,18 @@ function parseContractRevision(value: unknown): ReviseLegalContractInput {
   return { amendmentType: enumValue(body.amendmentType, 'amendmentType', ['administrative', 'content_update', 'renewal', 'termination'] as const), changeReason: stringValue(body.changeReason, 'changeReason', { max: 500 })!, contractNumber: stringValue(body.contractNumber, 'contractNumber', { max: 120 })!, ...parseContractCommercial(body, false), signedDate: body.signedDate ? dateString(body.signedDate, 'signedDate') : undefined, effectiveDate: body.effectiveDate ? dateString(body.effectiveDate, 'effectiveDate') : undefined, expiryDate: body.expiryDate ? dateString(body.expiryDate, 'expiryDate') : undefined }
 }
 
-function parseContractCommercial(body: Record<string, unknown>, requiredFields: true): Pick<CreateLegalContractInput, 'ownEntityId' | 'partyId'> & Partial<Pick<CreateLegalContractInput, 'customerTitleId' | 'currency' | 'quantity' | 'unitPrice' | 'taxBasis' | 'taxRate' | 'priceBasis' | 'paymentDays' | 'executionStartDate' | 'executionEndDate' | 'directCosts'>>
-function parseContractCommercial(body: Record<string, unknown>, requiredFields: false): Partial<Pick<CreateLegalContractInput, 'ownEntityId' | 'partyId' | 'customerTitleId' | 'currency' | 'quantity' | 'unitPrice' | 'taxBasis' | 'taxRate' | 'priceBasis' | 'paymentDays' | 'executionStartDate' | 'executionEndDate' | 'directCosts'>>
+function parseContractCommercial(body: Record<string, unknown>, requiredFields: true): Pick<CreateLegalContractInput, 'ownEntityId' | 'partyId'> & Partial<Pick<CreateLegalContractInput, 'customerTitleId' | 'currency' | 'quantity' | 'quantityUnit' | 'pricingMode' | 'unitPrice' | 'totalAmount' | 'taxBasis' | 'taxRate' | 'priceBasis' | 'paymentDays' | 'executionStartDate' | 'executionEndDate' | 'directCosts'>>
+function parseContractCommercial(body: Record<string, unknown>, requiredFields: false): Partial<Pick<CreateLegalContractInput, 'ownEntityId' | 'partyId' | 'customerTitleId' | 'currency' | 'quantity' | 'quantityUnit' | 'pricingMode' | 'unitPrice' | 'totalAmount' | 'taxBasis' | 'taxRate' | 'priceBasis' | 'paymentDays' | 'executionStartDate' | 'executionEndDate' | 'directCosts'>>
 function parseContractCommercial(body: Record<string, unknown>, requiredFields: boolean) {
   const missing = (value: unknown) => value === undefined || value === null || value === ''
-  const commercialFieldNames = ['currency', 'quantity', 'unitPrice', 'taxBasis', 'taxRate', 'priceBasis', 'paymentDays', 'executionStartDate', 'executionEndDate'] as const
+  const pricingMode = missing(body.pricingMode) ? 'unit_price' : enumValue(body.pricingMode, 'pricingMode', ['unit_price', 'total_amount'] as const)
+  const commercialFieldNames = ['currency', 'quantity', 'quantityUnit', 'taxBasis', 'taxRate', 'priceBasis', 'paymentDays', 'executionStartDate', 'executionEndDate'] as const
   const hasCommercialTerms = commercialFieldNames.some((field) => !missing(body[field]))
   if (requiredFields && hasCommercialTerms) {
     const missingField = commercialFieldNames.find((field) => missing(body[field]))
     if (missingField) throw new HttpError(400, `${missingField} 不能为空`)
+    if (pricingMode === 'unit_price' && missing(body.unitPrice)) throw new HttpError(400, 'unitPrice 不能为空')
+    if (pricingMode === 'total_amount' && missing(body.totalAmount)) throw new HttpError(400, 'totalAmount 不能为空')
   }
   const directCosts = missing(body.directCosts) ? undefined : (() => {
     if (!Array.isArray(body.directCosts)) throw new HttpError(400, 'directCosts 必须是数组')
@@ -197,7 +200,10 @@ function parseContractCommercial(body: Record<string, unknown>, requiredFields: 
   if (!missing(body.customerTitleId)) result.customerTitleId = stringValue(body.customerTitleId, 'customerTitleId')!
   if (!missing(body.currency)) result.currency = enumValue(body.currency, 'currency', ['CNY', 'USD', 'HKD', 'EUR'] as const) as Currency
   if (!missing(body.quantity)) result.quantity = decimalString(body.quantity, 'quantity', 3, { positive: true })
+  if (!missing(body.quantityUnit)) result.quantityUnit = stringValue(body.quantityUnit, 'quantityUnit', { max: 40 })!
+  if (hasCommercialTerms || !missing(body.pricingMode)) result.pricingMode = pricingMode
   if (!missing(body.unitPrice)) result.unitPrice = decimalString(body.unitPrice, 'unitPrice', 6, { nonNegative: true })
+  if (!missing(body.totalAmount)) result.totalAmount = decimalString(body.totalAmount, 'totalAmount', 2, { nonNegative: true })
   if (!missing(body.taxBasis)) result.taxBasis = enumValue(body.taxBasis, 'taxBasis', ['tax_inclusive', 'tax_exclusive'] as const)
   if (!missing(body.taxRate)) result.taxRate = decimalString(body.taxRate, 'taxRate', 2, { nonNegative: true })
   if (!missing(body.priceBasis)) result.priceBasis = enumValue(body.priceBasis, 'priceBasis', ['delivered', 'ex_works'] as const)

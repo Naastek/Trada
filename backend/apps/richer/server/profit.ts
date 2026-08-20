@@ -14,8 +14,10 @@ export type ProfitSnapshotInput = {
   taxBasis: TaxBasis
   quantity: string
   committedQuantity: string
-  purchaseUnitPrice: string
-  saleUnitPrice: string
+  purchaseUnitPrice?: string
+  saleUnitPrice?: string
+  purchaseCostAmount?: string
+  revenueAmount?: string
   purchasePriceBasis: PriceBasis
   salePriceBasis: PriceBasis
   companyFreightAmounts?: string[]
@@ -74,10 +76,12 @@ export function calculateProfitSnapshot(input: ProfitSnapshotInput): ProfitSnaps
   const quantity = DecimalValue.parse(input.quantity, { field: 'quantity', positive: true })
   const committedQuantity = DecimalValue.parse(input.committedQuantity, { field: 'committedQuantity', positive: true })
   if (quantity.isGreaterThan(committedQuantity)) throw new Error('执行数量不能超过业务承诺数量')
-  const purchasePrice = DecimalValue.parse(input.purchaseUnitPrice, { field: 'purchaseUnitPrice', nonNegative: true })
-  const salePrice = DecimalValue.parse(input.saleUnitPrice, { field: 'saleUnitPrice', nonNegative: true })
-  const revenue = quantity.multiply(salePrice)
-  const purchaseCost = quantity.multiply(purchasePrice)
+  const revenue = input.revenueAmount === undefined
+    ? quantity.multiply(DecimalValue.parse(input.saleUnitPrice ?? '', { field: 'saleUnitPrice', nonNegative: true }))
+    : DecimalValue.parse(input.revenueAmount, { field: 'revenueAmount', nonNegative: true })
+  const purchaseCost = input.purchaseCostAmount === undefined
+    ? quantity.multiply(DecimalValue.parse(input.purchaseUnitPrice ?? '', { field: 'purchaseUnitPrice', nonNegative: true }))
+    : DecimalValue.parse(input.purchaseCostAmount, { field: 'purchaseCostAmount', nonNegative: true })
   const freightCost = sumDecimals((input.companyFreightAmounts ?? []).map((amount) =>
     DecimalValue.parse(amount, { field: 'freightAmount', nonNegative: true }),
   ))
