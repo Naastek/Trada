@@ -76,6 +76,8 @@ describe('Richer API adapter', () => {
     const contractFile = new File([new TextEncoder().encode('%PDF-contract')], '采购合同.pdf', { type: 'application/pdf' })
     await richerApi.recognizeContract({ dealId: 'd-1', direction: 'purchase', documentType: 'contract', file: contractFile })
     expect(fetch).toHaveBeenNthCalledWith(4, '/trada/richer/api/contract-recognitions', expect.objectContaining({ method: 'POST', body: expect.stringContaining('"mimeType":"application/pdf"') }))
+    await richerApi.deleteLegalContract('lc-1')
+    expect(fetch).toHaveBeenNthCalledWith(5, '/trada/richer/api/legal-contracts/lc-1', expect.objectContaining({ method: 'DELETE' }))
   })
   it('creates customer groups as the business rollup identity', async () => {
     const fetch = vi.fn(() => json({ customerGroup: { id: 'group-1', name: '华东客户集团' } }, 201)); vi.stubGlobal('fetch', fetch)

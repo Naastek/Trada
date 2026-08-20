@@ -704,7 +704,7 @@ describe('Richer management accounting workspace', () => {
     expect(screen.getByText('价格条款待补')).toBeInTheDocument()
     expect(screen.getByText('补充报价并修订后可启用')).toBeInTheDocument()
     expect(screen.getByText('待补商业条款')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '补充报价/协议' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '补充报价/协议并识别' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '更新正式合同文件' }))
     expect(screen.getByRole('dialog', { name: '更新正式合同文件' })).toBeInTheDocument()
     expect(screen.queryByLabelText('合同数量')).not.toBeInTheDocument()
@@ -844,7 +844,7 @@ describe('Richer management accounting workspace', () => {
     expect(screen.getByText('完整合同')).toBeInTheDocument()
     expect(screen.getByText('缺正式合同文件')).toBeInTheDocument()
     expect(screen.getByText('资料链 · 合同 v1 · 0 份资料')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '新增修订' }))
+    fireEvent.click(screen.getByRole('button', { name: '重新上传并识别/修订' }))
     expect(await screen.findByRole('heading', { name: '新增合同修订' })).toBeInTheDocument()
     expect(screen.getByLabelText('合同编号')).toHaveValue('PO-001')
     expect(screen.queryByLabelText('合同直接费用（选填）')).not.toBeInTheDocument()
@@ -862,6 +862,40 @@ describe('Richer management accounting workspace', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: '客户' }))
     expect(screen.getByRole('checkbox', { name: '客户' })).toBeChecked()
   })
+  it('re-uploads and re-recognizes an existing contract before saving a new revision', async () => {
+    const recognition = minimalRecognition('PO-001-RECOGNIZED')
+    const revised = { ...legalContract, contractNumber: 'PO-001-RECOGNIZED', currentRevision: 2 }
+    const fetch = mockApi({ [`POST ${API}/contract-recognitions`]: { recognition }, [`POST ${API}/legal-contracts/${legalContract.id}/revisions`]: { legalContract: revised } })
+    render(<App />)
+    await screen.findByText('预估经营毛利')
+    fireEvent.click(screen.getByRole('button', { name: '合同台账' }))
+    fireEvent.click(screen.getByRole('button', { name: '重新上传并识别/修订' }))
+
+    const source = new File([new Uint8Array([0x25, 0x50, 0x44, 0x46])], 'replacement.pdf', { type: 'application/pdf' })
+    fireEvent.change(screen.getByLabelText('重新上传并识别文件（可选）'), { target: { files: [source] } })
+    fireEvent.click(screen.getByRole('button', { name: 'AI 重新识别' }))
+    expect(await screen.findByText('重新识别完成 · 1 个字段')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '填入识别结果' }))
+    expect(screen.getByLabelText('合同编号')).toHaveValue('PO-001-RECOGNIZED')
+    expect(screen.getByRole('combobox', { name: '选择修订类型' })).toHaveValue('content_update')
+    fireEvent.change(screen.getByLabelText('修订原因'), { target: { value: '重新上传并核对识别内容' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith(`${API}/legal-contracts/${legalContract.id}/revisions`, expect.objectContaining({ method: 'POST' })))
+    const request = fetch.mock.calls.find(([input, init]) => String(input) === `${API}/legal-contracts/${legalContract.id}/revisions` && init?.method === 'POST')![1]!
+    expect(JSON.parse(String(request.body))).toMatchObject({ amendmentType: 'content_update', contractNumber: 'PO-001-RECOGNIZED', fileName: 'replacement.pdf', documentKind: 'main_contract', changeReason: '重新上传并核对识别内容' })
+  })
+  it('deletes a draft contract only after explicit confirmation', async () => {
+    const fetch = mockApi({ [`DELETE ${API}/legal-contracts/${legalContract.id}`]: {} })
+    render(<App />)
+    await screen.findByText('预估经营毛利')
+    fireEvent.click(screen.getByRole('button', { name: '合同台账' }))
+    fireEvent.click(screen.getByRole('button', { name: '删除合同' }))
+    expect(screen.getByText('合同草稿、修订记录和已上传资料会一并删除，且不可恢复。')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '确认删除' }))
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith(`${API}/legal-contracts/${legalContract.id}`, expect.objectContaining({ method: 'DELETE' })))
+    await waitFor(() => expect(fetch.mock.calls.filter(([input, init]) => String(input) === `${API}/legal-contracts` && !init?.method)).toHaveLength(2))
+  })
   it('shows which contract revision each quotation supports', async () => {
     const quotation = { id: 'doc-quote', fileName: 'quotation-v2.pdf', mimeType: 'application/pdf', byteSize: 10, sha256: 'quote', storageKey: 'quote', linkedType: 'legal_contract', linkedId: legalContract.id, ownerAuthUserId: actor.authUserId, contractRevisionId: legalContract.revisions[0]!.id, rootDocumentId: 'doc-quote', version: 1, isCurrent: true, documentKind: 'addendum', changeReason: '报价调整', createdAt: '2026-08-01T00:00:00Z' }
     mockApi({ [`${API}/documents`]: { documents: [quotation] } }); render(<App />); await screen.findByText('预估经营毛利'); fireEvent.click(screen.getByRole('button', { name: '合同台账' }))
@@ -871,7 +905,7 @@ describe('Richer management accounting workspace', () => {
   })
   it('edits sale contracts with a customer party from the deal customer group', async () => {
     mockApi({ [`${API}/legal-contracts`]: { legalContracts: [saleContract] } }); render(<App />); await screen.findByText('预估经营毛利')
-    fireEvent.click(screen.getByRole('button', { name: '合同台账' })); fireEvent.click(screen.getByRole('button', { name: '新增修订' }))
+    fireEvent.click(screen.getByRole('button', { name: '合同台账' })); fireEvent.click(screen.getByRole('button', { name: '重新上传并识别/修订' }))
     expect(await screen.findByText('广州客户集团')).toBeInTheDocument()
     expect(screen.getByRole('combobox', { name: '选择客户往来单位' })).toHaveValue('p-c')
   })

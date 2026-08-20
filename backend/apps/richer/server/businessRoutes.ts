@@ -27,6 +27,7 @@ import type { ContractRecognitionDocumentType } from './contractRecognition.js'
 import type { ContractVisionPreparer } from './contractVision.js'
 import type { OwnEntity, Party, TradeDeal } from './domain.js'
 import type { ApiSettingsStore } from './apiSettings.js'
+import { runPendingDocumentCleanup } from './documentCleanup.js'
 
 const MAX_CONTRACT_RECOGNITION_FILE_BYTES = 10 * 1024 * 1024
 
@@ -383,6 +384,11 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
     }
   })
   router.post('/legal-contracts/:id/activate', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireSettlement(actor); response.json({ legalContract: await repository.activateLegalContract(requiredString(request.params.id, 'id'), actor) }) })
+  router.delete('/legal-contracts/:id', async (request: RicherAuthenticatedRequest, response) => {
+    await repository.deleteLegalContract(requiredString(request.params.id, 'id'), requireRicherActor(request))
+    await runPendingDocumentCleanup(repository, storage)
+    response.status(204).end()
+  })
   router.get('/settlement-periods', async (request: RicherAuthenticatedRequest, response) => response.json({ settlementPeriods: await repository.listSettlementPeriods(requireRicherActor(request)) }))
   router.post('/settlement-periods', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireSettlement(actor); response.status(201).json({ settlementPeriod: await repository.createSettlementPeriod(parseSettlementPeriod(request.body), actor) }) })
   router.post('/settlement-periods/:id/review', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireSettlement(actor); response.json({ settlementPeriod: await repository.markSettlementUnderReview(requiredString(request.params.id, 'id'), actor) }) })

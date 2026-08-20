@@ -116,6 +116,19 @@ describe('Richer first vertical business slice', () => {
     await request(appFor(sales)).delete(`/api/trade-deals/${deal.id}`).expect(409, { message: '业务已有合同、订单、对账或文件，不能删除' })
   })
 
+  it('deletes an owner-visible draft contract and removes its uploaded files', async () => {
+    const { deal, supplier, purchaseContract } = await createDeal()
+    await request(appFor(sales)).delete(`/api/legal-contracts/${purchaseContract.id}`).expect(409, { message: '只有未启用的草稿合同可以删除' })
+    const draft = (await request(appFor(sales)).post('/api/legal-contracts').send({ dealId: deal.id, direction: 'purchase', contractStructure: 'framework', ownEntityId, partyId: supplier.id, contractNumber: 'PO-DRAFT-DELETE' }).expect(201)).body.legalContract
+    const uploaded = (await request(appFor(sales)).post('/api/documents').send({ fileName: 'draft.pdf', mimeType: 'application/pdf', base64: Buffer.from('%PDF-draft').toString('base64'), linkedType: 'legal_contract', linkedId: draft.id, documentKind: 'main_contract' }).expect(201)).body.document
+    expect(storage.files.has(uploaded.storageKey)).toBe(true)
+
+    await request(appFor(otherSales)).delete(`/api/legal-contracts/${draft.id}`).expect(404)
+    await request(appFor(sales)).delete(`/api/legal-contracts/${draft.id}`).expect(204)
+    expect(storage.files.has(uploaded.storageKey)).toBe(false)
+    expect((await request(appFor(admin)).get('/api/legal-contracts').expect(200)).body.legalContracts).not.toContainEqual(expect.objectContaining({ id: draft.id }))
+  })
+
   it('exposes audit only to administrators', async () => {
     const adminResponse = await request(appFor(admin)).get('/api/audit').expect(200)
     expect(adminResponse.body.auditEvents).toEqual([])

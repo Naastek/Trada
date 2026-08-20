@@ -131,6 +131,10 @@ export interface RicherBusinessRepository {
   createLegalContract(input: CreateLegalContractInput, actor: RicherActor): Promise<LegalContract>
   reviseLegalContract(id: string, input: ReviseLegalContractInput, actor: RicherActor, document?: ContractMainDocumentInput): Promise<LegalContract>
   activateLegalContract(id: string, actor: RicherActor): Promise<LegalContract>
+  deleteLegalContract(id: string, actor: RicherActor): Promise<string[]>
+  listPendingDocumentCleanup(): Promise<string[]>
+  completeDocumentCleanup(storageKey: string): Promise<void>
+  failDocumentCleanup(storageKey: string, message: string): Promise<void>
   listSettlementPeriods(actor: RicherActor): Promise<SettlementPeriod[]>
   createSettlementPeriod(input: CreateSettlementPeriodInput, actor: RicherActor): Promise<SettlementPeriod>
   markSettlementUnderReview(periodId: string, actor: RicherActor): Promise<SettlementPeriod>
@@ -222,6 +226,7 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
   readonly settlements = new Map<string, SettlementPeriod>()
   readonly documents = new Map<string, RicherDocument>()
   readonly audit: AuditEvent[] = []
+  readonly documentCleanupJobs = new Map<string, { attempts: number; lastError: string }>()
   private readonly idempotency = new Map<string, { type: string; id: string; actorAuthUserId: string; fingerprint: string }>()
 
   private requestFingerprint(value: unknown) {
@@ -842,6 +847,26 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
     this.auditEvent('legal_contract.activated', 'legal_contract', id, actor)
     return contract
   }
+
+  async deleteLegalContract(id: string, actor: RicherActor) {
+    const contract = this.legalContracts.get(id)
+    if (!contract || !this.visibleDeal(this.deals.get(contract.dealId)!, actor)) throw new HttpError(404, '法律合同不存在')
+    if (contract.status !== 'draft') throw new HttpError(409, '只有未启用的草稿合同可以删除')
+    const hasBusinessEvidence = [...this.executions.values()].some((execution) => execution.purchaseContractId === id || execution.saleContractId === id)
+      || [...this.settlements.values()].some((period) => period.contractId === id)
+    if (hasBusinessEvidence) throw new HttpError(409, '合同已有订单或对账证据，不能删除')
+    const documents = [...this.documents.values()].filter((document) => document.linkedType === 'legal_contract' && document.linkedId === id)
+    for (const document of documents) this.documents.delete(document.id)
+    this.legalContracts.delete(id)
+    this.auditEvent('legal_contract.deleted', 'legal_contract', id, actor)
+    const storageKeys = documents.map((document) => document.storageKey)
+    for (const storageKey of storageKeys) this.documentCleanupJobs.set(storageKey, { attempts: 0, lastError: '' })
+    return storageKeys
+  }
+
+  async listPendingDocumentCleanup() { return [...this.documentCleanupJobs.keys()] }
+  async completeDocumentCleanup(storageKey: string) { this.documentCleanupJobs.delete(storageKey) }
+  async failDocumentCleanup(storageKey: string, message: string) { const current = this.documentCleanupJobs.get(storageKey); if (current) this.documentCleanupJobs.set(storageKey, { attempts: current.attempts + 1, lastError: message.slice(0, 500) }) }
 
   async listSettlementPeriods(actor: RicherActor) { return [...this.settlements.values()].filter((period) => this.visibleDeal(this.deals.get(period.dealId)!, actor)) }
 

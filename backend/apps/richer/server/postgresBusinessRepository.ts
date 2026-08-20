@@ -1503,6 +1503,36 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
     })
   }
 
+  async deleteLegalContract(id: string, actor: RicherActor) {
+    return withTransaction(this.pool, async client => {
+      const params = actor.role === 'sales' ? [id, actor.authUserId] : [id]
+      const contract = (await client.query<{ status: LegalContract['status'] }>(`select lc.status from legal_contracts lc join trade_deals td on td.id=lc.deal_id where lc.id=$1${visibleSql(actor)} for update of lc`, params)).rows[0]
+      if (!contract) throw new HttpError(404, '法律合同不存在')
+      if (contract.status !== 'draft') throw new HttpError(409, '只有未启用的草稿合同可以删除')
+      const evidence = await client.query('select 1 from executions where purchase_contract_id=$1 or sale_contract_id=$1 union all select 1 from settlement_periods where legal_contract_id=$1 limit 1', [id])
+      if (evidence.rowCount) throw new HttpError(409, '合同已有订单或对账证据，不能删除')
+
+      const linkedDocuments = (await client.query<{ id: string }>("select document_id id from document_links where linked_type='legal_contract' and linked_id=$1", [id])).rows.map((row) => row.id)
+      await client.query('delete from contract_document_heads where contract_id=$1', [id])
+      await client.query("delete from document_links where linked_type='legal_contract' and linked_id=$1", [id])
+      let deletedStorageKeys: string[] = []
+      if (linkedDocuments.length) {
+        deletedStorageKeys = (await client.query<{ storage_key: string }>('delete from documents d where d.id=any($1::text[]) and not exists(select 1 from document_links dl where dl.document_id=d.id) returning d.storage_key', [linkedDocuments])).rows.map((row) => row.storage_key)
+        await client.query('update documents set contract_revision_id=null where id=any($1::text[])', [linkedDocuments])
+      }
+      await client.query('delete from direct_costs where contract_revision_id in (select id from legal_contract_revisions where contract_id=$1)', [id])
+      await client.query('delete from legal_contract_revisions where contract_id=$1', [id])
+      await audit(client, actor, 'legal_contract.deleted', 'legal_contract', id)
+      await client.query('delete from legal_contracts where id=$1', [id])
+      for (const storageKey of deletedStorageKeys) await client.query('insert into document_cleanup_jobs(id,storage_key) values($1,$2) on conflict(storage_key) do nothing', [randomUUID(), storageKey])
+      return deletedStorageKeys
+    })
+  }
+
+  async listPendingDocumentCleanup() { return (await this.pool.query<{ storage_key: string }>('select storage_key from document_cleanup_jobs order by created_at')).rows.map((row) => row.storage_key) }
+  async completeDocumentCleanup(storageKey: string) { await this.pool.query('delete from document_cleanup_jobs where storage_key=$1', [storageKey]) }
+  async failDocumentCleanup(storageKey: string, message: string) { await this.pool.query('update document_cleanup_jobs set attempts=attempts+1,last_error=$2,updated_at=now() where storage_key=$1', [storageKey, message.slice(0, 500)]) }
+
   async listSettlementPeriods(actor: RicherActor) {
     return this.loadSettlementPeriods(this.pool, actor)
   }
@@ -1847,7 +1877,7 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       if (!(await queryable.query(`select 1 from trade_deals td where td.id=$1${visibleSql(actor)} for update`, params)).rowCount) throw new HttpError(404, '文件关联对象不存在')
       return
     }
-    const visible = linkedType === 'execution' ? (await loadExecutions(queryable, actor)).filter(row => row.id === linkedId) : linkedType === 'settlement_period' ? await this.loadSettlementPeriods(queryable, actor, linkedId) : (await queryable.query(`select lc.id from legal_contracts lc join trade_deals td on td.id=lc.deal_id where lc.id=$1${actor.role === 'sales' ? ' and td.owner_auth_user_id=$2' : ''}`, actor.role === 'sales' ? [linkedId, actor.authUserId] : [linkedId])).rows
+    const visible = linkedType === 'execution' ? (await loadExecutions(queryable, actor)).filter(row => row.id === linkedId) : linkedType === 'settlement_period' ? await this.loadSettlementPeriods(queryable, actor, linkedId) : (await queryable.query(`select lc.id from legal_contracts lc join trade_deals td on td.id=lc.deal_id where lc.id=$1${actor.role === 'sales' ? ' and td.owner_auth_user_id=$2' : ''} for update of lc`, actor.role === 'sales' ? [linkedId, actor.authUserId] : [linkedId])).rows
     if (!visible.length) throw new HttpError(404, '文件关联对象不存在')
   }
   async assertDocumentTarget(linkedType: RicherDocument['linkedType'], linkedId: string, actor: RicherActor) {

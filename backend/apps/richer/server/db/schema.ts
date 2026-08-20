@@ -131,6 +131,10 @@ export const contractDocumentHeads = pgTable('contract_document_heads', {
   contractId: text('contract_id').primaryKey().references(() => legalContracts.id), documentId: text('document_id').notNull().unique().references(() => documents.id), updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 })
 
+export const documentCleanupJobs = pgTable('document_cleanup_jobs', {
+  id: text('id').primaryKey(), storageKey: text('storage_key').notNull().unique(), attempts: integer('attempts').notNull().default(0), lastError: text('last_error').notNull().default(''), ...timestamps,
+}, (table) => [index('idx_document_cleanup_jobs_created').on(table.createdAt)])
+
 export const auditEvents = pgTable('audit_events', {
   id: text('id').primaryKey(), action: text('action').notNull(), actorAuthUserId: text('actor_auth_user_id').notNull(), targetType: text('target_type').notNull(), targetId: text('target_id').notNull(), reason: text('reason').notNull().default(''), createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [index('idx_audit_events_actor_created').on(table.actorAuthUserId, table.createdAt), index('idx_audit_events_target').on(table.targetType, table.targetId)])

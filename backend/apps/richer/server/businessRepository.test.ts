@@ -227,6 +227,24 @@ describe('Richer business invariants', () => {
     await expect(repository.activateLegalContract(framework.id, admin)).resolves.toMatchObject({ status: 'effective' })
   })
 
+  it('deletes only owner-visible draft contracts and returns their stored document keys for cleanup', async () => {
+    const { repository, supplier, customer, ownEntity, product } = await fixture()
+    const deal = await repository.createDeal({ productId: product.id, customerPartyId: customer.id, ownerAuthUserId: salesA.authUserId }, admin)
+    const draft = await repository.createLegalContract({ dealId: deal.id, direction: 'purchase', contractStructure: 'framework', ownEntityId: ownEntity.id, partyId: supplier.id, contractNumber: 'PO-DRAFT-DELETE' }, salesA)
+    await repository.insertDocument({ fileName: 'draft.pdf', mimeType: 'application/pdf', byteSize: 10, sha256: 'draft-delete', storageKey: 'draft-delete', linkedType: 'legal_contract', linkedId: draft.id, ownerAuthUserId: salesA.authUserId, documentKind: 'main_contract' }, salesA)
+
+    await expect(repository.deleteLegalContract(draft.id, salesB)).rejects.toMatchObject({ status: 404 })
+    await expect(repository.deleteLegalContract(draft.id, salesA)).resolves.toEqual(['draft-delete'])
+    expect(await repository.listLegalContracts(admin)).not.toContainEqual(expect.objectContaining({ id: draft.id }))
+    expect(await repository.listDocuments(admin)).not.toContainEqual(expect.objectContaining({ linkedId: draft.id }))
+    expect(repository.audit).toContainEqual(expect.objectContaining({ action: 'legal_contract.deleted', targetType: 'legal_contract', targetId: draft.id }))
+
+    const effective = await repository.createLegalContract({ dealId: deal.id, direction: 'purchase', contractStructure: 'framework', ownEntityId: ownEntity.id, partyId: supplier.id, contractNumber: 'PO-EFFECTIVE-KEEP' }, salesA)
+    await repository.reviseLegalContract(effective.id, { amendmentType: 'content_update', changeReason: '补齐价格条款', contractNumber: effective.contractNumber, currency: 'CNY', quantity: '1', quantityUnit: '吨', unitPrice: '1', taxBasis: 'tax_inclusive', taxRate: '13', priceBasis: 'ex_works', paymentDays: 0, executionStartDate: '2026-08-01', executionEndDate: '2026-08-31' }, salesA, { fileName: 'effective.pdf', mimeType: 'application/pdf', byteSize: 10, sha256: 'effective-keep', storageKey: 'effective-keep', documentKind: 'main_contract' })
+    await repository.activateLegalContract(effective.id, admin)
+    await expect(repository.deleteLegalContract(effective.id, salesA)).rejects.toMatchObject({ status: 409, message: '只有未启用的草稿合同可以删除' })
+  })
+
   it('allocates explicit contract totals by quantity without persisting a fabricated unit price', async () => {
     const { repository, supplier, customer, ownEntity, product } = await fixture()
     const deal = await repository.createDeal({ productId: product.id, customerPartyId: customer.id, ownerAuthUserId: salesA.authUserId }, admin)

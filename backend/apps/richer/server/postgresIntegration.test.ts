@@ -56,6 +56,67 @@ describe.skipIf(!enabled)('Richer PostgreSQL restart persistence', () => {
     await expect(repository.deleteDeal(documented.id, actor)).rejects.toMatchObject({ status: 409, message: '业务已有合同、订单、对账或文件，不能删除' })
   })
 
+  it('deletes a draft contract, its revisions, and exclusively linked document metadata atomically', async () => {
+    const repository = new PostgresRicherBusinessRepository(pool)
+    const suffix = `${Date.now()}-${Math.random().toString(16).slice(2)}`
+    const supplier = await repository.createParty({ name: `删除合同供应商-${suffix}`, roles: ['supplier'] }, actor)
+    const customer = await repository.createParty({ name: `删除合同客户-${suffix}`, roles: ['customer'] }, actor)
+    const ownEntity = await repository.createOwnEntity({ name: `删除合同主体-${suffix}` }, actor)
+    const category = await repository.createCategory(`删除合同品类-${suffix}`, actor)
+    const product = await repository.createProduct({ name: `删除合同品名-${suffix}`, categoryId: category.id, unit: '吨' }, actor)
+    const deal = await repository.createDeal({ productId: product.id, customerPartyId: customer.id, ownerAuthUserId: actor.authUserId }, actor)
+    const draft = await repository.createLegalContract({ dealId: deal.id, direction: 'purchase', contractStructure: 'framework', ownEntityId: ownEntity.id, partyId: supplier.id, contractNumber: `PO-DELETE-${suffix}` }, actor)
+    const storageKey = `contract-delete-${suffix}`
+    await repository.insertDocument({ fileName: 'draft.pdf', mimeType: 'application/pdf', byteSize: 10, sha256: storageKey, storageKey, linkedType: 'legal_contract', linkedId: draft.id, ownerAuthUserId: actor.authUserId, documentKind: 'main_contract' }, actor)
+
+    await expect(repository.deleteLegalContract(draft.id, actor)).resolves.toEqual([storageKey])
+    expect(Number((await pool.query<{ count: string }>('select count(*)::text count from legal_contracts where id=$1', [draft.id])).rows[0]!.count)).toBe(0)
+    expect(Number((await pool.query<{ count: string }>('select count(*)::text count from legal_contract_revisions where contract_id=$1', [draft.id])).rows[0]!.count)).toBe(0)
+    expect(Number((await pool.query<{ count: string }>('select count(*)::text count from documents where storage_key=$1', [storageKey])).rows[0]!.count)).toBe(0)
+    expect(await repository.listAudit(actor)).toContainEqual(expect.objectContaining({ action: 'legal_contract.deleted', targetId: draft.id }))
+  })
+
+  it('serializes draft-contract deletion against supporting-document insertion without orphaning metadata', async () => {
+    const deleteRepository = new PostgresRicherBusinessRepository(pool)
+    const documentRepository = new PostgresRicherBusinessRepository(pool)
+    const suffix = `${Date.now()}-${Math.random().toString(16).slice(2)}`
+    const supplier = await deleteRepository.createParty({ name: `并发合同供应商-${suffix}`, roles: ['supplier'] }, actor)
+    const customer = await deleteRepository.createParty({ name: `并发合同客户-${suffix}`, roles: ['customer'] }, actor)
+    const ownEntity = await deleteRepository.createOwnEntity({ name: `并发合同主体-${suffix}` }, actor)
+    const category = await deleteRepository.createCategory(`并发合同品类-${suffix}`, actor)
+    const product = await deleteRepository.createProduct({ name: `并发合同品名-${suffix}`, categoryId: category.id, unit: '吨' }, actor)
+    const deal = await deleteRepository.createDeal({ productId: product.id, customerPartyId: customer.id, ownerAuthUserId: actor.authUserId }, actor)
+    const draft = await deleteRepository.createLegalContract({ dealId: deal.id, direction: 'purchase', contractStructure: 'framework', ownEntityId: ownEntity.id, partyId: supplier.id, contractNumber: `PO-RACE-${suffix}` }, actor)
+    const storageKey = `contract-race-${suffix}`
+    const blocker = await pool.connect()
+    let blockerCommitted = false
+
+    try {
+      await blocker.query('begin')
+      await blocker.query('select id from legal_contracts where id=$1 for update', [draft.id])
+      const deletion = deleteRepository.deleteLegalContract(draft.id, actor)
+      const insertion = documentRepository.insertDocument({ fileName: 'race.pdf', mimeType: 'application/pdf', byteSize: 10, sha256: storageKey, storageKey, linkedType: 'legal_contract', linkedId: draft.id, ownerAuthUserId: actor.authUserId, documentKind: 'supporting' }, actor)
+
+      let blockedWriters = 0
+      for (let attempt = 0; attempt < 100 && blockedWriters < 2; attempt += 1) {
+        blockedWriters = Number((await pool.query<{ count: string }>("select count(*)::text count from pg_stat_activity where datname=current_database() and pid<>pg_backend_pid() and wait_event_type='Lock' and query like '%legal_contracts lc join trade_deals td%for update of lc%'")).rows[0]!.count)
+        if (blockedWriters < 2) await new Promise((resolve) => setTimeout(resolve, 10))
+      }
+      await blocker.query('commit')
+      blockerCommitted = true
+      const [deletionResult, insertionResult] = await Promise.allSettled([deletion, insertion])
+
+      expect(blockedWriters).toBeGreaterThanOrEqual(2)
+      expect(deletionResult.status).toBe('fulfilled')
+      if (insertionResult.status === 'rejected') expect(insertionResult.reason).toMatchObject({ status: 404 })
+      expect(Number((await pool.query<{ count: string }>("select count(*)::text count from document_links where linked_type='legal_contract' and linked_id=$1", [draft.id])).rows[0]!.count)).toBe(0)
+      expect(Number((await pool.query<{ count: string }>('select count(*)::text count from documents where storage_key=$1', [storageKey])).rows[0]!.count)).toBe(0)
+    } finally {
+      if (!blockerCommitted) await blocker.query('rollback').catch(() => undefined)
+      blocker.release()
+    }
+  })
+
   it('serializes business deletion against direct document insertion without orphaning links', async () => {
     const deleteRepository = new PostgresRicherBusinessRepository(pool)
     const documentRepository = new PostgresRicherBusinessRepository(pool)

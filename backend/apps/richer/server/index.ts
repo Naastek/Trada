@@ -7,6 +7,7 @@ import { PostgresRicherBusinessRepository } from './postgresBusinessRepository.j
 import { FileDocumentStorage } from './documentStorage.js'
 import { createContractVisionPreparer } from './contractVision.js'
 import { EncryptedFileApiSettingsStore, SettingsBackedContractRecognizer } from './apiSettings.js'
+import { runPendingDocumentCleanup } from './documentCleanup.js'
 
 const config = loadRuntimeConfig()
 ensureRuntimeDirectories(config)
@@ -21,6 +22,8 @@ const apiSettingsStore = new EncryptedFileApiSettingsStore(
 )
 const contractRecognizer = new SettingsBackedContractRecognizer(apiSettingsStore)
 const contractVisionPreparer = createContractVisionPreparer()
+
+await runPendingDocumentCleanup(businessRepository, documentStorage)
 
 const server = createApp({
   internalPlatformToken: config.internalPlatformToken,
