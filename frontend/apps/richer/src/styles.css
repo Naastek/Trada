@@ -100,6 +100,8 @@
 .richer-inline-customer-title__heading span { color: var(--color-text-secondary); font-size: 12px; }
 .richer-filters { display: grid; grid-template-columns: minmax(220px, 1fr) repeat(2, minmax(150px, 220px)); align-items: end; gap: 12px; margin-bottom: 12px; }
 .richer-header-tools, .richer-analysis-tools { display: flex; align-items: end; justify-content: flex-end; gap: 8px; flex-wrap: wrap; text-align: right; }
+.richer-contract-situation-select { width: min(360px, 42vw); }
+.richer-contract-situation-select .choice-select-trigger { width: 100%; }
 .richer-analysis-tools .select-field { min-width: 132px; }
 .richer-contract-tabs { display: flex; gap: 6px; padding-bottom: 2px; border-bottom: 1px solid var(--color-divider); }
 .richer-contract-modal { width: min(1080px, 100%); }
@@ -378,6 +380,59 @@
   justify-content: flex-start;
 }
 
+.richer-contract-situation {
+  display: grid;
+  gap: 12px;
+  margin-top: 14px;
+  padding: 14px;
+  border: 1px solid var(--color-border-panel);
+  border-radius: 8px;
+  background: var(--color-surface-subtle);
+}
+
+.richer-contract-situation__header,
+.richer-contract-situation__actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.richer-contract-situation__header > div:first-child {
+  display: grid;
+  gap: 2px;
+}
+
+.richer-contract-situation__facts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0;
+}
+
+.richer-contract-situation__facts > div {
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--color-divider);
+  border-radius: 6px;
+  background: var(--color-surface);
+}
+
+.richer-contract-situation__facts dt {
+  margin-bottom: 4px;
+  color: var(--color-text-secondary);
+  font-size: 11px;
+}
+
+.richer-contract-situation__facts dd {
+  margin: 0;
+  color: var(--color-heading);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .richer-business-row-menu {
     animation: trada-motion-popover-enter var(--trada-motion-duration-fast) var(--trada-motion-ease-enter);
@@ -385,6 +440,9 @@
 }
 
 @media (max-width: 560px) {
+  .richer-contract-situation-select { width: 100%; }
+  .richer-contract-situation__facts { grid-template-columns: 1fr; }
+  .richer-contract-situation__actions { align-items: flex-start; flex-direction: column; }
   .richer-business-row-menu__actions > button {
     min-height: 44px;
   }

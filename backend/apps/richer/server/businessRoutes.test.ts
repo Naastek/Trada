@@ -38,8 +38,10 @@ describe('Richer first vertical business slice', () => {
       await repository.insertDocument({ fileName: `${contract.contractNumber}.pdf`, mimeType: 'application/pdf', byteSize: 10, sha256: contract.id, storageKey: contract.id, linkedType: 'legal_contract', linkedId: contract.id, ownerAuthUserId: sales.authUserId, documentKind: 'main_contract' }, sales)
       await repository.activateLegalContract(contract.id, admin)
     }
+    const contractLink = (await request(appFor(sales)).post('/api/contract-links').send({ purchaseContractId: purchaseContract.id, saleContractId: saleContract.id }).expect(201)).body.contractLink
+    expect((await request(appFor(sales)).get('/api/contract-links').expect(200)).body.contractLinks).toContainEqual(expect.objectContaining({ id: contractLink.id, dealId: deal.id, purchaseContractId: purchaseContract.id, saleContractId: saleContract.id }))
     const projected = (await request(app).get(`/api/trade-deals/${deal.id}`).expect(200)).body.tradeDeal
-    return { deal: projected, customerGroup, carrier, supplier, customer, common, executionPair: { purchaseContractId: purchaseContract.id, saleContractId: saleContract.id }, purchaseContract, saleContract }
+    return { deal: projected, customerGroup, carrier, supplier, customer, common, executionPair: { purchaseContractId: purchaseContract.id, saleContractId: saleContract.id }, purchaseContract, saleContract, contractLink }
   }
 
   it('creates a Party → Deal → Execution → explainable Profit Snapshot workflow', async () => {
@@ -51,7 +53,19 @@ describe('Richer first vertical business slice', () => {
     const replay = await request(appFor(sales)).post('/api/executions').set('Idempotency-Key', 'exec-1').send({ dealId: deal.id, ...executionPair, executionDate: '2026-08-05', quantity: '25', reference: 'DEL-1' }).expect(201)
     expect(replay.body.execution.id).toBe(executionResponse.body.execution.id)
     await request(appFor(sales)).post('/api/executions').set('Idempotency-Key', 'exec-1').send({ dealId: deal.id, ...executionPair, executionDate: '2026-08-05', quantity: '99' }).expect(409)
-    await request(appFor(sales)).post('/api/executions').set('Idempotency-Key', 'exec-over').send({ dealId: deal.id, ...executionPair, executionDate: '2026-08-06', quantity: '80' }).expect(409, { message: '执行数量超过所选合同组合的剩余数量' })
+    await request(appFor(sales)).post('/api/executions').set('Idempotency-Key', 'exec-over').send({ dealId: deal.id, ...executionPair, executionDate: '2026-08-06', quantity: '80' }).expect(409, { message: '执行数量超过采购合同的剩余数量' })
+  })
+
+  it('scopes, validates, and guards removal of back-to-back contract relationships', async () => {
+    const { deal, executionPair, purchaseContract, contractLink } = await createDeal()
+    expect((await request(appFor(otherSales)).get('/api/contract-links').expect(200)).body.contractLinks).toEqual([])
+    await request(appFor(otherSales)).post('/api/contract-links').send(executionPair).expect(404)
+    await request(appFor(otherSales)).delete(`/api/contract-links/${contractLink.id}`).expect(404)
+    await request(appFor(sales)).post('/api/contract-links').send({ purchaseContractId: purchaseContract.id, saleContractId: purchaseContract.id }).expect(400)
+    await request(appFor(sales)).delete(`/api/contract-links/${contractLink.id}`).expect(204)
+    const recreated = (await request(appFor(sales)).post('/api/contract-links').send(executionPair).expect(201)).body.contractLink
+    await request(appFor(sales)).post('/api/executions').set('Idempotency-Key', 'linked-removal-guard').send({ dealId: deal.id, ...executionPair, executionDate: '2026-08-05', quantity: '1' }).expect(201)
+    await request(appFor(sales)).delete(`/api/contract-links/${recreated.id}`).expect(409, { message: '该背靠背关系已有订单执行记录，不能解除' })
   })
 
   it('allocates freight exactly by quantity and creates a new immutable profit evidence revision', async () => {

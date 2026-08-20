@@ -1,8 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto'
 import pg, { type Pool, type PoolClient, type QueryResultRow } from 'pg'
 
-import type { ConfirmSettlementInput, ContractMainDocumentInput, CreateExecutionInput, CreateFreightInput, CreateLegalContractInput, CreatePartyInput, CreateProductInput, CreateSettlementPeriodInput, CreateTradeDealInput, CustomerGroupInput, CustomerTitleInput, DealTermsInput, InsertDocumentInput, OwnEntityInput, ReviseLegalContractInput, RicherBusinessRepository, UpdatePartyInput, UpdateProductInput, UpdateTradeDealInput } from './businessRepository.js'
-import type { AuditEvent, Category, Currency, CustomerGroup, CustomerTitle, Execution, FreightOrder, LegalContract, OwnEntity, Party, Product, ReportingFilters, ReportingSummary, RicherActor, RicherDocument, SettlementDirection, SettlementPeriod, TradeDeal } from './domain.js'
+import type { ConfirmSettlementInput, ContractMainDocumentInput, CreateContractLinkInput, CreateExecutionInput, CreateFreightInput, CreateLegalContractInput, CreatePartyInput, CreateProductInput, CreateSettlementPeriodInput, CreateTradeDealInput, CustomerGroupInput, CustomerTitleInput, DealTermsInput, InsertDocumentInput, OwnEntityInput, ReviseLegalContractInput, RicherBusinessRepository, UpdatePartyInput, UpdateProductInput, UpdateTradeDealInput } from './businessRepository.js'
+import type { AuditEvent, Category, ContractLink, Currency, CustomerGroup, CustomerTitle, Execution, FreightOrder, LegalContract, OwnEntity, Party, Product, ReportingFilters, ReportingSummary, RicherActor, RicherDocument, SettlementDirection, SettlementPeriod, TradeDeal } from './domain.js'
 import { allocateMoneyByWeights, DecimalValue, sumDecimals } from './decimal.js'
 import { HttpError } from './httpError.js'
 import { calculateProfitSnapshot, type ProfitSnapshot, type ProfitSnapshotInput } from './profit.js'
@@ -103,13 +103,23 @@ function effectiveContractUnitPrice(value: Pick<LegalContract, 'pricingMode' | '
 
 function totalPriceAllocations(
   contract: Pick<LegalContract, 'pricingMode' | 'totalAmount' | 'quantity'>,
-  previous: Array<Pick<Execution, 'id' | 'quantity'>>,
-  next: { id: string; quantity: DecimalValue },
+  executions: Array<Pick<Execution, 'id' | 'quantity'>>,
 ) {
   if (contract.pricingMode !== 'total_amount' || !contract.totalAmount || !contract.quantity) return null
-  const consumed = sumDecimals(previous.map(row => DecimalValue.parse(row.quantity))).add(next.quantity)
+  const consumed = sumDecimals(executions.map(row => DecimalValue.parse(row.quantity)))
   const accrued = DecimalValue.parse(contract.totalAmount).multiply(consumed).divide(DecimalValue.parse(contract.quantity))
-  return allocateMoneyByWeights(accrued, [...previous.map(row => ({ key: row.id, weight: DecimalValue.parse(row.quantity) })), { key: next.id, weight: next.quantity }])
+  return allocateMoneyByWeights(accrued, executions.map(row => ({ key: row.id, weight: DecimalValue.parse(row.quantity) })))
+}
+
+function directCostAllocations(
+  contract: Pick<LegalContract, 'directCosts' | 'quantity'>,
+  executions: Array<Pick<Execution, 'id' | 'quantity'>>,
+) {
+  if (!contract.quantity) return new Map<string, string>()
+  const total = sumDecimals(contract.directCosts.map(cost => DecimalValue.parse(cost.amount)))
+  const consumed = sumDecimals(executions.map(row => DecimalValue.parse(row.quantity)))
+  const accrued = total.multiply(consumed).divide(DecimalValue.parse(contract.quantity))
+  return allocateMoneyByWeights(accrued, executions.map(row => ({ key: row.id, weight: DecimalValue.parse(row.quantity) })))
 }
 
 function requestFingerprint(value: unknown) {
@@ -319,6 +329,35 @@ async function loadContracts(queryable: Queryable, actor: RicherActor, id?: stri
       }))
     }
   })
+}
+
+async function loadContractLinks(queryable: Queryable, actor: RicherActor, dealId?: string) {
+  const params: unknown[] = []
+  let where = 'where true'
+  if (dealId) {
+    params.push(dealId)
+    where += ` and cl.deal_id=$${params.length}`
+  }
+  if (actor.role === 'sales') {
+    params.push(actor.authUserId)
+    where += ` and td.owner_auth_user_id=$${params.length}`
+  }
+  const rows = (await queryable.query<QueryResultRow & {
+    id: string
+    deal_id: string
+    purchase_contract_id: string
+    sale_contract_id: string
+    created_by_auth_user_id: string
+    created_at: Date
+  }>(`select cl.* from contract_links cl join trade_deals td on td.id=cl.deal_id ${where} order by cl.created_at desc,cl.id`, params)).rows
+  return rows.map((row): ContractLink => ({
+    id: row.id,
+    dealId: row.deal_id,
+    purchaseContractId: row.purchase_contract_id,
+    saleContractId: row.sale_contract_id,
+    createdByAuthUserId: row.created_by_auth_user_id,
+    createdAt: nowIso(row.created_at),
+  }))
 }
 
 type DealRow = QueryResultRow & {
@@ -990,24 +1029,31 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
         const purchaseRevision = purchase.revisions.at(-1)!
         const saleRevision = sale.revisions.at(-1)!
         const quantity = dec(input.quantity, '执行数量', true, 3)
-        if ((await client.query('select 1 from executions where (purchase_contract_id=$1 and sale_contract_id<>$2) or (sale_contract_id=$2 and purchase_contract_id<>$1) limit 1', [purchase.id, sale.id])).rowCount) throw new HttpError(409, '所选合同已被其他执行配对使用，请建立独立合同组合')
-        const previous = (await loadExecutions(client, { ...actor, role: 'admin' }, deal.id)).filter(row => row.purchaseContractId === purchase.id && row.saleContractId === sale.id)
-        const consumed = sumDecimals(previous.map(row => DecimalValue.parse(row.quantity)))
-        if (consumed.add(quantity).isGreaterThan(DecimalValue.parse(sale.quantity))) throw new HttpError(409, '执行数量超过所选合同组合的剩余数量')
+        if (!(await client.query('select 1 from contract_links where purchase_contract_id=$1 and sale_contract_id=$2 for key share', [purchase.id, sale.id])).rowCount) throw new HttpError(409, '请先在合同台账确认所选采购合同和销售合同的背靠背关系')
+        const dealExecutions = await loadExecutions(client, { ...actor, role: 'admin' }, deal.id)
+        const purchaseConsumed = sumDecimals(dealExecutions.filter(row => row.purchaseContractId === purchase.id).map(row => DecimalValue.parse(row.quantity)))
+        const saleConsumed = sumDecimals(dealExecutions.filter(row => row.saleContractId === sale.id).map(row => DecimalValue.parse(row.quantity)))
+        if (purchaseConsumed.add(quantity).isGreaterThan(DecimalValue.parse(purchase.quantity))) throw new HttpError(409, '执行数量超过采购合同的剩余数量')
+        if (saleConsumed.add(quantity).isGreaterThan(DecimalValue.parse(sale.quantity))) throw new HttpError(409, '执行数量超过销售合同的剩余数量')
         const directCosts = [...purchaseRevision.directCosts, ...saleRevision.directCosts]
-        const directCostTotal = sumDecimals(directCosts.map(cost => DecimalValue.parse(cost.amount)))
-        const accrued = directCostTotal.multiply(consumed.add(quantity)).divide(DecimalValue.parse(sale.quantity))
         const id = randomUUID()
-        const sameRevisionExecutions = previous.filter(row => row.purchaseContractRevisionId === purchaseRevision.id && row.saleContractRevisionId === saleRevision.id)
-        const purchaseAmounts = totalPriceAllocations(purchaseRevision, sameRevisionExecutions, { id, quantity })
-        const saleAmounts = totalPriceAllocations(saleRevision, sameRevisionExecutions, { id, quantity })
-        const allocations = allocateMoneyByWeights(accrued, [
-          ...previous.map(row => ({
-            key: row.id,
-            weight: DecimalValue.parse(row.quantity)
-          })),
-          { key: id, weight: quantity }
-        ])
+        const candidate = { id, quantity: quantity.toString(3), purchaseContractRevisionId: purchaseRevision.id, saleContractRevisionId: saleRevision.id }
+        const purchaseReallocates = purchaseRevision.pricingMode === 'total_amount' || purchaseRevision.directCosts.some(cost => DecimalValue.parse(cost.amount).isGreaterThan(DecimalValue.parse('0')))
+        const saleReallocates = saleRevision.pricingMode === 'total_amount' || saleRevision.directCosts.some(cost => DecimalValue.parse(cost.amount).isGreaterThan(DecimalValue.parse('0')))
+        const affectedExecutionIds = dealExecutions.filter(row => (purchaseReallocates && row.purchaseContractRevisionId === purchaseRevision.id) || (saleReallocates && row.saleContractRevisionId === saleRevision.id)).map(row => row.id)
+        if (affectedExecutionIds.length && (await client.query("select 1 from settlement_revision_lines srl join settlement_revisions sr on sr.id=srl.revision_id where srl.execution_id=any($1::text[]) and sr.status='confirmed' limit 1", [affectedExecutionIds])).rowCount) throw new HttpError(409, '所选合同已有已确认结算的订单，不能新增会重分摊历史金额的订单')
+        const revision = (revisionId: string) => contracts.flatMap(contract => contract.revisions).find(row => row.id === revisionId)!
+        const revisionExecutions = (direction: 'purchase' | 'sale', revisionId: string) => [
+          ...dealExecutions.filter(row => direction === 'purchase' ? row.purchaseContractRevisionId === revisionId : row.saleContractRevisionId === revisionId),
+          ...((direction === 'purchase' ? candidate.purchaseContractRevisionId : candidate.saleContractRevisionId) === revisionId ? [candidate] : []),
+        ]
+        const purchaseExecutions = revisionExecutions('purchase', purchaseRevision.id)
+        const saleExecutions = revisionExecutions('sale', saleRevision.id)
+        const purchaseAmounts = totalPriceAllocations(purchaseRevision, purchaseExecutions)
+        const saleAmounts = totalPriceAllocations(saleRevision, saleExecutions)
+        const purchaseDirect = directCostAllocations(purchaseRevision, purchaseExecutions)
+        const saleDirect = directCostAllocations(saleRevision, saleExecutions)
+        const allocatedDirectCostAmount = DecimalValue.parse(purchaseDirect.get(id) ?? '0').add(DecimalValue.parse(saleDirect.get(id) ?? '0')).toString(2)
         try {
           await client.query('insert into executions(id,deal_id,purchase_contract_id,sale_contract_id,purchase_contract_revision_id,sale_contract_revision_id,execution_date,quantity,reference,created_by_auth_user_id,idempotency_key) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)', [id, deal.id, purchase.id, sale.id, purchaseRevision.id, saleRevision.id, date, quantity.toString(3), input.reference?.trim() || '', actor.authUserId, key])
         } catch (error) {
@@ -1030,13 +1076,18 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
             purchasePriceBasis: purchase.priceBasis,
             salePriceBasis: sale.priceBasis,
             directCosts,
-            allocatedDirectCostAmount: allocations.get(id)
+            allocatedDirectCostAmount
           })
         )
-        for (const row of previous) {
-          const nextDirectCost = allocations.get(row.id)
-          const nextPurchaseCost = purchaseAmounts?.get(row.id)
-          const nextRevenue = saleAmounts?.get(row.id)
+        const affected = dealExecutions.filter(row => row.purchaseContractRevisionId === purchaseRevision.id || row.saleContractRevisionId === saleRevision.id)
+        for (const row of affected) {
+          const previousPurchase = revision(row.purchaseContractRevisionId!)
+          const previousSale = revision(row.saleContractRevisionId!)
+          const previousPurchaseExecutions = revisionExecutions('purchase', previousPurchase.id)
+          const previousSaleExecutions = revisionExecutions('sale', previousSale.id)
+          const nextPurchaseCost = totalPriceAllocations(previousPurchase, previousPurchaseExecutions)?.get(row.id)
+          const nextRevenue = totalPriceAllocations(previousSale, previousSaleExecutions)?.get(row.id)
+          const nextDirectCost = DecimalValue.parse(directCostAllocations(previousPurchase, previousPurchaseExecutions).get(row.id) ?? '0').add(DecimalValue.parse(directCostAllocations(previousSale, previousSaleExecutions).get(row.id) ?? '0')).toString(2)
           if (row.profitSnapshot.allocatedDirectCostAmount !== nextDirectCost || (nextPurchaseCost !== undefined && row.profitSnapshot.purchaseCostAmount !== nextPurchaseCost) || (nextRevenue !== undefined && row.profitSnapshot.revenueAmount !== nextRevenue)) {
             await this.refreshSnapshot(client, row.id, actor, { allocatedDirectCostAmount: nextDirectCost, purchaseCostAmount: nextPurchaseCost, revenueAmount: nextRevenue })
           }
@@ -1344,6 +1395,45 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
     return loadContracts(this.pool, actor, undefined, dealId)
   }
 
+  async listContractLinks(actor: RicherActor, dealId?: string) {
+    return loadContractLinks(this.pool, actor, dealId)
+  }
+
+  async createContractLink(input: CreateContractLinkInput, actor: RicherActor) {
+    return withTransaction(this.pool, async client => {
+      const contracts = await loadContracts(client, actor)
+      const purchase = contracts.find((row) => row.id === input.purchaseContractId)
+      const sale = contracts.find((row) => row.id === input.saleContractId)
+      if (!purchase || !sale) throw new HttpError(404, '合同不存在或无权访问')
+      await client.query('select id from legal_contracts where id=any($1::text[]) order by id for update', [[purchase.id, sale.id]])
+      if (purchase.direction !== 'purchase' || sale.direction !== 'sale') throw new HttpError(400, '背靠背关系必须连接采购合同和销售合同')
+      if (purchase.dealId !== sale.dealId) throw new HttpError(400, '背靠背合同必须属于同一业务')
+      const id = randomUUID()
+      try {
+        await client.query('insert into contract_links(id,deal_id,purchase_contract_id,sale_contract_id,created_by_auth_user_id) values($1,$2,$3,$4,$5)', [id, purchase.dealId, purchase.id, sale.id, actor.authUserId])
+      } catch (error) {
+        if ((error as { code?: string }).code === '23505') throw new HttpError(409, '该背靠背关系已经存在')
+        throw error
+      }
+      await audit(client, actor, 'contract_link.created', 'contract_link', id)
+      return (await loadContractLinks(client, actor, purchase.dealId)).find((row) => row.id === id)!
+    })
+  }
+
+  async deleteContractLink(id: string, actor: RicherActor) {
+    await withTransaction(this.pool, async client => {
+      const params = actor.role === 'sales' ? [id, actor.authUserId] : [id]
+      const visibleLink = (await client.query<{ purchase_contract_id: string; sale_contract_id: string }>(`select cl.purchase_contract_id,cl.sale_contract_id from contract_links cl join trade_deals td on td.id=cl.deal_id where cl.id=$1${visibleSql(actor)}`, params)).rows[0]
+      if (!visibleLink) throw new HttpError(404, '背靠背关系不存在')
+      await client.query('select id from legal_contracts where id=any($1::text[]) order by id for update', [[visibleLink.purchase_contract_id, visibleLink.sale_contract_id]])
+      const link = (await client.query<{ purchase_contract_id: string; sale_contract_id: string }>(`select cl.purchase_contract_id,cl.sale_contract_id from contract_links cl join trade_deals td on td.id=cl.deal_id where cl.id=$1${visibleSql(actor)} for update of cl`, params)).rows[0]
+      if (!link) throw new HttpError(404, '背靠背关系不存在')
+      if ((await client.query('select 1 from executions where purchase_contract_id=$1 and sale_contract_id=$2 limit 1', [link.purchase_contract_id, link.sale_contract_id])).rowCount) throw new HttpError(409, '该背靠背关系已有订单执行记录，不能解除')
+      await audit(client, actor, 'contract_link.deleted', 'contract_link', id)
+      await client.query('delete from contract_links where id=$1', [id])
+    })
+  }
+
   async createLegalContract(input: CreateLegalContractInput, actor: RicherActor) {
     return withTransaction(this.pool, async client => {
       if (input.direction !== 'purchase' && input.direction !== 'sale') throw new HttpError(400, '合同方向无效')
@@ -1509,7 +1599,7 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       const contract = (await client.query<{ status: LegalContract['status'] }>(`select lc.status from legal_contracts lc join trade_deals td on td.id=lc.deal_id where lc.id=$1${visibleSql(actor)} for update of lc`, params)).rows[0]
       if (!contract) throw new HttpError(404, '法律合同不存在')
       if (contract.status !== 'draft') throw new HttpError(409, '只有未启用的草稿合同可以删除')
-      const evidence = await client.query('select 1 from executions where purchase_contract_id=$1 or sale_contract_id=$1 union all select 1 from settlement_periods where legal_contract_id=$1 limit 1', [id])
+      const evidence = await client.query('select 1 from executions where purchase_contract_id=$1 or sale_contract_id=$1 union all select 1 from settlement_periods where legal_contract_id=$1 union all select 1 from contract_links where purchase_contract_id=$1 or sale_contract_id=$1 limit 1', [id])
       if (evidence.rowCount) throw new HttpError(409, '合同已有订单或对账证据，不能删除')
 
       const linkedDocuments = (await client.query<{ id: string }>("select document_id id from document_links where linked_type='legal_contract' and linked_id=$1", [id])).rows.map((row) => row.id)

@@ -71,6 +71,23 @@ export const legalContractRevisions = pgTable('legal_contract_revisions', {
   signedDate: date('signed_date'), effectiveDate: date('effective_date'), expiryDate: date('expiry_date'), status: text('status').notNull(), createdByAuthUserId: text('created_by_auth_user_id').notNull(), createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [uniqueIndex('uq_legal_contract_revisions_number').on(table.contractId, table.revisionNumber), uniqueIndex('uq_legal_contract_revisions_contract_id_id').on(table.contractId, table.id), index('idx_legal_contract_revisions_contract').on(table.contractId), index('idx_legal_contract_revisions_customer_title').on(table.customerTitleId), foreignKey({ name: 'fk_legal_contract_revisions_customer_title_party', columns: [table.customerTitleId, table.partyId], foreignColumns: [customerTitles.id, customerTitles.customerPartyId] }), check('chk_legal_contract_revisions_type', sql`${table.amendmentType} in ('initial', 'administrative', 'content_update', 'renewal', 'termination')`), check('chk_legal_contract_revisions_status', sql`${table.status} in ('draft', 'effective', 'terminated', 'expired', 'archived')`), check('chk_legal_contract_revisions_pricing_mode', sql`${table.pricingMode} in ('unit_price', 'total_amount')`), check('chk_legal_contract_revisions_total_amount', sql`${table.totalAmount} is null or ${table.totalAmount} >= 0`)])
 
+export const contractLinks = pgTable('contract_links', {
+  id: text('id').primaryKey(),
+  dealId: text('deal_id').notNull().references(() => tradeDeals.id),
+  purchaseContractId: text('purchase_contract_id').notNull().references(() => legalContracts.id),
+  saleContractId: text('sale_contract_id').notNull().references(() => legalContracts.id),
+  createdByAuthUserId: text('created_by_auth_user_id').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  uniqueIndex('uq_contract_links_pair').on(table.purchaseContractId, table.saleContractId),
+  index('idx_contract_links_deal').on(table.dealId),
+  index('idx_contract_links_purchase').on(table.purchaseContractId),
+  index('idx_contract_links_sale').on(table.saleContractId),
+  foreignKey({ name: 'fk_contract_links_purchase_deal', columns: [table.dealId, table.purchaseContractId], foreignColumns: [legalContracts.dealId, legalContracts.id] }),
+  foreignKey({ name: 'fk_contract_links_sale_deal', columns: [table.dealId, table.saleContractId], foreignColumns: [legalContracts.dealId, legalContracts.id] }),
+  check('chk_contract_links_distinct', sql`${table.purchaseContractId} <> ${table.saleContractId}`),
+])
+
 export const directCosts = pgTable('direct_costs', {
   id: text('id').primaryKey(), termsVersionId: text('terms_version_id').references(() => dealTermsVersions.id), contractRevisionId: text('contract_revision_id').references(() => legalContractRevisions.id), label: text('label').notNull(), amount: numeric('amount', { precision: 18, scale: 2 }).notNull(), allocationPolicy: text('allocation_policy').notNull().default('quantity'), createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [index('idx_direct_costs_terms').on(table.termsVersionId), index('idx_direct_costs_contract_revision').on(table.contractRevisionId), check('chk_direct_costs_owner', sql`(${table.termsVersionId} is not null)::int + (${table.contractRevisionId} is not null)::int = 1`), check('chk_direct_costs_amount', sql`${table.amount} >= 0`), check('chk_direct_costs_policy', sql`${table.allocationPolicy} = 'quantity'`)])

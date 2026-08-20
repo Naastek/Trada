@@ -141,6 +141,15 @@ export type LegalContractRevision = {
   createdAt: string
 }
 
+export type ContractLink = {
+  id: string
+  dealId: string
+  purchaseContractId: string
+  saleContractId: string
+  createdByAuthUserId: string
+  createdAt: string
+}
+
 export type Execution = {
   id: string
   dealId: string
