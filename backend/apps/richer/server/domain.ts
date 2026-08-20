@@ -141,6 +141,15 @@ export type LegalContractRevision = {
   createdAt: string
 }
 
+export type ContractLink = {
+  id: string
+  dealId: string
+  purchaseContractId: string
+  saleContractId: string
+  createdByAuthUserId: string
+  createdAt: string
+}
+
 export type Execution = {
   id: string
   dealId: string
@@ -247,6 +256,7 @@ export type ReportingSummary = {
   estimatedNetReceivablePosition: string | null
   executionCount: number
   portfolio: PortfolioHealthRow[]
+  fullCyclePortfolio: FullCycleProjectionRow[]
   marginTrend: MarginTrendPoint[]
   estimatedPeakCashOccupation: EstimatedPeakCashOccupation
   generatedAt: string
@@ -273,6 +283,7 @@ export type PortfolioHealthRow = {
   customerName: string | null
   ownerAuthUserId: string
   currency: Currency
+  quantityUnit: string
   quantity: string
   revenueAmount: string
   purchaseCostAmount: string
@@ -282,11 +293,45 @@ export type PortfolioHealthRow = {
   marginRate: string
   unitMargin: string
   health: BusinessHealth
+  cashOccupation: BusinessCashOccupation
+}
+
+export type BusinessCashOccupation = {
+  currency: Currency
+  peakAmount: string | null
+  peakDate: string | null
+  coverage: 'complete' | 'partial' | 'unavailable' | 'execution_plan_required'
+  warnings: string[]
+}
+
+export type FullCycleProjectionRow = {
+  dealId: string
+  code: string
+  category: string
+  productId: string | null
+  productName: string | null
+  customerGroupId: string | null
+  customerGroupName: string | null
+  ownerAuthUserId: string
+  currency: Currency
+  quantityUnit: string
+  purchaseQuantity: string
+  saleQuantity: string
+  revenueAmount: string | null
+  purchaseCostAmount: string | null
+  directCostAmount: string
+  contributionMarginAmount: string | null
+  marginRate: string | null
+  health: BusinessHealth | null
+  coverage: 'complete' | 'partial'
+  warnings: string[]
+  cashOccupation: BusinessCashOccupation
 }
 
 export type MarginTrendPoint = {
   date: string
   currency: Currency
+  quantityUnit: string
   quantity: string
   contributionMarginAmount: string
   unitMargin: string

@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
 
-import type { Execution, SettlementPeriod, TradeDeal } from './domain.js'
-import { buildReportingAnalytics, calculateContributionMarginRate, calculateEstimatedPeakCashOccupation, classifyBusinessHealth, deriveCashBaseDates, HEALTHY_MARGIN_RATE_THRESHOLD_PERCENT } from './reporting.js'
+import type { Execution, LegalContract, SettlementPeriod, TradeDeal } from './domain.js'
+import { buildFullCyclePortfolio, buildReportingAnalytics, calculateContributionMarginRate, calculateEstimatedPeakCashOccupation, classifyBusinessHealth, deriveCashBaseDates, HEALTHY_MARGIN_RATE_THRESHOLD_PERCENT } from './reporting.js'
 
 const deal: TradeDeal = {
-  id: 'deal-1', code: '20260811-KH-001', productId: 'product-1', productName: '薯条', category: '冻品', customerPartyId: 'customer-1', customerName: '客户甲', ownerAuthUserId: 'sales-1',
+  id: 'deal-1', code: '20260811-KH-001', productId: 'product-1', productName: '薯条', category: '冻品', customerGroupId: 'group-1', customerGroupName: '客户集团', customerPartyId: 'customer-1', customerName: '客户甲', ownerAuthUserId: 'sales-1',
   committedQuantity: null, executionStartDate: null, executionEndDate: null, currency: null, status: 'active', currentTermsVersion: 0, terms: [],
   createdAt: '2026-08-01T00:00:00.000Z', updatedAt: '2026-08-01T00:00:00.000Z',
 }
@@ -28,6 +28,16 @@ function settlement(direction: SettlementPeriod['direction'], status: Settlement
     periodStart: '2026-08-01', periodEnd, status, currentRevision: 1,
     revisions: [{ id: `${id}-r1`, periodId: id, revisionNumber: 1, status: 'confirmed', totalConfirmedAmount: '1.00', confirmedByAuthUserId: 'finance', confirmedAt: '2026-08-16T00:00:00.000Z', lines: [{ id: `${id}-line`, revisionId: `${id}-r1`, executionId: 'e1', estimatedAmount: '1.00', confirmedAmount: '1.00', adjustmentAmount: '0.00' }] }],
     adjustments: [], createdAt: '2026-08-01T00:00:00.000Z', updatedAt: '2026-08-16T00:00:00.000Z',
+  }
+}
+
+function contract(id: string, direction: LegalContract['direction'], quantity: string, unitPrice: string, directCost: string): LegalContract {
+  return {
+    id, dealId: deal.id, direction, contractStructure: 'complete', ownEntityId: 'own-1', partyId: `${direction}-party`, customerTitleId: null,
+    contractNumber: id, currency: 'CNY', quantity, quantityUnit: '吨', pricingMode: 'unit_price', unitPrice, totalAmount: null,
+    taxBasis: 'tax_inclusive', taxRate: '13.00', priceBasis: 'delivered', paymentDays: direction === 'purchase' ? 0 : 30,
+    executionStartDate: '2026-08-01', executionEndDate: '2026-12-31', directCosts: directCost === '0.00' ? [] : [{ id: `${id}-cost`, label: '合同直接费用', amount: directCost, allocationPolicy: 'quantity' }],
+    signedDate: '2026-07-01', effectiveDate: '2026-08-01', expiryDate: '2026-12-31', status: 'effective', currentRevision: 1, updatedAt: '2026-08-01T00:00:00.000Z', revisions: [], createdAt: '2026-08-01T00:00:00.000Z',
   }
 }
 
@@ -59,21 +69,83 @@ describe('Richer reporting analytics', () => {
 
   it('aggregates deal health and daily margin trend with decimal-string outputs', () => {
     const contexts = [
-      { execution: execution('e1', '2026-08-01', '10000.000', '870000.00', '710000.00', '80000.00', '0.00', '80000.00'), deal, currency: 'CNY' as const, purchasePaymentDays: 0, salePaymentDays: 15, purchaseCashBaseDate: '2026-08-01', saleCashBaseDate: '2026-08-01' },
-      { execution: execution('e2', '2026-08-01', '7000.000', '609000.00', '497000.00', '56000.00', '0.00', '56000.00'), deal, currency: 'CNY' as const, purchasePaymentDays: 0, salePaymentDays: 15, purchaseCashBaseDate: '2026-08-01', saleCashBaseDate: '2026-08-01' },
+      { execution: execution('e1', '2026-08-01', '10000.000', '870000.00', '710000.00', '80000.00', '0.00', '80000.00'), deal, currency: 'CNY' as const, quantityUnit: '吨', purchasePaymentDays: 0, salePaymentDays: 15, purchaseCashBaseDate: '2026-08-01', saleCashBaseDate: '2026-08-01' },
+      { execution: execution('e2', '2026-08-01', '7000.000', '609000.00', '497000.00', '56000.00', '0.00', '56000.00'), deal, currency: 'CNY' as const, quantityUnit: '吨', purchasePaymentDays: 0, salePaymentDays: 15, purchaseCashBaseDate: '2026-08-01', saleCashBaseDate: '2026-08-01' },
     ]
     const result = buildReportingAnalytics(contexts)
     expect(result.portfolio).toEqual([expect.objectContaining({
-      dealId: deal.id, quantity: '17000.000', revenueAmount: '1479000.00', purchaseCostAmount: '1207000.00', freightCostAmount: '136000.00',
+      dealId: deal.id, quantityUnit: '吨', quantity: '17000.000', revenueAmount: '1479000.00', purchaseCostAmount: '1207000.00', freightCostAmount: '136000.00',
       contributionMarginAmount: '136000.00', marginRate: '9.20', unitMargin: '8.00', health: 'healthy',
+      cashOccupation: expect.objectContaining({ currency: 'CNY', peakAmount: '1207000.00', peakDate: '2026-08-01', coverage: 'partial' }),
     })])
-    expect(result.marginTrend).toEqual([{ date: '2026-08-01', currency: 'CNY', quantity: '17000.000', contributionMarginAmount: '136000.00', unitMargin: '8.00' }])
+    expect(result.marginTrend).toEqual([{ date: '2026-08-01', currency: 'CNY', quantityUnit: '吨', quantity: '17000.000', contributionMarginAmount: '136000.00', unitMargin: '8.00' }])
+  })
+
+  it('keeps current-progress quantities in separate rows when frozen units differ', () => {
+    const common = { deal, currency: 'CNY' as const, purchasePaymentDays: 0, salePaymentDays: 10, purchaseCashBaseDate: '2026-08-01', saleCashBaseDate: '2026-08-01' }
+    const result = buildReportingAnalytics([
+      { ...common, execution: execution('e-ton', '2026-08-01', '1.000', '100.00', '80.00', '0.00', '0.00', '20.00'), quantityUnit: '吨' },
+      { ...common, execution: execution('e-box', '2026-08-01', '2.000', '200.00', '160.00', '0.00', '0.00', '40.00'), quantityUnit: '箱' },
+    ])
+    expect(result.portfolio).toHaveLength(2)
+    expect(result.portfolio).toEqual(expect.arrayContaining([
+      expect.objectContaining({ quantityUnit: '吨', quantity: '1.000', cashOccupation: expect.objectContaining({ peakAmount: '240.00', peakDate: '2026-08-01' }) }),
+      expect.objectContaining({ quantityUnit: '箱', quantity: '2.000', cashOccupation: expect.objectContaining({ peakAmount: '240.00', peakDate: '2026-08-01' }) }),
+    ]))
+    expect(result.marginTrend).toEqual(expect.arrayContaining([
+      expect.objectContaining({ quantityUnit: '吨', quantity: '1.000', unitMargin: '20.00' }),
+      expect.objectContaining({ quantityUnit: '箱', quantity: '2.000', unitMargin: '20.00' }),
+    ]))
+  })
+
+  it('does not present row-level cash occupation when a core cash timing is missing', () => {
+    const result = buildReportingAnalytics([{
+      execution: execution('e-untimed', '2026-08-01', '1.000', '100.00', '80.00', '0.00', '0.00', '20.00'),
+      deal,
+      currency: 'CNY',
+      quantityUnit: '吨',
+      purchasePaymentDays: null,
+      salePaymentDays: 0,
+      purchaseCashBaseDate: '2026-08-01',
+      saleCashBaseDate: '2026-08-01',
+    }])
+    expect(result.portfolio[0]!.cashOccupation).toMatchObject({ coverage: 'unavailable', peakAmount: null, peakDate: null })
+    expect(result.portfolio[0]!.cashOccupation.warnings).toContain('部分采购成本缺少冻结的付款账期，未纳入预计峰值现金占用')
+  })
+
+  it('builds a full-cycle contract projection while requiring an execution plan for cash occupation', () => {
+    const rows = buildFullCyclePortfolio([deal], [
+      contract('purchase-1', 'purchase', '100.000', '80.00', '100.00'),
+      contract('sale-1', 'sale', '100.000', '100.00', '50.00'),
+    ])
+    expect(rows).toEqual([expect.objectContaining({
+      dealId: deal.id,
+      currency: 'CNY',
+      quantityUnit: '吨',
+      purchaseQuantity: '100.000',
+      saleQuantity: '100.000',
+      revenueAmount: '10000.00',
+      purchaseCostAmount: '8000.00',
+      directCostAmount: '150.00',
+      contributionMarginAmount: '1850.00',
+      marginRate: '18.50',
+      health: 'healthy',
+      coverage: 'partial',
+      cashOccupation: { currency: 'CNY', peakAmount: null, peakDate: null, coverage: 'execution_plan_required', warnings: ['缺少分批执行计划，暂不计算全周期最大资金占用'] },
+    })])
+    expect(rows[0]!.warnings).toContain('尚未登记计划运费，合同口径毛利未包含执行运费')
+  })
+
+  it('does not invent full-cycle income or margin while one contract direction is missing', () => {
+    const rows = buildFullCyclePortfolio([deal], [contract('purchase-1', 'purchase', '100.000', '80.00', '0.00')])
+    expect(rows[0]).toMatchObject({ revenueAmount: null, purchaseCostAmount: '8000.00', contributionMarginAmount: null, marginRate: null, health: null, coverage: 'partial' })
+    expect(rows[0]!.warnings).toContain('缺少已生效销售合同')
   })
 
   it('nets same-day Shanghai calendar cash events and reports excluded untimed costs as partial coverage', () => {
     const contexts = [
-      { execution: execution('e1', '2026-08-01', '10.000', '1000.00', '800.00', '50.00', '20.00', '130.00'), deal, currency: 'CNY' as const, purchasePaymentDays: 0, salePaymentDays: 15, purchaseCashBaseDate: '2026-08-01', saleCashBaseDate: '2026-08-01' },
-      { execution: execution('e2', '2026-08-16', '5.000', '500.00', '400.00', '0.00', '0.00', '100.00'), deal, currency: 'CNY' as const, purchasePaymentDays: 0, salePaymentDays: 0, purchaseCashBaseDate: '2026-08-16', saleCashBaseDate: '2026-08-16' },
+      { execution: execution('e1', '2026-08-01', '10.000', '1000.00', '800.00', '50.00', '20.00', '130.00'), deal, currency: 'CNY' as const, quantityUnit: '吨', purchasePaymentDays: 0, salePaymentDays: 15, purchaseCashBaseDate: '2026-08-01', saleCashBaseDate: '2026-08-01' },
+      { execution: execution('e2', '2026-08-16', '5.000', '500.00', '400.00', '0.00', '0.00', '100.00'), deal, currency: 'CNY' as const, quantityUnit: '吨', purchasePaymentDays: 0, salePaymentDays: 0, purchaseCashBaseDate: '2026-08-16', saleCashBaseDate: '2026-08-16' },
     ]
     const cash = calculateEstimatedPeakCashOccupation(contexts)
     expect(cash).toMatchObject({ coverage: 'partial', peakAmount: '800.00', peakDate: '2026-08-01', observationStartDate: '2026-08-01', observationEndDate: '2026-08-16' })
@@ -90,7 +162,7 @@ describe('Richer reporting analytics', () => {
 
   it('keeps coverage partial while structured special-order cash events cannot be recorded', () => {
     const cash = calculateEstimatedPeakCashOccupation([
-      { execution: execution('e1', '2026-08-01', '1.000', '100.00', '80.00'), deal, currency: 'CNY', purchasePaymentDays: 0, salePaymentDays: 0, purchaseCashBaseDate: '2026-08-01', saleCashBaseDate: '2026-08-01' },
+      { execution: execution('e1', '2026-08-01', '1.000', '100.00', '80.00'), deal, currency: 'CNY', quantityUnit: '吨', purchasePaymentDays: 0, salePaymentDays: 0, purchaseCashBaseDate: '2026-08-01', saleCashBaseDate: '2026-08-01' },
     ])
     expect(cash).toMatchObject({ coverage: 'partial', peakAmount: '0.00', peakDate: null, observationStartDate: '2026-08-01', observationEndDate: '2026-08-01', peakComponents: [] })
     expect(cash.timeline).toEqual([{ date: '2026-08-01', netFlowAmount: '20.00', cumulativePosition: '20.00' }])

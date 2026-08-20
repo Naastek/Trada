@@ -14,7 +14,7 @@ The capacity in which a Party participates in a transaction: Customer, Supplier,
 
 ## Trade Deal
 
-The internal business folder that groups related purchase and sale Legal Contracts. A Trade Deal belongs to one Customer Group and owns an automatically generated identifier, Product, Category, Owner, and lifecycle status. It does not own quantity, price, tax, payment, delivery-price basis, execution dates, or Direct Costs; those commercial facts belong to Legal Contracts.
+The internal business folder that groups related Legal Contracts and their Back-to-Back Relationships. A Trade Deal belongs to one Customer Group and owns an automatically generated identifier, Product, Category, Owner, and lifecycle status. It does not own quantity, price, tax, payment, delivery-price basis, execution dates, or Direct Costs; those commercial facts belong to Legal Contracts.
 
 ## Legal Contract
 
@@ -44,6 +44,11 @@ The Supplier-facing Legal Contract side of a Trade Deal.
 
 The Customer-facing Legal Contract side of a Trade Deal.
 
+## Back-to-Back Relationship
+
+An explicit confirmation that one Purchase Legal Contract and one Sale Legal Contract under the same Trade Deal belong to the same upstream-downstream business chain. Relationships are many-to-many; they do not merge contracts or erase either contract's independent evidence.
+_Avoid_: Inferring a relationship from matching dates, treating an Execution as the relationship
+
 ## Direct Cost
 
 A non-freight cost owned by one Legal Contract revision and allocated to Executions for profit evidence. A Direct Cost never belongs directly to a Trade Deal.
@@ -68,7 +73,7 @@ The Richer user accountable for a Trade Deal. A Sales user can access only Trade
 
 ## Execution
 
-One actual pickup or delivery performed under a Trade Deal, with an execution date and quantity. A new Execution explicitly selects one Effective purchase Legal Contract and one Effective sale Legal Contract, freezes both current revision identifiers, and consumes that one-to-one contract pair's quantity. A contract already used in one pair cannot be silently reused with another counterpart.
+One actual pickup or delivery performed under a Trade Deal, with an execution date and quantity. A new Execution selects one confirmed Back-to-Back Relationship, freezes both contracts' current revision identifiers, and consumes that relationship's quantity without preventing either contract from participating in other relationships.
 
 ## Freight Order
 

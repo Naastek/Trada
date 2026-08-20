@@ -18,6 +18,7 @@ describe('Richer PostgreSQL persistence contract', () => {
   const dealCustomerMigration = readFileSync(fileURLToPath(new URL('../drizzle/0014_bitter_night_thrasher.sql', import.meta.url)), 'utf8').toLowerCase()
   const frameworkRecoveryMigration = readFileSync(fileURLToPath(new URL('../drizzle/0019_recover-framework-contract-structure.sql', import.meta.url)), 'utf8').toLowerCase()
   const contractPricingMigration = readFileSync(fileURLToPath(new URL('../drizzle/0020_melodic_wither.sql', import.meta.url)), 'utf8').toLowerCase()
+  const contractLinkMigration = readFileSync(fileURLToPath(new URL('../drizzle/0022_faithful_firebird.sql', import.meta.url)), 'utf8').toLowerCase()
   const repository = readFileSync(fileURLToPath(new URL('./postgresBusinessRepository.ts', import.meta.url)), 'utf8').toLowerCase()
 
   it('uses exact numeric columns, immutable evidence tables, and indexed foreign keys', () => {
@@ -69,6 +70,13 @@ describe('Richer PostgreSQL persistence contract', () => {
     expect(contractPricingMigration).toContain('add column "total_amount" numeric(18, 2)')
     expect(contractPricingMigration).toContain('set "quantity_unit" = "product"."unit"')
     expect(contractPricingMigration).not.toMatch(/drop table|drop column|truncate |delete from/)
+    expect(contractLinkMigration).toContain('create table "contract_links"')
+    expect(contractLinkMigration).toContain('create unique index "uq_contract_links_pair"')
+    expect(contractLinkMigration).toContain('("purchase_contract_id","sale_contract_id")')
+    expect(contractLinkMigration).toContain('insert into "contract_links"')
+    expect(contractLinkMigration).toContain('from "executions"')
+    expect(contractLinkMigration).toContain('on conflict ("purchase_contract_id", "sale_contract_id") do nothing')
+    expect(contractLinkMigration).not.toMatch(/drop table|drop column|truncate |delete from/)
     expect([contractCommercialMigration, executionContractMigration, executionEvidenceMigration, snapshotSourceMigration, dealCustomerMigration].join('\n')).not.toMatch(/drop table|drop column|truncate /)
   })
 
@@ -84,6 +92,7 @@ describe('Richer PostgreSQL persistence contract', () => {
     expect(repository).toContain('order by id for update')
     expect(repository).toContain("'revenueamount',ps.revenue_amount::text")
     expect(repository).toContain('select d.id,d.root_document_id,d.version from contract_document_heads h join documents d on d.id=h.document_id where h.contract_id=$1 for update')
+    expect(repository).toContain('select 1 from contract_links where purchase_contract_id=$1 and sale_contract_id=$2 for key share')
     expect(repository).toContain('insert into contract_document_heads(contract_id,document_id,updated_at)')
     expect(repository).toContain('normalizedreportingfilters(filters)')
     expect(repository).toContain('customerpartyid === customerpartyid')

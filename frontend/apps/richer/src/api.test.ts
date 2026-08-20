@@ -79,6 +79,21 @@ describe('Richer API adapter', () => {
     await richerApi.deleteLegalContract('lc-1')
     expect(fetch).toHaveBeenNthCalledWith(5, '/trada/richer/api/legal-contracts/lc-1', expect.objectContaining({ method: 'DELETE' }))
   })
+  it('lists, creates, and deletes explicit back-to-back contract relationships', async () => {
+    const fetch = vi.fn((_input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method === 'POST') return json({ contractLink: { id: 'cl-1', dealId: 'd-1', purchaseContractId: 'pc-1', saleContractId: 'sc-1' } }, 201)
+      if (init?.method === 'DELETE') return Promise.resolve(new Response(null, { status: 204 }))
+      return json({ contractLinks: [{ id: 'cl-1', dealId: 'd-1', purchaseContractId: 'pc-1', saleContractId: 'sc-1' }] })
+    })
+    vi.stubGlobal('fetch', fetch)
+    const { richerApi } = await import('./api')
+    await expect(richerApi.contractLinks()).resolves.toHaveLength(1)
+    await richerApi.createContractLink({ purchaseContractId: 'pc-1', saleContractId: 'sc-1' })
+    await richerApi.deleteContractLink('cl-1')
+    expect(fetch).toHaveBeenNthCalledWith(1, '/trada/richer/api/contract-links', expect.any(Object))
+    expect(fetch).toHaveBeenNthCalledWith(2, '/trada/richer/api/contract-links', expect.objectContaining({ method: 'POST', body: JSON.stringify({ purchaseContractId: 'pc-1', saleContractId: 'sc-1' }) }))
+    expect(fetch).toHaveBeenNthCalledWith(3, '/trada/richer/api/contract-links/cl-1', expect.objectContaining({ method: 'DELETE' }))
+  })
   it('creates customer groups as the business rollup identity', async () => {
     const fetch = vi.fn(() => json({ customerGroup: { id: 'group-1', name: '华东客户集团' } }, 201)); vi.stubGlobal('fetch', fetch)
     const { richerApi } = await import('./api')

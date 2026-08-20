@@ -224,6 +224,7 @@ describe.skipIf(!enabled)('Richer PostgreSQL restart persistence', () => {
       await repository.insertDocument({ fileName: `${contract.contractNumber}.pdf`, mimeType: 'application/pdf', byteSize: 10, sha256: `${contract.id}-main`, storageKey: `${contract.id}-main`, linkedType: 'legal_contract', linkedId: contract.id, ownerAuthUserId: actor.authUserId, documentKind: 'main_contract' }, actor)
       await repository.activateLegalContract(contract.id, actor)
     }
+    await repository.createContractLink({ purchaseContractId: purchase.id, saleContractId: sale.id }, actor)
     for (let index = 1; index <= 3; index += 1) {
       await repository.createExecution({ dealId: deal.id, purchaseContractId: purchase.id, saleContractId: sale.id, executionDate: `2026-08-1${index}`, quantity: '1', idempotencyKey: `pg-total-${suffix}-${index}` }, actor)
     }
@@ -279,6 +280,8 @@ describe.skipIf(!enabled)('Richer PostgreSQL restart persistence', () => {
       await request(app).post('/api/documents').send({ fileName: `${contract.contractNumber}.pdf`, mimeType: 'application/pdf', base64: Buffer.from('%PDF-integration').toString('base64'), linkedType: 'legal_contract', linkedId: contract.id, documentKind: 'main_contract' }).expect(201)
       await request(app).post(`/api/legal-contracts/${contract.id}/activate`).expect(200)
     }
+    const contractLink = (await request(app).post('/api/contract-links').send({ purchaseContractId: purchase.id, saleContractId: sale.id }).expect(201)).body.contractLink
+    expect((await request(app).get('/api/contract-links').expect(200)).body.contractLinks).toContainEqual(expect.objectContaining({ id: contractLink.id, purchaseContractId: purchase.id, saleContractId: sale.id }))
     await pool.query('update trade_deals set customer_party_id=null,customer_group_id=null where id=$1', [deal.id])
     await expect(firstRepository.createExecution({ dealId: deal.id, purchaseContractId: purchase.id, saleContractId: sale.id, executionDate: '2026-08-05', quantity: '1', idempotencyKey: `unbound-order-${suffix}` }, actor)).rejects.toMatchObject({ status: 409 })
     await expect(firstRepository.createSettlementPeriod({ dealId: deal.id, contractId: sale.id, direction: 'receivable', periodStart: '2026-08-01', periodEnd: '2026-08-15' }, actor)).rejects.toMatchObject({ status: 409 })

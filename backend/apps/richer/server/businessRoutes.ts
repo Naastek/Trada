@@ -323,11 +323,23 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
     await repository.deleteDeal(requiredString(request.params.id, 'id'), requireRicherActor(request))
     response.status(204).end()
   })
+  router.post('/trade-deals/:id/archive', async (request: RicherAuthenticatedRequest, response) => {
+    response.json({ tradeDeal: await repository.archiveDeal(requiredString(request.params.id, 'id'), requireRicherActor(request)) })
+  })
   router.get('/executions', async (request: RicherAuthenticatedRequest, response) => response.json({ executions: await repository.listExecutions(requireRicherActor(request), typeof request.query.dealId === 'string' ? request.query.dealId : undefined) }))
   router.post('/executions', async (request: RicherAuthenticatedRequest, response) => response.status(201).json({ execution: await repository.createExecution(parseExecution(request), requireRicherActor(request)) }))
   router.get('/freight-orders', async (request: RicherAuthenticatedRequest, response) => response.json({ freightOrders: await repository.listFreight(requireRicherActor(request)) }))
   router.post('/freight-orders', async (request: RicherAuthenticatedRequest, response) => response.status(201).json({ freightOrder: await repository.createFreight(parseFreight(request), requireRicherActor(request)) }))
   router.get('/legal-contracts', async (request: RicherAuthenticatedRequest, response) => response.json({ legalContracts: await repository.listLegalContracts(requireRicherActor(request), typeof request.query.dealId === 'string' ? request.query.dealId : undefined) }))
+  router.get('/contract-links', async (request: RicherAuthenticatedRequest, response) => response.json({ contractLinks: await repository.listContractLinks(requireRicherActor(request), typeof request.query.dealId === 'string' ? request.query.dealId : undefined) }))
+  router.post('/contract-links', async (request: RicherAuthenticatedRequest, response) => {
+    const body = objectValue(request.body)
+    response.status(201).json({ contractLink: await repository.createContractLink({ purchaseContractId: stringValue(body.purchaseContractId, 'purchaseContractId')!, saleContractId: stringValue(body.saleContractId, 'saleContractId')! }, requireRicherActor(request)) })
+  })
+  router.delete('/contract-links/:id', async (request: RicherAuthenticatedRequest, response) => {
+    await repository.deleteContractLink(requiredString(request.params.id, 'id'), requireRicherActor(request))
+    response.status(204).end()
+  })
   router.post('/contract-recognitions', async (request: RicherAuthenticatedRequest, response) => {
     const actor = requireRicherActor(request)
     if (!await recognitionIsConfigured(contractRecognizer)) throw new HttpError(503, '千问合同识别尚未配置')
@@ -384,6 +396,7 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
     }
   })
   router.post('/legal-contracts/:id/activate', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireSettlement(actor); response.json({ legalContract: await repository.activateLegalContract(requiredString(request.params.id, 'id'), actor) }) })
+  router.post('/legal-contracts/:id/deactivate', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireSettlement(actor); response.json({ legalContract: await repository.deactivateLegalContract(requiredString(request.params.id, 'id'), actor) }) })
   router.delete('/legal-contracts/:id', async (request: RicherAuthenticatedRequest, response) => {
     await repository.deleteLegalContract(requiredString(request.params.id, 'id'), requireRicherActor(request))
     await runPendingDocumentCleanup(repository, storage)
