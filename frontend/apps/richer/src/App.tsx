@@ -12,6 +12,7 @@ import {
 import { createPortal } from "react-dom";
 import {
   Activity,
+  Archive,
   BarChart3,
   BookOpenCheck,
   Building2,
@@ -34,7 +35,6 @@ import {
   PassAuthRedirectScreen,
 } from "@trada/ui/authScreens";
 import { Button, IconButton, TextAction } from "@trada/ui/controls";
-import { ChoiceSelectControl } from "@trada/ui/choiceSelect";
 import {
   CheckboxField,
   DisplayField,
@@ -1035,7 +1035,7 @@ function ViewContent({
 }) {
   if (view === "tasks")
     return <TaskCenterView boot={boot} onNavigate={onNavigate} />;
-  if (view === "business") return <DealsView boot={boot} onNavigate={onNavigate} onOpen={onOpen} />;
+  if (view === "business") return <DealsView boot={boot} onNavigate={onNavigate} onOpen={onOpen} onReload={onReload} />;
   if (view === "contracts") return <ContractsView boot={boot} onOpen={onOpen} onReload={onReload} />;
   if (view === "operations") return <OperationsView boot={boot} />;
   if (view === "settlements")
@@ -1624,10 +1624,12 @@ function DealsView({
   boot,
   onNavigate,
   onOpen,
+  onReload,
 }: {
   boot: Bootstrap;
   onNavigate: (view: View) => void;
   onOpen: (selection: Selection) => void;
+  onReload: () => void;
 }) {
   const [query, setQuery] = useState("");
   const deferredQuery = useDeferredValue(query.trim().toLowerCase());
@@ -1647,6 +1649,7 @@ function DealsView({
         query={query}
         onNavigate={onNavigate}
         onOpen={onOpen}
+        onReload={onReload}
         onQueryChange={setQuery}
       />
     </Stack>
@@ -1689,6 +1692,7 @@ function BusinessAnalysisPanel({
   query,
   onNavigate,
   onOpen,
+  onReload,
   onQueryChange,
 }: {
   boot: Bootstrap;
@@ -1696,9 +1700,9 @@ function BusinessAnalysisPanel({
   query: string;
   onNavigate: (view: View) => void;
   onOpen: (selection: Selection) => void;
+  onReload: () => void;
   onQueryChange: (value: string) => void;
 }) {
-  const [selectedContractId, setSelectedContractId] = useState("");
   const [actionMenu, setActionMenu] = useState<{
     deal: TradeDeal;
     anchor: HTMLElement;
@@ -1706,6 +1710,7 @@ function BusinessAnalysisPanel({
     top: number;
   } | null>(null);
   const actionMenuRef = useRef<HTMLDivElement | null>(null);
+  const { confirm, confirmDialog } = useConfirmDialog();
   const rows = deals.flatMap<{ deal: TradeDeal; analysis: PortfolioHealthRow | null }>((deal) => {
     const analyses = boot.reporting.portfolio.filter((item) => item.dealId === deal.id);
     return analyses.length > 0
@@ -1714,13 +1719,10 @@ function BusinessAnalysisPanel({
   });
   const healthLabel = { healthy: "健康", thin: "薄利", loss: "亏损" } as const;
   const canCreateContract = (deal: TradeDeal) => deal.status === "active" && boot.capabilities.manageContracts;
-  const canEditBusiness = boot.capabilities.createDeals;
-  const canOpenActions = (deal: TradeDeal) => canCreateContract(deal) || canEditBusiness;
-  const selectedContract = boot.legalContracts.find((contract) => contract.id === selectedContractId) ?? null;
-  const contractOptions = boot.legalContracts.map((contract) => ({
-    value: contract.id,
-    label: `${contract.direction === "purchase" ? "采购" : "销售"} · ${contract.contractNumber} · ${labelOfDeal(boot.deals, contract.dealId)} · ${contract.status === "effective" ? "已生效" : contract.status === "draft" ? "草稿" : "已终止"}`,
-  }));
+  const canManageBusiness = boot.capabilities.createDeals;
+  const canEditBusiness = (deal: TradeDeal) => deal.status === "active" && canManageBusiness;
+  const contractsForDeal = (deal: TradeDeal) => boot.legalContracts.filter((contract) => contract.dealId === deal.id);
+  const canOpenActions = (deal: TradeDeal) => canCreateContract(deal) || canManageBusiness || contractsForDeal(deal).length > 0;
   const closeActionMenu = useCallback((restoreFocus = true) => {
     const anchor = actionMenu?.anchor ?? null;
     setActionMenu(null);
@@ -1737,8 +1739,9 @@ function BusinessAnalysisPanel({
       return;
     }
     const rect = anchor.getBoundingClientRect();
-    const width = Math.min(248, Math.max(220, window.innerWidth - 16));
-    const estimatedHeight = canCreateContract(deal) && canEditBusiness ? 134 : 92;
+    const width = Math.min(380, Math.max(280, window.innerWidth - 16));
+    const actionCount = Number(canCreateContract(deal)) + Number(canEditBusiness(deal));
+    const estimatedHeight = Math.min(520, 170 + actionCount * 48 + 48 + Math.max(1, contractsForDeal(deal).length) * 58);
     const pointerX = event && event.clientX > 0 ? event.clientX : rect.left;
     const pointerY = event && event.clientY > 0 ? event.clientY : rect.bottom;
     const left = Math.max(8, Math.min(pointerX, window.innerWidth - width - 8));
@@ -1773,6 +1776,41 @@ function BusinessAnalysisPanel({
       window.removeEventListener("scroll", onViewportChange, true);
     };
   }, [actionMenu, closeActionMenu]);
+  const archiveBusiness = async (deal: TradeDeal) => {
+    closeActionMenu(false);
+    const confirmed = await confirm({
+      title: "确认归档业务",
+      message: `确定归档业务“${deal.code}”吗？`,
+      impact: ["合同、订单、对账和文件会完整保留。", "归档后业务只读，不能再新增合同、订单或修改业务资料。"],
+      confirmLabel: "确认归档",
+    });
+    if (!confirmed) return;
+    try {
+      await richerApi.archiveDeal(deal.id);
+      notify("业务已归档", "success");
+      onReload();
+    } catch (cause) {
+      notify(errorMessage(cause), "error");
+    }
+  };
+  const deleteBusiness = async (deal: TradeDeal) => {
+    closeActionMenu(false);
+    const confirmed = await confirm({
+      title: "确认删除业务",
+      message: `确定删除业务“${deal.code}”吗？`,
+      impact: ["仅完全没有条款、合同、订单、对账或文件的空业务可以删除。", "删除后不可恢复；如需保留历史，请选择归档业务。"],
+      confirmLabel: "确认删除",
+    });
+    if (!confirmed) return;
+    try {
+      await richerApi.deleteDeal(deal.id);
+      notify("业务已删除", "success");
+      onReload();
+    } catch (cause) {
+      notify(errorMessage(cause), "error");
+    }
+  };
+  const actionMenuContracts = actionMenu ? contractsForDeal(actionMenu.deal) : [];
   const menu = actionMenu && typeof document !== "undefined" ? createPortal(
     <div
       aria-label={`业务 ${actionMenu.deal.code} 操作`}
@@ -1801,33 +1839,60 @@ function BusinessAnalysisPanel({
             新建合同
           </Button>
         ) : null}
-        {canEditBusiness ? (
+        {canEditBusiness(actionMenu.deal) ? (
           <Button variant="secondary" onClick={() => { const deal = actionMenu.deal; closeActionMenu(false); onOpen({ kind: "dealEdit", deal }); }}>
             编辑业务
           </Button>
         ) : null}
       </div>
+      <div className="richer-business-row-menu__contracts">
+        <strong>合同列表 · {actionMenuContracts.length} 份</strong>
+        {actionMenuContracts.length ? (
+          <div className="richer-business-row-menu__contract-list">
+            {actionMenuContracts.map((contract) => (
+              <Button
+                aria-label={`查看${contract.direction === "purchase" ? "采购" : "销售"}合同 ${contract.contractNumber}`}
+                className="richer-business-row-menu__contract"
+                key={contract.id}
+                variant="secondary"
+                onClick={() => { closeActionMenu(false); onNavigate("contracts"); }}
+              >
+                <span>
+                  <strong>{contract.direction === "purchase" ? "采购合同" : "销售合同"} · {contract.contractNumber}</strong>
+                  <small>{labelOfParty(boot.parties, contract.partyId)}</small>
+                </span>
+                <Status tone={contract.status === "effective" ? "positive" : contract.status === "draft" ? "warning" : "neutral"}>
+                  {contract.status === "effective" ? "已生效" : contract.status === "draft" ? "草稿" : contract.status === "expired" ? "已到期" : contract.status === "archived" ? "已归档" : "已终止"}
+                </Status>
+              </Button>
+            ))}
+          </div>
+        ) : <p>该业务暂无合同</p>}
+      </div>
+      {canManageBusiness ? (
+        <div className="richer-business-row-menu__lifecycle">
+          <strong>业务状态</strong>
+          {actionMenu.deal.status === "active" ? (
+            <>
+              <p>归档保留全部历史；删除仅适用于误建的空业务。</p>
+              <div>
+                <Button icon={<Archive size={15} />} variant="secondary" onClick={() => void archiveBusiness(actionMenu.deal)}>归档业务</Button>
+                <Button icon={<Trash2 size={15} />} variant="danger" onClick={() => void deleteBusiness(actionMenu.deal)}>删除业务</Button>
+              </div>
+            </>
+          ) : <p>该业务已归档，只能查看历史合同和经营记录。</p>}
+        </div>
+      ) : null}
     </div>,
     document.body,
   ) : null;
   return (
+    <>
     <Panel
       title="业务经营分析"
       hint="按已登记订单的冻结合同条款和成本快照汇总；尚未登记订单时不预估利润"
       actions={
         <div className="richer-header-tools">
-          <ChoiceSelectControl
-            ariaLabel="选择合同情况"
-            disabled={contractOptions.length === 0}
-            label="合同情况"
-            selectedValues={selectedContract ? [selectedContract.id] : []}
-            onSelectedValuesChange={(values) => setSelectedContractId(values[0] ?? "")}
-            options={contractOptions}
-            allLabel={contractOptions.length ? "选择合同查看" : "暂无合同"}
-            sortOptions={false}
-            wrapOptionLabels
-            rootClassName="choice-select richer-contract-situation-select"
-          />
           <SearchField
             ariaLabel="搜索业务台账"
             placeholder="搜索客户、编码、品名或负责人"
@@ -1904,58 +1969,10 @@ function BusinessAnalysisPanel({
           })}
         </tbody>
       </Table>
-      {selectedContract ? (
-        <ContractSituationDetail
-          boot={boot}
-          contract={selectedContract}
-          onNavigate={() => onNavigate("contracts")}
-        />
-      ) : null}
       {menu}
     </Panel>
-  );
-}
-
-function ContractSituationDetail({
-  boot,
-  contract,
-  onNavigate,
-}: {
-  boot: Bootstrap;
-  contract: LegalContract;
-  onNavigate: () => void;
-}) {
-  const documents = boot.documents.filter((document) => document.linkedType === "legal_contract" && document.linkedId === contract.id);
-  const hasCurrentMain = documents.some((document) => document.documentKind === "main_contract" && document.isCurrent);
-  const linkedContracts = boot.contractLinks.filter((link) => link.purchaseContractId === contract.id || link.saleContractId === contract.id).length;
-  const statusLabel = contract.status === "effective" ? "已生效" : contract.status === "draft" ? "草稿" : "已终止";
-  const statusTone = contract.status === "effective" ? "positive" : contract.status === "draft" ? "warning" : "neutral";
-  const pricing = contract.quantity
-    ? contract.pricingMode === "total_amount"
-      ? `${formatQuantity(contract.quantity)} ${contract.quantityUnit ?? ""} · 总价 ${formatAmount(contract.totalAmount, contract.currency ?? "CNY")}`
-      : `${formatQuantity(contract.quantity)} ${contract.quantityUnit ?? ""} × ${formatAmount(contract.unitPrice, contract.currency ?? "CNY")}`
-    : "价格条款待补";
-  return (
-    <section className="richer-contract-situation" aria-label={`合同情况 ${contract.contractNumber}`}>
-      <div className="richer-contract-situation__header">
-        <div>
-          <span className="richer-cell-muted">{contract.direction === "purchase" ? "采购合同" : "销售合同"}</span>
-          <strong>{contract.contractNumber}</strong>
-        </div>
-        <div className="richer-contract-situation__actions">
-          <Status tone={statusTone}>{statusLabel}</Status>
-          <TextAction onClick={onNavigate}>前往合同台账查看资料链</TextAction>
-        </div>
-      </div>
-      <dl className="richer-contract-situation__facts">
-        <div><dt>关联业务</dt><dd>{labelOfDeal(boot.deals, contract.dealId)}</dd></div>
-        <div><dt>签约双方</dt><dd>{labelOfOwnEntity(boot.ownEntities, contract.ownEntityId)} / {labelOfParty(boot.parties, contract.partyId)}</dd></div>
-        <div><dt>合同结构</dt><dd>{contract.contractStructure === "framework" ? "框架合同" : "完整合同"} · 当前 v{contract.currentRevision}</dd></div>
-        <div><dt>商业条款</dt><dd>{pricing}</dd></div>
-        <div><dt>有效期</dt><dd>{contract.effectiveDate || "未填写"} 至 {contract.expiryDate || "未填写"}</dd></div>
-        <div><dt>完整性</dt><dd>{hasCurrentMain ? "已有当前正式主件" : "缺少当前正式主件"} · {documents.length} 份资料 · {linkedContracts} 个背靠背关系</dd></div>
-      </dl>
-    </section>
+    {confirmDialog}
+    </>
   );
 }
 
@@ -2018,11 +2035,12 @@ function ContractsView({ boot, onOpen, onReload }: { boot: Bootstrap; onOpen: (s
                 {boot.capabilities.uploadDocuments ? <TextAction onClick={() => onOpen(currentMain ? { kind: "contractRevision", contract: row, document: currentMain } : { kind: "contractFile", contract: row })}>{currentMain ? "更新正式合同文件" : "上传正式合同文件"}</TextAction> : null}
                 {boot.capabilities.uploadDocuments ? <TextAction onClick={() => onOpen({ kind: "document", contract: row })}>上传订单、对账单及其他附件</TextAction> : null}
                 {boot.capabilities.settle && row.status === "draft" ? <TextAction onClick={async () => { try { await richerApi.activateLegalContract(row.id); notify("合同已启用", "success"); onReload(); } catch (cause) { notify(errorMessage(cause), "error"); } }}>启用</TextAction> : null}
-                {boot.capabilities.manageContracts && row.status === "draft" ? <TextAction onClick={async () => {
+                {boot.capabilities.manageContracts && row.status === "draft" ? <Button icon={<Trash2 size={15} />} variant="danger" onClick={async () => {
                   const confirmed = await confirm({ title: "确认删除合同", message: `确定删除草稿合同“${row.contractNumber}”吗？`, impact: ["合同草稿、修订记录和已上传资料会一并删除，且不可恢复。", "已启用或已有订单、对账证据的合同不能删除。"], confirmLabel: "确认删除" });
                   if (!confirmed) return;
                   try { await richerApi.deleteLegalContract(row.id); notify("合同已删除", "success"); onReload(); } catch (cause) { notify(errorMessage(cause), "error"); }
-                }}>删除合同</TextAction> : null}
+                }}>删除草稿合同</Button> : null}
+                {boot.capabilities.manageContracts && row.status !== "draft" ? <span className="richer-action-explanation">已启用合同不可删除，须保留历史</span> : null}
                 {!boot.capabilities.manageContracts && !boot.capabilities.uploadDocuments && !boot.capabilities.settle ? <span className="richer-cell-muted">只读</span> : null}
               </div></td>
             </tr>;

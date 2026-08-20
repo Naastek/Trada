@@ -196,14 +196,7 @@ describe('Richer management accounting workspace', () => {
     expect(within(analysis).getByText('进行中')).toBeInTheDocument()
     expect(within(analysis).getByText('健康')).toBeInTheDocument()
     expect(within(analysis).getByText('负责人：林可')).toBeInTheDocument()
-    expect(screen.getByRole('combobox', { name: '选择合同情况' })).toHaveTextContent('选择合同查看')
-    fireEvent.click(screen.getByRole('combobox', { name: '选择合同情况' }))
-    fireEvent.click(screen.getByRole('option', { name: /采购 · PO-001 · 广州客户集团 · 铜精矿 · 标准铜精矿 · 草稿/ }))
-    const contractSituation = screen.getByRole('region', { name: '合同情况 PO-001' })
-    expect(contractSituation).toHaveTextContent('上海自营 / 上海供应商')
-    expect(contractSituation).toHaveTextContent('完整合同 · 当前 v1')
-    expect(contractSituation).toHaveTextContent('缺少当前正式主件 · 0 份资料 · 0 个背靠背关系')
-    expect(within(contractSituation).getByRole('button', { name: '前往合同台账查看资料链' })).toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: '选择合同情况' })).not.toBeInTheDocument()
     const businessRow = getBusinessAnalysisRow()
     expect(businessRow).toHaveAttribute('aria-haspopup', 'dialog')
     expect(businessRow).toHaveAttribute('tabindex', '0')
@@ -214,7 +207,7 @@ describe('Richer management accounting workspace', () => {
     fireEvent.change(screen.getByRole('searchbox', { name: '搜索业务台账' }), { target: { value: '不存在的业务' } })
     expect(await within(analysis).findByText('没有匹配的业务')).toBeInTheDocument()
     fireEvent.change(screen.getByRole('searchbox', { name: '搜索业务台账' }), { target: { value: '' } })
-    fireEvent.click(getBusinessAnalysisRow()); const actionMenu = await screen.findByRole('dialog', { name: '业务 TD-001 操作' }); expect(within(actionMenu).getByRole('button', { name: '新建合同' })).toBeInTheDocument(); expect(within(actionMenu).getByRole('button', { name: '编辑业务' })).toBeInTheDocument(); expect(within(actionMenu).queryByText(/TD-001|广州客户集团/)).not.toBeInTheDocument()
+    fireEvent.click(getBusinessAnalysisRow()); const actionMenu = await screen.findByRole('dialog', { name: '业务 TD-001 操作' }); expect(within(actionMenu).getByRole('button', { name: '新建合同' })).toBeInTheDocument(); expect(within(actionMenu).getByRole('button', { name: '编辑业务' })).toBeInTheDocument(); expect(within(actionMenu).getByText('合同列表 · 1 份')).toBeInTheDocument(); expect(within(actionMenu).getByRole('button', { name: '查看采购合同 PO-001' })).toHaveTextContent('上海供应商'); expect(within(actionMenu).getByRole('button', { name: '查看采购合同 PO-001' })).toHaveTextContent('草稿'); expect(within(actionMenu).queryByText(/TD-001|广州客户集团/)).not.toBeInTheDocument()
     fireEvent.click(within(actionMenu).getByRole('button', { name: '新建合同' })); expect(await screen.findByRole('heading', { name: '新增一份合同' })).toBeInTheDocument(); expect(screen.getByText(/上传一份合同并选择采购或销售类型/)).toBeInTheDocument(); expect(screen.getByLabelText('关联业务')).toHaveTextContent('广州客户集团 · 铜精矿 · 标准铜精矿'); expect(screen.queryByRole('combobox', { name: '选择关联业务' })).not.toBeInTheDocument(); expect(screen.getByRole('tab', { name: '新增采购合同' })).toBeInTheDocument(); expect(screen.getByRole('tab', { name: '新增销售合同' })).toBeInTheDocument(); expect(screen.getByLabelText('合同编号')).toBeInTheDocument()
     expect(screen.getByRole('combobox', { name: '选择我方签约主体' })).toBeInTheDocument()
     expect(screen.getByLabelText('合同数量')).toBeInTheDocument(); expect(screen.getByLabelText('合同单价')).toBeInTheDocument(); expect(screen.queryByRole('table', { name: '合同直接费用' })).not.toBeInTheDocument(); expect(screen.getByRole('button', { name: '添加直接费用' })).toBeInTheDocument()
@@ -237,6 +230,45 @@ describe('Richer management accounting workspace', () => {
     expect(within(actionMenu).getByRole('button', { name: '编辑业务' })).toHaveFocus()
     fireEvent.click(within(actionMenu).getByRole('button', { name: '编辑业务' }))
     expect(await screen.findByRole('dialog', { name: '编辑业务' })).toBeInTheDocument()
+  })
+
+  it('archives a business directly from its row menu after explaining the effect', async () => {
+    const fetch = mockApi({
+      [`POST ${API}/trade-deals/${deal.id}/archive`]: { tradeDeal: { ...deal, status: 'closed' } },
+    })
+    render(<App />)
+    await screen.findByText('预估经营毛利')
+    fireEvent.click(screen.getByRole('button', { name: '业务台账' }))
+    fireEvent.click(getBusinessAnalysisRow())
+    const menu = await screen.findByRole('dialog', { name: '业务 TD-001 操作' })
+    expect(within(menu).getByText('归档保留全部历史；删除仅适用于误建的空业务。')).toBeInTheDocument()
+    fireEvent.click(within(menu).getByRole('button', { name: '归档业务' }))
+    const dialog = await screen.findByRole('dialog', { name: '确认归档业务' })
+    expect(within(dialog).getByText('合同、订单、对账和文件会完整保留。')).toBeInTheDocument()
+    expect(within(dialog).getByText('归档后业务只读，不能再新增合同、订单或修改业务资料。')).toBeInTheDocument()
+    fireEvent.click(within(dialog).getByRole('button', { name: '确认归档' }))
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith(`${API}/trade-deals/${deal.id}/archive`, expect.objectContaining({ method: 'POST' })))
+  })
+
+  it('deletes an empty business directly from its row menu', async () => {
+    const emptyDeal = { ...deal, currentTermsVersion: 0, terms: [] }
+    const fetch = mockApi({
+      [`${API}/trade-deals`]: { tradeDeals: [emptyDeal] },
+      [`${API}/legal-contracts`]: { legalContracts: [] },
+      [`${API}/executions`]: { executions: [] },
+      [`${API}/settlement-periods`]: { settlementPeriods: [] },
+      [`${API}/documents`]: { documents: [] },
+      [`DELETE ${API}/trade-deals/${emptyDeal.id}`]: { ok: true },
+    })
+    render(<App />)
+    await screen.findByText('预估经营毛利')
+    fireEvent.click(screen.getByRole('button', { name: '业务台账' }))
+    fireEvent.click(getBusinessAnalysisRow())
+    fireEvent.click(within(await screen.findByRole('dialog', { name: '业务 TD-001 操作' })).getByRole('button', { name: '删除业务' }))
+    const dialog = await screen.findByRole('dialog', { name: '确认删除业务' })
+    expect(within(dialog).getByText('仅完全没有条款、合同、订单、对账或文件的空业务可以删除。')).toBeInTheDocument()
+    fireEvent.click(within(dialog).getByRole('button', { name: '确认删除' }))
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith(`${API}/trade-deals/${emptyDeal.id}`, expect.objectContaining({ method: 'DELETE' })))
   })
 
   it('restores focus to the business row after closing its menu', async () => {
@@ -866,6 +898,25 @@ describe('Richer management accounting workspace', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: '客户' }))
     expect(screen.getByRole('checkbox', { name: '客户' })).toBeChecked()
   })
+  it('deletes a draft contract from the contract ledger and explains protected contracts', async () => {
+    const fetch = mockApi({ [`DELETE ${API}/legal-contracts/${legalContract.id}`]: { ok: true } })
+    const firstRender = render(<App />)
+    await screen.findByText('预估经营毛利')
+    fireEvent.click(screen.getByRole('button', { name: '合同台账' }))
+    fireEvent.click(screen.getByRole('button', { name: '删除草稿合同' }))
+    const dialog = await screen.findByRole('dialog', { name: '确认删除合同' })
+    expect(within(dialog).getByText(/合同草稿、修订记录和已上传资料会一并删除/)).toBeInTheDocument()
+    fireEvent.click(within(dialog).getByRole('button', { name: '确认删除' }))
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith(`${API}/legal-contracts/${legalContract.id}`, expect.objectContaining({ method: 'DELETE' })))
+    firstRender.unmount()
+
+    const effective = { ...legalContract, status: 'effective' as const }
+    mockApi({ [`${API}/legal-contracts`]: { legalContracts: [effective] } })
+    render(<App />)
+    await screen.findByText('预估经营毛利')
+    fireEvent.click(screen.getByRole('button', { name: '合同台账' }))
+    expect(screen.getByText('已启用合同不可删除，须保留历史')).toBeInTheDocument()
+  })
   it('creates an explicit back-to-back relationship from the contract ledger', async () => {
     const fetch = mockApi({
       [`${API}/legal-contracts`]: { legalContracts: [legalContract, saleContract] },
@@ -929,7 +980,7 @@ describe('Richer management accounting workspace', () => {
     render(<App />)
     await screen.findByText('预估经营毛利')
     fireEvent.click(screen.getByRole('button', { name: '合同台账' }))
-    fireEvent.click(screen.getByRole('button', { name: '删除合同' }))
+    fireEvent.click(screen.getByRole('button', { name: '删除草稿合同' }))
     expect(screen.getByText('合同草稿、修订记录和已上传资料会一并删除，且不可恢复。')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '确认删除' }))
     await waitFor(() => expect(fetch).toHaveBeenCalledWith(`${API}/legal-contracts/${legalContract.id}`, expect.objectContaining({ method: 'DELETE' })))

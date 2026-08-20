@@ -130,6 +130,17 @@ describe('Richer first vertical business slice', () => {
     await request(appFor(sales)).delete(`/api/trade-deals/${deal.id}`).expect(409, { message: '业务已有合同、订单、对账或文件，不能删除' })
   })
 
+  it('archives an owner-visible business and exposes the closed state', async () => {
+    const customer = await repository.createParty({ name: '待归档客户', roles: ['customer'] }, admin)
+    const active = await repository.createDeal({ productId, customerPartyId: customer.id, ownerAuthUserId: sales.authUserId }, admin)
+
+    await request(appFor(otherSales)).post(`/api/trade-deals/${active.id}/archive`).expect(404)
+    const archived = await request(appFor(sales)).post(`/api/trade-deals/${active.id}/archive`).expect(200)
+    expect(archived.body.tradeDeal).toMatchObject({ id: active.id, status: 'closed' })
+    await request(appFor(sales)).post(`/api/trade-deals/${active.id}/archive`).expect(409, { message: '只有进行中的业务可以归档' })
+    await request(appFor(sales)).delete(`/api/trade-deals/${active.id}`).expect(409, { message: '只有进行中的空业务可以删除' })
+  })
+
   it('deletes an owner-visible draft contract and removes its uploaded files', async () => {
     const { deal, supplier, purchaseContract } = await createDeal()
     await request(appFor(sales)).delete(`/api/legal-contracts/${purchaseContract.id}`).expect(409, { message: '只有未启用的草稿合同可以删除' })

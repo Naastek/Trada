@@ -323,6 +323,9 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
     await repository.deleteDeal(requiredString(request.params.id, 'id'), requireRicherActor(request))
     response.status(204).end()
   })
+  router.post('/trade-deals/:id/archive', async (request: RicherAuthenticatedRequest, response) => {
+    response.json({ tradeDeal: await repository.archiveDeal(requiredString(request.params.id, 'id'), requireRicherActor(request)) })
+  })
   router.get('/executions', async (request: RicherAuthenticatedRequest, response) => response.json({ executions: await repository.listExecutions(requireRicherActor(request), typeof request.query.dealId === 'string' ? request.query.dealId : undefined) }))
   router.post('/executions', async (request: RicherAuthenticatedRequest, response) => response.status(201).json({ execution: await repository.createExecution(parseExecution(request), requireRicherActor(request)) }))
   router.get('/freight-orders', async (request: RicherAuthenticatedRequest, response) => response.json({ freightOrders: await repository.listFreight(requireRicherActor(request)) }))

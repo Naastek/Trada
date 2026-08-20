@@ -100,8 +100,6 @@
 .richer-inline-customer-title__heading span { color: var(--color-text-secondary); font-size: 12px; }
 .richer-filters { display: grid; grid-template-columns: minmax(220px, 1fr) repeat(2, minmax(150px, 220px)); align-items: end; gap: 12px; margin-bottom: 12px; }
 .richer-header-tools, .richer-analysis-tools { display: flex; align-items: end; justify-content: flex-end; gap: 8px; flex-wrap: wrap; text-align: right; }
-.richer-contract-situation-select { width: min(360px, 42vw); }
-.richer-contract-situation-select .choice-select-trigger { width: 100%; }
 .richer-analysis-tools .select-field { min-width: 132px; }
 .richer-contract-tabs { display: flex; gap: 6px; padding-bottom: 2px; border-bottom: 1px solid var(--color-divider); }
 .richer-contract-modal { width: min(1080px, 100%); }
@@ -348,8 +346,9 @@
 .richer-business-row-menu {
   position: fixed;
   z-index: var(--trada-z-popover);
-  width: min(248px, calc(100vw - 16px));
-  overflow: hidden;
+  width: min(380px, calc(100vw - 16px));
+  max-height: calc(100dvh - 16px);
+  overflow: auto;
   border: 1px solid var(--color-border-medium);
   border-radius: 8px;
   background: var(--color-surface);
@@ -380,57 +379,92 @@
   justify-content: flex-start;
 }
 
-.richer-contract-situation {
+.richer-business-row-menu__contracts {
   display: grid;
-  gap: 12px;
-  margin-top: 14px;
-  padding: 14px;
-  border: 1px solid var(--color-border-panel);
-  border-radius: 8px;
+  gap: 8px;
+  padding: 10px;
+  border-top: 1px solid var(--color-divider);
   background: var(--color-surface-subtle);
 }
 
-.richer-contract-situation__header,
-.richer-contract-situation__actions {
+.richer-business-row-menu__contracts > strong {
+  color: var(--color-heading);
+  font-size: 12px;
+}
+
+.richer-business-row-menu__contracts > p {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+}
+
+.richer-business-row-menu__contract-list {
+  display: grid;
+  gap: 6px;
+}
+
+.richer-business-row-menu__contract {
   display: flex;
+  min-height: 52px;
+  width: 100%;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  flex-wrap: wrap;
+  padding: 8px 10px;
+  text-align: left;
 }
 
-.richer-contract-situation__header > div:first-child {
+.richer-business-row-menu__contract > span:first-child {
   display: grid;
+  min-width: 0;
   gap: 2px;
 }
 
-.richer-contract-situation__facts {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
-  margin: 0;
-}
-
-.richer-contract-situation__facts > div {
-  min-width: 0;
-  padding: 10px;
-  border: 1px solid var(--color-divider);
-  border-radius: 6px;
-  background: var(--color-surface);
-}
-
-.richer-contract-situation__facts dt {
-  margin-bottom: 4px;
-  color: var(--color-text-secondary);
-  font-size: 11px;
-}
-
-.richer-contract-situation__facts dd {
-  margin: 0;
-  color: var(--color-heading);
-  font-size: 13px;
-  line-height: 1.5;
+.richer-business-row-menu__contract strong,
+.richer-business-row-menu__contract small {
   overflow-wrap: anywhere;
+}
+
+.richer-business-row-menu__contract small {
+  color: var(--color-text-secondary);
+  font-weight: 500;
+}
+
+.richer-business-row-menu__lifecycle {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border-top: 1px solid var(--color-divider);
+}
+
+.richer-business-row-menu__lifecycle > strong {
+  color: var(--color-heading);
+  font-size: 12px;
+}
+
+.richer-business-row-menu__lifecycle > p {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.richer-business-row-menu__lifecycle > div {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.richer-business-row-menu__lifecycle button {
+  min-height: 40px;
+  justify-content: flex-start;
+}
+
+.richer-action-explanation {
+  max-width: 180px;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  line-height: 1.45;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -440,10 +474,8 @@
 }
 
 @media (max-width: 560px) {
-  .richer-contract-situation-select { width: 100%; }
-  .richer-contract-situation__facts { grid-template-columns: 1fr; }
-  .richer-contract-situation__actions { align-items: flex-start; flex-direction: column; }
-  .richer-business-row-menu__actions > button {
+  .richer-business-row-menu__actions > button,
+  .richer-business-row-menu__lifecycle button {
     min-height: 44px;
   }
 }

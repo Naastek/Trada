@@ -123,6 +123,7 @@ export interface RicherBusinessRepository {
   getDeal(id: string, actor: RicherActor): Promise<TradeDeal | null>
   createDeal(input: CreateTradeDealInput, actor: RicherActor): Promise<TradeDeal>
   updateDeal(id: string, input: UpdateTradeDealInput, actor: RicherActor): Promise<TradeDeal>
+  archiveDeal(id: string, actor: RicherActor): Promise<TradeDeal>
   deleteDeal(id: string, actor: RicherActor): Promise<void>
   addDealTerms(dealId: string, input: DealTermsInput, actor: RicherActor): Promise<TradeDeal>
   listExecutions(actor: RicherActor, dealId?: string): Promise<Execution[]>
@@ -608,6 +609,15 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
     this.auditEvent('trade_deal.deleted', 'trade_deal', id, actor)
   }
 
+  async archiveDeal(id: string, actor: RicherActor) {
+    const deal = this.requiredDeal(id, actor)
+    if (deal.status !== 'active') throw new HttpError(409, '只有进行中的业务可以归档')
+    deal.status = 'closed'
+    deal.updatedAt = new Date().toISOString()
+    this.auditEvent('trade_deal.archived', 'trade_deal', id, actor)
+    return deal
+  }
+
   async addDealTerms(dealId: string, input: DealTermsInput, actor: RicherActor) {
     const deal = this.requiredDeal(dealId, actor)
     if (deal.status === 'closed') throw new HttpError(409, '已关闭业务不能新增条款版本')
@@ -832,6 +842,7 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
 
   async createLegalContract(input: CreateLegalContractInput, actor: RicherActor) {
     const deal = this.requiredDeal(input.dealId, actor); if (input.direction !== 'purchase' && input.direction !== 'sale') throw new HttpError(400, '合同方向无效')
+    if (deal.status !== 'active') throw new HttpError(409, '已归档业务不能新增合同')
     const contractNumber = cleanText(input.contractNumber, '合同编号', 120)
     if ([...this.legalContracts.values()].some((row) => row.dealId === deal.id && row.direction === input.direction && row.contractNumber === contractNumber)) throw new HttpError(409, '法律合同已存在')
     const effectiveDate = input.effectiveDate ? dateValue(input.effectiveDate, '生效日期') : null

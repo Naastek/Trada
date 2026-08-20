@@ -135,6 +135,7 @@ export const richerApi = {
   deals: async () => listEnvelope<TradeDeal>(await request<unknown>('/trade-deals'), 'tradeDeals'),
   createDeal: async (payload: { customerGroupId: string; productId: string; ownerAuthUserId?: string }) => unwrap<TradeDeal>(await request<unknown>('/trade-deals', { method: 'POST', body: JSON.stringify(payload) }), 'tradeDeal'),
   updateDeal: async (id: string, payload: { customerGroupId?: string; productId?: string; ownerAuthUserId?: string }) => unwrap<TradeDeal>(await request<unknown>(`/trade-deals/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(payload) }), 'tradeDeal'),
+  archiveDeal: async (id: string) => unwrap<TradeDeal>(await request<unknown>(`/trade-deals/${encodeURIComponent(id)}/archive`, { method: 'POST' }), 'tradeDeal'),
   deleteDeal: async (id: string) => request<void>(`/trade-deals/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   legalContracts: async () => listEnvelope<LegalContract>(await request<unknown>('/legal-contracts'), 'legalContracts'),
   contractLinks: async () => listEnvelope<ContractLink>(await request<unknown>('/contract-links'), 'contractLinks'),

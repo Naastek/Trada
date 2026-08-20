@@ -64,6 +64,35 @@ describe('Richer business invariants', () => {
     await expect(repository.deleteDeal(withDocument.id, salesA)).rejects.toMatchObject({ status: 409 })
   })
 
+  it('archives an owner-visible business, preserves its evidence, and blocks new activity', async () => {
+    const { repository, supplier, ownEntity, product, customer } = await fixture()
+    const active = await repository.createDeal({ productId: product.id, customerPartyId: customer.id, ownerAuthUserId: salesA.authUserId }, admin)
+
+    await expect(repository.archiveDeal(active.id, salesB)).rejects.toMatchObject({ status: 404 })
+    await expect(repository.archiveDeal(active.id, salesA)).resolves.toMatchObject({ status: 'closed' })
+    expect(repository.audit).toContainEqual(expect.objectContaining({ action: 'trade_deal.archived', targetType: 'trade_deal', targetId: active.id, actorAuthUserId: salesA.authUserId }))
+    await expect(repository.archiveDeal(active.id, salesA)).rejects.toMatchObject({ status: 409, message: '只有进行中的业务可以归档' })
+    await expect(repository.deleteDeal(active.id, salesA)).rejects.toMatchObject({ status: 409 })
+    await expect(repository.createLegalContract({
+      dealId: active.id,
+      direction: 'purchase',
+      contractStructure: 'complete',
+      ownEntityId: ownEntity.id,
+      partyId: supplier.id,
+      contractNumber: 'PO-ARCHIVED',
+      currency: 'CNY',
+      quantity: '1.000',
+      quantityUnit: '吨',
+      unitPrice: '1',
+      taxBasis: 'tax_inclusive',
+      taxRate: '13',
+      priceBasis: 'ex_works',
+      paymentDays: 0,
+      executionStartDate: '2026-08-01',
+      executionEndDate: '2026-08-31',
+    }, salesA)).rejects.toMatchObject({ status: 409, message: '已归档业务不能新增合同' })
+  })
+
   it('locks the customer-derived identity, permits only safe active-business edits, and keeps sale contracts on that customer', async () => {
     const { repository, supplier, customer, customerTitle, ownEntity, product } = await fixture()
     const replacementCustomer = await repository.createParty({ name: '另一客户', roles: ['customer'] }, admin)

@@ -956,6 +956,17 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       await client.query('delete from trade_deals where id=$1', [id])
     })
   }
+  async archiveDeal(id: string, actor: RicherActor) {
+    return withTransaction(this.pool, async client => {
+      const params = actor.role === 'sales' ? [id, actor.authUserId] : [id]
+      const deal = (await client.query<{ status: TradeDeal['status'] }>(`select status from trade_deals td where id=$1${visibleSql(actor)} for update`, params)).rows[0]
+      if (!deal) throw new HttpError(404, '业务不存在')
+      if (deal.status !== 'active') throw new HttpError(409, '只有进行中的业务可以归档')
+      await client.query("update trade_deals set status='closed',updated_at=now() where id=$1", [id])
+      await audit(client, actor, 'trade_deal.archived', 'trade_deal', id)
+      return (await loadDeals(client, actor, id))[0]!
+    })
+  }
   async addDealTerms(dealId: string, input: DealTermsInput, actor: RicherActor) {
     return withTransaction(this.pool, async client => {
       const params = actor.role === 'sales' ? [dealId, actor.authUserId] : [dealId]
@@ -1440,6 +1451,7 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       const params = actor.role === 'sales' ? [input.dealId, actor.authUserId] : [input.dealId]
       if (!(await client.query(`select td.id from trade_deals td where td.id=$1${visibleSql(actor)} for update`, params)).rowCount) throw new HttpError(404, '业务不存在')
       const deal = (await loadDeals(client, actor, input.dealId))[0]!
+      if (deal.status !== 'active') throw new HttpError(409, '已归档业务不能新增合同')
       const legacyTerms = deal.terms.find(row => row.version === deal.currentTermsVersion)
       const legacyQuantityUnit = deal.productId ? (await client.query<{ unit: string }>('select unit from products where id=$1', [deal.productId])).rows[0]?.unit ?? '件' : '件'
       const commercial = input.ownEntityId
