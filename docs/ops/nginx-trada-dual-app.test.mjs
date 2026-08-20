@@ -235,6 +235,8 @@ test('Richer routes proxy the dedicated API and serve the independent static SPA
 
   const api = locationBlock('/trada/richer/api/')
   assert.match(api, /proxy_pass\s+http:\/\/127\.0\.0\.1:8795\/api\//)
+  assert.match(api, /proxy_read_timeout\s+420s;/)
+  assert.match(api, /proxy_send_timeout\s+420s;/)
   assert.ok(api.indexOf('proxy_cookie_path /richer /trada/richer;') < api.indexOf('proxy_cookie_path / /trada/richer;'))
 
   const assets = locationBlock('/trada/richer/assets/')

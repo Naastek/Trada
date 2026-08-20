@@ -16,7 +16,7 @@ async function fixture(committedQuantity = '3.000', directCost = '0.01') {
   const carrier = await repository.createParty({ name: '承运商', roles: ['carrier'] }, admin)
   const category = await repository.createCategory('品类', admin)
   const ownEntity = await repository.createOwnEntity({ name: '集团一号公司', shortName: '一号公司', taxId: '91310000TEST' }, admin)
-  const product = await repository.createProduct({ code: 'TEST-PRODUCT', name: '测试品名', categoryId: category.id, unit: '吨' }, admin)
+  const product = await repository.createProduct({ name: '测试品名', categoryId: category.id, unit: '吨' }, admin)
   const createDeal = (code: string, ownerAuthUserId: string, currency: 'CNY' | 'USD' = 'CNY') => repository.createDeal({ code, productId: product.id, customerGroupId: customerGroup.id, currency, ownerAuthUserId, committedQuantity, executionStartDate: '2026-08-01', executionEndDate: '2026-08-31', terms: { taxBasis: 'tax_inclusive', purchasePartyId: supplier.id, salePartyId: customer.id, purchaseUnitPrice: '1', saleUnitPrice: '2', purchaseTaxRate: '13', saleTaxRate: '13', purchasePriceBasis: 'ex_works', salePriceBasis: 'delivered', directCosts: [{ label: '直接费用', amount: directCost }] } }, admin)
   const createEffectiveContract = async (dealId: string, number: string, direction: 'purchase' | 'sale' = 'sale') => {
     const contract = await repository.createLegalContract({ dealId, direction, contractStructure: 'complete', contractNumber: number, effectiveDate: '2026-08-01', expiryDate: '2026-08-31' }, admin)
@@ -27,10 +27,19 @@ async function fixture(committedQuantity = '3.000', directCost = '0.01') {
 }
 
 describe('Richer business invariants', () => {
+  it('generates stable sequential product codes and preserves them across updates', async () => {
+    const repository = new MemoryRicherBusinessRepository()
+    const category = await repository.createCategory('自动编号品类', admin)
+    const first = await repository.createProduct({ name: '产品一', categoryId: category.id, unit: '吨' }, admin)
+    const second = await repository.createProduct({ name: '产品二', categoryId: category.id, unit: '吨' }, admin)
+    expect([first.code, second.code]).toEqual(['PRD-000001', 'PRD-000002'])
+    await expect(repository.updateProduct(first.id, { name: '产品一更新', categoryId: category.id, unit: '吨', status: 'active' }, admin)).resolves.toMatchObject({ code: 'PRD-000001', name: '产品一更新' })
+  })
+
   it('requires an active product and derives the deal category from product master data', async () => {
     const { repository, product, createDeal } = await fixture()
     await expect(createDeal('PRODUCT-LINK', salesA.authUserId)).resolves.toMatchObject({ productId: product.id, productName: '测试品名', category: '品类' })
-    await repository.updateProduct(product.id, { code: product.code, name: product.name, categoryId: product.categoryId, unit: product.unit, status: 'inactive' }, admin)
+    await repository.updateProduct(product.id, { name: product.name, categoryId: product.categoryId, unit: product.unit, status: 'inactive' }, admin)
     await expect(createDeal('INACTIVE-PRODUCT', salesA.authUserId)).rejects.toMatchObject({ status: 400, message: '请选择启用的品名' })
   })
 
@@ -58,7 +67,7 @@ describe('Richer business invariants', () => {
   it('locks the customer-derived identity, permits only safe active-business edits, and keeps sale contracts on that customer', async () => {
     const { repository, supplier, customer, customerTitle, ownEntity, product } = await fixture()
     const replacementCustomer = await repository.createParty({ name: '另一客户', roles: ['customer'] }, admin)
-    const replacementProduct = await repository.createProduct({ code: 'REPLACEMENT', name: '替换品名', categoryId: product.categoryId, unit: '吨' }, admin)
+    const replacementProduct = await repository.createProduct({ name: '替换品名', categoryId: product.categoryId, unit: '吨' }, admin)
     await expect(repository.createDeal({
       productId: product.id,
       customerPartyId: customer.id,

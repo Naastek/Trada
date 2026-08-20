@@ -75,6 +75,10 @@ function uploadContractForRecognition(fileName = 'recognition-source.pdf') {
   fireEvent.change(screen.getByLabelText('识别上传文件（可选）'), { target: { files: [source] } })
   fireEvent.click(screen.getByRole('button', { name: 'AI 识别上传文件' }))
 }
+function minimalRecognition(contractNumber: string) {
+  const recognized = (value: string | null) => ({ value, sourceText: value, confidence: value ? 'high' as const : 'low' as const })
+  return { dealId: deal.id, direction: 'purchase' as const, fields: { contractNumber: recognized(contractNumber), orderReference: recognized(null), ownEntityName: recognized(null), ownEntityTaxId: recognized(null), counterpartyName: recognized(null), counterpartyTaxId: recognized(null), signedDate: recognized(null), effectiveDate: recognized(null), expiryDate: recognized(null), currency: recognized(null), quantity: recognized(null), unitPrice: recognized(null), taxBasis: recognized(null), taxRate: recognized(null), priceBasis: recognized(null), paymentDays: recognized(null), executionStartDate: recognized(null), executionEndDate: recognized(null) }, directCosts: [], warnings: [], provider: 'qwen' as const, model: 'qwen3.7-plus', matches: { ownEntityId: null, partyId: null, partyMatchStatus: 'unresolved' as const } }
+}
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
 describe('Richer management accounting workspace', () => {
@@ -203,7 +207,7 @@ describe('Richer management accounting workspace', () => {
     expect(await within(analysis).findByText('没有匹配的业务')).toBeInTheDocument()
     fireEvent.change(screen.getByRole('searchbox', { name: '搜索业务台账' }), { target: { value: '' } })
     fireEvent.click(getBusinessAnalysisRow()); const actionMenu = await screen.findByRole('dialog', { name: '业务 TD-001 操作' }); expect(within(actionMenu).getByRole('button', { name: '新建合同' })).toBeInTheDocument(); expect(within(actionMenu).getByRole('button', { name: '编辑业务' })).toBeInTheDocument(); expect(within(actionMenu).queryByText(/TD-001|广州客户集团/)).not.toBeInTheDocument()
-    fireEvent.click(within(actionMenu).getByRole('button', { name: '新建合同' })); expect(await screen.findByRole('heading', { name: '新增采购或销售合同' })).toBeInTheDocument(); expect(screen.getByLabelText('关联业务')).toHaveTextContent('广州客户集团 · 铜精矿 · 标准铜精矿'); expect(screen.queryByRole('combobox', { name: '选择关联业务' })).not.toBeInTheDocument(); expect(screen.getByRole('tab', { name: /采购合同/ })).toBeInTheDocument(); expect(screen.getByRole('tab', { name: /销售合同/ })).toBeInTheDocument(); expect(screen.getByLabelText('合同编号')).toBeInTheDocument()
+    fireEvent.click(within(actionMenu).getByRole('button', { name: '新建合同' })); expect(await screen.findByRole('heading', { name: '新增一份合同' })).toBeInTheDocument(); expect(screen.getByText(/同一业务可重复新增多份采购合同和多份销售合同/)).toBeInTheDocument(); expect(screen.getByLabelText('关联业务')).toHaveTextContent('广州客户集团 · 铜精矿 · 标准铜精矿'); expect(screen.queryByRole('combobox', { name: '选择关联业务' })).not.toBeInTheDocument(); expect(screen.getByRole('tab', { name: '新增采购合同' })).toBeInTheDocument(); expect(screen.getByRole('tab', { name: '新增销售合同' })).toBeInTheDocument(); expect(screen.getByLabelText('合同编号')).toBeInTheDocument()
     expect(screen.getByRole('combobox', { name: '选择我方签约主体' })).toBeInTheDocument()
     expect(screen.getByLabelText('合同数量')).toBeInTheDocument(); expect(screen.getByLabelText('合同单价')).toBeInTheDocument(); expect(screen.getByRole('table', { name: '合同直接费用' })).toBeInTheDocument()
     const purchaseTab = screen.getByRole('tab', { name: /采购合同/ }); const saleTab = screen.getByRole('tab', { name: /销售合同/ })
@@ -298,11 +302,16 @@ describe('Richer management accounting workspace', () => {
     const attachmentGroup = screen.getByRole('group', { name: '上传文件' })
     const recognitionGroup = screen.getByRole('group', { name: 'AI 识别' })
     expect(attachmentGroup).toHaveClass('richer-form-section')
+    expect(within(attachmentGroup).getByText('PDF 最多支持 50 页，文件不超过 10 MB。')).toBeInTheDocument()
     expect(recognitionGroup).toHaveClass('richer-form-section', 'richer-ai-recognition')
     expect(screen.getByLabelText('qwen3.8-max 可用')).toHaveTextContent('qwen3.8-max')
     expect(screen.getByLabelText('视觉输入 可用')).toBeInTheDocument()
     expect(screen.getByRole('group', { name: '签约双方' }).parentElement).toHaveClass('richer-contract-sections')
     for (const section of ['合同信息', '商业条款', '履行期限与账期', '直接费用']) expect(screen.getByRole('group', { name: section })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'AI 识别上传文件' })).toBeDisabled()
+    const oversizedSource = new File([new Uint8Array(10 * 1024 * 1024 + 1)], 'oversized.pdf', { type: 'application/pdf' })
+    fireEvent.change(screen.getByLabelText('识别上传文件（可选）'), { target: { files: [oversizedSource] } })
+    expect(screen.getByRole('alert')).toHaveTextContent('合同识别文件不能超过 10 MB。')
     expect(screen.getByRole('button', { name: 'AI 识别上传文件' })).toBeDisabled()
     const recognitionSource = new File([new Uint8Array([0x25, 0x50, 0x44, 0x46])], 'recognition-source.pdf', { type: 'application/pdf' })
     fireEvent.change(screen.getByLabelText('识别上传文件（可选）'), { target: { files: [recognitionSource] } })
@@ -577,6 +586,16 @@ describe('Richer management accounting workspace', () => {
     expect(screen.getByRole('alert')).not.toHaveTextContent('请检查合同内容或稍后重试')
   })
 
+  it('clears stale recognition evidence when a replacement file exceeds 10 MB', async () => {
+    mockApi({ [`POST ${API}/contract-recognitions`]: { recognition: minimalRecognition('PO-OLD-FILE') } }); render(<App />)
+    await screen.findByText('预估经营毛利'); fireEvent.click(screen.getByRole('button', { name: '合同台账' })); fireEvent.click(screen.getByRole('button', { name: '新增合同' })); selectContractBusiness(); uploadContractForRecognition()
+    expect(await screen.findByLabelText('识别结果：合同编号')).toHaveValue('PO-OLD-FILE')
+    const oversizedSource = new File([new Uint8Array(10 * 1024 * 1024 + 1)], 'oversized-replacement.pdf', { type: 'application/pdf' })
+    fireEvent.change(screen.getByLabelText('识别上传文件（可选）'), { target: { files: [oversizedSource] } })
+    expect(screen.getByRole('alert')).toHaveTextContent('合同识别文件不能超过 10 MB。')
+    expect(screen.queryByLabelText('识别结果：合同编号')).not.toBeInTheDocument()
+  })
+
   it('creates and selects a name-only own entity from the contract heading selector', async () => {
     const createdOwnEntity = { id: 'oe-new', name: '杭州贸易主体有限公司', shortName: null, taxId: null, status: 'active', createdAt: '', updatedAt: '' }
     const fetch = mockApi({ [`POST ${API}/own-entities`]: { ownEntity: createdOwnEntity } }); render(<App />)
@@ -616,8 +635,7 @@ describe('Richer management accounting workspace', () => {
     expect(JSON.parse(String(request.body))).toMatchObject({ dealId: 'd-1', direction: 'purchase', contractNumber: 'PO-NEW', partyId: 'p-s', directCosts: [] })
     const documentRequest = fetch.mock.calls.find(([input, init]) => String(input) === `${API}/documents` && init?.method === 'POST')![1]!
     expect(JSON.parse(String(documentRequest.body))).toMatchObject({ fileName: uploaded.fileName, mimeType: uploaded.mimeType, linkedType: 'legal_contract', linkedId: created.id, documentKind: 'main_contract' })
-    expect(screen.getByRole('tab', { name: /采购合同已保存/ })).toHaveAttribute('aria-selected', 'true'); expect(screen.getByRole('tab', { name: /销售合同待填写/ })).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '完成' }))
+    await waitFor(() => expect(screen.queryByRole('heading', { name: '新增一份合同' })).not.toBeInTheDocument())
     await waitFor(() => expect(fetch.mock.calls.filter(([input, init]) => String(input) === `${API}/legal-contracts` && !init?.method)).toHaveLength(2))
   })
   it('archives a supplemental agreement as an addendum and keeps the main contract pending', async () => {
@@ -635,7 +653,7 @@ describe('Richer management accounting workspace', () => {
     await waitFor(() => expect(fetch).toHaveBeenCalledWith(`${API}/documents`, expect.objectContaining({ method: 'POST' })))
     const documentRequest = fetch.mock.calls.find(([input, init]) => String(input) === `${API}/documents` && init?.method === 'POST')![1]!
     expect(JSON.parse(String(documentRequest.body))).toMatchObject({ fileName: uploaded.fileName, linkedId: created.id, documentKind: 'addendum' })
-    expect(screen.getByRole('tab', { name: /采购合同正式合同待补/ })).toHaveAttribute('aria-selected', 'true')
+    await waitFor(() => expect(screen.queryByRole('heading', { name: '新增一份合同' })).not.toBeInTheDocument())
   })
   it('keeps framework contracts compact and omits incomplete commercial terms', async () => {
     const created = { ...legalContract, id: 'lc-framework', contractStructure: 'framework' as const, contractNumber: 'PO-FRAMEWORK', currency: null, quantity: null, unitPrice: null }
@@ -783,6 +801,8 @@ describe('Richer management accounting workspace', () => {
     fireEvent.click(screen.getByRole('combobox', { name: '选择品名' }))
     fireEvent.click(screen.getByRole('button', { name: '新增产品' }))
     expect(screen.getByText('新增产品', { selector: 'strong' })).toBeInTheDocument()
+    expect(screen.getByText('产品编号将在保存后由系统自动生成。')).toBeInTheDocument()
+    expect(screen.queryByLabelText('产品编码')).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('combobox', { name: '选择所属品类' }))
     fireEvent.click(screen.getByRole('button', { name: '新增品类' }))
     expect(screen.getByLabelText('新品类名称')).toBeInTheDocument()
@@ -875,7 +895,7 @@ describe('Richer management accounting workspace', () => {
     mockApi({ [`POST ${API}/contract-recognitions`]: () => pendingRecognition }); render(<App />)
     await screen.findByText('预估经营毛利'); fireEvent.click(screen.getByRole('button', { name: '合同台账' })); fireEvent.click(screen.getByRole('button', { name: '新增合同' })); selectContractBusiness(); uploadContractForRecognition(); fireEvent.click(screen.getByRole('button', { name: '关闭弹窗' }))
     fireEvent.click(screen.getByRole('button', { name: '新增合同' }))
-    await screen.findByRole('heading', { name: '新增采购或销售合同' })
+    await screen.findByRole('heading', { name: '新增一份合同' })
     await act(async () => {
       resolveRecognition(new Response(JSON.stringify({ recognition }), { status: 200, headers: { 'content-type': 'application/json' } }))
       await pendingRecognition

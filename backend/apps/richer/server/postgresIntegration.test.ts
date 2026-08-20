@@ -43,7 +43,7 @@ describe.skipIf(!enabled)('Richer PostgreSQL restart persistence', () => {
     const suffix = `${Date.now()}-${Math.random().toString(16).slice(2)}`
     const customer = await repository.createParty({ name: `删除测试客户-${suffix}`, roles: ['customer'] }, actor)
     const category = await repository.createCategory(`删除测试品类-${suffix}`, actor)
-    const product = await repository.createProduct({ code: `DELETE-${suffix}`, name: '删除测试品名', categoryId: category.id, unit: '吨' }, actor)
+    const product = await repository.createProduct({ name: `删除测试品名-${suffix}`, categoryId: category.id, unit: '吨' }, actor)
     const empty = await repository.createDeal({ productId: product.id, customerPartyId: customer.id, ownerAuthUserId: actor.authUserId }, actor)
 
     await expect(repository.deleteDeal(empty.id, actor)).resolves.toBeUndefined()
@@ -61,7 +61,7 @@ describe.skipIf(!enabled)('Richer PostgreSQL restart persistence', () => {
     const suffix = `${Date.now()}-${Math.random().toString(16).slice(2)}`
     const customer = await deleteRepository.createParty({ name: `并发删除客户-${suffix}`, roles: ['customer'] }, actor)
     const category = await deleteRepository.createCategory(`并发删除品类-${suffix}`, actor)
-    const product = await deleteRepository.createProduct({ code: `DELETE-RACE-${suffix}`, name: '并发删除品名', categoryId: category.id, unit: '吨' }, actor)
+    const product = await deleteRepository.createProduct({ name: `并发删除品名-${suffix}`, categoryId: category.id, unit: '吨' }, actor)
     const deal = await deleteRepository.createDeal({ productId: product.id, customerPartyId: customer.id, ownerAuthUserId: actor.authUserId }, actor)
     const storageKey = `delete-race-${suffix}`
     const blocker = await pool.connect()
@@ -107,7 +107,7 @@ describe.skipIf(!enabled)('Richer PostgreSQL restart persistence', () => {
     const supplier = await repository.createParty({ name: `框架供应商-${suffix}`, roles: ['supplier'] }, actor)
     const customer = await repository.createParty({ name: `框架客户-${suffix}`, roles: ['customer'] }, actor)
     const category = await repository.createCategory(`框架品类-${suffix}`, actor)
-    const product = await repository.createProduct({ code: `FRAMEWORK-${suffix}`, name: '框架合同品名', categoryId: category.id, unit: '吨' }, actor)
+    const product = await repository.createProduct({ name: `框架合同品名-${suffix}`, categoryId: category.id, unit: '吨' }, actor)
     const ownEntity = await repository.createOwnEntity({ name: `框架主体-${suffix}` }, actor)
     const deal = await repository.createDeal({ productId: product.id, customerPartyId: customer.id, ownerAuthUserId: actor.authUserId }, actor)
     const framework = await repository.createLegalContract({ dealId: deal.id, direction: 'purchase', contractStructure: 'framework', ownEntityId: ownEntity.id, partyId: supplier.id, contractNumber: `PO-FRAMEWORK-${suffix}` }, actor)
@@ -137,7 +137,7 @@ describe.skipIf(!enabled)('Richer PostgreSQL restart persistence', () => {
     const supplier = (await request(app).post('/api/parties').send({ name: `集成上游-${suffix}`, roles: ['supplier'] }).expect(201)).body.party
     const customer = (await request(app).post('/api/parties').send({ name: `集成下游-${suffix}`, roles: ['customer'] }).expect(201)).body.party
     const category = (await request(app).post('/api/categories').send({ name: `集成品类-${suffix}` }).expect(201)).body.category
-    const product = (await request(app).post('/api/products').send({ code: `INT-PRODUCT-${suffix}`, name: '集成品名', categoryId: category.id, unit: '吨' }).expect(201)).body.product
+    const product = (await request(app).post('/api/products').send({ name: `集成品名-${suffix}`, categoryId: category.id, unit: '吨' }).expect(201)).body.product
     const ownEntity = (await request(app).post('/api/own-entities').send({ name: `集成集团主体-${suffix}`, taxId: `INT-ENTITY-${suffix}` }).expect(201)).body.ownEntity
     const dealResponse = await request(app).post('/api/trade-deals').send({ productId: product.id, customerPartyId: customer.id, ownerAuthUserId })
     expect(dealResponse.status, dealResponse.body?.message).toBe(201)
@@ -222,7 +222,7 @@ describe.skipIf(!enabled)('Richer PostgreSQL restart persistence', () => {
     const supplier = await repository.createParty({ name: `并发上游-${suffix}`, roles: ['supplier'] }, actor)
     const customer = await repository.createParty({ name: `并发下游-${suffix}`, roles: ['customer'] }, actor)
     const category = await repository.createCategory(`并发品类-${suffix}`, actor)
-    const product = await repository.createProduct({ code: `CONCURRENT-PRODUCT-${suffix}`, name: '并发品名', categoryId: category.id, unit: '吨' }, actor)
+    const product = await repository.createProduct({ name: `并发品名-${suffix}`, categoryId: category.id, unit: '吨' }, actor)
     const createDeal = (code: string, committedQuantity: string, directCost = '0') => repository.createDeal({ code: `${code}-${suffix}`, productId: product.id, customerPartyId: customer.id, ownerAuthUserId: actor.authUserId, committedQuantity, executionStartDate: '2026-08-01', executionEndDate: '2026-08-31', terms: { taxBasis: 'tax_inclusive', purchasePartyId: supplier.id, salePartyId: customer.id, purchaseUnitPrice: '1', saleUnitPrice: '2', purchaseTaxRate: '13', saleTaxRate: '13', purchasePriceBasis: 'ex_works', salePriceBasis: 'delivered', directCosts: [{ label: '直接费用', amount: directCost }] } }, actor)
     const createEffectiveContract = async (dealId: string, number: string) => { const contract = await repository.createLegalContract({ dealId, direction: 'sale', contractStructure: 'complete', contractNumber: number, effectiveDate: '2026-08-01', expiryDate: '2026-08-31' }, actor); await repository.insertDocument({ fileName: `${number}.pdf`, mimeType: 'application/pdf', byteSize: 10, sha256: number, storageKey: `contract-${number}-${suffix}`, linkedType: 'legal_contract', linkedId: contract.id, ownerAuthUserId: actor.authUserId, documentKind: 'main_contract' }, actor); await repository.activateLegalContract(contract.id, actor); return contract }
 
@@ -293,7 +293,7 @@ describe.skipIf(!enabled)('Richer PostgreSQL restart persistence', () => {
     const guardedCategory = await repository.createCategory(`并发停用品类-${suffix}`, actor)
     const categoryRace = await Promise.allSettled([
       repository.updateCategory(guardedCategory.id, guardedCategory.name, 'inactive', actor),
-      repository.createProduct({ code: `RACE-${suffix}`, name: '并发产品', categoryId: guardedCategory.id, unit: '吨' }, actor),
+      repository.createProduct({ name: `并发产品-${suffix}`, categoryId: guardedCategory.id, unit: '吨' }, actor),
     ])
     expect(categoryRace.some((result) => result.status === 'rejected')).toBe(true)
     const finalCategory = (await repository.listCategories()).find((row) => row.id === guardedCategory.id)!

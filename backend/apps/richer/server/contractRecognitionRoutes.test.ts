@@ -51,7 +51,7 @@ describe('Richer contract recognition route', () => {
     profiles = new MemoryProfileRepository()
     storage = new MemoryDocumentStorage()
     const category = await repository.createCategory('工业原料', admin)
-    const product = await repository.createProduct({ code: 'P-1', name: '标准原料', categoryId: category.id, unit: '吨' }, admin)
+    const product = await repository.createProduct({ name: '标准原料', categoryId: category.id, unit: '吨' }, admin)
     const customer = await repository.createParty({ name: '下游公司', roles: ['customer'] }, admin)
     await repository.createParty({ name: '上游公司', roles: ['supplier'] }, admin)
     await repository.createOwnEntity({ name: '集团交易主体' }, admin)
@@ -125,6 +125,23 @@ describe('Richer contract recognition route', () => {
     expect(prepare).toHaveBeenCalledWith(expect.objectContaining({ mimeType: 'application/pdf', fileName: '采购合同.pdf' }))
     expect(recognize).toHaveBeenCalledWith(expect.objectContaining({ contractText: undefined, documentImages: [expect.objectContaining({ base64: 'page-one' }), expect.objectContaining({ base64: 'page-two' })] }))
     expect(response.body.recognition.input).toEqual({ method: 'qwen_vision', pagesProcessed: 2, pagesTotal: 2 })
+  })
+
+  it('rejects contract-recognition files larger than 10 MiB before rendering', async () => {
+    const recognize = vi.fn(async () => recognitionResult())
+    const prepare = vi.fn()
+    const app = appFor(sales, { recognize }, { prepare })
+    const oversized = Buffer.alloc(10 * 1024 * 1024 + 1)
+    oversized.write('%PDF')
+    await request(app).post('/api/contract-recognitions').send({
+      dealId,
+      direction: 'purchase',
+      fileName: '超大合同.pdf',
+      mimeType: 'application/pdf',
+      base64: oversized.toString('base64'),
+    }).expect(413, { message: '合同识别文件不能超过 10 MB' })
+    expect(prepare).not.toHaveBeenCalled()
+    expect(recognize).not.toHaveBeenCalled()
   })
 
   it('fails closed when Qwen is unconfigured and prevents cross-owner recognition', async () => {

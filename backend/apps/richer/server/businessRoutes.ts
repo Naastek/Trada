@@ -28,6 +28,8 @@ import type { ContractVisionPreparer } from './contractVision.js'
 import type { OwnEntity, Party, TradeDeal } from './domain.js'
 import type { ApiSettingsStore } from './apiSettings.js'
 
+const MAX_CONTRACT_RECOGNITION_FILE_BYTES = 10 * 1024 * 1024
+
 function idempotencyKey(request: express.Request, body: Record<string, unknown>) {
   return request.get('Idempotency-Key')?.trim() || stringValue(body.idempotencyKey, 'idempotencyKey', { required: false, max: 160 }) || ''
 }
@@ -127,7 +129,8 @@ function parseOwnEntity(value: unknown, requireStatus = false) {
 
 function parseProduct(value: unknown, requireStatus = false) {
   const body = objectValue(value)
-  return { code: stringValue(body.code, 'code', { max: 80 })!, name: stringValue(body.name, 'name', { max: 200 })!, categoryId: stringValue(body.categoryId, 'categoryId', { max: 120 })!, specification: stringValue(body.specification, 'specification', { required: false, max: 200 }), unit: stringValue(body.unit, 'unit', { max: 40 })!, ...(requireStatus ? { status: enumValue(body.status, 'status', ['active', 'inactive'] as const) } : {}) }
+  if (body.code !== undefined) throw new HttpError(400, '产品编号由系统自动生成，不能手动填写或修改')
+  return { name: stringValue(body.name, 'name', { max: 200 })!, categoryId: stringValue(body.categoryId, 'categoryId', { max: 120 })!, specification: stringValue(body.specification, 'specification', { required: false, max: 200 }), unit: stringValue(body.unit, 'unit', { max: 40 })!, ...(requireStatus ? { status: enumValue(body.status, 'status', ['active', 'inactive'] as const) } : {}) }
 }
 
 function parseDeal(value: unknown): CreateTradeDealInput {
@@ -339,6 +342,7 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
       if (!contractVisionPreparer) throw new HttpError(503, '合同视觉输入尚未配置')
       const fileName = stringValue(body.fileName, 'fileName', { max: 255 })!
       const mimeType = enumValue(body.mimeType, 'mimeType', ['application/pdf', 'image/png', 'image/jpeg'] as const)
+      if (Buffer.byteLength(base64, 'base64') > MAX_CONTRACT_RECOGNITION_FILE_BYTES) throw new HttpError(413, '合同识别文件不能超过 10 MB')
       const file = validatedDocument({ base64, mimeType })
       const visual = await contractVisionPreparer.prepare({ data: file, mimeType, fileName })
       documentImages = visual.images

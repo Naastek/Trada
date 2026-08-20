@@ -1,13 +1,14 @@
 import { createHash, randomUUID } from 'node:crypto'
 import pg, { type Pool, type PoolClient, type QueryResultRow } from 'pg'
 
-import type { ConfirmSettlementInput, ContractMainDocumentInput, CreateExecutionInput, CreateFreightInput, CreateLegalContractInput, CreatePartyInput, CreateSettlementPeriodInput, CreateTradeDealInput, CustomerGroupInput, CustomerTitleInput, DealTermsInput, InsertDocumentInput, OwnEntityInput, ProductInput, ReviseLegalContractInput, RicherBusinessRepository, UpdatePartyInput, UpdateTradeDealInput } from './businessRepository.js'
+import type { ConfirmSettlementInput, ContractMainDocumentInput, CreateExecutionInput, CreateFreightInput, CreateLegalContractInput, CreatePartyInput, CreateProductInput, CreateSettlementPeriodInput, CreateTradeDealInput, CustomerGroupInput, CustomerTitleInput, DealTermsInput, InsertDocumentInput, OwnEntityInput, ReviseLegalContractInput, RicherBusinessRepository, UpdatePartyInput, UpdateProductInput, UpdateTradeDealInput } from './businessRepository.js'
 import type { AuditEvent, Category, Currency, CustomerGroup, CustomerTitle, Execution, FreightOrder, LegalContract, OwnEntity, Party, Product, ReportingFilters, ReportingSummary, RicherActor, RicherDocument, SettlementDirection, SettlementPeriod, TradeDeal } from './domain.js'
 import { allocateMoneyByWeights, DecimalValue, sumDecimals } from './decimal.js'
 import { HttpError } from './httpError.js'
 import { calculateProfitSnapshot, type ProfitSnapshot, type ProfitSnapshotInput } from './profit.js'
 import { decimalString } from './validation.js'
 import { dealCodePrefix, nextDealCode } from './dealCode.js'
+import { nextProductCode } from './productCode.js'
 import { buildReportingAnalytics, calculateContributionMarginRate, deriveCashBaseDates } from './reporting.js'
 
 type Queryable = Pick<Pool, 'query'> | Pick<PoolClient, 'query'>
@@ -659,12 +660,14 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
     const rows = (await this.pool.query<MasterDataRow>('select * from products order by code')).rows
     return rows.map(productFrom)
   }
-  async createProduct(input: ProductInput, actor: RicherActor) {
+  async createProduct(input: CreateProductInput, actor: RicherActor) {
     return withTransaction(this.pool, async client => {
       await requireActiveCategory(client, input.categoryId)
+      await client.query("select pg_advisory_xact_lock(hashtext('richer.product-code'))")
+      const code = nextProductCode((await client.query<{ code: string }>("select code from products where code ~ '^PRD-[0-9]+$'")).rows.map((row) => row.code))
       const id = randomUUID()
       try {
-        await client.query('insert into products(id,code,name,category_id,specification,unit) values($1,$2,$3,$4,$5,$6)', [id, required(input.code, '产品编码', 80), required(input.name, '品名'), input.categoryId, input.specification?.trim() || null, required(input.unit, '计量单位', 40)])
+        await client.query('insert into products(id,code,name,category_id,specification,unit) values($1,$2,$3,$4,$5,$6)', [id, code, required(input.name, '品名'), input.categoryId, input.specification?.trim() || null, required(input.unit, '计量单位', 40)])
       } catch (error) {
         if ((error as { code?: string }).code === '23505') throw new HttpError(409, '产品编码已存在')
         throw error
@@ -673,12 +676,12 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       return productFrom((await client.query<MasterDataRow>('select * from products where id=$1', [id])).rows[0]!)
     })
   }
-  async updateProduct(id: string, input: ProductInput & { status: Product['status'] }, actor: RicherActor) {
+  async updateProduct(id: string, input: UpdateProductInput, actor: RicherActor) {
     return withTransaction(this.pool, async client => {
       if (!['active', 'inactive'].includes(input.status)) throw new HttpError(400, '产品状态无效')
       await requireActiveCategory(client, input.categoryId)
       try {
-        const result = await client.query('update products set code=$2,name=$3,category_id=$4,specification=$5,unit=$6,status=$7,updated_at=now() where id=$1 returning id', [id, required(input.code, '产品编码', 80), required(input.name, '品名'), input.categoryId, input.specification?.trim() || null, required(input.unit, '计量单位', 40), input.status])
+        const result = await client.query('update products set name=$2,category_id=$3,specification=$4,unit=$5,status=$6,updated_at=now() where id=$1 returning id', [id, required(input.name, '品名'), input.categoryId, input.specification?.trim() || null, required(input.unit, '计量单位', 40), input.status])
         if (!result.rowCount) throw new HttpError(404, '产品不存在')
       } catch (error) {
         if ((error as { code?: string }).code === '23505') throw new HttpError(409, '产品编码已存在')

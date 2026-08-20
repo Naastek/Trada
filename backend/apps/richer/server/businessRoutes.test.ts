@@ -21,7 +21,7 @@ describe('Richer first vertical business slice', () => {
   let ownEntityId: string
   const appFor = (actor: RicherActor, apiSettingsStore?: ApiSettingsStore) => createApp({ profileRepository: profiles, businessRepository: repository, documentStorage: storage, apiSettingsStore, auth: { authOverride: actor } })
 
-  beforeEach(async () => { repository = new MemoryRicherBusinessRepository(); storage = new MemoryDocumentStorage(); profiles = new MemoryProfileRepository(); await profiles.provision({ authUserId: sales.authUserId, displayName: sales.displayName, defaultRole: 'sales', targetIsPlatformAdmin: false, actor: admin }); const category = await repository.createCategory('工业原料', admin); productId = (await repository.createProduct({ code: 'ROUTE-PRODUCT', name: '标准原料', categoryId: category.id, unit: '吨' }, admin)).id; ownEntityId = (await repository.createOwnEntity({ name: '集团交易主体', taxId: 'ENTITY-1' }, admin)).id; repository.audit.length = 0 })
+  beforeEach(async () => { repository = new MemoryRicherBusinessRepository(); storage = new MemoryDocumentStorage(); profiles = new MemoryProfileRepository(); await profiles.provision({ authUserId: sales.authUserId, displayName: sales.displayName, defaultRole: 'sales', targetIsPlatformAdmin: false, actor: admin }); const category = await repository.createCategory('工业原料', admin); productId = (await repository.createProduct({ name: '标准原料', categoryId: category.id, unit: '吨' }, admin)).id; ownEntityId = (await repository.createOwnEntity({ name: '集团交易主体', taxId: 'ENTITY-1' }, admin)).id; repository.audit.length = 0 })
 
   async function createDeal() {
     const app = appFor(admin)
@@ -251,10 +251,13 @@ describe('Richer first vertical business slice', () => {
     await request(app).patch(`/api/parties/${customer.id}`).send({ name: '抬头测试客户华东公司', taxId: 'TITLE-ROUTE-1', customerGroupId: group.id, roles: ['customer'], status: 'active' }).expect(200)
     const category = (await request(app).post('/api/categories').send({ name: '精矿' }).expect(201)).body.category
     const entity = (await request(app).post('/api/own-entities').send({ name: '上海自有贸易有限公司', shortName: '上海自营', taxId: '91310000TEST' }).expect(201)).body.ownEntity
-    const product = (await request(app).post('/api/products').send({ code: 'CU-001', name: '标准铜精矿', categoryId: category.id, specification: 'Cu 25%', unit: '吨' }).expect(201)).body.product
+    await request(app).post('/api/products').send({ code: 'CU-001', name: '手工编号产品', categoryId: category.id, unit: '吨' }).expect(400, { message: '产品编号由系统自动生成，不能手动填写或修改' })
+    const product = (await request(app).post('/api/products').send({ name: '标准铜精矿', categoryId: category.id, specification: 'Cu 25%', unit: '吨' }).expect(201)).body.product
+    expect(product.code).toMatch(/^PRD-\d{6}$/)
     expect((await request(app).get('/api/own-entities').expect(200)).body.ownEntities).toContainEqual(expect.objectContaining({ id: entity.id, shortName: '上海自营' }))
     expect((await request(app).get('/api/products').expect(200)).body.products).toEqual(expect.arrayContaining([expect.objectContaining({ id: product.id, categoryId: category.id, unit: '吨' })]))
-    await request(app).patch(`/api/products/${product.id}`).send({ code: 'CU-001', name: '标准铜精矿', categoryId: category.id, specification: 'Cu 26%', unit: '吨', status: 'active' }).expect(200)
+    await request(app).patch(`/api/products/${product.id}`).send({ code: 'CU-002', name: '标准铜精矿', categoryId: category.id, specification: 'Cu 26%', unit: '吨', status: 'active' }).expect(400, { message: '产品编号由系统自动生成，不能手动填写或修改' })
+    expect((await request(app).patch(`/api/products/${product.id}`).send({ name: '标准铜精矿', categoryId: category.id, specification: 'Cu 26%', unit: '吨', status: 'active' }).expect(200)).body.product.code).toBe(product.code)
     await request(app).patch(`/api/own-entities/${entity.id}`).send({ name: '上海自有贸易有限公司', shortName: '上海主体', taxId: '91310000TEST', status: 'inactive' }).expect(200)
     await request(appFor(sales)).post('/api/products').send({ code: 'NO-AUTH', name: '无权限产品', categoryId: category.id, unit: '吨' }).expect(403)
   })

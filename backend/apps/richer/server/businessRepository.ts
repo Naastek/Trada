@@ -27,6 +27,7 @@ import { HttpError } from './httpError.js'
 import { calculateProfitSnapshot, type PriceBasis, type ProfitSnapshotInput, type TaxBasis } from './profit.js'
 import { decimalString } from './validation.js'
 import { dealCodePrefix, nextDealCode } from './dealCode.js'
+import { nextProductCode } from './productCode.js'
 import { buildReportingAnalytics, calculateContributionMarginRate, deriveCashBaseDates } from './reporting.js'
 
 export type CreatePartyInput = { name: string; taxId?: string; customerGroupId?: string; roles: PartyRole[]; contactName?: string; contactPhone?: string }
@@ -34,7 +35,8 @@ export type UpdatePartyInput = CreatePartyInput & { status: Party['status'] }
 export type CustomerGroupInput = { name: string; status?: CustomerGroup['status'] }
 export type CustomerTitleInput = { customerPartyId: string; name: string; taxId?: string; status?: CustomerTitle['status'] }
 export type OwnEntityInput = { name: string; shortName?: string; taxId?: string; status?: OwnEntity['status'] }
-export type ProductInput = { code: string; name: string; categoryId: string; specification?: string; unit: string; status?: Product['status'] }
+export type CreateProductInput = { name: string; categoryId: string; specification?: string; unit: string }
+export type UpdateProductInput = CreateProductInput & { status: Product['status'] }
 export type DealTermsInput = {
   taxBasis: TaxBasis
   purchasePartyId: string
@@ -101,8 +103,8 @@ export interface RicherBusinessRepository {
   createOwnEntity(input: OwnEntityInput, actor: RicherActor): Promise<OwnEntity>
   updateOwnEntity(id: string, input: OwnEntityInput & { status: OwnEntity['status'] }, actor: RicherActor): Promise<OwnEntity>
   listProducts(actor: RicherActor): Promise<Product[]>
-  createProduct(input: ProductInput, actor: RicherActor): Promise<Product>
-  updateProduct(id: string, input: ProductInput & { status: Product['status'] }, actor: RicherActor): Promise<Product>
+  createProduct(input: CreateProductInput, actor: RicherActor): Promise<Product>
+  updateProduct(id: string, input: UpdateProductInput, actor: RicherActor): Promise<Product>
   listParties(actor: RicherActor): Promise<Party[]>
   createParty(input: CreatePartyInput, actor: RicherActor): Promise<Party>
   updateParty(id: string, input: UpdatePartyInput, actor: RicherActor): Promise<Party>
@@ -353,28 +355,26 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
     return { id, name: cleanText(input.name, '主体名称'), shortName: input.shortName?.trim() || null, taxId: input.taxId?.trim() || null, status, createdAt, updatedAt: new Date().toISOString() }
   }
   async listProducts() { return [...this.products.values()].sort((a, b) => a.code.localeCompare(b.code, 'zh-CN')) }
-  async createProduct(input: ProductInput, actor: RicherActor) {
-    const product = this.buildProduct(randomUUID(), input)
-    if ([...this.products.values()].some((row) => row.code === product.code)) throw new HttpError(409, '产品编码已存在')
+  async createProduct(input: CreateProductInput, actor: RicherActor) {
+    const product = this.buildProduct(randomUUID(), nextProductCode([...this.products.values()].map((row) => row.code)), input)
     this.products.set(product.id, product); this.auditEvent('product.created', 'product', product.id, actor)
     return product
   }
-  async updateProduct(id: string, input: ProductInput & { status: Product['status'] }, actor: RicherActor) {
+  async updateProduct(id: string, input: UpdateProductInput, actor: RicherActor) {
     const current = this.products.get(id)
     if (!current) throw new HttpError(404, '产品不存在')
-    const product = this.buildProduct(id, input, current.createdAt)
-    if ([...this.products.values()].some((row) => row.id !== id && row.code === product.code)) throw new HttpError(409, '产品编码已存在')
+    const product = this.buildProduct(id, current.code, input, current.createdAt)
     this.products.set(id, product)
     for (const [dealId, deal] of this.deals) if (deal.productId === id) this.deals.set(dealId, { ...deal, productName: product.name, updatedAt: new Date().toISOString() })
     this.auditEvent('product.updated', 'product', id, actor)
     return product
   }
-  private buildProduct(id: string, input: ProductInput, createdAt = new Date().toISOString()): Product {
+  private buildProduct(id: string, code: string, input: CreateProductInput & { status?: Product['status'] }, createdAt = new Date().toISOString()): Product {
     const category = this.categories.get(input.categoryId)
     if (!category || category.status !== 'active') throw new HttpError(400, '请选择有效品类')
     const status = input.status ?? 'active'
     if (!['active', 'inactive'].includes(status)) throw new HttpError(400, '产品状态无效')
-    return { id, code: cleanText(input.code, '产品编码', 80), name: cleanText(input.name, '品名'), categoryId: category.id, specification: input.specification?.trim() || null, unit: cleanText(input.unit, '计量单位', 40), status, createdAt, updatedAt: new Date().toISOString() }
+    return { id, code, name: cleanText(input.name, '品名'), categoryId: category.id, specification: input.specification?.trim() || null, unit: cleanText(input.unit, '计量单位', 40), status, createdAt, updatedAt: new Date().toISOString() }
   }
 
   async createParty(input: CreatePartyInput, actor: RicherActor) {

@@ -52,28 +52,47 @@ describe('Qwen contract recognition', () => {
     expect(result.fields.orderReference).toEqual({ value: 'CUS-ORDER-001', sourceText: '客户订单号：CUS-ORDER-001', confidence: 'high' })
   })
 
-  it('sends every contract page as a Qwen image input and accepts bounded visual evidence', async () => {
+  it('sends all 50 contract pages as ordered Qwen image inputs and accepts bounded visual evidence', async () => {
     const fetchImpl = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
       const body = JSON.parse(String(init?.body)) as { messages: Array<{ content: unknown }> }
       const content = body.messages[1]?.content as Array<{ type: string; image_url?: { url: string }; text?: string }>
-      expect(content).toHaveLength(3)
-      expect(content[0]).toEqual({ type: 'image_url', image_url: { url: 'data:image/png;base64,page-one' } })
-      expect(content[1]).toEqual({ type: 'image_url', image_url: { url: 'data:image/jpeg;base64,page-two' } })
-      expect(content[2]?.text).toContain('按页码顺序完整检查')
+      expect(content).toHaveLength(51)
+      expect(content[0]).toEqual({ type: 'image_url', image_url: { url: 'data:image/jpeg;base64,page-1' } })
+      expect(content[49]).toEqual({ type: 'image_url', image_url: { url: 'data:image/jpeg;base64,page-50' } })
+      expect(content[50]?.text).toContain('按页码顺序完整检查')
       return new Response(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: responseContent() } }] }), { status: 200 })
     })
     const recognizer = createQwenContractRecognizer({ apiKey: 'key', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen3-vl-flash', timeoutMs: 5_000, fetchImpl })
 
     const result = await recognizer.recognize({
       direction: 'purchase',
-      documentImages: [
-        { mimeType: 'image/png', base64: 'page-one', pageNumber: 1 },
-        { mimeType: 'image/jpeg', base64: 'page-two', pageNumber: 2 },
-      ],
+      documentImages: Array.from({ length: 50 }, (_, index) => ({ mimeType: 'image/jpeg' as const, base64: `page-${index + 1}`, pageNumber: index + 1 })),
     })
 
     expect(result.fields.contractNumber).toEqual({ value: 'PO-2026-001', sourceText: '合同编号：PO-2026-001', confidence: 'high' })
     expect(result.model).toBe('qwen3-vl-flash')
+  })
+
+  it('rejects visual input beyond the 50-page safety boundary before calling Qwen', async () => {
+    const fetchImpl = vi.fn()
+    const recognizer = createQwenContractRecognizer({ apiKey: 'key', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen3-vl-flash', timeoutMs: 5_000, fetchImpl })
+
+    await expect(recognizer.recognize({
+      direction: 'purchase',
+      documentImages: Array.from({ length: 51 }, (_, index) => ({ mimeType: 'image/jpeg' as const, base64: `page-${index + 1}`, pageNumber: index + 1 })),
+    })).rejects.toMatchObject({ status: 422 })
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('rejects an oversized Base64 data URI before calling Qwen', async () => {
+    const fetchImpl = vi.fn()
+    const recognizer = createQwenContractRecognizer({ apiKey: 'key', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen3-vl-flash', timeoutMs: 5_000, fetchImpl })
+
+    await expect(recognizer.recognize({
+      direction: 'purchase',
+      documentImages: [{ mimeType: 'image/jpeg', base64: 'a'.repeat(10 * 1024 * 1024), pageNumber: 1 }],
+    })).rejects.toMatchObject({ status: 422 })
+    expect(fetchImpl).not.toHaveBeenCalled()
   })
 
   it('uses server-side authentication and returns only source-supported structured fields', async () => {

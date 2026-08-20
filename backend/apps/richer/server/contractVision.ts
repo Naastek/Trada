@@ -19,8 +19,13 @@ export type ContractVisionPreparer = {
   prepare(input: { data: Buffer; mimeType: 'application/pdf' | 'image/png' | 'image/jpeg'; fileName: string }): Promise<ContractVisionInput>
 }
 
-const MAX_PAGES = 8
-const PDF_TIMEOUT_MS = 45_000
+const MAX_PAGES = 50
+const PDF_TIMEOUT_MS = 120_000
+const LONG_PDF_PAGE_THRESHOLD = 20
+const STANDARD_PDF_PAGE_WIDTH = 2000
+const LONG_PDF_PAGE_WIDTH = 1000
+const PDF_RENDER_BATCH_SIZE = 5
+const MAX_RENDERED_IMAGE_BYTES = 28 * 1024 * 1024
 const PDF_WORKER_SOURCE = String.raw`
 const { parentPort, workerData } = require('node:worker_threads')
 ;(async () => {
@@ -35,10 +40,34 @@ const { parentPort, workerData } = require('node:worker_threads')
       return
     }
     const { PDFParse } = await import('pdf-parse')
+    const sharp = (await import('sharp')).default
     parser = new PDFParse({ data })
-    const partial = Array.from({ length: pagesTotal }, (_, index) => index + 1)
-    const screenshots = await parser.getScreenshot({ partial, desiredWidth: 2000, imageDataUrl: false })
-    parentPort.postMessage({ ok: true, pagesTotal, images: screenshots.pages.map((page) => page.data) })
+    const desiredWidth = pagesTotal > workerData.longPdfPageThreshold
+      ? workerData.longPdfPageWidth
+      : workerData.standardPdfPageWidth
+    const jpegQuality = pagesTotal > workerData.longPdfPageThreshold ? 72 : 86
+    const images = []
+    let renderedImageBytes = 0
+    for (let firstPage = 1; firstPage <= pagesTotal; firstPage += workerData.renderBatchSize) {
+      const partial = Array.from(
+        { length: Math.min(workerData.renderBatchSize, pagesTotal - firstPage + 1) },
+        (_, index) => firstPage + index,
+      )
+      const screenshots = await parser.getScreenshot({ partial, desiredWidth, imageDataUrl: false })
+      for (const page of screenshots.pages) {
+        const image = await sharp(page.data)
+          .flatten({ background: '#ffffff' })
+          .jpeg({ quality: jpegQuality, mozjpeg: true })
+          .toBuffer()
+        renderedImageBytes += image.byteLength
+        if (renderedImageBytes > workerData.maxRenderedImageBytes) {
+          parentPort.postMessage({ ok: false, code: 'INPUT_BUDGET', pagesTotal })
+          return
+        }
+        images.push(image)
+      }
+    }
+    parentPort.postMessage({ ok: true, pagesTotal, images })
   } catch {
     parentPort.postMessage({ ok: false, code: 'INVALID_PDF' })
   } finally {
@@ -52,7 +81,15 @@ function renderPdfPages(data: Buffer): Promise<{ images: Uint8Array[]; pagesTota
   return new Promise((resolve, reject) => {
     const worker = new NodeWorker(PDF_WORKER_SOURCE, {
       eval: true,
-      workerData: { data, maxPages: MAX_PAGES },
+      workerData: {
+        data,
+        maxPages: MAX_PAGES,
+        longPdfPageThreshold: LONG_PDF_PAGE_THRESHOLD,
+        standardPdfPageWidth: STANDARD_PDF_PAGE_WIDTH,
+        longPdfPageWidth: LONG_PDF_PAGE_WIDTH,
+        renderBatchSize: PDF_RENDER_BATCH_SIZE,
+        maxRenderedImageBytes: MAX_RENDERED_IMAGE_BYTES,
+      },
       resourceLimits: { maxOldGenerationSizeMb: 256, maxYoungGenerationSizeMb: 32, stackSizeMb: 4 },
     })
     let settled = false
@@ -70,6 +107,7 @@ function renderPdfPages(data: Buffer): Promise<{ images: Uint8Array[]; pagesTota
     worker.once('message', (message: { ok: boolean; code?: string; pagesTotal?: number; images?: Uint8Array[] }) => {
       if (message.ok && message.images && message.pagesTotal) return finish(undefined, { images: message.images, pagesTotal: message.pagesTotal })
       if (message.code === 'PAGE_LIMIT') return finish(new HttpError(422, `合同共 ${message.pagesTotal ?? '多'} 页，当前最多识别 ${MAX_PAGES} 页，请拆分后重试`))
+      if (message.code === 'INPUT_BUDGET') return finish(new HttpError(422, '合同页面图像内容过大，无法在单次识别中安全处理，请压缩扫描质量后重试'))
       return finish(new HttpError(400, '文件不是有效 PDF'))
     })
     worker.once('exit', (code) => {
@@ -99,9 +137,8 @@ export function createContractVisionPreparer(): ContractVisionPreparer {
         return { images: [{ mimeType: 'image/jpeg', base64: image.toString('base64'), pageNumber: 1 }], pagesProcessed: 1, pagesTotal: 1 }
       }
       const rendered = await renderPdfPages(data)
-      const pageImages = await Promise.all(rendered.images.map((image) => normalizeVisionImage(Buffer.from(image))))
       return {
-        images: pageImages.map((image, index) => ({ mimeType: 'image/jpeg', base64: image.toString('base64'), pageNumber: index + 1 })),
+        images: rendered.images.map((image, index) => ({ mimeType: 'image/jpeg', base64: Buffer.from(image).toString('base64'), pageNumber: index + 1 })),
         pagesProcessed: rendered.pagesTotal,
         pagesTotal: rendered.pagesTotal,
       }
