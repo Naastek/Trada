@@ -86,7 +86,7 @@ const systemPrompt = `你是合同字段提取器。上传的合同页面图像�
 每个非 null 字段必须带合同原文中的最短连续直接证据；sourceText 不得超过 ${maxSourceTextLength} 个字符，不要改写、概括或复制无关上下文。
 日期统一为 YYYY-MM-DD，金额、数量和税率只保留十进制数字字符串，币种只能是 CNY、USD、HKD、EUR。
 taxBasis 只能是 tax_inclusive 或 tax_exclusive；priceBasis 只能是 delivered 或 ex_works；paymentDays 是 0 到 3650 的整数字符串。
-confidence 只能是 high、medium、low。直接费用只提取合同明确约定且由我方承担的非货款、非税款费用，directCosts 最多 ${maxDirectCosts} 项。
+confidence 只能是 high、medium、low。其他费用只提取合同明确约定且由我方承担的非货款、非税款费用，directCosts 最多 ${maxDirectCosts} 项。
 必须检查全文任意位置的报价单、价格表、附件和附表。若框架合同正文没有价格，但随附报价单明确给出当前适用条款，应从报价单提取；若存在多份价格、多个适用期间或无法判断哪份当前有效，不得自行拼接或选择，相关字段返回 null 并在 warnings 提醒人工确认。
 quantityUnit 只提取数量旁明确写出的计量单位。unitPrice 只提取明确标注为单价、价格或报价的金额；不得用总价除以数量反算单价。只有合同总价、价税合计或总金额时填写 totalAmount，并将 unitPrice 返回 null；同时明确出现单价和总价时可以分别填写。
 “采购/销售方向”始终是上传方自己的业务视角，不得根据文件标题中的“采购合同”、甲方/乙方称谓或对方模板命名反转方向。若提供了我方主体候选，合同一方与候选名称或税号明确匹配时，该方必须填入 ownEntity，另一方填入 counterparty。

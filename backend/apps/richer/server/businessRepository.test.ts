@@ -248,6 +248,43 @@ describe('Richer business invariants', () => {
     await expect(repository.createExecution({ dealId: deal.id, purchaseContractId: purchase.id, saleContractId: sale.id, executionDate: '2026-08-11', quantity: '1', idempotencyKey: 'terminated-pair' }, salesA)).rejects.toMatchObject({ status: 409 })
   })
 
+  it('freezes execution bases and price intervals while legal events stop only future orders', async () => {
+    const { repository, supplier, customer, ownEntity, product } = await fixture()
+    const deal = await repository.createDeal({ productId: product.id, customerPartyId: customer.id, ownerAuthUserId: salesA.authUserId }, admin)
+    const common = { dealId: deal.id, contractStructure: 'complete' as const, ownEntityId: ownEntity.id, currency: 'CNY' as const, quantity: '10', quantityUnit: '吨', taxBasis: 'tax_inclusive' as const, taxRate: '13', paymentDays: 30, executionStartDate: '2026-08-01', executionEndDate: '2026-08-31', effectiveDate: '2026-08-01', expiryDate: '2026-08-31' }
+    const purchase = await repository.createLegalContract({ ...common, direction: 'purchase', partyId: supplier.id, contractNumber: 'PO-BASIS', unitPrice: '80', priceBasis: 'ex_works' }, salesA)
+    const sale = await repository.createLegalContract({ ...common, direction: 'sale', partyId: customer.id, contractNumber: 'SO-BASIS', unitPrice: '100', priceBasis: 'delivered' }, salesA)
+    for (const contract of [purchase, sale]) {
+      await repository.insertDocument({ fileName: `${contract.contractNumber}.pdf`, mimeType: 'application/pdf', byteSize: 10, sha256: contract.id, storageKey: `basis-${contract.id}`, linkedType: 'legal_contract', linkedId: contract.id, ownerAuthUserId: salesA.authUserId, documentKind: 'main_contract' }, salesA)
+      await repository.activateLegalContract(contract.id, admin)
+    }
+    await repository.createContractLink({ purchaseContractId: purchase.id, saleContractId: sale.id }, salesA)
+    const contracts = await repository.listLegalContracts(salesA, deal.id)
+    const purchaseBasis = contracts.find(row => row.id === purchase.id)!.executionBases![0]!
+    const saleBasis = contracts.find(row => row.id === sale.id)!.executionBases![0]!
+    const first = await repository.createExecution({ dealId: deal.id, purchaseExecutionBasisId: purchaseBasis.id, saleExecutionBasisId: saleBasis.id, executionDate: '2026-08-10', quantity: '1', idempotencyKey: 'basis-order-1' }, salesA)
+    expect(first).toMatchObject({ purchaseExecutionBasisId: purchaseBasis.id, saleExecutionBasisId: saleBasis.id, purchasePriceIntervalId: purchaseBasis.priceIntervals[0]!.id, salePriceIntervalId: saleBasis.priceIntervals[0]!.id, profitSnapshot: { purchaseCostAmount: '80.00', revenueAmount: '100.00' } })
+
+    await repository.createExecutionBasis(sale.id, {
+      basisNumber: 'QUOTE-SO-BASIS-02', sourceType: 'quotation', purpose: 'price_change', targetBasisId: saleBasis.id,
+      quantity: '10', quantityUnit: '吨', validFrom: '2026-08-01', validTo: '2026-08-31', currency: 'CNY', pricingMode: 'unit_price', unitPrice: '110', taxBasis: 'tax_inclusive', taxRate: '13', priceBasis: 'delivered', paymentDays: 30, priceStartDate: '2026-08-16', priceEndDate: '2026-08-31', changeReason: '新报价生效',
+    }, salesA, { fileName: 'quotation-02.pdf', mimeType: 'application/pdf', byteSize: 10, sha256: 'quotation-02', storageKey: 'quotation-02', documentKind: 'quotation' })
+    const repricedSale = (await repository.listLegalContracts(salesA, deal.id)).find(row => row.id === sale.id)!
+    expect(repricedSale.executionBases![0]!.priceIntervals).toEqual([
+      expect.objectContaining({ startDate: '2026-08-01', endDate: '2026-08-15', unitPrice: '100.000000' }),
+      expect.objectContaining({ startDate: '2026-08-16', endDate: '2026-08-31', unitPrice: '110.000000' }),
+    ])
+    expect((await repository.listDocuments(salesA)).find(document => document.storageKey === 'quotation-02')).toMatchObject({ documentKind: 'quotation' })
+    const second = await repository.createExecution({ dealId: deal.id, purchaseExecutionBasisId: purchaseBasis.id, saleExecutionBasisId: saleBasis.id, executionDate: '2026-08-20', quantity: '1', idempotencyKey: 'basis-order-2' }, salesA)
+    expect(second.profitSnapshot.revenueAmount).toBe('110.00')
+
+    const legalEvent = await repository.createContractLegalEvent(sale.id, { eventType: 'termination', lastExecutableDate: '2026-08-25', reason: '双方协商终止' }, admin, { fileName: 'termination.pdf', mimeType: 'application/pdf', byteSize: 10, sha256: 'termination', storageKey: 'termination', documentKind: 'supporting' })
+    await expect(repository.createExecution({ dealId: deal.id, purchaseExecutionBasisId: purchaseBasis.id, saleExecutionBasisId: saleBasis.id, executionDate: '2026-08-25', quantity: '1', idempotencyKey: 'basis-order-cutoff' }, salesA)).resolves.toMatchObject({ executionDate: '2026-08-25' })
+    await expect(repository.createExecution({ dealId: deal.id, purchaseExecutionBasisId: purchaseBasis.id, saleExecutionBasisId: saleBasis.id, executionDate: '2026-08-26', quantity: '1', idempotencyKey: 'basis-order-after-cutoff' }, salesA)).rejects.toMatchObject({ status: 409 })
+    await expect(repository.createContractAmountItem(sale.id, { legalEventId: legalEvent.id, amountType: 'termination_compensation', financialEffect: 'increase_receivable', amount: '200', currency: 'CNY', occurredOn: '2026-08-25', expectedPaymentDate: '2026-09-05', status: 'confirmed', reason: '终止补偿' }, admin)).resolves.toMatchObject({ amount: '200.00', legalEventId: legalEvent.id, financialEffect: 'increase_receivable' })
+    expect(await repository.reportingSummary(admin)).toMatchObject({ estimatedContributionMarginAmount: '280.00', estimatedNetReceivablePosition: '200.00', contractAmountSummary: { count: 1, receivableAdjustmentAmount: '200.00', payableAdjustmentAmount: '0.00', contributionMarginImpactAmount: '200.00', items: [expect.objectContaining({ reason: '终止补偿' })] }, estimatedPeakCashOccupation: { includedComponents: expect.arrayContaining(['contract_amount']) } })
+  })
+
   it('keeps framework contracts price-empty until a quotation revision completes the commercial terms', async () => {
     const { repository, supplier, customer, ownEntity, product } = await fixture()
     const deal = await repository.createDeal({ productId: product.id, customerPartyId: customer.id, ownerAuthUserId: salesA.authUserId }, admin)
@@ -255,7 +292,7 @@ describe('Richer business invariants', () => {
     const framework = await repository.createLegalContract({ dealId: deal.id, direction: 'purchase', contractStructure: 'framework', ownEntityId: ownEntity.id, partyId: supplier.id, contractNumber: 'PO-FRAMEWORK' }, salesA)
     expect(framework).toMatchObject({ contractStructure: 'framework', currency: null, quantity: null, unitPrice: null, taxBasis: null, taxRate: null, priceBasis: null, paymentDays: null, executionStartDate: null, executionEndDate: null, status: 'draft' })
     await repository.insertDocument({ fileName: 'framework.pdf', mimeType: 'application/pdf', byteSize: 10, sha256: 'framework', storageKey: 'framework', linkedType: 'legal_contract', linkedId: framework.id, ownerAuthUserId: salesA.authUserId, documentKind: 'main_contract' }, salesA)
-    await expect(repository.activateLegalContract(framework.id, admin)).rejects.toMatchObject({ status: 409, message: '合同商业条款尚未完整，补充报价或价格条款后才能启用' })
+    await expect(repository.activateLegalContract(framework.id, admin)).resolves.toMatchObject({ status: 'effective', entryStatus: 'completed', executionStatus: 'no_basis' })
 
     const revised = await repository.reviseLegalContract(framework.id, { amendmentType: 'content_update', changeReason: '补充首份报价单', contractNumber: framework.contractNumber, currency: 'CNY', quantity: '20', quantityUnit: '吨', unitPrice: '80', taxBasis: 'tax_inclusive', taxRate: '13', priceBasis: 'ex_works', paymentDays: 30, executionStartDate: '2026-08-01', executionEndDate: '2026-08-31' }, salesA, { fileName: 'quotation-001.pdf', mimeType: 'application/pdf', byteSize: 10, sha256: 'quotation-001', storageKey: 'quotation-001', documentKind: 'addendum' })
     expect(revised).toMatchObject({ contractStructure: 'framework', currentRevision: 2, unitPrice: '80.000000', quantity: '20.000' })
@@ -268,7 +305,7 @@ describe('Richer business invariants', () => {
     expect(documents.find(document => document.storageKey === 'framework')).toMatchObject({ documentKind: 'main_contract', contractRevisionId: framework.revisions[0]!.id, isCurrent: true })
     expect(documents.find(document => document.storageKey === 'quotation-001')).toMatchObject({ documentKind: 'addendum', contractRevisionId: firstQuotationRevisionId, isCurrent: true })
     expect(documents.find(document => document.storageKey === 'quotation-002')).toMatchObject({ documentKind: 'addendum', contractRevisionId: secondQuotationRevisionId, isCurrent: true })
-    await expect(repository.activateLegalContract(framework.id, admin)).resolves.toMatchObject({ status: 'effective' })
+    expect(repriced).toMatchObject({ status: 'effective', entryStatus: 'completed', executionStatus: 'no_basis' })
   })
 
   it('deletes only owner-visible draft contracts and returns their stored document keys for cleanup', async () => {

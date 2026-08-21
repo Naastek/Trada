@@ -4,6 +4,8 @@ import type { RicherAuthenticatedRequest } from './auth.js'
 import { requireRicherActor } from './auth.js'
 import type {
   ConfirmSettlementInput,
+  CreateContractAmountItemInput,
+  CreateContractLegalEventInput,
   CreateExecutionInput,
   CreateFreightInput,
   CreateLegalContractInput,
@@ -11,6 +13,7 @@ import type {
   CreateSettlementPeriodInput,
   CreateTradeDealInput,
   CustomerGroupInput,
+  ExecutionBasisInput,
   ReviseLegalContractInput,
   RicherBusinessRepository,
   UpdatePartyInput,
@@ -155,7 +158,74 @@ function parseDealUpdate(value: unknown): UpdateTradeDealInput {
 
 function parseExecution(request: express.Request): CreateExecutionInput {
   const body = objectValue(request.body)
-  return { dealId: stringValue(body.dealId, 'dealId')!, purchaseContractId: stringValue(body.purchaseContractId, 'purchaseContractId')!, saleContractId: stringValue(body.saleContractId, 'saleContractId')!, executionDate: dateString(body.executionDate, 'executionDate'), quantity: decimalString(body.quantity, 'quantity', 3, { positive: true }), reference: stringValue(body.reference, 'reference', { required: false, max: 200 }), idempotencyKey: idempotencyKey(request, body) }
+  return { dealId: stringValue(body.dealId, 'dealId')!, purchaseContractId: stringValue(body.purchaseContractId, 'purchaseContractId', { required: false }), saleContractId: stringValue(body.saleContractId, 'saleContractId', { required: false }), purchaseExecutionBasisId: stringValue(body.purchaseExecutionBasisId, 'purchaseExecutionBasisId', { required: false }), saleExecutionBasisId: stringValue(body.saleExecutionBasisId, 'saleExecutionBasisId', { required: false }), executionDate: dateString(body.executionDate, 'executionDate'), quantity: decimalString(body.quantity, 'quantity', 3, { positive: true }), reference: stringValue(body.reference, 'reference', { required: false, max: 200 }), idempotencyKey: idempotencyKey(request, body) }
+}
+
+function optionalDate(value: unknown, field: string) {
+  return value === undefined || value === null || value === '' ? undefined : dateString(value, field)
+}
+
+function optionalDecimal(value: unknown, field: string, scale: number, positive = false) {
+  return value === undefined || value === null || value === '' ? undefined : decimalString(value, field, scale, positive ? { positive: true } : { nonNegative: true })
+}
+
+function parseExecutionBasis(value: unknown): ExecutionBasisInput {
+  const body = objectValue(value)
+  if (body.saveAsDraft !== undefined && typeof body.saveAsDraft !== 'boolean') throw new HttpError(400, 'saveAsDraft 必须是布尔值')
+  let directCosts: ExecutionBasisInput['directCosts']
+  if (body.directCosts !== undefined) {
+    if (!Array.isArray(body.directCosts)) throw new HttpError(400, 'directCosts 必须是数组')
+    directCosts = body.directCosts.map((entry) => {
+      const cost = objectValue(entry, 'directCosts[]')
+      return { label: stringValue(cost.label, 'directCosts.label', { max: 80 })!, amount: decimalString(cost.amount, 'directCosts.amount', 2, { nonNegative: true }) }
+    })
+  }
+  return {
+    basisNumber: stringValue(body.basisNumber, 'basisNumber', { max: 120 })!,
+    sourceType: enumValue(body.sourceType, 'sourceType', ['contract', 'quotation', 'addendum', 'confirmed_order'] as const),
+    purpose: body.purpose === undefined ? undefined : enumValue(body.purpose, 'purpose', ['independent', 'price_change'] as const),
+    targetBasisId: stringValue(body.targetBasisId, 'targetBasisId', { required: false, max: 120 }),
+    quantity: optionalDecimal(body.quantity, 'quantity', 3, true),
+    quantityUnit: stringValue(body.quantityUnit, 'quantityUnit', { required: false, max: 40 }),
+    validFrom: optionalDate(body.validFrom, 'validFrom'),
+    validTo: optionalDate(body.validTo, 'validTo'),
+    currency: body.currency === undefined || body.currency === null || body.currency === '' ? undefined : enumValue(body.currency, 'currency', ['CNY', 'USD', 'HKD', 'EUR'] as const),
+    pricingMode: body.pricingMode === undefined ? undefined : enumValue(body.pricingMode, 'pricingMode', ['unit_price', 'total_amount'] as const),
+    unitPrice: optionalDecimal(body.unitPrice, 'unitPrice', 6),
+    totalAmount: optionalDecimal(body.totalAmount, 'totalAmount', 2),
+    taxBasis: body.taxBasis === undefined || body.taxBasis === null || body.taxBasis === '' ? undefined : enumValue(body.taxBasis, 'taxBasis', ['tax_inclusive', 'tax_exclusive'] as const),
+    taxRate: optionalDecimal(body.taxRate, 'taxRate', 2),
+    priceBasis: body.priceBasis === undefined || body.priceBasis === null || body.priceBasis === '' ? undefined : enumValue(body.priceBasis, 'priceBasis', ['delivered', 'ex_works'] as const),
+    paymentDays: body.paymentDays === undefined || body.paymentDays === null || body.paymentDays === '' ? undefined : integerValue(body.paymentDays, 'paymentDays', 0, 3650),
+    directCosts,
+    priceStartDate: optionalDate(body.priceStartDate, 'priceStartDate'),
+    priceEndDate: optionalDate(body.priceEndDate, 'priceEndDate'),
+    changeReason: stringValue(body.changeReason, 'changeReason', { required: false, max: 500 }),
+    saveAsDraft: body.saveAsDraft as boolean | undefined,
+  }
+}
+
+function parseContractLegalEvent(value: unknown): CreateContractLegalEventInput {
+  const body = objectValue(value)
+  return { eventType: enumValue(body.eventType, 'eventType', ['termination', 'rescission'] as const), lastExecutableDate: dateString(body.lastExecutableDate, 'lastExecutableDate'), reason: stringValue(body.reason, 'reason', { max: 500 })! }
+}
+
+function parseContractAmountItem(value: unknown): CreateContractAmountItemInput {
+  const body = objectValue(value)
+  return {
+    legalEventId: stringValue(body.legalEventId, 'legalEventId', { required: false }),
+    executionId: stringValue(body.executionId, 'executionId', { required: false }),
+    settlementPeriodId: stringValue(body.settlementPeriodId, 'settlementPeriodId', { required: false }),
+    amountType: enumValue(body.amountType, 'amountType', ['compensation', 'penalty', 'price_difference', 'discount_refund', 'termination_compensation', 'rescission_compensation', 'other'] as const),
+    financialEffect: enumValue(body.financialEffect, 'financialEffect', ['increase_receivable', 'decrease_receivable', 'increase_payable', 'decrease_payable'] as const),
+    amount: decimalString(body.amount, 'amount', 2, { positive: true }),
+    currency: enumValue(body.currency, 'currency', ['CNY', 'USD', 'HKD', 'EUR'] as const),
+    occurredOn: dateString(body.occurredOn, 'occurredOn'),
+    expectedPaymentDate: optionalDate(body.expectedPaymentDate, 'expectedPaymentDate'),
+    status: enumValue(body.status, 'status', ['expected', 'confirmed', 'received', 'paid'] as const),
+    reason: stringValue(body.reason, 'reason', { max: 500 })!,
+    notes: stringValue(body.notes, 'notes', { required: false, max: 1000 }),
+  }
 }
 
 function parseFreight(request: express.Request): CreateFreightInput {
@@ -383,7 +453,7 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
   router.post('/legal-contracts/:id/revisions', async (request: RicherAuthenticatedRequest, response) => {
     const actor = requireRicherActor(request); const body = objectValue(request.body); const input = parseContractRevision(body); if (input.amendmentType === 'termination') requireSettlement(actor)
     const base64 = stringValue(body.base64, 'base64', { required: false, max: 14_000_000 })
-    const documentKind = body.documentKind === undefined ? 'main_contract' : enumValue(body.documentKind, 'documentKind', ['main_contract', 'addendum'] as const)
+    const documentKind = body.documentKind === undefined ? 'main_contract' : enumValue(body.documentKind, 'documentKind', ['main_contract', 'quotation', 'addendum'] as const)
     if (input.amendmentType === 'content_update' && !base64) throw new HttpError(400, '内容变更必须上传报价单、补充协议或新版合同主件')
     if (!base64) { response.status(201).json({ legalContract: await repository.reviseLegalContract(requiredString(request.params.id, 'id'), input, actor) }); return }
     const fileName = stringValue(body.fileName, 'fileName', { max: 255 })!; const mimeType = enumValue(body.mimeType, 'mimeType', ['application/pdf', 'image/png', 'image/jpeg'] as const)
@@ -392,6 +462,81 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
       response.status(201).json({ legalContract: await repository.reviseLegalContract(requiredString(request.params.id, 'id'), input, actor, { fileName, mimeType, documentKind, ...stored }) })
     } catch (error) {
       await storage.remove(stored.storageKey).catch(() => undefined)
+      throw error
+    }
+  })
+  router.post('/legal-contracts/:id/execution-bases', async (request: RicherAuthenticatedRequest, response) => {
+    const actor = requireRicherActor(request)
+    const body = objectValue(request.body)
+    const input = parseExecutionBasis(body)
+    const base64 = stringValue(body.base64, 'base64', { max: 14_000_000 })!
+    const fileName = stringValue(body.fileName, 'fileName', { max: 255 })!
+    const mimeType = enumValue(body.mimeType, 'mimeType', ['application/pdf', 'image/png', 'image/jpeg'] as const)
+    const documentKind = input.sourceType === 'contract' ? 'main_contract' : input.sourceType === 'confirmed_order' ? 'order' : input.sourceType
+    const stored = await storage.save({ base64, mimeType })
+    try {
+      const executionBasis = await repository.createExecutionBasis(requiredString(request.params.id, 'id'), input, actor, { fileName, mimeType, documentKind, ...stored })
+      response.status(201).json({ executionBasis })
+    } catch (error) {
+      await storage.remove(stored.storageKey).catch(() => undefined)
+      throw error
+    }
+  })
+  router.patch('/execution-bases/:id', async (request: RicherAuthenticatedRequest, response) => {
+    const actor = requireRicherActor(request)
+    const body = objectValue(request.body)
+    const input = parseExecutionBasis(body)
+    const base64 = stringValue(body.base64, 'base64', { required: false, max: 14_000_000 })
+    let stored: Awaited<ReturnType<DocumentStorage['save']>> | undefined
+    try {
+      const document = base64 ? (() => {
+        const fileName = stringValue(body.fileName, 'fileName', { max: 255 })!
+        const mimeType = enumValue(body.mimeType, 'mimeType', ['application/pdf', 'image/png', 'image/jpeg'] as const)
+        return { fileName, mimeType, documentKind: input.sourceType === 'contract' ? 'main_contract' as const : input.sourceType === 'confirmed_order' ? 'order' as const : input.sourceType }
+      })() : undefined
+      if (base64 && document) stored = await storage.save({ base64, mimeType: document.mimeType })
+      const executionBasis = await repository.updateExecutionBasis(requiredString(request.params.id, 'id'), input, actor, document && stored ? { ...document, ...stored } : undefined)
+      response.json({ executionBasis })
+    } catch (error) {
+      if (stored) await storage.remove(stored.storageKey).catch(() => undefined)
+      throw error
+    }
+  })
+  router.post('/legal-contracts/:id/legal-events', async (request: RicherAuthenticatedRequest, response) => {
+    const actor = requireRicherActor(request)
+    requireSettlement(actor)
+    const body = objectValue(request.body)
+    const input = parseContractLegalEvent(body)
+    const base64 = stringValue(body.base64, 'base64', { max: 14_000_000 })!
+    const fileName = stringValue(body.fileName, 'fileName', { max: 255 })!
+    const mimeType = enumValue(body.mimeType, 'mimeType', ['application/pdf', 'image/png', 'image/jpeg'] as const)
+    const stored = await storage.save({ base64, mimeType })
+    try {
+      const legalEvent = await repository.createContractLegalEvent(requiredString(request.params.id, 'id'), input, actor, { fileName, mimeType, documentKind: 'supporting', ...stored })
+      response.status(201).json({ legalEvent })
+    } catch (error) {
+      await storage.remove(stored.storageKey).catch(() => undefined)
+      throw error
+    }
+  })
+  router.post('/legal-contracts/:id/amount-items', async (request: RicherAuthenticatedRequest, response) => {
+    const actor = requireRicherActor(request)
+    requireSettlement(actor)
+    const body = objectValue(request.body)
+    const input = parseContractAmountItem(body)
+    const base64 = stringValue(body.base64, 'base64', { required: false, max: 14_000_000 })
+    let stored: Awaited<ReturnType<DocumentStorage['save']>> | undefined
+    try {
+      const document = base64 ? {
+        fileName: stringValue(body.fileName, 'fileName', { max: 255 })!,
+        mimeType: enumValue(body.mimeType, 'mimeType', ['application/pdf', 'image/png', 'image/jpeg'] as const),
+        documentKind: 'supporting' as const,
+      } : undefined
+      if (base64 && document) stored = await storage.save({ base64, mimeType: document.mimeType })
+      const amountItem = await repository.createContractAmountItem(requiredString(request.params.id, 'id'), input, actor, document && stored ? { ...document, ...stored } : undefined)
+      response.status(201).json({ amountItem })
+    } catch (error) {
+      if (stored) await storage.remove(stored.storageKey).catch(() => undefined)
       throw error
     }
   })
@@ -411,7 +556,7 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
   router.get('/documents', async (request: RicherAuthenticatedRequest, response) => response.json({ documents: await repository.listDocuments(requireRicherActor(request)) }))
   router.post('/documents', async (request: RicherAuthenticatedRequest, response) => {
     const actor = requireRicherActor(request); const body = objectValue(request.body)
-    const fileName = stringValue(body.fileName, 'fileName', { max: 255 })!; const mimeType = enumValue(body.mimeType, 'mimeType', ['application/pdf', 'image/png', 'image/jpeg'] as const); const base64 = stringValue(body.base64, 'base64', { max: 14_000_000 })!; const linkedType = enumValue(body.linkedType, 'linkedType', ['party', 'trade_deal', 'execution', 'settlement_period', 'legal_contract'] as const); const linkedId = stringValue(body.linkedId, 'linkedId')!; const documentKind = body.documentKind === undefined ? undefined : enumValue(body.documentKind, 'documentKind', ['main_contract', 'addendum', 'supporting', 'reconciliation_statement'] as const); const replacesDocumentId = stringValue(body.replacesDocumentId, 'replacesDocumentId', { required: false }); const changeReason = stringValue(body.changeReason, 'changeReason', { required: false, max: 500 })
+    const fileName = stringValue(body.fileName, 'fileName', { max: 255 })!; const mimeType = enumValue(body.mimeType, 'mimeType', ['application/pdf', 'image/png', 'image/jpeg'] as const); const base64 = stringValue(body.base64, 'base64', { max: 14_000_000 })!; const linkedType = enumValue(body.linkedType, 'linkedType', ['party', 'trade_deal', 'execution', 'settlement_period', 'legal_contract'] as const); const linkedId = stringValue(body.linkedId, 'linkedId')!; const documentKind = body.documentKind === undefined ? undefined : enumValue(body.documentKind, 'documentKind', ['main_contract', 'quotation', 'addendum', 'order', 'supporting', 'reconciliation_statement'] as const); const replacesDocumentId = stringValue(body.replacesDocumentId, 'replacesDocumentId', { required: false }); const changeReason = stringValue(body.changeReason, 'changeReason', { required: false, max: 500 })
     await repository.assertDocumentTarget(linkedType, linkedId, actor)
     const stored = await storage.save({ base64, mimeType })
     try {

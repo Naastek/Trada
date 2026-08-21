@@ -31,12 +31,12 @@ function settlement(direction: SettlementPeriod['direction'], status: Settlement
   }
 }
 
-function contract(id: string, direction: LegalContract['direction'], quantity: string, unitPrice: string, directCost: string): LegalContract {
+function contract(id: string, direction: LegalContract['direction'], quantity: string, unitPrice: string, directCost: string, priceBasis: LegalContract['priceBasis'] = 'delivered'): LegalContract {
   return {
     id, dealId: deal.id, direction, contractStructure: 'complete', ownEntityId: 'own-1', partyId: `${direction}-party`, customerTitleId: null,
     contractNumber: id, currency: 'CNY', quantity, quantityUnit: '吨', pricingMode: 'unit_price', unitPrice, totalAmount: null,
-    taxBasis: 'tax_inclusive', taxRate: '13.00', priceBasis: 'delivered', paymentDays: direction === 'purchase' ? 0 : 30,
-    executionStartDate: '2026-08-01', executionEndDate: '2026-12-31', directCosts: directCost === '0.00' ? [] : [{ id: `${id}-cost`, label: '合同直接费用', amount: directCost, allocationPolicy: 'quantity' }],
+    taxBasis: 'tax_inclusive', taxRate: '13.00', priceBasis, paymentDays: direction === 'purchase' ? 0 : 30,
+    executionStartDate: '2026-08-01', executionEndDate: '2026-12-31', directCosts: directCost === '0.00' ? [] : [{ id: `${id}-cost`, label: '合同其他费用', amount: directCost, allocationPolicy: 'quantity' }],
     signedDate: '2026-07-01', effectiveDate: '2026-08-01', expiryDate: '2026-12-31', status: 'effective', currentRevision: 1, updatedAt: '2026-08-01T00:00:00.000Z', revisions: [], createdAt: '2026-08-01T00:00:00.000Z',
   }
 }
@@ -131,9 +131,19 @@ describe('Richer reporting analytics', () => {
       marginRate: '18.50',
       health: 'healthy',
       coverage: 'partial',
-      cashOccupation: { currency: 'CNY', peakAmount: null, peakDate: null, coverage: 'execution_plan_required', warnings: ['缺少分批执行计划，暂不计算全周期最大资金占用'] },
+      notes: ['均为到货价，不产生运费'],
+      cashOccupation: { currency: 'CNY', peakAmount: null, peakDate: null, coverage: 'execution_plan_required', warnings: ['缺少预计执行日期或分批计划，暂无法测算全周期最大资金占用'] },
     })])
-    expect(rows[0]!.warnings).toContain('尚未登记计划运费，合同口径毛利未包含执行运费')
+    expect(rows[0]!.warnings).not.toEqual(expect.arrayContaining([expect.stringContaining('计划运费')]))
+  })
+
+  it('discloses separately priced freight only when an effective contract uses an ex-works price', () => {
+    const rows = buildFullCyclePortfolio([deal], [
+      contract('purchase-1', 'purchase', '100.000', '80.00', '0.00', 'ex_works'),
+      contract('sale-1', 'sale', '100.000', '100.00', '0.00'),
+    ])
+    expect(rows[0]!.notes).toEqual([])
+    expect(rows[0]!.warnings).toContain('存在出厂价合同，预计毛利尚未包含另计运费')
   })
 
   it('does not invent full-cycle income or margin while one contract direction is missing', () => {
@@ -160,13 +170,13 @@ describe('Richer reporting analytics', () => {
     expect(cash.peakComponents).toEqual([{ executionId: 'e1', dealId: deal.id, component: 'purchase_cost', date: '2026-08-01', amount: '800.00', direction: 'outflow', status: 'estimated' }])
   })
 
-  it('keeps coverage partial while structured special-order cash events cannot be recorded', () => {
+  it('includes structured contract extra amounts in cash without folding them into order prices', () => {
     const cash = calculateEstimatedPeakCashOccupation([
       { execution: execution('e1', '2026-08-01', '1.000', '100.00', '80.00'), deal, currency: 'CNY', quantityUnit: '吨', purchasePaymentDays: 0, salePaymentDays: 0, purchaseCashBaseDate: '2026-08-01', saleCashBaseDate: '2026-08-01' },
-    ])
-    expect(cash).toMatchObject({ coverage: 'partial', peakAmount: '0.00', peakDate: null, observationStartDate: '2026-08-01', observationEndDate: '2026-08-01', peakComponents: [] })
-    expect(cash.timeline).toEqual([{ date: '2026-08-01', netFlowAmount: '20.00', cumulativePosition: '20.00' }])
-    expect(cash.warnings).toContain('当前阶段尚无结构化特殊单现金事件，无法确认特殊赔付现金流是否完整')
-    expect(cash.excludedComponents).toContainEqual({ component: 'special_compensation', amount: null, reason: '当前阶段尚无结构化特殊单现金事件' })
+    ], [{ deal, item: { id: 'amount-1', contractId: 'purchase-1', legalEventId: null, executionId: null, settlementPeriodId: null, amountType: 'penalty', financialEffect: 'increase_payable', amount: '50.00', currency: 'CNY', occurredOn: '2026-08-01', expectedPaymentDate: '2026-08-01', status: 'confirmed', reason: '逾期违约金', notes: '', evidenceDocumentId: null, createdByAuthUserId: 'finance-1', createdAt: '2026-08-01T00:00:00Z' } }])
+    expect(cash).toMatchObject({ coverage: 'complete', peakAmount: '30.00', peakDate: '2026-08-01', observationStartDate: '2026-08-01', observationEndDate: '2026-08-01' })
+    expect(cash.timeline).toEqual([{ date: '2026-08-01', netFlowAmount: '-30.00', cumulativePosition: '-30.00' }])
+    expect(cash.peakComponents).toContainEqual({ executionId: null, contractAmountItemId: 'amount-1', dealId: deal.id, component: 'contract_amount', date: '2026-08-01', amount: '50.00', direction: 'outflow', status: 'confirmed' })
+    expect(cash.includedComponents).toContain('contract_amount')
   })
 })

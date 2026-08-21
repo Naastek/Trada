@@ -103,9 +103,102 @@ export type LegalContract = {
   effectiveDate: string | null
   expiryDate: string | null
   status: 'draft' | 'effective' | 'terminated' | 'expired' | 'archived'
+  entryStatus?: ContractEntryStatus
+  dateStatus?: ContractDateStatus
+  executionStatus?: ContractExecutionStatus
+  scheduledLegalEvent?: ContractLegalEvent | null
+  legalEvents?: ContractLegalEvent[]
+  executionBases?: ExecutionBasis[]
+  amountItems?: ContractAmountItem[]
   currentRevision: number
   updatedAt: string
   revisions: LegalContractRevision[]
+  createdAt: string
+}
+
+export type ContractEntryStatus = 'draft' | 'completed'
+export type ContractDateStatus = 'pending' | 'active' | 'expired' | 'terminated' | 'rescinded'
+export type ContractExecutionStatus = 'no_basis' | 'no_current_price' | 'executable' | 'quantity_exhausted' | 'stopped'
+export type ContractLegalEventType = 'termination' | 'rescission'
+export type ContractLegalEvent = {
+  id: string
+  contractId: string
+  eventType: ContractLegalEventType
+  lastExecutableDate: string
+  reason: string
+  evidenceDocumentId: string
+  createdByAuthUserId: string
+  createdAt: string
+}
+
+export type ExecutionBasisSourceType = 'contract' | 'quotation' | 'addendum' | 'confirmed_order'
+export type ExecutionBasisPurpose = 'independent' | 'price_change'
+export type ExecutionBasisEntryStatus = 'draft' | 'completed' | 'applied'
+export type PriceInterval = {
+  id: string
+  basisId: string
+  originDraftBasisId: string | null
+  contractRevisionId: string
+  sourceDocumentId: string
+  startDate: string | null
+  endDate: string | null
+  currency: Currency | null
+  pricingMode: 'unit_price' | 'total_amount'
+  unitPrice: string | null
+  totalAmount: string | null
+  taxBasis: TaxBasis | null
+  taxRate: string | null
+  priceBasis: PriceBasis | null
+  paymentDays: number | null
+  directCosts: DirectCost[]
+  entryStatus: 'draft' | 'completed'
+  changeReason: string
+  createdByAuthUserId: string
+  createdAt: string
+}
+export type ExecutionBasis = {
+  id: string
+  contractId: string
+  basisNumber: string
+  sourceType: ExecutionBasisSourceType
+  sourceDocumentId: string
+  contractRevisionId: string
+  purpose: ExecutionBasisPurpose
+  targetBasisId: string | null
+  entryStatus: ExecutionBasisEntryStatus
+  quantity: string | null
+  quantityUnit: string | null
+  validFrom: string | null
+  validTo: string | null
+  consumedQuantity: string
+  remainingQuantity: string | null
+  priceIntervals: PriceInterval[]
+  createdByAuthUserId: string
+  completedAt: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export type ContractAmountType = 'compensation' | 'penalty' | 'price_difference' | 'discount_refund' | 'termination_compensation' | 'rescission_compensation' | 'other'
+export type ContractAmountEffect = 'increase_receivable' | 'decrease_receivable' | 'increase_payable' | 'decrease_payable'
+export type ContractAmountStatus = 'expected' | 'confirmed' | 'received' | 'paid'
+export type ContractAmountItem = {
+  id: string
+  contractId: string
+  legalEventId: string | null
+  executionId: string | null
+  settlementPeriodId: string | null
+  amountType: ContractAmountType
+  financialEffect: ContractAmountEffect
+  amount: string
+  currency: Currency
+  occurredOn: string
+  expectedPaymentDate: string | null
+  status: ContractAmountStatus
+  reason: string
+  notes: string
+  evidenceDocumentId: string | null
+  createdByAuthUserId: string
   createdAt: string
 }
 
@@ -158,6 +251,10 @@ export type Execution = {
   saleContractId: string | null
   purchaseContractRevisionId: string | null
   saleContractRevisionId: string | null
+  purchaseExecutionBasisId?: string | null
+  saleExecutionBasisId?: string | null
+  purchasePriceIntervalId?: string | null
+  salePriceIntervalId?: string | null
   executionDate: string
   quantity: string
   reference: string
@@ -229,7 +326,7 @@ export type RicherDocument = {
   rootDocumentId: string
   version: number
   isCurrent: boolean
-  documentKind: 'main_contract' | 'addendum' | 'supporting' | 'reconciliation_statement'
+  documentKind: 'main_contract' | 'quotation' | 'addendum' | 'order' | 'supporting' | 'reconciliation_statement'
   changeReason: string
   createdAt: string
 }
@@ -254,12 +351,22 @@ export type ReportingSummary = {
   estimatedContributionMarginAmount: string | null
   estimatedContributionMarginRate: string | null
   estimatedNetReceivablePosition: string | null
+  contractAmountSummary: ReportingContractAmountSummary
   executionCount: number
   portfolio: PortfolioHealthRow[]
   fullCyclePortfolio: FullCycleProjectionRow[]
   marginTrend: MarginTrendPoint[]
   estimatedPeakCashOccupation: EstimatedPeakCashOccupation
   generatedAt: string
+}
+
+export type ReportingContractAmountSummary = {
+  count: number
+  currency: Currency | 'MIXED'
+  receivableAdjustmentAmount: string | null
+  payableAdjustmentAmount: string | null
+  contributionMarginImpactAmount: string | null
+  items: ContractAmountItem[]
 }
 
 export type ReportingFilters = {
@@ -324,6 +431,7 @@ export type FullCycleProjectionRow = {
   marginRate: string | null
   health: BusinessHealth | null
   coverage: 'complete' | 'partial'
+  notes: string[]
   warnings: string[]
   cashOccupation: BusinessCashOccupation
 }
@@ -344,19 +452,20 @@ export type CashTimelinePoint = {
 }
 
 export type CashExcludedComponent = {
-  component: 'purchase_cost' | 'sales_receipt' | 'freight' | 'direct_cost' | 'special_compensation' | 'non_cny'
+  component: 'purchase_cost' | 'sales_receipt' | 'freight' | 'direct_cost' | 'contract_amount' | 'non_cny'
   amount: string | null
   reason: string
 }
 
 export type CashPeakComponent = {
-  executionId: string
+  executionId: string | null
+  contractAmountItemId?: string
   dealId: string
-  component: 'purchase_cost' | 'sales_receipt'
+  component: 'purchase_cost' | 'sales_receipt' | 'contract_amount'
   date: string
   amount: string
   direction: 'outflow' | 'inflow'
-  status: 'estimated'
+  status: 'estimated' | ContractAmountStatus
 }
 
 export type EstimatedPeakCashOccupation = {
@@ -370,7 +479,7 @@ export type EstimatedPeakCashOccupation = {
   observationEndDate: string | null
   timeline: CashTimelinePoint[]
   peakComponents: CashPeakComponent[]
-  includedComponents: Array<'purchase_cost' | 'sales_receipt'>
+  includedComponents: Array<'purchase_cost' | 'sales_receipt' | 'contract_amount'>
   excludedComponents: CashExcludedComponent[]
   warnings: string[]
 }

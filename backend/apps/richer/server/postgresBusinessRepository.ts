@@ -1,15 +1,16 @@
 import { createHash, randomUUID } from 'node:crypto'
 import pg, { type Pool, type PoolClient, type QueryResultRow } from 'pg'
 
-import type { ConfirmSettlementInput, ContractMainDocumentInput, CreateContractLinkInput, CreateExecutionInput, CreateFreightInput, CreateLegalContractInput, CreatePartyInput, CreateProductInput, CreateSettlementPeriodInput, CreateTradeDealInput, CustomerGroupInput, CustomerTitleInput, DealTermsInput, InsertDocumentInput, OwnEntityInput, ReviseLegalContractInput, RicherBusinessRepository, UpdatePartyInput, UpdateProductInput, UpdateTradeDealInput } from './businessRepository.js'
-import type { AuditEvent, Category, ContractLink, Currency, CustomerGroup, CustomerTitle, Execution, FreightOrder, LegalContract, OwnEntity, Party, Product, ReportingFilters, ReportingSummary, RicherActor, RicherDocument, SettlementDirection, SettlementPeriod, TradeDeal } from './domain.js'
+import type { ConfirmSettlementInput, ContractEvidenceDocumentInput, ContractMainDocumentInput, CreateContractAmountItemInput, CreateContractLegalEventInput, CreateContractLinkInput, CreateExecutionInput, CreateFreightInput, CreateLegalContractInput, CreatePartyInput, CreateProductInput, CreateSettlementPeriodInput, CreateTradeDealInput, CustomerGroupInput, CustomerTitleInput, DealTermsInput, ExecutionBasisInput, InsertDocumentInput, OwnEntityInput, ReviseLegalContractInput, RicherBusinessRepository, UpdatePartyInput, UpdateProductInput, UpdateTradeDealInput } from './businessRepository.js'
+import type { AuditEvent, Category, ContractAmountItem, ContractLegalEvent, ContractLink, Currency, CustomerGroup, CustomerTitle, Execution, ExecutionBasis, FreightOrder, LegalContract, OwnEntity, Party, PriceInterval, Product, ReportingFilters, ReportingSummary, RicherActor, RicherDocument, SettlementDirection, SettlementPeriod, TradeDeal } from './domain.js'
+import { assertContractExecutableOn, deriveContractLifecycle, priceIntervalAppliesOn } from './contractLifecycle.js'
 import { allocateMoneyByWeights, DecimalValue, sumDecimals } from './decimal.js'
 import { HttpError } from './httpError.js'
 import { calculateProfitSnapshot, type ProfitSnapshot, type ProfitSnapshotInput } from './profit.js'
 import { decimalString } from './validation.js'
 import { dealCodePrefix, nextDealCode } from './dealCode.js'
 import { nextProductCode } from './productCode.js'
-import { buildFullCyclePortfolio, buildReportingAnalytics, calculateContributionMarginRate, deriveCashBaseDates } from './reporting.js'
+import { buildContractAmountSummary, buildFullCyclePortfolio, buildReportingAnalytics, calculateContributionMarginRate, deriveCashBaseDates } from './reporting.js'
 
 type Queryable = Pick<Pool, 'query'> | Pick<PoolClient, 'query'>
 
@@ -239,6 +240,131 @@ type ContractRevisionRow = QueryResultRow &
     created_at: Date
   }
 
+type ExecutionBasisRow = QueryResultRow & {
+  id: string
+  contract_id: string
+  basis_number: string
+  source_type: ExecutionBasis['sourceType']
+  source_document_id: string
+  contract_revision_id: string
+  purpose: ExecutionBasis['purpose']
+  target_basis_id: string | null
+  entry_status: ExecutionBasis['entryStatus']
+  quantity: string | null
+  quantity_unit: string | null
+  valid_from: string | null
+  valid_to: string | null
+  created_by_auth_user_id: string
+  completed_at: Date | null
+  created_at: Date
+  updated_at: Date
+}
+type PriceIntervalRow = QueryResultRow & {
+  id: string
+  basis_id: string
+  origin_draft_basis_id: string | null
+  contract_revision_id: string
+  source_document_id: string
+  start_date: string | null
+  end_date: string | null
+  currency: Currency | null
+  pricing_mode: PriceInterval['pricingMode']
+  unit_price: string | null
+  total_amount: string | null
+  tax_basis: PriceInterval['taxBasis']
+  tax_rate: string | null
+  price_basis: PriceInterval['priceBasis']
+  payment_days: number | null
+  direct_costs: unknown
+  entry_status: PriceInterval['entryStatus']
+  change_reason: string
+  created_by_auth_user_id: string
+  created_at: Date
+}
+type ContractLegalEventRow = QueryResultRow & {
+  id: string
+  contract_id: string
+  event_type: ContractLegalEvent['eventType']
+  last_executable_date: string
+  reason: string
+  evidence_document_id: string
+  created_by_auth_user_id: string
+  created_at: Date
+}
+type ContractAmountItemRow = QueryResultRow & {
+  id: string
+  contract_id: string
+  legal_event_id: string | null
+  execution_id: string | null
+  settlement_period_id: string | null
+  amount_type: ContractAmountItem['amountType']
+  financial_effect: ContractAmountItem['financialEffect']
+  amount: string
+  currency: Currency
+  occurred_on: string
+  expected_payment_date: string | null
+  status: ContractAmountItem['status']
+  reason: string
+  notes: string
+  evidence_document_id: string | null
+  created_by_auth_user_id: string
+  created_at: Date
+}
+
+function directCostsFromJson(value: unknown): PriceInterval['directCosts'] {
+  if (!Array.isArray(value)) return []
+  return value.flatMap((item, index) => {
+    if (!item || typeof item !== 'object') return []
+    const row = item as Record<string, unknown>
+    if (typeof row.label !== 'string' || typeof row.amount !== 'string') return []
+    return [{ id: typeof row.id === 'string' ? row.id : `price-direct-cost-${index}`, label: row.label, amount: row.amount, allocationPolicy: 'quantity' as const }]
+  })
+}
+
+function normalizeExecutionBasisInput(input: ExecutionBasisInput, contractStatus: LegalContract['status']) {
+  const saveAsDraft = input.saveAsDraft === true
+  const basisNumber = required(input.basisNumber, '执行依据编号', 120)
+  if (!['contract', 'quotation', 'addendum', 'confirmed_order'].includes(input.sourceType)) throw new HttpError(400, '执行依据来源无效')
+  const purpose = input.purpose ?? 'independent'
+  if (purpose !== 'independent' && purpose !== 'price_change') throw new HttpError(400, '执行依据作用无效')
+  const quantity = input.quantity ? dec(input.quantity, '可执行数量', true, 3).toString(3) : null
+  const quantityUnit = input.quantityUnit?.trim() || null
+  if (quantityUnit && quantityUnit.length > 40) throw new HttpError(400, '数量单位过长')
+  const validFrom = input.validFrom ? validDate(input.validFrom, '履行开始日期') : null
+  const validTo = input.validTo ? validDate(input.validTo, '履行结束日期') : null
+  if (validFrom && validTo && validTo < validFrom) throw new HttpError(400, '履行结束日期不能早于开始日期')
+  const priceStartDate = input.priceStartDate ? validDate(input.priceStartDate, '价格生效日期') : null
+  const priceEndDate = input.priceEndDate ? validDate(input.priceEndDate, '价格结束日期') : null
+  if (priceStartDate && priceEndDate && priceEndDate < priceStartDate) throw new HttpError(400, '价格结束日期不能早于生效日期')
+  const currency = input.currency ?? null
+  if (currency && !['CNY', 'USD', 'HKD', 'EUR'].includes(currency)) throw new HttpError(400, '币种无效')
+  const pricingMode = input.pricingMode ?? 'unit_price'
+  if (pricingMode !== 'unit_price' && pricingMode !== 'total_amount') throw new HttpError(400, '计价方式无效')
+  const unitPrice = pricingMode === 'unit_price' && input.unitPrice ? dec(input.unitPrice, '单价').toString(6) : null
+  const totalAmount = pricingMode === 'total_amount' && input.totalAmount ? dec(input.totalAmount, '合同总价', false, 2).toString(2) : null
+  const taxBasis = input.taxBasis ?? null
+  if (taxBasis && taxBasis !== 'tax_inclusive' && taxBasis !== 'tax_exclusive') throw new HttpError(400, '计价税基无效')
+  const taxRate = input.taxRate ? dec(input.taxRate, '增值税率', false, 2).toString(2) : null
+  if (taxRate && DecimalValue.parse(taxRate).isGreaterThan(DecimalValue.parse('100'))) throw new HttpError(400, '增值税率必须在 0 到 100 之间')
+  const priceBasis = input.priceBasis ?? null
+  if (priceBasis && priceBasis !== 'delivered' && priceBasis !== 'ex_works') throw new HttpError(400, '报价交付方式无效')
+  const paymentDays = input.paymentDays ?? null
+  if (paymentDays !== null && (!Number.isInteger(paymentDays) || paymentDays < 0 || paymentDays > 3650)) throw new HttpError(400, '账期天数无效')
+  const directCosts = (input.directCosts ?? []).map(cost => ({ id: randomUUID(), label: required(cost.label, '其他费用名称', 80), amount: dec(cost.amount, '其他费用', false, 2).toString(2), allocationPolicy: 'quantity' as const }))
+  if (!saveAsDraft) {
+    if (!quantity || !quantityUnit || !validFrom || !validTo || !priceStartDate || !currency || !taxBasis || taxRate === null || !priceBasis || paymentDays === null || (pricingMode === 'unit_price' ? unitPrice === null : totalAmount === null)) throw new HttpError(400, '完成执行依据前必须补齐数量、期间、价格、税率、账期和交付方式')
+    if (purpose === 'price_change' && !input.targetBasisId) throw new HttpError(400, '调整现有执行依据时必须选择目标执行依据')
+    if (contractStatus === 'draft') throw new HttpError(409, '合同录入尚未完成，不能完成执行依据')
+  }
+  return { saveAsDraft, basisNumber, purpose, quantity, quantityUnit, validFrom, validTo, priceStartDate, priceEndDate, currency, pricingMode, unitPrice, totalAmount, taxBasis, taxRate, priceBasis, paymentDays, directCosts, changeReason: input.changeReason?.trim() || (purpose === 'price_change' ? '价格调整' : '新增执行依据') }
+}
+
+function previousDate(value: string) {
+  const date = new Date(`${value}T00:00:00.000Z`)
+  date.setUTCDate(date.getUTCDate() - 1)
+  return date.toISOString().slice(0, 10)
+}
+
 async function loadContracts(queryable: Queryable, actor: RicherActor, id?: string, dealId?: string) {
   const params: unknown[] = []
   let where = 'where true'
@@ -267,6 +393,20 @@ async function loadContracts(queryable: Queryable, actor: RicherActor, id?: stri
       }
     >('select id,contract_revision_id,label,amount from direct_costs where contract_revision_id=any($1::text[]) order by created_at,id', [revisions.map(revision => revision.id)])
   ).rows
+  const contractIds = rows.map(row => row.id)
+  const basisRows = (await queryable.query<ExecutionBasisRow>('select * from execution_bases where contract_id=any($1::text[]) order by created_at,id', [contractIds])).rows
+  const basisIds = basisRows.map(row => row.id)
+  const intervalRows = basisIds.length ? (await queryable.query<PriceIntervalRow>('select * from price_intervals where basis_id=any($1::text[]) or origin_draft_basis_id=any($1::text[]) order by created_at,id', [basisIds])).rows : []
+  const legalEventRows = (await queryable.query<ContractLegalEventRow>('select * from contract_legal_events where contract_id=any($1::text[]) order by created_at,id', [contractIds])).rows
+  const amountRows = (await queryable.query<ContractAmountItemRow>('select * from contract_amount_items where contract_id=any($1::text[]) order by occurred_on,created_at,id', [contractIds])).rows
+  const mainDocumentContractIds = new Set((await queryable.query<{ contract_id: string }>('select contract_id from contract_document_heads where contract_id=any($1::text[])', [contractIds])).rows.map(row => row.contract_id))
+  const consumedRows = basisIds.length ? (await queryable.query<{ basis_id: string; consumed_quantity: string }>(`
+    select basis_id,sum(quantity)::text consumed_quantity from (
+      select purchase_execution_basis_id basis_id,quantity from executions where purchase_execution_basis_id=any($1::text[])
+      union all
+      select sale_execution_basis_id basis_id,quantity from executions where sale_execution_basis_id=any($1::text[])
+    ) consumed group by basis_id`, [basisIds])).rows : []
+  const consumedByBasis = new Map(consumedRows.map(row => [row.basis_id, row.consumed_quantity]))
   const commercial = (value: ContractCommercialRow, revisionId?: string) => ({
     ownEntityId: value.own_entity_id,
     customerTitleId: value.customer_title_id,
@@ -296,7 +436,33 @@ async function loadContracts(queryable: Queryable, actor: RicherActor, id?: stri
   return rows.map((row): LegalContract => {
     const contractRevisions = revisions.filter(revision => revision.contract_id === row.id)
     const currentRevision = contractRevisions.find(revision => revision.revision_number === row.current_revision)
-    return {
+    const legalEvents = legalEventRows.filter(event => event.contract_id === row.id).map((event): ContractLegalEvent => ({
+      id: event.id, contractId: event.contract_id, eventType: event.event_type, lastExecutableDate: event.last_executable_date, reason: event.reason,
+      evidenceDocumentId: event.evidence_document_id, createdByAuthUserId: event.created_by_auth_user_id, createdAt: nowIso(event.created_at),
+    }))
+    const amountItems = amountRows.filter(item => item.contract_id === row.id).map((item): ContractAmountItem => ({
+      id: item.id, contractId: item.contract_id, legalEventId: item.legal_event_id, executionId: item.execution_id, settlementPeriodId: item.settlement_period_id,
+      amountType: item.amount_type, financialEffect: item.financial_effect, amount: item.amount, currency: item.currency, occurredOn: item.occurred_on,
+      expectedPaymentDate: item.expected_payment_date, status: item.status, reason: item.reason, notes: item.notes, evidenceDocumentId: item.evidence_document_id,
+      createdByAuthUserId: item.created_by_auth_user_id, createdAt: nowIso(item.created_at),
+    }))
+    const executionBases = basisRows.filter(basis => basis.contract_id === row.id).map((basis): ExecutionBasis => {
+      const consumed = consumedByBasis.get(basis.id) ?? '0.000'
+      const remaining = basis.quantity ? DecimalValue.parse(basis.quantity).subtract(DecimalValue.parse(consumed)).toString(3) : null
+      const priceIntervals = intervalRows.filter(interval => interval.basis_id === basis.id).map((interval): PriceInterval => ({
+        id: interval.id, basisId: interval.basis_id, originDraftBasisId: interval.origin_draft_basis_id, contractRevisionId: interval.contract_revision_id, sourceDocumentId: interval.source_document_id,
+        startDate: interval.start_date, endDate: interval.end_date, currency: interval.currency, pricingMode: interval.pricing_mode, unitPrice: interval.unit_price, totalAmount: interval.total_amount,
+        taxBasis: interval.tax_basis, taxRate: interval.tax_rate, priceBasis: interval.price_basis, paymentDays: interval.payment_days, directCosts: directCostsFromJson(interval.direct_costs),
+        entryStatus: interval.entry_status, changeReason: interval.change_reason, createdByAuthUserId: interval.created_by_auth_user_id, createdAt: nowIso(interval.created_at),
+      }))
+      return {
+        id: basis.id, contractId: basis.contract_id, basisNumber: basis.basis_number, sourceType: basis.source_type, sourceDocumentId: basis.source_document_id, contractRevisionId: basis.contract_revision_id,
+        purpose: basis.purpose, targetBasisId: basis.target_basis_id, entryStatus: basis.entry_status, quantity: basis.quantity, quantityUnit: basis.quantity_unit, validFrom: basis.valid_from, validTo: basis.valid_to,
+        consumedQuantity: DecimalValue.parse(consumed).toString(3), remainingQuantity: remaining, priceIntervals, createdByAuthUserId: basis.created_by_auth_user_id,
+        completedAt: basis.completed_at ? nowIso(basis.completed_at) : null, createdAt: nowIso(basis.created_at), updatedAt: nowIso(basis.updated_at),
+      }
+    })
+    const contract = {
       id: row.id,
       dealId: row.deal_id,
       direction: row.direction,
@@ -326,8 +492,12 @@ async function loadContracts(queryable: Queryable, actor: RicherActor, id?: stri
         status: revision.status,
         createdByAuthUserId: revision.created_by_auth_user_id,
         createdAt: nowIso(revision.created_at)
-      }))
+      })),
+      legalEvents,
+      executionBases,
+      amountItems,
     }
+    return { ...contract, ...deriveContractLifecycle(contract, { hasCurrentMainDocument: mainDocumentContractIds.has(row.id), legalEvents, executionBases }) }
   })
 }
 
@@ -478,6 +648,10 @@ type ExecutionRow = QueryResultRow & {
   sale_contract_id: string | null
   purchase_contract_revision_id: string | null
   sale_contract_revision_id: string | null
+  purchase_execution_basis_id: string | null
+  sale_execution_basis_id: string | null
+  purchase_price_interval_id: string | null
+  sale_price_interval_id: string | null
   execution_date: string
   quantity: string
   reference: string
@@ -515,6 +689,10 @@ async function loadExecutions(queryable: Queryable, actor: RicherActor, dealId?:
       saleContractId: row.sale_contract_id,
       purchaseContractRevisionId: row.purchase_contract_revision_id,
       saleContractRevisionId: row.sale_contract_revision_id,
+      purchaseExecutionBasisId: row.purchase_execution_basis_id,
+      saleExecutionBasisId: row.sale_execution_basis_id,
+      purchasePriceIntervalId: row.purchase_price_interval_id,
+      salePriceIntervalId: row.sale_price_interval_id,
       executionDate: row.execution_date,
       quantity: row.quantity,
       reference: row.reference,
@@ -555,6 +733,71 @@ async function withTransaction<T>(pool: Pool, operation: (client: PoolClient) =>
 
 export class PostgresRicherBusinessRepository implements RicherBusinessRepository {
   constructor(private readonly pool: Pool) {}
+
+  private async insertContractEvidence(client: PoolClient, contractId: string, revisionId: string, input: ContractEvidenceDocumentInput, actor: RicherActor) {
+    const documentId = randomUUID()
+    let rootDocumentId: string = documentId
+    let version = 1
+    if (input.documentKind === 'main_contract') {
+      const current = (await client.query<{ id: string; root_document_id: string | null; version: number }>('select d.id,d.root_document_id,d.version from contract_document_heads h join documents d on d.id=h.document_id where h.contract_id=$1 for update', [contractId])).rows[0]
+      if (current) {
+        await client.query('update documents set is_current=0 where id=$1', [current.id])
+        rootDocumentId = current.root_document_id ?? current.id
+        version = current.version + 1
+      }
+    }
+    await client.query('insert into documents(id,file_name,mime_type,byte_size,sha256,storage_key,owner_auth_user_id,root_document_id,version,is_current,document_kind,change_reason,contract_revision_id) values($1,$2,$3,$4,$5,$6,$7,$8,$9,1,$10,$11,$12)', [documentId, required(input.fileName, '文件名', 255), input.mimeType, input.byteSize, input.sha256, input.storageKey, actor.authUserId, rootDocumentId, version, input.documentKind, '', revisionId])
+    await client.query("insert into document_links(id,document_id,linked_type,linked_id) values($1,$2,'legal_contract',$3)", [randomUUID(), documentId, contractId])
+    if (input.documentKind === 'main_contract') await client.query('insert into contract_document_heads(contract_id,document_id,updated_at) values($1,$2,now()) on conflict(contract_id) do update set document_id=excluded.document_id,updated_at=excluded.updated_at', [contractId, documentId])
+    await audit(client, actor, 'document.created', 'document', documentId)
+    return documentId
+  }
+
+  private async saveExecutionBasis(client: PoolClient, contract: LegalContract, input: ExecutionBasisInput, actor: RicherActor, document?: ContractEvidenceDocumentInput, existingId?: string) {
+    const normalized = normalizeExecutionBasisInput(input, contract.status)
+    const deal = (await client.query<{ status: TradeDeal['status'] }>('select status from trade_deals where id=$1 for update', [contract.dealId])).rows[0]
+    if (deal?.status !== 'active') throw new HttpError(409, '已归档业务不能维护执行依据')
+    const existing = existingId ? (await client.query<ExecutionBasisRow>('select * from execution_bases where id=$1 for update', [existingId])).rows[0] : undefined
+    if (existingId && (!existing || existing.contract_id !== contract.id)) throw new HttpError(404, '执行依据草稿不存在')
+    if (existing && existing.entry_status !== 'draft') throw new HttpError(409, '只有未完成的执行依据草稿可以继续编辑')
+    const duplicate = await client.query('select 1 from execution_bases where contract_id=$1 and basis_number=$2 and id<>coalesce($3,\'\') limit 1', [contract.id, normalized.basisNumber, existingId ?? null])
+    if (duplicate.rowCount) throw new HttpError(409, '执行依据编号已存在')
+    const target = normalized.purpose === 'price_change' && input.targetBasisId ? (await client.query<ExecutionBasisRow>('select * from execution_bases where id=$1 for update', [input.targetBasisId])).rows[0] : undefined
+    if (normalized.purpose === 'price_change' && (!target || target.contract_id !== contract.id || target.entry_status !== 'completed')) throw new HttpError(400, '目标执行依据不存在或尚未完成')
+    if (!document && !existing) throw new HttpError(400, '执行依据必须上传报价单、补充协议、合同正文或已确认订单')
+
+    let overlappingInterval: PriceIntervalRow | undefined
+    if (!normalized.saveAsDraft && target) {
+      const start = normalized.priceStartDate!
+      overlappingInterval = (await client.query<PriceIntervalRow>("select * from price_intervals where basis_id=$1 and entry_status='completed' and (start_date is null or start_date<=$2) and (end_date is null or end_date>=$2) for update", [target.id, start])).rows[0]
+      if (overlappingInterval?.start_date === start) throw new HttpError(409, '该日期已经有价格区间；请调整生效日期或新建独立执行依据')
+      const affected = (await client.query<{ id: string; reference: string }>('select id,reference from executions where (purchase_execution_basis_id=$1 or sale_execution_basis_id=$1) and execution_date>=$2 order by execution_date,id', [target.id, start])).rows
+      if (affected.length) throw new HttpError(409, `价格生效日会影响已有订单：${affected.map(row => row.reference || row.id).join('、')}；请先核对并重新选择边界`)
+      const overlap = await client.query("select 1 from price_intervals where basis_id=$1 and ($2::text is null or id<>$2) and entry_status='completed' and ($4::date is null or start_date is null or start_date<=$4) and (end_date is null or end_date>=$3) limit 1", [target.id, overlappingInterval?.id ?? null, start, normalized.priceEndDate])
+      if (overlap.rowCount) throw new HttpError(409, '新价格区间与已有区间重叠')
+    }
+
+    const revision = contract.revisions.find(row => row.revisionNumber === contract.currentRevision) ?? contract.revisions.at(-1)!
+    const sourceDocumentId = document ? await this.insertContractEvidence(client, contract.id, revision.id, document, actor) : existing!.source_document_id
+    const id = existingId ?? randomUUID()
+    const entryStatus: ExecutionBasis['entryStatus'] = normalized.saveAsDraft ? 'draft' : target ? 'applied' : 'completed'
+    if (existing) {
+      await client.query('update execution_bases set basis_number=$2,source_type=$3,source_document_id=$4,contract_revision_id=$5,purpose=$6,target_basis_id=$7,entry_status=$8,quantity=$9,quantity_unit=$10,valid_from=$11,valid_to=$12,completed_at=$13,updated_at=now() where id=$1', [id, normalized.basisNumber, input.sourceType, sourceDocumentId, revision.id, normalized.purpose, target?.id ?? null, entryStatus, normalized.quantity, normalized.quantityUnit, normalized.validFrom, normalized.validTo, normalized.saveAsDraft ? null : new Date()])
+    } else {
+      await client.query('insert into execution_bases(id,contract_id,basis_number,source_type,source_document_id,contract_revision_id,purpose,target_basis_id,entry_status,quantity,quantity_unit,valid_from,valid_to,created_by_auth_user_id,completed_at) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)', [id, contract.id, normalized.basisNumber, input.sourceType, sourceDocumentId, revision.id, normalized.purpose, target?.id ?? null, entryStatus, normalized.quantity, normalized.quantityUnit, normalized.validFrom, normalized.validTo, actor.authUserId, normalized.saveAsDraft ? null : new Date()])
+    }
+    const existingInterval = existing ? (await client.query<PriceIntervalRow>('select * from price_intervals where basis_id=$1 and entry_status=\'draft\' order by created_at limit 1 for update', [id])).rows[0] : undefined
+    const intervalId = existingInterval?.id ?? randomUUID()
+    const intervalBasisId = target && !normalized.saveAsDraft ? target.id : id
+    const intervalValues = [intervalBasisId, target && !normalized.saveAsDraft ? id : null, revision.id, sourceDocumentId, normalized.priceStartDate, normalized.priceEndDate, normalized.currency, normalized.pricingMode, normalized.unitPrice, normalized.totalAmount, normalized.taxBasis, normalized.taxRate, normalized.priceBasis, normalized.paymentDays, JSON.stringify(normalized.directCosts), normalized.saveAsDraft ? 'draft' : 'completed', normalized.changeReason, actor.authUserId]
+    if (existingInterval) await client.query('update price_intervals set basis_id=$2,origin_draft_basis_id=$3,contract_revision_id=$4,source_document_id=$5,start_date=$6,end_date=$7,currency=$8,pricing_mode=$9,unit_price=$10,total_amount=$11,tax_basis=$12,tax_rate=$13,price_basis=$14,payment_days=$15,direct_costs=$16::jsonb,entry_status=$17,change_reason=$18,created_by_auth_user_id=$19 where id=$1', [intervalId, ...intervalValues])
+    else await client.query('insert into price_intervals(id,basis_id,origin_draft_basis_id,contract_revision_id,source_document_id,start_date,end_date,currency,pricing_mode,unit_price,total_amount,tax_basis,tax_rate,price_basis,payment_days,direct_costs,entry_status,change_reason,created_by_auth_user_id) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16::jsonb,$17,$18,$19)', [intervalId, ...intervalValues])
+    if (overlappingInterval) await client.query('update price_intervals set end_date=$2 where id=$1', [overlappingInterval.id, previousDate(normalized.priceStartDate!)])
+    await audit(client, actor, existing ? 'execution_basis.updated' : 'execution_basis.created', 'execution_basis', id)
+    if (!normalized.saveAsDraft) await audit(client, actor, target ? 'price_interval.created' : 'execution_basis.completed', target ? 'price_interval' : 'execution_basis', target ? intervalId : id)
+    const refreshed = (await loadContracts(client, actor, contract.id))[0]!
+    return refreshed.executionBases!.find(basis => basis.id === id)!
+  }
   async listParties() {
     return (await this.pool.query<PartyRow>(`${partyQuery} order by p.name`)).rows.map(partyFrom)
   }
@@ -799,8 +1042,8 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
     const executionEndDate = executionEndSource ? validDate(executionEndSource, '合同履行结束日期') : null
     if (executionStartDate && executionEndDate && executionEndDate < executionStartDate) throw new HttpError(400, '合同履行结束日期不能早于开始日期')
     const directCosts = (input.directCosts ?? current?.directCosts ?? []).map(cost => ({
-      label: required(cost.label, '合同直接费用名称', 80),
-      amount: dec(cost.amount, '合同直接费用', false, 2).toString(2)
+      label: required(cost.label, '合同其他费用名称', 80),
+      amount: dec(cost.amount, '合同其他费用', false, 2).toString(2)
     }))
     return {
       ownEntityId,
@@ -831,8 +1074,8 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
     if (purchaseTaxRate.isGreaterThan(DecimalValue.parse('100')) || saleTaxRate.isGreaterThan(DecimalValue.parse('100'))) throw new HttpError(400, '税点不能超过 100%')
     if ([input.purchasePaymentDays ?? 0, input.salePaymentDays ?? 0].some(days => !Number.isInteger(days) || days < 0 || days > 3650)) throw new HttpError(400, '账期天数无效')
     for (const cost of input.directCosts ?? []) {
-      required(cost.label, '直接费用名称', 80)
-      dec(cost.amount, '直接费用', false, 2)
+      required(cost.label, '其他费用名称', 80)
+      dec(cost.amount, '其他费用', false, 2)
     }
   }
   private async insertTerms(client: PoolClient, dealId: string, version: number, input: DealTermsInput, actor: RicherActor) {
@@ -851,7 +1094,7 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       ($1,$2,'purchase',$3,$4,$5,$6,$7),($8,$2,'sale',$9,$10,$11,$12,$13)`,
       [randomUUID(), termsId, input.purchasePartyId, dec(input.purchaseUnitPrice, '采购单价').toString(6), dec(input.purchaseTaxRate, '采购税点', false, 2).toString(2), input.purchasePriceBasis, input.purchasePaymentDays ?? 0, randomUUID(), input.salePartyId, dec(input.saleUnitPrice, '销售单价').toString(6), dec(input.saleTaxRate, '销售税点', false, 2).toString(2), input.salePriceBasis, input.salePaymentDays ?? 0]
     )
-    for (const cost of input.directCosts ?? []) await client.query('insert into direct_costs(id,terms_version_id,label,amount) values($1,$2,$3,$4)', [randomUUID(), termsId, required(cost.label, '费用名称', 80), dec(cost.amount, '直接费用', false, 2).toString(2)])
+    for (const cost of input.directCosts ?? []) await client.query('insert into direct_costs(id,terms_version_id,label,amount) values($1,$2,$3,$4)', [randomUUID(), termsId, required(cost.label, '费用名称', 80), dec(cost.amount, '其他费用', false, 2).toString(2)])
     return termsId
   }
   async createDeal(input: CreateTradeDealInput, actor: RicherActor) {
@@ -991,6 +1234,8 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
         dealId: input.dealId,
         purchaseContractId: input.purchaseContractId ?? null,
         saleContractId: input.saleContractId ?? null,
+        purchaseExecutionBasisId: input.purchaseExecutionBasisId ?? null,
+        saleExecutionBasisId: input.saleExecutionBasisId ?? null,
         executionDate: input.executionDate,
         quantity: input.quantity,
         reference: input.reference?.trim() || ''
@@ -1021,6 +1266,79 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
         )
       if (deal.status !== 'active') throw new HttpError(409, '仅进行中的业务可以录入执行')
       if (!deal.customer_group_id) throw new HttpError(409, '历史业务必须先补绑客户集团，才能登记订单')
+      if (input.purchaseExecutionBasisId || input.saleExecutionBasisId) {
+        if (!input.purchaseExecutionBasisId || !input.saleExecutionBasisId) throw new HttpError(400, '必须同时选择采购执行依据和销售执行依据')
+        await client.query('select id from execution_bases where id=any($1::text[]) order by id for update', [[input.purchaseExecutionBasisId, input.saleExecutionBasisId]])
+        const contracts = await loadContracts(client, { ...actor, role: 'admin' }, undefined, deal.id)
+        const purchase = contracts.find(contract => contract.executionBases?.some(basis => basis.id === input.purchaseExecutionBasisId))
+        const sale = contracts.find(contract => contract.executionBases?.some(basis => basis.id === input.saleExecutionBasisId))
+        const purchaseBasis = purchase?.executionBases?.find(basis => basis.id === input.purchaseExecutionBasisId)
+        const saleBasis = sale?.executionBases?.find(basis => basis.id === input.saleExecutionBasisId)
+        if (!purchase || !sale || !purchaseBasis || !saleBasis || purchase.direction !== 'purchase' || sale.direction !== 'sale' || purchaseBasis.entryStatus !== 'completed' || saleBasis.entryStatus !== 'completed') throw new HttpError(400, '所选采购或销售执行依据与业务不匹配')
+        if (!(await client.query('select 1 from parties where id=$1 and customer_group_id=$2', [sale.partyId, deal.customer_group_id])).rowCount) throw new HttpError(400, '销售合同往来单位必须属于业务客户集团')
+        if (!(await client.query('select 1 from contract_links where purchase_contract_id=$1 and sale_contract_id=$2 for key share', [purchase.id, sale.id])).rowCount) throw new HttpError(409, '请先在合同台账确认所选采购合同和销售合同的背靠背关系')
+        const date = validDate(input.executionDate, '执行日期')
+        assertContractExecutableOn(purchase, purchase.legalEvents ?? [], date)
+        assertContractExecutableOn(sale, sale.legalEvents ?? [], date)
+        if ((purchaseBasis.validFrom && date < purchaseBasis.validFrom) || (purchaseBasis.validTo && date > purchaseBasis.validTo) || (saleBasis.validFrom && date < saleBasis.validFrom) || (saleBasis.validTo && date > saleBasis.validTo)) throw new HttpError(400, '订单履行日期不在所选执行依据期间')
+        const purchaseInterval = priceIntervalAppliesOn(purchaseBasis, date)
+        const saleInterval = priceIntervalAppliesOn(saleBasis, date)
+        if (!purchaseInterval || !saleInterval) throw new HttpError(409, '订单履行日期没有唯一有效的采购或销售价格区间')
+        if (!purchaseBasis.quantity || !saleBasis.quantity || !purchaseBasis.quantityUnit || purchaseBasis.quantityUnit !== saleBasis.quantityUnit || !purchaseInterval.currency || purchaseInterval.currency !== saleInterval.currency || !purchaseInterval.taxBasis || !saleInterval.taxBasis || !purchaseInterval.priceBasis || !saleInterval.priceBasis) throw new HttpError(409, '所选执行依据的币种、数量单位或价格条款不完整/不一致')
+        if ((await client.query('select 1 from settlement_periods where legal_contract_id=any($1::text[]) and current_revision>0 and $2 between period_start and period_end limit 1', [[purchase.id, sale.id], date])).rowCount) throw new HttpError(409, '所选合同对应期间已确认结算，不能新增订单')
+        const quantity = dec(input.quantity, '执行数量', true, 3)
+        const purchaseConsumed = DecimalValue.parse((await client.query<{ total: string }>('select coalesce(sum(quantity),0)::text total from executions where purchase_execution_basis_id=$1', [purchaseBasis.id])).rows[0]!.total)
+        const saleConsumed = DecimalValue.parse((await client.query<{ total: string }>('select coalesce(sum(quantity),0)::text total from executions where sale_execution_basis_id=$1', [saleBasis.id])).rows[0]!.total)
+        if (purchaseConsumed.add(quantity).isGreaterThan(DecimalValue.parse(purchaseBasis.quantity))) throw new HttpError(409, '订单数量超过采购执行依据的剩余数量')
+        if (saleConsumed.add(quantity).isGreaterThan(DecimalValue.parse(saleBasis.quantity))) throw new HttpError(409, '订单数量超过销售执行依据的剩余数量')
+        const purchaseUnitPrice = effectiveContractUnitPrice({ ...purchaseInterval, quantity: purchaseBasis.quantity })
+        const saleUnitPrice = effectiveContractUnitPrice({ ...saleInterval, quantity: saleBasis.quantity })
+        if (!purchaseUnitPrice || !saleUnitPrice) throw new HttpError(409, '所选价格区间无法形成订单计价依据')
+        const id = randomUUID()
+        const candidate = { id, quantity: quantity.toString(3) }
+        const dealExecutions = await loadExecutions(client, { ...actor, role: 'admin' }, deal.id)
+        const purchaseExecutions = dealExecutions.filter(row => row.purchasePriceIntervalId === purchaseInterval.id).map(row => ({ id: row.id, quantity: row.quantity }))
+        const saleExecutions = dealExecutions.filter(row => row.salePriceIntervalId === saleInterval.id).map(row => ({ id: row.id, quantity: row.quantity }))
+        const affectedExecutionIds = [...new Set([...purchaseExecutions, ...saleExecutions].map(row => row.id))]
+        const reallocates = purchaseInterval.pricingMode === 'total_amount' || saleInterval.pricingMode === 'total_amount' || purchaseInterval.directCosts.length > 0 || saleInterval.directCosts.length > 0
+        if (reallocates && affectedExecutionIds.length && (await client.query('select 1 from settlement_lines where execution_id=any($1::text[]) limit 1', [affectedExecutionIds])).rowCount) throw new HttpError(409, '所选价格区间已有已确认结算的订单，不能新增会重分摊历史金额的订单')
+        const nextPurchaseExecutions = [...purchaseExecutions, candidate]
+        const nextSaleExecutions = [...saleExecutions, candidate]
+        const purchaseAmounts = totalPriceAllocations({ ...purchaseInterval, quantity: purchaseBasis.quantity }, nextPurchaseExecutions)
+        const saleAmounts = totalPriceAllocations({ ...saleInterval, quantity: saleBasis.quantity }, nextSaleExecutions)
+        const purchaseDirect = directCostAllocations({ ...purchaseInterval, quantity: purchaseBasis.quantity }, nextPurchaseExecutions)
+        const saleDirect = directCostAllocations({ ...saleInterval, quantity: saleBasis.quantity }, nextSaleExecutions)
+        const allocatedDirectCostAmount = DecimalValue.parse(purchaseDirect.get(id) ?? '0').add(DecimalValue.parse(saleDirect.get(id) ?? '0')).toString(2)
+        try {
+          await client.query('insert into executions(id,deal_id,purchase_contract_id,sale_contract_id,purchase_contract_revision_id,sale_contract_revision_id,purchase_execution_basis_id,sale_execution_basis_id,purchase_price_interval_id,sale_price_interval_id,execution_date,quantity,reference,created_by_auth_user_id,idempotency_key) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)', [id, deal.id, purchase.id, sale.id, purchaseInterval.contractRevisionId, saleInterval.contractRevisionId, purchaseBasis.id, saleBasis.id, purchaseInterval.id, saleInterval.id, date, quantity.toString(3), input.reference?.trim() || '', actor.authUserId, key])
+        } catch (error) {
+          if ((error as { code?: string }).code === '23505') throw new HttpError(409, 'Idempotency-Key 已被占用')
+          throw error
+        }
+        await insertSnapshot(client, businessProfitSnapshot({ executionId: id, dealId: deal.id, termsVersion: null, taxBasis: saleInterval.taxBasis, quantity: quantity.toString(3), committedQuantity: saleBasis.quantity, purchaseUnitPrice, saleUnitPrice, purchaseCostAmount: purchaseAmounts?.get(id), revenueAmount: saleAmounts?.get(id), purchasePriceBasis: purchaseInterval.priceBasis, salePriceBasis: saleInterval.priceBasis, directCosts: [...purchaseInterval.directCosts, ...saleInterval.directCosts], allocatedDirectCostAmount }))
+        const directAllocationFor = (execution: Execution, direction: 'purchase' | 'sale') => {
+          const intervalId = direction === 'purchase' ? execution.purchasePriceIntervalId : execution.salePriceIntervalId
+          if (!intervalId) return '0'
+          if (direction === 'purchase' && intervalId === purchaseInterval.id) return purchaseDirect.get(execution.id) ?? '0'
+          if (direction === 'sale' && intervalId === saleInterval.id) return saleDirect.get(execution.id) ?? '0'
+          const basisId = direction === 'purchase' ? execution.purchaseExecutionBasisId : execution.saleExecutionBasisId
+          const basis = contracts.flatMap(contract => contract.executionBases ?? []).find(row => row.id === basisId)
+          const interval = basis?.priceIntervals.find(row => row.id === intervalId)
+          if (!basis?.quantity || !interval) throw new HttpError(409, '历史订单冻结的执行依据或价格区间证据不完整')
+          const sameInterval = dealExecutions.filter(row => (direction === 'purchase' ? row.purchasePriceIntervalId : row.salePriceIntervalId) === intervalId)
+          return directCostAllocations({ ...interval, quantity: basis.quantity }, sameInterval).get(execution.id) ?? '0'
+        }
+        for (const previousId of affectedExecutionIds) {
+          const previous = dealExecutions.find(row => row.id === previousId)!
+          const nextPurchaseCost = previous.purchasePriceIntervalId === purchaseInterval.id ? purchaseAmounts?.get(previous.id) : undefined
+          const nextRevenue = previous.salePriceIntervalId === saleInterval.id ? saleAmounts?.get(previous.id) : undefined
+          const nextDirect = DecimalValue.parse(directAllocationFor(previous, 'purchase')).add(DecimalValue.parse(directAllocationFor(previous, 'sale'))).toString(2)
+          await this.refreshSnapshot(client, previous.id, actor, { purchaseCostAmount: nextPurchaseCost, revenueAmount: nextRevenue, allocatedDirectCostAmount: nextDirect })
+        }
+        await recordIdempotency(client, 'execution', key, actor, fingerprint, id)
+        await audit(client, actor, 'execution.posted', 'execution', id)
+        return (await loadExecutions(client, actor)).find(row => row.id === id)!
+      }
       if (input.purchaseContractId || input.saleContractId) {
         if (!input.purchaseContractId || !input.saleContractId) throw new HttpError(400, '必须同时选择采购合同和销售合同')
         await client.query('select id from legal_contracts where id=any($1::text[]) order by id for update', [[input.purchaseContractId, input.saleContractId]])
@@ -1350,6 +1668,40 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
     const execution = (await loadExecutions(client, { ...actor, role: 'admin' })).find(row => row.id === executionId)!
     const deal = (await loadDeals(client, { ...actor, role: 'admin' }, execution.dealId))[0]!
     const freight = (await client.query<{ amount: string }>("select fa.amount from freight_allocations fa join freight_orders fo on fo.id=fa.freight_order_id where fa.execution_id=$1 and fo.borne_by='company'", [executionId])).rows.map(row => row.amount)
+    if (execution.purchaseExecutionBasisId && execution.saleExecutionBasisId && execution.purchasePriceIntervalId && execution.salePriceIntervalId) {
+      const contracts = await loadContracts(client, { ...actor, role: 'admin' }, undefined, execution.dealId)
+      const bases = contracts.flatMap(contract => contract.executionBases ?? [])
+      const purchaseBasis = bases.find(basis => basis.id === execution.purchaseExecutionBasisId)
+      const saleBasis = bases.find(basis => basis.id === execution.saleExecutionBasisId)
+      const purchase = purchaseBasis?.priceIntervals.find(interval => interval.id === execution.purchasePriceIntervalId)
+      const sale = saleBasis?.priceIntervals.find(interval => interval.id === execution.salePriceIntervalId)
+      if (!purchaseBasis?.quantity || !saleBasis?.quantity || !purchase || !sale || !purchase.taxBasis || !sale.taxBasis || !purchase.priceBasis || !sale.priceBasis) throw new HttpError(409, '订单冻结的执行依据或价格区间证据不完整')
+      const purchaseUnitPrice = effectiveContractUnitPrice({ ...purchase, quantity: purchaseBasis.quantity })
+      const saleUnitPrice = effectiveContractUnitPrice({ ...sale, quantity: saleBasis.quantity })
+      if (!purchaseUnitPrice || !saleUnitPrice) throw new HttpError(409, '订单冻结的价格区间无法计价')
+      await insertSnapshot(
+        client,
+        businessProfitSnapshot({
+          executionId,
+          dealId: deal.id,
+          termsVersion: null,
+          taxBasis: sale.taxBasis,
+          quantity: execution.quantity,
+          committedQuantity: saleBasis.quantity,
+          purchaseUnitPrice,
+          saleUnitPrice,
+          purchaseCostAmount: purchase.pricingMode === 'total_amount' ? overrides.purchaseCostAmount ?? execution.profitSnapshot.purchaseCostAmount : undefined,
+          revenueAmount: sale.pricingMode === 'total_amount' ? overrides.revenueAmount ?? execution.profitSnapshot.revenueAmount : undefined,
+          purchasePriceBasis: purchase.priceBasis,
+          salePriceBasis: sale.priceBasis,
+          directCosts: [...purchase.directCosts, ...sale.directCosts],
+          allocatedDirectCostAmount: overrides.allocatedDirectCostAmount ?? execution.profitSnapshot.allocatedDirectCostAmount,
+          companyFreightAmounts: freight,
+          revision: execution.profitSnapshot.revision + 1
+        })
+      )
+      return
+    }
     if (execution.purchaseContractId && execution.saleContractId && execution.purchaseContractRevisionId && execution.saleContractRevisionId) {
       const contracts = await loadContracts(client, { ...actor, role: 'admin' }, undefined, execution.dealId)
       const purchase = contracts.find(contract => contract.id === execution.purchaseContractId)?.revisions.find(revision => revision.id === execution.purchaseContractRevisionId)
@@ -1606,9 +1958,20 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       if (deal.status !== 'active') throw new HttpError(409, '已归档业务不能启用合同')
       if (row.direction === 'sale' && !deal.customer_group_id) throw new HttpError(409, '历史业务必须先补绑客户集团，才能启用销售合同')
       if (row.direction === 'sale' && deal.customer_group_id && !(await client.query("select 1 from parties p join party_roles pr on pr.party_id=p.id where p.id=$1 and p.customer_group_id=$2 and p.status='active' and pr.role='customer'", [row.party_id, deal.customer_group_id])).rowCount) throw new HttpError(400, '销售合同往来单位必须属于业务客户集团')
-      if (!row.currency || !row.quantity || !row.quantity_unit || (row.pricing_mode === 'unit_price' ? row.unit_price === null : row.total_amount === null) || !row.tax_basis || row.tax_rate === null || !row.price_basis || row.payment_days === null || !row.execution_start_date || !row.execution_end_date) throw new HttpError(409, '合同商业条款尚未完整，补充报价或价格条款后才能启用')
+      const commercialTermsComplete = Boolean(row.currency && row.quantity && row.quantity_unit && (row.pricing_mode === 'unit_price' ? row.unit_price !== null : row.total_amount !== null) && row.tax_basis && row.tax_rate !== null && row.price_basis && row.payment_days !== null && row.execution_start_date && row.execution_end_date)
+      if (row.contract_structure === 'complete' && !commercialTermsComplete) throw new HttpError(409, '完整合同商业条款尚未完整，不能完成录入')
       if (!(await client.query('select 1 from contract_document_heads where contract_id=$1', [id])).rowCount) throw new HttpError(409, '启用前必须上传合同主件')
       await client.query("update legal_contracts set status='effective',updated_at=now() where id=$1", [id])
+      if (commercialTermsComplete && !(await client.query("select 1 from execution_bases where contract_id=$1 and entry_status='completed' limit 1", [id])).rowCount) {
+        const revision = visibleContract.revisions.find(item => item.revisionNumber === row.current_revision) ?? visibleContract.revisions.at(-1)!
+        const evidence = (await client.query<{ id: string; document_kind: RicherDocument['documentKind'] }>("select d.id,d.document_kind from documents d join document_links dl on dl.document_id=d.id and dl.linked_type='legal_contract' and dl.linked_id=$1 where d.contract_revision_id=$2 or d.id=(select document_id from contract_document_heads where contract_id=$1) order by (d.contract_revision_id=$2) desc,d.created_at desc limit 1", [id, revision.id])).rows[0]!
+        const sourceType = evidence.document_kind === 'quotation' ? 'quotation' : evidence.document_kind === 'addendum' ? 'addendum' : evidence.document_kind === 'order' ? 'confirmed_order' : 'contract'
+        const basisId = randomUUID()
+        const intervalId = randomUUID()
+        await client.query("insert into execution_bases(id,contract_id,basis_number,source_type,source_document_id,contract_revision_id,purpose,entry_status,quantity,quantity_unit,valid_from,valid_to,created_by_auth_user_id,completed_at) values($1,$2,$3,$4,$5,$6,'independent','completed',$7,$8,$9,$10,$11,now())", [basisId, id, row.contract_number, sourceType, evidence.id, revision.id, row.quantity, row.quantity_unit, row.execution_start_date, row.execution_end_date, actor.authUserId])
+        await client.query("insert into price_intervals(id,basis_id,contract_revision_id,source_document_id,start_date,end_date,currency,pricing_mode,unit_price,total_amount,tax_basis,tax_rate,price_basis,payment_days,direct_costs,entry_status,change_reason,created_by_auth_user_id) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15::jsonb,'completed','完成合同录入时生成初始执行价格',$16)", [intervalId, basisId, revision.id, evidence.id, row.execution_start_date, row.execution_end_date, row.currency, row.pricing_mode, row.unit_price, row.total_amount, row.tax_basis, row.tax_rate, row.price_basis, row.payment_days, JSON.stringify(revision.directCosts), actor.authUserId])
+        await audit(client, actor, 'execution_basis.completed', 'execution_basis', basisId)
+      }
       await audit(client, actor, row.status === 'archived' ? 'legal_contract.reactivated' : 'legal_contract.activated', 'legal_contract', id)
       return (await loadContracts(client, actor, id))[0]!
     })
@@ -1624,6 +1987,75 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       await client.query("update legal_contracts set status='archived',updated_at=now() where id=$1", [id])
       await audit(client, actor, 'legal_contract.deactivated', 'legal_contract', id)
       return (await loadContracts(client, actor, id))[0]!
+    })
+  }
+
+  async createExecutionBasis(contractId: string, input: ExecutionBasisInput, actor: RicherActor, document: ContractEvidenceDocumentInput) {
+    return withTransaction(this.pool, async client => {
+      const contract = (await loadContracts(client, actor, contractId))[0]
+      if (!contract) throw new HttpError(404, '法律合同不存在')
+      await client.query('select id from legal_contracts where id=$1 for update', [contractId])
+      return this.saveExecutionBasis(client, contract, input, actor, document)
+    })
+  }
+
+  async updateExecutionBasis(id: string, input: ExecutionBasisInput, actor: RicherActor, document?: ContractEvidenceDocumentInput) {
+    return withTransaction(this.pool, async client => {
+      const basis = (await client.query<ExecutionBasisRow>('select * from execution_bases where id=$1', [id])).rows[0]
+      if (!basis) throw new HttpError(404, '执行依据草稿不存在')
+      const contract = (await loadContracts(client, actor, basis.contract_id))[0]
+      if (!contract) throw new HttpError(404, '执行依据草稿不存在')
+      await client.query('select id from legal_contracts where id=$1 for update', [contract.id])
+      return this.saveExecutionBasis(client, contract, input, actor, document, id)
+    })
+  }
+
+  async createContractLegalEvent(contractId: string, input: CreateContractLegalEventInput, actor: RicherActor, document: ContractEvidenceDocumentInput) {
+    return withTransaction(this.pool, async client => {
+      const contract = (await loadContracts(client, actor, contractId))[0]
+      if (!contract) throw new HttpError(404, '法律合同不存在')
+      const row = (await client.query<ContractRow>('select * from legal_contracts where id=$1 for update', [contractId])).rows[0]!
+      if (row.status === 'draft') throw new HttpError(409, '合同录入完成后才能登记终止或解约')
+      if (!(await client.query("select 1 from trade_deals where id=$1 and status='active' for update", [row.deal_id])).rowCount) throw new HttpError(409, '已归档业务不能登记合同法律事件')
+      if (input.eventType !== 'termination' && input.eventType !== 'rescission') throw new HttpError(400, '法律事件类型无效')
+      const lastExecutableDate = validDate(input.lastExecutableDate, '最后可执行日期')
+      if (row.effective_date && lastExecutableDate < row.effective_date) throw new HttpError(400, '最后可执行日期不能早于合同生效日期')
+      if ((await client.query('select 1 from contract_legal_events where contract_id=$1 limit 1', [contractId])).rowCount) throw new HttpError(409, '合同已经登记终止或解约；如需纠正请走法务更正流程')
+      const revision = contract.revisions.find(item => item.revisionNumber === contract.currentRevision) ?? contract.revisions.at(-1)!
+      const evidenceDocumentId = await this.insertContractEvidence(client, contractId, revision.id, document, actor)
+      const id = randomUUID()
+      const reason = required(input.reason, '原因', 500)
+      await client.query('insert into contract_legal_events(id,contract_id,event_type,last_executable_date,reason,evidence_document_id,created_by_auth_user_id) values($1,$2,$3,$4,$5,$6,$7)', [id, contractId, input.eventType, lastExecutableDate, reason, evidenceDocumentId, actor.authUserId])
+      await audit(client, actor, input.eventType === 'termination' ? 'legal_contract.termination_scheduled' : 'legal_contract.rescission_scheduled', 'legal_contract', contractId)
+      return { id, contractId, eventType: input.eventType, lastExecutableDate, reason, evidenceDocumentId, createdByAuthUserId: actor.authUserId, createdAt: new Date().toISOString() }
+    })
+  }
+
+  async createContractAmountItem(contractId: string, input: CreateContractAmountItemInput, actor: RicherActor, document?: ContractEvidenceDocumentInput) {
+    return withTransaction(this.pool, async client => {
+      const contract = (await loadContracts(client, actor, contractId))[0]
+      if (!contract) throw new HttpError(404, '法律合同不存在')
+      const row = (await client.query<ContractRow>('select * from legal_contracts where id=$1 for update', [contractId])).rows[0]!
+      if (row.status === 'draft') throw new HttpError(409, '合同录入完成后才能登记附加金额')
+      const receivable = input.financialEffect === 'increase_receivable' || input.financialEffect === 'decrease_receivable'
+      if (row.direction === 'sale' ? !receivable : receivable) throw new HttpError(400, `${row.direction === 'sale' ? '销售' : '采购'}合同的财务影响方向不正确`)
+      if (!['compensation', 'penalty', 'price_difference', 'discount_refund', 'termination_compensation', 'rescission_compensation', 'other'].includes(input.amountType)) throw new HttpError(400, '附加金额类型无效')
+      if (!['expected', 'confirmed', 'received', 'paid'].includes(input.status)) throw new HttpError(400, '附加金额状态无效')
+      if ((input.status === 'received' && row.direction !== 'sale') || (input.status === 'paid' && row.direction !== 'purchase')) throw new HttpError(400, '收款/付款状态与合同方向不一致')
+      if (input.legalEventId && !(await client.query('select 1 from contract_legal_events where id=$1 and contract_id=$2', [input.legalEventId, contractId])).rowCount) throw new HttpError(400, '关联法律事件不属于当前合同')
+      if (input.executionId && !(await client.query('select 1 from executions where id=$1 and (purchase_contract_id=$2 or sale_contract_id=$2)', [input.executionId, contractId])).rowCount) throw new HttpError(400, '关联订单不属于当前合同')
+      if (input.settlementPeriodId && !(await client.query('select 1 from settlement_periods where id=$1 and legal_contract_id=$2', [input.settlementPeriodId, contractId])).rowCount) throw new HttpError(400, '关联对账期间不属于当前合同')
+      const revision = contract.revisions.find(item => item.revisionNumber === contract.currentRevision) ?? contract.revisions.at(-1)!
+      const evidenceDocumentId = document ? await this.insertContractEvidence(client, contractId, revision.id, document, actor) : null
+      const id = randomUUID()
+      const amount = dec(input.amount, '附加金额', true, 2).toString(2)
+      const occurredOn = validDate(input.occurredOn, '发生日期')
+      const expectedPaymentDate = input.expectedPaymentDate ? validDate(input.expectedPaymentDate, '预计收付日期') : null
+      const reason = required(input.reason, '原因', 500)
+      const notes = input.notes?.trim().slice(0, 2000) ?? ''
+      await client.query('insert into contract_amount_items(id,contract_id,legal_event_id,execution_id,settlement_period_id,amount_type,financial_effect,amount,currency,occurred_on,expected_payment_date,status,reason,notes,evidence_document_id,created_by_auth_user_id) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)', [id, contractId, input.legalEventId ?? null, input.executionId ?? null, input.settlementPeriodId ?? null, input.amountType, input.financialEffect, amount, input.currency, occurredOn, expectedPaymentDate, input.status, reason, notes, evidenceDocumentId, actor.authUserId])
+      await audit(client, actor, 'contract_amount_item.created', 'contract_amount_item', id)
+      return { id, contractId, legalEventId: input.legalEventId ?? null, executionId: input.executionId ?? null, settlementPeriodId: input.settlementPeriodId ?? null, amountType: input.amountType, financialEffect: input.financialEffect, amount, currency: input.currency, occurredOn, expectedPaymentDate, status: input.status, reason, notes, evidenceDocumentId, createdByAuthUserId: actor.authUserId, createdAt: new Date().toISOString() }
     })
   }
 
@@ -1951,8 +2383,10 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
         : undefined
       if (input.replacesDocumentId && (!prior || prior.linked_type !== input.linkedType || prior.linked_id !== input.linkedId || prior.is_current !== 1)) throw new HttpError(409, '被替换的文件版本无效')
       const documentKind = input.documentKind ?? 'supporting'
-      if (!['main_contract', 'addendum', 'supporting', 'reconciliation_statement'].includes(documentKind)) throw new HttpError(400, '资料类型无效')
+      if (!['main_contract', 'quotation', 'addendum', 'order', 'supporting', 'reconciliation_statement'].includes(documentKind)) throw new HttpError(400, '资料类型无效')
       if (documentKind === 'main_contract' && input.linkedType !== 'legal_contract') throw new HttpError(400, '合同主件必须关联法律合同')
+      if ((documentKind === 'quotation' || documentKind === 'addendum') && input.linkedType !== 'legal_contract') throw new HttpError(400, '报价单或补充协议必须关联法律合同')
+      if (documentKind === 'order' && input.linkedType !== 'execution') throw new HttpError(400, '订单文件必须关联订单执行记录')
       if (documentKind === 'reconciliation_statement' && input.linkedType !== 'settlement_period') throw new HttpError(400, '对账单备份必须关联对账周期')
       if (input.linkedType === 'legal_contract' && documentKind === 'main_contract') {
         await client.query('select id from legal_contracts where id=$1 for update', [input.linkedId])
@@ -2074,6 +2508,8 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
     const dealIds = new Set(deals.map(deal => deal.id))
     const executions = (await loadExecutions(this.pool, actor)).filter(execution => dealIds.has(execution.dealId) && (!month || execution.executionDate.startsWith(`${month}-`)))
     const contracts = await loadContracts(this.pool, actor)
+    const visibleContracts = contracts.filter(contract => dealIds.has(contract.dealId))
+    const amountContexts = visibleContracts.flatMap(contract => (contract.amountItems ?? []).filter(item => !month || item.occurredOn.startsWith(`${month}-`)).map(item => ({ item, deal: deals.find(deal => deal.id === contract.dealId)! })))
     const productUnits = new Map((await this.listProducts()).map(product => [product.id, product.unit]))
     const settlements = (await this.loadSettlementPeriods(this.pool, actor)).filter(period => dealIds.has(period.dealId))
     const contexts = executions.map(execution => {
@@ -2092,13 +2528,15 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       return { execution, deal, currency: deal.currency, quantityUnit: productUnits.get(deal.productId ?? '') ?? '件', purchasePaymentDays: terms.purchasePaymentDays, salePaymentDays: terms.salePaymentDays, ...cashBaseDates }
     })
     const executionIds = new Set(executions.map(execution => execution.id))
-    const currencySet = new Set(contexts.map(context => context.currency))
+    const currencySet = new Set([...contexts.map(context => context.currency), ...amountContexts.map(context => context.item.currency)])
     const currency = currencySet.size > 1 ? 'MIXED' : currencySet.values().next().value ?? 'CNY'
     const mixed = currency === 'MIXED'
     const sum = (selector: (execution: Execution) => string) => sumDecimals(executions.map(execution => DecimalValue.parse(selector(execution)))).toString(2)
     const confirmedAmounts = (direction: SettlementDirection) => settlements.filter(period => period.status === 'confirmed' && period.direction === direction).flatMap(period => (period.revisions.find(revision => revision.revisionNumber === period.currentRevision)?.lines ?? []).filter(line => executionIds.has(line.executionId)).map(line => line.confirmedAmount))
     const estimatedRevenueAmount = mixed ? null : sum(execution => execution.profitSnapshot.revenueAmount)
-    const estimatedContributionMarginAmount = mixed ? null : sum(execution => execution.profitSnapshot.contributionMarginAmount)
+    const contractAmountSummary = buildContractAmountSummary(amountContexts, currency)
+    const baseContributionMarginAmount = mixed ? null : sum(execution => execution.profitSnapshot.contributionMarginAmount)
+    const estimatedContributionMarginAmount = mixed ? null : DecimalValue.parse(baseContributionMarginAmount!).add(DecimalValue.parse(contractAmountSummary.contributionMarginImpactAmount ?? '0')).toString(2)
     const estimatedContributionMarginRate = calculateContributionMarginRate(estimatedRevenueAmount, estimatedContributionMarginAmount)
     return {
       scope: actor.role === 'sales' ? 'owner' : 'global',
@@ -2109,10 +2547,11 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       estimatedDirectCostAmount: mixed ? null : sum(execution => execution.profitSnapshot.allocatedDirectCostAmount),
       estimatedContributionMarginAmount,
       estimatedContributionMarginRate,
-      estimatedNetReceivablePosition: mixed ? null : sumDecimals(confirmedAmounts('receivable').map(value => DecimalValue.parse(value)).concat(confirmedAmounts('payable').map(value => DecimalValue.parse(value).multiply(DecimalValue.parse('-1'))))).toString(2),
+      estimatedNetReceivablePosition: mixed ? null : sumDecimals(confirmedAmounts('receivable').map(value => DecimalValue.parse(value)).concat(confirmedAmounts('payable').map(value => DecimalValue.parse(value).multiply(DecimalValue.parse('-1')))).concat(DecimalValue.parse(contractAmountSummary.contributionMarginImpactAmount ?? '0'))).toString(2),
+      contractAmountSummary,
       executionCount: executions.length,
-      fullCyclePortfolio: buildFullCyclePortfolio(deals, contracts),
-      ...buildReportingAnalytics(contexts),
+      fullCyclePortfolio: buildFullCyclePortfolio(deals, visibleContracts),
+      ...buildReportingAnalytics(contexts, amountContexts),
       generatedAt: new Date().toISOString()
     }
   }

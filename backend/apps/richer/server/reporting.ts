@@ -1,6 +1,7 @@
 import { DecimalValue, sumDecimals } from './decimal.js'
 import type {
   BusinessHealth,
+  ContractAmountItem,
   Currency,
   EstimatedPeakCashOccupation,
   Execution,
@@ -8,6 +9,7 @@ import type {
   LegalContract,
   MarginTrendPoint,
   PortfolioHealthRow,
+  ReportingContractAmountSummary,
   SettlementPeriod,
   TradeDeal,
 } from './domain.js'
@@ -23,6 +25,31 @@ export type ReportingExecutionContext = {
   salePaymentDays: number | null
   purchaseCashBaseDate: string
   saleCashBaseDate: string
+}
+
+export type ReportingContractAmountContext = {
+  item: ContractAmountItem
+  deal: TradeDeal
+}
+
+export function buildContractAmountSummary(contexts: ReportingContractAmountContext[], fallbackCurrency: Currency | 'MIXED' = 'CNY'): ReportingContractAmountSummary {
+  const items = contexts.map(context => context.item).sort((left, right) => left.occurredOn.localeCompare(right.occurredOn) || left.createdAt.localeCompare(right.createdAt))
+  const currencies = new Set(items.map(item => item.currency))
+  const currency = currencies.size > 1 ? 'MIXED' : currencies.values().next().value ?? fallbackCurrency
+  const mixed = currency === 'MIXED'
+  const signed = (item: ContractAmountItem, positiveEffect: ContractAmountItem['financialEffect']) => DecimalValue.parse(item.amount).multiply(DecimalValue.parse(item.financialEffect === positiveEffect ? '1' : '-1'))
+  const receivable = items.filter(item => item.financialEffect === 'increase_receivable' || item.financialEffect === 'decrease_receivable').map(item => signed(item, 'increase_receivable'))
+  const payable = items.filter(item => item.financialEffect === 'increase_payable' || item.financialEffect === 'decrease_payable').map(item => signed(item, 'increase_payable'))
+  const receivableTotal = sumDecimals(receivable)
+  const payableTotal = sumDecimals(payable)
+  return {
+    count: items.length,
+    currency,
+    receivableAdjustmentAmount: mixed ? null : receivableTotal.toString(2),
+    payableAdjustmentAmount: mixed ? null : payableTotal.toString(2),
+    contributionMarginImpactAmount: mixed ? null : receivableTotal.subtract(payableTotal).toString(2),
+    items,
+  }
 }
 
 function confirmedSettlementPeriodEnd(execution: Execution, direction: SettlementPeriod['direction'], periods: SettlementPeriod[]) {
@@ -80,13 +107,15 @@ function sum(values: string[]) {
   return sumDecimals(values.map(value => DecimalValue.parse(value)))
 }
 
-export function calculateEstimatedPeakCashOccupation(contexts: ReportingExecutionContext[]): EstimatedPeakCashOccupation {
+export function calculateEstimatedPeakCashOccupation(contexts: ReportingExecutionContext[], contractAmounts: ReportingContractAmountContext[] = []): EstimatedPeakCashOccupation {
   const dailyFlows = new Map<string, DecimalValue>()
   const includedEvents: EstimatedPeakCashOccupation['peakComponents'] = []
   const warnings = new Set<string>()
   const excludedComponents: EstimatedPeakCashOccupation['excludedComponents'] = []
   const cnyContexts = contexts.filter(context => context.currency === 'CNY')
   const nonCnyCount = contexts.length - cnyContexts.length
+  const cnyContractAmounts = contractAmounts.filter(context => context.item.currency === 'CNY')
+  const nonCnyContractAmountCount = contractAmounts.length - cnyContractAmounts.length
   let excludedFreight = DecimalValue.fromUnits(0n)
   let excludedDirect = DecimalValue.fromUnits(0n)
   let missingPurchaseTiming = DecimalValue.fromUnits(0n)
@@ -116,12 +145,26 @@ export function calculateEstimatedPeakCashOccupation(contexts: ReportingExecutio
     else addEvent(context, 'sales_receipt', addShanghaiCalendarDays(saleCashBaseDate, salePaymentDays), revenue, 'inflow')
   }
 
+  for (const context of cnyContractAmounts) {
+    const { item, deal } = context
+    const cashDate = item.expectedPaymentDate ?? ((item.status === 'received' || item.status === 'paid') ? item.occurredOn : null)
+    if (!cashDate) {
+      warnings.add('部分合同额外金额缺少预计收付日期，未纳入预计峰值现金占用')
+      excludedComponents.push({ component: 'contract_amount', amount: item.amount, reason: `额外金额“${item.reason}”缺少预计收付日期` })
+      continue
+    }
+    const direction = item.financialEffect === 'increase_receivable' || item.financialEffect === 'decrease_payable' ? 'inflow' : 'outflow'
+    const amount = DecimalValue.parse(item.amount)
+    addFlow(cashDate, direction === 'outflow' ? amount.multiply(DecimalValue.parse('-1')) : amount)
+    includedEvents.push({ executionId: null, contractAmountItemId: item.id, dealId: deal.id, component: 'contract_amount', date: cashDate, amount: amount.toString(2), direction, status: item.status })
+  }
+
   if (!excludedFreight.isZero()) {
     warnings.add('运费没有明确付款日期，未纳入预计峰值现金占用')
     excludedComponents.push({ component: 'freight', amount: excludedFreight.toString(2), reason: '缺少明确付款日期' })
   }
   if (!excludedDirect.isZero()) {
-    warnings.add('直接费用没有明确付款日期，未纳入预计峰值现金占用')
+    warnings.add('其他费用没有明确付款日期，未纳入预计峰值现金占用')
     excludedComponents.push({ component: 'direct_cost', amount: excludedDirect.toString(2), reason: '缺少明确付款日期' })
   }
   if (!missingPurchaseTiming.isZero()) {
@@ -132,12 +175,10 @@ export function calculateEstimatedPeakCashOccupation(contexts: ReportingExecutio
     warnings.add('部分销售回款缺少冻结的回款账期，未纳入预计峰值现金占用')
     excludedComponents.push({ component: 'sales_receipt', amount: missingSaleTiming.toString(2), reason: '缺少冻结的销售回款账期' })
   }
-  if (nonCnyCount > 0) {
+  if (nonCnyCount > 0 || nonCnyContractAmountCount > 0) {
     warnings.add('非 CNY 执行按币种隔离，暂未纳入 CNY 峰值现金占用')
-    excludedComponents.push({ component: 'non_cny', amount: null, reason: `排除 ${nonCnyCount} 条非 CNY 执行` })
+    excludedComponents.push({ component: 'non_cny', amount: null, reason: `排除 ${nonCnyCount} 条非 CNY 执行和 ${nonCnyContractAmountCount} 条非 CNY 合同额外金额` })
   }
-  warnings.add('当前阶段尚无结构化特殊单现金事件，无法确认特殊赔付现金流是否完整')
-  excludedComponents.push({ component: 'special_compensation', amount: null, reason: '当前阶段尚无结构化特殊单现金事件' })
 
   let cumulative = DecimalValue.fromUnits(0n)
   let minimum = DecimalValue.fromUnits(0n)
@@ -152,7 +193,7 @@ export function calculateEstimatedPeakCashOccupation(contexts: ReportingExecutio
   })
   const eventsThrough = (date: string | null): EstimatedPeakCashOccupation['peakComponents'] => date === null
     ? []
-    : includedEvents.filter(event => event.date <= date).sort((left, right) => left.date.localeCompare(right.date) || left.executionId.localeCompare(right.executionId) || left.component.localeCompare(right.component))
+    : includedEvents.filter(event => event.date <= date).sort((left, right) => left.date.localeCompare(right.date) || (left.executionId ?? left.contractAmountItemId ?? '').localeCompare(right.executionId ?? right.contractAmountItemId ?? '') || left.component.localeCompare(right.component))
   const peakComponents = eventsThrough(peakDate)
 
   return {
@@ -166,13 +207,13 @@ export function calculateEstimatedPeakCashOccupation(contexts: ReportingExecutio
     observationEndDate: timeline.at(-1)?.date ?? null,
     timeline,
     peakComponents,
-    includedComponents: ['purchase_cost', 'sales_receipt'],
+    includedComponents: contractAmounts.length ? ['purchase_cost', 'sales_receipt', 'contract_amount'] : ['purchase_cost', 'sales_receipt'],
     excludedComponents,
     warnings: [...warnings],
   }
 }
 
-export function buildReportingAnalytics(contexts: ReportingExecutionContext[]) {
+export function buildReportingAnalytics(contexts: ReportingExecutionContext[], contractAmounts: ReportingContractAmountContext[] = []) {
   const portfolioBuckets = new Map<string, ReportingExecutionContext[]>()
   const cashBuckets = new Map<string, ReportingExecutionContext[]>()
   const trendBuckets = new Map<string, ReportingExecutionContext[]>()
@@ -195,7 +236,7 @@ export function buildReportingAnalytics(contexts: ReportingExecutionContext[]) {
     const margin = sum(rows.map(({ execution }) => execution.profitSnapshot.contributionMarginAmount))
     const marginRate = marginRateAmount(margin, revenue)
     const cashContexts = cashBuckets.get(`${first.deal.id}\u0000${first.currency}`) ?? rows
-    const cash = first.currency === 'CNY' ? calculateEstimatedPeakCashOccupation(cashContexts) : null
+    const cash = first.currency === 'CNY' ? calculateEstimatedPeakCashOccupation(cashContexts, contractAmounts.filter(context => context.deal.id === first.deal.id)) : null
     const missingCoreCashTiming = cash?.excludedComponents.some(component => component.component === 'purchase_cost' || component.component === 'sales_receipt') ?? false
     return {
       dealId: first.deal.id,
@@ -254,7 +295,7 @@ export function buildReportingAnalytics(contexts: ReportingExecutionContext[]) {
     }
   }).sort((left, right) => left.date.localeCompare(right.date) || left.currency.localeCompare(right.currency) || left.quantityUnit.localeCompare(right.quantityUnit))
 
-  return { portfolio, marginTrend, estimatedPeakCashOccupation: calculateEstimatedPeakCashOccupation(contexts) }
+  return { portfolio, marginTrend, estimatedPeakCashOccupation: calculateEstimatedPeakCashOccupation(contexts, contractAmounts) }
 }
 
 function contractAmount(contract: LegalContract) {
@@ -285,13 +326,16 @@ export function buildFullCyclePortfolio(deals: TradeDeal[], contracts: LegalCont
     const direct = sumDecimals(rows.flatMap(row => row.directCosts.map(cost => DecimalValue.parse(cost.amount))))
     const margin = revenue && purchaseCost ? revenue.subtract(purchaseCost).subtract(direct) : null
     const marginRate = margin && revenue ? marginRateAmount(margin, revenue) : null
+    const notes: string[] = []
     const warnings: string[] = []
     if (!purchases.length) warnings.push('缺少已生效采购合同')
     if (!sales.length) warnings.push('缺少已生效销售合同')
     if (!purchaseQuantity.subtract(saleQuantity).isZero()) warnings.push('采购与销售合同数量不一致')
     if (purchaseAmounts.some(amount => amount === null) || saleAmounts.some(amount => amount === null)) warnings.push('部分合同金额条款不完整')
-    warnings.push('尚未登记计划运费，合同口径毛利未包含执行运费')
-    warnings.push('缺少分批执行计划，暂不计算全周期最大资金占用')
+    if (rows.every(row => row.priceBasis === 'delivered')) notes.push('均为到货价，不产生运费')
+    else if (rows.some(row => row.priceBasis === 'ex_works')) warnings.push('存在出厂价合同，预计毛利尚未包含另计运费')
+    else warnings.push('部分合同报价交付方式不完整，无法判断是否另计运费')
+    warnings.push('缺少预计执行日期或分批计划，暂无法测算全周期最大资金占用')
     return {
       dealId: deal.id,
       code: deal.code,
@@ -312,13 +356,14 @@ export function buildFullCyclePortfolio(deals: TradeDeal[], contracts: LegalCont
       marginRate,
       health: margin && marginRate ? classifyBusinessHealth(margin.toString(2), marginRate) : null,
       coverage: warnings.length ? 'partial' as const : 'complete' as const,
+      notes,
       warnings,
       cashOccupation: {
         currency: first.currency!,
         peakAmount: null,
         peakDate: null,
         coverage: 'execution_plan_required' as const,
-        warnings: ['缺少分批执行计划，暂不计算全周期最大资金占用'],
+        warnings: ['缺少预计执行日期或分批计划，暂无法测算全周期最大资金占用'],
       },
     }
   }).sort((left, right) => left.code.localeCompare(right.code) || left.currency.localeCompare(right.currency) || left.quantityUnit.localeCompare(right.quantityUnit))

@@ -14,11 +14,11 @@ The capacity in which a Party participates in a transaction: Customer, Supplier,
 
 ## Trade Deal
 
-The internal business folder that groups related Legal Contracts and their Back-to-Back Relationships. A Trade Deal belongs to one Customer Group and owns an automatically generated identifier, Product, Category, Owner, and lifecycle status. It does not own quantity, price, tax, payment, delivery-price basis, execution dates, or Direct Costs; those commercial facts belong to Legal Contracts.
+The internal business folder that groups related Legal Contracts and their Back-to-Back Relationships. A Trade Deal belongs to one Customer Group and owns an automatically generated identifier, Product, Category, Owner, and lifecycle status. It does not own quantity, price, tax, payment, delivery-price basis, execution dates, or Other Fees; those commercial facts belong to Legal Contracts.
 
 ## Legal Contract
 
-A purchase or sale agreement signed between one Own Entity and one Party under a Trade Deal. A sale Legal Contract must select a Customer Party belonging to the Trade Deal's Customer Group. The Legal Contract owns its quantity, currency, unit price, tax basis and rate, payment terms, delivery-price basis, execution window, and Direct Costs. It moves from Draft to Effective only after a current Main Contract document exists. Termination is explicit and Finance/Admin controlled.
+A purchase or sale agreement signed between one Own Entity and one Party under a Trade Deal. A sale Legal Contract must select a Customer Party belonging to the Trade Deal's Customer Group. The Legal Contract owns its quantity, currency, unit price, tax basis and rate, payment terms, delivery-price basis, execution window, and Other Fees. It moves from Draft to Effective only after a current Main Contract document exists. Termination is explicit and Finance/Admin controlled.
 
 ## Own Entity
 
@@ -49,13 +49,14 @@ The Customer-facing Legal Contract side of a Trade Deal.
 An explicit confirmation that one Purchase Legal Contract and one Sale Legal Contract under the same Trade Deal belong to the same upstream-downstream business chain. Relationships are many-to-many; they do not merge contracts or erase either contract's independent evidence.
 _Avoid_: Inferring a relationship from matching dates, treating an Execution as the relationship
 
-## Direct Cost
+## Other Fee
 
-A non-freight cost owned by one Legal Contract revision and allocated to Executions for profit evidence. A Direct Cost never belongs directly to a Trade Deal.
+A non-freight fee owned by one Legal Contract revision and allocated to Executions for profit evidence. An Other Fee never belongs directly to a Trade Deal.
+_Avoid_: Direct Cost in user-facing language
 
 ## Operating Gross Margin
 
-Sales revenue minus purchase cost, company-borne Freight, Direct Costs, and uncompensated Special Losses for one explicit scope and currency. It excludes labor, office, rent, and other indirect costs.
+Sales revenue minus purchase cost, company-borne Freight, Other Fees, and uncompensated Special Losses for one explicit scope and currency. It excludes labor, office, rent, and other indirect costs.
 _Avoid_: Contribution Margin in user-facing copy, Book Profit, Net Profit
 
 ## Price Interval
@@ -65,7 +66,7 @@ _Avoid_: Overwriting the current price
 
 ## Price Basis
 
-Whether a quoted price includes delivery to the receiving party or excludes transport. Price Basis is independent for the upstream and downstream sides.
+Whether a quoted price includes delivery to the receiving party or excludes transport. A Delivered Price includes transport and does not create separate Freight; an Ex Works Price may require a separately recorded company-borne Freight event. Price Basis is independent for the upstream and downstream sides.
 
 ## Deal Owner
 
@@ -93,7 +94,7 @@ An immutable version of the reconciled facts for a Settlement Period. Correcting
 
 ## Estimated Amount
 
-An amount calculated from frozen Legal Contract Revisions, Executions, Freight Allocations, and allocated Direct Costs before reconciliation is confirmed. Legacy Deal Terms may remain as read-only evidence for historical Executions.
+An amount calculated from frozen Legal Contract Revisions, Executions, Freight Allocations, and allocated Other Fees before reconciliation is confirmed. Legacy Deal Terms may remain as read-only evidence for historical Executions.
 
 ## Confirmed Amount
 
@@ -101,7 +102,7 @@ An amount accepted through a Settlement Revision. It is historical financial evi
 
 ## Profit Snapshot
 
-The explainable result of applying one calculation-policy version to frozen Legal Contract Revisions or legacy Deal Terms, an Execution, Freight Allocations, Direct Costs, and settlement state. A snapshot identifies its inputs and policy version.
+The explainable result of applying one calculation-policy version to frozen Legal Contract Revisions or legacy Deal Terms, an Execution, Freight Allocations, Other Fees, and settlement state. A snapshot identifies its inputs and policy version.
 
 ## Business Health
 
@@ -109,7 +110,7 @@ An owner-scoped or global reporting classification derived from immutable Profit
 
 ## Estimated Peak Cash Occupation
 
-The largest absolute negative cumulative CNY position produced by dated expected purchase payments and sales receipts for the visible reporting scope. Same-day events are netted at `Asia/Shanghai` day end; its observation period and contributing Cash Events are part of the result. Missing freight, Direct Cost, compensation, or payment timing is excluded and disclosed, so the result is not a bank balance or a complete cash-flow statement.
+The largest absolute negative cumulative CNY position produced by dated expected purchase payments and sales receipts for the visible reporting scope. Same-day events are netted at `Asia/Shanghai` day end; its observation period and contributing Cash Events are part of the result. Missing freight, Other Fee, compensation, or payment timing is excluded and disclosed, so the result is not a bank balance or a complete cash-flow statement.
 
 ## Cash Event
 

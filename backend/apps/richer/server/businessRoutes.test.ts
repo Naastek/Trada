@@ -50,6 +50,9 @@ describe('Richer first vertical business slice', () => {
     await request(appFor(sales)).post(`/api/trade-deals/${deal.id}/terms`).send({}).expect(404)
     const executionResponse = await request(appFor(sales)).post('/api/executions').set('Idempotency-Key', 'exec-1').send({ dealId: deal.id, ...executionPair, executionDate: '2026-08-05', quantity: '25', reference: 'DEL-1' }).expect(201)
     expect(executionResponse.body.execution.profitSnapshot).toMatchObject({ revenueAmount: '2500.00', purchaseCostAmount: '2000.00', allocatedDirectCostAmount: '50.00', contributionMarginAmount: '450.00' })
+    const orderFile = (await request(appFor(sales)).post('/api/documents').send({ fileName: 'DEL-1.pdf', mimeType: 'application/pdf', base64: Buffer.from('%PDF-order').toString('base64'), linkedType: 'execution', linkedId: executionResponse.body.execution.id, documentKind: 'order' }).expect(201)).body.document
+    expect(orderFile).toMatchObject({ linkedType: 'execution', linkedId: executionResponse.body.execution.id, documentKind: 'order' })
+    await request(appFor(sales)).post('/api/documents').send({ fileName: 'wrong-order.pdf', mimeType: 'application/pdf', base64: Buffer.from('%PDF-order').toString('base64'), linkedType: 'legal_contract', linkedId: executionPair.purchaseContractId, documentKind: 'order' }).expect(400, { message: '订单文件必须关联订单执行记录' })
     const replay = await request(appFor(sales)).post('/api/executions').set('Idempotency-Key', 'exec-1').send({ dealId: deal.id, ...executionPair, executionDate: '2026-08-05', quantity: '25', reference: 'DEL-1' }).expect(201)
     expect(replay.body.execution.id).toBe(executionResponse.body.execution.id)
     await request(appFor(sales)).post('/api/executions').set('Idempotency-Key', 'exec-1').send({ dealId: deal.id, ...executionPair, executionDate: '2026-08-05', quantity: '99' }).expect(409)
@@ -266,6 +269,23 @@ describe('Richer first vertical business slice', () => {
     const document = (await request(app).post('/api/documents').send({ fileName: '采购合同.pdf', mimeType: 'application/pdf', base64: Buffer.from('%PDF-contract').toString('base64'), linkedType: 'legal_contract', linkedId: contract.id }).expect(201)).body.document
     expect(document.linkedType).toBe('legal_contract')
     await request(appFor(otherSales)).get(`/api/documents/${document.id}/download`).expect(404)
+  })
+
+  it('routes execution bases, legal cutoff evidence, and separately reported contract amounts', async () => {
+    const { purchaseContract } = await createDeal()
+    const source = Buffer.from('%PDF-evidence').toString('base64')
+    const basisResponse = await request(appFor(sales)).post(`/api/legal-contracts/${purchaseContract.id}/execution-bases`).send({
+      basisNumber: 'PO-QUOTE-02', sourceType: 'quotation', purpose: 'independent', quantity: '20', quantityUnit: '吨', validFrom: '2026-08-01', validTo: '2026-08-31', currency: 'CNY', pricingMode: 'unit_price', unitPrice: '82', taxBasis: 'tax_inclusive', taxRate: '9', priceBasis: 'ex_works', paymentDays: 30, priceStartDate: '2026-08-01', priceEndDate: '2026-08-31', fileName: 'quote-02.pdf', mimeType: 'application/pdf', base64: source,
+    }).expect(201)
+    expect(basisResponse.body.executionBasis).toMatchObject({ basisNumber: 'PO-QUOTE-02', sourceType: 'quotation', entryStatus: 'completed', priceIntervals: [expect.objectContaining({ unitPrice: '82.000000' })] })
+    expect((await request(appFor(sales)).get('/api/documents').expect(200)).body.documents).toContainEqual(expect.objectContaining({ fileName: 'quote-02.pdf', documentKind: 'quotation' }))
+
+    await request(appFor(sales)).post(`/api/legal-contracts/${purchaseContract.id}/legal-events`).send({ eventType: 'termination', lastExecutableDate: '2026-08-25', reason: '双方终止', fileName: 'termination.pdf', mimeType: 'application/pdf', base64: source }).expect(403)
+    const legalEvent = (await request(appFor(finance)).post(`/api/legal-contracts/${purchaseContract.id}/legal-events`).send({ eventType: 'termination', lastExecutableDate: '2026-08-25', reason: '双方终止', fileName: 'termination.pdf', mimeType: 'application/pdf', base64: source }).expect(201)).body.legalEvent
+    await request(appFor(sales)).post(`/api/legal-contracts/${purchaseContract.id}/amount-items`).send({ amountType: 'termination_compensation', financialEffect: 'increase_payable', amount: '50', currency: 'CNY', occurredOn: '2026-08-25', status: 'confirmed', reason: '终止补偿' }).expect(403)
+    await request(appFor(finance)).post(`/api/legal-contracts/${purchaseContract.id}/amount-items`).send({ legalEventId: legalEvent.id, amountType: 'termination_compensation', financialEffect: 'increase_payable', amount: '50', currency: 'CNY', occurredOn: '2026-08-25', expectedPaymentDate: '2026-09-05', status: 'confirmed', reason: '终止补偿' }).expect(201)
+
+    expect((await request(appFor(finance)).get('/api/reporting/summary').expect(200)).body.summary).toMatchObject({ contractAmountSummary: { count: 1, payableAdjustmentAmount: '50.00', contributionMarginImpactAmount: '-50.00' }, estimatedNetReceivablePosition: '-50.00', estimatedPeakCashOccupation: { includedComponents: expect.arrayContaining(['contract_amount']) } })
   })
 
   it('closes the Party and contract lifecycle through guarded routes', async () => {

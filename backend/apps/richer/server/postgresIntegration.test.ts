@@ -174,7 +174,7 @@ describe.skipIf(!enabled)('Richer PostgreSQL restart persistence', () => {
     const deal = await repository.createDeal({ productId: product.id, customerPartyId: customer.id, ownerAuthUserId: actor.authUserId }, actor)
     const framework = await repository.createLegalContract({ dealId: deal.id, direction: 'purchase', contractStructure: 'framework', ownEntityId: ownEntity.id, partyId: supplier.id, contractNumber: `PO-FRAMEWORK-${suffix}` }, actor)
     const main = await repository.insertDocument({ fileName: 'framework.pdf', mimeType: 'application/pdf', byteSize: 10, sha256: `framework-${suffix}`, storageKey: `framework-${suffix}`, linkedType: 'legal_contract', linkedId: framework.id, ownerAuthUserId: actor.authUserId, documentKind: 'main_contract' }, actor)
-    await expect(repository.activateLegalContract(framework.id, actor)).rejects.toMatchObject({ status: 409 })
+    await expect(repository.activateLegalContract(framework.id, actor)).resolves.toMatchObject({ status: 'effective', entryStatus: 'completed', executionStatus: 'no_basis' })
     const revised = await repository.reviseLegalContract(framework.id, { amendmentType: 'content_update', changeReason: '补充报价', contractNumber: framework.contractNumber, currency: 'CNY', quantity: '20', quantityUnit: '吨', unitPrice: '80', taxBasis: 'tax_inclusive', taxRate: '13', priceBasis: 'ex_works', paymentDays: 30, executionStartDate: '2026-08-01', executionEndDate: '2026-08-31' }, actor, { fileName: 'quotation.pdf', mimeType: 'application/pdf', byteSize: 10, sha256: `quotation-${suffix}`, storageKey: `quotation-${suffix}`, documentKind: 'addendum' })
     await pool.query("update legal_contracts set contract_structure='complete' where id=$1", [framework.id])
     await pool.query(frameworkRecoveryMigration)
@@ -182,7 +182,7 @@ describe.skipIf(!enabled)('Richer PostgreSQL restart persistence', () => {
     const documents = await restarted.listDocuments(actor)
     expect(main.contractRevisionId).toBe(framework.revisions[0]!.id)
     expect(documents.find(document => document.storageKey === `quotation-${suffix}`)).toMatchObject({ contractRevisionId: revised.revisions.at(-1)!.id, documentKind: 'addendum' })
-    await expect(restarted.activateLegalContract(framework.id, actor)).resolves.toMatchObject({ status: 'effective', contractStructure: 'framework', unitPrice: '80.000000' })
+    await expect(restarted.listLegalContracts(actor)).resolves.toContainEqual(expect.objectContaining({ id: framework.id, status: 'effective', entryStatus: 'completed', executionStatus: 'no_basis', contractStructure: 'framework', unitPrice: '80.000000' }))
     await pool.query("update legal_contract_revisions set change_reason='历史合同迁移' where id=$1", [framework.revisions[0]!.id])
     await pool.query("update legal_contracts set contract_structure='complete' where id=$1", [framework.id])
     await pool.query(frameworkRecoveryMigration)
@@ -319,9 +319,9 @@ describe.skipIf(!enabled)('Richer PostgreSQL restart persistence', () => {
       estimatedContributionMarginRate: '20.00',
       portfolio: [expect.objectContaining({ dealId: deal.id, marginRate: '20.00' })],
       estimatedPeakCashOccupation: {
-        currency: 'CNY', timezone: 'Asia/Shanghai', dateConvention: 'confirmed_settlement_period_end_else_execution_date_then_payment_days_calendar_day_end_netting', coverage: 'partial', peakAmount: '0.00', peakDate: null, observationStartDate: '2026-09-04', observationEndDate: '2026-09-09', peakComponents: [],
+        currency: 'CNY', timezone: 'Asia/Shanghai', dateConvention: 'confirmed_settlement_period_end_else_execution_date_then_payment_days_calendar_day_end_netting', coverage: 'complete', peakAmount: '0.00', peakDate: null, observationStartDate: '2026-09-04', observationEndDate: '2026-09-09', peakComponents: [],
         timeline: [{ date: '2026-09-04', netFlowAmount: '20.00', cumulativePosition: '20.00' }, { date: '2026-09-09', netFlowAmount: '-16.00', cumulativePosition: '4.00' }],
-        includedComponents: ['purchase_cost', 'sales_receipt'], excludedComponents: [{ component: 'special_compensation', amount: null, reason: '当前阶段尚无结构化特殊单现金事件' }], warnings: ['当前阶段尚无结构化特殊单现金事件，无法确认特殊赔付现金流是否完整'],
+        includedComponents: ['purchase_cost', 'sales_receipt'], excludedComponents: [], warnings: [],
       },
     })
   })
