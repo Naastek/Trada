@@ -363,8 +363,17 @@ test('write creates disabled split workspaces, shared shell primitives, merged s
     assert.match(appSource, /<Page/)
     assert.match(appSource, /@trada\/ui\/states/)
     assert.match(appSource, /<EmptyState/)
+    assert.match(appSource, /URLSearchParams\(window\.location\.search\)/)
+    assert.match(appSource, /window\.history\.replaceState/)
+    assert.match(appSource, /window\.location\.hash/)
     assert.doesNotMatch(appSource, /showTitle/)
     assert.doesNotMatch(appSource, /Feishu|飞书|permission|role|database|sqlite/i)
+
+    const appTestSource = await readFile(path.join(root, 'frontend/apps/ledger/src/App.test.tsx'), 'utf8')
+    assert.match(appTestSource, /keeps the current navigation value in the URL/)
+    assert.match(appTestSource, /aria-current/)
+    assert.match(appTestSource, /window\.location\.search/)
+    assert.match(appTestSource, /window\.location\.hash/)
 
     const mainSource = await readFile(path.join(root, 'frontend/apps/ledger/src/main.tsx'), 'utf8')
     assert.ok(mainSource.indexOf("@trada/ui/motion.css") < mainSource.indexOf("@trada/ui/styles.css"))

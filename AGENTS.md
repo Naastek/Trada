@@ -15,7 +15,7 @@ Trada 是 FormDesk（制单台）、Stoka（进销存/调度）、Seal（用印�
 - 改动前先读「先读上下文」列出的文档；完成后按「完成前检查」运行验证。
 - 每次改动完成后，必须启动受影响的本地服务，准备可重复、非破坏的本地示例数据，并把可直接验收的地址与说明交给用户；详细要求见「本地可验收交付」。
 - 涉及迁移、seed、备份、财务/月结写入、敏感字段、令牌、生产配置时，逐条遵守「工程与数据安全硬约束」。
-- 统一 UI（页头/AppShell/侧栏/Modal/状态/权限展示）改动必须检查全部 6 个应用；页头只走共享 `Page`（见「UI 一致性与前端入口覆盖」）。
+- 统一 UI（页头/AppShell/侧栏/Modal/状态/权限展示）改动必须检查全部 7 个运行中应用；页头只走共享 `Page`（见「UI 一致性与前端入口覆盖」）。
 - Critical / High / Medium 级别修复必须补可重复的回归测试。
 
 **先问再做：**
@@ -169,9 +169,10 @@ npm run db:seed       # 必须幂等：容器每次启动都会重跑 migrate + 
 
 1. **页头单一来源**：标题/描述只走 `@trada/ui/surfaces` `Page`，默认紧凑（标题 `sr-only`、无装饰描述）；禁止手写 `className="workspace-header"` + `<h1>` 或本地覆盖共享 `Page`。
 2. **AppHeader/PageHeader 标题和描述必须有统一 source of truth**；业务例外用显式 prop 声明并在 `trada-ui-design-system.md` 的例外登记表中登记。
-3. **涉及统一 UI（页头/AppShell/侧栏/移动菜单/Modal/状态/通知/权限/上传）的修改必须检查全部 6 个应用**；改共享组件时同步迁移所有调用方并补测试。
+3. **涉及统一 UI（页头/AppShell/侧栏/移动菜单/Modal/状态/通知/权限/上传）的修改必须检查全部 7 个运行中应用**；改共享组件时同步迁移所有调用方并补测试。
+   - **导航刷新定位是平台硬约束**：顶层页面、业务 Tab、侧栏记录及改变主工作区语义的下钻必须使用可校验的 URL 状态，刷新、保存后 reload 和权限 bootstrap 后保持原位置；无权限/失效位置回退到角色默认或首个可访问位置，并保留无关 query/hash。新 App 必须继承 scaffold 生成的导航状态与回归测试，禁止只把页面状态放在 React 内存。
    - 通用确认/编辑弹窗一律走 `@trada/ui/surfaces` `Modal`（业务专用抽屉如 Seal PDF 工作区、FormDesk 文档预览除外，不得误迁移）。加载/空/错误/成功/无权限走 `@trada/ui/states`（`LoadingState`/`EmptyState`/`ErrorState`/`SuccessState`/`PermissionGate`；前端显隐不替代后端鉴权）。
-   - 瞬时 `info/loading/success/error` 通知一律走 `@trada/ui/toast`：六应用入口各挂载一个共享 `ToastProvider`，应用只保留自己的事件 adapter 和业务文案，不得自建队列、定时器、视口或通知 CSS，不得使用浏览器 `alert` 或系统 `Notification`。loading Toast 必须用同一 id 更新为终态或 dismiss；页面加载、字段校验、可重试错误和持久业务状态仍留在 `@trada/ui/states` / 表单 / 业务页面。完整调用边界见 `docs/ui/trada-ui-design-system.md`。
+   - 瞬时 `info/loading/success/error` 通知一律走 `@trada/ui/toast`：七应用入口各挂载一个共享 `ToastProvider`，应用只保留自己的事件 adapter 和业务文案，不得自建队列、定时器、视口或通知 CSS，不得使用浏览器 `alert` 或系统 `Notification`。loading Toast 必须用同一 id 更新为终态或 dismiss；页面加载、字段校验、可重试错误和持久业务状态仍留在 `@trada/ui/states` / 表单 / 业务页面。完整调用边界见 `docs/ui/trada-ui-design-system.md`。
    - **z-index 阶梯不可破坏**：`mobile-header(120) < modal(1000) < popover(2147483000) < session-gate(2147483600)`，token 唯一定义在 `@trada/ui/styles/foundation.css`；普通 `.modal-backdrop` 使用 `--trada-z-modal`，不可关闭的 `.session-expired-backdrop` 使用最高层 `--trada-z-session-gate`。护栏 `ui-unification-guards.test.mjs`。
    - **滚动条只能走共享定制视觉**：横向、纵向、双向和 `html/body` 根滚动统一由 `@trada/ui/styles/foundation.css` 的 `--trada-scrollbar-*` token 与全局规则接管。业务应用及其它共享样式不得声明 `scrollbar-width`、`scrollbar-color`、`::-webkit-scrollbar`，不得隐藏或复制滚动条视觉；只在业务布局处维护 `overflow*`、高度、overscroll 和 gutter。护栏 `scrollbar-theme.test.mjs`。
    - 文件、图片和附件上传一律走 `@trada/ui/form` `FileInput`；业务应用禁止直接渲染原生 `<input type="file">`。整框必须支持点击选择、聚焦后粘贴、拖拽和 Enter/Space；上传操作文案必须是完整短句，不换行、不使用省略号或 CSS ellipsis。护栏 `ui-unification-guards.test.mjs`。

@@ -14,11 +14,11 @@ The capacity in which a Party participates in a transaction: Customer, Supplier,
 
 ## Trade Deal
 
-The internal business folder that groups related Legal Contracts and their Back-to-Back Relationships. A Trade Deal belongs to one Customer Group and owns an automatically generated identifier, Product, Category, Owner, and lifecycle status. It does not own quantity, price, tax, payment, delivery-price basis, execution dates, or Other Fees; those commercial facts belong to Legal Contracts.
+The internal business folder that groups related Legal Contracts and their Back-to-Back Relationships. A Trade Deal belongs to one Customer Group and owns an automatically generated identifier, primary/default Product, Category, Owner, and lifecycle status. The default Product starts a new contract's product list but does not limit that contract to one Product. A Trade Deal does not own quantity, price, tax, payment, delivery-price basis, execution dates, or Other Fees; those commercial facts belong to Legal Contracts.
 
 ## Legal Contract
 
-A purchase or sale agreement signed between one Own Entity and one Party under a Trade Deal. A sale Legal Contract must select a Customer Party belonging to the Trade Deal's Customer Group. The Legal Contract owns its quantity, currency, unit price, tax basis and rate, payment terms, delivery-price basis, execution window, and Other Fees. It moves from Draft to Effective only after a current Main Contract document exists. Termination is explicit and Finance/Admin controlled.
+A purchase or sale agreement signed between one Own Entity and one Party under a Trade Deal. A sale Legal Contract must select a Customer Party belonging to the Trade Deal's Customer Group. The Legal Contract explicitly associates one or more ordered Products and owns its contract-wide quantity, currency, unit price, tax basis and rate, payment terms, delivery-price basis, execution window, and Other Fees. Product association does not infer a per-product quantity or price split. It moves from Draft to Effective only after a current Main Contract document exists. Termination is explicit and Finance/Admin controlled.
 
 ## Own Entity
 
@@ -26,7 +26,7 @@ A group company legal entity used as the signing and invoicing title on a Legal 
 
 ## Legal Contract Revision
 
-An immutable metadata snapshot for a Legal Contract. Information corrections, content updates, renewals, and termination append a revision with a required reason. Commercial changes require a new Main Contract document and are allowed only before the contract has Executions; after execution begins, a changed commercial agreement is represented by a new Legal Contract. A revision never rewrites Deal Terms, posted Execution profit evidence, or confirmed Settlement Revisions.
+An immutable metadata snapshot for a Legal Contract, including its ordered Product associations. Information corrections, content updates, renewals, and termination append a revision with a required reason. Commercial changes require a new Main Contract document and are allowed only before the contract has Executions; after execution begins, a changed commercial agreement is represented by a new Legal Contract. A revision never rewrites Deal Terms, posted Execution profit evidence, or confirmed Settlement Revisions.
 
 ## Contract Document Version
 

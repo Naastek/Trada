@@ -59,11 +59,65 @@ describe('Richer business invariants', () => {
     await expect(repository.updateProduct(first.id, { name: '产品一更新', categoryId: category.id, status: 'active' }, admin)).resolves.toMatchObject({ code: 'PRD-000001', name: '产品一更新' })
   })
 
+  it('deletes unused master data and rejects every referenced record', async () => {
+    const unused = new MemoryRicherBusinessRepository()
+    const unusedGroup = await unused.createCustomerGroup({ name: '未使用客户集团' }, admin)
+    const unusedParty = await unused.createParty({ name: '未使用往来单位', roles: ['supplier'] }, admin)
+    const unusedEntity = await unused.createOwnEntity({ name: '未使用自有主体' }, admin)
+    const unusedCategory = await unused.createCategory('未使用品类', admin)
+    const unusedProduct = await unused.createProduct({ name: '未使用产品', categoryId: unusedCategory.id }, admin)
+
+    await expect(unused.deleteProduct(unusedProduct.id, admin)).resolves.toBeUndefined()
+    await expect(unused.deleteCategory(unusedCategory.id, admin)).resolves.toBeUndefined()
+    await expect(unused.deleteParty(unusedParty.id, admin)).resolves.toBeUndefined()
+    await expect(unused.deleteOwnEntity(unusedEntity.id, admin)).resolves.toBeUndefined()
+    await expect(unused.deleteCustomerGroup(unusedGroup.id, admin)).resolves.toBeUndefined()
+    expect(unused.audit.map((event) => event.action)).toEqual(expect.arrayContaining([
+      'product.deleted',
+      'category.deleted',
+      'party.deleted',
+      'own_entity.deleted',
+      'customer_group.deleted',
+    ]))
+
+    const { repository, supplier, customerGroup, customer, ownEntity, product, createDeal } = await fixture()
+    const deal = await createDeal('MASTER-DATA-REFERENCES', salesA.authUserId)
+    await repository.createLegalContract({ dealId: deal.id, direction: 'purchase', contractStructure: 'framework', ownEntityId: ownEntity.id, partyId: supplier.id, contractNumber: 'PO-MASTER-DATA' }, salesA)
+
+    await expect(repository.deleteProduct(product.id, admin)).rejects.toMatchObject({ status: 409, message: '产品已有业务或合同引用，不能删除' })
+    await expect(repository.deleteCategory(product.categoryId, admin)).rejects.toMatchObject({ status: 409, message: '品类已有产品或业务引用，不能删除' })
+    await expect(repository.deleteParty(supplier.id, admin)).rejects.toMatchObject({ status: 409, message: '往来单位已有业务、合同、对账或文件引用，不能删除' })
+    await expect(repository.deleteParty(customer.id, admin)).rejects.toMatchObject({ status: 409, message: '往来单位已有业务、合同、对账或文件引用，不能删除' })
+    await expect(repository.deleteOwnEntity(ownEntity.id, admin)).rejects.toMatchObject({ status: 409, message: '自有主体已有合同引用，不能删除' })
+    await expect(repository.deleteCustomerGroup(customerGroup.id, admin)).rejects.toMatchObject({ status: 409, message: '客户集团已有往来单位或业务引用，不能删除' })
+  })
+
   it('requires an active product and derives the deal category from product master data', async () => {
     const { repository, product, createDeal } = await fixture()
     await expect(createDeal('PRODUCT-LINK', salesA.authUserId)).resolves.toMatchObject({ productId: product.id, productName: '测试品名', category: '品类' })
     await repository.updateProduct(product.id, { name: product.name, categoryId: product.categoryId, status: 'inactive' }, admin)
     await expect(createDeal('INACTIVE-PRODUCT', salesA.authUserId)).rejects.toMatchObject({ status: 400, message: '请选择启用的品名' })
+  })
+
+  it('associates one contract with multiple ordered products and preserves draft revision history', async () => {
+    const { repository, supplier, ownEntity, product, createDeal } = await fixture()
+    const secondProduct = await repository.createProduct({ name: '第二品名', categoryId: product.categoryId }, admin)
+    const historicalProduct = await repository.createProduct({ name: '历史修订品名', categoryId: product.categoryId }, admin)
+    const deal = await createDeal('MULTI-PRODUCT-CONTRACT', salesA.authUserId)
+    const baseContract = { dealId: deal.id, direction: 'purchase' as const, contractStructure: 'framework' as const, ownEntityId: ownEntity.id, partyId: supplier.id }
+    await expect(repository.createLegalContract({ ...baseContract, contractNumber: 'PO-BLANK-PRODUCT', productIds: [historicalProduct.id, ''] }, salesA)).rejects.toMatchObject({ status: 400, message: '合同产品不能为空' })
+    await expect(repository.createLegalContract({ ...baseContract, contractNumber: 'PO-DUPLICATE-PRODUCT', productIds: [historicalProduct.id, historicalProduct.id] }, salesA)).rejects.toMatchObject({ status: 400, message: '同一个合同产品不能重复关联' })
+    const contract = await repository.createLegalContract({ dealId: deal.id, direction: 'purchase', contractStructure: 'framework', ownEntityId: ownEntity.id, partyId: supplier.id, contractNumber: 'PO-MULTI-PRODUCT', productIds: [historicalProduct.id, secondProduct.id] }, salesA)
+    expect(contract.productIds).toEqual([historicalProduct.id, secondProduct.id])
+    expect(contract.revisions[0]?.productIds).toEqual([historicalProduct.id, secondProduct.id])
+
+    await repository.insertDocument({ fileName: 'multi-product-v1.pdf', mimeType: 'application/pdf', byteSize: 10, sha256: 'multi-product-v1', storageKey: 'multi-product-v1', linkedType: 'legal_contract', linkedId: contract.id, ownerAuthUserId: salesA.authUserId, documentKind: 'main_contract' }, salesA)
+    await repository.activateLegalContract(contract.id, salesA)
+    const updated = await repository.reviseLegalContract(contract.id, { amendmentType: 'content_update', changeReason: '移除不再供应的产品', contractNumber: contract.contractNumber, productIds: [secondProduct.id] }, salesA, { fileName: 'multi-product-v2.pdf', mimeType: 'application/pdf', byteSize: 10, sha256: 'multi-product-v2', storageKey: 'multi-product-v2' })
+    expect(updated.productIds).toEqual([secondProduct.id])
+    expect(updated.revisions.map((revision) => revision.productIds)).toEqual([[historicalProduct.id, secondProduct.id], [secondProduct.id]])
+    await expect(repository.deleteProduct(historicalProduct.id, admin)).rejects.toMatchObject({ status: 409, message: '产品已有业务或合同引用，不能删除' })
+    await expect(repository.deleteProduct(secondProduct.id, admin)).rejects.toMatchObject({ status: 409, message: '产品已有业务或合同引用，不能删除' })
   })
 
   it('deletes only an owner-visible empty business and preserves linked business evidence', async () => {
@@ -331,7 +385,7 @@ describe('Richer business invariants', () => {
     expect(repriced).toMatchObject({ status: 'effective', entryStatus: 'completed', executionStatus: 'no_basis' })
   })
 
-  it('deletes only owner-visible draft contracts and returns their stored document keys for cleanup', async () => {
+  it('deletes owner-visible contracts without financial evidence and removes empty relationships', async () => {
     const { repository, supplier, customer, ownEntity, product } = await fixture()
     const deal = await repository.createDeal({ productId: product.id, customerPartyId: customer.id, ownerAuthUserId: salesA.authUserId }, admin)
     const draft = await repository.createLegalContract({ dealId: deal.id, direction: 'purchase', contractStructure: 'framework', ownEntityId: ownEntity.id, partyId: supplier.id, contractNumber: 'PO-DRAFT-DELETE' }, salesA)
@@ -343,7 +397,7 @@ describe('Richer business invariants', () => {
     expect(await repository.listDocuments(admin)).not.toContainEqual(expect.objectContaining({ linkedId: draft.id }))
     expect(repository.audit).toContainEqual(expect.objectContaining({ action: 'legal_contract.deleted', targetType: 'legal_contract', targetId: draft.id }))
 
-    const effective = await repository.createLegalContract({ dealId: deal.id, direction: 'purchase', contractStructure: 'framework', ownEntityId: ownEntity.id, partyId: supplier.id, contractNumber: 'PO-EFFECTIVE-KEEP' }, salesA)
+    const effective = await repository.createLegalContract({ dealId: deal.id, direction: 'purchase', contractStructure: 'framework', ownEntityId: ownEntity.id, partyId: supplier.id, contractNumber: 'PO-EFFECTIVE-DELETE' }, salesA)
     await repository.reviseLegalContract(effective.id, { amendmentType: 'content_update', changeReason: '补齐价格条款', contractNumber: effective.contractNumber, currency: 'CNY', quantity: '1', quantityUnit: '吨', unitPrice: '1', taxBasis: 'tax_inclusive', taxRate: '13', priceBasis: 'ex_works', paymentDays: 0, executionStartDate: '2026-08-01', executionEndDate: '2026-08-31' }, salesA, { fileName: 'effective.pdf', mimeType: 'application/pdf', byteSize: 10, sha256: 'effective-keep', storageKey: 'effective-keep', documentKind: 'main_contract' })
     await repository.activateLegalContract(effective.id, admin)
     await expect(repository.deactivateLegalContract(effective.id, admin)).resolves.toMatchObject({ status: 'archived' })
@@ -351,7 +405,21 @@ describe('Richer business invariants', () => {
     await expect(repository.createExecutionBasis(effective.id, { basisNumber: 'PO-ARCHIVED-PRICE', sourceType: 'quotation', saveAsDraft: true }, salesA, { fileName: 'archived-price.pdf', mimeType: 'application/pdf', byteSize: 10, sha256: 'archived-price', storageKey: 'archived-price', documentKind: 'quotation' })).rejects.toMatchObject({ status: 409, message: '只有生效中的合同可以维护执行依据' })
     await expect(repository.activateLegalContract(effective.id, admin)).resolves.toMatchObject({ status: 'effective' })
     expect(repository.audit).toContainEqual(expect.objectContaining({ action: 'legal_contract.reactivated', targetType: 'legal_contract', targetId: effective.id }))
-    await expect(repository.deleteLegalContract(effective.id, salesA)).rejects.toMatchObject({ status: 409, message: '只有未启用的草稿合同可以删除' })
+    await expect(repository.deactivateLegalContract(effective.id, admin)).resolves.toMatchObject({ status: 'archived' })
+    const sale = await repository.createLegalContract({ dealId: deal.id, direction: 'sale', contractStructure: 'framework', ownEntityId: ownEntity.id, partyId: customer.id, contractNumber: 'SO-EFFECTIVE-KEEP' }, salesA)
+    await repository.insertDocument({ fileName: 'sale.pdf', mimeType: 'application/pdf', byteSize: 10, sha256: 'sale-keep', storageKey: 'sale-keep', linkedType: 'legal_contract', linkedId: sale.id, ownerAuthUserId: salesA.authUserId, documentKind: 'main_contract' }, salesA)
+    await repository.activateLegalContract(sale.id, admin)
+    const link = await repository.createContractLink({ purchaseContractId: effective.id, saleContractId: sale.id }, salesA)
+
+    await expect(repository.deleteLegalContract(effective.id, salesA)).resolves.toEqual(['effective-keep'])
+    expect(await repository.listLegalContracts(admin)).not.toContainEqual(expect.objectContaining({ id: effective.id }))
+    expect(await repository.listLegalContracts(admin)).toContainEqual(expect.objectContaining({ id: sale.id }))
+    expect(await repository.listContractLinks(admin)).not.toContainEqual(expect.objectContaining({ id: link.id }))
+    expect([...repository.executionBases.values()]).not.toContainEqual(expect.objectContaining({ contractId: effective.id }))
+    expect(repository.audit).toContainEqual(expect.objectContaining({ action: 'contract_link.deleted', targetId: link.id }))
+
+    await repository.reviseLegalContract(sale.id, { amendmentType: 'termination', changeReason: '双方终止', contractNumber: sale.contractNumber }, salesA)
+    await expect(repository.deleteLegalContract(sale.id, salesA)).rejects.toMatchObject({ status: 409, message: '终止或解约合同属于法律历史，不能删除' })
   })
 
   it('edits contract drafts in place and requires revisions after completion', async () => {

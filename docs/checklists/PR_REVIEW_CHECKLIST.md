@@ -16,6 +16,7 @@
 - [ ] 卡片标题在共享 `Panel` 内部；卡片外分组标题只走共享 `Section`，且仅用于 >=2 个相关 panel。
 - [ ] 业务例外用显式 prop 声明，并在 [UI 设计系统](../ui/trada-ui-design-system.md) 的例外登记表记录 owner、理由和退出条件。
 - [ ] 涉及统一 UI 的修改**检查了全部 7 个运行中应用**（PassAuth/FormDesk/Stoka/Seal/Expenses/Richer/Calculator）。改共享组件时同步迁移所有调用方。
+- [ ] 顶层页面、业务 Tab、侧栏记录和主工作区下钻使用可校验 URL 状态；刷新、保存后 reload、权限回退均保持或规范化到正确位置，并保留无关 query/hash。
 - [ ] 浏览器标签身份完整：运行中 App 有 `public/assets/favicon.svg` 和 `<软件名称> · <短动作>` 标题，入口引用落在 Nginx 显式提供的 `/assets/` 路由，图标遵循共享画布/配色且彼此可区分；覆盖清单从 App manifest 派生，没有手写应用数组。
 - [ ] 瞬时 `info/loading/success/error` 反馈走共享 `@trada/ui/toast`；七个运行中应用入口各只有一个 `ToastProvider`，没有本地队列/视口/CSS、浏览器 alert 或系统 Notification。
 - [ ] loading Toast 用同一 id 更新为 success/error 或 dismiss；页面加载、字段校验、可重试错误和持久业务状态仍在共享 states / 表单 / 业务页面内。

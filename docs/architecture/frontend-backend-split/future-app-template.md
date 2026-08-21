@@ -125,6 +125,8 @@ frontend/apps/<app-name>/src/components
 
 Promote to `frontend/packages/ui` only when a component is business-agnostic, has stable behavior, and is needed by at least two apps.
 
+Keep the scaffold-generated URL navigation contract in place. Top-level pages, business tabs, sidebar records, and drilldowns that replace the main workspace must survive refresh through validated URL state. Permission or stale-data fallbacks must normalize the URL while preserving unrelated query parameters and hashes. When adding navigation values, extend the generated navigation model and its real-DOM refresh regression test instead of introducing React-memory-only page state.
+
 ## Backend Rules
 
 Keep app-specific business data, permissions, repositories, migrations, backups, logs, and service logic inside:

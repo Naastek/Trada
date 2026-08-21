@@ -1213,17 +1213,43 @@ function appendAggregateScript(scripts, name, command) {
 }
 
 function renderFrontendApp({ label }) {
-  return `import { useState } from 'react'
+  return `import { useEffect, useState } from 'react'
 import { AppShell } from '@trada/ui/shell'
 import { EmptyState } from '@trada/ui/states'
 import { Page } from '@trada/ui/surfaces'
 
 const APP_LABEL = ${tsString(label)}
+const NAVIGATION = [{ view: 'overview', label: '概览' }] as const
+type View = (typeof NAVIGATION)[number]['view']
+
+function readViewFromUrl(): View {
+  const requested = new URLSearchParams(window.location.search).get('view')
+  return NAVIGATION.some((item) => item.view === requested) ? requested as View : 'overview'
+}
+
+function replaceViewInUrl(view: View) {
+  const params = new URLSearchParams(window.location.search)
+  params.set('view', view)
+  const search = params.toString()
+  window.history.replaceState(window.history.state, '', window.location.pathname + (search ? '?' + search : '') + window.location.hash)
+}
 
 export default function App() {
   const [collapsed, setCollapsed] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
-  const navigation = <span className="scaffold-nav__item" aria-current="page">概览</span>
+  const [view, setView] = useState<View>(readViewFromUrl)
+  useEffect(() => { replaceViewInUrl(view) }, [view])
+  const navigation = NAVIGATION.map((item) => (
+    <button
+      aria-current={view === item.view ? 'page' : undefined}
+      className={view === item.view ? 'scaffold-nav__item scaffold-nav__item--active' : 'scaffold-nav__item'}
+      key={item.view}
+      onClick={() => setView(item.view)}
+      type="button"
+    >
+      {item.label}
+    </button>
+  ))
 
   return (
     <AppShell
@@ -1406,18 +1432,31 @@ createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictM
 `],
     [`frontend/apps/${key}/src/App.tsx`, renderFrontendApp({ label })],
     [`frontend/apps/${key}/src/styles.css`, `.scaffold-nav { display: grid; gap: 6px; }
-.scaffold-nav__item { min-height: 36px; padding: 9px 10px; border-radius: 7px; color: var(--color-sidebar-active-text, #dcefce); background: var(--color-sidebar-hover, rgba(205, 231, 196, .16)); }
+.scaffold-nav__item { width: 100%; min-height: 36px; padding: 9px 10px; border: 0; border-radius: 7px; color: inherit; background: transparent; font: inherit; text-align: left; cursor: pointer; }
+.scaffold-nav__item--active { color: var(--color-sidebar-active-text, #dcefce); background: var(--color-sidebar-hover, rgba(205, 231, 196, .16)); }
 `],
-    [`frontend/apps/${key}/src/App.test.tsx`, `import { render, screen } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+    [`frontend/apps/${key}/src/App.test.tsx`, `import { render, screen, waitFor } from '@testing-library/react'
+import { beforeEach, describe, expect, it } from 'vitest'
 
 import App from './App'
 
 describe(${tsString(`${label} disabled shell`)}, () => {
+  beforeEach(() => { window.history.replaceState(null, '', ${tsString(entry.publicBasePath)}) })
+
   it('renders the shared shell and disabled state', () => {
     render(<App />)
     expect(screen.getByRole('heading', { name: ${tsString(label)} })).toBeInTheDocument()
     expect(screen.getByText(${tsString(`${label} 尚未启用`)})).toBeInTheDocument()
+  })
+
+  it('keeps the current navigation value in the URL without losing unrelated state', async () => {
+    window.history.replaceState(null, '', ${tsString(`${entry.publicBasePath}?view=retired&filter=mine#latest`)})
+
+    render(<App />)
+
+    expect(screen.getByRole('button', { name: '概览' })).toHaveAttribute('aria-current', 'page')
+    await waitFor(() => expect(window.location.search).toBe('?view=overview&filter=mine'))
+    expect(window.location.hash).toBe('#latest')
   })
 })
 `],

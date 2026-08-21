@@ -384,6 +384,8 @@ async function loadContracts(queryable: Queryable, actor: RicherActor, id?: stri
   const rows = (await queryable.query<ContractRow>(`select lc.* from legal_contracts lc join trade_deals td on td.id=lc.deal_id ${where} order by lc.updated_at desc,lc.created_at desc`, params)).rows
   if (!rows.length) return []
   const revisions = (await queryable.query<ContractRevisionRow>('select * from legal_contract_revisions where contract_id=any($1::text[]) order by contract_id,revision_number', [rows.map(row => row.id)])).rows
+  const contractProducts = (await queryable.query<{ contract_id: string; product_id: string }>('select contract_id,product_id from legal_contract_products where contract_id=any($1::text[]) order by contract_id,sort_order', [rows.map(row => row.id)])).rows
+  const revisionProducts = revisions.length ? (await queryable.query<{ contract_revision_id: string; product_id: string }>('select contract_revision_id,product_id from legal_contract_revision_products where contract_revision_id=any($1::text[]) order by contract_revision_id,sort_order', [revisions.map(row => row.id)])).rows : []
   const costs = (
     await queryable.query<
       QueryResultRow & {
@@ -466,6 +468,7 @@ async function loadContracts(queryable: Queryable, actor: RicherActor, id?: stri
     const contract = {
       id: row.id,
       dealId: row.deal_id,
+      productIds: contractProducts.filter(item => item.contract_id === row.id).map(item => item.product_id),
       direction: row.direction,
       contractStructure: row.contract_structure,
       ...commercial(row, currentRevision?.id),
@@ -481,6 +484,7 @@ async function loadContracts(queryable: Queryable, actor: RicherActor, id?: stri
       revisions: contractRevisions.map(revision => ({
         id: revision.id,
         contractId: row.id,
+        productIds: revisionProducts.filter(item => item.contract_revision_id === revision.id).map(item => item.product_id),
         revisionNumber: revision.revision_number,
         amendmentType: revision.amendment_type,
         changeReason: revision.change_reason,
@@ -862,6 +866,14 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       return { id: row.id, name: row.name, status: row.status, createdAt: nowIso(row.created_at), updatedAt: nowIso(row.updated_at) }
     })
   }
+  async deleteCustomerGroup(id: string, actor: RicherActor) {
+    return withTransaction(this.pool, async client => {
+      if (!(await client.query('select 1 from customer_groups where id=$1 for update', [id])).rowCount) throw new HttpError(404, '客户集团不存在')
+      if ((await client.query('select 1 from parties where customer_group_id=$1 union all select 1 from trade_deals where customer_group_id=$1 limit 1', [id])).rowCount) throw new HttpError(409, '客户集团已有往来单位或业务引用，不能删除')
+      await client.query('delete from customer_groups where id=$1', [id])
+      await audit(client, actor, 'customer_group.deleted', 'customer_group', id)
+    })
+  }
   async createParty(input: CreatePartyInput, actor: RicherActor) {
     return withTransaction(this.pool, async client => {
       if (!Array.isArray(input.roles)) throw new HttpError(400, 'roles 必须是数组')
@@ -921,6 +933,27 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       else if (input.contactName?.trim() || input.contactPhone?.trim()) await client.query('insert into party_contacts(id,party_id,name,phone,is_primary) values($1,$2,$3,$4,1)', [randomUUID(), id, input.contactName?.trim() || '', input.contactPhone?.trim() || ''])
       await audit(client, actor, 'party.updated', 'party', id)
       return partyFrom((await client.query<PartyRow>(`${partyQuery} where p.id=$1`, [id])).rows[0]!)
+    })
+  }
+  async deleteParty(id: string, actor: RicherActor) {
+    return withTransaction(this.pool, async client => {
+      if (!(await client.query('select 1 from parties where id=$1 for update', [id])).rowCount) throw new HttpError(404, '往来单位不存在')
+      const referenced = await client.query(`
+        select 1 from deal_leg_terms where party_id=$1
+        union all select 1 from trade_deals where customer_party_id=$1
+        union all select 1 from legal_contracts where party_id=$1
+        union all select 1 from legal_contract_revisions where party_id=$1
+        union all select 1 from freight_orders where carrier_party_id=$1
+        union all select 1 from settlement_periods where party_id=$1
+        union all select 1 from customer_titles where customer_party_id=$1
+        union all select 1 from document_links where linked_type='party' and linked_id=$1
+        limit 1
+      `, [id])
+      if (referenced.rowCount) throw new HttpError(409, '往来单位已有业务、合同、对账或文件引用，不能删除')
+      await client.query('delete from party_contacts where party_id=$1', [id])
+      await client.query('delete from party_roles where party_id=$1', [id])
+      await client.query('delete from parties where id=$1', [id])
+      await audit(client, actor, 'party.deleted', 'party', id)
     })
   }
   async listCustomerTitles(_actor: RicherActor, customerPartyId?: string) {
@@ -996,6 +1029,14 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       return ownEntityFrom((await client.query<MasterDataRow>('select * from own_entities where id=$1', [id])).rows[0]!)
     })
   }
+  async deleteOwnEntity(id: string, actor: RicherActor) {
+    return withTransaction(this.pool, async client => {
+      if (!(await client.query('select 1 from own_entities where id=$1 for update', [id])).rowCount) throw new HttpError(404, '自有主体不存在')
+      if ((await client.query('select 1 from legal_contracts where own_entity_id=$1 union all select 1 from legal_contract_revisions where own_entity_id=$1 limit 1', [id])).rowCount) throw new HttpError(409, '自有主体已有合同引用，不能删除')
+      await client.query('delete from own_entities where id=$1', [id])
+      await audit(client, actor, 'own_entity.deleted', 'own_entity', id)
+    })
+  }
   async listProducts() {
     const rows = (await this.pool.query<MasterDataRow>('select * from products order by code')).rows
     return rows.map(productFrom)
@@ -1031,6 +1072,14 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       return productFrom((await client.query<MasterDataRow>('select * from products where id=$1', [id])).rows[0]!)
     })
   }
+  async deleteProduct(id: string, actor: RicherActor) {
+    return withTransaction(this.pool, async client => {
+      if (!(await client.query('select 1 from products where id=$1 for update', [id])).rowCount) throw new HttpError(404, '产品不存在')
+      if ((await client.query('select 1 from trade_deals where product_id=$1 union all select 1 from legal_contract_products where product_id=$1 union all select 1 from legal_contract_revision_products where product_id=$1 limit 1', [id])).rowCount) throw new HttpError(409, '产品已有业务或合同引用，不能删除')
+      await client.query('delete from products where id=$1', [id])
+      await audit(client, actor, 'product.deleted', 'product', id)
+    })
+  }
   async listDeals(actor: RicherActor) {
     return loadDeals(this.pool, actor)
   }
@@ -1046,7 +1095,7 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
   private async contractCommercial(client: Queryable, input: Partial<CreateLegalContractInput>, direction: 'purchase' | 'sale', current?: LegalContract) {
     if (input.directCosts !== undefined) throw new HttpError(400, '其他成本不属于合同内容，请在背靠背关系中追加')
     const ownEntityId = input.ownEntityId ?? current?.ownEntityId ?? null
-    if ((!ownEntityId && !current) || (ownEntityId && !(await client.query("select 1 from own_entities where id=$1 and (status='active' or id=$2)", [ownEntityId, current?.ownEntityId ?? ''])).rowCount)) throw new HttpError(400, '请选择启用的合同抬头')
+    if ((!ownEntityId && !current) || (ownEntityId && !(await client.query("select 1 from own_entities where id=$1 and (status='active' or id=$2) for update", [ownEntityId, current?.ownEntityId ?? ''])).rowCount)) throw new HttpError(400, '请选择启用的合同抬头')
     const partyId = input.partyId ?? current?.partyId ?? ''
     await this.requirePartyRole(client, partyId, direction === 'purchase' ? 'supplier' : 'customer')
     // customer_title_id is retained only as historical compatibility data.
@@ -1096,6 +1145,16 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       executionEndDate,
       directCosts
     }
+  }
+  private async contractProductIds(client: Queryable, inputProductIds: string[] | undefined, deal: TradeDeal, current?: LegalContract) {
+    const productIds = (inputProductIds ?? current?.productIds ?? (deal.productId ? [deal.productId] : [])).map(id => id.trim())
+    if (!productIds.length) throw new HttpError(400, '请至少选择一个合同产品')
+    if (productIds.some(id => !id)) throw new HttpError(400, '合同产品不能为空')
+    if (new Set(productIds).size !== productIds.length) throw new HttpError(400, '同一个合同产品不能重复关联')
+    if (productIds.length > 50) throw new HttpError(400, '一份合同最多关联 50 个产品')
+    const active = (await client.query<{ id: string }>("select id from products where id=any($1::text[]) and (status='active' or id=any($2::text[])) for update", [productIds, current?.productIds ?? []])).rows.map(row => row.id)
+    if (active.length !== productIds.length) throw new HttpError(400, '请选择启用的合同产品')
+    return productIds
   }
   private validateTerms(input: DealTermsInput) {
     if (!['tax_inclusive', 'tax_exclusive'].includes(input.taxBasis)) throw new HttpError(400, 'taxBasis 无效')
@@ -1959,10 +2018,15 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       const effectiveDate = input.effectiveDate ? validDate(input.effectiveDate, '生效日期') : null
       const expiryDate = input.expiryDate ? validDate(input.expiryDate, '到期日期') : null
       if (effectiveDate && expiryDate && expiryDate < effectiveDate) throw new HttpError(400, '到期日期不能早于生效日期')
+      const productIds = await this.contractProductIds(client, input.productIds, deal)
       const values = [commercial.ownEntityId, commercial.partyId, commercial.customerTitleId, commercial.currency, commercial.quantity, commercial.quantityUnit, commercial.pricingMode, commercial.unitPrice, commercial.totalAmount, commercial.taxBasis, commercial.taxRate, commercial.priceBasis, commercial.paymentDays, commercial.executionStartDate, commercial.executionEndDate]
       try {
         await client.query('insert into legal_contracts(id,deal_id,direction,contract_structure,contract_number,own_entity_id,party_id,customer_title_id,currency,quantity,quantity_unit,pricing_mode,unit_price,total_amount,tax_basis,tax_rate,price_basis,payment_days,execution_start_date,execution_end_date,signed_date,effective_date,expiry_date,owner_auth_user_id) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24)', [id, deal.id, input.direction, contractStructure, contractNumber, ...values, signedDate, effectiveDate, expiryDate, actor.authUserId])
         await client.query("insert into legal_contract_revisions(id,contract_id,revision_number,amendment_type,change_reason,contract_number,own_entity_id,party_id,customer_title_id,currency,quantity,quantity_unit,pricing_mode,unit_price,total_amount,tax_basis,tax_rate,price_basis,payment_days,execution_start_date,execution_end_date,signed_date,effective_date,expiry_date,status,created_by_auth_user_id) values($1,$2,1,'initial','初始版本',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,'draft',$22)", [revisionId, id, contractNumber, ...values, signedDate, effectiveDate, expiryDate, actor.authUserId])
+        for (const [sortOrder, productId] of productIds.entries()) {
+          await client.query('insert into legal_contract_products(contract_id,product_id,sort_order) values($1,$2,$3)', [id, productId, sortOrder])
+          await client.query('insert into legal_contract_revision_products(contract_revision_id,product_id,sort_order) values($1,$2,$3)', [revisionId, productId, sortOrder])
+        }
         for (const cost of commercial.directCosts) await client.query('insert into direct_costs(id,contract_revision_id,label,amount) values($1,$2,$3,$4)', [randomUUID(), revisionId, cost.label, cost.amount])
       } catch (error) {
         if ((error as { code?: string }).code === '23505') throw new HttpError(409, '法律合同已存在')
@@ -1987,6 +2051,7 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       const expiryDate = input.expiryDate ? validDate(input.expiryDate, '到期日期') : null
       if (effectiveDate && expiryDate && expiryDate < effectiveDate) throw new HttpError(400, '到期日期不能早于生效日期')
       const commercial = await this.contractCommercial(client, input, row.direction, currentContract)
+      const productIds = await this.contractProductIds(client, input.productIds, deal, currentContract)
       if (row.direction === 'sale' && deal.customerGroupId) {
         if (!(await client.query('select 1 from parties where id=$1 and customer_group_id=$2', [commercial.partyId, deal.customerGroupId])).rowCount) throw new HttpError(400, '销售合同往来单位必须属于业务客户集团')
       } else if (row.direction === 'sale') throw new HttpError(409, '历史业务必须先补绑客户集团，才能编辑销售合同草稿')
@@ -1996,6 +2061,14 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       try {
         await client.query('update legal_contracts set contract_number=$2,own_entity_id=$3,party_id=$4,customer_title_id=$5,currency=$6,quantity=$7,quantity_unit=$8,pricing_mode=$9,unit_price=$10,total_amount=$11,tax_basis=$12,tax_rate=$13,price_basis=$14,payment_days=$15,execution_start_date=$16,execution_end_date=$17,signed_date=$18,effective_date=$19,expiry_date=$20,updated_at=now() where id=$1', [id, contractNumber, ...values, signedDate, effectiveDate, expiryDate])
         await client.query("update legal_contract_revisions set contract_number=$3,own_entity_id=$4,party_id=$5,customer_title_id=$6,currency=$7,quantity=$8,quantity_unit=$9,pricing_mode=$10,unit_price=$11,total_amount=$12,tax_basis=$13,tax_rate=$14,price_basis=$15,payment_days=$16,execution_start_date=$17,execution_end_date=$18,signed_date=$19,effective_date=$20,expiry_date=$21,status='draft' where contract_id=$1 and revision_number=$2", [id, row.current_revision, contractNumber, ...values, signedDate, effectiveDate, expiryDate])
+        const revisionId = currentContract.revisions.find(revision => revision.revisionNumber === row.current_revision)?.id
+        if (!revisionId) throw new HttpError(409, '合同当前修订不存在')
+        await client.query('delete from legal_contract_products where contract_id=$1', [id])
+        await client.query('delete from legal_contract_revision_products where contract_revision_id=$1', [revisionId])
+        for (const [sortOrder, productId] of productIds.entries()) {
+          await client.query('insert into legal_contract_products(contract_id,product_id,sort_order) values($1,$2,$3)', [id, productId, sortOrder])
+          await client.query('insert into legal_contract_revision_products(contract_revision_id,product_id,sort_order) values($1,$2,$3)', [revisionId, productId, sortOrder])
+        }
       } catch (error) {
         if ((error as { code?: string }).code === '23505') throw new HttpError(409, '法律合同已存在')
         throw error
@@ -2022,6 +2095,7 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       if (effectiveDate && expiryDate && expiryDate < effectiveDate) throw new HttpError(400, '到期日期不能早于生效日期')
       const commercial = await this.contractCommercial(client, input, row.direction, currentContract)
       const deal = (await loadDeals(client, actor, currentContract.dealId))[0]!
+      const productIds = await this.contractProductIds(client, input.productIds, deal, currentContract)
       if (row.direction === 'sale' && deal.customerGroupId) {
         if (!(await client.query('select 1 from parties where id=$1 and customer_group_id=$2', [commercial.partyId, deal.customerGroupId])).rowCount) throw new HttpError(400, '销售合同往来单位必须属于业务客户集团')
       } else if (row.direction === 'sale') throw new HttpError(409, '历史业务必须先补绑客户集团，才能修订销售合同')
@@ -2047,7 +2121,7 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
             amount
           }))
         })
-      const contentChanged = comparable(commercial) !== comparable(currentContract) || contractNumber !== currentContract.contractNumber || signedDate !== currentContract.signedDate || effectiveDate !== currentContract.effectiveDate || expiryDate !== currentContract.expiryDate
+      const contentChanged = comparable(commercial) !== comparable(currentContract) || JSON.stringify(productIds) !== JSON.stringify(currentContract.productIds) || contractNumber !== currentContract.contractNumber || signedDate !== currentContract.signedDate || effectiveDate !== currentContract.effectiveDate || expiryDate !== currentContract.expiryDate
       if (contentChanged && input.amendmentType !== 'content_update' && input.amendmentType !== 'renewal') throw new HttpError(400, '商业内容变更必须选择内容变更或续签，并上传新版合同主件')
       const revision = row.current_revision + 1
       const revisionId = randomUUID()
@@ -2056,6 +2130,11 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       try {
         await client.query('update legal_contracts set contract_number=$2,own_entity_id=$3,party_id=$4,customer_title_id=$5,currency=$6,quantity=$7,quantity_unit=$8,pricing_mode=$9,unit_price=$10,total_amount=$11,tax_basis=$12,tax_rate=$13,price_basis=$14,payment_days=$15,execution_start_date=$16,execution_end_date=$17,signed_date=$18,effective_date=$19,expiry_date=$20,status=$21,current_revision=$22,updated_at=now() where id=$1', [id, contractNumber, ...values, signedDate, effectiveDate, expiryDate, status, revision])
         await client.query('insert into legal_contract_revisions(id,contract_id,revision_number,amendment_type,change_reason,contract_number,own_entity_id,party_id,customer_title_id,currency,quantity,quantity_unit,pricing_mode,unit_price,total_amount,tax_basis,tax_rate,price_basis,payment_days,execution_start_date,execution_end_date,signed_date,effective_date,expiry_date,status,created_by_auth_user_id) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26)', [revisionId, id, revision, input.amendmentType, reason, contractNumber, ...values, signedDate, effectiveDate, expiryDate, status, actor.authUserId])
+        await client.query('delete from legal_contract_products where contract_id=$1', [id])
+        for (const [sortOrder, productId] of productIds.entries()) {
+          await client.query('insert into legal_contract_products(contract_id,product_id,sort_order) values($1,$2,$3)', [id, productId, sortOrder])
+          await client.query('insert into legal_contract_revision_products(contract_revision_id,product_id,sort_order) values($1,$2,$3)', [revisionId, productId, sortOrder])
+        }
         for (const cost of commercial.directCosts) await client.query('insert into direct_costs(id,contract_revision_id,label,amount) values($1,$2,$3,$4)', [randomUUID(), revisionId, cost.label, cost.amount])
       } catch (error) {
         if ((error as { code?: string }).code === '23505') throw new HttpError(409, '合同编号或修订版本冲突')
@@ -2202,11 +2281,24 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
   async deleteLegalContract(id: string, actor: RicherActor) {
     return withTransaction(this.pool, async client => {
       const params = actor.role === 'sales' ? [id, actor.authUserId] : [id]
-      const contract = (await client.query<{ status: LegalContract['status'] }>(`select lc.status from legal_contracts lc join trade_deals td on td.id=lc.deal_id where lc.id=$1${visibleSql(actor)} for update of lc`, params)).rows[0]
+      const contract = (await client.query<{ status: LegalContract['status']; deal_status: TradeDeal['status'] }>(`select lc.status,td.status deal_status from legal_contracts lc join trade_deals td on td.id=lc.deal_id where lc.id=$1${visibleSql(actor)} for update of lc,td`, params)).rows[0]
       if (!contract) throw new HttpError(404, '法律合同不存在')
-      if (contract.status !== 'draft') throw new HttpError(409, '只有未启用的草稿合同可以删除')
-      const evidence = await client.query('select 1 from executions where purchase_contract_id=$1 or sale_contract_id=$1 union all select 1 from settlement_periods where legal_contract_id=$1 union all select 1 from contract_links where purchase_contract_id=$1 or sale_contract_id=$1 limit 1', [id])
-      if (evidence.rowCount) throw new HttpError(409, '合同已有订单或对账证据，不能删除')
+      if (contract.deal_status !== 'active') throw new HttpError(409, '已归档业务中的合同不能删除；请先恢复业务')
+      if (!['draft', 'effective', 'archived'].includes(contract.status)) throw new HttpError(409, '终止或解约合同属于法律历史，不能删除')
+      const links = (await client.query<{ id: string }>('select id from contract_links where purchase_contract_id=$1 or sale_contract_id=$1 order by id for update', [id])).rows
+      const linkIds = links.map((link) => link.id)
+      const evidence = await client.query(`
+        select 1 from executions where purchase_contract_id=$1 or sale_contract_id=$1
+        union all select 1 from settlement_periods where legal_contract_id=$1
+        union all select 1 from contract_legal_events where contract_id=$1
+        union all select 1 from contract_amount_items where contract_id=$1
+        union all select 1 from other_cost_items where contract_link_id=any($2::text[])
+        limit 1
+      `, [id, linkIds])
+      if (evidence.rowCount) throw new HttpError(409, '合同已有订单、对账、其他成本或其他财务证据，不能删除；请改用归档')
+
+      for (const link of links) await audit(client, actor, 'contract_link.deleted', 'contract_link', link.id)
+      if (linkIds.length) await client.query('delete from contract_links where id=any($1::text[])', [linkIds])
 
       const linkedDocuments = (await client.query<{ id: string }>("select document_id id from document_links where linked_type='legal_contract' and linked_id=$1", [id])).rows.map((row) => row.id)
       await client.query('delete from contract_document_heads where contract_id=$1', [id])
@@ -2217,6 +2309,10 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
         await client.query('update documents set contract_revision_id=null where id=any($1::text[])', [linkedDocuments])
       }
       await client.query('delete from direct_costs where contract_revision_id in (select id from legal_contract_revisions where contract_id=$1)', [id])
+      await client.query('delete from price_intervals where basis_id in (select id from execution_bases where contract_id=$1)', [id])
+      await client.query('delete from execution_bases where contract_id=$1', [id])
+      await client.query('delete from legal_contract_revision_products where contract_revision_id in (select id from legal_contract_revisions where contract_id=$1)', [id])
+      await client.query('delete from legal_contract_products where contract_id=$1', [id])
       await client.query('delete from legal_contract_revisions where contract_id=$1', [id])
       await audit(client, actor, 'legal_contract.deleted', 'legal_contract', id)
       await client.query('delete from legal_contracts where id=$1', [id])
@@ -2567,7 +2663,7 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
   }
   private async assertDocumentTargetWith(queryable: Queryable, linkedType: RicherDocument['linkedType'], linkedId: string, actor: RicherActor) {
     if (linkedType === 'party') {
-      if (!(await queryable.query('select 1 from parties where id=$1', [linkedId])).rowCount) throw new HttpError(404, '文件关联对象不存在')
+      if (!(await queryable.query('select 1 from parties where id=$1 for update', [linkedId])).rowCount) throw new HttpError(404, '文件关联对象不存在')
       return
     }
     if (linkedType === 'trade_deal') {
@@ -2740,6 +2836,14 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
         if ((error as { code?: string }).code === '23505') throw new HttpError(409, '品类已存在')
         throw error
       }
+    })
+  }
+  async deleteCategory(id: string, actor: RicherActor) {
+    return withTransaction(this.pool, async client => {
+      if (!(await client.query('select 1 from categories where id=$1 for update', [id])).rowCount) throw new HttpError(404, '品类不存在')
+      if ((await client.query('select 1 from products where category_id=$1 union all select 1 from trade_deals where category_id=$1 limit 1', [id])).rowCount) throw new HttpError(409, '品类已有产品或业务引用，不能删除')
+      await client.query('delete from categories where id=$1', [id])
+      await audit(client, actor, 'category.deleted', 'category', id)
     })
   }
   async recordAudit(action: string, targetType: string, targetId: string, actor: RicherActor) {

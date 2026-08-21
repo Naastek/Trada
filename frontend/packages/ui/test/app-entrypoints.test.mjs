@@ -69,3 +69,18 @@ test('the normative design system defines manifest-driven browser identity gover
   assert.match(designSystem, /禁止手写固定数量的应用数组/)
   assert.match(designSystem, /frontend\/packages\/ui\/test\/app-entrypoints\.test\.mjs/)
 })
+
+test('every runtime-enabled App implements and tests refresh-safe URL navigation', () => {
+  for (const app of runtimeEnabledApps) {
+    const sourceRoot = new URL(`${app.frontend.workspace}/src/`, repoRoot)
+    const implementation = readFileSync(new URL('App.tsx', sourceRoot), 'utf8')
+    const tests = readFileSync(new URL('App.test.tsx', sourceRoot), 'utf8')
+
+    assert.match(implementation, /(?:window\.location\.(?:search|hash)|readAllowedSearchParam|readStoredActiveView)/, `${app.key} App entry must read its navigation position from the URL`)
+    assert.match(implementation, /(?:history\.replaceState|replaceSearchParams|window\.location\.hash\s*=)/, `${app.key} must write its navigation position to the URL`)
+    assert.match(tests, /(?:keeps the current page selected when the app reloads|opens the module named by the URL hash|restores[^'"\n]*URL|keeps the current navigation value in the URL)/, `${app.key} App test must name an explicit refresh-navigation regression`)
+    assert.match(tests, /window\.history\.replaceState/, `${app.key} must arrange a refresh URL in a regression test`)
+    assert.match(tests, /window\.location\.(?:search|hash)/, `${app.key} must assert the normalized refresh URL`)
+    assert.match(tests, /(?:aria-current|aria-selected|findByRole|getByRole|findByText|getByText|toHaveClass)/, `${app.key} must assert the real selected page, tab, record, or drilldown`)
+  }
+})

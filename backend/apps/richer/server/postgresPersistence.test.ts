@@ -19,6 +19,7 @@ describe('Richer PostgreSQL persistence contract', () => {
   const frameworkRecoveryMigration = readFileSync(fileURLToPath(new URL('../drizzle/0019_recover-framework-contract-structure.sql', import.meta.url)), 'utf8').toLowerCase()
   const contractPricingMigration = readFileSync(fileURLToPath(new URL('../drizzle/0020_melodic_wither.sql', import.meta.url)), 'utf8').toLowerCase()
   const contractLinkMigration = readFileSync(fileURLToPath(new URL('../drizzle/0022_faithful_firebird.sql', import.meta.url)), 'utf8').toLowerCase()
+  const contractProductsMigration = readFileSync(fileURLToPath(new URL('../drizzle/0025_busy_masque.sql', import.meta.url)), 'utf8').toLowerCase()
   const repository = readFileSync(fileURLToPath(new URL('./postgresBusinessRepository.ts', import.meta.url)), 'utf8').toLowerCase()
 
   it('uses exact numeric columns, immutable evidence tables, and indexed foreign keys', () => {
@@ -77,6 +78,10 @@ describe('Richer PostgreSQL persistence contract', () => {
     expect(contractLinkMigration).toContain('from "executions"')
     expect(contractLinkMigration).toContain('on conflict ("purchase_contract_id", "sale_contract_id") do nothing')
     expect(contractLinkMigration).not.toMatch(/drop table|drop column|truncate |delete from/)
+    expect(contractProductsMigration.indexOf('raise exception')).toBeLessThan(contractProductsMigration.indexOf('insert into "legal_contract_products"'))
+    expect(contractProductsMigration).toContain('where "trade_deals"."product_id" is null')
+    expect(contractProductsMigration).toContain('backfill the business product manually before retrying')
+    expect(contractProductsMigration).not.toMatch(/drop table|drop column|truncate |delete from/)
     expect([contractCommercialMigration, executionContractMigration, executionEvidenceMigration, snapshotSourceMigration, dealCustomerMigration].join('\n')).not.toMatch(/drop table|drop column|truncate /)
   })
 

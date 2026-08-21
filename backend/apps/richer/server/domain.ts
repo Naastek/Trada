@@ -80,6 +80,7 @@ export type TradeDeal = {
 export type LegalContract = {
   id: string
   dealId: string
+  productIds: string[]
   direction: 'purchase' | 'sale'
   contractStructure: 'complete' | 'framework'
   ownEntityId: string | null
@@ -206,6 +207,7 @@ export type ContractAmendmentType = 'initial' | 'administrative' | 'content_upda
 export type LegalContractRevision = {
   id: string
   contractId: string
+  productIds: string[]
   revisionNumber: number
   amendmentType: ContractAmendmentType
   changeReason: string

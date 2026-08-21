@@ -71,6 +71,18 @@ export const legalContractRevisions = pgTable('legal_contract_revisions', {
   signedDate: date('signed_date'), effectiveDate: date('effective_date'), expiryDate: date('expiry_date'), status: text('status').notNull(), createdByAuthUserId: text('created_by_auth_user_id').notNull(), createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 }, (table) => [uniqueIndex('uq_legal_contract_revisions_number').on(table.contractId, table.revisionNumber), uniqueIndex('uq_legal_contract_revisions_contract_id_id').on(table.contractId, table.id), index('idx_legal_contract_revisions_contract').on(table.contractId), index('idx_legal_contract_revisions_customer_title').on(table.customerTitleId), foreignKey({ name: 'fk_legal_contract_revisions_customer_title_party', columns: [table.customerTitleId, table.partyId], foreignColumns: [customerTitles.id, customerTitles.customerPartyId] }), check('chk_legal_contract_revisions_type', sql`${table.amendmentType} in ('initial', 'administrative', 'content_update', 'renewal', 'termination')`), check('chk_legal_contract_revisions_status', sql`${table.status} in ('draft', 'effective', 'terminated', 'expired', 'archived')`), check('chk_legal_contract_revisions_pricing_mode', sql`${table.pricingMode} in ('unit_price', 'total_amount')`), check('chk_legal_contract_revisions_total_amount', sql`${table.totalAmount} is null or ${table.totalAmount} >= 0`)])
 
+export const legalContractProducts = pgTable('legal_contract_products', {
+  contractId: text('contract_id').notNull().references(() => legalContracts.id),
+  productId: text('product_id').notNull().references(() => products.id),
+  sortOrder: integer('sort_order').notNull(),
+}, (table) => [uniqueIndex('uq_legal_contract_products_product').on(table.contractId, table.productId), uniqueIndex('uq_legal_contract_products_order').on(table.contractId, table.sortOrder), index('idx_legal_contract_products_product').on(table.productId), check('chk_legal_contract_products_order', sql`${table.sortOrder} >= 0`)])
+
+export const legalContractRevisionProducts = pgTable('legal_contract_revision_products', {
+  contractRevisionId: text('contract_revision_id').notNull().references(() => legalContractRevisions.id),
+  productId: text('product_id').notNull().references(() => products.id),
+  sortOrder: integer('sort_order').notNull(),
+}, (table) => [uniqueIndex('uq_legal_contract_revision_products_product').on(table.contractRevisionId, table.productId), uniqueIndex('uq_legal_contract_revision_products_order').on(table.contractRevisionId, table.sortOrder), index('idx_legal_contract_revision_products_product').on(table.productId), check('chk_legal_contract_revision_products_order', sql`${table.sortOrder} >= 0`)])
+
 export const executionBases = pgTable('execution_bases', {
   id: text('id').primaryKey(), contractId: text('contract_id').notNull().references(() => legalContracts.id), basisNumber: text('basis_number').notNull(), sourceType: text('source_type').notNull(), sourceDocumentId: text('source_document_id').notNull(), contractRevisionId: text('contract_revision_id').notNull().references(() => legalContractRevisions.id), purpose: text('purpose').notNull().default('independent'), targetBasisId: text('target_basis_id'), entryStatus: text('entry_status').notNull().default('draft'),
   quantity: numeric('quantity', { precision: 18, scale: 3 }), quantityUnit: text('quantity_unit'), validFrom: date('valid_from'), validTo: date('valid_to'), createdByAuthUserId: text('created_by_auth_user_id').notNull(), completedAt: timestamp('completed_at', { withTimezone: true }), ...timestamps,

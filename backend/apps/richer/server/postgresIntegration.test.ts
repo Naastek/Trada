@@ -18,6 +18,7 @@ const testDatabaseName = databaseUrl ? new URL(databaseUrl).pathname.replace(/^\
 const enabled = Boolean(databaseUrl && testDatabaseName.toLowerCase().includes('richer_test'))
 const frameworkRecoveryMigration = readFileSync(fileURLToPath(new URL('../drizzle/0019_recover-framework-contract-structure.sql', import.meta.url)), 'utf8')
 const contractPricingMigration = readFileSync(fileURLToPath(new URL('../drizzle/0020_melodic_wither.sql', import.meta.url)), 'utf8')
+const contractProductsMigration = readFileSync(fileURLToPath(new URL('../drizzle/0025_busy_masque.sql', import.meta.url)), 'utf8')
 
 describe.skipIf(!enabled)('Richer PostgreSQL restart persistence', () => {
   const pool = new pg.Pool({ connectionString: databaseUrl })
@@ -39,6 +40,69 @@ describe.skipIf(!enabled)('Richer PostgreSQL restart persistence', () => {
     })
   })
 
+  it('deletes unused master data while preserving referenced records', async () => {
+    const repository = new PostgresRicherBusinessRepository(pool)
+    const suffix = `${Date.now()}-${Math.random().toString(16).slice(2)}`
+    const group = await repository.createCustomerGroup({ name: `删除主数据集团-${suffix}` }, actor)
+    const party = await repository.createParty({ name: `删除主数据单位-${suffix}`, roles: ['supplier'] }, actor)
+    const entity = await repository.createOwnEntity({ name: `删除主数据主体-${suffix}` }, actor)
+    const category = await repository.createCategory(`删除主数据品类-${suffix}`, actor)
+    const product = await repository.createProduct({ name: `删除主数据产品-${suffix}`, categoryId: category.id }, actor)
+
+    await expect(repository.deleteCategory(category.id, actor)).rejects.toMatchObject({ status: 409, message: '品类已有产品或业务引用，不能删除' })
+    await expect(repository.deleteProduct(product.id, actor)).resolves.toBeUndefined()
+    await expect(repository.deleteCategory(category.id, actor)).resolves.toBeUndefined()
+    await expect(repository.deleteParty(party.id, actor)).resolves.toBeUndefined()
+    await expect(repository.deleteOwnEntity(entity.id, actor)).resolves.toBeUndefined()
+    await expect(repository.deleteCustomerGroup(group.id, actor)).resolves.toBeUndefined()
+    expect(await repository.listAudit(actor)).toEqual(expect.arrayContaining([
+      expect.objectContaining({ action: 'product.deleted', targetId: product.id }),
+      expect.objectContaining({ action: 'customer_group.deleted', targetId: group.id }),
+    ]))
+  })
+
+  it('serializes own-entity deletion against contract creation without surfacing a foreign-key error', async () => {
+    const deleteRepository = new PostgresRicherBusinessRepository(pool)
+    const contractRepository = new PostgresRicherBusinessRepository(pool)
+    const suffix = `${Date.now()}-${Math.random().toString(16).slice(2)}`
+    const supplier = await deleteRepository.createParty({ name: `主体并发供应商-${suffix}`, roles: ['supplier'] }, actor)
+    const customer = await deleteRepository.createParty({ name: `主体并发客户-${suffix}`, roles: ['customer'] }, actor)
+    const entity = await deleteRepository.createOwnEntity({ name: `主体并发自有主体-${suffix}` }, actor)
+    const category = await deleteRepository.createCategory(`主体并发品类-${suffix}`, actor)
+    const product = await deleteRepository.createProduct({ name: `主体并发产品-${suffix}`, categoryId: category.id }, actor)
+    const deal = await deleteRepository.createDeal({ productId: product.id, customerPartyId: customer.id, ownerAuthUserId: actor.authUserId }, actor)
+    const blocker = await pool.connect()
+    let blockerCommitted = false
+
+    try {
+      await blocker.query('begin')
+      await blocker.query('select id from own_entities where id=$1 for update', [entity.id])
+      const deletion = deleteRepository.deleteOwnEntity(entity.id, actor)
+      const creation = contractRepository.createLegalContract({ dealId: deal.id, direction: 'purchase', contractStructure: 'framework', ownEntityId: entity.id, partyId: supplier.id, contractNumber: `PO-ENTITY-RACE-${suffix}` }, actor)
+
+      let blockedWriters = 0
+      for (let attempt = 0; attempt < 100 && blockedWriters < 2; attempt += 1) {
+        blockedWriters = Number((await pool.query<{ count: string }>("select count(*)::text count from pg_stat_activity where datname=current_database() and pid<>pg_backend_pid() and wait_event_type='Lock' and query like '%own_entities where id=%for update%'")).rows[0]!.count)
+        if (blockedWriters < 2) await new Promise((resolve) => setTimeout(resolve, 10))
+      }
+      await blocker.query('commit')
+      blockerCommitted = true
+
+      const results = await Promise.allSettled([deletion, creation])
+      expect(blockedWriters).toBeGreaterThanOrEqual(2)
+      expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1)
+      const rejection = results.find((result) => result.status === 'rejected')
+      expect(rejection).toMatchObject({ status: 'rejected', reason: expect.objectContaining({ status: expect.any(Number) }) })
+      if (rejection?.status === 'rejected') expect([400, 409]).toContain((rejection.reason as { status?: number }).status)
+      const entityCount = Number((await pool.query<{ count: string }>('select count(*)::text count from own_entities where id=$1', [entity.id])).rows[0]!.count)
+      const contractCount = Number((await pool.query<{ count: string }>('select count(*)::text count from legal_contracts where own_entity_id=$1', [entity.id])).rows[0]!.count)
+      expect({ entityCount, contractCount }).toEqual(entityCount === 0 ? { entityCount: 0, contractCount: 0 } : { entityCount: 1, contractCount: 1 })
+    } finally {
+      if (!blockerCommitted) await blocker.query('rollback').catch(() => undefined)
+      blocker.release()
+    }
+  })
+
   it('deletes only empty businesses without losing the deletion audit trail', async () => {
     const repository = new PostgresRicherBusinessRepository(pool)
     const suffix = `${Date.now()}-${Math.random().toString(16).slice(2)}`
@@ -56,7 +120,7 @@ describe.skipIf(!enabled)('Richer PostgreSQL restart persistence', () => {
     await expect(repository.deleteDeal(documented.id, actor)).rejects.toMatchObject({ status: 409, message: '业务已有合同、订单、对账或文件，不能删除' })
   })
 
-  it('deletes a draft contract, its revisions, and exclusively linked document metadata atomically', async () => {
+  it('deletes a formal contract, its empty relationship, pricing evidence, and exclusively linked document metadata atomically', async () => {
     const repository = new PostgresRicherBusinessRepository(pool)
     const suffix = `${Date.now()}-${Math.random().toString(16).slice(2)}`
     const supplier = await repository.createParty({ name: `删除合同供应商-${suffix}`, roles: ['supplier'] }, actor)
@@ -65,15 +129,32 @@ describe.skipIf(!enabled)('Richer PostgreSQL restart persistence', () => {
     const category = await repository.createCategory(`删除合同品类-${suffix}`, actor)
     const product = await repository.createProduct({ name: `删除合同品名-${suffix}`, categoryId: category.id }, actor)
     const deal = await repository.createDeal({ productId: product.id, customerPartyId: customer.id, ownerAuthUserId: actor.authUserId }, actor)
-    const draft = await repository.createLegalContract({ dealId: deal.id, direction: 'purchase', contractStructure: 'framework', ownEntityId: ownEntity.id, partyId: supplier.id, contractNumber: `PO-DELETE-${suffix}` }, actor)
+    const common = { dealId: deal.id, contractStructure: 'complete' as const, ownEntityId: ownEntity.id, currency: 'CNY' as const, quantity: '10', quantityUnit: '吨', taxBasis: 'tax_inclusive' as const, taxRate: '13', paymentDays: 0, executionStartDate: '2026-08-01', executionEndDate: '2026-08-31' }
+    const formal = await repository.createLegalContract({ ...common, direction: 'purchase', partyId: supplier.id, contractNumber: `PO-DELETE-${suffix}`, unitPrice: '80', priceBasis: 'ex_works' }, actor)
+    const sale = await repository.createLegalContract({ ...common, direction: 'sale', partyId: customer.id, contractNumber: `SO-KEEP-${suffix}`, unitPrice: '100', priceBasis: 'delivered' }, actor)
     const storageKey = `contract-delete-${suffix}`
-    await repository.insertDocument({ fileName: 'draft.pdf', mimeType: 'application/pdf', byteSize: 10, sha256: storageKey, storageKey, linkedType: 'legal_contract', linkedId: draft.id, ownerAuthUserId: actor.authUserId, documentKind: 'main_contract' }, actor)
+    await repository.insertDocument({ fileName: 'formal.pdf', mimeType: 'application/pdf', byteSize: 10, sha256: storageKey, storageKey, linkedType: 'legal_contract', linkedId: formal.id, ownerAuthUserId: actor.authUserId, documentKind: 'main_contract' }, actor)
+    await repository.insertDocument({ fileName: 'sale.pdf', mimeType: 'application/pdf', byteSize: 10, sha256: `${storageKey}-sale`, storageKey: `${storageKey}-sale`, linkedType: 'legal_contract', linkedId: sale.id, ownerAuthUserId: actor.authUserId, documentKind: 'main_contract' }, actor)
+    await repository.activateLegalContract(formal.id, actor)
+    await repository.activateLegalContract(sale.id, actor)
+    const link = await repository.createContractLink({ purchaseContractId: formal.id, saleContractId: sale.id }, actor)
+    const basisIds = (await repository.listLegalContracts(actor)).find((contract) => contract.id === formal.id)?.executionBases?.map((basis) => basis.id) ?? []
 
-    await expect(repository.deleteLegalContract(draft.id, actor)).resolves.toEqual([storageKey])
-    expect(Number((await pool.query<{ count: string }>('select count(*)::text count from legal_contracts where id=$1', [draft.id])).rows[0]!.count)).toBe(0)
-    expect(Number((await pool.query<{ count: string }>('select count(*)::text count from legal_contract_revisions where contract_id=$1', [draft.id])).rows[0]!.count)).toBe(0)
+    await expect(repository.deleteLegalContract(formal.id, actor)).resolves.toEqual([storageKey])
+    expect(Number((await pool.query<{ count: string }>('select count(*)::text count from legal_contracts where id=$1', [formal.id])).rows[0]!.count)).toBe(0)
+    expect(Number((await pool.query<{ count: string }>('select count(*)::text count from legal_contract_revisions where contract_id=$1', [formal.id])).rows[0]!.count)).toBe(0)
+    expect(Number((await pool.query<{ count: string }>('select count(*)::text count from legal_contracts where id=$1', [sale.id])).rows[0]!.count)).toBe(1)
+    expect(Number((await pool.query<{ count: string }>('select count(*)::text count from contract_links where id=$1', [link.id])).rows[0]!.count)).toBe(0)
+    expect(Number((await pool.query<{ count: string }>('select count(*)::text count from execution_bases where id=any($1::text[])', [basisIds])).rows[0]!.count)).toBe(0)
+    expect(Number((await pool.query<{ count: string }>('select count(*)::text count from price_intervals where basis_id=any($1::text[])', [basisIds])).rows[0]!.count)).toBe(0)
     expect(Number((await pool.query<{ count: string }>('select count(*)::text count from documents where storage_key=$1', [storageKey])).rows[0]!.count)).toBe(0)
-    expect(await repository.listAudit(actor)).toContainEqual(expect.objectContaining({ action: 'legal_contract.deleted', targetId: draft.id }))
+    expect(await repository.listAudit(actor)).toEqual(expect.arrayContaining([
+      expect.objectContaining({ action: 'contract_link.deleted', targetId: link.id }),
+      expect.objectContaining({ action: 'legal_contract.deleted', targetId: formal.id }),
+    ]))
+
+    await repository.reviseLegalContract(sale.id, { amendmentType: 'termination', changeReason: '双方终止', contractNumber: sale.contractNumber }, actor)
+    await expect(repository.deleteLegalContract(sale.id, actor)).rejects.toMatchObject({ status: 409, message: '终止或解约合同属于法律历史，不能删除' })
   })
 
   it('serializes draft-contract deletion against supporting-document insertion without orphaning metadata', async () => {
@@ -185,18 +266,25 @@ describe.skipIf(!enabled)('Richer PostgreSQL restart persistence', () => {
     const customer = await repository.createParty({ name: `框架客户-${suffix}`, roles: ['customer'] }, actor)
     const category = await repository.createCategory(`框架品类-${suffix}`, actor)
     const product = await repository.createProduct({ name: `框架合同品名-${suffix}`, categoryId: category.id }, actor)
+    const secondProduct = await repository.createProduct({ name: `框架合同第二品名-${suffix}`, categoryId: category.id }, actor)
     const ownEntity = await repository.createOwnEntity({ name: `框架主体-${suffix}` }, actor)
     const deal = await repository.createDeal({ productId: product.id, customerPartyId: customer.id, ownerAuthUserId: actor.authUserId }, actor)
-    const framework = await repository.createLegalContract({ dealId: deal.id, direction: 'purchase', contractStructure: 'framework', ownEntityId: ownEntity.id, partyId: supplier.id, contractNumber: `PO-FRAMEWORK-${suffix}` }, actor)
+    const framework = await repository.createLegalContract({ dealId: deal.id, direction: 'purchase', contractStructure: 'framework', ownEntityId: ownEntity.id, partyId: supplier.id, contractNumber: `PO-FRAMEWORK-${suffix}`, productIds: [product.id, secondProduct.id] }, actor)
+    expect(framework).toMatchObject({ productIds: [product.id, secondProduct.id], revisions: [expect.objectContaining({ productIds: [product.id, secondProduct.id] })] })
     const main = await repository.insertDocument({ fileName: 'framework.pdf', mimeType: 'application/pdf', byteSize: 10, sha256: `framework-${suffix}`, storageKey: `framework-${suffix}`, linkedType: 'legal_contract', linkedId: framework.id, ownerAuthUserId: actor.authUserId, documentKind: 'main_contract' }, actor)
     await expect(repository.activateLegalContract(framework.id, actor)).resolves.toMatchObject({ status: 'effective', entryStatus: 'completed', executionStatus: 'no_basis' })
-    const revised = await repository.reviseLegalContract(framework.id, { amendmentType: 'content_update', changeReason: '补充报价', contractNumber: framework.contractNumber, currency: 'CNY', quantity: '20', quantityUnit: '吨', unitPrice: '80', taxBasis: 'tax_inclusive', taxRate: '13', priceBasis: 'ex_works', paymentDays: 30, executionStartDate: '2026-08-01', executionEndDate: '2026-08-31' }, actor, { fileName: 'quotation.pdf', mimeType: 'application/pdf', byteSize: 10, sha256: `quotation-${suffix}`, storageKey: `quotation-${suffix}`, documentKind: 'addendum' })
+    const revised = await repository.reviseLegalContract(framework.id, { amendmentType: 'content_update', changeReason: '补充报价', contractNumber: framework.contractNumber, productIds: [secondProduct.id, product.id], currency: 'CNY', quantity: '20', quantityUnit: '吨', unitPrice: '80', taxBasis: 'tax_inclusive', taxRate: '13', priceBasis: 'ex_works', paymentDays: 30, executionStartDate: '2026-08-01', executionEndDate: '2026-08-31' }, actor, { fileName: 'quotation.pdf', mimeType: 'application/pdf', byteSize: 10, sha256: `quotation-${suffix}`, storageKey: `quotation-${suffix}`, documentKind: 'addendum' })
+    expect(revised.productIds).toEqual([secondProduct.id, product.id])
+    expect(revised.revisions[0]?.productIds).toEqual([product.id, secondProduct.id])
+    expect(revised.revisions.at(-1)?.productIds).toEqual([secondProduct.id, product.id])
     await pool.query("update legal_contracts set contract_structure='complete' where id=$1", [framework.id])
     await pool.query(frameworkRecoveryMigration)
     const restarted = new PostgresRicherBusinessRepository(pool)
     const documents = await restarted.listDocuments(actor)
+    const persistedFramework = (await restarted.listLegalContracts(actor)).find(row => row.id === framework.id)
     expect(main.contractRevisionId).toBe(framework.revisions[0]!.id)
     expect(documents.find(document => document.storageKey === `quotation-${suffix}`)).toMatchObject({ contractRevisionId: revised.revisions.at(-1)!.id, documentKind: 'addendum' })
+    expect(persistedFramework).toMatchObject({ productIds: [secondProduct.id, product.id], revisions: [expect.objectContaining({ productIds: [product.id, secondProduct.id] }), expect.objectContaining({ productIds: [secondProduct.id, product.id] })] })
     await expect(restarted.listLegalContracts(actor)).resolves.toContainEqual(expect.objectContaining({ id: framework.id, status: 'effective', entryStatus: 'completed', executionStatus: 'no_basis', contractStructure: 'framework', unitPrice: '80.000000' }))
     await pool.query("update legal_contract_revisions set change_reason='历史合同迁移' where id=$1", [framework.revisions[0]!.id])
     await pool.query("update legal_contracts set contract_structure='complete' where id=$1", [framework.id])
@@ -211,6 +299,7 @@ describe.skipIf(!enabled)('Richer PostgreSQL restart persistence', () => {
     const customer = await repository.createParty({ name: `升级客户-${suffix}`, roles: ['customer'] }, actor)
     const category = await repository.createCategory(`升级品类-${suffix}`, actor)
     const product = await repository.createProduct({ name: `升级品名-${suffix}`, categoryId: category.id }, actor)
+    await pool.query('update products set unit=$2 where id=$1', [product.id, 'KG'])
     const ownEntity = await repository.createOwnEntity({ name: `升级主体-${suffix}` }, actor)
     const deal = await repository.createDeal({ productId: product.id, customerPartyId: customer.id, ownerAuthUserId: actor.authUserId }, actor)
     const contract = await repository.createLegalContract({ dealId: deal.id, direction: 'purchase', contractStructure: 'complete', ownEntityId: ownEntity.id, partyId: supplier.id, contractNumber: `PO-UPGRADE-${suffix}`, currency: 'CNY', quantity: '10', quantityUnit: 'KG', unitPrice: '8', taxBasis: 'tax_inclusive', taxRate: '13', priceBasis: 'ex_works', paymentDays: 0, executionStartDate: '2026-08-01', executionEndDate: '2026-08-31' }, actor)
@@ -221,6 +310,33 @@ describe.skipIf(!enabled)('Richer PostgreSQL restart persistence', () => {
     for (const statement of backfillStatements) await pool.query(statement)
     expect((await pool.query<{ quantity_unit: string | null }>('select quantity_unit from legal_contracts where id=$1', [contract.id])).rows[0]?.quantity_unit).toBe('KG')
     expect((await pool.query<{ quantity_unit: string | null }>('select quantity_unit from legal_contract_revisions where contract_id=$1', [contract.id])).rows[0]?.quantity_unit).toBe('KG')
+  })
+
+  it('backfills legacy contract and revision products with the actual 0025 SQL', async () => {
+    const repository = new PostgresRicherBusinessRepository(pool)
+    const suffix = `${Date.now()}-${Math.random().toString(16).slice(2)}`
+    const supplier = await repository.createParty({ name: `产品升级供应商-${suffix}`, roles: ['supplier'] }, actor)
+    const customer = await repository.createParty({ name: `产品升级客户-${suffix}`, roles: ['customer'] }, actor)
+    const category = await repository.createCategory(`产品升级品类-${suffix}`, actor)
+    const product = await repository.createProduct({ name: `产品升级品名-${suffix}`, categoryId: category.id }, actor)
+    const ownEntity = await repository.createOwnEntity({ name: `产品升级主体-${suffix}` }, actor)
+    const deal = await repository.createDeal({ productId: product.id, customerPartyId: customer.id, ownerAuthUserId: actor.authUserId }, actor)
+    const contract = await repository.createLegalContract({ dealId: deal.id, direction: 'purchase', contractStructure: 'framework', ownEntityId: ownEntity.id, partyId: supplier.id, contractNumber: `PO-PRODUCT-UPGRADE-${suffix}` }, actor)
+    await pool.query('delete from legal_contract_revision_products where contract_revision_id in (select id from legal_contract_revisions where contract_id=$1)', [contract.id])
+    await pool.query('delete from legal_contract_products where contract_id=$1', [contract.id])
+    const guardStatements = contractProductsMigration.split('--> statement-breakpoint').map(statement => statement.trim()).filter(statement => statement.startsWith('DO $$'))
+    expect(guardStatements).toHaveLength(1)
+    await pool.query('update trade_deals set product_id=null where id=$1', [deal.id])
+    await expect(pool.query(guardStatements[0]!)).rejects.toThrow(/backfill the business product manually before retrying/)
+    expect((await pool.query<{ count: string }>('select count(*)::text count from legal_contract_products where contract_id=$1', [contract.id])).rows[0]?.count).toBe('0')
+    await pool.query('update trade_deals set product_id=$2 where id=$1', [deal.id, product.id])
+    await expect(pool.query(guardStatements[0]!)).resolves.toBeDefined()
+    const backfillStatements = contractProductsMigration.split('--> statement-breakpoint').map(statement => statement.trim()).filter(statement => statement.startsWith('INSERT INTO'))
+    expect(backfillStatements).toHaveLength(2)
+    for (const statement of backfillStatements) await pool.query(statement)
+    const restarted = new PostgresRicherBusinessRepository(pool)
+    const backfilled = (await restarted.listLegalContracts(actor)).find(row => row.id === contract.id)
+    expect(backfilled).toMatchObject({ productIds: [product.id], revisions: [expect.objectContaining({ productIds: [product.id] })] })
   })
 
   it('allocates a non-divisible total price to exact cents across persisted executions', async () => {

@@ -4,6 +4,7 @@
 
 ## UI 统一化回归
 - [ ] 跨应用页头一致性测试通过：七应用页头均由共享 `Page` 渲染，默认标题 `sr-only`、无装饰描述。
+- [ ] 七应用刷新定位回归通过：当前页面、业务 Tab、侧栏记录/主工作区下钻可从 URL 恢复；无权限或失效位置安全回退且不丢失无关 query/hash。
 - [ ] 页头 props 符合 compact policy：没有无 `showTitle` 的 `description`；可见标题只用于已登记的侧栏未命名下钻/详情页。
 - [ ] 内容 padding/rhythm 只来自 foundation token + 共享 `.workspace` / `.panel` / `.stack`；应用未 shadow `.workspace`/`.workspace-header`/`.panel`/`.panel-heading`/`.stack`/`.main-content`/`.main-area`。
 - [ ] 卡片标题在共享 `Panel` 内部；>=2 个相关 panel 的卡片外分组标题走共享 `Section`。
@@ -11,7 +12,7 @@
 - [ ] 上传护栏通过：业务应用没有原生 `<input type="file">`；共享 `FileInput` 的点击选择、拖拽、粘贴、Enter/Space、单/多文件和禁用状态回归测试通过。
 - [ ] 上传操作文案简短完整、不用省略号；375px 窄屏下操作文案不截断，长文件名允许完整换行或显示明确数量。
 - [ ] 普通文字按钮保持完整短句且不被 flex 压缩；Panel 搜索/筛选/动作区在空间不足时按整个控件换行或堆叠，不出现中文逐字断行。
-- [ ] 选择控件护栏通过：六个应用没有原生 `<select>`、native select 兼容组件或导入别名；字段使用 `SelectField`，紧凑场景使用 `ChoiceSelectControl`。
+- [ ] 选择控件护栏通过：七个运行中应用没有原生 `<select>`、native select 兼容组件或导入别名；字段使用 `SelectField`，紧凑场景使用 `ChoiceSelectControl`。
 - [ ] z-index 阶梯护栏通过：`mobile-header(120) < modal(1000) < popover(2147483000) < session-gate(2147483600)`；`.modal-backdrop` 用 `var(--trada-z-modal)`，不可关闭的会话门禁用 `var(--trada-z-session-gate)`（`ui-unification-guards.test.mjs`）。
 - [ ] 交互数据表格均使用共享 `.table-viewport`；窄屏/低视口下保持列宽和行结构，并由横向、纵向滚动承接溢出；文档/PDF 预览表格按已登记例外验证。
 - [ ] 长表格的标题、表头、数据行、底色和分隔线全部留在所属 `Panel` / 连续表面内；`ScrollArea` 没有只在外壳声明 `max-height`，数据行不会越出到页面背景。

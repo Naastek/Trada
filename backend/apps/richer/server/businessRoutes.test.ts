@@ -45,7 +45,7 @@ describe('Richer first vertical business slice', () => {
   }
 
   it('creates a Party → Deal → Execution → explainable Profit Snapshot workflow', async () => {
-    const { deal, executionPair } = await createDeal()
+    const { deal, executionPair, purchaseContract } = await createDeal()
     expect(deal.terms).toEqual([])
     await request(appFor(sales)).post(`/api/trade-deals/${deal.id}/terms`).send({}).expect(404)
     const executionResponse = await request(appFor(sales)).post('/api/executions').set('Idempotency-Key', 'exec-1').send({ dealId: deal.id, ...executionPair, executionDate: '2026-08-05', quantity: '25', reference: 'DEL-1' }).expect(201)
@@ -55,6 +55,7 @@ describe('Richer first vertical business slice', () => {
     await request(appFor(sales)).post('/api/documents').send({ fileName: 'wrong-order.pdf', mimeType: 'application/pdf', base64: Buffer.from('%PDF-order').toString('base64'), linkedType: 'legal_contract', linkedId: executionPair.purchaseContractId, documentKind: 'order' }).expect(400, { message: '订单文件必须关联订单执行记录' })
     const replay = await request(appFor(sales)).post('/api/executions').set('Idempotency-Key', 'exec-1').send({ dealId: deal.id, ...executionPair, executionDate: '2026-08-05', quantity: '25', reference: 'DEL-1' }).expect(201)
     expect(replay.body.execution.id).toBe(executionResponse.body.execution.id)
+    await request(appFor(sales)).delete(`/api/legal-contracts/${purchaseContract.id}`).expect(409, { message: '合同已有订单、对账、其他成本或其他财务证据，不能删除；请改用归档' })
     await request(appFor(sales)).post('/api/executions').set('Idempotency-Key', 'exec-1').send({ dealId: deal.id, ...executionPair, executionDate: '2026-08-05', quantity: '99' }).expect(409)
     await request(appFor(sales)).post('/api/executions').set('Idempotency-Key', 'exec-over').send({ dealId: deal.id, ...executionPair, executionDate: '2026-08-06', quantity: '80' }).expect(409, { message: '执行数量超过采购合同的剩余数量' })
   })
@@ -72,10 +73,11 @@ describe('Richer first vertical business slice', () => {
   })
 
   it('keeps other costs on the back-to-back relationship and reconciles evidence append-only', async () => {
-    const { contractLink } = await createDeal()
+    const { contractLink, purchaseContract } = await createDeal()
     const app = appFor(sales)
     const estimate = (await request(app).post(`/api/contract-links/${contractLink.id}/other-costs`).set('Idempotency-Key', 'route-cost-estimate').send({ costType: 'freight', label: '8 月干线运费', currency: 'CNY', entryType: 'estimate', amount: '28000', occurredOn: '2026-08-05', periodStart: '2026-08-01', periodEnd: '2026-08-31', expectedPaymentDate: '2026-09-10' }).expect(201)).body.otherCost
     expect(estimate).toMatchObject({ contractLinkId: contractLink.id, status: 'estimated', estimatedAmount: '28000.00', effectiveAmount: '28000.00' })
+    await request(app).delete(`/api/legal-contracts/${purchaseContract.id}`).expect(409, { message: '合同已有订单、对账、其他成本或其他财务证据，不能删除；请改用归档' })
     expect((await request(appFor(otherSales)).get('/api/other-costs').expect(200)).body.otherCosts).toEqual([])
     const source = Buffer.from('%PDF-freight-statement').toString('base64')
     const reconciled = (await request(app).post(`/api/other-costs/${estimate.id}/reconcile`).set('Idempotency-Key', 'route-cost-actual').send({ actualAmount: '26480', occurredOn: '2026-09-02', fileName: '运费对账单.pdf', mimeType: 'application/pdf', base64: source }).expect(200)).body.otherCost
@@ -96,10 +98,11 @@ describe('Richer first vertical business slice', () => {
   })
 
   it('rejects back-to-back relationship writes after the business is archived', async () => {
-    const { deal, executionPair, contractLink } = await createDeal()
+    const { deal, executionPair, contractLink, purchaseContract } = await createDeal()
     await request(appFor(sales)).post(`/api/trade-deals/${deal.id}/archive`).expect(200)
     await request(appFor(sales)).post('/api/contract-links').send(executionPair).expect(409, { message: '已归档业务不能维护背靠背关系' })
     await request(appFor(sales)).delete(`/api/contract-links/${contractLink.id}`).expect(409, { message: '已归档业务不能维护背靠背关系' })
+    await request(appFor(sales)).delete(`/api/legal-contracts/${purchaseContract.id}`).expect(409, { message: '已归档业务中的合同不能删除；请先恢复业务' })
   })
 
   it('allocates freight exactly by quantity and creates a new immutable profit evidence revision', async () => {
@@ -176,8 +179,13 @@ describe('Richer first vertical business slice', () => {
   })
 
   it('deletes an owner-visible draft contract and removes its uploaded files', async () => {
-    const { deal, supplier, purchaseContract } = await createDeal()
-    await request(appFor(sales)).delete(`/api/legal-contracts/${purchaseContract.id}`).expect(409, { message: '只有未启用的草稿合同可以删除' })
+    const { deal, supplier, purchaseContract, saleContract, contractLink } = await createDeal()
+    const formalUpload = (await request(appFor(sales)).post('/api/documents').send({ fileName: 'formal-supporting.pdf', mimeType: 'application/pdf', base64: Buffer.from('%PDF-formal-supporting').toString('base64'), linkedType: 'legal_contract', linkedId: purchaseContract.id, documentKind: 'supporting' }).expect(201)).body.document
+    expect(storage.files.has(formalUpload.storageKey)).toBe(true)
+    await request(appFor(sales)).delete(`/api/legal-contracts/${purchaseContract.id}`).expect(204)
+    expect(storage.files.has(formalUpload.storageKey)).toBe(false)
+    expect((await request(appFor(admin)).get('/api/legal-contracts').expect(200)).body.legalContracts).toContainEqual(expect.objectContaining({ id: saleContract.id }))
+    expect((await request(appFor(admin)).get('/api/contract-links').expect(200)).body.contractLinks).not.toContainEqual(expect.objectContaining({ id: contractLink.id }))
     const draft = (await request(appFor(sales)).post('/api/legal-contracts').send({ dealId: deal.id, direction: 'purchase', contractStructure: 'framework', ownEntityId, partyId: supplier.id, contractNumber: 'PO-DRAFT-DELETE' }).expect(201)).body.legalContract
     const uploaded = (await request(appFor(sales)).post('/api/documents').send({ fileName: 'draft.pdf', mimeType: 'application/pdf', base64: Buffer.from('%PDF-draft').toString('base64'), linkedType: 'legal_contract', linkedId: draft.id, documentKind: 'main_contract' }).expect(201)).body.document
     expect(storage.files.has(uploaded.storageKey)).toBe(true)
@@ -277,6 +285,8 @@ describe('Richer first vertical business slice', () => {
     await request(app).post('/api/legal-contracts').send({ ...common, contractStructure: undefined, direction: 'purchase', partyId: supplier.id, contractNumber: 'MISSING-STRUCTURE', unitPrice: '1', taxRate: '13', priceBasis: 'ex_works' }).expect(400, { message: 'contractStructure 无效' })
     await request(app).post('/api/legal-contracts').send({ ...common, direction: 'purchase', partyId: supplier.id, contractNumber: 'MISSING-TAX-RATE', unitPrice: '1', taxRate: undefined, priceBasis: 'ex_works' }).expect(400)
     await request(app).post('/api/legal-contracts').send({ ...common, direction: 'purchase', partyId: supplier.id, contractNumber: 'BAD-TAX-RATE', unitPrice: '1', taxRate: '100.01', priceBasis: 'ex_works' }).expect(400)
+    await request(app).post('/api/legal-contracts').send({ ...common, direction: 'purchase', partyId: supplier.id, contractNumber: 'BLANK-PRODUCT', productIds: [productId, ''], unitPrice: '1', taxRate: '13', priceBasis: 'ex_works' }).expect(400, { message: 'productIds 必须是字符串数组' })
+    await request(app).post('/api/legal-contracts').send({ ...common, direction: 'purchase', partyId: supplier.id, contractNumber: 'DUPLICATE-PRODUCT', productIds: [productId, productId], unitPrice: '1', taxRate: '13', priceBasis: 'ex_works' }).expect(400, { message: '同一个合同产品不能重复关联' })
     await request(app).post('/api/executions').set('Idempotency-Key', 'precision').send({ dealId: deal.id, ...executionPair, executionDate: '2026-08-01', quantity: '1.0001' }).expect(400)
     await request(app).post('/api/documents').send({ fileName: 'fake.pdf', mimeType: 'application/pdf', base64: Buffer.from('not a pdf').toString('base64'), linkedType: 'trade_deal', linkedId: deal.id }).expect(400)
     expect(storage.files.size).toBe(0)
@@ -286,8 +296,10 @@ describe('Richer first vertical business slice', () => {
 
   it('keeps purchase and sale legal contracts separate and owner scoped', async () => {
     const { deal, supplier, common } = await createDeal(); const app = appFor(sales)
-    const contract = (await request(app).post('/api/legal-contracts').send({ ...common, direction: 'purchase', partyId: supplier.id, contractNumber: 'PO-001', signedDate: '2026-08-01', unitPrice: '81', taxRate: '9', priceBasis: 'ex_works' }).expect(201)).body.legalContract
-    expect(contract).toMatchObject({ dealId: deal.id, direction: 'purchase', contractNumber: 'PO-001' })
+    const baseProduct = (await repository.listProducts(admin))[0]!
+    const secondProduct = await repository.createProduct({ name: '合同第二产品', categoryId: baseProduct.categoryId }, admin)
+    const contract = (await request(app).post('/api/legal-contracts').send({ ...common, direction: 'purchase', partyId: supplier.id, contractNumber: 'PO-001', productIds: [productId, secondProduct.id], signedDate: '2026-08-01', unitPrice: '81', taxRate: '9', priceBasis: 'ex_works' }).expect(201)).body.legalContract
+    expect(contract).toMatchObject({ dealId: deal.id, direction: 'purchase', contractNumber: 'PO-001', productIds: [productId, secondProduct.id], revisions: [expect.objectContaining({ productIds: [productId, secondProduct.id] })] })
     expect((await request(app).get(`/api/legal-contracts?dealId=${deal.id}`).expect(200)).body.legalContracts).toHaveLength(3)
     await request(appFor(otherSales)).get(`/api/legal-contracts?dealId=${deal.id}`).expect(200, { legalContracts: [] })
     const document = (await request(app).post('/api/documents').send({ fileName: '采购合同.pdf', mimeType: 'application/pdf', base64: Buffer.from('%PDF-contract').toString('base64'), linkedType: 'legal_contract', linkedId: contract.id }).expect(201)).body.document
@@ -319,6 +331,7 @@ describe('Richer first vertical business slice', () => {
     const legalEvent = (await request(appFor(finance)).post(`/api/legal-contracts/${purchaseContract.id}/legal-events`).send({ eventType: 'termination', lastExecutableDate: '2026-08-25', reason: '双方终止', fileName: 'termination.pdf', mimeType: 'application/pdf', base64: source }).expect(201)).body.legalEvent
     await request(appFor(sales)).post(`/api/legal-contracts/${purchaseContract.id}/amount-items`).send({ amountType: 'termination_compensation', financialEffect: 'increase_payable', amount: '50', currency: 'CNY', occurredOn: '2026-08-25', status: 'confirmed', reason: '终止补偿' }).expect(403)
     await request(appFor(finance)).post(`/api/legal-contracts/${purchaseContract.id}/amount-items`).send({ legalEventId: legalEvent.id, amountType: 'termination_compensation', financialEffect: 'increase_payable', amount: '50', currency: 'CNY', occurredOn: '2026-08-25', expectedPaymentDate: '2026-09-05', status: 'confirmed', reason: '终止补偿' }).expect(201)
+    await request(appFor(finance)).delete(`/api/legal-contracts/${purchaseContract.id}`).expect(409, { message: '合同已有订单、对账、其他成本或其他财务证据，不能删除；请改用归档' })
 
     expect((await request(appFor(finance)).get('/api/reporting/summary').expect(200)).body.summary).toMatchObject({ contractAmountSummary: { count: 1, payableAdjustmentAmount: '50.00', contributionMarginImpactAmount: '-50.00' }, estimatedNetReceivablePosition: '-50.00', estimatedPeakCashOccupation: { includedComponents: expect.arrayContaining(['contract_amount']) } })
   })
@@ -368,7 +381,20 @@ describe('Richer first vertical business slice', () => {
     await request(app).patch(`/api/products/${product.id}`).send({ name: '标准铜精矿', categoryId: category.id, specification: 'Cu 26%', unit: '吨', status: 'active' }).expect(400, { message: '产品不再维护计量单位，请在合同中填写' })
     expect((await request(app).patch(`/api/products/${product.id}`).send({ name: '标准铜精矿', categoryId: category.id, specification: 'Cu 26%', status: 'active' }).expect(200)).body.product.code).toBe(product.code)
     await request(app).patch(`/api/own-entities/${entity.id}`).send({ name: '上海自有贸易有限公司', shortName: '上海主体', taxId: '91310000TEST', status: 'inactive' }).expect(200)
-    await request(appFor(sales)).post('/api/products').send({ code: 'NO-AUTH', name: '无权限产品', categoryId: category.id }).expect(403)
+    const salesGroup = (await request(appFor(sales)).post('/api/customer-groups').send({ name: '销售新增客户集团' }).expect(201)).body.customerGroup
+    const salesCustomer = (await request(appFor(sales)).post('/api/parties').send({ name: '销售新增客户', customerGroupId: salesGroup.id, roles: ['customer'] }).expect(201)).body.party
+    await request(appFor(sales)).post('/api/parties').send({ name: '销售无权新增供应商', roles: ['supplier'] }).expect(403, { message: '普通用户只能新增客户' })
+    const salesProduct = (await request(appFor(sales)).post('/api/products').send({ name: '销售新增产品', categoryId: category.id }).expect(201)).body.product
+    await request(appFor(sales)).patch(`/api/products/${salesProduct.id}`).send({ name: '销售尝试修改产品', categoryId: category.id, status: 'active' }).expect(403)
+    await request(appFor(sales)).delete(`/api/products/${product.id}`).expect(403)
+    await request(app).delete(`/api/products/${salesProduct.id}`).expect(204)
+    await request(app).delete(`/api/products/${product.id}`).expect(204)
+    await request(app).delete(`/api/categories/${category.id}`).expect(204)
+    await request(app).delete(`/api/own-entities/${entity.id}`).expect(204)
+    await request(app).delete(`/api/parties/${salesCustomer.id}`).expect(204)
+    await request(app).delete(`/api/customer-groups/${salesGroup.id}`).expect(204)
+    await request(app).delete(`/api/parties/${customer.id}`).expect(204)
+    await request(app).delete(`/api/customer-groups/${group.id}`).expect(204)
   })
 
   it('requires PassAuth for every public business route', async () => {

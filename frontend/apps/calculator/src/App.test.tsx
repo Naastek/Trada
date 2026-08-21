@@ -4,8 +4,18 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import App from './App'
 
+const calculationResult = { purchaseAmount: '1200', revenueAmount: '1560', purchasePrepaymentFinancingCost: '0', saleFinancingCost: '0', additionalCostAmount: '0', totalCostAmount: '1200', profitPerUnit: '30', contractProfit: '360', marginRate: '23.08', costBreakdown: [] }
+const savedCalculation = {
+  id: 'calc-august',
+  name: '八月业务测算',
+  input: { currency: 'CNY', unit: 'ton', quantity: '12', purchasePrice: '100', purchaseTerms: { prepaymentDays: 0, annualRate: '6' }, salePrice: '130', saleTerms: { days: 0, annualRate: '6' }, costs: [] },
+  result: calculationResult,
+  createdAt: '2026-08-01T00:00:00.000Z',
+  updatedAt: '2026-08-01T00:00:00.000Z',
+}
+
 describe('Calculator', () => {
-  beforeEach(() => { vi.stubGlobal('fetch', vi.fn(async (url: string | URL | Request) => ({
+  beforeEach(() => { window.history.replaceState(null, '', '/trada/calculator/'); vi.stubGlobal('fetch', vi.fn(async (url: string | URL | Request) => ({
     ok: true,
     status: 200,
     json: async () => String(url).endsWith('/calculate') ? { result: { purchaseAmount: '0', revenueAmount: '0', purchasePrepaymentFinancingCost: '0', saleFinancingCost: '0', additionalCostAmount: '0', totalCostAmount: '0', profitPerUnit: '0', contractProfit: '0', marginRate: '0', costBreakdown: [] } } : { actor: { authUserId: 'u1', displayName: '测试用户', username: 'tester', isPlatformAdmin: false }, calculations: [] },
@@ -22,6 +32,75 @@ describe('Calculator', () => {
     expect(screen.getByRole('heading', { name: '资金成本' })).toBeInTheDocument()
     expect(screen.queryByLabelText('预付款资金年利率（%）')).not.toBeInTheDocument()
     expect(screen.queryByLabelText('回款资金年利率（%）')).not.toBeInTheDocument()
+  })
+  it('restores the selected saved calculation from the URL after a refresh', async () => {
+    window.history.replaceState(null, '', '/trada/calculator/?record=calc-august&filter=mine#result')
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request) => ({
+      ok: true,
+      status: 200,
+      json: async () => String(url).endsWith('/calculate')
+        ? { result: savedCalculation.result }
+        : { actor: { authUserId: 'u1', displayName: '测试用户', username: 'tester', isPlatformAdmin: false }, calculations: [savedCalculation] },
+    }) as Response)
+
+    render(<App />)
+
+    expect(await screen.findByRole('button', { name: '八月业务测算' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByLabelText('记录名称')).toHaveValue('八月业务测算')
+    expect(window.location.search).toBe('?record=calc-august&filter=mine')
+    expect(window.location.hash).toBe('#result')
+
+    fireEvent.click(screen.getByRole('button', { name: '新建计算' }))
+    expect(window.location.search).toBe('?filter=mine')
+    expect(window.location.hash).toBe('#result')
+  })
+  it('clears a stale saved-calculation URL without losing unrelated state', async () => {
+    window.history.replaceState(null, '', '/trada/calculator/?record=deleted-record&filter=mine#result')
+
+    render(<App />)
+
+    expect(await screen.findByText('测试用户')).toBeInTheDocument()
+    expect(window.location.search).toBe('?filter=mine')
+    expect(window.location.hash).toBe('#result')
+  })
+  it('writes a newly saved calculation to the URL', async () => {
+    window.history.replaceState(null, '', '/trada/calculator/?filter=mine#result')
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request, init?: RequestInit) => ({
+      ok: true,
+      status: 200,
+      json: async () => String(url).endsWith('/calculations') && init?.method === 'POST'
+        ? { calculation: savedCalculation }
+        : String(url).endsWith('/calculate')
+          ? { result: calculationResult }
+          : { actor: { authUserId: 'u1', displayName: '测试用户', username: 'tester', isPlatformAdmin: false }, calculations: [] },
+    }) as Response)
+    render(<App />)
+    fireEvent.change(await screen.findByLabelText('记录名称'), { target: { value: '八月业务测算' } })
+    const saveButton = screen.getByRole('button', { name: '保存记录' })
+    await waitFor(() => expect(saveButton).toBeEnabled())
+
+    fireEvent.click(saveButton)
+
+    await waitFor(() => expect(window.location.search).toBe('?filter=mine&record=calc-august'))
+    expect(window.location.hash).toBe('#result')
+  })
+  it('clears the selected calculation from the URL after deleting it', async () => {
+    window.history.replaceState(null, '', '/trada/calculator/?record=calc-august&filter=mine#result')
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request, init?: RequestInit) => ({
+      ok: true,
+      status: init?.method === 'DELETE' ? 204 : 200,
+      json: async () => String(url).endsWith('/calculate')
+        ? { result: calculationResult }
+        : { actor: { authUserId: 'u1', displayName: '测试用户', username: 'tester', isPlatformAdmin: false }, calculations: [savedCalculation] },
+    }) as Response)
+    render(<App />)
+    expect(await screen.findByRole('button', { name: '八月业务测算' })).toHaveAttribute('aria-current', 'page')
+
+    fireEvent.click(screen.getByRole('button', { name: '删除记录' }))
+
+    await waitFor(() => expect(window.location.search).toBe('?filter=mine'))
+    expect(window.location.hash).toBe('#result')
+    expect(vi.mocked(fetch)).toHaveBeenCalledWith('/trada/calculator/api/calculations/calc-august', expect.objectContaining({ method: 'DELETE' }))
   })
   it('adds another cost row from the explicit action', async () => {
     render(<App />); await screen.findByText('测试用户')

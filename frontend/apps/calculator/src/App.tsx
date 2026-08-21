@@ -31,6 +31,14 @@ function normalizeSavedInput(value: CalculationInput): CalculationInput {
   const legacyPurchaseTerms = value.purchaseTerms as CalculationInput['purchaseTerms'] & { days?: number }
   return { ...value, purchaseTerms: { prepaymentDays: legacyPurchaseTerms.prepaymentDays ?? 0, annualRate: legacyPurchaseTerms.annualRate ?? '6' } }
 }
+function requestedCalculationId() { return new URLSearchParams(window.location.search).get('record') }
+function replaceCalculationId(recordId: string | null) {
+  const params = new URLSearchParams(window.location.search)
+  if (recordId) params.set('record', recordId)
+  else params.delete('record')
+  const search = params.toString()
+  window.history.replaceState(window.history.state, '', `${window.location.pathname}${search ? `?${search}` : ''}${window.location.hash}`)
+}
 
 export default function App() {
   const [input, setInput] = useState<CalculationInput>(emptyInput)
@@ -38,7 +46,7 @@ export default function App() {
   const [actorName, setActorName] = useState(''); const [admin, setAdmin] = useState(false); const [collapsed, setCollapsed] = useState(false); const [menuOpen, setMenuOpen] = useState(false)
   const [loading, setLoading] = useState(true); const [authStatus, setAuthStatus] = useState<number | null>(null); const [error, setError] = useState(''); const [success, setSuccess] = useState(''); const [saving, setSaving] = useState(false)
   const [result, setResult] = useState<CalculationResult | null>(null); const [calculationError, setCalculationError] = useState('')
-  useEffect(() => { void calculatorApi.bootstrap().then((data) => { setRecords(data.calculations); setActorName(data.actor.displayName); setAdmin(data.actor.isPlatformAdmin) }).catch((cause: unknown) => { if (cause instanceof ApiError && (cause.status === 401 || cause.status === 403)) setAuthStatus(cause.status); else setError(cause instanceof Error ? cause.message : 'Calculator 加载失败') }).finally(() => setLoading(false)) }, [])
+  useEffect(() => { void calculatorApi.bootstrap().then((data) => { const requestedId = requestedCalculationId(); const requestedRecord = data.calculations.find((record) => record.id === requestedId); setRecords(data.calculations); setActorName(data.actor.displayName); setAdmin(data.actor.isPlatformAdmin); if (requestedRecord) { setSelectedId(requestedRecord.id); setName(requestedRecord.name); setInput(normalizeSavedInput(requestedRecord.input)); setResult(requestedRecord.result) } else if (requestedId) replaceCalculationId(null) }).catch((cause: unknown) => { if (cause instanceof ApiError && (cause.status === 401 || cause.status === 403)) setAuthStatus(cause.status); else setError(cause instanceof Error ? cause.message : 'Calculator 加载失败') }).finally(() => setLoading(false)) }, [])
   useEffect(() => {
     let active = true
     const timer = window.setTimeout(() => { void calculatorApi.calculate(input).then(({ result: next }) => { if (active) { setResult(next); setCalculationError('') } }).catch((cause: unknown) => { if (active) { setResult(null); setCalculationError(cause instanceof Error ? cause.message : '计算失败') } }) }, 180)
@@ -46,9 +54,9 @@ export default function App() {
   }, [input])
   function update<K extends keyof CalculationInput>(key: K, value: CalculationInput[K]) { setInput((current) => ({ ...current, [key]: value })); setSuccess('') }
   function updateCost(costId: string, patch: Partial<AdditionalCost>) { update('costs', input.costs.map((cost) => cost.id === costId ? { ...cost, ...patch } : cost)) }
-  function chooseRecord(record: SavedCalculation) { setSelectedId(record.id); setName(record.name); setInput(normalizeSavedInput(record.input)); setResult(record.result); setMenuOpen(false); setSuccess('') }
-  function newCalculation() { setSelectedId(null); setName(''); setInput(emptyInput()); setResult(null); setSuccess(''); setMenuOpen(false) }
-  async function save() { setSaving(true); setError(''); try { const payload = selectedId ? await calculatorApi.update(selectedId, name, input) : await calculatorApi.create(name, input); setRecords((current) => [payload.calculation, ...current.filter((record) => record.id !== payload.calculation.id)]); setSelectedId(payload.calculation.id); setResult(payload.calculation.result); setSuccess('计算记录已保存') } catch (cause) { setError(cause instanceof Error ? cause.message : '保存失败') } finally { setSaving(false) } }
+  function chooseRecord(record: SavedCalculation) { setSelectedId(record.id); setName(record.name); setInput(normalizeSavedInput(record.input)); setResult(record.result); setMenuOpen(false); setSuccess(''); replaceCalculationId(record.id) }
+  function newCalculation() { setSelectedId(null); setName(''); setInput(emptyInput()); setResult(null); setSuccess(''); setMenuOpen(false); replaceCalculationId(null) }
+  async function save() { setSaving(true); setError(''); try { const payload = selectedId ? await calculatorApi.update(selectedId, name, input) : await calculatorApi.create(name, input); setRecords((current) => [payload.calculation, ...current.filter((record) => record.id !== payload.calculation.id)]); setSelectedId(payload.calculation.id); setResult(payload.calculation.result); setSuccess('计算记录已保存'); replaceCalculationId(payload.calculation.id) } catch (cause) { setError(cause instanceof Error ? cause.message : '保存失败') } finally { setSaving(false) } }
   async function removeRecord() { if (!selectedId) return; setSaving(true); setError(''); try { await calculatorApi.remove(selectedId); setRecords((current) => current.filter((record) => record.id !== selectedId)); newCalculation() } catch (cause) { setError(cause instanceof Error ? cause.message : '删除失败') } finally { setSaving(false) } }
   const recordNav = <><Button className="calculator-new" icon={<FilePlus2 size={15} />} onClick={newCalculation}>新建计算</Button>{records.length ? records.map((record) => <button aria-current={record.id === selectedId ? 'page' : undefined} className={record.id === selectedId ? 'nav-item nav-item--active' : 'nav-item'} key={record.id} type="button" onClick={() => chooseRecord(record)}><Calculator size={15} /><span className="nav-item__label">{record.name}</span></button>) : <span className="calculator-nav-empty">尚无保存记录</span>}</>
   if (loading) return <FullscreenState loading><LoadingState message="Calculator 正在加载" /></FullscreenState>
