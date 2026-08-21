@@ -157,14 +157,15 @@ describe('FeishuIntegrationPage', () => {
     expect(await screen.findByText(/“所属公司”已绑定当前主体流程，并会在每次提交前动态读取 2 个选项/)).toBeInTheDocument()
   })
 
-  it('explains how a native account widget is learned for automatic submission', async () => {
+  it('blocks a native account widget before saving an unsupported automatic-submission mapping', async () => {
     api.readFeishuDefinition.mockResolvedValueOnce({ ok: true, approvalCode: 'approval-code', definitionName: '费用报销', fields, categoryOptions: { 差旅费: 'travel-option' }, categoryChoices: [{ value: 'travel-option', label: '差旅费' }], accountChoices: [], accountWidgetType: 'account' })
     render(<FeishuIntegrationPage categories={['差旅费']} isPlatformAdmin />)
     await screen.findByText('对应飞书账号：张三')
     await openAdminEditor()
     fireEvent.click(screen.getByRole('button', { name: '读取审批定义' }))
 
-    expect(await screen.findByText(/已读取审批定义.*手工提交一笔测试审批/)).toBeInTheDocument()
+    expect(await screen.findByText(/创建审批实例 API 不支持原生“收款账户（account）”控件/)).toBeInTheDocument()
+    expect(screen.queryByText(/手工提交一笔测试审批/)).not.toBeInTheDocument()
   })
 
   it('does not expose receipt-account configuration in My Feishu', async () => {

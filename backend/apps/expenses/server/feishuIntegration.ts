@@ -14,6 +14,7 @@ const FEISHU_INSTANCE_CREATE_TIMEOUT_MS = 120_000
 const FEISHU_INSTANCE_RECOVERY_BUDGET_MS = 30_000
 const MAX_INSTANCE_RECOVERY_CANDIDATES = 500
 const CONNECTION_ID = 'primary'
+const UNSUPPORTED_NATIVE_ACCOUNT_MESSAGE = '飞书创建审批实例 API 不支持原生“收款账户（account）”控件。请在飞书审批定义中改用多行文本控件“报销款收款账户”，然后在 Expenses 重新读取、保存并校验审批定义；否则会导致账户及其他表单内容在详情或打印中缺失。'
 export const RECEIPT_ACCOUNT_TEMPLATE = '户名：\n收款人账号：\n收款人账号开户行：'
 
 export interface FeishuFieldMapping {
@@ -272,6 +273,10 @@ function widgetDisplayCondition(widget: Record<string, unknown>) {
     if (values.length) return { sourceWidgetId, values }
   }
   return undefined
+}
+
+function assertSupportedAccountWidget(widget: Record<string, unknown> | undefined) {
+  if (text(widget?.type) === 'account') throw new HttpError(409, UNSUPPORTED_NATIVE_ACCOUNT_MESSAGE)
 }
 function workflowFields(
   definition: unknown,
@@ -1125,10 +1130,11 @@ export class ExpensesFeishuIntegration {
       )
       if (replacementAccounts.length === 1) fields.account = text(replacementAccounts[0]!.id)
     }
+    assertSupportedAccountWidget(byId.get(fields.account))
     const expected: Array<[keyof FeishuFieldMapping, string[]]> = [
       ['reason', ['textarea', 'input']], ['details', ['fieldList']], ['detailType', ['radio', 'radioV2']],
       ['detailContent', ['input', 'textarea']], ['detailDate', ['date']], ['detailAmount', ['amount', 'number']],
-      ['account', ['textarea', 'input', 'account', 'radio', 'radioV2']], ['attachments', ['attachment', 'attachmentV2']],
+      ['account', ['textarea', 'input', 'radio', 'radioV2']], ['attachments', ['attachment', 'attachmentV2']],
     ]
     const missing: string[] = []; const wrongType: string[] = []
     const widgetTypes = {} as Record<keyof FeishuFieldMapping, string>
@@ -1186,6 +1192,7 @@ export class ExpensesFeishuIntegration {
     }
     const categoryChoices = widgetOptionChoices(widgetById(detailWidget, fields.detailType))
     const accountWidget = widgetById(definition, fields.account)
+    assertSupportedAccountWidget(accountWidget)
     const accountChoices = widgetOptionChoices(accountWidget)
     const companyChoices = widgetOptionChoices(companyWidget)
     const categories = this.repository.effectiveRules().categories.map((category) => category.name)
@@ -1440,8 +1447,9 @@ export class ExpensesFeishuIntegration {
     if (authUserId.length > 200 || feishuUserId.length > 200 || feishuUserName.length > 200 || accountOptionId.length > 500) throw new HttpError(400, '飞书账号绑定字段过长')
     const definition = await this.api.getApprovalDefinition(connection)
     const accountWidget = widgetById(definition, connection.fields.account)
+    assertSupportedAccountWidget(accountWidget)
     const accountWidgetType = text(accountWidget?.type)
-    const accountManagedByUser = ['textarea', 'input', 'account'].includes(accountWidgetType)
+    const accountManagedByUser = ['textarea', 'input'].includes(accountWidgetType)
     if (!accountManagedByUser && !accountOptionId) throw new HttpError(400, '请选择飞书收款账户选项')
     if (!accountManagedByUser && !widgetOptionChoices(accountWidget).some((option) => option.value === accountOptionId)) throw new HttpError(400, '所选飞书收款账户不存在，请刷新后重试')
     const timestamp = this.timestamp()

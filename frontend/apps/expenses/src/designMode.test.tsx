@@ -63,7 +63,7 @@ describe('Expenses Design Mode', () => {
     expect(mutationMethodResponse.headers.get('Allow')).toBe('PUT')
   })
 
-  it('models the current native Feishu account binding and rejects a stale submit', async () => {
+  it('models the supported text Feishu account binding and rejects a stale submit', async () => {
     const designFetch = createExpensesDesignModeFetch()
     const [statusResponse, optionsResponse, definitionResponse, previewResponse] = await Promise.all([
       designFetch('/api/feishu/status'),
@@ -73,10 +73,10 @@ describe('Expenses Design Mode', () => {
     ])
     const preview = await previewResponse.json() as Record<string, unknown>
 
-    expect(await statusResponse.json()).toMatchObject({ identities: expect.arrayContaining([expect.objectContaining({ accountOptionId: '', nativeAccountConfigured: true })]), defaultConnectionId: expect.any(String) })
-    expect(await optionsResponse.json()).toMatchObject({ accountWidgetType: 'account', accountOptions: [] })
+    expect(await statusResponse.json()).toMatchObject({ identities: expect.arrayContaining([expect.objectContaining({ accountOptionId: '' })]), defaultConnectionId: expect.any(String) })
+    expect(await optionsResponse.json()).toMatchObject({ accountWidgetType: 'textarea', accountOptions: [] })
     expect(await definitionResponse.json()).toMatchObject({
-      accountWidgetType: 'account',
+      accountWidgetType: 'textarea',
       accountChoices: [],
       fields: { company: 'field_company' },
       companyChoices: expect.arrayContaining([expect.objectContaining({ value: 'company-hengwei' })]),
@@ -84,7 +84,7 @@ describe('Expenses Design Mode', () => {
     })
     expect(preview).toMatchObject({
       accountOptionId: '',
-      accountBindingKey: 'design-expenses-native-account-v1',
+      accountBindingKey: 'design-expenses-text-account-v1',
       companyField: { required: true, options: expect.arrayContaining([expect.objectContaining({ value: 'company-hengwei' })]) },
     })
     const secondaryPreview = await designFetch('/api/batches/DESIGN-EXPENSES-BATCH/feishu/preview?connectionId=DESIGN-EXPENSES-FEISHU-CONNECTION-ALT')

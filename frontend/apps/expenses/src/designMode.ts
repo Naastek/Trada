@@ -238,7 +238,6 @@ const designIdentity: FeishuIdentity = {
   feishuUserId: 'ou_design_expenses_admin',
   feishuUserName: '设计模式报销管理员',
   accountOptionId: '',
-  nativeAccountConfigured: true,
   adminManaged: true,
   updatedAt: now,
 }
@@ -274,7 +273,7 @@ const designPreview: FeishuPreview = {
   ],
   submitMode: 'review',
   accountOptionId: designIdentity.accountOptionId,
-  accountBindingKey: 'design-expenses-native-account-v1',
+  accountBindingKey: 'design-expenses-text-account-v1',
   feishuUserId: designIdentity.feishuUserId,
   feishuUserName: designIdentity.feishuUserName,
   attachments: designItems.map((item) => item.original_filename),
@@ -445,7 +444,7 @@ export function createExpensesDesignModeFetch(): typeof fetch {
       { id: 'design-approval-2', batchId: 'design-batch-2', batchTitle: '客户拜访报销', submittedBy: { displayName: '李四', username: 'li-si' }, isOwn: false, canOpenDetail: false, status: 'pending', totalAmountCents: 98600, invoiceCount: 3, submittedAt: '2026-07-17T07:30:00.000Z', statusUpdatedAt: '2026-07-17T07:30:00.000Z' },
       { id: 'design-approval-3', batchId: 'design-batch-3', batchTitle: '团队活动费用', submittedBy: { displayName: '王小明', username: 'wang-xiaoming' }, isOwn: false, canOpenDetail: false, status: 'rejected', totalAmountCents: 126800, invoiceCount: 5, submittedAt: '2026-07-12T09:00:00.000Z', statusUpdatedAt: '2026-07-13T02:20:00.000Z' },
     ] }))
-    if (pathname === '/api/feishu/options') return respondForMethod(method, ['GET'], () => jsonResponse({ accountOptions: [], accountWidgetType: 'account', categoryOptions: [{ value: 'traffic', label: '交通费' }, { value: 'travel', label: '差旅费' }, { value: 'entertainment', label: '招待费' }] }))
+    if (pathname === '/api/feishu/options') return respondForMethod(method, ['GET'], () => jsonResponse({ accountOptions: [], accountWidgetType: 'textarea', categoryOptions: [{ value: 'traffic', label: '交通费' }, { value: 'travel', label: '差旅费' }, { value: 'entertainment', label: '招待费' }] }))
     if (pathname === '/api/feishu/default-connection') return respondForMethod(method, ['PATCH'], () => jsonResponse({ defaultConnectionId: designConnection.id }))
     if (pathname === '/api/feishu/identity/native-account/sync') return respondForMethod(method, ['POST'], () => jsonResponse({ identity: designIdentity, serialId: '202607200008', instanceCode: 'DESIGN-ACCOUNT-SAMPLE', alreadyConfigured: false }))
     if (pathname === '/api/feishu/connection') return respondForMethod(method, ['PUT'], () => jsonResponse({ connection: designConnection }))
@@ -453,7 +452,7 @@ export function createExpensesDesignModeFetch(): typeof fetch {
     if (pathname.startsWith('/api/feishu/connection-draft/')) return respondForMethod(method, ['DELETE'], () => jsonResponse({ deleted: pathname.split('/').at(-1) }))
     if (pathname === '/api/feishu/connection/verify') return respondForMethod(method, ['POST'], () => jsonResponse({ ok: true, approvalCode: designConnection.approvalCode, definitionName: 'Expenses 设计模式费用报销', checkedFields: 8 }))
     if (pathname === '/api/feishu/events/subscribe') return respondForMethod(method, ['POST'], () => jsonResponse({ ok: true, approvalCode: designConnection.approvalCode }))
-    if (pathname === '/api/feishu/definition/read') return respondForMethod(method, ['POST'], () => jsonResponse({ ok: true, approvalCode: designConnection.approvalCode, definitionName: 'Expenses 设计模式费用报销', fields: designFields, categoryOptions: designConnection.categoryOptions, categoryChoices: [{ value: 'traffic', label: '交通费' }, { value: 'travel', label: '差旅费' }, { value: 'entertainment', label: '招待费' }], accountChoices: [], accountWidgetType: 'account', companyChoices: designPreview.companyField?.options ?? [], companyWidgetType: 'radioV2' }))
+    if (pathname === '/api/feishu/definition/read') return respondForMethod(method, ['POST'], () => jsonResponse({ ok: true, approvalCode: designConnection.approvalCode, definitionName: 'Expenses 设计模式费用报销', fields: designFields, categoryOptions: designConnection.categoryOptions, categoryChoices: [{ value: 'traffic', label: '交通费' }, { value: 'travel', label: '差旅费' }, { value: 'entertainment', label: '招待费' }], accountChoices: [], accountWidgetType: 'textarea', companyChoices: designPreview.companyField?.options ?? [], companyWidgetType: 'radioV2' }))
     if (pathname === '/api/feishu/identity/account') return respondForMethod(method, ['PATCH'], () => jsonResponse({ identity: designIdentity }))
     if (pathname === '/api/feishu/identity-links') return respondForMethod(method, ['GET'], () => jsonResponse({ identityLinks: [designIdentity] }))
     if (pathname.startsWith('/api/feishu/identity-links/')) return respondForMethod(method, ['PUT'], () => jsonResponse({ identity: designIdentity }))

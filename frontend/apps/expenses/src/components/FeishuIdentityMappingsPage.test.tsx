@@ -59,15 +59,16 @@ describe('FeishuIdentityMappingsPage', () => {
     expect(await screen.findByRole('option', { name: '张三（zhangsan）' })).toBeInTheDocument()
   })
 
-  it('shows native account synchronization without requiring a static option', async () => {
-    vi.mocked(api.fetchFeishuIdentityLinks).mockResolvedValue({ identityLinks: [{ connectionId: 'primary', authUserId: 'trada-1', feishuUserId: 'feishu-1', feishuUserName: '飞书张三', accountOptionId: '', nativeAccountConfigured: true, updatedAt: '2026-07-19T08:00:00.000Z' }] })
+  it('shows that native account controls are unsupported and blocks saving the mapping', async () => {
+    vi.mocked(api.fetchFeishuIdentityLinks).mockResolvedValue({ identityLinks: [{ connectionId: 'primary', authUserId: 'trada-1', feishuUserId: 'feishu-1', feishuUserName: '飞书张三', accountOptionId: 'legacy-native-account-value', nativeAccountConfigured: true, updatedAt: '2026-07-19T08:00:00.000Z' }] })
     vi.mocked(api.fetchFeishuOptions).mockResolvedValue({ accountOptions: [], accountWidgetType: 'account', categoryOptions: [] })
     render(<FeishuIdentityMappingsPage />)
 
-    expect(await screen.findByText('从飞书审批同步')).toBeInTheDocument()
+    expect(await screen.findByText('当前流程控件不受 OpenAPI 支持')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '编辑' }))
     expect(screen.queryByLabelText('飞书收款账户')).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '保存账号绑定' })).toBeEnabled()
+    expect(screen.getByText(/请先把审批定义改为多行文本控件/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '保存账号绑定' })).toBeDisabled()
   })
 
   it('keeps text receipt-account settings on each user workbench', async () => {

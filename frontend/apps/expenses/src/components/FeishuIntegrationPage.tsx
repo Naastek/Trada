@@ -30,6 +30,7 @@ function editableDraft(source: FeishuConnection | import('../api/client').Feishu
   } : emptyDraft(id || undefined)
 }
 const MASKED_APP_SECRET = '••••••••••••'
+const UNSUPPORTED_NATIVE_ACCOUNT_MESSAGE = '飞书创建审批实例 API 不支持原生“收款账户（account）”控件。请先在飞书审批定义中改用多行文本控件“报销款收款账户”，再重新读取、保存并校验审批定义。'
 function message(error: unknown) { return error instanceof Error ? error.message : '操作失败' }
 function draftSignature(value: ReturnType<typeof emptyDraft>) { return JSON.stringify(value) }
 function hasMeaningfulDraft(value: ReturnType<typeof emptyDraft>) {
@@ -194,18 +195,17 @@ export function FeishuIntegrationPage({ categories, isPlatformAdmin, onOpenIdent
     setNotice('已退出编辑；未正式保存的内容仍保留在管理员草稿中。')
   }
   async function verify() { if (!selectedConnectionId) return; setSaving(true); setError(''); setNotice(''); try { const result = await verifyFeishuConnection(selectedConnectionId); setNotice(`校验通过：${result.definitionName || result.approvalCode}，已确认 ${result.checkedFields} 个控件 ID。`) } catch (cause) { setError(message(cause)) } finally { setSaving(false) } }
-  async function subscribeEvents() { if (!selectedConnectionId) return; setSaving(true); setError(''); setNotice(''); try { const result = await subscribeFeishuApprovalEvents(selectedConnectionId); setNotice(`已订阅审批 ${result.approvalCode} 的状态事件。Expenses 将同步审批状态，并可从测试审批学习原生收款账户。`) } catch (cause) { setError(message(cause)) } finally { setSaving(false) } }
+  async function subscribeEvents() { if (!selectedConnectionId) return; setSaving(true); setError(''); setNotice(''); try { const result = await subscribeFeishuApprovalEvents(selectedConnectionId); setNotice(`已订阅审批 ${result.approvalCode} 的状态事件。Expenses 将同步审批状态。`) } catch (cause) { setError(message(cause)) } finally { setSaving(false) } }
   async function readDefinition() {
     setSaving(true); setError(''); setNotice('')
     try {
       if (!await persistDraft()) return
       const result = await readFeishuDefinition(selectedConnectionId)
+      if (result.accountWidgetType === 'account') throw new Error(UNSUPPORTED_NATIVE_ACCOUNT_MESSAGE)
       const nextDraft = { ...draftRef.current, approvalName: result.definitionName, fields: result.fields, categoryOptions: { ...draftRef.current.categoryOptions, ...result.categoryOptions } }
       draftRef.current = nextDraft; setDraft(nextDraft); setReimbursementTypeOptions(result.categoryChoices)
       const companyNotice = result.fields.company ? `“所属公司”已绑定当前主体流程，并会在每次提交前动态读取 ${result.companyChoices?.length ?? 0} 个选项。` : ''
-      setNotice(result.accountWidgetType === 'account'
-        ? `已读取审批定义“${result.definitionName || result.approvalCode}”并填充控件 ID。${companyNotice}请先在飞书手工提交一笔测试审批，以同步原生收款账户；之后 Expenses 会自动填写并发起。`
-        : ['textarea', 'input'].includes(result.accountWidgetType)
+      setNotice(['textarea', 'input'].includes(result.accountWidgetType)
           ? `已读取审批定义“${result.definitionName || result.approvalCode}”并识别“报销款收款账户”文本控件。${companyNotice}每位用户需在报销工作台右上角维护本人的收款信息。`
           : `已读取审批定义“${result.definitionName || result.approvalCode}”，自动填充审批控件 ID。${companyNotice}请检查分类映射后保存。`)
     } catch (cause) { setError(message(cause)) } finally { setSaving(false) }
