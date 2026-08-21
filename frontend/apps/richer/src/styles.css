@@ -797,3 +797,62 @@
     grid-template-columns: 1fr;
   }
 }
+
+.richer-view-switch { display: flex; gap: 6px; }
+.richer-price-calendar { display: grid; gap: 18px; }
+.richer-price-calendar__heading { display: flex; align-items: end; justify-content: space-between; gap: 20px; padding: 2px 2px 14px; border-bottom: 1px solid var(--color-divider); }
+.richer-price-calendar__heading > div:first-child { display: grid; gap: 5px; min-width: 0; }
+.richer-price-calendar__heading h2, .richer-price-calendar__heading p, .richer-other-cost-ledger__header h3, .richer-other-cost-ledger__header p { margin: 0; }
+.richer-price-calendar__heading h2 { color: var(--color-heading); font-size: clamp(17px, 1.8vw, 23px); line-height: 1.25; }
+.richer-price-calendar__heading p { display: flex; align-items: center; gap: 6px; color: var(--color-text-secondary); font-size: 12px; }
+.richer-price-calendar__heading .trada-select-field { width: min(420px, 42vw); }
+.richer-eyebrow { color: var(--color-brand-strong); font-size: 11px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+.richer-price-calendar__workspace { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 14px; align-items: stretch; }
+.richer-price-timeline { position: relative; min-width: 0; overflow-x: auto; padding: 46px 14px 16px; border: 1px solid var(--color-border-panel); border-radius: 8px; background: linear-gradient(90deg, color-mix(in srgb, var(--color-divider) 52%, transparent) 1px, transparent 1px) 0 0 / 12.5% 100%, var(--color-surface-subtle); }
+.richer-price-timeline__months { position: absolute; inset: 12px 16px auto 178px; height: 22px; border-bottom: 1px solid var(--color-divider); color: var(--color-text-secondary); font-size: 10px; }
+.richer-price-timeline__months span { position: absolute; top: 0; transform: translateX(-1px); white-space: nowrap; }
+.richer-price-timeline__plot-overlay { position: absolute; z-index: 2; inset: 32px 14px 10px 178px; pointer-events: none; }
+.richer-price-timeline__today { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--color-warning); }
+.richer-price-timeline__today span { position: absolute; top: -18px; left: 0; transform: translateX(-50%); border-radius: 999px; background: var(--color-warning-soft); color: var(--color-warning); padding: 2px 6px; font-size: 10px; font-weight: 750; white-space: nowrap; }
+.richer-price-track { display: grid; grid-template-columns: 164px minmax(620px, 1fr); align-items: center; min-height: 86px; border-bottom: 1px solid var(--color-divider); }
+.richer-price-track:last-child { border-bottom: 0; }
+.richer-price-track__label { display: grid; gap: 3px; padding-right: 14px; }
+.richer-price-track__label > span { color: var(--color-brand-strong); font-size: 11px; font-weight: 800; }
+.richer-price-track__label strong { color: var(--color-heading); font-size: 13px; overflow-wrap: anywhere; }
+.richer-price-track__label small { color: var(--color-text-secondary); font-size: 11px; }
+.richer-price-track__rail { position: relative; height: 56px; border-radius: 7px; background: color-mix(in srgb, var(--color-surface-muted) 62%, transparent); }
+.richer-price-track__empty { display: grid; height: 100%; place-items: center; color: var(--color-text-secondary); font-size: 12px; }
+.richer-price-bar { position: absolute; top: 7px; bottom: 7px; display: grid; align-content: center; gap: 2px; overflow: hidden; min-width: 56px; border: 1px solid transparent; border-radius: 6px; padding: 6px 9px; color: #fff; text-align: left; cursor: pointer; box-shadow: 0 2px 6px color-mix(in srgb, #000 16%, transparent); }
+.richer-price-bar.is-purchase { background: color-mix(in srgb, var(--color-warning) 82%, #5b3200); }
+.richer-price-bar.is-sale { background: color-mix(in srgb, var(--color-brand-strong) 88%, #05372a); }
+.richer-price-bar:hover { filter: brightness(1.06); }
+.richer-price-bar:focus-visible, .richer-price-bar[aria-pressed="true"] { outline: 2px solid var(--color-brand); outline-offset: 2px; }
+.richer-price-bar strong, .richer-price-bar span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.richer-price-bar strong { font-family: var(--font-numeric); font-size: 12px; }
+.richer-price-bar span { opacity: .82; font-size: 10px; }
+.richer-price-inspector { display: grid; align-content: start; gap: 14px; min-width: 0; padding: 16px; border: 1px solid var(--color-border-panel); border-radius: 8px; background: var(--color-surface); box-shadow: var(--shadow-hairline); }
+.richer-price-inspector__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--color-text-secondary); font-size: 11px; }
+.richer-price-inspector__amount { color: var(--color-heading); font-family: var(--font-numeric); font-size: 22px; line-height: 1.2; overflow-wrap: anywhere; }
+.richer-price-inspector dl { display: grid; gap: 0; margin: 0; }
+.richer-price-inspector dl > div { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 10px; padding: 9px 0; border-top: 1px solid var(--color-divider); font-size: 12px; }
+.richer-price-inspector dt { color: var(--color-text-secondary); }
+.richer-price-inspector dd { margin: 0; color: var(--color-text); overflow-wrap: anywhere; }
+.richer-other-cost-ledger { display: grid; gap: 12px; padding-top: 16px; border-top: 1px solid var(--color-divider); }
+.richer-other-cost-ledger__header { display: flex; align-items: end; justify-content: space-between; gap: 16px; }
+.richer-other-cost-ledger__header > div { display: grid; gap: 3px; }
+.richer-other-cost-ledger__header h3 { color: var(--color-heading); font-size: 17px; }
+.richer-other-cost-ledger__header p { color: var(--color-text-secondary); font-size: 12px; }
+.richer-cost-reconcile-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+
+@media (max-width: 1080px) {
+  .richer-price-calendar__workspace { grid-template-columns: 1fr; }
+  .richer-price-inspector { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 720px) {
+  .richer-price-calendar__heading, .richer-other-cost-ledger__header { align-items: stretch; flex-direction: column; }
+  .richer-price-calendar__heading .trada-select-field { width: 100%; }
+  .richer-view-switch { width: 100%; }
+  .richer-view-switch > button { flex: 1 1 0; }
+  .richer-cost-reconcile-summary { grid-template-columns: 1fr; }
+}

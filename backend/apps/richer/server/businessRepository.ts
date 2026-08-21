@@ -19,6 +19,8 @@ import type {
   ExecutionBasisSourceType,
   FreightOrder,
   LegalContract,
+  OtherCostItem,
+  OtherCostType,
   OwnEntity,
   Party,
   PartyRole,
@@ -40,13 +42,14 @@ import { decimalString } from './validation.js'
 import { dealCodePrefix, nextDealCode } from './dealCode.js'
 import { nextProductCode } from './productCode.js'
 import { buildContractAmountSummary, buildFullCyclePortfolio, buildReportingAnalytics, calculateContributionMarginRate, deriveCashBaseDates } from './reporting.js'
+import { otherCostForReportingMonth, withOtherCostAmounts } from './otherCosts.js'
 
 export type CreatePartyInput = { name: string; taxId?: string; customerGroupId?: string; roles: PartyRole[]; contactName?: string; contactPhone?: string }
 export type UpdatePartyInput = CreatePartyInput & { status: Party['status'] }
 export type CustomerGroupInput = { name: string; status?: CustomerGroup['status'] }
 export type CustomerTitleInput = { customerPartyId: string; name: string; taxId?: string; status?: CustomerTitle['status'] }
 export type OwnEntityInput = { name: string; shortName?: string; taxId?: string; status?: OwnEntity['status'] }
-export type CreateProductInput = { name: string; categoryId: string; specification?: string; unit: string }
+export type CreateProductInput = { name: string; categoryId: string; specification?: string }
 export type UpdateProductInput = CreateProductInput & { status: Product['status'] }
 export type DealTermsInput = {
   taxBasis: TaxBasis
@@ -77,6 +80,21 @@ export type CreateTradeDealInput = {
 export type UpdateTradeDealInput = { customerGroupId?: string; customerPartyId?: string; productId?: string; ownerAuthUserId?: string }
 export type CreateExecutionInput = { dealId: string; purchaseContractId?: string; saleContractId?: string; purchaseExecutionBasisId?: string; saleExecutionBasisId?: string; executionDate: string; quantity: string; reference?: string; idempotencyKey: string }
 export type CreateContractLinkInput = { purchaseContractId: string; saleContractId: string }
+export type CreateOtherCostInput = {
+  costType: OtherCostType
+  label: string
+  currency: Currency
+  entryType: 'estimate' | 'actual'
+  amount: string
+  occurredOn: string
+  periodStart?: string
+  periodEnd?: string
+  expectedPaymentDate?: string
+  notes?: string
+  idempotencyKey: string
+}
+export type ReconcileOtherCostInput = { actualAmount: string; occurredOn: string; expectedPaymentDate?: string; notes?: string; idempotencyKey: string }
+export type OtherCostWriteResult = { otherCost: OtherCostItem; replayed: boolean }
 export type CreateFreightInput = {
   carrierPartyId: string
   reference: string
@@ -106,6 +124,7 @@ export type ContractCommercialInput = {
   directCosts?: Array<{ label: string; amount: string }>
 }
 export type CreateLegalContractInput = ContractCommercialInput & { dealId: string; direction: 'purchase' | 'sale'; contractStructure: LegalContract['contractStructure']; contractNumber: string; signedDate?: string; effectiveDate?: string; expiryDate?: string }
+export type UpdateDraftLegalContractInput = ContractCommercialInput & { contractNumber: string; signedDate?: string; effectiveDate?: string; expiryDate?: string }
 export type ReviseLegalContractInput = Partial<ContractCommercialInput> & { amendmentType: Exclude<ContractAmendmentType, 'initial'>; changeReason: string; contractNumber: string; signedDate?: string; effectiveDate?: string; expiryDate?: string }
 export type ContractMainDocumentInput = { fileName: string; mimeType: string; byteSize: number; sha256: string; storageKey: string; documentKind?: 'main_contract' | 'quotation' | 'addendum' }
 export type ContractEvidenceDocumentInput = { fileName: string; mimeType: string; byteSize: number; sha256: string; storageKey: string; documentKind: 'main_contract' | 'quotation' | 'addendum' | 'order' | 'supporting' }
@@ -183,7 +202,11 @@ export interface RicherBusinessRepository {
   listContractLinks(actor: RicherActor, dealId?: string): Promise<ContractLink[]>
   createContractLink(input: CreateContractLinkInput, actor: RicherActor): Promise<ContractLink>
   deleteContractLink(id: string, actor: RicherActor): Promise<void>
+  listOtherCosts(actor: RicherActor, filters?: { dealId?: string; contractLinkId?: string }): Promise<OtherCostItem[]>
+  createOtherCost(contractLinkId: string, input: CreateOtherCostInput, actor: RicherActor, document?: ContractEvidenceDocumentInput): Promise<OtherCostWriteResult>
+  reconcileOtherCost(id: string, input: ReconcileOtherCostInput, actor: RicherActor, document: ContractEvidenceDocumentInput): Promise<OtherCostWriteResult>
   createLegalContract(input: CreateLegalContractInput, actor: RicherActor): Promise<LegalContract>
+  updateDraftLegalContract(id: string, input: UpdateDraftLegalContractInput, actor: RicherActor): Promise<LegalContract>
   reviseLegalContract(id: string, input: ReviseLegalContractInput, actor: RicherActor, document?: ContractMainDocumentInput): Promise<LegalContract>
   activateLegalContract(id: string, actor: RicherActor): Promise<LegalContract>
   deactivateLegalContract(id: string, actor: RicherActor): Promise<LegalContract>
@@ -297,6 +320,7 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
   readonly contractLegalEvents = new Map<string, ContractLegalEvent>()
   readonly contractAmountItems = new Map<string, ContractAmountItem>()
   readonly contractLinks = new Map<string, ContractLink>()
+  readonly otherCosts = new Map<string, OtherCostItem>()
   readonly settlements = new Map<string, SettlementPeriod>()
   readonly documents = new Map<string, RicherDocument>()
   readonly audit: AuditEvent[] = []
@@ -358,6 +382,7 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
   }
 
   private contractCommercial(input: Partial<ContractCommercialInput>, direction: 'purchase' | 'sale', current?: LegalContract) {
+    if (input.directCosts !== undefined) throw new HttpError(400, '其他成本不属于合同内容，请在背靠背关系中追加')
     const ownEntityId = input.ownEntityId ?? current?.ownEntityId ?? null
     const ownEntity = ownEntityId ? this.ownEntities.get(ownEntityId) : undefined
     if ((!ownEntityId && !current) || (ownEntityId && (!ownEntity || (ownEntity.status !== 'active' && ownEntityId !== current?.ownEntityId)))) throw new HttpError(400, '请选择启用的合同抬头')
@@ -390,7 +415,7 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
     const executionStartDate = executionStartSource ? dateValue(executionStartSource, '合同履行开始日期') : null
     const executionEndDate = executionEndSource ? dateValue(executionEndSource, '合同履行结束日期') : null
     if (executionStartDate && executionEndDate && executionEndDate < executionStartDate) throw new HttpError(400, '合同履行结束日期不能早于开始日期')
-    const directCosts = (input.directCosts ?? current?.directCosts ?? []).map((cost) => ({ id: randomUUID(), label: cleanText(cost.label, '合同其他费用名称', 80), amount: decimal(cost.amount, '合同其他费用', false, 2).toString(2), allocationPolicy: 'quantity' as const }))
+    const directCosts = (current?.directCosts ?? []).map((cost) => ({ id: randomUUID(), label: cost.label, amount: cost.amount, allocationPolicy: 'quantity' as const }))
     return { ownEntityId, partyId, customerTitleId, currency, quantity, quantityUnit, pricingMode, unitPrice, totalAmount, taxBasis: contractTaxBasis, taxRate: contractTaxRate, priceBasis, paymentDays, executionStartDate, executionEndDate, directCosts }
   }
 
@@ -437,6 +462,7 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
   }
 
   private normalizeExecutionBasisInput(contract: LegalContract, input: ExecutionBasisInput) {
+    if (input.directCosts !== undefined) throw new HttpError(400, '其他成本不属于合同内容，请在背靠背关系中追加')
     const saveAsDraft = input.saveAsDraft === true
     const basisNumber = cleanText(input.basisNumber, '执行依据编号', 120)
     if (!['contract', 'quotation', 'addendum', 'confirmed_order'].includes(input.sourceType)) throw new HttpError(400, '执行依据来源无效')
@@ -464,7 +490,7 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
     if (basisPrice && basisPrice !== 'delivered' && basisPrice !== 'ex_works') throw new HttpError(400, '报价交付方式无效')
     const paymentDays = input.paymentDays ?? null
     if (paymentDays !== null && (!Number.isInteger(paymentDays) || paymentDays < 0 || paymentDays > 3650)) throw new HttpError(400, '账期天数无效')
-    const directCosts = (input.directCosts ?? []).map((cost) => ({ id: randomUUID(), label: cleanText(cost.label, '其他费用名称', 80), amount: decimal(cost.amount, '其他费用', false, 2).toString(2), allocationPolicy: 'quantity' as const }))
+    const directCosts: LegalContract['directCosts'] = []
     if (!saveAsDraft) {
       if (!quantity || !quantityUnit || !validFrom || !validTo || !priceStartDate || !currency || !basisTax || basisTaxRate === null || !basisPrice || paymentDays === null || (pricingMode === 'unit_price' ? unitPrice === null : totalAmount === null)) throw new HttpError(400, '完成执行依据前必须补齐数量、期间、价格、税率、账期和交付方式')
       if (purpose === 'price_change' && !input.targetBasisId) throw new HttpError(400, '调整现有执行依据时必须选择目标执行依据')
@@ -588,7 +614,7 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
     if (!category || category.status !== 'active') throw new HttpError(400, '请选择有效品类')
     const status = input.status ?? 'active'
     if (!['active', 'inactive'].includes(status)) throw new HttpError(400, '产品状态无效')
-    return { id, code, name: cleanText(input.name, '品名'), categoryId: category.id, specification: input.specification?.trim() || null, unit: cleanText(input.unit, '计量单位', 40), status, createdAt, updatedAt: new Date().toISOString() }
+    return { id, code, name: cleanText(input.name, '品名'), categoryId: category.id, specification: input.specification?.trim() || null, status, createdAt, updatedAt: new Date().toISOString() }
   }
 
   async createParty(input: CreatePartyInput, actor: RicherActor) {
@@ -1099,8 +1125,87 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
     if (!link || !this.visibleDeal(this.deals.get(link.dealId)!, actor)) throw new HttpError(404, '背靠背关系不存在')
     if (this.deals.get(link.dealId)!.status !== 'active') throw new HttpError(409, '已归档业务不能维护背靠背关系')
     if ([...this.executions.values()].some((row) => row.purchaseContractId === link.purchaseContractId && row.saleContractId === link.saleContractId)) throw new HttpError(409, '该背靠背关系已有订单执行记录，不能解除')
+    if ([...this.otherCosts.values()].some((row) => row.contractLinkId === id)) throw new HttpError(409, '该背靠背关系已有其他成本记录，不能解除')
     this.contractLinks.delete(id)
     this.auditEvent('contract_link.deleted', 'contract_link', id, actor)
+  }
+
+  async listOtherCosts(actor: RicherActor, filters: { dealId?: string; contractLinkId?: string } = {}) {
+    return [...this.otherCosts.values()]
+      .filter((item) => {
+        const link = this.contractLinks.get(item.contractLinkId)
+        const deal = link ? this.deals.get(link.dealId) : undefined
+        return Boolean(link && deal && this.visibleDeal(deal, actor) && (!filters.dealId || link.dealId === filters.dealId) && (!filters.contractLinkId || link.id === filters.contractLinkId))
+      })
+      .sort((left, right) => right.createdAt.localeCompare(left.createdAt))
+  }
+
+  private requiredOtherCostLink(id: string, actor: RicherActor) {
+    const link = this.contractLinks.get(id)
+    const deal = link ? this.deals.get(link.dealId) : undefined
+    if (!link || !deal || !this.visibleDeal(deal, actor)) throw new HttpError(404, '背靠背关系不存在')
+    if (deal.status !== 'active') throw new HttpError(409, '已归档业务不能维护其他成本')
+    if ([...this.settlements.values()].some((period) => period.status === 'confirmed' && (period.contractId === link.purchaseContractId || period.contractId === link.saleContractId))) throw new HttpError(409, '该背靠背关系存在已确认结算，请先重开相关期间')
+    return link
+  }
+
+  async createOtherCost(contractLinkId: string, input: CreateOtherCostInput, actor: RicherActor, document?: ContractEvidenceDocumentInput) {
+    const link = this.requiredOtherCostLink(contractLinkId, actor)
+    if (!['freight', 'warehousing', 'handling', 'customs', 'inspection', 'insurance', 'commission', 'other'].includes(input.costType)) throw new HttpError(400, '其他成本类型无效')
+    if (!['CNY', 'USD', 'HKD', 'EUR'].includes(input.currency)) throw new HttpError(400, '其他成本币种无效')
+    if (input.entryType !== 'estimate' && input.entryType !== 'actual') throw new HttpError(400, '其他成本金额类型无效')
+    if (input.entryType === 'actual' && !document) throw new HttpError(400, '登记实际成本必须上传对账单或费用凭证')
+    const label = cleanText(input.label, '其他成本名称', 120)
+    const amount = decimal(input.amount, '其他成本金额', false, 2).toString(2)
+    const occurredOn = dateValue(input.occurredOn, '成本发生日期')
+    const periodStart = input.periodStart ? dateValue(input.periodStart, '成本周期开始日期') : null
+    const periodEnd = input.periodEnd ? dateValue(input.periodEnd, '成本周期结束日期') : null
+    if (periodStart && periodEnd && periodEnd < periodStart) throw new HttpError(400, '成本周期结束日期不能早于开始日期')
+    const expectedPaymentDate = input.expectedPaymentDate ? dateValue(input.expectedPaymentDate, '预计付款日期') : null
+    const notes = input.notes?.trim() || ''
+    const key = cleanText(input.idempotencyKey, 'Idempotency-Key', 200)
+    const fingerprint = this.requestFingerprint({ contractLinkId, ...input, document: document ? { sha256: document.sha256, fileName: document.fileName } : null })
+    const prior = this.replay(`other-cost:${contractLinkId}`, key, actor, fingerprint)
+    if (prior) return { otherCost: this.otherCosts.get(prior.id)!, replayed: true }
+    const evidenceDocumentId = document ? (await this.insertDocument({ ...document, linkedType: 'legal_contract', linkedId: link.saleContractId, ownerAuthUserId: actor.authUserId }, actor)).id : null
+    const now = new Date().toISOString()
+    const itemId = randomUUID()
+    const item = withOtherCostAmounts({
+      id: itemId, contractLinkId, dealId: link.dealId, purchaseContractId: link.purchaseContractId, saleContractId: link.saleContractId, costType: input.costType, label, currency: input.currency,
+      periodStart, periodEnd, expectedPaymentDate, notes, createdByAuthUserId: actor.authUserId,
+      createdAt: now, updatedAt: now,
+      entries: [{ id: randomUUID(), costItemId: itemId, entryType: input.entryType, amount, occurredOn, evidenceDocumentId, notes, createdByAuthUserId: actor.authUserId, createdAt: now }],
+    })
+    this.otherCosts.set(item.id, item)
+    this.idempotency.set(`other-cost:${contractLinkId}:${key}`, { type: 'other_cost', id: item.id, actorAuthUserId: actor.authUserId, fingerprint })
+    this.auditEvent('other_cost.created', 'other_cost', item.id, actor)
+    return { otherCost: item, replayed: false }
+  }
+
+  async reconcileOtherCost(id: string, input: ReconcileOtherCostInput, actor: RicherActor, document: ContractEvidenceDocumentInput) {
+    const current = this.otherCosts.get(id)
+    if (!current) throw new HttpError(404, '其他成本不存在')
+    const link = this.requiredOtherCostLink(current.contractLinkId, actor)
+    const actualAmount = decimal(input.actualAmount, '实际成本金额', false, 2).toString(2)
+    const occurredOn = dateValue(input.occurredOn, '实际成本发生日期')
+    const expectedPaymentDate = input.expectedPaymentDate ? dateValue(input.expectedPaymentDate, '预计付款日期') : current.expectedPaymentDate
+    const notes = input.notes?.trim() || ''
+    const key = cleanText(input.idempotencyKey, 'Idempotency-Key', 200)
+    const fingerprint = this.requestFingerprint({ id, ...input, document: { sha256: document.sha256, fileName: document.fileName } })
+    const prior = this.replay(`other-cost-reconcile:${id}`, key, actor, fingerprint)
+    if (prior) return { otherCost: this.otherCosts.get(prior.id)!, replayed: true }
+    if (current.entries.some(entry => entry.entryType === 'actual')) throw new HttpError(409, '该其他成本已登记实际金额')
+    const evidenceDocumentId = (await this.insertDocument({ ...document, linkedType: 'legal_contract', linkedId: link.saleContractId, ownerAuthUserId: actor.authUserId }, actor)).id
+    const now = new Date().toISOString()
+    const entries = [...current.entries,
+      { id: randomUUID(), costItemId: id, entryType: 'actual' as const, amount: actualAmount, occurredOn, evidenceDocumentId, notes, createdByAuthUserId: actor.authUserId, createdAt: now },
+      { id: randomUUID(), costItemId: id, entryType: 'offset' as const, amount: current.estimatedAmount, occurredOn, evidenceDocumentId, notes: '实际成本入账后冲抵预估', createdByAuthUserId: actor.authUserId, createdAt: now },
+    ]
+    const item = withOtherCostAmounts({ ...current, expectedPaymentDate, notes: notes || current.notes, updatedAt: now, entries })
+    this.otherCosts.set(id, item)
+    this.idempotency.set(`other-cost-reconcile:${id}:${key}`, { type: 'other_cost', id, actorAuthUserId: actor.authUserId, fingerprint })
+    this.auditEvent('other_cost.reconciled', 'other_cost', id, actor)
+    return { otherCost: item, replayed: false }
   }
 
   async createLegalContract(input: CreateLegalContractInput, actor: RicherActor) {
@@ -1114,7 +1219,7 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
     const legacyTerms = deal.terms.find((row) => row.version === deal.currentTermsVersion)
     const commercial = input.ownEntityId ? this.contractCommercial(input, input.direction) : (() => {
       if (!legacyTerms || !deal.currency || !deal.committedQuantity || !deal.executionStartDate || !deal.executionEndDate) throw new HttpError(400, '请选择合同抬头并完整填写合同条款')
-      return { ownEntityId: null, partyId: input.direction === 'purchase' ? legacyTerms.purchasePartyId : legacyTerms.salePartyId, customerTitleId: null, currency: deal.currency, quantity: deal.committedQuantity, quantityUnit: this.products.get(deal.productId ?? '')?.unit ?? '件', pricingMode: 'unit_price' as const, unitPrice: input.direction === 'purchase' ? legacyTerms.purchaseUnitPrice : legacyTerms.saleUnitPrice, totalAmount: null, taxBasis: legacyTerms.taxBasis, taxRate: (input.direction === 'purchase' ? legacyTerms.purchaseTaxRate : legacyTerms.saleTaxRate) ?? '0.00', priceBasis: input.direction === 'purchase' ? legacyTerms.purchasePriceBasis : legacyTerms.salePriceBasis, paymentDays: input.direction === 'purchase' ? legacyTerms.purchasePaymentDays : legacyTerms.salePaymentDays, executionStartDate: deal.executionStartDate, executionEndDate: deal.executionEndDate, directCosts: [] }
+      return { ownEntityId: null, partyId: input.direction === 'purchase' ? legacyTerms.purchasePartyId : legacyTerms.salePartyId, customerTitleId: null, currency: deal.currency, quantity: deal.committedQuantity, quantityUnit: '件', pricingMode: 'unit_price' as const, unitPrice: input.direction === 'purchase' ? legacyTerms.purchaseUnitPrice : legacyTerms.saleUnitPrice, totalAmount: null, taxBasis: legacyTerms.taxBasis, taxRate: (input.direction === 'purchase' ? legacyTerms.purchaseTaxRate : legacyTerms.saleTaxRate) ?? '0.00', priceBasis: input.direction === 'purchase' ? legacyTerms.purchasePriceBasis : legacyTerms.salePriceBasis, paymentDays: input.direction === 'purchase' ? legacyTerms.purchasePaymentDays : legacyTerms.salePaymentDays, executionStartDate: deal.executionStartDate, executionEndDate: deal.executionEndDate, directCosts: [] }
     })()
     if (input.direction === 'sale' && deal.customerGroupId) {
       const customer = this.requiredPartyRole(commercial.partyId, 'customer')
@@ -1128,6 +1233,33 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
     const revision = { id: randomUUID(), contractId: id, revisionNumber: 1, amendmentType: 'initial' as const, changeReason: '初始版本', contractNumber, ...commercial, signedDate, effectiveDate, expiryDate, status: 'draft' as const, createdByAuthUserId: actor.authUserId, createdAt: now }
     const contract: LegalContract = { id, dealId: deal.id, direction: input.direction, contractStructure, ...commercial, contractNumber, signedDate, effectiveDate, expiryDate, status: 'draft', currentRevision: 1, revisions: [revision], createdAt: now, updatedAt: now }
     this.legalContracts.set(contract.id, contract); this.auditEvent('legal_contract.created', 'legal_contract', contract.id, actor); return this.legalContractView(contract)
+  }
+
+  async updateDraftLegalContract(id: string, input: UpdateDraftLegalContractInput, actor: RicherActor) {
+    const contract = this.legalContracts.get(id)
+    if (!contract || !this.visibleDeal(this.deals.get(contract.dealId)!, actor)) throw new HttpError(404, '法律合同不存在')
+    if (contract.status !== 'draft') throw new HttpError(409, '只有录入草稿可以直接编辑')
+    const deal = this.requiredDeal(contract.dealId, actor)
+    if (deal.status !== 'active') throw new HttpError(409, '已归档业务不能编辑合同草稿')
+    const contractNumber = cleanText(input.contractNumber, '合同编号', 120)
+    if ([...this.legalContracts.values()].some((row) => row.id !== id && row.dealId === deal.id && row.direction === contract.direction && row.contractNumber === contractNumber)) throw new HttpError(409, '法律合同已存在')
+    const signedDate = input.signedDate ? dateValue(input.signedDate, '签署日期') : null
+    const effectiveDate = input.effectiveDate ? dateValue(input.effectiveDate, '生效日期') : null
+    const expiryDate = input.expiryDate ? dateValue(input.expiryDate, '到期日期') : null
+    if (effectiveDate && expiryDate && expiryDate < effectiveDate) throw new HttpError(400, '到期日期不能早于生效日期')
+    const commercial = this.contractCommercial(input, contract.direction, contract)
+    if (contract.direction === 'sale' && deal.customerGroupId) {
+      const customer = this.requiredPartyRole(commercial.partyId, 'customer')
+      if (customer.customerGroupId !== deal.customerGroupId) throw new HttpError(400, '销售合同往来单位必须属于业务客户集团')
+    } else if (contract.direction === 'sale') throw new HttpError(409, '历史业务必须先补绑客户集团，才能编辑销售合同草稿')
+    const completeCommercialTerms = Boolean(commercial.currency && commercial.quantity && commercial.quantityUnit && (commercial.pricingMode === 'unit_price' ? commercial.unitPrice !== null : commercial.totalAmount !== null) && commercial.taxBasis && commercial.taxRate !== null && commercial.priceBasis && commercial.paymentDays !== null && commercial.executionStartDate && commercial.executionEndDate)
+    if (contract.contractStructure === 'complete' && !completeCommercialTerms) throw new HttpError(400, '完整合同必须填写完整商业条款；如需后补报价或协议，请选择框架合同')
+    const now = new Date().toISOString()
+    Object.assign(contract, commercial, { contractNumber, signedDate, effectiveDate, expiryDate, updatedAt: now })
+    const revision = contract.revisions.find((row) => row.revisionNumber === contract.currentRevision) ?? contract.revisions.at(-1)!
+    Object.assign(revision, commercial, { contractNumber, signedDate, effectiveDate, expiryDate, status: 'draft' as const })
+    this.auditEvent('legal_contract.draft_updated', 'legal_contract', id, actor)
+    return this.legalContractView(contract)
   }
 
   async reviseLegalContract(id: string, input: ReviseLegalContractInput, actor: RicherActor, documentInput?: ContractMainDocumentInput) {
@@ -1197,6 +1329,7 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
 
   private saveExecutionBasis(contract: LegalContract, input: ExecutionBasisInput, actor: RicherActor, document: ContractEvidenceDocumentInput | undefined, existing?: ExecutionBasis) {
     if (this.deals.get(contract.dealId)!.status !== 'active') throw new HttpError(409, '已归档业务不能维护执行依据')
+    if (contract.status !== 'effective') throw new HttpError(409, '只有生效中的合同可以维护执行依据')
     if (existing && existing.entryStatus !== 'draft') throw new HttpError(409, '只有未完成的执行依据草稿可以继续编辑')
     const normalized = this.normalizeExecutionBasisInput(contract, input)
     if ([...this.executionBases.values()].some((basis) => basis.id !== existing?.id && basis.contractId === contract.id && basis.basisNumber === normalized.basisNumber)) throw new HttpError(409, '执行依据编号已存在')
@@ -1491,6 +1624,11 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
     const executions = (await this.listExecutions(actor)).filter(execution => dealIds.has(execution.dealId) && (!month || execution.executionDate.startsWith(`${month}-`)))
     const contracts = (await this.listLegalContracts(actor)).filter(contract => dealIds.has(contract.dealId))
     const amountContexts = contracts.flatMap(contract => (contract.amountItems ?? []).filter(item => !month || item.occurredOn.startsWith(`${month}-`)).map(item => ({ item, deal: this.deals.get(contract.dealId)! })))
+    const otherCostContexts = (await this.listOtherCosts(actor)).flatMap(item => {
+      if (!dealIds.has(item.dealId)) return []
+      const reportingItem = otherCostForReportingMonth(item, month)
+      return reportingItem ? [{ item: reportingItem, deal: this.deals.get(item.dealId)!, quantityUnit: this.legalContracts.get(item.saleContractId)?.quantityUnit ?? this.legalContracts.get(item.purchaseContractId)?.quantityUnit ?? '件' }] : []
+    })
     const settlements = (await this.listSettlementPeriods(actor)).filter(period => dealIds.has(period.dealId))
     const contexts = executions.map((execution) => {
       const deal = this.deals.get(execution.dealId)!
@@ -1505,11 +1643,11 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
       }
       const terms = deal.terms.find(row => row.version === execution.termsVersion)
       if (!deal.currency || !terms) throw new HttpError(409, '历史执行记录缺少冻结的条款证据')
-      return { execution, deal, currency: deal.currency, quantityUnit: this.products.get(deal.productId ?? '')?.unit ?? '件', purchasePaymentDays: terms.purchasePaymentDays, salePaymentDays: terms.salePaymentDays, ...cashBaseDates }
+      return { execution, deal, currency: deal.currency, quantityUnit: '件', purchasePaymentDays: terms.purchasePaymentDays, salePaymentDays: terms.salePaymentDays, ...cashBaseDates }
     })
     const executionIds = new Set(executions.map(execution => execution.id))
     const confirmedPeriods = settlements.filter(period => period.status === 'confirmed')
-    const currencies = new Set([...executions.map((execution) => execution.saleContractId ? this.legalContracts.get(execution.saleContractId)?.currency : this.deals.get(execution.dealId)!.currency), ...amountContexts.map(context => context.item.currency)].filter((value): value is Currency => Boolean(value)))
+    const currencies = new Set([...executions.map((execution) => execution.saleContractId ? this.legalContracts.get(execution.saleContractId)?.currency : this.deals.get(execution.dealId)!.currency), ...amountContexts.map(context => context.item.currency), ...otherCostContexts.map(context => context.item.currency)].filter((value): value is Currency => Boolean(value)))
     const currency = currencies.size > 1 ? 'MIXED' : currencies.values().next().value ?? 'CNY'
     const mixed = currency === 'MIXED'
     const sum = (selector: (execution: Execution) => string) => sumDecimals(executions.map((execution) => DecimalValue.parse(selector(execution)))).toString(2)
@@ -1519,14 +1657,15 @@ export class MemoryRicherBusinessRepository implements RicherBusinessRepository 
     const estimatedRevenueAmount = mixed ? null : sum((row) => row.profitSnapshot.revenueAmount)
     const contractAmountSummary = buildContractAmountSummary(amountContexts, currency)
     const baseContributionMarginAmount = mixed ? null : sum((row) => row.profitSnapshot.contributionMarginAmount)
-    const estimatedContributionMarginAmount = mixed ? null : DecimalValue.parse(baseContributionMarginAmount!).add(DecimalValue.parse(contractAmountSummary.contributionMarginImpactAmount ?? '0')).toString(2)
+    const otherCostAmount = mixed ? null : sumDecimals(otherCostContexts.map(context => DecimalValue.parse(context.item.effectiveAmount))).toString(2)
+    const estimatedContributionMarginAmount = mixed ? null : DecimalValue.parse(baseContributionMarginAmount!).add(DecimalValue.parse(contractAmountSummary.contributionMarginImpactAmount ?? '0')).subtract(DecimalValue.parse(otherCostAmount!)).toString(2)
     const estimatedContributionMarginRate = calculateContributionMarginRate(estimatedRevenueAmount, estimatedContributionMarginAmount)
     return {
       scope: isGlobalReader(actor) ? 'global' : 'owner', currency, estimatedRevenueAmount, estimatedPurchaseCostAmount: mixed ? null : sum((row) => row.profitSnapshot.purchaseCostAmount),
-      estimatedFreightCostAmount: mixed ? null : sum((row) => row.profitSnapshot.freightCostAmount), estimatedDirectCostAmount: mixed ? null : sum((row) => row.profitSnapshot.allocatedDirectCostAmount), estimatedContributionMarginAmount, estimatedContributionMarginRate,
-      estimatedNetReceivablePosition: mixed ? null : sumDecimals(confirmedReceivable.map((value) => DecimalValue.parse(value)).concat(confirmedPayable.map((value) => DecimalValue.parse(value).multiply(DecimalValue.parse('-1')))).concat(DecimalValue.parse(contractAmountSummary.contributionMarginImpactAmount ?? '0'))).toString(2),
+      estimatedFreightCostAmount: mixed ? null : sum((row) => row.profitSnapshot.freightCostAmount), estimatedDirectCostAmount: mixed ? null : DecimalValue.parse(sum((row) => row.profitSnapshot.allocatedDirectCostAmount)).add(DecimalValue.parse(otherCostAmount!)).toString(2), estimatedContributionMarginAmount, estimatedContributionMarginRate,
+      estimatedNetReceivablePosition: mixed ? null : sumDecimals(confirmedReceivable.map((value) => DecimalValue.parse(value)).concat(confirmedPayable.map((value) => DecimalValue.parse(value).multiply(DecimalValue.parse('-1')))).concat(DecimalValue.parse(contractAmountSummary.contributionMarginImpactAmount ?? '0')).concat(DecimalValue.parse(otherCostAmount!).multiply(DecimalValue.parse('-1')))).toString(2),
       contractAmountSummary,
-      executionCount: executions.length, fullCyclePortfolio: buildFullCyclePortfolio(deals, contracts), ...buildReportingAnalytics(contexts, amountContexts), generatedAt: new Date().toISOString(),
+      executionCount: executions.length, fullCyclePortfolio: buildFullCyclePortfolio(deals, contracts, otherCostContexts), ...buildReportingAnalytics(contexts, amountContexts, otherCostContexts), generatedAt: new Date().toISOString(),
     } satisfies ReportingSummary
   }
   async rebuildReporting(actor: RicherActor) { this.auditEvent('reporting.rebuilt', 'reporting_projection', 'all', actor); return this.reportingSummary(actor) }

@@ -51,7 +51,7 @@ describe('Richer contract recognition route', () => {
     profiles = new MemoryProfileRepository()
     storage = new MemoryDocumentStorage()
     const category = await repository.createCategory('工业原料', admin)
-    const product = await repository.createProduct({ name: '标准原料', categoryId: category.id, unit: '吨' }, admin)
+    const product = await repository.createProduct({ name: '标准原料', categoryId: category.id }, admin)
     const customer = await repository.createParty({ name: '下游公司', roles: ['customer'] }, admin)
     await repository.createParty({ name: '上游公司', roles: ['supplier'] }, admin)
     await repository.createOwnEntity({ name: '集团交易主体' }, admin)

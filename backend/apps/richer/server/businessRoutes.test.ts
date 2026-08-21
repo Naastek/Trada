@@ -21,7 +21,7 @@ describe('Richer first vertical business slice', () => {
   let ownEntityId: string
   const appFor = (actor: RicherActor, apiSettingsStore?: ApiSettingsStore) => createApp({ profileRepository: profiles, businessRepository: repository, documentStorage: storage, apiSettingsStore, auth: { authOverride: actor } })
 
-  beforeEach(async () => { repository = new MemoryRicherBusinessRepository(); storage = new MemoryDocumentStorage(); profiles = new MemoryProfileRepository(); await profiles.provision({ authUserId: sales.authUserId, displayName: sales.displayName, defaultRole: 'sales', targetIsPlatformAdmin: false, actor: admin }); const category = await repository.createCategory('工业原料', admin); productId = (await repository.createProduct({ name: '标准原料', categoryId: category.id, unit: '吨' }, admin)).id; ownEntityId = (await repository.createOwnEntity({ name: '集团交易主体', taxId: 'ENTITY-1' }, admin)).id; repository.audit.length = 0 })
+  beforeEach(async () => { repository = new MemoryRicherBusinessRepository(); storage = new MemoryDocumentStorage(); profiles = new MemoryProfileRepository(); await profiles.provision({ authUserId: sales.authUserId, displayName: sales.displayName, defaultRole: 'sales', targetIsPlatformAdmin: false, actor: admin }); const category = await repository.createCategory('工业原料', admin); productId = (await repository.createProduct({ name: '标准原料', categoryId: category.id }, admin)).id; ownEntityId = (await repository.createOwnEntity({ name: '集团交易主体', taxId: 'ENTITY-1' }, admin)).id; repository.audit.length = 0 })
 
   async function createDeal() {
     const app = appFor(admin)
@@ -31,8 +31,8 @@ describe('Richer first vertical business slice', () => {
     const carrier = (await request(app).post('/api/parties').send({ name: '物流公司', taxId: 'CAR-1', roles: ['carrier'] }).expect(201)).body.party
     const deal = (await request(app).post('/api/trade-deals').send({ productId, customerGroupId: customerGroup.id, ownerAuthUserId: sales.authUserId }).expect(201)).body.tradeDeal
     const common = { dealId: deal.id, contractStructure: 'complete' as const, ownEntityId, currency: 'CNY', quantity: '100.000', quantityUnit: '吨', taxBasis: 'tax_inclusive', paymentDays: 30, executionStartDate: '2026-08-01', executionEndDate: '2026-08-31' }
-    const purchaseContract = (await request(appFor(sales)).post('/api/legal-contracts').send({ ...common, direction: 'purchase', partyId: supplier.id, contractNumber: 'PO-BASE', unitPrice: '80', taxRate: '9', priceBasis: 'ex_works', directCosts: [{ label: '仓储费', amount: '200' }] }).expect(201)).body.legalContract
-    const saleContract = (await request(appFor(sales)).post('/api/legal-contracts').send({ ...common, direction: 'sale', partyId: customer.id, contractNumber: 'SO-BASE', pricingMode: 'total_amount', totalAmount: '10000', taxRate: '13', priceBasis: 'delivered', directCosts: [] }).expect(201)).body.legalContract
+    const purchaseContract = (await request(appFor(sales)).post('/api/legal-contracts').send({ ...common, direction: 'purchase', partyId: supplier.id, contractNumber: 'PO-BASE', unitPrice: '80', taxRate: '9', priceBasis: 'ex_works' }).expect(201)).body.legalContract
+    const saleContract = (await request(appFor(sales)).post('/api/legal-contracts').send({ ...common, direction: 'sale', partyId: customer.id, contractNumber: 'SO-BASE', pricingMode: 'total_amount', totalAmount: '10000', taxRate: '13', priceBasis: 'delivered' }).expect(201)).body.legalContract
     expect(saleContract).toMatchObject({ quantityUnit: '吨', pricingMode: 'total_amount', unitPrice: null, totalAmount: '10000.00' })
     for (const contract of [purchaseContract, saleContract]) {
       await repository.insertDocument({ fileName: `${contract.contractNumber}.pdf`, mimeType: 'application/pdf', byteSize: 10, sha256: contract.id, storageKey: contract.id, linkedType: 'legal_contract', linkedId: contract.id, ownerAuthUserId: sales.authUserId, documentKind: 'main_contract' }, sales)
@@ -49,7 +49,7 @@ describe('Richer first vertical business slice', () => {
     expect(deal.terms).toEqual([])
     await request(appFor(sales)).post(`/api/trade-deals/${deal.id}/terms`).send({}).expect(404)
     const executionResponse = await request(appFor(sales)).post('/api/executions').set('Idempotency-Key', 'exec-1').send({ dealId: deal.id, ...executionPair, executionDate: '2026-08-05', quantity: '25', reference: 'DEL-1' }).expect(201)
-    expect(executionResponse.body.execution.profitSnapshot).toMatchObject({ revenueAmount: '2500.00', purchaseCostAmount: '2000.00', allocatedDirectCostAmount: '50.00', contributionMarginAmount: '450.00' })
+    expect(executionResponse.body.execution.profitSnapshot).toMatchObject({ revenueAmount: '2500.00', purchaseCostAmount: '2000.00', allocatedDirectCostAmount: '0.00', contributionMarginAmount: '500.00' })
     const orderFile = (await request(appFor(sales)).post('/api/documents').send({ fileName: 'DEL-1.pdf', mimeType: 'application/pdf', base64: Buffer.from('%PDF-order').toString('base64'), linkedType: 'execution', linkedId: executionResponse.body.execution.id, documentKind: 'order' }).expect(201)).body.document
     expect(orderFile).toMatchObject({ linkedType: 'execution', linkedId: executionResponse.body.execution.id, documentKind: 'order' })
     await request(appFor(sales)).post('/api/documents').send({ fileName: 'wrong-order.pdf', mimeType: 'application/pdf', base64: Buffer.from('%PDF-order').toString('base64'), linkedType: 'legal_contract', linkedId: executionPair.purchaseContractId, documentKind: 'order' }).expect(400, { message: '订单文件必须关联订单执行记录' })
@@ -69,6 +69,30 @@ describe('Richer first vertical business slice', () => {
     const recreated = (await request(appFor(sales)).post('/api/contract-links').send(executionPair).expect(201)).body.contractLink
     await request(appFor(sales)).post('/api/executions').set('Idempotency-Key', 'linked-removal-guard').send({ dealId: deal.id, ...executionPair, executionDate: '2026-08-05', quantity: '1' }).expect(201)
     await request(appFor(sales)).delete(`/api/contract-links/${recreated.id}`).expect(409, { message: '该背靠背关系已有订单执行记录，不能解除' })
+  })
+
+  it('keeps other costs on the back-to-back relationship and reconciles evidence append-only', async () => {
+    const { contractLink } = await createDeal()
+    const app = appFor(sales)
+    const estimate = (await request(app).post(`/api/contract-links/${contractLink.id}/other-costs`).set('Idempotency-Key', 'route-cost-estimate').send({ costType: 'freight', label: '8 月干线运费', currency: 'CNY', entryType: 'estimate', amount: '28000', occurredOn: '2026-08-05', periodStart: '2026-08-01', periodEnd: '2026-08-31', expectedPaymentDate: '2026-09-10' }).expect(201)).body.otherCost
+    expect(estimate).toMatchObject({ contractLinkId: contractLink.id, status: 'estimated', estimatedAmount: '28000.00', effectiveAmount: '28000.00' })
+    expect((await request(appFor(otherSales)).get('/api/other-costs').expect(200)).body.otherCosts).toEqual([])
+    const source = Buffer.from('%PDF-freight-statement').toString('base64')
+    const reconciled = (await request(app).post(`/api/other-costs/${estimate.id}/reconcile`).set('Idempotency-Key', 'route-cost-actual').send({ actualAmount: '26480', occurredOn: '2026-09-02', fileName: '运费对账单.pdf', mimeType: 'application/pdf', base64: source }).expect(200)).body.otherCost
+    expect(reconciled).toMatchObject({ status: 'reconciled', estimatedAmount: '28000.00', actualAmount: '26480.00', offsetAmount: '28000.00', effectiveAmount: '26480.00' })
+    expect(reconciled.entries.map((entry: { entryType: string }) => entry.entryType)).toEqual(['estimate', 'actual', 'offset'])
+    const storedFileCount = storage.files.size
+    const replayed = (await request(app).post(`/api/other-costs/${estimate.id}/reconcile`).set('Idempotency-Key', 'route-cost-actual').send({ actualAmount: '26480', occurredOn: '2026-09-02', fileName: '运费对账单.pdf', mimeType: 'application/pdf', base64: source }).expect(200)).body.otherCost
+    expect(replayed.id).toBe(reconciled.id)
+    expect(storage.files.size).toBe(storedFileCount)
+    const directActualPayload = { costType: 'insurance', label: '实际保险费', currency: 'CNY', entryType: 'actual', amount: '800', occurredOn: '2026-09-03', fileName: '保险费凭证.pdf', mimeType: 'application/pdf', base64: source }
+    const directActual = (await request(app).post(`/api/contract-links/${contractLink.id}/other-costs`).set('Idempotency-Key', 'route-cost-direct-actual').send(directActualPayload).expect(201)).body.otherCost
+    expect(directActual).toMatchObject({ status: 'actual', actualAmount: '800.00', effectiveAmount: '800.00' })
+    const actualFileCount = storage.files.size
+    const directActualReplay = (await request(app).post(`/api/contract-links/${contractLink.id}/other-costs`).set('Idempotency-Key', 'route-cost-direct-actual').send(directActualPayload).expect(201)).body.otherCost
+    expect(directActualReplay.id).toBe(directActual.id)
+    expect(storage.files.size).toBe(actualFileCount)
+    await request(app).delete(`/api/contract-links/${contractLink.id}`).expect(409, { message: '该背靠背关系已有其他成本记录，不能解除' })
   })
 
   it('rejects back-to-back relationship writes after the business is archived', async () => {
@@ -237,10 +261,10 @@ describe('Richer first vertical business slice', () => {
     await request(app).get(`/api/documents/${document.id}/download`).expect(200).expect('Content-Type', /application\/pdf/)
     await request(appFor(otherSales)).get(`/api/documents/${document.id}/download`).expect(404)
     expect((await request(app).get('/api/reporting/summary').expect(200)).body.summary).toMatchObject({
-      scope: 'owner', executionCount: 1, estimatedContributionMarginAmount: '180.00', estimatedContributionMarginRate: '18.00',
-      portfolio: [expect.objectContaining({ dealId: deal.id, quantity: '10.000', contributionMarginAmount: '180.00', unitMargin: '18.00', health: 'healthy' })],
-      marginTrend: [{ date: '2026-08-05', currency: 'CNY', quantity: '10.000', contributionMarginAmount: '180.00', unitMargin: '18.00' }],
-      estimatedPeakCashOccupation: expect.objectContaining({ currency: 'CNY', coverage: 'partial', peakAmount: '0.00', peakDate: null }),
+      scope: 'owner', executionCount: 1, estimatedContributionMarginAmount: '200.00', estimatedContributionMarginRate: '20.00',
+      portfolio: [expect.objectContaining({ dealId: deal.id, quantity: '10.000', contributionMarginAmount: '200.00', unitMargin: '20.00', health: 'healthy' })],
+      marginTrend: [{ date: '2026-08-05', currency: 'CNY', quantity: '10.000', contributionMarginAmount: '200.00', unitMargin: '20.00' }],
+      estimatedPeakCashOccupation: expect.objectContaining({ currency: 'CNY', coverage: 'complete', peakAmount: '0.00', peakDate: null }),
     })
   })
 
@@ -271,6 +295,17 @@ describe('Richer first vertical business slice', () => {
     await request(appFor(otherSales)).get(`/api/documents/${document.id}/download`).expect(404)
   })
 
+  it('routes direct editing only to owner-visible contract drafts', async () => {
+    const { supplier, common, purchaseContract } = await createDeal()
+    const salesApp = appFor(sales)
+    const draft = (await request(salesApp).post('/api/legal-contracts').send({ ...common, direction: 'purchase', partyId: supplier.id, contractNumber: 'PO-DRAFT-ROUTE', unitPrice: '81', taxRate: '9', priceBasis: 'ex_works' }).expect(201)).body.legalContract
+    const payload = { contractNumber: 'PO-DRAFT-ROUTE-A', ownEntityId, partyId: supplier.id, currency: 'CNY', quantity: '125.000', quantityUnit: '吨', pricingMode: 'unit_price', unitPrice: '82', taxBasis: 'tax_inclusive', taxRate: '9', priceBasis: 'delivered', paymentDays: 45, executionStartDate: '2026-08-02', executionEndDate: '2026-09-01' }
+    const updated = (await request(salesApp).patch(`/api/legal-contracts/${draft.id}`).send(payload).expect(200)).body.legalContract
+    expect(updated).toMatchObject({ status: 'draft', currentRevision: 1, contractNumber: 'PO-DRAFT-ROUTE-A', quantity: '125.000', priceBasis: 'delivered' })
+    await request(appFor(otherSales)).patch(`/api/legal-contracts/${draft.id}`).send(payload).expect(404)
+    await request(salesApp).patch(`/api/legal-contracts/${purchaseContract.id}`).send(payload).expect(409, { message: '只有录入草稿可以直接编辑' })
+  })
+
   it('routes execution bases, legal cutoff evidence, and separately reported contract amounts', async () => {
     const { purchaseContract } = await createDeal()
     const source = Buffer.from('%PDF-evidence').toString('base64')
@@ -298,6 +333,7 @@ describe('Richer first vertical business slice', () => {
     await request(appFor(finance)).post(`/api/legal-contracts/${contract.id}/activate`).expect(200)
     await request(salesApp).post(`/api/legal-contracts/${contract.id}/deactivate`).expect(403)
     expect((await request(appFor(finance)).post(`/api/legal-contracts/${contract.id}/deactivate`).expect(200)).body.legalContract).toMatchObject({ status: 'archived' })
+    await request(salesApp).post(`/api/legal-contracts/${contract.id}/execution-bases`).send({ basisNumber: 'SO-ARCHIVED-PRICE', sourceType: 'quotation', saveAsDraft: true, fileName: 'archived-price.pdf', mimeType: 'application/pdf', base64: Buffer.from('%PDF-archived-price').toString('base64') }).expect(409, { message: '只有生效中的合同可以维护执行依据' })
     expect((await request(appFor(finance)).post(`/api/legal-contracts/${contract.id}/activate`).expect(200)).body.legalContract).toMatchObject({ status: 'effective' })
     expect(repository.audit).toContainEqual(expect.objectContaining({ action: 'legal_contract.deactivated', targetId: contract.id }))
     expect(repository.audit).toContainEqual(expect.objectContaining({ action: 'legal_contract.reactivated', targetId: contract.id }))
@@ -322,15 +358,17 @@ describe('Richer first vertical business slice', () => {
     await request(app).patch(`/api/parties/${customer.id}`).send({ name: '抬头测试客户华东公司', taxId: 'TITLE-ROUTE-1', customerGroupId: group.id, roles: ['customer'], status: 'active' }).expect(200)
     const category = (await request(app).post('/api/categories').send({ name: '精矿' }).expect(201)).body.category
     const entity = (await request(app).post('/api/own-entities').send({ name: '上海自有贸易有限公司', shortName: '上海自营', taxId: '91310000TEST' }).expect(201)).body.ownEntity
-    await request(app).post('/api/products').send({ code: 'CU-001', name: '手工编号产品', categoryId: category.id, unit: '吨' }).expect(400, { message: '产品编号由系统自动生成，不能手动填写或修改' })
-    const product = (await request(app).post('/api/products').send({ name: '标准铜精矿', categoryId: category.id, specification: 'Cu 25%', unit: '吨' }).expect(201)).body.product
+    await request(app).post('/api/products').send({ code: 'CU-001', name: '手工编号产品', categoryId: category.id }).expect(400, { message: '产品编号由系统自动生成，不能手动填写或修改' })
+    await request(app).post('/api/products').send({ name: '旧版单位产品', categoryId: category.id, unit: '吨' }).expect(400, { message: '产品不再维护计量单位，请在合同中填写' })
+    const product = (await request(app).post('/api/products').send({ name: '标准铜精矿', categoryId: category.id, specification: 'Cu 25%' }).expect(201)).body.product
     expect(product.code).toMatch(/^PRD-\d{6}$/)
     expect((await request(app).get('/api/own-entities').expect(200)).body.ownEntities).toContainEqual(expect.objectContaining({ id: entity.id, shortName: '上海自营' }))
-    expect((await request(app).get('/api/products').expect(200)).body.products).toEqual(expect.arrayContaining([expect.objectContaining({ id: product.id, categoryId: category.id, unit: '吨' })]))
-    await request(app).patch(`/api/products/${product.id}`).send({ code: 'CU-002', name: '标准铜精矿', categoryId: category.id, specification: 'Cu 26%', unit: '吨', status: 'active' }).expect(400, { message: '产品编号由系统自动生成，不能手动填写或修改' })
-    expect((await request(app).patch(`/api/products/${product.id}`).send({ name: '标准铜精矿', categoryId: category.id, specification: 'Cu 26%', unit: '吨', status: 'active' }).expect(200)).body.product.code).toBe(product.code)
+    expect((await request(app).get('/api/products').expect(200)).body.products).toEqual(expect.arrayContaining([expect.not.objectContaining({ unit: expect.anything() })]))
+    await request(app).patch(`/api/products/${product.id}`).send({ code: 'CU-002', name: '标准铜精矿', categoryId: category.id, specification: 'Cu 26%', status: 'active' }).expect(400, { message: '产品编号由系统自动生成，不能手动填写或修改' })
+    await request(app).patch(`/api/products/${product.id}`).send({ name: '标准铜精矿', categoryId: category.id, specification: 'Cu 26%', unit: '吨', status: 'active' }).expect(400, { message: '产品不再维护计量单位，请在合同中填写' })
+    expect((await request(app).patch(`/api/products/${product.id}`).send({ name: '标准铜精矿', categoryId: category.id, specification: 'Cu 26%', status: 'active' }).expect(200)).body.product.code).toBe(product.code)
     await request(app).patch(`/api/own-entities/${entity.id}`).send({ name: '上海自有贸易有限公司', shortName: '上海主体', taxId: '91310000TEST', status: 'inactive' }).expect(200)
-    await request(appFor(sales)).post('/api/products').send({ code: 'NO-AUTH', name: '无权限产品', categoryId: category.id, unit: '吨' }).expect(403)
+    await request(appFor(sales)).post('/api/products').send({ code: 'NO-AUTH', name: '无权限产品', categoryId: category.id }).expect(403)
   })
 
   it('requires PassAuth for every public business route', async () => {

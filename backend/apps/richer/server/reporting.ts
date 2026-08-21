@@ -8,6 +8,7 @@ import type {
   FullCycleProjectionRow,
   LegalContract,
   MarginTrendPoint,
+  OtherCostItem,
   PortfolioHealthRow,
   ReportingContractAmountSummary,
   SettlementPeriod,
@@ -30,6 +31,12 @@ export type ReportingExecutionContext = {
 export type ReportingContractAmountContext = {
   item: ContractAmountItem
   deal: TradeDeal
+}
+
+export type ReportingOtherCostContext = {
+  item: OtherCostItem
+  deal: TradeDeal
+  quantityUnit: string
 }
 
 export function buildContractAmountSummary(contexts: ReportingContractAmountContext[], fallbackCurrency: Currency | 'MIXED' = 'CNY'): ReportingContractAmountSummary {
@@ -213,7 +220,7 @@ export function calculateEstimatedPeakCashOccupation(contexts: ReportingExecutio
   }
 }
 
-export function buildReportingAnalytics(contexts: ReportingExecutionContext[], contractAmounts: ReportingContractAmountContext[] = []) {
+export function buildReportingAnalytics(contexts: ReportingExecutionContext[], contractAmounts: ReportingContractAmountContext[] = [], otherCosts: ReportingOtherCostContext[] = []) {
   const portfolioBuckets = new Map<string, ReportingExecutionContext[]>()
   const cashBuckets = new Map<string, ReportingExecutionContext[]>()
   const trendBuckets = new Map<string, ReportingExecutionContext[]>()
@@ -232,8 +239,9 @@ export function buildReportingAnalytics(contexts: ReportingExecutionContext[], c
     const revenue = sum(rows.map(({ execution }) => execution.profitSnapshot.revenueAmount))
     const purchase = sum(rows.map(({ execution }) => execution.profitSnapshot.purchaseCostAmount))
     const freight = sum(rows.map(({ execution }) => execution.profitSnapshot.freightCostAmount))
-    const direct = sum(rows.map(({ execution }) => execution.profitSnapshot.allocatedDirectCostAmount))
-    const margin = sum(rows.map(({ execution }) => execution.profitSnapshot.contributionMarginAmount))
+    const relationshipCosts = sum(otherCosts.filter(context => context.deal.id === first.deal.id && context.item.currency === first.currency && context.quantityUnit === first.quantityUnit).map(context => context.item.effectiveAmount))
+    const direct = sum(rows.map(({ execution }) => execution.profitSnapshot.allocatedDirectCostAmount)).add(relationshipCosts)
+    const margin = sum(rows.map(({ execution }) => execution.profitSnapshot.contributionMarginAmount)).subtract(relationshipCosts)
     const marginRate = marginRateAmount(margin, revenue)
     const cashContexts = cashBuckets.get(`${first.deal.id}\u0000${first.currency}`) ?? rows
     const cash = first.currency === 'CNY' ? calculateEstimatedPeakCashOccupation(cashContexts, contractAmounts.filter(context => context.deal.id === first.deal.id)) : null
@@ -304,7 +312,7 @@ function contractAmount(contract: LegalContract) {
   return contract.unitPrice ? DecimalValue.parse(contract.quantity).multiply(DecimalValue.parse(contract.unitPrice)) : null
 }
 
-export function buildFullCyclePortfolio(deals: TradeDeal[], contracts: LegalContract[]): FullCycleProjectionRow[] {
+export function buildFullCyclePortfolio(deals: TradeDeal[], contracts: LegalContract[], otherCosts: ReportingOtherCostContext[] = []): FullCycleProjectionRow[] {
   const visibleDeals = new Map(deals.map(deal => [deal.id, deal]))
   const buckets = new Map<string, LegalContract[]>()
   for (const contract of contracts) {
@@ -323,7 +331,8 @@ export function buildFullCyclePortfolio(deals: TradeDeal[], contracts: LegalCont
     const saleAmounts = sales.map(contractAmount)
     const purchaseCost = purchases.length > 0 && purchaseAmounts.every((amount): amount is DecimalValue => amount !== null) ? sumDecimals(purchaseAmounts) : null
     const revenue = sales.length > 0 && saleAmounts.every((amount): amount is DecimalValue => amount !== null) ? sumDecimals(saleAmounts) : null
-    const direct = sumDecimals(rows.flatMap(row => row.directCosts.map(cost => DecimalValue.parse(cost.amount))))
+    const relationshipCosts = otherCosts.filter(context => context.deal.id === deal.id && context.item.currency === first.currency && context.quantityUnit === first.quantityUnit).map(context => DecimalValue.parse(context.item.effectiveAmount))
+    const direct = sumDecimals([...rows.flatMap(row => row.directCosts.map(cost => DecimalValue.parse(cost.amount))), ...relationshipCosts])
     const margin = revenue && purchaseCost ? revenue.subtract(purchaseCost).subtract(direct) : null
     const marginRate = margin && revenue ? marginRateAmount(margin, revenue) : null
     const notes: string[] = []

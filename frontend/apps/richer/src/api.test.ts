@@ -79,6 +79,14 @@ describe('Richer API adapter', () => {
     await richerApi.deleteLegalContract('lc-1')
     expect(fetch).toHaveBeenNthCalledWith(5, '/trada/richer/api/legal-contracts/lc-1', expect.objectContaining({ method: 'DELETE' }))
   })
+  it('updates an editable contract draft through the dedicated PATCH endpoint', async () => {
+    const fetch = vi.fn(() => json({ legalContract: { id: 'lc-1', contractNumber: 'PO-001-A', status: 'draft' } }))
+    vi.stubGlobal('fetch', fetch)
+    const { richerApi } = await import('./api')
+    const payload = { contractNumber: 'PO-001-A', ownEntityId: 'entity-1', partyId: 'supplier-1', currency: 'CNY' as const, quantity: '100.000', quantityUnit: '吨', pricingMode: 'unit_price' as const, unitPrice: '100.000000', taxBasis: 'tax_inclusive' as const, taxRate: '13.00', priceBasis: 'delivered' as const, paymentDays: 30, executionStartDate: '2026-08-01', executionEndDate: '2026-08-31' }
+    await expect(richerApi.updateDraftLegalContract('lc-1', payload)).resolves.toMatchObject({ contractNumber: 'PO-001-A', status: 'draft' })
+    expect(fetch).toHaveBeenCalledWith('/trada/richer/api/legal-contracts/lc-1', expect.objectContaining({ method: 'PATCH', body: JSON.stringify(payload) }))
+  })
   it('lists, creates, and deletes explicit back-to-back contract relationships', async () => {
     const fetch = vi.fn((_input: RequestInfo | URL, init?: RequestInit) => {
       if (init?.method === 'POST') return json({ contractLink: { id: 'cl-1', dealId: 'd-1', purchaseContractId: 'pc-1', saleContractId: 'sc-1' } }, 201)
@@ -93,6 +101,15 @@ describe('Richer API adapter', () => {
     expect(fetch).toHaveBeenNthCalledWith(1, '/trada/richer/api/contract-links', expect.any(Object))
     expect(fetch).toHaveBeenNthCalledWith(2, '/trada/richer/api/contract-links', expect.objectContaining({ method: 'POST', body: JSON.stringify({ purchaseContractId: 'pc-1', saleContractId: 'sc-1' }) }))
     expect(fetch).toHaveBeenNthCalledWith(3, '/trada/richer/api/contract-links/cl-1', expect.objectContaining({ method: 'DELETE' }))
+  })
+  it('appends relationship other costs and reconciles them with evidence', async () => {
+    const fetch = vi.fn((input: RequestInfo | URL) => String(input).endsWith('/reconcile') ? json({ otherCost: { id: 'cost-1', status: 'reconciled' } }) : json({ otherCost: { id: 'cost-1', status: 'estimated' } }, 201))
+    vi.stubGlobal('fetch', fetch)
+    const { richerApi } = await import('./api')
+    await richerApi.createOtherCost('link-1', { costType: 'freight', label: '8 月干线运费', currency: 'CNY', entryType: 'estimate', amount: '28000', occurredOn: '2026-08-05' }, 'estimate-1')
+    await richerApi.reconcileOtherCost('cost-1', { actualAmount: '26480', occurredOn: '2026-09-02', fileName: '运费对账单.pdf', mimeType: 'application/pdf', base64: 'YWJj' }, 'actual-1')
+    expect(fetch).toHaveBeenNthCalledWith(1, '/trada/richer/api/contract-links/link-1/other-costs', expect.objectContaining({ method: 'POST', headers: expect.any(Headers), body: JSON.stringify({ costType: 'freight', label: '8 月干线运费', currency: 'CNY', entryType: 'estimate', amount: '28000', occurredOn: '2026-08-05', idempotencyKey: 'estimate-1' }) }))
+    expect(fetch).toHaveBeenNthCalledWith(2, '/trada/richer/api/other-costs/cost-1/reconcile', expect.objectContaining({ method: 'POST', headers: expect.any(Headers), body: JSON.stringify({ actualAmount: '26480', occurredOn: '2026-09-02', fileName: '运费对账单.pdf', mimeType: 'application/pdf', base64: 'YWJj', idempotencyKey: 'actual-1' }) }))
   })
   it('creates customer groups as the business rollup identity', async () => {
     const fetch = vi.fn(() => json({ customerGroup: { id: 'group-1', name: '华东客户集团' } }, 201)); vi.stubGlobal('fetch', fetch)

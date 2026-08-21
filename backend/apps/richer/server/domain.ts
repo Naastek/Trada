@@ -13,7 +13,7 @@ export type PartyRole = 'customer' | 'supplier' | 'carrier'
 export type Currency = 'CNY' | 'USD' | 'HKD' | 'EUR'
 export type Category = { id: string; name: string; status: 'active' | 'inactive' }
 export type OwnEntity = { id: string; name: string; shortName: string | null; taxId: string | null; status: 'active' | 'inactive'; createdAt: string; updatedAt: string }
-export type Product = { id: string; code: string; name: string; categoryId: string; specification: string | null; unit: string; status: 'active' | 'inactive'; createdAt: string; updatedAt: string }
+export type Product = { id: string; code: string; name: string; categoryId: string; specification: string | null; status: 'active' | 'inactive'; createdAt: string; updatedAt: string }
 export type CustomerGroup = { id: string; name: string; status: 'active' | 'inactive'; createdAt: string; updatedAt: string }
 export type Party = {
   id: string
@@ -241,6 +241,43 @@ export type ContractLink = {
   saleContractId: string
   createdByAuthUserId: string
   createdAt: string
+}
+
+export type OtherCostType = 'freight' | 'warehousing' | 'handling' | 'customs' | 'inspection' | 'insurance' | 'commission' | 'other'
+export type OtherCostEntry = {
+  id: string
+  costItemId: string
+  entryType: 'estimate' | 'actual' | 'offset'
+  amount: string
+  occurredOn: string
+  evidenceDocumentId: string | null
+  notes: string
+  createdByAuthUserId: string
+  createdAt: string
+}
+export type OtherCostItem = {
+  id: string
+  contractLinkId: string
+  dealId: string
+  purchaseContractId: string
+  saleContractId: string
+  costType: OtherCostType
+  label: string
+  currency: Currency
+  periodStart: string | null
+  periodEnd: string | null
+  expectedPaymentDate: string | null
+  notes: string
+  entries: OtherCostEntry[]
+  estimatedAmount: string
+  actualAmount: string
+  offsetAmount: string
+  effectiveAmount: string
+  varianceAmount: string | null
+  status: 'estimated' | 'actual' | 'reconciled'
+  createdByAuthUserId: string
+  createdAt: string
+  updatedAt: string
 }
 
 export type Execution = {

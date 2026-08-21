@@ -9,13 +9,16 @@ import type {
   CreateExecutionInput,
   CreateFreightInput,
   CreateLegalContractInput,
+  CreateOtherCostInput,
   CreatePartyInput,
   CreateSettlementPeriodInput,
   CreateTradeDealInput,
   CustomerGroupInput,
   ExecutionBasisInput,
   ReviseLegalContractInput,
+  ReconcileOtherCostInput,
   RicherBusinessRepository,
+  UpdateDraftLegalContractInput,
   UpdatePartyInput,
   UpdateTradeDealInput,
 } from './businessRepository.js'
@@ -134,7 +137,8 @@ function parseOwnEntity(value: unknown, requireStatus = false) {
 function parseProduct(value: unknown, requireStatus = false) {
   const body = objectValue(value)
   if (body.code !== undefined) throw new HttpError(400, '产品编号由系统自动生成，不能手动填写或修改')
-  return { name: stringValue(body.name, 'name', { max: 200 })!, categoryId: stringValue(body.categoryId, 'categoryId', { max: 120 })!, specification: stringValue(body.specification, 'specification', { required: false, max: 200 }), unit: stringValue(body.unit, 'unit', { max: 40 })!, ...(requireStatus ? { status: enumValue(body.status, 'status', ['active', 'inactive'] as const) } : {}) }
+  if (body.unit !== undefined) throw new HttpError(400, '产品不再维护计量单位，请在合同中填写')
+  return { name: stringValue(body.name, 'name', { max: 200 })!, categoryId: stringValue(body.categoryId, 'categoryId', { max: 120 })!, specification: stringValue(body.specification, 'specification', { required: false, max: 200 }), ...(requireStatus ? { status: enumValue(body.status, 'status', ['active', 'inactive'] as const) } : {}) }
 }
 
 function parseDeal(value: unknown): CreateTradeDealInput {
@@ -172,14 +176,7 @@ function optionalDecimal(value: unknown, field: string, scale: number, positive 
 function parseExecutionBasis(value: unknown): ExecutionBasisInput {
   const body = objectValue(value)
   if (body.saveAsDraft !== undefined && typeof body.saveAsDraft !== 'boolean') throw new HttpError(400, 'saveAsDraft 必须是布尔值')
-  let directCosts: ExecutionBasisInput['directCosts']
-  if (body.directCosts !== undefined) {
-    if (!Array.isArray(body.directCosts)) throw new HttpError(400, 'directCosts 必须是数组')
-    directCosts = body.directCosts.map((entry) => {
-      const cost = objectValue(entry, 'directCosts[]')
-      return { label: stringValue(cost.label, 'directCosts.label', { max: 80 })!, amount: decimalString(cost.amount, 'directCosts.amount', 2, { nonNegative: true }) }
-    })
-  }
+  if (body.directCosts !== undefined) throw new HttpError(400, '其他成本不属于合同执行依据，请在背靠背关系中追加')
   return {
     basisNumber: stringValue(body.basisNumber, 'basisNumber', { max: 120 })!,
     sourceType: enumValue(body.sourceType, 'sourceType', ['contract', 'quotation', 'addendum', 'confirmed_order'] as const),
@@ -197,7 +194,6 @@ function parseExecutionBasis(value: unknown): ExecutionBasisInput {
     taxRate: optionalDecimal(body.taxRate, 'taxRate', 2),
     priceBasis: body.priceBasis === undefined || body.priceBasis === null || body.priceBasis === '' ? undefined : enumValue(body.priceBasis, 'priceBasis', ['delivered', 'ex_works'] as const),
     paymentDays: body.paymentDays === undefined || body.paymentDays === null || body.paymentDays === '' ? undefined : integerValue(body.paymentDays, 'paymentDays', 0, 3650),
-    directCosts,
     priceStartDate: optionalDate(body.priceStartDate, 'priceStartDate'),
     priceEndDate: optionalDate(body.priceEndDate, 'priceEndDate'),
     changeReason: stringValue(body.changeReason, 'changeReason', { required: false, max: 500 }),
@@ -243,6 +239,11 @@ function parseLegalContract(value: unknown): CreateLegalContractInput {
   return { dealId: stringValue(body.dealId, 'dealId')!, direction: enumValue(body.direction, 'direction', ['purchase', 'sale'] as const), contractStructure: enumValue(body.contractStructure, 'contractStructure', ['complete', 'framework'] as const), contractNumber: stringValue(body.contractNumber, 'contractNumber', { max: 120 })!, ...parseContractCommercial(body, true), signedDate: body.signedDate === undefined || body.signedDate === null || body.signedDate === '' ? undefined : dateString(body.signedDate, 'signedDate'), effectiveDate: body.effectiveDate === undefined || body.effectiveDate === null || body.effectiveDate === '' ? undefined : dateString(body.effectiveDate, 'effectiveDate'), expiryDate: body.expiryDate === undefined || body.expiryDate === null || body.expiryDate === '' ? undefined : dateString(body.expiryDate, 'expiryDate') }
 }
 
+function parseDraftLegalContract(value: unknown): UpdateDraftLegalContractInput {
+  const body = objectValue(value)
+  return { contractNumber: stringValue(body.contractNumber, 'contractNumber', { max: 120 })!, ...parseContractCommercial(body, true), signedDate: optionalDate(body.signedDate, 'signedDate'), effectiveDate: optionalDate(body.effectiveDate, 'effectiveDate'), expiryDate: optionalDate(body.expiryDate, 'expiryDate') }
+}
+
 function parseContractRevision(value: unknown): ReviseLegalContractInput {
   const body = objectValue(value)
   return { amendmentType: enumValue(body.amendmentType, 'amendmentType', ['administrative', 'content_update', 'renewal', 'termination'] as const), changeReason: stringValue(body.changeReason, 'changeReason', { max: 500 })!, contractNumber: stringValue(body.contractNumber, 'contractNumber', { max: 120 })!, ...parseContractCommercial(body, false), signedDate: body.signedDate ? dateString(body.signedDate, 'signedDate') : undefined, effectiveDate: body.effectiveDate ? dateString(body.effectiveDate, 'effectiveDate') : undefined, expiryDate: body.expiryDate ? dateString(body.expiryDate, 'expiryDate') : undefined }
@@ -261,10 +262,7 @@ function parseContractCommercial(body: Record<string, unknown>, requiredFields: 
     if (pricingMode === 'unit_price' && missing(body.unitPrice)) throw new HttpError(400, 'unitPrice 不能为空')
     if (pricingMode === 'total_amount' && missing(body.totalAmount)) throw new HttpError(400, 'totalAmount 不能为空')
   }
-  const directCosts = missing(body.directCosts) ? undefined : (() => {
-    if (!Array.isArray(body.directCosts)) throw new HttpError(400, 'directCosts 必须是数组')
-    return body.directCosts.map((entry) => { const cost = objectValue(entry, 'directCosts[]'); return { label: stringValue(cost.label, 'directCosts.label', { max: 80 })!, amount: decimalString(cost.amount, 'directCosts.amount', 2, { nonNegative: true }) } })
-  })()
+  if (!missing(body.directCosts)) throw new HttpError(400, '其他成本不属于合同内容，请在背靠背关系中追加')
   const result: Record<string, unknown> = {}
   if (requiredFields || !missing(body.ownEntityId)) result.ownEntityId = stringValue(body.ownEntityId, 'ownEntityId')!
   if (requiredFields || !missing(body.partyId)) result.partyId = stringValue(body.partyId, 'partyId')!
@@ -281,8 +279,35 @@ function parseContractCommercial(body: Record<string, unknown>, requiredFields: 
   if (!missing(body.paymentDays)) result.paymentDays = integerValue(body.paymentDays, 'paymentDays', 0, 3650)
   if (!missing(body.executionStartDate)) result.executionStartDate = dateString(body.executionStartDate, 'executionStartDate')
   if (!missing(body.executionEndDate)) result.executionEndDate = dateString(body.executionEndDate, 'executionEndDate')
-  if (directCosts !== undefined) result.directCosts = directCosts
   return result
+}
+
+function parseOtherCost(request: express.Request): CreateOtherCostInput {
+  const body = objectValue(request.body)
+  return {
+    costType: enumValue(body.costType, 'costType', ['freight', 'warehousing', 'handling', 'customs', 'inspection', 'insurance', 'commission', 'other'] as const),
+    label: stringValue(body.label, 'label', { max: 120 })!,
+    currency: enumValue(body.currency, 'currency', ['CNY', 'USD', 'HKD', 'EUR'] as const),
+    entryType: enumValue(body.entryType, 'entryType', ['estimate', 'actual'] as const),
+    amount: decimalString(body.amount, 'amount', 2, { nonNegative: true }),
+    occurredOn: dateString(body.occurredOn, 'occurredOn'),
+    periodStart: optionalDate(body.periodStart, 'periodStart'),
+    periodEnd: optionalDate(body.periodEnd, 'periodEnd'),
+    expectedPaymentDate: optionalDate(body.expectedPaymentDate, 'expectedPaymentDate'),
+    notes: stringValue(body.notes, 'notes', { required: false, max: 1000 }),
+    idempotencyKey: idempotencyKey(request, body),
+  }
+}
+
+function parseOtherCostReconciliation(request: express.Request): ReconcileOtherCostInput {
+  const body = objectValue(request.body)
+  return {
+    actualAmount: decimalString(body.actualAmount, 'actualAmount', 2, { nonNegative: true }),
+    occurredOn: dateString(body.occurredOn, 'occurredOn'),
+    expectedPaymentDate: optionalDate(body.expectedPaymentDate, 'expectedPaymentDate'),
+    notes: stringValue(body.notes, 'notes', { required: false, max: 1000 }),
+    idempotencyKey: idempotencyKey(request, body),
+  }
 }
 
 function parseConfirm(request: express.Request): ConfirmSettlementInput {
@@ -410,6 +435,55 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
     await repository.deleteContractLink(requiredString(request.params.id, 'id'), requireRicherActor(request))
     response.status(204).end()
   })
+  router.get('/other-costs', async (request: RicherAuthenticatedRequest, response) => response.json({ otherCosts: await repository.listOtherCosts(requireRicherActor(request), {
+    dealId: typeof request.query.dealId === 'string' ? request.query.dealId : undefined,
+    contractLinkId: typeof request.query.contractLinkId === 'string' ? request.query.contractLinkId : undefined,
+  }) }))
+  router.post('/contract-links/:id/other-costs', async (request: RicherAuthenticatedRequest, response) => {
+    const actor = requireRicherActor(request)
+    const body = objectValue(request.body)
+    const input = parseOtherCost(request)
+    const base64 = stringValue(body.base64, 'base64', { required: false, max: 14_000_000 })
+    if (input.entryType === 'actual' && !base64) throw new HttpError(400, '登记实际成本必须上传对账单或费用凭证')
+    let stored: Awaited<ReturnType<DocumentStorage['save']>> | undefined
+    try {
+      const document = base64 ? {
+        fileName: stringValue(body.fileName, 'fileName', { max: 255 })!,
+        mimeType: enumValue(body.mimeType, 'mimeType', ['application/pdf', 'image/png', 'image/jpeg'] as const),
+        documentKind: 'supporting' as const,
+      } : undefined
+      if (base64 && document) stored = await storage.save({ base64, mimeType: document.mimeType })
+      const result = await repository.createOtherCost(requiredString(request.params.id, 'id'), input, actor, document && stored ? { ...document, ...stored } : undefined)
+      if (result.replayed && stored) {
+        await storage.remove(stored.storageKey)
+        stored = undefined
+      }
+      response.status(201).json({ otherCost: result.otherCost })
+    } catch (error) {
+      if (stored) await storage.remove(stored.storageKey).catch(() => undefined)
+      throw error
+    }
+  })
+  router.post('/other-costs/:id/reconcile', async (request: RicherAuthenticatedRequest, response) => {
+    const actor = requireRicherActor(request)
+    const body = objectValue(request.body)
+    const input = parseOtherCostReconciliation(request)
+    const base64 = stringValue(body.base64, 'base64', { max: 14_000_000 })!
+    const fileName = stringValue(body.fileName, 'fileName', { max: 255 })!
+    const mimeType = enumValue(body.mimeType, 'mimeType', ['application/pdf', 'image/png', 'image/jpeg'] as const)
+    let stored: Awaited<ReturnType<DocumentStorage['save']>> | undefined = await storage.save({ base64, mimeType })
+    try {
+      const result = await repository.reconcileOtherCost(requiredString(request.params.id, 'id'), input, actor, { fileName, mimeType, documentKind: 'supporting', ...stored })
+      if (result.replayed) {
+        await storage.remove(stored.storageKey)
+        stored = undefined
+      }
+      response.json({ otherCost: result.otherCost })
+    } catch (error) {
+      if (stored) await storage.remove(stored.storageKey).catch(() => undefined)
+      throw error
+    }
+  })
   router.post('/contract-recognitions', async (request: RicherAuthenticatedRequest, response) => {
     const actor = requireRicherActor(request)
     if (!await recognitionIsConfigured(contractRecognizer)) throw new HttpError(503, '千问合同识别尚未配置')
@@ -450,6 +524,7 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
     response.json({ recognition: { ...recognition, fields: aligned.fields, dealId, direction, documentType, input, matches: { ownEntityId: matches.ownEntityId, partyId: matches.partyId, partyMatchStatus: matches.partyMatchStatus }, warnings: [...new Set([...recognition.warnings, ...(documentImages ? ['视觉模型证据来自合同页面，回填前请对照原件核对'] : []), ...(aligned.corrected ? ['已根据自有主体资料校正签约双方'] : []), ...matches.warnings])] } })
   })
   router.post('/legal-contracts', async (request: RicherAuthenticatedRequest, response) => response.status(201).json({ legalContract: await repository.createLegalContract(parseLegalContract(request.body), requireRicherActor(request)) }))
+  router.patch('/legal-contracts/:id', async (request: RicherAuthenticatedRequest, response) => response.json({ legalContract: await repository.updateDraftLegalContract(requiredString(request.params.id, 'id'), parseDraftLegalContract(request.body), requireRicherActor(request)) }))
   router.post('/legal-contracts/:id/revisions', async (request: RicherAuthenticatedRequest, response) => {
     const actor = requireRicherActor(request); const body = objectValue(request.body); const input = parseContractRevision(body); if (input.amendmentType === 'termination') requireSettlement(actor)
     const base64 = stringValue(body.base64, 'base64', { required: false, max: 14_000_000 })

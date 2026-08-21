@@ -40,7 +40,7 @@ export const ownEntities = pgTable('own_entities', {
 }, (table) => [uniqueIndex('uq_own_entities_name').on(table.name), uniqueIndex('uq_own_entities_tax_id').on(table.taxId).where(sql`${table.taxId} is not null`), check('chk_own_entities_status', sql`${table.status} in ('active', 'inactive')`)])
 
 export const products = pgTable('products', {
-  id: text('id').primaryKey(), code: text('code').notNull(), name: text('name').notNull(), categoryId: text('category_id').notNull().references(() => categories.id), specification: text('specification'), unit: text('unit').notNull(), status: text('status').notNull().default('active'), ...timestamps,
+  id: text('id').primaryKey(), code: text('code').notNull(), name: text('name').notNull(), categoryId: text('category_id').notNull().references(() => categories.id), specification: text('specification'), unit: text('unit').notNull().default(''), status: text('status').notNull().default('active'), ...timestamps,
 }, (table) => [uniqueIndex('uq_products_code').on(table.code), index('idx_products_category').on(table.categoryId), index('idx_products_status').on(table.status), check('chk_products_status', sql`${table.status} in ('active', 'inactive')`)])
 
 export const tradeDeals = pgTable('trade_deals', {
@@ -124,6 +124,44 @@ export const contractLinks = pgTable('contract_links', {
   foreignKey({ name: 'fk_contract_links_purchase_deal', columns: [table.dealId, table.purchaseContractId], foreignColumns: [legalContracts.dealId, legalContracts.id] }),
   foreignKey({ name: 'fk_contract_links_sale_deal', columns: [table.dealId, table.saleContractId], foreignColumns: [legalContracts.dealId, legalContracts.id] }),
   check('chk_contract_links_distinct', sql`${table.purchaseContractId} <> ${table.saleContractId}`),
+])
+
+export const otherCostItems = pgTable('other_cost_items', {
+  id: text('id').primaryKey(),
+  contractLinkId: text('contract_link_id').notNull().references(() => contractLinks.id),
+  costType: text('cost_type').notNull(),
+  label: text('label').notNull(),
+  currency: text('currency').notNull(),
+  periodStart: date('period_start'),
+  periodEnd: date('period_end'),
+  expectedPaymentDate: date('expected_payment_date'),
+  notes: text('notes').notNull().default(''),
+  createdByAuthUserId: text('created_by_auth_user_id').notNull(),
+  ...timestamps,
+}, (table) => [
+  index('idx_other_cost_items_link').on(table.contractLinkId),
+  index('idx_other_cost_items_type').on(table.costType),
+  check('chk_other_cost_items_type', sql`${table.costType} in ('freight', 'warehousing', 'handling', 'customs', 'inspection', 'insurance', 'commission', 'other')`),
+  check('chk_other_cost_items_currency', sql`${table.currency} in ('CNY', 'USD', 'HKD', 'EUR')`),
+  check('chk_other_cost_items_dates', sql`${table.periodStart} is null or ${table.periodEnd} is null or ${table.periodEnd} >= ${table.periodStart}`),
+])
+
+export const otherCostEntries = pgTable('other_cost_entries', {
+  id: text('id').primaryKey(),
+  costItemId: text('cost_item_id').notNull().references(() => otherCostItems.id),
+  entryType: text('entry_type').notNull(),
+  amount: numeric('amount', { precision: 18, scale: 2 }).notNull(),
+  occurredOn: date('occurred_on').notNull(),
+  evidenceDocumentId: text('evidence_document_id'),
+  notes: text('notes').notNull().default(''),
+  createdByAuthUserId: text('created_by_auth_user_id').notNull(),
+  idempotencyKey: text('idempotency_key').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => [
+  index('idx_other_cost_entries_item').on(table.costItemId),
+  uniqueIndex('uq_other_cost_entries_idempotency').on(table.costItemId, table.idempotencyKey, table.entryType),
+  check('chk_other_cost_entries_type', sql`${table.entryType} in ('estimate', 'actual', 'offset')`),
+  check('chk_other_cost_entries_amount', sql`${table.amount} >= 0`),
 ])
 
 export const directCosts = pgTable('direct_costs', {
