@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 
 export const SESSION_IDLE_TIMEOUT_MS = 60 * 60 * 1000
 export const SESSION_KEEPALIVE_INTERVAL_MS = 10 * 60 * 1000
+export const SESSION_REVOKED_EVENT = 'trada:session-revoked'
+export const SESSION_REVOKED_STORAGE_KEY = 'trada:session-revoked-at'
 
 const ACTIVITY_EVENT_NAMES = ['pointerdown', 'click', 'keydown', 'wheel', 'touchstart'] as const
 const SESSION_EXPIRED_ALLOW_SELECTOR = '[data-session-expired-allow="true"]'
@@ -31,6 +33,18 @@ function stopExpiredInteraction(event: Event) {
 
   if (typeof event.stopImmediatePropagation === 'function') {
     event.stopImmediatePropagation()
+  }
+}
+
+export function notifySessionRevoked() {
+  if (typeof window === 'undefined') return
+
+  window.dispatchEvent(new window.Event(SESSION_REVOKED_EVENT))
+  try {
+    const nonce = globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2)
+    window.localStorage.setItem(SESSION_REVOKED_STORAGE_KEY, `${Date.now()}:${nonce}`)
+  } catch {
+    // Storage can be unavailable in restricted browser modes; the current-tab event still applies.
   }
 }
 
@@ -83,6 +97,16 @@ export function useIdleSessionGuard({
       clearIdleTimer()
       expiredRef.current = true
       setSessionExpired(true)
+    }
+
+    function handleAppSessionExpired() {
+      notifySessionRevoked()
+    }
+
+    function handleStorage(event: StorageEvent) {
+      if (event.key === SESSION_REVOKED_STORAGE_KEY && event.newValue !== null) {
+        markExpired()
+      }
     }
 
     function scheduleIdleTimer() {
@@ -170,8 +194,10 @@ export function useIdleSessionGuard({
     }
 
     if (sessionExpiredEventName) {
-      window.addEventListener(sessionExpiredEventName, markExpired)
+      window.addEventListener(sessionExpiredEventName, handleAppSessionExpired)
     }
+    window.addEventListener(SESSION_REVOKED_EVENT, markExpired)
+    window.addEventListener('storage', handleStorage)
 
     scheduleIdleTimer()
 
@@ -185,8 +211,10 @@ export function useIdleSessionGuard({
       }
 
       if (sessionExpiredEventName) {
-        window.removeEventListener(sessionExpiredEventName, markExpired)
+        window.removeEventListener(sessionExpiredEventName, handleAppSessionExpired)
       }
+      window.removeEventListener(SESSION_REVOKED_EVENT, markExpired)
+      window.removeEventListener('storage', handleStorage)
     }
   }, [enabled, idleTimeoutMs, keepAliveIntervalMs, sessionExpiredEventName])
 

@@ -4,7 +4,12 @@ import { JSDOM } from 'jsdom'
 import React, { act } from 'react'
 import { createRoot } from 'react-dom/client'
 
-import { useIdleSessionGuard } from '../src/sessionGuard.ts'
+import {
+  SESSION_REVOKED_EVENT,
+  SESSION_REVOKED_STORAGE_KEY,
+  notifySessionRevoked,
+  useIdleSessionGuard,
+} from '../src/sessionGuard.ts'
 
 function setupDom() {
   const dom = new JSDOM('<!doctype html><div id="root"></div>', { url: 'http://127.0.0.1/trada/formdesk/' })
@@ -41,14 +46,15 @@ async function renderGuard({
   const root = createRoot(rootElement)
 
   function Harness(props) {
-    useIdleSessionGuard({
+    const expired = useIdleSessionGuard({
       enabled: props.enabled,
       idleTimeoutMs: 10_000,
       keepAliveIntervalMs,
+      sessionExpiredEventName: 'test:session-expired',
       keepAlive,
       passAuthKeepAlive,
     })
-    return null
+    return React.createElement('output', { 'data-expired': expired ? 'true' : 'false' })
   }
 
   await act(async () => {
@@ -186,5 +192,58 @@ test('cleanup on unmount removes timers and activity listeners', async (t) => {
   await advanceTimers(t, 100)
   assert.equal(passAuthKeepAlive.mock.callCount(), 0)
 
+  dom.window.close()
+})
+
+test('a successful logout notification hard-locks the current tab and records a cross-tab signal', async (t) => {
+  enableMockTimers(t)
+  const dom = setupDom()
+  const guard = await renderGuard()
+
+  await act(async () => {
+    notifySessionRevoked()
+  })
+
+  assert.equal(document.querySelector('output')?.dataset.expired, 'true')
+  assert.match(window.localStorage.getItem(SESSION_REVOKED_STORAGE_KEY) ?? '', /^0:/)
+
+  await guard.unmount()
+  dom.window.close()
+})
+
+test('a revocation storage event from another tab hard-locks this tab', async (t) => {
+  enableMockTimers(t)
+  const dom = setupDom()
+  const guard = await renderGuard()
+
+  await act(async () => {
+    window.dispatchEvent(new window.StorageEvent('storage', {
+      key: SESSION_REVOKED_STORAGE_KEY,
+      newValue: 'other-tab',
+    }))
+  })
+
+  assert.equal(document.querySelector('output')?.dataset.expired, 'true')
+
+  await guard.unmount()
+  dom.window.close()
+})
+
+test('an app-level 401 broadcasts the shared revocation protocol', async (t) => {
+  enableMockTimers(t)
+  const dom = setupDom()
+  const sharedListener = t.mock.fn()
+  window.addEventListener(SESSION_REVOKED_EVENT, sharedListener)
+  const guard = await renderGuard()
+
+  await act(async () => {
+    window.dispatchEvent(new window.Event('test:session-expired'))
+  })
+
+  assert.equal(sharedListener.mock.callCount(), 1)
+  assert.equal(document.querySelector('output')?.dataset.expired, 'true')
+
+  window.removeEventListener(SESSION_REVOKED_EVENT, sharedListener)
+  await guard.unmount()
   dom.window.close()
 })

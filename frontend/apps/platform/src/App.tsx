@@ -18,7 +18,7 @@ import { Page, Panel } from '@trada/ui/surfaces'
 import { AppSwitchMenu, MobileMenuLogoutAction, SidebarCollapseButton, useMobileNavigationDisclosure } from '@trada/ui/shell'
 import { ErrorState, FullscreenState, LoadingState } from '@trada/ui/states'
 import { SessionExpiredDialog } from '@trada/ui/authScreens'
-import { useIdleSessionGuard } from '@trada/ui/sessionGuard'
+import { notifySessionRevoked, useIdleSessionGuard } from '@trada/ui/sessionGuard'
 
 import { getCurrentAccount, logout, SESSION_EXPIRED_EVENT, type CurrentAccount } from './api'
 import { ChangeOwnPasswordPanel } from './components/ChangeOwnPasswordPanel'
@@ -434,6 +434,7 @@ export function App() {
     setLogoutError('')
     try {
       await logout()
+      notifySessionRevoked()
       setAccount(null)
     } catch (requestError) {
       const detail = requestError instanceof Error ? requestError.message : ''

@@ -193,6 +193,12 @@ Stoka 数据恢复后的强制重新认证也归 Stoka 边界：Stoka 对已经�
 
 Session 中只保存共享身份需要的最小信息，例如 `authUserId`。不要把 FormDesk、Stoka、Seal 或 Richer 业务权限塞进共享 session。
 
+服务端会话和客户端工作区必须 fail-closed 地联动：任一 App 的已认证请求返回 401 时，API adapter 派发本 App 的 session-expired 事件，由共享 `@trada/ui/sessionGuard` 立即显示不可关闭的 `SessionExpiredDialog` 并阻止全部业务交互。七个运行中 App 都必须接入该 guard；不能只在首次 bootstrap 处理 401，也不能在过期后继续保留可点击的旧工作区。
+
+主动退出不是一次页面导航。每个 App 必须先等待 PassAuth `POST /trada/passauth/api/auth/logout` 成功；有模块本地会话时继续按该 App 的安全顺序完成本地撤销。失败必须保留工作区和重试入口，不得展示假成功；全部必要撤销成功后调用共享 `notifySessionRevoked()`，再进入登录页。共享通知只通过同源浏览器事件和非敏感 `localStorage` nonce 传播，不包含 cookie、账号、权限或业务数据；其它标签页收到后立即进入会话硬门禁。
+
+客户端 idle 阈值与当前服务端 idle 策略保持为 1 小时。keepalive 只能由真实用户活动触发并在页面可见时执行，不能用固定后台轮询维持无人操作的会话。`/trada/` 应用切换器不持有业务会话状态：它在初次加载、重新聚焦/可见及每次 App 卡片点击前调用 `/trada/passauth/api/auth/me`，并监听同一跨标签页撤销信号；结果不是已登录账号时不得继续进入业务 App。
+
 ## 账号迁移规则
 
 从旧 FormDesk、旧 Stoka 迁移到共享 auth 时：

@@ -46,7 +46,7 @@ import { EmptyState, FullscreenState, LoadingState } from '@trada/ui/states'
 import { TableEmptyState } from '@trada/ui/table'
 import { ErrorState } from '@trada/ui/states'
 import { AppShell, MobileMenuLogoutAction } from '@trada/ui/shell'
-import { useIdleSessionGuard } from '@trada/ui/sessionGuard'
+import { notifySessionRevoked, useIdleSessionGuard } from '@trada/ui/sessionGuard'
 import { ToastMessage } from '@trada/ui/toast'
 
 import {
@@ -1175,6 +1175,7 @@ export default function App() {
     setLogoutError('')
     try {
       await revokePassAuthSession()
+      notifySessionRevoked()
       try {
         window.sessionStorage.setItem('seal:lastLogoutNotice', '已退出 Seal；未点击保存并离开的本次用印内容不会保留到草稿箱。')
       } catch {

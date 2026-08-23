@@ -76,6 +76,12 @@ export class ApiError extends Error {
   constructor(message: string, readonly status: number) { super(message); this.name = 'ApiError' }
 }
 
+export const RICHER_SESSION_EXPIRED_EVENT = 'richer:session-expired'
+
+function notifySessionExpired() {
+  window.dispatchEvent(new Event(RICHER_SESSION_EXPIRED_EVENT))
+}
+
 export const RICHER_API_ROOT = (import.meta.env.VITE_API_BASE_PATH?.trim() || TRADA_API_BASE_PATHS.richer).replace(/\/$/, '')
 
 function isRecord(value: unknown): value is Record<string, unknown> { return typeof value === 'object' && value !== null }
@@ -88,6 +94,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (init.body && !headers.has('content-type')) headers.set('content-type', 'application/json')
   const response = await fetch(`${RICHER_API_ROOT}${path}`, { ...init, credentials: 'include', headers })
   if (!response.ok) {
+    if (response.status === 401) notifySessionExpired()
     const body = await response.json().catch(() => null)
     const message = isRecord(body) && typeof body.message === 'string' ? body.message : `请求失败（${response.status}）`
     throw new ApiError(message, response.status)
@@ -192,7 +199,7 @@ export const richerApi = {
   uploadDocument: async (payload: { fileName: string; mimeType: string; base64: string; linkedType: LinkedType; linkedId: string; documentKind?: DocumentKind; replacesDocumentId?: string; changeReason?: string }) => unwrap<BusinessDocument>(await request<unknown>('/documents', { method: 'POST', body: JSON.stringify(payload) }), 'document'),
   downloadDocument: async (id: string) => {
     const response = await fetch(`${RICHER_API_ROOT}/documents/${encodeURIComponent(id)}/download`, { credentials: 'include' })
-    if (!response.ok) { const body = await response.json().catch(() => null); throw new ApiError(isRecord(body) && typeof body.message === 'string' ? body.message : '文件下载失败', response.status) }
+    if (!response.ok) { if (response.status === 401) notifySessionExpired(); const body = await response.json().catch(() => null); throw new ApiError(isRecord(body) && typeof body.message === 'string' ? body.message : '文件下载失败', response.status) }
     return response.blob()
   },
   reporting: async (filters: { customerGroupId?: string; customerPartyId?: string; productId?: string; month?: string } = {}) => {
@@ -209,6 +216,13 @@ export const richerApi = {
   updateQwenSettings: async (payload: ApiSettingsUpdate) => unwrap<ApiSettingsStatus>(await request<unknown>('/settings/api/qwen', { method: 'PATCH', body: JSON.stringify(payload) }), 'apiSettings'),
   testQwenSettings: async (payload: ApiSettingsUpdate) => unwrap<ApiSettingsConnection>(await request<unknown>('/settings/api/qwen/test', { method: 'POST', body: JSON.stringify(payload) }), 'connection'),
   audit: async () => listEnvelope<AuditEvent>(await request<unknown>('/audit'), 'auditEvents'),
+  async refreshPassAuthSession(signal: AbortSignal) {
+    const response = await fetch(`${TRADA_API_BASE_PATHS.passauth}/auth/me`, { credentials: 'include', headers: { accept: 'application/json' }, signal })
+    if (response.status === 401) { notifySessionExpired(); return }
+    if (!response.ok) throw new ApiError(`PassAuth 会话刷新失败（${response.status}）`, response.status)
+    const body = await response.json()
+    if (!isRecord(body) || !body.account) notifySessionExpired()
+  },
   async logout() {
     const response = await fetch(`${TRADA_API_BASE_PATHS.passauth}/auth/logout`, { method: 'POST', credentials: 'include' })
     if (!response.ok) { const body = await response.json().catch(() => null); throw new ApiError(isRecord(body) && typeof body.message === 'string' ? body.message : 'PassAuth 退出失败', response.status) }

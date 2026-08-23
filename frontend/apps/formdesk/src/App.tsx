@@ -33,7 +33,7 @@ import {
   PassAuthRedirectScreen as SharedPassAuthRedirectScreen,
   SessionExpiredDialog,
 } from '@trada/ui/authScreens'
-import { useIdleSessionGuard } from '@trada/ui/sessionGuard'
+import { notifySessionRevoked, useIdleSessionGuard } from '@trada/ui/sessionGuard'
 import type { ToastTone } from '@trada/ui/toast'
 
 import { recognizeDraftFromRawInput } from '../shared/autoFill'
@@ -4145,6 +4145,7 @@ export default function App() {
       }
 
       clearCachedBootstrap()
+      notifySessionRevoked()
       setBootstrap(null)
       setDraft(null)
       setCleanDraftSnapshot('')

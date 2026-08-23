@@ -216,6 +216,19 @@ describe('Richer management accounting workspace', () => {
     await waitFor(() => expect(fetch.mock.calls.filter(([input]) => String(input).endsWith('/auth/logout'))).toHaveLength(2))
     expect(screen.getAllByRole('alert')).toHaveLength(1)
   })
+  it('hard-locks the existing workspace when the session expires after bootstrap', async () => {
+    mockApi(); render(<App />)
+    const currentView = await screen.findByRole('button', { name: '经营驾驶舱' })
+    expect(currentView).toHaveAttribute('aria-current', 'page')
+
+    await act(async () => {
+      window.dispatchEvent(new Event('richer:session-expired'))
+    })
+
+    expect(screen.getByRole('dialog', { name: '登录已过期' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '录入工作台' }))
+    expect(currentView).toHaveAttribute('aria-current', 'page')
+  })
   it('keeps Qwen settings admin-only and preserves the secret after connection testing and save', async () => {
     const fetch = mockApi({
       [`${API}/settings/api`]: apiSettingsResponse,

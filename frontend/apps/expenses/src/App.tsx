@@ -7,7 +7,7 @@ import { PassAuthRedirectScreen, SessionExpiredDialog } from '@trada/ui/authScre
 import { Button, IconButton } from '@trada/ui/controls'
 import { Field, FileInput, FormGrid, SelectField } from '@trada/ui/form'
 import { AppShell, MobileMenuLogoutAction } from '@trada/ui/shell'
-import { useIdleSessionGuard } from '@trada/ui/sessionGuard'
+import { notifySessionRevoked, useIdleSessionGuard } from '@trada/ui/sessionGuard'
 import { Modal, ModalActions, Page, Panel, useConfirmDialog } from '@trada/ui/surfaces'
 import { EmptyState, ErrorState, FullscreenState, LoadingState, SuccessState } from '@trada/ui/states'
 import { clearWorkbench, deleteCategory, downloadCurrentRules, downloadRuleBackup, fetchAudit, fetchBatches, fetchExpensesSetupStatus, fetchPassAuthAccount, fetchRuleBackups, fetchState, importRules, isRuleWritePartialFailure, refreshPassAuthSession, revokePassAuthSession, saveCategory, SESSION_EXPIRED_EVENT, testRules, type AuditEntry, type ExpensesSetupStatus, type FeishuApprovalRecord, type RuleBackupSummary, type RuleCategory, type RuleTestResponse, type StatePayload } from './api/client'
@@ -306,6 +306,7 @@ export default function App() {
     setLogoutError('')
     try {
       await revokePassAuthSession()
+      notifySessionRevoked()
       window.location.assign(`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.expenses}`)
     } catch (cause) {
       setLogoutError(`退出失败：${errorMessage(cause, '请重试。')}`)

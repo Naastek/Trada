@@ -21,6 +21,7 @@ import { ContentRefreshTransition } from './components/ContentRefreshTransition'
 import { Button, Page, SegmentedControl } from './components/Primitives'
 import { IconButton } from '@trada/ui/controls'
 import { SessionExpiredDialog } from '@trada/ui/authScreens'
+import { notifySessionRevoked } from '@trada/ui/sessionGuard'
 import { AppShell, MobileMenuLogoutAction, PermissionDebugFloatingNotice as PermissionDebugNotice } from '@trada/ui/shell'
 import { ErrorState, FullscreenState, LoadingState } from '@trada/ui/states'
 import { DEFAULT_PLAN_MODEL, normalizePlanModel, type PlanModel } from './planModel'
@@ -335,6 +336,7 @@ function StokaWorkspace({
       }
 
       if (logoutProgressRef.current.localRevoked) {
+        notifySessionRevoked()
         if (context === 'restore') {
           clearStoredRestoreReloginMarker(user.id)
         }

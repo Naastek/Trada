@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import test from 'node:test'
 import { tsImport } from 'tsx/esm/api'
 
@@ -13,6 +13,23 @@ const appIndexes = new Map(runtimeEnabledApps.map((app) => [
 ]))
 const { TRADA_APP_SWITCH_OPTIONS } = await tsImport('../src/appSwitch.ts', import.meta.url)
 const appSwitchOptions = new Map(TRADA_APP_SWITCH_OPTIONS.map((option) => [option.key, option]))
+
+function readFrontendSource(app) {
+  const sourceRoot = new URL(`${app.frontend.workspace}/src/`, repoRoot)
+  const pending = [sourceRoot]
+  let source = ''
+
+  while (pending.length) {
+    const directory = pending.pop()
+    for (const entry of readdirSync(directory, { withFileTypes: true })) {
+      const url = new URL(entry.name, directory)
+      if (entry.isDirectory()) pending.push(new URL(`${entry.name}/`, directory))
+      else if (/\.(?:ts|tsx)$/.test(entry.name) && !/\.test\./.test(entry.name)) source += `\n${readFileSync(url, 'utf8')}`
+    }
+  }
+
+  return source
+}
 
 function escapeRegExp(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -68,6 +85,16 @@ test('the normative design system defines manifest-driven browser identity gover
   assert.match(designSystem, /packages\/shared\/src\/app-manifest\.json/)
   assert.match(designSystem, /禁止手写固定数量的应用数组/)
   assert.match(designSystem, /frontend\/packages\/ui\/test\/app-entrypoints\.test\.mjs/)
+})
+
+test('every runtime-enabled App enforces the shared session lifecycle contract', () => {
+  for (const app of runtimeEnabledApps) {
+    const source = readFrontendSource(app)
+    assert.match(source, /SessionExpiredDialog/, `${app.key} must render the non-dismissible expired-session gate`)
+    assert.match(source, /use(?:Idle)?SessionGuard/, `${app.key} must enable idle and 401 session guarding`)
+    assert.match(source, /notifySessionRevoked/, `${app.key} must broadcast successful logout to every tab`)
+    assert.match(source, /auth\/logout/, `${app.key} must revoke PassAuth before leaving the workspace`)
+  }
 })
 
 test('every runtime-enabled App implements and tests refresh-safe URL navigation', () => {

@@ -341,6 +341,15 @@ try {
 - **减少动态偏好仍保持几何正确**：`prefers-reduced-motion: reduce` 可以关闭位移、循环和长过渡，但不得取消居中、状态层级、进度文案、错误动作或焦点可达性。减少动态模式下允许静态指示器，不视为“无反馈”。
 - **验收必须覆盖状态链**：每个应用至少验证一次冷启动 loading、成功进入、非 401/403 加载失败与重试；有模块授权的应用还要验证 redirect/access denied。桌面与 375px 窄屏都要确认整组内容在可用视口水平/垂直居中、状态切换无左上角闪现，自动化测试应锁定根级壳层和共享 motion 接入。
 
+### 会话过期、退出与跨标签页同步（硬规则）
+
+- PassAuth、FormDesk、Stoka、Seal、Expenses、Richer、Calculator 七个 `runtimeEnabled` App 必须同时接入 `@trada/ui/sessionGuard` 的 `useIdleSessionGuard`（允许应用薄封装）和 `@trada/ui/authScreens` 的 `SessionExpiredDialog`。不可用或已过期的会话必须进入最高层、不可关闭的硬门禁；旧页面不得继续接受点击、键盘或 portal 浮层交互。
+- 每个 App 的认证 API adapter 都必须把任一已认证业务请求的 401（包括文件下载）转换为本 App 的 session-expired 事件。共享 guard 收到事件后调用统一的 `notifySessionRevoked()`，在当前标签页立即锁定，并通过只含时间戳/随机 nonce 的 `trada:session-revoked-at` 信号通知同源其它标签页；该信号不得包含账号、token、权限或业务数据。
+- 用户主动退出必须先等待 `POST /trada/passauth/api/auth/logout` 成功。存在模块本地会话的 App 还要按各自既有顺序完成本地撤销；任一步失败都保留当前工作区、显示真实错误并提供重试。全部必要撤销成功后才能调用 `notifySessionRevoked()` 并跳转登录页；禁止用 `window.location.assign(TRADA_LOGIN_PATH)` 代替退出请求。
+- 客户端连续 1 小时没有真实用户操作时进入本标签页硬门禁。keepalive 只允许在页面可见且自上次刷新后发生过真实用户操作时执行；禁止无条件轮询 `/auth/me`，否则会把无人操作的服务端 idle session 永久续期。401 和成功退出需要跨标签页同步，单个标签页的纯客户端 idle 判定不广播为服务端已撤销。
+- `/trada/` 静态应用切换器必须在初次加载、页面重新可见和窗口重新聚焦时复核 `/trada/passauth/api/auth/me`，监听同一跨标签页撤销信号，并在每次 launcher 点击前再次复核。复核失败或网络状态不明时隐藏 launcher、给出登录入口或直接进入登录页，绝不能让陈旧卡片继续导航到业务 App。
+- 防回归覆盖必须来自 `packages/shared/src/app-manifest.json` 的 `runtimeEnabled` 清单：`frontend/packages/ui/test/app-entrypoints.test.mjs` 检查每个 App 的硬门禁、guard、真实退出和共享通知接入；`frontend/apps/platform/static/index.test.mjs` 锁定根切换器的点击前复核、focus/visibility 复核、idle 与跨标签页行为。新增 App 未满足这些契约不得启用运行时。
+
 ### 页头单一来源与显示规则（硬规则）
 
 页头标题/描述（左上角标题 + 描述）**只有一个 source of truth：`@trada/ui/surfaces` 的 `Page`**。七个应用一律消费它，禁止在应用内手写 `className="workspace-header"` + `<h1>` 的页头，也禁止用本地组件覆盖（shadow）共享 `Page`。
@@ -523,5 +532,6 @@ Stoka 用户客户范围属于 Stoka 本地业务权限。它可以显示在 Sto
 - 通用确认/编辑弹窗走共享 `Modal`，未手写 dialog（业务专用抽屉除外）。
 - 加载/空/错误/成功/无权限状态走共享状态组件，七应用一致。
 - 七应用入口各有且只有一个共享 `ToastProvider`；瞬时 `info/loading/success/error` 走共享 dispatcher，loading 会原位结束，不存在本地 toast 或系统通知。
+- 七应用都在后续 401、1 小时 idle 和其它标签页成功退出时显示不可关闭的会话硬门禁；退出失败可重试且不会假跳转，退出成功会同步锁定其它标签页；应用切换器点击卡片前会再次验证 PassAuth 会话。
 - 未在 `frontend/apps/*/src` 新增手写壳层/页头/控件 class（护栏测试通过）。
 - 新增后端能力已判断是否需要前端入口；不需要的标注豁免原因（见 [API_TO_UI_COVERAGE_CHECKLIST.md](../checklists/API_TO_UI_COVERAGE_CHECKLIST.md)）。

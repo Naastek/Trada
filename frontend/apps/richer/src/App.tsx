@@ -38,9 +38,11 @@ import {
   Trash2,
 } from "lucide-react";
 import { appSwitchOptionsFor } from "@trada/ui/appSwitch";
+import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from "@trada/shared/runtimeTopology";
 import {
   AccessDeniedScreen,
   PassAuthRedirectScreen,
+  SessionExpiredDialog,
 } from "@trada/ui/authScreens";
 import { Button, IconButton, TextAction } from "@trada/ui/controls";
 import {
@@ -56,6 +58,7 @@ import {
 import { PageActions, Stack } from "@trada/ui/layout";
 import { ScrollArea } from "@trada/ui/scrollArea";
 import { AppShell, MobileMenuLogoutAction } from "@trada/ui/shell";
+import { notifySessionRevoked, useIdleSessionGuard } from "@trada/ui/sessionGuard";
 import { Modal, ModalActions, Page, Panel, useConfirmDialog } from "@trada/ui/surfaces";
 import { TableEmptyState } from "@trada/ui/table";
 import {
@@ -68,6 +71,7 @@ import {
 import {
   ApiError,
   fileToBase64,
+  RICHER_SESSION_EXPIRED_EVENT,
   richerApi,
   type Bootstrap,
   type ApiSettingsStatus,
@@ -552,6 +556,11 @@ export default function App() {
   const [selection, setSelection] = useState<Selection>({ kind: null });
   const [logoutError, setLogoutError] = useState("");
   const [loggingOut, setLoggingOut] = useState(false);
+  const sessionExpired = useIdleSessionGuard({
+    enabled: Boolean(boot) && !loggingOut,
+    passAuthKeepAlive: richerApi.refreshPassAuthSession,
+    sessionExpiredEventName: RICHER_SESSION_EXPIRED_EVENT,
+  });
   const initialViewApplied = useRef(false);
   const workflowReturnFocusRef = useRef<HTMLElement | null>(null);
   const load = useCallback(async () => {
@@ -617,7 +626,8 @@ export default function App() {
     setLoggingOut(true);
     try {
       await richerApi.logout();
-      window.location.assign("/trada/login");
+      notifySessionRevoked();
+      window.location.assign(`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.richer}`);
     } catch (cause) {
       setLogoutError(errorMessage(cause));
     } finally {
@@ -737,13 +747,16 @@ export default function App() {
       nav={navigation}
       onToggleCollapsed={() => setCollapsed((value) => !value)}
       overlay={
-        logoutError ? (
-          <ErrorState
-            action={<Button disabled={loggingOut} onClick={() => void logout()}>重试退出</Button>}
-            className="logout-error-banner"
-            message={logoutError}
-          />
-        ) : null
+        <>
+          {logoutError && !sessionExpired ? (
+            <ErrorState
+              action={<Button disabled={loggingOut} onClick={() => void logout()}>重试退出</Button>}
+              className="logout-error-banner"
+              message={logoutError}
+            />
+          ) : null}
+          <SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.richer}`} />
+        </>
       }
     >
       <Page

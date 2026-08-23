@@ -4,6 +4,17 @@ function json(body: unknown, status = 200) { return Promise.resolve(new Response
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.resetModules() })
 
 describe('Richer API adapter', () => {
+  it('broadcasts a session-expired event when a business request returns 401', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => json({ message: '请先登录 PassAuth' }, 401)))
+    const listener = vi.fn()
+    const { richerApi, RICHER_SESSION_EXPIRED_EVENT } = await import('./api')
+    window.addEventListener(RICHER_SESSION_EXPIRED_EVENT, listener)
+
+    await expect(richerApi.parties()).rejects.toMatchObject({ status: 401 })
+    expect(listener).toHaveBeenCalledOnce()
+
+    window.removeEventListener(RICHER_SESSION_EXPIRED_EVENT, listener)
+  })
   it('uses the shared production API root when no local override exists', async () => {
     vi.stubGlobal('fetch', vi.fn(() => json({ parties: [] }))); const { richerApi, RICHER_API_ROOT } = await import('./api')
     expect(RICHER_API_ROOT).toBe('/trada/richer/api'); await richerApi.parties()

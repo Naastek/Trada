@@ -116,4 +116,26 @@ describe('Calculator', () => {
     fireEvent.click(screen.getByRole('option', { name: '账期 60 天' }))
     expect(screen.getByLabelText('回款资金年利率（%）')).toBeInTheDocument()
   })
+  it('revokes the PassAuth session before leaving from the logout action', async () => {
+    render(<App />); await screen.findByText('测试用户')
+
+    fireEvent.click(screen.getByRole('button', { name: '退出到登录页' }))
+
+    await waitFor(() => expect(vi.mocked(fetch)).toHaveBeenCalledWith(
+      '/trada/passauth/api/auth/logout',
+      expect.objectContaining({ method: 'POST', credentials: 'include' }),
+    ))
+  })
+  it('hard-locks the workspace when a later API request returns 401', async () => {
+    vi.mocked(fetch).mockImplementation(async (url: string | URL | Request) => {
+      if (String(url).endsWith('/calculate')) {
+        return { ok: false, status: 401, json: async () => ({ message: '请先登录 PassAuth' }) } as Response
+      }
+      return { ok: true, status: 200, json: async () => ({ actor: { authUserId: 'u1', displayName: '测试用户', username: 'tester', isPlatformAdmin: false }, calculations: [] }) } as Response
+    })
+
+    render(<App />)
+
+    expect(await screen.findByRole('dialog', { name: '登录已过期' })).toBeInTheDocument()
+  })
 })

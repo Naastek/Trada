@@ -1,15 +1,16 @@
 import { useEffect, useState } from 'react'
 import { Calculator, FilePlus2, LogOut, Plus, Save, Trash2 } from 'lucide-react'
-import { TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
+import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
 import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
-import { AccessDeniedScreen, PassAuthRedirectScreen } from '@trada/ui/authScreens'
+import { AccessDeniedScreen, PassAuthRedirectScreen, SessionExpiredDialog } from '@trada/ui/authScreens'
 import { Button, IconButton } from '@trada/ui/controls'
 import { Field, FormGrid, SelectField } from '@trada/ui/form'
 import { AppShell, MobileMenuLogoutAction } from '@trada/ui/shell'
 import { Page, Panel } from '@trada/ui/surfaces'
 import { EmptyState, ErrorState, FullscreenState, LoadingState, SuccessState } from '@trada/ui/states'
+import { notifySessionRevoked, useIdleSessionGuard } from '@trada/ui/sessionGuard'
 
-import { ApiError, calculatorApi, type AdditionalCost, type CalculationInput, type CalculationResult, type SavedCalculation, type Unit } from './api'
+import { ApiError, CALCULATOR_SESSION_EXPIRED_EVENT, calculatorApi, type AdditionalCost, type CalculationInput, type CalculationResult, type SavedCalculation, type Unit } from './api'
 
 const UNIT_OPTIONS = [{ value: 'kg', label: '每 KG' }, { value: 'ton', label: '每吨' }, { value: 'piece', label: '每件' }, { value: 'carton', label: '每箱' }]
 const CURRENCY_OPTIONS = ['CNY', 'USD', 'EUR', 'HKD'].map((value) => ({ value, label: value }))
@@ -45,19 +46,23 @@ export default function App() {
   const [records, setRecords] = useState<SavedCalculation[]>([]); const [selectedId, setSelectedId] = useState<string | null>(null); const [name, setName] = useState('')
   const [actorName, setActorName] = useState(''); const [admin, setAdmin] = useState(false); const [collapsed, setCollapsed] = useState(false); const [menuOpen, setMenuOpen] = useState(false)
   const [loading, setLoading] = useState(true); const [authStatus, setAuthStatus] = useState<number | null>(null); const [error, setError] = useState(''); const [success, setSuccess] = useState(''); const [saving, setSaving] = useState(false)
+  const [loggingOut, setLoggingOut] = useState(false); const [logoutError, setLogoutError] = useState('')
   const [result, setResult] = useState<CalculationResult | null>(null); const [calculationError, setCalculationError] = useState('')
+  const sessionExpired = useIdleSessionGuard({ enabled: Boolean(actorName) && !loggingOut, passAuthKeepAlive: calculatorApi.refreshPassAuthSession, sessionExpiredEventName: CALCULATOR_SESSION_EXPIRED_EVENT })
   useEffect(() => { void calculatorApi.bootstrap().then((data) => { const requestedId = requestedCalculationId(); const requestedRecord = data.calculations.find((record) => record.id === requestedId); setRecords(data.calculations); setActorName(data.actor.displayName); setAdmin(data.actor.isPlatformAdmin); if (requestedRecord) { setSelectedId(requestedRecord.id); setName(requestedRecord.name); setInput(normalizeSavedInput(requestedRecord.input)); setResult(requestedRecord.result) } else if (requestedId) replaceCalculationId(null) }).catch((cause: unknown) => { if (cause instanceof ApiError && (cause.status === 401 || cause.status === 403)) setAuthStatus(cause.status); else setError(cause instanceof Error ? cause.message : 'Calculator 加载失败') }).finally(() => setLoading(false)) }, [])
   useEffect(() => {
+    if (!actorName) return undefined
     let active = true
     const timer = window.setTimeout(() => { void calculatorApi.calculate(input).then(({ result: next }) => { if (active) { setResult(next); setCalculationError('') } }).catch((cause: unknown) => { if (active) { setResult(null); setCalculationError(cause instanceof Error ? cause.message : '计算失败') } }) }, 180)
     return () => { active = false; window.clearTimeout(timer) }
-  }, [input])
+  }, [actorName, input])
   function update<K extends keyof CalculationInput>(key: K, value: CalculationInput[K]) { setInput((current) => ({ ...current, [key]: value })); setSuccess('') }
   function updateCost(costId: string, patch: Partial<AdditionalCost>) { update('costs', input.costs.map((cost) => cost.id === costId ? { ...cost, ...patch } : cost)) }
   function chooseRecord(record: SavedCalculation) { setSelectedId(record.id); setName(record.name); setInput(normalizeSavedInput(record.input)); setResult(record.result); setMenuOpen(false); setSuccess(''); replaceCalculationId(record.id) }
   function newCalculation() { setSelectedId(null); setName(''); setInput(emptyInput()); setResult(null); setSuccess(''); setMenuOpen(false); replaceCalculationId(null) }
   async function save() { setSaving(true); setError(''); try { const payload = selectedId ? await calculatorApi.update(selectedId, name, input) : await calculatorApi.create(name, input); setRecords((current) => [payload.calculation, ...current.filter((record) => record.id !== payload.calculation.id)]); setSelectedId(payload.calculation.id); setResult(payload.calculation.result); setSuccess('计算记录已保存'); replaceCalculationId(payload.calculation.id) } catch (cause) { setError(cause instanceof Error ? cause.message : '保存失败') } finally { setSaving(false) } }
   async function removeRecord() { if (!selectedId) return; setSaving(true); setError(''); try { await calculatorApi.remove(selectedId); setRecords((current) => current.filter((record) => record.id !== selectedId)); newCalculation() } catch (cause) { setError(cause instanceof Error ? cause.message : '删除失败') } finally { setSaving(false) } }
+  async function logout() { if (loggingOut) return; setLoggingOut(true); setLogoutError(''); try { await calculatorApi.logout(); notifySessionRevoked(); window.location.assign(`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.calculator}`) } catch (cause) { setLogoutError(cause instanceof Error ? `退出失败：${cause.message}。请重试。` : '退出失败，请重试。') } finally { setLoggingOut(false) } }
   const recordNav = <><Button className="calculator-new" icon={<FilePlus2 size={15} />} onClick={newCalculation}>新建计算</Button>{records.length ? records.map((record) => <button aria-current={record.id === selectedId ? 'page' : undefined} className={record.id === selectedId ? 'nav-item nav-item--active' : 'nav-item'} key={record.id} type="button" onClick={() => chooseRecord(record)}><Calculator size={15} /><span className="nav-item__label">{record.name}</span></button>) : <span className="calculator-nav-empty">尚无保存记录</span>}</>
   if (loading) return <FullscreenState loading><LoadingState message="Calculator 正在加载" /></FullscreenState>
   if (authStatus === 401) return <PassAuthRedirectScreen eyebrow="盈利计算" module="calculator" />
@@ -65,8 +70,9 @@ export default function App() {
   if (!actorName) return <FullscreenState><ErrorState message={error || 'Calculator 加载失败'} action={<Button onClick={() => window.location.reload()}>重试</Button>} /></FullscreenState>
   return <AppShell collapsed={collapsed} onToggleCollapsed={() => setCollapsed((value) => !value)} brand={{ title: 'Calculator', subtitle: '盈利测算' }} appSwitchOptions={APP_SWITCH_OPTIONS}
     nav={<nav aria-label="Calculator 保存记录" className="nav-list calculator-records">{recordNav}</nav>}
-    footer={<><div><strong>{actorName}</strong><span>{admin ? '平台管理员' : '普通用户'}</span></div><IconButton icon={<LogOut size={15} />} label="退出到登录页" light={false} onClick={() => window.location.assign(TRADA_LOGIN_PATH)} /></>}
-    mobile={{ menuOpen, onToggleMenu: () => setMenuOpen((value) => !value), subtitle: selectedId ? name : '新建计算', menu: <>{recordNav}{APP_SWITCH_OPTIONS.map((option) => <a className="mobile-menu__item" href={option.href} key={option.key}>{option.label}<strong>{option.description}</strong></a>)}<MobileMenuLogoutAction onLogout={() => window.location.assign(TRADA_LOGIN_PATH)} /></> }}>
+    footer={<><div><strong>{actorName}</strong><span>{admin ? '平台管理员' : '普通用户'}</span></div><IconButton disabled={loggingOut} icon={<LogOut size={15} />} label="退出到登录页" light={false} onClick={() => void logout()} /></>}
+    mobile={{ menuOpen, onToggleMenu: () => setMenuOpen((value) => !value), subtitle: selectedId ? name : '新建计算', menu: <>{recordNav}{APP_SWITCH_OPTIONS.map((option) => <a className="mobile-menu__item" href={option.href} key={option.key}>{option.label}<strong>{option.description}</strong></a>)}<MobileMenuLogoutAction disabled={loggingOut} onLogout={() => void logout()} /></> }}
+    overlay={<>{logoutError && !sessionExpired ? <ErrorState className="logout-error-banner" message={logoutError} action={<Button disabled={loggingOut} onClick={() => void logout()}>重试退出</Button>} /> : null}<SessionExpiredDialog open={sessionExpired} loginHref={`${TRADA_LOGIN_PATH}?next=${TRADA_DEPLOY_BASE_PATHS.calculator}`} /></>}>
     <Page title="盈利测算" action={<><Button disabled={saving || !name.trim() || !result} icon={<Save size={15} />} variant="primary" onClick={() => void save()}>{selectedId ? '更新记录' : '保存记录'}</Button>{selectedId ? <Button disabled={saving} icon={<Trash2 size={15} />} variant="danger" onClick={() => void removeRecord()}>删除记录</Button> : null}</>}>
       {error ? <ErrorState message={error} action={<Button onClick={() => setError('')}>关闭</Button>} /> : null}{success ? <SuccessState message={success} /> : null}
       <Panel title="计算设置" hint="资金成本 = 占用金额 × 年利率 × 天数 ÷ 365">

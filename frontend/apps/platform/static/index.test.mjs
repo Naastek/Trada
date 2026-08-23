@@ -103,6 +103,16 @@ test('root page shows an authenticated app switcher and keeps the login fallback
   assert.doesNotMatch(html, /password/i)
 })
 
+test('root switcher revalidates stale sessions before navigation and reacts to shared revocation', () => {
+  assert.match(html, /SESSION_REVOKED_STORAGE_KEY/)
+  assert.match(html, /window\.addEventListener\('storage'/)
+  assert.match(html, /document\.addEventListener\('visibilitychange'/)
+  assert.match(html, /window\.addEventListener\('focus'/)
+  assert.match(html, /launcher\.addEventListener\('click'/)
+  assert.match(html, /await loadSession\(\{ redirectOnMissing: false \}\)/)
+  assert.match(html, /SESSION_IDLE_TIMEOUT_MS/)
+})
+
 test('root page exposes the same explicit browser identity contract as runtime Apps', () => {
   assert.match(html, /<link rel="icon" type="image\/svg\+xml" href="\.\/assets\/trada-favicon\.svg" \/>/)
   assert.match(html, /<title>Trada · 应用切换器<\/title>/)

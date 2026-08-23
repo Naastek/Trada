@@ -65,6 +65,11 @@
         const accountSummary = document.getElementById('account-summary')
         const launcher = document.getElementById('app-launcher')
         const loginActions = document.getElementById('login-actions')
+        const SESSION_IDLE_TIMEOUT_MS = 60 * 60 * 1000
+        const SESSION_REVOKED_STORAGE_KEY = 'trada:session-revoked-at'
+        let lastActivityAt = Date.now()
+        let idleTimer = null
+        let sessionCheckInFlight = null
 
         function displayNameFor(account) {
           const displayName = typeof account.displayName === 'string' ? account.displayName.trim() : ''
@@ -78,6 +83,8 @@
 
         function showLoginFallback(message) {
           status.textContent = message
+          accountSummary.hidden = true
+          launcher.hidden = true
           loginActions.hidden = false
         }
 
@@ -86,33 +93,79 @@
           accountSummary.textContent = displayNameFor(account)
           accountSummary.hidden = false
           launcher.hidden = false
+          loginActions.hidden = true
         }
 
-        async function loadSession() {
-          try {
-            const response = await fetch('/trada/passauth/api/auth/me', {
-              credentials: 'same-origin',
-              headers: { accept: 'application/json' },
-            })
+        async function loadSession({ redirectOnMissing = true } = {}) {
+          if (sessionCheckInFlight) return sessionCheckInFlight
+          sessionCheckInFlight = (async () => {
+            try {
+              const response = await fetch('/trada/passauth/api/auth/me', {
+                credentials: 'same-origin',
+                headers: { accept: 'application/json' },
+              })
 
-            if (!response.ok) {
-              showLoginEntry()
-              return
+              if (!response.ok) {
+                if (redirectOnMissing) showLoginEntry()
+                else showLoginFallback('登录已过期，请重新登录')
+                return false
+              }
+
+              const body = await response.json()
+
+              if (!body.account) {
+                if (redirectOnMissing) showLoginEntry()
+                else showLoginFallback('登录已过期，请重新登录')
+                return false
+              }
+
+              showLauncher(body.account)
+              return true
+            } catch {
+              showLoginFallback('无法检查登录状态，请打开登录入口')
+              return false
+            } finally {
+              sessionCheckInFlight = null
             }
-
-            const body = await response.json()
-
-            if (!body.account) {
-              showLoginEntry()
-              return
-            }
-
-            showLauncher(body.account)
-          } catch {
-            showLoginFallback('无法检查登录状态，请打开登录入口')
-          }
+          })()
+          return sessionCheckInFlight
         }
 
+        function scheduleIdleExpiry() {
+          if (idleTimer !== null) window.clearTimeout(idleTimer)
+          const remaining = Math.max(0, SESSION_IDLE_TIMEOUT_MS - (Date.now() - lastActivityAt))
+          idleTimer = window.setTimeout(() => {
+            if (Date.now() - lastActivityAt >= SESSION_IDLE_TIMEOUT_MS) showLoginEntry()
+            else scheduleIdleExpiry()
+          }, remaining)
+        }
+
+        launcher.addEventListener('click', (event) => {
+          const target = event.target
+          if (!(target instanceof Element)) return
+          const link = target.closest('a.app-link')
+          if (!(link instanceof HTMLAnchorElement)) return
+          event.preventDefault()
+          void (async () => {
+            const sessionActive = await loadSession({ redirectOnMissing: false })
+            if (sessionActive) window.location.assign(link.href)
+            else showLoginEntry()
+          })()
+        })
+        window.addEventListener('storage', (event) => {
+          if (event.key === SESSION_REVOKED_STORAGE_KEY && event.newValue !== null) showLoginEntry()
+        })
+        window.addEventListener('focus', () => { void loadSession({ redirectOnMissing: false }) })
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'visible') void loadSession({ redirectOnMissing: false })
+        })
+        for (const eventName of ['pointerdown', 'keydown', 'wheel', 'touchstart']) {
+          window.addEventListener(eventName, () => {
+            lastActivityAt = Date.now()
+            scheduleIdleExpiry()
+          }, { passive: true })
+        }
+        scheduleIdleExpiry()
         void loadSession()
       })()
     </script>
