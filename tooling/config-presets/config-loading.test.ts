@@ -116,6 +116,22 @@ test('active React apps load the shared Vite proxy preset without changing their
       passAuthTarget: process.env.PASSAUTH_DEV_SERVER_URL?.trim() || 'http://127.0.0.1:5176',
       rewrites: [['/trada/passauth/api', '/trada/passauth/api/session', '/api/session'], ['/trada/expenses/api', '/trada/expenses/api/rules', '/api/rules']],
     },
+    {
+      app: 'richer',
+      configPath: 'frontend/apps/richer/vite.config.ts',
+      expectedRoutes: ['/trada/passauth/api', '/trada/richer/api', '/api'],
+      appTarget: process.env.RICHER_DEV_SERVER_URL?.trim() || 'http://127.0.0.1:8795',
+      passAuthTarget: process.env.PASSAUTH_DEV_SERVER_URL?.trim() || 'http://127.0.0.1:5176',
+      rewrites: [['/trada/passauth/api', '/trada/passauth/api/session', '/api/session'], ['/trada/richer/api', '/trada/richer/api/health', '/api/health']],
+    },
+    {
+      app: 'calculator',
+      configPath: 'frontend/apps/calculator/vite.config.ts',
+      expectedRoutes: ['/trada/passauth/api', '/trada/calculator/api', '/api'],
+      appTarget: process.env.CALCULATOR_DEV_SERVER_URL?.trim() || 'http://127.0.0.1:8796',
+      passAuthTarget: process.env.PASSAUTH_DEV_SERVER_URL?.trim() || 'http://127.0.0.1:5176',
+      rewrites: [['/trada/passauth/api', '/trada/passauth/api/session', '/api/session'], ['/trada/calculator/api', '/trada/calculator/api/bootstrap', '/api/bootstrap']],
+    },
   ] as const) {
     const configModule = await importConfig(configPath)
     const config = configModule.default
@@ -123,6 +139,9 @@ test('active React apps load the shared Vite proxy preset without changing their
 
     assert.deepEqual(routes, expectedRoutes, `${app} proxy routes changed`)
     assert.ok(config.server.proxy['/api'])
+    if (app === 'richer') {
+      assert.equal(config.server.port, 5180, 'Richer must not collide with the PassAuth dev server')
+    }
 
     for (const [proxyRoute, requestPath, expectedPath] of rewrites) {
       const proxy = config.server.proxy[proxyRoute]
@@ -225,6 +244,8 @@ test('active frontend ESLint configs enforce browser and React policy with share
     'frontend/apps/formdesk',
     'frontend/apps/seal',
     'frontend/apps/expenses',
+    'frontend/apps/richer',
+    'frontend/apps/calculator',
   ]) {
     const eslint = new ESLint({ cwd: resolve(repositoryRoot, workspace), overrideConfigFile: 'eslint.config.js' })
     const config = await eslint.calculateConfigForFile('src/App.tsx')
@@ -259,6 +280,8 @@ test('active backend ESLint configs enforce server globals without React plugins
     'backend/apps/formdesk',
     'backend/apps/seal',
     'backend/apps/expenses',
+    'backend/apps/richer',
+    'backend/apps/calculator',
   ]) {
     const eslint = new ESLint({ cwd: resolve(repositoryRoot, workspace), overrideConfigFile: 'eslint.config.js' })
     const config = await eslint.calculateConfigForFile('server/index.ts')
@@ -295,6 +318,8 @@ test('active frontend TypeScript configs retain effective strict browser semanti
     'frontend/apps/stoka/tsconfig.app.json',
     'frontend/apps/seal/tsconfig.app.json',
     'frontend/apps/expenses/tsconfig.app.json',
+    'frontend/apps/richer/tsconfig.app.json',
+    'frontend/apps/calculator/tsconfig.app.json',
   ]) {
     const configPath = resolve(repositoryRoot, relativePath)
     const rawConfig = ts.readConfigFile(configPath, ts.sys.readFile)
@@ -327,6 +352,8 @@ test('active backend TypeScript configs retain effective strict Node emit semant
     'backend/apps/stoka/tsconfig.json',
     'backend/apps/seal/tsconfig.json',
     'backend/apps/expenses/tsconfig.json',
+    'backend/apps/richer/tsconfig.json',
+    'backend/apps/calculator/tsconfig.json',
   ]) {
     const configPath = resolve(repositoryRoot, relativePath)
     const rawConfig = ts.readConfigFile(configPath, ts.sys.readFile)

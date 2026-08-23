@@ -9,6 +9,6 @@ const passAuthApiProxyTarget = process.env.PASSAUTH_DEV_SERVER_URL?.trim() || de
 export default defineConfig({
   base: './',
   plugins: [react()],
-  server: { proxy: createTradaApiProxy({ application: "richer", apiProxyTarget, passAuthApiProxyTarget }) },
+  server: { port: 5180, proxy: createTradaApiProxy({ application: "richer", apiProxyTarget, passAuthApiProxyTarget }) },
   test: { environment: 'jsdom', setupFiles: './src/test/setup.ts', globals: true },
 })

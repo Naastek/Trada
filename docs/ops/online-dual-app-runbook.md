@@ -29,17 +29,20 @@ Trada owns only the `/trada/` prefixed routes on the shared origin:
 /trada/seal/
 /trada/expenses/
 /trada/richer/
+/trada/calculator/
 /trada/passauth/api/*
 /trada/formdesk/api/*
 /trada/stoka/api/*
 /trada/seal/api/*
 /trada/expenses/api/*
 /trada/richer/api/*
+/trada/calculator/api/*
 ```
 
 Root `/api/*` is retired and must not be used as a compatibility entry point,
 new module entry point, or new platform API path. Legacy root-level Trada routes
-such as `/login`, `/formdesk/`, `/stoka/`, `/seal/`, `/expenses/`, and `/passauth/api/*` are
+such as `/login`, `/formdesk/`, `/stoka/`, `/seal/`, `/expenses/`, `/richer/`,
+`/calculator/`, and `/passauth/api/*` are
 not the current shared-server deployment contract.
 
 Retired `/trada/fapiao/*` and `/trada/fapiaorule/*` routes return 404 and never
@@ -66,6 +69,7 @@ curl -sS -o /tmp/verify-stoka.html -w 'stoka:%{http_code}\n' "$TRADA_PUBLIC_ORIG
 curl -sS -o /tmp/verify-seal.html -w 'seal:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/seal/"
 curl -sS -o /tmp/verify-expenses.html -w 'expenses:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/expenses/"
 curl -sS -o /tmp/verify-richer.html -w 'richer:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/richer/"
+curl -sS -o /tmp/verify-calculator.html -w 'calculator:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/calculator/"
 curl -sS -o /tmp/verify-retired-fapiao.html -w 'fapiao_retired:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/fapiao/"
 curl -sS -o /tmp/verify-passauth-me.json -w 'passauth_me:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/passauth/api/auth/me"
 curl -sS -o /tmp/verify-formdesk-bootstrap.json -w 'formdesk_api:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/formdesk/api/bootstrap"
@@ -74,6 +78,7 @@ curl -sS -o /tmp/verify-stoka-me.json -w 'stoka_me:%{http_code}\n' "$TRADA_PUBLI
 curl -sS -o /tmp/verify-seal-bootstrap.json -w 'seal_api:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/seal/api/bootstrap"
 curl -sS -o /tmp/verify-expenses-rules.json -w 'expenses_api:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/expenses/api/rules"
 curl -sS -o /tmp/verify-richer-health.json -w 'richer_health:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/richer/api/health"
+curl -sS -o /tmp/verify-calculator-bootstrap.json -w 'calculator_api:%{http_code}\n' "$TRADA_PUBLIC_ORIGIN/trada/calculator/api/bootstrap"
 ```
 
 Expected status codes for Trada routes:
@@ -88,6 +93,7 @@ stoka:200
 seal:200
 expenses:200
 richer:200
+calculator:200
 fapiao_retired:404
 passauth_me:200
 formdesk_api:401
@@ -96,6 +102,7 @@ stoka_me:401
 seal_api:401
 expenses_api:401
 richer_health:200
+calculator_api:401
 ```
 
 ## Deployment Notes
@@ -115,18 +122,18 @@ from:
 `scripts/ops/deploy-production.sh` requires `TRADA_PUBLIC_ORIGIN` in that private
 deployment env. Set it to the HTTPS origin only (for example
 `https://example.invalid`, without `/trada`). After the remote deployment and
-loopback edge checks finish, the script checks the selector and all six shells
+loopback edge checks finish, the script checks the selector and all seven shells
 through this origin with normal TLS validation; it never uses `-k` for public
 checks. Certificate, connection, or non-200 responses make deployment fail.
 
-FormDesk, Stoka, Seal, and Expenses use `PLATFORM_AUTH_MODE=required` in the production
+FormDesk, Stoka, Seal, Expenses, Richer, and Calculator use `PLATFORM_AUTH_MODE=required` in the production
 steady state. `bridge` is a deliberate migration-only setting: use it only after
 dry-run and verified backups, then switch back to `required` after apply and
 manual login checks. Production configuration must not silently default to
 `bridge` when the variable is missing.
 
-The deployment script waits for all six local backends, installs Nginx through
-a fail-closed backup/test/restore transaction, checks the selector plus all six
+The deployment script waits for all seven local backends, installs Nginx through
+a fail-closed backup/test/restore transaction, checks the selector plus all seven
 HTTPS application shells through the local edge, and then repeats those shell
 checks through `TRADA_PUBLIC_ORIGIN`. A failed service, edge, certificate, or
 public HTTP check makes deployment return nonzero. The broader manual API/login
@@ -167,13 +174,13 @@ bounded idle timeout and exits on FIFO EOF, so an interrupted SSH parent cannot
 retain locks indefinitely.
 
 While those locks are held, deploy creates a release-bound evidence set under
-`.trada-deploy/backups/<release-id>/`. The directory is mode `0700`; the four
+`.trada-deploy/backups/<release-id>/`. The directory is mode `0700`; the five
 SQLite artifacts, PostgreSQL dump, and manifest are mode `0600` from creation.
-PassAuth, FormDesk, Seal, and Expenses require Node.js `>=22.16.0`, use SQLite's online
+PassAuth, FormDesk, Seal, Expenses, and Calculator require Node.js `>=22.16.0`, use SQLite's online
 backup API, and must pass
 `quick_check`, database-identity, size, and SHA-256 verification. Stoka uses a
 plain `pg_dump` with a consistent serializable-deferrable snapshot and must pass
-the critical-schema/COPY/footer validator. The versioned manifest binds all five
+the critical-schema/COPY/footer validator. The versioned manifest binds all six
 artifacts and is written atomically; directory entries are synced after rename.
 Every SQLite source is opened no-follow and checked as a stable, single-link
 regular inode before `DatabaseSync` or any destination directory/file is created.
@@ -210,7 +217,7 @@ body and removes it virtually before comparing the complete live tree;
 ACME, `/internal/passauth`, and every non-Trada/shared-server location remain
 byte-for-byte/structurally preserved. Each maintenance response repeats the edge
 security headers because Nginx does not merge `add_header` directives. The gate
-stays active while all six web
+stays active while all seven web
 roots and APIs switch and while local backend health checks run. Only after the
 new stack is internally healthy does one atomic Nginx install expose the final
 routes, followed by edge/public checks. The release-scoped Stoka image is promoted

@@ -609,6 +609,36 @@ test('ops docs describe the required public smoke origin and cutover manifest ga
   assert.match(authDeployment, /same source databases, unchanged backup artifacts/i)
 })
 
+test('current route and split-workspace docs cover every runtime App from the manifest', async () => {
+  const manifest = JSON.parse(await readFile(path.join(repoRoot, 'packages/shared/src/app-manifest.json'), 'utf8'))
+  const routeDocs = await Promise.all([
+    'docs/ops/online-dual-app-runbook.md',
+    'docs/ops/platform-auth-deployment.md',
+  ].map((relativePath) => readFile(path.join(repoRoot, relativePath), 'utf8')))
+  const splitDocs = await Promise.all([
+    'docs/architecture/frontend-backend-split/runtime-boundaries.md',
+    'docs/ops/frontend-backend-split-deploy.md',
+  ].map((relativePath) => readFile(path.join(repoRoot, relativePath), 'utf8')))
+
+  for (const app of manifest.apps.filter((candidate) => candidate.runtimeEnabled)) {
+    for (const contents of routeDocs) {
+      assert.match(contents, new RegExp(app.publicBasePath.replaceAll('/', '\\/')))
+      if (app.key === 'passauth') {
+        const hasGenericContract = /\/trada\/passauth\/api\/\*/.test(contents)
+        const hasExplicitContracts = /\/trada\/passauth\/api\/auth\/\*/.test(contents)
+          && /\/trada\/passauth\/api\/passauth\/\*/.test(contents)
+        assert.ok(hasGenericContract || hasExplicitContracts, 'PassAuth API route contract is missing')
+      } else {
+        assert.match(contents, new RegExp(`${app.apiBasePath.replaceAll('/', '\\/')}\\/\\*`))
+      }
+    }
+    for (const contents of splitDocs) {
+      assert.match(contents, new RegExp(app.frontend.workspace.replaceAll('/', '\\/')))
+      assert.match(contents, new RegExp(app.backend.workspace.replaceAll('/', '\\/')))
+    }
+  }
+})
+
 test('business modules share the required-mode verifier URL parser and Seal has no local-session dead config', async () => {
   const sharedModuleAccess = await readFile(
     path.join(repoRoot, 'packages/shared/src/moduleAccess.ts'),

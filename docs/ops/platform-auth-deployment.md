@@ -2,8 +2,9 @@
 
 PassAuth is the shared account authority for Trada. It owns shared usernames,
 password hashes, account status, sessions, module grants, and platform audit
-entries only. FormDesk, Stoka, Seal, and Expenses keep their own business
-profiles, permissions, data, assets, and audit logs. Fapiao is retired; only its
+entries only. FormDesk, Stoka, Seal, Expenses, Richer, and Calculator keep their
+module-owned business data and any module-local profiles, permissions, assets,
+and audit logs. Fapiao is retired; only its
 historical-data erasure adapter remains for archived data.
 
 Deployment and online SQLite backup tooling requires Node.js `>=22.16.0`.
@@ -40,15 +41,17 @@ The detailed production deployment note that used to live here has been moved to
 /trada/seal/api/*
 /trada/expenses/
 /trada/expenses/api/*
+/trada/richer/
+/trada/richer/api/*
 /trada/calculator/
 /trada/calculator/api/*
 ```
 
 These module-prefixed API routes are the current Trada deployment contract. Root
 `/api/*` is retired and is not present in the Trada template; do not use it for
-PassAuth, FormDesk, Stoka, Seal, Expenses, compatibility routing, or future module APIs.
+PassAuth, FormDesk, Stoka, Seal, Expenses, Richer, Calculator, compatibility routing, or future module APIs.
 Legacy root-level Trada routes such as `/login`, `/formdesk/`, `/stoka/`,
-`/seal/`, `/expenses/`, and `/passauth/api/*` are
+`/seal/`, `/expenses/`, `/richer/`, `/calculator/`, and `/passauth/api/*` are
 also not public Trada routes on the shared server.
 
 Retired `/trada/fapiao/*` and `/trada/fapiaorule/*` requests must return 404;
@@ -135,12 +138,13 @@ by itself and bootstrap stays disabled. Configuring a non-empty password with a
 missing or blank username is invalid in every production-like environment.
 
 `NODE_ENV` follows one fail-closed rule across PassAuth, FormDesk, Stoka, Seal,
-and Expenses: an empty value, `development`, and `test` are non-production; every other
+Expenses, and Richer: an empty value, `development`, and `test` are non-production; every other
 non-empty value is production-like, including `production`, `staging`, and
 `qa`. Production-like environments enforce the existing strong-secret,
 non-placeholder, explicit auth-mode, secure-cookie, and trusted-proxy guards.
 Stoka also serves its SPA deep-link fallback in every production-like
-environment. Do not use a custom environment name to bypass production guards.
+environment. Calculator independently rejects every PassAuth mode except
+`required`. Do not use a custom environment name to bypass production guards.
 
 PassAuth derives a global administrator-operation lock database at
 `<PLATFORM_SQLITE_PATH>.admin-operation-lock.sqlite`. During blue-green or
@@ -162,7 +166,7 @@ non-retryable and reports `committed: true`.
 4. Copy frontend build outputs to the host paths recorded in the shared server
    information directory.
 5. Install or update service units for PassAuth, FormDesk, Seal, Expenses, and Calculator; stop and disable any legacy Fapiao unit.
-6. Restart PassAuth, FormDesk, Seal, Expenses, Calculator, and the Stoka compose service.
+6. Restart PassAuth, FormDesk, Seal, Expenses, Calculator, and replace the Stoka and Richer compose services.
 7. Install the production Nginx config from the shared server information
    directory, run `nginx -t`, and reload Nginx only after the test succeeds.
 8. Require `TRADA_PUBLIC_ORIGIN=<https-origin>` in the private deployment env;

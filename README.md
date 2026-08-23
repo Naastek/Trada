@@ -30,7 +30,7 @@ Trada 是 FormDesk、Stoka、Seal、Expenses、Richer、Calculator 和 PassAuth 
 - `docs/domain/stoka-rules.md`：Stoka 业务、计算、权限、备份和 UI 规则。
 - `docs/domain/richer-rules.md`：Richer 管理会计的经营毛利、最大现金占用、合同/对账、特殊单和试点规则。
 - `docs/user/stoka-user-guide.md`：Stoka 面向使用者的操作说明书。
-- `docs/ui/trada-ui-design-system.md`：六应用及未来新软件的 UI 唯一规范与例外登记。
+- `docs/ui/trada-ui-design-system.md`：七应用及未来新软件的 UI 唯一规范与例外登记。
 - `docs/ui/README.md`：UI 当前规范、checklist 与历史证据的分层索引。
 - `docs/product/BACKEND_FRONTEND_COVERAGE_AUDIT.md`、`docs/product/BACKEND_FRONTEND_COVERAGE_STRATEGY.md`：后端能力→前端入口覆盖审计与治理策略。
 - `docs/checklists/`：PR Review、Regression、API→UI Coverage 检查清单。
@@ -94,6 +94,15 @@ npm run dev:expenses
 - 前端：http://127.0.0.1:5179
 - 后端：http://127.0.0.1:8794
 
+运行 Richer：
+
+```bash
+npm run dev:richer
+```
+
+- 前端：http://127.0.0.1:5180
+- 后端：http://127.0.0.1:8795
+
 运行 Calculator：
 
 ```bash
@@ -103,7 +112,7 @@ npm run dev:calculator
 - 前端：http://127.0.0.1:5181
 - 后端：http://127.0.0.1:8796
 
-`frontend/apps/platform/static/` 保留线上 `/trada/` 应用切换器；它会检查 PassAuth 会话，已登录时展示 FormDesk、Stoka、Seal、Expenses、Richer 和 PassAuth 入口，未登录时进入统一登录页。普通账号的所有 App 都通过 PassAuth `module_grants` 显式开通；新普通账号和新接入 App 默认不开通，由平台管理员逐账号勾选。平台管理员始终可访问全部 App，并在每个 App 内按管理员生效，不受单个 App grant、模块本地普通角色或权限覆盖影响。Expenses 不创建模块本地 profile，角色直接由 PassAuth 派生为管理员或普通用户；Richer 的业务角色和启停状态由 Richer 本地 profile 管理。普通用户实际进入时仍需持有有效会话和对应 App grant；使用一次性重置密码登录时，PassAuth 必须先显示强制修改密码页面，并在修改完成、重新登录前阻止访问全部现有和未来 Trada 软件。PassAuth 登录、账号中心和模块授权管理分别位于 `frontend/apps/platform/src/` 与 `backend/apps/platform/server/`。
+`frontend/apps/platform/static/` 保留线上 `/trada/` 应用切换器；它会检查 PassAuth 会话，已登录时展示 FormDesk、Stoka、Seal、Expenses、Richer、Calculator 和 PassAuth 入口，未登录时进入统一登录页。普通账号的所有 App 都通过 PassAuth `module_grants` 显式开通；新普通账号和新接入 App 默认不开通，由平台管理员逐账号勾选。平台管理员始终可访问全部 App，并在每个 App 内按管理员生效，不受单个 App grant、模块本地普通角色或权限覆盖影响。Expenses 和 Calculator 不创建模块本地 profile，角色直接由 PassAuth 派生；Richer 的业务角色和启停状态由 Richer 本地 profile 管理。普通用户实际进入时仍需持有有效会话和对应 App grant；使用一次性重置密码登录时，PassAuth 必须先显示强制修改密码页面，并在修改完成、重新登录前阻止访问全部现有和未来 Trada 软件。PassAuth 登录、账号中心和模块授权管理分别位于 `frontend/apps/platform/src/` 与 `backend/apps/platform/server/`。
 
 ## 常用命令
 
@@ -138,7 +147,7 @@ npm run db:seed
 
 ## 边界规则
 
-FormDesk、Stoka、Seal、Expenses 和 Richer 的业务数据必须隔离。客户、产品、仓库、单据、库存、发运、操作日志、签章、用印记录、合同文件、印章库、签名库、归档 PDF、发票、采销业务、执行、结算、利润、审计记录、备份和应用内权限都属于各自应用，不能混进共享 platform 或 `packages/shared/`。
+FormDesk、Stoka、Seal、Expenses、Richer 和 Calculator 的业务数据必须隔离。客户、产品、仓库、单据、库存、发运、操作日志、签章、用印记录、合同文件、印章库、签名库、归档 PDF、发票、采销业务、执行、结算、利润、保存的测算、审计记录、备份和应用内权限都属于各自应用，不能混进共享 platform 或 `packages/shared/`。
 
 共享 platform/auth 只能持久化账号用户名、显示名、密码哈希、账号状态、平台管理员标记、模块访问授权和登录会话状态。账号创建、显示名、账号类型、账号状态、密码修改或重置统一在 PassAuth 完成。PassAuth 可以作为管理员统一入口调用 FormDesk/Stoka/Seal 的内部管理 API 来查询和初始化模块 profile；FormDesk/Stoka 的业务权限转发仍由各自应用存储、校验和审计，Seal 的用印权限、资产、归档和搜索也只属于 Seal。
 

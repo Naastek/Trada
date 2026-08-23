@@ -14,6 +14,7 @@ cp .env.example .env
 npm run dev
 ```
 
+前端固定监听 `http://127.0.0.1:5180`，避免与 PassAuth 的 `5173` 开发端口冲突。
 `VITE_API_BASE_PATH` 是构建期公开路径。本地通常保持 `/api`，由 Vite 代理转发到
 Richer 后端；生产构建必须设置为 `/trada/richer/api`。
 

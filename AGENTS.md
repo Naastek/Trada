@@ -4,7 +4,7 @@
 
 ## 项目概览
 
-Trada 是 FormDesk（制单台）、Stoka（进销存/调度）、Seal（用印归档）、Expenses（报销）、Richer（管理会计）和 PassAuth（共享登录壳层）共用 platform/auth host 的统一工作区，npm workspaces monorepo。业务应用之间必须保持数据和权限边界清晰。Fapiao 已退役，源码、运行时入口和生产历史业务数据均已删除；只保留旧 URL 的 404 门禁、必要审计和负向回归边界。
+Trada 是 FormDesk（制单台）、Stoka（进销存/调度）、Seal（用印归档）、Expenses（报销）、Richer（管理会计）、Calculator（盈利测算）和 PassAuth（共享登录壳层）共用 platform/auth host 的统一工作区，npm workspaces monorepo。业务应用之间必须保持数据和权限边界清晰。Fapiao 已退役，源码、运行时入口和生产历史业务数据均已删除；只保留旧 URL 的 404 门禁、必要审计和负向回归边界。
 
 技术栈：Node >= 22.16.0、TypeScript ~5.9、React 19 + Vite 8（前端）、Express + Drizzle ORM（后端）、Vitest 4（测试）、lucide-react（图标）。数据库：Stoka / Richer 用 Postgres，FormDesk / Seal / Expenses / PassAuth 用 SQLite。
 
@@ -118,7 +118,7 @@ npm run db:seed       # 必须幂等：容器每次启动都会重跑 migrate + 
 
 ## 认证和账号中心
 
-- 当前 Trada 共享路由统一位于 `/trada/` 前缀下：`/trada/`、`/trada/login`、`/trada/formdesk`、`/trada/stoka`、`/trada/seal`、`/trada/expenses`、`/trada/richer`、`/trada/account-center`、`/trada/passauth/api/auth/*`、`/trada/passauth/api/passauth/*`、`/trada/formdesk/api/*`、`/trada/stoka/api/*`、`/trada/seal/api/*`、`/trada/expenses/api/*`、`/trada/richer/api/*`。已退役的 `/trada/fapiao/*` 与 `/trada/fapiaorule/*` 必须返回 404，不得重定向到 Expenses。
+- 当前 Trada 共享路由统一位于 `/trada/` 前缀下：`/trada/`、`/trada/login`、`/trada/formdesk`、`/trada/stoka`、`/trada/seal`、`/trada/expenses`、`/trada/richer`、`/trada/calculator`、`/trada/account-center`、`/trada/passauth/api/auth/*`、`/trada/passauth/api/passauth/*`、`/trada/formdesk/api/*`、`/trada/stoka/api/*`、`/trada/seal/api/*`、`/trada/expenses/api/*`、`/trada/richer/api/*`、`/trada/calculator/api/*`。已退役的 `/trada/fapiao/*` 与 `/trada/fapiaorule/*` 必须返回 404，不得重定向到 Expenses。
 - 共享服务器上的非 Trada 项目、保留公网前缀、本机端口、部署目录、证书路径和 SSH 信息只记录在 `/Users/junyu/DevProjects/SC Server Info/tencent cloud 1/server-access.md` 及同目录相关文件中。Trada 代码、部署脚本、Nginx 改动和新模块规划必须先读取该目录，不得复用、删除或改写其中标记为其它项目占用的资源。
 - 账号中心直接管理共享账号用户名、显示名、账号类型、账号状态、密码修改或重置、模块访问授权，以及必要的创建/更新时间。
 - 账号中心可以通过模块内部 API 管理 FormDesk 客户权限和 Stoka 角色/业务权限，但不能管理 FormDesk 电话、签章，不能管理 Seal 印章库、签名库、用印记录或归档，也不能把 Stoka/Seal 备份权限、操作日志权限或业务权限持久化到 platform/auth。

@@ -10,10 +10,18 @@ Deploy from the full Trada repository checkout recorded in the shared server inf
 frontend/apps/platform
 frontend/apps/formdesk
 frontend/apps/stoka
+frontend/apps/seal
+frontend/apps/expenses
+frontend/apps/richer
+frontend/apps/calculator
 frontend/packages/ui
 backend/apps/platform
 backend/apps/formdesk
 backend/apps/stoka
+backend/apps/seal
+backend/apps/expenses
+backend/apps/richer
+backend/apps/calculator
 packages/contracts
 packages/shared
 ```
@@ -37,6 +45,10 @@ frontend/apps/platform/dist -> /path/to/passauth-web/
 frontend/apps/platform/static -> /path/to/trada-selector/
 frontend/apps/formdesk/dist -> /path/to/trada-web-roots/formdesk/
 frontend/apps/stoka/dist    -> /path/to/trada-web-roots/stoka/
+frontend/apps/seal/dist     -> /path/to/trada-web-roots/seal/
+frontend/apps/expenses/dist -> /path/to/trada-web-roots/expenses/
+frontend/apps/richer/dist   -> /path/to/trada-web-roots/richer/
+frontend/apps/calculator/dist -> /path/to/trada-web-roots/calculator/
 ```
 
 Recommended API services:
@@ -45,6 +57,10 @@ Recommended API services:
 backend/apps/platform -> PassAuth API service
 backend/apps/formdesk -> FormDesk API service
 backend/apps/stoka    -> Stoka API service or Docker app service
+backend/apps/seal     -> Seal API service
+backend/apps/expenses -> Expenses API service
+backend/apps/richer   -> Richer Docker app service
+backend/apps/calculator -> Calculator API service
 ```
 
 Nginx should serve hashed frontend assets with immutable caching and HTML shells with no-cache headers. API prefixes should continue to route through the existing deployment paths:
@@ -53,6 +69,10 @@ Nginx should serve hashed frontend assets with immutable caching and HTML shells
 /trada/passauth/api/*
 /trada/formdesk/api/*
 /trada/stoka/api/*
+/trada/seal/api/*
+/trada/expenses/api/*
+/trada/richer/api/*
+/trada/calculator/api/*
 ```
 
 Do not restore root `/api/*` compatibility routes as new deployment defaults.
