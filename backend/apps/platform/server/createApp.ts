@@ -2420,6 +2420,23 @@ export function createApp(repository: PlatformRepository, options: CreateAppOpti
     response.json(result)
   })
 
+  app.put('/api/passauth/accounts/:id/business-permissions/richer/page-permissions', async (request, response) => {
+    const requestActor = requirePlatformAdmin(request as AuthenticatedRequest)
+    const payload = isPlainObject(request.body) ? request.body : {}
+    response.json(await serializeExistingAdminAccountMutation(requestActor.id, request.params.id, async (account, actor) => {
+      if (!moduleAdminClient?.setRicherPagePermissions) throw new HttpError(503, '管理会计功能权限接口未配置')
+      assertModulePermissionsEditable(account, '管理会计')
+      if (stringField(payload, 'confirmation') !== account.username) {
+        throw new HttpError(400, '请确认目标账号用户名')
+      }
+      return moduleAdminClient.setRicherPagePermissions(account.id, {
+        ...moduleMutationActorInput(actor, account),
+        allowKeys: permissionKeyArrayField(payload, 'allowKeys'),
+        denyKeys: permissionKeyArrayField(payload, 'denyKeys'),
+      })
+    }))
+  })
+
   app.post('/api/passauth/accounts/:id/permission-debug/:moduleKey', async (request, response) => {
     const requestActor = requirePlatformAdmin(request as AuthenticatedRequest)
     const moduleKey = moduleKeyFromParam(request.params.moduleKey)

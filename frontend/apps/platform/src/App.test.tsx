@@ -249,6 +249,26 @@ const sealPagePermissions = {
   locked: false,
 }
 
+const richerPagePermissions = {
+  catalog: [
+    { key: 'master_data.parties.create', label: '往来单位：新增单一角色单位', group: '基础资料' },
+    { key: 'contracts.manage', label: '合同：新建、修订与执行依据维护', group: '业务与合同' },
+    { key: 'settlements.manage', label: '结算：核对、确认、重开与调整', group: '结算与分析' },
+  ],
+  role: 'sales',
+  roleLabel: '业务员',
+  roleDefaultPermissionKeys: ['master_data.parties.create', 'contracts.manage'],
+  overrides: { allow: [], deny: [] },
+  effectivePermissionKeys: ['master_data.parties.create', 'contracts.manage'],
+  locked: false,
+}
+
+const richerRolePermissionDefaults = [
+  { role: 'admin', label: '管理员', defaultPermissionKeys: richerPagePermissions.catalog.map((item) => item.key) },
+  { role: 'finance', label: '财务', defaultPermissionKeys: richerPagePermissions.catalog.map((item) => item.key) },
+  { role: 'sales', label: '业务员', defaultPermissionKeys: richerPagePermissions.roleDefaultPermissionKeys },
+]
+
 function jsonResponse(body: unknown, init: ResponseInit = {}) {
   return new Response(JSON.stringify(body), {
     status: init.status ?? 200,
@@ -663,6 +683,9 @@ function mockFetchForAdmin() {
               updatedAt: '2026-05-01T00:00:00.000Z',
             },
             effectiveRole: 'sales',
+            pagePermissions: richerPagePermissions,
+            rolePermissionDefaults: richerRolePermissionDefaults,
+            note: '数据范围随角色固定：业务员仅本人业务，财务和管理员为全局范围；审计、权限和 API 密钥只允许管理员。',
           },
         },
       })
@@ -751,6 +774,9 @@ function mockFetchForAdmin() {
               updatedAt: '2026-05-01T00:00:00.000Z',
             },
             effectiveRole: 'admin',
+            pagePermissions: { ...richerPagePermissions, role: 'admin', roleLabel: '管理员', locked: true },
+            rolePermissionDefaults: richerRolePermissionDefaults,
+            note: '数据范围随角色固定：业务员仅本人业务，财务和管理员为全局范围；审计、权限和 API 密钥只允许管理员。',
           },
         },
       })
@@ -962,6 +988,40 @@ function mockFetchForAdmin() {
           ...sealPagePermissions,
           overrides: { allow: body.allowKeys, deny: body.denyKeys },
           effectivePermissionKeys: ['cases.view', ...body.allowKeys].filter((key) => !body.denyKeys.includes(key)),
+        },
+      })
+    }
+
+    if (url === '/api/passauth/accounts/auth-user-operator/business-permissions/richer/role' && method === 'PUT') {
+      const body = JSON.parse(String(init?.body))
+      return jsonResponse({
+        profile: {
+          authUserId: 'auth-user-operator',
+          id: 'richer-operator',
+          displayName: '运营账号',
+          role: body.role,
+          status: body.status,
+          createdAt: '2026-05-01T00:00:00.000Z',
+          updatedAt: '2026-05-01T00:00:00.000Z',
+        },
+        effectiveRole: body.role,
+        pagePermissions: { ...richerPagePermissions, role: body.role },
+        rolePermissionDefaults: richerRolePermissionDefaults,
+      })
+    }
+
+    if (
+      url === '/api/passauth/accounts/auth-user-operator/business-permissions/richer/page-permissions' &&
+      method === 'PUT'
+    ) {
+      const body = JSON.parse(String(init?.body))
+      return jsonResponse({
+        pagePermissions: {
+          ...richerPagePermissions,
+          overrides: { allow: body.allowKeys, deny: body.denyKeys },
+          effectivePermissionKeys: richerPagePermissions.roleDefaultPermissionKeys
+            .filter((key) => !body.denyKeys.includes(key))
+            .concat(body.allowKeys),
         },
       })
     }
@@ -2773,8 +2833,12 @@ describe('PassAuth UI', () => {
     const formDeskModule = within(businessRegion).getByRole('region', { name: /^FormDesk 模块$/i })
     const stokaModule = within(businessRegion).getByRole('region', { name: /^Stoka 模块$/i })
     const sealModule = within(businessRegion).getByRole('region', { name: /^Seal 模块$/i })
+    const richerModule = within(businessRegion).getByRole('region', { name: /^管理会计模块$/i })
 
-    expect(within(businessRegion).queryByText('模块返回锁定权限，不可修改')).not.toBeInTheDocument()
+    expect(within(formDeskModule).queryByText('模块返回锁定权限，不可修改')).not.toBeInTheDocument()
+    expect(within(stokaModule).queryByText('模块返回锁定权限，不可修改')).not.toBeInTheDocument()
+    expect(within(sealModule).queryByText('模块返回锁定权限，不可修改')).not.toBeInTheDocument()
+    expect(within(richerModule).getByText('模块返回锁定权限，不可修改')).toBeInTheDocument()
 
     await user.type(within(formDeskModule).getByLabelText(/输入 admin 确认 FormDesk/i), 'admin')
     await user.type(within(stokaModule).getByLabelText(/输入 admin 确认 Stoka/i), 'admin')
@@ -2815,7 +2879,37 @@ describe('PassAuth UI', () => {
     expect(within(formDeskModule).getByRole('heading', { name: /^FormDesk 客户权限$/i })).toBeInTheDocument()
     expect(within(stokaModule).getByRole('heading', { name: /^Stoka 角色权限$/i })).toBeInTheDocument()
     expect(within(sealModule).getByRole('heading', { name: /^Seal 角色与页面权限$/i })).toBeInTheDocument()
-    expect(within(richerModule).getByRole('heading', { name: /^管理会计角色与状态$/i })).toBeInTheDocument()
+    expect(within(richerModule).getByRole('heading', { name: /^管理会计角色与业务权限$/i })).toBeInTheDocument()
+  })
+
+  it('saves Richer user function overrides through the account center', async () => {
+    const user = userEvent.setup()
+    const fetchMock = mockFetchForAdmin()
+
+    render(<App />)
+
+    await openPermissionManagement(user)
+    const dialog = await openAccountDetail(user, 'operator')
+    const businessRegion = await within(dialog).findByRole('region', { name: /^业务权限$/i })
+    const richerModule = within(businessRegion).getByRole('region', { name: /^管理会计模块$/i })
+
+    expect(within(richerModule).getByRole('region', { name: /^管理会计 页面\/功能权限$/i })).toBeInTheDocument()
+    await user.click(within(richerModule).getByRole('checkbox', { name: /往来单位：新增单一角色单位 禁用/i }))
+    await user.type(within(richerModule).getByLabelText(/输入 operator 确认管理会计/i), 'operator')
+    await user.click(within(richerModule).getByRole('button', { name: /^保存管理会计$/i }))
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/passauth/accounts/auth-user-operator/business-permissions/richer/page-permissions',
+      expect.objectContaining({
+        method: 'PUT',
+        body: JSON.stringify({
+          allowKeys: [],
+          denyKeys: ['master_data.parties.create'],
+          confirmation: 'operator',
+        }),
+      }),
+    )
+    expect(await within(richerModule).findByText('管理会计权限已保存')).toBeInTheDocument()
   })
 
   it('keeps account business permission drawer copy and save controls compact', async () => {

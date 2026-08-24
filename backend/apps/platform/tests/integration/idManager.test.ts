@@ -1235,6 +1235,10 @@ describe('PassAuth account administration API', () => {
           calls.push({ authUserId, input, operation: 'richer.role' })
           return { profile: { authUserId, role: 'sales', status: 'active' }, effectiveRole: 'sales' }
         },
+        setRicherPagePermissions: async (authUserId: string, input: unknown) => {
+          calls.push({ authUserId, input, operation: 'richer.page-permissions' })
+          return { pagePermissions }
+        },
       } as never,
     })
     const admin = request.agent(app)
@@ -1281,6 +1285,10 @@ describe('PassAuth account administration API', () => {
       {
         path: `/api/passauth/accounts/${targetAdmin.id}/business-permissions/richer/role`,
         body: { role: 'sales', status: 'active', confirmation: 'admin-target' },
+      },
+      {
+        path: `/api/passauth/accounts/${targetAdmin.id}/business-permissions/richer/page-permissions`,
+        body: { allowKeys: ['settlements.manage'], denyKeys: [], confirmation: 'admin-target' },
       },
     ]
 
@@ -2076,6 +2084,10 @@ describe('PassAuth account administration API', () => {
           calls.push({ moduleKey: 'richer', operation: 'role', authUserId, input })
           return { profile: { authUserId, role: 'finance', status: 'active' }, effectiveRole: 'finance' }
         },
+        setRicherPagePermissions: async (authUserId: string, input: unknown) => {
+          calls.push({ moduleKey: 'richer', operation: 'page-permissions', authUserId, input })
+          return { pagePermissions: { ...pagePermissions, role: 'finance', roleLabel: '财务' } }
+        },
       } as never,
     })
     const admin = request.agent(app)
@@ -2117,6 +2129,10 @@ describe('PassAuth account administration API', () => {
     await admin
       .put(`/api/passauth/accounts/${operator.id}/business-permissions/richer/role`)
       .send({ role: 'finance', status: 'active', confirmation: 'operator' })
+      .expect(200)
+    await admin
+      .put(`/api/passauth/accounts/${operator.id}/business-permissions/richer/page-permissions`)
+      .send({ allowKeys: ['settlements.manage'], denyKeys: ['master_data.parties.create'], confirmation: 'operator' })
       .expect(200)
 
     const actor = {
@@ -2170,6 +2186,17 @@ describe('PassAuth account administration API', () => {
           role: 'finance',
           status: 'active',
           reason: 'PassAuth 账号中心调整管理会计角色',
+          targetIsPlatformAdmin: false,
+        },
+      },
+      {
+        moduleKey: 'richer',
+        operation: 'page-permissions',
+        authUserId: operator.id,
+        input: {
+          ...actor,
+          allowKeys: ['settlements.manage'],
+          denyKeys: ['master_data.parties.create'],
           targetIsPlatformAdmin: false,
         },
       },

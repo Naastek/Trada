@@ -2,6 +2,10 @@ import { randomUUID } from 'node:crypto'
 
 import type { Pool, PoolClient } from 'pg'
 
+import {
+  normalizeRicherPermissionOverrides,
+  type RicherPermissionOverrides,
+} from './permissions.js'
 import type { RicherProfile, RicherProfileStatus, RicherRole } from './profile.js'
 
 export type ProfileActor = {
@@ -11,7 +15,7 @@ export type ProfileActor = {
 
 export type ProfileAuditEvent = {
   id: string
-  action: 'profile.provisioned' | 'profile.updated' | 'profile.role_changed'
+  action: 'profile.provisioned' | 'profile.updated' | 'profile.role_changed' | 'profile.permissions_changed'
   actorAuthUserId: string
   targetAuthUserId: string
   reason: string
@@ -32,6 +36,13 @@ export interface ProfileRepository {
     authUserId: string
     role: RicherRole
     status: RicherProfileStatus
+    targetIsPlatformAdmin: boolean
+    actor: ProfileActor
+    reason: string
+  }): Promise<RicherProfile | null>
+  updatePermissions(input: {
+    authUserId: string
+    overrides: RicherPermissionOverrides
     targetIsPlatformAdmin: boolean
     actor: ProfileActor
     reason: string
@@ -68,6 +79,7 @@ export class MemoryProfileRepository implements ProfileRepository {
       displayName: input.displayName,
       role,
       status: existing?.status ?? 'active',
+      permissionOverrides: existing?.permissionOverrides ?? { allow: [], deny: [] },
       createdAt: existing?.createdAt ?? now,
       updatedAt: now,
     }
@@ -111,6 +123,35 @@ export class MemoryProfileRepository implements ProfileRepository {
     })
     return profile
   }
+
+  async updatePermissions(input: {
+    authUserId: string
+    overrides: RicherPermissionOverrides
+    targetIsPlatformAdmin: boolean
+    actor: ProfileActor
+    reason: string
+  }) {
+    const existing = this.profiles.get(input.authUserId)
+    if (!existing) return null
+    const now = new Date().toISOString()
+    const profile = {
+      ...existing,
+      permissionOverrides: input.targetIsPlatformAdmin
+        ? { allow: [], deny: [] }
+        : normalizeRicherPermissionOverrides(input.overrides),
+      updatedAt: now,
+    }
+    this.profiles.set(input.authUserId, profile)
+    this.auditEvents.push({
+      id: randomUUID(),
+      action: 'profile.permissions_changed',
+      actorAuthUserId: input.actor.authUserId,
+      targetAuthUserId: input.authUserId,
+      reason: 'Richer permissions updated by platform administrator',
+      createdAt: now,
+    })
+    return profile
+  }
 }
 
 type ProfileRow = {
@@ -119,6 +160,7 @@ type ProfileRow = {
   display_name: string
   role: RicherRole
   status: RicherProfileStatus
+  permission_overrides: unknown
   created_at: Date
   updated_at: Date
 }
@@ -130,6 +172,7 @@ function profileFromRow(row: ProfileRow): RicherProfile {
     displayName: row.display_name,
     role: row.role,
     status: row.status,
+    permissionOverrides: normalizeRicherPermissionOverrides(row.permission_overrides),
     createdAt: row.created_at.toISOString(),
     updatedAt: row.updated_at.toISOString(),
   }
@@ -232,6 +275,46 @@ export class PostgresProfileRepository implements ProfileRepository {
         actorAuthUserId: input.actor.authUserId,
         targetAuthUserId: input.authUserId,
         reason: 'Richer role updated by platform administrator',
+      })
+      await client.query('commit')
+      return profileFromRow(result.rows[0])
+    } catch (error) {
+      await client.query('rollback')
+      throw error
+    } finally {
+      client.release()
+    }
+  }
+
+  async updatePermissions(input: {
+    authUserId: string
+    overrides: RicherPermissionOverrides
+    targetIsPlatformAdmin: boolean
+    actor: ProfileActor
+    reason: string
+  }) {
+    const client = await this.pool.connect()
+    try {
+      await client.query('begin')
+      const overrides = input.targetIsPlatformAdmin
+        ? { allow: [], deny: [] }
+        : normalizeRicherPermissionOverrides(input.overrides)
+      const result = await client.query<ProfileRow>(
+        `update richer_profiles
+         set permission_overrides = $2::jsonb, updated_at = now()
+         where auth_user_id = $1
+         returning *`,
+        [input.authUserId, JSON.stringify(overrides)],
+      )
+      if (!result.rows[0]) {
+        await client.query('rollback')
+        return null
+      }
+      await insertAudit(client, {
+        action: 'profile.permissions_changed',
+        actorAuthUserId: input.actor.authUserId,
+        targetAuthUserId: input.authUserId,
+        reason: 'Richer permissions updated by platform administrator',
       })
       await client.query('commit')
       return profileFromRow(result.rows[0])

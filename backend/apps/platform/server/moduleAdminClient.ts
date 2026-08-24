@@ -89,6 +89,12 @@ export interface RicherPermissionProfile {
   updatedAt: unknown
 }
 
+export interface RicherRolePermissionDefault {
+  role: RicherRole
+  label: string
+  defaultPermissionKeys: string[]
+}
+
 export interface ModulePermissionContext {
   targetIsPlatformAdmin: boolean
 }
@@ -138,6 +144,9 @@ export interface ModuleBusinessPermissions {
   richer: {
     profile: RicherPermissionProfile | null
     effectiveRole?: RicherRole
+    pagePermissions?: ModulePagePermissionState<RicherRole>
+    rolePermissionDefaults?: RicherRolePermissionDefault[]
+    note?: string
   }
 }
 
@@ -310,7 +319,11 @@ export interface ModuleAdminClient {
       actorDisplayName?: string
       targetIsPlatformAdmin: boolean
     },
-  ): Promise<{ profile: RicherPermissionProfile; effectiveRole: RicherRole }>
+  ): Promise<{ profile: RicherPermissionProfile; effectiveRole: RicherRole; pagePermissions?: ModulePagePermissionState<RicherRole>; rolePermissionDefaults?: RicherRolePermissionDefault[]; note?: string }>
+  setRicherPagePermissions?(
+    authUserId: string,
+    input: PagePermissionOverrideUpdateInput,
+  ): Promise<{ pagePermissions: ModulePagePermissionState<RicherRole> }>
 }
 
 interface CreateHttpModuleAdminClientOptions {
@@ -621,6 +634,28 @@ function normalizeSealPermissions(payload: unknown): ModuleBusinessPermissions['
   }
 }
 
+function normalizeRicherPermissions(payload: unknown): ModuleBusinessPermissions['richer'] {
+  const record = isRecord(payload) ? payload : {}
+  const pagePermissions = pagePermissionStateFromPayload<RicherRole>('richer', record)
+  const effectiveRole = stringValue(record.effectiveRole) as RicherRole
+  const rolePermissionDefaults = Array.isArray(record.rolePermissionDefaults)
+    ? record.rolePermissionDefaults.filter(isRecord).map((item) => ({
+      role: stringValue(item.role) as RicherRole,
+      label: stringValue(item.label),
+      defaultPermissionKeys: stringArrayValue(item.defaultPermissionKeys),
+    })).filter((item) => item.role === 'admin' || item.role === 'finance' || item.role === 'sales')
+    : []
+  const note = stringValue(record.note)
+
+  return {
+    profile: (record.profile as RicherPermissionProfile | null | undefined) ?? null,
+    ...(effectiveRole ? { effectiveRole } : {}),
+    ...(pagePermissions ? { pagePermissions } : {}),
+    ...(rolePermissionDefaults.length > 0 ? { rolePermissionDefaults } : {}),
+    ...(note ? { note } : {}),
+  }
+}
+
 function permissionOverridePayload(input: PagePermissionOverrideUpdateInput) {
   return {
     allow: input.allowKeys,
@@ -900,6 +935,15 @@ export function createHttpModuleAdminClient({
         requireRicherBaseUrl(),
         normalizedInternalToken,
         `/users/${encodeURIComponent(authUserId)}/profile${targetPlatformAdminQuery(context)}`,
+      ),
+    )
+
+  const getRicherBusinessPermissionsResponse = (authUserId: string, context?: ModulePermissionContext) =>
+    nullableRequest(() =>
+      requestJson<unknown>(
+        requireRicherBaseUrl(),
+        normalizedInternalToken,
+        `/users/${encodeURIComponent(authUserId)}/business-permissions${targetPlatformAdminQuery(context)}`,
       ),
     )
 
@@ -1228,15 +1272,11 @@ export function createHttpModuleAdminClient({
     },
 
     async getRicherPermissions(authUserId, context) {
-      const response = await getRicherProfileResponse(authUserId, context)
-      return {
-        profile: response?.profile ?? null,
-        ...(response?.effectiveRole ? { effectiveRole: response.effectiveRole } : {}),
-      }
+      return normalizeRicherPermissions(await getRicherBusinessPermissionsResponse(authUserId, context))
     },
 
     async setRicherRole(authUserId, input) {
-      return requestJson<{ profile: RicherPermissionProfile; effectiveRole: RicherRole }>(
+      return normalizeRicherPermissions(await requestJson<unknown>(
         requireRicherBaseUrl(),
         normalizedInternalToken,
         `/users/${encodeURIComponent(authUserId)}/role`,
@@ -1244,7 +1284,22 @@ export function createHttpModuleAdminClient({
           method: 'PUT',
           body: JSON.stringify(input),
         },
+      )) as { profile: RicherPermissionProfile; effectiveRole: RicherRole; pagePermissions?: ModulePagePermissionState<RicherRole>; rolePermissionDefaults?: RicherRolePermissionDefault[]; note?: string }
+    },
+
+    async setRicherPagePermissions(authUserId, input) {
+      const response = await requestJson<unknown>(
+        requireRicherBaseUrl(),
+        normalizedInternalToken,
+        `/users/${encodeURIComponent(authUserId)}/permission-overrides`,
+        {
+          method: 'PUT',
+          body: JSON.stringify(permissionOverridePayload(input)),
+        },
       )
+      return {
+        pagePermissions: normalizeRicherPermissions(response).pagePermissions as ModulePagePermissionState<RicherRole>,
+      }
     },
   }
 }

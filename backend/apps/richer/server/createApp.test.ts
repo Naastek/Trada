@@ -96,4 +96,56 @@ describe("管理会计 service", () => {
       .expect(200)
     expect(profile.body.effectiveRole).toBe('admin')
   })
+
+  it('stores per-user function overrides in Richer while keeping platform administrators locked', async () => {
+    const repository = new MemoryProfileRepository()
+    const app = createApp({ internalPlatformToken: 'test-internal-token', profileRepository: repository })
+    const token = ['x-trada-internal-token', 'test-internal-token'] as const
+    const actor = { actorAuthUserId: 'platform-admin-1', actorDisplayName: '平台管理员' }
+
+    await request(app)
+      .put('/internal/platform/users/user-3/profile')
+      .set(...token)
+      .send({ displayName: '业务员乙', defaultRole: 'sales', ...actor })
+      .expect(200)
+
+    const initial = await request(app)
+      .get('/internal/platform/users/user-3/business-permissions')
+      .set(...token)
+      .expect(200)
+    expect(initial.body.pagePermissions).toMatchObject({ role: 'sales', locked: false })
+    expect(initial.body.pagePermissions.effectivePermissionKeys).toContain('master_data.parties.create')
+    expect(initial.body.pagePermissions.effectivePermissionKeys).not.toContain('settlements.manage')
+    expect(initial.body.rolePermissionDefaults).toHaveLength(3)
+
+    const updated = await request(app)
+      .put('/internal/platform/users/user-3/permission-overrides')
+      .set(...token)
+      .send({ allow: ['settlements.manage'], deny: ['master_data.parties.create'], ...actor })
+      .expect(200)
+    expect(updated.body.pagePermissions.overrides).toEqual({
+      allow: ['settlements.manage'],
+      deny: ['master_data.parties.create'],
+    })
+    expect(updated.body.pagePermissions.effectivePermissionKeys).toContain('settlements.manage')
+    expect(updated.body.pagePermissions.effectivePermissionKeys).not.toContain('master_data.parties.create')
+
+    const roleUpdated = await request(app)
+      .put('/internal/platform/users/user-3/role')
+      .set(...token)
+      .send({ role: 'finance', status: 'active', reason: '岗位调整', ...actor })
+      .expect(200)
+    expect(roleUpdated.body.pagePermissions.role).toBe('finance')
+    expect(roleUpdated.body.pagePermissions.overrides).toEqual(updated.body.pagePermissions.overrides)
+    expect(roleUpdated.body.pagePermissions.effectivePermissionKeys).not.toContain('master_data.parties.create')
+    expect(repository.auditEvents).toEqual(expect.arrayContaining([
+      expect.objectContaining({ action: 'profile.permissions_changed', targetAuthUserId: 'user-3' }),
+    ]))
+
+    await request(app)
+      .put('/internal/platform/users/user-3/permission-overrides')
+      .set(...token)
+      .send({ allow: [], deny: [], targetIsPlatformAdmin: true, ...actor })
+      .expect(409, { message: '平台管理员在 Richer 中始终拥有完整权限' })
+  })
 })

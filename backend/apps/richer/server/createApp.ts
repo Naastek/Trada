@@ -3,6 +3,13 @@ import { getTradaApp } from '@trada/shared/appManifest'
 import { createInternalPlatformTokenGuard } from '@trada/backend-kit/internalToken'
 
 import { HttpError } from './httpError.js'
+import {
+  isRicherPermissionKey,
+  normalizeRicherPermissionOverrides,
+  richerPagePermissionState,
+  richerRolePermissionDefaults,
+  type RicherPermissionKey,
+} from './permissions.js'
 import { effectiveRicherRole, isRicherRole, type RicherProfileStatus } from './profile.js'
 import type { ProfileRepository } from './profileRepository.js'
 import { attachRicherActor, type RicherAuthenticatedRequest, type RicherAuthOptions } from './auth.js'
@@ -49,6 +56,30 @@ function actorFromBody(body: Record<string, unknown>) {
   }
 }
 
+function permissionKeys(value: unknown, fieldName: string): RicherPermissionKey[] {
+  if (!Array.isArray(value) || value.some((item) => !isRicherPermissionKey(item))) {
+    throw new HttpError(400, `${fieldName} 包含无效的 Richer 权限`)
+  }
+  return [...new Set(value)]
+}
+
+function richerBusinessPermissions(
+  profile: NonNullable<Awaited<ReturnType<ProfileRepository['getByAuthUserId']>>>,
+  targetIsPlatformAdmin: boolean,
+) {
+  return {
+    profile,
+    effectiveRole: effectiveRicherRole(profile, targetIsPlatformAdmin),
+    pagePermissions: richerPagePermissionState({
+      role: profile.role,
+      overrides: profile.permissionOverrides,
+      targetIsPlatformAdmin,
+    }),
+    rolePermissionDefaults: richerRolePermissionDefaults,
+    note: '数据范围随角色固定：业务员仅本人业务，财务和管理员为全局范围；审计、权限和 API 密钥只允许管理员。',
+  }
+}
+
 export function createApp(options: CreateAppOptions = {}) {
   const app = express()
   app.disable('x-powered-by')
@@ -81,7 +112,13 @@ export function createApp(options: CreateAppOptions = {}) {
       const profile = await repository.getByAuthUserId(authUserId)
       if (!profile) throw new HttpError(404, 'Richer 用户资料不存在')
       const isPlatformAdmin = booleanValue(request.query.targetIsPlatformAdmin)
-      response.json({ profile, effectiveRole: effectiveRicherRole(profile, isPlatformAdmin) })
+      response.json(richerBusinessPermissions(profile, isPlatformAdmin))
+    })
+    app.get('/internal/platform/users/:authUserId/business-permissions', async (request, response) => {
+      const authUserId = requiredString(request.params.authUserId, 'authUserId')
+      const profile = await repository.getByAuthUserId(authUserId)
+      if (!profile) throw new HttpError(404, 'Richer 用户资料不存在')
+      response.json(richerBusinessPermissions(profile, booleanValue(request.query.targetIsPlatformAdmin)))
     })
     app.put('/internal/platform/users/:authUserId/profile', async (request, response) => {
       const body = request.body as Record<string, unknown>
@@ -94,10 +131,7 @@ export function createApp(options: CreateAppOptions = {}) {
         targetIsPlatformAdmin: booleanValue(body.targetIsPlatformAdmin),
         actor: actorFromBody(body),
       })
-      response.json({
-        profile,
-        effectiveRole: effectiveRicherRole(profile, booleanValue(body.targetIsPlatformAdmin)),
-      })
+      response.json(richerBusinessPermissions(profile, booleanValue(body.targetIsPlatformAdmin)))
     })
     app.put('/internal/platform/users/:authUserId/role', async (request, response) => {
       const body = request.body as Record<string, unknown>
@@ -114,7 +148,27 @@ export function createApp(options: CreateAppOptions = {}) {
         reason: requiredString(body.reason, 'reason'),
       })
       if (!profile) throw new HttpError(404, 'Richer 用户资料不存在')
-      response.json({ profile, effectiveRole: profile.role })
+      response.json(richerBusinessPermissions(profile, false))
+    })
+    app.put('/internal/platform/users/:authUserId/permission-overrides', async (request, response) => {
+      const body = request.body as Record<string, unknown>
+      if (booleanValue(body.targetIsPlatformAdmin)) {
+        throw new HttpError(409, '平台管理员在 Richer 中始终拥有完整权限')
+      }
+      const allow = permissionKeys(body.allow ?? [], 'allow')
+      const deny = permissionKeys(body.deny ?? [], 'deny')
+      if (allow.some((key) => deny.includes(key))) {
+        throw new HttpError(400, '同一 Richer 权限不能同时允许和禁用')
+      }
+      const profile = await repository.updatePermissions({
+        authUserId: requiredString(request.params.authUserId, 'authUserId'),
+        overrides: normalizeRicherPermissionOverrides({ allow, deny }),
+        targetIsPlatformAdmin: false,
+        actor: actorFromBody(body),
+        reason: 'PassAuth 账号中心调整 Richer 权限',
+      })
+      if (!profile) throw new HttpError(404, 'Richer 用户资料不存在')
+      response.json(richerBusinessPermissions(profile, false))
     })
   }
 

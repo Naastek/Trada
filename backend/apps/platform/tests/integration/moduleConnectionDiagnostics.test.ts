@@ -147,7 +147,7 @@ describe('HTTP module admin client', () => {
     })
   })
 
-  it('uses Richer profile provisioning, lookup, and role endpoints without persisting the role in PassAuth', async () => {
+  it('uses Richer profile and function-permission endpoints without persisting business permissions in PassAuth', async () => {
     const profile = {
       authUserId: 'auth user 1',
       id: 'richer-profile-1',
@@ -157,7 +157,16 @@ describe('HTTP module admin client', () => {
       createdAt: '2026-08-05T00:00:00.000Z',
       updatedAt: '2026-08-05T00:00:00.000Z',
     }
-    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ profile, effectiveRole: profile.role }), { status: 200 }))
+    const pagePermissions = {
+      catalog: [{ key: 'master_data.parties.create', label: '往来单位：新增单一角色单位', group: '基础资料' }],
+      role: 'sales',
+      roleLabel: '业务员',
+      roleDefaultPermissionKeys: ['master_data.parties.create'],
+      overrides: { allow: [], deny: [] },
+      effectivePermissionKeys: ['master_data.parties.create'],
+      locked: false,
+    }
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ profile, effectiveRole: profile.role, pagePermissions }), { status: 200 }))
     vi.stubGlobal('fetch', fetchMock)
     const client = createHttpModuleAdminClient({
       richerBaseUrl: 'http://127.0.0.1:8795/internal/platform',
@@ -172,6 +181,7 @@ describe('HTTP module admin client', () => {
       actorAuthUserId: 'admin-1',
     })
     await client?.getRicherProfile?.('auth user 1', { targetIsPlatformAdmin: false })
+    await client?.getRicherPermissions?.('auth user 1', { targetIsPlatformAdmin: false })
     await client?.setRicherRole?.('auth user 1', {
       role: 'finance',
       status: 'active',
@@ -179,11 +189,19 @@ describe('HTTP module admin client', () => {
       targetIsPlatformAdmin: false,
       actorAuthUserId: 'admin-1',
     })
+    await client?.setRicherPagePermissions?.('auth user 1', {
+      allowKeys: ['settlements.manage'],
+      denyKeys: ['master_data.parties.create'],
+      targetIsPlatformAdmin: false,
+      actorAuthUserId: 'admin-1',
+    })
 
     expect(fetchMock.mock.calls.map(([url, options]) => [url, options?.method ?? 'GET'])).toEqual([
       ['http://127.0.0.1:8795/internal/platform/users/auth%20user%201/profile', 'PUT'],
       ['http://127.0.0.1:8795/internal/platform/users/auth%20user%201/profile?targetIsPlatformAdmin=false', 'GET'],
+      ['http://127.0.0.1:8795/internal/platform/users/auth%20user%201/business-permissions?targetIsPlatformAdmin=false', 'GET'],
       ['http://127.0.0.1:8795/internal/platform/users/auth%20user%201/role', 'PUT'],
+      ['http://127.0.0.1:8795/internal/platform/users/auth%20user%201/permission-overrides', 'PUT'],
     ])
   })
 

@@ -73,6 +73,7 @@ Richer 本地 profile 可以保存：
 - 展示名
 - Richer `admin | finance | sales` 角色
 - Richer 本地启停状态
+- Richer 用户级功能权限允许/禁用覆盖
 - Deal Owner 数据范围和业务审计归属
 
 Expenses 不创建模块本地 profile 或角色表；有效角色直接由 PassAuth 派生为“管理员”或“普通用户”，其中平台管理员兼任管理员。普通用户只使用本人报销工作台并管理本人飞书绑定；共享规则维护、规则测试、备份导入导出、变更审计和系统 PDF 设置只允许管理员访问，前后端都必须执行该边界。Expenses 使用独立 SQLite 保存规则覆盖、报销批次和审计记录，并将业务归属关联到已验证的 `authUserId`。
@@ -113,7 +114,7 @@ Expenses 不需要模块本地 profile 或角色表，必须通过 PassAuth 对�
 
 Calculator 同样不创建模块本地 profile 或角色表，使用独立生产路由、服务、SQLite 存储和在线部署备份。普通账号必须具有 enabled Calculator grant，平台管理员免 App grant；保存记录始终按当前已验证的 `authUserId` 隔离，平台管理员也不能浏览或修改其他用户的记录。
 
-Richer 需要独立的模块本地 profile。普通账号必须同时具有 enabled grant、active Richer profile 和本地业务角色；平台管理员按 Richer `admin` 生效，但仍需通过账号、会话和密码门禁。PassAuth 只负责开通和转发 profile/角色管理，不持久化 Richer 业务权限或财务数据。
+Richer 需要独立的模块本地 profile。普通账号必须同时具有 enabled grant、active Richer profile 和本地业务角色；平台管理员按 Richer `admin` 生效，但仍需通过账号、会话和密码门禁。PassAuth 只负责开通并转发 profile、角色和功能权限覆盖管理，不持久化 Richer 业务权限或财务数据。
 
 ## 模块进入条件
 
@@ -159,7 +160,7 @@ PassAuth 管理员操作还必须跨进程全局线性化。所有进入 `serial
 - Stoka 本地 profile 启用状态。
 - Stoka 默认管理客户，用作模块页面默认筛选，不作为客户范围限制；用户可在 Stoka 系统设置自助维护，PassAuth 可作为管理员代管入口配置。
 - Seal 普通账号的管理员/用印员角色和页面权限；PassAuth 只转发到 Seal 内部 API，由 Seal 本地持久化、校验和审计。平台管理员角色固定为管理员，不允许在模块权限面板中降级或添加覆盖。
-- Richer 普通账号的 `admin | finance | sales` 角色和本地启停状态；PassAuth 只转发到 Richer 内部 API，由 Richer 本地持久化、校验和审计。平台管理员固定按 Richer 管理员生效。
+- Richer 普通账号的 `admin | finance | sales` 角色、本地启停状态和用户级功能权限覆盖；PassAuth 只转发到 Richer 内部 API，由 Richer 本地持久化、校验和审计。Deal Owner 数据范围、负责人分配、审计和 API 设置仍由角色固定，不能通过功能权限覆盖扩大。平台管理员固定按 Richer 管理员生效。
 - FormDesk/Stoka/Seal/Richer 模块 profile 初始化和显示名同步。
 
 这些数据必须继续由各自模块持久化、校验和审计。Platform 只做请求鉴权、确认门槛和转发，不在共享 auth 表中保存业务权限。
@@ -178,7 +179,7 @@ PassAuth 管理员操作还必须跨进程全局线性化。所有进入 `serial
 - FormDesk 显示当前账号的 FormDesk 本地 profile：角色、客户权限和签名。签名可以由本人修改；客户资料新增属于 FormDesk 本地业务，普通用户新增的客户默认只授权创建人且管理员可见，管理员可在 FormDesk 客户页调配负责用户；同名客户不重复创建，用户应找管理员开通权限。账号创建、密码和共享账号字段在 PassAuth 完成；PassAuth 通过 FormDesk 内部接口读取和调整同一份客户权限，不在 platform/auth 中保存客户归属。
 - Stoka 不显示本地账号管理页面。Stoka 本地 profile 只保留 `auth_user_id` 绑定、显示名、角色、状态和操作日志归属；profile 初始化、显示名同步、角色和状态由 PassAuth 通过 Stoka 内部管理 API 调整。
 - Seal 不通过 PassAuth 管理印章库、签名库、用印记录或归档。PassAuth 可以通过 Seal 内部 API 初始化/查询普通账号的 Seal profile、入口状态、管理员/用印员角色和页面权限，并转发角色/页面权限变更；Seal 应用内自行保存、校验并审计用印权限、资产版本、搜索索引和归档记录。平台管理员始终按 Seal 管理员生效。
-- Richer 不在 PassAuth 保存业务权限或财务数据。PassAuth 可以通过 Richer 内部 API 初始化/查询 profile、入口状态、角色和本地启停状态；Richer 后端独立强制角色、Deal Owner 数据范围、写入事务和审计。平台管理员始终按 Richer 管理员生效。
+- Richer 不在 PassAuth 保存业务权限或财务数据。PassAuth 可以通过 Richer 内部 API 初始化/查询 profile、入口状态、角色、本地启停状态和功能权限覆盖，并转发管理员变更；Richer 后端独立强制角色、用户级功能权限、Deal Owner 数据范围、写入事务和审计。平台管理员始终按 Richer 管理员完整权限生效。
 - 在 `PLATFORM_AUTH_MODE=required` 下，FormDesk/Stoka 的本地账号生命周期 API 必须拒绝创建账号、修改密码、重置密码、删除账号、模拟账号或直接改角色。
 
 Stoka 当前权限模型是 `role + business permission overrides + customer scope`：PassAuth 展示“角色权限明细”，通过 Stoka 内部接口设置角色、状态、业务权限 override 和客户范围；这些数据仍只由 Stoka 本地 profile 持久化、校验和审计。备份、恢复与系统参数等敏感系统权限不可通过用户 override 下放，并由 Stoka 路由再次执行管理员门禁。默认管理客户由 Stoka 的 `/api/user-preferences/default-managed-customers` 提供用户自助设置，并由 `/internal/platform/users/:authUserId/default-managed-customers` 提供 PassAuth 管理员代管设置，只影响默认筛选，不写入 platform/auth。旧 `/internal/platform/users/:authUserId/module-permissions` 兼容接口已退役，不能重新描述成另一套独立权限存储。

@@ -209,7 +209,7 @@ const maintenanceGateBody = [
   ['add_header', 'X-Frame-Options', '"SAMEORIGIN"', 'always'],
   ['add_header', 'Referrer-Policy', '"strict-origin-when-cross-origin"', 'always'],
   ['add_header', 'Strict-Transport-Security', '"max-age=31536000"', 'always'],
-  ['add_header', 'Content-Security-Policy', '"default-src \'self\'; base-uri \'self\'; object-src \'none\'; frame-ancestors \'self\'; form-action \'self\'; img-src \'self\' data: blob:; font-src \'self\' data:; style-src \'self\' \'unsafe-inline\'; script-src \'self\' \'sha256-Ec0vC9sTRm0uwKvJPfJjWLhWG3se9sc3a7zf8qKvIeU=\'; connect-src \'self\'; worker-src \'self\' blob:; frame-src \'self\' blob:"', 'always'],
+  ['add_header', 'Content-Security-Policy', '"default-src \'self\'; base-uri \'self\'; object-src \'none\'; frame-ancestors \'self\'; form-action \'self\'; img-src \'self\' data: blob:; font-src \'self\' data:; style-src \'self\' \'unsafe-inline\'; script-src \'self\' \'sha256-htV4UQwjWOczdje+xMWEf6OMD/mwEkcvQd5YdEQX2gA=\'; connect-src \'self\'; worker-src \'self\' blob:; frame-src \'self\' blob:"', 'always'],
   ['add_header', 'Permissions-Policy', '"camera=(), microphone=(), geolocation=(), payment=(), usb=()"', 'always'],
   ['return', '503'],
 ]

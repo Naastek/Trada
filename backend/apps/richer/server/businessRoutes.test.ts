@@ -203,6 +203,38 @@ describe('Richer first vertical business slice', () => {
     await request(appFor(sales)).get('/api/audit').expect(403)
   })
 
+  it('enforces user function permissions on the server without widening role-fixed data scope', async () => {
+    const dealOnlySales: RicherActor = {
+      ...sales,
+      permissionKeys: ['deals.manage'],
+    }
+    const bootstrap = await request(appFor(dealOnlySales)).get('/api/bootstrap').expect(200)
+    expect(bootstrap.body.capabilities).toMatchObject({
+      createDeals: true,
+      createParties: false,
+      manageContracts: false,
+      settle: false,
+      globalReporting: false,
+      viewAudit: false,
+    })
+    await request(appFor(dealOnlySales)).get('/api/parties').expect(200)
+    await request(appFor(dealOnlySales))
+      .post('/api/parties')
+      .send({ name: '越权供应商', roles: ['supplier'] })
+      .expect(403, { message: '没有 Richer 往来单位新增权限' })
+    await request(appFor(dealOnlySales)).get('/api/profiles').expect(403)
+    await request(appFor(dealOnlySales)).get('/api/audit').expect(403)
+
+    const financeWithoutSettlement: RicherActor = {
+      ...finance,
+      permissionKeys: ['master_data.manage'],
+    }
+    await request(appFor(financeWithoutSettlement))
+      .post('/api/settlement-periods')
+      .send({})
+      .expect(403, { message: '没有 Richer 结算管理权限' })
+  })
+
   it('keeps API settings admin-only, never returns the key, and audits successful updates', async () => {
     const status = { provider: 'qwen' as const, configured: false, enabled: false, baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen3.8-max', timeoutMs: 45_000, source: 'none' as const, updatedAt: null, models: [{ id: 'qwen3.8-max', label: 'Qwen 3.8 Max', family: 'Qwen 3.8' }] }
     const received: unknown[] = []
@@ -383,7 +415,9 @@ describe('Richer first vertical business slice', () => {
     await request(app).patch(`/api/own-entities/${entity.id}`).send({ name: '上海自有贸易有限公司', shortName: '上海主体', taxId: '91310000TEST', status: 'inactive' }).expect(200)
     const salesGroup = (await request(appFor(sales)).post('/api/customer-groups').send({ name: '销售新增客户集团' }).expect(201)).body.customerGroup
     const salesCustomer = (await request(appFor(sales)).post('/api/parties').send({ name: '销售新增客户', customerGroupId: salesGroup.id, roles: ['customer'] }).expect(201)).body.party
-    await request(appFor(sales)).post('/api/parties').send({ name: '销售无权新增供应商', roles: ['supplier'] }).expect(403, { message: '普通用户只能新增客户' })
+    const salesSupplier = (await request(appFor(sales)).post('/api/parties').send({ name: '销售新增供应商', roles: ['supplier'] }).expect(201)).body.party
+    expect(salesSupplier).toMatchObject({ name: '销售新增供应商', roles: ['supplier'] })
+    await request(appFor(sales)).post('/api/parties').send({ name: '销售无权新增多角色单位', roles: ['customer', 'supplier'] }).expect(403, { message: '普通用户只能新增单一角色的往来单位' })
     const salesProduct = (await request(appFor(sales)).post('/api/products').send({ name: '销售新增产品', categoryId: category.id }).expect(201)).body.product
     await request(appFor(sales)).patch(`/api/products/${salesProduct.id}`).send({ name: '销售尝试修改产品', categoryId: category.id, status: 'active' }).expect(403)
     await request(appFor(sales)).delete(`/api/products/${product.id}`).expect(403)
@@ -406,12 +440,22 @@ describe('Richer first vertical business slice', () => {
   it('resolves a verified PassAuth session to the active Richer local profile', async () => {
     const profiles = new MemoryProfileRepository()
     await profiles.provision({ authUserId: 'sales-auth', displayName: '业务员', defaultRole: 'sales', targetIsPlatformAdmin: false, actor: { authUserId: 'platform-admin' } })
+    await profiles.updatePermissions({
+      authUserId: 'sales-auth',
+      overrides: { allow: ['settlements.manage'], deny: ['master_data.parties.create'] },
+      targetIsPlatformAdmin: false,
+      actor: { authUserId: 'platform-admin' },
+      reason: '权限回归测试',
+    })
     const app = createApp({
       profileRepository: profiles, businessRepository: repository, documentStorage: storage,
       auth: { platformAuthMode: 'required', verifyPlatformAccess: async () => ({ accountId: 'sales-auth', username: 'sales', displayName: '业务员', isPlatformAdmin: false, moduleKey: 'richer' }) },
     })
     const response = await request(app).get('/api/bootstrap').set('Cookie', 'passauth_session=session-value').expect(200)
     expect(response.body.actor).toMatchObject({ authUserId: 'sales-auth', role: 'sales', isPlatformAdmin: false })
+    expect(response.body.actor.permissionKeys).toContain('settlements.manage')
+    expect(response.body.actor.permissionKeys).not.toContain('master_data.parties.create')
+    expect(response.body.capabilities).toMatchObject({ createParties: false, settle: true, globalReporting: false })
   })
 
   it('auto-provisions a verified platform administrator and prevents local downgrade', async () => {

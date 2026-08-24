@@ -156,6 +156,13 @@ export interface RicherPermissionProfile {
 export interface RicherBusinessPermissions {
   profile: RicherPermissionProfile | null
   effectiveRole?: RicherRole
+  pagePermissions?: AppPagePermissionState<RicherRole>
+  rolePermissionDefaults?: Array<{
+    role: RicherRole
+    label: string
+    defaultPermissionKeys: string[]
+  }>
+  note?: string
 }
 
 export interface ModuleAccessStatus {
@@ -513,11 +520,26 @@ export async function setRicherRole(
   status: RicherLocalStatus,
   confirmation: string,
 ) {
-  return requestJson<{ profile: RicherPermissionProfile; effectiveRole: RicherRole }>(
+  return requestJson<RicherBusinessPermissions>(
     `/api/passauth/accounts/${accountId}/business-permissions/richer/role`,
     {
       method: 'PUT',
       body: JSON.stringify({ role, status, confirmation }),
+    },
+  )
+}
+
+export async function setRicherPagePermissions(
+  accountId: string,
+  allowKeys: string[],
+  denyKeys: string[],
+  confirmation: string,
+) {
+  return requestJson<{ pagePermissions: AppPagePermissionState<RicherRole> }>(
+    `/api/passauth/accounts/${accountId}/business-permissions/richer/page-permissions`,
+    {
+      method: 'PUT',
+      body: JSON.stringify({ allowKeys, denyKeys, confirmation }),
     },
   )
 }

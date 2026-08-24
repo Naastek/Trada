@@ -4,6 +4,7 @@ import type { PlatformAuthMode, VerifyPlatformModuleAccess } from '@trada/shared
 
 import type { RicherActor } from './domain.js'
 import { HttpError } from './httpError.js'
+import { resolveRicherPermissionKeys } from './permissions.js'
 import { effectiveRicherRole } from './profile.js'
 import type { ProfileRepository } from './profileRepository.js'
 
@@ -39,12 +40,14 @@ export async function attachRicherActor(request: RicherAuthenticatedRequest, pro
     })
   }
   if (!profile || (!isPlatformAdmin && profile.status !== 'active')) throw new HttpError(403, 'Richer 本地账号不存在或已停用')
+  const role = effectiveRicherRole(profile, isPlatformAdmin)
   request.actor = {
     authUserId: profile.authUserId,
     username: access.username,
     displayName: access.displayName?.trim() || profile.displayName,
-    role: effectiveRicherRole(profile, isPlatformAdmin),
+    role,
     isPlatformAdmin,
+    permissionKeys: resolveRicherPermissionKeys(role, profile.permissionOverrides, { locked: isPlatformAdmin }),
   }
 }
 

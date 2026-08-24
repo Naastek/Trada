@@ -1,3 +1,5 @@
+import type { RicherPermissionOverrides } from './permissions.js'
+
 export const RICHER_ROLES = ['admin', 'finance', 'sales'] as const
 export const RICHER_PROFILE_STATUSES = ['active', 'inactive'] as const
 
@@ -10,6 +12,7 @@ export type RicherProfile = {
   displayName: string
   role: RicherRole
   status: RicherProfileStatus
+  permissionOverrides: RicherPermissionOverrides
   createdAt: string
   updatedAt: string
 }

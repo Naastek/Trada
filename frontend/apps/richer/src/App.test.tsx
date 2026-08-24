@@ -42,7 +42,7 @@ const qwenModelOptions = [
 ]
 const apiSettingsResponse = { apiSettings: { provider: 'qwen', configured: false, enabled: false, baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen3.8-max', timeoutMs: 45000, source: 'none', updatedAt: null, models: qwenModelOptions } }
 const responses: Record<string, unknown> = {
-  [`${API}/bootstrap`]: { actor, capabilities: { manageMasterData: true, createCustomers: true, createProducts: true, createDeals: true, assignDealOwners: true, recordExecutions: true, recordFreight: true, manageContracts: true, manageApiSettings: true, contractVisionInput: true, recognizeContracts: true, recognizeContractFiles: true, uploadDocuments: true, settle: true, rebuildReporting: true, viewAudit: true, globalReporting: true }, contractRecognition: { provider: 'qwen', model: 'qwen3.8-max' }, currencies: ['CNY', 'USD', 'HKD', 'EUR'], taxBasisRequired: true },
+  [`${API}/bootstrap`]: { actor, capabilities: { manageMasterData: true, createCustomers: true, createParties: true, createProducts: true, createDeals: true, assignDealOwners: true, recordExecutions: true, recordFreight: true, manageContracts: true, manageApiSettings: true, contractVisionInput: true, recognizeContracts: true, recognizeContractFiles: true, uploadDocuments: true, settle: true, rebuildReporting: true, viewAudit: true, globalReporting: true }, contractRecognition: { provider: 'qwen', model: 'qwen3.8-max' }, currencies: ['CNY', 'USD', 'HKD', 'EUR'], taxBasisRequired: true },
   [`${API}/profiles`]: { profiles: [{ authUserId: 'u-sales', displayName: '销售甲', role: 'sales' }] },
   [`${API}/customer-groups`]: { customerGroups: [{ id: 'cg-1', name: '广州客户集团', status: 'active', createdAt: '', updatedAt: '' }] },
   [`${API}/parties`]: { parties: [{ id: 'p-s', name: '上海供应商', taxId: null, customerGroupId: null, customerGroupName: null, roles: ['supplier'], contactName: null, contactPhone: null, status: 'active', createdAt: '', updatedAt: '' }, { id: 'p-c', name: '广州客户华南分公司', taxId: '91440100TITLE', customerGroupId: 'cg-1', customerGroupName: '广州客户集团', roles: ['customer'], contactName: null, contactPhone: null, status: 'active', createdAt: '', updatedAt: '' }, { id: 'p-t', name: '物流商', taxId: null, customerGroupId: null, customerGroupName: null, roles: ['carrier'], contactName: null, contactPhone: null, status: 'active', createdAt: '', updatedAt: '' }] },
@@ -1420,6 +1420,51 @@ describe('Richer management accounting workspace', () => {
     fireEvent.change(within(inlineEditor).getByLabelText('单位名称'), { target: { value: createdParty.name } }); fireEvent.click(within(inlineEditor).getByRole('button', { name: '保存往来单位' }))
     await waitFor(() => expect(fetch).toHaveBeenCalledWith(`${API}/parties`, expect.objectContaining({ method: 'POST' }))); const request = fetch.mock.calls.find(([input, init]) => String(input) === `${API}/parties` && init?.method === 'POST')![1]!; expect(JSON.parse(String(request.body))).toEqual({ name: createdParty.name, roles: ['customer'], customerGroupId: 'cg-1' }); await waitFor(() => expect(screen.getByRole('combobox', { name: '选择客户往来单位' })).toHaveValue(createdParty.id))
   })
+  it('lets a sales user add a supplier from the purchase contract party dropdown', async () => {
+    const salesActor = { ...actor, authUserId: 'u-sales', displayName: '李子钊', role: 'sales' as const }
+    const defaultBootstrap = responses[`${API}/bootstrap`] as { capabilities: Record<string, boolean>; [key: string]: unknown }
+    const salesCapabilities = { ...defaultBootstrap.capabilities, manageMasterData: false, assignDealOwners: false, settle: false, rebuildReporting: false, viewAudit: false, globalReporting: false }
+    const createdParty = { id: 'p-new-supplier', name: '新供应商', taxId: null, customerGroupId: null, customerGroupName: null, roles: ['supplier'], contactName: null, contactPhone: null, status: 'active' as const, createdAt: '', updatedAt: '' }
+    mockApi({ [`${API}/bootstrap`]: { ...defaultBootstrap, actor: salesActor, capabilities: salesCapabilities }, [`POST ${API}/parties`]: { party: createdParty } })
+    render(<App />)
+    await screen.findByRole('heading', { name: '录入工作台' })
+    fireEvent.click(screen.getByRole('button', { name: '合同台账' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增合同' }))
+    selectContractBusiness()
+    fireEvent.click(screen.getByRole('combobox', { name: '选择供应商往来单位' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增供应商往来单位' }))
+    const editor = screen.getByRole('dialog', { name: '新建供应商' })
+    fireEvent.change(within(editor).getByLabelText('单位名称'), { target: { value: createdParty.name } })
+    fireEvent.click(within(editor).getByRole('button', { name: '保存往来单位' }))
+    await waitFor(() => expect(screen.getByRole('combobox', { name: '选择供应商往来单位' })).toHaveValue(createdParty.id))
+  })
+  it('hides every party-create entry when the user override denies that capability', async () => {
+    const salesActor = { ...actor, authUserId: 'u-sales', displayName: '李子钊', role: 'sales' as const }
+    const defaultBootstrap = responses[`${API}/bootstrap`] as { capabilities: Record<string, boolean>; [key: string]: unknown }
+    const salesCapabilities = {
+      ...defaultBootstrap.capabilities,
+      manageMasterData: false,
+      createParties: false,
+      assignDealOwners: false,
+      settle: false,
+      rebuildReporting: false,
+      viewAudit: false,
+      globalReporting: false,
+    }
+    mockApi({ [`${API}/bootstrap`]: { ...defaultBootstrap, actor: salesActor, capabilities: salesCapabilities } })
+    render(<App />)
+    await screen.findByRole('heading', { name: '录入工作台' })
+
+    fireEvent.click(screen.getByRole('button', { name: '资料中心' }))
+    fireEvent.click(screen.getByRole('tab', { name: /往来单位/ }))
+    expect(screen.queryByRole('button', { name: '新增往来单位' })).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '合同台账' }))
+    fireEvent.click(screen.getByRole('button', { name: '新增合同' }))
+    selectContractBusiness()
+    fireEvent.click(screen.getByRole('combobox', { name: '选择供应商往来单位' }))
+    expect(screen.queryByRole('button', { name: '新增供应商往来单位' })).not.toBeInTheDocument()
+  })
   it('clears a recognized contract result when the associated business changes', async () => {
     const recognized = (value: string | null) => ({ value, sourceText: value, confidence: value ? 'high' as const : 'low' as const })
     const recognition = { dealId: deal.id, direction: 'purchase' as const, fields: { contractNumber: recognized('PO-AI-STALE'), orderReference: recognized(null), ownEntityName: recognized(null), ownEntityTaxId: recognized(null), counterpartyName: recognized(null), counterpartyTaxId: recognized(null), signedDate: recognized(null), effectiveDate: recognized(null), expiryDate: recognized(null), currency: recognized(null), quantity: recognized(null), unitPrice: recognized(null), taxBasis: recognized(null), taxRate: recognized(null), priceBasis: recognized(null), paymentDays: recognized(null), executionStartDate: recognized(null), executionEndDate: recognized(null) }, directCosts: [], warnings: [], provider: 'qwen' as const, model: 'qwen3.7-plus', matches: { ownEntityId: null, partyId: null, partyMatchStatus: 'unresolved' as const } }
@@ -1528,7 +1573,7 @@ describe('Richer management accounting workspace', () => {
   })
   it('keeps the global operator cockpit and exposes an actionable intake workbench', async () => {
     const financeActor = { ...actor, displayName: '业务助理甲', role: 'finance' as const }
-    mockApi({ [`${API}/bootstrap`]: { actor: financeActor, capabilities: { manageMasterData: true, createCustomers: true, createProducts: true, createDeals: true, assignDealOwners: true, recordExecutions: true, recordFreight: true, manageContracts: true, uploadDocuments: true, settle: true, rebuildReporting: true, viewAudit: false, globalReporting: true }, currencies: ['CNY', 'USD', 'HKD', 'EUR'], taxBasisRequired: true } })
+    mockApi({ [`${API}/bootstrap`]: { actor: financeActor, capabilities: { manageMasterData: true, createCustomers: true, createParties: true, createProducts: true, createDeals: true, assignDealOwners: true, recordExecutions: true, recordFreight: true, manageContracts: true, uploadDocuments: true, settle: true, rebuildReporting: true, viewAudit: false, globalReporting: true }, currencies: ['CNY', 'USD', 'HKD', 'EUR'], taxBasisRequired: true } })
     render(<App />)
     expect(await screen.findByRole('heading', { name: '经营结果与现金占用' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '录入工作台' }))
@@ -1545,27 +1590,28 @@ describe('Richer management accounting workspace', () => {
   })
   it('gives sales an owner-scoped journey without settlement writes', async () => {
     const salesActor = { ...actor, authUserId: 'u-sales', displayName: '销售甲', role: 'sales' as const }
-    const salesCapabilities = { manageMasterData: false, createCustomers: true, createProducts: true, createDeals: true, assignDealOwners: false, recordExecutions: true, recordFreight: true, manageContracts: true, uploadDocuments: true, settle: false, rebuildReporting: false, viewAudit: false, globalReporting: false }
-    mockApi({
+    const salesCapabilities = { manageMasterData: false, createCustomers: true, createParties: true, createProducts: true, createDeals: true, assignDealOwners: false, recordExecutions: true, recordFreight: true, manageContracts: true, uploadDocuments: true, settle: false, rebuildReporting: false, viewAudit: false, globalReporting: false }
+    const fetch = mockApi({
       [`${API}/bootstrap`]: { actor: salesActor, capabilities: salesCapabilities, currencies: ['CNY', 'USD', 'HKD', 'EUR'], taxBasisRequired: true },
       [`${API}/reporting/summary`]: { summary: { ...reportingSummary, scope: 'owner' as const, portfolio: reportingSummary.portfolio.map((row) => ({ ...row, ownerAuthUserId: 'u-sales' })) } },
       [`${API}/settlement-periods`]: { settlementPeriods: [{ id: 's-sales', dealId: 'd-1', partyId: 'p-c', direction: 'receivable', periodStart: '2026-08-01', periodEnd: '2026-08-31', status: 'open', currentRevision: 0, revisions: [], adjustments: [], createdAt: '', updatedAt: '' }] },
     })
     render(<App />); expect(await screen.findByRole('heading', { name: '录入工作台' })).toBeInTheDocument()
+    expect(fetch.mock.calls.map(([input]) => String(input))).not.toContain(`${API}/audit`)
     expect(screen.queryByRole('heading', { name: /销售助理/ })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '录入工作台' })).toHaveAttribute('aria-current', 'page'); expect(screen.getByRole('button', { name: '经营驾驶舱' })).toBeInTheDocument(); expect(screen.queryByRole('button', { name: '权限与审计' })).not.toBeInTheDocument(); expect(screen.queryByRole('button', { name: '系统设置' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '订单' })); expect(screen.getByRole('button', { name: '录入运费' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '对账单' })); expect(screen.getByText(/仅查看本人业务/)).toBeInTheDocument(); expect(screen.queryByRole('button', { name: '提交核对' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '经营驾驶舱' })); expect(screen.getByRole('heading', { name: '我的经营结果与现金占用' })).toBeInTheDocument(); expect(screen.queryByRole('button', { name: '重建快照' })).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '资料中心' })); fireEvent.click(screen.getByRole('tab', { name: /往来单位/ })); expect(screen.getByRole('button', { name: '新增客户' })).toBeInTheDocument(); expect(screen.getAllByText('只读').length).toBeGreaterThan(0)
+    fireEvent.click(screen.getByRole('button', { name: '资料中心' })); fireEvent.click(screen.getByRole('tab', { name: /往来单位/ })); expect(screen.getByRole('button', { name: '新增往来单位' })).toBeInTheDocument(); expect(screen.getAllByText('只读').length).toBeGreaterThan(0)
     fireEvent.click(screen.getByRole('tab', { name: /产品信息/ })); expect(screen.getByRole('button', { name: '新增产品' })).toBeInTheDocument(); expect(screen.getAllByText('只读').length).toBeGreaterThan(0)
   })
   it('hides every write entry point when its capability is disabled', async () => {
-    const noWrites = { manageMasterData: false, createCustomers: true, createProducts: true, createDeals: false, assignDealOwners: false, recordExecutions: false, recordFreight: false, manageContracts: false, uploadDocuments: false, settle: false, rebuildReporting: false, viewAudit: false, globalReporting: true }
+    const noWrites = { manageMasterData: false, createCustomers: true, createParties: true, createProducts: true, createDeals: false, assignDealOwners: false, recordExecutions: false, recordFreight: false, manageContracts: false, uploadDocuments: false, settle: false, rebuildReporting: false, viewAudit: false, globalReporting: true }
     mockApi({ [`${API}/bootstrap`]: { actor, capabilities: noWrites, currencies: ['CNY', 'USD', 'HKD', 'EUR'], taxBasisRequired: true } }); render(<App />)
     await screen.findByText('预估经营毛利'); fireEvent.click(screen.getByRole('button', { name: '录入工作台' })); expect(screen.queryByRole('button', { name: '新增业务' })).not.toBeInTheDocument(); expect(screen.getByRole('table', { name: '录入与补全队列' })).toBeInTheDocument(); fireEvent.click(screen.getByRole('button', { name: '业务台账' })); expect(screen.queryByRole('button', { name: '新增业务' })).not.toBeInTheDocument(); expect(screen.queryByRole('button', { name: '新增条款版本' })).not.toBeInTheDocument(); expect(screen.queryByRole('button', { name: '新建合同' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '订单' })); expect(screen.queryByRole('button', { name: '登记订单' })).not.toBeInTheDocument(); expect(screen.queryByRole('button', { name: '录入运费' })).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '资料中心' })); fireEvent.click(screen.getByRole('tab', { name: /往来单位/ })); expect(screen.getByRole('button', { name: '新增客户' })).toBeInTheDocument(); expect(screen.queryByRole('button', { name: '上传资料' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '资料中心' })); fireEvent.click(screen.getByRole('tab', { name: /往来单位/ })); expect(screen.getByRole('button', { name: '新增往来单位' })).toBeInTheDocument(); expect(screen.queryByRole('button', { name: '上传资料' })).not.toBeInTheDocument()
   })
   it('confirms every execution inside a period and never includes an out-of-period execution', async () => {
     const legacyExecution = { ...execution, purchaseContractId: null, saleContractId: null, purchaseContractRevisionId: null, saleContractRevisionId: null }

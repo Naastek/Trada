@@ -10,7 +10,7 @@ export type Product = { id: string; code: string; name: string; categoryId: stri
 export type LinkedType = 'party' | 'trade_deal' | 'execution' | 'settlement_period' | 'legal_contract'
 
 export type Actor = { authUserId: string; username: string; displayName: string; role: RicherRole; isPlatformAdmin: boolean }
-export type Capabilities = { manageMasterData: boolean; createCustomers: boolean; createProducts: boolean; createDeals: boolean; assignDealOwners: boolean; recordExecutions: boolean; recordFreight: boolean; manageContracts: boolean; manageApiSettings: boolean; contractVisionInput: boolean; recognizeContracts?: boolean; recognizeContractFiles?: boolean; uploadDocuments: boolean; settle: boolean; rebuildReporting: boolean; viewAudit: boolean; globalReporting: boolean }
+export type Capabilities = { manageMasterData: boolean; createCustomers: boolean; createParties: boolean; createProducts: boolean; createDeals: boolean; assignDealOwners: boolean; recordExecutions: boolean; recordFreight: boolean; manageContracts: boolean; manageApiSettings: boolean; contractVisionInput: boolean; recognizeContracts?: boolean; recognizeContractFiles?: boolean; uploadDocuments: boolean; settle: boolean; rebuildReporting: boolean; viewAudit: boolean; globalReporting: boolean }
 export type OwnerProfile = { authUserId: string; displayName: string; role: RicherRole }
 export type CustomerGroup = { id: string; name: string; status: 'active' | 'inactive'; createdAt: string; updatedAt: string }
 export type Party = { id: string; name: string; taxId: string | null; customerGroupId: string | null; customerGroupName: string | null; roles: PartyRole[]; contactName: string | null; contactPhone: string | null; status: 'active' | 'inactive'; createdAt: string; updatedAt: string }
@@ -128,10 +128,7 @@ export const richerApi = {
       : null
     const [profiles, customerGroups, parties, categories, ownEntities, products, deals, legalContracts, contractLinks, otherCosts, executions, freightOrders, settlementPeriods, documents, reporting, audit] = await Promise.all([
       capabilities.assignDealOwners ? this.profiles() : Promise.resolve([]), this.customerGroups(), this.parties(), this.categories(), this.ownEntities(), this.products(), this.deals(), this.legalContracts(), this.contractLinks(), this.otherCosts(), this.executions(), this.freightOrders(), this.settlementPeriods(), this.documents(), this.reporting(),
-      this.audit().catch((error: unknown) => {
-        if (actor.role !== 'admin' && error instanceof ApiError && error.status === 403) return []
-        throw error
-      }),
+      capabilities.viewAudit ? this.audit() : Promise.resolve([]),
     ])
     return { actor, capabilities, contractRecognition, currencies: requiredArray<Currency>(raw.currencies, 'currencies'), taxBasisRequired: requiredValue<true>(raw.taxBasisRequired, 'taxBasisRequired'), profiles, customerGroups, parties, categories, ownEntities, products, deals, legalContracts, contractLinks, otherCosts, executions, freightOrders, settlementPeriods, documents, reporting, audit }
   },

@@ -8,7 +8,7 @@ const timestamps = {
 
 export const richerProfiles = pgTable('richer_profiles', {
   id: text('id').primaryKey(), authUserId: text('auth_user_id').notNull().unique(), displayName: text('display_name').notNull(),
-  role: text('role').notNull(), status: text('status').notNull().default('active'), ...timestamps,
+  role: text('role').notNull(), status: text('status').notNull().default('active'), permissionOverrides: jsonb('permission_overrides').notNull().default({ allow: [], deny: [] }), ...timestamps,
 }, (table) => [check('chk_richer_profiles_role', sql`${table.role} in ('admin', 'finance', 'sales')`), check('chk_richer_profiles_status', sql`${table.status} in ('active', 'inactive')`)])
 
 export const customerGroups = pgTable('customer_groups', {

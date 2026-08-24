@@ -183,6 +183,13 @@
       "when": 1787295860533,
       "tag": "0025_busy_masque",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1787579604612,
+      "tag": "0026_parallel_elektra",
+      "breakpoints": true
     }
   ]
 }

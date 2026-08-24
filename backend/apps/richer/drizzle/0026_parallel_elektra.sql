@@ -1,0 +1,1 @@
+ALTER TABLE "richer_profiles" ADD COLUMN "permission_overrides" jsonb DEFAULT '{"allow":[],"deny":[]}'::jsonb NOT NULL;

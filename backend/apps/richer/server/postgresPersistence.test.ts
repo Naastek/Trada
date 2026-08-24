@@ -20,6 +20,7 @@ describe('Richer PostgreSQL persistence contract', () => {
   const contractPricingMigration = readFileSync(fileURLToPath(new URL('../drizzle/0020_melodic_wither.sql', import.meta.url)), 'utf8').toLowerCase()
   const contractLinkMigration = readFileSync(fileURLToPath(new URL('../drizzle/0022_faithful_firebird.sql', import.meta.url)), 'utf8').toLowerCase()
   const contractProductsMigration = readFileSync(fileURLToPath(new URL('../drizzle/0025_busy_masque.sql', import.meta.url)), 'utf8').toLowerCase()
+  const permissionOverridesMigration = readFileSync(fileURLToPath(new URL('../drizzle/0026_parallel_elektra.sql', import.meta.url)), 'utf8').toLowerCase()
   const repository = readFileSync(fileURLToPath(new URL('./postgresBusinessRepository.ts', import.meta.url)), 'utf8').toLowerCase()
 
   it('uses exact numeric columns, immutable evidence tables, and indexed foreign keys', () => {
@@ -82,6 +83,9 @@ describe('Richer PostgreSQL persistence contract', () => {
     expect(contractProductsMigration).toContain('where "trade_deals"."product_id" is null')
     expect(contractProductsMigration).toContain('backfill the business product manually before retrying')
     expect(contractProductsMigration).not.toMatch(/drop table|drop column|truncate |delete from/)
+    expect(permissionOverridesMigration).toContain('add column "permission_overrides" jsonb')
+    expect(permissionOverridesMigration).toContain('default \'{"allow":[],"deny":[]}\'::jsonb not null')
+    expect(permissionOverridesMigration).not.toMatch(/drop table|drop column|truncate |delete from|update /)
     expect([contractCommercialMigration, executionContractMigration, executionEvidenceMigration, snapshotSourceMigration, dealCustomerMigration].join('\n')).not.toMatch(/drop table|drop column|truncate /)
   })
 

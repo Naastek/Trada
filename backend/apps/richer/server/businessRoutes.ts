@@ -26,6 +26,7 @@ import { canManageMasterData, canSettle } from './domain.js'
 import type { Currency, PartyRole } from './domain.js'
 import { validatedDocument, type DocumentStorage } from './documentStorage.js'
 import { HttpError } from './httpError.js'
+import { hasRicherPermission, type RicherPermissionKey } from './permissions.js'
 import type { ProfileRepository } from './profileRepository.js'
 import { dateString, decimalString, enumValue, integerValue, objectValue, stringArray, stringValue } from './validation.js'
 import type { ContractRecognizer, RecognizedField } from './contractRecognition.js'
@@ -40,8 +41,9 @@ const MAX_CONTRACT_RECOGNITION_FILE_BYTES = 10 * 1024 * 1024
 function idempotencyKey(request: express.Request, body: Record<string, unknown>) {
   return request.get('Idempotency-Key')?.trim() || stringValue(body.idempotencyKey, 'idempotencyKey', { required: false, max: 160 }) || ''
 }
-function requireMasterData(actor: ReturnType<typeof requireRicherActor>) { if (!canManageMasterData(actor)) throw new HttpError(403, '需要 Richer 管理员或财务角色') }
-function requireSettlement(actor: ReturnType<typeof requireRicherActor>) { if (!canSettle(actor)) throw new HttpError(403, '需要 Richer 管理员或财务角色') }
+function requirePermission(actor: ReturnType<typeof requireRicherActor>, key: RicherPermissionKey, message: string) { if (!hasRicherPermission(actor, key)) throw new HttpError(403, message) }
+function requireMasterData(actor: ReturnType<typeof requireRicherActor>) { if (!canManageMasterData(actor)) throw new HttpError(403, '没有 Richer 基础资料维护权限') }
+function requireSettlement(actor: ReturnType<typeof requireRicherActor>) { if (!canSettle(actor)) throw new HttpError(403, '没有 Richer 结算管理权限') }
 function requiredString(value: unknown, field: string) { if (typeof value !== 'string' || !value.trim()) throw new HttpError(400, `${field} 不能为空`); return value.trim() }
 
 function normalizedIdentity(value: string | null | undefined) {
@@ -350,7 +352,8 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
       recognitionIsConfigured(contractRecognizer),
       apiSettingsStore?.getStatus(),
     ])
-    response.json({ actor, capabilities: { manageMasterData, createCustomers: true, createProducts: true, createDeals: true, assignDealOwners: manageMasterData, recordExecutions: true, recordFreight: true, manageContracts: true, manageApiSettings: actor.role === 'admin', contractVisionInput: Boolean(contractVisionPreparer), recognizeContracts, recognizeContractFiles: Boolean(recognizeContracts && contractVisionPreparer), uploadDocuments: true, settle, rebuildReporting: settle, viewAudit: actor.role === 'admin', globalReporting: actor.role !== 'sales' }, contractRecognition: recognitionSettings ? { provider: recognitionSettings.provider, model: recognitionSettings.model } : null, currencies: ['CNY', 'USD', 'HKD', 'EUR'], taxBasisRequired: true })
+    const manageContracts = hasRicherPermission(actor, 'contracts.manage')
+    response.json({ actor, capabilities: { manageMasterData, createCustomers: hasRicherPermission(actor, 'master_data.customer_groups.create'), createParties: hasRicherPermission(actor, 'master_data.parties.create'), createProducts: hasRicherPermission(actor, 'master_data.products.create'), createDeals: hasRicherPermission(actor, 'deals.manage'), assignDealOwners: actor.role !== 'sales', recordExecutions: hasRicherPermission(actor, 'executions.record'), recordFreight: hasRicherPermission(actor, 'freight.record'), manageContracts, manageApiSettings: actor.role === 'admin', contractVisionInput: Boolean(contractVisionPreparer), recognizeContracts: Boolean(manageContracts && recognizeContracts), recognizeContractFiles: Boolean(manageContracts && recognizeContracts && contractVisionPreparer), uploadDocuments: hasRicherPermission(actor, 'documents.upload'), settle, rebuildReporting: hasRicherPermission(actor, 'reporting.rebuild'), viewAudit: actor.role === 'admin', globalReporting: actor.role !== 'sales' }, contractRecognition: recognitionSettings ? { provider: recognitionSettings.provider, model: recognitionSettings.model } : null, currencies: ['CNY', 'USD', 'HKD', 'EUR'], taxBasisRequired: true })
   })
   router.get('/settings/api', async (request: RicherAuthenticatedRequest, response) => {
     const actor = requireRicherActor(request)
@@ -373,16 +376,17 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
     response.json({ connection: await apiSettingsStore.testQwen(parseApiSettingsUpdate(request.body)) })
   })
   router.get('/profiles', async (request: RicherAuthenticatedRequest, response) => {
-    const actor = requireRicherActor(request); requireMasterData(actor)
+    const actor = requireRicherActor(request)
+    if (actor.role === 'sales') throw new HttpError(403, '业务负责人分配仅限 Richer 管理员或财务')
     if (!profiles) throw new HttpError(503, 'Richer 负责人目录暂不可用')
     response.json({ profiles: (await profiles.listActive()).filter(({ role }) => role === 'sales').map(({ authUserId, displayName, role }) => ({ authUserId, displayName, role })) })
   })
   router.get('/parties', async (request: RicherAuthenticatedRequest, response) => response.json({ parties: await repository.listParties(requireRicherActor(request)) }))
-  router.post('/parties', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); const input = parseParty(request.body); if (!canManageMasterData(actor) && (input.roles.length !== 1 || input.roles[0] !== 'customer')) throw new HttpError(403, '普通用户只能新增客户'); response.status(201).json({ party: await repository.createParty(input, actor) }) })
+  router.post('/parties', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requirePermission(actor, 'master_data.parties.create', '没有 Richer 往来单位新增权限'); const input = parseParty(request.body); if (!canManageMasterData(actor) && input.roles.length !== 1) throw new HttpError(403, '普通用户只能新增单一角色的往来单位'); response.status(201).json({ party: await repository.createParty(input, actor) }) })
   router.patch('/parties/:id', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireMasterData(actor); response.json({ party: await repository.updateParty(requiredString(request.params.id, 'id'), parsePartyUpdate(request.body), actor) }) })
   router.delete('/parties/:id', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireMasterData(actor); await repository.deleteParty(requiredString(request.params.id, 'id'), actor); response.status(204).end() })
   router.get('/customer-groups', async (request: RicherAuthenticatedRequest, response) => response.json({ customerGroups: await repository.listCustomerGroups(requireRicherActor(request)) }))
-  router.post('/customer-groups', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); response.status(201).json({ customerGroup: await repository.createCustomerGroup(parseCustomerGroup(request.body), actor) }) })
+  router.post('/customer-groups', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requirePermission(actor, 'master_data.customer_groups.create', '没有 Richer 客户集团新增权限'); response.status(201).json({ customerGroup: await repository.createCustomerGroup(parseCustomerGroup(request.body), actor) }) })
   router.patch('/customer-groups/:id', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireMasterData(actor); response.json({ customerGroup: await repository.updateCustomerGroup(requiredString(request.params.id, 'id'), parseCustomerGroup(request.body, true) as CustomerGroupInput & { status: 'active' | 'inactive' }, actor) }) })
   router.delete('/customer-groups/:id', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireMasterData(actor); await repository.deleteCustomerGroup(requiredString(request.params.id, 'id'), actor); response.status(204).end() })
   router.get('/categories', async (request: RicherAuthenticatedRequest, response) => response.json({ categories: await repository.listCategories(requireRicherActor(request)) }))
@@ -394,13 +398,15 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
   router.patch('/own-entities/:id', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireMasterData(actor); response.json({ ownEntity: await repository.updateOwnEntity(requiredString(request.params.id, 'id'), parseOwnEntity(request.body, true) as ReturnType<typeof parseOwnEntity> & { status: 'active' | 'inactive' }, actor) }) })
   router.delete('/own-entities/:id', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireMasterData(actor); await repository.deleteOwnEntity(requiredString(request.params.id, 'id'), actor); response.status(204).end() })
   router.get('/products', async (request: RicherAuthenticatedRequest, response) => response.json({ products: await repository.listProducts(requireRicherActor(request)) }))
-  router.post('/products', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); response.status(201).json({ product: await repository.createProduct(parseProduct(request.body), actor) }) })
+  router.post('/products', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requirePermission(actor, 'master_data.products.create', '没有 Richer 产品新增权限'); response.status(201).json({ product: await repository.createProduct(parseProduct(request.body), actor) }) })
   router.patch('/products/:id', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireMasterData(actor); response.json({ product: await repository.updateProduct(requiredString(request.params.id, 'id'), parseProduct(request.body, true) as ReturnType<typeof parseProduct> & { status: 'active' | 'inactive' }, actor) }) })
   router.delete('/products/:id', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireMasterData(actor); await repository.deleteProduct(requiredString(request.params.id, 'id'), actor); response.status(204).end() })
   router.get('/trade-deals', async (request: RicherAuthenticatedRequest, response) => response.json({ tradeDeals: await repository.listDeals(requireRicherActor(request)) }))
   router.get('/trade-deals/:id', async (request: RicherAuthenticatedRequest, response) => { const deal = await repository.getDeal(requiredString(request.params.id, 'id'), requireRicherActor(request)); if (!deal) throw new HttpError(404, '业务不存在'); response.json({ tradeDeal: deal }) })
   router.post('/trade-deals', async (request: RicherAuthenticatedRequest, response) => {
-    const actor = requireRicherActor(request); const input = parseDeal(request.body)
+    const actor = requireRicherActor(request)
+    requirePermission(actor, 'deals.manage', '没有 Richer 业务维护权限')
+    const input = parseDeal(request.body)
     if (actor.role !== 'sales') {
       if (!input.ownerAuthUserId) throw new HttpError(400, '管理员或财务创建业务时必须指定业务负责人')
       if (!profiles) throw new HttpError(503, 'Richer 负责人目录暂不可用')
@@ -410,9 +416,11 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
     response.status(201).json({ tradeDeal: await repository.createDeal(input, actor) })
   })
   router.patch('/trade-deals/:id', async (request: RicherAuthenticatedRequest, response) => {
-    const actor = requireRicherActor(request); const input = parseDealUpdate(request.body)
+    const actor = requireRicherActor(request)
+    requirePermission(actor, 'deals.manage', '没有 Richer 业务维护权限')
+    const input = parseDealUpdate(request.body)
     if (input.ownerAuthUserId !== undefined) {
-      if (!canManageMasterData(actor)) throw new HttpError(403, '需要 Richer 管理员或财务角色才能更换业务负责人')
+      if (actor.role === 'sales') throw new HttpError(403, '业务负责人变更仅限 Richer 管理员或财务')
       if (!profiles) throw new HttpError(503, 'Richer 负责人目录暂不可用')
       const owner = await profiles.getByAuthUserId(input.ownerAuthUserId)
       if (!owner || owner.status !== 'active' || owner.role !== 'sales') throw new HttpError(400, '业务负责人必须是启用的 Richer 业务员')
@@ -420,24 +428,32 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
     response.json({ tradeDeal: await repository.updateDeal(requiredString(request.params.id, 'id'), input, actor) })
   })
   router.delete('/trade-deals/:id', async (request: RicherAuthenticatedRequest, response) => {
-    await repository.deleteDeal(requiredString(request.params.id, 'id'), requireRicherActor(request))
+    const actor = requireRicherActor(request)
+    requirePermission(actor, 'deals.manage', '没有 Richer 业务维护权限')
+    await repository.deleteDeal(requiredString(request.params.id, 'id'), actor)
     response.status(204).end()
   })
   router.post('/trade-deals/:id/archive', async (request: RicherAuthenticatedRequest, response) => {
-    response.json({ tradeDeal: await repository.archiveDeal(requiredString(request.params.id, 'id'), requireRicherActor(request)) })
+    const actor = requireRicherActor(request)
+    requirePermission(actor, 'deals.manage', '没有 Richer 业务维护权限')
+    response.json({ tradeDeal: await repository.archiveDeal(requiredString(request.params.id, 'id'), actor) })
   })
   router.get('/executions', async (request: RicherAuthenticatedRequest, response) => response.json({ executions: await repository.listExecutions(requireRicherActor(request), typeof request.query.dealId === 'string' ? request.query.dealId : undefined) }))
-  router.post('/executions', async (request: RicherAuthenticatedRequest, response) => response.status(201).json({ execution: await repository.createExecution(parseExecution(request), requireRicherActor(request)) }))
+  router.post('/executions', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requirePermission(actor, 'executions.record', '没有 Richer 订单登记权限'); response.status(201).json({ execution: await repository.createExecution(parseExecution(request), actor) }) })
   router.get('/freight-orders', async (request: RicherAuthenticatedRequest, response) => response.json({ freightOrders: await repository.listFreight(requireRicherActor(request)) }))
-  router.post('/freight-orders', async (request: RicherAuthenticatedRequest, response) => response.status(201).json({ freightOrder: await repository.createFreight(parseFreight(request), requireRicherActor(request)) }))
+  router.post('/freight-orders', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requirePermission(actor, 'freight.record', '没有 Richer 运费登记权限'); response.status(201).json({ freightOrder: await repository.createFreight(parseFreight(request), actor) }) })
   router.get('/legal-contracts', async (request: RicherAuthenticatedRequest, response) => response.json({ legalContracts: await repository.listLegalContracts(requireRicherActor(request), typeof request.query.dealId === 'string' ? request.query.dealId : undefined) }))
   router.get('/contract-links', async (request: RicherAuthenticatedRequest, response) => response.json({ contractLinks: await repository.listContractLinks(requireRicherActor(request), typeof request.query.dealId === 'string' ? request.query.dealId : undefined) }))
   router.post('/contract-links', async (request: RicherAuthenticatedRequest, response) => {
+    const actor = requireRicherActor(request)
+    requirePermission(actor, 'contracts.manage', '没有 Richer 合同维护权限')
     const body = objectValue(request.body)
-    response.status(201).json({ contractLink: await repository.createContractLink({ purchaseContractId: stringValue(body.purchaseContractId, 'purchaseContractId')!, saleContractId: stringValue(body.saleContractId, 'saleContractId')! }, requireRicherActor(request)) })
+    response.status(201).json({ contractLink: await repository.createContractLink({ purchaseContractId: stringValue(body.purchaseContractId, 'purchaseContractId')!, saleContractId: stringValue(body.saleContractId, 'saleContractId')! }, actor) })
   })
   router.delete('/contract-links/:id', async (request: RicherAuthenticatedRequest, response) => {
-    await repository.deleteContractLink(requiredString(request.params.id, 'id'), requireRicherActor(request))
+    const actor = requireRicherActor(request)
+    requirePermission(actor, 'contracts.manage', '没有 Richer 合同维护权限')
+    await repository.deleteContractLink(requiredString(request.params.id, 'id'), actor)
     response.status(204).end()
   })
   router.get('/other-costs', async (request: RicherAuthenticatedRequest, response) => response.json({ otherCosts: await repository.listOtherCosts(requireRicherActor(request), {
@@ -446,6 +462,7 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
   }) }))
   router.post('/contract-links/:id/other-costs', async (request: RicherAuthenticatedRequest, response) => {
     const actor = requireRicherActor(request)
+    requirePermission(actor, 'contracts.manage', '没有 Richer 合同维护权限')
     const body = objectValue(request.body)
     const input = parseOtherCost(request)
     const base64 = stringValue(body.base64, 'base64', { required: false, max: 14_000_000 })
@@ -471,6 +488,7 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
   })
   router.post('/other-costs/:id/reconcile', async (request: RicherAuthenticatedRequest, response) => {
     const actor = requireRicherActor(request)
+    requirePermission(actor, 'contracts.manage', '没有 Richer 合同维护权限')
     const body = objectValue(request.body)
     const input = parseOtherCostReconciliation(request)
     const base64 = stringValue(body.base64, 'base64', { max: 14_000_000 })!
@@ -491,6 +509,7 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
   })
   router.post('/contract-recognitions', async (request: RicherAuthenticatedRequest, response) => {
     const actor = requireRicherActor(request)
+    requirePermission(actor, 'contracts.manage', '没有 Richer 合同维护权限')
     if (!await recognitionIsConfigured(contractRecognizer)) throw new HttpError(503, '千问合同识别尚未配置')
     if (!contractRecognizer) throw new HttpError(503, '千问合同识别尚未配置')
     const body = objectValue(request.body)
@@ -528,10 +547,10 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
     const matches = recognitionMatchesForDeal(direction, deal, aligned.fields, ownEntities, parties)
     response.json({ recognition: { ...recognition, fields: aligned.fields, dealId, direction, documentType, input, matches: { ownEntityId: matches.ownEntityId, partyId: matches.partyId, partyMatchStatus: matches.partyMatchStatus }, warnings: [...new Set([...recognition.warnings, ...(documentImages ? ['视觉模型证据来自合同页面，回填前请对照原件核对'] : []), ...(aligned.corrected ? ['已根据自有主体资料校正签约双方'] : []), ...matches.warnings])] } })
   })
-  router.post('/legal-contracts', async (request: RicherAuthenticatedRequest, response) => response.status(201).json({ legalContract: await repository.createLegalContract(parseLegalContract(request.body), requireRicherActor(request)) }))
-  router.patch('/legal-contracts/:id', async (request: RicherAuthenticatedRequest, response) => response.json({ legalContract: await repository.updateDraftLegalContract(requiredString(request.params.id, 'id'), parseDraftLegalContract(request.body), requireRicherActor(request)) }))
+  router.post('/legal-contracts', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requirePermission(actor, 'contracts.manage', '没有 Richer 合同维护权限'); response.status(201).json({ legalContract: await repository.createLegalContract(parseLegalContract(request.body), actor) }) })
+  router.patch('/legal-contracts/:id', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requirePermission(actor, 'contracts.manage', '没有 Richer 合同维护权限'); response.json({ legalContract: await repository.updateDraftLegalContract(requiredString(request.params.id, 'id'), parseDraftLegalContract(request.body), actor) }) })
   router.post('/legal-contracts/:id/revisions', async (request: RicherAuthenticatedRequest, response) => {
-    const actor = requireRicherActor(request); const body = objectValue(request.body); const input = parseContractRevision(body); if (input.amendmentType === 'termination') requireSettlement(actor)
+    const actor = requireRicherActor(request); requirePermission(actor, 'contracts.manage', '没有 Richer 合同维护权限'); const body = objectValue(request.body); const input = parseContractRevision(body); if (input.amendmentType === 'termination') requireSettlement(actor)
     const base64 = stringValue(body.base64, 'base64', { required: false, max: 14_000_000 })
     const documentKind = body.documentKind === undefined ? 'main_contract' : enumValue(body.documentKind, 'documentKind', ['main_contract', 'quotation', 'addendum'] as const)
     if (input.amendmentType === 'content_update' && !base64) throw new HttpError(400, '内容变更必须上传报价单、补充协议或新版合同主件')
@@ -547,6 +566,7 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
   })
   router.post('/legal-contracts/:id/execution-bases', async (request: RicherAuthenticatedRequest, response) => {
     const actor = requireRicherActor(request)
+    requirePermission(actor, 'contracts.manage', '没有 Richer 合同维护权限')
     const body = objectValue(request.body)
     const input = parseExecutionBasis(body)
     const base64 = stringValue(body.base64, 'base64', { max: 14_000_000 })!
@@ -564,6 +584,7 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
   })
   router.patch('/execution-bases/:id', async (request: RicherAuthenticatedRequest, response) => {
     const actor = requireRicherActor(request)
+    requirePermission(actor, 'contracts.manage', '没有 Richer 合同维护权限')
     const body = objectValue(request.body)
     const input = parseExecutionBasis(body)
     const base64 = stringValue(body.base64, 'base64', { required: false, max: 14_000_000 })
@@ -623,7 +644,9 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
   router.post('/legal-contracts/:id/activate', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireSettlement(actor); response.json({ legalContract: await repository.activateLegalContract(requiredString(request.params.id, 'id'), actor) }) })
   router.post('/legal-contracts/:id/deactivate', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireSettlement(actor); response.json({ legalContract: await repository.deactivateLegalContract(requiredString(request.params.id, 'id'), actor) }) })
   router.delete('/legal-contracts/:id', async (request: RicherAuthenticatedRequest, response) => {
-    await repository.deleteLegalContract(requiredString(request.params.id, 'id'), requireRicherActor(request))
+    const actor = requireRicherActor(request)
+    requirePermission(actor, 'contracts.manage', '没有 Richer 合同维护权限')
+    await repository.deleteLegalContract(requiredString(request.params.id, 'id'), actor)
     await runPendingDocumentCleanup(repository, storage)
     response.status(204).end()
   })
@@ -636,6 +659,7 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
   router.get('/documents', async (request: RicherAuthenticatedRequest, response) => response.json({ documents: await repository.listDocuments(requireRicherActor(request)) }))
   router.post('/documents', async (request: RicherAuthenticatedRequest, response) => {
     const actor = requireRicherActor(request); const body = objectValue(request.body)
+    requirePermission(actor, 'documents.upload', '没有 Richer 附件上传权限')
     const fileName = stringValue(body.fileName, 'fileName', { max: 255 })!; const mimeType = enumValue(body.mimeType, 'mimeType', ['application/pdf', 'image/png', 'image/jpeg'] as const); const base64 = stringValue(body.base64, 'base64', { max: 14_000_000 })!; const linkedType = enumValue(body.linkedType, 'linkedType', ['party', 'trade_deal', 'execution', 'settlement_period', 'legal_contract'] as const); const linkedId = stringValue(body.linkedId, 'linkedId')!; const documentKind = body.documentKind === undefined ? undefined : enumValue(body.documentKind, 'documentKind', ['main_contract', 'quotation', 'addendum', 'order', 'supporting', 'reconciliation_statement'] as const); const replacesDocumentId = stringValue(body.replacesDocumentId, 'replacesDocumentId', { required: false }); const changeReason = stringValue(body.changeReason, 'changeReason', { required: false, max: 500 })
     await repository.assertDocumentTarget(linkedType, linkedId, actor)
     const stored = await storage.save({ base64, mimeType })
@@ -660,7 +684,7 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
     }
     response.json({ summary: await repository.reportingSummary(requireRicherActor(request), filters) })
   })
-  router.post('/reporting/rebuild', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireSettlement(actor); response.json({ summary: await repository.rebuildReporting(actor) }) })
+  router.post('/reporting/rebuild', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requirePermission(actor, 'reporting.rebuild', '没有 Richer 经营报表重建权限'); response.json({ summary: await repository.rebuildReporting(actor) }) })
   router.get('/audit', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); if (actor.role !== 'admin') throw new HttpError(403, '只有 Richer 管理员可以查看审计'); response.json({ auditEvents: await repository.listAudit(actor) }) })
   return router
 }
