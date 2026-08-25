@@ -180,6 +180,19 @@ const rolePermissions: RolePermissionSet[] = [
   },
 ]
 
+const rolePermissionDefaults = rolePermissions.map((permissionSet) => ({
+  role: permissionSet.role,
+  label: permissionSet.label,
+  defaultPermissionKeys: defaultPermissionKeysForRole(permissionSet.role),
+}))
+
+const platformPermissionCatalog = permissionCatalog.map((item) => ({
+  ...item,
+  ...(isProtectedPermissionOverrideKey(item.key)
+    ? { overrideable: false, overrideReason: '仅随角色控制' }
+    : {}),
+}))
+
 function permissionsForRole(role: Role): RolePermissionItem[] {
   return rolePermissions.find((permissionSet) => permissionSet.role === role)?.permissions ?? []
 }
@@ -409,7 +422,7 @@ type ProfileResponse = Awaited<ReturnType<typeof toProfileWithDefaults>>
 function pagePermissionsFromProfile(profile: ProfileResponse) {
   const modulePermissions = profile.modulePermissions
   return {
-    catalog: permissionCatalog,
+    catalog: platformPermissionCatalog,
     role: modulePermissions.role,
     roleLabel: roleLabelForRole(modulePermissions.role),
     roleDefaultPermissionKeys: modulePermissions.defaultPermissionKeys,
@@ -433,7 +446,8 @@ async function permissionsResponse(
 ) {
   const profile = await toProfileWithDefaults(pool, user, options)
   return {
-    permissionCatalog,
+    permissionCatalog: platformPermissionCatalog,
+    rolePermissionDefaults,
     profile,
     pagePermissions: pagePermissionsFromProfile(profile),
   }

@@ -320,6 +320,9 @@ describe('HTTP module admin client', () => {
           updatedAt: '2026-05-01T00:00:00.000Z',
         },
         permissionCatalog: [{ key: 'formdesk.page.draft', label: '制单台', group: '页面' }],
+        rolePermissionDefaults: [
+          { role: 'user', label: '普通用户', defaultPermissionKeys: ['formdesk.page.draft'] },
+        ],
         pagePermissions: {
           catalog: [{ key: 'formdesk.page.draft', label: '制单台', group: '页面' }],
           role: 'user',
@@ -380,6 +383,9 @@ describe('HTTP module admin client', () => {
         effectivePermissionKeys: ['formdesk.page.draft'],
         locked: false,
       },
+      rolePermissionDefaults: [
+        { role: 'user', label: '普通用户', defaultPermissionKeys: ['formdesk.page.draft'] },
+      ],
     })
     expect(seal).toEqual({
       profile: {
@@ -400,6 +406,9 @@ describe('HTTP module admin client', () => {
         effectivePermissionKeys: ['page.workbench'],
         locked: false,
       },
+      rolePermissionDefaults: [
+        { role: 'operator', label: '用印员', defaultPermissionKeys: ['page.workbench'] },
+      ],
       note: 'Seal 的用印权限、印章库、签名库和审计记录由 Seal 模块独立管理。',
     })
   })

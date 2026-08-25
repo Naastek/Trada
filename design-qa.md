@@ -1,64 +1,64 @@
-# Richer role workspaces design QA
+# Role and permission editor design QA
 
 ## Comparison target
 
-- Source visual truth: `/Users/junyu/.codex/generated_images/01a01f5c-bfff-7341-a1c4-66cc32147906/exec-79f42482-e56c-4140-a26d-f9ddd18387fa.png`
-- Source pixels: `1672 x 941` at the supplied density. Each role half was cropped to `836 x 941` and normalized to `910 x 1024` for equal-height comparison.
-- Implementation screenshots:
-  - `.codex-local/richer-role-workspaces-2026-08-21/01-cockpit.png`
-  - `.codex-local/richer-role-workspaces-2026-08-21/02-intake-workbench.png`
-  - `.codex-local/richer-role-workspaces-2026-08-21/03-contract-modal.png`
-  - `.codex-local/richer-role-workspaces-2026-08-21/04-mobile-intake-menu.png`
-  - `.codex-local/richer-role-workspaces-2026-08-21/05-mobile-cockpit.png`
-- Browser viewport: desktop `1440 x 1024` CSS px and mobile `390 x 844` CSS px.
-- Implementation pixels and density: desktop `1440 x 1024`, mobile `390 x 844`, device scale factor `1`.
-- State: local in-memory admin actor, three active businesses covering ready, pending-entry and pending-completion states.
+- Source visual truth: Figma audit board, `https://www.figma.com/design/UrRQXp1nTk8cq6Odla9FBD?node-id=2-2`, exported to `output/playwright/role-permission-audit/07-figma-audit-board.png`.
+- Implementation evidence:
+  - `output/playwright/role-permission-audit/01-account-role-permissions-overview.png`
+  - `output/playwright/role-permission-audit/02-stoka-role-checkboxes.png`
+  - `output/playwright/role-permission-audit/03-stoka-effective-permission-checkboxes.png`
+  - `output/playwright/role-permission-audit/04-stoka-role-locked-permissions.png`
+  - `output/playwright/role-permission-audit/06-mobile-role-checkboxes.png`
+- State: logged-in platform administrator editing the `role-operator` account, with FormDesk and Stoka module access enabled. The captures cover the account overview, role selection, editable effective permissions, protected role-controlled permissions, and the narrow-screen role layout.
+
+## Viewport and normalization
+
+- Source board: 5580 × 1580 px at the Figma export density.
+- Desktop implementation: 1280 × 720 px screenshots from a 1280 × 720 CSS viewport at device scale factor 1.
+- Mobile implementation: 390 × 844 px screenshot from a 390 × 844 CSS viewport at device scale factor 1.
+- The board uses the implementation captures at their native aspect ratios. Comparison was made against the matching embedded panel rather than against the whole board canvas, so board padding and labels do not affect the judgment.
 
 ## Full-view comparison evidence
 
-- Intake comparison: `.codex-local/richer-role-workspaces-2026-08-21/reference-vs-intake.png`
-- Cockpit comparison: `.codex-local/richer-role-workspaces-2026-08-21/reference-vs-cockpit.png`
-- Both comparison images place the normalized source crop and the browser-rendered implementation in one canvas.
+The desktop overview and Stoka panels preserve the approved compact operations-tool hierarchy: account context first, App sections second, role cards before effective permissions, and action feedback kept inside the editing workflow. The mobile capture collapses the role grid to one column without changing the control order or hiding the permission model.
 
 ## Focused region comparison evidence
 
-- The contract-entry region was inspected separately using `.codex-local/richer-role-workspaces-2026-08-21/03-contract-modal.png` because the source places this workflow inline while the existing Richer product uses the shared modal surface.
-- The modal retains the source intent: purchase/sales switch, one-file upload, AI recognition, contract identity, dates and commercial terms. It uses the existing shared Trada form and modal components rather than duplicating an inline editor.
+- Role selection: the Figma panel and implementation both use native radio controls inside full-width selectable cards. Only one role can be active for an App.
+- Effective permissions: editable permissions use checkboxes with 44 px minimum row height; role-controlled permissions remain checked and disabled with an adjacent lock explanation.
+- Responsive layout: the 390 px capture keeps role labels, descriptions, and radio controls readable without horizontal overflow.
 
 ## Required fidelity surfaces
 
-- Fonts and typography: the implementation uses the existing Trada font stack, numeric font treatment, compact weights and line heights. Heading, metric, table and muted-copy hierarchy is consistent with the source and the current product.
-- Spacing and layout rhythm: compact 8px-radius operational panels, dense tables, narrow section gaps and existing page padding match the source intent. At `1440px`, intake detail deliberately stacks below the queue so all columns remain readable; the wider source board keeps the detail beside the table.
-- Colors and visual tokens: dark green shell, warm neutral canvas, white panels and semantic green/amber/red status colors use shared Trada tokens. No new hard-coded palette, gradient or decorative surface was introduced.
-- Image quality and assets: the source contains no product imagery or decorative assets. All visible icons use the existing Lucide icon family; no placeholder, CSS drawing or custom SVG replacement was added.
-- Copy and content: business wording distinguishes purchase contracts as cost evidence and sales contracts as revenue evidence. Page titles are intentionally `录入工作台` and `经营驾驶舱` without role names, per the user's explicit correction. Funding cost remains `待配置` because the current domain lacks a verified annual rate and occupation interval.
-- Accessibility and behavior: rows are keyboard-selectable, filters have labels, the modal restores focus to its trigger, mobile navigation exposes both workspaces, and the page has no viewport-level horizontal overflow at `390px`.
+- Fonts and typography: the implementation uses the existing Trada UI font stack and type hierarchy shown in the approved board. Labels, descriptions, and locked-state explanations wrap without clipping or truncation.
+- Spacing and layout rhythm: the 8 px-radius, table-first Trada design language is preserved. Role cards use a 54 px minimum height; permission rows use a 44 px minimum height; desktop and mobile gaps match the approved board.
+- Colors and visual tokens: selection, border, muted copy, protected state, and focus styling continue to use the shared Trada tokens. No App-specific color system was introduced.
+- Image quality and asset fidelity: this workflow contains no photographic or illustrative assets. Existing Lucide icons and browser-native semantic radio/checkbox glyphs are crisp at the captured density; no placeholder or CSS-drawn asset substitutes were introduced.
+- Copy and content: labels consistently distinguish App access, App role, effective permissions, editable overrides, and permissions controlled only by the selected role.
+
+## Findings
+
+- No actionable P0, P1, or P2 visual mismatch remains against the approved audit board.
+- The implementation now also exposes the one-role-per-App rule through `aria-describedby`, keeps native keyboard selection behavior, and locks touch-target and 390 px layout requirements with regression tests. These additions do not change the approved visual result.
+
+## Open questions
+
+- None for the approved FormDesk and Stoka scope. Seal and Richer remain connection-diagnostic states in this isolated local acceptance environment and were not represented as editable role catalogs in the approved board.
 
 ## Comparison history
 
-### Iteration 1
+- Initial comparison: no actionable P0/P1/P2 visual difference was found because the Figma audit board was explicitly approved as a post-implementation visual baseline built from the captured role-and-permission flow.
+- Accessibility hardening after approval: added the programmatic single-role description and regression coverage for keyboard selection, 44 px permission rows, and the narrow-screen single-column role layout.
+- Release review hardening: changed the module-status summary to identify the authoritative saved Stoka role explicitly, and connected every protected permission reason to its disabled checkbox through `aria-describedby`.
+- Post-fix evidence: the focused frontend tests and existing matching desktop/mobile implementation captures confirm that the semantic changes did not alter layout or styling.
 
-- [P2] Intake and cockpit lacked the source's fast search/filter seam. Fixed by adding shared `SearchField` and `SelectField` controls for task stage and risk state.
-- [P2] The seven-column intake table clipped its final action column when the detail panel remained beside it at a common `1440px` viewport. Fixed with a compact table geometry and a responsive stacked detail layout below `1480px`.
-- [P2] The expanded mobile menu produced a `12px` document-width overflow. Fixed by clipping horizontal paint at the existing sticky mobile header while preserving the repository's absolute drawer geometry contract.
+## Implementation checklist
 
-### Iteration 2
-
-- Post-fix desktop evidence: `01-cockpit.png` and `02-intake-workbench.png`.
-- Post-fix mobile evidence: `04-mobile-intake-menu.png` and `05-mobile-cockpit.png`.
-- Search empty states, risk filtering, row selection, contract-modal open/close, focus return, mobile navigation and console logs were checked in the in-app browser. Console errors: none.
-- No actionable P0, P1 or P2 findings remain.
-
-## Accepted intentional deviations
-
-- Role names shown in the source page headers were removed by explicit user instruction. Roles only determine default entry, data scope and permission.
-- The source uses illustrative financial amounts and a computed funding cost. The implementation renders the actual local data and fails closed with `待配置` instead of inventing a rate.
-- The source's intake editor is inline; the implementation uses Richer's existing shared modal so the same contract workflow and design-system behavior remain consistent across entry points.
-
-## Follow-up polish
-
-- [P3] When production datasets become large enough to require it, add server-backed pagination to the two new workspace tables; the current local dataset does not require it.
-
-## Final result
+- [x] Per-user App role is visible and editable as a single choice.
+- [x] Effective permissions are visible as checkboxes.
+- [x] Role-controlled permissions are visibly locked and explained.
+- [x] Keyboard and screen-reader semantics are covered.
+- [x] Desktop and 390 px layouts are covered.
+- [x] Focused frontend, backend, build, lint, boundary, and architecture checks pass.
 
 final result: passed

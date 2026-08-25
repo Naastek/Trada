@@ -155,6 +155,11 @@ describe('Stoka internal platform admin routes', () => {
     expect(permissions.body.pagePermissions).toMatchObject({
       catalog: expect.arrayContaining([
         expect.objectContaining({ key: 'entry.inventory.read', label: '库存录入：查看', group: '数据录入' }),
+        expect.objectContaining({
+          key: 'system.backups.manage',
+          overrideable: false,
+          overrideReason: '仅随角色控制',
+        }),
       ]),
       role: 'key_account',
       roleLabel: 'KA',
@@ -163,6 +168,15 @@ describe('Stoka internal platform admin routes', () => {
     })
     expect(permissions.body.pagePermissions.roleDefaultPermissionKeys).toContain('entry.inventory.read')
     expect(permissions.body.pagePermissions.effectivePermissionKeys).toContain('entry.inventory.read')
+    expect(permissions.body.rolePermissionDefaults).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          role: 'key_account',
+          label: 'KA',
+          defaultPermissionKeys: expect.arrayContaining(['entry.inventory.read']),
+        }),
+      ]),
+    )
 
     const businessPermissions = await request(app)
       .get('/internal/platform/users/auth-user-jessie/business-permissions')

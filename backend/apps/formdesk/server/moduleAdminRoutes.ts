@@ -2,7 +2,10 @@ import { Router, type RequestHandler } from 'express'
 import { createInternalPlatformTokenGuard } from '@trada/backend-kit/internalToken'
 
 import type { FormDeskModulePermissions, FormDeskPermissionOverrides, UserRecord, UserRole } from '../shared/types.js'
-import { FORMDESK_PERMISSION_CATALOG } from './formdeskPermissions.js'
+import {
+  FORMDESK_PERMISSION_CATALOG,
+  FORMDESK_ROLE_DEFAULT_PERMISSION_KEYS,
+} from './formdeskPermissions.js'
 import { HttpError } from './httpError.js'
 import type { Repository } from './repository.js'
 
@@ -151,6 +154,11 @@ function permissionsResponse(
   return {
     profile,
     permissionCatalog: FORMDESK_PERMISSION_CATALOG,
+    rolePermissionDefaults: (['admin', 'user'] as const).map((role) => ({
+      role,
+      label: roleLabel(role),
+      defaultPermissionKeys: [...FORMDESK_ROLE_DEFAULT_PERMISSION_KEYS[role]],
+    })),
     pagePermissions: {
       catalog: FORMDESK_PERMISSION_CATALOG,
       role: modulePermissions.role,

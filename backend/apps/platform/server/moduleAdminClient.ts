@@ -95,6 +95,12 @@ export interface RicherRolePermissionDefault {
   defaultPermissionKeys: string[]
 }
 
+export interface ModuleRolePermissionDefault<Role extends string = string> {
+  role: Role
+  label: string
+  defaultPermissionKeys: string[]
+}
+
 export interface ModulePermissionContext {
   targetIsPlatformAdmin: boolean
 }
@@ -103,6 +109,8 @@ export interface ModulePagePermissionItem {
   key: string
   label: string
   group: string
+  overrideable?: boolean
+  overrideReason?: string
 }
 
 export interface ModulePagePermissionState<Role extends string = string> {
@@ -128,6 +136,7 @@ export interface ModuleBusinessPermissions {
     profile: FormDeskPermissionProfile | null
     customers: FormDeskCustomerPermissionOption[]
     pagePermissions?: ModulePagePermissionState<FormDeskRole>
+    rolePermissionDefaults?: ModuleRolePermissionDefault<FormDeskRole>[]
   }
   stoka: {
     profile: StokaPermissionProfile | null
@@ -135,10 +144,12 @@ export interface ModuleBusinessPermissions {
     customers: StokaCustomerPermissionOption[]
     customerScope?: ModuleCustomerScopeState
     pagePermissions?: ModulePagePermissionState<StokaRole>
+    rolePermissionDefaults?: ModuleRolePermissionDefault<StokaRole>[]
   }
   seal: {
     profile: SealPermissionProfile | null
     pagePermissions?: ModulePagePermissionState
+    rolePermissionDefaults?: ModuleRolePermissionDefault[]
     note?: string
   }
   richer: {
@@ -440,6 +451,8 @@ function catalogValue(value: unknown): ModulePagePermissionItem[] {
       key: stringValue(item.key),
       label: stringValue(item.label),
       group: stringValue(item.group),
+      ...(item.overrideable === false ? { overrideable: false } : {}),
+      ...(stringValue(item.overrideReason) ? { overrideReason: stringValue(item.overrideReason) } : {}),
     }))
     .filter((item) => item.key && item.label && item.group)
 }
@@ -513,6 +526,30 @@ function defaultKeysFromRoleCatalog(role: string, payload: Record<string, unknow
   return stringArrayValue(roleMatch?.defaultPermissions)
 }
 
+function rolePermissionDefaultsFromPayload<Role extends string = string>(
+  payload: Record<string, unknown>,
+): ModuleRolePermissionDefault<Role>[] {
+  const explicitDefaults = Array.isArray(payload.rolePermissionDefaults)
+    ? payload.rolePermissionDefaults.filter(isRecord)
+    : []
+  const roleCatalog = Array.isArray(payload.roles) ? payload.roles.filter(isRecord) : []
+  const source = explicitDefaults.length > 0 ? explicitDefaults : roleCatalog
+
+  return source
+    .map((item) => {
+      const role = stringValue(item.role)
+      const label = stringValue(item.label)
+      const defaultPermissionKeys = stringArrayValue(
+        item.defaultPermissionKeys ?? item.defaultPermissions,
+      )
+
+      return role && label
+        ? { role: role as Role, label, defaultPermissionKeys }
+        : null
+    })
+    .filter((item): item is ModuleRolePermissionDefault<Role> => item !== null)
+}
+
 function pagePermissionStateFromPayload<Role extends string = string>(
   moduleKey: ModuleKey,
   payload: unknown,
@@ -577,11 +614,13 @@ function normalizeFormDeskPermissions(
 ): ModuleBusinessPermissions['formdesk'] {
   const record = isRecord(payload) ? payload : {}
   const pagePermissions = pagePermissionStateFromPayload<FormDeskRole>('formdesk', record)
+  const rolePermissionDefaults = rolePermissionDefaultsFromPayload<FormDeskRole>(record)
 
   return {
     profile: formDeskProfileValue(record.profile),
     customers: (record.customers as FormDeskCustomerPermissionOption[] | undefined) ?? customers,
     ...(pagePermissions ? { pagePermissions } : {}),
+    ...(rolePermissionDefaults.length > 0 ? { rolePermissionDefaults } : {}),
   }
 }
 
@@ -612,6 +651,7 @@ function normalizeStokaPermissions(
   const record = isRecord(payload) ? payload : {}
   const pagePermissions = pagePermissionStateFromPayload<StokaRole>('stoka', record)
   const customerScope = normalizeStokaCustomerScope(record, pagePermissions)
+  const rolePermissionDefaults = rolePermissionDefaultsFromPayload<StokaRole>(record)
 
   return {
     profile: (record.profile as StokaPermissionProfile | null | undefined) ?? null,
@@ -619,17 +659,20 @@ function normalizeStokaPermissions(
     customers: (record.customers as StokaCustomerPermissionOption[] | undefined) ?? customers,
     ...(customerScope ? { customerScope } : {}),
     ...(pagePermissions ? { pagePermissions } : {}),
+    ...(rolePermissionDefaults.length > 0 ? { rolePermissionDefaults } : {}),
   }
 }
 
 function normalizeSealPermissions(payload: unknown): ModuleBusinessPermissions['seal'] {
   const record = isRecord(payload) ? payload : {}
   const pagePermissions = pagePermissionStateFromPayload('seal', record)
+  const rolePermissionDefaults = rolePermissionDefaultsFromPayload(record)
   const note = stringValue(record.note)
 
   return {
     profile: (record.profile as SealPermissionProfile | null | undefined) ?? null,
     ...(pagePermissions ? { pagePermissions } : {}),
+    ...(rolePermissionDefaults.length > 0 ? { rolePermissionDefaults } : {}),
     ...(note ? { note } : {}),
   }
 }

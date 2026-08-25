@@ -92,6 +92,8 @@ export interface BusinessPermissionCatalogItem {
   key: string
   label: string
   group: string
+  overrideable?: boolean
+  overrideReason?: string
 }
 
 export interface AppPagePermissionState<Role extends string = string> {
@@ -102,6 +104,12 @@ export interface AppPagePermissionState<Role extends string = string> {
   overrides: BusinessPermissionOverride
   effectivePermissionKeys: string[]
   locked: boolean
+}
+
+export interface AppRolePermissionDefault<Role extends string = string> {
+  role: Role
+  label: string
+  defaultPermissionKeys: string[]
 }
 
 export interface AppCustomerScopeState {
@@ -117,6 +125,7 @@ export interface FormDeskBusinessPermissions {
   profile: FormDeskPermissionProfile | null
   customers: FormDeskCustomerPermissionOption[]
   pagePermissions?: AppPagePermissionState<FormDeskRole>
+  rolePermissionDefaults?: AppRolePermissionDefault<FormDeskRole>[]
 }
 
 export interface StokaBusinessPermissions {
@@ -125,6 +134,7 @@ export interface StokaBusinessPermissions {
   customers: StokaCustomerPermissionOption[]
   customerScope?: AppCustomerScopeState
   pagePermissions?: AppPagePermissionState<StokaRole>
+  rolePermissionDefaults?: AppRolePermissionDefault<StokaRole>[]
 }
 
 export interface SealPermissionProfile {
@@ -140,6 +150,7 @@ export interface SealPermissionProfile {
 export interface SealBusinessPermissions {
   profile: SealPermissionProfile | null
   pagePermissions?: AppPagePermissionState
+  rolePermissionDefaults?: AppRolePermissionDefault[]
   note: string
 }
 

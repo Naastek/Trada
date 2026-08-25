@@ -314,6 +314,13 @@ describe('FormDesk internal platform admin routes', () => {
         { key: 'formdesk.masterData.products.write', label: '维护产品', group: '资料' },
       ]),
     )
+    expect(initial.body.rolePermissionDefaults).toEqual([
+      expect.objectContaining({ role: 'admin', label: '管理员' }),
+      expect.objectContaining({ role: 'user', label: '普通用户' }),
+    ])
+    expect(initial.body.rolePermissionDefaults[0].defaultPermissionKeys).toContain(
+      'formdesk.customerAssignments.manage',
+    )
     expect(initial.body.profile.modulePermissions).toMatchObject({
       mode: 'role-defaults-plus-overrides',
       role: 'user',

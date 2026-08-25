@@ -59,7 +59,7 @@ const ACCOUNT_TABLE_COLUMNS: readonly DataTableColumnSpec[] = [
   ...MODULE_OPTIONS.map((module) => ({ key: `${module.key}-grant`, width: 'compact-control' as const })),
   { key: 'account-type', width: 'content' },
   { key: 'updated-at', width: 'date' },
-  { key: 'account-settings', width: 'actions' },
+  { key: 'account-settings', width: 'wide-actions' },
   { key: 'password', width: 'wide-actions' },
 ]
 
@@ -127,7 +127,7 @@ export function AccountTable({
             {MODULE_OPTIONS.map((module) => <th key={module.key} scope="col">{module.label}</th>)}
             <th scope="col">账户类型</th>
             <th scope="col">更新时间</th>
-            <th scope="col">账号设置</th>
+            <th scope="col">角色与权限</th>
             <th scope="col">密码</th>
           </tr>
         </thead>
@@ -172,11 +172,11 @@ export function AccountTable({
                 <td>{formatDate(account.updatedAt)}</td>
                 <td className="account-settings-cell">
                   <Button
-                    aria-label={`编辑账号设置：${accountDisplayName(account)}（${account.username}）`}
+                    aria-label={`配置角色与权限：${accountDisplayName(account)}（${account.username}）`}
                     className="table-action-button"
                     onClick={() => onSelect(account)}
                   >
-                    编辑设置
+                    配置权限
                   </Button>
                 </td>
                 <td className="password-reset-cell">

@@ -214,7 +214,7 @@ const formDeskPagePermissions = {
     { key: 'settings.manage', label: '资料设置', group: '设置' },
   ],
   role: 'user',
-  roleLabel: '制单员',
+  roleLabel: '普通用户',
   roleDefaultPermissionKeys: ['documents.read'],
   overrides: { allow: ['documents.export'], deny: ['settings.manage'] },
   effectivePermissionKeys: ['documents.read', 'documents.export'],
@@ -226,9 +226,16 @@ const stokaPagePermissions = {
     { key: 'inventory.view', label: '库存查看', group: '库存' },
     { key: 'inventory.write', label: '库存编辑', group: '库存' },
     { key: 'settings.manage', label: '系统设置', group: '系统' },
+    {
+      key: 'system.backups.manage',
+      label: '备份恢复',
+      group: '系统',
+      overrideable: false,
+      overrideReason: '仅随角色控制',
+    },
   ],
   role: 'planner',
-  roleLabel: '计划员',
+  roleLabel: '内部计划员',
   roleDefaultPermissionKeys: ['inventory.view'],
   overrides: { allow: ['inventory.write'], deny: ['settings.manage'] },
   effectivePermissionKeys: ['inventory.view', 'inventory.write'],
@@ -267,6 +274,26 @@ const richerRolePermissionDefaults = [
   { role: 'admin', label: '管理员', defaultPermissionKeys: richerPagePermissions.catalog.map((item) => item.key) },
   { role: 'finance', label: '财务', defaultPermissionKeys: richerPagePermissions.catalog.map((item) => item.key) },
   { role: 'sales', label: '业务员', defaultPermissionKeys: richerPagePermissions.roleDefaultPermissionKeys },
+]
+
+const formDeskRolePermissionDefaults = [
+  { role: 'admin', label: '管理员', defaultPermissionKeys: formDeskPagePermissions.catalog.map((item) => item.key) },
+  { role: 'user', label: '普通用户', defaultPermissionKeys: formDeskPagePermissions.roleDefaultPermissionKeys },
+]
+
+const stokaRolePermissionDefaults = [
+  { role: 'admin', label: '管理员', defaultPermissionKeys: stokaPagePermissions.catalog.map((item) => item.key) },
+  { role: 'planner', label: '内部计划员', defaultPermissionKeys: stokaPagePermissions.roleDefaultPermissionKeys },
+  { role: 'sales_assistant', label: '销售助理', defaultPermissionKeys: ['inventory.view', 'inventory.write'] },
+  { role: 'key_account', label: 'KA', defaultPermissionKeys: ['inventory.view'] },
+  { role: 'upstream_china', label: '库存更新员', defaultPermissionKeys: ['inventory.view', 'inventory.write'] },
+  { role: 'upstream_singapore', label: '船期计划员', defaultPermissionKeys: [] },
+  { role: 'dashboard_viewer', label: '总览看板账号', defaultPermissionKeys: ['inventory.view'] },
+]
+
+const sealRolePermissionDefaults = [
+  { role: 'admin', label: '管理员', defaultPermissionKeys: sealPagePermissions.catalog.map((item) => item.key) },
+  { role: 'operator', label: '用印员', defaultPermissionKeys: sealPagePermissions.roleDefaultPermissionKeys },
 ]
 
 function jsonResponse(body: unknown, init: ResponseInit = {}) {
@@ -602,6 +629,7 @@ function mockFetchForAdmin() {
               { id: 'customer-b', name: 'Customer B', shortName: 'B', status: 'active' },
             ],
             pagePermissions: formDeskPagePermissions,
+            rolePermissionDefaults: formDeskRolePermissionDefaults,
           },
         },
         stoka: {
@@ -652,6 +680,7 @@ function mockFetchForAdmin() {
             },
             customerScope: { customerIds: ['CUST-001'], locked: false },
             pagePermissions: stokaPagePermissions,
+            rolePermissionDefaults: stokaRolePermissionDefaults,
           },
         },
         seal: {
@@ -667,6 +696,7 @@ function mockFetchForAdmin() {
               updatedAt: '2026-05-01T00:00:00.000Z',
             },
             pagePermissions: sealPagePermissions,
+            rolePermissionDefaults: sealRolePermissionDefaults,
             note: 'Seal 的用印权限、印章库、签名库和审计记录由 Seal 模块独立管理。',
           },
         },
@@ -900,7 +930,7 @@ function mockFetchForAdmin() {
         pagePermissions: {
           ...stokaPagePermissions,
           role: body.role,
-          roleLabel: body.role === 'dashboard_viewer' ? '总览看板' : '计划员',
+          roleLabel: body.role === 'dashboard_viewer' ? '总览看板账号' : '内部计划员',
         },
       })
     }
@@ -1047,7 +1077,7 @@ function getAccountRow(username: string) {
 
 function getAccountSettingsButton(username: string) {
   return within(getAccountRow(username)).getByRole('button', {
-    name: new RegExp(`编辑账号设置.*${username}`, 'i'),
+    name: new RegExp(`配置角色与权限.*${username}`, 'i'),
   })
 }
 
@@ -1115,13 +1145,13 @@ describe('PassAuth UI', () => {
     expect(columns[2]).toHaveClass('trada-data-table__column--status')
     expect([...columns].filter((column) => column.classList.contains('trada-data-table__column--compact-control'))).toHaveLength(6)
     expect(columns[10]).toHaveClass('trada-data-table__column--date')
-    expect(columns[11]).toHaveClass('trada-data-table__column--actions')
+    expect(columns[11]).toHaveClass('trada-data-table__column--wide-actions')
     expect(columns[12]).toHaveClass('trada-data-table__column--wide-actions')
     expect(table).toHaveStyle({ '--trada-data-table-min-width': '84rem' })
     expect(within(operatorRow).getAllByRole('checkbox')).toHaveLength(6)
     expect(within(operatorRow).getByRole('button', { name: /重置 operator 密码/i })).toBeInTheDocument()
-    expect(within(operatorRow).getByRole('button', { name: /编辑账号设置.*operator/i })).toBeInTheDocument()
-    expect(within(table).getByRole('columnheader', { name: '账号设置' })).toBeInTheDocument()
+    expect(within(operatorRow).getByRole('button', { name: /配置角色与权限.*operator/i })).toBeInTheDocument()
+    expect(within(table).getByRole('columnheader', { name: '角色与权限' })).toBeInTheDocument()
     expect(within(table).getByRole('columnheader', { name: '密码' })).toBeInTheDocument()
   })
 
@@ -1155,7 +1185,7 @@ describe('PassAuth UI', () => {
     expect(within(table).getByRole('columnheader', { name: '用户名' })).toBeInTheDocument()
     expect(within(table).getByRole('columnheader', { name: 'Expenses' })).toBeInTheDocument()
     expect(within(table).queryByRole('columnheader', { name: '平台管理员' })).not.toBeInTheDocument()
-    expect(within(table).getByRole('columnheader', { name: '账号设置' })).toBeInTheDocument()
+    expect(within(table).getByRole('columnheader', { name: '角色与权限' })).toBeInTheDocument()
 
     const rows = within(table).getAllByRole('row').slice(1)
     expect(rows[0]).toHaveTextContent('admin')
@@ -1945,7 +1975,7 @@ describe('PassAuth UI', () => {
     await openPermissionManagement(user)
     expect(screen.queryByRole('region', { name: /^左下角角色文字$/i })).not.toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: /^编辑用户角色$/i }))
+    await user.click(screen.getByRole('button', { name: /^编辑侧栏角色文字$/i }))
 
     const roleLabelDialog = await screen.findByRole('dialog', { name: /^批量编辑左下角角色文字$/i })
     expect(roleLabelDialog).toHaveClass('modal-panel')
@@ -2674,12 +2704,9 @@ describe('PassAuth UI', () => {
     await openAccountDetail(user, 'operator')
 
     expect(await screen.findByRole('heading', { name: /FormDesk 客户权限/i })).toBeInTheDocument()
-    expect(screen.getByText('Stoka 角色：计划员')).toBeInTheDocument()
-    expect(screen.getByText('角色：计划员')).toBeInTheDocument()
     expect(screen.getByRole('checkbox', { name: /Customer A/i })).toBeChecked()
     expect(screen.getByRole('checkbox', { name: /Customer B/i })).not.toBeChecked()
-    const stokaRoleSelect = screen.getByLabelText('修改 Stoka 角色')
-    expect(stokaRoleSelect).toHaveValue('planner')
+    expect(screen.getByRole('radio', { name: 'Stoka 角色：内部计划员' })).toBeChecked()
     expect(screen.getByRole('heading', { name: /角色权限明细/i })).toBeInTheDocument()
     expect(screen.getByText('需求、分配、缺口处理')).toBeInTheDocument()
     expect(screen.getAllByText('读写').length).toBeGreaterThan(0)
@@ -2696,9 +2723,9 @@ describe('PassAuth UI', () => {
       }),
     )
 
-    selectChoice(stokaRoleSelect, 'dashboard_viewer')
+    await user.click(screen.getByRole('radio', { name: 'Stoka 角色：总览看板账号' }))
     await user.click(screen.getByRole('checkbox', { name: /默认管理客户：正新/i }))
-    expect(screen.getByText('Stoka 角色：总览看板')).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: 'Stoka 角色：总览看板账号' })).toBeChecked()
     expect(screen.getByText('总览、缺口、预警')).toBeInTheDocument()
     expect(screen.getAllByText('只读').length).toBeGreaterThan(0)
     await user.type(screen.getByLabelText(/输入 operator 确认 Stoka/i), 'operator')
@@ -2720,6 +2747,71 @@ describe('PassAuth UI', () => {
     )
   })
 
+  it('recomputes effective permissions from the newly selected Stoka role before saving overrides', async () => {
+    const fetchMock = mockFetchForAdmin()
+    const user = userEvent.setup()
+
+    render(<App />)
+
+    await openPermissionManagement(user)
+    const dialog = await openAccountDetail(user, 'operator')
+    const businessRegion = await within(dialog).findByRole('region', { name: /^业务权限$/i })
+    const stokaModule = within(businessRegion).getByRole('region', { name: /^Stoka 模块$/i })
+    const inventoryWrite = within(stokaModule).getByRole('checkbox', { name: /Stoka 权限：库存编辑/i })
+
+    await user.click(within(stokaModule).getByRole('radio', { name: 'Stoka 角色：销售助理' }))
+    expect(inventoryWrite).toBeChecked()
+
+    await user.click(inventoryWrite)
+    expect(inventoryWrite).not.toBeChecked()
+
+    await user.type(within(stokaModule).getByLabelText(/输入 operator 确认 Stoka/i), 'operator')
+    await user.click(within(stokaModule).getByRole('button', { name: /保存 Stoka/i }))
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/passauth/accounts/auth-user-operator/business-permissions/stoka/role',
+      expect.objectContaining({
+        method: 'PUT',
+        body: JSON.stringify({ role: 'sales_assistant', status: 'active', confirmation: 'operator' }),
+      }),
+    )
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/passauth/accounts/auth-user-operator/business-permissions/stoka/page-permissions',
+      expect.objectContaining({
+        method: 'PUT',
+        body: JSON.stringify({
+          allowKeys: [],
+          denyKeys: ['settings.manage', 'inventory.write'],
+          confirmation: 'operator',
+        }),
+      }),
+    )
+  })
+
+  it('supports keyboard role selection and announces the one-role-per-App rule', async () => {
+    const user = userEvent.setup()
+    mockFetchForAdmin()
+
+    render(<App />)
+
+    await openPermissionManagement(user)
+    const dialog = await openAccountDetail(user, 'operator')
+    const businessRegion = await within(dialog).findByRole('region', { name: /^业务权限$/i })
+    const stokaModule = within(businessRegion).getByRole('region', { name: /^Stoka 模块$/i })
+    const roleGroup = within(stokaModule).getByRole('group', { name: /^Stoka 角色$/i })
+    const plannerRole = within(roleGroup).getByRole('radio', { name: 'Stoka 角色：内部计划员' })
+    const salesAssistantRole = within(roleGroup).getByRole('radio', { name: 'Stoka 角色：销售助理' })
+
+    expect(roleGroup).toHaveAccessibleDescription('每个 App 只能选择一个角色；勾选新角色会替换当前角色。')
+    expect(plannerRole).toBeChecked()
+
+    salesAssistantRole.focus()
+    await user.keyboard(' ')
+
+    expect(salesAssistantRole).toBeChecked()
+    expect(plannerRole).not.toBeChecked()
+  })
+
   it('renders per-app role, customer scope, and grouped page permission editors in the account drawer', async () => {
     const user = userEvent.setup()
     mockFetchForAdmin()
@@ -2733,12 +2825,11 @@ describe('PassAuth UI', () => {
     const stokaModule = within(businessRegion).getByRole('region', { name: /^Stoka 模块$/i })
     const sealModule = within(businessRegion).getByRole('region', { name: /^Seal 模块$/i })
 
-    expect(within(formDeskModule).getByLabelText('FormDesk 角色')).toHaveValue('user')
-    expect(within(formDeskModule).getByText(/角色说明：制单员/i)).toBeInTheDocument()
+    expect(within(formDeskModule).getByRole('radio', { name: 'FormDesk 角色：普通用户' })).toBeChecked()
     expect(within(formDeskModule).getByRole('group', { name: /单据 页面权限/i })).toHaveTextContent('角色默认')
     expect(within(formDeskModule).getByText(/有效权限：查看单据、导出单据/i)).toBeInTheDocument()
-    expect(within(formDeskModule).getByRole('checkbox', { name: /导出单据 额外允许/i })).toBeChecked()
-    expect(within(formDeskModule).getByRole('checkbox', { name: /资料设置 禁用/i })).toBeChecked()
+    expect(within(formDeskModule).getByRole('checkbox', { name: /FormDesk 权限：导出单据/i })).toBeChecked()
+    expect(within(formDeskModule).getByRole('checkbox', { name: /FormDesk 权限：资料设置/i })).not.toBeChecked()
 
     expect(within(stokaModule).getByRole('group', { name: /Stoka 客户范围/i })).toBeInTheDocument()
     expect(within(stokaModule).getByRole('checkbox', { name: /客户范围：塔斯汀/i })).toBeChecked()
@@ -2746,9 +2837,13 @@ describe('PassAuth UI', () => {
     expect(within(stokaModule).getByRole('checkbox', { name: /默认管理客户：塔斯汀/i })).toBeChecked()
     expect(within(stokaModule).getByRole('group', { name: /库存 页面权限/i })).toHaveTextContent('库存编辑')
     expect(within(stokaModule).getByText(/有效权限：库存查看、库存编辑/i)).toBeInTheDocument()
+    const protectedBackupPermission = within(stokaModule).getByRole('checkbox', { name: /Stoka 权限：备份恢复/i })
+    expect(protectedBackupPermission).toBeDisabled()
+    expect(protectedBackupPermission).toHaveAccessibleDescription('仅随角色控制')
+    expect(within(stokaModule).getByText('仅随角色控制')).toBeInTheDocument()
+    expect(within(dialog).getByText('当前已保存角色：内部计划员')).toBeInTheDocument()
 
-    expect(within(sealModule).getByLabelText('Seal 角色')).toHaveValue('operator')
-    expect(within(sealModule).getByText(/角色说明：用印员/i)).toBeInTheDocument()
+    expect(within(sealModule).getByRole('radio', { name: 'Seal 角色：用印员' })).toBeChecked()
     expect(within(sealModule).getByRole('group', { name: /用印 页面权限/i })).toHaveTextContent('归档用印')
     expect(within(sealModule).getByText(/有效权限：查看用印、归档用印/i)).toBeInTheDocument()
   })
@@ -2764,9 +2859,9 @@ describe('PassAuth UI', () => {
     const businessRegion = await within(dialog).findByRole('region', { name: /^业务权限$/i })
     const formDeskModule = within(businessRegion).getByRole('region', { name: /^FormDesk 模块$/i })
 
-    await user.click(within(formDeskModule).getByRole('checkbox', { name: /资料设置 额外允许/i }))
+    await user.click(within(formDeskModule).getByRole('checkbox', { name: /FormDesk 权限：资料设置/i }))
 
-    expect(within(formDeskModule).getByRole('checkbox', { name: /资料设置 禁用/i })).not.toBeChecked()
+    expect(within(formDeskModule).getByRole('checkbox', { name: /FormDesk 权限：资料设置/i })).toBeChecked()
     expect(within(formDeskModule).getByText(/有效权限：查看单据、导出单据、资料设置/i)).toBeInTheDocument()
 
     await user.type(within(formDeskModule).getByLabelText(/输入 operator 确认 FormDesk/i), 'operator')
@@ -2812,7 +2907,7 @@ describe('PassAuth UI', () => {
     const businessRegion = await within(dialog).findByRole('region', { name: /^业务权限$/i })
     const formDeskModule = within(businessRegion).getByRole('region', { name: /^FormDesk 模块$/i })
 
-    await user.click(within(formDeskModule).getByRole('checkbox', { name: /资料设置 额外允许/i }))
+    await user.click(within(formDeskModule).getByRole('checkbox', { name: /FormDesk 权限：资料设置/i }))
     await user.type(within(formDeskModule).getByLabelText(/输入 operator 确认 FormDesk/i), 'operator')
     await user.click(within(formDeskModule).getByRole('button', { name: /保存 FormDesk/i }))
 
@@ -2866,20 +2961,26 @@ describe('PassAuth UI', () => {
     const stokaModule = within(businessRegion).getByRole('region', { name: /^Stoka 模块$/i })
     const sealModule = within(businessRegion).getByRole('region', { name: /^Seal 模块$/i })
     const richerModule = within(businessRegion).getByRole('region', { name: /^管理会计模块$/i })
+    const expensesModule = within(businessRegion).getByRole('region', { name: /^Expenses 模块$/i })
+    const calculatorModule = within(businessRegion).getByRole('region', { name: /^Calculator 模块$/i })
 
     expect(summaryRegion).toHaveTextContent('可进入模块2/6')
     expect(summaryRegion).toHaveTextContent('FormDesk 客户1/2')
-    expect(summaryRegion).toHaveTextContent('Stoka计划员 · 启用')
+    expect(summaryRegion).toHaveTextContent('Stoka内部计划员 · 启用')
     expect(summaryRegion).toHaveTextContent('Seal用印员 · 启用')
     expect(summaryRegion).toHaveTextContent('管理会计业务员 · 启用')
     expect(summaryRegion.compareDocumentPosition(formDeskModule) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(formDeskModule.compareDocumentPosition(stokaModule) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(stokaModule.compareDocumentPosition(sealModule) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(sealModule.compareDocumentPosition(richerModule) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(richerModule.compareDocumentPosition(expensesModule) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(expensesModule.compareDocumentPosition(calculatorModule) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(within(formDeskModule).getByRole('heading', { name: /^FormDesk 客户权限$/i })).toBeInTheDocument()
     expect(within(stokaModule).getByRole('heading', { name: /^Stoka 角色权限$/i })).toBeInTheDocument()
     expect(within(sealModule).getByRole('heading', { name: /^Seal 角色与页面权限$/i })).toBeInTheDocument()
     expect(within(richerModule).getByRole('heading', { name: /^管理会计角色与业务权限$/i })).toBeInTheDocument()
+    expect(within(expensesModule).getByText(/普通用户（由 PassAuth 派生）/i)).toBeInTheDocument()
+    expect(within(calculatorModule).getByText(/普通用户（由 PassAuth 派生）/i)).toBeInTheDocument()
   })
 
   it('saves Richer user function overrides through the account center', async () => {
@@ -2894,7 +2995,7 @@ describe('PassAuth UI', () => {
     const richerModule = within(businessRegion).getByRole('region', { name: /^管理会计模块$/i })
 
     expect(within(richerModule).getByRole('region', { name: /^管理会计 页面\/功能权限$/i })).toBeInTheDocument()
-    await user.click(within(richerModule).getByRole('checkbox', { name: /往来单位：新增单一角色单位 禁用/i }))
+    await user.click(within(richerModule).getByRole('checkbox', { name: /管理会计 权限：往来单位：新增单一角色单位/i }))
     await user.type(within(richerModule).getByLabelText(/输入 operator 确认管理会计/i), 'operator')
     await user.click(within(richerModule).getByRole('button', { name: /^保存管理会计$/i }))
 
@@ -3272,6 +3373,15 @@ describe('PassAuth UI', () => {
     expect(appStyles).toMatch(/\.inline-form-grid \.secondary-button\s*\{[^}]*justify-self:\s*stretch/s)
     expect(appStyles).toMatch(/\.permission-debug-boundary\s*\{[^}]*width:\s*100%/s)
     expect(appStyles).toMatch(/\.permission-debug-grid\s*\{[^}]*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/s)
+  })
+
+  it('keeps role and permission checklists touch-sized and single-column on narrow screens', () => {
+    expect(appStyles).toMatch(/\.role-checklist-option\s*\{[^}]*min-height:\s*54px/s)
+    expect(appStyles).toMatch(/\.page-permission-row\s*\{[^}]*min-height:\s*44px/s)
+
+    const narrowMedia = appStyles.slice(appStyles.indexOf('@media (max-width: 640px)'))
+    expect(narrowMedia).toMatch(/\.role-checklist-options,[\s\S]*?grid-template-columns:\s*1fr/s)
+    expect(narrowMedia).toMatch(/\.page-permission-row\s*\{[^}]*grid-template-columns:\s*18px minmax\(0,\s*1fr\)/s)
   })
 
   it('uses the unified mobile top menu for PassAuth instead of a full-width mobile sidebar', async () => {

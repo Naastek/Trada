@@ -1422,6 +1422,133 @@ label {
   font-weight: 750;
 }
 
+.role-checklist {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  margin: 0;
+  border: 1px solid #e2e7e2;
+  border-radius: 8px;
+  background: #fbfcfb;
+  padding: 12px;
+}
+
+.role-checklist legend {
+  padding: 0 4px;
+  color: #23302a;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.role-checklist-note {
+  margin: 0;
+  color: #5c6761;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.role-checklist-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.role-checklist-option {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  min-height: 54px;
+  border: 1px solid #e5e9e5;
+  border-radius: 7px;
+  background: #ffffff;
+  padding: 9px 10px;
+  cursor: pointer;
+}
+
+.role-checklist-option.is-selected {
+  border-color: #8fb9a0;
+  background: #f2f8f4;
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.role-checklist-option:has(input:disabled) {
+  cursor: not-allowed;
+  opacity: 0.72;
+}
+
+.role-checklist-option input,
+.page-permission-row > input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.role-checklist-option input[type='radio'] {
+  appearance: none;
+  display: grid;
+  place-content: center;
+  border: 1.5px solid #87948d;
+  border-radius: 4px;
+  background: #ffffff;
+}
+
+.role-checklist-option input[type='radio']::before {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  background: var(--accent);
+  content: '';
+  transform: scale(0);
+}
+
+.role-checklist-option input[type='radio']:checked::before {
+  transform: scale(1);
+}
+
+.role-checklist-option:has(input:focus-visible),
+.page-permission-row:has(input:focus-visible) {
+  outline: 3px solid rgba(31, 91, 61, 0.28);
+  outline-offset: 2px;
+}
+
+.role-checklist-option-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.role-checklist-option-copy strong,
+.role-checklist-option-copy small {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.role-checklist-option-copy strong {
+  color: #17201c;
+  font-size: 12px;
+}
+
+.role-checklist-option-copy small {
+  color: #66716b;
+  font-size: 10px;
+  line-height: 1.35;
+}
+
+.role-checklist-count,
+.permission-override-chip,
+.permission-protected-chip {
+  border-radius: 999px;
+  background: #edf2ee;
+  color: #53615a;
+  padding: 3px 7px;
+  font-size: 10px;
+  font-weight: 750;
+  white-space: nowrap;
+}
+
 .permission-role-field .choice-select {
   width: 100%;
 }
@@ -1797,15 +1924,24 @@ label {
 
 .page-permission-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 76px 92px 70px 58px;
+  grid-template-columns: 18px minmax(0, 1fr) auto auto;
   align-items: center;
   gap: 8px;
   min-width: 0;
-  min-height: 34px;
+  min-height: 44px;
   border-top: 1px solid #f0f2ef;
   padding-top: 7px;
   color: #17201c;
   font-size: 12px;
+  cursor: pointer;
+}
+
+.page-permission-row.is-enabled {
+  background: #fbfefc;
+}
+
+.page-permission-row:has(input:disabled) {
+  cursor: not-allowed;
 }
 
 .page-permission-row:first-of-type {
@@ -1819,10 +1955,15 @@ label {
   min-width: 0;
 }
 
-.page-permission-main span,
+.page-permission-main strong,
 .page-permission-main small {
   min-width: 0;
   overflow-wrap: anywhere;
+}
+
+.page-permission-main strong {
+  color: #17201c;
+  font-size: 12px;
 }
 
 .page-permission-main small {
@@ -1830,8 +1971,7 @@ label {
   font-size: 10px;
 }
 
-.permission-state-chip,
-.permission-result {
+.permission-state-chip {
   justify-self: start;
   border-radius: 999px;
   background: #f1f3f0;
@@ -1843,25 +1983,19 @@ label {
   white-space: nowrap;
 }
 
-.permission-state-chip--default,
-.permission-result--hit {
+.permission-state-chip--default {
   background: #e7f4ea;
   color: #17613f;
 }
 
-.permission-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
-  color: #39453f;
-  font-size: 11px;
-  font-weight: 700;
+.permission-protected-chip {
+  border-radius: 999px;
+  background: #f2eee6;
+  color: #6b5430;
+  padding: 3px 7px;
+  font-size: 10px;
+  font-weight: 750;
   white-space: nowrap;
-}
-
-.permission-toggle input {
-  margin: 0;
 }
 
 .page-permission-effective {
@@ -2121,6 +2255,7 @@ label {
   .permission-overview-grid,
   .permission-module-meta,
   .permission-role-grid,
+  .role-checklist-options,
   .stoka-control-grid,
   .permission-save-row,
   .permission-debug-grid {
@@ -2128,8 +2263,14 @@ label {
   }
 
   .page-permission-row {
-    grid-template-columns: 1fr;
+    grid-template-columns: 18px minmax(0, 1fr);
     align-items: start;
+  }
+
+  .page-permission-row .permission-state-chip,
+  .page-permission-row .permission-override-chip,
+  .page-permission-row .permission-protected-chip {
+    grid-column: 2;
   }
 
   .page-permission-role-summary {

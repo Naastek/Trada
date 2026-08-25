@@ -1,4 +1,4 @@
-import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { type FormEvent, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { ServerCog, ShieldCheck, SlidersHorizontal, UserPlus, X } from 'lucide-react'
 import { getTradaApp } from '@trada/shared/appManifest'
 import { MODULE_KEYS, type ModuleGrant, type ModuleKey } from '@trada/shared/moduleAccess'
@@ -34,6 +34,7 @@ import {
   setRicherPagePermissions,
   setRicherRole,
   type AppPagePermissionState,
+  type AppRolePermissionDefault,
   type BusinessPermissionCatalogItem,
   type BusinessPermissionOverride,
   type AccountStatus,
@@ -156,21 +157,19 @@ function formDeskRoleLabel(role: FormDeskRole | string | undefined) {
   return FORMDESK_ROLE_OPTIONS.find((option) => option.value === role)?.label ?? role ?? '未返回'
 }
 
-function formDeskRoleDescription(role: FormDeskRole | string | undefined) {
-  return FORMDESK_ROLE_OPTIONS.find((option) => option.value === role)?.description ?? '模块未返回这个角色的说明'
-}
-
 function sealRoleLabel(role: string | undefined) {
   return SEAL_ROLE_OPTIONS.find((option) => option.value === role)?.label ?? role ?? '未返回'
 }
 
-function sealRoleDescription(role: string | undefined) {
-  return SEAL_ROLE_OPTIONS.find((option) => option.value === role)?.description ?? '模块未返回这个角色的说明'
-}
-
 function stokaRoleDescription(role: StokaRole | undefined) {
-  const label = role ? stokaRoleLabel(role) : '未返回'
-  return `${label}：权限由 Stoka 角色默认值叠加用户级 override 得出`
+  if (role === 'admin') return '管理 Stoka 全部业务资料、权限、参数和备份'
+  if (role === 'planner') return '维护计划、订单、船期和客户工作台'
+  if (role === 'sales_assistant') return '维护订单、库存与发运相关数据'
+  if (role === 'key_account') return '维护负责客户的计划、订单和工作台'
+  if (role === 'upstream_china') return '查看工作台并更新库存数据'
+  if (role === 'upstream_singapore') return '查看补货建议并维护船期安排'
+  if (role === 'dashboard_viewer') return '只读查看总览、缺口、预警和系统设置'
+  return '角色权限由 Stoka 统一维护'
 }
 
 function accountMatchesModule(account: AccountWithGrants, moduleFilter: ModuleFilter) {
@@ -339,23 +338,45 @@ function pagePermissionGroupEntries(catalog: BusinessPermissionCatalogItem[]) {
   return [...groups.entries()]
 }
 
-function updateOverrideValue(
+function updateEffectivePermission(
   currentOverride: BusinessPermissionOverride,
   key: string,
-  effect: keyof BusinessPermissionOverride,
   enabled: boolean,
+  enabledByRole: boolean,
 ) {
   const next = normalizeOverride(currentOverride)
-  const oppositeEffect: keyof BusinessPermissionOverride = effect === 'allow' ? 'deny' : 'allow'
 
-  next[effect] = enabled
-    ? [...new Set([...next[effect], key])]
-    : next[effect].filter((currentKey) => currentKey !== key)
-  if (enabled) {
-    next[oppositeEffect] = next[oppositeEffect].filter((currentKey) => currentKey !== key)
+  next.allow = next.allow.filter((currentKey) => currentKey !== key)
+  next.deny = next.deny.filter((currentKey) => currentKey !== key)
+
+  if (enabled !== enabledByRole) {
+    const effect = enabled ? 'allow' : 'deny'
+    next[effect] = [...next[effect], key]
   }
 
   return next
+}
+
+function pagePermissionsForRole<Role extends string>(
+  pagePermissions: AppPagePermissionState<Role> | null | undefined,
+  role: Role,
+  rolePermissionDefaults: AppRolePermissionDefault<Role>[] | null | undefined,
+) {
+  if (!pagePermissions || pagePermissions.locked || pagePermissions.role === role) {
+    return pagePermissions
+  }
+
+  const roleDefaults = rolePermissionDefaults?.find((item) => item.role === role)
+  if (!roleDefaults) {
+    return undefined
+  }
+
+  return {
+    ...pagePermissions,
+    role,
+    roleLabel: roleDefaults.label,
+    roleDefaultPermissionKeys: roleDefaults.defaultPermissionKeys,
+  }
 }
 
 function mergeGrant(account: AccountWithGrants, grant: ModuleGrant): AccountWithGrants {
@@ -395,6 +416,40 @@ function ModuleUnavailableState({ error, message }: { error?: string; message: s
   return error
     ? <ErrorState message={error} />
     : <EmptyState title={null} message={message} />
+}
+
+function DerivedRoleModuleCard({
+  accessStatus,
+  moduleLabel,
+  roleLabel,
+}: {
+  accessStatus: ModuleAccessStatus | null | undefined
+  moduleLabel: string
+  roleLabel: string
+}) {
+  return (
+    <section className="permission-module-card" aria-label={`${moduleLabel} 模块`}>
+      <div className="permission-module-card-header">
+        <h4>{moduleLabel} 模块</h4>
+        <span className={moduleAccessPillClass(accessStatus)}>
+          {moduleAccessPillLabel(accessStatus)}
+        </span>
+      </div>
+      <dl className="permission-module-meta">
+        <div>
+          <dt>进入</dt>
+          <dd>{moduleAccessReason(accessStatus)}</dd>
+        </div>
+        <div>
+          <dt>角色</dt>
+          <dd>{roleLabel}</dd>
+        </div>
+      </dl>
+      <p className="summary-copy">
+        此 App 不设置模块本地角色或用户级权限；角色由 PassAuth 账号类型派生，访问权在账号列表中用 App 勾选框管理。
+      </p>
+    </section>
+  )
 }
 
 function moduleAccessFollowUp(status: ModuleAccessStatus | null | undefined) {
@@ -909,7 +964,7 @@ export function IdManager({ currentAccount, onCurrentAccountChange }: IdManagerP
             打开诊断
           </Button>
           <Button icon={<SlidersHorizontal aria-hidden="true" size={15} />} onClick={() => setRoleLabelManagerOpen(true)}>
-            编辑用户角色
+            编辑侧栏角色文字
           </Button>
           <Button
             icon={<UserPlus aria-hidden="true" size={15} />}
@@ -1774,6 +1829,68 @@ interface BusinessPermissionPanelProps {
   onStokaRoleSnapshot: (accountId: string, role: StokaRole | null, error?: string) => void
 }
 
+interface RoleChecklistOption<Role extends string> {
+  value: Role
+  label: string
+  description: string
+}
+
+interface RoleChecklistProps<Role extends string> {
+  moduleLabel: string
+  value: Role
+  options: RoleChecklistOption<Role>[]
+  rolePermissionDefaults?: AppRolePermissionDefault<Role>[]
+  disabled?: boolean
+  onChange: (role: Role) => void
+}
+
+function RoleChecklist<Role extends string>({
+  moduleLabel,
+  value,
+  options,
+  rolePermissionDefaults = [],
+  disabled = false,
+  onChange,
+}: RoleChecklistProps<Role>) {
+  const noteId = useId()
+
+  return (
+    <fieldset className="role-checklist" aria-describedby={noteId} aria-label={`${moduleLabel} 角色`}>
+      <legend>{moduleLabel} 角色</legend>
+      <p className="role-checklist-note" id={noteId}>每个 App 只能选择一个角色；勾选新角色会替换当前角色。</p>
+      <div className="role-checklist-options">
+        {options.map((option) => {
+          const authoritativeRole = rolePermissionDefaults.find((item) => item.role === option.value)
+          const permissionCount = authoritativeRole?.defaultPermissionKeys.length
+          const roleLabel = authoritativeRole?.label || option.label
+
+          return (
+            <label className={`role-checklist-option ${value === option.value ? 'is-selected' : ''}`} key={option.value}>
+              <input
+                aria-label={`${moduleLabel} 角色：${roleLabel}`}
+                checked={value === option.value}
+                disabled={disabled}
+                name={`${moduleLabel}-role`}
+                type="radio"
+                onChange={(event) => {
+                  if (event.currentTarget.checked) onChange(option.value)
+                }}
+              />
+              <span className="role-checklist-option-copy">
+                <strong>{roleLabel}</strong>
+                <small>{option.description}</small>
+              </span>
+              {permissionCount === undefined ? null : (
+                <span className="role-checklist-count">默认 {permissionCount} 项</span>
+              )}
+            </label>
+          )
+        })}
+      </div>
+    </fieldset>
+  )
+}
+
 interface PagePermissionEditorProps {
   moduleLabel: string
   pagePermissions: AppPagePermissionState | null | undefined
@@ -1791,14 +1908,14 @@ function PagePermissionEditor({
   locked = false,
   onOverrideChange,
 }: PagePermissionEditorProps) {
+  const protectedReasonIdPrefix = useId()
+
   if (!pagePermissions) {
     return <EmptyState title={null} message="模块暂未返回页面/功能权限目录。" />
   }
 
   const normalizedDraft = normalizeOverride(overrideDraft)
   const defaultKeys = new Set(pagePermissions.roleDefaultPermissionKeys)
-  const allowKeys = new Set(normalizedDraft.allow)
-  const denyKeys = new Set(normalizedDraft.deny)
   const effectiveKeys = new Set(effectivePermissionKeys(pagePermissions, normalizedDraft))
   const editorDisabled = disabled || locked || pagePermissions.locked
 
@@ -1818,44 +1935,44 @@ function PagePermissionEditor({
             {items.map((item) => {
               const isDefault = defaultKeys.has(item.key)
               const isEffective = effectiveKeys.has(item.key)
+              const isOverridden = normalizedDraft.allow.includes(item.key) || normalizedDraft.deny.includes(item.key)
+              const isOverrideable = item.overrideable !== false
+              const protectedReasonId = isOverrideable
+                ? undefined
+                : `${protectedReasonIdPrefix}-${item.key.replace(/[^a-zA-Z0-9_-]/g, '-')}`
 
               return (
-                <div className="page-permission-row" key={item.key}>
-                  <div className="page-permission-main">
-                    <span>{item.label}</span>
+                <label className={`page-permission-row ${isEffective ? 'is-enabled' : ''}`} key={item.key}>
+                  <input
+                    aria-describedby={protectedReasonId}
+                    aria-label={`${moduleLabel} 权限：${item.label}`}
+                    checked={isEffective}
+                    disabled={editorDisabled || !isOverrideable}
+                    type="checkbox"
+                    onChange={(event) =>
+                      onOverrideChange(updateEffectivePermission(
+                        normalizedDraft,
+                        item.key,
+                        event.currentTarget.checked,
+                        isDefault,
+                      ))
+                    }
+                  />
+                  <span className="page-permission-main">
+                    <strong>{item.label}</strong>
                     <small>{item.key}</small>
-                  </div>
+                  </span>
                   <span className={isDefault ? 'permission-state-chip permission-state-chip--default' : 'permission-state-chip'}>
-                    {isDefault ? '角色默认' : '默认关闭'}
+                    {isDefault ? '角色默认开启' : '角色默认关闭'}
                   </span>
-                  <label className="permission-toggle">
-                    <input
-                      aria-label={`${item.label} 额外允许`}
-                      checked={allowKeys.has(item.key)}
-                      disabled={editorDisabled}
-                      type="checkbox"
-                      onChange={(event) =>
-                        onOverrideChange(updateOverrideValue(normalizedDraft, item.key, 'allow', event.currentTarget.checked))
-                      }
-                    />
-                    <span>额外允许</span>
-                  </label>
-                  <label className="permission-toggle">
-                    <input
-                      aria-label={`${item.label} 禁用`}
-                      checked={denyKeys.has(item.key)}
-                      disabled={editorDisabled}
-                      type="checkbox"
-                      onChange={(event) =>
-                        onOverrideChange(updateOverrideValue(normalizedDraft, item.key, 'deny', event.currentTarget.checked))
-                      }
-                    />
-                    <span>禁用</span>
-                  </label>
-                  <span className={isEffective ? 'permission-result permission-result--hit' : 'permission-result'}>
-                    {isEffective ? '命中' : '未命中'}
-                  </span>
-                </div>
+                  {!isOverrideable ? (
+                    <span className="permission-protected-chip" id={protectedReasonId}>
+                      {item.overrideReason || '仅随角色控制'}
+                    </span>
+                  ) : isOverridden ? (
+                    <span className="permission-override-chip">用户调整</span>
+                  ) : null}
+                </label>
               )
             })}
           </fieldset>
@@ -2342,19 +2459,26 @@ function BusinessPermissionPanel({
   const stokaProfile = stokaPermissions?.profile ?? null
   const sealProfile = sealPermissions?.profile ?? null
   const richerProfile = richerPermissions?.profile ?? null
-  const formDeskPagePermissions = formDeskPermissions?.pagePermissions ?? null
-  const stokaPagePermissions = stokaPermissions?.pagePermissions ?? null
-  const sealPagePermissions = sealPermissions?.pagePermissions ?? null
-  const richerRoleDefaults = richerPermissions?.rolePermissionDefaults?.find((item) => item.role === richerRole)
-  const richerPagePermissions = richerPermissions?.pagePermissions
-    ? {
-      ...richerPermissions.pagePermissions,
-      role: account.isPlatformAdmin ? 'admin' as const : richerRole,
-      roleLabel: richerRoleLabel(account.isPlatformAdmin ? 'admin' : richerRole),
-      roleDefaultPermissionKeys: richerRoleDefaults?.defaultPermissionKeys
-        ?? richerPermissions.pagePermissions.roleDefaultPermissionKeys,
-    }
-    : null
+  const formDeskPagePermissions = pagePermissionsForRole(
+    formDeskPermissions?.pagePermissions,
+    account.isPlatformAdmin ? 'admin' : formDeskRole,
+    formDeskPermissions?.rolePermissionDefaults,
+  ) ?? null
+  const stokaPagePermissions = pagePermissionsForRole(
+    stokaPermissions?.pagePermissions,
+    account.isPlatformAdmin ? 'admin' : stokaRole,
+    stokaPermissions?.rolePermissionDefaults,
+  ) ?? null
+  const sealPagePermissions = pagePermissionsForRole(
+    sealPermissions?.pagePermissions,
+    account.isPlatformAdmin ? 'admin' : sealRole,
+    sealPermissions?.rolePermissionDefaults,
+  ) ?? null
+  const richerPagePermissions = pagePermissionsForRole(
+    richerPermissions?.pagePermissions,
+    account.isPlatformAdmin ? 'admin' : richerRole,
+    richerPermissions?.rolePermissionDefaults,
+  ) ?? null
   const stokaCustomerScope = stokaPermissions?.customerScope ?? stokaProfile?.customerScope ?? null
   const formDeskLocked = formDeskPagePermissions?.locked === true
   const stokaLocked = stokaPagePermissions?.locked === true || stokaCustomerScope?.locked === true
@@ -2386,21 +2510,31 @@ function BusinessPermissionPanel({
   const stokaAccessStatus = moduleAccessStatus?.stoka
   const sealAccessStatus = moduleAccessStatus?.seal
   const richerAccessStatus = moduleAccessStatus?.richer
+  const expensesAccessStatus = moduleAccessStatus?.expenses
+  const calculatorAccessStatus = moduleAccessStatus?.calculator
   const openModuleCount = moduleAccessStatus
     ? MODULE_OPTIONS.filter((module) => moduleAccessStatus[module.key]?.canOpen).length
     : null
   const formDeskCustomerTotal = (formDeskPermissions?.customers ?? []).length
   const stokaCustomerTotal = (stokaPermissions?.customers ?? []).length
   const formDeskCustomerSummary = formDeskProfile ? `${selectedCustomerIds.length}/${formDeskCustomerTotal}` : '未初始化'
-  const stokaSummary = stokaProfile ? `${stokaRoleLabel(stokaRole)} · ${stokaLocalStatusLabel(stokaStatus)}` : '未初始化'
+  const currentFormDeskRoleLabel = formDeskPagePermissions?.roleLabel ?? formDeskRoleLabel(formDeskRole)
+  const currentStokaRoleLabel = stokaPagePermissions?.roleLabel ?? stokaRoleLabel(stokaRole)
+  const savedStokaRoleLabel = stokaProfile
+    ? stokaPermissions?.rolePermissionDefaults?.find((item) => item.role === stokaProfile.role)?.label
+      ?? stokaRoleLabel(stokaProfile.role)
+    : null
+  const currentSealRoleLabel = sealPagePermissions?.roleLabel ?? sealRoleLabel(sealRole)
+  const currentRicherRoleLabel = richerPagePermissions?.roleLabel ?? richerRoleLabel(richerRole)
+  const stokaSummary = stokaProfile ? `${currentStokaRoleLabel} · ${stokaLocalStatusLabel(stokaStatus)}` : '未初始化'
   const stokaCustomerScopeSummary = stokaCustomerScope
     ? (selectedStokaCustomerScopeIds.length > 0 ? `${selectedStokaCustomerScopeIds.length}/${stokaCustomerTotal}` : '全部客户')
     : '未初始化'
   const stokaDefaultCustomerSummary = stokaProfile
     ? `${selectedStokaDefaultManagedCustomerIds.length}/${stokaCustomerTotal}`
     : '未初始化'
-  const sealSummary = sealProfile ? `${sealRoleLabel(sealRole)} · ${sealProfile.status === 'inactive' ? '本地停用' : '启用'}` : '未初始化'
-  const richerSummary = richerProfile ? `${richerRoleLabel(richerRole)} · ${richerLocalStatusLabel(richerStatus)}` : '未初始化'
+  const sealSummary = sealProfile ? `${currentSealRoleLabel} · ${sealProfile.status === 'inactive' ? '本地停用' : '启用'}` : '未初始化'
+  const richerSummary = richerProfile ? `${currentRicherRoleLabel} · ${richerLocalStatusLabel(richerStatus)}` : '未初始化'
 
   useEffect(() => {
     onDirtyChange(formDeskDirty || stokaDirty || sealDirty || richerDirty)
@@ -2495,8 +2629,8 @@ function BusinessPermissionPanel({
                   <div>
                     <strong>{module.label}</strong>
                       <span>{moduleAccessReason(status)}</span>
-                      {module.key === 'stoka' && stokaProfile ? (
-                        <span>角色：{stokaRoleLabel(stokaProfile.role)}</span>
+                      {module.key === 'stoka' && savedStokaRoleLabel ? (
+                        <span>当前已保存角色：{savedStokaRoleLabel}</span>
                       ) : null}
                       {followUp ? <span>{followUp}</span> : null}
                     </div>
@@ -2533,7 +2667,7 @@ function BusinessPermissionPanel({
             </div>
             <div>
               <dt>角色</dt>
-              <dd>{formDeskProfile || formDeskPagePermissions ? formDeskRoleLabel(formDeskRole) : '未初始化'}</dd>
+              <dd>{formDeskProfile || formDeskPagePermissions ? currentFormDeskRoleLabel : '未初始化'}</dd>
             </div>
             <div>
               <dt>客户</dt>
@@ -2545,12 +2679,14 @@ function BusinessPermissionPanel({
             <h3 id="formdesk-customer-access-title">FormDesk 客户权限</h3>
             {formDeskProfile || formDeskPagePermissions ? (
               <>
-                <div className="permission-role-grid">
-                  <SelectField ariaLabel="FormDesk 角色" disabled={formDeskLocked || !formDeskProfile} fieldClassName="permission-role-field" label="FormDesk 角色" options={FORMDESK_ROLE_OPTIONS} sortOptions={false} value={formDeskRole} onChange={(value) => setFormDeskRoleDraft(value as FormDeskRole)} />
-                  <p className="role-current-summary">
-                    角色说明：{formDeskRoleLabel(formDeskRole)} · {formDeskRoleDescription(formDeskRole)}
-                  </p>
-                </div>
+                <RoleChecklist
+                  disabled={formDeskLocked || !formDeskProfile}
+                  moduleLabel="FormDesk"
+                  options={FORMDESK_ROLE_OPTIONS}
+                  rolePermissionDefaults={formDeskPermissions?.rolePermissionDefaults}
+                  value={formDeskRole}
+                  onChange={setFormDeskRoleDraft}
+                />
                 {formDeskProfile ? (
                   <section className="role-permission-summary" aria-labelledby="formdesk-customer-list-title">
                     <h4 id="formdesk-customer-list-title">客户权限</h4>
@@ -2623,7 +2759,7 @@ function BusinessPermissionPanel({
             </div>
             <div>
               <dt>角色</dt>
-              <dd>{stokaProfile ? stokaRoleLabel(stokaRole) : '未初始化'}</dd>
+              <dd>{stokaProfile ? currentStokaRoleLabel : '未初始化'}</dd>
             </div>
             <div>
               <dt>状态</dt>
@@ -2639,12 +2775,20 @@ function BusinessPermissionPanel({
             <h3 id="stoka-role-title">Stoka 角色权限</h3>
             {stokaProfile || stokaPagePermissions || stokaCustomerScope ? (
               <div className="confirm-stack">
-                <p className="role-current-summary">Stoka 角色：{stokaRoleLabel(stokaRole)}</p>
+                <RoleChecklist
+                  disabled={stokaLocked || !stokaProfile}
+                  moduleLabel="Stoka"
+                  options={STOKA_ROLE_OPTIONS.map((option) => ({
+                    ...option,
+                    description: stokaRoleDescription(option.value),
+                  }))}
+                  rolePermissionDefaults={stokaPermissions?.rolePermissionDefaults}
+                  value={stokaRole}
+                  onChange={setStokaRole}
+                />
                 <div className="stoka-control-grid">
-                  <SelectField ariaLabel="修改 Stoka 角色" disabled={stokaLocked || !stokaProfile} label="修改 Stoka 角色" options={STOKA_ROLE_OPTIONS} sortOptions={false} value={stokaRole} onChange={(value) => setStokaRole(value as StokaRole)} />
                   <SelectField ariaLabel="Stoka 本地状态" disabled={stokaLocked || !stokaProfile} label="Stoka 本地状态" options={[{ value: 'active', label: stokaLocalStatusLabel('active') }, { value: 'inactive', label: stokaLocalStatusLabel('inactive') }]} sortOptions={false} value={stokaStatus} onChange={(value) => setStokaStatus(value as StokaLocalStatus)} />
                 </div>
-                <p className="summary-copy">角色说明：{stokaRoleDescription(stokaRole)}</p>
                 <section className="role-permission-summary" aria-labelledby="stoka-customer-scope-title">
                   <h4 id="stoka-customer-scope-title">Stoka 客户范围</h4>
                   {stokaCustomerScope ? (
@@ -2759,19 +2903,21 @@ function BusinessPermissionPanel({
             </div>
             <div>
               <dt>角色</dt>
-              <dd>{sealProfile || sealPagePermissions ? sealRoleLabel(sealRole) : '未初始化'}</dd>
+              <dd>{sealProfile || sealPagePermissions ? currentSealRoleLabel : '未初始化'}</dd>
             </div>
           </dl>
           <section className="permission-section permission-module-section" aria-labelledby="seal-permission-title">
             <h3 id="seal-permission-title">Seal 角色与页面权限</h3>
             {sealProfile || sealPagePermissions ? (
               <div className="confirm-stack">
-                <div className="permission-role-grid">
-                  <SelectField ariaLabel="Seal 角色" disabled={sealLocked || !sealProfile} fieldClassName="permission-role-field" label="Seal 角色" options={SEAL_ROLE_OPTIONS} sortOptions={false} value={sealRole} onChange={setSealRoleDraft} />
-                  <p className="role-current-summary">
-                    角色说明：{sealRoleLabel(sealRole)} · {sealRoleDescription(sealRole)}
-                  </p>
-                </div>
+                <RoleChecklist
+                  disabled={sealLocked || !sealProfile}
+                  moduleLabel="Seal"
+                  options={SEAL_ROLE_OPTIONS}
+                  rolePermissionDefaults={sealPermissions?.rolePermissionDefaults}
+                  value={sealRole}
+                  onChange={setSealRoleDraft}
+                />
                 <PagePermissionEditor
                   disabled={isSavingSeal}
                   locked={sealLocked}
@@ -2824,7 +2970,7 @@ function BusinessPermissionPanel({
             </div>
             <div>
               <dt>角色</dt>
-              <dd>{richerProfile ? richerRoleLabel(richerRole) : '未初始化'}</dd>
+              <dd>{richerProfile ? currentRicherRoleLabel : '未初始化'}</dd>
             </div>
             <div>
               <dt>本地状态</dt>
@@ -2835,16 +2981,15 @@ function BusinessPermissionPanel({
             <h3 id="richer-permission-title">管理会计角色与业务权限</h3>
             {richerProfile ? (
               <div className="confirm-stack">
+                <RoleChecklist
+                  disabled={richerLocked || isSavingRicher}
+                  moduleLabel="管理会计"
+                  options={RICHER_ROLE_OPTIONS}
+                  rolePermissionDefaults={richerPermissions?.rolePermissionDefaults}
+                  value={richerRole}
+                  onChange={setRicherRoleDraft}
+                />
                 <div className="stoka-control-grid">
-                  <SelectField
-                    ariaLabel="管理会计角色"
-                    disabled={richerLocked || isSavingRicher}
-                    label="管理会计角色"
-                    options={RICHER_ROLE_OPTIONS}
-                    sortOptions={false}
-                    value={richerRole}
-                    onChange={(value) => setRicherRoleDraft(value as RicherRole)}
-                  />
                   <SelectField
                     ariaLabel="管理会计本地状态"
                     disabled={richerLocked || isSavingRicher}
@@ -2900,6 +3045,18 @@ function BusinessPermissionPanel({
             <ToastMessage value={richerMessage} />
           </section>
         </section>
+
+        <DerivedRoleModuleCard
+          accessStatus={expensesAccessStatus}
+          moduleLabel="Expenses"
+          roleLabel={account.isPlatformAdmin ? '管理员（由 PassAuth 派生）' : '普通用户（由 PassAuth 派生）'}
+        />
+
+        <DerivedRoleModuleCard
+          accessStatus={calculatorAccessStatus}
+          moduleLabel="Calculator"
+          roleLabel={account.isPlatformAdmin ? '管理员（由 PassAuth 派生）' : '普通用户（由 PassAuth 派生）'}
+        />
       </div>
     </section>
   )
