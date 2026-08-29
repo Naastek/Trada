@@ -66,7 +66,6 @@ import {
   ErrorState,
   FullscreenState,
   LoadingState,
-  SuccessState,
 } from "@trada/ui/states";
 import {
   ApiError,
@@ -152,6 +151,10 @@ type ModalKind =
   | null;
 type Selection = {
   kind: ModalKind;
+  contractDirection?: "purchase" | "sale";
+  settlementDirection?: "receivable" | "payable";
+  settlementStartDate?: string;
+  settlementEndDate?: string;
   period?: SettlementPeriod;
   deal?: TradeDeal;
   party?: Party;
@@ -170,17 +173,17 @@ type ContractLedgerGroup = { key: string; label: string; rows: LegalContract[] }
 type ContractLedgerEntry =
   | { kind: "group"; group: ContractLedgerGroup }
   | { kind: "contract"; key: string; contract: LegalContract };
-const NAV_GROUPS = ["工作台", "业务中心", "资料与治理"] as const;
+const NAV_GROUPS = ["经营分析", "业务中心", "资料与治理"] as const;
 type NavGroup = (typeof NAV_GROUPS)[number];
 const NAV: Array<{
   view: View;
   label: string;
   icon: typeof BarChart3;
   group: NavGroup;
-  gated?: "audit" | "apiSettings" | "tasks";
+  gated?: "audit" | "apiSettings";
 }> = [
-  { view: "tasks", label: "录入工作台", icon: ClipboardList, group: "工作台" },
-  { view: "analysis", label: "经营驾驶舱", icon: Gauge, group: "工作台" },
+  { view: "analysis", label: "经营看板", icon: Gauge, group: "经营分析" },
+  { view: "tasks", label: "待办", icon: ClipboardList, group: "业务中心" },
   { view: "business", label: "业务台账", icon: BookOpenCheck, group: "业务中心" },
   { view: "contracts", label: "合同台账", icon: FileText, group: "业务中心" },
   { view: "operations", label: "订单", icon: Activity, group: "业务中心" },
@@ -512,8 +515,7 @@ const HEALTH_TONES: Record<BusinessHealth, "critical" | "warning" | "positive"> 
 function allowed(boot: Bootstrap, item: (typeof NAV)[number]) {
   return !item.gated ||
     (item.gated === "audit" && boot.capabilities.viewAudit) ||
-    (item.gated === "apiSettings" && boot.capabilities.manageApiSettings) ||
-    (item.gated === "tasks" && boot.actor.role !== "sales");
+    (item.gated === "apiSettings" && boot.capabilities.manageApiSettings);
 }
 function labelOfOwner(boot: Bootstrap, authUserId: string) {
   if (authUserId === boot.actor.authUserId) return boot.actor.displayName;
@@ -821,12 +823,6 @@ function actionsFor(
         新增业务
       </Button>
     );
-  if (view === "tasks" && boot.capabilities.createDeals)
-    return (
-      <Button icon={<Plus size={15} />} variant="primary" onClick={() => onOpen("deal")}>
-        新增业务
-      </Button>
-    );
   if (view === "contracts" && boot.capabilities.manageContracts)
     return (
       <Button icon={<Plus size={15} />} variant="primary" onClick={() => onOpen("legalContract")}>
@@ -1010,14 +1006,38 @@ function Status({
   );
 }
 
-type OverviewTask = {
+type BusinessTaskLane = "contract" | "document" | "review" | "settlement";
+type BusinessTaskKind =
+  | "missing_contract"
+  | "restore_contract"
+  | "missing_main_document"
+  | "incomplete_contract"
+  | "pending_contract_review"
+  | "open_settlement"
+  | "missing_settlement";
+type BusinessTask = {
   key: string;
+  kind: BusinessTaskKind;
+  lane: BusinessTaskLane;
+  deal: TradeDeal;
+  contract?: LegalContract;
+  period?: SettlementPeriod;
+  direction?: "purchase" | "sale";
+  periodStart?: string;
+  periodEnd?: string;
   title: string;
   detail: string;
-  count: number;
-  view: View;
-  action: string;
+  objectLabel: string;
+  actionLabel: string;
+  updatedAt: string;
   tone: "neutral" | "warning" | "critical";
+};
+
+const BUSINESS_TASK_LANE_LABELS: Record<BusinessTaskLane, string> = {
+  contract: "合同缺口",
+  document: "待补资料",
+  review: "待复核",
+  settlement: "待对账",
 };
 
 function contractsWithCurrentMainDocument(boot: Bootstrap) {
@@ -1033,118 +1053,229 @@ function contractsWithCurrentMainDocument(boot: Bootstrap) {
   );
 }
 
-function overviewTasks(boot: Bootstrap): OverviewTask[] {
-  const mainDocumentContracts = contractsWithCurrentMainDocument(boot);
-  const unpairedDeals = boot.deals.filter((deal) => {
-    if (deal.status !== "active") return false;
-    const contracts = boot.legalContracts.filter(
-      (contract) => contract.dealId === deal.id && contract.status === "effective",
-    );
-    return (
-      !contracts.some((contract) => contract.direction === "purchase") ||
-      !contracts.some((contract) => contract.direction === "sale")
-    );
-  }).length;
-  const contractsMissingMainDocument = boot.legalContracts.filter(
-    (contract) =>
-      (contract.status === "draft" || contract.status === "effective") &&
-      !mainDocumentContracts.has(contract.id),
-  ).length;
-  const draftContracts = boot.legalContracts.filter(
-    (contract) => contract.status === "draft",
-  ).length;
-  const openSettlements = boot.settlementPeriods.filter(
-    (period) => period.status !== "confirmed",
-  ).length;
-  const tasks: OverviewTask[] = [];
-  if (unpairedDeals)
-    tasks.push({
-      key: "contract-pair",
-      title: `${unpairedDeals} 笔业务尚未形成有效合同对`,
-      detail: "补齐并启用采购、销售合同后才能登记订单。",
-      count: unpairedDeals,
-      view: "contracts",
-      action: boot.capabilities.manageContracts ? "补齐合同" : "查看合同缺口",
-      tone: "critical",
-    });
-  if (contractsMissingMainDocument)
-    tasks.push({
-      key: "contract-document",
-      title: `${contractsMissingMainDocument} 份合同缺少当前主件`,
-      detail: "补齐当前正式合同文件后才能登记订单。",
-      count: contractsMissingMainDocument,
-      view: "contracts",
-      action: boot.capabilities.uploadDocuments ? "补正式合同文件" : "查看缺失的正式合同文件",
-      tone: "warning",
-    });
-  if (draftContracts)
-    tasks.push({
-      key: "draft-contract",
-      title: `${draftContracts} 份合同仍为草稿`,
-      detail: "核对主体与商业条款后启用。",
-      count: draftContracts,
-      view: "contracts",
-      action: boot.capabilities.manageContracts ? "核对合同" : "查看合同状态",
-      tone: "warning",
-    });
-  if (openSettlements)
-    tasks.push({
-      key: "settlement",
-      title: `${openSettlements} 个结算周期等待闭环`,
-      detail: "逐行确认后锁定；更正需重开。",
-      count: openSettlements,
-      view: "settlements",
-      action: boot.capabilities.settle ? "处理对账" : "查看进度",
-      tone: "warning",
-    });
-  if (boot.reporting.estimatedPeakCashOccupation.warnings.length)
-    tasks.push({
-      key: "cash-timing",
-      title: `${boot.reporting.estimatedPeakCashOccupation.warnings.length} 项现金日期或范围缺口`,
-      detail: "无明确收付日期的费用不计入峰值。",
-      count: boot.reporting.estimatedPeakCashOccupation.warnings.length,
-      view: "analysis",
-      action: "查看覆盖说明",
-      tone: "critical",
-    });
-  if (boot.executions.length > 0 && boot.settlementPeriods.length === 0)
-    tasks.push({
-      key: "missing-settlement",
-      title: "已有执行尚未建立结算周期",
-      detail: "按合同和期间建立上下游对账。",
-      count: 1,
-      view: "settlements",
-      action: boot.capabilities.settle ? "建立结算" : "查看结算状态",
-      tone: "warning",
-    });
-  return tasks;
+function compatibleSettlementContracts(
+  legalContracts: Bootstrap["legalContracts"],
+  documents: Bootstrap["documents"],
+  dealId?: string,
+  settlementDirection?: "payable" | "receivable",
+  settlementStartDate?: string,
+  settlementEndDate?: string,
+) {
+  const requiredContractDirection = settlementDirection === "payable"
+    ? "purchase"
+    : settlementDirection === "receivable"
+      ? "sale"
+      : undefined;
+  const mainDocumentContracts = new Set(
+    documents
+      .filter((document) => document.linkedType === "legal_contract" && document.documentKind === "main_contract" && document.isCurrent)
+      .map((document) => document.linkedId),
+  );
+  return legalContracts.filter((contract) =>
+    contract.status === "effective" &&
+    (!dealId || contract.dealId === dealId) &&
+    (!requiredContractDirection || contract.direction === requiredContractDirection) &&
+    (!settlementStartDate || !contract.effectiveDate || contract.effectiveDate <= settlementStartDate) &&
+    (!settlementEndDate || !contract.expiryDate || contract.expiryDate >= settlementEndDate) &&
+    mainDocumentContracts.has(contract.id),
+  );
 }
 
-function TaskList({
-  tasks,
-  onNavigate,
-}: {
-  tasks: OverviewTask[];
-  onNavigate: (view: View) => void;
-}) {
-  if (!tasks.length)
-    return <SuccessState message="暂无待办。" />;
-  return (
-    <ul className="richer-priority-list" aria-label="闭环待办">
-      {tasks.map((task) => (
-        <li className="richer-priority-item" key={task.key}>
-          <div>
-            <strong>{task.title}</strong>
-            <span>{task.detail}</span>
-          </div>
-          <div className="richer-priority-item__action">
-            <Status tone={task.tone}>{task.tone === "critical" ? "优先处理" : "待处理"}</Status>
-            <TextAction onClick={() => onNavigate(task.view)}>{task.action}</TextAction>
-          </div>
-        </li>
-      ))}
-    </ul>
-  );
+function businessTasks(boot: Bootstrap): BusinessTask[] {
+  const mainDocumentContracts = contractsWithCurrentMainDocument(boot);
+  const contractsByDeal = new Map<string, LegalContract[]>();
+  for (const contract of boot.legalContracts) {
+    const contracts = contractsByDeal.get(contract.dealId) ?? [];
+    contracts.push(contract);
+    contractsByDeal.set(contract.dealId, contracts);
+  }
+  const periodsByDeal = new Map<string, SettlementPeriod[]>();
+  for (const period of boot.settlementPeriods) {
+    const periods = periodsByDeal.get(period.dealId) ?? [];
+    periods.push(period);
+    periodsByDeal.set(period.dealId, periods);
+  }
+  const executionsByDeal = new Map<string, Execution[]>();
+  for (const execution of boot.executions) {
+    const executions = executionsByDeal.get(execution.dealId) ?? [];
+    executions.push(execution);
+    executionsByDeal.set(execution.dealId, executions);
+  }
+  const tasks: BusinessTask[] = [];
+  for (const deal of boot.deals) {
+    if (deal.status !== "active") continue;
+    const contracts = contractsByDeal.get(deal.id) ?? [];
+    if (boot.capabilities.manageContracts) {
+      for (const direction of ["purchase", "sale"] as const) {
+        if (contracts.some((contract) => contract.direction === direction && (contract.status === "draft" || contract.status === "effective"))) continue;
+        const directionLabel = direction === "purchase" ? "采购" : "销售";
+        tasks.push({
+          key: `missing-contract:${deal.id}:${direction}`,
+          kind: "missing_contract",
+          lane: "contract",
+          deal,
+          direction,
+          title: `新增${directionLabel}合同`,
+          detail: `当前业务尚未建立${directionLabel}合同。`,
+          objectLabel: "业务",
+          actionLabel: `新增${directionLabel}合同`,
+          updatedAt: deal.updatedAt,
+          tone: "critical",
+        });
+      }
+    }
+    for (const contract of contracts) {
+      const canReceiveMainDocument = contract.status === "draft" || contract.status === "effective";
+      const hasMainDocument = mainDocumentContracts.has(contract.id);
+      if (boot.capabilities.uploadDocuments && canReceiveMainDocument && !hasMainDocument) {
+        tasks.push({
+          key: `missing-main-document:${contract.id}`,
+          kind: "missing_main_document",
+          lane: "document",
+          deal,
+          contract,
+          title: `补正式主件 · ${contract.contractNumber}`,
+          detail: "合同缺少当前正式合同文件。",
+          objectLabel: `${contract.direction === "purchase" ? "采购" : "销售"}合同`,
+          actionLabel: "上传主件",
+          updatedAt: contract.updatedAt,
+          tone: "warning",
+        });
+      }
+      if (contract.status !== "draft" || contract.entryStatus !== "draft") continue;
+      const commercialTermsComplete = contract.contractStructure === "framework" || hasCompleteCommercialTerms(contract);
+      if (boot.capabilities.manageContracts && contract.contractStructure === "complete" && !commercialTermsComplete) {
+        tasks.push({
+          key: `incomplete-contract:${contract.id}`,
+          kind: "incomplete_contract",
+          lane: "document",
+          deal,
+          contract,
+          title: `补全商业条款 · ${contract.contractNumber}`,
+          detail: "价格、数量、税率、账期或履行信息尚未完整。",
+          objectLabel: `${contract.direction === "purchase" ? "采购" : "销售"}合同`,
+          actionLabel: "补全合同",
+          updatedAt: contract.updatedAt,
+          tone: "warning",
+        });
+      }
+      if (boot.capabilities.settle && commercialTermsComplete && hasMainDocument) {
+        tasks.push({
+          key: `pending-contract-review:${contract.id}`,
+          kind: "pending_contract_review",
+          lane: "review",
+          deal,
+          contract,
+          title: `完成合同录入 · ${contract.contractNumber}`,
+          detail: contract.contractStructure === "framework" ? "框架合同要求的正式主件已齐全，等待核对完成。" : "正式主件和商业条款已齐全，等待核对完成。",
+          objectLabel: `${contract.direction === "purchase" ? "采购" : "销售"}合同`,
+          actionLabel: "完成录入",
+          updatedAt: contract.updatedAt,
+          tone: "neutral",
+        });
+      }
+    }
+    if (boot.capabilities.settle) {
+      const periods = periodsByDeal.get(deal.id) ?? [];
+      type SettlementGap = { direction: "purchase" | "sale"; contract?: LegalContract; count: number; start: string; end: string; updatedAt: string };
+      const uncovered = new Map<string, SettlementGap>();
+      const restoreRequired = new Map<string, SettlementGap>();
+      const addToGap = (target: Map<string, SettlementGap>, key: string, gap: Omit<SettlementGap, "count">) => {
+        const current = target.get(key);
+        target.set(key, current ? {
+          ...current,
+          count: current.count + 1,
+          start: gap.start < current.start ? gap.start : current.start,
+          end: gap.end > current.end ? gap.end : current.end,
+          updatedAt: gap.updatedAt > current.updatedAt ? gap.updatedAt : current.updatedAt,
+        } : { ...gap, count: 1 });
+      };
+      for (const execution of executionsByDeal.get(deal.id) ?? []) {
+        const executionDate = formatBusinessDate(execution.executionDate);
+        for (const direction of ["purchase", "sale"] as const) {
+          const settlementDirection = direction === "purchase" ? "payable" : "receivable";
+          const contractId = direction === "purchase" ? execution.purchaseContractId : execution.saleContractId;
+          const contract = contractId ? contracts.find((item) => item.id === contractId) : undefined;
+          const blockingPeriods = periods.filter((period) => period.direction === settlementDirection && (contractId ? !period.contractId || period.contractId === contractId : true));
+          const covered = blockingPeriods.some((period) => executionDate >= period.periodStart && executionDate <= period.periodEnd);
+          if (covered) continue;
+          if (contractId) {
+            if (contract?.status === "archived" && mainDocumentContracts.has(contract.id)) {
+              addToGap(restoreRequired, contract.id, { direction, contract, start: executionDate, end: executionDate, updatedAt: execution.createdAt || deal.updatedAt });
+              continue;
+            }
+            if (contract?.status !== "effective" || !mainDocumentContracts.has(contract.id)) continue;
+          } else if (!contracts.some((item) => item.direction === direction && item.status === "effective" && mainDocumentContracts.has(item.id) && (!item.effectiveDate || item.effectiveDate <= executionDate) && (!item.expiryDate || item.expiryDate >= executionDate))) {
+            continue;
+          }
+          const segment = blockingPeriods.filter((period) => period.periodEnd < executionDate).length;
+          addToGap(uncovered, `${direction}:${contractId ?? "legacy"}:${segment}${contractId ? "" : `:${executionDate}`}`, { direction, contract, start: executionDate, end: executionDate, updatedAt: execution.createdAt || deal.updatedAt });
+        }
+      }
+      for (const gap of restoreRequired.values()) {
+        const contract = gap.contract;
+        if (!contract) continue;
+        const directionLabel = gap.direction === "purchase" ? "采购" : "销售";
+        tasks.push({
+          key: `restore-contract:${contract.id}`,
+          kind: "restore_contract",
+          lane: "contract",
+          deal,
+          contract,
+          direction: gap.direction,
+          title: `恢复${directionLabel}合同以继续对账 · ${contract.contractNumber}`,
+          detail: `${gap.count} 笔历史订单尚未完成对账 · ${gap.start} 至 ${gap.end}`,
+          objectLabel: `${directionLabel}合同`,
+          actionLabel: "恢复合同",
+          updatedAt: gap.updatedAt,
+          tone: "critical",
+        });
+      }
+      for (const [gapKey, gap] of uncovered) {
+        const settlementDirection = gap.direction === "purchase" ? "payable" : "receivable";
+        const directionLabel = settlementDirection === "payable" ? "应付" : "应收";
+        tasks.push({
+          key: `missing-settlement:${deal.id}:${gapKey}`,
+          kind: "missing_settlement",
+          lane: "settlement",
+          deal,
+          contract: gap.contract,
+          direction: gap.direction,
+          periodStart: gap.start,
+          periodEnd: gap.end,
+          title: `建立${directionLabel}对账周期${gap.contract ? ` · ${gap.contract.contractNumber}` : ""}`,
+          detail: `${gap.count} 笔订单尚未被${directionLabel}对账周期覆盖 · ${gap.start} 至 ${gap.end}`,
+          objectLabel: gap.contract ? `${gap.direction === "purchase" ? "采购" : "销售"}合同` : "历史订单",
+          actionLabel: `建立${directionLabel}对账`,
+          updatedAt: gap.updatedAt,
+          tone: "warning",
+        });
+      }
+    }
+  }
+  if (boot.capabilities.settle) {
+    const dealsById = new Map(boot.deals.map((deal) => [deal.id, deal]));
+    for (const period of boot.settlementPeriods) {
+      if (period.status === "confirmed") continue;
+      const deal = dealsById.get(period.dealId);
+      if (!deal) continue;
+      tasks.push({
+        key: `open-settlement:${period.id}`,
+        kind: "open_settlement",
+        lane: "settlement",
+        deal,
+        period,
+        title: `处理${period.direction === "receivable" ? "应收" : "应付"}对账`,
+        detail: `${formatBusinessDate(period.periodStart)} 至 ${formatBusinessDate(period.periodEnd)} · ${SETTLEMENT_STATUS_LABELS[period.status]}`,
+        objectLabel: "对账周期",
+        actionLabel: "继续对账",
+        updatedAt: period.updatedAt,
+        tone: "warning",
+      });
+    }
+  }
+  const priority = { critical: 0, warning: 1, neutral: 2 } as const;
+  return tasks.sort((left, right) => priority[left.tone] - priority[right.tone] || right.updatedAt.localeCompare(left.updatedAt));
 }
 
 function PortfolioHealthTable({
@@ -1225,7 +1356,7 @@ function ViewContent({
   onReload: () => void;
 }) {
   if (view === "tasks")
-    return <TaskCenterView boot={boot} onNavigate={onNavigate} onOpen={onOpen} />;
+    return <TaskCenterView boot={boot} onNavigate={onNavigate} onOpen={onOpen} onReload={onReload} />;
   if (view === "business") return <DealsView boot={boot} ledgerView={businessLedgerView} onLedgerViewChange={onBusinessLedgerViewChange} onNavigate={onNavigate} onOpen={onOpen} onReload={onReload} />;
   if (view === "contracts") return <ContractsView boot={boot} viewMode={contractViewMode} onViewModeChange={onContractViewModeChange} onOpen={onOpen} onReload={onReload} />;
   if (view === "operations") return <OperationsView boot={boot} />;
@@ -1238,182 +1369,124 @@ function ViewContent({
   return <AccessView boot={boot} />;
 }
 
-type IntakeStage = "pending_entry" | "pending_completion" | "pending_review" | "ready";
-type IntakeQueueRow = {
-  deal: TradeDeal;
-  contracts: LegalContract[];
-  missing: string[];
-  stage: IntakeStage;
-  nextAction: string;
-};
-
-const INTAKE_STAGE_LABELS: Record<IntakeStage, string> = {
-  pending_entry: "待录入",
-  pending_completion: "待补全",
-  pending_review: "待复核",
-  ready: "已就绪",
-};
-
-const INTAKE_STAGE_TONES: Record<IntakeStage, "neutral" | "positive" | "warning" | "critical"> = {
-  pending_entry: "critical",
-  pending_completion: "warning",
-  pending_review: "neutral",
-  ready: "positive",
-};
-
-function intakeQueueRows(boot: Bootstrap): IntakeQueueRow[] {
-  const mainDocumentContracts = contractsWithCurrentMainDocument(boot);
-  return boot.deals
-    .filter((deal) => deal.status !== "closed")
-    .map((deal) => {
-      const contracts = boot.legalContracts.filter((contract) => contract.dealId === deal.id);
-      const missing: string[] = [];
-      if (!contracts.some((contract) => contract.direction === "purchase")) missing.push("采购合同");
-      if (!contracts.some((contract) => contract.direction === "sale")) missing.push("销售合同");
-      const missingDocuments = contracts.filter((contract) => !mainDocumentContracts.has(contract.id));
-      if (missingDocuments.length) missing.push(`${missingDocuments.length} 份正式主件`);
-      const incompleteContracts = contracts.filter((contract) => contract.entryStatus === "draft" && !hasCompleteCommercialTerms(contract));
-      if (incompleteContracts.length) missing.push(`${incompleteContracts.length} 份商业条款`);
-      const reviewContracts = contracts.filter((contract) => contract.entryStatus === "draft" && hasCompleteCommercialTerms(contract) && mainDocumentContracts.has(contract.id));
-      const stage: IntakeStage = contracts.length === 0
-        ? "pending_entry"
-        : missing.length > 0
-        ? "pending_completion"
-        : reviewContracts.length > 0
-        ? "pending_review"
-        : "ready";
-      const nextAction = contracts.length === 0 || !contracts.some((contract) => contract.direction === "purchase") || !contracts.some((contract) => contract.direction === "sale")
-        ? "新增合同"
-        : missingDocuments.length
-        ? "补正式主件"
-        : incompleteContracts.length
-        ? "补全合同"
-        : reviewContracts.length
-        ? boot.capabilities.settle
-          ? "完成合同录入"
-          : "等待复核"
-        : "查看业务";
-      return { deal, contracts, missing, stage, nextAction };
-    })
-    .sort((left, right) => {
-      const priority: Record<IntakeStage, number> = { pending_entry: 0, pending_completion: 1, pending_review: 2, ready: 3 };
-      return priority[left.stage] - priority[right.stage] || right.deal.updatedAt.localeCompare(left.deal.updatedAt);
-    });
-}
-
 function TaskCenterView({
   boot,
   onNavigate,
   onOpen,
+  onReload,
 }: {
   boot: Bootstrap;
   onNavigate: (view: View) => void;
   onOpen: (selection: Selection) => void;
+  onReload: () => void;
 }) {
-  const intakeRows = useMemo(() => intakeQueueRows(boot), [boot]);
+  const tasks = useMemo(() => businessTasks(boot), [boot]);
   const [query, setQuery] = useState("");
   const deferredQuery = useDeferredValue(query.trim().toLocaleLowerCase("zh-CN"));
-  const [stageFilter, setStageFilter] = useState<IntakeStage | "all">("all");
-  const filteredIntakeRows = useMemo(() => intakeRows.filter((row) => {
-    if (stageFilter !== "all" && row.stage !== stageFilter) return false;
+  const [laneFilter, setLaneFilter] = useState<BusinessTaskLane | "all">("all");
+  const filteredTasks = useMemo(() => tasks.filter((task) => {
+    if (laneFilter !== "all" && task.lane !== laneFilter) return false;
     if (!deferredQuery) return true;
-    return [row.deal.code, row.deal.customerGroupName, row.deal.customerName, row.deal.category, row.deal.productName, labelOfOwner(boot, row.deal.ownerAuthUserId)]
+    return [task.title, task.detail, task.objectLabel, task.contract?.contractNumber, task.deal.code, task.deal.customerGroupName, task.deal.customerName, task.deal.category, task.deal.productName, labelOfOwner(boot, task.deal.ownerAuthUserId)]
       .filter(Boolean)
       .join(" ")
       .toLocaleLowerCase("zh-CN")
       .includes(deferredQuery);
-  }), [boot, deferredQuery, intakeRows, stageFilter]);
-  const [selectedDealId, setSelectedDealId] = useState(intakeRows[0]?.deal.id ?? "");
-  const selected = filteredIntakeRows.find((row) => row.deal.id === selectedDealId) ?? filteredIntakeRows[0] ?? null;
-  const openSettlements = boot.settlementPeriods.filter(
-    (row) => row.status !== "confirmed",
-  ).length;
-  const tasks = overviewTasks(boot);
-  const pendingEntry = intakeRows.filter((row) => row.stage === "pending_entry").length;
-  const pendingCompletion = intakeRows.filter((row) => row.stage === "pending_completion").length;
-  const pendingReview = intakeRows.filter((row) => row.stage === "pending_review").length;
-  const runSelectedTask = (row: IntakeQueueRow) => {
-    const mainDocumentContracts = contractsWithCurrentMainDocument(boot);
-    const missingDocument = row.contracts.find((contract) => !mainDocumentContracts.has(contract.id));
-    if (!row.contracts.length || !row.contracts.some((contract) => contract.direction === "purchase") || !row.contracts.some((contract) => contract.direction === "sale")) {
-      onOpen({ kind: "legalContract", deal: row.deal });
+  }), [boot, deferredQuery, laneFilter, tasks]);
+  const { confirm, confirmDialog } = useConfirmDialog();
+  const runTask = async (task: BusinessTask) => {
+    if (task.kind === "missing_contract" && task.direction) {
+      onOpen({ kind: "legalContract", deal: task.deal, contractDirection: task.direction });
       return;
     }
-    if (missingDocument && boot.capabilities.uploadDocuments) {
-      onOpen({ kind: "contractFile", contract: missingDocument });
+    if (task.kind === "restore_contract" && task.contract) {
+      const approved = await confirm({
+        title: "确认恢复归档合同",
+        message: `确定恢复合同“${task.contract.contractNumber}”以继续处理历史订单对账吗？`,
+        impact: ["合同将重新进入有效台账。", "恢复不会改写既有修订、附件或订单证据。"],
+        confirmLabel: "确认恢复",
+      });
+      if (!approved) return;
+      try {
+        await richerApi.activateLegalContract(task.contract.id);
+        notify("合同已恢复，可继续建立对账周期", "success");
+        onReload();
+      } catch (cause) {
+        notify(errorMessage(cause), "error");
+      }
       return;
     }
-    onNavigate("contracts");
+    if (task.kind === "missing_main_document" && task.contract) {
+      onOpen({ kind: "contractFile", contract: task.contract });
+      return;
+    }
+    if (task.kind === "incomplete_contract" && task.contract) {
+      onOpen({ kind: "contractRevision", contract: task.contract });
+      return;
+    }
+    if (task.kind === "pending_contract_review" && task.contract) {
+      const approved = await confirm({
+        title: "确认完成合同录入",
+        message: `确定合同“${task.contract.contractNumber}”已经核对完成吗？`,
+        impact: ["完成后合同进入正式台账，系统会生成首个执行依据。", "主件和商业条款不完整时不会完成。"],
+        confirmLabel: "确认完成录入",
+      });
+      if (!approved) return;
+      try {
+        await richerApi.activateLegalContract(task.contract.id);
+        notify("合同录入已完成", "success");
+        onReload();
+      } catch (cause) {
+        notify(errorMessage(cause), "error");
+      }
+      return;
+    }
+    if (task.kind === "missing_settlement") {
+      onOpen({
+        kind: "settlement",
+        deal: task.deal,
+        contract: task.contract,
+        settlementDirection: task.direction === "purchase" ? "payable" : "receivable",
+        settlementStartDate: task.periodStart,
+        settlementEndDate: task.periodEnd,
+      });
+      return;
+    }
+    onNavigate("settlements");
   };
   return (
     <Stack>
-      <Panel title="录入任务概览" hint={boot.reporting.scope === "owner" ? "本人负责业务" : "全部业务"}>
-        <div className="richer-workspace-metrics" role="region" aria-label="录入任务概览">
-          <Metric label="待录入" value={`${pendingEntry} 笔`} tone={pendingEntry ? "critical" : "positive"} note="尚未建立合同" />
-          <Metric label="待补全" value={`${pendingCompletion} 笔`} tone={pendingCompletion ? "warning" : "positive"} note="缺主件、合同或商业条款" />
-          <Metric label="待复核" value={`${pendingReview} 笔`} tone={pendingReview ? "warning" : "positive"} note="资料齐全，等待完成录入" />
+      <Panel title="待办概览" hint={boot.reporting.scope === "owner" ? "本人可处理事项" : "全部可处理事项"}>
+        <div className="richer-workspace-metrics" role="region" aria-label="待办概览">
+          {(Object.entries(BUSINESS_TASK_LANE_LABELS) as Array<[BusinessTaskLane, string]>).map(([lane, label]) => {
+            const count = tasks.filter((task) => task.lane === lane).length;
+            return <Metric key={lane} label={label} value={`${count} 项`} tone={count ? lane === "contract" ? "critical" : "warning" : "positive"} note={lane === "contract" ? "缺少采购或销售合同，或需恢复归档合同" : lane === "document" ? "缺主件或商业条款" : lane === "review" ? "合同要求资料齐全，等待完成录入" : "待建立或完成对账"} />;
+          })}
         </div>
       </Panel>
-      <div className="richer-intake-layout">
-        <Panel title="录入与补全队列" hint="按缺口优先级排序">
-          <div className="richer-workspace-filters">
-            <SearchField ariaLabel="搜索录入任务" placeholder="搜索业务编号、客户、品类或负责人" value={query} onValueChange={setQuery} />
-            <SelectField label="当前阶段" options={[{ value: "all", label: "全部阶段" }, ...Object.entries(INTAKE_STAGE_LABELS).map(([value, label]) => ({ value, label }))]} value={stageFilter} onChange={(value) => setStageFilter(value as IntakeStage | "all")} sortOptions={false} />
-          </div>
-          {filteredIntakeRows.length ? (
-            <Table className="richer-table--intake" label="录入与补全队列">
-              <thead><tr><th>业务编号</th><th>客户 / 品类</th><th>当前阶段</th><th>缺失信息</th><th>负责人</th><th>更新时间</th><th>下一步</th></tr></thead>
-              <tbody>{filteredIntakeRows.map((row) => (
-                <tr
-                  aria-current={selected?.deal.id === row.deal.id ? "true" : undefined}
-                  className="richer-intake-row"
-                  data-selected={selected?.deal.id === row.deal.id ? true : undefined}
-                  key={row.deal.id}
-                  onClick={() => setSelectedDealId(row.deal.id)}
-                  onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setSelectedDealId(row.deal.id); } }}
-                  tabIndex={0}
-                >
-                  <td><strong>{row.deal.code}</strong></td>
-                  <td>{row.deal.customerGroupName ?? row.deal.customerName ?? "待补客户集团"}<br /><span className="richer-cell-muted">{row.deal.category} · {row.deal.productName ?? "待补品名"}</span></td>
-                  <td><Status tone={INTAKE_STAGE_TONES[row.stage]}>{INTAKE_STAGE_LABELS[row.stage]}</Status></td>
-                  <td>{row.missing.length ? row.missing.join("、") : "—"}</td>
-                  <td>{labelOfOwner(boot, row.deal.ownerAuthUserId)}</td>
-                  <td>{formatBusinessDate(row.deal.updatedAt)}</td>
-                  <td><span className="richer-next-action">{row.nextAction}<ChevronRight aria-hidden="true" size={14} /></span></td>
-                </tr>
-              ))}</tbody>
-            </Table>
-          ) : <EmptyState title={intakeRows.length ? "没有匹配的录入任务" : "暂无录入任务"} message={intakeRows.length ? "调整搜索或阶段筛选条件。" : "新增业务后会进入录入队列。"} />}
-        </Panel>
-        <Panel title={selected ? selected.deal.code : "任务详情"} hint={selected ? INTAKE_STAGE_LABELS[selected.stage] : undefined}>
-          {selected ? (
-            <div className="richer-intake-detail">
-              <div className="richer-intake-detail__identity">
-                <strong>{dealDisplayName(selected.deal)}</strong>
-                <span>负责人：{labelOfOwner(boot, selected.deal.ownerAuthUserId)}</span>
-              </div>
-              <dl className="richer-intake-detail__facts">
-                <div><dt>采购合同</dt><dd>{selected.contracts.filter((contract) => contract.direction === "purchase").length} 份</dd></div>
-                <div><dt>销售合同</dt><dd>{selected.contracts.filter((contract) => contract.direction === "sale").length} 份</dd></div>
-                <div><dt>正式主件</dt><dd>{selected.contracts.filter((contract) => contractsWithCurrentMainDocument(boot).has(contract.id)).length} / {selected.contracts.length}</dd></div>
-              </dl>
-              <section className="richer-intake-detail__section" aria-labelledby="intake-missing-title">
-                <h3 id="intake-missing-title">本次需要处理</h3>
-                {selected.missing.length ? <ul>{selected.missing.map((item) => <li key={item}>{item}</li>)}</ul> : <SuccessState message="合同资料已完整。" />}
-              </section>
-              <div className="richer-intake-detail__actions">
-                <Button variant="primary" onClick={() => runSelectedTask(selected)}>{selected.nextAction}</Button>
-                <Button onClick={() => onNavigate("business")}>查看业务台账</Button>
-              </div>
-            </div>
-          ) : <EmptyState title="选择一笔任务" message="选择队列中的业务查看缺口。" />}
-        </Panel>
-      </div>
-      {tasks.some((task) => !["contract-pair", "contract-document", "draft-contract"].includes(task.key)) ? (
-        <Panel title="其他闭环事项" hint={openSettlements ? `${openSettlements} 个对账周期待处理` : undefined}>
-          <TaskList tasks={tasks.filter((task) => !["contract-pair", "contract-document", "draft-contract"].includes(task.key))} onNavigate={onNavigate} />
-        </Panel>
-      ) : null}
+      <Panel title="待办事项" hint="一行对应一个可以直接处理的未完成事项">
+        <div className="richer-workspace-filters">
+          <SearchField ariaLabel="搜索待办事项" placeholder="搜索事项、业务、合同或负责人" value={query} onValueChange={setQuery} />
+          <SelectField label="事项类别" options={[{ value: "all", label: "全部类别" }, ...(Object.entries(BUSINESS_TASK_LANE_LABELS) as Array<[BusinessTaskLane, string]>).map(([value, label]) => ({ value, label }))]} value={laneFilter} onChange={(value) => setLaneFilter(value as BusinessTaskLane | "all")} sortOptions={false} />
+        </div>
+        {filteredTasks.length ? (
+          <Table className="richer-table--intake" label="业务待办">
+            <thead><tr><th>待办事项</th><th>业务</th><th>关联对象</th><th>类别</th><th>负责人</th><th>更新时间</th><th>处理</th></tr></thead>
+            <tbody>{filteredTasks.map((task) => (
+              <tr key={task.key}>
+                <td><strong>{task.title}</strong><br /><span className="richer-cell-muted">{task.detail}</span></td>
+                <td>{dealDisplayName(task.deal)}<br /><span className="richer-cell-muted">{task.deal.code}</span></td>
+                <td>{task.objectLabel}{task.contract ? <><br /><span className="richer-cell-muted">{task.contract.contractNumber}</span></> : null}</td>
+                <td><Status tone={task.tone}>{BUSINESS_TASK_LANE_LABELS[task.lane]}</Status></td>
+                <td>{labelOfOwner(boot, task.deal.ownerAuthUserId)}</td>
+                <td>{formatBusinessDate(task.updatedAt)}</td>
+                <td><Button variant="secondary" onClick={() => void runTask(task)}>{task.actionLabel}</Button></td>
+              </tr>
+            ))}</tbody>
+          </Table>
+        ) : <EmptyState title={tasks.length ? "没有匹配的待办事项" : "暂无待办事项"} message={tasks.length ? "调整搜索或事项类别。" : "当前可处理事项均已完成；完整业务记录请前往业务台账。"} />}
+      </Panel>
+      {confirmDialog}
     </Stack>
   );
 }
@@ -2093,7 +2166,7 @@ function ManagementCockpitView({
   return (
     <Stack>
       <Panel title="经营概览" hint={boot.reporting.scope === "owner" ? "本人业务" : "全局业务"}>
-        <div className="richer-workspace-metrics" role="region" aria-label="经营驾驶舱指标">
+        <div className="richer-workspace-metrics" role="region" aria-label="经营看板指标">
           <Metric label="当前资金占用" value={formatAmount(peakCash.peakAmount, peakCash.currency)} tone={peakCash.coverage === "partial" ? "warning" : undefined} note={peakCash.peakDate ? `峰值日期 ${formatBusinessDate(peakCash.peakDate)}` : "暂无可计算峰值"} />
           <Metric label="预计业务毛利" value={formatAmount(boot.reporting.estimatedContributionMarginAmount, boot.reporting.currency)} tone={(boot.reporting.estimatedContributionMarginAmount ?? "0").trim().startsWith("-") ? "critical" : "positive"} note="来自订单冻结快照" />
           <Metric label="资金成本" value="待配置" tone="warning" note="缺年化资金成本率与逐业务占用区间" />
@@ -2107,7 +2180,7 @@ function ManagementCockpitView({
           <SelectField label="风险状态" options={[{ value: "all", label: "全部风险" }, { value: "risk", label: "需关注" }, { value: "healthy", label: "健康" }, { value: "pending", label: "待分析" }]} value={riskFilter} onChange={(value) => setRiskFilter(value as typeof riskFilter)} sortOptions={false} />
         </div>
         {filteredRows.length ? (
-          <Table label="经营驾驶舱业务组合">
+          <Table label="经营看板业务组合">
             <thead><tr><th>业务编号 / 客户与品类</th><th>负责人</th><th>采购 / 销售合同</th><th>当前进度</th><th>资金占用</th><th>预计毛利</th><th>资金成本</th><th>风险 / 下一步</th></tr></thead>
             <tbody>{filteredRows.map((row) => {
               const contracts = boot.legalContracts.filter((contract) => contract.dealId === row.deal.id);
@@ -3439,10 +3512,16 @@ function WorkflowModal({
     if (selection.party) Object.assign(next, { name: selection.party.name, taxId: selection.party.taxId ?? "", customerGroupId: selection.party.customerGroupId ?? "", contactName: selection.party.contactName ?? "", contactPhone: selection.party.contactPhone ?? "", partyStatus: selection.party.status });
     if (selection.customerGroup) Object.assign(next, { name: selection.customerGroup.name, masterStatus: selection.customerGroup.status });
     if (selection.deal) Object.assign(next, { dealId: selection.deal.id, customerGroupId: selection.deal.customerGroupId ?? "", productId: selection.deal.productId ?? "", ownerAuthUserId: selection.deal.ownerAuthUserId });
+    if (selection.contractDirection) Object.assign(next, { contractDirection: selection.contractDirection });
     if (selection.ownEntity) Object.assign(next, { name: selection.ownEntity.name, shortName: selection.ownEntity.shortName ?? "", taxId: selection.ownEntity.taxId ?? "", masterStatus: selection.ownEntity.status });
     if (selection.category) Object.assign(next, { category: selection.category.name, masterStatus: selection.category.status });
     if (selection.product) Object.assign(next, { productCode: selection.product.code, productName: selection.product.name, productCategoryId: selection.product.categoryId, specification: selection.product.specification ?? "", masterStatus: selection.product.status });
     if (selection.contract) Object.assign(next, { contractNumber: selection.contract.contractNumber, ownEntityId: selection.contract.ownEntityId ?? "", contractPartyId: selection.contract.partyId, currency: selection.contract.currency ?? "CNY", quantity: selection.contract.quantity ?? "", quantityUnit: selection.contract.quantityUnit ?? "", pricingMode: selection.contract.pricingMode, unitPrice: selection.contract.unitPrice ?? "", totalAmount: selection.contract.totalAmount ?? "", taxBasis: selection.contract.taxBasis ?? "tax_inclusive", taxRate: selection.contract.taxRate ?? "13", priceBasis: selection.contract.priceBasis ?? "delivered", paymentDays: String(selection.contract.paymentDays ?? 0), start: selection.contract.executionStartDate ?? "", end: selection.contract.executionEndDate ?? "", directCosts: (selection.contract.directCosts ?? []).map((cost) => `${cost.label}=${cost.amount}`).join("\n"), contractDirection: selection.contract.direction, signedDate: selection.contract.signedDate ?? "", effectiveDate: selection.contract.effectiveDate ?? "", expiryDate: selection.contract.expiryDate ?? "", dealId: selection.contract.dealId, commercialTermsMode: selection.contract.contractStructure === "framework" ? "framework" : "priced", revisionDocumentKind: selection.contract.contractStructure === "framework" ? "addendum" : "main_contract" });
+    if (selection.kind === "settlement") {
+      const compatibleContracts = compatibleSettlementContracts(boot.legalContracts, boot.documents, selection.deal?.id, selection.settlementDirection, selection.settlementStartDate, selection.settlementEndDate);
+      const defaultContract = selection.contract ?? (compatibleContracts.length === 1 ? compatibleContracts[0] : undefined);
+      Object.assign(next, { settlementContractId: defaultContract?.id ?? "", dealId: selection.deal?.id ?? defaultContract?.dealId ?? "", direction: selection.settlementDirection ?? (defaultContract?.direction === "purchase" ? "payable" : "receivable"), periodStart: selection.settlementStartDate ?? defaultContract?.effectiveDate ?? "", periodEnd: selection.settlementEndDate ?? defaultContract?.expiryDate ?? "" });
+    }
     if (selection.kind === "executionBasis" && selection.contract) Object.assign(next, { basisNumber: "", basisSourceType: "quotation", basisPurpose: selection.executionBasis ? "price_change" : "independent", targetBasisId: selection.executionBasis?.id ?? "", priceStartDate: "", priceEndDate: selection.executionBasis?.validTo ?? selection.contract.executionEndDate ?? "", basisSaveMode: "completed" });
     if (selection.kind === "contractAmount" && selection.contract) Object.assign(next, { financialEffect: selection.contract.direction === "sale" ? "increase_receivable" : "increase_payable", currency: selection.contract.currency ?? "CNY", occurredOn: "", legalEventId: (selection.contract.legalEvents ?? []).at(-1)?.id ?? "" });
     if (selection.kind === "otherCost" && selection.contractLink) {
@@ -3496,7 +3575,7 @@ function WorkflowModal({
     setNewOwnEntityTaxId("");
     setRecognitionCreateTarget(null);
     setRecognitionCreateKey(null);
-  }, [boot.categories, boot.deals, boot.legalContracts, boot.parties, boot.products, selection.kind, selection.period, selection.deal, selection.party, selection.customerGroup, selection.ownEntity, selection.category, selection.product, selection.contract, selection.contractLink, selection.executionBasis, selection.otherCost]);
+  }, [boot.categories, boot.deals, boot.documents, boot.legalContracts, boot.parties, boot.products, selection.kind, selection.contractDirection, selection.settlementDirection, selection.settlementStartDate, selection.settlementEndDate, selection.period, selection.deal, selection.party, selection.customerGroup, selection.ownEntity, selection.category, selection.product, selection.contract, selection.contractLink, selection.executionBasis, selection.otherCost]);
   if (!selection.kind) return null;
   const set = (name: string) => (value: string) =>
     setForm((current) => ({ ...current, [name]: value }));
@@ -5001,11 +5080,11 @@ function WorkflowModal({
             <SelectField
               label="关联合同"
               required
-              options={boot.legalContracts.filter((row) => row.status === "effective" && boot.documents.some((document) => document.linkedType === "legal_contract" && document.linkedId === row.id && document.documentKind === "main_contract" && document.isCurrent)).map((row) => ({ value: row.id, label: `${row.direction === "purchase" ? "上游" : "下游"} · ${row.contractNumber} · ${labelOfDeal(boot.deals, row.dealId)}` }))}
+              options={compatibleSettlementContracts(boot.legalContracts, boot.documents, selection.deal?.id, selection.settlementDirection, selection.settlementStartDate, selection.settlementEndDate).map((row) => ({ value: row.id, label: `${row.direction === "purchase" ? "上游" : "下游"} · ${row.contractNumber} · ${labelOfDeal(boot.deals, row.dealId)}` }))}
               value={form.settlementContractId}
               onChange={(value) => {
                 const contract = boot.legalContracts.find((row) => row.id === value);
-                setForm((current) => ({ ...current, settlementContractId: value, dealId: contract?.dealId ?? "", direction: contract?.direction === "purchase" ? "payable" : "receivable", periodStart: contract?.effectiveDate ?? "", periodEnd: contract?.expiryDate ?? "" }));
+                setForm((current) => ({ ...current, settlementContractId: value, dealId: contract?.dealId ?? "", direction: contract?.direction === "purchase" ? "payable" : "receivable", periodStart: selection.settlementStartDate ?? contract?.effectiveDate ?? "", periodEnd: selection.settlementEndDate ?? contract?.expiryDate ?? "" }));
               }}
             />
             <DisplayField label="业务" value={labelOfDeal(boot.deals, form.dealId)} />

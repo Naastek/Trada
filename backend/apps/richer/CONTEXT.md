@@ -72,6 +72,11 @@ Whether a quoted price includes delivery to the receiving party or excludes tran
 
 The Richer user accountable for a Trade Deal. A Sales user can access only Trade Deals they own unless a later, explicit scope rule grants more access.
 
+## Closure Task
+
+A concrete unresolved fact, evidence, review, or reconciliation step derived from a Trade Deal and its related records. A Closure Task exists only while the responsible user has permission to act and the gap remains unresolved; it is not a Trade Deal, a duplicate ledger row, or a lifecycle status.
+_Avoid_: Ready Business, Workbench Business
+
 ## Execution
 
 One actual pickup or delivery performed under a Trade Deal, with an execution date and quantity. A new Execution selects one confirmed Back-to-Back Relationship, freezes both contracts' current revision identifiers, and consumes that relationship's quantity without preventing either contract from participating in other relationships.
