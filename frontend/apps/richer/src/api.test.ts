@@ -35,6 +35,19 @@ describe('Richer API adapter', () => {
     expect(fetch).toHaveBeenCalledWith('/trada/richer/api/trade-deals', expect.objectContaining({ method: 'POST', body: expect.stringContaining('"productId":"prod-1"') }))
     expect((fetch.mock.calls[0] as unknown as [RequestInfo | URL, RequestInit])[1].body).not.toContain('"category"')
   })
+  it('creates and updates business portfolios and includes the portfolio when creating a child business', async () => {
+    const fetch = vi.fn((input: RequestInfo | URL, init?: RequestInit) => init?.method === 'PATCH'
+      ? json({ businessPortfolio: { id: 'bp-1', name: '华南现货', status: 'archived' } })
+      : String(input).endsWith('/trade-deals') ? json({ tradeDeal: { id: 'd-1' } }, 201) : json({ businessPortfolio: { id: 'bp-1', name: '华南现货', status: 'active' } }, 201))
+    vi.stubGlobal('fetch', fetch)
+    const { richerApi } = await import('./api')
+    await richerApi.createBusinessPortfolio({ customerGroupId: 'group-1', name: '华南现货' })
+    await richerApi.updateBusinessPortfolio('bp-1', { name: '华南现货', status: 'archived' })
+    await richerApi.createDeal({ customerGroupId: 'group-1', businessPortfolioId: 'bp-1', productId: 'prod-1' })
+    expect(fetch).toHaveBeenNthCalledWith(1, '/trada/richer/api/business-portfolios', expect.objectContaining({ method: 'POST', body: JSON.stringify({ customerGroupId: 'group-1', name: '华南现货' }) }))
+    expect(fetch).toHaveBeenNthCalledWith(2, '/trada/richer/api/business-portfolios/bp-1', expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ name: '华南现货', status: 'archived' }) }))
+    expect(fetch).toHaveBeenNthCalledWith(3, '/trada/richer/api/trade-deals', expect.objectContaining({ method: 'POST', body: JSON.stringify({ customerGroupId: 'group-1', businessPortfolioId: 'bp-1', productId: 'prod-1' }) }))
+  })
   it('serializes customer, product and month reporting filters', async () => {
     const fetch = vi.fn(() => json({ summary: { scope: 'global' } })); vi.stubGlobal('fetch', fetch)
     const { richerApi } = await import('./api')

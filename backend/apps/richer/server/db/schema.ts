@@ -15,6 +15,15 @@ export const customerGroups = pgTable('customer_groups', {
   id: text('id').primaryKey(), name: text('name').notNull(), status: text('status').notNull().default('active'), ...timestamps,
 }, (table) => [uniqueIndex('uq_customer_groups_name').on(table.name), check('chk_customer_groups_status', sql`${table.status} in ('active', 'inactive')`)])
 
+export const businessPortfolios = pgTable('business_portfolios', {
+  id: text('id').primaryKey(), customerGroupId: text('customer_group_id').notNull().references(() => customerGroups.id), name: text('name').notNull(), status: text('status').notNull().default('active'), createdByAuthUserId: text('created_by_auth_user_id').notNull(), ...timestamps,
+}, (table) => [
+  uniqueIndex('uq_business_portfolios_group_name').on(table.customerGroupId, table.name),
+  uniqueIndex('uq_business_portfolios_group_id').on(table.customerGroupId, table.id),
+  index('idx_business_portfolios_customer_group').on(table.customerGroupId),
+  check('chk_business_portfolios_status', sql`${table.status} in ('active', 'archived')`),
+])
+
 export const parties = pgTable('parties', {
   id: text('id').primaryKey(), name: text('name').notNull(), taxId: text('tax_id'), customerGroupId: text('customer_group_id').references(() => customerGroups.id), status: text('status').notNull().default('active'), ...timestamps,
 }, (table) => [uniqueIndex('uq_parties_name').on(table.name), uniqueIndex('uq_parties_tax_id').on(table.taxId).where(sql`${table.taxId} is not null`), index('idx_parties_customer_group').on(table.customerGroupId), check('chk_parties_status', sql`${table.status} in ('active', 'inactive')`)])
@@ -44,10 +53,10 @@ export const products = pgTable('products', {
 }, (table) => [uniqueIndex('uq_products_code').on(table.code), index('idx_products_category').on(table.categoryId), index('idx_products_status').on(table.status), check('chk_products_status', sql`${table.status} in ('active', 'inactive')`)])
 
 export const tradeDeals = pgTable('trade_deals', {
-  id: text('id').primaryKey(), code: text('code').notNull().unique(), categoryId: text('category_id').notNull().references(() => categories.id), productId: text('product_id').references(() => products.id), customerGroupId: text('customer_group_id').references(() => customerGroups.id), customerPartyId: text('customer_party_id').references(() => parties.id), ownerAuthUserId: text('owner_auth_user_id').notNull(),
+  id: text('id').primaryKey(), code: text('code').notNull().unique(), categoryId: text('category_id').notNull().references(() => categories.id), productId: text('product_id').references(() => products.id), customerGroupId: text('customer_group_id').references(() => customerGroups.id), businessPortfolioId: text('business_portfolio_id'), customerPartyId: text('customer_party_id').references(() => parties.id), ownerAuthUserId: text('owner_auth_user_id').notNull(),
   committedQuantity: numeric('committed_quantity', { precision: 18, scale: 3 }), executionStartDate: date('execution_start_date'), executionEndDate: date('execution_end_date'),
   currency: text('currency'), status: text('status').notNull().default('active'), currentTermsVersion: integer('current_terms_version').notNull().default(0), ...timestamps,
-}, (table) => [index('idx_trade_deals_owner').on(table.ownerAuthUserId), index('idx_trade_deals_category').on(table.categoryId), index('idx_trade_deals_product').on(table.productId), index('idx_trade_deals_customer_group').on(table.customerGroupId), index('idx_trade_deals_customer').on(table.customerPartyId), check('chk_trade_deals_quantity', sql`${table.committedQuantity} is null or ${table.committedQuantity} > 0`), check('chk_trade_deals_dates', sql`${table.executionStartDate} is null or ${table.executionEndDate} is null or ${table.executionEndDate} >= ${table.executionStartDate}`), check('chk_trade_deals_currency', sql`${table.currency} is null or ${table.currency} in ('CNY', 'USD', 'HKD', 'EUR')`), check('chk_trade_deals_status', sql`${table.status} in ('draft', 'active', 'closed')`)])
+}, (table) => [index('idx_trade_deals_owner').on(table.ownerAuthUserId), index('idx_trade_deals_category').on(table.categoryId), index('idx_trade_deals_product').on(table.productId), index('idx_trade_deals_customer_group').on(table.customerGroupId), index('idx_trade_deals_business_portfolio').on(table.businessPortfolioId), index('idx_trade_deals_customer').on(table.customerPartyId), foreignKey({ name: 'fk_trade_deals_business_portfolio_group', columns: [table.customerGroupId, table.businessPortfolioId], foreignColumns: [businessPortfolios.customerGroupId, businessPortfolios.id] }), check('chk_trade_deals_portfolio_requires_group', sql`${table.businessPortfolioId} is null or ${table.customerGroupId} is not null`), check('chk_trade_deals_quantity', sql`${table.committedQuantity} is null or ${table.committedQuantity} > 0`), check('chk_trade_deals_dates', sql`${table.executionStartDate} is null or ${table.executionEndDate} is null or ${table.executionEndDate} >= ${table.executionStartDate}`), check('chk_trade_deals_currency', sql`${table.currency} is null or ${table.currency} in ('CNY', 'USD', 'HKD', 'EUR')`), check('chk_trade_deals_status', sql`${table.status} in ('draft', 'active', 'closed')`)])
 
 export const dealTermsVersions = pgTable('deal_terms_versions', {
   id: text('id').primaryKey(), dealId: text('deal_id').notNull().references(() => tradeDeals.id), version: integer('version').notNull(), taxBasis: text('tax_basis').notNull(), createdByAuthUserId: text('created_by_auth_user_id').notNull(), createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),

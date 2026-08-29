@@ -77,6 +77,7 @@ import {
   type BusinessDocument,
   type BusinessCashOccupation,
   type BusinessHealth,
+  type BusinessPortfolio,
   type Category,
   type ContractRecognition,
   type ContractLink,
@@ -112,6 +113,7 @@ type View =
   | "access"
   | "settings";
 type BusinessLedgerView = "current" | "full_cycle";
+type BusinessMapTab = "overview" | "contracts" | "orders" | "settlements" | "documents";
 type ContractViewMode = "calendar" | "ledger";
 type MasterDataSection = "deals" | "entities" | "customerGroups" | "parties" | "categories" | "products";
 type NavigationSubviews = {
@@ -124,6 +126,8 @@ type ModalKind =
   | "partyEdit"
   | "customerGroup"
   | "customerGroupEdit"
+  | "businessPortfolio"
+  | "businessPortfolioEdit"
   | "ownEntity"
   | "ownEntityEdit"
   | "category"
@@ -159,6 +163,7 @@ type Selection = {
   deal?: TradeDeal;
   party?: Party;
   customerGroup?: CustomerGroup;
+  businessPortfolio?: BusinessPortfolio;
   ownEntity?: OwnEntity;
   category?: Category;
   product?: Product;
@@ -198,6 +203,7 @@ const DEFAULT_NAVIGATION_SUBVIEWS: NavigationSubviews = {
   masterData: "deals",
 };
 const BUSINESS_LEDGER_VIEWS = new Set<BusinessLedgerView>(["current", "full_cycle"]);
+const BUSINESS_MAP_TABS = new Set<BusinessMapTab>(["overview", "contracts", "orders", "settlements", "documents"]);
 const CONTRACT_VIEW_MODES = new Set<ContractViewMode>(["calendar", "ledger"]);
 const MASTER_DATA_SECTION_VALUES = new Set<MasterDataSection>(["deals", "entities", "customerGroups", "parties", "categories", "products"]);
 
@@ -235,6 +241,32 @@ function replaceNavigationState(view: View, subviews: NavigationSubviews) {
     "",
     `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`,
   );
+}
+
+type BusinessMapLocation = { customerGroupId: string; businessPortfolioId: string; dealId: string; tab: BusinessMapTab };
+function readBusinessMapLocation(): BusinessMapLocation {
+  const params = new URLSearchParams(window.location.search);
+  const tab = params.get("tab");
+  return {
+    customerGroupId: params.get("customerGroup") ?? "",
+    businessPortfolioId: params.get("businessPortfolio") ?? "",
+    dealId: params.get("deal") ?? "",
+    tab: BUSINESS_MAP_TABS.has(tab as BusinessMapTab) ? tab as BusinessMapTab : "overview",
+  };
+}
+function replaceBusinessMapLocation(location: Partial<BusinessMapLocation>) {
+  const params = new URLSearchParams(window.location.search);
+  params.set("view", "business");
+  params.set("layout", "tree");
+  const fields: Array<[keyof Omit<BusinessMapLocation, "tab">, string]> = [["customerGroupId", "customerGroup"], ["businessPortfolioId", "businessPortfolio"], ["dealId", "deal"]];
+  for (const [field, queryName] of fields) {
+    const value = location[field];
+    if (value === undefined) continue;
+    if (value) params.set(queryName, value); else params.delete(queryName);
+  }
+  if (location.tab) params.set("tab", location.tab);
+  const query = params.toString();
+  window.history.replaceState(window.history.state, "", `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`);
 }
 const PARTY_ROLES = [
   { value: "customer", label: "客户" },
@@ -494,6 +526,18 @@ function labelOfContractProducts(products: Product[], contract: LegalContract, d
 function dealDisplayName(row: TradeDeal) {
   return `${row.customerGroupName ?? row.customerName ?? "历史业务未绑定客户集团"} · ${row.category} · ${row.productName ?? "历史业务未关联品名"}`;
 }
+function dealBusinessPath(boot: Bootstrap, deal: TradeDeal) {
+  const group = boot.customerGroups.find((item) => item.id === deal.customerGroupId)?.name ?? deal.customerGroupName ?? "未归类历史业务";
+  const portfolio = boot.businessPortfolios.find((item) => item.id === deal.businessPortfolioId)?.name ?? deal.businessPortfolioName ?? "未归业务组";
+  return `${group} / ${portfolio} / ${deal.code}`;
+}
+function businessPortfolioFilterOptions(boot: Bootstrap) {
+  const groupsById = new Map(boot.customerGroups.map((group) => [group.id, group.name]));
+  return boot.businessPortfolios.map((portfolio) => ({
+    value: portfolio.id,
+    label: `${groupsById.get(portfolio.customerGroupId) ?? "未归类客户集团"} / ${portfolio.name}`,
+  }));
+}
 function labelOfRole(role: Bootstrap["actor"]["role"]) {
   return role === "sales" ? "销售助理" : role === "finance" ? "操盘负责人" : "管理员";
 }
@@ -604,6 +648,10 @@ export default function App() {
     setView(nextView);
     replaceNavigationState(nextView, navigationSubviews);
   }, [navigationSubviews]);
+  const navigateToBusinessDeal = useCallback((deal: TradeDeal, tab: BusinessMapTab) => {
+    replaceBusinessMapLocation({ customerGroupId: deal.customerGroupId ?? "", businessPortfolioId: deal.businessPortfolioId ?? "", dealId: deal.id, tab });
+    setView("business");
+  }, []);
   const changeBusinessLedgerView = useCallback((nextView: BusinessLedgerView) => {
     setBusinessLedgerView(nextView);
     if (view === "business") replaceNavigationState(view, { ...navigationSubviews, business: nextView });
@@ -765,7 +813,7 @@ export default function App() {
         title={title}
         action={view === "settings" ? undefined : (
           <PageActions>
-            {actionsFor(view, boot, (kind) => setSelection({ kind }))}
+            {actionsFor(view, boot, setSelection)}
             <Button icon={<RefreshCw size={15} />} onClick={() => void load()}>
               刷新
             </Button>
@@ -782,6 +830,7 @@ export default function App() {
           onContractViewModeChange={changeContractViewMode}
           onMasterDataSectionChange={changeMasterDataSection}
           onNavigate={navigateToView}
+          onNavigateToBusinessDeal={navigateToBusinessDeal}
           onOpen={openWorkflow}
           onReload={load}
         />
@@ -811,21 +860,18 @@ export default function App() {
 function actionsFor(
   view: View,
   boot: Bootstrap,
-  onOpen: (kind: ModalKind) => void,
+  onOpen: (selection: Selection) => void,
 ) {
-  if (view === "business" && boot.capabilities.createDeals)
+  if (view === "business" && (boot.capabilities.createDeals || boot.capabilities.createBusinessPortfolios))
     return (
-      <Button
-        icon={<Plus size={15} />}
-        variant="primary"
-        onClick={() => onOpen("deal")}
-      >
-        新增业务
-      </Button>
+      <>
+        {boot.capabilities.createBusinessPortfolios ? <Button icon={<Plus size={15} />} onClick={() => onOpen({ kind: "businessPortfolio" })}>新增业务组</Button> : null}
+        {boot.capabilities.createDeals ? <Button icon={<Plus size={15} />} variant="primary" onClick={() => onOpen({ kind: "deal" })}>{boot.businessPortfoliosSupported ? "新增子业务" : "新增业务"}</Button> : null}
+      </>
     );
   if (view === "contracts" && boot.capabilities.manageContracts)
     return (
-      <Button icon={<Plus size={15} />} variant="primary" onClick={() => onOpen("legalContract")}>
+    <Button icon={<Plus size={15} />} variant="primary" onClick={() => onOpen({ kind: "legalContract" })}>
         新增合同
       </Button>
     );
@@ -836,13 +882,13 @@ function actionsFor(
           <Button
             icon={<Plus size={15} />}
             variant="primary"
-            onClick={() => onOpen("execution")}
+            onClick={() => onOpen({ kind: "execution" })}
           >
             登记订单
           </Button>
         ) : null}
         {boot.capabilities.recordFreight ? (
-          <Button icon={<Plus size={15} />} onClick={() => onOpen("freight")}>
+          <Button icon={<Plus size={15} />} onClick={() => onOpen({ kind: "freight" })}>
             录入运费
           </Button>
         ) : null}
@@ -853,7 +899,7 @@ function actionsFor(
       <Button
         icon={<Plus size={15} />}
         variant="primary"
-        onClick={() => onOpen("settlement")}
+        onClick={() => onOpen({ kind: "settlement" })}
       >
         新建结算周期
       </Button>
@@ -1340,6 +1386,7 @@ function ViewContent({
   onContractViewModeChange,
   onMasterDataSectionChange,
   onNavigate,
+  onNavigateToBusinessDeal,
   onOpen,
   onReload,
 }: {
@@ -1352,18 +1399,19 @@ function ViewContent({
   onContractViewModeChange: (view: ContractViewMode) => void;
   onMasterDataSectionChange: (section: MasterDataSection) => void;
   onNavigate: (view: View) => void;
+  onNavigateToBusinessDeal: (deal: TradeDeal, tab: BusinessMapTab) => void;
   onOpen: (selection: Selection) => void;
   onReload: () => void;
 }) {
   if (view === "tasks")
-    return <TaskCenterView boot={boot} onNavigate={onNavigate} onOpen={onOpen} onReload={onReload} />;
+    return <TaskCenterView boot={boot} onNavigate={onNavigate} onNavigateToBusinessDeal={onNavigateToBusinessDeal} onOpen={onOpen} onReload={onReload} />;
   if (view === "business") return <DealsView boot={boot} ledgerView={businessLedgerView} onLedgerViewChange={onBusinessLedgerViewChange} onNavigate={onNavigate} onOpen={onOpen} onReload={onReload} />;
-  if (view === "contracts") return <ContractsView boot={boot} viewMode={contractViewMode} onViewModeChange={onContractViewModeChange} onOpen={onOpen} onReload={onReload} />;
-  if (view === "operations") return <OperationsView boot={boot} />;
+  if (view === "contracts") return <ContractsView boot={boot} viewMode={contractViewMode} onViewModeChange={onContractViewModeChange} onNavigateToBusinessDeal={onNavigateToBusinessDeal} onOpen={onOpen} onReload={onReload} />;
+  if (view === "operations") return <OperationsView boot={boot} onNavigateToBusinessDeal={onNavigateToBusinessDeal} />;
   if (view === "settlements")
-    return <SettlementsView boot={boot} onOpen={onOpen} onReload={onReload} />;
+    return <SettlementsView boot={boot} onNavigateToBusinessDeal={onNavigateToBusinessDeal} onOpen={onOpen} onReload={onReload} />;
   if (view === "analysis")
-    return <ManagementCockpitView boot={boot} onNavigate={onNavigate} onOpen={onOpen} onReload={onReload} />;
+    return <ManagementCockpitView boot={boot} onNavigate={onNavigate} onNavigateToBusinessDeal={onNavigateToBusinessDeal} onOpen={onOpen} onReload={onReload} />;
   if (view === "masterData") return <MasterDataView boot={boot} section={masterDataSection} onSectionChange={onMasterDataSectionChange} onOpen={onOpen} onReload={onReload} />;
   if (view === "settings") return <SettingsView boot={boot} onReload={onReload} />;
   return <AccessView boot={boot} />;
@@ -1372,11 +1420,13 @@ function ViewContent({
 function TaskCenterView({
   boot,
   onNavigate,
+  onNavigateToBusinessDeal,
   onOpen,
   onReload,
 }: {
   boot: Bootstrap;
   onNavigate: (view: View) => void;
+  onNavigateToBusinessDeal: (deal: TradeDeal, tab: BusinessMapTab) => void;
   onOpen: (selection: Selection) => void;
   onReload: () => void;
 }) {
@@ -1475,7 +1525,7 @@ function TaskCenterView({
             <tbody>{filteredTasks.map((task) => (
               <tr key={task.key}>
                 <td><strong>{task.title}</strong><br /><span className="richer-cell-muted">{task.detail}</span></td>
-                <td>{dealDisplayName(task.deal)}<br /><span className="richer-cell-muted">{task.deal.code}</span></td>
+                <td>{dealBusinessPath(boot, task.deal)}<br /><TextAction onClick={() => onNavigateToBusinessDeal(task.deal, task.lane === "settlement" ? "settlements" : task.lane === "document" ? "documents" : "contracts")}>进入业务</TextAction></td>
                 <td>{task.objectLabel}{task.contract ? <><br /><span className="richer-cell-muted">{task.contract.contractNumber}</span></> : null}</td>
                 <td><Status tone={task.tone}>{BUSINESS_TASK_LANE_LABELS[task.lane]}</Status></td>
                 <td>{labelOfOwner(boot, task.deal.ownerAuthUserId)}</td>
@@ -1491,14 +1541,20 @@ function TaskCenterView({
   );
 }
 
-function OperationsView({ boot }: { boot: Bootstrap }) {
+function OperationsView({ boot, onNavigateToBusinessDeal }: { boot: Bootstrap; onNavigateToBusinessDeal: (deal: TradeDeal, tab: BusinessMapTab) => void }) {
+  const [query, setQuery] = useState("");
+  const [businessPortfolioId, setBusinessPortfolioId] = useState("");
+  const deferredQuery = useDeferredValue(query.trim().toLowerCase());
+  const dealsById = useMemo(() => new Map(boot.deals.map((deal) => [deal.id, deal])), [boot.deals]);
+  const executions = useMemo(() => boot.executions.filter((execution) => { const deal = dealsById.get(execution.dealId); return (!businessPortfolioId || deal?.businessPortfolioId === businessPortfolioId) && (!deferredQuery || `${deal ? dealBusinessPath(boot, deal) : execution.dealId} ${execution.reference}`.toLowerCase().includes(deferredQuery)); }), [boot, businessPortfolioId, dealsById, deferredQuery]);
   return (
     <Stack>
       <Panel
         title="订单记录"
       >
         <p className="richer-guidance">“已执行数量”来自订单；支持手填或 AI 识别，暂不支持 Excel 导入。</p>
-        <ExecutionTable rows={boot.executions} deals={boot.deals} legalContracts={boot.legalContracts} />
+        <div className="richer-filters"><SearchField ariaLabel="搜索订单" placeholder="搜索业务路径或订单号" value={query} onValueChange={setQuery} /><SelectField label="业务组" emptyLabel="全部业务组" options={businessPortfolioFilterOptions(boot)} value={businessPortfolioId} onChange={setBusinessPortfolioId} sortOptions={false} /></div>
+        <ExecutionTable rows={executions} deals={boot.deals} legalContracts={boot.legalContracts} boot={boot} onNavigateToBusinessDeal={onNavigateToBusinessDeal} />
       </Panel>
       <Panel
         title="运费与成本分摊"
@@ -1663,6 +1719,122 @@ function MasterDataView({
     </>
   );
 }
+
+function BusinessMapView({ boot, onOpen, onNavigate, onSwitchToLedger }: { boot: Bootstrap; onOpen: (selection: Selection) => void; onNavigate: (view: View) => void; onSwitchToLedger: () => void }) {
+  const [location, setLocation] = useState(readBusinessMapLocation);
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+  const [isNarrow, setIsNarrow] = useState(() => window.innerWidth <= 720);
+  const maps = useMemo(() => {
+    const contractsByDeal = new Map<string, LegalContract[]>(); const executionsByDeal = new Map<string, Execution[]>(); const settlementsByDeal = new Map<string, SettlementPeriod[]>(); const documentsByDeal = new Map<string, BusinessDocument[]>();
+    const contracts = new Map(boot.legalContracts.map((row) => [row.id, row])); const executions = new Map(boot.executions.map((row) => [row.id, row])); const settlements = new Map(boot.settlementPeriods.map((row) => [row.id, row]));
+    for (const contract of boot.legalContracts) contractsByDeal.set(contract.dealId, [...(contractsByDeal.get(contract.dealId) ?? []), contract]);
+    for (const execution of boot.executions) executionsByDeal.set(execution.dealId, [...(executionsByDeal.get(execution.dealId) ?? []), execution]);
+    for (const settlement of boot.settlementPeriods) settlementsByDeal.set(settlement.dealId, [...(settlementsByDeal.get(settlement.dealId) ?? []), settlement]);
+    for (const document of boot.documents) { const dealId = document.linkedType === "trade_deal" ? document.linkedId : document.linkedType === "legal_contract" ? contracts.get(document.linkedId)?.dealId : document.linkedType === "execution" ? executions.get(document.linkedId)?.dealId : document.linkedType === "settlement_period" ? settlements.get(document.linkedId)?.dealId : undefined; if (dealId) documentsByDeal.set(dealId, [...(documentsByDeal.get(dealId) ?? []), document]); }
+    return { customerGroups: new Map(boot.customerGroups.map((row) => [row.id, row])), portfolios: new Map(boot.businessPortfolios.map((row) => [row.id, row])), deals: new Map(boot.deals.map((row) => [row.id, row])), contractsByDeal, executionsByDeal, settlementsByDeal, documentsByDeal, healthByDeal: businessHealthByDeal([...(boot.reporting.portfolio ?? []), ...(boot.reporting.fullCyclePortfolio ?? [])]) };
+  }, [boot.businessPortfolios, boot.customerGroups, boot.deals, boot.documents, boot.executions, boot.legalContracts, boot.reporting.fullCyclePortfolio, boot.reporting.portfolio, boot.settlementPeriods]);
+  useEffect(() => {
+    const onResize = () => setIsNarrow(window.innerWidth <= 720);
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+  const validLocation = useMemo(() => {
+    const deal = location.dealId ? maps.deals.get(location.dealId) : undefined;
+    if (deal) {
+      const currentPortfolio = deal.businessPortfolioId ? maps.portfolios.get(deal.businessPortfolioId) : undefined;
+      const currentGroupId = currentPortfolio?.customerGroupId ?? deal.customerGroupId ?? "__unclassified__";
+      return { customerGroupId: currentGroupId, businessPortfolioId: currentPortfolio?.id ?? "", dealId: deal.id, tab: location.tab };
+    }
+    const portfolio = location.businessPortfolioId ? maps.portfolios.get(location.businessPortfolioId) : undefined;
+    const group = location.customerGroupId ? maps.customerGroups.get(location.customerGroupId) : portfolio ? maps.customerGroups.get(portfolio.customerGroupId) : undefined;
+    const isUnclassifiedHistory = location.customerGroupId === "__unclassified__" && boot.deals.some((item) => !item.customerGroupId && !item.businessPortfolioId);
+    if (portfolio && (!group || portfolio.customerGroupId !== group.id)) return { customerGroupId: "", businessPortfolioId: "", dealId: "", tab: "overview" as const };
+    return { customerGroupId: group?.id ?? (isUnclassifiedHistory ? "__unclassified__" : ""), businessPortfolioId: portfolio?.id ?? "", dealId: "", tab: location.tab };
+  }, [boot.deals, location, maps]);
+  useEffect(() => {
+    if (JSON.stringify(location) === JSON.stringify(validLocation)) return;
+    setLocation(validLocation); replaceBusinessMapLocation(validLocation);
+  }, [location, validLocation]);
+  const navigate = (next: Partial<BusinessMapLocation>) => {
+    const updated = { ...validLocation, ...next };
+    setLocation(updated); replaceBusinessMapLocation(updated);
+  };
+  const portfoliosByGroup = useMemo(() => {
+    const result = new Map<string, BusinessPortfolio[]>();
+    for (const portfolio of boot.businessPortfolios) result.set(portfolio.customerGroupId, [...(result.get(portfolio.customerGroupId) ?? []), portfolio]);
+    return result;
+  }, [boot.businessPortfolios]);
+  const dealsByPortfolio = useMemo(() => {
+    const result = new Map<string, TradeDeal[]>();
+    for (const deal of boot.deals) if (deal.businessPortfolioId) result.set(deal.businessPortfolioId, [...(result.get(deal.businessPortfolioId) ?? []), deal]);
+    return result;
+  }, [boot.deals]);
+  const unassignedDealsByGroup = useMemo(() => {
+    const result = new Map<string, TradeDeal[]>();
+    for (const deal of boot.deals) if (!deal.businessPortfolioId) result.set(deal.customerGroupId ?? "__unclassified__", [...(result.get(deal.customerGroupId ?? "__unclassified__") ?? []), deal]);
+    return result;
+  }, [boot.deals]);
+  const toggle = (key: string) => setExpanded((current) => { const next = new Set(current); if (next.has(key)) next.delete(key); else next.add(key); return next; });
+  const path = (deal: TradeDeal) => `${maps.customerGroups.get(deal.customerGroupId ?? "")?.name ?? deal.customerGroupName ?? "未归组"} / ${maps.portfolios.get(deal.businessPortfolioId ?? "")?.name ?? deal.businessPortfolioName ?? "未归业务组"} / ${deal.code}`;
+  const groupRows = [
+    ...boot.customerGroups.filter((group) => (portfoliosByGroup.get(group.id) ?? []).length || unassignedDealsByGroup.has(group.id)),
+    ...(unassignedDealsByGroup.has("__unclassified__") ? [{ id: "__unclassified__", name: "未归类历史业务" }] : []),
+  ];
+  const selectedDeal = validLocation.dealId ? maps.deals.get(validLocation.dealId) : undefined;
+  const selectedPortfolio = validLocation.businessPortfolioId ? maps.portfolios.get(validLocation.businessPortfolioId) : undefined;
+  const selectDetailTab = (tab: BusinessMapTab) => navigate({ tab });
+  const onDetailTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, tab: BusinessMapTab) => {
+    const tabs = ["overview", "contracts", "orders", "settlements", "documents"] as const;
+    const current = tabs.indexOf(tab);
+    const target = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 : event.key === "ArrowRight" ? (current + 1) % tabs.length : event.key === "ArrowLeft" ? (current - 1 + tabs.length) % tabs.length : -1;
+    if (target < 0) return;
+    event.preventDefault(); const next = tabs[target]!; selectDetailTab(next); document.getElementById(`richer-business-detail-tab-${next}`)?.focus();
+  };
+  const detail = selectedDeal ? (
+    <Panel title={selectedDeal.code} hint={path(selectedDeal)} actions={<TextAction onClick={() => navigate({ dealId: "", tab: "overview" })}>返回业务组</TextAction>}>
+      <div className="richer-map-tabs" role="tablist" aria-label="业务详情">
+        {(["overview", "contracts", "orders", "settlements", "documents"] as const).map((tab) => <button id={`richer-business-detail-tab-${tab}`} key={tab} role="tab" type="button" aria-controls={`richer-business-detail-panel-${tab}`} aria-selected={validLocation.tab === tab} tabIndex={validLocation.tab === tab ? 0 : -1} onClick={() => selectDetailTab(tab)} onKeyDown={(event) => onDetailTabKeyDown(event, tab)}>{({ overview: "概览", contracts: "合同", orders: "订单", settlements: "对账", documents: "资料" })[tab]}</button>)}
+      </div>
+      <div id={`richer-business-detail-panel-${validLocation.tab}`} role="tabpanel" aria-labelledby={`richer-business-detail-tab-${validLocation.tab}`}><>{validLocation.tab === "overview" ? <div className="richer-map-detail"><Status tone={selectedDeal.status === "active" ? "positive" : "neutral"}>{selectedDeal.status === "active" ? "进行中" : selectedDeal.status === "draft" ? "草稿" : "已关闭"}</Status><p>负责人：{labelOfOwner(boot, selectedDeal.ownerAuthUserId)}</p>{boot.capabilities.manageContracts && selectedDeal.status === "active" ? <div><Button variant="primary" onClick={() => onOpen({ kind: "legalContract", deal: selectedDeal, contractDirection: "purchase" })}>新增采购合同</Button><Button onClick={() => onOpen({ kind: "legalContract", deal: selectedDeal, contractDirection: "sale" })}>新增销售合同</Button></div> : null}</div> : null}
+      {validLocation.tab === "contracts" ? <MapRecordList label="合同" values={(maps.contractsByDeal.get(selectedDeal.id) ?? []).map((contract) => `${contract.direction === "purchase" ? "采购" : "销售"} · ${contract.contractNumber}`)} actionLabel="打开合同台账" onAction={() => onNavigate("contracts")} /> : null}
+      {validLocation.tab === "orders" ? <><MapRecordList label="订单" values={(maps.executionsByDeal.get(selectedDeal.id) ?? []).map((item) => `${formatBusinessDate(item.executionDate)} · ${item.reference || item.id}`)} actionLabel="打开订单台账" onAction={() => onNavigate("operations")} />{boot.capabilities.recordExecutions ? <Button variant="primary" onClick={() => onOpen({ kind: "execution", deal: selectedDeal })}>登记订单</Button> : null}</> : null}
+      {validLocation.tab === "settlements" ? <><MapRecordList label="对账" values={(maps.settlementsByDeal.get(selectedDeal.id) ?? []).map((item) => `${item.direction === "receivable" ? "应收" : "应付"} · ${item.periodStart} 至 ${item.periodEnd}`)} actionLabel="打开对账台账" onAction={() => onNavigate("settlements")} />{boot.capabilities.settle ? <Button variant="primary" onClick={() => onOpen({ kind: "settlement", deal: selectedDeal })}>创建对账</Button> : null}</> : null}
+      {validLocation.tab === "documents" ? <><MapRecordList label="资料" values={(maps.documentsByDeal.get(selectedDeal.id) ?? []).map((item) => item.fileName)} actionLabel="打开资料中心" onAction={() => onNavigate("masterData")} />{boot.capabilities.uploadDocuments ? <Button variant="primary" onClick={() => onOpen({ kind: "document", deal: selectedDeal })}>上传资料</Button> : null}</> : null}</></div>
+    </Panel>
+  ) : selectedPortfolio ? (
+    <Panel title={selectedPortfolio.name} hint={`${maps.customerGroups.get(selectedPortfolio.customerGroupId)?.name ?? "客户集团"} · 仅统计当前可见子业务`} actions={<><TextAction onClick={() => navigate({ businessPortfolioId: "", dealId: "" })}>返回客户集团</TextAction>{boot.capabilities.manageBusinessPortfolios ? <TextAction onClick={() => onOpen({ kind: "businessPortfolioEdit", businessPortfolio: selectedPortfolio })}>编辑业务组</TextAction> : null}</>}>
+      <div className="richer-map-detail"><Metric label="可见子业务" value={`${(dealsByPortfolio.get(selectedPortfolio.id) ?? []).length} 笔`} /><Metric label="待关注" value={`${(dealsByPortfolio.get(selectedPortfolio.id) ?? []).filter((deal) => { const health = maps.healthByDeal.get(deal.id); return health === "thin" || health === "loss"; }).length} 笔`} />{boot.capabilities.createDeals && selectedPortfolio.status === "active" ? <Button variant="primary" onClick={() => onOpen({ kind: "deal", businessPortfolio: selectedPortfolio })}>新增子业务</Button> : null}</div>
+    </Panel>
+  ) : null;
+  const renderedGroups = isNarrow && validLocation.customerGroupId ? groupRows.filter((group) => group.id === validLocation.customerGroupId) : groupRows;
+  const mapActions = <div className="richer-view-switch" role="group" aria-label="业务中心视图"><Button aria-pressed variant="primary">业务地图</Button><Button onClick={onSwitchToLedger}>经营台账</Button></div>;
+  const mobileDealRows = (deals: TradeDeal[], customerGroupId: string, businessPortfolioId: string) => deals.length ? <div className="richer-map-node__children" aria-label="业务列表">{deals.map((deal) => <div className="richer-map-node__row" key={deal.id}><TextAction onClick={() => navigate({ customerGroupId, businessPortfolioId, dealId: deal.id, tab: "overview" })}>{deal.code} · {deal.productName ?? deal.category}</TextAction><Status tone={maps.healthByDeal.get(deal.id) === "loss" ? "critical" : maps.healthByDeal.get(deal.id) === "thin" ? "warning" : "neutral"}>{maps.healthByDeal.get(deal.id) === "loss" ? "亏损" : maps.healthByDeal.get(deal.id) === "thin" ? "薄利" : "待分析"}</Status></div>)}</div> : <EmptyState title="暂无子业务" message="新增子业务后显示在这里。" />;
+  if (isNarrow) {
+    if (selectedDeal) return <Stack><Panel title="业务地图" hint="客户集团 → 业务组 → 具体业务" actions={mapActions}><div className="richer-map-breadcrumb"><TextAction onClick={() => navigate({ dealId: "", tab: "overview" })}>{selectedPortfolio ? "返回业务组" : "返回客户集团"}</TextAction><span> / {selectedDeal.code}</span></div></Panel>{detail}</Stack>;
+    if (selectedPortfolio) {
+      const portfolioDeals = dealsByPortfolio.get(selectedPortfolio.id) ?? [];
+      return <Stack><Panel title="业务地图" hint="客户集团 → 业务组 → 具体业务" actions={mapActions}><div className="richer-map-breadcrumb"><TextAction onClick={() => navigate({ businessPortfolioId: "", dealId: "" })}>返回业务组列表</TextAction><span> / {selectedPortfolio.name}</span></div><section className="richer-map-node"><div className="richer-map-node__row"><strong>{selectedPortfolio.name}</strong><span>{portfolioDeals.length} 笔 · {selectedPortfolio.status === "active" ? "进行中" : "已归档"}</span>{boot.capabilities.manageBusinessPortfolios ? <TextAction onClick={() => onOpen({ kind: "businessPortfolioEdit", businessPortfolio: selectedPortfolio })}>编辑业务组</TextAction> : null}{boot.capabilities.createDeals && selectedPortfolio.status === "active" ? <Button onClick={() => onOpen({ kind: "deal", businessPortfolio: selectedPortfolio })}>新增子业务</Button> : null}</div>{mobileDealRows(portfolioDeals, selectedPortfolio.customerGroupId, selectedPortfolio.id)}</section></Panel></Stack>;
+    }
+    if (validLocation.customerGroupId) {
+      const group = groupRows.find((item) => item.id === validLocation.customerGroupId);
+      const portfolios = portfoliosByGroup.get(validLocation.customerGroupId) ?? [];
+      const unassigned = unassignedDealsByGroup.get(validLocation.customerGroupId) ?? [];
+      return <Stack><Panel title="业务地图" hint="客户集团 → 业务组 → 具体业务" actions={mapActions}><div className="richer-map-breadcrumb"><TextAction onClick={() => navigate({ customerGroupId: "", businessPortfolioId: "", dealId: "" })}>返回客户集团列表</TextAction><span> / {group?.name ?? "未归类历史业务"}</span></div><div className="richer-business-map" aria-label="业务组列表">{portfolios.map((portfolio) => <section className="richer-map-node" key={portfolio.id}><div className="richer-map-node__row"><TextAction onClick={() => navigate({ customerGroupId: validLocation.customerGroupId, businessPortfolioId: portfolio.id, dealId: "" })}>{portfolio.name}</TextAction><span>{(dealsByPortfolio.get(portfolio.id) ?? []).length} 笔 · {portfolio.status === "active" ? "进行中" : "已归档"}</span>{boot.capabilities.manageBusinessPortfolios ? <TextAction onClick={() => onOpen({ kind: "businessPortfolioEdit", businessPortfolio: portfolio })}>编辑业务组</TextAction> : null}</div></section>)}{boot.capabilities.createBusinessPortfolios && maps.customerGroups.has(validLocation.customerGroupId) ? <Button onClick={() => onOpen({ kind: "businessPortfolio", customerGroup: maps.customerGroups.get(validLocation.customerGroupId) })}>新增业务组</Button> : null}{unassigned.length ? <section className="richer-map-node"><div className="richer-map-node__row"><strong>未归业务组</strong><span>{unassigned.length} 笔历史业务</span></div>{mobileDealRows(unassigned, validLocation.customerGroupId, "")}</section> : null}</div></Panel></Stack>;
+    }
+    return <Stack><Panel title="业务地图" hint="客户集团 → 业务组 → 具体业务" actions={mapActions}><div className="richer-business-map" aria-label="客户集团列表">{groupRows.map((group) => { const portfolios = portfoliosByGroup.get(group.id) ?? []; const unassigned = unassignedDealsByGroup.get(group.id) ?? []; return <section className="richer-map-node" key={group.id}><div className="richer-map-node__row"><TextAction onClick={() => navigate({ customerGroupId: group.id, businessPortfolioId: "", dealId: "" })}>{group.name}</TextAction><span>{portfolios.reduce((total, portfolio) => total + (dealsByPortfolio.get(portfolio.id)?.length ?? 0), 0) + unassigned.length} 笔可见业务</span></div></section>; })}</div></Panel></Stack>;
+  }
+  return <Stack>
+    <Panel title="业务地图" hint="客户集团 → 业务组 → 具体业务；统计仅基于当前可见业务" actions={mapActions}>
+      {isNarrow && validLocation.businessPortfolioId ? <div className="richer-map-breadcrumb"><TextAction onClick={() => navigate({ businessPortfolioId: "", dealId: "" })}>返回业务组列表</TextAction><span> / {maps.portfolios.get(validLocation.businessPortfolioId)?.name}</span></div> : isNarrow && validLocation.customerGroupId ? <TextAction onClick={() => navigate({ customerGroupId: "", businessPortfolioId: "", dealId: "" })}>返回客户集团列表</TextAction> : null}
+      <div className="richer-business-map" aria-label="业务地图树">
+        {renderedGroups.map((group) => { const portfolios = portfoliosByGroup.get(group.id) ?? []; const visiblePortfolios = isNarrow && validLocation.businessPortfolioId ? portfolios.filter((portfolio) => portfolio.id === validLocation.businessPortfolioId) : portfolios; const isGroupOpen = expanded.has(`group:${group.id}`) || validLocation.customerGroupId === group.id; return <section className="richer-map-node" key={group.id}><div className="richer-map-node__row"><button aria-expanded={isGroupOpen} aria-label={`${group.name} ${isGroupOpen ? "收起" : "展开"}`} className="richer-map-expander" onClick={() => toggle(`group:${group.id}`)} type="button">{isGroupOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}</button><TextAction onClick={() => navigate({ customerGroupId: group.id, businessPortfolioId: "", dealId: "" })}>{group.name}</TextAction><span>{portfolios.reduce((total, portfolio) => total + (dealsByPortfolio.get(portfolio.id)?.length ?? 0), 0)} 笔可见业务</span>{boot.capabilities.createBusinessPortfolios && maps.customerGroups.has(group.id) ? <Button onClick={() => onOpen({ kind: "businessPortfolio", customerGroup: maps.customerGroups.get(group.id) })}>新增业务组</Button> : null}</div>
+          {isGroupOpen ? <div className="richer-map-node__children">{visiblePortfolios.map((portfolio) => { const deals = dealsByPortfolio.get(portfolio.id) ?? []; const isOpen = expanded.has(`portfolio:${portfolio.id}`) || validLocation.businessPortfolioId === portfolio.id; return <section className="richer-map-node" key={portfolio.id}><div className="richer-map-node__row"><button aria-expanded={isOpen} aria-label={`${portfolio.name} ${isOpen ? "收起" : "展开"}`} className="richer-map-expander" onClick={() => toggle(`portfolio:${portfolio.id}`)} type="button">{isOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}</button><TextAction onClick={() => navigate({ customerGroupId: group.id, businessPortfolioId: portfolio.id, dealId: "" })}>{portfolio.name}</TextAction><span>{deals.length} 笔 · {portfolio.status === "active" ? "进行中" : "已归档"}</span>{boot.capabilities.manageBusinessPortfolios ? <TextAction onClick={() => onOpen({ kind: "businessPortfolioEdit", businessPortfolio: portfolio })}>编辑业务组</TextAction> : null}{boot.capabilities.createDeals && portfolio.status === "active" ? <Button onClick={() => onOpen({ kind: "deal", businessPortfolio: portfolio })}>新增子业务</Button> : null}</div>{isOpen ? <div className="richer-map-node__children">{deals.map((deal) => <div className="richer-map-node__row" key={deal.id}><span className="richer-map-leaf" aria-hidden="true" /><TextAction onClick={() => navigate({ customerGroupId: group.id, businessPortfolioId: portfolio.id, dealId: deal.id, tab: "overview" })}>{deal.code} · {deal.productName ?? deal.category}</TextAction><Status tone={maps.healthByDeal.get(deal.id) === "loss" ? "critical" : maps.healthByDeal.get(deal.id) === "thin" ? "warning" : "neutral"}>{maps.healthByDeal.get(deal.id) === "loss" ? "亏损" : maps.healthByDeal.get(deal.id) === "thin" ? "薄利" : "待分析"}</Status></div>)}</div> : null}</section>; })}{!validLocation.businessPortfolioId && (unassignedDealsByGroup.get(group.id) ?? []).length ? <section className="richer-map-node" key={`${group.id}:unassigned`}><div className="richer-map-node__row"><span className="richer-map-leaf" aria-hidden="true" /><strong>未归业务组</strong><span>{unassignedDealsByGroup.get(group.id)?.length ?? 0} 笔历史业务</span></div><div className="richer-map-node__children">{(unassignedDealsByGroup.get(group.id) ?? []).map((deal) => <div className="richer-map-node__row" key={deal.id}><span className="richer-map-leaf" aria-hidden="true" /><TextAction onClick={() => navigate({ customerGroupId: group.id === "__unclassified__" ? "" : group.id, businessPortfolioId: "", dealId: deal.id, tab: "overview" })}>{deal.code} · {deal.productName ?? deal.category}</TextAction>{boot.capabilities.manageBusinessPortfolios ? <TextAction onClick={() => onOpen({ kind: "dealEdit", deal })}>补归类</TextAction> : null}</div>)}</div></section> : null}</div> : null}</section>; })}
+      </div>
+    </Panel>
+    {detail}
+  </Stack>;
+}
+function MapRecordList({ label, values, actionLabel, onAction }: { label: string; values: string[]; actionLabel: string; onAction: () => void }) { return <div className="richer-map-records">{values.length ? <ul className="richer-evidence-list">{values.map((value) => <li key={value}>{value}</li>)}</ul> : <EmptyState title={`暂无${label}`} message="当前业务尚未关联此类记录。" />}<TextAction onClick={onAction}>{actionLabel}</TextAction></div>; }
 
 function MasterDealsTable({ boot, rows }: { boot: Bootstrap; rows: TradeDeal[] }) {
   if (!rows.length) return <EmptyState title="暂无匹配业务" message="新增业务后显示在此。" />;
@@ -1923,10 +2095,14 @@ function ExecutionTable({
   rows,
   deals,
   legalContracts,
+  boot,
+  onNavigateToBusinessDeal,
 }: {
   rows: Execution[];
   deals: TradeDeal[];
   legalContracts: LegalContract[];
+  boot?: Bootstrap;
+  onNavigateToBusinessDeal?: (deal: TradeDeal, tab: BusinessMapTab) => void;
 }) {
   const contractRevisionLabel = (row: Execution) => {
     if (row.purchaseContractRevisionId && row.saleContractRevisionId) {
@@ -1957,7 +2133,7 @@ function ExecutionTable({
         {rows.map((row) => (
           <tr key={row.id}>
             <td>{formatBusinessDate(row.executionDate)}</td>
-            <td>{labelOfDeal(deals, row.dealId)}</td>
+            <td>{(() => { const deal = deals.find((item) => item.id === row.dealId); return deal && boot ? <>{dealBusinessPath(boot, deal)}<br />{onNavigateToBusinessDeal ? <TextAction onClick={() => onNavigateToBusinessDeal(deal, "orders")}>进入业务</TextAction> : null}</> : labelOfDeal(deals, row.dealId); })()}</td>
             <td>{contractRevisionLabel(row)}</td>
             <td>{formatQuantity(row.quantity)}</td>
             <td>{formatAmount(row.profitSnapshot.contributionMarginAmount, deals.find((deal) => deal.id === row.dealId)?.currency)}</td>
@@ -2026,6 +2202,27 @@ function DealsView({
   onOpen: (selection: Selection) => void;
   onReload: () => void;
 }) {
+  const [layout, setLayout] = useState(() => new URLSearchParams(window.location.search).get("layout") === "ledger" ? "ledger" : "tree");
+  if (boot.businessPortfoliosSupported && layout === "tree") return <BusinessMapView boot={boot} onOpen={onOpen} onNavigate={onNavigate} onSwitchToLedger={() => { const params = new URLSearchParams(window.location.search); params.set("layout", "ledger"); window.history.replaceState(window.history.state, "", `${window.location.pathname}?${params}${window.location.hash}`); setLayout("ledger"); }} />;
+  return <LegacyDealsView boot={boot} ledgerView={ledgerView} onLedgerViewChange={onLedgerViewChange} onNavigate={onNavigate} onOpen={onOpen} onReload={onReload} onSwitchToMap={() => { const params = new URLSearchParams(window.location.search); params.set("layout", "tree"); window.history.replaceState(window.history.state, "", `${window.location.pathname}?${params}${window.location.hash}`); setLayout("tree"); }} />;
+}
+function LegacyDealsView({
+  boot,
+  ledgerView,
+  onLedgerViewChange,
+  onNavigate,
+  onOpen,
+  onReload,
+  onSwitchToMap,
+}: {
+  boot: Bootstrap;
+  ledgerView: BusinessLedgerView;
+  onLedgerViewChange: (view: BusinessLedgerView) => void;
+  onNavigate: (view: View) => void;
+  onOpen: (selection: Selection) => void;
+  onReload: () => void;
+  onSwitchToMap: () => void;
+}) {
   const [query, setQuery] = useState("");
   const deferredQuery = useDeferredValue(query.trim().toLowerCase());
   const rows = boot.deals.filter(
@@ -2037,6 +2234,7 @@ function DealsView({
   );
   return (
     <Stack>
+      {boot.businessPortfoliosSupported ? <div className="richer-ledger-map-switch"><TextAction onClick={onSwitchToMap}>切换到业务地图</TextAction></div> : null}
       <BusinessSituationSummary boot={boot} deals={rows} ledgerView={ledgerView} />
       <BusinessAnalysisPanel
         boot={boot}
@@ -2128,11 +2326,13 @@ function cockpitBusinessRows(boot: Bootstrap): CockpitBusinessRow[] {
 function ManagementCockpitView({
   boot,
   onNavigate,
+  onNavigateToBusinessDeal,
   onOpen,
   onReload,
 }: {
   boot: Bootstrap;
   onNavigate: (view: View) => void;
+  onNavigateToBusinessDeal: (deal: TradeDeal, tab: BusinessMapTab) => void;
   onOpen: (selection: Selection) => void;
   onReload: () => void;
 }) {
@@ -2201,7 +2401,7 @@ function ManagementCockpitView({
                   onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setSelectedDealId(row.deal.id); } }}
                   tabIndex={0}
                 >
-                  <td><strong>{row.deal.code}</strong><br /><span className="richer-cell-muted">{row.deal.customerGroupName ?? row.deal.customerName ?? "待补客户集团"} · {row.deal.category}</span></td>
+                  <td><strong>{row.deal.code}</strong><br /><span className="richer-cell-muted">{dealBusinessPath(boot, row.deal)}</span><br /><TextAction onClick={(event) => { event.stopPropagation(); onNavigateToBusinessDeal(row.deal, "overview"); }}>进入业务</TextAction></td>
                   <td>{labelOfOwner(boot, row.deal.ownerAuthUserId)}</td>
                   <td><strong>{purchaseCount} / {saleCount}</strong><br /><span className="richer-cell-muted">{purchaseCount && saleCount ? "有效采销合同已配对" : "待补有效合同"}</span></td>
                   <td>{executions.length ? <><Status tone="positive">执行中</Status><br /><span className="richer-cell-muted">{executions.length} 条订单</span></> : <Status tone="warning">待启动</Status>}</td>
@@ -2673,12 +2873,14 @@ function ContractsView({
   boot,
   viewMode,
   onViewModeChange,
+  onNavigateToBusinessDeal,
   onOpen,
   onReload,
 }: {
   boot: Bootstrap;
   viewMode: ContractViewMode;
   onViewModeChange: (view: ContractViewMode) => void;
+  onNavigateToBusinessDeal: (deal: TradeDeal, tab: BusinessMapTab) => void;
   onOpen: (selection: Selection) => void;
   onReload: () => void;
 }) {
@@ -2686,13 +2888,14 @@ function ContractsView({
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("all");
   const [direction, setDirection] = useState("all");
+  const [businessPortfolioFilter, setBusinessPortfolioFilter] = useState("all");
   const [groupBy, setGroupBy] = useState<ContractGroupBy>("none");
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => new Set());
   const [actionMenu, setActionMenu] = useState<{ contract: LegalContract; anchor: HTMLElement; left: number; top: number } | null>(null);
   const actionMenuRef = useRef<HTMLDivElement | null>(null);
   const { confirm, confirmDialog } = useConfirmDialog();
   const deferred = useDeferredValue(query.trim().toLowerCase());
-  const rows = useMemo(() => boot.legalContracts.filter((row) => (!deferred || `${row.contractNumber} ${labelOfDeal(boot.deals, row.dealId)} ${labelOfContractProducts(boot.products, row, boot.deals)} ${labelOfParty(boot.parties, row.partyId)} ${labelOfOwnEntity(boot.ownEntities, row.ownEntityId)}`.toLowerCase().includes(deferred)) && (status === "all" || row.status === status) && (direction === "all" || row.direction === direction)), [boot.deals, boot.legalContracts, boot.ownEntities, boot.parties, boot.products, deferred, direction, status]);
+  const rows = useMemo(() => boot.legalContracts.filter((row) => { const deal = boot.deals.find((item) => item.id === row.dealId); return (!deferred || `${row.contractNumber} ${labelOfDeal(boot.deals, row.dealId)} ${labelOfContractProducts(boot.products, row, boot.deals)} ${labelOfParty(boot.parties, row.partyId)} ${labelOfOwnEntity(boot.ownEntities, row.ownEntityId)}`.toLowerCase().includes(deferred)) && (status === "all" || row.status === status) && (direction === "all" || row.direction === direction) && (businessPortfolioFilter === "all" || deal?.businessPortfolioId === businessPortfolioFilter); }), [boot.deals, boot.legalContracts, boot.ownEntities, boot.parties, boot.products, businessPortfolioFilter, deferred, direction, status]);
   const groups = useMemo<ContractLedgerGroup[]>(() => {
     if (groupBy === "none") return [];
     const dealsById = new Map(boot.deals.map((deal) => [deal.id, deal]));
@@ -2909,6 +3112,7 @@ function ContractsView({
           <SearchField ariaLabel="搜索合同" placeholder="搜索合同编号、业务或相对方" value={query} onValueChange={setQuery} />
           <SelectField label="状态" options={[{ value: "all", label: "全部状态" }, { value: "draft", label: "草稿" }, { value: "effective", label: "生效" }, { value: "terminated", label: "已终止" }, { value: "expired", label: "已到期" }, { value: "archived", label: "已归档" }]} value={status} onChange={setStatus} sortOptions={false} />
           <SelectField label="方向" options={[{ value: "all", label: "全部方向" }, { value: "purchase", label: "上游合同" }, { value: "sale", label: "下游合同" }]} value={direction} onChange={setDirection} sortOptions={false} />
+          <SelectField label="业务组" options={businessPortfolioFilterOptions(boot)} emptyLabel="全部业务组" value={businessPortfolioFilter === "all" ? "" : businessPortfolioFilter} onChange={(value) => setBusinessPortfolioFilter(value || "all")} sortOptions={false} />
           <SelectField label="分组方式" options={CONTRACT_GROUP_OPTIONS} value={groupBy} onChange={(value) => setGroupBy(value as ContractGroupBy)} sortOptions={false} />
         </div>
         <Table label="合同台账">
@@ -2956,7 +3160,7 @@ function ContractsView({
               tabIndex={canOpenActions ? 0 : undefined}
             >
               <td><strong>{row.contractNumber}</strong><br /><span className="richer-cell-muted">更新于 {formatBusinessDate(row.updatedAt)}</span></td>
-              <td>{labelOfDeal(boot.deals, row.dealId)}<br /><span className="richer-cell-muted">产品：{labelOfContractProducts(boot.products, row, boot.deals)}</span></td>
+              <td>{(() => { const deal = boot.deals.find((item) => item.id === row.dealId); return deal ? <>{dealBusinessPath(boot, deal)}<br /><TextAction onClick={() => onNavigateToBusinessDeal(deal, "contracts")}>进入业务</TextAction><br /><span className="richer-cell-muted">产品：{labelOfContractProducts(boot.products, row, boot.deals)}</span></> : labelOfDeal(boot.deals, row.dealId); })()}</td>
               <td>{labelOfOwnEntity(boot.ownEntities, row.ownEntityId)}<br /><span className="richer-cell-muted">{labelOfParty(boot.parties, row.partyId)}</span></td>
               <td>{row.direction === "purchase" ? "采购合同" : "销售合同"}</td>
               <td>{links.length ? <ul className="richer-evidence-list">{links.map((link) => {
@@ -2983,14 +3187,21 @@ function ContractsView({
 }
 function SettlementsView({
   boot,
+  onNavigateToBusinessDeal,
   onOpen,
   onReload,
 }: {
   boot: Bootstrap;
+  onNavigateToBusinessDeal: (deal: TradeDeal, tab: BusinessMapTab) => void;
   onOpen: (selection: Selection) => void;
   onReload: () => void;
 }) {
   const writable = boot.capabilities.settle;
+  const [query, setQuery] = useState("");
+  const [businessPortfolioId, setBusinessPortfolioId] = useState("");
+  const deferredQuery = useDeferredValue(query.trim().toLowerCase());
+  const dealsById = useMemo(() => new Map(boot.deals.map((deal) => [deal.id, deal])), [boot.deals]);
+  const periods = useMemo(() => boot.settlementPeriods.filter((period) => { const deal = dealsById.get(period.dealId); return (!businessPortfolioId || deal?.businessPortfolioId === businessPortfolioId) && (!deferredQuery || `${deal ? dealBusinessPath(boot, deal) : period.dealId} ${period.periodStart} ${period.periodEnd}`.toLowerCase().includes(deferredQuery)); }), [boot, businessPortfolioId, dealsById, deferredQuery]);
   return (
     <Stack>
       <Panel title={writable ? "上下游对账规则" : "上下游对账进度"}>
@@ -3007,6 +3218,7 @@ function SettlementsView({
         title="对账单周期"
         hint="应收、应付分别建期；每期可附多份资料"
       >
+        <div className="richer-filters"><SearchField ariaLabel="搜索对账" placeholder="搜索业务路径或期间" value={query} onValueChange={setQuery} /><SelectField label="业务组" emptyLabel="全部业务组" options={businessPortfolioFilterOptions(boot)} value={businessPortfolioId} onChange={setBusinessPortfolioId} sortOptions={false} /></div>
         <Table label="结算周期">
           <thead>
             <tr>
@@ -3019,17 +3231,17 @@ function SettlementsView({
             </tr>
           </thead>
           <tbody>
-            {boot.settlementPeriods.length === 0 ? (
+            {periods.length === 0 ? (
               <TableEmptyState
                 colSpan={6}
                 title="暂无结算周期"
                 message={writable ? "按合同和应收/应付方向建立期间。" : "暂无本人业务的结算周期。"}
               />
-            ) : boot.settlementPeriods.map((row) => {
+            ) : periods.map((row) => {
               const currency = boot.deals.find((deal) => deal.id === row.dealId)?.currency;
               return (
               <tr key={row.id}>
-                <td>{labelOfDeal(boot.deals, row.dealId)}<br /><span className="richer-cell-muted">{row.contractId ? boot.legalContracts.find((contract) => contract.id === row.contractId)?.contractNumber ?? "合同已不可见" : "历史对账（未关联合同）"}</span></td>
+                <td>{(() => { const deal = boot.deals.find((item) => item.id === row.dealId); return deal ? <>{dealBusinessPath(boot, deal)}<br /><TextAction onClick={() => onNavigateToBusinessDeal(deal, "settlements")}>进入业务</TextAction><br /><span className="richer-cell-muted">{row.contractId ? boot.legalContracts.find((contract) => contract.id === row.contractId)?.contractNumber ?? "合同已不可见" : "历史对账（未关联合同）"}</span></> : labelOfDeal(boot.deals, row.dealId); })()}</td>
                 <td>{row.direction === "receivable" ? "下游对账（应收）" : "上游对账（应付）"}</td>
                 <td>
                   {row.periodStart} 至 {row.periodEnd}
@@ -3325,6 +3537,7 @@ function emptyWorkflowForm(): Record<string, string> {
     productName: "",
     productId: "",
     customerGroupId: "",
+    businessPortfolioId: "",
     customerPartyId: "",
     productCategoryId: "",
     specification: "",
@@ -3510,8 +3723,10 @@ function WorkflowModal({
     setRecognitionIdentitySelections({ first: "", second: "" });
     const next = emptyWorkflowForm();
     if (selection.party) Object.assign(next, { name: selection.party.name, taxId: selection.party.taxId ?? "", customerGroupId: selection.party.customerGroupId ?? "", contactName: selection.party.contactName ?? "", contactPhone: selection.party.contactPhone ?? "", partyStatus: selection.party.status });
-    if (selection.customerGroup) Object.assign(next, { name: selection.customerGroup.name, masterStatus: selection.customerGroup.status });
-    if (selection.deal) Object.assign(next, { dealId: selection.deal.id, customerGroupId: selection.deal.customerGroupId ?? "", productId: selection.deal.productId ?? "", ownerAuthUserId: selection.deal.ownerAuthUserId });
+    if (selection.customerGroup) Object.assign(next, { customerGroupId: selection.customerGroup.id });
+    if (selection.customerGroup && (selection.kind === "customerGroup" || selection.kind === "customerGroupEdit")) Object.assign(next, { name: selection.customerGroup.name, masterStatus: selection.customerGroup.status });
+    if (selection.businessPortfolio) Object.assign(next, { customerGroupId: selection.businessPortfolio.customerGroupId, businessPortfolioId: selection.businessPortfolio.id, name: selection.businessPortfolio.name, masterStatus: selection.businessPortfolio.status });
+    if (selection.deal) Object.assign(next, { dealId: selection.deal.id, customerGroupId: selection.deal.customerGroupId ?? "", businessPortfolioId: selection.deal.businessPortfolioId ?? "", productId: selection.deal.productId ?? "", ownerAuthUserId: selection.deal.ownerAuthUserId });
     if (selection.contractDirection) Object.assign(next, { contractDirection: selection.contractDirection });
     if (selection.ownEntity) Object.assign(next, { name: selection.ownEntity.name, shortName: selection.ownEntity.shortName ?? "", taxId: selection.ownEntity.taxId ?? "", masterStatus: selection.ownEntity.status });
     if (selection.category) Object.assign(next, { category: selection.category.name, masterStatus: selection.category.status });
@@ -3535,6 +3750,7 @@ function WorkflowModal({
     }
     if (selection.kind === "document" && selection.contract) Object.assign(next, { linkedType: "legal_contract", linkedId: selection.contract.id });
     if (selection.kind === "document" && selection.period) Object.assign(next, { linkedType: "settlement_period", linkedId: selection.period.id });
+    if (selection.kind === "document" && selection.deal) Object.assign(next, { linkedType: "trade_deal", linkedId: selection.deal.id });
     setForm(next);
     setContractDrafts({ purchase: { ...next, dealId: selection.deal?.id ?? "", contractDirection: "purchase" }, sale: { ...next, dealId: selection.deal?.id ?? "", contractDirection: "sale" } });
     const contractDealProductId = selection.contract
@@ -3575,7 +3791,7 @@ function WorkflowModal({
     setNewOwnEntityTaxId("");
     setRecognitionCreateTarget(null);
     setRecognitionCreateKey(null);
-  }, [boot.categories, boot.deals, boot.documents, boot.legalContracts, boot.parties, boot.products, selection.kind, selection.contractDirection, selection.settlementDirection, selection.settlementStartDate, selection.settlementEndDate, selection.period, selection.deal, selection.party, selection.customerGroup, selection.ownEntity, selection.category, selection.product, selection.contract, selection.contractLink, selection.executionBasis, selection.otherCost]);
+  }, [boot.categories, boot.deals, boot.documents, boot.legalContracts, boot.parties, boot.products, selection.kind, selection.contractDirection, selection.settlementDirection, selection.settlementStartDate, selection.settlementEndDate, selection.period, selection.deal, selection.party, selection.customerGroup, selection.businessPortfolio, selection.ownEntity, selection.category, selection.product, selection.contract, selection.contractLink, selection.executionBasis, selection.otherCost]);
   if (!selection.kind) return null;
   const set = (name: string) => (value: string) =>
     setForm((current) => ({ ...current, [name]: value }));
@@ -3590,6 +3806,9 @@ function WorkflowModal({
     .filter((row) => row.status === "active" && row.roles.includes("supplier"))
     .map((row) => ({ value: row.id, label: row.name }));
   const customerGroupOptions = customerGroups.filter((row) => row.status === "active" || row.id === selection.customerGroup?.id).map((row) => ({ value: row.id, label: row.name }));
+  const businessPortfolioOptions = boot.businessPortfolios
+    .filter((row) => row.customerGroupId === form.customerGroupId && (row.status === "active" || row.id === selection.deal?.businessPortfolioId))
+    .map((row) => ({ value: row.id, label: row.name }));
   const carrierOptions = parties
     .filter((row) => row.status === "active" && row.roles.includes("carrier"))
     .map((row) => ({ value: row.id, label: row.name }));
@@ -4279,11 +4498,17 @@ function WorkflowModal({
         if (selection.kind === "productEdit" && selection.product) await richerApi.updateProduct(selection.product.id, { ...payload, status: form.masterStatus as Product["status"] });
         else await richerApi.createProduct(payload);
       }
+      if (selection.kind === "businessPortfolio" || selection.kind === "businessPortfolioEdit") {
+        if (!required("name", "customerGroupId")) throw new ApiError("请选择客户集团并填写业务组名称。", 400);
+        if (selection.kind === "businessPortfolioEdit" && selection.businessPortfolio) await richerApi.updateBusinessPortfolio(selection.businessPortfolio.id, { name: form.name, status: form.masterStatus as BusinessPortfolio["status"] });
+        else await richerApi.createBusinessPortfolio({ customerGroupId: form.customerGroupId, name: form.name });
+      }
       if (selection.kind === "deal") {
-        if (!required("customerGroupId", "productId") || (boot.capabilities.assignDealOwners && !required("ownerAuthUserId")))
-          throw new ApiError("请选择客户集团、品名和业务负责人。", 400);
+        if (!required("customerGroupId", "productId") || (boot.businessPortfoliosSupported && !required("businessPortfolioId")) || (boot.capabilities.assignDealOwners && !required("ownerAuthUserId")))
+          throw new ApiError("请选择客户集团、业务组、品名和业务负责人。", 400);
         await richerApi.createDeal({
           customerGroupId: form.customerGroupId,
+          ...(form.businessPortfolioId ? { businessPortfolioId: form.businessPortfolioId } : {}),
           productId: form.productId,
           ownerAuthUserId: boot.capabilities.assignDealOwners
             ? form.ownerAuthUserId
@@ -4296,6 +4521,7 @@ function WorkflowModal({
           throw new ApiError("请完整填写可编辑的业务信息。", 400);
         await richerApi.updateDeal(selection.deal.id, {
           ...(needsCustomerBinding ? { customerGroupId: form.customerGroupId } : {}),
+          ...(form.businessPortfolioId ? { businessPortfolioId: form.businessPortfolioId } : {}),
           productId: form.productId,
           ...(boot.capabilities.assignDealOwners ? { ownerAuthUserId: form.ownerAuthUserId } : {}),
         });
@@ -4537,6 +4763,8 @@ function WorkflowModal({
     partyEdit: "编辑往来单位",
     customerGroup: "新增客户集团",
     customerGroupEdit: "编辑客户集团",
+    businessPortfolio: "新增业务组",
+    businessPortfolioEdit: "编辑业务组",
     ownEntity: "新增主体",
     ownEntityEdit: "编辑主体",
     category: "新增品类",
@@ -4625,6 +4853,16 @@ function WorkflowModal({
             </FormGrid>
           </Stack>
         ) : null}
+        {selection.kind === "businessPortfolio" || selection.kind === "businessPortfolioEdit" ? (
+          <Stack compact>
+            <p className="richer-guidance">业务组只用于管理聚合；合同、订单、对账和资料必须归属具体子业务。</p>
+            <FormGrid>
+              {selection.businessPortfolio || selection.customerGroup ? <DisplayField label="客户集团" value={selection.customerGroup?.name ?? customerGroups.find((group) => group.id === selection.businessPortfolio?.customerGroupId)?.name ?? "客户集团"} /> : <SelectField label="客户集团" required options={customerGroupOptions} value={form.customerGroupId} onChange={set("customerGroupId")} />}
+              <Field label="业务组名称" required value={form.name} onChange={set("name")} />
+              {selection.kind === "businessPortfolioEdit" ? <SelectField label="状态" options={[{ value: "active", label: "进行中" }, { value: "archived", label: "已归档" }]} value={form.masterStatus} onChange={set("masterStatus")} sortOptions={false} /> : null}
+            </FormGrid>
+          </Stack>
+        ) : null}
         {selection.kind === "ownEntity" || selection.kind === "ownEntityEdit" ? <FormGrid><Field label="主体名称" required value={form.name} onChange={set("name")} /><Field label="主体简称" value={form.shortName} onChange={set("shortName")} /><Field label="统一社会信用代码 / 税号" value={form.taxId} onChange={set("taxId")} />{selection.kind === "ownEntityEdit" ? <SelectField label="状态" options={[{ value: "active", label: "启用" }, { value: "inactive", label: "停用" }]} value={form.masterStatus} onChange={set("masterStatus")} sortOptions={false} /> : null}</FormGrid> : null}
         {selection.kind === "category" || selection.kind === "categoryEdit" ? <FormGrid><Field label="品类名称" required value={form.category} onChange={set("category")} />{selection.kind === "categoryEdit" ? <SelectField label="状态" options={[{ value: "active", label: "启用" }, { value: "inactive", label: "停用" }]} value={form.masterStatus} onChange={set("masterStatus")} sortOptions={false} /> : null}</FormGrid> : null}
         {selection.kind === "product" || selection.kind === "productEdit" ? <Stack compact>{selection.kind === "productEdit" ? <DisplayField label="产品编号" value={form.productCode} hint="自动生成，不可修改" /> : <p className="richer-guidance">保存后生成产品编号；计量单位在每份合同中维护。</p>}<FormGrid><Field label="品名" required value={form.productName} onChange={set("productName")} /><SelectField label="所属品类" required options={productCategoryOptions} value={form.productCategoryId} onChange={(value) => { set("productCategoryId")(value); setAddingCategory(false); }} sortOptions={false} createAction={boot.capabilities.manageMasterData ? { label: "新增品类", onSelect: () => setAddingCategory(true) } : undefined} /><Field label="规格型号" value={form.specification} onChange={set("specification")} />{selection.kind === "productEdit" ? <SelectField label="状态" options={[{ value: "active", label: "启用" }, { value: "inactive", label: "停用" }]} value={form.masterStatus} onChange={set("masterStatus")} sortOptions={false} /> : null}</FormGrid></Stack> : null}
@@ -4633,9 +4871,10 @@ function WorkflowModal({
           <div className="richer-deal-form-sections">
             <fieldset className="richer-form-section">
               <legend>客户与产品</legend>
-              <p className="richer-guidance">{selection.kind === "dealEdit" ? selection.deal?.customerGroupId ? "客户集团不可更换；销售合同可选择集团内往来单位。" : "历史业务未绑定集团；管理员或财务可补绑，编码不变。" : "保存后生成业务编号；签约主体在销售合同中选择。"}</p>
+              <p className="richer-guidance">{selection.kind === "dealEdit" && !selection.deal?.customerGroupId ? "历史业务未绑定集团；管理员或财务可补绑，编码不变。" : selection.kind === "dealEdit" ? "业务可在同一客户集团的进行中业务组之间调整；销售合同可选择集团内往来单位。" : "保存后生成业务编号；签约主体在销售合同中选择。"}</p>
               <FormGrid>
-                {selection.kind === "dealEdit" && selection.deal?.customerGroupId ? <DisplayField label="客户集团" value={selection.deal.customerGroupName ?? "已绑定客户集团"} hint="决定业务编码，不可修改" /> : selection.kind === "dealEdit" && !boot.capabilities.manageMasterData ? <DisplayField label="客户集团" value="历史业务未绑定客户集团" hint="联系管理员或财务补绑" /> : <SelectField label="客户集团" required options={customerGroupOptions} value={form.customerGroupId} onChange={(value) => { set("customerGroupId")(value); setAddingCustomerGroup(false); }} createAction={boot.capabilities.createCustomers ? { label: "新增客户集团", onSelect: () => setAddingCustomerGroup(true) } : undefined} />}
+                {selection.deal?.customerGroupId ? <DisplayField label="客户集团" value={selection.deal.customerGroupName ?? "已绑定客户集团"} hint="业务组必须属于该集团" /> : <SelectField label="客户集团" required options={customerGroupOptions} value={form.customerGroupId} onChange={(value) => { set("customerGroupId")(value); set("businessPortfolioId")(""); setAddingCustomerGroup(false); }} createAction={boot.capabilities.createCustomers ? { label: "新增客户集团", onSelect: () => setAddingCustomerGroup(true) } : undefined} />}
+                {boot.businessPortfoliosSupported ? <SelectField label="业务组" required options={businessPortfolioOptions} value={form.businessPortfolioId} onChange={set("businessPortfolioId")} sortOptions={false} /> : null}
                 <SelectField label="品名" required options={productOptions} value={form.productId} onChange={(value) => { set("productId")(value); setAddingProduct(false); }} sortOptions={false} createAction={boot.capabilities.createProducts ? { label: "新增产品", onSelect: () => { setAddingPartyRole(null); setAddingProduct(true); } } : undefined} />
                 <DisplayField label="品类" value={selectedProductCategory?.name ?? "选择品名后自动带出"} />
               </FormGrid>

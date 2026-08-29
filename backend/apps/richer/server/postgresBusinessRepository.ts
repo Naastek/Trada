@@ -1,8 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto'
 import pg, { type Pool, type PoolClient, type QueryResultRow } from 'pg'
 
-import type { ConfirmSettlementInput, ContractEvidenceDocumentInput, ContractMainDocumentInput, CreateContractAmountItemInput, CreateContractLegalEventInput, CreateContractLinkInput, CreateExecutionInput, CreateFreightInput, CreateLegalContractInput, CreateOtherCostInput, CreatePartyInput, CreateProductInput, CreateSettlementPeriodInput, CreateTradeDealInput, CustomerGroupInput, CustomerTitleInput, DealTermsInput, ExecutionBasisInput, InsertDocumentInput, OwnEntityInput, ReconcileOtherCostInput, ReviseLegalContractInput, RicherBusinessRepository, UpdateDraftLegalContractInput, UpdatePartyInput, UpdateProductInput, UpdateTradeDealInput } from './businessRepository.js'
-import type { AuditEvent, Category, ContractAmountItem, ContractLegalEvent, ContractLink, Currency, CustomerGroup, CustomerTitle, Execution, ExecutionBasis, FreightOrder, LegalContract, OtherCostEntry, OtherCostItem, OwnEntity, Party, PriceInterval, Product, ReportingFilters, ReportingSummary, RicherActor, RicherDocument, SettlementDirection, SettlementPeriod, TradeDeal } from './domain.js'
+import type { BusinessPortfolioInput, ConfirmSettlementInput, ContractEvidenceDocumentInput, ContractMainDocumentInput, CreateContractAmountItemInput, CreateContractLegalEventInput, CreateContractLinkInput, CreateExecutionInput, CreateFreightInput, CreateLegalContractInput, CreateOtherCostInput, CreatePartyInput, CreateProductInput, CreateSettlementPeriodInput, CreateTradeDealInput, CustomerGroupInput, CustomerTitleInput, DealTermsInput, ExecutionBasisInput, InsertDocumentInput, OwnEntityInput, ReconcileOtherCostInput, ReviseLegalContractInput, RicherBusinessRepository, UpdateBusinessPortfolioInput, UpdateDraftLegalContractInput, UpdatePartyInput, UpdateProductInput, UpdateTradeDealInput } from './businessRepository.js'
+import type { AuditEvent, BusinessPortfolio, Category, ContractAmountItem, ContractLegalEvent, ContractLink, Currency, CustomerGroup, CustomerTitle, Execution, ExecutionBasis, FreightOrder, LegalContract, OtherCostEntry, OtherCostItem, OwnEntity, Party, PriceInterval, Product, ReportingFilters, ReportingSummary, RicherActor, RicherDocument, SettlementDirection, SettlementPeriod, TradeDeal } from './domain.js'
 import { assertContractExecutableOn, deriveContractLifecycle, priceIntervalAppliesOn } from './contractLifecycle.js'
 import { allocateMoneyByWeights, DecimalValue, sumDecimals } from './decimal.js'
 import { HttpError } from './httpError.js'
@@ -576,6 +576,8 @@ type DealRow = QueryResultRow & {
   category: string
   customer_group_id: string | null
   customer_group_name: string | null
+  business_portfolio_id: string | null
+  business_portfolio_name: string | null
   customer_party_id: string | null
   customer_name: string | null
   owner_auth_user_id: string
@@ -618,7 +620,7 @@ async function loadDeals(queryable: Queryable, actor: RicherActor, id?: string) 
     params.push(actor.authUserId)
     where += ` and td.owner_auth_user_id=$${params.length}`
   }
-  const deals = (await queryable.query<DealRow>(`select td.*,c.name category,p.name product_name,cg.name customer_group_name,customer.name customer_name from trade_deals td join categories c on c.id=td.category_id left join products p on p.id=td.product_id left join customer_groups cg on cg.id=td.customer_group_id left join parties customer on customer.id=td.customer_party_id${where} order by td.created_at desc`, params)).rows
+  const deals = (await queryable.query<DealRow>(`select td.*,c.name category,p.name product_name,cg.name customer_group_name,bp.name business_portfolio_name,customer.name customer_name from trade_deals td join categories c on c.id=td.category_id left join products p on p.id=td.product_id left join customer_groups cg on cg.id=td.customer_group_id left join business_portfolios bp on bp.id=td.business_portfolio_id left join parties customer on customer.id=td.customer_party_id${where} order by td.created_at desc`, params)).rows
   if (deals.length === 0) return []
   const ids = deals.map(deal => deal.id)
   const terms = (await queryable.query<TermsRow>('select * from deal_terms_versions where deal_id=any($1::text[]) order by deal_id,version', [ids])).rows
@@ -634,6 +636,8 @@ async function loadDeals(queryable: Queryable, actor: RicherActor, id?: string) 
       category: deal.category,
       customerGroupId: deal.customer_group_id,
       customerGroupName: deal.customer_group_name,
+      businessPortfolioId: deal.business_portfolio_id,
+      businessPortfolioName: deal.business_portfolio_name,
       customerPartyId: deal.customer_party_id,
       customerName: deal.customer_name,
       ownerAuthUserId: deal.owner_auth_user_id,
@@ -858,7 +862,7 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
     return withTransaction(this.pool, async client => {
       if (!(await client.query('select 1 from customer_groups where id=$1 for update', [id])).rowCount) throw new HttpError(404, '客户集团不存在')
       if (!['active', 'inactive'].includes(input.status)) throw new HttpError(400, '客户集团状态无效')
-      if (input.status === 'inactive' && (await client.query("select 1 from parties where customer_group_id=$1 and status='active' union all select 1 from trade_deals where customer_group_id=$1 and status='active' limit 1", [id])).rowCount) throw new HttpError(409, '客户集团仍有关联的启用往来单位或进行中业务，不能停用')
+      if (input.status === 'inactive' && (await client.query("select 1 from parties where customer_group_id=$1 and status='active' union all select 1 from business_portfolios where customer_group_id=$1 and status='active' union all select 1 from trade_deals where customer_group_id=$1 and status='active' limit 1", [id])).rowCount) throw new HttpError(409, '客户集团仍有关联的启用往来单位、启用业务组或进行中业务，不能停用')
       try { await client.query('update customer_groups set name=$2,status=$3,updated_at=now() where id=$1', [id, required(input.name, '客户集团名称'), input.status]) }
       catch (error) { if ((error as { code?: string }).code === '23505') throw new HttpError(409, '客户集团名称已存在'); throw error }
       await audit(client, actor, 'customer_group.updated', 'customer_group', id)
@@ -869,9 +873,49 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
   async deleteCustomerGroup(id: string, actor: RicherActor) {
     return withTransaction(this.pool, async client => {
       if (!(await client.query('select 1 from customer_groups where id=$1 for update', [id])).rowCount) throw new HttpError(404, '客户集团不存在')
-      if ((await client.query('select 1 from parties where customer_group_id=$1 union all select 1 from trade_deals where customer_group_id=$1 limit 1', [id])).rowCount) throw new HttpError(409, '客户集团已有往来单位或业务引用，不能删除')
+      if ((await client.query('select 1 from parties where customer_group_id=$1 union all select 1 from business_portfolios where customer_group_id=$1 union all select 1 from trade_deals where customer_group_id=$1 limit 1', [id])).rowCount) throw new HttpError(409, '客户集团已有往来单位、业务组或业务引用，不能删除')
       await client.query('delete from customer_groups where id=$1', [id])
       await audit(client, actor, 'customer_group.deleted', 'customer_group', id)
+    })
+  }
+  async listBusinessPortfolios(actor: RicherActor) {
+    const scope = actor.role === 'sales' ? ' and td.owner_auth_user_id=$1' : ''
+    const visibility = actor.role === 'sales' ? `where exists(select 1 from trade_deals visible_td where visible_td.business_portfolio_id=bp.id and visible_td.owner_auth_user_id=$1)
+       or (bp.created_by_auth_user_id=$1 and not exists(select 1 from trade_deals any_td where any_td.business_portfolio_id=bp.id))` : ''
+    const params = actor.role === 'sales' ? [actor.authUserId] : []
+    const rows = (await this.pool.query<QueryResultRow & {
+      id: string; customer_group_id: string; customer_group_name: string; name: string; status: BusinessPortfolio['status']; created_by_auth_user_id: string; deal_count: number; active_deal_count: number; created_at: Date; updated_at: Date
+    }>(`select bp.*,cg.name customer_group_name,count(td.id)::int deal_count,count(td.id) filter(where td.status='active')::int active_deal_count
+       from business_portfolios bp join customer_groups cg on cg.id=bp.customer_group_id
+       left join trade_deals td on td.business_portfolio_id=bp.id${scope}
+       ${visibility}
+       group by bp.id,cg.name order by bp.name,bp.id`, params)).rows
+    return rows.map((row): BusinessPortfolio => ({ id: row.id, customerGroupId: row.customer_group_id, customerGroupName: row.customer_group_name, name: row.name, status: row.status, createdByAuthUserId: row.created_by_auth_user_id, dealCount: row.deal_count, activeDealCount: row.active_deal_count, createdAt: nowIso(row.created_at), updatedAt: nowIso(row.updated_at) }))
+  }
+  async createBusinessPortfolio(input: BusinessPortfolioInput, actor: RicherActor) {
+    return withTransaction(this.pool, async client => {
+      const customerGroupId = required(input.customerGroupId, '客户集团', 120)
+      const customerGroup = (await client.query<{ name: string }>("select name from customer_groups where id=$1 and status='active' for update", [customerGroupId])).rows[0]
+      if (!customerGroup) throw new HttpError(400, '请选择启用的客户集团')
+      const id = randomUUID()
+      try { await client.query('insert into business_portfolios(id,customer_group_id,name,created_by_auth_user_id) values($1,$2,$3,$4)', [id, customerGroupId, required(input.name, '业务组名称'), actor.authUserId]) }
+      catch (error) { if ((error as { code?: string }).code === '23505') throw new HttpError(409, '该客户集团下业务组名称已存在'); throw error }
+      await audit(client, actor, 'business_portfolio.created', 'business_portfolio', id)
+      const row = (await client.query<{ name: string; status: BusinessPortfolio['status']; created_at: Date; updated_at: Date }>('select name,status,created_at,updated_at from business_portfolios where id=$1', [id])).rows[0]!
+      return { id, customerGroupId, customerGroupName: customerGroup.name, name: row.name, status: row.status, createdByAuthUserId: actor.authUserId, dealCount: 0, activeDealCount: 0, createdAt: nowIso(row.created_at), updatedAt: nowIso(row.updated_at) }
+    })
+  }
+  async updateBusinessPortfolio(id: string, input: UpdateBusinessPortfolioInput, actor: RicherActor) {
+    return withTransaction(this.pool, async client => {
+      const current = (await client.query<{ customer_group_id: string; customer_group_name: string; customer_group_status: CustomerGroup['status']; created_by_auth_user_id: string; created_at: Date }>('select bp.customer_group_id,cg.name customer_group_name,cg.status customer_group_status,bp.created_by_auth_user_id,bp.created_at from business_portfolios bp join customer_groups cg on cg.id=bp.customer_group_id where bp.id=$1 for update of cg,bp', [id])).rows[0]
+      if (!current) throw new HttpError(404, '业务组不存在')
+      if (!['active', 'archived'].includes(input.status)) throw new HttpError(400, '业务组状态无效')
+      if (input.status === 'active' && current.customer_group_status !== 'active') throw new HttpError(409, '停用客户集团下的业务组不能启用')
+      try { await client.query('update business_portfolios set name=$2,status=$3,updated_at=now() where id=$1', [id, required(input.name, '业务组名称'), input.status]) }
+      catch (error) { if ((error as { code?: string }).code === '23505') throw new HttpError(409, '该客户集团下业务组名称已存在'); throw error }
+      await audit(client, actor, 'business_portfolio.updated', 'business_portfolio', id)
+      const row = (await client.query<{ name: string; status: BusinessPortfolio['status']; updated_at: Date; deal_count: number; active_deal_count: number }>(`select bp.name,bp.status,bp.updated_at,count(td.id)::int deal_count,count(td.id) filter(where td.status='active')::int active_deal_count from business_portfolios bp left join trade_deals td on td.business_portfolio_id=bp.id where bp.id=$1 group by bp.id`, [id])).rows[0]!
+      return { id, customerGroupId: current.customer_group_id, customerGroupName: current.customer_group_name, name: row.name, status: row.status, createdByAuthUserId: current.created_by_auth_user_id, dealCount: row.deal_count, activeDealCount: row.active_deal_count, createdAt: nowIso(current.created_at), updatedAt: nowIso(row.updated_at) }
     })
   }
   async createParty(input: CreatePartyInput, actor: RicherActor) {
@@ -1192,9 +1236,14 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
   async createDeal(input: CreateTradeDealInput, actor: RicherActor) {
     return withTransaction(this.pool, async client => {
       const owner = actor.role === 'sales' ? actor.authUserId : required(input.ownerAuthUserId ?? actor.authUserId, '负责人')
-      const legacyGroupId = input.customerPartyId ? (await client.query<{ customer_group_id: string | null }>('select customer_group_id from parties where id=$1', [input.customerPartyId])).rows[0]?.customer_group_id : null
-      const customerGroup = (await client.query<{ id: string; name: string }>("select id,name from customer_groups where id=$1 and status='active' for update", [required(input.customerGroupId ?? legacyGroupId ?? '', '客户集团')])).rows[0]
-      if (!customerGroup) throw new HttpError(400, '请选择启用的客户集团')
+      const portfolio = (await client.query<{ id: string; name: string; customer_group_id: string; customer_group_name: string }>("select bp.id,bp.name,bp.customer_group_id,cg.name customer_group_name from business_portfolios bp join customer_groups cg on cg.id=bp.customer_group_id where bp.id=$1 and bp.status='active' and cg.status='active' for update of bp,cg", [required(input.businessPortfolioId ?? '', '业务组', 120)])).rows[0]
+      if (!portfolio) throw new HttpError(400, '请选择启用的业务组')
+      if (input.customerGroupId && input.customerGroupId !== portfolio.customer_group_id) throw new HttpError(400, '客户集团必须与业务组归属一致')
+      if (input.customerPartyId) {
+        const legacyCustomer = (await client.query<{ customer_group_id: string | null }>("select p.customer_group_id from parties p join party_roles pr on pr.party_id=p.id and pr.role='customer' where p.id=$1 and p.status='active'", [input.customerPartyId])).rows[0]
+        if (!legacyCustomer || legacyCustomer.customer_group_id !== portfolio.customer_group_id) throw new HttpError(400, '客户往来单位必须属于业务组的客户集团')
+      }
+      const customerGroup = { id: portfolio.customer_group_id, name: portfolio.customer_group_name }
       const prefix = dealCodePrefix(new Date(), customerGroup.name)
       await client.query('select pg_advisory_xact_lock(hashtextextended($1,0))', [`richer:deal-code:${prefix}`])
       const code = nextDealCode(
@@ -1217,7 +1266,7 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
       if (legacy && legacy.start > legacy.end) throw new HttpError(400, '执行结束日期不能早于开始日期')
       if (legacy && !['CNY', 'USD', 'HKD', 'EUR'].includes(legacy.currency)) throw new HttpError(400, '币种无效')
       try {
-        await client.query('insert into trade_deals(id,code,category_id,product_id,customer_group_id,owner_auth_user_id,committed_quantity,execution_start_date,execution_end_date,currency,current_terms_version) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)', [id, code, product.category_id, product.id, customerGroup.id, owner, legacy?.quantity ?? null, legacy?.start ?? null, legacy?.end ?? null, legacy?.currency ?? null, legacy ? 1 : 0])
+        await client.query('insert into trade_deals(id,code,category_id,product_id,customer_group_id,business_portfolio_id,owner_auth_user_id,committed_quantity,execution_start_date,execution_end_date,currency,current_terms_version) values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)', [id, code, product.category_id, product.id, customerGroup.id, portfolio.id, owner, legacy?.quantity ?? null, legacy?.start ?? null, legacy?.end ?? null, legacy?.currency ?? null, legacy ? 1 : 0])
       } catch (error) {
         if ((error as { code?: string }).code === '23505') throw new HttpError(409, '业务编号已存在')
         throw error
@@ -1230,17 +1279,20 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
   async updateDeal(id: string, input: UpdateTradeDealInput, actor: RicherActor) {
     return withTransaction(this.pool, async client => {
       const params = actor.role === 'sales' ? [id, actor.authUserId] : [id]
-      const deal = (await client.query<DealRow>(`select td.*,c.name category,p.name product_name,cg.name customer_group_name,customer.name customer_name from trade_deals td join categories c on c.id=td.category_id left join products p on p.id=td.product_id left join customer_groups cg on cg.id=td.customer_group_id left join parties customer on customer.id=td.customer_party_id where td.id=$1${visibleSql(actor)} for update of td`, params)).rows[0]
+      const deal = (await client.query<DealRow>(`select td.*,c.name category,p.name product_name,cg.name customer_group_name,bp.name business_portfolio_name,customer.name customer_name from trade_deals td join categories c on c.id=td.category_id left join products p on p.id=td.product_id left join customer_groups cg on cg.id=td.customer_group_id left join business_portfolios bp on bp.id=td.business_portfolio_id left join parties customer on customer.id=td.customer_party_id where td.id=$1${visibleSql(actor)} for update of td`, params)).rows[0]
       if (!deal) throw new HttpError(404, '业务不存在')
       if (deal.status !== 'active') throw new HttpError(409, '只有进行中的业务可以编辑')
       let customerGroupId = deal.customer_group_id
-      if (input.customerGroupId !== undefined || input.customerPartyId !== undefined) {
-        const legacyGroupId = input.customerPartyId ? (await client.query<{ customer_group_id: string | null }>('select customer_group_id from parties where id=$1', [input.customerPartyId])).rows[0]?.customer_group_id : null
-        const requestedGroupId = required(input.customerGroupId ?? legacyGroupId ?? '', '客户集团', 120)
-        if (customerGroupId && requestedGroupId !== customerGroupId) throw new HttpError(409, '客户集团绑定业务编码后不能更换')
+      let businessPortfolioId = deal.business_portfolio_id
+      if (input.businessPortfolioId !== undefined) {
+        const portfolio = (await client.query<{ id: string; customer_group_id: string; status: BusinessPortfolio['status'] }>('select id,customer_group_id,status from business_portfolios where id=$1 for update', [required(input.businessPortfolioId, '业务组', 120)])).rows[0]
+        if (!portfolio) throw new HttpError(400, '业务组不存在')
+        const moving = portfolio.id !== deal.business_portfolio_id
+        if (moving && portfolio.status !== 'active') throw new HttpError(409, '归档业务组不能接收业务')
+        if (customerGroupId && portfolio.customer_group_id !== customerGroupId) throw new HttpError(409, '业务只能移动到同一客户集团的业务组')
         if (!customerGroupId) {
           if (actor.role !== 'admin' && actor.role !== 'finance') throw new HttpError(403, '只有管理员或财务可以为历史业务补绑客户集团')
-          if (!(await client.query("select 1 from customer_groups where id=$1 and status='active' for update", [requestedGroupId])).rowCount) throw new HttpError(400, '请选择启用的客户集团')
+          if (!(await client.query("select 1 from customer_groups where id=$1 and status='active' for update", [portfolio.customer_group_id])).rowCount) throw new HttpError(400, '请选择启用的客户集团')
           const conflict = await client.query(
             `select td.customer_party_id from trade_deals td left join parties p on p.id=td.customer_party_id where td.id=$1 and td.customer_party_id is not null and p.customer_group_id is distinct from $2
              union all
@@ -1250,11 +1302,17 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
              union all
              select dlt.party_id from deal_terms_versions dtv join deal_leg_terms dlt on dlt.terms_version_id=dtv.id left join parties p on p.id=dlt.party_id where dtv.deal_id=$1 and dlt.direction='sale' and p.customer_group_id is distinct from $2
              limit 1`,
-            [id, requestedGroupId]
+            [id, portfolio.customer_group_id]
           )
           if (conflict.rowCount) throw new HttpError(409, '所选客户集团与历史销售往来单位不一致，不能补绑')
-          customerGroupId = requestedGroupId
+          customerGroupId = portfolio.customer_group_id
         }
+        businessPortfolioId = portfolio.id
+      }
+      if (input.customerGroupId !== undefined && input.customerGroupId !== customerGroupId) throw new HttpError(400, '客户集团必须与业务组归属一致')
+      if (input.customerPartyId !== undefined) {
+        const legacyCustomer = (await client.query<{ customer_group_id: string | null }>("select p.customer_group_id from parties p join party_roles pr on pr.party_id=p.id and pr.role='customer' where p.id=$1 and p.status='active'", [input.customerPartyId])).rows[0]
+        if (!legacyCustomer || legacyCustomer.customer_group_id !== customerGroupId) throw new HttpError(400, '客户往来单位必须属于业务组的客户集团')
       }
       if (input.ownerAuthUserId !== undefined && actor.role === 'sales') throw new HttpError(403, '业务员不能更换业务负责人')
       let productId = deal.product_id
@@ -1266,7 +1324,7 @@ export class PostgresRicherBusinessRepository implements RicherBusinessRepositor
         productId = product.id
         categoryId = product.category_id
       }
-      await client.query('update trade_deals set customer_group_id=$2,product_id=$3,category_id=$4,owner_auth_user_id=$5,updated_at=now() where id=$1', [id, customerGroupId, productId, categoryId, input.ownerAuthUserId === undefined ? deal.owner_auth_user_id : required(input.ownerAuthUserId, '负责人')])
+      await client.query('update trade_deals set customer_group_id=$2,business_portfolio_id=$3,product_id=$4,category_id=$5,owner_auth_user_id=$6,updated_at=now() where id=$1', [id, customerGroupId, businessPortfolioId, productId, categoryId, input.ownerAuthUserId === undefined ? deal.owner_auth_user_id : required(input.ownerAuthUserId, '负责人')])
       await audit(client, actor, 'trade_deal.updated', 'trade_deal', id)
       return (await loadDeals(client, actor, id))[0]!
     })

@@ -21,6 +21,7 @@ describe('Richer PostgreSQL persistence contract', () => {
   const contractLinkMigration = readFileSync(fileURLToPath(new URL('../drizzle/0022_faithful_firebird.sql', import.meta.url)), 'utf8').toLowerCase()
   const contractProductsMigration = readFileSync(fileURLToPath(new URL('../drizzle/0025_busy_masque.sql', import.meta.url)), 'utf8').toLowerCase()
   const permissionOverridesMigration = readFileSync(fileURLToPath(new URL('../drizzle/0026_parallel_elektra.sql', import.meta.url)), 'utf8').toLowerCase()
+  const businessPortfolioMigration = readFileSync(fileURLToPath(new URL('../drizzle/0027_fantastic_ender_wiggin.sql', import.meta.url)), 'utf8').toLowerCase()
   const repository = readFileSync(fileURLToPath(new URL('./postgresBusinessRepository.ts', import.meta.url)), 'utf8').toLowerCase()
 
   it('uses exact numeric columns, immutable evidence tables, and indexed foreign keys', () => {
@@ -86,6 +87,19 @@ describe('Richer PostgreSQL persistence contract', () => {
     expect(permissionOverridesMigration).toContain('add column "permission_overrides" jsonb')
     expect(permissionOverridesMigration).toContain('default \'{"allow":[],"deny":[]}\'::jsonb not null')
     expect(permissionOverridesMigration).not.toMatch(/drop table|drop column|truncate |delete from|update /)
+    expect(businessPortfolioMigration).toContain('create table "business_portfolios"')
+    expect(businessPortfolioMigration).toContain('uq_business_portfolios_group_name')
+    expect(businessPortfolioMigration).toContain('uq_business_portfolios_group_id')
+    expect(businessPortfolioMigration).toContain('idx_business_portfolios_customer_group')
+    expect(businessPortfolioMigration).toContain('add column "business_portfolio_id" text')
+    expect(businessPortfolioMigration).toContain('fk_trade_deals_business_portfolio_group')
+    expect(businessPortfolioMigration).toContain('foreign key ("customer_group_id","business_portfolio_id")')
+    expect(businessPortfolioMigration).toContain('chk_trade_deals_portfolio_requires_group')
+    expect(businessPortfolioMigration).toContain('"business_portfolio_id" is null or "trade_deals"."customer_group_id" is not null')
+    expect(businessPortfolioMigration).toContain('inner join "categories"')
+    expect(businessPortfolioMigration).toContain('on conflict ("customer_group_id", "name") do nothing')
+    expect(businessPortfolioMigration).toContain('where "trade_deals"."business_portfolio_id" is null')
+    expect(businessPortfolioMigration).not.toMatch(/drop table|drop column|truncate |delete from/)
     expect([contractCommercialMigration, executionContractMigration, executionEvidenceMigration, snapshotSourceMigration, dealCustomerMigration].join('\n')).not.toMatch(/drop table|drop column|truncate /)
   })
 

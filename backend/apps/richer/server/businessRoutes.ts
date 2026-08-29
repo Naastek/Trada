@@ -4,6 +4,7 @@ import type { RicherAuthenticatedRequest } from './auth.js'
 import { requireRicherActor } from './auth.js'
 import type {
   ConfirmSettlementInput,
+  BusinessPortfolioInput,
   CreateContractAmountItemInput,
   CreateContractLegalEventInput,
   CreateExecutionInput,
@@ -19,6 +20,7 @@ import type {
   ReconcileOtherCostInput,
   RicherBusinessRepository,
   UpdateDraftLegalContractInput,
+  UpdateBusinessPortfolioInput,
   UpdatePartyInput,
   UpdateTradeDealInput,
 } from './businessRepository.js'
@@ -126,6 +128,16 @@ function parseCustomerGroup(value: unknown, requireStatus = false): CustomerGrou
   return { name: stringValue(body.name, 'name', { max: 200 })!, ...(requireStatus ? { status: enumValue(body.status, 'status', ['active', 'inactive'] as const) } : {}) }
 }
 
+function parseBusinessPortfolio(value: unknown): BusinessPortfolioInput {
+  const body = objectValue(value)
+  return { customerGroupId: stringValue(body.customerGroupId, 'customerGroupId', { max: 120 })!, name: stringValue(body.name, 'name', { max: 200 })! }
+}
+
+function parseBusinessPortfolioUpdate(value: unknown): UpdateBusinessPortfolioInput {
+  const body = objectValue(value)
+  return { name: stringValue(body.name, 'name', { max: 200 })!, status: enumValue(body.status, 'status', ['active', 'archived'] as const) }
+}
+
 function parsePartyUpdate(value: unknown): UpdatePartyInput {
   const body = objectValue(value)
   return { ...parseParty(body), status: enumValue(body.status, 'status', ['active', 'inactive'] as const) }
@@ -145,15 +157,16 @@ function parseProduct(value: unknown, requireStatus = false) {
 
 function parseDeal(value: unknown): CreateTradeDealInput {
   const body = objectValue(value)
+  const businessPortfolioId = stringValue(body.businessPortfolioId, 'businessPortfolioId', { max: 120 })!
   const customerGroupId = stringValue(body.customerGroupId, 'customerGroupId', { required: false, max: 120 })
   const customerPartyId = stringValue(body.customerPartyId, 'customerPartyId', { required: false, max: 120 })
-  if (!customerGroupId && !customerPartyId) throw new HttpError(400, 'customerGroupId 不能为空')
-  return { productId: stringValue(body.productId, 'productId', { max: 120 })!, customerGroupId, customerPartyId, ownerAuthUserId: stringValue(body.ownerAuthUserId, 'ownerAuthUserId', { required: false }) }
+  return { productId: stringValue(body.productId, 'productId', { max: 120 })!, businessPortfolioId, customerGroupId, customerPartyId, ownerAuthUserId: stringValue(body.ownerAuthUserId, 'ownerAuthUserId', { required: false }) }
 }
 
 function parseDealUpdate(value: unknown): UpdateTradeDealInput {
   const body = objectValue(value)
   const result: UpdateTradeDealInput = {}
+  if (body.businessPortfolioId !== undefined) result.businessPortfolioId = stringValue(body.businessPortfolioId, 'businessPortfolioId', { max: 120 })!
   if (body.customerGroupId !== undefined) result.customerGroupId = stringValue(body.customerGroupId, 'customerGroupId', { max: 120 })!
   if (body.customerPartyId !== undefined) result.customerPartyId = stringValue(body.customerPartyId, 'customerPartyId', { max: 120 })!
   if (body.productId !== undefined) result.productId = stringValue(body.productId, 'productId', { max: 120 })!
@@ -348,12 +361,14 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
     const actor = requireRicherActor(request)
     const manageMasterData = canManageMasterData(actor)
     const settle = canSettle(actor)
-    const [recognizeContracts, recognitionSettings] = await Promise.all([
+    const [recognizeContracts, recognitionSettings, businessPortfolios] = await Promise.all([
       recognitionIsConfigured(contractRecognizer),
       apiSettingsStore?.getStatus(),
+      repository.listBusinessPortfolios(actor),
     ])
     const manageContracts = hasRicherPermission(actor, 'contracts.manage')
-    response.json({ actor, capabilities: { manageMasterData, createCustomers: hasRicherPermission(actor, 'master_data.customer_groups.create'), createParties: hasRicherPermission(actor, 'master_data.parties.create'), createProducts: hasRicherPermission(actor, 'master_data.products.create'), createDeals: hasRicherPermission(actor, 'deals.manage'), assignDealOwners: actor.role !== 'sales', recordExecutions: hasRicherPermission(actor, 'executions.record'), recordFreight: hasRicherPermission(actor, 'freight.record'), manageContracts, manageApiSettings: actor.role === 'admin', contractVisionInput: Boolean(contractVisionPreparer), recognizeContracts: Boolean(manageContracts && recognizeContracts), recognizeContractFiles: Boolean(manageContracts && recognizeContracts && contractVisionPreparer), uploadDocuments: hasRicherPermission(actor, 'documents.upload'), settle, rebuildReporting: hasRicherPermission(actor, 'reporting.rebuild'), viewAudit: actor.role === 'admin', globalReporting: actor.role !== 'sales' }, contractRecognition: recognitionSettings ? { provider: recognitionSettings.provider, model: recognitionSettings.model } : null, currencies: ['CNY', 'USD', 'HKD', 'EUR'], taxBasisRequired: true })
+    const createBusinessPortfolios = hasRicherPermission(actor, 'deals.manage')
+    response.json({ actor, capabilities: { manageMasterData, createCustomers: hasRicherPermission(actor, 'master_data.customer_groups.create'), createParties: hasRicherPermission(actor, 'master_data.parties.create'), createProducts: hasRicherPermission(actor, 'master_data.products.create'), createDeals: hasRicherPermission(actor, 'deals.manage'), createBusinessPortfolios, manageBusinessPortfolios: createBusinessPortfolios && actor.role !== 'sales', assignDealOwners: actor.role !== 'sales', recordExecutions: hasRicherPermission(actor, 'executions.record'), recordFreight: hasRicherPermission(actor, 'freight.record'), manageContracts, manageApiSettings: actor.role === 'admin', contractVisionInput: Boolean(contractVisionPreparer), recognizeContracts: Boolean(manageContracts && recognizeContracts), recognizeContractFiles: Boolean(manageContracts && recognizeContracts && contractVisionPreparer), uploadDocuments: hasRicherPermission(actor, 'documents.upload'), settle, rebuildReporting: hasRicherPermission(actor, 'reporting.rebuild'), viewAudit: actor.role === 'admin', globalReporting: actor.role !== 'sales' }, businessPortfolios, contractRecognition: recognitionSettings ? { provider: recognitionSettings.provider, model: recognitionSettings.model } : null, currencies: ['CNY', 'USD', 'HKD', 'EUR'], taxBasisRequired: true })
   })
   router.get('/settings/api', async (request: RicherAuthenticatedRequest, response) => {
     const actor = requireRicherActor(request)
@@ -389,6 +404,9 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
   router.post('/customer-groups', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requirePermission(actor, 'master_data.customer_groups.create', '没有 Richer 客户集团新增权限'); response.status(201).json({ customerGroup: await repository.createCustomerGroup(parseCustomerGroup(request.body), actor) }) })
   router.patch('/customer-groups/:id', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireMasterData(actor); response.json({ customerGroup: await repository.updateCustomerGroup(requiredString(request.params.id, 'id'), parseCustomerGroup(request.body, true) as CustomerGroupInput & { status: 'active' | 'inactive' }, actor) }) })
   router.delete('/customer-groups/:id', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireMasterData(actor); await repository.deleteCustomerGroup(requiredString(request.params.id, 'id'), actor); response.status(204).end() })
+  router.get('/business-portfolios', async (request: RicherAuthenticatedRequest, response) => response.json({ businessPortfolios: await repository.listBusinessPortfolios(requireRicherActor(request)) }))
+  router.post('/business-portfolios', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requirePermission(actor, 'deals.manage', '没有 Richer 业务维护权限'); response.status(201).json({ businessPortfolio: await repository.createBusinessPortfolio(parseBusinessPortfolio(request.body), actor) }) })
+  router.patch('/business-portfolios/:id', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requirePermission(actor, 'deals.manage', '没有 Richer 业务维护权限'); if (actor.role === 'sales') throw new HttpError(403, '只有 Richer 管理员或财务可以管理业务组'); response.json({ businessPortfolio: await repository.updateBusinessPortfolio(requiredString(request.params.id, 'id'), parseBusinessPortfolioUpdate(request.body), actor) }) })
   router.get('/categories', async (request: RicherAuthenticatedRequest, response) => response.json({ categories: await repository.listCategories(requireRicherActor(request)) }))
   router.post('/categories', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireMasterData(actor); const body = objectValue(request.body); response.status(201).json({ category: await repository.createCategory(stringValue(body.name, 'name', { max: 120 })!, actor) }) })
   router.patch('/categories/:id', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireMasterData(actor); const body = objectValue(request.body); response.json({ category: await repository.updateCategory(requiredString(request.params.id, 'id'), stringValue(body.name, 'name', { max: 120 })!, enumValue(body.status, 'status', ['active', 'inactive'] as const), actor) }) })

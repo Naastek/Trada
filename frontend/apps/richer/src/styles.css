@@ -777,6 +777,20 @@
 .richer-other-cost-ledger__header h3 { color: var(--color-heading); font-size: 17px; }
 .richer-other-cost-ledger__header p { color: var(--color-text-secondary); font-size: 12px; }
 .richer-cost-reconcile-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.richer-business-map { display: grid; gap: 6px; }
+.richer-map-node { display: grid; gap: 6px; }
+.richer-map-node__children { display: grid; gap: 6px; margin-left: 26px; padding-left: 12px; border-left: 1px solid var(--color-divider); }
+.richer-map-node__row { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 8px; border: 1px solid var(--color-divider); border-radius: 8px; background: var(--color-surface); font-size: 13px; }
+.richer-map-node__row > .trada-text-action { min-width: 0; margin-right: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.richer-map-node__row > span:not(.richer-map-leaf):not(.trada-status) { color: var(--color-text-secondary); font-size: 12px; white-space: nowrap; }
+.richer-map-expander { display: inline-grid; flex: 0 0 auto; width: 28px; height: 28px; place-items: center; border: 0; border-radius: 6px; background: transparent; color: var(--color-text-secondary); cursor: pointer; }
+.richer-map-expander:hover, .richer-map-expander:focus-visible { background: var(--color-surface-subtle); outline: 2px solid var(--color-brand); outline-offset: 1px; }
+.richer-map-leaf { width: 28px; flex: 0 0 auto; }
+.richer-map-tabs { display: flex; gap: 4px; flex-wrap: wrap; border-bottom: 1px solid var(--color-divider); padding-bottom: 10px; }
+.richer-map-tabs button { border: 0; border-radius: 6px; padding: 7px 10px; background: transparent; color: var(--color-text-secondary); cursor: pointer; }
+.richer-map-tabs button[aria-selected="true"] { background: var(--color-brand-soft); color: var(--color-brand-strong); font-weight: 600; }
+.richer-map-tabs button:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 1px; }
+.richer-map-detail { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding-top: 14px; }
 
 @media (max-width: 1080px) {
   .richer-price-calendar__workspace { grid-template-columns: 1fr; }
@@ -789,4 +803,7 @@
   .richer-view-switch { width: 100%; }
   .richer-view-switch > button { flex: 1 1 0; }
   .richer-cost-reconcile-summary { grid-template-columns: 1fr; }
+  .richer-map-node__children { margin-left: 12px; padding-left: 8px; }
+  .richer-map-node__row { flex-wrap: wrap; }
+  .richer-map-node__row > .trada-text-action { min-width: calc(100% - 38px); }
 }

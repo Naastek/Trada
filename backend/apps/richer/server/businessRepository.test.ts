@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { MemoryRicherBusinessRepository } from './businessRepository.js'
+import { createTestDeal } from './businessTestFactory.js'
 import type { RicherActor } from './domain.js'
 
 const admin: RicherActor = { authUserId: 'admin', username: 'admin', displayName: '管理员', role: 'admin', isPlatformAdmin: true }
@@ -17,7 +18,7 @@ async function fixture(committedQuantity = '3.000', directCost = '0.01') {
   const category = await repository.createCategory('品类', admin)
   const ownEntity = await repository.createOwnEntity({ name: '集团一号公司', shortName: '一号公司', taxId: '91310000TEST' }, admin)
   const product = await repository.createProduct({ name: '测试品名', categoryId: category.id }, admin)
-  const createDeal = (code: string, ownerAuthUserId: string, currency: 'CNY' | 'USD' = 'CNY') => repository.createDeal({ code, productId: product.id, customerGroupId: customerGroup.id, currency, ownerAuthUserId, committedQuantity, executionStartDate: '2026-08-01', executionEndDate: '2026-08-31', terms: { taxBasis: 'tax_inclusive', purchasePartyId: supplier.id, salePartyId: customer.id, purchaseUnitPrice: '1', saleUnitPrice: '2', purchaseTaxRate: '13', saleTaxRate: '13', purchasePriceBasis: 'ex_works', salePriceBasis: 'delivered', directCosts: [{ label: '直接费用', amount: directCost }] } }, admin)
+  const createDeal = (code: string, ownerAuthUserId: string, currency: 'CNY' | 'USD' = 'CNY') => createTestDeal(repository, { code, productId: product.id, customerGroupId: customerGroup.id, currency, ownerAuthUserId, committedQuantity, executionStartDate: '2026-08-01', executionEndDate: '2026-08-31', terms: { taxBasis: 'tax_inclusive', purchasePartyId: supplier.id, salePartyId: customer.id, purchaseUnitPrice: '1', saleUnitPrice: '2', purchaseTaxRate: '13', saleTaxRate: '13', purchasePriceBasis: 'ex_works', salePriceBasis: 'delivered', directCosts: [{ label: '直接费用', amount: directCost }] } }, admin)
   const createEffectiveContract = async (dealId: string, number: string, direction: 'purchase' | 'sale' = 'sale') => {
     const contract = await repository.createLegalContract({ dealId, direction, contractStructure: 'complete', contractNumber: number, effectiveDate: '2026-08-01', expiryDate: '2026-08-31' }, admin)
     await repository.insertDocument({ fileName: `${number}.pdf`, mimeType: 'application/pdf', byteSize: 10, sha256: number, storageKey: `contract-${contract.id}`, linkedType: 'legal_contract', linkedId: contract.id, ownerAuthUserId: admin.authUserId, documentKind: 'main_contract' }, admin)
@@ -89,7 +90,7 @@ describe('Richer business invariants', () => {
     await expect(repository.deleteParty(supplier.id, admin)).rejects.toMatchObject({ status: 409, message: '往来单位已有业务、合同、对账或文件引用，不能删除' })
     await expect(repository.deleteParty(customer.id, admin)).rejects.toMatchObject({ status: 409, message: '往来单位已有业务、合同、对账或文件引用，不能删除' })
     await expect(repository.deleteOwnEntity(ownEntity.id, admin)).rejects.toMatchObject({ status: 409, message: '自有主体已有合同引用，不能删除' })
-    await expect(repository.deleteCustomerGroup(customerGroup.id, admin)).rejects.toMatchObject({ status: 409, message: '客户集团已有往来单位或业务引用，不能删除' })
+    await expect(repository.deleteCustomerGroup(customerGroup.id, admin)).rejects.toMatchObject({ status: 409, message: '客户集团已有往来单位、业务组或业务引用，不能删除' })
   })
 
   it('requires an active product and derives the deal category from product master data', async () => {
@@ -122,7 +123,7 @@ describe('Richer business invariants', () => {
 
   it('deletes only an owner-visible empty business and preserves linked business evidence', async () => {
     const { repository, supplier, customer, ownEntity, product, createDeal } = await fixture()
-    const empty = await repository.createDeal({ productId: product.id, customerPartyId: customer.id, ownerAuthUserId: salesA.authUserId }, admin)
+    const empty = await createTestDeal(repository, { productId: product.id, customerPartyId: customer.id, ownerAuthUserId: salesA.authUserId }, admin)
 
     await expect(repository.deleteDeal(empty.id, salesB)).rejects.toMatchObject({ status: 404 })
     await expect(repository.deleteDeal(empty.id, salesA)).resolves.toBeUndefined()
@@ -132,18 +133,18 @@ describe('Richer business invariants', () => {
     const withTerms = await createDeal('DELETE-TERMS', salesA.authUserId)
     await expect(repository.deleteDeal(withTerms.id, salesA)).rejects.toMatchObject({ status: 409, message: '业务已有合同、订单、对账或文件，不能删除' })
 
-    const withContract = await repository.createDeal({ productId: product.id, customerPartyId: customer.id, ownerAuthUserId: salesA.authUserId }, admin)
+    const withContract = await createTestDeal(repository, { productId: product.id, customerPartyId: customer.id, ownerAuthUserId: salesA.authUserId }, admin)
     await repository.createLegalContract({ dealId: withContract.id, direction: 'purchase', contractStructure: 'complete', ownEntityId: ownEntity.id, partyId: supplier.id, contractNumber: 'PO-DELETE-BLOCKED', currency: 'CNY', quantity: '1.000', quantityUnit: '吨', unitPrice: '1', taxBasis: 'tax_inclusive', taxRate: '13', priceBasis: 'ex_works', paymentDays: 0, executionStartDate: '2026-08-01', executionEndDate: '2026-08-31' }, salesA)
     await expect(repository.deleteDeal(withContract.id, salesA)).rejects.toMatchObject({ status: 409 })
 
-    const withDocument = await repository.createDeal({ productId: product.id, customerPartyId: customer.id, ownerAuthUserId: salesA.authUserId }, admin)
+    const withDocument = await createTestDeal(repository, { productId: product.id, customerPartyId: customer.id, ownerAuthUserId: salesA.authUserId }, admin)
     await repository.insertDocument({ fileName: 'deal.pdf', mimeType: 'application/pdf', byteSize: 10, sha256: 'delete-deal-document', storageKey: 'delete-deal-document', linkedType: 'trade_deal', linkedId: withDocument.id, ownerAuthUserId: salesA.authUserId }, salesA)
     await expect(repository.deleteDeal(withDocument.id, salesA)).rejects.toMatchObject({ status: 409 })
   })
 
   it('archives an owner-visible business, preserves its evidence, and blocks new activity', async () => {
     const { repository, supplier, ownEntity, product, customer } = await fixture()
-    const active = await repository.createDeal({ productId: product.id, customerPartyId: customer.id, ownerAuthUserId: salesA.authUserId }, admin)
+    const active = await createTestDeal(repository, { productId: product.id, customerPartyId: customer.id, ownerAuthUserId: salesA.authUserId }, admin)
     const createLifecycleContract = async (contractNumber: string) => {
       const contract = await repository.createLegalContract({ dealId: active.id, direction: 'purchase', contractStructure: 'complete', ownEntityId: ownEntity.id, partyId: supplier.id, contractNumber, currency: 'CNY', quantity: '1.000', quantityUnit: '吨', unitPrice: '1', taxBasis: 'tax_inclusive', taxRate: '13', priceBasis: 'ex_works', paymentDays: 0, executionStartDate: '2026-08-01', executionEndDate: '2026-08-31' }, salesA)
       await repository.insertDocument({ fileName: `${contractNumber}.pdf`, mimeType: 'application/pdf', byteSize: 10, sha256: contractNumber, storageKey: contractNumber, linkedType: 'legal_contract', linkedId: contract.id, ownerAuthUserId: salesA.authUserId, documentKind: 'main_contract' }, salesA)
@@ -185,7 +186,7 @@ describe('Richer business invariants', () => {
     const { repository, supplier, customer, customerTitle, ownEntity, product } = await fixture()
     const replacementCustomer = await repository.createParty({ name: '另一客户', roles: ['customer'] }, admin)
     const replacementProduct = await repository.createProduct({ name: '替换品名', categoryId: product.categoryId }, admin)
-    await expect(repository.createDeal({
+    await expect(createTestDeal(repository, {
       productId: product.id,
       customerPartyId: customer.id,
       ownerAuthUserId: salesA.authUserId,
@@ -198,8 +199,8 @@ describe('Richer business invariants', () => {
         purchasePriceBasis: 'ex_works', salePriceBasis: 'delivered',
       },
     }, admin)).rejects.toMatchObject({ status: 400, message: '销售条款往来单位必须属于业务客户集团' })
-    const deal = await repository.createDeal({ productId: product.id, customerPartyId: customer.id, ownerAuthUserId: salesA.authUserId }, admin)
-    await expect(repository.updateDeal(deal.id, { customerPartyId: replacementCustomer.id }, salesA)).rejects.toMatchObject({ status: 409 })
+    const deal = await createTestDeal(repository, { productId: product.id, customerPartyId: customer.id, ownerAuthUserId: salesA.authUserId }, admin)
+    await expect(repository.updateDeal(deal.id, { customerPartyId: replacementCustomer.id }, salesA)).rejects.toMatchObject({ status: 400 })
     await expect(repository.updateDeal(deal.id, { ownerAuthUserId: salesB.authUserId }, salesA)).rejects.toMatchObject({ status: 403 })
     await expect(repository.updateDeal(deal.id, { productId: replacementProduct.id }, salesA)).resolves.toMatchObject({ productId: replacementProduct.id, category: '品类' })
     const common = { dealId: deal.id, contractStructure: 'complete' as const, ownEntityId: ownEntity.id, currency: 'CNY' as const, quantity: '1.000', quantityUnit: '吨', taxBasis: 'tax_inclusive' as const, taxRate: '13', paymentDays: 0, executionStartDate: '2026-08-01', executionEndDate: '2026-08-31', unitPrice: '2', priceBasis: 'delivered' as const }
@@ -214,35 +215,43 @@ describe('Richer business invariants', () => {
   it('requires a controlled one-time customer binding before historical sales writes', async () => {
     const { repository, supplier, customerGroup, customer, customerTitle, ownEntity, product } = await fixture()
     const replacementCustomer = await repository.createParty({ name: '历史替代客户', roles: ['customer'] }, admin)
-    const legacy = await repository.createDeal({ productId: product.id, customerPartyId: customer.id, ownerAuthUserId: salesA.authUserId }, admin)
+    const legacy = await createTestDeal(repository, { productId: product.id, customerPartyId: customer.id, ownerAuthUserId: salesA.authUserId }, admin)
+    const businessPortfolio = (await repository.listBusinessPortfolios(admin)).find((row) => row.customerGroupId === customerGroup.id)!
+    const replacementPortfolio = await repository.createBusinessPortfolio({ customerGroupId: replacementCustomer.customerGroupId!, name: '历史替代业务组' }, admin)
     legacy.customerGroupId = null
     legacy.customerGroupName = null
+    legacy.businessPortfolioId = null
+    legacy.businessPortfolioName = null
     legacy.customerPartyId = customer.id
     legacy.customerName = customer.name
     const common = { dealId: legacy.id, contractStructure: 'complete' as const, ownEntityId: ownEntity.id, currency: 'CNY' as const, quantity: '1.000', quantityUnit: '吨', taxBasis: 'tax_inclusive' as const, taxRate: '13', paymentDays: 0, executionStartDate: '2026-08-01', executionEndDate: '2026-08-31', unitPrice: '2', priceBasis: 'delivered' as const }
     await expect(repository.createLegalContract({ ...common, direction: 'sale', partyId: customer.id, customerTitleId: customerTitle.id, contractNumber: 'SO-LEGACY' }, salesA)).rejects.toMatchObject({ status: 409, message: '历史业务必须先补绑客户集团，才能新增销售合同' })
     await expect(repository.addDealTerms(legacy.id, { taxBasis: 'tax_inclusive', purchasePartyId: supplier.id, salePartyId: customer.id, purchaseUnitPrice: '1', saleUnitPrice: '2', purchaseTaxRate: '13', saleTaxRate: '13', purchasePriceBasis: 'ex_works', salePriceBasis: 'delivered' }, salesA)).rejects.toMatchObject({ status: 409 })
-    await expect(repository.updateDeal(legacy.id, { customerGroupId: customerGroup.id }, salesA)).rejects.toMatchObject({ status: 403 })
-    await expect(repository.updateDeal(legacy.id, { customerGroupId: replacementCustomer.customerGroupId! }, admin)).rejects.toMatchObject({ status: 409, message: '所选客户集团与历史销售往来单位不一致，不能补绑' })
-    await expect(repository.updateDeal(legacy.id, { customerGroupId: customerGroup.id }, admin)).resolves.toMatchObject({ customerGroupId: customerGroup.id, customerGroupName: customerGroup.name })
-    await expect(repository.updateDeal(legacy.id, { customerGroupId: replacementCustomer.customerGroupId! }, admin)).rejects.toMatchObject({ status: 409 })
+    await expect(repository.updateDeal(legacy.id, { businessPortfolioId: businessPortfolio.id }, salesA)).rejects.toMatchObject({ status: 403 })
+    await expect(repository.updateDeal(legacy.id, { businessPortfolioId: replacementPortfolio.id }, admin)).rejects.toMatchObject({ status: 409, message: '所选客户集团与历史销售往来单位不一致，不能补绑' })
+    await expect(repository.updateDeal(legacy.id, { businessPortfolioId: businessPortfolio.id }, admin)).resolves.toMatchObject({ customerGroupId: customerGroup.id, customerGroupName: customerGroup.name, businessPortfolioId: businessPortfolio.id })
+    await expect(repository.updateDeal(legacy.id, { businessPortfolioId: replacementPortfolio.id }, admin)).rejects.toMatchObject({ status: 409 })
 
-    const evidenced = await repository.createDeal({ productId: product.id, customerPartyId: customer.id, ownerAuthUserId: salesA.authUserId }, admin)
+    const evidenced = await createTestDeal(repository, { productId: product.id, customerPartyId: customer.id, ownerAuthUserId: salesA.authUserId }, admin)
     const sale = await repository.createLegalContract({ ...common, dealId: evidenced.id, direction: 'sale', partyId: customer.id, customerTitleId: customerTitle.id, contractNumber: 'SO-EVIDENCED' }, salesA)
     await expect(repository.reviseLegalContract(sale.id, { amendmentType: 'administrative', changeReason: '历史信息修正', contractNumber: sale.contractNumber }, salesA)).resolves.toMatchObject({ currentRevision: 2 })
     evidenced.customerGroupId = null
     evidenced.customerGroupName = null
-    await expect(repository.updateDeal(evidenced.id, { customerGroupId: replacementCustomer.customerGroupId! }, admin)).rejects.toMatchObject({ status: 409 })
+    evidenced.businessPortfolioId = null
+    evidenced.businessPortfolioName = null
+    await expect(repository.updateDeal(evidenced.id, { businessPortfolioId: replacementPortfolio.id }, admin)).rejects.toMatchObject({ status: 409 })
     sale.revisions[0]!.partyId = replacementCustomer.id
-    await expect(repository.updateDeal(evidenced.id, { customerGroupId: customerGroup.id }, admin)).rejects.toMatchObject({ status: 409 })
+    await expect(repository.updateDeal(evidenced.id, { businessPortfolioId: businessPortfolio.id }, admin)).rejects.toMatchObject({ status: 409 })
     sale.revisions[0]!.partyId = customer.id
-    await expect(repository.updateDeal(evidenced.id, { customerGroupId: customerGroup.id }, admin)).resolves.toMatchObject({ customerGroupId: customerGroup.id })
+    await expect(repository.updateDeal(evidenced.id, { businessPortfolioId: businessPortfolio.id }, admin)).resolves.toMatchObject({ customerGroupId: customerGroup.id })
 
-    const atomic = await repository.createDeal({ productId: product.id, customerPartyId: customer.id, ownerAuthUserId: salesA.authUserId }, admin)
+    const atomic = await createTestDeal(repository, { productId: product.id, customerPartyId: customer.id, ownerAuthUserId: salesA.authUserId }, admin)
     atomic.customerGroupId = null
     atomic.customerGroupName = null
-    await expect(repository.updateDeal(atomic.id, { customerGroupId: customerGroup.id, productId: 'missing-product' }, admin)).rejects.toMatchObject({ status: 400 })
-    expect(atomic).toMatchObject({ customerGroupId: null, customerGroupName: null, productId: product.id, ownerAuthUserId: salesA.authUserId })
+    atomic.businessPortfolioId = null
+    atomic.businessPortfolioName = null
+    await expect(repository.updateDeal(atomic.id, { businessPortfolioId: businessPortfolio.id, productId: 'missing-product' }, admin)).rejects.toMatchObject({ status: 400 })
+    expect(atomic).toMatchObject({ customerGroupId: null, customerGroupName: null, businessPortfolioId: null, productId: product.id, ownerAuthUserId: salesA.authUserId })
   })
 
   it('blocks downstream sales activation, orders, and receivable settlement until a historical deal is bound', async () => {
@@ -255,11 +264,14 @@ describe('Richer business invariants', () => {
     await repository.insertDocument({ fileName: 'SO-LEGACY-DRAFT.pdf', mimeType: 'application/pdf', byteSize: 10, sha256: 'legacy-draft', storageKey: 'legacy-draft', linkedType: 'legal_contract', linkedId: draftSale.id, ownerAuthUserId: admin.authUserId, documentKind: 'main_contract' }, admin)
     deal.customerGroupId = null
     deal.customerGroupName = null
+    const businessPortfolioId = deal.businessPortfolioId!
+    deal.businessPortfolioId = null
+    deal.businessPortfolioName = null
 
     await expect(repository.activateLegalContract(draftSale.id, admin)).rejects.toMatchObject({ status: 409, message: '历史业务必须先补绑客户集团，才能启用销售合同' })
     await expect(repository.createExecution({ dealId: deal.id, purchaseContractId: purchase.id, saleContractId: sale.id, executionDate: '2026-08-01', quantity: '1', idempotencyKey: 'legacy-unbound-order' }, salesA)).rejects.toMatchObject({ status: 409, message: '历史业务必须先补绑客户集团，才能登记订单' })
     await expect(repository.createSettlementPeriod({ dealId: deal.id, contractId: sale.id, direction: 'receivable', periodStart: '2026-08-01', periodEnd: '2026-08-15' }, admin)).rejects.toMatchObject({ status: 409, message: '历史业务必须先补绑客户集团，才能创建应收结算' })
-    await expect(repository.updateDeal(deal.id, { customerGroupId: customerGroup.id }, admin)).resolves.toMatchObject({ customerGroupId: customerGroup.id })
+    await expect(repository.updateDeal(deal.id, { businessPortfolioId }, admin)).resolves.toMatchObject({ customerGroupId: customerGroup.id, businessPortfolioId })
     draftSale.partyId = mismatchCustomer.id
     await expect(repository.activateLegalContract(draftSale.id, admin)).rejects.toMatchObject({ status: 400, message: '销售合同往来单位必须属于业务客户集团' })
     sale.partyId = mismatchCustomer.id
@@ -291,7 +303,7 @@ describe('Richer business invariants', () => {
 
   it('keeps a new business as a header while relationship costs stay outside contracts', async () => {
     const { repository, supplier, customerGroup, customer, customerTitle, ownEntity, product } = await fixture()
-    const deal = await repository.createDeal({ productId: product.id, customerPartyId: customer.id, ownerAuthUserId: salesA.authUserId }, admin)
+    const deal = await createTestDeal(repository, { productId: product.id, customerPartyId: customer.id, ownerAuthUserId: salesA.authUserId }, admin)
     expect(deal).toMatchObject({ code: expect.stringMatching(/^\d{8}-XYJT-\d{3}$/), customerGroupId: customerGroup.id, customerGroupName: customerGroup.name, committedQuantity: null, executionStartDate: null, executionEndDate: null, currency: null, currentTermsVersion: 0, terms: [] })
     const common = { contractStructure: 'complete' as const, ownEntityId: ownEntity.id, currency: 'CNY' as const, quantity: '20.000', quantityUnit: '吨', taxBasis: 'tax_inclusive' as const, taxRate: '13', paymentDays: 30, executionStartDate: '2026-08-01', executionEndDate: '2026-08-31' }
     const purchase = await repository.createLegalContract({ dealId: deal.id, direction: 'purchase', partyId: supplier.id, contractNumber: 'PO-NEW', unitPrice: '80', priceBasis: 'ex_works', ...common }, salesA)
@@ -327,7 +339,7 @@ describe('Richer business invariants', () => {
 
   it('freezes execution bases and price intervals while legal events stop only future orders', async () => {
     const { repository, supplier, customer, ownEntity, product } = await fixture()
-    const deal = await repository.createDeal({ productId: product.id, customerPartyId: customer.id, ownerAuthUserId: salesA.authUserId }, admin)
+    const deal = await createTestDeal(repository, { productId: product.id, customerPartyId: customer.id, ownerAuthUserId: salesA.authUserId }, admin)
     const common = { dealId: deal.id, contractStructure: 'complete' as const, ownEntityId: ownEntity.id, currency: 'CNY' as const, quantity: '10', quantityUnit: '吨', taxBasis: 'tax_inclusive' as const, taxRate: '13', paymentDays: 30, executionStartDate: '2026-08-01', executionEndDate: '2026-08-31', effectiveDate: '2026-08-01', expiryDate: '2026-08-31' }
     const purchase = await repository.createLegalContract({ ...common, direction: 'purchase', partyId: supplier.id, contractNumber: 'PO-BASIS', unitPrice: '80', priceBasis: 'ex_works' }, salesA)
     const sale = await repository.createLegalContract({ ...common, direction: 'sale', partyId: customer.id, contractNumber: 'SO-BASIS', unitPrice: '100', priceBasis: 'delivered' }, salesA)
@@ -364,7 +376,7 @@ describe('Richer business invariants', () => {
 
   it('keeps framework contracts price-empty until a quotation revision completes the commercial terms', async () => {
     const { repository, supplier, customer, ownEntity, product } = await fixture()
-    const deal = await repository.createDeal({ productId: product.id, customerPartyId: customer.id, ownerAuthUserId: salesA.authUserId }, admin)
+    const deal = await createTestDeal(repository, { productId: product.id, customerPartyId: customer.id, ownerAuthUserId: salesA.authUserId }, admin)
     await expect(repository.createLegalContract({ dealId: deal.id, direction: 'purchase', contractStructure: 'complete', ownEntityId: ownEntity.id, partyId: supplier.id, contractNumber: 'PO-INCOMPLETE' }, salesA)).rejects.toMatchObject({ status: 400, message: '完整合同必须填写完整商业条款；如需后补报价或协议，请选择框架合同' })
     const framework = await repository.createLegalContract({ dealId: deal.id, direction: 'purchase', contractStructure: 'framework', ownEntityId: ownEntity.id, partyId: supplier.id, contractNumber: 'PO-FRAMEWORK' }, salesA)
     expect(framework).toMatchObject({ contractStructure: 'framework', currency: null, quantity: null, unitPrice: null, taxBasis: null, taxRate: null, priceBasis: null, paymentDays: null, executionStartDate: null, executionEndDate: null, status: 'draft' })
@@ -387,7 +399,7 @@ describe('Richer business invariants', () => {
 
   it('deletes owner-visible contracts without financial evidence and removes empty relationships', async () => {
     const { repository, supplier, customer, ownEntity, product } = await fixture()
-    const deal = await repository.createDeal({ productId: product.id, customerPartyId: customer.id, ownerAuthUserId: salesA.authUserId }, admin)
+    const deal = await createTestDeal(repository, { productId: product.id, customerPartyId: customer.id, ownerAuthUserId: salesA.authUserId }, admin)
     const draft = await repository.createLegalContract({ dealId: deal.id, direction: 'purchase', contractStructure: 'framework', ownEntityId: ownEntity.id, partyId: supplier.id, contractNumber: 'PO-DRAFT-DELETE' }, salesA)
     await repository.insertDocument({ fileName: 'draft.pdf', mimeType: 'application/pdf', byteSize: 10, sha256: 'draft-delete', storageKey: 'draft-delete', linkedType: 'legal_contract', linkedId: draft.id, ownerAuthUserId: salesA.authUserId, documentKind: 'main_contract' }, salesA)
 
@@ -436,7 +448,7 @@ describe('Richer business invariants', () => {
 
   it('allocates explicit contract totals by quantity without persisting a fabricated unit price', async () => {
     const { repository, supplier, customer, ownEntity, product } = await fixture()
-    const deal = await repository.createDeal({ productId: product.id, customerPartyId: customer.id, ownerAuthUserId: salesA.authUserId }, admin)
+    const deal = await createTestDeal(repository, { productId: product.id, customerPartyId: customer.id, ownerAuthUserId: salesA.authUserId }, admin)
     const common = { dealId: deal.id, contractStructure: 'complete' as const, ownEntityId: ownEntity.id, currency: 'CNY' as const, quantity: '3', quantityUnit: '箱', pricingMode: 'total_amount' as const, taxBasis: 'tax_inclusive' as const, taxRate: '13', paymentDays: 0, executionStartDate: '2026-08-01', executionEndDate: '2026-08-31' }
     const purchase = await repository.createLegalContract({ ...common, direction: 'purchase', partyId: supplier.id, contractNumber: 'PO-TOTAL', totalAmount: '1', priceBasis: 'ex_works' }, salesA)
     const sale = await repository.createLegalContract({ ...common, direction: 'sale', partyId: customer.id, contractNumber: 'SO-TOTAL', totalAmount: '2', priceBasis: 'delivered' }, salesA)
@@ -458,7 +470,7 @@ describe('Richer business invariants', () => {
 
   it('versions a framework main contract before commercial terms are available', async () => {
     const { repository, supplier, customer, ownEntity, product } = await fixture()
-    const deal = await repository.createDeal({ productId: product.id, customerPartyId: customer.id, ownerAuthUserId: salesA.authUserId }, admin)
+    const deal = await createTestDeal(repository, { productId: product.id, customerPartyId: customer.id, ownerAuthUserId: salesA.authUserId }, admin)
     const framework = await repository.createLegalContract({ dealId: deal.id, direction: 'purchase', contractStructure: 'framework', ownEntityId: ownEntity.id, partyId: supplier.id, contractNumber: 'PO-FRAMEWORK-MAIN' }, salesA)
     const first = await repository.insertDocument({ fileName: 'framework-v1.pdf', mimeType: 'application/pdf', byteSize: 10, sha256: 'framework-v1', storageKey: 'framework-v1', linkedType: 'legal_contract', linkedId: framework.id, ownerAuthUserId: salesA.authUserId, documentKind: 'main_contract' }, salesA)
     const revised = await repository.reviseLegalContract(framework.id, { amendmentType: 'administrative', changeReason: '替换盖章扫描件', contractNumber: framework.contractNumber }, salesA, { fileName: 'framework-v2.pdf', mimeType: 'application/pdf', byteSize: 10, sha256: 'framework-v2', storageKey: 'framework-v2', documentKind: 'main_contract' })
@@ -503,7 +515,7 @@ describe('Richer business invariants', () => {
 
   it('keeps overlapping contract pairs and settlements isolated', async () => {
     const { repository, supplier, customer, customerTitle, ownEntity, product } = await fixture()
-    const deal = await repository.createDeal({ productId: product.id, customerPartyId: customer.id, ownerAuthUserId: salesA.authUserId }, admin)
+    const deal = await createTestDeal(repository, { productId: product.id, customerPartyId: customer.id, ownerAuthUserId: salesA.authUserId }, admin)
     const common = { dealId: deal.id, contractStructure: 'complete' as const, ownEntityId: ownEntity.id, currency: 'CNY' as const, quantity: '10.000', quantityUnit: '吨', taxBasis: 'tax_inclusive' as const, taxRate: '13', paymentDays: 0, executionStartDate: '2026-08-01', executionEndDate: '2026-08-31', effectiveDate: '2026-08-01', expiryDate: '2026-08-31' }
     const purchaseA = await repository.createLegalContract({ ...common, direction: 'purchase', partyId: supplier.id, contractNumber: 'PO-PAIR-A', pricingMode: 'total_amount', totalAmount: '800', priceBasis: 'ex_works' }, salesA)
     const purchaseB = await repository.createLegalContract({ ...common, direction: 'purchase', partyId: supplier.id, contractNumber: 'PO-PAIR-B', unitPrice: '90', priceBasis: 'ex_works' }, salesA)
@@ -534,7 +546,7 @@ describe('Richer business invariants', () => {
 
   it('does not reallocate a shared contract revision after one linked execution is settled', async () => {
     const { repository, supplier, customer, ownEntity, product } = await fixture()
-    const deal = await repository.createDeal({ productId: product.id, customerPartyId: customer.id, ownerAuthUserId: salesA.authUserId }, admin)
+    const deal = await createTestDeal(repository, { productId: product.id, customerPartyId: customer.id, ownerAuthUserId: salesA.authUserId }, admin)
     const common = { dealId: deal.id, contractStructure: 'complete' as const, ownEntityId: ownEntity.id, currency: 'CNY' as const, quantity: '10', quantityUnit: '吨', taxBasis: 'tax_inclusive' as const, taxRate: '13', paymentDays: 0, executionStartDate: '2026-08-01', executionEndDate: '2026-09-30' }
     const purchase = await repository.createLegalContract({ ...common, direction: 'purchase', partyId: supplier.id, contractNumber: 'PO-SETTLED-LINK', pricingMode: 'total_amount', totalAmount: '800', priceBasis: 'ex_works' }, salesA)
     const saleAugust = await repository.createLegalContract({ ...common, direction: 'sale', partyId: customer.id, contractNumber: 'SO-AUGUST-LINK', unitPrice: '100', priceBasis: 'delivered' }, salesA)
@@ -585,7 +597,7 @@ describe('Richer business invariants', () => {
     const terms = overflowDeal.terms[0]!; await repository.addDealTerms(overflowDeal.id, { taxBasis: terms.taxBasis, purchasePartyId: terms.purchasePartyId, salePartyId: terms.salePartyId, purchaseUnitPrice: '1', saleUnitPrice: '999999999999', purchaseTaxRate: '13', saleTaxRate: '13', purchasePriceBasis: terms.purchasePriceBasis, salePriceBasis: terms.salePriceBasis }, salesA)
     await expect(repository.createExecution({ dealId: overflowDeal.id, executionDate: '2026-08-01', quantity: '100000', idempotencyKey: 'overflow-profit' }, salesA)).rejects.toMatchObject({ status: 400 })
 
-    const totalDeal = await repository.createDeal({ code: 'OVERFLOW-TOTAL', productId: product.id, customerPartyId: customer.id, ownerAuthUserId: salesA.authUserId, committedQuantity: '20000', executionStartDate: '2026-08-01', executionEndDate: '2026-08-31', terms: { taxBasis: terms.taxBasis, purchasePartyId: terms.purchasePartyId, salePartyId: terms.salePartyId, purchaseUnitPrice: '1', saleUnitPrice: '600000000000', purchaseTaxRate: '13', saleTaxRate: '13', purchasePriceBasis: terms.purchasePriceBasis, salePriceBasis: terms.salePriceBasis } }, admin)
+    const totalDeal = await createTestDeal(repository, { code: 'OVERFLOW-TOTAL', productId: product.id, customerPartyId: customer.id, ownerAuthUserId: salesA.authUserId, committedQuantity: '20000', executionStartDate: '2026-08-01', executionEndDate: '2026-08-31', terms: { taxBasis: terms.taxBasis, purchasePartyId: terms.purchasePartyId, salePartyId: terms.salePartyId, purchaseUnitPrice: '1', saleUnitPrice: '600000000000', purchaseTaxRate: '13', saleTaxRate: '13', purchasePriceBasis: terms.purchasePriceBasis, salePriceBasis: terms.salePriceBasis } }, admin)
     await repository.createExecution({ dealId: totalDeal.id, executionDate: '2026-08-01', quantity: '10000', idempotencyKey: 'total-1' }, salesA)
     await repository.createExecution({ dealId: totalDeal.id, executionDate: '2026-08-02', quantity: '10000', idempotencyKey: 'total-2' }, salesA)
     const contract = await createEffectiveContract(totalDeal.id, 'SO-OVERFLOW')
@@ -634,7 +646,7 @@ describe('Richer business invariants', () => {
     ]))
     const otherGroup = await repository.createCustomerGroup({ name: '其他集团' }, admin)
     const otherCustomer = await repository.createParty({ name: '其他集团公司', customerGroupId: otherGroup.id, roles: ['customer'] }, admin)
-    const deal = await repository.createDeal({ productId: product.id, customerGroupId: customerGroup.id, ownerAuthUserId: salesA.authUserId }, admin)
+    const deal = await createTestDeal(repository, { productId: product.id, customerGroupId: customerGroup.id, ownerAuthUserId: salesA.authUserId }, admin)
     const common = { dealId: deal.id, direction: 'sale' as const, contractStructure: 'complete' as const, ownEntityId: ownEntity.id, contractNumber: 'SO-GROUP', currency: 'CNY' as const, quantity: '1.000', quantityUnit: '吨', unitPrice: '2', taxBasis: 'tax_inclusive' as const, taxRate: '13', priceBasis: 'delivered' as const, paymentDays: 0, executionStartDate: '2026-08-01', executionEndDate: '2026-08-31' }
     await expect(repository.createLegalContract({ ...common, partyId: otherCustomer.id }, salesA)).rejects.toMatchObject({ status: 400, message: '销售合同往来单位必须属于业务客户集团' })
     const contract = await repository.createLegalContract({ ...common, partyId: second.id }, salesA)

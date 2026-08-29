@@ -4,6 +4,11 @@
 
 A management rollup that groups related Customer Parties for ownership, business aggregation, and reporting. A Customer Group is not a legal counterparty, has no tax identity, and never signs a Legal Contract.
 
+## Business Portfolio
+
+A named management grouping of Trade Deals under one Customer Group. A Business Portfolio may span Products, suppliers, and Deal Owners, but owns no Legal Contract, quantity, amount, settlement, document, or financial evidence; those facts remain on its child Trade Deals and their records.
+_Avoid_: Business Category, Parent Trade Deal, Recursive Business Tree
+
 ## Party
 
 A legal or commercial counterparty that participates in Richer business. A Party may hold one or more Party Roles. A Party with the Customer role may belong to one Customer Group and remains the actual signing, invoicing, payment, and receipt counterparty.
@@ -14,7 +19,7 @@ The capacity in which a Party participates in a transaction: Customer, Supplier,
 
 ## Trade Deal
 
-The internal business folder that groups related Legal Contracts and their Back-to-Back Relationships. A Trade Deal belongs to one Customer Group and owns an automatically generated identifier, primary/default Product, Category, Owner, and lifecycle status. The default Product starts a new contract's product list but does not limit that contract to one Product. A Trade Deal does not own quantity, price, tax, payment, delivery-price basis, execution dates, or Other Fees; those commercial facts belong to Legal Contracts.
+The internal business folder that groups related Legal Contracts and their Back-to-Back Relationships. A new Trade Deal belongs to one Business Portfolio and therefore the same Customer Group; migration-era unclassified records may remain without a Portfolio until an authorized user classifies them. It owns an automatically generated identifier, primary/default Product, Category, Owner, and lifecycle status. The default Product starts a new contract's product list but does not limit that contract to one Product. A Trade Deal does not own quantity, price, tax, payment, delivery-price basis, execution dates, or Other Fees; those commercial facts belong to Legal Contracts.
 
 ## Legal Contract
 

@@ -2,6 +2,7 @@ import request from 'supertest'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { MemoryRicherBusinessRepository } from './businessRepository.js'
+import { createTestDeal } from './businessTestFactory.js'
 import type { ContractRecognitionResult, ContractRecognizer, RecognizedField } from './contractRecognition.js'
 import type { ContractVisionPreparer } from './contractVision.js'
 import { createApp } from './createApp.js'
@@ -55,7 +56,7 @@ describe('Richer contract recognition route', () => {
     const customer = await repository.createParty({ name: '下游公司', roles: ['customer'] }, admin)
     await repository.createParty({ name: '上游公司', roles: ['supplier'] }, admin)
     await repository.createOwnEntity({ name: '集团交易主体' }, admin)
-    dealId = (await repository.createDeal({ productId: product.id, customerPartyId: customer.id, ownerAuthUserId: sales.authUserId }, admin)).id
+    dealId = (await createTestDeal(repository, { productId: product.id, customerPartyId: customer.id, ownerAuthUserId: sales.authUserId }, admin)).id
   })
 
   function appFor(actor: RicherActor, contractRecognizer?: ContractRecognizer, contractVisionPreparer?: ContractVisionPreparer) {

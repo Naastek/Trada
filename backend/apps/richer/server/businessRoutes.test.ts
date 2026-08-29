@@ -2,6 +2,7 @@ import request from 'supertest'
 import { beforeEach, describe, expect, it } from 'vitest'
 
 import { MemoryRicherBusinessRepository } from './businessRepository.js'
+import { createTestDeal } from './businessTestFactory.js'
 import { createApp } from './createApp.js'
 import { MemoryDocumentStorage } from './documentStorage.js'
 import type { RicherActor } from './domain.js'
@@ -27,9 +28,10 @@ describe('Richer first vertical business slice', () => {
     const app = appFor(admin)
     const supplier = (await request(app).post('/api/parties').send({ name: '上游公司', taxId: 'SUP-1', roles: ['supplier'] }).expect(201)).body.party
     const customerGroup = (await request(app).post('/api/customer-groups').send({ name: '下游集团' }).expect(201)).body.customerGroup
+    const businessPortfolio = (await request(app).post('/api/business-portfolios').send({ customerGroupId: customerGroup.id, name: '常规业务组' }).expect(201)).body.businessPortfolio
     const customer = (await request(app).post('/api/parties').send({ name: '下游公司', taxId: 'CUS-1', customerGroupId: customerGroup.id, roles: ['customer'] }).expect(201)).body.party
     const carrier = (await request(app).post('/api/parties').send({ name: '物流公司', taxId: 'CAR-1', roles: ['carrier'] }).expect(201)).body.party
-    const deal = (await request(app).post('/api/trade-deals').send({ productId, customerGroupId: customerGroup.id, ownerAuthUserId: sales.authUserId }).expect(201)).body.tradeDeal
+    const deal = (await request(app).post('/api/trade-deals').send({ productId, businessPortfolioId: businessPortfolio.id, customerGroupId: customerGroup.id, ownerAuthUserId: sales.authUserId }).expect(201)).body.tradeDeal
     const common = { dealId: deal.id, contractStructure: 'complete' as const, ownEntityId, currency: 'CNY', quantity: '100.000', quantityUnit: '吨', taxBasis: 'tax_inclusive', paymentDays: 30, executionStartDate: '2026-08-01', executionEndDate: '2026-08-31' }
     const purchaseContract = (await request(appFor(sales)).post('/api/legal-contracts').send({ ...common, direction: 'purchase', partyId: supplier.id, contractNumber: 'PO-BASE', unitPrice: '80', taxRate: '9', priceBasis: 'ex_works' }).expect(201)).body.legalContract
     const saleContract = (await request(appFor(sales)).post('/api/legal-contracts').send({ ...common, direction: 'sale', partyId: customer.id, contractNumber: 'SO-BASE', pricingMode: 'total_amount', totalAmount: '10000', taxRate: '13', priceBasis: 'delivered' }).expect(201)).body.legalContract
@@ -41,7 +43,7 @@ describe('Richer first vertical business slice', () => {
     const contractLink = (await request(appFor(sales)).post('/api/contract-links').send({ purchaseContractId: purchaseContract.id, saleContractId: saleContract.id }).expect(201)).body.contractLink
     expect((await request(appFor(sales)).get('/api/contract-links').expect(200)).body.contractLinks).toContainEqual(expect.objectContaining({ id: contractLink.id, dealId: deal.id, purchaseContractId: purchaseContract.id, saleContractId: saleContract.id }))
     const projected = (await request(app).get(`/api/trade-deals/${deal.id}`).expect(200)).body.tradeDeal
-    return { deal: projected, customerGroup, carrier, supplier, customer, common, executionPair: { purchaseContractId: purchaseContract.id, saleContractId: saleContract.id }, purchaseContract, saleContract, contractLink }
+    return { deal: projected, customerGroup, businessPortfolio, carrier, supplier, customer, common, executionPair: { purchaseContractId: purchaseContract.id, saleContractId: saleContract.id }, purchaseContract, saleContract, contractLink }
   }
 
   it('creates a Party → Deal → Execution → explainable Profit Snapshot workflow', async () => {
@@ -123,20 +125,59 @@ describe('Richer first vertical business slice', () => {
     expect((await request(appFor(finance)).get('/api/trade-deals').expect(200)).body.tradeDeals).toHaveLength(1)
   })
 
+  it('manages business portfolios without widening sales deal scope or moving evidence across customer groups', async () => {
+    const { deal, customerGroup, businessPortfolio } = await createDeal()
+    const salesBootstrap = await request(appFor(sales)).get('/api/bootstrap').expect(200)
+    expect(salesBootstrap.body.capabilities).toMatchObject({ createBusinessPortfolios: true, manageBusinessPortfolios: false })
+    expect(salesBootstrap.body.businessPortfolios).toContainEqual(expect.objectContaining({ id: businessPortfolio.id, customerGroupId: customerGroup.id, dealCount: 1, activeDealCount: 1 }))
+    expect((await request(appFor(otherSales)).get('/api/business-portfolios').expect(200)).body.businessPortfolios).toEqual([])
+
+    const second = (await request(appFor(sales)).post('/api/business-portfolios').send({ customerGroupId: customerGroup.id, name: '同集团第二业务组' }).expect(201)).body.businessPortfolio
+    expect((await request(appFor(sales)).get('/api/business-portfolios').expect(200)).body.businessPortfolios).toContainEqual(expect.objectContaining({ id: second.id, dealCount: 0, activeDealCount: 0 }))
+    expect((await request(appFor(otherSales)).get('/api/business-portfolios').expect(200)).body.businessPortfolios).toEqual([])
+    await request(appFor({ ...sales, permissionKeys: [] })).post('/api/business-portfolios').send({ customerGroupId: customerGroup.id, name: '无权限业务组' }).expect(403, { message: '没有 Richer 业务维护权限' })
+    await request(appFor(sales)).patch(`/api/business-portfolios/${second.id}`).send({ name: '销售越权改名', status: 'active' }).expect(403, { message: '只有 Richer 管理员或财务可以管理业务组' })
+    await request(appFor({ ...finance, permissionKeys: ['master_data.manage'] })).patch(`/api/business-portfolios/${second.id}`).send({ name: '财务无业务权限改名', status: 'active' }).expect(403, { message: '没有 Richer 业务维护权限' })
+    await request(appFor(otherSales)).patch(`/api/trade-deals/${deal.id}`).send({ businessPortfolioId: second.id }).expect(404)
+    const moved = await request(appFor(sales)).patch(`/api/trade-deals/${deal.id}`).send({ businessPortfolioId: second.id }).expect(200)
+    expect(moved.body.tradeDeal).toMatchObject({ id: deal.id, customerGroupId: customerGroup.id, businessPortfolioId: second.id, businessPortfolioName: second.name, status: 'active' })
+
+    const archived = await request(appFor(finance)).patch(`/api/business-portfolios/${businessPortfolio.id}`).send({ name: '常规业务组（归档）', status: 'archived' }).expect(200)
+    expect(archived.body.businessPortfolio).toMatchObject({ id: businessPortfolio.id, status: 'archived', dealCount: 0 })
+    await request(appFor(admin)).post('/api/trade-deals').send({ productId, businessPortfolioId: businessPortfolio.id, ownerAuthUserId: sales.authUserId }).expect(400, { message: '请选择启用的业务组' })
+    await request(appFor(sales)).patch(`/api/trade-deals/${deal.id}`).send({ businessPortfolioId: businessPortfolio.id }).expect(409, { message: '归档业务组不能接收业务' })
+
+    const otherGroup = (await request(appFor(admin)).post('/api/customer-groups').send({ name: '跨集团测试' }).expect(201)).body.customerGroup
+    const otherPortfolio = (await request(appFor(admin)).post('/api/business-portfolios').send({ customerGroupId: otherGroup.id, name: '同集团第二业务组' }).expect(201)).body.businessPortfolio
+    await request(appFor(sales)).patch(`/api/trade-deals/${deal.id}`).send({ businessPortfolioId: otherPortfolio.id }).expect(409, { message: '业务只能移动到同一客户集团的业务组' })
+    await request(appFor(admin)).post('/api/business-portfolios').send({ customerGroupId: customerGroup.id, name: second.name }).expect(409, { message: '该客户集团下业务组名称已存在' })
+    await request(appFor(finance)).patch(`/api/customer-groups/${otherGroup.id}`).send({ name: otherGroup.name, status: 'inactive' }).expect(409, { message: '客户集团仍有关联的启用往来单位、启用业务组或进行中业务，不能停用' })
+    await request(appFor(finance)).patch(`/api/business-portfolios/${otherPortfolio.id}`).send({ name: otherPortfolio.name, status: 'archived' }).expect(200)
+    await request(appFor(finance)).patch(`/api/customer-groups/${otherGroup.id}`).send({ name: otherGroup.name, status: 'inactive' }).expect(200)
+    await request(appFor(finance)).patch(`/api/business-portfolios/${otherPortfolio.id}`).send({ name: otherPortfolio.name, status: 'active' }).expect(409, { message: '停用客户集团下的业务组不能启用' })
+    expect(repository.audit).toEqual(expect.arrayContaining([
+      expect.objectContaining({ action: 'business_portfolio.created', targetType: 'business_portfolio', targetId: second.id }),
+      expect.objectContaining({ action: 'business_portfolio.updated', targetType: 'business_portfolio', targetId: businessPortfolio.id }),
+      expect.objectContaining({ action: 'trade_deal.updated', targetType: 'trade_deal', targetId: deal.id }),
+    ]))
+  })
+
   it('blocks order and receivable routes while a historical business has no bound customer', async () => {
     const { deal, executionPair, saleContract } = await createDeal()
     const storedDeal = repository.deals.get(deal.id)!
     storedDeal.customerGroupId = null
     storedDeal.customerGroupName = null
+    storedDeal.businessPortfolioId = null
+    storedDeal.businessPortfolioName = null
     await request(appFor(sales)).post('/api/executions').set('Idempotency-Key', 'route-unbound-order').send({ dealId: deal.id, ...executionPair, executionDate: '2026-08-05', quantity: '1' }).expect(409, { message: '历史业务必须先补绑客户集团，才能登记订单' })
     await request(appFor(finance)).post('/api/settlement-periods').send({ dealId: deal.id, contractId: saleContract.id, direction: 'receivable', periodStart: '2026-08-01', periodEnd: '2026-08-15' }).expect(409, { message: '历史业务必须先补绑客户集团，才能创建应收结算' })
   })
 
   it('exposes guarded active-business editing and preserves the customer-bound contract identity', async () => {
-    const { deal, customer, common } = await createDeal()
+    const { deal, customer, common, businessPortfolio } = await createDeal()
     const otherGroup = (await request(appFor(admin)).post('/api/customer-groups').send({ name: '其他集团' }).expect(201)).body.customerGroup
     const otherCustomer = (await request(appFor(admin)).post('/api/parties').send({ name: '其他客户', customerGroupId: otherGroup.id, roles: ['customer'] }).expect(201)).body.party
-    await request(appFor(sales)).patch(`/api/trade-deals/${deal.id}`).send({ customerGroupId: otherGroup.id }).expect(409)
+    await request(appFor(sales)).patch(`/api/trade-deals/${deal.id}`).send({ customerGroupId: otherGroup.id }).expect(400)
     await request(appFor(sales)).patch(`/api/trade-deals/${deal.id}`).send({ ownerAuthUserId: otherSales.authUserId }).expect(403)
     await request(appFor(sales)).post('/api/legal-contracts').send({ ...common, direction: 'sale', partyId: otherCustomer.id, contractNumber: 'SO-WRONG', unitPrice: '100', taxRate: '13', priceBasis: 'delivered' }).expect(400, { message: '销售合同往来单位必须属于业务客户集团' })
     const salesContract = (await request(appFor(sales)).post('/api/legal-contracts').send({ ...common, direction: 'sale', partyId: customer.id, contractNumber: 'SO-EDIT', unitPrice: '100', taxRate: '13', priceBasis: 'delivered' }).expect(201)).body.legalContract
@@ -146,18 +187,20 @@ describe('Richer first vertical business slice', () => {
     const reassigned = await request(appFor(finance)).patch(`/api/trade-deals/${deal.id}`).send({ ownerAuthUserId: otherSales.authUserId }).expect(200)
     expect(reassigned.body.tradeDeal).toMatchObject({ ownerAuthUserId: otherSales.authUserId })
 
-    const legacy = await repository.createDeal({ productId, customerPartyId: customer.id, ownerAuthUserId: sales.authUserId }, admin)
+    const legacy = await createTestDeal(repository, { productId, customerPartyId: customer.id, ownerAuthUserId: sales.authUserId }, admin)
     legacy.customerGroupId = null
     legacy.customerGroupName = null
+    legacy.businessPortfolioId = null
+    legacy.businessPortfolioName = null
     await request(appFor(sales)).post('/api/legal-contracts').send({ ...common, dealId: legacy.id, direction: 'sale', partyId: customer.id, contractNumber: 'SO-UNBOUND', unitPrice: '100', taxRate: '13', priceBasis: 'delivered' }).expect(409, { message: '历史业务必须先补绑客户集团，才能新增销售合同' })
-    await request(appFor(sales)).patch(`/api/trade-deals/${legacy.id}`).send({ customerGroupId: customer.customerGroupId }).expect(403)
-    const bound = await request(appFor(finance)).patch(`/api/trade-deals/${legacy.id}`).send({ customerGroupId: customer.customerGroupId }).expect(200)
-    expect(bound.body.tradeDeal).toMatchObject({ customerGroupId: customer.customerGroupId })
+    await request(appFor(sales)).patch(`/api/trade-deals/${legacy.id}`).send({ businessPortfolioId: businessPortfolio.id }).expect(403)
+    const bound = await request(appFor(finance)).patch(`/api/trade-deals/${legacy.id}`).send({ businessPortfolioId: businessPortfolio.id }).expect(200)
+    expect(bound.body.tradeDeal).toMatchObject({ customerGroupId: customer.customerGroupId, businessPortfolioId: businessPortfolio.id })
   })
 
   it('deletes an empty owner-visible business and rejects deletion after evidence exists', async () => {
     const customer = await repository.createParty({ name: '待删除客户', roles: ['customer'] }, admin)
-    const empty = await repository.createDeal({ productId, customerPartyId: customer.id, ownerAuthUserId: sales.authUserId }, admin)
+    const empty = await createTestDeal(repository, { productId, customerPartyId: customer.id, ownerAuthUserId: sales.authUserId }, admin)
 
     await request(appFor(otherSales)).delete(`/api/trade-deals/${empty.id}`).expect(404)
     await request(appFor(sales)).delete(`/api/trade-deals/${empty.id}`).expect(204)
@@ -169,7 +212,7 @@ describe('Richer first vertical business slice', () => {
 
   it('archives an owner-visible business and exposes the closed state', async () => {
     const customer = await repository.createParty({ name: '待归档客户', roles: ['customer'] }, admin)
-    const active = await repository.createDeal({ productId, customerPartyId: customer.id, ownerAuthUserId: sales.authUserId }, admin)
+    const active = await createTestDeal(repository, { productId, customerPartyId: customer.id, ownerAuthUserId: sales.authUserId }, admin)
 
     await request(appFor(otherSales)).post(`/api/trade-deals/${active.id}/archive`).expect(404)
     const archived = await request(appFor(sales)).post(`/api/trade-deals/${active.id}/archive`).expect(200)

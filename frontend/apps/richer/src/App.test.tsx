@@ -90,13 +90,118 @@ function minimalRecognition(contractNumber: string) {
   const recognized = (value: string | null) => ({ value, sourceText: value, confidence: value ? 'high' as const : 'low' as const })
   return { dealId: deal.id, direction: 'purchase' as const, fields: { contractNumber: recognized(contractNumber), orderReference: recognized(null), ownEntityName: recognized(null), ownEntityTaxId: recognized(null), counterpartyName: recognized(null), counterpartyTaxId: recognized(null), signedDate: recognized(null), effectiveDate: recognized(null), expiryDate: recognized(null), currency: recognized(null), quantity: recognized(null), quantityUnit: recognized(null), unitPrice: recognized(null), totalAmount: recognized(null), taxBasis: recognized(null), taxRate: recognized(null), priceBasis: recognized(null), paymentDays: recognized(null), executionStartDate: recognized(null), executionEndDate: recognized(null) }, directCosts: [], warnings: [], provider: 'qwen' as const, model: 'qwen3.7-plus', matches: { ownEntityId: null, partyId: null, partyMatchStatus: 'unresolved' as const } }
 }
+function setViewport(width: number) {
+  Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: width })
+  window.dispatchEvent(new Event('resize'))
+}
 afterEach(() => {
+  setViewport(1024)
   window.history.replaceState({}, '', '/trada/richer/')
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
 
 describe('Richer management accounting workspace', () => {
+  it('switches the business map into a narrow-screen drilldown and keeps the selected deal ahead of the tree', async () => {
+    const mapDeal = { ...deal, businessPortfolioId: 'bp-1', businessPortfolioName: '华南现货' }
+    const base = responses[`${API}/bootstrap`] as { actor: typeof actor; capabilities: Record<string, boolean> }
+    window.history.replaceState({}, '', '/trada/richer/?view=business&layout=tree')
+    mockApi({
+      [`${API}/bootstrap`]: { ...base, businessPortfolios: [{ id: 'bp-1', customerGroupId: 'cg-1', name: '华南现货', status: 'active', createdByAuthUserId: 'u-1', createdAt: '', updatedAt: '' }] },
+      [`${API}/trade-deals`]: { tradeDeals: [mapDeal] },
+    })
+    render(<App />)
+    await screen.findByRole('button', { name: /广州客户集团 展开/ })
+    act(() => setViewport(640))
+    expect(await screen.findByLabelText('客户集团列表')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /广州客户集团 展开/ })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '广州客户集团' }))
+    expect(screen.getByLabelText('业务组列表')).toBeInTheDocument()
+    expect(screen.queryByText('TD-001')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '华南现货' }))
+    expect(screen.getByLabelText('业务列表')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /TD-001 · 标准铜精矿/ }))
+    expect(await screen.findByRole('heading', { name: 'TD-001', level: 2 })).toBeInTheDocument()
+    expect(screen.queryByLabelText('业务列表')).not.toBeInTheDocument()
+  })
+  it('restores an unclassified legacy deal directly into its narrow-screen detail and canonical parent', async () => {
+    const legacy = { ...deal, id: 'd-legacy', code: 'TD-LEGACY', customerGroupId: null, customerGroupName: null, businessPortfolioId: null, businessPortfolioName: null }
+    const base = responses[`${API}/bootstrap`] as { actor: typeof actor; capabilities: Record<string, boolean> }
+    setViewport(640)
+    window.history.replaceState({}, '', '/trada/richer/?view=business&layout=tree&deal=d-legacy&tab=overview')
+    mockApi({ [`${API}/bootstrap`]: { ...base, businessPortfolios: [] }, [`${API}/trade-deals`]: { tradeDeals: [legacy] } })
+    render(<App />)
+    expect(await screen.findByRole('heading', { name: 'TD-LEGACY', level: 2 })).toBeInTheDocument()
+    expect(screen.queryByLabelText('客户集团列表')).not.toBeInTheDocument()
+    await waitFor(() => expect(window.location.search).toContain('customerGroup=__unclassified__'))
+  })
+  it('shows a customer-group path for duplicate business-portfolio names in all global ledgers', async () => {
+    const secondGroup = { id: 'cg-2', name: '上海客户集团', status: 'active' as const, createdAt: '', updatedAt: '' }
+    const portfolios = [
+      { id: 'bp-1', customerGroupId: 'cg-1', name: '现货业务', status: 'active' as const, createdByAuthUserId: 'u-1', createdAt: '', updatedAt: '' },
+      { id: 'bp-2', customerGroupId: 'cg-2', name: '现货业务', status: 'active' as const, createdByAuthUserId: 'u-1', createdAt: '', updatedAt: '' },
+    ]
+    const base = responses[`${API}/bootstrap`] as { actor: typeof actor; capabilities: Record<string, boolean> }
+    mockApi({ [`${API}/bootstrap`]: { ...base, businessPortfolios: portfolios }, [`${API}/customer-groups`]: { customerGroups: [{ id: 'cg-1', name: '广州客户集团', status: 'active', createdAt: '', updatedAt: '' }, secondGroup] } })
+    render(<App />)
+    await screen.findByText('预估经营毛利')
+    for (const view of ['合同台账', '订单', '对账单']) {
+      fireEvent.click(screen.getByRole('button', { name: view }))
+      const selector = screen.getByRole('combobox', { name: '选择业务组' })
+      fireEvent.click(selector)
+      expect(screen.getByRole('option', { name: '广州客户集团 / 现货业务' })).toBeInTheDocument()
+      expect(screen.getByRole('option', { name: '上海客户集团 / 现货业务' })).toBeInTheDocument()
+      fireEvent.keyDown(selector, { key: 'Escape' })
+    }
+  })
+  it('restores a visible business-map deal and exposes accessible tree expansion and detail tabs', async () => {
+    const mapDeal = { ...deal, businessPortfolioId: 'bp-1', businessPortfolioName: '华南现货' }
+    const base = responses[`${API}/bootstrap`] as { actor: typeof actor; capabilities: Record<string, boolean>; contractRecognition: unknown; currencies: string[]; taxBasisRequired: true }
+    window.history.replaceState({}, '', '/trada/richer/?view=business&layout=tree&customerGroup=cg-1&businessPortfolio=bp-1&deal=d-1&tab=contracts#map')
+    mockApi({
+      [`${API}/bootstrap`]: { ...base, businessPortfolios: [{ id: 'bp-1', customerGroupId: 'cg-1', name: '华南现货', status: 'active', createdByAuthUserId: 'u-1', createdAt: '', updatedAt: '' }], capabilities: { ...base.capabilities, createBusinessPortfolios: true, manageBusinessPortfolios: true } },
+      [`${API}/trade-deals`]: { tradeDeals: [mapDeal] },
+    })
+    render(<App />)
+    expect(await screen.findByRole('heading', { name: '业务地图', level: 2 })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /广州客户集团 收起/ })).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByRole('tab', { name: '合同' })).toHaveAttribute('aria-selected', 'true')
+    fireEvent.keyDown(screen.getByRole('tab', { name: '合同' }), { key: 'ArrowRight' })
+    expect(screen.getByRole('tab', { name: '订单' })).toHaveAttribute('aria-selected', 'true')
+    expect(window.location.search).toContain('businessPortfolio=bp-1')
+    expect(window.location.hash).toBe('#map')
+  })
+  it('keeps visible legacy deals in an unassigned branch and gates business-portfolio editing', async () => {
+    const assigned = { ...deal, businessPortfolioId: 'bp-1', businessPortfolioName: '华南现货' }
+    const legacy = { ...deal, id: 'd-legacy', code: 'TD-LEGACY', businessPortfolioId: null, businessPortfolioName: null }
+    const base = responses[`${API}/bootstrap`] as { actor: typeof actor; capabilities: Record<string, boolean> }
+    window.history.replaceState({}, '', '/trada/richer/?view=business&layout=tree')
+    mockApi({
+      [`${API}/bootstrap`]: { ...base, businessPortfolios: [{ id: 'bp-1', customerGroupId: 'cg-1', name: '华南现货', status: 'active', createdByAuthUserId: 'u-1', createdAt: '', updatedAt: '' }], capabilities: { ...base.capabilities, createBusinessPortfolios: true, manageBusinessPortfolios: true } },
+      [`${API}/trade-deals`]: { tradeDeals: [assigned, legacy] },
+    })
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: /广州客户集团 展开/ }))
+    expect(screen.getByText('未归业务组')).toBeInTheDocument()
+    expect(screen.getByText(/TD-LEGACY/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '编辑业务组' }))
+    expect(screen.getByRole('dialog', { name: '编辑业务组' })).toBeInTheDocument()
+  })
+  it('locks a group-started business-portfolio workflow to the parent without copying its name', async () => {
+    const mapDeal = { ...deal, businessPortfolioId: 'bp-1', businessPortfolioName: '华南现货' }
+    const base = responses[`${API}/bootstrap`] as { actor: typeof actor; capabilities: Record<string, boolean> }
+    window.history.replaceState({}, '', '/trada/richer/?view=business&layout=tree')
+    mockApi({
+      [`${API}/bootstrap`]: { ...base, businessPortfolios: [{ id: 'bp-1', customerGroupId: 'cg-1', name: '华南现货', status: 'active', createdByAuthUserId: 'u-1', createdAt: '', updatedAt: '' }], capabilities: { ...base.capabilities, createBusinessPortfolios: true } },
+      [`${API}/trade-deals`]: { tradeDeals: [mapDeal] },
+    })
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: /广州客户集团 展开/ }))
+    fireEvent.click(screen.getAllByRole('button', { name: '新增业务组' }).at(-1)!)
+    const dialog = screen.getByRole('dialog', { name: '新增业务组' })
+    expect(within(dialog).getByLabelText('客户集团')).toHaveTextContent('广州客户集团')
+    expect(within(dialog).getByLabelText('业务组名称')).toHaveValue('')
+  })
   it('restores the URL-selected page and embedded view after a browser refresh', async () => {
     window.history.replaceState({}, '', '/trada/richer/?view=contracts&subview=calendar&source=bookmark#prices')
     mockApi()

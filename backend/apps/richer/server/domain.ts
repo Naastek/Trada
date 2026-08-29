@@ -17,6 +17,18 @@ export type Category = { id: string; name: string; status: 'active' | 'inactive'
 export type OwnEntity = { id: string; name: string; shortName: string | null; taxId: string | null; status: 'active' | 'inactive'; createdAt: string; updatedAt: string }
 export type Product = { id: string; code: string; name: string; categoryId: string; specification: string | null; status: 'active' | 'inactive'; createdAt: string; updatedAt: string }
 export type CustomerGroup = { id: string; name: string; status: 'active' | 'inactive'; createdAt: string; updatedAt: string }
+export type BusinessPortfolio = {
+  id: string
+  customerGroupId: string
+  customerGroupName: string
+  name: string
+  status: 'active' | 'archived'
+  createdByAuthUserId: string
+  dealCount: number
+  activeDealCount: number
+  createdAt: string
+  updatedAt: string
+}
 export type Party = {
   id: string
   name: string
@@ -65,6 +77,8 @@ export type TradeDeal = {
   category: string
   customerGroupId: string | null
   customerGroupName: string | null
+  businessPortfolioId: string | null
+  businessPortfolioName: string | null
   customerPartyId: string | null
   customerName: string | null
   ownerAuthUserId: string
