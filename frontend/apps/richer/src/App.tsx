@@ -93,7 +93,6 @@ import {
   type Product,
   type OtherCostItem,
   type RecognitionDocumentType,
-  type ReportingSummary,
   type SettlementPeriod,
   type TradeDeal,
 } from "./api";
@@ -183,14 +182,14 @@ const NAV: Array<{
   label: string;
   icon: typeof BarChart3;
   group: NavGroup;
-  gated?: "audit" | "apiSettings";
+  gated?: "audit" | "systemSettings";
 }> = [
   { view: "analysis", label: "经营看板", icon: Gauge, group: "经营分析" },
   { view: "business", label: "业务地图", icon: BookOpenCheck, group: "业务中心" },
   { view: "globalLedger", label: "全局台账", icon: FileText, group: "业务中心" },
   { view: "masterData", label: "资料中心", icon: Building2, group: "资料与治理" },
   { view: "access", label: "权限与审计", icon: ShieldCheck, group: "资料与治理", gated: "audit" },
-  { view: "settings", label: "系统设置", icon: Settings, group: "资料与治理", gated: "apiSettings" },
+  { view: "settings", label: "系统设置", icon: Settings, group: "资料与治理", gated: "systemSettings" },
 ];
 const DEFAULT_NAVIGATION_SUBVIEWS: NavigationSubviews = {
   business: "current",
@@ -578,7 +577,7 @@ const HEALTH_TONES: Record<BusinessHealth, "critical" | "warning" | "positive"> 
 function allowed(boot: Bootstrap, item: (typeof NAV)[number]) {
   return !item.gated ||
     (item.gated === "audit" && boot.capabilities.viewAudit) ||
-    (item.gated === "apiSettings" && boot.capabilities.manageApiSettings);
+    (item.gated === "systemSettings" && (boot.capabilities.manageApiSettings || boot.capabilities.rebuildReporting));
 }
 function labelOfOwner(boot: Bootstrap, authUserId: string) {
   if (authUserId === boot.actor.authUserId) return boot.actor.displayName;
@@ -904,13 +903,18 @@ function actionsFor(
   if (view === "business" && (boot.capabilities.createDeals || boot.capabilities.createBusinessPortfolios))
     return (
       <>
-        {boot.capabilities.createBusinessPortfolios ? <Button icon={<Plus size={15} />} onClick={() => onOpen({ kind: "businessPortfolio" })}>新增业务组</Button> : null}
-        {boot.capabilities.createDeals ? <Button icon={<Plus size={15} />} variant="primary" onClick={() => onOpen({ kind: "deal" })}>{boot.businessPortfoliosSupported ? "新增子业务" : "新增业务"}</Button> : null}
+        {boot.capabilities.createBusinessPortfolios ? <Button icon={<Plus size={15} />} onClick={() => onOpen({ kind: "businessPortfolio" })}>新建业务组</Button> : null}
+        {boot.capabilities.createDeals ? <Button icon={<Plus size={15} />} variant="primary" onClick={() => onOpen({ kind: "deal" })}>{boot.businessPortfoliosSupported ? "新建具体业务" : "新建业务"}</Button> : null}
       </>
     );
   if (view === "masterData") return null;
   return null;
 }
+
+function ContextAddButton({ label, onClick }: { label: string; onClick: () => void }) {
+  return <IconButton className="richer-map-add" icon={<Plus aria-hidden="true" size={15} />} label={label} onClick={onClick} />;
+}
+
 function Metric({
   label,
   value,
@@ -1292,7 +1296,7 @@ function PortfolioHealthTable({
       />
     );
   return (
-    <Table label="业务健康">
+    <Table label="业务经营明细表">
       <thead>
         <tr>
           <th>业务</th>
@@ -1362,7 +1366,7 @@ function ViewContent({
   if (view === "business") return <DealsView boot={boot} ledgerView={businessLedgerView} onLedgerViewChange={onBusinessLedgerViewChange} onNavigate={onNavigate} onNavigateToGlobalLedger={onNavigateToGlobalLedger} onOpen={onOpen} onReload={onReload} />;
   if (view === "globalLedger") return <GlobalLedgerView boot={boot} tab={globalLedgerTab} contractViewMode={contractViewMode} onTabChange={onGlobalLedgerTabChange} onContractViewModeChange={onContractViewModeChange} onNavigateToBusinessDeal={onNavigateToBusinessDeal} onOpen={onOpen} onReload={onReload} />;
   if (view === "analysis")
-    return <ManagementCockpitView boot={boot} onNavigate={onNavigate} onNavigateToBusinessDeal={onNavigateToBusinessDeal} onOpen={onOpen} onReload={onReload} />;
+    return <ManagementCockpitView boot={boot} onNavigateToBusinessDeal={onNavigateToBusinessDeal} />;
   if (view === "masterData") return <MasterDataView boot={boot} section={masterDataSection} onSectionChange={onMasterDataSectionChange} onOpen={onOpen} onReload={onReload} />;
   if (view === "settings") return <SettingsView boot={boot} onReload={onReload} />;
   return <AccessView boot={boot} />;
@@ -1811,33 +1815,34 @@ function BusinessMapView({ boot, onOpen, onNavigate, onNavigateToGlobalLedger, o
       {validLocation.tab === "documents" ? <><MapRecordList label="资料" values={(maps.documentsByDeal.get(selectedDeal.id) ?? []).map((item) => item.fileName)} actionLabel="打开资料中心" onAction={() => onNavigate("masterData")} />{boot.capabilities.uploadDocuments ? <Button variant="primary" onClick={() => onOpen({ kind: "document", deal: selectedDeal })}>上传资料</Button> : null}</> : null}</></div>
     </Panel>
   ) : selectedPortfolio ? (
-    <Panel title={selectedPortfolio.name} hint={`${maps.customerGroups.get(selectedPortfolio.customerGroupId)?.name ?? "客户集团"} · 仅统计当前可见子业务`} actions={<><TextAction onClick={() => navigate({ businessPortfolioId: "", dealId: "" })}>返回客户集团</TextAction>{boot.capabilities.manageBusinessPortfolios ? <TextAction onClick={() => onOpen({ kind: "businessPortfolioEdit", businessPortfolio: selectedPortfolio })}>编辑业务组</TextAction> : null}</>}>
-      <div className="richer-map-detail"><Metric label="可见子业务" value={`${(dealsByPortfolio.get(selectedPortfolio.id) ?? []).length} 笔`} /><Metric label="待关注" value={`${(dealsByPortfolio.get(selectedPortfolio.id) ?? []).filter((deal) => { const health = maps.healthByDeal.get(deal.id); return health === "thin" || health === "loss"; }).length} 笔`} />{boot.capabilities.createDeals && selectedPortfolio.status === "active" ? <Button variant="primary" onClick={() => onOpen({ kind: "deal", businessPortfolio: selectedPortfolio })}>新增子业务</Button> : null}</div>
+    <Panel title={selectedPortfolio.name} hint={`${maps.customerGroups.get(selectedPortfolio.customerGroupId)?.name ?? "客户集团"} · 仅统计当前可见具体业务`} actions={<><TextAction onClick={() => navigate({ businessPortfolioId: "", dealId: "" })}>返回客户集团</TextAction>{boot.capabilities.manageBusinessPortfolios ? <TextAction onClick={() => onOpen({ kind: "businessPortfolioEdit", businessPortfolio: selectedPortfolio })}>编辑业务组</TextAction> : null}</>}>
+      <div className="richer-map-detail"><Metric label="可见具体业务" value={`${(dealsByPortfolio.get(selectedPortfolio.id) ?? []).length} 笔`} /><Metric label="待关注" value={`${(dealsByPortfolio.get(selectedPortfolio.id) ?? []).filter((deal) => { const health = maps.healthByDeal.get(deal.id); return health === "thin" || health === "loss"; }).length} 笔`} />{boot.capabilities.createDeals && selectedPortfolio.status === "active" ? <Button icon={<Plus size={15} />} variant="primary" onClick={() => onOpen({ kind: "deal", businessPortfolio: selectedPortfolio })}>新建具体业务</Button> : null}</div>
     </Panel>
   ) : null;
   const renderedGroups = isNarrow && validLocation.customerGroupId ? groupRows.filter((group) => group.id === validLocation.customerGroupId) : groupRows;
-  const mapActions = <div className="richer-view-switch" role="group" aria-label="业务中心视图"><Button aria-pressed variant="primary">业务地图</Button><Button onClick={onSwitchToLedger}>经营台账</Button><Button aria-pressed={closureGapFilter} onClick={() => setClosureGapFilter(!closureGapFilter)}>{closureGapFilter ? "显示全部业务" : "闭环缺口"}</Button></div>;
-  const mobileDealRows = (deals: TradeDeal[], customerGroupId: string, businessPortfolioId: string) => deals.length ? <div className="richer-map-node__children" aria-label="业务列表">{deals.map((deal) => <div className="richer-map-node__row" key={deal.id}><TextAction onClick={() => navigate({ customerGroupId, businessPortfolioId, dealId: deal.id, tab: "overview" })}>{deal.code} · {deal.productName ?? deal.category}</TextAction><ContractClosureSummary status={deal.contractClosureStatus} compact /><Status tone={maps.healthByDeal.get(deal.id) === "loss" ? "critical" : maps.healthByDeal.get(deal.id) === "thin" ? "warning" : "neutral"}>{maps.healthByDeal.get(deal.id) === "loss" ? "亏损" : maps.healthByDeal.get(deal.id) === "thin" ? "薄利" : "待分析"}</Status></div>)}</div> : <EmptyState title={closureGapFilter ? "没有匹配的闭环缺口" : "暂无子业务"} message={closureGapFilter ? "当前业务没有服务端标记的合同闭环缺口。" : "新增子业务后显示在这里。"} />;
+  const mapHint = "客户集团 → 业务组 → 具体业务；“需补合同”筛出缺采购、缺销售或尚未形成可执行采销关系的业务。";
+  const mapActions = <div className="richer-map-toolbar"><div className="richer-view-switch" role="group" aria-label="业务中心视图"><Button aria-pressed variant="primary">业务地图</Button><Button onClick={onSwitchToLedger}>经营汇总</Button></div><div className="richer-view-switch" role="group" aria-label="合同准备状态筛选"><Button aria-pressed={!closureGapFilter} variant={!closureGapFilter ? "primary" : "secondary"} onClick={() => setClosureGapFilter(false)}>全部业务</Button><Button aria-pressed={closureGapFilter} variant={closureGapFilter ? "primary" : "secondary"} onClick={() => setClosureGapFilter(true)}>需补合同</Button></div></div>;
+  const mobileDealRows = (deals: TradeDeal[], customerGroupId: string, businessPortfolioId: string) => deals.length ? <div className="richer-map-node__children" aria-label="业务列表">{deals.map((deal) => <div className="richer-map-node__row" key={deal.id}><TextAction onClick={() => navigate({ customerGroupId, businessPortfolioId, dealId: deal.id, tab: "overview" })}>{deal.code} · {deal.productName ?? deal.category}</TextAction><ContractClosureSummary status={deal.contractClosureStatus} compact /><Status tone={maps.healthByDeal.get(deal.id) === "loss" ? "critical" : maps.healthByDeal.get(deal.id) === "thin" ? "warning" : "neutral"}>{maps.healthByDeal.get(deal.id) === "loss" ? "亏损" : maps.healthByDeal.get(deal.id) === "thin" ? "薄利" : "待分析"}</Status></div>)}</div> : <EmptyState title={closureGapFilter ? "没有需要补合同的业务" : "暂无具体业务"} message={closureGapFilter ? "当前范围内没有缺采购、缺销售或采销关系尚不可执行的业务。" : "新建具体业务后显示在这里。"} />;
   if (isNarrow) {
-    if (selectedDeal) return <Stack><Panel title="业务地图" hint="客户集团 → 业务组 → 具体业务" actions={mapActions}><div className="richer-map-breadcrumb"><TextAction onClick={() => navigate({ dealId: "", tab: "overview" })}>{selectedPortfolio ? "返回业务组" : "返回客户集团"}</TextAction><span> / {selectedDeal.code}</span></div></Panel>{detail}{confirmDialog}</Stack>;
+    if (selectedDeal) return <Stack><Panel title="业务地图" hint={mapHint} actions={mapActions}><div className="richer-map-breadcrumb"><TextAction onClick={() => navigate({ dealId: "", tab: "overview" })}>{selectedPortfolio ? "返回业务组" : "返回客户集团"}</TextAction><span> / {selectedDeal.code}</span></div></Panel>{detail}{confirmDialog}</Stack>;
     if (selectedPortfolio) {
       const portfolioDeals = dealsByPortfolio.get(selectedPortfolio.id) ?? [];
-      return <Stack><Panel title="业务地图" hint="客户集团 → 业务组 → 具体业务" actions={mapActions}><div className="richer-map-breadcrumb"><TextAction onClick={() => navigate({ businessPortfolioId: "", dealId: "" })}>返回业务组列表</TextAction><span> / {selectedPortfolio.name}</span></div><section className="richer-map-node"><div className="richer-map-node__row"><strong>{selectedPortfolio.name}</strong><span>{portfolioDeals.length} 笔 · {selectedPortfolio.status === "active" ? "进行中" : "已归档"}</span>{boot.capabilities.manageBusinessPortfolios ? <TextAction onClick={() => onOpen({ kind: "businessPortfolioEdit", businessPortfolio: selectedPortfolio })}>编辑业务组</TextAction> : null}{boot.capabilities.createDeals && selectedPortfolio.status === "active" ? <Button onClick={() => onOpen({ kind: "deal", businessPortfolio: selectedPortfolio })}>新增子业务</Button> : null}</div>{mobileDealRows(portfolioDeals, selectedPortfolio.customerGroupId, selectedPortfolio.id)}</section></Panel>{confirmDialog}</Stack>;
+      return <Stack><Panel title="业务地图" hint={mapHint} actions={mapActions}><div className="richer-map-breadcrumb"><TextAction onClick={() => navigate({ businessPortfolioId: "", dealId: "" })}>返回业务组列表</TextAction><span> / {selectedPortfolio.name}</span></div><section className="richer-map-node"><div className="richer-map-node__row"><strong>{selectedPortfolio.name}</strong><span>{portfolioDeals.length} 笔 · {selectedPortfolio.status === "active" ? "进行中" : "已归档"}</span>{boot.capabilities.manageBusinessPortfolios ? <TextAction onClick={() => onOpen({ kind: "businessPortfolioEdit", businessPortfolio: selectedPortfolio })}>编辑业务组</TextAction> : null}{boot.capabilities.createDeals && selectedPortfolio.status === "active" ? <ContextAddButton label={`在“${selectedPortfolio.name}”下新建具体业务`} onClick={() => onOpen({ kind: "deal", businessPortfolio: selectedPortfolio })} /> : null}</div>{mobileDealRows(portfolioDeals, selectedPortfolio.customerGroupId, selectedPortfolio.id)}</section></Panel>{confirmDialog}</Stack>;
     }
     if (validLocation.customerGroupId) {
       const group = groupRows.find((item) => item.id === validLocation.customerGroupId);
       const portfolios = portfoliosByGroup.get(validLocation.customerGroupId) ?? [];
       const unassigned = unassignedDealsByGroup.get(validLocation.customerGroupId) ?? [];
-      return <Stack><Panel title="业务地图" hint="客户集团 → 业务组 → 具体业务" actions={mapActions}><div className="richer-map-breadcrumb"><TextAction onClick={() => navigate({ customerGroupId: "", businessPortfolioId: "", dealId: "" })}>返回客户集团列表</TextAction><span> / {group?.name ?? "未归类历史业务"}</span></div><div className="richer-business-map" aria-label="业务组列表">{portfolios.map((portfolio) => <section className="richer-map-node" key={portfolio.id}><div className="richer-map-node__row"><TextAction onClick={() => navigate({ customerGroupId: validLocation.customerGroupId, businessPortfolioId: portfolio.id, dealId: "" })}>{portfolio.name}</TextAction><span>{(dealsByPortfolio.get(portfolio.id) ?? []).length} 笔 · {portfolio.status === "active" ? "进行中" : "已归档"}</span>{boot.capabilities.manageBusinessPortfolios ? <TextAction onClick={() => onOpen({ kind: "businessPortfolioEdit", businessPortfolio: portfolio })}>编辑业务组</TextAction> : null}</div></section>)}{boot.capabilities.createBusinessPortfolios && maps.customerGroups.has(validLocation.customerGroupId) ? <Button onClick={() => onOpen({ kind: "businessPortfolio", customerGroup: maps.customerGroups.get(validLocation.customerGroupId) })}>新增业务组</Button> : null}{unassigned.length ? <section className="richer-map-node"><div className="richer-map-node__row"><strong>未归业务组</strong><span>{unassigned.length} 笔历史业务</span></div>{mobileDealRows(unassigned, validLocation.customerGroupId, "")}</section> : null}</div></Panel>{confirmDialog}</Stack>;
+      return <Stack><Panel title="业务地图" hint={mapHint} actions={mapActions}><div className="richer-map-breadcrumb"><TextAction onClick={() => navigate({ customerGroupId: "", businessPortfolioId: "", dealId: "" })}>返回客户集团列表</TextAction><span> / {group?.name ?? "未归类历史业务"}</span>{group && boot.capabilities.createBusinessPortfolios && maps.customerGroups.has(group.id) ? <ContextAddButton label={`在“${group.name}”下新建业务组`} onClick={() => onOpen({ kind: "businessPortfolio", customerGroup: maps.customerGroups.get(group.id) })} /> : null}</div><div className="richer-business-map" aria-label="业务组列表">{portfolios.map((portfolio) => <section className="richer-map-node" key={portfolio.id}><div className="richer-map-node__row"><TextAction onClick={() => navigate({ customerGroupId: validLocation.customerGroupId, businessPortfolioId: portfolio.id, dealId: "" })}>{portfolio.name}</TextAction><span>{(dealsByPortfolio.get(portfolio.id) ?? []).length} 笔 · {portfolio.status === "active" ? "进行中" : "已归档"}</span>{boot.capabilities.manageBusinessPortfolios ? <TextAction onClick={() => onOpen({ kind: "businessPortfolioEdit", businessPortfolio: portfolio })}>编辑业务组</TextAction> : null}{boot.capabilities.createDeals && portfolio.status === "active" ? <ContextAddButton label={`在“${portfolio.name}”下新建具体业务`} onClick={() => onOpen({ kind: "deal", businessPortfolio: portfolio })} /> : null}</div></section>)}{unassigned.length ? <section className="richer-map-node"><div className="richer-map-node__row"><strong>未归业务组</strong><span>{unassigned.length} 笔历史业务</span></div>{mobileDealRows(unassigned, validLocation.customerGroupId, "")}</section> : null}</div></Panel>{confirmDialog}</Stack>;
     }
-    return <Stack><Panel title="业务地图" hint="客户集团 → 业务组 → 具体业务" actions={mapActions}><div className="richer-business-map" aria-label="客户集团列表">{groupRows.map((group) => { const portfolios = portfoliosByGroup.get(group.id) ?? []; const unassigned = unassignedDealsByGroup.get(group.id) ?? []; return <section className="richer-map-node" key={group.id}><div className="richer-map-node__row"><TextAction onClick={() => navigate({ customerGroupId: group.id, businessPortfolioId: "", dealId: "" })}>{group.name}</TextAction><span>{portfolios.reduce((total, portfolio) => total + (dealsByPortfolio.get(portfolio.id)?.length ?? 0), 0) + unassigned.length} 笔可见业务</span></div></section>; })}</div></Panel>{confirmDialog}</Stack>;
+    return <Stack><Panel title="业务地图" hint={mapHint} actions={mapActions}><div className="richer-business-map" aria-label="客户集团列表">{groupRows.map((group) => { const portfolios = portfoliosByGroup.get(group.id) ?? []; const unassigned = unassignedDealsByGroup.get(group.id) ?? []; return <section className="richer-map-node" key={group.id}><div className="richer-map-node__row"><TextAction onClick={() => navigate({ customerGroupId: group.id, businessPortfolioId: "", dealId: "" })}>{group.name}</TextAction><span>{portfolios.reduce((total, portfolio) => total + (dealsByPortfolio.get(portfolio.id)?.length ?? 0), 0) + unassigned.length} 笔可见业务</span>{boot.capabilities.createBusinessPortfolios && maps.customerGroups.has(group.id) ? <ContextAddButton label={`在“${group.name}”下新建业务组`} onClick={() => onOpen({ kind: "businessPortfolio", customerGroup: maps.customerGroups.get(group.id) })} /> : null}</div></section>; })}</div></Panel>{confirmDialog}</Stack>;
   }
   return <Stack>
-    <Panel title="业务地图" hint="客户集团 → 业务组 → 具体业务；统计仅基于当前可见业务" actions={mapActions}>
+    <Panel title="业务地图" hint={mapHint} actions={mapActions}>
       {isNarrow && validLocation.businessPortfolioId ? <div className="richer-map-breadcrumb"><TextAction onClick={() => navigate({ businessPortfolioId: "", dealId: "" })}>返回业务组列表</TextAction><span> / {maps.portfolios.get(validLocation.businessPortfolioId)?.name}</span></div> : isNarrow && validLocation.customerGroupId ? <TextAction onClick={() => navigate({ customerGroupId: "", businessPortfolioId: "", dealId: "" })}>返回客户集团列表</TextAction> : null}
       <div className="richer-business-map" aria-label="业务地图树">
-        {renderedGroups.map((group) => { const portfolios = portfoliosByGroup.get(group.id) ?? []; const visiblePortfolios = isNarrow && validLocation.businessPortfolioId ? portfolios.filter((portfolio) => portfolio.id === validLocation.businessPortfolioId) : portfolios; const isGroupOpen = expanded.has(`group:${group.id}`) || validLocation.customerGroupId === group.id; return <section className="richer-map-node" key={group.id}><div className="richer-map-node__row"><button aria-expanded={isGroupOpen} aria-label={`${group.name} ${isGroupOpen ? "收起" : "展开"}`} className="richer-map-expander" onClick={() => toggle(`group:${group.id}`)} type="button">{isGroupOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}</button><TextAction onClick={() => navigate({ customerGroupId: group.id, businessPortfolioId: "", dealId: "" })}>{group.name}</TextAction><span>{portfolios.reduce((total, portfolio) => total + (dealsByPortfolio.get(portfolio.id)?.length ?? 0), 0)} 笔可见业务</span>{boot.capabilities.createBusinessPortfolios && maps.customerGroups.has(group.id) ? <Button onClick={() => onOpen({ kind: "businessPortfolio", customerGroup: maps.customerGroups.get(group.id) })}>新增业务组</Button> : null}</div>
-          {isGroupOpen ? <div className="richer-map-node__children">{visiblePortfolios.map((portfolio) => { const deals = dealsByPortfolio.get(portfolio.id) ?? []; const isOpen = expanded.has(`portfolio:${portfolio.id}`) || validLocation.businessPortfolioId === portfolio.id; return <section className="richer-map-node" key={portfolio.id}><div className="richer-map-node__row"><button aria-expanded={isOpen} aria-label={`${portfolio.name} ${isOpen ? "收起" : "展开"}`} className="richer-map-expander" onClick={() => toggle(`portfolio:${portfolio.id}`)} type="button">{isOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}</button><TextAction onClick={() => navigate({ customerGroupId: group.id, businessPortfolioId: portfolio.id, dealId: "" })}>{portfolio.name}</TextAction><span>{deals.length} 笔 · {portfolio.status === "active" ? "进行中" : "已归档"}</span>{boot.capabilities.manageBusinessPortfolios ? <TextAction onClick={() => onOpen({ kind: "businessPortfolioEdit", businessPortfolio: portfolio })}>编辑业务组</TextAction> : null}{boot.capabilities.createDeals && portfolio.status === "active" ? <Button onClick={() => onOpen({ kind: "deal", businessPortfolio: portfolio })}>新增子业务</Button> : null}</div>{isOpen ? <div className="richer-map-node__children">{deals.map((deal) => <div className="richer-map-node__row" key={deal.id}><span className="richer-map-leaf" aria-hidden="true" /><TextAction onClick={() => navigate({ customerGroupId: group.id, businessPortfolioId: portfolio.id, dealId: deal.id, tab: "overview" })}>{deal.code} · {deal.productName ?? deal.category}</TextAction><ContractClosureSummary status={deal.contractClosureStatus} compact /><Status tone={maps.healthByDeal.get(deal.id) === "loss" ? "critical" : maps.healthByDeal.get(deal.id) === "thin" ? "warning" : "neutral"}>{maps.healthByDeal.get(deal.id) === "loss" ? "亏损" : maps.healthByDeal.get(deal.id) === "thin" ? "薄利" : "待分析"}</Status></div>)}</div> : null}</section>; })}{!validLocation.businessPortfolioId && (unassignedDealsByGroup.get(group.id) ?? []).length ? <section className="richer-map-node" key={`${group.id}:unassigned`}><div className="richer-map-node__row"><span className="richer-map-leaf" aria-hidden="true" /><strong>未归业务组</strong><span>{unassignedDealsByGroup.get(group.id)?.length ?? 0} 笔历史业务</span></div><div className="richer-map-node__children">{(unassignedDealsByGroup.get(group.id) ?? []).map((deal) => <div className="richer-map-node__row" key={deal.id}><span className="richer-map-leaf" aria-hidden="true" /><TextAction onClick={() => navigate({ customerGroupId: group.id === "__unclassified__" ? "" : group.id, businessPortfolioId: "", dealId: deal.id, tab: "overview" })}>{deal.code} · {deal.productName ?? deal.category}</TextAction><ContractClosureSummary status={deal.contractClosureStatus} compact />{boot.capabilities.manageBusinessPortfolios ? <TextAction onClick={() => onOpen({ kind: "dealEdit", deal })}>补归类</TextAction> : null}</div>)}</div></section> : null}</div> : null}</section>; })}
+        {renderedGroups.map((group) => { const portfolios = portfoliosByGroup.get(group.id) ?? []; const visiblePortfolios = isNarrow && validLocation.businessPortfolioId ? portfolios.filter((portfolio) => portfolio.id === validLocation.businessPortfolioId) : portfolios; const isGroupOpen = expanded.has(`group:${group.id}`) || validLocation.customerGroupId === group.id; return <section className="richer-map-node" key={group.id}><div className="richer-map-node__row"><button aria-expanded={isGroupOpen} aria-label={`${group.name} ${isGroupOpen ? "收起" : "展开"}`} className="richer-map-expander" onClick={() => toggle(`group:${group.id}`)} type="button">{isGroupOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}</button><TextAction onClick={() => navigate({ customerGroupId: group.id, businessPortfolioId: "", dealId: "" })}>{group.name}</TextAction><span>{portfolios.reduce((total, portfolio) => total + (dealsByPortfolio.get(portfolio.id)?.length ?? 0), 0)} 笔可见业务</span>{boot.capabilities.createBusinessPortfolios && maps.customerGroups.has(group.id) ? <ContextAddButton label={`在“${group.name}”下新建业务组`} onClick={() => onOpen({ kind: "businessPortfolio", customerGroup: maps.customerGroups.get(group.id) })} /> : null}</div>
+          {isGroupOpen ? <div className="richer-map-node__children">{visiblePortfolios.map((portfolio) => { const deals = dealsByPortfolio.get(portfolio.id) ?? []; const isOpen = expanded.has(`portfolio:${portfolio.id}`) || validLocation.businessPortfolioId === portfolio.id; return <section className="richer-map-node" key={portfolio.id}><div className="richer-map-node__row"><button aria-expanded={isOpen} aria-label={`${portfolio.name} ${isOpen ? "收起" : "展开"}`} className="richer-map-expander" onClick={() => toggle(`portfolio:${portfolio.id}`)} type="button">{isOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}</button><TextAction onClick={() => navigate({ customerGroupId: group.id, businessPortfolioId: portfolio.id, dealId: "" })}>{portfolio.name}</TextAction><span>{deals.length} 笔 · {portfolio.status === "active" ? "进行中" : "已归档"}</span>{boot.capabilities.manageBusinessPortfolios ? <TextAction onClick={() => onOpen({ kind: "businessPortfolioEdit", businessPortfolio: portfolio })}>编辑业务组</TextAction> : null}{boot.capabilities.createDeals && portfolio.status === "active" ? <ContextAddButton label={`在“${portfolio.name}”下新建具体业务`} onClick={() => onOpen({ kind: "deal", businessPortfolio: portfolio })} /> : null}</div>{isOpen ? <div className="richer-map-node__children">{deals.map((deal) => <div className="richer-map-node__row" key={deal.id}><span className="richer-map-leaf" aria-hidden="true" /><TextAction onClick={() => navigate({ customerGroupId: group.id, businessPortfolioId: portfolio.id, dealId: deal.id, tab: "overview" })}>{deal.code} · {deal.productName ?? deal.category}</TextAction><ContractClosureSummary status={deal.contractClosureStatus} compact /><Status tone={maps.healthByDeal.get(deal.id) === "loss" ? "critical" : maps.healthByDeal.get(deal.id) === "thin" ? "warning" : "neutral"}>{maps.healthByDeal.get(deal.id) === "loss" ? "亏损" : maps.healthByDeal.get(deal.id) === "thin" ? "薄利" : "待分析"}</Status></div>)}</div> : null}</section>; })}{!validLocation.businessPortfolioId && (unassignedDealsByGroup.get(group.id) ?? []).length ? <section className="richer-map-node" key={`${group.id}:unassigned`}><div className="richer-map-node__row"><span className="richer-map-leaf" aria-hidden="true" /><strong>未归业务组</strong><span>{unassignedDealsByGroup.get(group.id)?.length ?? 0} 笔历史业务</span></div><div className="richer-map-node__children">{(unassignedDealsByGroup.get(group.id) ?? []).map((deal) => <div className="richer-map-node__row" key={deal.id}><span className="richer-map-leaf" aria-hidden="true" /><TextAction onClick={() => navigate({ customerGroupId: group.id === "__unclassified__" ? "" : group.id, businessPortfolioId: "", dealId: deal.id, tab: "overview" })}>{deal.code} · {deal.productName ?? deal.category}</TextAction><ContractClosureSummary status={deal.contractClosureStatus} compact />{boot.capabilities.manageBusinessPortfolios ? <TextAction onClick={() => onOpen({ kind: "dealEdit", deal })}>补归类</TextAction> : null}</div>)}</div></section> : null}</div> : null}</section>; })}
       </div>
     </Panel>
     {detail}
@@ -1871,17 +1876,23 @@ function ProductsTable({ boot, rows, onOpen, onDelete, deletingId }: { boot: Boo
 }
 
 function SettingsView({ boot, onReload }: { boot: Bootstrap; onReload: () => void }) {
+  const canManageApiSettings = boot.capabilities.manageApiSettings;
   const [status, setStatus] = useState<ApiSettingsStatus | null>(null);
   const [baseUrl, setBaseUrl] = useState("https://dashscope.aliyuncs.com/compatible-mode/v1");
   const [model, setModel] = useState("qwen3.8-max");
   const [apiKey, setApiKey] = useState("");
   const [timeoutMs, setTimeoutMs] = useState(45_000);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(canManageApiSettings);
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
+  const [rebuildingReporting, setRebuildingReporting] = useState(false);
   const [error, setError] = useState("");
 
   const loadSettings = useCallback(async () => {
+    if (!canManageApiSettings) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setError("");
     try {
@@ -1896,7 +1907,7 @@ function SettingsView({ boot, onReload }: { boot: Bootstrap; onReload: () => voi
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [canManageApiSettings]);
 
   useEffect(() => { void loadSettings(); }, [loadSettings]);
 
@@ -1930,7 +1941,22 @@ function SettingsView({ boot, onReload }: { boot: Bootstrap; onReload: () => voi
       setSaving(false);
     }
   };
+  const rebuildReporting = async () => {
+    setRebuildingReporting(true);
+    try {
+      await richerApi.rebuildReporting();
+      notify("经营分析数据已重新生成", "success");
+      onReload();
+    } catch (cause) {
+      notify(errorMessage(cause), "error");
+    } finally {
+      setRebuildingReporting(false);
+    }
+  };
 
+  const reportingMaintenance = boot.capabilities.rebuildReporting ? <Panel title="经营分析数据维护" hint="经营分析数据没有及时更新时使用；日常查看无需操作。"><p className="richer-guidance">重新生成经营看板和经营汇总所需的数据，不会新建业务记录。</p><Button disabled={rebuildingReporting} icon={<RefreshCw aria-hidden="true" size={15} />} onClick={() => void rebuildReporting()}>{rebuildingReporting ? "正在重新生成…" : "重新生成经营分析数据"}</Button></Panel> : null;
+
+  if (!canManageApiSettings) return reportingMaintenance;
   if (loading) return <LoadingState message="正在读取 Richer 系统设置…" />;
   if (!status) return <ErrorState title="系统设置未能加载" message={error || "Richer API 设置暂不可用"} action={<Button onClick={() => void loadSettings()}>重新加载</Button>} />;
 
@@ -1988,6 +2014,7 @@ function SettingsView({ boot, onReload }: { boot: Bootstrap; onReload: () => voi
           </div>
         </div>
       </Panel>
+      {reportingMaintenance}
       </div>
     </div>
   );
@@ -2155,44 +2182,6 @@ function ExecutionTable({
     />
   );
 }
-function ProfitEvidence({ executions, deals }: { executions: Execution[]; deals: TradeDeal[] }) {
-  const [selectedId, setSelectedId] = useState("");
-  const selected =
-    executions.find((row) => row.id === selectedId) ?? executions[0];
-  if (!selected) return null;
-  const p = selected.profitSnapshot;
-  const currency = deals.find((deal) => deal.id === selected.dealId)?.currency;
-  return (
-    <Panel
-      title="利润证据下钻"
-      hint={`订单快照 · ${selected.reference || selected.id}`}
-    >
-      <SelectField
-        label="订单记录"
-        options={executions.map((row) => ({
-          value: row.id,
-          label: `${formatBusinessDate(row.executionDate)} · ${
-            row.reference || row.id.slice(0, 8)
-          }`,
-        }))}
-        value={selected.id}
-        onChange={setSelectedId}
-      />
-      <div className="richer-metrics">
-        <Metric label="预估收入" value={formatAmount(p.revenueAmount, currency)} />
-        <Metric
-          label="预估采购成本"
-          value={formatAmount(p.purchaseCostAmount, currency)}
-        />
-        <Metric label="预估运费" value={formatAmount(p.freightCostAmount, currency)} />
-        <Metric
-          label="预估其他费用"
-          value={formatAmount(p.allocatedDirectCostAmount, currency)}
-        />
-      </div>
-    </Panel>
-  );
-}
 function DealsView({
   boot,
   ledgerView,
@@ -2297,184 +2286,14 @@ function BusinessSituationSummary({ boot, deals, ledgerView }: { boot: Bootstrap
   );
 }
 
-type CockpitBusinessRow = {
-  deal: TradeDeal;
-  current: PortfolioHealthRow | null;
-  projection: FullCycleProjectionRow | null;
-  health: BusinessHealth | null;
-  hasMultipleCurrencies: boolean;
-};
-
-function mostSevereHealth(values: Array<BusinessHealth | null>): BusinessHealth | null {
-  const severity: Record<BusinessHealth, number> = { loss: 0, thin: 1, healthy: 2 };
-  return values.filter((value): value is BusinessHealth => value !== null).sort((left, right) => severity[left] - severity[right])[0] ?? null;
-}
-
-function cockpitBusinessRows(boot: Bootstrap): CockpitBusinessRow[] {
-  return boot.deals
-    .filter((deal) => deal.status !== "closed")
-    .map((deal) => {
-      const currentRows = boot.reporting.portfolio.filter((row) => row.dealId === deal.id);
-      const projectionRows = (boot.reporting.fullCyclePortfolio ?? []).filter((row) => row.dealId === deal.id);
-      const currencies = new Set([...currentRows, ...projectionRows].map((row) => row.currency));
-      return {
-        deal,
-        current: currentRows[0] ?? null,
-        projection: projectionRows[0] ?? null,
-        health: mostSevereHealth(projectionRows.length ? projectionRows.map((row) => row.health) : currentRows.map((row) => row.health)),
-        hasMultipleCurrencies: currencies.size > 1,
-      };
-    })
-    .sort((left, right) => {
-      const severity: Record<BusinessHealth | "pending", number> = { loss: 0, thin: 1, pending: 2, healthy: 3 };
-      return severity[left.health ?? "pending"] - severity[right.health ?? "pending"] || right.deal.updatedAt.localeCompare(left.deal.updatedAt);
-    });
-}
-
 function ManagementCockpitView({
   boot,
-  onNavigate,
   onNavigateToBusinessDeal,
-  onOpen,
-  onReload,
 }: {
   boot: Bootstrap;
-  onNavigate: (view: View) => void;
   onNavigateToBusinessDeal: (deal: TradeDeal, tab: BusinessMapTab) => void;
-  onOpen: (selection: Selection) => void;
-  onReload: () => void;
 }) {
-  const rows = useMemo(() => cockpitBusinessRows(boot), [boot]);
-  const [query, setQuery] = useState("");
-  const deferredQuery = useDeferredValue(query.trim().toLocaleLowerCase("zh-CN"));
-  const [riskFilter, setRiskFilter] = useState<"all" | "risk" | "healthy" | "pending">("all");
-  const filteredRows = useMemo(() => rows.filter((row) => {
-    if (riskFilter === "risk" && (!row.health || row.health === "healthy")) return false;
-    if (riskFilter === "healthy" && row.health !== "healthy") return false;
-    if (riskFilter === "pending" && row.health !== null) return false;
-    if (!deferredQuery) return true;
-    return [row.deal.code, row.deal.customerGroupName, row.deal.customerName, row.deal.category, row.deal.productName, labelOfOwner(boot, row.deal.ownerAuthUserId)]
-      .filter(Boolean)
-      .join(" ")
-      .toLocaleLowerCase("zh-CN")
-      .includes(deferredQuery);
-  }), [boot, deferredQuery, riskFilter, rows]);
-  const [selectedDealId, setSelectedDealId] = useState(rows[0]?.deal.id ?? "");
-  const selected = filteredRows.find((row) => row.deal.id === selectedDealId) ?? filteredRows[0] ?? null;
-  const peakCash = boot.reporting.estimatedPeakCashOccupation;
-  const riskDealIds = new Set(rows.filter((row) => row.health && row.health !== "healthy").map((row) => row.deal.id));
-  const selectedContracts = selected ? boot.legalContracts.filter((contract) => contract.dealId === selected.deal.id) : [];
-  const selectedExecutions = selected ? boot.executions.filter((execution) => execution.dealId === selected.deal.id) : [];
-  const selectedSettlements = selected ? boot.settlementPeriods.filter((period) => period.dealId === selected.deal.id) : [];
-  const selectedCash = selected && !selected.hasMultipleCurrencies ? selected.projection?.cashOccupation ?? selected.current?.cashOccupation ?? null : null;
-  const selectedHealth = selected?.health ?? null;
-  const effectivePurchase = selectedContracts.filter((contract) => contract.direction === "purchase" && contract.status === "effective");
-  const effectiveSale = selectedContracts.filter((contract) => contract.direction === "sale" && contract.status === "effective");
-  const canAddContract = Boolean(selected && selected.deal.status === "active" && boot.capabilities.manageContracts);
-  return (
-    <Stack>
-      <Panel title="经营概览" hint={boot.reporting.scope === "owner" ? "本人业务" : "全局业务"}>
-        <div className="richer-workspace-metrics" role="region" aria-label="经营看板指标">
-          <Metric label="当前资金占用" value={formatAmount(peakCash.peakAmount, peakCash.currency)} tone={peakCash.coverage === "partial" ? "warning" : undefined} note={peakCash.peakDate ? `峰值日期 ${formatBusinessDate(peakCash.peakDate)}` : "暂无可计算峰值"} />
-          <Metric label="预计业务毛利" value={formatAmount(boot.reporting.estimatedContributionMarginAmount, boot.reporting.currency)} tone={(boot.reporting.estimatedContributionMarginAmount ?? "0").trim().startsWith("-") ? "critical" : "positive"} note="来自订单冻结快照" />
-          <Metric label="资金成本" value="待配置" tone="warning" note="缺年化资金成本率与逐业务占用区间" />
-          <Metric label="风险业务" value={`${riskDealIds.size} 笔`} tone={riskDealIds.size ? "critical" : "positive"} note="亏损或低于健康毛利率阈值" />
-        </div>
-      </Panel>
-
-      <Panel title="业务组合" hint="选择一笔业务查看资金、合同与进度">
-        <div className="richer-workspace-filters richer-workspace-filters--cockpit">
-          <SearchField ariaLabel="搜索经营业务" placeholder="搜索业务编号、客户、品类或负责人" value={query} onValueChange={setQuery} />
-          <SelectField label="风险状态" options={[{ value: "all", label: "全部风险" }, { value: "risk", label: "需关注" }, { value: "healthy", label: "健康" }, { value: "pending", label: "待分析" }]} value={riskFilter} onChange={(value) => setRiskFilter(value as typeof riskFilter)} sortOptions={false} />
-        </div>
-        {filteredRows.length ? (
-          <Table label="经营看板业务组合">
-            <thead><tr><th>业务编号 / 客户与品类</th><th>负责人</th><th>采购 / 销售合同</th><th>当前进度</th><th>资金占用</th><th>预计毛利</th><th>资金成本</th><th>风险 / 下一步</th></tr></thead>
-            <tbody>{filteredRows.map((row) => {
-              const contracts = boot.legalContracts.filter((contract) => contract.dealId === row.deal.id);
-              const purchaseCount = contracts.filter((contract) => contract.direction === "purchase" && contract.status === "effective").length;
-              const saleCount = contracts.filter((contract) => contract.direction === "sale" && contract.status === "effective").length;
-              const executions = boot.executions.filter((execution) => execution.dealId === row.deal.id);
-              const cash = row.hasMultipleCurrencies ? null : row.projection?.cashOccupation ?? row.current?.cashOccupation ?? null;
-              const health = row.health;
-              const margin = row.projection?.contributionMarginAmount ?? row.current?.contributionMarginAmount ?? null;
-              const currency = row.projection?.currency ?? row.current?.currency ?? row.deal.currency ?? "CNY";
-              return (
-                <tr
-                  aria-current={selected?.deal.id === row.deal.id ? "true" : undefined}
-                  className="richer-cockpit-row"
-                  data-selected={selected?.deal.id === row.deal.id ? true : undefined}
-                  key={row.deal.id}
-                  onClick={() => setSelectedDealId(row.deal.id)}
-                  onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setSelectedDealId(row.deal.id); } }}
-                  tabIndex={0}
-                >
-                  <td><strong>{row.deal.code}</strong><br /><span className="richer-cell-muted">{dealBusinessPath(boot, row.deal)}</span><br /><TextAction onClick={(event) => { event.stopPropagation(); onNavigateToBusinessDeal(row.deal, "overview"); }}>进入业务</TextAction></td>
-                  <td>{labelOfOwner(boot, row.deal.ownerAuthUserId)}</td>
-                  <td><strong>{purchaseCount} / {saleCount}</strong><br /><span className="richer-cell-muted">{purchaseCount && saleCount ? "有效采销合同已配对" : "待补有效合同"}</span></td>
-                  <td>{executions.length ? <><Status tone="positive">执行中</Status><br /><span className="richer-cell-muted">{executions.length} 条订单</span></> : <Status tone="warning">待启动</Status>}</td>
-                  <td>{row.hasMultipleCurrencies ? <><Status tone="warning">分币种查看</Status><br /><span className="richer-cell-muted">不合并不同币种</span></> : cash ? <BusinessCashOccupationCell cash={cash} /> : "—"}</td>
-                  <td>{row.hasMultipleCurrencies ? <><Status tone="warning">多币种</Status><br /><span className="richer-cell-muted">进入详细分析</span></> : margin !== null ? <><strong>{formatAmount(margin, currency)}</strong><br /><span className="richer-cell-muted">{row.projection ? "全周期合同口径" : "当前订单口径"}</span></> : <Status tone="warning">待分析</Status>}</td>
-                  <td><Status tone="warning">待配置</Status><br /><span className="richer-cell-muted">缺成本率 / 区间</span></td>
-                  <td>{health ? <Status tone={HEALTH_TONES[health]}>{HEALTH_LABELS[health]}</Status> : <Status tone="warning">待补资料</Status>}<br /><span className="richer-cell-muted">{!purchaseCount || !saleCount ? "补齐有效采销合同" : cash?.warnings[0] ?? "按计划执行"}</span></td>
-                </tr>
-              );
-            })}</tbody>
-          </Table>
-        ) : <EmptyState title={rows.length ? "没有匹配的业务" : "暂无业务"} message={rows.length ? "调整搜索或风险筛选条件。" : "新增业务并建立采销合同后显示。"} />}
-      </Panel>
-
-      {selected ? (
-        <Panel title={selected.deal.code} hint={dealDisplayName(selected.deal)} actions={<TextAction onClick={() => onNavigate("business")}>查看业务详情</TextAction>}>
-          <div className="richer-cockpit-detail">
-            <section aria-labelledby="cockpit-cash-title">
-              <h3 id="cockpit-cash-title">资金占用</h3>
-              {selected?.hasMultipleCurrencies ? <Status tone="warning">多币种业务，请在详细分析中分币种查看</Status> : selectedCash ? <BusinessCashOccupationCell cash={selectedCash} /> : <Status tone="warning">待补现金计划</Status>}
-              <p>资金成本需先配置年化资金成本率，并补齐实际或预计占用区间后计算。</p>
-            </section>
-            <section aria-labelledby="cockpit-contract-title">
-              <h3 id="cockpit-contract-title">合同配对（成本 / 收入）</h3>
-              <dl>
-                <div><dt>采购合同</dt><dd>{effectivePurchase.length ? effectivePurchase.map((contract) => contract.contractNumber).join("、") : "待补有效采购合同"}</dd></div>
-                <div><dt>销售合同</dt><dd>{effectiveSale.length ? effectiveSale.map((contract) => contract.contractNumber).join("、") : "待补有效销售合同"}</dd></div>
-              </dl>
-            </section>
-            <section aria-labelledby="cockpit-progress-title">
-              <h3 id="cockpit-progress-title">当前进度</h3>
-              <dl>
-                <div><dt>订单</dt><dd>{selectedExecutions.length} 条</dd></div>
-                <div><dt>对账周期</dt><dd>{selectedSettlements.length} 个</dd></div>
-                <div><dt>经营状态</dt><dd>{selectedHealth ? HEALTH_LABELS[selectedHealth] : "待分析"}</dd></div>
-              </dl>
-            </section>
-            <aside className="richer-cockpit-detail__next" aria-labelledby="cockpit-next-title">
-              <h3 id="cockpit-next-title">下一步</h3>
-              <p>{!effectivePurchase.length || !effectiveSale.length ? "补齐并完成采销合同录入。" : selectedCash?.warnings[0] ?? "关注订单、付款与回款节点。"}</p>
-              <div>
-                {canAddContract && (!effectivePurchase.length || !effectiveSale.length) ? <Button variant="primary" onClick={() => onOpen({ kind: "legalContract", deal: selected.deal })}>补齐合同</Button> : null}
-                <Button onClick={() => onNavigate("globalLedger")}>查看全局台账</Button>
-              </div>
-            </aside>
-          </div>
-        </Panel>
-      ) : null}
-
-      <Reports
-        boot={boot}
-        canRebuild={boot.capabilities.rebuildReporting}
-        onRebuild={async () => {
-          try {
-            await richerApi.rebuildReporting();
-            notify("报表快照已重建", "success");
-            onReload();
-          } catch (cause) {
-            notify(errorMessage(cause), "error");
-          }
-        }}
-      />
-      <ProfitEvidence executions={boot.executions} deals={boot.deals} />
-    </Stack>
-  );
+  return <Reports boot={boot} onNavigateToBusinessDeal={onNavigateToBusinessDeal} />;
 }
 
 function BusinessAnalysisPanel({
@@ -2698,16 +2517,16 @@ function BusinessAnalysisPanel({
   return (
     <>
     <Panel
-      title="业务经营分析"
-      hint={ledgerView === "current" ? "基于已登记订单快照" : "基于生效采销合同；资金占用待预计执行日期"}
+      title="经营汇总"
+      hint={ledgerView === "current" ? "按具体业务汇总已登记订单形成的经营结果；合同、订单和对账明细请到全局台账查询" : "按具体业务汇总生效采销合同形成的全周期预计；合同、订单和对账明细请到全局台账查询"}
       actions={
         <div className="richer-header-tools">
-          <div className="richer-view-switch" role="group" aria-label="业务台账视图">
+          <div className="richer-view-switch" role="group" aria-label="经营汇总口径">
             <Button aria-pressed={ledgerView === "current"} variant={ledgerView === "current" ? "primary" : "secondary"} onClick={() => onLedgerViewChange("current")}>当前进度</Button>
             <Button aria-pressed={ledgerView === "full_cycle"} variant={ledgerView === "full_cycle" ? "primary" : "secondary"} onClick={() => onLedgerViewChange("full_cycle")}>全周期预计</Button>
           </div>
           <SearchField
-            ariaLabel="搜索业务台账"
+            ariaLabel="搜索经营汇总"
             placeholder="搜索客户、编码、品名或负责人"
             value={query}
             onValueChange={onQueryChange}
@@ -2732,7 +2551,7 @@ function BusinessAnalysisPanel({
           {currentRows.length === 0 ? (
             <TableEmptyState
               colSpan={8}
-              title={query ? "没有匹配的业务" : "业务台账暂无记录"}
+              title={query ? "没有匹配的业务" : "经营汇总暂无记录"}
               message={query ? "调整搜索条件。" : "新增业务；登记订单后显示经营结果。"}
             />
           ) : currentRows.map(({ deal, analysis }) => {
@@ -2785,7 +2604,7 @@ function BusinessAnalysisPanel({
       </Table> : <Table label="业务全周期预计">
         <thead><tr><th>业务</th><th>采购 / 销售合同数量</th><th>合同预计收入</th><th>合同预计成本</th><th>合同口径预计毛利</th><th>全周期最大资金占用</th><th>口径说明</th></tr></thead>
         <tbody>
-          {fullCycleRows.length === 0 ? <TableEmptyState colSpan={7} title={query ? "没有匹配的业务" : "业务台账暂无记录"} message={query ? "调整搜索条件。" : "新增业务并建立采销合同。"} /> : fullCycleRows.map(({ deal, analysis }) => (
+          {fullCycleRows.length === 0 ? <TableEmptyState colSpan={7} title={query ? "没有匹配的业务" : "经营汇总暂无记录"} message={query ? "调整搜索条件。" : "新增业务并建立采销合同。"} /> : fullCycleRows.map(({ deal, analysis }) => (
             <tr
               aria-controls={actionMenu?.deal.id === deal.id ? "richer-business-row-menu" : undefined}
               aria-expanded={canOpenActions(deal) ? actionMenu?.deal.id === deal.id : undefined}
@@ -2849,10 +2668,10 @@ function ContractPriceCalendar({ boot, selectedLinkId, onSelectLink, onOpen }: {
   }
   const costs = boot.otherCosts.filter((item) => item.contractLinkId === link?.id);
   const costTypeLabels: Record<OtherCostItem["costType"], string> = { freight: "运费", warehousing: "仓储费", handling: "装卸费", customs: "报关费", inspection: "检验费", insurance: "保险费", commission: "佣金", other: "其他成本" };
-  if (!link || !purchase || !sale) return <EmptyState title="暂无可视化关系" message="先将一份采购合同与一份销售合同建立背靠背关系。" />;
+  if (!link || !purchase || !sale) return <EmptyState title="暂无价格时间轴" message="请先将一份采购合同与一份销售合同建立背靠背关系，再补齐执行价格区间。" />;
   return <div className="richer-price-calendar">
     <div className="richer-price-calendar__heading">
-      <div><span className="richer-eyebrow">执行价格日历</span><h2>{deal?.productName ?? deal?.category ?? "合同价格"} · {purchase.contractNumber} ↔ {sale.contractNumber}</h2><p>{labelOfParty(boot.parties, purchase.partyId)} <ArrowRight aria-hidden="true" size={14} /> {labelOfParty(boot.parties, sale.partyId)}</p></div>
+      <div><span className="richer-eyebrow">采购 / 销售价格时间轴</span><h2>{deal?.productName ?? deal?.category ?? "合同价格"} · {purchase.contractNumber} ↔ {sale.contractNumber}</h2><p>{labelOfParty(boot.parties, purchase.partyId)} <ArrowRight aria-hidden="true" size={14} /> {labelOfParty(boot.parties, sale.partyId)}</p><p className="richer-price-calendar__description">横轴为日期，色块表示价格生效区间；这不是订单进度或排期。</p></div>
       <SelectField label="背靠背关系" options={boot.contractLinks.map((item) => { const left = boot.legalContracts.find((contract) => contract.id === item.purchaseContractId); const right = boot.legalContracts.find((contract) => contract.id === item.saleContractId); return { value: item.id, label: `${left?.contractNumber ?? "采购合同"} ↔ ${right?.contractNumber ?? "销售合同"}` }; })} value={link.id} onChange={onSelectLink} sortOptions={false} />
     </div>
     <div className="richer-price-calendar__workspace">
@@ -2867,7 +2686,7 @@ function ContractPriceCalendar({ boot, selectedLinkId, onSelectLink, onOpen }: {
         </div>)}
       </section>
       <aside className="richer-price-inspector" aria-label="所选价格区间详情">
-        {selectedInterval && selectedContract ? <><div className="richer-price-inspector__head"><Status tone={selectedContract.direction === "purchase" ? "warning" : "positive"}>{selectedContract.direction === "purchase" ? "采购价格" : "销售价格"}</Status><span>{selectedInterval.startDate ?? start} — {selectedInterval.endDate ?? end}</span></div><strong className="richer-price-inspector__amount">{selectedInterval.pricingMode === "total_amount" ? formatAmount(selectedInterval.totalAmount, selectedInterval.currency ?? "CNY") : `${formatAmount(selectedInterval.unitPrice, selectedInterval.currency ?? "CNY")} / ${selectedContract.quantityUnit ?? "单位"}`}</strong><dl><div><dt>执行依据</dt><dd>{selectedInterval.basisNumber}</dd></div><div><dt>计价口径</dt><dd>{selectedInterval.priceBasis === "delivered" ? "到货价" : selectedInterval.priceBasis === "ex_works" ? "出厂价" : "—"}</dd></div><div><dt>税率 / 账期</dt><dd>{selectedInterval.taxRate ?? "—"}% · {selectedInterval.paymentDays ?? "—"} 天</dd></div><div><dt>变更原因</dt><dd>{selectedInterval.changeReason || "初始执行价格"}</dd></div></dl>{selectedDocument ? <Button icon={<Paperclip size={15} />} variant="secondary" onClick={() => void downloadDocument(selectedDocument)}>查看 {selectedDocument.fileName}</Button> : <p className="richer-cell-muted">关联资料当前不可见</p>}</> : <EmptyState title="暂无价格区间" message="完成合同录入或追加报价后在此查看。" />}
+        {selectedInterval && selectedContract ? <><div className="richer-price-inspector__head"><Status tone={selectedContract.direction === "purchase" ? "warning" : "positive"}>{selectedContract.direction === "purchase" ? "采购价格" : "销售价格"}</Status><span>{selectedInterval.startDate ?? start} — {selectedInterval.endDate ?? end}</span></div><strong className="richer-price-inspector__amount">{selectedInterval.pricingMode === "total_amount" ? formatAmount(selectedInterval.totalAmount, selectedInterval.currency ?? "CNY") : `${formatAmount(selectedInterval.unitPrice, selectedInterval.currency ?? "CNY")} / ${selectedContract.quantityUnit ?? "单位"}`}</strong><dl><div><dt>执行依据</dt><dd>{selectedInterval.basisNumber}</dd></div><div><dt>计价口径</dt><dd>{selectedInterval.priceBasis === "delivered" ? "到货价" : selectedInterval.priceBasis === "ex_works" ? "出厂价" : "—"}</dd></div><div><dt>税率 / 账期</dt><dd>{selectedInterval.taxRate ?? "—"}% · {selectedInterval.paymentDays ?? "—"} 天</dd></div><div><dt>变更原因</dt><dd>{selectedInterval.changeReason || "初始执行价格"}</dd></div></dl>{selectedDocument ? <Button icon={<Paperclip size={15} />} variant="secondary" onClick={() => void downloadDocument(selectedDocument)}>查看 {selectedDocument.fileName}</Button> : <p className="richer-cell-muted">关联资料当前不可见</p>}</> : <EmptyState title="暂无完成的价格区间" message="完成合同录入，或补充已完成的报价与价格变更后显示；草稿不参与经营分析。" />}
       </aside>
     </div>
     <section className="richer-other-cost-ledger" aria-labelledby="richer-other-cost-heading">
@@ -3114,7 +2933,7 @@ function ContractsView({
   ) : null;
   return (
     <Stack>
-      <Panel title="合同台账" hint={viewMode === "calendar" ? "按背靠背关系查看每个周期实际执行价格" : "点击合同记录可编辑、归档，或在无业务证据时删除"} actions={<div className="richer-view-switch" role="group" aria-label="合同台账视图"><Button icon={<CalendarRange size={15} />} variant={viewMode === "calendar" ? "primary" : "secondary"} onClick={() => onViewModeChange("calendar")}>价格日历</Button><Button icon={<List size={15} />} variant={viewMode === "ledger" ? "primary" : "secondary"} onClick={() => onViewModeChange("ledger")}>明细台账</Button></div>}>
+      <Panel title="合同台账" hint={viewMode === "calendar" ? "像甘特图一样并排查看采购、销售价格的生效区间；色块不表示订单进度。" : "点击合同记录可编辑、归档，或在无业务证据时删除"} actions={<div className="richer-view-switch" role="group" aria-label="合同台账视图"><Button icon={<CalendarRange size={15} />} variant={viewMode === "calendar" ? "primary" : "secondary"} onClick={() => onViewModeChange("calendar")}>价格时间轴</Button><Button icon={<List size={15} />} variant={viewMode === "ledger" ? "primary" : "secondary"} onClick={() => onViewModeChange("ledger")}>明细台账</Button></div>}>
         {viewMode === "calendar" ? <ContractPriceCalendar boot={boot} selectedLinkId={selectedLinkId} onSelectLink={setSelectedLinkId} onOpen={onOpen} /> : <>
         <div className="richer-filters">
           <SearchField ariaLabel="搜索合同" placeholder="搜索合同编号、业务或相对方" value={query} onValueChange={setQuery} />
@@ -3349,23 +3168,30 @@ function SettlementsView({
     </Stack>
   );
 }
-const CASH_COMPONENT_LABELS: Record<ReportingSummary["estimatedPeakCashOccupation"]["excludedComponents"][number]["component"], string> = {
-  purchase_cost: "采购付款",
-  sales_receipt: "销售回款",
-  freight: "运费",
-  direct_cost: "其他费用",
-  contract_amount: "合同额外金额",
-  non_cny: "非人民币业务",
+const CONTRACT_ATTENTION_LABELS: Record<ContractClosureStatus["reasonCodes"][number], string> = {
+  purchase_contract_missing: "缺采购合同",
+  sale_contract_missing: "缺销售合同",
+  purchase_contract_not_currently_usable: "采购合同暂不可执行",
+  sale_contract_not_currently_usable: "销售合同暂不可执行",
+  contract_relationship_missing: "待建立采销关系",
+  linked_contracts_not_currently_executable: "采销关系暂不可执行",
 };
+
+function attentionLabelsForDeal(deal: TradeDeal, rows: PortfolioHealthRow[]) {
+  const labels = (deal.contractClosureStatus?.reasonCodes ?? []).map((code) => CONTRACT_ATTENTION_LABELS[code]);
+  const health = businessHealthByDeal(rows).get(deal.id);
+  if (health === "loss") labels.push("预计亏损");
+  if (health === "thin") labels.push("预计毛利偏低");
+  if (rows.some((row) => row.dealId === deal.id && row.cashOccupation.coverage !== "complete")) labels.push("收付日期待补充");
+  return [...new Set(labels)];
+}
 
 function Reports({
   boot,
-  canRebuild,
-  onRebuild,
+  onNavigateToBusinessDeal,
 }: {
   boot: Bootstrap;
-  canRebuild: boolean;
-  onRebuild: () => void;
+  onNavigateToBusinessDeal: (deal: TradeDeal, tab: BusinessMapTab) => void;
 }) {
   const [filters, setFilters] = useState({ customerGroupId: "", productId: "", month: "" });
   const [reporting, setReporting] = useState(boot.reporting);
@@ -3407,7 +3233,14 @@ function Reports({
   const pending = loading || (!loadError && appliedFilterKey !== filterKey);
   const resultsReady = analysisResultsAreCurrent({ loading: pending, loadError, appliedFilterKey, filterKey });
   const peakCash = reporting.estimatedPeakCashOccupation;
-  const atRiskRows = reporting.portfolio.filter((row) => row.health !== "healthy");
+  const reportedDealIds = new Set(reporting.portfolio.map((row) => row.dealId));
+  const attentionDeals = boot.deals
+    .filter((deal) => deal.status !== "closed")
+    .filter((deal) => !filters.customerGroupId || deal.customerGroupId === filters.customerGroupId)
+    .filter((deal) => !filters.productId || deal.productId === filters.productId)
+    .filter((deal) => !filters.month || reportedDealIds.has(deal.id))
+    .map((deal) => ({ deal, labels: attentionLabelsForDeal(deal, reporting.portfolio) }))
+    .filter((item) => item.labels.length > 0);
   const marginAmount = Number(reporting.estimatedContributionMarginAmount ?? 0);
   const marginTone: "critical" | "positive" | undefined =
     reporting.estimatedContributionMarginAmount === null
@@ -3418,32 +3251,33 @@ function Reports({
   return (
     <Stack>
       <Panel
-        title={reporting.scope === "owner" ? "我的经营结果与现金占用" : "经营结果与现金占用"}
-        actions={<div className="richer-analysis-tools"><SelectField emptyLabel="全部客户集团" label="客户集团" options={customerOptions} value={filters.customerGroupId} onChange={(customerGroupId) => setFilters((current) => ({ ...current, customerGroupId }))} sortOptions={false} /><SelectField emptyLabel="全部月份" label="月份" options={monthOptions} value={filters.month} onChange={(month) => setFilters((current) => ({ ...current, month }))} sortOptions={false} /><SelectField emptyLabel="全部产品" label="产品" options={productOptions} value={filters.productId} onChange={(productId) => setFilters((current) => ({ ...current, productId }))} sortOptions={false} />{activeFilterLabels.length ? <TextAction onClick={() => setFilters({ customerGroupId: "", productId: "", month: "" })}>重置筛选</TextAction> : null}{canRebuild ? <Button onClick={onRebuild}>重建快照</Button> : null}</div>}
+        title={reporting.scope === "owner" ? "我的经营结果" : "经营结果"}
+        hint="先看结果与需处理业务；详细构成按需展开。"
+        actions={<div className="richer-analysis-tools"><SelectField emptyLabel="全部客户集团" label="客户集团" options={customerOptions} value={filters.customerGroupId} onChange={(customerGroupId) => setFilters((current) => ({ ...current, customerGroupId }))} sortOptions={false} /><SelectField emptyLabel="全部月份" label="月份" options={monthOptions} value={filters.month} onChange={(month) => setFilters((current) => ({ ...current, month }))} sortOptions={false} /><SelectField emptyLabel="全部产品" label="产品" options={productOptions} value={filters.productId} onChange={(productId) => setFilters((current) => ({ ...current, productId }))} sortOptions={false} />{activeFilterLabels.length ? <TextAction onClick={() => setFilters({ customerGroupId: "", productId: "", month: "" })}>重置筛选</TextAction> : null}</div>}
       >
-        <p className="richer-guidance">利润和现金基于订单快照；未覆盖项单列。</p>
         {pending ? <LoadingState message="正在更新经营分析…" /> : null}
         {loadError ? <ErrorState message={loadError} action={<Button onClick={() => setRetryNonce((value) => value + 1)}>重试</Button>} /> : null}
         {resultsReady ? <><div className="richer-metrics">
-          <Metric label="预估经营毛利" value={formatAmount(reporting.estimatedContributionMarginAmount, reporting.currency)} title={reporting.estimatedContributionMarginAmount ?? undefined} tone={marginTone} note="不含人力、办公、租金等间接费用" />
-          <Metric label="预估经营毛利率" value={formatPercent(reporting.estimatedContributionMarginRate)} note={reporting.currency === "MIXED" ? "多币种不可合并计算" : `范围：${reporting.scope === "owner" ? "本人业务" : "全局业务"}`} />
-          <Metric label="预估最大现金占用" value={formatAmount(peakCash.peakAmount, peakCash.currency)} title={peakCash.peakAmount} tone={peakCash.coverage === "partial" ? "warning" : undefined} note={peakCash.peakDate ? `峰值日期 ${formatBusinessDate(peakCash.peakDate)}` : "暂无峰值日期"} />
-          <Metric label="需关注业务" value={`${atRiskRows.length} 笔`} tone={atRiskRows.length ? "critical" : reporting.portfolio.length ? "positive" : undefined} note="亏损或低于健康毛利率阈值" />
+          <Metric label="预估经营毛利" value={formatAmount(reporting.estimatedContributionMarginAmount, reporting.currency)} title={reporting.estimatedContributionMarginAmount ?? undefined} tone={marginTone} note={reporting.currency === "MIXED" ? "多币种暂不合并" : reporting.estimatedContributionMarginRate ? `预计毛利率 ${formatPercent(reporting.estimatedContributionMarginRate)}` : "当前数据不足"} />
+          <Metric label="预计最大现金占用" value={formatAmount(peakCash.peakAmount, peakCash.currency)} title={peakCash.peakAmount} tone={peakCash.coverage === "partial" ? "warning" : undefined} note={peakCash.peakDate ? `预计峰值 ${formatBusinessDate(peakCash.peakDate)}` : "收付日期不足，暂无法测算"} />
+          <Metric label="需关注业务" value={`${attentionDeals.length} 笔`} tone={attentionDeals.length ? "critical" : reporting.portfolio.length ? "positive" : undefined} note="合同、收付日期或经营结果待处理" />
         </div>
-        <div className={`richer-coverage-note ${peakCash.coverage === "partial" ? "richer-coverage-note--warning" : ""}`} role="status">
-          <Status tone={peakCash.coverage === "partial" ? "warning" : "positive"}>{peakCash.coverage === "partial" ? "部分现金事项未纳入" : "现金事项已纳入"}</Status>
-          <span>观察期 {formatBusinessDate(peakCash.observationStartDate ?? undefined)} 至 {formatBusinessDate(peakCash.observationEndDate ?? undefined)} · 日终净额（Asia/Shanghai）· 已确认按期间结束日，其他按执行日 · 非银行余额</span>
-        </div></> : null}
+        {peakCash.coverage === "partial" ? <div className="richer-coverage-note richer-coverage-note--warning" role="status"><Status tone="warning">现金数据不完整</Status><span>部分付款或回款日期尚未补齐，现金占用仅供参考。</span></div> : null}</> : null}
       </Panel>
 
       {resultsReady ? <>
-      <Panel title="业务健康">
+      <Panel title="需关注业务" hint="只列需要补合同、补收付日期或经营结果异常的业务。">
+        {attentionDeals.length ? <Table label="需关注业务"><thead><tr><th>业务</th>{reporting.scope === "global" ? <th>负责人</th> : null}<th>需要处理</th><th>预计毛利</th><th>最大现金占用</th><th>操作</th></tr></thead><tbody>{attentionDeals.map(({ deal, labels }) => { const rows = reporting.portfolio.filter((row) => row.dealId === deal.id); const analysis = rows.length === 1 ? rows[0] : null; return <tr key={deal.id}><td><strong>{deal.code}</strong><br /><span className="richer-cell-muted">{dealBusinessPath(boot, deal)}</span></td>{reporting.scope === "global" ? <td>{labelOfOwner(boot, deal.ownerAuthUserId)}</td> : null}<td><div className="richer-attention-labels">{labels.map((label) => <Status key={label} tone={label === "预计亏损" ? "critical" : "warning"}>{label}</Status>)}</div></td><td>{analysis ? formatAmount(analysis.contributionMarginAmount, analysis.currency) : rows.length > 1 ? "多口径，进入业务查看" : "—"}</td><td>{analysis ? formatAmount(analysis.cashOccupation.peakAmount, analysis.cashOccupation.currency) : rows.length > 1 ? "多口径，进入业务查看" : "—"}</td><td><TextAction onClick={() => onNavigateToBusinessDeal(deal, "overview")}>进入业务</TextAction></td></tr>; })}</tbody></Table> : <EmptyState title="当前没有需关注业务" message="暂未发现合同、收付日期或经营结果需要处理的业务。" />}
+      </Panel>
+
+      <details className="richer-analysis-details">
+        <summary>查看分析明细</summary>
+        <Stack>
+      <Panel title="业务经营明细">
         <PortfolioHealthTable boot={boot} rows={reporting.portfolio} />
       </Panel>
 
-      <Panel title="客户经营对比">
-        <CustomerComparisonChart rows={reporting.portfolio} />
-      </Panel>
+      {reporting.portfolio.length ? <Panel title="客户经营对比"><CustomerComparisonChart rows={reporting.portfolio} /></Panel> : null}
 
       <Panel title="经营构成" hint="多币种不合并">
         <div className="richer-metrics">
@@ -3456,7 +3290,7 @@ function Reports({
         {reporting.contractAmountSummary.items.length ? <Table label="合同额外金额经营影响明细"><thead><tr><th>发生日期</th><th>合同</th><th>原因</th><th>财务影响</th><th>金额</th><th>状态</th></tr></thead><tbody>{reporting.contractAmountSummary.items.map((item) => { const contract = boot.legalContracts.find((row) => row.id === item.contractId); return <tr key={item.id}><td>{formatBusinessDate(item.occurredOn)}</td><td>{contract?.contractNumber ?? item.contractId}</td><td>{item.reason}</td><td>{item.financialEffect === "increase_receivable" ? "增加应收" : item.financialEffect === "decrease_receivable" ? "减少应收" : item.financialEffect === "increase_payable" ? "增加应付" : "减少应付"}</td><td>{formatAmount(item.amount, item.currency)}</td><td>{item.status === "expected" ? "预计" : item.status === "confirmed" ? "已确认" : item.status === "received" ? "已收款" : "已付款"}</td></tr>; })}</tbody></Table> : null}
       </Panel>
 
-      <Panel title="订单执行单位毛利趋势" hint="仅反映订单冻结价格形成的执行毛利，关系级其他成本在经营毛利与全周期预计中单独扣除。">
+      <Panel title="订单毛利趋势" hint="按订单日期查看单位经营毛利的变化。">
         {reporting.marginTrend.length ? (
           <Stack compact>
             <div className="richer-chart-grid">
@@ -3482,7 +3316,7 @@ function Reports({
         ) : <EmptyState title="暂无毛利趋势" message="登记订单后显示趋势。" />}
       </Panel>
 
-      <Panel title="现金占用时间线" hint="峰值为最深负净头寸的绝对值">
+      <Panel title="现金占用时间线" hint="查看预计现金占用随日期的变化。">
         {peakCash.timeline.length ? (
           <Stack compact>
             <LineChart
@@ -3503,30 +3337,9 @@ function Reports({
             </details>
           </Stack>
         ) : <EmptyState title="暂无现金时间线" message="预计收付日期完整后显示。" />}
-        {peakCash.peakComponents.length ? (
-          <section className="richer-evidence-section" aria-labelledby="peak-cash-components-title">
-            <h3 id="peak-cash-components-title">峰值构成证据</h3>
-            <Table label="最大现金占用构成">
-              <thead><tr><th>预计日期</th><th>业务</th><th>事件</th><th>方向</th><th>金额</th><th>状态</th></tr></thead>
-              <tbody>{peakCash.peakComponents.map((item) => <tr key={`${item.executionId ?? item.contractAmountItemId}-${item.component}-${item.date}`}><td>{formatBusinessDate(item.date)}</td><td>{labelOfDeal(boot.deals, item.dealId)}</td><td>{CASH_COMPONENT_LABELS[item.component]}</td><td>{item.direction === "outflow" ? "流出" : "流入"}</td><td>{formatAmount(item.amount, peakCash.currency)}</td><td><Status>{item.status === "estimated" || item.status === "expected" ? "预计" : item.status === "confirmed" ? "已确认" : item.status === "received" ? "已收款" : "已付款"}</Status></td></tr>)}</tbody>
-            </Table>
-          </section>
-        ) : null}
-        {peakCash.warnings.length ? (
-          <div className="richer-warning-list" role="status">
-            <strong>未进入现金峰值计算</strong>
-            <ul>{peakCash.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>
-            {peakCash.excludedComponents.length ? (
-              <Table label="现金占用排除项目">
-                <thead><tr><th>项目</th><th>金额</th><th>排除原因</th></tr></thead>
-                <tbody>{peakCash.excludedComponents.map((item, index) => <tr key={`${item.component}-${index}`}><td>{CASH_COMPONENT_LABELS[item.component]}</td><td>{formatAmount(item.amount, peakCash.currency)}</td><td>{item.reason}</td></tr>)}</tbody>
-              </Table>
-            ) : null}
-          </div>
-        ) : null}
       </Panel>
-
-      <p className="richer-guidance">范围：{reporting.scope === "owner" ? "本人业务" : "全局业务"} · 生成：{formatBusinessDate(reporting.generatedAt)} · 预估快照</p></> : null}
+        </Stack>
+      </details></> : null}
     </Stack>
   );
 }
@@ -4773,7 +4586,7 @@ function WorkflowModal({
     partyEdit: "编辑往来单位",
     customerGroup: "新增客户集团",
     customerGroupEdit: "编辑客户集团",
-    businessPortfolio: "新增业务组",
+    businessPortfolio: "新建业务组",
     businessPortfolioEdit: "编辑业务组",
     ownEntity: "新增主体",
     ownEntityEdit: "编辑主体",
@@ -4781,7 +4594,7 @@ function WorkflowModal({
     categoryEdit: "编辑品类",
     product: "新增产品",
     productEdit: "编辑产品",
-    deal: "新增业务",
+    deal: "新建具体业务",
     dealEdit: "编辑业务",
     legalContract: "新增一份合同",
     contractRevision: "新增合同修订",
@@ -4865,7 +4678,7 @@ function WorkflowModal({
         ) : null}
         {selection.kind === "businessPortfolio" || selection.kind === "businessPortfolioEdit" ? (
           <Stack compact>
-            <p className="richer-guidance">业务组只用于管理聚合；合同、订单、对账和资料必须归属具体子业务。</p>
+            <p className="richer-guidance">业务组只用于管理聚合；合同、订单、对账和资料必须归属具体业务。</p>
             <FormGrid>
               {selection.businessPortfolio || selection.customerGroup ? <DisplayField label="客户集团" value={selection.customerGroup?.name ?? customerGroups.find((group) => group.id === selection.businessPortfolio?.customerGroupId)?.name ?? "客户集团"} /> : <SelectField label="客户集团" required options={customerGroupOptions} value={form.customerGroupId} onChange={set("customerGroupId")} />}
               <Field label="业务组名称" required value={form.name} onChange={set("name")} />
@@ -4883,8 +4696,8 @@ function WorkflowModal({
               <legend>客户与产品</legend>
               <p className="richer-guidance">{selection.kind === "dealEdit" && !selection.deal?.customerGroupId ? "历史业务未绑定集团；管理员或财务可补绑，编码不变。" : selection.kind === "dealEdit" ? "业务可在同一客户集团的进行中业务组之间调整；销售合同可选择集团内往来单位。" : "保存后生成业务编号；签约主体在销售合同中选择。"}</p>
               <FormGrid>
-                {selection.deal?.customerGroupId ? <DisplayField label="客户集团" value={selection.deal.customerGroupName ?? "已绑定客户集团"} hint="业务组必须属于该集团" /> : <SelectField label="客户集团" required options={customerGroupOptions} value={form.customerGroupId} onChange={(value) => { set("customerGroupId")(value); set("businessPortfolioId")(""); setAddingCustomerGroup(false); }} createAction={boot.capabilities.createCustomers ? { label: "新增客户集团", onSelect: () => setAddingCustomerGroup(true) } : undefined} />}
-                {boot.businessPortfoliosSupported ? <SelectField label="业务组" required options={businessPortfolioOptions} value={form.businessPortfolioId} onChange={set("businessPortfolioId")} sortOptions={false} /> : null}
+                {selection.businessPortfolio ? <DisplayField label="客户集团" value={customerGroups.find((group) => group.id === selection.businessPortfolio?.customerGroupId)?.name ?? "已绑定客户集团"} hint="从业务组内新建，不可修改" /> : selection.deal?.customerGroupId ? <DisplayField label="客户集团" value={selection.deal.customerGroupName ?? "已绑定客户集团"} hint="业务组必须属于该集团" /> : <SelectField label="客户集团" required options={customerGroupOptions} value={form.customerGroupId} onChange={(value) => { set("customerGroupId")(value); set("businessPortfolioId")(""); setAddingCustomerGroup(false); }} createAction={boot.capabilities.createCustomers ? { label: "新增客户集团", onSelect: () => setAddingCustomerGroup(true) } : undefined} />}
+                {boot.businessPortfoliosSupported ? selection.businessPortfolio ? <DisplayField label="业务组" value={selection.businessPortfolio.name} hint="具体业务将归入当前业务组" /> : <SelectField label="业务组" required options={businessPortfolioOptions} value={form.businessPortfolioId} onChange={set("businessPortfolioId")} sortOptions={false} /> : null}
                 <SelectField label="品名" required options={productOptions} value={form.productId} onChange={(value) => { set("productId")(value); setAddingProduct(false); }} sortOptions={false} createAction={boot.capabilities.createProducts ? { label: "新增产品", onSelect: () => { setAddingPartyRole(null); setAddingProduct(true); } } : undefined} />
                 <DisplayField label="品类" value={selectedProductCategory?.name ?? "选择品名后自动带出"} />
               </FormGrid>
@@ -4922,7 +4735,7 @@ function WorkflowModal({
             <fieldset className="richer-form-section">
               <legend>业务归属</legend>
               <FormGrid>
-              {selection.deal ? <DisplayField label="关联业务" value={dealDisplayName(selection.deal)} hint="从业务台账发起，关联业务不可修改" /> : <SelectField label="关联业务" required options={dealOptions} value={sharedContractDealId} onChange={(value) => { const dealProductId = boot.deals.find((deal) => deal.id === value)?.productId ?? ""; recognitionRequestId.current += 1; setSharedContractDealId(value); setContractProductIds({ purchase: [dealProductId], sale: [dealProductId] }); setRecognizing(false); setRecognitionError(""); setContractRecognition(null); setRecognitionApplied(false); setContractDrafts((current) => ({ purchase: { ...current.purchase, dealId: value }, sale: { ...current.sale, dealId: value, contractPartyId: "" } })); setForm((current) => ({ ...current, dealId: value, contractPartyId: current.contractDirection === "sale" ? "" : current.contractPartyId })); }} />}
+              {selection.deal ? <DisplayField label="关联业务" value={dealDisplayName(selection.deal)} hint="从经营汇总发起，关联业务不可修改" /> : <SelectField label="关联业务" required options={dealOptions} value={sharedContractDealId} onChange={(value) => { const dealProductId = boot.deals.find((deal) => deal.id === value)?.productId ?? ""; recognitionRequestId.current += 1; setSharedContractDealId(value); setContractProductIds({ purchase: [dealProductId], sale: [dealProductId] }); setRecognizing(false); setRecognitionError(""); setContractRecognition(null); setRecognitionApplied(false); setContractDrafts((current) => ({ purchase: { ...current.purchase, dealId: value }, sale: { ...current.sale, dealId: value, contractPartyId: "" } })); setForm((current) => ({ ...current, dealId: value, contractPartyId: current.contractDirection === "sale" ? "" : current.contractPartyId })); }} />}
                 {selectedContractDeal ? <DisplayField label="客户集团" value={selectedContractDeal.customerGroupName ?? selectedContractDeal.customerName ?? "历史业务未绑定客户集团"} /> : null}
               </FormGrid>
             </fieldset>
@@ -4993,7 +4806,7 @@ function WorkflowModal({
                             </dd>
                           </div>];
                         })}</dl>
-                        {recognitionDirectCosts.length > 0 ? <div className="richer-ai-recognition__costs"><strong>识别到 {recognitionDirectCosts.length} 项其他成本</strong><p className="richer-guidance">其他成本不会写入合同。请先保存采销合同并建立背靠背关系，再在价格日历下方逐项追加。</p></div> : null}
+                        {recognitionDirectCosts.length > 0 ? <div className="richer-ai-recognition__costs"><strong>识别到 {recognitionDirectCosts.length} 项其他成本</strong><p className="richer-guidance">其他成本不会写入合同。请先保存采销合同并建立背靠背关系，再在价格时间轴下方逐项追加。</p></div> : null}
                       </div>
                     </div>;
                   })() : null}
@@ -5114,7 +4927,7 @@ function WorkflowModal({
                     </dd>
                   </div>];
                 })}</dl>
-                {recognitionDirectCosts.length > 0 ? <div className="richer-ai-recognition__costs"><strong>识别到 {recognitionDirectCosts.length} 项其他成本</strong><p className="richer-guidance">其他成本不会写入合同修订。请在对应背靠背关系的价格日历下方登记或对账。</p></div> : null}
+                {recognitionDirectCosts.length > 0 ? <div className="richer-ai-recognition__costs"><strong>识别到 {recognitionDirectCosts.length} 项其他成本</strong><p className="richer-guidance">其他成本不会写入合同修订。请在对应背靠背关系的价格时间轴下方登记或对账。</p></div> : null}
               </div> : null}
             </fieldset>
             {contractProductEditor}

@@ -123,6 +123,21 @@ The explainable result of applying one calculation-policy version to frozen Lega
 
 An owner-scoped or global reporting classification derived from immutable Profit Snapshots. A business is Loss when its operating gross margin is negative, Thin when its operating gross margin rate is below the current explicit threshold, and Healthy otherwise. The classification is a decision aid, not a replacement for its amount, rate, and evidence.
 
+## Operating Summary
+
+A derived Trade-Deal-level view of current progress or full-cycle projections. It aggregates management results by concrete Trade Deal and does not replace or duplicate source records. Contract, order, and reconciliation record lookup remains in the Global Ledger.
+_Avoid_: Operating Ledger, General Ledger
+
+## Global Ledger
+
+A cross-Trade-Deal source-record lookup for Legal Contracts, Executions, and Settlement Periods. It supports record-level search and audit; it does not provide the Trade-Deal-level management rollup owned by the Operating Summary.
+_Avoid_: Operating Summary
+
+## Contract Attention Filter
+
+The user-facing `需补合同` filter derived from Contract Closure Status reason codes. It includes a missing Purchase Leg, a missing Sale Leg, or no currently executable confirmed Back-to-Back Relationship, and must state the specific reason on each Trade Deal.
+_Avoid_: Closure Gap, To-do
+
 ## Estimated Peak Cash Occupation
 
 The largest absolute negative cumulative CNY position produced by dated expected purchase payments and sales receipts for the visible reporting scope. Same-day events are netted at `Asia/Shanghai` day end; its observation period and contributing Cash Events are part of the result. Missing freight, Other Fee, compensation, or payment timing is excluded and disclosed, so the result is not a bank balance or a complete cash-flow statement.

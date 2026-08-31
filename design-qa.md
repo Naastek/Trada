@@ -65,6 +65,44 @@ final result: passed
 
 ---
 
+# Richer hierarchy and management-view usability QA
+
+## Comparison target
+
+- Before captures: `/tmp/richer-usability-audit-20260831/01-business-map-before.png`, `/tmp/richer-usability-audit-20260831/02-operating-ledger-before.png`, `/tmp/richer-usability-audit-20260831/03-price-calendar-before.png`, and `/tmp/richer-usability-audit-20260831/04-dashboard-before.png`.
+- Final captures: `/tmp/richer-usability-audit-20260831/05-business-map-after.png`, `/tmp/richer-usability-audit-20260831/06-operating-summary-after.png`, `/tmp/richer-usability-audit-20260831/07-price-timeline-after.png`, `/tmp/richer-usability-audit-20260831/08-dashboard-after.png`, and `/tmp/richer-usability-audit-20260831/09-business-map-mobile-after.png`.
+- Combined before/after inputs: `/tmp/richer-usability-audit-20260831/10-business-map-comparison.png`, `/tmp/richer-usability-audit-20260831/11-operating-comparison.png`, `/tmp/richer-usability-audit-20260831/12-price-comparison.png`, and `/tmp/richer-usability-audit-20260831/13-dashboard-comparison.png`.
+- State: logged-in local Richer administrator with one customer group, one business portfolio, and three distinguishable contract-attention examples.
+
+## Viewport and normalization
+
+- Desktop captures use a 1280 × 720 CSS viewport at device scale factor 1.
+- Mobile validation uses a 390 × 844 CSS viewport; the full-page capture is 390 × 909 pixels.
+- Each desktop before/after pair was placed side by side at the same viewport and state category before judging hierarchy, density, labels, and visual regressions.
+
+## Numbered findings
+
+1. Business hierarchy: fixed `客户集团 → 业务组 → 具体业务` copy now matches the rendered tree. A customer-group row exposes an icon-only contextual plus whose accessible name states that it creates a business portfolio under that group; a portfolio row exposes the corresponding plus for a concrete business. The contextual concrete-business modal renders its customer group and portfolio as locked display fields, so the selected parent cannot drift.
+2. Summary versus ledger: the former `经营台账` view is now `经营汇总`. Its visible hint says that it aggregates current-progress or full-cycle results by concrete business, while contract, order, and reconciliation records remain in `全局台账`. The two destinations no longer imply duplicate record ledgers.
+3. Contract attention: the filter is visibly `全部业务 / 需补合同`; its explanation names the three included conditions—missing purchase contract, missing sale contract, or no currently executable purchase/sale relationship. The previous user-facing `闭环缺口` wording is absent.
+4. Price view: `价格时间轴` explicitly identifies the existing Gantt-like view. Both the panel hint and timeline description state that bars show price-effective date ranges, not order progress or scheduling; draft-only evidence is excluded with an actionable empty state.
+5. Dashboard density: the default view contains only three result cards and one `需关注业务` table. Financing assumptions, snapshot-generation language, raw calculation evidence, and maintenance actions are absent from the default workspace. Customer comparison, composition, margin trend, and cash timeline remain available under one closed `查看分析明细` disclosure; reporting rebuild moved to `系统设置`.
+6. Responsive and accessible behavior: the 390 px business-map state has `scrollWidth = innerWidth = 390`; the two view/filter control groups stack without document overflow. Contextual plus buttons have full accessible names, and the detail disclosure opens through its semantic summary control.
+7. Permission closure: `系统设置` follows the two independent backend capabilities. An administrator can manage Qwen API settings; a finance user with reporting-rebuild permission but no API-settings permission sees only `经营分析数据维护`, and the frontend does not request the protected API-settings endpoint.
+
+## Interaction and console checks
+
+- Expanded the customer group and confirmed separate contextual controls for creating a business portfolio and a concrete business.
+- Opened the concrete-business modal from the portfolio row and confirmed both parent fields were fixed to the selected hierarchy.
+- Switched from `业务地图` to `经营汇总`, then to `全局台账 → 合同 → 价格时间轴`.
+- Opened `查看分析明细` and confirmed the deferred charts and data states render on demand.
+- Repeated the mobile business-map check at 390 px and reset the temporary viewport afterward.
+- Fresh-load browser console check after the final code change: no errors or warnings.
+
+final result: passed
+
+---
+
 # Richer business-map and contract-closure design QA
 
 ## Comparison target
