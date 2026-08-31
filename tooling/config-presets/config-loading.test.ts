@@ -20,6 +20,7 @@ test('root test and architecture verification execute the tooling preset regress
   assert.match(packageJson.scripts['test:tooling'], /node --import tsx --test tooling\/config-presets\/config-loading\.test\.ts/)
   assert.match(packageJson.scripts['test:tooling'], /node --test scripts\/verify-affected\.test\.mjs/)
   assert.match(packageJson.scripts['test:packages'], /^npm run build:packages && /)
+  assert.match(packageJson.scripts['test:delete-auth'], /^npm --workspace \.\/backend\/apps\/platform run build && /)
   assert.match(packageJson.scripts['test:packages'], /npm run test:tooling/)
   assert.match(packageJson.scripts['verify:architecture'], /npm run test:packages/)
 })
