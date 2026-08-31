@@ -12,7 +12,7 @@ test('PR verification workflow is least-privilege, pinned, and deploy-free', asy
   const workflow = await readFile(workflowPath, 'utf8')
 
   assert.match(workflow, /^on:\n  pull_request:\n/m)
-  assert.doesNotMatch(workflow, /workflow_dispatch|push:/)
+  assert.doesNotMatch(workflow, /workflow_dispatch|push:|schedule:/)
   assert.match(workflow, /^permissions:\n  contents: read\n/m)
   assert.match(workflow, /^concurrency:\n  group: verify-\$\{\{ github\.workflow \}\}-\$\{\{ github\.event\.pull_request\.number \|\| github\.ref \}\}\n  cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' \}\}\n/m)
 

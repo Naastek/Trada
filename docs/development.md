@@ -64,6 +64,38 @@ npm run deploy:production -- --confirm-production-head "$(git rev-parse HEAD)"
 
 `.github/workflows/verify.yml` 定义 PR 验证：它以最小权限，针对精确 PR base 执行 `verify:affected`，且从不部署。该定义必须推送到 GitHub 后才会运行；在 GitHub 配置对应分支保护之前，它不是强制合并门禁。
 
+### 为什么先引入 GitHub Actions
+
+引入前的核心问题不是缺少另一个构建工具，而是验证顺序不可信：当 commit 会直接触发生产部署时，随后才运行的云端 CI 已经太晚，无法成为发布前门禁。本阶段先把 commit、push、验证和生产部署解耦，再复用仓库现有、按风险扩大范围的 `verify:affected`，把“操作者记得运行验证”改成 PR 上可追溯、可复现的检查。
+
+这项改造能够：
+
+- 在固定 Node.js 和依赖安装方式下复现验证，减少本机版本差异造成的假失败或假通过；
+- 以 PR 的精确 base 判断实际变更范围，让问题更早暴露，并保留可审计的检查记录；
+- 降低未经验证或确认错版本就发布的概率，提高研发反馈效率、交付稳定性和发布可审计性。
+
+它不能直接改变应用运行时、数据库、权限或业务逻辑，也不能保证生产环境永不故障。对生产运行时稳定性的帮助是间接的：减少未经验证发布进入生产的机会。备份、部署锁、schema 预检、回滚、健康检查、真实登录/权限验收和明确的生产授权仍然不可替代。
+
+### 当前 CI 信任模型
+
+当前 `.github/workflows/verify.yml` 的可信边界由实现和 `scripts/github-actions.test.mjs` 共同锁定：
+
+- 只响应 `pull_request`；不响应 `push`、`workflow_dispatch` 或定时任务；当前没有夜间 `verify:full`；
+- 顶层权限只有 `contents: read`，`actions/checkout` 与 `actions/setup-node` 固定到完整 commit SHA，checkout 设置 `persist-credentials: false`；
+- 使用 Node.js `22.16.0` 和 `npm ci`，完整拉取历史后校验并使用 `github.event.pull_request.base.sha`；
+- job 运行在 GitHub 托管的 `ubuntu-latest` runner；PR 验证不连接生产服务器，也不要求生产服务器主动连接 GitHub；
+- `setup-node` 的 `cache: npm` 只复用 npm 依赖下载缓存，`npm ci` 和验证仍会执行；它不是 Turbo 式任务输出缓存，不会跳过 build、lint 或 test；
+- 只运行 `npm run verify:affected -- --base "$BASE_SHA"`；不引用 `secrets.*`，不执行 SSH、rsync、scp、curl、wget 或生产部署命令；
+- 同一 PR 的新运行会取消旧运行，避免过期结果继续占用资源或被误当成最新证据。
+
+工作流必须先推送到 GitHub 才会运行；只有在 GitHub 将 `verification` 配置为目标分支的 required check 后，它才是不可绕过的合并门禁。`verify:affected` 只证明其风险判定范围内的检查通过；本地 `verify:full`、端到端验收和生产发布验证仍按实际风险单独执行。
+
+### 为什么暂缓 Turbo
+
+当前没有引入 Turbo/Turborepo。Turbo 主要优化任务调度和缓存速度，不能替代 `verify:affected` 的风险判定、GitHub required check 或生产发布门禁；缓存配置错误还可能跳过应执行的验证，形成假通过。
+
+先观察至少 1–2 周真实 CI 的总耗时、各步骤瓶颈、失败率和 flake 数据。只有量化证据表明重复的纯任务占主要耗时，并能证明缓存命中仍执行全部必要门禁时，才重新评估 Turbo。候选缓存范围只包括输入、输出和环境边界明确且确定性的纯 build、lint 或 unit test；数据库/迁移、App manifest 生成与完整性、架构和目录边界、运维、备份、部署及生产验收不得被缓存或绕过。若可信热缓存不能带来显著且稳定的耗时下降，就不引入。
+
 ## Definition of Done
 
 - 行为、接口、权限、数据和 UI 边界与现有架构一致。

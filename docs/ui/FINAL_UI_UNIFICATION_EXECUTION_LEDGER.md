@@ -1,16 +1,18 @@
 # Final UI Unification — Execution Ledger
 
 > 归属：UI 治理 / Phase 6（CX3–CX10 收尾 + 表单基元 + AppShell 抽取）
-> 角色：Claude Code = Orchestrator；代码改动由 Codex Agent 执行，编排者负责验证 / commit / deploy。
+> 角色（当时）：Claude Code = Orchestrator；代码改动由 Codex Agent 执行，编排者负责验证 / commit / deploy。
 > 关联：[UI_UNIFICATION_STRATEGY.md](UI_UNIFICATION_STRATEGY.md)、[UI_AUDIT_REPORT.md](UI_AUDIT_REPORT.md)、[trada-ui-design-system.md](trada-ui-design-system.md)
 >
-> 历史状态说明：本文逐项保留当时的实现和部署记录，其中关于 `NativeSelectField` 的内容仅用于解释历史 commit。该 API 已于 2026-07-29 退役，当前五个应用禁止原生 `<select>`，统一使用 `SelectField` / `ChoiceSelectControl`；当前规则以设计系统和统一化策略为准。
+> **现行状态警告（2026-08-31）：本文只保留历史实施与发布证据，不是当前操作手册。** 文中的 Git `post-commit` 自动部署、`commit == deploy`、`TRADA_SKIP_DEPLOY` 和直接运行旧部署脚本等机制已由 `a5ad5959` 退役，不得按本文执行。当前 commit、push、生产部署彼此独立；获得明确生产授权后，唯一正式入口见 [开发规范](../development.md#提交ci-与生产发布) 和 [生产运行手册](../ops/online-dual-app-runbook.md#deployment-notes)。
+>
+> 其它历史状态说明：本文关于 `NativeSelectField` 的内容仅用于解释历史 commit。该 API 已于 2026-07-29 退役，当前五个应用禁止原生 `<select>`，统一使用 `SelectField` / `ChoiceSelectControl`；当前规则以设计系统和统一化策略为准。
 
 本 ledger 逐项记录：任务 / 负责 Agent / 改动文件 / 测试 / commit / deploy / smoke / 风险 / rollback。
-**部署硬事实：本仓库 `.git/hooks/post-commit` 在每次 commit 后自动执行 `scripts/ops/deploy-production.sh`，即 commit == 立即部署到腾讯云生产。** 部署会 rsync 源码到远端、远端构建、rsync `dist/` 到 web root，并 **`systemctl restart passauth/formdesk/seal` + `nginx -s reload`**（即每次提交都会重启三个生产后端服务）。用 `TRADA_SKIP_DEPLOY=1` 可 commit 而不部署。
+**当时的部署硬事实（现已失效）：2026-06-30 时，本仓库 `.git/hooks/post-commit` 会在每次 commit 后自动执行 `scripts/ops/deploy-production.sh`，即 commit 当时会立即部署到腾讯云生产。** 当时的部署会 rsync 源码到远端、远端构建、rsync `dist/` 到 web root，并 **`systemctl restart passauth/formdesk/seal` + `nginx -s reload`**；当时可用 `TRADA_SKIP_DEPLOY=1` 跳过部署。该段只解释下方历史记录，不描述现行行为。
 
-### 部署节奏策略（用户 2026-06-30 决定）
-- **按检查点批量部署**：文档/测试-only 的 wave 用 `TRADA_SKIP_DEPLOY=1` 提交（不重启生产）；只在通过全部 gate 的**代码 wave** 后触发真实部署 + smoke。下一次真实部署会发布 branch HEAD（含此前 skip 的文档），无 drift 问题。
+### 历史部署节奏策略（用户 2026-06-30 决定，现已失效）
+- **当时按检查点批量部署**：文档/测试-only 的 wave 使用 `TRADA_SKIP_DEPLOY=1` 提交（不重启生产）；只在通过全部 gate 的**代码 wave** 后触发真实部署 + smoke。下一次真实部署会发布 branch HEAD（含此前 skip 的文档）。这是历史做法，不得用于当前发布。
 - **AppShell 先 pilot 一个应用**：设计共享 AppShell API → 只读 review → 先迁风险最低的一个应用，部署+验证通过后再逐个推其余应用；任一 app 出问题立即停。
 
 ---
@@ -59,14 +61,14 @@
 - `npm run test:web`：通过（formdesk 119 / stoka 264 / seal 46 / platform static 8 + ui & platform vitest）。
 - `npm run build:web`：通过（ui + platform + formdesk + stoka + seal 全部构建成功；仅 seal PDF chunk size 信息提示，非错误）。
 
-### A.7 进程 / 部署事实
+### A.7 当时的进程 / 部署事实
 - 无独立 Codex inline 编辑进程在改仓库（仅桌面 Codex.app / codex app-server 在跑，git tree clean）。
-- 部署 = `.git/hooks/post-commit` → `scripts/ops/deploy-production.sh`（SSH/rsync 到腾讯云，配置取自仓库外 `SC Server Info/tencent cloud 1/trada/trada-deploy.env`，已确认可读）。
-- Rollback 路径：nginx 配置有 `.bak`；回滚代码 = 检出上一个 good commit 后重新部署，或 `TRADA_SKIP_DEPLOY` 控制。
+- 当时部署路径 = `.git/hooks/post-commit` → `scripts/ops/deploy-production.sh`（SSH/rsync 到腾讯云，配置取自仓库外 `SC Server Info/tencent cloud 1/trada/trada-deploy.env`，当时已确认可读；该路径现已退役）。
+- 当时的 rollback 路径：nginx 配置有 `.bak`；回滚代码为检出上一个 good commit 后重新部署，或通过 `TRADA_SKIP_DEPLOY` 控制。当前回滚必须遵循生产运行手册和显式 HEAD 确认入口。
 
 ### A.8 与本轮 prompt 的事实差异（以仓库为准）
 1. **checklist 文件名**：prompt 写 `docs/checklists/PR_REVIEW.md` / `REGRESSION.md` / `API_TO_UI_COVERAGE.md`；实际为 `PR_REVIEW_CHECKLIST.md` / `REGRESSION_CHECKLIST.md` / `API_TO_UI_COVERAGE_CHECKLIST.md`。
-2. **commit 即部署**：prompt 设想「commit 后观察是否自动 deploy」；实际是 post-commit hook 同步部署，无 staging gate——这影响部署节奏决策。
+2. **当时 commit 即部署**：prompt 设想「commit 后观察是否自动 deploy」；在 2026-06-30 的仓库状态中，实际是 post-commit hook 同步部署、无 staging gate，因此影响了当时的部署节奏决策；该事实不适用于现行流程。
 3. 顶层 `apps/` 为构建产物，非源码（已确认，源码在 `frontend/apps/*`）。
 
 ### A.9 高风险阶段规模摸底
@@ -114,7 +116,7 @@
 
 ### D4 — Gate / commit / deploy ✅
 - Gate：quiescence（无 codex inline editor）✓；diff scope = `form.tsx` + formdesk `App.tsx` + `form-primitives.test.mjs` + ledger ✓；targeted（ui 23、formdesk 119）✓；`lint:web` ✓ / `test:web` ✓ / `build:web` ✓。
-- Commit：`ef42babc`（先 `TRADA_SKIP_DEPLOY=1` 提交，再显式 `scripts/ops/deploy-production.sh` 真实部署 HEAD）。
+- Commit（历史动作）：`ef42babc`（当时先以 `TRADA_SKIP_DEPLOY=1` 提交，再显式运行旧脚本部署 HEAD；现行流程不得照此执行）。
 - Deploy：✅ 成功（远端 `npm ci` + 四应用构建；stoka docker 镜像重建 + 容器 recreate/started；passauth/formdesk/seal 服务重启；`nginx -t` 通过）。**首个真实部署，同时发布了之前 skip 的文档 commit `3e9dd73b`/`94cd8dba`。** 生产 HEAD → `ef42babc`。
 - Smoke（`https://111.231.23.215`，自签证书 `-k`/Node fetch）：`/trada/` `/trada/login` `/trada/passauth/` `/trada/formdesk/` `/trada/stoka/` `/trada/seal/` 全 200；`/trada/stoka/api/health` 200。无 5xx / 启动错误。
   - 备注：`/trada/passauth/api/auth/me` 未登录返回 200（guest payload），与本次改动无关（未碰 auth/backend），非回归。
@@ -149,7 +151,7 @@
 
 既有护栏（保留并通过）：page-header 一致性、states、design-tokens、跨应用 static `index.test.mjs`（含各应用 AppShell 采用断言）。
 
-Gate：lint:web ✓ / test:web ✓（ui **25** / platform 56 / formdesk 119 / stoka 264 / seal 46 / static 8）/ build:web ✓。Commit `d4b1c97b`（test-only，skip-deploy；由 H 最终部署覆盖）。
+Gate：lint:web ✓ / test:web ✓（ui **25** / platform 56 / formdesk 119 / stoka 264 / seal 46 / static 8）/ build:web ✓。Commit `d4b1c97b`（历史 test-only skip-deploy 动作；由 H 最终部署覆盖，现行流程不得照此执行）。
 
 ## G. Final read-only review — ✅ 完成
 
@@ -165,7 +167,7 @@ Gate：lint:web ✓ / test:web ✓（ui **25** / platform 56 / formdesk 119 / st
 ## H. Final completion report + 最终发布 — ✅ 完成
 
 - 范围：Phase G 4 个 docs-drift 修复（Codex Report Agent）+ [FINAL_UI_UNIFICATION_COMPLETION_REPORT.md](FINAL_UI_UNIFICATION_COMPLETION_REPORT.md) 定稿（Codex 核对仓库事实撰写）。
-- 报告 commit `304077d6`（docs-only，先 skip-deploy）。
+- 报告 commit `304077d6`（历史 docs-only skip-deploy 动作；现行流程不得照此执行）。
 - **最终 release deploy**：显式运行 `scripts/ops/deploy-production.sh` 发布 branch HEAD `304077d6`（远端构建 + stoka 容器 recreate/started + passauth/formdesk/seal 重启 + `nginx -t` 通过）。运行时与 `c6484ad7` 一致（Stoka wave 后无代码改动，`503640dd`/`d4b1c97b`/报告均 docs/test-only），故本次部署再发布相同 bundle 并把生产 commit 推进到 branch HEAD。
 - Final smoke（`https://111.231.23.215`）：`/trada/` `/trada/login` `/trada/passauth/` `/trada/formdesk/` `/trada/stoka/` `/trada/seal/` 全 **200**；`/trada/stoka/api/health` **200**；`/trada/passauth/api/auth/me`（未登录）**200**（guest payload，既有行为非回归）。**SMOKE_OK**，无 5xx / 启动 / 迁移错误。
 - **最终 branch HEAD == 生产 HEAD**：本 H 段落所在的 docs 盖章 commit（在 `304077d6` 功能发布之上再发布一次 docs 盖章），部署后 `git rev-parse HEAD` == 生产。git status：clean。

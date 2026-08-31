@@ -1,6 +1,8 @@
 ## UI Unification Release Handoff
 
-> Status: release handoff ready; main deliverable branch is clean at `67e8dad8fd2d420c611795c175fec4899fc87f74`; post-handoff production deploy/smoke fields must be stamped after the real close-out deploy.
+> **Historical snapshot only (2026-07-01); this is not a current release handoff or operating procedure.** It preserves the branch, deployment and smoke context at that time. The Git `post-commit` auto-deploy and `TRADA_SKIP_DEPLOY` mechanisms described below were retired by `a5ad5959` on 2026-08-31. Do not use those instructions today. Current commit, push and production deployment are separate; after explicit production authorization, follow the sole formal entry documented in [development.md](../development.md#提交ci-与生产发布) and the [production runbook](../ops/online-dual-app-runbook.md#deployment-notes).
+>
+> Original status: release handoff ready; main deliverable branch was clean at `67e8dad8fd2d420c611795c175fec4899fc87f74`; post-handoff production deploy/smoke fields were to be stamped after the real close-out deploy.
 
 ## Final Branch / HEAD
 
@@ -19,12 +21,12 @@ Notes:
 - Main worktree `/Users/junyu/DevProjects/Trada` is clean.
 - Secondary worktree state is tracked under cleanup risk below.
 
-## Production Runtime
+## Historical Production Runtime
 
-Deploy mechanism:
-- Git `post-commit` hook runs `scripts/ops/deploy-production.sh`.
+Historical deploy mechanism (retired on 2026-08-31):
+- At that time, the Git `post-commit` hook ran `scripts/ops/deploy-production.sh`; it no longer does so.
 - Target: `ubuntu@111.231.23.215:/opt/trada`（Tencent Cloud）.
-- Pipeline: `git archive HEAD` → `rsync` → `npm ci` → per-app builds (`platform/passauth`, `formdesk`, `seal`) → systemd restart `passauth` / `formdesk` / `seal` → Stoka `docker compose up -d --build` → nginx copy + `nginx -t` + reload.
+- Historical pipeline: `git archive HEAD` → `rsync` → `npm ci` → per-app builds (`platform/passauth`, `formdesk`, `seal`) → systemd restart `passauth` / `formdesk` / `seal` → Stoka `docker compose up -d --build` → nginx copy + `nginx -t` + reload.
 - Pre-handoff production commit: `67e8dad8`.
 - Post-handoff production commit: `_recorded in the release close-out summary after deploy_`.
 
@@ -62,9 +64,9 @@ Deploy mechanism:
 | `c65e6efa` | `refactor(ui): migrate simple dialogs to shared @trada/ui Modal` |
 | `efd46d92` | `refactor(ui): consolidate duplicated shell CSS into @trada/ui/styles/shell.css` |
 
-## Deploy / Smoke Status
+## Historical Deploy / Smoke Status
 
-This close-out is docs-only, but still performs a **REAL production deploy**. Do not use `TRADA_SKIP_DEPLOY`.
+The historical close-out required a **REAL production deploy** and instructed the operator not to use `TRADA_SKIP_DEPLOY`. This records what that release required; it is not a current instruction or production authorization.
 
 Smoke target host: `https://111.231.23.215`.
 
@@ -79,10 +81,10 @@ Smoke targets:
 
 Results: `_recorded in the release close-out summary after deploy_`.
 
-## Rollback Plan
+## Historical Rollback Plan
 
 - Nginx config rollback: deploy script auto-restores `.bak` on `nginx -t` failure.
-- App code rollback: check out prior commit `67e8dad8` or an earlier known-good commit and re-commit to re-trigger deploy, or re-run `scripts/ops/deploy-production.sh` from a prior `HEAD`.
+- Historical app-code rollback: the handoff proposed checking out `67e8dad8` or another known-good commit and re-committing to re-trigger deployment, or re-running the old script from a prior `HEAD`. Re-committing no longer triggers deployment and this instruction must not be followed today; use the current runbook, obtain explicit authorization, and deploy the intended complete `HEAD` through the formal confirmation entry.
 - Services: deploy path restarts systemd services `passauth`, `formdesk`, and `seal`; Stoka is recreated by Docker Compose.
 - Durability caveat: no remote exists. Rollback refs, branch names, stashes, and dirty worktree changes are local-only unless backed up first.
 
