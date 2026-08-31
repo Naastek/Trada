@@ -50,7 +50,7 @@ npm run deploy:production -- --confirm-production-head "$(git rev-parse HEAD)" #
 
 `verify:affected` 以 App manifest 的 workspace 归属为依据：单 App 或多个独立 App 只验证命中的 App；`@trada/ui` 扩大到全部前端；FormDesk domain 只扩大到 FormDesk；共享 package、Platform/PassAuth、根依赖与工具链、部署设施及未知路径 fail closed 到全仓。显式 `verify:app` 只证明指定 App 已验证，不能覆盖同一工作区内其它未提交改动的交付结论。
 
-验证入口必须能在只有 `npm ci` 结果的干净检出中独立运行，不能依赖工作区残留的 `dist`。因此非文档型 `verify:affected` 计划会在 App 或前端测试前执行 `build:packages`，全量验证中的 `test:packages` 也会先构建共享 package，再进入任何会加载其 package exports 的测试；`test:delete-auth` 会先构建 Platform 后端，再运行依赖其迁移产物的运维回归。
+验证入口必须能在只有 `npm ci` 结果的干净检出中独立运行，不能依赖工作区残留的 `dist`。因此非文档型 `verify:affected` 计划会在 App 或前端测试前执行 `build:packages`，全量验证中的 `test:packages` 也会先构建共享 package，再进入任何会加载其 package exports 的测试；`test:delete-auth` 会先构建 Platform 后端，再运行依赖其迁移产物的运维回归；`test:ops:core` 会先执行 Seal 后端的独立构建，再验证生产资源重压缩命令只加载已编译 JavaScript。
 
 App 的 `build` 是可独立调用的完整接口，会先构建自身依赖的共享 package；根级 `build:web`、`build:api` 和 `build:workspaces` 会统一准备共享 package，再通过各 App 的 `build:workspace` 只编译当前 workspace，避免在一次聚合构建中重复编译相同依赖。`build:workspace` 有“共享依赖已经构建”的前置条件，只供根级聚合任务和受控构建工具调用，日常单 App 构建仍使用 `npm run build`。
 
