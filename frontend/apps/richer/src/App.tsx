@@ -93,6 +93,7 @@ import {
   type Product,
   type OtherCostItem,
   type RecognitionDocumentType,
+  type ReportingSummary,
   type SettlementPeriod,
   type TradeDeal,
 } from "./api";
@@ -1610,7 +1611,7 @@ const CLOSURE_RELATIONSHIP_LABELS: Record<ContractClosureStatus["relationship"],
   linked_currently_executable: "当前可执行",
 };
 function hasClosureGap(deal: TradeDeal) {
-  return Boolean(deal.contractClosureStatus?.reasonCodes.length);
+  return deal.status === "active" && Boolean(deal.contractClosureStatus?.reasonCodes.length);
 }
 function ContractClosureSummary({ status, compact = false }: { status?: ContractClosureStatus; compact?: boolean }) {
   if (!status) return <span className="richer-cell-muted">闭环状态待服务端计算</span>;
@@ -1690,7 +1691,7 @@ function BusinessMapView({ boot, onOpen, onNavigate, onNavigateToGlobalLedger, o
   }, []);
   const validLocation = useMemo(() => {
     const deal = location.dealId ? maps.deals.get(location.dealId) : undefined;
-    if (deal) {
+    if (deal && (!closureGapFilter || hasClosureGap(deal))) {
       const currentPortfolio = deal.businessPortfolioId ? maps.portfolios.get(deal.businessPortfolioId) : undefined;
       const currentGroupId = currentPortfolio?.customerGroupId ?? deal.customerGroupId ?? "__unclassified__";
       return { customerGroupId: currentGroupId, businessPortfolioId: currentPortfolio?.id ?? "", dealId: deal.id, tab: location.tab };
@@ -1700,7 +1701,7 @@ function BusinessMapView({ boot, onOpen, onNavigate, onNavigateToGlobalLedger, o
     const isUnclassifiedHistory = location.customerGroupId === "__unclassified__" && boot.deals.some((item) => !item.customerGroupId && !item.businessPortfolioId);
     if (portfolio && (!group || portfolio.customerGroupId !== group.id)) return { customerGroupId: "", businessPortfolioId: "", dealId: "", tab: "overview" as const };
     return { customerGroupId: group?.id ?? (isUnclassifiedHistory ? "__unclassified__" : ""), businessPortfolioId: portfolio?.id ?? "", dealId: "", tab: location.tab };
-  }, [boot.deals, location, maps]);
+  }, [boot.deals, closureGapFilter, location, maps]);
   useEffect(() => {
     if (JSON.stringify(location) === JSON.stringify(validLocation)) return;
     setLocation(validLocation); replaceBusinessMapLocation(validLocation);
@@ -3176,6 +3177,14 @@ const CONTRACT_ATTENTION_LABELS: Record<ContractClosureStatus["reasonCodes"][num
   contract_relationship_missing: "待建立采销关系",
   linked_contracts_not_currently_executable: "采销关系暂不可执行",
 };
+const CASH_COMPONENT_LABELS: Record<ReportingSummary["estimatedPeakCashOccupation"]["excludedComponents"][number]["component"], string> = {
+  purchase_cost: "采购付款",
+  sales_receipt: "销售回款",
+  freight: "运费",
+  direct_cost: "其他费用",
+  contract_amount: "合同额外金额",
+  non_cny: "非人民币业务",
+};
 
 function attentionLabelsForDeal(deal: TradeDeal, rows: PortfolioHealthRow[]) {
   const labels = (deal.contractClosureStatus?.reasonCodes ?? []).map((code) => CONTRACT_ATTENTION_LABELS[code]);
@@ -3337,6 +3346,27 @@ function Reports({
             </details>
           </Stack>
         ) : <EmptyState title="暂无现金时间线" message="预计收付日期完整后显示。" />}
+        {peakCash.peakComponents.length ? (
+          <section className="richer-evidence-section" aria-labelledby="peak-cash-components-title">
+            <h3 id="peak-cash-components-title">峰值构成证据</h3>
+            <Table label="最大现金占用构成">
+              <thead><tr><th>预计日期</th><th>业务</th><th>事件</th><th>方向</th><th>金额</th><th>状态</th></tr></thead>
+              <tbody>{peakCash.peakComponents.map((item) => <tr key={`${item.executionId ?? item.contractAmountItemId}-${item.component}-${item.date}`}><td>{formatBusinessDate(item.date)}</td><td>{labelOfDeal(boot.deals, item.dealId)}</td><td>{CASH_COMPONENT_LABELS[item.component]}</td><td>{item.direction === "outflow" ? "流出" : "流入"}</td><td>{formatAmount(item.amount, peakCash.currency)}</td><td><Status>{item.status === "estimated" || item.status === "expected" ? "预计" : item.status === "confirmed" ? "已确认" : item.status === "received" ? "已收款" : "已付款"}</Status></td></tr>)}</tbody>
+            </Table>
+          </section>
+        ) : null}
+        {peakCash.warnings.length ? (
+          <div className="richer-warning-list" role="status">
+            <strong>未进入现金峰值计算</strong>
+            <ul>{peakCash.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>
+            {peakCash.excludedComponents.length ? (
+              <Table label="现金占用排除项目">
+                <thead><tr><th>项目</th><th>金额</th><th>排除原因</th></tr></thead>
+                <tbody>{peakCash.excludedComponents.map((item, index) => <tr key={`${item.component}-${index}`}><td>{CASH_COMPONENT_LABELS[item.component]}</td><td>{formatAmount(item.amount, peakCash.currency)}</td><td>{item.reason}</td></tr>)}</tbody>
+              </Table>
+            ) : null}
+          </div>
+        ) : null}
       </Panel>
         </Stack>
       </details></> : null}

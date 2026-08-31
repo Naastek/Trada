@@ -135,7 +135,7 @@ _Avoid_: Operating Summary
 
 ## Contract Attention Filter
 
-The user-facing `需补合同` filter derived from Contract Closure Status reason codes. It includes a missing Purchase Leg, a missing Sale Leg, or no currently executable confirmed Back-to-Back Relationship, and must state the specific reason on each Trade Deal.
+The user-facing `需补合同` filter for active Trade Deals, derived from Contract Closure Status reason codes. It includes a missing Purchase Leg, a missing Sale Leg, or no currently executable confirmed Back-to-Back Relationship, and must state the specific reason on each Trade Deal. Closed or otherwise non-actionable Trade Deals never enter this filter.
 _Avoid_: Closure Gap, To-do
 
 ## Estimated Peak Cash Occupation

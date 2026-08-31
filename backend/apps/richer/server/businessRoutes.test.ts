@@ -1,6 +1,6 @@
 import type { Server } from 'node:http'
 import request from 'supertest'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { MemoryRicherBusinessRepository } from './businessRepository.js'
 import { createTestDeal } from './businessTestFactory.js'
@@ -16,6 +16,7 @@ const sales: RicherActor = { authUserId: 'sales-1', username: 'sales', displayNa
 const otherSales: RicherActor = { authUserId: 'sales-2', username: 'sales2', displayName: '其他业务员', role: 'sales', isPlatformAdmin: false }
 
 describe('Richer first vertical business slice', () => {
+  const routeTestNow = new Date('2026-09-15T04:00:00.000Z')
   let repository: MemoryRicherBusinessRepository
   let storage: MemoryDocumentStorage
   let profiles: MemoryProfileRepository
@@ -77,8 +78,8 @@ describe('Richer first vertical business slice', () => {
     return server
   }
 
-  beforeEach(async () => { appServers = new Map(); apiSettingsStoreIds = new WeakMap(); nextApiSettingsStoreId = 0; repository = new MemoryRicherBusinessRepository(); storage = new MemoryDocumentStorage(); profiles = new MemoryProfileRepository(); await profiles.provision({ authUserId: sales.authUserId, displayName: sales.displayName, defaultRole: 'sales', targetIsPlatformAdmin: false, actor: admin }); const category = await repository.createCategory('工业原料', admin); productId = (await repository.createProduct({ name: '标准原料', categoryId: category.id }, admin)).id; ownEntityId = (await repository.createOwnEntity({ name: '集团交易主体', taxId: 'ENTITY-1' }, admin)).id; repository.audit.length = 0; await Promise.all([startAppFor(admin), startAppFor(finance), startAppFor(sales), startAppFor(otherSales)]) })
-  afterEach(async () => { const servers = [...appServers.values()]; appServers.clear(); await Promise.all(servers.map(closeServer)) })
+  beforeEach(async () => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(routeTestNow); appServers = new Map(); apiSettingsStoreIds = new WeakMap(); nextApiSettingsStoreId = 0; repository = new MemoryRicherBusinessRepository(); storage = new MemoryDocumentStorage(); profiles = new MemoryProfileRepository(); await profiles.provision({ authUserId: sales.authUserId, displayName: sales.displayName, defaultRole: 'sales', targetIsPlatformAdmin: false, actor: admin }); const category = await repository.createCategory('工业原料', admin); productId = (await repository.createProduct({ name: '标准原料', categoryId: category.id }, admin)).id; ownEntityId = (await repository.createOwnEntity({ name: '集团交易主体', taxId: 'ENTITY-1' }, admin)).id; repository.audit.length = 0; await Promise.all([startAppFor(admin), startAppFor(finance), startAppFor(sales), startAppFor(otherSales)]) })
+  afterEach(async () => { try { const servers = [...appServers.values()]; appServers.clear(); await Promise.all(servers.map(closeServer)) } finally { vi.useRealTimers() } })
 
   async function createDeal() {
     const app = appFor(admin)
@@ -88,7 +89,7 @@ describe('Richer first vertical business slice', () => {
     const customer = (await request(app).post('/api/parties').send({ name: '下游公司', taxId: 'CUS-1', customerGroupId: customerGroup.id, roles: ['customer'] }).expect(201)).body.party
     const carrier = (await request(app).post('/api/parties').send({ name: '物流公司', taxId: 'CAR-1', roles: ['carrier'] }).expect(201)).body.party
     const deal = (await request(app).post('/api/trade-deals').send({ productId, businessPortfolioId: businessPortfolio.id, customerGroupId: customerGroup.id, ownerAuthUserId: sales.authUserId }).expect(201)).body.tradeDeal
-    const common = { dealId: deal.id, contractStructure: 'complete' as const, ownEntityId, currency: 'CNY', quantity: '100.000', quantityUnit: '吨', taxBasis: 'tax_inclusive', paymentDays: 30, executionStartDate: '2026-08-01', executionEndDate: '2026-08-31' }
+    const common = { dealId: deal.id, contractStructure: 'complete' as const, ownEntityId, currency: 'CNY', quantity: '100.000', quantityUnit: '吨', taxBasis: 'tax_inclusive', paymentDays: 30, executionStartDate: '2026-08-01', executionEndDate: '2026-09-30' }
     const purchaseContract = (await request(appFor(sales)).post('/api/legal-contracts').send({ ...common, direction: 'purchase', partyId: supplier.id, contractNumber: 'PO-BASE', unitPrice: '80', taxRate: '9', priceBasis: 'ex_works' }).expect(201)).body.legalContract
     const saleContract = (await request(appFor(sales)).post('/api/legal-contracts').send({ ...common, direction: 'sale', partyId: customer.id, contractNumber: 'SO-BASE', pricingMode: 'total_amount', totalAmount: '10000', taxRate: '13', priceBasis: 'delivered' }).expect(201)).body.legalContract
     expect(saleContract).toMatchObject({ quantityUnit: '吨', pricingMode: 'total_amount', unitPrice: null, totalAmount: '10000.00' })

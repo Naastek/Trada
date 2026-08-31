@@ -16,6 +16,16 @@ const purchaseBasis = { id: 'basis-purchase', contractId: legalContract.id, basi
 const saleBasis = { ...purchaseBasis, id: 'basis-sale', contractId: saleContract.id, basisNumber: 'SO-Q-001', sourceDocumentId: 'doc-sale-quote', contractRevisionId: 'lcr-sale', priceIntervals: [{ ...purchaseBasis.priceIntervals[0], id: 'price-sale', basisId: 'basis-sale', contractRevisionId: 'lcr-sale', sourceDocumentId: 'doc-sale-quote', unitPrice: '130.000000' }] }
 const effectivePurchaseContract = { ...legalContract, status: 'effective' as const, entryStatus: 'completed' as const, executionStatus: 'executable' as const, executionBases: [purchaseBasis] }
 const effectiveSaleContract = { ...saleContract, status: 'effective' as const, entryStatus: 'completed' as const, executionStatus: 'executable' as const, executionBases: [saleBasis] }
+const executableClosureStatus = {
+  directions: {
+    purchase: { status: 'currently_usable' as const, contractCount: 1, currentlyUsableCount: 1 },
+    sale: { status: 'currently_usable' as const, contractCount: 1, currentlyUsableCount: 1 },
+  },
+  relationship: 'linked_currently_executable' as const,
+  confirmedLinkCount: 1,
+  executableLinkCount: 1,
+  reasonCodes: [],
+}
 const reportingSummary = {
   scope: 'global' as const,
   currency: 'CNY' as const,
@@ -211,7 +221,7 @@ describe('Richer management accounting workspace', () => {
   })
 
   it('keeps explicit settlement gaps inside the selected business instead of dropping the old task guidance', async () => {
-    const mapDeal = { ...deal, businessPortfolioId: 'bp-1', businessPortfolioName: '华南现货' }
+    const mapDeal = { ...deal, businessPortfolioId: 'bp-1', businessPortfolioName: '华南现货', contractClosureStatus: executableClosureStatus }
     const documents = [effectivePurchaseContract, effectiveSaleContract].map((contract, index) => ({ id: `settlement-doc-${index}`, fileName: `${contract.contractNumber}.pdf`, mimeType: 'application/pdf', byteSize: 4, sha256: `settlement-sha-${index}`, storageKey: `settlement-local-${index}`, linkedType: 'legal_contract', linkedId: contract.id, ownerAuthUserId: actor.authUserId, contractRevisionId: contract.revisions[0].id, rootDocumentId: `settlement-doc-${index}`, version: 1, isCurrent: true, documentKind: 'main_contract', changeReason: '初始版本', createdAt: '' }))
     const payablePeriod = { id: 'payable-covered', dealId: deal.id, contractId: effectivePurchaseContract.id, partyId: effectivePurchaseContract.partyId, direction: 'payable' as const, periodStart: '2026-08-01', periodEnd: '2026-08-31', status: 'confirmed' as const, currentRevision: 1, revisions: [], adjustments: [], createdAt: '', updatedAt: '' }
     const base = responses[`${API}/bootstrap`] as { actor: typeof actor; capabilities: Record<string, boolean> }
@@ -233,6 +243,85 @@ describe('Richer management accounting workspace', () => {
     expect(within(dialog).getByText('应收')).toBeInTheDocument()
     expect(within(dialog).getByLabelText('期间开始')).toHaveValue('2026-08-02')
     expect(within(dialog).getByLabelText('期间结束')).toHaveValue('2026-08-02')
+  })
+
+  it('keeps parallel-contract document and review actions inside an executable selected business', async () => {
+    const mapDeal = { ...deal, businessPortfolioId: 'bp-1', businessPortfolioName: '华南现货', contractClosureStatus: executableClosureStatus }
+    const missingMainContract = { ...legalContract, id: 'lc-parallel-missing', contractNumber: 'PO-PARALLEL-MISSING', revisions: legalContract.revisions.map((revision) => ({ ...revision, id: 'lcr-parallel-missing', contractId: 'lc-parallel-missing', contractNumber: 'PO-PARALLEL-MISSING' })) }
+    const pendingReviewContract = { ...saleContract, id: 'lc-parallel-pending', contractNumber: 'SO-PARALLEL-PENDING', revisions: saleContract.revisions.map((revision) => ({ ...revision, id: 'lcr-parallel-pending', contractId: 'lc-parallel-pending', contractNumber: 'SO-PARALLEL-PENDING' })) }
+    const contracts = [effectivePurchaseContract, effectiveSaleContract, missingMainContract, pendingReviewContract]
+    const documents = [effectivePurchaseContract, effectiveSaleContract, pendingReviewContract].map((contract, index) => ({ id: `parallel-doc-${index}`, fileName: `${contract.contractNumber}.pdf`, mimeType: 'application/pdf', byteSize: 4, sha256: `parallel-sha-${index}`, storageKey: `parallel-local-${index}`, linkedType: 'legal_contract', linkedId: contract.id, ownerAuthUserId: actor.authUserId, contractRevisionId: contract.revisions[0].id, rootDocumentId: `parallel-doc-${index}`, version: 1, isCurrent: true, documentKind: 'main_contract', changeReason: '初始版本', createdAt: '' }))
+    window.history.replaceState({}, '', '/trada/richer/?view=business&layout=tree&customerGroup=cg-1&businessPortfolio=bp-1&deal=d-1&tab=overview')
+    mockApi({
+      [`${API}/trade-deals`]: { tradeDeals: [mapDeal] },
+      [`${API}/legal-contracts`]: { legalContracts: contracts },
+      [`${API}/documents`]: { documents },
+      [`${API}/executions`]: { executions: [] },
+    })
+    render(<App />)
+    await screen.findByRole('heading', { name: 'TD-001', level: 2 })
+    expect(screen.getByRole('button', { name: '上传主件' })).toBeInTheDocument()
+    expect(screen.getByText('补正式主件 · PO-PARALLEL-MISSING')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '完成录入' })).toBeInTheDocument()
+    expect(screen.getByText('完成合同录入 · SO-PARALLEL-PENDING')).toBeInTheDocument()
+  })
+
+  it('limits the contract-attention filter to active deals with server reason codes', async () => {
+    const contractGap = {
+      directions: {
+        purchase: { status: 'missing' as const, contractCount: 0, currentlyUsableCount: 0 },
+        sale: { status: 'currently_usable' as const, contractCount: 1, currentlyUsableCount: 1 },
+      },
+      relationship: 'missing_direction' as const,
+      confirmedLinkCount: 0,
+      executableLinkCount: 0,
+      reasonCodes: ['purchase_contract_missing' as const],
+    }
+    const activeGapDeal = { ...deal, id: 'd-active-gap', code: 'TD-ACTIVE-GAP', contractClosureStatus: contractGap }
+    const actionOnlyDeal = { ...deal, id: 'd-action-only', code: 'TD-ACTION-ONLY', contractClosureStatus: executableClosureStatus }
+    const closedGapDeal = { ...deal, id: 'd-closed-gap', code: 'TD-CLOSED-GAP', status: 'closed' as const, contractClosureStatus: contractGap }
+    window.history.replaceState({}, '', '/trada/richer/?view=business&layout=tree&filter=closure-gaps')
+    mockApi({ [`${API}/trade-deals`]: { tradeDeals: [activeGapDeal, actionOnlyDeal, closedGapDeal] } })
+    render(<App />)
+    await screen.findByRole('heading', { name: '业务地图', level: 2 })
+    fireEvent.click(screen.getByRole('button', { name: /广州客户集团 展开/ }))
+    fireEvent.click(screen.getByRole('button', { name: /华南现货 展开/ }))
+    expect(screen.getByRole('button', { name: /TD-ACTIVE-GAP/ })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /TD-ACTION-ONLY/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /TD-CLOSED-GAP/ })).not.toBeInTheDocument()
+  })
+
+  it('clears a closed selected deal from the URL when the contract-attention filter is restored', async () => {
+    const contractGap = {
+      directions: {
+        purchase: { status: 'missing' as const, contractCount: 0, currentlyUsableCount: 0 },
+        sale: { status: 'currently_usable' as const, contractCount: 1, currentlyUsableCount: 1 },
+      },
+      relationship: 'missing_direction' as const,
+      confirmedLinkCount: 0,
+      executableLinkCount: 0,
+      reasonCodes: ['purchase_contract_missing' as const],
+    }
+    const closedGapDeal = { ...deal, id: 'd-closed-gap', code: 'TD-CLOSED-GAP', status: 'closed' as const, contractClosureStatus: contractGap }
+    window.history.replaceState({}, '', '/trada/richer/?view=business&layout=tree&filter=closure-gaps&customerGroup=cg-1&businessPortfolio=bp-1&deal=d-closed-gap&tab=overview')
+    mockApi({ [`${API}/trade-deals`]: { tradeDeals: [closedGapDeal] } })
+    render(<App />)
+    await screen.findByRole('heading', { name: '业务地图', level: 2 })
+    await waitFor(() => expect(window.location.search).not.toContain('deal=d-closed-gap'))
+    expect(window.location.search).toContain('businessPortfolio=bp-1')
+    expect(screen.queryByRole('heading', { name: 'TD-CLOSED-GAP', level: 2 })).not.toBeInTheDocument()
+  })
+
+  it('clears an action-only selected deal when the contract-attention filter is enabled', async () => {
+    const actionOnlyDeal = { ...deal, id: 'd-action-only', code: 'TD-ACTION-ONLY', contractClosureStatus: executableClosureStatus }
+    window.history.replaceState({}, '', '/trada/richer/?view=business&layout=tree&customerGroup=cg-1&businessPortfolio=bp-1&deal=d-action-only&tab=overview')
+    mockApi({ [`${API}/trade-deals`]: { tradeDeals: [actionOnlyDeal] } })
+    render(<App />)
+    await screen.findByRole('heading', { name: 'TD-ACTION-ONLY', level: 2 })
+    fireEvent.click(screen.getByRole('button', { name: '需补合同' }))
+    await waitFor(() => expect(window.location.search).not.toContain('deal=d-action-only'))
+    expect(window.location.search).toContain('filter=closure-gaps')
+    expect(screen.queryByRole('heading', { name: 'TD-ACTION-ONLY', level: 2 })).not.toBeInTheDocument()
   })
 
   it('starts relationship creation from executable contracts when the closure action promises a ready pair', async () => {
@@ -1800,8 +1889,9 @@ describe('Richer management accounting workspace', () => {
     expect(screen.getByRole('heading', { name: '订单毛利趋势' })).toBeInTheDocument()
     expect(screen.getByRole('table', { name: '单位经营毛利趋势明细' })).toBeInTheDocument()
     expect(screen.getByRole('table', { name: '现金占用时间线明细' })).toBeInTheDocument()
-    expect(screen.queryByRole('table', { name: '最大现金占用构成' })).not.toBeInTheDocument()
-    expect(screen.queryByText('运费未记录预计支付日期，未进入现金峰值计算。')).not.toBeInTheDocument()
+    expect(screen.getByRole('table', { name: '最大现金占用构成' })).toHaveTextContent('采购付款')
+    expect(screen.getByText('运费未记录预计支付日期，未进入现金峰值计算。')).toBeInTheDocument()
+    expect(screen.getByRole('table', { name: '现金占用排除项目' })).toHaveTextContent('运费未记录预计支付日期')
   })
   it('shows contract extra amounts separately in profit, reconciliation, and cash evidence', async () => {
     const amountItem = { id: 'amount-ui', contractId: effectivePurchaseContract.id, legalEventId: null, executionId: null, settlementPeriodId: null, amountType: 'penalty' as const, financialEffect: 'increase_payable' as const, amount: '200.00', currency: 'CNY' as const, occurredOn: '2026-08-01', expectedPaymentDate: '2026-08-01', status: 'confirmed' as const, reason: '逾期违约金', notes: '', evidenceDocumentId: null, createdByAuthUserId: actor.authUserId, createdAt: '2026-08-01T00:00:00Z' }
@@ -1810,7 +1900,8 @@ describe('Richer management accounting workspace', () => {
     await screen.findByRole('heading', { name: '经营结果' })
     expect(screen.getByText('合同额外金额影响')).toBeInTheDocument()
     expect(screen.getByRole('table', { name: '合同额外金额经营影响明细' })).toHaveTextContent('逾期违约金')
-    expect(screen.queryByRole('table', { name: '最大现金占用构成' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByText('查看分析明细'))
+    expect(screen.getByRole('table', { name: '最大现金占用构成' })).toHaveTextContent('合同额外金额')
     openGlobalLedger('对账')
     expect(screen.getByRole('table', { name: '合同额外金额对账明细' })).toHaveTextContent('增加应付')
   })
