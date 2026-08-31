@@ -131,6 +131,8 @@ export function createVerificationPlan(classification, manifest, { base = 'HEAD'
     return commands
   }
 
+  commands.push(npmRun('build:packages'))
+
   if (classification.scope === 'frontend') {
     commands.push(
       npmRun('test:web'),

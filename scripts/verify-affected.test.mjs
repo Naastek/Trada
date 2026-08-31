@@ -41,6 +41,7 @@ test('keeps an app-owned change inside that app', () => {
   assert.equal(result.scope, 'apps')
   assert.deepEqual(result.apps, ['richer'])
   const commands = commandText(createVerificationPlan(result, manifest))
+  assert.equal(commands[1], 'npm run build:packages')
   assert.ok(commands.includes('npm run check:boundaries'))
   assert.ok(commands.includes('npm --workspace ./frontend/apps/richer run test:run --if-present'))
   assert.ok(commands.includes('npm --workspace ./backend/apps/richer run build --if-present'))
@@ -71,6 +72,7 @@ test('expands shared UI changes to all frontend validation', () => {
 
   assert.equal(result.scope, 'frontend')
   const commands = commandText(createVerificationPlan(result, manifest))
+  assert.equal(commands[1], 'npm run build:packages')
   assert.ok(commands.includes('npm run test:web'))
   assert.ok(commands.includes('npm run lint:web'))
   assert.ok(commands.includes('npm run build:web'))
@@ -86,7 +88,10 @@ test('fails closed to full verification for shared, root, platform, and unknown 
   ]) {
     const result = classifyChangedFiles([file], manifest)
     assert.equal(result.scope, 'full', file)
-    assert.ok(commandText(createVerificationPlan(result, manifest)).includes('npm run verify:full'))
+    assert.deepEqual(commandText(createVerificationPlan(result, manifest)), [
+      'git diff --check HEAD',
+      'npm run verify:full',
+    ])
   }
 })
 
