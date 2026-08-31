@@ -108,11 +108,12 @@ test('treats executable ops docs and the affected verifier as full-scope tooling
   }
 })
 
-test('uses the selected base for the matching whitespace check', () => {
+test('uses an exact pull-request base SHA for the matching whitespace check', () => {
   const result = classifyChangedFiles(['frontend/apps/richer/src/App.tsx'], manifest)
-  const commands = commandText(createVerificationPlan(result, manifest, { base: 'main' }))
+  const base = 'a'.repeat(40)
+  const commands = commandText(createVerificationPlan(result, manifest, { base }))
 
-  assert.equal(commands[0], 'git diff --check main')
+  assert.equal(commands[0], `git diff --check ${base}`)
 })
 
 test('collects deleted paths and both sides of a rename so moves cannot shrink scope', async () => {

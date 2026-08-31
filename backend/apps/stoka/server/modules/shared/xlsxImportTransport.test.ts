@@ -2,6 +2,7 @@
 import express from 'express'
 import request from 'supertest'
 import { describe, expect, it } from 'vitest'
+import { createListeningTestServer } from '../../../tests/fixtures/testApp.js'
 import { createXlsxUpload, requireUploadedXlsx, sendXlsx } from './xlsxImportTransport.js'
 
 function parseBinary(response: request.Response, callback: (error: Error | null, body: Buffer) => void) {
@@ -23,7 +24,8 @@ describe('xlsx import HTTP transport', () => {
       sendXlsx(response, body, 'stoka-template.xlsx')
     })
 
-    const response = await request(app).get('/template').buffer(true).parse(parseBinary).expect(200)
+    const server = await createListeningTestServer(app)
+    const response = await request(server).get('/template').buffer(true).parse(parseBinary).expect(200)
 
     expect(response.headers['content-type']).toContain('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
     expect(response.headers['content-disposition']).toContain('filename="stoka-template.xlsx"')
@@ -40,8 +42,9 @@ describe('xlsx import HTTP transport', () => {
       response.json({ byteLength: file.length })
     })
 
-    await request(app).post('/preview').expect(400, { message: '请上传库存数据文件' })
-    await request(app)
+    const server = await createListeningTestServer(app)
+    await request(server).post('/preview').expect(400, { message: '请上传库存数据文件' })
+    await request(server)
       .post('/preview')
       .attach('file', Buffer.from('xlsx-content'), 'inventory.xlsx')
       .expect(200, { byteLength: 'xlsx-content'.length })

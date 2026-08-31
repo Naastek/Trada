@@ -161,6 +161,7 @@ export default function App() {
   useEffect(() => {
     const canOpenView = visibleNav.some((item) => item.view === view) || (view === 'feishu-identities' && isPlatformAdmin)
     if (state && !canOpenView) {
+      writeViewToUrl('workbench', preferredFeishuConnectionId)
       setView('workbench')
       return
     }

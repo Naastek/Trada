@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { createApp } from '../../server/createApp'
 import type { Queryable, TransactionCapable, TransactionClient } from '../../server/shared/types'
 import { createTestPool } from '../fixtures/testDb'
-import { createSeededTestApp } from '../fixtures/testApp'
+import { createListeningTestServer, createSeededTestApp } from '../fixtures/testApp'
 
 async function loginAdmin(app: Parameters<typeof request.agent>[0]) {
   const agent = request.agent(app)
@@ -90,7 +90,7 @@ describe('master data api', () => {
   it('does not reconnect a real pg-style transaction client across master data and calculation', async () => {
     const underlyingPool = await createTestPool()
     const productionLike = poolReturningPgStyleClient(underlyingPool)
-    const app = createApp({ pool: productionLike.pool, useMemorySession: true })
+    const app = await createListeningTestServer(createApp({ pool: productionLike.pool, useMemorySession: true }))
     const agent = await loginAdmin(app)
 
     await agent

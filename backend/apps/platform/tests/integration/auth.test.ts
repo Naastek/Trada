@@ -16,9 +16,11 @@ import {
   type PlatformRepository,
 } from '../../server/db/repository'
 import { hashPassword, hashPasswordAsync, verifyPassword } from '../../server/auth/password'
+import { createTestServerRegistry } from '../fixtures/testServer'
 
 let tempDir = ''
 let repository: PlatformRepository
+const servers = createTestServerRegistry()
 const strongPlatformSessionSecret = 'platform-session-secret-32-bytes-minimum'
 const strongInternalToken = 'platform-internal-token-32-bytes-minimum'
 const strongInitialAdminPassword = 'platform-initial-admin-password-32-bytes-minimum'
@@ -47,12 +49,17 @@ async function createAccount(
   })
 }
 
+async function createTestApp(...args: Parameters<typeof createApp>) {
+  return servers.listen(createApp(...args))
+}
+
 beforeEach(async () => {
   await createTestRepository()
 })
 
 afterEach(async () => {
   vi.useRealTimers()
+  await servers.closeAll()
   repository.close()
   await rm(tempDir, { recursive: true, force: true })
 })
@@ -61,7 +68,7 @@ describe('PassAuth platform auth API', () => {
   it('login succeeds for active account and sets an HTTP-only cookie', async () => {
     const account = await createAccount('alice', 'correct-password')
     repository.setModuleGrant(account.id, 'stoka', true)
-    const app = createApp(repository, {
+    const app = await createTestApp(repository, {
       sessionCookieName: 'passauth_test',
       secureSessionCookie: false,
     })
@@ -91,7 +98,7 @@ describe('PassAuth platform auth API', () => {
 
   it('logs platform admins in directly without exposing MFA state or routes', async () => {
     await createAccount('platform-admin', 'AdminPassword123', { isPlatformAdmin: true })
-    const app = createApp(repository, { sessionCookieName: 'passauth_test' })
+    const app = await createTestApp(repository, { sessionCookieName: 'passauth_test' })
 
     const response = await request(app)
       .post('/api/auth/login')
@@ -109,7 +116,7 @@ describe('PassAuth platform auth API', () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-05-01T00:00:00.000Z'))
     await createAccount('idle-user', 'correct-password')
-    const app = createApp(repository, { sessionCookieName: 'passauth_test' })
+    const app = await createTestApp(repository, { sessionCookieName: 'passauth_test' })
     const agent = request.agent(app)
 
     await agent.post('/api/auth/login').send({ username: 'idle-user', password: 'correct-password' }).expect(200)
@@ -122,7 +129,7 @@ describe('PassAuth platform auth API', () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-05-01T00:00:00.000Z'))
     await createAccount('active-user', 'correct-password')
-    const app = createApp(repository, { sessionCookieName: 'passauth_test' })
+    const app = await createTestApp(repository, { sessionCookieName: 'passauth_test' })
     const agent = request.agent(app)
 
     await agent.post('/api/auth/login').send({ username: 'active-user', password: 'correct-password' }).expect(200)
@@ -143,7 +150,7 @@ describe('PassAuth platform auth API', () => {
     const startedAt = new Date('2026-05-01T00:00:00.000Z')
     vi.setSystemTime(startedAt)
     await createAccount('absolute-timeout-user', 'correct-password')
-    const app = createApp(repository, { sessionCookieName: 'passauth_test' })
+    const app = await createTestApp(repository, { sessionCookieName: 'passauth_test' })
     const agent = request.agent(app)
 
     await agent.post('/api/auth/login').send({ username: 'absolute-timeout-user', password: 'correct-password' }).expect(200)
@@ -159,7 +166,7 @@ describe('PassAuth platform auth API', () => {
 
   it('login fails for disabled account', async () => {
     await createAccount('disabled-user', 'correct-password', { status: 'disabled' })
-    const app = createApp(repository)
+    const app = await createTestApp(repository)
 
     await request(app)
       .post('/api/auth/login')
@@ -174,7 +181,7 @@ describe('PassAuth platform auth API', () => {
       status: 'active',
       isPlatformAdmin: false,
     })
-    const app = createApp(repository)
+    const app = await createTestApp(repository)
 
     await request(app).post('/api/auth/login').send({ username: 'stoka-user', password: 'wrong-password' }).expect(401)
     await request(app).post('/api/auth/login').send({ username: 'stoka-user', password: 'stoka-password' }).expect(200)
@@ -204,7 +211,7 @@ describe('PassAuth platform auth API', () => {
 
   it('login rejects retired module password aliases', async () => {
     await createAccount('merged-user', 'formdesk-password')
-    const app = createApp(repository)
+    const app = await createTestApp(repository)
 
     await request(app)
       .post('/api/auth/login')
@@ -220,7 +227,7 @@ describe('PassAuth platform auth API', () => {
   it('platform admins can list successful login records for all accounts', async () => {
     await createAccount('admin', 'admin-password', { isPlatformAdmin: true })
     const operator = await createAccount('operator', 'operator-password')
-    const app = createApp(repository, { sessionCookieName: 'passauth_test' })
+    const app = await createTestApp(repository, { sessionCookieName: 'passauth_test' })
     const admin = request.agent(app)
 
     await admin
@@ -257,7 +264,7 @@ describe('PassAuth platform auth API', () => {
 
   it('login records require a platform admin', async () => {
     await createAccount('operator', 'correct-password')
-    const app = createApp(repository)
+    const app = await createTestApp(repository)
     const operator = request.agent(app)
 
     await operator.post('/api/auth/login').send({ username: 'operator', password: 'correct-password' }).expect(200)
@@ -265,7 +272,7 @@ describe('PassAuth platform auth API', () => {
   })
 
   it('recovers browser document navigation to protected PassAuth APIs through login', async () => {
-    const app = createApp(repository)
+    const app = await createTestApp(repository)
 
     const browserResponse = await request(app)
       .get('/api/passauth/accounts')
@@ -281,7 +288,7 @@ describe('PassAuth platform auth API', () => {
   })
 
   it('login rejects missing or null JSON bodies without a server error', async () => {
-    const app = createApp(repository)
+    const app = await createTestApp(repository)
 
     await request(app).post('/api/auth/login').expect(401)
     await request(app).post('/api/auth/login').set('content-type', 'application/json').send('null').expect(400)
@@ -296,7 +303,7 @@ describe('PassAuth platform auth API', () => {
     }
 
     repository.setModuleGrant(account.id, 'formdesk', true)
-    const app = createApp(repository, {
+    const app = await createTestApp(repository, {
       sessionCookieName: 'passauth_test',
       moduleAdminClient: {
         getAccountDisplayName: async () => '模块显示名',
@@ -326,14 +333,14 @@ describe('PassAuth platform auth API', () => {
   })
 
   it('/api/auth/me treats malformed session cookies as unauthenticated', async () => {
-    const app = createApp(repository)
+    const app = await createTestApp(repository)
 
     await request(app).get('/api/auth/me').set('Cookie', 'passauth_session=%').expect(200, { account: null })
   })
 
   it('logout revokes the session and clears the cookie', async () => {
     await createAccount('logout-user', 'correct-password')
-    const app = createApp(repository, { sessionCookieName: 'passauth_test' })
+    const app = await createTestApp(repository, { sessionCookieName: 'passauth_test' })
     const agent = request.agent(app)
 
     await agent.post('/api/auth/login').send({ username: 'logout-user', password: 'correct-password' }).expect(200)
@@ -346,7 +353,7 @@ describe('PassAuth platform auth API', () => {
 
   it('password change requires current password and then allows login with the new password', async () => {
     await createAccount('password-user', 'old-password')
-    const app = createApp(repository)
+    const app = await createTestApp(repository)
     const agent = request.agent(app)
 
     await request(app)
@@ -378,7 +385,7 @@ describe('PassAuth platform auth API', () => {
 
   it('password change rejects each missing password requirement', async () => {
     await createAccount('password-policy-user', 'old-password')
-    const app = createApp(repository)
+    const app = await createTestApp(repository)
     const agent = request.agent(app)
 
     await agent.post('/api/auth/login').send({ username: 'password-policy-user', password: 'old-password' }).expect(200)
@@ -390,7 +397,7 @@ describe('PassAuth platform auth API', () => {
 
   it('password change rejects missing or null JSON bodies without a server error', async () => {
     await createAccount('password-body-user', 'old-password')
-    const app = createApp(repository)
+    const app = await createTestApp(repository)
     const agent = request.agent(app)
 
     await agent.post('/api/auth/login').send({ username: 'password-body-user', password: 'old-password' }).expect(200)
@@ -400,7 +407,7 @@ describe('PassAuth platform auth API', () => {
 
   it('password change revokes existing sessions for the account', async () => {
     await createAccount('session-user', 'old-password')
-    const app = createApp(repository)
+    const app = await createTestApp(repository)
     const firstAgent = request.agent(app)
     const secondAgent = request.agent(app)
 
@@ -605,7 +612,7 @@ describe('PassAuth platform auth API', () => {
 
   it('throttles repeated failed logins and then blocks even the correct password', async () => {
     await createAccount('brute-target', 'correct-password')
-    const app = createApp(repository, { sessionCookieName: 'passauth_test', secureSessionCookie: false })
+    const app = await createTestApp(repository, { sessionCookieName: 'passauth_test', secureSessionCookie: false })
 
     for (let attempt = 0; attempt < LOGIN_MAX_ATTEMPTS; attempt += 1) {
       await request(app)
@@ -628,7 +635,7 @@ describe('PassAuth platform auth API', () => {
   })
 
   it('throttles username spraying across one trusted client IP', async () => {
-    const app = createApp(repository, {
+    const app = await createTestApp(repository, {
       sessionCookieName: 'passauth_test',
       secureSessionCookie: false,
       trustProxy: 1,
@@ -659,8 +666,8 @@ describe('PassAuth platform auth API', () => {
   it('shares an account throttle across processes and changing client IPs', async () => {
     await createAccount('distributed-target', 'correct-password')
     const secondRepository = createRepository({ sqlitePath: join(tempDir, 'platform.sqlite') })
-    const firstApp = createApp(repository, { trustProxy: 1 })
-    const secondApp = createApp(secondRepository, { trustProxy: 1 })
+    const firstApp = await createTestApp(repository, { trustProxy: 1 })
+    const secondApp = await createTestApp(secondRepository, { trustProxy: 1 })
 
     try {
       for (let attempt = 0; attempt < LOGIN_MAX_ATTEMPTS; attempt += 1) {
@@ -685,7 +692,7 @@ describe('PassAuth platform auth API', () => {
 
   it('uses the one-hop client IP for login throttling when X-Forwarded-For contains spoofed entries', async () => {
     const ipThrottleEvents: string[] = []
-    const app = createApp(repository, {
+    const app = await createTestApp(repository, {
       sessionCookieName: 'passauth_test',
       secureSessionCookie: false,
       trustProxy: 1,
@@ -724,7 +731,7 @@ describe('PassAuth platform auth API', () => {
 
   it('records a login_failed audit entry for a known account and skips unknown usernames', async () => {
     const account = await createAccount('audit-target', 'correct-password')
-    const app = createApp(repository, { sessionCookieName: 'passauth_test', secureSessionCookie: false })
+    const app = await createTestApp(repository, { sessionCookieName: 'passauth_test', secureSessionCookie: false })
 
     await request(app)
       .post('/api/auth/login')
@@ -743,7 +750,7 @@ describe('PassAuth platform auth API', () => {
 
   it('clears the throttle counter after a successful login', async () => {
     await createAccount('reset-user', 'correct-password')
-    const app = createApp(repository, { sessionCookieName: 'passauth_test', secureSessionCookie: false })
+    const app = await createTestApp(repository, { sessionCookieName: 'passauth_test', secureSessionCookie: false })
 
     for (let attempt = 0; attempt < LOGIN_MAX_ATTEMPTS - 1; attempt += 1) {
       await request(app)

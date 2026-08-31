@@ -44,6 +44,16 @@ describe('Seal Design Mode', () => {
     expect(assetImageUrl('DESIGN-SEAL-STAMP-V1')).toBe('/trada/seal/api/assets/DESIGN-SEAL-STAMP-V1/image')
   })
 
+  it('serves the PDF fixture with its binary content and MIME type', async () => {
+    const response = await createSealDesignModeFetch()('/api/cases/DESIGN-SEAL-CASE-001/pdf')
+
+    expect(response.headers.get('Content-Type')).toBe('application/pdf')
+    const blob = await response.blob()
+    expect(blob.type).toBe('application/pdf')
+    const bytes = new Uint8Array(await blob.arrayBuffer())
+    expect(new TextDecoder().decode(bytes.slice(0, 5))).toBe('%PDF-')
+  })
+
   it('renders document workspace, drafts, archive, and asset library without backend services', async () => {
     vi.stubGlobal('fetch', createSealDesignModeFetch())
     window.history.replaceState(null, '', '/trada/seal/')

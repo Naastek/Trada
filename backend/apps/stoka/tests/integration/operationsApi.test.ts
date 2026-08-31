@@ -5,7 +5,7 @@ import request from 'supertest'
 import { describe, expect, it } from 'vitest'
 import { createOperationLogRoutes } from '../../server/modules/operationLog/operationLogRoutes'
 import type { Queryable } from '../../server/shared/types'
-import { createSeededTestApp } from '../fixtures/testApp'
+import { createListeningTestServer, createSeededTestApp } from '../fixtures/testApp'
 import { createTestPool } from '../fixtures/testDb'
 
 async function loginAdmin(app: Parameters<typeof request.agent>[0]) {
@@ -183,7 +183,8 @@ describe('operations api', () => {
       resolveCustomerScope: async () => ({ restricted: true, customerIds: [] }),
     }))
 
-    const feed = await request(app).get('/api/operation-logs').expect(200)
+    const server = await createListeningTestServer(app)
+    const feed = await request(server).get('/api/operation-logs').expect(200)
 
     expect(feed.body.rows).toEqual([])
   })

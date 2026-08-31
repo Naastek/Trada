@@ -4,6 +4,7 @@ import request from 'supertest'
 import { describe, expect, it } from 'vitest'
 
 import { schemaSql } from '../../db/schemaSql'
+import { createListeningTestServer } from '../../../tests/fixtures/testApp'
 import { createCoverageRoutes } from './coverageRoutes'
 
 async function createTestApp() {
@@ -53,12 +54,13 @@ async function createTestApp() {
         100, 40, 60, '当前库存不足', 'P1', '补充未来供应')`,
   )
 
-  return { app, pool }
+  const server = await createListeningTestServer(app)
+  return { pool, server }
 }
 
 describe('Stoka coverage routes', () => {
   it('defaults the coverage overview to warehouse SKU rows', async () => {
-    const { app, pool } = await createTestApp()
+    const { pool, server } = await createTestApp()
 
     await pool.query(
       `insert into warehouse_replenishment_requirements
@@ -69,7 +71,7 @@ describe('Stoka coverage routes', () => {
           '2026-05-04', '2026-05-10', 100, 40, 60)`,
     )
 
-    const response = await request(app)
+    const response = await request(server)
       .get('/api/coverage/overview?asOf=2026-05-04')
       .expect(200)
 
@@ -91,9 +93,9 @@ describe('Stoka coverage routes', () => {
   })
 
   it('updates shortage worklist ownership and status with an operation log', async () => {
-    const { app, pool } = await createTestApp()
+    const { pool, server } = await createTestApp()
 
-    const response = await request(app)
+    const response = await request(server)
       .patch('/api/shortage-worklist/SHORT-1')
       .send({ owner: 'Ada', status: 'in_progress' })
       .expect(200)

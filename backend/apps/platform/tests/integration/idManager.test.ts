@@ -11,6 +11,7 @@ import { evaluatePassword } from '@trada/shared/passwordPolicy'
 import { hashPassword } from '../../server/auth/password'
 import { createApp } from '../../server/createApp'
 import { createRepository, type PlatformRepository } from '../../server/db/repository'
+import { createTestServerRegistry } from '../fixtures/testServer'
 import {
   ModuleAdminHttpError,
   type ModuleProfileProvisionInput,
@@ -19,6 +20,11 @@ import {
 
 let tempDir = ''
 let repository: PlatformRepository
+const servers = createTestServerRegistry()
+
+async function createTestApp(...args: Parameters<typeof createApp>) {
+  return servers.listen(createApp(...args))
+}
 
 async function createTestRepository() {
   tempDir = await mkdtemp(join(tmpdir(), 'platform-id-manager-'))
@@ -55,6 +61,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  await servers.closeAll()
   repository.close()
   await rm(tempDir, { recursive: true, force: true })
 })
@@ -64,7 +71,7 @@ describe('PassAuth account administration API', () => {
     await createAccount('admin', { isPlatformAdmin: true })
     const operator = await createAccount('operator')
     await repository.setModuleGrant(operator.id, 'formdesk', true)
-    const app = createApp(repository, {
+    const app = await createTestApp(repository, {
       moduleAdminClient: {
         getAccountDisplayName: async (authUserId: string) => (authUserId === operator.id ? '运营账号' : '管理员'),
       } as never,
@@ -103,7 +110,7 @@ describe('PassAuth account administration API', () => {
     await createAccount('junyu', { isPlatformAdmin: true })
     await createAccount('admin', { status: 'disabled', isPlatformAdmin: true })
     const operator = await createAccount('operator')
-    const app = createApp(repository)
+    const app = await createTestApp(repository)
     const admin = request.agent(app)
 
     await login(admin, 'junyu')
@@ -118,7 +125,7 @@ describe('PassAuth account administration API', () => {
 
   it('rejects non-admin account listing', async () => {
     await createAccount('operator')
-    const app = createApp(repository)
+    const app = await createTestApp(repository)
     const operator = request.agent(app)
 
     await login(operator, 'operator')
@@ -137,7 +144,7 @@ describe('PassAuth account administration API', () => {
       mustChangePassword: true,
     })
     await createAccount('disabled-target', { status: 'disabled' })
-    const app = createApp(repository)
+    const app = await createTestApp(repository)
     const admin = request.agent(app)
 
     await login(admin, 'temporary-admin', 'temporary-password')
@@ -150,7 +157,7 @@ describe('PassAuth account administration API', () => {
   it('returns sanitized module connection diagnostics only to platform admins', async () => {
     await createAccount('admin', { isPlatformAdmin: true })
     await createAccount('operator')
-    const app = createApp(repository, {
+    const app = await createTestApp(repository, {
       moduleConnectionDiagnostics: async () => [
         {
           moduleKey: 'formdesk',
@@ -222,7 +229,7 @@ describe('PassAuth account administration API', () => {
 
   it('keeps module connection settings read-only from PassAuth', async () => {
     await createAccount('admin', { isPlatformAdmin: true })
-    const app = createApp(repository)
+    const app = await createTestApp(repository)
     const admin = request.agent(app)
 
     await login(admin, 'admin')
@@ -234,7 +241,7 @@ describe('PassAuth account administration API', () => {
 
   it('creates accounts with a generated temporary password and default closed module grants', async () => {
     const adminAccount = await createAccount('admin', { isPlatformAdmin: true })
-    const app = createApp(repository)
+    const app = await createTestApp(repository)
     const admin = request.agent(app)
 
     await login(admin, 'admin')
@@ -287,7 +294,7 @@ describe('PassAuth account administration API', () => {
 
   it('rejects cross-origin cookie-authenticated account mutations', async () => {
     await createAccount('admin', { isPlatformAdmin: true })
-    const app = createApp(repository)
+    const app = await createTestApp(repository)
     const admin = request.agent(app)
 
     await login(admin, 'admin')
@@ -308,7 +315,7 @@ describe('PassAuth account administration API', () => {
   it('updates account display name and account type through PassAuth', async () => {
     const adminAccount = await createAccount('admin', { isPlatformAdmin: true })
     const operator = await createAccount('operator')
-    const app = createApp(repository)
+    const app = await createTestApp(repository)
     const admin = request.agent(app)
 
     await login(admin, 'admin')
@@ -352,7 +359,7 @@ describe('PassAuth account administration API', () => {
       ['formdesk', '原显示名'],
       ['stoka', '原显示名'],
     ])
-    const app = createApp(repository, {
+    const app = await createTestApp(repository, {
       moduleAdminClient: {
         provisionFormDeskProfile: async (authUserId: string, input: ModuleProfileProvisionInput) => {
           calls.push({
@@ -498,7 +505,7 @@ describe('PassAuth account administration API', () => {
       end;
     `)
     db.close()
-    const app = createApp(repository, { moduleAdminClient: moduleAdminClient as never })
+    const app = await createTestApp(repository, { moduleAdminClient: moduleAdminClient as never })
     const admin = request.agent(app)
 
     await login(admin, 'admin')
@@ -550,7 +557,7 @@ describe('PassAuth account administration API', () => {
     let firstForwardAttempt = true
     let firstSettled = false
     let remoteDisplayName = '原显示名'
-    const app = createApp(repository, {
+    const app = await createTestApp(repository, {
       moduleAdminClient: {
         provisionFormDeskProfile: async (authUserId: string, input: ModuleProfileProvisionInput) => {
           calls.push(input.displayName)
@@ -612,7 +619,7 @@ describe('PassAuth account administration API', () => {
   it('updates the PassAuth sidebar role label without changing account type', async () => {
     const adminAccount = await createAccount('admin', { isPlatformAdmin: true })
     const operator = await createAccount('operator')
-    const app = createApp(repository)
+    const app = await createTestApp(repository)
     const admin = request.agent(app)
 
     await login(admin, 'admin')
@@ -657,7 +664,7 @@ describe('PassAuth account administration API', () => {
   it('rejects invalid or duplicate shared account creation', async () => {
     await createAccount('admin', { isPlatformAdmin: true })
     await createAccount('operator')
-    const app = createApp(repository)
+    const app = await createTestApp(repository)
     const admin = request.agent(app)
     const operator = request.agent(app)
 
@@ -686,7 +693,7 @@ describe('PassAuth account administration API', () => {
   it('requires exact username confirmation before an admin password reset', async () => {
     const adminAccount = await createAccount('admin', { isPlatformAdmin: true })
     const operator = await createAccount('operator', { password: 'old-password' })
-    const app = createApp(repository)
+    const app = await createTestApp(repository)
     const admin = request.agent(app)
 
     await login(admin, 'admin')
@@ -730,7 +737,7 @@ describe('PassAuth account administration API', () => {
   it('marks admin password resets as temporary until the user changes password', async () => {
     await createAccount('admin', { isPlatformAdmin: true })
     const operator = await createAccount('operator', { password: 'old-password' })
-    const app = createApp(repository)
+    const app = await createTestApp(repository)
     const admin = request.agent(app)
 
     await login(admin, 'admin')
@@ -788,7 +795,7 @@ describe('PassAuth account administration API', () => {
       status: 'disabled',
       mustChangePassword: true,
     })
-    const app = createApp(repository, { internalToken: 'shared-tool-test-token' })
+    const app = await createTestApp(repository, { internalToken: 'shared-tool-test-token' })
     const admin = request.agent(app)
 
     await login(admin, 'admin')
@@ -835,7 +842,7 @@ describe('PassAuth account administration API', () => {
   it('generates a one-time temporary password for a target account', async () => {
     const adminAccount = await createAccount('admin', { isPlatformAdmin: true })
     const operator = await createAccount('operator', { password: 'old-password' })
-    const app = createApp(repository)
+    const app = await createTestApp(repository)
     const admin = request.agent(app)
 
     await login(admin, 'admin')
@@ -881,7 +888,7 @@ describe('PassAuth account administration API', () => {
 
   it('rejects an admin password reset targeting the current admin account', async () => {
     const currentAdmin = await createAccount('admin', { isPlatformAdmin: true, password: 'old-password' })
-    const app = createApp(repository)
+    const app = await createTestApp(repository)
     const admin = request.agent(app)
 
     await login(admin, 'admin', 'old-password')
@@ -897,7 +904,7 @@ describe('PassAuth account administration API', () => {
 
   it('rejects generated temporary password reset targeting the current admin account', async () => {
     const currentAdmin = await createAccount('admin', { isPlatformAdmin: true, password: 'old-password' })
-    const app = createApp(repository)
+    const app = await createTestApp(repository)
     const admin = request.agent(app)
 
     await login(admin, 'admin', 'old-password')
@@ -909,12 +916,18 @@ describe('PassAuth account administration API', () => {
   it('allows a platform admin to disable a shared account and revoke sessions', async () => {
     const adminAccount = await createAccount('admin', { isPlatformAdmin: true })
     const operator = await createAccount('operator')
-    const app = createApp(repository)
+    const app = await createTestApp(repository)
     const admin = request.agent(app)
     const operatorAgent = request.agent(app)
 
     await login(admin, 'admin')
     await login(operatorAgent, 'operator')
+
+    expect(repository.getAccountById(operator.id)).toMatchObject({
+      id: operator.id,
+      username: 'operator',
+      status: 'active',
+    })
 
     const response = await admin
       .patch(`/api/passauth/accounts/${operator.id}/status`)
@@ -944,7 +957,7 @@ describe('PassAuth account administration API', () => {
   it('rejects self-disable for the current platform admin', async () => {
     const currentAdmin = await createAccount('admin', { isPlatformAdmin: true })
     await createAccount('backup-admin', { isPlatformAdmin: true })
-    const app = createApp(repository)
+    const app = await createTestApp(repository)
     const admin = request.agent(app)
 
     await login(admin, 'admin')
@@ -961,7 +974,7 @@ describe('PassAuth account administration API', () => {
   it('rejects disabling the last active platform admin', async () => {
     const currentAdmin = await createAccount('admin', { isPlatformAdmin: true })
     await createAccount('disabled-admin', { isPlatformAdmin: true, status: 'disabled' })
-    const app = createApp(repository)
+    const app = await createTestApp(repository)
     const admin = request.agent(app)
 
     await login(admin, 'admin')
@@ -977,7 +990,7 @@ describe('PassAuth account administration API', () => {
   it('aggregates module-owned business permissions for the selected shared account', async () => {
     await createAccount('admin', { isPlatformAdmin: true })
     const operator = await createAccount('operator')
-    const app = createApp(repository, {
+    const app = await createTestApp(repository, {
       moduleAdminClient: {
         getFormDeskPermissions: async (authUserId) => ({
           profile: {
@@ -1098,7 +1111,7 @@ describe('PassAuth account administration API', () => {
       effectivePermissionKeys: ['documents.read'],
       locked: true,
     })
-    const app = createApp(repository, {
+    const app = await createTestApp(repository, {
       moduleAdminClient: {
         provisionFormDeskProfile: async () => {
           provisionedModules.push('formdesk')
@@ -1184,7 +1197,7 @@ describe('PassAuth account administration API', () => {
       effectivePermissionKeys: [],
       locked: false,
     }
-    const app = createApp(repository, {
+    const app = await createTestApp(repository, {
       moduleAdminClient: {
         getFormDeskPermissions: async () => ({ profile: null, customers: [], pagePermissions }),
         setFormDeskCustomerPermissions: async (authUserId: string, input: unknown) => {
@@ -1301,7 +1314,7 @@ describe('PassAuth account administration API', () => {
   it('returns module-level business permission errors without hiding the healthy module', async () => {
     await createAccount('admin', { isPlatformAdmin: true })
     const operator = await createAccount('operator')
-    const app = createApp(repository, {
+    const app = await createTestApp(repository, {
       moduleAdminClient: {
         getFormDeskPermissions: async () => ({
           profile: null,
@@ -1352,7 +1365,7 @@ describe('PassAuth account administration API', () => {
   it('returns per-module unconfigured results when module permission management is not configured', async () => {
     await createAccount('admin', { isPlatformAdmin: true })
     const operator = await createAccount('operator')
-    const app = createApp(repository)
+    const app = await createTestApp(repository)
     const admin = request.agent(app)
 
     await login(admin, 'admin')
@@ -1383,7 +1396,7 @@ describe('PassAuth account administration API', () => {
     const operator = await createAccount('operator', { displayName: '运营账号' })
     const inventoryUpdater = await createAccount('AAstar', { displayName: 'AAstar' })
     const calls: unknown[] = []
-    const app = createApp(repository, {
+    const app = await createTestApp(repository, {
       moduleAdminClient: {
         provisionFormDeskProfile: async (authUserId: string, input: ModuleProfileProvisionInput) => {
           calls.push({ moduleKey: 'formdesk', authUserId, input })
@@ -1512,7 +1525,7 @@ describe('PassAuth account administration API', () => {
     const operator = await createAccount('operator')
     await repository.setModuleGrant(operator.id, 'formdesk', true)
     await repository.setModuleGrant(operator.id, 'stoka', true)
-    const app = createApp(repository, {
+    const app = await createTestApp(repository, {
       moduleAdminClient: {
         getFormDeskProfile: async () => null,
         getFormDeskPermissions: async () => {
@@ -1608,7 +1621,7 @@ describe('PassAuth account administration API', () => {
     await repository.setModuleGrant(operator.id, 'stoka', true)
     let formDeskProfileLinked = false
     let stokaProfileLinked = false
-    const app = createApp(repository, {
+    const app = await createTestApp(repository, {
       moduleAdminClient: {
         provisionFormDeskProfile: async (authUserId: string, input: ModuleProfileProvisionInput) => {
           expect(authUserId).toBe(operator.id)
@@ -1716,7 +1729,7 @@ describe('PassAuth account administration API', () => {
     const operator = await createAccount('operator')
     await repository.setModuleGrant(operator.id, 'formdesk', true)
     await repository.setModuleGrant(operator.id, 'stoka', true)
-    const app = createApp(repository, {
+    const app = await createTestApp(repository, {
       moduleAdminClient: {
         getFormDeskPermissions: async () => ({
           profile: {
@@ -1815,7 +1828,7 @@ describe('PassAuth account administration API', () => {
     const adminAccount = await createAccount('admin', { isPlatformAdmin: true })
     const operator = await createAccount('operator')
     const calls: unknown[] = []
-    const app = createApp(repository, {
+    const app = await createTestApp(repository, {
       moduleAdminClient: {
         getFormDeskPermissions: async () => ({ profile: null, customers: [] }),
         getStokaPermissions: async () => ({ profile: null, rolePermissions: [] }),
@@ -1871,7 +1884,7 @@ describe('PassAuth account administration API', () => {
     const adminAccount = await createAccount('admin', { isPlatformAdmin: true })
     const operator = await createAccount('operator')
     const calls: unknown[] = []
-    const app = createApp(repository, {
+    const app = await createTestApp(repository, {
       moduleAdminClient: {
         getFormDeskPermissions: async () => ({ profile: null, customers: [] }),
         setFormDeskCustomerPermissions: async () => {
@@ -1935,7 +1948,7 @@ describe('PassAuth account administration API', () => {
     const adminAccount = await createAccount('admin', { isPlatformAdmin: true })
     const operator = await createAccount('operator')
     const calls: unknown[] = []
-    const app = createApp(repository, {
+    const app = await createTestApp(repository, {
       moduleAdminClient: {
         getFormDeskPermissions: async () => ({ profile: null, customers: [] }),
         setFormDeskCustomerPermissions: async () => {
@@ -2023,7 +2036,7 @@ describe('PassAuth account administration API', () => {
       effectivePermissionKeys: ['documents.read', 'documents.export'],
       locked: false,
     }
-    const app = createApp(repository, {
+    const app = await createTestApp(repository, {
       moduleAdminClient: {
         getFormDeskPermissions: async () => ({ profile: null, customers: [] }),
         setFormDeskCustomerPermissions: async () => {

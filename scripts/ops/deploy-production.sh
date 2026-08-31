@@ -1,13 +1,31 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ "${TRADA_SKIP_DEPLOY:-}" == "1" || "${TRADA_SKIP_DEPLOY:-}" == "true" ]]; then
-  echo "TRADA_SKIP_DEPLOY is set; skipping production deploy."
-  exit 0
+deploy_usage='Usage: npm run deploy:production -- --confirm-production-head <full-current-HEAD-sha>'
+
+if [[ "$#" -ne 2 || "${1:-}" != "--confirm-production-head" ]]; then
+  echo "Production deployment requires an explicit, exact commit confirmation." >&2
+  echo "$deploy_usage" >&2
+  exit 2
+fi
+
+confirmed_head="$2"
+if [[ ! "$confirmed_head" =~ ^[0-9a-f]{40}$ ]]; then
+  echo "Production deployment confirmation must be a full 40-character lowercase commit SHA." >&2
+  echo "$deploy_usage" >&2
+  exit 2
 fi
 
 repo_root="$(git rev-parse --show-toplevel)"
 cd "$repo_root"
+
+current_head="$(git rev-parse --verify 'HEAD^{commit}')"
+if [[ "$confirmed_head" != "$current_head" ]]; then
+  echo "Production deployment confirmation does not match the current HEAD." >&2
+  echo "Confirmed: $confirmed_head" >&2
+  echo "Current:   $current_head" >&2
+  exit 2
+fi
 
 server_info_dir="${TRADA_SERVER_INFO_DIR:-/Users/junyu/DevProjects/SC Server Info/tencent cloud 1}"
 deploy_env="${TRADA_DEPLOY_ENV_FILE:-$server_info_dir/trada/trada-deploy.env}"
@@ -245,18 +263,27 @@ tmpdir="$(mktemp -d)"
 control_tmpdir="$(mktemp -d)"
 trap 'rm -rf "$tmpdir" "$control_tmpdir"' EXIT
 
-git archive --format=tar HEAD | tar -xf - -C "$tmpdir"
+git archive --format=tar "$confirmed_head" | tar -xf - -C "$tmpdir"
 cp "$nginx_config" "$tmpdir/docs/ops/nginx-trada-dual-app.conf"
+archived_launcher="$tmpdir/scripts/ops/deploy-production.sh"
 archived_controller="$tmpdir/scripts/ops/deploy-production-remote.sh"
+if [[ ! -r "$archived_launcher" ]]; then
+  echo 'Confirmed commit does not contain scripts/ops/deploy-production.sh; commit it before deployment.' >&2
+  exit 1
+fi
 if [[ ! -r "$archived_controller" ]]; then
-  echo 'HEAD archive does not contain scripts/ops/deploy-production-remote.sh; commit it before deployment.' >&2
+  echo 'Confirmed commit does not contain scripts/ops/deploy-production-remote.sh; commit it before deployment.' >&2
+  exit 1
+fi
+if ! cmp -s "$archived_launcher" scripts/ops/deploy-production.sh; then
+  echo 'Working-tree deploy launcher differs from the confirmed commit; commit or discard it before deployment.' >&2
   exit 1
 fi
 if ! cmp -s "$archived_controller" scripts/ops/deploy-production-remote.sh; then
-  echo 'Working-tree deploy controller differs from HEAD; commit or discard it before deployment.' >&2
+  echo 'Working-tree deploy controller differs from the confirmed commit; commit or discard it before deployment.' >&2
   exit 1
 fi
-release_token="$(git rev-parse --short=12 HEAD)-$(date -u +%Y%m%dT%H%M%SZ)-$$"
+release_token="$(git rev-parse --short=12 "$confirmed_head")-$(date -u +%Y%m%dT%H%M%SZ)-$$"
 
 ssh_key_encoded="$(encode_arg "$ssh_key")"
 ssh_port_encoded="$(encode_arg "$ssh_port")"
@@ -302,6 +329,14 @@ REMOTE_CLEANUP
     return 1
   fi
 }
+
+current_head_before_transfer="$(git rev-parse --verify 'HEAD^{commit}')"
+if [[ "$current_head_before_transfer" != "$confirmed_head" ]]; then
+  echo "HEAD changed after production deployment was confirmed; no release was uploaded." >&2
+  echo "Confirmed: $confirmed_head" >&2
+  echo "Current:   $current_head_before_transfer" >&2
+  exit 2
+fi
 
 if "$rsync_bin" "${rsync_args[@]}" \
   --rsync-path="$rsync_remote_command" \

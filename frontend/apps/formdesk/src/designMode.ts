@@ -130,8 +130,8 @@ function jsonResponse(body: unknown, status = 200) {
   })
 }
 
-function blobResponse(body: BlobPart, type: string, headers: Record<string, string> = {}) {
-  return new Response(new Blob([body], { type }), {
+function blobResponse(body: string, type: string, headers: Record<string, string> = {}) {
+  return new Response(body, {
     status: 200,
     headers: { 'Content-Type': type, ...headers },
   })

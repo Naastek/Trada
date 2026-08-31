@@ -74,6 +74,15 @@ describe('Stoka Design Mode', () => {
     expect(preview.rows[0]).toMatchObject({ disposition: 'out_of_scope', reason: 'historical_eta' })
   })
 
+  it('serves the spreadsheet template fixture with its binary content and MIME type', async () => {
+    const response = await createStokaDesignModeFetch()('/api/inventories/template')
+
+    expect(response.headers.get('Content-Type')).toBe('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    const blob = await response.blob()
+    expect(blob.type).toBe('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    await expect(blob.text()).resolves.toBe('design-mode-xlsx')
+  })
+
   it('renders full matrix by default with workbench tabs and shipment pages without backend services', async () => {
     vi.stubGlobal('fetch', createStokaDesignModeFetch())
     window.history.replaceState(null, '', '/trada/stoka/')

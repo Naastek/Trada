@@ -300,8 +300,8 @@ function jsonResponse(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 }
 
-function blobResponse(body: BlobPart, type: string, filename: string) {
-  return new Response(new Blob([body], { type }), {
+function blobResponse(body: string | Uint8Array<ArrayBuffer>, type: string, filename: string) {
+  return new Response(body, {
     status: 200,
     headers: { 'Content-Type': type, 'Content-Disposition': `attachment; filename*=UTF-8''${filename}` },
   })

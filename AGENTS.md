@@ -20,7 +20,7 @@ Trada 是 FormDesk（制单台）、Stoka（进销存/调度）、Seal（用印�
 
 **先问再做：**
 
-- 提交代码：post-commit 钩子会在每次提交后自动执行 `scripts/ops/deploy-production.sh` 部署生产（见「Git / 提交约定」）。用户未确认部署时不要提交。
+- 提交代码、push 和生产部署是三个独立动作。提交不会授权或触发生产部署；生产部署必须得到用户明确授权，并按「Git / 提交约定」使用确认当前提交的正式命令。
 - 修改可复用/共享组件本体（相对于只改调用处）：先确认是否连组件一起改（见「变更原则」）。
 - 删除列/表、`delete`、`truncate`、重写历史数据的迁移：默认迁移非破坏，例外条件见「工程与数据安全硬约束」。
 - 修改 Nginx、部署脚本或共享服务器资源：先读仓库外服务器信息目录（见「认证和账号中心」），不得动其它项目占用的资源。
@@ -104,7 +104,13 @@ npm run db:seed       # 必须幂等：容器每次启动都会重跑 migrate + 
 
 - 分支从 `main` 切出，命名 `codex/<主题>`；当前工作分支可能领先 `main`，动手前用 `git branch` 和 `git log` 确认。
 - 提交信息用英文祈使句一行说清改动，可带 `type(scope):` 前缀（如 `docs(ui):`、`refactor(ui):`）。
-- **提交即部署**：post-commit 钩子会自动执行 `scripts/ops/deploy-production.sh` 部署生产。未经用户确认不要提交；确需只提交不部署时，用 `TRADA_SKIP_DEPLOY=1 git commit ...`。
+- **提交不部署**：commit、push、生产部署必须分别得到授权；commit 不会触发或授权生产部署。经明确生产授权后，唯一正式入口是：
+
+  ```bash
+  npm run deploy:production -- --confirm-production-head "$(git rev-parse HEAD)"
+  ```
+
+  该入口在读取私有环境或发起网络操作前校验传入值与完整当前 `HEAD` 完全一致；发布过程归档该确认提交、校验 launcher/controller 字节，并在传输前再次校验 `HEAD`。这样可杜绝意外部署，并让实际发布的版本可复现、可审计。既有备份、锁、回滚和健康检查仍是部署前提，不能以提交或 CI 结果替代。
 - 仓库当前配置了 `origin`，但不要自行执行 push / pull、创建 PR 或同步远端；只有用户明确要求时才进行远端操作，并在操作前复核目标分支和提交范围。
 
 ## 数据和权限规则

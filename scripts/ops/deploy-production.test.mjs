@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { spawn, spawnSync } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { renameSync, writeFileSync } from 'node:fs'
 import { chmod, link, lstat, mkdir, mkdtemp, readFile, readdir, readlink, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { DatabaseSync } from 'node:sqlite'
@@ -11,6 +11,158 @@ const launcherUrl = new URL('./deploy-production.sh', import.meta.url)
 const remoteUrl = new URL('./deploy-production-remote.sh', import.meta.url)
 const deployBackupScript = path.join('scripts', 'ops', 'create-deploy-backups.mjs')
 const forwardSchemaScript = path.join('scripts', 'ops', 'verify-forward-compatible-schema.mjs')
+const realGit = execFileSync('bash', ['-lc', 'command -v git'], { encoding: 'utf8' }).trim()
+const productionHead = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
+
+function productionDeployArgs(head = productionHead) {
+  return ['scripts/ops/deploy-production.sh', '--confirm-production-head', head]
+}
+
+async function createCommittedDeployRepository(root) {
+  const repository = path.join(root, 'deploy-repository')
+  await mkdir(path.join(repository, 'scripts', 'ops'), { recursive: true })
+  await mkdir(path.join(repository, 'docs', 'ops'), { recursive: true })
+  await Promise.all([
+    readFile(launcherUrl).then((contents) => writeFile(path.join(repository, 'scripts', 'ops', 'deploy-production.sh'), contents)),
+    readFile(remoteUrl).then((contents) => writeFile(path.join(repository, 'scripts', 'ops', 'deploy-production-remote.sh'), contents)),
+    writeFile(path.join(repository, 'docs', 'ops', 'fixture.md'), 'committed deploy fixture\n'),
+  ])
+
+  for (const args of [
+    ['init', '--quiet'],
+    ['add', '.'],
+    ['-c', 'user.name=Trada Test', '-c', 'user.email=trada-test@example.invalid', 'commit', '--quiet', '-m', 'deploy fixture'],
+  ]) {
+    const result = spawnSync(realGit, args, { cwd: repository, encoding: 'utf8' })
+    assert.equal(result.status, 0, result.stderr)
+  }
+
+  const head = execFileSync(realGit, ['rev-parse', 'HEAD'], { cwd: repository, encoding: 'utf8' }).trim()
+  return { head, repository }
+}
+
+function launcherTransportEnv({ bin, committedDeploy, key, nginxConfig, root, transportMarker }) {
+  return {
+    ...process.env,
+    PATH: `${bin}:${process.env.PATH ?? ''}`,
+    TRADA_DEPLOY_ENV_FILE: path.join(root, 'missing.env'),
+    TRADA_DEPLOY_NGINX_CONFIG: nginxConfig,
+    TRADA_DEPLOY_REMOTE: 'tester@example.invalid',
+    TRADA_DEPLOY_REMOTE_ROOT: '/srv/trada',
+    TRADA_DEPLOY_SSH_KEY: key,
+    TRADA_FORMDESK_AUTH_BRIDGE_ENV_FILE: '/srv/secrets/formdesk.env',
+    TRADA_FORMDESK_DATA_DIR: '/srv/trada-data/formdesk',
+    TRADA_FORMDESK_SQLITE_PATH: '/srv/trada-data/formdesk/formdesk.sqlite',
+    TRADA_FORMDESK_WEB_ROOT: '/srv/www/formdesk',
+    TRADA_EXPENSES_SQLITE_PATH: '/srv/trada-data/expenses/expenses.sqlite',
+    TRADA_EXPENSES_WEB_ROOT: '/srv/www/expenses',
+    TRADA_EXPENSES_ENV_FILE: '/srv/secrets/expenses.env',
+    TRADA_RICHER_WEB_ROOT: '/srv/www/richer',
+    TRADA_RICHER_ENV_FILE: '/srv/secrets/richer.env',
+    TRADA_RICHER_STORAGE_DIR: '/srv/trada-data/richer/storage',
+    TRADA_RICHER_BACKUP_DIR: '/srv/trada-data/richer/backups',
+    TRADA_NGINX_SITE: '/etc/nginx/sites-enabled/trada.conf',
+    TRADA_PASSAUTH_DATA_DIR: '/srv/trada-data/passauth',
+    TRADA_PASSAUTH_ENV_FILE: '/srv/secrets/passauth.env',
+    TRADA_PASSAUTH_WEB_ROOT: '/srv/www/passauth',
+    TRADA_PUBLIC_ORIGIN: 'https://public.example.invalid',
+    TRADA_SEAL_AUTH_BRIDGE_ENV_FILE: '/srv/secrets/seal.env',
+    TRADA_SEAL_SQLITE_PATH: '/srv/trada-data/seal/seal.sqlite',
+    TRADA_SEAL_STORAGE_DIR: '/srv/trada-data/seal/uploads',
+    TRADA_SEAL_WEB_ROOT: '/srv/www/seal',
+    TRADA_SELECTOR_WEB_ROOT: '/srv/www/selector',
+    TRADA_TEST_DEPLOY_REPO: committedDeploy.repository,
+    TRADA_TEST_REAL_GIT: realGit,
+    TRADA_TEST_TRANSPORT_MARKER: transportMarker,
+  }
+}
+
+test('production launcher rejects implicit or stale confirmation before loading deploy config', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'trada-production-confirmation-'))
+  const deployEnv = path.join(root, 'deploy.env')
+  const sourcedMarker = path.join(root, 'deploy-env-sourced')
+
+  try {
+    const rootPackage = JSON.parse(await readFile('package.json', 'utf8'))
+    assert.equal(rootPackage.scripts['deploy:production'], 'bash scripts/ops/deploy-production.sh')
+
+    await writeFile(
+      deployEnv,
+      'printf sourced > "$TRADA_TEST_DEPLOY_ENV_SOURCED"\nreturn 19\n',
+    )
+    const env = {
+      ...process.env,
+      TRADA_DEPLOY_ENV_FILE: deployEnv,
+      TRADA_TEST_DEPLOY_ENV_SOURCED: sourcedMarker,
+    }
+
+    for (const args of [
+      ['scripts/ops/deploy-production.sh'],
+      productionDeployArgs(productionHead.slice(0, 12)),
+      productionDeployArgs('0'.repeat(40)),
+    ]) {
+      const rejected = spawnSync('bash', args, { cwd: process.cwd(), encoding: 'utf8', env })
+      assert.equal(rejected.status, 2, rejected.stderr)
+      assert.match(rejected.stderr, /explicit|40-character|does not match/i)
+      await assert.rejects(readFile(sourcedMarker), /ENOENT/)
+    }
+
+    const confirmed = spawnSync('bash', productionDeployArgs(), {
+      cwd: process.cwd(),
+      encoding: 'utf8',
+      env,
+    })
+    assert.equal(confirmed.status, 19, confirmed.stderr)
+    assert.equal(await readFile(sourcedMarker, 'utf8'), 'sourced')
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('production launcher rejects uncommitted launcher or controller bytes before transport', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'trada-production-archive-drift-'))
+
+  try {
+    for (const filename of ['deploy-production.sh', 'deploy-production-remote.sh']) {
+      const caseRoot = path.join(root, filename)
+      const bin = path.join(caseRoot, 'bin')
+      const key = path.join(caseRoot, 'deploy-key.pem')
+      const nginxConfig = path.join(caseRoot, 'nginx.conf')
+      const transportMarker = path.join(caseRoot, 'transport-invoked')
+      await mkdir(bin, { recursive: true })
+      await writeFile(key, 'test-only-key-placeholder\n')
+      await writeFile(nginxConfig, 'server { listen 443 ssl; location /trada/ { return 200; } }\n')
+      const committedDeploy = await createCommittedDeployRepository(caseRoot)
+      await writeFile(
+        path.join(committedDeploy.repository, 'scripts', 'ops', filename),
+        '\n# uncommitted deployment drift\n',
+        { flag: 'a' },
+      )
+      await executable(path.join(bin, 'git'), `#!/usr/bin/env bash
+exec "$TRADA_TEST_REAL_GIT" -C "$TRADA_TEST_DEPLOY_REPO" "$@"
+`)
+      for (const transport of ['rsync', 'ssh']) {
+        await executable(path.join(bin, transport), `#!/usr/bin/env bash
+if [[ "$*" == *--version* ]]; then exit 1; fi
+printf invoked > "$TRADA_TEST_TRANSPORT_MARKER"
+exit 0
+`)
+      }
+
+      const result = spawnSync('bash', productionDeployArgs(committedDeploy.head), {
+        cwd: process.cwd(),
+        encoding: 'utf8',
+        env: launcherTransportEnv({ bin, committedDeploy, key, nginxConfig, root: caseRoot, transportMarker }),
+      })
+
+      assert.notEqual(result.status, 0)
+      assert.match(result.stderr, new RegExp(`deploy ${filename.includes('remote') ? 'controller' : 'launcher'} differs`, 'i'))
+      await assert.rejects(readFile(transportMarker), /ENOENT/)
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
 
 function validStokaPlainDump() {
   const tables = ['users', 'customers', 'products', 'warehouses', 'inventories', 'shipments', 'actual_pickups']
@@ -2612,7 +2764,12 @@ test('deployment uploads into an isolated incoming tree and validates the full r
   assert.match(launcher, /"\$remote" "\$remote_command" < \/dev\/null/)
   assert.doesNotMatch(launcher, /rsync_ssh_wrapper="\$tmpdir\//)
   assert.doesNotMatch(launcher, /install -m 700 scripts\/ops\/deploy-production-remote\.sh/)
+  assert.match(launcher, /--confirm-production-head/)
+  assert.doesNotMatch(launcher, /TRADA_SKIP_DEPLOY/)
+  assert.match(launcher, /git archive --format=tar "\$confirmed_head"/)
+  assert.match(launcher, /cmp -s "\$archived_launcher" scripts\/ops\/deploy-production\.sh/)
   assert.match(launcher, /cmp -s .*deploy-production-remote\.sh/)
+  assert.match(launcher, /HEAD changed after production deployment was confirmed/)
   assert.match(launcher, /controller_status=\$\?[\s\S]*cleanup_partial_incoming/)
   assert.match(launcher, /TRADA_FAPIAORULE_WEB_ROOT/)
   assert.match(launcher, /TRADA_FAPIAORULE_SQLITE_PATH/)
@@ -2688,16 +2845,9 @@ test('launcher never uploads its local SSH wrapper and removes a partial incomin
   await mkdir(bin)
   await writeFile(key, 'test-only-key-placeholder\n')
   await writeFile(nginxConfig, 'server { listen 443 ssl; location /trada/ { return 200; } }\n')
+  const committedDeploy = await createCommittedDeployRepository(root)
   await executable(path.join(bin, 'git'), `#!/usr/bin/env bash
-if [[ "$1" == "rev-parse" && "$2" == "--show-toplevel" ]]; then
-  printf '%s\n' "$TRADA_TEST_REPO_ROOT"
-elif [[ "$1" == "rev-parse" && "$2" == "--short=12" ]]; then
-  printf 'testhead0000\n'
-elif [[ "$1" == "archive" ]]; then
-  exec tar -cf - -C "$TRADA_TEST_REPO_ROOT" scripts/ops/deploy-production-remote.sh docs/ops
-else
-  exit 2
-fi
+exec "$TRADA_TEST_REAL_GIT" -C "$TRADA_TEST_DEPLOY_REPO" "$@"
 `)
   await executable(path.join(bin, 'rsync'), `#!/usr/bin/env bash
 if [[ "$*" == *--version* ]]; then exit 1; fi
@@ -2715,7 +2865,7 @@ exit 0
 `)
 
   try {
-    const result = spawnSync('bash', ['scripts/ops/deploy-production.sh'], {
+    const result = spawnSync('bash', productionDeployArgs(committedDeploy.head), {
       cwd: process.cwd(),
       encoding: 'utf8',
       env: {
@@ -2748,7 +2898,8 @@ exit 0
         TRADA_SEAL_WEB_ROOT: '/srv/www/seal',
         TRADA_SELECTOR_WEB_ROOT: '/srv/www/selector',
         TRADA_TEST_LAUNCHER_LOG: log,
-        TRADA_TEST_REPO_ROOT: process.cwd(),
+        TRADA_TEST_DEPLOY_REPO: committedDeploy.repository,
+        TRADA_TEST_REAL_GIT: realGit,
       },
     })
     assert.notEqual(result.status, 0)
@@ -2771,16 +2922,9 @@ test('launcher preserves controller SSH failure status and safely cleans an uncl
   await mkdir(bin)
   await writeFile(key, 'test-only-key-placeholder\n')
   await writeFile(nginxConfig, 'server { listen 443 ssl; location /trada/ { return 200; } }\n')
+  const committedDeploy = await createCommittedDeployRepository(root)
   await executable(path.join(bin, 'git'), `#!/usr/bin/env bash
-if [[ "$1" == "rev-parse" && "$2" == "--show-toplevel" ]]; then
-  printf '%s\n' "$TRADA_TEST_REPO_ROOT"
-elif [[ "$1" == "rev-parse" && "$2" == "--short=12" ]]; then
-  printf 'testhead0000\n'
-elif [[ "$1" == "archive" ]]; then
-  exec tar -cf - -C "$TRADA_TEST_REPO_ROOT" scripts/ops/deploy-production-remote.sh docs/ops
-else
-  exit 2
-fi
+exec "$TRADA_TEST_REAL_GIT" -C "$TRADA_TEST_DEPLOY_REPO" "$@"
 `)
   await executable(path.join(bin, 'rsync'), `#!/usr/bin/env bash
 if [[ "$*" == *--version* ]]; then exit 1; fi
@@ -2804,7 +2948,7 @@ exit 0
 `)
 
   try {
-    const result = spawnSync('bash', ['scripts/ops/deploy-production.sh'], {
+    const result = spawnSync('bash', productionDeployArgs(committedDeploy.head), {
       cwd: process.cwd(),
       encoding: 'utf8',
       env: {
@@ -2838,7 +2982,8 @@ exit 0
         TRADA_SEAL_WEB_ROOT: '/srv/www/seal',
         TRADA_SELECTOR_WEB_ROOT: '/srv/www/selector',
         TRADA_TEST_LAUNCHER_LOG: log,
-        TRADA_TEST_REPO_ROOT: process.cwd(),
+        TRADA_TEST_DEPLOY_REPO: committedDeploy.repository,
+        TRADA_TEST_REAL_GIT: realGit,
         TRADA_TEST_SSH_COUNT: sshCount,
       },
     })

@@ -33,10 +33,15 @@ afterEach(async () => {
   })))
 })
 
+export async function createListeningTestServer(app: ReturnType<typeof createApp>) {
+  const server = http.createServer(app)
+  openServers.add(server)
+  await listen(server)
+  return server
+}
+
 export async function createSeededTestApp() {
   const pool = await createTestPool(true)
-  const app = http.createServer(createApp({ pool, useMemorySession: true }))
-  openServers.add(app)
-  await listen(app)
+  const app = await createListeningTestServer(createApp({ pool, useMemorySession: true }))
   return { app, pool }
 }

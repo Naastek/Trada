@@ -63,6 +63,22 @@ describe('Expenses Design Mode', () => {
     expect(mutationMethodResponse.headers.get('Allow')).toBe('PUT')
   })
 
+  it('serves export fixtures with their binary content and MIME types', async () => {
+    const designFetch = createExpensesDesignModeFetch()
+    const [xlsxResponse, pdfResponse, jsonResponse] = await Promise.all([
+      designFetch('/api/batches/DESIGN-EXPENSES-BATCH/export.xlsx'),
+      designFetch('/api/batches/DESIGN-EXPENSES-BATCH/export.pdf'),
+      designFetch('/api/rules/export/current'),
+    ])
+
+    expect(xlsxResponse.headers.get('Content-Type')).toBe('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    await expect(xlsxResponse.blob().then((blob) => blob.text())).resolves.toBe('Design Mode Expenses export')
+    expect(pdfResponse.headers.get('Content-Type')).toBe('application/pdf')
+    await expect(pdfResponse.arrayBuffer().then((bytes) => new TextDecoder().decode(new Uint8Array(bytes, 0, 5)))).resolves.toBe('%PDF-')
+    expect(jsonResponse.headers.get('Content-Type')).toBe('application/json')
+    await expect(jsonResponse.blob().then((blob) => blob.text())).resolves.toContain('设计模式费用报销管理办法')
+  })
+
   it('models the supported text Feishu account binding and rejects a stale submit', async () => {
     const designFetch = createExpensesDesignModeFetch()
     const [statusResponse, optionsResponse, definitionResponse, previewResponse] = await Promise.all([

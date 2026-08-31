@@ -55,5 +55,9 @@ describe('FormDesk Design Mode', () => {
     expect(response.headers.get('Content-Type')).toBe('application/pdf')
     expect(response.headers.get('X-Formdesk-Delivery-Index')).toBe('2')
     expect(response.headers.get('Content-Disposition')).toContain('design-delivery-3.pdf')
+
+    const pdf = await response.blob()
+    expect(pdf.type).toBe('application/pdf')
+    expect(await pdf.text()).toContain('%PDF-1.4')
   })
 })

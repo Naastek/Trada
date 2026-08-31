@@ -605,7 +605,7 @@ function jsonResponse(body: unknown, status = 200) {
 }
 
 function blobResponse() {
-  return new Response(new Blob(['design-mode-xlsx'], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), {
+  return new Response(new TextEncoder().encode('design-mode-xlsx'), {
     status: 200,
     headers: { 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' },
   })

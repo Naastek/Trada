@@ -4,6 +4,7 @@ import request from 'supertest'
 import { describe, expect, it } from 'vitest'
 
 import { schemaSql } from '../../db/schemaSql.js'
+import { createListeningTestServer } from '../../../tests/fixtures/testApp.js'
 import { createPlanOrderComparisonRoutes } from './planOrderComparisonRoutes.js'
 
 async function createTestApp() {
@@ -76,14 +77,15 @@ async function createTestApp() {
             ('ORDER-OTHER', 'CUST-2', 'WH-1', 'PROD-1', '2026-05-07', 999, 99900, 'posted', 'manual')`,
   )
 
-  return { app, pool }
+  const server = await createListeningTestServer(app)
+  return { pool, server }
 }
 
 describe('Stoka plan-order comparison routes', () => {
   it('compares expired active plans with historical posted orders by selected plan model', async () => {
-    const { app } = await createTestApp()
+    const { server } = await createTestApp()
 
-    const response = await request(app)
+    const response = await request(server)
       .get('/api/plan-order-comparison')
       .query({
         customerId: 'CUST-1',
@@ -155,9 +157,9 @@ describe('Stoka plan-order comparison routes', () => {
   })
 
   it('aggregates all accessible customers when no customer is selected', async () => {
-    const { app } = await createTestApp()
+    const { server } = await createTestApp()
 
-    const response = await request(app)
+    const response = await request(server)
       .get('/api/plan-order-comparison')
       .query({
         from: '2026-05-01',
@@ -184,9 +186,9 @@ describe('Stoka plan-order comparison routes', () => {
   })
 
   it('supports month aggregation for a three-month comparison range', async () => {
-    const { app } = await createTestApp()
+    const { server } = await createTestApp()
 
-    const response = await request(app)
+    const response = await request(server)
       .get('/api/plan-order-comparison')
       .query({
         customerId: 'CUST-1',
@@ -210,9 +212,9 @@ describe('Stoka plan-order comparison routes', () => {
   })
 
   it('explains that long weekly ranges should use month aggregation', async () => {
-    const { app } = await createTestApp()
+    const { server } = await createTestApp()
 
-    const response = await request(app)
+    const response = await request(server)
       .get('/api/plan-order-comparison')
       .query({
         customerId: 'CUST-1',
@@ -226,14 +228,14 @@ describe('Stoka plan-order comparison routes', () => {
   })
 
   it('rejects comparison reads outside the user customer scope', async () => {
-    const { app, pool } = await createTestApp()
+    const { pool, server } = await createTestApp()
 
     await pool.query(
       `insert into user_customer_scopes (id, user_id, customer_id)
        values ('SCOPE-1', 'USER-PLANNER', 'CUST-1')`,
     )
 
-    await request(app)
+    await request(server)
       .get('/api/plan-order-comparison')
       .query({
         customerId: 'CUST-2',
@@ -244,14 +246,14 @@ describe('Stoka plan-order comparison routes', () => {
   })
 
   it('limits all-customer comparison to the user customer scope', async () => {
-    const { app, pool } = await createTestApp()
+    const { pool, server } = await createTestApp()
 
     await pool.query(
       `insert into user_customer_scopes (id, user_id, customer_id)
        values ('SCOPE-1', 'USER-PLANNER', 'CUST-1')`,
     )
 
-    const response = await request(app)
+    const response = await request(server)
       .get('/api/plan-order-comparison')
       .query({
         from: '2026-05-01',

@@ -182,12 +182,22 @@ describe('Expenses app', () => {
   it('falls back from an inaccessible refreshed page without losing other URL state', async () => {
     currentAccount = { id: 'u-2', displayName: '普通用户', isPlatformAdmin: false }
     window.history.replaceState(null, '', '/trada/expenses/?view=audit&filter=mine#latest')
+    const workbenchSelectionUrls: string[] = []
+    const setAttribute = Element.prototype.setAttribute
+    vi.spyOn(Element.prototype, 'setAttribute').mockImplementation(function (this: Element, name, value) {
+      if (name === 'aria-current' && value === 'page' && this.textContent?.includes('报销工作台')) {
+        workbenchSelectionUrls.push(window.location.search)
+      }
+      setAttribute.call(this, name, value)
+    })
 
     render(<App />)
 
     await waitFor(() => expect(screen.getByRole('button', { name: '报销工作台' })).toHaveAttribute('aria-current', 'page'))
     expect(window.location.search).toBe('?view=workbench&filter=mine')
     expect(window.location.hash).toBe('#latest')
+    expect(workbenchSelectionUrls).not.toContain('?view=audit&filter=mine')
+    expect(workbenchSelectionUrls).toContain('?view=workbench&filter=mine')
   })
 
   it('opens the admin settings page and protects an unsaved system setting', async () => {

@@ -176,10 +176,15 @@ describe('Expenses API client', () => {
   })
 
   it('downloads batch exports and expires the session on a 401', async () => {
-    const fetchMock = vi.fn(async () => new Response('spreadsheet', { status: 200 }))
+    const fetchMock = vi.fn(async () => new Response(new TextEncoder().encode('spreadsheet'), {
+      status: 200,
+      headers: { 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' },
+    }))
     vi.stubGlobal('fetch', fetchMock)
     const { downloadBatchExport, SESSION_EXPIRED_EVENT } = await import('./client')
-    await expect(downloadBatchExport('batch-1', 'xlsx')).resolves.toBeInstanceOf(Blob)
+    const download = await downloadBatchExport('batch-1', 'xlsx')
+    expect(download.type).toBe('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    await expect(download.text()).resolves.toBe('spreadsheet')
     expect(fetchMock).toHaveBeenCalledWith('/trada/expenses/api/batches/batch-1/export.xlsx', expect.objectContaining({ credentials: 'include' }))
     const listener = vi.fn()
     window.addEventListener(SESSION_EXPIRED_EVENT, listener)

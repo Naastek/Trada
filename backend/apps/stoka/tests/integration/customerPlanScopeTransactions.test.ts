@@ -6,6 +6,7 @@ import { createApp } from '../../server/createApp'
 import type { Queryable, TransactionCapable, TransactionClient } from '../../server/shared/types'
 import { createTestPool } from '../fixtures/testDb'
 import { TEST_ONLY_PASSWORDS } from '../fixtures/testCredentials'
+import { createListeningTestServer } from '../fixtures/testApp'
 
 async function loginScopedUser(app: Parameters<typeof request.agent>[0]) {
   const agent = request.agent(app)
@@ -84,7 +85,7 @@ describe('customer-plan transactional customer scope', () => {
     const { base, pool } = await scopedPool(async (client) => {
       await client.query("update user_customer_scopes set customer_id = 'CUST-002' where user_id = 'USER-JOHNSON'")
     })
-    const agent = await loginScopedUser(createApp({ pool, useMemorySession: true }))
+    const agent = await loginScopedUser(await createListeningTestServer(createApp({ pool, useMemorySession: true })))
 
     await agent.post('/api/customer-plans').send(planPayload('PLAN-SCOPE-CREATE-RACE')).expect(403)
     expect((await base.query("select 1 from customer_plans where id = 'PLAN-SCOPE-CREATE-RACE'")).rowCount).toBe(0)
@@ -96,7 +97,7 @@ describe('customer-plan transactional customer scope', () => {
       await client.query("update customer_plans set customer_id = 'CUST-002' where id = $1", [id])
     })
     await insertPlan(base, id)
-    const agent = await loginScopedUser(createApp({ pool, useMemorySession: true }))
+    const agent = await loginScopedUser(await createListeningTestServer(createApp({ pool, useMemorySession: true })))
 
     const response = operation === 'patch'
       ? agent.patch(`/api/customer-plans/${id}`).send({ planEndDate: '2026-06-21' })
@@ -117,7 +118,7 @@ describe('customer-plan transactional customer scope', () => {
     const { base, pool } = await scopedPool(async (client) => {
       await client.query("update user_customer_scopes set customer_id = 'CUST-002' where user_id = 'USER-JOHNSON'")
     })
-    const agent = await loginScopedUser(createApp({ pool, useMemorySession: true }))
+    const agent = await loginScopedUser(await createListeningTestServer(createApp({ pool, useMemorySession: true })))
 
     await agent
       .post('/api/customer-plan-split-templates/import/confirm?customerId=CUST-001')
@@ -139,7 +140,7 @@ describe('customer-plan transactional customer scope', () => {
        values ($1, 'CUST-001', '待删除事务模板', 'active', 'USER-JOHNSON')`,
       [templateId],
     )
-    const agent = await loginScopedUser(createApp({ pool, useMemorySession: true }))
+    const agent = await loginScopedUser(await createListeningTestServer(createApp({ pool, useMemorySession: true })))
 
     await agent.delete(`/api/customer-plan-split-templates/${templateId}`).expect(403)
     expect((await base.query('select 1 from customer_plan_split_templates where id = $1', [templateId])).rowCount).toBe(1)

@@ -44,6 +44,11 @@ import {
 } from './passauth-required-cutover.mjs'
 
 const targetAuthUserId = 'auth-user-416d3938-bf17-4491-9ba1-5f57e1736823'
+const realGit = execFileSync('bash', ['-lc', 'command -v git'], { encoding: 'utf8' }).trim()
+
+function productionDeployArgs(head) {
+  return ['scripts/ops/deploy-production.sh', '--confirm-production-head', head]
+}
 
 function purgeExpensesSqlite(options) {
   return purgeExpensesSqliteWithDirfd({ ...options, allowTestPathFallback: true })
@@ -591,11 +596,10 @@ function shellSingleQuote(value) {
   return `'${value.replaceAll("'", "'\\''")}'`
 }
 
-function deployTestEnv({ binDir, keyPath, nginxPath, tmpdir, overrides = {} }) {
+function deployTestEnv({ binDir, committedDeploy, keyPath, nginxPath, tmpdir, overrides = {} }) {
   return {
     ...process.env,
     PATH: `${binDir}:${process.env.PATH ?? ''}`,
-    TRADA_SKIP_DEPLOY: '',
     TRADA_DEPLOY_ENV_FILE: path.join(tmpdir, 'missing.env'),
     TRADA_DEPLOY_SSH_KEY: keyPath,
     TRADA_DEPLOY_REMOTE: 'deploy@example.invalid',
@@ -627,29 +631,42 @@ function deployTestEnv({ binDir, keyPath, nginxPath, tmpdir, overrides = {} }) {
     TRADA_NGINX_SITE: '/etc/nginx/sites-available/trada',
     TRADA_PUBLIC_ORIGIN: 'https://public.example.invalid',
     TRADA_HEALTH_ATTEMPTS: '1',
-    TRADA_TEST_REAL_GIT: execFileSync('bash', ['-lc', 'command -v git'], { encoding: 'utf8' }).trim(),
-    TRADA_TEST_REPO_ROOT: process.cwd(),
+    TRADA_TEST_DEPLOY_REPO: committedDeploy.repository,
+    TRADA_TEST_REAL_GIT: realGit,
     ...overrides,
   }
 }
 
 async function writeCommittedDeployGitFixture(binDir) {
+  const repository = path.join(path.dirname(binDir), 'deploy-repository')
+  await mkdir(path.join(repository, 'scripts', 'ops'), { recursive: true })
+  await mkdir(path.join(repository, 'docs', 'ops'), { recursive: true })
+  await Promise.all([
+    readFile('package.json').then((contents) => writeFile(path.join(repository, 'package.json'), contents)),
+    readFile(new URL('./deploy-production.sh', import.meta.url)).then((contents) => (
+      writeFile(path.join(repository, 'scripts', 'ops', 'deploy-production.sh'), contents)
+    )),
+    readFile(new URL('./deploy-production-remote.sh', import.meta.url)).then((contents) => (
+      writeFile(path.join(repository, 'scripts', 'ops', 'deploy-production-remote.sh'), contents)
+    )),
+    writeFile(path.join(repository, 'docs', 'ops', 'fixture.md'), 'committed deploy fixture\n'),
+  ])
+  for (const args of [
+    ['init', '--quiet'],
+    ['add', '.'],
+    ['-c', 'user.name=Trada Test', '-c', 'user.email=trada-test@example.invalid', 'commit', '--quiet', '-m', 'deploy fixture'],
+  ]) {
+    const result = spawnSync(realGit, args, { cwd: repository, encoding: 'utf8' })
+    assert.equal(result.status, 0, result.stderr)
+  }
+  const head = execFileSync(realGit, ['rev-parse', 'HEAD'], { cwd: repository, encoding: 'utf8' }).trim()
+
   await writeFile(path.join(binDir, 'git'), `#!/usr/bin/env bash
 set -euo pipefail
-if [[ "$1" != archive ]]; then
-  exec "$TRADA_TEST_REAL_GIT" "$@"
-fi
-stage="$(mktemp -d)"
-trap 'rm -rf "$stage"' EXIT
-"$TRADA_TEST_REAL_GIT" archive --format=tar HEAD | tar -xf - -C "$stage"
-# The production script requires this controller to be committed. The fixture
-# models that post-commit HEAD while the surrounding test suite is still pre-commit.
-install -d "$stage/scripts/ops"
-cp "$TRADA_TEST_REPO_ROOT/scripts/ops/deploy-production-remote.sh" \
-  "$stage/scripts/ops/deploy-production-remote.sh"
-tar -cf - -C "$stage" .
+exec "$TRADA_TEST_REAL_GIT" -C "$TRADA_TEST_DEPLOY_REPO" "$@"
 `)
   await chmod(path.join(binDir, 'git'), 0o755)
+  return { head, repository }
 }
 
 async function writeValidCutoverArtifacts(tmpdir) {
@@ -6459,14 +6476,15 @@ test('deploy fails when the configured public-origin certificate or HTTP smoke f
     await writeFile(path.join(binDir, 'rsync'), '#!/usr/bin/env bash\nexit 0\n')
     await writeFile(path.join(binDir, 'ssh'), '#!/usr/bin/env bash\nexit 0\n')
     await writeFile(path.join(binDir, 'curl'), '#!/usr/bin/env bash\necho 000\nexit 60\n')
-    await writeCommittedDeployGitFixture(binDir)
+    const committedDeploy = await writeCommittedDeployGitFixture(binDir)
     await Promise.all(['rsync', 'ssh', 'curl'].map((name) => chmod(path.join(binDir, name), 0o755)))
 
-    const certificateFailure = spawnSync('bash', ['scripts/ops/deploy-production.sh'], {
+    const certificateFailure = spawnSync('bash', productionDeployArgs(committedDeploy.head), {
       cwd: process.cwd(),
       encoding: 'utf8',
       env: deployTestEnv({
         binDir,
+        committedDeploy,
         keyPath,
         nginxPath,
         tmpdir,
@@ -6480,11 +6498,12 @@ test('deploy fails when the configured public-origin certificate or HTTP smoke f
     assert.match(certificateFailure.stderr, /public.*trada-selector|trada-selector.*public/i)
 
     await writeFile(path.join(binDir, 'curl'), '#!/usr/bin/env bash\nprintf "503"\nexit 0\n')
-    const httpFailure = spawnSync('bash', ['scripts/ops/deploy-production.sh'], {
+    const httpFailure = spawnSync('bash', productionDeployArgs(committedDeploy.head), {
       cwd: process.cwd(),
       encoding: 'utf8',
       env: deployTestEnv({
         binDir,
+        committedDeploy,
         keyPath,
         nginxPath,
         tmpdir,
@@ -6521,11 +6540,13 @@ test('deploy rejects an SSH option-like remote before invoking rsync or ssh', as
     await writeFile(path.join(binDir, 'curl'), '#!/usr/bin/env bash\nprintf "200"\n')
     await chmod(path.join(binDir, 'curl'), 0o755)
 
-    const result = spawnSync('bash', ['scripts/ops/deploy-production.sh'], {
+    const committedDeploy = await writeCommittedDeployGitFixture(binDir)
+    const result = spawnSync('bash', productionDeployArgs(committedDeploy.head), {
       cwd: process.cwd(),
       encoding: 'utf8',
       env: deployTestEnv({
         binDir,
+        committedDeploy,
         keyPath,
         nginxPath,
         tmpdir,
@@ -7282,14 +7303,14 @@ test('deploy production executes the uploaded controller instead of an inline SS
       path.join(binDir, 'ssh'),
       `#!/usr/bin/env bash\nfor arg in "$@"; do printf '%s\\0' "$arg"; done > ${shellSingleQuote(capturePath)}\n`,
     )
-    await writeCommittedDeployGitFixture(binDir)
+    const committedDeploy = await writeCommittedDeployGitFixture(binDir)
     await chmod(path.join(binDir, 'rsync'), 0o755)
     await chmod(path.join(binDir, 'ssh'), 0o755)
     await chmod(path.join(binDir, 'curl'), 0o755)
 
-    execFileSync('bash', ['scripts/ops/deploy-production.sh'], {
+    execFileSync('bash', productionDeployArgs(committedDeploy.head), {
       cwd: process.cwd(),
-      env: deployTestEnv({ binDir, keyPath, nginxPath, tmpdir }),
+      env: deployTestEnv({ binDir, committedDeploy, keyPath, nginxPath, tmpdir }),
       stdio: 'pipe',
     })
 
@@ -7432,17 +7453,18 @@ exec ${shellSingleQuote(process.execPath)} ${shellSingleQuote(rsyncRelayPath)} $
 `,
     )
     await writeFile(path.join(binDir, 'curl'), '#!/usr/bin/env bash\nprintf "200"\n')
-    await writeCommittedDeployGitFixture(binDir)
+    const committedDeploy = await writeCommittedDeployGitFixture(binDir)
     await Promise.all(['ssh', 'curl'].map((name) => chmod(path.join(binDir, name), 0o755)))
 
     const realRsync = execFileSync('bash', ['-lc', 'command -v rsync'], { encoding: 'utf8' }).trim()
     assert.match(realRsync, /\/rsync$/)
 
-    const result = spawnSync('bash', ['scripts/ops/deploy-production.sh'], {
+    const result = spawnSync('bash', productionDeployArgs(committedDeploy.head), {
       cwd: process.cwd(),
       encoding: 'utf8',
       env: deployTestEnv({
         binDir,
+        committedDeploy,
         keyPath,
         nginxPath,
         tmpdir,
@@ -7507,7 +7529,10 @@ exec ${shellSingleQuote(process.execPath)} ${shellSingleQuote(rsyncRelayPath)} $
     assert.ok(rsyncProtocol.length > 0)
     assert.equal(
       await readFile(path.join(incomingRoot, 'package.json'), 'utf8'),
-      execFileSync('git', ['show', 'HEAD:package.json'], { cwd: process.cwd(), encoding: 'utf8' }),
+      execFileSync(realGit, ['show', `${committedDeploy.head}:package.json`], {
+        cwd: committedDeploy.repository,
+        encoding: 'utf8',
+      }),
     )
 
     const launcher = await readFile(new URL('./deploy-production.sh', import.meta.url), 'utf8')

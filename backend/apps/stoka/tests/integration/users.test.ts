@@ -3,7 +3,7 @@ import { TEST_ONLY_PASSWORDS } from '../fixtures/testCredentials'
 import request from 'supertest'
 import { describe, it } from 'vitest'
 import { createApp } from '../../server/createApp'
-import { createSeededTestApp } from '../fixtures/testApp'
+import { createListeningTestServer, createSeededTestApp } from '../fixtures/testApp'
 import { createTestPool } from '../fixtures/testDb'
 
 describe('users', () => {
@@ -38,7 +38,7 @@ describe('users', () => {
   it('retires local account lifecycle APIs in required PassAuth mode', async () => {
     const pool = await createTestPool(true)
     await pool.query("update users set auth_user_id = 'auth-user-junyu' where username = 'junyu'")
-    const app = createApp({
+    const server = await createListeningTestServer(createApp({
       pool,
       useMemorySession: true,
       platformAuthMode: 'required',
@@ -48,16 +48,16 @@ describe('users', () => {
         moduleKey: 'stoka',
         username: 'junyu',
       }),
-    })
+    }))
     const cookie = 'passauth_test=allowed-session'
 
-    await request(app).get('/api/users').set('Cookie', cookie).expect(404, { message: '接口不存在' })
-    await request(app)
+    await request(server).get('/api/users').set('Cookie', cookie).expect(404, { message: '接口不存在' })
+    await request(server)
       .post('/api/users')
       .set('Cookie', cookie)
       .send({ username: 'blocked', displayName: 'Blocked', role: 'planner', password: 'Blocked123!' })
       .expect(404, { message: '接口不存在' })
-    await request(app)
+    await request(server)
       .put('/api/users/USER-JESSIE/password')
       .set('Cookie', cookie)
       .send({ password: 'Blocked123!' })
@@ -66,7 +66,7 @@ describe('users', () => {
 
   it('does not call the PassAuth verifier for retired local account lifecycle APIs', async () => {
     const pool = await createTestPool(true)
-    const app = createApp({
+    const server = await createListeningTestServer(createApp({
       pool,
       useMemorySession: true,
       platformAuthMode: 'required',
@@ -74,8 +74,8 @@ describe('users', () => {
       verifyPlatformAccess: async () => {
         throw Object.assign(new Error('verifier did not implement this operation'), { status: 501 })
       },
-    })
+    }))
 
-    await request(app).get('/api/users').set('Cookie', 'passauth_test=allowed-session').expect(404, { message: '接口不存在' })
+    await request(server).get('/api/users').set('Cookie', 'passauth_test=allowed-session').expect(404, { message: '接口不存在' })
   })
 })

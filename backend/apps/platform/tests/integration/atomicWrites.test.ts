@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { hashPassword, verifyPassword } from '../../server/auth/password'
 import { createApp } from '../../server/createApp'
+import { createTestServerRegistry } from '../fixtures/testServer'
 import {
   createRepository,
   LastActivePlatformAdminError,
@@ -25,6 +26,7 @@ import {
 let tempDir = ''
 let sqlitePath = ''
 let repository: PlatformRepository
+const testServerRegistry = createTestServerRegistry()
 
 function deferred() {
   let resolve!: () => void
@@ -89,6 +91,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  await testServerRegistry.closeAll()
   repository.close()
   await rm(tempDir, { recursive: true, force: true })
 })
@@ -117,8 +120,8 @@ describe('PassAuth atomic writes', () => {
       },
     })
     const app = createApp(delayedRepository)
-    const admin = request.agent(app)
-    const operator = request.agent(app)
+    const admin = request.agent(await testServerRegistry.listen(app))
+    const operator = request.agent(await testServerRegistry.listen(app))
     await login(admin, 'admin')
     await login(operator, 'operator', 'old-password')
     delayAuthentication = true
@@ -175,8 +178,8 @@ describe('PassAuth atomic writes', () => {
     try {
       const operatorApp = createApp(delayedRepository)
       const adminApp = createApp(independentRepository)
-      const operator = request.agent(operatorApp)
-      const admin = request.agent(adminApp)
+      const operator = request.agent(await testServerRegistry.listen(operatorApp))
+      const admin = request.agent(await testServerRegistry.listen(adminApp))
       await login(operator, 'operator', 'old-password')
       await login(admin, 'admin')
       delayAuthentication = true
@@ -229,11 +232,11 @@ describe('PassAuth atomic writes', () => {
     try {
       const operatorApp = createApp(delayedRepository, { sessionCookieName: 'operator_session' })
       const adminApp = createApp(independentRepository)
-      const admin = request.agent(adminApp)
+      const admin = request.agent(await testServerRegistry.listen(adminApp))
       await login(admin, 'admin')
       delayAuthentication = true
 
-      const staleLogin = request(operatorApp)
+      const staleLogin = request(await testServerRegistry.listen(operatorApp))
         .post('/api/auth/login')
         .send({ username: 'operator', password: 'old-password' })
         .then((response) => response)
@@ -258,7 +261,7 @@ describe('PassAuth atomic writes', () => {
     installAuditFailure('login_success')
     const app = createApp(repository, { sessionCookieName: 'passauth_test' })
 
-    const response = await request(app)
+    const response = await request(await testServerRegistry.listen(app))
       .post('/api/auth/login')
       .send({ username: 'operator', password: 'correct-password' })
       .expect(500)
@@ -271,7 +274,7 @@ describe('PassAuth atomic writes', () => {
   it('rolls back account creation when its audit cannot be written', async () => {
     createAccount('admin', { isPlatformAdmin: true })
     const app = createApp(repository)
-    const admin = request.agent(app)
+    const admin = request.agent(await testServerRegistry.listen(app))
     await login(admin, 'admin')
     installAuditFailure('create_shared_account')
 
@@ -286,7 +289,7 @@ describe('PassAuth atomic writes', () => {
   it('rolls back own password changes and session revocation when the audit cannot be written', async () => {
     const account = createAccount('operator', { password: 'old-password' })
     const app = createApp(repository)
-    const operator = request.agent(app)
+    const operator = request.agent(await testServerRegistry.listen(app))
     await login(operator, 'operator', 'old-password')
     const sessionCount = countRows('shared_sessions')
     installAuditFailure('change_own_shared_password')
@@ -309,8 +312,8 @@ describe('PassAuth atomic writes', () => {
     createAccount('admin', { isPlatformAdmin: true })
     const target = createAccount('operator', { password: 'old-password' })
     const app = createApp(repository)
-    const admin = request.agent(app)
-    const operator = request.agent(app)
+    const admin = request.agent(await testServerRegistry.listen(app))
+    const operator = request.agent(await testServerRegistry.listen(app))
     await login(admin, 'admin')
     await login(operator, 'operator', 'old-password')
     const sessionCount = countRows('shared_sessions')
@@ -345,8 +348,8 @@ describe('PassAuth atomic writes', () => {
         }),
       } as never,
     })
-    const admin = request.agent(app)
-    const operator = request.agent(app)
+    const admin = request.agent(await testServerRegistry.listen(app))
+    const operator = request.agent(await testServerRegistry.listen(app))
     await login(admin, 'admin')
     await login(operator, 'operator')
 
@@ -386,7 +389,7 @@ describe('PassAuth atomic writes', () => {
         }),
       } as never,
     })
-    const admin = request.agent(app)
+    const admin = request.agent(await testServerRegistry.listen(app))
     await login(admin, 'admin')
     installAuditFailure('start_permission_debug_session')
 
@@ -426,8 +429,8 @@ describe('PassAuth atomic writes', () => {
         },
       } as never,
     })
-    const firstAgent = request.agent(app)
-    const secondAgent = request.agent(app)
+    const firstAgent = request.agent(await testServerRegistry.listen(app))
+    const secondAgent = request.agent(await testServerRegistry.listen(app))
     await login(firstAgent, 'first-admin')
     await login(secondAgent, 'second-admin')
 
@@ -483,8 +486,8 @@ describe('PassAuth atomic writes', () => {
         },
       } as never,
     })
-    const firstAgent = request.agent(app)
-    const secondAgent = request.agent(app)
+    const firstAgent = request.agent(await testServerRegistry.listen(app))
+    const secondAgent = request.agent(await testServerRegistry.listen(app))
     await login(firstAgent, 'first-admin')
     await login(secondAgent, 'second-admin')
 
@@ -536,8 +539,8 @@ describe('PassAuth atomic writes', () => {
         },
       } as never,
     })
-    const actorAgent = request.agent(app)
-    const peerAgent = request.agent(app)
+    const actorAgent = request.agent(await testServerRegistry.listen(app))
+    const peerAgent = request.agent(await testServerRegistry.listen(app))
     await login(actorAgent, 'actor-admin')
     await login(peerAgent, 'peer-admin')
 
@@ -590,8 +593,8 @@ describe('PassAuth atomic writes', () => {
         },
       } as never,
     })
-    const actorAgent = request.agent(app)
-    const peerAgent = request.agent(app)
+    const actorAgent = request.agent(await testServerRegistry.listen(app))
+    const peerAgent = request.agent(await testServerRegistry.listen(app))
     await login(actorAgent, 'actor-admin')
     await login(peerAgent, 'peer-admin')
 
@@ -646,8 +649,8 @@ describe('PassAuth atomic writes', () => {
       } as never,
     })
     const peerApp = createApp(independentRepository)
-    const actorAgent = request.agent(actorApp)
-    const peerAgent = request.agent(peerApp)
+    const actorAgent = request.agent(await testServerRegistry.listen(actorApp))
+    const peerAgent = request.agent(await testServerRegistry.listen(peerApp))
     await login(actorAgent, 'actor-admin')
     await login(peerAgent, 'peer-admin')
 
@@ -706,8 +709,8 @@ describe('PassAuth atomic writes', () => {
       } as never,
     })
     const peerApp = createApp(independentRepository)
-    const actorAgent = request.agent(actorApp)
-    const peerAgent = request.agent(peerApp)
+    const actorAgent = request.agent(await testServerRegistry.listen(actorApp))
+    const peerAgent = request.agent(await testServerRegistry.listen(peerApp))
     await login(actorAgent, 'actor-admin')
     await login(peerAgent, 'peer-admin')
 
@@ -772,8 +775,8 @@ describe('PassAuth atomic writes', () => {
       } as never,
     })
     const peerApp = createApp(independentRepository)
-    const actorAgent = request.agent(actorApp)
-    const peerAgent = request.agent(peerApp)
+    const actorAgent = request.agent(await testServerRegistry.listen(actorApp))
+    const peerAgent = request.agent(await testServerRegistry.listen(peerApp))
     await login(actorAgent, 'actor-admin')
     await login(peerAgent, 'peer-admin')
 
@@ -843,7 +846,7 @@ describe('PassAuth atomic writes', () => {
         },
       } as never,
     })
-    const admin = request.agent(app)
+    const admin = request.agent(await testServerRegistry.listen(app))
     await login(admin, actor.username)
     let releaseTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -908,7 +911,7 @@ describe('PassAuth atomic writes', () => {
       isPlatformAdmin: false,
     })
     const app = createApp(releaseRepository)
-    const admin = request.agent(app)
+    const admin = request.agent(await testServerRegistry.listen(app))
     await login(admin, adminAccount.username)
 
     try {
@@ -984,7 +987,7 @@ describe('PassAuth atomic writes', () => {
         },
       } as never,
     })
-    const admin = request.agent(app)
+    const admin = request.agent(await testServerRegistry.listen(app))
     await login(admin, 'admin')
 
     try {
@@ -1065,8 +1068,8 @@ describe('PassAuth atomic writes', () => {
         },
       } as never,
     })
-    const firstAdmin = request.agent(firstApp)
-    const secondAdmin = request.agent(secondApp)
+    const firstAdmin = request.agent(await testServerRegistry.listen(firstApp))
+    const secondAdmin = request.agent(await testServerRegistry.listen(secondApp))
     await login(firstAdmin, 'admin')
     await login(secondAdmin, 'admin')
 
@@ -1158,8 +1161,8 @@ describe('PassAuth atomic writes', () => {
         },
       } as never,
     })
-    const firstAdmin = request.agent(firstApp)
-    const secondAdmin = request.agent(secondApp)
+    const firstAdmin = request.agent(await testServerRegistry.listen(firstApp))
+    const secondAdmin = request.agent(await testServerRegistry.listen(secondApp))
     await login(firstAdmin, 'admin')
     await login(secondAdmin, 'admin')
 
@@ -1252,8 +1255,8 @@ describe('PassAuth atomic writes', () => {
         }),
       } as never,
     })
-    const firstAdmin = request.agent(firstApp)
-    const secondAdmin = request.agent(secondApp)
+    const firstAdmin = request.agent(await testServerRegistry.listen(firstApp))
+    const secondAdmin = request.agent(await testServerRegistry.listen(secondApp))
     await login(firstAdmin, 'admin')
     await login(secondAdmin, 'admin')
 
@@ -1324,7 +1327,7 @@ describe('PassAuth atomic writes', () => {
         },
       } as never,
     })
-    const admin = request.agent(app)
+    const admin = request.agent(await testServerRegistry.listen(app))
     await login(admin, 'admin')
 
     const profileRequest = admin
@@ -1381,7 +1384,7 @@ describe('PassAuth atomic writes', () => {
         },
       } as never,
     })
-    const admin = request.agent(app)
+    const admin = request.agent(await testServerRegistry.listen(app))
     await login(admin, 'admin')
 
     const response = await admin
@@ -1434,7 +1437,7 @@ describe('PassAuth atomic writes', () => {
         },
       } as never,
     })
-    const admin = request.agent(app)
+    const admin = request.agent(await testServerRegistry.listen(app))
     await login(admin, 'admin')
 
     const profileRequest = admin
@@ -1500,7 +1503,7 @@ describe('PassAuth atomic writes', () => {
         },
       } as never,
     })
-    const admin = request.agent(app)
+    const admin = request.agent(await testServerRegistry.listen(app))
     await login(admin, 'admin')
 
     const profileRequest = admin
@@ -1585,8 +1588,8 @@ describe('PassAuth atomic writes', () => {
         },
       } as never,
     })
-    const profileAdmin = request.agent(profileApp)
-    const grantAdmin = request.agent(grantApp)
+    const profileAdmin = request.agent(await testServerRegistry.listen(profileApp))
+    const grantAdmin = request.agent(await testServerRegistry.listen(grantApp))
     await login(profileAdmin, 'admin')
     await login(grantAdmin, 'admin')
 
@@ -1663,8 +1666,8 @@ describe('PassAuth atomic writes', () => {
         },
       } as never,
     })
-    const profileAdmin = request.agent(profileApp)
-    const grantAdmin = request.agent(grantApp)
+    const profileAdmin = request.agent(await testServerRegistry.listen(profileApp))
+    const grantAdmin = request.agent(await testServerRegistry.listen(grantApp))
     await login(profileAdmin, 'admin')
     await login(grantAdmin, 'admin')
 
@@ -1723,8 +1726,8 @@ describe('PassAuth atomic writes', () => {
       } as never,
     })
     const profileApp = createApp(independentRepository)
-    const grantAdmin = request.agent(grantApp)
-    const profileAdmin = request.agent(profileApp)
+    const grantAdmin = request.agent(await testServerRegistry.listen(grantApp))
+    const profileAdmin = request.agent(await testServerRegistry.listen(profileApp))
     await login(grantAdmin, 'admin')
     await login(profileAdmin, 'admin')
 
@@ -1776,7 +1779,7 @@ describe('PassAuth atomic writes', () => {
         },
       } as never,
     })
-    const admin = request.agent(app)
+    const admin = request.agent(await testServerRegistry.listen(app))
     await login(admin, 'admin')
 
     const grantRequest = admin
@@ -1829,7 +1832,7 @@ describe('PassAuth atomic writes', () => {
         },
       } as never,
     })
-    const admin = request.agent(app)
+    const admin = request.agent(await testServerRegistry.listen(app))
     await login(admin, 'admin')
 
     const response = await admin
@@ -1896,8 +1899,8 @@ describe('PassAuth atomic writes', () => {
         },
       } as never,
     })
-    const firstAdmin = request.agent(firstApp)
-    const secondAdmin = request.agent(secondApp)
+    const firstAdmin = request.agent(await testServerRegistry.listen(firstApp))
+    const secondAdmin = request.agent(await testServerRegistry.listen(secondApp))
     await login(firstAdmin, 'admin')
     await login(secondAdmin, 'admin')
 
@@ -1948,7 +1951,7 @@ describe('PassAuth atomic writes', () => {
         },
       } as never,
     })
-    const admin = request.agent(app)
+    const admin = request.agent(await testServerRegistry.listen(app))
     await login(admin, 'admin')
 
     const response = await admin
@@ -2027,8 +2030,8 @@ describe('PassAuth atomic writes', () => {
         provisionFormDeskProfile: provisionProfile,
       } as never,
     })
-    const getAdmin = request.agent(getApp)
-    const profileAdmin = request.agent(profileApp)
+    const getAdmin = request.agent(await testServerRegistry.listen(getApp))
+    const profileAdmin = request.agent(await testServerRegistry.listen(profileApp))
     await login(getAdmin, 'admin')
     await login(profileAdmin, 'admin')
 
@@ -2111,8 +2114,8 @@ describe('PassAuth atomic writes', () => {
         provisionFormDeskProfile: provisionProfile,
       } as never,
     })
-    const getAdmin = request.agent(getApp)
-    const profileAdmin = request.agent(profileApp)
+    const getAdmin = request.agent(await testServerRegistry.listen(getApp))
+    const profileAdmin = request.agent(await testServerRegistry.listen(profileApp))
     await login(getAdmin, 'admin')
     await login(profileAdmin, 'admin')
 
@@ -2169,7 +2172,7 @@ describe('PassAuth atomic writes', () => {
         },
       } as never,
     })
-    const admin = request.agent(app)
+    const admin = request.agent(await testServerRegistry.listen(app))
     await login(admin, 'admin')
 
     const response = await admin
@@ -2201,7 +2204,7 @@ describe('PassAuth atomic writes', () => {
   it('maps a concurrent duplicate username insertion to a stable conflict response', async () => {
     createAccount('admin', { isPlatformAdmin: true })
     const app = createApp(repository)
-    const admin = request.agent(app)
+    const admin = request.agent(await testServerRegistry.listen(app))
     await login(admin, 'admin')
 
     const payload = { username: 'duplicate-user', accountType: 'standard' }
@@ -2219,7 +2222,7 @@ describe('PassAuth atomic writes', () => {
     createAccount('admin', { isPlatformAdmin: true })
     const target = createAccount('operator')
     const app = createApp(repository)
-    const admin = request.agent(app)
+    const admin = request.agent(await testServerRegistry.listen(app))
     await login(admin, 'admin')
     const faultDatabase = new DatabaseSync(sqlitePath)
     faultDatabase.exec(`
@@ -2298,7 +2301,7 @@ describe('PassAuth atomic writes', () => {
         },
       } as never,
     })
-    const admin = request.agent(app)
+    const admin = request.agent(await testServerRegistry.listen(app))
     await login(admin, 'admin')
     const faultDatabase = new DatabaseSync(sqlitePath)
     faultDatabase.exec(`
@@ -2449,7 +2452,7 @@ describe('PassAuth atomic writes', () => {
         },
       } as never,
     })
-    const admin = request.agent(app)
+    const admin = request.agent(await testServerRegistry.listen(app))
 
     try {
       await login(admin, 'admin')
@@ -2497,7 +2500,7 @@ describe('PassAuth atomic writes', () => {
         }),
       } as never,
     })
-    const admin = request.agent(app)
+    const admin = request.agent(await testServerRegistry.listen(app))
 
     try {
       await login(admin, 'admin')
@@ -2549,7 +2552,7 @@ describe('PassAuth atomic writes', () => {
         },
       } as never,
     })
-    const admin = request.agent(app)
+    const admin = request.agent(await testServerRegistry.listen(app))
 
     try {
       await login(admin, 'admin')
@@ -2618,7 +2621,7 @@ describe('PassAuth atomic writes', () => {
         },
       } as never,
     })
-    const admin = request.agent(app)
+    const admin = request.agent(await testServerRegistry.listen(app))
 
     try {
       await login(admin, 'admin')
@@ -2667,7 +2670,7 @@ describe('PassAuth atomic writes', () => {
         },
       } as never,
     })
-    const admin = request.agent(app)
+    const admin = request.agent(await testServerRegistry.listen(app))
 
     try {
       await login(admin, 'admin')

@@ -13,10 +13,12 @@ import { hashPassword } from '../../server/auth/password'
 import { createApp, type CreateAppOptions } from '../../server/createApp'
 import { createRepository, type PlatformRepository } from '../../server/db/repository'
 import type { ModuleAdminClient } from '../../server/moduleAdminClient'
+import { createTestServerRegistry } from '../fixtures/testServer'
 
 let tempDir = ''
 let sqlitePath = ''
 let repository: PlatformRepository
+const testServerRegistry = createTestServerRegistry()
 
 async function createTestRepository() {
   tempDir = await mkdtemp(join(tmpdir(), 'platform-module-access-'))
@@ -152,11 +154,11 @@ function createProvisioningModuleAdminClient(provisionedModules: ModuleKey[] = [
   }
 }
 
-function createTestApp(options: Omit<CreateAppOptions, 'moduleAdminClient'> = {}) {
-  return createApp(repository, {
+async function createTestServer(options: Omit<CreateAppOptions, 'moduleAdminClient'> = {}) {
+  return testServerRegistry.listen(createApp(repository, {
     ...options,
     moduleAdminClient: createProvisioningModuleAdminClient(),
-  })
+  }))
 }
 
 beforeEach(async () => {
@@ -164,6 +166,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  await testServerRegistry.closeAll()
   repository.close()
   await rm(tempDir, { recursive: true, force: true })
 })
@@ -172,9 +175,10 @@ describe('PassAuth module grants', () => {
   it('allows a platform admin to open every module without explicit grants', async () => {
     const adminAccount = await createAccount('admin', { isPlatformAdmin: true })
     const provisionedModules: ModuleKey[] = []
-    const admin = request.agent(createApp(repository, {
+    const app = await testServerRegistry.listen(createApp(repository, {
       moduleAdminClient: createProvisioningModuleAdminClient(provisionedModules),
     }))
+    const admin = request.agent(app)
 
     await login(admin, 'admin')
 
@@ -198,7 +202,7 @@ describe('PassAuth module grants', () => {
   it('allows a platform admin to grant FormDesk access', async () => {
     const adminAccount = await createAccount('admin', { isPlatformAdmin: true })
     const target = await createAccount('operator')
-    const app = createTestApp()
+    const app = await createTestServer()
     const admin = request.agent(app)
 
     await login(admin, 'admin')
@@ -241,7 +245,7 @@ describe('PassAuth module grants', () => {
   it('keeps Expenses closed by default and grants it without provisioning a module-local profile', async () => {
     await createAccount('admin', { isPlatformAdmin: true })
     const target = await createAccount('operator')
-    const app = createApp(repository)
+    const app = await testServerRegistry.listen(createApp(repository))
     const admin = request.agent(app)
     const operator = request.agent(app)
 
@@ -273,7 +277,7 @@ describe('PassAuth module grants', () => {
   it('stores editable module role labels and exposes them to module access checks', async () => {
     await createAccount('admin', { isPlatformAdmin: true })
     const target = await createAccount('operator')
-    const app = createTestApp()
+    const app = await createTestServer()
     const admin = request.agent(app)
     const operator = request.agent(app)
 
@@ -326,7 +330,7 @@ describe('PassAuth module grants', () => {
   it('allows a platform admin to revoke Stoka access', async () => {
     const adminAccount = await createAccount('admin', { isPlatformAdmin: true })
     const target = await createAccount('operator')
-    const app = createTestApp()
+    const app = await createTestServer()
     const admin = request.agent(app)
 
     await login(admin, 'admin')
@@ -360,7 +364,7 @@ describe('PassAuth module grants', () => {
   it('requires exact username confirmation before revoking module access', async () => {
     await createAccount('admin', { isPlatformAdmin: true })
     const target = await createAccount('operator')
-    const app = createTestApp()
+    const app = await createTestServer()
     const admin = request.agent(app)
 
     await login(admin, 'admin')
@@ -381,7 +385,7 @@ describe('PassAuth module grants', () => {
   it('rejects malformed module grant payloads without changing the existing grant', async () => {
     await createAccount('admin', { isPlatformAdmin: true })
     const target = await createAccount('operator')
-    const app = createTestApp()
+    const app = await createTestServer()
     const admin = request.agent(app)
 
     await login(admin, 'admin')
@@ -402,7 +406,7 @@ describe('PassAuth module grants', () => {
   it('rejects non-admin grant mutations', async () => {
     await createAccount('operator')
     const target = await createAccount('target')
-    const app = createTestApp()
+    const app = await createTestServer()
     const operator = request.agent(app)
 
     await login(operator, 'operator')
@@ -416,7 +420,7 @@ describe('PassAuth module grants', () => {
   it('does not verify module access for a disabled shared account', async () => {
     await createAccount('admin', { isPlatformAdmin: true })
     const target = await createAccount('operator')
-    const app = createTestApp({ sessionCookieName: 'passauth_test' })
+    const app = await createTestServer({ sessionCookieName: 'passauth_test' })
     const admin = request.agent(app)
     const operator = request.agent(app)
 
@@ -431,7 +435,7 @@ describe('PassAuth module grants', () => {
 
   it('does not let a disabled platform admin use the App grant bypass', async () => {
     const account = await createAccount('admin', { isPlatformAdmin: true })
-    const app = createTestApp({ sessionCookieName: 'passauth_test' })
+    const app = await createTestServer({ sessionCookieName: 'passauth_test' })
     const admin = request.agent(app)
 
     await login(admin, 'admin')
@@ -452,9 +456,9 @@ describe('PassAuth module grants', () => {
       repository.setModuleGrant(target.id, moduleKey, true)
     }
     const provisionedModules: ModuleKey[] = []
-    const app = createApp(repository, {
+    const app = await testServerRegistry.listen(createApp(repository, {
       moduleAdminClient: createProvisioningModuleAdminClient(provisionedModules),
-    })
+    }))
     const actor = request.agent(app)
 
     await login(actor, 'actor')
@@ -484,7 +488,7 @@ describe('PassAuth module grants', () => {
       moduleKey: 'stoka',
       expiresAt: new Date(Date.now() + 60_000).toISOString(),
     })
-    const app = createTestApp()
+    const app = await createTestServer()
     const temporarySession = request.agent(app)
 
     const loginResponse = await temporarySession
@@ -516,7 +520,7 @@ describe('PassAuth module grants', () => {
       password: 'current-password',
       mustChangePassword: true,
     })
-    const app = createTestApp()
+    const app = await createTestServer()
     const admin = request.agent(app)
     const user = request.agent(app)
 
@@ -543,7 +547,7 @@ describe('PassAuth module grants', () => {
   it('allows a platform admin to open a module as a debuggable target account', async () => {
     const actor = await createAccount('admin', { isPlatformAdmin: true })
     const target = await createAccount('operator')
-    const app = createTestApp({ sessionCookieName: 'passauth_test' })
+    const app = await createTestServer({ sessionCookieName: 'passauth_test' })
     const admin = request.agent(app)
 
     await login(admin, 'admin')
@@ -607,7 +611,7 @@ describe('PassAuth module grants', () => {
   it('does not apply a permission debug token across modules', async () => {
     const actor = await createAccount('admin', { isPlatformAdmin: true })
     const target = await createAccount('operator')
-    const app = createTestApp({ sessionCookieName: 'passauth_test' })
+    const app = await createTestServer({ sessionCookieName: 'passauth_test' })
     const admin = request.agent(app)
 
     await login(admin, 'admin')
@@ -636,7 +640,7 @@ describe('PassAuth module grants', () => {
   it('rejects non-admin permission debug launches', async () => {
     await createAccount('operator')
     const target = await createAccount('target')
-    const app = createTestApp()
+    const app = await createTestServer()
     const operator = request.agent(app)
 
     await login(operator, 'operator')
@@ -647,7 +651,7 @@ describe('PassAuth module grants', () => {
   it('rejects permission debug launches when the target cannot enter the module', async () => {
     await createAccount('admin', { isPlatformAdmin: true })
     const target = await createAccount('operator')
-    const app = createTestApp()
+    const app = await createTestServer()
     const admin = request.agent(app)
 
     await login(admin, 'admin')

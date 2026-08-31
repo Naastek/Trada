@@ -17,6 +17,7 @@ import {
 } from '../../shared/mutationHandlerCompletion'
 import type { Queryable, TransactionCapable } from '../../shared/types'
 import { createTestPool } from '../../../tests/fixtures/testDb'
+import { createListeningTestServer } from '../../../tests/fixtures/testApp'
 
 function deferred<T = void>() {
   let resolve!: (value: T | PromiseLike<T>) => void
@@ -109,7 +110,8 @@ describe('restore writer middleware', () => {
       useMemorySession: true,
     })
 
-    await request(app).post(path).set(headers).send({}).expect(404)
+    const server = await createListeningTestServer(app)
+    await request(server).post(path).set(headers).send({}).expect(404)
 
     await vi.waitFor(() => expect(release).toHaveBeenCalledTimes(1))
   })
@@ -520,7 +522,8 @@ describe('restore writer middleware', () => {
     app.use(rejectMutatingRoutesDuringRestore(barrier))
     app.use('/api', createAuthRoutes('test-secret', 'off'))
 
-    const responsePromise = request(app).post('/api/auth/logout').send({}).then((response) => response)
+    const server = await createListeningTestServer(app)
+    const responsePromise = request(server).post('/api/auth/logout').send({}).then((response) => response)
     await destroyStarted.promise
     await new Promise<void>((resolve) => setImmediate(resolve))
     expect(release).not.toHaveBeenCalled()

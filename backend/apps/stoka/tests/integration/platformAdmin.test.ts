@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { createApp } from '../../server/createApp'
 import { applySchema } from '../../server/db/migrate'
 import { seedDatabase } from '../../server/db/seed'
+import { createListeningTestServer } from '../fixtures/testApp'
 import { createTestPool } from '../fixtures/testDb'
 
 async function login(app: Parameters<typeof request.agent>[0], username: string, password: string) {
@@ -18,7 +19,7 @@ describe('Stoka internal platform admin routes', () => {
   it('rejects missing and wrong internal tokens', async () => {
     const pool = await createTestPool(true)
     await pool.query("update users set auth_user_id = 'auth-user-junyu' where username = 'junyu'")
-    const app = createApp({ pool, useMemorySession: true, internalPlatformToken: 'internal-secret' })
+    const app = await createListeningTestServer(createApp({ pool, useMemorySession: true, internalPlatformToken: 'internal-secret' }))
 
     await request(app).get('/internal/platform/users/auth-user-junyu/profile').expect(401)
     await request(app)
@@ -31,7 +32,7 @@ describe('Stoka internal platform admin routes', () => {
     const pool = await createTestPool(true)
     await pool.query("update users set auth_user_id = 'auth-user-junyu' where username = 'junyu'")
     await pool.query("update users set auth_user_id = 'auth-user-admin' where username = 'admin'")
-    const app = createApp({ pool, useMemorySession: true, internalPlatformToken: 'internal-secret' })
+    const app = await createListeningTestServer(createApp({ pool, useMemorySession: true, internalPlatformToken: 'internal-secret' }))
 
     const response = await request(app)
       .put('/internal/platform/users/auth-user-junyu/role')
@@ -91,7 +92,7 @@ describe('Stoka internal platform admin routes', () => {
 
   it('exposes token-protected health for PassAuth connection diagnostics', async () => {
     const pool = await createTestPool(true)
-    const app = createApp({ pool, useMemorySession: true, internalPlatformToken: 'internal-secret' })
+    const app = await createListeningTestServer(createApp({ pool, useMemorySession: true, internalPlatformToken: 'internal-secret' }))
 
     await request(app).get('/internal/platform/health').expect(401)
 
@@ -106,7 +107,7 @@ describe('Stoka internal platform admin routes', () => {
   it('retires the old Stoka module-permissions compatibility route', async () => {
     const pool = await createTestPool(true)
     await pool.query("update users set auth_user_id = 'auth-user-jessie' where username = 'jessie'")
-    const app = createApp({ pool, useMemorySession: true, internalPlatformToken: 'internal-secret' })
+    const app = await createListeningTestServer(createApp({ pool, useMemorySession: true, internalPlatformToken: 'internal-secret' }))
     const before = await pool.query("select role from users where auth_user_id = 'auth-user-jessie'")
 
     await request(app)
@@ -125,7 +126,7 @@ describe('Stoka internal platform admin routes', () => {
   it('allows unmapped platform actors and records a platform actor snapshot without a Stoka user id', async () => {
     const pool = await createTestPool(true)
     await pool.query("update users set auth_user_id = 'auth-user-jessie' where username = 'jessie'")
-    const app = createApp({ pool, useMemorySession: true, internalPlatformToken: 'internal-secret' })
+    const app = await createListeningTestServer(createApp({ pool, useMemorySession: true, internalPlatformToken: 'internal-secret' }))
 
     const response = await request(app)
       .put('/internal/platform/users/auth-user-jessie/role')
@@ -173,7 +174,7 @@ describe('Stoka internal platform admin routes', () => {
     const pool = await createTestPool(true)
     await pool.query("update users set auth_user_id = 'auth-user-johnson' where username = 'jessie'")
     await pool.query("update users set auth_user_id = 'auth-user-admin' where username = 'admin'")
-    const app = createApp({ pool, useMemorySession: true, internalPlatformToken: 'internal-secret' })
+    const app = await createListeningTestServer(createApp({ pool, useMemorySession: true, internalPlatformToken: 'internal-secret' }))
 
     const response = await request(app)
       .put('/internal/platform/users/auth-user-johnson/default-managed-customers')
@@ -223,7 +224,7 @@ describe('Stoka internal platform admin routes', () => {
     const pool = await createTestPool(true)
     await pool.query("update users set auth_user_id = 'auth-user-jessie', role = 'key_account' where username = 'jessie'")
     await pool.query("update users set auth_user_id = 'auth-user-admin' where username = 'admin'")
-    const app = createApp({ pool, useMemorySession: true, internalPlatformToken: 'internal-secret' })
+    const app = await createListeningTestServer(createApp({ pool, useMemorySession: true, internalPlatformToken: 'internal-secret' }))
 
     const response = await request(app)
       .put('/internal/platform/users/auth-user-jessie/permission-overrides')
@@ -289,7 +290,7 @@ describe('Stoka internal platform admin routes', () => {
     const pool = await createTestPool(true)
     await pool.query("update users set auth_user_id = 'auth-user-jessie', role = 'sales_assistant' where username = 'jessie'")
     await pool.query("update users set auth_user_id = 'auth-user-admin' where username = 'admin'")
-    const app = createApp({ pool, useMemorySession: true, internalPlatformToken: 'internal-secret' })
+    const app = await createListeningTestServer(createApp({ pool, useMemorySession: true, internalPlatformToken: 'internal-secret' }))
 
     await request(app)
       .put('/internal/platform/users/auth-user-jessie/permission-overrides')
@@ -332,7 +333,7 @@ describe('Stoka internal platform admin routes', () => {
        select 'UPO-JESSIE-PARAMETERS', id, 'system.parameters.manage', 'allow'
        from users where username = 'jessie'`,
     )
-    const app = createApp({ pool, useMemorySession: true, internalPlatformToken: 'internal-secret' })
+    const app = await createListeningTestServer(createApp({ pool, useMemorySession: true, internalPlatformToken: 'internal-secret' }))
     const jessie = await login(app, 'jessie', TEST_ONLY_PASSWORDS.compatibleUser)
 
     await jessie.get('/api/backups').expect(403)
@@ -343,7 +344,7 @@ describe('Stoka internal platform admin routes', () => {
     const pool = await createTestPool(true)
     await pool.query("update users set auth_user_id = 'auth-user-junyu', role = 'dashboard_viewer' where username = 'junyu'")
     await pool.query("update users set auth_user_id = 'auth-user-admin' where username = 'admin'")
-    const app = createApp({ pool, useMemorySession: true, internalPlatformToken: 'internal-secret' })
+    const app = await createListeningTestServer(createApp({ pool, useMemorySession: true, internalPlatformToken: 'internal-secret' }))
 
     const response = await request(app)
       .get('/internal/platform/users/auth-user-junyu/profile?targetIsPlatformAdmin=true')
@@ -414,7 +415,7 @@ describe('Stoka internal platform admin routes', () => {
     const pool = await createTestPool(true)
     await pool.query("update users set auth_user_id = 'auth-user-johnson' where username = 'johnson'")
     await pool.query("update users set auth_user_id = 'auth-user-admin' where username = 'admin'")
-    const app = createApp({ pool, useMemorySession: true, internalPlatformToken: 'internal-secret' })
+    const app = await createListeningTestServer(createApp({ pool, useMemorySession: true, internalPlatformToken: 'internal-secret' }))
 
     const response = await request(app)
       .put('/internal/platform/users/auth-user-johnson/customer-scope')
@@ -479,7 +480,7 @@ describe('Stoka internal platform admin routes', () => {
     const pool = await createTestPool(true)
     await pool.query("update users set auth_user_id = 'auth-user-jessie' where username = 'jessie'")
     await pool.query("update users set auth_user_id = 'auth-user-admin' where username = 'admin'")
-    const app = createApp({ pool, useMemorySession: true, internalPlatformToken: 'internal-secret' })
+    const app = await createListeningTestServer(createApp({ pool, useMemorySession: true, internalPlatformToken: 'internal-secret' }))
 
     await request(app)
       .put('/internal/platform/users/auth-user-jessie/permission-overrides')

@@ -119,6 +119,16 @@ from:
 /Users/junyu/DevProjects/SC Server Info/tencent cloud 1/trada/trada-deploy.env
 ```
 
+Commit、push 和生产部署是独立动作；commit 不会触发或授权生产部署。只有取得明确生产授权后，才可使用唯一正式入口：
+
+```bash
+npm run deploy:production -- --confirm-production-head "$(git rev-parse HEAD)"
+```
+
+该 launcher 在读取私有部署环境或发起网络操作前校验传入值与完整当前 `HEAD` 完全一致；发布会归档确认提交、校验 launcher/controller 字节，并在传输前再次校验 `HEAD`。这避免误发布，并使发布版本可复现、可审计。下文的备份、锁、回滚、schema 预检和健康检查仍是必要前提，不能由提交或 CI 成功替代。
+
+`.github/workflows/verify.yml` 仅在推送到 GitHub 后为 PR 执行最小权限的 `verify:affected`（精确 PR base），永不部署生产。须另行在 GitHub 配置分支保护，才会成为强制合并门禁。
+
 `scripts/ops/deploy-production.sh` requires `TRADA_PUBLIC_ORIGIN` in that private
 deployment env. Set it to the HTTPS origin only (for example
 `https://example.invalid`, without `/trada`). After the remote deployment and
@@ -236,8 +246,9 @@ absolute remote paths. The rsync destination is remote-shell quoted so spaces,
 apostrophes, and leading-hyphen path components are data rather than options or
 commands. Its local SSH wrapper is outside the archived payload and is never
 uploaded; the remote control script is streamed from that exact archived payload.
-The controller must exist in `HEAD`, and deployment refuses a working-tree copy
-that differs from the archived bytes. An rsync or controller-SSH error attempts
+Both the launcher and controller must exist in the confirmed commit, and deployment
+refuses either working-tree copy when it differs from the archived bytes. An rsync
+or controller-SSH error attempts
 to remove only its unique release-bound incoming tree while the remote deploy
 lock is idle, preserves the original controller exit status, and never races a
 release that has already started. Do not place SSH options or shell fragments in

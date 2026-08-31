@@ -5,7 +5,7 @@ import request from 'supertest'
 import { describe, expect, it, vi } from 'vitest'
 import { createApp } from '../../server/createApp'
 import { createTestPool } from '../fixtures/testDb'
-import { createSeededTestApp } from '../fixtures/testApp'
+import { createListeningTestServer, createSeededTestApp } from '../fixtures/testApp'
 
 function authBridgeToken(
   payload: { username: string; target: 'formdesk' | 'stoka'; exp: number },
@@ -22,6 +22,10 @@ function decodeAuthBridgePayload(token: string): { username: string; target: str
     target: string
     exp: number
   }
+}
+
+async function createTestApp(options: Parameters<typeof createApp>[0]) {
+  return createListeningTestServer(createApp(options))
 }
 
 describe('auth', () => {
@@ -60,7 +64,7 @@ describe('auth', () => {
 
   it('issues and accepts authenticated bridge login tokens', async () => {
     const pool = await createTestPool(true)
-    const app = createApp({ authBridgeSecret: 'test-bridge-secret', pool, useMemorySession: true })
+    const app = await createTestApp({ authBridgeSecret: 'test-bridge-secret', pool, useMemorySession: true })
     const agent = request.agent(app)
 
     await agent.post('/api/auth/login').send({ username: 'junyu', password: TEST_ONLY_PASSWORDS.compatibleUser }).expect(200)
@@ -89,7 +93,7 @@ describe('auth', () => {
 
   it('rejects unauthenticated and wrong-target bridge requests', async () => {
     const pool = await createTestPool(true)
-    const app = createApp({ authBridgeSecret: 'test-bridge-secret', pool, useMemorySession: true })
+    const app = await createTestApp({ authBridgeSecret: 'test-bridge-secret', pool, useMemorySession: true })
 
     await request(app).get('/api/auth/switch-token?target=formdesk').expect(401)
     await request(app)
@@ -106,7 +110,7 @@ describe('auth', () => {
 
   it('rejects expired, forged, malformed, and unknown-user bridge tokens', async () => {
     const pool = await createTestPool(true)
-    const app = createApp({ authBridgeSecret: 'test-bridge-secret', pool, useMemorySession: true })
+    const app = await createTestApp({ authBridgeSecret: 'test-bridge-secret', pool, useMemorySession: true })
     const expiredToken = authBridgeToken({
       exp: Date.now() - 1,
       target: 'stoka',
@@ -134,7 +138,7 @@ describe('auth', () => {
 
   it('bridge platform auth mode keeps legacy login working when no platform verifier is configured', async () => {
     const pool = await createTestPool(true)
-    const app = createApp({ pool, useMemorySession: true })
+    const app = await createTestApp({ pool, useMemorySession: true })
 
     await request(app)
       .post('/api/auth/login')
@@ -145,7 +149,7 @@ describe('auth', () => {
 
   it('bridge platform auth mode keeps legacy login working when platform verification fails', async () => {
     const pool = await createTestPool(true)
-    const app = createApp({
+    const app = await createTestApp({
       pool,
       useMemorySession: true,
       verifyPlatformAccess: async () => {
@@ -164,7 +168,7 @@ describe('auth', () => {
 
   it('bridge platform auth mode denies a PassAuth session without a Stoka grant on module APIs', async () => {
     const pool = await createTestPool(true)
-    const app = createApp({
+    const app = await createTestApp({
       pool,
       useMemorySession: true,
       platformSessionCookieName: 'passauth_test',
@@ -182,7 +186,7 @@ describe('auth', () => {
 
   it('bridge platform auth mode denies a PassAuth session without a linked local Stoka profile', async () => {
     const pool = await createTestPool(true)
-    const app = createApp({
+    const app = await createTestApp({
       pool,
       useMemorySession: true,
       platformSessionCookieName: 'passauth_test',
@@ -200,7 +204,7 @@ describe('auth', () => {
 
   it('required platform auth mode denies PassAuth sessions without a Stoka grant', async () => {
     const pool = await createTestPool(true)
-    const app = createApp({
+    const app = await createTestApp({
       pool,
       useMemorySession: true,
       platformAuthMode: 'required',
@@ -218,7 +222,7 @@ describe('auth', () => {
   it('treats a PassAuth platform administrator as a locked Stoka administrator', async () => {
     const pool = await createTestPool(true)
     await pool.query("update users set auth_user_id = 'auth-user-junyu', role = 'dashboard_viewer' where username = 'junyu'")
-    const app = createApp({
+    const app = await createTestApp({
       pool,
       useMemorySession: true,
       platformAuthMode: 'required',
@@ -246,7 +250,7 @@ describe('auth', () => {
 
   it('required platform auth mode allows idempotent local logout after the PassAuth cookie is gone', async () => {
     const pool = await createTestPool(true)
-    const app = createApp({
+    const app = await createTestApp({
       pool,
       useMemorySession: true,
       platformAuthMode: 'required',
@@ -265,7 +269,7 @@ describe('auth', () => {
 
   it('required platform auth mode reports untyped PassAuth verifier failures as a sanitized bad gateway', async () => {
     const pool = await createTestPool(true)
-    const app = createApp({
+    const app = await createTestApp({
       pool,
       useMemorySession: true,
       platformAuthMode: 'required',
@@ -291,7 +295,7 @@ describe('auth', () => {
     [504, 'PassAuth 模块访问校验超时'],
   ])('required platform auth mode preserves explicit upstream status %s with safe copy', async (status, expectedMessage) => {
     const pool = await createTestPool(true)
-    const app = createApp({
+    const app = await createTestApp({
       pool,
       useMemorySession: true,
       platformAuthMode: 'required',
@@ -312,7 +316,7 @@ describe('auth', () => {
 
   it('required platform auth mode maps a bare timeout to 504 with sanitized copy', async () => {
     const pool = await createTestPool(true)
-    const app = createApp({
+    const app = await createTestApp({
       pool,
       useMemorySession: true,
       platformAuthMode: 'required',
@@ -333,7 +337,7 @@ describe('auth', () => {
 
   it('recovers browser document navigation to protected Stoka APIs through login', async () => {
     const pool = await createTestPool(true)
-    const app = createApp({
+    const app = await createTestApp({
       pool,
       useMemorySession: true,
       platformAuthMode: 'required',
@@ -359,7 +363,7 @@ describe('auth', () => {
   it('required platform auth mode allows an enabled grant with an active local Stoka profile', async () => {
     const pool = await createTestPool(true)
     await pool.query("update users set auth_user_id = 'auth-user-junyu' where username = 'junyu'")
-    const app = createApp({
+    const app = await createTestApp({
       pool,
       useMemorySession: true,
       platformAuthMode: 'required',
@@ -388,7 +392,7 @@ describe('auth', () => {
       moduleKey: 'stoka' as const,
       username: 'junyu',
     }))
-    const app = createApp({
+    const app = await createTestApp({
       pool,
       useMemorySession: true,
       platformAuthMode: 'required',
@@ -425,7 +429,7 @@ describe('auth', () => {
       moduleKey: 'stoka' as const,
       expiresAt: '2026-05-22T08:30:00.000Z',
     }
-    const app = createApp({
+    const app = await createTestApp({
       pool,
       useMemorySession: true,
       platformAuthMode: 'required',
@@ -452,7 +456,7 @@ describe('auth', () => {
 
   it('required platform auth mode denies username-only local Stoka profile matches', async () => {
     const pool = await createTestPool(true)
-    const app = createApp({
+    const app = await createTestApp({
       pool,
       useMemorySession: true,
       platformAuthMode: 'required',
@@ -472,7 +476,7 @@ describe('auth', () => {
   it('required platform auth mode denies enabled grants when the linked Stoka profile is inactive', async () => {
     const pool = await createTestPool(true)
     await pool.query("update users set auth_user_id = 'auth-user-junyu', status = 'inactive' where username = 'junyu'")
-    const app = createApp({
+    const app = await createTestApp({
       pool,
       useMemorySession: true,
       platformAuthMode: 'required',
@@ -492,7 +496,7 @@ describe('auth', () => {
   it('required platform auth mode denies mismatched Stoka auth_user_id bindings', async () => {
     const pool = await createTestPool(true)
     await pool.query("update users set auth_user_id = 'auth-user-other' where username = 'junyu'")
-    const app = createApp({
+    const app = await createTestApp({
       pool,
       useMemorySession: true,
       platformAuthMode: 'required',
@@ -509,7 +513,7 @@ describe('auth', () => {
 
   it('rejects invalid switch-token targets', async () => {
     const pool = await createTestPool(true)
-    const app = createApp({ authBridgeSecret: 'test-bridge-secret', pool, useMemorySession: true })
+    const app = await createTestApp({ authBridgeSecret: 'test-bridge-secret', pool, useMemorySession: true })
     const agent = request.agent(app)
 
     await agent.post('/api/auth/login').send({ username: 'junyu', password: TEST_ONLY_PASSWORDS.compatibleUser }).expect(200)

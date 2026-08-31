@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { createApp } from '../../server/createApp'
 import type { TransactionCapable, TransactionClient } from '../../server/shared/types'
 import { createSnapshotCapableTestPool } from '../fixtures/testDb'
-import { createSeededTestApp } from '../fixtures/testApp'
+import { createListeningTestServer, createSeededTestApp } from '../fixtures/testApp'
 
 async function loginAdmin(app: Parameters<typeof request.agent>[0]) {
   const agent = request.agent(app)
@@ -131,8 +131,8 @@ describe('parameters api', () => {
         }
       },
     }
-    const app = createApp({ pool: transactionPool, useMemorySession: true })
-    const agent = await loginAdmin(app)
+    const server = await createListeningTestServer(createApp({ pool: transactionPool, useMemorySession: true }))
+    const agent = await loginAdmin(server)
 
     await agent.patch('/api/parameters/customs_days').send({ value: 8 }).expect(500)
 
@@ -172,8 +172,8 @@ describe('parameters api', () => {
         },
       }),
     }
-    const app = createApp({ pool: transactionPool, useMemorySession: true })
-    const agent = await loginAdmin(app)
+    const server = await createListeningTestServer(createApp({ pool: transactionPool, useMemorySession: true }))
+    const agent = await loginAdmin(server)
 
     const response = await agent.patch('/api/parameters/customs_days').send({ value: 8 }).expect(500)
 

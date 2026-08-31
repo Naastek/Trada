@@ -9,11 +9,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { createApp } from './createApp'
 import { createRepository, type Repository } from './repository'
+import { createTestServerRegistry, type TestServerRegistry } from './testServer'
 import { todayInputValue } from '../shared/draftModel'
 import type { DraftFormValues } from '../shared/types'
 
 let tempDir = ''
 let repository: Repository
+let testServers: TestServerRegistry
 const adminUsername = 'junyu'
 
 function initialPasswordFor(username: string): string {
@@ -22,6 +24,10 @@ function initialPasswordFor(username: string): string {
 
 function createTestRepository(sqlitePath: string): Repository {
   return createRepository({ sqlitePath, initialPasswordProvider: initialPasswordFor })
+}
+
+async function createTestApp(...args: Parameters<typeof createApp>) {
+  return testServers.listen(createApp(...args))
 }
 
 function legacyPasswordHash(password: string): string {
@@ -99,16 +105,18 @@ function buildExportDraft(overrides: Partial<DraftFormValues> = {}): DraftFormVa
 beforeEach(async () => {
   tempDir = await mkdtemp(join(tmpdir(), 'formdesk-'))
   repository = createTestRepository(join(tempDir, 'test.sqlite'))
+  testServers = createTestServerRegistry()
 })
 
 afterEach(async () => {
+  await testServers.closeAll()
   repository.close()
   await rm(tempDir, { recursive: true, force: true })
 })
 
 describe('createApp', () => {
   it('issues and accepts authenticated bridge login tokens', async () => {
-    const app = createApp(repository, {
+    const app = await createTestApp(repository, {
       authBridgeSecret: 'test-bridge-secret',
       sessionCookieName: 'test_session',
     })
@@ -142,7 +150,7 @@ describe('createApp', () => {
   })
 
   it('rejects unauthenticated and wrong-target bridge requests', async () => {
-    const app = createApp(repository, {
+    const app = await createTestApp(repository, {
       authBridgeSecret: 'test-bridge-secret',
       sessionCookieName: 'test_session',
     })
@@ -161,7 +169,7 @@ describe('createApp', () => {
   })
 
   it('rejects expired, forged, malformed, and unknown-user bridge tokens', async () => {
-    const app = createApp(repository, {
+    const app = await createTestApp(repository, {
       authBridgeSecret: 'test-bridge-secret',
       sessionCookieName: 'test_session',
     })
@@ -192,7 +200,7 @@ describe('createApp', () => {
   })
 
   it('bridge platform auth mode keeps legacy login working when no platform verifier is configured', async () => {
-    const app = createApp(repository, { sessionCookieName: 'test_session' })
+    const app = await createTestApp(repository, { sessionCookieName: 'test_session' })
 
     await request(app)
       .post('/api/auth/login')
@@ -202,7 +210,7 @@ describe('createApp', () => {
   })
 
   it('bridge platform auth mode keeps legacy login working when platform verification fails', async () => {
-    const app = createApp(repository, {
+    const app = await createTestApp(repository, {
       sessionCookieName: 'test_session',
       verifyPlatformAccess: async () => {
         const error = new Error('stale PassAuth session')
@@ -219,7 +227,7 @@ describe('createApp', () => {
   })
 
   it('bridge platform auth mode denies a PassAuth session without a FormDesk grant on module APIs', async () => {
-    const app = createApp(repository, {
+    const app = await createTestApp(repository, {
       sessionCookieName: 'test_session',
       platformSessionCookieName: 'passauth_test',
       verifyPlatformAccess: async () => {
@@ -235,7 +243,7 @@ describe('createApp', () => {
   })
 
   it('bridge platform auth mode denies a PassAuth session without a linked local FormDesk profile', async () => {
-    const app = createApp(repository, {
+    const app = await createTestApp(repository, {
       sessionCookieName: 'test_session',
       platformSessionCookieName: 'passauth_test',
       verifyPlatformAccess: async () => ({
@@ -251,7 +259,7 @@ describe('createApp', () => {
   })
 
   it('required platform auth mode denies PassAuth sessions without a FormDesk grant', async () => {
-    const app = createApp(repository, {
+    const app = await createTestApp(repository, {
       platformAuthMode: 'required',
       platformSessionCookieName: 'passauth_test',
       verifyPlatformAccess: async () => {
@@ -268,7 +276,7 @@ describe('createApp', () => {
     const verifyPlatformAccess = vi.fn(async () => {
       throw Object.assign(new Error('stale PassAuth session'), { status: 401 })
     })
-    const app = createApp(repository, {
+    const app = await createTestApp(repository, {
       platformAuthMode: 'required',
       sessionCookieName: 'test_session',
       platformSessionCookieName: 'passauth_test',
@@ -296,7 +304,7 @@ describe('createApp', () => {
 
   it('treats malformed percent-encoded session cookies as absent instead of returning 500', async () => {
     const verifyPlatformAccess = vi.fn()
-    const app = createApp(repository, {
+    const app = await createTestApp(repository, {
       platformAuthMode: 'required',
       sessionCookieName: 'test_session',
       platformSessionCookieName: 'passauth_test',
@@ -311,7 +319,7 @@ describe('createApp', () => {
   })
 
   it('maps PassAuth verifier network and timeout failures to gateway statuses', async () => {
-    const networkApp = createApp(repository, {
+    const networkApp = await createTestApp(repository, {
       platformAuthMode: 'required',
       platformSessionCookieName: 'passauth_test',
       verifyPlatformAccess: async () => {
@@ -324,7 +332,7 @@ describe('createApp', () => {
       .set('Cookie', 'passauth_test=session-token')
       .expect(502)
 
-    const timeoutApp = createApp(repository, {
+    const timeoutApp = await createTestApp(repository, {
       platformAuthMode: 'required',
       platformSessionCookieName: 'passauth_test',
       verifyPlatformAccess: async () => {
@@ -339,7 +347,7 @@ describe('createApp', () => {
   })
 
   it('recovers browser document navigation to protected FormDesk APIs through login', async () => {
-    const app = createApp(repository, {
+    const app = await createTestApp(repository, {
       platformAuthMode: 'required',
       platformSessionCookieName: 'passauth_test',
       verifyPlatformAccess: async () => {
@@ -362,7 +370,7 @@ describe('createApp', () => {
 
   it('required platform auth mode allows an enabled grant with a local FormDesk profile', async () => {
     setFormDeskAuthUserId(adminUsername, 'auth-user-junyu')
-    const app = createApp(repository, {
+    const app = await createTestApp(repository, {
       platformAuthMode: 'required',
       platformSessionCookieName: 'passauth_test',
       verifyPlatformAccess: async () => ({
@@ -381,7 +389,7 @@ describe('createApp', () => {
 
   it('enforces FormDesk permission overrides before protected API writes', async () => {
     setFormDeskAuthUserId('jessie', 'auth-user-jessie')
-    const app = createApp(repository, {
+    const app = await createTestApp(repository, {
       internalPlatformToken: 'internal-secret',
       sessionCookieName: 'test_session',
     })
@@ -416,7 +424,7 @@ describe('createApp', () => {
 
   it('requires page permissions before direct FormDesk page API access', async () => {
     setFormDeskAuthUserId('jessie', 'auth-user-jessie')
-    const app = createApp(repository, {
+    const app = await createTestApp(repository, {
       internalPlatformToken: 'internal-secret',
       sessionCookieName: 'test_session',
     })
@@ -452,7 +460,7 @@ describe('createApp', () => {
 
   it('filters bootstrap master data and signing presets by effective read permissions', async () => {
     setFormDeskAuthUserId('jessie', 'auth-user-jessie')
-    const app = createApp(repository, {
+    const app = await createTestApp(repository, {
       internalPlatformToken: 'internal-secret',
       sessionCookieName: 'test_session',
     })
@@ -484,7 +492,7 @@ describe('createApp', () => {
 
   it('gives PassAuth platform administrators locked FormDesk administrator access', async () => {
     setFormDeskAuthUserId('jessie', 'auth-user-jessie')
-    const app = createApp(repository, {
+    const app = await createTestApp(repository, {
       platformAuthMode: 'required',
       platformSessionCookieName: 'passauth_test',
       internalPlatformToken: 'internal-secret',
@@ -552,7 +560,7 @@ describe('createApp', () => {
       moduleKey: 'formdesk' as const,
       username: adminUsername,
     }))
-    const app = createApp(repository, {
+    const app = await createTestApp(repository, {
       platformAuthMode: 'required',
       platformSessionCookieName: 'passauth_test',
       verifyPlatformAccess,
@@ -586,7 +594,7 @@ describe('createApp', () => {
       moduleKey: 'formdesk' as const,
       expiresAt: '2026-05-22T08:30:00.000Z',
     }
-    const app = createApp(repository, {
+    const app = await createTestApp(repository, {
       platformAuthMode: 'required',
       platformSessionCookieName: 'passauth_test',
       verifyPlatformAccess: async () => ({
@@ -611,7 +619,7 @@ describe('createApp', () => {
 
   it('required platform auth mode retires local account lifecycle while keeping own signature editable', async () => {
     setFormDeskAuthUserId(adminUsername, 'auth-user-junyu')
-    const app = createApp(repository, {
+    const app = await createTestApp(repository, {
       platformAuthMode: 'required',
       platformSessionCookieName: 'passauth_test',
       verifyPlatformAccess: async () => ({
@@ -655,7 +663,7 @@ describe('createApp', () => {
 
   it('does not persist a platform administrator effective role while updating their signature', async () => {
     setFormDeskAuthUserId('jessie', 'auth-user-jessie')
-    const app = createApp(repository, {
+    const app = await createTestApp(repository, {
       platformAuthMode: 'required',
       platformSessionCookieName: 'passauth_test',
       verifyPlatformAccess: async () => ({
@@ -680,7 +688,7 @@ describe('createApp', () => {
   })
 
   it('required platform auth mode denies username-only local FormDesk profile matches', async () => {
-    const app = createApp(repository, {
+    const app = await createTestApp(repository, {
       platformAuthMode: 'required',
       platformSessionCookieName: 'passauth_test',
       verifyPlatformAccess: async () => ({
@@ -697,7 +705,7 @@ describe('createApp', () => {
 
   it('required platform auth mode denies mismatched FormDesk auth_user_id bindings', async () => {
     setFormDeskAuthUserId(adminUsername, 'auth-user-other')
-    const app = createApp(repository, {
+    const app = await createTestApp(repository, {
       platformAuthMode: 'required',
       platformSessionCookieName: 'passauth_test',
       verifyPlatformAccess: async () => ({
@@ -711,7 +719,7 @@ describe('createApp', () => {
   })
 
   it('rejects invalid switch-token targets', async () => {
-    const app = createApp(repository, {
+    const app = await createTestApp(repository, {
       authBridgeSecret: 'test-bridge-secret',
       sessionCookieName: 'test_session',
     })
@@ -722,7 +730,7 @@ describe('createApp', () => {
   })
 
   it('exposes a lightweight current-user endpoint for session keepalive', async () => {
-    const app = createApp(repository, { sessionCookieName: 'test_session' })
+    const app = await createTestApp(repository, { sessionCookieName: 'test_session' })
 
     await request(app).get('/api/me').expect(401)
 
@@ -736,7 +744,7 @@ describe('createApp', () => {
   })
 
   it('can scope the session cookie path', async () => {
-    const app = createApp(repository, {
+    const app = await createTestApp(repository, {
       sessionCookieName: 'test_session',
       sessionCookiePath: '/formdesk',
     })
@@ -750,7 +758,7 @@ describe('createApp', () => {
   })
 
   it('does not reflect credentialed CORS origins', async () => {
-    const app = createApp(repository, { sessionCookieName: 'test_session' })
+    const app = await createTestApp(repository, { sessionCookieName: 'test_session' })
     const response = await request(app)
       .get('/api/bootstrap')
       .set('Origin', 'https://example.invalid')
@@ -761,14 +769,14 @@ describe('createApp', () => {
   })
 
   it('adds server timing for api requests', async () => {
-    const app = createApp(repository, { sessionCookieName: 'test_session' })
+    const app = await createTestApp(repository, { sessionCookieName: 'test_session' })
     const response = await request(app).get('/api/bootstrap').expect(401)
 
     expect(response.headers['server-timing']).toMatch(/app;dur=\d+\.\d/)
   })
 
   it('adds server timing for malformed api json requests', async () => {
-    const app = createApp(repository, { sessionCookieName: 'test_session' })
+    const app = await createTestApp(repository, { sessionCookieName: 'test_session' })
     const response = await request(app)
       .post('/api/auth/login')
       .set('Content-Type', 'application/json')
@@ -779,7 +787,7 @@ describe('createApp', () => {
   })
 
   it('returns 304 for unchanged bootstrap and a new ETag after bootstrap data changes', async () => {
-    const app = createApp(repository, { sessionCookieName: 'test_session' })
+    const app = await createTestApp(repository, { sessionCookieName: 'test_session' })
     const agent = request.agent(app)
 
     await agent.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) }).expect(200)
@@ -811,7 +819,7 @@ describe('createApp', () => {
 
   it('changes bootstrap ETag when startup detects externally modified bootstrap data without rewriting it', async () => {
     const sqlitePath = join(tempDir, 'test.sqlite')
-    const app = createApp(repository, { sessionCookieName: 'test_session' })
+    const app = await createTestApp(repository, { sessionCookieName: 'test_session' })
     const agent = request.agent(app)
 
     await agent.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) }).expect(200)
@@ -846,7 +854,7 @@ describe('createApp', () => {
       }),
     )
 
-    const repairedApp = createApp(repository, { sessionCookieName: 'test_session' })
+    const repairedApp = await createTestApp(repository, { sessionCookieName: 'test_session' })
     const repairedAgent = request.agent(repairedApp)
 
     await repairedAgent
@@ -860,7 +868,7 @@ describe('createApp', () => {
 
   it('keeps bootstrap data version and ETag stable across no-op repository restarts', async () => {
     const sqlitePath = join(tempDir, 'test.sqlite')
-    const app = createApp(repository, { sessionCookieName: 'test_session' })
+    const app = await createTestApp(repository, { sessionCookieName: 'test_session' })
     const agent = request.agent(app)
 
     await agent.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) }).expect(200)
@@ -871,7 +879,7 @@ describe('createApp', () => {
     repository.close()
     repository = createTestRepository(sqlitePath)
 
-    const restartedApp = createApp(repository, { sessionCookieName: 'test_session' })
+    const restartedApp = await createTestApp(repository, { sessionCookieName: 'test_session' })
     const restartedAgent = request.agent(restartedApp)
 
     await restartedAgent
@@ -1054,7 +1062,7 @@ describe('createApp', () => {
     db.close()
 
     repository = createTestRepository(sqlitePath)
-    const app = createApp(repository, { sessionCookieName: 'test_session' })
+    const app = await createTestApp(repository, { sessionCookieName: 'test_session' })
 
     expect(repository.getUserByUsername('admin')).toMatchObject({ id: 'user-admin', username: 'admin' })
     expect(repository.getUserByUsername(adminUsername)).toBeNull()
@@ -1093,7 +1101,7 @@ describe('createApp', () => {
     db.close()
 
     repository = createTestRepository(sqlitePath)
-    const app = createApp(repository, { sessionCookieName: 'test_session' })
+    const app = await createTestApp(repository, { sessionCookieName: 'test_session' })
 
     for (const username of [adminUsername, 'jessie', 'lizizhao']) {
       await request(app).post('/api/auth/login').send({ username, password: 'admin123' }).expect(401)
@@ -1105,7 +1113,7 @@ describe('createApp', () => {
   })
 
   it('requires login, then exposes deletable shared master data including contracts', async () => {
-    const app = createApp(repository, { sessionCookieName: 'test_session' })
+    const app = await createTestApp(repository, { sessionCookieName: 'test_session' })
     const anonymous = await request(app).get('/api/bootstrap')
 
     expect(anonymous.status).toBe(401)
@@ -1241,7 +1249,7 @@ describe('createApp', () => {
   })
 
   it('binds operator defaults and customer data to permissions while exposing only scoped warehouses', async () => {
-    const app = createApp(repository, { sessionCookieName: 'test_session' })
+    const app = await createTestApp(repository, { sessionCookieName: 'test_session' })
     const adminUser = repository.getUserByUsername(adminUsername)
     const tastientCustomer = repository
       .listMasterData(adminUser ?? undefined)
@@ -1338,7 +1346,7 @@ describe('createApp', () => {
   })
 
   it('scopes signature presets to their owner, including admins', async () => {
-    const app = createApp(repository, { sessionCookieName: 'test_session' })
+    const app = await createTestApp(repository, { sessionCookieName: 'test_session' })
     const admin = request.agent(app)
     await admin.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) }).expect(200)
     const users = repository.listUsers()
@@ -1449,7 +1457,7 @@ describe('createApp', () => {
   })
 
   it('keeps renamed admin accounts scoped to their own signature', async () => {
-    const app = createApp(repository, { sessionCookieName: 'test_session' })
+    const app = await createTestApp(repository, { sessionCookieName: 'test_session' })
     const admin = request.agent(app)
     await admin.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) }).expect(200)
     const users = repository.listUsers()
@@ -1474,7 +1482,7 @@ describe('createApp', () => {
   })
 
   it('binds contracts to customers and filters them by account permissions', async () => {
-    const app = createApp(repository, { sessionCookieName: 'test_session' })
+    const app = await createTestApp(repository, { sessionCookieName: 'test_session' })
     const admin = request.agent(app)
     await admin.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) })
     const bootstrap = await admin.get('/api/bootstrap')
@@ -1527,7 +1535,7 @@ describe('createApp', () => {
   })
 
   it('lets an operator create a customer that is visible to themselves and admins only by default', async () => {
-    const app = createApp(repository, { sessionCookieName: 'test_session' })
+    const app = await createTestApp(repository, { sessionCookieName: 'test_session' })
     const admin = request.agent(app)
     await admin.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) }).expect(200)
     const bootstrap = await admin.get('/api/bootstrap').expect(200)
@@ -1590,7 +1598,7 @@ describe('createApp', () => {
   })
 
   it('rejects same-name customers and tells operators to request admin permission', async () => {
-    const app = createApp(repository, { sessionCookieName: 'test_session' })
+    const app = await createTestApp(repository, { sessionCookieName: 'test_session' })
     repository.createUser({
       username: 'operator-a',
       name: '操作员A',
@@ -1645,7 +1653,7 @@ describe('createApp', () => {
   })
 
   it('lets admins assign a customer to FormDesk users from the customer page permissions API', async () => {
-    const app = createApp(repository, { sessionCookieName: 'test_session' })
+    const app = await createTestApp(repository, { sessionCookieName: 'test_session' })
     const admin = request.agent(app)
     await admin.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) }).expect(200)
     const bootstrap = await admin.get('/api/bootstrap').expect(200)
@@ -1685,7 +1693,7 @@ describe('createApp', () => {
       { authUserId: 'auth-jessie', username: 'jessie', name: 'Jessie PassAuth' },
       { authUserId: 'auth-lizizhao', username: 'lizizhao', name: '李子钊 PassAuth' },
     ]
-    const app = createApp(repository, {
+    const app = await createTestApp(repository, {
       sessionCookieName: 'test_session',
       listAssignableUsers: async () => eligibleAccounts,
     })
@@ -1767,7 +1775,7 @@ describe('createApp', () => {
       moduleKey: 'formdesk' as const,
       expiresAt: '2026-07-20T18:00:00.000Z',
     }
-    const app = createApp(repository, {
+    const app = await createTestApp(repository, {
       platformAuthMode: 'required',
       platformSessionCookieName: 'passauth_test',
       verifyPlatformAccess: async () => ({
@@ -1804,7 +1812,7 @@ describe('createApp', () => {
   })
 
   it('creates and updates whether a product requires a contract', async () => {
-    const app = createApp(repository, { sessionCookieName: 'test_session' })
+    const app = await createTestApp(repository, { sessionCookieName: 'test_session' })
     const admin = request.agent(app)
     await admin.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) })
 
@@ -1847,7 +1855,7 @@ describe('createApp', () => {
   })
 
   it('stores contract added dates and returns newest contracts first', async () => {
-    const app = createApp(repository, { sessionCookieName: 'test_session' })
+    const app = await createTestApp(repository, { sessionCookieName: 'test_session' })
     const admin = request.agent(app)
     await admin.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) })
     const bootstrap = await admin.get('/api/bootstrap')
@@ -1895,7 +1903,7 @@ describe('createApp', () => {
   })
 
   it('stores customer default pickup and delivery service companies', async () => {
-    const app = createApp(repository, { sessionCookieName: 'test_session' })
+    const app = await createTestApp(repository, { sessionCookieName: 'test_session' })
     const agent = request.agent(app)
     await agent.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) }).expect(200)
 
@@ -1946,7 +1954,7 @@ describe('createApp', () => {
     db.close()
     repository = createTestRepository(sqlitePath)
 
-    const app = createApp(repository, { sessionCookieName: 'test_session' })
+    const app = await createTestApp(repository, { sessionCookieName: 'test_session' })
     const jessie = request.agent(app)
     await jessie.post('/api/auth/login').send({ username: 'jessie', password: initialPasswordFor('jessie') })
 
@@ -1956,7 +1964,7 @@ describe('createApp', () => {
   })
 
   it('retires public local account lifecycle APIs while keeping own signature editable', async () => {
-    const app = createApp(repository, { sessionCookieName: 'test_session' })
+    const app = await createTestApp(repository, { sessionCookieName: 'test_session' })
     const admin = request.agent(app)
     await admin.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) })
     const jessie = repository.listUsers().find((user) => user.username === 'jessie')
@@ -1989,7 +1997,7 @@ describe('createApp', () => {
   })
 
   it('keeps different users logged in while limiting each account to one session', async () => {
-    const app = createApp(repository, { sessionCookieName: 'test_session' })
+    const app = await createTestApp(repository, { sessionCookieName: 'test_session' })
     const firstAdminDevice = request.agent(app)
     const secondAdminDevice = request.agent(app)
     const jessieDevice = request.agent(app)
@@ -2018,7 +2026,7 @@ describe('createApp', () => {
   })
 
   it('uses explicit local roles without exposing account simulation', async () => {
-    const app = createApp(repository, { sessionCookieName: 'test_session' })
+    const app = await createTestApp(repository, { sessionCookieName: 'test_session' })
     const admin = request.agent(app)
     await admin.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) }).expect(200)
 
@@ -2038,7 +2046,7 @@ describe('createApp', () => {
   })
 
   it('keeps bootstrap ETag unchanged after rejected account simulation', async () => {
-    const app = createApp(repository, { sessionCookieName: 'test_session' })
+    const app = await createTestApp(repository, { sessionCookieName: 'test_session' })
     const admin = request.agent(app)
 
     await admin.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) }).expect(200)
@@ -2060,7 +2068,7 @@ describe('createApp', () => {
 
 
   it('stores shared signing presets for stamps', async () => {
-    const app = createApp(repository, { sessionCookieName: 'test_session' })
+    const app = await createTestApp(repository, { sessionCookieName: 'test_session' })
     const agent = request.agent(app)
     await agent.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) })
     const bootstrap = await agent.get('/api/bootstrap')
@@ -2121,7 +2129,7 @@ describe('createApp', () => {
   })
 
   it('manages a subject stamp atomically from subject create and edit', async () => {
-    const app = createApp(repository, { sessionCookieName: 'test_session' })
+    const app = await createTestApp(repository, { sessionCookieName: 'test_session' })
     const agent = request.agent(app)
     await agent.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) })
 
@@ -2189,7 +2197,7 @@ describe('createApp', () => {
   })
 
   it('stores default signing layer geometry with signing presets', async () => {
-    const app = createApp(repository, { sessionCookieName: 'test_session' })
+    const app = await createTestApp(repository, { sessionCookieName: 'test_session' })
     const agent = request.agent(app)
     await agent.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) })
 
@@ -2224,7 +2232,7 @@ describe('createApp', () => {
 
   it('exports a temporary PDF without exposing document history routes', async () => {
     const renderPdf = vi.fn(async () => Buffer.from('%PDF-1.4 fake'))
-    const app = createApp(repository, { renderPdf, sessionCookieName: 'test_session' })
+    const app = await createTestApp(repository, { renderPdf, sessionCookieName: 'test_session' })
     const agent = request.agent(app)
     await agent.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) })
     const bootstrap = await agent.get('/api/bootstrap')
@@ -2301,7 +2309,7 @@ describe('createApp', () => {
 
   it('enforces product contract requirements on the PDF export API', async () => {
     const renderPdf = vi.fn(async () => Buffer.from('%PDF-1.4 fake'))
-    const app = createApp(repository, { renderPdf, sessionCookieName: 'test_session' })
+    const app = await createTestApp(repository, { renderPdf, sessionCookieName: 'test_session' })
     const agent = request.agent(app)
     await agent.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) })
     const noContractProduct = repository.createRecord('products', {
@@ -2363,7 +2371,7 @@ describe('createApp', () => {
 
   it('names pickup PDF exports with document type, service company short name, origin, and pickup date', async () => {
     const renderPdf = vi.fn(async () => Buffer.from('%PDF-1.4 fake'))
-    const app = createApp(repository, { renderPdf, sessionCookieName: 'test_session' })
+    const app = await createTestApp(repository, { renderPdf, sessionCookieName: 'test_session' })
     const agent = request.agent(app)
     await agent.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) })
 
@@ -2380,7 +2388,7 @@ describe('createApp', () => {
 
   it('names delivery PDF exports with document type, service company short name, destination, and arrival date', async () => {
     const renderPdf = vi.fn(async () => Buffer.from('%PDF-1.4 fake'))
-    const app = createApp(repository, { renderPdf, sessionCookieName: 'test_session' })
+    const app = await createTestApp(repository, { renderPdf, sessionCookieName: 'test_session' })
     const agent = request.agent(app)
     await agent.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) })
 
@@ -2397,7 +2405,7 @@ describe('createApp', () => {
 
   it('exports same-destination delivery PDFs with distinct indexed vehicle filenames', async () => {
     const renderPdf = vi.fn(async () => Buffer.from('%PDF-1.4 fake'))
-    const app = createApp(repository, { renderPdf, sessionCookieName: 'test_session' })
+    const app = await createTestApp(repository, { renderPdf, sessionCookieName: 'test_session' })
     const agent = request.agent(app)
     await agent.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) })
 
@@ -2493,7 +2501,7 @@ describe('createApp', () => {
 
   it('does not expose the retired ZIP bundle export route', async () => {
     const renderPdf = vi.fn(async () => Buffer.from('%PDF-1.4 fake'))
-    const app = createApp(repository, { renderPdf, sessionCookieName: 'test_session' })
+    const app = await createTestApp(repository, { renderPdf, sessionCookieName: 'test_session' })
     const agent = request.agent(app)
     await agent.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) })
 
@@ -2507,7 +2515,7 @@ describe('createApp', () => {
 
   it('bounds and sanitizes an indexed delivery vehicle segment in the export filename', async () => {
     const renderPdf = vi.fn(async () => Buffer.from('%PDF-1.4 fake'))
-    const app = createApp(repository, { renderPdf, sessionCookieName: 'test_session' })
+    const app = await createTestApp(repository, { renderPdf, sessionCookieName: 'test_session' })
     const agent = request.agent(app)
     await agent.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) })
 
@@ -2554,7 +2562,7 @@ describe('createApp', () => {
 
   it('sanitizes export PDF filename parts and uses fallbacks for missing parts', async () => {
     const renderPdf = vi.fn(async () => Buffer.from('%PDF-1.4 fake'))
-    const app = createApp(repository, { renderPdf, sessionCookieName: 'test_session' })
+    const app = await createTestApp(repository, { renderPdf, sessionCookieName: 'test_session' })
     const agent = request.agent(app)
     await agent.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) })
 
@@ -2574,7 +2582,7 @@ describe('createApp', () => {
 
   it('applies service-company linked stamp presets during temporary PDF export', async () => {
     const renderPdf = vi.fn(async () => Buffer.from('%PDF-1.4 fake'))
-    const app = createApp(repository, { renderPdf, sessionCookieName: 'test_session' })
+    const app = await createTestApp(repository, { renderPdf, sessionCookieName: 'test_session' })
     const agent = request.agent(app)
     await agent.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) })
     const bootstrap = await agent.get('/api/bootstrap')
@@ -2645,7 +2653,7 @@ describe('createApp', () => {
 
   it('applies the logged-in account signature during temporary PDF export', async () => {
     const renderPdf = vi.fn(async () => Buffer.from('%PDF-1.4 fake'))
-    const app = createApp(repository, { renderPdf, sessionCookieName: 'test_session' })
+    const app = await createTestApp(repository, { renderPdf, sessionCookieName: 'test_session' })
     const agent = request.agent(app)
     await agent.post('/api/auth/login').send({ username: 'lizizhao', password: initialPasswordFor('lizizhao') })
     const bootstrap = await agent.get('/api/bootstrap')

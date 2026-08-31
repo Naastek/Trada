@@ -124,9 +124,14 @@ npm run check:boundaries
 npm run build
 npm run lint
 npm run test
+npm run deploy:production -- --confirm-production-head "$(git rev-parse HEAD)"
 ```
 
 `npm run build` 和 `npm run test` 都会执行架构门禁；架构敏感改动仍应先单独运行 `npm run verify:architecture`，以便更快定位 manifest、生成产物或依赖边界问题。
+
+提交、push 和生产部署是独立动作：commit 不会触发或授权生产部署。只有在获得明确生产授权后，才使用上述唯一正式部署命令；它要求确认值与完整当前 `HEAD` 完全一致，并在读取私有环境或发起网络操作前拒绝不匹配的版本。部署会归档确认提交、校验 launcher/controller 字节并在传输前重查 `HEAD`，使发布版本可复现、可审计；既有备份、锁、回滚和健康检查仍会执行。
+
+仓库包含 `.github/workflows/verify.yml`：PR 中以最小权限按精确 PR base 执行 `verify:affected`，从不部署生产。该工作流只有推送到 GitHub 后才会运行；还需在 GitHub 配置分支保护，才会成为强制合并门禁。
 
 应用目录命令：
 

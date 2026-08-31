@@ -6,6 +6,7 @@ import { createApp } from '../../server/createApp'
 import type { Queryable, TransactionCapable, TransactionClient } from '../../server/shared/types'
 import { createTestPool } from '../fixtures/testDb'
 import { TEST_ONLY_PASSWORDS } from '../fixtures/testCredentials'
+import { createListeningTestServer } from '../fixtures/testApp'
 
 async function loginScopedUser(app: Parameters<typeof request.agent>[0]) {
   const agent = request.agent(app)
@@ -62,7 +63,7 @@ describe('customer-order transactional customer scope', () => {
     const { base, pool } = await scopedPool(async (client) => {
       await client.query("update user_customer_scopes set customer_id = 'CUST-002' where user_id = 'USER-JOHNSON'")
     })
-    const agent = await loginScopedUser(createApp({ pool, useMemorySession: true }))
+    const agent = await loginScopedUser(await createListeningTestServer(createApp({ pool, useMemorySession: true })))
 
     await agent.post('/api/customer-orders').send({
       id: 'ORDER-SCOPE-CREATE-RACE', customerId: 'CUST-001', warehouseId: 'WH-001', productId: 'SKU-001',
@@ -76,7 +77,7 @@ describe('customer-order transactional customer scope', () => {
     const { base, pool } = await scopedPool(async (client) => {
       await client.query("update user_customer_scopes set customer_id = 'CUST-002' where user_id = 'USER-JOHNSON'")
     })
-    const agent = await loginScopedUser(createApp({ pool, useMemorySession: true }))
+    const agent = await loginScopedUser(await createListeningTestServer(createApp({ pool, useMemorySession: true })))
 
     await agent
       .post('/api/customer-orders/import/confirm?customerId=CUST-001')
@@ -93,7 +94,7 @@ describe('customer-order transactional customer scope', () => {
       )
     })
     await insertOrder(base, 'ORDER-SCOPE-UPDATE-RACE')
-    const agent = await loginScopedUser(createApp({ pool, useMemorySession: true }))
+    const agent = await loginScopedUser(await createListeningTestServer(createApp({ pool, useMemorySession: true })))
 
     await agent.patch('/api/customer-orders/ORDER-SCOPE-UPDATE-RACE').send({ remark: '越权修改' }).expect(403)
 
@@ -111,7 +112,7 @@ describe('customer-order transactional customer scope', () => {
       await client.query("update actual_pickups set customer_id = 'CUST-002' where id = 'ORDER-SCOPE-DELETE-RACE'")
     })
     await insertOrder(base, 'ORDER-SCOPE-DELETE-RACE')
-    const agent = await loginScopedUser(createApp({ pool, useMemorySession: true }))
+    const agent = await loginScopedUser(await createListeningTestServer(createApp({ pool, useMemorySession: true })))
 
     await requestDelete(agent).expect(403)
 

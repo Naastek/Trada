@@ -4,6 +4,7 @@ import request from 'supertest'
 import { describe, expect, it } from 'vitest'
 
 import { schemaSql } from '../db/schemaSql'
+import { createListeningTestServer } from '../../tests/fixtures/testApp'
 import { createPlatformAdminRoutes } from './platformAdminRoutes'
 
 async function createTestApp() {
@@ -19,14 +20,15 @@ async function createTestApp() {
   })
   app.use('/internal', createPlatformAdminRoutes('internal-secret'))
 
-  return { app, pool }
+  const server = await createListeningTestServer(app)
+  return { pool, server }
 }
 
 describe('Stoka internal platform admin routes', () => {
   it('allows PassAuth to provision a minimal Stoka profile without owning role or password fields', async () => {
-    const { app, pool } = await createTestApp()
+    const { pool, server } = await createTestApp()
 
-    const response = await request(app)
+    const response = await request(server)
       .put('/internal/platform/users/auth-user-johnson/profile')
       .set('X-Trada-Internal-Token', 'internal-secret')
       .send({
@@ -67,7 +69,7 @@ describe('Stoka internal platform admin routes', () => {
   })
 
   it('updates only PassAuth-owned identity fields when provisioning an existing Stoka profile', async () => {
-    const { app, pool } = await createTestApp()
+    const { pool, server } = await createTestApp()
 
     await pool.query(
       `insert into users (id, username, auth_user_id, display_name, role, password_hash, status)
@@ -75,7 +77,7 @@ describe('Stoka internal platform admin routes', () => {
       ['USER-JOHNSON', 'johnson', 'auth-user-johnson', 'Johnson', 'planner', 'local-hash', 'inactive'],
     )
 
-    await request(app)
+    await request(server)
       .put('/internal/platform/users/auth-user-johnson/profile')
       .set('X-Trada-Internal-Token', 'internal-secret')
       .send({
@@ -103,9 +105,9 @@ describe('Stoka internal platform admin routes', () => {
   })
 
   it('describes shipment planner access to PassAuth as shipment write plus replenishment read-only', async () => {
-    const { app } = await createTestApp()
+    const { server } = await createTestApp()
 
-    const response = await request(app)
+    const response = await request(server)
       .put('/internal/platform/users/auth-user-kpnsg/profile')
       .set('X-Trada-Internal-Token', 'internal-secret')
       .send({
@@ -134,9 +136,9 @@ describe('Stoka internal platform admin routes', () => {
   })
 
   it('returns page permission state through explicit permissions and business-permissions read endpoints', async () => {
-    const { app } = await createTestApp()
+    const { server } = await createTestApp()
 
-    await request(app)
+    await request(server)
       .put('/internal/platform/users/auth-user-jessie/profile')
       .set('X-Trada-Internal-Token', 'internal-secret')
       .send({
@@ -147,7 +149,7 @@ describe('Stoka internal platform admin routes', () => {
       })
       .expect(200)
 
-    const permissions = await request(app)
+    const permissions = await request(server)
       .get('/internal/platform/users/auth-user-jessie/permissions')
       .set('X-Trada-Internal-Token', 'internal-secret')
       .expect(200)
@@ -178,7 +180,7 @@ describe('Stoka internal platform admin routes', () => {
       ]),
     )
 
-    const businessPermissions = await request(app)
+    const businessPermissions = await request(server)
       .get('/internal/platform/users/auth-user-jessie/business-permissions')
       .set('X-Trada-Internal-Token', 'internal-secret')
       .expect(200)

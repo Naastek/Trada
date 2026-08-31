@@ -1,5 +1,6 @@
+import type { Server } from 'node:http'
 import request from 'supertest'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import { MemoryRicherBusinessRepository } from './businessRepository.js'
 import { createTestDeal } from './businessTestFactory.js'
@@ -20,9 +21,64 @@ describe('Richer first vertical business slice', () => {
   let profiles: MemoryProfileRepository
   let productId: string
   let ownEntityId: string
-  const appFor = (actor: RicherActor, apiSettingsStore?: ApiSettingsStore) => createApp({ profileRepository: profiles, businessRepository: repository, documentStorage: storage, apiSettingsStore, auth: { authOverride: actor } })
+  let appServers = new Map<string, Server>()
+  let apiSettingsStoreIds = new WeakMap<object, number>()
+  let nextApiSettingsStoreId = 0
 
-  beforeEach(async () => { repository = new MemoryRicherBusinessRepository(); storage = new MemoryDocumentStorage(); profiles = new MemoryProfileRepository(); await profiles.provision({ authUserId: sales.authUserId, displayName: sales.displayName, defaultRole: 'sales', targetIsPlatformAdmin: false, actor: admin }); const category = await repository.createCategory('工业原料', admin); productId = (await repository.createProduct({ name: '标准原料', categoryId: category.id }, admin)).id; ownEntityId = (await repository.createOwnEntity({ name: '集团交易主体', taxId: 'ENTITY-1' }, admin)).id; repository.audit.length = 0 })
+  const appKey = (actor: RicherActor, apiSettingsStore?: ApiSettingsStore) => {
+    let settingsKey = 'settings:none'
+    if (apiSettingsStore) {
+      let settingsId = apiSettingsStoreIds.get(apiSettingsStore)
+      if (settingsId === undefined) {
+        settingsId = nextApiSettingsStoreId += 1
+        apiSettingsStoreIds.set(apiSettingsStore, settingsId)
+      }
+      settingsKey = `settings:${settingsId}`
+    }
+    return `${JSON.stringify(actor)}:${settingsKey}`
+  }
+
+  const closeServer = async (server: Server) => {
+    if (!server.listening) return
+    await new Promise<void>((resolve, reject) => {
+      server.close((error) => {
+        if (!error || error.code === 'ERR_SERVER_NOT_RUNNING') {
+          resolve()
+          return
+        }
+        reject(error)
+      })
+    })
+  }
+
+  const startAppFor = async (actor: RicherActor, apiSettingsStore?: ApiSettingsStore) => {
+    const key = appKey(actor, apiSettingsStore)
+    const existing = appServers.get(key)
+    if (existing) return existing
+    const server = createApp({ profileRepository: profiles, businessRepository: repository, documentStorage: storage, apiSettingsStore, auth: { authOverride: actor } }).listen(0, '127.0.0.1')
+    appServers.set(key, server)
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const onListening = () => { server.off('error', onError); resolve() }
+        const onError = (error: Error) => { server.off('listening', onListening); reject(error) }
+        server.once('listening', onListening)
+        server.once('error', onError)
+      })
+      return server
+    } catch (error) {
+      appServers.delete(key)
+      await closeServer(server)
+      throw error
+    }
+  }
+  const appFor = (actor: RicherActor, apiSettingsStore?: ApiSettingsStore) => {
+    const server = appServers.get(appKey(actor, apiSettingsStore))
+    if (!server) throw new Error('Test server must be started before making requests')
+    return server
+  }
+
+  beforeEach(async () => { appServers = new Map(); apiSettingsStoreIds = new WeakMap(); nextApiSettingsStoreId = 0; repository = new MemoryRicherBusinessRepository(); storage = new MemoryDocumentStorage(); profiles = new MemoryProfileRepository(); await profiles.provision({ authUserId: sales.authUserId, displayName: sales.displayName, defaultRole: 'sales', targetIsPlatformAdmin: false, actor: admin }); const category = await repository.createCategory('工业原料', admin); productId = (await repository.createProduct({ name: '标准原料', categoryId: category.id }, admin)).id; ownEntityId = (await repository.createOwnEntity({ name: '集团交易主体', taxId: 'ENTITY-1' }, admin)).id; repository.audit.length = 0; await Promise.all([startAppFor(admin), startAppFor(finance), startAppFor(sales), startAppFor(otherSales)]) })
+  afterEach(async () => { const servers = [...appServers.values()]; appServers.clear(); await Promise.all(servers.map(closeServer)) })
 
   async function createDeal() {
     const app = appFor(admin)
@@ -135,9 +191,12 @@ describe('Richer first vertical business slice', () => {
     const second = (await request(appFor(sales)).post('/api/business-portfolios').send({ customerGroupId: customerGroup.id, name: '同集团第二业务组' }).expect(201)).body.businessPortfolio
     expect((await request(appFor(sales)).get('/api/business-portfolios').expect(200)).body.businessPortfolios).toContainEqual(expect.objectContaining({ id: second.id, dealCount: 0, activeDealCount: 0 }))
     expect((await request(appFor(otherSales)).get('/api/business-portfolios').expect(200)).body.businessPortfolios).toEqual([])
-    await request(appFor({ ...sales, permissionKeys: [] })).post('/api/business-portfolios').send({ customerGroupId: customerGroup.id, name: '无权限业务组' }).expect(403, { message: '没有 Richer 业务维护权限' })
+    const noPermissionSales: RicherActor = { ...sales, permissionKeys: [] }
+    const masterDataOnlyFinance: RicherActor = { ...finance, permissionKeys: ['master_data.manage'] }
+    await Promise.all([startAppFor(noPermissionSales), startAppFor(masterDataOnlyFinance)])
+    await request(appFor(noPermissionSales)).post('/api/business-portfolios').send({ customerGroupId: customerGroup.id, name: '无权限业务组' }).expect(403, { message: '没有 Richer 业务维护权限' })
     await request(appFor(sales)).patch(`/api/business-portfolios/${second.id}`).send({ name: '销售越权改名', status: 'active' }).expect(403, { message: '只有 Richer 管理员或财务可以管理业务组' })
-    await request(appFor({ ...finance, permissionKeys: ['master_data.manage'] })).patch(`/api/business-portfolios/${second.id}`).send({ name: '财务无业务权限改名', status: 'active' }).expect(403, { message: '没有 Richer 业务维护权限' })
+    await request(appFor(masterDataOnlyFinance)).patch(`/api/business-portfolios/${second.id}`).send({ name: '财务无业务权限改名', status: 'active' }).expect(403, { message: '没有 Richer 业务维护权限' })
     await request(appFor(otherSales)).patch(`/api/trade-deals/${deal.id}`).send({ businessPortfolioId: second.id }).expect(404)
     const moved = await request(appFor(sales)).patch(`/api/trade-deals/${deal.id}`).send({ businessPortfolioId: second.id }).expect(200)
     expect(moved.body.tradeDeal).toMatchObject({ id: deal.id, customerGroupId: customerGroup.id, businessPortfolioId: second.id, businessPortfolioName: second.name, status: 'active' })
@@ -251,6 +310,7 @@ describe('Richer first vertical business slice', () => {
       ...sales,
       permissionKeys: ['deals.manage'],
     }
+    await startAppFor(dealOnlySales)
     const bootstrap = await request(appFor(dealOnlySales)).get('/api/bootstrap').expect(200)
     expect(bootstrap.body.capabilities).toMatchObject({
       createDeals: true,
@@ -272,6 +332,7 @@ describe('Richer first vertical business slice', () => {
       ...finance,
       permissionKeys: ['master_data.manage'],
     }
+    await startAppFor(financeWithoutSettlement)
     await request(appFor(financeWithoutSettlement))
       .post('/api/settlement-periods')
       .send({})
@@ -287,6 +348,7 @@ describe('Richer first vertical business slice', () => {
       updateQwen: async (input) => { received.push(input); return { ...status, configured: true, enabled: true, source: 'system_settings', updatedAt: '2026-08-12T00:00:00.000Z' } },
       testQwen: async (input) => { received.push(input); return { ok: true, provider: 'qwen', model: input.model, checkedAt: '2026-08-12T00:00:01.000Z' } },
     }
+    await Promise.all([startAppFor(finance, apiSettingsStore), startAppFor(sales, apiSettingsStore), startAppFor(admin, apiSettingsStore)])
     await request(appFor(finance, apiSettingsStore)).get('/api/settings/api').expect(403)
     await request(appFor(sales, apiSettingsStore)).patch('/api/settings/api/qwen').send({ enabled: true, apiKey: 'secret-key-value-1234', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen3.7-plus', timeoutMs: 45_000 }).expect(403)
     const bootstrap = await request(appFor(sales, apiSettingsStore)).get('/api/bootstrap').expect(200)

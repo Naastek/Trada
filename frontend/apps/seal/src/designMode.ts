@@ -272,7 +272,7 @@ function svgResponse(svg: string) {
 }
 
 function pdfResponse() {
-  return new Response(new Blob([designPdf], { type: 'application/pdf' }), {
+  return new Response(new TextEncoder().encode(designPdf), {
     status: 200,
     headers: { 'Content-Type': 'application/pdf' },
   })

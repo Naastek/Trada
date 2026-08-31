@@ -21,7 +21,7 @@
 3. **Implement**：保持改动小而聚焦；复用现有目录、命名、错误处理和测试方式。共享 UI 变更先确认授权，并检查全部 runtime-enabled 前端。
 4. **Verify**：先跑聚焦测试，再按影响范围跑 lint、build、架构与边界门禁。环境限制与产品回归要分开记录。
 5. **Run locally**：按 `AGENTS.md` 的「本地可验收交付」启动受影响服务，在安全隔离的本地开发数据源中准备幂等示例数据，并实际检查本次改动的关键流程。
-6. **Deliver**：保持本地服务运行并报告访问地址、示例数据/账号、准备与清理方式、验证证据和未覆盖风险。提交、push、部署是三个不同授权动作；Trada 的 commit 会触发生产部署，未经确认不得提交。
+6. **Deliver**：保持本地服务运行并报告访问地址、示例数据/账号、准备与清理方式、验证证据和未覆盖风险。提交、push、部署是三个不同授权动作；commit 不会触发或授权生产部署。
 
 ## 变更范围与最小验证
 
@@ -45,11 +45,24 @@ npm run verify:app -- richer        # 明确验证单个 App 的前后端
 npm run verify:affected             # 根据当前 Git diff 自动选择最小安全范围
 npm run verify:affected -- --dry-run # 只查看判定结果和计划命令
 npm run verify:full                 # 显式运行完整 test + lint + build
+npm run deploy:production -- --confirm-production-head "$(git rev-parse HEAD)" # 仅明确授权的生产发布
 ```
 
 `verify:affected` 以 App manifest 的 workspace 归属为依据：单 App 或多个独立 App 只验证命中的 App；`@trada/ui` 扩大到全部前端；FormDesk domain 只扩大到 FormDesk；共享 package、Platform/PassAuth、根依赖与工具链、部署设施及未知路径 fail closed 到全仓。显式 `verify:app` 只证明指定 App 已验证，不能覆盖同一工作区内其它未提交改动的交付结论。
 
 App 的 `build` 是可独立调用的完整接口，会先构建自身依赖的共享 package；根级 `build:web`、`build:api` 和 `build:workspaces` 会统一准备共享 package，再通过各 App 的 `build:workspace` 只编译当前 workspace，避免在一次聚合构建中重复编译相同依赖。`build:workspace` 有“共享依赖已经构建”的前置条件，只供根级聚合任务和受控构建工具调用，日常单 App 构建仍使用 `npm run build`。
+
+## 提交、CI 与生产发布
+
+commit、push、部署彼此独立，commit 不会触发或授权生产部署。只有用户明确授权生产发布时，才可运行唯一正式入口：
+
+```bash
+npm run deploy:production -- --confirm-production-head "$(git rev-parse HEAD)"
+```
+
+该 launcher 在读取私有部署环境或发起网络操作前，要求确认值与完整当前 `HEAD` 完全一致；它会归档确认提交、校验 launcher/controller 字节，并在传输前再次检查 `HEAD`。这既避免意外部署，也使实际发布版本可复现、可审计。既有的备份、锁、回滚、schema 预检和健康检查继续生效，不能用 commit 或 CI 成功替代。
+
+`.github/workflows/verify.yml` 定义 PR 验证：它以最小权限，针对精确 PR base 执行 `verify:affected`，且从不部署。该定义必须推送到 GitHub 后才会运行；在 GitHub 配置对应分支保护之前，它不是强制合并门禁。
 
 ## Definition of Done
 

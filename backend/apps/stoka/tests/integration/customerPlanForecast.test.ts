@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { createApp } from '../../server/createApp'
 import type { Queryable, TransactionCapable, TransactionClient } from '../../server/shared/types'
 import { createSnapshotCapableTestPool } from '../fixtures/testDb'
-import { createSeededTestApp } from '../fixtures/testApp'
+import { createListeningTestServer, createSeededTestApp } from '../fixtures/testApp'
 
 async function loginAdmin(app: Parameters<typeof request.agent>[0]) {
   const agent = request.agent(app)
@@ -116,7 +116,7 @@ describe('customer plan forecast warnings', () => {
   it('rolls back plan, audit, and calculation when forecast response building fails before commit', async () => {
     const testDatabase = await createSnapshotCapableTestPool()
     const productionLike = failFirstForecastQueryPool(testDatabase.pool, testDatabase.snapshot)
-    const app = createApp({ pool: productionLike.pool, useMemorySession: true })
+    const app = await createListeningTestServer(createApp({ pool: productionLike.pool, useMemorySession: true }))
     const agent = await loginAdmin(app)
     const payload = {
       id: 'PLAN-FORECAST-ROLLBACK',

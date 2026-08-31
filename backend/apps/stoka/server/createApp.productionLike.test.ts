@@ -6,6 +6,7 @@ import request from 'supertest'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { createApp } from './createApp.js'
+import { createListeningTestServer } from '../tests/fixtures/testApp.js'
 
 describe('Stoka production-like SPA fallback', () => {
   let distPath = ''
@@ -22,7 +23,7 @@ describe('Stoka production-like SPA fallback', () => {
   it.each(['staging', 'qa'])(
     'serves the SPA entry for a deep link in %s',
     async (runtimeEnvironment) => {
-      const app = createApp({
+      const server = await createListeningTestServer(createApp({
         frontendDistPath: distPath,
         platformAuthMode: 'off',
         pool: {
@@ -30,9 +31,9 @@ describe('Stoka production-like SPA fallback', () => {
         } as never,
         runtimeEnvironment,
         useMemorySession: true,
-      })
+      }))
 
-      const response = await request(app)
+      const response = await request(server)
         .get('/workbench/deep-link')
         .set('Accept', 'text/html')
         .expect(200)

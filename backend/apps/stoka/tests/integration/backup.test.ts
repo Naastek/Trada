@@ -15,12 +15,15 @@ import {
 } from '../../server/modules/backup/backupService'
 import { addDays, today } from '../../server/shared/dates'
 import type { Queryable, TransactionCapable } from '../../server/shared/types'
-import { createSeededTestApp } from '../fixtures/testApp'
+import { createListeningTestServer, createSeededTestApp } from '../fixtures/testApp'
 import { createSnapshotCapableTestPool, createTestPool } from '../fixtures/testDb'
 import { TEST_ONLY_PASSWORDS } from '../fixtures/testCredentials'
 
 async function loginAdmin(app: Parameters<typeof request.agent>[0]) {
-  const agent = request.agent(app)
+  const server = typeof app === 'function'
+    ? await createListeningTestServer(app as ReturnType<typeof createApp>)
+    : app
+  const agent = request.agent(server)
   await agent.post('/api/auth/login').send({ username: 'admin', password: TEST_ONLY_PASSWORDS.admin }).expect(200)
   return agent
 }
@@ -1826,7 +1829,8 @@ describe('backup api', () => {
     })
     expect(runError).toBeUndefined()
 
-    const admin = await loginAdmin(app)
+    const server = await createListeningTestServer(app)
+    const admin = await loginAdmin(server)
     const visibleAlerts = await admin.get('/api/backups/alerts').expect(200)
     expect(visibleAlerts.body.rows).toEqual([
       expect.objectContaining({
@@ -1836,7 +1840,7 @@ describe('backup api', () => {
       }),
     ])
 
-    const nonAdmin = request.agent(app)
+    const nonAdmin = request.agent(server)
     await nonAdmin
       .post('/api/auth/login')
       .send({ username: 'jessie', password: TEST_ONLY_PASSWORDS.compatibleUser })
@@ -2785,7 +2789,7 @@ describe('backup api', () => {
       verifyPlatformAccess,
     })
     const oldCookie = 'passauth_test=restore-session-a-old'
-    const firstApp = createRequiredApp()
+    const firstApp = await createListeningTestServer(createRequiredApp())
 
     const backup = await request(firstApp)
       .post('/api/backups')
@@ -2800,7 +2804,7 @@ describe('backup api', () => {
 
     // A fresh app instance has no browser marker or in-memory state. The old
     // PassAuth cookie must still be unable to mutate restored data.
-    const restartedApp = createRequiredApp()
+    const restartedApp = await createListeningTestServer(createRequiredApp())
     const blockedMutations = [
       () => request(restartedApp).post('/api/reauth-probe').set('Cookie', oldCookie).send({}),
       () => request(restartedApp).put('/api/reauth-probe').set('Cookie', oldCookie).send({}),

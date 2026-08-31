@@ -19,8 +19,8 @@ function restoreObjectUrlMethods() {
 }
 
 function stubObjectUrl(url = 'blob:stoka-template') {
-  const createObjectURL = vi.fn(() => url)
-  const revokeObjectURL = vi.fn()
+  const createObjectURL = vi.fn<(object: Blob) => string>(() => url)
+  const revokeObjectURL = vi.fn<(url: string) => void>()
   Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: createObjectURL })
   Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: revokeObjectURL })
   return { createObjectURL, revokeObjectURL }
@@ -66,7 +66,7 @@ describe('downloadXlsx', () => {
   it('downloads a template through authenticated fetch and a temporary object URL', async () => {
     vi.stubEnv('VITE_API_BASE_PATH', '/trada/stoka/api')
     vi.resetModules()
-    const fetchMock = vi.fn(async () => response(new Blob(['xlsx-bytes'])))
+    const fetchMock = vi.fn(async () => response(new TextEncoder().encode('xlsx-bytes')))
     const clickMock = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined)
     const { createObjectURL, revokeObjectURL } = stubObjectUrl('blob:template')
     vi.stubGlobal('fetch', fetchMock)
@@ -79,7 +79,10 @@ describe('downloadXlsx', () => {
       credentials: 'include',
       headers: { Accept: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/json' },
     })
-    expect(createObjectURL).toHaveBeenCalledWith(expect.any(Blob))
+    expect(createObjectURL).toHaveBeenCalledTimes(1)
+    const downloadedBlob = createObjectURL.mock.calls[0]?.[0]
+    expect(downloadedBlob?.type).toBe('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    await expect(downloadedBlob?.text()).resolves.toBe('xlsx-bytes')
     expect(clickMock).toHaveBeenCalledTimes(1)
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:template')
     expect(document.querySelector('a[download="stoka-inventory-template.xlsx"]')).not.toBeInTheDocument()
