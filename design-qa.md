@@ -62,3 +62,48 @@ The desktop overview and Stoka panels preserve the approved compact operations-t
 - [x] Focused frontend, backend, build, lint, boundary, and architecture checks pass.
 
 final result: passed
+
+---
+
+# Richer business-map and contract-closure design QA
+
+## Comparison target
+
+- Source visual truth: the user-provided Richer sidebar capture at `/var/folders/_y/63mhj5m95j1_7zx_dkfws6780000gn/T/codex-clipboard-ea0aa4b9-6c9c-482b-9bcc-16a562e77143.png` and the approved information-architecture audit board at `https://www.figma.com/board/sRwmJZtKo2CQ9ctmypcAqx`.
+- Desktop implementation: `/tmp/richer-ia-audit/implementation-desktop-final.png`.
+- Mobile implementation: `/tmp/richer-ia-audit/implementation-mobile-final.png`.
+- Combined comparison input: `/tmp/richer-ia-audit/reference-implementation-comparison.png`.
+- State: logged-in local Richer administrator viewing the closure-gap filter and a concrete business that lacks a purchase contract.
+
+## Viewport and density
+
+- Desktop: 1440 × 1000 CSS pixels, device scale factor 1.
+- Mobile: 390 × 844 CSS pixels, device scale factor 1.
+- The desktop comparison scales the original 390 × 1136 sidebar capture to the implementation height and places both images in one input. This keeps the original navigation density visible while allowing the new information architecture and business detail to be judged together.
+
+## Full and focused comparison
+
+- The original dark-green Richer shell, grouped navigation, compact controls, muted canvas, 8 px operational surfaces, and Lucide icon language remain intact.
+- Five duplicate top-level operational destinations were consolidated into `业务地图` and `全局台账`; `待办` no longer appears as an unexplained destination.
+- The focused business detail makes the contract gap actionable in context: purchase and sale direction states, confirmed relationship count, executable pair count, and the scope warning are visible together.
+- The 390 px layout changes the hierarchy to a drill-down path, keeps the selected business detail ahead of the tree, and has no horizontal document overflow (`scrollWidth = innerWidth = 390`).
+
+## Interaction and console checks
+
+- Historical `view=tasks` links normalize to `view=business&filter=closure-gaps`; unrelated query parameters and hashes are retained.
+- Historical contract, order, and settlement destinations normalize to the matching `全局台账` internal tab.
+- Detail tabs support click and ArrowLeft/ArrowRight keyboard navigation, and the URL preserves the selected business and tab through reload.
+- The orders tab exposes both `登记订单` and `录入运费`; freight entry is locked to the current business and cannot select another business's order.
+- Browser console check after desktop and mobile flows: no errors or warnings.
+
+## Comparison history and findings
+
+- Initial source: repeated top-level functions made intake location and `待办` meaning unclear.
+- IA pass: consolidated intake under the business hierarchy and retained cross-business ledgers as query/audit views.
+- Closure pass: added server-derived contract-direction and relationship states without implying quantity, product, price, or period coverage.
+- Final correction: restored the deal-scoped freight entry and moved the actionable missing-document, contract-review/restore, exact settlement-gap, and open-settlement flows into the selected business. Global-ledger links now target their matching internal tab, and the relationship action only offers currently executable counterpart contracts.
+- Independent re-review found no blocking issue after those corrections. Focused regression tests cover the exact settlement-period prefill, executable counterpart filtering, deal-scoped freight, and matching global-ledger navigation.
+- Final browser pass used a fresh page after the last code change and reported no console errors or warnings; the desktop/mobile screenshots and combined comparison input were recaptured from that state.
+- No actionable P0, P1, or P2 visual mismatch remains within the approved Trada design-system scope.
+
+final result: passed

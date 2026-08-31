@@ -16,7 +16,15 @@ export type CustomerGroup = { id: string; name: string; status: 'active' | 'inac
 export type BusinessPortfolio = { id: string; customerGroupId: string; name: string; status: 'active' | 'archived'; createdByAuthUserId: string; createdAt: string; updatedAt: string }
 export type Party = { id: string; name: string; taxId: string | null; customerGroupId: string | null; customerGroupName: string | null; roles: PartyRole[]; contactName: string | null; contactPhone: string | null; status: 'active' | 'inactive'; createdAt: string; updatedAt: string }
 export type DealTerms = { version: number; taxBasis: 'tax_inclusive' | 'tax_exclusive'; purchasePartyId: string; salePartyId: string; purchaseUnitPrice: string; saleUnitPrice: string; purchaseTaxRate: string | null; saleTaxRate: string | null; purchasePriceBasis: 'delivered' | 'ex_works'; salePriceBasis: 'delivered' | 'ex_works'; purchasePaymentDays: number; salePaymentDays: number; directCosts: Array<{ id: string; label: string; amount: string; allocationPolicy: 'quantity' }>; createdAt: string }
-export type TradeDeal = { id: string; code: string; customerGroupId: string | null; customerGroupName: string | null; businessPortfolioId: string | null; businessPortfolioName?: string | null; customerPartyId: string | null; customerName: string | null; productId: string | null; productName: string | null; category: string; ownerAuthUserId: string; committedQuantity: string | null; executionStartDate: string | null; executionEndDate: string | null; currency: Currency | null; status: 'draft' | 'active' | 'closed'; currentTermsVersion: number; terms: DealTerms[]; createdAt: string; updatedAt: string }
+export type ContractDirectionClosureStatus = { status: 'missing' | 'recorded_not_currently_usable' | 'currently_usable'; contractCount: number; currentlyUsableCount: number }
+export type ContractClosureStatus = {
+  directions: { purchase: ContractDirectionClosureStatus; sale: ContractDirectionClosureStatus }
+  relationship: 'missing_direction' | 'unlinked' | 'linked_not_ready' | 'linked_currently_executable'
+  confirmedLinkCount: number
+  executableLinkCount: number
+  reasonCodes: Array<'purchase_contract_missing' | 'sale_contract_missing' | 'purchase_contract_not_currently_usable' | 'sale_contract_not_currently_usable' | 'contract_relationship_missing' | 'linked_contracts_not_currently_executable'>
+}
+export type TradeDeal = { id: string; code: string; customerGroupId: string | null; customerGroupName: string | null; businessPortfolioId: string | null; businessPortfolioName?: string | null; customerPartyId: string | null; customerName: string | null; productId: string | null; productName: string | null; category: string; ownerAuthUserId: string; committedQuantity: string | null; executionStartDate: string | null; executionEndDate: string | null; currency: Currency | null; status: 'draft' | 'active' | 'closed'; currentTermsVersion: number; terms: DealTerms[]; contractClosureStatus?: ContractClosureStatus; createdAt: string; updatedAt: string }
 export type ContractStatus = 'draft' | 'effective' | 'terminated' | 'expired' | 'archived'
 export type ContractAmendmentType = 'initial' | 'administrative' | 'content_update' | 'renewal' | 'termination'
 export type ContractDirectCost = { id: string; label: string; amount: string; allocationPolicy: 'quantity' }

@@ -11,7 +11,6 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import {
-  Activity,
   ArrowRight,
   Archive,
   BarChart3,
@@ -21,12 +20,10 @@ import {
   CalendarRange,
   ChevronDown,
   ChevronRight,
-  ClipboardList,
   FileText,
   Gauge,
   LogOut,
   Plus,
-  ReceiptText,
   RefreshCw,
   Settings,
   ShieldCheck,
@@ -80,6 +77,7 @@ import {
   type BusinessPortfolio,
   type Category,
   type ContractRecognition,
+  type ContractClosureStatus,
   type ContractLink,
   type Currency,
   type CustomerGroup,
@@ -104,20 +102,19 @@ import { notify } from "./toast";
 
 type View =
   | "business"
-  | "contracts"
-  | "operations"
-  | "settlements"
+  | "globalLedger"
   | "analysis"
-  | "tasks"
   | "masterData"
   | "access"
   | "settings";
 type BusinessLedgerView = "current" | "full_cycle";
 type BusinessMapTab = "overview" | "contracts" | "orders" | "settlements" | "documents";
+type GlobalLedgerTab = "contracts" | "orders" | "reconciliation";
 type ContractViewMode = "calendar" | "ledger";
-type MasterDataSection = "deals" | "entities" | "customerGroups" | "parties" | "categories" | "products";
+type MasterDataSection = "entities" | "customerGroups" | "parties" | "categories" | "products";
 type NavigationSubviews = {
   business: BusinessLedgerView;
+  globalLedger: GlobalLedgerTab;
   contracts: ContractViewMode;
   masterData: MasterDataSection;
 };
@@ -168,6 +165,7 @@ type Selection = {
   category?: Category;
   product?: Product;
   contract?: LegalContract;
+  requireExecutableCounterpart?: boolean;
   executionBasis?: ExecutionBasis;
   contractLink?: ContractLink;
   otherCost?: OtherCostItem;
@@ -188,38 +186,46 @@ const NAV: Array<{
   gated?: "audit" | "apiSettings";
 }> = [
   { view: "analysis", label: "经营看板", icon: Gauge, group: "经营分析" },
-  { view: "tasks", label: "待办", icon: ClipboardList, group: "业务中心" },
-  { view: "business", label: "业务台账", icon: BookOpenCheck, group: "业务中心" },
-  { view: "contracts", label: "合同台账", icon: FileText, group: "业务中心" },
-  { view: "operations", label: "订单", icon: Activity, group: "业务中心" },
-  { view: "settlements", label: "对账单", icon: ReceiptText, group: "业务中心" },
+  { view: "business", label: "业务地图", icon: BookOpenCheck, group: "业务中心" },
+  { view: "globalLedger", label: "全局台账", icon: FileText, group: "业务中心" },
   { view: "masterData", label: "资料中心", icon: Building2, group: "资料与治理" },
   { view: "access", label: "权限与审计", icon: ShieldCheck, group: "资料与治理", gated: "audit" },
   { view: "settings", label: "系统设置", icon: Settings, group: "资料与治理", gated: "apiSettings" },
 ];
 const DEFAULT_NAVIGATION_SUBVIEWS: NavigationSubviews = {
   business: "current",
+  globalLedger: "contracts",
   contracts: "ledger",
-  masterData: "deals",
+  masterData: "customerGroups",
 };
 const BUSINESS_LEDGER_VIEWS = new Set<BusinessLedgerView>(["current", "full_cycle"]);
 const BUSINESS_MAP_TABS = new Set<BusinessMapTab>(["overview", "contracts", "orders", "settlements", "documents"]);
+const GLOBAL_LEDGER_TABS = new Set<GlobalLedgerTab>(["contracts", "orders", "reconciliation"]);
 const CONTRACT_VIEW_MODES = new Set<ContractViewMode>(["calendar", "ledger"]);
-const MASTER_DATA_SECTION_VALUES = new Set<MasterDataSection>(["deals", "entities", "customerGroups", "parties", "categories", "products"]);
+const MASTER_DATA_SECTION_VALUES = new Set<MasterDataSection>(["entities", "customerGroups", "parties", "categories", "products"]);
 
-function readNavigationState(): { requestedView: View | null; subviews: NavigationSubviews } {
+function readNavigationState(): { requestedView: View | null; subviews: NavigationSubviews; legacyTasksBookmark: boolean } {
   const params = new URLSearchParams(window.location.search);
   const requestedViewValue = params.get("view");
-  const requestedView = NAV.some((item) => item.view === requestedViewValue) ? requestedViewValue as View : null;
+  const legacyTasksBookmark = requestedViewValue === "tasks";
+  const requestedView = legacyTasksBookmark
+    ? "business"
+    : requestedViewValue === "contracts" || requestedViewValue === "operations" || requestedViewValue === "settlements"
+      ? "globalLedger"
+      : NAV.some((item) => item.view === requestedViewValue) ? requestedViewValue as View : null;
   const requestedSubview = params.get("subview");
+  const requestedLedgerView = params.get("ledgerView") ?? requestedSubview;
+  const globalLedger = requestedViewValue === "operations" ? "orders" : requestedViewValue === "settlements" ? "reconciliation" : requestedViewValue === "contracts" ? "contracts" : GLOBAL_LEDGER_TABS.has(requestedSubview as GlobalLedgerTab) ? requestedSubview as GlobalLedgerTab : DEFAULT_NAVIGATION_SUBVIEWS.globalLedger;
   return {
     requestedView,
+    legacyTasksBookmark,
     subviews: {
       business: requestedView === "business" && BUSINESS_LEDGER_VIEWS.has(requestedSubview as BusinessLedgerView)
         ? requestedSubview as BusinessLedgerView
         : DEFAULT_NAVIGATION_SUBVIEWS.business,
-      contracts: requestedView === "contracts" && CONTRACT_VIEW_MODES.has(requestedSubview as ContractViewMode)
-        ? requestedSubview as ContractViewMode
+      globalLedger,
+      contracts: (requestedViewValue === "contracts" || requestedView === "globalLedger") && CONTRACT_VIEW_MODES.has(requestedLedgerView as ContractViewMode)
+        ? requestedLedgerView as ContractViewMode
         : DEFAULT_NAVIGATION_SUBVIEWS.contracts,
       masterData: requestedView === "masterData" && MASTER_DATA_SECTION_VALUES.has(requestedSubview as MasterDataSection)
         ? requestedSubview as MasterDataSection
@@ -232,9 +238,22 @@ function replaceNavigationState(view: View, subviews: NavigationSubviews) {
   const params = new URLSearchParams(window.location.search);
   params.set("view", view);
   if (view === "business") params.set("subview", subviews.business);
-  else if (view === "contracts") params.set("subview", subviews.contracts);
+  else if (view === "globalLedger") {
+    params.set("subview", subviews.globalLedger);
+    if (subviews.globalLedger === "contracts") params.set("ledgerView", subviews.contracts);
+    else params.delete("ledgerView");
+  }
   else if (view === "masterData") params.set("subview", subviews.masterData);
   else params.delete("subview");
+  if (view !== "globalLedger") params.delete("ledgerView");
+  if (view !== "business") {
+    params.delete("layout");
+    params.delete("customerGroup");
+    params.delete("businessPortfolio");
+    params.delete("deal");
+    params.delete("tab");
+    params.delete("filter");
+  }
   const query = params.toString();
   window.history.replaceState(
     window.history.state,
@@ -543,7 +562,7 @@ function labelOfRole(role: Bootstrap["actor"]["role"]) {
 }
 
 function defaultViewForRole(role: Bootstrap["actor"]["role"]): View {
-  return role === "sales" ? "tasks" : "analysis";
+  return role === "sales" ? "business" : "analysis";
 }
 
 const HEALTH_LABELS: Record<BusinessHealth, string> = {
@@ -595,6 +614,7 @@ export default function App() {
   const [failure, setFailure] = useState<unknown>(null);
   const [view, setView] = useState<View>(initialNavigation.requestedView ?? "analysis");
   const [businessLedgerView, setBusinessLedgerView] = useState<BusinessLedgerView>(initialNavigation.subviews.business);
+  const [globalLedgerTab, setGlobalLedgerTab] = useState<GlobalLedgerTab>(initialNavigation.subviews.globalLedger);
   const [contractViewMode, setContractViewMode] = useState<ContractViewMode>(initialNavigation.subviews.contracts);
   const [masterDataSection, setMasterDataSection] = useState<MasterDataSection>(initialNavigation.subviews.masterData);
   const [collapsed, setCollapsed] = useState(false);
@@ -623,6 +643,12 @@ export default function App() {
           ? initialNavigation.requestedView
           : fallbackView;
         setView(initialView);
+        if (initialNavigation.legacyTasksBookmark) {
+          const params = new URLSearchParams(window.location.search);
+          params.set("filter", "closure-gaps");
+          params.set("layout", "tree");
+          window.history.replaceState(window.history.state, "", `${window.location.pathname}?${params}${window.location.hash}`);
+        }
         replaceNavigationState(initialView, initialNavigation.subviews);
       }
       setBoot(nextBoot);
@@ -641,9 +667,10 @@ export default function App() {
   );
   const navigationSubviews = useMemo<NavigationSubviews>(() => ({
     business: businessLedgerView,
+    globalLedger: globalLedgerTab,
     contracts: contractViewMode,
     masterData: masterDataSection,
-  }), [businessLedgerView, contractViewMode, masterDataSection]);
+  }), [businessLedgerView, contractViewMode, globalLedgerTab, masterDataSection]);
   const navigateToView = useCallback((nextView: View) => {
     setView(nextView);
     replaceNavigationState(nextView, navigationSubviews);
@@ -652,13 +679,22 @@ export default function App() {
     replaceBusinessMapLocation({ customerGroupId: deal.customerGroupId ?? "", businessPortfolioId: deal.businessPortfolioId ?? "", dealId: deal.id, tab });
     setView("business");
   }, []);
+  const navigateToGlobalLedger = useCallback((nextTab: GlobalLedgerTab) => {
+    setGlobalLedgerTab(nextTab);
+    setView("globalLedger");
+    replaceNavigationState("globalLedger", { ...navigationSubviews, globalLedger: nextTab });
+  }, [navigationSubviews]);
   const changeBusinessLedgerView = useCallback((nextView: BusinessLedgerView) => {
     setBusinessLedgerView(nextView);
     if (view === "business") replaceNavigationState(view, { ...navigationSubviews, business: nextView });
   }, [navigationSubviews, view]);
+  const changeGlobalLedgerTab = useCallback((nextTab: GlobalLedgerTab) => {
+    setGlobalLedgerTab(nextTab);
+    if (view === "globalLedger") replaceNavigationState(view, { ...navigationSubviews, globalLedger: nextTab });
+  }, [navigationSubviews, view]);
   const changeContractViewMode = useCallback((nextView: ContractViewMode) => {
     setContractViewMode(nextView);
-    if (view === "contracts") replaceNavigationState(view, { ...navigationSubviews, contracts: nextView });
+    if (view === "globalLedger") replaceNavigationState(view, { ...navigationSubviews, contracts: nextView });
   }, [navigationSubviews, view]);
   const changeMasterDataSection = useCallback((nextSection: MasterDataSection) => {
     setMasterDataSection(nextSection);
@@ -824,13 +860,16 @@ export default function App() {
           boot={boot}
           view={view}
           businessLedgerView={businessLedgerView}
+          globalLedgerTab={globalLedgerTab}
           contractViewMode={contractViewMode}
           masterDataSection={masterDataSection}
           onBusinessLedgerViewChange={changeBusinessLedgerView}
+          onGlobalLedgerTabChange={changeGlobalLedgerTab}
           onContractViewModeChange={changeContractViewMode}
           onMasterDataSectionChange={changeMasterDataSection}
           onNavigate={navigateToView}
           onNavigateToBusinessDeal={navigateToBusinessDeal}
+          onNavigateToGlobalLedger={navigateToGlobalLedger}
           onOpen={openWorkflow}
           onReload={load}
         />
@@ -868,41 +907,6 @@ function actionsFor(
         {boot.capabilities.createBusinessPortfolios ? <Button icon={<Plus size={15} />} onClick={() => onOpen({ kind: "businessPortfolio" })}>新增业务组</Button> : null}
         {boot.capabilities.createDeals ? <Button icon={<Plus size={15} />} variant="primary" onClick={() => onOpen({ kind: "deal" })}>{boot.businessPortfoliosSupported ? "新增子业务" : "新增业务"}</Button> : null}
       </>
-    );
-  if (view === "contracts" && boot.capabilities.manageContracts)
-    return (
-    <Button icon={<Plus size={15} />} variant="primary" onClick={() => onOpen({ kind: "legalContract" })}>
-        新增合同
-      </Button>
-    );
-  if (view === "operations")
-    return (
-      <>
-        {boot.capabilities.recordExecutions ? (
-          <Button
-            icon={<Plus size={15} />}
-            variant="primary"
-            onClick={() => onOpen({ kind: "execution" })}
-          >
-            登记订单
-          </Button>
-        ) : null}
-        {boot.capabilities.recordFreight ? (
-          <Button icon={<Plus size={15} />} onClick={() => onOpen({ kind: "freight" })}>
-            录入运费
-          </Button>
-        ) : null}
-      </>
-    );
-  if (view === "settlements" && boot.capabilities.settle)
-    return (
-      <Button
-        icon={<Plus size={15} />}
-        variant="primary"
-        onClick={() => onOpen({ kind: "settlement" })}
-      >
-        新建结算周期
-      </Button>
     );
   if (view === "masterData") return null;
   return null;
@@ -1052,53 +1056,6 @@ function Status({
   );
 }
 
-type BusinessTaskLane = "contract" | "document" | "review" | "settlement";
-type BusinessTaskKind =
-  | "missing_contract"
-  | "restore_contract"
-  | "missing_main_document"
-  | "incomplete_contract"
-  | "pending_contract_review"
-  | "open_settlement"
-  | "missing_settlement";
-type BusinessTask = {
-  key: string;
-  kind: BusinessTaskKind;
-  lane: BusinessTaskLane;
-  deal: TradeDeal;
-  contract?: LegalContract;
-  period?: SettlementPeriod;
-  direction?: "purchase" | "sale";
-  periodStart?: string;
-  periodEnd?: string;
-  title: string;
-  detail: string;
-  objectLabel: string;
-  actionLabel: string;
-  updatedAt: string;
-  tone: "neutral" | "warning" | "critical";
-};
-
-const BUSINESS_TASK_LANE_LABELS: Record<BusinessTaskLane, string> = {
-  contract: "合同缺口",
-  document: "待补资料",
-  review: "待复核",
-  settlement: "待对账",
-};
-
-function contractsWithCurrentMainDocument(boot: Bootstrap) {
-  return new Set(
-    boot.documents
-      .filter(
-        (document) =>
-          document.linkedType === "legal_contract" &&
-          document.documentKind === "main_contract" &&
-          document.isCurrent,
-      )
-      .map((document) => document.linkedId),
-  );
-}
-
 function compatibleSettlementContracts(
   legalContracts: Bootstrap["legalContracts"],
   documents: Bootstrap["documents"],
@@ -1127,185 +1084,178 @@ function compatibleSettlementContracts(
   );
 }
 
-function businessTasks(boot: Bootstrap): BusinessTask[] {
+type BusinessActionLane = "contract" | "document" | "review" | "settlement";
+type BusinessActionKind =
+  | "restore_contract"
+  | "missing_main_document"
+  | "incomplete_contract"
+  | "pending_contract_review"
+  | "open_settlement"
+  | "missing_settlement";
+type BusinessAction = {
+  key: string;
+  kind: BusinessActionKind;
+  lane: BusinessActionLane;
+  deal: TradeDeal;
+  contract?: LegalContract;
+  period?: SettlementPeriod;
+  direction?: "purchase" | "sale";
+  periodStart?: string;
+  periodEnd?: string;
+  title: string;
+  detail: string;
+  actionLabel: string;
+  updatedAt: string;
+  tone: "neutral" | "warning" | "critical";
+};
+
+const BUSINESS_ACTION_LANE_LABELS: Record<BusinessActionLane, string> = {
+  contract: "合同需处理",
+  document: "资料需补齐",
+  review: "合同待核对",
+  settlement: "对账需处理",
+};
+
+function contractsWithCurrentMainDocument(boot: Bootstrap) {
+  return new Set(
+    boot.documents
+      .filter((document) => document.linkedType === "legal_contract" && document.documentKind === "main_contract" && document.isCurrent)
+      .map((document) => document.linkedId),
+  );
+}
+
+function businessActionsForDeal(boot: Bootstrap, deal: TradeDeal): BusinessAction[] {
+  if (deal.status !== "active") return [];
   const mainDocumentContracts = contractsWithCurrentMainDocument(boot);
-  const contractsByDeal = new Map<string, LegalContract[]>();
-  for (const contract of boot.legalContracts) {
-    const contracts = contractsByDeal.get(contract.dealId) ?? [];
-    contracts.push(contract);
-    contractsByDeal.set(contract.dealId, contracts);
+  const contracts = boot.legalContracts.filter((contract) => contract.dealId === deal.id);
+  const periods = boot.settlementPeriods.filter((period) => period.dealId === deal.id);
+  const executions = boot.executions.filter((execution) => execution.dealId === deal.id);
+  const actions: BusinessAction[] = [];
+
+  for (const contract of contracts) {
+    const canReceiveMainDocument = contract.status === "draft" || contract.status === "effective";
+    const hasMainDocument = mainDocumentContracts.has(contract.id);
+    if (boot.capabilities.uploadDocuments && canReceiveMainDocument && !hasMainDocument) {
+      actions.push({
+        key: `missing-main-document:${contract.id}`,
+        kind: "missing_main_document",
+        lane: "document",
+        deal,
+        contract,
+        title: `补正式主件 · ${contract.contractNumber}`,
+        detail: "合同缺少当前正式合同文件。",
+        actionLabel: "上传主件",
+        updatedAt: contract.updatedAt,
+        tone: "warning",
+      });
+    }
+    if (contract.status !== "draft" || contract.entryStatus !== "draft") continue;
+    const commercialTermsComplete = contract.contractStructure === "framework" || hasCompleteCommercialTerms(contract);
+    if (boot.capabilities.manageContracts && contract.contractStructure === "complete" && !commercialTermsComplete) {
+      actions.push({
+        key: `incomplete-contract:${contract.id}`,
+        kind: "incomplete_contract",
+        lane: "document",
+        deal,
+        contract,
+        title: `补全商业条款 · ${contract.contractNumber}`,
+        detail: "价格、数量、税率、账期或履行信息尚未完整。",
+        actionLabel: "补全合同",
+        updatedAt: contract.updatedAt,
+        tone: "warning",
+      });
+    }
+    if (boot.capabilities.settle && commercialTermsComplete && hasMainDocument) {
+      actions.push({
+        key: `pending-contract-review:${contract.id}`,
+        kind: "pending_contract_review",
+        lane: "review",
+        deal,
+        contract,
+        title: `完成合同录入 · ${contract.contractNumber}`,
+        detail: contract.contractStructure === "framework" ? "正式主件已齐全，等待核对完成。" : "正式主件和商业条款已齐全，等待核对完成。",
+        actionLabel: "完成录入",
+        updatedAt: contract.updatedAt,
+        tone: "neutral",
+      });
+    }
   }
-  const periodsByDeal = new Map<string, SettlementPeriod[]>();
-  for (const period of boot.settlementPeriods) {
-    const periods = periodsByDeal.get(period.dealId) ?? [];
-    periods.push(period);
-    periodsByDeal.set(period.dealId, periods);
-  }
-  const executionsByDeal = new Map<string, Execution[]>();
-  for (const execution of boot.executions) {
-    const executions = executionsByDeal.get(execution.dealId) ?? [];
-    executions.push(execution);
-    executionsByDeal.set(execution.dealId, executions);
-  }
-  const tasks: BusinessTask[] = [];
-  for (const deal of boot.deals) {
-    if (deal.status !== "active") continue;
-    const contracts = contractsByDeal.get(deal.id) ?? [];
-    if (boot.capabilities.manageContracts) {
+
+  if (boot.capabilities.settle) {
+    type SettlementGap = { direction: "purchase" | "sale"; contract?: LegalContract; count: number; start: string; end: string; updatedAt: string };
+    const uncovered = new Map<string, SettlementGap>();
+    const restoreRequired = new Map<string, SettlementGap>();
+    const addToGap = (target: Map<string, SettlementGap>, key: string, gap: Omit<SettlementGap, "count">) => {
+      const current = target.get(key);
+      target.set(key, current ? {
+        ...current,
+        count: current.count + 1,
+        start: gap.start < current.start ? gap.start : current.start,
+        end: gap.end > current.end ? gap.end : current.end,
+        updatedAt: gap.updatedAt > current.updatedAt ? gap.updatedAt : current.updatedAt,
+      } : { ...gap, count: 1 });
+    };
+    for (const execution of executions) {
+      const executionDate = formatBusinessDate(execution.executionDate);
       for (const direction of ["purchase", "sale"] as const) {
-        if (contracts.some((contract) => contract.direction === direction && (contract.status === "draft" || contract.status === "effective"))) continue;
-        const directionLabel = direction === "purchase" ? "采购" : "销售";
-        tasks.push({
-          key: `missing-contract:${deal.id}:${direction}`,
-          kind: "missing_contract",
-          lane: "contract",
-          deal,
-          direction,
-          title: `新增${directionLabel}合同`,
-          detail: `当前业务尚未建立${directionLabel}合同。`,
-          objectLabel: "业务",
-          actionLabel: `新增${directionLabel}合同`,
-          updatedAt: deal.updatedAt,
-          tone: "critical",
-        });
-      }
-    }
-    for (const contract of contracts) {
-      const canReceiveMainDocument = contract.status === "draft" || contract.status === "effective";
-      const hasMainDocument = mainDocumentContracts.has(contract.id);
-      if (boot.capabilities.uploadDocuments && canReceiveMainDocument && !hasMainDocument) {
-        tasks.push({
-          key: `missing-main-document:${contract.id}`,
-          kind: "missing_main_document",
-          lane: "document",
-          deal,
-          contract,
-          title: `补正式主件 · ${contract.contractNumber}`,
-          detail: "合同缺少当前正式合同文件。",
-          objectLabel: `${contract.direction === "purchase" ? "采购" : "销售"}合同`,
-          actionLabel: "上传主件",
-          updatedAt: contract.updatedAt,
-          tone: "warning",
-        });
-      }
-      if (contract.status !== "draft" || contract.entryStatus !== "draft") continue;
-      const commercialTermsComplete = contract.contractStructure === "framework" || hasCompleteCommercialTerms(contract);
-      if (boot.capabilities.manageContracts && contract.contractStructure === "complete" && !commercialTermsComplete) {
-        tasks.push({
-          key: `incomplete-contract:${contract.id}`,
-          kind: "incomplete_contract",
-          lane: "document",
-          deal,
-          contract,
-          title: `补全商业条款 · ${contract.contractNumber}`,
-          detail: "价格、数量、税率、账期或履行信息尚未完整。",
-          objectLabel: `${contract.direction === "purchase" ? "采购" : "销售"}合同`,
-          actionLabel: "补全合同",
-          updatedAt: contract.updatedAt,
-          tone: "warning",
-        });
-      }
-      if (boot.capabilities.settle && commercialTermsComplete && hasMainDocument) {
-        tasks.push({
-          key: `pending-contract-review:${contract.id}`,
-          kind: "pending_contract_review",
-          lane: "review",
-          deal,
-          contract,
-          title: `完成合同录入 · ${contract.contractNumber}`,
-          detail: contract.contractStructure === "framework" ? "框架合同要求的正式主件已齐全，等待核对完成。" : "正式主件和商业条款已齐全，等待核对完成。",
-          objectLabel: `${contract.direction === "purchase" ? "采购" : "销售"}合同`,
-          actionLabel: "完成录入",
-          updatedAt: contract.updatedAt,
-          tone: "neutral",
-        });
-      }
-    }
-    if (boot.capabilities.settle) {
-      const periods = periodsByDeal.get(deal.id) ?? [];
-      type SettlementGap = { direction: "purchase" | "sale"; contract?: LegalContract; count: number; start: string; end: string; updatedAt: string };
-      const uncovered = new Map<string, SettlementGap>();
-      const restoreRequired = new Map<string, SettlementGap>();
-      const addToGap = (target: Map<string, SettlementGap>, key: string, gap: Omit<SettlementGap, "count">) => {
-        const current = target.get(key);
-        target.set(key, current ? {
-          ...current,
-          count: current.count + 1,
-          start: gap.start < current.start ? gap.start : current.start,
-          end: gap.end > current.end ? gap.end : current.end,
-          updatedAt: gap.updatedAt > current.updatedAt ? gap.updatedAt : current.updatedAt,
-        } : { ...gap, count: 1 });
-      };
-      for (const execution of executionsByDeal.get(deal.id) ?? []) {
-        const executionDate = formatBusinessDate(execution.executionDate);
-        for (const direction of ["purchase", "sale"] as const) {
-          const settlementDirection = direction === "purchase" ? "payable" : "receivable";
-          const contractId = direction === "purchase" ? execution.purchaseContractId : execution.saleContractId;
-          const contract = contractId ? contracts.find((item) => item.id === contractId) : undefined;
-          const blockingPeriods = periods.filter((period) => period.direction === settlementDirection && (contractId ? !period.contractId || period.contractId === contractId : true));
-          const covered = blockingPeriods.some((period) => executionDate >= period.periodStart && executionDate <= period.periodEnd);
-          if (covered) continue;
-          if (contractId) {
-            if (contract?.status === "archived" && mainDocumentContracts.has(contract.id)) {
-              addToGap(restoreRequired, contract.id, { direction, contract, start: executionDate, end: executionDate, updatedAt: execution.createdAt || deal.updatedAt });
-              continue;
-            }
-            if (contract?.status !== "effective" || !mainDocumentContracts.has(contract.id)) continue;
-          } else if (!contracts.some((item) => item.direction === direction && item.status === "effective" && mainDocumentContracts.has(item.id) && (!item.effectiveDate || item.effectiveDate <= executionDate) && (!item.expiryDate || item.expiryDate >= executionDate))) {
+        const settlementDirection = direction === "purchase" ? "payable" : "receivable";
+        const contractId = direction === "purchase" ? execution.purchaseContractId : execution.saleContractId;
+        const contract = contractId ? contracts.find((item) => item.id === contractId) : undefined;
+        const blockingPeriods = periods.filter((period) => period.direction === settlementDirection && (contractId ? !period.contractId || period.contractId === contractId : true));
+        const covered = blockingPeriods.some((period) => executionDate >= period.periodStart && executionDate <= period.periodEnd);
+        if (covered) continue;
+        if (contractId) {
+          if (contract?.status === "archived" && mainDocumentContracts.has(contract.id)) {
+            addToGap(restoreRequired, contract.id, { direction, contract, start: executionDate, end: executionDate, updatedAt: execution.createdAt || deal.updatedAt });
             continue;
           }
-          const segment = blockingPeriods.filter((period) => period.periodEnd < executionDate).length;
-          addToGap(uncovered, `${direction}:${contractId ?? "legacy"}:${segment}${contractId ? "" : `:${executionDate}`}`, { direction, contract, start: executionDate, end: executionDate, updatedAt: execution.createdAt || deal.updatedAt });
+          if (contract?.status !== "effective" || !mainDocumentContracts.has(contract.id)) continue;
+        } else if (!contracts.some((item) => item.direction === direction && item.status === "effective" && mainDocumentContracts.has(item.id) && (!item.effectiveDate || item.effectiveDate <= executionDate) && (!item.expiryDate || item.expiryDate >= executionDate))) {
+          continue;
         }
-      }
-      for (const gap of restoreRequired.values()) {
-        const contract = gap.contract;
-        if (!contract) continue;
-        const directionLabel = gap.direction === "purchase" ? "采购" : "销售";
-        tasks.push({
-          key: `restore-contract:${contract.id}`,
-          kind: "restore_contract",
-          lane: "contract",
-          deal,
-          contract,
-          direction: gap.direction,
-          title: `恢复${directionLabel}合同以继续对账 · ${contract.contractNumber}`,
-          detail: `${gap.count} 笔历史订单尚未完成对账 · ${gap.start} 至 ${gap.end}`,
-          objectLabel: `${directionLabel}合同`,
-          actionLabel: "恢复合同",
-          updatedAt: gap.updatedAt,
-          tone: "critical",
-        });
-      }
-      for (const [gapKey, gap] of uncovered) {
-        const settlementDirection = gap.direction === "purchase" ? "payable" : "receivable";
-        const directionLabel = settlementDirection === "payable" ? "应付" : "应收";
-        tasks.push({
-          key: `missing-settlement:${deal.id}:${gapKey}`,
-          kind: "missing_settlement",
-          lane: "settlement",
-          deal,
-          contract: gap.contract,
-          direction: gap.direction,
-          periodStart: gap.start,
-          periodEnd: gap.end,
-          title: `建立${directionLabel}对账周期${gap.contract ? ` · ${gap.contract.contractNumber}` : ""}`,
-          detail: `${gap.count} 笔订单尚未被${directionLabel}对账周期覆盖 · ${gap.start} 至 ${gap.end}`,
-          objectLabel: gap.contract ? `${gap.direction === "purchase" ? "采购" : "销售"}合同` : "历史订单",
-          actionLabel: `建立${directionLabel}对账`,
-          updatedAt: gap.updatedAt,
-          tone: "warning",
-        });
+        const segment = blockingPeriods.filter((period) => period.periodEnd < executionDate).length;
+        addToGap(uncovered, `${direction}:${contractId ?? "legacy"}:${segment}${contractId ? "" : `:${executionDate}`}`, { direction, contract, start: executionDate, end: executionDate, updatedAt: execution.createdAt || deal.updatedAt });
       }
     }
-  }
-  if (boot.capabilities.settle) {
-    const dealsById = new Map(boot.deals.map((deal) => [deal.id, deal]));
-    for (const period of boot.settlementPeriods) {
+    for (const gap of restoreRequired.values()) {
+      const contract = gap.contract;
+      if (!contract) continue;
+      actions.push({
+        key: `restore-contract:${contract.id}`,
+        kind: "restore_contract",
+        lane: "contract",
+        deal,
+        contract,
+        direction: gap.direction,
+        title: `恢复${gap.direction === "purchase" ? "采购" : "销售"}合同以继续对账 · ${contract.contractNumber}`,
+        detail: `${gap.count} 笔历史订单尚未完成对账 · ${gap.start} 至 ${gap.end}`,
+        actionLabel: "恢复合同",
+        updatedAt: gap.updatedAt,
+        tone: "critical",
+      });
+    }
+    for (const [gapKey, gap] of uncovered) {
+      const settlementDirection = gap.direction === "purchase" ? "payable" : "receivable";
+      const directionLabel = settlementDirection === "payable" ? "应付" : "应收";
+      actions.push({
+        key: `missing-settlement:${deal.id}:${gapKey}`,
+        kind: "missing_settlement",
+        lane: "settlement",
+        deal,
+        contract: gap.contract,
+        direction: gap.direction,
+        periodStart: gap.start,
+        periodEnd: gap.end,
+        title: `建立${directionLabel}对账周期${gap.contract ? ` · ${gap.contract.contractNumber}` : ""}`,
+        detail: `${gap.count} 笔订单尚未被${directionLabel}对账周期覆盖 · ${gap.start} 至 ${gap.end}`,
+        actionLabel: `建立${directionLabel}对账`,
+        updatedAt: gap.updatedAt,
+        tone: "warning",
+      });
+    }
+    for (const period of periods) {
       if (period.status === "confirmed") continue;
-      const deal = dealsById.get(period.dealId);
-      if (!deal) continue;
-      tasks.push({
+      actions.push({
         key: `open-settlement:${period.id}`,
         kind: "open_settlement",
         lane: "settlement",
@@ -1313,15 +1263,15 @@ function businessTasks(boot: Bootstrap): BusinessTask[] {
         period,
         title: `处理${period.direction === "receivable" ? "应收" : "应付"}对账`,
         detail: `${formatBusinessDate(period.periodStart)} 至 ${formatBusinessDate(period.periodEnd)} · ${SETTLEMENT_STATUS_LABELS[period.status]}`,
-        objectLabel: "对账周期",
-        actionLabel: "继续对账",
+        actionLabel: "打开对账台账",
         updatedAt: period.updatedAt,
         tone: "warning",
       });
     }
   }
+
   const priority = { critical: 0, warning: 1, neutral: 2 } as const;
-  return tasks.sort((left, right) => priority[left.tone] - priority[right.tone] || right.updatedAt.localeCompare(left.updatedAt));
+  return actions.sort((left, right) => priority[left.tone] - priority[right.tone] || right.updatedAt.localeCompare(left.updatedAt));
 }
 
 function PortfolioHealthTable({
@@ -1380,36 +1330,37 @@ function ViewContent({
   boot,
   view,
   businessLedgerView,
+  globalLedgerTab,
   contractViewMode,
   masterDataSection,
   onBusinessLedgerViewChange,
+  onGlobalLedgerTabChange,
   onContractViewModeChange,
   onMasterDataSectionChange,
   onNavigate,
   onNavigateToBusinessDeal,
+  onNavigateToGlobalLedger,
   onOpen,
   onReload,
 }: {
   boot: Bootstrap;
   view: View;
   businessLedgerView: BusinessLedgerView;
+  globalLedgerTab: GlobalLedgerTab;
   contractViewMode: ContractViewMode;
   masterDataSection: MasterDataSection;
   onBusinessLedgerViewChange: (view: BusinessLedgerView) => void;
+  onGlobalLedgerTabChange: (tab: GlobalLedgerTab) => void;
   onContractViewModeChange: (view: ContractViewMode) => void;
   onMasterDataSectionChange: (section: MasterDataSection) => void;
   onNavigate: (view: View) => void;
   onNavigateToBusinessDeal: (deal: TradeDeal, tab: BusinessMapTab) => void;
+  onNavigateToGlobalLedger: (tab: GlobalLedgerTab) => void;
   onOpen: (selection: Selection) => void;
   onReload: () => void;
 }) {
-  if (view === "tasks")
-    return <TaskCenterView boot={boot} onNavigate={onNavigate} onNavigateToBusinessDeal={onNavigateToBusinessDeal} onOpen={onOpen} onReload={onReload} />;
-  if (view === "business") return <DealsView boot={boot} ledgerView={businessLedgerView} onLedgerViewChange={onBusinessLedgerViewChange} onNavigate={onNavigate} onOpen={onOpen} onReload={onReload} />;
-  if (view === "contracts") return <ContractsView boot={boot} viewMode={contractViewMode} onViewModeChange={onContractViewModeChange} onNavigateToBusinessDeal={onNavigateToBusinessDeal} onOpen={onOpen} onReload={onReload} />;
-  if (view === "operations") return <OperationsView boot={boot} onNavigateToBusinessDeal={onNavigateToBusinessDeal} />;
-  if (view === "settlements")
-    return <SettlementsView boot={boot} onNavigateToBusinessDeal={onNavigateToBusinessDeal} onOpen={onOpen} onReload={onReload} />;
+  if (view === "business") return <DealsView boot={boot} ledgerView={businessLedgerView} onLedgerViewChange={onBusinessLedgerViewChange} onNavigate={onNavigate} onNavigateToGlobalLedger={onNavigateToGlobalLedger} onOpen={onOpen} onReload={onReload} />;
+  if (view === "globalLedger") return <GlobalLedgerView boot={boot} tab={globalLedgerTab} contractViewMode={contractViewMode} onTabChange={onGlobalLedgerTabChange} onContractViewModeChange={onContractViewModeChange} onNavigateToBusinessDeal={onNavigateToBusinessDeal} onOpen={onOpen} onReload={onReload} />;
   if (view === "analysis")
     return <ManagementCockpitView boot={boot} onNavigate={onNavigate} onNavigateToBusinessDeal={onNavigateToBusinessDeal} onOpen={onOpen} onReload={onReload} />;
   if (view === "masterData") return <MasterDataView boot={boot} section={masterDataSection} onSectionChange={onMasterDataSectionChange} onOpen={onOpen} onReload={onReload} />;
@@ -1417,126 +1368,51 @@ function ViewContent({
   return <AccessView boot={boot} />;
 }
 
-function TaskCenterView({
+function GlobalLedgerView({
   boot,
-  onNavigate,
+  tab,
+  contractViewMode,
+  onTabChange,
+  onContractViewModeChange,
   onNavigateToBusinessDeal,
   onOpen,
   onReload,
 }: {
   boot: Bootstrap;
-  onNavigate: (view: View) => void;
+  tab: GlobalLedgerTab;
+  contractViewMode: ContractViewMode;
+  onTabChange: (tab: GlobalLedgerTab) => void;
+  onContractViewModeChange: (view: ContractViewMode) => void;
   onNavigateToBusinessDeal: (deal: TradeDeal, tab: BusinessMapTab) => void;
   onOpen: (selection: Selection) => void;
   onReload: () => void;
 }) {
-  const tasks = useMemo(() => businessTasks(boot), [boot]);
-  const [query, setQuery] = useState("");
-  const deferredQuery = useDeferredValue(query.trim().toLocaleLowerCase("zh-CN"));
-  const [laneFilter, setLaneFilter] = useState<BusinessTaskLane | "all">("all");
-  const filteredTasks = useMemo(() => tasks.filter((task) => {
-    if (laneFilter !== "all" && task.lane !== laneFilter) return false;
-    if (!deferredQuery) return true;
-    return [task.title, task.detail, task.objectLabel, task.contract?.contractNumber, task.deal.code, task.deal.customerGroupName, task.deal.customerName, task.deal.category, task.deal.productName, labelOfOwner(boot, task.deal.ownerAuthUserId)]
-      .filter(Boolean)
-      .join(" ")
-      .toLocaleLowerCase("zh-CN")
-      .includes(deferredQuery);
-  }), [boot, deferredQuery, laneFilter, tasks]);
-  const { confirm, confirmDialog } = useConfirmDialog();
-  const runTask = async (task: BusinessTask) => {
-    if (task.kind === "missing_contract" && task.direction) {
-      onOpen({ kind: "legalContract", deal: task.deal, contractDirection: task.direction });
-      return;
-    }
-    if (task.kind === "restore_contract" && task.contract) {
-      const approved = await confirm({
-        title: "确认恢复归档合同",
-        message: `确定恢复合同“${task.contract.contractNumber}”以继续处理历史订单对账吗？`,
-        impact: ["合同将重新进入有效台账。", "恢复不会改写既有修订、附件或订单证据。"],
-        confirmLabel: "确认恢复",
-      });
-      if (!approved) return;
-      try {
-        await richerApi.activateLegalContract(task.contract.id);
-        notify("合同已恢复，可继续建立对账周期", "success");
-        onReload();
-      } catch (cause) {
-        notify(errorMessage(cause), "error");
-      }
-      return;
-    }
-    if (task.kind === "missing_main_document" && task.contract) {
-      onOpen({ kind: "contractFile", contract: task.contract });
-      return;
-    }
-    if (task.kind === "incomplete_contract" && task.contract) {
-      onOpen({ kind: "contractRevision", contract: task.contract });
-      return;
-    }
-    if (task.kind === "pending_contract_review" && task.contract) {
-      const approved = await confirm({
-        title: "确认完成合同录入",
-        message: `确定合同“${task.contract.contractNumber}”已经核对完成吗？`,
-        impact: ["完成后合同进入正式台账，系统会生成首个执行依据。", "主件和商业条款不完整时不会完成。"],
-        confirmLabel: "确认完成录入",
-      });
-      if (!approved) return;
-      try {
-        await richerApi.activateLegalContract(task.contract.id);
-        notify("合同录入已完成", "success");
-        onReload();
-      } catch (cause) {
-        notify(errorMessage(cause), "error");
-      }
-      return;
-    }
-    if (task.kind === "missing_settlement") {
-      onOpen({
-        kind: "settlement",
-        deal: task.deal,
-        contract: task.contract,
-        settlementDirection: task.direction === "purchase" ? "payable" : "receivable",
-        settlementStartDate: task.periodStart,
-        settlementEndDate: task.periodEnd,
-      });
-      return;
-    }
-    onNavigate("settlements");
+  const tabs: Array<{ value: GlobalLedgerTab; label: string }> = [
+    { value: "contracts", label: "合同" },
+    { value: "orders", label: "订单" },
+    { value: "reconciliation", label: "对账" },
+  ];
+  const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>, value: GlobalLedgerTab) => {
+    const current = tabs.findIndex((item) => item.value === value);
+    const target = event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 : event.key === "ArrowRight" ? (current + 1) % tabs.length : event.key === "ArrowLeft" ? (current - 1 + tabs.length) % tabs.length : -1;
+    if (target < 0) return;
+    event.preventDefault();
+    const next = tabs[target]!.value;
+    onTabChange(next);
+    document.getElementById(`richer-global-ledger-tab-${next}`)?.focus();
   };
   return (
     <Stack>
-      <Panel title="待办概览" hint={boot.reporting.scope === "owner" ? "本人可处理事项" : "全部可处理事项"}>
-        <div className="richer-workspace-metrics" role="region" aria-label="待办概览">
-          {(Object.entries(BUSINESS_TASK_LANE_LABELS) as Array<[BusinessTaskLane, string]>).map(([lane, label]) => {
-            const count = tasks.filter((task) => task.lane === lane).length;
-            return <Metric key={lane} label={label} value={`${count} 项`} tone={count ? lane === "contract" ? "critical" : "warning" : "positive"} note={lane === "contract" ? "缺少采购或销售合同，或需恢复归档合同" : lane === "document" ? "缺主件或商业条款" : lane === "review" ? "合同要求资料齐全，等待完成录入" : "待建立或完成对账"} />;
-          })}
+      <Panel title="全局台账" hint="用于跨业务查询与审计；新增合同、订单和对账请进入具体业务。">
+        <div className="richer-map-tabs" role="tablist" aria-label="全局台账分类">
+          {tabs.map((item) => <button id={`richer-global-ledger-tab-${item.value}`} key={item.value} role="tab" type="button" aria-controls={`richer-global-ledger-panel-${item.value}`} aria-selected={tab === item.value} tabIndex={tab === item.value ? 0 : -1} onClick={() => onTabChange(item.value)} onKeyDown={(event) => onKeyDown(event, item.value)}>{item.label}</button>)}
         </div>
       </Panel>
-      <Panel title="待办事项" hint="一行对应一个可以直接处理的未完成事项">
-        <div className="richer-workspace-filters">
-          <SearchField ariaLabel="搜索待办事项" placeholder="搜索事项、业务、合同或负责人" value={query} onValueChange={setQuery} />
-          <SelectField label="事项类别" options={[{ value: "all", label: "全部类别" }, ...(Object.entries(BUSINESS_TASK_LANE_LABELS) as Array<[BusinessTaskLane, string]>).map(([value, label]) => ({ value, label }))]} value={laneFilter} onChange={(value) => setLaneFilter(value as BusinessTaskLane | "all")} sortOptions={false} />
-        </div>
-        {filteredTasks.length ? (
-          <Table className="richer-table--intake" label="业务待办">
-            <thead><tr><th>待办事项</th><th>业务</th><th>关联对象</th><th>类别</th><th>负责人</th><th>更新时间</th><th>处理</th></tr></thead>
-            <tbody>{filteredTasks.map((task) => (
-              <tr key={task.key}>
-                <td><strong>{task.title}</strong><br /><span className="richer-cell-muted">{task.detail}</span></td>
-                <td>{dealBusinessPath(boot, task.deal)}<br /><TextAction onClick={() => onNavigateToBusinessDeal(task.deal, task.lane === "settlement" ? "settlements" : task.lane === "document" ? "documents" : "contracts")}>进入业务</TextAction></td>
-                <td>{task.objectLabel}{task.contract ? <><br /><span className="richer-cell-muted">{task.contract.contractNumber}</span></> : null}</td>
-                <td><Status tone={task.tone}>{BUSINESS_TASK_LANE_LABELS[task.lane]}</Status></td>
-                <td>{labelOfOwner(boot, task.deal.ownerAuthUserId)}</td>
-                <td>{formatBusinessDate(task.updatedAt)}</td>
-                <td><Button variant="secondary" onClick={() => void runTask(task)}>{task.actionLabel}</Button></td>
-              </tr>
-            ))}</tbody>
-          </Table>
-        ) : <EmptyState title={tasks.length ? "没有匹配的待办事项" : "暂无待办事项"} message={tasks.length ? "调整搜索或事项类别。" : "当前可处理事项均已完成；完整业务记录请前往业务台账。"} />}
-      </Panel>
-      {confirmDialog}
+      <div id={`richer-global-ledger-panel-${tab}`} role="tabpanel" aria-labelledby={`richer-global-ledger-tab-${tab}`}>
+        {tab === "contracts" ? <ContractsView boot={boot} viewMode={contractViewMode} onViewModeChange={onContractViewModeChange} onNavigateToBusinessDeal={onNavigateToBusinessDeal} onOpen={onOpen} onReload={onReload} /> : null}
+        {tab === "orders" ? <OperationsView boot={boot} onNavigateToBusinessDeal={onNavigateToBusinessDeal} /> : null}
+        {tab === "reconciliation" ? <SettlementsView boot={boot} onNavigateToBusinessDeal={onNavigateToBusinessDeal} onOpen={onOpen} onReload={onReload} /> : null}
+      </div>
     </Stack>
   );
 }
@@ -1611,7 +1487,6 @@ function FreightTable({ boot }: { boot: Bootstrap }) {
 }
 
 const MASTER_DATA_SECTIONS: Array<{ value: MasterDataSection; label: string }> = [
-  { value: "deals", label: "业务清单" },
   { value: "entities", label: "自有主体" },
   { value: "customerGroups", label: "客户集团" },
   { value: "parties", label: "往来单位" },
@@ -1637,7 +1512,7 @@ function MasterDataView({
   const { confirm, confirmDialog } = useConfirmDialog();
   const deferred = useDeferredValue(query.trim().toLowerCase());
   const includes = (...values: Array<string | null | undefined>) => !deferred || values.join(" ").toLowerCase().includes(deferred);
-  const counts: Record<MasterDataSection, number> = { deals: boot.deals.length, entities: boot.ownEntities.length, customerGroups: boot.customerGroups.length, parties: boot.parties.length, categories: boot.categories.length, products: boot.products.length };
+  const counts: Record<MasterDataSection, number> = { entities: boot.ownEntities.length, customerGroups: boot.customerGroups.length, parties: boot.parties.length, categories: boot.categories.length, products: boot.products.length };
   const actions: Partial<Record<MasterDataSection, { label: string; selection: Selection }>> = {
     entities: { label: "新增主体", selection: { kind: "ownEntity" } },
     customerGroups: { label: "新增客户集团", selection: { kind: "customerGroup" } },
@@ -1706,7 +1581,6 @@ function MasterDataView({
         hint={section === "customerGroups" ? "集团仅用于归总；签约主体在往来单位维护" : undefined}
         actions={<div className="richer-master-actions"><SearchField ariaLabel={`搜索${sectionLabel}`} placeholder="搜索当前清单" value={query} onValueChange={setQuery} />{canCreateAction && action ? <Button icon={<Plus size={15} />} variant="primary" onClick={() => onOpen(action.selection)}>{action.label}</Button> : null}</div>}
       >
-        {section === "deals" ? <MasterDealsTable boot={boot} rows={boot.deals.filter((row) => includes(row.code, row.category, labelOfOwner(boot, row.ownerAuthUserId)))} /> : null}
         {section === "entities" ? <OwnEntitiesTable boot={boot} rows={boot.ownEntities.filter((row) => includes(row.name, row.shortName, row.taxId))} onOpen={onOpen} onDelete={(row) => void deleteMasterData("entities", row.id, row.name)} deletingId={deletingId} /> : null}
         {section === "customerGroups" ? <CustomerGroupsTable boot={boot} rows={boot.customerGroups.filter((row) => includes(row.name))} onOpen={onOpen} onDelete={(row) => void deleteMasterData("customerGroups", row.id, row.name)} deletingId={deletingId} /> : null}
         {section === "parties" ? <PartiesTable boot={boot} rows={boot.parties.filter((row) => includes(row.name, row.taxId, row.contactName, row.customerGroupName))} onOpen={onOpen} onDelete={(row) => void deleteMasterData("parties", row.id, row.name)} deletingId={deletingId} /> : null}
@@ -1720,10 +1594,82 @@ function MasterDataView({
   );
 }
 
-function BusinessMapView({ boot, onOpen, onNavigate, onSwitchToLedger }: { boot: Bootstrap; onOpen: (selection: Selection) => void; onNavigate: (view: View) => void; onSwitchToLedger: () => void }) {
+function contractDirectionClosureLabel(direction: "采购" | "销售", status: ContractClosureStatus["directions"]["purchase"]["status"]) {
+  if (status === "missing") return `缺${direction}合同`;
+  if (status === "recorded_not_currently_usable") return `${direction}已录入，暂不可执行`;
+  return `${direction}当前可用`;
+}
+const CLOSURE_RELATIONSHIP_LABELS: Record<ContractClosureStatus["relationship"], string> = {
+  missing_direction: "尚缺合同方向",
+  unlinked: "待确认关系",
+  linked_not_ready: "已确认，暂不可执行",
+  linked_currently_executable: "当前可执行",
+};
+function hasClosureGap(deal: TradeDeal) {
+  return Boolean(deal.contractClosureStatus?.reasonCodes.length);
+}
+function ContractClosureSummary({ status, compact = false }: { status?: ContractClosureStatus; compact?: boolean }) {
+  if (!status) return <span className="richer-cell-muted">闭环状态待服务端计算</span>;
+  const relationshipTone = status.relationship === "linked_currently_executable" ? "positive" : "warning";
+  return (
+    <div className={compact ? "richer-closure-summary richer-closure-summary--compact" : "richer-closure-summary"} aria-label="合同闭环状态">
+      <span><Status tone={status.directions.purchase.status === "currently_usable" ? "positive" : "warning"}>{contractDirectionClosureLabel("采购", status.directions.purchase.status)}</Status> 当前可用 {status.directions.purchase.currentlyUsableCount}/{status.directions.purchase.contractCount}</span>
+      <span><Status tone={status.directions.sale.status === "currently_usable" ? "positive" : "warning"}>{contractDirectionClosureLabel("销售", status.directions.sale.status)}</Status> 当前可用 {status.directions.sale.currentlyUsableCount}/{status.directions.sale.contractCount}</span>
+      <span>背靠背 <Status tone={relationshipTone}>{CLOSURE_RELATIONSHIP_LABELS[status.relationship]}</Status> 已确认 {status.confirmedLinkCount}，可执行配对 {status.executableLinkCount}</span>
+      {!compact ? <small>已确认关系不代表已覆盖全部数量或期间；仍须按执行依据、价格和履行范围核对。</small> : null}
+    </div>
+  );
+}
+function ClosureNextActions({ deal, boot, onOpen, onContracts }: { deal: TradeDeal; boot: Bootstrap; onOpen: (selection: Selection) => void; onContracts: () => void }) {
+  const status = deal.contractClosureStatus;
+  if (!status) return null;
+  const purchaseMissing = status.directions.purchase.status === "missing";
+  const saleMissing = status.directions.sale.status === "missing";
+  const directionsReady = status.directions.purchase.status === "currently_usable" && status.directions.sale.status === "currently_usable";
+  const canManageContracts = boot.capabilities.manageContracts && deal.status === "active";
+  const hasAction = (purchaseMissing && canManageContracts)
+    || status.directions.purchase.status === "recorded_not_currently_usable"
+    || (saleMissing && canManageContracts)
+    || status.directions.sale.status === "recorded_not_currently_usable"
+    || (directionsReady && status.relationship === "unlinked" && canManageContracts)
+    || status.relationship === "linked_not_ready"
+    || (!purchaseMissing && !saleMissing && canManageContracts);
+  if (!hasAction) return null;
+  return <div className="richer-closure-actions" aria-label="闭环下一步">
+    <strong>下一步</strong>
+    {purchaseMissing && canManageContracts ? <Button variant="secondary" onClick={() => onOpen({ kind: "legalContract", deal, contractDirection: "purchase" })}>新增采购合同</Button> : status.directions.purchase.status === "recorded_not_currently_usable" ? <Button variant="secondary" onClick={onContracts}>查看采购合同</Button> : null}
+    {saleMissing && canManageContracts ? <Button variant="secondary" onClick={() => onOpen({ kind: "legalContract", deal, contractDirection: "sale" })}>新增销售合同</Button> : status.directions.sale.status === "recorded_not_currently_usable" ? <Button variant="secondary" onClick={onContracts}>查看销售合同</Button> : null}
+    {directionsReady && status.relationship === "unlinked" && canManageContracts ? <Button variant="secondary" onClick={() => { const purchase = boot.legalContracts.find((contract) => contract.dealId === deal.id && contract.direction === "purchase" && contract.executionStatus === "executable"); if (purchase) onOpen({ kind: "contractLink", contract: purchase, requireExecutableCounterpart: true }); }}>建立背靠背关系</Button> : null}
+    {status.relationship === "linked_not_ready" ? <Button variant="secondary" onClick={onContracts}>查看关系所涉合同</Button> : null}
+    {!purchaseMissing && !saleMissing && canManageContracts ? <Button variant="secondary" onClick={() => onOpen({ kind: "legalContract", deal })}>新增并行合同</Button> : null}
+  </div>;
+}
+
+function BusinessActionList({ actions, onRun }: { actions: BusinessAction[]; onRun: (action: BusinessAction) => void }) {
+  if (!actions.length) return null;
+  return <section className="richer-business-actions" aria-labelledby="richer-business-actions-title">
+    <div className="richer-business-actions__heading">
+      <strong id="richer-business-actions-title">当前业务需处理</strong>
+      <span>{actions.length} 项明确动作</span>
+    </div>
+    <ul>{actions.map((action) => <li key={action.key}>
+      <div>
+        <Status tone={action.tone}>{BUSINESS_ACTION_LANE_LABELS[action.lane]}</Status>
+        <strong>{action.title}</strong>
+        <small>{action.detail}</small>
+      </div>
+      <Button variant="secondary" onClick={() => onRun(action)}>{action.actionLabel}</Button>
+    </li>)}</ul>
+  </section>;
+}
+
+function BusinessMapView({ boot, onOpen, onNavigate, onNavigateToGlobalLedger, onReload, onSwitchToLedger }: { boot: Bootstrap; onOpen: (selection: Selection) => void; onNavigate: (view: View) => void; onNavigateToGlobalLedger: (tab: GlobalLedgerTab) => void; onReload: () => void; onSwitchToLedger: () => void }) {
   const [location, setLocation] = useState(readBusinessMapLocation);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const [isNarrow, setIsNarrow] = useState(() => window.innerWidth <= 720);
+  const { confirm, confirmDialog } = useConfirmDialog();
+  const closureGapFilter = new URLSearchParams(window.location.search).get("filter") === "closure-gaps";
+  const visibleDeals = closureGapFilter ? boot.deals.filter(hasClosureGap) : boot.deals;
   const maps = useMemo(() => {
     const contractsByDeal = new Map<string, LegalContract[]>(); const executionsByDeal = new Map<string, Execution[]>(); const settlementsByDeal = new Map<string, SettlementPeriod[]>(); const documentsByDeal = new Map<string, BusinessDocument[]>();
     const contracts = new Map(boot.legalContracts.map((row) => [row.id, row])); const executions = new Map(boot.executions.map((row) => [row.id, row])); const settlements = new Map(boot.settlementPeriods.map((row) => [row.id, row]));
@@ -1766,23 +1712,86 @@ function BusinessMapView({ boot, onOpen, onNavigate, onSwitchToLedger }: { boot:
   }, [boot.businessPortfolios]);
   const dealsByPortfolio = useMemo(() => {
     const result = new Map<string, TradeDeal[]>();
-    for (const deal of boot.deals) if (deal.businessPortfolioId) result.set(deal.businessPortfolioId, [...(result.get(deal.businessPortfolioId) ?? []), deal]);
+    for (const deal of visibleDeals) if (deal.businessPortfolioId) result.set(deal.businessPortfolioId, [...(result.get(deal.businessPortfolioId) ?? []), deal]);
     return result;
-  }, [boot.deals]);
+  }, [visibleDeals]);
   const unassignedDealsByGroup = useMemo(() => {
     const result = new Map<string, TradeDeal[]>();
-    for (const deal of boot.deals) if (!deal.businessPortfolioId) result.set(deal.customerGroupId ?? "__unclassified__", [...(result.get(deal.customerGroupId ?? "__unclassified__") ?? []), deal]);
+    for (const deal of visibleDeals) if (!deal.businessPortfolioId) result.set(deal.customerGroupId ?? "__unclassified__", [...(result.get(deal.customerGroupId ?? "__unclassified__") ?? []), deal]);
     return result;
-  }, [boot.deals]);
+  }, [visibleDeals]);
   const toggle = (key: string) => setExpanded((current) => { const next = new Set(current); if (next.has(key)) next.delete(key); else next.add(key); return next; });
   const path = (deal: TradeDeal) => `${maps.customerGroups.get(deal.customerGroupId ?? "")?.name ?? deal.customerGroupName ?? "未归组"} / ${maps.portfolios.get(deal.businessPortfolioId ?? "")?.name ?? deal.businessPortfolioName ?? "未归业务组"} / ${deal.code}`;
+  const setClosureGapFilter = (enabled: boolean) => {
+    const params = new URLSearchParams(window.location.search);
+    if (enabled) params.set("filter", "closure-gaps"); else params.delete("filter");
+    window.history.replaceState(window.history.state, "", `${window.location.pathname}?${params}${window.location.hash}`);
+    setLocation((current) => ({ ...current }));
+  };
   const groupRows = [
     ...boot.customerGroups.filter((group) => (portfoliosByGroup.get(group.id) ?? []).length || unassignedDealsByGroup.has(group.id)),
     ...(unassignedDealsByGroup.has("__unclassified__") ? [{ id: "__unclassified__", name: "未归类历史业务" }] : []),
   ];
   const selectedDeal = validLocation.dealId ? maps.deals.get(validLocation.dealId) : undefined;
   const selectedPortfolio = validLocation.businessPortfolioId ? maps.portfolios.get(validLocation.businessPortfolioId) : undefined;
+  const selectedActions = useMemo(() => selectedDeal ? businessActionsForDeal(boot, selectedDeal) : [], [boot, selectedDeal]);
   const selectDetailTab = (tab: BusinessMapTab) => navigate({ tab });
+  const runBusinessAction = async (action: BusinessAction) => {
+    if (action.kind === "restore_contract" && action.contract) {
+      const approved = await confirm({
+        title: "确认恢复归档合同",
+        message: `确定恢复合同“${action.contract.contractNumber}”以继续处理历史订单对账吗？`,
+        impact: ["合同将重新进入有效台账。", "恢复不会改写既有修订、附件或订单证据。"],
+        confirmLabel: "确认恢复",
+      });
+      if (!approved) return;
+      try {
+        await richerApi.activateLegalContract(action.contract.id);
+        notify("合同已恢复，可继续建立对账周期", "success");
+        onReload();
+      } catch (cause) {
+        notify(errorMessage(cause), "error");
+      }
+      return;
+    }
+    if (action.kind === "missing_main_document" && action.contract) {
+      onOpen({ kind: "contractFile", contract: action.contract });
+      return;
+    }
+    if (action.kind === "incomplete_contract" && action.contract) {
+      onOpen({ kind: "contractRevision", contract: action.contract });
+      return;
+    }
+    if (action.kind === "pending_contract_review" && action.contract) {
+      const approved = await confirm({
+        title: "确认完成合同录入",
+        message: `确定合同“${action.contract.contractNumber}”已经核对完成吗？`,
+        impact: ["完成后合同进入正式台账，系统会生成首个执行依据。", "主件和商业条款不完整时不会完成。"],
+        confirmLabel: "确认完成录入",
+      });
+      if (!approved) return;
+      try {
+        await richerApi.activateLegalContract(action.contract.id);
+        notify("合同录入已完成", "success");
+        onReload();
+      } catch (cause) {
+        notify(errorMessage(cause), "error");
+      }
+      return;
+    }
+    if (action.kind === "missing_settlement") {
+      onOpen({
+        kind: "settlement",
+        deal: action.deal,
+        contract: action.contract,
+        settlementDirection: action.direction === "purchase" ? "payable" : "receivable",
+        settlementStartDate: action.periodStart,
+        settlementEndDate: action.periodEnd,
+      });
+      return;
+    }
+    onNavigateToGlobalLedger("reconciliation");
+  };
   const onDetailTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, tab: BusinessMapTab) => {
     const tabs = ["overview", "contracts", "orders", "settlements", "documents"] as const;
     const current = tabs.indexOf(tab);
@@ -1795,10 +1804,10 @@ function BusinessMapView({ boot, onOpen, onNavigate, onSwitchToLedger }: { boot:
       <div className="richer-map-tabs" role="tablist" aria-label="业务详情">
         {(["overview", "contracts", "orders", "settlements", "documents"] as const).map((tab) => <button id={`richer-business-detail-tab-${tab}`} key={tab} role="tab" type="button" aria-controls={`richer-business-detail-panel-${tab}`} aria-selected={validLocation.tab === tab} tabIndex={validLocation.tab === tab ? 0 : -1} onClick={() => selectDetailTab(tab)} onKeyDown={(event) => onDetailTabKeyDown(event, tab)}>{({ overview: "概览", contracts: "合同", orders: "订单", settlements: "对账", documents: "资料" })[tab]}</button>)}
       </div>
-      <div id={`richer-business-detail-panel-${validLocation.tab}`} role="tabpanel" aria-labelledby={`richer-business-detail-tab-${validLocation.tab}`}><>{validLocation.tab === "overview" ? <div className="richer-map-detail"><Status tone={selectedDeal.status === "active" ? "positive" : "neutral"}>{selectedDeal.status === "active" ? "进行中" : selectedDeal.status === "draft" ? "草稿" : "已关闭"}</Status><p>负责人：{labelOfOwner(boot, selectedDeal.ownerAuthUserId)}</p>{boot.capabilities.manageContracts && selectedDeal.status === "active" ? <div><Button variant="primary" onClick={() => onOpen({ kind: "legalContract", deal: selectedDeal, contractDirection: "purchase" })}>新增采购合同</Button><Button onClick={() => onOpen({ kind: "legalContract", deal: selectedDeal, contractDirection: "sale" })}>新增销售合同</Button></div> : null}</div> : null}
-      {validLocation.tab === "contracts" ? <MapRecordList label="合同" values={(maps.contractsByDeal.get(selectedDeal.id) ?? []).map((contract) => `${contract.direction === "purchase" ? "采购" : "销售"} · ${contract.contractNumber}`)} actionLabel="打开合同台账" onAction={() => onNavigate("contracts")} /> : null}
-      {validLocation.tab === "orders" ? <><MapRecordList label="订单" values={(maps.executionsByDeal.get(selectedDeal.id) ?? []).map((item) => `${formatBusinessDate(item.executionDate)} · ${item.reference || item.id}`)} actionLabel="打开订单台账" onAction={() => onNavigate("operations")} />{boot.capabilities.recordExecutions ? <Button variant="primary" onClick={() => onOpen({ kind: "execution", deal: selectedDeal })}>登记订单</Button> : null}</> : null}
-      {validLocation.tab === "settlements" ? <><MapRecordList label="对账" values={(maps.settlementsByDeal.get(selectedDeal.id) ?? []).map((item) => `${item.direction === "receivable" ? "应收" : "应付"} · ${item.periodStart} 至 ${item.periodEnd}`)} actionLabel="打开对账台账" onAction={() => onNavigate("settlements")} />{boot.capabilities.settle ? <Button variant="primary" onClick={() => onOpen({ kind: "settlement", deal: selectedDeal })}>创建对账</Button> : null}</> : null}
+      <div id={`richer-business-detail-panel-${validLocation.tab}`} role="tabpanel" aria-labelledby={`richer-business-detail-tab-${validLocation.tab}`}><>{validLocation.tab === "overview" ? <div className="richer-map-detail"><Status tone={selectedDeal.status === "active" ? "positive" : "neutral"}>{selectedDeal.status === "active" ? "进行中" : selectedDeal.status === "draft" ? "草稿" : "已关闭"}</Status><p>负责人：{labelOfOwner(boot, selectedDeal.ownerAuthUserId)}</p><ContractClosureSummary status={selectedDeal.contractClosureStatus} /><ClosureNextActions deal={selectedDeal} boot={boot} onOpen={onOpen} onContracts={() => selectDetailTab("contracts")} /><BusinessActionList actions={selectedActions} onRun={(action) => void runBusinessAction(action)} />{!selectedDeal.contractClosureStatus && boot.capabilities.manageContracts && selectedDeal.status === "active" ? <Button variant="primary" onClick={() => onOpen({ kind: "legalContract", deal: selectedDeal })}>新增合同</Button> : null}</div> : null}
+      {validLocation.tab === "contracts" ? <MapRecordList label="合同" values={(maps.contractsByDeal.get(selectedDeal.id) ?? []).map((contract) => `${contract.direction === "purchase" ? "采购" : "销售"} · ${contract.contractNumber}`)} actionLabel="打开合同台账" onAction={() => onNavigateToGlobalLedger("contracts")} /> : null}
+      {validLocation.tab === "orders" ? <><MapRecordList label="订单" values={(maps.executionsByDeal.get(selectedDeal.id) ?? []).map((item) => `${formatBusinessDate(item.executionDate)} · ${item.reference || item.id}`)} actionLabel="打开订单台账" onAction={() => onNavigateToGlobalLedger("orders")} /><div className="richer-inline-actions">{boot.capabilities.recordExecutions ? <Button variant="primary" onClick={() => onOpen({ kind: "execution", deal: selectedDeal })}>登记订单</Button> : null}{boot.capabilities.recordFreight ? <Button variant="secondary" onClick={() => onOpen({ kind: "freight", deal: selectedDeal })}>录入运费</Button> : null}</div></> : null}
+      {validLocation.tab === "settlements" ? <><MapRecordList label="对账" values={(maps.settlementsByDeal.get(selectedDeal.id) ?? []).map((item) => `${item.direction === "receivable" ? "应收" : "应付"} · ${item.periodStart} 至 ${item.periodEnd}`)} actionLabel="打开对账台账" onAction={() => onNavigateToGlobalLedger("reconciliation")} />{boot.capabilities.settle ? <Button variant="primary" onClick={() => onOpen({ kind: "settlement", deal: selectedDeal })}>创建对账</Button> : null}</> : null}
       {validLocation.tab === "documents" ? <><MapRecordList label="资料" values={(maps.documentsByDeal.get(selectedDeal.id) ?? []).map((item) => item.fileName)} actionLabel="打开资料中心" onAction={() => onNavigate("masterData")} />{boot.capabilities.uploadDocuments ? <Button variant="primary" onClick={() => onOpen({ kind: "document", deal: selectedDeal })}>上传资料</Button> : null}</> : null}</></div>
     </Panel>
   ) : selectedPortfolio ? (
@@ -1807,39 +1816,36 @@ function BusinessMapView({ boot, onOpen, onNavigate, onSwitchToLedger }: { boot:
     </Panel>
   ) : null;
   const renderedGroups = isNarrow && validLocation.customerGroupId ? groupRows.filter((group) => group.id === validLocation.customerGroupId) : groupRows;
-  const mapActions = <div className="richer-view-switch" role="group" aria-label="业务中心视图"><Button aria-pressed variant="primary">业务地图</Button><Button onClick={onSwitchToLedger}>经营台账</Button></div>;
-  const mobileDealRows = (deals: TradeDeal[], customerGroupId: string, businessPortfolioId: string) => deals.length ? <div className="richer-map-node__children" aria-label="业务列表">{deals.map((deal) => <div className="richer-map-node__row" key={deal.id}><TextAction onClick={() => navigate({ customerGroupId, businessPortfolioId, dealId: deal.id, tab: "overview" })}>{deal.code} · {deal.productName ?? deal.category}</TextAction><Status tone={maps.healthByDeal.get(deal.id) === "loss" ? "critical" : maps.healthByDeal.get(deal.id) === "thin" ? "warning" : "neutral"}>{maps.healthByDeal.get(deal.id) === "loss" ? "亏损" : maps.healthByDeal.get(deal.id) === "thin" ? "薄利" : "待分析"}</Status></div>)}</div> : <EmptyState title="暂无子业务" message="新增子业务后显示在这里。" />;
+  const mapActions = <div className="richer-view-switch" role="group" aria-label="业务中心视图"><Button aria-pressed variant="primary">业务地图</Button><Button onClick={onSwitchToLedger}>经营台账</Button><Button aria-pressed={closureGapFilter} onClick={() => setClosureGapFilter(!closureGapFilter)}>{closureGapFilter ? "显示全部业务" : "闭环缺口"}</Button></div>;
+  const mobileDealRows = (deals: TradeDeal[], customerGroupId: string, businessPortfolioId: string) => deals.length ? <div className="richer-map-node__children" aria-label="业务列表">{deals.map((deal) => <div className="richer-map-node__row" key={deal.id}><TextAction onClick={() => navigate({ customerGroupId, businessPortfolioId, dealId: deal.id, tab: "overview" })}>{deal.code} · {deal.productName ?? deal.category}</TextAction><ContractClosureSummary status={deal.contractClosureStatus} compact /><Status tone={maps.healthByDeal.get(deal.id) === "loss" ? "critical" : maps.healthByDeal.get(deal.id) === "thin" ? "warning" : "neutral"}>{maps.healthByDeal.get(deal.id) === "loss" ? "亏损" : maps.healthByDeal.get(deal.id) === "thin" ? "薄利" : "待分析"}</Status></div>)}</div> : <EmptyState title={closureGapFilter ? "没有匹配的闭环缺口" : "暂无子业务"} message={closureGapFilter ? "当前业务没有服务端标记的合同闭环缺口。" : "新增子业务后显示在这里。"} />;
   if (isNarrow) {
-    if (selectedDeal) return <Stack><Panel title="业务地图" hint="客户集团 → 业务组 → 具体业务" actions={mapActions}><div className="richer-map-breadcrumb"><TextAction onClick={() => navigate({ dealId: "", tab: "overview" })}>{selectedPortfolio ? "返回业务组" : "返回客户集团"}</TextAction><span> / {selectedDeal.code}</span></div></Panel>{detail}</Stack>;
+    if (selectedDeal) return <Stack><Panel title="业务地图" hint="客户集团 → 业务组 → 具体业务" actions={mapActions}><div className="richer-map-breadcrumb"><TextAction onClick={() => navigate({ dealId: "", tab: "overview" })}>{selectedPortfolio ? "返回业务组" : "返回客户集团"}</TextAction><span> / {selectedDeal.code}</span></div></Panel>{detail}{confirmDialog}</Stack>;
     if (selectedPortfolio) {
       const portfolioDeals = dealsByPortfolio.get(selectedPortfolio.id) ?? [];
-      return <Stack><Panel title="业务地图" hint="客户集团 → 业务组 → 具体业务" actions={mapActions}><div className="richer-map-breadcrumb"><TextAction onClick={() => navigate({ businessPortfolioId: "", dealId: "" })}>返回业务组列表</TextAction><span> / {selectedPortfolio.name}</span></div><section className="richer-map-node"><div className="richer-map-node__row"><strong>{selectedPortfolio.name}</strong><span>{portfolioDeals.length} 笔 · {selectedPortfolio.status === "active" ? "进行中" : "已归档"}</span>{boot.capabilities.manageBusinessPortfolios ? <TextAction onClick={() => onOpen({ kind: "businessPortfolioEdit", businessPortfolio: selectedPortfolio })}>编辑业务组</TextAction> : null}{boot.capabilities.createDeals && selectedPortfolio.status === "active" ? <Button onClick={() => onOpen({ kind: "deal", businessPortfolio: selectedPortfolio })}>新增子业务</Button> : null}</div>{mobileDealRows(portfolioDeals, selectedPortfolio.customerGroupId, selectedPortfolio.id)}</section></Panel></Stack>;
+      return <Stack><Panel title="业务地图" hint="客户集团 → 业务组 → 具体业务" actions={mapActions}><div className="richer-map-breadcrumb"><TextAction onClick={() => navigate({ businessPortfolioId: "", dealId: "" })}>返回业务组列表</TextAction><span> / {selectedPortfolio.name}</span></div><section className="richer-map-node"><div className="richer-map-node__row"><strong>{selectedPortfolio.name}</strong><span>{portfolioDeals.length} 笔 · {selectedPortfolio.status === "active" ? "进行中" : "已归档"}</span>{boot.capabilities.manageBusinessPortfolios ? <TextAction onClick={() => onOpen({ kind: "businessPortfolioEdit", businessPortfolio: selectedPortfolio })}>编辑业务组</TextAction> : null}{boot.capabilities.createDeals && selectedPortfolio.status === "active" ? <Button onClick={() => onOpen({ kind: "deal", businessPortfolio: selectedPortfolio })}>新增子业务</Button> : null}</div>{mobileDealRows(portfolioDeals, selectedPortfolio.customerGroupId, selectedPortfolio.id)}</section></Panel>{confirmDialog}</Stack>;
     }
     if (validLocation.customerGroupId) {
       const group = groupRows.find((item) => item.id === validLocation.customerGroupId);
       const portfolios = portfoliosByGroup.get(validLocation.customerGroupId) ?? [];
       const unassigned = unassignedDealsByGroup.get(validLocation.customerGroupId) ?? [];
-      return <Stack><Panel title="业务地图" hint="客户集团 → 业务组 → 具体业务" actions={mapActions}><div className="richer-map-breadcrumb"><TextAction onClick={() => navigate({ customerGroupId: "", businessPortfolioId: "", dealId: "" })}>返回客户集团列表</TextAction><span> / {group?.name ?? "未归类历史业务"}</span></div><div className="richer-business-map" aria-label="业务组列表">{portfolios.map((portfolio) => <section className="richer-map-node" key={portfolio.id}><div className="richer-map-node__row"><TextAction onClick={() => navigate({ customerGroupId: validLocation.customerGroupId, businessPortfolioId: portfolio.id, dealId: "" })}>{portfolio.name}</TextAction><span>{(dealsByPortfolio.get(portfolio.id) ?? []).length} 笔 · {portfolio.status === "active" ? "进行中" : "已归档"}</span>{boot.capabilities.manageBusinessPortfolios ? <TextAction onClick={() => onOpen({ kind: "businessPortfolioEdit", businessPortfolio: portfolio })}>编辑业务组</TextAction> : null}</div></section>)}{boot.capabilities.createBusinessPortfolios && maps.customerGroups.has(validLocation.customerGroupId) ? <Button onClick={() => onOpen({ kind: "businessPortfolio", customerGroup: maps.customerGroups.get(validLocation.customerGroupId) })}>新增业务组</Button> : null}{unassigned.length ? <section className="richer-map-node"><div className="richer-map-node__row"><strong>未归业务组</strong><span>{unassigned.length} 笔历史业务</span></div>{mobileDealRows(unassigned, validLocation.customerGroupId, "")}</section> : null}</div></Panel></Stack>;
+      return <Stack><Panel title="业务地图" hint="客户集团 → 业务组 → 具体业务" actions={mapActions}><div className="richer-map-breadcrumb"><TextAction onClick={() => navigate({ customerGroupId: "", businessPortfolioId: "", dealId: "" })}>返回客户集团列表</TextAction><span> / {group?.name ?? "未归类历史业务"}</span></div><div className="richer-business-map" aria-label="业务组列表">{portfolios.map((portfolio) => <section className="richer-map-node" key={portfolio.id}><div className="richer-map-node__row"><TextAction onClick={() => navigate({ customerGroupId: validLocation.customerGroupId, businessPortfolioId: portfolio.id, dealId: "" })}>{portfolio.name}</TextAction><span>{(dealsByPortfolio.get(portfolio.id) ?? []).length} 笔 · {portfolio.status === "active" ? "进行中" : "已归档"}</span>{boot.capabilities.manageBusinessPortfolios ? <TextAction onClick={() => onOpen({ kind: "businessPortfolioEdit", businessPortfolio: portfolio })}>编辑业务组</TextAction> : null}</div></section>)}{boot.capabilities.createBusinessPortfolios && maps.customerGroups.has(validLocation.customerGroupId) ? <Button onClick={() => onOpen({ kind: "businessPortfolio", customerGroup: maps.customerGroups.get(validLocation.customerGroupId) })}>新增业务组</Button> : null}{unassigned.length ? <section className="richer-map-node"><div className="richer-map-node__row"><strong>未归业务组</strong><span>{unassigned.length} 笔历史业务</span></div>{mobileDealRows(unassigned, validLocation.customerGroupId, "")}</section> : null}</div></Panel>{confirmDialog}</Stack>;
     }
-    return <Stack><Panel title="业务地图" hint="客户集团 → 业务组 → 具体业务" actions={mapActions}><div className="richer-business-map" aria-label="客户集团列表">{groupRows.map((group) => { const portfolios = portfoliosByGroup.get(group.id) ?? []; const unassigned = unassignedDealsByGroup.get(group.id) ?? []; return <section className="richer-map-node" key={group.id}><div className="richer-map-node__row"><TextAction onClick={() => navigate({ customerGroupId: group.id, businessPortfolioId: "", dealId: "" })}>{group.name}</TextAction><span>{portfolios.reduce((total, portfolio) => total + (dealsByPortfolio.get(portfolio.id)?.length ?? 0), 0) + unassigned.length} 笔可见业务</span></div></section>; })}</div></Panel></Stack>;
+    return <Stack><Panel title="业务地图" hint="客户集团 → 业务组 → 具体业务" actions={mapActions}><div className="richer-business-map" aria-label="客户集团列表">{groupRows.map((group) => { const portfolios = portfoliosByGroup.get(group.id) ?? []; const unassigned = unassignedDealsByGroup.get(group.id) ?? []; return <section className="richer-map-node" key={group.id}><div className="richer-map-node__row"><TextAction onClick={() => navigate({ customerGroupId: group.id, businessPortfolioId: "", dealId: "" })}>{group.name}</TextAction><span>{portfolios.reduce((total, portfolio) => total + (dealsByPortfolio.get(portfolio.id)?.length ?? 0), 0) + unassigned.length} 笔可见业务</span></div></section>; })}</div></Panel>{confirmDialog}</Stack>;
   }
   return <Stack>
     <Panel title="业务地图" hint="客户集团 → 业务组 → 具体业务；统计仅基于当前可见业务" actions={mapActions}>
       {isNarrow && validLocation.businessPortfolioId ? <div className="richer-map-breadcrumb"><TextAction onClick={() => navigate({ businessPortfolioId: "", dealId: "" })}>返回业务组列表</TextAction><span> / {maps.portfolios.get(validLocation.businessPortfolioId)?.name}</span></div> : isNarrow && validLocation.customerGroupId ? <TextAction onClick={() => navigate({ customerGroupId: "", businessPortfolioId: "", dealId: "" })}>返回客户集团列表</TextAction> : null}
       <div className="richer-business-map" aria-label="业务地图树">
         {renderedGroups.map((group) => { const portfolios = portfoliosByGroup.get(group.id) ?? []; const visiblePortfolios = isNarrow && validLocation.businessPortfolioId ? portfolios.filter((portfolio) => portfolio.id === validLocation.businessPortfolioId) : portfolios; const isGroupOpen = expanded.has(`group:${group.id}`) || validLocation.customerGroupId === group.id; return <section className="richer-map-node" key={group.id}><div className="richer-map-node__row"><button aria-expanded={isGroupOpen} aria-label={`${group.name} ${isGroupOpen ? "收起" : "展开"}`} className="richer-map-expander" onClick={() => toggle(`group:${group.id}`)} type="button">{isGroupOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}</button><TextAction onClick={() => navigate({ customerGroupId: group.id, businessPortfolioId: "", dealId: "" })}>{group.name}</TextAction><span>{portfolios.reduce((total, portfolio) => total + (dealsByPortfolio.get(portfolio.id)?.length ?? 0), 0)} 笔可见业务</span>{boot.capabilities.createBusinessPortfolios && maps.customerGroups.has(group.id) ? <Button onClick={() => onOpen({ kind: "businessPortfolio", customerGroup: maps.customerGroups.get(group.id) })}>新增业务组</Button> : null}</div>
-          {isGroupOpen ? <div className="richer-map-node__children">{visiblePortfolios.map((portfolio) => { const deals = dealsByPortfolio.get(portfolio.id) ?? []; const isOpen = expanded.has(`portfolio:${portfolio.id}`) || validLocation.businessPortfolioId === portfolio.id; return <section className="richer-map-node" key={portfolio.id}><div className="richer-map-node__row"><button aria-expanded={isOpen} aria-label={`${portfolio.name} ${isOpen ? "收起" : "展开"}`} className="richer-map-expander" onClick={() => toggle(`portfolio:${portfolio.id}`)} type="button">{isOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}</button><TextAction onClick={() => navigate({ customerGroupId: group.id, businessPortfolioId: portfolio.id, dealId: "" })}>{portfolio.name}</TextAction><span>{deals.length} 笔 · {portfolio.status === "active" ? "进行中" : "已归档"}</span>{boot.capabilities.manageBusinessPortfolios ? <TextAction onClick={() => onOpen({ kind: "businessPortfolioEdit", businessPortfolio: portfolio })}>编辑业务组</TextAction> : null}{boot.capabilities.createDeals && portfolio.status === "active" ? <Button onClick={() => onOpen({ kind: "deal", businessPortfolio: portfolio })}>新增子业务</Button> : null}</div>{isOpen ? <div className="richer-map-node__children">{deals.map((deal) => <div className="richer-map-node__row" key={deal.id}><span className="richer-map-leaf" aria-hidden="true" /><TextAction onClick={() => navigate({ customerGroupId: group.id, businessPortfolioId: portfolio.id, dealId: deal.id, tab: "overview" })}>{deal.code} · {deal.productName ?? deal.category}</TextAction><Status tone={maps.healthByDeal.get(deal.id) === "loss" ? "critical" : maps.healthByDeal.get(deal.id) === "thin" ? "warning" : "neutral"}>{maps.healthByDeal.get(deal.id) === "loss" ? "亏损" : maps.healthByDeal.get(deal.id) === "thin" ? "薄利" : "待分析"}</Status></div>)}</div> : null}</section>; })}{!validLocation.businessPortfolioId && (unassignedDealsByGroup.get(group.id) ?? []).length ? <section className="richer-map-node" key={`${group.id}:unassigned`}><div className="richer-map-node__row"><span className="richer-map-leaf" aria-hidden="true" /><strong>未归业务组</strong><span>{unassignedDealsByGroup.get(group.id)?.length ?? 0} 笔历史业务</span></div><div className="richer-map-node__children">{(unassignedDealsByGroup.get(group.id) ?? []).map((deal) => <div className="richer-map-node__row" key={deal.id}><span className="richer-map-leaf" aria-hidden="true" /><TextAction onClick={() => navigate({ customerGroupId: group.id === "__unclassified__" ? "" : group.id, businessPortfolioId: "", dealId: deal.id, tab: "overview" })}>{deal.code} · {deal.productName ?? deal.category}</TextAction>{boot.capabilities.manageBusinessPortfolios ? <TextAction onClick={() => onOpen({ kind: "dealEdit", deal })}>补归类</TextAction> : null}</div>)}</div></section> : null}</div> : null}</section>; })}
+          {isGroupOpen ? <div className="richer-map-node__children">{visiblePortfolios.map((portfolio) => { const deals = dealsByPortfolio.get(portfolio.id) ?? []; const isOpen = expanded.has(`portfolio:${portfolio.id}`) || validLocation.businessPortfolioId === portfolio.id; return <section className="richer-map-node" key={portfolio.id}><div className="richer-map-node__row"><button aria-expanded={isOpen} aria-label={`${portfolio.name} ${isOpen ? "收起" : "展开"}`} className="richer-map-expander" onClick={() => toggle(`portfolio:${portfolio.id}`)} type="button">{isOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}</button><TextAction onClick={() => navigate({ customerGroupId: group.id, businessPortfolioId: portfolio.id, dealId: "" })}>{portfolio.name}</TextAction><span>{deals.length} 笔 · {portfolio.status === "active" ? "进行中" : "已归档"}</span>{boot.capabilities.manageBusinessPortfolios ? <TextAction onClick={() => onOpen({ kind: "businessPortfolioEdit", businessPortfolio: portfolio })}>编辑业务组</TextAction> : null}{boot.capabilities.createDeals && portfolio.status === "active" ? <Button onClick={() => onOpen({ kind: "deal", businessPortfolio: portfolio })}>新增子业务</Button> : null}</div>{isOpen ? <div className="richer-map-node__children">{deals.map((deal) => <div className="richer-map-node__row" key={deal.id}><span className="richer-map-leaf" aria-hidden="true" /><TextAction onClick={() => navigate({ customerGroupId: group.id, businessPortfolioId: portfolio.id, dealId: deal.id, tab: "overview" })}>{deal.code} · {deal.productName ?? deal.category}</TextAction><ContractClosureSummary status={deal.contractClosureStatus} compact /><Status tone={maps.healthByDeal.get(deal.id) === "loss" ? "critical" : maps.healthByDeal.get(deal.id) === "thin" ? "warning" : "neutral"}>{maps.healthByDeal.get(deal.id) === "loss" ? "亏损" : maps.healthByDeal.get(deal.id) === "thin" ? "薄利" : "待分析"}</Status></div>)}</div> : null}</section>; })}{!validLocation.businessPortfolioId && (unassignedDealsByGroup.get(group.id) ?? []).length ? <section className="richer-map-node" key={`${group.id}:unassigned`}><div className="richer-map-node__row"><span className="richer-map-leaf" aria-hidden="true" /><strong>未归业务组</strong><span>{unassignedDealsByGroup.get(group.id)?.length ?? 0} 笔历史业务</span></div><div className="richer-map-node__children">{(unassignedDealsByGroup.get(group.id) ?? []).map((deal) => <div className="richer-map-node__row" key={deal.id}><span className="richer-map-leaf" aria-hidden="true" /><TextAction onClick={() => navigate({ customerGroupId: group.id === "__unclassified__" ? "" : group.id, businessPortfolioId: "", dealId: deal.id, tab: "overview" })}>{deal.code} · {deal.productName ?? deal.category}</TextAction><ContractClosureSummary status={deal.contractClosureStatus} compact />{boot.capabilities.manageBusinessPortfolios ? <TextAction onClick={() => onOpen({ kind: "dealEdit", deal })}>补归类</TextAction> : null}</div>)}</div></section> : null}</div> : null}</section>; })}
       </div>
     </Panel>
     {detail}
+    {confirmDialog}
   </Stack>;
 }
 function MapRecordList({ label, values, actionLabel, onAction }: { label: string; values: string[]; actionLabel: string; onAction: () => void }) { return <div className="richer-map-records">{values.length ? <ul className="richer-evidence-list">{values.map((value) => <li key={value}>{value}</li>)}</ul> : <EmptyState title={`暂无${label}`} message="当前业务尚未关联此类记录。" />}<TextAction onClick={onAction}>{actionLabel}</TextAction></div>; }
 
-function MasterDealsTable({ boot, rows }: { boot: Bootstrap; rows: TradeDeal[] }) {
-  if (!rows.length) return <EmptyState title="暂无匹配业务" message="新增业务后显示在此。" />;
-  return <Table label="业务清单"><thead><tr><th>业务编号</th><th>品名</th><th>品类</th><th>负责人</th><th>采购合同</th><th>销售合同</th><th>状态</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td><strong>{row.code}</strong></td><td>{row.productName ?? "—"}</td><td>{row.category}</td><td>{labelOfOwner(boot, row.ownerAuthUserId)}</td><td>{boot.legalContracts.filter((contract) => contract.dealId === row.id && contract.direction === "purchase").length} 份</td><td>{boot.legalContracts.filter((contract) => contract.dealId === row.id && contract.direction === "sale").length} 份</td><td><Status tone={row.status === "active" ? "positive" : row.status === "draft" ? "warning" : "neutral"}>{row.status === "active" ? "进行中" : row.status === "draft" ? "草稿" : "已关闭"}</Status></td></tr>)}</tbody></Table>;
-}
 function MasterRowActions({ deleting, onEdit, onDelete }: { deleting: boolean; onEdit: () => void; onDelete: () => void }) {
   return <div className="richer-master-row-actions"><TextAction disabled={deleting} onClick={onEdit}>编辑</TextAction><TextAction danger disabled={deleting} icon={<Trash2 size={14} />} onClick={onDelete}>{deleting ? "正在删除…" : "删除"}</TextAction></div>;
 }
@@ -2192,6 +2198,7 @@ function DealsView({
   ledgerView,
   onLedgerViewChange,
   onNavigate,
+  onNavigateToGlobalLedger,
   onOpen,
   onReload,
 }: {
@@ -2199,11 +2206,12 @@ function DealsView({
   ledgerView: BusinessLedgerView;
   onLedgerViewChange: (view: BusinessLedgerView) => void;
   onNavigate: (view: View) => void;
+  onNavigateToGlobalLedger: (tab: GlobalLedgerTab) => void;
   onOpen: (selection: Selection) => void;
   onReload: () => void;
 }) {
   const [layout, setLayout] = useState(() => new URLSearchParams(window.location.search).get("layout") === "ledger" ? "ledger" : "tree");
-  if (boot.businessPortfoliosSupported && layout === "tree") return <BusinessMapView boot={boot} onOpen={onOpen} onNavigate={onNavigate} onSwitchToLedger={() => { const params = new URLSearchParams(window.location.search); params.set("layout", "ledger"); window.history.replaceState(window.history.state, "", `${window.location.pathname}?${params}${window.location.hash}`); setLayout("ledger"); }} />;
+  if (boot.businessPortfoliosSupported && layout === "tree") return <BusinessMapView boot={boot} onOpen={onOpen} onNavigate={onNavigate} onNavigateToGlobalLedger={onNavigateToGlobalLedger} onReload={onReload} onSwitchToLedger={() => { const params = new URLSearchParams(window.location.search); params.set("layout", "ledger"); window.history.replaceState(window.history.state, "", `${window.location.pathname}?${params}${window.location.hash}`); setLayout("ledger"); }} />;
   return <LegacyDealsView boot={boot} ledgerView={ledgerView} onLedgerViewChange={onLedgerViewChange} onNavigate={onNavigate} onOpen={onOpen} onReload={onReload} onSwitchToMap={() => { const params = new URLSearchParams(window.location.search); params.set("layout", "tree"); window.history.replaceState(window.history.state, "", `${window.location.pathname}?${params}${window.location.hash}`); setLayout("tree"); }} />;
 }
 function LegacyDealsView({
@@ -2444,7 +2452,7 @@ function ManagementCockpitView({
               <p>{!effectivePurchase.length || !effectiveSale.length ? "补齐并完成采销合同录入。" : selectedCash?.warnings[0] ?? "关注订单、付款与回款节点。"}</p>
               <div>
                 {canAddContract && (!effectivePurchase.length || !effectiveSale.length) ? <Button variant="primary" onClick={() => onOpen({ kind: "legalContract", deal: selected.deal })}>补齐合同</Button> : null}
-                <Button onClick={() => onNavigate("contracts")}>查看合同台账</Button>
+                <Button onClick={() => onNavigate("globalLedger")}>查看全局台账</Button>
               </div>
             </aside>
           </div>
@@ -2656,7 +2664,7 @@ function BusinessAnalysisPanel({
                 className="richer-business-row-menu__contract"
                 key={contract.id}
                 variant="secondary"
-                onClick={() => { closeActionMenu(false); onNavigate("contracts"); }}
+                onClick={() => { closeActionMenu(false); onNavigate("globalLedger"); }}
               >
                 <span>
                   <strong>{contract.direction === "purchase" ? "采购合同" : "销售合同"} · {contract.contractNumber}</strong>
@@ -3817,13 +3825,15 @@ function WorkflowModal({
     value: row.id,
     label: dealDisplayName(row),
   }));
-  const executionOptions = boot.executions.map((row) => ({
+  const executionOptions = boot.executions
+    .filter((row) => selection.kind !== "freight" || !selection.deal || row.dealId === selection.deal.id)
+    .map((row) => ({
     value: row.id,
-    label: `${formatBusinessDate(row.executionDate)} · ${labelOfDeal(
+    label: `${formatBusinessDate(row.executionDate)} · ${row.reference || row.id} · ${labelOfDeal(
       boot.deals,
       row.dealId,
     )}`,
-  }));
+    }));
   const ownerOptions = boot.profiles
     .filter((profile) => profile.role === "sales")
     .map((profile) => ({
@@ -4895,12 +4905,12 @@ function WorkflowModal({
             .filter((link) => link.purchaseContractId === selection.contract!.id || link.saleContractId === selection.contract!.id)
             .map((link) => selection.contract!.direction === "purchase" ? link.saleContractId : link.purchaseContractId));
           const options = boot.legalContracts
-            .filter((contract) => contract.dealId === selection.contract!.dealId && contract.direction !== selection.contract!.direction && !linkedCounterpartIds.has(contract.id))
+            .filter((contract) => contract.dealId === selection.contract!.dealId && contract.direction !== selection.contract!.direction && !linkedCounterpartIds.has(contract.id) && (!selection.requireExecutableCounterpart || contract.executionStatus === "executable"))
             .map((contract) => ({ value: contract.id, label: `${contract.contractNumber} · ${labelOfParty(boot.parties, contract.partyId)}` }));
           return <Stack compact>
             <DisplayField label="当前合同" value={`${selection.contract.direction === "purchase" ? "采购合同" : "销售合同"} · ${selection.contract.contractNumber}`} hint={labelOfDeal(boot.deals, selection.contract.dealId)} />
             {options.length ? <SelectField label={selection.contract.direction === "purchase" ? "关联销售合同" : "关联采购合同"} required options={options} value={form.counterpartContractId} onChange={set("counterpartContractId")} /> : <EmptyState title="没有可关联的对向合同" message="同一业务暂无可关联的对向合同。" />}
-            <p className="richer-guidance">可关联多份对向合同。</p>
+            <p className="richer-guidance">{selection.requireExecutableCounterpart ? "这里只显示当前可执行的对向合同；已确认关系仍不代表覆盖全部数量或期间。" : "可关联多份对向合同。"}</p>
           </Stack>;
         })() : null}
         {selection.kind === "legalContract" ? (
@@ -5256,6 +5266,7 @@ function WorkflowModal({
         ) : null}
         {selection.kind === "freight" ? (
           <Stack compact>
+            {selection.deal ? <DisplayField label="关联业务" value={dealBusinessPath(boot, selection.deal)} hint="从业务地图发起，仅可关联当前业务的订单" /> : null}
             <FormGrid>
               <SelectField
                 label="物流商"

@@ -99,6 +99,16 @@ describe('Richer first vertical business slice', () => {
     const contractLink = (await request(appFor(sales)).post('/api/contract-links').send({ purchaseContractId: purchaseContract.id, saleContractId: saleContract.id }).expect(201)).body.contractLink
     expect((await request(appFor(sales)).get('/api/contract-links').expect(200)).body.contractLinks).toContainEqual(expect.objectContaining({ id: contractLink.id, dealId: deal.id, purchaseContractId: purchaseContract.id, saleContractId: saleContract.id }))
     const projected = (await request(app).get(`/api/trade-deals/${deal.id}`).expect(200)).body.tradeDeal
+    expect(projected.contractClosureStatus).toEqual({
+      directions: {
+        purchase: { status: 'currently_usable', contractCount: 1, currentlyUsableCount: 1 },
+        sale: { status: 'currently_usable', contractCount: 1, currentlyUsableCount: 1 },
+      },
+      relationship: 'linked_currently_executable',
+      confirmedLinkCount: 1,
+      executableLinkCount: 1,
+      reasonCodes: [],
+    })
     return { deal: projected, customerGroup, businessPortfolio, carrier, supplier, customer, common, executionPair: { purchaseContractId: purchaseContract.id, saleContractId: saleContract.id }, purchaseContract, saleContract, contractLink }
   }
 
@@ -178,7 +188,9 @@ describe('Richer first vertical business slice', () => {
     await request(appFor(otherSales)).get(`/api/trade-deals/${deal.id}`).expect(404)
     await request(appFor(otherSales)).post('/api/executions').set('Idempotency-Key', 'idor').send({ dealId: deal.id, ...executionPair, executionDate: '2026-08-05', quantity: '1' }).expect(404)
     expect((await request(appFor(otherSales)).get('/api/trade-deals').expect(200)).body.tradeDeals).toEqual([])
-    expect((await request(appFor(finance)).get('/api/trade-deals').expect(200)).body.tradeDeals).toHaveLength(1)
+    const financeDeals = (await request(appFor(finance)).get('/api/trade-deals').expect(200)).body.tradeDeals
+    expect(financeDeals).toHaveLength(1)
+    expect(financeDeals[0].contractClosureStatus).toMatchObject({ confirmedLinkCount: 1, executableLinkCount: 1 })
   })
 
   it('manages business portfolios without widening sales deal scope or moving evidence across customer groups', async () => {

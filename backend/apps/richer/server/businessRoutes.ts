@@ -36,6 +36,7 @@ import type { ContractRecognitionDocumentType } from './contractRecognition.js'
 import type { ContractVisionPreparer } from './contractVision.js'
 import type { OwnEntity, Party, TradeDeal } from './domain.js'
 import type { ApiSettingsStore } from './apiSettings.js'
+import { deriveContractClosureStatus } from './contractClosureStatus.js'
 import { runPendingDocumentCleanup } from './documentCleanup.js'
 
 const MAX_CONTRACT_RECOGNITION_FILE_BYTES = 10 * 1024 * 1024
@@ -419,8 +420,31 @@ export function createBusinessRouter(repository: RicherBusinessRepository, stora
   router.post('/products', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requirePermission(actor, 'master_data.products.create', '没有 Richer 产品新增权限'); response.status(201).json({ product: await repository.createProduct(parseProduct(request.body), actor) }) })
   router.patch('/products/:id', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireMasterData(actor); response.json({ product: await repository.updateProduct(requiredString(request.params.id, 'id'), parseProduct(request.body, true) as ReturnType<typeof parseProduct> & { status: 'active' | 'inactive' }, actor) }) })
   router.delete('/products/:id', async (request: RicherAuthenticatedRequest, response) => { const actor = requireRicherActor(request); requireMasterData(actor); await repository.deleteProduct(requiredString(request.params.id, 'id'), actor); response.status(204).end() })
-  router.get('/trade-deals', async (request: RicherAuthenticatedRequest, response) => response.json({ tradeDeals: await repository.listDeals(requireRicherActor(request)) }))
-  router.get('/trade-deals/:id', async (request: RicherAuthenticatedRequest, response) => { const deal = await repository.getDeal(requiredString(request.params.id, 'id'), requireRicherActor(request)); if (!deal) throw new HttpError(404, '业务不存在'); response.json({ tradeDeal: deal }) })
+  router.get('/trade-deals', async (request: RicherAuthenticatedRequest, response) => {
+    const actor = requireRicherActor(request)
+    const [tradeDeals, legalContracts, contractLinks] = await Promise.all([
+      repository.listDeals(actor),
+      repository.listLegalContracts(actor),
+      repository.listContractLinks(actor),
+    ])
+    response.json({
+      tradeDeals: tradeDeals.map((tradeDeal) => ({
+        ...tradeDeal,
+        contractClosureStatus: deriveContractClosureStatus(tradeDeal.id, legalContracts, contractLinks),
+      })),
+    })
+  })
+  router.get('/trade-deals/:id', async (request: RicherAuthenticatedRequest, response) => {
+    const actor = requireRicherActor(request)
+    const id = requiredString(request.params.id, 'id')
+    const [tradeDeal, legalContracts, contractLinks] = await Promise.all([
+      repository.getDeal(id, actor),
+      repository.listLegalContracts(actor, id),
+      repository.listContractLinks(actor, id),
+    ])
+    if (!tradeDeal) throw new HttpError(404, '业务不存在')
+    response.json({ tradeDeal: { ...tradeDeal, contractClosureStatus: deriveContractClosureStatus(id, legalContracts, contractLinks) } })
+  })
   router.post('/trade-deals', async (request: RicherAuthenticatedRequest, response) => {
     const actor = requireRicherActor(request)
     requirePermission(actor, 'deals.manage', '没有 Richer 业务维护权限')
