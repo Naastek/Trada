@@ -14,6 +14,29 @@ import type {
 
 const REDACTED_DRIVER_ID_CARD = '/'
 
+const vehicleGroupSharedFields = [
+  ['vehicleNumber', '车号'],
+  ['vehicleType', '车型'],
+  ['driverName', '司机姓名'],
+  ['driverPhone', '电话'],
+  ['driverIdCard', '身份证'],
+  ['destinationName', '目的地'],
+  ['receiverWarehouseName', '收货仓'],
+  ['receiverName', '接收人'],
+  ['receiverPhone', '收货电话'],
+  ['receiverAddress', '收货地址'],
+  ['customerReceivingTime', '客户收货时间'],
+  ['pickupNotes', '提货备注'],
+  ['deliveryNotes', '送货备注'],
+] as const satisfies ReadonlyArray<readonly [keyof DraftLineItem, string]>
+
+export class VehicleGroupConflictError extends Error {
+  constructor(fields: string[]) {
+    super(`同一车辆的共同字段不一致：${fields.join('、')}`)
+    this.name = 'VehicleGroupConflictError'
+  }
+}
+
 function slash(value: string | null | undefined): string {
   const normalized = value?.trim() ?? ''
 
@@ -123,6 +146,7 @@ function resolveLineItems(
       bootstrap.masterData.products.find((record) => record.id === item.productId) ?? null
 
     return {
+      vehicleKey: item.vehicleKey,
       productId: item.productId,
       sourceLineIndex: index,
       productName: slash(getProductFormalName(product)),
@@ -183,6 +207,39 @@ function hasDeliveryLineContent(lineItem: DraftLineItem, resolvedLineItem: Resol
     resolvedLineItem.vehicleNumber !== '/' ||
     resolvedLineItem.driverName !== '/'
   )
+}
+
+function assertVehicleGroupConsistency(
+  entries: Array<{ lineItem: DraftLineItem }>,
+): void {
+  const groups = new Map<string, DraftLineItem[]>()
+
+  for (const { lineItem } of entries) {
+    const vehicleKey = lineItem.vehicleKey?.trim()
+
+    if (!vehicleKey) {
+      continue
+    }
+
+    const group = groups.get(vehicleKey)
+
+    if (group) {
+      group.push(lineItem)
+    } else {
+      groups.set(vehicleKey, [lineItem])
+    }
+  }
+
+  for (const lineItems of groups.values()) {
+    const first = lineItems[0]
+    const conflictingFields = vehicleGroupSharedFields
+      .filter(([field]) => lineItems.some((lineItem) => (lineItem[field] ?? '').trim() !== (first[field] ?? '').trim()))
+      .map(([, label]) => label)
+
+    if (conflictingFields.length > 0) {
+      throw new VehicleGroupConflictError(conflictingFields)
+    }
+  }
 }
 
 function padResolvedLineItems(lineItems: ResolvedDocumentLineItem[]): ResolvedDocumentLineItem[] {
@@ -277,16 +334,42 @@ export function resolveDocument(
       resolvedLineItem: deliveryLineItems[index] ?? emptyLineItem(),
     }))
     .filter(({ lineItem, resolvedLineItem }) => hasDeliveryLineContent(lineItem, resolvedLineItem))
+  assertVehicleGroupConsistency(deliveryLineEntries)
+  const deliveryGroups = deliveryLineEntries.reduce<Array<{
+    lineItems: ResolvedDocumentLineItem[]
+    lineOverride: DraftLineItem
+    vehicleKey?: string
+  }>>((groups, entry) => {
+    const vehicleKey = entry.lineItem.vehicleKey?.trim()
+
+    // Drafts saved before vehicle grouping existed preserve their historical
+    // one-detail-per-delivery behavior.  A new explicit key is the only safe
+    // proof that two detail rows belong to the same actual vehicle.
+    if (!vehicleKey) {
+      groups.push({ lineItems: [entry.resolvedLineItem], lineOverride: entry.lineItem })
+      return groups
+    }
+
+    const existing = groups.find((group) => group.vehicleKey === vehicleKey)
+
+    if (existing) {
+      existing.lineItems.push(entry.resolvedLineItem)
+      return groups
+    }
+
+    groups.push({ vehicleKey, lineItems: [entry.resolvedLineItem], lineOverride: entry.lineItem })
+    return groups
+  }, [])
   const shouldSplitDeliveryDocuments =
-    deliveryLineEntries.length > 1 || deliveryLineEntries.some(({ lineItem }) => hasLineDeliveryOverride(lineItem))
+    deliveryGroups.length > 1 || deliveryLineEntries.some(({ lineItem }) => hasLineDeliveryOverride(lineItem))
   const splitDeliveryDocuments = shouldSplitDeliveryDocuments
-    ? deliveryLineEntries.map(({ lineItem, resolvedLineItem }) =>
+    ? deliveryGroups.map((group) =>
         createDeliveryDocument({
           customerName: customer?.name ?? '',
           deliveryServiceCompanyName,
           draft,
-          lineItems: [resolvedLineItem],
-          lineOverride: lineItem,
+          lineItems: group.lineItems,
+          lineOverride: group.lineOverride,
           signatureLayers: resolvedSignatureLayers,
         }),
       )

@@ -182,6 +182,7 @@ function buildPickupRowsHtml(
           <td>${renderSharedCell ? renderValue(slash(lineItem.driverPhone)) : '&nbsp;'}</td>
           <td>${renderSharedCell ? renderValue(slash(lineItem.driverIdCard)) : '&nbsp;'}</td>
           <td>${renderSharedCell ? renderValue(slash(pickupWarehouseName)) : '&nbsp;'}</td>
+          <td class="paper-cell--batch">${renderSharedCell ? renderMultilineValue(normalizeBatchText(slash(lineItem.batch))) : '&nbsp;'}</td>
           <td class="paper-cell--wrap">${renderValue(lineItem.pickupNotes)}</td>
         </tr>
       `
@@ -241,6 +242,7 @@ function buildPickupHtml(resolved: ResolvedDocumentDraft): string {
             <col class="pickup-sheet__col pickup-sheet__col--phone" />
             <col class="pickup-sheet__col pickup-sheet__col--id-card" />
             <col class="pickup-sheet__col pickup-sheet__col--warehouse" />
+            <col class="pickup-sheet__col pickup-sheet__col--batch" />
             <col class="pickup-sheet__col pickup-sheet__col--notes" />
           </colgroup>
           <thead>
@@ -255,6 +257,7 @@ function buildPickupHtml(resolved: ResolvedDocumentDraft): string {
               <th>司机电话</th>
               <th>司机身份证号码</th>
               <th>提货仓库</th>
+              <th>批次</th>
               <th>备注</th>
             </tr>
           </thead>
@@ -649,16 +652,17 @@ function buildStyles(): string {
     }
 
     .pickup-sheet__col--seq { width: 4.1%; }
-    .pickup-sheet__col--plate { width: 9.6%; }
-    .pickup-sheet__col--product { width: 12.2%; }
-    .pickup-sheet__col--spec { width: 8.2%; }
-    .pickup-sheet__col--tonnage { width: 6.4%; }
-    .pickup-sheet__col--quantity { width: 7%; }
-    .pickup-sheet__col--driver { width: 6.8%; }
-    .pickup-sheet__col--phone { width: 10.8%; }
-    .pickup-sheet__col--id-card { width: 18.4%; }
-    .pickup-sheet__col--warehouse { width: 7.4%; }
-    .pickup-sheet__col--notes { width: 9.1%; }
+    .pickup-sheet__col--plate { width: 8.8%; }
+    .pickup-sheet__col--product { width: 10%; }
+    .pickup-sheet__col--spec { width: 7%; }
+    .pickup-sheet__col--tonnage { width: 6%; }
+    .pickup-sheet__col--quantity { width: 6%; }
+    .pickup-sheet__col--driver { width: 6.2%; }
+    .pickup-sheet__col--phone { width: 9%; }
+    .pickup-sheet__col--id-card { width: 15%; }
+    .pickup-sheet__col--warehouse { width: 6.5%; }
+    .pickup-sheet__col--batch { width: 11%; }
+    .pickup-sheet__col--notes { width: 10.4%; }
 
     .pickup-sheet__meta-bar {
       display: grid;

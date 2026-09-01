@@ -197,6 +197,7 @@ describe('DataTable column controls', () => {
     const controlBar = table.closest('.table-shell')?.querySelector('.table-control-bar')
     expect(controlBar).toBeInstanceOf(HTMLElement)
     const controls = within(controlBar as HTMLElement)
+    expect(controls.getByRole('checkbox', { name: '选择全部订单' })).toHaveAttribute('aria-checked', 'mixed')
 
     await user.click(controls.getByRole('checkbox', { name: '选择全部订单' }))
     expect(onToggleAll).toHaveBeenCalledTimes(1)

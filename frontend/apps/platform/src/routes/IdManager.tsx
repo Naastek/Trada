@@ -4,6 +4,7 @@ import { getTradaApp } from '@trada/shared/appManifest'
 import { MODULE_KEYS, type ModuleGrant, type ModuleKey } from '@trada/shared/moduleAccess'
 import { evaluatePassword } from '@trada/shared/passwordPolicy'
 import { Button, IconButton } from '@trada/ui/controls'
+import { Checkbox } from '@trada/ui/checkbox'
 import { SearchField, SelectField } from '@trada/ui/form'
 import { Modal, ModalActions, Page, Section, useConfirmDialog } from '@trada/ui/surfaces'
 import { EmptyState, ErrorState, LoadingState, SuccessState } from '@trada/ui/states'
@@ -1779,14 +1780,14 @@ function AccountDetailPanel({
                     />
                   </label>
                   <PasswordStrength password={temporaryPassword} />
-                  <label className="checkbox-row">
-                    <input
-                      checked={requirePasswordChange}
-                      type="checkbox"
-                      onChange={(event) => setRequirePasswordChange(event.currentTarget.checked)}
-                    />
+                  <Checkbox
+                    ariaLabel="要求用户下次登录修改密码"
+                    checked={requirePasswordChange}
+                    className="checkbox-row"
+                    onCheckedChange={setRequirePasswordChange}
+                  >
                     要求用户下次登录修改密码
-                  </label>
+                  </Checkbox>
                   <label>
                     输入 {activeAccount.username} 确认
                     <input value={resetConfirmation} onChange={(event) => setResetConfirmation(event.target.value)} />
@@ -1942,22 +1943,22 @@ function PagePermissionEditor({
                 : `${protectedReasonIdPrefix}-${item.key.replace(/[^a-zA-Z0-9_-]/g, '-')}`
 
               return (
-                <label className={`page-permission-row ${isEffective ? 'is-enabled' : ''}`} key={item.key}>
-                  <input
-                    aria-describedby={protectedReasonId}
-                    aria-label={`${moduleLabel} 权限：${item.label}`}
-                    checked={isEffective}
-                    disabled={editorDisabled || !isOverrideable}
-                    type="checkbox"
-                    onChange={(event) =>
+                <Checkbox
+                  ariaDescribedBy={protectedReasonId}
+                  ariaLabel={`${moduleLabel} 权限：${item.label}`}
+                  checked={isEffective}
+                  className={`page-permission-row ${isEffective ? 'is-enabled' : ''}`}
+                  disabled={editorDisabled || !isOverrideable}
+                  key={item.key}
+                  onCheckedChange={(checked) =>
                       onOverrideChange(updateEffectivePermission(
                         normalizedDraft,
                         item.key,
-                        event.currentTarget.checked,
+                        checked,
                         isDefault,
                       ))
-                    }
-                  />
+                  }
+                >
                   <span className="page-permission-main">
                     <strong>{item.label}</strong>
                     <small>{item.key}</small>
@@ -1972,7 +1973,7 @@ function PagePermissionEditor({
                   ) : isOverridden ? (
                     <span className="permission-override-chip">用户调整</span>
                   ) : null}
-                </label>
+                </Checkbox>
               )
             })}
           </fieldset>
@@ -2692,18 +2693,19 @@ function BusinessPermissionPanel({
                     <h4 id="formdesk-customer-list-title">客户权限</h4>
                     <div className="checkbox-grid">
                       {(formDeskPermissions?.customers ?? []).map((customer) => (
-                        <label className="checkbox-row" key={customer.id}>
-                          <input
+                        <Checkbox
+                            ariaLabel={customer.name}
                             checked={selectedCustomerIds.includes(customer.id)}
+                            className="checkbox-row"
                             disabled={formDeskLocked}
-                            type="checkbox"
-                            onChange={(event) => toggleCustomer(customer.id, event.currentTarget.checked)}
-                          />
+                            key={customer.id}
+                            onCheckedChange={(checked) => toggleCustomer(customer.id, checked)}
+                        >
                           <span>
                             {customer.name}
                             {customer.shortName && customer.shortName !== customer.name ? ` (${customer.shortName})` : ''}
                           </span>
-                        </label>
+                        </Checkbox>
                       ))}
                     </div>
                   </section>
@@ -2794,15 +2796,16 @@ function BusinessPermissionPanel({
                   {stokaCustomerScope ? (
                     <fieldset className="checkbox-grid checkbox-grid--fieldset" aria-label="Stoka 客户范围">
                       {(stokaPermissions?.customers ?? []).map((customer) => (
-                        <label className="checkbox-row" key={customer.id}>
-                          <input
+                        <Checkbox
+                            ariaLabel={`客户范围：${customer.name}`}
                             checked={selectedStokaCustomerScopeIds.includes(customer.id)}
+                            className="checkbox-row"
                             disabled={stokaLocked || stokaCustomerScope.locked}
-                            type="checkbox"
-                            onChange={(event) => toggleStokaCustomerScope(customer.id, event.currentTarget.checked)}
-                          />
+                            key={customer.id}
+                            onCheckedChange={(checked) => toggleStokaCustomerScope(customer.id, checked)}
+                        >
                           <span>客户范围：{customer.name}</span>
-                        </label>
+                        </Checkbox>
                       ))}
                     </fieldset>
                   ) : (
@@ -2814,15 +2817,16 @@ function BusinessPermissionPanel({
                   {(stokaPermissions?.customers ?? []).length > 0 ? (
                     <div className="checkbox-grid">
                       {(stokaPermissions?.customers ?? []).map((customer) => (
-                        <label className="checkbox-row" key={customer.id}>
-                          <input
+                        <Checkbox
+                            ariaLabel={`默认管理客户：${customer.name}`}
                             checked={selectedStokaDefaultManagedCustomerIds.includes(customer.id)}
+                            className="checkbox-row"
                             disabled={stokaLocked || !stokaProfile}
-                            type="checkbox"
-                            onChange={(event) => toggleStokaDefaultManagedCustomer(customer.id, event.currentTarget.checked)}
-                          />
+                            key={customer.id}
+                            onCheckedChange={(checked) => toggleStokaDefaultManagedCustomer(customer.id, checked)}
+                        >
                           <span>默认管理客户：{customer.name}</span>
-                        </label>
+                        </Checkbox>
                       ))}
                     </div>
                   ) : (

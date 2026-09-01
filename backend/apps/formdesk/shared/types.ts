@@ -209,6 +209,8 @@ export interface BootstrapPayload {
 }
 
 export interface DraftLineItem {
+  /** Optional stable grouping key for all goods carried by one actual vehicle. */
+  vehicleKey?: string
   productId: string
   destinationName?: string
   receiverWarehouseName?: string
@@ -275,6 +277,8 @@ export interface DraftFormValues {
 }
 
 export interface ResolvedDocumentLineItem {
+  /** Preserved only while resolving grouped delivery documents. */
+  vehicleKey?: string
   productId: string
   sourceLineIndex?: number
   productName: string

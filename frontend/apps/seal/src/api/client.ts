@@ -4,6 +4,8 @@ import type {
   FeishuAdminConnection,
   FeishuBindingStatus,
   FeishuApprovalOptionControl,
+  FeishuBatchFinalizeResponse,
+  FeishuBatchWorkbench,
   FeishuApprovalFieldMapping,
   FeishuCompanyOptionMapping,
   FeishuIdentityLink,
@@ -344,6 +346,26 @@ export function saveLayers(caseId: string, layers: SealLayer[]) {
 
 export function finalizeCase(caseId: string) {
   return requestJson<{ case: SealCaseRecord }>(`/api/cases/${caseId}/finalize`, {
+    method: 'POST',
+  })
+}
+
+export function fetchFeishuBatch(batchId: string) {
+  return requestJson<{ batch: FeishuBatchWorkbench }>(`/api/feishu/batches/${encodeURIComponent(batchId)}`)
+}
+
+export function completeFeishuBatchItem(batchId: string, caseId: string, expectedLayersRevision: number) {
+  return requestJson<{ batch: FeishuBatchWorkbench }>(
+    `/api/feishu/batches/${encodeURIComponent(batchId)}/items/${encodeURIComponent(caseId)}/completion`,
+    {
+      method: 'PUT',
+      body: JSON.stringify({ expectedLayersRevision }),
+    },
+  )
+}
+
+export function finalizeFeishuBatch(batchId: string) {
+  return requestJson<FeishuBatchFinalizeResponse>(`/api/feishu/batches/${encodeURIComponent(batchId)}/finalize`, {
     method: 'POST',
   })
 }

@@ -217,6 +217,84 @@ describe('resolveDocument', () => {
     })
   })
 
+  it('groups explicitly keyed goods by vehicle while preserving their order and batches', () => {
+    const resolved = resolveDocument(bootstrap, {
+      ...draft,
+      lineItems: [
+        {
+          ...draft.lineItems[0],
+          vehicleKey: 'vehicle-a',
+          vehicleNumber: '沪A12345',
+          batch: 'A-1；A-2',
+          pickupQuantity: '1000',
+          deliveryQuantity: '1000',
+          shipmentQuantity: '1000',
+        },
+        {
+          ...draft.lineItems[0],
+          vehicleKey: 'vehicle-a',
+          vehicleNumber: '沪A12345',
+          batch: 'A-3\nA-4',
+          pickupQuantity: '500',
+          deliveryQuantity: '500',
+          shipmentQuantity: '500',
+        },
+        {
+          ...draft.lineItems[0],
+          vehicleKey: 'vehicle-b',
+          vehicleNumber: '沪A54321',
+          driverName: '王强',
+          batch: 'B-1；B-2',
+          pickupQuantity: '800',
+          deliveryQuantity: '800',
+          shipmentQuantity: '800',
+        },
+      ],
+    })
+
+    expect(resolved.deliveryDocuments).toHaveLength(2)
+    expect(resolved.deliveryDocuments[0]).toMatchObject({
+      vehicleNumber: '沪A12345',
+      totalShipmentQuantity: '1500',
+    })
+    expect(resolved.deliveryDocuments[0].lineItems.slice(0, 2)).toMatchObject([
+      { batch: 'A-1；A-2', vehicleNumber: '沪A12345' },
+      { batch: 'A-3\nA-4', vehicleNumber: '沪A12345' },
+    ])
+    expect(resolved.deliveryDocuments[1]).toMatchObject({
+      vehicleNumber: '沪A54321',
+      totalShipmentQuantity: '800',
+    })
+    expect(resolved.deliveryDocuments[1].lineItems[0].batch).toBe('B-1；B-2')
+    expect(resolved.deliveryDocuments[1].lineItems.map((item) => item.batch)).not.toContain('A-1；A-2')
+  })
+
+  it('rejects conflicting shared vehicle fields for explicitly grouped goods', () => {
+    expect(() => resolveDocument(bootstrap, {
+      ...draft,
+      lineItems: [
+        { ...draft.lineItems[0], vehicleKey: 'vehicle-a', batch: 'A-1', deliveryQuantity: '1000', shipmentQuantity: '1000' },
+        { ...draft.lineItems[0], vehicleKey: 'vehicle-a', vehicleNumber: '沪A54321', batch: 'A-2', deliveryQuantity: '500', shipmentQuantity: '500' },
+      ],
+    })).toThrow('同一车辆的共同字段不一致：车号')
+  })
+
+  it('keeps unkeyed legacy detail rows as separate delivery documents', () => {
+    const resolved = resolveDocument(bootstrap, {
+      ...draft,
+      lineItems: [
+        { ...draft.lineItems[0], batch: '旧草稿第一行', deliveryQuantity: '1000', shipmentQuantity: '1000' },
+        { ...draft.lineItems[0], vehicleNumber: '沪A54321', batch: '旧草稿第二行', deliveryQuantity: '800', shipmentQuantity: '800' },
+      ],
+    })
+
+    expect(resolved.deliveryDocuments).toHaveLength(2)
+    expect(resolved.deliveryDocuments.map((document) => document.lineItems[0].batch)).toEqual([
+      '旧草稿第一行',
+      '旧草稿第二行',
+    ])
+  })
+
   it('splits delivery documents for each loaded vehicle even when delivery fields are shared', () => {
     const resolved = resolveDocument(bootstrap, {
       ...draft,

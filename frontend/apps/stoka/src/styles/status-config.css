@@ -592,12 +592,6 @@ code {
   background: var(--color-surface-active);
 }
 
-.customer-product-card input {
-  width: 16px;
-  height: 16px;
-  margin: 0;
-}
-
 .customer-product-card span,
 .substitution-order-item span {
   min-width: 0;
@@ -719,12 +713,6 @@ code {
   background: var(--color-surface-subtle);
   color: var(--color-heading);
   font-size: 12px;
-}
-
-.substitution-candidate input {
-  width: 14px;
-  height: 14px;
-  margin: 0;
 }
 
 .substitution-order-list {
@@ -934,59 +922,6 @@ code {
 
 .setting-row small {
   color: var(--color-text-muted);
-}
-
-.setting-switch {
-  position: relative;
-  width: 44px;
-  height: 26px;
-  display: inline-flex;
-  flex: 0 0 44px;
-}
-
-.setting-switch__input {
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  margin: 0;
-  cursor: pointer;
-  opacity: 0;
-}
-
-.setting-switch__track {
-  width: 100%;
-  height: 100%;
-  border: 1px solid var(--color-border-medium);
-  border-radius: 999px;
-  background: var(--color-surface-muted);
-  transition: background 160ms var(--trada-motion-ease-standard), border-color 160ms var(--trada-motion-ease-standard);
-}
-
-.setting-switch__track::after {
-  content: '';
-  position: absolute;
-  top: 4px;
-  left: 4px;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background: var(--color-surface-control);
-  box-shadow: var(--shadow-soft);
-  transition: transform 160ms var(--trada-motion-ease-standard);
-}
-
-.setting-switch__input:checked + .setting-switch__track {
-  border-color: var(--color-brand);
-  background: var(--color-brand);
-}
-
-.setting-switch__input:checked + .setting-switch__track::after {
-  transform: translateX(18px);
-}
-
-.setting-switch__input:focus-visible + .setting-switch__track {
-  outline: 2px solid color-mix(in srgb, var(--color-brand) 35%, transparent);
-  outline-offset: 2px;
 }
 
 .stoka-guide-entry {
@@ -1247,10 +1182,6 @@ code {
   color: var(--color-heading);
   font-size: 13px;
   font-weight: 700;
-}
-
-.settings-customer-filter-option input {
-  margin: 0;
 }
 
 @media (max-width: 920px) {

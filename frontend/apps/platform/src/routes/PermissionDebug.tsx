@@ -3,6 +3,7 @@ import { ExternalLink, ShieldCheck } from 'lucide-react'
 import { getTradaApp } from '@trada/shared/appManifest'
 import { MODULE_KEYS, type ModuleKey } from '@trada/shared/moduleAccess'
 import { Button } from '@trada/ui/controls'
+import { Checkbox } from '@trada/ui/checkbox'
 import { SelectField } from '@trada/ui/form'
 import { Page } from '@trada/ui/surfaces'
 import { EmptyState, ErrorState, LoadingState, SuccessState } from '@trada/ui/states'
@@ -489,15 +490,16 @@ export function PermissionDebug({ currentAccount }: PermissionDebugProps) {
                       <div className="checkbox-grid">
                         {stokaPermissions?.customers.length ? (
                           stokaPermissions.customers.map((customer) => (
-                            <label className="checkbox-row" key={customer.id}>
-                              <input
+                            <Checkbox
+                                ariaLabel={customer.name}
                                 checked={stokaDefaultManagedCustomerIds.has(customer.id)}
+                                className="checkbox-row"
                                 disabled
-                                type="checkbox"
+                                key={customer.id}
                                 readOnly
-                              />
+                              >
                               <span>{customer.name}</span>
-                            </label>
+                            </Checkbox>
                           ))
                         ) : (
                           <EmptyState title={null} message="Stoka 暂未返回客户清单。" />

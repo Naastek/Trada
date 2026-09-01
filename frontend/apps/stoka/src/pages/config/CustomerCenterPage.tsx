@@ -5,6 +5,7 @@ import { deleteJson, patchJson, postJson, putJson } from '../../api/client'
 import { activeProducts, warehouseName } from '../../utils/format'
 import {
   Button,
+  Checkbox,
   DataTable,
   Field,
   FormActions,
@@ -279,16 +280,22 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
               {products.map((row) => {
                 const selected = Boolean(draftByProductId.get(row.id))
                 return (
-                  <label className={selected ? 'customer-product-card customer-product-card--selected' : 'customer-product-card'} key={row.id}>
-                    <input
-                      aria-label={row.product_name}
-                      type="checkbox"
+                  <div
+                    className={selected ? 'customer-product-card customer-product-card--selected' : 'customer-product-card'}
+                    key={row.id}
+                    onClick={(event) => {
+                      if (event.target instanceof Element && event.target.closest('button')) return
+                      toggleDraftProduct(row.id, setDrafts)
+                    }}
+                  >
+                    <Checkbox
+                      ariaLabel={row.product_name}
                       checked={selected}
-                      onChange={() => toggleDraftProduct(row.id, setDrafts)}
+                      onCheckedChange={() => toggleDraftProduct(row.id, setDrafts)}
                     />
                     <span>{row.product_name}</span>
                     <small>{row.product_code} / {row.specification}</small>
-                  </label>
+                  </div>
                 )
               })}
             </div>
@@ -315,15 +322,21 @@ export function CustomerCenterPage({ data, reload, title = '客户中心' }: { d
         </legend>
         <div className="substitution-candidates">
           {candidates.length ? candidates.map((candidate) => (
-            <label className="substitution-candidate" key={candidate.id}>
-              <input
-                aria-label={`${candidate.product_name} 作为${product.product_name}库存不足时的备选产品`}
-                type="checkbox"
+            <div
+              className="substitution-candidate"
+              key={candidate.id}
+              onClick={(event) => {
+                if (event.target instanceof Element && event.target.closest('button')) return
+                toggleSubstituteProduct(draft.productId, candidate.id, setAcceptedDrafts)
+              }}
+            >
+              <Checkbox
+                ariaLabel={`${candidate.product_name} 作为${product.product_name}库存不足时的备选产品`}
                 checked={orderedSubstitutes.includes(candidate.id)}
-                onChange={() => toggleSubstituteProduct(draft.productId, candidate.id, setAcceptedDrafts)}
+                onCheckedChange={() => toggleSubstituteProduct(draft.productId, candidate.id, setAcceptedDrafts)}
               />
               <span>{candidate.product_name}</span>
-            </label>
+            </div>
           )) : <span className="muted">没有其他同系列 active 产品可作为备选产品</span>}
         </div>
         <div className="substitution-order-list">

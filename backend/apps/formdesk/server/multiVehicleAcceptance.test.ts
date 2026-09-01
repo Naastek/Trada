@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  addAcceptanceCargoes,
   createAcceptanceBaseDraft,
   multiVehicleAcceptanceBootstrap,
   multiVehicleAcceptanceCases,
@@ -24,13 +25,18 @@ describe('FormDesk 10-group multi-vehicle acceptance matrix', () => {
       createAcceptanceBaseDraft(acceptanceCase),
       acceptanceCase.rawInput,
     )
-    const resolved = resolveDocument(multiVehicleAcceptanceBootstrap, recognition.draftValues)
+    const draftWithAdditionalCargoes = addAcceptanceCargoes(recognition.draftValues, acceptanceCase)
+    const resolved = resolveDocument(multiVehicleAcceptanceBootstrap, draftWithAdditionalCargoes)
     const populatedPickupLines = resolved.pickupDocument.lineItems.filter((lineItem) => lineItem.productName !== '/')
     const pickupHtml = buildDocumentHtml(resolved, 'pickup')
+    const expectedCargoCount = acceptanceCase.vehicles.reduce(
+      (total, vehicle) => total + (vehicle.additionalCargo ? 2 : 1),
+      0,
+    )
 
     expect(recognition.warnings).toEqual([])
-    expect(getDraftExportMissingFields(recognition.draftValues)).toEqual([])
-    expect(populatedPickupLines).toHaveLength(acceptanceCase.vehicles.length)
+    expect(getDraftExportMissingFields(draftWithAdditionalCargoes)).toEqual([])
+    expect(populatedPickupLines).toHaveLength(expectedCargoCount)
     expect(resolved.deliveryDocuments).toHaveLength(acceptanceCase.vehicles.length)
 
     acceptanceCase.vehicles.forEach((vehicle, index) => {
@@ -43,6 +49,7 @@ describe('FormDesk 10-group multi-vehicle acceptance matrix', () => {
         driverName: vehicle.driverName,
         driverPhone: vehicle.driverPhone,
         pickupQuantity: vehicle.loadedQuantity,
+        batch: vehicle.batch,
         vehicleNumber: vehicle.vehicleNumber,
         vehicleType: vehicle.vehicleType,
       })
@@ -55,14 +62,26 @@ describe('FormDesk 10-group multi-vehicle acceptance matrix', () => {
         receiverName: vehicle.receiverName,
         receiverPhone: vehicle.receiverPhone,
         receiverWarehouseName: vehicle.receiverWarehouseName,
-        totalShipmentQuantity: vehicle.deliveryQuantity,
+        totalShipmentQuantity: String(
+          Number(vehicle.deliveryQuantity) + Number(vehicle.additionalCargo?.deliveryQuantity ?? 0),
+        ),
         vehicleNumber: vehicle.vehicleNumber,
         vehicleType: vehicle.vehicleType,
       })
-      expect(deliveryDocument.lineItems.filter((lineItem) => lineItem.productName !== '/')).toHaveLength(1)
+      expect(deliveryDocument.lineItems.filter((lineItem) => lineItem.productName !== '/')).toHaveLength(
+        vehicle.additionalCargo ? 2 : 1,
+      )
       expect(pickupHtml).toContain(vehicle.vehicleNumber)
       expect(pickupHtml).toContain(vehicle.driverName)
       expect(pickupHtml).toContain(vehicle.loadedQuantity)
+      for (const batchLine of vehicle.batch.split('\n')) {
+        expect(pickupHtml).toContain(batchLine)
+        expect(deliveryHtml).toContain(batchLine)
+      }
+      for (const batchLine of vehicle.additionalCargo?.batch.split('\n') ?? []) {
+        expect(pickupHtml).toContain(batchLine)
+        expect(deliveryHtml).toContain(batchLine)
+      }
       expect(deliveryHtml).toContain(vehicle.vehicleNumber)
       expect(deliveryHtml).toContain(vehicle.driverName)
       expect(deliveryHtml).toContain(vehicle.deliveryQuantity)
@@ -73,6 +92,9 @@ describe('FormDesk 10-group multi-vehicle acceptance matrix', () => {
         }
         expect(deliveryHtml).not.toContain(siblingVehicle.vehicleNumber)
         expect(deliveryHtml).not.toContain(siblingVehicle.driverPhone)
+        for (const batchLine of siblingVehicle.batch.split('\n')) {
+          expect(deliveryHtml).not.toContain(batchLine)
+        }
       })
     })
   })

@@ -13,6 +13,7 @@
 - [ ] 上传操作文案简短完整、不用省略号；375px 窄屏下操作文案不截断，长文件名允许完整换行或显示明确数量。
 - [ ] 普通文字按钮保持完整短句且不被 flex 压缩；Panel 搜索/筛选/动作区在空间不足时按整个控件换行或堆叠，不出现中文逐字断行。
 - [ ] 选择控件护栏通过：七个运行中应用没有原生 `<select>`、native select 兼容组件或导入别名；字段使用 `SelectField`，紧凑场景使用 `ChoiceSelectControl`。
+- [ ] Checkbox/switch 护栏通过：七个运行中应用和共享 UI 没有 `<input type="checkbox">`、命令式 checkbox 构造或 `input[type="checkbox"]` 样式；所有 checkbox 式选择使用共享 `Checkbox` / `CheckboxField`，switch 式开关使用共享 `Switch` / `SwitchField`，本地 CSS 只负责业务布局。
 - [ ] z-index 阶梯护栏通过：`mobile-header(120) < modal(1000) < popover(2147483000) < session-gate(2147483600)`；`.modal-backdrop` 用 `var(--trada-z-modal)`，不可关闭的会话门禁用 `var(--trada-z-session-gate)`（`ui-unification-guards.test.mjs`）。
 - [ ] 交互数据表格均使用共享 `.table-viewport`；窄屏/低视口下保持列宽和行结构，并由横向、纵向滚动承接溢出；文档/PDF 预览表格按已登记例外验证。
 - [ ] 长表格的标题、表头、数据行、底色和分隔线全部留在所属 `Panel` / 连续表面内；`ScrollArea` 没有只在外壳声明 `max-height`，数据行不会越出到页面背景。

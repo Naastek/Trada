@@ -65,6 +65,47 @@ final result: passed
 
 ---
 
+# Seal Feishu multi-attachment batch workspace design QA
+
+## Comparison target
+
+- Approved source mock: `/Users/junyu/.codex/generated_images/01a05c13-19ec-7d90-8262-260e686a64d2/exec-a2bc2fbd-a457-4c12-bbba-05cbb074a4c8.png`.
+- Desktop implementation: `/Users/junyu/.codex/visualizations/2026/09/01/01a05c13-19ec-7d90-8262-260e686a64d2/seal-batch-final-desktop.png`.
+- Independent-output result: `/Users/junyu/.codex/visualizations/2026/09/01/01a05c13-19ec-7d90-8262-260e686a64d2/seal-batch-final-output.png`.
+- Mobile implementation: `/Users/junyu/.codex/visualizations/2026/09/01/01a05c13-19ec-7d90-8262-260e686a64d2/seal-batch-final-mobile.png`.
+- State: local Seal design mode with one Feishu approval containing three PDF attachments; attachment 2 receives both a normal stamp and a seam stamp before all three attachments are batch-archived.
+
+## Viewport and normalization
+
+- Desktop browser acceptance used a 1280 × 720 CSS viewport after resetting temporary viewport overrides.
+- Mobile acceptance used a temporary 390 × 844 CSS viewport and was reset afterward.
+- The approved mock and desktop implementation were inspected together in one comparison input. The implementation intentionally keeps Seal's existing compact Trada shell, PDF workspace, typography, tokens, and 8 px operational surfaces instead of copying the mock's illustrative chrome.
+
+## Full and focused comparison
+
+- The approved hierarchy is preserved: attachment selector first, PDF workspace and approval/tools second, batch progress and actions last.
+- All three attachments remain visible in a horizontal top selector with distinct pending, editing, completed, and archived states; the selected attachment has the strongest border without introducing a new color system.
+- The existing multi-layer PDF editor remains the source for normal stamps and seam stamps, so the batch feature does not fork or simplify the established Seal placement controls.
+- Batch progress and the three primary actions fit in the first desktop viewport. At 390 px the selector scrolls horizontally, the workspace stacks vertically, and the footer remains reachable in normal document flow without horizontal page overflow.
+- Final output is intentionally shown in a focused completion modal rather than the mock's persistent right column. It lists three separately named PDF downloads and explicitly states that one PDF is generated per attachment.
+
+## Interaction, accessibility, and console checks
+
+- Switched among all three attachments and confirmed the `case` query parameter follows the selected file while unrelated `source=design` state remains intact.
+- Added two seal layers to one attachment, saved through attachment switching, completed the attachment, and confirmed progress changed to `3 / 3` before batch finalization became available.
+- Ran batch finalization and confirmed exactly three distinct `*-已盖章.pdf` download links; the URL returned to `view=archive` and retained the unrelated query parameter.
+- The selector uses tab semantics and automated coverage verifies ArrowLeft/ArrowRight/Home/End focus movement plus Enter/Space activation.
+- Fresh-load logs after the final code change contain no new warnings or errors. One earlier Vite hot-reload error belonged to concurrent edits in the unrelated shared checkbox file and did not recur after the final reload.
+
+## Findings
+
+- No actionable P0, P1, or P2 visual mismatch remains within the approved Seal batch-workspace scope.
+- The implementation adds fail-closed product behavior not visible in the mock: editing a completed attachment reopens it, stale batch responses cannot enable finalization, multi-attachment batches cannot be individually closed, and transfer acts on the entire batch.
+
+final result: passed
+
+---
+
 # Richer hierarchy and management-view usability QA
 
 ## Comparison target

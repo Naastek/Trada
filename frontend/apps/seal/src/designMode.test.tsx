@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -86,5 +86,50 @@ describe('Seal Design Mode', () => {
     await userEvent.click(screen.getByRole('button', { name: '印章库' }))
     expect(await screen.findByRole('heading', { name: '印章库' })).toBeInTheDocument()
     expect(screen.getByText('设计模式合同章')).toBeInTheDocument()
+  })
+
+  it('runs the Feishu attachment selector through completion and separate batch outputs', async () => {
+    const fetchMock = vi.fn(createSealDesignModeFetch())
+    vi.stubGlobal('fetch', fetchMock)
+    window.history.replaceState(null, '', '/trada/seal/?case=DESIGN-SEAL-CASE-FEISHU-2&source=design')
+
+    render(<App />)
+
+    expect(await screen.findByRole('dialog', { name: '绑定飞书账号' })).toBeInTheDocument()
+    await userEvent.click(screen.getAllByRole('button', { name: '不绑定' })[0])
+    await userEvent.click(screen.getByRole('button', { name: '不绑定' }))
+
+    expect(await screen.findByRole('tab', { name: /附件 2.*补充协议/ })).toHaveAttribute('aria-selected', 'true')
+    await userEvent.click(screen.getByRole('button', { name: '添加普通章 设计模式合同章' }))
+    await userEvent.click(screen.getByRole('button', { name: '完成当前附件并继续' }))
+
+    await waitFor(() => expect(screen.getByRole('button', { name: '批量归档并输出 3 个 PDF' })).toBeEnabled())
+    await userEvent.click(screen.getByRole('tab', { name: /附件 1.*经销协议/ }))
+    await userEvent.click(screen.getByRole('button', { name: '添加普通章 设计模式合同章' }))
+    expect(screen.getByRole('button', { name: '批量归档并输出 3 个 PDF' })).toBeDisabled()
+    await userEvent.click(screen.getByRole('button', { name: '保存当前附件' }))
+    await waitFor(() => expect(screen.getAllByText('已完成 2 / 3 个附件').length).toBeGreaterThan(0))
+    await userEvent.click(screen.getByRole('button', { name: '完成当前附件并继续' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: '批量归档并输出 3 个 PDF' })).toBeEnabled())
+    await userEvent.click(screen.getByRole('button', { name: '批量归档并输出 3 个 PDF' }))
+
+    const dialog = await screen.findByRole('dialog', { name: '批量归档完成' })
+    const downloadNames = within(dialog).getAllByRole('link', { name: /下载 .*已盖章\.pdf/ }).map((link) => link.getAttribute('aria-label'))
+    expect(downloadNames).toHaveLength(3)
+    expect(new Set(downloadNames).size).toBe(3)
+    expect(fetchMock.mock.calls.filter(([input, init]) => String(input).includes('/api/feishu/batches/') && init?.method === 'POST')).toHaveLength(1)
+    expect(new URLSearchParams(window.location.search).get('source')).toBe('design')
+    expect(new URLSearchParams(window.location.search).has('case')).toBe(false)
+  })
+
+  it('clears a stale attachment query instead of forcing the workbench from another view', async () => {
+    vi.stubGlobal('fetch', createSealDesignModeFetch())
+    window.history.replaceState(null, '', '/trada/seal/?view=archive&case=DESIGN-SEAL-CASE-FEISHU-2&source=design#keep')
+
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: '操作日志' })).toBeInTheDocument()
+    expect(window.location.search).toBe('?view=archive&source=design')
+    expect(window.location.hash).toBe('#keep')
   })
 })

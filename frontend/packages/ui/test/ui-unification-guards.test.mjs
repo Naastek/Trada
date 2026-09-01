@@ -13,6 +13,8 @@ import {
 
 const repoRoot = new URL('../../../../', import.meta.url)
 const appSourceRoot = new URL('frontend/apps/', repoRoot)
+const appManifestUrl = new URL('packages/shared/src/app-manifest.json', repoRoot)
+const sharedUiSourceRoot = new URL('../src/', import.meta.url)
 const sharedShellCssUrl = new URL('../src/styles/shell.css', import.meta.url)
 const sharedShellSourceUrl = new URL('../src/shell.tsx', import.meta.url)
 
@@ -77,6 +79,23 @@ async function collectAppSrcFiles(predicate) {
   )
 
   return files.flat()
+}
+
+async function collectRuntimeEnabledFrontendFiles(predicate) {
+  const manifest = JSON.parse(await readFile(appManifestUrl, 'utf8'))
+  const runtimeFrontendApps = manifest.apps.filter((app) => app.runtimeEnabled && app.frontend)
+  const sourceRoots = runtimeFrontendApps
+    .flatMap((app) => app.frontend.sourceRoots.map((sourceRoot) => new URL(`${app.frontend.workspace}/${sourceRoot}/`, repoRoot)))
+  const entryFiles = runtimeFrontendApps
+    .map((app) => new URL(`${app.frontend.workspace}/index.html`, repoRoot))
+    .filter((fileUrl) => predicate(fileUrl.pathname.split('/').at(-1)))
+
+  const files = await Promise.all([
+    ...sourceRoots.map((sourceRoot) => collectFiles(sourceRoot, predicate)),
+    collectFiles(sharedUiSourceRoot, predicate),
+  ])
+
+  return [...files.flat(), ...entryFiles]
 }
 
 function repoPath(fileUrl) {
@@ -659,6 +678,71 @@ test('apps use the shared custom choice controls instead of native selects', asy
     violations,
     [],
     `Business choices must use @trada/ui/form SelectField or @trada/ui/choiceSelect ChoiceSelectControl; native select controls are forbidden:${formatList(violations)}`,
+  )
+})
+
+test('runtime frontends render no native checkbox controls', async () => {
+  const files = await collectRuntimeEnabledFrontendFiles(
+    (name) => /\.(?:[cm]?[jt]sx?|css|html)$/.test(name) && !/\.(test|spec)\./.test(name) && !/\.d\.ts$/.test(name),
+  )
+  const manifest = JSON.parse(await readFile(appManifestUrl, 'utf8'))
+  const collectedPaths = new Set(files.map(repoPath))
+  const missingEntryFiles = manifest.apps
+    .filter((app) => app.runtimeEnabled && app.frontend)
+    .map((app) => `${app.frontend.workspace}/index.html`)
+    .filter((path) => !collectedPaths.has(path))
+  const violations = []
+
+  assert.deepEqual(missingEntryFiles, [], 'The native-checkbox guard must scan every runtime frontend index.html entrypoint')
+
+  for (const fileUrl of files) {
+    const source = await readFile(fileUrl, 'utf8')
+    const path = repoPath(fileUrl)
+
+    if (/\.(?:[cm]?[jt]sx?|html)$/.test(fileUrl.pathname)) {
+      for (const tag of collectJsxOpeningTags(source, 'input')) {
+        const hasCheckboxLiteralType = /\btype\s*=\s*(?:["']checkbox["']|\{\s*["']checkbox["']\s*\})/i.test(tag.source)
+        const hasCheckboxInStaticExpression = /\btype\s*=\s*\{[^}]*["']checkbox["'][^}]*\}/i.test(tag.source)
+        if (hasCheckboxLiteralType || hasCheckboxInStaticExpression) {
+          violations.push(`${path}:${tag.line} renders <input type="checkbox">`)
+        }
+      }
+
+      for (const match of source.matchAll(/(?:\bReact\.)?\bcreateElement\s*\(\s*["']input["']\s*,\s*\{[^}]*\btype\s*:\s*["']checkbox["']/gi)) {
+        violations.push(`${path}:${lineNumberAt(source, match.index)} creates an input checkbox imperatively`)
+      }
+
+      for (const match of source.matchAll(/\b([A-Za-z_$][\w$]*)\s*=\s*document\.createElement\s*\(\s*["']input["']\s*\)/g)) {
+        const [statement, variableName] = match
+        const remainder = source.slice(match.index + statement.length)
+        const assignment = new RegExp(`\\b${escapeRegExp(variableName)}\\.type\\s*=\\s*["']checkbox["']`, 'i').exec(remainder)
+        const attribute = new RegExp(`\\b${escapeRegExp(variableName)}\\.setAttribute\\s*\\(\\s*["']type["']\\s*,\\s*["']checkbox["']`, 'i').exec(remainder)
+        if (assignment) violations.push(`${path}:${lineNumberAt(source, match.index + statement.length + assignment.index)} assigns checkbox to a document-created input`)
+        if (attribute) violations.push(`${path}:${lineNumberAt(source, match.index + statement.length + attribute.index)} sets checkbox on a document-created input`)
+      }
+
+      for (const match of source.matchAll(/\bdocument\.createElement\s*\(\s*["']input["']\s*\)\s*\.\s*type\s*=\s*["']checkbox["']/gi)) {
+        violations.push(`${path}:${lineNumberAt(source, match.index)} assigns checkbox to a document-created input`)
+      }
+
+      for (const match of source.matchAll(/\bdocument\.createElement\s*\(\s*["']input["']\s*\)\s*\.\s*setAttribute\s*\(\s*["']type["']\s*,\s*["']checkbox["']/gi)) {
+        violations.push(`${path}:${lineNumberAt(source, match.index)} sets checkbox on a document-created input`)
+      }
+    }
+
+    if (fileUrl.pathname.endsWith('.css')) {
+      for (const rule of collectCssRules(source)) {
+        if (/\binput\s*\[\s*type\s*=\s*(?:["']?checkbox["']?)\s*\]/i.test(rule.selector)) {
+          violations.push(`${path}:${rule.line} styles input[type="checkbox"]`)
+        }
+      }
+    }
+  }
+
+  assert.deepEqual(
+    violations,
+    [],
+    `All checkbox-style controls must use @trada/ui/checkbox Checkbox or CheckboxField, and switches must use Switch or SwitchField; runtime frontend source may not render or style native input checkboxes:${formatList(violations)}`,
   )
 })
 

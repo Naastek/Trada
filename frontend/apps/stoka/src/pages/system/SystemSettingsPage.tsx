@@ -5,7 +5,7 @@ import { EmptyState, ErrorState, LoadingState, PermissionGate } from '@trada/ui/
 import { fetchBackups, patchJson, putJson, requestErrorMessage, requestJson } from '../../api/client'
 import { useConfirmDialog } from '@trada/ui/surfaces'
 import { n, parameterLabel, valueText } from '../../utils/format'
-import { Button, ChoiceSelectControl, DataTable, FileInput, Message, Page, Panel, Section, Stack, TableActions, TextAction } from '../../components/Primitives'
+import { Button, Checkbox, ChoiceSelectControl, DataTable, FileInput, Message, Page, Panel, Section, Stack, SwitchField, TableActions, TextAction } from '../../components/Primitives'
 import { Badge } from '../../components/Badge'
 import { StokaOperationGuideEntry } from './StokaOperationGuide'
 import { parsePlanningBufferPercentText } from '../../businessInputValidation'
@@ -164,21 +164,13 @@ function InterfacePreferenceSettings({
   return (
     <Panel title="界面偏好">
       <div className="settings-grid settings-grid--single">
-        <label className="setting-row setting-row--wide setting-row--toggle">
-          <span>
-            <strong>左侧导航</strong>
-            <small>会议投屏时可收起导航，扩大表格可视空间。</small>
-          </span>
-          <span className="setting-switch">
-            <input
-              className="setting-switch__input"
-              type="checkbox"
-              checked={sidebarCollapsed}
-              onChange={(event) => onSidebarCollapsedChange(event.target.checked)}
-            />
-            <span className="setting-switch__track" aria-hidden="true" />
-          </span>
-        </label>
+        <SwitchField
+          className="setting-row setting-row--wide setting-row--toggle"
+          checked={sidebarCollapsed}
+          description="会议投屏时可收起导航，扩大表格可视空间。"
+          label="左侧导航"
+          onCheckedChange={onSidebarCollapsedChange}
+        />
       </div>
     </Panel>
   )
@@ -301,14 +293,21 @@ function CustomerPreferenceSettings({
             ) : (
               <div className="settings-customer-filter-list" role="group" aria-label="默认客户筛选">
                 {customerOptions.map((customer) => (
-                  <label className="settings-customer-filter-option" key={customer.id}>
-                    <input
+                  <div
+                    className="settings-customer-filter-option"
+                    key={customer.id}
+                    onClick={(event) => {
+                      if (event.target instanceof Element && event.target.closest('button')) return
+                      toggleDefaultManagedCustomer(customer.id)
+                    }}
+                  >
+                    <Checkbox
+                      ariaLabel={customer.customer_name}
                       checked={defaultManagedCustomerIds.includes(customer.id)}
-                      type="checkbox"
-                      onChange={() => toggleDefaultManagedCustomer(customer.id)}
+                      onCheckedChange={() => toggleDefaultManagedCustomer(customer.id)}
                     />
                     <span>{customer.customer_name}</span>
-                  </label>
+                  </div>
                 ))}
               </div>
             )}

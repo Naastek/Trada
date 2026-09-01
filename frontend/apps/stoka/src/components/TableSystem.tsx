@@ -5,7 +5,7 @@ import { GripVertical, ListFilter, X } from 'lucide-react'
 import { ChoiceSelectMenu, type ChoiceSelectOption } from '@trada/ui/choiceSelect'
 import { DataTableColumnGroup, TableEmptyState, type DataTableColumnSpec, type DataTableColumnWidth } from '@trada/ui/table'
 import { FormulaValue } from './FormulaValue'
-import { Button } from './Primitives'
+import { Button, Checkbox, type CheckedState } from './Primitives'
 
 export type TableSortDirection = 'asc' | 'desc'
 
@@ -641,20 +641,29 @@ function TableBulkSelectionControl({
   bulkSelection: DataTableBulkSelection
 }) {
   const summaryLabel = bulkSelection.summaryLabel ?? `已选择 ${bulkSelection.selectedCount} / ${bulkSelection.totalCount} 条`
+  const checked: CheckedState = bulkSelection.allSelected
+    ? true
+    : bulkSelection.selectedCount > 0
+      ? 'mixed'
+      : false
 
   return (
     <div className="table-bulk-control">
-      <label className="table-bulk-select">
-        <input
-          className="row-checkbox"
-          type="checkbox"
-          aria-label={bulkSelection.selectAllLabel}
-          checked={bulkSelection.allSelected}
+      <div
+        className="table-bulk-select"
+        onClick={(event) => {
+          if (event.target instanceof Element && event.target.closest('button')) return
+          bulkSelection.onToggleAll()
+        }}
+      >
+        <Checkbox
+          ariaLabel={bulkSelection.selectAllLabel}
+          checked={checked}
           disabled={bulkSelection.disabled}
-          onChange={bulkSelection.onToggleAll}
+          onCheckedChange={bulkSelection.onToggleAll}
         />
         {summaryLabel}
-      </label>
+      </div>
       {bulkSelection.actions.length > 0 ? (
         <div className="table-bulk-actions">
           {bulkSelection.actions.map((action) => (

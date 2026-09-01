@@ -2475,8 +2475,7 @@ textarea {
 }
 
 #full-matrix-filters-panel .field > span,
-#full-matrix-filters-panel .full-matrix-control > span,
-#full-matrix-filters-panel .full-matrix-toggle span {
+#full-matrix-filters-panel .full-matrix-control > span {
   color: var(--color-text-faint);
   font-size: 11px;
   font-weight: 700;
@@ -2600,39 +2599,6 @@ textarea {
   background: var(--color-brand-strong);
   color: var(--color-brand-contrast);
   box-shadow: none;
-}
-
-#full-matrix-filters-panel .full-matrix-toggle input {
-  width: 46px;
-  height: 26px;
-  appearance: none;
-  border: 0;
-  border-radius: 999px;
-  background: var(--color-surface-muted);
-  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--color-brand-strong) 4%, transparent);
-}
-
-#full-matrix-filters-panel .full-matrix-toggle input:checked {
-  background: var(--color-brand-strong);
-}
-
-#full-matrix-filters-panel .full-matrix-toggle input::before {
-  content: "";
-  display: block;
-  width: 20px;
-  height: 20px;
-  margin: 3px;
-  border-radius: 999px;
-  background: var(--color-brand-soft);
-  transition: transform var(--trada-motion-duration-fast) var(--trada-motion-ease-standard);
-}
-
-#full-matrix-filters-panel .full-matrix-toggle input:not(:checked)::before {
-  transform: translateX(0);
-}
-
-#full-matrix-filters-panel .full-matrix-toggle input:checked::before {
-  transform: translateX(20px);
 }
 
 .full-matrix-board {

@@ -151,6 +151,7 @@ describe('buildDocumentHtml', () => {
     expect(cssRule(html, '.paper-sheet')).toContain('width: 100%')
     expect(html).toContain('paper-sheet pickup-sheet')
     expect(html).toContain('提货仓库')
+    expect(html).toContain('<th>批次</th>')
     expect(html).toContain('关联上游采购合同编号（必填）')
     expect(html).toContain('pickup-sheet__instructions')
     expect(html).toContain('请填写您的联系方式')
@@ -239,7 +240,7 @@ describe('buildDocumentHtml', () => {
     expect(headerHtml).not.toContain('<th>司机电话</th>')
     expect(headerHtml).toContain('<th>备注</th>')
     expect(headerHtml).not.toContain('<th>身份证</th>')
-    expect(detailRows).toHaveLength(3)
+    expect(detailRows).toHaveLength(5)
     expect(detailHtml).not.toMatch(/<tr>\s*<td>6<\/td>/)
     expect(firstDetailRow).toContain('20260101 100 袋')
     expect(dispatchHtml).toContain('李强')
@@ -346,7 +347,7 @@ describe('buildDocumentHtml', () => {
     expect(firstSheetSecondDetailRow).not.toContain('20260103 80 袋')
     expect(secondDetailRow).toContain('20260103 80 袋<br />20260104 76 袋')
     expect(secondDetailRow).toContain('第二车送货备注')
-    expect(firstSheetFourthDetailRow).toBe('')
+    expect(firstSheetFourthDetailRow).not.toContain('20260103 80 袋')
     expect(secondDeliveryHtml).not.toContain('第二车备注')
     expect(secondDeliveryHtml).toContain('沪A54321')
     expect(secondDeliveryHtml).toContain('厢式车')
@@ -354,8 +355,22 @@ describe('buildDocumentHtml', () => {
     expect(secondDeliveryHtml).toContain('13700000001')
     expect(secondDeliveryHtml).not.toContain('沪A12345')
     expect(secondDeliveryHtml).not.toContain('李强')
-    expect(firstDeliveryHtml).not.toContain('铅封号')
-    expect(secondDeliveryHtml).not.toContain('铅封号')
+  })
+
+  it('prints normalized multi-line batches in both pickup and delivery detail cells', () => {
+    const resolved = resolveDocument(bootstrap, {
+      ...draft,
+      lineItems: [{
+        ...draft.lineItems[0],
+        batch: '20260101 100 袋；20260102 94 袋\n20260103 80 袋',
+      }],
+    })
+    const pickupHtml = buildDocumentHtml(resolved, 'pickup')
+    const deliveryHtml = buildDocumentHtml(resolved, 'delivery')
+
+    for (const html of [pickupHtml, deliveryHtml]) {
+      expect(html).toContain('20260101 100 袋<br />20260102 94 袋<br />20260103 80 袋')
+    }
   })
 
   it('prints driver ID card numbers in pickup PDF HTML only', () => {

@@ -6,6 +6,7 @@ import { deleteJson, downloadXlsx, patchJson, postJson, requestJson } from '../.
 import { dateOnly, displayDate, todayLocalDate, numberInputText, ton, parameterInputText, parameterLabel, valueText, compactDateTime, productName, formatWarehouseName, warehouseName, warehousePortName, activeProducts, activeWarehouses, includeSelectedById, n } from '../../utils/format'
 import {
   Button,
+  Checkbox,
   CollapsiblePanel,
   DataTable,
   DateInput,
@@ -1117,13 +1118,11 @@ export function ShipmentPage({
           render: (row: Record<string, unknown>) => {
             const shipment = row as unknown as ShipmentRow
             return (
-              <input
-                className="row-checkbox"
-                type="checkbox"
-                aria-label={`选择船期安排 ${shipment.shipment_code || shipment.id}`}
+              <Checkbox
+                ariaLabel={`选择船期安排 ${shipment.shipment_code || shipment.id}`}
                 checked={selectedShipmentIdSet.has(shipment.id)}
                 disabled={bulkDeleting}
-                onChange={() => toggleShipmentSelection(shipment.id)}
+                onCheckedChange={() => toggleShipmentSelection(shipment.id)}
               />
             )
           },

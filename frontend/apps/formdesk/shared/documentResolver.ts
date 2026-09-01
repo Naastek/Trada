@@ -277,16 +277,25 @@ export function resolveDocument(
       resolvedLineItem: deliveryLineItems[index] ?? emptyLineItem(),
     }))
     .filter(({ lineItem, resolvedLineItem }) => hasDeliveryLineContent(lineItem, resolvedLineItem))
+  // Legacy drafts have no vehicleKey and therefore keep the 1 line = 1 vehicle
+  // behaviour. New 2.0 drafts use one stable key for every cargo row in a vehicle.
+  const deliveryVehicleGroups = new Map<string, typeof deliveryLineEntries>()
+  deliveryLineEntries.forEach((entry) => {
+    const key = entry.lineItem.vehicleKey?.trim() || `legacy-line-${entry.resolvedLineItem.sourceLineIndex ?? 0}`
+    const group = deliveryVehicleGroups.get(key) ?? []
+    group.push(entry)
+    deliveryVehicleGroups.set(key, group)
+  })
   const shouldSplitDeliveryDocuments =
-    deliveryLineEntries.length > 1 || deliveryLineEntries.some(({ lineItem }) => hasLineDeliveryOverride(lineItem))
+    deliveryVehicleGroups.size > 1 || deliveryLineEntries.some(({ lineItem }) => hasLineDeliveryOverride(lineItem))
   const splitDeliveryDocuments = shouldSplitDeliveryDocuments
-    ? deliveryLineEntries.map(({ lineItem, resolvedLineItem }) =>
+    ? Array.from(deliveryVehicleGroups.values()).map((entries) =>
         createDeliveryDocument({
           customerName: customer?.name ?? '',
           deliveryServiceCompanyName,
           draft,
-          lineItems: [resolvedLineItem],
-          lineOverride: lineItem,
+          lineItems: entries.map(({ resolvedLineItem }) => resolvedLineItem),
+          lineOverride: entries[0]?.lineItem,
           signatureLayers: resolvedSignatureLayers,
         }),
       )

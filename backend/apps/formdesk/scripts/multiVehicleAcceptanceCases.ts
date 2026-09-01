@@ -1,7 +1,12 @@
-import { createBlankDraftValues } from '../shared/draftModel.js'
+import { createBlankDraftValues, syncDraftFromLineItems } from '../shared/draftModel.js'
 import type { BootstrapPayload, DraftFormValues } from '../shared/types.js'
 
 export interface AcceptanceVehicle {
+  additionalCargo?: {
+    batch: string
+    deliveryQuantity: string
+    loadedQuantity: string
+  }
   deliveryQuantity: string
   destinationName: string
   driverIdCard: string
@@ -82,12 +87,19 @@ function makeVehicle(caseIndex: number, vehicleIndex: number, globalIndex: numbe
 司机姓名：${driverName}
 电话：${driverPhone}
 身份证：${driverIdCard}
-运价：待定
 批次：${batch.replace('\n', '；')}
 备注：${notes}
 本车实装${loadedQuantity}件，需要换纸箱${17 + vehicleIndex}个`
+  const additionalCargo = caseIndex >= 6 && vehicleIndex === 0
+    ? {
+        batch: `${batchDate}-C ${23 + caseIndex} 袋\n${batchDate}-D ${31 + vehicleIndex} 袋`,
+        deliveryQuantity: String(180 + caseIndex * 10),
+        loadedQuantity: String(170 + caseIndex * 10),
+      }
+    : undefined
 
   return {
+    additionalCargo,
     deliveryQuantity,
     destinationName,
     driverIdCard,
@@ -192,6 +204,36 @@ export const multiVehicleAcceptanceBootstrap: BootstrapPayload = {
     operatorPhone: '13800000000',
   },
   signingPresets: [],
+}
+
+export function addAcceptanceCargoes(
+  draft: DraftFormValues,
+  acceptanceCase: MultiVehicleAcceptanceCase,
+): DraftFormValues {
+  const nextLineItems = [...draft.lineItems]
+  let nextAvailableIndex = acceptanceCase.vehicles.length
+
+  for (const [index, vehicle] of acceptanceCase.vehicles.entries()) {
+    const additionalCargo = vehicle.additionalCargo
+    const vehicleLine = nextLineItems[index]
+
+    if (!additionalCargo || !vehicleLine) {
+      continue
+    }
+
+    nextLineItems[nextAvailableIndex] = {
+      ...vehicleLine,
+      batch: additionalCargo.batch,
+      deliveryQuantity: additionalCargo.deliveryQuantity,
+      isDeliveryQuantityManual: true,
+      isPickupQuantityManual: true,
+      pickupQuantity: additionalCargo.loadedQuantity,
+      shipmentQuantity: additionalCargo.loadedQuantity,
+    }
+    nextAvailableIndex += 1
+  }
+
+  return syncDraftFromLineItems({ ...draft, lineItems: nextLineItems }, multiVehicleAcceptanceBootstrap)
 }
 
 export function createAcceptanceBaseDraft(acceptanceCase: MultiVehicleAcceptanceCase): DraftFormValues {

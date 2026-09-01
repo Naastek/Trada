@@ -33,6 +33,10 @@
       "types": "./src/choiceSelect.tsx",
       "default": "./src/choiceSelect.tsx"
     },
+    "./checkbox": {
+      "types": "./src/checkbox.tsx",
+      "default": "./src/checkbox.tsx"
+    },
     "./controls": {
       "types": "./src/controls.tsx",
       "default": "./src/controls.tsx"

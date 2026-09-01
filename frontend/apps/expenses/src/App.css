@@ -176,7 +176,7 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
 .item-type-context-categories { display: grid; gap: 7px; margin: 0; padding: 9px; border: 1px solid var(--color-border-panel); border-radius: 6px; }
 .item-type-context-categories legend { padding: 0 3px; color: var(--color-text-secondary); font-size: 12px; }
 .item-type-context-categories > div { display: flex; flex-wrap: wrap; gap: 7px 12px; }
-.item-type-context-categories label { display: inline-flex; align-items: center; gap: 5px; min-height: 24px; color: var(--color-text-secondary); font-size: 12px; }
+.item-type-context-categories .trada-checkbox { min-height: 24px; }
 .advanced-rule-details > summary { color: var(--color-brand); cursor: pointer; font-size: 13px; font-weight: 650; }
 .advanced-rule-details[open] > summary { margin-bottom: 12px; }
 .workbench { gap: 16px; }
@@ -236,8 +236,7 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
 .workbench-exception--unrecognized { border-color: #d45b52; background: #fff0ef; color: #7f231c; box-shadow: inset 3px 0 0 #c83f36; }
 .workbench-exception--unrecognized:hover { border-color: #b82f27; background: #ffe4e1; box-shadow: inset 3px 0 0 #b82f27, 0 1px 2px rgba(127, 35, 28, .1); }
 .workbench-exception--unrecognized.workbench-exception--checked { border-color: #b82f27; background: #ffe4e1; box-shadow: inset 4px 0 0 #b82f27, 0 0 0 1px rgba(184, 47, 39, .12); }
-.workbench-exception__check { position: relative; z-index: 2; grid-column: 1; grid-row: 1; width: 18px; align-self: start; }
-.workbench-exception__check input { width: 15px; height: 15px; margin: 1px 0 0; accent-color: var(--color-brand); }
+.workbench-exception__check { position: relative; z-index: 2; grid-column: 1; grid-row: 1; align-self: start; margin-top: 1px; }
 .workbench-exception__check + .workbench-exception__target + .workbench-exception__summary { padding-left: 24px; }
 .workbench-exception__target { position: absolute; z-index: 0; inset: 0; border: 0; border-radius: 7px; background: transparent; cursor: pointer; }
 .workbench-exception__target:focus-visible { outline: 2px solid #8c6727; outline-offset: 2px; }
@@ -391,8 +390,7 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
 .workbench-queue__title { display: grid; min-width: 0; justify-items: start; gap: 3px; }
 .workbench-queue__item strong { display: -webkit-box; overflow: hidden; font-size: 11px; line-height: 1.25; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .workbench-queue__item b { justify-self: end; color: var(--color-heading); font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.workbench-queue__check { display: grid; height: 100%; place-items: center; }
-.workbench-queue__check input { width: 15px; height: 15px; margin: 0; accent-color: var(--color-brand); }
+.workbench-queue__check { align-self: center; justify-self: center; }
 .workbench-queue__delete { width: 24px; height: 24px; color: var(--color-danger, #a23b32); }
 .workbench-export-settings__notice { padding: 8px 9px; border: 1px solid var(--color-divider); border-radius: 6px; background: var(--color-surface); color: var(--color-text-secondary); font-size: 10px; line-height: 1.45; }
 .workbench-export-settings__notice--admin { border-color: color-mix(in srgb, var(--color-brand) 22%, var(--color-divider)); background: var(--color-brand-soft); color: var(--color-brand); }
@@ -401,8 +399,7 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
 .workbench-export-settings legend, .pdf-export-settings__fields legend { padding: 0 4px; color: var(--color-heading); font-size: 10px; font-weight: 750; }
 .workbench-export-settings fieldset > p { color: var(--color-text-secondary); font-size: 10px; line-height: 1.5; overflow-wrap: anywhere; }
 .workbench-export-settings__checks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px 6px; }
-.workbench-export-settings__checks label { display: flex; min-width: 0; align-items: center; gap: 4px; color: var(--color-text-secondary); font-size: 9px; }
-.workbench-export-settings__checks input { margin: 0; accent-color: var(--color-brand); }
+.workbench-export-settings__checks .trada-checkbox { min-width: 0; color: var(--color-text-secondary); font-size: 9px; }
 .workbench-export-settings__separator { display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: center; gap: 5px; margin-top: 8px; color: var(--color-text-muted); font-size: 9px; }
 .workbench-export-settings__separator .choice-select, .workbench-export-settings__separator .choice-select-trigger { min-width: 0; }
 .workbench-export-settings__separator .choice-select-trigger { min-height: 28px; padding: 4px 5px; border: 1px solid var(--color-border-medium); border-radius: 6px; background: var(--color-surface); color: var(--color-text); font-size: 10px; }
@@ -435,8 +432,7 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
 .workbench-item--checked { border-color: var(--color-brand); background: var(--color-brand-soft); box-shadow: inset 3px 0 0 var(--color-brand); }
 .workbench-item--special-vat.workbench-item--selected, .workbench-item--special-vat.workbench-item--checked { border-color: var(--color-brand); background: #dcecf6; box-shadow: inset 3px 0 0 #4e89ae, 0 0 0 1px var(--color-brand); }
 .workbench-item--review-required.workbench-item--selected { border-color: #bd7417; box-shadow: inset 4px 0 0 #bd7417, 0 0 0 1px rgba(189, 116, 23, .12); }
-.workbench-item__check { position: absolute; z-index: 2; top: 10px; left: 8px; display: grid; }
-.workbench-item__check input { width: 15px; height: 15px; margin: 0; accent-color: var(--color-brand); }
+.workbench-item__check { position: absolute; z-index: 2; top: 10px; left: 8px; }
 .workbench-item__select { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px 8px; width: calc(100% - 56px); padding: 9px 4px 8px 31px; border: 0; background: transparent; color: inherit; text-align: left; }
 .workbench-item__number { grid-row: 1 / 3; display: grid; width: 20px; height: 20px; place-items: center; border-radius: 5px; background: var(--color-surface-alt); color: var(--color-brand); font-size: 10px; font-weight: 750; }
 .workbench-item__name { display: grid; min-width: 0; }
@@ -519,7 +515,7 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
 .workbench-recognition-ok { background: var(--color-brand-soft); color: var(--color-brand); }
 .workbench-detail__form, .rule-inspector__form { display: grid; gap: 10px; }
 .workbench-detail__form label, .rule-inspector__form > label:not(.checkbox-field) { display: grid; gap: 4px; color: var(--color-text-secondary); font-size: 11px; }
-.workbench-detail__form input, .workbench-detail__form .choice-select-trigger, .workbench-detail__form textarea, .rule-inspector input:not([type="checkbox"]), .rule-inspector .choice-select-trigger, .rule-inspector textarea { width: 100%; min-height: 34px; padding: 7px 8px; border: 1px solid var(--color-border-medium); border-radius: 6px; background: var(--color-surface); color: var(--color-text); font-size: 12px; }
+.workbench-detail__form input, .workbench-detail__form .choice-select-trigger, .workbench-detail__form textarea, .rule-inspector input, .rule-inspector .choice-select-trigger, .rule-inspector textarea { width: 100%; min-height: 34px; padding: 7px 8px; border: 1px solid var(--color-border-medium); border-radius: 6px; background: var(--color-surface); color: var(--color-text); font-size: 12px; }
 .workbench-detail__form textarea, .rule-inspector textarea { resize: vertical; }
 .workbench-detail__form small, .rule-inspector__form small { color: var(--color-text-muted); font-size: 10px; }
 .workbench-detail__actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--color-divider); }
@@ -562,7 +558,7 @@ caption { padding: 0 0 8px; color: var(--color-text-secondary); text-align: left
 .rule-item-create small { color: var(--color-text-muted); font-size: 10px; }
 .rule-inspector > header { margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px solid var(--color-divider); }
 .rule-toggle { width: 100%; align-items: start; padding: 9px; border: 1px solid var(--color-border-panel); border-radius: 6px; background: var(--color-surface); }
-.rule-toggle .checkbox-field__input { margin-top: 2px; }
+.rule-toggle .trada-checkbox__indicator { margin-top: 2px; }
 .rule-inspector__actions { display: flex; flex-wrap: wrap; gap: 7px; padding-top: 5px; }
 .rule-save-state { align-self: center; color: var(--color-text-muted); font-size: 10px; }
 .rule-save-state--dirty { color: #9b6417; font-weight: 700; }

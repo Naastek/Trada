@@ -18,6 +18,12 @@ export interface ParsedRawInput {
 }
 
 export interface ParsedRawLineItem {
+  /**
+   * The raw-input vehicle block this detail belongs to.  It is deliberately
+   * absent for legacy single-vehicle input, whose existing adapter semantics
+   * remain unchanged.
+   */
+  vehicleKey?: string
   product: string
   destinationName: string
   receiverWarehouseName: string
@@ -120,7 +126,6 @@ const knownFieldLabels = [
   '批次',
   '本车实装',
   '本车装',
-  '运价',
   '备注',
 ]
 
@@ -136,7 +141,7 @@ function matchLabeledField(source: string, labels: string[]): string | null {
     .join('|')
   const match = source.match(
     new RegExp(
-      `(?:^|[^\\u4e00-\\u9fa5A-Za-z0-9])(?:${labelPattern})\\s*[:：]\\s*([\\s\\S]*?)(?=\\s*(?:${boundaryPattern})\\s*[:：]|$)`,
+      `(?:^|[^\\u4e00-\\u9fa5A-Za-z0-9])(?:${labelPattern})\\s*[:：][ \\t]*([\\s\\S]*?)(?=\\s*(?:${boundaryPattern})\\s*[:：]|\\r?\\n\\s*[^\\r\\n:：]{1,16}\\s*[:：]|$)`,
     ),
   )
 
@@ -335,6 +340,13 @@ function parseMultiVehicleLineItems(rawInput: string): ParsedRawLineItem[] {
       return parseLineItemFields(rawInput.slice(start, end))
     })
     .filter(hasLineItemContent)
+    .map((lineItem, index) => ({
+      ...lineItem,
+      // This is an input-scoped grouping key, not a persisted business ID.
+      // Adapters may replace it with their own stable draft key when a user
+      // adds further goods to the same actual vehicle.
+      vehicleKey: `vehicle-${index + 1}`,
+    }))
 }
 
 export function parseRawInput(rawInput: string): ParsedRawInput {

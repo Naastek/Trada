@@ -44,7 +44,7 @@ describe('shared search and ordinary checkbox controls', () => {
     )
 
     const checkbox = screen.getByRole('checkbox', { name: '显示说明' })
-    expect(checkbox.closest('label')).toHaveClass('checkbox-field')
+    expect(checkbox).toHaveClass('checkbox-field')
     expect(checkbox).toHaveAccessibleDescription('启用后展示补充说明。')
     checkbox.focus()
     expect(checkbox).toHaveFocus()
@@ -66,7 +66,7 @@ describe('shared search and ordinary checkbox controls', () => {
     expect(searchbox).toBeDisabled()
     expect(checkbox).toBeDisabled()
     expect(searchbox.closest('label')).toHaveClass('trada-search-field--disabled')
-    expect(checkbox.closest('label')).toHaveClass('checkbox-field--disabled')
+    expect(checkbox).toHaveClass('checkbox-field--disabled')
 
     searchbox.focus()
     expect(searchbox).not.toHaveFocus()

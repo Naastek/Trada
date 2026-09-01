@@ -249,6 +249,49 @@ describe('Seal API', () => {
     }
   })
 
+  it('keeps Feishu batch paths private and requires the batch state machine for every imported attachment', async () => {
+    const actor = { authUserId: 'auth-user-1', username: 'operator', displayName: 'Operator' }
+    repository.setSealRole(actor.authUserId, { actor, role: 'admin' })
+    const store = createFeishuStore(join(runtimeDir, 'seal.sqlite'), repository)
+    try {
+      const folder = repository.createAssetFolder({ name: '批次公司' }, actor)
+      const stamp = await repository.createAsset({ buffer: pngBytes, originalName: 'batch.png', mimeType: 'image/png', kind: 'stamp', name: '批次章', folderId: folder.id }, actor)
+      store.upsertIdentityLink({ connectionId: 'tenant-batch', feishuUserId: 'batch-user', authUserId: actor.authUserId }, actor)
+      const source = await PDFDocument.create()
+      source.addPage([72, 72])
+      const sourceBytes = Buffer.from(await source.save())
+      const imported = await store.importApproval({
+        connectionId: 'tenant-batch', approvalCode: 'approval-batch', instanceCode: 'instance-batch-api', applicantFeishuUserId: 'batch-user',
+        companyName: '批次公司', companyFolderId: folder.id, title: '批次用印', sealReason: '接口回归', allowedStampAssetIds: [stamp.assetId],
+        attachments: [{ buffer: sourceBytes, originalName: 'A.pdf', mimeType: 'application/pdf' }, { buffer: sourceBytes, originalName: 'B.pdf', mimeType: 'application/pdf' }],
+        pdfConverter: async (buffer) => buffer, previewPdfRenderer: async (buffer) => buffer,
+      })
+      const app = createApp(repository, { authOverride: actor, allowManualCases: false, pdfRenderer: async () => Buffer.from('%PDF-1.4 sealed') })
+      const first = imported.cases[0]
+      await request(app).post(`/api/cases/${first.id}/finalize`).send().expect(409, { message: '飞书审批任务必须通过批次工作台归档' })
+      const workbench = await request(app).get(`/api/feishu/batches/${imported.batch.id}`).expect(200)
+      expect(workbench.body.batch.attachments.map((item: { attachmentIndex: number }) => item.attachmentIndex)).toEqual([1, 2])
+      expect(JSON.stringify(workbench.body)).not.toContain(runtimeDir)
+      for (const invalidRevision of ['0', false, null]) {
+        await request(app)
+          .put(`/api/feishu/batches/${imported.batch.id}/items/${first.id}/completion`)
+          .send({ expectedLayersRevision: invalidRevision })
+          .expect(400, { message: '图层版本无效' })
+      }
+      for (const record of imported.cases) {
+        const updated = repository.setLayers(record.id, [{ id: `stamp-${record.id}`, type: 'stamp', pageIndex: 0, assetVersionId: stamp.id, xRatio: 0.4, yRatio: 0.4, widthRatio: 0.2, heightRatio: 0.2, rotation: 0 }], actor)
+        await request(app).put(`/api/feishu/batches/${imported.batch.id}/items/${record.id}/completion`).send({ expectedLayersRevision: updated.layersRevision }).expect(200)
+      }
+      const finalized = await request(app).post(`/api/feishu/batches/${imported.batch.id}/finalize`).expect(200)
+      expect(finalized.body.files).toHaveLength(2)
+      for (const file of finalized.body.files) await request(app).get(`/api/cases/${file.caseId}/sealed-pdf`).expect(200)
+      const retry = await request(app).post(`/api/feishu/batches/${imported.batch.id}/finalize`).expect(200)
+      expect(retry.body.files).toEqual(finalized.body.files)
+    } finally {
+      store.close()
+    }
+  })
+
   it('keeps legacy manual drafts read-only after the inbox-only workflow is enabled', async () => {
     const actor = { authUserId: 'auth-user-1', username: 'operator', displayName: 'Operator' }
     const legacy = repository.createCase({ title: '历史草稿', sealReason: '过往用印记录' }, actor)

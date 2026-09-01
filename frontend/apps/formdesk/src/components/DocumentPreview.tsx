@@ -706,6 +706,7 @@ function PickupSheet({
             <col className="pickup-sheet__col pickup-sheet__col--phone" />
             <col className="pickup-sheet__col pickup-sheet__col--id-card" />
             <col className="pickup-sheet__col pickup-sheet__col--warehouse" />
+            <col className="pickup-sheet__col pickup-sheet__col--batch" />
             <col className="pickup-sheet__col pickup-sheet__col--notes" />
           </colgroup>
           <thead>
@@ -720,6 +721,7 @@ function PickupSheet({
               <th>司机电话</th>
               <th>司机身份证号码</th>
               <th>提货仓库</th>
+              <th>批次</th>
               <th>备注</th>
             </tr>
           </thead>
@@ -832,6 +834,22 @@ function PickupSheet({
                       label={`${rowLabel}提货仓`}
                       missing={index === 0 && missingFor('pickupWarehouseName', draft.pickupWarehouseName)}
                       slot={`pickup-row-${index + 1}-warehouse`}
+                      onActivateField={onActivateField}
+                      onChangeField={onChangeField}
+                    />
+                  </td>
+                  <td className="paper-cell--batch">
+                    <EditablePreviewValue
+                      displayValue={hasSharedContent && lineItem.batch !== '/' ? normalizeBatchText(lineItem.batch) : ''}
+                      editorValue={lineItem.batch === '/' ? '' : lineItem.batch}
+                      editableField={editableField}
+                      emptyHint="点击填写"
+                      editor="multiline"
+                      field="batch"
+                      fieldOptions={fieldOptions}
+                      fieldValues={fieldValues}
+                      label={`${rowLabel}批次`}
+                      slot={`pickup-row-${index + 1}-batch`}
                       onActivateField={onActivateField}
                       onChangeField={onChangeField}
                     />
@@ -1402,7 +1420,7 @@ function DeliverySheet({
                     </td>
                     <td className="paper-cell--batch">
                       <EditablePreviewValue
-                        displayValue={hasBatchContent ? normalizeBatchText(slash(lineItem.batch)) : ''}
+                        displayValue={hasBatchContent && lineItem.batch !== '/' ? normalizeBatchText(lineItem.batch) : ''}
                         editorValue={lineItem.batch === '/' ? '' : lineItem.batch}
                         editableField={editableField}
                         emptyHint="点击填写"
@@ -1571,11 +1589,7 @@ function ExpandedSheetDialog({
                 missingFields={missingFields}
                 requiredMissingFields={requiredMissingFields}
                 selectedSignatureLayer={selectedSignatureLayer}
-                sourceLineIndex={
-                  draft.deliveryDocuments.length > 1
-                    ? (deliveryDocument ?? draft.deliveryDocument).lineItems[0]?.sourceLineIndex
-                    : undefined
-                }
+                sourceLineIndex={(deliveryDocument ?? draft.deliveryDocument).lineItems[0]?.sourceLineIndex}
                 onActivateField={setLocalEditableField}
                 onChangeField={onChangeField}
                 onChangeSignatureLayer={onChangeSignatureLayer}
@@ -1704,7 +1718,7 @@ export const DocumentPreview = forwardRef<HTMLDivElement, DocumentPreviewProps>(
                   />
                   {deliveryDocuments.map((deliveryDocument, index) => (
                     <DeliverySheet
-                      key={`delivery-${deliveryDocument.lineItems[0]?.sourceLineIndex ?? index}`}
+                      key={`delivery-${index}-${deliveryDocument.lineItems[0]?.sourceLineIndex ?? 'unindexed'}`}
                       draft={deliveryDocument}
                       expandContext={deliveryPreviewContext(deliveryDocument, index, deliveryDocuments.length)}
                       editableField={editableField}
@@ -1722,11 +1736,7 @@ export const DocumentPreview = forwardRef<HTMLDivElement, DocumentPreviewProps>(
                       }}
                       onSelectSignatureLayer={onSelectSignatureLayer}
                       selectedSignatureLayer={selectedSignatureLayer}
-                      sourceLineIndex={
-                        deliveryDocuments.length > 1
-                          ? deliveryDocument.lineItems[0]?.sourceLineIndex
-                          : undefined
-                      }
+                      sourceLineIndex={deliveryDocument.lineItems[0]?.sourceLineIndex}
                     />
                   ))}
                 </div>

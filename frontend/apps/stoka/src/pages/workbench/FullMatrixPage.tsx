@@ -4,7 +4,7 @@ import { AlertTriangle, ArrowRight, BarChart3, CalendarClock, ClipboardList, Tre
 import { requestErrorMessage, requestJson } from '../../api/client'
 import type { AppData } from '../../types'
 import { DrillDrawer } from '../../components/DrillDrawer'
-import { Button, ChoiceSelectField, DataSyncStatus, DataTable, Field, FormulaValue, MatrixTable, Page, PageActions, Panel, Section, SegmentedControl, Stack } from '../../components/Primitives'
+import { Button, ChoiceSelectField, DataSyncStatus, DataTable, Field, FormulaValue, MatrixTable, Page, PageActions, Panel, Section, SegmentedControl, Stack, SwitchField } from '../../components/Primitives'
 import { useFloatingLayerPosition } from '../../components/floatingLayer'
 import { EmptyState, ErrorState, LoadingState } from '@trada/ui/states'
 import { useAutoDataSync } from '../../hooks/useAutoDataSync'
@@ -784,10 +784,12 @@ export function FullMatrixPage({
                     onChange={(value) => setGrain(value as 'week' | 'day')}
                   />
                 </div>
-                <label className="full-matrix-toggle">
-                  <input type="checkbox" checked={riskOnly} onChange={(event) => setRiskOnly(event.target.checked)} />
-                  <span>只看风险</span>
-                </label>
+                <SwitchField
+                  className="full-matrix-toggle"
+                  checked={riskOnly}
+                  label="只看风险"
+                  onCheckedChange={setRiskOnly}
+                />
               </div>
             </div>
           </Panel>

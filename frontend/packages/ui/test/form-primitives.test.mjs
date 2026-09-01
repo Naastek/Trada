@@ -4,6 +4,7 @@ import test from 'node:test'
 
 const packageJson = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
 const source = readFileSync(new URL('../src/form.tsx', import.meta.url), 'utf8')
+const checkboxSource = readFileSync(new URL('../src/checkbox.tsx', import.meta.url), 'utf8')
 const foundationCss = readFileSync(new URL('../src/styles/foundation.css', import.meta.url), 'utf8')
 const componentCss = readFileSync(new URL('../src/styles/components.css', import.meta.url), 'utf8')
 
@@ -22,7 +23,6 @@ test('@trada/ui/form is exported and exposes the shared primitive set', () => {
     'FieldFrame',
     'DisplayField',
     'SearchField',
-    'CheckboxField',
     'DateInput',
     'Field',
     'SelectField',
@@ -35,10 +35,16 @@ test('@trada/ui/form is exported and exposes the shared primitive set', () => {
   ]) {
     assert.match(source, new RegExp(`export function ${symbol}\\b`), `missing export: ${symbol}`)
   }
+  assert.match(source, /export \{ CheckboxField \} from '\.\/checkbox'/)
   assert.match(source, /export type FieldHighlight = false \| 'required' \| 'optional'/)
+  assert.match(packageJson.exports?.['./checkbox']?.default ?? '', /checkbox\.tsx/)
+  assert.match(checkboxSource, /export function Checkbox\b/)
+  assert.match(checkboxSource, /export function CheckboxField\b/)
+  assert.match(checkboxSource, /export function Switch\b/)
+  assert.match(checkboxSource, /export function SwitchField\b/)
 })
 
-test('ordinary search and checkbox seams are adopted without absorbing authorization or selection controls', () => {
+test('ordinary search and checkbox seams are adopted without absorbing business semantics', () => {
   const sourceFor = (path) => readFileSync(new URL(`../../../apps/${path}`, import.meta.url), 'utf8')
   const platformIdentityManager = sourceFor('platform/src/routes/IdManager.tsx')
   const sealApp = sourceFor('seal/src/App.tsx')
@@ -57,30 +63,33 @@ test('ordinary search and checkbox seams are adopted without absorbing authoriza
     assert.match(appSource, /<SearchField\b/, `${name} must use the shared search seam`)
   }
   assert.match(sealApp, /<CheckboxField\b/, 'Seal connection enabled is an ordinary boolean presentation')
+  assert.match(formdeskApp, /@trada\/ui\/checkbox/, 'FormDesk uses the shared checkbox entry point')
   assert.match(formdeskApp, /<CheckboxField\b/, 'FormDesk ordinary booleans use the shared checkbox')
   assert.match(expensesRules, /<CheckboxField\b/, 'Expenses rule explanation toggle uses the shared checkbox')
 
-  // Explicit exclusions: authorization, table selection/bulk selection, and
-  // switch controls retain their local semantics.
   const accountTable = sourceFor('platform/src/components/AccountTable.tsx')
   const tableSystem = sourceFor('stoka/src/components/TableSystem.tsx')
   const systemSettings = sourceFor('stoka/src/pages/system/SystemSettingsPage.tsx')
   const stokaRedesignCss = sourceFor('stoka/src/styles/trada-redesign.css')
-  assert.match(accountTable, /type="checkbox"/)
-  assert.doesNotMatch(accountTable, /CheckboxField/)
-  assert.match(tableSystem, /type="checkbox"/)
-  assert.doesNotMatch(tableSystem, /CheckboxField/)
-  assert.match(systemSettings, /setting-switch__input/)
-  assert.doesNotMatch(systemSettings, /CheckboxField/)
-  assert.match(fullMatrix, /<label className="full-matrix-toggle">[\s\S]*?<input type="checkbox"/)
-  assert.doesNotMatch(fullMatrix, /CheckboxField/)
-  const fullMatrixSwitchRule = cssRule(stokaRedesignCss, '#full-matrix-filters-panel .full-matrix-toggle input')
-  assert.match(fullMatrixSwitchRule, /width:\s*46px/)
-  assert.match(fullMatrixSwitchRule, /height:\s*26px/)
-  assert.match(fullMatrixSwitchRule, /appearance:\s*none/)
+  assert.match(accountTable, /@trada\/ui\/checkbox/)
+  assert.match(accountTable, /<Checkbox\b/)
+  assert.doesNotMatch(accountTable, /<input[^>]+type="checkbox"/)
+  assert.match(tableSystem, /<Checkbox\b/)
+  assert.match(systemSettings, /<SwitchField\b/)
+  assert.match(fullMatrix, /<SwitchField\b/)
+  assert.doesNotMatch(stokaRedesignCss, /full-matrix-toggle input/)
 
-  assert.match(source, /ordinary two-state checkbox/)
-  assert.match(source, /authorization,\n \* row\/bulk selection, tri-state, and switch-like controls/)
+  assert.match(checkboxSource, /export type CheckedState = boolean \| 'mixed'/)
+  assert.match(checkboxSource, /role="checkbox"/)
+  assert.match(checkboxSource, /aria-checked=\{checked\}/)
+  assert.match(checkboxSource, /data-trada-checkbox="true"/)
+  assert.match(checkboxSource, /onCheckedChange\?\.\(checked !== true\)/)
+  assert.match(checkboxSource, /<Check size=\{13\}/)
+  assert.match(checkboxSource, /<Minus size=\{13\}/)
+  assert.match(checkboxSource, /role="switch"/)
+  assert.match(checkboxSource, /onCheckedChange\?\.\(!checked\)/)
+  assert.doesNotMatch(checkboxSource, /<input[\s\S]*?type="checkbox"/)
+  assert.doesNotMatch(source, /<input[\s\S]*?type="checkbox"/)
 
   const searchFocusRule = cssRule(componentCss, '.trada-search-field:focus-within')
   assert.match(searchFocusRule, /border-color:\s*var\(--color-brand\)/)
@@ -88,12 +97,46 @@ test('ordinary search and checkbox seams are adopted without absorbing authoriza
   const searchDisabledRule = cssRule(componentCss, '.trada-search-field--disabled')
   assert.match(searchDisabledRule, /cursor:\s*not-allowed/)
   assert.match(searchDisabledRule, /opacity:\s*0\.55/)
-  const checkboxFocusRule = cssRule(componentCss, '.checkbox-field__input:focus-visible')
+  const checkboxFocusRule = componentCss.match(/\.trada-checkbox:focus-visible,\s*\.trada-switch:focus-visible\s*\{(?<body>[^}]+)\}/)?.groups?.body ?? ''
   assert.match(checkboxFocusRule, /outline:\s*2px solid var\(--color-brand\)/)
   assert.match(checkboxFocusRule, /outline-offset:\s*2px/)
-  const checkboxDisabledRule = cssRule(componentCss, '.checkbox-field--disabled')
+  const checkboxDisabledRule = componentCss.match(/\.trada-checkbox:disabled,\s*\.trada-switch:disabled\s*\{(?<body>[^}]+)\}/)?.groups?.body ?? ''
   assert.match(checkboxDisabledRule, /cursor:\s*not-allowed/)
   assert.match(checkboxDisabledRule, /opacity:\s*0\.55/)
+  const labelledSwitchRule = cssRule(componentCss, '.trada-switch.trada-switch--with-content')
+  assert.match(labelledSwitchRule, /width:\s*auto/)
+  assert.match(labelledSwitchRule, /height:\s*auto/)
+  const labelledSwitchTrackRule = cssRule(componentCss, '.trada-switch--with-content .trada-switch__track')
+  assert.match(labelledSwitchTrackRule, /width:\s*44px/)
+  assert.match(labelledSwitchTrackRule, /flex:\s*0 0 44px/)
+})
+
+test('ChoiceSelect uses the shared checkbox instead of native checkbox inputs', () => {
+  const choiceSource = readFileSync(new URL('../src/choiceSelect.tsx', import.meta.url), 'utf8')
+  assert.match(choiceSource, /import \{ Checkbox \} from '\.\/checkbox'/)
+  assert.match(choiceSource, /<Checkbox[\s\S]*?size="compact"/)
+  assert.match(choiceSource, /\[role="checkbox"\]/)
+  assert.match(choiceSource, /\[role="checkbox"\]\[aria-checked="true"\]/)
+  assert.doesNotMatch(choiceSource, /<input[\s\S]*?type="checkbox"/)
+  assert.doesNotMatch(choiceSource, /input\[type="checkbox"\]/)
+})
+
+test('shared checkbox and switch require an explicit editable or inactive contract', () => {
+  assert.match(checkboxSource, /type EditableCheckboxProps[\s\S]*?onCheckedChange: \(checked: boolean\) => void/)
+  assert.match(checkboxSource, /type ReadOnlyCheckboxProps[\s\S]*?readOnly: true[\s\S]*?onCheckedChange\?: never/)
+  assert.match(checkboxSource, /type DisabledCheckboxProps[\s\S]*?disabled: true[\s\S]*?onCheckedChange\?: never/)
+  assert.match(checkboxSource, /type EditableSwitchProps[\s\S]*?onCheckedChange: \(checked: boolean\) => void/)
+  assert.match(checkboxSource, /type ReadOnlySwitchProps[\s\S]*?readOnly: true[\s\S]*?onCheckedChange\?: never/)
+  assert.match(checkboxSource, /type DisabledSwitchProps[\s\S]*?disabled: true[\s\S]*?onCheckedChange\?: never/)
+
+  // Native buttons provide consistent Space/Enter activation. The role supplies
+  // checkbox/switch state to assistive technology without reintroducing native inputs.
+  assert.match(checkboxSource, /<button[\s\S]*?role="checkbox"[\s\S]*?type="button"[\s\S]*?onClick=/)
+  assert.match(checkboxSource, /<button[\s\S]*?role="switch"[\s\S]*?type="button"[\s\S]*?onClick=/)
+  assert.match(checkboxSource, /checked === true \? <Check[\s\S]*?checked === 'mixed' \? <Minus/)
+  assert.match(checkboxSource, /if \(!readOnly\) onCheckedChange\?\.\(checked !== true\)/)
+  assert.match(checkboxSource, /if \(!readOnly\) onCheckedChange\?\.\(!checked\)/)
+  assert.match(checkboxSource, /disabled=\{disabled\}/)
 })
 
 test('FieldFrame owns the .field wrapper + missing/optional state classes', () => {
@@ -251,7 +294,7 @@ test('FileInput copy and filename styles do not use truncation ellipses', () => 
   const block = source.slice(source.indexOf('export function FileInput'), source.indexOf('type FormGridVariant'))
   const styleBlock = foundationCss.slice(
     foundationCss.indexOf('.file-input-control'),
-    foundationCss.indexOf('.field--checkbox'),
+    foundationCss.indexOf('.choice-select-field'),
   )
 
   assert.doesNotMatch(block, /\.\.\.|…/)

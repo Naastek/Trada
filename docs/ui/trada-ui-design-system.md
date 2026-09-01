@@ -266,6 +266,7 @@ Stoka 标准业务表格统一使用 `frontend/apps/stoka/src/components/TableSy
 - **上移到 `@trada/ui`（业务无关）**：
   - `@trada/ui/controls`：`Button`（`variant: primary | secondary | danger | black`，默认 `type="button"`，图标走 `icon` 属性）、`IconButton`（必填 `label`，自动补 `aria-label`/`title`）、`TextAction`（表格内文字按钮动作，`danger` 表示删除类）、`TextActionLink`（表格内文字链接动作）、`ButtonLink`（按钮外观的导航链接）。
   - `@trada/ui/form`：`Field` / `DisplayField` / `SelectField` / `DateInput`、`FormGrid`（`variant: default | compact | filters`）、`FilterGrid`、`FormSummary`（`tone: plain | stats | errors`）、`FormActions`（`inline`）。单选业务选项必须使用 Trada `SelectField`；表格单元格、工具条和无可见字段标签的紧凑场景使用 `@trada/ui/choiceSelect` `ChoiceSelectControl`。业务应用禁止直接渲染原生 `<select>`，共享库不提供 native select 兼容组件，也不得通过导入别名绕过。业务顺序不能重排时设置 `sortOptions={false}`，审批摘要等长选项设置 `wrapOptionLabels`，完整内容不得用省略号隐藏。
+  - `@trada/ui/checkbox`：所有 checkbox 式布尔、权限、行选择和批量选择统一使用 `Checkbox` 或 `CheckboxField`；switch 式开关统一使用 `Switch` 或 `SwitchField`。业务 App 与共享 UI 都不得渲染 `<input type="checkbox">`、以 `createElement` / `document.createElement` 构造 checkbox，或用 `input[type="checkbox"]` 编写视觉样式。应用本地 CSS 只可安排共享控件在业务布局中的位置，不能重建 checkbox/switch 的视觉、状态或焦点样式。
     - **派生与预选引用**：由已选项目自动带出、或由当前页面上下文预选且不可在此处改写的值，必须使用 `DisplayField` 展示标签和值；它不是禁用输入框，不能使用 `Field` + 空 `onChange` + `disabled` 伪装。值尚可由用户选择或重选时，继续使用 `SelectField`；`DisplayField` 不承载业务对象、权限或计算规则，只接收调用方提供的展示值。
     - **下拉内新增**：凡选项来自当前 App 可由用户维护的业务资料（例如客户、供应商、物流商、品名、品类、报销分类），下拉弹层底部必须通过共享 `createAction` 显示完整短句 `＋ 新增…`，并打开真实、可保存且有权限校验的新增流程。禁止把新增编码成伪选项值，禁止在字段外侧并排放置“＋”，保存成功后应刷新选项并自动选中新记录。
     - **不提供新增的边界**：固定枚举（状态、方向、币种、含税/不含税、系统角色）、筛选器、只读历史引用、权限目录、外部系统同步选项，以及当前用户无创建权限的数据源，不显示装饰性或不可用的“＋”。如果新增动作属于另一个 App，使用明确的导航动作，不在当前表单伪造本地新增。
@@ -280,7 +281,7 @@ Stoka 标准业务表格统一使用 `frontend/apps/stoka/src/components/TableSy
   - 基础 CSS：`@trada/ui/styles.css`（聚合 `styles/foundation.css` 松石绿设计 token/控件/字段/登录、`styles/components.css` 面板/表单/弹窗/文字动作、`styles/shell.css` 侧栏/导航/软件切换/移动菜单/模拟提示）。各应用入口先引入 `@trada/ui/motion.css`，再 `@import '@trada/ui/styles.css'`，最后叠加本应用样式。
 - **保留各应用本地（业务相关）**：Stoka 的 `TableSystem`/`DataTable`、覆盖率组件、`ImportFlow`、状态色与表格/工作台 CSS、业务页面；FormDesk 的 `DraftWorkbench`、`DocumentPreview`、签章系统、制单/设置业务 CSS。各应用的侧栏折叠修饰类与导航分组结构因导航模型不同而各自保留（Stoka 按业务域 `nav-group`，FormDesk 主导航+账号导航 `nav-separator`），但软件切换菜单、品牌折叠、底部用户区、移动菜单、模拟提示这些一致的壳层 chrome 走共享组件。
 
-页面层不在自己代码里手写 `primary-button`、`form-grid`、`row-actions` 等控件 class，统一用上述共享组件。全库 `ui-unification-guards.test.mjs` 动态扫描七个应用并锁定不使用原生 `select` 或已退役的 native select 兼容组件；Stoka 的 `ControlSystemUsage`、`ChoiceSelectUsage` 继续覆盖应用内采用。Stoka 通过 `frontend/apps/stoka/src/components/Primitives.ts` 统一 re-export 共享基元；其余应用直接从 `@trada/ui/*` 取用。
+页面层不在自己代码里手写 `primary-button`、`form-grid`、`row-actions` 等控件 class，统一用上述共享组件。全库 `ui-unification-guards.test.mjs` 按 manifest 动态扫描七个运行中应用及共享 UI，并锁定不使用原生 `select`、native select 兼容组件或 native checkbox；Stoka 的 `ControlSystemUsage`、`ChoiceSelectUsage` 继续覆盖应用内采用。Stoka 通过 `frontend/apps/stoka/src/components/Primitives.ts` 统一 re-export 共享基元；其余应用直接从 `@trada/ui/*` 取用。
 
 ### 例外治理
 
@@ -470,7 +471,7 @@ Stoka 的覆盖率状态组件作为平台运营工具的参考组件：
 - 总览视角摘要区应优先给出可执行状态结论，例如“本周期无供货风险”或“有 N 个缺口组合需要处理”；涉及需求、缺口、预警、覆盖率的数字应可点击下钻到对应明细，而不是只显示总数。
 - 全盘透视的矩阵视角应使用横向滚动的紧凑矩阵承载 `港口大仓 + SKU` 与周/日周期，客户只作为筛选和下钻明细归属；不做 Excel 截图式 1:1 复制。单元格大数字固定为期初库存，并在右侧用小字标识“期初”，下方只固定带出订单量、计划尾段和期末余量，不在卡片内重复展示库存缺口；卡片颜色只展示四档：没问题、风险、高风险、断供，其中后端 `covered/none` 归并为没问题，`warning/risk` 归并为风险；顶部摘要卡点击使用 `DrillDrawer` 或弹窗解释对应组合，不只滚动到下方；单元格下钻使用 `DrillDrawer`，用紧凑表格展示对应订单、计划、库存和入仓明细，并保留跳转到补货队列和 SKU 时间线。
 - 仓库产品池视角归入全盘透视工作台，应使用表格优先布局，但默认信息结构为三层：顶部风险摘要、`港口大仓 + 产品系列` 产品池风险表、`港口大仓 + SKU` 明细追溯表。产品池用于快速观察同系列库存和缺口，不得暗示同系列 SKU 自动互相覆盖；“备选覆盖 SKU”只显示客户正在供应的主要产品和客户管理页为该主要产品显式指定的同类备选产品。SKU 明细必须保留当前可用、窗口入仓、当前/未来缺口、供应客户、客户需求和建议动作。
-- 客户管理类页面应把“新增客户”做成引导式表单，客户编码由系统自动生成，新增时至少输入客户名称并选择正在供应产品；已存在客户的供应产品用 checkbox 或紧凑选择网格批量维护。供应优先级配置必须从供应产品中分离出来，按“主要产品 -> 同系列备选产品”维护；第 1 顺位固定显示主要产品，后续备选产品顺序用拖动调整，不使用数字优先级输入。
+- 客户管理类页面应把“新增客户”做成引导式表单，客户编码由系统自动生成，新增时至少输入客户名称并选择正在供应产品；已存在客户的供应产品用共享 `Checkbox` / `CheckboxField` 或紧凑选择网格批量维护。供应优先级配置必须从供应产品中分离出来，按“主要产品 -> 同系列备选产品”维护；第 1 顺位固定显示主要产品，后续备选产品顺序用拖动调整，不使用数字优先级输入。
 - 内部会议/全屏展示不新增独立营销式投屏页；浏览器全屏下，总览视角四周期表格自身要保持 16px 以上正文、28px 以上关键数字和可读对比度。
 - 数据加载、空数据、错误和危险确认必须有明确状态组件，不用静默空表代替失败。
 

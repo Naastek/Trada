@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
-import { dirname, extname } from 'node:path'
+import { dirname, extname, join } from 'node:path'
 
 import express from 'express'
 import multer from 'multer'
@@ -19,6 +19,8 @@ import { saveNormalizedPdf, type PermissionAuditActor, type Repository, type Sea
 import { renderSealedPdf } from './sealPdf.js'
 import type {
   FeishuApprovalFieldMapping,
+  FeishuBatchFinalizeResponse,
+  FeishuBatchWorkbench,
   FeishuCompanyOptionMapping,
   FeishuStampOptionMapping,
   SealAssetVersion,
@@ -141,6 +143,13 @@ function stringParam(request: express.Request, key: string): string {
   return Array.isArray(value) ? value[0] ?? '' : value ?? ''
 }
 
+function expectedLayersRevisionFromPayload(payload: unknown) {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new HttpError(400, '图层版本无效')
+  const value = (payload as { expectedLayersRevision?: unknown }).expectedLayersRevision
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) throw new HttpError(400, '图层版本无效')
+  return value
+}
+
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
 }
@@ -233,6 +242,26 @@ function publicAsset(asset: SealAssetVersion) {
     enabled: asset.enabled,
     createdAt: asset.createdAt,
   }
+}
+
+function publicFeishuBatch(batch: FeishuBatchWorkbench): FeishuBatchWorkbench {
+  return {
+    ...batch,
+    attachments: batch.attachments.map((attachment) => ({
+      ...attachment,
+      case: {
+        ...attachment.case,
+        sourceFilePath: '',
+        normalizedPdfPath: '',
+        previewPdfPath: '',
+        archivedPdfPath: '',
+      },
+    })),
+  }
+}
+
+function publicFeishuBatchFinalizeResponse(result: FeishuBatchFinalizeResponse): FeishuBatchFinalizeResponse {
+  return { ...result, batch: publicFeishuBatch(result.batch) }
 }
 
 export function createApp(repository: Repository, options: CreateAppOptions = {}) {
@@ -701,7 +730,6 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       if (record.status === 'archived') {
         throw new HttpError(409, '正式归档后不能修改')
       }
-
       if (!isSupportedContractFile(file.originalName, file.mimeType)) {
         throw new HttpError(400, '合同文件仅支持 PDF、Word 或 PNG/JPEG 图片')
       }
@@ -755,6 +783,67 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
     response.json({ case: repository.setLayers(stringParam(request, 'id'), layersFromPayload(request.body), actor) })
   })
 
+  app.get('/api/feishu/batches/:batchId', (request, response) => {
+    const actor = actorWithPermission(request, repository, 'case.read')
+    response.json({ batch: publicFeishuBatch(repository.getFeishuBatchWorkbench(stringParam(request, 'batchId'), actor, 'read')) })
+  })
+
+  app.put('/api/feishu/batches/:batchId/items/:caseId/completion', (request, response) => {
+    const actor = actorWithPermission(request, repository, 'case.finalize')
+    response.json({ batch: publicFeishuBatch(repository.completeFeishuBatchItem(
+      stringParam(request, 'batchId'),
+      stringParam(request, 'caseId'),
+      expectedLayersRevisionFromPayload(request.body),
+      actor,
+    )) })
+  })
+
+  app.post('/api/feishu/batches/:batchId/finalize', async (request, response, next) => {
+    const batchId = stringParam(request, 'batchId')
+    let attemptId = ''
+    let pendingDirectory = ''
+    try {
+      const actor = actorWithPermission(request, repository, 'case.finalize')
+      const claimed = repository.claimFeishuBatchForFinalization(batchId, actor)
+      if (!claimed.attemptId) {
+        const batch = repository.getFeishuBatchWorkbench(batchId, actor, 'download')
+        response.json({
+          batch: publicFeishuBatch(batch),
+          files: batch.attachments.map((item) => ({
+            caseId: item.case.id,
+            attachmentIndex: item.attachmentIndex,
+            fileName: archivedPdfFileName(item.case),
+          })),
+        })
+        return
+      }
+      attemptId = claimed.attemptId
+      pendingDirectory = repository.storagePath('archive', '.pending', batchId, attemptId)
+      await mkdir(pendingDirectory, { recursive: true })
+      const pendingFiles: Array<{ caseId: string; attachmentIndex: number; path: string }> = []
+      for (const item of claimed.cases) {
+        if (item.record.status === 'archived') continue
+        const pdfBytes = await readFile(item.record.normalizedPdfPath)
+        const validatedLayers = repository.requireLayerAssetsForActor(item.record.layers, actor, item.record.id)
+        const sealed = await pdfRenderer({ pdfBytes, layers: validatedLayers.layers, assetVersions: validatedLayers.assetVersions })
+        const path = join(pendingDirectory, `${item.record.id}.pdf`)
+        await writeFile(path, sealed)
+        pendingFiles.push({ caseId: item.record.id, attachmentIndex: item.attachmentIndex, path })
+      }
+      response.json(publicFeishuBatchFinalizeResponse(repository.finalizeFeishuBatch(batchId, attemptId, pendingFiles, actor)))
+    } catch (error) {
+      if (attemptId) {
+        try {
+          repository.releaseFeishuBatchFinalization(batchId, attemptId)
+        } catch (cleanupError) {
+          next(cleanupError)
+          return
+        }
+      }
+      next(error)
+    }
+  })
+
   app.post('/api/cases/:id/finalize', async (request, response, next) => {
     try {
       const actor = actorWithPermission(request, repository, 'case.finalize')
@@ -765,6 +854,7 @@ export function createApp(repository: Repository, options: CreateAppOptions = {}
       if (record.status === 'archived') {
         throw new HttpError(409, '正式归档后不能修改')
       }
+      if (record.source === 'feishu' && record.feishuBatchId) throw new HttpError(409, '飞书审批任务必须通过批次工作台归档')
       if (hasPendingCaseInfo(record)) {
         throw new HttpError(400, '请先填写用印标题与事由')
       }

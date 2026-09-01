@@ -65,6 +65,9 @@ import {
   skipFeishuBinding,
   fetchFeishuAdminConfiguration,
   fetchFeishuApprovalOptions,
+  fetchFeishuBatch,
+  completeFeishuBatchItem,
+  finalizeFeishuBatch,
   finalizeCase,
   previewContractPdf,
   refreshPassAuthSession,
@@ -90,8 +93,9 @@ import {
   type FeishuAdminConfiguration,
 } from './api/client'
 import { PdfWorkspace, type PdfWorkspaceDropInput, type PdfWorkspaceDropTool } from './components/PdfWorkspace'
+import { FeishuBatchAttachmentSelector } from './components/FeishuBatchAttachmentSelector'
 import { dispatchToast } from './components/toastEvents'
-import type { FeishuApprovalFieldMapping, FeishuApprovalOptionControl, FeishuImportFailure, SealAssetFolder, SealAssetVersion, SealCaseRecord, SealLayer } from '../shared/types'
+import type { FeishuApprovalFieldMapping, FeishuApprovalOptionControl, FeishuBatchFinalizeFile, FeishuBatchWorkbench, FeishuImportFailure, SealAssetFolder, SealAssetVersion, SealCaseRecord, SealLayer } from '../shared/types'
 import {
   createConsecutiveSealLayers,
   createDateLayer,
@@ -549,6 +553,14 @@ function writeViewToUrl(view: ViewKey) {
   replaceSearchParams({ view })
 }
 
+function readCaseIdFromUrl() {
+  return new URLSearchParams(window.location.search).get('case') ?? ''
+}
+
+function writeCaseIdToUrl(caseId: string) {
+  replaceSearchParams({ case: caseId || null })
+}
+
 export default function App() {
   const cropPreviewRef = useRef<HTMLDivElement>(null)
   const activeCropDragRef = useRef<{ corner: CropCorner; pointerId: number } | null>(null)
@@ -566,6 +578,8 @@ export default function App() {
   const [feishuConfigModalOpen, setFeishuConfigModalOpen] = useState(false)
   const [feishuBindingModalOpen, setFeishuBindingModalOpen] = useState(false)
   const [finalizedCase, setFinalizedCase] = useState<SealCaseRecord | null>(null)
+  const [finalizedBatchFiles, setFinalizedBatchFiles] = useState<FeishuBatchFinalizeFile[] | null>(null)
+  const [feishuBatch, setFeishuBatch] = useState<FeishuBatchWorkbench | null>(null)
   const [feishuDraftSaveStatus, setFeishuDraftSaveStatus] = useState<FeishuDraftSaveStatus>('idle')
   const [feishuDraftSavedAt, setFeishuDraftSavedAt] = useState('')
   const [feishuDraftSecrets, setFeishuDraftSecrets] = useState({ appSecretConfigured: false, verificationTokenConfigured: false })
@@ -589,6 +603,7 @@ export default function App() {
   const [isSaving, setIsSaving] = useState(false)
   const [localDraftFiles, setLocalDraftFiles] = useState<LocalDraftFiles>(EMPTY_LOCAL_DRAFT_FILES)
   const [layers, setLayers] = useState<SealLayer[]>([])
+  const [layersDirty, setLayersDirty] = useState(false)
   const [newFolderName, setNewFolderName] = useState('')
   const [newStampFile, setNewStampFile] = useState<File | null>(null)
   const [newStampFolderId, setNewStampFolderId] = useState('')
@@ -653,13 +668,35 @@ export default function App() {
       .sort((left, right) => left.displayName.localeCompare(right.displayName, 'zh-Hans-CN')),
     [sealUsers],
   )
-  const inboxCases = useMemo(() => cases.filter((record) => manualCaseCreationEnabled
-    ? record.status !== 'archived' && record.status !== 'closed'
-    : record.source === 'feishu'
-      && record.status !== 'archived'
-      && record.status !== 'closed'
-      && (isSealAdmin || record.operatorAuthUserId === currentAuthUserId),
-  ), [cases, currentAuthUserId, isSealAdmin, manualCaseCreationEnabled])
+  const feishuBatchAttachmentCounts = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const record of cases) {
+      if (record.source !== 'feishu' || !record.feishuBatchId) continue
+      counts.set(record.feishuBatchId, (counts.get(record.feishuBatchId) ?? 0) + 1)
+    }
+    return counts
+  }, [cases])
+  const isMultiAttachmentFeishuBatch = useCallback((record: SealCaseRecord) => {
+    const batchId = record.feishuBatchId
+    return record.source === 'feishu' && Boolean(batchId) && (feishuBatchAttachmentCounts.get(batchId ?? '') ?? 0) > 1
+  }, [feishuBatchAttachmentCounts])
+  const inboxCases = useMemo(() => {
+    const visible = cases.filter((record) => manualCaseCreationEnabled
+      ? record.status !== 'archived' && record.status !== 'closed'
+      : record.source === 'feishu'
+        && record.status !== 'archived'
+        && record.status !== 'closed'
+        && (isSealAdmin || record.operatorAuthUserId === currentAuthUserId),
+    )
+    if (manualCaseCreationEnabled) return visible
+    const representedBatchIds = new Set<string>()
+    return visible.filter((record) => {
+      if (!record.feishuBatchId) return true
+      if (representedBatchIds.has(record.feishuBatchId)) return false
+      representedBatchIds.add(record.feishuBatchId)
+      return true
+    })
+  }, [cases, currentAuthUserId, isSealAdmin, manualCaseCreationEnabled])
   const archivedCases = useMemo(() => cases.filter((record) => manualCaseCreationEnabled
     ? record.status === 'archived' || record.status === 'closed'
     : record.status === 'archived' || record.status === 'closed' || record.source !== 'feishu',
@@ -725,6 +762,9 @@ export default function App() {
       feishuMappingSignature(selectedFeishuConnection.fields, persistedCompanies, persistedStamps)
   }, [feishuCompanyRows, feishuFields, feishuStampRows, selectedFeishuConnection])
   const activeCase = cases.find((record) => record.id === activeCaseId) ?? null
+  const activeFeishuBatch = activeCase?.source === 'feishu' && activeCase.feishuBatchId && feishuBatch?.batchId === activeCase.feishuBatchId
+    ? feishuBatch
+    : null
   const enabledAssets = useMemo(() => {
     const enabled = assets.filter((asset) => asset.enabled)
     if (activeCase?.source !== 'feishu') return enabled
@@ -751,7 +791,9 @@ export default function App() {
       layers.length > 0 ||
       hasLocalDraftFiles,
   )
-  const shouldPromptBeforeLeavingDraft = Boolean(activeView === 'workbench' && hasDraftWorkbenchContent)
+  const shouldPromptBeforeLeavingDraft = Boolean(
+    activeView === 'workbench' && (activeCase?.source === 'feishu' ? layersDirty : hasDraftWorkbenchContent),
+  )
   const selectedLayer = layers.find((layer) => layer.id === selectedLayerId) ?? null
   const selectedAsset = enabledAssets.find((asset) => asset.id === selectedAssetId && asset.kind === assetKind) ?? selectPreferredAsset(enabledAssets, assetKind)
   const selectedLibraryAsset = libraryAssets.find((asset) => asset.id === selectedLibraryAssetId) ?? null
@@ -859,6 +901,23 @@ export default function App() {
     const search = searchParams.toString()
     window.history.replaceState(window.history.state, '', `${window.location.pathname}${search ? `?${search}` : ''}${window.location.hash}`)
   }, [bootstrap, feishuBindings])
+
+  useEffect(() => {
+    if (!bootstrap) return
+    const requestedCaseId = readCaseIdFromUrl()
+    if (!requestedCaseId) return
+    if (initialView() !== 'workbench') {
+      writeCaseIdToUrl('')
+      return
+    }
+    const requestedCase = bootstrap.cases.find((record) => record.id === requestedCaseId)
+    if (!requestedCase || requestedCase.status === 'archived' || requestedCase.status === 'closed') {
+      writeCaseIdToUrl('')
+      return
+    }
+    setActiveCaseId(requestedCase.id)
+    setActiveView('workbench')
+  }, [bootstrap])
 
   const loadFeishuAdmin = useCallback(async () => {
     setIsSaving(true)
@@ -1017,8 +1076,24 @@ export default function App() {
   useEffect(() => {
     if (activeCaseId && pendingCreatedCaseRef.current?.id === activeCaseId) return
     setLayers(activeCase?.layers ?? [])
+    setLayersDirty(false)
     setSelectedLayerId(null)
   }, [activeCaseId, activeCase?.layers])
+
+  useEffect(() => {
+    const batchId = activeCase?.source === 'feishu' ? activeCase.feishuBatchId : ''
+    setFeishuBatch(null)
+    if (!batchId) {
+      return
+    }
+    let cancelled = false
+    void fetchFeishuBatch(batchId).then(({ batch }) => {
+      if (!cancelled && batch.batchId === batchId) setFeishuBatch(batch)
+    }).catch((loadError) => {
+      if (!cancelled) setError(loadError instanceof Error ? loadError.message : '飞书附件批次加载失败')
+    })
+    return () => { cancelled = true }
+  }, [activeCase?.feishuBatchId, activeCase?.id, activeCase?.source])
 
   useEffect(() => {
     setCaseForm({ sealReason: activeCase ? caseFormText(activeCase) : '' })
@@ -1077,6 +1152,21 @@ export default function App() {
     setActiveCaseId(record.id)
   }
 
+  function applyFeishuBatch(batch: FeishuBatchWorkbench) {
+    setFeishuBatch(batch)
+    setBootstrap((current) => current ? {
+      ...current,
+      cases: (() => {
+        const recordsById = new Map(batch.attachments.map((attachment) => [attachment.case.id, attachment.case]))
+        const existingIds = new Set(current.cases.map((record) => record.id))
+        return [
+          ...current.cases.map((record) => recordsById.get(record.id) ?? record),
+          ...batch.attachments.filter((attachment) => !existingIds.has(attachment.case.id)).map((attachment) => attachment.case),
+        ]
+      })(),
+    } : current)
+  }
+
   function removeCase(deletedCaseId: string) {
     setBootstrap((current) => current ? {
       ...current,
@@ -1104,6 +1194,7 @@ export default function App() {
     setCaseForm({ sealReason: '' })
     setError('')
     setLayers([])
+    setLayersDirty(false)
     setPageSizes([])
     setSelectedLayerId(null)
   }
@@ -1135,6 +1226,7 @@ export default function App() {
     setHasPendingCreatedCase(false)
     setCaseForm({ sealReason: activeCase ? caseFormText(activeCase) : '' })
     setLayers(activeCase?.layers ?? [])
+    setLayersDirty(false)
     setPageSizes([])
     setSelectedLayerId(null)
   }
@@ -1163,10 +1255,12 @@ export default function App() {
     setActiveCaseId(record.id)
     setCaseForm({ sealReason: caseFormText(record) })
     setLayers(record.layers)
+    setLayersDirty(false)
     setPageSizes([])
     setSelectedLayerId(null)
     setError('')
     setActiveView('workbench')
+    writeCaseIdToUrl(record.source === 'feishu' ? record.id : '')
   }
 
   async function logoutToLoginImmediately() {
@@ -1205,6 +1299,7 @@ export default function App() {
       return
     }
     setFeishuConfigModalOpen(false)
+    if (activeView === 'workbench' && intent.view !== 'workbench') writeCaseIdToUrl('')
     setActiveView(intent.view)
   }
 
@@ -1306,10 +1401,16 @@ export default function App() {
       }
     }
 
+    if (targetCase.source === 'feishu' && !layersDirty) {
+      clearLocalDraftFiles()
+      return targetCase
+    }
+
     const response = await saveLayers(targetCase.id, layers)
     pendingCreatedCaseRef.current = null
     setHasPendingCreatedCase(false)
     replaceCase(response.case)
+    setLayersDirty(false)
     clearLocalDraftFiles()
 
     return response.case
@@ -1455,6 +1556,10 @@ export default function App() {
   }
 
   async function closeFeishuTask(record: SealCaseRecord) {
+    if (isMultiAttachmentFeishuBatch(record)) {
+      setError('多附件飞书批次不能单独关闭，请完成或转交整个附件批次。')
+      return
+    }
     const confirmed = await confirm({
       title: '关闭待办并仅保留文字',
       message: `确认关闭待办「${caseDisplayTitle(record)}」？`,
@@ -1489,20 +1594,45 @@ export default function App() {
       return
     }
 
+    const transferWholeBatch = isMultiAttachmentFeishuBatch(record)
+    if (transferWholeBatch) {
+      const attachmentCount = feishuBatchAttachmentCounts.get(record.feishuBatchId ?? '') ?? 0
+      const confirmed = await confirm({
+        title: '转交整个附件批次',
+        message: `确认将飞书审批的 ${attachmentCount} 个附件整体转交给${target.displayName}？`,
+        impact: ['该批次的全部附件会同步变更负责人，不能只转交其中一份。'],
+        confirmLabel: '转交整个批次',
+      })
+      if (!confirmed) return
+    }
+
     setIsSaving(true)
     setError('')
     try {
       const response = await transferInboxCase(record.id, target.authUserId)
-      setBootstrap((current) => current ? {
-        ...current,
-        cases: current.cases.map((item) => item.id === response.case.id ? response.case : item),
-      } : current)
+      if (transferWholeBatch) {
+        try {
+          setBootstrap(await fetchBootstrap())
+        } catch (refreshError) {
+          setBootstrap((current) => current ? {
+            ...current,
+            cases: current.cases.map((item) => item.id === response.case.id ? response.case : item),
+          } : current)
+          const detail = refreshError instanceof Error ? refreshError.message : '收件箱刷新失败'
+          setError(`整个附件批次已转交给${target.displayName}，但${detail}。请刷新后核对负责人。`)
+        }
+      } else {
+        setBootstrap((current) => current ? {
+          ...current,
+          cases: current.cases.map((item) => item.id === response.case.id ? response.case : item),
+        } : current)
+      }
       setTransferTargets((current) => {
         const next = { ...current }
         delete next[record.id]
         return next
       })
-      dispatchToast(`待办已转交给${target.displayName}。`, 'success')
+      dispatchToast(transferWholeBatch ? `整个附件批次已转交给${target.displayName}。` : `待办已转交给${target.displayName}。`, 'success')
     } catch (transferError) {
       setError(transferError instanceof Error ? transferError.message : '待办转交失败')
     } finally {
@@ -1517,16 +1647,18 @@ export default function App() {
       .filter((user) => user.authUserId !== record.operatorAuthUserId)
       .map((user) => ({ value: user.authUserId, label: user.displayName }))
     const selected = transferTargets[record.id] ?? ''
+    const transferWholeBatch = isMultiAttachmentFeishuBatch(record)
+    const transferLabel = transferWholeBatch ? '转交整个附件批次' : '转交待办'
 
     return (
       <span
-        aria-label={`转交待办 ${caseDisplayTitle(record)}`}
+        aria-label={`${transferLabel} ${caseDisplayTitle(record)}`}
         className="inbox-transfer-controls"
         role="group"
       >
         <ChoiceSelectControl
           allLabel="选择同事"
-          ariaLabel={`选择 ${caseDisplayTitle(record)} 的转交同事`}
+          ariaLabel={transferWholeBatch ? `选择 ${caseDisplayTitle(record)} 整个附件批次的接收同事` : `选择 ${caseDisplayTitle(record)} 的转交同事`}
           disabled={isSaving || options.length === 0}
           label="转交同事"
           options={options}
@@ -1535,11 +1667,11 @@ export default function App() {
           onSelectedValuesChange={(values) => setTransferTargets((current) => ({ ...current, [record.id]: values[0] ?? '' }))}
         />
         <TextAction
-          aria-label={`转交待办 ${caseDisplayTitle(record)}`}
+          aria-label={`${transferLabel} ${caseDisplayTitle(record)}`}
           disabled={isSaving || !selected}
           onClick={() => void transferCase(record)}
         >
-          转交
+          {transferWholeBatch ? '转交整个批次' : '转交'}
         </TextAction>
       </span>
     )
@@ -1579,6 +1711,142 @@ export default function App() {
       setFinalizedCase(response.case)
     } catch (finalizeError) {
       setError(finalizeError instanceof Error ? finalizeError.message : '归档失败')
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  function reopenSavedBatchItem(batch: FeishuBatchWorkbench, savedCase: SealCaseRecord): FeishuBatchWorkbench {
+    const attachments = batch.attachments.map((attachment) => attachment.case.id === savedCase.id ? {
+      ...attachment,
+      case: savedCase,
+      completionStatus: 'pending' as const,
+      completedAt: '',
+      completedLayersRevision: 0,
+    } : attachment)
+    const completedCount = attachments.filter((attachment) => attachment.completionStatus !== 'pending').length
+    return {
+      ...batch,
+      archiveStatus: batch.archiveStatus === 'archived' ? 'active' : batch.archiveStatus,
+      attachments,
+      completedCount,
+      allCompleted: false,
+      canFinalize: false,
+    }
+  }
+
+  async function saveCurrentFeishuAttachment(options: { announce?: boolean } = {}) {
+    if (!activeCase?.feishuBatchId || !activeFeishuBatch) return activeFeishuBatch
+    if (!layersDirty) return activeFeishuBatch
+    const savedCase = await persistCurrentDraft()
+    const safePendingBatch = reopenSavedBatchItem(activeFeishuBatch, savedCase)
+    applyFeishuBatch(safePendingBatch)
+    setLayersDirty(false)
+    try {
+      const { batch } = await fetchFeishuBatch(activeCase.feishuBatchId)
+      if (batch.batchId !== activeCase.feishuBatchId) {
+        setError('附件已保存，但批次状态返回异常。请稍后刷新后再批量归档。')
+        return safePendingBatch
+      }
+      applyFeishuBatch(batch)
+      if (options.announce) dispatchToast(`已保存“${savedCase.sourceFileName || savedCase.title}”。`, 'success')
+      return batch
+    } catch (refreshError) {
+      const detail = refreshError instanceof Error ? refreshError.message : '批次状态刷新失败'
+      setError(`附件已保存，但${detail}。请稍后刷新后再批量归档。`)
+      return safePendingBatch
+    }
+  }
+
+  async function saveCurrentFeishuAttachmentFromFooter() {
+    if (!layersDirty) return
+    setIsSaving(true)
+    setError('')
+    try {
+      await saveCurrentFeishuAttachment({ announce: true })
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : '保存当前附件失败')
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  async function switchFeishuBatchAttachment(caseId: string) {
+    if (!activeCase || !activeFeishuBatch || caseId === activeCase.id || isSaving) return
+    const next = activeFeishuBatch.attachments.find((attachment) => attachment.case.id === caseId)?.case
+    if (!next) {
+      setError('该飞书附件已不可访问')
+      return
+    }
+    setIsSaving(true)
+    setError('')
+    try {
+      const refreshedBatch = layersDirty ? await saveCurrentFeishuAttachment() : activeFeishuBatch
+      const refreshedNext = refreshedBatch?.attachments.find((attachment) => attachment.case.id === caseId)?.case ?? next
+      clearLocalDraftFiles()
+      setActiveCaseId(refreshedNext.id)
+      setCaseForm({ sealReason: caseFormText(refreshedNext) })
+      setLayers(refreshedNext.layers)
+      setLayersDirty(false)
+      setPageSizes([])
+      setSelectedLayerId(null)
+      writeCaseIdToUrl(refreshedNext.id)
+    } catch (switchError) {
+      setError(switchError instanceof Error ? switchError.message : '附件切换前保存失败')
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  async function completeCurrentFeishuAttachment() {
+    if (!activeCase?.feishuBatchId || !activeFeishuBatch || !canFinalizeCases) return
+    if (layers.length === 0) {
+      setError('请先放置至少一个印章、签名或日期')
+      return
+    }
+    setIsSaving(true)
+    setError('')
+    try {
+      const targetCase = await persistCurrentDraft()
+      const response = await completeFeishuBatchItem(activeCase.feishuBatchId, targetCase.id, targetCase.layersRevision ?? 0)
+      applyFeishuBatch(response.batch)
+      setLayersDirty(false)
+      const ordered = [...response.batch.attachments].sort((left, right) => left.attachmentIndex - right.attachmentIndex)
+      const currentIndex = ordered.findIndex((attachment) => attachment.case.id === targetCase.id)
+      const next = ordered.slice(currentIndex + 1).find((attachment) => attachment.completionStatus === 'pending')
+        ?? ordered.find((attachment) => attachment.completionStatus === 'pending')
+      if (next) {
+        setActiveCaseId(next.case.id)
+        setCaseForm({ sealReason: caseFormText(next.case) })
+        setLayers(next.case.layers)
+        setPageSizes([])
+        setSelectedLayerId(null)
+        writeCaseIdToUrl(next.case.id)
+      }
+    } catch (completeError) {
+      setError(completeError instanceof Error ? completeError.message : '完成当前附件失败')
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  async function finalizeCurrentFeishuBatch() {
+    if (!activeCase?.feishuBatchId || !activeFeishuBatch || layersDirty || !activeFeishuBatch.allCompleted || !activeFeishuBatch.canFinalize || !canFinalizeCases) return
+    setIsSaving(true)
+    setError('')
+    try {
+      const response = await finalizeFeishuBatch(activeCase.feishuBatchId)
+      applyFeishuBatch(response.batch)
+      setLayersDirty(false)
+      setFinalizedBatchFiles(response.files)
+      writeCaseIdToUrl('')
+      if (canOpenView('archive')) {
+        setActiveView('archive')
+      } else {
+        resetWorkbenchLocalState()
+      }
+    } catch (finalizeError) {
+      setError(finalizeError instanceof Error ? finalizeError.message : '批量归档失败')
     } finally {
       setIsSaving(false)
     }
@@ -2172,6 +2440,7 @@ export default function App() {
         }
       : layer
     setLayers((current) => [...current, nextLayer])
+    setLayersDirty(true)
     setSelectedLayerId(nextLayer.id)
   }
 
@@ -2202,6 +2471,7 @@ export default function App() {
       ...current.filter((layer) => layer.placement !== 'consecutive' || layer.groupId !== nextGroupId),
       ...next,
     ])
+    setLayersDirty(true)
     setSelectedLayerId(next[0]?.id ?? null)
   }
 
@@ -2209,6 +2479,7 @@ export default function App() {
     const pageIndex = Math.max(0, documentPageCount - 1)
     const layer = createDateLayer({ pageIndex, text: todayText() })
     setLayers((current) => [...current, layer])
+    setLayersDirty(true)
     setSelectedLayerId(layer.id)
   }
 
@@ -2220,6 +2491,7 @@ export default function App() {
       yRatio: clampLayerPosition(target.yRatio, layer.heightRatio),
     }
     setLayers((current) => [...current, nextLayer])
+    setLayersDirty(true)
     setSelectedLayerId(nextLayer.id)
   }
 
@@ -2263,6 +2535,7 @@ export default function App() {
         return layer.id === id ? { ...layer, ...patch } : layer
       })
     })
+    setLayersDirty(true)
   }
 
   function replaceSelectedLayerAsset(asset: SealAssetVersion) {
@@ -2282,6 +2555,7 @@ export default function App() {
         }
       })
     })
+    setLayersDirty(true)
   }
 
   function selectAssetForTool(assetVersionId: string) {
@@ -2298,6 +2572,7 @@ export default function App() {
         ? current.filter((layer) => layer.groupId !== selected.groupId)
         : current.filter((layer) => layer.id !== selectedLayerId),
     )
+    setLayersDirty(true)
     setSelectedLayerId(null)
   }
 
@@ -2470,7 +2745,7 @@ export default function App() {
               {canCreateCases ? (
                 <Button icon={<Plus size={15} />} onClick={startNewDraft}>新建用印</Button>
               ) : null}
-              {canFinalizeCases ? (
+              {canFinalizeCases && !(activeCase?.source === 'feishu' && activeCase.feishuBatchId) ? (
                 <Button
                   disabled={activeView !== 'workbench' || !hasDraftWorkbenchContent || isSaving}
                   icon={<CheckCircle2 size={15} />}
@@ -2488,8 +2763,20 @@ export default function App() {
           ) : null}
 
           {activeView === 'workbench' && activeViewAccessible ? (
-          <section aria-label="Seal 工作台" className="seal-workbench">
-            <section className="pdf-panel panel" aria-label="PDF 预览用印">
+          <section
+            aria-label="Seal 工作台"
+            className={`seal-workbench${activeCase?.source === 'feishu' && activeFeishuBatch ? ' seal-workbench--feishu-batch' : ''}`}
+          >
+            {activeCase?.source === 'feishu' && activeFeishuBatch ? (
+              <FeishuBatchAttachmentSelector
+                activeCaseId={activeCase.id}
+                attachments={activeFeishuBatch.attachments}
+                dirty={layersDirty}
+                disabled={isSaving}
+                onSelect={(caseId) => void switchFeishuBatchAttachment(caseId)}
+              />
+            ) : null}
+            <section aria-label="PDF 预览用印" className="pdf-panel panel" id="seal-pdf-workspace" role="region">
               <div className="panel-heading">
                 <div>
                   <h2>PDF 预览用印</h2>
@@ -2560,6 +2847,13 @@ export default function App() {
                     <div><dt>审批编号</dt><dd>{activeCase.feishuInstanceCode || '-'}</dd></div>
                   </dl>
                   <p className="field-hint feishu-approval-hint">申请信息和附件来自已通过的飞书审批，仅用于核对。</p>
+                  {activeFeishuBatch ? (
+                    <div className="feishu-batch-summary">
+                      <strong>批次进度</strong>
+                      <span>已完成 {activeFeishuBatch.completedCount} / {activeFeishuBatch.totalCount} 个附件</span>
+                      <p>{activeFeishuBatch.allCompleted ? '所有附件已确认，可批量归档并输出独立 PDF。' : '完成当前附件后会自动进入下一份待处理文件。'}</p>
+                    </div>
+                  ) : null}
                 </section>
               ) : (
                 <section className="side-panel-section">
@@ -2690,6 +2984,34 @@ export default function App() {
                 )}
               </section>
             </aside>
+            {activeCase?.source === 'feishu' && activeFeishuBatch ? (
+              <section className="feishu-batch-footer" aria-label="飞书附件批量操作">
+                <div>
+                  <strong>已完成 {activeFeishuBatch.completedCount} / {activeFeishuBatch.totalCount} 个附件</strong>
+                  <span>{activeFeishuBatch.allCompleted ? '全部确认后统一归档' : '请逐份确认用印位置'}</span>
+                </div>
+                <div className="feishu-batch-footer__actions">
+                  <Button disabled={isSaving || !layersDirty} icon={<Save size={15} />} onClick={() => void saveCurrentFeishuAttachmentFromFooter()}>
+                    保存当前附件
+                  </Button>
+                  <Button
+                    disabled={isSaving || activeCase.status === 'archived' || layers.length === 0 || !canFinalizeCases}
+                    icon={<CheckCircle2 size={15} />}
+                    onClick={() => void completeCurrentFeishuAttachment()}
+                  >
+                    完成当前附件并继续
+                  </Button>
+                  <Button
+                    disabled={isSaving || layersDirty || !activeFeishuBatch.allCompleted || !activeFeishuBatch.canFinalize || !canFinalizeCases}
+                    icon={<Archive size={15} />}
+                    variant="primary"
+                    onClick={() => void finalizeCurrentFeishuBatch()}
+                  >
+                    批量归档并输出 {activeFeishuBatch.totalCount} 个 PDF
+                  </Button>
+                </div>
+              </section>
+            ) : null}
           </section>
         ) : null}
 
@@ -2823,7 +3145,7 @@ export default function App() {
                                 <TextAction aria-label={`开始用印 ${caseDisplayTitle(record)}`} disabled={isSaving} onClick={() => openCaseInWorkbench(record)}>开始用印</TextAction>
                               ) : null}
                               {transferControls(record)}
-                              {canDeleteCases && (isSealAdmin || record.operatorAuthUserId === currentAuthUserId) ? (
+                              {canDeleteCases && !isMultiAttachmentFeishuBatch(record) && (isSealAdmin || record.operatorAuthUserId === currentAuthUserId) ? (
                                 <TextAction aria-label={`关闭待办 ${caseDisplayTitle(record)}`} disabled={isSaving} icon={<CircleX size={12} />} onClick={() => void closeFeishuTask(record)}>关闭</TextAction>
                               ) : null}
                             </div>
@@ -2863,7 +3185,7 @@ export default function App() {
                                 {feishuOnly || record.source === 'feishu' ? '开始用印' : '继续编辑'}
                               </TextAction>
                               {record.source === 'feishu' ? transferControls(record) : null}
-                              {canDeleteCases && record.source === 'feishu' && (isSealAdmin || record.operatorAuthUserId === currentAuthUserId) ? <TextAction aria-label={`关闭待办 ${caseDisplayTitle(record)}`} disabled={isSaving} icon={<CircleX size={12} />} onClick={() => void closeFeishuTask(record)}>关闭</TextAction> : null}
+                              {canDeleteCases && record.source === 'feishu' && !isMultiAttachmentFeishuBatch(record) && (isSealAdmin || record.operatorAuthUserId === currentAuthUserId) ? <TextAction aria-label={`关闭待办 ${caseDisplayTitle(record)}`} disabled={isSaving} icon={<CircleX size={12} />} onClick={() => void closeFeishuTask(record)}>关闭</TextAction> : null}
                               {canDeleteCases && record.source !== 'feishu' ? <TextAction aria-label={`删除草稿 ${caseDisplayTitle(record)}`} danger disabled={isSaving} icon={<Trash2 size={12} />} onClick={() => void deleteDraftCase(record)}>删除</TextAction> : null}
                             </span>
                           </td>
@@ -3685,6 +4007,24 @@ export default function App() {
               </ButtonLink>
             ) : null}
           </ModalActions>
+        </Modal>
+        <Modal
+          open={Boolean(finalizedBatchFiles)}
+          title="批量归档完成"
+          titleIcon={<CheckCircle2 aria-hidden="true" size={18} />}
+          onClose={() => setFinalizedBatchFiles(null)}
+        >
+          <p>{canDownloadArchivedPdfs ? '已为每个附件分别生成归档 PDF，可逐个下载。' : '已分别生成归档 PDF；当前账号没有下载权限。'}</p>
+          <div className="feishu-batch-output-list">
+            {(finalizedBatchFiles ?? []).map((file) => (
+              <div key={file.caseId}>
+                <span>附件 {file.attachmentIndex}</span>
+                <strong>{file.fileName}</strong>
+                {canDownloadArchivedPdfs ? <ButtonLink aria-label={`下载 ${file.fileName}`} href={sealedPdfUrl(file.caseId)}>下载 PDF</ButtonLink> : <span className="muted">无下载权限</span>}
+              </div>
+            ))}
+          </div>
+          <ModalActions align="end"><Button onClick={() => setFinalizedBatchFiles(null)}>关闭</Button></ModalActions>
         </Modal>
         <Modal
           className="draft-leave-dialog"

@@ -1,6 +1,9 @@
 import { Download, Pencil, Plus, Trash2, Upload } from 'lucide-react'
+import { useState } from 'react'
 import {
   Button,
+  Checkbox,
+  CheckboxField,
   Chip,
   ChipList,
   Field,
@@ -13,6 +16,8 @@ import {
   Panel,
   RowActions,
   Stack,
+  Switch,
+  SwitchField,
   TextAction,
 } from '../../components/Primitives'
 import { CoverageBadge } from '../../components/CoverageBadge'
@@ -20,6 +25,9 @@ import { StatusCell } from '../../components/StatusCell'
 import { MiniTimeline } from '../../components/MiniTimeline'
 
 export function ComponentDemoPage() {
+  const [checkboxChecked, setCheckboxChecked] = useState(true)
+  const [switchChecked, setSwitchChecked] = useState(true)
+
   return (
     <Page title="Stoka 组件样例">
       <Stack>
@@ -54,6 +62,18 @@ export function ComponentDemoPage() {
               <Button disabled>取消</Button>
             </FormActions>
           </FormGrid>
+        </Panel>
+        <Panel title="复选与开关" titleHint="Checkbox 用于选择，Switch 用于即时启停；两者均由 @trada/ui 统一提供">
+          <Stack compact>
+            <PageActions>
+              <Checkbox ariaLabel="单独复选样例" checked={checkboxChecked} onCheckedChange={setCheckboxChecked} />
+              <Checkbox ariaLabel="半选样例" checked="mixed" readOnly />
+              <Checkbox ariaLabel="禁用复选样例" checked={false} disabled />
+              <Switch ariaLabel="单独开关样例" checked={switchChecked} onCheckedChange={setSwitchChecked} />
+            </PageActions>
+            <CheckboxField checked={checkboxChecked} description="用于表单中的普通布尔选择。" label="随表单保存" onCheckedChange={setCheckboxChecked} />
+            <SwitchField checked={switchChecked} description="用于立即生效的启用或停用状态。" label="启用自动处理" onCheckedChange={setSwitchChecked} />
+          </Stack>
         </Panel>
         <Panel title="标签与拆分明细" titleHint="ChipList / Chip 用于大仓拆分、模板比例等短标签组">
           <ChipList>

@@ -658,8 +658,7 @@
   gap: 6px;
 }
 
-.full-matrix-control > span,
-.full-matrix-toggle span {
+.full-matrix-control > span {
   color: var(--color-text-secondary);
   font-size: 12px;
   font-weight: 700;
@@ -671,11 +670,6 @@
   align-items: center;
   gap: 8px;
   padding-top: 20px;
-}
-
-.full-matrix-toggle input {
-  width: 16px;
-  height: 16px;
 }
 
 .shortage-status-select {

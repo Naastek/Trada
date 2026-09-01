@@ -561,16 +561,6 @@ button {
   line-height: 1.4;
 }
 
-.field--checkbox {
-  align-content: start;
-}
-
-.field--checkbox input {
-  width: 18px;
-  min-height: 18px;
-  padding: 0;
-}
-
 .choice-select-field {
   min-width: 0;
 }
@@ -768,10 +758,11 @@ button {
   padding-block: 7px;
 }
 
-.choice-select-check-option {
+.choice-select-check-option.trada-checkbox--with-content {
+  width: 100%;
   min-height: 30px;
   display: grid;
-  grid-template-columns: 16px minmax(0, 1fr);
+  grid-template-columns: 14px minmax(0, 1fr);
   align-items: center;
   gap: 7px;
   border-radius: 6px;
@@ -782,18 +773,16 @@ button {
 }
 
 .choice-select-check-option:hover,
-.choice-select-check-option:focus-within {
+.choice-select-check-option:focus-visible {
   background: var(--color-surface-subtle);
   color: var(--color-brand-strong);
 }
 
-.choice-select-check-option input {
-  width: 14px;
-  height: 14px;
-  margin: 0;
+.choice-select-check-option > .trada-checkbox__content {
+  min-width: 0;
 }
 
-.choice-select-check-option span {
+.choice-select-check-option > .trada-checkbox__content > span {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;

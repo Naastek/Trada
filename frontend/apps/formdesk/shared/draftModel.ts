@@ -84,6 +84,7 @@ export function readArrivalOffsetDays(
 
 export function createEmptyLineItem(): DraftLineItem {
   return {
+    vehicleKey: '',
     productId: '',
     destinationName: '',
     receiverWarehouseName: '',
@@ -335,6 +336,7 @@ export function normalizeLineItems(
     const deliveryTonnage = item.deliveryTonnage ?? pickupTonnage
 
     return {
+      vehicleKey: item.vehicleKey ?? '',
       productId: pickExistingId(bootstrap.masterData.products, item.productId ?? ''),
       destinationName: item.destinationName ?? '',
       receiverWarehouseName: item.receiverWarehouseName ?? '',
@@ -417,6 +419,7 @@ export function syncDraftFromLineItems(
 
     return {
       ...item,
+      vehicleKey: item.vehicleKey ?? '',
       productId,
       pickupTonnage,
       deliveryTonnage,

@@ -311,6 +311,19 @@ describe('Seal workspace', () => {
     expect(window.location.hash).toBe('#latest')
   })
 
+  it.each(['closed', 'archived'] as const)('clears a stale %s case from a refreshed workbench URL', async (status) => {
+    const staleCase = { ...bootstrap.cases[0], id: `case-${status}`, status }
+    window.history.replaceState(null, '', `/trada/seal/?view=workbench&case=${staleCase.id}&filter=mine#document`)
+    vi.mocked(fetch).mockResolvedValue(jsonResponse({ ...bootstrap, cases: [staleCase] }))
+
+    render(<App />)
+
+    await screen.findByRole('heading', { name: '工作台' })
+    await waitFor(() => expect(new URLSearchParams(window.location.search).has('case')).toBe(false))
+    expect(window.location.search).toBe('?view=workbench&filter=mine')
+    expect(window.location.hash).toBe('#document')
+  })
+
   it('falls back from an inaccessible refreshed page without losing other URL state', async () => {
     window.history.replaceState(null, '', '/trada/seal/?view=assets&filter=mine#library')
     vi.mocked(fetch).mockResolvedValue(jsonResponse({
@@ -390,7 +403,7 @@ describe('Seal workspace', () => {
       companyFolderId: 'folder-wanhui',
       feishuConnectionId: 'tenant-a',
       feishuInstanceCode: 'instance-1',
-      feishuBatchId: 'batch-1',
+      feishuBatchId: '',
       allowedStampAssetIds: ['asset-stamp'],
       sourceFileName: '采购合同.pdf',
       oaExternalRef: 'instance-1',
@@ -417,7 +430,7 @@ describe('Seal workspace', () => {
     expect(within(sidePanel).getByRole('button', { name: '添加骑缝章 合同专用章' })).toBeInTheDocument()
   })
 
-  it('archives a Feishu task by saving only approved stamp layers without rewriting approval data', async () => {
+  it('archives a legacy Feishu task without a batch by saving only approved stamp layers without rewriting approval data', async () => {
     const feishuCase = {
       ...bootstrap.cases[0],
       title: '采购合同用印',
@@ -428,7 +441,7 @@ describe('Seal workspace', () => {
       companyFolderId: 'folder-wanhui',
       feishuConnectionId: 'tenant-a',
       feishuInstanceCode: 'instance-1',
-      feishuBatchId: 'batch-1',
+      feishuBatchId: '',
       allowedStampAssetIds: ['asset-stamp'],
       sourceFileName: '采购合同.pdf',
       pageCount: 1,
@@ -467,6 +480,163 @@ describe('Seal workspace', () => {
     expect(fetchMock.mock.calls.some(([input]) =>
       String(input).endsWith('/source-file') || String(input).endsWith('/approval-proof'),
     )).toBe(false)
+  })
+
+  it('uses the batch completion and finalize endpoints for a one-attachment Feishu batch', async () => {
+    const feishuCase = {
+      ...bootstrap.cases[0],
+      title: '单附件采购合同',
+      status: 'ready' as const,
+      source: 'feishu' as const,
+      companyName: '万汇公司',
+      companyFolderId: 'folder-wanhui',
+      feishuConnectionId: 'tenant-a',
+      feishuInstanceCode: 'instance-single',
+      feishuBatchId: 'batch-single',
+      allowedStampAssetIds: ['asset-stamp'],
+      sourceFileName: '单附件采购合同.pdf',
+      pageCount: 1,
+      layers: [],
+      layersRevision: 0,
+    }
+    const batch = (completed: boolean, archived = false) => ({
+      batchId: 'batch-single',
+      archiveStatus: archived ? 'archived' as const : 'active' as const,
+      totalCount: 1,
+      completedCount: completed ? 1 : 0,
+      allCompleted: completed,
+      canFinalize: completed,
+      attachments: [{
+        case: { ...feishuCase, status: archived ? 'archived' as const : 'ready' as const, layersRevision: 1 },
+        attachmentIndex: 1,
+        completionStatus: archived ? 'archived' as const : completed ? 'completed' as const : 'pending' as const,
+        completedAt: completed ? '2026-09-01T00:00:00.000Z' : '',
+        completedLayersRevision: completed ? 1 : 0,
+      }],
+    })
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input)
+      if (path.endsWith('/api/bootstrap')) return jsonResponse({ ...bootstrap, manualCaseCreationEnabled: false, cases: [feishuCase] })
+      if (path.endsWith('/api/feishu/batches/batch-single') && (!init?.method || init.method === 'GET')) return jsonResponse({ batch: batch(false) })
+      if (path.endsWith('/api/cases/case-1/layers') && init?.method === 'PUT') return jsonResponse({ case: { ...feishuCase, layersRevision: 1 } })
+      if (path.endsWith('/api/feishu/batches/batch-single/items/case-1/completion') && init?.method === 'PUT') return jsonResponse({ batch: batch(true) })
+      if (path.endsWith('/api/feishu/batches/batch-single/finalize') && init?.method === 'POST') {
+        return jsonResponse({ batch: batch(true, true), files: [{ caseId: 'case-1', attachmentIndex: 1, fileName: '单附件采购合同-已盖章.pdf' }] })
+      }
+      return jsonResponse({ message: `unexpected ${path}` }, 404)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    render(<App />)
+
+    fireEvent.click(await screen.findByRole('button', { name: '开始用印 单附件采购合同' }))
+    await screen.findByRole('tab', { name: /附件 1.*单附件采购合同/ })
+    fireEvent.click(screen.getByRole('button', { name: '添加普通章 合同专用章' }))
+    fireEvent.click(screen.getByRole('button', { name: '完成当前附件并继续' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: '批量归档并输出 1 个 PDF' })).toBeEnabled())
+    fireEvent.click(screen.getByRole('button', { name: '批量归档并输出 1 个 PDF' }))
+
+    await waitFor(() => expect(fetchMock.mock.calls.some(([input, init]) =>
+      String(input).endsWith('/api/feishu/batches/batch-single/finalize') && init?.method === 'POST',
+    )).toBe(true))
+    expect(fetchMock.mock.calls.some(([input]) => String(input).endsWith('/api/cases/case-1/finalize'))).toBe(false)
+  })
+
+  it('never renders a late batch response after switching to an attachment in another batch', async () => {
+    const makeCase = (id: string, title: string, batchId: string) => ({
+      ...bootstrap.cases[0],
+      id,
+      title,
+      status: 'ready' as const,
+      source: 'feishu' as const,
+      companyName: '万汇公司',
+      companyFolderId: 'folder-wanhui',
+      feishuConnectionId: 'tenant-a',
+      feishuInstanceCode: `instance-${batchId}`,
+      feishuBatchId: batchId,
+      allowedStampAssetIds: ['asset-stamp'],
+      sourceFileName: `${title}.pdf`,
+      pageCount: 1,
+    })
+    const first = makeCase('case-batch-a', '第一批附件', 'batch-a')
+    const second = makeCase('case-batch-b', '第二批附件', 'batch-b')
+    const batchFor = (record: typeof first) => ({
+      batchId: record.feishuBatchId,
+      archiveStatus: 'active' as const,
+      totalCount: 1,
+      completedCount: 0,
+      allCompleted: false,
+      canFinalize: false,
+      attachments: [{ case: record, attachmentIndex: 1, completionStatus: 'pending' as const, completedAt: '', completedLayersRevision: 0 }],
+    })
+    let resolveBatchA: ((response: Response) => void) | undefined
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input)
+      if (path.endsWith('/api/bootstrap')) return Promise.resolve(jsonResponse({ ...bootstrap, manualCaseCreationEnabled: false, cases: [first, second] }))
+      if (path.endsWith('/api/feishu/batches/batch-a') && (!init?.method || init.method === 'GET')) {
+        return new Promise<Response>((resolve) => { resolveBatchA = resolve })
+      }
+      if (path.endsWith('/api/feishu/batches/batch-b') && (!init?.method || init.method === 'GET')) return Promise.resolve(jsonResponse({ batch: batchFor(second) }))
+      return Promise.resolve(jsonResponse({ message: `unexpected ${path}` }, 404))
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    render(<App />)
+
+    fireEvent.click(await screen.findByRole('button', { name: '开始用印 第一批附件' }))
+    await waitFor(() => expect(resolveBatchA).toBeTypeOf('function'))
+    fireEvent.click(screen.getByRole('button', { name: '收件箱' }))
+    fireEvent.click(await screen.findByRole('button', { name: '开始用印 第二批附件' }))
+    expect(await screen.findByRole('tab', { name: /附件 1.*第二批附件/ })).toBeInTheDocument()
+
+    act(() => resolveBatchA?.(jsonResponse({ batch: batchFor(first) })))
+    await waitFor(() => expect(screen.queryByRole('tab', { name: /第一批附件/ })).not.toBeInTheDocument())
+    expect(screen.getByRole('tab', { name: /附件 1.*第二批附件/ })).toBeInTheDocument()
+  })
+
+  it('keeps a saved attachment safely pending when its batch refresh fails', async () => {
+    const feishuCase = {
+      ...bootstrap.cases[0],
+      title: '刷新失败附件',
+      status: 'ready' as const,
+      source: 'feishu' as const,
+      companyName: '万汇公司',
+      companyFolderId: 'folder-wanhui',
+      feishuConnectionId: 'tenant-a',
+      feishuInstanceCode: 'instance-refresh',
+      feishuBatchId: 'batch-refresh',
+      allowedStampAssetIds: ['asset-stamp'],
+      sourceFileName: '刷新失败附件.pdf',
+      pageCount: 1,
+      layersRevision: 3,
+    }
+    const completedBatch = {
+      batchId: 'batch-refresh', archiveStatus: 'active' as const, totalCount: 1, completedCount: 1, allCompleted: true, canFinalize: true,
+      attachments: [{ case: feishuCase, attachmentIndex: 1, completionStatus: 'completed' as const, completedAt: '2026-09-01T00:00:00.000Z', completedLayersRevision: 3 }],
+    }
+    let batchReads = 0
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input)
+      if (path.endsWith('/api/bootstrap')) return jsonResponse({ ...bootstrap, manualCaseCreationEnabled: false, cases: [feishuCase] })
+      if (path.endsWith('/api/feishu/batches/batch-refresh') && (!init?.method || init.method === 'GET')) {
+        batchReads += 1
+        return batchReads === 1 ? jsonResponse({ batch: completedBatch }) : jsonResponse({ message: '网络暂不可用' }, 503)
+      }
+      if (path.endsWith('/api/cases/case-1/layers') && init?.method === 'PUT') return jsonResponse({ case: { ...feishuCase, layersRevision: 4 } })
+      return jsonResponse({ message: `unexpected ${path}` }, 404)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    render(<App />)
+
+    fireEvent.click(await screen.findByRole('button', { name: '开始用印 刷新失败附件' }))
+    await screen.findByRole('tab', { name: /附件 1.*刷新失败附件/ })
+    expect(screen.getByRole('button', { name: '批量归档并输出 1 个 PDF' })).toBeEnabled()
+    fireEvent.click(screen.getByRole('button', { name: '添加普通章 合同专用章' }))
+    fireEvent.click(screen.getByRole('button', { name: '保存当前附件' }))
+
+    await waitFor(() => expect(screen.getAllByText('已完成 0 / 1 个附件').length).toBeGreaterThan(0))
+    expect(screen.getByRole('button', { name: '批量归档并输出 1 个 PDF' })).toBeDisabled()
   })
 
   it('keeps separate consecutive groups when a Feishu approval specifies multiple stamps', async () => {

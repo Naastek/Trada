@@ -11,7 +11,7 @@ import { DocumentPreview, type PreviewFieldValues } from './components/DocumentP
 import { createBlankDraftValues, todayInputValue } from '../shared/draftModel'
 import { resolveDocument } from '../shared/documentResolver'
 import { applyAutomaticSigningLayers } from '../shared/signingLayers'
-import type { BootstrapPayload, SignatureLayer, SignatureLayerState } from '../shared/types'
+import type { BootstrapPayload, DraftFormValues, DraftLineItem, SignatureLayer, SignatureLayerState } from '../shared/types'
 import { selectChoice } from './testChoice'
 import { FORMDESK_TOAST_EVENT } from './components/toastEvents'
 
@@ -1254,6 +1254,8 @@ describe('App', () => {
     expect(completion).toHaveTextContent(/不可导出/)
     expect(completion).toHaveTextContent(/待补全/)
 
+    await userEvent.click(screen.getByRole('button', { name: '制单检查' }))
+
     await userEvent.click(screen.getByRole('button', { name: '定位第一个缺失字段' }))
 
     expect(screen.getByLabelText('合同编号')).toHaveFocus()
@@ -1591,11 +1593,10 @@ describe('App', () => {
     expect(lineEditorScope.getAllByPlaceholderText('送货吨数')).toHaveLength(1)
     expect(lineEditorScope.getAllByPlaceholderText('提货件数')).toHaveLength(1)
     expect(lineEditorScope.getAllByPlaceholderText('送货件数')).toHaveLength(1)
-    expect(within(lineItems[0] as HTMLElement).getByRole('group', { name: '提货单' })).toBeInTheDocument()
-    expect(within(lineItems[0] as HTMLElement).getByRole('group', { name: '送货单' })).toBeInTheDocument()
+    expect(within(lineItems[0] as HTMLElement).getByRole('group', { name: '第1车货物' })).toBeInTheDocument()
     expect(within(lineItems[0] as HTMLElement).queryByRole('button', { name: '选择第1车产品' })).not.toBeInTheDocument()
     const deliveryDetailHeader = container.querySelector('.delivery-sheet__detail thead')?.textContent ?? ''
-    expect(container.querySelectorAll('.delivery-sheet__detail tbody tr:not(.delivery-sheet__total-row)')).toHaveLength(3)
+    expect(container.querySelectorAll('.delivery-sheet__detail tbody tr:not(.delivery-sheet__total-row)')).toHaveLength(5)
     expect(deliveryDetailHeader).toContain('送货吨数')
     expect(deliveryDetailHeader).toContain('送货件数')
     expect(deliveryDetailHeader).toContain('批次')
@@ -1606,6 +1607,9 @@ describe('App', () => {
     expect(deliveryDetailHeader).not.toContain('司机电话')
     expect(deliveryDetailHeader).toContain('备注')
     expect(deliveryDetailHeader).not.toContain('身份证')
+    const pickupDetailHeader = container.querySelector('.pickup-sheet__table thead')?.textContent ?? ''
+    expect(pickupDetailHeader).toContain('批次')
+    expect(screen.getByRole('button', { name: '提货单第1行批次：点击填写' })).toBeInTheDocument()
     expect(screen.getByText('发运信息')).toBeInTheDocument()
     expect(container.querySelector('.delivery-sheet__meta--transport')).not.toBeInTheDocument()
     expect(container.querySelector('.delivery-sheet')).not.toHaveTextContent('司机身份证')
@@ -2028,10 +2032,10 @@ describe('App', () => {
 
     const tastientRow = (await screen.findByText('塔斯汀餐饮管理有限公司')).closest('tr')
     expect(tastientRow).not.toBeNull()
-    expect(within(tastientRow!).getByLabelText('Jessie')).toBeChecked()
-    expect(within(tastientRow!).getByLabelText('李子钊')).not.toBeChecked()
+    expect(within(tastientRow!).getByRole('checkbox', { name: 'Jessie' })).toBeChecked()
+    expect(within(tastientRow!).getByRole('checkbox', { name: '李子钊' })).not.toBeChecked()
 
-    await userEvent.click(within(tastientRow!).getByLabelText('李子钊'))
+    await userEvent.click(within(tastientRow!).getByRole('checkbox', { name: '李子钊' }))
 
     expect(fetchMock).toHaveBeenCalledWith(
       '/trada/formdesk/api/customer-assignments/customer-tastient',
@@ -2050,8 +2054,8 @@ describe('App', () => {
 
     await userEvent.click(screen.getByRole('button', { name: '主体' }))
     const subjectRow = (await screen.findByText('吉维尼（上海）实业发展有限公司')).closest('tr')!
-    expect(within(subjectRow).getByLabelText('Jessie')).toBeChecked()
-    await userEvent.click(within(subjectRow).getByLabelText('李子钊'))
+    expect(within(subjectRow).getByRole('checkbox', { name: 'Jessie' })).toBeChecked()
+    await userEvent.click(within(subjectRow).getByRole('checkbox', { name: '李子钊' }))
     expect(fetchMock).toHaveBeenCalledWith(
       expect.stringContaining('/api/master-data-visibility/serviceCompanies/'),
       expect.objectContaining({ method: 'PUT', body: JSON.stringify({ userIds: ['user-jessie', 'user-lizizhao'] }) }),
@@ -2060,8 +2064,8 @@ describe('App', () => {
 
     await userEvent.click(screen.getByRole('button', { name: '产品' }))
     const productRow = (await screen.findByText('维艺起酥油')).closest('tr')!
-    expect(within(productRow).getByLabelText('Jessie')).toBeChecked()
-    await userEvent.click(within(productRow).getByLabelText('李子钊'))
+    expect(within(productRow).getByRole('checkbox', { name: 'Jessie' })).toBeChecked()
+    await userEvent.click(within(productRow).getByRole('checkbox', { name: '李子钊' }))
     expect(fetchMock).toHaveBeenCalledWith(
       expect.stringContaining('/api/master-data-visibility/products/'),
       expect.objectContaining({ method: 'PUT', body: JSON.stringify({ userIds: ['user-jessie', 'user-lizizhao'] }) }),
@@ -2889,6 +2893,9 @@ describe('App', () => {
     expect(screen.getByPlaceholderText('身份证')).toHaveValue('372926198610073915')
     expect(screen.getByPlaceholderText('批次')).toHaveValue('20260101 100 袋\n20260102 94 袋')
     expect(screen.getByPlaceholderText('备注')).toHaveValue('随货 COA')
+    const pickupSheet = container.querySelector('.pickup-sheet') as HTMLElement
+    expect(within(pickupSheet).getByRole('button', { name: /提货单第1行批次：20260101 100 袋\s+20260102 94 袋/ }).textContent).toBe('20260101 100 袋\n20260102 94 袋')
+    expect(pickupSheet.querySelector('.paper-cell--batch')).toBeInTheDocument()
     expect(screen.getAllByPlaceholderText('提货吨数')[0]).toHaveValue('')
     expect(screen.getAllByPlaceholderText('送货吨数')[0]).toHaveValue('')
     expect(screen.getAllByPlaceholderText('提货件数')[0]).toHaveValue('1875')
@@ -3089,11 +3096,10 @@ describe('App', () => {
 
     await userEvent.click(screen.getByRole('button', { name: '多车模式' }))
     selectChoice(screen.getByLabelText('客户'), 'customer-tastient')
-    selectChoice(screen.getByLabelText('产品'), 'product-butter')
     selectChoice(screen.getByLabelText('合同编号'), 'UP-2026-001')
     await userEvent.clear(screen.getByLabelText('提货仓'))
     await userEvent.type(screen.getByLabelText('提货仓'), '天津')
-    expect(screen.queryByRole('button', { name: '选择第1车产品' })).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('产品')).not.toBeInTheDocument()
 
     fireEvent.change(screen.getByLabelText('第1车原文识别'), {
       target: {
@@ -3181,6 +3187,7 @@ describe('App', () => {
     await waitFor(() => {
       expect(container.querySelectorAll('.paper-sheet.delivery-sheet')).toHaveLength(5)
     })
+    selectChoice(screen.getByLabelText('第1车货物1产品'), 'product-butter')
     expect(container.querySelector('.paper-sheet.pickup-sheet')).toBeInTheDocument()
     const topRight = container.querySelector('.draft-top__right') as HTMLElement
     const lineEditor = within(topRight).getByRole('region', { name: '产品和运输信息' })
@@ -3191,8 +3198,7 @@ describe('App', () => {
     expect(lineEditor).toHaveTextContent('合肥')
     expect(lineEditor).toHaveTextContent('鲁BH3059')
     expect(lineEditor).toHaveTextContent('起酥油（维艺起酥油）')
-    await userEvent.click(within(lineEditor).getByRole('button', { name: '展开第2车明细' }))
-    expect(within(lineEditor).getByDisplayValue('苏州收货人')).toBeInTheDocument()
+    expect(lineEditor).toHaveTextContent('苏州')
 
     const deliveryVehicleNumbers = ['鲁BH3059', '鲁BH3060', '苏C3061', '浙D3062', '皖E3063']
     vi.mocked(fetch).mockImplementation(async (input, init) => {
@@ -3258,7 +3264,6 @@ describe('App', () => {
 
     await userEvent.click(screen.getByRole('button', { name: '多车模式' }))
     selectChoice(screen.getByLabelText('客户'), 'customer-tastient')
-    selectChoice(screen.getByLabelText('产品'), 'product-butter')
     selectChoice(screen.getByLabelText('合同编号'), 'UP-2026-001')
     await userEvent.clear(screen.getByLabelText('提货仓'))
     await userEvent.type(screen.getByLabelText('提货仓'), '天津')
@@ -3307,6 +3312,7 @@ describe('App', () => {
     await waitFor(() => {
       expect(container.querySelectorAll('.paper-sheet.delivery-sheet')).toHaveLength(3)
     })
+    selectChoice(screen.getByLabelText('第1车货物1产品'), 'product-butter')
 
     vi.mocked(fetch).mockImplementation(async (url, init) => {
       if (String(url).endsWith('/api/document-export/pdf/delivery')) {
@@ -3332,7 +3338,7 @@ describe('App', () => {
 
     expect(deliveryCalls).toHaveLength(3)
     expect(screen.getByLabelText('客户')).toHaveValue('customer-tastient')
-    expect(screen.getByLabelText('产品')).toHaveValue('product-butter')
+    expect(screen.getByLabelText('第1车货物1产品')).toHaveTextContent('维艺起酥油')
     expect(screen.getByLabelText('提货仓')).toHaveValue('天津')
     expect(screen.getByRole('button', { name: '制单导出' })).toBeEnabled()
     expect(screen.queryByText(/份 PDF 已导出/)).not.toBeInTheDocument()
@@ -3344,7 +3350,6 @@ describe('App', () => {
 
     await userEvent.click(screen.getByRole('button', { name: '多车模式' }))
     selectChoice(screen.getByLabelText('客户'), 'customer-tastient')
-    selectChoice(screen.getByLabelText('产品'), 'product-butter')
     selectChoice(screen.getByLabelText('合同编号'), 'UP-2026-001')
     await userEvent.clear(screen.getByLabelText('提货仓'))
     await userEvent.type(screen.getByLabelText('提货仓'), '重庆')
@@ -3388,6 +3393,7 @@ describe('App', () => {
     await waitFor(() => {
       expect(container.querySelectorAll('.paper-sheet.delivery-sheet')).toHaveLength(2)
     })
+    selectChoice(screen.getByLabelText('第1车货物1产品'), 'product-butter')
 
     const deliverySheets = Array.from(container.querySelectorAll('.paper-sheet.delivery-sheet'))
 
@@ -3747,6 +3753,335 @@ describe('App', () => {
     expect(screen.getByText(/塔斯汀/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /创建账号/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /修改密码/i })).not.toBeInTheDocument()
+  })
+
+  it('keeps the 2.0 workbench vehicle-scoped: single mode has no vehicle add action, while cargo can be added in place', async () => {
+    render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+
+    expect(screen.queryByRole('button', { name: '添加车辆' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '添加货物' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: '添加货物' }))
+    expect(screen.getAllByLabelText(/第1车货物\d+批次/)).toHaveLength(2)
+    expect(screen.queryAllByLabelText(/第1车货物\d+车号/)).toHaveLength(0)
+
+    await userEvent.click(screen.getByRole('button', { name: '多车模式' }))
+    expect(screen.getByRole('button', { name: '添加车辆' })).toBeInTheDocument()
+  })
+
+  it('keeps batch separators inside the same cargo cell and exposes floating checks without using the workbench grid', async () => {
+    const { container } = render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+
+    const batch = screen.getByLabelText('第1车货物1批次')
+    fireEvent.change(batch, { target: { value: '20260101 100袋；20260102 94袋;20260103 20袋' } })
+    expect(batch).toHaveValue('20260101 100袋\n20260102 94袋\n20260103 20袋')
+    expect(screen.getAllByLabelText(/第1车货物\d+批次/)).toHaveLength(1)
+
+    const completion = screen.getByRole('status', { name: '制单完成度' })
+    expect(completion).not.toHaveClass('draft-layout')
+    expect(appStyles).toMatch(/\.draft-completion\s*\{[\s\S]*position:\s*fixed/)
+    expect(appStyles).toMatch(/\.draft-signing-panel--floating\s*\{[\s\S]*position:\s*fixed/)
+
+    await userEvent.click(screen.getByRole('button', { name: '签章检查' }))
+    expect(container.querySelector('.draft-signing-panel')).toHaveClass('draft-signing-panel--floating')
+    expect(screen.queryByRole('status', { name: '制单完成度' })).not.toBeInTheDocument()
+
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(await screen.findByRole('button', { name: '签章检查' })).toBeInTheDocument()
+  })
+
+  it('groups same-key cargo into one delivery preview while keeping different vehicles isolated', () => {
+    const values = createBlankDraftValues(bootstrap, new Date('2026-04-29T00:00:00+08:00'))
+    const line = values.lineItems[0]
+    const resolved = resolveDocument(bootstrap, {
+      ...values,
+      lineItems: [
+        { ...line, vehicleKey: 'vehicle-a', productId: 'product-butter', vehicleNumber: '沪A12345', driverName: '张三', pickupQuantity: '100', deliveryQuantity: '100', batch: '20260101 100袋' },
+        { ...line, vehicleKey: 'vehicle-a', productId: 'product-butter', vehicleNumber: '沪A12345', driverName: '张三', pickupQuantity: '94', deliveryQuantity: '94', batch: '20260102 94袋' },
+        { ...line, vehicleKey: 'vehicle-b', productId: 'product-butter', vehicleNumber: '苏B56789', driverName: '李四', pickupQuantity: '80', deliveryQuantity: '80', batch: '20260103 80袋' },
+      ],
+    })
+
+    expect(resolved.deliveryDocuments).toHaveLength(2)
+    expect(resolved.deliveryDocuments[0].lineItems.filter((item) => item.productId !== '')).toHaveLength(2)
+    expect(resolved.deliveryDocuments[0].totalShipmentQuantity).toBe('194')
+    expect(resolved.deliveryDocuments[1].vehicleNumber).toBe('苏B56789')
+  })
+
+  it('keeps separate vehicles in multi mode, blocks collapsing them to single mode, and assigns the next unique vehicle key', async () => {
+    render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+
+    await userEvent.click(screen.getByRole('button', { name: '多车模式' }))
+    fireEvent.change(screen.getByLabelText('第1车原文识别'), { target: { value: '车号：沪A10001\n装运数量：100件' } })
+    fireEvent.change(screen.getByLabelText('第2车原文识别'), { target: { value: '车号：沪A10002\n装运数量：100件' } })
+    await userEvent.click(screen.getByRole('button', { name: '识别填入' }))
+
+    expect(screen.getAllByText(/第[12]车/).length).toBeGreaterThanOrEqual(2)
+    await userEvent.click(screen.getByRole('button', { name: '单车模式' }))
+    expect(screen.getByRole('button', { name: '多车模式' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByText('当前已有多辆车，请先删除多余车辆后再切换单车模式。')).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: '添加车辆' }))
+    expect(screen.getByLabelText('第3车车号')).toBeInTheDocument()
+  })
+
+  it('keeps vehicle delivery details and repeated-cargo fields separately labelled', async () => {
+    const { container } = render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+    await userEvent.click(screen.getByRole('button', { name: '多车模式' }))
+
+    expect(screen.getByLabelText('第1车身份证')).toBeInTheDocument()
+    expect(screen.getByLabelText('第1车提货备注')).toBeInTheDocument()
+    expect(screen.getByLabelText('第1车送达仓')).toBeInTheDocument()
+    expect(screen.getByLabelText('第1车接收人')).toBeInTheDocument()
+    expect(screen.getByLabelText('第1车收货电话')).toBeInTheDocument()
+    expect(screen.getByLabelText('第1车客户收货时间')).toBeInTheDocument()
+    expect(screen.getByLabelText('第1车收货地址')).toBeInTheDocument()
+    expect(screen.getByLabelText('第1车送货备注')).toBeInTheDocument()
+    expect(screen.getByLabelText('第1车货物1提货吨数')).toBeInTheDocument()
+    expect(screen.getByLabelText('第1车货物1送货吨数')).toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText('第1车送达仓'), { target: { value: '西安二仓' } })
+    fireEvent.change(screen.getByLabelText('第1车接收人'), { target: { value: '李收货' } })
+    fireEvent.change(screen.getByLabelText('第1车收货电话'), { target: { value: '13800000008' } })
+    await userEvent.click(screen.getByRole('button', { name: '添加货物' }))
+    await userEvent.click(screen.getAllByRole('button', { name: '删除货物' })[0])
+
+    const delivery = container.querySelector('.paper-sheet.delivery-sheet') as HTMLElement
+    expect(within(delivery).getByRole('button', { name: '送达仓：西安二仓' })).toBeInTheDocument()
+    expect(within(delivery).getByRole('button', { name: '接收人：李收货' })).toBeInTheDocument()
+    expect(within(delivery).getByRole('button', { name: '收货电话：13800000008' })).toBeInTheDocument()
+  })
+
+  it('keeps multi-vehicle products local to each cargo without creating vehicles from empty rows', async () => {
+    const multiProductBootstrap: BootstrapPayload = {
+      ...bootstrap,
+      masterData: {
+        ...bootstrap.masterData,
+        products: [
+          ...bootstrap.masterData.products,
+          {
+            id: 'product-oil',
+            officialName: '特级食用油',
+            aliasName: '食用油',
+            specification: '20L/桶',
+            unit: '桶',
+            requiresContract: true,
+          },
+        ],
+      },
+    }
+    vi.mocked(fetch).mockImplementationOnce(async () => new Response(JSON.stringify(multiProductBootstrap), { status: 200 }))
+
+    const { container } = render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+    await userEvent.click(screen.getByRole('button', { name: '多车模式' }))
+
+    expect(screen.queryByLabelText('产品')).not.toBeInTheDocument()
+    selectChoice(screen.getByLabelText('第1车货物1产品'), 'product-butter')
+    await waitFor(() => {
+      expect(screen.getByLabelText('第1车货物1产品')).toHaveTextContent('维艺起酥油')
+    })
+    expect(screen.queryByLabelText('第2车车号')).not.toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText('第1车车号'), '沪A10001')
+    expect(screen.getByLabelText('第1车车号')).toHaveValue('沪A10001')
+
+    await userEvent.click(screen.getByRole('button', { name: '添加车辆' }))
+    await userEvent.type(screen.getByLabelText('第2车车号'), '沪A20002')
+    expect(screen.getByLabelText('第2车车号')).toHaveValue('沪A20002')
+    selectChoice(screen.getByLabelText('第2车货物1产品'), 'product-oil')
+    await waitFor(() => {
+      expect(screen.getByLabelText('第2车货物1产品')).toHaveTextContent('特级食用油')
+      expect(screen.getByLabelText('第2车车号')).toHaveValue('沪A20002')
+    })
+
+    await waitFor(() => {
+      expect(container.querySelectorAll('.paper-sheet.delivery-sheet')).toHaveLength(2)
+    })
+    const deliverySheets = container.querySelectorAll('.paper-sheet.delivery-sheet')
+    expect(deliverySheets).toHaveLength(2)
+    expect(deliverySheets[0]).toHaveTextContent('维艺起酥油')
+    expect(deliverySheets[1]).toHaveTextContent('特级食用油')
+  })
+
+  it('synchronizes shared same-vehicle delivery fields edited from the formal preview before export', async () => {
+    const { container } = render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+    await userEvent.click(screen.getByRole('button', { name: '多车模式' }))
+
+    fireEvent.change(screen.getByLabelText('第1车原文识别'), {
+      target: {
+        value: `客户：塔斯汀
+合同编号：UP-2026-001
+提货日期：2026/06/13
+起止地：天津-苏州
+车号：陕B3217挂
+车型：13米高栏
+装运数量：1500件
+司机姓名：温永杰
+电话：13514729809`,
+      },
+    })
+    await userEvent.click(screen.getByRole('button', { name: '识别填入' }))
+    await waitFor(() => {
+      expect(container.querySelectorAll('.paper-sheet.delivery-sheet')).toHaveLength(1)
+    })
+    selectChoice(screen.getByLabelText('第1车货物1产品'), 'product-butter')
+    await waitFor(() => {
+      expect(screen.getByLabelText('第1车货物1产品')).toHaveTextContent('维艺起酥油')
+    })
+
+    const sharedVehicleInputs = [
+      ['第1车送达仓', '原送达仓'],
+      ['第1车接收人', '原接收人'],
+      ['第1车收货电话', '13800000008'],
+      ['第1车客户收货时间', '09:00-11:00'],
+      ['第1车收货地址', '原收货地址'],
+    ] as const
+    for (const [label, value] of sharedVehicleInputs) {
+      await userEvent.clear(screen.getByLabelText(label))
+      await userEvent.type(screen.getByLabelText(label), value)
+    }
+
+    await userEvent.click(screen.getByRole('button', { name: '添加货物' }))
+    selectChoice(screen.getByLabelText('第1车货物2产品'), 'product-butter')
+    await waitFor(() => {
+      expect(screen.getByLabelText('第1车货物2产品')).toHaveTextContent('维艺起酥油')
+    })
+
+    const deliveryPreview = within(container.querySelector('.paper-sheet.delivery-sheet') as HTMLElement)
+    const previewChanges = [
+      ['送达仓：原送达仓', '快速填写-送达仓', '新送达仓', '送达仓：新送达仓'],
+      ['目的地城市：新送达仓', '快速填写-目的地城市', '新目的地', '目的地城市：新目的地'],
+      ['接收人：原接收人', '快速填写-接收人', '新接收人', '接收人：新接收人'],
+      ['收货电话：13800000008', '快速填写-收货电话', '13900000009', '收货电话：13900000009'],
+      ['客户收货时间：09:00-11:00', '快速填写-客户收货时间', '14:00-16:00', '客户收货时间：14:00-16:00'],
+      ['收货地址：原收货地址', '快速填写-收货地址', '新收货地址', '收货地址：新收货地址'],
+    ] as const
+    for (const [buttonName, editorLabel, value, updatedButtonName] of previewChanges) {
+      await userEvent.click(deliveryPreview.getByRole('button', { name: buttonName }))
+      const editor = deliveryPreview.getByLabelText(editorLabel)
+      await userEvent.clear(editor)
+      await userEvent.type(editor, value)
+      await userEvent.tab()
+      await waitFor(() => {
+        expect(deliveryPreview.getByRole('button', { name: updatedButtonName })).toBeInTheDocument()
+      })
+    }
+
+    await userEvent.click(screen.getByRole('button', { name: '制单导出' }))
+    await waitFor(() => {
+      expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).endsWith('/api/document-export/pdf/delivery'))).toBe(true)
+    })
+
+    const deliveryCall = vi.mocked(fetch).mock.calls.find(([url]) => String(url).endsWith('/api/document-export/pdf/delivery'))
+    const exportedDraft = JSON.parse(String(deliveryCall?.[1]?.body)).draft as DraftFormValues
+    const sameVehicleCargoes = exportedDraft.lineItems.slice(0, 2)
+
+    expect(sameVehicleCargoes).toHaveLength(2)
+    expect(new Set(sameVehicleCargoes.map((lineItem) => lineItem.vehicleKey)).size).toBe(1)
+    for (const lineItem of sameVehicleCargoes) {
+      expect(lineItem).toMatchObject({
+        destinationName: '新目的地',
+        receiverWarehouseName: '新目的地',
+        receiverName: '新接收人',
+        receiverPhone: '13900000009',
+        receiverAddress: '新收货地址',
+        customerReceivingTime: '14:00-16:00',
+      })
+    }
+
+    const resolvedExport = resolveDocument(bootstrap, exportedDraft)
+    expect(resolvedExport.deliveryDocuments).toHaveLength(1)
+    expect(resolvedExport.deliveryDocuments[0]).toMatchObject({
+      destinationName: '新目的地',
+      receiverWarehouseName: '新目的地',
+      receiverName: '新接收人',
+      receiverPhone: '13900000009',
+      receiverAddress: '新收货地址',
+      customerReceivingTime: '14:00-16:00',
+    })
+  })
+
+  it('backfills single-draft delivery details into the first multi-vehicle group without replacing its overrides', async () => {
+    const { container } = render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+    selectChoice(screen.getByLabelText('产品'), 'product-butter')
+    await userEvent.type(screen.getByLabelText('原文识别'), `客户：塔斯汀
+合同编号：UP-2026-001
+提货日期：2026/06/13
+车号：陕B3217挂
+车型：13米高栏
+装运数量：1500件
+司机姓名：温永杰
+电话：13514729809`)
+    await userEvent.click(screen.getByRole('button', { name: '识别填入' }))
+
+    const wholeDraftFields = [
+      ['提货仓', '天津'],
+      ['收货仓', '整单送达仓'],
+      ['接收人', '整单接收人'],
+      ['接收电话', '13800000008'],
+      ['接收地址', '整单收货地址'],
+      ['客户收货时间', '09:00-11:00'],
+    ] as const
+    for (const [label, value] of wholeDraftFields) {
+      await userEvent.clear(screen.getByLabelText(label))
+      await userEvent.type(screen.getByLabelText(label), value)
+    }
+
+    const deliveryPreview = within(container.querySelector('.paper-sheet.delivery-sheet') as HTMLElement)
+    await userEvent.click(deliveryPreview.getByRole('button', { name: '接收人：整单接收人' }))
+    const receiverEditor = deliveryPreview.getByLabelText('快速填写-接收人')
+    await userEvent.clear(receiverEditor)
+    await userEvent.type(receiverEditor, '首车接收人')
+    await userEvent.tab()
+    await waitFor(() => {
+      expect(deliveryPreview.getByRole('button', { name: '接收人：首车接收人' })).toBeInTheDocument()
+    })
+
+    await userEvent.click(screen.getByRole('button', { name: '多车模式' }))
+
+    const firstVehicleVisibleFields = [
+      ['第1车送达仓', '整单送达仓'],
+      ['第1车接收人', '首车接收人'],
+      ['第1车收货电话', '13800000008'],
+      ['第1车客户收货时间', '09:00-11:00'],
+      ['第1车收货地址', '整单收货地址'],
+    ] as const
+    for (const [label, value] of firstVehicleVisibleFields) {
+      expect(screen.getByLabelText(label)).toHaveValue(value)
+    }
+
+    await userEvent.click(screen.getByRole('button', { name: '添加货物' }))
+    selectChoice(screen.getByLabelText('第1车货物2产品'), 'product-butter')
+    await waitFor(() => {
+      expect(screen.getByLabelText('第1车货物2产品')).toHaveTextContent('维艺起酥油')
+    })
+    await userEvent.click(screen.getByRole('button', { name: '制单导出' }))
+    await waitFor(() => {
+      expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).endsWith('/api/document-export/pdf/delivery'))).toBe(true)
+    })
+
+    const deliveryCall = vi.mocked(fetch).mock.calls.find(([url]) => String(url).endsWith('/api/document-export/pdf/delivery'))
+    const exportedDraft = JSON.parse(String(deliveryCall?.[1]?.body)).draft as DraftFormValues
+    const sameVehicleCargoes = exportedDraft.lineItems.slice(0, 2)
+    const expectedSharedFields: Record<string, string> = {
+      destinationName: '整单送达仓',
+      receiverWarehouseName: '整单送达仓',
+      receiverName: '首车接收人',
+      receiverPhone: '13800000008',
+      receiverAddress: '整单收货地址',
+      customerReceivingTime: '09:00-11:00',
+    }
+
+    for (const lineItem of sameVehicleCargoes) {
+      for (const [field, value] of Object.entries(expectedSharedFields)) {
+        expect(lineItem[field as keyof DraftLineItem]).toBe(value)
+      }
+    }
   })
 
 })

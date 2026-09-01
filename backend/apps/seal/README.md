@@ -94,7 +94,11 @@ previous explicit rotation and image version.
 6. Imported cases cannot replace attachments or change application data. The
    server accepts only stamp assets allowed by the flow and belonging to the
    mapped company folder. Normal repeated stamps and consecutive stamp groups
-   are supported. The final PDF endpoint is available only after archive.
+   are supported. Batch workbench state is exposed only to actors who can access
+   every attachment. Saving changed layers reopens that item; completion records
+   the exact layer revision. Only an all-completed batch can be claimed and
+   published atomically, with one independently downloadable final PDF per
+   attachment. The legacy single-case finalizer rejects every Feishu batch case.
 
 Retryable import errors are attempted at most 10 times. The tenth failure is
 persisted as terminal and is removed from the retry queue. The currently bound
@@ -105,10 +109,14 @@ Each viewer acknowledges the alert independently.
 
 The production entry point disables manual case creation. Only the current
 user's unarchived and unclosed Feishu tasks appear in 收件箱 and may enter the workbench.
-The assigned user may close an inbox task after explicit confirmation. Closing
+The assigned user may close a single-attachment inbox task after explicit confirmation. Closing
 removes every stored attachment, normalized/preview PDF and placed layer while
 retaining the approval title, reason, company, instance code and owner as a
 read-only text record in 操作日志.
+Multi-attachment batches cannot be closed one item at a time. Their transfer
+operation moves every active attachment in one transaction; mixed historical
+batches that already contain archived or closed items reject transfer rather
+than splitting access to the batch.
 Feishu inbox tasks cannot be permanently deleted. The close action is their only
 removal path from 收件箱; manual drafts retain their separate delete behavior.
 Archived cases and other users' tasks remain protected.

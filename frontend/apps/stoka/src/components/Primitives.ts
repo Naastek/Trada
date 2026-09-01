@@ -2,6 +2,7 @@
 export * from '@trada/ui/controls'
 export * from '@trada/ui/layout'
 export * from '@trada/ui/form'
+export * from '@trada/ui/checkbox'
 export * from '@trada/ui/surfaces'
 export { Page, Section } from '@trada/ui/surfaces'
 export type { PageProps, SectionProps } from '@trada/ui/surfaces'

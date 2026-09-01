@@ -621,16 +621,26 @@ button {
 }
 
 .draft-completion {
+  position: fixed;
+  right: clamp(16px, 3vw, 28px);
+  bottom: 136px;
+  z-index: var(--trada-z-mobile-header);
   display: grid;
-  grid-template-columns: minmax(0, auto) minmax(120px, 1fr) auto;
+  grid-template-columns: auto;
   align-items: center;
   gap: 10px;
-  min-height: 38px;
-  margin-bottom: 14px;
+  width: max-content;
+  max-width: min(360px, calc(100vw - 32px));
+  margin: 0;
   border: 1px solid var(--color-border-panel);
   border-radius: 8px;
   background: var(--color-panel);
   padding: 8px 10px;
+  box-shadow: var(--shadow-floating);
+}
+
+.draft-completion--open {
+  width: min(340px, calc(100vw - 32px));
 }
 
 .draft-completion__summary {
@@ -660,6 +670,14 @@ button {
   height: 100%;
   border-radius: inherit;
   background: var(--color-accent);
+}
+
+.draft-floating-signing-trigger {
+  position: fixed;
+  right: clamp(16px, 3vw, 28px);
+  bottom: 84px;
+  z-index: var(--trada-z-mobile-header);
+  box-shadow: var(--shadow-floating);
 }
 
 .draft-layout {
@@ -1031,6 +1049,43 @@ button {
   gap: 8px;
 }
 
+.line-item__summary--vehicle {
+  grid-template-columns: 72px minmax(96px, 0.8fr) minmax(100px, 0.8fr) minmax(82px, 0.62fr) minmax(82px, 0.62fr) 32px;
+}
+
+.cargo-list {
+  display: grid;
+  gap: 8px;
+  padding-top: 2px;
+}
+
+.cargo-row {
+  display: grid;
+  grid-template-columns: 58px minmax(150px, 1.25fr) repeat(4, minmax(90px, 0.65fr)) minmax(140px, 1fr) auto;
+  gap: 8px;
+  align-items: end;
+  padding: 9px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 6px;
+  background: var(--color-surface-subtle);
+}
+
+.cargo-row > strong {
+  align-self: center;
+  color: var(--color-brand-strong);
+  font-size: 12px;
+}
+
+.cargo-row .line-item__batch-input {
+  grid-column: auto;
+  min-height: var(--control-height);
+}
+
+.cargo-row__remove,
+.line-item__remove-vehicle {
+  white-space: nowrap;
+}
+
 .line-item__product {
   min-width: 0;
   display: grid;
@@ -1105,6 +1160,21 @@ button {
 .draft-signing-panel {
   display: grid;
   gap: 12px;
+}
+
+.draft-signing-panel:not(.draft-signing-panel--floating) {
+  display: none;
+}
+
+.draft-signing-panel--floating {
+  position: fixed;
+  top: 72px;
+  right: clamp(16px, 3vw, 28px);
+  bottom: 88px;
+  z-index: var(--trada-z-mobile-header);
+  width: min(720px, calc(100vw - 32px));
+  overflow: auto;
+  box-shadow: var(--shadow-floating);
 }
 
 .signing-composer {
@@ -1611,13 +1681,7 @@ button {
 }
 
 .customer-assignment-option {
-  align-items: center;
-  background: var(--color-surface-muted);
-  border: 1px solid var(--color-border-subtle);
-  border-radius: 6px;
-  display: inline-flex;
   gap: 4px;
-  padding: 4px 6px;
   white-space: nowrap;
 }
 
@@ -2244,17 +2308,18 @@ button {
   height: 1.06rem;
 }
 
-.pickup-sheet__col--seq { width: 4.1%; }
-.pickup-sheet__col--plate { width: 9.6%; }
-.pickup-sheet__col--product { width: 12.2%; }
-.pickup-sheet__col--spec { width: 8.2%; }
-.pickup-sheet__col--tonnage { width: 6.4%; }
-.pickup-sheet__col--quantity { width: 7%; }
-.pickup-sheet__col--driver { width: 6.8%; }
-.pickup-sheet__col--phone { width: 10.8%; }
-.pickup-sheet__col--id-card { width: 18.4%; }
-.pickup-sheet__col--warehouse { width: 7.4%; }
-.pickup-sheet__col--notes { width: 9.1%; }
+.pickup-sheet__col--seq { width: 4%; }
+.pickup-sheet__col--plate { width: 8.5%; }
+.pickup-sheet__col--product { width: 10.5%; }
+.pickup-sheet__col--spec { width: 7%; }
+.pickup-sheet__col--tonnage { width: 6%; }
+.pickup-sheet__col--quantity { width: 6%; }
+.pickup-sheet__col--driver { width: 6.5%; }
+.pickup-sheet__col--phone { width: 9.5%; }
+.pickup-sheet__col--id-card { width: 15.5%; }
+.pickup-sheet__col--warehouse { width: 6%; }
+.pickup-sheet__col--batch { width: 10%; }
+.pickup-sheet__col--notes { width: 10.5%; }
 
 .pickup-sheet__meta-bar {
   display: grid;

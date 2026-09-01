@@ -1,5 +1,5 @@
 import type { BootstrapPayload } from './api/client'
-import type { SealAssetFolder, SealAssetVersion, SealCaseRecord } from '../shared/types'
+import type { FeishuBatchWorkbench, SealAssetFolder, SealAssetVersion, SealCaseRecord, SealLayer } from '../shared/types'
 import { TRADA_API_BASE_PATHS } from '@trada/shared/runtimeTopology'
 import { setSealDesignModeUrlProvider } from './designModeUrls'
 
@@ -131,6 +131,14 @@ const draftCase: SealCaseRecord = {
   createdAt: now,
   updatedAt: now,
   archivedAt: '',
+  source: 'manual',
+  companyName: '',
+  companyFolderId: '',
+  feishuConnectionId: '',
+  feishuInstanceCode: '',
+  feishuBatchId: '',
+  allowedStampAssetIds: [],
+  layersRevision: 0,
 }
 
 const archivedCase: SealCaseRecord = {
@@ -165,12 +173,71 @@ const archivedCase: SealCaseRecord = {
   createdAt: now,
   updatedAt: now,
   archivedAt: now,
+  source: 'manual',
+  companyName: '',
+  companyFolderId: '',
+  feishuConnectionId: '',
+  feishuInstanceCode: '',
+  feishuBatchId: '',
+  allowedStampAssetIds: [],
+  layersRevision: 0,
 }
+
+const designFeishuBatchId = 'DESIGN-FEISHU-BATCH-20260901'
+
+const feishuBatchCases: SealCaseRecord[] = [
+  {
+    ...draftCase,
+    id: 'DESIGN-SEAL-CASE-FEISHU-1',
+    title: '经销协议（华东）',
+    sealReason: '设计模式飞书审批：经销协议用印。',
+    sourceFileName: '经销协议（华东）.pdf',
+    source: 'feishu',
+    companyName: '设计模式公司',
+    companyFolderId: designAssetFolder.id,
+    feishuConnectionId: 'DESIGN-FEISHU-A',
+    feishuInstanceCode: 'DESIGN-FEISHU-APPROVAL-01',
+    feishuBatchId: designFeishuBatchId,
+    allowedStampAssetIds: [designStamp.assetId],
+    layersRevision: 3,
+  },
+  {
+    ...draftCase,
+    id: 'DESIGN-SEAL-CASE-FEISHU-2',
+    title: '补充协议（2026 Q3）',
+    sealReason: '设计模式飞书审批：补充协议用印。',
+    sourceFileName: '补充协议（2026 Q3）.pdf',
+    source: 'feishu',
+    companyName: '设计模式公司',
+    companyFolderId: designAssetFolder.id,
+    feishuConnectionId: 'DESIGN-FEISHU-A',
+    feishuInstanceCode: 'DESIGN-FEISHU-APPROVAL-01',
+    feishuBatchId: designFeishuBatchId,
+    allowedStampAssetIds: [designStamp.assetId],
+    layers: [],
+    layersRevision: 0,
+  },
+  {
+    ...draftCase,
+    id: 'DESIGN-SEAL-CASE-FEISHU-3',
+    title: '采购框架协议',
+    sealReason: '设计模式飞书审批：采购框架协议用印。',
+    sourceFileName: '采购框架协议.pdf',
+    source: 'feishu',
+    companyName: '设计模式公司',
+    companyFolderId: designAssetFolder.id,
+    feishuConnectionId: 'DESIGN-FEISHU-A',
+    feishuInstanceCode: 'DESIGN-FEISHU-APPROVAL-01',
+    feishuBatchId: designFeishuBatchId,
+    allowedStampAssetIds: [designStamp.assetId],
+    layersRevision: 4,
+  },
+]
 
 const designBootstrap: BootstrapPayload = {
   assetFolders: [designAssetFolder],
   assets: [designStamp, designSignature],
-  cases: [draftCase, archivedCase],
+  cases: [draftCase, archivedCase, ...feishuBatchCases],
   currentUser: {
     authUserId: 'DESIGN-SEAL-USER',
     username: 'design.seal',
@@ -341,6 +408,8 @@ export function sealDesignApprovalProofUrl(caseId: string, env: DesignModeEnv = 
 
 export function createSealDesignModeFetch(): typeof fetch {
   let inboxFailureAcknowledged = false
+  let cases = designBootstrap.cases.map((record) => ({ ...record, layers: [...record.layers] }))
+  const completedCaseIds = new Set<string>([feishuBatchCases[0].id, feishuBatchCases[2].id])
   let feishuBindings: NonNullable<BootstrapPayload['feishuBindings']> = (designBootstrap.feishuConnections ?? []).map((connection) => ({
     connectionId: connection.id,
     connectionName: connection.name,
@@ -348,6 +417,33 @@ export function createSealDesignModeFetch(): typeof fetch {
     feishuUserName: '',
     updatedAt: '',
   }))
+
+  const caseForId = (caseId: string) => cases.find((record) => record.id === caseId) ?? draftCase
+  const batchWorkbench = (): FeishuBatchWorkbench => {
+    const attachments = feishuBatchCases.map((template, index) => {
+      const record = caseForId(template.id)
+      const archived = record.status === 'archived'
+      const completed = archived || completedCaseIds.has(record.id)
+      return {
+        case: record,
+        attachmentIndex: index + 1,
+        completionStatus: archived ? 'archived' as const : completed ? 'completed' as const : 'pending' as const,
+        completedAt: completed ? now : '',
+        completedLayersRevision: completed ? (record.layersRevision ?? 0) : 0,
+      }
+    })
+    const completedCount = attachments.filter((attachment) => attachment.completionStatus !== 'pending').length
+    const allCompleted = completedCount === attachments.length
+    return {
+      batchId: designFeishuBatchId,
+      archiveStatus: attachments.every((attachment) => attachment.completionStatus === 'archived') ? 'archived' : 'active',
+      totalCount: attachments.length,
+      completedCount,
+      allCompleted,
+      canFinalize: allCompleted,
+      attachments,
+    }
+  }
   return async (input, init) => {
     const method = (init?.method ?? 'GET').toUpperCase()
     const path = requestPath(input)
@@ -355,8 +451,39 @@ export function createSealDesignModeFetch(): typeof fetch {
 
     if (pathname === '/api/bootstrap') {
       const inboxFailurePreview = window.location.search.includes('design=inbox-error')
-      const selectedBootstrap = inboxFailurePreview && !inboxFailureAcknowledged ? designInboxFailureBootstrap : designBootstrap
+      const selectedBootstrap = inboxFailurePreview && !inboxFailureAcknowledged ? designInboxFailureBootstrap : { ...designBootstrap, cases }
       return jsonResponse({ ...selectedBootstrap, feishuBindings })
+    }
+
+    if (pathname === `/api/feishu/batches/${designFeishuBatchId}` && method === 'GET') {
+      return jsonResponse({ batch: batchWorkbench() })
+    }
+
+    const completionMatch = pathname.match(new RegExp(`^/api/feishu/batches/${designFeishuBatchId}/items/([^/]+)/completion$`))
+    if (completionMatch && method === 'PUT') {
+      const caseId = decodeURIComponent(completionMatch[1])
+      completedCaseIds.add(caseId)
+      return jsonResponse({ batch: batchWorkbench() })
+    }
+
+    if (pathname === `/api/feishu/batches/${designFeishuBatchId}/finalize` && method === 'POST') {
+      const batch = batchWorkbench()
+      if (!batch.allCompleted) return jsonResponse({ message: '仍有附件待完成' }, 409)
+      cases = cases.map((record) => record.feishuBatchId === designFeishuBatchId ? {
+        ...record,
+        status: 'archived' as const,
+        archivedAt: now,
+        archivedPdfPath: `design-mode/${record.id}.pdf`,
+      } : record)
+      const archivedBatch = batchWorkbench()
+      return jsonResponse({
+        batch: archivedBatch,
+        files: archivedBatch.attachments.map((attachment) => ({
+          caseId: attachment.case.id,
+          attachmentIndex: attachment.attachmentIndex,
+          fileName: `${attachment.case.sourceFileName.replace(/\.pdf$/i, '')}-已盖章.pdf`,
+        })),
+      })
     }
 
     const skipBindingMatch = pathname.match(/^\/api\/feishu\/connections\/([^/]+)\/skip-binding$/)
@@ -442,11 +569,18 @@ export function createSealDesignModeFetch(): typeof fetch {
     }
 
     if (pathname.includes('/cases/') && pathname.endsWith('/layers')) {
-      return jsonResponse({ case: caseForPath(pathname) })
+      const caseId = pathname.match(/^\/api\/cases\/([^/]+)/)?.[1] ?? ''
+      const record = caseForId(caseId)
+      const body = typeof init?.body === 'string' ? JSON.parse(init.body) as { layers?: SealLayer[] } : {}
+      const next = { ...record, layers: body.layers ?? record.layers, layersRevision: (record.layersRevision ?? 0) + 1, updatedAt: now }
+      cases = cases.map((item) => item.id === record.id ? next : item)
+      completedCaseIds.delete(record.id)
+      return jsonResponse({ case: next })
     }
 
     if (pathname.includes('/cases/') && method === 'PATCH') {
-      return jsonResponse({ case: caseForPath(pathname) })
+      const caseId = pathname.match(/^\/api\/cases\/([^/]+)/)?.[1] ?? ''
+      return jsonResponse({ case: caseForId(caseId) })
     }
 
     if (pathname.includes('/cases/') && pathname.endsWith('/finalize')) {

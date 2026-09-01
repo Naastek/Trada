@@ -647,13 +647,6 @@
   font-weight: 700;
 }
 
-.row-checkbox {
-  width: 16px;
-  height: 16px;
-  display: block;
-  margin: 0 auto;
-}
-
 .filter-input {
   width: min(320px, 100%);
   min-height: 34px;

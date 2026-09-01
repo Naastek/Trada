@@ -3,6 +3,8 @@ import { createPortal } from 'react-dom'
 import { ChevronLeft, ChevronRight, Search, Upload } from 'lucide-react'
 import { ChoiceSelectField, type ChoiceSelectCreateAction, type ChoiceSelectOption } from './choiceSelect'
 
+export { CheckboxField } from './checkbox'
+
 export type FieldHighlight = false | 'required' | 'optional'
 
 type InputModeValue = 'none' | 'text' | 'tel' | 'url' | 'email' | 'numeric' | 'decimal' | 'search'
@@ -123,51 +125,6 @@ export function SearchField({
         value={value}
         onChange={(event) => onValueChange(event.target.value)}
       />
-    </label>
-  )
-}
-
-/**
- * An ordinary two-state checkbox. It intentionally excludes authorization,
- * row/bulk selection, tri-state, and switch-like controls, whose semantics
- * and interaction contracts are application-specific.
- */
-export function CheckboxField({
-  label,
-  description,
-  checked,
-  disabled = false,
-  onCheckedChange,
-  className,
-}: {
-  label: ReactNode
-  description?: ReactNode
-  checked: boolean
-  disabled?: boolean
-  onCheckedChange: (checked: boolean) => void
-  className?: string
-}) {
-  const labelId = useId()
-  const descriptionId = useId()
-  return (
-    <label className={[
-      'checkbox-field',
-      disabled ? 'checkbox-field--disabled' : '',
-      className,
-    ].filter(Boolean).join(' ')}>
-      <input
-        aria-describedby={description ? descriptionId : undefined}
-        aria-labelledby={labelId}
-        checked={checked}
-        className="checkbox-field__input"
-        disabled={disabled}
-        type="checkbox"
-        onChange={(event) => onCheckedChange(event.target.checked)}
-      />
-      <span className="checkbox-field__content">
-        <span id={labelId}>{label}</span>
-        {description ? <small className="checkbox-field__description" id={descriptionId}>{description}</small> : null}
-      </span>
     </label>
   )
 }

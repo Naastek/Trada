@@ -101,6 +101,38 @@ export interface SealCaseRecord {
   feishuInstanceCode: string
   feishuBatchId: string
   allowedStampAssetIds: string[]
+  layersRevision: number
+}
+
+export type FeishuBatchAttachmentCompletionStatus = 'pending' | 'completed' | 'archived'
+
+export interface FeishuBatchAttachment {
+  case: SealCaseRecord
+  attachmentIndex: number
+  completionStatus: FeishuBatchAttachmentCompletionStatus
+  completedAt: string
+  completedLayersRevision: number
+}
+
+export interface FeishuBatchWorkbench {
+  batchId: string
+  archiveStatus: 'active' | 'finalizing' | 'archived'
+  totalCount: number
+  completedCount: number
+  allCompleted: boolean
+  canFinalize: boolean
+  attachments: FeishuBatchAttachment[]
+}
+
+export interface FeishuBatchFinalizeFile {
+  caseId: string
+  attachmentIndex: number
+  fileName: string
+}
+
+export interface FeishuBatchFinalizeResponse {
+  batch: FeishuBatchWorkbench
+  files: FeishuBatchFinalizeFile[]
 }
 
 export interface FeishuIdentityLink {

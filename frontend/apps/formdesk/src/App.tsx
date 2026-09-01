@@ -20,12 +20,15 @@ import {
   Warehouse,
 } from 'lucide-react'
 import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
+import { normalizeBatchText } from '@trada/formdesk-domain/intake'
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
 import { ContentRefreshTransition } from '@trada/ui/motion'
 import { Button, IconButton } from '@trada/ui/controls'
+import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import { Modal, ModalActions, Page, useConfirmDialog } from '@trada/ui/surfaces'
 import { EmptyState, ErrorState, FullscreenState, LoadingState } from '@trada/ui/states'
-import { CheckboxField, Field as TextField, FileInput, SelectField } from '@trada/ui/form'
+import { Checkbox, CheckboxField } from '@trada/ui/checkbox'
+import { Field as TextField, FileInput, SelectField } from '@trada/ui/form'
 import { AppShell, MobileMenuLogoutAction, PermissionDebugFloatingNotice as PermissionDebugNotice } from '@trada/ui/shell'
 import { TableEmptyState } from '@trada/ui/table'
 import {
@@ -71,7 +74,6 @@ import { optimizeSigningImageDataUrl, readOptimizedSigningImage } from './signin
 import {
   clearCachedBootstrap,
   clearLegacyBridgeBootstrapHandoff,
-  downloadDocumentPdf,
   downloadDocumentPdfs,
   fetchBootstrapWithCache,
   requestErrorMessage,
@@ -214,6 +216,65 @@ const RAW_INPUT_TEMPLATES: Record<RecognitionMode, string> = {
 
 function createEmptyMultiRawInputs(): string[] {
   return Array.from({ length: DOCUMENT_DETAIL_LINE_COUNT }, () => '')
+}
+
+function lineHasCargoContent(item: DraftLineItem): boolean {
+  return Boolean(item.productId || item.pickupQuantity || item.deliveryQuantity || item.shipmentQuantity || item.batch)
+}
+
+function vehicleKeyForLine(item: DraftLineItem, index: number, mode: RecognitionMode): string {
+  if (item.vehicleKey?.trim()) return item.vehicleKey
+  if (mode === 'single') return index === 0 ? 'vehicle-1' : ''
+  if (index === 0) return 'vehicle-1'
+  return lineHasCargoContent(item) || item.vehicleNumber || item.driverName ? `legacy-vehicle-${index + 1}` : ''
+}
+
+function applyVehicleKeys(values: DraftFormValues, mode: RecognitionMode): DraftFormValues {
+  const usedKeys = new Set(
+    values.lineItems
+      .map((item) => item.vehicleKey?.trim())
+      .filter((key): key is string => Boolean(key)),
+  )
+  let nextVehicleNumber = 1
+  const nextKey = () => {
+    while (usedKeys.has(`vehicle-${nextVehicleNumber}`)) nextVehicleNumber += 1
+    const key = `vehicle-${nextVehicleNumber}`
+    usedKeys.add(key)
+    nextVehicleNumber += 1
+    return key
+  }
+
+  const lineItemsWithVehicleKeys = values.lineItems.map((item, index) => {
+      if (item.vehicleKey?.trim()) return item
+      if (!lineHasCargoContent(item) && !item.vehicleNumber && !item.driverName) {
+        return { ...item, vehicleKey: index === 0 ? (mode === 'single' ? 'vehicle-1' : nextKey()) : '' }
+      }
+      return { ...item, vehicleKey: mode === 'single' ? 'vehicle-1' : nextKey() }
+    })
+  const firstVehicleKey = lineItemsWithVehicleKeys.find((item) => item.vehicleKey?.trim())?.vehicleKey
+  const lineItems = lineItemsWithVehicleKeys.map((item) => {
+    if (!firstVehicleKey || item.vehicleKey !== firstVehicleKey) {
+      return item
+    }
+
+    // A single-document draft carries these fields at the draft level. When it
+    // enters the multi-vehicle workspace, materialise them on the first
+    // vehicle only, retaining any line-level recognition or manual override.
+    return {
+      ...item,
+      destinationName: item.destinationName || values.destinationName,
+      receiverWarehouseName: item.receiverWarehouseName || values.receiverWarehouseName,
+      receiverName: item.receiverName || values.receiverName,
+      receiverPhone: item.receiverPhone || values.receiverPhone,
+      receiverAddress: item.receiverAddress || values.receiverAddress,
+      customerReceivingTime: item.customerReceivingTime || values.customerReceivingTime,
+    }
+  })
+
+  return {
+    ...values,
+    lineItems,
+  }
 }
 
 function buildMultiRawInput(rawInputs: string[]): string {
@@ -1128,9 +1189,22 @@ function DraftWorkbench({
   const [selectedStampPresetId, setSelectedStampPresetId] = useState('')
   const [selectedSignatureLayer, setSelectedSignatureLayer] = useState<{ side: DocumentSide; id: string } | null>(null)
   const [arrivalOffsetInput, setArrivalOffsetInput] = useState(String(DEFAULT_ARRIVAL_OFFSET_DAYS))
+  const [isSummaryOpen, setIsSummaryOpen] = useState(false)
+  const [isSigningOpen, setIsSigningOpen] = useState(false)
+  const vehicleKeySequence = useRef(1)
   const isReadOnly = false
   const arrivalOffsetDays = readArrivalOffsetDays(draft.pickupDate, draft.arrivalDate)
   const contractRequired = draftRequiresContract(draft, bootstrap.masterData.products)
+
+  useEffect(() => {
+    function handleEscape(event: KeyboardEvent) {
+      if (event.key !== 'Escape') return
+      setIsSummaryOpen(false)
+      setIsSigningOpen(false)
+    }
+    window.addEventListener('keydown', handleEscape)
+    return () => window.removeEventListener('keydown', handleEscape)
+  }, [])
   const missingFields = getDraftExportMissingFields(draft, bootstrap.masterData.products)
   const attentionMissingFields = getDraftAttentionMissingFields(draft, bootstrap.masterData.products)
   const canExport = !isReadOnly &&
@@ -1159,16 +1233,17 @@ function DraftWorkbench({
     return attentionMissingFields.includes(label) ? 'optional' : false
   }
   const hasLineMissing = ['产品'].some((label) => hasMissingField(label))
-  const productNameById = useMemo(
-    () =>
-      new Map(
-        bootstrap.masterData.products.map((product) => [
-          product.id,
-          getProductInternalName(product),
-        ]),
-      ),
-    [bootstrap.masterData.products],
-  )
+  const vehicleGroups = useMemo(() => {
+    const groups = new Map<string, { key: string; lineIndexes: number[] }>()
+    draft.lineItems.forEach((item, index) => {
+      const key = vehicleKeyForLine(item, index, recognitionMode)
+      if (!key) return
+      const current = groups.get(key) ?? { key, lineIndexes: [] }
+      current.lineIndexes.push(index)
+      groups.set(key, current)
+    })
+    return Array.from(groups.values())
+  }, [draft.lineItems, recognitionMode])
   const upstreamContracts = filterContracts(bootstrap.masterData.contracts, 'upstream')
   const downstreamContracts = filterContracts(bootstrap.masterData.contracts, 'downstream')
   const selectedUpstreamCompany =
@@ -1389,15 +1464,10 @@ function DraftWorkbench({
     const lineField = lineFieldMap[key]
 
     if (lineField) {
-      const nextLineItems = key === 'productId' && recognitionMode === 'multi'
-        ? draft.lineItems.map((item) => ({ ...item, productId: value }))
-        : [...draft.lineItems]
-
-      if (!(key === 'productId' && recognitionMode === 'multi')) {
-        nextLineItems[0] = {
-          ...(nextLineItems[0] ?? createEmptyLineItem()),
-          [lineField]: value,
-        }
+      const nextLineItems = [...draft.lineItems]
+      nextLineItems[0] = {
+        ...(nextLineItems[0] ?? createEmptyLineItem()),
+        [lineField]: value,
       }
       nextDraft.lineItems = nextLineItems
     }
@@ -1455,10 +1525,11 @@ function DraftWorkbench({
               ? { isDeliveryQuantityManual: true }
               : {}
 
+    const normalizedValue = field === 'batch' ? normalizeBatchText(value) : value
     const linkedLineValues =
       field === 'destinationName' || field === 'receiverWarehouseName'
-        ? { destinationName: value, receiverWarehouseName: value }
-        : { [field]: value }
+        ? { destinationName: normalizedValue, receiverWarehouseName: normalizedValue }
+        : { [field]: normalizedValue }
     const nextLineItem = {
       ...(nextLineItems[index] ?? createEmptyLineItem()),
       ...linkedLineValues,
@@ -1468,6 +1539,109 @@ function DraftWorkbench({
       field === 'destinationName' || field === 'receiverWarehouseName'
         ? syncLineItemReceiverFromMasterData(nextLineItem)
         : nextLineItem
+    onDraftChange(syncDraftFromLineItems({ ...draft, lineItems: nextLineItems }, bootstrap))
+  }
+
+  function updateVehicleFields(index: number, field: keyof DraftLineItem, value: string) {
+    const vehicleKey = vehicleKeyForLine(draft.lineItems[index] ?? createEmptyLineItem(), index, recognitionMode)
+    const nextLineItems = draft.lineItems.map((item, lineIndex) => {
+      if (vehicleKeyForLine(item, lineIndex, recognitionMode) !== vehicleKey) return item
+      const linkedValues =
+        field === 'destinationName' || field === 'receiverWarehouseName'
+          ? { destinationName: value, receiverWarehouseName: value }
+          : { [field]: value }
+      const nextItem = { ...item, vehicleKey, ...linkedValues } as DraftLineItem
+
+      return field === 'destinationName' || field === 'receiverWarehouseName'
+        ? syncLineItemReceiverFromMasterData(nextItem)
+        : nextItem
+    })
+
+    onDraftChange(syncDraftFromLineItems({ ...draft, lineItems: nextLineItems }, bootstrap))
+  }
+
+  function createVehicleKey() {
+    const usedKeys = new Set(
+      draft.lineItems
+        .map((item) => item.vehicleKey?.trim())
+        .filter((key): key is string => Boolean(key)),
+    )
+    const highestNumber = Math.max(
+      0,
+      ...Array.from(usedKeys).map((key) => Number.parseInt(key.match(/^vehicle-(\d+)$/)?.[1] ?? '0', 10)),
+      vehicleKeySequence.current,
+    )
+    let candidate = highestNumber + 1
+    while (usedKeys.has(`vehicle-${candidate}`)) candidate += 1
+    vehicleKeySequence.current = candidate
+    return `vehicle-${candidate}`
+  }
+
+  function addCargoToVehicle(vehicleKey: string) {
+    const availableIndex = draft.lineItems.findIndex((item, index) =>
+      !item.vehicleKey && index !== 0 && !lineHasCargoContent(item) && !item.vehicleNumber && !item.driverName,
+    )
+    if (availableIndex < 0) {
+      onToast(`最多可维护 ${DOCUMENT_DETAIL_LINE_COUNT} 条货物，请先删除不需要的货物。`, 'error')
+      return
+    }
+    const primaryIndex = vehicleGroups.find((group) => group.key === vehicleKey)?.lineIndexes[0] ?? 0
+    const primary = draft.lineItems[primaryIndex] ?? createEmptyLineItem()
+    const nextLineItems = [...draft.lineItems]
+    // Materialise the group's key on the first cargo as well. Without this,
+    // the resolver would treat the original blank-key row as a legacy vehicle
+    // and split the newly added cargo into a second delivery document.
+    nextLineItems[primaryIndex] = { ...primary, vehicleKey }
+    nextLineItems[availableIndex] = {
+      ...createEmptyLineItem(),
+      vehicleKey,
+      vehicleNumber: primary.vehicleNumber,
+      vehicleType: primary.vehicleType,
+      driverName: primary.driverName,
+      driverPhone: primary.driverPhone,
+      driverIdCard: primary.driverIdCard,
+      destinationName: primary.destinationName,
+      receiverWarehouseName: primary.receiverWarehouseName,
+      receiverName: primary.receiverName,
+      receiverPhone: primary.receiverPhone,
+      receiverAddress: primary.receiverAddress,
+      customerReceivingTime: primary.customerReceivingTime,
+      pickupNotes: primary.pickupNotes,
+      deliveryNotes: primary.deliveryNotes,
+    }
+    onDraftChange(syncDraftFromLineItems({ ...draft, lineItems: nextLineItems }, bootstrap))
+    setExpandedLineItems((current) => new Set([...current, primaryIndex]))
+  }
+
+  function removeCargoFromVehicle(vehicleKey: string, index: number) {
+    const group = vehicleGroups.find((candidate) => candidate.key === vehicleKey)
+    if (!group || group.lineIndexes.length <= 1) {
+      onToast('每辆车至少保留一条货物；如不需要该车，请删除车辆。', 'error')
+      return
+    }
+    const nextLineItems = [...draft.lineItems]
+    nextLineItems[index] = createEmptyLineItem()
+    onDraftChange(syncDraftFromLineItems({ ...draft, lineItems: nextLineItems }, bootstrap))
+  }
+
+  function addVehicle() {
+    const availableIndex = draft.lineItems.findIndex((item, index) =>
+      !item.vehicleKey && index !== 0 && !lineHasCargoContent(item) && !item.vehicleNumber && !item.driverName,
+    )
+    if (availableIndex < 0) {
+      onToast(`最多可维护 ${DOCUMENT_DETAIL_LINE_COUNT} 条货物，请先删除不需要的货物。`, 'error')
+      return
+    }
+    const nextLineItems = [...draft.lineItems]
+    nextLineItems[availableIndex] = { ...createEmptyLineItem(), vehicleKey: createVehicleKey() }
+    onDraftChange(syncDraftFromLineItems({ ...draft, lineItems: nextLineItems }, bootstrap))
+    setExpandedLineItems((current) => new Set([...current, availableIndex]))
+  }
+
+  function removeVehicle(vehicleKey: string) {
+    const nextLineItems = draft.lineItems.map((item, index) =>
+      vehicleKeyForLine(item, index, recognitionMode) === vehicleKey ? createEmptyLineItem() : item,
+    )
     onDraftChange(syncDraftFromLineItems({ ...draft, lineItems: nextLineItems }, bootstrap))
   }
 
@@ -1613,7 +1787,25 @@ function DraftWorkbench({
       const lineField = lineFields[field]
 
       if (lineField) {
-        updateLineItem(index, lineField, value)
+        if ([
+          'vehicleNumber',
+          'vehicleType',
+          'driverName',
+          'driverPhone',
+          'driverIdCard',
+          'pickupNotes',
+          'deliveryNotes',
+          'destinationName',
+          'receiverWarehouseName',
+          'receiverName',
+          'receiverPhone',
+          'receiverAddress',
+          'customerReceivingTime',
+        ].includes(lineField)) {
+          updateVehicleFields(index, lineField, value)
+        } else {
+          updateLineItem(index, lineField, value)
+        }
         if (interaction === 'commit') {
           commitLineItem(index, lineField)
         }
@@ -1703,7 +1895,7 @@ function DraftWorkbench({
     }
 
     const result = recognizeDraftFromRawInput(bootstrap, createRecognitionBaseDraft(), sourceRawInput)
-    onDraftChange(result.draftValues)
+    onDraftChange(syncDraftFromLineItems(applyVehicleKeys(result.draftValues, recognitionMode), bootstrap))
     setUnrecognizedItems(result.warnings)
     const totalCount = result.stats.recognizedCount
     const unmatchedCount = Math.max(totalCount - result.stats.matchedCount, 0)
@@ -1718,18 +1910,13 @@ function DraftWorkbench({
       return
     }
 
-    setRecognitionMode(nextMode)
-    if (nextMode === 'multi' && draft.productId) {
-      onDraftChange(
-        syncDraftFromLineItems(
-          {
-            ...draft,
-            lineItems: draft.lineItems.map((item) => ({ ...item, productId: draft.productId })),
-          },
-          bootstrap,
-        ),
-      )
+    if (nextMode === 'single' && vehicleGroups.length > 1) {
+      onToast('当前已有多辆车，请先删除多余车辆后再切换单车模式。', 'error')
+      return
     }
+
+    setRecognitionMode(nextMode)
+    if (nextMode === 'multi') onDraftChange(syncDraftFromLineItems(applyVehicleKeys(draft, nextMode), bootstrap))
   }
 
   async function handleCopyRawInputTemplate(template: string) {
@@ -1887,23 +2074,16 @@ function DraftWorkbench({
     }
 
     try {
-      const deliveryCount = recognitionMode === 'multi'
-        ? Math.max(resolved.deliveryDocuments.length, 1)
-        : 1
-      if (recognitionMode === 'multi') {
-        await downloadDocumentPdfs([
-          { draft, side: 'pickup', signatureLayers },
-          ...Array.from({ length: deliveryCount }, (_, deliveryIndex) => ({
-            deliveryIndex,
-            draft,
-            side: 'delivery' as const,
-            signatureLayers,
-          })),
-        ])
-      } else {
-        await downloadDocumentPdf({ draft, side: 'pickup', signatureLayers })
-        await downloadDocumentPdf({ draft, side: 'delivery', signatureLayers })
-      }
+      const deliveryCount = Math.max(resolved.deliveryDocuments.length, 1)
+      await downloadDocumentPdfs([
+        { draft, side: 'pickup', signatureLayers },
+        ...Array.from({ length: deliveryCount }, (_, deliveryIndex) => ({
+          ...(deliveryCount > 1 ? { deliveryIndex } : {}),
+          draft,
+          side: 'delivery' as const,
+          signatureLayers,
+        })),
+      ])
       setRawInput('')
       setMultiRawInputs(createEmptyMultiRawInputs())
       setUnrecognizedItems([])
@@ -1951,8 +2131,6 @@ function DraftWorkbench({
   }
 
   function renderLineItemsPanel() {
-    const visibleLineItems = recognitionMode === 'single' ? draft.lineItems.slice(0, 1) : draft.lineItems
-
     return (
       <section
         aria-label="产品和运输信息"
@@ -1961,81 +2139,73 @@ function DraftWorkbench({
         <div className="panel-heading">
           <h2>产品和运输信息</h2>
         </div>
-        <div className="line-items__global-controls">
+        {recognitionMode === 'single' ? <div className="line-items__global-controls">
           <SelectField ariaLabel="产品" disabled={isReadOnly} label="产品" options={bootstrap.masterData.products.map((product) => ({ value: product.id, label: getProductInternalName(product) }))} sortOptions={false} value={draft.productId} onChange={(value) => updateDraft('productId', value)} highlight={hasMissingField('产品')} />
-        </div>
+        </div> : null}
         <div className="line-items">
-          {visibleLineItems.map((item, index) => {
-            const vehicleIndex = index + 1
-            const isExpanded = expandedLineItems.has(index)
-            const productLabel = productNameById.get(item.productId || draft.productId) || '未选产品'
-            const vehicleLabel = item.vehicleNumber || '未填车号'
-            const destinationLabel = item.receiverWarehouseName || item.destinationName || '未填送达仓'
-            const driverLabel = item.driverName || '未填司机'
-            const quantityLabel =
-              item.pickupQuantity || item.deliveryQuantity
-                ? `提 ${item.pickupQuantity || '/'} / 送 ${item.deliveryQuantity || '/'}`
-                : '件数未填'
+          {vehicleGroups.map((group, vehicleOffset) => {
+            const primaryIndex = group.lineIndexes[0] ?? 0
+            const primary = draft.lineItems[primaryIndex] ?? createEmptyLineItem()
+            const isExpanded = expandedLineItems.has(primaryIndex)
+            const vehicleIndex = vehicleOffset + 1
+            const quantityLabel = group.lineIndexes.reduce((total, lineIndex) => total + Number.parseFloat((draft.lineItems[lineIndex]?.deliveryQuantity || draft.lineItems[lineIndex]?.pickupQuantity || '0').replace(/[^\d.]/g, '')) || total, 0)
 
             return (
-              <div className={isExpanded ? 'line-item line-item--expanded' : 'line-item'} key={index}>
-                <div className={recognitionMode === 'multi' ? 'line-item__summary line-item__summary--multi' : 'line-item__summary'}>
+              <div className={isExpanded ? 'line-item line-item--expanded' : 'line-item'} key={group.key}>
+                <div className="line-item__summary line-item__summary--vehicle">
                   <strong>第{vehicleIndex}车</strong>
-                  <span className="line-item__summary-main">{productLabel}</span>
-                  {recognitionMode === 'multi' ? <span>{destinationLabel}</span> : null}
-                  <span>{vehicleLabel}</span>
-                  <span>{driverLabel}</span>
-                  <span>{quantityLabel}</span>
-                  <button
-                    aria-expanded={isExpanded}
-                    aria-label={isExpanded ? `收起第${vehicleIndex}车明细` : `展开第${vehicleIndex}车明细`}
-                    className="line-item__toggle"
-                    onClick={() => toggleLineItemExpanded(index)}
-                    type="button"
-                  >
+                  <span>{primary.vehicleNumber || '未填车号'}</span>
+                  {recognitionMode === 'multi' ? <span>{primary.receiverWarehouseName || primary.destinationName || '未填送达仓'}</span> : null}
+                  <span>{primary.driverName || '未填司机'}</span>
+                  <span>{group.lineIndexes.length} 条货物</span>
+                  <span>{quantityLabel ? `${quantityLabel} 件` : '件数未填'}</span>
+                  <button aria-expanded={isExpanded} aria-label={isExpanded ? `收起第${vehicleIndex}车明细` : `展开第${vehicleIndex}车明细`} className="line-item__toggle" onClick={() => toggleLineItemExpanded(primaryIndex)} type="button">
                     <ChevronDown aria-hidden="true" className="line-item__toggle-icon" size={16} />
                   </button>
                 </div>
                 {isExpanded ? (
                   <div className="line-item__body">
                     <fieldset className="line-item__section line-item__section--transport">
-                      <legend>每车信息</legend>
-                      <input placeholder="车号" readOnly={isReadOnly} value={item.vehicleNumber} onChange={(event) => updateLineItem(index, 'vehicleNumber', event.target.value)} />
-                      <input placeholder="车型" readOnly={isReadOnly} value={item.vehicleType} onChange={(event) => updateLineItem(index, 'vehicleType', event.target.value)} />
-                      <input placeholder="司机" readOnly={isReadOnly} value={item.driverName} onChange={(event) => updateLineItem(index, 'driverName', event.target.value)} />
-                      <input placeholder="电话" readOnly={isReadOnly} value={item.driverPhone} onChange={(event) => updateLineItem(index, 'driverPhone', event.target.value)} />
-                      <input className="line-item__transport-wide" placeholder="身份证" readOnly={isReadOnly} value={item.driverIdCard} onChange={(event) => updateLineItem(index, 'driverIdCard', event.target.value)} />
-                      <textarea className="line-item__batch-input" placeholder="批次" readOnly={isReadOnly} rows={2} value={item.batch} onChange={(event) => updateLineItem(index, 'batch', event.target.value)} />
-                      <input className="line-item__transport-wide" placeholder="备注" readOnly={isReadOnly} value={item.pickupNotes} onChange={(event) => updateLineItem(index, 'pickupNotes', event.target.value)} />
+                      <legend>每车信息（只录一次）</legend>
+                      <input aria-label={`第${vehicleIndex}车车号`} placeholder="车号" readOnly={isReadOnly} value={primary.vehicleNumber} onChange={(event) => updateVehicleFields(primaryIndex, 'vehicleNumber', event.target.value)} />
+                      <input aria-label={`第${vehicleIndex}车车型`} placeholder="车型" readOnly={isReadOnly} value={primary.vehicleType} onChange={(event) => updateVehicleFields(primaryIndex, 'vehicleType', event.target.value)} />
+                      <input aria-label={`第${vehicleIndex}车司机`} placeholder="司机" readOnly={isReadOnly} value={primary.driverName} onChange={(event) => updateVehicleFields(primaryIndex, 'driverName', event.target.value)} />
+                      <input aria-label={`第${vehicleIndex}车电话`} placeholder="电话" readOnly={isReadOnly} value={primary.driverPhone} onChange={(event) => updateVehicleFields(primaryIndex, 'driverPhone', event.target.value)} />
+                      <input aria-label={`第${vehicleIndex}车身份证`} className="line-item__transport-wide" placeholder="身份证" readOnly={isReadOnly} value={primary.driverIdCard} onChange={(event) => updateVehicleFields(primaryIndex, 'driverIdCard', event.target.value)} />
+                      <input aria-label={`第${vehicleIndex}车提货备注`} className="line-item__transport-wide" placeholder="备注" readOnly={isReadOnly} value={primary.pickupNotes} onChange={(event) => updateVehicleFields(primaryIndex, 'pickupNotes', event.target.value)} />
+                      {recognitionMode === 'multi' ? <>
+                        <input aria-label={`第${vehicleIndex}车送达仓`} placeholder="送达仓" readOnly={isReadOnly} value={primary.receiverWarehouseName || primary.destinationName || ''} onChange={(event) => updateVehicleFields(primaryIndex, 'receiverWarehouseName', event.target.value)} />
+                        <input aria-label={`第${vehicleIndex}车接收人`} placeholder="接收人" readOnly={isReadOnly} value={primary.receiverName ?? ''} onChange={(event) => updateVehicleFields(primaryIndex, 'receiverName', event.target.value)} />
+                        <input aria-label={`第${vehicleIndex}车收货电话`} placeholder="收货电话" readOnly={isReadOnly} value={primary.receiverPhone ?? ''} onChange={(event) => updateVehicleFields(primaryIndex, 'receiverPhone', event.target.value)} />
+                        <input aria-label={`第${vehicleIndex}车客户收货时间`} placeholder="客户收货时间" readOnly={isReadOnly} value={primary.customerReceivingTime ?? ''} onChange={(event) => updateVehicleFields(primaryIndex, 'customerReceivingTime', event.target.value)} />
+                        <input aria-label={`第${vehicleIndex}车收货地址`} className="line-item__transport-wide" placeholder="收货地址" readOnly={isReadOnly} value={primary.receiverAddress ?? ''} onChange={(event) => updateVehicleFields(primaryIndex, 'receiverAddress', event.target.value)} />
+                        <input aria-label={`第${vehicleIndex}车送货备注`} className="line-item__transport-wide" placeholder="送货备注" readOnly={isReadOnly} value={primary.deliveryNotes ?? ''} onChange={(event) => updateVehicleFields(primaryIndex, 'deliveryNotes', event.target.value)} />
+                      </> : null}
                     </fieldset>
-                    <div className="line-item__document-sections">
-                      <fieldset className="line-item__section line-item__section--pickup">
-                        <legend>提货单</legend>
-                        <input placeholder="提货吨数" readOnly={isReadOnly} value={item.pickupTonnage} onChange={(event) => updateLineItem(index, 'pickupTonnage', event.target.value)} />
-                        <input placeholder="提货件数" readOnly={isReadOnly} value={item.pickupQuantity} onChange={(event) => updateLineItem(index, 'pickupQuantity', event.target.value)} />
-                      </fieldset>
-                      <fieldset className="line-item__section line-item__section--delivery">
-                        <legend>送货单</legend>
-                        {recognitionMode === 'multi' ? (
-                          <>
-                            <input placeholder="送达仓" readOnly={isReadOnly} value={item.receiverWarehouseName || item.destinationName || ''} onChange={(event) => updateLineItem(index, 'receiverWarehouseName', event.target.value)} />
-                            <input placeholder="接收人" readOnly={isReadOnly} value={item.receiverName ?? ''} onChange={(event) => updateLineItem(index, 'receiverName', event.target.value)} />
-                            <input placeholder="收货电话" readOnly={isReadOnly} value={item.receiverPhone ?? ''} onChange={(event) => updateLineItem(index, 'receiverPhone', event.target.value)} />
-                            <input placeholder="客户收货时间" readOnly={isReadOnly} value={item.customerReceivingTime ?? ''} onChange={(event) => updateLineItem(index, 'customerReceivingTime', event.target.value)} />
-                            <input placeholder="收货地址" readOnly={isReadOnly} value={item.receiverAddress ?? ''} onChange={(event) => updateLineItem(index, 'receiverAddress', event.target.value)} />
-                          </>
-                        ) : null}
-                        <input placeholder="送货吨数" readOnly={isReadOnly} value={item.deliveryTonnage} onBlur={() => commitLineItem(index, 'deliveryTonnage')} onChange={(event) => updateLineItem(index, 'deliveryTonnage', event.target.value)} />
-                        <input placeholder="送货件数" readOnly={isReadOnly} value={item.deliveryQuantity} onBlur={() => commitLineItem(index, 'deliveryQuantity')} onChange={(event) => updateLineItem(index, 'deliveryQuantity', event.target.value)} />
-                        <input placeholder="送货备注" readOnly={isReadOnly} value={item.deliveryNotes ?? ''} onChange={(event) => updateLineItem(index, 'deliveryNotes', event.target.value)} />
-                      </fieldset>
+                    <div aria-label={`第${vehicleIndex}车货物`} className="cargo-list" role="group">
+                      {group.lineIndexes.map((lineIndex, cargoIndex) => {
+                        const item = draft.lineItems[lineIndex] ?? createEmptyLineItem()
+                        return <div className="cargo-row" key={lineIndex}>
+                          <strong>货物 {cargoIndex + 1}</strong>
+                          <ChoiceSelectControl ariaLabel={`第${vehicleIndex}车货物${cargoIndex + 1}产品`} label="产品" options={bootstrap.masterData.products.map((product) => ({ value: product.id, label: getProductInternalName(product) }))} rootClassName="choice-select line-item__choice-select" selectedValues={item.productId ? [item.productId] : []} onSelectedValuesChange={(values) => updateLineItem(lineIndex, 'productId', values[0] ?? '')} sortOptions={false} triggerClassName="choice-select-trigger line-item__choice-trigger" />
+                          <input aria-label={`第${vehicleIndex}车货物${cargoIndex + 1}提货件数`} placeholder="提货件数" readOnly={isReadOnly} value={item.pickupQuantity} onChange={(event) => updateLineItem(lineIndex, 'pickupQuantity', event.target.value)} />
+                          <input aria-label={`第${vehicleIndex}车货物${cargoIndex + 1}送货件数`} placeholder="送货件数" readOnly={isReadOnly} value={item.deliveryQuantity} onBlur={() => commitLineItem(lineIndex, 'deliveryQuantity')} onChange={(event) => updateLineItem(lineIndex, 'deliveryQuantity', event.target.value)} />
+                          <input aria-label={`第${vehicleIndex}车货物${cargoIndex + 1}提货吨数`} placeholder="提货吨数" readOnly={isReadOnly} value={item.pickupTonnage} onChange={(event) => updateLineItem(lineIndex, 'pickupTonnage', event.target.value)} />
+                          <input aria-label={`第${vehicleIndex}车货物${cargoIndex + 1}送货吨数`} placeholder="送货吨数" readOnly={isReadOnly} value={item.deliveryTonnage} onBlur={() => commitLineItem(lineIndex, 'deliveryTonnage')} onChange={(event) => updateLineItem(lineIndex, 'deliveryTonnage', event.target.value)} />
+                          <textarea aria-label={`第${vehicleIndex}车货物${cargoIndex + 1}批次`} className="line-item__batch-input" placeholder="批次" readOnly={isReadOnly} rows={2} value={item.batch} onChange={(event) => updateLineItem(lineIndex, 'batch', event.target.value)} />
+                          <Button className="cargo-row__remove" disabled={group.lineIndexes.length <= 1} icon={<Trash2 aria-hidden="true" size={14} />} onClick={() => removeCargoFromVehicle(group.key, lineIndex)}>删除货物</Button>
+                        </div>
+                      })}
+                      <Button icon={<Plus aria-hidden="true" size={14} />} onClick={() => addCargoToVehicle(group.key)}>添加货物</Button>
                     </div>
+                    {recognitionMode === 'multi' ? <Button className="line-item__remove-vehicle" icon={<Trash2 aria-hidden="true" size={14} />} onClick={() => removeVehicle(group.key)}>删除车辆</Button> : null}
                   </div>
                 ) : null}
               </div>
             )
           })}
         </div>
+        {recognitionMode === 'multi' ? <Button icon={<Plus aria-hidden="true" size={14} />} onClick={addVehicle}>添加车辆</Button> : null}
       </section>
     )
   }
@@ -2063,22 +2233,20 @@ function DraftWorkbench({
           </Button>
         </ModalActions>
       </Modal>
-      <div className="draft-completion" role="status" aria-label="制单完成度">
-        <div className="draft-completion__summary">
-          <strong>{canExport ? '可导出' : '不可导出'}</strong>
-          <span>待补全 {missingFields.length} 项</span>
-          <span>建议补充 {attentionMissingFields.length} 项</span>
-        </div>
-        <div className="draft-completion__meter" aria-hidden="true">
-          <span style={{ width: `${draftCompletionPercent}%` }} />
-        </div>
-        <Button
-          disabled={!firstIncompleteField}
-          onClick={focusFirstIncompleteField}
-        >
-          定位第一个缺失字段
-        </Button>
-      </div>
+      {!isSigningOpen ? <aside className={isSummaryOpen ? 'draft-completion draft-completion--open' : 'draft-completion'} aria-label="制单完成度" role="status">
+        <Button aria-expanded={isSummaryOpen} onClick={() => setIsSummaryOpen((open) => !open)}>{isSummaryOpen ? '收起检查' : '制单检查'}</Button>
+        {!isSummaryOpen ? <span className="draft-completion__compact-status">{canExport ? '可导出' : `不可导出 · 待补全 ${missingFields.length} 项`}</span> : null}
+        {isSummaryOpen ? <>
+          <div className="draft-completion__summary" role="status">
+            <strong>{canExport ? '可导出' : '不可导出'}</strong>
+            <span>待补全 {missingFields.length} 项</span>
+            <span>建议补充 {attentionMissingFields.length} 项</span>
+          </div>
+          <div className="draft-completion__meter" aria-hidden="true"><span style={{ width: `${draftCompletionPercent}%` }} /></div>
+          <Button disabled={!firstIncompleteField} onClick={focusFirstIncompleteField}>定位第一个缺失字段</Button>
+        </> : null}
+      </aside> : null}
+      {!isSigningOpen ? <Button className="draft-floating-signing-trigger" icon={<Signature aria-hidden="true" size={16} />} onClick={() => setIsSigningOpen(true)}>签章检查</Button> : null}
 
       <div className="draft-layout">
         <div className="draft-top">
@@ -2207,10 +2375,10 @@ function DraftWorkbench({
           </div>
         </div>
 
-        <section className="panel draft-signing-panel">
+        <section className={isSigningOpen ? 'panel draft-signing-panel draft-signing-panel--floating' : 'panel draft-signing-panel'}>
           <div className="panel-heading">
             <h2>签章</h2>
-            <span className="muted">导出时随当前草稿临时生成</span>
+            <div className="panel-heading__actions"><span className="muted">导出时随当前草稿临时生成</span><Button onClick={() => setIsSigningOpen(false)}>收起</Button></div>
           </div>
           <fieldset className="draft-stamp-options">
             <legend>本次用章</legend>
@@ -2973,15 +3141,16 @@ function SettingsWorkspace({
     return (
       <div className="customer-assignment-list">
         {customerAssignments.users.map((user) => (
-          <label className="customer-assignment-option" key={user.id}>
-            <input
-              checked={assignedUserIds.has(user.id)}
-              disabled={disabled}
-              type="checkbox"
-              onChange={(event) => void updateCustomerAssignment(customerId, user.id, event.target.checked)}
-            />
+          <Checkbox
+            ariaLabel={user.name || user.username}
+            checked={assignedUserIds.has(user.id)}
+            className="customer-assignment-option"
+            disabled={disabled}
+            key={user.id}
+            onCheckedChange={(checked) => void updateCustomerAssignment(customerId, user.id, checked)}
+          >
             <span>{user.name || user.username}</span>
-          </label>
+          </Checkbox>
         ))}
       </div>
     )
@@ -3025,15 +3194,16 @@ function SettingsWorkspace({
     return (
       <div className="customer-assignment-list">
         {masterDataVisibility.users.length ? masterDataVisibility.users.map((user) => (
-          <label className="customer-assignment-option" key={user.id}>
-            <input
-              checked={assignedUserIds.has(user.id)}
-              disabled={disabled}
-              type="checkbox"
-              onChange={(event) => void updateMasterDataVisibility(resource, recordId, user.id, event.target.checked)}
-            />
+          <Checkbox
+            ariaLabel={user.name || user.username}
+            checked={assignedUserIds.has(user.id)}
+            className="customer-assignment-option"
+            disabled={disabled}
+            key={user.id}
+            onCheckedChange={(checked) => void updateMasterDataVisibility(resource, recordId, user.id, checked)}
+          >
             <span>{user.name || user.username}</span>
-          </label>
+          </Checkbox>
         )) : <span className="muted">暂无已开通 FormDesk 的普通用户</span>}
       </div>
     )

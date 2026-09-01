@@ -197,6 +197,8 @@ export interface BootstrapPayload {
 }
 
 export interface DraftLineItem {
+  /** Stable client-side vehicle identity. All cargo rows belonging to one vehicle share it. */
+  vehicleKey?: string
   productId: string
   destinationName?: string
   receiverWarehouseName?: string

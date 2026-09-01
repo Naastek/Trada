@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FocusEventHandler, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { ChevronDown, Plus } from 'lucide-react'
+import { Checkbox } from './checkbox'
 
 export type ChoiceSelectOption = {
   value: string
@@ -63,14 +64,13 @@ const DOCUMENT_FOCUSABLE_SELECTOR = [
 
 function visibleChoiceMenuItems(popover: HTMLElement) {
   return Array.from(popover.querySelectorAll<HTMLElement>(
-    '.choice-select-menu__all-button, .choice-select-menu__mode-button, .choice-select-menu__create-button, [role="option"], input[type="checkbox"]',
+    '.choice-select-menu__all-button, .choice-select-menu__mode-button, .choice-select-menu__create-button, [role="option"], [role="checkbox"]',
   )).filter(
     (element) => (
       element.tabIndex >= 0
       && !element.hidden
       && element.getAttribute('aria-hidden') !== 'true'
       && !(element instanceof HTMLButtonElement && element.disabled)
-      && !(element instanceof HTMLInputElement && element.disabled)
     ),
   )
 }
@@ -214,16 +214,17 @@ export function ChoiceSelectMenu({
       {multiSelect ? (
         <div className="choice-select-menu__options choice-select-menu__options--multi">
           {visibleOptions.map((option) => (
-            <label key={option.value} className="choice-select-check-option">
-              <input
-                aria-label={`选择${label} ${option.label}`}
-                checked={selectedValueSet.has(option.value)}
-                disabled={option.disabled}
-                type="checkbox"
-                onChange={() => toggleMultiValue(option.value)}
-              />
+            <Checkbox
+              ariaLabel={`选择${label} ${option.label}`}
+              checked={selectedValueSet.has(option.value)}
+              className="choice-select-check-option"
+              disabled={option.disabled}
+              key={option.value}
+              size="compact"
+              onCheckedChange={() => toggleMultiValue(option.value)}
+            >
               <span>{option.label}</span>
-            </label>
+            </Checkbox>
           ))}
         </div>
       ) : (
@@ -411,7 +412,7 @@ export function ChoiceSelectControl({
     if (!open || disabled || !popoverRef.current) return
     const popover = popoverRef.current
     const selectedCandidate = popover.querySelector<HTMLElement>(
-      '[role="option"][aria-selected="true"], .choice-select-menu__all-button[aria-pressed="true"], input[type="checkbox"]:checked',
+      '[role="option"][aria-selected="true"], .choice-select-menu__all-button[aria-pressed="true"], [role="checkbox"][aria-checked="true"]',
     )
     const focusableOptions = visibleChoiceMenuItems(popover)
     const selectedOption = selectedCandidate && focusableOptions.includes(selectedCandidate) ? selectedCandidate : null

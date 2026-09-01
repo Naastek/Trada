@@ -9,6 +9,7 @@ import { recognizeDraftFromRawInput } from '../shared/autoFill.js'
 import { resolveDocument } from '../shared/documentResolver.js'
 import { closePdfRenderer, renderDocumentPdf } from '../server/documentPdfRenderer.js'
 import {
+  addAcceptanceCargoes,
   createAcceptanceBaseDraft,
   multiVehicleAcceptanceBootstrap,
   multiVehicleAcceptanceCases,
@@ -32,6 +33,7 @@ interface ManifestCase {
   mode: 'multi' | 'single'
   vehicleCount: number
   vehicles: Array<{
+    batchLines: string[]
     deliveryQuantity: string
     destinationName: string
     driverName: string
@@ -61,8 +63,22 @@ function hash(buffer: Buffer): string {
   return createHash('sha256').update(buffer).digest('hex')
 }
 
+function vehicleBatchLines(batch: string): string[] {
+  return batch.split('\n').map((line) => line.trim()).filter(Boolean)
+}
+
+function expectedVehicleBatchLines(vehicle: typeof multiVehicleAcceptanceCases[number]['vehicles'][number]): string[] {
+  return [vehicle.batch, vehicle.additionalCargo?.batch ?? '']
+    .flatMap(vehicleBatchLines)
+}
+
 async function verifyPdfText(filePath: string, expectedValues: string[], forbiddenValues: string[]) {
   const { stdout } = await execFileAsync('pdftotext', ['-layout', filePath, '-'], { maxBuffer: 4 * 1024 * 1024 })
+  const { stdout: info } = await execFileAsync('pdfinfo', [filePath], { maxBuffer: 1024 * 1024 })
+
+  if (!/^Pages:\s+1\s*$/m.test(info)) {
+    throw new Error(`${basename(filePath)} 必须恰好为一页 A4 PDF`)
+  }
 
   for (const expectedValue of expectedValues) {
     if (!stdout.includes(expectedValue)) {
@@ -80,9 +96,10 @@ async function verifyPdfText(filePath: string, expectedValues: string[], forbidd
 async function requirePdfTextTool() {
   try {
     await execFileAsync('pdftotext', ['-v'])
+    await execFileAsync('pdfinfo', ['-v'])
   } catch (error) {
     if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT') {
-      throw new Error('缺少 pdftotext；请先安装 Poppler 后再生成验收文档')
+      throw new Error('缺少 pdftotext 或 pdfinfo；请先安装 Poppler 后再生成验收文档')
     }
     throw error
   }
@@ -128,13 +145,14 @@ async function main() {
         createAcceptanceBaseDraft(acceptanceCase),
         acceptanceCase.rawInput,
       )
-      const missingFields = getDraftExportMissingFields(recognition.draftValues)
+      const recognizedDraft = addAcceptanceCargoes(recognition.draftValues, acceptanceCase)
+      const missingFields = getDraftExportMissingFields(recognizedDraft)
 
       if (recognition.warnings.length > 0 || missingFields.length > 0) {
         throw new Error(`${acceptanceCase.id} 识别后仍有未匹配或必填缺失项`)
       }
 
-      const resolved = resolveDocument(multiVehicleAcceptanceBootstrap, recognition.draftValues)
+      const resolved = resolveDocument(multiVehicleAcceptanceBootstrap, recognizedDraft)
 
       if (resolved.deliveryDocuments.length !== acceptanceCase.vehicles.length) {
         throw new Error(`${acceptanceCase.id} 送货单数量不正确`)
@@ -148,7 +166,12 @@ async function main() {
         pickupFilename,
         'pickup',
         pickupBuffer,
-        acceptanceCase.vehicles.flatMap((vehicle) => [vehicle.vehicleNumber, vehicle.driverName, vehicle.loadedQuantity]),
+        acceptanceCase.vehicles.flatMap((vehicle) => [
+          vehicle.vehicleNumber,
+          vehicle.driverName,
+          vehicle.loadedQuantity,
+          ...expectedVehicleBatchLines(vehicle),
+        ]),
       ))
 
       for (const [vehicleIndex, vehicle] of acceptanceCase.vehicles.entries()) {
@@ -169,14 +192,14 @@ async function main() {
             vehicle.driverPhone,
             vehicle.deliveryQuantity,
             vehicle.receiverWarehouseName,
-            ...vehicle.batch.split('\n'),
+            ...expectedVehicleBatchLines(vehicle),
           ],
           acceptanceCase.vehicles
             .filter((_, siblingIndex) => siblingIndex !== vehicleIndex)
             .flatMap((siblingVehicle) => [
               siblingVehicle.vehicleNumber,
               siblingVehicle.driverPhone,
-              ...siblingVehicle.batch.split('\n'),
+              ...expectedVehicleBatchLines(siblingVehicle),
             ]),
         )
         files.push({ ...file, vehicleIndex: vehicleIndex + 1, vehicleNumber: vehicle.vehicleNumber })
@@ -189,6 +212,7 @@ async function main() {
         mode: acceptanceCase.mode,
         vehicleCount: acceptanceCase.vehicles.length,
         vehicles: acceptanceCase.vehicles.map((vehicle) => ({
+          batchLines: expectedVehicleBatchLines(vehicle),
           deliveryQuantity: vehicle.deliveryQuantity,
           destinationName: vehicle.destinationName,
           driverName: vehicle.driverName,

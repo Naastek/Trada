@@ -2499,6 +2499,118 @@ describe('createApp', () => {
     )
   })
 
+  it('exports all explicitly grouped goods for one vehicle in one indexed delivery PDF', async () => {
+    const renderPdf = vi.fn(async () => Buffer.from('%PDF-1.4 fake'))
+    const app = await createTestApp(repository, { renderPdf, sessionCookieName: 'test_session' })
+    const agent = request.agent(app)
+    await agent.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) })
+
+    const sharedVehicle = {
+      vehicleKey: 'vehicle-hu-a-12345',
+      vehicleNumber: '沪A12345',
+      vehicleType: '冷藏车',
+      driverName: '李强',
+      driverPhone: '13700000000',
+      driverIdCard: '310101199001011234',
+      pickupTonnage: '16吨',
+      deliveryTonnage: '16吨',
+      pickupNotes: '随货 COA',
+      destinationName: '苏州',
+      receiverWarehouseName: '苏州冷链仓',
+      receiverName: '苏州收货人',
+      receiverPhone: '13900000001',
+      receiverAddress: '苏州市冷链园',
+      customerReceivingTime: '上午收货',
+    }
+    const response = await agent.post('/api/document-export/pdf/delivery').send({
+      deliveryIndex: 0,
+      draft: buildExportDraft({
+        lineItems: [
+          {
+            ...sharedVehicle,
+            productId: 'product-sample',
+            pickupQuantity: '1000',
+            deliveryQuantity: '1000',
+            shipmentQuantity: '1000',
+            batch: 'A-1；A-2',
+          },
+          {
+            ...sharedVehicle,
+            productId: 'product-sample',
+            pickupQuantity: '500',
+            deliveryQuantity: '500',
+            shipmentQuantity: '500',
+            batch: 'A-3\nA-4',
+          },
+        ],
+      }),
+    })
+
+    expect(response.status).toBe(200)
+    expect(renderPdf).toHaveBeenCalledWith(
+      expect.objectContaining({
+        deliveryDocuments: [
+          expect.objectContaining({
+            totalShipmentQuantity: '1500',
+            vehicleNumber: '沪A12345',
+            lineItems: expect.arrayContaining([
+              expect.objectContaining({ batch: 'A-1；A-2' }),
+              expect.objectContaining({ batch: 'A-3\nA-4' }),
+            ]),
+          }),
+        ],
+      }),
+      'delivery',
+    )
+  })
+
+  it('rejects an export when grouped goods disagree on shared vehicle fields', async () => {
+    const renderPdf = vi.fn(async () => Buffer.from('%PDF-1.4 fake'))
+    const app = await createTestApp(repository, { renderPdf, sessionCookieName: 'test_session' })
+    const agent = request.agent(app)
+    await agent.post('/api/auth/login').send({ username: adminUsername, password: initialPasswordFor(adminUsername) })
+    const sharedVehicle = {
+      vehicleKey: 'vehicle-a',
+      vehicleNumber: '沪A12345',
+      vehicleType: '冷藏车',
+      driverName: '李强',
+      driverPhone: '13700000000',
+      driverIdCard: '310101199001011234',
+      pickupTonnage: '16吨',
+      deliveryTonnage: '16吨',
+      pickupNotes: '',
+    }
+
+    await agent.post('/api/document-export/pdf/delivery').send({
+      deliveryIndex: 0,
+      draft: buildExportDraft({
+        lineItems: [
+          {
+            ...sharedVehicle,
+            productId: 'product-sample',
+            pickupQuantity: '1000',
+            deliveryQuantity: '1000',
+            shipmentQuantity: '1000',
+            batch: 'A-1',
+            pickupNotes: '',
+          },
+          {
+            ...sharedVehicle,
+            productId: 'product-sample',
+            vehicleNumber: '沪A54321',
+            pickupQuantity: '500',
+            deliveryQuantity: '500',
+            shipmentQuantity: '500',
+            batch: 'A-2',
+            pickupNotes: '',
+          },
+        ],
+      }),
+    }).expect(400, { message: '同一车辆的共同字段不一致：车号' })
+
+    expect(renderPdf).not.toHaveBeenCalled()
+  })
+
   it('does not expose the retired ZIP bundle export route', async () => {
     const renderPdf = vi.fn(async () => Buffer.from('%PDF-1.4 fake'))
     const app = await createTestApp(repository, { renderPdf, sessionCookieName: 'test_session' })

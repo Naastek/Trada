@@ -1057,7 +1057,7 @@ export function createFeishuStore(
                allowed_stamp_asset_ids_json, created_at, updated_at
              ) values(?, ?, ?, 'ready', ?, ?, ?, ?, ?, ?, ?, ?, ?, 'feishu', ?, ?, ?, ?, ?, ?, ?, ?)`,
           )
-          for (const item of prepared) {
+          for (const [attachmentOffset, item] of prepared.entries()) {
             insert.run(
               item.caseId, input.title.trim() || item.file.originalName, input.sealReason.trim(),
               profile.authUserId, profile.username, profile.displayName, item.originalPath, safeFileName(item.file.originalName),
@@ -1074,6 +1074,10 @@ export function createFeishuStore(
               `${profile.username} ${profile.displayName}`,
               safeFileName(item.file.originalName),
             )
+            db.prepare(
+              `insert into seal_feishu_batch_items(batch_id, case_id, attachment_index, completion_status, completed_layers_revision, completed_at, archived_at)
+               values(?, ?, ?, 'pending', 0, '', '')`,
+            ).run(batchId, item.caseId, attachmentOffset + 1)
             recordAudit(item.caseId, profile, 'feishu_case_imported', {
               connectionId: input.connectionId, instanceCode: input.instanceCode,
               companyName: input.companyName, allowedStampAssetIds: allowedAssetIds,

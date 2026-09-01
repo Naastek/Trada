@@ -194,6 +194,208 @@ button {
   align-items: stretch;
 }
 
+.feishu-batch-selector {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 8px;
+  padding: 10px 14px 9px;
+  border: 1px solid var(--color-border-panel);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--color-brand-soft) 42%, var(--color-surface));
+}
+
+.feishu-batch-selector__heading,
+.feishu-batch-footer,
+.feishu-batch-footer__actions,
+.feishu-batch-attachment,
+.feishu-batch-output-list > div {
+  display: flex;
+  align-items: center;
+}
+
+.feishu-batch-selector__heading {
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+}
+
+.feishu-batch-selector__heading strong {
+  color: var(--color-heading);
+}
+
+.feishu-batch-selector__tabs {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  padding: 1px;
+}
+
+.feishu-batch-attachment {
+  flex: 0 0 min(244px, 74vw);
+  min-width: 0;
+  gap: 8px;
+  min-height: 58px;
+  padding: 8px;
+  border: 1px solid var(--color-border-panel);
+  border-radius: 8px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  text-align: left;
+}
+
+.feishu-batch-attachment:hover:not(:disabled),
+.feishu-batch-attachment--active {
+  border-color: color-mix(in srgb, var(--color-brand) 48%, var(--color-border-panel));
+  background: color-mix(in srgb, var(--color-brand-soft) 68%, var(--color-surface));
+}
+
+.feishu-batch-attachment--active {
+  border-color: var(--color-brand);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-brand) 35%, transparent);
+}
+
+.feishu-batch-attachment:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: 2px;
+}
+
+.feishu-batch-attachment__icon {
+  display: grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  background: var(--color-surface-muted);
+  color: var(--color-text-secondary);
+}
+
+.feishu-batch-attachment__icon--已完成,
+.feishu-batch-attachment__icon--已归档 {
+  background: color-mix(in srgb, var(--color-success, #2f7d4a) 14%, var(--color-surface));
+  color: var(--color-success, #2f7d4a);
+}
+
+.feishu-batch-attachment__icon--编辑中 {
+  background: color-mix(in srgb, var(--color-brand) 12%, var(--color-surface));
+  color: var(--color-brand);
+}
+
+.feishu-batch-attachment__content {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+.feishu-batch-attachment__title,
+.feishu-batch-attachment__status {
+  font-size: 11px;
+  font-weight: 750;
+}
+
+.feishu-batch-attachment__file {
+  overflow: hidden;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.feishu-batch-attachment__status {
+  margin-left: auto;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+.feishu-batch-attachment__status--已完成,
+.feishu-batch-attachment__status--已归档 {
+  color: var(--color-success, #2f7d4a);
+}
+
+.feishu-batch-attachment__status--编辑中 {
+  color: var(--color-brand);
+}
+
+.feishu-batch-summary {
+  display: grid;
+  gap: 4px;
+  margin: 0 14px 14px;
+  padding: 10px;
+  border: 1px solid color-mix(in srgb, var(--color-brand) 17%, var(--color-border-panel));
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--color-brand-soft) 40%, var(--color-surface));
+}
+
+.feishu-batch-summary strong {
+  color: var(--color-heading);
+  font-size: 13px;
+}
+
+.feishu-batch-summary span,
+.feishu-batch-summary p {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.feishu-batch-footer {
+  grid-column: 1 / -1;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: auto;
+  padding: 12px;
+  border: 1px solid var(--color-border-panel);
+  border-radius: 8px;
+  background: var(--color-surface-subtle);
+}
+
+.feishu-batch-footer > div:first-child {
+  display: grid;
+  gap: 2px;
+  font-size: 12px;
+}
+
+.feishu-batch-footer > div:first-child span {
+  color: var(--color-text-muted);
+}
+
+.feishu-batch-footer__actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.feishu-batch-output-list {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.feishu-batch-output-list > div {
+  gap: 9px;
+  padding: 9px;
+  border: 1px solid var(--color-divider);
+  border-radius: 8px;
+  background: var(--color-surface-subtle);
+}
+
+.feishu-batch-output-list span:first-child {
+  color: var(--color-text-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.feishu-batch-output-list strong {
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+
 .workspace-side-panel {
   position: sticky;
   top: 12px;
@@ -314,6 +516,14 @@ textarea {
   grid-template-rows: auto auto minmax(0, 1fr);
   height: clamp(560px, calc(100dvh - 128px), 960px);
   overflow: hidden;
+}
+
+@media (min-width: 1024px) {
+  .seal-workbench--feishu-batch .pdf-panel,
+  .seal-workbench--feishu-batch .workspace-side-panel {
+    height: clamp(440px, calc(100dvh - 316px), 720px);
+    max-height: clamp(440px, calc(100dvh - 316px), 720px);
+  }
 }
 
 .upload-strip {
@@ -2253,12 +2463,37 @@ textarea {
     max-height: none;
   }
 
+  .feishu-batch-footer {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .feishu-batch-footer__actions {
+    justify-content: flex-start;
+  }
+
   .pdf-panel {
     height: clamp(520px, calc(100dvh - 120px), 840px);
   }
 }
 
 @media (max-width: 640px) {
+  .feishu-batch-selector {
+    padding-inline: 10px;
+  }
+
+  .feishu-batch-attachment {
+    flex-basis: min(232px, 78vw);
+  }
+
+  .feishu-batch-footer__actions > * {
+    flex: 1 1 100%;
+  }
+
+  .feishu-batch-output-list > div {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
   .pdf-panel {
     height: clamp(500px, calc(100dvh - 108px), 760px);
   }

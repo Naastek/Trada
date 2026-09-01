@@ -778,7 +778,7 @@ describe('FullMatrixPage', () => {
     expect(within(filterGrid as HTMLElement).getByLabelText('开始')).toBeInTheDocument()
     expect(within(filterGrid as HTMLElement).getByLabelText('结束')).toBeInTheDocument()
     expect(within(filterGrid as HTMLElement).getByRole('group', { name: '颗粒度' })).toBeInTheDocument()
-    expect(within(filterGrid as HTMLElement).getByRole('checkbox', { name: '只看风险' })).toBeInTheDocument()
+    expect(within(filterGrid as HTMLElement).getByRole('switch', { name: '只看风险' })).toBeInTheDocument()
     expect(within(filterGrid as HTMLElement).queryByRole('combobox', { name: '选择客户' })).not.toBeInTheDocument()
     expect(within(filterGrid as HTMLElement).getByRole('combobox', { name: '选择产品' })).toBeInTheDocument()
     expect(within(filterGrid as HTMLElement).getByRole('combobox', { name: '选择大仓' })).toBeInTheDocument()
@@ -798,7 +798,7 @@ describe('FullMatrixPage', () => {
     render(<FullMatrixPage data={data} onOpenShortage={vi.fn()} onOpenTrend={vi.fn()} />)
     await screen.findByRole('table', { name: '全盘透视矩阵' })
 
-    await user.click(screen.getByRole('checkbox', { name: '只看风险' }))
+    await user.click(screen.getByRole('switch', { name: '只看风险' }))
 
     await waitFor(() => {
       expect(fetchMock.mock.calls.some(([input]) => String(input).includes('riskOnly=true'))).toBe(true)

@@ -92,6 +92,7 @@ describe('recognizeDraftFromRawInput', () => {
     expect(result.draftValues.destinationName).toBe('武汉')
     expect(result.draftValues.receiverWarehouseName).toBe('武汉')
     expect(result.draftValues.vehicleNumber).toBe('沪A12345')
+    expect(result.draftValues.lineItems[0].vehicleKey).toBe('vehicle-1')
     expect(result.draftValues.driverIdCard).toBe('310101199001011234')
     expect(result.draftValues.lineItems[0].driverIdCard).toBe('310101199001011234')
     expect(result.draftValues.shipmentQuantity).toBe('1875')
@@ -582,7 +583,6 @@ describe('recognizeDraftFromRawInput', () => {
 司机姓名：李德彬
 电话：15376122555
 身份证：372926198610073915
-运价：待定
 批次：20260101 100 袋；20260102 94 袋`,
     )
 

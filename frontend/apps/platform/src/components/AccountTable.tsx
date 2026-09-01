@@ -2,6 +2,7 @@ import type { CSSProperties } from 'react'
 import { getTradaApp } from '@trada/shared/appManifest'
 import { MODULE_KEYS, type ModuleKey } from '@trada/shared/moduleAccess'
 import { Button } from '@trada/ui/controls'
+import { Checkbox } from '@trada/ui/checkbox'
 import { DataTableColumnGroup, TableEmptyState, type DataTableColumnSpec } from '@trada/ui/table'
 
 import type { AccountWithGrants, TemporaryPasswordCredential } from '../api'
@@ -84,17 +85,16 @@ function ModuleGrantCell({
 
   return (
     <>
-      <input
-        aria-describedby={account.isPlatformAdmin ? adminExplanationId : undefined}
-        aria-label={account.isPlatformAdmin
+      <Checkbox
+        ariaDescribedBy={account.isPlatformAdmin ? adminExplanationId : undefined}
+        ariaLabel={account.isPlatformAdmin
           ? `${account.username} 的 ${label} 平台权限`
           : `为 ${account.username} ${enabled ? '收回' : '开通'} ${label}`}
         checked={enabled}
-        className="module-grant-checkbox"
         disabled={disabled || account.isPlatformAdmin}
+        size="compact"
         title={account.isPlatformAdmin ? '平台管理员始终开通全部 App' : `${enabled ? '收回' : '开通'} ${label}`}
-        type="checkbox"
-        onChange={(event) => onChange(event.currentTarget.checked)}
+        onCheckedChange={onChange}
       />
       {account.isPlatformAdmin ? (
         <span className="sr-only" id={adminExplanationId}>平台管理员始终开通全部 App</span>

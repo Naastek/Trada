@@ -403,6 +403,75 @@ describe('Seal draft workflow', () => {
     expect(await within(inbox).findByText('暂无待办用印任务')).toBeInTheDocument()
   })
 
+  it('hides close for a multi-attachment batch and transfers the entire batch before refreshing owners', async () => {
+    const firstAttachment = {
+      ...draftCase,
+      title: '多附件采购协议',
+      status: 'ready' as const,
+      source: 'feishu' as const,
+      feishuBatchId: 'batch-multi-transfer',
+      sourceFileName: '多附件采购协议-1.pdf',
+    }
+    const secondAttachment = {
+      ...firstAttachment,
+      id: 'case-multi-2',
+      sourceFileName: '多附件采购协议-2.pdf',
+    }
+    const operatorBootstrap: BootstrapPayload = {
+      ...bootstrap,
+      currentUser: {
+        authUserId: 'auth-user-1',
+        username: 'junyu',
+        displayName: 'Junyu',
+        role: 'operator',
+      },
+      manualCaseCreationEnabled: false,
+      sealUsers: [
+        { authUserId: 'auth-user-1', displayName: 'Junyu' },
+        { authUserId: 'auth-user-2', displayName: '同事小王' },
+      ],
+      cases: [firstAttachment, secondAttachment],
+    }
+    const refreshedBootstrap: BootstrapPayload = {
+      ...operatorBootstrap,
+      cases: operatorBootstrap.cases.map((record) => ({
+        ...record,
+        operatorAuthUserId: 'auth-user-2',
+        operatorUsername: 'colleague',
+        operatorDisplayName: '同事小王',
+      })),
+    }
+    let bootstrapReads = 0
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input)
+      if (path.endsWith('/api/bootstrap')) {
+        bootstrapReads += 1
+        return jsonResponse(bootstrapReads === 1 ? operatorBootstrap : refreshedBootstrap)
+      }
+      if (path.endsWith('/api/cases/case-1/assignee') && init?.method === 'PATCH') {
+        return jsonResponse({ case: refreshedBootstrap.cases[0] })
+      }
+      return jsonResponse({ message: 'unexpected request' }, 500)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    render(<App />)
+
+    const inbox = await screen.findByRole('region', { name: '收件箱' })
+    expect(within(inbox).queryByRole('button', { name: '关闭待办 多附件采购协议' })).not.toBeInTheDocument()
+    const transferGroup = within(inbox).getByRole('group', { name: '转交整个附件批次 多附件采购协议' })
+    expect(within(transferGroup).getByRole('button', { name: '转交整个附件批次 多附件采购协议' })).toHaveTextContent('转交整个批次')
+    fireEvent.click(within(transferGroup).getByRole('combobox', { name: '选择 多附件采购协议 整个附件批次的接收同事' }))
+    fireEvent.click(await screen.findByRole('option', { name: '同事小王' }))
+    fireEvent.click(within(transferGroup).getByRole('button', { name: '转交整个附件批次 多附件采购协议' }))
+
+    const confirmDialog = await screen.findByRole('dialog', { name: '转交整个附件批次' })
+    expect(within(confirmDialog).getByText(/2 个附件整体转交给同事小王/)).toBeInTheDocument()
+    fireEvent.click(within(confirmDialog).getByRole('button', { name: '转交整个批次' }))
+
+    await waitFor(() => expect(fetchMock.mock.calls.filter(([input]) => String(input).endsWith('/api/bootstrap'))).toHaveLength(2))
+    expect(await within(inbox).findByText('暂无待办用印任务')).toBeInTheDocument()
+  })
+
   it('shows an admin only their own inbox until they explicitly open every inbox', async () => {
     const ownTask = {
       ...draftCase,

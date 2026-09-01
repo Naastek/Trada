@@ -1089,18 +1089,6 @@ label {
   color: #8a2c22;
 }
 
-.module-grant-checkbox {
-  width: 18px;
-  height: 18px;
-  margin: 0;
-  accent-color: var(--accent);
-  cursor: pointer;
-}
-
-.module-grant-checkbox:disabled {
-  cursor: not-allowed;
-}
-
 .module-check {
   display: inline-grid;
   width: 24px;
@@ -1478,8 +1466,7 @@ label {
   opacity: 0.72;
 }
 
-.role-checklist-option input,
-.page-permission-row > input {
+.role-checklist-option input {
   width: 18px;
   height: 18px;
   margin: 0;
@@ -1508,8 +1495,7 @@ label {
   transform: scale(1);
 }
 
-.role-checklist-option:has(input:focus-visible),
-.page-permission-row:has(input:focus-visible) {
+.role-checklist-option:has(input:focus-visible) {
   outline: 3px solid rgba(31, 91, 61, 0.28);
   outline-offset: 2px;
 }
@@ -1723,19 +1709,8 @@ label {
 }
 
 .checkbox-row {
-  display: flex;
-  align-items: center;
-  grid-template-columns: none;
   gap: 10px;
   min-height: 28px;
-  color: #17201c;
-  font-weight: 600;
-}
-
-.checkbox-row input {
-  width: 16px;
-  min-height: 16px;
-  accent-color: #1f5b3d;
 }
 
 .summary-state,
@@ -1938,10 +1913,6 @@ label {
 
 .page-permission-row.is-enabled {
   background: #fbfefc;
-}
-
-.page-permission-row:has(input:disabled) {
-  cursor: not-allowed;
 }
 
 .page-permission-row:first-of-type {

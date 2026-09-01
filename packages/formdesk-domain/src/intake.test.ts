@@ -30,6 +30,7 @@ describe('parseRawInput', () => {
     expect(parsed.lineItems[0]).toMatchObject({
       destinationName: '南昌',
       receiverWarehouseName: '南昌',
+      vehicleKey: 'vehicle-1',
     })
   })
 
@@ -50,16 +51,39 @@ describe('parseRawInput', () => {
     expect(parsed.lineItems).toMatchObject([
       {
         vehicleNumber: '鲁BH3059',
+        vehicleKey: 'vehicle-1',
         driverName: '张三',
         shipmentQuantity: '1800',
         loadedQuantity: '1750',
       },
       {
         vehicleNumber: '鲁PR8158',
+        vehicleKey: 'vehicle-2',
         driverName: '李四',
         shipmentQuantity: '1200',
         loadedQuantity: '1180',
       },
+    ])
+  })
+
+  it('skips empty vehicle markers before assigning stable keys to actual vehicle blocks', () => {
+    const parsed = parseRawInput(`第1车：
+
+第2车：
+车号：鲁BH3059
+装运数量：1800件
+
+第3车：
+
+第4车：
+车号：鲁PR8158
+装运数量：1200件
+
+第5车：`)
+
+    expect(parsed.lineItems).toMatchObject([
+      { vehicleKey: 'vehicle-1', vehicleNumber: '鲁BH3059', shipmentQuantity: '1800' },
+      { vehicleKey: 'vehicle-2', vehicleNumber: '鲁PR8158', shipmentQuantity: '1200' },
     ])
   })
 
@@ -75,6 +99,14 @@ describe('parseRawInput', () => {
 
     expect(parsed.batch).toBe('20260101 100 袋\n20260102 94 袋')
     expect(parsed.loadedQuantity).toBe('1800')
+  })
+
+  it('does not let an unsupported legacy template line bleed into neighboring fields', () => {
+    const parsed = parseRawInput(`车型：\n附加字段：待定
+批次：20260101 100 袋`)
+
+    expect(parsed.vehicleType).toBe('')
+    expect(parsed.batch).toBe('20260101 100 袋')
   })
 
   it('normalizes Chinese and ASCII semicolons plus existing line breaks', () => {
@@ -96,11 +128,13 @@ describe('parseRawInput', () => {
     expect(parsed.lineItems).toMatchObject([
       {
         vehicleNumber: '鲁BH3059',
+        vehicleKey: 'vehicle-1',
         batch: '20260101 100 袋\n20260102 94 袋',
         loadedQuantity: '1800',
       },
       {
         vehicleNumber: '鲁PR8158',
+        vehicleKey: 'vehicle-2',
         batch: '20260103 80 袋\n20260104 76 袋',
         loadedQuantity: '1200',
       },

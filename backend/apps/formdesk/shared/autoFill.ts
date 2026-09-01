@@ -225,6 +225,13 @@ export function recognizeDraftFromRawInput(
     }
   }
 
+  if (!hasMultiVehicleLines) {
+    next.lineItems[0] = {
+      ...next.lineItems[0],
+      vehicleKey: next.lineItems[0]?.vehicleKey?.trim() || 'vehicle-1',
+    }
+  }
+
   if (hasMultiVehicleLines) {
     next.lineItems = next.lineItems.map((_, index) => {
       const parsedLine = parsed.lineItems[index]
@@ -239,6 +246,7 @@ export function recognizeDraftFromRawInput(
         applyQuantitiesToLineItem(
           {
             ...createEmptyLineItem(),
+            vehicleKey: parsedLine.vehicleKey,
             productId: next.productId,
             destinationName: parsedLine.destinationName,
             receiverWarehouseName: parsedLine.receiverWarehouseName || parsedLine.destinationName,

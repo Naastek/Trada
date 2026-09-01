@@ -6,6 +6,7 @@ import { DEFAULT_PLAN_MODEL, type PlanModel } from '../../planModel'
 import { activeProducts, activeWarehouses, customerProducts, displayDate, n, productName, todayLocalDate, ton, warehouseName } from '../../utils/format'
 import {
   Button,
+  Checkbox,
   ChoiceSelectControl,
   CustomerContextBar,
   DataTable,
@@ -655,13 +656,11 @@ export function OutboundRegistrationPage({
                 render: (row) => {
                   const order = row as unknown as OrderTableRow
                   return (
-                    <input
-                      className="row-checkbox"
-                      type="checkbox"
-                      aria-label={`选择订单 ${order.id}`}
+                    <Checkbox
+                      ariaLabel={`选择订单 ${order.id}`}
                       checked={selectedOrderIdSet.has(order.id)}
                       disabled={Boolean(editingOrder)}
-                      onChange={() => toggleOrderSelection(order.id)}
+                      onCheckedChange={() => toggleOrderSelection(order.id)}
                     />
                   )
                 },
