@@ -17,6 +17,8 @@ npm run dev
 npm run test:run
 ```
 
+API 测试通过 Expenses 自己的 test server registry 显式监听 `127.0.0.1`，并在 fixture 清理前集中关闭；不要直接把未监听的 Express app 交给 Supertest 创建无 host 的临时 listener，以免不同地址族复用同一端口时把请求发送到其它本地服务。
+
 飞书费用报销接入、权限、控件映射和生产密钥配置见 [`docs/integrations/expenses-feishu-setup.md`](../../../docs/integrations/expenses-feishu-setup.md)。
 
 飞书审批发起身份保存在 Expenses 自己的 `expenses_feishu_identity_links` 中，按“连接 + 当前 PassAuth `authUserId`”匹配飞书 `user_id`。普通用户可在各连接下通过 OAuth 自助绑定；平台管理员可从具体飞书主体进入“账号绑定管理”，按连接维护全量一对一映射。管理员维护的身份不可由用户 OAuth 覆盖，写入前还会向 PassAuth 校验目标账号处于启用状态且可访问 Expenses。用户可在本人已绑定且启用的连接中设置默认飞书，该默认值只用于预选；预览和提交仍必须显式指定本次连接，临时改选不会覆盖默认。收款账户必须使用飞书 OpenAPI 支持的多行文本 `textarea`（兼容单行文本 `input`）或静态单选控件；文本流程把每个用户的三行收款信息保存在 `expenses_feishu_receipt_accounts`，以 `auth_user_id` 隔离并使用 AES-GCM 加密，本人可在工作台读取和修改，审计日志不记录账户内容。飞书创建审批实例 API 明确不支持原生 `account` 控件；读取、校验或预览发现该类型时会在创建实例前拒绝，并要求管理员先修改审批定义，避免账户以及事由、金额等内容在详情或打印中缺失。提交确认版本同时绑定连接和飞书用户；文本账户设置变化后必须重新预览。该业务数据不写入 platform/auth。

@@ -5,8 +5,10 @@ import request from 'supertest'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createApp } from './createApp.js'
 import { createRepository, type Repository } from './repository.js'
+import { createTestServerRegistry } from './testServer.js'
 
 describe('Expenses rule backup API', () => {
+  const testServers = createTestServerRegistry()
   let directory = ''
   let repository: Repository
 
@@ -16,16 +18,17 @@ describe('Expenses rule backup API', () => {
   })
 
   afterEach(async () => {
+    await testServers.closeAll()
     repository.close()
     await rm(directory, { force: true, recursive: true })
   })
 
   it('creates and downloads a backup after a successful rule write', async () => {
-    const api = request(createApp(repository, {
+    const api = request(await testServers.listen(createApp(repository, {
       storageDir: join(directory, 'uploads'),
       authOverride: { authUserId: 'operator-1', username: 'operator', displayName: 'Operator', isPlatformAdmin: true },
       ocrPage: async () => '',
-    }))
+    })))
 
     await api.put('/api/rules/item-types').send({ key: '出租车', original_key: '出租车', default_category: '交通费', keywords: ['出租车', '网约车', '客运'] }).expect(200)
     const listed = await api.get('/api/rules/backups').expect(200)

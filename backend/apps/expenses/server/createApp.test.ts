@@ -14,11 +14,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { assertBatchUploadTotalSize, createApp, createBatchUpload, extractInvoiceAmountCents, extractInvoiceIdentity, MAX_REQUEST_UPLOAD_BYTES, recognizeInvoiceAmount, validateFeishuMappingTarget } from './createApp.js'
 import { HttpError } from './httpError.js'
 import { createRepository, type Repository } from './repository.js'
+import { createTestServerRegistry } from './testServer.js'
 
 describe('Expenses API', () => {
+  const testServers = createTestServerRegistry()
   let directory = ''; let repository: Repository
   beforeEach(async () => { directory = await mkdtemp(join(tmpdir(), 'expenses-')); repository = createRepository({ sqlitePath: join(directory, 'rules.sqlite') }) })
-  afterEach(async () => { vi.restoreAllMocks(); vi.unstubAllGlobals(); repository.close(); await rm(directory, { force: true, recursive: true }) })
+  afterEach(async () => { await testServers.closeAll(); vi.restoreAllMocks(); vi.unstubAllGlobals(); repository.close(); await rm(directory, { force: true, recursive: true }) })
   const app = (authUserId = 'a-1', isPlatformAdmin = true) => createApp(repository, { storageDir: join(directory, 'uploads'), authOverride: { authUserId, username: 'operator', displayName: 'Operator', isPlatformAdmin }, ocrPage: async () => '', now: () => new Date('2026-07-16T16:30:00.000Z') })
   async function pdf(text = '', pages = 1) {
     const document = await PDFDocument.create()
@@ -92,16 +94,16 @@ describe('Expenses API', () => {
     }
     const eventApp = createApp(repository, { storageDir: join(directory, 'uploads'), feishuIntegration: integration as never, authOverride: { authUserId: 'unused', username: 'unused', displayName: 'Unused', isPlatformAdmin: false } })
 
-    await request(eventApp).post('/api/integrations/feishu/events').send({ token: 'valid', challenge: 'challenge-value' }).expect(200, { challenge: 'challenge-value' })
+    await request(await testServers.listen(eventApp)).post('/api/integrations/feishu/events').send({ token: 'valid', challenge: 'challenge-value' }).expect(200, { challenge: 'challenge-value' })
     expect(integration.queueEvent).not.toHaveBeenCalled()
 
     const queued = { id: 'event-1' }
     integration.queueEvent.mockReturnValueOnce(queued)
-    await request(eventApp).post('/api/integrations/feishu/events').send({ token: 'valid', event: { instance_code: 'instance-1' } }).expect(200, { code: 0 })
+    await request(await testServers.listen(eventApp)).post('/api/integrations/feishu/events').send({ token: 'valid', event: { instance_code: 'instance-1' } }).expect(200, { code: 0 })
     expect(integration.queueEvent).toHaveBeenCalledTimes(1)
     await vi.waitFor(() => expect(integration.processQueuedEvent).toHaveBeenCalledWith(queued))
 
-    await request(eventApp).get('/api/feishu/inbox').expect(200, { approvals: [{ id: 'submission-1', batchId: 'batch-1', status: 'pending' }] })
+    await request(await testServers.listen(eventApp)).get('/api/feishu/inbox').expect(200, { approvals: [{ id: 'submission-1', batchId: 'batch-1', status: 'pending' }] })
     expect(integration.listInbox).toHaveBeenCalledWith(expect.objectContaining({ authUserId: 'unused' }))
   })
 
@@ -119,7 +121,7 @@ describe('Expenses API', () => {
     })
     const payload = { token: 'north-token', event: { instance_code: 'north-instance-1' } }
 
-    await request(eventApp).post('/api/integrations/feishu/events/north').send(payload).expect(200, { code: 0 })
+    await request(await testServers.listen(eventApp)).post('/api/integrations/feishu/events/north').send(payload).expect(200, { code: 0 })
 
     expect(integration.verifyEvent).toHaveBeenCalledWith(payload, 'north')
     expect(integration.queueEvent).toHaveBeenCalledWith(payload, 'north')
@@ -144,7 +146,7 @@ describe('Expenses API', () => {
     })
     const payload = { token: 'primary-token', event: { instance_code: 'wrong-connection-instance' } }
 
-    await request(eventApp).post('/api/integrations/feishu/events/north').send(payload).expect(401, { message: '飞书事件校验失败' })
+    await request(await testServers.listen(eventApp)).post('/api/integrations/feishu/events/north').send(payload).expect(401, { message: '飞书事件校验失败' })
 
     expect(integration.verifyEvent).toHaveBeenCalledWith(payload, 'north')
     expect(integration.queueEvent).not.toHaveBeenCalled()
@@ -167,7 +169,7 @@ describe('Expenses API', () => {
       authOverride: actor,
     })
 
-    await request(retentionApp).get('/api/feishu/inbox').expect(200, { approvals: [] })
+    await request(await testServers.listen(retentionApp)).get('/api/feishu/inbox').expect(200, { approvals: [] })
 
     expect(repository.getBatch(oldBatch.id, actor.authUserId)).toBeDefined()
     expect(removeStoredBatchFiles).not.toHaveBeenCalled()
@@ -180,11 +182,11 @@ describe('Expenses API', () => {
     const removeStoredBatchFiles = vi.fn().mockRejectedValueOnce(new Error('storage unavailable')).mockResolvedValueOnce(undefined)
     const bulkApp = createApp(repository, { storageDir: join(directory, 'uploads'), removeStoredBatchFiles, authOverride: actor })
 
-    await request(bulkApp).delete('/api/batches').expect(500)
+    await request(await testServers.listen(bulkApp)).delete('/api/batches').expect(500)
     expect(repository.getBatch(first.id, actor.authUserId)?.status).toBe('deleting')
     expect(repository.getBatch(second.id, actor.authUserId)?.status).toBe('deleting')
 
-    const response = await request(bulkApp).delete('/api/batches').expect(200)
+    const response = await request(await testServers.listen(bulkApp)).delete('/api/batches').expect(200)
     expect(response.body.deleted).toHaveLength(2)
     expect(new Set(response.body.deleted)).toEqual(new Set([first.id, second.id]))
     expect(repository.getBatch(first.id, actor.authUserId)).toBeUndefined()
@@ -202,7 +204,7 @@ describe('Expenses API', () => {
     })
 
     const pdfExportSettingsRevision = createHash('sha256').update(JSON.stringify(repository.getPdfExportSettings())).digest('hex')
-    await request(submitApp).post('/api/batches/batch-1/feishu/submit').send({ connectionId: 'primary', batchUpdatedAt: 'v1', connectionRevision: 2, feishuUserId: 'feishu-1', accountOptionId: '', accountBindingKey: 'account-v1', reimbursementPurpose: '  用于客户拜访  ', nativeAccountInstanceCode: 'account-instance-1', companyOptionId: 'company-1', pdfExportSettingsRevision, exportDate: '2026-07-24', reviewedItemIds: ['item-1'], connectSelections: { connect1: 'instance-approved' }, workflowValues: { businessType: 'daily-expense' } }).expect(200, { status: 'submitted', instanceCode: 'instance-1', duplicate: false, localAuditPending: false })
+    await request(await testServers.listen(submitApp)).post('/api/batches/batch-1/feishu/submit').send({ connectionId: 'primary', batchUpdatedAt: 'v1', connectionRevision: 2, feishuUserId: 'feishu-1', accountOptionId: '', accountBindingKey: 'account-v1', reimbursementPurpose: '  用于客户拜访  ', nativeAccountInstanceCode: 'account-instance-1', companyOptionId: 'company-1', pdfExportSettingsRevision, exportDate: '2026-07-24', reviewedItemIds: ['item-1'], connectSelections: { connect1: 'instance-approved' }, workflowValues: { businessType: 'daily-expense' } }).expect(200, { status: 'submitted', instanceCode: 'instance-1', duplicate: false, localAuditPending: false })
     expect(submit).toHaveBeenCalledWith('batch-1', expect.objectContaining({ authUserId: 'a-1' }), {
       batchUpdatedAt: 'v1',
       connectionId: 'primary',
@@ -218,10 +220,10 @@ describe('Expenses API', () => {
       connectSelections: { connect1: 'instance-approved' },
       workflowValues: { businessType: 'daily-expense' },
     })
-    await request(submitApp).post('/api/batches/batch-1/feishu/submit').send({ connectionId: 'primary', batchUpdatedAt: 'v1', connectionRevision: 2, feishuUserId: 'feishu-1', accountOptionId: '', accountBindingKey: 'account-v1', reimbursementPurpose: '用'.repeat(501), pdfExportSettingsRevision, exportDate: '2026-07-24', reviewedItemIds: ['item-1'] }).expect(400, { message: '报销用途说明不能超过 500 字' })
-    await request(submitApp).post('/api/batches/batch-1/feishu/submit').send({ connectionId: 'primary', batchUpdatedAt: 'v1', connectionRevision: 2, feishuUserId: 'feishu-1', accountOptionId: '', accountBindingKey: 'account-v1', pdfExportSettingsRevision, exportDate: '2026-07-24', reviewedItemIds: [] }).expect(400, { message: '提交前必须逐张目视复核当前批次的全部发票' })
-    await request(submitApp).post('/api/batches/batch-1/feishu/submit').send({ connectionId: 'primary', batchUpdatedAt: 'v1', connectionRevision: 2, feishuUserId: 'feishu-1', accountOptionId: '', accountBindingKey: 'account-v1', pdfExportSettingsRevision: 'stale', exportDate: '2026-07-24' }).expect(409, { message: 'PDF 信息栏设置已变化，请重新预览后提交' })
-    await request(submitApp).post('/api/batches/batch-1/feishu/submit').send({ connectionId: 'primary', batchUpdatedAt: 'v1', connectionRevision: 2, feishuUserId: 'feishu-1', accountOptionId: '', accountBindingKey: 'account-v1', pdfExportSettingsRevision, exportDate: '2026-07-23' }).expect(409, { message: '报销导出日期已变化，请重新预览后提交' })
+    await request(await testServers.listen(submitApp)).post('/api/batches/batch-1/feishu/submit').send({ connectionId: 'primary', batchUpdatedAt: 'v1', connectionRevision: 2, feishuUserId: 'feishu-1', accountOptionId: '', accountBindingKey: 'account-v1', reimbursementPurpose: '用'.repeat(501), pdfExportSettingsRevision, exportDate: '2026-07-24', reviewedItemIds: ['item-1'] }).expect(400, { message: '报销用途说明不能超过 500 字' })
+    await request(await testServers.listen(submitApp)).post('/api/batches/batch-1/feishu/submit').send({ connectionId: 'primary', batchUpdatedAt: 'v1', connectionRevision: 2, feishuUserId: 'feishu-1', accountOptionId: '', accountBindingKey: 'account-v1', pdfExportSettingsRevision, exportDate: '2026-07-24', reviewedItemIds: [] }).expect(400, { message: '提交前必须逐张目视复核当前批次的全部发票' })
+    await request(await testServers.listen(submitApp)).post('/api/batches/batch-1/feishu/submit').send({ connectionId: 'primary', batchUpdatedAt: 'v1', connectionRevision: 2, feishuUserId: 'feishu-1', accountOptionId: '', accountBindingKey: 'account-v1', pdfExportSettingsRevision: 'stale', exportDate: '2026-07-24' }).expect(409, { message: 'PDF 信息栏设置已变化，请重新预览后提交' })
+    await request(await testServers.listen(submitApp)).post('/api/batches/batch-1/feishu/submit').send({ connectionId: 'primary', batchUpdatedAt: 'v1', connectionRevision: 2, feishuUserId: 'feishu-1', accountOptionId: '', accountBindingKey: 'account-v1', pdfExportSettingsRevision, exportDate: '2026-07-23' }).expect(409, { message: '报销导出日期已变化，请重新预览后提交' })
   })
 
   it('adds the effective PDF corner settings to the submission review preview', async () => {
@@ -233,7 +235,7 @@ describe('Expenses API', () => {
       now: () => new Date('2026-07-24T08:30:00.000Z'),
     })
 
-    const response = await request(previewApp).get('/api/batches/batch-1/feishu/preview?connectionId=primary').expect(200)
+    const response = await request(await testServers.listen(previewApp)).get('/api/batches/batch-1/feishu/preview?connectionId=primary').expect(200)
 
     expect(response.body).toMatchObject({
       batchId: 'batch-1',
@@ -255,7 +257,7 @@ describe('Expenses API', () => {
       authOverride: { authUserId: 'a-1', username: 'operator', displayName: 'Operator', isPlatformAdmin: false },
     })
 
-    await request(syncApp).post('/api/feishu/identity/native-account/sync').send({ connectionId: 'primary', serialId: '202607200008' }).expect(200)
+    await request(await testServers.listen(syncApp)).post('/api/feishu/identity/native-account/sync').send({ connectionId: 'primary', serialId: '202607200008' }).expect(200)
     expect(syncNativeAccountFromSerial).toHaveBeenCalledWith('202607200008', expect.objectContaining({ authUserId: 'a-1' }), 'primary')
   })
 
@@ -268,9 +270,9 @@ describe('Expenses API', () => {
       authOverride: { authUserId: 'a-1', username: 'operator', displayName: 'Operator', isPlatformAdmin: false },
     })
 
-    await request(settingApp).get('/api/feishu/receipt-account').expect(200, { setting: { value: '户名：\n收款人账号：\n收款人账号开户行：', configured: false, updatedAt: '' } })
+    await request(await testServers.listen(settingApp)).get('/api/feishu/receipt-account').expect(200, { setting: { value: '户名：\n收款人账号：\n收款人账号开户行：', configured: false, updatedAt: '' } })
     const value = '户名：张三\n收款人账号：622200\n收款人账号开户行：中国工商银行'
-    await request(settingApp).patch('/api/feishu/receipt-account').send({ value }).expect(200)
+    await request(await testServers.listen(settingApp)).patch('/api/feishu/receipt-account').send({ value }).expect(200)
 
     expect(receiptAccountSetting).toHaveBeenCalledWith(expect.objectContaining({ authUserId: 'a-1' }))
     expect(updateReceiptAccountSetting).toHaveBeenCalledWith(value, expect.objectContaining({ authUserId: 'a-1' }))
@@ -285,8 +287,8 @@ describe('Expenses API', () => {
       authOverride: { authUserId: 'a-1', username: 'operator', displayName: 'Operator', isPlatformAdmin: false },
     })
 
-    await request(setupApp).get('/api/feishu/setup-status').expect(200, { ready: false, connectionConfigured: true, identityConfigured: false, receiptAccountConfigured: false, identity: null, receiptAccountUpdatedAt: '' })
-    await request(setupApp).get('/api/batches').expect(409, { message: '请先绑定飞书账号后再使用报销工作台' })
+    await request(await testServers.listen(setupApp)).get('/api/feishu/setup-status').expect(200, { ready: false, connectionConfigured: true, identityConfigured: false, receiptAccountConfigured: false, identity: null, receiptAccountUpdatedAt: '' })
+    await request(await testServers.listen(setupApp)).get('/api/batches').expect(409, { message: '请先绑定飞书账号后再使用报销工作台' })
     expect(setupStatus).toHaveBeenCalledWith(expect.objectContaining({ authUserId: 'a-1' }))
     expect(assertUserSetupReady).toHaveBeenCalledWith(expect.objectContaining({ authUserId: 'a-1' }))
   })
@@ -445,7 +447,7 @@ describe('Expenses API', () => {
   })
 
   it('re-recognizes legacy electronic PDFs without overwriting a manually maintained amount', async () => {
-    const api = request(app())
+    const api = request(await testServers.listen(app()))
     const batchId = (await api.post('/api/batches').send({ title: '旧批次' }).expect(201)).body.batch.id as string
     const uploaded = await api.post(`/api/batches/${batchId}/items`)
       .attach('files', await chinesePdf('交通运输服务 价税合计（大写） 伍拾玖元壹角贰分 （小写）¥59.12'), '享道电子发票.pdf')
@@ -472,7 +474,7 @@ describe('Expenses API', () => {
       authOverride: { authUserId: 'a-1', username: 'operator', displayName: 'Operator', isPlatformAdmin: true },
       ocrPage: async () => recognizedText,
     })
-    const api = request(reviewApp)
+    const api = request(await testServers.listen(reviewApp))
     const batchId = (await api.post('/api/batches').send({ title: '提交前复核' }).expect(201)).body.batch.id as string
     const invoiceImage = await sharp({ create: { width: 1200, height: 800, channels: 3, background: '#fff' } }).png().toBuffer()
     const uploaded = await api.post(`/api/batches/${batchId}/items`)
@@ -500,15 +502,15 @@ describe('Expenses API', () => {
   })
 
   it('exposes the system PDF export setting only to platform administrators', async () => {
-    const normalApi = request(app('a-1', false))
+    const normalApi = request(await testServers.listen(app('a-1', false)))
     await normalApi.get('/api/settings/pdf-export').expect(403, { message: '仅平台管理员可以查看 PDF 导出设置' })
     await normalApi.patch('/api/settings/pdf-export').send({}).expect(403, { message: '仅平台管理员可以修改 PDF 导出设置' })
 
-    const adminApi = request(createApp(repository, {
+    const adminApi = request(await testServers.listen(createApp(repository, {
       storageDir: join(directory, 'uploads'),
       authOverride: { authUserId: 'admin-1', username: 'admin', displayName: 'Administrator', isPlatformAdmin: true },
       ocrPage: async () => '',
-    }))
+    })))
     await adminApi.get('/api/settings/pdf-export').expect(200, {
       can_manage: true,
       config: { separator: '/', fields: ['sequence', 'filename', 'category', 'amount'] },
@@ -537,7 +539,7 @@ describe('Expenses API', () => {
   })
 
   it('allows ordinary users to use their own workbench but denies shared rule administration', async () => {
-    const ordinaryApi = request(app('ordinary-1', false))
+    const ordinaryApi = request(await testServers.listen(app('ordinary-1', false)))
 
     await ordinaryApi.post('/api/batches').send({ title: '本人报销' }).expect(201)
     await ordinaryApi.get('/api/rules/state').expect(200)
@@ -564,7 +566,7 @@ describe('Expenses API', () => {
       authOverride: { authUserId: 'a-1', username: 'operator', displayName: 'Operator', isPlatformAdmin: false },
       ocrPage: async () => ocrText,
     })
-    const api = request(imageApp)
+    const api = request(await testServers.listen(imageApp))
     const batchId = (await api.post('/api/batches').send({ title: '出租车票图片' }).expect(201)).body.batch.id as string
     const firstImage = await sharp({ create: { width: 640, height: 320, channels: 3, background: '#ffffff' } }).withMetadata({ orientation: 6 }).jpeg().toBuffer()
     const secondImage = await sharp({ create: { width: 320, height: 640, channels: 3, background: '#eeeeee' } }).png().toBuffer()
@@ -606,7 +608,7 @@ describe('Expenses API', () => {
       authOverride: { authUserId: 'a-1', username: 'operator', displayName: 'Operator', isPlatformAdmin: false },
       ocrPage: async () => '车费发票',
     })
-    const hashApi = request(hashOnlyApp)
+    const hashApi = request(await testServers.listen(hashOnlyApp))
     const hashBatchId = (await hashApi.post('/api/batches').send({ title: '文件哈希查重' }).expect(201)).body.batch.id as string
     const hashOriginal = await hashApi.post(`/api/batches/${hashBatchId}/items`).attach('files', firstImage, '纸票原件.jpg').expect(201)
     const hashDuplicate = await hashApi.post(`/api/batches/${hashBatchId}/items`).attach('files', firstImage, '纸票副本.jpg').expect(201)
@@ -628,7 +630,7 @@ describe('Expenses API', () => {
       authOverride: { authUserId: 'a-1', username: 'operator', displayName: 'Operator', isPlatformAdmin: false },
       ocrPage: async () => railwayOcrText,
     })
-    const api = request(railwayApp)
+    const api = request(await testServers.listen(railwayApp))
     const batchId = (await api.post('/api/batches').send({ title: '12306 铁路客票' }).expect(201)).body.batch.id as string
     const ticketImage = await sharp({ create: { width: 1566, height: 1030, channels: 3, background: '#d8f5fb' } }).png().toBuffer()
 
@@ -652,7 +654,7 @@ describe('Expenses API', () => {
   })
 
   it('uploads a Foxit GBK railway PDF as travel with its exact fare', async () => {
-    const api = request(app())
+    const api = request(await testServers.listen(app()))
     const batchId = (await api.post('/api/batches').send({ title: 'Foxit 铁路客票' }).expect(201)).body.batch.id as string
 
     const uploaded = await api.post(`/api/batches/${batchId}/items`)
@@ -679,7 +681,7 @@ describe('Expenses API', () => {
       ocrPage: async () => '',
       renderPdfPreview,
     })
-    const api = request(railwayApp)
+    const api = request(await testServers.listen(railwayApp))
     const batchId = (await api.post('/api/batches').send({ title: '铁路票据预览' }).expect(201)).body.batch.id as string
     const uploaded = await api.post(`/api/batches/${batchId}/items`)
       .attach('files', await chinesePdf('办公用品 价税合计 261.00'), '普通电子发票.pdf')
@@ -699,11 +701,11 @@ describe('Expenses API', () => {
 
   it('retains automatically detected itineraries as separate batch attachments', async () => {
     const storageDir = join(directory, 'uploads')
-    const api = request(createApp(repository, {
+    const api = request(await testServers.listen(createApp(repository, {
       storageDir,
       authOverride: { authUserId: 'a-1', username: 'operator', displayName: 'Operator', isPlatformAdmin: false },
       ocrPage: async () => '',
-    }))
+    })))
     const batchId = (await api.post('/api/batches').send({ title: '自动剔除行程单' }).expect(201)).body.batch.id as string
 
     const mixed = await api.post(`/api/batches/${batchId}/items`)
@@ -767,7 +769,7 @@ describe('Expenses API', () => {
       removeStoredBatchFiles,
       authOverride: { authUserId: 'a-1', username: 'operator', displayName: 'Operator', isPlatformAdmin: false },
     })
-    const api = request(attachmentApp)
+    const api = request(await testServers.listen(attachmentApp))
     const batchId = (await api.post('/api/batches').send({ title: '独立行程单附件' }).expect(201)).body.batch.id as string
     const uploaded = await api.post(`/api/batches/${batchId}/attachments`)
       .attach('files', await chinesePdf('出租车票行程单'), '出租车票行程单.pdf')
@@ -779,8 +781,8 @@ describe('Expenses API', () => {
     ])
     expect(uploaded.body.attachments[0]).not.toHaveProperty('stored_path')
     await api.get(`/api/batches/${batchId}/attachments/${attachment.id}/file`).expect('content-type', /application\/pdf/).expect(200)
-    await request(app('a-2')).get(`/api/batches/${batchId}/attachments/${attachment.id}/file`).expect(404, { message: '未找到该行程单附件' })
-    await request(app('a-2')).delete(`/api/batches/${batchId}/attachments/${attachment.id}`).expect(404, { message: '未找到该批次' })
+    await request(await testServers.listen(app('a-2'))).get(`/api/batches/${batchId}/attachments/${attachment.id}/file`).expect(404, { message: '未找到该行程单附件' })
+    await request(await testServers.listen(app('a-2'))).delete(`/api/batches/${batchId}/attachments/${attachment.id}`).expect(404, { message: '未找到该批次' })
 
     await api.delete(`/api/batches/${batchId}/attachments/${attachment.id}`).expect(500)
     expect((await api.get(`/api/batches/${batchId}`).expect(200)).body.attachments).toContainEqual(expect.objectContaining({ id: attachment.id, status: 'deleting' }))
@@ -789,7 +791,7 @@ describe('Expenses API', () => {
   })
 
   it('assigns one upload to an explicitly selected active category without affecting later uploads', async () => {
-    const api = request(app())
+    const api = request(await testServers.listen(app()))
     await api.put('/api/rules/item-types').send({ key: 'Upload category test', default_category: '快递费', keywords: ['UPLOAD-CATEGORY-TEST'] }).expect(200)
     const batchId = (await api.post('/api/batches').send({ title: '指定本次上传分类' }).expect(201)).body.batch.id as string
 
@@ -826,19 +828,19 @@ describe('Expenses API', () => {
   })
 
   it('requires PassAuth and recovers browser navigation', async () => {
-    await request(createApp(repository, { platformAuthMode: 'required' })).get('/api/rules/state').expect(401, { message: '请先登录 PassAuth' })
-    const response = await request(createApp(repository, { platformAuthMode: 'required' })).get('/api/rules/state').set('Accept', 'text/html').expect(302)
+    await request(await testServers.listen(createApp(repository, { platformAuthMode: 'required' }))).get('/api/rules/state').expect(401, { message: '请先登录 PassAuth' })
+    const response = await request(await testServers.listen(createApp(repository, { platformAuthMode: 'required' }))).get('/api/rules/state').set('Accept', 'text/html').expect(302)
     expect(response.headers.location).toBe('/trada/login?next=%2Ftrada%2Fexpenses%2F')
   })
 
   it('returns the standard unauthenticated JSON for an invalid PassAuth session cookie', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ message: '请先登录 PassAuth' }), { status: 401 })))
-    const response = await request(createApp(repository, {
+    const response = await request(await testServers.listen(createApp(repository, {
       platformAuthMode: 'required',
       platformAuthVerifyUrl: 'http://passauth.test',
       internalPlatformToken: 'internal-token',
       platformSessionCookieName: 'passauth_test',
-    }))
+    })))
       .get('/api/rules/state')
       .set('Cookie', 'passauth_test=deadbeef')
       .expect(401, { message: '请先登录 PassAuth' })
@@ -848,12 +850,12 @@ describe('Expenses API', () => {
 
   it('rejects a PassAuth session without a Expenses grant', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ message: '请先修改临时密码' }), { status: 403 })))
-    await request(createApp(repository, {
+    await request(await testServers.listen(createApp(repository, {
       platformAuthMode: 'required',
       platformAuthVerifyUrl: 'http://passauth.test',
       internalPlatformToken: 'internal-token',
       platformSessionCookieName: 'passauth_test',
-    }))
+    })))
       .get('/api/rules/state')
       .set('Cookie', 'passauth_test=temporary-password-session')
       .expect(403, { message: '当前账号无权访问该模块' })
@@ -871,12 +873,12 @@ describe('Expenses API', () => {
     }), { status: 200, headers: { 'content-type': 'application/json' } }))
     vi.stubGlobal('fetch', fetchMock)
 
-    await request(createApp(repository, {
+    await request(await testServers.listen(createApp(repository, {
       platformAuthMode: 'required',
       platformAuthVerifyUrl: 'http://passauth.test',
       platformSessionCookieName: 'passauth_test',
       storageDir: join(directory, 'uploads'),
-    }))
+    })))
       .get('/api/rules/state')
       .set('Cookie', 'passauth_test=granted-session')
       .expect(200)
@@ -889,12 +891,12 @@ describe('Expenses API', () => {
       throw new Error('upstream unavailable')
     }))
     const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
-    await request(createApp(repository, {
+    await request(await testServers.listen(createApp(repository, {
       platformAuthMode: 'required',
       platformAuthVerifyUrl: 'http://passauth.test',
       internalPlatformToken: 'internal-token',
       platformSessionCookieName: 'passauth_test',
-    }))
+    })))
       .get('/api/rules/state')
       .set('Cookie', 'passauth_test=session-token')
       .expect(502, { message: 'PassAuth 模块访问校验失败' })
@@ -903,7 +905,7 @@ describe('Expenses API', () => {
   })
 
   it('saves keyword-free categories, validates, exports/imports, tests, and audits custom rules', async () => {
-    const api = request(app())
+    const api = request(await testServers.listen(app()))
     await api.put('/api/rules/categories').send({ name: '自定义费用', form: '费用报销', note: 'note' }).expect(200)
     const state = await api.get('/api/rules/state').expect(200)
     expect(state.body.categories).toContainEqual(expect.objectContaining({ name: '自定义费用', is_custom: true }))
@@ -929,11 +931,11 @@ describe('Expenses API', () => {
 
   it('tests rules from PDF contents instead of trusting the uploaded filename', async () => {
     const ocrPage = vi.fn(async () => 'OCR should not run')
-    const api = request(createApp(repository, {
+    const api = request(await testServers.listen(createApp(repository, {
       storageDir: join(directory, 'uploads'),
       authOverride: { authUserId: 'a-1', username: 'operator', displayName: 'Operator', isPlatformAdmin: true },
       ocrPage,
-    }))
+    })))
     const tested = await api.post('/api/rules/test')
       .attach('file', await chinesePdf('电子发票 项目名称 餐饮服务'), '乱码_9f0a7b.pdf')
       .expect(200)
@@ -953,7 +955,7 @@ describe('Expenses API', () => {
       authOverride: { authUserId: 'a-1', username: 'operator', displayName: 'Operator', isPlatformAdmin: true },
       ocrPage,
     })
-    const tested = await request(overlayApp).post('/api/rules/test')
+    const tested = await request(await testServers.listen(overlayApp)).post('/api/rules/test')
       .attach('file', await directOverlayPdf('电子发票 项目名称 *餐饮服务*餐费 662.26 价税合计 ￥702.00'), '覆盖流发票.pdf')
       .expect(200)
 
@@ -983,7 +985,7 @@ describe('Expenses API', () => {
       '开票人：',
     ].join('\n')
 
-    const tested = await request(ocrApp).post('/api/rules/test')
+    const tested = await request(await testServers.listen(ocrApp)).post('/api/rules/test')
       .attach('file', await chinesePdf(headerOnly), '明细文本丢失.pdf')
       .expect(200)
 
@@ -1001,7 +1003,7 @@ describe('Expenses API', () => {
       authOverride: { authUserId: 'a-1', username: 'operator', displayName: 'Operator', isPlatformAdmin: true },
       ocrPage,
     })
-    const api = request(ocrApp)
+    const api = request(await testServers.listen(ocrApp))
     const imageOnlyPdf = await pdf()
 
     const tested = await api.post('/api/rules/test').attach('file', imageOnlyPdf, '随机乱码.pdf').expect(200)
@@ -1028,22 +1030,22 @@ describe('Expenses API', () => {
   })
 
   it('validates rule-test PDF uploads and reports OCR service failures honestly', async () => {
-    const api = request(app())
+    const api = request(await testServers.listen(app()))
     await api.post('/api/rules/test').expect(400, { message: '请选择一个 PDF 文件' })
     await api.post('/api/rules/test').attach('file', Buffer.from('not a pdf'), 'bad.pdf').expect(400, { message: '文件不是有效 PDF：bad.pdf' })
     await api.post('/api/rules/test').attach('file', await pdf('invoice text'), 'one.pdf').attach('file', await pdf('invoice text'), 'two.pdf').expect(400, { message: '上传文件超过限制或格式无效' })
     await api.post('/api/rules/test').attach('file', Buffer.alloc(15 * 1024 * 1024 + 1), 'large.pdf').expect(400, { message: '上传文件超过限制或格式无效' })
 
-    const failingApi = request(createApp(repository, {
+    const failingApi = request(await testServers.listen(createApp(repository, {
       storageDir: join(directory, 'uploads'),
       authOverride: { authUserId: 'a-1', username: 'operator', displayName: 'Operator', isPlatformAdmin: true },
       ocrPage: async () => { throw new Error('worker failed') },
-    }))
+    })))
     await failingApi.post('/api/rules/test').attach('file', await pdf(), 'scan.pdf').expect(503, { message: 'OCR 服务暂时不可用，请稍后重试。' })
   })
 
   it('automatically classifies into a user-created category folder', async () => {
-    const api = request(app())
+    const api = request(await testServers.listen(app()))
     await api.put('/api/rules/categories').send({ name: '客户活动', form: '费用报销' }).expect(200)
 
     const tested = await api.post('/api/rules/test').attach('file', await chinesePdf('客户活动'), 'activity.pdf').expect(200)
@@ -1058,7 +1060,7 @@ describe('Expenses API', () => {
   })
 
   it('keeps a renamed built-in category in the existing rule flow instead of treating it as a user folder', async () => {
-    const api = request(app())
+    const api = request(await testServers.listen(app()))
     await api.put('/api/rules/categories').send({ original_name: '招待费', name: '业务接待', form: '费用报销' }).expect(200)
 
     const tested = await api.post('/api/rules/test').attach('file', await chinesePdf('客户接待 住宿'), 'hotel.pdf').expect(200)
@@ -1073,12 +1075,12 @@ describe('Expenses API', () => {
     legacy.close()
     repository = createRepository({ sqlitePath })
 
-    const tested = await request(app()).post('/api/rules/test').attach('file', await chinesePdf('客户接待 住宿 旧商务接待'), 'hotel.pdf').expect(200)
+    const tested = await request(await testServers.listen(app())).post('/api/rules/test').attach('file', await chinesePdf('客户接待 住宿 旧商务接待'), 'hotel.pdf').expect(200)
     expect(tested.body.result).toMatchObject({ category: '招待费', reason: '业务用途关键词已确定分类：客户、接待' })
   })
 
   it('imports legacy category keywords as custom item types', async () => {
-    const api = request(app())
+    const api = request(await testServers.listen(app()))
     await api.post('/api/rules/import').send({
       categories: [{ name: '旧版分类', form: '费用报销', keywords: ['旧版关键词'], required_attachments: [] }],
     }).expect(200)
@@ -1089,11 +1091,11 @@ describe('Expenses API', () => {
 
   it('rejects imports with an excessive number of custom category folders', async () => {
     const categories = Array.from({ length: 501 }, (_, index) => ({ name: `自定义分类-${index}`, form: '费用报销' }))
-    await request(app()).post('/api/rules/import').send({ categories }).expect(400, { message: '规则分类最多 500 个。' })
+    await request(await testServers.listen(app())).post('/api/rules/import').send({ categories }).expect(400, { message: '规则分类最多 500 个。' })
   })
 
   it('round-trips exported bundled keyword-suppression overrides', async () => {
-    const api = request(app())
+    const api = request(await testServers.listen(app()))
     await api.post('/api/rules/import').send({
       categories: [{ name: '快递费', original_name: '快递费', form: '费用报销', keywords: ['内部快递专用'], required_attachments: [] }],
     }).expect(200)
@@ -1105,7 +1107,7 @@ describe('Expenses API', () => {
   })
 
   it('never exposes stored PDF paths in batch API responses', async () => {
-    const api = request(app())
+    const api = request(await testServers.listen(app()))
     const batchId = (await api.post('/api/batches').send({ title: '路径隔离' }).expect(201)).body.batch.id as string
     const uploaded = await api.post(`/api/batches/${batchId}/items`).attach('files', await pdf('courier'), 'courier.pdf').expect(201)
     const itemId = uploaded.body.items[0].id as string
@@ -1122,7 +1124,7 @@ describe('Expenses API', () => {
   })
 
   it('bulk reclassifies automatic and pending invoices in one owned-batch transaction', async () => {
-    const api = request(app())
+    const api = request(await testServers.listen(app()))
     await api.put('/api/rules/item-types').send({ key: 'Bulk taxi item', default_category: '交通费', keywords: ['BULKTAXI'] }).expect(200)
     const batchId = (await api.post('/api/batches').send({ title: '批量归类' }).expect(201)).body.batch.id as string
     const uploaded = await api.post(`/api/batches/${batchId}/items`)
@@ -1152,7 +1154,7 @@ describe('Expenses API', () => {
   })
 
   it('does not expose restore-default rule endpoints', async () => {
-    const api = request(app())
+    const api = request(await testServers.listen(app()))
     await api.put('/api/rules/categories').send({
       name: '通讯费',
       original_name: '通讯费',
@@ -1167,7 +1169,7 @@ describe('Expenses API', () => {
   })
 
   it('creates, moves, deletes, and protects item types', async () => {
-    const api = request(app())
+    const api = request(await testServers.listen(app()))
     const created = await api.put('/api/rules/item-types').send({ key: '自定义开票项目', default_category: '其他', keywords: '甲，乙、甲\n 丙', context_sensitive: true, note: 'note' }).expect(200)
     expect(created.body.item_type).toMatchObject({ key: '自定义开票项目', default_category: '其他', keywords: ['甲', '乙', '丙'], context_sensitive: true })
     expect((await api.get('/api/rules/state').expect(200)).body.item_types).toContainEqual(expect.objectContaining({ key: '自定义开票项目', is_custom: true, overridden: false }))
@@ -1189,7 +1191,7 @@ describe('Expenses API', () => {
   })
 
   it('edits and re-imports a bundled item type whose key contains a slash', async () => {
-    const api = request(app())
+    const api = request(await testServers.listen(app()))
     const key = '市内出行/网约车'
     const bundled = (await api.get('/api/rules/state').expect(200)).body.item_types.find((itemType: { key: string }) => itemType.key === key)
     expect(bundled).toBeDefined()
@@ -1211,7 +1213,7 @@ describe('Expenses API', () => {
   })
 
   it.each(['100%费用', 'A%20B'])('deletes a custom category containing literal percent text: %s', async (name) => {
-    const api = request(app())
+    const api = request(await testServers.listen(app()))
     await api.put('/api/rules/categories').send({ name, form: '费用报销' }).expect(200)
     await api.delete(`/api/rules/categories/${encodeURIComponent(name)}`).expect(200, { deleted: name })
     const state = await api.get('/api/rules/state').expect(200)
@@ -1219,14 +1221,14 @@ describe('Expenses API', () => {
   })
 
   it('blocks category deletion while effective item types still use it', async () => {
-    const api = request(app())
+    const api = request(await testServers.listen(app()))
     await api.put('/api/rules/categories').send({ name: '待删分类', form: '费用报销' }).expect(200)
     await api.put('/api/rules/item-types').send({ key: '待删项目', default_category: '待删分类', keywords: ['待删关键词'] }).expect(200)
     await api.delete(`/api/rules/categories/${encodeURIComponent('待删分类')}`).expect(400, { message: '该分类下还有 1 个开票项目，请先将它们拖到其他分类后再删除。' })
   })
 
   it('cascades category renames to custom and built-in item types', async () => {
-    const api = request(app())
+    const api = request(await testServers.listen(app()))
     await api.put('/api/rules/categories').send({ name: '旧分类', form: '费用报销' }).expect(200)
     await api.put('/api/rules/item-types').send({ key: '自定义项目', default_category: '旧分类', keywords: ['自定义关键词'] }).expect(200)
     await api.patch(`/api/rules/item-types/${encodeURIComponent('快递费')}/category`).send({ default_category: '旧分类' }).expect(200)
@@ -1240,7 +1242,7 @@ describe('Expenses API', () => {
   })
 
   it('creates an item type override when directly renaming an existing category', async () => {
-    const api = request(app())
+    const api = request(await testServers.listen(app()))
     await api.put('/api/rules/categories').send({ original_name: '快递费', name: '物流费', form: '费用报销' }).expect(200)
     const state = await api.get('/api/rules/state').expect(200)
     expect(state.body.categories).toContainEqual(expect.objectContaining({ name: '物流费', is_custom: false, overridden: true }))
@@ -1255,15 +1257,15 @@ describe('Expenses API', () => {
     legacy.close()
     repository = createRepository({ sqlitePath })
 
-    let api = request(app())
+    let api = request(await testServers.listen(app()))
     await api.put('/api/rules/item-types').send({ original_key: '历史分类', key: '第一次改名', default_category: '历史分类', keywords: ['历史关键词'] }).expect(200)
     repository.close(); repository = createRepository({ sqlitePath })
 
-    api = request(app())
+    api = request(await testServers.listen(app()))
     await api.put('/api/rules/item-types').send({ original_key: '第一次改名', key: '第二次改名', default_category: '历史分类', keywords: ['历史关键词'] }).expect(200)
     repository.close(); repository = createRepository({ sqlitePath })
 
-    api = request(app())
+    api = request(await testServers.listen(app()))
     const custom = JSON.parse((await api.get('/api/rules/export/current').expect(200)).text)
     const effective = JSON.parse((await api.get('/api/rules/export/effective').expect(200)).text)
     expect(custom.item_types.filter((itemType: { key: string }) => itemType.key === '第二次改名')).toEqual([expect.objectContaining({ key: '第二次改名', default_category: '历史分类' })])
@@ -1271,7 +1273,7 @@ describe('Expenses API', () => {
   })
 
   it('rejects an import that would orphan an item type and round-trips custom item types', async () => {
-    const api = request(app())
+    const api = request(await testServers.listen(app()))
     await api.put('/api/rules/categories').send({ name: '导入分类', form: '费用报销' }).expect(200)
     await api.put('/api/rules/item-types').send({ key: '导入项目', default_category: '导入分类', keywords: ['导入关键词'], note: '备份' }).expect(200)
     await api.post('/api/rules/import').send({ categories: [], item_types: [{ key: '导入项目', default_category: '导入分类', keywords: ['导入关键词'], context_sensitive: false, note: '备份' }] }).expect(400, { message: '导入后以下开票项目没有有效默认分类：导入项目（导入分类）' })
@@ -1286,7 +1288,7 @@ describe('Expenses API', () => {
   })
 
   it('persists validated context targets for custom item types, including updates and category renames', async () => {
-    const api = request(app())
+    const api = request(await testServers.listen(app()))
     const saved = await api.put('/api/rules/item-types').send({
       key: '自定义用途项目',
       default_category: '招待费',
@@ -1321,8 +1323,8 @@ describe('Expenses API', () => {
   })
 
   it('keeps batch audit entries out of the shared audit history for every actor', async () => {
-    const firstActor = request(app('a-1'))
-    const secondActor = request(app('a-2'))
+    const firstActor = request(await testServers.listen(app('a-1')))
+    const secondActor = request(await testServers.listen(app('a-2')))
     await firstActor.put('/api/rules/categories').send({ name: '共享规则分类', form: '费用报销' }).expect(200)
     await firstActor.post('/api/batches').send({ title: '甲方私有批次' }).expect(201)
     await secondActor.post('/api/batches').send({ title: '乙方私有批次' }).expect(201)
@@ -1337,17 +1339,17 @@ describe('Expenses API', () => {
   })
 
   it('returns actionable guidance when an account already retains three batches', async () => {
-    const api = request(app('limited-account'))
+    const api = request(await testServers.listen(app('limited-account')))
     for (let index = 0; index < 3; index += 1) await api.post('/api/batches').send({ title: `批次 ${index + 1}` }).expect(201)
 
     await api.post('/api/batches').send({ title: '第 4 个批次' }).expect(409, {
       message: '每个账号最多保留 3 个报销批次。请在报销工作台左侧的“切换报销批次”中删除旧批次后再试。',
     })
-    await request(app('another-account')).post('/api/batches').send({ title: '另一个账号的批次' }).expect(201)
+    await request(await testServers.listen(app('another-account'))).post('/api/batches').send({ title: '另一个账号的批次' }).expect(201)
   })
 
   it('applies the shared audit action filter before its row limit', async () => {
-    const api = request(app())
+    const api = request(await testServers.listen(app()))
     await api.put('/api/rules/categories').send({ name: '不会被批次淹没的规则', form: '费用报销' }).expect(200)
     for (let index = 0; index < 205; index += 1) repository.createBatch(`批次 ${index}`, { authUserId: `batch-audit-${index}`, displayName: 'Operator' })
     expect((await api.get('/api/audit').expect(200)).body.audit).toContainEqual(expect.objectContaining({ action: 'category_saved', categoryName: '不会被批次淹没的规则' }))
@@ -1360,7 +1362,7 @@ describe('Expenses API', () => {
   })
 
   it('rejects an oversized batch file without leaving a disk-upload temporary file', async () => {
-    const api = request(app())
+    const api = request(await testServers.listen(app()))
     const batchId = (await api.post('/api/batches').send({ title: '超大文件' }).expect(201)).body.batch.id as string
 
     await api.post(`/api/batches/${batchId}/items`)
@@ -1377,7 +1379,7 @@ describe('Expenses API', () => {
     streamingApp.post('/api/batches/:id/items', (request, response, next) => upload.array('files', 100)(request, response, (error) => error ? next(error) : response.status(201).end()))
     streamingApp.use((error: unknown, _request: express.Request, response: express.Response, next: express.NextFunction) => { void next; response.status(error instanceof Error ? 400 : 500).json({ message: error instanceof Error ? error.message : '失败' }) })
 
-    await request(streamingApp).post('/api/batches/test/items')
+    await request(await testServers.listen(streamingApp)).post('/api/batches/test/items')
       .attach('files', Buffer.alloc(700), 'first.pdf')
       .attach('files', Buffer.alloc(700), 'second.pdf')
       .expect(400, { message: '本次上传总大小超过 48 MiB，请拆分为多次上传。' })
@@ -1388,7 +1390,7 @@ describe('Expenses API', () => {
   })
 
   it('rejects invalid PDFs before persisting batch items', async () => {
-    const api = request(app())
+    const api = request(await testServers.listen(app()))
     const batchId = (await api.post('/api/batches').send({ title: '无效 PDF' }).expect(201)).body.batch.id as string
     await api.post(`/api/batches/${batchId}/items`).attach('files', Buffer.from('not a pdf'), 'broken.pdf').expect(400, { message: '文件不是有效 PDF：broken.pdf' })
     expect((await api.get(`/api/batches/${batchId}`).expect(200)).body).toMatchObject({ items: [], exceptions: [] })
@@ -1396,8 +1398,8 @@ describe('Expenses API', () => {
   })
 
   it('lists only the caller-owned batch summaries and returns their full detail', async () => {
-    const first = request(app('a-1'))
-    const second = request(app('a-2'))
+    const first = request(await testServers.listen(app('a-1')))
+    const second = request(await testServers.listen(app('a-2')))
     const batchId = (await first.post('/api/batches').send({ title: '我的批次' }).expect(201)).body.batch.id as string
     const listed = await first.get('/api/batches').expect(200)
     expect(listed.body).toEqual({ batches: [expect.objectContaining({ id: batchId, title: '我的批次', status: 'draft', item_count: 0 })] })
@@ -1407,8 +1409,8 @@ describe('Expenses API', () => {
   })
 
   it('lets only the owner delete a batch, removes its stored files, and records a redacted audit entry', async () => {
-    const owner = request(app('a-1'))
-    const other = request(app('a-2'))
+    const owner = request(await testServers.listen(app('a-1')))
+    const other = request(await testServers.listen(app('a-2')))
     const batchId = (await owner.post('/api/batches').send({ title: '敏感批次名称' }).expect(201)).body.batch.id as string
     await owner.post(`/api/batches/${batchId}/items`).attach('files', await pdf('courier'), 'courier.pdf').expect(201)
     const batchDir = join(directory, 'uploads', batchId)
@@ -1422,8 +1424,8 @@ describe('Expenses API', () => {
   })
 
   it('lets only the owner delete one invoice and removes its stored PDF', async () => {
-    const owner = request(app('a-1'))
-    const other = request(app('a-2'))
+    const owner = request(await testServers.listen(app('a-1')))
+    const other = request(await testServers.listen(app('a-2')))
     await owner.put('/api/rules/item-types').send({ key: 'Delete invoice taxi', default_category: '交通费', keywords: ['DELETE_TAXI'] }).expect(200)
     const batchId = (await owner.post('/api/batches').send({ title: '单票删除' }).expect(201)).body.batch.id as string
     const uploaded = await owner.post(`/api/batches/${batchId}/items`)
@@ -1443,7 +1445,7 @@ describe('Expenses API', () => {
   })
 
   it('keeps a failed item deletion retryable and blocks concurrent batch mutations', async () => {
-    const api = request(app())
+    const api = request(await testServers.listen(app()))
     const batchId = (await api.post('/api/batches').send({ title: '单票删除重试' }).expect(201)).body.batch.id as string
     const uploaded = await api.post(`/api/batches/${batchId}/items`).attach('files', await pdf('courier'), 'retry-item.pdf').expect(201)
     const itemId = uploaded.body.items[0].id as string
@@ -1453,7 +1455,7 @@ describe('Expenses API', () => {
       removeStoredBatchFiles: async () => { throw new Error('disk unavailable') },
     })
 
-    await request(failingApp).delete(`/api/batches/${batchId}/items/${itemId}`).expect(500, { message: '服务器内部错误' })
+    await request(await testServers.listen(failingApp)).delete(`/api/batches/${batchId}/items/${itemId}`).expect(500, { message: '服务器内部错误' })
     expect((await api.get(`/api/batches/${batchId}`).expect(200)).body.items).toContainEqual(expect.objectContaining({ id: itemId, classification_status: 'deleting' }))
     await api.patch(`/api/batches/${batchId}/items/${itemId}`).send({ classification_category: '快递费' }).expect(409, { message: '该报销批次有发票正在删除，请稍后重试。' })
     await api.post(`/api/batches/${batchId}/items`).attach('files', await pdf('courier'), 'racing.pdf').expect(409, { message: '该报销批次有发票正在删除，请稍后重试。' })
@@ -1464,7 +1466,7 @@ describe('Expenses API', () => {
   })
 
   it('keeps a failed deletion locked, rejects mutations, and resumes it after a partial cleanup failure', async () => {
-    const api = request(app())
+    const api = request(await testServers.listen(app()))
     const batchId = (await api.post('/api/batches').send({ title: '待重试删除' }).expect(201)).body.batch.id as string
     const uploaded = await api.post(`/api/batches/${batchId}/items`).attach('files', await pdf('courier'), 'retry.pdf').expect(201)
     const failingApp = createApp(repository, {
@@ -1476,7 +1478,7 @@ describe('Expenses API', () => {
       },
     })
 
-    await request(failingApp).delete(`/api/batches/${batchId}`).expect(500, { message: '服务器内部错误' })
+    await request(await testServers.listen(failingApp)).delete(`/api/batches/${batchId}`).expect(500, { message: '服务器内部错误' })
 
     expect((await api.get(`/api/batches/${batchId}`).expect(200)).body).toMatchObject({ batch: { status: 'deleting' }, items: [expect.objectContaining({ id: uploaded.body.items[0].id })] })
     await api.patch(`/api/batches/${batchId}/items/${uploaded.body.items[0].id}`).send({ classification_category: '快递费' }).expect(409, { message: '该报销批次正在删除，请稍后重试。' })
@@ -1485,14 +1487,14 @@ describe('Expenses API', () => {
 
   it('keeps a batch resumably locked when an existing PDF is outside the current storage root', async () => {
     const originalStorageDir = join(directory, 'uploads')
-    const api = request(app())
+    const api = request(await testServers.listen(app()))
     const batchId = (await api.post('/api/batches').send({ title: '旧存储目录' }).expect(201)).body.batch.id as string
     await api.post(`/api/batches/${batchId}/items`).attach('files', await pdf('courier'), 'legacy.pdf').expect(201)
 
-    const movedStorageApp = request(createApp(repository, {
+    const movedStorageApp = request(await testServers.listen(createApp(repository, {
       storageDir: join(directory, 'new-uploads'),
       authOverride: { authUserId: 'a-1', username: 'operator', displayName: 'Operator', isPlatformAdmin: false },
-    }))
+    })))
     await movedStorageApp.delete(`/api/batches/${batchId}`).expect(409, { message: '该报销批次包含当前存储目录外的文件，无法安全删除；请恢复原存储目录后重试。' })
     expect((await api.get(`/api/batches/${batchId}`).expect(200)).body).toMatchObject({ batch: { status: 'deleting' }, items: [expect.objectContaining({ original_filename: 'legacy.pdf' })] })
     expect((await readdir(join(originalStorageDir, batchId))).some((name) => name.endsWith('legacy.pdf'))).toBe(true)
@@ -1501,7 +1503,7 @@ describe('Expenses API', () => {
   })
 
   it('rejects an upload racing a persisted batch-deletion lock without leaving an orphan PDF', async () => {
-    const owner = request(app())
+    const owner = request(await testServers.listen(app()))
     const batchId = (await owner.post('/api/batches').send({ title: '并发删除' }).expect(201)).body.batch.id as string
     await owner.post(`/api/batches/${batchId}/items`).attach('files', await pdf('courier'), 'existing.pdf').expect(201)
     const batchDir = join(directory, 'uploads', batchId)
@@ -1519,7 +1521,7 @@ describe('Expenses API', () => {
       },
     })
 
-    const deletion = request(deletingApp).delete(`/api/batches/${batchId}`).then((response) => response)
+    const deletion = request(await testServers.listen(deletingApp)).delete(`/api/batches/${batchId}`).then((response) => response)
     await cleanupStarted
     await owner.post(`/api/batches/${batchId}/items`).attach('files', await pdf('courier'), 'racing.pdf').expect(409, { message: '该报销批次正在删除，请稍后重试。' })
     const storedFilesWhileDeleting = (await readdir(batchDir)).filter((name) => name.endsWith('.pdf'))
@@ -1532,7 +1534,7 @@ describe('Expenses API', () => {
   })
 
   it('records batch audit summaries using IDs instead of user-controlled titles or filenames', async () => {
-    const api = request(app())
+    const api = request(await testServers.listen(app()))
     const title = '客户甲七月发票'
     const filename = '客户甲-专票-123456.pdf'
     const batchId = (await api.post('/api/batches').send({ title }).expect(201)).body.batch.id as string
@@ -1554,7 +1556,7 @@ describe('Expenses API', () => {
   })
 
   it('holds an export reservation until the PDF response finishes so deletion cannot race its snapshot', async () => {
-    const api = request(app())
+    const api = request(await testServers.listen(app()))
     const batchId = (await api.post('/api/batches').send({ title: '导出删除互斥' }).expect(201)).body.batch.id as string
     const uploaded = await api.post(`/api/batches/${batchId}/items`).attach('files', await pdf('courier'), 'export-race.pdf').expect(201)
     const itemId = uploaded.body.items[0].id as string
@@ -1573,7 +1575,7 @@ describe('Expenses API', () => {
       },
     })
 
-    const exporting = request(racingApp).get(`/api/batches/${batchId}/export.pdf`).then((response) => response)
+    const exporting = request(await testServers.listen(racingApp)).get(`/api/batches/${batchId}/export.pdf`).then((response) => response)
     await sourceRead
     await api.delete(`/api/batches/${batchId}/items/${itemId}`).expect(409, { message: '该报销批次正在导出，请稍后重试。' })
     releaseSourceRead()
@@ -1582,7 +1584,7 @@ describe('Expenses API', () => {
   })
 
   it('truncates only the stored PDF filename component, preserving the original filename in the batch item', async () => {
-    const api = request(app())
+    const api = request(await testServers.listen(app()))
     const batchId = (await api.post('/api/batches').send({ title: '超长文件名' }).expect(201)).body.batch.id as string
     const originalFilename = `${'测'.repeat(100)}.pdf`
     const upload = await api.post(`/api/batches/${batchId}/items`).attach('files', await pdf('courier'), originalFilename).expect(201)
@@ -1594,7 +1596,7 @@ describe('Expenses API', () => {
   })
 
   it('reclassifies existing unclassified invoices immediately after a rule is added', async () => {
-    const api = request(app())
+    const api = request(await testServers.listen(app()))
     const batchId = (await api.post('/api/batches').send({ title: '规则实时更新' }).expect(201)).body.batch.id as string
     const uploaded = await api.post(`/api/batches/${batchId}/items`)
       .attach('files', await chinesePdf('ZZLIVEPAIR 价税合计 ¥48.00'), 'invoice.pdf')
@@ -1611,7 +1613,7 @@ describe('Expenses API', () => {
   })
 
   it('reclassifies existing toll invoices from their PDF field structure after a custom rule is added', async () => {
-    const api = request(app())
+    const api = request(await testServers.listen(app()))
     await api.delete(`/api/rules/item-types/${encodeURIComponent('高速费')}`).expect(200)
     const batchId = (await api.post('/api/batches').send({ title: '通行费结构重算' }).expect(201)).body.batch.id as string
     const uploaded = await api.post(`/api/batches/${batchId}/items`)
@@ -1629,7 +1631,7 @@ describe('Expenses API', () => {
   })
 
   it('reports an honest partial failure when a rule saves but pending-item reclassification fails', async () => {
-    const api = request(app())
+    const api = request(await testServers.listen(app()))
     const batchId = (await api.post('/api/batches').send({ title: '待重算门禁' }).expect(201)).body.batch.id as string
     vi.spyOn(repository, 'reclassifyRuleAffectedInvoices').mockImplementationOnce(() => { throw new Error('sqlite unavailable') })
 
@@ -1641,7 +1643,7 @@ describe('Expenses API', () => {
   })
 
   it('retains full-text item-type evidence for exception defaults beyond the stored text excerpt', async () => {
-    const api = request(app())
+    const api = request(await testServers.listen(app()))
     await api.put('/api/rules/item-types').send({ key: 'Late evidence A', default_category: '快递费', keywords: ['LATE_EVIDENCE_A'] }).expect(200)
     await api.put('/api/rules/item-types').send({ key: 'Late evidence B', default_category: '交通费', keywords: ['LATE_EVIDENCE_B'] }).expect(200)
     const batchId = (await api.post('/api/batches').send({ title: '长文本开票项目' }).expect(201)).body.batch.id as string
@@ -1658,7 +1660,7 @@ describe('Expenses API', () => {
   })
 
   it('blocks exports with open exceptions and returns the exception resolved by manual reclassification', async () => {
-    const api = request(app())
+    const api = request(await testServers.listen(app()))
     const batchId = (await api.post('/api/batches').send({ title: '待审核导出' }).expect(201)).body.batch.id as string
     const uploaded = await api.post(`/api/batches/${batchId}/items`).attach('files', await pdf(), 'unreadable.pdf').expect(201)
     const item = uploaded.body.items[0]
@@ -1673,7 +1675,7 @@ describe('Expenses API', () => {
   })
 
   it('rejects pairing an invoice exception so the invoice remains present for export', async () => {
-    const api = request(app())
+    const api = request(await testServers.listen(app()))
     await api.put('/api/rules/item-types').send({ key: 'Taxi pairing test', default_category: '交通费', keywords: ['TAXI'] }).expect(200)
     const batchId = (await api.post('/api/batches').send({ title: '发票不可配对' }).expect(201)).body.batch.id as string
     const uploaded = await api.post(`/api/batches/${batchId}/items`)
@@ -1691,7 +1693,7 @@ describe('Expenses API', () => {
   })
 
   it('runs the reimbursement workbench upload, exclusion, exception, reorder, export, and ownership flows', async () => {
-    const api = request(app())
+    const api = request(await testServers.listen(app()))
     await api.put('/api/rules/item-types').send({ key: 'Taxi test item', default_category: '交通费', keywords: ['TAXI'] }).expect(200)
     const created = await api.post('/api/batches').send({ title: '七月报销' }).expect(201)
     const batchId = created.body.batch.id as string
@@ -1714,13 +1716,13 @@ describe('Expenses API', () => {
 
     const detail = await api.get(`/api/batches/${batchId}`).expect(200)
     expect(detail.body.items).toHaveLength(2)
-    await request(app('a-2')).get(`/api/batches/${batchId}`).expect(404, { message: '未找到该批次' })
+    await request(await testServers.listen(app('a-2'))).get(`/api/batches/${batchId}`).expect(404, { message: '未找到该批次' })
     await api.get(`/api/batches/${batchId}/items/${invoice.id}/file`).expect(200).expect('content-type', /application\/pdf/)
-    await request(app('a-2')).get(`/api/batches/${batchId}/items/${invoice.id}/file`).expect(404, { message: '未找到该发票文件' })
-    await request(app('a-2')).get(`/api/batches/${batchId}/export.xlsx`).expect(404, { message: '未找到该批次' })
-    await request(app('a-2')).get(`/api/batches/${batchId}/export.pdf`).expect(404, { message: '未找到该批次' })
-    await request(app('a-2')).patch(`/api/batches/${batchId}/items/${unreadable.id}`).send({ classification_category: '快递费' }).expect(404, { message: '未找到该批次' })
-    await request(app('a-2')).patch(`/api/batches/${batchId}/items/reorder`).send({ order: detail.body.items.map((item: { id: string }) => item.id) }).expect(404, { message: '未找到该批次' })
+    await request(await testServers.listen(app('a-2'))).get(`/api/batches/${batchId}/items/${invoice.id}/file`).expect(404, { message: '未找到该发票文件' })
+    await request(await testServers.listen(app('a-2'))).get(`/api/batches/${batchId}/export.xlsx`).expect(404, { message: '未找到该批次' })
+    await request(await testServers.listen(app('a-2'))).get(`/api/batches/${batchId}/export.pdf`).expect(404, { message: '未找到该批次' })
+    await request(await testServers.listen(app('a-2'))).patch(`/api/batches/${batchId}/items/${unreadable.id}`).send({ classification_category: '快递费' }).expect(404, { message: '未找到该批次' })
+    await request(await testServers.listen(app('a-2'))).patch(`/api/batches/${batchId}/items/reorder`).send({ order: detail.body.items.map((item: { id: string }) => item.id) }).expect(404, { message: '未找到该批次' })
 
     await api.patch(`/api/batches/${batchId}/items/${unreadable.id}`).send({ amount: 0.009 }).expect(400, { message: '金额最多只能保留两位小数' })
     await api.patch(`/api/batches/${batchId}/items/${unreadable.id}`).send({ classification_category: '快递费', amount: 321.45, reimbursement_person: '王小明', note: '客户资料寄送', confirm_information: true }).expect(200)
@@ -1807,7 +1809,7 @@ describe('Expenses API', () => {
   }, 15_000)
 
   it('protects its internal health endpoint', async () => {
-    await request(app()).get('/internal/platform/health').expect(401)
-    await request(app()).get('/internal/platform/health').set('x-trada-internal-token', 'dev-internal-token').expect(200, { ok: true })
+    await request(await testServers.listen(app())).get('/internal/platform/health').expect(401)
+    await request(await testServers.listen(app())).get('/internal/platform/health').set('x-trada-internal-token', 'dev-internal-token').expect(200, { ok: true })
   })
 })
