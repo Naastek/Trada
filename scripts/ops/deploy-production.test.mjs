@@ -1273,6 +1273,19 @@ test('forward-only schema gate permits traversed inline collection callbacks but
     'export function createRepository(db) { ensureSchema(db) }',
     '',
   ].join('\n')
+  const named = (sql = '') => [
+    'function ensureSchema(db) {',
+    '  db.exec(`create table if not exists users (id text primary key);`)',
+    '  function mapCase(row) {',
+    '    Boolean(row.id)',
+    sql,
+    '  }',
+    '  const batchCases = [{ id: 1 }]',
+    '  batchCases.map(mapCase)',
+    '}',
+    'export function createRepository(db) { ensureSchema(db) }',
+    '',
+  ].filter(Boolean).join('\n')
   try {
     await writeSchemaFixture(previous)
     await writeSchemaFixture(release)
@@ -1290,6 +1303,20 @@ test('forward-only schema gate permits traversed inline collection callbacks but
       path.join(release, 'backend/apps/formdesk/server/repository.ts'),
       safe.replace('Boolean(row.id)', "Boolean(row.id); db.exec('delete from users')"),
     )
+    result = spawnSync(process.execPath, [forwardSchemaScript, previous, release], {
+      cwd: process.cwd(), encoding: 'utf8',
+    })
+    assert.notEqual(result.status, 0)
+    assert.match(result.stderr, /delete|mutation|unsafe|forward/i)
+
+    await writeFile(path.join(previous, 'backend/apps/formdesk/server/repository.ts'), named())
+    await writeFile(path.join(release, 'backend/apps/formdesk/server/repository.ts'), named('    const label = String(row.id); Boolean(label)'))
+    result = spawnSync(process.execPath, [forwardSchemaScript, previous, release], {
+      cwd: process.cwd(), encoding: 'utf8',
+    })
+    assert.equal(result.status, 0, result.stderr)
+
+    await writeFile(path.join(release, 'backend/apps/formdesk/server/repository.ts'), named("    db.exec('delete from users')"))
     result = spawnSync(process.execPath, [forwardSchemaScript, previous, release], {
       cwd: process.cwd(), encoding: 'utf8',
     })
@@ -1952,6 +1979,106 @@ test('forward-only schema gate allows only the exact immutable Seal asset-versio
     })
     assert.notEqual(changedArguments.status, 0)
     assert.match(changedArguments.stderr, /context|mutation|unsafe|forward/i)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('forward-only schema gate allows only the audited Seal Feishu batch backfills, recovery, and repository writes', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'trada-forward-schema-seal-feishu-batch-'))
+  const previous = path.join(root, 'previous')
+  const release = path.join(root, 'release')
+  const statements = {
+    backfillItems: `insert or ignore into seal_feishu_batch_items(batch_id, case_id, attachment_index, completion_status, completed_layers_revision, completed_at, archived_at)
+      select c.feishu_batch_id, c.id,
+             (select count(*) from seal_cases earlier where earlier.feishu_batch_id = c.feishu_batch_id and earlier.rowid < c.rowid) + 1,
+             case when c.status = 'archived' then 'archived' else 'pending' end,
+             case when c.status = 'archived' then c.layers_revision else 0 end,
+             '', c.archived_at
+      from seal_cases c
+      where c.source = 'feishu' and c.feishu_batch_id <> ''`,
+    backfillArchived: `update seal_feishu_approval_batches
+      set archive_status = 'archived', finalization_attempt_id = '',
+          finalized_at = case when finalized_at <> '' then finalized_at else coalesce((select max(c.archived_at) from seal_cases c where c.feishu_batch_id = seal_feishu_approval_batches.id), '') end,
+          updated_at = ?
+      where archive_status <> 'archived'
+        and exists(select 1 from seal_cases c where c.feishu_batch_id = seal_feishu_approval_batches.id)
+        and not exists(select 1 from seal_cases c where c.feishu_batch_id = seal_feishu_approval_batches.id and c.status <> 'archived')`,
+    recover: "update seal_feishu_approval_batches set archive_status = 'active', finalization_attempt_id = '', updated_at = ? where id = ? and archive_status = 'finalizing'",
+    setLayers: 'update seal_cases set layers_json = ?, layers_revision = layers_revision + 1, updated_at = ? where id = ?',
+    invalidate: "update seal_feishu_batch_items set completion_status = 'pending', completed_layers_revision = 0, completed_at = '' where batch_id = ? and case_id = ?",
+    complete: "update seal_feishu_batch_items set completion_status = 'completed', completed_layers_revision = ?, completed_at = ? where batch_id = ? and case_id = ?",
+    claim: "update seal_feishu_approval_batches set archive_status = 'finalizing', finalization_attempt_id = ?, updated_at = ? where id = ?",
+    archiveCase: "update seal_cases set archived_pdf_path = ?, status = 'archived', archived_at = ?, updated_at = ? where id = ?",
+    archiveItem: "update seal_feishu_batch_items set completion_status = 'archived', archived_at = ? where batch_id = ? and case_id = ?",
+    archiveBatch: "update seal_feishu_approval_batches set archive_status = 'archived', finalization_attempt_id = '', finalized_at = ?, updated_at = ? where id = ?",
+    release: "update seal_feishu_approval_batches set archive_status = 'active', finalization_attempt_id = '', updated_at = ? where id = ? and archive_status = 'finalizing' and finalization_attempt_id = ?",
+  }
+  const source = ({
+    objectVariableName = 'repositoryApi',
+    setLayersName = 'setLayers',
+    recoveryCaseId = 'item.id',
+    extraComplete = false,
+  } = {}) => [
+    'function ensureSchema(db) {',
+    '  db.exec(`create table if not exists seal_cases (id text primary key);`)',
+    `  db.prepare(${JSON.stringify(statements.backfillItems)}).run()`,
+    `  db.prepare(${JSON.stringify(statements.backfillArchived)}).run(nowIso())`,
+    '}',
+    'export function createRepository(db) {',
+    '  function recoverInterruptedFeishuBatchFinalizations(item) {',
+    `    db.prepare(${JSON.stringify(statements.recover)}).run(nowIso(), ${recoveryCaseId})`,
+    '  }',
+    '  ensureSchema(db)',
+    '  recoverInterruptedFeishuBatchFinalizations(item)',
+    `  const ${objectVariableName} = {`,
+    `    ${setLayersName}(record, nextLayersJson, timestamp) {`,
+    `      db.prepare(${JSON.stringify(statements.setLayers)}).run(nextLayersJson, timestamp, record.id)`,
+    `      db.prepare(${JSON.stringify(statements.invalidate)}).run(record.feishuBatchId, record.id)`,
+    '    },',
+    '    completeFeishuBatchItem(expectedLayersRevision, timestamp, batchId, caseId) {',
+    `      db.prepare(${JSON.stringify(statements.complete)}).run(expectedLayersRevision, timestamp, batchId, caseId)`,
+    ...(extraComplete ? [`      db.prepare(${JSON.stringify(statements.complete)}).run(expectedLayersRevision, timestamp, batchId, caseId)`] : []),
+    '    },',
+    '    claimFeishuBatchForFinalization(attemptId, batchId) {',
+    `      db.prepare(${JSON.stringify(statements.claim)}).run(attemptId, nowIso(), batchId)`,
+    '    },',
+    '    finalizeFeishuBatch(finalPath, timestamp, batchId, record) {',
+    `      db.prepare(${JSON.stringify(statements.archiveCase)}).run(finalPath, timestamp, timestamp, record.id)`,
+    `      db.prepare(${JSON.stringify(statements.archiveItem)}).run(timestamp, batchId, record.id)`,
+    `      db.prepare(${JSON.stringify(statements.archiveBatch)}).run(timestamp, timestamp, batchId)`,
+    '    },',
+    '    releaseFeishuBatchFinalization(batchId, attemptId) {',
+    `      db.prepare(${JSON.stringify(statements.release)}).run(nowIso(), batchId, attemptId)`,
+    '    },',
+    '  }',
+    `  return ${objectVariableName}`,
+    '}',
+    '',
+  ].join('\n')
+  const check = () => spawnSync(process.execPath, [forwardSchemaScript, previous, release], {
+    cwd: process.cwd(),
+    encoding: 'utf8',
+  })
+  try {
+    await writeSchemaFixture(previous)
+    await writeSchemaFixture(release)
+    const sealSource = path.join(release, 'backend/apps/seal/server/repository.ts')
+    await writeFile(sealSource, source())
+    let result = check()
+    assert.equal(result.status, 0, result.stderr)
+
+    for (const unsafeSource of [
+      source({ setLayersName: 'saveLayers' }),
+      source({ objectVariableName: 'unrelatedApi' }),
+      source({ recoveryCaseId: 'record.id' }),
+      source({ extraComplete: true }),
+    ]) {
+      await writeFile(sealSource, unsafeSource)
+      result = check()
+      assert.notEqual(result.status, 0)
+      assert.match(result.stderr, /context|mutation|occurrence|unsafe|forward/i)
+    }
   } finally {
     await rm(root, { recursive: true, force: true })
   }

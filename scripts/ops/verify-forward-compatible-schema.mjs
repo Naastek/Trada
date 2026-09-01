@@ -245,6 +245,161 @@ const SQLITE_DATA_MUTATION_ALLOWLIST = Object.freeze([
   Object.freeze({
     database: 'seal',
     relativePath: 'backend/apps/seal/server/repository.ts',
+    statement: normalizeSql(`
+      insert or ignore into seal_feishu_batch_items(batch_id, case_id, attachment_index, completion_status, completed_layers_revision, completed_at, archived_at)
+      select c.feishu_batch_id, c.id,
+             (select count(*) from seal_cases earlier where earlier.feishu_batch_id = c.feishu_batch_id and earlier.rowid < c.rowid) + 1,
+             case when c.status = 'archived' then 'archived' else 'pending' end,
+             case when c.status = 'archived' then c.layers_revision else 0 end,
+             '', c.archived_at
+      from seal_cases c
+      where c.source = 'feishu' and c.feishu_batch_id <> ''
+    `),
+    reason: 'Backfill one ordered batch-item row for each existing Feishu attachment without overwriting an existing item',
+    maxReleaseOccurrences: 1,
+    requiredContext: Object.freeze({
+      functionName: 'ensureSchema',
+      runArguments: Object.freeze([]),
+    }),
+  }),
+  Object.freeze({
+    database: 'seal',
+    relativePath: 'backend/apps/seal/server/repository.ts',
+    statement: normalizeSql(`
+      update seal_feishu_approval_batches
+      set archive_status = 'archived', finalization_attempt_id = '',
+          finalized_at = case when finalized_at <> '' then finalized_at else coalesce((select max(c.archived_at) from seal_cases c where c.feishu_batch_id = seal_feishu_approval_batches.id), '') end,
+          updated_at = ?
+      where archive_status <> 'archived'
+        and exists(select 1 from seal_cases c where c.feishu_batch_id = seal_feishu_approval_batches.id)
+        and not exists(select 1 from seal_cases c where c.feishu_batch_id = seal_feishu_approval_batches.id and c.status <> 'archived')
+    `),
+    reason: 'Backfill only the derived archived state for legacy Feishu batches whose attachment cases are already all archived',
+    maxReleaseOccurrences: 1,
+    requiredContext: Object.freeze({
+      functionName: 'ensureSchema',
+      runArguments: Object.freeze(['nowIso()']),
+    }),
+  }),
+  Object.freeze({
+    database: 'seal',
+    relativePath: 'backend/apps/seal/server/repository.ts',
+    statement: "update seal_feishu_approval_batches set archive_status = 'active', finalization_attempt_id = '', updated_at = ? where id = ? and archive_status = 'finalizing'",
+    reason: 'Recover one interrupted Feishu batch finalization at startup after its unpublished files are removed',
+    maxReleaseOccurrences: 1,
+    requiredContext: Object.freeze({
+      functionName: 'recoverInterruptedFeishuBatchFinalizations',
+      enclosingFunctionName: 'createRepository',
+      runArguments: Object.freeze(['nowIso()', 'item.id']),
+    }),
+  }),
+  Object.freeze({
+    database: 'seal',
+    relativePath: 'backend/apps/seal/server/repository.ts',
+    statement: 'update seal_cases set layers_json = ?, layers_revision = layers_revision + 1, updated_at = ? where id = ?',
+    reason: 'Persist validated Seal layers and atomically advance the attachment revision through the scoped runtime repository method',
+    maxReleaseOccurrences: 1,
+    requiredContext: Object.freeze({
+      functionName: 'setLayers',
+      objectVariableName: 'repositoryApi',
+      enclosingFunctionName: 'createRepository',
+      runArguments: Object.freeze(['nextLayersJson', 'timestamp', 'record.id']),
+    }),
+  }),
+  Object.freeze({
+    database: 'seal',
+    relativePath: 'backend/apps/seal/server/repository.ts',
+    statement: "update seal_feishu_batch_items set completion_status = 'pending', completed_layers_revision = 0, completed_at = '' where batch_id = ? and case_id = ?",
+    reason: 'Invalidate only the matching Feishu attachment completion marker when its validated layers change',
+    maxReleaseOccurrences: 1,
+    requiredContext: Object.freeze({
+      functionName: 'setLayers',
+      objectVariableName: 'repositoryApi',
+      enclosingFunctionName: 'createRepository',
+      runArguments: Object.freeze(['record.feishuBatchId', 'record.id']),
+    }),
+  }),
+  Object.freeze({
+    database: 'seal',
+    relativePath: 'backend/apps/seal/server/repository.ts',
+    statement: "update seal_feishu_batch_items set completion_status = 'completed', completed_layers_revision = ?, completed_at = ? where batch_id = ? and case_id = ?",
+    reason: 'Mark only one validated Feishu attachment complete at its exact persisted layer revision',
+    maxReleaseOccurrences: 1,
+    requiredContext: Object.freeze({
+      functionName: 'completeFeishuBatchItem',
+      objectVariableName: 'repositoryApi',
+      enclosingFunctionName: 'createRepository',
+      runArguments: Object.freeze(['expectedLayersRevision', 'timestamp', 'batchId', 'caseId']),
+    }),
+  }),
+  Object.freeze({
+    database: 'seal',
+    relativePath: 'backend/apps/seal/server/repository.ts',
+    statement: "update seal_feishu_approval_batches set archive_status = 'finalizing', finalization_attempt_id = ?, updated_at = ? where id = ?",
+    reason: 'Claim one fully completed Feishu batch for a uniquely identified finalization attempt',
+    maxReleaseOccurrences: 1,
+    requiredContext: Object.freeze({
+      functionName: 'claimFeishuBatchForFinalization',
+      objectVariableName: 'repositoryApi',
+      enclosingFunctionName: 'createRepository',
+      runArguments: Object.freeze(['attemptId', 'nowIso()', 'batchId']),
+    }),
+  }),
+  Object.freeze({
+    database: 'seal',
+    relativePath: 'backend/apps/seal/server/repository.ts',
+    statement: "update seal_cases set archived_pdf_path = ?, status = 'archived', archived_at = ?, updated_at = ? where id = ?",
+    reason: 'Add exactly one scoped batch-finalization write beside the grandfathered single-case archive write',
+    maxReleaseOccurrences: 2,
+    requiredContext: Object.freeze({
+      functionName: 'finalizeFeishuBatch',
+      objectVariableName: 'repositoryApi',
+      enclosingFunctionName: 'createRepository',
+      runArguments: Object.freeze(['finalPath', 'timestamp', 'timestamp', 'record.id']),
+    }),
+  }),
+  Object.freeze({
+    database: 'seal',
+    relativePath: 'backend/apps/seal/server/repository.ts',
+    statement: "update seal_feishu_batch_items set completion_status = 'archived', archived_at = ? where batch_id = ? and case_id = ?",
+    reason: 'Mark the matching Feishu batch item archived with its finalized attachment case',
+    maxReleaseOccurrences: 1,
+    requiredContext: Object.freeze({
+      functionName: 'finalizeFeishuBatch',
+      objectVariableName: 'repositoryApi',
+      enclosingFunctionName: 'createRepository',
+      runArguments: Object.freeze(['timestamp', 'batchId', 'record.id']),
+    }),
+  }),
+  Object.freeze({
+    database: 'seal',
+    relativePath: 'backend/apps/seal/server/repository.ts',
+    statement: "update seal_feishu_approval_batches set archive_status = 'archived', finalization_attempt_id = '', finalized_at = ?, updated_at = ? where id = ?",
+    reason: 'Commit the archived state for one Feishu batch only after every finalized attachment is published',
+    maxReleaseOccurrences: 1,
+    requiredContext: Object.freeze({
+      functionName: 'finalizeFeishuBatch',
+      objectVariableName: 'repositoryApi',
+      enclosingFunctionName: 'createRepository',
+      runArguments: Object.freeze(['timestamp', 'timestamp', 'batchId']),
+    }),
+  }),
+  Object.freeze({
+    database: 'seal',
+    relativePath: 'backend/apps/seal/server/repository.ts',
+    statement: "update seal_feishu_approval_batches set archive_status = 'active', finalization_attempt_id = '', updated_at = ? where id = ? and archive_status = 'finalizing' and finalization_attempt_id = ?",
+    reason: 'Release only the matching failed Feishu batch finalization attempt after its temporary files are removed',
+    maxReleaseOccurrences: 1,
+    requiredContext: Object.freeze({
+      functionName: 'releaseFeishuBatchFinalization',
+      objectVariableName: 'repositoryApi',
+      enclosingFunctionName: 'createRepository',
+      runArguments: Object.freeze(['nowIso()', 'batchId', 'attemptId']),
+    }),
+  }),
+  Object.freeze({
+    database: 'seal',
+    relativePath: 'backend/apps/seal/server/repository.ts',
     statement: 'update seal_cases set operator_auth_user_id = ?, operator_username = ?, operator_display_name = ?, updated_at = ? where id = ?',
     reason: 'Transfer one validated Seal inbox task to an active eligible Seal user through the scoped runtime repository method',
     maxReleaseOccurrences: 1,
@@ -850,7 +1005,13 @@ function startupRoots(context, entrypoints) {
         ? memberReceiver(callee)
         : callee
       if (!callable) return
-      for (const called of resolveCallableFunctions(callable, owner)) {
+      const calledFunctions = new Set(resolveCallableFunctions(callable, owner))
+      if (invocationMethod && traversedCollectionCallbackMethods.has(invocationMethod)) {
+        for (const argument of node.arguments) {
+          for (const callback of resolveCallableFunctions(argument, owner)) calledFunctions.add(callback)
+        }
+      }
+      for (const called of calledFunctions) {
         if (reachable.has(called)) continue
         reachable.add(called)
         queue.push(called)
@@ -1077,14 +1238,16 @@ function suspiciousUnresolvedStartupCall(node, context) {
   const carriesDatabase = node.arguments.some((argument) => isDatabaseHandleExpression(argument, context))
   const carriesSql = node.arguments.some((argument) => isSqlLikeExpression(argument, context))
   const carriesCallback = node.arguments.some((argument) => isCallbackExpression(argument, context))
-  const callbacksAreTraversedInline = Boolean(
+  const callbacksAreTraversed = Boolean(
     invocationMethod && traversedCollectionCallbackMethods.has(invocationMethod) && receiver &&
     !receiverIsDatabase && !carriesDatabase && !carriesSql &&
-    node.arguments.some(isInlineCallbackExpression) &&
-    node.arguments.filter((argument) => isCallbackExpression(argument, context)).every(isInlineCallbackExpression),
+    node.arguments.some((argument) => isCallbackExpression(argument, context)) &&
+    node.arguments
+      .filter((argument) => isCallbackExpression(argument, context))
+      .every((argument) => isInlineCallbackExpression(argument) || resolveCallableFunctions(argument, context).size > 0),
   )
   return isLocalImportedCallable(callable, context) || receiverIsDatabase || carriesSql ||
-    (carriesCallback && !callbacksAreTraversedInline) ||
+    (carriesCallback && !callbacksAreTraversed) ||
     (carriesDatabase && ts.isIdentifier(unwrapExpression(callable)))
 }
 
