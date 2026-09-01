@@ -716,7 +716,12 @@ test('forward-only schema gate accepts only additive SQLite DDL and appended add
     )
     await writeFile(
       path.join(release, 'backend/apps/stoka/drizzle/0002_additive.sql'),
-      'CREATE TABLE "restore_markers" ("id" text PRIMARY KEY NOT NULL);\nCREATE INDEX "idx_restore_markers" ON "restore_markers" ("id");\n',
+      [
+        'CREATE TABLE "restore_markers" ("id" text PRIMARY KEY NOT NULL, "created_by" text);',
+        'ALTER TABLE "restore_markers" ADD CONSTRAINT "restore_markers_created_by_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;',
+        'CREATE INDEX "idx_restore_markers" ON "restore_markers" ("id");',
+        '',
+      ].join('\n'),
     )
 
     const result = spawnSync(process.execPath, [forwardSchemaScript, previous, release], {

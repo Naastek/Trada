@@ -250,22 +250,8 @@
     {
       "idx": 35,
       "version": "7",
-      "when": 1788233713021,
-      "tag": "0035_long_marauders",
-      "breakpoints": true
-    },
-    {
-      "idx": 36,
-      "version": "7",
-      "when": 1788240009288,
-      "tag": "0036_cuddly_susan_delgado",
-      "breakpoints": true
-    },
-    {
-      "idx": 37,
-      "version": "7",
-      "when": 1788245709813,
-      "tag": "0037_slimy_lorna_dane",
+      "when": 1788248837269,
+      "tag": "0035_wealthy_winter_soldier",
       "breakpoints": true
     }
   ]

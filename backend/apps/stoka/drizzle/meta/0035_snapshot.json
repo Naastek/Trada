@@ -1,5 +1,5 @@
 {
-  "id": "8589d0c5-b6ed-48cd-baf5-179767aa30dc",
+  "id": "b5517e2f-3482-4d23-93f1-5df650d3cc18",
   "prevId": "8279713a-6e0c-4fe3-bb7f-1f492a0a0422",
   "version": "7",
   "dialect": "postgresql",
@@ -1757,6 +1757,111 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.inventory_import_previews": {
+      "name": "inventory_import_previews",
+      "schema": "",
+      "columns": {
+        "token_hash": {
+          "name": "token_hash",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "actor_id": {
+          "name": "actor_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "file_sha256": {
+          "name": "file_sha256",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "template_id": {
+          "name": "template_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "template_rule_digest": {
+          "name": "template_rule_digest",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "balance_date": {
+          "name": "balance_date",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "idx_inventory_import_previews_expires_at": {
+          "name": "idx_inventory_import_previews_expires_at",
+          "columns": [
+            {
+              "expression": "expires_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "inventory_import_previews_actor_id_users_id_fk": {
+          "name": "inventory_import_previews_actor_id_users_id_fk",
+          "tableFrom": "inventory_import_previews",
+          "tableTo": "users",
+          "columnsFrom": [
+            "actor_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "inventory_import_previews_template_id_inventory_import_templates_id_fk": {
+          "name": "inventory_import_previews_template_id_inventory_import_templates_id_fk",
+          "tableFrom": "inventory_import_previews",
+          "tableTo": "inventory_import_templates",
+          "columnsFrom": [
+            "template_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.inventory_import_templates": {
       "name": "inventory_import_templates",
       "schema": "",
@@ -1822,6 +1927,13 @@
           "primaryKey": false,
           "notNull": true
         },
+        "ignored_sheet_names": {
+          "name": "ignored_sheet_names",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
         "created_by": {
           "name": "created_by",
           "type": "text",
@@ -1861,7 +1973,21 @@
           "with": {}
         }
       },
-      "foreignKeys": {},
+      "foreignKeys": {
+        "inventory_import_templates_created_by_users_id_fk": {
+          "name": "inventory_import_templates_created_by_users_id_fk",
+          "tableFrom": "inventory_import_templates",
+          "tableTo": "users",
+          "columnsFrom": [
+            "created_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "inventory_import_templates_name_unique": {
