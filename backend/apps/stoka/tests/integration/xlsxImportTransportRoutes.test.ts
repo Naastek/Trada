@@ -44,17 +44,6 @@ function operationPath(path: string, operation: 'preview' | 'confirm') {
   return `${basePath}/${operation}${query ? `?${query}` : ''}`
 }
 
-function parseBinary(response: request.Response, callback: (error: Error | null, body: Buffer) => void) {
-  response.setEncoding('binary')
-  let data = ''
-  response.on('data', (chunk: string) => {
-    data += chunk
-  })
-  response.on('end', () => {
-    callback(null, Buffer.from(data, 'binary'))
-  })
-}
-
 async function workbookBuffer(sheetName: string, headers: string[], rows: unknown[][]) {
   const workbook = new ExcelJS.Workbook()
   const sheet = workbook.addWorksheet(sheetName)
@@ -63,15 +52,16 @@ async function workbookBuffer(sheetName: string, headers: string[], rows: unknow
   return Buffer.from(await workbook.xlsx.writeBuffer())
 }
 
-async function completedInventoryWorkbook(agent: Awaited<ReturnType<typeof loginAdmin>>) {
-  const response = await agent.get('/api/inventories/template').buffer(true).parse(parseBinary).expect(200)
+async function aaStarInventoryWorkbook() {
   const workbook = new ExcelJS.Workbook()
-  await workbook.xlsx.load(response.body)
-  const sheet = workbook.worksheets[0]
-  for (let rowNumber = 2; rowNumber <= sheet.rowCount; rowNumber += 1) {
-    sheet.getRow(rowNumber).getCell(3).value = 1
-    sheet.getRow(rowNumber).getCell(4).value = '2026-05-06'
-  }
+  const soil = workbook.addWorksheet('土维艺')
+  soil.addRow(['说明', '仓库', '库存'])
+  soil.addRow(['说明', '仓库', '库存'])
+  soil.addRow(['库存', 'CHONGQING', 1])
+  const purple = workbook.addWorksheet('紫维艺')
+  purple.addRow(['说明', '仓库', '库存'])
+  purple.addRow(['说明', '仓库', '库存'])
+  purple.addRow(['库存', 'DALIAN', 1])
   return Buffer.from(await workbook.xlsx.writeBuffer())
 }
 
@@ -130,9 +120,16 @@ describe('xlsx import route transport', () => {
     const { app } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
-    const inventory = await completedInventoryWorkbook(agent)
+    const inventory = await aaStarInventoryWorkbook()
+    const inventoryPreview = await agent
+      .post('/api/inventories/import/preview')
+      .query({ templateId: 'INV-IMPORT-TPL-AASTAR', balanceDate: '2026-09-01' })
+      .attach('file', inventory, 'inventory.xlsx')
+      .expect(200)
     const inventoryResponse = await agent
       .post('/api/inventories/import/confirm')
+      .query({ templateId: 'INV-IMPORT-TPL-AASTAR', balanceDate: '2026-09-01' })
+      .set('X-Import-Preview-Token', inventoryPreview.body.confirmationToken)
       .attach('file', inventory, 'inventory.xlsx')
       .expect(200)
     expectConfirmed(inventoryResponse)

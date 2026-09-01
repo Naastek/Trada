@@ -1,12 +1,11 @@
 import { createMutationAwareRouter } from '../../shared/mutationHandlerCompletion.js'
 import { requireAuth, requirePermission } from '../auth/permissions.js'
 import { withAutomaticCalculation } from '../calculation/autoCalculation.js'
-import { createXlsxUpload, requireUploadedXlsx, sendXlsx } from '../shared/xlsxImportTransport.js'
+import { createXlsxUpload, requireUploadedXlsx } from '../shared/xlsxImportTransport.js'
 import { alignInventory, deleteInventory, getConsumptionRate, updateInventory, upsertInventory } from './inventoryService.js'
 import { getParameterNumber } from '../parameters/parameterService.js'
 import {
   confirmInventoryImport,
-  createInventoryTemplateWorkbook,
   inspectInventoryWorkbook,
   previewInventoryImport,
 } from './inventoryXlsxService.js'
@@ -96,14 +95,6 @@ export function createInventoryRoutes() {
         })
       }
       response.json({ rows })
-    } catch (error) {
-      next(error)
-    }
-  })
-  router.get('/inventories/template', requireAuth, writeInventory, async (request, response, next) => {
-    try {
-      const buffer = await createInventoryTemplateWorkbook(request.pool)
-      sendXlsx(response, buffer, 'stoka-inventory-template.xlsx')
     } catch (error) {
       next(error)
     }

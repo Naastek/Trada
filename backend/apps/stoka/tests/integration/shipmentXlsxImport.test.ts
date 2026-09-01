@@ -495,7 +495,6 @@ describe('shipment xlsx import', () => {
     for (const [path, filename] of [
       ['/api/customer-plan-split-templates/template?customerId=CUST-001', 'stoka-customer-plan-split-template.xlsx'],
       ['/api/customer-orders/template?customerId=CUST-001', 'stoka-customer-order-template-CUST-001.xlsx'],
-      ['/api/inventories/template', 'stoka-inventory-template.xlsx'],
       ['/api/shipments/template', 'stoka-shipment-template.xlsx'],
     ] as const) {
       const response = await agent.get(path).buffer(true).parse(parseBinary).expect(200)

@@ -14,12 +14,8 @@ import {
   type InventoryImportTemplate,
 } from './inventoryImportTemplateService.js'
 
-const headers = ['仓库名称', '产品名称', '当前库存余量', '余量日期', '备注'] as const
-const productIdHeader = '产品系统ID'
 const importSource = 'alignment'
 const previewTokenTtlMs = 15 * 60 * 1_000
-
-type HeaderName = (typeof headers)[number]
 
 type MasterRow = {
   warehouse_id: string
@@ -220,14 +216,6 @@ function systemKey(warehouseId: string, productId: string): string {
   return `${warehouseId}\u0000${productId}`
 }
 
-function masterLookupKey(warehouseName: string, productName: string): string {
-  return `${warehouseName.trim()}\u0000${productName.trim()}`
-}
-
-function masterProductIdLookupKey(warehouseName: string, productId: string): string {
-  return `${warehouseName.trim()}\u0000${productId.trim()}`
-}
-
 function scale3Millis(value: string | number | null | undefined): number {
   return Math.round(Number(value ?? 0) * 1_000)
 }
@@ -303,165 +291,6 @@ async function getMasterRows(pool: Queryable): Promise<MasterRow[]> {
   )
 }
 
-export async function createInventoryTemplateWorkbook(pool: Queryable): Promise<Buffer> {
-  const workbook = new ExcelJS.Workbook()
-  const sheet = workbook.addWorksheet('当前库存')
-  sheet.addRow([...headers])
-  sheet.getRow(1).getCell(headers.length + 1).value = productIdHeader
-  for (const row of await getMasterRows(pool)) {
-    sheet.addRow([
-      row.warehouse_name,
-      row.product_name,
-      row.on_hand_qty_ton ?? '',
-      dateText(row.balance_date) ?? '',
-      '',
-      row.product_id,
-    ])
-  }
-  sheet.columns.forEach((column) => {
-    column.width = 18
-  })
-  sheet.getColumn(headers.length + 1).hidden = true
-  sheet.getRow(1).font = { bold: true }
-  const buffer = await workbook.xlsx.writeBuffer()
-  return Buffer.from(buffer)
-}
-
-async function parseLegacyWorkbook(pool: Queryable, buffer: Buffer): Promise<{
-  summary: ImportSummary
-  errors: RowError[]
-  parsedRows: ParsedRow[]
-  template?: InventoryImportTemplate
-}> {
-  const workbook = await loadWorkbook(buffer)
-  const sheet = workbook.worksheets[0]
-  if (!sheet) badRequest('库存模板没有工作表')
-
-  const masterRows = await getMasterRows(pool)
-  const mastersByFullKey = new Map<string, MasterRow>()
-  const mastersByProductId = new Map<string, MasterRow>()
-  const ambiguousKeys = new Set<string>()
-  for (const row of masterRows) {
-    const lookupKey = masterLookupKey(row.warehouse_name, row.product_name)
-    if (mastersByFullKey.has(lookupKey)) ambiguousKeys.add(lookupKey)
-    mastersByFullKey.set(lookupKey, row)
-    mastersByProductId.set(masterProductIdLookupKey(row.warehouse_name, row.product_id), row)
-  }
-  const masterKeys = new Set(masterRows.map((row) => systemKey(row.warehouse_id, row.product_id)))
-  const headerMap = new Map<HeaderName, number>()
-  let productIdColumn: number | null = null
-  const unknownHeaders: string[] = []
-  sheet.getRow(1).eachCell((cell, columnNumber) => {
-    const text = cellText(cell)
-    if (!text) return
-    if ((headers as readonly string[]).includes(text)) {
-      headerMap.set(text as HeaderName, columnNumber)
-    } else if (text === productIdHeader) {
-      productIdColumn = columnNumber
-    } else {
-      unknownHeaders.push(text)
-    }
-  })
-
-  const missingHeaders = headers.filter((header) => !headerMap.has(header))
-  if (missingHeaders.length || unknownHeaders.length) {
-    badRequestWithDetails('库存模板列名不正确', { missingHeaders, unknownHeaders })
-  }
-
-  const errors: RowError[] = []
-  const parsedRows: ParsedRow[] = []
-  const seenTemplateKeys = new Set<string>()
-  let totalRows = 0
-  const skippedRows = 0
-  let updateRows = 0
-  let zeroRows = 0
-
-  for (let rowNumber = 2; rowNumber <= sheet.rowCount; rowNumber += 1) {
-    const row = sheet.getRow(rowNumber)
-    const warehouseName = cellText(row.getCell(headerMap.get('仓库名称') ?? 1))
-    const productName = cellText(row.getCell(headerMap.get('产品名称') ?? 2))
-    const quantityResult = quantityValue(row.getCell(headerMap.get('当前库存余量') ?? 3))
-    const quantity = quantityResult.value
-    const balanceDate = dateText(row.getCell(headerMap.get('余量日期') ?? 4).value)
-    const remark = cellText(row.getCell(headerMap.get('备注') ?? 5))
-    const productId = productIdColumn ? cellText(row.getCell(productIdColumn)) : ''
-
-    if (!warehouseName && !productName && quantity === null && !balanceDate && !remark) {
-      continue
-    }
-    totalRows += 1
-
-    const lookupKey = masterLookupKey(warehouseName, productName)
-    const masterById = productId ? mastersByProductId.get(masterProductIdLookupKey(warehouseName, productId)) : null
-    if (productId && !masterById) {
-      errors.push({ rowNumber, message: '产品系统标识不属于系统启用主数据' })
-      continue
-    }
-    if (masterById && productName && masterById.product_name.trim() !== productName.trim()) {
-      errors.push({ rowNumber, message: '产品系统标识与产品名称不匹配' })
-      continue
-    }
-    const master = masterById ?? mastersByFullKey.get(lookupKey)
-    if (!master) {
-      errors.push({ rowNumber, message: '仓库或产品名称不属于系统启用主数据' })
-      continue
-    }
-    if (!masterById && ambiguousKeys.has(lookupKey)) {
-      errors.push({ rowNumber, message: '系统存在重复产品名称，请联系管理员修复产品名称后再导入' })
-      continue
-    }
-    const rowKey = systemKey(master.warehouse_id, master.product_id)
-    if (seenTemplateKeys.has(rowKey)) {
-      errors.push({ rowNumber, message: '同一个仓库和产品在模板中重复出现' })
-      continue
-    }
-    seenTemplateKeys.add(rowKey)
-
-    if (quantityResult.error) {
-      errors.push({ rowNumber, message: quantityResult.error })
-      continue
-    }
-    if (quantity === null) {
-      errors.push({ rowNumber, message: '当前库存余量必填且必须是大于等于 0 的数字' })
-      continue
-    }
-    if (!balanceDate) {
-      errors.push({ rowNumber, message: '填写库存余量时余量日期必填且格式必须正确' })
-      continue
-    }
-    const commitmentError = inventoryCommitmentError(quantity, master)
-    if (commitmentError) {
-      errors.push({ rowNumber, message: commitmentError })
-      continue
-    }
-
-    updateRows += 1
-    if (quantity === 0) zeroRows += 1
-    parsedRows.push({ rowNumber, key: rowKey, master, quantityTon: quantity, balanceDate, remark })
-  }
-
-  const missingSystemRows = Math.max(0, masterKeys.size - seenTemplateKeys.size)
-  if (missingSystemRows > 0) {
-    errors.push({
-      rowNumber: 1,
-      message: `库存模板缺少 ${missingSystemRows} 个系统仓库和产品组合，请从当前模板完整上传`,
-    })
-  }
-
-  return {
-    summary: {
-      totalRows,
-      updateRows,
-      zeroRows,
-      skippedRows,
-      missingSystemRows,
-      errorRows: errors.length,
-    },
-    errors,
-    parsedRows,
-  }
-}
-
 function isTotalWarehouseCell(cell: ExcelJS.Cell): boolean {
   const text = cellText(cell).normalize('NFKC').trim()
   return /^(?:合计|总计)\s*[:：]?$/.test(text)
@@ -496,10 +325,7 @@ function templateQuantityValue(cell: ExcelJS.Cell, unit: InventoryImportTemplate
   return { value: Number(`${tonInteger}.${tonFraction}`), error: null }
 }
 
-function selectedTemplateImport(options: InventoryImportOptions): { templateId: string; balanceDate: string } | null {
-  const hasTemplate = options.templateId !== undefined
-  const hasBalanceDate = options.balanceDate !== undefined
-  if (!hasTemplate && !hasBalanceDate) return null
+function selectedTemplateImport(options: InventoryImportOptions): { templateId: string; balanceDate: string } {
   if (typeof options.templateId !== 'string' || !options.templateId.trim()) badRequest('请选择库存导入模板')
   if (typeof options.balanceDate !== 'string') badRequest('请选择本次库存更新日期')
   const balanceDate = parseDateOnly(options.balanceDate)
@@ -712,12 +538,10 @@ async function parseWorkbook(
   summary: ImportSummary
   errors: RowError[]
   parsedRows: ParsedRow[]
-  template?: InventoryImportTemplate
+  template: InventoryImportTemplate
 }> {
   const selection = selectedTemplateImport(options)
-  return selection
-    ? parseTemplateWorkbook(pool, buffer, selection)
-    : parseLegacyWorkbook(pool, buffer)
+  return parseTemplateWorkbook(pool, buffer, selection)
 }
 
 export async function previewInventoryImport(
@@ -744,7 +568,7 @@ export async function previewInventoryImport(
       })),
   }
   const selection = selectedTemplateImport(options)
-  if (selection && parsed.template && parsed.errors.length === 0) {
+  if (parsed.errors.length === 0) {
     preview.confirmationToken = await issuePreviewConfirmationToken(
       pool,
       userId,
@@ -771,25 +595,21 @@ export async function confirmInventoryImport(
     .filter((row) => row.quantityTon !== null)
     .sort((left, right) => left.master.warehouse_id.localeCompare(right.master.warehouse_id, 'en') ||
       left.master.product_id.localeCompare(right.master.product_id, 'en'))
-  const templateAudit = parsed.template
-    ? {
-        templateId: parsed.template.id,
-        templateName: parsed.template.name,
-        ruleSnapshot: inventoryImportTemplateRuleSnapshot(parsed.template),
-      }
-    : {}
+  const templateAudit = {
+    templateId: parsed.template.id,
+    templateName: parsed.template.name,
+    ruleSnapshot: inventoryImportTemplateRuleSnapshot(parsed.template),
+  }
   await withTransaction(pool, async (client) => {
     const selection = selectedTemplateImport(options)
-    if (selection && parsed.template) {
-      await consumePreviewConfirmationToken(
-        client,
-        userId,
-        buffer,
-        parsed.template,
-        selection.balanceDate,
-        options.confirmationToken,
-      )
-    }
+    await consumePreviewConfirmationToken(
+      client,
+      userId,
+      buffer,
+      parsed.template,
+      selection.balanceDate,
+      options.confirmationToken,
+    )
     for (const row of updatedRows) {
       await lockInventoryBucket(client, row.master.warehouse_id, row.master.product_id)
       const current = await findLatestInventoryForPair(client, row.master.warehouse_id, row.master.product_id)

@@ -75,7 +75,7 @@ describe('Stoka Design Mode', () => {
   })
 
   it('serves the spreadsheet template fixture with its binary content and MIME type', async () => {
-    const response = await createStokaDesignModeFetch()('/api/inventories/template')
+    const response = await createStokaDesignModeFetch()('/api/shipments/template')
 
     expect(response.headers.get('Content-Type')).toBe('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
     const blob = await response.blob()

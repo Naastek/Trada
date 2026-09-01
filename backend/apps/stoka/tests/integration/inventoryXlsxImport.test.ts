@@ -94,7 +94,7 @@ async function selectedPreview(
 }
 
 async function singleSheetWorkbook(
-  quantityTon = 12,
+  quantityTon: number | string = 12,
   options: { warehouse?: string; noteCell?: string; extraSheet?: string } = {},
 ): Promise<Buffer> {
   const workbook = new ExcelJS.Workbook()
@@ -128,53 +128,8 @@ async function createSingleSheetTemplate(
     .expect(201)
 }
 
-function parseBinary(response: request.Response, callback: (error: Error | null, body: Buffer) => void) {
-  response.setEncoding('binary')
-  let data = ''
-  response.on('data', (chunk: string) => {
-    data += chunk
-  })
-  response.on('end', () => {
-    callback(null, Buffer.from(data, 'binary'))
-  })
-}
-
-async function completedInventoryTemplate(
-  agent: Awaited<ReturnType<typeof loginAdmin>>,
-  customize?: (sheet: ExcelJS.Worksheet) => void,
-): Promise<Buffer> {
-  const response = await agent.get('/api/inventories/template').buffer(true).parse(parseBinary).expect(200)
-  const workbook = new ExcelJS.Workbook()
-  await workbook.xlsx.load(response.body)
-  const sheet = workbook.worksheets[0]
-  for (let rowNumber = 2; rowNumber <= sheet.rowCount; rowNumber += 1) {
-    const row = sheet.getRow(rowNumber)
-    row.getCell(3).value = 1
-    row.getCell(4).value = '20260506'
-  }
-  customize?.(sheet)
-  const buffer = await workbook.xlsx.writeBuffer()
-  return Buffer.from(buffer)
-}
-
-function findTemplateRow(sheet: ExcelJS.Worksheet, warehouseName: string, productName: string): ExcelJS.Row {
-  for (let rowNumber = 2; rowNumber <= sheet.rowCount; rowNumber += 1) {
-    const row = sheet.getRow(rowNumber)
-    if (row.getCell(1).value === warehouseName && row.getCell(2).value === productName) return row
-  }
-  throw new Error(`Missing template row for ${warehouseName}/${productName}`)
-}
-
 function dateText(value: unknown): string {
   return value instanceof Date ? value.toISOString().slice(0, 10) : String(value)
-}
-
-function visibleHeaders(sheet: ExcelJS.Worksheet) {
-  const values: string[] = []
-  sheet.getRow(1).eachCell((cell, columnNumber) => {
-    if (!sheet.getColumn(columnNumber).hidden) values.push(String(cell.value))
-  })
-  return values
 }
 
 type TransactionClientLike = Queryable & { connect: () => Promise<never>; release: () => void }
@@ -217,6 +172,24 @@ describe('inventory xlsx import', () => {
       isDefault: true,
       ...aaStarRules,
     })
+  })
+
+  it('retires the fixed inventory workbook download and rejects legacy imports without a template selection', async () => {
+    const { app } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+    const legacyWorkbook = await inventoryWorkbook([
+      ['上海仓', '土维艺起酥油', 1, '2026-05-06', '旧固定模板'],
+    ])
+
+    await agent.get('/api/inventories/template').expect(404)
+    await agent
+      .post('/api/inventories/import/preview')
+      .attach('file', legacyWorkbook, 'legacy-inventory.xlsx')
+      .expect(400, { message: '请选择库存导入模板' })
+    await agent
+      .post('/api/inventories/import/confirm')
+      .attach('file', legacyWorkbook, 'legacy-inventory.xlsx')
+      .expect(400, { message: '请选择库存导入模板' })
   })
 
   it('creates an immutable template, switches the default atomically, and audits the definition', async () => {
@@ -775,177 +748,26 @@ describe('inventory xlsx import', () => {
     ])
   })
 
-  it('downloads a fixed template expanded by every active warehouse and product without SKU columns', async () => {
-    const { app } = await createSeededTestApp()
-    const agent = await loginAdmin(app)
-
-    const response = await agent.get('/api/inventories/template').buffer(true).parse(parseBinary).expect(200)
-    const workbook = new ExcelJS.Workbook()
-    await workbook.xlsx.load(response.body)
-
-    const sheet = workbook.worksheets[0]
-    expect(visibleHeaders(sheet)).toEqual([
-      '仓库名称',
-      '产品名称',
-      '当前库存余量',
-      '余量日期',
-      '备注',
-    ])
-    expect(sheet.getColumn(6).hidden).toBe(true)
-    expect(sheet.getRow(1).getCell(6).value).toBe('产品系统ID')
-    expect(sheet.rowCount).toBe(21)
-    expect(
-      sheet
-        .getRows(2, 20)
-        ?.some((row) => row.getCell(1).value === '上海仓' && row.getCell(2).value === '土维艺起酥油'),
-    ).toBe(true)
-  })
-
-  it('round-trips downloaded inventory data by hidden product id when product names duplicate', async () => {
+  it('does not reconnect a transaction client while confirming a template-validated inventory file', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
-    await pool.query(
-      `insert into products
-        (id, product_code, product_name, product_family, specification, box_weight_kg, box_conversion_rate)
-       values ('SKU-DUP-INVENTORY', 'SKU-DUP-INVENTORY', '土维艺起酥油', '起酥油系列', '16kg/箱', '16.000', '62.500')`,
-    )
-
-    const workbook = await completedInventoryTemplate(agent)
-    const preview = await agent
-      .post('/api/inventories/import/preview')
-      .attach('file', workbook, 'inventory.xlsx')
-      .expect(200)
-
-    expect(preview.body.summary).toMatchObject({
-      totalRows: 30,
-      updateRows: 30,
-      missingSystemRows: 0,
-      errorRows: 0,
-    })
-
-    await agent.post('/api/inventories/import/confirm').attach('file', workbook, 'inventory.xlsx').expect(200)
-
-    const imported = await pool.query<{ count: string }>(
-      `select count(*)::text as count
-       from inventories
-       where product_id = 'SKU-DUP-INVENTORY'`,
-    )
-    expect(imported.rows[0].count).toBe('10')
-  })
-
-  it('rejects workbooks that omit enabled warehouse and product rows', async () => {
-    const { app } = await createSeededTestApp()
-    const agent = await loginAdmin(app)
-    const workbook = await inventoryWorkbook([['上海仓', '土维艺起酥油', 0, '2026-05-06', '盘库清零']])
-
-    const preview = await agent
-      .post('/api/inventories/import/preview')
-      .attach('file', workbook, 'inventory.xlsx')
-      .expect(200)
-
-    expect(preview.body.summary).toMatchObject({
-      totalRows: 1,
-      updateRows: 1,
-      zeroRows: 1,
-      skippedRows: 0,
-      missingSystemRows: 19,
-      errorRows: 1,
-    })
-    expect(preview.body.errors[0]).toMatchObject({
-      rowNumber: 1,
-      message: '库存模板缺少 19 个系统仓库和产品组合，请从当前模板完整上传',
-    })
-
-    await agent.post('/api/inventories/import/confirm').attach('file', workbook, 'inventory.xlsx').expect(400)
-  })
-
-  it('imports a complete inventory template as a full stock sync and accepts compact dates', async () => {
-    const { app, pool } = await createSeededTestApp()
-    const agent = await loginAdmin(app)
-
-    await agent
-      .post('/api/inventories')
-      .send({
-        id: 'INV-KEEP',
-        warehouseId: 'WH-003',
-        productId: 'SKU-001',
-        onHandQtyTon: 88,
-        balanceDate: '2026-05-01',
-      })
-      .expect(201)
-
-    const workbook = await completedInventoryTemplate(agent, (sheet) => {
-      const shanghaiSku = findTemplateRow(sheet, '上海仓', '土维艺起酥油')
-      shanghaiSku.getCell(3).value = 0
-      shanghaiSku.getCell(5).value = '盘库清零'
-    })
-
-    const preview = await agent
-      .post('/api/inventories/import/preview')
-      .attach('file', workbook, 'inventory.xlsx')
-      .expect(200)
-    expect(preview.body.summary).toMatchObject({
-      totalRows: 20,
-      updateRows: 20,
-      zeroRows: 1,
-      skippedRows: 0,
-      missingSystemRows: 0,
-      errorRows: 0,
-    })
-
-    await agent.post('/api/inventories/import/confirm').attach('file', workbook, 'inventory.xlsx').expect(200)
-
-    const updated = await pool.query<{
-      on_hand_qty_ton: string
-      balance_date: string
-      update_source: string
-    }>(
-      `select on_hand_qty_ton, balance_date, update_source
-       from inventories
-       where warehouse_id = 'WH-001' and product_id = 'SKU-001'
-       order by update_time desc
-       limit 1`,
-    )
-    expect(Number(updated.rows[0].on_hand_qty_ton)).toBe(0)
-    expect(updated.rows[0].update_source).toBe('alignment')
-    expect(dateText(updated.rows[0].balance_date)).toBe('2026-05-06')
-
-    const synced = await pool.query<{
-      on_hand_qty_ton: string
-      balance_date: string
-    }>(
-      `select on_hand_qty_ton, balance_date
-       from inventories
-       where warehouse_id = 'WH-003' and product_id = 'SKU-001'`,
-    )
-    expect(Number(synced.rows[0].on_hand_qty_ton)).toBe(1)
-    expect(dateText(synced.rows[0].balance_date)).toBe('2026-05-06')
-
-    const importedSnapshot = await pool.query<{ balance_date: string; source: string }>(
-      `select balance_date, source
-       from inventory_snapshots
-       where warehouse_id = 'WH-001' and product_id = 'SKU-001'
-       order by snapshot_at desc
-       limit 1`,
-    )
-    expect(dateText(importedSnapshot.rows[0].balance_date)).toBe('2026-05-06')
-    expect(importedSnapshot.rows[0].source).toBe('alignment')
-  })
-
-  it('does not reconnect a transaction client while confirming a filled inventory data file', async () => {
-    const { app, pool } = await createSeededTestApp()
-    const agent = await loginAdmin(app)
-    const workbook = await completedInventoryTemplate(agent)
+    const created = await createSingleSheetTemplate(agent, '事务客户端模板')
+    const workbook = await singleSheetWorkbook()
+    const preview = await selectedPreview(agent, workbook, created.body.row.id)
 
     const productionLike = productionLikePool(pool)
     const client = await productionLike.pool.connect()
     await client.query('begin')
-    const result = await confirmInventoryImport(client, 'USER-ADMIN', workbook)
+    const result = await confirmInventoryImport(client, 'USER-ADMIN', workbook, {
+      templateId: created.body.row.id,
+      balanceDate: '2026-09-01',
+      confirmationToken: preview.body.confirmationToken,
+    })
     await client.query('commit')
     client.release()
 
     expect(result.summary).toMatchObject({
-      updateRows: 20,
+      updateRows: 1,
       errorRows: 0,
     })
     expect(productionLike.nestedConnect).not.toHaveBeenCalled()
@@ -1018,50 +840,56 @@ describe('inventory xlsx import', () => {
     ])
   })
 
-  it('rejects impossible balance dates during preview', async () => {
+  it('rejects invalid balance dates before template workbook parsing', async () => {
     const { app } = await createSeededTestApp()
     const agent = await loginAdmin(app)
-    const workbook = await completedInventoryTemplate(agent, (sheet) => {
-      const shanghaiSku = findTemplateRow(sheet, '上海仓', '土维艺起酥油')
-      shanghaiSku.getCell(3).value = 100
-      shanghaiSku.getCell(4).value = '2026-02-31'
-      shanghaiSku.getCell(5).value = '非法日期'
-    })
+    const created = await createSingleSheetTemplate(agent, '日期校验模板')
 
-    const preview = await agent
+    await agent
       .post('/api/inventories/import/preview')
-      .attach('file', workbook, 'inventory.xlsx')
-      .expect(200)
-
-    expect(preview.body.summary.errorRows).toBe(1)
-    expect(preview.body.errors).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          message: '填写库存余量时余量日期必填且格式必须正确',
-        }),
-      ]),
-    )
+      .query({ templateId: created.body.row.id, balanceDate: '2026-02-31' })
+      .attach('file', await singleSheetWorkbook(), 'inventory.xlsx')
+      .expect(400, { message: '库存更新日期必须是有效的 YYYY-MM-DD 日期' })
   })
 
-  it('rejects precision and range overflow identically during inventory preview and confirm', async () => {
+  it('rejects precision and range overflow identically during template preview and confirm', async () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
-    const workbook = await completedInventoryTemplate(agent, (sheet) => {
-      findTemplateRow(sheet, '上海仓', '土维艺起酥油').getCell(3).value = '1.0001'
-      findTemplateRow(sheet, '上海仓', '紫维艺起酥油').getCell(3).value = '1000000000'
-    })
+    const created = await createSingleSheetTemplate(agent, '精度校验模板')
+    const workbook = await singleSheetWorkbook('1.0001')
 
     const preview = await agent
       .post('/api/inventories/import/preview')
+      .query({ templateId: created.body.row.id, balanceDate: '2026-09-01' })
       .attach('file', workbook, 'inventory.xlsx')
       .expect(200)
-    expect(preview.body.summary.errorRows).toBe(2)
+    expect(preview.body.summary.errorRows).toBe(1)
     expect(preview.body.errors.map((row: { message: string }) => row.message)).toEqual([
       '当前库存余量最多支持 3 位小数',
-      '当前库存余量不能超过 999999999.999',
     ])
 
-    await agent.post('/api/inventories/import/confirm').attach('file', workbook, 'inventory.xlsx').expect(400)
+    await agent
+      .post('/api/inventories/import/confirm')
+      .query({ templateId: created.body.row.id, balanceDate: '2026-09-01' })
+      .attach('file', workbook, 'inventory.xlsx')
+      .expect(400)
+
+    const rangeWorkbook = await singleSheetWorkbook('1000000000')
+    const rangePreview = await agent
+      .post('/api/inventories/import/preview')
+      .query({ templateId: created.body.row.id, balanceDate: '2026-09-01' })
+      .attach('file', rangeWorkbook, 'inventory.xlsx')
+      .expect(200)
+    expect(rangePreview.body.summary.errorRows).toBe(1)
+    expect(rangePreview.body.errors.map((row: { message: string }) => row.message)).toEqual([
+      '当前库存余量不能超过 999999999.999',
+    ])
+    await agent
+      .post('/api/inventories/import/confirm')
+      .query({ templateId: created.body.row.id, balanceDate: '2026-09-01' })
+      .attach('file', rangeWorkbook, 'inventory.xlsx')
+      .expect(400)
+
     const persisted = await pool.query<{ count: number }>(
       "select count(*)::int as count from inventories where on_hand_qty_ton in (1.0001, 1000000000)",
     )
@@ -1083,13 +911,16 @@ describe('inventory xlsx import', () => {
         expiryDate: '2026-12-31',
       })
       .expect(201)
-    const workbook = await completedInventoryTemplate(agent, (sheet) => {
-      const shanghaiSku = findTemplateRow(sheet, '上海仓', '土维艺起酥油')
-      shanghaiSku.getCell(3).value = 99
-      shanghaiSku.getCell(5).value = '保留到期日'
-    })
+    const created = await createSingleSheetTemplate(agent, '到期日保留模板')
+    const workbook = await singleSheetWorkbook(99)
+    const preview = await selectedPreview(agent, workbook, created.body.row.id)
 
-    await agent.post('/api/inventories/import/confirm').attach('file', workbook, 'inventory.xlsx').expect(200)
+    await agent
+      .post('/api/inventories/import/confirm')
+      .query({ templateId: created.body.row.id, balanceDate: '2026-09-01' })
+      .set('X-Import-Preview-Token', preview.body.confirmationToken)
+      .attach('file', workbook, 'inventory.xlsx')
+      .expect(200)
 
     const row = await pool.query<{ expiry_date: string | Date }>(
       `select expiry_date

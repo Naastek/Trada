@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from 'react'
-import { AlertTriangle, Download, PackageCheck, Pencil, Upload, Warehouse } from 'lucide-react'
+import { AlertTriangle, PackageCheck, Pencil, Upload, Warehouse } from 'lucide-react'
 import type { InventoryRow, Product, WarehouseRow, AppData } from '../../types'
-import { downloadXlsx, requestJson } from '../../api/client'
+import { requestJson } from '../../api/client'
 import { n, ton, compactDateTime, inventoryStatusOptions, productName, formatWarehouseName, warehouseName, activeProducts, activeWarehouses, optionLabel, todayLocalDate } from '../../utils/format'
 import {
   Button,
@@ -643,15 +643,6 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
     setMessage(`库存数据已同步：更新 ${result.summary.updateRows} 条，清零 ${result.summary.zeroRows} 条`)
   }
 
-  async function downloadTemplate() {
-    setMessage('')
-    try {
-      await downloadXlsx('/api/inventories/template', 'stoka-inventory-template.xlsx')
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : '下载库存模板失败')
-    }
-  }
-
   const inventoryTableColumns = [
     {
       key: 'warehouse',
@@ -794,10 +785,20 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
                 />
               </FormGrid>
               {!selectedTemplate ? (
-                <FormSummary tone="errors">尚未选择导入模板；若 AAStar 货代模板存在未映射仓库，请新建模板完成仓库映射后再导入。</FormSummary>
+                <>
+                  <FormSummary tone="errors">尚未选择导入模板。请在当前弹窗新建模板并完成规则配置后再导入。</FormSummary>
+                  <FormActions inline>
+                    <Button disabled={templatesLoading} onClick={startTemplateCreation}>新建导入模板</Button>
+                  </FormActions>
+                </>
               ) : null}
               {selectedTemplateHasUnmappedWarehouses ? (
-                <FormSummary tone="errors">{selectedTemplate?.name} 存在未映射的源仓库，不能用于导入。请通过“＋ 新建导入模板”为每个来源明确选择一个 Stoka 仓库。</FormSummary>
+                <>
+                  <FormSummary tone="errors">{selectedTemplate?.name} 存在未映射的源仓库，不能用于导入。请新建一份模板，为本次文件中的每个来源明确选择一个 Stoka 仓库。</FormSummary>
+                  <FormActions inline>
+                    <Button disabled={templatesLoading || inspectBusy} variant="primary" onClick={startTemplateCreation}>新建模板并补齐仓库映射</Button>
+                  </FormActions>
+                </>
               ) : null}
               {selectedTemplate && !selectedTemplate.isDefault ? (
                 <FormActions inline>
@@ -1007,15 +1008,12 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
             actions={(
               <PageActions>
                 {canEdit ? (
-                  <>
-                    <Button icon={<Download size={15} />} onClick={() => void downloadTemplate()}>下载旧固定模板（兼容）</Button>
-                    <Button
-                      icon={<Upload size={15} />}
-                      onClick={openInventoryImport}
-                    >
-                      上传库存数据
-                    </Button>
-                  </>
+                  <Button
+                    icon={<Upload size={15} />}
+                    onClick={openInventoryImport}
+                  >
+                    上传库存数据
+                  </Button>
                 ) : null}
                 <Button
                   disabled={!hasInventoryControls}

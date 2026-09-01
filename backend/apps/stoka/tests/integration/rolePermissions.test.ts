@@ -25,15 +25,15 @@ describe('Stoka role permissions', () => {
     const jessie = await login(app, 'jessie', TEST_ONLY_PASSWORDS.compatibleUser)
 
     await pool.query("update users set role = 'upstream_china' where username = 'jessie'")
-    await jessie.get('/api/inventories/template').expect(200)
+    await jessie.get('/api/inventory-import-templates').expect(200)
     await jessie.get('/api/shipments/template').expect(403)
 
     await pool.query("update users set role = 'sales_assistant' where username = 'jessie'")
-    await jessie.get('/api/inventories/template').expect(200)
+    await jessie.get('/api/inventory-import-templates').expect(200)
 
     for (const role of ['planner', 'key_account', 'upstream_singapore', 'dashboard_viewer']) {
       await pool.query('update users set role = $1 where username = $2', [role, 'jessie'])
-      await jessie.get('/api/inventories/template').expect(403)
+      await jessie.get('/api/inventory-import-templates').expect(403)
     }
   })
 
@@ -43,7 +43,7 @@ describe('Stoka role permissions', () => {
 
     await pool.query("update users set role = 'upstream_singapore' where username = 'jessie'")
     await jessie.get('/api/shipments/template').expect(200)
-    await jessie.get('/api/inventories/template').expect(403)
+    await jessie.get('/api/inventory-import-templates').expect(403)
 
     await pool.query("update users set role = 'sales_assistant' where username = 'jessie'")
     await jessie.get('/api/shipments/template').expect(200)
