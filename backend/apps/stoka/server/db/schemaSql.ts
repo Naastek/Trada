@@ -207,7 +207,7 @@ CREATE TABLE IF NOT EXISTS inventory_import_templates (
   quantity_unit text NOT NULL CHECK(quantity_unit IN ('ton', 'kilogram')),
   warehouse_mappings jsonb NOT NULL,
   ignored_sheet_names jsonb NOT NULL DEFAULT '[]'::jsonb,
-  created_by text,
+  created_by text REFERENCES users(id),
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now()
 );

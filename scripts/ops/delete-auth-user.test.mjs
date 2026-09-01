@@ -5708,6 +5708,8 @@ test('Stoka SQL clears all user references before deleting the profile', () => {
     /'operation_logs'.*exists\s*\(\s*select 1 from target.*target\.username.*target\.display_name/s,
   )
   assert.match(summarySql, /user_permission_overrides/)
+  assert.match(summarySql, /'inventory_import_previews'.*from inventory_import_previews/s)
+  assert.match(summarySql, /'inventory_import_templates_created_by'.*from inventory_import_templates/s)
   assert.match(summarySql, /inventory_snapshots_operator_id/)
   assert.match(summarySql, /shipment_import_mappings_updated_by/)
   assert.match(summarySql, /shipments_inventory_entered_by/)
@@ -5716,6 +5718,10 @@ test('Stoka SQL clears all user references before deleting the profile', () => {
   assert.match(applySql, /update customer_plans\s+set created_by = null/)
   assert.match(applySql, /update customer_plan_split_templates\s+set created_by = null/)
   assert.match(applySql, /update actual_pickups\s+set created_by = null,\s+cancelled_by = null/)
+  assert.match(applySql, /delete from inventory_import_previews\s+where actor_id in \(select id from target\)/)
+  assert.match(applySql, /update inventory_import_templates\s+set created_by = null/)
+  assert.match(applySql, /union all select 1 from inventory_import_previews where actor_id in \(select id from target\)/)
+  assert.match(applySql, /union all select 1 from inventory_import_templates where created_by in \(select id from target\)/)
   assert.match(applySql, /update inventory_snapshots\s+set operator_id = null/)
   assert.match(applySql, /update shipment_import_mappings\s+set updated_by = null/)
   assert.match(applySql, /update shipments\s+set inventory_reminder_notified_by = null,\s+inventory_entered_by = null/)
@@ -5743,6 +5749,8 @@ test('Stoka SQL clears all user references before deleting the profile', () => {
   assert.match(applySql, /delete from users/)
   for (const ownershipTable of [
     'user_permission_overrides',
+    'inventory_import_previews',
+    'inventory_import_templates',
     'inventory_snapshots',
     'shipment_import_mappings',
     'shipments',
@@ -5824,6 +5832,8 @@ test('Stoka erasure summary is an executable complete-contract zero-residual gat
     'calculation_runs_triggered_by',
     'customer_plan_split_templates_created_by',
     'customer_plans_created_by',
+    'inventory_import_previews',
+    'inventory_import_templates_created_by',
     'inventory_snapshots_operator_id',
     'operation_logs',
     'platform_session_reauth_blocks',

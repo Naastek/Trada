@@ -65,6 +65,8 @@ const STOKA_USER_REFERENCE_CONTRACT = Object.freeze([
   'public.calculation_runs.triggered_by:YES:NO ACTION',
   'public.customer_plan_split_templates.created_by:YES:NO ACTION',
   'public.customer_plans.created_by:YES:NO ACTION',
+  'public.inventory_import_previews.actor_id:NO:CASCADE',
+  'public.inventory_import_templates.created_by:YES:NO ACTION',
   'public.inventory_snapshots.operator_id:YES:NO ACTION',
   'public.operation_logs.user_id:YES:NO ACTION',
   'public.platform_session_reauth_blocks.stoka_user_id:NO:NO ACTION',
@@ -86,6 +88,8 @@ const STOKA_ERASURE_SUMMARY_KEYS = Object.freeze([
   'calculation_runs_triggered_by',
   'customer_plan_split_templates_created_by',
   'customer_plans_created_by',
+  'inventory_import_previews',
+  'inventory_import_templates_created_by',
   'inventory_snapshots_operator_id',
   'operation_logs',
   'platform_session_reauth_blocks',
@@ -6118,6 +6122,8 @@ function stokaTargetSnapshotExpression(authExpr) {
       'customer_plans', ${stokaJsonRows('customer_plans', 'created_by in (select id from target)')},
       'customer_plan_split_templates', ${stokaJsonRows('customer_plan_split_templates', 'created_by in (select id from target)')},
       'actual_pickups', ${stokaJsonRows('actual_pickups', 'created_by in (select id from target) or cancelled_by in (select id from target)')},
+      'inventory_import_previews', ${stokaJsonRows('inventory_import_previews', 'actor_id in (select id from target)', 'token_hash')},
+      'inventory_import_templates', ${stokaJsonRows('inventory_import_templates', 'created_by in (select id from target)')},
       'inventory_snapshots', ${stokaJsonRows('inventory_snapshots', 'operator_id in (select id from target)')},
       'shipment_import_mappings', ${stokaJsonRows('shipment_import_mappings', 'updated_by in (select id from target)')},
       'shipments', ${stokaJsonRows('shipments', 'inventory_reminder_notified_by in (select id from target) or inventory_entered_by in (select id from target)')},
@@ -6158,6 +6164,8 @@ union all select 'customer_plans_created_by', count(*)::bigint from customer_pla
 union all select 'customer_plan_split_templates_created_by', count(*)::bigint from customer_plan_split_templates where created_by in (select id from target)
 union all select 'actual_pickups_created_by', count(*)::bigint from actual_pickups where created_by in (select id from target)
 union all select 'actual_pickups_cancelled_by', count(*)::bigint from actual_pickups where cancelled_by in (select id from target)
+union all select 'inventory_import_previews', count(*)::bigint from inventory_import_previews where actor_id in (select id from target)
+union all select 'inventory_import_templates_created_by', count(*)::bigint from inventory_import_templates where created_by in (select id from target)
 union all select 'inventory_snapshots_operator_id', count(*)::bigint from inventory_snapshots where operator_id in (select id from target)
 union all select 'shipment_import_mappings_updated_by', count(*)::bigint from shipment_import_mappings where updated_by in (select id from target)
 union all select 'shipments_inventory_reminder_notified_by', count(*)::bigint from shipments where inventory_reminder_notified_by in (select id from target)
@@ -6491,6 +6499,24 @@ updated as (
 select 'actual_pickups_user_refs', count(*)::bigint from updated;
 
 with target as (select id from users where auth_user_id = current_setting('trada.auth_user_id')),
+deleted as (
+  delete from inventory_import_previews
+  where actor_id in (select id from target)
+  returning 1
+)
+select 'inventory_import_previews', count(*)::bigint from deleted;
+
+with target as (select id from users where auth_user_id = current_setting('trada.auth_user_id')),
+updated as (
+  update inventory_import_templates
+  set created_by = null,
+      updated_at = now()
+  where created_by in (select id from target)
+  returning 1
+)
+select 'inventory_import_templates_created_by', count(*)::bigint from updated;
+
+with target as (select id from users where auth_user_id = current_setting('trada.auth_user_id')),
 updated as (
   update inventory_snapshots
   set operator_id = null
@@ -6640,6 +6666,8 @@ begin
     union all select 1 from customer_plans where created_by in (select id from target)
     union all select 1 from customer_plan_split_templates where created_by in (select id from target)
     union all select 1 from actual_pickups where created_by in (select id from target) or cancelled_by in (select id from target)
+    union all select 1 from inventory_import_previews where actor_id in (select id from target)
+    union all select 1 from inventory_import_templates where created_by in (select id from target)
     union all select 1 from inventory_snapshots where operator_id in (select id from target)
     union all select 1 from shipment_import_mappings where updated_by in (select id from target)
     union all select 1 from shipments where inventory_reminder_notified_by in (select id from target) or inventory_entered_by in (select id from target)

@@ -378,7 +378,7 @@ export const inventoryImportTemplates = pgTable(
     quantityUnit: text('quantity_unit').notNull(),
     warehouseMappings: jsonb('warehouse_mappings').notNull(),
     ignoredSheetNames: jsonb('ignored_sheet_names').notNull().default(sql`'[]'::jsonb`),
-    createdBy: text('created_by'),
+    createdBy: text('created_by').references(() => users.id),
     ...timestamps,
   },
   (table) => [

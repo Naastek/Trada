@@ -1,0 +1,1 @@
+ALTER TABLE "inventory_import_templates" ADD CONSTRAINT "inventory_import_templates_created_by_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;

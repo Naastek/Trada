@@ -298,6 +298,7 @@ The current ownership coverage is deliberately App-local:
 - Stoka covers the local profile, scopes, permission overrides, preferences,
   default managed customers, all current nullable creator/operator/trigger/
   adjustment/backup/restore references, inventory snapshot/entry references,
+  inventory-import template authorship and short-lived preview ownership,
   free-text alert/shortage owner identity, operation-log identity, and both the
   Stoka-user and direct PassAuth-account sides of reauthentication blocks. Its
   `users(id)` foreign keys are an exact schema contract with an explicit

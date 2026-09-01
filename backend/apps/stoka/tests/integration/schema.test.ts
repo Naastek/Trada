@@ -89,6 +89,31 @@ describe('schema', () => {
       'expires_at',
       'created_at',
     ]))
+
+    await pool.query(
+      `insert into users (id, username, display_name, role, password_hash)
+       values ('USER-IMPORT-FK', 'import-fk-user', '导入外键用户', 'inventory_operator', 'test-only-hash')`,
+    )
+    await pool.query(
+      `insert into inventory_import_templates
+        (id, name, total_row_policy, sheet_product_mappings, warehouse_column, quantity_column,
+         data_start_row, quantity_unit, warehouse_mappings, created_by)
+       values ('INV-IMPORT-TPL-FK', '导入外键模板', 'ignore', '{}'::jsonb, 'B', 'C', 3, 'ton', '{}'::jsonb,
+         'USER-IMPORT-FK')`,
+    )
+    await expect(pool.query("delete from users where id = 'USER-IMPORT-FK'"))
+      .rejects.toThrow()
+
+    await pool.query("update inventory_import_templates set created_by = null where id = 'INV-IMPORT-TPL-FK'")
+    await pool.query(
+      `insert into inventory_import_previews
+        (token_hash, actor_id, file_sha256, template_id, template_rule_digest, balance_date, expires_at)
+       values ('preview-fk-token', 'USER-IMPORT-FK', 'file-sha', 'INV-IMPORT-TPL-FK', 'rule-sha',
+         '2026-09-01', now() + interval '15 minutes')`,
+    )
+    await pool.query("delete from users where id = 'USER-IMPORT-FK'")
+    expect((await pool.query("select 1 from inventory_import_previews where token_hash = 'preview-fk-token'")).rowCount)
+      .toBe(0)
   })
 
   it('stores customer plans and generated results by warehouse instead of DC', async () => {
