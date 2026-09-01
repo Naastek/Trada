@@ -50,7 +50,7 @@ function emptyLineItem(): ResolvedDocumentLineItem {
     pickupQuantity: '/',
     deliveryQuantity: '/',
     shipmentQuantity: '/',
-    sealNumber: '/',
+    batch: '/',
     pickupNotes: '/',
     deliveryNotes: '/',
   }
@@ -69,7 +69,7 @@ function legacyDraftLineItem(draft: DraftFormValues): DraftLineItem {
     pickupQuantity: draft.pickupQuantity,
     deliveryQuantity: draft.deliveryQuantity,
     shipmentQuantity: draft.shipmentQuantity,
-    sealNumber: draft.sealNumber,
+    batch: draft.batch,
     pickupNotes: draft.pickupNotes,
     deliveryNotes: draft.deliveryNotes,
   }
@@ -138,7 +138,7 @@ function resolveLineItems(
       pickupQuantity: slash(item.pickupQuantity || item.shipmentQuantity),
       deliveryQuantity: slash(item.deliveryQuantity || item.pickupQuantity || item.shipmentQuantity),
       shipmentQuantity: slash(item.shipmentQuantity || item.pickupQuantity),
-      sealNumber: slash(item.sealNumber),
+      batch: slash(item.batch),
       pickupNotes: slash(item.pickupNotes),
       deliveryNotes: slash(
         typeof item.deliveryNotes === 'string'
@@ -239,7 +239,7 @@ function createDeliveryDocument({
     driverName: slash(deliveryPrimary.driverName !== '/' ? deliveryPrimary.driverName : draft.driverName),
     driverPhone: slash(deliveryPrimary.driverPhone !== '/' ? deliveryPrimary.driverPhone : draft.driverPhone),
     driverIdCard: REDACTED_DRIVER_ID_CARD,
-    sealNumber: slash(deliveryPrimary.sealNumber !== '/' ? deliveryPrimary.sealNumber : draft.sealNumber),
+    batch: slash(deliveryPrimary.batch !== '/' ? deliveryPrimary.batch : draft.batch),
     notes: slash(deliveryPrimary.deliveryNotes !== '/' ? deliveryPrimary.deliveryNotes : draft.deliveryNotes),
     lineItems: padResolvedLineItems(lineItems),
     totalShipmentQuantity: sumQuantities(lineItems),

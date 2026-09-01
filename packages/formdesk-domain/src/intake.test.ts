@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { parseRawInput } from './intake.js'
+import { normalizeBatchText, parseRawInput } from './intake.js'
 
 describe('parseRawInput', () => {
   it.each([
@@ -59,6 +59,50 @@ describe('parseRawInput', () => {
         driverName: '李四',
         shipmentQuantity: '1200',
         loadedQuantity: '1180',
+      },
+    ])
+  })
+
+  it('parses a labeled batch and renders semicolon-separated entries on separate lines', () => {
+    const parsed = parseRawInput('批次：20260101 100 袋；20260102 94 袋')
+
+    expect(parsed.batch).toBe('20260101 100 袋\n20260102 94 袋')
+  })
+
+  it('does not absorb an unlabeled loaded-quantity line into a single-vehicle batch', () => {
+    const parsed = parseRawInput(`批次：20260101 100 袋；20260102 94 袋
+本车实装1800件，需要换纸箱75个`)
+
+    expect(parsed.batch).toBe('20260101 100 袋\n20260102 94 袋')
+    expect(parsed.loadedQuantity).toBe('1800')
+  })
+
+  it('normalizes Chinese and ASCII semicolons plus existing line breaks', () => {
+    expect(normalizeBatchText(' 20260101 100 袋； 20260102 94 袋;\n 20260103 80 袋 \n\n'))
+      .toBe('20260101 100 袋\n20260102 94 袋\n20260103 80 袋')
+  })
+
+  it('keeps each vehicle batch isolated and normalizes separators to line breaks', () => {
+    const parsed = parseRawInput(`第1车：
+车号：鲁BH3059
+批次：20260101 100 袋; 20260102 94 袋
+本车实装1800件，需要换纸箱75个
+第2车：
+车号：鲁PR8158
+批次：20260103 80 袋；
+20260104 76 袋
+本车实装1200件，需要换纸箱20个`)
+
+    expect(parsed.lineItems).toMatchObject([
+      {
+        vehicleNumber: '鲁BH3059',
+        batch: '20260101 100 袋\n20260102 94 袋',
+        loadedQuantity: '1800',
+      },
+      {
+        vehicleNumber: '鲁PR8158',
+        batch: '20260103 80 袋\n20260104 76 袋',
+        loadedQuantity: '1200',
       },
     ])
   })

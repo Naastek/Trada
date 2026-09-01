@@ -169,10 +169,15 @@ async function main() {
             vehicle.driverPhone,
             vehicle.deliveryQuantity,
             vehicle.receiverWarehouseName,
+            ...vehicle.batch.split('\n'),
           ],
           acceptanceCase.vehicles
             .filter((_, siblingIndex) => siblingIndex !== vehicleIndex)
-            .flatMap((siblingVehicle) => [siblingVehicle.vehicleNumber, siblingVehicle.driverPhone]),
+            .flatMap((siblingVehicle) => [
+              siblingVehicle.vehicleNumber,
+              siblingVehicle.driverPhone,
+              ...siblingVehicle.batch.split('\n'),
+            ]),
         )
         files.push({ ...file, vehicleIndex: vehicleIndex + 1, vehicleNumber: vehicle.vehicleNumber })
       }

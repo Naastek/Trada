@@ -94,12 +94,18 @@ function openBusinessLedger() {
 }
 function openContractEntry() {
   fireEvent.click(navButton('业务地图'))
+  const fullMap = screen.queryByRole('button', { name: '查看完整地图' })
+  if (fullMap) fireEvent.click(fullMap)
   const group = screen.getByRole('button', { name: /广州客户集团 (展开|收起)/ })
   if (group.getAttribute('aria-expanded') !== 'true') fireEvent.click(group)
   const portfolio = screen.getByRole('button', { name: /华南现货 (展开|收起)/ })
   if (portfolio.getAttribute('aria-expanded') !== 'true') fireEvent.click(portfolio)
   fireEvent.click(screen.getByRole('button', { name: /TD-001 · 标准铜精矿/ }))
   fireEvent.click(screen.getByRole('button', { name: '新增合同' }))
+}
+function openBusinessContractActions(contractNumber = 'PO-001') {
+  fireEvent.click(screen.getByRole('button', { name: `打开合同 ${contractNumber} 操作` }))
+  return screen.getByRole('dialog', { name: `合同 ${contractNumber} 操作` })
 }
 function openOrderEntry() {
   fireEvent.click(navButton('业务地图'))
@@ -266,6 +272,234 @@ describe('Richer management accounting workspace', () => {
     expect(screen.getByText('完成合同录入 · SO-PARALLEL-PENDING')).toBeInTheDocument()
   })
 
+  it('creates and edits contracts inside the selected business map without detouring through the global ledger', async () => {
+    const otherDeal = { ...deal, id: 'd-2', code: 'TD-002', businessPortfolioId: 'bp-1', businessPortfolioName: '华南现货' }
+    const otherContract = {
+      ...saleContract,
+      id: 'lc-outside',
+      dealId: otherDeal.id,
+      contractNumber: 'SO-OUTSIDE',
+      revisions: saleContract.revisions.map((revision) => ({ ...revision, id: 'lcr-outside', contractId: 'lc-outside', contractNumber: 'SO-OUTSIDE' })),
+    }
+    const updatedDraft = { ...legalContract, contractNumber: 'PO-001-MAP' }
+    const fetch = mockApi({
+      [`${API}/trade-deals`]: { tradeDeals: [deal, otherDeal] },
+      [`${API}/legal-contracts`]: { legalContracts: [legalContract, otherContract] },
+      [`PATCH ${API}/legal-contracts/${legalContract.id}`]: { legalContract: updatedDraft },
+    })
+    window.history.replaceState({}, '', '/trada/richer/?view=business&layout=tree&customerGroup=cg-1&businessPortfolio=bp-1&deal=d-1&tab=contracts&source=map#contract-workspace')
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: '当前业务合同', level: 2 })).toBeInTheDocument()
+    const workspace = screen.getByRole('region', { name: '当前业务合同' })
+    expect(workspace).toHaveTextContent('PO-001')
+    expect(workspace).not.toHaveTextContent('SO-OUTSIDE')
+    expect(screen.getByRole('button', { name: '新增合同' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '新增采购合同' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '新增销售合同' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '新增合同' }))
+    const createDialog = await screen.findByRole('dialog', { name: '新增一份合同' })
+    expect(within(createDialog).getByLabelText('关联业务')).toHaveTextContent('广州客户集团 · 铜精矿 · 标准铜精矿')
+    expect(within(createDialog).getByRole('tab', { name: /新增采购合同/ })).toHaveAttribute('aria-selected', 'true')
+    fireEvent.click(within(createDialog).getByRole('tab', { name: /新增销售合同/ }))
+    expect(within(createDialog).getByRole('tab', { name: /新增销售合同/ })).toHaveAttribute('aria-selected', 'true')
+    fireEvent.click(within(createDialog).getByRole('button', { name: '关闭弹窗' }))
+
+    const contractCard = screen.getByRole('button', { name: '打开合同 PO-001 操作' })
+    fireEvent.keyDown(contractCard, { key: 'Enter' })
+    fireEvent.click(within(screen.getByRole('dialog', { name: '合同 PO-001 操作' })).getByRole('button', { name: '编辑合同草稿' }))
+    expect(await screen.findByRole('heading', { name: '编辑合同草稿' })).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('合同编号'), { target: { value: 'PO-001-MAP' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+
+    await waitFor(() => expect(fetch).toHaveBeenCalledWith(`${API}/legal-contracts/${legalContract.id}`, expect.objectContaining({ method: 'PATCH' })))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '编辑合同草稿' })).not.toBeInTheDocument())
+    expect(window.location.search).toContain('view=business')
+    expect(window.location.search).toContain('deal=d-1')
+    expect(window.location.search).toContain('tab=contracts')
+    expect(window.location.search).toContain('source=map')
+    expect(window.location.hash).toBe('#contract-workspace')
+    expect(screen.queryByRole('heading', { name: '全局台账', level: 2 })).not.toBeInTheDocument()
+  })
+
+  it('turns a draft contract closure gap into one explicit contract next step', async () => {
+    const recordedClosure = {
+      directions: {
+        purchase: { status: 'recorded_not_currently_usable' as const, contractCount: 1, currentlyUsableCount: 0 },
+        sale: { status: 'recorded_not_currently_usable' as const, contractCount: 1, currentlyUsableCount: 0 },
+      },
+      relationship: 'unlinked' as const,
+      confirmedLinkCount: 0,
+      executableLinkCount: 0,
+      reasonCodes: ['purchase_contract_not_currently_usable' as const, 'sale_contract_not_currently_usable' as const, 'contract_relationship_missing' as const],
+    }
+    window.history.replaceState({}, '', '/trada/richer/?view=business&layout=tree&customerGroup=cg-1&businessPortfolio=bp-1&deal=d-1&tab=contracts')
+    mockApi({ [`${API}/trade-deals`]: { tradeDeals: [{ ...deal, contractClosureStatus: recordedClosure }] }, [`${API}/legal-contracts`]: { legalContracts: [legalContract, saleContract] } })
+    render(<App />)
+
+    const nextStep = await screen.findByRole('button', { name: '完善采购合同' })
+    expect(screen.queryByRole('button', { name: '新增合同' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '完善销售合同' })).not.toBeInTheDocument()
+    fireEvent.click(nextStep)
+    expect(await screen.findByRole('heading', { name: '编辑合同草稿' })).toBeInTheDocument()
+  })
+
+  it('routes a completed contract without execution basis to execution setup', async () => {
+    const noBasisContract = { ...effectivePurchaseContract, executionStatus: 'no_basis' as const, executionBases: [] }
+    const currentMain = { id: 'doc-no-basis-main', fileName: 'purchase.pdf', mimeType: 'application/pdf', byteSize: 10, sha256: 'no-basis-main', storageKey: 'no-basis-main', linkedType: 'legal_contract', linkedId: noBasisContract.id, ownerAuthUserId: actor.authUserId, contractRevisionId: noBasisContract.revisions[0]!.id, rootDocumentId: 'doc-no-basis-main', version: 1, isCurrent: true, documentKind: 'main_contract', changeReason: '', createdAt: '2026-08-01T00:00:00Z' }
+    const recordedClosure = {
+      directions: {
+        purchase: { status: 'recorded_not_currently_usable' as const, contractCount: 1, currentlyUsableCount: 0 },
+        sale: { status: 'currently_usable' as const, contractCount: 1, currentlyUsableCount: 1 },
+      },
+      relationship: 'linked_not_ready' as const,
+      confirmedLinkCount: 1,
+      executableLinkCount: 0,
+      reasonCodes: ['purchase_contract_not_currently_usable' as const, 'linked_contracts_not_currently_executable' as const],
+    }
+    window.history.replaceState({}, '', '/trada/richer/?view=business&layout=tree&customerGroup=cg-1&businessPortfolio=bp-1&deal=d-1&tab=contracts')
+    mockApi({
+      [`${API}/trade-deals`]: { tradeDeals: [{ ...deal, contractClosureStatus: recordedClosure }] },
+      [`${API}/legal-contracts`]: { legalContracts: [noBasisContract, effectiveSaleContract] },
+      [`${API}/documents`]: { documents: [currentMain] },
+    })
+    render(<App />)
+
+    fireEvent.click(await screen.findByRole('button', { name: '新增采购执行依据' }))
+    const dialog = await screen.findByRole('dialog', { name: '新增执行依据' })
+    expect(within(dialog).getByText('采购 · PO-001')).toBeInTheDocument()
+    expect(within(dialog).queryByRole('heading', { name: '编辑正式合同' })).not.toBeInTheDocument()
+  })
+
+  it('routes a completed contract without its current main document to file upload', async () => {
+    const noMainDocumentContract = { ...effectivePurchaseContract, executionStatus: 'no_basis' as const, executionBases: [] }
+    const recordedClosure = {
+      directions: {
+        purchase: { status: 'recorded_not_currently_usable' as const, contractCount: 1, currentlyUsableCount: 0 },
+        sale: { status: 'currently_usable' as const, contractCount: 1, currentlyUsableCount: 1 },
+      },
+      relationship: 'linked_not_ready' as const,
+      confirmedLinkCount: 1,
+      executableLinkCount: 0,
+      reasonCodes: ['purchase_contract_not_currently_usable' as const, 'linked_contracts_not_currently_executable' as const],
+    }
+    window.history.replaceState({}, '', '/trada/richer/?view=business&layout=tree&customerGroup=cg-1&businessPortfolio=bp-1&deal=d-1&tab=contracts')
+    mockApi({
+      [`${API}/trade-deals`]: { tradeDeals: [{ ...deal, contractClosureStatus: recordedClosure }] },
+      [`${API}/legal-contracts`]: { legalContracts: [noMainDocumentContract, effectiveSaleContract] },
+      [`${API}/documents`]: { documents: [] },
+    })
+    render(<App />)
+
+    fireEvent.click(await screen.findByRole('button', { name: '上传采购正式合同' }))
+    expect(await screen.findByRole('dialog', { name: '上传正式合同文件' })).toBeInTheDocument()
+  })
+
+  it('routes a current execution basis without price to the price workflow', async () => {
+    const currentBasisWithoutPrice = { ...purchaseBasis, validFrom: '2026-01-01', validTo: '2027-12-31', priceIntervals: [] }
+    const noPriceContract = { ...effectivePurchaseContract, executionStatus: 'no_current_price' as const, executionBases: [currentBasisWithoutPrice] }
+    const currentMain = { id: 'doc-no-price-main', fileName: 'purchase.pdf', mimeType: 'application/pdf', byteSize: 10, sha256: 'no-price-main', storageKey: 'no-price-main', linkedType: 'legal_contract', linkedId: noPriceContract.id, ownerAuthUserId: actor.authUserId, contractRevisionId: noPriceContract.revisions[0]!.id, rootDocumentId: 'doc-no-price-main', version: 1, isCurrent: true, documentKind: 'main_contract', changeReason: '', createdAt: '2026-08-01T00:00:00Z' }
+    const recordedClosure = {
+      directions: {
+        purchase: { status: 'recorded_not_currently_usable' as const, contractCount: 1, currentlyUsableCount: 0 },
+        sale: { status: 'currently_usable' as const, contractCount: 1, currentlyUsableCount: 1 },
+      },
+      relationship: 'linked_not_ready' as const,
+      confirmedLinkCount: 1,
+      executableLinkCount: 0,
+      reasonCodes: ['purchase_contract_not_currently_usable' as const, 'linked_contracts_not_currently_executable' as const],
+    }
+    window.history.replaceState({}, '', '/trada/richer/?view=business&layout=tree&customerGroup=cg-1&businessPortfolio=bp-1&deal=d-1&tab=contracts')
+    mockApi({
+      [`${API}/trade-deals`]: { tradeDeals: [{ ...deal, contractClosureStatus: recordedClosure }] },
+      [`${API}/legal-contracts`]: { legalContracts: [noPriceContract, effectiveSaleContract] },
+      [`${API}/documents`]: { documents: [currentMain] },
+    })
+    render(<App />)
+
+    fireEvent.click(await screen.findByRole('button', { name: '补充采购当前价格' }))
+    const dialog = await screen.findByRole('dialog', { name: '调整执行价格' })
+    expect(within(dialog).getByRole('combobox', { name: '选择作用方式' })).toHaveTextContent('从指定日期调整现有价格')
+    expect(within(dialog).getByRole('combobox', { name: '选择目标执行依据' })).toHaveTextContent('PO-Q-001')
+  })
+
+  it('routes an exhausted execution basis to a new parallel basis', async () => {
+    const exhaustedBasis = { ...purchaseBasis, remainingQuantity: '0.000' }
+    const exhaustedContract = { ...effectivePurchaseContract, executionStatus: 'quantity_exhausted' as const, executionBases: [exhaustedBasis] }
+    const currentMain = { id: 'doc-exhausted-main', fileName: 'purchase.pdf', mimeType: 'application/pdf', byteSize: 10, sha256: 'exhausted-main', storageKey: 'exhausted-main', linkedType: 'legal_contract', linkedId: exhaustedContract.id, ownerAuthUserId: actor.authUserId, contractRevisionId: exhaustedContract.revisions[0]!.id, rootDocumentId: 'doc-exhausted-main', version: 1, isCurrent: true, documentKind: 'main_contract', changeReason: '', createdAt: '2026-08-01T00:00:00Z' }
+    const recordedClosure = {
+      directions: {
+        purchase: { status: 'recorded_not_currently_usable' as const, contractCount: 1, currentlyUsableCount: 0 },
+        sale: { status: 'currently_usable' as const, contractCount: 1, currentlyUsableCount: 1 },
+      },
+      relationship: 'linked_not_ready' as const,
+      confirmedLinkCount: 1,
+      executableLinkCount: 0,
+      reasonCodes: ['purchase_contract_not_currently_usable' as const, 'linked_contracts_not_currently_executable' as const],
+    }
+    window.history.replaceState({}, '', '/trada/richer/?view=business&layout=tree&customerGroup=cg-1&businessPortfolio=bp-1&deal=d-1&tab=contracts')
+    mockApi({
+      [`${API}/trade-deals`]: { tradeDeals: [{ ...deal, contractClosureStatus: recordedClosure }] },
+      [`${API}/legal-contracts`]: { legalContracts: [exhaustedContract, effectiveSaleContract] },
+      [`${API}/documents`]: { documents: [currentMain] },
+    })
+    render(<App />)
+
+    fireEvent.click(await screen.findByRole('button', { name: '补充采购执行依据' }))
+    const dialog = await screen.findByRole('dialog', { name: '新增执行依据' })
+    expect(within(dialog).getByRole('combobox', { name: '选择作用方式' })).toHaveTextContent('新建并行执行依据')
+  })
+
+  it('keeps archived business contracts visible but removes every contract write action', async () => {
+    const archivedDeal = { ...deal, status: 'closed' as const }
+    const link = { id: 'cl-archived', dealId: deal.id, purchaseContractId: effectivePurchaseContract.id, saleContractId: effectiveSaleContract.id, createdByAuthUserId: actor.authUserId, createdAt: '2026-08-01T00:00:00Z' }
+    const otherCost = { id: 'cost-archived', contractLinkId: link.id, dealId: deal.id, purchaseContractId: effectivePurchaseContract.id, saleContractId: effectiveSaleContract.id, costType: 'freight' as const, label: '归档业务运费', currency: 'CNY' as const, periodStart: '2026-08-01', periodEnd: '2026-08-31', expectedPaymentDate: '2026-09-10', notes: '', estimatedAmount: '28000.00', actualAmount: '0.00', offsetAmount: '0.00', effectiveAmount: '28000.00', varianceAmount: null, status: 'estimated' as const, entries: [], createdByAuthUserId: actor.authUserId, createdAt: '2026-08-05T00:00:00Z', updatedAt: '2026-08-05T00:00:00Z' }
+    window.history.replaceState({}, '', '/trada/richer/?view=business&layout=tree&customerGroup=cg-1&businessPortfolio=bp-1&deal=d-1&tab=contracts&ledgerView=calendar&source=map#contract-workspace')
+    mockApi({
+      [`${API}/trade-deals`]: { tradeDeals: [archivedDeal] },
+      [`${API}/legal-contracts`]: { legalContracts: [effectivePurchaseContract, effectiveSaleContract] },
+      [`${API}/contract-links`]: { contractLinks: [link] },
+      [`${API}/other-costs`]: { otherCosts: [otherCost] },
+    })
+    render(<App />)
+
+    expect(await screen.findByRole('region', { name: '合同执行价格时间轴' })).toBeInTheDocument()
+    expect(screen.getByRole('table', { name: '背靠背关系其他成本' })).toHaveTextContent('归档业务运费')
+    expect(screen.queryByRole('button', { name: '追加其他成本' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '登记实际并冲抵' })).not.toBeInTheDocument()
+    expect(window.location.search).toContain('ledgerView=calendar')
+    expect(window.location.search).toContain('source=map')
+    expect(window.location.hash).toBe('#contract-workspace')
+
+    fireEvent.click(screen.getByRole('button', { name: '合同清单' }))
+    expect(window.location.search).toContain('ledgerView=ledger')
+    expect(await screen.findByRole('region', { name: '当前业务合同' })).toHaveTextContent('PO-001')
+    expect(screen.queryByRole('table', { name: '当前业务合同' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '新增采购合同' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '新增销售合同' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '新增合同' })).not.toBeInTheDocument()
+    const menu = openBusinessContractActions()
+    expect(within(menu).getByText('所属业务已归档，合同只读。')).toBeInTheDocument()
+    expect(within(menu).queryByRole('button', { name: '编辑合同草稿' })).not.toBeInTheDocument()
+    expect(within(menu).queryByRole('button', { name: '上传正式合同文件' })).not.toBeInTheDocument()
+    expect(within(menu).queryByRole('button', { name: '删除合同' })).not.toBeInTheDocument()
+  })
+
+  it('shows the selected business contracts read-only when all contract capabilities are disabled', async () => {
+    const base = responses[`${API}/bootstrap`] as { capabilities: Record<string, boolean>; [key: string]: unknown }
+    const capabilities = { ...base.capabilities, manageContracts: false, uploadDocuments: false, settle: false }
+    window.history.replaceState({}, '', '/trada/richer/?view=business&layout=tree&customerGroup=cg-1&businessPortfolio=bp-1&deal=d-1&tab=contracts')
+    mockApi({ [`${API}/bootstrap`]: { ...base, capabilities } })
+    render(<App />)
+
+    const workspace = await screen.findByRole('region', { name: '当前业务合同' })
+    expect(within(workspace).getByText('PO-001')).toBeInTheDocument()
+    expect(within(workspace).queryByRole('button', { name: '打开合同 PO-001 操作' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '新增采购合同' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '新增销售合同' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '新增合同' })).not.toBeInTheDocument()
+  })
+
   it('limits the contract-attention filter to active deals with server reason codes', async () => {
     const contractGap = {
       directions: {
@@ -318,6 +552,7 @@ describe('Richer management accounting workspace', () => {
     mockApi({ [`${API}/trade-deals`]: { tradeDeals: [actionOnlyDeal] } })
     render(<App />)
     await screen.findByRole('heading', { name: 'TD-ACTION-ONLY', level: 2 })
+    fireEvent.click(screen.getByRole('button', { name: '查看完整地图' }))
     fireEvent.click(screen.getByRole('button', { name: '需补合同' }))
     await waitFor(() => expect(window.location.search).not.toContain('deal=d-action-only'))
     expect(window.location.search).toContain('filter=closure-gaps')
@@ -408,6 +643,22 @@ describe('Richer management accounting workspace', () => {
     fireEvent.click(screen.getByRole('button', { name: /TD-001 · 标准铜精矿/ }))
     expect(await screen.findByRole('heading', { name: 'TD-001', level: 2 })).toBeInTheDocument()
     expect(screen.queryByLabelText('业务列表')).not.toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: '返回业务组' })).toHaveLength(1)
+    await waitFor(() => expect(screen.queryByRole('button', { name: '刷新' })).not.toBeInTheDocument())
+  })
+  it('uses responsive contract cards and a single primary action in a narrow selected business', async () => {
+    setViewport(390)
+    window.history.replaceState({}, '', '/trada/richer/?view=business&layout=tree&customerGroup=cg-1&businessPortfolio=bp-1&deal=d-1&tab=contracts')
+    mockApi()
+    render(<App />)
+
+    expect(await screen.findByRole('heading', { name: '当前业务合同', level: 2 })).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: '返回业务组' })).toHaveLength(1)
+    expect(screen.getByRole('button', { name: '新增合同' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '打开合同 PO-001 操作' })).toBeInTheDocument()
+    expect(screen.queryByRole('table', { name: '当前业务合同' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '新建业务组' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '新建具体业务' })).not.toBeInTheDocument()
   })
   it('restores an unclassified legacy deal directly into its narrow-screen detail and canonical parent', async () => {
     const legacy = { ...deal, id: 'd-legacy', code: 'TD-LEGACY', customerGroupId: null, customerGroupName: null, businessPortfolioId: null, businessPortfolioName: null }
@@ -440,7 +691,7 @@ describe('Richer management accounting workspace', () => {
       fireEvent.keyDown(selector, { key: 'Escape' })
     }
   })
-  it('restores a visible business-map deal and exposes accessible tree expansion and detail tabs', async () => {
+  it('restores a visible business-map deal in the master-detail workspace and preserves detail-tab navigation', async () => {
     const mapDeal = { ...deal, businessPortfolioId: 'bp-1', businessPortfolioName: '华南现货' }
     const base = responses[`${API}/bootstrap`] as { actor: typeof actor; capabilities: Record<string, boolean>; contractRecognition: unknown; currencies: string[]; taxBasisRequired: true }
     window.history.replaceState({}, '', '/trada/richer/?view=business&layout=tree&customerGroup=cg-1&businessPortfolio=bp-1&deal=d-1&tab=contracts#map')
@@ -449,8 +700,10 @@ describe('Richer management accounting workspace', () => {
       [`${API}/trade-deals`]: { tradeDeals: [mapDeal] },
     })
     render(<App />)
-    expect(await screen.findByRole('heading', { name: '业务地图', level: 2 })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /广州客户集团 收起/ })).toHaveAttribute('aria-expanded', 'true')
+    expect(await screen.findByRole('heading', { name: 'TD-001', level: 2 })).toBeInTheDocument()
+    expect(screen.getByRole('complementary', { name: '当前业务组导航' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /TD-001/ })).toHaveAttribute('aria-current', 'page')
+    expect(screen.queryByRole('button', { name: /广州客户集团 收起/ })).not.toBeInTheDocument()
     expect(screen.getByRole('tab', { name: '合同' })).toHaveAttribute('aria-selected', 'true')
     fireEvent.keyDown(screen.getByRole('tab', { name: '合同' }), { key: 'ArrowRight' })
     expect(screen.getByRole('tab', { name: '订单' })).toHaveAttribute('aria-selected', 'true')
@@ -502,7 +755,7 @@ describe('Richer management accounting workspace', () => {
     mockApi()
     render(<App />)
 
-    expect(await screen.findByRole('button', { name: '价格时间轴' })).toHaveClass('primary-button')
+    expect(await screen.findByRole('button', { name: '价格时间轴' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByRole('heading', { name: '合同台账', level: 2 })).toBeInTheDocument()
     expect(window.location.search).toContain('source=bookmark')
     expect(window.location.hash).toBe('#prices')
@@ -1460,7 +1713,7 @@ describe('Richer management accounting workspace', () => {
     openGlobalLedger()
     expect(await screen.findByRole('heading', { name: '合同台账', level: 2 })).toBeInTheDocument()
     expect(screen.getByRole('table', { name: '合同台账' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '明细台账' })).toHaveClass('primary-button')
+    expect(screen.getByRole('button', { name: '明细台账' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByText('完整合同')).toBeInTheDocument()
     expect(screen.getByText('可执行')).toBeInTheDocument()
     expect(screen.getByText('资料链 · 合同 v1 · 0 份资料')).toBeInTheDocument()

@@ -11,3 +11,11 @@
 @import './styles/status-config.css';
 @import './styles/settings-responsive.css';
 @import './styles/trada-redesign.css';
+
+.stoka-page-loading-fallback {
+  display: grid;
+  place-items: center;
+  min-height: min(420px, calc(100vh - 80px));
+  padding: 24px;
+  text-align: center;
+}

@@ -251,7 +251,7 @@ export function recognizeDraftFromRawInput(
             driverName: parsedLine.driverName,
             driverPhone: parsedLine.phone,
             driverIdCard: parsedLine.idCard,
-            sealNumber: parsedLine.sealNumber,
+            batch: parsedLine.batch,
             pickupNotes: parsedLine.notes,
             deliveryNotes: parsedLine.notes,
           },
@@ -303,9 +303,9 @@ export function recognizeDraftFromRawInput(
     next.lineItems[0] = { ...next.lineItems[0], driverIdCard: parsed.idCard }
   }
 
-  if (!hasMultiVehicleLines && parsed.sealNumber) {
-    next.sealNumber = parsed.sealNumber
-    next.lineItems[0] = { ...next.lineItems[0], sealNumber: parsed.sealNumber }
+  if (!hasMultiVehicleLines && parsed.batch) {
+    next.batch = parsed.batch
+    next.lineItems[0] = { ...next.lineItems[0], batch: parsed.batch }
   }
 
   if (!hasMultiVehicleLines && parsed.notes) {
@@ -332,7 +332,7 @@ export function recognizeDraftFromRawInput(
     parsed.driverName,
     parsed.phone,
     parsed.idCard,
-    parsed.sealNumber,
+    parsed.batch,
     parsed.notes,
     ...parsed.lineItems.flatMap((item) => [
       item.destinationName,
@@ -348,7 +348,7 @@ export function recognizeDraftFromRawInput(
       item.driverName,
       item.phone,
       item.idCard,
-      item.sealNumber,
+      item.batch,
       item.notes,
     ]),
   ].filter(Boolean)
@@ -366,7 +366,7 @@ export function recognizeDraftFromRawInput(
     parsed.driverName && !hasMultiVehicleLines ? next.driverName : '',
     parsed.phone && !hasMultiVehicleLines ? next.driverPhone : '',
     parsed.idCard && !hasMultiVehicleLines ? next.driverIdCard : '',
-    parsed.sealNumber && !hasMultiVehicleLines ? next.sealNumber : '',
+    parsed.batch && !hasMultiVehicleLines ? next.batch : '',
     parsed.notes && !hasMultiVehicleLines ? next.deliveryNotes : '',
     ...parsed.lineItems.flatMap((item, index) => {
       const lineItem = next.lineItems[index]
@@ -385,7 +385,7 @@ export function recognizeDraftFromRawInput(
         item.driverName ? lineItem?.driverName : '',
         item.phone ? lineItem?.driverPhone : '',
         item.idCard ? lineItem?.driverIdCard : '',
-        item.sealNumber ? lineItem?.sealNumber : '',
+        item.batch ? lineItem?.batch : '',
         item.notes ? lineItem?.pickupNotes : '',
       ]
     }),

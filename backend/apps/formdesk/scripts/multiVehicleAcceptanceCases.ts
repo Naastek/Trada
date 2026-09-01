@@ -14,7 +14,7 @@ export interface AcceptanceVehicle {
   receiverName: string
   receiverPhone: string
   receiverWarehouseName: string
-  sealNumber: string
+  batch: string
   vehicleNumber: string
   vehicleType: string
 }
@@ -67,8 +67,8 @@ function makeVehicle(caseIndex: number, vehicleIndex: number, globalIndex: numbe
   const driverPhone = `1391${String(globalIndex).padStart(7, '0')}`
   const driverIdCard = `11010119900101${String(globalIndex).padStart(4, '0')}`
   const vehicleType = vehicleTypes[(caseIndex + vehicleIndex) % vehicleTypes.length]
-  const sealCount = ((globalIndex - 1) % 10) + 1
-  const sealNumber = sealCount === 2 ? '两个' : `${'一二三四五六七八九十'[sealCount - 1]}个`
+  const batchDate = `2026${String(caseIndex + 1).padStart(2, '0')}${String(vehicleIndex + 1).padStart(2, '0')}`
+  const batch = `${batchDate} ${loadedQuantity} 袋\n${batchDate}-B ${17 + vehicleIndex} 袋`
   const notes = `验收样本${String(caseIndex + 1).padStart(2, '0')}-第${vehicleIndex + 1}车-随货COA-温区${2 + vehicleIndex}℃`
   const receiverWarehouseName = `${destinationName}验收冷链仓`
   const receiverName = `${destinationName}收货员`
@@ -83,7 +83,7 @@ function makeVehicle(caseIndex: number, vehicleIndex: number, globalIndex: numbe
 电话：${driverPhone}
 身份证：${driverIdCard}
 运价：待定
-铅封号：${sealCount}个
+批次：${batch.replace('\n', '；')}
 备注：${notes}
 本车实装${loadedQuantity}件，需要换纸箱${17 + vehicleIndex}个`
 
@@ -100,7 +100,7 @@ function makeVehicle(caseIndex: number, vehicleIndex: number, globalIndex: numbe
     receiverName,
     receiverPhone,
     receiverWarehouseName,
-    sealNumber,
+    batch,
     vehicleNumber,
     vehicleType,
   }

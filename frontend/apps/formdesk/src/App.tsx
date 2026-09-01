@@ -182,10 +182,23 @@ const SINGLE_VEHICLE_RAW_INPUT_TEMPLATE = `提货日期：
 司机姓名：
 电话：
 身份证：
-运价：
-铅封号：？个
+批次：；
+
 备注：随货 COA
 本车实装*件，需要换纸箱*个`
+
+const RAW_INPUT_EXAMPLE_PLACEHOLDER = `提货日期：2026/09/01
+起止地：青岛-徐州
+车号：京A12345
+车型：9.6米厢式车
+装运数量：194件
+司机姓名：张三
+电话：13900000001
+身份证：110101199001010012
+批次：20260101 100袋；20260102 94袋
+
+备注：随货 COA
+本车实装194件，需要换纸箱2个`
 
 function createVehicleRawInputTemplate(vehicleIndex: number) {
   return `第${vehicleIndex}车：
@@ -238,7 +251,7 @@ const PREVIEW_FIELDS: PreviewEditableField[] = [
   'pickupQuantity',
   'deliveryQuantity',
   'shipmentQuantity',
-  'sealNumber',
+  'batch',
   'upstreamContractNumber',
   'downstreamContractNumber',
   'customerReceivingTime',
@@ -580,7 +593,7 @@ function createBlankPreviewLineItem(): ResolvedDocumentLineItem {
     pickupQuantity: BLANK_PREVIEW_VALUE,
     deliveryQuantity: BLANK_PREVIEW_VALUE,
     shipmentQuantity: BLANK_PREVIEW_VALUE,
-    sealNumber: BLANK_PREVIEW_VALUE,
+    batch: BLANK_PREVIEW_VALUE,
     pickupNotes: BLANK_PREVIEW_VALUE,
     deliveryNotes: BLANK_PREVIEW_VALUE,
   }
@@ -634,7 +647,7 @@ function createBlankSigningPreviewDraft(signatureLayers: SignatureLayerState): R
     driverName: BLANK_PREVIEW_VALUE,
     driverPhone: BLANK_PREVIEW_VALUE,
     driverIdCard: BLANK_PREVIEW_VALUE,
-    sealNumber: BLANK_PREVIEW_VALUE,
+    batch: BLANK_PREVIEW_VALUE,
     notes: BLANK_PREVIEW_VALUE,
     lineItems,
     totalShipmentQuantity: BLANK_PREVIEW_VALUE,
@@ -1211,7 +1224,7 @@ function DraftWorkbench({
       pickupQuantity: draft.pickupQuantity,
       deliveryQuantity: draft.deliveryQuantity,
       shipmentQuantity: draft.shipmentQuantity,
-      sealNumber: draft.sealNumber,
+      batch: draft.batch,
       upstreamContractNumber: draft.upstreamContractNumber,
       downstreamContractNumber: draft.downstreamContractNumber,
       customerReceivingTime: draft.customerReceivingTime,
@@ -1369,7 +1382,7 @@ function DraftWorkbench({
       pickupQuantity: 'pickupQuantity',
       deliveryQuantity: 'deliveryQuantity',
       deliveryTonnage: 'deliveryTonnage',
-      sealNumber: 'sealNumber',
+      batch: 'batch',
       pickupNotes: 'pickupNotes',
       deliveryNotes: 'deliveryNotes',
     }
@@ -1587,7 +1600,7 @@ function DraftWorkbench({
         pickupQuantity: 'pickupQuantity',
         deliveryQuantity: 'deliveryQuantity',
         shipmentQuantity: 'shipmentQuantity',
-        sealNumber: 'sealNumber',
+        batch: 'batch',
         pickupNotes: 'pickupNotes',
         deliveryNotes: 'deliveryNotes',
         destinationName: 'destinationName',
@@ -1629,7 +1642,7 @@ function DraftWorkbench({
       pickupQuantity: 'pickupQuantity',
       deliveryQuantity: 'deliveryQuantity',
       shipmentQuantity: 'shipmentQuantity',
-      sealNumber: 'sealNumber',
+      batch: 'batch',
       upstreamContractNumber: 'upstreamContractNumber',
       downstreamContractNumber: 'downstreamContractNumber',
       customerReceivingTime: 'customerReceivingTime',
@@ -1991,9 +2004,9 @@ function DraftWorkbench({
                       <input placeholder="车型" readOnly={isReadOnly} value={item.vehicleType} onChange={(event) => updateLineItem(index, 'vehicleType', event.target.value)} />
                       <input placeholder="司机" readOnly={isReadOnly} value={item.driverName} onChange={(event) => updateLineItem(index, 'driverName', event.target.value)} />
                       <input placeholder="电话" readOnly={isReadOnly} value={item.driverPhone} onChange={(event) => updateLineItem(index, 'driverPhone', event.target.value)} />
-                      <input placeholder="身份证" readOnly={isReadOnly} value={item.driverIdCard} onChange={(event) => updateLineItem(index, 'driverIdCard', event.target.value)} />
-                      <input placeholder="铅封号" readOnly={isReadOnly} value={item.sealNumber} onChange={(event) => updateLineItem(index, 'sealNumber', event.target.value)} />
-                      <input placeholder="备注" readOnly={isReadOnly} value={item.pickupNotes} onChange={(event) => updateLineItem(index, 'pickupNotes', event.target.value)} />
+                      <input className="line-item__transport-wide" placeholder="身份证" readOnly={isReadOnly} value={item.driverIdCard} onChange={(event) => updateLineItem(index, 'driverIdCard', event.target.value)} />
+                      <textarea className="line-item__batch-input" placeholder="批次" readOnly={isReadOnly} rows={2} value={item.batch} onChange={(event) => updateLineItem(index, 'batch', event.target.value)} />
+                      <input className="line-item__transport-wide" placeholder="备注" readOnly={isReadOnly} value={item.pickupNotes} onChange={(event) => updateLineItem(index, 'pickupNotes', event.target.value)} />
                     </fieldset>
                     <div className="line-item__document-sections">
                       <fieldset className="line-item__section line-item__section--pickup">
@@ -2121,7 +2134,7 @@ function DraftWorkbench({
                       <textarea
                         aria-label={`第${vehicleIndex}车原文识别`}
                         className="raw-input multi-recognition-card__input"
-                        placeholder={MULTI_VEHICLE_RAW_INPUT_TEMPLATE}
+                        placeholder={RAW_INPUT_EXAMPLE_PLACEHOLDER}
                         readOnly={isReadOnly}
                         value={multiRawInputs[index] ?? ''}
                         onChange={(event) => updateMultiRawInput(index, event.target.value)}
@@ -2134,7 +2147,7 @@ function DraftWorkbench({
               <textarea
                 aria-label="原文识别"
                 className="raw-input"
-                placeholder="单车模式：不填写模式时默认只有一车。"
+                placeholder={RAW_INPUT_EXAMPLE_PLACEHOLDER}
                 readOnly={isReadOnly}
                 value={rawInput}
                 onChange={(event) => setRawInput(event.target.value)}

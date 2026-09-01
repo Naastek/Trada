@@ -7,14 +7,50 @@ import { getParameterNumber } from '../parameters/parameterService.js'
 import {
   confirmInventoryImport,
   createInventoryTemplateWorkbook,
+  inspectInventoryWorkbook,
   previewInventoryImport,
 } from './inventoryXlsxService.js'
+import {
+  createInventoryImportTemplate,
+  listInventoryImportTemplates,
+  setDefaultInventoryImportTemplate,
+} from './inventoryImportTemplateService.js'
 
 export function createInventoryRoutes() {
   const router = createMutationAwareRouter()
   const upload = createXlsxUpload()
   const readInventory = requirePermission('entry.inventory.read')
   const writeInventory = requirePermission('entry.inventory.write')
+
+  router.get('/inventory-import-templates', requireAuth, writeInventory, async (request, response, next) => {
+    try {
+      response.json({ rows: await listInventoryImportTemplates(request.pool) })
+    } catch (error) {
+      next(error)
+    }
+  })
+  router.post('/inventory-import-templates', requireAuth, writeInventory, async (request, response, next) => {
+    try {
+      response.status(201).json({
+        row: await createInventoryImportTemplate(request.pool, request.currentUser?.id, request.body),
+      })
+    } catch (error) {
+      next(error)
+    }
+  })
+  router.post('/inventory-import-templates/:id/default', requireAuth, writeInventory, async (request, response, next) => {
+    try {
+      response.json({
+        row: await setDefaultInventoryImportTemplate(
+          request.pool,
+          request.currentUser?.id,
+          String(request.params.id),
+        ),
+      })
+    } catch (error) {
+      next(error)
+    }
+  })
 
   router.get('/inventories', requireAuth, readInventory, async (request, response, next) => {
     try {
@@ -72,11 +108,23 @@ export function createInventoryRoutes() {
       next(error)
     }
   })
+  router.post('/inventories/import/inspect', requireAuth, writeInventory, upload.single('file'), async (request, response, next) => {
+    try {
+      const file = requireUploadedXlsx(request, response, '请上传库存数据文件')
+      if (!file) return
+      response.json(await inspectInventoryWorkbook(file, request.query.dataStartRow ?? 2))
+    } catch (error) {
+      next(error)
+    }
+  })
   router.post('/inventories/import/preview', requireAuth, writeInventory, upload.single('file'), async (request, response, next) => {
     try {
       const file = requireUploadedXlsx(request, response, '请上传已填写库存数据文件')
       if (!file) return
-      response.json(await previewInventoryImport(request.pool, file))
+      response.json(await previewInventoryImport(request.pool, request.currentUser?.id, file, {
+        templateId: request.query.templateId,
+        balanceDate: request.query.balanceDate,
+      }))
     } catch (error) {
       next(error)
     }
@@ -87,7 +135,11 @@ export function createInventoryRoutes() {
       if (!file) return
       response.json(await withAutomaticCalculation(
         request,
-        (client) => confirmInventoryImport(client, request.currentUser?.id, file),
+        (client) => confirmInventoryImport(client, request.currentUser?.id, file, {
+          templateId: request.query.templateId,
+          balanceDate: request.query.balanceDate,
+          confirmationToken: request.get('X-Import-Preview-Token'),
+        }),
       ))
     } catch (error) {
       next(error)

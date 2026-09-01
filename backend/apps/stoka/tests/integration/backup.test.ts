@@ -728,6 +728,7 @@ describe('backup api', () => {
     'product_customer_substitutions',
     'warehouses',
     'parameters',
+    'inventory_import_templates',
     'customer_plan_split_templates',
     'customer_plan_split_template_lines',
     'customer_plans',
@@ -1852,11 +1853,26 @@ describe('backup api', () => {
     const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
 
+    await pool.query(
+      `insert into inventory_import_templates
+        (id, name, is_default, total_row_policy, sheet_product_mappings, warehouse_column,
+         quantity_column, data_start_row, quantity_unit, warehouse_mappings)
+       values ('INV-IMPORT-TPL-BACKUP', '备份内模板', false, 'ignore', $1, 'B', 'C', 3, 'ton', $2)`,
+      [JSON.stringify({ 土维艺: 'SKU-001' }), JSON.stringify({ SHANGHAI: 'WH-001' })],
+    )
+
     const backup = await agent.post('/api/backups').send({}).expect(201)
     await agent
       .post('/api/products')
       .send({ id: 'SKU-TEMP', productCode: 'SKU-TEMP', productName: '临时产品', boxConversionRate: 10 })
       .expect(201)
+    await pool.query(
+      `insert into inventory_import_templates
+        (id, name, is_default, total_row_policy, sheet_product_mappings, warehouse_column,
+         quantity_column, data_start_row, quantity_unit, warehouse_mappings)
+       values ('INV-IMPORT-TPL-TEMP', '备份后临时模板', false, 'ignore', $1, 'B', 'C', 3, 'ton', $2)`,
+      [JSON.stringify({ 紫维艺: 'SKU-002' }), JSON.stringify({ DALIAN: 'WH-009' })],
+    )
 
     await agent.post(`/api/backups/${backup.body.row.id}/restore`).send({ confirmation: '确认恢复' }).expect(200)
 
@@ -1864,6 +1880,74 @@ describe('backup api', () => {
     expect(result.rowCount).toBe(0)
     const restoredSeedProduct = await pool.query("select 1 from products where id = 'SKU-001'")
     expect(restoredSeedProduct.rowCount).toBe(1)
+    expect((await pool.query("select id from inventory_import_templates where id = 'INV-IMPORT-TPL-BACKUP'")).rows)
+      .toEqual([{ id: 'INV-IMPORT-TPL-BACKUP' }])
+    expect((await pool.query("select id from inventory_import_templates where id = 'INV-IMPORT-TPL-TEMP'")).rowCount)
+      .toBe(0)
+  })
+
+  it('preserves current templates when restoring a schemaVersion 3 backup created before templates existed', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+    const backup = await agent.post('/api/backups').send({}).expect(201)
+    const legacyPayload = JSON.parse(await readFile(backup.body.row.filePath, 'utf8')) as {
+      tables: Record<string, unknown[]>
+    }
+    delete legacyPayload.tables.inventory_import_templates
+
+    await pool.query(
+      `insert into inventory_import_templates
+        (id, name, is_default, total_row_policy, sheet_product_mappings, warehouse_column,
+         quantity_column, data_start_row, quantity_unit, warehouse_mappings)
+       values ('INV-IMPORT-TPL-PRESERVED', '旧备份后维护的模板', false, 'ignore', $1, 'B', 'C', 3, 'ton', $2)`,
+      [JSON.stringify({ 土维艺: 'SKU-001' }), JSON.stringify({ SHANGHAI: 'WH-001' })],
+    )
+    await pool.query(
+      `insert into inventory_import_previews
+        (token_hash, actor_id, file_sha256, template_id, template_rule_digest, balance_date, expires_at)
+       values ('legacy-restore-preview', 'USER-ADMIN', 'file-sha', 'INV-IMPORT-TPL-PRESERVED', 'rule-digest', '2026-06-01', now() + interval '10 minutes')`,
+    )
+    await agent
+      .post('/api/products')
+      .send({ id: 'SKU-LEGACY-TEMP', productCode: 'SKU-LEGACY-TEMP', productName: '待恢复删除产品', boxConversionRate: 10 })
+      .expect(201)
+
+    const imported = await agent
+      .post('/api/backups/import')
+      .attach('file', Buffer.from(JSON.stringify(legacyPayload)), 'schema-v3-before-templates.json')
+      .expect(201)
+
+    await agent.post(`/api/backups/${imported.body.row.id}/restore`).send({ confirmation: '确认恢复' }).expect(200)
+
+    expect((await pool.query("select id from products where id = 'SKU-LEGACY-TEMP'")).rowCount).toBe(0)
+    expect((await pool.query("select id from inventory_import_templates where id = 'INV-IMPORT-TPL-PRESERVED'")).rows)
+      .toEqual([{ id: 'INV-IMPORT-TPL-PRESERVED' }])
+    expect((await pool.query("select token_hash from inventory_import_previews where token_hash = 'legacy-restore-preview'")).rowCount)
+      .toBe(0)
+  })
+
+  it('keeps existing optional-table restore semantics when the optional table is absent', async () => {
+    const { app, pool } = await createSeededTestApp()
+    const agent = await loginAdmin(app)
+    const backup = await agent.post('/api/backups').send({}).expect(201)
+    const payload = JSON.parse(await readFile(backup.body.row.filePath, 'utf8')) as {
+      tables: Record<string, unknown[]>
+    }
+    delete payload.tables.actual_pickups
+    await pool.query(
+      `insert into actual_pickups
+        (id, customer_id, warehouse_id, product_id, outbound_date, qty_ton, box_qty, status, source)
+       values ('PICKUP-OPTIONAL-STALE', 'CUST-001', 'WH-001', 'SKU-001', '2026-06-01', 1, 10, 'posted', 'manual')`,
+    )
+
+    const imported = await agent
+      .post('/api/backups/import')
+      .attach('file', Buffer.from(JSON.stringify(payload)), 'schema-v3-without-optional-pickups.json')
+      .expect(201)
+
+    await agent.post(`/api/backups/${imported.body.row.id}/restore`).send({ confirmation: '确认恢复' }).expect(200)
+
+    expect((await pool.query("select id from actual_pickups where id = 'PICKUP-OPTIONAL-STALE'")).rowCount).toBe(0)
   })
 
   it.each(['restore', 'calculation', 'audit', 'job'] as const)(

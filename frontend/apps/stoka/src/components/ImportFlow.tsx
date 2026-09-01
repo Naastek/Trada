@@ -3,6 +3,16 @@ import type { ImportRowError } from '../hooks/useXlsxImport'
 import { Button } from '@trada/ui/controls'
 import { FileInput, FormActions, FormGrid, FormSummary } from '@trada/ui/form'
 
+function importErrorText(error: ImportRowError) {
+  const sheet = error.sheetName ? `Sheet「${error.sheetName}」` : ''
+  const row = error.rowNumber > 0 ? `第 ${error.rowNumber} 行` : ''
+  const sourceWarehouse = error.sourceWarehouseValue
+    ? `（来源仓库：${error.sourceWarehouseValue}）`
+    : ''
+  const location = `${sheet}${row}${sourceWarehouse}`
+  return location ? `${location}：${error.message}` : error.message
+}
+
 export function ImportForm({
   fileLabel,
   filePlaceholder,
@@ -63,8 +73,8 @@ export function ImportForm({
       {errors?.length ? (
         <FormSummary tone="errors">
           {errors.slice(0, 5).map((error) => (
-            <span key={`${error.rowNumber}-${error.message}`}>
-              第 {error.rowNumber} 行：{error.message}
+            <span key={`${error.sheetName ?? ''}-${error.rowNumber}-${error.sourceWarehouseValue ?? ''}-${error.message}`}>
+              {importErrorText(error)}
             </span>
           ))}
         </FormSummary>

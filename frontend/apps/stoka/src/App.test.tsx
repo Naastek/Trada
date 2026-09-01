@@ -663,11 +663,14 @@ describe('App account management', () => {
 
   it('animates the lazy page loading fallback used during sidebar switches', () => {
     expect(appSource).toContain('function PageLoadingFallback')
-    expect(appSource).toContain('className="page-loading-fallback trada-route-loading"')
+    expect(appSource).toContain('className="page-loading-fallback stoka-page-loading-fallback trada-route-loading"')
     expect(appSource).toContain('<PageLoadingFallback>读取数据中</PageLoadingFallback>')
-    expect(appSource).toContain('<div className="page-loading-fallback">')
+    expect(appSource).toContain('<div className="page-loading-fallback stoka-page-loading-fallback">')
     expect(appSource).toContain('<Suspense fallback={<PageLoadingFallback />}>')
-    expect(appStyles).toContain('.page-loading-fallback {')
+    expect(appStyles).toContain('.stoka-page-loading-fallback {')
+    expect(appStyles).toContain('display: grid;')
+    expect(appStyles).toContain('place-items: center;')
+    expect(appStyles).toContain('text-align: center;')
     expect(appStyles).toContain('min-height: min(420px, calc(100vh - 80px));')
   })
 

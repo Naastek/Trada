@@ -28,6 +28,7 @@ export const backupTables = [
   'product_customer_substitutions',
   'warehouses',
   'parameters',
+  'inventory_import_templates',
   'customer_plan_split_templates',
   'customer_plan_split_template_lines',
   'customer_plans',

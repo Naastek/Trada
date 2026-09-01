@@ -101,7 +101,7 @@ export function createEmptyLineItem(): DraftLineItem {
     pickupQuantity: '',
     deliveryQuantity: '',
     shipmentQuantity: '',
-    sealNumber: '',
+    batch: '',
     pickupNotes: '',
     deliveryNotes: '',
   }
@@ -321,7 +321,7 @@ export function normalizeLineItems(
             pickupQuantity: current?.pickupQuantity ?? '',
             deliveryQuantity: current?.deliveryQuantity ?? '',
             shipmentQuantity: current?.shipmentQuantity ?? '',
-            sealNumber: current?.sealNumber ?? '',
+            batch: current?.batch ?? '',
             pickupNotes: current?.pickupNotes ?? '',
             deliveryNotes: current?.deliveryNotes ?? '',
           },
@@ -352,7 +352,7 @@ export function normalizeLineItems(
       pickupQuantity,
       deliveryQuantity,
       shipmentQuantity: pickupQuantity || shipmentQuantity,
-      sealNumber: item.sealNumber ?? '',
+      batch: item.batch ?? '',
       pickupNotes: item.pickupNotes ?? '',
       deliveryNotes:
         typeof item.deliveryNotes === 'string'
@@ -423,7 +423,7 @@ export function syncDraftFromLineItems(
       pickupQuantity,
       deliveryQuantity,
       shipmentQuantity: pickupQuantity || legacyQuantity,
-      sealNumber: item.sealNumber || (index === 0 ? values.sealNumber : ''),
+      batch: item.batch || (index === 0 ? values.batch : ''),
       pickupNotes: item.pickupNotes || (index === 0 ? values.pickupNotes : ''),
       deliveryNotes:
         typeof item.deliveryNotes === 'string'
@@ -479,7 +479,7 @@ export function syncDraftFromLineItems(
     pickupQuantity: primaryPickupQuantity,
     deliveryQuantity: primaryDeliveryQuantity,
     shipmentQuantity: primaryPickupQuantity || values.shipmentQuantity,
-    sealNumber: primary.sealNumber || values.sealNumber,
+    batch: primary.batch || values.batch,
     pickupNotes: primary.pickupNotes || values.pickupNotes,
     deliveryNotes: primary.deliveryNotes || values.deliveryNotes,
   }
@@ -518,7 +518,7 @@ export function createBlankDraftValues(
     pickupQuantity: '',
     deliveryQuantity: '',
     shipmentQuantity: '',
-    sealNumber: '',
+    batch: '',
     upstreamContractNumber: '',
     downstreamContractNumber: '',
     customerReceivingTime: '',
@@ -584,7 +584,7 @@ export function getDraftAttentionMissingFields(values: DraftFormValues, products
   if (!values.vehicleType.trim()) missing.add('车型')
   if (!values.driverPhone.trim()) missing.add('司机电话')
   if (!values.driverIdCard.trim()) missing.add('司机身份证')
-  if (!values.sealNumber.trim()) missing.add('铅封号')
+  if (!values.batch.trim()) missing.add('批次')
   if (!values.fillDate.trim()) missing.add('填表日期')
 
   return Array.from(missing)

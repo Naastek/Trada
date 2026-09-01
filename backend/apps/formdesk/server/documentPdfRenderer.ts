@@ -4,6 +4,7 @@ import { access, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
+import { normalizeBatchText } from '@trada/formdesk-domain/intake'
 
 import {
   DELIVERY_DOCUMENT_DETAIL_LINE_COUNT,
@@ -61,6 +62,16 @@ function renderValue(value: string | null | undefined): string {
   const emptyClass = !normalized || normalized === '/' ? ' paper-value-text--empty' : ''
 
   return `<span class="paper-value-text${emptyClass}">${normalized ? escapeHtml(normalized) : displayValue}</span>`
+}
+
+function renderMultilineValue(value: string | null | undefined): string {
+  const normalized = typeof value === 'string' ? value.trim() : ''
+  const displayValue = normalized
+    ? escapeHtml(normalized).replace(/\r?\n/g, '<br />')
+    : '&nbsp;'
+  const emptyClass = !normalized || normalized === '/' ? ' paper-value-text--empty' : ''
+
+  return `<span class="paper-value-text paper-value-text--multiline${emptyClass}">${displayValue}</span>`
 }
 
 function normalizeSvgFontFamiliesForPdf(svg: string): string {
@@ -122,7 +133,7 @@ function createEmptyResolvedLineItem(): ResolvedDocumentLineItem {
     pickupQuantity: '',
     deliveryQuantity: '',
     shipmentQuantity: '',
-    sealNumber: '',
+    batch: '',
     pickupNotes: '',
     deliveryNotes: '',
   }
@@ -182,7 +193,7 @@ function buildDeliveryRowsHtml(lineItems: ResolvedDocumentLineItem[]): string {
   return Array.from({ length: DELIVERY_DOCUMENT_DETAIL_LINE_COUNT }, (_, index) => lineItems[index] ?? createEmptyResolvedLineItem())
     .map((lineItem, index) => {
       const hasLineContent = Boolean(lineItem.productId)
-      const renderSealCell = index === 0 || hasLineContent
+      const renderBatchCell = index === 0 || hasLineContent
 
       return `
         <tr>
@@ -192,7 +203,7 @@ function buildDeliveryRowsHtml(lineItems: ResolvedDocumentLineItem[]): string {
           <td>${renderValue(lineItem.productUnit === '/' ? '' : lineItem.productUnit)}</td>
           <td>${renderValue(lineItem.deliveryTonnage)}</td>
           <td>${renderValue(lineItem.deliveryQuantity)}</td>
-          <td>${renderSealCell ? renderValue(slash(lineItem.sealNumber)) : '&nbsp;'}</td>
+          <td class="paper-cell--batch">${renderBatchCell ? renderMultilineValue(normalizeBatchText(slash(lineItem.batch))) : '&nbsp;'}</td>
           <td class="paper-cell--wrap">${renderValue(lineItem.deliveryNotes)}</td>
         </tr>
       `
@@ -393,7 +404,7 @@ function buildDeliveryHtml(resolved: ResolvedDocumentDraft): string {
               <col class="delivery-sheet__col delivery-sheet__col--unit" />
               <col class="delivery-sheet__col delivery-sheet__col--tonnage" />
               <col class="delivery-sheet__col delivery-sheet__col--quantity" />
-              <col class="delivery-sheet__col delivery-sheet__col--seal" />
+              <col class="delivery-sheet__col delivery-sheet__col--batch" />
               <col class="delivery-sheet__col delivery-sheet__col--notes" />
             </colgroup>
             <thead>
@@ -404,7 +415,7 @@ function buildDeliveryHtml(resolved: ResolvedDocumentDraft): string {
                 <th>单位</th>
                 <th>送货吨数</th>
                 <th>送货件数</th>
-                <th>铅封号</th>
+                <th>批次</th>
                 <th>备注</th>
               </tr>
             </thead>
@@ -532,6 +543,16 @@ function buildStyles(): string {
     .paper-cell--wrap .paper-value-text {
       white-space: normal;
       word-break: break-word;
+    }
+
+    .paper-cell--batch,
+    .paper-cell--batch .paper-value-text--multiline {
+      white-space: normal;
+      word-break: keep-all;
+    }
+
+    .paper-value-text.paper-value-text--multiline {
+      display: inline-block;
     }
 
     .paper-value-text {
@@ -806,7 +827,7 @@ function buildStyles(): string {
     .delivery-sheet__col--unit { width: 7%; }
     .delivery-sheet__col--tonnage { width: 13%; }
     .delivery-sheet__col--quantity { width: 13%; }
-    .delivery-sheet__col--seal { width: 13%; }
+    .delivery-sheet__col--batch { width: 13%; }
     .delivery-sheet__col--notes { width: 15%; }
 
     .delivery-sheet__detail tbody tr td {

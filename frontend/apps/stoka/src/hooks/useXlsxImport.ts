@@ -1,11 +1,17 @@
 import { useRef, useState } from 'react'
 import { requestJson } from '../api/client'
 
-export type ImportRowError = { rowNumber: number; message: string }
+export type ImportRowError = {
+  rowNumber: number
+  message: string
+  sheetName?: string
+  sourceWarehouseValue?: string
+}
 
 export type XlsxImportPreview<Summary> = {
   summary: Summary
   errors: ImportRowError[]
+  confirmationToken?: string
 }
 
 type BoundPreview<Summary> = {
@@ -89,8 +95,13 @@ export function useXlsxImport<Summary extends { errorRows: number }>({
     onMessage('')
     setBusy(true)
     try {
-      return await requestJson<Result>(confirmEndpoint(), { method: 'POST', body: formData(file) })
+      const init: RequestInit = { method: 'POST', body: formData(file) }
+      if (boundPreview.preview.confirmationToken) {
+        init.headers = { 'X-Import-Preview-Token': boundPreview.preview.confirmationToken }
+      }
+      return await requestJson<Result>(confirmEndpoint(), init)
     } catch (error) {
+      setBoundPreview(null)
       onMessage(error instanceof Error ? error.message : confirmErrorFallback)
       return null
     } finally {

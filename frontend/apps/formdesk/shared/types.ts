@@ -214,7 +214,7 @@ export interface DraftLineItem {
   pickupQuantity: string
   deliveryQuantity: string
   shipmentQuantity: string
-  sealNumber: string
+  batch: string
   pickupNotes: string
   deliveryNotes?: string
   isPickupTonnageManual?: boolean
@@ -253,7 +253,7 @@ export interface DraftFormValues {
   pickupQuantity: string
   deliveryQuantity: string
   shipmentQuantity: string
-  sealNumber: string
+  batch: string
   upstreamContractNumber: string
   downstreamContractNumber: string
   customerReceivingTime: string
@@ -278,7 +278,7 @@ export interface ResolvedDocumentLineItem {
   pickupQuantity: string
   deliveryQuantity: string
   shipmentQuantity: string
-  sealNumber: string
+  batch: string
   pickupNotes: string
   deliveryNotes: string
 }
@@ -334,7 +334,7 @@ export interface ResolvedDeliveryDocument {
   driverName: string
   driverPhone: string
   driverIdCard: string
-  sealNumber: string
+  batch: string
   notes: string
   lineItems: ResolvedDocumentLineItem[]
   totalShipmentQuantity: string

@@ -57,6 +57,17 @@ describe('seed data', () => {
       "select key, label, value_json from parameters where key in ('arrival_delay_days', 'safety_stock_ratio') order by key",
     )
     const users = await pool.query("select count(*)::int as count from users where username = 'admin'")
+    const inventoryImportTemplate = await pool.query<{
+      id: string
+      name: string
+      is_default: boolean
+      warehouse_mappings: Record<string, string | null>
+      ignored_sheet_names: string[]
+    }>(
+      `select id, name, is_default, warehouse_mappings, ignored_sheet_names
+       from inventory_import_templates
+       where id = 'INV-IMPORT-TPL-AASTAR'`,
+    )
 
     expect(
       products.rows.map((row) => ({
@@ -114,6 +125,45 @@ describe('seed data', () => {
       { key: 'safety_stock_ratio', label: '默认安全库存比例', value_json: 10 },
     ])
     expect(users.rows[0].count).toBe(1)
+    expect(inventoryImportTemplate.rows[0]).toMatchObject({
+      id: 'INV-IMPORT-TPL-AASTAR',
+      name: 'AAStar 货代模板',
+      is_default: true,
+      ignored_sheet_names: [],
+      warehouse_mappings: expect.objectContaining({
+        CHONGQING: 'WH-007',
+        'HUANGPU\nSHEKOU': null,
+      }),
+    })
+  })
+
+  it('does not overwrite an existing AAStar inventory import template when seed runs again', async () => {
+    const pool = await createTestPool()
+    await pool.query(
+      `update inventory_import_templates
+       set name = '用户维护的 AAStar 规则',
+           is_default = false,
+           warehouse_mappings = $1
+       where id = 'INV-IMPORT-TPL-AASTAR'`,
+      [JSON.stringify({ CUSTOM: 'WH-010' })],
+    )
+
+    await seedDatabase(pool)
+
+    const template = await pool.query<{
+      name: string
+      is_default: boolean
+      warehouse_mappings: Record<string, string>
+    }>(
+      `select name, is_default, warehouse_mappings
+       from inventory_import_templates
+       where id = 'INV-IMPORT-TPL-AASTAR'`,
+    )
+    expect(template.rows[0]).toEqual({
+      name: '用户维护的 AAStar 规则',
+      is_default: false,
+      warehouse_mappings: { CUSTOM: 'WH-010' },
+    })
   })
 
   it('does not overwrite user-edited master data when seed runs again', async () => {

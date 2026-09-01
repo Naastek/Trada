@@ -364,6 +364,53 @@ export const inventorySnapshots = pgTable(
   (table) => [unique().on(table.warehouseId, table.productId, table.snapshotAt)],
 )
 
+export const inventoryImportTemplates = pgTable(
+  'inventory_import_templates',
+  {
+    id: text('id').primaryKey(),
+    name: text('name').notNull().unique(),
+    isDefault: boolean('is_default').notNull().default(false),
+    totalRowPolicy: text('total_row_policy').notNull(),
+    sheetProductMappings: jsonb('sheet_product_mappings').notNull(),
+    warehouseColumn: text('warehouse_column').notNull(),
+    quantityColumn: text('quantity_column').notNull(),
+    dataStartRow: integer('data_start_row').notNull(),
+    quantityUnit: text('quantity_unit').notNull(),
+    warehouseMappings: jsonb('warehouse_mappings').notNull(),
+    ignoredSheetNames: jsonb('ignored_sheet_names').notNull().default(sql`'[]'::jsonb`),
+    createdBy: text('created_by'),
+    ...timestamps,
+  },
+  (table) => [
+    uniqueIndex('idx_inventory_import_templates_one_default').on(table.isDefault)
+      .where(sql`${table.isDefault} = true`),
+    check('chk_inventory_import_templates_total_row_policy', sql`${table.totalRowPolicy} in ('ignore', 'include')`),
+    check('chk_inventory_import_templates_quantity_unit', sql`${table.quantityUnit} in ('ton', 'kilogram')`),
+    check('chk_inventory_import_templates_data_start_row', sql`${table.dataStartRow} >= 1`),
+  ],
+)
+
+export const inventoryImportPreviews = pgTable(
+  'inventory_import_previews',
+  {
+    tokenHash: text('token_hash').primaryKey(),
+    actorId: text('actor_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    fileSha256: text('file_sha256').notNull(),
+    templateId: text('template_id')
+      .notNull()
+      .references(() => inventoryImportTemplates.id, { onDelete: 'cascade' }),
+    templateRuleDigest: text('template_rule_digest').notNull(),
+    balanceDate: date('balance_date').notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index('idx_inventory_import_previews_expires_at').on(table.expiresAt),
+  ],
+)
+
 export const shipments = pgTable(
   'shipments',
   {

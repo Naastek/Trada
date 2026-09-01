@@ -43,6 +43,33 @@ const warehouses = [
   ['WH-010', '10-NJ', '江苏南京仓', '江苏南京', '未分区', '星双耀港口大仓'],
 ] as const
 
+const aaStarInventoryImportTemplate = {
+  id: 'INV-IMPORT-TPL-AASTAR',
+  name: 'AAStar 货代模板',
+  totalRowPolicy: 'ignore',
+  sheetProductMappings: {
+    土维艺: 'SKU-001',
+    紫维艺: 'SKU-002',
+  },
+  warehouseColumn: 'B',
+  quantityColumn: 'C',
+  dataStartRow: 3,
+  quantityUnit: 'ton',
+  ignoredSheetNames: [],
+  warehouseMappings: {
+    CHONGQING: 'WH-007',
+    DALIAN: 'WH-009',
+    QINGDAO: 'WH-005',
+    SHANGHAI: 'WH-001',
+    WUHAN: 'WH-002',
+    XIAMEN: 'WH-006',
+    XINGANG: 'WH-004',
+    HUANGPU: 'WH-003',
+    SHEKOU: 'WH-008',
+    'HUANGPU\nSHEKOU': null,
+  },
+} as const
+
 const defaultSplitTemplates = [
   {
     id: 'SPLIT-TPL-CUST-001-DEFAULT',
@@ -273,6 +300,34 @@ async function seedDefaultSplitTemplates(pool: Queryable): Promise<void> {
   await markSeedDataMigration(pool, splitTemplateSeedMigration)
 }
 
+async function seedInventoryImportTemplates(pool: Queryable): Promise<void> {
+  const existing = await pool.query('select 1 from inventory_import_templates where id = $1', [
+    aaStarInventoryImportTemplate.id,
+  ])
+  if (existing.rowCount && existing.rowCount > 0) return
+  const hasAnyTemplate = await pool.query('select 1 from inventory_import_templates limit 1')
+  await pool.query(
+    `insert into inventory_import_templates
+      (id, name, is_default, total_row_policy, sheet_product_mappings, warehouse_column,
+       quantity_column, data_start_row, quantity_unit, warehouse_mappings, ignored_sheet_names)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+     on conflict do nothing`,
+    [
+      aaStarInventoryImportTemplate.id,
+      aaStarInventoryImportTemplate.name,
+      !(hasAnyTemplate.rowCount && hasAnyTemplate.rowCount > 0),
+      aaStarInventoryImportTemplate.totalRowPolicy,
+      JSON.stringify(aaStarInventoryImportTemplate.sheetProductMappings),
+      aaStarInventoryImportTemplate.warehouseColumn,
+      aaStarInventoryImportTemplate.quantityColumn,
+      aaStarInventoryImportTemplate.dataStartRow,
+      aaStarInventoryImportTemplate.quantityUnit,
+      JSON.stringify(aaStarInventoryImportTemplate.warehouseMappings),
+      JSON.stringify(aaStarInventoryImportTemplate.ignoredSheetNames),
+    ],
+  )
+}
+
 export async function seedDatabase(pool: Queryable = createPool(), options: SeedOptions = {}): Promise<void> {
   await applySchema(pool)
   const platformAuthMode = parsePlatformAuthMode(options.platformAuthMode ?? env.PLATFORM_AUTH_MODE)
@@ -299,6 +354,7 @@ export async function seedDatabase(pool: Queryable = createPool(), options: Seed
   await seedProductCustomerBindings(pool)
   await seedParameters(pool)
   await seedDefaultSplitTemplates(pool)
+  await seedInventoryImportTemplates(pool)
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

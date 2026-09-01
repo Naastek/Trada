@@ -248,8 +248,8 @@ describe('InventoryPage', () => {
     render(<InventoryPage data={data} reload={async () => undefined} />)
 
     expect(screen.queryByRole('button', { name: '新增库存记录' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: '下载库存模板' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '下载库存模板' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: '下载旧固定模板（兼容）' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '下载旧固定模板（兼容）' })).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: '上传库存数据' }))
 
@@ -258,13 +258,220 @@ describe('InventoryPage', () => {
     expect(within(dialog).getByRole('button', { name: '预检库存数据' })).toBeDisabled()
   })
 
+  it('inspects from the AAStar data start row so repeated headers are excluded, then includes template and balance date in preview requests', async () => {
+    const user = userEvent.setup()
+    const fetchMock = vi.fn(async (url: RequestInfo | URL) => {
+      const href = String(url)
+      if (href.includes('/inventory-import-templates')) {
+        return jsonResponse({ rows: [{ id: 'TPL-AASTAR', name: 'AAStar 货代模板', isDefault: true, totalRowPolicy: 'ignore', sheetProductMappings: {}, warehouseColumn: 'B', quantityColumn: 'C', dataStartRow: 3, quantityUnit: 'ton', warehouseMappings: { '上海仓': 'WH-001', 'HUANGPU+SHEKOU': null } }] })
+      }
+      if (href.includes('/inventories/import/inspect')) {
+        return jsonResponse({ sheets: [{ sheetName: '土维艺起酥油', rowCount: 2, columns: [{ column: 'B', header: '仓库', distinctValues: ['上海仓'] }] }] })
+      }
+      if (href.includes('/inventories/import/preview')) {
+        return jsonResponse({ summary: { totalRows: 1, updateRows: 1, zeroRows: 0, skippedRows: 0, missingSystemRows: 0, errorRows: 0 }, errors: [] })
+      }
+      return jsonResponse({ rows: [] })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    render(<InventoryPage data={data} reload={async () => undefined} />)
+
+    await user.click(screen.getByRole('button', { name: '上传库存数据' }))
+    const dialog = await screen.findByRole('dialog', { name: '上传库存数据' })
+    await waitFor(() => expect(within(dialog).getByRole('combobox', { name: '选择导入模板' })).toHaveTextContent('AAStar 货代模板'))
+    expect(within(dialog).getByLabelText('更新日期')).toHaveValue(todayLocalDate())
+
+    await user.upload(
+      within(dialog).getByLabelText('已填写库存数据文件'),
+      new File(['inventory'], 'inventory.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
+    )
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining('/api/inventories/import/inspect?dataStartRow=3'),
+      expect.objectContaining({ method: 'POST' }),
+    ))
+    await user.click(within(dialog).getByRole('button', { name: '预检库存数据' }))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringMatching(/\/api\/inventories\/import\/preview\?templateId=TPL-AASTAR&balanceDate=\d{4}-\d{2}-\d{2}/),
+      expect.objectContaining({ method: 'POST' }),
+    ))
+  })
+
+  it('sets an explicitly selected non-default template as the next default', async () => {
+    const user = userEvent.setup()
+    const fetchMock = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+      const href = String(url)
+      if (href.includes('/inventory-import-templates') && !init?.method) {
+        return jsonResponse({ rows: [
+          { id: 'TPL-AASTAR', name: 'AAStar 货代模板', isDefault: true, totalRowPolicy: 'ignore', sheetProductMappings: {}, warehouseColumn: 'B', quantityColumn: 'C', dataStartRow: 3, quantityUnit: 'ton', warehouseMappings: {} },
+          { id: 'TPL-SOUTH', name: 'AAStar 华南模板', isDefault: false, totalRowPolicy: 'ignore', sheetProductMappings: {}, warehouseColumn: 'B', quantityColumn: 'C', dataStartRow: 3, quantityUnit: 'ton', warehouseMappings: {} },
+        ] })
+      }
+      if (href.includes('/inventory-import-templates/TPL-SOUTH/default') && init?.method === 'POST') return jsonResponse({ row: { id: 'TPL-SOUTH' } })
+      return jsonResponse({ rows: [] })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    render(<InventoryPage data={data} reload={async () => undefined} />)
+    await user.click(screen.getByRole('button', { name: '上传库存数据' }))
+    const dialog = await screen.findByRole('dialog', { name: '上传库存数据' })
+    const templateSelect = within(dialog).getByRole('combobox', { name: '选择导入模板' })
+    await waitFor(() => expect(templateSelect).toHaveTextContent('AAStar 货代模板'))
+    await user.click(templateSelect)
+    await user.click(screen.getByRole('option', { name: 'AAStar 华南模板' }))
+    await user.click(within(dialog).getByRole('button', { name: '设为默认模板' }))
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining('/inventory-import-templates/TPL-SOUTH/default'),
+      expect.objectContaining({ method: 'POST' }),
+    ))
+    expect(within(dialog).queryByRole('button', { name: '设为默认模板' })).not.toBeInTheDocument()
+    await user.click(templateSelect)
+    await user.click(screen.getByRole('option', { name: 'AAStar 货代模板' }))
+    expect(within(dialog).getByRole('button', { name: '设为默认模板' })).toBeInTheDocument()
+  })
+
+  it('locks template selection and file inspection until template loading has completed', async () => {
+    const user = userEvent.setup()
+    let resolveTemplates: ((response: Response) => void) | undefined
+    const fetchMock = vi.fn((url: RequestInfo | URL) => {
+      const href = String(url)
+      if (href.includes('/inventory-import-templates')) {
+        return new Promise<Response>((resolve) => { resolveTemplates = resolve })
+      }
+      if (href.includes('/inventories/import/inspect')) {
+        return Promise.resolve(jsonResponse({ sheets: [{ sheetName: '土维艺起酥油', columns: [{ column: 'B', header: '仓库', distinctValues: ['上海仓'] }] }] }))
+      }
+      return Promise.resolve(jsonResponse({ rows: [] }))
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    render(<InventoryPage data={data} reload={async () => undefined} />)
+    await user.click(screen.getByRole('button', { name: '上传库存数据' }))
+    const dialog = await screen.findByRole('dialog', { name: '上传库存数据' })
+    expect(within(dialog).getByRole('combobox', { name: '选择导入模板' })).toBeDisabled()
+    await user.upload(
+      within(dialog).getByLabelText('已填写库存数据文件'),
+      new File(['inventory'], 'inventory.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
+    )
+    expect(fetchMock).not.toHaveBeenCalledWith(expect.stringContaining('/inventories/import/inspect'), expect.anything())
+    resolveTemplates?.(jsonResponse({ rows: [{ id: 'TPL-AASTAR', name: 'AAStar 货代模板', isDefault: true, totalRowPolicy: 'ignore', sheetProductMappings: {}, warehouseColumn: 'B', quantityColumn: 'C', dataStartRow: 4, quantityUnit: 'ton', warehouseMappings: {} }] }))
+    await waitFor(() => expect(within(dialog).getByRole('combobox', { name: '选择导入模板' })).toHaveTextContent('AAStar 货代模板'))
+    await user.upload(
+      within(dialog).getByLabelText('已填写库存数据文件'),
+      new File(['inventory'], 'loaded-template.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
+    )
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('dataStartRow=4'), expect.anything()))
+  })
+
+  it('creates a new template only after every discovered source warehouse is mapped', async () => {
+    const user = userEvent.setup()
+    const fetchMock = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+      const href = String(url)
+      if (href.includes('/inventory-import-templates') && !init?.method) {
+        return jsonResponse({ rows: [{
+          id: 'TPL-AASTAR',
+          name: 'AAStar 货代模板',
+          isDefault: true,
+          totalRowPolicy: 'ignore',
+          sheetProductMappings: { '土维艺': 'SKU-001' },
+          warehouseColumn: 'B',
+          quantityColumn: 'C',
+          dataStartRow: 3,
+          quantityUnit: 'ton',
+          warehouseMappings: { SHANGHAI: 'WH-001', 'HUANGPU\nSHEKOU': null },
+        }] })
+      }
+      if (href.includes('/inventories/import/inspect')) {
+        return jsonResponse({
+          sheets: [
+            {
+              sheetName: '土维艺',
+              columns: [
+                { column: 'B', header: '仓库', distinctValues: ['SHEKOU\r\nHUANGPU'] },
+                { column: 'C', header: '库存', distinctValues: ['12.5'] },
+              ],
+            },
+            {
+              sheetName: '说明',
+              columns: [{ column: 'B', header: '仓库', distinctValues: ['合计'] }],
+            },
+          ],
+        })
+      }
+      if (href.includes('/inventory-import-templates') && init?.method === 'POST') {
+        return jsonResponse({ row: { id: 'TPL-NEW', name: 'AAStar 华南', isDefault: true, totalRowPolicy: 'ignore', sheetProductMappings: {}, warehouseColumn: 'B', quantityColumn: 'C', dataStartRow: 3, quantityUnit: 'ton', warehouseMappings: {} } }, 201)
+      }
+      return jsonResponse({ rows: [] })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    render(<InventoryPage data={data} reload={async () => undefined} />)
+    await user.click(screen.getByRole('button', { name: '上传库存数据' }))
+    const dialog = await screen.findByRole('dialog', { name: '上传库存数据' })
+    await waitFor(() => expect(within(dialog).getByRole('combobox', { name: '选择导入模板' })).toHaveTextContent('AAStar 货代模板'))
+    await user.click(within(dialog).getByRole('combobox', { name: '选择导入模板' }))
+    await user.click(screen.getByRole('button', { name: '＋ 新建导入模板' }))
+    expect(within(dialog).getByText('新建库存导入模板')).toBeInTheDocument()
+    await user.type(within(dialog).getByLabelText('模板名称'), 'AAStar 华南')
+    await user.upload(
+      within(dialog).getByLabelText('用于识别 Sheet 的库存文件'),
+      new File(['inventory'], 'aastar.xlsx', { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }),
+    )
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining('/inventories/import/inspect?dataStartRow=3'),
+      expect.objectContaining({ method: 'POST' }),
+    ))
+    await waitFor(() => expect(dialog).toHaveTextContent(/SHEKOU/))
+    expect(within(dialog).getByRole('combobox', { name: '选择数据起始行' })).toHaveTextContent('第 3 行')
+    expect(within(dialog).getByRole('button', { name: '保存模板' })).toBeDisabled()
+
+    await user.click(within(dialog).getByRole('combobox', { name: '选择Sheet「说明」对应产品或处理方式' }))
+    await user.click(screen.getByRole('option', { name: '忽略此 Sheet（说明或备注）' }))
+
+    await user.click(within(dialog).getByRole('combobox', { name: '选择是否设为默认模板' }))
+    await user.click(screen.getByRole('option', { name: '设为默认' }))
+
+    const quantityColumn = within(dialog).getByRole('combobox', { name: '选择库存列' })
+    await user.click(quantityColumn)
+    await user.click(screen.getByRole('option', { name: 'B · 仓库' }))
+    expect(within(dialog).getByText('仓库列和库存列必须不同，且每个作为库存数据的 Sheet 都必须同时包含这两列，才能保存模板。')).toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: '保存模板' })).toBeDisabled()
+    await user.click(quantityColumn)
+    await user.click(screen.getByRole('option', { name: 'C · 库存' }))
+
+    const warehouseSelect = within(dialog).getByRole('combobox', { name: /选择仓库映射：/ })
+    await user.click(warehouseSelect)
+    await user.click(screen.getByRole('option', { name: '上海仓' }))
+    expect(within(dialog).getByRole('button', { name: '保存模板' })).toBeEnabled()
+    await user.click(within(dialog).getByRole('button', { name: '保存模板' }))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining('/api/inventory-import-templates'),
+      expect.objectContaining({ method: 'POST' }),
+    ))
+    const createCall = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST' && String(init.body).includes('sheetProductMappings'))
+    expect(createCall).toBeDefined()
+    expect(JSON.parse(String(createCall?.[1]?.body)).warehouseMappings).toEqual({ SHANGHAI: 'WH-001', 'HUANGPU\nSHEKOU': 'WH-001' })
+    expect(JSON.parse(String(createCall?.[1]?.body)).sheetProductMappings).toEqual({ 土维艺: 'SKU-001' })
+    expect(JSON.parse(String(createCall?.[1]?.body)).ignoredSheetNames).toEqual(['说明'])
+    expect(JSON.parse(String(createCall?.[1]?.body)).isDefault).toBe(true)
+    const templateSelect = within(dialog).getByRole('combobox', { name: '选择导入模板' })
+    await user.click(templateSelect)
+    await user.click(screen.getByRole('option', { name: 'AAStar 货代模板' }))
+    expect(within(dialog).getByRole('button', { name: '设为默认模板' })).toBeInTheDocument()
+  })
+
   it('uses the Stoka confirmation dialog before confirming inventory XLSX import', async () => {
     const user = userEvent.setup()
     const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true)
     const fetchMock = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
       const href = String(url)
-      if (href.endsWith('/api/inventories/import/preview') && init?.method === 'POST') {
+      if (href.includes('/inventory-import-templates') && !init?.method) {
+        return jsonResponse({ rows: [{ id: 'TPL-AASTAR', name: 'AAStar 货代模板', isDefault: true, totalRowPolicy: 'ignore', sheetProductMappings: {}, warehouseColumn: 'B', quantityColumn: 'C', dataStartRow: 2, quantityUnit: 'ton', warehouseMappings: {} }] })
+      }
+      if (href.includes('/inventories/import/preview') && init?.method === 'POST') {
         return jsonResponse({
+          confirmationToken: 'inventory-preview-token',
           summary: {
             totalRows: 2,
             updateRows: 2,
@@ -276,7 +483,7 @@ describe('InventoryPage', () => {
           errors: [],
         })
       }
-      if (href.endsWith('/api/inventories/import/confirm') && init?.method === 'POST') {
+      if (href.includes('/inventories/import/confirm') && init?.method === 'POST') {
         return jsonResponse({
           summary: {
             totalRows: 2,
@@ -317,7 +524,10 @@ describe('InventoryPage', () => {
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
         expect.stringContaining('/api/inventories/import/confirm'),
-        expect.objectContaining({ method: 'POST' }),
+        expect.objectContaining({
+          method: 'POST',
+          headers: expect.objectContaining({ 'X-Import-Preview-Token': 'inventory-preview-token' }),
+        }),
       )
     })
     expect(reload).toHaveBeenCalledTimes(1)

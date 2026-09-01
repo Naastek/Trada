@@ -85,7 +85,7 @@ const draft: DraftFormValues = {
   pickupQuantity: '1875',
   deliveryQuantity: '1875',
   shipmentQuantity: '1875',
-  sealNumber: '1个',
+  batch: '20260101 100 袋',
   upstreamContractNumber: 'UP-2026-001',
   downstreamContractNumber: 'DOWN-2026-001',
   customerReceivingTime: '上午收货',
@@ -104,7 +104,7 @@ const draft: DraftFormValues = {
       pickupQuantity: '1875',
       deliveryQuantity: '1875',
       shipmentQuantity: '1875',
-      sealNumber: '1个',
+      batch: '20260101 100 袋',
       pickupNotes: '注意温控',
     },
   ],
@@ -179,15 +179,15 @@ describe('resolveDocument', () => {
     expect(resolved.deliveryDocument.lineItems[0].driverIdCard).toBe('/')
   })
 
-  it('keeps seal numbers and remarks on each resolved detail line', () => {
+  it('keeps batches and remarks on each resolved detail line', () => {
     const resolved = resolveDocument(bootstrap, {
       ...draft,
-      sealNumber: '全局封号',
+      batch: '全局批次',
       deliveryNotes: '全局备注',
       lineItems: [
         {
           ...draft.lineItems[0],
-          sealNumber: '一号封',
+          batch: '第一车批次',
           pickupNotes: '第一车备注',
           deliveryNotes: '第一车送货备注',
         },
@@ -198,7 +198,7 @@ describe('resolveDocument', () => {
           pickupQuantity: '1000',
           deliveryQuantity: '1000',
           shipmentQuantity: '1000',
-          sealNumber: '二号封',
+          batch: '第二车批次',
           pickupNotes: '第二车备注',
           deliveryNotes: '第二车送货备注',
         },
@@ -206,12 +206,12 @@ describe('resolveDocument', () => {
     })
 
     expect(resolved.deliveryDocument.lineItems[0]).toMatchObject({
-      sealNumber: '一号封',
+      batch: '第一车批次',
       pickupNotes: '第一车备注',
       deliveryNotes: '第一车送货备注',
     })
     expect(resolved.deliveryDocuments[1].lineItems[0]).toMatchObject({
-      sealNumber: '二号封',
+      batch: '第二车批次',
       pickupNotes: '第二车备注',
       deliveryNotes: '第二车送货备注',
     })
@@ -299,7 +299,7 @@ describe('resolveDocument', () => {
           pickupQuantity: '875',
           deliveryQuantity: '875',
           shipmentQuantity: '875',
-          sealNumber: '二号封',
+          batch: '第二车批次',
         } as DraftFormValues['lineItems'][number],
       ],
     })
@@ -352,7 +352,7 @@ describe('resolveDocument', () => {
           pickupQuantity: '',
           deliveryQuantity: '',
           shipmentQuantity: '',
-          sealNumber: '',
+          batch: '',
           pickupNotes: '',
         } as DraftFormValues['lineItems'][number],
         {

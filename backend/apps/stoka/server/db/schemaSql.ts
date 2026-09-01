@@ -195,6 +195,34 @@ CREATE TABLE IF NOT EXISTS parameters (
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 
+CREATE TABLE IF NOT EXISTS inventory_import_templates (
+  id text PRIMARY KEY,
+  name text NOT NULL UNIQUE,
+  is_default boolean NOT NULL DEFAULT false,
+  total_row_policy text NOT NULL CHECK(total_row_policy IN ('ignore', 'include')),
+  sheet_product_mappings jsonb NOT NULL,
+  warehouse_column text NOT NULL,
+  quantity_column text NOT NULL,
+  data_start_row integer NOT NULL CHECK(data_start_row >= 1),
+  quantity_unit text NOT NULL CHECK(quantity_unit IN ('ton', 'kilogram')),
+  warehouse_mappings jsonb NOT NULL,
+  ignored_sheet_names jsonb NOT NULL DEFAULT '[]'::jsonb,
+  created_by text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS inventory_import_previews (
+  token_hash text PRIMARY KEY,
+  actor_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  file_sha256 text NOT NULL,
+  template_id text NOT NULL REFERENCES inventory_import_templates(id) ON DELETE CASCADE,
+  template_rule_digest text NOT NULL,
+  balance_date date NOT NULL,
+  expires_at timestamptz NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
 CREATE TABLE IF NOT EXISTS inventories (
   id text PRIMARY KEY,
   warehouse_id text NOT NULL REFERENCES warehouses(id),
@@ -483,6 +511,13 @@ CREATE INDEX IF NOT EXISTS idx_shipments_unentered_expected_wh_product
 CREATE INDEX IF NOT EXISTS idx_inventories_normal_product_wh
   ON inventories (product_id, warehouse_id)
   WHERE status = 'normal';
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_inventory_import_templates_one_default
+  ON inventory_import_templates (is_default)
+  WHERE is_default = true;
+
+CREATE INDEX IF NOT EXISTS idx_inventory_import_previews_expires_at
+  ON inventory_import_previews (expires_at);
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_inventories_current_wh_product_unique
   ON inventories (warehouse_id, product_id)

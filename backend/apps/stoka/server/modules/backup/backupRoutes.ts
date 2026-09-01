@@ -56,6 +56,12 @@ const optionalBackupTableSet = new Set<string>([
   'shipment_import_mapping_revisions',
   'shipment_import_mappings',
 ])
+// schemaVersion 3 predates inventory import templates. Unlike the older optional
+// business tables above, an absent template table must not be normalized to an
+// empty snapshot: doing so would delete the templates seeded after that backup.
+const preserveExistingRowsWhenMissingBackupTableSet = new Set<string>([
+  'inventory_import_templates',
+])
 const retiredParameterKeys = new Set(['planning_horizon_days', 'safety_stock_days', 'shipment_delay_alert_days'])
 
 function backupDir(options: BackupCreationOptions = {}) {
@@ -686,6 +692,9 @@ function parseBackupPayload(raw: string): BackupPayload {
   for (const table of backupTables) {
     const rows = parsed.tables[table]
     if (rows === undefined) {
+      if (preserveExistingRowsWhenMissingBackupTableSet.has(table)) {
+        continue
+      }
       if (optionalBackupTableSet.has(table)) {
         parsed.tables[table] = []
         continue
@@ -1172,10 +1181,16 @@ async function restoreBackup(
         phase = 'data_restore'
         const columnsByTable = await readBackupTableColumns(client)
         for (const table of [...backupTables].reverse()) {
+          if (preserveExistingRowsWhenMissingBackupTableSet.has(table) && payload.tables[table] === undefined) {
+            continue
+          }
           await client.query(table === 'alerts'
             ? "delete from alerts where alert_type <> 'backup_failure'"
             : `delete from ${table}`)
         }
+        // Preview records authorize only a pending import. They are intentionally
+        // not business backup data and must not survive a restored data state.
+        await client.query('delete from inventory_import_previews')
         for (const table of backupTables) {
           const rows = payload.tables[table] ?? []
           for (const row of rows) {

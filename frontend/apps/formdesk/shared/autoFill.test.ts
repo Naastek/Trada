@@ -83,7 +83,7 @@ describe('recognizeDraftFromRawInput', () => {
     const result = recognizeDraftFromRawInput(
       bootstrap,
       createDraftWithSelectedProduct('product-butter'),
-      '4月27日 塔斯汀 起酥油 天津-武汉 1875箱 车号沪A12345 车型4.2米 司机李强 13700000000 身份证310101199001011234 铅封1个',
+      '4月27日 塔斯汀 起酥油 天津-武汉 1875箱 车号沪A12345 车型4.2米 司机李强 13700000000 身份证310101199001011234 批次：20260101 100 袋',
     )
 
     expect(result.draftValues.customerId).toBe('customer-tastient')
@@ -171,7 +171,7 @@ describe('recognizeDraftFromRawInput', () => {
 司机姓名：齐成建
 电话：18663574696
 身份证：371522198510295117
-铅封号：(1个)`,
+批次：20260101 100 袋；20260102 94 袋`,
     )
 
     expect(result.draftValues.pickupDate).toBe('2026-06-12')
@@ -213,7 +213,7 @@ describe('recognizeDraftFromRawInput', () => {
     const result = recognizeDraftFromRawInput(
       bootstrap,
       draft,
-      '4月2日 青岛-徐州 1875箱 车号鲁BH3059 签封号：（2个）',
+      '4月2日 青岛-徐州 1875箱 车号鲁BH3059 批次：20260103 80 袋；20260104 76 袋',
     )
 
     expect(result.draftValues.pickupWarehouseName).toBe('青岛')
@@ -223,7 +223,7 @@ describe('recognizeDraftFromRawInput', () => {
     expect(result.draftValues.receiverName).toBe('塔斯汀单证室')
     expect(result.draftValues.receiverPhone).toBe('19306220816')
     expect(result.draftValues.receiverAddress).toBe('江苏省徐州市泉山区苏山街道二环北路西延线（万纬冷链物流园）')
-    expect(result.draftValues.sealNumber).toBe('两个')
+    expect(result.draftValues.batch).toBe('20260103 80 袋\n20260104 76 袋')
     expect(result.draftValues.shipmentQuantity).toBe('1875')
     expect(result.draftValues.pickupTonnage).toBe('')
     expect(result.draftValues.pickupDate).toBe('2026-04-02')
@@ -338,7 +338,7 @@ describe('recognizeDraftFromRawInput', () => {
       `提货日期：4月2日
 起止地：青岛-徐州
 装运数量：1875件
-铅封号：(1个)备注：随货 COA`,
+批次：20260101 100 袋；20260102 94 袋 备注：随货 COA`,
     )
 
     expect(result.draftValues.deliveryNotes).toBe('随货 COA')
@@ -359,7 +359,7 @@ describe('recognizeDraftFromRawInput', () => {
 司机姓名：李德彬
 电话：15376122555
 身份证：372926198610073915
-铅封号：(1个)
+批次：20260101 100 袋；20260102 94 袋
 备注：随货 COA
 本车实装1800件，需要换纸箱75个
 
@@ -370,7 +370,7 @@ describe('recognizeDraftFromRawInput', () => {
 司机姓名：王强
 电话：18663574696
 身份证：371522198510295117
-铅封号：(2个)
+批次：20260103 80 袋；20260104 76 袋
 备注：第二车冷藏`,
     )
 
@@ -386,7 +386,7 @@ describe('recognizeDraftFromRawInput', () => {
       deliveryQuantity: '1875',
       pickupTonnage: '28.8吨',
       deliveryTonnage: '30吨',
-      sealNumber: '一个',
+      batch: '20260101 100 袋\n20260102 94 袋',
       pickupNotes: '随货 COA',
     })
     expect(result.draftValues.lineItems[1]).toMatchObject({
@@ -400,12 +400,12 @@ describe('recognizeDraftFromRawInput', () => {
       deliveryQuantity: '1200',
       pickupTonnage: '19.2吨',
       deliveryTonnage: '19.2吨',
-      sealNumber: '两个',
+      batch: '20260103 80 袋\n20260104 76 袋',
       pickupNotes: '第二车冷藏',
     })
     expect(result.draftValues.productId).toBe('product-butter')
     expect(result.draftValues.vehicleNumber).toBe('鲁BH3059')
-    expect(result.draftValues.sealNumber).toBe('一个')
+    expect(result.draftValues.batch).toBe('20260101 100 袋\n20260102 94 袋')
     expect(result.draftValues.deliveryNotes).toBe('随货 COA')
   })
 
@@ -584,6 +584,7 @@ describe('recognizeDraftFromRawInput', () => {
     const destinations = ['徐州', '苏州', '南京', '杭州', '合肥']
     const driverNames = ['赵晨阳', '钱宇航', '孙嘉诚', '李文博', '周浩然']
     const vehicles = Array.from({ length: vehicleCount }, (_, vehicleIndex) => ({
+      batch: `202608${String(vehicleIndex + 1).padStart(2, '0')} ${900 + caseIndex * 100 + vehicleIndex * 37} 袋\n202609${String(vehicleIndex + 1).padStart(2, '0')} ${vehicleIndex + 1} 袋`,
       deliveryQuantity: String(900 + caseIndex * 100 + vehicleIndex * 37),
       destinationName: destinations[vehicleIndex],
       driverName: driverNames[vehicleIndex],
@@ -598,7 +599,7 @@ describe('recognizeDraftFromRawInput', () => {
 司机姓名：${vehicle.driverName}
 电话：${vehicle.driverPhone}
 身份证：37010219900101${String(caseIndex * 10 + vehicleIndex).padStart(4, '0')}
-铅封号：${vehicleIndex + 1}个`)
+批次：${vehicle.batch.replace('\n', '；')}`)
     const rawInput = vehicleCount === 1
       ? blocks[0]
       : blocks.map((block, vehicleIndex) => `第${vehicleIndex + 1}车：\n${block}`).join('\n\n')
@@ -618,6 +619,7 @@ describe('recognizeDraftFromRawInput', () => {
     expect(resolved.deliveryDocuments).toHaveLength(vehicleCount)
     vehicles.forEach((vehicle, vehicleIndex) => {
       expect(result.draftValues.lineItems[vehicleIndex]).toMatchObject({
+        batch: vehicle.batch,
         deliveryQuantity: vehicle.deliveryQuantity,
         driverName: vehicle.driverName,
         driverPhone: vehicle.driverPhone,
@@ -630,6 +632,7 @@ describe('recognizeDraftFromRawInput', () => {
         driverPhone: vehicle.driverPhone,
         vehicleNumber: vehicle.vehicleNumber,
       })
+      expect(resolved.deliveryDocuments[vehicleIndex].lineItems[0]?.batch).toBe(vehicle.batch)
     })
   })
 
@@ -690,7 +693,7 @@ describe('recognizeDraftFromRawInput', () => {
 电话：15376122555
 身份证：372926198610073915
 运价：待定
-铅封号：(1个)`,
+批次：20260101 100 袋；20260102 94 袋`,
     )
 
     expect(result.draftValues.vehicleNumber).toBe('')

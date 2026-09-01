@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { AlertTriangle, Download, PackageCheck, Pencil, Upload, Warehouse } from 'lucide-react'
 import type { InventoryRow, Product, WarehouseRow, AppData } from '../../types'
 import { downloadXlsx, requestJson } from '../../api/client'
@@ -7,6 +7,7 @@ import {
   Button,
   DataTable,
   Field,
+  FileInput,
   FormActions,
   FormGrid,
   FormSummary,
@@ -19,6 +20,7 @@ import {
   Panel,
   Stack,
   SummaryStrip,
+  SelectField,
   TableControlSummary,
   TableFilterChip,
   TableFilterSelect,
@@ -36,6 +38,49 @@ function scrollToSection(id: string) {
 }
 
 const defaultInventorySorts: InventoryTableSort[] = [{ field: 'warehouse', direction: 'asc' }]
+
+type InventoryImportTemplate = {
+  id: string
+  name: string
+  isDefault: boolean
+  totalRowPolicy: 'ignore' | 'include'
+  sheetProductMappings: Record<string, string>
+  ignoredSheetNames: string[]
+  warehouseColumn: string
+  quantityColumn: string
+  dataStartRow: number
+  quantityUnit: 'ton' | 'kilogram'
+  warehouseMappings: Record<string, string | null>
+}
+
+type InspectedSheet = {
+  sheetName: string
+  columns: Array<{ column: string; header: string; distinctValues: string[] }>
+}
+
+type InventoryImportTemplateDraft = Omit<InventoryImportTemplate, 'id'>
+
+const ignoredSheetSelection = '__TRADA_IGNORE_SHEET__'
+const totalRowSourcePattern = /^(?:合计|总计)\s*[:：]?$/
+
+function normalizedWarehouseSource(value: string) {
+  return value
+    .normalize('NFKC')
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .map((token) => token.trim().replace(/[\t ]+/g, ' ').toUpperCase())
+    .filter(Boolean)
+    .sort((left, right) => left.localeCompare(right, 'en'))
+    .join('\n')
+}
+
+function isTotalRowSource(value: string) {
+  return totalRowSourcePattern.test(value.normalize('NFKC').trim())
+}
+
+function columnOptionLabel(column: InspectedSheet['columns'][number]) {
+  return `${column.column} · ${column.header || '未命名列'}`
+}
 
 export function InventoryPage({ data, reload, canEdit = true }: { data: AppData; reload: () => Promise<void>; canEdit?: boolean }) {
   type InventoryImportSummary = {
@@ -65,21 +110,328 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
   const [filters, setFilters] = useState<InventoryTableFilters>({ warehouseId: '', productId: '', status: '' })
   const [sort, setSort] = useState<InventoryTableSort[]>(defaultInventorySorts)
   const [showImportModal, setShowImportModal] = useState(false)
+  const [templates, setTemplates] = useState<InventoryImportTemplate[]>([])
+  const [selectedTemplateId, setSelectedTemplateId] = useState('')
+  const [balanceDate, setBalanceDate] = useState(todayLocalDate())
+  const [templateMode, setTemplateMode] = useState<'select' | 'create'>('select')
+  const [templateDraft, setTemplateDraft] = useState<InventoryImportTemplateDraft>({
+    name: '',
+    isDefault: false,
+    totalRowPolicy: 'ignore',
+    sheetProductMappings: {},
+    ignoredSheetNames: [],
+    warehouseColumn: '',
+    quantityColumn: '',
+    dataStartRow: 3,
+    quantityUnit: 'ton',
+    warehouseMappings: {},
+  })
+  const [inspectedSheets, setInspectedSheets] = useState<InspectedSheet[]>([])
+  const [inspectBusy, setInspectBusy] = useState(false)
+  const [inspectError, setInspectError] = useState('')
+  const [templateBusy, setTemplateBusy] = useState(false)
+  const [defaultTemplateBusy, setDefaultTemplateBusy] = useState(false)
+  const [templatesLoading, setTemplatesLoading] = useState(false)
   const [editingRow, setEditingRow] = useState<InventoryDisplayRow | null>(null)
   const [editingOnHandQtyTon, setEditingOnHandQtyTon] = useState('')
   const [editingReason, setEditingReason] = useState('')
   const [editingBusy, setEditingBusy] = useState(false)
   const [message, setMessage] = useState('')
+  const inspectRequestIdRef = useRef(0)
+  const selectedImportFileRef = useRef<File | null>(null)
+  const templatesLoadingRef = useRef(false)
   const { confirm, confirmDialog } = useConfirmDialog()
   const importFlow = useXlsxImport<InventoryImportSummary>({
-    previewEndpoint: () => '/api/inventories/import/preview',
-    confirmEndpoint: () => '/api/inventories/import/confirm',
+    previewEndpoint: () => inventoryImportPath('/api/inventories/import/preview'),
+    confirmEndpoint: () => inventoryImportPath('/api/inventories/import/confirm'),
     previewErrorFallback: '库存数据预检失败',
     confirmErrorFallback: '库存数据同步失败',
     onMessage: setMessage,
   })
-  const warehouseOptions = activeWarehouses(data)
-  const productOptions = activeProducts(data)
+  const warehouseOptions = useMemo(() => activeWarehouses(data), [data])
+  const productOptions = useMemo(() => activeProducts(data), [data])
+  const productSelectOptions = useMemo(() => productOptions.map((product) => ({ value: product.id, label: product.product_name })), [productOptions])
+  const selectedTemplate = templates.find((template) => template.id === selectedTemplateId) ?? null
+
+  function inventoryImportPath(path: string) {
+    const query = new URLSearchParams({ templateId: selectedTemplateId, balanceDate })
+    return `${path}?${query.toString()}`
+  }
+
+  function invalidateImportPreview() {
+    if (importFlow.file) importFlow.selectFile(importFlow.file)
+  }
+
+  function warehouseIdForSource(sourceValue: string) {
+    const normalized = normalizedWarehouseSource(sourceValue)
+    const matches = warehouseOptions.filter((warehouse) => [warehouse.warehouse_name, warehouse.warehouse_code]
+      .some((value) => normalizedWarehouseSource(value) === normalized))
+    return matches.length === 1 ? matches[0].id : null
+  }
+
+  function defaultProductIdForSheet(sheet: InspectedSheet) {
+    const sheetName = sheet.sheetName.trim()
+    const exactMatches = productOptions.filter((product) => product.product_name.trim() === sheetName)
+    if (exactMatches.length === 1) return exactMatches[0].id
+    const containingMatches = productOptions.filter((product) => {
+      const productName = product.product_name.trim()
+      return productName.includes(sheetName) || sheetName.includes(productName)
+    })
+    return containingMatches.length === 1 ? containingMatches[0].id : ''
+  }
+
+  function sourcesForDraft(draft = templateDraft, sheets = inspectedSheets) {
+    const ignoredSheetNames = new Set(draft.ignoredSheetNames ?? [])
+    return sheets
+      .filter((sheet) => !ignoredSheetNames.has(sheet.sheetName))
+      .flatMap((sheet) => sheet.columns.find((column) => column.column === draft.warehouseColumn)?.distinctValues ?? [])
+      .map((value) => value.trim()).filter(Boolean)
+      .filter((value) => draft.totalRowPolicy !== 'ignore' || !isTotalRowSource(value))
+      .filter((value, index, values) => values.findIndex((candidate) => normalizedWarehouseSource(candidate) === normalizedWarehouseSource(value)) === index)
+  }
+
+  function hydrateDraftForSheets(sheets: InspectedSheet[], seedDraft?: InventoryImportTemplateDraft) {
+    const firstSheet = sheets[0]
+    const defaultWarehouseColumn = firstSheet?.columns.find((column) => /仓|warehouse/i.test(`${column.header} ${column.column}`))?.column ?? firstSheet?.columns[0]?.column ?? ''
+    const defaultQuantityColumn = firstSheet?.columns.find((column) => /库存|数量|qty|quantity|stock/i.test(`${column.header} ${column.column}`))?.column ?? firstSheet?.columns[1]?.column ?? ''
+    setTemplateDraft((current) => {
+      const base = seedDraft ?? current
+      const ignoredSheetNames = new Set(base.ignoredSheetNames ?? [])
+      const nextDraft = {
+        ...base,
+        warehouseColumn: base.warehouseColumn || defaultWarehouseColumn,
+        quantityColumn: base.quantityColumn || defaultQuantityColumn,
+        sheetProductMappings: Object.fromEntries(sheets
+          .filter((sheet) => !ignoredSheetNames.has(sheet.sheetName))
+          .map((sheet) => [sheet.sheetName, base.sheetProductMappings[sheet.sheetName] ?? defaultProductIdForSheet(sheet)])),
+      }
+      const sourceValues = sourcesForDraft(nextDraft, sheets)
+      return {
+        ...nextDraft,
+        warehouseMappings: {
+          ...base.warehouseMappings,
+          ...Object.fromEntries(sourceValues.map((sourceValue) => {
+            const key = normalizedWarehouseSource(sourceValue)
+            return [key, base.warehouseMappings[key] ?? warehouseIdForSource(sourceValue)]
+          })),
+        },
+      }
+    })
+  }
+
+  async function inspectInventoryFile(
+    file: File | null,
+    dataStartRow: number,
+    hydrateDraft = templateMode === 'create',
+    seedDraft?: InventoryImportTemplateDraft,
+  ) {
+    const requestId = inspectRequestIdRef.current + 1
+    inspectRequestIdRef.current = requestId
+    setInspectedSheets([])
+    setInspectError('')
+    if (!file) {
+      setInspectBusy(false)
+      return
+    }
+    setInspectBusy(true)
+    try {
+      const body = new FormData()
+      body.append('file', file)
+      const response = await requestJson<{ sheets?: InspectedSheet[] }>(
+        `/api/inventories/import/inspect?${new URLSearchParams({ dataStartRow: String(dataStartRow) }).toString()}`,
+        { method: 'POST', body },
+      )
+      const sheets = Array.isArray(response.sheets) ? response.sheets : []
+      if (requestId !== inspectRequestIdRef.current) return
+      setInspectedSheets(sheets)
+      if (hydrateDraft) hydrateDraftForSheets(sheets, seedDraft)
+    } catch (error) {
+      if (requestId !== inspectRequestIdRef.current) return
+      setInspectError(error instanceof Error ? error.message : '读取工作表失败')
+    } finally {
+      if (requestId === inspectRequestIdRef.current) setInspectBusy(false)
+    }
+  }
+
+  function selectInventoryFile(file: File | null) {
+    if (templatesLoadingRef.current) {
+      setMessage('正在读取导入模板，请稍后再选择文件')
+      return
+    }
+    selectedImportFileRef.current = file
+    importFlow.selectFile(file)
+    const dataStartRow = templateMode === 'create' ? templateDraft.dataStartRow : selectedTemplate?.dataStartRow ?? 3
+    void inspectInventoryFile(file, dataStartRow)
+  }
+
+  async function loadTemplates() {
+    templatesLoadingRef.current = true
+    setTemplatesLoading(true)
+    try {
+      const response = await requestJson<{ rows?: InventoryImportTemplate[] }>('/api/inventory-import-templates')
+      const nextTemplates = Array.isArray(response.rows)
+        ? response.rows.map((template) => ({ ...template, ignoredSheetNames: template.ignoredSheetNames ?? [] }))
+        : []
+      const defaultTemplate = nextTemplates.find((template) => template.isDefault)
+      setTemplates(nextTemplates)
+      setSelectedTemplateId((current) => current || defaultTemplate?.id || '')
+      if (selectedImportFileRef.current && defaultTemplate) void inspectInventoryFile(selectedImportFileRef.current, defaultTemplate.dataStartRow, false)
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : '读取库存导入模板失败')
+    } finally {
+      templatesLoadingRef.current = false
+      setTemplatesLoading(false)
+    }
+  }
+
+  async function setSelectedTemplateAsDefault() {
+    if (!selectedTemplate || selectedTemplate.isDefault) return
+    setDefaultTemplateBusy(true)
+    setMessage('')
+    try {
+      await requestJson<{ row?: InventoryImportTemplate }>(
+        `/api/inventory-import-templates/${encodeURIComponent(selectedTemplate.id)}/default`,
+        { method: 'POST' },
+      )
+      setTemplates((current) => current.map((template) => ({ ...template, isDefault: template.id === selectedTemplate.id })))
+      setMessage(`已将 ${selectedTemplate.name} 设为默认导入模板`)
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : '设为默认导入模板失败')
+    } finally {
+      setDefaultTemplateBusy(false)
+    }
+  }
+
+  function openInventoryImport() {
+    selectedImportFileRef.current = null
+    importFlow.reset()
+    setBalanceDate(todayLocalDate())
+    setSelectedTemplateId('')
+    setTemplateMode('select')
+    setInspectedSheets([])
+    setInspectError('')
+    setShowImportModal(true)
+    void loadTemplates()
+  }
+
+  function startTemplateCreation() {
+    if (templatesLoadingRef.current) return
+    const file = selectedImportFileRef.current
+    const baseDraft: InventoryImportTemplateDraft = selectedTemplate
+      ? {
+          name: '',
+          isDefault: false,
+          totalRowPolicy: selectedTemplate.totalRowPolicy,
+          sheetProductMappings: { ...selectedTemplate.sheetProductMappings },
+          ignoredSheetNames: [...(selectedTemplate.ignoredSheetNames ?? [])],
+          warehouseColumn: selectedTemplate.warehouseColumn,
+          quantityColumn: selectedTemplate.quantityColumn,
+          dataStartRow: selectedTemplate.dataStartRow,
+          quantityUnit: selectedTemplate.quantityUnit,
+          warehouseMappings: { ...selectedTemplate.warehouseMappings },
+        }
+      : {
+          name: '',
+          isDefault: false,
+          totalRowPolicy: 'ignore',
+          sheetProductMappings: {},
+          ignoredSheetNames: [],
+          warehouseColumn: '',
+          quantityColumn: '',
+          dataStartRow: 3,
+          quantityUnit: 'ton',
+          warehouseMappings: {},
+        }
+    invalidateImportPreview()
+    setSelectedTemplateId('')
+    setTemplateMode('create')
+    setTemplateDraft(baseDraft)
+    if (file) void inspectInventoryFile(file, baseDraft.dataStartRow, true, baseDraft)
+  }
+
+  function updateDraftColumns(patch: Pick<InventoryImportTemplateDraft, 'warehouseColumn' | 'quantityColumn' | 'dataStartRow' | 'quantityUnit'>) {
+    setTemplateDraft((current) => {
+      const next = { ...current, ...patch }
+      const sourceValues = sourcesForDraft(next)
+      return {
+        ...next,
+        warehouseMappings: {
+          ...next.warehouseMappings,
+          ...Object.fromEntries(sourceValues.map((sourceValue) => {
+            const key = normalizedWarehouseSource(sourceValue)
+            return [key, next.warehouseMappings[key] ?? warehouseIdForSource(sourceValue)]
+          })),
+        },
+      }
+    })
+  }
+
+  const draftWarehouseSources = sourcesForDraft()
+  const selectedTemplateInspectedSources = selectedTemplate ? sourcesForDraft(selectedTemplate, inspectedSheets) : []
+  const selectedTemplateHasUnmappedWarehouses = Boolean(
+    selectedTemplate && selectedTemplateInspectedSources.some((sourceValue) => !selectedTemplate.warehouseMappings[normalizedWarehouseSource(sourceValue)]),
+  )
+  const inspectedColumnOptions = Array.from(new Map(
+    inspectedSheets.flatMap((sheet) => sheet.columns).map((column) => [column.column, { value: column.column, label: columnOptionLabel(column) }]),
+  ).values())
+  const mappedDraftSheets = inspectedSheets.filter((sheet) => !(templateDraft.ignoredSheetNames ?? []).includes(sheet.sheetName))
+  const templateColumnsValid = Boolean(
+    templateDraft.warehouseColumn
+      && templateDraft.quantityColumn
+      && templateDraft.warehouseColumn !== templateDraft.quantityColumn
+      && mappedDraftSheets.length > 0
+      && mappedDraftSheets.every((sheet) => (
+        sheet.columns.some((column) => column.column === templateDraft.warehouseColumn)
+        && sheet.columns.some((column) => column.column === templateDraft.quantityColumn)
+      )),
+  )
+  const templateReadyToSave = Boolean(
+    templateDraft.name.trim()
+      && inspectedSheets.length
+      && inspectedSheets.every((sheet) => (
+        Boolean(templateDraft.sheetProductMappings[sheet.sheetName])
+        !== (templateDraft.ignoredSheetNames ?? []).includes(sheet.sheetName)
+      ))
+      && templateColumnsValid && templateDraft.dataStartRow && templateDraft.quantityUnit
+      && draftWarehouseSources.length
+      && draftWarehouseSources.every((sourceValue) => templateDraft.warehouseMappings[normalizedWarehouseSource(sourceValue)]),
+  )
+
+  async function saveTemplate(event: React.FormEvent) {
+    event.preventDefault()
+    if (!templateReadyToSave) return
+    setTemplateBusy(true)
+    try {
+      const response = await requestJson<{ row?: InventoryImportTemplate }>('/api/inventory-import-templates', {
+        method: 'POST',
+        body: JSON.stringify({
+          ...templateDraft,
+          name: templateDraft.name.trim(),
+          warehouseMappings: templateDraft.warehouseMappings,
+        }),
+      })
+      const template = response.row
+      if (!template?.id) throw new Error('创建库存导入模板后未返回模板')
+      if (templateDraft.isDefault && !template.isDefault) {
+        await requestJson(`/api/inventory-import-templates/${encodeURIComponent(template.id)}/default`, { method: 'POST' })
+        template.isDefault = true
+      }
+      setTemplates((current) => {
+        const withoutCreated = current.filter((item) => item.id !== template.id)
+        return template.isDefault
+          ? [...withoutCreated.map((item) => ({ ...item, isDefault: false })), template]
+          : [...withoutCreated, template]
+      })
+      setSelectedTemplateId(template.id)
+      setTemplateMode('select')
+      invalidateImportPreview()
+      setMessage(`已创建导入模板：${template.name}`)
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : '创建库存导入模板失败')
+    } finally {
+      setTemplateBusy(false)
+    }
+  }
   const inventoryRows = useMemo<InventoryDisplayRow[]>(() => {
     const byPair = new Map<string, InventoryRow[]>()
     for (const row of data.inventories) {
@@ -409,27 +761,192 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
         />
         <Message value={message} />
         <Modal title="上传库存数据" open={showImportModal} onClose={() => setShowImportModal(false)}>
-          <ImportForm
-            busy={importFlow.busy}
-            confirmDisabled={!importFlow.preview || importFlow.preview.summary.errorRows > 0 || importFlow.preview.summary.updateRows === 0}
-            errors={importFlow.preview?.errors}
-            file={importFlow.file}
-            fileLabel="已填写库存数据文件"
-            filePlaceholder="请选择按当前库存模板填写后的 XLSX 文件"
-            previewLabel="预检库存数据"
-            summary={importFlow.preview ? [
-              { label: '总行数', value: importFlow.preview.summary.totalRows },
-              { label: '更新', value: importFlow.preview.summary.updateRows },
-              { label: '清零', value: importFlow.preview.summary.zeroRows },
-              { label: '跳过', value: importFlow.preview.summary.skippedRows },
-              { label: '缺少组合', value: importFlow.preview.summary.missingSystemRows },
-              { label: '错误', value: importFlow.preview.summary.errorRows },
-            ] : null}
-            onCancel={() => setShowImportModal(false)}
-            onConfirm={() => void confirmImport()}
-            onFileSelect={importFlow.selectFile}
-            onPreview={(event) => void importFlow.runPreview(event)}
-          />
+          {templateMode === 'select' ? (
+            <Stack>
+              <FormGrid>
+                <SelectField
+                  label="导入模板"
+                  value={selectedTemplateId}
+                  onChange={(templateId) => {
+                    if (templatesLoadingRef.current) return
+                    const file = importFlow.file
+                    const nextTemplate = templates.find((template) => template.id === templateId)
+                    setSelectedTemplateId(templateId)
+                    invalidateImportPreview()
+                    if (file) void inspectInventoryFile(file, nextTemplate?.dataStartRow ?? 3, false)
+                  }}
+                  options={templates.map((template) => ({ value: template.id, label: template.name }))}
+                  emptyLabel="请选择导入模板"
+                  sortOptions={false}
+                  disabled={templatesLoading}
+                  createAction={{ label: '＋ 新建导入模板', onSelect: startTemplateCreation, disabled: templatesLoading }}
+                />
+                <Field
+                  label="更新日期"
+                  required
+                  type="date"
+                  value={balanceDate}
+                  disabled={templatesLoading}
+                  onChange={(nextDate) => {
+                    setBalanceDate(nextDate)
+                    invalidateImportPreview()
+                  }}
+                />
+              </FormGrid>
+              {!selectedTemplate ? (
+                <FormSummary tone="errors">尚未选择导入模板；若 AAStar 货代模板存在未映射仓库，请新建模板完成仓库映射后再导入。</FormSummary>
+              ) : null}
+              {selectedTemplateHasUnmappedWarehouses ? (
+                <FormSummary tone="errors">{selectedTemplate?.name} 存在未映射的源仓库，不能用于导入。请通过“＋ 新建导入模板”为每个来源明确选择一个 Stoka 仓库。</FormSummary>
+              ) : null}
+              {selectedTemplate && !selectedTemplate.isDefault ? (
+                <FormActions inline>
+                  <Button disabled={defaultTemplateBusy || templatesLoading} onClick={() => void setSelectedTemplateAsDefault()}>
+                    {defaultTemplateBusy ? '正在设为默认模板' : '设为默认模板'}
+                  </Button>
+                </FormActions>
+              ) : null}
+              <ImportForm
+                busy={importFlow.busy || inspectBusy}
+                confirmDisabled={!selectedTemplate || selectedTemplateHasUnmappedWarehouses || !importFlow.preview || importFlow.preview.summary.errorRows > 0 || importFlow.preview.summary.updateRows === 0}
+                errors={importFlow.preview?.errors}
+                file={importFlow.file}
+                fileLabel="已填写库存数据文件"
+                filePlaceholder="请选择按模板规则填写后的 XLSX 文件"
+                previewLabel="预检库存数据"
+                notes={(
+                  <>
+                    <span>模板：<strong>{selectedTemplate?.name ?? '未选择'}</strong>；更新日期：<strong>{balanceDate || '未填写'}</strong>。</span>
+                    {inspectBusy ? <span>正在读取工作表和可匹配的仓库值。</span> : null}
+                    {!inspectBusy && inspectedSheets.length ? <span>已扫描 {inspectedSheets.length} 个 Sheet：{inspectedSheets.map((sheet) => sheet.sheetName).join('、')}。</span> : null}
+                    {inspectError ? <span>{inspectError}</span> : null}
+                  </>
+                )}
+                summary={importFlow.preview ? [
+                  { label: '总行数', value: importFlow.preview.summary.totalRows },
+                  { label: '更新', value: importFlow.preview.summary.updateRows },
+                  { label: '清零', value: importFlow.preview.summary.zeroRows },
+                  { label: '跳过', value: importFlow.preview.summary.skippedRows },
+                  { label: '缺少组合', value: importFlow.preview.summary.missingSystemRows },
+                  { label: '错误', value: importFlow.preview.summary.errorRows },
+                ] : null}
+                onCancel={() => setShowImportModal(false)}
+                onConfirm={() => void confirmImport()}
+                onFileSelect={selectInventoryFile}
+                onPreview={(event) => {
+                  if (!selectedTemplateId) {
+                    event.preventDefault()
+                    setMessage('请选择导入模板后再预检库存数据')
+                    return
+                  }
+                  if (!balanceDate) {
+                    event.preventDefault()
+                    setMessage('请选择更新日期后再预检库存数据')
+                    return
+                  }
+                  if (selectedTemplateHasUnmappedWarehouses) {
+                    event.preventDefault()
+                    setMessage('当前文件包含未映射的源仓库，请新建模板并完成仓库映射后再预检')
+                    return
+                  }
+                  void importFlow.runPreview(event)
+                }}
+              />
+            </Stack>
+          ) : (
+            <FormGrid onSubmit={(event) => void saveTemplate(event)}>
+              <FormSummary>
+                <strong>新建库存导入模板</strong>
+                <span>模板定义创建后不可原地修改；需要新规则时请新建一份模板。</span>
+              </FormSummary>
+              <Field label="模板名称" required value={templateDraft.name} onChange={(name) => setTemplateDraft((current) => ({ ...current, name }))} placeholder="例如：AAStar 货代模板" />
+              <SelectField
+                label="是否设为默认模板"
+                value={templateDraft.isDefault ? 'yes' : 'no'}
+                onChange={(value) => setTemplateDraft((current) => ({ ...current, isDefault: value === 'yes' }))}
+                options={[{ value: 'yes', label: '设为默认' }, { value: 'no', label: '仅本次可选' }]}
+                sortOptions={false}
+              />
+              <SelectField
+                label="合计行策略"
+                value={templateDraft.totalRowPolicy}
+                onChange={(totalRowPolicy) => setTemplateDraft((current) => ({ ...current, totalRowPolicy: totalRowPolicy as InventoryImportTemplate['totalRowPolicy'] }))}
+                options={[{ value: 'ignore', label: '忽略合计行' }, { value: 'include', label: '合计行计入数据' }]}
+                sortOptions={false}
+              />
+              <FileInput
+                accept=".xlsx"
+                file={importFlow.file}
+                label="用于识别 Sheet 的库存文件"
+                placeholder="上传后读取 Sheet、列和源仓库值"
+                onFileSelect={selectInventoryFile}
+              />
+              {inspectBusy ? <FormSummary>正在读取工作表。</FormSummary> : null}
+              {inspectError ? <FormSummary tone="errors">{inspectError}</FormSummary> : null}
+              {inspectedSheets.length ? (
+                <>
+                  <SelectField label="仓库列" value={templateDraft.warehouseColumn} onChange={(warehouseColumn) => updateDraftColumns({ warehouseColumn, quantityColumn: templateDraft.quantityColumn, dataStartRow: templateDraft.dataStartRow, quantityUnit: templateDraft.quantityUnit })} options={inspectedColumnOptions} required sortOptions={false} />
+                  <SelectField label="库存列" value={templateDraft.quantityColumn} onChange={(quantityColumn) => updateDraftColumns({ warehouseColumn: templateDraft.warehouseColumn, quantityColumn, dataStartRow: templateDraft.dataStartRow, quantityUnit: templateDraft.quantityUnit })} options={inspectedColumnOptions} required sortOptions={false} />
+                  {!templateColumnsValid ? <FormSummary tone="errors">仓库列和库存列必须不同，且每个作为库存数据的 Sheet 都必须同时包含这两列，才能保存模板。</FormSummary> : null}
+                  <SelectField label="数据起始行" value={String(templateDraft.dataStartRow)} onChange={(dataStartRow) => {
+                    const nextDataStartRow = Number(dataStartRow)
+                    updateDraftColumns({ warehouseColumn: templateDraft.warehouseColumn, quantityColumn: templateDraft.quantityColumn, dataStartRow: nextDataStartRow, quantityUnit: templateDraft.quantityUnit })
+                    if (importFlow.file) void inspectInventoryFile(importFlow.file, nextDataStartRow, true)
+                  }} options={Array.from({ length: 20 }, (_, index) => ({ value: String(index + 1), label: `第 ${index + 1} 行` }))} required sortOptions={false} />
+                  <SelectField label="库存单位" value={templateDraft.quantityUnit} onChange={(quantityUnit) => updateDraftColumns({ warehouseColumn: templateDraft.warehouseColumn, quantityColumn: templateDraft.quantityColumn, dataStartRow: templateDraft.dataStartRow, quantityUnit: quantityUnit as InventoryImportTemplate['quantityUnit'] })} options={[{ value: 'ton', label: '吨' }, { value: 'kilogram', label: '千克' }]} required sortOptions={false} />
+                  {inspectedSheets.map((sheet) => (
+                    <SelectField
+                      key={sheet.sheetName}
+                      label={`Sheet「${sheet.sheetName}」对应产品或处理方式`}
+                      value={(templateDraft.ignoredSheetNames ?? []).includes(sheet.sheetName)
+                        ? ignoredSheetSelection
+                        : templateDraft.sheetProductMappings[sheet.sheetName] ?? ''}
+                      onChange={(selection) => setTemplateDraft((current) => {
+                        const sheetProductMappings = { ...current.sheetProductMappings }
+                        const ignoredSheetNames = new Set(current.ignoredSheetNames ?? [])
+                        if (selection === ignoredSheetSelection) {
+                          delete sheetProductMappings[sheet.sheetName]
+                          ignoredSheetNames.add(sheet.sheetName)
+                        } else {
+                          ignoredSheetNames.delete(sheet.sheetName)
+                          if (selection) sheetProductMappings[sheet.sheetName] = selection
+                          else delete sheetProductMappings[sheet.sheetName]
+                        }
+                        return { ...current, sheetProductMappings, ignoredSheetNames: [...ignoredSheetNames] }
+                      })}
+                      options={[
+                        ...productSelectOptions,
+                        { value: ignoredSheetSelection, label: '忽略此 Sheet（说明或备注）' },
+                      ]}
+                      emptyLabel="请选择产品或处理方式"
+                      required
+                      sortOptions={false}
+                    />
+                  ))}
+                  {draftWarehouseSources.map((sourceValue) => {
+                    const sourceKey = normalizedWarehouseSource(sourceValue)
+                    return (
+                      <SelectField
+                        key={sourceKey}
+                        label={`仓库映射：${sourceValue}`}
+                        value={templateDraft.warehouseMappings[sourceKey] ?? ''}
+                        onChange={(warehouseId) => setTemplateDraft((current) => ({ ...current, warehouseMappings: { ...current.warehouseMappings, [sourceKey]: warehouseId || null } }))}
+                        options={warehouseOptions.map((warehouse) => ({ value: warehouse.id, label: formatWarehouseName(warehouse) }))}
+                        emptyLabel="请选择对应仓库"
+                        required
+                        sortOptions={false}
+                      />
+                    )
+                  })}
+                  {draftWarehouseSources.some((sourceValue) => !templateDraft.warehouseMappings[normalizedWarehouseSource(sourceValue)]) ? <FormSummary tone="errors">存在未映射的源仓库，不能保存。不会自动猜测 HUANGPU+SHEKOU 等组合仓库。</FormSummary> : null}
+                </>
+              ) : <FormSummary>请先上传文件，系统会读取每个 Sheet、可选列和归一化后的源仓库值。</FormSummary>}
+              <FormActions>
+                <Button disabled={!templateReadyToSave || templateBusy || inspectBusy} type="submit" variant="primary">保存模板</Button>
+                <Button disabled={templateBusy} onClick={() => setTemplateMode('select')}>返回选择模板</Button>
+              </FormActions>
+            </FormGrid>
+          )}
         </Modal>
         <Modal title="手动对齐库存" open={Boolean(editingRow)} onClose={() => {
           if (editingBusy) return
@@ -485,19 +1002,16 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
         <div id="inventory-table-panel">
           <Panel
             title="所有仓库 / 产品库存"
-            titleHint={canEdit ? '库存以系统固定模板整体上传；缺行或空数量会报错，填 0 表示清零' : undefined}
+            titleHint={canEdit ? '库存按所选导入模板解析；模板规定 Sheet、列、仓库映射、合计行和单位，填 0 表示清零' : undefined}
             hint={canEdit ? undefined : '当前账号仅可查看库存，不能修改'}
             actions={(
               <PageActions>
                 {canEdit ? (
                   <>
-                    <Button icon={<Download size={15} />} onClick={() => void downloadTemplate()}>下载库存模板</Button>
+                    <Button icon={<Download size={15} />} onClick={() => void downloadTemplate()}>下载旧固定模板（兼容）</Button>
                     <Button
                       icon={<Upload size={15} />}
-                      onClick={() => {
-                        importFlow.reset()
-                        setShowImportModal(true)
-                      }}
+                      onClick={openInventoryImport}
                     >
                       上传库存数据
                     </Button>

@@ -167,7 +167,7 @@ function clearStoredRestoreReloginMarker(userId: string) {
 }
 
 function PageLoadingFallback({ children = '读取页面中' }: { children?: string }) {
-  return <div className="page-loading-fallback trada-route-loading"><LoadingState message={children} /></div>
+  return <div className="page-loading-fallback stoka-page-loading-fallback trada-route-loading"><LoadingState message={children} /></div>
 }
 
 function PermissionDebugFloatingNotice({
@@ -492,7 +492,7 @@ function StokaWorkspace({
     if (loading) return <PageLoadingFallback>读取数据中</PageLoadingFallback>
     if (loadError) {
       return (
-        <div className="page-loading-fallback">
+        <div className="page-loading-fallback stoka-page-loading-fallback">
           <ErrorState
             title="数据加载失败"
             message={loadError}

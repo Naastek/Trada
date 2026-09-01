@@ -42,6 +42,8 @@ describe('schema', () => {
       'customer_plan_split_template_lines',
       'actual_pickups',
       'inventories',
+      'inventory_import_templates',
+      'inventory_import_previews',
       'inventory_snapshots',
       'shipments',
       'allocations',
@@ -60,6 +62,33 @@ describe('schema', () => {
     expect(tableNames).not.toContain('outbound_logs')
     expect(tableNames).not.toContain('dc_warehouse_quotas')
     expect(tableNames).not.toContain('plan_snapshots')
+  })
+
+  it('stores immutable template ignore rules and ephemeral preview bindings', async () => {
+    const pool = await createTestPool(false)
+    const columns = await pool.query<{ table_name: string; column_name: string; is_nullable: string }>(
+      `select table_name, column_name, is_nullable
+       from information_schema.columns
+       where table_schema = 'public'
+         and table_name in ('inventory_import_templates', 'inventory_import_previews')`,
+    )
+    const byTable = new Map<string, string[]>()
+    for (const row of columns.rows) {
+      byTable.set(row.table_name, [...(byTable.get(row.table_name) ?? []), row.column_name])
+      if (row.column_name === 'ignored_sheet_names') expect(row.is_nullable).toBe('NO')
+    }
+
+    expect(byTable.get('inventory_import_templates')).toContain('ignored_sheet_names')
+    expect(byTable.get('inventory_import_previews')).toEqual(expect.arrayContaining([
+      'token_hash',
+      'actor_id',
+      'file_sha256',
+      'template_id',
+      'template_rule_digest',
+      'balance_date',
+      'expires_at',
+      'created_at',
+    ]))
   })
 
   it('stores customer plans and generated results by warehouse instead of DC', async () => {
@@ -256,6 +285,8 @@ describe('schema', () => {
       'public.coverage_period_cells',
       'public.user_default_managed_customers',
       'public.platform_session_reauth_blocks',
+      'public.inventory_import_previews',
+      'public.inventory_import_templates',
     ]))
   })
 

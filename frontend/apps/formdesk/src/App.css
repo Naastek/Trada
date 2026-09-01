@@ -155,6 +155,7 @@ button {
 .field input,
 .field textarea,
 .line-item input,
+.line-item textarea,
 .choice-select-trigger,
 .raw-input {
   width: 100%;
@@ -186,9 +187,15 @@ button {
   resize: vertical;
 }
 
+.raw-input::placeholder {
+  color: var(--color-text-muted);
+  opacity: 1;
+}
+
 .field input:focus,
 .field textarea:focus,
 .line-item input:focus,
+.line-item textarea:focus,
 .choice-select-trigger:focus,
 .raw-input:focus {
   border-color: color-mix(in srgb, var(--color-brand-strong) 42%, transparent);
@@ -1063,9 +1070,16 @@ button {
 }
 
 .line-item__section--transport .line-item__product,
-.line-item__section--transport input:nth-of-type(5),
-.line-item__section--transport input:nth-of-type(7) {
+.line-item__transport-wide,
+.line-item__batch-input {
   grid-column: span 2;
+}
+
+.line-item__batch-input {
+  min-height: calc(var(--control-height) * 1.55);
+  padding: 8px 11px;
+  resize: vertical;
+  white-space: pre-wrap;
 }
 
 .line-item__section--pickup,
@@ -2148,6 +2162,13 @@ button {
   word-break: break-word;
 }
 
+.paper-cell--batch,
+.paper-cell--batch .paper-field-button,
+.paper-cell--batch .paper-value-text {
+  white-space: pre-line;
+  word-break: keep-all;
+}
+
 .pickup-sheet {
   grid-template-rows: auto minmax(0, 1fr) auto auto auto;
   gap: 0.28rem;
@@ -2557,7 +2578,7 @@ button {
 .delivery-sheet__col--unit { width: 7%; }
 .delivery-sheet__col--tonnage { width: 13%; }
 .delivery-sheet__col--quantity { width: 13%; }
-.delivery-sheet__col--seal { width: 13%; }
+.delivery-sheet__col--batch { width: 13%; }
 .delivery-sheet__col--notes { width: 15%; }
 
 .delivery-sheet__detail td[colspan='5'] {
@@ -2740,6 +2761,13 @@ button {
     background 120ms ease;
 }
 
+.paper-field-input--multiline {
+  min-height: 2.6rem;
+  padding: 0.2rem 0.34rem;
+  resize: none;
+  white-space: pre-wrap;
+}
+
 .document-preview-placeholder {
   display: grid;
   place-items: center;
@@ -2813,6 +2841,7 @@ button {
   .field input,
   .field textarea,
   .line-item input,
+  .line-item textarea,
   .choice-select-trigger,
   .raw-input,
   .paper-field-input,
@@ -2957,8 +2986,8 @@ button {
   .line-item__section--pickup,
   .line-item__section--delivery,
   .line-item__section--transport .line-item__product,
-  .line-item__section--transport input:nth-of-type(5),
-  .line-item__section--transport input:nth-of-type(7) {
+  .line-item__transport-wide,
+  .line-item__batch-input {
     grid-column: 1 / -1;
   }
 

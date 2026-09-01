@@ -70,4 +70,37 @@ describe('useXlsxImport', () => {
     expect(vi.mocked(requestJson)).not.toHaveBeenCalledWith('/confirm', expect.anything())
     expect(messages).toEqual([''])
   })
+
+  it('binds confirmation to the token returned by the current preview', async () => {
+    vi.mocked(requestJson).mockImplementation((url: string) => {
+      if (url === '/preview') {
+        return Promise.resolve({
+          summary: { errorRows: 0 },
+          errors: [],
+          confirmationToken: 'single-use-preview-token',
+        })
+      }
+      if (url === '/confirm') return Promise.resolve({ ok: true })
+      return Promise.reject(new Error(`unexpected request ${url}`))
+    })
+    const { result } = renderHook(() => useXlsxImport<{ errorRows: number }>({
+      previewEndpoint: () => '/preview',
+      confirmEndpoint: () => '/confirm',
+      previewErrorFallback: '预检失败',
+      confirmErrorFallback: '导入失败',
+      onMessage: () => undefined,
+    }))
+    const file = new File(['inventory'], 'inventory.xlsx', {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    })
+
+    act(() => result.current.selectFile(file))
+    await act(async () => result.current.runPreview())
+    await act(async () => result.current.runConfirm<{ ok: boolean }>())
+
+    expect(vi.mocked(requestJson)).toHaveBeenCalledWith('/confirm', expect.objectContaining({
+      method: 'POST',
+      headers: { 'X-Import-Preview-Token': 'single-use-preview-token' },
+    }))
+  })
 })

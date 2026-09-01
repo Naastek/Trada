@@ -12,7 +12,7 @@ export interface ParsedRawInput {
   driverName: string
   phone: string
   idCard: string
-  sealNumber: string
+  batch: string
   notes: string
   lineItems: ParsedRawLineItem[]
 }
@@ -32,7 +32,7 @@ export interface ParsedRawLineItem {
   driverName: string
   phone: string
   idCard: string
-  sealNumber: string
+  batch: string
   notes: string
 }
 
@@ -117,11 +117,7 @@ const knownFieldLabels = [
   ...driverNameFieldLabels,
   ...driverPhoneFieldLabels,
   ...driverIdCardFieldLabels,
-  '签封号',
-  '铅封号',
-  '签封',
-  '铅封',
-  '封号',
+  '批次',
   '本车实装',
   '本车装',
   '运价',
@@ -147,36 +143,12 @@ function matchLabeledField(source: string, labels: string[]): string | null {
   return match ? match[1].trim() : null
 }
 
-function normalizeSealQuantity(value: string): string {
-  const normalized = value.replace(/[（）()\s]/g, '').replace(/个$/, '').trim()
-  const arabic = normalized.match(/^\d+$/) ? Number.parseInt(normalized, 10) : null
-  const chineseByNumber = new Map<number, string>([
-    [1, '一'],
-    [2, '两'],
-    [3, '三'],
-    [4, '四'],
-    [5, '五'],
-    [6, '六'],
-    [7, '七'],
-    [8, '八'],
-    [9, '九'],
-    [10, '十'],
-  ])
-
-  if (arabic !== null) {
-    const chinese = chineseByNumber.get(arabic)
-    return chinese ? `${chinese}个` : `${arabic}个`
-  }
-
-  if (normalized === '二') {
-    return '两个'
-  }
-
-  if (/^[一两三四五六七八九十]+$/.test(normalized)) {
-    return `${normalized}个`
-  }
-
-  return ''
+export function normalizeBatchText(value: string): string {
+  return value
+    .split(/[；;\r\n]+/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .join('\n')
 }
 
 const loadedQuantityPattern =
@@ -192,6 +164,10 @@ function matchLoadedQuantity(source: string): string {
 function stripLoadedQuantityText(source: string): string {
   loadedQuantityTextPattern.lastIndex = 0
   return source.replace(loadedQuantityTextPattern, '').trim()
+}
+
+function normalizeParsedBatchText(value: string): string {
+  return normalizeBatchText(stripLoadedQuantityText(value))
 }
 
 function matchShipmentQuantity(source: string): string {
@@ -299,7 +275,7 @@ function parseLineItemFields(source: string): ParsedRawLineItem {
   const labeledDriverName = matchLabeledField(source, driverNameFieldLabels)
   const labeledPhone = matchLabeledField(source, driverPhoneFieldLabels)
   const labeledIdCard = matchLabeledField(source, driverIdCardFieldLabels)
-  const labeledSealNumber = matchLabeledField(source, ['签封号', '铅封号', '签封', '铅封', '封号'])
+  const labeledBatch = matchLabeledField(source, ['批次'])
   const labeledNotes = matchLabeledField(source, ['备注'])
 
   const destinationName = labeledDestination !== null
@@ -338,14 +314,7 @@ function parseLineItemFields(source: string): ParsedRawLineItem {
       labeledIdCard !== null
         ? matchIdCard(compactFieldValue(labeledIdCard))
         : matchIdCard(compact),
-    sealNumber: normalizeSealQuantity(
-      labeledSealNumber !== null
-        ? matchValue(labeledSealNumber, /[（(]?\s*([一二两三四五六七八九十\d]+)\s*(?:个|只|枚)?/)
-        : matchValue(
-            compact,
-            /(?:签封号|铅封号|签封|铅封|封号)[:：]?\s*[（(]?\s*([一二两三四五六七八九十\d]+)\s*(?:个|只|枚)?/,
-          ),
-    ),
+    batch: labeledBatch !== null ? normalizeParsedBatchText(labeledBatch) : '',
     notes: labeledNotes !== null ? stripLoadedQuantityText(labeledNotes) : '',
   }
 }
@@ -382,7 +351,7 @@ export function parseRawInput(rawInput: string): ParsedRawInput {
   const labeledPhone = matchLabeledField(rawInput, driverPhoneFieldLabels)
   const labeledReceiverPhone = matchLabeledField(rawInput, receiverPhoneFieldLabels)
   const labeledIdCard = matchLabeledField(rawInput, driverIdCardFieldLabels)
-  const labeledSealNumber = matchLabeledField(rawInput, ['签封号', '铅封号', '签封', '铅封', '封号'])
+  const labeledBatch = matchLabeledField(rawInput, ['批次'])
   const labeledContractNumber = matchLabeledField(rawInput, ['合同', '合同号', '合同编号'])
   const labeledNotes = matchLabeledField(rawInput, ['备注'])
   const loadedQuantity = matchLoadedQuantity(rawInput)
@@ -406,14 +375,7 @@ export function parseRawInput(rawInput: string): ParsedRawInput {
     labeledDriverName !== null
       ? matchValue(compactFieldValue(labeledDriverName), /([\u4e00-\u9fa5]{2,4})/)
       : matchValue(compact, /(?:驾驶员姓名|司机姓名|驾驶员|司机)[:：]?\s*([\u4e00-\u9fa5]{2,4})/)
-  const sealNumber = normalizeSealQuantity(
-    labeledSealNumber !== null
-      ? matchValue(labeledSealNumber, /[（(]?\s*([一二两三四五六七八九十\d]+)\s*(?:个|只|枚)?/)
-      : matchValue(
-          compact,
-          /(?:签封号|铅封号|签封|铅封|封号)[:：]?\s*[（(]?\s*([一二两三四五六七八九十\d]+)\s*(?:个|只|枚)?/,
-        ),
-  )
+  const batch = labeledBatch !== null ? normalizeParsedBatchText(labeledBatch) : ''
   const shipmentQuantity =
     labeledShipmentQuantity !== null
       ? matchLabeledShipmentQuantity(labeledShipmentQuantity)
@@ -438,7 +400,7 @@ export function parseRawInput(rawInput: string): ParsedRawInput {
     driverName,
     phone,
     idCard,
-    sealNumber,
+    batch,
     notes: labeledNotes !== null ? stripLoadedQuantityText(labeledNotes) : '',
     lineItems: parseMultiVehicleLineItems(rawInput),
   }

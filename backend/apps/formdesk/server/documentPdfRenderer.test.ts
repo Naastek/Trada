@@ -74,7 +74,7 @@ const draft: DraftFormValues = {
   pickupQuantity: '1875',
   deliveryQuantity: '1875',
   shipmentQuantity: '1875',
-  sealNumber: '1个',
+  batch: '20260101 100 袋',
   upstreamContractNumber: 'UP-2026-001',
   downstreamContractNumber: 'DOWN-2026-001',
   customerReceivingTime: '上午收货',
@@ -93,7 +93,7 @@ const draft: DraftFormValues = {
       pickupQuantity: '1875',
       deliveryQuantity: '1875',
       shipmentQuantity: '1875',
-      sealNumber: '1个',
+      batch: '20260101 100 袋',
       pickupNotes: '注意温控',
     },
   ],
@@ -232,7 +232,7 @@ describe('buildDocumentHtml', () => {
     expect(headerHtml).toContain('<th>单位</th>')
     expect(headerHtml).toContain('<th>送货吨数</th>')
     expect(headerHtml).toContain('<th>送货件数</th>')
-    expect(headerHtml).toContain('<th>铅封号</th>')
+    expect(headerHtml).toContain('<th>批次</th>')
     expect(headerHtml).not.toContain('<th>司机</th>')
     expect(headerHtml).not.toContain('<th>车型</th>')
     expect(headerHtml).not.toContain('<th>车号</th>')
@@ -241,7 +241,7 @@ describe('buildDocumentHtml', () => {
     expect(headerHtml).not.toContain('<th>身份证</th>')
     expect(detailRows).toHaveLength(3)
     expect(detailHtml).not.toMatch(/<tr>\s*<td>6<\/td>/)
-    expect(firstDetailRow).toContain('1个')
+    expect(firstDetailRow).toContain('20260101 100 袋')
     expect(dispatchHtml).toContain('李强')
     expect(dispatchHtml).toContain('冷藏车')
     expect(dispatchHtml).toContain('沪A12345')
@@ -290,15 +290,15 @@ describe('buildDocumentHtml', () => {
     expect(deliveryDetail).not.toContain('1875')
   })
 
-  it('renders each split delivery PDF with its own vehicle details and seal number', () => {
+  it('renders each split delivery PDF with its own vehicle details and batch', () => {
     const resolved = resolveDocument(bootstrap, {
       ...draft,
-      sealNumber: '全局封号',
+      batch: '全局批次',
       deliveryNotes: '全局备注',
       lineItems: [
         {
           ...draft.lineItems[0],
-          sealNumber: '一号封',
+          batch: '20260101 100 袋\n20260102 94 袋',
           pickupNotes: '第一车备注',
           deliveryNotes: '第一车送货备注',
         },
@@ -311,7 +311,7 @@ describe('buildDocumentHtml', () => {
           pickupQuantity: '1000',
           deliveryQuantity: '1000',
           shipmentQuantity: '1000',
-          sealNumber: '二号封',
+          batch: '20260103 80 袋；20260104 76 袋',
           pickupNotes: '第二车备注',
           deliveryNotes: '第二车送货备注',
         },
@@ -332,9 +332,9 @@ describe('buildDocumentHtml', () => {
     const firstSheetFourthDetailRow = firstDetailHtml.match(/<tr>\s*<td>4<\/td>([\s\S]*?)<\/tr>/)?.[1] ?? ''
     const secondDetailRow = secondDetailHtml.match(/<tr>\s*<td>1<\/td>([\s\S]*?)<\/tr>/)?.[1] ?? ''
 
-    expect(firstDetailRow).toContain('一号封')
+    expect(firstDetailRow).toContain('20260101 100 袋<br />20260102 94 袋')
     expect(firstDetailRow).toContain('第一车送货备注')
-    expect(firstDetailRow).not.toContain('全局封号')
+    expect(firstDetailRow).not.toContain('全局批次')
     expect(firstDeliveryHtml).not.toContain('第一车备注')
     expect(firstDetailRow).not.toContain('全局备注')
     expect(firstDeliveryHtml).toContain('沪A12345')
@@ -343,8 +343,8 @@ describe('buildDocumentHtml', () => {
     expect(firstDeliveryHtml).toContain('13700000000')
     expect(firstDeliveryHtml).not.toContain('沪A54321')
     expect(firstDeliveryHtml).not.toContain('王强')
-    expect(firstSheetSecondDetailRow).not.toContain('二号封')
-    expect(secondDetailRow).toContain('二号封')
+    expect(firstSheetSecondDetailRow).not.toContain('20260103 80 袋')
+    expect(secondDetailRow).toContain('20260103 80 袋<br />20260104 76 袋')
     expect(secondDetailRow).toContain('第二车送货备注')
     expect(firstSheetFourthDetailRow).toBe('')
     expect(secondDeliveryHtml).not.toContain('第二车备注')
@@ -354,6 +354,8 @@ describe('buildDocumentHtml', () => {
     expect(secondDeliveryHtml).toContain('13700000001')
     expect(secondDeliveryHtml).not.toContain('沪A12345')
     expect(secondDeliveryHtml).not.toContain('李强')
+    expect(firstDeliveryHtml).not.toContain('铅封号')
+    expect(secondDeliveryHtml).not.toContain('铅封号')
   })
 
   it('prints driver ID card numbers in pickup PDF HTML only', () => {
@@ -390,7 +392,7 @@ describe('buildDocumentHtml', () => {
             pickupQuantity: '',
             deliveryQuantity: '',
             shipmentQuantity: '',
-            sealNumber: '',
+            batch: '',
             pickupNotes: '',
           },
         ],

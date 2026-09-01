@@ -1491,7 +1491,7 @@ describe('App', () => {
     const mobileRules = appStyles.match(/@media \(max-width: 1023px\) \{(?<body>[\s\S]*)\n\}/)?.groups?.body ?? ''
     const mobileControlFontRule =
       mobileRules.match(
-        /\.field input,\s*\.field textarea,\s*\.line-item input,\s*\.choice-select-trigger,\s*\.raw-input,\s*\.paper-field-input,\s*\.paper-field-select\s*\{(?<body>[\s\S]*?)\}/,
+        /\.field input,\s*\.field textarea,\s*\.line-item input,\s*\.line-item textarea,\s*\.choice-select-trigger,\s*\.raw-input,\s*\.paper-field-input,\s*\.paper-field-select\s*\{(?<body>[\s\S]*?)\}/,
       )?.groups?.body ?? ''
 
     expect(mobileControlFontRule).toContain('font-size: 16px;')
@@ -1598,7 +1598,8 @@ describe('App', () => {
     expect(container.querySelectorAll('.delivery-sheet__detail tbody tr:not(.delivery-sheet__total-row)')).toHaveLength(3)
     expect(deliveryDetailHeader).toContain('送货吨数')
     expect(deliveryDetailHeader).toContain('送货件数')
-    expect(deliveryDetailHeader).toContain('铅封号')
+    expect(deliveryDetailHeader).toContain('批次')
+    expect(deliveryDetailHeader).not.toContain('铅封号')
     expect(deliveryDetailHeader).not.toContain('司机')
     expect(deliveryDetailHeader).not.toContain('车型')
     expect(deliveryDetailHeader).not.toContain('车号')
@@ -2867,7 +2868,7 @@ describe('App', () => {
 电话：15376122555
 身份证：372926198610073915
 运价：待定
-铅封号：(1个)
+批次：20260101 100 袋；20260102 94 袋
 备注：随货 COA`,
     )
     await userEvent.click(screen.getByRole('button', { name: '识别填入' }))
@@ -2886,7 +2887,7 @@ describe('App', () => {
     expect(screen.getByPlaceholderText('司机')).toHaveValue('李德彬')
     expect(screen.getByPlaceholderText('电话')).toHaveValue('15376122555')
     expect(screen.getByPlaceholderText('身份证')).toHaveValue('372926198610073915')
-    expect(screen.getByPlaceholderText('铅封号')).toHaveValue('一个')
+    expect(screen.getByPlaceholderText('批次')).toHaveValue('20260101 100 袋\n20260102 94 袋')
     expect(screen.getByPlaceholderText('备注')).toHaveValue('随货 COA')
     expect(screen.getAllByPlaceholderText('提货吨数')[0]).toHaveValue('')
     expect(screen.getAllByPlaceholderText('送货吨数')[0]).toHaveValue('')
@@ -2937,7 +2938,7 @@ describe('App', () => {
 司机姓名：李德彬
 电话：15376122555
 身份证：372926198610073915
-铅封号：(1个)`,
+批次：20260101 100 袋；20260102 94 袋`,
     )
     await userEvent.click(screen.getByRole('button', { name: '识别填入' }))
 
@@ -3012,7 +3013,7 @@ describe('App', () => {
 司机姓名：李德彬
 电话：15376122555
 身份证：372926198610073915
-铅封号：(1个)`,
+批次：20260101 100 袋；20260102 94 袋`,
     )
     await userEvent.click(screen.getByRole('button', { name: '识别填入' }))
 
@@ -3038,7 +3039,7 @@ describe('App', () => {
 司机姓名：李德彬
 电话：15376122555
 身份证：372926198610073915
-铅封号：(1个)`,
+批次：20260101 100 袋；20260102 94 袋`,
     )
     await userEvent.click(screen.getByRole('button', { name: '识别填入' }))
 
@@ -3104,7 +3105,7 @@ describe('App', () => {
 司机姓名：李德彬
 电话：15376122555
 身份证：372926198610073915
-铅封号：(1个)`,
+批次：20260101 100 袋；20260102 94 袋`,
       },
     })
     fireEvent.change(screen.getByLabelText('第2车原文识别'), {
@@ -3121,7 +3122,7 @@ describe('App', () => {
 司机姓名：王强
 电话：18663574696
 身份证：371522198510295117
-铅封号：(2个)`,
+批次：20260103 80 袋；20260104 76 袋`,
       },
     })
     fireEvent.change(screen.getByLabelText('第3车原文识别'), {
@@ -3138,7 +3139,7 @@ describe('App', () => {
 司机姓名：张伟
 电话：13800000003
 身份证：320102199001011233
-铅封号：(3个)`,
+批次：20260105 72 袋；20260106 68 袋`,
       },
     })
     fireEvent.change(screen.getByLabelText('第4车原文识别'), {
@@ -3155,7 +3156,7 @@ describe('App', () => {
 司机姓名：赵磊
 电话：13800000004
 身份证：330102199001011234
-铅封号：(4个)`,
+批次：20260107 64 袋；20260108 60 袋`,
       },
     })
     fireEvent.change(screen.getByLabelText('第5车原文识别'), {
@@ -3172,7 +3173,7 @@ describe('App', () => {
 司机姓名：陈浩
 电话：13800000005
 身份证：340102199001011235
-铅封号：(5个)`,
+批次：20260109 56 袋；20260110 52 袋`,
       },
     })
     await userEvent.click(screen.getByRole('button', { name: '识别填入' }))
@@ -3272,7 +3273,7 @@ describe('App', () => {
 司机姓名：李德彬
 电话：15376122555
 身份证：372926198610073915
-铅封号：(1个)`,
+批次：20260101 100 袋；20260102 94 袋`,
       },
     })
     fireEvent.change(screen.getByLabelText('第2车原文识别'), {
@@ -3285,7 +3286,7 @@ describe('App', () => {
 司机姓名：王强
 电话：18663574696
 身份证：371522198510295117
-铅封号：(2个)`,
+批次：20260103 80 袋；20260104 76 袋`,
       },
     })
     fireEvent.change(screen.getByLabelText('第3车原文识别'), {
@@ -3298,7 +3299,7 @@ describe('App', () => {
 司机姓名：张伟
 电话：13800000003
 身份证：320102199001011234
-铅封号：(3个)`,
+批次：20260105 72 袋；20260106 68 袋`,
       },
     })
     await userEvent.click(screen.getByRole('button', { name: '识别填入' }))
@@ -3364,7 +3365,7 @@ describe('App', () => {
 装运数量：1500件
 司机姓名：温永杰
 电话：13514729809
-铅封号：(1个)
+批次：20260101 100 袋；20260102 94 袋
 备注：随货coa`,
       },
     })
@@ -3378,7 +3379,7 @@ describe('App', () => {
 装运数量：700件
 司机姓名：崔斯睿
 电话：15503919013
-铅封号：(2个)
+批次：20260103 80 袋；20260104 76 袋
 备注：随货coa`,
       },
     })
@@ -3391,15 +3392,21 @@ describe('App', () => {
     const deliverySheets = Array.from(container.querySelectorAll('.paper-sheet.delivery-sheet'))
 
     expect(deliverySheets[0]).toHaveTextContent('1500')
-    expect(deliverySheets[0]).toHaveTextContent('铅封号')
-    expect(deliverySheets[0]).toHaveTextContent('一个')
-    expect(deliverySheets[0]).not.toHaveTextContent('两个')
+    expect(deliverySheets[0]).toHaveTextContent('批次')
+    expect(deliverySheets[0]).toHaveTextContent('20260101 100 袋 20260102 94 袋')
+    expect(deliverySheets[0]).not.toHaveTextContent('20260103 80 袋')
+    expect(within(deliverySheets[0] as HTMLElement).getByRole('button', { name: /送货单第1行批次/ }).textContent).toBe(
+      '20260101 100 袋\n20260102 94 袋',
+    )
     expect(deliverySheets[0]).toHaveTextContent(/陕B3217挂|13米高栏|温永杰|13514729809/)
     expect(deliverySheets[0]).not.toHaveTextContent(/豫K02272|6.8米高栏|崔斯睿|15503919013/)
     expect(deliverySheets[1]).toHaveTextContent('700')
-    expect(deliverySheets[1]).toHaveTextContent('铅封号')
-    expect(deliverySheets[1]).toHaveTextContent('两个')
-    expect(deliverySheets[1]).not.toHaveTextContent('一个')
+    expect(deliverySheets[1]).toHaveTextContent('批次')
+    expect(deliverySheets[1]).toHaveTextContent('20260103 80 袋 20260104 76 袋')
+    expect(deliverySheets[1]).not.toHaveTextContent('20260101 100 袋')
+    expect(within(deliverySheets[1] as HTMLElement).getByRole('button', { name: /送货单第1行批次/ }).textContent).toBe(
+      '20260103 80 袋\n20260104 76 袋',
+    )
     expect(deliverySheets[1]).toHaveTextContent(/豫K02272|6.8米高栏|崔斯睿|15503919013/)
     expect(deliverySheets[1]).not.toHaveTextContent(/陕B3217挂|13米高栏|温永杰|13514729809/)
 
@@ -3474,7 +3481,20 @@ describe('App', () => {
     await screen.findByRole('heading', { name: '制单台' })
 
     expect(screen.getByRole('button', { name: '单车模式' })).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.getByLabelText('原文识别')).toHaveValue('')
+    const rawInput = screen.getByLabelText('原文识别')
+    expect(rawInput).toHaveValue('')
+    expect(rawInput).toHaveAttribute('placeholder', `提货日期：2026/09/01
+起止地：青岛-徐州
+车号：京A12345
+车型：9.6米厢式车
+装运数量：194件
+司机姓名：张三
+电话：13900000001
+身份证：110101199001010012
+批次：20260101 100袋；20260102 94袋
+
+备注：随货 COA
+本车实装194件，需要换纸箱2个`)
     await userEvent.click(screen.getByRole('button', { name: '复制模板' }))
 
     expect(navigator.clipboard.writeText).toHaveBeenCalledWith(`提货日期：
@@ -3485,12 +3505,32 @@ describe('App', () => {
 司机姓名：
 电话：
 身份证：
-运价：
-铅封号：？个
+批次：；
+
 备注：随货 COA
 本车实装*件，需要换纸箱*个`)
-    expect(screen.getByLabelText('原文识别')).toHaveValue('')
+    expect(rawInput).toHaveValue('')
     expect(screen.getByText('模板已复制。')).toBeInTheDocument()
+  })
+
+  it('keeps the raw-input example as placeholder-only guidance', async () => {
+    render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+
+    const rawInput = screen.getByLabelText('原文识别')
+    const placeholder = rawInput.getAttribute('placeholder')
+
+    expect(placeholder).toContain('起止地：青岛-徐州')
+    expect(placeholder).toContain('批次：20260101 100袋；20260102 94袋')
+    expect(placeholder).not.toContain('运价：')
+    expect(rawInput).toHaveValue('')
+
+    await userEvent.type(rawInput, '提货日期：2026/09/02')
+    expect(rawInput).toHaveValue('提货日期：2026/09/02')
+
+    await userEvent.clear(rawInput)
+    expect(rawInput).toHaveValue('')
+    expect(rawInput).toHaveAttribute('placeholder', placeholder)
   })
 
   it('switches to the five-vehicle recognition template without customer information', async () => {
@@ -3509,8 +3549,10 @@ describe('App', () => {
     )
     for (const textarea of screen.getAllByLabelText(/第\d车原文识别/)) {
       const placeholder = textarea.getAttribute('placeholder') ?? ''
-      expect(placeholder).toContain('提货日期：')
-      expect(placeholder).toContain('起止地：')
+      expect(placeholder).toContain('提货日期：2026/09/01')
+      expect(placeholder).toContain('起止地：青岛-徐州')
+      expect(placeholder).toContain('批次：20260101 100袋；20260102 94袋')
+      expect(placeholder).not.toContain('运价：')
       expect(placeholder).not.toContain('产品：')
     }
 
@@ -3521,6 +3563,8 @@ describe('App', () => {
     expect(copiedTemplate).toContain('起止地：')
     expect(copiedTemplate).toContain('车号：')
     expect(copiedTemplate).toContain('装运数量：')
+    expect(copiedTemplate).toContain('批次：；')
+    expect(copiedTemplate).not.toContain('运价：')
     expect(copiedTemplate).not.toContain('产品：')
     expect(copiedTemplate).not.toContain('客户：')
     expect(copiedTemplate).not.toContain('送达仓：')

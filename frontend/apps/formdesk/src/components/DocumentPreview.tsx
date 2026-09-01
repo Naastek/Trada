@@ -3,6 +3,7 @@ import { Maximize2 } from 'lucide-react'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
 import { Button, IconButton } from '@trada/ui/controls'
 import { useDialogFocusLifecycle } from '@trada/ui/surfaces'
+import { normalizeBatchText } from '@trada/formdesk-domain/intake'
 
 import {
   DELIVERY_DOCUMENT_DETAIL_LINE_COUNT,
@@ -41,7 +42,7 @@ export type PreviewEditableField =
   | 'pickupQuantity'
   | 'deliveryQuantity'
   | 'shipmentQuantity'
-  | 'sealNumber'
+  | 'batch'
   | 'upstreamContractNumber'
   | 'downstreamContractNumber'
   | 'customerReceivingTime'
@@ -90,7 +91,7 @@ interface EditableValueProps {
   editableField: string | null
   editorValue?: string
   emptyHint?: string
-  editor?: 'date' | 'select' | 'text'
+  editor?: 'date' | 'multiline' | 'select' | 'text'
   field: PreviewEditableField
   fieldOptions: Partial<Record<PreviewEditableField, PreviewFieldOption[]>>
   fieldValues: PreviewFieldValues
@@ -192,6 +193,26 @@ function EditablePreviewValue({
       )
     }
 
+    if (editor === 'multiline') {
+      return (
+        <textarea
+          aria-label={`快速填写-${label}`}
+          autoFocus
+          className="paper-field-input paper-field-input--multiline"
+          defaultValue={resolvedEditorValue}
+          rows={2}
+          onBlur={(event) => {
+            void onChangeField(field, normalizeBatchText(event.currentTarget.value), slot, 'commit')
+            onActivateField(null)
+          }}
+          onChange={(event) => {
+            void onChangeField(field, event.target.value, slot)
+          }}
+          onClick={(event) => event.stopPropagation()}
+        />
+      )
+    }
+
     return (
       <div onClick={(event) => event.stopPropagation()}>
         <ChoiceSelectControl
@@ -275,7 +296,7 @@ function missingLabelForPreviewField(field: PreviewEditableField): string | null
     driverName: '司机',
     driverPhone: '司机电话',
     driverIdCard: '司机身份证',
-    sealNumber: '铅封号',
+    batch: '批次',
   }
 
   return labels[field] ?? null
@@ -319,7 +340,7 @@ function createEmptyResolvedLineItem(): ResolvedDocumentLineItem {
     pickupQuantity: '',
     deliveryQuantity: '',
     shipmentQuantity: '',
-    sealNumber: '',
+    batch: '',
     pickupNotes: '',
     deliveryNotes: '',
   }
@@ -1305,7 +1326,7 @@ function DeliverySheet({
               <col className="delivery-sheet__col delivery-sheet__col--unit" />
               <col className="delivery-sheet__col delivery-sheet__col--tonnage" />
               <col className="delivery-sheet__col delivery-sheet__col--quantity" />
-              <col className="delivery-sheet__col delivery-sheet__col--seal" />
+              <col className="delivery-sheet__col delivery-sheet__col--batch" />
               <col className="delivery-sheet__col delivery-sheet__col--notes" />
             </colgroup>
             <thead>
@@ -1316,7 +1337,7 @@ function DeliverySheet({
                 <th>单位</th>
                 <th>送货吨数</th>
                 <th>送货件数</th>
-                <th>铅封号</th>
+                <th>批次</th>
                 <th>备注</th>
               </tr>
             </thead>
@@ -1324,7 +1345,7 @@ function DeliverySheet({
               {deliveryRows.map((lineItem, index) => {
                 const rowLabel = `送货单第${index + 1}行`
                 const slotRowNumber = (lineItem.sourceLineIndex ?? index) + 1
-                const hasSealContent = index === 0 || Boolean(lineItem.productId)
+                const hasBatchContent = index === 0 || Boolean(lineItem.productId)
 
                 return (
                   <tr key={rowLabel}>
@@ -1379,18 +1400,18 @@ function DeliverySheet({
                         onChangeField={onChangeField}
                       />
                     </td>
-                    <td>
+                    <td className="paper-cell--batch">
                       <EditablePreviewValue
-                        displayValue={hasSealContent ? slash(lineItem.sealNumber) : ''}
-                        editorValue={lineItem.sealNumber === '/' ? '' : lineItem.sealNumber}
+                        displayValue={hasBatchContent ? normalizeBatchText(slash(lineItem.batch)) : ''}
+                        editorValue={lineItem.batch === '/' ? '' : lineItem.batch}
                         editableField={editableField}
                         emptyHint="点击填写"
-                        editor="text"
-                        field="sealNumber"
+                        editor="multiline"
+                        field="batch"
                         fieldOptions={fieldOptions}
                         fieldValues={fieldValues}
-                        label={`${rowLabel}铅封号`}
-                        slot={`delivery-row-${slotRowNumber}-seal-number`}
+                        label={`${rowLabel}批次`}
+                        slot={`delivery-row-${slotRowNumber}-batch`}
                         onActivateField={onActivateField}
                         onChangeField={onChangeField}
                       />
