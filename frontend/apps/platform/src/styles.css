@@ -512,6 +512,11 @@ label {
   white-space: nowrap;
 }
 
+.passauth-sidebar-end {
+  display: grid;
+  gap: 6px;
+}
+
 .passauth-sidebar-footer {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

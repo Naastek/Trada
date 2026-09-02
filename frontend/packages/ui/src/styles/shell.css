@@ -295,6 +295,11 @@
   line-height: 1.1;
 }
 
+.sidebar-end {
+  display: grid;
+  gap: 6px;
+}
+
 .sidebar-footer {
   margin-top: 0;
   display: flex;
@@ -303,6 +308,17 @@
   gap: 12px;
   padding: 10px 8px;
   border-top: 1px solid color-mix(in srgb, var(--color-sidebar-text) 13%, transparent);
+}
+
+.sidebar-version {
+  margin: 0;
+  padding: 0 8px 2px;
+  color: var(--color-sidebar-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  line-height: 1.2;
+  white-space: nowrap;
 }
 
 .sidebar-footer div {

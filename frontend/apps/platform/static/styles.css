@@ -157,6 +157,15 @@ h1 {
   opacity: 0.58;
 }
 
+.launcher-version {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  line-height: 1.2;
+}
+
 @media (max-width: 640px) {
   .shell {
     place-items: start center;

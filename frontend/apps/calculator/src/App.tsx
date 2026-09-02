@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Calculator, FilePlus2, LogOut, Plus, Save, Trash2 } from 'lucide-react'
+import { getAppReleaseVersion } from '@trada/shared/releaseVersions'
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
 import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
 import { AccessDeniedScreen, PassAuthRedirectScreen, SessionExpiredDialog } from '@trada/ui/authScreens'
@@ -68,7 +69,7 @@ export default function App() {
   if (authStatus === 401) return <PassAuthRedirectScreen eyebrow="盈利计算" module="calculator" />
   if (authStatus === 403) return <AccessDeniedScreen eyebrow="盈利计算" heading="尚未开通 Calculator" message="请联系平台管理员在账号中心开通 Calculator 访问权限。" />
   if (!actorName) return <FullscreenState><ErrorState message={error || 'Calculator 加载失败'} action={<Button onClick={() => window.location.reload()}>重试</Button>} /></FullscreenState>
-  return <AppShell collapsed={collapsed} onToggleCollapsed={() => setCollapsed((value) => !value)} brand={{ title: 'Calculator', subtitle: '盈利测算' }} appSwitchOptions={APP_SWITCH_OPTIONS}
+  return <AppShell collapsed={collapsed} onToggleCollapsed={() => setCollapsed((value) => !value)} brand={{ title: 'Calculator', subtitle: '盈利测算' }} appSwitchOptions={APP_SWITCH_OPTIONS} version={getAppReleaseVersion('calculator')}
     nav={<nav aria-label="Calculator 保存记录" className="nav-list calculator-records">{recordNav}</nav>}
     footer={<><div><strong>{actorName}</strong><span>{admin ? '平台管理员' : '普通用户'}</span></div><IconButton disabled={loggingOut} icon={<LogOut size={15} />} label="退出到登录页" light={false} onClick={() => void logout()} /></>}
     mobile={{ menuOpen, onToggleMenu: () => setMenuOpen((value) => !value), subtitle: selectedId ? name : '新建计算', menu: <>{recordNav}{APP_SWITCH_OPTIONS.map((option) => <a className="mobile-menu__item" href={option.href} key={option.key}>{option.label}<strong>{option.description}</strong></a>)}<MobileMenuLogoutAction disabled={loggingOut} onLogout={() => void logout()} /></> }}

@@ -21,6 +21,7 @@ import {
 } from 'lucide-react'
 import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
 import { normalizeBatchText } from '@trada/formdesk-domain/intake'
+import { getAppReleaseVersion } from '@trada/shared/releaseVersions'
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
 import { ContentRefreshTransition } from '@trada/ui/motion'
 import { Button, IconButton } from '@trada/ui/controls'
@@ -4851,6 +4852,7 @@ export default function App() {
       expandLabel="展开菜单"
       mainClassName="main-area"
       appSwitchOptions={APP_SWITCH_OPTIONS}
+      version={getAppReleaseVersion('formdesk')}
       nav={<FormDeskSidebarNav activeView={activeView} user={bootstrap.currentUser} onNavigate={handleNavigate} />}
       footer={
         <>

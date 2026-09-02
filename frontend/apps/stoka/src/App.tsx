@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { LogOut } from 'lucide-react'
+import { getAppReleaseVersion } from '@trada/shared/releaseVersions'
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
 import { replaceSearchParams } from '@trada/shared/navigationState'
 import { User } from './types'
@@ -627,6 +628,7 @@ function StokaWorkspace({
       onToggleCollapsed={() => setSidebarCollapsed((value) => !value)}
       brand={{ title: 'Stoka', subtitle: '供应链调度' }}
       appSwitchOptions={APP_SWITCH_OPTIONS}
+      version={getAppReleaseVersion('stoka')}
       collapsedModifier="app-shell--collapsed"
       brandRowClassName="brand-row"
       mainClassName="main-area"

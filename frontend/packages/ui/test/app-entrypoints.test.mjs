@@ -85,6 +85,30 @@ test('the normative design system defines manifest-driven browser identity gover
   assert.match(designSystem, /packages\/shared\/src\/app-manifest\.json/)
   assert.match(designSystem, /禁止手写固定数量的应用数组/)
   assert.match(designSystem, /frontend\/packages\/ui\/test\/app-entrypoints\.test\.mjs/)
+  assert.match(designSystem, /日期型版本号/)
+  assert.match(designSystem, /@trada\/shared\/releaseVersions/)
+})
+
+test('every runtime-enabled App shows the shared calendar version in the desktop sidebar', () => {
+  for (const app of runtimeEnabledApps) {
+    const source = readFrontendSource(app)
+    assert.match(
+      source,
+      /from ['"]@trada\/shared\/releaseVersions['"]/,
+      `${app.key} must read its release version from the shared CalVer source`,
+    )
+    assert.match(
+      source,
+      new RegExp(`getAppReleaseVersion\\(['"]${escapeRegExp(app.key)}['"]\\)`),
+      `${app.key} must pass getAppReleaseVersion('${app.key}') into the shared sidebar version chrome`,
+    )
+    if (app.key === 'passauth') {
+      assert.match(source, /SidebarReleaseVersion/, `${app.key} must render the shared sidebar version component`)
+      assert.doesNotMatch(source, /className="sidebar-version"/, `${app.key} must not hand-write sidebar version markup`)
+    } else {
+      assert.match(source, /version=\{getAppReleaseVersion\(/, `${app.key} must pass version into AppShell`)
+    }
+  }
 })
 
 test('every runtime-enabled App enforces the shared session lifecycle contract', () => {

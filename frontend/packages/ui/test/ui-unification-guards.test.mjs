@@ -22,6 +22,8 @@ const shellSelectors = [
   '.brand-block',
   '.mobile-header',
   '.sidebar-footer',
+  '.sidebar-version',
+  '.sidebar-end',
   '.app-shell--sidebar-collapsed',
 ]
 

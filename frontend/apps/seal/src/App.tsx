@@ -32,6 +32,7 @@ import {
 } from 'lucide-react'
 import { appSwitchOptionsFor } from '@trada/ui/appSwitch'
 import { ChoiceSelectControl } from '@trada/ui/choiceSelect'
+import { getAppReleaseVersion } from '@trada/shared/releaseVersions'
 import { TRADA_DEPLOY_BASE_PATHS, TRADA_LOGIN_PATH } from '@trada/shared/runtimeTopology'
 import { readAllowedSearchParam, replaceSearchParams } from '@trada/shared/navigationState'
 import {
@@ -2620,6 +2621,7 @@ export default function App() {
       onToggleCollapsed={() => setSidebarCollapsed((value) => !value)}
       brand={{ title: 'Seal', subtitle: '用印归档' }}
       appSwitchOptions={APP_SWITCH_OPTIONS}
+      version={getAppReleaseVersion('seal')}
       nav={
         <nav className="nav-list sidebar-main-nav" aria-label="Seal 导航">
           {visibleNavItems.map(({ view, label, icon: Icon }) => {
