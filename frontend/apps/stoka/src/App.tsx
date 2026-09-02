@@ -561,9 +561,9 @@ function StokaWorkspace({
           />
         )
       case 'demands':
-        return <DemandPage data={data} reload={reload} user={user} planModel={planModel} />
+        return <DemandPage data={data} reload={reload} user={user} planModel={planModel} canEdit={hasStokaPermission(user, 'entry.demands.write')} />
       case 'outbound_registration':
-        return <OutboundRegistrationPage data={data} reload={reload} user={user} planModel={planModel} />
+        return <OutboundRegistrationPage data={data} reload={reload} user={user} planModel={planModel} canEdit={hasStokaPermission(user, 'entry.outbound_registration.write')} />
       case 'inventory':
         return <InventoryPage data={data} reload={reload} canEdit={canWriteInventory(user)} />
       case 'sku_trend':

@@ -541,4 +541,43 @@ describe('OutboundRegistrationPage', () => {
     })
     expect(reload).toHaveBeenCalledTimes(1)
   })
+
+  it('bulk edits selected customer orders with one shared patch', async () => {
+    const user = userEvent.setup()
+    const fetchMock = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+      if (String(url).endsWith('/api/customer-orders/bulk-update') && init?.method === 'POST') {
+        return jsonResponse({ updatedCount: 1 })
+      }
+      return jsonResponse({ rows: [] })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const reload = vi.fn(async () => undefined)
+
+    render(<OutboundRegistrationPage data={data} reload={reload} />)
+
+    await user.click(screen.getByRole('checkbox', { name: '选择订单 PICKUP-001' }))
+    await user.click(screen.getByRole('button', { name: '修改所选订单' }))
+    const dialog = await screen.findByRole('dialog', { name: '修改所选订单' })
+    expect(within(dialog).getByText('港口大仓')).toBeInTheDocument()
+    expect(within(dialog).getByText('SKU')).toBeInTheDocument()
+    expect(within(dialog).getByRole('checkbox', { name: '修改备注' })).toBeInTheDocument()
+    await user.type(within(dialog).getByLabelText('批量修改订单吨数'), '15')
+    await user.click(within(dialog).getByRole('button', { name: '修改所选订单' }))
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining('/api/customer-orders/bulk-update'),
+      expect.objectContaining({ method: 'POST', body: JSON.stringify({ ids: ['PICKUP-001'], patch: { qtyTon: '15.000' } }) }),
+    ))
+    expect(reload).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the order records read-only without bulk controls', () => {
+    render(<OutboundRegistrationPage data={data} reload={async () => undefined} canEdit={false} />)
+
+    expect(screen.getByRole('heading', { name: '客户订单记录' })).toBeInTheDocument()
+    expect(screen.queryByRole('checkbox', { name: '选择订单 PICKUP-001' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '修改所选订单' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '删除所选订单' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '新增订单' })).not.toBeInTheDocument()
+  })
 })

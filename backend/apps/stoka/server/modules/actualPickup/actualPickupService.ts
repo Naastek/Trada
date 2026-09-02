@@ -136,7 +136,9 @@ async function resolvePickupInput(pool: Queryable, input: Record<string, unknown
   }
 }
 
-async function lockPickupBucket(pool: Queryable, resolved: ResolvedPickupInput) {
+type PickupBucket = Pick<ResolvedPickupInput, 'warehouseId' | 'productId'>
+
+async function lockPickupBucket(pool: Queryable, resolved: PickupBucket) {
   try {
     await pool.query('select pg_advisory_xact_lock(hashtext($1), hashtext($2))', [
       `${resolved.warehouseId}:${resolved.productId}`,
@@ -146,6 +148,20 @@ async function lockPickupBucket(pool: Queryable, resolved: ResolvedPickupInput) 
     if (!isExplicitUnsupportedAdvisoryLockError(error)) {
       throw error
     }
+  }
+}
+
+export async function lockPickupBuckets(pool: Queryable, buckets: PickupBucket[]) {
+  const uniqueBuckets = new Map<string, PickupBucket>()
+  for (const bucket of buckets) {
+    uniqueBuckets.set(`${bucket.warehouseId}\u0000${bucket.productId}`, bucket)
+  }
+  const orderedBuckets = [...uniqueBuckets.values()].sort((left, right) => (
+    left.warehouseId.localeCompare(right.warehouseId)
+      || left.productId.localeCompare(right.productId)
+  ))
+  for (const bucket of orderedBuckets) {
+    await lockPickupBucket(pool, bucket)
   }
 }
 

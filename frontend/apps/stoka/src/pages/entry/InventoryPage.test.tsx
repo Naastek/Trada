@@ -593,6 +593,76 @@ describe('InventoryPage', () => {
     expect(screen.queryByRole('button', { name: '下载库存模板' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '上传库存数据' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '手动对齐库存' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('checkbox', { name: '选择库存 INV-001' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '修改所选库存' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '删除所选库存' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '清除筛选' })).toBeInTheDocument()
+  })
+
+  it('bulk aligns selected inventories and rejects deleting a selection containing a placeholder', async () => {
+    const user = userEvent.setup()
+    const expandedData: AppData = {
+      ...data,
+      products: [...data.products, { ...data.products[0], id: 'SKU-002', product_code: 'SKU-002', product_name: '紫维艺起酥油' }],
+    }
+    const fetchMock = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+      if (String(url).endsWith('/api/inventories/bulk-align') && init?.method === 'POST') return jsonResponse({ updatedCount: 1 })
+      return jsonResponse({ rows: [] })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const reload = vi.fn(async () => undefined)
+    const toastMessages: string[] = []
+    const onToast = (event: Event) => toastMessages.push((event as CustomEvent<{ message: string }>).detail.message)
+    window.addEventListener('stoka:toast', onToast)
+    render(<InventoryPage data={expandedData} reload={reload} />)
+
+    await user.click(screen.getByRole('checkbox', { name: '选择库存 INV-001' }))
+    await user.click(screen.getByRole('button', { name: '修改所选库存' }))
+    const dialog = await screen.findByRole('dialog', { name: '批量手动对齐库存' })
+    const qty = within(dialog).getByLabelText('上海仓 土维艺起酥油 批量库存余量')
+    await user.clear(qty)
+    await user.type(qty, '128')
+    await user.type(within(dialog).getByLabelText('批量对齐原因'), '月末盘点对齐')
+    await user.click(within(dialog).getByRole('button', { name: '保存批量对齐' }))
+    const confirmDialog = await screen.findByRole('dialog', { name: '确认批量手动对齐库存' })
+    expect(within(confirmDialog).getByText('保存后会逐条写入库存快照并触发相关计算刷新。')).toBeInTheDocument()
+    await user.click(within(confirmDialog).getByRole('button', { name: '确认批量对齐' }))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      '/api/inventories/bulk-align',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ rows: [{ id: 'INV-001', warehouseId: 'WH-001', productId: 'SKU-001', onHandQtyTon: '128.000' }], balanceDate: todayLocalDate(), reason: '月末盘点对齐' }),
+      }),
+    ))
+
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '批量手动对齐库存' })).not.toBeInTheDocument())
+
+    await user.click(screen.getByRole('checkbox', { name: '选择库存 WH-001:SKU-002' }))
+    await user.click(screen.getByRole('button', { name: '删除所选库存' }))
+    await waitFor(() => expect(toastMessages).toContain('所选库存包含尚未创建的占位行，不能删除；请取消占位行后再删除真实库存记录。'))
+    expect(fetchMock).not.toHaveBeenCalledWith('/api/inventories/bulk-delete', expect.anything())
+    window.removeEventListener('stoka:toast', onToast)
+  })
+
+  it('bulk deletes real inventory records without deleting history snapshots', async () => {
+    const user = userEvent.setup()
+    const fetchMock = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+      if (String(url).endsWith('/api/inventories/bulk-delete') && init?.method === 'POST') return jsonResponse({ deletedCount: 1 })
+      return jsonResponse({ rows: [] })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const reload = vi.fn(async () => undefined)
+    render(<InventoryPage data={data} reload={reload} />)
+
+    await user.click(screen.getByRole('checkbox', { name: '选择库存 INV-001' }))
+    await user.click(screen.getByRole('button', { name: '删除所选库存' }))
+    const dialog = await screen.findByRole('dialog', { name: '确认批量删除库存记录' })
+    expect(dialog).toHaveTextContent('只删除当前库存记录，不删除历史库存快照。')
+    await user.click(within(dialog).getByRole('button', { name: '删除所选库存' }))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      '/api/inventories/bulk-delete',
+      expect.objectContaining({ method: 'POST', body: JSON.stringify({ ids: ['INV-001'] }) }),
+    ))
+    expect(reload).toHaveBeenCalledTimes(1)
   })
 })

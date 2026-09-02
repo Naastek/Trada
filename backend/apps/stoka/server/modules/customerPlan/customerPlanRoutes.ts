@@ -3,8 +3,12 @@ import { createMutationAwareRouter } from '../../shared/mutationHandlerCompletio
 import type { Queryable } from '../../shared/types.js'
 import { assertCanAccessCustomer, getCustomerScope, requireAuth, requirePermission } from '../auth/permissions.js'
 import { withAutomaticCalculation } from '../calculation/autoCalculation.js'
+import { normalizeBulkIds, requireAllowedPatch } from '../shared/bulkInput.js'
 import { createXlsxUpload, requireUploadedXlsx, sendXlsx } from '../shared/xlsxImportTransport.js'
-import { getForecastWarningsForCustomerPlan } from '../warehouseInventory/warehouseInventoryService.js'
+import {
+  getForecastWarningsForCustomerPlan,
+  getForecastWarningsForCustomerPlans,
+} from '../warehouseInventory/warehouseInventoryService.js'
 import { createCustomerPlan, deleteCustomerPlan, listCustomerPlans, updateCustomerPlan } from './customerPlanService.js'
 import {
   confirmCustomerPlanSplitTemplateImport,
@@ -30,6 +34,22 @@ async function withCustomerPlanForecast(
     async (client, calculated) => ({
       ...calculated,
       forecastWarnings: await getForecastWarningsForCustomerPlan(client, calculated.row, {
+        today: request.query.today,
+      }),
+    }),
+  )
+}
+
+async function withCustomerPlanBulkForecast(
+  request: Parameters<typeof withAutomaticCalculation>[0],
+  mutation: (client: Queryable) => Promise<{ rows: Awaited<ReturnType<typeof createCustomerPlan>>[] } & Record<string, unknown>>,
+) {
+  return withAutomaticCalculation(
+    request,
+    mutation,
+    async (client, calculated) => ({
+      ...calculated,
+      forecastWarnings: await getForecastWarningsForCustomerPlans(client, calculated.rows, {
         today: request.query.today,
       }),
     }),
@@ -123,6 +143,47 @@ export function createCustomerPlanRoutes() {
           )
         },
       ))
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  router.post('/customer-plans/bulk-update', ...writePlans, async (request, response, next) => {
+    try {
+      const ids = normalizeBulkIds(request.body?.ids, '请选择要修改的客户计划')
+      const patch = requireAllowedPatch(
+        request.body?.patch,
+        ['planStartDate', 'planEndDate', 'planningBufferPct'],
+        '请至少填写一项要修改的客户计划字段',
+      )
+      response.json(await withCustomerPlanBulkForecast(request, async (client) => {
+        for (const id of ids) {
+          await assertCurrentPlanCustomerScope(client, request, id)
+        }
+        const rows = []
+        for (const id of ids) {
+          rows.push(await updateCustomerPlan(client, request.currentUser?.id, id, patch))
+        }
+        return { updatedCount: rows.length, rows }
+      }))
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  router.post('/customer-plans/bulk-delete', ...writePlans, async (request, response, next) => {
+    try {
+      const ids = normalizeBulkIds(request.body?.ids, '请选择要删除的客户计划')
+      response.json(await withAutomaticCalculation(request, async (client) => {
+        for (const id of ids) {
+          await assertCurrentPlanCustomerScope(client, request, id)
+        }
+        const rows = []
+        for (const id of ids) {
+          rows.push(await deleteCustomerPlan(client, request.currentUser?.id, id))
+        }
+        return { deletedCount: rows.length, rows }
+      }))
     } catch (error) {
       next(error)
     }

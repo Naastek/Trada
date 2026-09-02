@@ -622,11 +622,11 @@ button {
 
 .draft-completion {
   position: fixed;
+  top: 72px;
   right: clamp(16px, 3vw, 28px);
-  bottom: 136px;
   z-index: var(--trada-z-mobile-header);
   display: grid;
-  grid-template-columns: auto;
+  grid-template-columns: auto auto;
   align-items: center;
   gap: 10px;
   width: max-content;
@@ -640,7 +640,28 @@ button {
 }
 
 .draft-completion--open {
+  grid-template-columns: minmax(0, 1fr) auto;
   width: min(340px, calc(100vw - 32px));
+}
+
+.draft-completion--open .draft-completion__summary,
+.draft-completion--open .draft-completion__meter,
+.draft-completion--open > .secondary-button:last-child {
+  grid-column: 1 / -1;
+}
+
+.draft-completion__missing-badge {
+  width: 22px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: var(--color-danger);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1;
 }
 
 .draft-completion__summary {
@@ -883,6 +904,30 @@ button {
   line-height: 1.45;
 }
 
+.recognition-cargo-inputs {
+  min-width: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.recognition-cargo-input {
+  min-width: 0;
+  display: grid;
+  gap: 5px;
+}
+
+.recognition-cargo-input > span {
+  color: var(--color-text-secondary);
+  font-size: 11px;
+  font-weight: 750;
+}
+
+.recognition-cargo-input__textarea {
+  min-height: 94px;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
 .muted {
   color: var(--color-text-muted);
   font-size: 12px;
@@ -1078,7 +1123,9 @@ button {
 
 .cargo-row .line-item__batch-input {
   grid-column: auto;
+  height: var(--control-height);
   min-height: var(--control-height);
+  overflow-y: auto;
 }
 
 .cargo-row__remove,

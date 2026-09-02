@@ -116,6 +116,7 @@ export type CustomerPlanRow = {
 
 export type ForecastWarning = {
   planId: string
+  affectedPlanIds?: string[]
   customerId: string
   customerName: string
   warehouseId: string
@@ -135,6 +136,13 @@ export type ForecastWarning = {
 
 export type CustomerPlanSaveResponse = {
   row: CustomerPlanRow
+  calculation?: { calculationRunId: string }
+  forecastWarnings?: ForecastWarning[]
+}
+
+export type CustomerPlanBulkSaveResponse = {
+  rows: CustomerPlanRow[]
+  updatedCount: number
   calculation?: { calculationRunId: string }
   forecastWarnings?: ForecastWarning[]
 }

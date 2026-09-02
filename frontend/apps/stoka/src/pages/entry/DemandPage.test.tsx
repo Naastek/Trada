@@ -738,4 +738,48 @@ describe('DemandPage template workflow UI', () => {
     })
     expect(reload).toHaveBeenCalledTimes(1)
   })
+
+  it('bulk edits and deletes selected customer plans from the current table', async () => {
+    const user = userEvent.setup()
+    const fetchMock = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+      const href = String(url)
+      if (href.endsWith('/api/customer-plans/bulk-update') && init?.method === 'POST') return new Response(JSON.stringify({ forecastWarnings: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      if (href.endsWith('/api/customer-plans/bulk-delete') && init?.method === 'POST') return new Response(JSON.stringify({ deletedCount: 1 }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+      return new Response(JSON.stringify({ rows: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const reload = vi.fn(async () => undefined)
+    render(<DemandPage data={data} reload={reload} />)
+
+    await user.click(screen.getByRole('checkbox', { name: '选择计划 PLAN-001' }))
+    await user.click(screen.getByRole('button', { name: '修改所选计划' }))
+    const editDialog = await screen.findByRole('dialog', { name: '修改所选计划' })
+    await user.clear(within(editDialog).getByLabelText('计划开始'))
+    await user.type(within(editDialog).getByLabelText('计划开始'), '2026-05-03')
+    await user.click(within(editDialog).getByRole('button', { name: '修改所选计划' }))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      '/api/customer-plans/bulk-update',
+      expect.objectContaining({ method: 'POST', body: JSON.stringify({ ids: ['PLAN-001'], patch: { planStartDate: '2026-05-03' } }) }),
+    ))
+
+    await user.click(screen.getByRole('checkbox', { name: '选择计划 PLAN-001' }))
+    await user.click(screen.getByRole('button', { name: '删除所选计划' }))
+    const deleteDialog = await screen.findByRole('dialog', { name: '确认批量删除客户计划' })
+    await user.click(within(deleteDialog).getByRole('button', { name: '删除所选计划' }))
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+      '/api/customer-plans/bulk-delete',
+      expect.objectContaining({ method: 'POST', body: JSON.stringify({ ids: ['PLAN-001'] }) }),
+    ))
+  })
+
+  it('keeps plans readable but hides write and bulk controls without write permission', () => {
+    render(<DemandPage data={data} reload={async () => undefined} canEdit={false} />)
+
+    expect(screen.getByRole('heading', { name: '已保存计划' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '新增计划' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '管理分摊模板' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('checkbox', { name: '选择计划 PLAN-001' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '修改所选计划' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '删除所选计划' })).not.toBeInTheDocument()
+  })
 })

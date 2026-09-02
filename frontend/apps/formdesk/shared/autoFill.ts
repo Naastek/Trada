@@ -6,7 +6,7 @@ import {
   syncDraftFromLineItems,
   syncReceiverWarehouseFromMasterData,
 } from './draftModel.js'
-import { parseRawInput } from '@trada/formdesk-domain/intake'
+import { parseRawInput, type ParsedRawLineItem } from '@trada/formdesk-domain/intake'
 import type {
   BootstrapPayload,
   ContractRecord,
@@ -66,6 +66,32 @@ function findContract(contracts: ContractRecord[], contractNumber: string): Cont
   const source = normalize(contractNumber)
 
   return contracts.find((contract) => normalize(contract.contractNumber) === source) ?? null
+}
+
+function findProduct(
+  products: BootstrapPayload['masterData']['products'],
+  text: string,
+): BootstrapPayload['masterData']['products'][number] | null {
+  const source = normalize(text)
+
+  if (!source) {
+    return null
+  }
+
+  const productNames = (product: BootstrapPayload['masterData']['products'][number]) =>
+    [product.officialName, product.aliasName].map(normalize).filter(Boolean)
+
+  return (
+    products.find((product) => productNames(product).some((name) => name === source)) ??
+    products.find((product) => productNames(product).some((name) => source.includes(name) || name.includes(source))) ??
+    null
+  )
+}
+
+function hasParsedLineItemContent(lineItem: ParsedRawLineItem): boolean {
+  return Object.entries(lineItem).some(
+    ([key, value]) => key !== 'vehicleKey' && typeof value === 'string' && value.trim().length > 0,
+  )
 }
 
 function splitRoute(value: string): { originName: string; destinationName: string } | null {
@@ -145,6 +171,17 @@ export function recognizeDraftFromRawInput(
   const warnings: string[] = []
   let next: DraftFormValues = { ...currentDraft, lineItems: [...currentDraft.lineItems] }
   const hasMultiVehicleLines = parsed.lineItems.length > 0
+
+  if (!hasMultiVehicleLines && parsed.product) {
+    const product = findProduct(bootstrap.masterData.products, parsed.product)
+
+    if (product) {
+      next.productId = product.id
+      next.lineItems[0] = { ...next.lineItems[0], productId: product.id }
+    } else {
+      warnings.push(formatUnrecognizedLabeledValue('产品', parsed.product))
+    }
+  }
 
   const customer =
     bootstrap.masterData.customers.find((record) => {
@@ -226,12 +263,29 @@ export function recognizeDraftFromRawInput(
   }
 
   if (hasMultiVehicleLines) {
-    next.lineItems = next.lineItems.map((_, index) => {
+    next.lineItems = next.lineItems.map((existingLineItem, index) => {
       const parsedLine = parsed.lineItems[index]
 
       if (!parsedLine) {
         return createEmptyLineItem()
       }
+
+      if (!hasParsedLineItemContent(parsedLine)) {
+        return {
+          ...existingLineItem,
+          vehicleKey: parsedLine.vehicleKey || existingLineItem.vehicleKey,
+        }
+      }
+
+      const matchedProduct = parsedLine.product
+        ? findProduct(bootstrap.masterData.products, parsedLine.product)
+        : null
+
+      if (parsedLine.product && !matchedProduct) {
+        warnings.push(formatUnrecognizedLabeledValue('产品', parsedLine.product))
+      }
+
+      const existingProductId = existingLineItem.productId || next.productId
 
       const lineItem = applyReceiverDetailsToLineItem(
         bootstrap,
@@ -239,7 +293,8 @@ export function recognizeDraftFromRawInput(
         applyQuantitiesToLineItem(
           {
             ...createEmptyLineItem(),
-            productId: next.productId,
+            vehicleKey: parsedLine.vehicleKey,
+            productId: matchedProduct?.id || (parsedLine.product ? existingProductId : next.productId),
             destinationName: parsedLine.destinationName,
             receiverWarehouseName: parsedLine.receiverWarehouseName || parsedLine.destinationName,
             receiverName: parsedLine.receiverName,
@@ -322,6 +377,7 @@ export function recognizeDraftFromRawInput(
     customer,
     upstreamCompany,
     parsed.contractNumber,
+    !hasMultiVehicleLines && parsed.product,
     parsed.date,
     parsed.pickupWarehouse,
     parsed.route,
@@ -336,6 +392,7 @@ export function recognizeDraftFromRawInput(
     parsed.notes,
     ...parsed.lineItems.flatMap((item) => [
       item.destinationName,
+      item.product,
       item.receiverWarehouseName,
       item.receiverName,
       item.receiverPhone,
@@ -356,6 +413,7 @@ export function recognizeDraftFromRawInput(
     customer ? next.customerId : '',
     upstreamCompany ? next.upstreamCompanyName : '',
     parsed.contractNumber ? next.upstreamContractNumber || next.downstreamContractNumber : '',
+    !hasMultiVehicleLines && parsed.product ? next.productId : '',
     parsed.date ? next.pickupDate : '',
     parsed.pickupWarehouse ? next.pickupWarehouseName : '',
     parsed.route ? next.pickupWarehouseName && next.receiverWarehouseName : '',
@@ -372,6 +430,7 @@ export function recognizeDraftFromRawInput(
       const lineItem = next.lineItems[index]
 
       return [
+        item.product ? lineItem?.productId : '',
         item.destinationName ? lineItem?.destinationName : '',
         item.receiverWarehouseName ? lineItem?.receiverWarehouseName : '',
         item.receiverName ? lineItem?.receiverName : '',

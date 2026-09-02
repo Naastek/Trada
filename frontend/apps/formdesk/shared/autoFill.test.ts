@@ -144,7 +144,7 @@ describe('recognizeDraftFromRawInput', () => {
     expect(result.draftValues.receiverWarehouseName).toBe(destinationName)
   })
 
-  it('ignores product labels instead of replacing the selected product', () => {
+  it('updates the selected product from a recognized product label in single-vehicle input', () => {
     const result = recognizeDraftFromRawInput(
       bootstrap,
       createDraftWithSelectedProduct('product-cheese'),
@@ -154,9 +154,21 @@ describe('recognizeDraftFromRawInput', () => {
 装运数量：1200件`,
     )
 
+    expect(result.draftValues.productId).toBe('product-butter')
+    expect(result.draftValues.lineItems[0].productId).toBe('product-butter')
+    expect(result.warnings).not.toContain('产品：起酥油')
+  })
+
+  it('warns about an unrecognized product label without erasing the selected product', () => {
+    const result = recognizeDraftFromRawInput(
+      bootstrap,
+      createDraftWithSelectedProduct('product-cheese'),
+      '产品：未维护货物\n装运数量：1200件',
+    )
+
     expect(result.draftValues.productId).toBe('product-cheese')
     expect(result.draftValues.lineItems[0].productId).toBe('product-cheese')
-    expect(result.warnings).not.toContain('产品：起酥油')
+    expect(result.warnings).toContain('产品：未维护货物')
   })
 
   it('treats spaces inside vehicle numbers as absent during recognition', () => {
@@ -676,6 +688,76 @@ describe('recognizeDraftFromRawInput', () => {
       deliveryQuantity: '1200',
     })
     expect(result.warnings).not.toContain('产品：')
+  })
+
+  it('keeps multiple recognized cargos on their parsed vehicle and resolves each product independently', () => {
+    const result = recognizeDraftFromRawInput(
+      bootstrap,
+      createDraftWithSelectedProduct('product-butter'),
+      `第1车：
+车号：鲁BH3059
+车型：13米箱车
+司机姓名：李德彬
+货物1：
+产品：起酥油
+装运数量：100件
+批次：20260101 100 袋
+货物2：
+产品：安佳奶油芝士（12kg/箱）
+装运数量：100件
+批次：20260102 100 袋`,
+    )
+
+    expect(result.draftValues.lineItems[0]).toMatchObject({
+      vehicleKey: 'vehicle-1',
+      productId: 'product-butter',
+      vehicleNumber: '鲁BH3059',
+      deliveryQuantity: '100',
+      deliveryTonnage: '1.6吨',
+      batch: '20260101 100 袋',
+    })
+    expect(result.draftValues.lineItems[1]).toMatchObject({
+      vehicleKey: 'vehicle-1',
+      productId: 'product-cheese',
+      vehicleNumber: '鲁BH3059',
+      deliveryQuantity: '100',
+      deliveryTonnage: '1.2吨',
+      batch: '20260102 100 袋',
+    })
+  })
+
+  it('preserves an existing cargo when its explicit recognition slot is empty', () => {
+    const currentDraft = createDraftWithSelectedProduct('product-butter')
+    currentDraft.lineItems[0] = {
+      ...currentDraft.lineItems[0],
+      vehicleKey: 'vehicle-1',
+      deliveryQuantity: '77',
+      isDeliveryQuantityManual: true,
+    }
+
+    const result = recognizeDraftFromRawInput(
+      bootstrap,
+      currentDraft,
+      `第1车：
+货物1：
+
+货物2：
+产品：奶油芝士
+装运数量：50件
+批次：ONLY-SECOND`,
+    )
+
+    expect(result.draftValues.lineItems[0]).toMatchObject({
+      vehicleKey: 'vehicle-1',
+      deliveryQuantity: '77',
+      isDeliveryQuantityManual: true,
+    })
+    expect(result.draftValues.lineItems[1]).toMatchObject({
+      vehicleKey: 'vehicle-1',
+      productId: 'product-cheese',
+      deliveryQuantity: '50',
+      batch: 'ONLY-SECOND',
+    })
   })
 
   it('does not fill an empty vehicle type from the next labeled field', () => {

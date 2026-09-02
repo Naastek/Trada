@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import request from 'supertest'
 import type { QueryResult, QueryResultRow } from 'pg'
 import type { Queryable, TransactionCapable, TransactionClient } from '../../server/shared/types'
-import { adjustInventoryOnHand, deleteInventory, updateInventory } from '../../server/modules/inventory/inventoryService'
+import { adjustInventoryOnHand, deleteInventories, deleteInventory, updateInventory } from '../../server/modules/inventory/inventoryService'
 import { createSeededTestApp } from '../fixtures/testApp'
 
 type TestPool = Queryable & TransactionCapable
@@ -55,6 +55,13 @@ function createAuditFailingPool() {
     if (normalized.startsWith('select pg_advisory_xact_lock')) {
       return queryResult<T>()
     }
+    if (normalized.startsWith('select id, warehouse_id, product_id from inventories where id in')) {
+      return queryResult([{
+        id: inventoryRow.id,
+        warehouse_id: inventoryRow.warehouse_id,
+        product_id: inventoryRow.product_id,
+      }] as T[])
+    }
     if (normalized.startsWith('select * from inventories where id = $1')) {
       return queryResult([inventoryRow] as T[])
     }
@@ -91,6 +98,57 @@ function createAuditFailingPool() {
     },
   }
 
+  return { events, pool }
+}
+
+function createBulkDeleteLockOrderPool() {
+  const rows = [
+    { id: 'INV-Z', warehouse_id: 'WH-Z', product_id: 'SKU-A' },
+    { id: 'INV-A', warehouse_id: 'WH-A', product_id: 'SKU-Z' },
+    { id: 'INV-B', warehouse_id: 'WH-A', product_id: 'SKU-A' },
+  ].map((row) => ({
+    ...row,
+    on_hand_qty_ton: '10.000',
+    allocated_qty_ton: '0.000',
+    frozen_qty_ton: '0.000',
+    safety_stock_qty_ton: '0.000',
+    expiry_date: null,
+    balance_date: '2026-06-01',
+    update_source: 'manual',
+    status: 'normal',
+  }))
+  const events: Array<{ text: string; values: unknown[] }> = []
+
+  async function runQuery<T extends QueryResultRow>(text: string, values: unknown[] = []): Promise<QueryResult<T>> {
+    const normalized = text.replace(/\s+/g, ' ').trim()
+    events.push({ text: normalized, values })
+    if (['begin', 'commit', 'rollback'].includes(normalized)) return queryResult<T>()
+    if (normalized.startsWith('select id, warehouse_id, product_id from inventories where id in')) {
+      return queryResult(rows.map(({ id, warehouse_id, product_id }) => ({ id, warehouse_id, product_id })) as T[])
+    }
+    if (normalized.startsWith('select pg_advisory_xact_lock')) return queryResult<T>()
+    if (normalized.startsWith('select * from inventories where id = $1 for update')) {
+      return queryResult(rows.filter((row) => row.id === values[0]) as T[])
+    }
+    if (
+      normalized.startsWith('insert into inventory_snapshots')
+      || normalized.startsWith('delete from inventories')
+      || normalized.startsWith('insert into operation_logs')
+    ) {
+      return queryResult<T>([], 1)
+    }
+    throw new Error(`unexpected query: ${normalized}`)
+  }
+
+  const pool: TestPool = {
+    query: <T extends QueryResultRow = QueryResultRow>(text: string, values?: unknown[]) => runQuery<T>(text, values),
+    async connect(): Promise<TransactionClient> {
+      return {
+        query: <T extends QueryResultRow = QueryResultRow>(text: string, values?: unknown[]) => runQuery<T>(text, values),
+        release: () => undefined,
+      }
+    },
+  }
   return { events, pool }
 }
 
@@ -335,6 +393,28 @@ describe('inventory audit transactions', () => {
     expect(events).not.toContain('client:commit')
     expect(events.some((event) => event.startsWith('pool:delete from inventories'))).toBe(false)
     expect(events.some((event) => event.startsWith('pool:insert into operation_logs'))).toBe(false)
+    expect(events.findIndex((event) => event.includes('select pg_advisory_xact_lock'))).toBeLessThan(
+      events.findIndex((event) => event.includes('select * from inventories where id = $1 for update')),
+    )
+  })
+
+  it('locks every inventory bucket before rows and uses one stable order for bulk deletion', async () => {
+    const { events, pool } = createBulkDeleteLockOrderPool()
+
+    await expect(deleteInventories(pool, 'USER-ADMIN', ['INV-Z', 'INV-A', 'INV-B'])).resolves.toHaveLength(3)
+
+    const advisoryLocks = events.filter((event) => event.text.startsWith('select pg_advisory_xact_lock'))
+    expect(advisoryLocks.map((event) => event.values)).toEqual([
+      ['WH-A', 'SKU-A'],
+      ['WH-A', 'SKU-Z'],
+      ['WH-Z', 'SKU-A'],
+    ])
+    const lastAdvisoryLockIndex = events.findLastIndex((event) => event.text.startsWith('select pg_advisory_xact_lock'))
+    const firstRowLockIndex = events.findIndex((event) => event.text.startsWith('select * from inventories where id = $1 for update'))
+    expect(lastAdvisoryLockIndex).toBeLessThan(firstRowLockIndex)
+    expect(events
+      .filter((event) => event.text.startsWith('select * from inventories where id = $1 for update'))
+      .map((event) => event.values[0])).toEqual(['INV-B', 'INV-A', 'INV-Z'])
   })
 
   it('locks the current inventory row before applying a shipment inventory delta', async () => {

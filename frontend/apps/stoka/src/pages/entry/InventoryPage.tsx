@@ -1,10 +1,11 @@
-import { useMemo, useRef, useState } from 'react'
-import { AlertTriangle, PackageCheck, Pencil, Upload, Warehouse } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { AlertTriangle, PackageCheck, Pencil, Trash2, Upload, Warehouse } from 'lucide-react'
 import type { InventoryRow, Product, WarehouseRow, AppData } from '../../types'
 import { requestJson } from '../../api/client'
 import { n, ton, compactDateTime, inventoryStatusOptions, productName, formatWarehouseName, warehouseName, activeProducts, activeWarehouses, optionLabel, todayLocalDate } from '../../utils/format'
 import {
   Button,
+  Checkbox,
   DataTable,
   Field,
   FileInput,
@@ -32,6 +33,7 @@ import { createTableSortChips, moveTableSort, nextTableSort, removeTableSort, sa
 import { Badge } from '../../components/Badge'
 import { useConfirmDialog } from '@trada/ui/surfaces'
 import { parseNumeric12Scale3Text } from '../../businessInputValidation'
+import { pruneSelection, toggleAllSelection, toggleSelection } from '../../demandBulkSelection'
 
 function scrollToSection(id: string) {
   document.getElementById(id)?.scrollIntoView?.({ block: 'start' })
@@ -136,6 +138,10 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
   const [editingOnHandQtyTon, setEditingOnHandQtyTon] = useState('')
   const [editingReason, setEditingReason] = useState('')
   const [editingBusy, setEditingBusy] = useState(false)
+  const [selectedInventoryKeys, setSelectedInventoryKeys] = useState<string[]>([])
+  const [bulkAligning, setBulkAligning] = useState(false)
+  const [bulkOnHandQtyByKey, setBulkOnHandQtyByKey] = useState<Record<string, string>>({})
+  const [bulkAlignReason, setBulkAlignReason] = useState('')
   const [message, setMessage] = useState('')
   const inspectRequestIdRef = useRef(0)
   const selectedImportFileRef = useRef<File | null>(null)
@@ -494,6 +500,19 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
     () => filterAndSortInventoryRows(inventoryRows, { filters, sort }),
     [filters, inventoryRows, sort],
   )
+  const inventoryRowByKey = useMemo(() => new Map(inventoryRows.map((row) => [row.key, row])), [inventoryRows])
+  const visibleInventoryKeys = useMemo(() => visibleInventoryRows.map((row) => row.key), [visibleInventoryRows])
+  const visibleInventoryKeySet = useMemo(() => new Set(visibleInventoryKeys), [visibleInventoryKeys])
+  const selectedVisibleInventoryKeys = useMemo(() => selectedInventoryKeys.filter((key) => visibleInventoryKeySet.has(key)), [selectedInventoryKeys, visibleInventoryKeySet])
+  const selectedVisibleInventoryRows = useMemo(
+    () => selectedVisibleInventoryKeys.flatMap((key) => {
+      const row = inventoryRowByKey.get(key)
+      return row ? [row] : []
+    }),
+    [inventoryRowByKey, selectedVisibleInventoryKeys],
+  )
+  const selectedInventoryKeySet = useMemo(() => new Set(selectedInventoryKeys), [selectedInventoryKeys])
+  const allVisibleInventorySelected = visibleInventoryKeys.length > 0 && selectedVisibleInventoryKeys.length === visibleInventoryKeys.length
   const allInventoryTotals = useMemo(
     () => inventoryRows.reduce(
       (summary, row) => ({
@@ -566,6 +585,10 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
     ? 'danger'
     : inventoryAttention.total > 0 ? 'warn' : 'ok'
 
+  useEffect(() => {
+    setSelectedInventoryKeys((current) => pruneSelection(current, inventoryRows.map((row) => row.key)))
+  }, [inventoryRows])
+
   function openInventoryEditor(row: InventoryDisplayRow) {
     setMessage('')
     setEditingRow(row)
@@ -623,6 +646,91 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
     }
   }
 
+  function startBulkAlign() {
+    if (!selectedVisibleInventoryRows.length) return
+    setBulkOnHandQtyByKey(Object.fromEntries(selectedVisibleInventoryRows.map((row) => [row.key, row.on_hand_qty_ton])))
+    setBulkAlignReason('')
+    setBulkAligning(true)
+  }
+
+  async function saveBulkInventoryAlignment(event: React.FormEvent) {
+    event.preventDefault()
+    const reason = bulkAlignReason.trim()
+    if (!reason) {
+      setMessage('请填写批量手动对齐原因')
+      return
+    }
+    const rows: Array<{ id?: string; warehouseId: string; productId: string; onHandQtyTon: string }> = []
+    for (const row of selectedVisibleInventoryRows) {
+      const parsedQty = parseNumeric12Scale3Text(bulkOnHandQtyByKey[row.key] ?? '', '库存余量', true)
+      if (!parsedQty.ok) {
+        setMessage(`${row.warehouse_name} / ${row.product_name}：${parsedQty.message}`)
+        return
+      }
+      rows.push({
+        ...(row.hasRecord ? { id: row.id } : {}),
+        warehouseId: row.warehouse_id,
+        productId: row.product_id,
+        onHandQtyTon: parsedQty.value,
+      })
+    }
+    if (!rows.length) return
+    const confirmed = await confirm({
+      title: '确认批量手动对齐库存',
+      message: `确认手动对齐 ${rows.length} 条库存余量？`,
+      impact: [
+        `原因：${reason}`,
+        '保存后会逐条写入库存快照并触发相关计算刷新。',
+      ],
+      confirmLabel: '确认批量对齐',
+    })
+    if (!confirmed) return
+    setMessage('')
+    setEditingBusy(true)
+    try {
+      await requestJson('/api/inventories/bulk-align', {
+        method: 'POST',
+        body: JSON.stringify({ rows, balanceDate: todayLocalDate(), reason }),
+      })
+      await reload()
+      setSelectedInventoryKeys([])
+      setBulkAligning(false)
+      setMessage(`已手动对齐 ${rows.length} 条库存`)
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : '批量库存手动对齐失败')
+    } finally {
+      setEditingBusy(false)
+    }
+  }
+
+  async function bulkDeleteInventories() {
+    if (!selectedVisibleInventoryRows.length) return
+    if (selectedVisibleInventoryRows.some((row) => !row.hasRecord)) {
+      setMessage('所选库存包含尚未创建的占位行，不能删除；请取消占位行后再删除真实库存记录。')
+      return
+    }
+    const ids = selectedVisibleInventoryRows.map((row) => row.id)
+    const confirmed = await confirm({
+      title: '确认批量删除库存记录',
+      message: `确认删除 ${ids.length} 条当前库存记录？`,
+      impact: ['只删除当前库存记录，不删除历史库存快照。'],
+      confirmLabel: '删除所选库存',
+    })
+    if (!confirmed) return
+    setMessage('')
+    setEditingBusy(true)
+    try {
+      await requestJson('/api/inventories/bulk-delete', { method: 'POST', body: JSON.stringify({ ids }) })
+      await reload()
+      setSelectedInventoryKeys([])
+      setMessage(`已删除 ${ids.length} 条当前库存记录`)
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : '批量删除库存失败')
+    } finally {
+      setEditingBusy(false)
+    }
+  }
+
   async function confirmImport() {
     if (!importFlow.preview || importFlow.preview.summary.errorRows > 0) return
     const confirmed = await confirm({
@@ -644,6 +752,15 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
   }
 
   const inventoryTableColumns = [
+    ...(canEdit ? [{
+      key: 'select',
+      title: '选择',
+      width: 'compact-control' as const,
+      render: (row: Record<string, unknown>) => {
+        const inventory = row as unknown as InventoryDisplayRow
+        return <Checkbox ariaLabel={`选择库存 ${inventory.key}`} checked={selectedInventoryKeySet.has(inventory.key)} disabled={editingBusy || bulkAligning} onCheckedChange={() => setSelectedInventoryKeys((current) => toggleSelection(current, inventory.key))} />
+      },
+    }] : []),
     {
       key: 'warehouse',
       title: '仓库',
@@ -949,6 +1066,30 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
             </FormGrid>
           )}
         </Modal>
+        <Modal title="批量手动对齐库存" open={bulkAligning} onClose={() => {
+          if (!editingBusy) setBulkAligning(false)
+        }}>
+          <FormGrid onSubmit={(event) => void saveBulkInventoryAlignment(event)}>
+            <FormSummary>逐条确认所选库存余量；共同原因会写入每条库存操作记录。</FormSummary>
+            {selectedVisibleInventoryRows.map((row) => (
+              <div className="field field--wide" key={row.key}>
+                <span>{row.warehouse_name} / {row.product_name}</span>
+                <input
+                  aria-label={`${row.warehouse_name} ${row.product_name} 批量库存余量`}
+                  required
+                  type="number"
+                  min="0"
+                  max="999999999.999"
+                  step="0.001"
+                  value={bulkOnHandQtyByKey[row.key] ?? ''}
+                  onChange={(event) => setBulkOnHandQtyByKey((current) => ({ ...current, [row.key]: event.target.value }))}
+                />
+              </div>
+            ))}
+            <label className="field"><span>对齐原因</span><input required aria-label="批量对齐原因" value={bulkAlignReason} onChange={(event) => setBulkAlignReason(event.target.value)} placeholder="例如：月末盘点对齐" /></label>
+            <FormActions><Button disabled={editingBusy} type="submit" variant="primary">保存批量对齐</Button><Button disabled={editingBusy} onClick={() => setBulkAligning(false)}>取消</Button></FormActions>
+          </FormGrid>
+        </Modal>
         <Modal title="手动对齐库存" open={Boolean(editingRow)} onClose={() => {
           if (editingBusy) return
           setEditingRow(null)
@@ -1030,6 +1171,18 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
           <DataTable
             rows={visibleInventoryRows as unknown as Record<string, unknown>[]}
             controlMode
+            bulkSelection={canEdit ? {
+              selectAllLabel: '选择全部库存',
+              selectedCount: selectedVisibleInventoryKeys.length,
+              totalCount: visibleInventoryKeys.length,
+              allSelected: allVisibleInventorySelected,
+              disabled: !visibleInventoryKeys.length || editingBusy || bulkAligning,
+              onToggleAll: () => setSelectedInventoryKeys((current) => toggleAllSelection(current, visibleInventoryKeys)),
+              actions: [
+                { key: 'align-inventory', label: '修改所选库存', icon: <Pencil size={15} />, disabled: !selectedVisibleInventoryRows.length || editingBusy, onClick: startBulkAlign },
+                { key: 'delete-inventory', label: '删除所选库存', icon: <Trash2 size={15} />, variant: 'danger', disabled: !selectedVisibleInventoryRows.length || editingBusy, onClick: () => void bulkDeleteInventories() },
+              ],
+            } : undefined}
             sort={sort}
             onSort={(field) => setSort((prev) => nextTableSort(prev, field as InventorySortField))}
             controlSummary={(

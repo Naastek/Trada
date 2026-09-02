@@ -91,7 +91,7 @@ describe('customer-plan transactional customer scope', () => {
     expect((await base.query("select 1 from customer_plans where id = 'PLAN-SCOPE-CREATE-RACE'")).rowCount).toBe(0)
   })
 
-  it.each(['patch', 'delete'] as const)('locks and rechecks the current customer before plan %s', async (operation) => {
+  it.each(['patch', 'bulk-update', 'delete'] as const)('locks and rechecks the current customer before plan %s', async (operation) => {
     const id = `PLAN-SCOPE-${operation.toUpperCase()}-RACE`
     const { base, pool } = await scopedPool(async (client) => {
       await client.query("update customer_plans set customer_id = 'CUST-002' where id = $1", [id])
@@ -101,7 +101,9 @@ describe('customer-plan transactional customer scope', () => {
 
     const response = operation === 'patch'
       ? agent.patch(`/api/customer-plans/${id}`).send({ planEndDate: '2026-06-21' })
-      : agent.delete(`/api/customer-plans/${id}`)
+      : operation === 'bulk-update'
+        ? agent.post('/api/customer-plans/bulk-update').send({ ids: [id], patch: { planEndDate: '2026-06-21' } })
+        : agent.delete(`/api/customer-plans/${id}`)
     await response.expect(403)
     const row = (await base.query<{ customer_id: string; plan_end_date: unknown; status: string }>(
       'select customer_id, plan_end_date, status from customer_plans where id = $1',

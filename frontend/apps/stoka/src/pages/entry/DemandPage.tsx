@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { AlertTriangle, Download, Edit3, History, ListTree, Plus, Save, Settings, Trash2, Upload, X } from 'lucide-react'
-import { AppData, CustomerPlanRow, CustomerPlanSaveResponse, CustomerPlanSplitTemplateRow, ForecastWarning, Product, User } from '../../types'
-import { deleteJson, downloadXlsx, patchJson, postJson, putJson } from '../../api/client'
+import { AppData, CustomerPlanBulkSaveResponse, CustomerPlanRow, CustomerPlanSaveResponse, CustomerPlanSplitTemplateRow, ForecastWarning, Product, User } from '../../types'
+import { deleteJson, downloadXlsx, patchJson, postJson, putJson, requestJson } from '../../api/client'
 import { DEFAULT_PLAN_MODEL, type PlanModel } from '../../planModel'
 import {
   activeProducts,
@@ -21,6 +21,7 @@ import {
 } from '../../utils/format'
 import {
   Button,
+  Checkbox,
   Chip,
   ChipList,
   ChoiceSelectControl,
@@ -59,6 +60,7 @@ import {
   nearestBoxQtyForTon,
   resolveUniqueBoxQtyFromTon,
 } from '../../productQuantity'
+import { pruneSelection, toggleAllSelection, toggleSelection } from '../../demandBulkSelection'
 
 type PlanForm = {
   productId: string
@@ -80,6 +82,12 @@ type EditablePlan = {
   customerId: string
   form: PlanForm
   splits: SplitForm[]
+}
+
+type BulkPlanEditForm = {
+  planStartDate: string
+  planEndDate: string
+  planningBufferPct: string
 }
 
 type TemplateImportSummary = {
@@ -205,11 +213,13 @@ export function DemandPage({
   reload,
   user,
   planModel = DEFAULT_PLAN_MODEL,
+  canEdit = true,
 }: {
   data: AppData
   reload: () => Promise<void>
   user?: User
   planModel?: PlanModel
+  canEdit?: boolean
 }) {
   const customerOptions = useMemo(() => activeCustomers(data), [data])
   const warehouseOptions = useMemo(() => activeWarehouses(data), [data])
@@ -238,6 +248,10 @@ export function DemandPage({
   const [historyTarget, setHistoryTarget] = useState<OperationHistoryTarget | null>(null)
   const [busy, setBusy] = useState(false)
   const [forecastWarnings, setForecastWarnings] = useState<ForecastWarning[]>([])
+  const [selectedCurrentPlanIds, setSelectedCurrentPlanIds] = useState<string[]>([])
+  const [selectedExpiredPlanIds, setSelectedExpiredPlanIds] = useState<string[]>([])
+  const [bulkPlanTarget, setBulkPlanTarget] = useState<'current' | 'expired' | null>(null)
+  const [bulkPlanEditForm, setBulkPlanEditForm] = useState<BulkPlanEditForm>({ planStartDate: '', planEndDate: '', planningBufferPct: '' })
   const { confirm, confirmDialog } = useConfirmDialog()
   const canReadOperationHistory = user
     ? hasStokaPermission(user, 'system.operation_logs.read', ['admin', 'planner'])
@@ -309,6 +323,12 @@ export function DemandPage({
     [customerPlanRows],
   )
   const totalBufferExtra = currentPlanRows.reduce((sum, row) => sum + n(row.totalBufferExtraQtyTon), 0)
+  const currentPlanIds = useMemo(() => currentPlanRows.map((row) => row.id), [currentPlanRows])
+  const expiredPlanIds = useMemo(() => expiredPlanRows.map((row) => row.id), [expiredPlanRows])
+  const currentPlanIdSet = useMemo(() => new Set(currentPlanIds), [currentPlanIds])
+  const expiredPlanIdSet = useMemo(() => new Set(expiredPlanIds), [expiredPlanIds])
+  const selectedCurrentVisiblePlanIds = useMemo(() => selectedCurrentPlanIds.filter((id) => currentPlanIdSet.has(id)), [currentPlanIdSet, selectedCurrentPlanIds])
+  const selectedExpiredVisiblePlanIds = useMemo(() => selectedExpiredPlanIds.filter((id) => expiredPlanIdSet.has(id)), [expiredPlanIdSet, selectedExpiredPlanIds])
   const canSaveEditingPlan = editingPlan ? Boolean(
     editingPlan.customerId &&
     editingPlan.form.productId &&
@@ -346,6 +366,19 @@ export function DemandPage({
       }))
     })
   }, [warehouseOptions])
+
+  useEffect(() => {
+    setSelectedCurrentPlanIds((current) => pruneSelection(current, currentPlanIds))
+  }, [currentPlanIds])
+
+  useEffect(() => {
+    setSelectedExpiredPlanIds((current) => pruneSelection(current, expiredPlanIds))
+  }, [expiredPlanIds])
+
+  useEffect(() => {
+    setSelectedCurrentPlanIds([])
+    setSelectedExpiredPlanIds([])
+  }, [data.customerPlans])
 
   function applyTemplateSplit(nextTemplateId: string, shouldAdjustTotalQtyTon: boolean) {
     const result = buildTemplateSplit(
@@ -438,6 +471,83 @@ export function DemandPage({
       setMessage('客户计划已删除')
     } catch (error) {
       setMessage(error instanceof Error ? error.message : '删除失败')
+    }
+  }
+
+  function selectedPlanIdsFor(target: 'current' | 'expired') {
+    return target === 'current' ? selectedCurrentVisiblePlanIds : selectedExpiredVisiblePlanIds
+  }
+
+  function setSelectedPlanIds(target: 'current' | 'expired', update: (current: string[]) => string[]) {
+    if (target === 'current') setSelectedCurrentPlanIds(update)
+    else setSelectedExpiredPlanIds(update)
+  }
+
+  function startBulkEditPlans(target: 'current' | 'expired') {
+    if (!selectedPlanIdsFor(target).length) return
+    setBulkPlanEditForm({ planStartDate: '', planEndDate: '', planningBufferPct: '' })
+    setBulkPlanTarget(target)
+  }
+
+  async function saveBulkPlanEdit(event: React.FormEvent) {
+    event.preventDefault()
+    if (!bulkPlanTarget) return
+    const ids = selectedPlanIdsFor(bulkPlanTarget)
+    const patch: Record<string, string> = {}
+    if (bulkPlanEditForm.planStartDate) patch.planStartDate = bulkPlanEditForm.planStartDate
+    if (bulkPlanEditForm.planEndDate) patch.planEndDate = bulkPlanEditForm.planEndDate
+    if (bulkPlanEditForm.planningBufferPct) {
+      const parsedBuffer = parsePlanningBufferPercentText(bulkPlanEditForm.planningBufferPct)
+      if (!parsedBuffer.ok) {
+        setMessage(parsedBuffer.message)
+        return
+      }
+      patch.planningBufferPct = parsedBuffer.value
+    }
+    if (!Object.keys(patch).length) {
+      setMessage('请至少填写一项需要修改的计划字段')
+      return
+    }
+    setMessage('')
+    setBusy(true)
+    try {
+      const result = await requestJson<CustomerPlanBulkSaveResponse>('/api/customer-plans/bulk-update', {
+        method: 'POST',
+        body: JSON.stringify({ ids, patch }),
+      })
+      setForecastWarnings(result.forecastWarnings ?? [])
+      await reload()
+      setSelectedPlanIds(bulkPlanTarget, () => [])
+      setBulkPlanTarget(null)
+      setMessage(`已修改 ${ids.length} 条客户计划`)
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : '批量修改失败')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function bulkDeletePlans(target: 'current' | 'expired') {
+    const ids = selectedPlanIdsFor(target)
+    if (!ids.length) return
+    const confirmed = await confirm({
+      title: '确认批量删除客户计划',
+      message: `确认删除 ${ids.length} 条客户计划？`,
+      impact: ['删除后这些计划不再参与库存需求和缺口计算。'],
+      confirmLabel: '删除所选计划',
+    })
+    if (!confirmed) return
+    setMessage('')
+    setBusy(true)
+    try {
+      await requestJson('/api/customer-plans/bulk-delete', { method: 'POST', body: JSON.stringify({ ids }) })
+      await reload()
+      setSelectedPlanIds(target, () => [])
+      setMessage(`已删除 ${ids.length} 条客户计划`)
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : '批量删除失败')
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -596,16 +706,36 @@ export function DemandPage({
     }
   }
 
-  function renderPlanTable(planRows: CustomerPlanRow[], empty: string) {
+  function renderPlanTable(planRows: CustomerPlanRow[], empty: string, target: 'current' | 'expired') {
+    const visibleIds = target === 'current' ? currentPlanIds : expiredPlanIds
+    const selectedIds = selectedPlanIdsFor(target)
+    const selectedIdSet = new Set(selectedIds)
+    const allSelected = visibleIds.length > 0 && selectedIds.length === visibleIds.length
     return (
       <DataTable
         rows={planRows as unknown as Record<string, unknown>[]}
         empty={empty}
+        bulkSelection={canEdit ? {
+          selectAllLabel: target === 'current' ? '选择全部当前计划' : '选择全部历史计划',
+          selectedCount: selectedIds.length,
+          totalCount: visibleIds.length,
+          allSelected,
+          disabled: !visibleIds.length || Boolean(editingPlan) || Boolean(bulkPlanTarget),
+          onToggleAll: () => setSelectedPlanIds(target, (current) => toggleAllSelection(current, visibleIds)),
+          actions: [
+            { key: 'edit-plans', label: '修改所选计划', icon: <Edit3 size={15} />, disabled: !selectedIds.length || busy || Boolean(editingPlan), onClick: () => startBulkEditPlans(target) },
+            { key: 'delete-plans', label: '删除所选计划', icon: <Trash2 size={15} />, variant: 'danger', disabled: !selectedIds.length || busy || Boolean(editingPlan), onClick: () => void bulkDeletePlans(target) },
+          ],
+        } : undefined}
         rowClassName={(row) => {
           const plan = row as unknown as CustomerPlanRow
           return plan.lifecycleStatus === 'expired' ? 'data-row--muted' : undefined
         }}
         columns={[
+          ...(canEdit ? [{ key: 'select', title: '选择', width: 'compact-control' as const, render: (row: Record<string, unknown>) => {
+            const plan = row as unknown as CustomerPlanRow
+            return <Checkbox ariaLabel={`选择计划 ${plan.id}`} checked={selectedIdSet.has(plan.id)} disabled={Boolean(editingPlan) || Boolean(bulkPlanTarget)} onCheckedChange={() => setSelectedPlanIds(target, (current) => toggleSelection(current, plan.id))} />
+          } }] : []),
           { key: 'period', title: '周期', width: 'date', render: (row) => displayDateRange(String(row.planStartDate), String(row.planEndDate)) },
           { key: 'product', title: '需求首选 SKU', width: 'identity', render: (row) => productName(data, String(row.productId)) },
           { key: 'qty', title: '计划吨数', width: 'quantity', render: (row) => ton(row.totalQtyTon) },
@@ -629,8 +759,8 @@ export function DemandPage({
                     })}
                   />
                 </PermissionGate>
-                <IconButton disabled={Boolean(editingPlan) || busy} icon={<Edit3 size={14} />} label="编辑计划" onClick={() => startEditPlan(plan)} />
-                <IconButton disabled={busy} icon={<Trash2 size={14} />} label="删除计划" onClick={() => void deletePlan(plan)} />
+                {canEdit ? <IconButton disabled={Boolean(editingPlan) || busy || Boolean(bulkPlanTarget)} icon={<Edit3 size={14} />} label="编辑计划" onClick={() => startEditPlan(plan)} /> : null}
+                {canEdit ? <IconButton disabled={busy || Boolean(bulkPlanTarget)} icon={<Trash2 size={14} />} label="删除计划" onClick={() => void deletePlan(plan)} /> : null}
               </RowActions>
             )
           } },
@@ -644,7 +774,7 @@ export function DemandPage({
       title="计划录入"
       action={(
         <>
-          <Button
+          {canEdit ? <Button
             icon={<Settings size={15} />}
             onClick={() => {
               templateFlow.reset()
@@ -652,8 +782,8 @@ export function DemandPage({
             }}
           >
             管理分摊模板
-          </Button>
-          <Button icon={<Plus size={15} />} variant="primary" onClick={() => setShowPlanModal(true)}>新增计划</Button>
+          </Button> : null}
+          {canEdit ? <Button icon={<Plus size={15} />} variant="primary" onClick={() => setShowPlanModal(true)}>新增计划</Button> : null}
         </>
       )}
     >
@@ -708,6 +838,17 @@ export function DemandPage({
               onPreview={(event) => void templateFlow.runPreview(event)}
             />
           </Stack>
+        </Modal>
+        <Modal title="修改所选计划" open={Boolean(bulkPlanTarget)} onClose={() => {
+          if (!busy) setBulkPlanTarget(null)
+        }}>
+          <FormGrid onSubmit={(event) => void saveBulkPlanEdit(event)}>
+            <FormSummary>共同修改当前表中已选择的 {bulkPlanTarget ? selectedPlanIdsFor(bulkPlanTarget).length : 0} 条计划；留空字段不会修改。</FormSummary>
+            <Field label="计划开始" type="date" value={bulkPlanEditForm.planStartDate} onChange={(planStartDate) => setBulkPlanEditForm((current) => ({ ...current, planStartDate }))} />
+            <Field label="计划结束" type="date" value={bulkPlanEditForm.planEndDate} onChange={(planEndDate) => setBulkPlanEditForm((current) => ({ ...current, planEndDate }))} />
+            <label className="field"><span>计划放大比例</span><input aria-label="批量修改计划放大比例" type="number" min="100" max="9999.99" step="0.01" value={bulkPlanEditForm.planningBufferPct} onChange={(event) => setBulkPlanEditForm((current) => ({ ...current, planningBufferPct: event.target.value }))} /></label>
+            <FormActions><Button disabled={busy} type="submit" variant="primary">修改所选计划</Button><Button disabled={busy} onClick={() => setBulkPlanTarget(null)}>取消</Button></FormActions>
+          </FormGrid>
         </Modal>
         <Modal className="plan-entry-modal" title="新增计划" open={showPlanModal} onClose={() => setShowPlanModal(false)}>
           <div className="plan-entry-layout plan-entry-layout--modal">
@@ -923,6 +1064,8 @@ export function DemandPage({
             setEditingPlan(null)
             setDetailPlan(null)
             setShowPlanModal(false)
+            setSelectedCurrentPlanIds([])
+            setSelectedExpiredPlanIds([])
             setForm((prev) => ({ ...prev, productId: customerProducts(data, nextCustomerId)[0]?.id ?? '' }))
           }}
           actions={(
@@ -959,11 +1102,11 @@ export function DemandPage({
           </Panel>
         ) : null}
         <Panel title="已保存计划" hint={`总放大量 ${ton(totalBufferExtra)} 吨`}>
-          {renderPlanTable(currentPlanRows, '当前客户暂无有效计划')}
+          {renderPlanTable(currentPlanRows, '当前客户暂无有效计划', 'current')}
         </Panel>
         {expiredPlanRows.length > 0 ? (
           <CollapsiblePanel title={`历史计划（${expiredPlanRows.length}）`} titleHint="已过期计划默认折叠，保留为历史对比">
-            {renderPlanTable(expiredPlanRows, '当前客户暂无历史计划')}
+            {renderPlanTable(expiredPlanRows, '当前客户暂无历史计划', 'expired')}
           </CollapsiblePanel>
         ) : null}
         <PlanOrderComparisonPanel

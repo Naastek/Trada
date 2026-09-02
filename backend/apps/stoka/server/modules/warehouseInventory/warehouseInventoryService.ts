@@ -618,53 +618,95 @@ type SavedCustomerPlan = {
   }>
 }
 
+type WarehouseInventoryOverviewResult = Awaited<ReturnType<typeof getWarehouseInventoryOverview>>
+type WarehouseInventoryOverviewRow = WarehouseInventoryOverviewResult['rows'][number]
+type WarehouseInventoryDemandCustomer = WarehouseInventoryOverviewRow['demandCustomers'][number]
+
+function buildForecastWarningsForCustomerPlans(
+  plans: SavedCustomerPlan[],
+  overview: WarehouseInventoryOverviewResult,
+) {
+  const matches = new Map<string, {
+    affectedPlanIds: string[]
+    plan: SavedCustomerPlan
+    row: WarehouseInventoryOverviewRow
+    demandCustomer: WarehouseInventoryDemandCustomer
+  }>()
+
+  for (const plan of [...plans].sort((left, right) => left.id.localeCompare(right.id))) {
+    const splitKeys = new Set(
+      (plan.splits ?? []).map((split) => productKey(
+        String(split.warehouseId ?? split.mappedWarehouseId ?? ''),
+        String(split.productId ?? plan.productId),
+      )),
+    )
+    for (const row of overview.rows) {
+      if (!splitKeys.has(productKey(row.warehouseId, row.productId))) continue
+      const demandCustomer = row.demandCustomers.find((customer) => customer.customerId === plan.customerId)
+      if (!demandCustomer || Number(demandCustomer.shortageQtyTon) <= 0) continue
+      const warningKey = `${plan.customerId}\u0000${row.warehouseId}\u0000${row.productId}`
+      const existing = matches.get(warningKey)
+      if (existing) {
+        existing.affectedPlanIds.push(plan.id)
+      } else {
+        matches.set(warningKey, { affectedPlanIds: [plan.id], plan, row, demandCustomer })
+      }
+    }
+  }
+
+  const warnings = [...matches.values()].map(({ affectedPlanIds, plan, row, demandCustomer }) => ({
+    planId: plan.id,
+    affectedPlanIds,
+    customerId: plan.customerId,
+    customerName: demandCustomer.customerName,
+    warehouseId: row.warehouseId,
+    warehouseName: row.warehouseName,
+    productId: row.productId,
+    productName: row.productName,
+    productFamily: row.productFamily,
+    riskLevel: demandCustomer.nearestShortageDate && demandCustomer.nearestShortageDate <= overview.today ? 'critical' : 'warning',
+    shortageDate: demandCustomer.nearestShortageDate ?? row.nearestShortageDate,
+    latestWarehouseDate: demandCustomer.nearestShortageDate
+      ? startOfIsoWeek(demandCustomer.nearestShortageDate)
+      : row.nearestShortageDate
+        ? startOfIsoWeek(row.nearestShortageDate)
+        : null,
+    requiredQtyTon: demandCustomer.requiredQtyTon,
+    allocatedQtyTon: demandCustomer.allocatedQtyTon,
+    shortageQtyTon: demandCustomer.shortageQtyTon,
+    suggestedProductIds: demandCustomer.acceptedProductIds,
+    suggestedAction: `${demandCustomer.nearestShortageDate ?? row.nearestShortageDate ?? '预测窗口内'}前安排${row.productFamily}备选 SKU 入仓，预计缺口${demandCustomer.shortageQtyTon}吨。`,
+  }))
+  warnings.sort((left, right) => {
+    const leftDate = left.shortageDate ?? '9999-12-31'
+    const rightDate = right.shortageDate ?? '9999-12-31'
+    if (leftDate !== rightDate) return leftDate.localeCompare(rightDate)
+    return left.warehouseId.localeCompare(right.warehouseId)
+      || left.productId.localeCompare(right.productId)
+      || left.customerId.localeCompare(right.customerId)
+  })
+  return warnings
+}
+
+export async function getForecastWarningsForCustomerPlans(
+  pool: Queryable,
+  plans: SavedCustomerPlan[],
+  options: { today?: unknown; horizonDays?: unknown } = {},
+) {
+  if (!plans.length) return []
+  const overview = await getWarehouseInventoryOverview(pool, {
+    today: options.today,
+    horizonDays: options.horizonDays ?? 180,
+  })
+  return buildForecastWarningsForCustomerPlans(plans, overview)
+}
+
 export async function getForecastWarningsForCustomerPlan(
   pool: Queryable,
   plan: SavedCustomerPlan,
   options: { today?: unknown; horizonDays?: unknown } = {},
 ) {
-  const overview = await getWarehouseInventoryOverview(pool, {
-    today: options.today,
-    horizonDays: options.horizonDays ?? 180,
-  })
-  const warnings = []
-  const splitKeys = new Set(
-    (plan.splits ?? []).map((split) => productKey(String(split.warehouseId ?? split.mappedWarehouseId ?? ''), String(split.productId ?? plan.productId))),
-  )
-  for (const row of overview.rows) {
-    if (!splitKeys.has(productKey(row.warehouseId, row.productId))) continue
-    const demandCustomer = row.demandCustomers.find((customer) => customer.customerId === plan.customerId)
-    if (!demandCustomer || Number(demandCustomer.shortageQtyTon) <= 0) continue
-    warnings.push({
-      planId: plan.id,
-      customerId: plan.customerId,
-      customerName: demandCustomer.customerName,
-      warehouseId: row.warehouseId,
-      warehouseName: row.warehouseName,
-      productId: row.productId,
-      productName: row.productName,
-      productFamily: row.productFamily,
-      riskLevel: demandCustomer.nearestShortageDate && demandCustomer.nearestShortageDate <= overview.today ? 'critical' : 'warning',
-      shortageDate: demandCustomer.nearestShortageDate ?? row.nearestShortageDate,
-      latestWarehouseDate: demandCustomer.nearestShortageDate
-        ? startOfIsoWeek(demandCustomer.nearestShortageDate)
-        : row.nearestShortageDate
-          ? startOfIsoWeek(row.nearestShortageDate)
-          : null,
-      requiredQtyTon: demandCustomer.requiredQtyTon,
-      allocatedQtyTon: demandCustomer.allocatedQtyTon,
-      shortageQtyTon: demandCustomer.shortageQtyTon,
-      suggestedProductIds: demandCustomer.acceptedProductIds,
-      suggestedAction: `${demandCustomer.nearestShortageDate ?? row.nearestShortageDate ?? '预测窗口内'}前安排${row.productFamily}备选 SKU 入仓，预计缺口${demandCustomer.shortageQtyTon}吨。`,
-    })
-  }
-  warnings.sort((left, right) => {
-    const leftDate = left.shortageDate ?? '9999-12-31'
-    const rightDate = right.shortageDate ?? '9999-12-31'
-    if (leftDate !== rightDate) return leftDate.localeCompare(rightDate)
-    return left.productId.localeCompare(right.productId)
-  })
-  return warnings
+  return getForecastWarningsForCustomerPlans(pool, [plan], options)
 }
 
 function dateTimeIso(value: unknown): string | null {

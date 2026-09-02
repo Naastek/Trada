@@ -328,8 +328,56 @@ function hasLineItemContent(item: ParsedRawLineItem): boolean {
   return Object.values(item).some((value) => value.trim())
 }
 
+function inheritVehicleFields(
+  vehicleItem: ParsedRawLineItem,
+  cargoItem: ParsedRawLineItem,
+): ParsedRawLineItem {
+  return {
+    ...cargoItem,
+    destinationName: cargoItem.destinationName || vehicleItem.destinationName,
+    receiverWarehouseName: cargoItem.receiverWarehouseName || vehicleItem.receiverWarehouseName,
+    receiverName: cargoItem.receiverName || vehicleItem.receiverName,
+    receiverPhone: cargoItem.receiverPhone || vehicleItem.receiverPhone,
+    receiverAddress: cargoItem.receiverAddress || vehicleItem.receiverAddress,
+    customerReceivingTime: cargoItem.customerReceivingTime || vehicleItem.customerReceivingTime,
+    vehicleNumber: cargoItem.vehicleNumber || vehicleItem.vehicleNumber,
+    vehicleType: cargoItem.vehicleType || vehicleItem.vehicleType,
+    driverName: cargoItem.driverName || vehicleItem.driverName,
+    phone: cargoItem.phone || vehicleItem.phone,
+    idCard: cargoItem.idCard || vehicleItem.idCard,
+    notes: cargoItem.notes || vehicleItem.notes,
+  }
+}
+
+function isFirstCargoMarker(marker: RegExpMatchArray): boolean {
+  return marker[1] === '1' || marker[1] === '一'
+}
+
+function parseVehicleBlockLineItems(vehicleBlock: string): ParsedRawLineItem[] {
+  const cargoMarkerPattern = /(?:^|\n)[^\S\r\n]*货物[^\S\r\n]*([一二两三四五六七八九十\d]+)[^\S\r\n]*[:：]?[^\S\r\n]*/g
+  const cargoMarkers = Array.from(vehicleBlock.matchAll(cargoMarkerPattern))
+
+  if (cargoMarkers.length === 0) {
+    return [parseLineItemFields(vehicleBlock)]
+  }
+
+  const vehicleFields = parseLineItemFields(vehicleBlock.slice(0, cargoMarkers[0].index ?? 0))
+  const markedCargoLineItems = cargoMarkers.map((marker, index) => {
+    const start = (marker.index ?? 0) + marker[0].length
+    const end = cargoMarkers[index + 1]?.index ?? vehicleBlock.length
+
+    return inheritVehicleFields(vehicleFields, parseLineItemFields(vehicleBlock.slice(start, end)))
+  })
+  const cargoLineItems = isFirstCargoMarker(cargoMarkers[0])
+    ? markedCargoLineItems
+    : [vehicleFields, ...markedCargoLineItems]
+  const primaryCargo = inheritVehicleFields(vehicleFields, cargoLineItems[0] ?? vehicleFields)
+
+  return cargoLineItems.map((cargoItem) => inheritVehicleFields(primaryCargo, cargoItem))
+}
+
 function parseMultiVehicleLineItems(rawInput: string): ParsedRawLineItem[] {
-  const markerPattern = /(?:^|\n)\s*第\s*([一二两三四五六七八九十\d]+)\s*车\s*[:：]?\s*/g
+  const markerPattern = /(?:^|\n)[^\S\r\n]*第[^\S\r\n]*([一二两三四五六七八九十\d]+)[^\S\r\n]*车[^\S\r\n]*[:：]?[^\S\r\n]*/g
   const markers = Array.from(rawInput.matchAll(markerPattern))
 
   return markers
@@ -337,16 +385,20 @@ function parseMultiVehicleLineItems(rawInput: string): ParsedRawLineItem[] {
       const start = (marker.index ?? 0) + marker[0].length
       const end = markers[index + 1]?.index ?? rawInput.length
 
-      return parseLineItemFields(rawInput.slice(start, end))
+      const lineItems = parseVehicleBlockLineItems(rawInput.slice(start, end))
+
+      return lineItems.some(hasLineItemContent) ? lineItems : []
     })
-    .filter(hasLineItemContent)
-    .map((lineItem, index) => ({
-      ...lineItem,
-      // This is an input-scoped grouping key, not a persisted business ID.
-      // Adapters may replace it with their own stable draft key when a user
-      // adds further goods to the same actual vehicle.
-      vehicleKey: `vehicle-${index + 1}`,
-    }))
+    .filter((lineItems) => lineItems.length > 0)
+    .flatMap((lineItems, vehicleIndex) =>
+      lineItems.map((lineItem) => ({
+        ...lineItem,
+        // This is an input-scoped grouping key, not a persisted business ID.
+        // Adapters may replace it with their own stable draft key when a user
+        // adds further goods to the same actual vehicle.
+        vehicleKey: `vehicle-${vehicleIndex + 1}`,
+      })),
+    )
 }
 
 export function parseRawInput(rawInput: string): ParsedRawInput {

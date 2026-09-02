@@ -163,6 +163,7 @@ type DataTableColumnKind =
   | 'actions'
 type DataTableColumn = { label: string; kind: DataTableColumnKind; nowrap?: boolean }
 type RecognitionMode = 'single' | 'multi'
+type DraftVehicleGroup = { key: string; lineIndexes: number[] }
 
 const viewKeys: readonly ViewKey[] = [
   'draft',
@@ -180,6 +181,7 @@ const SINGLE_VEHICLE_RAW_INPUT_TEMPLATE = `提货日期：
 起止地：
 车号：
 车型：
+产品：
 装运数量：
 司机姓名：
 电话：
@@ -193,6 +195,7 @@ const RAW_INPUT_EXAMPLE_PLACEHOLDER = `提货日期：2026/09/01
 起止地：青岛-徐州
 车号：京A12345
 车型：9.6米厢式车
+产品：维艺起酥油
 装运数量：194件
 司机姓名：张三
 电话：13900000001
@@ -202,10 +205,11 @@ const RAW_INPUT_EXAMPLE_PLACEHOLDER = `提货日期：2026/09/01
 备注：随货 COA
 本车实装194件，需要换纸箱2个`
 
-function createVehicleRawInputTemplate(vehicleIndex: number) {
-  return `第${vehicleIndex}车：
-${SINGLE_VEHICLE_RAW_INPUT_TEMPLATE}`
-}
+const CARGO_RAW_INPUT_TEMPLATE = `产品：
+装运数量：
+批次：；
+
+本车实装*件，需要换纸箱*个`
 
 const MULTI_VEHICLE_RAW_INPUT_TEMPLATE = SINGLE_VEHICLE_RAW_INPUT_TEMPLATE
 
@@ -214,7 +218,7 @@ const RAW_INPUT_TEMPLATES: Record<RecognitionMode, string> = {
   multi: MULTI_VEHICLE_RAW_INPUT_TEMPLATE,
 }
 
-function createEmptyMultiRawInputs(): string[] {
+function createEmptyRawInputs(): string[] {
   return Array.from({ length: DOCUMENT_DETAIL_LINE_COUNT }, () => '')
 }
 
@@ -277,12 +281,41 @@ function applyVehicleKeys(values: DraftFormValues, mode: RecognitionMode): Draft
   }
 }
 
-function buildMultiRawInput(rawInputs: string[]): string {
-  return rawInputs
-    .map((value, index) => {
-      const trimmed = value.trim()
+function buildRawInputForRecognition(
+  rawInputs: string[],
+  vehicleGroups: DraftVehicleGroup[],
+  mode: RecognitionMode,
+): string {
+  if (mode === 'single' && vehicleGroups.length === 1 && vehicleGroups[0]?.lineIndexes.length === 1) {
+    return rawInputs[vehicleGroups[0].lineIndexes[0] ?? 0] ?? ''
+  }
 
-      return trimmed ? `${createVehicleRawInputTemplate(index + 1).split('\n')[0]}\n${trimmed}` : ''
+  return vehicleGroups
+    .map((group, vehicleIndex) => {
+      const [primaryLineIndex, ...cargoLineIndexes] = group.lineIndexes
+      const primaryRawInput = rawInputs[primaryLineIndex ?? 0]?.trim() ?? ''
+      const hasMultipleCargoes = cargoLineIndexes.length > 0
+      const hasRecognitionContent = group.lineIndexes.some((lineIndex, cargoIndex) => {
+        const value = rawInputs[lineIndex]?.trim() ?? ''
+
+        return Boolean(value && (cargoIndex === 0 || value !== CARGO_RAW_INPUT_TEMPLATE.trim()))
+      })
+      const cargoBlocks = cargoLineIndexes
+        .map((lineIndex, cargoIndex) => {
+          const cargoRawInput = rawInputs[lineIndex]?.trim() ?? ''
+
+          return [`货物${cargoIndex + 2}：`, cargoRawInput].filter(Boolean).join('\n')
+        })
+
+      if (!hasRecognitionContent) {
+        return ''
+      }
+
+      const primaryBlock = hasMultipleCargoes
+        ? ['货物1：', primaryRawInput].filter(Boolean).join('\n')
+        : primaryRawInput
+
+      return [`第${vehicleIndex + 1}车：`, primaryBlock, ...cargoBlocks].filter(Boolean).join('\n\n')
     })
     .filter(Boolean)
     .join('\n\n')
@@ -1178,8 +1211,7 @@ function DraftWorkbench({
   onSignatureLayersChange: (layers: SignatureLayerState) => void
   onToast: (text: string, tone?: ToastTone) => void
 }) {
-  const [rawInput, setRawInput] = useState('')
-  const [multiRawInputs, setMultiRawInputs] = useState<string[]>(createEmptyMultiRawInputs)
+  const [rawInputs, setRawInputs] = useState<string[]>(createEmptyRawInputs)
   const [recognitionMode, setRecognitionMode] = useState<RecognitionMode>('single')
   const [expandedLineItems, setExpandedLineItems] = useState<Set<number>>(() => new Set([0]))
   const [unrecognizedItems, setUnrecognizedItems] = useState<string[]>([])
@@ -1356,13 +1388,10 @@ function DraftWorkbench({
   }, [signaturePresets, stampPresets])
 
   useEffect(() => {
-    const hasRawInputWork =
-      recognitionMode === 'multi'
-        ? multiRawInputs.some((value) => value.trim().length > 0)
-        : rawInput.trim().length > 0
+    const hasRawInputWork = rawInputs.some((value) => value.trim().length > 0)
 
     onRawInputDirtyChange(hasRawInputWork)
-  }, [multiRawInputs, onRawInputDirtyChange, rawInput, recognitionMode])
+  }, [onRawInputDirtyChange, rawInputs])
 
   useEffect(() => {
     setArrivalOffsetInput(String(arrivalOffsetDays))
@@ -1610,6 +1639,11 @@ function DraftWorkbench({
       deliveryNotes: primary.deliveryNotes,
     }
     onDraftChange(syncDraftFromLineItems({ ...draft, lineItems: nextLineItems }, bootstrap))
+    setRawInputs((current) => {
+      const next = [...current]
+      next[availableIndex] = CARGO_RAW_INPUT_TEMPLATE
+      return next
+    })
     setExpandedLineItems((current) => new Set([...current, primaryIndex]))
   }
 
@@ -1622,6 +1656,11 @@ function DraftWorkbench({
     const nextLineItems = [...draft.lineItems]
     nextLineItems[index] = createEmptyLineItem()
     onDraftChange(syncDraftFromLineItems({ ...draft, lineItems: nextLineItems }, bootstrap))
+    setRawInputs((current) => {
+      const next = [...current]
+      next[index] = ''
+      return next
+    })
   }
 
   function addVehicle() {
@@ -1639,10 +1678,20 @@ function DraftWorkbench({
   }
 
   function removeVehicle(vehicleKey: string) {
+    const removedLineIndexes = draft.lineItems.flatMap((item, index) =>
+      vehicleKeyForLine(item, index, recognitionMode) === vehicleKey ? [index] : [],
+    )
     const nextLineItems = draft.lineItems.map((item, index) =>
       vehicleKeyForLine(item, index, recognitionMode) === vehicleKey ? createEmptyLineItem() : item,
     )
     onDraftChange(syncDraftFromLineItems({ ...draft, lineItems: nextLineItems }, bootstrap))
+    setRawInputs((current) => {
+      const next = [...current]
+      removedLineIndexes.forEach((index) => {
+        next[index] = ''
+      })
+      return next
+    })
   }
 
   function commitLineItem(index: number, field: keyof DraftLineItem) {
@@ -1676,8 +1725,8 @@ function DraftWorkbench({
     onDraftChange(syncDraftFromLineItems({ ...draft, lineItems: nextLineItems }, bootstrap))
   }
 
-  function updateMultiRawInput(index: number, value: string) {
-    setMultiRawInputs((current) => {
+  function updateRawInput(index: number, value: string) {
+    setRawInputs((current) => {
       const next = [...current]
       next[index] = value
       return next
@@ -1857,7 +1906,7 @@ function DraftWorkbench({
   }
 
   function createRecognitionBaseDraft(): DraftFormValues {
-    if (recognitionMode === 'multi') {
+    if (recognitionMode === 'multi' || vehicleGroups.some((group) => group.lineIndexes.length > 1)) {
       return draft
     }
 
@@ -1887,7 +1936,7 @@ function DraftWorkbench({
       return
     }
 
-    const sourceRawInput = recognitionMode === 'multi' ? buildMultiRawInput(multiRawInputs) : rawInput
+    const sourceRawInput = buildRawInputForRecognition(rawInputs, vehicleGroups, recognitionMode)
 
     if (!sourceRawInput.trim()) {
       onToast('请先粘贴原始信息。', 'error')
@@ -2084,8 +2133,7 @@ function DraftWorkbench({
           signatureLayers,
         })),
       ])
-      setRawInput('')
-      setMultiRawInputs(createEmptyMultiRawInputs())
+      setRawInputs(createEmptyRawInputs())
       setUnrecognizedItems([])
       onDraftReset()
       onRawInputDirtyChange(false)
@@ -2192,7 +2240,7 @@ function DraftWorkbench({
                           <input aria-label={`第${vehicleIndex}车货物${cargoIndex + 1}送货件数`} placeholder="送货件数" readOnly={isReadOnly} value={item.deliveryQuantity} onBlur={() => commitLineItem(lineIndex, 'deliveryQuantity')} onChange={(event) => updateLineItem(lineIndex, 'deliveryQuantity', event.target.value)} />
                           <input aria-label={`第${vehicleIndex}车货物${cargoIndex + 1}提货吨数`} placeholder="提货吨数" readOnly={isReadOnly} value={item.pickupTonnage} onChange={(event) => updateLineItem(lineIndex, 'pickupTonnage', event.target.value)} />
                           <input aria-label={`第${vehicleIndex}车货物${cargoIndex + 1}送货吨数`} placeholder="送货吨数" readOnly={isReadOnly} value={item.deliveryTonnage} onBlur={() => commitLineItem(lineIndex, 'deliveryTonnage')} onChange={(event) => updateLineItem(lineIndex, 'deliveryTonnage', event.target.value)} />
-                          <textarea aria-label={`第${vehicleIndex}车货物${cargoIndex + 1}批次`} className="line-item__batch-input" placeholder="批次" readOnly={isReadOnly} rows={2} value={item.batch} onChange={(event) => updateLineItem(lineIndex, 'batch', event.target.value)} />
+                          <textarea aria-label={`第${vehicleIndex}车货物${cargoIndex + 1}批次`} className="line-item__batch-input" placeholder="批次" readOnly={isReadOnly} rows={1} value={item.batch} onChange={(event) => updateLineItem(lineIndex, 'batch', event.target.value)} />
                           <Button className="cargo-row__remove" disabled={group.lineIndexes.length <= 1} icon={<Trash2 aria-hidden="true" size={14} />} onClick={() => removeCargoFromVehicle(group.key, lineIndex)}>删除货物</Button>
                         </div>
                       })}
@@ -2233,20 +2281,20 @@ function DraftWorkbench({
           </Button>
         </ModalActions>
       </Modal>
-      {!isSigningOpen ? <aside className={isSummaryOpen ? 'draft-completion draft-completion--open' : 'draft-completion'} aria-label="制单完成度" role="status">
+      {!isSigningOpen ? <aside className={isSummaryOpen ? 'draft-completion draft-completion--open' : 'draft-completion'} aria-label="制单完成度">
         <Button aria-expanded={isSummaryOpen} onClick={() => setIsSummaryOpen((open) => !open)}>{isSummaryOpen ? '收起检查' : '制单检查'}</Button>
-        {!isSummaryOpen ? <span className="draft-completion__compact-status">{canExport ? '可导出' : `不可导出 · 待补全 ${missingFields.length} 项`}</span> : null}
+        {missingFields.length > 0 ? <span aria-label={`缺少 ${missingFields.length} 项必填信息`} className="draft-completion__missing-badge" role="status">{missingFields.length}</span> : null}
+        {!isSummaryOpen && canExport ? <span className="draft-completion__compact-status">可导出</span> : null}
         {isSummaryOpen ? <>
-          <div className="draft-completion__summary" role="status">
+          <div className="draft-completion__summary">
             <strong>{canExport ? '可导出' : '不可导出'}</strong>
-            <span>待补全 {missingFields.length} 项</span>
             <span>建议补充 {attentionMissingFields.length} 项</span>
           </div>
           <div className="draft-completion__meter" aria-hidden="true"><span style={{ width: `${draftCompletionPercent}%` }} /></div>
           <Button disabled={!firstIncompleteField} onClick={focusFirstIncompleteField}>定位第一个缺失字段</Button>
         </> : null}
       </aside> : null}
-      {!isSigningOpen ? <Button className="draft-floating-signing-trigger" icon={<Signature aria-hidden="true" size={16} />} onClick={() => setIsSigningOpen(true)}>签章检查</Button> : null}
+      {!isSigningOpen ? <Button className="draft-floating-signing-trigger" icon={<Signature aria-hidden="true" size={16} />} onClick={() => setIsSigningOpen(true)}>签章设置</Button> : null}
 
       <div className="draft-layout">
         <div className="draft-top">
@@ -2287,49 +2335,56 @@ function DraftWorkbench({
                 </div>
               ) : null}
             </div>
-            {recognitionMode === 'multi' ? (
-              <div className="multi-recognition-list">
-                {draft.lineItems.map((_, index) => {
-                  const vehicleIndex = index + 1
-                  const inputStatus = multiRawInputs[index]?.trim() ? '已粘贴' : '待粘贴'
+            <div className="multi-recognition-list">
+              {vehicleGroups.map((group, vehicleOffset) => {
+                const vehicleIndex = vehicleOffset + 1
 
-                  return (
-                    <article className="multi-recognition-card" key={index}>
-                      <div className="multi-recognition-card__header">
-                        <strong>第{vehicleIndex}车</strong>
-                        <span>{inputStatus}</span>
-                      </div>
-                      <textarea
-                        aria-label={`第${vehicleIndex}车原文识别`}
-                        className="raw-input multi-recognition-card__input"
-                        placeholder={RAW_INPUT_EXAMPLE_PLACEHOLDER}
-                        readOnly={isReadOnly}
-                        value={multiRawInputs[index] ?? ''}
-                        onChange={(event) => updateMultiRawInput(index, event.target.value)}
-                      />
-                    </article>
-                  )
-                })}
-              </div>
-            ) : (
-              <textarea
-                aria-label="原文识别"
-                className="raw-input"
-                placeholder={RAW_INPUT_EXAMPLE_PLACEHOLDER}
-                readOnly={isReadOnly}
-                value={rawInput}
-                onChange={(event) => setRawInput(event.target.value)}
-              />
-            )}
+                return (
+                  <article className="multi-recognition-card" key={group.key}>
+                    <div className="multi-recognition-card__header">
+                      <strong>第{vehicleIndex}车</strong>
+                      <span>{group.lineIndexes.length} 条货物</span>
+                    </div>
+                    <div className="recognition-cargo-inputs">
+                      {group.lineIndexes.map((lineIndex, cargoIndex) => {
+                        const isPrimaryInput = cargoIndex === 0
+                        const ariaLabel = recognitionMode === 'single' && vehicleIndex === 1 && isPrimaryInput
+                          ? '原文识别'
+                          : isPrimaryInput
+                            ? `第${vehicleIndex}车原文识别`
+                            : `第${vehicleIndex}车货物${cargoIndex + 1}原文识别`
+
+                        return (
+                          <label className="recognition-cargo-input" key={`${group.key}-${lineIndex}`}>
+                            <span>{isPrimaryInput ? '车辆与货物 1' : `货物 ${cargoIndex + 1}`}</span>
+                            <textarea
+                              aria-label={ariaLabel}
+                              className={isPrimaryInput ? 'raw-input multi-recognition-card__input' : 'raw-input recognition-cargo-input__textarea'}
+                              placeholder={isPrimaryInput ? RAW_INPUT_EXAMPLE_PLACEHOLDER : CARGO_RAW_INPUT_TEMPLATE}
+                              readOnly={isReadOnly}
+                              value={rawInputs[lineIndex] ?? ''}
+                              onChange={(event) => updateRawInput(lineIndex, event.target.value)}
+                            />
+                          </label>
+                        )
+                      })}
+                    </div>
+                    {!isReadOnly ? (
+                      <Button icon={<Plus aria-hidden="true" size={14} />} onClick={() => addCargoToVehicle(group.key)}>
+                        添加货物填写框
+                      </Button>
+                    ) : null}
+                  </article>
+                )
+              })}
+            </div>
           </section>
 
           <div className="draft-top__right">
             <section className={draftInfoPanelClassName}>
               <div className="panel-heading">
                 <h2>提货单信息</h2>
-                {!canExport ? (
-                  <span className="muted">待补全 {missingFields.length} 项</span>
-                ) : highlightMissing ? (
+                {highlightMissing ? (
                   <span className="muted">建议补充 {attentionMissingFields.length} 项</span>
                 ) : null}
               </div>

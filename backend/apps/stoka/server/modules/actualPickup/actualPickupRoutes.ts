@@ -1,7 +1,8 @@
-import { badRequest } from '../../shared/errors.js'
+import { badRequest, notFound } from '../../shared/errors.js'
 import { createMutationAwareRouter } from '../../shared/mutationHandlerCompletion.js'
 import { assertCanAccessCustomer, getCustomerScope, requireAuth, requirePermission } from '../auth/permissions.js'
 import { withAutomaticCalculation } from '../calculation/autoCalculation.js'
+import { normalizeBulkIds, requireAllowedPatch } from '../shared/bulkInput.js'
 import { createXlsxUpload, requireUploadedXlsx, sendXlsx } from '../shared/xlsxImportTransport.js'
 import type { Queryable } from '../../shared/types.js'
 import {
@@ -10,6 +11,7 @@ import {
   deleteCustomerOrders,
   getActualPickupFeasibility,
   listActualPickups,
+  lockPickupBuckets,
   updateCustomerOrder,
 } from './actualPickupService.js'
 import {
@@ -41,17 +43,17 @@ async function assertCurrentOrderCustomerScope(
   pool: Queryable,
   orderId: string,
 ) {
-  const result = await pool.query<{ customer_id: string }>(
-    `select customer_id
+  const result = await pool.query<{ customer_id: string; warehouse_id: string; product_id: string }>(
+    `select customer_id, warehouse_id, product_id
      from actual_pickups
      where id = $1 and status <> 'deleted'
      for update`,
     [orderId],
   )
-  const customerId = result.rows[0]?.customer_id
-  if (customerId) {
-    await assertCanAccessCustomer(pool, request.currentUser, customerId)
-  }
+  const current = result.rows[0]
+  if (!current) notFound('客户订单不存在')
+  await assertCanAccessCustomer(pool, request.currentUser, current.customer_id)
+  return current
 }
 
 export function createActualPickupRoutes() {
@@ -149,10 +151,7 @@ export function createActualPickupRoutes() {
 
   router.post('/customer-orders/bulk-delete', ...writeOrders, async (request, response, next) => {
     try {
-      const ids = Array.isArray(request.body?.ids)
-        ? request.body.ids.map((id: unknown) => String(id ?? '').trim()).filter(Boolean)
-        : []
-      if (!ids.length) badRequest('请选择要删除的客户订单')
+      const ids = normalizeBulkIds(request.body?.ids, '请选择要删除的客户订单')
       response.json(await withAutomaticCalculation(
         request,
         async (client) => {
@@ -162,6 +161,34 @@ export function createActualPickupRoutes() {
           return deleteCustomerOrders(client, request.currentUser?.id, ids)
         },
       ))
+    } catch (error) {
+      next(error)
+    }
+  })
+
+  router.post('/customer-orders/bulk-update', ...writeOrders, async (request, response, next) => {
+    try {
+      const ids = normalizeBulkIds(request.body?.ids, '请选择要修改的客户订单')
+      const patch = requireAllowedPatch(
+        request.body?.patch,
+        ['warehouseId', 'productId', 'outboundDate', 'qtyTon', 'boxQty', 'remark'],
+        '请至少填写一项要修改的客户订单字段',
+      )
+      response.json(await withAutomaticCalculation(request, async (client) => {
+        const currentRows = []
+        for (const id of ids) {
+          currentRows.push(await assertCurrentOrderCustomerScope(request, client, id))
+        }
+        await lockPickupBuckets(client, currentRows.map((current) => ({
+          warehouseId: String(patch.warehouseId ?? current.warehouse_id),
+          productId: String(patch.productId ?? current.product_id),
+        })))
+        const rows = []
+        for (const id of ids) {
+          rows.push(await updateCustomerOrder(client, request.currentUser?.id, id, patch))
+        }
+        return { updatedCount: rows.length, rows }
+      }))
     } catch (error) {
       next(error)
     }

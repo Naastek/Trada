@@ -23,6 +23,11 @@ const documentPreviewSource = readFileSync(resolve(__dirname, 'components/Docume
 const sharedShellStyles = readFileSync(resolve(__dirname, '../../../packages/ui/src/styles/shell.css'), 'utf8')
 const sharedComponentStyles = readFileSync(resolve(__dirname, '../../../packages/ui/src/styles/components.css'), 'utf8')
 const sharedFoundationStyles = readFileSync(resolve(__dirname, '../../../packages/ui/src/styles/foundation.css'), 'utf8')
+const CARGO_RAW_INPUT_TEMPLATE_FOR_TEST = `产品：
+装运数量：
+批次：；
+
+本车实装*件，需要换纸箱*个`
 
 function render(ui: ReactElement) {
   return renderWithProviders(
@@ -1250,9 +1255,9 @@ describe('App', () => {
 
     expect(await screen.findByRole('heading', { name: '制单台' })).toBeInTheDocument()
 
-    const completion = screen.getByRole('status', { name: '制单完成度' })
-    expect(completion).toHaveTextContent(/不可导出/)
-    expect(completion).toHaveTextContent(/待补全/)
+    const completion = screen.getByLabelText('制单完成度')
+    expect(completion).not.toHaveTextContent(/待补全/)
+    expect(within(completion).getByRole('status', { name: /缺少 \d+ 项必填信息/ })).toHaveTextContent(/^\d+$/)
 
     await userEvent.click(screen.getByRole('button', { name: '制单检查' }))
 
@@ -3096,6 +3101,9 @@ describe('App', () => {
     await screen.findByRole('heading', { name: '制单台' })
 
     await userEvent.click(screen.getByRole('button', { name: '多车模式' }))
+    for (let vehicleIndex = 2; vehicleIndex <= 5; vehicleIndex += 1) {
+      await userEvent.click(screen.getByRole('button', { name: '添加车辆' }))
+    }
     selectChoice(screen.getByLabelText('客户'), 'customer-tastient')
     selectChoice(screen.getByLabelText('合同编号'), 'UP-2026-001')
     await userEvent.clear(screen.getByLabelText('提货仓'))
@@ -3264,6 +3272,8 @@ describe('App', () => {
     await screen.findByRole('heading', { name: '制单台' })
 
     await userEvent.click(screen.getByRole('button', { name: '多车模式' }))
+    await userEvent.click(screen.getByRole('button', { name: '添加车辆' }))
+    await userEvent.click(screen.getByRole('button', { name: '添加车辆' }))
     selectChoice(screen.getByLabelText('客户'), 'customer-tastient')
     selectChoice(screen.getByLabelText('合同编号'), 'UP-2026-001')
     await userEvent.clear(screen.getByLabelText('提货仓'))
@@ -3350,6 +3360,7 @@ describe('App', () => {
     await screen.findByRole('heading', { name: '制单台' })
 
     await userEvent.click(screen.getByRole('button', { name: '多车模式' }))
+    await userEvent.click(screen.getByRole('button', { name: '添加车辆' }))
     selectChoice(screen.getByLabelText('客户'), 'customer-tastient')
     selectChoice(screen.getByLabelText('合同编号'), 'UP-2026-001')
     await userEvent.clear(screen.getByLabelText('提货仓'))
@@ -3494,6 +3505,7 @@ describe('App', () => {
 起止地：青岛-徐州
 车号：京A12345
 车型：9.6米厢式车
+产品：维艺起酥油
 装运数量：194件
 司机姓名：张三
 电话：13900000001
@@ -3508,6 +3520,7 @@ describe('App', () => {
 起止地：
 车号：
 车型：
+产品：
 装运数量：
 司机姓名：
 电话：
@@ -3540,7 +3553,7 @@ describe('App', () => {
     expect(rawInput).toHaveAttribute('placeholder', placeholder)
   })
 
-  it('switches to the five-vehicle recognition template without customer information', async () => {
+  it('keeps multi-vehicle recognition inputs aligned with the vehicles actually added', async () => {
     const { container } = render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
 
@@ -3548,7 +3561,9 @@ describe('App', () => {
 
     expect(screen.getByRole('button', { name: '多车模式' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.queryByLabelText('原文识别')).not.toBeInTheDocument()
-    expect(screen.getAllByLabelText(/第\d车原文识别/)).toHaveLength(5)
+    expect(screen.getAllByLabelText(/第\d车原文识别/)).toHaveLength(1)
+    await userEvent.click(screen.getByRole('button', { name: '添加车辆' }))
+    expect(screen.getAllByLabelText(/第\d车原文识别/)).toHaveLength(2)
     expect(screen.queryByLabelText('第1车识别结果')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '选择第1车产品' })).not.toBeInTheDocument()
     expect(container.querySelector('.draft-top__right')).toContainElement(
@@ -3560,7 +3575,7 @@ describe('App', () => {
       expect(placeholder).toContain('起止地：青岛-徐州')
       expect(placeholder).toContain('批次：20260101 100袋；20260102 94袋')
       expect(placeholder).not.toContain('运价：')
-      expect(placeholder).not.toContain('产品：')
+      expect(placeholder).toContain('产品：维艺起酥油')
     }
 
     await userEvent.click(screen.getByRole('button', { name: '复制模板' }))
@@ -3572,11 +3587,12 @@ describe('App', () => {
     expect(copiedTemplate).toContain('装运数量：')
     expect(copiedTemplate).toContain('批次：；')
     expect(copiedTemplate).not.toContain('运价：')
-    expect(copiedTemplate).not.toContain('产品：')
+    expect(copiedTemplate).toContain('产品：')
     expect(copiedTemplate).not.toContain('客户：')
     expect(copiedTemplate).not.toContain('送达仓：')
     expect(copiedTemplate).not.toContain('接收人：')
 
+    await userEvent.click(screen.getAllByRole('button', { name: '删除车辆' })[1])
     await userEvent.click(screen.getByRole('button', { name: '单车模式' }))
 
     expect(screen.getByLabelText('原文识别')).toHaveValue('')
@@ -3760,14 +3776,97 @@ describe('App', () => {
     render(<App />)
     await screen.findByRole('heading', { name: '制单台' })
 
+    const recognitionPanel = screen.getByRole('heading', { name: '自动识别' }).closest('section') as HTMLElement
+    const cargoPanel = screen.getByRole('region', { name: '产品和运输信息' })
+
     expect(screen.queryByRole('button', { name: '添加车辆' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '添加货物' })).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: '添加货物' }))
+    expect(within(recognitionPanel).getByRole('button', { name: '添加货物填写框' })).toBeInTheDocument()
+    expect(within(cargoPanel).getByRole('button', { name: '添加货物' })).toBeInTheDocument()
+
+    await userEvent.click(within(recognitionPanel).getByRole('button', { name: '添加货物填写框' }))
     expect(screen.getAllByLabelText(/第1车货物\d+批次/)).toHaveLength(2)
+    expect(screen.getByLabelText('第1车货物2原文识别')).toHaveValue(CARGO_RAW_INPUT_TEMPLATE_FOR_TEST)
     expect(screen.queryAllByLabelText(/第1车货物\d+车号/)).toHaveLength(0)
+
+    await userEvent.click(within(cargoPanel).getByRole('button', { name: '添加货物' }))
+    expect(screen.getAllByLabelText(/第1车货物\d+批次/)).toHaveLength(3)
+    expect(screen.getByLabelText('第1车货物3原文识别')).toHaveValue(CARGO_RAW_INPUT_TEMPLATE_FOR_TEST)
 
     await userEvent.click(screen.getByRole('button', { name: '多车模式' }))
     expect(screen.getByRole('button', { name: '添加车辆' })).toBeInTheDocument()
+  })
+
+  it('recognizes two cargo inputs into the same vehicle with independent products and quantities', async () => {
+    const multiProductBootstrap: BootstrapPayload = {
+      ...bootstrap,
+      masterData: {
+        ...bootstrap.masterData,
+        products: [
+          ...bootstrap.masterData.products,
+          {
+            id: 'product-cheese',
+            officialName: '安佳奶油芝士',
+            aliasName: '奶油芝士',
+            specification: '12kg/箱',
+            unit: '箱',
+            requiresContract: true,
+          },
+        ],
+      },
+    }
+    vi.mocked(fetch).mockImplementationOnce(async () => new Response(JSON.stringify(multiProductBootstrap), { status: 200 }))
+
+    const { container } = render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+
+    const recognitionPanel = screen.getByRole('heading', { name: '自动识别' }).closest('section') as HTMLElement
+    await userEvent.click(within(recognitionPanel).getByRole('button', { name: '添加货物填写框' }))
+    fireEvent.change(screen.getByLabelText('原文识别'), {
+      target: {
+        value: `提货日期：2026/09/02
+起止地：青岛-徐州
+车号：沪A10001
+司机姓名：张三
+产品：起酥油
+装运数量：100件
+批次：BUTTER-001`,
+      },
+    })
+    fireEvent.change(screen.getByLabelText('第1车货物2原文识别'), {
+      target: {
+        value: `产品：奶油芝士
+装运数量：50件
+批次：CHEESE-002`,
+      },
+    })
+    await userEvent.click(screen.getByRole('button', { name: '识别填入' }))
+
+    await waitFor(() => {
+      expect(screen.getByLabelText('第1车货物1产品')).toHaveTextContent('维艺起酥油')
+      expect(screen.getByLabelText('第1车货物2产品')).toHaveTextContent('安佳奶油芝士')
+    })
+    expect(screen.getByLabelText('第1车货物1送货件数')).toHaveValue('100')
+    expect(screen.getByLabelText('第1车货物2送货件数')).toHaveValue('50')
+    expect(screen.getByLabelText('第1车货物1批次')).toHaveValue('BUTTER-001')
+    expect(screen.getByLabelText('第1车货物2批次')).toHaveValue('CHEESE-002')
+    expect(container.querySelectorAll('.paper-sheet.delivery-sheet')).toHaveLength(1)
+  })
+
+  it('keeps an existing first cargo aligned when only the newly added cargo has recognition text', async () => {
+    render(<App />)
+    await screen.findByRole('heading', { name: '制单台' })
+
+    fireEvent.change(screen.getByLabelText('第1车货物1送货件数'), { target: { value: '77' } })
+    const cargoPanel = screen.getByRole('region', { name: '产品和运输信息' })
+    await userEvent.click(within(cargoPanel).getByRole('button', { name: '添加货物' }))
+    fireEvent.change(screen.getByLabelText('第1车货物2原文识别'), {
+      target: { value: '产品：起酥油\n装运数量：50件\n批次：ONLY-SECOND' },
+    })
+    await userEvent.click(screen.getByRole('button', { name: '识别填入' }))
+
+    expect(screen.getByLabelText('第1车货物1送货件数')).toHaveValue('77')
+    expect(screen.getByLabelText('第1车货物2送货件数')).toHaveValue('50')
+    expect(screen.getByLabelText('第1车货物2批次')).toHaveValue('ONLY-SECOND')
   })
 
   it('keeps batch separators inside the same cargo cell and exposes floating checks without using the workbench grid', async () => {
@@ -3775,21 +3874,28 @@ describe('App', () => {
     await screen.findByRole('heading', { name: '制单台' })
 
     const batch = screen.getByLabelText('第1车货物1批次')
+    expect(batch).toHaveAttribute('rows', '1')
     fireEvent.change(batch, { target: { value: '20260101 100袋；20260102 94袋;20260103 20袋' } })
     expect(batch).toHaveValue('20260101 100袋\n20260102 94袋\n20260103 20袋')
     expect(screen.getAllByLabelText(/第1车货物\d+批次/)).toHaveLength(1)
 
-    const completion = screen.getByRole('status', { name: '制单完成度' })
+    const completion = screen.getByLabelText('制单完成度')
     expect(completion).not.toHaveClass('draft-layout')
     expect(appStyles).toMatch(/\.draft-completion\s*\{[\s\S]*position:\s*fixed/)
+    expect(appStyles).toMatch(/\.draft-completion\s*\{[\s\S]*top:\s*72px/)
+    expect(appStyles).toMatch(/\.draft-completion__missing-badge\s*\{[\s\S]*border-radius:\s*999px[\s\S]*background:\s*var\(--color-danger\)/)
+    expect(appStyles).toMatch(/\.cargo-row \.line-item__batch-input\s*\{[\s\S]*height:\s*var\(--control-height\)/)
     expect(appStyles).toMatch(/\.draft-signing-panel--floating\s*\{[\s\S]*position:\s*fixed/)
+    expect(within(completion).queryByText(/待补全/)).not.toBeInTheDocument()
+    expect(within(completion).getByRole('status', { name: /缺少 \d+ 项必填信息/ })).toHaveTextContent(/^\d+$/)
+    expect(screen.queryByText(/^待补全 \d+ 项$/)).not.toBeInTheDocument()
 
-    await userEvent.click(screen.getByRole('button', { name: '签章检查' }))
+    await userEvent.click(screen.getByRole('button', { name: '签章设置' }))
     expect(container.querySelector('.draft-signing-panel')).toHaveClass('draft-signing-panel--floating')
-    expect(screen.queryByRole('status', { name: '制单完成度' })).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('制单完成度')).not.toBeInTheDocument()
 
     fireEvent.keyDown(window, { key: 'Escape' })
-    expect(await screen.findByRole('button', { name: '签章检查' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: '签章设置' })).toBeInTheDocument()
   })
 
   it('groups same-key cargo into one delivery preview while keeping different vehicles isolated', () => {
@@ -3815,6 +3921,7 @@ describe('App', () => {
     await screen.findByRole('heading', { name: '制单台' })
 
     await userEvent.click(screen.getByRole('button', { name: '多车模式' }))
+    await userEvent.click(screen.getByRole('button', { name: '添加车辆' }))
     fireEvent.change(screen.getByLabelText('第1车原文识别'), { target: { value: '车号：沪A10001\n装运数量：100件' } })
     fireEvent.change(screen.getByLabelText('第2车原文识别'), { target: { value: '车号：沪A10002\n装运数量：100件' } })
     await userEvent.click(screen.getByRole('button', { name: '识别填入' }))

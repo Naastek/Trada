@@ -7,6 +7,7 @@ import { activeProducts, activeWarehouses, customerProducts, displayDate, n, pro
 import {
   Button,
   Checkbox,
+  CheckboxField,
   ChoiceSelectControl,
   CustomerContextBar,
   DataTable,
@@ -14,6 +15,7 @@ import {
   Field,
   FormActions,
   FormGrid,
+  FormSummary,
   IconButton,
   ImportForm,
   Message,
@@ -32,6 +34,7 @@ import { PlanOrderComparisonPanel } from '../../components/PlanOrderComparisonPa
 import { OperationHistoryDialog, type OperationHistoryTarget } from '../../components/OperationHistoryDialog'
 import { hasStokaPermission } from '../../navigation'
 import { parseNumeric12Scale3Text, parseOptionalPositiveInt32Text } from '../../businessInputValidation'
+import { pruneSelection, toggleAllSelection, toggleSelection } from '../../demandBulkSelection'
 
 type OrderEditForm = {
   warehouseId: string
@@ -46,6 +49,16 @@ type EditableOrder = {
   id: string | null
   customerId: string
   form: OrderEditForm
+}
+
+type BulkOrderEditForm = {
+  warehouseId: string
+  productId: string
+  outboundDate: string
+  qtyTon: string
+  boxQty: string
+  updateRemark: boolean
+  remark: string
 }
 
 type OrderTableRow = ActualPickupRow
@@ -108,11 +121,13 @@ export function OutboundRegistrationPage({
   reload,
   user,
   planModel = DEFAULT_PLAN_MODEL,
+  canEdit = true,
 }: {
   data: AppData
   reload: () => Promise<void>
   user?: User
   planModel?: PlanModel
+  canEdit?: boolean
 }) {
   const customerOptions = data.customers
   const preferredCustomerId = (
@@ -142,6 +157,10 @@ export function OutboundRegistrationPage({
   })
   const [editingOrder, setEditingOrder] = useState<EditableOrder | null>(null)
   const [selectedOrderIds, setSelectedOrderIds] = useState<string[]>([])
+  const [bulkEditingOrders, setBulkEditingOrders] = useState(false)
+  const [bulkOrderEditForm, setBulkOrderEditForm] = useState<BulkOrderEditForm>({
+    warehouseId: '', productId: '', outboundDate: '', qtyTon: '', boxQty: '', updateRemark: false, remark: '',
+  })
   const [historyTarget, setHistoryTarget] = useState<OperationHistoryTarget | null>(null)
   const { confirm, confirmDialog } = useConfirmDialog()
   const canReadOperationHistory = user
@@ -156,7 +175,7 @@ export function OutboundRegistrationPage({
   const visibleOrderIds = useMemo(() => rows.map((row) => row.id), [rows])
   const visibleOrderIdSet = useMemo(() => new Set(visibleOrderIds), [visibleOrderIds])
   const selectedOrderIdSet = useMemo(() => new Set(selectedOrderIds), [selectedOrderIds])
-  const selectedVisibleOrderIds = selectedOrderIds.filter((id) => visibleOrderIdSet.has(id))
+  const selectedVisibleOrderIds = useMemo(() => selectedOrderIds.filter((id) => visibleOrderIdSet.has(id)), [selectedOrderIds, visibleOrderIdSet])
   const allVisibleSelected = visibleOrderIds.length > 0 && selectedVisibleOrderIds.length === visibleOrderIds.length
   const tableRows = rows
   const canSaveEdit = editingOrder ? canSubmitForm(editingOrder.customerId, editingOrder.form) : false
@@ -193,10 +212,10 @@ export function OutboundRegistrationPage({
 
   useEffect(() => {
     setSelectedOrderIds((current) => {
-      const next = current.filter((id) => visibleOrderIdSet.has(id))
+      const next = pruneSelection(current, visibleOrderIds)
       return next.length === current.length ? current : next
     })
-  }, [visibleOrderIdSet])
+  }, [visibleOrderIds])
 
   function payload(value: OrderEditForm, selectedCustomerId = activeCustomerId) {
     const { boxQty, ...rest } = value
@@ -288,20 +307,64 @@ export function OutboundRegistrationPage({
     }
   }
 
+  function startBulkEditOrders() {
+    if (!selectedVisibleOrderIds.length) return
+    setBulkOrderEditForm({ warehouseId: '', productId: '', outboundDate: '', qtyTon: '', boxQty: '', updateRemark: false, remark: '' })
+    setBulkEditingOrders(true)
+  }
+
+  async function saveBulkOrderEdit(event: React.FormEvent) {
+    event.preventDefault()
+    if (!selectedVisibleOrderIds.length) return
+    const patch: Record<string, string | number | null> = {}
+    if (bulkOrderEditForm.warehouseId) patch.warehouseId = bulkOrderEditForm.warehouseId
+    if (bulkOrderEditForm.productId) patch.productId = bulkOrderEditForm.productId
+    if (bulkOrderEditForm.outboundDate) patch.outboundDate = bulkOrderEditForm.outboundDate
+    if (bulkOrderEditForm.qtyTon) {
+      const parsedQty = parseNumeric12Scale3Text(bulkOrderEditForm.qtyTon, '订单吨数', false)
+      if (!parsedQty.ok) {
+        setMessage(parsedQty.message)
+        return
+      }
+      patch.qtyTon = parsedQty.value
+    }
+    if (bulkOrderEditForm.boxQty) {
+      const parsedBoxes = parseOptionalPositiveInt32Text(bulkOrderEditForm.boxQty, '订单箱数')
+      if (!parsedBoxes.ok || parsedBoxes.value === null) {
+        setMessage(parsedBoxes.ok ? '订单箱数必须为正整数' : parsedBoxes.message)
+        return
+      }
+      patch.boxQty = parsedBoxes.value
+    }
+    if (bulkOrderEditForm.updateRemark) patch.remark = bulkOrderEditForm.remark
+    if (!Object.keys(patch).length) {
+      setMessage('请至少选择一项需要修改的订单字段')
+      return
+    }
+    setMessage('')
+    setBusy(true)
+    try {
+      await requestJson('/api/customer-orders/bulk-update', {
+        method: 'POST',
+        body: JSON.stringify({ ids: selectedVisibleOrderIds, patch }),
+      })
+      await reload()
+      setSelectedOrderIds([])
+      setBulkEditingOrders(false)
+      setMessage(`已修改 ${selectedVisibleOrderIds.length} 条客户订单`)
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : '批量修改失败')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   function toggleOrderSelection(id: string) {
-    setSelectedOrderIds((current) => (
-      current.includes(id)
-        ? current.filter((selectedId) => selectedId !== id)
-        : [...current, id]
-    ))
+    setSelectedOrderIds((current) => toggleSelection(current, id))
   }
 
   function toggleAllOrders() {
-    setSelectedOrderIds((current) => (
-      allVisibleSelected
-        ? current.filter((id) => !visibleOrderIdSet.has(id))
-        : Array.from(new Set([...current, ...visibleOrderIds]))
-    ))
+    setSelectedOrderIds((current) => toggleAllSelection(current, visibleOrderIds))
   }
 
   function importEndpoint(path: string) {
@@ -474,8 +537,8 @@ export function OutboundRegistrationPage({
       title="订单录入"
       action={(
         <>
-          <Button disabled={!activeCustomerId} icon={<Download size={15} />} onClick={() => void downloadTemplate()}>下载订单模板</Button>
-          <Button
+          {canEdit ? <Button disabled={!activeCustomerId} icon={<Download size={15} />} onClick={() => void downloadTemplate()}>下载订单模板</Button> : null}
+          {canEdit ? <Button
             disabled={!activeCustomerId}
             icon={<Upload size={15} />}
             onClick={() => {
@@ -484,8 +547,8 @@ export function OutboundRegistrationPage({
             }}
           >
             上传订单数据
-          </Button>
-          <Button disabled={!activeCustomerId || Boolean(editingOrder)} icon={<Plus size={15} />} variant="primary" onClick={startCreate}>新增订单</Button>
+          </Button> : null}
+          {canEdit ? <Button disabled={!activeCustomerId || Boolean(editingOrder)} icon={<Plus size={15} />} variant="primary" onClick={startCreate}>新增订单</Button> : null}
         </>
       )}
     >
@@ -520,6 +583,41 @@ export function OutboundRegistrationPage({
             onFileSelect={importFlow.selectFile}
             onPreview={(event) => void importFlow.runPreview(event)}
           />
+        </Modal>
+        <Modal title="修改所选订单" open={bulkEditingOrders} onClose={() => {
+          if (!busy) setBulkEditingOrders(false)
+        }}>
+          <FormGrid onSubmit={(event) => void saveBulkOrderEdit(event)}>
+            <FormSummary>共同修改当前表中已选择的 {selectedVisibleOrderIds.length} 条订单；留空字段不会修改。</FormSummary>
+            <div className="field choice-select-field field--wide">
+              <span>港口大仓</span>
+              <ChoiceSelectControl
+                label="港口大仓"
+                ariaLabel="批量修改港口大仓"
+                selectedValues={bulkOrderEditForm.warehouseId ? [bulkOrderEditForm.warehouseId] : []}
+                onSelectedValuesChange={(values) => setBulkOrderEditForm((current) => ({ ...current, warehouseId: values[0] ?? '' }))}
+                options={warehouseOptions.map((warehouse) => ({ value: warehouse.id, label: warehouse.warehouse_name }))}
+                allLabel="不修改"
+              />
+            </div>
+            <div className="field choice-select-field field--wide">
+              <span>SKU</span>
+              <ChoiceSelectControl
+                label="SKU"
+                ariaLabel="批量修改 SKU"
+                selectedValues={bulkOrderEditForm.productId ? [bulkOrderEditForm.productId] : []}
+                onSelectedValuesChange={(values) => setBulkOrderEditForm((current) => ({ ...current, productId: values[0] ?? '' }))}
+                options={customerProducts(data, activeCustomerId).map((product) => ({ value: product.id, label: `${product.product_name} / ${product.specification}` }))}
+                allLabel="不修改"
+              />
+            </div>
+            <Field label="出货日期" type="date" value={bulkOrderEditForm.outboundDate} onChange={(outboundDate) => setBulkOrderEditForm((current) => ({ ...current, outboundDate }))} />
+            <label className="field"><span>订单吨数</span><input aria-label="批量修改订单吨数" type="number" min="0.001" max="999999999.999" step="0.001" value={bulkOrderEditForm.qtyTon} onChange={(event) => setBulkOrderEditForm((current) => ({ ...current, qtyTon: event.target.value }))} /></label>
+            <label className="field"><span>订单箱数</span><input aria-label="批量修改订单箱数" type="number" min="1" max="2147483647" step="1" value={bulkOrderEditForm.boxQty} onChange={(event) => setBulkOrderEditForm((current) => ({ ...current, boxQty: event.target.value }))} /></label>
+            <CheckboxField label="修改备注" checked={bulkOrderEditForm.updateRemark} onCheckedChange={(updateRemark) => setBulkOrderEditForm((current) => ({ ...current, updateRemark: Boolean(updateRemark) }))} />
+            <Field disabled={!bulkOrderEditForm.updateRemark} label="备注" value={bulkOrderEditForm.remark} onChange={(remark) => setBulkOrderEditForm((current) => ({ ...current, remark }))} />
+            <FormActions><Button disabled={busy} type="submit" variant="primary">修改所选订单</Button><Button disabled={busy} onClick={() => setBulkEditingOrders(false)}>取消</Button></FormActions>
+          </FormGrid>
         </Modal>
         <Modal title="新增客户订单" open={editingOrder?.id === null} onClose={() => setEditingOrder(null)}>
           {editingOrder?.id === null ? (
@@ -626,14 +724,20 @@ export function OutboundRegistrationPage({
           >
           <DataTable
             rows={tableRows as unknown as Record<string, unknown>[]}
-            bulkSelection={{
+            bulkSelection={canEdit ? {
               selectAllLabel: '选择全部订单',
               selectedCount: selectedVisibleOrderIds.length,
               totalCount: visibleOrderIds.length,
               allSelected: allVisibleSelected,
-              disabled: !visibleOrderIds.length || Boolean(editingOrder),
+              disabled: !visibleOrderIds.length || Boolean(editingOrder) || bulkEditingOrders,
               onToggleAll: toggleAllOrders,
               actions: [{
+                key: 'edit-orders',
+                label: '修改所选订单',
+                icon: <Edit3 size={15} />,
+                disabled: !selectedVisibleOrderIds.length || busy || Boolean(editingOrder),
+                onClick: startBulkEditOrders,
+              }, {
                 key: 'delete-orders',
                 label: '删除所选订单',
                 icon: <Trash2 size={15} />,
@@ -641,7 +745,7 @@ export function OutboundRegistrationPage({
                 disabled: !selectedVisibleOrderIds.length || busy || Boolean(editingOrder),
                 onClick: () => void bulkDeleteOrders(),
               }],
-            }}
+            } : undefined}
             rowClassName={(row) => {
               const order = row as unknown as OrderTableRow
               if (isEditing(order)) return 'data-row--editing'
@@ -649,11 +753,11 @@ export function OutboundRegistrationPage({
               return order.isExpired ? 'data-row--muted' : undefined
             }}
             columns={[
-              {
+              ...(canEdit ? [{
                 key: 'select',
                 title: '选择',
-                width: 'compact-control',
-                render: (row) => {
+                width: 'compact-control' as const,
+                render: (row: Record<string, unknown>) => {
                   const order = row as unknown as OrderTableRow
                   return (
                     <Checkbox
@@ -664,7 +768,7 @@ export function OutboundRegistrationPage({
                     />
                   )
                 },
-              },
+              }] : []),
               { key: 'date', title: '出货日期', width: 'date', render: (row) => editableDate(row as unknown as OrderTableRow) },
               { key: 'warehouse', title: '港口大仓', width: 'identity', render: (row) => editableWarehouse(row as unknown as OrderTableRow) },
               { key: 'product', title: 'SKU', width: 'identity', render: (row) => editableProduct(row as unknown as OrderTableRow) },
@@ -686,10 +790,10 @@ export function OutboundRegistrationPage({
               {
                 key: 'actions',
                 title: '操作',
-                width: 'wide-actions',
-                render: (row) => {
+                width: 'wide-actions' as const,
+                render: (row: Record<string, unknown>) => {
                   const order = row as unknown as OrderTableRow
-                  if (isEditing(order)) {
+                  if (canEdit && isEditing(order)) {
                     return (
                       <RowActions>
                         <IconButton disabled={!canSaveEdit || busy} icon={<Save size={14} />} label="保存订单" onClick={() => void saveEdit()} />
@@ -710,8 +814,8 @@ export function OutboundRegistrationPage({
                           })}
                         />
                       </PermissionGate>
-                      <IconButton icon={<Edit3 size={14} />} label="编辑订单" onClick={() => startEdit(order)} />
-                      <IconButton disabled={busy} icon={<Trash2 size={14} />} label="删除订单" onClick={() => void deleteOrder(order.id)} />
+                      {canEdit ? <IconButton icon={<Edit3 size={14} />} label="编辑订单" onClick={() => startEdit(order)} /> : null}
+                      {canEdit ? <IconButton disabled={busy} icon={<Trash2 size={14} />} label="删除订单" onClick={() => void deleteOrder(order.id)} /> : null}
                     </RowActions>
                   )
                 },

@@ -303,7 +303,7 @@ export async function alignInventory(
     const productId = requiredText(input.productId, '产品不能为空')
     await lockInventoryBucket(client, warehouseId, productId)
     const current = id
-      ? (await client.query<InventoryCurrentRow>('select * from inventories where id = $1', [id])).rows[0] ?? null
+      ? (await client.query<InventoryCurrentRow>('select * from inventories where id = $1 for update', [id])).rows[0] ?? null
       : await findLatestInventoryForPair(client, warehouseId, productId)
 
     if (current && (current.warehouse_id !== warehouseId || current.product_id !== productId)) {
@@ -469,19 +469,89 @@ export async function getConsumptionRate(
   return rates.get(consumptionRateMapKey(warehouseId, productId)) ?? 0
 }
 
-export async function deleteInventory(pool: Queryable, userId: string | undefined, id: string) {
-  return withTransaction(pool, async (client) => {
-    const current = await client.query<Record<string, unknown>>('select * from inventories where id = $1', [id])
-    const oldValue = current.rows[0]
-    if (!oldValue) notFound('库存记录不存在')
-    await client.query('delete from inventories where id = $1', [id])
-    await logOperation(client, {
-      userId,
-      actionType: 'delete',
-      objectType: 'inventory',
-      objectId: id,
-      newValue: { id, deleted: true },
-    })
-    return { id, deleted: true }
+type InventoryDeleteTarget = Pick<InventoryCurrentRow, 'id' | 'warehouse_id' | 'product_id'>
+
+function compareInventoryDeleteTargets(left: InventoryDeleteTarget, right: InventoryDeleteTarget) {
+  return left.warehouse_id.localeCompare(right.warehouse_id)
+    || left.product_id.localeCompare(right.product_id)
+    || left.id.localeCompare(right.id)
+}
+
+async function lockInventoriesForDeletion(client: Queryable, ids: string[]) {
+  if (!ids.length) badRequest('请选择要删除的库存记录')
+  const placeholders = ids.map((_, index) => `$${index + 1}`).join(', ')
+  const initial = await client.query<InventoryDeleteTarget>(
+    `select id, warehouse_id, product_id
+     from inventories
+     where id in (${placeholders})`,
+    ids,
+  )
+  const initialById = new Map(initial.rows.map((row) => [row.id, row]))
+  for (const id of ids) {
+    if (!initialById.has(id)) notFound('库存记录不存在')
+  }
+  const targets = ids.map((id) => initialById.get(id)!).sort(compareInventoryDeleteTargets)
+
+  let previousBucket = ''
+  for (const target of targets) {
+    const bucket = `${target.warehouse_id}\u0000${target.product_id}`
+    if (bucket === previousBucket) continue
+    await lockInventoryBucket(client, target.warehouse_id, target.product_id)
+    previousBucket = bucket
+  }
+
+  const lockedRows: InventoryCurrentRow[] = []
+  for (const target of targets) {
+    const current = await client.query<InventoryCurrentRow>(
+      'select * from inventories where id = $1 for update',
+      [target.id],
+    )
+    const row = current.rows[0]
+    if (!row) notFound('库存记录不存在')
+    if (row.warehouse_id !== target.warehouse_id || row.product_id !== target.product_id) {
+      badRequest('库存记录已变化，请刷新后重试')
+    }
+    lockedRows.push(row)
+  }
+  return lockedRows
+}
+
+async function deleteLockedInventory(client: Queryable, userId: string | undefined, oldValue: InventoryCurrentRow) {
+  if (numberFieldMillis(oldValue.allocated_qty_ton) > 0 || numberFieldMillis(oldValue.frozen_qty_ton) > 0) {
+    badRequest('已分配或冻结的库存不能删除')
+  }
+  await client.query(
+    `insert into inventory_snapshots
+      (id, warehouse_id, product_id, on_hand_qty_ton, allocated_qty_ton, frozen_qty_ton,
+       safety_stock_qty_ton, balance_date, source, operator_id, reason)
+     values ($1, $2, $3, 0, 0, 0, 0, $4, 'manual_deletion', $5, '删除当前库存记录')`,
+    [createId('IS'), oldValue.warehouse_id, oldValue.product_id, currentLocalDate(), userId ?? null],
+  )
+  await client.query('delete from inventories where id = $1', [oldValue.id])
+  const deleted = { id: oldValue.id, deleted: true }
+  await logOperation(client, {
+    userId,
+    actionType: 'delete',
+    objectType: 'inventory',
+    objectId: oldValue.id,
+    oldValue,
+    newValue: deleted,
   })
+  return deleted
+}
+
+export async function deleteInventories(pool: Queryable, userId: string | undefined, ids: string[]) {
+  return withTransaction(pool, async (client) => {
+    const lockedRows = await lockInventoriesForDeletion(client, ids)
+    const rows = []
+    for (const row of lockedRows) {
+      rows.push(await deleteLockedInventory(client, userId, row))
+    }
+    return rows
+  })
+}
+
+export async function deleteInventory(pool: Queryable, userId: string | undefined, id: string) {
+  const rows = await deleteInventories(pool, userId, [id])
+  return rows[0]
 }
