@@ -1642,11 +1642,12 @@ describe('App', () => {
     await userEvent.click(preview.getByRole('button', { name: '送货单第1行备注：点击填写' }))
 
     const previewRemark = preview.getByRole('textbox', { name: '快速填写-送货单第1行备注' })
-    await userEvent.type(previewRemark, '到仓前联系收货人')
+    await userEvent.type(previewRemark, '随货 COA 本车实装194件，需要换纸箱2个')
     await userEvent.tab()
 
-    expect(preview.getByRole('button', { name: '送货单第1行备注：到仓前联系收货人' })).toBeInTheDocument()
-    expect(container.querySelector('.pickup-sheet')).not.toHaveTextContent('到仓前联系收货人')
+    const remarkButton = preview.getByRole('button', { name: '送货单第1行备注：随货 COA 本车实装194件，需要换纸箱2个' })
+    expect(remarkButton.closest('td')).toHaveClass('paper-cell--wrap')
+    expect(container.querySelector('.pickup-sheet')).not.toHaveTextContent('随货 COA 本车实装194件，需要换纸箱2个')
   })
 
   it('edits a recognized delivery quantity inside the enlarged document preview', async () => {

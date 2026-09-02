@@ -1434,7 +1434,7 @@ function DeliverySheet({
                         onChangeField={onChangeField}
                       />
                     </td>
-                    <td>
+                    <td className="paper-cell--wrap">
                       <EditablePreviewValue
                         displayValue={lineItem.deliveryNotes === '/' ? '' : lineItem.deliveryNotes}
                         editorValue={lineItem.deliveryNotes === '/' ? '' : lineItem.deliveryNotes}
