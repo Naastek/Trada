@@ -11,6 +11,7 @@ import { FeishuApprovalImporter, type FeishuApiClient, type FeishuConnectionConf
 import { createFeishuStore } from './feishuStore.js'
 import { createRasterPreviewPdfRenderer } from './previewPdf.js'
 import { createRepository, type Repository } from './repository.js'
+import { createTestServerRegistry } from './testServer.js'
 
 const pngBytes = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAAHUlEQVQ4jWM4IiLynxLMMGrA/9EwEBkNA5FhEQYAPfvrEFFuGbUAAAAASUVORK5CYII=',
@@ -18,8 +19,13 @@ const pngBytes = Buffer.from(
 )
 
 describe('Seal API', () => {
+  const testServers = createTestServerRegistry()
   let runtimeDir = ''
   let repository: Repository
+
+  async function createTestApp(...args: Parameters<typeof createApp>) {
+    return testServers.listen(createApp(...args))
+  }
 
   beforeEach(async () => {
     runtimeDir = await mkdtemp(join(tmpdir(), 'seal-api-'))
@@ -34,6 +40,7 @@ describe('Seal API', () => {
   })
 
   afterEach(async () => {
+    await testServers.closeAll()
     repository.close()
     await rm(runtimeDir, { force: true, recursive: true })
   })
@@ -42,7 +49,7 @@ describe('Seal API', () => {
     const pdf = await PDFDocument.create()
     pdf.addPage([595.28, 841.89])
     const pdfBytes = Buffer.from(await pdf.save())
-    const app = createApp(repository, {
+    const app = await createTestApp(repository, {
       authOverride: { authUserId: 'auth-user-1', username: 'operator', displayName: 'Operator' },
       pdfConverter: async (input) => input,
       pdfRenderer: async () => Buffer.from('%PDF-1.4 sealed'),
@@ -146,7 +153,7 @@ describe('Seal API', () => {
   })
 
   it('recovers browser document navigation to protected Seal APIs through login', async () => {
-    const app = createApp(repository, { platformAuthMode: 'required' })
+    const app = await createTestApp(repository, { platformAuthMode: 'required' })
 
     const browserResponse = await request(app)
       .get('/api/bootstrap')
@@ -162,7 +169,7 @@ describe('Seal API', () => {
   })
 
   it('disables user-created cases when Seal runs in Feishu-only mode', async () => {
-    const app = createApp(repository, {
+    const app = await createTestApp(repository, {
       allowManualCases: false,
       authOverride: { authUserId: 'auth-user-1', username: 'operator', displayName: 'Operator' },
     })
@@ -226,7 +233,7 @@ describe('Seal API', () => {
         previewPdfRenderer: async (buffer) => buffer,
       })
       const previewPdfRenderer = vi.fn(createRasterPreviewPdfRenderer())
-      const app = createApp(repository, {
+      const app = await createTestApp(repository, {
         allowManualCases: false,
         authOverride: actor,
         previewPdfRenderer,
@@ -266,7 +273,7 @@ describe('Seal API', () => {
         attachments: [{ buffer: sourceBytes, originalName: 'A.pdf', mimeType: 'application/pdf' }, { buffer: sourceBytes, originalName: 'B.pdf', mimeType: 'application/pdf' }],
         pdfConverter: async (buffer) => buffer, previewPdfRenderer: async (buffer) => buffer,
       })
-      const app = createApp(repository, { authOverride: actor, allowManualCases: false, pdfRenderer: async () => Buffer.from('%PDF-1.4 sealed') })
+      const app = await createTestApp(repository, { authOverride: actor, allowManualCases: false, pdfRenderer: async () => Buffer.from('%PDF-1.4 sealed') })
       const first = imported.cases[0]
       await request(app).post(`/api/cases/${first.id}/finalize`).send().expect(409, { message: '飞书审批任务必须通过批次工作台归档' })
       const workbench = await request(app).get(`/api/feishu/batches/${imported.batch.id}`).expect(200)
@@ -295,7 +302,7 @@ describe('Seal API', () => {
   it('keeps legacy manual drafts read-only after the inbox-only workflow is enabled', async () => {
     const actor = { authUserId: 'auth-user-1', username: 'operator', displayName: 'Operator' }
     const legacy = repository.createCase({ title: '历史草稿', sealReason: '过往用印记录' }, actor)
-    const app = createApp(repository, { allowManualCases: false, authOverride: actor })
+    const app = await createTestApp(repository, { allowManualCases: false, authOverride: actor })
 
     await request(app)
       .patch(`/api/cases/${legacy.id}`)
@@ -331,7 +338,7 @@ describe('Seal API', () => {
       async (buffer) => buffer, async (buffer) => buffer,
     )
     try {
-      const adminApp = createApp(repository, {
+      const adminApp = await createTestApp(repository, {
         authOverride: { authUserId: 'auth-user-1', username: 'operator', displayName: 'Operator' },
         feishuImporter: importer,
       })
@@ -373,7 +380,7 @@ describe('Seal API', () => {
         actor: { authUserId: 'auth-user-1', username: 'operator', displayName: 'Operator' },
         overrides: [{ key: 'page.feishu.manage', effect: 'allow' }],
       })
-      const operatorApp = createApp(repository, {
+      const operatorApp = await createTestApp(repository, {
         authOverride: { authUserId: 'auth-user-2', username: 'other', displayName: 'Other' },
         feishuImporter: importer,
       })
@@ -397,7 +404,7 @@ describe('Seal API', () => {
       repository, store, [connection], {} as FeishuApiClient,
       async (buffer) => buffer, async (buffer) => buffer,
     )
-    const app = createApp(repository, { authOverride: actor, feishuImporter: importer })
+    const app = await createTestApp(repository, { authOverride: actor, feishuImporter: importer })
     try {
       const initial = await request(app).get('/api/bootstrap').expect(200)
       expect(initial.body.feishuBindings).toEqual([
@@ -425,7 +432,7 @@ describe('Seal API', () => {
         username: 'operator',
         moduleKey: 'seal' as const,
       }))
-      const app = createApp(repository, {
+      const app = await createTestApp(repository, {
         platformAuthMode,
         platformSessionCookieName: 'passauth_test',
         verifyPlatformAccess,
@@ -440,7 +447,7 @@ describe('Seal API', () => {
   )
 
   it('treats a PassAuth platform administrator as a Seal administrator', async () => {
-    const app = createApp(repository, {
+    const app = await createTestApp(repository, {
       platformAuthMode: 'required',
       platformSessionCookieName: 'passauth_test',
       verifyPlatformAccess: async () => ({
@@ -469,7 +476,7 @@ describe('Seal API', () => {
   })
 
   it('preserves PassAuth denials and maps verifier network and timeout failures to gateway statuses', async () => {
-    const deniedApp = createApp(repository, {
+    const deniedApp = await createTestApp(repository, {
       platformAuthMode: 'required',
       platformSessionCookieName: 'passauth_test',
       verifyPlatformAccess: async () => {
@@ -482,7 +489,7 @@ describe('Seal API', () => {
       .set('Cookie', 'passauth_test=session-token')
       .expect(403)
 
-    const networkApp = createApp(repository, {
+    const networkApp = await createTestApp(repository, {
       platformAuthMode: 'required',
       platformSessionCookieName: 'passauth_test',
       verifyPlatformAccess: async () => {
@@ -495,7 +502,7 @@ describe('Seal API', () => {
       .set('Cookie', 'passauth_test=session-token')
       .expect(502)
 
-    const timeoutApp = createApp(repository, {
+    const timeoutApp = await createTestApp(repository, {
       platformAuthMode: 'required',
       platformSessionCookieName: 'passauth_test',
       verifyPlatformAccess: async () => {
@@ -513,7 +520,7 @@ describe('Seal API', () => {
     const pdf = await PDFDocument.create()
     pdf.addPage([595.28, 841.89])
     const pdfBytes = Buffer.from(await pdf.save())
-    const app = createApp(repository, {
+    const app = await createTestApp(repository, {
       authOverride: { authUserId: 'auth-user-1', username: 'operator', displayName: 'Operator' },
       pdfConverter: async (input) => input,
       pdfRenderer: async () => Buffer.from('%PDF-1.4 sealed'),
@@ -569,7 +576,7 @@ describe('Seal API', () => {
     pdf.addPage([595.28, 841.89])
     const pdfBytes = Buffer.from(await pdf.save())
     const convertedNames: string[] = []
-    const app = createApp(repository, {
+    const app = await createTestApp(repository, {
       authOverride: { authUserId: 'auth-user-1', username: 'operator', displayName: 'Operator' },
       pdfConverter: async (_input, fileName) => {
         convertedNames.push(fileName)
@@ -604,7 +611,7 @@ describe('Seal API', () => {
     pdf.addPage([595.28, 841.89])
     const pdfBytes = Buffer.from(await pdf.save())
     const convertedNames: string[] = []
-    const app = createApp(repository, {
+    const app = await createTestApp(repository, {
       authOverride: { authUserId: 'auth-user-1', username: 'operator', displayName: 'Operator' },
       pdfConverter: async (_input, fileName) => {
         convertedNames.push(fileName)
@@ -628,7 +635,7 @@ describe('Seal API', () => {
   })
 
   it('previews and stores a PNG contract through the manual multipart routes', async () => {
-    const app = createApp(repository, {
+    const app = await createTestApp(repository, {
       authOverride: { authUserId: 'auth-user-1', username: 'operator', displayName: 'Operator' },
     })
     const agent = request.agent(app)
@@ -656,7 +663,7 @@ describe('Seal API', () => {
   })
 
   it('updates draft case title and reason before archive', async () => {
-    const app = createApp(repository, {
+    const app = await createTestApp(repository, {
       authOverride: { authUserId: 'auth-user-1', username: 'operator', displayName: 'Operator' },
     })
     const agent = request.agent(app)
@@ -689,7 +696,7 @@ describe('Seal API', () => {
     const pdf = await PDFDocument.create()
     pdf.addPage([595.28, 841.89])
     const pdfBytes = Buffer.from(await pdf.save())
-    const app = createApp(repository, {
+    const app = await createTestApp(repository, {
       authOverride: { authUserId: 'auth-user-1', username: 'operator', displayName: 'Operator' },
       pdfConverter: async (input) => input,
       pdfRenderer: async () => Buffer.from('%PDF-1.4 sealed'),
@@ -764,13 +771,13 @@ describe('Seal API', () => {
     const pdf = await PDFDocument.create()
     pdf.addPage([595.28, 841.89])
     const pdfBytes = Buffer.from(await pdf.save())
-    const ownerApp = createApp(repository, {
+    const ownerApp = await createTestApp(repository, {
       authOverride: { authUserId: 'auth-user-1', username: 'operator', displayName: 'Operator' },
       pdfConverter: async (input) => input,
       pdfRenderer: async () => Buffer.from('%PDF-1.4 sealed'),
     })
     const owner = request.agent(ownerApp)
-    const otherApp = createApp(repository, {
+    const otherApp = await createTestApp(repository, {
       authOverride: { authUserId: 'auth-user-2', username: 'other', displayName: 'Other' },
       pdfConverter: async (input) => input,
       pdfRenderer: async () => Buffer.from('%PDF-1.4 sealed'),
@@ -901,10 +908,10 @@ describe('Seal API', () => {
       actor: { authUserId: 'platform-admin', username: 'platform-admin', displayName: 'Platform Admin' },
     })
 
-    const owner = request.agent(createApp(repository, {
+    const owner = request.agent(await createTestApp(repository, {
       authOverride: { authUserId: 'auth-user-1', username: 'operator', displayName: 'Operator' },
     }))
-    const admin = request.agent(createApp(repository, {
+    const admin = request.agent(await createTestApp(repository, {
       authOverride: { authUserId: 'auth-admin', username: 'seal-admin', displayName: 'Seal Admin' },
     }))
 
@@ -948,15 +955,15 @@ describe('Seal API', () => {
     const pdf = await PDFDocument.create()
     pdf.addPage([595.28, 841.89])
     const pdfBytes = Buffer.from(await pdf.save())
-    const owner = request.agent(createApp(repository, {
+    const owner = request.agent(await createTestApp(repository, {
       authOverride: { authUserId: 'auth-user-1', username: 'operator', displayName: 'Operator' },
       pdfConverter: async (input) => input,
       pdfRenderer: async () => Buffer.from('%PDF-1.4 sealed'),
     }))
-    const reader = request.agent(createApp(repository, {
+    const reader = request.agent(await createTestApp(repository, {
       authOverride: { authUserId: 'auth-user-2', username: 'reader', displayName: 'Reader' },
     }))
-    const admin = request.agent(createApp(repository, {
+    const admin = request.agent(await createTestApp(repository, {
       authOverride: { authUserId: 'auth-admin', username: 'seal-admin', displayName: 'Seal Admin' },
     }))
 
@@ -1041,13 +1048,13 @@ describe('Seal API', () => {
     const pdf = await PDFDocument.create()
     pdf.addPage([595.28, 841.89])
     const pdfBytes = Buffer.from(await pdf.save())
-    const ownerApp = createApp(repository, {
+    const ownerApp = await createTestApp(repository, {
       authOverride: { authUserId: 'auth-user-1', username: 'operator', displayName: 'Operator' },
       pdfConverter: async (input) => input,
       pdfRenderer: async () => Buffer.from('%PDF-1.4 sealed'),
     })
     const owner = request.agent(ownerApp)
-    const otherApp = createApp(repository, {
+    const otherApp = await createTestApp(repository, {
       authOverride: { authUserId: 'auth-user-2', username: 'other', displayName: 'Other' },
     })
     const other = request.agent(otherApp)
@@ -1187,7 +1194,7 @@ describe('Seal API', () => {
         { key: 'asset.stamp.manage', effect: 'allow' },
       ],
     })
-    const nonAdminApp = createApp(repository, {
+    const nonAdminApp = await createTestApp(repository, {
       authOverride: { authUserId: 'auth-user-1', username: 'operator', displayName: 'Operator' },
     })
     await request(nonAdminApp)
@@ -1216,7 +1223,7 @@ describe('Seal API', () => {
       role: 'admin',
       actor: { authUserId: 'test-admin', username: 'test-admin', displayName: 'Test Admin' },
     })
-    const adminApp = createApp(repository, {
+    const adminApp = await createTestApp(repository, {
       authOverride: { authUserId: 'auth-admin', username: 'admin', displayName: 'Admin' },
     })
     const agent = request.agent(adminApp)
