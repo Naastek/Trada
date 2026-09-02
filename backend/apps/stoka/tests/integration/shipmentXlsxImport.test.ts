@@ -583,8 +583,12 @@ describe('shipment xlsx import', () => {
   })
 
   it('downloads customer-scoped planning and order templates without internal columns', async () => {
-    const { app } = await createSeededTestApp()
+    const { app, pool } = await createSeededTestApp()
     const agent = await loginAdmin(app)
+    const warehouseCount = await pool.query<{ count: number }>(
+      "select count(*)::int as count from warehouses where status = 'active'",
+    )
+    const expectedOrderTemplateRows = Number(warehouseCount.rows[0].count) * 14
 
     const splitResponse = await agent
       .get('/api/customer-plan-split-templates/template?customerId=CUST-001')
@@ -615,8 +619,8 @@ describe('shipment xlsx import', () => {
       '订单吨数',
       '备注',
     ])
-    expect(pickupSheet?.getColumn(1).values.slice(2)).toEqual(Array(140).fill('正新鸡排'))
-    expect(pickupSheet?.getColumn(3).values.slice(2)).toEqual(Array(140).fill('紫维艺起酥油'))
+    expect(pickupSheet?.getColumn(1).values.slice(2)).toEqual(Array(expectedOrderTemplateRows).fill('正新鸡排'))
+    expect(pickupSheet?.getColumn(3).values.slice(2)).toEqual(Array(expectedOrderTemplateRows).fill('紫维艺起酥油'))
   })
 
   it('downloads one canonical split template version when old seasonal rows exist', async () => {

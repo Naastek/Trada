@@ -360,7 +360,7 @@ describe('inventory xlsx import', () => {
       }),
       expect.objectContaining({
         sheetName: '土维艺',
-        warehouseName: '广州黄埔仓',
+        warehouseName: '广州黄埔/深圳蛇口仓',
         quantityTon: '501.000',
       }),
       expect.objectContaining({
@@ -371,7 +371,7 @@ describe('inventory xlsx import', () => {
       }),
       expect.objectContaining({
         sheetName: '紫维艺',
-        warehouseName: '广州黄埔仓',
+        warehouseName: '广州黄埔/深圳蛇口仓',
         quantityTon: '120.000',
       }),
     ]))

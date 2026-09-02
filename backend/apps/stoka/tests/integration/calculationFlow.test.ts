@@ -388,7 +388,7 @@ describe('calculation flow', () => {
 
     expect(result.body.rows).toHaveLength(1)
     expect(result.body.rows[0].customerName).toBe('塔斯汀')
-    expect(result.body.rows[0].warehouseName).toBe('广州黄埔仓')
+    expect(result.body.rows[0].warehouseName).toBe('广州黄埔/深圳蛇口仓')
     expect(result.body.rows[0].productName).toBe('土维艺起酥油')
     expect(result.body.rows[0].requiredQtyTon).toBe('500.000')
     expect(result.body.rows[0].allocatedQtyTon).toBe('400.000')

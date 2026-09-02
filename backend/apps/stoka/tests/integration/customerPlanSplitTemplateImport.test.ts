@@ -21,7 +21,7 @@ async function percentFormattedSplitTemplate(): Promise<Buffer> {
     ['湖北武汉仓', 23.81],
     ['天津新港仓', 33.33],
     ['山东青岛仓', 14.29],
-    ['广州黄埔仓', 4.76],
+    ['广州黄埔/深圳蛇口仓', 4.76],
   ] as const) {
     const row = sheet.addRow(['百分比格式模板', warehouseName, ratioPct / 100])
     row.getCell(3).numFmt = '0.00%'
@@ -107,7 +107,7 @@ describe('customer plan split template xlsx import', () => {
     const agent = await loginAdmin(app)
     const workbook = await splitTemplateWorkbook([
       ['比例缺失模板', '上海仓', 100],
-      ['比例缺失模板', '广州黄埔仓', ''],
+      ['比例缺失模板', '广州黄埔/深圳蛇口仓', ''],
     ])
 
     const preview = await agent
@@ -134,7 +134,7 @@ describe('customer plan split template xlsx import', () => {
       name: 'ratios with more than two decimal places',
       rows: [
         ['精度漂移模板', '上海仓', 50.004],
-        ['精度漂移模板', '广州黄埔仓', 49.991],
+        ['精度漂移模板', '广州黄埔/深圳蛇口仓', 49.991],
       ],
       errorRows: [2, 3],
     },
@@ -160,14 +160,14 @@ describe('customer plan split template xlsx import', () => {
       name: '99.99%',
       rows: [
         ['比例不足模板', '上海仓', '50.00'],
-        ['比例不足模板', '广州黄埔仓', '49.99'],
+        ['比例不足模板', '广州黄埔/深圳蛇口仓', '49.99'],
       ],
     },
     {
       name: '100.01%',
       rows: [
         ['比例超额模板', '上海仓', '50.01'],
-        ['比例超额模板', '广州黄埔仓', '50.00'],
+        ['比例超额模板', '广州黄埔/深圳蛇口仓', '50.00'],
       ],
     },
   ])('requires the normalized split-ratio basis-point total to equal 10000 for $name', async ({ name, rows }) => {

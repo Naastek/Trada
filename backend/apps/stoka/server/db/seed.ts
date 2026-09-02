@@ -37,10 +37,7 @@ const warehouses = [
   ['WH-002', '04-WH', '湖北武汉仓', '湖北武汉', '未分区', '星双耀港口大仓'],
   ['WH-004', '05-TXG', '天津新港仓', '天津新港', '未分区', '星双耀港口大仓'],
   ['WH-005', '06-QD', '山东青岛仓', '山东青岛', '未分区', '星双耀港口大仓'],
-  // Production renamed WH-003 to 广州黄埔/深圳蛇口仓 and deleted WH-008.
-  // Seed must not overwrite existing warehouses, so new databases still get the historical pair.
-  ['WH-003', '07-GZHP', '广州黄埔仓', '广州黄埔', '未分区', '星双耀港口大仓'],
-  ['WH-008', '08-SZSK', '深圳蛇口仓', '深圳蛇口', '未分区', '星双耀港口大仓'],
+  ['WH-003', '07-GZHP', '广州黄埔/深圳蛇口仓', '广州黄埔/深圳蛇口', '未分区', '星双耀港口大仓'],
   ['WH-009', '09-DL', '辽宁大连仓', '辽宁大连', '未分区', '星双耀港口大仓'],
   ['WH-010', '10-NJ', '江苏南京仓', '江苏南京', '未分区', '星双耀港口大仓'],
 ] as const
@@ -66,6 +63,7 @@ const aaStarInventoryImportTemplate = {
     WUHAN: 'WH-002',
     XIAMEN: 'WH-006',
     XINGANG: 'WH-004',
+    // AAStar workbook aliases for the ordinary Huangpu/Shekou warehouse.
     HUANGPU: 'WH-003',
     SHEKOU: 'WH-003',
     'HUANGPU\nSHEKOU': 'WH-003',
@@ -306,7 +304,7 @@ function jsonValue<T>(value: T | string): T {
   return (typeof value === 'string' ? JSON.parse(value) : value) as T
 }
 
-async function repairAaStarMergedWarehouseMappings(pool: Queryable): Promise<void> {
+async function repairAaStarDeadWarehouseMappings(pool: Queryable): Promise<void> {
   const template = await pool.query<{ warehouse_mappings: Record<string, string | null> | string }>(
     `select warehouse_mappings
      from inventory_import_templates
@@ -341,7 +339,7 @@ async function seedInventoryImportTemplates(pool: Queryable): Promise<void> {
     aaStarInventoryImportTemplate.id,
   ])
   if (existing.rowCount && existing.rowCount > 0) {
-    await repairAaStarMergedWarehouseMappings(pool)
+    await repairAaStarDeadWarehouseMappings(pool)
     return
   }
   const hasAnyTemplate = await pool.query('select 1 from inventory_import_templates limit 1')

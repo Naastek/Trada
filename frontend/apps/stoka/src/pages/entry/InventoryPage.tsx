@@ -622,11 +622,12 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
       status: existing.status,
       hasRecord: true,
     })
-    const activePairs = new Set<string>()
-    const activePairRows = warehouseOptions.flatMap((warehouse) =>
+    const warehouseById = new Map(data.warehouses.map((warehouse) => [warehouse.id, warehouse]))
+    const listedPairs = new Set<string>()
+    const listedWarehouseRows = data.warehouses.flatMap((warehouse) =>
       productOptions.flatMap((product) => {
         const pairKey = `${warehouse.id}:${product.id}`
-        activePairs.add(pairKey)
+        listedPairs.add(pairKey)
         const existingRows = byPair.get(pairKey) ?? []
         if (existingRows.length === 0) {
           const placeholder: InventoryDisplayRow = {
@@ -648,17 +649,17 @@ export function InventoryPage({ data, reload, canEdit = true }: { data: AppData;
         return existingRows.map((existing) => toDisplayRow(existing, warehouse, product))
       }),
     )
-    const inactivePairRows = data.inventories
-      .filter((existing) => !activePairs.has(`${existing.warehouse_id}:${existing.product_id}`))
+    const leftoverProductRows = data.inventories
+      .filter((existing) => warehouseById.has(existing.warehouse_id) && !listedPairs.has(`${existing.warehouse_id}:${existing.product_id}`))
       .map((existing) =>
         toDisplayRow(
           existing,
-          data.warehouses.find((warehouse) => warehouse.id === existing.warehouse_id),
+          warehouseById.get(existing.warehouse_id),
           data.products.find((product) => product.id === existing.product_id),
         ),
       )
-    return [...activePairRows, ...inactivePairRows]
-  }, [data.inventories, data.products, data.warehouses, productOptions, warehouseOptions])
+    return [...listedWarehouseRows, ...leftoverProductRows]
+  }, [data.inventories, data.products, data.warehouses, productOptions])
 
   const visibleInventoryRows = useMemo(
     () => filterAndSortInventoryRows(inventoryRows, { filters, sort }),

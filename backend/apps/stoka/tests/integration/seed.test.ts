@@ -103,11 +103,12 @@ describe('seed data', () => {
       '湖北武汉',
       '天津新港',
       '山东青岛',
-      '广州黄埔',
-      '深圳蛇口',
+      '广州黄埔/深圳蛇口',
       '辽宁大连',
       '江苏南京',
     ])
+    expect(warehouses.rows.map((row) => row.warehouse_name)).toContain('广州黄埔/深圳蛇口仓')
+    expect(warehouses.rows.map((row) => row.port_name)).not.toContain('深圳蛇口')
     expect(new Set(warehouses.rows.map((row) => row.warehouse_type))).toEqual(new Set(['星双耀港口大仓']))
     expect(
       templates.rows.map((row) => ({
@@ -168,7 +169,7 @@ describe('seed data', () => {
     })
   })
 
-  it('repairs AAStar mappings that still point at the retired Shekou warehouse or leave combined Huangpu/Shekou unmapped', async () => {
+  it('repairs AAStar mappings that still point at a deleted warehouse or leave Huangpu/Shekou aliases unmapped', async () => {
     const pool = await createTestPool()
     await pool.query(
       `update inventory_import_templates
@@ -225,6 +226,28 @@ describe('seed data', () => {
     expect(Number(product.rows[0].box_conversion_rate)).toBe(83.333)
     expect(customer.rows[0].customer_name).toBe('用户修改客户')
     expect(warehouse.rows[0].warehouse_name).toBe('用户修改大仓')
+  })
+
+  it('does not reinsert a deleted warehouse that is no longer part of base seed data', async () => {
+    const pool = await createTestPool()
+    await pool.query(
+      `insert into warehouses (id, warehouse_code, warehouse_name, port_name, region, warehouse_type, status)
+       values ('WH-008', '08-SZSK', '深圳蛇口仓', '深圳蛇口', '未分区', '星双耀港口大仓', 'active')
+       on conflict (id) do nothing`,
+    )
+    await pool.query("delete from warehouses where id = 'WH-008'")
+
+    await seedDatabase(pool)
+
+    const leftover = await pool.query("select id from warehouses where id = 'WH-008'")
+    expect(leftover.rows).toEqual([])
+    const huangpuShekou = await pool.query(
+      "select warehouse_name, port_name from warehouses where id = 'WH-003'",
+    )
+    expect(huangpuShekou.rows[0]).toMatchObject({
+      warehouse_name: '广州黄埔/深圳蛇口仓',
+      port_name: '广州黄埔/深圳蛇口',
+    })
   })
 
   it('does not overwrite admin-tuned parameter values when seed runs again', async () => {

@@ -103,6 +103,45 @@ describe('InventoryPage', () => {
     expect(screen.queryByRole('dialog', { name: /库存记录/ })).not.toBeInTheDocument()
   })
 
+  it('lists inventory for warehouses in master data and ignores leftover rows for deleted warehouses', () => {
+    render(
+      <InventoryPage
+        data={{
+          ...data,
+          warehouses: [
+            data.warehouses[0],
+            {
+              id: 'WH-003',
+              warehouse_code: '07-GZHP',
+              warehouse_name: '广州黄埔/深圳蛇口仓',
+              port_name: '广州黄埔/深圳蛇口',
+              region: '未分区',
+              warehouse_type: '星双耀港口大仓',
+              status: 'active',
+            },
+          ],
+          inventories: [
+            data.inventories[0],
+            {
+              ...data.inventories[0],
+              id: 'INV-DELETED',
+              warehouse_id: 'WH-008',
+              warehouse_name: '深圳蛇口仓',
+              on_hand_qty_ton: '12.000',
+              available_qty_ton: '12.000',
+              allocated_qty_ton: '0.000',
+            },
+          ],
+        }}
+        reload={async () => undefined}
+      />,
+    )
+
+    expect(screen.getByRole('row', { name: /上海仓.*土维艺起酥油/ })).toBeInTheDocument()
+    expect(screen.getByRole('row', { name: /广州黄埔\/深圳蛇口仓.*土维艺起酥油/ })).toBeInTheDocument()
+    expect(screen.queryByText('深圳蛇口仓')).not.toBeInTheDocument()
+  })
+
   it('opens inventory filters from their column filter buttons and makes every data column sortable', async () => {
     const user = userEvent.setup()
 
@@ -687,7 +726,7 @@ describe('InventoryPage', () => {
     await waitFor(() => expect(within(manager).getByRole('combobox', { name: /选择仓库映射：/ })).toBeInTheDocument())
   })
 
-  it('auto-maps HUANGPU+SHEKOU onto production merged warehouse WH-003', async () => {
+  it('auto-maps HUANGPU+SHEKOU onto the ordinary Huangpu/Shekou warehouse', async () => {
     const user = userEvent.setup()
     const fetchMock = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
       const href = String(url)

@@ -16,7 +16,7 @@ async function splitTemplateWorkbook(): Promise<Buffer> {
   const sheet = workbook.addWorksheet('客户计划分摊模板')
   sheet.addRow(['模板名称', '仓库名称', '分摊比例%'])
   sheet.addRow(['华东优先模板', '上海仓', 60])
-  sheet.addRow(['华东优先模板', '广州黄埔仓', 40])
+  sheet.addRow(['华东优先模板', '广州黄埔/深圳蛇口仓', 40])
   const buffer = await workbook.xlsx.writeBuffer()
   return Buffer.from(buffer)
 }
